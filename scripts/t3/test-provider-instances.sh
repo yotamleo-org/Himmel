@@ -2192,11 +2192,12 @@ uo_seed() {
         "claudeAgent_my_chief3":{driver:"claudeAgent",enabled:true,config:{launchArgs:"--settings \"/x/0123456789ab/chief.json\""}},
         "codex_design":{driver:"codex",enabled:true,config:{shadowHomePath:"/x/shadow"}},
         "codex_studio":{driver:"codex",enabled:true,displayName:"Codex (Studio)",config:{shadowHomePath:"/x/studio"}},
-        "claudeAgent_old":{driver:"claudeAgent",enabled:true,config:{launchArgs:"--settings /x/0123456789ab/old.json"}}}}' > "$UO/settings.json"
+        "claudeAgent_old":{driver:"claudeAgent",enabled:true,config:{launchArgs:"--settings /x/0123456789ab/old.json"}},
+        "claudeAgent_x-personal":{driver:"claudeAgent",enabled:true}}}' > "$UO/settings.json"
 }
 uo_seed
 cp "$UO/settings.json" "$UO/seeded.json"
-expect_eq "Uo only the entries without a profile are listed" "$(bash "$GEN" --unowned --settings-file "$UO/settings.json" | tr '\n' ' ')" "codex_studio claudeAgent_old "
+expect_eq "Uo only the entries without a profile are listed" "$(bash "$GEN" --unowned --settings-file "$UO/settings.json" | tr '\n' ' ')" "codex_studio claudeAgent_old claudeAgent_x-personal "
 expect_ok "Uo listing writes nothing" cmp -s "$UO/settings.json" "$UO/seeded.json"
 for id in claudeAgent codex claudeAgent_worker-impl claudeAgent_x-worker-impl-design claudeAgent_my_chief claudeAgent_my_chief2 claudeAgent_my_chief3 codex_design grok no_such_entry; do
     bash "$GEN" --apply --remove "$id" --settings-file "$UO/settings.json" >/dev/null 2>&1; rc=$?
@@ -2205,7 +2206,10 @@ done
 expect_ok "Uo a refused removal writes nothing" cmp -s "$UO/settings.json" "$UO/seeded.json"
 bash "$GEN" --apply --remove codex_studio --only claudeAgent_old --settings-file "$UO/settings.json" >/dev/null 2>&1; rc=$?
 expect_eq "Uo --remove beside --only is refused: rc 2" "$rc" 2
-expect_ok "Uo without --apply the removal is only shown" bash "$GEN" --remove codex_studio --settings-file "$UO/settings.json"
+mkdir -p "$UO/home"
+HOME="$UO/home" bash "$GEN" --remove codex_studio --settings-file "$UO/settings.json" >/dev/null 2>&1; rc=$?
+expect_eq "Uo without --apply the removal is only shown" "$rc" 0
+expect_eq "Uo a removal writes no deny file" "$(find "$UO/home" -name artifact-deny.json)" ""
 expect_ok "Uo without --apply nothing is written" cmp -s "$UO/settings.json" "$UO/seeded.json"
 expect_ok "Uo the unowned entry is removed" bash "$GEN" --apply --close-working-sessions --remove codex_studio --settings-file "$UO/settings.json"
 expect_eq "Uo nothing but that entry changed" "$(jq -S . "$UO/settings.json")" "$(jq -S 'del(.providerInstances.codex_studio)' "$UO/seeded.json")"

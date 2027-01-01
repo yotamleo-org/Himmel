@@ -5452,7 +5452,7 @@ check_c107_codex_profiles() {
 
 check_c154_t3_entries() {
     local id=C154-t3-entries prog="${HIMMEL_DOCTOR_T3_INSTANCES:-$REPO_ROOT/scripts/t3/provider-instances.sh}"
-    local t3="${T3CODE_HOME:-$HOME/.t3}" settings entry left codex home state n=0
+    local t3="${T3CODE_HOME:-$HOME/.t3}" settings entry left codex home mode state n=0
     settings="$t3/userdata/settings.json"
     [ -e "$settings" ] && [ -f "$prog" ] || return 0
     if ! left="$(bash "$prog" --unowned --settings-file "$settings" 2>&1)"; then
@@ -5466,14 +5466,21 @@ check_c154_t3_entries() {
             "bash $(printf '%q --apply --remove %q --settings-file %q' "$prog" "$entry" "$settings")"
     done <<< "$left"
     codex="$(jq -r '(.providerInstances // {}) | to_entries[] | select(.key != "codex" and .value.driver? == "codex" and .value.enabled != false)
-        | [.key, ([.value.config.shadowHomePath?, .value.config.homePath?] | map(strings | select(length > 0)) | first // "-")] | @tsv' "$settings" 2>/dev/null)"
-    while IFS=$'\t' read -r entry home; do
+        | [.key, ([.value.config.shadowHomePath?, .value.config.homePath?] | map(strings | select(length > 0)) | first // "-"), (.value.config.setupMode? // "-")] | @tsv' "$settings" 2>/dev/null)"
+    while IFS=$'\t' read -r entry home mode; do
         [ -n "$entry" ] || continue
         state="$(jq -r '.auth.status? // empty' "$t3/caches/$entry.json" 2>/dev/null)"
-        if [ "$home" = - ]; then
-            [ -n "$state" ] || continue
-            home="${CODEX_HOME:-$HOME/.codex}"
+        if [ "$mode" = managed ]; then
+            [ "$state" = unauthenticated ] || continue
+            n=$((n + 1))
+            emit WARN "$id" "T3 Code entry $entry is not signed in to Codex" "T3 Code keeps this account itself: sign in again in T3 Code under Settings, Providers, $entry"
+            continue
         fi
+        case "$home" in
+            -) home="${CODEX_HOME:-$HOME/.codex}" ;;
+            \~) home="$HOME" ;;
+            \~/*) home="$HOME/${home#??}" ;;
+        esac
         case "$state" in
             unauthenticated) [ ! "$home/auth.json" -nt "$t3/caches/$entry.json" ] || continue ;;
             authenticated) continue ;;

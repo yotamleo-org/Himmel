@@ -315,12 +315,14 @@ for pair in "claudeAgent:${PLUGIN_PROFILES_REGISTRY:-$P/scripts/lanes/plugin-pro
     RETIRED="$(jq -c --arg d "${pair%%:*}" --argjson had "$RETIRED" '$had + ([(.profiles // {}) | to_entries[] | select((.value | type) == "object" and .value.t3Entry == false) | {key: ($d + "_" + .key), value: true}] | from_entries)' "${pair#*:}")" \
         || die 2 "cannot read ${pair#*:}"
 done
+SUM_READ="$(cksum < "$FILE")"
 if [ "$UNOWNED" = 1 ] || [ -n "$REMOVE" ]; then
     NOT_OURS="$(jq -c --argjson owned "$OWNED" '[(.providerInstances // {}) | to_entries[]
         | (.value | objects | .driver) as $d | select(["claudeAgent", "antigravity", "codex"] | index($d))
-        | [(.key | rtrimstr("_relay")), (.value.config | objects | .launchArgs | strings
-            | scan("--settings[ =][\"\u0027]?([^ \"\u0027]+)")[0] | split("/")[-1] | $d + "_" + rtrimstr(".json"))] as $names
-        | select($names | any(. == $d or startswith("claudeAgent_x-") or (. as $n | $owned | index($n) != null)) | not) | .key]' "$FILE")" || die 2 "jq failed"
+        | (.value.config | objects | .launchArgs | strings
+            | scan("--settings[ =][\"\u0027]?([^ \"\u0027]+)")[0] | split("/")[-1] | $d + "_" + rtrimstr(".json")) // null as $made
+        | (.key | rtrimstr("_relay")) as $name
+        | select($name != $d and ($owned | index($name) or index($made) | not) and ($made // "" | startswith("claudeAgent_x-") | not)) | .key]' "$FILE")" || die 2 "jq failed"
     if [ "$UNOWNED" = 1 ]; then
         printf '%s' "$NOT_OURS" | jq -r '.[]'
         exit 0
@@ -600,10 +602,12 @@ else DENY_HASH="$(printf '%s\n' "$DENY_JSON" | shasum -a 256 | cut -c1-12)"; fi
 DENY_DIR="$HOME/.himmel/launch-profiles/$DENY_HASH"
 DENY_FILE="$DENY_DIR/artifact-deny.json"
 case "$DENY_FILE" in *[[:space:]]*) die 2 "default deny settings path has whitespace; launchArgs would split it: $DENY_FILE" ;; esac
-mkdir -p "$DENY_DIR" 2>/dev/null || die 2 "cannot create $DENY_DIR"
-if ! printf '%s\n' "$DENY_JSON" > "$DENY_FILE.tmp.$$" || ! mv -f "$DENY_FILE.tmp.$$" "$DENY_FILE"; then
-    rm -f "$DENY_FILE.tmp.$$"
-    die 2 "cannot write $DENY_FILE"
+if [ -z "$REMOVE" ]; then
+    mkdir -p "$DENY_DIR" 2>/dev/null || die 2 "cannot create $DENY_DIR"
+    if ! printf '%s\n' "$DENY_JSON" > "$DENY_FILE.tmp.$$" || ! mv -f "$DENY_FILE.tmp.$$" "$DENY_FILE"; then
+        rm -f "$DENY_FILE.tmp.$$"
+        die 2 "cannot write $DENY_FILE"
+    fi
 fi
 DENY_ARGS="--settings $DENY_FILE"
 
@@ -636,7 +640,6 @@ bus_free() {
     put_list "$p" "$src" "$body"
 }
 
-SUM_READ="$(cksum < "$FILE")"
 FULL='{}'
 GEN='{}'
 add_made() {
