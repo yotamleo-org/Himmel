@@ -45,11 +45,11 @@ sdrift=5:abcd1234
 rm -f "$HIMMEL_CONFIG_DIR/himmel.conf"
 plant 600 "$THREE"
 out="$(doctor)"
-has 'E14 a planted 3-real-row file with no mode key is WARN 3 with the file time' "$out" "WARN C80-status-drift: 3 real rows, single-user, file $HM (sdrift=5; 1 known-bug ACME-7980, 1 transient) → #/board?tab=tidy"
+has 'E14 a planted 3-real-row file with no mode key is WARN 3 with the file time' "$out" "WARN C80-status-drift: 3 real rows, single-user, file $HM (sdrift=5; 1 known-bug ACME-7980, 1 transient)"
 
 printf 'HIMMEL_TRACKER_TEAM_MODE=on\n' > "$HIMMEL_CONFIG_DIR/himmel.conf"
 out="$(doctor)"
-has 'E21 team mode on makes the same file INFO' "$out" 'INFO C80-status-drift: team mode: 3 real rows → Tidy up'
+has 'E21 team mode on makes the same file INFO' "$out" 'INFO C80-status-drift: team mode: 3 real rows'
 lacks 'E21 and no WARN' "$out" 'WARN'
 rm -f "$HIMMEL_CONFIG_DIR/himmel.conf"
 
@@ -91,7 +91,7 @@ has 'sdrift=unknown with no HEALTH row keeps the read-failure wording' "$out" 'W
 plant 40000 'sdrift=0:00000000
 '
 out="$(doctor)"
-has 'an old list is INFO with its age' "$out" "INFO C80-status-drift: the last list is 11 hours old; for a new one use the check button on the Board page"
+has 'an old list is INFO with its age' "$out" "INFO C80-status-drift: the last list is 11 hours old; to get a new one, re-run the focus refresh: bash scripts/handover/chief-kit/focus-refresh.sh --doc <chief doc>"
 
 rm -f "$HIMMEL_DOCTOR_FOCUS_DRIFT"
 out="$(doctor)"

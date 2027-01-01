@@ -26,8 +26,7 @@ const (
 		`|nice([[:space:]]+(-n` + optValue + `|--a[a-z-]*` + optValue + `|` + optFlag + `))*` +
 		`|time([[:space:]]+(-[of]` + optValue + `|--[of][a-z-]*` + optValue + `|` + optFlag + `))*` +
 		`|xargs([[:space:]]+(-[adeilnps]` + optValue + `|--[admp][a-z-]*` + optValue + `|` + optFlag + `))*` +
-		`|cmd(\.exe)?([[:space:]]+/[[:alnum:]]+(:[[:alnum:]]+)?)*[[:space:]]+/c` +
-		`|(powershell|pwsh)(\.exe)?([[:space:]]+-[^[:space:]]+)*[[:space:]]+-c[[:alnum:]]*`
+		`|cmd([[:space:]]+/[[:alnum:]]+(:[[:alnum:]]+)?)*[[:space:]]+/c`
 
 	cmdPrefix  = `((` + assign + `|` + keyword + `|` + exePrefix + `(` + wrappers + `))[[:space:]]+)*` + exePrefix
 	cmdPrefixX = `((` + assign + `|` + keyword + `|` + exePrefixX + `(` + wrappers + `))[[:space:]]+)*` + exePrefixX
@@ -42,8 +41,7 @@ const (
 	massPrefix = cmdPrefixX + `(` + moreWrapper + cmdPrefixX + `)*`
 	massPos    = cmdPos + `(` + moreWrapper + cmdPrefixX + `)*`
 
-	schedVerbs = `(register|unregister|set|start|stop|disable|enable)-scheduledtask([^[:alnum:]_.-]|$)`
-	gitPrefix  = cmdPos + `git(\.exe)?[[:space:]]+([^;&|]*[[:space:]])?`
+	gitPrefix = cmdPos + `git(\.exe)?[[:space:]]+([^;&|]*[[:space:]])?`
 
 	assignArg    = `[a-z_][a-z0-9_]*=[^[:space:]]*[[:space:]]+`
 	pipePrefix   = `\|[[:space:]]*((sudo|env)[[:space:]]+((-[^[:space:]]+|` + assignArg + `)[[:space:]]*)*)*(` + assignArg + `)*`
@@ -138,9 +136,7 @@ var beforeGit = []rule{
 	newRule("disk/boot mutation", []string{"format", "diskpart", "bcdedit", "mkfs"}, cmdPos+`((format|diskpart|bcdedit)(\.exe)?([^[:alnum:]_.-]|$)|mkfs)`),
 	newRule("disk wipe", []string{"cipher"}, `(^|[^[:alnum:]_.-])cipher(\.exe)?[[:space:]]+/w`),
 	newRule("scheduled-task mutation", []string{"schtasks"}, cmdPos+`schtasks(\.exe)?[[:space:]]+(/create|/change|/delete|/end|/run|/config)([^[:alnum:]_.-]|$)`),
-	newRule("scheduled-task mutation", []string{"-scheduledtask"}, cmdPos+schedVerbs, `(^|[{])[[:space:]]*["']?`+schedVerbs),
-	newRule("scheduled-task mutation (com)", []string{"new-object"}, `(^|[|;&(={`+"`"+`])[[:space:]]*new-object[^|;&]*-c[[:alnum:]]*[[:space:]]*[:=]?[[:space:]]*[("']*schedule\.service([^[:alnum:]_.-]|$)`),
-	newRule("process termination", []string{"taskkill", "stop-process", "pskill"}, cmdPos+`(taskkill|stop-process|pskill)(\.exe)?([^[:alnum:]_.-]|$)`),
+	newRule("process termination", []string{"taskkill", "pskill"}, cmdPos+`(taskkill|pskill)([^[:alnum:]_.-]|$)`),
 	newRule("process termination", []string{"kill"}, `(^|[^[:alnum:]_.-])kill(\.exe)?[[:space:]]+-9`),
 	newRule("process termination", []string{"kill"}, `(^|[^[:alnum:]_.-])kill[[:space:]]+(-(sig)?kill|(-[sn][[:space:]]*|--signal[=[:space:]][[:space:]]*)["']?((sig)?kill|9))([^[:alnum:]_]|$)`),
 	newRule("system shutdown", []string{"shutdown", "reboot", "logoff"}, cmdPos+`(shutdown|reboot|logoff)(\.exe)?([^[:alnum:]_.-]|$)`),
@@ -162,8 +158,7 @@ var afterGit = []rule{
 	newRule("export DESTRUCTIVE_OK", []string{"destructive_ok="}, cmdPos+`export[[:space:]]+destructive_ok=`),
 	newRule("remote exec pipe", []string{"curl", "wget"}, download+`[^|;&]*`+pipePrefix+pipeSink, download+`[^|;&]*\|[[:space:]]*tee[^|;&]*`+pipePrefix+pipeSink),
 	newRule("remote exec substitution", []string{"curl", "wget"}, `(^|[^[:alnum:]_.-])(source|\.|eval|(ba|z|da|k)?sh|python[0-9.]*|nodejs|node|perl|ruby)(\.exe)?[[:space:]][^;&|]*(<\(|\$\(|`+"`"+`)[[:space:]]*(curl|wget)(\.exe)?([^[:alnum:]_.-]|$)`),
-	newRule("remote exec iex", []string{"iex", "invoke-expression"}, `(^|[^[:alnum:]_.-])(iwr|irm|invoke-webrequest|invoke-restmethod|curl|wget)(\.exe)?[^|;&]*\|[[:space:]]*(iex|invoke-expression)([^[:alnum:]_.-]|$)`,
-		`(^|[^[:alnum:]_.-])(iex|invoke-expression)[^;&|]*(iwr|irm|invoke-webrequest|invoke-restmethod)([^[:alnum:]_.-]|$)`),
+	newRule("remote exec iex", []string{"iex"}, `(^|[^[:alnum:]_.-])(curl|wget)[^|;&]*\|[[:space:]]*iex([^[:alnum:]_.-]|$)`),
 }
 var (
 	hardOptions     = []string{"--h", "--ha", "--har", "--hard"}
