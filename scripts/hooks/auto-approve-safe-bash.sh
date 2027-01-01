@@ -85,6 +85,7 @@
 # To DISABLE the hook entirely, comment it out in .claude/settings.json.
 #
 # bash 3.2-compatible (no mapfile / associative arrays).
+[ -n "${LC_ALL:-}${LANG:-}" ] || export LANG=C
 set -uo pipefail
 
 export LC_COLLATE=C
