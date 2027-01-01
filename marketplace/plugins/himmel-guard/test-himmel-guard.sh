@@ -52,16 +52,16 @@ done
 if [ "$lang_seen" = 'C|en_US.UTF-8|unset|' ]; then ok "14008 every check starts with a language"; else bad "14008 every check starts with a language: want 'C|en_US.UTF-8|unset|', got '$lang_seen'"; fi
 
 cat > "$tmp/all-probe.sh" <<'PROBE'
-{ printenv LC_ALL || echo unset; } >"$LANG_SEEN"
+echo "${LC_ALL-unset} ${LANG-unset}" >"$LANG_SEEN"
 PROBE
 cp "$tmp/all-probe.sh" "$tmp/block-token-shaped-web-query.sh"
-host_wants='unset|unset|C.UTF-8|'
-[ "$(uname -s)" != Darwin ] || host_wants='C|C|C|'
+own_wants='unset C|unset en_US.UTF-8|C.UTF-8 unset|' host_wants='unset C|unset en_US.UTF-8|C.UTF-8 unset|' utf8=C.UTF-8
+if [ "$(uname -s)" = Darwin ]; then host_wants='C C|C en_US.UTF-8|C unset|' utf8=en_US.UTF-8; fi
 for row in 'not a call|{}' 'a call it translates|{"tool_name":"run_terminal_command","tool_input":{"command":"ls"}}' 'a call as it is|{"tool_name":"Read","tool_input":{}}'; do
     for system in darwin24 linux-gnu; do
         for probe in "$tmp/all-probe.sh" "$tmp/block-token-shaped-web-query.sh" block-token-shaped-web-query.sh; do
             all_seen='' want=$host_wants
-            [ "$probe" = "$tmp/all-probe.sh" ] || want='unset|unset|C.UTF-8|'
+            [ "$probe" = "$tmp/all-probe.sh" ] || want=$own_wants
             for lang_set in '' LANG=en_US.UTF-8 LC_ALL=C.UTF-8; do
                 : > "$tmp/all-seen"
                 printf '%s' "${row#*|}" | (cd "$tmp" && env -u LC_ALL -u LANG -u LC_CTYPE OSTYPE="$system" ${lang_set:+"$lang_set"} LANG_SEEN="$tmp/all-seen" \
@@ -73,6 +73,20 @@ for row in 'not a call|{}' 'a call it translates|{"tool_name":"run_terminal_comm
         done
     done
 done
+
+mkdir -p "$tmp/web-project/scripts/hooks"
+printf '%s\n' "tok_re='sample-[[:alnum:]]{4}'" > "$tmp/web-project/scripts/hooks/detect-token-in-output.sh"
+web_rc() {
+    local rc=0
+    jq -nc --arg q "$1" '{hook_event_name:"PreToolUse",tool_name:"WebSearch",tool_input:{query:$q}}' | env -u LC_ALL -u LANG -u LC_CTYPE ${2:+"$2"} CLAUDE_PROJECT_DIR="$tmp/web-project" \
+        bash "$GUARD/hooks/translate-tool-call.sh" "$GUARD/hooks/fences/hooks/block-token-shaped-web-query.sh" >/dev/null 2>"$tmp/web.err" || rc=$?
+    [ "$rc" != 2 ] || grep -qF 'holds a GitHub-token-shaped string' "$tmp/web.err" || rc="2 for another reason: $(cat "$tmp/web.err")"
+    echo "$rc"
+}
+want 2 "$(web_rc 'what is sample-äöüé' "LANG=$utf8")" "14306 web search, LANG=$utf8: a project's own pattern still reads letters outside English"
+want 2 "$(web_rc 'what is sample-äöüé' "LC_ALL=$utf8")" "14306 web search, LC_ALL=$utf8: a project's own pattern still reads letters outside English"
+want 2 "$(web_rc 'what is sample-abcd' '')" "14306 web search, no language set: the check still refuses"
+want 0 "$(web_rc 'wie wird das Wetter in Köln' '')" "14306 web search, no language set: an ordinary search passes"
 
 cat > "$tmp/dg-lang-probe.sh" <<'PROBE'
 trap 'case $BASH_COMMAND in *LC_ALL:-*LANG:-*|"export LANG=C") ;; *) [ -s "$LANG_SEEN" ] || { printenv LANG || echo unset; } >"$LANG_SEEN" ;; esac' DEBUG
