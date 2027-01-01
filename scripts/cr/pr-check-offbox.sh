@@ -119,7 +119,7 @@ mkdir "$out" || { rm -rf "$tmp"; die "--out must be a new directory"; }
 
 tree="" reason=interrupted refusal=75 pool_pid="" place="" machine="" address=""
 plain() { tr -cd '[:print:]' | cut -c1-600; }
-pool_said() { sed -n "s/^$1-pool: //p" "$tmp/stderr" | awk '/^(started|reused|leased|starting instabox|the watcher stays|cannot claim the pool)/ { next } /^instabox refused: / { second = $0; next } { last = $0 } /^start refused: / { exit } END { print last == "" ? second : last }' | plain; }
+pool_said() { sed -n "s/^$1-pool: //p" "$tmp/stderr" | awk '/^(started|reused|leased|starting instabox|the watcher stays|cannot claim the pool)/ { next } /^instabox refused: / { second = $0; next } { last = $0 } /^start refused: / { exit } END { print (last == "" ? second : last) }' | plain; }
 instabox_said() {
     local said
     said=$(sed -n 's/^boat-pool: instabox refused: //p' "$tmp/stderr" | tail -n 1 | plain)
