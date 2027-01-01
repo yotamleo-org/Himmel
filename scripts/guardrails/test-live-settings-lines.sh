@@ -13,8 +13,8 @@ git init -q "$TMP/fs" || exit 1
 fails=0
 main="Documents/github/himmel"
 
-# Claude Code reads Edit rules as gitignore patterns: ~/x from the home folder, /x from the work folder, **/x anywhere.
-denied() { # <settings> <work folder> <file>; both below the home folder
+# https://code.claude.com/docs/en/permissions: Edit rules are gitignore patterns, ~/x from the home folder, /x from the work folder
+denied() {
     node -e '
 const rules = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).permissions.deny;
 for (const r of rules.filter((x) => x.startsWith("Edit(")).map((x) => x.slice(5, -1)))
@@ -22,7 +22,7 @@ for (const r of rules.filter((x) => x.startsWith("Edit(")).map((x) => x.slice(5,
         "$1" "$2" > "$TMP/fs/.gitignore" || return 2
     git -C "$TMP/fs" check-ignore -q --no-index "$3"
 }
-want() { # <yes|no> <settings> <work folder> <file> <label>
+want() {
     local got=no rc=0
     denied "$2" "$3" "$4" || rc=$?
     case "$rc" in 0) got=yes ;; 1) ;; *) got="error $rc" ;; esac
