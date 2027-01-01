@@ -20,7 +20,7 @@ starter install can show are in [Checking the install](#checking-the-install).
 
 | What you see | Why | The fix |
 | --- | --- | --- |
-| `WARN: 'bun' not found — qmd search will be skipped;` | qmd, the local notes search, runs on bun. A starter install does not use it. | Nothing to do. To add notes search later, install bun from <https://bun.sh> and run the install again. |
+| `WARN: 'bun' not found — qmd search will be skipped;` | qmd, the local search, runs on bun. A starter install sets up both; this line means bun is missing and could not be installed, so the search is left out. | Install bun from <https://bun.sh> and run the install again. If you do not want the search, add `--without-search` to the install command. |
 | `The install is uncommitted on <branch>, which the git gates now refuse commits on.` | The install did not commit itself: you answered no, or it ran without a terminal and could not ask. The git gates it just installed refuse commits on the default branch the message names, apart from this one. | Run the command printed on the next line, `Commit it once with: …`. It makes the one allowed commit on that branch. |
 
 ## Starting a worktree

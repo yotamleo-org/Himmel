@@ -628,7 +628,8 @@ outlives the sum of them.
 
 Both tiers size a **single** hook. A plain `--chain` entry is bounded as
 a unit, so it takes `60` once it has several members regardless of their tier
-(`180`, declared, on the four Claude Code PreToolUse chains) —
+(`180`, declared, on the two Claude Code PreToolUse chains, whose entries
+have `192`, see below) —
 the bound has to cover them serially, or the tail of the chain is skipped
 fail-open. See the dispatcher section below.
 
@@ -700,10 +701,12 @@ unchanged; only the launcher's own process count falls.
   chain, never taken as the max of its members: the members' 15 s fast-guard
   bound would become a 15 s budget for all ten of them, and a single slow member
   could burn it before the later security guards ever ran — a PreToolUse timeout
-  fails OPEN, so those guards would be silently skipped. The four Claude Code
-  PreToolUse chains declare `--entry-timeout-s=180` and carry `"timeout": 180`
-  (R5 in `run-hook-with-bash.test.mjs` keeps the two equal): a must-run guard
-  gets more time when the host is slow. A declared ceiling moves only the entry
+  fails OPEN, so those guards would be silently skipped. The two
+  Claude Code PreToolUse chains (`Bash` and `Read|Grep`) declare
+  `--entry-timeout-s=180`. Both are started by `phase-entry.sh`, which may use
+  10 s of its own first, so their entries carry `"timeout": 192`: 180, those 10
+  and 2 to spare (R5 in `run-hook-with-bash.test.mjs` checks it). The ceiling is high so
+  that a must-run guard gets more time when the host is slow. A declared ceiling moves only the entry
   deadline, which is the ceiling minus the safety margin below: each member's own
   window stays capped by `memberTimeoutMs()`, so a must-run member that does not
   decide inside its own window is still denied, and so is one that has not
@@ -5793,7 +5796,8 @@ Default: ON, but **silent unless something is wrong**. Runs
 `scripts/luna/qmd-staleness.sh --quiet` and prints a `<system-reminder>` only
 when the local qmd index is STALE (older than `QMD_STALENESS_MAX_AGE_HOURS`,
 default 36h), INCOMPLETE (chunks pending embedding), MISSING a required
-collection (opt-in, see below), or UNREADABLE (`qmd status`'s report could not
+collection (opt-in, see below), SHRUNK (a collection has less than half of the
+documents it last had), or UNREADABLE (`qmd status`'s report could not
 be parsed — fail-loud, because an unparseable report is not evidence of
 health). A fresh index prints nothing at all: every line a SessionStart hook
 emits is paid for in every session, and a daily "index is fine" banner is the
