@@ -391,6 +391,10 @@ git check-ignore -q .single-writer || echo .single-writer >> "$(git rev-parse --
 touch .single-writer
 ```
 
+If `git ls-files .single-writer` prints the name, Git already tracks the file: run
+`git rm --cached .single-writer` first, and commit the removal if the file was
+committed.
+
 This is a per-checkout opt-out, not a repo policy. It lifts the edit-tool hook
 only and does not change the git hooks: a commit on `main` or `master` is still refused, so
 commit on a branch and fast-forward as in
