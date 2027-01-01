@@ -35,7 +35,7 @@ run_lint() {
             while IFS= read -r p; do source+=("$p"); done < <(git ls-tree -r --name-only "$rules" -- scripts/lint/gohygiene)
             from_rules scripts/lint/check-go-hygiene.sh scripts/lib/prim.sh ${source[@]+"${source[@]}"} && bash "$gate/scripts/lint/check-go-hygiene.sh" --range "$base" ;;
         env-values)
-            from_rules scripts/ci/{check-hardcoded-env-values.sh,hardcoded-env-values-allow.txt} && bash "$gate/scripts/ci/check-hardcoded-env-values.sh" "$base" ;;
+            from_rules scripts/ci/{check-hardcoded-env-values.sh,hardcoded-env-values-allow.txt} scripts/lib/prim.sh && bash "$gate/scripts/ci/check-hardcoded-env-values.sh" "$base" ;;
         platform-dropped)
             rm -f "$gate/scripts/handover/platform-dropped.re" || return
             from_rules scripts/lint/{check-platform-dropped.sh,platform-dropped-allow.json} scripts/handover/platform-dropped.re && bash "$gate/scripts/lint/check-platform-dropped.sh" --range "$base" ;;

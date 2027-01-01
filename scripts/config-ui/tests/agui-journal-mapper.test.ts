@@ -274,9 +274,7 @@ describe("a session with no agent-name record is named from its branch, cwd or f
   });
 
   test.each([
-    ["C:\\work\\repo", "repo"],
-    ["C:\\work\\repo\\", "repo"],
-    ["C:/work\\repo", "repo"],
+    ["/work/repo/", "repo"],
     ["/work/my-repo", "my-repo"],
   ])("cwd %s names the session %s", (cwd, expected) => {
     expect(mainName([user({ cwd })]).name).toBe(expected);

@@ -22,7 +22,7 @@ bad=""
 while read -r name script want; do
     mkdir -p "$w/t-$name/.claude"
     printf '{"statusLine":{"command":"bash \\"%s\\""}}' "$w/$script" > "$w/t-$name/.claude/settings.json"
-    got="$(env -i PATH="$PATH" HOME="$w/home" USERPROFILE="$w/home" TMPDIR="$w" CLAUDE_CONFIG_DIR="$w/cfg" node -e '
+    got="$(env -i PATH="$PATH" HOME="$w/home" TMPDIR="$w" CLAUDE_CONFIG_DIR="$w/cfg" node -e '
 const [repo, w, name] = process.argv.slice(1);
 const { runProbe } = require(repo + "/scripts/himmelctl/lib/probes.js");
 const manifest = require(repo + "/scripts/install/manifest.json");
