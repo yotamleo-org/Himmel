@@ -230,6 +230,8 @@ else
   echo "SKIP: T12 - git did not accept the hostile branch name '$inject_branch' (got '$created_branch')"
 fi
 
+moved_places="scripts/handover/cr-scores.sh scripts/handover/cr-tune.sh scripts/handover/coderabbit-count.mjs scripts/handover/standards-cadence.sh scripts/handover/known-findings.sh scripts/handover/known-findings.json scripts/handover/critics.json scripts/handover/perspectives/evidence-claim.md scripts/handover/perspectives/outside-security.md scripts/handover/install-cr-gate.sh scripts/handover/set-impl-family.sh scripts/handover/blast-scope.cjs scripts/handover/critic-pair.cjs scripts/handover/single-family.sh scripts/handover/claude-floor.mjs"
+
 build_fake_himmel() {
   local d="$1"
   mkdir -p "$d/scripts/cr" "$d/scripts/guardrails"
@@ -246,8 +248,8 @@ cp "$DIR/anchor-handoff.sh" "$d/scripts/cr/anchor-handoff.sh"
   cp "$DIR/../lib/timeout-bin.sh" "$d/scripts/lib/timeout-bin.sh"
   printf '#!/usr/bin/env bash\n' > "$d/scripts/check-ci.sh"
   printf '#!/usr/bin/env bash\n' > "$d/scripts/handover/resolve-active-item.sh"
-  mkdir -p "$d/scripts/guardrails" "$d/scripts/handover" "$d/scripts/hermes" "$d/scripts/codex" "$d/scripts/lanes" "$d/scripts/observability" "$d/scripts/statusline" "$d/scripts/telegram" "$d/scripts/t3" "$d/scripts/hooks" "$d/scripts/himmelctl/lib"
-  for fp in scripts/handover/append-cr-findings.sh scripts/handover/append-cr-bugs.sh scripts/handover/bug.sh scripts/hermes/invoke.sh scripts/hermes/egress-gate.sh scripts/codex/dispatch-codex-exec.sh scripts/codex/codex-arg-filter.sh scripts/codex/companion-liveness.sh scripts/codex/reap-mcp-fleet.sh scripts/guardrails/egress-matrix-eval.mjs scripts/guardrails/egress-matrix.json scripts/statusline/usage-cache-producer.sh scripts/lanes/usage-status.ts scripts/lanes/bank-status-core.mjs scripts/lanes/funded-max-pct.mjs scripts/lanes/resolve.mjs scripts/lanes/check.mjs scripts/lanes/probe.mjs scripts/lanes/set-lane-override.mjs scripts/lanes/profile-managed.cjs scripts/himmelctl/lib/config-keys.json scripts/observability/quota-sources.ts scripts/telegram/alibaba-probe-once.ts scripts/telegram/quota-gauge.ts scripts/telegram/quota-gauge-alibaba.ts scripts/telegram/chief-route.ts scripts/telegram/live-chief.ts scripts/t3/chief-send.sh scripts/t3/t3-send.sh scripts/hooks/t3-maintainer-lib.sh scripts/telegram/key-brief.ts scripts/telegram/bus.ts scripts/telegram/chief-heartbeat-watch.ts scripts/telegram/poller.ts scripts/telegram/router.ts scripts/telegram/auto-action.ts scripts/telegram/telegram-api.ts scripts/telegram/log-timestamp.ts scripts/telegram/gate.ts scripts/telegram/afk-sudo-route.ts scripts/telegram/run.ts scripts/telegram/triage.ts scripts/telegram/transcribe.ts scripts/telegram/huge-diff-guard.ts scripts/telegram/lane-args.ts scripts/telegram/phi-egress-guard.ts scripts/telegram/round-guard.ts scripts/telegram/config-restore-route.ts scripts/telegram/config-restore.py scripts/lanes/plugin-profiles.mjs scripts/lanes/plugin-profiles.json; do
+  mkdir -p "$d/scripts/guardrails" "$d/scripts/handover" "$d/scripts/hermes" "$d/scripts/codex" "$d/scripts/lanes" "$d/scripts/observability" "$d/scripts/statusline" "$d/scripts/telegram" "$d/scripts/t3" "$d/scripts/hooks" "$d/scripts/himmelctl/lib" "$d/scripts/handover/perspectives"
+  for fp in scripts/handover/append-cr-findings.sh scripts/handover/append-cr-bugs.sh scripts/handover/bug.sh scripts/hermes/invoke.sh scripts/hermes/egress-gate.sh scripts/codex/dispatch-codex-exec.sh scripts/codex/codex-arg-filter.sh scripts/codex/companion-liveness.sh scripts/codex/reap-mcp-fleet.sh scripts/guardrails/egress-matrix-eval.mjs scripts/guardrails/egress-matrix.json scripts/statusline/usage-cache-producer.sh scripts/lanes/usage-status.ts scripts/lanes/bank-status-core.mjs scripts/lanes/funded-max-pct.mjs scripts/lanes/resolve.mjs scripts/lanes/check.mjs scripts/lanes/probe.mjs scripts/lanes/set-lane-override.mjs scripts/lanes/profile-managed.cjs scripts/himmelctl/lib/config-keys.json scripts/observability/quota-sources.ts scripts/telegram/alibaba-probe-once.ts scripts/telegram/quota-gauge.ts scripts/telegram/quota-gauge-alibaba.ts scripts/telegram/chief-route.ts scripts/telegram/live-chief.ts scripts/t3/chief-send.sh scripts/t3/t3-send.sh scripts/hooks/t3-maintainer-lib.sh scripts/telegram/key-brief.ts scripts/telegram/bus.ts scripts/telegram/chief-heartbeat-watch.ts scripts/telegram/poller.ts scripts/telegram/router.ts scripts/telegram/auto-action.ts scripts/telegram/telegram-api.ts scripts/telegram/log-timestamp.ts scripts/telegram/gate.ts scripts/telegram/afk-sudo-route.ts scripts/telegram/run.ts scripts/telegram/triage.ts scripts/telegram/transcribe.ts scripts/telegram/huge-diff-guard.ts scripts/telegram/lane-args.ts scripts/telegram/phi-egress-guard.ts scripts/telegram/round-guard.ts scripts/telegram/config-restore-route.ts scripts/telegram/config-restore.py scripts/lanes/plugin-profiles.mjs scripts/lanes/plugin-profiles.json $moved_places; do
     printf 'placeholder\n' > "$d/$fp"
   done
   (
@@ -1397,6 +1399,7 @@ fx_outcome() {
 fx_bytes_differ() {
   grep -F "differ from the anchor's" "$tmp/fx-last.err" 2>/dev/null | grep -F " $1 " >/dev/null && echo yes || echo no
 }
+fx_bytes_named() { sed -n "s/.*differ from the anchor's ([^)]*): \(.*\)- cr_diff_state=unknown .*/\1/p" "$tmp/fx-last.err"; }
 
 fx_new t41-clean
 out41="$(fx_run)"
@@ -1617,7 +1620,7 @@ fx_new t55-resolve
 out55="$(fx_run)"
 check "$(fx_outcome "$out55")" "delegated" "T55 a resolve-active-item.sh-only edit is a guarded diff, not a no"
 
-for g61 in scripts/handover/append-cr-findings.sh scripts/handover/append-cr-bugs.sh scripts/handover/bug.sh scripts/hermes/invoke.sh scripts/hermes/egress-gate.sh scripts/codex/dispatch-codex-exec.sh scripts/codex/codex-arg-filter.sh scripts/codex/companion-liveness.sh scripts/codex/reap-mcp-fleet.sh scripts/guardrails/egress-matrix-eval.mjs scripts/guardrails/egress-matrix.json scripts/statusline/usage-cache-producer.sh scripts/lanes/usage-status.ts scripts/lanes/bank-status-core.mjs scripts/lanes/funded-max-pct.mjs scripts/lanes/resolve.mjs scripts/lanes/check.mjs scripts/lanes/probe.mjs scripts/lanes/set-lane-override.mjs scripts/lanes/profile-managed.cjs scripts/himmelctl/lib/config-keys.json scripts/observability/quota-sources.ts scripts/telegram/alibaba-probe-once.ts scripts/telegram/quota-gauge.ts scripts/telegram/quota-gauge-alibaba.ts scripts/telegram/chief-route.ts scripts/telegram/live-chief.ts scripts/t3/chief-send.sh scripts/t3/t3-send.sh scripts/hooks/t3-maintainer-lib.sh scripts/telegram/key-brief.ts scripts/telegram/bus.ts scripts/telegram/chief-heartbeat-watch.ts scripts/telegram/poller.ts scripts/telegram/router.ts scripts/telegram/auto-action.ts scripts/telegram/telegram-api.ts scripts/telegram/log-timestamp.ts scripts/telegram/gate.ts scripts/telegram/afk-sudo-route.ts scripts/telegram/run.ts scripts/telegram/triage.ts scripts/telegram/transcribe.ts scripts/telegram/huge-diff-guard.ts scripts/telegram/lane-args.ts scripts/telegram/phi-egress-guard.ts scripts/telegram/round-guard.ts scripts/telegram/config-restore-route.ts scripts/telegram/config-restore.py scripts/lanes/plugin-profiles.mjs scripts/lanes/plugin-profiles.json; do
+for g61 in scripts/handover/append-cr-findings.sh scripts/handover/append-cr-bugs.sh scripts/handover/bug.sh scripts/hermes/invoke.sh scripts/hermes/egress-gate.sh scripts/codex/dispatch-codex-exec.sh scripts/codex/codex-arg-filter.sh scripts/codex/companion-liveness.sh scripts/codex/reap-mcp-fleet.sh scripts/guardrails/egress-matrix-eval.mjs scripts/guardrails/egress-matrix.json scripts/statusline/usage-cache-producer.sh scripts/lanes/usage-status.ts scripts/lanes/bank-status-core.mjs scripts/lanes/funded-max-pct.mjs scripts/lanes/resolve.mjs scripts/lanes/check.mjs scripts/lanes/probe.mjs scripts/lanes/set-lane-override.mjs scripts/lanes/profile-managed.cjs scripts/himmelctl/lib/config-keys.json scripts/observability/quota-sources.ts scripts/telegram/alibaba-probe-once.ts scripts/telegram/quota-gauge.ts scripts/telegram/quota-gauge-alibaba.ts scripts/telegram/chief-route.ts scripts/telegram/live-chief.ts scripts/t3/chief-send.sh scripts/t3/t3-send.sh scripts/hooks/t3-maintainer-lib.sh scripts/telegram/key-brief.ts scripts/telegram/bus.ts scripts/telegram/chief-heartbeat-watch.ts scripts/telegram/poller.ts scripts/telegram/router.ts scripts/telegram/auto-action.ts scripts/telegram/telegram-api.ts scripts/telegram/log-timestamp.ts scripts/telegram/gate.ts scripts/telegram/afk-sudo-route.ts scripts/telegram/run.ts scripts/telegram/triage.ts scripts/telegram/transcribe.ts scripts/telegram/huge-diff-guard.ts scripts/telegram/lane-args.ts scripts/telegram/phi-egress-guard.ts scripts/telegram/round-guard.ts scripts/telegram/config-restore-route.ts scripts/telegram/config-restore.py scripts/lanes/plugin-profiles.mjs scripts/lanes/plugin-profiles.json $moved_places; do
   fx_new "t61-$(basename "$g61" | tr . -)"
   (
     cd "$fx_wt" || exit 1
@@ -1627,7 +1630,39 @@ for g61 in scripts/handover/append-cr-findings.sh scripts/handover/append-cr-bug
   out61="$(fx_run)"
   check "$(fx_outcome "$out61")" "anchor" "T61 a hidden $g61-only edit is not read as no"
   check "$(fx_bytes_differ "$g61")" "yes" "T61 stderr names $g61 as differing"
+  check "$(fx_bytes_named)" "$g61 " "T61 stderr names no other file than $g61"
 done
+
+for moved in $moved_places; do
+  fx_new "moved-$(basename "$moved" | tr . -)"
+  (
+    cd "$fx_wt" || exit 1
+    printf 'moved edit\n' >> "$moved"
+    git add -A
+    git commit -q -m "touch one moved place"
+  )
+  out_moved="$(fx_run)"
+  check "$(fx_outcome "$out_moved")" "delegated" "a commit that touches only $moved is a guarded diff"
+  check "$(get_kv "$out_moved" cr_diff_files)" "$moved" "cr_diff_files names exactly $moved"
+done
+
+fx_new moved-control
+(
+  cd "$fx_wt" || exit 1
+  printf 'moved edit\n' >> scripts/handover/critics.json
+  git add -A
+  git commit -q -m "touch one moved place"
+)
+mutant_moved="$tmp/pr-check-context-moved.sh"
+if literal_replace "$SCRIPT" "$mutant_moved" "':(top)scripts/handover/critics.json'" "
+    # ':(top)scripts/handover/critics.json'
+   "; then
+  place_ctx "$fx_anchor/scripts/cr" "$mutant_moved"
+  check "$(get_kv "$(fx_run)" cr_diff_files)" "" "control: with its entry turned into a comment, the changed critics.json is not named"
+else
+  echo "FAIL: the control for the moved places could not be built - $(cat "$tmp/literal_replace.err" 2>/dev/null)"
+  fail=1
+fi
 
 fx_new t56-guardrails-lib
 (
