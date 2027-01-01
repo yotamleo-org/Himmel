@@ -124,7 +124,7 @@ clear_alarms() {
         case "$worker" in
             graphmap-* | graph-publish-* | post-merge-graph | post-merge-publish | post-merge-peer | post-merge-pages | post-merge-after) ;;
             post-merge-stale-graph | post-merge-stale-published | post-merge-stale-peer | post-merge-stale-search) ;;
-            graph-semantic-* | graph-data-* | graph-choices-* | graph-subscription-* | graph-config-unreadable | graph-channel-publish) ;;
+            graph-semantic-* | graph-data-* | graph-choices-* | graph-subscription-* | graph-config-unreadable | graph-channel-publish | graph-key-*) ;;
             post-merge-*) [ "$TICK_ACTION" = graph ] || continue ;;
             *) continue ;;
         esac
