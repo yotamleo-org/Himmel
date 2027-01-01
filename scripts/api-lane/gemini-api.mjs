@@ -1,30 +1,5 @@
 #!/usr/bin/env node
 // one-shot Gemini API launcher.
-// Sends one prompt (tool-free by default) to the Gemini Developer API (generateContent), billed to the Google account named by
-// HIMMEL_GEMINI_ACCOUNT, under the same cap / reserve / settle ledger as the Anthropic and OpenAI API lanes
-// (scripts/lib/api-credit-state.mjs), kept on its own roster so the three never share an account.
-//
-// Usage: node gemini-api.mjs -p [prompt] --model M --max-budget-usd N --corpus C --purpose P
-//                            [--output-format text|json] [--effort minimal|low|medium|high]
-//                            [--append-system-prompt-file F] [--tools Read,Glob,Grep --tool-root DIR --tool-ref SHA]
-//        With no prompt after -p the prompt is read from stdin (a TTY and a prompt over 8 MiB are refused).
-// Env:   HIMMEL_API_LANE=on  HIMMEL_GEMINI_ACCOUNT=<A|B|C|D>   (auto is not supported)
-//        [HIMMEL_GEMINI_CREDIT_CONFIG=<roster>] default ~/.himmel/state/api-credit-gemini/config.json
-//        [HIMMEL_GEMINI_BASE_URL=<url>] loopback-only test seam, default https://generativelanguage.googleapis.com/v1beta
-//        [HIMMEL_API_CALL_TIMEOUT_S=<seconds>] the call is aborted at this age (default 3600)
-//        The key is read only from key-<account>.env beside the roster's ledger (one line, GEMINI_API_KEY=<key>,
-//        a regular file opened without following symlinks, mode 600, owned by the caller). GEMINI_API_KEY and
-//        GOOGLE_API_KEY in the environment are never used. The key travels only in the x-goog-api-key header: never
-//        in a URL, a log, a command line or a file.
-//        The roster must set enforce_budget true and a positive cap_usd (e.g. "75.000000" initially).
-//        Both launchers check --corpus and --purpose and the full outbound payload against scripts/guardrails/egress-matrix.json
-//        before reading the key or reserving credit.
-// The spend is bounded before the request: maxOutputTokens (thinking tokens count toward it) is derived from the
-//        budget, the model's output price and an upper bound of the input size, so a call cannot cost more than
-//        --max-budget-usd. Cached input (implicit caching) is billed at the cached rate, thinking tokens as output.
-// Exit:  0 the response completed; 1 the call failed, the response was incomplete, or ledger settlement failed after
-//        printing the result (cost settled where known); 2 a refusal before any request; 6 the account's key was
-//        rejected; 124 the call timed out (cost unknown, the reservation is marked unknown).
 import { execFileSync } from 'node:child_process';
 import { closeSync, constants as fsConstants, existsSync, fstatSync, lstatSync, openSync, readFileSync, readSync, readlinkSync, realpathSync } from 'node:fs';
 import { request as httpRequest } from 'node:http';
@@ -47,7 +22,6 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 export const MAX_PROMPT = 8 * 1024 * 1024;
 const MAX_OUT_CAP = 65536;
 const MIN_OUT = 16;
-// A non-streaming gemini-4 request stops here with CONTINUATION: https://docs.cloud.google.com/gemini-enterprise-agent-platform/reference/models/inference
 const REQUEST_OUT_CAP = 32768n;
 const MAX_REQUESTS = 6;
 const EFFORTS = ['minimal', 'low', 'medium', 'high'];
@@ -649,7 +623,6 @@ export function usageOf(u) {
 export const textOf = (response) => (Array.isArray(response?.candidates?.[0]?.content?.parts) ? response.candidates[0].content.parts : [])
   .filter((p) => typeof p?.text === 'string' && p.thought !== true).map((p) => p.text).join('');
 
-// Not fetch: it gives up after 300 s without response headers, https://github.com/nodejs/undici/blob/main/docs/docs/api/Client.md
 function post(url, headers, body, signal) {
   return new Promise((done, fail) => {
     const send = url.startsWith('https:') ? httpsRequest : httpRequest;
@@ -904,6 +877,21 @@ async function main() {
 
 const isEntry = () => { try { return realpathSync(fileURLToPath(import.meta.url)) === realpathSync(process.argv[1]); } catch { return false; } };
 if (process.argv[1] && isEntry()) {
+  if ((process.argv[2] === '-h' || process.argv[2] === '--help')) {
+    process.stdout.write(`gemini-api.mjs: one prompt to the Gemini Developer API, billed to a Google API account.
+Usage: node gemini-api.mjs -p [prompt] --model M --max-budget-usd N --corpus C --purpose P
+         [--output-format text|json] [--effort minimal|low|medium|high] [--append-system-prompt-file F]
+         [--tools Read,Glob,Grep --tool-root DIR --tool-ref SHA]
+With no prompt after -p it is read from stdin.
+Env: HIMMEL_API_LANE=on, HIMMEL_GEMINI_ACCOUNT=<A|B|C|D>, HIMMEL_GEMINI_CREDIT_CONFIG,
+HIMMEL_API_CALL_TIMEOUT_S (default 3600). The key is read only from key-<account>.env (mode 600)
+beside the roster's ledger, never from GEMINI_API_KEY or GOOGLE_API_KEY. The roster needs
+enforce_budget true and a positive cap_usd. Corpus and purpose are checked against the egress matrix.
+Exit: 0 completed; 1 failed, incomplete or unsettled; 2 refused before any request;
+6 key rejected; 124 timeout (cost unknown).
+`);
+    process.exit(2);
+  }
   main().then(finish, async (e) => {
     if (e instanceof ToolRefusal || e instanceof Refusal || e instanceof BudgetRefusal) {
       process.stderr.write(`gemini-api: refused: ${e.message}\n`);

@@ -25,6 +25,8 @@ KP=HIMMEL
 kp=$(printf '%s' "$KP" | tr '[:upper:]' '[:lower:]')
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=../../lib/portable-time.sh
+. "$HERE/../../lib/portable-time.sh" || exit 1
 if ! { [ -r "$HERE/tick-test-fixture.sh" ] && . "$HERE/tick-test-fixture.sh"; } 2>/dev/null; then
     printf 'FAIL - %s (tick-test-fixture.sh missing, unreadable or failing to load)\n' "$(basename "$0")"
     exit 1
@@ -448,7 +450,7 @@ rm -f "$wto_cache_f"
 printf '#!/bin/sh\necho $$ > "%s"\nexec sleep 100\n' "$W/wto-slow.pid" > "$W/wto-probe-slow.sh"
 printf '#!/bin/sh\necho x >> "%s"\nexit 3\n' "$W/wto-runs" > "$W/wto-probe-count.sh"
 printf 'ORPHAN /w/a branch=x dirty=0 ahead=1 idle=2d\nORPHAN /w/b branch=y dirty=0 ahead=0 idle=3d\n' > "$wto_cache_f"
-touch -d '2 hours ago' "$wto_cache_f"
+portable_touch_ago 120 "$wto_cache_f"
 rm -f "$W/wto-slow.pid"
 wto_t0=$SECONDS
 wto_slow="$(TICK_DEADLINE_SEC=30 TICK_SECTION_WAIT=2 TICK_WT_ORPHANS_TTL=30 TICK_WORKTREE_ORPHANS_PROBE="$W/wto-probe-slow.sh" TOKEN='' bash "$SUT" --doc "$d4670" 2>/dev/null)"
@@ -465,7 +467,7 @@ TICK_WT_ORPHANS_FAIL_TTL=0 TICK_WT_ORPHANS_TTL=30 TICK_WORKTREE_ORPHANS_PROBE="$
 same 'a failed sweep is re-run once its negative TTL has passed' "$(wc -l < "$W/wto-runs" 2>/dev/null | tr -d ' ')" '2'
 rm -f "$wto_cache_f" "$wto_cache_f.fail" "$W/wto-slow.pid"
 printf '# clean\n' > "$wto_cache_f"
-touch -d '2 hours ago' "$wto_cache_f"
+portable_touch_ago 120 "$wto_cache_f"
 wto_slow0="$(TICK_DEADLINE_SEC=30 TICK_SECTION_WAIT=2 TICK_WT_ORPHANS_TTL=30 TICK_WORKTREE_ORPHANS_PROBE="$W/wto-probe-slow.sh" TOKEN='' bash "$SUT" --doc "$d4670" 2>/dev/null)"
 contains 'a stale clean reading shows its age, never a current all-clear' "$wto_slow0" ' wt-orphans=0@2h'
 if [ -s "$W/wto-slow.pid" ]; then kill "$(cat "$W/wto-slow.pid")" 2>/dev/null || true; fi  # swallow-ok: the stub may already be gone
@@ -622,7 +624,7 @@ contains 'verbose labels the stall field' "$(t6049 --verbose)" 'stall: 2887:conf
 same 'a failing probe with nothing cached reads stall=?' "$(ST_FAIL=1 t6049 | stall_of)" '?'
 rm -f "$st6049/count" "$st6049/cache"
 ST_COUNT="$st6049/count" TICK_STALL_PROBE="$st6049/probe" TICK_STALL_CACHE="$st6049/cache" TICK_STALL_TTL_MIN=60 bash "$SUT" >/dev/null 2>&1
-touch -d '3 hours ago' "$st6049/cache"
+portable_touch_ago 180 "$st6049/cache"
 same 'a failing probe after the TTL emits the last cached value' "$(ST_FAIL=1 ST_COUNT="$st6049/count" TICK_STALL_PROBE="$st6049/probe" TICK_STALL_CACHE="$st6049/cache" TICK_STALL_TTL_MIN=60 bash "$SUT" 2>/dev/null | stall_of)" '2887:conflict,2869:ci-slow'
 : > "$st6049/count"
 ST_FAIL=1 ST_COUNT="$st6049/count" TICK_STALL_PROBE="$st6049/probe" TICK_STALL_CACHE="$st6049/cache" TICK_STALL_TTL_MIN=60 bash "$SUT" >/dev/null 2>&1
@@ -655,7 +657,7 @@ rm -f "$dr7849/count" "$dr7849/cache"
 DR_COUNT="$dr7849/count" TICK_DOCTOR_CMD="$dr7849/doctor" TICK_DOCTOR_CACHE="$dr7849/cache" bash "$SUT" >/dev/null 2>&1
 same 'the second tick inside the TTL serves the cached ids' "$(DR_FAIL=1 DR_COUNT="$dr7849/count" TICK_DOCTOR_CMD="$dr7849/doctor" TICK_DOCTOR_CACHE="$dr7849/cache" bash "$SUT" 2>/dev/null | doctor_of)" 'C16-hooks,C77-bridge-stale'
 same 'two ticks inside the TTL run the doctor once' "$(wc -l < "$dr7849/count" | tr -d ' ')" '1'
-touch -d '3 hours ago' "$dr7849/cache"
+portable_touch_ago 180 "$dr7849/cache"
 same 'a failing doctor after the TTL emits the last cached ids' "$(DR_FAIL=1 DR_COUNT="$dr7849/count" TICK_DOCTOR_CMD="$dr7849/doctor" TICK_DOCTOR_CACHE="$dr7849/cache" bash "$SUT" 2>/dev/null | doctor_of)" 'C16-hooks,C77-bridge-stale'
 same 'a missing doctor script leaves doctor= off the line' "$(TICK_DOCTOR_CMD="$dr7849/no-such-doctor" TICK_DOCTOR_CACHE="$dr7849/none" bash "$SUT" 2>/dev/null | doctor_of)" ''
 rm -f "$dr7849/count" "$dr7849/slow".*
@@ -672,7 +674,7 @@ mkdir "$dr7849/held.cache.run"
 DR_COUNT="$dr7849/count" TICK_DOCTOR_WAIT_SEC=1 TICK_DOCTOR_CMD="$dr7849/doctor" TICK_DOCTOR_CACHE="$dr7849/held.cache" bash "$SUT" > "$dr7849/held-line" 2>/dev/null
 same 'a live run directory keeps a second tick from starting a run' "$(cat "$dr7849/count" 2>/dev/null | wc -l | tr -d ' ')" '0'
 same 'a tick waiting on a run another tick holds reads doctor=?' "$(doctor_of < "$dr7849/held-line")" '?'
-touch -d '20 minutes ago' "$dr7849/held.cache.run"
+portable_touch_ago 20 "$dr7849/held.cache.run"
 DR_COUNT="$dr7849/count" TICK_DOCTOR_CMD="$dr7849/doctor" TICK_DOCTOR_CACHE="$dr7849/held.cache" bash "$SUT" > "$dr7849/lost-line" 2>/dev/null
 same 'a run directory older than 15 minutes is a lost run and a new one starts' "$(doctor_of < "$dr7849/lost-line")" 'C16-hooks,C77-bridge-stale'
 
@@ -1129,7 +1131,7 @@ same 'RED control: a healthy budget judges the merged PR stale' "$(ps_run 4000 |
 st_tick() {
     local d="$W/st-$1"
     rm -rf "$d"; seed_floor "$d" "$1"
-    printf '2887:conflict' > "$W/stall-q.cache"; touch -d '3 hours ago' "$W/stall-q.cache"
+    printf '2887:conflict' > "$W/stall-q.cache"; portable_touch_ago 180 "$W/stall-q.cache"
     : > "$W/qstub.log"
     q_tick "$d" TICK_STALL_PROBE="$HERE/pr-stall.sh" TICK_STALL_CACHE="$W/stall-q.cache" TICK_STALL_TTL_MIN=60 | stall_of
 }
@@ -1331,7 +1333,7 @@ contains '11376 a stale line whose count disagrees with its keys reads unowned=?
 printf '# chief\n\nfocus-version: v9.9.9\nqueue: wake=done:'"$KP"'-9102-S1 and '"$KP"'-9101x\n' > "$un_dir/chief.md"
 printf 'status=ok\ngen=1\ndirty=\nstale=2:'"$KP"'-9101,'"$KP"'-9102\n' > "$un_dir/focus-state"
 contains '11376 a longer token that starts with the key does not queue it' "$(un_tick)" ' unowned=2:'"$KP"'-9101,'"$KP"'-9102'
-touch -d '-1 hour' "$un_dir/focus-state"
+portable_touch_ago 60 "$un_dir/focus-state"
 printf 'sdrift=unknown\n' > "$un_dir/focus-drift.txt"
 un_partial="$(un_tick)"
 contains '11376 control: the newer drift file is the stale feed' "$un_partial" ' stale=partial:0:'

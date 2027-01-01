@@ -1,26 +1,20 @@
 #!/usr/bin/env bash
 # cr-reset.sh <pr> — reset a PR branch's /pr-check review-round counters
 # (the Telegram /cr-reset break-glass op).
-#
-# A PR can park after three full reviews and one delta round until the
-# operator resets it by hand. This is that reset as one checked-in step: it maps
-# the PR to its head branch with gh, refuses a fork and a branch with no
-# review-round state, takes the review-counter lock (the same namespace
-# review-round.sh start uses), and MOVES <branch>.head/.round/.delta, the
-# batch residual key .deferred-to, the free rounds .free, the round scope
-# .scope, the size baseline .size0 and the start snapshot .start.bak to <file>.bak-<timestamp> — a
-# backup and a reset in one rename each.
-#
-# Reached from the trusted bridge (auto-action.sh, behind the operator's
-# one-time /confirm code). An agent can reach it through the classifier too,
-# so the agent marker refuses here (rc 19), as in cr-grant-delta.
-#
-# Exit: 0 reset / 1 bad input / 5 lock or state error / 12 not resettable
-# (closed, fork, or no review-round state for the branch) / 13 gh failed /
-# 19 agent marker.
-# Seams: CR_RESET_GH (gh), CR_RESET_PRIMARY (the checkout whose git common dir
-# holds the state; default this script's own), CR_RESET_LOCK_LIB.
+# Exit: 0 reset / 1 bad input / 2 help / 5 lock or state error / 12 not resettable (closed, fork, or no review-round state for the branch) / 13 gh failed / 19 agent marker.
 set -uo pipefail
+case "${1:-}" in
+-h|--help)
+  cat <<'EOF'
+cr-reset.sh: reset the /pr-check review-round state of a PR's head branch.
+Usage: cr-reset.sh <pr-number>
+Round files are renamed to <file>.bak-<timestamp>, not deleted.
+Refused inside a Claude session (CLAUDECODE set).
+Exit: 0 reset, 1 bad input, 2 this help, 5 lock or state error, 12 not resettable (closed,
+fork, or no review-round state), 13 gh failed, 19 agent marker.
+EOF
+  exit 2 ;;
+esac
 
 PR="${1:-}"
 case "$PR" in ''|*[!0-9]*) echo "ERR cr-reset: usage: cr-reset.sh <pr-number>" >&2; exit 1 ;; esac

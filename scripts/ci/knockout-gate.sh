@@ -1,15 +1,20 @@
 #!/usr/bin/env bash
-# Revert the non-test half of a PR in a disposable worktree. At least one
-# impacted suite must fail there; unchanged-green or untested changes fail.
-# Usage: knockout-gate.sh <base>..<head>
-#        knockout-gate.sh <base> <head>
-# Exit: 0 detected, 1 failed gate, 2 usage, 3 not applicable, 4 no verdict.
-# Env: SUITE_TIMEOUT per-suite cap in seconds (default 600).
-#      SUITE_TIMEOUTS space-separated <suite path>=<seconds> overrides of it.
+# Revert the non-test half of a PR in a disposable worktree.
 # Platform: bash 3.2+, git, timeout; suite runtimes must already be installed.
-# JS suite deps are installed per scratch tree by the selector's --run
-# (lockfile-pinned, --ignore-scripts), never fetched by a bare npx or bun.
+# Exit: 0 detected, 1 failed gate, 2 usage, 3 not applicable, 4 no verdict.
 set -uo pipefail
+case "${1:-}" in
+-h|--help)
+  cat <<'EOF'
+knockout-gate.sh: revert the non-test half of a PR in a throw-away worktree; an impacted suite must fail.
+Usage: knockout-gate.sh <base>..<head>
+       knockout-gate.sh <base> <head>
+Variables: SUITE_TIMEOUT (per-suite seconds, default 600), SUITE_TIMEOUTS (space-separated
+<suite>=<seconds> overrides).
+Exit: 0 detected, 1 failed gate, 2 usage, 3 not applicable, 4 no verdict.
+EOF
+  exit 2 ;;
+esac
 unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_PREFIX GIT_IMPLICIT_WORK_TREE GIT_GRAFT_FILE GIT_REPLACE_REF_BASE GIT_SHALLOW_FILE GIT_CONFIG GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT
 TOOLS="$(cd "$(dirname "$0")/../cr" && pwd)" || exit 1
 usage() { echo 'usage: knockout-gate.sh <base>..<head> | <base> <head>' >&2; exit 2; }

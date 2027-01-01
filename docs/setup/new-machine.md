@@ -792,16 +792,11 @@ Write it bare: `"model": "claude-fable-5-2"`, never `"claude-fable-5-2[1m]"`.
 Fable 5.2 needs Claude Code v2.1.321 or later. On a Pro, Max or Ultra plan, the
 first run of that version moves a saved `"claude-fable-5-1"` to the `fable` alias.
 Write it bare as configuration hygiene: a suffix there is a station-wide default nobody
-chose per worker, and it does not reliably change the context window. Set the mode where
-it is observable, at arming.
+chose per session, and it does not reliably change the context window.
 
-Context mode is an **arming-time** choice instead: `--context 1m|standard` on
-`headed-arm.sh` (its 7th positional), defaulting
-to `standard` for every arm, chief or not; a chief (armed
-through `chief.sh`, which has no `--context` flag of its own) can still
-opt into `1m` via `CHIEF_CONTEXT=1m` in the launching shell. The measured
-behaviour of both levers (which model ids accept the suffix, what a plain launch
-actually reports, and why `--autocompact` is the half that does the work) is in
+For a chief, choose the context mode at its start instead: `chief.sh --context 1m|standard`, or
+`CHIEF_CONTEXT=standard` in the launching shell. A chief defaults to `1m`. The measured
+behaviour (which model ids accept the suffix and what a plain launch actually reports) is in
 [`docs/internals/lane-calibration.md`](../internals/lane-calibration.md#context-mode--an-arming-time-choice-not-a-station-default).
 
 ### Optional personal working principles
