@@ -238,7 +238,7 @@ function desktopTop(p: Probes, dirs: string[], used: Record<string, number>, pre
   if (!prev || !(grew(dir) > 0)) return null;
   const worked = (x: { pid: string; ticks: number }) => x.ticks - (before.get(x.pid) ?? 0);
   const most = all.filter((x) => x.dir === dir).sort((a, b) => worked(b) - worked(a))[0];
-  return { name: /^[\w. -]+$/.test(most?.name ?? "") ? most.name : "a desktop program", threads: grew(dir) / 1000 / (now - Date.parse(prev.ts)) };
+  return { name: /^[\w.-]+$/.test(most?.name ?? "") ? most.name : "a desktop program", threads: grew(dir) / 1000 / (now - Date.parse(prev.ts)) };
 }
 
 export function collectSample(p: Probes, classes: Record<string, Class>, before: string[], peak?: Peak, prev?: Row, procs: Procs = readProcs(p)): Row & { batch_capped: boolean; counts: Record<string, number> } {

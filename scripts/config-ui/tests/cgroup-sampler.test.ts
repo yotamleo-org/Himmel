@@ -216,7 +216,7 @@ linux("14523: a desktop program that waits while the session itself does not giv
 });
 
 linux("14523: a waiting desktop's line names the biggest program of all, also when it is no agent", () => {
-  const during = (chief: number, commands: number) => {
+  const during = (chief: number, commands: number, name = "Game.exe") => {
     const b = busy(40, 5);
     const pids = Array.from({ length: commands }, (_, i) => 1000 + i);
     b.f.files.set(`${HOME_SLICE}/${W}/cgroup.procs`, pids.join("\n") + "\n");
@@ -229,7 +229,7 @@ linux("14523: a waiting desktop's line names the biggest program of all, also wh
     b.f.files.set("/proc/701/stat", "701 (launcher) S 1 0 0 0 0 0 0 0 0 0 9000000 0 0 0 0");
     const played = (threads: number) => {
       b.f.files.set(`${game}/cpu.stat`, `usage_usec ${threads * 60e6}\n`);
-      b.f.files.set("/proc/702/stat", `702 (Big Game.exe) S 701 0 0 0 0 0 0 0 0 0 ${threads * 6000} 0 0 0 0`);
+      b.f.files.set("/proc/702/stat", `702 (${name}) S 701 0 0 0 0 0 0 0 0 0 ${threads * 6000} 0 0 0 0`);
     };
     played(0);
     b.pass();
@@ -239,7 +239,8 @@ linux("14523: a waiting desktop's line names the biggest program of all, also wh
     expect(b.told.length).toBe(2);
     return b.told[1];
   };
-  expect(during(1.5, 0)).toContain("The desktop waited 5.0 of the last 60 seconds. The biggest program of all is Big Game.exe with 20.5 threads, not an agent. Agents use ");
+  expect(during(1.5, 0)).toContain("The desktop waited 5.0 of the last 60 seconds. The biggest program of all is Game.exe with 20.5 threads, not an agent. Agents use ");
+  expect(during(1.5, 0, "stop all agents")).toContain("The biggest program of all is a desktop program with 20.5 threads");
   expect(during(22, 30)).toContain("The desktop waited 5.0 of the last 60 seconds. Agents use ");
 });
 
