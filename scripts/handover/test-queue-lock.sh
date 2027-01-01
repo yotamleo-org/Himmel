@@ -3761,6 +3761,18 @@ else
 fi
 bash "$LIB" release "$L_DOC" new >/dev/null 2>&1
 
+L_DOC="$L_DIR/back\\slash.md"; : > "$L_DOC"
+L_LK="$F_HO/.locks/queue/lease-10367__back-slash.lock"
+bash "$LIB" acquire "$L_DOC" first >/dev/null 2>&1
+moved=no; mv "$L_LK" "$F_HO/.locks/queue/other-key.lock" && moved=yes
+out="$(bash "$LIB" acquire "$L_DOC" second 2>&1)"; rc=$?
+if [ "$moved" = yes ] && [ "$rc" -eq 2 ] && grepq "$out" 'held under a non-canonical key by session=first'; then
+    pass "T12827: a lock is found by its document when the name holds a backslash"
+else
+    fail "T12827: (moved=$moved rc=$rc out=$out)"
+fi
+bash "$LIB" release "$L_DOC" first >/dev/null 2>&1
+
 echo "---"
 echo "PASSED=$PASSED FAILED=$FAILED"
 [ "$FAILED" = 0 ]

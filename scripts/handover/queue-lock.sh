@@ -343,6 +343,13 @@ _ql_json_field() {
     printf '%s' "$_HP_FIELD"
 }
 
+_ql_lock_doc() {
+    local raw
+    raw=$(_ql_json_field "$1/owner.json" handover)
+    _hp_json_unescape "$raw"
+    if [ "$_HP_UNESC_OK" -eq 1 ]; then printf '%s' "$_HP_UNESC"; else printf '%s' "$raw"; fi
+}
+
 _ql_json_field_str() {
     _hp_json_field "$1" "$2"
     printf '%s' "$_HP_FIELD"
@@ -563,7 +570,7 @@ _ql_scan_namesakes() {
             name=$(basename "$lk" .lock)
             case "$name" in "$s"|*__"$s") ;; *) continue ;; esac
             if [ -f "$lk/owner.json" ]; then
-                h=$(_ql_json_field "$lk/owner.json" handover)
+                h=$(_ql_lock_doc "$lk")
                 [ -n "$h" ] && [ -f "$h" ] && continue
             fi
             printf '%s\n' "$lk"
@@ -579,7 +586,7 @@ _ql_scan_locks() {
         [ -n "$root" ] || continue
         for lk in "$root"/.locks/queue/*.lock; do
             [ -f "$lk/owner.json" ] || continue
-            h=$(_ql_json_field "$lk/owner.json" handover)
+            h=$(_ql_lock_doc "$lk")
             _ql_doc_matches "$h" "$doc" || continue
             if [ "$h" = "$doc" ]; then
                 exact="$exact$lk"$'\n'
@@ -599,7 +606,7 @@ _ql_find_owned() {
     while IFS= read -r lk; do
         [ -n "$lk" ] || continue
         _ql_owner_matches "$lk" "$token" || continue
-        h=$(_ql_json_field "$lk/owner.json" handover)
+        h=$(_ql_lock_doc "$lk")
         if [ "$h" = "$doc" ]; then
             exact="$lk"; ne=$((ne + 1))
         else
@@ -701,7 +708,7 @@ _ql_owner_provably_dead() {
     kill -0 "$pid" 2>/dev/null && return 1
     ps -p "$pid" >/dev/null 2>&1 && return 1
     _ql_holder_live "$lk" "$ttl" && return 1
-    doc=$(_ql_json_field "$lk/owner.json" handover)
+    doc=$(_ql_lock_doc "$lk")
     stem="${doc##*/}"
     stem="${stem%.md}"
     [ -n "$stem" ] || return 1

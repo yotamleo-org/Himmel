@@ -904,7 +904,6 @@ class VM:
         flows through a real OS pipe.
         """
         bash = "bash"
-        local_fwd = str(local_root)
         excludes = tuple(excludes) + tuple(e for e in SECRET_EXCLUDES if e not in excludes)
         exclude_flags = " ".join(shlex.quote(f"--exclude={e}") for e in excludes)
         key = os.path.expanduser("~/.ssh/id_ed25519")
@@ -924,7 +923,7 @@ class VM:
             raise EnvironmentError(str(e)) from e
         remote = f"mkdir -p {guest_dest} && tar xzf - -C {guest_dest}"
         pipe = (
-            f"tar czf - {exclude_flags} -C {local_fwd} . "
+            f"tar czf - {exclude_flags} -C {shlex.quote(str(local_root))} . "
             f"| ssh {ssh_target} {shlex.quote(remote)}"
         )
         argv = [bash, "-c", pipe]

@@ -1379,6 +1379,13 @@ class TestSyncRepo(unittest.TestCase):
         self.assertEqual(len(calls), 1)
         return calls[0]
 
+    def test_local_path_reaches_tar_as_one_word(self):
+        import shlex
+        root = "/srv/x/my back\\slash"
+        pipe = self._captured_argv(self._vm(), root)[-1]
+        toks = shlex.split(pipe)
+        self.assertEqual(toks[toks.index("-C") + 1], root)
+
     def test_command_contains_dest_mkdir_and_tar_extract(self):
         vm = self._vm()
         argv = self._captured_argv(vm, "/srv/x/himmel")
