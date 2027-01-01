@@ -16,9 +16,6 @@ def figures:
     | {$allowance, $credit, $unrated, past_plan: ($spent - .allowanceUSD),
         left: ([$allowance + $credit, (.remainingUSD | values - $unrated)] | min * 1000000 | round / 1000000)};
 
-# Reads `instabox workspace get <org> --json`: the monthly spend cap, the most this month's use may go past the plan. Nothing when none is set.
-def spend_cap: .limits.spendCapUSD | select(money);
-
 def at: strings | capture("^(?<d>[0-9]{4}-[0-9]{2}-[0-9]{2})T(?<t>[0-9]{2}:[0-9]{2}:[0-9]{2})([.][0-9]+)?Z$") | "\(.d) \(.t) UTC";
 def used_up($window; $from):
     {day: "today", hour: "this hour", minute: "this minute"}[$window // ""]

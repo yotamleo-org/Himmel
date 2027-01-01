@@ -23,9 +23,8 @@ instabox_room() {
             .[0] | figures as $f | .cost | (.creditsUsedUSD | money) and (.starts.nextStartUSD | money)
                 and ([.creditsUsedUSD + $f.unrated, $f.past_plan] | max) + .starts.nextStartUSD + 2 < $c.maxCredit' <<<"$usage" >/dev/null 2>&1 ||
             { log "instabox refused: the credit used reaches maxCredit, or cannot be read"; return 1; }
-    elif ! INSTA_CLI_SECS=60 instabox_cli workspace get "$org" --json </dev/null |
-        jq -L "$HERE/../../evidence" -es 'include "instabox-usage"; length == 1 and (.[0] | spend_cap | true)' >/dev/null 2>&1; then
-        log "instabox refused: no monthly spend cap is set at InstaBox, or it cannot be read; set one there, or maxCredit on the instabox entry in vm.places"
+    elif ! jq -L "$HERE/../../evidence" -se 'include "instabox-usage"; .[0] | figures.allowance > 2' <<<"$usage" >/dev/null 2>&1; then
+        log "instabox refused: the plan's allowance is used up, and bought credit is used only when maxCredit is set on the instabox entry in vm.places"
         return 1
     fi
     jq -se --argjson c "$config" '

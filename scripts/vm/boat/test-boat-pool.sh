@@ -3234,13 +3234,13 @@ insta_may() {
 }
 POLICY
     jq -n --arg policy "$CASE/policy" '{kind:"instabox",atOnce:3,startsPerDay:7,org:"demo",snapshot:"clean",
-        repository:"https://github.com/example/project",policyDir:$policy}' >"$CASE/entry"
+        repository:"https://github.com/example/project",policyDir:$policy,maxCredit:50}' >"$CASE/entry"
     places() {
         jq -n --slurpfile e "$CASE/entry" '{vm:{places:[$ARGS.positional[]
             | if . == "instabox" then $e[0] else {kind:., atOnce:12, startsPerDay:60} end]}}' --args "$@" >"$CASE/home/.himmel/config.json"
     }
     places boat instabox
-    jq -n '{org:{id:"demo"}, machines:0, limits:{maxMachines:4}, cost:{allowanceUSD:4, creditsUSD:6, costUSD:1, extraStartsUSD:0, overageUSD:0, starts:{enforced:true, extraMonthUSD:0, nextStartUSD:0, extraStarts:"fail",
+    jq -n '{org:{id:"demo"}, machines:0, limits:{maxMachines:4}, cost:{allowanceUSD:4, creditsUSD:6, creditsUsedUSD:0, costUSD:1, extraStartsUSD:0, overageUSD:0, starts:{enforced:true, extraMonthUSD:0, nextStartUSD:0, extraStarts:"fail",
         windows:[("day","hour","minute") | {window:., used:1, included:8}]}}}' >"$F/usage"
     echo '{"limits":{"spendCapUSD":9}}' >"$F/workspace"
     run -- bash scripts/t/test-ok.sh
@@ -3361,16 +3361,6 @@ POLICY
         run -- true
         check "used credit is counted once: $why" said "provider=instabox"
     done
-    cp "$F/free" "$F/usage"
-    for why in '{"limits":{"spendCapUSD":null}}' '{"limits":{}}' '{"limits":{"spendCapUSD":"9"}}' ''; do
-        echo "$why" >"$F/workspace"
-        run -- true
-        check "no maxCredit and no spend cap: ${why:-no answer}" rc_is 125
-        check "no maxCredit and no spend cap: names both" said "no monthly spend cap is set at InstaBox, or it cannot be read; set one there, or maxCredit"
-    done
-    echo '{"limits":{"spendCapUSD":0}}' >"$F/workspace"
-    run -- true
-    check "a spend cap of 0 is a cap: runs" said "provider=instabox"
     jq '.cost.remainingUSD = null' "$F/free" >"$F/usage"
     run -- true
     check "no figure for the spend cap: runs" said "provider=instabox"
@@ -3383,10 +3373,22 @@ POLICY
         check "the spend cap is near or unreadable: $why" rc_is 125
         check "the spend cap is near or unreadable: reason" said "under the spend cap"
     done
-    cp "$CASE/entry" "$CASE/entry.plain"
+    jq 'del(.maxCredit)' "$CASE/entry" >"$CASE/entry.plain"
+    cp "$CASE/entry.plain" "$CASE/entry"
+    places boat instabox
+    for why in . '.cost.creditsUSD = 0' "$pay"; do
+        jq "$why" "$F/free" >"$F/usage"
+        run -- true
+        check "no maxCredit, the plan has room: runs: $why" said "provider=instabox"
+    done
+    for why in '.cost.costUSD = 2' '.cost.costUSD = 7.5' "$pay | .cost.costUSD = 6 | .cost.overageUSD = 2" '.cost.costUSD = 4 | .cost.remainingUSD = 9'; do
+        jq "$why" "$F/free" >"$F/usage"
+        run -- true
+        check "no maxCredit, the plan is used up, bought credit is there: $why" rc_is 125
+        check "no maxCredit, the plan is used up: names the setting" said "bought credit is used only when maxCredit is set"
+    done
     jq '.maxCredit = 10' "$CASE/entry.plain" >"$CASE/entry"
     places boat instabox
-    rm "$F/workspace"
     jq '.cost.creditsUsedUSD = 7' "$F/free" >"$F/usage"
     run -- true
     check "credit used under maxCredit: runs" said "provider=instabox"
@@ -3421,7 +3423,6 @@ POLICY
     run -- true
     check "on the plan, no included start left: refused" rc_is 125
     check "on the plan, no included start left: reason" said "no free machine or included start"
-    echo '{"limits":{"spendCapUSD":9}}' >"$F/workspace"
     cp "$CASE/entry.plain" "$CASE/entry"
     places boat instabox
     cp "$CASE/second.kept" "$F/second"
