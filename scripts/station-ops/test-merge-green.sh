@@ -70,7 +70,7 @@ H=1111111111111111111111111111111111111111
 N=2222222222222222222222222222222222222222
 LINES=$'reader m1: none\njudge m2: none'
 GREEN='[{"name":"tests","bucket":"pass"},{"name":"lint","bucket":"pass"},{"name":"docs","bucket":"skipping"}]'
-view() { printf '{"state":"%s","headRefOid":"%s","mergeable":"%s","baseRefName":"%s","reviewDecision":"%s"}\n' "${1:-OPEN}" "${2:-$H}" "${3:-MERGEABLE}" "${4:-main}" "${5:-}" > "$T/gh/view.7"; }
+view() { printf '{"state":"%s","headRefOid":"%s","mergeable":"%s","baseRefName":"%s","updatedAt":"%s","reviewDecision":"%s"}\n' "${1:-OPEN}" "${2:-$H}" "${3:-MERGEABLE}" "${4:-main}" "${6:-t1}" "${5:-}" > "$T/gh/view.7"; }
 fresh() {
     rm -rf "$Q" "$INBOX" "$T/gh/merged" "$T/gh/no.7" "$T/gh/during" "$T/gh/line" "$T/gh/line-no" "$T/gh/stuck" "$T/gh/runs" "$HOME/.himmel/state/cp/off.pr-7"
     mkdir -p "$Q"; : > "$Q/holds"; : > "$T/gh/merged"
@@ -124,6 +124,8 @@ during() { echo "$1" > "$T/gh/during-what"; cat > "$T/gh/during"; }
 fresh; view OPEN "$N"; during "pr view" <<< "printf '%s\n%s\n' $N '$LINES' > '$Q/7'"; round
 stays "handed in again during the round"; is "handed in again during the round: the new version lies there" "$(head -n 1 "$Q/7")" "$N"
 rm "$T/gh/during"; round; has "and the next round merges it" "$(cat "$T/gh/merged")" "--match-head-commit $N"
+view OPEN "$H" MERGEABLE main "" t2; cp "$T/gh/view.7" "$T/gh/pushed"
+fresh; during "pr checks" <<< "cp '$T/gh/pushed' '$T/gh/view.7'"; waits "pushed and pushed back while its checks were read"; merges "and the next round"
 fresh; view MERGED; during "pr view" <<< "printf '%s\n%s\n' $N '$LINES' > '$Q/7'"; round; stays "handed in again, the old version is merged"
 fresh; during "pr checks" <<< "echo 7 > '$Q/holds'"; comes_back "a hold set during the round" "hold list"
 
@@ -173,6 +175,7 @@ fresh; : > "$Q/github-queue"; look false; echo 'Pull request is not mergeable' >
 fresh; : > "$Q/github-queue"; look false; echo 'API rate limit exceeded' > "$T/gh/line-no"; round; stays "GitHub's rate limit, with the queue"
 fresh; : > "$Q/github-queue"; rm "$T/gh/look"; waits "the queue does not answer" 75
 inline; echo '[{"name":"tests","bucket":"pass"},{"name":"lint","bucket":"pass"},{"name":"x","bucket":"fail"}]' > "$T/gh/checks.7"; comes_back "a check turns red in the queue" "1 checks are red"; is "a check turns red in the queue: taken out" "$(line)" "out"
+inline; echo '[{"name":"tests","bucket":"pass"},{"name":"y","bucket":"pending"},{"name":"x","bucket":"fail"}]' > "$T/gh/checks.7"; comes_back "red in the queue while another check still runs" "1 checks are red"
 fresh; echo '{"data":{"repository":{"mergeQueue":{"id":"MQ_1"}}}}' > "$T/gh/queue"; comes_back "main has a queue and the switch is off" "switch for it is off"
 fresh; rm "$T/gh/queue"; waits "nobody says whether main has a queue" 75
 fresh; look false; merges "without the switch"; is "without the switch: the queue is not asked" "$(line)" ""

@@ -120,7 +120,7 @@ protected() {
 }
 
 one() {
-    local pr="$1" note="$Q/$1" head who line state now merge base review counts red open good lint list files out text rc=0
+    local pr="$1" note="$Q/$1" head who line state now merge base stamp review counts red open good lint list files out text rc=0
     text="$(cat "$note")" || return 0
     head="$(head -n 1 <<< "$text" | tr -d '[:space:]')"
     [[ $head =~ ^[0-9a-f]{40}$ ]] || { back "$pr" - "the note does not start with a full version"; return; }
@@ -130,9 +130,9 @@ one() {
     if held "$pr"; then back "$pr" "$head" "stands on the hold list"; return; fi
     if [ -s "$Q/only" ] && ! grep -qx "$pr" "$Q/only"; then return; fi
 
-    line="$(gh pr view "$pr" --repo "$R" --json state,headRefOid,mergeable,baseRefName,reviewDecision \
-        --jq '[.state,.headRefOid,.mergeable,.baseRefName,.reviewDecision]|join(" ")')" || { unread=1; return; }
-    read -r state now merge base review <<< "$line"
+    line="$(gh pr view "$pr" --repo "$R" --json state,headRefOid,mergeable,baseRefName,updatedAt,reviewDecision \
+        --jq '[.state,.headRefOid,.mergeable,.baseRefName,.updatedAt,.reviewDecision]|join(" ")')" || { unread=1; return; }
+    read -r state now merge base stamp review <<< "$line"
     case "$state" in
         OPEN) ;;
         MERGED) away "$pr" "done" && say "$pr MERGED"; return ;;
@@ -150,7 +150,8 @@ one() {
         ([.[]|select((.name=="ci-gate" or .name=="tests") and .bucket=="pass")]|length),
         ([.[]|select(.name=="lint" and .bucket=="pass")]|length)]|join(" ")')"
     read -r red open good lint <<< "$counts"
-    [[ $lint =~ ^[0-9]+$ ]] && [ "$open" = 0 ] || return 0
+    [[ $lint =~ ^[0-9]+$ ]] || return 0
+    [ "$open" = 0 ] || { [ "$red" != 0 ] && [ -e "$Q/queued/$pr" ]; } || return 0
     [ "$red" = 0 ] || { back "$pr" "$head" "$red checks are red"; return; }
     if queue_on && queue_waits "$pr" "$head"; then return; fi
     [ "$good" -ge 1 ] || return 0
@@ -170,6 +171,7 @@ one() {
     fi
 
     if held "$pr"; then back "$pr" "$head" "stands on the hold list"; return; fi
+    [ "$(gh pr view "$pr" --repo "$R" --json updatedAt --jq .updatedAt)" = "$stamp" ] || { say "$pr moved while it was read, next round"; return; }
     if queue_on; then queue_put "$pr" "$head"; return; fi
     out="$(queue_id)" && [ -n "$out" ] || { unread=1; return; }
     [ "$out" = none ] || { back "$pr" "$head" "main has a merge queue, and the service's switch for it is off"; return; }
