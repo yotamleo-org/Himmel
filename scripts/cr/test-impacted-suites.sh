@@ -4044,7 +4044,10 @@ printf() {
     case "$what" in taken-*)
         command rm -rf -- "$fl_lock_dir/head-deadbeef.lock"
         command mkdir "$fl_lock_dir/head-deadbeef.lock"
-        echo "$OTHER" > "$fl_lock_dir/head-deadbeef.lock/pid" ;;
+        case "$what" in
+            taken-bare-full) : > "$fl_lock_dir/head-deadbeef.lock/other" ;;
+            *) echo "$OTHER" > "$fl_lock_dir/head-deadbeef.lock/pid" ;;
+        esac ;;
     esac
     case "$what" in *-full) return 1 ;; esac
     builtin printf "$@"
@@ -4088,7 +4091,7 @@ case "$what" in stop-*) fl_mutex_acquire; echo "the stop was lost: $?"; exit 1 ;
 rc=0
 fl_head_lock_acquire || rc=$?
 if [ "$rc" = 75 ]; then exit 0; elif [ "$rc" != 0 ]; then echo "acquire ended with $rc"; exit "$rc"; fi
-case "$what" in taken-*) echo 'got the lock' ;; esac
+case "$what" in taken-*) echo 'got the lock' ;; next) : > "$fl_lock_dir/next-got-in" ;; esac
 if [ "$what" = lock ]; then
     hold
     [ "$(cat "$fl_lock_dir/head-deadbeef.lock/pid")" = "$$" ] || echo 'lost the lock' >> "$fl_lock_dir/in"
@@ -4153,16 +4156,24 @@ if [ "$rc" = 0 ] && [ "$(cat "$fls_rd/head-deadbeef.lock.reclaim/pid" 2>/dev/nul
 else
     fail "FLS10 paused guard: rc=$rc left=$(ls -A "$fls_rd") $(cat "$fls_rd.out")"
 fi
-for fls_what in taken-full taken-late own-full; do
+for fls_what in taken-full taken-bare-full taken-late own-full; do
     fls_rd="$FLH/$fls_what"
     mkdir -p "$fls_rd"
     OTHER=$$ bash "$FLH/head-lock-late.sh" "$IS" "$fls_rd" "$fls_what" > "$fls_rd.out" 2>&1; rc=$?
     case "$fls_what" in
         taken-full) fls_want="2 $$"; fls_label='a number that cannot be written does not remove the lock another run has taken meanwhile' ;;
         taken-late) fls_want="0 $$"; fls_label='a number written into a lock that is gone is no lock, and the next one stays' ;;
-        own-full) fls_want='2 '; fls_label='a number that cannot be written leaves no lock of its own' ;;
+        taken-bare-full) fls_want='2 '; fls_label='a number that cannot be written does not remove a lock another run has made and not numbered yet' ;;
+        own-full) fls_want='2 '; fls_label='the lock of a run that could not write its number is cleared by the next one once it is old' ;;
     esac
     fls_got="$rc $(cat "$fls_rd/head-deadbeef.lock/pid" 2>/dev/null)"
+    case "$fls_what" in
+        taken-bare-full) [ -e "$fls_rd/head-deadbeef.lock/other" ] || fls_got="$fls_got, the lock of the other run is gone" ;;
+        own-full)
+            [ ! -d "$fls_rd/head-deadbeef.lock" ] || find "$fls_rd/head-deadbeef.lock" -exec touch -t 202001010000 {} +
+            bash "$FLH/head-lock-late.sh" "$IS" "$fls_rd" next >> "$fls_rd.out" 2>&1
+            if [ ! -e "$fls_rd/next-got-in" ] || compgen -G "$fls_rd/head-*" >/dev/null; then fls_got="$fls_got, the next run did not get in"; fi ;;
+    esac
     if [ "$fls_got" = "$fls_want" ] && ! grep -q 'got the lock' "$fls_rd.out"; then pass "FLS10 $fls_label"; else fail "FLS10 $fls_what: $fls_got, want $fls_want; left=$(ls -A "$fls_rd") $(cat "$fls_rd.out")"; fi
 done
 fls_rd="$FLH/stop-slot"

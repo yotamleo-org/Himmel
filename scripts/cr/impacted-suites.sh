@@ -2528,7 +2528,7 @@ fl_claim_dir() {
     ( trap '' HUP INT TERM; set -C; { printf '%s\n' "$$" || exit 2; } > "$1/pid" ) 2>/dev/null || rc=$?
     case "$rc" in
         0) fl_owns "$1" || rc=1 ;;
-        2) { IFS= read -r _ < "$1/pid"; } 2>/dev/null || rm -rf -- "$1" ;;
+        2) ;;
         *) rmdir "$1" 2>/dev/null; rc=1 ;;
     esac
     return "$rc"
