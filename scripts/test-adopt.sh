@@ -296,7 +296,7 @@ new_trial() {
   git -C "$1" config commit.gpgsign false
   git -C "$1" commit -q --allow-empty -m "chore: initial commit"
 }
-for mode in first unborn only overtaken; do
+for mode in first unborn only busy overtaken; do
   tl="$work/trial-late-$mode"; new_trial "$tl" "git-$mode"
   if [ "$mode" = unborn ]; then git -C "$tl" update-ref -d HEAD; fi
   if [ "$mode" = only ]; then
@@ -316,10 +316,16 @@ HOOK
 #!/usr/bin/env bash
 case " \$* " in *" commit "*"chore: add himmel"*)
   echo late-notes.txt >> "$tl/.worktreeinclude"
+  if [ "$mode" = busy ]; then
+    ( unset GIT_INDEX_FILE
+      echo theirs > "$tl/theirs.txt"
+      "$real_git" -C "$tl" add theirs.txt && echo added
+      "$real_git" -C "$tl" commit -q --allow-empty -m "chore: theirs" && echo committed ) > "$work/busy.log" 2>&1
+  fi
   if [ "$mode" = overtaken ]; then
     "$real_git" "\$@" || exit 1
-    unset GIT_INDEX_FILE
-    exec "$real_git" -C "$tl" commit -q --no-verify --allow-empty -m "chore: theirs"
+    made=\$("$real_git" -C "$tl" rev-parse HEAD)
+    exec "$real_git" -C "$tl" update-ref HEAD "\$("$real_git" -C "$tl" commit-tree -p "\$made" -m "chore: theirs" "\$made^{tree}")"
   fi ;;
 esac
 exec "$real_git" "\$@"
@@ -327,6 +333,7 @@ STUB
   chmod +x "$work/late-git-$mode/git"
   out_tl=$(PATH="$work/late-git-$mode:$PATH" HOME="$base_home" bash "$adopt" --profile core --scope project --target "$tl" --commit-install 2>&1) || fail "the install failed (late, $mode): $out_tl"
   grep -qx late-notes.txt "$tl/.worktreeinclude" || fail "fixture: the edit right before the commit did not happen ($mode): $out_tl"
+  [ ! -e "$tl/.git/index.lock" ] || fail "the installer left its lock on the index ($mode)"
   if [ "$mode" = overtaken ]; then
     [ "$(git -C "$tl" log -2 --format=%s | tr '\n' '|')" = "chore: theirs|chore: add himmel|" ] || fail "a commit made right after the install commit is gone: $(git -C "$tl" log --oneline)"
     grepq "$out_tl" "the install commit holds the installer's version of: .worktreeinclude" || fail "the output does not name the file when another commit followed: $out_tl"
@@ -338,6 +345,13 @@ STUB
     first)
       [ "$(git -C "$tl" rev-parse HEAD^)" = "$before" ] || fail "the install is not one commit on top of the user's"
       grepq "$(git -C "$tl" log -1 --format=%B)" -x "Kept: yes" || fail "the remade commit lost the line the project's hook added" ;;
+    busy)
+      [ "$(git -C "$tl" rev-parse HEAD^)" = "$before" ] || fail "the install is not one commit on top of the user's (busy)"
+      grep -q index.lock "$work/busy.log" || fail "fixture: the other Git program did not meet the lock: $(cat "$work/busy.log")"
+      if grep -qE '^(added|committed)$' "$work/busy.log"; then fail "another Git program staged or committed while the install was committed"; fi
+      git -C "$tl" add theirs.txt || fail "the user cannot stage after the install"
+      [ "$(git -C "$tl" diff --cached --name-only)" = theirs.txt ] || fail "more than the user's own file is staged after the install"
+      git -C "$tl" reset -q -- theirs.txt ;;
     unborn) [ "$(git -C "$tl" rev-list --count HEAD)" -eq 1 ] || fail "the install is not the one first commit" ;;
     only) [ "$(git -C "$tl" rev-parse HEAD)" = "$before" ] || fail "an install with nothing left to commit leaves a commit" ;;
   esac
@@ -412,6 +426,35 @@ for gone in scripts/worktree.sh .worktreeinclude; do
   grepq "$out_tg" "left out of the install commit.* $gone" || fail "the output does not name the deleted $gone: $out_tg"
 done
 echo "ok: files deleted after they were installed and before the commit are named"
+
+tq="$work/trial-staged-own"; new_trial "$tq" staged-own
+cat > "$work/late-staged-own/git" <<STUB
+#!/usr/bin/env bash
+case "\$*" in
+  *"symbolic-ref --short -q HEAD"*)
+    if [ ! -e "$work/edited-staged-own" ] && grep -qxF .claude/settings.local.json "$tq/.worktreeinclude" 2>/dev/null; then
+      : > "$work/edited-staged-own"
+      cp "$tq/.worktreeinclude" "$work/before-staged"; echo staged-notes.txt >> "$tq/.worktreeinclude"
+      "$real_git" -C "$tq" add .worktreeinclude; cp "$work/before-staged" "$tq/.worktreeinclude"
+    fi ;;
+esac
+exec "$real_git" "\$@"
+STUB
+chmod +x "$work/late-staged-own/git"
+out_tq=$(PATH="$work/late-staged-own:$PATH" HOME="$base_home" bash "$adopt" --profile core --scope project --target "$tq" --commit-install 2>&1) || fail "the install failed (staged): $out_tq"
+[ -e "$work/edited-staged-own" ] || fail "fixture: the edit was not staged: $out_tq"
+git -C "$tq" cat-file -e HEAD:scripts/guardrails/lib.sh || fail "the install commit lacks an untouched installed file (staged): $out_tq"
+if grepq "$(git -C "$tq" show HEAD:.worktreeinclude 2>/dev/null)" staged-notes; then fail "the install commit swept in what the user staged"; fi
+grepq "$(git -C "$tq" show :.worktreeinclude)" -x staged-notes.txt || fail "what the user staged while the installer ran is no longer staged"
+echo "ok: what the user stages while the installer runs stays staged and out of the install commit"
+
+ty="$work/trial-locked"; new_trial "$ty" locked
+before=$(git -C "$ty" rev-parse HEAD); : > "$ty/.git/index.lock"
+out_ty=$(HOME="$base_home" bash "$adopt" --profile core --scope project --target "$ty" --commit-install 2>&1) || fail "the install failed (locked): $out_ty"
+[ "$(git -C "$ty" rev-parse HEAD)" = "$before" ] || fail "the install committed while another Git program held the index"
+[ -e "$ty/.git/index.lock" ] || fail "the installer removed another Git program's lock"
+grepq "$out_ty" "another Git program is working in" || fail "the output does not say why the install is not committed: $out_ty"
+echo "ok: with another Git program at work the install is not committed, and that program keeps its lock"
 
 tr="$work/trial-reverted"; new_trial "$tr" reverted
 cat > "$work/late-reverted/git" <<STUB

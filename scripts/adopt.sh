@@ -897,11 +897,49 @@ commit_install() {
     echo "DRY: git -C $TARGET add + commit --no-verify the installed files"
     return 0
   fi
-  local own; own="$(git -C "$TARGET" rev-parse --absolute-git-dir)/adopt-index.$$" || return 1
+  local gitdir own
+  gitdir="$(git -C "$TARGET" rev-parse --absolute-git-dir)" || return 1
+  own="$gitdir/adopt-index.$$"
+  if ! hold_index_lock "$gitdir/index.lock"; then
+    echo "  WARNING: another Git program is working in $TARGET ($gitdir/index.lock exists), so the install is not committed - commit it by hand" >&2
+    return 0
+  fi
   commit_in_own_index "$own" "$branch" "${paths[@]}" \
     || echo "  WARNING: could not commit the install - commit it by hand" >&2
-  rm -f "$own" "$own.lock"
+  release_index_lock
+  rm -f "$own" "$own.lock" "$own.real" "$own.real.lock"
   say_left_out
+}
+
+INDEX_LOCK=""
+hold_index_lock() {
+  local try
+  for try in 1 2 3 4 5 6 7 8 9 10; do
+    if ( set -C; : > "$1" ) 2>/dev/null; then INDEX_LOCK="$1"; return 0; fi
+    [[ $try -eq 10 ]] || sleep 0.5
+  done
+  return 1
+}
+release_index_lock() {
+  [[ -z "$INDEX_LOCK" ]] || rm -f "$INDEX_LOCK"
+  INDEX_LOCK=""
+}
+
+update_real_index() {
+  local real="$1/index" new="$2" f now was
+  local -a sync=()
+  if [[ -e "$real" ]]; then cp -p "$real" "$new" || return 1; fi
+  local -x GIT_INDEX_FILE="$new"
+  for f in "${ours[@]}"; do
+    now="$(git -C "$TARGET" rev-parse -q --verify ":$f")" || now=""
+    was=""
+    if [[ -n "$base" ]]; then was="$(git -C "$TARGET" rev-parse -q --verify "$base:$f")" || was=""; fi
+    [[ "$now" != "$was" ]] || sync+=("$f")
+  done
+  [[ ${#sync[@]} -gt 0 ]] || return 0
+  git -C "$TARGET" reset -q -- "${sync[@]}" || return 1
+  # prim-ok: the real index, replaced by rename while its own index.lock is held, as git does it
+  mv -f "$new" "$real"
 }
 
 commit_in_own_index() {
@@ -911,7 +949,8 @@ commit_in_own_index() {
   for f in MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD; do
     if git -C "$TARGET" rev-parse -q --verify "$f" >/dev/null; then echo "  a merge, cherry-pick or revert is going on in $TARGET; finish it first" >&2; return 1; fi
   done
-  if git -C "$TARGET" rev-parse -q --verify HEAD >/dev/null; then git -C "$TARGET" read-tree HEAD || return 1; fi
+  base="$(git -C "$TARGET" rev-parse -q --verify HEAD)" || base=""
+  if [[ -n "$base" ]]; then git -C "$TARGET" read-tree "$base" || return 1; fi
   git -C "$TARGET" add -- "$@" || return 1
   for i in "${!WRITTEN_FILES[@]}"; do
     f="${WRITTEN_FILES[i]}"
@@ -928,12 +967,10 @@ commit_in_own_index() {
     if edited_by_others "$f"; then git -C "$TARGET" reset -q -- "$f" || return 1; else ours+=("$f"); fi
   done
   if git -C "$TARGET" diff --cached --quiet; then return 0; fi
-  base="$(git -C "$TARGET" rev-parse -q --verify HEAD)" || base=""
   git -C "$TARGET" commit -q --no-verify -m "$msg" || return 1
   take_out_late_edits || return 1
-  unset GIT_INDEX_FILE
   [[ ${#ours[@]} -gt 0 ]] || return 0
-  git -C "$TARGET" reset -q -- "${ours[@]}" || return 1
+  update_real_index "${GIT_INDEX_FILE%/*}" "$GIT_INDEX_FILE.real" || return 1
   rm -f "$(install_marker)"
   echo "  committed the install on $branch ($msg)"
 }
@@ -1852,7 +1889,7 @@ do_core() {
   if [[ "$SCOPE" == "project" ]]; then
     snapshot_user_edits
     remember_written
-    trap '[[ $? -eq 0 ]] || mark_install_pending' EXIT
+    trap '[[ $? -eq 0 ]] || mark_install_pending; release_index_lock' EXIT
     ensure_git_exclude .claude/settings.local.json .claude/worktrees/ .env || exit 1
     copy_portable
     writes scripts/ci/ci-trust-paths.txt seed_merge_trust_paths
