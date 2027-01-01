@@ -102,24 +102,27 @@ function behind<T>(every: number, now: () => number, get: () => Promise<Got<T>>,
 }
 
 class Source<T> {
-  private good: T | null = null; private at: string | null = null; private state: Src["state"] = "absent"; private reason?: string;
+  private owner = 0; private good: T | null = null; private at: string | null = null; private state: Src["state"] = "absent"; private reason?: string;
   constructor(private limit: number | null, private o: ReaderOpts) {}
   async read(get: () => Got<T> | Promise<Got<T>>): Promise<T | null> {
+    const owner = this.owner;
     try {
       const got = await get();
+      if (owner !== this.owner) return got.value;
       if (got.state === "reading") { this.state = "reading"; this.reason = undefined; return null; }
       this.good = got.value;
       this.at = got.at === undefined ? (got.value === null ? null : new Date(this.o.now()).toISOString()) : got.at;
       this.state = got.state ?? (got.value === null ? "absent" : "ok");
       this.reason = got.reason;
     } catch (e) {
+      if (owner !== this.owner) return null;
       this.state = "error";
       this.reason = noPaths(this.o.redact(String((e as Error)?.message ?? e))).slice(0, 200);
     }
     return this.good;
   }
-  /** The last good answer belongs to something else now. */
-  forget() { this.good = null; this.at = null; }
+  /** The last good answer belongs to something else now, and so does one that is still on its way. */
+  forget() { this.owner++; this.good = null; this.at = null; }
   src(): Src {
     const at = this.state === "reading" ? null : this.at;
     const old = this.limit !== null && this.state !== "absent" && this.state !== "reading" && (at === null || this.o.now() - Date.parse(at) > this.limit);
@@ -558,7 +561,7 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
       join(env.TICKET_STATUS_STATE_DIR || join(env.HOME || homedir(), ".himmel/state"), "workers"), ciFiles.cadence, ciFiles.redJson, ciFiles.redTsv, join(env.HOME || homedir(), ".himmel/state/state-feed/waiting-threads.json")]);
   }
   const build = (asked?: string) => {
-    const key = JSON.stringify([asked ?? null, stamps()]);
+    const { slug, named, copy } = settings(), key = JSON.stringify([asked ?? null, slug, named, copy, stamps()]);
     if (shared && shared.key === key && Math.abs(o.now() - shared.at) < KEEP_MS) return shared.out;
     const drop = () => { if (shared === run) shared = null; };
     const run = { key, at: o.now(), out: facts(asked).then(({ f, version, reading }) => {

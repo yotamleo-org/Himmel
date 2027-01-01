@@ -27,10 +27,10 @@ test("the address himmelctl ui prints opens Configure before the set-up and Stat
     await page.goto(h.launch);
     await expect(page.locator(`#pages a[data-page="${id}"]`)).toHaveAttribute("aria-current", "page");
   };
-  h = await boot();
+  h = await boot({}, { noChief: true });
   await opens("config");
   await h.stop();
-  h = await boot({}, { seedState: (dir) => {
+  h = await boot({}, { noChief: true, seedState: (dir) => {
     const cache = join(dir, "set-up");
     mkdirSync(cache, { recursive: true });
     writeFileSync(join(cache, "state.json"), JSON.stringify({ targets: {}, given: { [dir]: { adoptedAt: "2026-12-01T10:00:00Z" } } }));

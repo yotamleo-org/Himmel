@@ -41,7 +41,7 @@ function boot(m: ReturnType<typeof machine>, extra: Record<string, string> = {})
   const s = startServer({ onIdle: () => {}, token: TOKEN, env, projectRoot: m.shop } as Parameters<typeof startServer>[0]);
   undo.push(() => s.stop());
   const get = async <T>(query = "") => { const r = await fetch(`http://127.0.0.1:${s.port}/api/status${query}`, { headers: { "x-himmel-token": TOKEN } }); expect(r.status).toBe(200); return await r.json() as T; };
-  return { model: () => get<StatusModel>(), closed: () => get<{ tickets: Closed[] }>("?part=closed"), start: () => get<Start>("?part=start") };
+  return { model: (query = "") => get<StatusModel>(query), closed: () => get<{ tickets: Closed[] }>("?part=closed"), start: () => get<Start>("?part=start") };
 }
 const steps = (m: StatusModel) => Object.fromEntries(m.tickets.map((t) => [t.key, t.step]));
 const jiraFile = (n: number, x: { status: string; cat: string; res?: string; fv?: string[]; blocked?: string[] }) => ["---", `key: "SHOP-${n}"`, 'type: "Task"', `status: "${x.status}"`, `statusCategory: "${x.cat}"`, 'priority: "High"', "labels: []", `fixVersions: ${JSON.stringify(x.fv ?? [])}`,
@@ -49,7 +49,7 @@ const jiraFile = (n: number, x: { status: string; cat: string; res?: string; fv?
 
 test("a Jira project with names of its own shows its open work, its steps, what waits for what and its numbers", async () => {
   const m = machine(), mirror = join(m.home, ".himmel/state/jira-mirror/SHOP");
-  m.git("commit", "-q", "--allow-empty", "-m", "SHOP-2: begin");
+  for (const step of ["begin", "go on", "end"]) m.git("commit", "-q", "--allow-empty", "-m", `SHOP-2: ${step}`);
   put(join(m.home, ".himmel/state/jira-mirror/ALPHA/ALPHA-1.md"), jiraFile(1, { status: "Selected", cat: "To Do" }).replaceAll("SHOP", "ALPHA"));
   put(join(mirror, "SHOP-1.md"), jiraFile(1, { status: "Selected", cat: "To Do", fv: ["Spring 2027"] }));
   put(join(mirror, "SHOP-2.md"), jiraFile(2, { status: "Doing", cat: "In Progress", fv: ["Spring 2027"] }));
@@ -70,15 +70,17 @@ test("a Jira project with names of its own shows its open work, its steps, what 
 });
 
 test("the Jira tickets of another project are not shown, and this project's own issues are", async () => {
-  const m = machine();
-  put(join(m.home, ".himmel/state/jira-mirror/ALPHA/ALPHA-1.md"), jiraFile(1, { status: "Selected", cat: "To Do" }).replaceAll("SHOP", "ALPHA"));
-  for (let i = 0; i < 19; i++) m.git("commit", "-q", "--allow-empty", "-m", `chore: step ${i}`);
-  m.git("commit", "-q", "--allow-empty", "-m", "docs: thanks for ALPHA-1");
-  const { model } = boot(m, { GH_CMD: gh(m) });
-  let got = await model();
-  while (got.sources.github.state === "reading") got = await model();
-  expect([got.tracker, Object.keys(steps(got))]).toEqual(["github", ["#1", "#2", "#4"]]);
-  expect(JSON.stringify(got)).not.toContain("ALPHA");
+  for (const [others, mentions] of [[0, 2], [40, 3]]) {
+    const m = machine();
+    put(join(m.home, ".himmel/state/jira-mirror/ALPHA/ALPHA-1.md"), jiraFile(1, { status: "Selected", cat: "To Do" }).replaceAll("SHOP", "ALPHA"));
+    for (let i = 0; i < others; i++) m.git("commit", "-q", "--allow-empty", "-m", `chore: step ${i}`);
+    for (let i = 0; i < mentions; i++) m.git("commit", "-q", "--allow-empty", "-m", `docs: thanks for ALPHA-1, ${i}`);
+    const { model } = boot(m, { GH_CMD: gh(m) });
+    let got = await model();
+    while (got.sources.github.state === "reading") got = await model();
+    expect([got.tracker, Object.keys(steps(got))]).toEqual(["github", ["#1", "#2", "#4"]]);
+    expect(JSON.stringify(got)).not.toContain("ALPHA");
+  }
 });
 
 test("a closed ticket that was fixed is done, also in a project that has a status for refused work", async () => {
@@ -147,6 +149,17 @@ test("an answer of GitHub with a malformed issue keeps the sound ones, and a lab
   expect(issuesOf("not json")).toBeNull();
 });
 
+test("a pull request that closes issues of two versions counts in each of them as its own", async () => {
+  const m = machine(), { model } = boot(m, { GH_CMD: gh(m) });
+  put(join(m.home, "issues.json"), JSON.stringify(ISSUES.map((i) => (i.number === 2 ? { ...i, milestone: { number: 2, title: "Second shop" } } : i))));
+  for (const version of ["First shop", "Second shop"]) {
+    const ask = () => model(`?version=${encodeURIComponent(version)}`);
+    let got = await ask();
+    while (got.sources.github.state === "reading") got = await ask();
+    expect([version, got.counts.openPrs, got.counts.elsewhere.prs, got.openPullRequests!.map((p) => p.scope)]).toEqual([version, 1, 0, ["here"]]);
+  }
+});
+
 test("the words of a label and of a milestone are masked like a title", () => {
   const { issues, versions } = githubTickets([{ ...ISSUES[1], labels: [{ name: "key word" }], milestone: { number: 1, title: "key plan" } }], (s) => s.replace("key", "***"));
   expect([issues.get("#2")!.labels, issues.get("#2")!.fv, versions.map((v) => v.n)]).toEqual([["*** word"], ["*** plan"], ["*** plan"]]);
@@ -188,10 +201,19 @@ test("two changes with one title stay two, and a reading counts for its own chan
   commit("feat: a till (#5)", 4, "feat: a till");
   m.git("switch", "-qc", "feat/other", "feat/receipt~1");
   commit("feat: a till", 1, "another till with the same title");
-  put(join(m.shop, ".git/cr-critic-scores.jsonl"), [built, read].map((head) => JSON.stringify({ kind: "avail", head, model: "codex", status: "ok" })).join("\n") + "\n");
+  const hours = commit("docs: the hours", 5, "nine to five"), moved = commit("docs: the address", 6, "one street");
+  m.git("switch", "-qc", "feat/moved", `${hours}^`);
+  m.git("commit", "-q", "--allow-empty", "-m", "chore: begin");
+  commit("docs: the hours", 5, "ten to six");
+  m.git("switch", "-qc", "feat/picked", hours);
+  m.git("commit", "-q", "--allow-empty", "-m", "chore: begin again");
+  m.git("cherry-pick", moved);
+  put(join(m.shop, ".git/cr-critic-scores.jsonl"), [built, read, hours, moved].map((head) => JSON.stringify({ kind: "avail", head, model: "codex", status: "ok" })).join("\n") + "\n");
   const { changes } = await boot(m).start(), rows = (title: RegExp) => changes.filter((c) => title.test(c.title)).map((c) => [c.main, c.readers.length]);
   expect(rows(/a typo/).sort()).toEqual([[true, 0], [true, 1]]);
   expect(rows(/a till/).sort()).toEqual([[false, 0], [true, 1]]);
+  expect(rows(/the hours/).sort()).toEqual([[false, 0], [false, 1]]);
+  expect(rows(/the address/)).toEqual([[false, 1]]);
 });
 
 test("a record that is no plain file does not hold the page up", async () => {
