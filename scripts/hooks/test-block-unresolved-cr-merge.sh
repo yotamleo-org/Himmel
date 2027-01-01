@@ -22,7 +22,7 @@ trap 'rm -rf "$ALL_TMP"' EXIT
 harness_checkout() {
 mkdir -p "$1/scripts/handover/chief-kit"
 ln -s "$SCRIPT_DIR/../lib" "$1/scripts/lib"
-: > "$1/scripts/handover/chief-kit/go.sh"
+: > "$1/scripts/handover/chief-kit/${3:-chief-wait.sh}"
 git init -q "$1"
 [ -z "$2" ] || git -C "$1" remote add origin "$2"
 }
@@ -856,6 +856,12 @@ for url in git@github.com:O/R.git ssh://git@github.com/o/r https://github.com/o/
     err_has "himmel-origin-form-$n-no-go-refuses" "no chief GO"
 done
 
+for url in ready-check.sh worker-token.sh; do
+    harness_checkout "$TMP/harness-only-$url" https://github.com/o/r.git "$url"
+    HIMMEL_REPO="$TMP/harness-only-$url" t "himmel-known-by-$url-alone-no-go-refuses" 2 Bash "$PINNED"
+    err_has "himmel-known-by-$url-alone-no-go-refuses" "no chief GO"
+done
+
 HIMMEL_REPO="$OTHER" t other-repository-no-go-allows 0 Bash "$PINNED"
 harness_checkout "$TMP/harness-bare" ""
 rm -r "$TMP/harness-bare/scripts/handover/chief-kit"
@@ -886,8 +892,8 @@ else
 fi
 rm -f "$HOME/.himmel/config.json"
 
-sed -n '/^for_himmel() {$/,/^}$/p' "$HOOK" > "$TMP/rule-hook"
-sed -n '/^for_himmel() {$/,/^}$/p' "$SCRIPT_DIR/../handover/merge-on-green.sh" > "$TMP/rule-chokepoint"
+sed -n -e '/^holds_chief_kit() {$/,/^}$/p' -e '/^for_himmel() {$/,/^}$/p' "$HOOK" > "$TMP/rule-hook"
+sed -n -e '/^holds_chief_kit() {$/,/^}$/p' -e '/^for_himmel() {$/,/^}$/p' "$SCRIPT_DIR/../handover/merge-on-green.sh" > "$TMP/rule-chokepoint"
 if [ -s "$TMP/rule-chokepoint" ] && cmp -s "$TMP/rule-hook" "$TMP/rule-chokepoint"; then
     pass=$((pass+1)); echo "ok   himmel-rule-equals-the-chokepoints-rule"
 else
@@ -1628,7 +1634,7 @@ printf 'pr=42\nhead=abc123\nby=test\nat=now\nmac=%s\n' "$GO_MAC_42" > "$GOROOT/.
 mkdir -p "$HK/scripts/handover/chief-kit"
 cp -R "$SCRIPT_DIR/../lib" "$HK/scripts/lib"
 cp_crgate_deps "$HK/scripts/lib"
-: > "$HK/scripts/handover/chief-kit/go.sh"
+: > "$HK/scripts/handover/chief-kit/chief-wait.sh"
 printf '#!/usr/bin/env bash\necho called >> "%s"\n' "$HKLOG" > "$HK/scripts/handover/chief-kit/current-base-interaction.sh"
 git -C "$HK" init -q
 git -C "$HK" remote add origin https://github.com/o/r.git

@@ -254,7 +254,7 @@ dirs + the CR ledger are the corpus v1, with the one added write above.
 
 ## 7. Shell-unit CI
 
-A pull request starts `pr.yml`: the three required scans, the lints of the changed lines and the tests of its changed files (`scripts/ci/pick-tests.sh`). The full shell-unit run is `ci.yml`, on main, at every tenth merge;
+A pull request starts `pr.yml`: the three required scans, the lints of the changed lines and the tests of its changed files (`scripts/ci/pick-tests.sh`). The full shell-unit run is `ci.yml`, on main, after every merge;
 `ready-check.sh` item 2 reads its verdict.
 
 **A time-cap overrun alerts; an assertion failure fails.** A suite whose first

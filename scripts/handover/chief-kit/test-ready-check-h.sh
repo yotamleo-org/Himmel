@@ -52,6 +52,11 @@ check    "9479 I4: a missing jq leaves no marker" "$(find "$tmp/quota/blocked" -
 reset_stubs
 
 reset_stubs
+# shellcheck source=scripts/lib/flock.sh
+# shellcheck disable=SC1091
+. "$HERE/../../lib/flock.sh"
+snapshot_lock_taken() { [ -n "$(cat "$1"/*.flock 2>/dev/null)" ]; }
+snapshot_lock_free() ( for f in "$1"/*.flock; do exec 9<"$f" && himmel_flock -n 9 || exit 1; done )
 r1_shared="$tmp/lock-cache-r1"; mkdir -p "$r1_shared"
 r1_fails0=$fails
 env GH_PR_SNAPSHOT_CACHE_DIR="$r1_shared" GH_LOG="$tmp/holder.log" STUB_HEAD="$SHA" \
@@ -60,7 +65,7 @@ env GH_PR_SNAPSHOT_CACHE_DIR="$r1_shared" GH_LOG="$tmp/holder.log" STUB_HEAD="$S
 r1_holder=$!
 r1_took=no
 for _ in $(seq 1 50); do
-    if compgen -G "$r1_shared/*.lock/pid" > /dev/null; then r1_took=yes; break; fi
+    if snapshot_lock_taken "$r1_shared"; then r1_took=yes; break; fi
     sleep 0.1
 done
 check "R1: the holder took the snapshot lock" "$r1_took" "yes"
@@ -204,7 +209,7 @@ env GH_PR_SNAPSHOT_CACHE_DIR="$r2_shared" GH_LOG="$tmp/holder2.log" STUB_HEAD="$
 r2_holder=$!
 r2_took=no
 for _ in $(seq 1 50); do
-    if compgen -G "$r2_shared/*.lock/pid" > /dev/null; then r2_took=yes; break; fi
+    if snapshot_lock_taken "$r2_shared"; then r2_took=yes; break; fi
     sleep 0.1
 done
 check "R2: the holder took the snapshot lock" "$r2_took" "yes"
@@ -220,8 +225,8 @@ done
 check "R2: the run ended on the lock wait, inside the holder's life (took $r2_elapsed s)" "$([ "$r2_elapsed" -lt 12 ] && echo yes || echo no)" "yes"
 contains "R2: item 1 names why the snapshot was unreadable" "$out" "still held by pid"
 wait "$r2_holder" 2>/dev/null || true
-r2_left=no; compgen -G "$r2_shared/*.lock" > /dev/null && r2_left=yes
-check "R2: the killed holder's trap freed its lock" "$r2_left" "no"
+r2_left=yes; snapshot_lock_free "$r2_shared" && r2_left=no
+check "R2: the killed holder's lock is free" "$r2_left" "no"
 reset_stubs
 r4_shared="$tmp/lock-cache-r4"; mkdir -p "$r4_shared"
 r4_mark="$tmp/r4-holder.pid"; rm -f "$r4_mark"
@@ -239,9 +244,9 @@ contains "R4: item 1 names the re-read's 5 s lock wait" "$out" "after 5 s"
 check "R4: the re-reads ended inside the peer's life (took $r4_elapsed s)" "$([ "$r4_elapsed" -lt 90 ] && echo yes || echo no)" "yes"
 r4_hpid=$(cat "$r4_mark" 2>/dev/null) || r4_hpid=""
 [ -z "$r4_hpid" ] || kill "$r4_hpid" 2>/dev/null || true
-for _ in $(seq 1 100); do compgen -G "$r4_shared/*.lock" > /dev/null || break; sleep 0.1; done
-r4_left=no; compgen -G "$r4_shared/*.lock" > /dev/null && r4_left=yes
-check "R4: the killed peer's trap freed its lock" "$r4_left" "no"
+for _ in $(seq 1 100); do ! snapshot_lock_free "$r4_shared" || break; sleep 0.1; done
+r4_left=yes; snapshot_lock_free "$r4_shared" && r4_left=no
+check "R4: the killed peer's lock is free" "$r4_left" "no"
 fi
 reset_stubs
 

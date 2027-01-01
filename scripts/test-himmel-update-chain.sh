@@ -181,7 +181,7 @@ assert_contains "clean run: a graphify switch the install record does not know s
 himmel_wrote "$CHECKOUT_DIR/.claude/settings.local.json"
 assert_contains "clean run: a graphify of the user's own stays" "graphify@mine" "$settings_2"
 assert_contains "clean run: status table header" "==> update chain status" "$out"
-assert_contains "clean run: the apply step total matches the steps run" "\\[25/25\\] harness profiles (" "$out"
+assert_contains "clean run: the apply step total matches the steps run" "\\[26/26\\] harness profiles (" "$out"
 for id in pull marketplace jira_cli qmd_fork luna_template; do
     assert_contains "clean run: table lists '$id'" "^ *$id " "$out"
 done
@@ -195,7 +195,7 @@ out_r=$(HOME="$fake_home_2" HIMMEL_UPDATE_CLAUDE_BIN="$claude_ok" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || rc=$?
 assert_eq "a clean-up that fails does not fail the update" "0" "$rc"
 assert_not_contains "the switch himmel wrote is gone from the checkout's own local settings" "graphify@himmel" "$(cat "$CHECKOUT_DIR/.claude/settings.local.json")"
-assert_contains "and the steps after it still run" "\\[25/25\\] harness profiles (" "$out_r"
+assert_contains "and the steps after it still run" "\\[26/26\\] harness profiles (" "$out_r"
 assert_contains "clean run: qmd_fork skipped (no qmd-bin.sh in mock clone)" "qmd_fork  *skipped" "$out"
 assert_not_contains "clean run: no hermes step or row" "hermes" "$out"
 assert_contains "clean run: luna_template skipped (no LUNA_VAULT_PATH)" "luna_template  *skipped" "$out"
@@ -283,7 +283,7 @@ out=$(HOME="$fake_home_3" HIMMEL_UPDATE_CLAUDE_BIN="$claude_fail" \
       PIPELINE_BAT_DIR="$stale_cadence_dir" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || rc=$?
 assert_eq "abort: rc non-zero" "1" "$rc"
-assert_contains "abort: the step count still reaches its total" "\\[25/25\\] harness profiles (" "$out"
+assert_contains "abort: the step count still reaches its total" "\\[26/26\\] harness profiles (" "$out"
 assert_contains "abort: marketplace reported failed" "marketplace  *failed" "$out"
 assert_contains "abort: jira_cli not-attempted" "jira_cli  *not-attempted" "$out"
 assert_contains "abort: qmd_fork not-attempted" "qmd_fork  *not-attempted" "$out"
@@ -938,6 +938,70 @@ assert_eq "cgroup_watch, healing does not start a failed service" "" "$calls_13"
 else
     echo "Test 13: cgroup_watch — skipped (Linux only)"
 fi
+
+echo "Test 14: fast_checks — the update places the program the pin file names, a check only says so, and a failed download changes nothing"
+make_mock_clone
+mkdir -p "$CHECKOUT_DIR/scripts/himmel" "$CHECKOUT_DIR/scripts/hooks/lib" "$TMP/net14"
+cp "$(dirname "$SCRIPT")/himmel/phase-program.sh" "$CHECKOUT_DIR/scripts/himmel/"
+mkdir -p "$CHECKOUT_DIR/scripts/lib"
+cp "$(dirname "$SCRIPT")/lib/release-check.sh" "$CHECKOUT_DIR/scripts/lib/"
+printf 'the program\n' > "$TMP/net14/program"
+if command -v sha256sum >/dev/null 2>&1; then sum_14=$(sha256sum < "$TMP/net14/program"); else sum_14=$(shasum -a 256 < "$TMP/net14/program"); fi
+sum_14=${sum_14%% *}
+git -C "$CHECKOUT_DIR" add -A
+git -C "$CHECKOUT_DIR" commit --quiet -m "the step, no program named yet"
+{
+    echo '# shellcheck shell=bash'
+    echo "export PHASE_PIN_PROGRAM=$sum_14"
+    for system_14 in darwin_amd64 darwin_arm64 linux_amd64 linux_arm64; do echo "export PHASE_PIN_PROGRAM_$system_14=$sum_14"; done
+    echo "export PHASE_PIN_WRAPPER=$sum_14"
+    echo "export PHASE_PIN_ENTRY='shell-chain $sum_14 $sum_14'"
+} > "$CHECKOUT_DIR/scripts/hooks/lib/phase-pin.sh"
+cat > "$TMP/net14/curl" <<'STUB'
+#!/bin/sh
+while [ $# -gt 1 ]; do [ "$1" != -o ] || out=$2; shift; done
+case "$1" in */releases/download/phase-program/*) ;; *) exit 7 ;; esac
+[ ! -f "$NET14/down" ] || exit 22
+cat "$NET14/program" > "$out"
+STUB
+chmod +x "$TMP/net14/curl"
+git -C "$CHECKOUT_DIR" add -A
+git -C "$CHECKOUT_DIR" commit --quiet -m "pin"
+git -C "$CHECKOUT_DIR" push --quiet origin HEAD 2>/dev/null
+git -C "$CHECKOUT_DIR" update-ref refs/remotes/origin/main HEAD
+git -C "$CHECKOUT_DIR" reset --quiet --hard HEAD~1
+pin_14="$CHECKOUT_DIR/scripts/hooks/lib/phase-pin.sh"
+home_14="$TMP/home14"; mkdir -p "$home_14/.himmel/state"
+claude_14="$TMP/claude14"; make_claude_stub "$claude_14" 0
+placed_14="$home_14/.himmel/phase/himmel"
+run_14() {
+    rc_14=0
+    out_14=$(HOME="$home_14" NET14="$TMP/net14" PATH="$TMP/net14:$PATH" HIMMEL_UPDATE_CLAUDE_BIN="$claude_14" \
+            CLAUDE_USER_SETTINGS="$home_14/.claude/settings.json" CLAUDE_CONFIG_DIR="$home_14/.claude" \
+            bash "$CHECKOUT_DIR/scripts/himmel-update.sh" "$@" 2>&1) || rc_14=$?
+}
+run_14 --check
+assert_contains "fast_checks --check: the row says what an update would do" "fast_checks  *skipped  *check mode" "$out_14"
+assert_eq "fast_checks --check: places nothing" "no" "$([ -e "$placed_14" ] && echo yes || echo no)"
+assert_eq "fast_checks: the pin file is not here before the update" "no" "$([ -e "$pin_14" ] && echo yes || echo no)"
+run_14
+assert_eq "fast_checks, full update: rc 0" "0" "$rc_14"
+assert_eq "fast_checks, full update: it pulled the pin file" "yes" "$([ -e "$pin_14" ] && echo yes || echo no)"
+assert_contains "fast_checks, full update: the row says updated" "fast_checks  *updated" "$out_14"
+assert_eq "fast_checks, full update: the named program is placed" "the program" "$(cat "$placed_14" 2>/dev/null)"
+rm "$placed_14"
+: > "$TMP/net14/down"
+run_14
+assert_eq "fast_checks, no download: the update still ends well" "0" "$rc_14"
+assert_contains "fast_checks, no download: the row says so" "fast_checks  *failed  *.*the download failed" "$out_14"
+assert_eq "fast_checks, no download: places nothing" "no" "$([ -e "$placed_14" ] && echo yes || echo no)"
+rm "$TMP/net14/down"
+run_14 --only fast_checks
+assert_eq "fast_checks alone: rc 0" "0" "$rc_14"
+assert_eq "fast_checks alone: the named program is placed" "the program" "$(cat "$placed_14" 2>/dev/null)"
+run_14 --only fast_checks
+assert_eq "fast_checks, the next run: rc 0" "0" "$rc_14"
+assert_not_contains "fast_checks, the next run: nothing to do, no row" "fast_checks  " "$out_14"
 
 echo
 echo "RESULTS: $pass passed, $fail failed"
