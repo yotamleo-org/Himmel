@@ -48,6 +48,7 @@ block-read-secrets.sh|||deny|||-|||-|||cat .env
 block-write-into-main-checkout.sh|||deny|||-|||-|||echo x > @@REPO@@/f
 guard-bus-store.sh|||deny|||-|||-|||cat ~/.himmel/bus/foo
 guard-outside-issue-create.sh|||deny|||-|||-|||gh issue create -R pingdotgg/t3code -t "probe outside issue guard"
+block-whole-disk-search.sh|||deny|||-|||-|||find ~/.cache -type f
 '
 
 KNOWN_FAILURES='

@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # test-block-whole-disk-search.sh: the guard refuses a search or size walk of the whole disk, the home folder or a huge
 # tree in it, passes bounded forms, and lets only the registered chief's T3 session through.
-# Runs the guard on made-up payloads, a made-up home, T3 database and chief registry; it never walks a real tree.
+# Promise: a walk of /, home or a huge tree is no longer refused, a bounded one is, or a worker passes like the chief.
 # shellcheck disable=SC2015,SC2016 # ok || bad rows; payloads hold literal ~ and $HOME
 set -uo pipefail
 cd "$(dirname "$0")/../.." || exit 2
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_JUDGE HIMMEL_CONSOLE_JUDGE_NOVERDICT HIMMEL_SIGNER GUARD_UNWRAP_DEPTH
 . scripts/lib/prim.sh || exit 2
+. scripts/lib/testlib-stand-in-program.sh || exit 2
 command -v jq >/dev/null 2>&1 || { echo "SKIP: jq missing"; exit 0; }
 
 w=$(tmpdir) || exit 2
@@ -120,7 +121,6 @@ allowed $'bash <<EOF </dev/null\nfind ~ -type f\nEOF' 'a later redirect replaces
 refused $'bash </dev/null <<EOF\nfind ~ -type f\nEOF' 'the last redirect of standard input is the heredoc'
 allowed "env -C$HOME/Documents bash -c 'find . -name x'" 'a joined env -C moves a nested shell out of home' "$HOME"
 
-# The chief: a copy of the guard and its libraries in a made-up checkout, a made-up T3 database and chief registry.
 c="$w/widget/scripts"
 mkdir -p "$c/hooks" "$c/lib" "$HOME/.himmel/state/cp" "$HOME/.t3/userdata" || exit 2
 cp scripts/hooks/block-whole-disk-search.sh scripts/hooks/t3-maintainer-lib.sh "$c/hooks/" && cp -R scripts/hooks/lib "$c/hooks/lib" && cp scripts/lib/go-gate.sh "$c/lib/" || exit 2
@@ -142,10 +142,10 @@ for name in ("chief", "worker", "retired"):
 con.commit()
 EOF
 
-if ! command -v setsid >/dev/null 2>&1 || [ ! -r /proc/self/status ]; then
+if ! command -v setsid >/dev/null 2>&1 || [ ! -r /proc/self/status ]; then # gnu-ok: the chief proof reads /proc, so these rows run on Linux only
     echo "SKIP chief rows: they need Linux /proc and setsid"
 else
-    cp "$(command -v bash)" "$w/t3code" && cp "$(command -v bash)" "$w/claude" || exit 2
+    stand_in_program "$(command -v bash)" "$w/t3code" && stand_in_program "$(command -v bash)" "$w/claude" || exit 2
     printf '%s\n' "bash '$c/hooks/block-whole-disk-search.sh' < '$w/in' > /dev/null 2> '$w/cerr'; echo \$? > '$w/rc'" > "$w/hook.sh"
     printf '%s\n' "'$w/claude' '$w/hook.sh'; :" > "$w/chain.sh"
     as_session() {

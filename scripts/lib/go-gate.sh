@@ -139,14 +139,13 @@ agy_lane_role() {
     fi
 }
 
-# chief_nearest_ok prints 1 when exactly one agent (claude, agy or codex) stands above this shell and every claude above it runs directly under T3 Code, else 0.
 chief_nearest_ok() {
     local pid="${BASHPID:-$$}" n=0 count=0 below="" st ppid kind exe comm
-    [ -d /proc/self ] || { printf 0; return 0; }
+    [ -d /proc/self ] || { printf 0; return 0; } # gnu-ok: the chief proof walks /proc; without it no chief passes
     while :; do
         n=$((n + 1))
         [ "$n" -le 64 ] || { printf 0; return 0; }
-        { st=$(<"/proc/$pid/status"); } 2>/dev/null || { printf 0; return 0; }
+        { st=$(<"/proc/$pid/status"); } 2>/dev/null || { printf 0; return 0; } # gnu-ok: reached only where /proc exists
         ppid=""
         case "$st" in
             *$'\n'PPid:*) ppid="${st#*$'\n'PPid:}"; ppid="${ppid%%$'\n'*}"; ppid="${ppid//[[:space:]]/}" ;;
@@ -159,7 +158,7 @@ chief_nearest_ok() {
             agy | claude) count=$((count + 1)) ;;
             other)
                 exe=$(_go_agy_exe /proc "$pid") || exe=""
-                IFS= read -r comm < "/proc/$pid/comm" 2>/dev/null || comm=""
+                IFS= read -r comm < "/proc/$pid/comm" 2>/dev/null || comm="" # gnu-ok: reached only where /proc exists
                 if [ "${exe##*/}" = codex ] || [ "$comm" = codex ]; then count=$((count + 1)); fi ;;
         esac
         if [ "$pid" = 1 ] || [ "$ppid" = 0 ]; then break; fi

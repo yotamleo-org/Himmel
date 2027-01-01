@@ -1,15 +1,7 @@
 #!/usr/bin/env bash
-# block-whole-disk-search.sh: PreToolUse Bash guard, refuses an unbounded recursive search or size walk of the whole disk,
-# the home folder or a huge tree in it; only the registered chief passes. A shell fed a heredoc or here-string has that text judged too.
-#
-# Refused: find, gfind, bfs, fd, fdfind, rg, grep/egrep/fgrep/ugrep/ug with -r or -R, rgrep, du, ls -R and tree whose root
-# is /, $HOME, ~/.claude, ~/.cache, ~/himmel_tmp, ~/.t3, ~/.local/share, ~/.local/state or a folder above one of them,
-# and that carry no depth bound of 2 or less. du and ls -R are refused at any depth: du reads the whole tree to add it up.
-# Passed: a root deeper than those trees, a depth bound of 2 or less, git grep, qmd.
-# Chief: the hook input's session is the T3 thread of the active chief registered for this checkout's repo, with one
-# agent above the hook (t3m_caller_is_chief, chief_nearest_ok). A subagent call (agent_id) never is, and no per-call
-# variable moves it; like guard-chief-ctl-role.sh it trusts the chief registry and the T3 database.
-# A workflow guard: input it cannot parse is allowed. Exit 0 allows, exit 2 denies. bash 3.2-safe.
+# block-whole-disk-search.sh: PreToolUse Bash guard; refuses an unbounded recursive search or size walk of /, the home folder
+# or a huge tree in it (find, fd, rg, grep -r, du, ls -R, tree and kin); a depth of 2 or less, a narrower root, git grep and qmd pass.
+# Only the registered chief's T3 session passes (t3m_caller_is_chief, chief_nearest_ok). Exit 0 allows, exit 2 denies; bash 3.2-safe.
 set -uo pipefail
 
 command -v jq >/dev/null 2>&1 || exit 0
@@ -57,9 +49,7 @@ case $cmd in
 esac
 
 # shellcheck source=lib/guard-unwrap.sh
-{ [ -r "$HERE/lib/guard-unwrap.sh" ] && . "$HERE/lib/guard-unwrap.sh"; } 2>/dev/null || { echo "block-whole-disk-search: lib/guard-unwrap.sh missing; the guard did not run" >&2; exit 0; }
-# The tokenizer reads each heredoc body but keeps only its delimiter. This wrapper keeps the bodies as well, in the
-# order the heredocs open: DG_HDB[n] is the body of the n-th heredoc of the command tokenized last.
+{ [ -r "${BASH_SOURCE[0]%/*}/lib/guard-unwrap.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/guard-unwrap.sh"; } 2>/dev/null || { echo "block-whole-disk-search: lib/guard-unwrap.sh missing; the guard did not run" >&2; exit 0; }
 DG_HDB=()
 # shellcheck disable=SC2154,SC2329 # s, i and hd_* are locals of st_tokenize, which calls both functions
 if declare -F st_tokenize >/dev/null && declare -F _st_heredocs >/dev/null; then
@@ -310,7 +300,6 @@ check_tool() {
     return 0
 }
 
-# stdin_script ARGS... : 0 when a shell given these arguments reads its script from standard input (no -c, no script file, or -s).
 stdin_script() {
     local a skip=0 ended=0
     for a in "$@"; do
@@ -331,15 +320,16 @@ stdin_script() {
 
 base=$call_cwd SEG_CMDS=() SEG_BASES=() IN_BODIES=() IN_BASES=()
 case $HOOK_SELF in /*) ;; *) HOOK_SELF=$PWD/$HOOK_SELF; HERE=${HOOK_SELF%/*} ;; esac
+start_dir=$PWD
 cd "$call_cwd" 2>/dev/null || true
 MARK="block-whole-disk-search: refused ("
 cwd_known=1
 [ "${GUARD_UNWRAP_DEPTH:-0}" = 0 ] || [ "$cwd_given" = 1 ] || [ "${GUARD_UNWRAP_CWD:-}" != unknown ] || cwd_known=0
 MOVE_RE='(^|[^A-Za-z0-9_-])(cd|pushd|popd)([[:space:]]|$)|[[:space:]]-[A-Za-z]*[CD]|--chdir'
 if [ "$cwd_known" = 1 ] && ! [[ $cmd =~ $MOVE_RE ]]; then export GUARD_DISK_CWD=$call_cwd; else export GUARD_DISK_CWD=""; fi
-errf=$(mktemp "${TMPDIR:-/tmp}/whole-disk-search.XXXXXX" 2>/dev/null) || errf=/dev/null
-[ "$errf" = /dev/null ] || trap 'rm -f "$errf"' EXIT
-if ! guard_unwrap "$HOOK_SELF" "$cmd" 2>"$errf" && [ "$errf" != /dev/null ]; then
+errf=$(mktemp -t whole-disk-search.XXXXXX) || { echo "block-whole-disk-search: cannot make a temporary file; the guard did not run" >&2; exit 0; }
+trap 'rm -f "$errf"' EXIT
+if ! guard_unwrap "$HOOK_SELF" "$cmd" 2>"$errf"; then
     err=$(cat "$errf")
     case $err in *"$MARK"*) hit=${err#*"$MARK"}; hit=${hit%%)*} ;; esac
 fi
@@ -398,7 +388,7 @@ if [ -z "$hit" ] && [ "$GU_TOKENIZED" = 1 ]; then
     done
 fi
 s=0
-while [ -z "$hit" ] && [ "$errf" != /dev/null ] && [ "$s" -lt "${#SEG_CMDS[@]}" ]; do
+while [ -z "$hit" ] && [ "$s" -lt "${#SEG_CMDS[@]}" ]; do
     if ! GUARD_DISK_CWD=${SEG_BASES[s]} guard_unwrap "$HOOK_SELF" "${SEG_CMDS[s]}" 2>"$errf"; then
         err=$(cat "$errf")
         case $err in *"$MARK"*) hit=${err#*"$MARK"}; hit=${hit%%)*} ;; esac
@@ -425,8 +415,9 @@ if [ "${GUARD_UNWRAP_DEPTH:-0}" != 0 ]; then printf '%s%s)\n' "$MARK" "$hit" >&2
 
 is_chief() {
     [ -n "$sid" ] && [ "$subagent" = false ] || return 1
-    { [ -r "$HERE/../lib/go-gate.sh" ] && . "$HERE/../lib/go-gate.sh"; } 2>/dev/null || return 1
-    { [ -r "$HERE/t3-maintainer-lib.sh" ] && . "$HERE/t3-maintainer-lib.sh"; } 2>/dev/null || return 1
+    cd "$start_dir" 2>/dev/null || return 1
+    { [ -r "${BASH_SOURCE[0]%/*}/../lib/go-gate.sh" ] && . "${BASH_SOURCE[0]%/*}/../lib/go-gate.sh"; } 2>/dev/null || return 1
+    { [ -r "${BASH_SOURCE[0]%/*}/t3-maintainer-lib.sh" ] && . "${BASH_SOURCE[0]%/*}/t3-maintainer-lib.sh"; } 2>/dev/null || return 1
     declare -F chief_nearest_ok >/dev/null 2>&1 && declare -F t3m_caller_is_chief >/dev/null 2>&1 || return 1
     t3m_caller_is_chief "$(chief_nearest_ok)" "$sid" "$HERE/../.."
 }
