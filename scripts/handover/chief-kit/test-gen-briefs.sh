@@ -1942,9 +1942,9 @@ mk98 'w["keys"]=["'"$KP"'-9801"]; w["writes"]="scripts/x/ /etc/outside98.md "+sy
 gen98 "$WORK/g98o.json" "$WORK/bg98o"; rc=$?
 [ "$rc" = 0 ] && [ "$(grep '^> \*\*Writes:\*\* ' "$WORK/bg98o"/*-N901-plain-fix-2026-10-08.md 2>/dev/null)" = "> **Writes:** scripts/x/" ] && pass "9598 a: an absolute path outside the handover root, and one with .., stay off the Writes line" || fail "9598 a: outside paths rc=$rc, Writes [$(grep -h '^> \*\*Writes:\*\* ' "$WORK/bg98o"/*.md 2>/dev/null)]"
 
-srmut lintref 'pass'
-printf "const a = process.argv.slice(2);\nif (a[1] === 'bucket-check') console.log('DONE ' + a[a.length - 1]); else process.exitCode = 2;\n" > "$WORK/done-cli.js"
-rc=0; o="$(BRIEF_LINT_JIRA_CLI="$WORK/done-cli.js" srrun lintref)" || rc=$?
+srmut lintref 'w[0]["branch"] = "feat/acme-9301-sr-lint"'
+git init -q "$REPO/.claude/worktrees/feat+acme-9301-sr-lint"
+rc=0; o="$(srrun lintref)" || rc=$?
 { [ "$rc" = 1 ] && case "$o" in *"brief-lint refuses"*) true ;; *) false ;; esac; } && pass "9598 f: a series writer brief lint refuses exits 1" || fail "9598 f: series lint refusal rc=$rc: $o"
 [ -z "$(find "$WORK/sr-b-lintref" -type f \( -name '*.md' -o -path '*/series/*' \) -print -quit 2>/dev/null)" ] && pass "9598 f: and leaves no brief, series ledger or lock behind" || fail "9598 f: left $(find "$WORK/sr-b-lintref" -type f)"
 
