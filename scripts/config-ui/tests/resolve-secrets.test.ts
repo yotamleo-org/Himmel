@@ -461,6 +461,12 @@ storing("the verify doctor's answer masks a value stored while the doctor ran", 
   await masked(await whileStored(b, () => b.post("/api/setup/verify")));
 });
 
+storing("the stage history's answer masks a value stored while the Jira read ran", async () => {
+  const jira = () => ({ JIRA_PROJECT_KEY: "HIMMEL", CONFIG_UI_JIRA_CLI: script("jira-gated.js", GATED_NODE('console.log(JSON.stringify([{ created: "2026-10-27T09:00:00.000+0000", author: { displayName: process.env.STUB_LEAK }, items: [{ field: "status", fromString: "To Do", toString: "In Progress" }] }]));')) });
+  const b = boot(undefined, {}, jira);
+  await masked(await whileStored(b, () => b.get(`/api/status?part=history&t=${KP}-2`)));
+});
+
 storing("the roll-up's answer masks a value stored while its job probe ran", async () => {
   const rollup = (d: string) => {
     const file = join(d, "weekly.jsonl");

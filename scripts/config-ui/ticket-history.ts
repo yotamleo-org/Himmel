@@ -2,7 +2,6 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { runChild } from "./lock";
-import { mirroredProjects } from "./projects";
 
 type Env = Record<string, string | undefined>;
 export type StageMove = { at: string; who: string; from: string; to: string };
@@ -25,14 +24,15 @@ const isEntry = (e: unknown): e is Entry => {
 };
 const text = (v: unknown) => (typeof v === "string" ? v : "");
 
-export async function readHistory(key: string, d: { env: Env; cwd: string; bin: string }): Promise<Answer> {
-  const project = KEY.exec(key)?.[1];
-  if (!project) return { status: 400, body: { error: "t must be <PROJECT>-<n>" } };
-  if (!mirroredProjects(d.env).some((p) => p.key === project)) return { status: 400, body: { error: "there is no Jira copy of this project" } };
+/** Only tickets of `project`, the one the page shows, are read. */
+export async function readHistory(key: string, d: { env: Env; project: string; cwd: string; bin: string }): Promise<Answer> {
+  const of = KEY.exec(key)?.[1];
+  if (!of) return { status: 400, body: { error: "t must be <PROJECT>-<n>" } };
+  if (of !== d.project) return { status: 400, body: { error: "the page does not show this project" } };
   const unavailable: Answer = { status: 502, body: { error: "history unavailable" } };
   let entries: unknown;
   try {
-    const r = await runChild(["node", d.bin, "history", key, "--json"], { cwd: d.cwd, env: { ...d.env, JIRA_PROJECT_KEY: project }, timeoutMs: HISTORY_MS });
+    const r = await runChild(["node", d.bin, "history", key, "--json"], { cwd: d.cwd, env: { ...d.env, JIRA_PROJECT_KEY: of }, timeoutMs: HISTORY_MS });
     if (r.rc !== 0) return unavailable;
     entries = JSON.parse(r.stdout);
   } catch { return unavailable; }

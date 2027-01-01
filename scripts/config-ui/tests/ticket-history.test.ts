@@ -39,15 +39,9 @@ test("the stage moves of a ticket come back oldest first, and no other change is
   expect(b.calls()).toEqual([{ argv: ["history", "SHOP-2", "--json"], project: "SHOP" }]);
 });
 
-test("a ticket of another copied project is read as that project", async () => {
+test("a key of the wrong shape or of a project the page does not show is refused and starts nothing", async () => {
   const b = boot({}, ["SHOP", "ALPHA"]);
-  expect((await b.get("&t=ALPHA-12")).status).toBe(200);
-  expect(b.calls()).toEqual([{ argv: ["history", "ALPHA-12", "--json"], project: "ALPHA" }]);
-});
-
-test("a key of the wrong shape or of a project without a copy is refused and starts nothing", async () => {
-  const b = boot();
-  for (const q of ["", "&t=", "&t=SHOP", "&t=shop-2", "&t=SHOP-2%20--x", "&t=SHOP-2;ls", "&t=--json", "&t=OTHER-5"]) expect([q, (await b.get(q)).status]).toEqual([q, 400]);
+  for (const q of ["", "&t=", "&t=SHOP", "&t=shop-2", "&t=SHOP-2%20--x", "&t=SHOP-2;ls", "&t=--json", "&t=OTHER-5", "&t=ALPHA-12"]) expect([q, (await b.get(q)).status]).toEqual([q, 400]);
   expect(b.calls()).toEqual([]);
 });
 
