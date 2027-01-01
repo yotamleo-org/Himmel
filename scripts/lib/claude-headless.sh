@@ -250,6 +250,13 @@ seam() {
     done
   fi
 }
+lock_claim() {
+  # prim-ok: the winner is the one who creates the pid file; the callers below hold the folder past one command, and with_lock scopes a lock to one command.
+  mkdir "$1" 2>/dev/null || return 1
+  ( set -C; printf '%s' "$$" > "$1/pid" ) 2>/dev/null && return 0
+  rmdir "$1" 2>/dev/null
+  return 1
+}
 lock_is_stale() {
   local pid
   pid="$(cat "$ADMISSION_LOCK/pid" 2>/dev/null || true)"
@@ -281,8 +288,7 @@ reclaim_stale_lock() {
     return 0
   fi
   # prim-ok: fail-open try-lock whose pid marker is displaced by steal_stale_reclaim_lock; with_lock waits and fails closed on a dead owner.
-  mkdir "$RECLAIM_LOCK" 2>/dev/null || return 0
-  printf '%s' "$$" > "$RECLAIM_LOCK/pid" 2>/dev/null || true
+  lock_claim "$RECLAIM_LOCK" || return 0
   if [ -d "$ADMISSION_LOCK" ] && lock_is_stale && [ "$(cat "$RECLAIM_LOCK/pid" 2>/dev/null || true)" = "$$" ]; then
     seam reclaim-prerm
     echo "claude-headless.sh: admission lock held by dead/unrecorded pid — reclaiming stale lock" >&2
@@ -307,7 +313,7 @@ steal_stale_reclaim_lock() {
     seam steal-restore
     # prim-ok: atomic create-if-absent that restores a displaced marker; this is the lock protocol itself, not a held critical section.
     if mkdir "$RECLAIM_LOCK" 2>/dev/null; then
-      cp "$moved/pid" "$RECLAIM_LOCK/pid" 2>/dev/null || true
+      ( set -C; cat "$moved/pid" > "$RECLAIM_LOCK/pid" ) 2>/dev/null || rmdir "$RECLAIM_LOCK" 2>/dev/null || true
     fi
     rm -rf "$moved" 2>/dev/null || true
   fi
@@ -315,7 +321,7 @@ steal_stale_reclaim_lock() {
 lock_acquire() {
   local tries=0 stale_checked=0 marker_checked=0
   # prim-ok: admission lock covers the count and dispatch-row write, then lock_release runs before the later claude launch; it records a pid and supports bounded stale reclaim, and with_lock scopes a lock to one command.
-  while ! mkdir "$ADMISSION_LOCK" 2>/dev/null; do
+  while ! lock_claim "$ADMISSION_LOCK"; do
     tries=$((tries + 1))
     if [ "$tries" -eq 20 ] && [ "$stale_checked" = "0" ]; then
       stale_checked=1
@@ -334,7 +340,6 @@ lock_acquire() {
     [ "$tries" -lt 200 ] || die "could not acquire dispatch admission lock: $ADMISSION_LOCK"
     sleep 0.1 2>/dev/null || sleep 1
   done
-  printf '%s' "$$" > "$ADMISSION_LOCK/pid" 2>/dev/null || true
   LOCK_HELD=1
   seam admitted
 }
