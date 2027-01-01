@@ -1616,7 +1616,11 @@ EOF
         KEPT_COMMANDS="${KEPT_COMMANDS:-}" \
         NOTE_VAULT="$vault_root" \
         render_session_note
-    )"
+    )" || {
+        printf 'backfill: ERROR: the report of the secret scan cannot be read, no note for %s\n' "$session_id" >&2
+        _bump_counter "$harness" new -1
+        return 0
+    }
 
     mkdir -p "${vault_root}/${rel_dir}" 2>/dev/null || true
     local written=false

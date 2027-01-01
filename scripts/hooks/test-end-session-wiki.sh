@@ -85,6 +85,19 @@ test_secret_scan() {
 }
 test_secret_scan
 
+test_unreadable_scan_report() {
+    local sb said
+    sb="$(make_sandbox)"
+    said="$(PATH="$(dirname "$HOOK")/testdata/scanner:$PATH" GITLEAKS_STUB_RC=1 GITLEAKS_STUB_OUT='[{"Secret":' run_hook "$sb" 2>&1)"
+    if [ -z "$(find "$sb/vault" -name '*.md' -print)" ] && grep -Fq 'session note was NOT saved' <<< "$said"; then
+        pass "no note is saved when the report of the secret scan cannot be read"
+    else
+        fail "a note was saved although the report of the secret scan cannot be read"
+    fi
+    rm -rf "$sb"
+}
+test_unreadable_scan_report
+
 test_harness_fixture() {
     local name="$1" fixture="$2" event="$3" reply="$4" sb note log wrong
     sb="$(make_sandbox)"
