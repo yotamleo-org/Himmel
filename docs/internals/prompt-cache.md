@@ -48,7 +48,7 @@ TRUE / FALSE / UNVERIFIED, each with the eval scenario (a fixture in
 | # | Claim (site) | Verdict | Evidence | `eval:` |
 |---|---|---|---|---|
 | 1 | "a mid-task MEMORY.md trim invalidates the prompt caches of every concurrent/armed session" (`memory-compound/SKILL.md` rail 6) | **FALSE** — fixed | official docs above; live run L1: 15 sessions across a `MEMORY.md` edit, 14 kept / 1 compacted (explained) / 0 invalidated | `no-invalidation`, `real-invalidation` (the probe does flag a genuine rewrite) |
-| 2 | "every graphify write invalidates Claude Code's prompt cache … full re-upload" (`.gitignore:24`) | **FALSE** — fixed (reworded as file-search/context hygiene) | live run L2: 14 sessions across the graph.json write (03:15:18), 14 kept / 0 invalidated | `no-invalidation` |
+| 2 | "every graphify write invalidates Claude Code's prompt cache … full re-upload" (`.gitignore:24`) | **FALSE** — fixed (reworded as file-search/context hygiene) | live run L2: 14 sessions across the graph.json write, 14 kept / 0 invalidated | `no-invalidation` |
 | 3 | "exiting gives the relaunch a clean prompt cache" (`arm-resume.sh` self-resume note, `hop.sh` /exit banner) | **FALSE** — fixed (the real reason, avoiding two processes on one handover, stays) | live run L3: a new session's first turn is warm in 1199 of 1210 sessions | `first-turn-warm`, `first-turn-cold` |
 | 4 | "himmel has never measured its own read-ratio" (`docs/token-economy.md`) | **FALSE** (stale) — updated with the measured 98.2% | live run L3 | `first-turn-warm` |
 | 5 | an idle worker re-primes cold when woken (`handover-system.md` § Operator-gated wrap; `*-next-session.md` clause) | **TRUE** — the wake re-pays the prefix; "burns" is figurative, an idle session costs nothing | live run L4: 113 of 126 gaps past the TTL rewrote, 41 of 14,659 shorter gaps did | `idle-ttl-5m`, `idle-ttl-1h`, `idle-none` |
@@ -67,11 +67,11 @@ Unrelated caches (gh, graphify, qmd, npm, `USAGE_CACHE_TTL`,
 
 | Run | Command | Result |
 |---|---|---|
-| L1 | `invalidation --event <memory-edit-epoch>` | `verdict: not-invalidated kept=14 invalidated=0 compacted=1 ttl=0`, read-ratio 98.1 % over 12.3M tokens |
+| L1 | `invalidation --event 1790639344` (the `MEMORY.md` edit) | `verdict: not-invalidated kept=14 invalidated=0 compacted=1 ttl=0`, read-ratio 98.1 % over 12.3M tokens |
 | L2 | `invalidation --event @<primary>/graphify-out/graph.json` | `verdict: not-invalidated kept=14 invalidated=0`, read-ratio 99.0 % |
 | L3 | `first-turn` | `verdict: warm-start warm=1199 cold=11`, read-ratio 98.2 % |
 | L4 | `idle-gap` | `verdict: ttl-consistent cold-expected=126 cold-rewrote=113 warm-expected=14659 warm-rewrote=41` |
-| L5 | `invalidation --event <reset-iso>` (weekly subscription usage budget reset at 100 %, same account) over chief and worker transcripts | `verdict: not-invalidated kept=2 invalidated=0 compacted=0 ttl=0`, read-ratio 98.1 %; chief 317.5k to 319.5k read across a 2101 s gap, worker 155k to 119k read with a 15.8k write (1605 s gap, still above half). Both sessions survived the change |
+| L5 | `invalidation --event 2026-10-05T16:00:00Z` (weekly subscription usage budget reset at 100 %, same account; events 15:55Z and 16:10Z give the same verdict) over chief and worker transcripts | `verdict: not-invalidated kept=2 invalidated=0 compacted=0 ttl=0`, read-ratio 98.1 %; chief 317.5k to 319.5k read across a 2101 s gap, worker 155k to 119k read with a 15.8k write (1605 s gap, still above half). Both sessions survived the change |
 
 The probe reads only `usage` and timestamps; the runs put no transcript
 content in the repo.

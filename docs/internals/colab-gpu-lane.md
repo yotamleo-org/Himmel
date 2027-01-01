@@ -38,7 +38,7 @@ python3 scripts/colab/colab-mcp-stdio.py --delete-all-runtimes
 
 ## Corpus and Egress Rules
 
-- The ledger corpus is `himmel-code` (public repo rulings only), with exactly one egress cell open: `himmel-code` x `google-colab` x `training`. Fine-tuning, extraction and every other purpose or corpus stay closed. Never export `salus`, `voice-audio`, `gmail`, `luna-personal`, `handovers/` or any other private corpus to Colab.
+- For the CR training exporter, the ledger corpus is `himmel-code` (public repo rulings only), with exactly one training egress cell open: `himmel-code` x `google-colab` x `training`. Fine-tuning, extraction and every other training corpus stay closed (bounded `inference` cells are governed separately under "Bounded inference sender" below). Never export `salus`, `voice-audio`, `gmail`, `luna-personal`, `handovers/` or any other private corpus for Colab training.
 - `scripts/cr/export-cr-training-data.py` requires an output directory that does not already exist. It creates that directory with mode `0700` and writes the local splits with mode `0600` first. The local splits always keep every record, label, `diff_hunk` and `surrounding_context`.
 - A nonempty remote bundle passes four gates, in this order. Any failure exits `2`, leaves the local splits and writes no `colab_export/` and no manifest:
   1. **Secret scan available.** `--no-gitleaks` or an unreadable repo `.gitleaks.toml` refuses.

@@ -79,6 +79,6 @@ If any answer is "yes, and I'm not 100% sure the fix is right", file a follow-up
 
 ## Why this pattern (and not a literal upstream-action wrapper)?
 
-[Claude invocation billing](internals/enforcement.md#claude-invocation-billing): subscription-authenticated `claude -p` draws from the **same** 5-hour/weekly subscription usage budget as interactive sessions (a 48-chunk run exhausted that budget in under 3 hours). Wrapping `anthropics/claude-code-security-review` as a literal pre-push hook would fire a headless Claude call on every push against that same shared budget. At scale, that budget (also needed for the operator's own interactive work) would be the bottleneck.
+[Claude invocation billing](internals/enforcement.md#claude-invocation-billing): subscription-authenticated `claude -p` draws from the **same** 5-hour/weekly subscription usage budget as interactive sessions (a 48-chunk run exhausted that budget about 2.9 hours in). Wrapping `anthropics/claude-code-security-review` as a literal pre-push hook would fire a headless Claude call on every push against that same shared budget. At scale, that budget (also needed for the operator's own interactive work) would be the bottleneck.
 
 Lean-invoke (operator runs review on demand) + structural attestation gate (push blocked without the line) gives the same enforcement strength without the headless cost. The trade-off: the operator owns picking the right review method per diff. The recommended-tokens table above is the playbook.

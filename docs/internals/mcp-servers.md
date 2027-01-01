@@ -17,9 +17,9 @@ production implementations have source-derived counts instead.
 
 | Server / client | Owner and repository evidence | SDK version | Transport | Tool count | Notes / disposition |
 |---|---|---|---|---|---|
-| `luna-correlate` server | `marketplace/plugins/luna-correlate/{package.json,bun.lock,server.ts,.mcp.json}` | Split server **2.4.0+** | stdio, Bun | **5** | Low-level `Server` handlers retain JSON schemas, custom validation and text/error output. Regression initializes, lists tools, calls offline `series.load`, rejects bad arguments/unknown tools and checks EOF. |
+| `luna-correlate` server | `marketplace/plugins/luna-correlate/{package.json,bun.lock,server.ts,.mcp.json}` | Split server **2.6.0** | stdio, Bun | **5** | Low-level `Server` handlers retain JSON schemas, custom validation and text/error output. Regression initializes, lists tools, calls offline `series.load`, rejects bad arguments/unknown tools and checks EOF. |
 | `jira` server | `scripts/jira/{package.json,package-lock.json,src/mcp.ts}`; CLI `mcp` verb | Split server **2.4.0** (spec 2025-11-25) | stdio, Node | **14** | Low-level `Server`: Jira writes, attachments, transition and roadmap dispatch and typed errors. |
-| `telegram` server | `marketplace/plugins/telegram-himmel/{package.json,bun.lock,server.ts,.mcp.json}` | Split server **2.4.0+** | stdio, Bun; Telegram network I/O is not MCP transport | **4** | Low-level `Server`: tools, schemas, notifications, poller gate and EOF shutdown. `tests/stdio.test.ts` drives a non-owner session with a dummy token and a dead proxy, no live bot. |
+| `telegram` server | `marketplace/plugins/telegram-himmel/{package.json,bun.lock,server.ts,.mcp.json}` | Split server **2.6.0** | stdio, Bun; Telegram network I/O is not MCP transport | **4** | Low-level `Server`: tools, schemas, notifications, poller gate and EOF shutdown. `tests/stdio.test.ts` drives a non-owner session with a dummy token and a dead proxy, no live bot. |
 | Obsidian Local REST API embedded server | `templates/luna-second-brain/.obsidian/plugins/obsidian-local-rest-api/{main.js,manifest.json}`; plugin **5.6.0** | Split `@modelcontextprotocol/server`, `core`, `node` bundle; exact SDK release **not recorded** | Streamable HTTP (`NodeStreamableHTTPServerTransport`), sessionful/sessionless | **17** base + **2** signed-URL tools + **1** event-listener tool when enabled; extensions can add more | Uses v2 API (`McpServer.registerTool`, Standard Schema adapter). Re-vendor upstream, do not codemod compiled bundle; unknown exact pin needs upstream evidence. |
 | `fake-mcp` test server | `scripts/testing/fixtures/fake-mcp-server.mjs` | **None**, handwritten JSON-RPC | newline-delimited stdio, Node | **1** (`fake_echo`) | Credential-free fixture echoes requested protocol; default 2025-06-18 is not a supported-version negotiation implementation. |
 | stdio regression test client | `marketplace/plugins/luna-correlate/tests/stdio.test.ts` | **None**, handwritten JSON-RPC test client | stdio subprocess | Calls the 5-tool list | No SDK object crossing. Uses literal 2025-11-25 initialize and offline fixtures. |
@@ -43,7 +43,7 @@ production implementations have source-derived counts instead.
 | `plugin_builder-visual_agent-native-dispatch` | Policy registry | Hosted Builder.io SDK **unknown** | Hosted transport not recorded | **Unknown**, unenumerated | Provider-owned; egress guard remains authoritative. |
 | `t3-code` / `t3_code` / `t3_code_direct` | Not ours: T3 Code's own MCP server (Claude and Antigravity send `t3-code`, Codex the other two); policy registry | External T3 Code app, SDK **unknown** | Registered by T3 per session; transport not pinned here | **94** policy entries each, every T3 tool this repository names; any other is `unlisted-tool` (observe) | Vendor-owned. `guard-t3-thread-tools.sh` refuses `pull_request_create`, `pull_request_review` and `pull_request_merge` (rule `t3-pr-route`, [T3 tool call rules](t3-tool-call-rules.md#pull-request-tools)); the policy row only classes the calls, and the registry owns the count. |
 | `easel` | Not ours: a built-in plugin of the Claude Code binary, see [Runtime-registered servers](#runtime-registered-servers-easel); policy registry | Not applicable, no tracked implementation | In-process, registered through `$.tool.register` | **1** policy entry (`chart`) | Vendor-owned; the policy row only classes the call. Not configured by the operator. |
-| `himmel-bus` server | Implemented: `marketplace/plugins/himmel-bus/server/index.mjs` | Split server/client **2.4.0+** | stdio, Node | **2** (`send`, `read`) | First-party v2 server. |
+| `himmel-bus` server | Implemented: `marketplace/plugins/himmel-bus/server/index.mjs` | Split server/client **2.6.0** | stdio, Node | **2** (`send`, `read`) | First-party v2 server. |
 
 ## Runtime-registered servers (easel)
 
@@ -147,7 +147,8 @@ which keeps every server, not only the channel, on the earlier handshake.
 Not verified: the `telegram` revision comes from code only, because the plugin is
 disabled on this station and a second server may not be started; the `jira`,
 `luna-mcp`, Obsidian and external rows were not read live;
-whether this station's sessions run the v2 runtime was not checked.
+whether this station's sessions run the v2 runtime was not checked; the middle of the vendor
+page was read as a summary only.
 
 ## Tasks and elicitation (protocol 2026-07-28)
 

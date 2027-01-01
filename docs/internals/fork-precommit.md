@@ -103,5 +103,6 @@ and re-do the merge when upstream changes its config.
 
 ## Example adoption
 
-`yotamleo-org/qmd` uses this pre-commit core: qmd has no hook setup of its own
+`yotamleo-org/qmd` uses this pre-commit core
+([PR 24](https://github.com/yotamleo-org/qmd/pull/24)): qmd has no hook setup of its own
 and uses oxlint, so the core adds no overlap.
