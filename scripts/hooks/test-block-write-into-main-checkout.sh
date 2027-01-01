@@ -329,6 +329,14 @@ check_both "35x a quoted dash before a digit makes it a file name and denies" bl
     "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"echo x >&\\\"2-\\\"3\",\"cwd\":\"$FIX/primary\"}}"
 check_both "35l both streams into the worktree allow" allow \
     "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"echo x >& $FIX/wt/stray.txt\",\"cwd\":\"$FIX/wt\"}}"
+check_both "35aa a number with a quoted dash behind it is a file name and denies" block \
+    "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"echo x >&2\\\"-\\\"\",\"cwd\":\"$FIX/primary\"}}"
+check_both "35ab a number and a dash inside quotes are a file name and deny" block \
+    "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"echo x >&\\\"2-\\\"\",\"cwd\":\"$FIX/primary\"}}"
+check_both "35ac a close with empty quotes behind it allows" allow \
+    "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"echo x 2>&-\\\"\\\"\",\"cwd\":\"$FIX/primary\"}}"
+check_both "35ad a stream number in dollar quotes allows" allow \
+    "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"echo x 2>&\$'1'\",\"cwd\":\"$FIX/primary\"}}"
 check_both "35y both streams into a worktree file named cd allow" allow \
     "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"echo x >& cd\",\"cwd\":\"$FIX/wt\"}}"
 check_both "35z both streams into a file named cd in the primary deny" block \
