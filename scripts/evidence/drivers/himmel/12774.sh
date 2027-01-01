@@ -50,7 +50,7 @@ echo "App trigger comments on an internal PR: $((posts))"
 
 adapter=scripts/cr/coderabbit-local.mjs
 [ -f "$tree/$adapter" ] || fail "no local CLI adapter"
-cp -R "$tree/scripts/cr" "$tree/scripts/guardrails" "$tree/scripts/lib" "$tree/scripts/lanes" "$w/own/scripts/" || fail "fixture copy"
+cp -R "$tree/scripts/cr" "$tree/scripts/guardrails" "$tree/scripts/lib" "$tree/scripts/lanes" "$tree/scripts/models" "$w/own/scripts/" || fail "fixture copy"
 
 repo() {
     local dir=$1

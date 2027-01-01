@@ -111,7 +111,7 @@ jq -n '{version: 1, surfaces: [{file: "scripts/cr/floor-reviewer.md", targets: {
 PROMPT_TARGETS_FILE="$W/targets.json" run_sut
 check "target: with a fixture record that targets a newer Opus, the review is refused" 3 "$RC"
 check "target: nothing is spent" no "$([ -e "$REC/argv" ] && echo yes || echo no)"
-has "target: the refusal names both versions" "scripts/cr/floor-reviewer.md is written for Opus 9 and this launch runs $(jq -r .alias.opus "$REPO/scripts/lanes/routing-table.json") (" "$W/out"
+has "target: the refusal names both versions" "scripts/cr/floor-reviewer.md is written for Opus 9 and this launch runs $(node "$REPO/scripts/lib/supported-models.cjs" resolve --model opus) (" "$W/out"
 has "target: not eligible" "not eligible" "$W/out"
 PROMPT_TARGETS_FILE="$W/absent.json" run_sut
 check "target: a record that cannot be read refuses the review" 3 "$RC"
