@@ -141,6 +141,16 @@ check "(s) and the launch probe calls it unreadable" "unreadable" "$(. "$HERE/de
 fi
 chmod 600 "$HIMMEL_DENIAL_ACK_DIR/feat+worker-s.page"
 
+err="$(env LC_ALL=xx_NONE bash -s -- "$HERE/denial-ack-lib.sh" 2>&1 <<'SH'
+. "$1"
+said=$(denial_record_problem feat+worker-s); echo "good page: [$said] $?"
+denial_record_problem no-such-page || echo "no page: $?"
+SH
+)"
+check "with a missing language a good page has no problem" 1 "$(grep -cxF 'good page: [] 1' <<< "$err")"
+check "with a missing language an absent page is absent" 1 "$(grep -cxF 'no page: 1' <<< "$err")"
+check "the probe of a page never switches the language of bash itself" 0 "$(grep -c 'denial-ack-lib.sh: .*setlocale' <<< "$err")"
+
 echo "----"
 if [ "$fails" -eq 0 ]; then echo "PASS - test-ack-denial.sh"; exit 0; fi
 echo "FAIL - test-ack-denial.sh ($fails failure(s))"; exit 1

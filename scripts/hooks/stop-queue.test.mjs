@@ -30,6 +30,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const SELF = join(HERE, 'stop-queue.mjs');
 
 const scratch = () => makeTmpDir('stop-queue-test-');
+process.env.HIMMEL_STOP_QUEUE_DIR = scratch();
 
 const appendJob = (marker, text) => [
   process.execPath, '-e',
