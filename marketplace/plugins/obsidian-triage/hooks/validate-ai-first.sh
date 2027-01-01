@@ -302,6 +302,7 @@ PATTERNS = [
     (re.compile(r"\bAKIA[0-9A-Z]{16}\b"), "AWS access key id"),
     (re.compile(r"\bsk-[A-Za-z0-9_-]{24,}\b"), "sk- API key"),
     (re.compile(r"\bghp_[A-Za-z0-9]{36}\b"), "GitHub personal token"),
+    (re.compile(r"\bghs_[A-Za-z0-9]{36}\b|ghs_[A-Za-z0-9_.-]{100,}"), "GitHub app token"),
     (re.compile(r"\bgithub_pat_[A-Za-z0-9_]{22,}\b"), "GitHub fine-grained token"),
     (re.compile(r"\bxox[bpars]-[A-Za-z0-9-]{10,}\b"), "Slack token"),
     (re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b"), "Google API key"),

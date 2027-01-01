@@ -5,6 +5,9 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=../../lib/git-clean.sh
+. "$HERE/../../lib/git-clean.sh" || exit 2
+git_env_scrub
 # shellcheck source=../../lib/worker-identity.sh
 . "$HERE/../../lib/worker-identity.sh"
 JQ_W='def W: .workers;'

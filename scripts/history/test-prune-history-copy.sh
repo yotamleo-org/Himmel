@@ -244,6 +244,31 @@ kill "$holder" 2>/dev/null; wait "$holder" 2>/dev/null
 out="$(run --dest "$ARC" --apply)"; rc=$?
 [ "$rc" -eq 0 ] && gone proj-a/old1.jsonl && [ ! -e "$ARC/.prune.lock" ] && pass "a dead holder's lock is reclaimed" || fail "stale lock rc=$rc: $out"
 
+build_archive
+# shellcheck source=../lib/flock.sh
+. "$HERE/../lib/flock.sh"
+exec 9<"$ARC"
+if himmel_flock -n 9; then
+    out="$(
+        export RACE_PRUNE_LOCK="$ARC/.prune.lock"
+        # shellcheck disable=SC2329
+        mkdir() {
+            if [ "$#" -eq 1 ] && [ "$1" = "$RACE_PRUNE_LOCK" ]; then
+                command mkdir -p "$1"
+                return
+            fi
+            command mkdir "$@"
+        }
+        export -f mkdir
+        run --dest "$ARC" --apply
+    )"; rc=$?
+    [ "$rc" -eq 2 ] && grep -q 'another prune run holds' <<< "$out" && exists proj-a/old1.jsonl && pass "the mutex stops a false mkdir winner before it writes" || fail "false mkdir rc=$rc: $out"
+    [ ! -e "$ARC/.prune.lock" ] && pass "the losing writer does not create an owner record" || fail "the losing writer created an owner record"
+else
+    fail "the archive mutex could not be opened for the fixture"
+fi
+exec 9<&-
+
 echo "== the state file is replaced, never written through a link"
 build_archive
 ln "$OUT/secret.zst" "$ARC/prune-state.tsv"

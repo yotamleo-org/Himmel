@@ -1090,6 +1090,7 @@ _cfp_codex_pem() {
 
 _cfp_codex_scrub() {
     _cfp_codex_pem "${1:-0}" | sed -E \
+        -e 's/ghs_[A-Za-z0-9_.-]{100,}/[REDACTED]/g' \
         -e 's/[0-9]{8,10}:[A-Za-z0-9_-]{35}/[REDACTED]/g' \
         -e 's#(Bearer|bearer) [A-Za-z0-9._~+/=-]{16,}#\1 [REDACTED]#g' \
         -e 's/sk-[A-Za-z0-9][A-Za-z0-9_-]{15,}/[REDACTED]/g' \

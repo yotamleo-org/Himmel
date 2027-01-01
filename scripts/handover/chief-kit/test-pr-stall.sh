@@ -11,6 +11,9 @@ set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 PS="${PR_STALL:-$HERE/pr-stall.sh}"
 FIX="$HERE/fixtures/pr-stall"
+# shellcheck source=../../lib/git-clean.sh
+. "$HERE/../../lib/git-clean.sh" || exit 2
+git_env_scrub
 
 fails=0
 pass() { printf 'PASS: %s\n' "$1"; }
@@ -309,6 +312,19 @@ hasnt "two-token: the list is never moved to the read token" '^tok=read argv=pr 
 ttrun "$WORK/emptyroot"
 check "two-token control: an empty root exits 0" "0" "$rc"
 has "two-token control: with no read token the runs read logs tok=main" '^tok=main argv=run list ' "$ttlog"
+
+for slug in own other; do
+    git init -q "$WORK/$slug"
+    git -C "$WORK/$slug" remote add origin "https://github.com/$slug/repo.git"
+done
+mkdir -p "$WORK/home" "$WORK/own/scripts/lib" "$WORK/own/scripts/handover/chief-kit"
+cp "$HERE"/../../lib/*.sh "$WORK/own/scripts/lib/"
+cp "$PS" "$WORK/own/scripts/handover/chief-kit/pr-stall.sh"
+: > "$WORK/gh-slug.log"
+(unset HIMMEL_REPO; HOME="$WORK/home" GIT_DIR="$WORK/other/.git" STUB_GH_LOG="$WORK/gh-slug.log" \
+    bash "$WORK/own/scripts/handover/chief-kit/pr-stall.sh" >/dev/null 2>&1)
+check "with a GIT_DIR from the caller the scan still ends well" 0 "$?"
+check "and reads the pull requests of its own checkout" "own/repo" "$(sed -n 's/^pr list -R \([^ ]*\) .*/\1/p' "$WORK/gh-slug.log" | sort -u)"
 
 [ "$fails" -eq 0 ] && { echo "ALL PASS"; exit 0; }
 echo "$fails FAILED"; exit 1

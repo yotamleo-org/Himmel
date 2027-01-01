@@ -8,6 +8,8 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=../../lib/canon-path.sh
+. "$HERE/../../lib/canon-path.sh" || exit 1
 HASH='#'
 KP=HIMMEL
 kp=$(printf '%s' "$KP" | tr '[:upper:]' '[:lower:]')
@@ -304,7 +306,7 @@ p143=''"$KP"'-143 '
 same 'R21 the open-target line stays disposed' "$(printf '%s\n' "$r20" | grep '^# pool-unresolved' | grep -c "$p143")" 0
 not_contains 'R21b an owned key with a stale line stays disposed' "$r20" '# pool-unresolved stale '"$KP"'-144 '
 same 'R21b its stale line is still in the file' "$(grep -c '^STALE-DISPOSITION '"$KP"'-144 ' "$(s2_file)")" 1
-same 'every saved file opens with its mirror and its own path' "$(head -n 2 "$(s2_file)")" "# mirror=$(realpath -m "$SM")
+same 'every saved file opens with its mirror and its own path' "$(head -n 2 "$(s2_file)")" "# mirror=$(canon_path_partial "$SM")
 ${HASH} stale-file=$(s2_file)"
 
 S2ST="$S2/st-ctl"
