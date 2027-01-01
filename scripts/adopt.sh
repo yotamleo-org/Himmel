@@ -394,7 +394,7 @@ relax_claude_only_critics() {
     echo "DRY: make codex a required reviewer again in $dest"
     return 0
   fi
-  before="$(mktemp "${TMPDIR:-/tmp}/adopt-critics.XXXXXX")" && cp -p "$dest" "$before" || return 1
+  before="$(mktemp -t adopt-critics.XXXXXX)" && cp -p "$dest" "$before" || return 1
   printf '{\n  %s at first. Codex is here now, so this file changes nothing and you may delete it.",\n  "panel": []\n}\n' "$CLAUDE_ONLY_CRITICS_MARKER" > "$dest" || { rm -f "$before"; return 1; }
   wrote scripts/cr/critics.local.json
   echo "  scripts/cr/critics.local.json: codex is here now, so it is a required reviewer again"
