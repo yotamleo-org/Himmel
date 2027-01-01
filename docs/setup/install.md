@@ -78,7 +78,7 @@ No remote: finish with the next two lines. With a remote: push the branch and op
 
 6. Check each project and show me every line that is red:
     node ~/himmel/scripts/himmelctl/bin.js status
-Then tell me how to see it work. With Claude Code: I start it in a project and ask it to change a file there. It must refuse and name a worktree. With any other agent, Himmel checks my commits in this project, not yet each step of the agent: I ask it to commit something on main or master, and git must refuse. A project with its own .pre-commit-config.yaml checks only what that file lists: then tell me that, and that this page names the Himmel hooks to add.
+Then tell me how to see it work. With Claude Code: I start it in a project and ask it to change a file there. It must refuse and name a worktree. With any other agent, Himmel checks my commits in this project, not yet each step of the agent: I ask it to commit something on main or master, and git must refuse. If the project's main branch has another name, tell me that this protection does not cover it. A project with its own .pre-commit-config.yaml checks only what that file lists: then tell me that, and that this page names the Himmel hooks to add.
 End with a short table: project, vault or none, committed or waiting for my merge, anything red.
 ```
 
