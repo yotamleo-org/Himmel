@@ -315,12 +315,34 @@ for pair in "claudeAgent:${PLUGIN_PROFILES_REGISTRY:-$P/scripts/lanes/plugin-pro
     RETIRED="$(jq -c --arg d "${pair%%:*}" --argjson had "$RETIRED" '$had + ([(.profiles // {}) | to_entries[] | select((.value | type) == "object" and .value.t3Entry == false) | {key: ($d + "_" + .key), value: true}] | from_entries)' "${pair#*:}")" \
         || die 2 "cannot read ${pair#*:}"
 done
+# shellcheck disable=SC2016
+ARGS_JQ='def arg_step($c):
+    if .quote != "" then (if $c == .quote then .quote = "" elif $c == "\\" and .quote == "\"" then .escape = true else .word += $c end)
+    elif $c == "\u0027" or $c == "\"" then .quote = $c | .open = true
+    elif ($c | test("[ \t\n\r\f\u000b]")) then (if .open then .words += [.word] | .word = "" | .open = false else . end)
+    elif $c == "\\" then .escape = true | .open = true
+    else .word += $c | .open = true end;
+  def arg_words: reduce split("")[] as $c ({words: [], word: "", quote: "", open: false, escape: false};
+      if .escape then .escape = false
+        | if (.quote as $q | $c | test(if $q == "" then "[\\s\u0027\"]" else "[\"\\\\$`]" end)) then .word += $c else .word += "\\" | arg_step($c) end
+      else arg_step($c) end)
+    | if .escape then .word += "\\" else . end
+    | if .open then .words + [.word] else .words end;
+  def settings_arg: reduce arg_words[] as $w ({};
+      if .done then .
+      elif .flag and (($w | startswith("--") | not) or .flag == "--append-system-prompt") then (if .flag == "--settings" then .value = $w else . end) | .flag = null
+      elif $w == "--" then .done = true
+      elif ($w | startswith("--settings=")) then .value = ($w | ltrimstr("--settings=")) | .flag = null
+      elif ($w | startswith("--")) and ($w | contains("=") | not) then .flag = $w | (if $w == "--settings" then .value = null else . end)
+      else .flag = null end)
+    | .value // empty;'
 SUM_READ="$(cksum < "$FILE")"
 if [ "$UNOWNED" = 1 ] || [ -n "$REMOVE" ]; then
-    NOT_OURS="$(jq -c --argjson owned "$OWNED" '[(.providerInstances // {}) | to_entries[]
+    NOT_OURS="$(jq -c --argjson owned "$OWNED" "$ARGS_JQ"'
+      [(.providerInstances // {}) | to_entries[]
         | (.value | objects | .driver) as $d | select(["claudeAgent", "antigravity", "codex"] | index($d))
         | ((.value.config | objects | .launchArgs | strings
-            | scan("--settings[ =][\"\u0027]?([^ \"\u0027]+)")[0] | split("/")[-1] | $d + "_" + rtrimstr(".json")) // null) as $made
+            | settings_arg | split("/")[-1] | $d + "_" + rtrimstr(".json")) // null) as $made
         | (.key | rtrimstr("_relay")) as $name
         | select($name != $d and ($owned | index($name) or index($made) | not) and ($made // "" | startswith("claudeAgent_x-") | not)) | .key]' "$FILE")" || die 2 "jq failed"
     if [ "$UNOWNED" = 1 ]; then
@@ -528,27 +550,7 @@ fi
 
 MARK_EXEMPT='["auditor","chief","chief-relay","console-judge","operator","readiness","release-manager","signer","t3-relay","telegram","user","maintainer-hooks","maintainer-billed"]'
 # shellcheck disable=SC2016
-MARK_JQ='def arg_step($c):
-    if .quote != "" then (if $c == .quote then .quote = "" elif $c == "\\" and .quote == "\"" then .escape = true else .word += $c end)
-    elif $c == "\u0027" or $c == "\"" then .quote = $c | .open = true
-    elif ($c | test("[ \t\n\r\f\u000b]")) then (if .open then .words += [.word] | .word = "" | .open = false else . end)
-    elif $c == "\\" then .escape = true | .open = true
-    else .word += $c | .open = true end;
-  def arg_words: reduce split("")[] as $c ({words: [], word: "", quote: "", open: false, escape: false};
-      if .escape then .escape = false
-        | if (.quote as $q | $c | test(if $q == "" then "[\\s\u0027\"]" else "[\"\\\\$`]" end)) then .word += $c else .word += "\\" | arg_step($c) end
-      else arg_step($c) end)
-    | if .escape then .word += "\\" else . end
-    | if .open then .words + [.word] else .words end;
-  def settings_arg: reduce arg_words[] as $w ({};
-      if .done then .
-      elif .flag and (($w | startswith("--") | not) or .flag == "--append-system-prompt") then (if .flag == "--settings" then .value = $w else . end) | .flag = null
-      elif $w == "--" then .done = true
-      elif ($w | startswith("--settings=")) then .value = ($w | ltrimstr("--settings=")) | .flag = null
-      elif ($w | startswith("--")) and ($w | contains("=") | not) then .flag = $w | (if $w == "--settings" then .value = null else . end)
-      else .flag = null end)
-    | .value // empty;
-  def is_worker($id): ($id | ascii_downcase | rtrimstr("_relay")) as $b
+MARK_JQ="$ARGS_JQ"'  def is_worker($id): ($id | ascii_downcase | rtrimstr("_relay")) as $b
     | (.driver // ($id | capture("^(?<d>claudeAgent|codex|antigravity)(_|$)").d) // "") as $d
     | if $d == "antigravity" then $b != "antigravity_chief"
       elif $d == "claudeAgent" or $d == "codex" then

@@ -2190,6 +2190,7 @@ uo_seed() {
         "claudeAgent_my_chief":{driver:"claudeAgent",enabled:true,config:{launchArgs:"--settings /x/0123456789ab/chief.json"}},
         "claudeAgent_my_chief2":{driver:"claudeAgent",enabled:true,config:{launchArgs:"--settings=/x/0123456789ab/chief.json"}},
         "claudeAgent_my_chief3":{driver:"claudeAgent",enabled:true,config:{launchArgs:"--settings \"/x/0123456789ab/chief.json\""}},
+        "claudeAgent_my_chief4":{driver:"claudeAgent",enabled:true,config:{launchArgs:"--settings  \"/x/my files/chief.json\""}},
         "codex_design":{driver:"codex",enabled:true,config:{shadowHomePath:"/x/shadow"}},
         "codex_studio":{driver:"codex",enabled:true,displayName:"Codex (Studio)",config:{shadowHomePath:"/x/studio"}},
         "claudeAgent_old":{driver:"claudeAgent",enabled:true,config:{launchArgs:"--settings /x/0123456789ab/old.json"}},
@@ -2199,7 +2200,7 @@ uo_seed
 cp "$UO/settings.json" "$UO/seeded.json"
 expect_eq "Uo only the entries without a profile are listed" "$(bash "$GEN" --unowned --settings-file "$UO/settings.json" | tr '\n' ' ')" "codex_studio claudeAgent_old claudeAgent_x-personal "
 expect_ok "Uo listing writes nothing" cmp -s "$UO/settings.json" "$UO/seeded.json"
-for id in claudeAgent codex claudeAgent_worker-impl claudeAgent_x-worker-impl-design claudeAgent_my_chief claudeAgent_my_chief2 claudeAgent_my_chief3 codex_design grok no_such_entry; do
+for id in claudeAgent codex claudeAgent_worker-impl claudeAgent_x-worker-impl-design claudeAgent_my_chief claudeAgent_my_chief2 claudeAgent_my_chief3 claudeAgent_my_chief4 codex_design grok no_such_entry; do
     bash "$GEN" --apply --remove "$id" --settings-file "$UO/settings.json" >/dev/null 2>&1; rc=$?
     expect_eq "Uo --remove $id is refused: rc 2" "$rc" 2
 done
