@@ -510,7 +510,7 @@
 # Minimum age:
 #   go-owed 30 min; answer-owed 20 min; guard-refusal 0 (first list); ci-masked 0, never in phase
 #   sent or drain; dispatch-owed, judge-running, owed-stale and an unread source never wake;
-#   merge-owed, judge-owed and any other kind 0.
+#   judge-owed and any other kind 0.
 #
 # Files next to the inbox:
 #   <inbox>.wait.duty        the last fresh duty list, verbatim.

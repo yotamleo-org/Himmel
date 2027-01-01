@@ -51,7 +51,7 @@ Main-red must stay rare and be fixed fast. The merge gate only makes it visible:
 completed `CI` run on main is red: the merge proceeds and prints one
 `MAIN-RED advisory:` line. Its audit line reads `MAIN-RED main-red-advisory ... via=advisory
 run=<red run id> class=<class> suites=<failed suites>`; a PR that declares the fix
-(`Fixes-main-red:` line or a fix-GO; see the [stuck-playbook](stuck-playbook.md)) is
+(`Fixes-main-red:` line; see the [stuck-playbook](stuck-playbook.md)) is
 audited `via=<declaration>` and a cap-only red `via=cap-only`, as labels only. A red PR is
 still refused by the PR-green gate (exit 14). An unreadable run list, a run being re-run whose
 previous attempt cannot be read, or a window with no completed run at its `--limit 50` cap
@@ -71,7 +71,7 @@ that cannot be read are `unclassified`. An
 `assertion`, `cap-overlap`, `cap-unverified` or `unclassified` red is an advisory merge,
 not a block. A red main never stops all merges: the chief triages it below and the repair
 comes as its own pull request.
-After an advisory merge, or a merge on the declared-fix or fix-GO path, the script dispatches one `ci.yml` run on
+After an advisory merge, or a merge on the declared-fix path, the script dispatches one `ci.yml` run on
 main (`gh workflow run ci.yml --ref main`) and prints `MAIN-RECHECK dispatched run=<id>`,
 so that the re-check has a run to name; a failed dispatch is a WARN
 and never fails the merge. An ordinary merge onto a green main, and a cap-only pass, dispatch nothing.
@@ -114,7 +114,7 @@ The chief's three steps, for the merged PR `<n>`:
 1. `bash scripts/handover/take-back.sh open <n>`: GitHub opens the reversal and prints its
    number and head.
 2. `go.sh --take-back <n> --why "<one line>" <reversal-pr> <head>`.
-3. `merge-on-green.sh <reversal-pr> --go <the file go.sh printed>`.
+3. GitHub merges the reversal once its checks are green.
 
 `take-back.sh prove` works out from Git that the head is the exact reverse of that one merge
 on today's main and holds nothing else; both programs ask it, so no judge, recording or

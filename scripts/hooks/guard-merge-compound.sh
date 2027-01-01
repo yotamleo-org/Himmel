@@ -198,13 +198,13 @@ esac
 
 if [ "$clean" = 1 ] && allowed_as "$anchor/$MOG"; then exit 0; fi
 
-line="bash $anchor/$MOG --jira-transition --go <GO file>"
+line="bash $anchor/$MOG <pr>"
 if [ "$ARGS_SAFE" = 1 ] && [ -n "$RUN_ARGS" ]; then line="bash $anchor/$MOG$RUN_ARGS"; fi
 {
-    echo "guard-merge-compound: DENIED - \`${cmd:0:200}\`: merge-on-green.sh runs only as one bare command. A cd/;/|/&& compound, an env prefix, the \$HIMMEL_REPO spelling or a worktree's copy matches no allow rule, so the auto-mode classifier judges the merge and can deny it. merge-on-green.sh --go finds the PR worktree from the GO file, so run it from any directory, alone, as exactly:"
+    echo "guard-merge-compound: DENIED - \`${cmd:0:200}\`: merge-on-green.sh runs only as one bare command. A cd/;/|/&& compound, an env prefix, the \$HIMMEL_REPO spelling or a worktree's copy matches no allow rule, so the auto-mode classifier judges the merge and can deny it. Run it alone, as exactly:"
     echo
     echo "$line"
     echo
-    echo "(--jira-transition only when the brief says completes-ticket: yes; the relative bash $MOG <args> is the other allowed spelling)"
+    echo "(add --jira-transition only when the change finishes its ticket; the relative bash $MOG <args> is the other allowed spelling)"
 } >&2
 exit 2

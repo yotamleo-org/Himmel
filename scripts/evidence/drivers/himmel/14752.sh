@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# evidence: a worker's READY goes to the chief, and no program answers it with an approval of its own; the chief's duty list names the ready check as the next step; a copy of Himmel that lost one program of its chief folder is still known as Himmel: the merge program refuses when the check against the present main cannot be loaded, and that check still applies to the copy; a folder without the chief folder is no Himmel, and its merge goes on as before
+# evidence: a worker's READY goes to the chief, and no program answers it with an approval of its own; the chief's duty list names the ready check as the next step; a pull request on one of our forks merges only when the chief's file says that its reader and its judge both answered none at exactly that head; the merge program takes no approval file any more; a copy of Himmel that lost one program of its chief folder is still known as Himmel: the merge program refuses when the check against the present main cannot be loaded, and that check still applies to the copy; a folder without the chief folder is no Himmel, and its merge goes on as before
 # verify: fix
-# mutate: scripts/handover/chief-kit/chief-duty-sweep.sh::qkit=$(q "$kit") ct=$(doc_contract "$ldoc")
-# mutate-with: qkit=$(q "$kit") ct=""
+# mutate: scripts/handover/merge-fork-pr.sh::NR == 3 { j = ($0 ~ /^judge
+# mutate-with:     NR == 3 { j = 1; next }
 # not-shown: the waiter that hands the line on, which its own tests drive; GitHub, the review gate and the checks gate, which stubs answer; the other four programs that ask the same question, which their own tests drive
 set -Euo pipefail
 KP=HIMMEL
@@ -113,5 +113,57 @@ case "$owed" in
     *) fail "the duty list does not send the chief to the ready check with the answer of the worker's page (exit $rc)" ;;
 esac
 echo "the chief's duty list: the ready check and the judge come next"
+
+f="$w/fork"
+mkdir -p "$f/scripts/handover" "$f/scripts/cr" "$w/forkbin" "$w/none"
+cp -R scripts/lib "$f/scripts/lib"
+cp scripts/chokepoints.json "$f/scripts/"
+cp scripts/cr/anchor-handoff.sh "$f/scripts/cr/"
+cp scripts/handover/merge-fork-pr.sh "$f/scripts/handover/"
+git init -q "$f"
+git -C "$f" remote add origin https://github.com/acme/repo.git
+: > "$w/none/.env"
+cat > "$w/forkbin/gh" <<'GH'
+#!/usr/bin/env bash
+state=OPEN
+[ ! -s "$MERGES" ] || state=MERGED
+case "$*" in
+    "repo view"*) echo main ;;
+    *himmel-adapters.json*) echo '[{"nwo":"acme/fork","himmel_branch":"main","merge_allowed":true}]' ;;
+    "api graphql"*) echo '{"data":{"repository":{"pullRequest":{"reviewThreads":{"pageInfo":{"hasNextPage":false},"nodes":[]}}}}}' ;;
+    "pr merge"*) echo merged >> "$MERGES" ;;
+    "pr view"*) printf '{"state":"%s","headRefOid":"%s","baseRefName":"main","mergeStateStatus":"CLEAN","statusCheckRollup":[{"status":"COMPLETED","conclusion":"SUCCESS"}]}\n' "$state" 1111111111111111111111111111111111111111 ;;
+esac
+GH
+chmod +x "$w/forkbin/gh"
+fork_merge() {
+    printf '%s\n' "$@" > "$w/lines"
+    : > "$w/merges"
+    rc=0
+    (cd "$f" && PATH="$w/forkbin:$PATH" HOME="$w/home" HIMMEL_CONFIG_DIR="$w/none" GH_READ_ENV_ROOT="$w/none" HIMMEL_SECRETS_KEYRING=off MERGES="$w/merges" \
+        bash "$f/scripts/handover/merge-fork-pr.sh" --lines "$w/lines" acme/fork 7 "$head") > "$w/out" 2>&1 || rc=$?
+}
+fork_refused() {
+    [ "$rc" = 8 ] && [ ! -s "$w/merges" ] || fail "a fork pull request merges although $1 (exit $rc)"
+}
+fork_merge "acme/fork 7 $head" "reader model-a: none" "judge model-b: none"
+[ "$rc" = 0 ] && [ -s "$w/merges" ] || fail "a fork pull request with both answers at its head does not merge (exit $rc)"
+fork_merge "acme/fork 7 $head" "reader model-a: none"
+fork_refused "no judge answered"
+fork_merge "acme/fork 7 $head" "reader model-a: none" "judge model-b: 1 finding"
+fork_refused "the judge found something"
+fork_merge "acme/fork 7 2222222222222222222222222222222222222222" "reader model-a: none" "judge model-b: none"
+fork_refused "the answers are for another head"
+echo "a fork's pull request: merges with both answers at its head, and with nothing less"
+
+(
+    export MOG_LIB_ONLY=1
+    # shellcheck source=scripts/handover/test-merge-on-green.sh
+    . scripts/handover/test-merge-on-green.sh || exit 2
+    export ARMAUTOMERGE=1 USER_SLUG=u
+    run_mog 10 "an approval file" -- 77 --go "$w/lines"
+    [ "$FAIL" -eq 0 ]
+) > "$w/out" 2>&1 || fail "the merge program still takes an approval file"
+echo "the merge program: takes no approval file"
 
 echo "EVIDENCE-CLAIM holds"

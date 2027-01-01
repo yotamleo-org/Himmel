@@ -55,7 +55,7 @@ run() {
     [ "$rc" = "$want" ] || { bad="$bad $label"; grep -o 'block-[a-z-]*: .*' "$w/out" | sed "s|$w|W|g; s|$repo|R|g" | cut -c1-200; }
 }
 run himmel-no-approval 2
-grep -q 'merge-on-green.sh 42 --go' "$w/out" || bad="$bad refusal-names-no-commands"
+grep -q 'GitHub merges it once its checks are green' "$w/out" || bad="$bad refusal-names-no-way-on"
 printf 'pr=42\nhead=abc123\nby=test\nat=now\nmac=%s\n' "$mac" >"$w/records/.locks/go/42.abc123"
 run himmel-with-approval 0
 rm -f "$w/records/.locks/go/42.abc123"

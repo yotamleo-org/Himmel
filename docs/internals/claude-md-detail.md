@@ -10,21 +10,19 @@ read correctly (for example what the Git-workflow approval is). It is not preloa
 ### Git workflow
 - Feature work in git worktrees; never edit or commit on main. [enforced: block-edit-on-main]
 - All changes via PR, ≥1 approval, no direct push. [enforced: no-push-to-main]
-  - For a PR the repo owner authors (every chief worker's PR), the approval is the chief's signed
-    GO: the GO file `merge-on-green.sh --go` checks for the PR at its head. It is not a GitHub
-    review.
+  - For a PR the repo owner authors (every chief worker's PR), the approval is the answer "none" of
+    its reader and of its judge at the head that merges. It is not a GitHub review.
     - Main requires no review count: the branch protection's `required_pull_request_reviews` is null,
       and the `pull_request` ruleset sets `required_approving_review_count: 0` while requiring
       resolved threads. So a worker never tells the operator its PR "needs an approval". It sends
       READY to its chief.
     - Outside and bot PRs (Dependabot included) do need a code-owner approval, through the required
       `codeowner-review-gate` check.
-    - merge-on-green enforces the chief-worker GO only when `HIMMEL_CONSOLE_LEG` is set
-      (it is, on every T3 worker instance)
-      or `--go` is passed. The chief merges a T3 worker's PR itself.
-    - A PR that touches a path in `scripts/ci/ci-trust-paths.txt` merges only on a trust-reviewed
-      GO. merge-on-green and the `gh pr merge` hook (`block-unresolved-cr-merge.sh`) check this for
-      every caller.
+    - merge-on-green merges nothing for a chief-spawned worker (`HIMMEL_CONSOLE_LEG` is set, as on
+      every T3 worker instance) and no himmel change: GitHub merges that.
+    - A PR that touches a path in `scripts/ci/ci-trust-paths.txt` is not merged by
+      merge-on-green (exit 21), and the `gh pr merge` hook (`block-unresolved-cr-merge.sh`) asks for a
+      trust-reviewed GO, for every caller.
     - The cross-model review is the /pr-check panel, recorded in the local CR ledger
       (`<git-common-dir>/cr-critic-scores.jsonl`).
     - The CodeRabbit review is best effort. `check-ci.sh` prints a NOTE on any CodeRabbit state

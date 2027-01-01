@@ -2,7 +2,7 @@
 # scripts/handover/merge-fork-pr.sh - the chief's one way to merge a PR on a
 # himmel adapter (a fork we own, scripts/guardrails/himmel-adapters.json).
 # Platform guard: POSIX bash 3.2+, same as go.sh.
-# Exit: 0 merged, 1 root or go-gate, 2 usage, 3 worker or relay, 6 repo not allowed, 7 PR state or merge, 8 no GO.
+# Exit: 0 merged, 1 go-gate, 2 usage, 3 worker or relay, 6 repo not allowed, 7 PR state or merge, 8 no reader and judge lines.
 set -u
 case "${BASH_SOURCE[0]}" in */*) _ah_d="${BASH_SOURCE[0]%/*}" ;; *) _ah_d=. ;; esac
 . "$_ah_d/../cr/anchor-handoff.sh" || exit 2
@@ -17,25 +17,29 @@ fi
 chokepoint_seam_guard scripts/handover/merge-fork-pr.sh || exit 96
 unset _GHR_LOAD_DOTENV GH_READ_REFUSED_FILE GH_READ_OFF GH_READ_TIMEOUT GH_READ_NO_MAIN_FALLBACK GH_READ_QUIET
 
-usage() { echo "usage: merge-fork-pr.sh [--jira-transition] <owner/repo> <pr-number> <full-40-hex-head-sha>" >&2; }
+usage() { echo "usage: merge-fork-pr.sh [--jira-transition] --lines <file> <owner/repo> <pr-number> <full-40-hex-head-sha>" >&2; }
 case "${1:-}" in
 -h|--help)
   cat <<'EOF'
-merge-fork-pr.sh: SQUASH-MERGE a PR on a himmel adapter (a fork we own) on a signed GO. Chief only.
-Usage: merge-fork-pr.sh [--jira-transition] <owner/repo> <pr-number> <full-40-hex-head-sha>
-It needs the trust-reviewed GO that go.sh --repo wrote for this repo, PR and head.
+merge-fork-pr.sh: SQUASH-MERGE a PR on a himmel adapter (a fork we own) after its reader and its judge. Chief only.
+Usage: merge-fork-pr.sh [--jira-transition] --lines <file> <owner/repo> <pr-number> <full-40-hex-head-sha>
+The chief writes <file> after the reader and the judge both answered "none" at that head, three lines:
+  <owner/repo> <pr-number> <full-40-hex-head-sha>
+  reader <model>: none
+  judge <model>: none
 --jira-transition tries to move the first [KEY] of the PR title to Done after the merge; the exit
 stays 0 when it cannot.
-Exit: 0 merged; 1 handover root or go-gate.sh unavailable; 2 usage; 3 chief worker or relay;
+Exit: 0 merged; 1 go-gate.sh unavailable; 2 usage; 3 chief worker or relay;
 6 repo not an allowlisted adapter; 7 PR not open, clean and resolved at that head, or the
-merge failed; 8 no valid GO.
+merge failed; 8 the lines are missing, say something else, or name another head.
 EOF
   exit 2 ;;
 esac
 
 JIRA_TRANSITION=0
 if [ "${1:-}" = "--jira-transition" ]; then JIRA_TRANSITION=1; shift; fi
-if [ "$#" -ne 3 ]; then usage; exit 2; fi
+if [ "$#" -ne 5 ] || [ "$1" != "--lines" ] || [ ! -f "$2" ] || [ ! -r "$2" ]; then usage; exit 2; fi
+LINES_FILE="$2"; shift 2
 NWO="$1"; PR="$2"; SHA="$3"
 case "$NWO" in
     */*/*|/*|*/|*[!A-Za-z0-9._/-]*|'') usage; echo "merge-fork-pr: '$NWO' is not an owner/name" >&2; exit 2 ;;
@@ -54,8 +58,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=scripts/lib/go-gate.sh
 # shellcheck disable=SC1091
 if ! . "$HERE/../lib/go-gate.sh" 2>/dev/null || ! declare -F chief_worker >/dev/null 2>&1 \
-        || ! declare -F go_trust_gate >/dev/null 2>&1 || ! declare -F go_adapter_entry >/dev/null 2>&1 \
-        || ! declare -F go_resolve_root >/dev/null 2>&1 || ! declare -F go_fork_ready >/dev/null 2>&1; then
+        || ! declare -F go_adapter_entry >/dev/null 2>&1 || ! declare -F go_fork_ready >/dev/null 2>&1; then
     echo "merge-fork-pr: cannot load scripts/lib/go-gate.sh - refusing" >&2
     exit 1
 fi
@@ -70,17 +73,7 @@ case "$(printf '%s' "${HIMMEL_CONSOLE_RELAY:-}" | tr '[:upper:]' '[:lower:]' | t
         exit 3 ;;
 esac
 
-# shellcheck source=scripts/lib/handover-path.sh
-# shellcheck disable=SC1091
-if ! . "$HERE/../lib/handover-path.sh"; then
-    echo "merge-fork-pr: cannot load scripts/lib/handover-path.sh" >&2
-    exit 1
-fi
 ANCHOR="$(cd "$HERE/../.." && pwd)"
-if ! ROOT=$(go_resolve_root "$ANCHOR"); then
-    echo "merge-fork-pr: cannot resolve the handover root the GO was written under - nothing merged" >&2
-    exit 1
-fi
 
 GH_READ_BIN="$HERE/../lib/gh-read.sh"
 [ -f "$GH_READ_BIN" ] || GH_READ_BIN=gh
@@ -88,16 +81,21 @@ if ! HBRANCH=$(GH="$GH_READ_BIN" go_adapter_entry "$ANCHOR" "$NWO"); then
     echo "merge-fork-pr: refusing $NWO PR #$PR - $HBRANCH" >&2
     exit 6
 fi
-if ! REASON=$(go_trust_gate "$PR" "$SHA" "$ROOT" "$NWO"); then
-    echo "merge-fork-pr: refusing $NWO PR #$PR at $SHA - $REASON (the chief writes it with go.sh --repo $NWO --trust-reviewed <judge-qid> $PR $SHA)" >&2
+LC_ALL=C awk -v top="$NWO $PR $SHA" '
+    NR == 1 { ok = ($0 == top); next }
+    NR == 2 { r = ($0 ~ /^reader [a-z0-9][a-z0-9.-]*: none$/); next }
+    NR == 3 { j = ($0 ~ /^judge [a-z0-9][a-z0-9.-]*: none$/); next }
+    { ok = 0 }
+    END { exit !(ok && r && j) }
+' < "$LINES_FILE" || {
+    echo "merge-fork-pr: refusing $NWO PR #$PR at $SHA - $LINES_FILE must hold exactly three lines, written by the chief after both answered at this head: '$NWO $PR $SHA', 'reader <model>: none', 'judge <model>: none'. Nothing merged." >&2
     exit 8
-fi
-QID=$REASON
+}
 
 VIEW=$("$GH_READ_BIN" pr view "$PR" --repo "$NWO" --json state,headRefOid,baseRefName 2>/dev/null) || VIEW=""
 LIVE=$(printf '%s' "$VIEW" | jq -r '"\(.state)|\(.headRefOid)|\(.baseRefName)"' 2>/dev/null) || LIVE=""
 if [ "$LIVE" != "OPEN|$SHA|$HBRANCH" ]; then
-    echo "merge-fork-pr: refusing $NWO PR #$PR - it must be OPEN at $SHA on $HBRANCH (state|head|base read: '$LIVE'); a push after the GO needs a fresh GO. Nothing merged." >&2
+    echo "merge-fork-pr: refusing $NWO PR #$PR - it must be OPEN at $SHA on $HBRANCH (state|head|base read: '$LIVE'); a push after the reviews needs new ones. Nothing merged." >&2
     exit 7
 fi
 if ! REASON=$(go_fork_ready "$NWO" "$PR"); then  # gh-main-ok: permission-dependent answer
@@ -105,23 +103,12 @@ if ! REASON=$(go_fork_ready "$NWO" "$PR"); then  # gh-main-ok: permission-depend
     exit 7
 fi
 
-VFILE="(not located under the verdict scope)"
-if declare -F go_verdict_scope >/dev/null 2>&1 && declare -F go_verdict_line >/dev/null 2>&1 \
-        && VSCOPE=$(go_verdict_scope "$ANCHOR" "$NWO"); then
-    for _vf in "$ROOT/$VSCOPE/verdicts/$QID"/*.md; do
-        [ -f "$_vf" ] || continue
-        _vl=$(go_verdict_line "$_vf") || continue
-        # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
-        case "$_vl" in '**GO** for head `'"$SHA"'`'|'**GO** for head `'"$SHA"'`.') VFILE=$_vf; break ;; esac
-    done
-fi
 echo "merge-fork-pr: evidence checked just now for $NWO PR #$PR:"
 echo "merge-fork-pr:   repo: $NWO (allowlisted himmel adapter, base $HBRANCH)"
 echo "merge-fork-pr:   head: $SHA (the live PR is OPEN at this head)"
-echo "merge-fork-pr:   GO file: $ROOT/.locks/go/$PR.$SHA (mac verified for this repo, PR and head)"
-echo "merge-fork-pr:   judge verdict: $VFILE (signed qid $QID)"
+sed -n '2,3s/^/merge-fork-pr:   /p' "$LINES_FILE"
 echo "merge-fork-pr:   PR state: OPEN, CLEAN (every check settled), every review thread resolved"
-echo "merge-fork-pr: trust-reviewed GO verified for $NWO PR #$PR at $SHA - merging with gh pr merge --squash --match-head-commit"
+echo "merge-fork-pr: reader and judge answered none for $NWO PR #$PR at $SHA - merging with gh pr merge --squash --match-head-commit"
 if ! gh pr merge "$PR" --repo "$NWO" --squash --match-head-commit "$SHA"; then
     echo "merge-fork-pr: gh pr merge failed for $NWO PR #$PR at $SHA" >&2
     exit 7

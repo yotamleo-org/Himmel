@@ -9,7 +9,6 @@ MOG_LIB_ONLY=1
 echo "== merge-on-green.sh tests (part 2) =="
 export ARMAUTOMERGE=1
 export USER_SLUG=u
-mog_go_fixture
 STUB_JIRA_BUILD=1 STUB_PR_TITLE="chore: tidy things up ACME-99" \
     run_mog 0 "jira: no ticket tag skips transition"
 assert_audit_has "jira: no-tag case records the skip reason" "jira-transition=skip=no-ticket-tag"
@@ -619,11 +618,10 @@ if command -v timeout >/dev/null 2>&1; then
     printf 'claude\0-n\0opsdesk\0' > "$M3_ROOT/proc/41001/cmdline"
     printf '%s\n' '#!/usr/bin/env bash' "[ \"\${1:-}\" = -x ] || exit 1" 'echo 41001' > "$M3_ROOT/pgrep"
     chmod +x "$M3_ROOT/pgrep"
-    go_write "$GO_ROOT" 77 "$GO_SHA"
     MERGE_WATCH_ALERT_BRIDGE_ROOT="$M3_ROOT/bridge" CLAUDE_SESSIONS_PROC="$M3_ROOT/proc" CLAUDE_SESSIONS_PGREP="$M3_ROOT/pgrep" \
         MOG_ANCHOR_SETUP=mog_m3_setup MOG_ANCHOR_GIT=1 MOG_WRAP=_as_claude HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_NAME=opsdesk \
-        HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" STUB_CI_RC=5 \
-        run_mog 18 "10925-M3: a chief worker's exit 5 → exit 18" -- --go "$GO_ROOT/.locks/go/77.$GO_SHA"
+        STUB_CI_RC=5 \
+        run_mog 18 "10925-M3: a chief worker's exit 5 → exit 18"
     if [ -e "$LAST_TMP/scripts/check-ci.ran" ]; then pass; else fail "10925-M3: the stub check-ci ran"; fi
     assert_alerts 0 "10925-M3: no operator DM when a live chief owns the PR"
     eq_m3=$(grep -c '\[merge-watch owner/repo#77\]' "$M3_ROOT/bridge/consoles/opsdesk.md" 2>/dev/null || true)
@@ -1420,61 +1418,6 @@ assert_audit_has "8675-c: the audit says the commits were not read" "commits=unr
 assert_merge_has "8675-c: the merge ran" "--squash"
 rm -f "$MOG_RUN_LOG"
 
-MOG_FX_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/mog-fx.XXXXXX") || { echo "FAIL: 5134 setup: mktemp" >&2; exit 1; }
-MOG_FX_ROOT=$(cd "$MOG_FX_ROOT" && pwd)
-mog5134_run() {
-    HANDOVER_DIR="$MOG_FX_ROOT" STUB_SHA="$GO_SHA" STUB_RUN_LIST_JSON="${MOG_RUN_FX:-$MOG_RUN_RED}" run_mog "$@"
-}
-mog5134_run 0 "5134-a: red main, no declaration, no fix-GO → merged as advisory"
-
-go_write "$MOG_FX_ROOT" --fix-main-red 37964772913 77 "$GO_SHA"
-mog5134_run 0 "5134-b: fix-GO for the current red run → merged"
-assert_audit_has "5134-b: audited as the declared fix, via the fix-GO" "via=fix-go:run=37964772913"
-assert_merge_has "5134-b: merge pins the certified head" "--match-head-commit $GO_SHA"
-
-MOG_RUN_FX='[{"conclusion":"failure","createdAt":"2026-10-10T07:00:00Z","databaseId":37999999999,"event":"schedule","headSha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","status":"completed"},{"conclusion":"failure","createdAt":"2026-10-09T17:13:47Z","databaseId":37964772913,"event":"push","headSha":"f343c0e266336aee395f2612d8f62ca3b927528f","status":"completed"}]' \
-    mog5134_run 0 "5134-c: stale fix-GO (main has a newer red run) → merged as advisory"
-assert_audit_has "5134-c: a rejected declaration is audited as an advisory" "via=advisory"
-assert_audit_lacks "5134-c: and never as a declared fix" "main-red-declared"
-assert_err_has "5134-c: stderr names the CURRENT red run" "37999999999"
-assert_merge_has "5134-c: the merge ran" "--squash"
-go_write "$MOG_FX_ROOT" --fix-main-red 37999999999 77 "$GO_SHA"
-MOG_RUN_FX='[{"conclusion":"failure","createdAt":"2026-10-10T07:00:00Z","databaseId":37999999999,"event":"schedule","headSha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","status":"completed"}]' \
-    mog5134_run 0 "5134-c2: a fix-GO for the new red run → merged"
-
-go_write "$MOG_FX_ROOT" --fix-main-red 37964000000 77 "$GO_SHA"
-sed -i.bak 's/^fix-main-red-run=.*/fix-main-red-run=37964772913/' "$MOG_FX_ROOT/.locks/go/fix-main-red.77.$GO_SHA.37964000000"
-cp "$MOG_FX_ROOT/.locks/go/fix-main-red.77.$GO_SHA.37964000000" "$MOG_FX_ROOT/.locks/go/fix-main-red.77.$GO_SHA.37964772913"
-rm -f "$MOG_FX_ROOT/.locks/go/fix-main-red.77.$GO_SHA.37964772913.bak" "$MOG_FX_ROOT/.locks/go/fix-main-red.77.$GO_SHA.37964000000"
-rm -f "$MOG_FX_ROOT/.locks/go/fix-main-red.77.$GO_SHA.37999999999"
-mog5134_run 0 "5134-d: fix-GO edited to the red run id (mac signs another) → merged as advisory"
-assert_audit_has "5134-d: audited as an advisory merge" "via=advisory"
-assert_audit_lacks "5134-d: and never as a declared fix" "main-red-declared"
-
-printf 'pr=77\nhead=%s\nfix-main-red-run=37964772913\nby=worker\nat=2026-10-10T00:00:00Z\n' "$GO_SHA" \
-    > "$MOG_FX_ROOT/.locks/go/fix-main-red.77.$GO_SHA.37964772913"
-mog5134_run 0 "5134-e: unsigned fix-GO → merged as advisory"
-assert_audit_has "5134-e: a rejected declaration is audited as an advisory" "via=advisory"
-assert_audit_lacks "5134-e: and never as a declared fix" "main-red-declared"
-
-go_write "$MOG_FX_ROOT" --fix-main-red 37964772913 78 "$GO_SHA"
-cp "$MOG_FX_ROOT/.locks/go/fix-main-red.78.$GO_SHA.37964772913" "$MOG_FX_ROOT/.locks/go/fix-main-red.77.$GO_SHA.37964772913"
-mog5134_run 0 "5134-f: a fix-GO signed for PR 78 → merged as advisory"
-assert_audit_has "5134-f: a rejected declaration is audited as an advisory" "via=advisory"
-assert_audit_lacks "5134-f: and never as a declared fix" "main-red-declared"
-
-go_write "$MOG_FX_ROOT" --fix-main-red 37964772913 77 "$GO_SHA"
-MOG_RUN_FX='[{"conclusion":"success","createdAt":"2026-10-10T07:00:00Z","databaseId":37999999999,"event":"schedule","headSha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","status":"completed"}]' \
-    mog5134_run 0 "5134-g: green main with a fix-GO → merged"
-assert_audit_lacks "5134-g: not audited as a main-red fix" "main-red-declared"
-
-rm -f "$MOG_FX_ROOT/.locks/go/"fix-main-red.77.*
-go_write "$MOG_FX_ROOT" --fix-main-red 37964772913 77 "$GO_OLD"
-mog5134_run 0 "5134-h: fix-GO for an older head → merged as advisory"
-assert_audit_has "5134-h: a rejected declaration is audited as an advisory" "via=advisory"
-assert_audit_lacks "5134-h: and never as a declared fix" "main-red-declared"
-rm -rf "$MOG_FX_ROOT"
-
 STUB_RUN_LIST_JSON="$MOG_RUN_RED" run_mog 0 "5135-a: red main, undeclared → merged as advisory"
 assert_err_has "5135-a: prints the MAIN-RED advisory" "MAIN-RED advisory:"
 MOG_RUN_LOG4="$(mktemp "${TMPDIR:-/tmp}/mog-runlog4.XXXXXX")" || { echo "FAIL: 5135 setup: mktemp" >&2; exit 1; }
@@ -1697,15 +1640,6 @@ assert_gh_has "7323-a: dispatches ci.yml" "workflow run ci.yml"
 assert_gh_has "7323-a: on the base branch" "--ref main"
 mog7323_after_merge "7323-a: the dispatch follows the merge"
 assert_audit_has "7323-a: audits the dispatch with the new run's id" "MAIN-RECHECK dispatched run=40230000002"
-MOG7323_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/mog-7323.XXXXXX") || { echo "FAIL: 7323 setup: mktemp" >&2; exit 1; }
-MOG7323_ROOT=$(cd "$MOG7323_ROOT" && pwd)
-go_write "$MOG7323_ROOT" --fix-main-red 37964772913 77 "$GO_SHA"
-HANDOVER_DIR="$MOG7323_ROOT" STUB_SHA="$GO_SHA" STUB_RUN_LIST_JSON="$MOG_RUN_RED" \
-    STUB_DISPATCH_BEFORE_JSON="$MOG7323_BEFORE" STUB_DISPATCH_AFTER_JSON="$MOG7323_AFTER" \
-    run_mog 0 "7323-b: fix-GO main-red fix → merged"
-if [ "$(mog7323_calls)" = 1 ]; then pass; else fail "7323-b: exactly one dispatch (got $(mog7323_calls))"; fi
-assert_audit_has "7323-b: audits the dispatch" "MAIN-RECHECK dispatched run=40230000002"
-rm -rf "$MOG7323_ROOT"
 run_mog 0 "7323-c: ordinary merge, green main → merged"
 if [ "$(mog7323_calls)" = 0 ]; then pass; else fail "7323-c: no dispatch (got $(mog7323_calls))"; fi
 assert_audit_lacks "7323-c: no recheck audited" "MAIN-RECHECK"
@@ -1905,7 +1839,7 @@ solo_clone_setup() {
 }
 
 MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=solo_cfg_setup STUB_SHA="solo7001a" \
-    run_mog 0 "7001-a: solo mode, green PR, no GO file → merged"
+    run_mog 0 "7001-a: solo mode, green PR → merged"
 assert_merge_has "7001-a: merge pins the certified head" "--match-head-commit solo7001a"
 assert_audit_has "7001-a: the merge is audited as solo" "mode=solo"
 assert_audit_has "7001-a: MERGED recorded" "MERGED repo="
@@ -1914,15 +1848,15 @@ MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=solo_cfg_setup STUB_SHA="solo7001b" STUB_CI_RC
     run_mog 14 "7001-b: solo mode, check-ci not green → exit 14"
 assert_gh_lacks "7001-b: no merge attempted" "pr merge"
 
-MOG_WRAP=_as_claude HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$GO_ROOT" MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=solo_cfg_setup STUB_SHA="solo7001c" \
+MOG_WRAP=_as_claude HIMMEL_CONSOLE_LEG=1 MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=solo_cfg_setup STUB_SHA="solo7001c" \
     run_mog 17 "7001-c: solo config under a chief worker → exit 17"
-assert_audit_has "7001-c: audited as a solo refusal" "phase=solo-chief-worker"
+assert_audit_has "7001-c: audited as the worker refusal" "phase=chief-worker"
 no_merge_call "7001-c: no merge call"
 
 solo_nogate_setup() { solo_cfg_setup "$1"; rm -f "$1/scripts/lib/go-gate.sh"; }
-MOG_WRAP=_as_agy HANDOVER_DIR="$GO_ROOT" MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=solo_cfg_setup STUB_SHA="solo7001j" \
+MOG_WRAP=_as_agy MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=solo_cfg_setup STUB_SHA="solo7001j" \
     run_mog 17 "agy-solo-a: solo config under an Antigravity worker, no marker → exit 17"
-assert_audit_has "agy-solo-a: audited as a solo refusal" "phase=solo-chief-worker"
+assert_audit_has "agy-solo-a: audited as the worker refusal" "phase=chief-worker"
 no_merge_call "agy-solo-a: no merge call"
 MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=solo_nogate_setup STUB_SHA="solo7001k" \
     run_mog 17 "agy-solo-b: solo config, scratch anchor without go-gate.sh → exit 17"
@@ -1939,9 +1873,9 @@ assert_audit_has "7001-c2: audited as solo" "mode=solo"
 
 MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=solo_clone_setup STUB_SHA="solo7001d" \
     run_mog 17 "7001-d: solo config in the himmel clone → exit 17"
-assert_audit_has "7001-d: audited as a solo refusal" "phase=solo-himmel-clone"
+assert_audit_has "7001-d: audited as a himmel change" "phase=himmel-change"
 no_merge_call "7001-d: no merge call"
-for solo_sign in chief-wait.sh ready-check.sh worker-token.sh; do
+for solo_sign in go.sh chief-wait.sh ready-check.sh worker-token.sh; do
     solo_one_setup() { solo_cfg_setup "$1" && : > "$1/scripts/handover/chief-kit/$solo_sign"; }
     MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=solo_one_setup STUB_SHA="solo7001m" \
         run_mog 17 "7001-d2: a himmel clone with only $solo_sign left of the kit is still one → exit 17"
@@ -1962,9 +1896,9 @@ MOG_ANCHOR_GIT=1 STUB_SHA="solo7001f" \
     run_mog 0 "7001-f: no solo config → merged as before"
 assert_audit_lacks "7001-f: not audited as solo" "mode=solo"
 
-MOG_WRAP=_as_claude HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$GO_ROOT" MOG_ANCHOR_GIT=1 STUB_SHA="solo7001g" \
-    run_mog 17 "7001-g: chief worker, no solo config, no GO → exit 17"
-assert_audit_has "7001-g: still the chief-GO refusal" "phase=chief-go"
+MOG_WRAP=_as_claude HIMMEL_CONSOLE_LEG=1 MOG_ANCHOR_GIT=1 STUB_SHA="solo7001g" \
+    run_mog 17 "7001-g: chief worker, no solo config → exit 17"
+assert_audit_has "7001-g: the same worker refusal" "phase=chief-worker"
 
 SOLO_ADOPTED=$(mktemp -d "${TMPDIR:-/tmp}/mog-solo-adopted.XXXXXX") || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
 if ! git init -q "$SOLO_ADOPTED" || ! git -C "$SOLO_ADOPTED" config --local himmel.mergeMode solo; then
@@ -1977,9 +1911,9 @@ SOLO_HANDOVER=$(mktemp -d "${TMPDIR:-/tmp}/mog-solo-ho.XXXXXX") || { echo "FAIL:
 SOLO_HIMMEL_URL=https://github.com/himmel-org/himmel.git
 
 MOG_CWD="$SOLO_ADOPTED" HANDOVER_DIR="$SOLO_HANDOVER" MOG_ANCHOR_GIT=1 MOG_ANCHOR_URL="$SOLO_HIMMEL_URL" MOG_ANCHOR_SETUP=solo_clone_setup STUB_SHA="solo7390r6" \
-    run_mog 0 "7390-R6: solo in an adopted repo, himmel-clone anchor, no GO → merged"
+    run_mog 0 "7390-R6: solo in an adopted repo, himmel-clone anchor → merged"
 assert_audit_has "7390-R6: the merge is audited as solo" "mode=solo"
-assert_audit_lacks "7390-R6: not refused as the himmel clone" "phase=solo-himmel-clone"
+assert_audit_lacks "7390-R6: not refused as a himmel change" "phase=himmel-change"
 
 MOG_CWD="$SOLO_ADOPTED" HANDOVER_DIR="$SOLO_HANDOVER" MOG_ANCHOR_GIT=1 MOG_ANCHOR_URL="$SOLO_HIMMEL_URL" MOG_ANCHOR_SETUP=himmel_clone_setup STUB_SHA="solo7390r6b" \
     run_mog 0 "7390-R6b: solo set only in the adopted repo → merged"
@@ -1987,13 +1921,13 @@ assert_audit_has "7390-R6b: the merge is audited as solo" "mode=solo"
 
 MOG_CWD="$SOLO_ADOPTED" HANDOVER_DIR="$SOLO_HANDOVER" MOG_ANCHOR_GIT=1 MOG_ANCHOR_URL="$SOLO_HIMMEL_URL" MOG_ANCHOR_SETUP=solo_clone_setup STUB_SHA="solo7390r7" \
     STUB_PR_FILES_JSON='[{"filename":".github/workflows/ci.yml"}]' \
-    run_mog 21 "7390-R7: solo trust-path PR with no trust review → exit 21"
+    run_mog 21 "7390-R7: solo trust-path PR → exit 21"
 assert_audit_has "7390-R7: audited as a trust-path refusal" "REFUSED reason=trust-path"
 no_merge_call "7390-R7: no merge call"
 
 MOG_CWD="$SOLO_ADOPTED" HANDOVER_DIR="$SOLO_HANDOVER" MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=himmel_clone_setup STUB_SHA="solo7390c" \
     run_mog 17 "7390-c: solo cwd, himmel-clone anchor whose origin is the PR's repo → exit 17"
-assert_audit_has "7390-c: audited as the himmel clone" "phase=solo-himmel-clone"
+assert_audit_has "7390-c: audited as a himmel change" "phase=himmel-change"
 no_merge_call "7390-c: no merge call"
 
 SOLO_GLOBAL_CFG=$(mktemp "${TMPDIR:-/tmp}/mog-solo-gitconfig.XXXXXX") || { echo "FAIL: mktemp failed" >&2; exit 1; }
@@ -2005,7 +1939,7 @@ himmel_clone_noorigin_setup() { himmel_clone_setup "$1" && anchor_noorigin_setup
 : > "$SOLO_GLOBAL_CFG"
 GIT_CONFIG_GLOBAL="$SOLO_GLOBAL_CFG" MOG_CWD="$SOLO_ADOPTED" HANDOVER_DIR="$SOLO_HANDOVER" MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=himmel_clone_noorigin_setup STUB_SHA="solo7390d" \
     run_mog 17 "7390-d: solo cwd, himmel-clone anchor with no origin of its own, global origin names another repo → exit 17"
-assert_audit_has "7390-d: audited as the himmel clone" "phase=solo-himmel-clone"
+assert_audit_has "7390-d: audited as a himmel change" "phase=himmel-change"
 no_merge_call "7390-d: no merge call"
 : > "$SOLO_GLOBAL_CFG"
 MERGE_STATIC_RECHECK=1 GIT_CONFIG_GLOBAL="$SOLO_GLOBAL_CFG" MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=anchor_noorigin_setup STUB_SHA="solo7390e" \
@@ -2014,37 +1948,27 @@ assert_audit_lacks "7390-e: the static re-check is not skipped as another repo" 
 
 HG_PLAIN=$(mktemp -d -t mog-hg-plain.XXXXXX) || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
 git init -q "$HG_PLAIN" || { echo "FAIL: cannot build the other repository" >&2; exit 1; }
-HG_ROOT=$(mktemp -d -t mog-hg-go.XXXXXX) || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
-HG_ROOT=$(cd "$HG_ROOT" && pwd)
 hg_stopped() {
-    assert_err_has "$1: names the command that writes the GO" "go.sh --contract yes|no 77 $GO_SHA"
-    assert_err_has "$1: names the merge with the GO" "merge-on-green.sh 77 --go"
+    assert_err_has "$1: names the way a himmel change is merged" "GitHub merges it once its checks are green"
     assert_err_lacks "$1: the session is not called a chief-spawned worker" "chief-spawned worker"
-    assert_audit_has "$1: audited as a policy refusal" "REFUSED reason=policy-refused phase=himmel-go"
+    assert_audit_has "$1: audited as a policy refusal" "REFUSED reason=policy-refused phase=himmel-change"
     assert_audit_lacks "$1: no merge intent recorded" "MERGING"
     no_merge_call "$1: no merge call"
 }
-HANDOVER_DIR="$HG_ROOT" MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=himmel_clone_setup STUB_SHA="$GO_SHA" \
-    run_mog 17 "M1: the himmel checkout, no worker, no GO → exit 17"
+MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=himmel_clone_setup \
+    run_mog 17 "M1: the himmel checkout, no worker → exit 17"
 hg_stopped "M1"
-MOG_CWD="$HG_PLAIN" HANDOVER_DIR="$HG_ROOT" MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=himmel_clone_setup STUB_SHA="$GO_SHA" \
+MOG_CWD="$HG_PLAIN" MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=himmel_clone_setup \
     run_mog 17 "M1b: run from another checkout, the PR is of the himmel anchor's own repository → exit 17"
 hg_stopped "M1b"
-go_write "$HG_ROOT" 77 "$GO_SHA" || fail "M2: go.sh wrote no GO"
-HANDOVER_DIR="$HG_ROOT" MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=himmel_clone_setup STUB_SHA="$GO_SHA" \
-    run_mog 17 "M1c: a GO file is there, but the merge does not name it → exit 17"
-hg_stopped "M1c"
-HANDOVER_DIR="$HG_ROOT" MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=himmel_clone_setup STUB_SHA="$GO_SHA" \
-    run_mog 0 "M2: the himmel checkout with a valid GO → merged" -- --go "$HG_ROOT/.locks/go/77.$GO_SHA"
-assert_merge_has "M2: merge pins the certified head" "--match-head-commit $GO_SHA"
 : > "$SOLO_GLOBAL_CFG"
-GIT_CONFIG_GLOBAL="$SOLO_GLOBAL_CFG" MOG_CWD="$HG_PLAIN" HANDOVER_DIR="$HG_ROOT" MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=himmel_clone_noorigin_setup STUB_SHA="$GO_SHA" \
+GIT_CONFIG_GLOBAL="$SOLO_GLOBAL_CFG" MOG_CWD="$HG_PLAIN" MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=himmel_clone_noorigin_setup \
     run_mog 17 "M3: the anchor's origin cannot be read → exit 17"
 hg_stopped "M3"
-MOG_CWD="$HG_PLAIN" HANDOVER_DIR="$HG_ROOT" MOG_ANCHOR_GIT=1 MOG_ANCHOR_URL="$SOLO_HIMMEL_URL" MOG_ANCHOR_SETUP=himmel_clone_setup STUB_SHA="hg4" \
-    run_mog 0 "M4: a PR of another repository, no worker, no GO → merged as before"
+MOG_CWD="$HG_PLAIN" MOG_ANCHOR_GIT=1 MOG_ANCHOR_URL="$SOLO_HIMMEL_URL" MOG_ANCHOR_SETUP=himmel_clone_setup STUB_SHA="hg4" \
+    run_mog 0 "M4: a PR of another repository, no worker → merged as before"
 assert_merge_has "M4: merge pins the certified head" "--match-head-commit hg4"
-rm -rf "$HG_PLAIN" "$HG_ROOT" "$SOLO_ADOPTED" "$SOLO_HANDOVER" "$SOLO_GLOBAL_CFG"
+rm -rf "$HG_PLAIN" "$SOLO_ADOPTED" "$SOLO_HANDOVER" "$SOLO_GLOBAL_CFG"
 
 cr_comment_count() { grep -c '^pr comment ' "$LAST_GH_LOG" 2>/dev/null || true; }
 CR9697_LEDGER=$(mktemp "${TMPDIR:-/tmp}/mog-9697-ledger.XXXXXX") || { echo "FAIL: mktemp failed" >&2; exit 1; }

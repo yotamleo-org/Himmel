@@ -32,29 +32,10 @@ GitHub, so every resolve is auditable. It codifies chief AS's 10-15 ruling
 to worker N2224 (resolveReviewThread allowed, one literal call per thread, stop
 on denial) and adds the chief step that ruling lacked.
 
-**Non-native-lane PRs: the chief merges.** A non-native-lane worker's brief
-(openrouter, deepseek) ends its Ship step at `READY <pr> <head> GREEN` and never
-runs `merge-on-green.sh`. On that READY run, from
-the primary checkout and in this order: `bash scripts/handover/chief-kit/ready-check.sh --contract yes|no <pr> <full-head-sha>`, the
-judge or trust review the PR needs, then
-`bash scripts/handover/chief-kit/go.sh --contract yes|no [--trust-reviewed <qid>] <pr> <head>`, then
-`bash scripts/handover/merge-on-green.sh <pr> --go <GO file> [--jira-transition] --worker-doc <worker doc>`.
-`ready-check.sh` and `go.sh` read the himmel anchor (`HIMMEL_REPO`, else the
-primary checkout of the script's own tree), never the caller's cwd, so from any
-other directory (the luna bucket, `/tmp`) run them with `bash` before the absolute path
-`"$HIMMEL_REPO/scripts/handover/chief-kit/ready-check.sh"` (likewise `go.sh`; a chief's
-environment sets `HIMMEL_REPO`, otherwise write the primary checkout's absolute path out);
-keep the relative spellings above at the primary root, which the project allow rules approve.
-`--contract` is the worker doc's `Completes ticket:` answer: without it a PR titled
-with a ticket key fails item 17 in both calls and `go.sh` writes nothing (exit 4).
-Pass `--jira-transition` unless the GO or the worker doc's `Completes ticket:` line
-says no; the `--worker-doc` line binds it either way. A missing line is never taken
-as yes: you find the answer before the GO, and the `completes-ticket:` line of the PR
-text is the worker's claim, which you confirm.
-Then send the worker `MERGED #<pr> → <sha>` by SendMessage quoting its token;
-the worker `cd`s out, sends `WRAPPED` and releases its lock. A merge that exits
-non-zero is not `MERGED`: send the worker the exit and reason instead, and it
-stays held. Native workers merge themselves on your GO.
+**Who merges.** GitHub merges a himmel change once its checks are green (`AGENTS.md`, "One change, from start to end", step 6). `merge-on-green.sh` merges no himmel change and
+nothing for a chief-spawned worker: it exits 17 for both, and 21 for a pull request
+that touches a trust path. After the merge send the worker `MERGED #<pr> → <sha>` by
+SendMessage quoting its token; the worker `cd`s out, sends `WRAPPED` and releases its lock.
 
 **Native workers: `go.sh` delivers the GO.** A himmel merge GO (plain or
 `--trust-reviewed`) is sent to the PR's worker as a himmel-bus record,
@@ -75,14 +56,9 @@ named by your `HIMMEL_BUS_NAME` is read). Before the GO path, `go.sh` prints one
 
 A brief marked `Merge: chief` is GOed by hand through `go.sh`, which delivers it.
 Re-running `go.sh` sends again. A chief worker's
-`merge-on-green.sh`, and for a himmel change anyone's, exits 17 without `--go`, or with the file of another PR or
-head, and prints the verified GO evidence, so the merge command shows the
-review it relies on (a merge with no visible review was denied as
-Merge Without Review, intermittently). A `--go` merge that resolves no open PR
-merged nothing and exits 27, never a silent 0. If the classifier still denies a
+`merge-on-green.sh` exits 17, with or without a GO. If the classifier denies a
 reviewed merge, the worker sends `BLOCKED`; do not run the denied merge for it
-(that launders the denial) and do not loosen any rule. The fallback is the
-non-native path above, tracked as a follow-up.
+(that launders the denial) and do not loosen any rule.
 
 **A red main and the merge gate.** A red main no longer stops a PR whose own CI
 passed: `merge-on-green.sh` prints one `MAIN-RED advisory:` line,
@@ -96,9 +72,8 @@ section "Main red after a green merge"). A main CI state that cannot be read
 whose previous attempt cannot be read) is advice too, audited `main-red=unknown`.
 A red main never stops all merges: keep giving GOs, have one agent find the
 cause, and read the `MAIN-RED advisory:` lines of the merges that land. The fix PR's
-`Fixes-main-red:` line and `bash scripts/handover/chief-kit/go.sh --fix-main-red <red-run-id> <pr> <head>`
-are now audit labels only (`via=<declaration>`), not required. After an advisory
-merge, or one on the declared-fix or fix-GO path, the script
+`Fixes-main-red:` line is an audit label only (`via=<declaration>`), not required. After an advisory
+merge, or one on the declared-fix path, the script
 dispatches one `ci.yml` run on main and prints `MAIN-RECHECK dispatched
 run=<id>` (`run=unknown` when the new run is not listed yet; a failed dispatch
 is a WARN, the merge stands): read that run's `headSha` and `conclusion` before
@@ -152,7 +127,7 @@ and `MERGE-FORWARD <pr> after <pr>` lines (kinds: the chain graph design § 2).
 `scripts/ci/ci-trust-paths.txt` (CI workflows, `scripts/ci/`, the suite
 selector and shared libs, the merge gate and GO writer — the list is read
 from the default branch, never the PR head, so a PR cannot shrink it) does
-not merge through `merge-on-green.sh` on an ordinary GO: it exits 21. Such a
+not merge through `merge-on-green.sh`: it exits 21. Such a
 PR needs an independent adversarial review first; only on the judge's GO for
 that exact head run `bash scripts/handover/chief-kit/go.sh --contract yes|no --trust-reviewed <qid>
 <pr> <head>`, where `<qid>` is the judge question's id (`[A-Za-z0-9][A-Za-z0-9._-]*`).

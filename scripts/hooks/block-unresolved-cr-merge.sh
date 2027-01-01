@@ -506,7 +506,7 @@ if [ "$is_worker" -eq 1 ] || for_himmel; then
             go_reason="go_gate for PR #$go_num at $go_sha returned an unexpected exit code ($go_rc) — this is a chief-spawned worker; send READY to your chief and wait for GO"
         fi
         if [ "$is_worker" -eq 0 ]; then
-            go_reason="${go_reason/ — this is a chief-spawned worker; send READY to your chief and wait for GO/} PR #$go_num is a himmel change, and it merges only on a GO. Run go.sh --contract yes|no $go_num $go_sha, then merge-on-green.sh $go_num --go <GO file>."
+            go_reason="${go_reason/ — this is a chief-spawned worker; send READY to your chief and wait for GO/} PR #$go_num is a himmel change: GitHub merges it once its checks are green (AGENTS.md, step 6)."
         fi
         echo "block-unresolved-cr-merge: $go_reason" >&2
         exit 2
@@ -585,7 +585,7 @@ fi
 
 ic_anchor=$(gate_anchor) || ic_anchor=""
 ic_base=$(printf '%s' "$go_meta" | jq -r '.baseRefName // empty' 2>/dev/null || true)  # swallow-ok: an empty base reads as unknown in the gate
-ic_msg="a himmel main merge goes through scripts/handover/merge-on-green.sh (current-base interaction gate); a raw gh pr merge is refused (For help run: gh help pr merge)"
+ic_msg="a himmel change is merged by GitHub once its checks are green (AGENTS.md, step 6); a raw gh pr merge is refused (For help run: gh help pr merge)"
 ic_loaded=0
 # shellcheck disable=SC1091
 if [ -n "$ic_anchor" ] && { [ -r "$SCRIPT_DIR/../lib/interaction-call.sh" ] && . "$SCRIPT_DIR/../lib/interaction-call.sh"; } 2>/dev/null \

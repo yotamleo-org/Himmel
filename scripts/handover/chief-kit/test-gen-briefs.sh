@@ -497,38 +497,26 @@ ct_refuse noans-design 'del l[1:]' "$WORK/handovers/specs/designs/$KP-9001-x.md"
 lacks "a completes-ticket: no brief states no 'completes-ticket: yes' anywhere" "$ct_no" "completes-ticket: yes"
 ship_no="$(printf '%s\n' "$ct_no" | grep '^> 4\. Ship:')"
 lacks "a completes-ticket: no Ship step has no --jira-transition" "$ship_no" "--jira-transition"
-has "a completes-ticket: no Ship step merges bare" "$ship_no" 'merge-on-green.sh`'
+has "a completes-ticket: no Ship step leaves the merge to the chief" "$ship_no" "You do not merge: READY goes to your chief, and GitHub merges."
 has "a completes-ticket: no Ship step leaves the ticket In Progress" "$ship_no" "In Progress"
 ship_yes="$(printf '%s\n' "$ct_yes" | grep '^> 4\. Ship:')"
-has "a completes-ticket: yes Ship step keeps --jira-transition" "$ship_yes" "merge-on-green.sh --jira-transition"
+has "a completes-ticket: yes Ship step leaves the merge to the chief" "$ship_yes" "You do not merge: READY goes to your chief, and GitHub merges."
 has "a completes-ticket: yes Ship step states yes" "$ship_yes" "completes-ticket: yes"
 ship_last="$(printf '%s\n' "$ct_last" | grep '^> 4\. Ship:')"
 lacks "the LAST value (no) also drives the Ship step" "$ship_last" "--jira-transition"
-has "the LAST value (no) writes the bare-merge Ship wording" "$ship_last" "completes-ticket: no (leave the ticket In Progress after the merge)"
+has "the LAST value (no) keeps the ticket open in the Ship step" "$ship_last" "completes-ticket: no (leave the ticket In Progress after the merge)"
 # shellcheck disable=SC2016 # literal backticks in the expected brief text
 for shape_case in "yes:$ship_yes" "no:$ship_no"; do
     shape_name="${shape_case%%:*}"; shape_ship="${shape_case#*:}"
     has "the $shape_name Ship step names the deferred shape" "$shape_ship" '`- <ask>: deferred → KEY` coverage line'
     has "the $shape_name Ship step names the owed shape" "$shape_ship" '`- <ask>: owed → chief|operator|proof by YYYY-MM-DD`, at most 14 days out'
 done
-# shellcheck disable=SC2016 # literal backticks in the expected brief text
-has "the yes Ship step names the relative merge spelling" "$ship_yes" '`bash scripts/handover/merge-on-green.sh --jira-transition`'
-# shellcheck disable=SC2016 # literal backticks in the expected brief text
-has "the no Ship step names the relative merge spelling" "$ship_no" '`bash scripts/handover/merge-on-green.sh`'
-# shellcheck disable=SC2016 # literal backticks in the expected brief text
-has "the yes Ship step ends the merge with the --go GO file" "$ship_yes" 'then `--go <the GO file'
-# shellcheck disable=SC2016 # literal backticks in the expected brief text
-has "the no Ship step ends the merge with the --go GO file" "$ship_no" 'then `--go <the GO file'
-for any_dir_case in "yes:$ship_yes" "no:$ship_no"; do
-    any_dir_name="${any_dir_case%%:*}"; any_dir_ship="${any_dir_case#*:}"
-    # shellcheck disable=SC2016 # literal backticks in the expected brief text
-    has "the $any_dir_name Ship step types the merge as one bare command from the current directory" "$any_dir_ship" 'one bare command from the directory you are in, never after `cd` or joined with `&&`'
-    lacks "the $any_dir_name Ship step does not say worktree root" "$any_dir_ship" "worktree root"
+for merge_case in "yes:$ship_yes" "no:$ship_no"; do
+    lacks "the ${merge_case%%:*} Ship step gives the worker no merge command" "${merge_case#*:}" "merge-on-green"
 done
 tpl_file="$(dirname "$0")/../../../docs/handover/worker-brief-template.md"
-lacks "the brief template does not say the merge runs from the worktree root" "$(cat "$tpl_file")" "worktree root, followed by"
-# shellcheck disable=SC2016 # literal backticks in the expected template text
-has "the brief template says one bare command from any directory" "$(tr -d '\n>' < "$tpl_file" | tr -s ' ')" 'one bare command from the directory the worker is in, never after `cd` or joined with `&&`'
+lacks "the brief template gives the worker no merge command" "$(cat "$tpl_file")" "handover/merge-on-green.sh"
+has "the brief template says that a worker does not merge" "$(tr -d '\n>' < "$tpl_file" | tr -s ' ')" 'A worker never merges'
 has "the brief template says the completes-ticket answer is required" "$(tr -d '\n>' < "$tpl_file" | tr -s ' ')" 'The answer is required: gen-briefs.py refuses a worker entry that states none'
 bash "$HERE/brief-lint.sh" "$WORK"/ct1/"$KP"-9001-N901-plain-fix-*.md 2>"$WORK/lint-ct.err"; rc=$?
 [ "$rc" = 0 ] && pass "a brief with the Completes ticket line passes brief-lint.sh" || fail "Completes ticket brief-lint rc=$rc: $(cat "$WORK/lint-ct.err")"

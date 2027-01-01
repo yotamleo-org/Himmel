@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: the ticket-to-merge chain suite is in the flow tier, passes as it is, and goes red with its own text for two of the planted faults that scripts/ci/path-faults.tsv does not mark as not caught.
 # verify: fix
-# mutate: scripts/ci/path-faults.tsv::gate=check-ci:0 prune=
+# mutate: scripts/ci/path-faults.tsv::phase=chief-worker::+1
 # not-shown: only the first and last caught faults in the list are planted here, and a docs-only pull request running the suite and the merge classifier's answer only show after the merge (https://github.com/yotamleo-org/Himmel)
 set -uo pipefail
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
@@ -24,7 +24,7 @@ awk -F '\t' '/^# not caught/ { skip = 1; next } /^#/ || !NF { next }
         print $3 "\t" $4
     }
     { skip = 0 }' "$list" > "$w/rows" || fail "invalid ticket-to-merge fault row"
-grep -qF 'scripts/handover/merge-on-green.sh::gate=check-ci:0 prune=' "$w/rows" || fail "missing merge audit fault"
+grep -qF 'scripts/handover/merge-on-green.sh::audit "REFUSED reason=policy-refused phase=chief-worker::+1' "$w/rows" || fail "missing merge audit fault"
 total="$(grep -c . "$w/rows")"
 echo "faults the list calls caught: $total"
 [ "$total" -ge 7 ] || fail "the list calls fewer than 7 ticket-to-merge faults caught"

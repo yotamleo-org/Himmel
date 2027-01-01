@@ -295,26 +295,7 @@ while IFS=$'\t' read -r label ldoc lane; do
     pr="${rd%% *}"; head="${rd#* }"
     [ "$(pr_field "$pr" 3)" = "$head" ] || continue
     id="$pr@$(short "$head")"
-    gofile="$go_root/.locks/go/$pr.$head"
-    if [ -n "$go_root" ] && [ -e "$gofile" ]; then
-        [ "$lane" != native ] || continue
-        gm=$(stat -c %Y "$gofile" 2>/dev/null || stat -f %m "$gofile" 2>/dev/null) || continue  # gnu-ok: Linux-only kit; swallow-ok: an unreadable GO file reads as not there
-        age=$(( now - gm )); [ "$age" -ge 0 ] || age=0
-        [ "$age" -ge 600 ] || continue
-        ct=$(sed -n 's/^contract=//p' "$gofile" | head -n 1)
-        if [ -z "$ct" ]; then
-            if ct=$(doc_contract "$ldoc") && [ -n "$ct" ]; then
-                nx="$(contract_compare "$ct" "$pr")bash $(q "$kit")/go.sh --contract $ct $pr $head (merges.md)"
-            else
-                nx="$(contract_find "$pr" "$ldoc")go.sh in $(q "$kit") with --contract yes or --contract no before $pr $head (merges.md)"
-            fi
-            legitems="$legitems$(printf 'DUTY merge-owed %s :: GO file %sm old, PR open at this head, lane %s, but the GO file names no contract and merge-on-green.sh refuses it :: next: %s' "$id" "$((age / 60))" "$lane" "$nx")"$'\n'
-            continue
-        fi
-        flag=""; [ "$ct" != yes ] || flag=" --jira-transition"
-        legitems="$legitems$(printf 'DUTY merge-owed %s :: GO file %sm old, PR open at this head, lane %s so the chief merges :: next: bash %s/scripts/handover/merge-on-green.sh %s%s --worker-doc %s --go %s' "$id" "$((age / 60))" "$lane" "$(q "$anchor")" "$pr" "$flag" "$(q "$ldoc")" "$(q "$gofile")")"$'\n'
-        continue
-    fi
+    [ -z "$go_root" ] || [ ! -e "$go_root/.locks/go/$pr.$head" ] || continue
     [ -n "$go_root" ] || continue
     if [ "$jp_scope_read" = 0 ]; then
         jp_scope_read=1

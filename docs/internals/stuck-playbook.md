@@ -222,15 +222,7 @@ ahead. Exit 22 is retired.
    is audited as an advisory instead of `via=<declaration>`. Trailers go in a commit of
    the branch, best the first; a
    late declaration costs a new commit, never `--amend`.
-   **Or the chief writes a fix-GO**, when a commit line is not
-   an option: `bash scripts/handover/chief-kit/go.sh --fix-main-red
-   <red run id> <pr> <full head sha>`, from the chief (a worker cannot; it needs
-   the same ready-check PASS as any GO). The signed file names ONE red run, one
-   PR and one head, and the gate accepts it only while that run is still
-   main's latest completed red run: after another sweep goes red, or the PR
-   head moves, write a new one. It replaces only this declaration; the
-   ordinary GO file (merge approval) (and a trust-reviewed GO on a trust path) is still required.
-3. **Your PR is unrelated:** it merges on the chief's GO. Report `MAIN-RED <job> <case> caused-by: #<pr>`
+3. **Your PR is unrelated:** it merges like any other. Report `MAIN-RED <job> <case> caused-by: #<pr>`
    (`caused-by: unknown` when no PR in the range can be named) to the
    chief (or confirm one is open). Main stays "red" until the next full run or a manual
    `gh workflow run ci.yml --ref main` completes green; the advisory merge queues one.

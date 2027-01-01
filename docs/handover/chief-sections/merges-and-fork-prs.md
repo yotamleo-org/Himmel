@@ -62,13 +62,11 @@ The chief sends the GO file (merge approval) by first running `bash scripts/hand
 --contract yes|no <pr> <full head sha>`, or `go.sh --contract yes|no --trust-reviewed <qid> <pr> <full head sha>`
 on a trust path. `--contract` is the brief's `Completes ticket:` answer. The file IS the GO; the SendMessage is the
 notification: a worker carries
-`HIMMEL_CONSOLE_LEG`, and `merge-on-green.sh` refuses it (exit 17) without a
-GO for the exact head it certifies, so a push after GO needs a fresh one.
+`HIMMEL_CONSOLE_LEG`, and `merge-on-green.sh` refuses it (exit 17) always.
 `go.sh` runs `ready-check.sh` itself and writes nothing unless
 it passes (exit 4); a PR titled with a ticket key and no `--contract` fails its item 17.
 A `--trust-reviewed <qid>` GO also needs the
 judge's ``**GO** for head `<sha>`.`` verdict under `verdicts/<qid>/` (exit 5).
-A worker's `--go` merge that resolves no open PR merged nothing and exits 27.
 
 An opt-in auto-merge stops at "awaiting approval" wherever branch protection requires
 a review the automation identity cannot give. On a single-maintainer repo the
@@ -81,24 +79,22 @@ back when it lands.
 A PR on a fork we own merges only when the repo is listed with `merge_allowed`
 true in `scripts/guardrails/himmel-adapters.json` (read from the default branch,
 so a worktree edit cannot widen it) and the PR targets the adapter's GO base
-(`pin_branch` when set, else `himmel_branch`). Run the judge, then:
+(`pin_branch` when set, else `himmel_branch`). Like a himmel change it needs a
+reader and a judge that both answered "none" at the head that merges. Then:
 
-1. Before you ask for the GO, write the branch's author record in the clone that
-   holds the PR's commit: `bash <primary checkout>/scripts/handover/set-impl-family.sh
-   --model <id> --source <source> --actor chief --worktree <that clone's worktree>`,
-   with the PR's branch checked out in that worktree.
-   It names who really wrote the branch ([the chief override](t3-threads.md)).
-2. Start the approval **in that worktree**, naming it again with `--checkout`, because
-   the route check reads the author record from the repository of the folder
-   `go.sh` is started in. The command is written from the primary checkout; in that
-   worktree, put the primary checkout's full path before `scripts/`:
-   `bash scripts/handover/chief-kit/go.sh --repo <owner/repo> --checkout <that worktree> --trust-reviewed <judge-qid> <pr> <head>`
-   (exit 6 not allowlisted or the harness repo itself, 7 PR not OPEN, CLEAN and on the adapter branch at that head
-   or a review thread still open, 5 no signed judge GO).
-3. From the primary checkout: `bash scripts/handover/merge-fork-pr.sh [--jira-transition] <owner/repo> <pr> <head>`
+1. Write their answers into a file, exactly three lines:
+
+   ```text
+   <owner/repo> <pr> <full head sha>
+   reader <model>: none
+   judge <model>: none
+   ```
+
+2. From the primary checkout: `bash scripts/handover/merge-fork-pr.sh [--jira-transition] --lines <file> <owner/repo> <pr> <head>`
    (chief only; a bare `gh pr merge --repo <fork>` stays refused; pass `--jira-transition` when the brief says `completes-ticket: yes`, and send the worker its `jira-transition=` line).
 
-Both scripts require GitHub's `mergeStateStatus` CLEAN (every check at the head
-passed, no conflict, up to date) and zero unresolved review threads, so a PR
-with pending or red checks gets no GO and no merge. A push after the GO needs a
-fresh GO.
+It refuses (exit 8) when a line is missing, says anything but "none" or names another
+head, (exit 6) when the repo is not allowlisted, and (exit 7) unless the PR is open on
+the adapter branch at that head, GitHub's `mergeStateStatus` is CLEAN (every check at the
+head passed, no conflict, up to date) and no review thread is unresolved. A push after the
+answers needs new ones.

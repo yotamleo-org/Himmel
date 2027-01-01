@@ -59,10 +59,9 @@
 # by design: this wrapper IS the sanctioned gated path and embeds the same
 # (stronger, because it WATCHES) predicates via check-ci.sh.
 #
-# Usage: merge-on-green.sh [<pr-selector>] [--dry-run] [--jira-transition] [--worker-doc PATH] [--go GOFILE]
+# Usage: merge-on-green.sh [<pr-selector>] [--dry-run] [--jira-transition] [--worker-doc PATH]
 #   selector           optional PR number / branch / url; defaults to the
-#                      PR a --go file name <pr>.<head> names, else the
-#                      current branch
+#                      PR of the current branch
 #   --dry-run          run every gate, print the intended merge, then STOP
 #                      (no merge)
 #   --jira-transition  opt IN to auto-transitioning the ticket on this merge
@@ -72,12 +71,6 @@
 #                      line or the deferred lines under `## Ticket coverage`) is
 #                      posted to it as a comment, never Done; a body with
 #                      neither merges with a note)
-#   --go GOFILE        the chief's GO file, <handover root>/.locks/go/<pr>.<head>.
-#                      A chief worker MUST pass it, so the merge command itself names
-#                      the review it relies on; it must be the file for THIS PR at
-#                      the certified head (else exit 17), and the verified evidence
-#                      (file, pr, head, trust id) is printed. Any other caller must
-#                      pass it for a himmel change and may for another; it is checked the same way.
 #   --worker-doc PATH     the worker's brief doc (else $HIMMEL_WORKER_SESSION_DOC); its
 #                      `> **Completes ticket:** yes|no` line above `## Results`
 #                      (any no wins; lines below Results are ignored) binds the merge:
@@ -168,22 +161,12 @@
 #       an unproven outcome is reported as pending-unconfirmed, never REFUSED)
 #   16  audit sink not writable, or the MERGING record could not be written —
 #       refused (an unauditable merge must not proceed)
-#   17  policy-refused by the chief-GO gate, in five cases (take-back refusals too): (1) HIMMEL_CONSOLE_LEG
-#       is truthy and the chief's GO file for this PR at the certified head is
-#       missing, stale or unresolvable, or --go is absent or names a different
-#       file than that GO (another PR or head, or a missing file); (2) any caller
-#       passed --go and it fails the same checks; (2b) the GO is valid but a judge NO-GO for the PR at or after the
-#       head stands (go-head-nogo.sh's go_head_nogo), or an uncovered NO-GO stands at another head of the PR
-#       (go-gate.sh's go_earlier_nogo), or a NO-GO names a commit missing from the checkout, or its verdict scope or a
-#       verdict cannot be read, also read again before the retry of a merge refused while a required check restarted;
-#       (3) solo mode (git config himmel.mergeMode) is set to a value other than 'solo', or to 'solo' under
-#       HIMMEL_CONSOLE_LEG or in the himmel clone (the PR's repo carries
-#       the chief kit, or the anchor does and its origin does not name
-#       another github.com repo) — checked after check-ci, before any merge
-#       call, on --dry-run too (see the solo-mode and chief-GO gates below); (4) the verified GO's contract=
-#       cannot be read, is contract=no while --jira-transition is passed, or is absent (a legacy GO) from
-#       2026-12-13 (MOG_LEGACY_GO_SUNSET_EPOCH; MERGE_ON_GREEN_NOW_EPOCH can only move the clock later); (5) a himmel change without --go, whoever runs this. Before
-#       this code also carried the GitHub-blocked refusals now reported as 18.
+#   17  policy-refused, checked after check-ci and before any merge call, on --dry-run too: (1) a change of
+#       himmel itself (the PR's repo carries the chief kit, or the anchor does and its origin does not name
+#       another github.com repo): GitHub merges it (AGENTS.md, step 6); (2) the caller is a
+#       chief-spawned worker (HIMMEL_CONSOLE_LEG, or an Antigravity worker): it sends READY to its chief;
+#       (3) git config himmel.mergeMode is set to a value other than 'solo'; (4) go-gate.sh cannot be loaded
+#       from the anchor. Before this code also carried the GitHub-blocked refusals now reported as 18.
 #   18  GitHub-blocked — alerted once, and the merge is retried only once, at
 #       the same head, when a required check restarted at the merge call:
 #       check-ci exit 5 (a required check never reported, or the required set is
@@ -213,23 +196,19 @@
 #       as main's commit subject verbatim on the squash merge. Also returned
 #       if the title cannot be re-queried at all.
 #   21  trust-path gate: the PR changes a path matching the
-#       default branch's scripts/ci/ci-trust-paths.txt and carries no valid
-#       trust-reviewed GO (chief-kit/go.sh --trust-reviewed) for this PR at
-#       the certified head — for every caller, chief worker or not. Also when
+#       default branch's scripts/ci/ci-trust-paths.txt. Nobody merges such a
+#       PR with this program: have it reviewed and merge it on GitHub. Also when
 #       the gate cannot prove the PR touches no trust path: the list unreadable,
 #       empty, invalid, or missing on the anchor's own repo; the file listing
-#       unreadable or short of changed_files; the head moving while listed; or,
-#       for a trust-path PR, the anchor behind origin and unable to
-#       fast-forward to it (an anchor that can is pulled and the gate re-runs). Checked after the
-#       chief-GO gate, before any mutation, on --dry-run too.
+#       unreadable or short of changed_files; or the head moving while listed.
+#       Checked after the policy gate, before any mutation, on --dry-run too.
 #   (22 is retired, decision 2531.) main-red gate: the newest COMPLETED, non-cancelled run
 #       of the CI workflow on the default branch never refuses a merge. A RED
 #       main: the PR's own checks are green by now (exit 14 otherwise), so it
 #       merges and the run is audited `MAIN-RED main-red-advisory ...
 #       via=advisory run=<id> suites=<failed suites>` with one `MAIN-RED
 #       advisory:` line on stderr. A PR that declares the fix
-#       (`Fixes-main-red: run=<id>`/`suite=<name>` verified against the run, or a
-#       chief fix-GO from go.sh --fix-main-red) or whose red is cap-only is
+#       (`Fixes-main-red: run=<id>`/`suite=<name>` verified against the run) or whose red is cap-only is
 #       audited `via=<declaration>`/`via=cap-only` instead; those labels gate
 #       nothing. An advisory or declared-fix merge (not a cap-only pass) queues
 #       one `ci.yml` re-check (MAIN-RECHECK). A state that cannot be established
@@ -272,9 +251,6 @@
 #       YYYY-MM-DD), or an anchor without ts_owed_chief_steps or ts_owed_refused, or an owe spool or status log that cannot be written, or owed
 #       lines whose identities cannot be computed, or a pre-merge row that did not land. Before the audit preflight, on --dry-run too (the row check follows
 #       the preflight, not --dry-run); also after a refused merge call (restart-gate-3d).
-#   27  --go was given and no OPEN PR resolved (none for the target, or CLOSED, or its state is empty
-#       or unknown): nothing merged. MERGED at the GO head exits 0 ("already merged") unless its owed
-#       lines cannot be checked or written (29); --dry-run, or a run without --go on an unmerged PR, exits 0.
 #   29  merged, but an owed line the merge recorded is not in the owe spool, or a re-run could not check or write one. Re-run on this station, same state dir:
 #       it writes the lines the PR body still shows; a recorded line gone from the body is added by hand (docs/handover/chief-sections/owed.md).
 #
@@ -285,19 +261,7 @@
 #   MERGE_ON_GREEN_LOG     Audit-log path override. Default:
 #                          "$(git rev-parse --git-dir)/merge-on-green.log".
 #   HIMMEL_CONSOLE_LEG     Exported (=1) by chief-kit/headed-arm-worker.sh into
-#                          every chief-spawned worker. Truthy => the merge needs
-#                          <handover_root>/.locks/go/<pr>.<certified head sha>
-#                          containing head=<that sha> and a verifying mac=
-#                         written by the chief via
-#                          chief-kit/go.sh. Unset/falsy =>
-#                          no GO gate.
-#   HANDOVER_DIR           Where go_resolve_root (scripts/lib/go-gate.sh)
-#                          resolves that GO file; empty or the harness repo's
-#                          own stub => the anchor .env's HANDOVER_DIR.
-#                         Read only under HIMMEL_CONSOLE_LEG.
-#   HOME                   Locates the GO key (~/.config/himmel/go-hmac.key)
-#                          the mac is verified with; read only under
-#                          HIMMEL_CONSOLE_LEG.
+#                          every chief-spawned worker. Truthy => exit 17.
 #   HIMMEL_REPO            The anchor: every script
 #                          and lib this gate sources or runs resolves from
 #                          $HIMMEL_REPO/scripts/..., never as a sibling of this
@@ -384,7 +348,7 @@ if [ "$_mog_wrap" = 1 ]; then
         fi
         trap - TERM INT HUP
         if [ "$_mog_rc" -eq 0 ]; then
-            _mog_pat='merged PR #|GO evidence:|already merged|MAIN-RED advisory|^LEAK|DRYRUN|dry-run|nothing to merge|no PR'
+            _mog_pat='merged PR #|already merged|MAIN-RED advisory|^LEAK|DRYRUN|dry-run|nothing to merge|no PR'
             _mog_max=9
         else
             _mog_pat='^merge-on-green: |^check-ci: |MERGE-BLOCKED|REFUSED|INDETERMINATE|FAILED|failing'
@@ -415,19 +379,14 @@ GH_READ_BIN="$_csg_dir/../lib/gh-read.sh"
 [ -f "$GH_READ_BIN" ] || GH_READ_BIN=gh
 HIMMEL_PUBLIC_ORIGIN_NWO="yotamleo-org/Himmel"
 
-_mog_argv=("$@")
 selector=""
 DRY_RUN=0
 JIRA_TRANSITION_OPT_IN=0
-GO_FLAG=""
 WORKER_SESSION_DOC="${HIMMEL_WORKER_SESSION_DOC:-}"
 while [ $# -gt 0 ]; do
     case "$1" in
         --dry-run) DRY_RUN=1; shift ;;
         --jira-transition) JIRA_TRANSITION_OPT_IN=1; shift ;;
-        --go)
-            if [ $# -lt 2 ] || [ -z "$2" ] || [ "${2#-}" != "$2" ]; then echo "merge-on-green: --go needs the path of the chief's GO file" >&2; exit 10; fi
-            GO_FLAG="$2"; shift 2 ;;
         --worker-doc)
             if [ $# -lt 2 ] || [ -z "$2" ] || [ "${2#-}" != "$2" ]; then echo "merge-on-green: --worker-doc needs a path" >&2; exit 10; fi
             WORKER_SESSION_DOC="$2"; shift 2 ;;
@@ -443,13 +402,6 @@ while [ $# -gt 0 ]; do
             selector="$1"; shift ;;
     esac
 done
-TAKE_BACK=""
-TAKE_BACK_FLAG=0
-if [[ "${GO_FLAG##*/}" == take-back.* ]]; then TAKE_BACK_FLAG=1; fi
-if [ -z "$selector" ] && [[ "${GO_FLAG##*/}" =~ ^(take-back\.)?([1-9][0-9]*)\.[0-9a-f]{40}$ ]]; then
-    selector="${BASH_REMATCH[2]}"
-fi
-
 _truthy() {
     case "$(printf '%s' "${1:-}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')" in
         ''|0|false|off|no) return 1 ;;
@@ -646,13 +598,6 @@ _focus_mark_dirty() {
         && date +%s > "$st.again"; } 2>/dev/null || true
 }
 
-_go_nothing_merged_exit() {
-    [ -n "$GO_FLAG" ] && [ "$DRY_RUN" -eq 0 ] || return 0
-    echo "merge-on-green: --go was given but no OPEN PR resolved (selector: ${selector:-<cwd-branch>}) — nothing merged" >&2
-    audit "REFUSED reason=go-no-open-pr selector=${selector:-<cwd-branch>}"
-    exit 27
-}
-
 gh_pr_view() {
     if [ -n "$selector" ]; then "$GH_READ_BIN" pr view "$selector" "$@"; else "$GH_READ_BIN" pr view "$@"; fi
 }
@@ -673,7 +618,6 @@ if [ "$meta_rc" -ne 0 ]; then
     if grep -qi 'no pull requests found' < <(printf '%s\n' "$meta_diag"); then
         echo "merge-on-green: no open PR for the target — nothing to merge."
         audit "NOOP reason=no-open-pr selector=${selector:-<cwd-branch>}"
-        _go_nothing_merged_exit
         exit 0
     fi
     echo "merge-on-green: could not query the PR (auth/network?): ${meta_diag:-<no output>} — refusing to guess. Re-run." >&2
@@ -988,14 +932,9 @@ _not_open_exit() {
         [ -z "$_closed_nwo" ] || jira_closed_pr_event "$_closed_nwo" "$pr_num"
     fi
     audit "NOOP reason=pr-not-open state=${pr_state:-unknown} selector=${selector:-<cwd-branch>}"
-    if [ "$pr_state" = "MERGED" ] && { [ -z "$GO_FLAG" ] || [ "$(basename "$GO_FLAG")" = "$pr_num.$sha" ]; }; then
+    if [ "$pr_state" = "MERGED" ]; then
         _merge_owe_reconcile
     fi
-    if [ "$pr_state" = "MERGED" ] && [ -n "$GO_FLAG" ] && [[ "${GO_FLAG##*/}" =~ ^(take-back\.)?"$pr_num.$sha"$ ]]; then
-        echo "merge-on-green: PR #$pr_num is already merged at $sha — nothing to do." >&2
-        exit 0
-    fi
-    _go_nothing_merged_exit
     exit 0
 }
 [ "$pr_state" = OPEN ] || _not_open_exit
@@ -1085,7 +1024,7 @@ local_commit_guard() {
     fi
     if [ -n "$local_ahead" ]; then
         ahead_n=$(printf '%s\n' "$local_ahead" | wc -l | tr -d ' ')
-        echo "merge-on-green: this checkout's $head_branch is $ahead_n commit(s) ahead of PR #$pr_num's head ${sha:0:12} ($(printf '%s\n' "$local_ahead" | cut -c1-12 | tr '\n' ' ')) — refusing: the merge would leave them behind. Either push them (a fresh review, then a new GO at the new head), or move them off this branch and file them on a follow-up ticket; then re-run." >&2
+        echo "merge-on-green: this checkout's $head_branch is $ahead_n commit(s) ahead of PR #$pr_num's head ${sha:0:12} ($(printf '%s\n' "$local_ahead" | cut -c1-12 | tr '\n' ' ')) — refusing: the merge would leave them behind. Either push them (the new head needs its checks and reviews again), or move them off this branch and file them on a follow-up ticket; then re-run." >&2
         audit "REFUSED reason=local-commits-not-in-pr ahead=$ahead_n repo=$nwo pr=#$pr_num sha=$sha"
         exit 25
     fi
@@ -1208,17 +1147,13 @@ if [ "$ci_rc" -ne 0 ]; then
 fi
 GATE_GREEN_EPOCH=$(date -u +%s)
 
-unset -f agy_lane_role _go_agy_role_at _go_agy_role_ps _go_agy_kind _go_agy_exe _go_agy_env_has _go_agy_home_ok go_covering_go go_head_go go_earlier_nogo go_nogo_pair _go_pr_records _go_real_go_at _go_scrub _go_no_scope _go_copy _go_same 2>/dev/null || true
+unset -f agy_lane_role _go_agy_role_at _go_agy_role_ps _go_agy_kind _go_agy_exe _go_agy_env_has _go_agy_home_ok chief_worker trust_path_check go_stop_file 2>/dev/null || true
 # shellcheck source=scripts/lib/go-gate.sh
 # shellcheck disable=SC1091
-if ! { [ -r "$himmel_repo/scripts/lib/go-gate.sh" ] && . "$himmel_repo/scripts/lib/go-gate.sh"; } 2>/dev/null; then
-    echo "merge-on-green: cannot load scripts/lib/go-gate.sh — refusing (the Antigravity worker check must fail closed, not silently no-op)" >&2
-    audit "REFUSED reason=policy-refused phase=chief-go-lib-missing repo=$nwo pr=#$pr_num sha=$sha"
-    exit 17
-fi
-if ! declare -F agy_lane_role >/dev/null 2>&1; then
-    echo "merge-on-green: scripts/lib/go-gate.sh sourced but agy_lane_role is not defined (truncated file?) — refusing (the Antigravity worker check must fail closed, not silently no-op)" >&2
-    audit "REFUSED reason=policy-refused phase=chief-go-symbol-missing repo=$nwo pr=#$pr_num sha=$sha"
+if ! { [ -r "$himmel_repo/scripts/lib/go-gate.sh" ] && . "$himmel_repo/scripts/lib/go-gate.sh"; } 2>/dev/null \
+        || ! declare -F chief_worker >/dev/null 2>&1 || ! declare -F agy_lane_role >/dev/null 2>&1; then
+    echo "merge-on-green: cannot load chief_worker from scripts/lib/go-gate.sh — refusing (whether this is a chief-spawned worker is not known)" >&2
+    audit "REFUSED reason=policy-refused phase=worker-lib repo=$nwo pr=#$pr_num sha=$sha"
     exit 17
 fi
 
@@ -1261,181 +1196,18 @@ if [ "$solo_set" = 1 ]; then
         exit 17
     }
     [ "$solo_cfg" = solo ] || solo_refuse solo-invalid-mode "git config himmel.mergeMode is '$solo_cfg' (only 'solo' is a mode)"
-    if [ -n "${HIMMEL_CONSOLE_LEG:-}" ] || [ "$(agy_lane_role)" = worker ]; then
-        unset -f agy_lane_role _go_agy_role_at _go_agy_role_ps _go_agy_kind _go_agy_exe _go_agy_env_has _go_agy_home_ok go_gate _go_gate_verify chief_worker go_mac go_key_file go_resolve_root _go_in_harness go_covering_go go_head_go go_earlier_nogo go_nogo_pair _go_pr_records _go_real_go_at _go_scrub _go_no_scope _go_copy _go_same 2>/dev/null || true
-        # shellcheck source=scripts/lib/go-gate.sh
-        # shellcheck disable=SC1091
-        { . "$himmel_repo/scripts/lib/go-gate.sh" 2>/dev/null && declare -F chief_worker >/dev/null 2>&1; } \
-            || solo_refuse solo-chief-worker "the chief-worker marker cannot be read"
-        ! chief_worker || solo_refuse solo-chief-worker "a chief worker merges only on its chief's GO"
-    fi
-    ! for_himmel || solo_refuse solo-himmel-clone "this checkout carries the chief kit, or the anchor does and its origin does not name a github.com repo other than $nwo, so this is the himmel clone, which merges only on a GO"
     SOLO_TAG=" mode=solo"
 fi
 
-GO_CONTRACT=""
-MOG_LEGACY_GO_SUNSET_EPOCH=1797120000
-is_worker=1
-nogo_scope=""
-if [ -n "${HIMMEL_CONSOLE_LEG:-}" ] || [ -n "$GO_FLAG" ] || [ "$(agy_lane_role)" = worker ]; then
-    unset -f agy_lane_role _go_agy_role_at _go_agy_role_ps _go_agy_kind _go_agy_exe _go_agy_env_has _go_agy_home_ok go_gate _go_gate_verify chief_worker go_mac go_key_file go_resolve_root _go_in_harness go_covering_go go_head_go go_earlier_nogo go_nogo_pair _go_pr_records _go_real_go_at _go_scrub _go_no_scope _go_copy _go_same 2>/dev/null || true
-    # shellcheck source=scripts/lib/go-gate.sh
-    # shellcheck disable=SC1091
-    if ! . "$himmel_repo/scripts/lib/go-gate.sh" 2>/dev/null || ! declare -F chief_worker >/dev/null 2>&1; then
-        echo "merge-on-green: cannot load scripts/lib/go-gate.sh — refusing (the chief-worker marker check must fail closed, not silently no-op)" >&2
-        audit "REFUSED reason=policy-refused phase=chief-go-lib-missing repo=$nwo pr=#$pr_num sha=$sha"
-        exit 17
-    fi
-    chief_worker || is_worker=0
-else
-    is_worker=0
-fi
-if [ "$is_worker" -eq 0 ] && [ -z "$GO_FLAG" ] && for_himmel; then
-    echo "merge-on-green: PR #$pr_num at $sha is a himmel change, and it merges only on a GO. Run go.sh --contract yes|no $pr_num $sha, then merge-on-green.sh $pr_num --go <GO file>." >&2
-    audit "REFUSED reason=policy-refused phase=himmel-go repo=$nwo pr=#$pr_num sha=$sha"
+if chief_worker; then
+    echo "merge-on-green: this is a chief-spawned worker, and it does not merge PR #$pr_num with this program; send READY to your chief." >&2
+    audit "REFUSED reason=policy-refused phase=chief-worker repo=$nwo pr=#$pr_num sha=$sha"
     exit 17
 fi
-_take_back_proof() {
-    local out
-    out=$(TAKE_BACK_DIR="$himmel_repo" bash "$himmel_repo/scripts/handover/take-back.sh" prove "$TAKE_BACK" "$sha") && return 0
-    echo "merge-on-green: PR #$pr_num at $sha is not a proven take-back of PR #$TAKE_BACK: ${out:-the proof could not read what it needs} — not merging." >&2
-    audit "REFUSED reason=policy-refused phase=take-back repo=$nwo pr=#$pr_num sha=$sha"
+if for_himmel; then
+    echo "merge-on-green: PR #$pr_num at $sha is a himmel change, and GitHub merges it once its checks are green (AGENTS.md, \"One change, from start to end\", step 6)" >&2
+    audit "REFUSED reason=policy-refused phase=himmel-change repo=$nwo pr=#$pr_num sha=$sha"
     exit 17
-}
-_head_nogo_gate() {
-    nogo_git="${pr_repo_root:-$himmel_repo}" nogo_scope="" nogo_rc=0 nogo_nwo=""
-    unset -f go_head_nogo 2>/dev/null || true
-    # shellcheck source=scripts/lib/go-head-nogo.sh
-    # shellcheck disable=SC1091
-    if ! . "$himmel_repo/scripts/lib/go-head-nogo.sh" 2>/dev/null || ! declare -F go_head_nogo >/dev/null 2>&1 \
-            || ! declare -F go_earlier_nogo >/dev/null 2>&1 || ! declare -F go_nogo_pair >/dev/null 2>&1 \
-            || ! declare -F go_verdict_scope >/dev/null 2>&1 || ! declare -F _go_in_harness >/dev/null 2>&1; then
-        nogo_why="cannot load go_head_nogo from the anchor's scripts/lib/go-head-nogo.sh and go-gate.sh, so a judge NO-GO at this head cannot be ruled out"
-        nogo_rc=2
-    elif [ -n "$pr_repo_root" ] && ! _go_in_harness "$pr_repo_root" "$himmel_repo"; then
-        nogo_nwo=$nwo
-        nogo_scope=$(go_verdict_scope "$himmel_repo" "$nwo") || nogo_scope=""
-    else
-        nogo_scope=$(go_verdict_scope "$himmel_repo") || nogo_scope=""
-    fi
-    if [ "$nogo_rc" -eq 0 ] && [ -z "$nogo_scope" ]; then
-        nogo_why="the verdict scope for $nwo cannot be resolved, so a judge NO-GO at this head cannot be ruled out"
-        nogo_rc=2
-    fi
-    [ "$nogo_rc" -ne 0 ] || nogo_why=$(go_nogo_pair "$go_root" "$nogo_scope" "$pr_num" "$nogo_git" "$sha" "$himmel_repo" "$nogo_nwo") || nogo_rc=$?
-    nogo_do="the GO does not stand over a judge NO-GO; send READY to your chief for a new judge round"
-    [ "$nogo_rc" -eq 1 ] || nogo_do="the verdicts could not be read, so nothing was judged; fix that read and re-run, or send BLOCKED to your chief"
-    if [ "$nogo_rc" -ne 0 ]; then
-        echo "merge-on-green: PR #$pr_num at $sha: $nogo_why — $nogo_do." >&2
-        audit "REFUSED reason=policy-refused phase=chief-go-nogo repo=$nwo pr=#$pr_num sha=$sha go=$go_file"
-        exit 17
-    fi
-}
-if [ "$TAKE_BACK_FLAG" -eq 1 ]; then
-    go_root=""
-    # shellcheck source=scripts/lib/handover-path.sh
-    # shellcheck disable=SC1091
-    if . "$himmel_repo/scripts/lib/handover-path.sh" 2>/dev/null && declare -F go_resolve_root >/dev/null 2>&1; then
-        go_root=$(go_resolve_root "$himmel_repo") || go_root=""
-    fi
-    go_file="${go_root:-<unresolved handover root>}/.locks/go/take-back.$pr_num.$sha"
-    if [ -z "$go_root" ] || ! [ "$GO_FLAG" -ef "$go_file" ] \
-            || ! declare -F go_takeback_gate >/dev/null 2>&1 || ! TAKE_BACK=$(go_takeback_gate "$pr_num" "$sha" "$go_root" "$nwo"); then
-        echo "merge-on-green: ${TAKE_BACK:---go $GO_FLAG is not the take-back approval $go_file}" >&2
-        audit "REFUSED reason=policy-refused phase=take-back-approval repo=$nwo pr=#$pr_num sha=$sha go=$go_file"
-        exit 17
-    fi
-    _head_nogo_gate
-    _take_back_proof
-    GO_CONTRACT=no
-    JIRA_TRANSITION_OPT_IN=0
-    echo "merge-on-green: take-back evidence: file=$go_file pr=$pr_num head=$sha takes-back=#$TAKE_BACK proof=ok mac=verified" >&2
-elif [ "$is_worker" -eq 1 ] || [ -n "$GO_FLAG" ]; then
-    go_root=""
-    # shellcheck source=scripts/lib/handover-path.sh
-    # shellcheck disable=SC1091
-    if . "$himmel_repo/scripts/lib/handover-path.sh" 2>/dev/null && declare -F go_resolve_root >/dev/null 2>&1; then
-        go_root=$(go_resolve_root "$himmel_repo" 2>/dev/null) || go_root=""
-    fi
-    go_file="${go_root:-<unresolved handover root>}/.locks/go/$pr_num.$sha"
-    if ! declare -F go_gate >/dev/null 2>&1 || ! declare -F _go_gate_verify >/dev/null 2>&1 || ! declare -F go_mac >/dev/null 2>&1; then
-        echo "merge-on-green: scripts/lib/go-gate.sh sourced but go_gate is not defined (truncated file?) — refusing (a chief-spawned worker's GO gate must fail closed, not silently no-op)" >&2
-        audit "REFUSED reason=policy-refused phase=chief-go-symbol-missing repo=$nwo pr=#$pr_num sha=$sha"
-        exit 17
-    fi
-    go_reason=""
-    go_rc=0
-    go_reason=$(_go_gate_verify "$pr_num" "$sha" "$go_root" "$nwo") || go_rc=$?
-    if [ "$go_rc" -ne 0 ]; then
-        if [ -z "$go_reason" ]; then
-            go_reason="go_gate for PR #$pr_num at $sha returned an unexpected exit code ($go_rc) — this is a chief-spawned worker; send READY to your chief and wait for GO"
-        fi
-        echo "merge-on-green: $go_reason" >&2
-        audit "REFUSED reason=policy-refused phase=chief-go repo=$nwo pr=#$pr_num sha=$sha go=$go_file"
-        exit 17
-    fi
-    go_flag_ok=0
-    if [ -n "$GO_FLAG" ]; then
-        go_flag_dir=""
-        go_want_dir=""
-        if [ -d "$(dirname "$GO_FLAG")" ]; then
-            go_flag_dir=$(cd "$(dirname "$GO_FLAG")" && pwd -P)
-        fi
-        if [ -d "$(dirname "$go_file")" ]; then
-            go_want_dir=$(cd "$(dirname "$go_file")" && pwd -P)
-        fi
-        if [ -n "$go_flag_dir" ] && [ "$go_flag_dir" = "$go_want_dir" ] \
-            && [ "$(basename "$GO_FLAG")" = "$(basename "$go_file")" ]; then
-            go_flag_ok=1
-        fi
-    fi
-    if [ "$go_flag_ok" -ne 1 ]; then
-        if [ -n "$GO_FLAG" ]; then
-            echo "merge-on-green: --go $GO_FLAG is not the GO for PR #$pr_num at $sha — pass --go $go_file" >&2
-        else
-            echo "merge-on-green: a chief worker's merge needs --go $go_file (the GO file for PR #$pr_num at $sha); add it so the merge command names the review it relies on" >&2
-        fi
-        audit "REFUSED reason=policy-refused phase=chief-go-flag repo=$nwo pr=#$pr_num sha=$sha go=$go_file flag=${GO_FLAG:-<none>}"
-        exit 17
-    fi
-    _head_nogo_gate
-    go_trust="$go_reason"
-    if [ -n "$go_trust" ]; then
-        carry_repo=""
-        [ -z "$pr_repo_root" ] || _go_in_harness "$pr_repo_root" "$himmel_repo" || carry_repo="$nwo"
-        carry_base=""
-        if [ -e "$go_root/$nogo_scope/verdicts/$go_trust/delta-noop-$sha.md" ]; then
-            carry_base=$("$GH_READ_BIN" pr view "$pr_num" --repo "$nwo" --json baseRefOid --jq '.baseRefOid' 2>/dev/null) || carry_base=""  # swallow-ok: an unread base is refused by go_carry_gate
-        fi
-        if ! carry_why=$(go_carry_gate "$go_root" "$nogo_scope" "$go_trust" "$pr_num" "$sha" "$nogo_git" "$himmel_repo" "$carry_repo" "$carry_base"); then
-            echo "merge-on-green: PR #$pr_num at $sha: the GO rests on a carry record that does not hold: $carry_why — ask your chief for a judge at this head and a fresh GO." >&2
-            audit "REFUSED reason=policy-refused phase=chief-go-carry repo=$nwo pr=#$pr_num sha=$sha go=$go_file"
-            exit 17
-        fi
-    fi
-    if ! GO_CONTRACT=$(go_gate_contract "$pr_num" "$sha" "$go_root" "$nwo"); then
-        echo "merge-on-green: PR #$pr_num at $sha: the GO file ($go_file) contract cannot be verified — the chief re-runs go.sh $pr_num $sha." >&2
-        audit "REFUSED reason=policy-refused phase=chief-go-contract repo=$nwo pr=#$pr_num sha=$sha go=$go_file"
-        exit 17
-    fi
-    case "$GO_CONTRACT" in
-        legacy)
-            go_now=$(date -u +%s) || go_now=""
-            case "${MERGE_ON_GREEN_NOW_EPOCH:-}" in ''|*[!0-9]*) ;; *) [ -n "$go_now" ] && [ "${#MERGE_ON_GREEN_NOW_EPOCH}" -le 15 ] && [ "$MERGE_ON_GREEN_NOW_EPOCH" -gt "$go_now" ] && go_now=$MERGE_ON_GREEN_NOW_EPOCH ;; esac
-            if ! [ "$go_now" -lt "$MOG_LEGACY_GO_SUNSET_EPOCH" ] 2>/dev/null; then
-                echo "merge-on-green: PR #$pr_num at $sha: legacy GO without contract; re-run go.sh --contract yes|no $pr_num $sha." >&2
-                audit "REFUSED reason=policy-refused phase=chief-go-legacy repo=$nwo pr=#$pr_num sha=$sha go=$go_file"
-                exit 17
-            fi ;;
-        yes) JIRA_TRANSITION_OPT_IN=1 ;;
-        no)
-            if _truthy "$JIRA_TRANSITION_OPT_IN"; then
-                echo "merge-on-green: PR #$pr_num at $sha: the GO is contract=no but --jira-transition says contract=yes — refusing. Drop the flag, or the chief re-runs go.sh --contract yes." >&2
-                audit "REFUSED reason=policy-refused phase=chief-go-contract-flag repo=$nwo pr=#$pr_num sha=$sha go=$go_file go-contract=no flag=yes"
-                exit 17
-            fi ;;
-    esac
-    echo "merge-on-green: GO evidence: file=$go_file pr=$pr_num head=$sha trust=${go_trust:-none} contract=$GO_CONTRACT mac=verified" >&2
 fi
 
 trust_refuse() {
@@ -1443,47 +1215,21 @@ trust_refuse() {
     audit "REFUSED reason=trust-path phase=$1 repo=$nwo pr=#$pr_num sha=$sha"
     exit 21
 }
-unset -f agy_lane_role _go_agy_role_at _go_agy_role_ps _go_agy_kind _go_agy_exe _go_agy_env_has _go_agy_home_ok go_gate _go_gate_verify go_trust_gate go_trust_id_ok trust_path_check chief_worker go_mac go_key_file go_resolve_root _go_in_harness go_fixred_gate go_fixred_file go_stop_file pr_files go_covering_go go_head_go go_earlier_nogo go_nogo_pair _go_pr_records _go_real_go_at _go_scrub _go_no_scope _go_copy _go_same 2>/dev/null || true
-# shellcheck source=scripts/lib/go-gate.sh
-# shellcheck disable=SC1091
-if ! . "$himmel_repo/scripts/lib/go-gate.sh" 2>/dev/null || ! declare -F trust_path_check >/dev/null 2>&1 \
-        || ! declare -F go_trust_gate >/dev/null 2>&1; then
-    trust_refuse go-lib "cannot load trust_path_check and go_trust_gate from the anchor's scripts/lib/go-gate.sh"
-fi
+declare -F trust_path_check >/dev/null 2>&1 \
+    || trust_refuse go-lib "cannot load trust_path_check from the anchor's scripts/lib/go-gate.sh"
 trust_rc=0
 trust_out=$(GH_READ_QUIET=1 GH="$GH_READ_BIN" trust_path_check "$nwo" "$pr_num" "$sha" "$default_branch" "$himmel_repo") || trust_rc=$?
-if [ "$trust_rc" -ne 0 ] && [ "${trust_out%% *}" = "anchor" ] && [ "$DRY_RUN" -eq 0 ]; then
-    ff_before=$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR -u GIT_INDEX_FILE git -C "$himmel_repo" rev-parse HEAD) || ff_before=""
-    ff_msg=$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR -u GIT_INDEX_FILE GIT_TERMINAL_PROMPT=0 \
-        git -C "$himmel_repo" -c core.hooksPath=/dev/null pull -q --no-rebase --ff-only origin HEAD 2>&1 7>&-) \
-        || echo "merge-on-green: anchor fast-forward failed: ${ff_msg:0:300}" >&2
-    ff_after=$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR -u GIT_INDEX_FILE git -C "$himmel_repo" rev-parse HEAD) || ff_after=""
-    if [ -n "$ff_after" ] && [ "$ff_after" != "$ff_before" ]; then
-        audit "ANCHOR fast-forwarded repo=$nwo pr=#$pr_num from=${ff_before:0:12} to=${ff_after:0:12}"
-        exec 7>&-
-        exec "$BASH" "${BASH_SOURCE[0]}" ${_mog_argv[@]+"${_mog_argv[@]}"}
-    fi
-fi
 if [ "$trust_rc" -ne 0 ]; then
     [ -n "$trust_out" ] || trust_out="check trust_path_check exited $trust_rc with no reason"
+    [ "${trust_out%% *}" != anchor ] || trust_refuse hit "PR #$pr_num touches a trust path; have it reviewed and merge it on GitHub"
     trust_refuse "${trust_out%% *}" "${trust_out#* }"
 fi
-[ -z "$TAKE_BACK" ] || trust_out=none
 case "$trust_out" in
     none) ;;
     not-adopted)
         audit "TRUST not-adopted repo=$nwo pr=#$pr_num sha=$sha trust=not-adopted" ;;
     "hit "?*)
-        trust_hit=${trust_out#hit }
-        trust_root=""
-        # shellcheck source=scripts/lib/handover-path.sh
-        # shellcheck disable=SC1091
-        if . "$himmel_repo/scripts/lib/handover-path.sh" 2>/dev/null && declare -F go_resolve_root >/dev/null 2>&1; then
-            trust_root=$(go_resolve_root "$himmel_repo" 2>/dev/null) || trust_root=""
-        fi
-        trust_id=$(go_trust_gate "$pr_num" "$sha" "$trust_root" "$nwo") \
-            || trust_refuse go "PR #$pr_num touches trust path $trust_hit and needs a trust-reviewed GO: $trust_id"
-        audit "TRUST reviewed repo=$nwo pr=#$pr_num sha=$sha path=$trust_hit trust=$trust_id" ;;
+        trust_refuse hit "PR #$pr_num touches trust path ${trust_out#hit }; have it reviewed and merge it on GitHub" ;;
     *) trust_refuse check "trust_path_check gave an unrecognised answer" ;;
 esac
 
@@ -1606,16 +1352,7 @@ elif [ "$mr_conc" != success ]; then
     mr_what="main's latest completed CI run $mr_run is $mr_conc"
     [ -z "$mr_att" ] || mr_what="main's CI run $mr_run is being re-run and its previous attempt $mr_att ended $mr_conc"
     mr_ok="" mr_log="" mr_log_rc=-1 mr_msgs="" mr_rc=0
-    mr_root=""
-    if declare -F go_fixred_gate >/dev/null 2>&1 \
-            && . "$himmel_repo/scripts/lib/handover-path.sh" 2>/dev/null && declare -F go_resolve_root >/dev/null 2>&1; then
-        mr_root=$(go_resolve_root "$himmel_repo" 2>/dev/null) || mr_root=""
-    fi
-    if [ -n "$mr_root" ] && go_fixred_gate "$pr_num" "$sha" "$mr_root" "$nwo" "$mr_run" >/dev/null 2>&1; then
-        mr_ok="fix-go:run=$mr_run"
-    else
-        mr_msgs=$("$GH_READ_BIN" pr view "$pr_num" --repo "$nwo" --json commits --jq '.commits[] | .messageHeadline, .messageBody' 2>/dev/null) || mr_rc=$?
-    fi
+    mr_msgs=$("$GH_READ_BIN" pr view "$pr_num" --repo "$nwo" --json commits --jq '.commits[] | .messageHeadline, .messageBody' 2>/dev/null) || mr_rc=$?
     mr_cread=""
     [ "$mr_rc" -eq 0 ] || { mr_msgs=""; mr_cread=" commits=unreadable"; }
     while IFS= read -r mr_line; do
@@ -2148,7 +1885,6 @@ _merge_contract() {
         brief=$(sed -nE '/^## Results/q; s/^> \*\*Completes ticket:\*\* (yes|no)[[:space:]]*$/\1/p' "$WORKER_SESSION_DOC" | sort | head -n 1)
     fi
     [ "$brief" != no ] || MERGE_ROW_CONTRACT=no
-    case "$GO_CONTRACT" in yes|no) MERGE_ROW_CONTRACT=$GO_CONTRACT ;; esac
 }
 
 
@@ -2178,7 +1914,6 @@ _partial_remainder_gate() {
     local tool="$himmel_repo/scripts/handover/chief-kit/owed-events.py"
     partial_key=""
     MERGE_ROW_REMAINDER=""; MERGE_ROW_OWED=""; MERGE_ROW_OWED_DUE=""; PARTIAL_OWED_LINES=""; PARTIAL_OWED_READ=""; PARTIAL_OWED_N=""; PARTIAL_OWED_IDS=""
-    if [ -n "$TAKE_BACK" ]; then MERGE_ROW_CONTRACT=no; return 0; fi
     if declare -F ticket_key_from_title >/dev/null; then partial_key=$(ticket_key_from_title "$fresh_title") || partial_key=""; fi
     if [ -n "$partial_key" ]; then
         _merge_contract
@@ -2287,27 +2022,6 @@ if [ "$DRY_RUN" -eq 1 ]; then
     exit 0
 fi
 
-_late_nogo_gate() {
-    [ -z "$TAKE_BACK" ] || _take_back_proof
-    [ -n "${nogo_scope:-}" ] || return 0
-    nogo_rc=0
-    if ! declare -F go_head_nogo >/dev/null 2>&1 || ! declare -F go_earlier_nogo >/dev/null 2>&1 \
-            || ! declare -F go_nogo_pair >/dev/null 2>&1; then
-        nogo_why="go_head_nogo, go_earlier_nogo or go_nogo_pair is no longer loaded, so a judge NO-GO at this head cannot be ruled out"
-        nogo_rc=2
-    else
-        nogo_why=$(go_nogo_pair "$go_root" "$nogo_scope" "$pr_num" "$nogo_git" "$sha" "$himmel_repo" "$nogo_nwo") || nogo_rc=$?
-    fi
-    nogo_do="checked again just before the merge; send READY to your chief for a new judge round"
-    [ "$nogo_rc" -eq 1 ] || nogo_do="checked again just before the merge, but the verdicts could not be read, so nothing was judged; fix that read and re-run, or send BLOCKED to your chief"
-    if [ "$nogo_rc" -ne 0 ]; then
-        echo "merge-on-green: PR #$pr_num at $sha: $nogo_why — $nogo_do." >&2
-        audit "REFUSED reason=policy-refused phase=chief-go-nogo-late repo=$nwo pr=#$pr_num sha=$sha go=$go_file"
-        _merge_not_merged_row restart-nogo
-        _restart_row nogo-refused
-        exit 17
-    fi
-}
 _late_stop_gate() {
     local am="" stop="" why="" reason=""
     am=$("$GH_READ_BIN" pr view "$pr_num" --repo "$nwo" --json autoMergeRequest --jq 'if .autoMergeRequest == null then "off" else "armed" end' 2>/dev/null) || am=""  # swallow-ok: an empty answer refuses below
@@ -2334,7 +2048,6 @@ _late_stop_gate() {
     exit 28
 }
 _ic_late_step 0
-_late_nogo_gate
 _late_stop_gate
 
 if ! audit "MERGING repo=$nwo pr=#$pr_num sha=$sha gate=check-ci:0 cr=$CR_STATE$SOLO_TAG"; then
@@ -2368,7 +2081,7 @@ _merge_intent_row() {
         [ "$after" -eq $((before + 1)) ] || _merge_intent_refuse "the row was not appended"
     fi
 }
-[ -n "$TAKE_BACK" ] || _merge_intent_row
+_merge_intent_row
 
 pr_state_and_head_now() {
     "$GH_READ_BIN" pr view "$pr_num" --repo "$nwo" --json state,headRefOid,baseRefName --jq '"\(.state) \(.headRefOid) \(.baseRefName)"'
@@ -2926,9 +2639,7 @@ _jira_close_on_merge() {
             echo "merge-on-green: cannot read worker doc '$WORKER_SESSION_DOC'; the brief's completes-ticket line is not applied" >&2
         fi
     fi
-    if [ "$GO_CONTRACT" = yes ] || [ "$GO_CONTRACT" = no ]; then
-        :
-    elif [ "$brief_completes" = "no" ] && _truthy "$opt_in"; then
+    if [ "$brief_completes" = "no" ] && _truthy "$opt_in"; then
         echo "merge-on-green: brief says completes-ticket: no; --jira-transition ignored" >&2
         opt_in=0
     elif [ "$brief_completes" = "yes" ] && ! _truthy "$opt_in"; then
@@ -3071,29 +2782,8 @@ _done_check() {
     return 0
 }
 
-_take_back_reopen() {
-    local title key common repo_root text tmp
-    JIRA_AUTO_TRANSITION_RESULT="take-back reopen=skipped"
-    title=$("$GH_READ_BIN" pr view "$TAKE_BACK" --repo "$1" --json title -q .title) || title=""
-    key=""
-    ! declare -F ticket_key_from_title >/dev/null || key=$(ticket_key_from_title "$title") || key=""
-    common=$(git rev-parse --git-common-dir) && repo_root=$(cd "$(dirname "$common")" && pwd) || repo_root=""
-    if [ -n "$key" ] && [ -f "$repo_root/scripts/jira/dist/index.js" ] && tmp=$(mktemp -t take-back-jira.XXXXXX); then
-        text="PR #$TAKE_BACK was taken back from main by PR #$2. The change comes in again, repaired, as a new pull request."
-        printf '%s\n' "$text" > "$tmp"
-        if (cd "$repo_root" && node scripts/jira/dist/index.js transition "$key" "To Do") >/dev/null 2>&1 \
-            && (cd "$repo_root" && node scripts/jira/dist/index.js comment "$key" --comment-file "$tmp") >/dev/null 2>&1; then
-            JIRA_AUTO_TRANSITION_RESULT="take-back reopen=$key"
-        fi
-        rm -f "$tmp"
-    fi
-    [ "$JIRA_AUTO_TRANSITION_RESULT" != "take-back reopen=skipped" ] \
-        || echo "merge-on-green: PR #$TAKE_BACK was taken back, but its ticket ${key:-<unknown>} was not reopened — reopen it by hand." >&2
-}
-
 jira_auto_transition_on_merge() {
     local result stage="" first repo remaining_text
-    if [ -n "$TAKE_BACK" ]; then _take_back_reopen "$1" "$2"; return 0; fi
     repo=$(printf '%s' "$1" | LC_ALL=C tr '[:upper:]' '[:lower:]')
     local post_fields=("repo=$repo")
     if [ -n "$MERGE_ROW_REMAINDER" ]; then
@@ -3267,7 +2957,7 @@ _restart_end_red() {
 }
 
 _restart_pr_changed() {
-    echo "merge-on-green: PR #$pr_num changed while a restarted required check was awaited (read: '${1:-unreadable}') — not merging; the GO certified $sha." >&2
+    echo "merge-on-green: PR #$pr_num changed while a restarted required check was awaited (read: '${1:-unreadable}') — not merging; the checks certified $sha." >&2
     _merge_not_merged_row restart-pr-changed
     _restart_row pr-changed
     audit "REFUSED reason=pr-changed-during-restart-wait now=$(printf '%s' "${1:-unreadable}" | tr -c 'A-Za-z0-9_.-' '_') repo=$nwo pr=#$pr_num sha=$sha"
@@ -3364,7 +3054,6 @@ _restart_wait() {
     [ "$rc" -ne 2 ] || return 0
     [ "$rc" -ne 3 ] || _restart_end_deadline
     _ic_late_step 1
-    _late_nogo_gate
     _late_stop_gate
     _restart_retry
     return 0

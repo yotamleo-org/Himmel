@@ -6,7 +6,7 @@ set -uo pipefail
 KP=ACME
 
 unset ARMAUTOMERGE CR_MERGE_GATE_OK
-unset STUB_LAND_FROM STUB_LAND_TO STUB_LAND_ON_CHECKS STUB_ON_CHECKS_CMD STUB_LAND_ON_VIEW STUB_RESTART_TITLE_AFTER_FILES STUB_RESTART_TITLE_LATE MOG_NOGO MOG_NOGO_LATE nogo_scope
+unset STUB_LAND_FROM STUB_LAND_TO STUB_LAND_ON_CHECKS STUB_ON_CHECKS_CMD STUB_RESTART_TITLE_AFTER_FILES STUB_RESTART_TITLE_LATE
 unset HIMMEL_CONSOLE_LEG HIMMEL_WORKER_SESSION_DOC
 unset HIMMEL_CONSOLE_DOC HIMMEL_CONSOLE_NAME
 unset HIMMEL_REPO
@@ -204,7 +204,6 @@ case "$verb" in
         printf '%s' "${STUB_OPEN_PRS-}"; exit 0 ;;
     "pr view")
         [ "${STUB_NO_PR:-0}" = "1" ] && { echo 'no pull requests found for branch "x"' >&2; gh_hint; exit 1; }
-        [ "${STUB_NO_CWD_PR:-0}" = "1" ] && [ "${repo_arg#-}" != "$repo_arg" ] && { echo 'no pull requests found for branch "main"' >&2; exit 1; }
         [ "${STUB_STATE_FAIL:-0}" = "hint-only" ] && { gh_hint; exit 1; }
         [ "${STUB_STATE_FAIL:-0}" = "1" ] && { echo "gh: api error" >&2; exit 1; }
         case "$json" in
@@ -253,7 +252,6 @@ case "$verb" in
                 restart_reads=$(grep -c ' pr-view-restart$' "$GH_LOG" 2>/dev/null || true)
                 restart_files=$(grep -c 'pulls/[0-9]*/files' "$GH_LOG" 2>/dev/null || true)
                 if [ -n "${STUB_RESTART_TITLE_AFTER_FILES:-}" ] && [ "${restart_files:-0}" -ge "$STUB_RESTART_TITLE_AFTER_FILES" ]; then restart_title="${STUB_RESTART_TITLE_LATE:-late title}"; fi
-                if [ -n "${STUB_LAND_FROM:-}" ] && [ "${STUB_LAND_ON_VIEW:-0}" = "${restart_reads:-0}" ]; then { mkdir -p "$STUB_LAND_TO" && cp -R "$STUB_LAND_FROM"/. "$STUB_LAND_TO"/; } || exit 1; fi
                 printf '%s\t%s\t%s\t%s' "${STUB_RESTART_STATE:-OPEN}" "${STUB_RESTART_HEAD:-${STUB_SHA-abc123def456}}" \
                     "${STUB_RESTART_BASE:-${STUB_BASE-main}}" "$restart_title" ;;
             body)
@@ -280,9 +278,6 @@ case "$verb" in
                 # preserved, letting a test simulate an empty pre-merge base
                 # (fail-closed path) rather than silently defaulting.
                 printf '%s' "${STUB_BASE_PREMERGE-${STUB_BASE-main}}" ;;
-            baseRefOid)
-                [ "${STUB_BASE_OID_FAIL:-0}" = "1" ] && { echo "gh: base query failed" >&2; exit 1; }
-                printf '%s' "${STUB_BASE_OID-}" ;;
             "state,headRefOid")
                 # merge-on-green's between-rounds re-read, before
                 # it watches a DEADLINE-PENDING check-ci again — the PR must
@@ -427,10 +422,6 @@ case "$verb" in
         [ "${STUB_MERGE_FAIL:-0}" = "1" ] && { echo "merge conflict / head moved" >&2; exit 1; }
         # STUB_MERGE_SNAPSHOT=1: copy the status-events rows as they stand when the merge call runs.
         [ -z "${STUB_MERGE_HOOK:-}" ] || STUB_MERGE_HOOK='' bash "$STUB_MERGE_HOOK" "$(dirname "$0")/.." >/dev/null 2>&1
-        if [ -n "${STUB_LOCK_PROBE:-}" ]; then
-            ( . "$(dirname "$0")/../scripts/lib/flock.sh"; exec 9>>"$(git rev-parse --path-format=absolute --git-common-dir)/merge-on-green.owner-repo.77.lock"
-              if himmel_flock -n 9; then echo free; else echo held; fi ) > "$GH_LOG.lock"
-        fi
         [ "${STUB_MERGE_SNAPSHOT:-0}" != "1" ] || cp "$TICKET_STATUS_STATE_DIR/status-events.jsonl" "$GH_LOG.rows-at-merge" 2>/dev/null || : > "$GH_LOG.rows-at-merge"
         # STUB_MERGE_KILL=before|after: SIGKILL the outermost merge-on-green.sh below the suite before the merge lands / right after it did.
         if [ "${STUB_MERGE_KILL:-}" = "before" ] || [ "${STUB_MERGE_KILL:-}" = "after" ]; then
@@ -450,7 +441,7 @@ case "$verb" in
         # serves STUB_RUN_LIST_JSON_DEFAULT, a real green window (exported once,
         # below the fixture builder), so every pre-existing case sees a green main.
         [ "${STUB_RUN_LIST_FAIL:-0}" = "1" ] && { echo "gh: run list failed" >&2; exit 1; }
-        [ -z "${STUB_LAND_FROM:-}" ] || [ "${STUB_LAND_ON_CHECKS:-0}" = "1" ] || [ -n "${STUB_LAND_ON_VIEW:-}" ] || { mkdir -p "$STUB_LAND_TO" && cp -R "$STUB_LAND_FROM"/. "$STUB_LAND_TO"/; } || exit 1
+        [ -z "${STUB_LAND_FROM:-}" ] || [ "${STUB_LAND_ON_CHECKS:-0}" = "1" ] || { mkdir -p "$STUB_LAND_TO" && cp -R "$STUB_LAND_FROM"/. "$STUB_LAND_TO"/; } || exit 1
         [ -n "$jqexpr" ] || { echo "gh stub: 'run list' missing --jq" >&2; exit 93; }
         # A real `gh run list` without these flags returns every branch's and
         # workflow's runs, so a call that drops one must not see main's window.
@@ -809,10 +800,6 @@ run_mog() {
             { $g -C "$tmp" commit -q --allow-empty -m ahead && $g -C "$tmp" push -q origin HEAD \
                 && $g -C "$tmp" reset -q --hard HEAD~1; } >/dev/null 2>&1 \
                 || { LAST_TMP="$tmp"; fail "$name (setup: MOG_ANCHOR_BEHIND)"; return; }
-            if [ "${MOG_ANCHOR_DIVERGED:-0}" = "1" ]; then
-                $g -C "$tmp" commit -q --allow-empty -m local >/dev/null 2>&1 \
-                    || { LAST_TMP="$tmp"; fail "$name (setup: MOG_ANCHOR_DIVERGED)"; return; }
-            fi
         fi
     fi
 
@@ -956,52 +943,9 @@ _as_agy() { "$MOG_AGY_DIR/agy" -c '"$@"; rc=$?; exit $rc' agy "$@"; }
 mog_nogate_setup() { rm -f "$1/scripts/lib/go-gate.sh"; }
 # shellcheck disable=SC2317,SC2329
 mog_stale_export() { agy_lane_role() { printf none; }; export -f agy_lane_role; }
-# shellcheck disable=SC2317,SC2329
-mog_judge_setup() {
-    local scope qid name vf
-    scope="u/$(basename "$1" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//')"
-    qid=$(basename "$(dirname "$MOG_JUDGE_RECORD")") name=$(basename "$MOG_JUDGE_RECORD" .md)
-    vf="$HANDOVER_DIR/$scope/verdicts/$qid/$name.md"
-    mkdir -p "$(dirname "$vf")" && sed '$d' "$MOG_JUDGE_RECORD" > "$vf" || return 1
-    printf 'mac: %s\n' "$(bash -c '. "$1"; go_verdict_mac "$2" "$3" "$4"' _ "$SCRIPT_DIR/../lib/go-gate.sh" "$scope" "$qid" "$name" < "$vf")" >> "$vf"
-}
-go_write() {
-    local root="$1" head
-    shift
-    for head in "$@"; do :; done
-    (cd "$GO_READY_REPO" && HIMMEL_REPO="$GO_READY_REPO" READY_STUB_HEAD="$head" READY_STUB_NWO=owner/repo HANDOVER_DIR="$root" \
-        PATH="$GO_READY_REPO/.bin:$GO_WRITER_BIN:$PATH" bash "$GO_WRITER" --contract yes "$@" >/dev/null 2>&1)
-}
 no_merge_call() {
     if [ "$(grep -c '^pr merge ' "$LAST_GH_LOG")" -eq 0 ]; then pass; else fail "$1 (expected zero merge calls)"; fi
 }
-mog_go_fixture() {
-    GO_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/mog-go.XXXXXX") || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
-    GO_ROOT=$(cd "$GO_ROOT" && pwd)
-    export USER_SLUG=u
-    GO_WRITER="$SCRIPT_DIR/chief-kit/go.sh"
-    GO_WRITER_BIN=$(mktemp -d "${TMPDIR:-/tmp}/mog-go-bin.XXXXXX") || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
-    cat > "$GO_WRITER_BIN/gh" <<'STUB'
-#!/usr/bin/env bash
-case "$1 $2" in
-    "repo view") printf 'owner/repo' ;;
-    *) exit 91 ;;
-esac
-STUB
-    chmod +x "$GO_WRITER_BIN/gh"
-    # shellcheck source=chief-kit/testlib-ready-pass.sh
-    . "$SCRIPT_DIR/chief-kit/testlib-ready-pass.sh"
-    GO_READY_REPO=$(mktemp -d "${TMPDIR:-/tmp}/mog-go-repo.XXXXXX") || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
-    git -C "$GO_READY_REPO" init -q
-    for _mog_c in x z; do git -C "$GO_READY_REPO" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -q --allow-empty -m "$_mog_c" || { echo "FAIL: ready repo history" >&2; exit 1; }; done
-    GO_SHA=$(ready_pass_repo "$GO_READY_REPO") || { echo "FAIL: ready_pass_repo" >&2; exit 1; }
-    GO_OLD=$(ready_pass_repo "$GO_READY_REPO" old) || { echo "FAIL: ready_pass_repo" >&2; exit 1; }
-    ready_pass_bin "$GO_READY_REPO/.bin"
-    export READY_STUB_PRED_KEYLESS=1
-    ready_pass_ledger "$GO_READY_REPO" "$GO_SHA" "$GO_OLD"
-    if [ "$(PATH="$GO_READY_REPO/.bin:$PATH" READY_STUB_HEAD="$GO_SHA" ready_pass_owner_review)" = "$READY_PASS_OWNER_LINE" ]; then pass; else fail "ready-check's owner-review line over the ready-pass fixture"; fi
-}
-
 [ -z "${MOG_LIB_ONLY:-}" ] || return 0
 
 echo "== merge-on-green.sh tests =="
@@ -1035,18 +979,6 @@ STUB_STATE_FAIL=1 run_mog 13 "gh pr view auth/network failure → exit 13 (not n
 
 STUB_NO_PR=1 run_mog 0 "gh 'no pull requests found' → exit 0 nothing-to-merge"
 assert_gh_lacks "no-PR: no merge attempted" "pr merge"
-
-STUB_NO_PR=1 run_mog 27 "8918-a: --go and no PR resolved → exit 27" -- --go /nonexistent/go/77.abc123def456
-assert_err_has "8918-a: stderr says nothing merged" "nothing merged"
-assert_gh_lacks "8918-a: no merge attempted" "pr merge"
-STUB_NO_PR=1 run_mog 0 "8918-a2: no --go and no PR resolved → exit 0"
-STUB_STATE=CLOSED run_mog 27 "8918-a3: --go and a closed PR → exit 27" -- 77 --go /nonexistent/go/77.abc123def456
-assert_err_has "8918-a3: stderr says nothing merged" "nothing merged"
-STUB_STATE="" run_mog 27 "8918-a3b: --go and an empty PR state → exit 27" -- --go /nonexistent/go/77.abc123def456
-STUB_NO_PR=1 run_mog 0 "8918-a5: --go --dry-run and no PR resolved → exit 0" -- --go /nonexistent/go/77.abc123def456 --dry-run
-STUB_STATE=MERGED run_mog 0 "8918-a6: --go and the PR already MERGED at the GO head → exit 0" -- --go /nonexistent/go/77.abc123def456
-assert_err_has "8918-a6: stderr says already merged" "already merged"
-STUB_STATE=MERGED run_mog 27 "8918-a6b: --go and the PR MERGED at another head → exit 27" -- --go /nonexistent/go/77.deadbeef
 
 STUB_PRIVATE=false run_mog 12 "public repo → exit 12"
 assert_gh_lacks "public repo: no merge attempted" "pr merge"
@@ -1821,10 +1753,9 @@ MOG_CWD="$P_WT" STUB_SHA="$P_SHA" STUB_HEAD_BRANCH="feat/mog-prune" STUB_CI_COMM
 assert_gh_lacks "11k1e: no merge attempted" "pr merge"
 
 read -r P_REPO P_WT P_SHA <<< "$(mk_prune_fixture)"
-git -C "$P_WT" commit -q --allow-empty -m "unpushed after the GO head"
-MOG_CWD="$P_REPO" STUB_SHA="$P_SHA" STUB_HEAD_BRANCH="feat/mog-prune" STUB_NO_CWD_PR=1 \
-    run_mog 25 "11k1f: --go from the primary, PR worktree ahead → exit 25" -- --go "/nonexistent/go/77.$P_SHA"
-assert_gh_has "11k1f: the PR came from the GO name" "pr view 77 --json state,url,number,"
+git -C "$P_WT" commit -q --allow-empty -m "unpushed after the PR head"
+MOG_CWD="$P_REPO" STUB_SHA="$P_SHA" STUB_HEAD_BRANCH="feat/mog-prune" \
+    run_mog 25 "11k1f: run from the primary with a PR number, PR worktree ahead → exit 25" -- 77
 assert_gh_lacks "11k1f: no merge attempted" "pr merge"
 assert_audit_has "11k1f: refusal audited" "REFUSED reason=local-commits-not-in-pr ahead=1"
 
@@ -1835,8 +1766,8 @@ if [ -z "$wl_bin" ] || [ ! -d "$wl_bin" ]; then
 else
     printf "#!/usr/bin/env bash\n[ \"\$1 \$2\" != \"worktree list\" ] || exit 1\nexec %q \"\$@\"\n" "$(command -v git)" > "$wl_bin/git"
     chmod +x "$wl_bin/git"
-    MOG_PATH_BASE="$wl_bin:$PATH" MOG_CWD="$P_REPO" STUB_SHA="$P_SHA" STUB_HEAD_BRANCH="feat/mog-prune" STUB_NO_CWD_PR=1 \
-        run_mog 25 "11k1g: worktree listing fails → exit 25" -- --go "/nonexistent/go/77.$P_SHA"
+    MOG_PATH_BASE="$wl_bin:$PATH" MOG_CWD="$P_REPO" STUB_SHA="$P_SHA" STUB_HEAD_BRANCH="feat/mog-prune" \
+        run_mog 25 "11k1g: worktree listing fails → exit 25" -- 77
     assert_gh_lacks "11k1g: no merge attempted" "pr merge"
     assert_err_has "11k1g: stderr names the failed listing" "cannot list this checkout's worktrees"
     rm -rf "$wl_bin"
@@ -2870,463 +2801,55 @@ else
     assert_audit_has "2380-5: a broken marker warns but does not block the merge" "MERGED repo="
 fi
 
-mog_go_fixture
-
-HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" \
-    run_mog 17 "2919-a: chief worker without a GO file → exit 17"
-assert_err_has "2919-a: stderr names the expected GO path" "has no chief GO ($GO_ROOT/.locks/go/77.$GO_SHA)"
-assert_audit_has "2919-a: audited as a policy refusal" "REFUSED reason=policy-refused phase=chief-go"
-assert_audit_lacks "2919-a: no merge intent recorded" "MERGING"
-no_merge_call "2919-a: no merge call"
-
-HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" \
-    run_mog 17 "2919-a2: dry-run chief worker without a GO file → exit 17" -- --dry-run
+worker_stopped() {
+    assert_err_has "$1: stderr names the way on" "send READY to your chief"
+    assert_audit_has "$1: audited as a policy refusal" "REFUSED reason=policy-refused phase=chief-worker"
+    assert_audit_lacks "$1: no merge intent recorded" "MERGING"
+    no_merge_call "$1: no merge call"
+}
+HIMMEL_CONSOLE_LEG=1 run_mog 17 "2919-a: a chief-spawned worker → exit 17"
+worker_stopped "2919-a"
+HIMMEL_CONSOLE_LEG=1 run_mog 17 "2919-a2: a chief-spawned worker's dry run → exit 17" -- --dry-run
 assert_audit_lacks "2919-a2: no DRYRUN would-merge line" "DRYRUN"
-
-HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$GO_ROOT/absent" STUB_SHA="$GO_SHA" \
-    run_mog 17 "2919-a3: chief worker with an unresolvable handover root → exit 17"
-no_merge_call "2919-a3: no merge call"
-
-go_write "$GO_ROOT" 77 "$GO_SHA"
-MOG_ANCHOR_GIT=1 MOG_WRAP=_as_claude HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" \
-    run_mog 0 "2919-b: chief worker with a GO for the certified head → merged" -- --go "$GO_ROOT/.locks/go/77.$GO_SHA"
-assert_merge_has "2919-b: merge pins the certified head" "--match-head-commit $GO_SHA"
-assert_audit_lacks "8918-a4: a bare --go on the PR's own branch still merges, never exit 27" "go-no-open-pr"
-assert_audit_has "2919-b: MERGED recorded" "MERGED repo="
-assert_err_has "2919-b: the verified GO evidence is printed" "GO evidence: file=$GO_ROOT/.locks/go/77.$GO_SHA pr=77 head=$GO_SHA"
-GO_B_GHLOG=$(awk '!d && sub(/^pr view 77 --json state,url,number,/, "pr view --json state,url,number,") { d = 1 } 1' "$LAST_GH_LOG")
+GO_FILES="$MOG_SUITE_TMP/go-files"; mkdir -p "$GO_FILES/.locks/go"
+printf 'pr=77\nhead=abc123def456\ncontract=yes\nmac=0\n' > "$GO_FILES/.locks/go/77.abc123def456"
+HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$GO_FILES" run_mog 17 "2919-b: an approval file left from before opens nothing → exit 17"
+worker_stopped "2919-b"
+run_mog 10 "2919-b2: the --go flag is gone → exit 10" -- 77 --go "$GO_FILES/.locks/go/77.abc123def456"
+no_merge_call "2919-b2: no merge call"
 # shellcheck disable=SC2016  # the single quotes hold the chain command for a child shell
 [ "$(_as_agy bash -c '. "$1"; agy_lane_role; :' _ "$SCRIPT_DIR/../lib/go-gate.sh" 2>/dev/null)" = worker ] || { echo "FAIL: calibration: the worker chain does not print worker"; exit 1; }
-HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" MOG_WRAP=_as_agy \
-    run_mog 17 "agy-a: an Antigravity worker without --go → exit 17"
-assert_audit_has "agy-a: audited as a policy refusal" "REFUSED reason=policy-refused phase=chief-go"
-no_merge_call "agy-a: no merge call"
-MOG_ANCHOR_GIT=1 MOG_WRAP=_as_agy HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" \
-    run_mog 0 "agy-b: an Antigravity worker with a GO for the certified head → merged" -- --go "$GO_ROOT/.locks/go/77.$GO_SHA"
-assert_merge_has "agy-b: merge pins the certified head" "--match-head-commit $GO_SHA"
-MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=mog_nogate_setup STUB_SHA="$GO_SHA" \
+MOG_WRAP=_as_agy run_mog 17 "agy-a: an Antigravity worker → exit 17"
+worker_stopped "agy-a"
+MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=mog_nogate_setup \
     run_mog 17 "agy-c: a scratch anchor without go-gate.sh → exit 17 before any merge"
+assert_audit_has "agy-c: audited as an unknown caller" "phase=worker-lib"
 no_merge_call "agy-c: no merge call"
 mog_stale_export
-MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=mog_nogate_setup STUB_SHA="$GO_SHA" \
+MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=mog_nogate_setup \
     run_mog 17 "agy-d: a stale exported agy_lane_role plus a missing go-gate.sh → exit 17"
 no_merge_call "agy-d: no merge call"
 unset -f agy_lane_role
 
-go_write_ct() {
-    local ct="$1" root="$2" head rem=""
-    shift 2
-    [ "$ct" = yes ] || rem='Remaining: slice 2\n\n'
-    for head in "$@"; do :; done
-    (cd "$GO_READY_REPO" && HIMMEL_REPO="$GO_READY_REPO" READY_STUB_HEAD="$head" READY_STUB_NWO=owner/repo READY_STUB_BODY="## Ticket coverage\n- ask: done\n\n${rem}RED then GREEN: the new row failed before the change\n" HANDOVER_DIR="$root" \
-        PATH="$GO_READY_REPO/.bin:$GO_WRITER_BIN:$PATH" bash "$GO_WRITER" --contract "$ct" "$@" >/dev/null 2>&1)
-}
-ct_run() {
-    MOG_ANCHOR_GIT=1 MOG_WRAP=_as_claude HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" \
-        run_mog "$@"
-}
-CT_GO="$GO_ROOT/.locks/go/77.$GO_SHA"
-CT_BODY_NONE="just a summary"
-CT_TITLE="feat(jira): [ACME-374] reconciler"
+MOG_ANCHOR_GIT=1 run_mog 0 "2919-d: no worker marker → merged"
+assert_audit_lacks "2919-d: no worker refusal" "phase=chief-worker"
+HIMMEL_CONSOLE_LEG=0 run_mog 0 "2919-d2: HIMMEL_CONSOLE_LEG=0 → merged"
 
-go_write_ct yes "$GO_ROOT" 77 "$GO_SHA"
-if grep -qx 'contract=yes' "$CT_GO"; then pass; else fail "ct-a: go.sh --contract yes writes a contract=yes line"; fi
-STUB_JIRA_BUILD=1 STUB_PR_TITLE="$CT_TITLE" STUB_PR_BODY="$CT_BODY_NONE" \
-    ct_run 0 "ct-b: a contract=yes GO merges a body with no remainder without --jira-transition (was exit 26)" -- --go "$CT_GO"
-assert_audit_lacks "ct-b: no partial-remainder refusal" "partial-remainder"
-assert_err_has "ct-b: the GO evidence names the contract" "contract=yes mac=verified"
-STUB_JIRA_BUILD=1 STUB_PR_TITLE="$CT_TITLE" STUB_PR_BODY="$CT_BODY_NONE" \
-    ct_run 0 "ct-b2: a contract=yes GO plus the flag agrees" -- --go "$CT_GO" --jira-transition
-
-go_write_ct no "$GO_ROOT" 77 "$GO_SHA"
-if grep -qx 'contract=no' "$CT_GO"; then pass; else fail "ct-c: go.sh --contract no writes a contract=no line"; fi
-STUB_JIRA_BUILD=1 STUB_PR_TITLE="$CT_TITLE" STUB_PR_BODY="$CT_BODY_NONE" \
-    ct_run 0 "ct-d: a contract=no GO without a Remaining: line merges with a note" -- --go "$CT_GO"
-assert_err_has "ct-d: the note names the open ticket" "note: ACME-374 stays open"
-STUB_JIRA_BUILD=1 STUB_PR_TITLE="$CT_TITLE" STUB_PR_BODY="Remaining: slice 2" \
-    ct_run 0 "ct-d2: a contract=no GO with a Remaining: line merges" -- --go "$CT_GO"
-STUB_JIRA_BUILD=1 STUB_PR_TITLE="$CT_TITLE" STUB_PR_BODY="Remaining: slice 2" \
-    ct_run 17 "ct-e: contract=no GO and --jira-transition contradict" -- --go "$CT_GO" --jira-transition
-assert_err_has "ct-e: stderr names both values" "GO is contract=no but --jira-transition says contract=yes"
-no_merge_call "ct-e: no merge call"
-
-go_write_ct yes "$GO_ROOT" 77 "$GO_SHA" || fail "ct-f: go.sh wrote no GO"
-sed -i.bak 's/^contract=yes$/contract=no/' "$CT_GO"
-STUB_JIRA_BUILD=1 STUB_PR_TITLE="$CT_TITLE" STUB_PR_BODY="Remaining: slice 2" \
-    ct_run 17 "ct-f: a GO whose contract line was edited fails the mac" -- --go "$CT_GO"
-no_merge_call "ct-f: no merge call"
-go_write_ct yes "$GO_ROOT" 77 "$GO_SHA" || fail "ct-f2: go.sh wrote no GO"
-grep -v '^contract=' "$CT_GO" > "$CT_GO.cut" && mv "$CT_GO.cut" "$CT_GO"
-STUB_JIRA_BUILD=1 STUB_PR_TITLE="$CT_TITLE" STUB_PR_BODY="Remaining: slice 2" \
-    ct_run 17 "ct-f2: a ct GO with the contract line stripped fails the mac" -- --go "$CT_GO"
-rm -f "$CT_GO.bak"
-ct_legacy_go() {
-    printf 'pr=77\nhead=%s\nmac=%s\n' "$GO_SHA" "$(bash -c '. "$1"; go_mac 77 "$2" owner/repo' _ "$SCRIPT_DIR/../lib/go-gate.sh" "$GO_SHA")" > "$CT_GO"
-}
-ct_legacy_go
-if [ "$(date -u +%s)" -lt 1797120000 ]; then
-    STUB_JIRA_BUILD=1 STUB_PR_TITLE="$CT_TITLE" STUB_PR_BODY="Remaining: slice 2" \
-        ct_run 0 "ct-g: a legacy GO without contract= is accepted before the sunset" -- --go "$CT_GO"
-    assert_err_has "ct-g: the evidence names the legacy contract" "contract=legacy mac=verified"
-fi
-STUB_JIRA_BUILD=1 STUB_PR_TITLE="$CT_TITLE" STUB_PR_BODY="Remaining: slice 2" MERGE_ON_GREEN_NOW_EPOCH=1797120001 \
-    ct_run 17 "ct-h: a legacy GO without contract= is refused after the sunset" -- --go "$CT_GO"
-assert_err_has "ct-h: the refusal names the legacy GO" "legacy GO without contract; re-run go.sh"
-no_merge_call "ct-h: no merge call"
-if [ "$(date -u +%s)" -ge 1797120000 ]; then
-    STUB_JIRA_BUILD=1 STUB_PR_TITLE="$CT_TITLE" STUB_PR_BODY="Remaining: slice 2" MERGE_ON_GREEN_NOW_EPOCH=1 \
-        ct_run 17 "ct-h2: a clock override earlier than the real clock cannot revive a legacy GO" -- --go "$CT_GO"
-fi
-go_write_ct yes "$GO_ROOT" 77 "$GO_SHA"
-STUB_JIRA_BUILD=1 STUB_PR_TITLE="$CT_TITLE" STUB_PR_BODY="$CT_BODY_NONE" MERGE_ON_GREEN_NOW_EPOCH=1797120001 \
-    ct_run 0 "ct-i: a contract GO is unaffected by the sunset" -- --go "$CT_GO"
-go_write "$GO_ROOT" 77 "$GO_SHA"
-
-mog_nogo_setup() {
-    local rec q v t vf vroot
-    MOG_NOGO_SCOPE="u/$(basename "$1" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//')"
-    vroot="$GO_ROOT/$MOG_NOGO_SCOPE/verdicts"
-    if [ -n "${MOG_NOGO_LATE:-}" ]; then
-        vroot="$GO_ROOT/late"
-        export STUB_LAND_FROM="$vroot" STUB_LAND_TO="$GO_ROOT/$MOG_NOGO_SCOPE/verdicts"
-    fi
-    git -C "$1" fetch -q "$GO_READY_REPO" "$GO_SHA" && git -C "$1" fetch -q "$GO_READY_REPO" "$GO_OLD" || return 1
-    [ -z "${MOG_NOGO_FETCH:-}" ] || git -C "$1" fetch -q "$MOG_SIDE" "$MOG_FAR" || return 1
-    if [ -n "${MOG_NOGO_SHIM:-}" ]; then
-        # shellcheck disable=SC2016  # the stub's own text
-        printf '#!/usr/bin/env bash\ncase "$*" in *"merge-base --is-ancestor %s %s") echo q >> "%s/order.q"; [ "$(grep -c q "%s/order.q")" -ne 3 ] || cp -R "%s"/. "%s"/ ;; esac\nexec "%s" "$@"\n' \
-            "$GO_SHA" "${MOG_NOGO_AT:-$GO_X}" "$1" "$1" "$MOG_NOGO_SHIM" "$vroot" "$(command -v git)" > "$1/bin/git" && chmod +x "$1/bin/git" || return 1
-    fi
-    for rec in $MOG_NOGO; do
-        IFS=, read -r q v t x h p <<< "$rec"
-        vf="$vroot/$q/judge-$q.md"
-        mkdir -p "$(dirname "$vf")"
-        # shellcheck disable=SC2016  # literal backticks in the verdict line
-        printf '# VERDICT %s - judge\n\nwritten-at: %s\n\n## Verdict\n\n**%s** for head `%s`.\n\npr: %s\nmodel: claude-opus-5-6\neffort: high\n' "$q" "$t" "$v" "${h:-$GO_SHA}" "${p:-77}" > "$vf"
-        if [ -n "$x" ] && [ "$v" = NO-GO ]; then
-            printf 'nogo-cause: %s\n' "$x" >> "$vf"
-        elif [ -n "$x" ]; then
-            printf 'supersedes: %s/judge-%s:%s\n' "$x" "$x" "$(bash -c '. "$1"; _go_sha256 < "$2"' _ "$SCRIPT_DIR/../lib/go-gate.sh" "$vroot/$x/judge-$x.md")" >> "$vf"
-        fi
-        [ -z "$p" ] || printf '\nreason\n\npr: 77\n' >> "$vf"
-        printf 'mac: %s\n' "$(bash -c '. "$1"; go_verdict_mac "$2" "$3" "$4"' _ "$SCRIPT_DIR/../lib/go-gate.sh" "$MOG_NOGO_SCOPE" "$q" "judge-$q" < "$vf")" >> "$vf"
-    done
-}
-mog_nogo_run() {
-    MOG_NOGO_SCOPE=""
-    MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=mog_nogo_setup HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" \
-        run_mog "$1" "$2" -- --go "$GO_ROOT/.locks/go/77.$GO_SHA"
-    [ -z "$MOG_NOGO_SCOPE" ] || rm -rf "${GO_ROOT:?}/$MOG_NOGO_SCOPE"
-    rm -rf "${GO_ROOT:?}/late"; unset STUB_LAND_FROM STUB_LAND_TO
-}
-MOG_NOGO="" mog_nogo_run 0 "11770-a0: control - the GO with no verdict merges"
-MOG_NOGO="K,NO-GO,2026-11-02T00:00:00Z" mog_nogo_run 17 "11770-a: a judge NO-GO at the head refuses the merge on a valid GO → exit 17"
-assert_err_has "11770-a: stderr names the NO-GO" "verdict K holds a NO-GO for head ${GO_SHA:0:8}"
-assert_err_has "11770-a: a real NO-GO asks for a new judge round" "for a new judge round"
-assert_audit_has "11770-a: audited as a policy refusal" "REFUSED reason=policy-refused phase=chief-go-nogo"
-no_merge_call "11770-a: no merge call"
-MOG_NOGO="J,GO,2026-11-01T00:00:00Z K,NO-GO,2026-11-02T00:00:00Z" mog_nogo_run 17 "11770-b: a NO-GO written after the head's judge GO refuses → exit 17"
-no_merge_call "11770-b: no merge call"
-MOG_NOGO="K,NO-GO,2026-11-02T00:00:00Z,ci J,GO,2026-11-03T00:00:00Z,K" mog_nogo_run 0 "11770-c (11542): a judge GO at the head written after K's ci NO-GO and naming it supersedes it → merged"
-assert_audit_has "11770-c: MERGED recorded" "MERGED repo="
-MOG_NOGO="K,NO-GO,2026-11-02T00:00:00Z,ci J,GO,2026-11-03T00:00:00Z" mog_nogo_run 17 "11770-c2 (11542): a later judge GO at the head that names nothing does not supersede it → exit 17"
-no_merge_call "11770-c2: no merge call"
-MOG_NOGO="K,NO-GO,2026-11-02T00:00:00Z,defect J,GO,2026-11-03T00:00:00Z,K" mog_nogo_run 17 "11770-c3 (11542): a named defect NO-GO is never superseded → exit 17"
-no_merge_call "11770-c3: no merge call"
-MOG_NOGO_LATE=1 MOG_NOGO="K,NO-GO,2026-11-02T00:00:00Z" mog_nogo_run 17 "11770-d: a NO-GO landing after the chief-GO gate, before the merge call → exit 17"
-assert_audit_has "11770-d: audited as a late refusal" "REFUSED reason=policy-refused phase=chief-go-nogo-late"
-assert_audit_lacks "11770-d: no MERGING intent recorded" "MERGING"
-no_merge_call "11770-d: no merge call"
-cp "$GO_ROOT/.locks/go/77.$GO_SHA" "$GO_ROOT/plain-go"
-printf 'pr=77\nhead=%s\ntrust-reviewed=J\ncontract=yes\nmac=%s\n' "$GO_SHA" "$(bash -c '. "$1"; go_mac 77 "$2" owner/repo J yes' _ "$SCRIPT_DIR/../lib/go-gate.sh" "$GO_SHA")" > "$GO_ROOT/.locks/go/77.$GO_SHA"
-git -C "$GO_READY_REPO" update-ref refs/heads/mog-carry "$GO_SHA"
-mog_carry_setup() {
-    local vf
-    mog_nogo_setup "$1" && cp "$SCRIPT_DIR/../lib/git-clean.sh" "$1/scripts/lib/git-clean.sh" && git -C "$1" fetch -q "$GO_READY_REPO" refs/heads/mog-carry || return 1
-    vf="$GO_ROOT/$MOG_NOGO_SCOPE/verdicts/J/delta-noop-$GO_SHA.md"
-    mkdir -p "$(dirname "$vf")"
-    # shellcheck disable=SC2016  # literal backticks in the verdict line
-    printf '# VERDICT J - delta-noop-%s\n\n## Verdict\n\n**GO** for head `%s`.\n\npr: 77\ndelta: no-op\ndelta-judged: %s\ndelta-class: none\n' "$GO_SHA" "$GO_SHA" "${MOG_CARRY_JUDGED:-$GO_OLD}" > "$vf"
-    if [ -n "${MOG_CARRY_MAIN:-}" ]; then
-        printf 'delta-main: %s\n' "$MOG_CARRY_MAIN" >> "$vf"
-        printf '#!/usr/bin/env bash\necho %s\n' "$MOG_CARRY_MAIN" > "$1/scripts/cr/review-round.sh"
-        printf '#!/usr/bin/env bash\necho none\n' > "$1/scripts/handover/chief-kit/delta-class.sh"
-    fi
-    printf 'mac: %s\n' "$(bash -c '. "$1"; go_verdict_mac "$2" J "$3"' _ "$SCRIPT_DIR/../lib/go-gate.sh" "$MOG_NOGO_SCOPE" "delta-noop-$GO_SHA" < "$vf")" >> "$vf"
-}
-mog_carry_run() {
-    MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=mog_carry_setup HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" \
-        run_mog "$1" "$2" -- --go "$GO_ROOT/.locks/go/77.$GO_SHA"
-    rm -rf "${GO_ROOT:?}/$MOG_NOGO_SCOPE"
-}
-MOG_NOGO="" mog_carry_run 17 "13392 V11: a GO that rests on a carry record from before the rule → exit 17"
-assert_err_has "13392 V11: stderr says why" "names no main commit"
-assert_err_has "13392 V11: stderr names the way on" "ask your chief for a judge at this head and a fresh GO"
-assert_audit_has "13392 V11: audited as a policy refusal" "REFUSED reason=policy-refused phase=chief-go-carry"
-no_merge_call "13392 V11: no merge call"
-MOG_NOGO="J,GO,2026-11-02T00:00:00Z" mog_carry_run 0 "13392 W3: the judge's own GO at the head beside that carry record → merged"
-assert_audit_has "13392 W3: MERGED recorded" "MERGED repo="
-mog_base_run() {
-    local judged
-    judged=$(git -C "$GO_READY_REPO" rev-parse "$GO_SHA^") || { fail "$2 (setup: judged head)"; return; }
-    MOG_CARRY_JUDGED="$judged" MOG_CARRY_MAIN="$judged" MOG_NOGO="J,GO,2026-11-02T00:00:00Z,,$judged" mog_carry_run "$1" "$2"
-}
-STUB_BASE_OID=$(git -C "$GO_READY_REPO" rev-parse "$GO_SHA^") mog_base_run 0 "14127 base 1: the merge command answers 0"
-assert_audit_has "14127 base 1: MERGED recorded" "MERGED repo="
-STUB_BASE_OID=$(git -C "$GO_READY_REPO" rev-parse "$GO_SHA^^") mog_base_run 17 "14127 base 2: the merge command answers 17"
-assert_err_has "14127 base 2: stderr names the base" "is not in the base GitHub names for this pull request"
-no_merge_call "14127 base 2: no merge call"
-STUB_BASE_OID_FAIL=1 mog_base_run 17 "14127 base 3: the merge command answers 17"
-assert_err_has "14127 base 3: stderr names the base" "is not in the base GitHub names for this pull request"
-no_merge_call "14127 base 3: no merge call"
-MOG_NOGO="J,GO,2026-11-02T00:00:00Z" mog_nogo_run 0 "14127 base 4: an approval at the head merges"
-assert_gh_lacks "14127 base 4: no base read without a carry record" "--json baseRefOid"
-MOG_NOGO="" mog_nogo_run 17 "13392 P2: a trust-reviewed GO whose judge has neither a GO nor a carry record at the head → exit 17"
-assert_err_has "13392 P2: stderr says why" 'rules **GO** for head'
-assert_audit_has "13392 P2: audited as a policy refusal" "REFUSED reason=policy-refused phase=chief-go-carry"
-no_merge_call "13392 P2: no merge call"
-mv "$GO_ROOT/plain-go" "$GO_ROOT/.locks/go/77.$GO_SHA"
-nogo_scope=u/inherited HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" \
-    run_mog 0 "11770-e: an inherited nogo_scope does not reach an operator merge with no GO"
-assert_audit_has "11770-e: MERGED recorded" "MERGED repo="
-MOG_NOGO="K,MAYBE,2026-11-02T00:00:00Z" mog_nogo_run 17 "11770-f: an unparsed verdict at the head refuses as a read failure → exit 17"
-assert_err_has "11770-f: stderr says nothing was judged" "could not be read, so nothing was judged"
-assert_err_lacks "11770-f: stderr asks for no new judge round" "for a new judge round"
-MOG_NOGO_LATE=1 MOG_NOGO="K,MAYBE,2026-11-02T00:00:00Z" mog_nogo_run 17 "11770-g: an unparsed verdict landing before the merge call refuses as a read failure → exit 17"
-assert_audit_has "11770-g: audited as a late refusal" "REFUSED reason=policy-refused phase=chief-go-nogo-late"
-assert_err_has "11770-g: stderr says nothing was judged" "could not be read, so nothing was judged"
-assert_err_lacks "11770-g: stderr asks for no new judge round" "for a new judge round"
-STUB_PR_TITLE='fix(x): [ACME-1] restart' MOG_NOGO_LATE=1 STUB_LAND_ON_CHECKS=1 STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_PENDING_TIMES=1 MOG_NOGO="K,NO-GO,2026-11-02T00:00:00Z" \
-    mog_nogo_run 17 "11523-nogo-during-wait: a judge NO-GO landing while a restarted required check is awaited refuses the retry → exit 17"
-assert_audit_has "11523-nogo-during-wait: audited as a late refusal" "REFUSED reason=policy-refused phase=chief-go-nogo-late"
-assert_audit_has "11523-nogo-during-wait: the wait ran" "RESTART-PROBE result=restart"
-assert_audit_lacks "11523-nogo-during-wait: no retry" "MERGE-RETRY"
-assert_err_has "11523-nogo-during-wait: stderr names the NO-GO" "verdict K holds a NO-GO for head ${GO_SHA:0:8}"
-if [ "$(grep -c '^pr merge ' "$LAST_GH_LOG")" -eq 1 ]; then pass; else fail "11523-nogo-during-wait: expected exactly the one refused merge call"; fi
-assert_status_row "11523-nogo-during-wait: the restart row records nogo-refused" '.event == "merge-restart" and .result == "nogo-refused" and .key == "ACME-1" and .pr == "77" and .head == "'"$GO_SHA"'"'
-assert_status_row "11523-nogo-during-wait: the pending merge intent is retired" '.event == "merge" and .result == "not-merged" and .stage == "restart-nogo" and .key == "ACME-1" and .pr == "77" and .head == "'"$GO_SHA"'"'
-STUB_PR_TITLE='fix(x): [ACME-1] restart' MOG_NOGO_LATE=1 STUB_LAND_ON_VIEW=2 STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_NEW=1 MOG_NOGO="K,NO-GO,2026-11-02T00:00:00Z" \
-    mog_nogo_run 17 "11523-nogo-after-last-read: a judge NO-GO landing during the final PR and repo read refuses the retry → exit 17"
-assert_audit_has "11523-nogo-after-last-read: audited as a late refusal" "REFUSED reason=policy-refused phase=chief-go-nogo-late"
-assert_audit_lacks "11523-nogo-after-last-read: no retry" "MERGE-RETRY"
-if [ "$(grep -c '^pr merge ' "$LAST_GH_LOG")" -eq 1 ]; then pass; else fail "11523-nogo-after-last-read: expected exactly the one refused merge call"; fi
-
-GO_X=$(git -C "$GO_READY_REPO" rev-parse "$GO_SHA^"); GO_XX=$(git -C "$GO_READY_REPO" rev-parse "$GO_SHA^^")
-MOG_SIDE="$MOG_SUITE_TMP/side56"; mkdir -p "$MOG_SIDE"
-git clone -q --bare "$GO_READY_REPO" "$MOG_SIDE/r.git"; MOG_SIDE="$MOG_SIDE/r.git"
-MOG_FAR=$(git -C "$MOG_SIDE" -c user.name=t -c user.email=t@example.invalid commit-tree -p "$GO_X" -m far "$GO_X^{tree}")
-K56="K,NO-GO,2026-11-02T00:00:00Z," J56="J,GO,2026-11-03T00:00:00Z"
-M56_J="$J56"
-MOG_NOGO="$K56,$GO_X" mog_nogo_run 17 "11956-M1: a NO-GO at an earlier head refuses the merge"
-assert_audit_has "11956-M1: audited at the first read" "phase=chief-go-nogo "
-no_merge_call "11956-M1: no merge call"
-MOG_NOGO="$K56,$GO_X $M56_J" mog_nogo_run 0 "11956-M2: a judge GO at the head covers it"
-MOG_NOGO="$K56,$GO_OLD" mog_nogo_run 17 "11956-M3: a NO-GO at an orphaned head refuses"
-no_merge_call "11956-M3: no merge call"
-MOG_NOGO_LATE=1 MOG_NOGO="$K56,$GO_X" mog_nogo_run 17 "11956-M4: an earlier NO-GO landing after the first read refuses"
-assert_audit_has "11956-M4: audited as a late refusal" "phase=chief-go-nogo-late"
-no_merge_call "11956-M4: no merge call"
-MOG_NOGO="$K56,$GO_X,78" mog_nogo_run 0 "11956-M5: another PR's NO-GO that quotes this PR does not refuse"
-MOG_NOGO_SCOPE=""
-MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=mog_nogo_setup MOG_NOGO="$K56,$GO_X" HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" \
-    run_mog 0 "11956-M6: an operator merge with no GO reads neither rule"
-[ -z "$MOG_NOGO_SCOPE" ] || rm -rf "${GO_ROOT:?}/$MOG_NOGO_SCOPE"
-MOG_NOGO="$K56,$MOG_FAR $M56_J" mog_nogo_run 17 "11956-M7: a NO-GO at a missing commit refuses"
-assert_err_has "11956-M7: stderr says nothing was judged" "could not be read, so nothing was judged"
-MOG_NOGO_FETCH=1 MOG_NOGO="$K56,$MOG_FAR $M56_J" mog_nogo_run 0 "11956-M8: after the fetch the judge GO covers it"
-MOG_NOGO="K,NO-GO,2026-11-04T00:00:00Z,,$GO_OLD $M56_J" mog_nogo_run 0 "11956-M9: a NO-GO stamped after its covering GO is covered"
-MOG_L56="$GO_ROOT/land56"; mkdir -p "$MOG_L56/L"
-# shellcheck disable=SC2016  # literal backticks in the verdict line
-printf '# VERDICT L - judge\n\n## Verdict\n\n**NO-GO** for head `%s`.\n\npr: 77\n' "$GO_SHA" > "$MOG_L56/L/judge-L.md"
-MOG_NOGO_SHIM="$MOG_L56" MOG_NOGO="$K56,$GO_X $J56" mog_nogo_run 17 "11956-M10: a NO-GO at the head landing during the late order question refuses"
-assert_audit_has "11956-M10: audited as a late refusal" "phase=chief-go-nogo-late"
-no_merge_call "11956-M10: no merge call"
-MOG_L57="$GO_ROOT/land57"; mkdir -p "$MOG_L57/L"
-sed "s/$GO_SHA/$GO_X/" "$MOG_L56/L/judge-L.md" > "$MOG_L57/L/judge-L.md"
-MOG_PAIR="K,NO-GO,2026-11-02T00:00:00Z,,$GO_XX J,GO,2026-11-03T00:00:00Z,,$GO_X"
-MOG_NOGO="$MOG_PAIR" mog_nogo_run 0 "11956-M12 control: J's GO between covers K's NO-GO"
-MOG_NOGO_AT="$GO_XX" MOG_NOGO_SHIM="$MOG_L57" MOG_NOGO="$MOG_PAIR" mog_nogo_run 17 "11956-M12: a NO-GO at the covering head landing during the late order question refuses"
-assert_err_has "11956-M12: L landed and is named" "verdict L holds a NO-GO for the earlier head ${GO_X:0:8}"
-assert_audit_has "11956-M12: audited as a late refusal" "phase=chief-go-nogo-late"
-no_merge_call "11956-M12: no merge call"
-MOG_OLDLIB="$GO_ROOT/oldlib56.sh"
-sed '/^go_earlier_nogo() ($/,/^)$/d' "${GO_GATE_SRC:-$SCRIPT_DIR/../lib/go-gate.sh}" > "$MOG_OLDLIB"
-if ! grep -q '^go_head_go() ($' "$MOG_OLDLIB" || grep -q '^go_earlier_nogo()' "$MOG_OLDLIB"; then fail "11956-M11 setup: the library must lack go_earlier_nogo only"; fi
-go_earlier_nogo() { return 0; }; export -f go_earlier_nogo
-GO_GATE_SRC="$MOG_OLDLIB" MOG_NOGO="K,NO-GO,2026-11-02T00:00:00Z,,$GO_X" mog_nogo_run 17 "11956-M11: a library without go_earlier_nogo refuses, whatever the caller exported"
-unset -f go_earlier_nogo
-assert_err_has "11956-M11: stderr names the load failure" "cannot load go_head_nogo"
-no_merge_call "11956-M11: no merge call"
-rm -rf "$MOG_L56" "$MOG_L57" "$MOG_OLDLIB" "${MOG_SIDE%/r.git}"
-HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" \
-    run_mog 17 "7165-a: chief worker without --go (valid GO on disk) → exit 17"
-assert_err_has "7165-a: stderr says --go is required" "needs --go $GO_ROOT/.locks/go/77.$GO_SHA"
-assert_audit_has "7165-a: audited as a policy refusal" "REFUSED reason=policy-refused phase=chief-go-flag"
-no_merge_call "7165-a: no merge call"
-
-go_write "$GO_ROOT" 77 "$GO_OLD"
-HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" \
-    run_mog 17 "7165-b: --go for another head → exit 17" -- --go "$GO_ROOT/.locks/go/77.$GO_OLD"
-assert_err_has "7165-b: stderr names the expected GO path" "$GO_ROOT/.locks/go/77.$GO_SHA"
-no_merge_call "7165-b: no merge call"
-rm -f "$GO_ROOT/.locks/go/77.$GO_OLD"
-
-go_write "$GO_ROOT" 78 "$GO_SHA"
-HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" \
-    run_mog 17 "7165-c: --go for another PR number → exit 17" -- --go "$GO_ROOT/.locks/go/78.$GO_SHA"
-assert_err_has "7165-c: stderr names the expected GO path" "$GO_ROOT/.locks/go/77.$GO_SHA"
-no_merge_call "7165-c: no merge call"
-rm -f "$GO_ROOT/.locks/go/78.$GO_SHA"
-
-HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" \
-    run_mog 17 "7165-d: --go for a missing file → exit 17" -- --go "$GO_ROOT/.locks/go/77.nonexistent"
-no_merge_call "7165-d: no merge call"
-
-HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" \
-    run_mog 17 "7165-e: operator path with a wrong --go → exit 17" -- --go "$GO_ROOT/.locks/go/78.$GO_SHA"
-no_merge_call "7165-e: no merge call"
-
-MOG_ANCHOR_GIT=1 MOG_WRAP=_as_claude HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" STUB_NO_CWD_PR=1 \
-    run_mog 0 "9917-a: --go from a cwd with no PR resolves the GO's PR → merged" -- --go "$GO_ROOT/.locks/go/77.$GO_SHA"
-assert_gh_has "9917-a: the PR query names the GO's PR" "pr view 77 --json state,url,number,headRefOid,baseRefName,isCrossRepository,headRefName"
-assert_merge_has "9917-a: merge pins the certified head" "--match-head-commit $GO_SHA"
-assert_audit_has "9917-a: MERGED recorded" "MERGED repo="
-MOG_ANCHOR_GIT=1 MOG_WRAP=_as_claude HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" STUB_NO_CWD_PR=1 \
-    run_mog 0 "9917-a2: --go --dry-run from a cwd with no PR → would merge" -- --go "$GO_ROOT/.locks/go/77.$GO_SHA" --dry-run
-assert_audit_has "9917-a2: dry run names the GO's PR" "DRYRUN would-merge repo=owner/repo pr=#77 sha=$GO_SHA"
-no_merge_call "9917-a2: no merge call"
-HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" STUB_NO_CWD_PR=1 \
-    run_mog 17 "9917-b: a selector wins over the GO name → exit 17" -- 77 --go "$GO_ROOT/.locks/go/78.$GO_SHA"
-assert_gh_lacks "9917-b: no query for the GO name's PR" "pr view 78 "
-assert_err_has "9917-b: today's wrong-GO refusal" "--go $GO_ROOT/.locks/go/78.$GO_SHA is not the GO for PR #77 at $GO_SHA"
-no_merge_call "9917-b: no merge call"
-HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" STUB_NO_CWD_PR=1 \
-    run_mog 27 "9917-c: a GO name not <pr>.<sha> → exit 27 as today" -- --go "$GO_ROOT/.locks/go/77.nonexistent"
-assert_gh_lacks "9917-c: no PR taken from the name" "pr view 77 "
-assert_err_has "9917-c: stderr says nothing merged" "nothing merged"
-HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" STUB_NO_CWD_PR=1 \
-    run_mog 17 "9917-d: a GO name at another head → exit 17" -- --go "$GO_ROOT/.locks/go/77.$GO_OLD"
-assert_err_has "9917-d: today's wrong-GO refusal" "--go $GO_ROOT/.locks/go/77.$GO_OLD is not the GO for PR #77 at $GO_SHA — pass --go $GO_ROOT/.locks/go/77.$GO_SHA"
-no_merge_call "9917-d: no merge call"
-HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" STUB_NO_CWD_PR=1 STUB_STATE=MERGED \
-    run_mog 0 "9917-e: the GO's PR already MERGED → exit 0" -- --go "$GO_ROOT/.locks/go/77.$GO_SHA"
-assert_err_has "9917-e: stderr says already merged" "already merged"
-no_merge_call "9917-e: no merge call"
-
-rm -f "$GO_ROOT/.locks/go/77.$GO_SHA"
-go_write "$GO_ROOT" 77 "$GO_OLD"
-HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" \
-    run_mog 17 "2919-c: chief worker with only a stale GO → exit 17"
-assert_err_has "2919-c: stderr says a stale GO is never reused" "a GO for an older head is stale"
-no_merge_call "2919-c: no merge call"
-
-mv "$GO_ROOT/.locks/go/77.$GO_OLD" "$GO_ROOT/.locks/go/77.$GO_SHA"
-HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" \
-    run_mog 17 "2919-c2: a stale GO renamed to the certified path → exit 17"
-no_merge_call "2919-c2: no merge call"
-rm -f "$GO_ROOT/.locks/go/77.$GO_SHA"
-
-mkdir -p "$GO_ROOT/.locks/go"
-printf 'pr=77\nhead=%s\nby=worker\nat=2026-09-24T00:00:00Z\n' "$GO_SHA" > "$GO_ROOT/.locks/go/77.$GO_SHA"
-HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" \
-    run_mog 17 "3543: chief worker with a planted (mac-less) GO → exit 17"
-assert_err_has "3543: stderr names the missing mac" "has no/invalid mac"
-no_merge_call "3543: no merge call"
-rm -f "$GO_ROOT/.locks/go/77.$GO_SHA"
-
-MOG_ANCHOR_GIT=1 HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" run_mog 0 "2919-d: marker unset, no GO → merged (operator path unchanged)"
-assert_audit_lacks "2919-d: no chief-go refusal" "chief-go"
-if [ "$(cat "$LAST_GH_LOG")" = "$GO_B_GHLOG" ]; then pass; else fail "2919-b/d: beyond naming PR 77 in its one PR query, the gated merge's gh calls differ from the unmarked merge's"; fi
-
-HIMMEL_CONSOLE_LEG=0 HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" \
-    run_mog 0 "2919-d2: HIMMEL_CONSOLE_LEG=0, no GO → merged"
-
-mkdir -p "$GO_ROOT/.locks/go" "$GO_ROOT/consoles"
-VOICE_INBOX="$GO_ROOT/consoles/chief.md"
-VOICE_WORKER_MSG="$GO_ROOT/worker-message.txt"
-printf -- '- 10:00 [voice satellite=kitchen UNVERIFIED-SPEAKER] GO 77 %s\n' "$GO_SHA" > "$VOICE_INBOX"
-printf -- 'GO 77 %s (voice satellite=kitchen UNVERIFIED-SPEAKER)\n' "$GO_SHA" > "$VOICE_WORKER_MSG"
-rm -f "$GO_ROOT/.locks/go/77.$GO_SHA"
-
-VOICE_BROKEN_GATE="$GO_ROOT/go-gate-honours-voice.sh"
-{
-    printf '. "%s"\n' "$SCRIPT_DIR/../lib/go-gate.sh"
-    # shellcheck disable=SC2016  # the function body expands when the mutant runs
-    printf '_go_gate_verify() { grep -qs "UNVERIFIED-SPEAKER.*GO" "$VOICE_INBOX" && return 0; return 2; }\n'
-    printf 'go_gate_contract() { echo yes; }\n'
-} > "$VOICE_BROKEN_GATE"
-
-VOICE_INBOX="$VOICE_INBOX" VOICE_WORKER_MSG="$VOICE_WORKER_MSG" HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" \
-    run_mog 17 "7735-a: voice-tagged GO in the chief inbox and a worker message, no GO file → exit 17"
-assert_err_has "7735-a: stderr still names the missing GO file" "has no chief GO ($GO_ROOT/.locks/go/77.$GO_SHA)"
-no_merge_call "7735-a: no merge call"
-
-VOICE_INBOX="$VOICE_INBOX" VOICE_WORKER_MSG="$VOICE_WORKER_MSG" HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" \
-    run_mog 17 "7735-b: voice-tagged GO plus --go for the absent file → exit 17" -- --go "$GO_ROOT/.locks/go/77.$GO_SHA"
-no_merge_call "7735-b: no merge call"
-
-MOG_ANCHOR_GIT=1 MOG_WRAP=_as_claude GO_GATE_SRC="$VOICE_BROKEN_GATE" VOICE_INBOX="$VOICE_INBOX" HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" \
-    run_mog 0 "7735-c: control — a gate that honours the voice line merges" -- --go "$GO_ROOT/.locks/go/77.$GO_SHA"
-rm -rf "$GO_ROOT"
-
-TP_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/mog-tp.XXXXXX") || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
-TP_ROOT=$(cd "$TP_ROOT" && pwd)
-TP_GO="$TP_ROOT/.locks/go"
 TP_CI='[{"filename":".github/workflows/ci.yml"}]'
-tp_mint() { go_write "$TP_ROOT" "$@"; }
-export USER_SLUG=u
-TP_SCOPE="u/$(basename "$(dirname "$(git -C "$(dirname "$0")" rev-parse --path-format=absolute --git-common-dir)")" | tr "[:upper:]" "[:lower:]" | sed -E "s/[^a-z0-9]+/-/g; s/^-+//; s/-+\$//")"
-mkdir -p "$TP_ROOT/$TP_SCOPE/verdicts/judge-N9"
-# shellcheck disable=SC2016  # literal backticks in the verdict line
-printf 'writer-session: native-fixture\n\n## Verdict\n\n**GO** for head `%s`.\n\npr: 77\nmodel: claude-opus-5-6\neffort: high\n' "$GO_SHA" > "$TP_ROOT/$TP_SCOPE/verdicts/judge-N9/a.md"
-# shellcheck disable=SC2016  # literal backticks in the verdict line
-printf 'writer-session: native-fixture\n\n## Verdict\n\n**GO** for head `%s`.\n\npr: 77\nmodel: claude-opus-5-6\neffort: high\n' "$GO_OLD" > "$TP_ROOT/$TP_SCOPE/verdicts/judge-N9/b.md"
-mkdir -p "$HOME/.config/himmel"
-[ -s "$HOME/.config/himmel/go-hmac.key" ] || printf '%s\n' 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef > "$HOME/.config/himmel/go-hmac.key"
-for tp_v in a b; do
-    tp_mac="$(bash -c '. "$1"; go_verdict_mac "$2" "$3" "$4"' _ "$(dirname "$0")/../lib/go-gate.sh" "$TP_SCOPE" judge-N9 "$tp_v" < "$TP_ROOT/$TP_SCOPE/verdicts/judge-N9/$tp_v.md")" || echo "FAIL: cannot sign verdict $tp_v" >&2
-    printf 'mac: %s\n' "$tp_mac" >> "$TP_ROOT/$TP_SCOPE/verdicts/judge-N9/$tp_v.md"
-done
 tp_run() {
-    MOG_ANCHOR_GIT=1 HANDOVER_DIR="$TP_ROOT" STUB_SHA="$GO_SHA" STUB_PR_FILES_JSON="${STUB_PR_FILES_JSON-$TP_CI}" run_mog "$@"
+    MOG_ANCHOR_GIT=1 STUB_PR_FILES_JSON="${STUB_PR_FILES_JSON-$TP_CI}" run_mog "$@"
 }
 
-tp_run 21 "3895-a: trust-path PR with no GO → exit 21"
+tp_run 21 "3895-a: trust-path PR → exit 21"
 assert_audit_has "3895-a: audited as a trust-path refusal" "REFUSED reason=trust-path"
 assert_err_has "3895-a: stderr names the matched path" ".github/workflows/ci.yml"
+assert_err_has "3895-a: stderr names the way on" "have it reviewed and merge it on GitHub"
 assert_gh_has "3895-a: the list is read from the default branch" "contents/scripts/ci/ci-trust-paths.txt?ref=main"
 assert_clear_not_invoked "3895-a: nothing mutated before the refusal"
 no_merge_call "3895-a: no merge call"
 
-tp_run 21 "3895-a2: dry-run trust-path PR with no GO → exit 21" -- --dry-run
+tp_run 21 "3895-a2: dry-run trust-path PR → exit 21" -- --dry-run
 assert_audit_lacks "3895-a2: no DRYRUN would-merge line" "DRYRUN"
-
-tp_mint 77 "$GO_SHA"
-MOG_WRAP=_as_claude HIMMEL_CONSOLE_LEG=1 tp_run 21 "3895-a3: chief worker with an ordinary GO on a trust-path PR → exit 21" -- --go "$TP_GO/77.$GO_SHA"
-assert_err_has "3895-a3: stderr asks for a trust-reviewed GO" "trust-reviewed"
-no_merge_call "3895-a3: no merge call"
-
-tp_mint --trust-reviewed judge-N9 77 "$GO_SHA"
-MOG_ANCHOR_SETUP=mog_judge_setup MOG_JUDGE_RECORD="$TP_ROOT/$TP_SCOPE/verdicts/judge-N9/a.md" MOG_WRAP=_as_claude HIMMEL_CONSOLE_LEG=1 tp_run 0 "3895-b: chief worker with a trust-reviewed GO → merged" -- --go "$TP_GO/77.$GO_SHA"
-assert_merge_has "3895-b: merge pins the certified head" "--match-head-commit $GO_SHA"
-assert_audit_has "3895-b: the trust review rides the audit" "trust=judge-N9"
-tp_run 0 "3895-b2: operator path with a trust-reviewed GO → merged"
-
-sed -i.bak 's/^trust-reviewed=.*/trust-reviewed=judge-FORGED/' "$TP_GO/77.$GO_SHA"
-tp_run 21 "3895-c: a trust GO whose id was edited → exit 21"
-no_merge_call "3895-c: no merge call"
-tp_mint 77 "$GO_SHA"
-printf 'trust-reviewed=judge-N9\n' >> "$TP_GO/77.$GO_SHA"
-tp_run 21 "3895-c2: an ordinary GO with an appended trust line → exit 21"
-rm -f "$TP_GO/77.$GO_SHA"
-tp_mint --trust-reviewed judge-N9 77 "$GO_OLD"
-mv "$TP_GO/77.$GO_OLD" "$TP_GO/77.$GO_SHA"
-tp_run 21 "3895-c3: a trust GO for another head, renamed → exit 21"
-tp_mint --trust-reviewed judge-N9 78 "$GO_SHA"
-mv "$TP_GO/78.$GO_SHA" "$TP_GO/77.$GO_SHA"
-tp_run 21 "3895-c4: a trust GO for another PR, renamed → exit 21"
-no_merge_call "3895-c4: no merge call"
-rm -f "$TP_GO/77.$GO_SHA"
 
 STUB_PR_FILES_JSON='[{"filename":"scripts/ci/ci-trust-paths.txt"}]' \
     tp_run 21 "3895-d: a PR shrinking ci-trust-paths.txt → exit 21"
@@ -3339,7 +2862,7 @@ for f in maintainer-except-contexts.txt cr-first-check-classes.tsv; do
 done
 
 STUB_PR_FILES_JSON='[{"filename":"README.md"},{"filename":"docs/a.md"}]' \
-    tp_run 0 "3895-e: non-trust PR, no GO → merged"
+    tp_run 0 "3895-e: non-trust PR → merged"
 assert_audit_lacks "3895-e: no trust refusal" "trust-path"
 
 STUB_PR_CHANGED_FILES=3001 \
@@ -3359,28 +2882,16 @@ STUB_TRUST_LIST=$'^scripts/[\n' STUB_PR_FILES_JSON='[{"filename":"README.md"}]' 
 STUB_TRUST_LIST_404=1 STUB_PR_FILES_JSON='[{"filename":"README.md"}]' \
     tp_run 21 "3895-f8: no trust list on the harness's own repo → exit 21"
 STUB_TRUST_LIST=$(sed 's/$/\r/' "$SCRIPT_DIR/../ci/ci-trust-paths.txt") \
-    tp_run 21 "3895-f10: CRLF trust list, trust-path PR with no GO → exit 21"
+    tp_run 21 "3895-f10: CRLF trust list, trust-path PR → exit 21"
 no_merge_call "3895-f10: no merge call"
 STUB_TRUST_LIST=$(sed 's/^\(.\)/  \1/; s/$/ 	 /' "$SCRIPT_DIR/../ci/ci-trust-paths.txt") \
-    tp_run 21 "3895-f11: blank-padded trust list, trust-path PR with no GO → exit 21"
+    tp_run 21 "3895-f11: blank-padded trust list, trust-path PR → exit 21"
 no_merge_call "3895-f11: no merge call"
-tp_mint --trust-reviewed judge-N9 77 "$GO_SHA"
-MOG_ANCHOR_BEHIND=1 MOG_ANCHOR_DIVERGED=1 tp_run 21 "3895-f9: anchor diverged from origin, trust-path PR → exit 21"
-assert_err_has "3895-f9: stderr says to pull the anchor" "behind"
-no_merge_call "3895-f9: no merge call"
-MOG_ANCHOR_BEHIND=1 tp_run 0 "7474-a: anchor one commit behind origin, trust-path PR → merged"
-assert_merge_has "7474-a: merge pins the certified head" "--match-head-commit $GO_SHA"
-assert_audit_has "7474-a: the trust review rides the audit" "trust=judge-N9"
-rm -f "$TP_GO/77.$GO_SHA"
-MOG_ANCHOR_BEHIND=1 tp_run 21 "7474-b: anchor behind origin, trust-path PR with no GO → exit 21"
-no_merge_call "7474-b: no merge call"
-tp_mint --trust-reviewed judge-N9 77 "$GO_SHA"
-MOG_ANCHOR_BEHIND=1 tp_run 21 "7474-c: dry-run, anchor behind origin, trust-path PR → exit 21" -- --dry-run
-assert_audit_lacks "7474-c: the anchor was not fast-forwarded" "ANCHOR fast-forwarded"
-tp_mint --trust-reviewed judge-N9 77 "$GO_SHA"
+MOG_ANCHOR_BEHIND=1 tp_run 21 "7474-a: anchor behind origin, trust-path PR → exit 21"
+assert_err_has "7474-a: stderr names the way on" "have it reviewed and merge it on GitHub"
+no_merge_call "7474-a: no merge call"
 MOG_ANCHOR_BEHIND=1 STUB_PR_FILES_JSON='[{"filename":"README.md"}]' \
-    tp_run 0 "3895-f10: anchor behind origin, non-trust PR → merged (unchanged)"
-rm -f "$TP_GO/77.$GO_SHA"
+    tp_run 0 "7474-b: anchor behind origin, non-trust PR → merged"
 
 LK_REPO="$MOG_SUITE_TMP/lk-repo"; git init -q "$LK_REPO"
 LK_FILE="$LK_REPO/.git/merge-on-green.owner-repo.77.lock"
@@ -3419,7 +2930,7 @@ if [ -n "$lk2_pid" ] && kill -0 "$lk2_pid" 2>/dev/null; then pass; else fail "lk
 if lk_free "$LK_REPO/.git/merge-on-green.yotamleo-org-Himmel.77.lock"; then pass; else fail "lk2: the lock is still held after the first press exited"; fi
 [ -z "$lk2_pid" ] || kill "$lk2_pid" 2>/dev/null
 
-STUB_STATE_SECOND=MERGED lk_run 0 "lk3: the PR is MERGED by the time the lock is taken → already merged" -- --go "$LK_REPO/77.abc123def456"
+STUB_STATE_SECOND=MERGED lk_run 0 "lk3: the PR is MERGED by the time the lock is taken → already merged"
 assert_audit_has "lk3: the not-open exit" "NOOP reason=pr-not-open state=MERGED"
 assert_err_has "lk3: says already merged" "already merged"
 no_merge_call "lk3: no merge call"
@@ -3469,12 +2980,6 @@ for st_name in merge pr-77; do
     rm -f "$ST_CP/off.$st_name"
 done
 
-tp_mint --trust-reviewed judge-N9 77 "$GO_SHA"
-MOG_ANCHOR_BEHIND=1 STUB_LOCK_PROBE=1 tp_run 0 "lk6: after the anchor fast-forward restart the lock is taken again"
-assert_audit_has "lk6: the restart happened" "ANCHOR fast-forwarded"
-if [ "$(cat "$LAST_GH_LOG.lock" 2>/dev/null)" = held ]; then pass; else fail "lk6: the lock was not held at the merge call ($(cat "$LAST_GH_LOG.lock" 2>/dev/null))"; fi
-rm -f "$TP_GO/77.$GO_SHA"
-
 MERGE_STATIC_RECHECK=1 STUB_NWO=other/repo STUB_TRUST_LIST_404=1 \
     tp_run 0 "3895-g: no trust list on a non-harness repo → merged"
 assert_audit_has "3895-g: not-adopted is audited" "trust=not-adopted"
@@ -3488,210 +2993,6 @@ MOG_ANCHOR_URL=https://evil.example/github.com/owner/repo.git STUB_NWO=other/rep
     tp_run 21 "3895-h3: no trust list, github.com only in the origin path → exit 21"
 MOG_ANCHOR_URL=git@github.com:owner/repo.git STUB_NWO=other/repo STUB_TRUST_LIST_404=1 \
     tp_run 0 "3895-h4: no trust list, scp-form github.com origin names another repo → merged"
-rm -rf "$TP_ROOT"
-
-RC5_TRUNC_GOGATE=$(mktemp "${TMPDIR:-/tmp}/mog-3142-rc127-gogate.XXXXXX")
-sed '/^}/q' "$SCRIPT_DIR/../lib/go-gate.sh" > "$RC5_TRUNC_GOGATE"
-if grep -q '^go_gate()' "$RC5_TRUNC_GOGATE"; then
-    fail "RC-5 setup: the cut at go-gate.sh's first closing brace still defines go_gate, so this control no longer exercises a missing-symbol source"
-elif ! grep -q '^chief_worker()' "$RC5_TRUNC_GOGATE"; then
-    fail "RC-5 setup: go-gate.sh's chief_worker() is not before its first closing brace — the truncated copy would fail the new chief_worker lib-missing check instead of exercising the go_gate missing-symbol source this control targets"
-else
-    RC5_PRE_SHA=6749462a6c22911d748b8a39254fbd86bdf14ece
-    rc5_pre_mutant=$(mktemp "${TMPDIR:-/tmp}/mog-3142-rc127-pre.XXXXXX")
-    cp "$SCRIPT_DIR/fixtures/red-control/merge-on-green.pre-rc127-fix.sh" "$rc5_pre_mutant" 2>/dev/null
-    if [ ! -s "$rc5_pre_mutant" ]; then
-        fail "RC-5 setup: could not extract the pre-round-3-fix merge-on-green.sh from head $RC5_PRE_SHA"
-    else
-        rc5_go_root=$(mktemp -d "${TMPDIR:-/tmp}/mog-3142-rc127-go.XXXXXX")
-        rc5_go_root=$(cd "$rc5_go_root" && pwd)
-        rc5_sha=0123456789abcdef0123456789abcdef01234567
-        rc5_tmp=$(mktemp -d "${TMPDIR:-/tmp}/mog-3142-rc127-fixture.XXXXXX")
-        rc5_gh="$rc5_tmp/gh.log"; : > "$rc5_gh"
-        rc5_clear="$rc5_tmp/clear.log"; : > "$rc5_clear"
-        rc5_audit="$rc5_tmp/audit.log"
-        MOG_SRC="$rc5_pre_mutant" GO_GATE_SRC="$RC5_TRUNC_GOGATE" mog_build_fixture "$rc5_tmp" || { echo "FAIL: mog_build_fixture setup" >&2; exit 1; }
-        red_control_run --cwd "$rc5_tmp" \
-            --env GH_LOG="$rc5_gh" --env CLEAR_LOG="$rc5_clear" --env MERGE_ON_GREEN_LOG="$rc5_audit" \
-            --env PATH="$rc5_tmp/bin:$PATH" --env MERGE_ON_GREEN_SLEEP_CMD=: \
-            --env HIMMEL_CONSOLE_LEG=1 --env HANDOVER_DIR="$rc5_go_root" --env STUB_SHA="$rc5_sha" \
-            -- bash "$rc5_tmp/scripts/handover/merge-on-green.sh"
-        rc5_merged=no
-        grep -Eq '^pr merge( |$)' "$rc5_gh" 2>/dev/null && rc5_merged=yes
-        if red_control_assert --label "ACME-3142-RC127-MOG-RC" --expect-rc 0 \
-            --observed     "rc=$RED_CONTROL_RC merged=$rc5_merged" \
-            --expect-wrong "rc=0 merged=yes" \
-            --correct      "rc=17 merged=no" \
-            --note "pre-round-3-fix merge-on-green.sh (head $RC5_PRE_SHA) tested go_rc = \"2\" only; a truncated go-gate.sh sources cleanly but never defines go_gate, so the call fails with rc=127, the test is false, and the chief-GO gate never fires — same fixture as 2919-a (chief worker, no GO file), which the shipped script refuses"
-        then
-            pass
-        else
-            fail "RC-5 mutant: RED control did not hold (see the RED-control diagnostic above)"
-        fi
-        rm -rf "$rc5_tmp" "$rc5_go_root"
-
-        rc5_post_tmp=$(mktemp -d "${TMPDIR:-/tmp}/mog-3142-rc127-post.XXXXXX")
-        rc5_post_gh="$rc5_post_tmp/gh.log"; : > "$rc5_post_gh"
-        rc5_post_clear="$rc5_post_tmp/clear.log"; : > "$rc5_post_clear"
-        rc5_post_audit="$rc5_post_tmp/audit.log"
-        rc5_post_go_root=$(mktemp -d "${TMPDIR:-/tmp}/mog-3142-rc127-post-go.XXXXXX")
-        rc5_post_go_root=$(cd "$rc5_post_go_root" && pwd)
-        GO_GATE_SRC="$RC5_TRUNC_GOGATE" mog_build_fixture "$rc5_post_tmp" || { echo "FAIL: mog_build_fixture setup" >&2; exit 1; }
-        rc5_post_err="$rc5_post_tmp/stderr.log"
-        (
-            cd "$rc5_post_tmp" && \
-            GH_LOG="$rc5_post_gh" CLEAR_LOG="$rc5_post_clear" MERGE_ON_GREEN_LOG="$rc5_post_audit" \
-            PATH="$rc5_post_tmp/bin:$PATH" MERGE_ON_GREEN_SLEEP_CMD=: \
-            HIMMEL_REPO="$rc5_post_tmp" \
-            HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$rc5_post_go_root" STUB_SHA="$rc5_sha" \
-            bash "$rc5_post_tmp/scripts/handover/merge-on-green.sh"
-        ) >/dev/null 2>"$rc5_post_err"
-        rc5_post_rc=$?
-        if [ "$rc5_post_rc" -eq 17 ] && grep -qi "not defined" "$rc5_post_err" \
-            && grep -q "phase=chief-go-symbol-missing" "$rc5_post_audit" 2>/dev/null; then
-            pass
-        else
-            fail "RC-5 post-fix: expected exit 17 naming 'not defined' + phase=chief-go-symbol-missing, got rc=$rc5_post_rc stderr=$(cat "$rc5_post_err" 2>/dev/null)"
-        fi
-        rm -rf "$rc5_post_tmp" "$rc5_post_go_root"
-    fi
-    rm -f "$rc5_pre_mutant"
-fi
-rm -f "$RC5_TRUNC_GOGATE"
-
-RC67_TRUNC_GOGATE=$(mktemp "${TMPDIR:-/tmp}/mog-3142-rc67-gogate.XXXXXX")
-sed '/^}/q' "$SCRIPT_DIR/../lib/go-gate.sh" > "$RC67_TRUNC_GOGATE"
-if grep -q '^go_gate()' "$RC67_TRUNC_GOGATE"; then
-    fail "RC-6/RC-7 setup: the cut at go-gate.sh's first closing brace still defines go_gate, so this control no longer exercises a missing-symbol source"
-elif ! grep -q '^chief_worker()' "$RC67_TRUNC_GOGATE"; then
-    fail "RC-6/RC-7 setup: go-gate.sh's chief_worker() is not before its first closing brace — the truncated copy would fail the new chief_worker lib-missing check instead of exercising the go_gate missing-symbol source this control targets"
-else
-    RC67_PRE_SHA=6fe4ad205612f59c71c8354ff9f5981c5d23bb5f
-    rc67_pre_mutant=$(mktemp "${TMPDIR:-/tmp}/mog-3142-rc67-pre.XXXXXX")
-    cp "$SCRIPT_DIR/fixtures/red-control/merge-on-green.pre-rc4-fix.sh" "$rc67_pre_mutant" 2>/dev/null
-    if [ ! -s "$rc67_pre_mutant" ]; then
-        fail "RC-6/RC-7 setup: could not extract the pre-round-4-fix merge-on-green.sh from head $RC67_PRE_SHA"
-    else
-        rc67_sha=0123456789abcdef0123456789abcdef01234567
-
-        rc6_bin=$(mktemp -d "${TMPDIR:-/tmp}/mog-3142-rc6-bin.XXXXXX")
-        cat > "$rc6_bin/go_gate" <<'EOF'
-#!/usr/bin/env bash
-exit 0
-EOF
-        chmod +x "$rc6_bin/go_gate"
-
-        rc6_go_root=$(mktemp -d "${TMPDIR:-/tmp}/mog-3142-rc6-go.XXXXXX")
-        rc6_go_root=$(cd "$rc6_go_root" && pwd)
-        rc6_tmp=$(mktemp -d "${TMPDIR:-/tmp}/mog-3142-rc6-fixture.XXXXXX")
-        rc6_gh="$rc6_tmp/gh.log"; : > "$rc6_gh"
-        rc6_clear="$rc6_tmp/clear.log"; : > "$rc6_clear"
-        rc6_audit="$rc6_tmp/audit.log"
-        MOG_SRC="$rc67_pre_mutant" GO_GATE_SRC="$RC67_TRUNC_GOGATE" mog_build_fixture "$rc6_tmp" || { echo "FAIL: mog_build_fixture setup" >&2; exit 1; }
-        red_control_run --cwd "$rc6_tmp" \
-            --env GH_LOG="$rc6_gh" --env CLEAR_LOG="$rc6_clear" --env MERGE_ON_GREEN_LOG="$rc6_audit" \
-            --env PATH="$rc6_bin:$rc6_tmp/bin:$PATH" --env MERGE_ON_GREEN_SLEEP_CMD=: \
-            --env HIMMEL_CONSOLE_LEG=1 --env HANDOVER_DIR="$rc6_go_root" --env STUB_SHA="$rc67_sha" \
-            -- bash "$rc6_tmp/scripts/handover/merge-on-green.sh"
-        rc6_merged=no
-        grep -Eq '^pr merge( |$)' "$rc6_gh" 2>/dev/null && rc6_merged=yes
-        if red_control_assert --label "ACME-3142-RC6-RC" --expect-rc 0 \
-            --observed     "rc=$RED_CONTROL_RC merged=$rc6_merged" \
-            --expect-wrong "rc=0 merged=yes" \
-            --correct      "rc=17 merged=no" \
-            --note "round-3-shipped merge-on-green.sh (head $RC67_PRE_SHA) used \`command -v go_gate\`, which finds a PATH executable named go_gate exactly as readily as a sourced function; against a truncated go-gate.sh plus a PATH-executable go_gate that exits 0, the script calls that executable, treats go_rc=0 as a real GO, and merges with no go_gate function ever having run"
-        then
-            pass
-        else
-            fail "RC-6 mutant: RED control did not hold (see the RED-control diagnostic above)"
-        fi
-        rm -rf "$rc6_tmp" "$rc6_go_root"
-
-        rc6_post_go_root=$(mktemp -d "${TMPDIR:-/tmp}/mog-3142-rc6-post-go.XXXXXX")
-        rc6_post_go_root=$(cd "$rc6_post_go_root" && pwd)
-        rc6_post_tmp=$(mktemp -d "${TMPDIR:-/tmp}/mog-3142-rc6-post.XXXXXX")
-        rc6_post_gh="$rc6_post_tmp/gh.log"; : > "$rc6_post_gh"
-        rc6_post_clear="$rc6_post_tmp/clear.log"; : > "$rc6_post_clear"
-        rc6_post_audit="$rc6_post_tmp/audit.log"
-        GO_GATE_SRC="$RC67_TRUNC_GOGATE" mog_build_fixture "$rc6_post_tmp" || { echo "FAIL: mog_build_fixture setup" >&2; exit 1; }
-        rc6_post_err="$rc6_post_tmp/stderr.log"
-        (
-            cd "$rc6_post_tmp" && \
-            GH_LOG="$rc6_post_gh" CLEAR_LOG="$rc6_post_clear" MERGE_ON_GREEN_LOG="$rc6_post_audit" \
-            PATH="$rc6_bin:$rc6_post_tmp/bin:$PATH" MERGE_ON_GREEN_SLEEP_CMD=: \
-            HIMMEL_REPO="$rc6_post_tmp" \
-            HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$rc6_post_go_root" STUB_SHA="$rc67_sha" \
-            bash "$rc6_post_tmp/scripts/handover/merge-on-green.sh"
-        ) >/dev/null 2>"$rc6_post_err"
-        rc6_post_rc=$?
-        if [ "$rc6_post_rc" -eq 17 ] && grep -qi "not defined" "$rc6_post_err" \
-            && grep -q "phase=chief-go-symbol-missing" "$rc6_post_audit" 2>/dev/null; then
-            pass
-        else
-            fail "RC-6 post-fix: expected exit 17 naming 'not defined' + phase=chief-go-symbol-missing, got rc=$rc6_post_rc stderr=$(cat "$rc6_post_err" 2>/dev/null)"
-        fi
-        rm -rf "$rc6_post_tmp" "$rc6_post_go_root"
-        rm -rf "$rc6_bin"
-
-        # shellcheck disable=SC2329,SC2317  # invoked indirectly via export -f in a child bash process (rc7 fixture)
-        go_gate() { exit 0; }
-        export -f go_gate
-
-        rc7_go_root=$(mktemp -d "${TMPDIR:-/tmp}/mog-3142-rc7-go.XXXXXX")
-        rc7_go_root=$(cd "$rc7_go_root" && pwd)
-        rc7_tmp=$(mktemp -d "${TMPDIR:-/tmp}/mog-3142-rc7-fixture.XXXXXX")
-        rc7_gh="$rc7_tmp/gh.log"; : > "$rc7_gh"
-        rc7_clear="$rc7_tmp/clear.log"; : > "$rc7_clear"
-        rc7_audit="$rc7_tmp/audit.log"
-        MOG_SRC="$rc67_pre_mutant" GO_GATE_SRC="$RC67_TRUNC_GOGATE" mog_build_fixture "$rc7_tmp" || { echo "FAIL: mog_build_fixture setup" >&2; exit 1; }
-        red_control_run --cwd "$rc7_tmp" \
-            --env GH_LOG="$rc7_gh" --env CLEAR_LOG="$rc7_clear" --env MERGE_ON_GREEN_LOG="$rc7_audit" \
-            --env PATH="$rc7_tmp/bin:$PATH" --env MERGE_ON_GREEN_SLEEP_CMD=: \
-            --env HIMMEL_CONSOLE_LEG=1 --env HANDOVER_DIR="$rc7_go_root" --env STUB_SHA="$rc67_sha" \
-            -- bash "$rc7_tmp/scripts/handover/merge-on-green.sh"
-        rc7_merged=no
-        grep -Eq '^pr merge( |$)' "$rc7_gh" 2>/dev/null && rc7_merged=yes
-        if red_control_assert --label "ACME-3142-RC7-RC" --expect-rc 0 \
-            --observed     "rc=$RED_CONTROL_RC merged=$rc7_merged" \
-            --expect-wrong "rc=0 merged=yes" \
-            --correct      "rc=17 merged=no" \
-            --note "round-3-shipped merge-on-green.sh (head $RC67_PRE_SHA) used \`command -v go_gate\` with no unset -f before sourcing; an inherited export -f go_gate in the launching shell is a real bash function, so command -v finds it exactly like one the file just defined, and a truncated go-gate.sh never overrides it"
-        then
-            pass
-        else
-            fail "RC-7 mutant: RED control did not hold (see the RED-control diagnostic above)"
-        fi
-        rm -rf "$rc7_tmp" "$rc7_go_root"
-
-        rc7_post_go_root=$(mktemp -d "${TMPDIR:-/tmp}/mog-3142-rc7-post-go.XXXXXX")
-        rc7_post_go_root=$(cd "$rc7_post_go_root" && pwd)
-        rc7_post_tmp=$(mktemp -d "${TMPDIR:-/tmp}/mog-3142-rc7-post.XXXXXX")
-        rc7_post_gh="$rc7_post_tmp/gh.log"; : > "$rc7_post_gh"
-        rc7_post_clear="$rc7_post_tmp/clear.log"; : > "$rc7_post_clear"
-        rc7_post_audit="$rc7_post_tmp/audit.log"
-        GO_GATE_SRC="$RC67_TRUNC_GOGATE" mog_build_fixture "$rc7_post_tmp" || { echo "FAIL: mog_build_fixture setup" >&2; exit 1; }
-        rc7_post_err="$rc7_post_tmp/stderr.log"
-        (
-            cd "$rc7_post_tmp" && \
-            GH_LOG="$rc7_post_gh" CLEAR_LOG="$rc7_post_clear" MERGE_ON_GREEN_LOG="$rc7_post_audit" \
-            PATH="$rc7_post_tmp/bin:$PATH" MERGE_ON_GREEN_SLEEP_CMD=: \
-            HIMMEL_REPO="$rc7_post_tmp" \
-            HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$rc7_post_go_root" STUB_SHA="$rc67_sha" \
-            bash "$rc7_post_tmp/scripts/handover/merge-on-green.sh"
-        ) >/dev/null 2>"$rc7_post_err"
-        rc7_post_rc=$?
-        if [ "$rc7_post_rc" -eq 17 ] && grep -qi "not defined" "$rc7_post_err" \
-            && grep -q "phase=chief-go-symbol-missing" "$rc7_post_audit" 2>/dev/null; then
-            pass
-        else
-            fail "RC-7 post-fix: expected exit 17 naming 'not defined' + phase=chief-go-symbol-missing, got rc=$rc7_post_rc stderr=$(cat "$rc7_post_err" 2>/dev/null)"
-        fi
-        rm -rf "$rc7_post_tmp" "$rc7_post_go_root"
-        unset -f go_gate
-    fi
-    rm -f "$rc67_pre_mutant"
-fi
-rm -f "$RC67_TRUNC_GOGATE"
 
 ob_tmp=$(mktemp -d "${TMPDIR:-/tmp}/mog-owe spool.XXXXXX") || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
 ob_day() { python3 -I -c 'import datetime, sys; print(datetime.datetime.now(datetime.timezone.utc).date() + datetime.timedelta(days=int(sys.argv[1])))' "$1"; }
@@ -3902,10 +3203,6 @@ STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge r1 0 "10361 R1: a re-run of t
 ob_spooled r1 "10361 R1: the spool holds both owed rows"
 assert_audit_has "10361 R1: the reconcile is audited" "OWE-RECONCILED"
 assert_audit_has "10361 R1: the reconcile wrote two rows" "owe=spooled:2"
-ob_premerge r1b no 2
-mkdir -p "$ob_tmp/go"
-STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge r1b 0 "10361 R1b: a re-run with the matching --go writes the owed lines" -- --go "$ob_tmp/go/91.abc123def456"
-ob_spooled r1b "10361 R1b: the spool holds both owed rows"
 
 ob_premerge r2 no 2
 STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge r2 0 "10361 R2: the first re-run"
@@ -3937,10 +3234,6 @@ ob_premerge r8 no 2
 STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge r8 0 "10361 R8 control: --dry-run of a re-run writes nothing" -- --dry-run
 ob_spool_empty r8 "10361 R8 control: nothing was spooled"
 assert_audit_lacks "10361 R8 control: no reconcile audit line" "OWE-RECONCILED"
-
-ob_premerge r9 no 2
-STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge r9 27 "10361 R9 control: a --go for another head still exits 27" -- --go "$ob_tmp/go/91.deadbeef"
-ob_spool_empty r9 "10361 R9 control: nothing was spooled"
 
 ob_premerge r10 no 3
 STUB_STATE=MERGED STUB_PR_BODY="$ob_body"$'- the '"$ob_sep"' second probe: owed '"$ob_arrow"' proof by '"$ob_d2"$'\n' ob_merge r10 29 "10361 R10: a re-run whose body now holds an unrecordable line spools the others and exits 29"

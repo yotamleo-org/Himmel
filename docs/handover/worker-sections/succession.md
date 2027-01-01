@@ -92,10 +92,8 @@ always carries a fresh token, so it always rotates.
 **When neither (1) nor (2) can be met** — the chief you last accepted is gone and no
 successor has reached you with the token chain — you are a *stranded worker*, and a
 stranded worker is not lost. Keep working your sealed scope to READY. Keep
-accepting a halt or narrowing, which need no token. A GO is the **GO file**
-`chief-kit/go.sh` writes, which `merge-on-green.sh` checks itself (exit 17
-without it), so run it when told to and never try to authenticate the message
-that told you. **Decline** EXPANSION and REDIRECT, and say so rather than going
+accepting a halt or narrowing, which need no token. A worker never merges, so no
+message can tell you to. **Decline** EXPANSION and REDIRECT, and say so rather than going
 silent: one line to the claiming session (no tokens in it) and a
 `- FINDING succession-unverified: <who claimed, what was declined>` bullet
 under `## Results`, which the chief's tick tails will show. Never park waiting

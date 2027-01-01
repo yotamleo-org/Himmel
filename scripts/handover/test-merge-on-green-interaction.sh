@@ -23,7 +23,6 @@ ic_setup() {
         $g -C "$a" config --local himmel.mergeMode solo
         rm -f "$a/scripts/lib/interaction-call.sh"
     else
-        : > "$a/scripts/handover/chief-kit/chief-wait.sh"
         if [ "${IC_NOLIB:-0}" != 1 ]; then
             for w in interaction-call himmel-tmp timeout-bin handover-path flock; do cp "$SCRIPT_DIR/../lib/$w.sh" "$a/scripts/lib/$w.sh" || return 1; done
             cp -r "$SCRIPT_DIR/../lib/flock-fallback" "$a/scripts/lib/" || return 1
@@ -74,16 +73,10 @@ SHIM
     MOG_SETUP_SHA="$($g -C "$a" rev-parse HEAD)"
     IC_SNAP="$($g -C "$a" for-each-ref | cksum)$($g -C "$a" count-objects -v | cksum)"
     printf '%s\n' "$IC_SNAP" > "$a/snap.before"
-    [ "${IC_GO:-1}" = 1 ] || return 0
-    mkdir -p "$HANDOVER_DIR/.locks/go" && printf 'pr=77\nhead=%s\ncontract=yes\nmac=%s\n' "$MOG_SETUP_SHA" \
-        "$(bash -c '. "$1"; go_key_ensure && go_mac 77 "$2" owner/repo "" yes' _ "$SCRIPT_DIR/../lib/go-gate.sh" "$MOG_SETUP_SHA")" > "$HANDOVER_DIR/.locks/go/77.$MOG_SETUP_SHA"
 }
-ic_go() { "$@" --go "$HANDOVER_DIR/.locks/go/77.$MOG_SETUP_SHA"; }
 ic_run() {
-    local wrap=ic_go
-    [ "${IC_GO:-1}" = 1 ] || wrap=""
     rm -rf "$HANDOVER_DIR/.locks"
-    MOG_WRAP=$wrap MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=ic_setup STUB_PR_TITLE="$IC_TITLE" run_mog "$@"
+    MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=ic_setup STUB_PR_TITLE="$IC_TITLE" run_mog "$@"
 }
 IC_OTHER="$MOG_SUITE_TMP/other-repo"
 git init -q "$IC_OTHER" || { echo "FAIL: cannot build the other repository" >&2; exit 1; }
@@ -127,7 +120,7 @@ if [ -n "$a_i" ] && [ -n "$a_m" ] && [ "$a_i" -lt "$a_m" ]; then pass; else fail
 eq "MG3: helper called once" "$(ig_calls)" 1
 eq "MG3: one merge call" "$(merge_count)" 1
 
-IC_GO=0 MOG_CWD="$IC_OTHER" STUB_NWO=other/repo ic_run 0 "MG4: adapter-repo PR skips the gate"
+MOG_CWD="$IC_OTHER" STUB_NWO=other/repo ic_run 0 "MG4: adapter-repo PR skips the gate"
 assert_audit_lacks "MG4: no INTERACTION audit" "INTERACTION"
 eq "MG4: one skip line" "$(gl_checks)" early
 eq "MG4: skip result" "$(gl_f early 10)" skip
@@ -143,7 +136,7 @@ for ph in shadow enforce; do
     assert_audit_has "MG5: gate missing ($ph) audited" "REFUSED reason=interaction:gate-unavailable phase=early"
     asrt_no_merge "MG5: gate missing ($ph)"
 done
-IC_GO=0 IC_SOLO=1 ic_run 0 "MG5: solo adopted control behaves as on base"
+IC_SOLO=1 ic_run 0 "MG5: solo adopted control behaves as on base"
 assert_audit_has "MG5: solo MERGING audit" "mode=solo"
 assert_audit_lacks "MG5: solo has no INTERACTION audit" "INTERACTION"
 eq "MG5: solo writes no gate log" "$(gl_checks)" ""
@@ -196,11 +189,11 @@ asrt_outcome "MG12" merged -
 
 mog_src="$SCRIPT_DIR/merge-on-green.sh"
 l_late=$(grep -n '^_ic_late_step 0$' "$mog_src" | cut -d: -f1)
-l_nogo=$(grep -n '^_late_nogo_gate$' "$mog_src" | head -n 1 | cut -d: -f1)
+l_stop=$(grep -n '^_late_stop_gate$' "$mog_src" | head -n 1 | cut -d: -f1)
 l_merging=$(grep -n 'audit "MERGING repo' "$mog_src" | head -n 1 | cut -d: -f1)
-if [ -n "$l_late" ] && [ "$l_late" -lt "$l_nogo" ] && [ "$l_nogo" -lt "$l_merging" ]; then pass; else fail "MG13: late interaction step, no-go read, MERGING order ($l_late/$l_nogo/$l_merging)"; fi
+if [ -n "$l_late" ] && [ "$l_late" -lt "$l_stop" ] && [ "$l_stop" -lt "$l_merging" ]; then pass; else fail "MG13: late interaction step, stop-file read, MERGING order ($l_late/$l_stop/$l_merging)"; fi
 l_rl=$(grep -n '^    _ic_late_step 1$' "$mog_src" | cut -d: -f1)
-l_rn=$(awk -v s="$l_rl" 'NR > s && /^    _late_nogo_gate$/ { print NR; exit }' "$mog_src")
+l_rn=$(awk -v s="$l_rl" 'NR > s && /^    _late_stop_gate$/ { print NR; exit }' "$mog_src")
 if [ -n "$l_rl" ] && [ -n "$l_rn" ] && [ "$l_rl" -lt "$l_rn" ]; then pass; else fail "MG13: retry late step precedes the no-go read ($l_rl/$l_rn)"; fi
 
 IC_PHASE=enforce MERGE_ON_GREEN_RESTART_DEADLINE_SECS=12 STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_NEW=1 \

@@ -3,10 +3,8 @@
 # scripts/handover/test-merge-fork-pr.sh - suite for the chief's fork-merge path
 # Platform guard: POSIX bash 3.2+.
 set -uo pipefail
-KP=ACME
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-GO_SH="$HERE/chief-kit/go.sh"
 MERGE_SH="$HERE/merge-fork-pr.sh"
 unset HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_RELAY CHIEF_SESSION_NAME 2>/dev/null || true
 
@@ -86,88 +84,20 @@ fails=0
 check()    { [ "$2" = "$3" ] && echo "ok - $1" || { echo "FAIL - $1: [$2]!=[$3]"; fails=$((fails+1)); }; }
 contains() { grep -qF -e "$3" <<< "$2" && echo "ok - $1" || { echo "FAIL - $1: output does not contain [$3]"; fails=$((fails+1)); }; }
 
-ROOT="$tmp/root"; mkdir -p "$ROOT"
-VSCOPE="u/$(printf '%s--%s' "${FORK%%/*}" "${FORK#*/}" | tr '[:upper:]' '[:lower:]')"
-mkdir -p "$HOME/.config/himmel"
-printf '%s\n' 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef > "$HOME/.config/himmel/go-hmac.key"
-
-verdict() {
-  local vf="$ROOT/$VSCOPE/verdicts/$1/ACME-5899-judge-$1.md" vmac
-  mkdir -p "$ROOT/$VSCOPE/verdicts/$1"
-  # shellcheck disable=SC2016
-  printf '# VERDICT %s - judge\n\nwriter-session: native-fixture\n\n## Reason (scope asked)\n\nq\n\n## Verdict\n\n**%s** for head `%s`\n\npr: %s\nrepo: %s\nmodel: claude-opus-5-6\neffort: high\n\nreason\n\n## Evidence checked\n\ne\n' "$1" "$2" "$3" "$4" "$FORK" > "$vf"
-  vmac="$(cat "$vf" | bash -c '. "$1"; go_verdict_mac "$2" "$3" "$4"' _ "$HERE/../lib/go-gate.sh" "$VSCOPE" "$1" "$KP-5899-judge-$1")" || { echo "FAIL: cannot sign $vf" >&2; return 1; }
-  printf 'mac: %s\n' "$vmac" >> "$vf"
-}
-write_go() {
-  local mac
-  mac="$(bash -c '. "$1"; go_mac "$2" "$3" "$4" "$5"' _ "$HERE/../lib/go-gate.sh" "$2" "$3" "$1" "${4:-}")"
-  mkdir -p "$ROOT/.locks/go"
-  { printf 'pr=%s\nhead=%s\nby=t\nat=t\n' "$2" "$3"; [ -z "${4:-}" ] || printf 'trust-reviewed=%s\n' "$4"; printf 'mac=%s\n' "$mac"; } > "$ROOT/.locks/go/$2.$3"
-}
-go() { HANDOVER_DIR="$ROOT" bash "$GO_SH" "$@"; }
-merge() { HANDOVER_DIR="$ROOT" bash "$MERGE_SH" "$@"; }
+LINES="$tmp/lines"
+lines() { printf '%s\n' "$@" > "$LINES"; }
+good_lines() { lines "$FORK 18 $SHA" "reader claude-fable-5-2: none" "judge claude-sonnet-5-6: none"; }
+merge() { bash "$MERGE_SH" --lines "$LINES" "$@"; }
 merged() { grep -c '^MERGE ' "$STUB_LOG"; }
 _as_claude() { (exec -a claude bash -c '"$@"; exit $?' _ "$@"); }
 
-verdict j1 GO "$SHA" 18
-rc=0; go --repo "$FORK" 18 "$SHA" >/dev/null 2>&1 || rc=$?
-check "go --repo without --trust-reviewed -> exit 2" "$rc" 2
-rc=0; go --repo "$FORK" --fix-main-red 5 --trust-reviewed j1 18 "$SHA" >/dev/null 2>&1 || rc=$?
-check "go --repo with --fix-main-red -> exit 2" "$rc" 2
-rc=0; go --repo 'a/b/c' --trust-reviewed j1 18 "$SHA" >/dev/null 2>&1 || rc=$?
-check "go --repo malformed nwo -> exit 2" "$rc" 2
-rc=0; go --repo other/repo --trust-reviewed j1 18 "$SHA" >/dev/null 2>&1 || rc=$?
-check "go --repo non-allowlisted repo -> exit 6" "$rc" 6
-rc=0; go --repo yotamleo-org/off --trust-reviewed j1 18 "$SHA" >/dev/null 2>&1 || rc=$?
-check "go --repo merge_allowed false -> exit 6" "$rc" 6
-rc=0; STUB_ALLOW="$tmp/none.json" go --repo "$FORK" --trust-reviewed j1 18 "$SHA" >/dev/null 2>&1 || rc=$?
-check "go --repo unreadable allowlist -> exit 6" "$rc" 6
-for st in "CLOSED $SHA MERGEABLE $BASE" "OPEN $OLD MERGEABLE $BASE" "OPEN $SHA CONFLICTING $BASE" "OPEN $SHA MERGEABLE main"; do
-  # shellcheck disable=SC2086  # word-splitting is the point
-  prview $st
-  rc=0; go --repo "$FORK" --trust-reviewed j1 18 "$SHA" >/dev/null 2>&1 || rc=$?
-  check "go --repo PR state [$st] -> exit 7" "$rc" 7
-done
-prview
-for mss in UNSTABLE BLOCKED BEHIND DIRTY UNKNOWN; do
-  prview OPEN "$SHA" MERGEABLE "$BASE" "$mss"
-  rc=0; go --repo "$FORK" --trust-reviewed j1 18 "$SHA" >/dev/null 2>&1 || rc=$?
-  check "go --repo mergeStateStatus $mss (pending or red checks) -> exit 7" "$rc" 7
-done
-prview
-for th in "1 false" "0 true" "garbage" ""; do
-  printf '%s\n' "$th" > "$STUB_THREADS"
-  rc=0; go --repo "$FORK" --trust-reviewed j1 18 "$SHA" >/dev/null 2>&1 || rc=$?
-  check "go --repo review threads [$th] -> exit 7" "$rc" 7
-done
-printf '0 false\n' > "$STUB_THREADS"
 printf '%s\n' '[{"nwo":"'"$ORIGIN_NWO"'","upstream":"x/y","himmel_branch":"main","pin_site":null,"role":"self","merge_allowed":true}]' > "$tmp/self.json"
-rc=0; STUB_ALLOW="$tmp/self.json" go --repo "$ORIGIN_NWO" --trust-reviewed j1 18 "$SHA" >/dev/null 2>&1 || rc=$?
-check "go --repo the anchor's own repo -> exit 6" "$rc" 6
-rc=0; go --repo "$FORK" --trust-reviewed nojudge 18 "$SHA" >/dev/null 2>&1 || rc=$?
-check "go --repo no judge verdict -> exit 5" "$rc" 5
-verdict j2 GO "$SHA" 19
-rc=0; go --repo "$FORK" --trust-reviewed j2 18 "$SHA" >/dev/null 2>&1 || rc=$?
-check "go --repo verdict names another PR -> exit 5" "$rc" 5
-rc=0; HANDOVER_DIR="$ROOT" HIMMEL_CONSOLE_LEG=1 _as_claude bash "$GO_SH" --repo "$FORK" --trust-reviewed j1 18 "$SHA" >/dev/null 2>&1 || rc=$?
-check "go --repo from a worker -> exit 3" "$rc" 3
-check "go --repo refusals wrote nothing" "$(ls -A "$ROOT/.locks/go" 2>/dev/null)" ""
-rc=0; out="$(go --repo "$FORK" --trust-reviewed j1 18 "$SHA" 2>&1)" || rc=$?
-check "go --repo valid -> exit 0" "$rc" 0
-check "go --repo valid prints the GO path" "$out" "$ROOT/.locks/go/18.$SHA"
-contains "go --repo valid GO is trust-reviewed" "$(cat "$ROOT/.locks/go/18.$SHA")" "trust-reviewed=j1"
-
-rc=0; bash -c '. "$1"; go_trust_gate 18 "$2" "$3" "$4" >/dev/null' _ "$HERE/../lib/go-gate.sh" "$SHA" "$ROOT" "$FORK" || rc=$?
-check "e2e: go.sh GO verifies for the fork repo" "$rc" 0
-rc=0; bash -c '. "$1"; go_trust_gate 18 "$2" "$3" "$4" >/dev/null' _ "$HERE/../lib/go-gate.sh" "$SHA" "$ROOT" "$ORIGIN_NWO" || rc=$?
-check "e2e: the same GO fails against the himmel repo" "$rc" 2
+good_lines
 rc=0; merge "$FORK" 18 "$SHA" >/dev/null 2>&1 || rc=$?
-check "e2e: merge-fork-pr.sh accepts the GO go.sh wrote" "$rc" 0
-check "e2e: exactly one merge ran" "$(merged)" 1
+check "a file with the head, a reader's none and a judge's none merges -> exit 0" "$rc" 0
+check "exactly one merge ran" "$(merged)" 1
 : > "$STUB_LOG"
 prview
-rm -f "$ROOT/.locks/go/18.$SHA"
 
 for args in "" "$FORK" "$FORK 18" "$FORK 18 $SHA x" "$FORK x18 $SHA" "$FORK 018 $SHA" "$FORK 18 ${SHA%?}" "a/b/c 18 $SHA"; do
   rc=0
@@ -175,8 +105,11 @@ for args in "" "$FORK" "$FORK 18" "$FORK 18 $SHA x" "$FORK x18 $SHA" "$FORK 018 
   merge $args >/dev/null 2>&1 || rc=$?
   check "merge usage [$args] -> exit 2" "$rc" 2
 done
-write_go "$FORK" 18 "$SHA" j1
-rc=0; HANDOVER_DIR="$ROOT" HIMMEL_CONSOLE_LEG=1 _as_claude bash "$MERGE_SH" "$FORK" 18 "$SHA" >/dev/null 2>&1 || rc=$?
+rc=0; bash "$MERGE_SH" "$FORK" 18 "$SHA" >/dev/null 2>&1 || rc=$?
+check "merge without --lines -> exit 2" "$rc" 2
+rc=0; bash "$MERGE_SH" --lines "$tmp/none" "$FORK" 18 "$SHA" >/dev/null 2>&1 || rc=$?
+check "merge with a lines file that is not there -> exit 2" "$rc" 2
+rc=0; HIMMEL_CONSOLE_LEG=1 _as_claude bash "$MERGE_SH" --lines "$LINES" "$FORK" 18 "$SHA" >/dev/null 2>&1 || rc=$?
 check "merge from a worker -> exit 3" "$rc" 3
 rc=0; HIMMEL_CONSOLE_RELAY=1 merge "$FORK" 18 "$SHA" >/dev/null 2>&1 || rc=$?
 check "merge from a relay -> exit 3" "$rc" 3
@@ -186,29 +119,31 @@ rc=0; merge yotamleo-org/off 18 "$SHA" >/dev/null 2>&1 || rc=$?
 check "merge merge_allowed false -> exit 6" "$rc" 6
 check "merge refusals so far merged nothing" "$(merged)" 0
 
-rm -f "$ROOT/.locks/go/18.$SHA"
-rc=0; merge "$FORK" 18 "$SHA" >/dev/null 2>&1 || rc=$?
-check "merge missing GO -> exit 8" "$rc" 8
-printf 'pr=18\nhead=%s\nby=t\nat=t\nmac=%s\n' "$SHA" "0000000000000000000000000000000000000000000000000000000000000000" > "$ROOT/.locks/go/18.$SHA"
-rc=0; merge "$FORK" 18 "$SHA" >/dev/null 2>&1 || rc=$?
-check "merge forged GO -> exit 8" "$rc" 8
-write_go "$FORK" 18 "$OLD" j1
-prview OPEN "$SHA"
-rc=0; merge "$FORK" 18 "$SHA" >/dev/null 2>&1 || rc=$?
-check "merge stale GO (GO is for an older head) -> exit 8" "$rc" 8
-rm -f "$ROOT/.locks/go/18.$OLD"
-write_go "$ORIGIN_NWO" 18 "$SHA" j1
-rc=0; merge "$FORK" 18 "$SHA" >/dev/null 2>&1 || rc=$?
-check "merge GO signed for another repo -> exit 8" "$rc" 8
-write_go "$FORK" 18 "$SHA"
-rc=0; merge "$FORK" 18 "$SHA" >/dev/null 2>&1 || rc=$?
-check "merge GO with no judge (not trust-reviewed) -> exit 8" "$rc" 8
-check "merge GO refusals merged nothing" "$(merged)" 0
+R="reader claude-fable-5-2: none"; J="judge claude-sonnet-5-6: none"
+refused() {
+  local rc=0
+  merge "$FORK" 18 "$SHA" >/dev/null 2>&1 || rc=$?
+  check "merge lines: $1 -> exit 8" "$rc" 8
+}
+: > "$LINES"; refused "an empty file"
+lines "$FORK 18 $SHA"; refused "no reader and no judge"
+lines "$FORK 18 $SHA" "$R"; refused "no judge"
+lines "$FORK 18 $SHA" "$J"; refused "no reader"
+lines "$FORK 18 $SHA" "$J" "$R"; refused "the two in the wrong order"
+lines "$FORK 18 $SHA" "$R" "$R"; refused "the reader twice"
+lines "$FORK 18 $OLD" "$R" "$J"; refused "the answers are for an older head"
+lines "$FORK 19 $SHA" "$R" "$J"; refused "another pull request"
+lines "$ORIGIN_NWO 18 $SHA" "$R" "$J"; refused "another repository"
+lines "$FORK 18 $SHA" "reader claude-fable-5-2: 1 finding" "$J"; refused "the reader found something"
+lines "$FORK 18 $SHA" "$R" "judge claude-sonnet-5-6: none yet"; refused "the judge has not answered"
+lines "$FORK 18 $SHA" "reader : none" "$J"; refused "no model named"
+lines "$FORK 18 $SHA" "$R" "$J" "judge claude-sonnet-5-6: 1 finding"; refused "a line after the three"
+check "merge line refusals merged nothing" "$(merged)" 0
 
-write_go "$FORK" 18 "$SHA" j1
+good_lines
 prview OPEN "$OLD"
 rc=0; merge "$FORK" 18 "$SHA" >/dev/null 2>&1 || rc=$?
-check "merge head moved after the GO -> exit 7" "$rc" 7
+check "merge head moved after the answers -> exit 7" "$rc" 7
 prview CLOSED "$SHA"
 rc=0; merge "$FORK" 18 "$SHA" >/dev/null 2>&1 || rc=$?
 check "merge PR no longer OPEN -> exit 7" "$rc" 7
@@ -233,11 +168,9 @@ rc=0; STUB_ALLOW="$tmp/self.json" merge "$ORIGIN_NWO" 18 "$SHA" >/dev/null 2>&1 
 check "merge the anchor's own repo -> exit 6" "$rc" 6
 for chk in '[]' 'null' '[{"name":"ci","status":"IN_PROGRESS","conclusion":null}]' '[{"context":"ci","state":"PENDING"}]'; do
   prview OPEN "$SHA" MERGEABLE "$BASE" CLEAN "$chk"
-  rc=0; out="$(go --repo "$FORK" --trust-reviewed j1 18 "$SHA" 2>&1)" || rc=$?
-  check "go --repo CLEAN with checks [$chk] -> exit 7" "$rc" 7
-  contains "go --repo CLEAN with checks [$chk] names the checks" "$out" "check"
-  rc=0; merge "$FORK" 18 "$SHA" >/dev/null 2>&1 || rc=$?
+  rc=0; out="$(merge "$FORK" 18 "$SHA" 2>&1)" || rc=$?
   check "merge CLEAN with checks [$chk] -> exit 7" "$rc" 7
+  contains "merge CLEAN with checks [$chk] names the checks" "$out" "check"
 done
 check "merge check refusals merged nothing" "$(merged)" 0
 prview
@@ -253,12 +186,11 @@ check "merge valid ran exactly one gh pr merge" "$(merged)" 1
 contains "merge valid squashes with the head pinned" "$(cat "$STUB_LOG")" "MERGE pr merge 18 --repo $FORK --squash --match-head-commit $SHA"
 contains "9272 evidence: names the repo and PR" "$out" "$FORK PR #18"
 contains "9272 evidence: names the full head" "$out" "$SHA"
-contains "9272 evidence: names the GO file" "$out" "$ROOT/.locks/go/18.$SHA"
-contains "9272 evidence: names the judge verdict file" "$out" "$ROOT/$VSCOPE/verdicts/j1/ACME-5899-judge-j1.md"
-contains "9272 evidence: names the signed qid" "$out" "qid j1"
+contains "9272 evidence: names the reader's answer" "$out" "merge-fork-pr:   $R"
+contains "9272 evidence: names the judge's answer" "$out" "merge-fork-pr:   $J"
 contains "9272 evidence: names the live PR state" "$out" "OPEN, CLEAN"
 contains "9272 evidence: says threads are resolved" "$out" "every review thread resolved"
-contains "9272 evidence: the one-line verified statement" "$out" "trust-reviewed GO verified"
+contains "9272 evidence: the one-line verified statement" "$out" "reader and judge answered none"
 jlog() { cat "$STUB_JIRA_LOG"; }  # read-sink-ok: the node shim's own log, a fixed path under this test's mktemp dir
 check "merge without --jira-transition leaves the ticket untouched" "$(jlog)" ""
 
@@ -267,7 +199,7 @@ ttn() { grep -c -E -- "$1" "$TTLOG"; }
 ttmerge() {
     local root="$1"; shift
     prview; : > "$STUB_LOG"; : > "$TTLOG"
-    rc=0; out="$(env "$@" GH_READ_ENV_ROOT="$root" PATH="$tmp/tt:$PATH" GH_STUB_DELEGATE="$tmp/bin/gh" GH_STUB_READ_TOKEN="$TTREAD" GHLOG="$TTLOG" HANDOVER_DIR="$ROOT" bash "$MERGE_SH" "$FORK" 18 "$SHA" 2>&1)" || rc=$?
+    rc=0; out="$(env "$@" GH_READ_ENV_ROOT="$root" PATH="$tmp/tt:$PATH" GH_STUB_DELEGATE="$tmp/bin/gh" GH_STUB_READ_TOKEN="$TTREAD" GHLOG="$TTLOG" bash "$MERGE_SH" --lines "$LINES" "$FORK" 18 "$SHA" 2>&1)" || rc=$?
 }
 ttmerge "$tmp/ttroot"
 check "2a tok=read: the merge exits 0" "$rc" 0
@@ -317,7 +249,7 @@ printf '{"ACME":{"targetStatus":"Done"}}\n' > "$JT/scripts/jira/reconcile-config
 : > "$JT/scripts/jira/dist/index.js"
 jira_merge() {
   prview; : > "$STUB_LOG"; : > "$STUB_JIRA_LOG"
-  HANDOVER_DIR="$ROOT" bash "$JT/scripts/handover/merge-fork-pr.sh" --jira-transition "$FORK" 18 "$SHA" 2>&1
+  bash "$JT/scripts/handover/merge-fork-pr.sh" --jira-transition --lines "$LINES" "$FORK" 18 "$SHA" 2>&1
 }
 rc=0; out="$(jira_merge)" || rc=$?
 check "merge --jira-transition -> exit 0" "$rc" 0
@@ -327,7 +259,7 @@ contains "merge --jira-transition moves the ticket to Done" "$(jlog)" "JIRA tran
 check "merge --jira-transition comments before it transitions" "$(jlog | grep -v 'JIRA get' | cut -d' ' -f2 | tr '\n' ' ')" "comment transition "
 contains "merge --jira-transition reports the outcome" "$out" "jira-transition=ok key=ACME-5899 status=Done"
 prview; : > "$STUB_LOG"; : > "$STUB_JIRA_LOG"; : > "$TTLOG"
-env GH_READ_ENV_ROOT="$tmp/ttroot" PATH="$tmp/tt:$PATH" GH_STUB_DELEGATE="$tmp/bin/gh" GH_STUB_READ_TOKEN="$TTREAD" GHLOG="$TTLOG" HANDOVER_DIR="$ROOT" bash "$JT/scripts/handover/merge-fork-pr.sh" --jira-transition "$FORK" 18 "$SHA" >/dev/null 2>&1
+env GH_READ_ENV_ROOT="$tmp/ttroot" PATH="$tmp/tt:$PATH" GH_STUB_DELEGATE="$tmp/bin/gh" GH_STUB_READ_TOKEN="$TTREAD" GHLOG="$TTLOG" bash "$JT/scripts/handover/merge-fork-pr.sh" --jira-transition --lines "$LINES" "$FORK" 18 "$SHA" >/dev/null 2>&1
 check "2b --jira-transition: the title read logs tok=read" "$(ttn "^tok=read argv=pr view 18 --repo $FORK --json title\$")" 1
 rc=0; out="$(STUB_JIRA_TYPE=Epic jira_merge)" || rc=$?
 check "merge --jira-transition on an Epic -> exit 0" "$rc" 0
@@ -345,12 +277,11 @@ check "merge --jira-transition with no jira CLI build -> exit 0 (the merge lande
 contains "merge --jira-transition with no jira CLI build reports its own skip" "$out" "jira-transition=skip=no-jira-cli-build key=ACME-5899"
 check "merge --jira-transition with no jira CLI build never reaches Jira" "$(jlog)" ""
 : > "$JT/scripts/jira/dist/index.js"
-rc=0; merge --jira-transition "$FORK" 18 >/dev/null 2>&1 || rc=$?
+rc=0; bash "$MERGE_SH" --jira-transition --lines "$LINES" "$FORK" 18 >/dev/null 2>&1 || rc=$?
 check "merge --jira-transition with the positionals short -> exit 2" "$rc" 2
 
 PINBASE=himmel-main-upstream-x
 sed 's|"himmel_branch":"himmel/pin-http-auth"|&,"pin_branch":"'"$PINBASE"'"|' "$STUB_ALLOW" > "$tmp/allow-pin.json"
-write_go "$FORK" 18 "$SHA" j1
 : > "$STUB_LOG"
 prview OPEN "$SHA" MERGEABLE "$PINBASE"
 rc=0; STUB_ALLOW="$tmp/allow-pin.json" merge "$FORK" 18 "$SHA" >/dev/null 2>&1 || rc=$?
@@ -390,18 +321,6 @@ check "merge: relative entry with the anchor unset exits 2" "$rc" 2
 
 out=$(jq -r '.[] | select(.nwo == "yotamleo-org/qmd") | .himmel_branch' "$HERE/../guardrails/himmel-adapters.json" 2>/dev/null)
 check "registry: yotamleo-org/qmd himmel_branch is fork main" "$out" "main"
-
-LD="$tmp/ld"
-mkdir -p "$LD/scripts/handover/chief-kit" "$LD/scripts/lib"
-cp "$GO_SH" "$LD/scripts/handover/chief-kit/go.sh"
-ln -s "$HERE/../cr" "$LD/scripts/cr"
-for lf in "$HERE"/../lib/*; do
-  [ "$(basename "$lf")" = go-gate.sh ] || ln -s "$lf" "$LD/scripts/lib/$(basename "$lf")"
-done
-sed 's/^go_fork_ready()/go_fork_ready_renamed()/' "$HERE/../lib/go-gate.sh" > "$LD/scripts/lib/go-gate.sh"
-rc=0; out="$(env HANDOVER_DIR="$ROOT" BASH_FUNC_go_fork_ready%%='() { echo stale; }' bash "$LD/scripts/handover/chief-kit/go.sh" --repo "$FORK" --trust-reviewed j1 18 "$SHA" 2>&1)" || rc=$?
-check "go: a stale env go_fork_ready with none defined by the lib -> exit 1" "$rc" 1
-contains "go: a stale env go_fork_ready is refused at load" "$out" "cannot load scripts/lib/go-gate.sh"
 
 if [ "$fails" -eq 0 ]; then
   echo "PASS - test-merge-fork-pr.sh"

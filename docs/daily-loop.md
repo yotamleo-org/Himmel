@@ -354,11 +354,11 @@ reviewer, a bad `mode`) fails gate 1 closed.
 
 The branch is squash-merged into main. The worktree is now stale.
 
-Chief workers do not call `gh pr merge`; they merge through
-`merge-on-green.sh` on a GO file. If main's latest CI run is red, that script
+Chief workers do not call `gh pr merge` and do not merge with
+`merge-on-green.sh`: GitHub merges a himmel change once its checks are green.
+In another repository `merge-on-green.sh` merges. If main's latest CI run is red, that script
 still merges a PR whose own checks are green and notes the red main in its
-output; it refuses when it cannot read main's latest completed run. The chief verifies each PR with `ready-check.sh` before it
-writes that GO.
+output; it refuses when it cannot read main's latest completed run.
 
 ---
 

@@ -822,10 +822,8 @@ valid_go() { printf 'pr=42\nhead=abc123\nby=test\nat=now\nmac=%s\n' "$GO_MAC_42"
 drop_go() { rm -f "$GOROOT/.locks/go/42.abc123"; }
 
 HIMMEL_REPO="$HIMMEL" t himmel-session-no-go-refuses 2 Bash "$PINNED"
-HIMMEL_REPO="$HIMMEL" t himmel-session-merge-program-call-allows 0 Bash "bash scripts/handover/merge-on-green.sh 42 --go $GOROOT/.locks/go/42.abc123"
 err_has himmel-session-no-go-refuses "no chief GO"
-err_has himmel-session-no-go-refuses "go.sh --contract yes|no 42 abc123"
-err_has himmel-session-no-go-refuses "merge-on-green.sh 42 --go <GO file>"
+err_has himmel-session-no-go-refuses "GitHub merges it once its checks are green"
 err_lacks himmel-session-no-go-refuses "chief-spawned worker"
 HIMMEL_REPO="$HIMMEL" t himmel-session-no-go-named-repo-refuses 2 Bash "$PINNED -R o/r"
 err_has himmel-session-no-go-named-repo-refuses "no chief GO"
@@ -1651,12 +1649,12 @@ hk_err_lacks() {
 
 hk_phase enforce
 HIMMEL_REPO="$HK" GH_STUB_MODE=clean t HK1-enforce-denies-raw-himmel-main-merge 2 Bash "$HKPIN"
-hk_err_has HK1-enforce-denies-raw-himmel-main-merge "scripts/handover/merge-on-green.sh"
+hk_err_has HK1-enforce-denies-raw-himmel-main-merge "GitHub once its checks are green"
 hk_err_has HK1-enforce-denies-raw-himmel-main-merge "current-base interaction gate"
 hk_phase shadow
 HIMMEL_REPO="$HK" GH_STUB_MODE=clean t HK2-shadow-allows-with-a-note 0 Bash "$HKPIN"
 hk_err_has HK2-shadow-allows-with-a-note "shadow"
-hk_err_has HK2-shadow-allows-with-a-note "merge-on-green.sh"
+hk_err_has HK2-shadow-allows-with-a-note "GitHub once its checks are green"
 
 hk_phase enforce
 HIMMEL_REPO="$HK" GH_STUB_BASE=release GH_STUB_MODE=clean t HK3-enforce-non-default-base-allows 0 Bash "$HKPIN"
@@ -1675,7 +1673,7 @@ git -C "$HK_AD" init -q
 git -C "$HK_AD" remote add origin https://github.com/o/r.git
 HOOK="$HK_AD/scripts/hooks/block-unresolved-cr-merge.sh"
 HIMMEL_REPO="$HK" GH_STUB_MODE=clean t HK4-library-unreadable-denies-on-a-harness-anchor 2 Bash "$HKPIN"
-hk_err_has HK4-library-unreadable-denies-on-a-harness-anchor "merge-on-green.sh"
+hk_err_has HK4-library-unreadable-denies-on-a-harness-anchor "GitHub once its checks are green"
 hk_err_has HK4-library-unreadable-denies-on-a-harness-anchor "library cannot be loaded"
 git -C "$HK" remote set-url origin https://github.com/h/elsewhere.git
 HIMMEL_REPO="$HK" GH_STUB_MODE=clean t HK4-library-unreadable-allows-when-the-pr-repo-differs-from-the-anchor-origin 0 Bash "$HKPIN"
@@ -1688,14 +1686,14 @@ HOOK="$MAIN_HOOK"
 
 hk_phase enforce
 HIMMEL_REPO="$HK" GH_STUB_BASE="" GH_STUB_MODE=clean t HK5-enforce-unreadable-base-denies 2 Bash "$HKPIN"
-hk_err_has HK5-enforce-unreadable-base-denies "merge-on-green.sh"
+hk_err_has HK5-enforce-unreadable-base-denies "GitHub once its checks are green"
 hk_phase shadow
 HIMMEL_REPO="$HK" GH_STUB_BASE="" GH_STUB_MODE=clean t HK5-shadow-unreadable-base-notes-and-allows 0 Bash "$HKPIN"
 hk_err_has HK5-shadow-unreadable-base-notes-and-allows "shadow"
 
 hk_phase bogus
 HIMMEL_REPO="$HK" GH_STUB_MODE=clean t HK7-malformed-phase-with-a-yes-target-denies 2 Bash "$HKPIN"
-hk_err_has HK7-malformed-phase-with-a-yes-target-denies "merge-on-green.sh"
+hk_err_has HK7-malformed-phase-with-a-yes-target-denies "GitHub once its checks are green"
 git -C "$HK" remote set-url origin https://github.com/h/elsewhere.git
 HIMMEL_REPO="$HK" GH_STUB_MODE=clean t HK7-malformed-phase-with-another-repo-allows 0 Bash "$HKPIN"
 git -C "$HK" remote set-url origin https://github.com/o/r.git
