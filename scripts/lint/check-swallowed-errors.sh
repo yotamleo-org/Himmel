@@ -14,8 +14,8 @@ value. Tests and fixtures are not judged.
 Usage: check-swallowed-errors.sh [--root DIR] [--baseline FILE] [--write-baseline]
        check-swallowed-errors.sh --range BASE
   --range BASE      the .sh and .mjs files under scripts/ that changed between the
-                    merge base of BASE and HEAD; each may hold no more findings than
-                    before, and no count in the baseline may grow
+                    merge base of BASE and HEAD; a finding whose line was not in the
+                    file before is refused, and so is a count in the baseline that grew
   without --range   the .sh files of the whole tree under scripts/hooks, scripts/cr,
                     scripts/handover and scripts/ci, against the baseline
   --root DIR        the tree to scan (default: this checkout)
@@ -63,9 +63,10 @@ export P_DEVNULL='\$\(.*2>/dev/null.*\)'
 export P_TRUE='(\$\(|(^|[ \t;|&])read[ \t]).*\|\|[ \t]*(true|:)([ \t;)]|$)'
 export P_ZERO="\\|\\|[ \\t]*(echo|printf)[ \\t]+(0|\"0\"|'0'|\\[\\]|\"\\[\\]\"|'\\[\\]')([ \\t;)\"'|&]|\$)"
 
-export P_HANDLED='\|\|.*(return|exit)[ \t]+([1-9]|"?\$)|\|\|[ \t]*(return|exit)[ \t]*($|[;}])|;[ \t]*[a-z_]*rc=\$\?|^(if|elif|while|until)[ \t]+(![ \t]+)?[A-Za-z_][A-Za-z0-9_]*="?\$\('
+export P_HANDLED='\)"?[ \t]*\|\|.*(return|exit)[ \t]+([1-9]|"?\$)|\)"?[ \t]*\|\|[ \t]*(return|exit)[ \t]*($|[;}])|\)"?[ \t]*;[ \t]*[a-z_]*rc=\$\?|^(if|elif|while|until)[ \t]+(![ \t]+)?[A-Za-z_][A-Za-z0-9_]*="?\$\('
+export P_MASKED='(^|[;&|{][ \t]*)(local|declare|typeset|export|readonly)[ \t][^;]*="?\$\('
 OK_VALUE="(return[ \\t]+(0|''|\"\"|\\[\\]|\\{\\}|true)|process\\.exit\\(0\\))[ \\t]*;?"
-export P_RETURN="^$OK_VALUE([ \\t]*\\}.*)?\$"
+export P_RETURN="(^|;[ \\t]*)$OK_VALUE([ \\t]*\\}.*)?\$"
 export P_CATCH='(^|[^.A-Za-z0-9_$])catch[ \t]*(\([^)]*\))?[ \t]*\{[ \t]*'
 export P_CATCH_VALUE="${P_CATCH}${OK_VALUE}[ \\t]*\\}"
 export P_PROMISE="\\.catch\\([ \\t]*(\\([^)]*\\)|[A-Za-z_\$][A-Za-z0-9_\$]*)[ \\t]*=>[ \\t]*(0|''|\"\"|\\[\\]|\\(\\{\\}\\)|true|process\\.exit\\(0\\))[ \\t]*\\)"
@@ -74,7 +75,7 @@ scan() {
     awk -v F="$1" '
     BEGIN {
         pd = ENVIRON["P_DEVNULL"]; pt = ENVIRON["P_TRUE"]; pz = ENVIRON["P_ZERO"]; prev_ok = 0
-        ph = ENVIRON["P_HANDLED"]; pr = ENVIRON["P_RETURN"]; pc = ENVIRON["P_CATCH"] "$"; pv = ENVIRON["P_CATCH_VALUE"]; pp = ENVIRON["P_PROMISE"]
+        ph = ENVIRON["P_HANDLED"]; pm = ENVIRON["P_MASKED"]; pr = ENVIRON["P_RETURN"]; pc = ENVIRON["P_CATCH"] "$"; pv = ENVIRON["P_CATCH_VALUE"]; pp = ENVIRON["P_PROMISE"]
         js = (F ~ /\.mjs$/)
     }
     {
@@ -82,16 +83,14 @@ scan() {
         is_comment = js ? (s ~ /^(\/\/|\/\*|\*)/) : (s ~ /^#/)
         ok = (index($0, "swallow-ok:") > 0)
         if (js) {
-            if (opened && s != "" && !is_comment) {
-                if (!ok && !prev_ok && s ~ pr) printf "%s\tcatch-value\t%d\t%s\n", F, NR, s
-                opened = 0
-            }
             if (!is_comment) {
-                if (!ok && !prev_ok && (s ~ pv || s ~ pp)) printf "%s\tcatch-value\t%d\t%s\n", F, NR, s
-                opened = (s ~ pc && !ok && !prev_ok)
+                t = s; sub(/[ \t]+\/\/.*$/, "", t); sub(/[ \t]*\/\*.*\*\/$/, "", t); code = t
+                if (!ok && !prev_ok && (s ~ pv || s ~ pp || (depth == 1 && code ~ pr))) printf "%s\tcatch-value\t%d\t%s\n", F, NR, s
+                if (depth > 0) { depth += gsub(/\{/, "", t); depth -= gsub(/\}/, "", t); if (depth < 0) depth = 0 }
+                if (code ~ pc) depth = (ok || prev_ok) ? 0 : 1
             }
         } else if (!is_comment && !ok && !prev_ok) {
-            if ($0 ~ pd && s !~ ph) printf "%s\tcmdsub-devnull\t%d\t%s\n", F, NR, s
+            if ($0 ~ pd && (s !~ ph || s ~ pm)) printf "%s\tcmdsub-devnull\t%d\t%s\n", F, NR, s
             if ($0 ~ pt) printf "%s\ttrue-after-read\t%d\t%s\n", F, NR, s
             if ($0 ~ pz) printf "%s\tdefault-zero\t%d\t%s\n", F, NR, s
         }
@@ -101,10 +100,11 @@ scan() {
 
 die() { echo "check-swallowed-errors: $1, cannot evaluate" >&2; exit 2; }
 at() {
+    local entry
     : > "$3"
     [ -n "$2" ] || return 0
-    git cat-file -e "$1:$2" 2>/dev/null || return 0
-    git show "$1:$2" > "$3"
+    entry=$(git ls-tree --full-tree --name-only "$1" -- "$2") || return 1
+    [ -z "$entry" ] || git show "$1:$2" > "$3"
 }
 judge_range() {
     local top before status path old rows=scripts/lint/swallowed-errors-baseline.txt red=0
@@ -121,21 +121,30 @@ judge_range() {
                 printf '%s\t%s\n' "$old" "$path" >> "$WORK/moved" ;;
             A) old="" ;;
         esac
+        case "$old$path" in *[$'\t\n\\']*) die "a changed path holds a tab, a line break or a backslash" ;; esac
         case "$path" in */test-*.sh | */test-*.mjs | */testlib-*.sh | */testlib-*.mjs | *.test.mjs | */fixtures/* | */testdata/*) continue ;; *.sh | *.mjs) ;; *) continue ;; esac
+        : > "$WORK/left"
+        { [ -z "$old" ] || [ "$old" = "$path" ] || at HEAD "$old" "$WORK/left"; } || die "cannot read $old"
         { at "$before" "$old" "$WORK/was" && at HEAD "$path" "$WORK/is"; } || die "cannot read $path"
-        { scan "$path" < "$WORK/was" > "$WORK/was.hits" && scan "$path" < "$WORK/is" > "$WORK/is.hits"; } || die "scan of $path failed"
+        { scan "$path" < "$WORK/was" > "$WORK/was.hits" && scan "$path" < "$WORK/left" > "$WORK/left.hits" && scan "$path" < "$WORK/is" > "$WORK/is.hits"; } || die "scan of $path failed"
         awk -F'\t' '
-        FILENAME == ARGV[1] { was[$2]++; text[$2 "\t" $4] = 1; next }
-        { n[$2]++; if (!(($2 "\t" $4) in text)) fresh[$2] = fresh[$2] sprintf("%s:%s: %s: %s\n", $1, $3, $2, $4)
-          all[$2] = all[$2] sprintf("%s:%s: %s: %s\n", $1, $3, $2, $4) }
-        END { for (k in n) if (n[k] > was[k] + 0) printf "%s", (k in fresh ? fresh[k] : all[k]) }
-        ' "$WORK/was.hits" "$WORK/is.hits" >> "$WORK/out" || die "awk failed on $path"
+        FILENAME == ARGV[1] { was[$2 "\t" $4]++; next }
+        FILENAME == ARGV[2] { was[$2 "\t" $4]--; next }
+        was[$2 "\t" $4]-- <= 0 { printf "%s:%s: %s: %s\n", $1, $3, $2, $4 }
+        ' "$WORK/was.hits" "$WORK/left.hits" "$WORK/is.hits" >> "$WORK/out" || die "awk failed on $path"
     done < "$WORK/changed"
     { at "$before" "$rows" "$WORK/rows.was" && at HEAD "$rows" "$WORK/rows.is"; } || die "cannot read $rows"
     awk -F'\t' '
     FILENAME == ARGV[1] { from[$2] = $1; next }
     FILENAME == ARGV[2] { was[$1 "\t" $2] = $3 + 0; next }
-    { old = ($1 in from) ? from[$1] : $1; if ($3 + 0 > was[old "\t" $2] + 0) print }
+    { is[$1 "\t" $2] += $3; path[$1 "\t" $2] = $1; kind[$1 "\t" $2] = $2 }
+    END {
+        for (k in is) {
+            allowed = was[k] + 0
+            if (path[k] in from) { o = from[path[k]] "\t" kind[k]; allowed += was[o] - is[o] }
+            if (is[k] > allowed) printf "%s\t%d\n", k, is[k]
+        }
+    }
     ' "$WORK/moved" "$WORK/rows.was" "$WORK/rows.is" > "$WORK/grown" || die "awk failed on $rows"
     if [ -s "$WORK/out" ]; then
         LC_ALL=C sort "$WORK/out"

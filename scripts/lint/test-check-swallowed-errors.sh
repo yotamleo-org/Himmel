@@ -83,6 +83,12 @@ bash "$LINT" --root "$R" --baseline "$R/base.txt" --write-baseline >/dev/null 2>
 run
 if [ "$RC" -eq 0 ] && [ -s "$R/base.txt" ]; then pass "--write-baseline then re-run is clean"; else fail "write-baseline -> rc=$RC: $OUT"; fi
 
+newroot masked
+put scripts/hooks/g.sh '#!/usr/bin/env bash' 'local a="$(cat x 2>/dev/null)"; rc=$?' 'b="$(cat x 2>/dev/null || exit 1)"' \
+    '[ -z "$(cat x 2>/dev/null)" ] || return 1' 'local d; d="$(cat x 2>/dev/null)" || return 1'
+run
+if [ "$RC" -eq 1 ] && has "g.sh:2" && has "g.sh:3" && has "g.sh:4" && ! has "g.sh:5"; then pass "a result that local, a subshell or an emptiness test hides is refused"; else fail "masked -> rc=$RC: $OUT"; fi
+
 newroot handled
 put scripts/hooks/g.sh '#!/usr/bin/env bash' 'a="$(cat x 2>/dev/null)" || return 1' 'b="$(cat x 2>/dev/null)"; rc=$?' \
     'if ! c="$(cat x 2>/dev/null)"; then exit 1; fi' 'd="$(cat x 2>/dev/null)" || { echo no >&2; exit 2; }'
@@ -113,8 +119,8 @@ judged() {
     g checkout -q -f main && g branch -q -D t && g checkout -q -b t
 }
 g checkout -q -b t
-put scripts/t3/new.sh '#!/usr/bin/env bash' "dec=\"\$(printf '%s' \"\$out\" | jq -r '.hookSpecificOutput.permissionDecision // empty' 2>/dev/null || true)\""
-judged 1 "the swallowed line of an earlier miss is refused outside the four old folders" "scripts/t3/new.sh:2: true-after-read"
+put scripts/cleanup/retire-map-jobs.sh '#!/usr/bin/env bash' "flows=\"\$(jq -r '.flows[]?.name // empty' \"\$registry\" 2>/dev/null)\" || return 0"
+judged 1 "the swallowed line of an earlier miss is refused outside the four old folders" "scripts/cleanup/retire-map-jobs.sh:2: cmdsub-devnull"
 put scripts/t3/old.sh '#!/usr/bin/env bash' 'echo zero' "$L_ZERO" 'echo one' 'echo two' 'echo three' 'echo four'
 judged 0 "a finding that was there before does not count"
 g mv scripts/t3/old.sh scripts/t3/moved.sh
@@ -125,6 +131,22 @@ put scripts/x/one.mjs 'try { a = read(); } catch (e) { return []; }'
 judged 1 "mjs: a catch that answers an empty list" "scripts/x/one.mjs:1: catch-value"
 put scripts/x/two.mjs 'try { a = read(); }' 'catch {' '  return 0;' '}'
 judged 1 "mjs: the same over several lines" "scripts/x/two.mjs:3: catch-value"
+put scripts/t3/old.sh '#!/usr/bin/env bash' 'n=$(wc -l x || echo 0)' 'echo one' 'echo two' 'echo three' 'echo four'
+judged 1 "a new finding in the place of an old one is refused" "old.sh:2: default-zero"
+put scripts/x/log.mjs 'try { a = read(); } catch (e) {' '  if (e.code) { note(e); }' '  console.error(e);' '  return [];' '}'
+judged 1 "mjs: a catch that says it and still answers an empty list" "scripts/x/log.mjs:4: catch-value"
+put scripts/x/after.mjs 'try { a = read(); } catch (e) {' '  if (e.code !== 1) {' '    throw e;' '  }' '  a = null;' '}' 'return [];'
+judged 0 "mjs: a value after the catch has ended is clean"
+put scripts/t3/copy.sh '#!/usr/bin/env bash' "$L_ZERO" 'echo one' 'echo two' 'echo three' 'echo four'
+put scripts/t3/old.sh '#!/usr/bin/env bash' "$L_ZERO" 'echo one' 'echo two' 'echo three' 'echo four' 'echo five'
+judged 1 "a copy does not inherit the findings of a file that keeps them" "copy.sh:2: default-zero"
+put scripts/t3/copy.sh '#!/usr/bin/env bash' "$L_ZERO" 'echo one' 'echo two' 'echo three' 'echo four'
+put scripts/t3/old.sh '#!/usr/bin/env bash' 'exec bash scripts/t3/copy.sh'
+judged 0 "a file that moved and left a starter behind brings its findings along"
+put scripts/x/note.mjs 'try { a = read(); } catch { // no list yet' '  return []; // empty' '}'
+judged 1 "mjs: comments at the end of the lines hide nothing" "scripts/x/note.mjs:2: catch-value"
+put "scripts/x/a\\b.sh" '#!/usr/bin/env bash' 'echo one'
+judged 2 "a path with a backslash cannot be judged" "a tab, a line break or a backslash"
 put scripts/x/three.mjs "const t = await r.text().catch(() => '');"
 judged 1 "mjs: a promise that answers an empty text" "scripts/x/three.mjs:1: catch-value"
 put scripts/x/fine.mjs 'try { a = read(); } catch { return null; }' 'try { rm(a); } catch {}' 'try { a(); } catch (e) { throw e; }' \
@@ -136,6 +158,8 @@ printf 'scripts/hooks/h.sh\tdefault-zero\t2\n' > "$R/scripts/lint/swallowed-erro
 judged 1 "a higher count in the baseline is refused" "the baseline grew"
 printf 'scripts/hooks/h.sh\tdefault-zero\t1\nscripts/x/n.sh\tdefault-zero\t1\n' > "$R/scripts/lint/swallowed-errors-baseline.txt"
 judged 1 "a new row in the baseline is refused" "scripts/x/n.sh"
+printf 'scripts/hooks/h.sh\tdefault-zero\t1\nscripts/hooks/h.sh\tdefault-zero\t1\n' > "$R/scripts/lint/swallowed-errors-baseline.txt"
+judged 1 "a row written twice in the baseline is refused" "the baseline grew"
 : > "$R/scripts/lint/swallowed-errors-baseline.txt"
 judged 0 "a smaller baseline is fine"
 OUT="$(cd "$R" && bash "$LINT" --range no-such-base 2>&1)"; RC=$?

@@ -42,7 +42,7 @@ scripts/cr/install-cr-gate.sh	true-after-read	3
 scripts/cr/known-findings.sh	cmdsub-devnull	3
 scripts/cr/ledger-append.sh	cmdsub-devnull	5
 scripts/cr/ledger-append.sh	true-after-read	2
-scripts/cr/live-gate-e2e.sh	cmdsub-devnull	2
+scripts/cr/live-gate-e2e.sh	cmdsub-devnull	4
 scripts/cr/orphan-check.sh	cmdsub-devnull	2
 scripts/cr/orphan-check.sh	true-after-read	1
 scripts/cr/panel-first-pass.sh	cmdsub-devnull	5
@@ -50,7 +50,7 @@ scripts/cr/panel-first-pass.sh	true-after-read	1
 scripts/cr/pr-check-context.sh	cmdsub-devnull	8
 scripts/cr/residue-scan.sh	cmdsub-devnull	1
 scripts/cr/residue-scan.sh	true-after-read	1
-scripts/cr/review-round.sh	cmdsub-devnull	39
+scripts/cr/review-round.sh	cmdsub-devnull	44
 scripts/cr/review-round.sh	true-after-read	3
 scripts/cr/write-verdicts.sh	cmdsub-devnull	3
 scripts/cr/write-verdicts.sh	true-after-read	1
@@ -84,7 +84,7 @@ scripts/handover/chief-kit/ready-check.sh	cmdsub-devnull	13
 scripts/handover/chief-kit/ready-check.sh	true-after-read	2
 scripts/handover/chief-kit/ready-go.sh	cmdsub-devnull	1
 scripts/handover/chief-kit/relay-batch.sh	cmdsub-devnull	3
-scripts/handover/chief-kit/shepherd.sh	cmdsub-devnull	8
+scripts/handover/chief-kit/shepherd.sh	cmdsub-devnull	9
 scripts/handover/chief-kit/tick.sh	cmdsub-devnull	61
 scripts/handover/chief-kit/tick.sh	true-after-read	2
 scripts/handover/chief-kit/vault-status.sh	cmdsub-devnull	6
