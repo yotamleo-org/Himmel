@@ -43,6 +43,6 @@ go_check_answers() {
     elif [ "$good" -lt "$all" ]; then
         emit WARN "$id" "Go answers: $good of $all checks before a shell command; these run as slower scripts because their files changed after the program was built: ${behind#, }" "$fix"
     else
-        emit OK "$id" "Go answers: $good of $all checks before a shell command, in each session that has a record of its start"
+        emit OK "$id" "Go answers: $good of $all checks before a shell command, going by the files of this checkout"
     fi
 }
