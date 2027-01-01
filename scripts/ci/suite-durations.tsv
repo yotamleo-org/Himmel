@@ -1500,7 +1500,6 @@ scripts/t3/test-launch-preflight.sh	12
 scripts/t3/test-profile-launch-sweep.sh	10
 scripts/t3/test-thread-context-table.sh	12
 scripts/telegram/test-sender-routes.sh	18
-scripts/telemetry/test-telemetry-db.sh	185
 scripts/test-adopt-adopted-cmds.sh	236
 scripts/test-adopt-native-gates.sh	240
 scripts/test-adopt-qmd-jira.sh	62
