@@ -24,6 +24,9 @@ fi
 
 unset GREP_OPTIONS || { echo "block-destructive-commands: GREP_OPTIONS cannot be cleared - failing closed" >&2; exit 2; }
 
+case "${BASH_SOURCE[0]}" in */*) hook_dir=${BASH_SOURCE[0]%/*} ;; *) hook_dir=. ;; esac
+if ! { [ -r "$hook_dir/lib/hook-jq.sh" ] && . "$hook_dir/lib/hook-jq.sh"; } 2>/dev/null; then echo "block-destructive-commands.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
+
 if ! command -v jq >/dev/null 2>&1; then
     echo "block-destructive-commands: jq not on PATH - refusing to evaluate; install jq" >&2
     exit 2

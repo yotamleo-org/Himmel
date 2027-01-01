@@ -3277,14 +3277,31 @@ for _shim in himmelctl himmelctl.js himmel; do
   remove_command_shim "$_ix_shims" "$_shim" himmelctl
 done
 qmd_boot_unit_is_ours() {
-  local _line _re='^ExecStart=/usr/bin/env bash "/([^"\\%]|%%)+/ensure-qmd-daemon\.sh"$'  # t13b-ok: a match pattern only, starts nothing
+  local _line _form _var _env="" _one _re='^ExecStart=/usr/bin/env bash "/([^"\\%]|%%)+/ensure-qmd-daemon\.sh"$'  # t13b-ok: a match pattern only, starts nothing
   [ -f "$1" ] && [ ! -L "$1" ] || return 1
-  _line=$(LC_ALL=C sed -n '10p' "$1" 2>/dev/null) || return 1
+  _line=$(LC_ALL=C grep -m1 '^ExecStart=' "$1" 2>/dev/null) || return 1
   [[ "$_line" =~ $_re ]] || return 1
-  printf '%s\n' '[Unit]' 'Description=Himmel qmd search server (starts before the chief and workers)' \
-    'Before=himmel-recover.service' '' '[Service]' 'Type=oneshot' 'RemainAfterExit=yes' 'TimeoutStartSec=120' \
-    'Environment=PATH=%h/.bun/bin:/usr/local/bin:/usr/bin:/bin' "$_line" '' '[Install]' 'WantedBy=default.target' \
-    | cmp -s - "$1"
+  for _var in QMD_MCP_URL QMD_HTTP_TOKEN_FILE QMD_HTTP_AUTH_FILE QMD_WAIT_TRIES QMD_DAEMON_OFF_FLAG; do  # t13b-ok: names of settings only, starts nothing
+    _one=$(LC_ALL=C grep -E "^Environment=\"$_var=([^\"\\]|\\\\.)*\"\$" "$1" 2>/dev/null | head -n 1)
+    [ -z "$_one" ] || _env="$_env$_one"$'\n'
+  done
+  for _form in supervised oneshot; do
+    {
+      printf '%s\n' '[Unit]' 'Description=Himmel qmd search server (starts before the chief and workers)' 'Before=himmel-recover.service'
+      if [ "$_form" = supervised ]; then
+        printf '%s\n' 'ConditionEnvironment=!QMD_DAEMON_DISABLED=1' \
+          'StartLimitIntervalSec=300' 'StartLimitBurst=5' '' '[Service]' 'Type=forking' 'PIDFile=%t/qmd-daemon.pid' \
+          'Restart=on-failure' 'RestartSec=5' 'TimeoutStartSec=120' 'Environment=QMD_UNIT_PIDFILE=%t/qmd-daemon.pid'  # t13b-ok: text to compare a unit file with, starts nothing
+      else
+        printf '%s\n' '' '[Service]' 'Type=oneshot' 'RemainAfterExit=yes' 'TimeoutStartSec=120'
+      fi
+      printf '%s\n' 'Environment=PATH=%h/.bun/bin:/usr/local/bin:/usr/bin:/bin'
+      printf '%s' "$_env"
+      [ "$_form" = oneshot ] || printf '%s\n' "ExecCondition=/bin/sh -c 'test ! -e \"\$\${QMD_DAEMON_OFF_FLAG:-\$\$HOME/.himmel/state/qmd-daemon.off}\"'"  # t13b-ok: text to compare a unit file with, starts nothing
+      printf '%s\n' "$_line" '' '[Install]' 'WantedBy=default.target'
+    } | cmp -s - "$1" && return 0
+  done
+  return 1
 }
 qmd_boot_link_is_ours() {
   [ -L "$1" ] || return 1
