@@ -12,12 +12,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {side: after, suite: scripts/eval/review-panel/test-review-panel.sh, name: test-review-panel}
-          - {side: after, suite: scripts/eval/review-panel/test-review-panel-c.sh, name: test-review-panel-c}
-          - {side: after, suite: scripts/eval/review-panel/test-review-panel-d.sh, name: test-review-panel-d}
-          - {side: after, suite: scripts/ci/test-suite-tiers.sh, name: test-suite-tiers}
-          - {side: after, suite: scripts/ci/test-ledger-drift.sh, name: test-ledger-drift}
-          - {side: after, suite: scripts/testing/test-check-added-unwired.sh, name: test-check-added-unwired}
+          - {side: after, suite: scripts/guardrails/test-checks-list.sh, name: test-checks-list}
+          - {side: after, suite: scripts/evidence/test-e2e-attest.sh, name: test-e2e-attest}
+          - {side: after, suite: scripts/docs/test-checks-pages.sh, name: test-checks-pages}
+          - {side: after, suite: scripts/ci/test-ci-image.sh, name: test-ci-image}
+          - {side: after, suite: scripts/handover/chief-kit/test-ready-check-25e.sh, name: test-ready-check-25e}
+          - {side: after, suite: scripts/config-ui/tests/status-flow-list.test.ts, name: status-flow-list.test}
+          - {side: after, suite: scripts/config-ui/tests/status-workflow.test.ts, name: status-workflow.test}
     runs-on: ubuntu-24.04
     container:
       image: ${{ format('ghcr.io/{0}/himmel-ci@sha256:9afdaacda9c8c72b0f422a10a19fe1be4954ec0fcb8d007c01783fc56f082d43', github.repository_owner) }}
