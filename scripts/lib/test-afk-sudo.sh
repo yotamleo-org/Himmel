@@ -2656,7 +2656,7 @@ printf 'TELEGRAM_BOT_TOKEN=%s\n' "$NTOK" > "$FRESH/notice-bot.env"
 out=$(inst install_notice_env "$LIB" "$FRESH/notice-bot.env" 2>&1)
 assert_contains "an existing notice-bot.env is never rewritten" "TELEGRAM_BOT_TOKEN=$NTOK" "$(cat "$FRESH/notice-bot.env")"
 OLD="$tmp/old-etc"; mkdir -p "$OLD"
-printf '{"helper_update": {"enabled": true, "checkout": "/c", "lint_sha256": "old"}}\n' > "$OLD/pin.json"
+python3 -I -c 'import json, sys; c = json.load(open(sys.argv[1])); c["helper_update"].update(enabled=True, checkout="/c", lint_sha256="old"); print(json.dumps(c))' "$LIB/afk-sudo.json.template" > "$OLD/pin.json"
 out=$(AFK_OWNER_UID=$(id -u) inst install_config "$LIB" "$OLD/pin.json" 2>&1)
 assert_eq "RED $KP-13263: an install takes the stored brief-lint pin out and keeps its neighbours" "True /c False" \
     "$(python3 -I -c 'import json, sys; h = json.load(open(sys.argv[1]))["helper_update"]; print(h["enabled"], h["checkout"], "lint_sha256" in h)' "$OLD/pin.json" 2>&1)"
