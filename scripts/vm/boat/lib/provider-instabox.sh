@@ -61,9 +61,9 @@ instabox_runs() {
     now
     last=$((NOW + 30))
     until answer=$(INSTA_CLI_SECS=300 instabox_cli wait "$INSTA_ID" --json </dev/null); do
+        now
         [ "$NOW" -lt "$last" ] || return 1
         pause 1
-        now
     done
     jq -es --arg name "$1" --arg id "$INSTA_ID" 'length == 1 and (.[0] | .id == $id and .name == $name and .state == "running")' <<<"$answer" >/dev/null 2>&1
 }
@@ -73,12 +73,12 @@ instabox_stop() {
     now
     last=$((NOW + 120))
     until answer=$(INSTA_CLI_SECS=60 instabox_cli rm "$INSTA_ID" --yes --json </dev/null); do
+        now
         if [ "$NOW" -ge "$last" ] || ! jq -e '.error.code == "operation_conflict"' <<<"$answer" >/dev/null 2>&1; then
             log "cannot delete $INSTA_ID; server expiry still applies"
             return
         fi
         pause 2
-        now
     done
 }
 
