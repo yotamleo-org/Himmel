@@ -1195,7 +1195,8 @@ pr_fetch_git() {
     [ "$limit" -le 25 ] || limit=25
     pr_fetch_why="timed out, the run's ${limit} s for fetches are used up"
     log=$(mktemp -t ready-check-fetch.XXXXXX 2>/dev/null) || log=/dev/null  # swallow-ok: no file loses git's words only, the exit code still decides
-    pr_t=$((limit - pr_fetch_spent))
+    pr_t=$limit
+    [ "$pr_fetch_spent" -eq 0 ] || pr_t=$((limit - pr_fetch_spent - (SECONDS - start)))
     while [ "$pr_t" -gt 0 ]; do
         at=$SECONDS; rc=0; pr_mb_git fetch "$@" >"$log" 2>&1 || rc=$?
         [ "$rc" -ne 0 ] || { pr_fetch_why=""; break; }
