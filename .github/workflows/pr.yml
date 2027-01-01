@@ -320,6 +320,7 @@ jobs:
           if grep -qzE '^(packaging/aur/|scripts/release/build-tarball\.sh$|\.github/workflows/pr\.yml$)' "$RUNNER_TEMP/changed-z"; then echo arch=true >> "$GITHUB_OUTPUT"; fi
           rc=0; bash scripts/ci/check-phase-program.sh needed HEAD^1 || rc=$?
           if [ "$rc" = 1 ] && [ "${GITHUB_BASE_REF:-main}" != main ]; then rc=0; fi
+          [ "${GITHUB_BASE_REF:-main}" = main ] || bash scripts/ci/check-phase-program.sh same HEAD^2
           case "$rc" in 0) echo program=true >> "$GITHUB_OUTPUT" ;; 1) ;; *) exit "$rc" ;; esac
           git -c core.quotePath=false diff --name-only --no-renames HEAD^1 HEAD > "$RUNNER_TEMP/changed"
           PICK_BASE=HEAD^1 bash scripts/ci/pick-tests.sh < "$RUNNER_TEMP/changed" | tee /dev/stderr | cut -f1 > "$RUNNER_TEMP/picked"

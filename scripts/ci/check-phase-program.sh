@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # scripts/ci/check-phase-program.sh - the digests in the pin file come from the commit the repository names, and that commit is on main.
-# Usage: check-phase-program.sh needed <base> (exit 0 when the change touches them, 1 when not) | build <base>. Platform guard: POSIX bash 3.2+, git, go for build.
+# Usage: check-phase-program.sh needed <base> (exit 0 when the change touches them, 1 when not) | build <base> | same <branch head> (exit 0 when the merged files name what that head names). Platform guard: POSIX bash 3.2+, git, go for build.
 set -uo pipefail
 
-usage() { echo "usage: check-phase-program.sh needed|build <base>" >&2; exit 2; }
+usage() { echo "usage: check-phase-program.sh needed|build|same <commit>" >&2; exit 2; }
 die() { echo "phase program check: $*" >&2; exit 1; }
 [ $# -eq 2 ] || usage
 root=$(cd "$(dirname "$0")/../.." && pwd) && cd "$root" || exit 2
@@ -18,6 +18,9 @@ case "$1" in
         [ "$before" = "$now" ] || exit 0
         git diff --quiet "$base" HEAD -- "$named" scripts/himmel/build-phase-program.sh scripts/ci/check-phase-program.sh
         case $? in 0) exit 1 ;; 1) exit 0 ;; *) exit 2 ;; esac ;;
+    same)
+        git diff --quiet "$base" HEAD -- "$pin" "$named"
+        case $? in 0) ;; 1) die "the target branch changes $pin or $named; join it into this branch first" ;; *) exit 2 ;; esac ;;
     build)
         commit=$(cat "$named") || die "cannot read $named"
         case "$commit" in *[!0-9a-f]*) die "$named does not hold one full commit" ;; esac

@@ -98,6 +98,16 @@ echo "$base" > "$NAMED"
 commit name >/dev/null
 ask needed
 check "the named commit changed: a build is needed" "$rc" "0"
+head=$(git -C "$P" rev-parse HEAD)
+ask_same() { out=$(bash "$P/scripts/ci/check-phase-program.sh" same "$head" 2>&1); rc=$?; }
+echo more > "$P/scripts/lib/more.sh"
+commit more >/dev/null
+ask_same
+check "the merge leaves the branch's program as it is: fine" "$rc" "0"
+pin "export PHASE_PIN_PROGRAM=$zeros"
+commit corrected >/dev/null
+ask_same
+check "the target branch corrects the branch's digest: red, the branch itself still has the wrong one" "$rc" "1"
 check "no build folder is left behind" "$(git -C "$P" worktree list | wc -l | tr -d ' ')" "1"
 
 [ "$fails" = 0 ] || { echo "$fails failed"; exit 1; }

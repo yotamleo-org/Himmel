@@ -143,7 +143,9 @@ mkdir -p "$fx/step/scripts/ci"
 awk '/^      - name: Choose the tests of the changed files$/ { on = 1; next } on && /^(      - |  [a-z])/ { exit } on && body { print } on && /^        run: \|$/ { body = 1 }' "$wf" | sed 's/^          //' > "$fx/pick-step"
 echo cat > "$fx/step/scripts/ci/pick-tests.sh"
 echo : > "$fx/step/scripts/ci/pick-parts.sh"
-echo 'exit 1' > "$fx/step/scripts/ci/check-phase-program.sh"
+cat > "$fx/step/scripts/ci/check-phase-program.sh" <<'STUB'
+[ "$1" = same ]
+STUB
 commit() { git -c user.name=t -c user.email=t@example.invalid -c core.hooksPath=/dev/null commit -q "$@"; }
 arch() {
     (
@@ -160,6 +162,9 @@ for path in docs/packaging/aur/note.md scripts/release/build-tarball.sh.md; do
     got=$(arch "$path"); is "a change to $path does not" ''
 done
 got=$(arch docs/a.md staging); is "a pull request to another branch than main starts the program job" 'program=true'
+echo 'exit 1' > "$fx/step/scripts/ci/check-phase-program.sh"
+got=$(arch docs/a.md); is "a pull request to main is not asked whether its branch names the same program" ''
+got=$(arch docs/a.md staging); is "another branch that names another program than the pull request stops the pick" error
 echo 'exit 0' > "$fx/step/scripts/ci/check-phase-program.sh"
 got=$(arch docs/a.md); is "a change to the program's digests starts the program job" 'program=true'
 echo 'exit 2' > "$fx/step/scripts/ci/check-phase-program.sh"
