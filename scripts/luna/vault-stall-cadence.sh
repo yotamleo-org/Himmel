@@ -462,7 +462,8 @@ stuck_paths() {
         head_unborn "$vault" || { rm -rf "$work"; return 1; }
         born=0
     fi
-    since="$(LC_ALL=C awk '$1 ~ /^[0-9]+$/ && (!m || $1 + 0 < m) { m = $1 + 0 } END { if (m) printf "%d", m }' "$work/seen")" || { rm -rf "$work"; return 1; }
+    # shellcheck disable=SC2016  # awk expands its own field references
+    since="$(env LC_ALL=C awk '$1 ~ /^[0-9]+$/ && (!m || $1 + 0 < m) { m = $1 + 0 } END { if (m) printf "%d", m }' "$work/seen")" || { rm -rf "$work"; return 1; }
     if [ -n "$since" ] && [ "$born" -eq 1 ] && [ -s "$work/staged" ]; then
         git -C "$vault" log --no-show-signature --format='%ct %H' >"$work/all" 2>/dev/null || { rm -rf "$work"; return 1; }
         LC_ALL=C awk -v s="$since" '$1 + 0 >= s + 0 { print $2 }' "$work/all" >"$work/revs" || { rm -rf "$work"; return 1; }
@@ -474,7 +475,8 @@ stuck_paths() {
     if [ -f "$STATE_DIR/remediated.tsv" ]; then
         rep="$(awk -F'\t' -v v="$vault" -v now="$now" '$3 == v && $1 + 0 <= now && $1 + 0 > m { m = $1 + 0 } END { printf "%d", m }' "$STATE_DIR/remediated.tsv" 2>/dev/null)" || { rm -rf "$work"; return 1; }
     fi
-    summary="$(LC_ALL=C awk -v now="$now" -v thr="$thr" -v rep="$rep" -v out="$work/new" '
+    # shellcheck disable=SC2016  # awk expands its own field references
+    summary="$(env LC_ALL=C awk -v now="$now" -v thr="$thr" -v rep="$rep" -v out="$work/new" '
         kind == "log" {
             if (sub(/^\//, "")) { ct = $0 + 0; head = 1; next }
             if (head) { sub(/^\001/, ""); head = 0 }
@@ -498,7 +500,7 @@ stuck_paths() {
     if [ "$dry" -eq 0 ]; then
         if [ ! -s "$work/new" ]; then
             rm -f "$file" || rc=1
-        elif ! { (umask 077 && LC_ALL=C tr '\001\n' '\n\0' <"$work/new" >"$file.tmp") && mv -f "$file.tmp" "$file"; }; then
+        elif ! { (umask 077 && env LC_ALL=C tr '\001\n' '\n\0' <"$work/new" >"$file.tmp") && mv -f "$file.tmp" "$file"; }; then
             echo "vault-stall: cannot write $file"
             rc=1
         fi
