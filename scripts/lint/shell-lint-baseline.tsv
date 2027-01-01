@@ -534,7 +534,7 @@ scripts/lib/test-fixture-trap-clean.sh	errexit	1
 scripts/lib/test-fixture-trap-clean.sh	gnu-flag	4	The fixture proof checks that the Linux holder has no child and stops after readiness is removed. Its procfs observations run only on Linux at scripts/lib/test-fixture-trap-clean.sh:73.
 scripts/lib/test-forge-contract.sh	mktemp	1
 scripts/lib/test-forge.sh	mktemp	1
-scripts/lib/test-go-gate.sh	gnu-flag	1	The live caller cases run only on Linux with readable process data and setsid, checked in the line itself at scripts/lib/test-go-gate.sh:1554.
+scripts/lib/test-go-gate.sh	gnu-flag	1	The live caller cases run only on Linux with readable process data and setsid, checked in the line itself at scripts/lib/test-go-gate.sh:1566.
 scripts/lib/test-handover-path.sh	gnu-flag	2	T10f compares the Bash path walk with GNU realpath. The suite probes realpath -m at scripts/lib/test-handover-path.sh:490 and skips the comparison if unsupported.
 scripts/lib/test-handover-path.sh	mktemp	1
 scripts/lib/test-interaction-call.sh	gnu-flag	2	The FIFO holder check enumerates Linux process file descriptors. It returns zero without scanning when procfs is absent at scripts/lib/test-interaction-call.sh:521.
@@ -574,7 +574,7 @@ scripts/lib/test-wire-pretooluse-hooks.sh	mktemp	1
 scripts/lib/test-wire-statusline.sh	errexit	1
 scripts/lib/test-wire-statusline.sh	mktemp	1
 scripts/lib/test-worktree-inuse.sh	shellcheck	1
-scripts/lib/ticket-status.sh	gnu-flag	4	Live-session ownership checks enumerate Linux processes. Without procfs, session preload leaves the cache unset at scripts/lib/ticket-status.sh:454 and the absence check refuses to certify a free document at :471.
+scripts/lib/ticket-status.sh	gnu-flag	4	Live-session ownership checks enumerate Linux processes. Without procfs, session preload leaves the cache unset at scripts/lib/ticket-status.sh:463 and the absence check refuses to certify a free document at :480.
 scripts/lib/unwire-handover-dir.sh	errexit	1
 scripts/lib/unwire-himmel-repo.sh	errexit	1
 scripts/lib/unwire-hud-config.sh	errexit	1
