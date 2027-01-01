@@ -42,11 +42,13 @@ open="$(git -C "$P" status --porcelain -- .claude/skills .agents/skills)"
 if [ -z "$open" ]; then ok "the install commit holds the skills"; else bad "not committed: $open"; fi
 
 printf 'an older text\n<!-- placed by the Himmel install; a new install replaces this file -->\n' > "$P/.claude/skills/lead/SKILL.md"
+cp "$P/.claude/skills/lead/SKILL.md" "$X/older"
 install_it
-same "$OURS/lead/SKILL.md" "$P/.claude/skills/lead/SKILL.md" "a new install brings an older skill of ours up to date"
+same "$OURS/lead/SKILL.md" "$P/.claude/skills/lead/SKILL.md" "a new install replaces a changed skill of ours"
 
 ( cd "$P" && env HOME="$X/home" HIMMEL_UNINSTALL_REAL_HOME=1 bash "$R/scripts/uninstall.sh" --yes --skip-tasks </dev/null ) > "$X/un.out" 2>&1 || bad "uninstall: $(tail -n 4 "$X/un.out")"
 left="$(cd "$P" && find . -path ./.git -prune -o -name SKILL.md -print | sort | tr '\n' ' ')"
-if [ "$left" = "./.agents/skills/judge/SKILL.md " ]; then ok "the uninstall leaves only the user's own skill"; else bad "left after the uninstall: $left"; fi
+if [ "$left" = "./.agents/skills/judge/SKILL.md ./.claude/skills/lead/SKILL.md " ]; then ok "the uninstall leaves only the user's own skill and the text somebody else had written"; else bad "left after the uninstall: $left"; fi
+same "$X/older" "$P/.claude/skills/lead/SKILL.md" "the uninstall gives back the text that the install had replaced"
 same "$X/mine" "$P/.agents/skills/judge/SKILL.md" "the user's own skill is unchanged after the uninstall"
 exit "$BAD"
