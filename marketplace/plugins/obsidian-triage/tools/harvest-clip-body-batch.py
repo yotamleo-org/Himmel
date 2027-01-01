@@ -2389,23 +2389,19 @@ def _replace_keeping(clip: Path, expect: bytes, new_text: str, keep: Path) -> Pa
         _atomic_write(staged, new_text)
         os.chmod(staged, stat.S_IMODE(clip.stat().st_mode))
         os.replace(clip, aside)
-    except BaseException:
-        if aside is not None and clip.exists():
-            aside.unlink(missing_ok=True)
-        staged.unlink(missing_ok=True)
-        raise
-    try:
         taken = aside.read_bytes()
         os.link(staged if taken == expect else aside, clip)
-    except FileExistsError:
-        raise ClipKept(f"the note was saved while it was written; the earlier text is kept in {_put_by(aside, keep)}")
-    except BaseException:
-        try:
-            os.link(aside, clip)
-            if clip.samefile(aside):
-                aside.unlink()
-        except OSError:
-            print(f"the note is kept in {aside}", file=sys.stderr)
+    except BaseException as e:
+        moved = aside is not None and aside.stat().st_size > 0
+        if moved and isinstance(e, FileExistsError):
+            raise ClipKept(f"the note was saved while it was written; the earlier text is kept in {_put_by(aside, keep)}")
+        if moved:
+            try:
+                os.link(aside, clip)
+            except OSError:
+                print(f"the note is kept in {aside}", file=sys.stderr)
+        if aside is not None and clip.exists() and (not moved or clip.samefile(aside)):
+            aside.unlink()
         raise
     finally:
         staged.unlink(missing_ok=True)
@@ -2434,7 +2430,8 @@ def run_strip_render_data(folder: Path, apply: bool, limit: int = 0) -> int:
             print(f"FAIL {rel} -- failed (read): {e}", file=sys.stderr)
             failed += 1
             continue
-        _fm, _fm_raw, body, fm_present = parse_frontmatter(text.replace("\r\n", "\n"))
+        plain = text.replace("\r\n", "\n")
+        _fm, _fm_raw, body, fm_present = parse_frontmatter(plain)
         span = fetched_span(body, (_fm.get("source") or "").strip().strip('"')) if fm_present else None
         if span is None:
             continue
@@ -2443,8 +2440,9 @@ def run_strip_render_data(folder: Path, apply: bool, limit: int = 0) -> int:
         if kept == fetched:
             continue
         why = span[2]
-        if not why and "\r" in text:
-            why = "CRLF line ends"
+        crlf = text == plain.replace("\n", "\r\n")
+        if not why and "\r" in text and not crlf:
+            why = "mixed line ends"
         if not why and not kept.strip():
             why = "nothing but rendering data, fetch it again"
         if not why and strip_render_data(kept) != kept:
@@ -2460,10 +2458,12 @@ def run_strip_render_data(folder: Path, apply: bool, limit: int = 0) -> int:
         if not apply:
             print(f"DATA {rel} -- {note} [dry-run]")
             continue
-        at = len(text) - len(body) + span[0]
-        new_text = text[:at] + kept + text[at + len(fetched):]
+        at = len(plain) - len(body) + span[0]
+        new_text = plain[:at] + kept + plain[at + len(fetched):]
+        if crlf:
+            new_text = new_text.replace("\n", "\r\n")
         try:
-            with clip_queue.tracked(clip, enqueue_only=True), _clip_lock(clip, text):
+            with clip_queue.tracked(clip, enqueue_only=True), _clip_lock(clip, plain):
                 if run_dir is None:
                     root = _clip_backup_root()
                     root.mkdir(parents=True, exist_ok=True)
@@ -2516,10 +2516,22 @@ def run_restore_render_data(run_dir: Path, vault: Path, dry_run: bool = False) -
         print(f"harvest-clip-body-batch --restore: that run repaired {manifest.get('folder')}, not {clippings}; nothing written", file=sys.stderr)
         return 2
 
-    def settled(note):
-        """"done" is absent from a note only while its file may be missing."""
-        note["done"] = True
-        _atomic_write(run_dir / "manifest.json", json.dumps(manifest, indent=1))
+    warned = False
+
+    def mark(note, done):
+        """"done" is absent from a note only while its file may be missing. A
+        folder that takes no mark does not stop the notes from going back."""
+        nonlocal warned
+        if done:
+            note["done"] = True
+        else:
+            note.pop("done", None)
+        try:
+            _atomic_write(run_dir / "manifest.json", json.dumps(manifest, indent=1))
+        except OSError as e:
+            if not warned:
+                print(f"NOTE {run_dir} cannot be written ({e}); the notes go back, the run keeps no mark of it", file=sys.stderr)
+            warned = True
 
     for note in manifest["notes"]:
         clip = clippings / note["path"]
@@ -2545,14 +2557,14 @@ def run_restore_render_data(run_dir: Path, vault: Path, dry_run: bool = False) -
                     os.link(staged, clip)
                 finally:
                     staged.unlink(missing_ok=True)
-                settled(note)
+                mark(note, True)
                 restored += 1
                 print(f"BACK {note['path']} (it was missing)")
                 continue
             current = clip.read_bytes()
             if current == original:
                 if not dry_run:
-                    settled(note)
+                    mark(note, True)
                 continue
             if _sha(current) != note["after"] or _sha(original) != note["before"]:
                 print(f"SKIP {note['path']} -- changed since that run; left untouched")
@@ -2561,17 +2573,16 @@ def run_restore_render_data(run_dir: Path, vault: Path, dry_run: bool = False) -
             if dry_run:
                 print(f"WOULD BACK {note['path']}")
                 continue
-            with clip_queue.tracked(clip, enqueue_only=True), _clip_lock(clip, current.decode("utf-8")):
-                note.pop("done", None)
-                _atomic_write(run_dir / "manifest.json", json.dumps(manifest, indent=1))
+            with clip_queue.tracked(clip, enqueue_only=True), _clip_lock(clip, current.decode("utf-8").replace("\r\n", "\n")):
+                mark(note, False)
                 held = _replace_keeping(clip, current, original.decode("utf-8"),
                                         run_dir / "replaced-by-restore" / f"{note['path']}.{time.time_ns()}")
-                settled(note)
+                mark(note, True)
                 if held.parent == clip.parent:
                     print(f"NOTE {note['path']} -- the replaced file stays beside the note as {held.name}")
         except (ClipChanged, ClipKept, TimeoutError, OSError) as e:
             if not dry_run and clip.exists():
-                settled(note)
+                mark(note, True)
             print(f"FAIL {note['path']} -- {e}", file=sys.stderr)
             left += 1
             continue
