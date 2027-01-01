@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Tests for scripts/lib/set-env-var.sh: a value is stored as given, and one with a line break is refused.
+# Promise: a saved setting keeps its backslashes, and a value with a line break is refused instead of written in pieces.
 set -uo pipefail
 
 LIB="$(cd "$(dirname "$0")" && pwd)"

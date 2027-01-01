@@ -298,7 +298,7 @@ elif [ "$BIN_OWNER" = "dpkg" ]; then
     echo "upgrade-rtk: download of $DEB_ASSET ($TARGET_TAG) failed -- $RTK_BIN_PATH was never touched." >&2
     exit 2
   fi
-  EXPECTED_SUM="$(awk -v f="$DEB_ASSET" '$2==f{print $1; exit}' "$CHECKSUMS_FILE" 2>/dev/null)"
+  EXPECTED_SUM="$(awk -v f="$DEB_ASSET" '$2==f{print $1; exit}' "$CHECKSUMS_FILE")"
   ACTUAL_SUM="$(sha256sum "$DEB" 2>/dev/null | awk '{print $1}')"
   if [ -z "$EXPECTED_SUM" ] || [ "$ACTUAL_SUM" != "$EXPECTED_SUM" ]; then
     echo "upgrade-rtk: $DEB_ASSET does not match checksums.txt ($TARGET_TAG) -- expected ${EXPECTED_SUM:-<no entry>}, got ${ACTUAL_SUM:-<none>}. Refusing to install; $RTK_BIN_PATH was never touched." >&2
