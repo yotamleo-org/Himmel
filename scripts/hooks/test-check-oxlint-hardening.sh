@@ -191,7 +191,7 @@ assert_says "finding → names offending file" "scripts/lanes/input.mjs" "$STUB_
 for mode in tool2 tool1 banner0 no_diagnostics_key zero_files missing_file_count truncated error_plus_empty; do
     TOOL=$(make_fixture) || exit 1; track_cleanup "$TOOL"
     run_stub_case "$TOOL" "$mode"
-    assert_eq "$mode tool failure → gate blocks" "1" "$STUB_RC"
+    assert_eq "$mode tool failure → gate blocks" "2" "$STUB_RC"
     assert_says "$mode tool failure → loud WARN" "WARN check-oxlint-hardening: oxlint" "$STUB_OUT"
 done
 assert_says "stderr tool failure → original diagnostic remains readable" "error: runner failed" "$STUB_OUT"
@@ -245,7 +245,7 @@ for target in scripts/lanes scripts/jira/src scripts/telegram scripts/luna-vital
 done
 rc=0
 out=$(cd "$FILESFX" && OXLINT_FAIL_CLOSED=1 PATH="$EMPTY_PATH" "$BASH_ABS" "$GATE" --files scripts/lanes/input.mjs 2>&1) || rc=$?
-assert_eq "OXLINT_FAIL_CLOSED=1 with no bunx → exit 1 (not fail-open)" "1" "$rc"
+assert_eq "OXLINT_FAIL_CLOSED=1 with no bunx → exit 2 (not fail-open)" "2" "$rc"
 rc=0
 out=$(cd "$FILESFX" && OXLINT_FAIL_CLOSED=1 PATH="$EMPTY_PATH" "$BASH_ABS" "$GATE" --files docs/notes.md 2>&1) || rc=$?
 assert_eq "OXLINT_FAIL_CLOSED=1, docs-only, no bunx → exit 0 (nothing to lint)" "0" "$rc"
@@ -290,7 +290,7 @@ rc=0
 out=$(cd "$NOJQ" && PATH="$NOJQ/bin" \
   OXLINT_STUB_MODE=clean OXLINT_STUB_RECORD="$NOJQ/record.txt" \
   "$BASH_ABS" "$GATE" 2>&1) || rc=$?
-assert_eq "jq absent with bunx present → gate blocks" "1" "$rc"
+assert_eq "jq absent with bunx present → gate blocks" "2" "$rc"
 assert_says "jq absent → loud WARN" "WARN check-oxlint-hardening: jq not found" "$out"
 
 NESTED=$(mktemp -d "$SCRIPT_DIR/.oxlint-nested.XXXXXX") || exit 1
@@ -330,7 +330,7 @@ if command -v bunx >/dev/null 2>&1; then
     assert_eq "real pinned oxlint all-ignored probe → emits no stderr" "" "$(cat "$real_probe_err")"
     rc=0
     out=$(cd "$REAL_IGNORED" && "$BASH_ABS" "$GATE" 2>&1) || rc=$?
-    assert_eq "real pinned oxlint → all-ignored fixture blocks as unevaluated" "1" "$rc"
+    assert_eq "real pinned oxlint → all-ignored fixture blocks as unevaluated" "2" "$rc"
 
     REAL_NESTED=$(mktemp -d "$SCRIPT_DIR/.oxlint-real-nested.XXXXXX") || exit 1
     track_cleanup "$REAL_NESTED"
@@ -361,7 +361,7 @@ rc=0
 out=$(cd "$OUTSIDE" && PATH="$OUTSIDE/bin:$PATH" \
   OXLINT_STUB_MODE=clean OXLINT_STUB_RECORD="$OUTSIDE/record.txt" \
   "$BASH_ABS" "$GATE" 2>&1) || rc=$?
-assert_eq "cwd outside resolved root → gate refuses" "1" "$rc"
+assert_eq "cwd outside resolved root → gate refuses" "2" "$rc"
 assert_says "cwd outside resolved root → loud diagnostic" "outside resolved root" "$out"
 if [ ! -e "$OUTSIDE/record.txt" ]; then
     echo "PASS cwd/root refusal happens before bunx"

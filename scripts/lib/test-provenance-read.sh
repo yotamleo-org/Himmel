@@ -742,8 +742,15 @@ prov_end ok
 prov_read_load
 u=$(u_for --path "$w/fr.txt")
 bkfr=$(field "$u" '.eff_pre.backup')
-printf 'tampered\n' > "$bkfr"
 BEFORE_FR=$(cat "$w/fr.txt")
+mkdir -p "$td/nohash"
+for tool in sha256sum shasum; do printf '#!/bin/sh\nexit 127\n' > "$td/nohash/$tool"; chmod +x "$td/nohash/$tool"; done
+said=$(PATH="$td/nohash:$PATH" prov_read_apply "$u" restore 2>&1); rcno=$?
+check "6110: file: without a checksum tool the restore is refused" "$rcno" "1"
+check "6110: file: and the message names the missing checksum, not a mismatch" "$(printf '%s\n' "$said" | grep -c 'could not compute the checksum'):$(printf '%s\n' "$said" | grep -c 'does not match')" "1:0"
+check "6110: file: and the target stays as it was" "$(cat "$w/fr.txt")" "$BEFORE_FR"
+check "6110: file: and no staged copy is left" "$(find "$w" -name 'fr.txt.provread.*' | wc -l | tr -d ' ')" "0"
+printf 'tampered\n' > "$bkfr"
 prov_read_apply "$u" restore
 rcfr=$?
 check "R2-codex3: file restore with corrupted (bytes-altered) backup returns non-zero" "$rcfr" "1"
@@ -761,8 +768,12 @@ printf '%s' '{"env":{"K":"new"}}' > "$S8"
 prov_read_load
 u=$(u_for --path "$S8")
 bkjk=$(field "$u" '.eff_pre.backup')
-printf '%s' '"tampered"' > "$bkjk"
 BEFORE_JK=$(cat "$S8")
+said=$(PATH="$td/nohash:$PATH" prov_read_apply "$u" restore 2>&1); rcno=$?
+check "6110: settings entry: without a checksum tool the restore is refused" "$rcno" "1"
+check "6110: settings entry: and the message names the missing checksum, not a mismatch" "$(printf '%s\n' "$said" | grep -c 'could not compute the checksum'):$(printf '%s\n' "$said" | grep -c 'does not match')" "1:0"
+check "6110: settings entry: and the target stays as it was" "$(cat "$S8")" "$BEFORE_JK"
+printf '%s' '"tampered"' > "$bkjk"
 prov_read_apply "$u" restore
 rcjk=$?
 check "R2-codex3: json-key restore with corrupted (wrong-value) backup returns non-zero" "$rcjk" "1"
@@ -783,8 +794,32 @@ prov_read_load
 u=$(u_for --path "$S9")
 bkje=$(field "$u" '.eff_pre.backup')
 cp -p "$bkje" "$td/je1.bk.orig"
-printf '%s' '{"cmd":"tampered"}' > "$bkje"
 BEFORE_JE=$(cat "$S9")
+PATH="$td/nohash:$PATH" prov_read_verdict "$u" >/dev/null 2>&1; rcno=$?
+check "6110: hook entry: without a checksum tool it is not taken for absent" "$rcno" "1"
+mkdir -p "$td/oncehash"
+for tool in sha256sum shasum; do
+    real=$(command -v "$tool") || continue
+    cat > "$td/oncehash/$tool" <<EOF
+#!/bin/sh
+in=\$(cat)
+[ "\$in" != '$elemQ' ] || exit 1
+printf %s "\$in" | $real "\$@"
+EOF
+    chmod +x "$td/oncehash/$tool"
+done
+PATH="$td/oncehash:$PATH" prov_read_verdict "$u" >/dev/null 2>&1; rcno=$?
+check "6110: hook entry: a checksum that fails only for this entry is not taken for absent" "$rcno" "1"
+for action in remove restore; do
+    said=$(PATH="$td/oncehash:$PATH" prov_read_apply "$u" "$action" 2>&1); rcno=$?
+    check "6110: hook entry: $action: a checksum that fails only for this entry is an error and is named" \
+        "$rcno|$(printf '%s\n' "$said" | grep -c 'could not compute the checksum of an entry')|$(cat "$S9")" "1|1|$BEFORE_JE"
+done
+said=$(PATH="$td/nohash:$PATH" prov_read_apply "$u" restore 2>&1); rcno=$?
+check "6110: hook entry: without a checksum tool the restore is refused" "$rcno" "1"
+check "6110: hook entry: and the message names the missing checksum, not a mismatch" "$(printf '%s\n' "$said" | grep -c 'could not compute the checksum'):$(printf '%s\n' "$said" | grep -c 'does not match')" "1:0"
+check "6110: hook entry: and the target stays as it was" "$(cat "$S9")" "$BEFORE_JE"
+printf '%s' '{"cmd":"tampered"}' > "$bkje"
 prov_read_apply "$u" restore
 rcje=$?
 check "(1): json-elem restore with corrupted (wrong-element) backup returns non-zero" "$rcje" "1"
@@ -796,6 +831,36 @@ check "(1) control: json-elem restore with the untouched backup succeeds" "$rcje
 check "(1) control: json-elem target holds the pre-element after the restore" "$(jq -c . "$S9")" '{"hooks":{"PreToolUse":[{"cmd":"pre"}]}}'
 prov_read_cleanup
 rm -f "$td/je1.bk.orig"
+
+reset
+S10="$w/settings10.json"
+printf '{"env":null}\n' > "$S10"
+prov_begin --iid NL1 --writer t
+prov_record replace json-key "$S10" --unit /env --pre-json null --backup --post-json '{}' --scope user --class code
+prov_end ok
+printf '{"env":{}}\n' > "$S10"
+prov_read_load
+said=$(PATH="$td/nohash:$PATH" prov_read_drop_empty_if_ours "$S10" env 2>&1); rcno=$?
+check "6110: empty block: without a checksum tool the block is reported as not put back" "$rcno" "3"
+check "6110: empty block: and says why" "$(printf '%s\n' "$said" | grep -c 'could not compute a checksum')" "1"
+check "6110: empty block: and the file stays as it was" "$(jq -c . "$S10")" '{"env":{}}'
+cp "$PROV_READ_FOLD" "$td/fold.orig"
+jq -c 'del(.eff_pre.sha)' "$td/fold.orig" > "$PROV_READ_FOLD"
+bk10=$(field "$(u_for --path "$S10")" '.eff_pre.backup')
+mv "$bk10" "$td/bk10.orig"
+for state in missing empty damaged; do
+    case "$state" in empty) : > "$bk10" ;; damaged) printf '{{{' > "$bk10" ;; esac
+    said=$(prov_read_drop_empty_if_ours "$S10" env 2>&1)
+    check "6110: old record without a checksum: a saved copy that is $state is named" "$(printf '%s\n' "$said" | grep -cF "is not put back as it was: the saved copy is missing or damaged: $bk10")" "1"
+    check "6110: old record without a checksum: $state: the file stays as it was" "$(jq -c . "$S10")" '{"env":{}}'
+done
+printf '{}' > "$bk10"
+check "6110 control: a saved copy that was an empty block is no fault" "$(prov_read_drop_empty_if_ours "$S10" env 2>&1)" ""
+mv -f "$td/bk10.orig" "$bk10"
+mv "$td/fold.orig" "$PROV_READ_FOLD"
+prov_read_drop_empty_if_ours "$S10" env
+check "6110 control: with a checksum tool the empty block is null again" "$(jq -c . "$S10")" '{"env":null}'
+prov_read_cleanup
 
 reset
 S10="$w/settings10.json"
