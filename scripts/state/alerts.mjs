@@ -19,6 +19,8 @@ const NO_CAUSE = /^unknown\b/;
 
 const flat = (s) => String(s ?? '').replace(/[\s\u0000-\u001f\u007f]+/g, ' ').trim();
 const cut = (s, n) => { const t = flat(s); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
+/** Cut between two words: half a key would pass the secret scan. */
+const cutWords = (s, n) => { const t = flat(s); return t.length > n ? `${t.slice(0, n).replace(/\S*$/, '')}…` : t; };
 
 /** The words of a text without its paths, hashes and numbers, so the same fault in another file is the same cause. An exit code stays. */
 export function causeOf(text, paths = false) {
@@ -29,14 +31,20 @@ export function causeOf(text, paths = false) {
 
 const hash = (s, n) => crypto.createHash('sha256').update(s).digest('hex').slice(0, n);
 
-/** All findings of one check are one alert: how many, and the first three, the failures first. `fails` tells a failure that is new from one that was there before. */
+/** How many findings a check has and the first three: failures that are new come first, then the other failures. */
+function textOf(id, list, before) {
+  const rank = (f) => (f.level !== 'FAIL' ? 2 : before.has(f.hash) ? 1 : 0), sorted = [...list].sort((a, b) => rank(a) - rank(b)), more = list.length - 3;
+  const text = list.length === 1 ? list[0].text : `${list.length} findings: ${sorted.slice(0, 3).map((f) => cutWords(f.text, 160)).join('; ')}${more > 0 ? `; and ${more} more` : ''}`;
+  return `${id}: ${flat(text)}`;
+}
+
+/** All findings of one check are one alert. `fails` are its failures, to tell a new one from one that was there before. */
 function perCheck(found) {
   const checks = new Map();
-  for (const f of found) checks.set(f.id, [...(checks.get(f.id) ?? []), f]);
-  return [...checks].map(([id, all]) => {
-    const failed = all.filter((f) => f.level === 'FAIL'), list = [...failed, ...all.filter((f) => f.level !== 'FAIL')], more = list.length - 3;
-    const text = list.length === 1 ? list[0].text : `${list.length} findings: ${list.slice(0, 3).map((f) => cut(f.text, 160)).join('; ')}${more > 0 ? `; and ${more} more` : ''}`;
-    return { cause: id, text: `${id}: ${flat(text)}`, level: list[0].level, todo: list[0].todo, fails: [...new Set(failed.map((f) => hash(causeOf(f.text, true), 8)))] };
+  for (const f of found) checks.set(f.id, [...(checks.get(f.id) ?? []), { ...f, hash: hash(causeOf(f.text, true), 8) }]);
+  return [...checks].map(([id, list]) => {
+    const failed = list.filter((f) => f.level === 'FAIL'), top = failed[0] ?? list[0];
+    return { cause: id, text: textOf(id, list, new Set()), level: top.level, todo: top.todo, fails: [...new Set(failed.map((f) => f.hash))], list };
   });
 }
 
@@ -57,11 +65,12 @@ function partsOf(worker, reason) {
 }
 
 const whoOf = (worker, { cause, level }, why) => (!NO_CAUSE.test(why) && (FOR_YOU.test(worker) || (level === 'FAIL' && CHECKS_FOR_YOU.test(cause))) ? 'you' : 'chief');
-const sighting = (worker, part, more) => ({ worker, cause: part.cause, data: {
-  text: cut(flat(part.text).replace(/^rc-(\d+)$/, 'it ended with code $1'), 600), why: cut(more.why, 400), todo: cut(part.todo ?? more.todo, 400), log: cut(more.log, 400),
+const sighting = (worker, part, more) => ({ worker, cause: part.cause, list: part.list, data: {
+  text: cutWords(flat(part.text).replace(/^rc-(\d+)$/, 'it ended with code $1'), 600), why: cut(more.why, 400), todo: cut(part.todo ?? more.todo, 400), log: cut(more.log, 400),
   who: whoOf(worker, part, flat(more.why)), quiet: ['WARN', 'OFF'].includes(part.level), off: part.level === 'OFF', ...(part.fails ? { fails: part.fails } : {}),
 } });
-const withheld = (s) => ({ ...s, cause: 'withheld', data: { ...s.data, text: WITHHELD, why: '', todo: '', fails: [] } });
+/** A check keeps its own row, also when its words are left out. */
+const withheld = (s) => ({ ...s, ...(s.list ? { list: undefined } : { cause: 'withheld' }), data: { ...s.data, text: s.list ? `${s.cause}: ${WITHHELD}` : WITHHELD, why: '', todo: '' } });
 const pathless = (s) => ({ ...s, data: { ...s.data, log: '' } });
 
 const keyOf = (r) => JSON.stringify([r.worker, r.cause]);
@@ -76,10 +85,13 @@ const due = (b, at, beside) => !b.quiet && !within(b.claim, at, CLAIM_MS) && (!b
   && !beside.some((r) => within(r.body.told, at, DAY) || within(r.body.claim, at, CLAIM_MS));
 
 /** The change one more sighting makes to its row, or the new row. The call that finds it due claims the telling in the same write. */
-function seen(cur, { worker, cause, data }, at, rows, call, each) {
+function seen(cur, { worker, cause, data, list }, at, rows, call, each) {
   const was = cur?.body ?? { worker, cause, count: 0, first: at, since: at, told: '' };
-  const fresh = data.fails?.some((f) => !was.fails?.includes(f));
-  const next = { ...data, count: was.count + 1, last: at, over: '', ...(fresh ? { told: '' } : {}), ...(cur && cur.state !== 'open' ? { since: at } : {}) };
+  const inLastRunOrDay = new Map(Object.entries(was.fails ?? {}).filter(([, t]) => t === was.last || within(t, at, DAY)));
+  const fresh = data.fails?.some((f) => !inLastRunOrDay.has(f));
+  const next = { ...data, count: was.count + 1, last: at, over: '', ...(cur && cur.state !== 'open' ? { since: at } : {}),
+    ...(data.fails ? { fails: Object.fromEntries([...inLastRunOrDay, ...data.fails.map((f) => [f, at])]) } : {}),
+    ...(fresh ? { told: '', ...(list ? { text: cutWords(textOf(cause, list, inLastRunOrDay), 600) } : {}) } : {}) };
   if (each || due({ ...was, ...next }, at, besideOf(rows, was))) Object.assign(next, { claim: at, call });
   return cur ? { cur, kind: 'row.set', state: 'open', data: next } : { data: { ...was, ...next } };
 }
@@ -122,7 +134,7 @@ export function historyOf(text, notCleared, at) {
     for (const part of partsOf(worker, reason)) {
       const s = sighting(worker, part, { log }), was = causes.get(keyOf(s));
       const open = notCleared(worker, reason) && Date.parse(at) - Date.parse(ts) < IMPORT_OPEN_MS;
-      causes.set(keyOf(s), { ...s, done: !open, data: { worker, cause: s.cause, ...s.data, count: (was?.data.count ?? 0) + 1, first: was?.data.first ?? ts, since: was?.data.first ?? ts, last: ts, told: open ? ts : '', over: open ? '' : ts } });
+      causes.set(keyOf(s), { ...s, done: !open, data: { worker, cause: s.cause, ...s.data, ...(s.data.fails ? { fails: Object.fromEntries(s.data.fails.map((f) => [f, ts])) } : {}), count: (was?.data.count ?? 0) + 1, first: was?.data.first ?? ts, since: was?.data.first ?? ts, last: ts, told: open ? ts : '', over: open ? '' : ts } });
     }
   }
   return [...causes.values()];

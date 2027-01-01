@@ -370,7 +370,11 @@ test('AL17 every failed backup job is told, and the one that is good again is ov
 
 test('AL27 many findings of one check are one row with their number and the first three, and rows per finding from before are over', () => {
   const s = sandbox(), out = s.at('doctor.log'), shipped = (n) => Array.from({ length: n }, (_, i) => `WARN C7-shipped: worktree /w/t${i} (branch fix/${i}) maps to a MERGED PR`);
-  s.sink('fail', 'himmel-doctor', 'C7-shipped: worktree /w/t0 (branch fix/0) maps to a MERGED PR', '/x.log');
+  const text = 'C7-shipped: worktree /w/t0 (branch fix/0) maps to a MERGED PR', db = D.openWriter(path.join(s.root, 'db', 'himmel-state.db'));
+  try {
+    D.writeRow(db, 'open', { actor: 'cadence-alert', role: 'cron', type: 'alert', data: { worker: 'himmel-doctor', cause: text, text, count: 1, first: 'x', since: 'x', last: 'x', told: '', over: '', quiet: true, off: false, who: 'chief', why: '', todo: '', log: '' } }, { check: () => {} });
+  } finally { db.close(); }
+  assert.equal(s.rows().filter((r) => r.state === 'open').length, 1, 'a row as it was written before');
   fs.writeFileSync(out, DOCTOR(...shipped(420), 'WARN C2-size: 3 big'));
   s.sink('findings', 'himmel-doctor', out);
   const open = () => s.rows().filter((r) => r.state === 'open').map((r) => [r.body.cause, r.body.text, r.body.count]);
@@ -392,6 +396,41 @@ test('AL28 a new failure in a check that is open already is told, the one from b
   assert.match(s.inbox()[0], /^himmel-doctor: C74-config: 2 findings: \/1\/a is missing for 2 days; \/0\/a is old\./);
   assert.equal(run(warn, one.replace('2 days', '3 days')), 1);
   assert.equal(run(one, two), 2);
+  assert.match(s.inbox()[1], /^himmel-doctor: C74-config: 2 findings: \/2\/a is missing; /, 'the new one comes first');
   assert.equal(run(two), 2);
+  const many = [3, 4, 5].map((n) => `FAIL C74-config: /${n}/a is missing`);
+  assert.equal(run(two, ...many), 3);
+  assert.equal(run(two, ...many, 'FAIL C74-config: /6/a is missing'), 4);
+  assert.match(s.inbox()[3], /^himmel-doctor: C74-config: 5 findings: \/6\/a is missing; /, 'also when it is the fifth');
   assert.equal(s.rows().length, 1);
+});
+
+test('AL29 a key in one finding stays out, also where the finding is cut, and its check keeps its own row', () => {
+  const s = sandbox(), out = s.at('doctor.log'), secret = `ghp_${crypto.randomBytes(30).toString('hex').slice(0, 36)}`;
+  const run = (...lines) => { fs.writeFileSync(out, DOCTOR(...lines)); s.sink('findings', 'himmel-doctor', out); return JSON.stringify([s.rows(), s.inbox(), s.telegram()]); };
+  const at = (n) => `FAIL C1-hooks: ${'x'.repeat(n - 1)} ${secret} failed`;
+  const longOne = () => { const o = sandbox(), f = o.at('doctor.log'); fs.writeFileSync(f, DOCTOR(at(570))); o.sink('findings', 'himmel-doctor', f); return JSON.stringify([o.rows(), o.inbox()]); };
+  assert.ok(!run(at(140), 'FAIL C1-hooks: another').includes(secret.slice(0, 12)), 'cut in the middle of the key');
+  assert.ok(!run(at(20), 'FAIL C1-hooks: another').includes(secret.slice(0, 12)), 'the whole key');
+  assert.match(s.rows()[0].body.text, /^C1-hooks: the text is left out/);
+  assert.ok(!longOne().includes(secret.slice(0, 12)), 'one long finding, cut in the key');
+  assert.equal(s.inbox().length, 2);
+  run(at(20), 'FAIL C1-hooks: another', 'FAIL C1-hooks: a third');
+  assert.deepEqual([s.rows().length, s.inbox().length], [1, 3], 'a new failure beside it is still told');
+});
+
+test('AL30 a failure that is away for less than a day is not told again, after more than a day it is', () => {
+  const s = sandbox(), out = s.at('doctor.log'), warn = 'WARN C74-config: /0/a is old', fail = 'FAIL C74-config: /1/a is missing';
+  const run = (time, ...lines) => {
+    fs.writeFileSync(out, DOCTOR(...lines));
+    const told = s.direct(time, 'findings', 'himmel-doctor', out);
+    for (const line of told) s.direct(time, 'told', line.split('\t')[1]);
+    return told.length;
+  };
+  assert.equal(run('2026-01-01T05:00:00.000Z', warn, fail), 1);
+  assert.equal(run('2026-01-02T05:02:00.000Z', warn, fail), 0, 'the next day, a little later');
+  assert.equal(run('2026-01-02T10:00:00.000Z', warn), 0);
+  assert.equal(run('2026-01-02T15:00:00.000Z', warn, fail), 0);
+  assert.equal(run('2026-01-03T05:00:00.000Z', warn), 0);
+  assert.equal(run('2026-01-05T05:00:00.000Z', warn, fail), 1);
 });
