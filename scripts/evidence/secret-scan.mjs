@@ -15,7 +15,7 @@ const rules = [
     { c: 'provider-key', re: rx(B + 'sk-(?:ant-|proj-)[A-Za-z0-9_-]{20,}'), r4: rx('sk-(?:ant-|proj-)[A-Za-z0-9_-]{20,}', 'g') },
     { c: 'provider-key', re: rx(B + 'sk-(?!ant-|proj-)[A-Za-z0-9_-]{20,}'), lb: 'w', r4: rx('sk-(?!ant-|proj-)[A-Za-z0-9_-]{20,}', 'g') },
     { c: 'provider-key', re: rx(B + 'AIza[0-9A-Za-z_-]{35}'), r4: rx('AIza[0-9A-Za-z_-]{35}', 'g') },
-    { c: 'provider-key', re: rx(B + 'ghs_[0-9A-Za-z_.-]{100,}'), r4: rx('ghs_[0-9A-Za-z_.-]{300,}', 'g') },
+    { c: 'provider-key', re: rx('ghs_[0-9A-Za-z_.-]{100,}'), r4: rx('ghs_[0-9A-Za-z_.-]{300,}', 'g') },
     { c: 'provider-key', re: rx(B + 'gh[pousr]_[0-9A-Za-z]{36,}'), r4: rx('gh[pousr]_[0-9A-Za-z]{36,}', 'g') },
     { c: 'provider-key', re: rx(B + 'github_pat_[0-9A-Za-z_]{22,}'), r4: rx('github_pat_[0-9A-Za-z_]{22,}', 'g') },
     { c: 'provider-key', re: rx(B + 'ATATT[0-9A-Za-z_=-]{20,}'), r4: rx('ATATT[0-9A-Za-z_=-]{20,}', 'g') },
