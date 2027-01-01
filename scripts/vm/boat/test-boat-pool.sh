@@ -3376,6 +3376,24 @@ POLICY
     run -- true
     check "the next start would pass maxCredit: refused" rc_is 125
     check "the next start would pass maxCredit: reason" said "reaches maxCredit"
+    jq '.maxCredit = 50' "$CASE/entry.plain" >"$CASE/entry"
+    places boat instabox
+    jq '.cost = {allowanceUSD: 100, costUSD: 0.9, creditRemainingUSD: 99.1, overageUSD: 0, creditsUSD: 0, creditsUsedUSD: 9.86, autoTopUp: true,
+        starts: (.cost.starts + {extraStarts: "pay", nextStartUSD: 0, extraStartUSD: 0.05, extraDayCapUSD: 15, extraMonthUSD: 0})}' "$F/free" >"$F/plan"
+    cp "$F/plan" "$F/usage"
+    run -- true
+    check "free start on the plan's allowance, no prepaid: runs" said "provider=instabox"
+    for why in '.cost.costUSD = 98' '.cost.costUSD = 98.1 | .cost.creditsUSD = 0.1' '.cost.costUSD = 100' '.cost.starts.nextStartUSD = 0.05' 'del(.cost.starts.nextStartUSD)' \
+        '.cost.starts.nextStartUSD = "0"' '.cost.overageUSD = 0.1'; do
+        jq "$why" "$F/plan" >"$F/usage"
+        run -- true
+        check "on the plan: $why" rc_is 125
+        check "on the plan: reason" said "no prepaid money left"
+    done
+    jq '.cost.starts.windows[1].used = 8' "$F/plan" >"$F/usage"
+    run -- true
+    check "on the plan, no included start left: refused" rc_is 125
+    check "on the plan, no included start left: reason" said "no free machine or included start"
     cp "$CASE/entry.plain" "$CASE/entry"
     places boat instabox
     cp "$CASE/second.kept" "$F/second"

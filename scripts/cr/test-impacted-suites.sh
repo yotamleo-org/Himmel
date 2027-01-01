@@ -3097,6 +3097,9 @@ for scenario in slots75-token:token_in_output slots75-read:env_read slots75-gone
     fl_expect "FL3r ${scenario%%:*} labels the canary" "^FAST-LOCAL RECORD invalid canary:${scenario##*:}\$"
 done
 mkdir -p "$FLH/acct-home"
+flr_case language; flr_run LC_ALL=xx_NONE
+flr_switched=$(sed -n 's/.*impacted-suites\.sh: line \([0-9]*\): .*setlocale.*/\1/p' <<< "$out" | while IFS= read -r n; do sed -n "${n}p" "$FLI"; done | grep -v '^LC_ALL=C ')
+if [ -n "$record" ] && [ -z "$flr_switched" ]; then pass 'FL the fast list switches the language of bash itself in no forked shell'; else fail "FL language: rc=$rc switched=$flr_switched record=$record out=$out"; fi
 flr_case slots75-acct; flr_run LIVE_WITNESS_ACCOUNT_HOME="$FLH/acct-home"
 flr_header status invalid 'FL3r slots75-acct keeps the canary failure'
 fl_expect 'FL3r slots75-acct labels the canary' '^FAST-LOCAL RECORD invalid canary:account_home'

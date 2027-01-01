@@ -492,7 +492,9 @@ plugin-set reconcile, a **retired-plugin
 removal offer** (`scripts/machine-setup/remove-retired-plugin.sh`: silent when the retired
 response-compression plugin is absent; on a TTY it asks `Remove now? [Y/n]`
 with the default being remove; a non-interactive run prints the advisory and
-the two manual commands and removes nothing), stale cadence-runner
+the two manual commands and removes nothing; for the two
+retired Obsidian helper plugins it asks `Remove now? [y/N]` with the default
+being keep), stale cadence-runner
 checks, the node/npm/bun toolchain report, the probe-tool
 sync, a dependency-readiness report, the working-principles backfill, the
 installer-drift pass and the T3 provider sync. The list in

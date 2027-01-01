@@ -118,7 +118,7 @@ rc=$?
 [ "$version" = 3.2 ] || refuse "not bash 3.2: $version"
 
 parse() {
-    err="$(LC_ALL=C "$bash32" -n -- "$1" </dev/null 2>&1 >/dev/null)"
+    err="$(export LC_ALL=C; "$bash32" -n -- "$1" </dev/null 2>&1 >/dev/null)"
     rc=$?
     is_syntax=0
     local rest="${err#"$1: "}" first
