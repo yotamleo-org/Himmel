@@ -187,6 +187,16 @@ check "still one HIMMEL-Update line" 1 "$(grep -c '# HIMMEL-Update' "$FAKE_CRON"
 has "the line moved to :45" "45 * * * * " "$FAKE_CRON"
 AUTOUPD_PLATFORM=cron cad status
 has "status says armed" "ARMED      HIMMEL-Update (cron)" <(printf '%s\n' "$out")
+if [ "$(uname -s)" = Darwin ]; then
+    for ((attempt = 1; attempt <= 64; attempt++)); do
+        cad status --platform cron
+        if [ "$rc" -ne 0 ]; then
+            fail "repeated cron status read $attempt exited $rc: $out"
+            break
+        fi
+    done
+    [ "$attempt" -le 64 ] || pass "64 repeated cron status reads succeed on macOS"
+fi
 printf '5 * * * * again # HIMMEL-Update\n' >> "$FAKE_CRON"
 AUTOUPD_PLATFORM=cron cad status
 has "status flags a doubled entry" "[DUPLICATE: 2 cron entries]" <(printf '%s\n' "$out")
