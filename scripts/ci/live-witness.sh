@@ -72,7 +72,7 @@ live_witness_check() {
   witness_msgs="${witness_msgs:-}"
   for _p in $LW_SEED_FILES; do
     _r="${_p%%/*}"
-    if [ ! -f "$_home/$_p" ]; then
+    if [ ! -f "$_home/$_p" ] || [ -L "$_home/$_p" ]; then
       witness_msgs="${witness_msgs}removed $_p from the decoy home (on the station this is ~/$_p)
 "
       _hit=1
@@ -81,7 +81,7 @@ live_witness_check() {
     fi
   done
   for _p in $LW_SEED_DIRS; do
-    if [ ! -d "$_home/$_p" ]; then
+    if [ ! -d "$_home/$_p" ] || [ -L "$_home/$_p" ]; then
       witness_msgs="${witness_msgs}removed $_p from the decoy home (on the station this is ~/$_p)
 "
       _hit=1

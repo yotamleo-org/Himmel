@@ -183,9 +183,16 @@ for _f in .config/x .config/himmel/x .config/go/env .config/go/telemetry/local/x
   rc=$?
   if [ "$rc" -eq 86 ] && grepq "$out" -F "wrote $_f"; then pass "W11: a write to $_f is a hit"; else fail "W11: $_f: expected 86 and its name, got $rc; out: $out"; fi
 done
-out=$(bash "$LW" run --label x -- bash -c 'rm -rf "$HOME/.config"' 2>&1)
-rc=$?
-if [ "$rc" -eq 86 ] && grepq "$out" -F 'removed .config '; then pass "W11: a removed .config is a hit"; else fail "W11: removed .config: expected 86 and its name, got $rc; out: $out"; fi
+w11_hit() {
+  out=$(bash "$LW" run --label x -- bash -c "$3" _ "$sb/w11-$4" 2>&1)
+  rc=$?
+  if [ "$rc" -eq 86 ] && grepq "$out" -F "$2"; then pass "W11: $1 is a hit"; else fail "W11: $1: expected 86 and '$2', got $rc; out: $out"; fi
+}
+w11_hit "a changed switch" 'wrote .config/go/telemetry/mode' 'echo on > "$HOME/.config/go/telemetry/mode"' a
+w11_hit "a removed switch" 'removed .config/go/telemetry/mode' 'rm "$HOME/.config/go/telemetry/mode"' b
+w11_hit "a removed .config" 'removed .config ' 'rm -rf "$HOME/.config"' c
+w11_hit "a .config that is now a link to the same files" 'removed .config ' 'mv "$HOME/.config" "$1" && ln -s "$1" "$HOME/.config"' d
+w11_hit "a seeded file that is now a link to the same file" 'removed .claude.json ' 'mv "$HOME/.claude.json" "$1" && ln -s "$1" "$HOME/.claude.json"' e
 
 echo
 if [ "$failures" -eq 0 ]; then
