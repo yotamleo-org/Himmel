@@ -157,24 +157,6 @@ scripts/eval/worktree-latency-curve.sh	errexit	1
 scripts/evidence/drivers/himmel/12779.sh	bash32	4	here-string and process-substitution mapfile and readarray rows are command strings fed to the guard
 scripts/gen-changelog.sh	errexit	1
 scripts/git/classify-branches.sh	mktemp	1
-scripts/graphify/ast-update.sh	errexit	2
-scripts/graphify/check-graph-freshness.sh	errexit	1
-scripts/graphify/detect-duplicate-notes.sh	errexit	1
-scripts/graphify/graph-publish.sh	errexit	1
-scripts/graphify/graph-refresh.sh	errexit	1
-scripts/graphify/refresh-graph-map.sh	errexit	1
-scripts/graphify/semantic-update.sh	errexit	1
-scripts/graphify/test-ast-update.sh	mktemp	1
-scripts/graphify/test-check-graph-freshness.sh	mktemp	1
-scripts/graphify/test-detect-duplicate-notes.sh	mktemp	1
-scripts/graphify/test-graph-cadence.sh	errexit	1
-scripts/graphify/test-graph-publish.sh	errexit	1
-scripts/graphify/test-graph-publish.sh	mktemp	1
-scripts/graphify/test-graph-refresh.sh	errexit	1
-scripts/graphify/test-refresh-graph-map-lock.sh	mktemp	1
-scripts/graphify/test-refresh-graph-map-scratch.sh	mktemp	1
-scripts/graphify/test-refresh-graph-map.sh	bash32	2
-scripts/graphify/test-refresh-graph-map.sh	mktemp	2
 scripts/guardrails/check-git-env-scrub.sh	errexit	1
 scripts/guardrails/fixtures/red-control/leak-classes.pre-2831-1.sh	errexit	1
 scripts/guardrails/git-env-scrub-cases/backslash-git-unscrubbed.sh	errexit	1
@@ -422,7 +404,6 @@ scripts/hooks/test-block-write-into-main-checkout-heredoc.sh	gnu-flag	5
 scripts/hooks/test-block-write-into-main-checkout-heredoc.sh	mktemp	1
 scripts/hooks/test-block-write-into-main-checkout-matrix1.sh	gnu-flag	2
 scripts/hooks/test-block-write-into-main-checkout.sh	gnu-flag	48
-scripts/hooks/test-bus-deliver-hook.sh	gnu-flag	2
 scripts/hooks/test-check-cr-before-push-precommit.sh	mktemp	1
 scripts/hooks/test-check-cr-before-push.sh	errexit	1
 scripts/hooks/test-check-npm-audit-signatures.sh	mktemp	1

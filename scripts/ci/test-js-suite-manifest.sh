@@ -437,7 +437,7 @@ else bad "W1 shell-unit-shard: no setup-node 26.15.1 step gated only on !job.con
 w2_glob() {
   grep -oE "'$2[^']*'" "$1" | tr -d "'" | LC_ALL=C sort -u
 }
-fr_f="$ROOT/scripts/cr/ci-fail-record.sh"
+fr_f="$ROOT/scripts/handover/ci-fail-record.sh"
 pc=$(w2_glob "$fr_f" js-suite-manifest-)
 nc=$(w2_glob "$fr_f" manifest-js-)
 if [ "$(grep -c . <<< "$pc")" = 1 ] && [ "$(grep -c . <<< "$nc")" = 1 ]; then

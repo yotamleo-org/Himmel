@@ -1,24 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash extended-analysis=false
 # test-backfill-sessions.sh — Smoke tests for scripts/luna/backfill-sessions.sh.
-#
-# Usage: bash scripts/luna/test-backfill-sessions.sh
-#
-# Cases covered:
-#   1. idempotency      : 2nd run --dry-run reports new=0; no new files written.
-#   2. non-clobber      : sha256 of pre-existing note unchanged after a run.
-#   3. opt-out          : repo with enabled:false in config -> skipped, no note.
-#   4. orphaned-default : cwd not on disk -> skipped unless --include-orphaned.
-#   5. shape-parity     : backfilled note frontmatter key set + sections match golden.
-#   6. min-duration     : sub-threshold transcript is skipped (under-min count).
-#   7. vault-resolve    : absolute vault_path in config routes note to that vault.
-#
-# Strategy: fixture transcripts in scripts/luna/testdata/; temp --projects-dir,
-# temp vault dir, temp --state-file so no real state is touched.
-#
-# Exit codes:
-#   0 — all cases passed
-#   1 — at least one case failed
 
 set -uo pipefail
 

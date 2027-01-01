@@ -1,14 +1,40 @@
 #!/usr/bin/env bash
-# scripts/handover/resolve-active-item.sh — resolve the current branch's Jira
-# ticket to its handover work-item directory.
-#
-# Exit: 0 = item dir printed to stdout; 3 = graceful skip (not in a git repo,
-# no repo match in registry, no ticket in branch, or no matching item dir);
-# 2 = hard error (handover root unresolvable, or registry unreadable/corrupt).
+# scripts/handover/resolve-active-item.sh — resolve a branch's Jira ticket to its handover work-item directory.
+# Exit: 0 item dir printed, 2 hard error or usage or help, 3 graceful skip.
 set -uo pipefail
+
+usage() {
+  cat <<'EOF'
+resolve-active-item.sh — resolve a branch's Jira ticket to its handover work-item directory.
+
+Usage:
+  resolve-active-item.sh [--branch <name>] [--cwd <dir>] [--repo-root <dir>]
+  resolve-active-item.sh -h | --help
+
+Options:
+  --branch <name>    Branch name to extract the ticket key from (default:
+                     current HEAD branch in --cwd).
+  --cwd <dir>        Working directory for git discovery (default: .).
+  --repo-root <dir>  Repository root to match in the registry (default: parent
+                     of git common dir for --cwd).
+  -h, --help         Show this help and exit 2 (nonzero so callers capturing
+                     stdout never treat help text as an item directory).
+
+Environment:
+  HANDOVER_DIR       Handover root override (loaded via load-dotenv.sh / handover-path.sh).
+  HANDOVER_REGISTRY  Registry JSON path (default: $HOME/.claude/handover/registry.json).
+
+Exit codes:
+  0  Matching handover item directory printed to stdout.
+  2  Usage error, --help, helper load failure, unresolved handover root, or unreadable/corrupt registry.
+  3  Graceful skip (not in a git repo, registry missing, repo not registered,
+     no ticket key in branch, or no matching item directory).
+EOF
+}
 
 cwd="." branch="" repo_root=""
 while [ $# -gt 0 ]; do case "$1" in
+  -h|--help) usage; exit 2;;
   --branch) branch="$2"; shift 2;;
   --cwd) cwd="$2"; shift 2;;
   --repo-root) repo_root="$2"; shift 2;;

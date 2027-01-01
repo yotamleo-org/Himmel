@@ -1034,8 +1034,7 @@ function onDemandRegistryPath(ctx) {
 
 function probeMcpRegistered(item, ctx) {
   const primary = probeMcpConfigFile(item, ctx, mcpConfigPath(ctx));
-  const registryHolds = ctx.scope !== 'project' || item.probe.server === 'graphify';
-  if (!registryHolds || primary.actual !== 'absent' || primary.configError) return primary;
+  if (ctx.scope === 'project' || primary.actual !== 'absent' || primary.configError) return primary;
   const registryPath = onDemandRegistryPath(ctx);
   if (!fs.existsSync(registryPath)) return primary;
   const fromRegistry = probeMcpConfigFile(item, ctx, registryPath);

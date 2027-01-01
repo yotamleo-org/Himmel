@@ -50,23 +50,19 @@ node "$HERE/build-mcp-profiles.mjs" >"$T/gen2.log" 2>&1
 if [ ! -e "$S" ]; then ok "stale secret file removed when the last secret is dropped"; else bad "stale secret file survived"; fi
 
 OP='"onepassword":{"type":"stdio","command":"node","args":["-e","0"],"env":{}}'
-cat >"$T/home/.claude.json" <<EOF
-{"mcpServers":{$OP}}
-EOF
+echo '{"mcpServers":{}}' >"$T/home/.claude.json"
 OD="$T/home/.config/himmel/mcp-on-demand.json"
 mkdir -p "$(dirname "$OD")"
 cat >"$OD" <<EOF
-{"mcpServers":{"graphify":{"type":"stdio","command":"/opt/uv/bin/graphify-mcp","args":[],"env":{}}}}
+{"mcpServers":{$OP}}
 EOF
+G="$T/out/local.secrets.json"
+rm -f "$G"
 node "$HERE/build-mcp-profiles.mjs" >"$T/gen3.log" 2>&1; rc3=$?
-G="$T/out/local.graph.json"
-if [ "$rc3" -eq 0 ] && [ -f "$G" ] && grep -q '"graphify"' "$G" && grep -q 'graphify-mcp' "$G"; then ok "graph profile resolves graphify from the on-demand registry"; else bad "generator rc=$rc3 or graph profile missing or graphify unresolved ($(tr '\n' ' ' <"$T/gen3.log"))"; fi
-if lacks '"graphify"' "$T/home/.claude.json"; then ok "on-demand server stays out of ~/.claude.json"; else bad "on-demand server leaked into ~/.claude.json"; fi
+if [ "$rc3" -eq 0 ] && [ -f "$G" ] && grep -q '"onepassword"' "$G"; then ok "a profile resolves its server from the on-demand registry"; else bad "generator rc=$rc3 or the profile is missing or unresolved ($(tr '\n' ' ' <"$T/gen3.log"))"; fi
+if lacks '"onepassword"' "$T/home/.claude.json"; then ok "on-demand server stays out of ~/.claude.json"; else bad "on-demand server leaked into ~/.claude.json"; fi
 
 rm -f "$T/home/.claude.json" "$G"
-cat >"$OD" <<EOF
-{"mcpServers":{"graphify":{"type":"stdio","command":"/opt/uv/bin/graphify-mcp","args":[],"env":{}},$OP}}
-EOF
 node "$HERE/build-mcp-profiles.mjs" >"$T/gen4.log" 2>&1; rc4=$?
 if [ "$rc4" -eq 0 ] && [ -f "$G" ]; then ok "registry resolves without a ~/.claude.json"; else bad "generator rc=$rc4 needs ~/.claude.json even with a registry ($(tr '\n' ' ' <"$T/gen4.log"))"; fi
 

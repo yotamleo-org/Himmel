@@ -10,6 +10,7 @@ pass() { echo "ok - $1"; }
 fail() { echo "FAIL - $1"; FAILED=1; }
 check() { local name=$1; shift; if "$@"; then pass "$name"; else fail "$name"; fi; }
 has() { case "$1" in *"$2"*) return 0 ;; *) return 1 ;; esac; }
+lacks() { ! has "$1" "$2"; }
 
 . "$HERE/_hermetic-home.sh"
 W="$(mktemp -d "${_HPROV_BASE%/}/switches.XXXXXX")" || exit 1
@@ -164,13 +165,26 @@ done
 check "no guard value changed" cmp -s "$HOME/.himmel/config.json" "$W/config.orig"
 check "the merge stop stays" [ -e "$HOME/.himmel/state/cp/off.pr-1" ]
 check "no runner stop file appeared" [ ! -e "$HOME/.himmel/ci-runner.stop" ]
-STOP="$HERE/../../handover/chief-kit/stop.sh"
+STOP="$HERE/../../handover/stop.sh"
 T3_THREAD_ID=other-chief bash "$STOP" pr 8 "made-up reason" >/dev/null
 check "a stop set with stop.sh is listed" is merge-stop:pr-8 state off
 BACK="$(json_get merge-stop:pr-8 back)"
 check "its way back is stop.sh, not rm" has "$BACK" "stop.sh' off pr 8"
 T3_THREAD_ID='' bash -c "$BACK" >/dev/null 2>&1
 check "pasted by somebody else it lifts nothing" [ -e "$HOME/.himmel/state/cp/off.pr-8" ]
+KL="$W/kitless"
+mkdir -p "$KL/scripts/handover" "$KL/scripts/lib" "$KL/scripts/guardrails"
+cp "$STOP" "$KL/scripts/handover/"
+cp "$HERE/../../lib/prim.sh" "$HERE/../../lib/git-clean.sh" "$KL/scripts/lib/"
+cp "$HERE/../../guardrails/guards.json" "$KL/scripts/guardrails/"
+git init -q "$KL"
+check "the copy has no chief-kit folder" [ ! -e "$KL/scripts/handover/chief-kit" ]
+T3_THREAD_ID=other-chief bash "$KL/scripts/handover/stop.sh" pr 9 "made-up reason" >/dev/null
+BACK="$(HIMMELCTL_REPO_ROOT="$KL" json_get merge-stop:pr-9 back)"
+check "with chief-kit absent the way back names scripts/handover/stop.sh" has "$BACK" "$KL/scripts/handover/stop.sh' off pr 9"
+LIFT="$(T3_THREAD_ID=other-chief bash -c "$BACK" 2>&1)"
+check "pasted by its setter it lifts the stop" [ ! -e "$HOME/.himmel/state/cp/off.pr-9" ]
+check "with no missing-file line" lacks "$LIFT" "No such file"
 : > "$HOME/.himmel/state/cp/off.line-pass"
 check "the line pass switch is no merge stop" is merge-stop:line-pass state '<none>'
 check "the line pass switch has its own row" is line-pass state off

@@ -77,7 +77,7 @@ $seeded_fields"
 missing=""
 while IFS= read -r f; do
     [ -n "$f" ] || continue
-    printf '%s\n' "$listed" | grep -Fxq "$f" || missing="$missing [$f]"
+    grep -Fxq -- "$f" <<< "$listed" || missing="$missing [$f]"
 done <<EOF
 $(printf '%s\n%s\n' "$tpl_fields" "$sh_fields" | sort -u)
 EOF

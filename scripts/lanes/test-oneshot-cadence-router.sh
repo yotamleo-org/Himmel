@@ -16,7 +16,6 @@ SCRIPTS=(
   scripts/handover/compound-distill.sh
   scripts/luna/pipeline-cadence.sh
   scripts/luna/clip-relevance-cadence.sh
-  scripts/graphify/refresh-graph-map.sh
 )
 
 PIN='(--model[[:space:]=]+["'"'"']?(claude-|sonnet|haiku|opus|fable))|(MODEL=["'"'"']?(claude-|sonnet|haiku|opus|fable))|(\$\{[^}:-]*:?-(claude-(sonnet|haiku|opus|fable|[0-9])|sonnet|haiku|opus|fable))'

@@ -61,10 +61,12 @@ content deltas:
 - **Install route:** the `compatibility`, Status and Setup lines point at the
   pinned fork (`docs/setup/new-machine.md` section 4e) instead of upstream's
   `npm install -g @tobilu/qmd`.
-- **One section added:** `What works here (himmel fork, measured)`, under
-  `Collection Filtering` — query guidance measured on himmel's
-  own collections with `scripts/eval/qmd-quality/qmd-quality.sh`; re-run that
-  eval before changing it.
+- **Collection scoping and measured query guidance:** `Collection Filtering`,
+  the `Intent` and `HTTP API` examples, and the added
+  `What works here (himmel fork, measured)` section require a non-empty
+  `collections` list — query guidance measured on himmel's own collections with
+  `scripts/eval/qmd-quality/qmd-quality.sh`; re-run that eval before changing
+  it.
 
 ## Freshness & lifecycle
 
