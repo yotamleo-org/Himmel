@@ -887,8 +887,12 @@ the merge gate asks for the Claude review `/pr-check` records instead of a Codex
 The generated file carries a `_generated` note and an install with
 `--commit-install` commits it, so worktrees carry it too. An overlay you wrote yourself
 is never replaced or committed by the installer. A project that has `codex` on `PATH`
-at install time gets no overlay and keeps codex `hard` and `required: true`. To make
-codex a hard reviewer again after you install it, delete `scripts/cr/critics.local.json`.
+at install time gets no overlay and keeps codex `hard` and `required: true`. When you
+get codex later, run the install again: it replaces the generated overlay with one that
+changes nothing, so codex is a hard reviewer again, and back when codex is gone. It does so
+only with an overlay that an install on this computer wrote in this folder and nobody changed.
+Any other one stays, for example in a fresh clone, and the install says so; delete it to make
+codex a hard reviewer.
 
 **Rows whose provider has no launcher.** The supported providers are `openai-codex`,
 `claude-api` (alias `api`), `claude-subscription` (alias `subscription`) and `gemini-api`.
