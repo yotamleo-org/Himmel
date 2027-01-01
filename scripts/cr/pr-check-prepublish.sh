@@ -109,7 +109,7 @@ scan_range() {
         fail secret-scan "the branch has a merge with more than two parents: ${out%%$'\n'*} -> make it again as merges of two branches each"
         return
     fi
-    if ! { git archive -o "$tmp/main.tar" "$base" scripts/guardrails scripts/lib scripts/handover/chief-kit/bucket-gitleaks.sh .gitleaks.toml .leak-classes-ignore &&
+    if ! { git archive "$base" scripts/guardrails scripts/lib scripts/handover/chief-kit/bucket-gitleaks.sh .gitleaks.toml .leak-classes-ignore > "$tmp/main.tar" &&
         tar -xf "$tmp/main.tar" -C "$main" && git init -q "$scan"; }; then
         fail secret-scan "the scan cannot be set up -> check that main holds the two scanners"
         return

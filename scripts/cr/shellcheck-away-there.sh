@@ -12,8 +12,18 @@ case "$verb" in
     run)
         cd "$at" && bin=$(cat away/bin) || exit 2
         while IFS= read -r -d '' one; do set -- "$@" "$one"; done
-        slot="${XDG_CACHE_HOME:-$HOME/.cache}/himmel/shellcheck-slot.$((RANDOM % 4))"
-        if command -v lockf > /dev/null; then exec lockf -k -t 600 "$slot" "$bin/shellcheck" "$@" < /dev/null; fi
+        slot="${XDG_CACHE_HOME:-$HOME/.cache}/himmel/shellcheck-slot"
+        if command -v lockf > /dev/null; then
+            for ((i = 0; i < 600; i++)); do
+                for n in 0 1 2 3; do
+                    lockf -k -s -t 0 "$slot.$n" "$bin/shellcheck" "$@" < /dev/null
+                    rc=$?
+                    [ "$rc" = 75 ] || exit "$rc"
+                done
+                sleep 1
+            done
+            exit 75
+        fi
         # shellcheck source=scripts/lib/prim.sh
-        . away/scripts/lib/prim.sh && with_lock "$slot" "$bin/shellcheck" "$@" < /dev/null ;;
+        . away/scripts/lib/prim.sh && with_lock "$slot.$((RANDOM % 4))" "$bin/shellcheck" "$@" < /dev/null ;;
 esac

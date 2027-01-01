@@ -47,6 +47,12 @@ machine "$other"
 [ "$(bash "$away" open "$t/a")" = mac ] && [ "$(copies)" = 1 ]; say "the first machine in use is taken"
 out=$("$t/a/shellcheck" --format=json -- "$t/work/lib/a.sh"); [ "$?:$out" = '0:[]' ]; say "a clean file passes"
 [ "$(sed 1d "$t/called" | paste -sd ' ' -)" = '--format=json -- lib/a.sh' ] && case "$(head -n 1 "$t/called")" in */.himmel-shellcheck.*) ;; *) false ;; esac; say "it ran in the copy over there"
+if command -v lockf > /dev/null; then
+    for n in 0 1 3; do lockf -k "$FAR/.cache/himmel/shellcheck-slot.$n" sleep 20 & done
+    sleep 1; SECONDS=0
+    "$t/a/shellcheck" -- "$t/work/lib/a.sh" > /dev/null && "$t/a/shellcheck" -- "$t/work/lib/a.sh" > /dev/null && [ "$SECONDS" -lt 10 ]; say "with three places taken it takes the free one"
+    for n in $(jobs -p); do kill "$n"; done
+fi
 [ ! -e "$(head -n 1 "$t/called")/notes.md" ]; say "a page of text is not copied"
 bash "$away" close "$t/a"; [ "$(copies)" = 0 ]; say "the copy is removed"
 mkdir "$FAR/.himmel-shellcheck.old" "$FAR/.himmel-shellcheck.new" && touch -t 202001010000 "$FAR/.himmel-shellcheck.old"
