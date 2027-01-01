@@ -1,3 +1,4 @@
+// Promise: a finished change gets one CodeRabbit look and no second one, its points reach the builder, and a day without a look is told.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -131,10 +132,11 @@ test('the thread that opened the pull request owns it, an archived one does not'
   const top = mkdtempSync(join(tmpdir(), 'crg-'));
   roots.push(top);
   const db = join(top, 't.sqlite');
-  const link = (source, linkedAt) => JSON.stringify({ pullRequests: [{ repository: 'yotamleo-org/himmel', number: 7, source, linkedAt }] });
+  const link = (source, linkedAt) => JSON.stringify({ pullRequests: [{ repository: 'acme/app', number: 7, source, linkedAt }] });
   const r = spawnSync('sqlite3', [db, `create table orchestration_v2_projection_threads (thread_id, archived_at, deleted_at, payload_json);
     insert into orchestration_v2_projection_threads values ('gone', 'x', null, '${link('created', '4')}'), ('linked', null, null, '${link('agent', '3')}'), ('opened', null, null, '${link('created', '1')}');`]);
   assert.equal(r.status, 0);
-  assert.equal(owner(db, 7), 'opened');
-  assert.equal(owner(db, 8), '');
+  assert.equal(owner(db, 'Acme/App', 7), 'opened');
+  assert.equal(owner(db, 'Acme/App', 8), '');
+  assert.equal(owner(db, 'acme/else', 7), '');
 });

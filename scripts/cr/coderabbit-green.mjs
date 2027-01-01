@@ -86,18 +86,18 @@ export function pass({ repo, list, look, send, now = Date.now, log = console.log
   return waiting.length > looked && now() - last > DAY_MS ? 3 : 0;
 }
 
-export function owner(db, number) {
+export function owner(db, slug, number) {
   const sql = `select t.thread_id from orchestration_v2_projection_threads t, json_each(t.payload_json, '$.pullRequests') p
-    where lower(p.value ->> 'repository') = 'yotamleo-org/himmel' and p.value ->> 'number' = ${Number(number)} and t.archived_at is null and t.deleted_at is null
+    where lower(p.value ->> 'repository') = lower('${slug.replaceAll("'", "''")}') and p.value ->> 'number' = ${Number(number)} and t.archived_at is null and t.deleted_at is null
     order by p.value ->> 'source' = 'created' desc, p.value ->> 'linkedAt' desc limit 1`;
   const r = spawnSync('sqlite3', ['-readonly', db, sql], { encoding: 'utf8', timeout: 20000 });
   return r.status === 0 ? r.stdout.trim() : '';
 }
 
-function send(number, head, text) {
+function send(slug, number, head, text) {
   const userdata = process.env.T3_USERDATA || join(process.env.T3CODE_HOME || join(homedir(), '.t3'), 'userdata');
   const sent = (args, input) => spawnSync('bash', args, { input, encoding: 'utf8', timeout: 60000 }).status === 0;
-  const thread = owner(join(userdata, 'statev2.sqlite'), number);
+  const thread = owner(join(userdata, 'statev2.sqlite'), slug, number);
   const key = `coderabbit-${number}-${head.slice(0, 12)}`;
   return (thread !== '' && sent([join(ROOT, 'scripts/t3/t3-send.sh'), '--idempotency-key', key, '--exact-id', '--refuse-settled', thread, '-'], text))
     || sent([join(ROOT, 'scripts/audits/chief-alert.sh'), `No open thread owns this change.\n${text}`]);
@@ -109,12 +109,13 @@ function main() {
     console.log('skipped: no CodeRabbit for this repository here');
     return 0;
   }
+  const slug = origin.trim().replace(/\/$/, '').replace(/\.git$/, '').split(/[:/]/).slice(-2).join('/');
   const list = () => {
     const r = spawnSync('gh', ['pr', 'list', '--state', 'open', '--limit', '200', '--json', FIELDS], { cwd: ROOT, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, timeout: 60000 });
     if (r.status !== 0) throw new Error(`cannot list pull requests: ${r.stderr}`);
     return JSON.parse(r.stdout);
   };
-  return pass({ repo: ROOT, list, look: (cwd) => run({ cwd, base: 'origin/main', waitMs: 0 }), send });
+  return pass({ repo: ROOT, list, look: (cwd) => run({ cwd, base: 'origin/main', waitMs: 0 }), send: (...args) => send(slug, ...args) });
 }
 
 if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) process.exitCode = main();
