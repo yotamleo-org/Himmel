@@ -452,6 +452,11 @@ test("14220: a merged open ticket is not called on main while a source that coul
   expect(build(f).model.order!.rows.map((r) => r.landed)).toEqual([true, true, undefined]);
 });
 
+test("14220: part on main says when another ticket of the line is not in the Jira copy", () => {
+  const f = world([{ k: 1 }], { git: onMain("PROJ-1"), db: db({ rows: [orderLine("a", 1, "PROJ-1,PROJ-99")] }) });
+  expect(build(f).model.order!.rows.map((r) => [r.state, r.why, r.onMain])).toEqual([["part on main", "1 of its 2 tickets was not found in the Jira copy, so more of it may be open", "1 of 2 on main"]]);
+});
+
 test("14220: a Jira status left behind does not keep a merged ticket in the building, and its own line is no open rest", () => {
   const rows = [orderLine("left behind", 1, "PROJ-1"), orderLine("still built", 2, "PROJ-2"), orderLine("second change", 3, "PROJ-3"), orderLine("never merged", 4, "PROJ-4"), orderLine("in design", 5, "PROJ-5"), workRow("copy", "running", { where: "PROJ-1", src: "order:left behind" })];
   const f = world([{ k: 1, ...PROG }, { k: 2, ...PROG }, { k: 3, ...PROG }, { k: 4, ...PROG }, { k: 5, labels: ["phase:design"] }], { git: onMain("PROJ-1", "PROJ-2", "PROJ-3", "PROJ-5"), t3: [node("Build PROJ-2"), node("Build PROJ-5")], db: db({ rows, prs: [dbPr(9, "PROJ-3")] }) });

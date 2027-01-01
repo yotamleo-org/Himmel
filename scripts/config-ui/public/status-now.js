@@ -255,7 +255,7 @@ function orderItems(rawOrder, ctx) {
   for (const [idx, row] of rawOrder.entries()) {
     const parsed = parseFrontNote(row.note ?? "");
     const fasterTwin = ctx.consumeFasterMirror(row);
-    if ((row.state === "merged" || parsed.state === "merged") && !(row.state === "merged" && row.wait)) continue;
+    if ((row.state === "merged" || parsed.state === "merged") && !(row.state === "merged" && row.wait) && !row.landed) continue;
     if (!ctx.orderInVersion(row)) continue;
     const placeGroup = row.place ?? "front";
     const isParked = placeGroup === "parked" || row.state === "let go" || parsed.state === "let go";

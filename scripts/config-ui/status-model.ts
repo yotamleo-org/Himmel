@@ -499,12 +499,16 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
     return keys.some((k) => holdsOf.has(k)) ? "a hold on the ticket" : undefined;
   };
   const unseen = notHere && `, and ${notHere} cannot be seen here`;
+  const notInJira = (keys: string[]) => {
+    const missing = f.jira ? keys.filter((k) => !issues.has(k)).length : 0;
+    return !missing ? "" : keys.length === 1 ? "its ticket was not found in the Jira copy" : `${missing} of its ${keys.length} tickets ${missing === 1 ? "was" : "were"} not found in the Jira copy`;
+  };
   const whyNotKnown = (keys: string[]) => {
     if (!keys.length) return "the line names no ticket and no state";
     if (cannotRead) return `${cannotRead} could not be read`;
     if (stillReading) return `still reading ${stillReading}`;
-    const missing = f.jira ? keys.filter((k) => !issues.has(k)).length : 0;
-    if (missing) return keys.length === 1 ? "its ticket was not found in the Jira copy" : `${missing} of its ${keys.length} tickets ${missing === 1 ? "was" : "were"} not found in the Jira copy`;
+    const missing = notInJira(keys);
+    if (missing) return missing;
     if (keys.some((k) => sessions.get(k)?.some((s) => s.kind !== "chief"))) return `a session is on it, but nothing is being built yet${unseen}`;
     return `no sign of work on it${unseen}`;
   };
@@ -521,8 +525,9 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
     const state = saysLetGo ? "let go" : (known === "merged" && toClose && (open || wait) ? "part on main" : known) ?? (dropped ? "let go" : wait ? "waits" : typed ?? "not known");
     const on = wait ?? (state === "waits" || state === "part on main" ? blockedOn(r.keys) : undefined);
     const closing = state !== "merged" || !toClose ? undefined : r.keys.length === 1 ? "its ticket to be closed" : `${plural(toClose, "ticket", "tickets")} to be closed`;
+    const doubt = cannotRead ? `${cannotRead} could not be read` : stillReading ? `still reading ${stillReading}` : notInJira(r.keys);
     const why = state === "not known" ? whyNotKnown(r.keys) : state === "let go" ? (dropped ? whyLetGo(r.keys) : r.note!.replace(LET_GO, "") ? undefined : "no reason is written down")
-      : state === "part on main" && !on && (cannotRead || stillReading) ? `${cannotRead ? `${cannotRead} could not be read` : `still reading ${stillReading}`}, so more of it may be open` : undefined;
+      : state === "part on main" && !on && doubt ? `${doubt}, so more of it may be open` : undefined;
     const unread = state === "not known" && r.keys.length > 0 && !!(cannotRead || stillReading);
     const landed = unread && states.every((s) => s === "merged" || s === "landed");
     return { ...r, state, ...(why ? { why } : {}), ...(unread ? { unread: true as const } : {}), ...(landed ? { landed: true as const } : {}), ...(closing ? { wait: closing } : {}), ...(on && state !== "merged" && state !== "let go" ? { wait: on } : {}), ...(merged && merged < states.length ? { onMain: `${merged} of ${states.length} on main` } : {}) };
