@@ -60,7 +60,7 @@ export const GUARD_HOOKS = Object.freeze([
   guardFence('block-token-shaped-web-query.sh'),
   {
     matchesRefusedTools: true,
-    command: `bash "${GUARD_DIR}/translate-tool-call.sh" "${GUARD_DIR}/refuse-tool.sh"`,
+    command: `bash "${GUARD_DIR}/refuse-tool.sh"`,
   },
 ]);
 const OPS_HOOKS_PATH = join(HERE, '..', '..', 'marketplace', 'plugins', 'himmel-ops', 'hooks', 'hooks.json');
@@ -77,8 +77,9 @@ function opsMatcher(ops, script) {
 }
 
 function refusedTools(settings) {
-  const tools = (settings.permissions?.deny ?? []).filter((rule) => /^[A-Za-z]+$/.test(rule));
+  const tools = (settings.permissions?.deny ?? []).filter((rule) => !rule.includes('('));
   if (tools.length === 0) fail('the project settings refuse no tool as a whole');
+  if (!tools.every((tool) => /^\w+$/.test(tool))) fail('a tool the project settings refuse as a whole is not a plain name, so it makes no matcher');
   return tools.join('|');
 }
 

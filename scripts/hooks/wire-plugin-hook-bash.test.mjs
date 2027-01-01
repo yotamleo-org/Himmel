@@ -366,6 +366,8 @@ test('himmel-guard refuses each tool the project settings refuse as a whole', ()
   assert.ok(settings.permissions.deny.includes('PowerShell'));
   settings.permissions.deny.push('Monitor');
   assert.throws(() => wirer.assertGuardHooks(guard, undefined, JSON.stringify(settings)), /inventory mismatch/);
+  settings.permissions.deny = ['mcp__*'];
+  assert.throws(() => wirer.assertGuardHooks(guard, undefined, JSON.stringify(settings)), /not a plain name/);
   settings.permissions.deny = ['Bash(rm -r *)'];
   assert.throws(() => wirer.assertGuardHooks(guard, undefined, JSON.stringify(settings)), /refuse no tool as a whole/);
 });

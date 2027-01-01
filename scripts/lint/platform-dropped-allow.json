@@ -646,9 +646,7 @@
     "lines": [
       "    local deny_pwsh_hook=\"$hooks_dir/cadence-deny-powershell.sh\"",
       "        \"matcher\": \"PowerShell\",",
-      "          { \"type\": \"command\", \"command\": \"\\\"${bash_cmd}\\\" \\\"${deny_pwsh_hook}\\\"\" }",
-      "    [ -r \"$hooks_dir_check/cadence-deny-powershell.sh\" ] || \\",
-      "        echo \"WARN pipeline-cadence: deny-powershell hook not readable at $hooks_dir_check/cadence-deny-powershell.sh (PowerShell-tool calls will bypass every cadence guardrail)\" >&2"
+      "          { \"type\": \"command\", \"command\": \"\\\"${bash_cmd}\\\" \\\"${deny_pwsh_hook}\\\"\" }"
     ]
   },
   "scripts/luna/vault-stall-cadence.sh": {

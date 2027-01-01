@@ -880,11 +880,9 @@ cmd_arm() {
         echo "WARN pipeline-cadence: deny-background hook not readable at $hooks_dir_check/cadence-deny-background.sh (background-command denies will be silently absent)" >&2
     [ -r "$hooks_dir_check/cadence-approve-engines.sh" ] || \
         echo "WARN pipeline-cadence: approve-engines hook not readable at $hooks_dir_check/cadence-approve-engines.sh (engine calls will prompt or stall)" >&2
-    [ -r "$hooks_dir_check/cadence-deny-powershell.sh" ] || \
-        echo "WARN pipeline-cadence: deny-powershell hook not readable at $hooks_dir_check/cadence-deny-powershell.sh (PowerShell-tool calls will bypass every cadence guardrail)" >&2
 
     local project_settings="$HIMMEL_ROOT/.claude/settings.json" refused_tools
-    refused_tools=$(jq -ce '[.permissions.deny[] | select(test("^[A-Za-z]+$"))] | select(length > 0)' "$project_settings") || {
+    refused_tools=$(jq -ces 'select(length == 1) | [.[0].permissions.deny[] | select(contains("(") | not)] | select(length > 0)' "$project_settings") || {
         echo "ERR pipeline-cadence: cannot read which tools $project_settings refuses, so the scheduled runs would not refuse them; nothing was armed. Restore it: git -C '$HIMMEL_ROOT' checkout HEAD -- .claude/settings.json" >&2
         exit 2
     }

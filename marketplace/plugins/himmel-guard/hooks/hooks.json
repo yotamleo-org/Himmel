@@ -50,7 +50,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/translate-tool-call.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/refuse-tool.sh\"",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/refuse-tool.sh\"",
             "timeout": 15,
             "onFailure": "block"
           }

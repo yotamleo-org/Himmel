@@ -756,6 +756,10 @@ rc=0; out=$(sb_cron arm --vault "$VAULT" --force 2>&1) || rc=$?
 assert_rc "cron arm without the project settings is refused" 2 "$rc"
 assert_contains "cron arm without the project settings names the file" "cannot read which tools $SB_CRON/.claude/settings.json refuses" "$out"
 if cmp -s "$CSTATE/crontab.before" "$CSTATE/crontab"; then pass "cron arm without the project settings changes no crontab"; else fail "cron arm without the project settings changed the crontab"; fi
+cat "$SB_CRON/.claude/settings.json.hidden" "$SB_CRON/.claude/settings.json.hidden" > "$SB_CRON/.claude/settings.json"
+rc=0; out=$(sb_cron arm --vault "$VAULT" --force 2>&1) || rc=$?
+assert_rc "cron arm with two documents in the project settings is refused" 2 "$rc"
+if cmp -s "$CSTATE/crontab.before" "$CSTATE/crontab"; then pass "cron arm with two documents in the project settings changes no crontab"; else fail "cron arm with two documents in the project settings changed the crontab"; fi
 mv "$SB_CRON/.claude/settings.json.hidden" "$SB_CRON/.claude/settings.json"
 
 echo "TEST: cron arm stays silent when both cadence hooks are readable"

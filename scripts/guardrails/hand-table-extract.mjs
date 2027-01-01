@@ -90,6 +90,7 @@ function scopeSkip(ws) {
 }
 
 const DIRECT = [
+  [/^bash "\$\{CLAUDE_PLUGIN_ROOT\}\/hooks\/(refuse-tool\.sh)"$/, (m) => m[1]],
   [/\/scripts\/trust\/shadow-ledger\.mjs" (\w+)$/, (m) => `shadow-ledger-${m[1]}`],
   [/stop-queue\.mjs" enqueue --key [\w-]+ -- bun "[^"]*\/session-run-hook\.ts" ([\w-]+)$/, (m) => `session-run-${m[1]}`],
   [/^bun "[^"]*\/scripts\/observability\/session-run-hook\.ts" ([\w-]+)$/, (m) => `session-run-${m[1]}`],
