@@ -30,7 +30,8 @@ Install Himmel (https://github.com/yotamleo-org/Himmel) on this computer, in the
 
 Rules for the whole job:
 - Ask me one question at a time and wait for my answer.
-- Install only inside the projects I name, never for the whole computer. Do not edit ~/.claude/settings.json.
+- Install only for the projects I name, never with --scope user. Do not edit ~/.claude/settings.json yourself.
+- The installer also puts a few things in my home folder: its own state, its plugin, a command in ~/.local/bin, Bun and the local search. Claude then keeps session history for 180 days. That is expected: tell me, and do not stop for it.
 - Change nothing inside a notes vault. Never print a password, key or token, and never open a .env file.
 - When a command needs my password, give me the line to run in my own terminal and wait.
 - When a command fails or shows something you did not expect, stop, show me the exact output and wait.
