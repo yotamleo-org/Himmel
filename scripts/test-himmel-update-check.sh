@@ -1075,8 +1075,8 @@ assert_contains "config_ui never set up, bun missing: row says skipped" "STATUS=
 assert_eq "config_ui never set up, bun missing: an old retry marker goes" "no" "$([ -f "$HOME/.himmel/state/config-ui-rebuild-pending" ] && echo yes || echo no)"
 
 make_cui_repo scripts/config-ui/server.ts
-mkdir -p "$TMP/cui-units"; : > "$TMP/cui-units/himmel-ui.service"
-run_cui apply CUI_NO_BUN=1 HIMMELCTL_SYSTEMD_USER_UNIT_DIR="$TMP/cui-units"
+mkdir -p "$TMP/cui-own-units"; : > "$TMP/cui-own-units/himmel-ui.service"
+run_cui apply CUI_NO_BUN=1 HIMMELCTL_SYSTEMD_USER_UNIT_DIR="$TMP/cui-own-units"
 assert_eq "config_ui service there, bun missing: rc 1" "1" "$cui_rc"
 assert_contains "config_ui service there, bun missing: row says failed" "STATUS=failed" "$cui_out"
 rm -f "$HOME/.himmel/state/config-ui-rebuild-pending"
