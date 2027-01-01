@@ -3,7 +3,6 @@ package blockeditlivesettings
 import "himmel/core/internal/shell"
 
 var (
-	assignRE           = shell.NewERE(`^[A-Za-z_][A-Za-z0-9_]*=`)
 	sedAddressRE       = shell.NewERE(`^([0-9]+(,([0-9]+|\$))?|\$)`)
 	agyConversationRE  = shell.NewERE(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 	t3WorktreeRE       = shell.NewERE(`\.t3/worktrees/([^[:space:];&|<>()]*)`)

@@ -143,10 +143,12 @@ X_MEDIA_FETCH_SUFFIX="marketplace/plugins/obsidian-triage/tools/x-media-fetch.py
 ENSURE_DEPS_SUFFIX="marketplace/plugins/obsidian-triage/tools/ensure-deps.sh"
 FXTWITTER_SUFFIX="marketplace/plugins/obsidian-triage/tools/fxtwitter-enrich.mjs"
 REDDIT_ENRICH_SUFFIX="marketplace/plugins/obsidian-triage/tools/reddit-enrich.mjs"
+RELATED_NOTES_SUFFIX="marketplace/plugins/obsidian-triage/tools/related-notes.py"
 ENGINE_LIST="python:${VAULT_LINT_SUFFIX} python3:${VAULT_LINT_SUFFIX} \
 python:${HARVEST_SUFFIX} python3:${HARVEST_SUFFIX} \
 python:${IG_MEDIA_FETCH_SUFFIX} python3:${IG_MEDIA_FETCH_SUFFIX} \
 python:${X_MEDIA_FETCH_SUFFIX} python3:${X_MEDIA_FETCH_SUFFIX} \
+python3:${RELATED_NOTES_SUFFIX} \
 node:${IS_THIN_SUFFIX} node:${EVIDENCE_KIND_SUFFIX} node:${DAILY_TIMELINE_SUFFIX} \
 node:${FXTWITTER_SUFFIX} node:${REDDIT_ENRICH_SUFFIX} \
 bash:${ENSURE_DEPS_SUFFIX}"

@@ -102,7 +102,7 @@ if mode == 'chains':
         groups.append('rest of ' + fv)
     print('priority: ' + (' | '.join(groups) or 'none'))
     sys.exit(0)
-TOK = re.compile(r'([(\[])|([)\]])|(\+)|(?<![\w.-])(HIMMEL-)?(\d{3,5})(?![\w-]|\.\d)(\s*\(CLOUD\))?')
+TOK = re.compile(r'([(\[])|([)\]])|(\+)|(?<![\w.-])(HIMMEL-)?(\d{3,5})(?![\w-]|\.\d)')
 LINE = re.compile(r'^(\s*(?:[-*]\s+)?(?:\*\*)?priority:(?:\*\*)?\s*)(.*)$')
 
 text = open(doc, encoding='utf-8', errors='surrogateescape', newline='').read()
