@@ -725,6 +725,7 @@ scripts/hooks/test-escape-class-corpus.sh	57
 scripts/hooks/test-fork-precommit-core.sh	62
 scripts/hooks/test-gen-changelog.sh	4
 scripts/hooks/test-gitattributes-no-driver.sh	0
+scripts/hooks/test-guard-bus-store.sh	17
 scripts/hooks/test-guard-empty-expansion.sh	16
 scripts/hooks/test-guard-rm-writes.sh	4
 scripts/hooks/test-guard-unwrap-nested-xargs.sh	3

@@ -193,6 +193,7 @@ scripts/hooks/test-crlf-boundary.sh	39
 scripts/hooks/test-end-session-wiki.sh	51
 scripts/hooks/test-escape-class-corpus.sh	65
 scripts/hooks/test-fork-precommit-core.sh	76
+scripts/hooks/test-guard-bus-store.sh	20
 scripts/hooks/test-guard-empty-expansion.sh	16
 scripts/hooks/test-hook-chain-latency.sh	112
 scripts/hooks/test-hook-construct-scaling.sh	80

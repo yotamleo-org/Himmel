@@ -669,6 +669,7 @@ scripts/hooks/test-escape-class-corpus.sh	local	behaviour suite, 0 catches in th
 scripts/hooks/test-fork-precommit-core.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/hooks/test-gen-changelog.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/hooks/test-gitattributes-no-driver.sh	local	behaviour suite, 0 catches in the 400-PR audit window
+scripts/hooks/test-guard-bus-store.sh	pr	guard
 scripts/hooks/test-guard-empty-expansion.sh	pr	guard
 scripts/hooks/test-guard-worker-cache-ttl.sh	pr	guard
 scripts/hooks/test-guard-rm-writes.sh	pr	guard

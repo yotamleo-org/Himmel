@@ -7392,7 +7392,8 @@ bad JSON, a non-string command) is scanned as raw text and denied when it names
 the bus root; otherwise it is allowed, so a hook bug never locks a session out.
 Bypass when it is started: `BUS_STORE_GUARD_OK=1` in the launching shell.
 It reads text, not a parsed shell command, so it can miss a write and it can
-refuse a command that only quotes the store's path.
+refuse a command that only quotes the store's path. Suite:
+`scripts/hooks/test-guard-bus-store.sh`.
 
 ### Hook-integrity pin: monotonic re-pin + anchor-tamper fence
 

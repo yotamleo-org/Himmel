@@ -32,7 +32,6 @@ scripts/hooks/test-block-write-into-main-checkout-matrix2.sh	162
 scripts/hooks/test-block-write-into-main-checkout-matrix3.sh	149
 scripts/hooks/test-block-write-into-main-checkout-wrappers.sh	117
 scripts/hooks/test-block-write-into-main-checkout.sh	229
-scripts/hooks/test-guard-bus-store.sh	17
 scripts/handover/chief-kit/test-headed-arm-worker-env.sh	18
 scripts/handover/chief-kit/test-headed-arm-worker.sh	188
 scripts/handover/chief-kit/test-headed-arm-worker-b.sh	208

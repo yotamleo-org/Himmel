@@ -410,6 +410,7 @@ scripts/hooks/test-codex-plugin-security-hooks.sh	mktemp	1
 scripts/hooks/test-codex-run-hook.sh	mktemp	1
 scripts/hooks/test-end-session-wiki.sh	mktemp	2
 scripts/hooks/test-fork-precommit-core.sh	mktemp	1
+scripts/hooks/test-guard-bus-store.sh	mktemp	1
 scripts/hooks/test-inject-initiative.sh	errexit	1
 scripts/hooks/test-inject-initiative.sh	mktemp	1
 scripts/hooks/test-inject-where-are-we.sh	mktemp	1
