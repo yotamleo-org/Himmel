@@ -10,9 +10,9 @@ The refusal may come from the required-check read, before the GO gate; that pass
 Usage: live-gate-e2e.sh [--repo <owner/name>]   (default: the REPO value in this script; private, created when absent)
 It opens PRs there, closes leftover test/e2e-* PRs first and does not delete the repo.
 Refused in CI, and against a repo named Himmel or the anchor's own origin.
-Env: HIMMEL_REPO (required, the primary checkout), E2E_WORKDIR (clone dir).
+Env: HIMMEL_REPO (required, the primary checkout), E2E_WORKDIR (clone dir). This help exits 2.
 EOF
-  exit 0 ;;
+  exit 2 ;;
 esac
 _TK='HIMMEL-'
 unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE

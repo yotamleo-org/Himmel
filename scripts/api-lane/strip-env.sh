@@ -5,9 +5,9 @@ case "${1:-}" in
   cat <<'EOF'
 strip-env.sh: run a command without the Anthropic credentials and the API-lane variables this script lists.
 Usage: strip-env.sh -- <cmd> [args...]
-Exit: the command's own status; 2 usage.
+Exit: the command's own status; 2 this help or usage.
 EOF
-  exit 0 ;;
+  exit 2 ;;
 esac
 [ "${1:-}" = "--" ] && shift
 [ "$#" -gt 0 ] || { echo "usage: strip-env.sh -- <cmd> [args...]" >&2; exit 2; }

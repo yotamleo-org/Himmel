@@ -7,7 +7,7 @@
 set -uo pipefail
 case "${1:-}" in
 -h|--help)
-  cat <<'EOF'
+  cat >&2 <<'EOF'
 guard-gh.sh: check git state before a gh call. It prints the cleaned arguments, one per line.
 Usage: guard-gh.sh pr-create [--allow-dirty] [--allow-merged-base] [gh args...]
        guard-gh.sh pr-push   [--allow-stale] [gh args...]

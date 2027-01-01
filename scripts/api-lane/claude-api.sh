@@ -109,6 +109,7 @@ api_runtime_exit() {
 }
 trap api_runtime_exit EXIT
 
+# A just-forked subshell still holds our traps, so end it with SIGKILL.
 drop_timer() {
   [ -z "${1:-}" ] || { kill -KILL "$1" && wait "$1"; } 2>/dev/null
   return 0

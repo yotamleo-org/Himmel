@@ -10,9 +10,9 @@ run-suite.sh: run ONE root of the shell-test tree, so a worker can read its inbo
 Usage: run-suite.sh --plan                      print the roots, run nothing
        run-suite.sh [--runner <path>] [<root>]  run that root (default: the first)
 Prints "CHECKPOINT <i>/<n> <root> rc=<rc> next=<root|none>".
-Exit: the root's own status; 2 bad usage or unknown root.
+Exit: the root's own status; 2 this help, bad usage or unknown root.
 EOF
-  exit 0 ;;
+  exit 2 ;;
 esac
 
 RUNNER=""

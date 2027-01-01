@@ -12,10 +12,10 @@ case "${1:-}" in
 orphan-check.sh: count the phase-A review candidates of a branch that no verdict addresses.
 Usage: orphan-check.sh [--branch <branch>]   (default: the current branch)
 Prints one "orphan-check: <N> ..." line on stdout and each orphan id on stderr.
-Exit: 0 check ran (N is the signal, not the exit status), 2 usage error,
+Exit: 0 check ran (N is the signal, not the exit status), 2 this help, usage error,
 unresolvable branch, or a refused anchor hand-off, 3 not inside a git repository.
 EOF
-  exit 0 ;;
+  exit 2 ;;
 esac
 
 branch=""

@@ -8,8 +8,9 @@ if ((process.argv[2] === '-h' || process.argv[2] === '--help')) {
   process.stdout.write(`cache-report.mjs: cache hit rate and cheaper TTL per call kind and model, from the API launch records.
 Usage: node cache-report.mjs [<launches.jsonl>]   (default: the API lane's state folder in your home)
 Gaps are measured between completion times, so a long call can make an expired prefix look reusable.
+Exit: 0 report printed, 2 this help.
 `);
-  process.exit(0);
+  process.exit(2);
 }
 const file = process.argv[2] ?? join(homedir(), '.himmel', 'state', 'api-credit', 'launches.jsonl');
 const kinds = Object.create(null);

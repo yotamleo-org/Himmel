@@ -10,10 +10,10 @@ cr-reset.sh: reset the /pr-check review-round state of a PR's head branch.
 Usage: cr-reset.sh <pr-number>
 Round files are renamed to <file>.bak-<timestamp>, not deleted.
 Refused inside a Claude session (CLAUDECODE set).
-Exit: 0 reset, 1 bad input, 5 lock or state error, 12 not resettable (closed,
+Exit: 0 reset, 1 bad input, 2 this help, 5 lock or state error, 12 not resettable (closed,
 fork, or no review-round state), 13 gh failed, 19 agent marker.
 EOF
-  exit 0 ;;
+  exit 2 ;;
 esac
 
 PR="${1:-}"

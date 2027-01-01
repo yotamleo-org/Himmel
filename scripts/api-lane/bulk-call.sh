@@ -13,7 +13,8 @@ Usage: bulk-call.sh --task-id ID --class-file F --paths-file F --model M --max-b
 flash model (both tool-free, no file contents attached). --kind batch: gemini flash only, one request per file.
 Env: as the model's launcher (HIMMEL_API_LANE=on, and HIMMEL_API_ACCOUNT, HIMMEL_OPENAI_ACCOUNT or
 HIMMEL_GEMINI_ACCOUNT); HIMMEL_API_TOOLS and HIMMEL_API_KIND are set here.
-The subscription is used only with HIMMEL_API_FALLBACK=on. Refused from a chief worker or relay.
+The subscription is used only with HIMMEL_API_FALLBACK=on or a HIMMEL_API_CHAIN that ends in sub;
+HIMMEL_API_FALLBACK=off always forbids it. Refused from a chief worker or relay.
 Stdout: the artifact path (--cancel: an acknowledgement). Exit: 0 OK; 3 DENIED, ERROR, INVALID,
 REFUSED, TIMEOUT or CANCELLED; 2 refused before any call, or the run could not be closed or its
 artifact written after it; 4 not a trusted dispatch.
