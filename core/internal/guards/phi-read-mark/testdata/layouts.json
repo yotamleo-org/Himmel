@@ -9,6 +9,13 @@
     "house/.config/himmel/phi/phi-roots": "# list\n@ROOT@/listed\n  @ROOT@/spaced \t\n"
   },
   "links": {"work/through": "@ROOT@/listed"}
+}, "newline": {
+  "files": {
+    "work/open/a.txt": "x\n",
+    "marked/.salus": "",
+    "marked\n/e.txt": "x\n"
+  },
+  "links": {"work/alias": "@ROOT@/marked\n"}
 }, "oddblank": {
   "files": {
     "work/open/a.txt": "x\n",

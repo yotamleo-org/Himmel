@@ -78,7 +78,8 @@ for (const [rel, pattern] of [
 // whatever go.mod replaces.
 const { execFileSync } = require('node:child_process');
 const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'go-ports-'));
-const env = { ...process.env, XDG_CONFIG_HOME: dir };
+const config = process.env.XDG_CONFIG_HOME || path.join(require('node:os').homedir(), '.config');
+const env = process.platform === 'linux' ? { GOENV: path.join(config, 'go/env'), ...process.env, XDG_CONFIG_HOME: dir } : process.env;
 const go = (...args) => execFileSync('go', args, { encoding: 'utf8', env, stdio: ['ignore', 'pipe', 'pipe'] });
 if (!own) try {
   const program = path.join(dir, 'himmel');

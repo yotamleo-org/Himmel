@@ -101,7 +101,14 @@ func Check(input guards.Input) (d guards.Decision, err error) {
 		return c.mark(), nil
 	}
 	for _, p := range c.paths {
-		if c.salusAbove(p) || c.salusAbove(c.canon(p)) {
+		if c.salusAbove(p) {
+			return c.mark(), nil
+		}
+		canon := c.canon(p)
+		if c.unsure {
+			return guards.Decision{}, guards.ErrNoAnswer
+		}
+		if c.salusAbove(canon) {
 			return c.mark(), nil
 		}
 		listed, ok := c.listed(p)
@@ -274,6 +281,7 @@ func (c *call) canon(path string) string {
 	for p != "" {
 		if c.exists(p) {
 			if real, err := filepath.EvalSymlinks(c.at(p)); err == nil {
+				c.unsure = c.unsure || strings.Contains(real, "\n")
 				return strings.TrimSuffix(real, "/") + rest
 			}
 		}

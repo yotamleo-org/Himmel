@@ -122,6 +122,9 @@ func AnsweredAlike(t *testing.T, s Suite, cases []Case) (answered, refused int) 
 		if errors.Is(err, guards.ErrNoAnswer) {
 			return
 		}
+		if err != nil {
+			t.Errorf("%s: a fault in Go: %v\n input  %s", c.Name, err, c.Payload())
+		}
 		answers.Add(1)
 		script := w.Shell(t, c, time.Minute)
 		if got != script {

@@ -105,10 +105,20 @@ func TestSameMarkAsScript(t *testing.T) {
 	}
 }
 
-// Which blanks end a line of the list differs per system, so a list with a rare
-// one is the script's to read, unless another line already gives the mark.
-func TestNoAnswerForRareBlanksInTheList(t *testing.T) {
-	for file, wantHanded := range map[string]bool{"blank\u00a0/d.txt": true, "work/open/a.txt": true, "listed/c.txt": false} {
+// The script's to read: a list with a rare blank, as which blanks end a line
+// differs per system, unless another line already gives the mark; and a link to
+// a folder with a line break in its name, which the script's shell cuts off.
+func TestNoAnswerForRareBlanks(t *testing.T) {
+	for _, c := range []struct {
+		layout, file string
+		handed       bool
+	}{
+		{"oddblank", "blank\u00a0/d.txt", true},
+		{"oddblank", "work/open/a.txt", true},
+		{"oddblank", "listed/c.txt", false},
+		{"newline", "work/alias", true},
+		{"newline", "work/open/a.txt", false},
+	} {
 		for _, lang := range []string{"", "C.UTF-8"} {
 			handed := false
 			w := scripttest.NewWorld(t, scripttest.Suite{Data: "testdata", Check: func(in guards.Input) (guards.Decision, error) {
@@ -116,10 +126,10 @@ func TestNoAnswerForRareBlanksInTheList(t *testing.T) {
 				handed = errors.Is(err, guards.ErrNoAnswer)
 				return d, err
 			}})
-			input := `{"tool_name":"Read","session_id":"s-1","tool_input":{"file_path":"` + scripttest.RootMark + "/" + file + `"}}`
-			w.Go(scripttest.Case{Input: input, Layout: "oddblank", Env: map[string]string{"LANG": lang}})
-			if handed != wantHanded {
-				t.Errorf("%q with LANG=%q: handed to the script = %v", file, lang, handed)
+			input := `{"tool_name":"Read","session_id":"s-1","tool_input":{"file_path":"` + scripttest.RootMark + "/" + c.file + `"}}`
+			w.Go(scripttest.Case{Input: input, Layout: c.layout, Env: map[string]string{"LANG": lang}})
+			if handed != c.handed {
+				t.Errorf("%q with LANG=%q: handed to the script = %v", c.file, lang, handed)
 			}
 		}
 	}
