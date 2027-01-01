@@ -11,6 +11,7 @@ pick=$anchor/ci/pick-tests.sh
 . "$anchor/lib/review-default-base.sh" && . "$anchor/lib/git-clean.sh" && . "$anchor/lib/prim.sh" && . "$anchor/lib/sha256-bin.sh" && . "$anchor/lib/portable-timeout.sh" || exit 2
 git_env_scrub
 export GIT_NO_REPLACE_OBJECTS=1
+unset SHELL_LINT_SKIP_SHELLCHECK SHELL_LINT_REUSE_SHELLCHECK SHELLCHECK_OPTS
 if ! base=$(cr_default_base_ref); then
     if [ "$*" = active ]; then
         git rev-parse --git-dir > /dev/null || exit 2
@@ -65,7 +66,7 @@ verify() {
     if [ -f "$cert" ]; then
         { IFS= read -r form; read -r _ of; read -r _ head; read -r _ t b; } < "$cert"
     fi
-    if [ "$form" != "short 1" ] || [ "$of" != "$branch" ] || [ "$head" != "$tip" ]; then
+    if [ "$form" != "short 2" ] || [ "$of" != "$branch" ] || [ "$head" != "$tip" ]; then
         echo "FAIL upload: the check has not passed for this version -> run pr-check-prepublish.sh check --title-file FILE --body-file FILE"
         exit 1
     fi
@@ -77,7 +78,7 @@ verify() {
 if [ "$verb" = verify ]; then verify; fi
 [ "$verb" = check ] || die "expected active, check or verify"
 
-failed=0 tests_at=none tested=0 linted=0 lint_here=0 lint_why="" machine_pid=""
+failed=0 tests_at=none tested=0 linted=0 lint_why="" machine_pid=""
 fail() { printf 'FAIL %s: %s\n' "$1" "$2"; failed=1; }
 pass() { printf 'PASS %s\n' "$1"; }
 tmp=$(tmpdir) || die "no scratch directory"
@@ -177,11 +178,20 @@ lint_open() { lint_why="$lint_why${lint_why:+; }$1"; }
 show_lint() {
     linted=1
     fail lint "GitHub will refuse these lines:"
-    awk '/^PASS /{show=0} /^FAIL /{show=1} /^OFFBOX-/{show=0} show' "$1" | head -n 200 | sed 's/^/    /'
+    awk '/^PASS /{show=0} /^FAIL /{show=1} /^OFFBOX-/{show=0} show' "$1" | head -n 200 | sed "s#$tmp/merged/##g; s/^/    /"
 }
-lint_runs() { bash "$tmp/lint-changed.sh" "$tmp/lint" "$mb" "$mb" "$@" < /dev/null > "$tmp/linted" 2>&1; }
+join_main() {
+    local tree joined
+    tree=$(git merge-tree --write-tree "$newest" "$tip" 2>&1) || { fail lint "the change cannot be merged with $db at ${newest:0:12} -> git merge origin/$db"; return 1; }
+    joined=$(git -c user.name=himmel -c user.email=himmel@localhost commit-tree "$tree" -p "$newest" -p "$tip" -m joined) &&
+        git clone -q --shared --no-checkout . "$tmp/merged" && git -C "$tmp/merged" checkout -q --detach "$joined" && return
+    fail lint "the change joined with $db cannot be checked out"
+    return 1
+}
+lint_runs() { (cd "$tmp/merged" && bash "$tmp/lint-changed.sh" "$tmp/lint" HEAD^1 HEAD^1 "$@") < /dev/null > "$tmp/linted" 2>&1; }
 light_lints() {
-    git show "$mb:scripts/ci/lint-changed.sh" > "$tmp/lint-changed.sh" || { fail lint "main has no scripts/ci/lint-changed.sh"; return; }
+    join_main || return
+    git show "$newest:scripts/ci/lint-changed.sh" > "$tmp/lint-changed.sh" || { fail lint "main has no scripts/ci/lint-changed.sh"; return; }
     if SHELL_LINT_SKIP_SHELLCHECK=1 lint_runs; then return; fi
     if grep -q '^FAIL ' "$tmp/linted"; then show_lint "$tmp/linted"; else fail lint "it did not run: $(tail -n 1 "$tmp/linted")"; fi
 }
@@ -190,19 +200,19 @@ shellcheck_with() {
     elif grep -qxF 'FAIL shell-lint (exit 1):' "$tmp/linted"; then show_lint "$tmp/linted"
     else lint_open "ShellCheck broke off ($2): $(tail -n 1 "$tmp/linted" | cut -c1-200)"; fi
 }
-shellcheck_away() {
-    local rc=0 host
-    host=$(bash "$anchor/cr/shellcheck-away.sh" open "$tmp/away" 2> "$tmp/away.said") || rc=$?
-    case "$rc" in
-        0) SHELL_LINT_JOBS=4 shellcheck_with "$tmp/away" "on $host"; bash "$anchor/cr/shellcheck-away.sh" close "$tmp/away" ;;
-        3) lint_here=1 ;;
-        *) lint_open "$(tail -n 1 "$tmp/away.said")" ;;
-    esac
-}
 shellcheck_here() {
     local bin
     if bin=$(bash "$anchor/cr/pinned-shellcheck.sh" "$HIMMEL_REPO/.github/ci-image/requirements-shellcheck.txt" 2> "$tmp/pinned.said"); then shellcheck_with "$bin" here
     else lint_open "$(tail -n 1 "$tmp/pinned.said")"; fi
+}
+shellcheck_away() {
+    local rc=0 host
+    host=$(cd "$tmp/merged" && bash "$anchor/cr/shellcheck-away.sh" open "$tmp/away" 2> "$tmp/away.said") || rc=$?
+    case "$rc" in
+        0) SHELL_LINT_JOBS=4 shellcheck_with "$tmp/away" "on $host"; bash "$anchor/cr/shellcheck-away.sh" close "$tmp/away" ;;
+        3) shellcheck_here ;;
+        *) lint_open "$(tail -n 1 "$tmp/away.said")" ;;
+    esac
 }
 no_answer() {
     [ "$tests_at" != github ] || left_to_github "$1"
@@ -315,11 +325,10 @@ scan_range
 light_lints
 [ "$failed" != 0 ] || shellcheck_away
 [ "$failed" != 0 ] || run_tests
-[ "$failed$linted$lint_here" != 001 ] || shellcheck_here
 [ "$failed$linted" != 00 ] || fail lint "ShellCheck has NOT RUN, and the upload waits for it: $lint_why -> run this check again when one of them answers"
 if [ "$failed" = 0 ]; then
     [ "$(git rev-parse HEAD)" = "$tip" ] || die "the branch moved during the check"
-    mkdir -p "${cert%/*}" && printf '%s\n' 'short 1' "branch $branch" "head $tip" "inputs $title_sum $body_sum" "tests $tests_at $tested" |
+    mkdir -p "${cert%/*}" && printf '%s\n' 'short 2' "branch $branch" "head $tip" "inputs $title_sum $body_sum" "tests $tests_at $tested" |
         atomic_write "$cert" || die "cannot save the record"
     word=GREEN
     if [ "$tests_at" = github ] || [ -s "$tmp/open" ] || [ -s "$tmp/rest" ]; then

@@ -42,15 +42,15 @@ It names everything that is red in one go:
 2. the form of the commit messages;
 3. the secret scan and the scan for private text, over the files, the messages, the title
    and the text;
-4. the light lints of the changed lines (`scripts/ci/lint-changed.sh`). A missing tool is red too, and named.
+4. the light lints of the changed lines (`scripts/ci/lint-changed.sh`), on the change joined with the newest main. A missing tool is red too, and named.
 
 These run on your computer and take seconds. Only when they are green ShellCheck follows, in the
 version GitHub is pinned to, over the changed files and the ones that load them:
 
 - on the first other machine in `~/.himmel/machines.json` that is enabled, has an `sshAlias` and the capability
   `shell`. `scripts/cr/shellcheck-away.sh` copies the shell files there and removes them afterwards;
-- when that machine gives no answer, on the rented machine, with the tests;
-- when that file names no other machine and no rented one answers, on your computer, one file at a time.
+- when that file names no other machine, on your computer, one ShellCheck at a time;
+- when neither gives an answer, on the rented machine, with the tests.
 
 Without an answer of ShellCheck there is no upload, and the check says what it waits for.
 

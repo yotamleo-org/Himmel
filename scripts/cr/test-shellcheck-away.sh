@@ -26,6 +26,7 @@ if [ "\$1" = --version ]; then echo "version: $2"; exit 0; fi
 printf '%s\n' "\$PWD" "\$@" > "$t/called"
 if grep -q broken lib/a.sh; then echo '[{"file":"lib/a.sh","line":1,"code":1,"message":"from there"}]'; exit 1; fi
 if grep -q dies lib/a.sh; then exit 137; fi
+if grep -q mute lib/a.sh; then exit 0; fi
 echo '[]'
 FAKE
 }
@@ -33,7 +34,7 @@ chmod +x "$t/bin/ssh" && program "$FAR/.cache/himmel/shellcheck-$version" "${ver
 export PATH="$t/bin:$PATH"
 machine() { printf '{"machines":[{"id":"me","sshAlias":"localhost","capabilities":["shell"],"enabled":true}%s]}\n' "$1" > "$HIMMEL_MACHINES_CONFIG"; }
 other=',{"id":"off","sshAlias":"dead","capabilities":["shell"],"enabled":false},{"id":"m","sshAlias":"mac","capabilities":["shell"],"enabled":true}'
-cd "$t/work" && git init -q && echo ok > lib/a.sh && echo notes > notes.md && git add -A || exit 2
+cd "$t/work" && git init -q && echo ok > lib/a.sh && echo notes > notes.md && mkdir -p away/scripts/cr && echo "echo '[]'" > away/scripts/cr/shellcheck-away-there.sh && git add -A || exit 2
 bad=0
 say() { local rc=$?; if [ "$rc" = 0 ]; then echo "PASS $1"; else echo "FAIL $1"; bad=1; fi; }
 copies() { find "$FAR" -maxdepth 1 -name '.himmel-shellcheck.*' | wc -l | tr -d ' '; }
@@ -60,11 +61,14 @@ bash "$away" open "$t/d" > /dev/null; [ ! -e "$FAR/.himmel-shellcheck.old" ] && 
 bash "$away" close "$t/d"; rmdir "$FAR/.himmel-shellcheck.new"
 
 echo broken > lib/a.sh
-bash "$away" open "$t/b" > /dev/null; out=$("$t/b/shellcheck" -- "$t/work/lib/a.sh"); [ "$?:$(jq -r '.[0].file' <<< "$out")" = "1:$t/work/lib/a.sh" ]; say "a finding comes back with the path of this checkout"
+bash "$away" open "$t/b" > /dev/null; out=$("$t/b/shellcheck" -- "$t/work/lib/a.sh"); [ "$?:$(jq -r '.[0].file' <<< "$out")" = "1:$t/work/lib/a.sh" ]; say "a finding comes back with the path of this checkout, also when the checkout holds a file named like the runner"
 bash "$away" close "$t/b"
 echo dies > lib/a.sh
 bash "$away" open "$t/c" > /dev/null; "$t/c/shellcheck" -- "$t/work/lib/a.sh" > /dev/null; [ "$?" = 137 ]; say "a ShellCheck that dies there is no pass"
 bash "$away" close "$t/c"
+echo mute > lib/a.sh
+bash "$away" open "$t/e" > /dev/null; "$t/e/shellcheck" -- "$t/work/lib/a.sh" > /dev/null 2>&1; [ "$?" = 2 ]; say "an end without a result is no pass"
+bash "$away" close "$t/e"
 
 cat > "$t/bin/python3" <<'FAKE'
 #!/usr/bin/env bash

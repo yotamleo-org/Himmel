@@ -10,7 +10,7 @@ case "$verb" in
         bash "$at/away/scripts/cr/pinned-shellcheck.sh" "$at/away/.github/ci-image/requirements-shellcheck.txt" > "$at/away/bin" ;;
     close) case "$at" in "$HOME"/.himmel-shellcheck.*) rm -rf "$at" ;; esac ;;
     run)
-        cd "$at" && bin=$(cat away/bin) || exit 2
+        cd "$at/tree" && bin=$(cat ../away/bin) || exit 2
         while IFS= read -r -d '' one; do set -- "$@" "$one"; done
         slot="${XDG_CACHE_HOME:-$HOME/.cache}/himmel/shellcheck-slot"
         if command -v lockf > /dev/null; then
@@ -25,5 +25,5 @@ case "$verb" in
             exit 75
         fi
         # shellcheck source=scripts/lib/prim.sh
-        . away/scripts/lib/prim.sh && with_lock "$slot.$((RANDOM % 6))" "$bin/shellcheck" "$@" < /dev/null ;;
+        . ../away/scripts/lib/prim.sh && with_lock "$slot.$((RANDOM % 6))" "$bin/shellcheck" "$@" < /dev/null ;;
 esac

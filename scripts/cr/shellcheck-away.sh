@@ -43,10 +43,10 @@ fi
 none() { echo "$host gives no ShellCheck: $(grep . "$folder/said" | tail -n 1 | cut -c1-200)" >&2; exit 1; }
 name=.himmel-shellcheck.$$.$RANDOM$RANDOM
 there=$(tar -cf - -C "$anchor" "${far#away/}" scripts/cr/pinned-shellcheck.sh scripts/lib/prim.sh .github/ci-image/requirements-shellcheck.txt |
-    "${link[@]}" -o ControlMaster=auto -o ControlPersist=900 "$host" "cd && umask 077 && mkdir -p $name/away && tar -xf - -C $name/away && cd $name && pwd" 2> "$folder/said") || none
+    "${link[@]}" -o ControlMaster=auto -o ControlPersist=900 "$host" "cd && umask 077 && mkdir -p $name/away $name/tree && tar -xf - -C $name/away && cd $name && pwd" 2> "$folder/said") || none
 [[ "$there" =~ ^/[A-Za-z0-9._/-]+$ ]] || none
 printf '%s\n' "$sock" > "$folder/sock" && printf '%s\n' "$host" > "$folder/host" && printf '%s\n' "$there" > "$folder/there" && printf '%s\n' "$root" > "$folder/root" || exit 1
-if ! tar -czf - -C "$root" --null -T "$folder/files" 2> "$folder/said" | "${link[@]}" "$host" "tar -xzf - -C '$there' && bash '$there/$far' open '$there'" 2>> "$folder/said"; then
+if ! tar -czf - -C "$root" --null -T "$folder/files" 2> "$folder/said" | "${link[@]}" "$host" "tar -xzf - -C '$there/tree' && bash '$there/$far' open '$there'" 2>> "$folder/said"; then
     bash "${BASH_SOURCE[0]}" close "$folder"
     none
 fi
@@ -57,7 +57,7 @@ folder=$(cd "$(dirname "$0")" && pwd) && root=$(cat "$folder/root") && there=$(c
 said=$(for one; do printf '%s\0' "${one#"$root"/}"; done |
     ssh -o BatchMode=yes -o ConnectTimeout=8 -o ServerAliveInterval=15 -o ControlPath="$(cat "$folder/sock")" "$(cat "$folder/host")" "bash '$there/away/scripts/cr/shellcheck-away-there.sh' run '$there'")
 rc=$?
-[ "$rc" -gt 1 ] || jq -c --arg root "$root/" 'map(.file = $root + .file)' <<< "$said" || exit 2
+[ "$rc" -gt 1 ] || jq -ce --arg root "$root/" 'map(.file = $root + .file)' <<< "$said" || exit 2
 exit "$rc"
 SHIM
 chmod +x "$folder/shellcheck" && printf '%s\n' "$host"
