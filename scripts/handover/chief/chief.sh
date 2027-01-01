@@ -2809,7 +2809,7 @@ doc_budget_report() {
         { n += length($0) + 1 }
         END { flush() }' "$doc" | sort -rn | sed -n '1,3p' | awk -F'\t' '{ printf "%s%s %s", (NR > 1 ? ", " : ""), $2, $1 }')"
     local pool_note
-    pool_note="$(LC_ALL=C awk '/^## / { live = ($0 == "## Live state") } live && index($0, "pool-disposition:") == 1 { n++; b += length($0) + 1 } END { if (n) printf "; carried pool-disposition lines: %d, %d bytes", n, b }' "$doc")"
+    pool_note="$(export LC_ALL=C; awk '/^## / { live = ($0 == "## Live state") } live && index($0, "pool-disposition:") == 1 { n++; b += length($0) + 1 } END { if (n) printf "; carried pool-disposition lines: %d, %d bytes", n, b }' "$doc")"
     while [ "$i" -lt 3 ]; do
         i=$((i + 1))
         row="- doc over budget: $whole/$budget bytes, $outside/$limit outside Current direction; largest: $parts$pool_note. Shrink it before the next hand-over."

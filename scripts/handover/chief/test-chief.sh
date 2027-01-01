@@ -479,7 +479,7 @@ check "16b all 702 letters claimed: reports past-ZZ exhaustion" "$(printf '%s\n'
 blocked16A="$root/tester/createerror/DEMO-nextleg-${today}A-chief.md"
 mkdir -p "$blocked16A"
 rc16c=0
-out16c="$(LC_ALL=C chief new --bucket createerror 2>&1)" || rc16c=$?
+out16c="$(LC_ALL=C; export LC_ALL; chief new --bucket createerror 2>&1)" || rc16c=$?
 check "16c non-collision at A: exits 1" "$rc16c" "1"
 check "16c non-collision at A: reports the underlying error" "$(printf '%s\n' "$out16c" | grep -ci 'is a directory')" "1"
 check "16c non-collision at A: never tries B" "$([ -e "$root/tester/createerror/DEMO-nextleg-${today}B-chief.md" ] && echo yes || echo no)" "no"
@@ -487,7 +487,7 @@ check "16c non-collision at A: does not report exhaustion" "$(printf '%s\n' "$ou
 
 long16_name="$(printf '%0260d' 0)-chief"
 rc16d=0
-out16d="$(LC_ALL=C chief new --bucket longname --name "$long16_name" 2>&1)" || rc16d=$?
+out16d="$(LC_ALL=C; export LC_ALL; chief new --bucket longname --name "$long16_name" 2>&1)" || rc16d=$?
 check "16d non-collision with no candidate: exits 1" "$rc16d" "1"
 check "16d non-collision with no candidate: reports the underlying error" "$(printf '%s\n' "$out16d" | grep -ci 'file name too long')" "1"
 check "16d non-collision with no candidate: does not report exhaustion" "$(printf '%s\n' "$out16d" | grep -c 'all 26 letters')" "0"
@@ -1722,7 +1722,7 @@ check "120 T11b a next doc leaves the release token none yet" "$(grep -c 'none y
 HANDOVER_DIR="$root" bash "$QL" release "$root/tester/b120card/DEMO-nextleg-${today}A-chief.md" "$(token_of "$out120c")" >/dev/null 2>&1
 dir120="$(section_of "$docB120" 'Current direction' | sed '/./,$!d' | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}')"
 check "120 T13 the Current direction is byte for byte the predecessor's" "$(printf '%s\n' "$dir120" | cmp -s - "$fx120/expected-direction.txt" && echo same || echo differs)" "same"
-prose120="$(LC_ALL=C awk 'NR == FNR { if ($0 != "" && index($0, "{{") == 0) s[$0] = 1; next } $0 != "" && ($0 in s) { n += length($0) + 1 } END { print n + 0 }' "$REPO_REAL/docs/handover/chief-template.md" "$docB120")"
+prose120="$(LC_ALL=C; export LC_ALL; awk 'NR == FNR { if ($0 != "" && index($0, "{{") == 0) s[$0] = 1; next } $0 != "" && ($0 in s) { n += length($0) + 1 } END { print n + 0 }' "$REPO_REAL/docs/handover/chief-template.md" "$docB120")"
 echo "# 120 T14 measure: template prose $prose120 of $(doc_whole "$docB120") bytes; line share against the predecessor: $(comm -12 <(sort -u "$tmp/docB120.first") <(sort -u "$docA120") | grep -c .) of $(grep -c . "$tmp/docB120.first") non-blank lines"
 check "120 T14 template prose is within its bound" "$([ "$prose120" -le 7200 ] && [ $((prose120 * 100 / $(doc_whole "$docB120"))) -le 20 ] && echo yes)" "yes"
 
