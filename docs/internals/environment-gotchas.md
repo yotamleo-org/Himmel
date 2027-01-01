@@ -476,7 +476,9 @@ Bounds are the backstop for everything the seam does not cover:
   grew since the last look, or while the processor time of its processes changed
   and its last line is less than one cap old. Otherwise a `[LOOK]` line says
   what was seen (log, processor time, processes) before it is stopped. Past its
-  cap it goes on at most until the run budget is used up.
+  cap it goes on at most until the run budget is used up. `scripts/lib/look-timeout.sh`
+  gives any other command the same look; the bun tests, the nightly proof drivers
+  and the proof checks of a station run under it.
 - The whole-run budget can run out before a full corpus has run on a slow or
   loaded host, and a run it truncates is not reported green: it exits 1 and
   names the suites that did not run. `SUITE_ROTATE` (default on) leaves a

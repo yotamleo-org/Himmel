@@ -971,7 +971,7 @@ trap on_signal TERM INT HUP
 
 CADENCE_USAGE_LANE=api fleet_launch_commit || { NO_FB=1; exit 10; }
 if [ "$PROBE" = 0 ]; then
-  SESSION_ID="$(cat /proc/sys/kernel/random/uuid 2>/dev/null || uuidgen 2>/dev/null || node -p 'require("node:crypto").randomUUID()')"
+  SESSION_ID="$(env -u NODE_OPTIONS node -p 'require("node:crypto").randomUUID()')"
   SESSION_ID="$(printf '%s' "$SESSION_ID" | tr 'A-F' 'a-f')"
   [[ "$SESSION_ID" =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]] || SESSION_ID=""
   [ -z "$SESSION_ID" ] || SID_ARGS=(--session-id "$SESSION_ID")
