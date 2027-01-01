@@ -80,23 +80,20 @@ const within = (then, at, ms) => !!then && Date.parse(at) - Date.parse(then) < m
 /** The rows of one thing in several places, like `critic-review/<change>`: the same cause is told once a day for all of them. */
 const besideOf = (rows, { worker, cause }) => (worker.includes('/') ? rows.filter((r) => r.body.worker !== worker && r.body.cause === cause && r.body.worker.split('/')[0] === worker.split('/')[0]) : []);
 
-/** Told when it was never told, and in a new spell only when the last word is a day old; never while another call is telling it. */
-const due = (b, at, beside) => !b.quiet && !within(b.claim, at, CLAIM_MS) && (!b.told || (b.told < b.since && !within(b.told, at, DAY)))
+/** Told when it was never told, and in a new spell only when the last word is a day old; never while another call is telling it. A check is told for its new failures only. */
+const due = (b, at, beside) => !b.quiet && !within(b.claim, at, CLAIM_MS) && (!b.told || (!b.fails && b.told < b.since && !within(b.told, at, DAY)))
   && !beside.some((r) => within(r.body.told, at, DAY) || within(r.body.claim, at, CLAIM_MS));
 
-/** The failures of the last run, and those that went away within a day, each with the time of the first run without it. */
-function failsBefore(was, at) {
-  const gone = Object.entries(was.gone ?? {}).filter(([, t]) => within(t, at, DAY));
-  return { gone, known: new Set([...(was.fails ?? []), ...gone.map(([f]) => f)]) };
-}
+/** The failures that were there within a day, each with the time of the first run without it: this one, or the one that ended the alert. */
+const failsBefore = (was, at) => new Map([...Object.entries(was.gone ?? {}), ...(was.fails ?? []).map((f) => [f, was.over || at])].filter(([, t]) => within(t, at, DAY)));
 
 /** The change one more sighting makes to its row, or the new row. The call that finds it due claims the telling in the same write. */
 function seen(cur, { worker, cause, data, list }, at, rows, call, each) {
   const was = cur?.body ?? { worker, cause, count: 0, first: at, since: at, told: '' };
-  const { gone, known } = failsBefore(was, at), now = data.fails ?? [], fresh = now.filter((f) => !known.has(f)), untold = [...(was.told ? [] : was.untold ?? []), ...fresh];
-  const words = list && untold.length ? wordsOf(cause, list, new Set(untold)) : null, sameSpell = worker === DOCTOR && within(was.over, at, DAY);
-  const next = { ...data, count: was.count + 1, last: at, over: '', ...(cur && cur.state !== 'open' && !sameSpell ? { since: at } : {}),
-    ...(data.fails ? { untold, gone: Object.fromEntries([...(was.fails ?? []).map((f) => [f, at]), ...gone].filter(([f]) => !now.includes(f))) } : {}),
+  const known = failsBefore(was, at), now = data.fails ?? [], fresh = now.filter((f) => !known.has(f)), untold = [...(was.told ? [] : was.untold ?? []), ...fresh];
+  const words = list && untold.length ? wordsOf(cause, list, new Set(untold)) : null;
+  const next = { ...data, count: was.count + 1, last: at, over: '', ...(cur && cur.state !== 'open' ? { since: at } : {}),
+    ...(data.fails ? { untold, gone: Object.fromEntries([...known].filter(([f]) => !now.includes(f))) } : {}),
     ...(fresh.length ? { told: '' } : {}), ...(words ? { text: cutWords(words.text, 600), todo: cut(words.todo ?? data.todo, 400) } : {}) };
   if (each || due({ ...was, ...next }, at, besideOf(rows, was))) Object.assign(next, { claim: at, call });
   return cur ? { cur, kind: 'row.set', state: 'open', data: next } : { data: { ...was, ...next } };

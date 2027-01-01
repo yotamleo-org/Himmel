@@ -443,6 +443,35 @@ test('AL30 a failure that is away for less than a day is not told again, after m
   }
 });
 
+test('AL32 the absence of a failure counts from the run that ended the alert, also when the check is back with something else', () => {
+  const warn = 'WARN C74-config: /0/a is old', a = 'FAIL C74-config: /1/a is missing', b = 'FAIL C74-config: the file is not readable';
+  const sandboxed = () => {
+    const s = sandbox(), out = s.at('doctor.log');
+    return { s, run: (day, time, ...lines) => {
+      const at = `2026-01-0${day}T${time}:00.000Z`;
+      fs.writeFileSync(out, DOCTOR(...lines));
+      const told = s.direct(at, 'findings', 'himmel-doctor', out);
+      for (const line of told) s.direct(at, 'told', line.split('\t')[1]);
+      return told.length;
+    } };
+  };
+  const one = sandboxed();
+  assert.equal(one.run(1, '05:00', a), 1);
+  assert.equal(one.run(2, '05:00'), 0);
+  assert.equal(one.run(2, '20:00', warn), 0);
+  assert.equal(one.run(3, '06:00', warn, a), 1, 'missing for 25 hours, with a warning in between');
+  const two = sandboxed();
+  assert.equal(two.run(1, '05:00', a), 1);
+  assert.equal(two.run(2, '05:00'), 0);
+  assert.equal(two.run(3, '06:00', b), 1);
+  assert.equal(two.run(3, '07:00', a, b), 1, 'missing for 26 hours, with another failure in between');
+  const three = sandboxed();
+  assert.equal(three.run(1, '05:00', a), 1);
+  assert.equal(three.run(2, '05:00'), 0);
+  assert.equal(three.run(2, '20:00', a), 0, 'missing for 15 hours');
+  assert.equal(three.s.rows()[0].body.since, '2026-01-02T20:00:00.000Z', 'the alert is open since it came back');
+});
+
 test('AL31 a new failure whose message reached nobody still comes first in the next one, with its own step', () => {
   const s = sandbox({ inbox: false }), out = s.at('doctor.log');
   const run = (...ns) => {
