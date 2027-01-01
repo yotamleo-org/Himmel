@@ -429,9 +429,15 @@ days_in "$WORK/mdm.plist" 25
 has "an MDM number comes before the managed files" "$(PATH="$WORK/plutil-shim:$PATH" HIMMEL_DOCTOR_MDM_PLIST="$WORK/mdm.plist" period)" "$WORK/mdm.plist (25 days)"
 retention 180
 rm -rf "$HIMMEL_DOCTOR_MANAGED_DIR"
-mkdir -p "$HOME/.claude-deepseek"; days_in "$HOME/.claude-deepseek/settings.json" 180; days_in "$HOME/.claude-deepseek/remote-settings.json" 30
-has "a server policy of an extra home counts for that home" "$(period)" "managed settings decide, $HOME/.claude-deepseek/remote-settings.json (30 days)"
-rm -rf "${HOME:?}/.claude-deepseek"
+days_in "$CLAUDE_CONFIG_DIR/remote-settings.json" 3650
+for extra in .claude-deepseek .claude-openrouter; do
+    mkdir -p "$HOME/$extra"; days_in "$HOME/$extra/settings.json" 30; days_in "$HOME/$extra/remote-settings.json" 3650
+    has "a server policy does not count in a launcher's home: $extra" "$(period)" "before 180 days in: $HOME/$extra (30 days)"
+    days_in "$HOME/$extra/settings.json" 180; days_in "$HOME/$extra/remote-settings.json" 30
+    has "and does not blame it either: $extra" "$(period)" "OK   C154-history-retention: managed settings keep session history for 3650 days"
+    rm -rf "${HOME:?}/$extra"
+done
+rm -f "$CLAUDE_CONFIG_DIR/remote-settings.json"
 mkdir -p "$HOME/.claude" "$HOME/.claude-openrouter"
 printf '{"cleanupPeriodDays": 30}\n' > "$HOME/.claude/settings.json"
 printf '{"cleanupPeriodDays": 180}\n' > "$HOME/.claude-openrouter/settings.json"

@@ -22,14 +22,15 @@ _hist_num() { local v; v=$(_hist_conf "$1" "$2"); case "$v" in ''|*[!0-9]*) ;; *
 
 _hist_day() { case "$1" in ''|*[!0-9]*) printf 'none' ;; *) jq -rn --argjson t "$1" '$t | strftime("%Y-%m-%d")' ;; esac; }
 
-# The managed number, as "<days> <where>", when the managed source Claude Code uses has one. It uses one source: server, then MDM, then files, unless the first one with a policy key or managedSourcesBehavior sets that to "merge".
+# The managed number, as "<days> <where>", when the managed source Claude Code uses has one. It uses one source: server, then MDM, then files, unless the first one with a policy key or managedSourcesBehavior sets that to "merge". The launchers' homes get no server settings: Claude Code does not use them with another ANTHROPIC_BASE_URL.
 _hist_managed() {
-    local dir="${HIMMEL_DOCTOR_MANAGED_DIR:-}" mdm="${HIMMEL_DOCTOR_MDM_PLIST:-/Library/Managed Preferences/com.anthropic.claudecode.plist}" f
+    local server="$1/remote-settings.json" dir="${HIMMEL_DOCTOR_MANAGED_DIR:-}" mdm="${HIMMEL_DOCTOR_MDM_PLIST:-/Library/Managed Preferences/com.anthropic.claudecode.plist}" f
+    case "$1" in "${HOME:-}/.claude-deepseek"|"${HOME:-}/.claude-openrouter") server="" ;; esac
     if [ -z "$dir" ]; then
         if [ "$(uname -s)" = Darwin ]; then dir="/Library/Application Support/ClaudeCode"; else dir=/etc/claude-code; fi
     fi
     {
-        [ ! -f "$1/remote-settings.json" ] || jq -c --arg at "$1/remote-settings.json" '{at: $at, doc: .}' "$1/remote-settings.json"
+        [ ! -f "$server" ] || jq -c --arg at "$server" '{at: $at, doc: .}' "$server"
         [ ! -f "$mdm" ] || plutil -convert json -o - "$mdm" | jq -c --arg at "$mdm" '{at: $at, doc: .}'
         for f in "$dir/managed-settings.json" "$dir/managed-settings.d"/*.json; do
             [ ! -f "$f" ] || jq -c . "$f"
