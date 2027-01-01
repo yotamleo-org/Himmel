@@ -8,7 +8,7 @@ full compat matrix.
 ## Files
 - **`hooks.json`** — the project hook config (Codex recognises a project
   `.codex/hooks.json` layer). Every tracked entry runs
-  `run-hook.sh --sandbox <script.sh>` found from the git root of the session's
+  `run-hook.sh --sandbox chain:<name>` found from the git root of the session's
   folder (`sh -c` around `git rev-parse --show-toplevel`, so any shell Codex
   picks can run it), because Codex runs a hook command in the folder the
   session started in, which can be a subfolder or a linked worktree (read in
@@ -33,12 +33,22 @@ full compat matrix.
   `hookSpecificOutput.additionalContext` JSON channel (raw stdout is not a
   reliable Codex context channel). The wrap is gated on the **event**, not the
   exit code (any exit code → additionalContext; these events have no deny path).
-  Adding hooks re-trust-hashes `.codex/hooks.json` on the next Codex session.
+  Codex approves an entry by a hash over its command text and time limit, so a
+  changed or new entry costs every user a new approval. Adding or removing a
+  check does not: it changes only `hook-chains.conf`.
+  `scripts/codex/test-codex-hook-chains.sh` pins the text of every entry.
+- **`hook-chains.conf`** — the checks of each chain, in the order they run, one
+  chain per line: `<chain>: <check> <check>`. A check is a file in
+  `scripts/hooks`. `run-hook.sh` reads it for every call; programs that need the
+  checks of an entry read it through `scripts/codex/hook-chains.mjs`. An unknown
+  chain, a chain without checks and a missing or unreadable list refuse a tool
+  call before it runs; on a lifecycle entry they report a hook failure.
 - **`run-hook.sh`** — the shell wrapper every entry invokes. Codex injects no
   `CLAUDE_PROJECT_DIR` for project hooks (plugin hooks get
   `CLAUDE_PLUGIN_ROOT`), so the wrapper derives the repo root from its **own**
   location (`.codex/..`) and exports `CLAUDE_PROJECT_DIR` for the guardrail
-  scripts. It owns the `--lifecycle` contract, takes `--permission-request` from
+  scripts. It puts the checks of `hook-chains.conf` in place of `chain:<name>`
+  (file names, `a.sh+b.sh`, work as well), owns the `--lifecycle` contract, takes `--permission-request` from
   an entry for permission requests (no entry has it today), and delegates to
   `codex-hook-adapter.sh` (below), because Codex blocks a tool call on a JSON
   decision on stdout (`permissionDecision:"deny"`, or the older

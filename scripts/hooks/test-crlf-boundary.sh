@@ -509,7 +509,7 @@ CRLF_CWD="$AGY_SALUS" check block-agy-salus-egress Bash 0 "ls" "allow a local li
 printf '\nCompleteness guard\n'
 
 REPO="$(cd "$SCRIPT_DIR/../.." && pwd)"
-LISTS="$(cat "$REPO/.claude/settings.json" "$REPO/.codex/hooks.json" \
+LISTS="$(cat "$REPO/.claude/settings.json" "$REPO/.codex/hooks.json" "$REPO/.codex/hook-chains.conf" \
     "$REPO/marketplace/plugins/himmel-ops/hooks/hooks.json" "$REPO/marketplace/plugins/himmel-guard/hooks/hooks.json" \
     "$SCRIPT_DIR/antigravity-hook-adapter.sh" "$REPO/scripts/lib/wire-pretooluse-hooks.sh" \
     "$REPO/docs/setup/settings-template.json" "$REPO/scripts/luna/pipeline-cadence.sh")" \

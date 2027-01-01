@@ -19,15 +19,17 @@ PRE='{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","comma
 BOTH='{"hooks":{"SessionStart":[{"matcher":"startup","hooks":[{"type":"command","command":"x"}]}],"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"y"}]}]}}'
 
 run_case() {
-    local name="$1" expect="$2" hpath="$3" body="$4" before="${5:-}"
+    local name="$1" expect="$2" hpath="$3" body="$4" before="${5:-}" list="${6:-}" list_before="${7:-}"
     local dir="$TMP_ROOT/$name"
-    mkdir -p "$dir/scripts/parity" "$dir/scripts/lib" "$dir/scripts/himmel" "$dir/docs/internals" "$dir/src"
+    mkdir -p "$dir/scripts/parity" "$dir/scripts/lib" "$dir/scripts/himmel" "$dir/scripts/codex" "$dir/docs/internals" "$dir/src"
     cp "$REPO/scripts/parity/test-ws5-invariants.sh" "$REPO/scripts/parity/t12-no-bloat-lib.sh" "$dir/scripts/parity/"
     cp "$REPO/scripts/himmel/go-phase.mjs" "$REPO/scripts/himmel/registry-effective.mjs" "$dir/scripts/himmel/"
+    cp "$REPO/scripts/codex/hook-chains.mjs" "$dir/scripts/codex/"
     if [ -n "$before" ]; then
         mkdir -p "$dir/$(dirname "$hpath")"
         printf '%s\n' "$before" > "$dir/$hpath"
     fi
+    [ -z "$list_before" ] || printf '%s\n' "$list_before" > "$dir/.codex/hook-chains.conf"
     printf '| copilot | deferred |\n' > "$dir/docs/internals/lane-parity.md"
     printf '# fixture\n' > "$dir/CLAUDE.md"
     printf 'export const x = 1;\n' > "$dir/src/a.ts"
@@ -38,6 +40,7 @@ run_case() {
     "${g[@]}" checkout -q -b feat >/dev/null 2>&1
     mkdir -p "$dir/$(dirname "$hpath")"
     printf '%s\n' "$body" > "$dir/$hpath"
+    [ -z "$list" ] || printf '%s\n' "$list" > "$dir/.codex/hook-chains.conf"
     printf '# vendored\n' > "$dir/$(dirname "$hpath")/VENDORED.md"
     "${g[@]}" add -A >/dev/null 2>&1
     "${g[@]}" commit -q -m feat >/dev/null 2>&1 || { fail "$name: fixture feat commit failed"; return; }
@@ -126,7 +129,9 @@ run_case table-unreadable FAIL "$project" '{' "$base"
 
 echo "== T13(a): the pin recorder may join a session-start entry the base has =="
 codex=.codex/hooks.json
-codex_table() { jq -c "{hooks: {SessionStart: .hooks.SessionStart}} | .hooks.SessionStart[0].hooks |= ($1)" "$REPO/$codex"; }
+codex_full="$TMP_ROOT/codex-hooks.json"
+node "$REPO/scripts/codex/hook-chains.mjs" "$REPO/$codex" > "$codex_full" || fail "the checks of the Codex table cannot be read"
+codex_table() { jq -c "{hooks: {SessionStart: .hooks.SessionStart}} | .hooks.SessionStart[0].hooks |= ($1)" "$codex_full"; }
 session() { table "$1" | jq -c '{hooks: {SessionStart: .hooks.PreToolUse}}'; }
 recorded="$(codex_table .)"
 unrecorded="$(codex_table 'map(.command |= sub("record-hook-integrity\\.sh\\+"; ""))')"
@@ -150,7 +155,7 @@ run_case disk-and-probe FAIL "$project" "$(table diskProbe)" "$disk_base"
 run_case disk-other-matcher FAIL "$project" "$(table diskOther)" "$disk_base"
 run_case disk-lone-chain FAIL "$project" "$(table diskLone)" "$(table fewer)"
 run_case disk-session-start FAIL "$project" "$(session disk)" "$(session diskBase)"
-codex_pre() { jq -c '{hooks: {PreToolUse: .hooks.PreToolUse}} | walk(if type == "object" and has("command") then .command |= sub("\\+block-whole-disk-search\\.sh"; "") else . end) | '"$1" "$REPO/$codex"; }
+codex_pre() { jq -c '{hooks: {PreToolUse: .hooks.PreToolUse}} | walk(if type == "object" and has("command") then .command |= sub("\\+block-whole-disk-search\\.sh"; "") else . end) | '"$1" "$codex_full"; }
 codex_base="$(codex_pre .)"
 codex_disk() { codex_pre "(.hooks.PreToolUse[] | select(.matcher == \"$1\") | .hooks[] | select(.command | $2) | .command) += \"$3\""; }
 for c in 'disk Bash test("\\.sh\\+") +block-whole-disk-search.sh' \
@@ -165,9 +170,17 @@ for c in 'disk Bash test("\\.sh\\+") +block-whole-disk-search.sh' \
     run_case "codex-$c_name" "$c_expect" "$codex" "$c_body" "$codex_base"
 done
 
+echo "== T13(a): a check in the chain list counts like one in the table =="
+named="$(cat "$REPO/$codex")"
+list="$(cat "$REPO/.codex/hook-chains.conf")"
+run_case codex-names-instead-of-files PASS "$codex" "$named" "$(cat "$codex_full")" "$list"
+run_case codex-list-more FAIL "$codex" "$named" "$named" "$(sed 's/^shell: .*/& block-t13a-probe.sh/' "$REPO/.codex/hook-chains.conf")" "$list"
+run_case codex-list-swapped FAIL "$codex" "$named" "$named" "$(sed 's/^read: .*/read: block-t13a-probe.sh/' "$REPO/.codex/hook-chains.conf")" "$list"
+run_case codex-list-without-a-chain FAIL "$codex" "$named" "$named" "$(sed '/^read: /d' "$REPO/.codex/hook-chains.conf")" "$list"
+
 if [ "$failures" -ne 0 ]; then
     echo "FAIL: $failures case(s) failed"
     exit 1
 fi
-echo "PASS: T13(a) control (36 cases)"
+echo "PASS: T13(a) control (40 cases)"
 exit 0

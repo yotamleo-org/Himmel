@@ -5,6 +5,7 @@
 import { readFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { expandHooks, listBeside } from '../codex/hook-chains.mjs';
 import { unwrap } from '../himmel/go-phase.mjs';
 import { readPhaseEntry } from '../hooks/wire-hook-bash.mjs';
 
@@ -194,15 +195,18 @@ function checkPhaseEntries(hooks) {
 export function extract(root = ROOT) {
   const out = [];
   for (const table of TABLES) {
-    const text = readFileSync(join(root, table.file), 'utf8');
+    const file = join(root, table.file);
+    const text = readFileSync(file, 'utf8');
     if (table.id === 'v1-adopter') {
       out.push(...v1Groups(table, text));
     } else if (table.id === 'antigravity') {
       out.push(...settingsGroups(table, JSON.parse(text)['himmel-antigravity-backstop'], antigravityEntry));
+    } else if (table.id === 'codex') {
+      out.push(...settingsGroups(table, expandHooks(JSON.parse(text), listBeside(file)).hooks, codexEntry));
     } else {
       if (table.id === 'claude') checkPhaseEntries(JSON.parse(text).hooks);
       const hooks = JSON.parse(table.id === 'claude' ? unwrap(text) : text).hooks;
-      out.push(...settingsGroups(table, hooks, table.id === 'codex' ? codexEntry : claudeEntry));
+      out.push(...settingsGroups(table, hooks, claudeEntry));
     }
   }
   return supported(out);

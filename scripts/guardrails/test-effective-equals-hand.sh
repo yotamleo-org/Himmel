@@ -78,7 +78,7 @@ refused "a changed group matcher fails parity" "$ROOT" "$(mutated_registry '.gro
 
 mkdir -p "$TMP/hand/.claude" "$TMP/hand/.codex" "$TMP/hand/.agents" "$TMP/hand/scripts/lib" \
   "$TMP/hand/marketplace/plugins/himmel-ops/hooks" "$TMP/hand/marketplace/plugins/himmel-guard/hooks" || exit 1
-for f in .claude/settings.json .codex/hooks.json .agents/hooks.json scripts/lib/wire-pretooluse-hooks.sh \
+for f in .claude/settings.json .codex/hooks.json .codex/hook-chains.conf .agents/hooks.json scripts/lib/wire-pretooluse-hooks.sh \
   marketplace/plugins/himmel-ops/hooks/hooks.json marketplace/plugins/himmel-guard/hooks/hooks.json; do
   cp "$ROOT/$f" "$TMP/hand/$f" || exit 1
 done

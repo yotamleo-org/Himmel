@@ -186,6 +186,7 @@ run_check_batch "$REPO" \
 echo "== 3: active Write - basename classes deny (any depth / outside repo) =="
 run_check_batch "$REPO" \
     "3: hooks.json (nested, plugin tree)" deny "$REPO/marketplace/plugins/himmel-ops/hooks/hooks.json" \
+    "3: hook-chains.conf (any tree)" deny "$REPO/docs/foo/hook-chains.conf" \
     "3: CLAUDE.md nested under docs/foo" deny "$REPO/docs/foo/CLAUDE.md" \
     "3: AGENTS.md at repo root" deny "$REPO/AGENTS.md"
 run_check_batch "$HERMES" \

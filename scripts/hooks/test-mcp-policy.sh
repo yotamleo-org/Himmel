@@ -249,8 +249,11 @@ size=$(wc -c < "$MCP_POLICY_AUDIT_LOG" | tr -d ' ')
 if [ -f "$MCP_POLICY_AUDIT_LOG.1" ] && [ "$size" -le 800 ]; then ok "audit log rotates past max_bytes (live $size bytes)"; else bad "no rotation (live $size bytes, .1 present: $([ -f "$MCP_POLICY_AUDIT_LOG.1" ] && echo y || echo n))"; fi
 unset MCP_POLICY_REGISTRY
 
+mkdir -p "$TMP/full/.claude" "$TMP/full/.codex"
+cp "$REPO_ROOT/.claude/settings.json" "$TMP/full/.claude/"
+node "$REPO_ROOT/scripts/codex/hook-chains.mjs" "$REPO_ROOT/.codex/hooks.json" > "$TMP/full/.codex/hooks.json"
 for list in .claude/settings.json .codex/hooks.json; do
-    missed=$(jq -rn --slurpfile p "$REPO_ROOT/scripts/guardrails/mcp-policy.json" --slurpfile h "$REPO_ROOT/$list" '
+    missed=$(jq -rn --slurpfile p "$REPO_ROOT/scripts/guardrails/mcp-policy.json" --slurpfile h "$TMP/full/$list" '
         [$h[0].hooks.PreToolUse[] | select(any(.hooks[].command; test("mcp-policy\\.sh"))) | .matcher] as $starts
         | $p[0].servers | to_entries[] | .key as $server | (.value.allow_destructive // []) as $allowed
         | (.value.tools | objects | to_entries[]) | select(.value == "destructive") | .key as $tool

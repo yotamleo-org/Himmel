@@ -1061,7 +1061,7 @@ git -C "$FX" add -A
 git -C "$FX" commit -q -m "chore: wired-hook sweep fixture"
 mkdir -p "$FX/.claude" "$FX/.codex"
 mkdir -p "$FX/scripts/guardrails" "$FX/scripts/handover"
-for f in scripts/hooks/some-guard.sh scripts/lib/some-lib.sh scripts/guardrails/lib.sh scripts/handover/queue-lock.sh .claude/settings.json .codex/hooks.json; do
+for f in scripts/hooks/some-guard.sh scripts/lib/some-lib.sh scripts/guardrails/lib.sh scripts/handover/queue-lock.sh .claude/settings.json .codex/hooks.json .codex/hook-chains.conf; do
   change "$f"
   out="$(run_is "$range")"
   if grepq "$out" '^scripts/hooks/test-wired-hooks-integrity-resolution\.sh$'; then pass "$f -> test-wired-hooks-integrity-resolution.sh (scan root)"; else fail "wired-hook sweep not selected for $f: $out"; fi
@@ -1973,7 +1973,7 @@ tv_mk "$TI_WS"
 tv_mk scripts/cr/critics.json
 tv_mk scripts/handover/critics.json
 TI_LP=scripts/lanes/test-lane-parity-check.sh
-TI_LP_IN=".claude/settings.json marketplace/plugins/himmel-ops/hooks/hooks.json .codex/hooks.json .agents/hooks.json scripts/hooks/antigravity-hook-adapter.sh docs/internals/lane-parity.md"
+TI_LP_IN=".claude/settings.json marketplace/plugins/himmel-ops/hooks/hooks.json .codex/hooks.json .codex/hook-chains.conf .agents/hooks.json scripts/hooks/antigravity-hook-adapter.sh docs/internals/lane-parity.md"
 mkdir -p "$TV/scripts/lanes"
 cp "$REPO_ROOT/$TI_LP" "$TV/$TI_LP"
 for f in $TI_LP_IN; do tv_mk "$f"; done

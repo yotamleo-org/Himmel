@@ -12,8 +12,8 @@ scripts/himmel/test-go-ports-keep-up.sh	^(scripts/(hooks|lib|guardrails)/.*|scri
 scripts/handover/chief-kit/test-model-check-report.sh	^marketplace/plugins/pstack/skills/statechart/scripts/
 scripts/cr/test-impacted-suites.sh	^(scripts/observability/exit-codes\.json|marketplace/plugins/pstack/skills/statechart/scripts/)
 scripts/lanes/tests/pstack-plugin.test.mjs	^marketplace/plugins/pstack/(skills/|docs/|LICENSE$|vendor-hashes\.json$)
-scripts/parity/test-hook-inventory.sh	^(\.claude/settings\.json|\.(codex|agents)/hooks\.json|marketplace/plugins/[^/]+/hooks/hooks\.json|scripts/hooks/(antigravity-hook-adapter\.sh|wire-(plugin-)?hook-bash\.mjs)|scripts/harnesses/[^/]+\.json|scripts/parity/(hook-inventory\.mjs|fixtures/hook-inventory\.tsv))$
-scripts/parity/test-ws5-invariants.sh	^(CLAUDE\.md|\.claude/settings\.json|\.github/workflows/.*\.ya?ml|(.*/)?hooks\.json|.*\.(py|mts|tsx|service|timer|plist))$
+scripts/parity/test-hook-inventory.sh	^(\.claude/settings\.json|\.(codex|agents)/hooks\.json|\.codex/hook-chains\.conf|marketplace/plugins/[^/]+/hooks/hooks\.json|scripts/hooks/(antigravity-hook-adapter\.sh|wire-(plugin-)?hook-bash\.mjs)|scripts/harnesses/[^/]+\.json|scripts/parity/(hook-inventory\.mjs|fixtures/hook-inventory\.tsv))$
+scripts/parity/test-ws5-invariants.sh	^(CLAUDE\.md|\.claude/settings\.json|\.github/workflows/.*\.ya?ml|(.*/)?hooks\.json|\.codex/hook-chains\.conf|.*\.(py|mts|tsx|service|timer|plist))$
 scripts/lint/test-check-swallowed-errors.sh	^(scripts/(hooks|cr|handover|ci)/.*\.sh|scripts/lint/swallowed-errors-baseline\.txt)$
 scripts/handover/chief-kit/test-gen-briefs.sh	^(docs/handover/|scripts/handover/chief-kit/)
 scripts/handover/chief-kit/test-next-dispatchable.sh	^(scripts/handover/chief-kit/fixtures/queue-lines/|(scripts/handover/chief-kit/go\.sh|scripts/handover/chief-kit/next-dispatchable\.sh|scripts/handover/chief/chief\.sh|scripts/handover/queue-lock\.sh|scripts/hooks/stop-chief-idle-guard\.sh|scripts/lib/fleet_runtime\.py|scripts/lib/go-gate\.sh)$)
