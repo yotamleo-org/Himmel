@@ -32,8 +32,8 @@
 // reset) is now closed structurally: the probe captures resetsAt per
 // limit, and readCodexBankCache drops any limit whose window already reset.
 // The codex dispatch preflight reads this cache too.
-// readCodexBank (sessions rollouts, quota-sources.ts) and scripts/lanes/bench/*
-// are DIFFERENT consumers of ~/.codex and are intentionally untouched here.
+// readCodexBank (sessions rollouts, quota-sources.ts) is a DIFFERENT consumer
+// of ~/.codex and is intentionally untouched here.
 // Do NOT read "mis-route" as "and then it falls through" (still
 // true of the funded verdict): the guard's documented fall-through —
 // guard-implementor-dispatch.sh lane_funded() "skipping it, not refusing
