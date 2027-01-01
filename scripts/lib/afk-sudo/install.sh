@@ -109,7 +109,11 @@ def fill(dst, src, prefix):
         elif isinstance(dst[k], dict) and isinstance(v, dict):
             fill(dst[k], v, prefix + k + ".")
 fill(cur, tpl, "")
-if added:
+hu = cur.get("helper_update")
+pinned = isinstance(hu, dict) and "lint_sha256" in hu
+if pinned:
+    del hu["lint_sha256"]
+if added or pinned:
     fd, tmp = tempfile.mkstemp(dir=os.path.dirname(cfg_path), prefix=".afk-sudo.")
     try:
         os.fchmod(fd, st.st_mode & 0o7777)
@@ -134,6 +138,8 @@ if added:
         os.fsync(dfd)
     finally:
         os.close(dfd)
+if pinned:
+    print("install.sh: removed helper_update.lint_sha256 from " + cfg_path + ", nothing reads it any more", file=sys.stderr)
 print(" ".join(added))
 ' "$src/afk-sudo.json.template" "$cfg") || { echo "install.sh: the new keys were not added to $cfg; it is left as it was" >&2; return 1; }
     if [ -n "$added" ]; then
