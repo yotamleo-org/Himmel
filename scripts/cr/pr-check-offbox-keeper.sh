@@ -98,8 +98,11 @@ still() { local at all; all=$(printf '%s\n' "${places[@]}"); for at in "${first[
 no_process() { pgrep -u "$uid" >/dev/null; [ "$?" = 1 ]; }
 no_user() { getent passwd "$user" >/dev/null; [ "$?" = 2 ]; }
 no_file() {
-    local found
-    found=$(sudo -n find "$@" -xdev -ignore_readdir_race -uid "$uid" -print -quit) && [ -z "$found" ]
+    local found rc
+    found=$(sudo -n find "$@" -xdev -ignore_readdir_race -uid "$uid" -print -quit)
+    rc=$?
+    [ -z "$found" ] || return 1
+    [ "$rc" = 0 ] || return 2
 }
 gone() { no_user && no_process && [ ! -e "$test_home" ] && [ ! -e "$linger" ] && [ ! -e "$kept" ] && no_file "${shared[@]}"; }
 clean_up() {
@@ -111,7 +114,13 @@ clean_up() {
         sudo -n rm -rf "${kept:?}" >/dev/null 2>&1
         sudo -n userdel -r "$user" >/dev/null 2>&1
         if gone; then
-            if mounted && still && no_file "${places[@]}"; then return 0; else return 1; fi
+            for _ in 1 2 3 4 5; do
+                mounted && still || return 1
+                no_file "${places[@]}"
+                case "$?" in 0) return 0 ;; 1) return 1 ;; esac
+                sleep 1
+            done
+            return 1
         fi
         sleep 1
     done

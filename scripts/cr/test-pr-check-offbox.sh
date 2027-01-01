@@ -314,6 +314,13 @@ fi
 case " $* " in *" -uid "*" -quit "*)
     for at in "$@"; do [ ! -e "$HOME/.machine/left-on" ] || [ "$at" != "$(cat "$HOME/.machine/left-on")" ] || echo "$at/left"; done
     [ ! -e "$HOME/.machine/find-fails" ] || exit 1
+    if [ "$1" = / ] && [ -s "$HOME/.machine/vanishing" ]; then
+        echo look >>"$HOME/.machine/whole-looks"
+        if [ "$(wc -l <"$HOME/.machine/whole-looks" | tr -d " ")" -le "$(cat "$HOME/.machine/vanishing")" ]; then
+            echo "find: failed to read file names from file system at or below '"'"'/var/lib/ascii-lazy/retired/usr'"'"': No such file or directory" >&2
+            exit 1
+        fi
+    fi
     [ ! -e "$HOME/.machine/left-file" ] || echo "$HOME/.machine/left"
     [ "$1" != / ] || [ ! -e "$HOME/.machine/left-elsewhere" ] || echo /srv/left ;; *" -uid "*) ;; *) exec '"$(command -v find)"' "$@" ;; esac'
     program "$login/dpkg-query" 'awk -v want="${!#}" '"'"'$1 == want { printf "%s", $2; found = 1 } END { exit !found }'"'"' "$HOME/.machine/packages"'
@@ -2219,6 +2226,29 @@ case_unclean_machine() {
         rm -rf "${M1%/*}/.offbox-unclean" "$M1/passwd" "$M1/users" "$M1"/kept-*
     done
 }
+case_vanishing_folder() {
+    local times
+    real_places
+    jobs_are ok
+    for times in 0 1 4; do
+        echo "$times" >"$M1/vanishing"
+        rm -f "$M1/whole-looks" && : >"$M1/sessions"
+        ask google
+        check "vanishing-folder: $times looks fail: the run counts" ran_at google
+        check "vanishing-folder: $times looks fail: the machine is clean" clean_machine "$M1"
+        check "vanishing-folder: $times looks fail: one more look is whole" test "$(wc -l <"$M1/whole-looks" | tr -d ' ')" = "$((times + 1))"
+    done
+    for times in 1 99; do
+        echo "$times" >"$M1/vanishing"
+        rm -f "$M1/whole-looks" "$M1/left-elsewhere" && : >"$M1/sessions"
+        [ "$times" = 99 ] || : >"$M1/left-elsewhere"
+        ask google
+        check "vanishing-folder: $times looks fail, and it is not clean: the run counts" ran_at google
+        check "vanishing-folder: $times looks fail, and it is not clean: it is marked" test -e "${M1%/*}/.offbox-unclean"
+        rm -rf "${M1%/*}/.offbox-unclean" "$M1/passwd" "$M1/users" "$M1"/kept-*
+    done
+    check "vanishing-folder: a look that never ends well is tried five times" test "$(wc -l <"$M1/whole-looks" | tr -d ' ')" = 5
+}
 case_mounted_places() {
     local label row left
     real_places
@@ -2978,7 +3008,7 @@ branch-row-ignored fenced-quoted-name recorded-session diff-fails rows-are-sound
 place account-setting broken-logs suite-missing code-against-log stopped-early-signs js-logs commands-end log-too-large skips second-try fast-record limit-cut order listed list-broken change-over late-loss all-busy
 boat-not-measured boat-hours left-out-setting tests-here left-out-boat-only left-out-no-start left-out-answers nothing-leaves foreign-code deny-list real-account-setting replay-job"
 GUEST_CASES="unlisted-stays edited-suite-stays warm-other-worktree cached-tool-changed root-guest-refused left-repository audit-line interrupted
-google-run red-jobs own-lines programs-apart programs-modes programs-copy programs-way programs-links setup-git timed-jobs daily-batch all-skipped stopped-early guest-limit machine-refused unclean-machine mounted-places next-machine js-setup js-setup-fails js-writes js-one-lane js-again-limit js-restore-limit js-wave-limit js-clean-limit js-wave-cut old-runner-cut shell-look-limit shell-stop js-setup-limit plugin-packages plugin-packages-fail plugin-packages-limit plugin-packages-output plugin-packages-guest boat-run install-guest install-fails machine-tools shell-isolation
+google-run red-jobs own-lines programs-apart programs-modes programs-copy programs-way programs-links setup-git timed-jobs daily-batch all-skipped stopped-early guest-limit machine-refused unclean-machine vanishing-folder mounted-places next-machine js-setup js-setup-fails js-writes js-one-lane js-again-limit js-restore-limit js-wave-limit js-clean-limit js-wave-cut old-runner-cut shell-look-limit shell-stop js-setup-limit plugin-packages plugin-packages-fail plugin-packages-limit plugin-packages-output plugin-packages-guest boat-run install-guest install-fails machine-tools shell-isolation
 replay-machine replay-box replay-own-box"
 ACCOUNT_CASES="real-machine-list real-boat-program real-home-kept"
 run_cases() {
