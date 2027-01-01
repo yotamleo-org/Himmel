@@ -1092,7 +1092,7 @@ switch:
 2. **Resume after a usage cap** — T3 Code resumes a stopped thread only if you
    turn on **Resume after usage limits**, which is off by default; while it is
    off, nothing resumes the thread. himmel stops no session at its cap; the cap
-   watchdog, where the Mac setup script added it, only blocks one call
+   watchdog, where the Mac setup script added it, blocks one call and, outside T3 Code, asks for a handover
    ([account switch](handover/chief-sections/account-switch.md)).
 3. **Telegram `/arm`** — sends a handover to the registered T3 chief thread at
    once. It schedules nothing.
