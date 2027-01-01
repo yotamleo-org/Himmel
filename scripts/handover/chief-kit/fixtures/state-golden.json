@@ -1,7 +1,6 @@
 {
   "status": "OK",
   "release": "R1",
-  "mode": "observe",
   "versions": [
     "v1",
     "v2"

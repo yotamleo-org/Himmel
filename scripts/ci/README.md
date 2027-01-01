@@ -47,6 +47,8 @@ and the checks listed in `pick-tests.tsv`. It reads `tree-invariant-suites.txt` 
 marked `added` count for new, deleted, renamed and type-changed files, seen against `PICK_BASE`), without the slow suites that `main-tree-checks.yml` leaves out. It also starts tests that mention a changed or deleted
 file by its path from the repository root. A file name alone counts only in the same folder
 or its `test/` or `tests/` folder. This local rule also applies to files at the root.
+With `PICK_SCANS_UP_TO=<seconds>`, as `pr.yml` calls it, it adds the `long` scans of `final-check-scans.txt`
+that take no longer than that; the `run` rows run in the `lint` job. The check before an upload leaves them out.
 
 `pr.yml` calls it with `PICK_WIDE=<seconds>`. Then it also starts
 

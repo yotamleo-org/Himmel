@@ -165,8 +165,8 @@ A starter install enables one plugin, `himmel-ops`; add another with
 installed, `lean` keeps only the everyday plugins on, so
 sessions start small. `full`: all installed ones are on, so more is ready and every
 session starts bigger. `enable` turns on just one; `himmelctl profile list`
-shows each plugin and whether it is on. `himmelctl profile` works on your whole
-user; `claude plugin install … --scope project` adds a plugin to one project.
+shows each plugin and whether it is on. In a project with himmel, `himmelctl profile`
+changes that project; elsewhere it works on your whole user, if himmel is installed for it.
 
 ### Same setup, another machine
 
