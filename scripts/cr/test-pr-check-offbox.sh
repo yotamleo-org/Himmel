@@ -1402,6 +1402,9 @@ case_raw_kept() {
     : >"$STUB/boat.calls"
     ask boat
     check "raw-kept: a run that began before 20 kept ones keeps its own" grep -q OFFBOX1 "$lost/$(kept_raw | head -n 1)/stdout"
+    rm -rf "$lost" && mkdir "$lost" && chmod 777 "$lost" && : >"$STUB/boat.calls"
+    ask boat
+    check "raw-kept: a folder that was open to others is closed first" test -n "$(find "$lost" -maxdepth 0 -perm 700)" -a -n "$(kept_raw)"
     rm -rf "$lost" && : >"$lost" && : >"$STUB/boat.calls"
     ask boat
     check "raw-kept: a folder that cannot be made is said" nothing 75 "no result from a test machine (boat: the run ended with exit 1, its output could not be kept, $none)"
@@ -1459,7 +1462,7 @@ case_raw_kept_patched() {
     rm -rf "$lost" && rm "$STUB/saves" && : >"$STUB/boat.calls"
     echo 'if [ -e "$part/stderr" ]; then sleep 1.1; mkdir "$lost/20250101T000000Z-bx_mid-1"; sleep 1.1; else rm "$home/stub/saves"; fi' >"$STUB/at-save"
     ask boat
-    check "raw-kept: the age of a folder counts from the end of its save" test "$lost/$(kept_raw | tail -n 1)" -nt "$lost/20250101T000000Z-bx_mid-1"
+    check "raw-kept: the age of a folder counts from the end of its save" test -d "$lost/20250101T000000Z-bx_mid-1" -a "$lost/$(kept_raw | tail -n 1)" -nt "$lost/20250101T000000Z-bx_mid-1"
     for n in 'echo mine >"$lost/$name"' 'mkdir "$lost/$name" && echo mine >"$lost/$name/stdout"' 'ln -s "$home/elsewhere" "$lost/$name"' 'mkdir "$part" && echo mine >"$part/stdout"'; do
         rm -rf "$lost" && mkdir -p "$lost" "$CASE/home/elsewhere" && echo "$n" >"$STUB/at-name" && : >"$STUB/boat.calls"
         ask boat
