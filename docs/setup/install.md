@@ -344,7 +344,8 @@ stops `echo x > a.txt` on `main`, so it reaches Claude Code's normal permission
 flow, and once allowed `a.txt` is written and stays in your working tree until
 you move it to a worktree branch. The installed git hooks run on `git commit`
 and `git push` only. They refuse a commit on `main` or `master` and a direct
-push to either. They do not cover a default branch with another name, a
+push to either, and a commit whose staged changes hold a secret (they need `gitleaks` for that and
+refuse every commit without it). They do not cover a default branch with another name, a
 `git merge` into `main` (a fast-forward makes no commit, and the `commit-msg`
 hook, which does run, lets a clean merge commit through), or the skip-hooks flag
 (`--no-verify`). A project with its own `.pre-commit-config.yaml` gets the
@@ -419,7 +420,7 @@ deal, and most guards have an off switch (see
 | Axis | Choice | What lands | What it requires | What it costs |
 |---|---|---|---|---|
 | **Scope** | `project` | The harness is wired in **this repo's** `.claude/settings.json` | Nothing extra | Everyone who clones the repo inherits it — commit the file deliberately |
-| **Install profile** | `starter` → `core` | 47 items: hooks, git gates, worktree commands, statusline (claude-hud, cache-expiry line on; legacy bash bar stays opt-in/rollback — [tooling-catalog.md](../tooling-catalog.md#claude-statusline-vendored)), marketplace plugins. A starter install also sets up qmd search with small local models: a download of about 3 GB, the himmel search collection and a qmd server left running on port 8181; `--without-search` leaves it out. Opt-in on top: the Jira CLI build (`--with-jira`) | `git`, `bash`, `node`, `jq`, `python3`; qmd search needs `bun`, which a starter install brings if it is missing | When your project has no `.pre-commit-config.yaml`, the plain git hooks the installer places refuse a commit on `main` or `master` and a commit message with no ticket reference, so commits move to a branch — that is the point, and it is the thing to try on one repo first |
+| **Install profile** | `starter` → `core` | 47 items: hooks, git gates, worktree commands, statusline (claude-hud, cache-expiry line on; legacy bash bar stays opt-in/rollback — [tooling-catalog.md](../tooling-catalog.md#claude-statusline-vendored)), marketplace plugins. A starter install also sets up qmd search with small local models: a download of about 3 GB, the himmel search collection and a qmd server left running on port 8181; `--without-search` leaves it out. Opt-in on top: the Jira CLI build (`--with-jira`) | `git`, `bash`, `node`, `jq`, `python3`, and `gitleaks` before the first commit; qmd search needs `bun`, which a starter install brings if it is missing | When your project has no `.pre-commit-config.yaml`, the plain git hooks the installer places refuse a commit on `main` or `master`, a commit that holds a secret and a commit message with no ticket reference, so commits move to a branch — that is the point, and it is the thing to try on one repo first |
 | | `luna` | `core` plus the second-brain surface: vault scaffold, qmd index, the clip cadences | `bun`, plus disk for the qmd index | A vault you now have to maintain; the cadences run on a schedule |
 | | `operator` / `custom` | `all` (57 items) / whatever you answer | Everything above | The maintainer's full machine — not an adopter starting point |
 | **Release channel** | unset (no recorded channel) | `git pull --ff-only` on your branch | Nothing | You track the tip, including work in progress — this is the *fallback*, not what a fresh install records |

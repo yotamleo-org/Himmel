@@ -296,14 +296,14 @@ p.ok b { color: var(--ship); font-weight: 600; }
     <ol class="steps">
       <li class="step"><div>
         <h3>Install the tools</h3>
-        <p>git, node with npm, jq, python3 and Claude Code. The installer stops and tells you if git, bash, jq, python3 or npm/bun is missing. You also need <a href="https://t3.codes">T3 Code</a>: a chief and its workers run as T3 Code threads. The installer does not check for it, and the guards and commit checks work without it.</p>
+        <p>git, node with npm, jq, python3, gitleaks and Claude Code. The installer stops and tells you if git, bash, jq, python3 or npm/bun is missing. gitleaks looks for secrets in each commit; without it the commit hook refuses your first commit. You also need <a href="https://t3.codes">T3 Code</a>: a chief and its workers run as T3 Code threads. The installer does not check for it, and the guards and commit checks work without it.</p>
         <div class="tabs">
           <input type="radio" name="os" id="os-linux" checked>
           <input type="radio" name="os" id="os-mac">
           <div class="tablist"><label for="os-linux">Linux</label><label for="os-mac">macOS</label></div>
           <div class="tabpanel tp-linux">
             <div class="io cmd"><span class="lab">Run · Debian or Ubuntu, needs sudo</span><pre><code><span class="p">$ </span>sudo apt-get update
-<span class="p">$ </span>sudo apt-get install -y nodejs npm git jq python3 curl
+<span class="p">$ </span>sudo apt-get install -y nodejs npm git jq python3 curl gitleaks
 <span class="p">$ </span>curl -fsSL https://claude.ai/install.sh | bash</code></pre></div>
             <p>Ubuntu's <code>nodejs</code> package ships without npm, hence the separate name.</p>
           </div>
@@ -311,7 +311,7 @@ p.ok b { color: var(--ship); font-weight: 600; }
             <div class="io cmd"><span class="lab">Run first · Homebrew, on its own</span><pre><code><span class="p">$ </span>/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"</code></pre></div>
             <p>It asks for your password and a key press. Wait until it has finished, then run the next block.</p>
             <div class="io cmd"><span class="lab">Run</span><pre><code><span class="p">$ </span>eval "$(/opt/homebrew/bin/brew shellenv)" &amp;&amp; echo 'eval "$(/opt/homebrew/bin/brew shellenv)"' >> ~/.zprofile
-<span class="p">$ </span>brew install node git jq python bash uv
+<span class="p">$ </span>brew install node git jq python bash uv gitleaks
 <span class="p">$ </span>curl -fsSL https://claude.ai/install.sh | bash
 <span class="p">$ </span>uv tool install pre-commit
 <span class="p">$ </span>echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zprofile</code></pre></div>
@@ -517,7 +517,7 @@ DRY: Reconcile report - 96 units
 </details></li>
 <li><details class="comp">
 <summary><span class="cn">Git gates: commit, message, push to main</span></summary>
-<div class="cd"><p>If your project has no <code>.pre-commit-config.yaml</code>, the install places himmel's own git hooks. They refuse a commit on main, a direct push to main, and a commit message without a conventional type and a ticket reference such as <code>#1</code>. No tracker? Put <code>TICKET_ID_REQUIRED=0</code> in <code>~/.himmel/himmel.conf</code>.</p></div>
+<div class="cd"><p>If your project has no <code>.pre-commit-config.yaml</code>, the install places himmel's own git hooks. They refuse a commit on main, a direct push to main, a commit that holds a secret, and a commit message without a conventional type and a ticket reference such as <code>#1</code>. The search for secrets needs <code>gitleaks</code>; without it every commit is refused. No tracker? Put <code>TICKET_ID_REQUIRED=0</code> in <code>~/.himmel/himmel.conf</code>.</p></div>
 </details></li>
 <li><details class="comp">
 <summary><span class="cn">Destructive-command guard</span></summary>
@@ -635,7 +635,7 @@ Open a PR from a worktree branch instead.</code></pre></div>
 <div class="lvl-body">
 <p class="outcome">A session that ends leaves a note the next one resumes from, and a shift while you sleep ends in one report you read over coffee.</p>
 <dl class="schema">
-<dt>Turn it on</dt><dd><p><code>bash scripts/handover/set-handover-dir.sh &lt;an existing folder&gt;</code> once in your project. <code>/handover</code> needs a plugin a starter install leaves out: in Claude Code, open <code>/plugin</code> and install <code>handover@himmel</code> for this project. Shifts while you are away: <code>/afk-shift</code>.</p></dd>
+<dt>Turn it on</dt><dd><p><code>bash scripts/handover/set-handover-dir.sh &lt;an existing folder&gt;</code> once in your project. <code>/handover</code> needs a plugin a starter install leaves out: in Claude Code, open <code>/plugin</code> and install <code>handover@himmel</code> for this project. That changes <code>.claude/settings.json</code>: commit it on a branch and merge it, or your worktrees do not have the plugin. Shifts while you are away: <code>/afk-shift</code>.</p></dd>
 <dt>What you get</dt><dd><ul class="comps">
 <li><details class="comp">
 <summary><span class="cn">Session handover</span></summary>

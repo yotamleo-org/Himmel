@@ -409,7 +409,7 @@ completion points* (a logical chunk is done **and** verified), instead of
 waiting for you to say "ship it" each time. In the default (interactive)
 profile, the `all` master switch runs four auto-ship steps, in order:
 
-1. `prcheck`: run `/pr-check` and loop until the review is clean.
+1. `prcheck`: run `/himmel-ops:pr-check` (in a himmel checkout also `/pr-check`) and loop until the review is clean.
 2. `pr`: open or refresh the PR.
 3. `ticket`: transition the Jira ticket.
 4. `handover`: write the handover.
@@ -493,7 +493,7 @@ rules are yours to read and change:
   [`stuck-playbook`](internals/stuck-playbook.md) has the recovery steps.
 - **No surprise network or spend.** Optional integrations are opt-in, headless
   Claude calls are gated, and the local Jira CLI talks only to your own Atlassian
-  site. In your project one exception remains: `/pr-check` runs an external
+  site. In your project one exception remains: `/himmel-ops:pr-check` runs an external
   reviewer where its command line or key is set up, and with `CR_PROFILE` unset
   that can spend paid Codex usage (`CR_PROFILE=none` means Claude only). A
   himmel checkout adds two at session start: an update check that fetches from
