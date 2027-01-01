@@ -48,7 +48,7 @@ Usage:
         harvests bypassed the screen); on hits add ONLY the harvest_flag +
         harvest_flag_detail keys.
 
-Cross-platform paths via pathlib. Windows / Git Bash / macOS / Linux all work.
+Cross-platform paths via pathlib. macOS and Linux both work.
 
 Batch tooling. Triage stage stays LLM-driven via /triage-clips.
 """

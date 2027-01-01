@@ -85,7 +85,7 @@ state repo (e.g. `<state-repo>`); it is always the operator-chosen location. The
 3. Resolve the plugin templates source:
    - If `$CLAUDE_PLUGIN_ROOT` is **unset or empty** → refuse: `CLAUDE_PLUGIN_ROOT is not set; reinstall the handover plugin or run from a Claude Code session that exposes the plugin env.`
    - Else if `$CLAUDE_PLUGIN_ROOT/templates/` **does not exist on disk** → refuse: `Templates missing under <expanded $CLAUDE_PLUGIN_ROOT>/templates/; reinstall the handover plugin.`
-   - Do not attempt cache discovery — discovery is fragile across Git Bash, PowerShell, and WSL on Windows and silently picks a stale plugin version when multiple are cached.
+   - Do not attempt cache discovery — discovery is fragile and silently picks a stale plugin version when multiple are cached.
 4. Write `<path>/handovers/<user>/status.md`:
 
    ```markdown
@@ -215,8 +215,8 @@ Output as table:
 
 ```
 NAME      PATH                                                              USER     ALIASES                       JIRA
-himmel    c:/users/<user>/documents/github/himmel                             <USER_SLUG>    himmel,internal                HIMMEL
-luna      c:/users/<user>/documents/github/luna                               <USER_SLUG>    luna,vault,second-brain        —
+himmel    /srv/<user>/github/himmel                                          <USER_SLUG>    himmel,internal                HIMMEL
+luna      /srv/<user>/github/luna                                            <USER_SLUG>    luna,vault,second-brain        —
 ```
 
 If empty: `No repos registered. Run /handover init or /handover register.`
@@ -259,7 +259,7 @@ Porting the existing `himmel/handovers/<USER_SLUG>/` state into the registry:
 /handover register
 # Prompts:
 #   name = himmel
-#   path = c:/users/<user>/documents/github/himmel
+#   path = /srv/<user>/github/himmel
 #   user = <USER_SLUG>
 #   aliases = himmel, internal
 #   keywords = (empty)
