@@ -505,6 +505,14 @@ if command -v timeout >/dev/null 2>&1; then
         MERGE_BLOCK_ALERT_CMD="$TMP/send.sh" TELEGRAM_ACCESS_PATH="$TMP/access.json" SENT_LOG="$TMP/sent.log" bash "$HOOK" >"$TMP/out" 2>"$TMP/err"
     rc=$?
     if [ "$rc" = 0 ] && [ "$(sent_count)" = "$((before + 1))" ]; then pass "a long token of 40,000 characters pages in time"; else fail "a long token of 40,000 characters (rc=$rc, count=$(sent_count), before=$before)"; fi
+    one_char=$(printf '%040000d' 0 | tr 0 a)
+    for tail in "" bcdefgh1; do
+        before=$(sent_count); more=0; [ -z "$tail" ] || more=1
+        j_post Bash "s59-$more" "T=ghs""_$one_char$tail" | timeout 10 env HIMMEL_TEST_FIXTURE=1 TOKEN_ALERT_DIR="$TMP/alerts" \
+            MERGE_BLOCK_ALERT_CMD="$TMP/send.sh" TELEGRAM_ACCESS_PATH="$TMP/access.json" SENT_LOG="$TMP/sent.log" bash "$HOOK" >"$TMP/out" 2>"$TMP/err"
+        rc=$?
+        if [ "$rc" = 0 ] && [ -s "$TMP/out" ] && [ "$(sent_count)" = "$((before + more))" ]; then pass "40,000 equal characters with ${#tail} others behind them are judged in time"; else fail "40,000 equal characters with ${#tail} others (rc=$rc, count=$(sent_count), before=$before)"; fi
+    done
     many=""
     for pre in "ghs""_" "AIza""Sy" "ya29""."; do
         for ((i = 0; i < 300; i++)); do many="$many$pre$mark"; done

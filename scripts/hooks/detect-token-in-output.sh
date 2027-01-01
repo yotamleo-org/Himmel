@@ -19,13 +19,16 @@ is_live_token() {
         *) body="${t:4}" ;;
     esac
     n=${#body}
+    case "$t" in github_pat_*|AIzaSy*|ya29.*) ;; *)
+        if [ "$n" -ne 36 ] || [ "${2:-0}" = 1 ]; then
+            for ((i = 0; i < 7; i++)); do body="${body//"${body:0:1}"/}"; [ -n "$body" ] || return 1; done
+            return 0
+        fi ;;
+    esac
     for ((i = 0; i < n; i++)); do
         ch="${body:i:1}"
         case "$seen" in *"$ch"*) ;; *) seen="$seen$ch" ;; esac
-        case "$t" in
-            github_pat_*|AIzaSy*|ya29.*) ;;
-            *) if [ "${#seen}" -ge 8 ] && { [ "$n" -ne 36 ] || [ "${2:-0}" = 1 ]; }; then return 0; fi; continue ;;
-        esac
+        case "$t" in github_pat_*|AIzaSy*|ya29.*) ;; *) continue ;; esac
         k="${b62%%"$ch"*}"
         k=${#k}
         if [ "$k" -lt 62 ] && [ "$prev" -ge 0 ] && [ "$k" = $(((prev + 1) % 62)) ]; then run=$((run + 1)); else run=1; fi
@@ -34,7 +37,6 @@ is_live_token() {
         [ "$k" -lt 62 ] || prev=-1
     done
     case "$t" in github_pat_*|AIzaSy*|ya29.*) [ "$n" -ge 20 ] && [ "${#seen}" -ge 8 ]; return ;; esac
-    if [ "$n" -ne 36 ] || [ "${2:-0}" = 1 ]; then [ "${#seen}" -ge 8 ]; return; fi
     body="${t:4:30}"
     c=4294967295
     for ((i = 0; i < 30; i++)); do
