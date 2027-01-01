@@ -1524,7 +1524,7 @@ case_left_out_no_start() {
         check "left-out-no-start: $reason: refused with its reason" nothing 75 "no result from a test machine (boat: admission refused: $reason)"
         check "left-out-no-start: $reason: Boat is asked once" asked 0 1
     done
-    local no rest empty="admission refused: starts-used-up: all 924 included starts of the last 24 hours are used, the next one frees at 2027-01-02 04:04 UTC, and the wallet does not cover a paid start" watcher="boat-pool: the watcher stays in this session's scope; if the session ends, end idle sandboxes with: boat-pool.sh reap --pool prepublish-google"
+    local no rest empty="admission refused: starts-used-up: all 924 included starts of the last 24 hours are used, the next one frees at 2027-01-02 04:04:32 UTC, and the wallet does not cover a paid start" watcher="boat-pool: the watcher stays in this session's scope; if the session ends, end idle sandboxes with: boat-pool.sh reap --pool prepublish-google"
     printf '0 125 %s\\n%s\n' "$empty" "$watcher" >"$STUB/boat.does" && : >"$STUB/boat.calls"
     ask boat
     check "left-out-no-start: the line on the watcher does not hide Boat's reason" nothing 75 "no result from a test machine (boat: $empty)"

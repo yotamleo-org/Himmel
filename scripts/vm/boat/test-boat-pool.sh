@@ -3262,7 +3262,7 @@ POLICY
     fake '.nextStartDollars = 6 | .startWindowFull = {window: "day", limit: 924, freesAt: "2027-01-02T04:04:32.830Z"}'
     run -- true
     check "the wallet is empty: the second service runs it" said "provider=instabox"
-    check "the wallet is empty: the refusal is named" said "admission refused: starts-used-up: all 924 included starts of the last 24 hours are used, the next one frees at 2027-01-02 04:04 UTC, and the wallet does not cover a paid start"
+    check "the wallet is empty: the refusal is named" said "admission refused: starts-used-up: all 924 included starts of the last 24 hours are used, the next one frees at 2027-01-02 04:04:32 UTC, and the wallet does not cover a paid start"
     check "the second service: its start is announced before it is there" test "$(grep -oE '^boat-pool: (starting|started) instabox' "$CASE/err" | paste -sd ' ' -)" = "boat-pool: starting instabox boat-pool: started instabox"
     cp "$CASE/oc1.kept" "$CASE/evidence/gates/oc1.json"
     cp "$CASE/limits.kept" "$F/limits.json"

@@ -226,8 +226,8 @@ BOAT_WALLET_JQ='
         (($l.startWindowFull | objects) // {}) as $w
         | {day: "24 hours", hour: "hour", minute: "minute"}[($w.window | strings) // ""] as $span
         | "starts-used-up: "
-            + (if $span and ($w.limit | type) == "number" then "all \($w.limit) included starts of the last \($span) are used" else "the included starts are used" end)
-            + (($w.freesAt | strings | select(test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:")) | ", the next one frees at \(.[0:10]) \(.[11:16]) UTC") // "")
+            + (if $span and ($w.limit | type == "number" and . >= 0 and . == floor) then "all \($w.limit) included starts of the last \($span) are used" else "the included starts are used" end)
+            + (($w.freesAt | strings | select(test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]+)?Z$")) | ", the next one frees at \(.[0:10]) \(.[11:19]) UTC") // "")
             + ", and the wallet does not cover a paid start";
     def wallet_refusal($l; $wallet; $sends):
         if $l.keepGoing.mode != "wallet" or $l.keepGoing.enabled != false then "extra-starts-not-wallet"
