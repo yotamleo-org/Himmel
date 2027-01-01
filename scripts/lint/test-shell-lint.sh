@@ -1854,6 +1854,63 @@ git add -A -- ':(glob)ctl*') >/dev/null 2>&1
 OUT21S="$(cd "$GATE" && bash scripts/lint/shell-lint.sh --staged --baseline scripts/lint/shell-lint-baseline.tsv 2>&1)"
 assert_contains "21s --staged lints a name holding a control byte" "ctl" "$OUT21S"
 
+if [ "$HAVE_SHELLCHECK" = 1 ]; then
+    SRC="$TMP_ROOT/sources"
+    mkdir -p "$SRC/lib"
+    sources_commit() { (cd "$SRC" && git add -A && git -c user.email=t@t -c user.name=t commit -qm "$1") || exit 2; }
+    sources_lint() { SRC_OUT="$(cd "$SRC" && bash "$LINT" --changed HEAD~1..HEAD "$@" 2>&1)"; SRC_RC=$?; }
+    git init -q "$SRC" || exit 2
+    printf 'disable=SC1091\n' > "$SRC/.shellcheckrc"
+    cat > "$SRC/quiet.subshell" <<'EOF'
+#!/usr/bin/env bash
+quiet() { (export LC_ALL=C; sort "$1"); }
+EOF
+    cat > "$SRC/quiet.plain" <<'EOF'
+#!/usr/bin/env bash
+quiet() { sort "$1"; }
+EOF
+    cat > "$SRC/lib/middle.sh" <<'EOF'
+#!/usr/bin/env bash
+# shellcheck source=lib/quiet.sh
+. lib/quiet.sh
+EOF
+    cat > "$SRC/reader.sh" <<'EOF'
+#!/usr/bin/env bash
+# shellcheck source=lib/middle.sh
+. lib/middle.sh
+quiet "$0"
+EOF
+    cp "$SRC/quiet.subshell" "$SRC/lib/quiet.sh"
+    sources_commit seed
+    cat >> "$SRC/reader.sh" <<'EOF'
+echo "$LC_ALL"
+EOF
+    sources_commit reader
+    sources_lint
+    if [ "$SRC_RC" -eq 0 ]; then pass "21t the changed file alone shows no finding"; else fail "21t expected exit 0, got $SRC_RC" "$SRC_OUT"; fi
+    sources_lint --with-sources
+    if [ "$SRC_RC" -eq 1 ]; then pass "21u --with-sources reads what a changed file sources"; else fail "21u expected exit 1, got $SRC_RC" "$SRC_OUT"; fi
+    assert_contains "21u names the finding in the changed file" "line 5: SC2031" "$SRC_OUT"
+
+    cp "$SRC/quiet.plain" "$SRC/lib/quiet.sh"
+    sources_commit "library without the subshell"
+    sources_lint --with-sources
+    if [ "$SRC_RC" -eq 0 ]; then pass "21v a clean library change stays green"; else fail "21v expected exit 0, got $SRC_RC" "$SRC_OUT"; fi
+    assert_contains "21v counts the files that source it" "also read 2 file(s)" "$SRC_OUT"
+    cp "$SRC/quiet.subshell" "$SRC/lib/quiet.sh"
+    sources_commit "library with the subshell"
+    sources_lint --with-sources
+    if [ "$SRC_RC" -eq 1 ]; then pass "21w a library change that breaks a file which sources it is red"; else fail "21w expected exit 1, got $SRC_RC" "$SRC_OUT"; fi
+    assert_contains "21w names the file that sources it" "/reader.sh:" "$SRC_OUT"
+fi
+OUT21X="$(bash "$LINT" --with-sources "$CLEAN" 2>&1)"; EC21X=$?
+if [ "$EC21X" -eq 2 ]; then pass "21x --with-sources without a range exits 2"; else fail "21x expected exit 2, got $EC21X" "$OUT21X"; fi
+if grepq "$(cat "$REPO_ROOT/scripts/ci/lint-changed.sh")" -E '!= shell-lint [^ ]+ [|]{2} source=[(]--with-sources[)]$'; then
+    pass "21y the lint job asks for --with-sources"
+else
+    fail "21y the lint job does not ask for --with-sources"
+fi
+
 printf '\nCase 22: pinned shellcheck + fail-closed without shellcheck\n'
 
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
