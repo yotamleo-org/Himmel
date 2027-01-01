@@ -22,6 +22,7 @@ SKIP_TASKS=0
 SKIP_HOOKS=0
 SKIP_SETTINGS=0
 SOURCE_ONLY=0
+ONLY_PROJECT=0
 _ORIG_ARGV=("$@")
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -36,6 +37,7 @@ while [ $# -gt 0 ]; do
     --skip-hooks)          SKIP_HOOKS=1 ;;
     --skip-settings)       SKIP_SETTINGS=1 ;;
     --source-only)         SOURCE_ONLY=1 ;;
+    --project)             ONLY_PROJECT=1 ;;
     -h|--help)
       cat <<'EOF'
 uninstall.sh — offboard the himmel operator surface.
@@ -98,7 +100,7 @@ operator's real ~/.claude, ~/.ssh, ~/.gitconfig, ~/.codex, ~/.local).
 Usage:
   bash scripts/uninstall.sh [--dry-run] [--yes [--ask-search-tool]]
        [--purge-state] [--keep-backups] [--skip-plugins] [--skip-tasks]
-       [--skip-hooks] [--skip-settings]
+       [--skip-hooks] [--skip-settings] [--project]
 
 Provenance ledger: when scripts/lib/provenance.sh recorded
 what install/adopt actually wrote (docs/internals/install-provenance.md),
@@ -137,6 +139,10 @@ Flags:
                          (statusLine, HIMMEL_REPO, LUNA_VAULT_PATH, hooks).
                          The current project's Codex checks still go together
                          with the scripts they run.
+  --project              Take himmel out of the current folder's project only:
+                         its git hooks, settings, copied scripts and plugins at
+                         project scope. Every other project and the computer's
+                         own parts stay. Contradicts --purge-state (rc=2).
   --source-only          Test seam: define the functions, then
                          stop before any action — `. uninstall.sh --source-only`.
 
@@ -183,6 +189,11 @@ if [ "$PURGE_STATE" -eq 1 ] && [ "$KEEP_TELEGRAM_STATE" -eq 1 ]; then
   echo "ERROR: --purge-state and --keep-telegram-state contradict each other — pick one." >&2
   exit 2
 fi
+if [ "$ONLY_PROJECT" -eq 1 ] && [ "$PURGE_STATE" -eq 1 ]; then
+  echo "ERROR: --project and --purge-state contradict each other — pick one." >&2
+  exit 2
+fi
+[ "$ONLY_PROJECT" -eq 0 ] || KEEP_BACKUPS=1
 if [ -z "${HOME:-}" ]; then
   echo "ERROR: refusing to run — real-home check (HOME-unset): \$HOME is unset or empty" >&2
   exit 3
@@ -308,6 +319,14 @@ m_what() {
 }
 
 load_manifest || exit 2
+if [ "$ONLY_PROJECT" -eq 1 ]; then
+  for _i in "${!M_ID[@]}"; do
+    case "${M_ID[$_i]}" in
+      git-hooks|git-hook-backups|git-exclude|project-settings|project-leftovers|workspace-trust|plugins|marketplaces) ;;
+      *) M_CLASS[_i]=keep ;;
+    esac
+  done
+fi
 _ix_channel=$(m_index telegram-channel) || exit 2
 _ix_bridge=$(m_index telegram-bridge) || exit 2
 _ix_settings=$(m_index user-settings) || exit 2
@@ -755,7 +774,8 @@ rerun_command() {
   [ "$DRY_RUN" -eq 1 ] && cmd="$cmd --dry-run"
   [ "$PURGE_STATE" -eq 1 ] && cmd="$cmd --purge-state"
   [ "$ASK_SEARCH_TOOL" -eq 1 ] && cmd="$cmd --ask-search-tool"
-  [ "$KEEP_BACKUPS" -eq 1 ] && cmd="$cmd --keep-backups"
+  [ "$ONLY_PROJECT" -eq 1 ] && cmd="$cmd --project"
+  [ "$KEEP_BACKUPS" -eq 1 ] && [ "$ONLY_PROJECT" -eq 0 ] && cmd="$cmd --keep-backups"
   [ "$KEEP_TELEGRAM_STATE" -eq 1 ] && cmd="$cmd --keep-telegram-state"
   [ "$SKIP_PLUGINS" -eq 1 ] && cmd="$cmd --skip-plugins"
   [ "$SKIP_TASKS" -eq 1 ] && cmd="$cmd --skip-tasks"
@@ -1361,7 +1381,7 @@ _LEDGER_PROTECTED=""
 if command -v jq >/dev/null 2>&1; then
   # shellcheck source=lib/provenance-read.sh
   . "$SCRIPT_DIR/lib/provenance-read.sh"
-  prov_read_load
+  if [ "$ONLY_PROJECT" -eq 1 ]; then prov_read_load "$(canon_path_native "$PWD")"; else prov_read_load; fi
   trap 'prov_read_cleanup; rm -f "${_ledger_owned:-}"' EXIT
   _prov_ledger_path="$(prov_ledger_path 2>/dev/null || true)"
   case "$PROV_READ_STATE" in
@@ -3499,48 +3519,50 @@ remove_own_file() {
 if [ "$HALTED" -eq 1 ]; then
   STEPS_INCOMPLETE+=("[8/8] leftovers: skipped — halted after an earlier failure")
 else
-  _agy="$(strip_trailing_slash "$(m_path "$_ix_agy")")"
-  if [ -d "$_agy" ] && [ ! -L "$_agy" ]; then
-    if suspicious_rm_path "$_agy"; then
-      fail_step "[8/8] leftovers: refused a suspicious path ('$_agy')"
-    elif keep_for_index "$_agy"; then
-      :
-    elif guarded run rm -rf -- "$_agy"; then
-      [ "$DRY_RUN" -eq 1 ] || echo "  removed: $_agy"
-    else
-      fail_step "[8/8] leftovers: $_agy could not be removed"
+  if [ "$ONLY_PROJECT" -eq 0 ]; then
+    _agy="$(strip_trailing_slash "$(m_path "$_ix_agy")")"
+    if [ -d "$_agy" ] && [ ! -L "$_agy" ]; then
+      if suspicious_rm_path "$_agy"; then
+        fail_step "[8/8] leftovers: refused a suspicious path ('$_agy')"
+      elif keep_for_index "$_agy"; then
+        :
+      elif guarded run rm -rf -- "$_agy"; then
+        [ "$DRY_RUN" -eq 1 ] || echo "  removed: $_agy"
+      else
+        fail_step "[8/8] leftovers: $_agy could not be removed"
+      fi
     fi
+    _hcache="$(strip_trailing_slash "$(m_path "$_ix_hcache")")"
+    remove_own_file "$_hcache/bank-monitor.state"
+    remove_own_file "$_hcache/codex-bank.json"
+    remove_if_empty "$_hcache"
+    _tlog="$(m_path "$_ix_tlog")"
+    [ -z "${XDG_STATE_HOME:-}" ] || _tlog="$XDG_STATE_HOME/himmel/bash-ast-timeouts.log"
+    remove_own_file "$_tlog"
+    remove_if_empty "${_tlog%/*}/bus"
+    remove_if_empty "${_tlog%/*}"
+    _stamps="$(m_path "$_ix_stamps")"
+    for _stamp in marketplace jira_cli config-ui; do remove_own_file "${_stamps%/*}/$_stamp-built-tree"; done
+    for _ext in "${_stamps%/*}"/external-refresh*; do [[ ${_ext##*/} =~ ^external-refresh(-[0-9]+)?\.tsv(\.[0-9]+)?$ ]] || continue; remove_own_file "$_ext"; done
+    remove_if_empty "$(m_path "$_ix_calocks")"
+    _reap="$(m_path "$_ix_reap")"
+    _htmp="$(m_path "$_ix_htmp")"
+    remove_own_file "$_reap"
+    remove_own_file "${_reap%/*}/state/tmp-reap.go"
+    remove_own_file "${_reap%/*}/state/tmp-reap.passes"
+    if [ ! -L "${_reap%/*}" ] && [ ! -L "$_reap.d" ] && [ -d "$_reap.d" ]; then
+      for _archive in "$_reap.d"/run.????????.gz; do
+        [[ ${_archive##*/} =~ ^run\.[a-zA-Z0-9]{8}\.gz$ ]] || continue
+        [ ! -L "$_archive" ] || continue
+        remove_own_file "$_archive"
+      done
+      remove_if_empty "$_reap.d"
+    fi
+    remove_own_file "${_reap%/*}/state/tmp-reap-last.json"
+    remove_own_file "$_htmp/locks/tmp-reap-cadence.lock"
+    remove_if_empty "$_htmp/locks"
+    remove_if_empty "$_htmp"
   fi
-  _hcache="$(strip_trailing_slash "$(m_path "$_ix_hcache")")"
-  remove_own_file "$_hcache/bank-monitor.state"
-  remove_own_file "$_hcache/codex-bank.json"
-  remove_if_empty "$_hcache"
-  _tlog="$(m_path "$_ix_tlog")"
-  [ -z "${XDG_STATE_HOME:-}" ] || _tlog="$XDG_STATE_HOME/himmel/bash-ast-timeouts.log"
-  remove_own_file "$_tlog"
-  remove_if_empty "${_tlog%/*}/bus"
-  remove_if_empty "${_tlog%/*}"
-  _stamps="$(m_path "$_ix_stamps")"
-  for _stamp in marketplace jira_cli config-ui; do remove_own_file "${_stamps%/*}/$_stamp-built-tree"; done
-  for _ext in "${_stamps%/*}"/external-refresh*; do [[ ${_ext##*/} =~ ^external-refresh(-[0-9]+)?\.tsv(\.[0-9]+)?$ ]] || continue; remove_own_file "$_ext"; done
-  remove_if_empty "$(m_path "$_ix_calocks")"
-  _reap="$(m_path "$_ix_reap")"
-  _htmp="$(m_path "$_ix_htmp")"
-  remove_own_file "$_reap"
-  remove_own_file "${_reap%/*}/state/tmp-reap.go"
-  remove_own_file "${_reap%/*}/state/tmp-reap.passes"
-  if [ ! -L "${_reap%/*}" ] && [ ! -L "$_reap.d" ] && [ -d "$_reap.d" ]; then
-    for _archive in "$_reap.d"/run.????????.gz; do
-      [[ ${_archive##*/} =~ ^run\.[a-zA-Z0-9]{8}\.gz$ ]] || continue
-      [ ! -L "$_archive" ] || continue
-      remove_own_file "$_archive"
-    done
-    remove_if_empty "$_reap.d"
-  fi
-  remove_own_file "${_reap%/*}/state/tmp-reap-last.json"
-  remove_own_file "$_htmp/locks/tmp-reap-cadence.lock"
-  remove_if_empty "$_htmp/locks"
-  remove_if_empty "$_htmp"
 
   if [ "$SKIP_SETTINGS" -ne 1 ]; then
     if _gitdir="$(git -C "$PWD" rev-parse --absolute-git-dir 2>/dev/null)"; then
