@@ -27,6 +27,7 @@ cat > "$LANE_STUB" <<EOF
 exec "$STUB" "\$@"
 EOF
 chmod +x "$LANE_STUB"
+SCANNER=1; command -v gitleaks >/dev/null 2>&1 || { SCANNER=0; export PATH="$SCRIPT_DIR/../hooks/testdata/scanner:$PATH"; }
 
 write_note() {
     cat > "$1" <<'EOF'
@@ -132,7 +133,16 @@ if ! grep -Fq "$tok" "$NOTE" && grep -Fxq 'Sent [nonce] to the child.' "$NOTE"; 
 else
     fail "a retask token written by the model stayed in the note"
 fi
-if command -v gitleaks >/dev/null 2>&1; then
+write_note "$NOTE"; cp "$NOTE" "$SB/note.before"
+env HOME="$SB" PATH="$SCRIPT_DIR/../hooks/testdata/scanner:$PATH" GITLEAKS_STUB_RC=1 CRYSTALLIZE_CLAUDE_BIN="$STUB" STUB_MODE=success \
+    CRYSTALLIZE_MARKER="$SB/marker" CRYSTALLIZE_PID_DIR="$SB/pids" bash "$CRYS" "$NOTE" "$TR" >/dev/null 2>"$SB/err"
+rc=$?
+if [ "$rc" -eq 0 ] && [ ! -e "$SB/marker" ] && cmp -s "$NOTE" "$SB/note.before" && grep -q 'the secret scan failed' "$SB/err"; then
+    pass "no model call when the secret scan fails"
+else
+    fail "the model ran although the secret scan failed"
+fi
+if [ "$SCANNER" = 1 ]; then
     cred="alice:example-$(printf 'pass%s' word)"
     write_note "$NOTE"; printf '{"text":"Tried curl -u %s https://x.example now."}\n' "$cred" > "$TR"
     env HOME="$SB" CRYSTALLIZE_CLAUDE_BIN="$STUB" STUB_MODE=success STUB_SUMMARY="Tried curl -u $cred https://x.example now." \
@@ -250,7 +260,7 @@ for a in -p acceptEdits json "Read,Edit"; do
 done
 if grep -qxF 'arg=--permission-mode' "$SB/argv.txt" && ! grep -qxF 'arg=bypassPermissions' "$SB/argv.txt" && ! grep -q '^arg=.*Bash' "$SB/argv.txt"; then pass "cli-default: explicit permission mode, no bypass, no Bash tool"; else fail "cli-default: permission mode or tool grant wrong"; fi
 if grep -qxF 'arg=--output-format' "$SB/argv.txt" && grep -qxF 'arg=--max-budget-usd' "$SB/argv.txt"; then pass "cli-default: --output-format and --max-budget-usd passed"; else fail "cli-default: --output-format or --max-budget-usd missing"; fi
-if grep -q '^cwd=.*/crystallize-note\.' "$SB/argv.txt" 2>/dev/null; then pass "cli-default: cwd is the folder of the copy"; else fail "cli-default: cwd is not the folder of the copy"; fi
+if grep -q '^cwd=.*/prim\.' "$SB/argv.txt" 2>/dev/null; then pass "cli-default: cwd is the folder of the copy"; else fail "cli-default: cwd is not the folder of the copy"; fi
 rm -rf "$SB"
 
 cli_sandbox
@@ -274,7 +284,7 @@ rm -rf "$SB"
 cli_sandbox
 mkdir -p "$SB/tree/scripts/luna" "$SB/tree/scripts/lib" "$SB/tmp"
 cp "$CRYS" "$SB/tree/scripts/luna/crystallize-note.sh"
-cp "$SCRIPT_DIR/../lib/llm-backend.sh" "$SCRIPT_DIR/../lib/session-note.sh" "$SB/tree/scripts/lib/"
+cp "$SCRIPT_DIR/../lib/llm-backend.sh" "$SCRIPT_DIR/../lib/session-note.sh" "$SCRIPT_DIR/../lib/prim.sh" "$SB/tree/scripts/lib/"
 printf 'native_auth_pin_env() { return 0; }\n' > "$SB/tree/scripts/lib/native-auth-pin.sh"
 RC=0
 env -u CRYSTALLIZE_BACKEND -u HIMMEL_API_LANE -u HIMMEL_API_ACCOUNT ANTHROPIC_API_KEY=k1 TMPDIR="$SB/tmp" \
@@ -467,7 +477,7 @@ ARGVD="$SB/argv.txt"; LANED="$SB/lane.txt"
 env CRYSTALLIZE_CLAUDE_BIN="$LANE_STUB" STUB_MODE=success CRYSTALLIZE_LANE_DUMP="$LANED" \
     CRYSTALLIZE_PID_DIR="$SB/pids" CRYSTALLIZE_ARGV_DUMP="$ARGVD" \
     bash "$CRYS" "$NOTE" "$TR"
-if grep -q '^cwd=.*/crystallize-note\.' "$ARGVD" 2>/dev/null; then pass "workspace: spawn cwd is the folder of the copy"; else fail "workspace: spawn cwd is NOT the folder of the copy (out-of-workspace edit risk)"; fi
+if grep -q '^cwd=.*/prim\.' "$ARGVD" 2>/dev/null; then pass "workspace: spawn cwd is the folder of the copy"; else fail "workspace: spawn cwd is NOT the folder of the copy (out-of-workspace edit risk)"; fi
 if grep -qxF 'arg=-p' "$ARGVD" 2>/dev/null; then pass "lane: print-mode call (-p)"; else fail "lane: not a -p call"; fi
 if ! grep -qxF 'arg=--add-dir' "$ARGVD" 2>/dev/null && ! grep -qxF 'arg=--settings' "$ARGVD" 2>/dev/null; then pass "lane: no --add-dir / --settings (the lane refuses both)"; else fail "lane: passes a flag the lane refuses"; fi
 if grep -qxF 'HIMMEL_API_TOOLS=Read,Edit' "$LANED" 2>/dev/null; then pass "lane: tool grant is exactly Read,Edit"; else fail "lane: tool grant is not Read,Edit ($(cat "$LANED" 2>/dev/null))"; fi # read-sink-ok: LANED is the suite's own temp dump

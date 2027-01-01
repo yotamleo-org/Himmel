@@ -5,15 +5,20 @@
 # A hit that stands there encoded takes its whole line along, and a text that stays refused is left out as a whole.
 without_secrets() {
     local dir="$1" text found next _
-    command -v gitleaks >/dev/null || { echo "session-note: gitleaks is not installed, so the secret scan did not run" >&2; cat; return 0; }
+    command -v gitleaks >/dev/null || { echo "session-note: gitleaks is not installed, so the secret scan did not run" >&2; cat; return 3; }
     text="$(cat; printf x)"; text="${text%x}"
     while [ -n "$dir" ] && [ ! -f "$dir/.gitleaks.toml" ]; do
         case "$dir" in */*) dir="${dir%/*}" ;; *) dir="" ;; esac
     done
     for _ in 1 2 3 4 5 6 7 8 9; do
-        if found="$(printf '%s' "$text" | gitleaks stdin --no-banner --log-level fatal ${dir:+--config "$dir/.gitleaks.toml"} --report-format json --report-path -)" || [ -z "$found" ]; then
+        if found="$(printf '%s' "$text" | gitleaks stdin --no-banner --log-level fatal ${dir:+--config "$dir/.gitleaks.toml"} --report-format json --report-path -)"; then
             printf '%s' "$text"
             return 0
+        fi
+        if [ -z "$found" ]; then
+            echo "session-note: the secret scan failed, so the text was not scanned" >&2
+            printf '%s' "$text"
+            return 3
         fi
         next="$(printf '%s' "$text" | jq -Rsj --slurpfile found <(printf '%s' "$found") '
             "(removed by the secret scan)" as $gone | . as $text | $found[0] as $hits
@@ -96,7 +101,7 @@ ${raw_body}"
 > _Transcript unavailable._"
     fi
 
-    sed -E 's/R-[0-9a-fA-F]{32}/[nonce]/g' <<EOF | without_secrets "${NOTE_VAULT:-}"
+    sed -E 's/R-[0-9a-fA-F]{32}/[nonce]/g' <<EOF | without_secrets "${NOTE_VAULT:-}" || [ $? = 3 ]
 ---
 date: ${NOW_ISO}
 type: session

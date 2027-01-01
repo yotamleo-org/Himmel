@@ -100,12 +100,12 @@ fi
 TRANSCRIPT_PATH="$TR_TMP"
 
 _hash() { { sha256sum "$1" 2>/dev/null || shasum -a 256 "$1" 2>/dev/null; } | awk '{print $1}'; }
-# The model edits a copy outside the vault, so nothing unscanned stands in the vault at any time.
 VAULT_NOTE="$NOTE_DIR/$(basename "$NOTE_PATH")"
 VAULT_DIR="$NOTE_DIR"
 case "$VAULT_NOTE" in */sessions/*) NOTE_REL="sessions/${VAULT_NOTE##*/sessions/}" ;; *) NOTE_REL="${VAULT_NOTE##*/}" ;; esac
 VAULT_HASH="$(_hash "$VAULT_NOTE")"
-if ! { EDIT_DIR="$(mktemp -d -t crystallize-note.XXXXXX)" && NOTE_DIR="$(cd "$EDIT_DIR" && pwd)" \
+# shellcheck source=../lib/prim.sh
+if ! { . "$HIMMEL_ROOT/scripts/lib/prim.sh" && EDIT_DIR="$(tmpdir)" && NOTE_DIR="$(cd "$EDIT_DIR" && pwd)" \
     && NOTE_PATH="$NOTE_DIR/${VAULT_NOTE##*/}" && without_secrets "$VAULT_DIR" < "$VAULT_NOTE" > "$NOTE_PATH"; }; then
     echo "crystallize-note: skipped, no copy of the note could be made -- note untouched" >&2
     exit 0

@@ -110,6 +110,11 @@ mkdir -p "$sb/sessions/2026"
 printf '[extend]\nuseDefault = true\n[allowlist]\nregexes = ["^%s$"]\n' "$kept" > "$sb/.gitleaks.toml"
 git -C "$sb" init -q
 vault_takes() { printf '%s\n' "$1" > "$sb/sessions/2026/note.md" && git -C "$sb" add -A && (cd "$sb" && gitleaks git --pre-commit --staged --no-banner) >/dev/null 2>&1; }
+# shellcheck disable=SC2329  # without_secrets calls it
+gitleaks() { cat >/dev/null; return 1; }
+if [ "$(FINAL_TURN="" NOTE_VAULT="$sb" render_note "plain words" 2>/dev/null | grep -Fxc "plain words")" -ge 1 ]; then pass "a failed scan still saves the note"; else fail "a failed scan lost the note"; fi
+if out="$(printf 'plain words' | without_secrets "$sb" 2>/dev/null)"; rc=$?; [ "$rc|$out" = "3|plain words" ]; then pass "a failed scan is told by its exit code"; else fail "a failed scan looks like a clean one ($rc|$out)"; fi
+unset -f gitleaks
 if ! command -v gitleaks >/dev/null 2>&1; then
     echo "SKIP: no gitleaks here, so the rows for the secret scan did not run"
 else

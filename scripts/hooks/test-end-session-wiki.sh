@@ -27,6 +27,7 @@ export HIMMEL_API_LANE=on HIMMEL_API_ACCOUNT=A
 export STUB_MODE="noop"
 CRYSTALLIZE_PID_DIR="$(mktemp -d)"
 export CRYSTALLIZE_PID_DIR
+SCANNER=1; command -v gitleaks >/dev/null 2>&1 || { SCANNER=0; export PATH="$SCRIPT_DIR/testdata/scanner:$PATH"; }
 
 if ! command -v setsid >/dev/null 2>&1; then
     SETSID_SHIM_DIR="$(mktemp -d "${TMPDIR:-/tmp}/esw-setsid-shim.XXXXXX")" || { echo "test-end-session-wiki: mktemp -d failed" >&2; exit 1; }
@@ -69,7 +70,7 @@ run_hook() {
 
 test_secret_scan() {
     local sb cred note
-    command -v gitleaks >/dev/null 2>&1 || { echo "SKIP: no gitleaks here, so the row for the secret scan did not run"; return 0; }
+    [ "$SCANNER" = 1 ] || { echo "SKIP: no gitleaks here, so the row for the secret scan did not run"; return 0; }
     sb="$(make_sandbox)"
     cred="alice:example-$(printf 'pass%s' word)"
     printf '{"timestamp":"2026-06-17T00:00:00Z","message":{"role":"assistant","content":[{"type":"text","text":"Tried curl -u %s https://x.example now."}]}}\n' "$cred" > "$sb/transcript.jsonl"
