@@ -12,9 +12,9 @@ export GIT_CONFIG_GLOBAL="$t/gitconfig" GIT_CONFIG_NOSYSTEM=1 SHELL_LINT_SKIP_SH
 git config --global user.name tester && git config --global user.email tester@example.com && git config --global init.defaultBranch main || exit 2
 
 repo=$t/repo
-mkdir -p "$repo/scripts/handover/chief-kit" "$repo/scripts/ci" "$repo/scripts/x" "$repo/scripts/guardrails" "$repo/docs" "$repo/marketplace/plugins/x/skills/y" "$repo/.github/workflows"
+mkdir -p "$repo/scripts/handover" "$repo/scripts/ci" "$repo/scripts/x" "$repo/scripts/guardrails" "$repo/docs" "$repo/marketplace/plugins/x/skills/y" "$repo/.github/workflows"
 cp -R "$root/scripts/lint" "$root/scripts/lib" "$root/scripts/hooks" "$repo/scripts/"
-cp "$root/.pre-commit-config.yaml" "$repo/" && cp "$root/scripts/handover/chief-kit/platform-dropped.re" "$repo/scripts/handover/chief-kit/"
+cp "$root/.pre-commit-config.yaml" "$repo/" && cp "$root/scripts/handover/platform-dropped.re" "$repo/scripts/handover/"
 cp "$root/scripts/ci/lint-changed.sh" "$root/scripts/ci/check-test-ratchet.sh" "$root/scripts/ci/check-hardcoded-env-values.sh" "$root/scripts/ci/hardcoded-env-values-allow.txt" "$repo/scripts/ci/"
 cp "$root/scripts/guardrails/check-git-env-scrub.sh" "$repo/scripts/guardrails/"
 for stub in hooks/check-oxlint-complexity hooks/check-oxlint-hardening lint/check-test-honesty; do
@@ -113,13 +113,12 @@ git checkout -q -b pr-clean main~1 && git merge -q --no-ff -m merge clean || exi
 step; rc=$?
 if command -v go > /dev/null; then [ "$rc" = 0 ]; else grep -q '^PASS git-env-scrub' "$t/out"; fi
 say $? "GitHub's step passes a clean pull request"
-git checkout -q -b half-moved 'weaker^' && git mv scripts/handover/chief-kit/platform-dropped.re scripts/handover/ && git commit -qm half || exit 2
-lints 'weaker^' 'weaker^' platform-dropped; say $? "the dropped-platform pattern can move to the shared handover folder unchanged"
+git checkout -q -b half-moved 'weaker^' && mkdir scripts/handover/chief-kit && git mv scripts/handover/platform-dropped.re scripts/handover/chief-kit/ && git commit -qm half || exit 2
 ! lints half-moved half-moved platform-dropped && grep -q '^FAIL platform-dropped (exit 2)' "$t/out"; say $? "a pattern left in the scratch folder by an earlier run never stands in for a missing one"
-git checkout -q -b moved &&
-    sed 's|handover/chief-kit/platform-dropped|handover/platform-dropped|' scripts/lint/check-platform-dropped.sh > "$t/check" && cat "$t/check" > scripts/lint/check-platform-dropped.sh && git commit -qam moved || exit 2
-git checkout -q -b after-move && printf 'new.%s\n' exe > scripts/x/list.txt && git add -A && git commit -qm exe || exit 2
-! lints moved moved platform-dropped && red platform-dropped; say $? "the dropped-platform lint reads its pattern from the shared handover folder once main has it there"
+git checkout -q -b before-move &&
+    sed 's|handover/platform-dropped|handover/chief-kit/platform-dropped|' scripts/lint/check-platform-dropped.sh > "$t/check" && cat "$t/check" > scripts/lint/check-platform-dropped.sh && git commit -qam before-move || exit 2
+git checkout -q -b new-line && printf 'new.%s\n' exe > scripts/x/list.txt && git add -A && git commit -qm exe || exit 2
+! lints before-move before-move platform-dropped && red platform-dropped; say $? "the dropped-platform lint still reads its pattern from the old folder on a main from before the move"
 git checkout -q clean
 ! step && grep -q 'not a merge commit' "$t/out"; say $? "GitHub's step refuses a checkout that is not a merge"
 ! lints no-such-commit && grep -q 'missing or unreachable' "$t/out"; say $? "an unreadable base is red"
