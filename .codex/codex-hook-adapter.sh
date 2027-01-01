@@ -321,7 +321,7 @@ judge_answer() {
     case "${start:0:1}" in '"'|'}'|'') ;; *) return 0 ;; esac
   fi
   found="$(printf '%s' "$1" | node -e '
-    const answer = JSON.parse(require("node:fs").readFileSync(0, "utf8").replace(/^\uFEFF/, ""));
+    const answer = JSON.parse(require("node:fs").readFileSync(0, "utf8").trim());
     const isObject = answer && typeof answer === "object" && !Array.isArray(answer);
     const isDeny = isObject && (answer.decision === "block" || answer.hookSpecificOutput?.permissionDecision === "deny");
     console.log(isDeny ? "deny" : isObject ? "pass" : "unread");' 2>/dev/null)"
@@ -346,7 +346,10 @@ ask_check() {
   case "$ev" in
     PreToolUse|PermissionRequest)
       judge_answer "$said"
-      if [ "$verdict" = unread ] && [ -n "$late" ] && [[ $body = *'{'* ]]; then judge_answer "$body"; fi ;;
+      if [ "$verdict" = unread ] && [ -n "$late" ]; then
+        judge_answer "$late"
+        [ "$verdict" != pass ] || judge_answer "$body"
+      fi ;;
   esac
   printf '%s%s%s:%s:%s\036' "$said" "$end_mark" "$end" "$verdict" "${#said}"
 }

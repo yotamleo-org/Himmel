@@ -388,13 +388,14 @@ mk_member auto-arm-on-cap.sh 'exit 1'
 mk_member clatehint.sh '(sleep 0.3; echo "helper finished") &' 'echo "{\"systemMessage\":\"a hint\"}"'
 mk_member clatecut.sh '(sleep 0.3; echo "{\"decision\":") &' 'exit 0'
 mk_member clatenested.sh '(sleep 0.3; echo "{\"more\":{\"decision\":") &' 'exit 0'
+mk_member clatehintcut.sh '(sleep 0.3; echo "{\"decision\":") &' 'echo "{\"systemMessage\":\"a hint\"}"'
 mk_member clatecut2.sh '(sleep 0.3; echo "helper finished") &' 'printf "%s" "{\"decision\":"'
 mk_member clatedeny.sh '(sleep 0.3; echo "helper finished") &' 'echo "{\"decision\":\"\\u0062lock\",\"reason\":\"the real reason\"}"'
 for ev in PreToolUse PermissionRequest; do
   CHAIN_STDIN="{\"hook_event_name\":\"$ev\"}" run_chain clatehint.sh+c2.sh
   if [ "$crc" -eq 0 ] && [ -z "$cout" ] && [ "$clog" = "clatehint.sh c2.sh " ]; then ok "$ev: a complete answer stays complete when a child writes after it"
   else bad "$ev: a complete answer stays complete when a child writes after it (rc=$crc, log='$clog', out=$cout)"; fi
-  for row in 'clatecut.sh|no verdict from clatecut.sh' 'clatecut2.sh|no verdict from clatecut2.sh' 'clatenested.sh|no verdict from clatenested.sh' 'clatedeny.sh|the real reason'; do
+  for row in 'clatecut.sh|no verdict from clatecut.sh' 'clatecut2.sh|no verdict from clatecut2.sh' 'clatenested.sh|no verdict from clatenested.sh' 'clatehintcut.sh|no verdict from clatehintcut.sh' 'clatedeny.sh|the real reason'; do
     CHAIN_STDIN="{\"hook_event_name\":\"$ev\"}" run_chain "${row%%|*}"
     if text="$(refusal_text "$ev" "$cout")" && grepq "$text" -F -e "${row#*|}"; then ok "$ev, ${row%%|*}: refused, also with a child that writes late"
     else bad "$ev, ${row%%|*}: refused, also with a child that writes late (rc=$crc, out=$cout)"; fi
@@ -421,6 +422,7 @@ mk_member cpoint.sh 'echo "{\"flag\":1.}"'
 mk_member ccut.sh 'printf "%s" "{\"hookSpecificOutput\":{\"permissionDecision\":\"de"'
 mk_member ccutspaced.sh 'printf "\n  %s" "{\"decision\":"' 'echo "a warning" >&2'
 mk_member cextra.sh 'printf "%s\n" "{\"systemMessage\":\"one\"}" "and more"'
+mk_member cnbsp.sh 'printf "%s\302\240\n" "{\"systemMessage\":\"a hint\"}"'
 mk_member cquotes.sh 'printf "%s\n" "{\"systemMessage\":\"the word permissionDecision and the word deny\"}"'
 mk_member ctext.sh 'echo "a text with { in it"'
 mk_member clist.sh 'echo "[1, 2"'
@@ -435,7 +437,7 @@ for ev in PreToolUse PermissionRequest; do
       ok "$ev, $member: an answer that breaks off is no answer, and the check is named"
     else bad "$ev, $member: an answer that breaks off is no answer (rc=$crc, log='$clog', out=$cout)"; fi
   done
-  for member in callow.sh cquotes.sh ctext.sh clist.sh cblank.sh cbrace2.sh cindent.sh; do
+  for member in callow.sh cnbsp.sh cquotes.sh ctext.sh clist.sh cblank.sh cbrace2.sh cindent.sh; do
     CHAIN_STDIN="{\"hook_event_name\":\"$ev\"}" run_chain "$member+c2.sh"
     if [ "$crc" -eq 0 ] && [ -z "$cout" ] && [ "$clog" = "$member c2.sh " ]; then ok "$ev, $member: a complete answer and a plain text let the call run"
     else bad "$ev, $member: a complete answer and a plain text let the call run (rc=$crc, log='$clog', out=$cout)"; fi
