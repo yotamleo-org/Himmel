@@ -203,8 +203,8 @@ audit_locked() {
     binaries=$(sed -n 's/^Binary files \(.*\) differ$/\1/p' "$work/diff")
 
     provider=$(jq -r '[.panel[]? | select(type == "object" and .model == "gpt-6.2-sol" and .drop != true and (.provider | type) == "string")]
-        | first | .provider // empty' "$anchor/scripts/cr/critics.json" 2>/dev/null)
-    [ -n "$provider" ] || die 7 "the anchor's scripts/cr/critics.json has no row whose model is gpt-6.2-sol"
+        | first | .provider // empty' "$anchor/scripts/handover/critics.json" 2>/dev/null)
+    [ -n "$provider" ] || die 7 "the anchor's scripts/handover/critics.json has no row whose model is gpt-6.2-sol"
     n0=0
     [ ! -e "$ledger" ] || n0=$(wc -l < "$ledger" | tr -d ' ')
     crit_rc=0

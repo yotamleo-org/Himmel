@@ -106,9 +106,24 @@ else
 fi
 live_witness_account_begin "$SANDBOX" home-canary || { echo "home-canary: cannot start the account-home watch" >&2; exit 2; }
 
-timeout -k 30 "$TIMEOUT_S" env -u USERPROFILE HOME="$FAKE_HOME" HIMMEL_CANARY_HOME="$FAKE_HOME" ${USER_BASE:+PYTHONUSERBASE="$USER_BASE"} bash "$RUNNER" "$@" > "$LOG" 2>&1
+show_log() {
+  local shown=0 lines ended=0
+  while [ "$ended" -eq 0 ] && kill -0 "$$" 2>/dev/null; do
+    lines='$'
+    if read -r -t 1 _ <&7; then ended=1; else lines=$(wc -l < "$LOG" | tr -d ' '); fi
+    [ "$lines" != "$shown" ] || continue
+    sed -n -e "s/$TOKEN/<honeytoken>/g" -e "$((shown + 1)),${lines}p" -e "${lines}q" "$LOG"
+    shown=$lines
+  done
+}
+{ : > "$LOG" && mkfifo "$SANDBOX/ended" && exec 7<>"$SANDBOX/ended"; } || { echo "home-canary: cannot follow the runner's output" >&2; exit 2; }
+show_log &
+shower=$!
+timeout -k 30 "$TIMEOUT_S" env -u USERPROFILE HOME="$FAKE_HOME" HIMMEL_CANARY_HOME="$FAKE_HOME" ${USER_BASE:+PYTHONUSERBASE="$USER_BASE"} bash "$RUNNER" "$@" > "$LOG" 2>&1 7>&-
 rc=$?
-sed "s/$TOKEN/<honeytoken>/g" "$LOG"
+echo >&7
+wait "$shower"
+exec 7>&-
 
 fail=0
 if ! live_witness_account_end "$SANDBOX"; then

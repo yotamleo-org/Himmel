@@ -255,8 +255,6 @@ def shellcheck_reads_sources(scratch, configs):
     candidates = [scratch / os.fsdecode(name) for name in configs]
     candidates.extend([home / ".shellcheckrc",
                        Path(os.environ.get("XDG_CONFIG_HOME") or home / ".config") / "shellcheckrc"])
-    if os.environ.get("APPDATA"):
-        candidates.append(Path(os.environ["APPDATA"]) / "shellcheckrc")
     enabled = re.compile(rb"""^[ \t]*external-sources[ \t]*=[ \t]*["']?true["']?(?:[ \t#\r]|$)""", re.M | re.I)
     return any(rc.is_file() and enabled.search(rc.read_bytes()) for rc in candidates)
 

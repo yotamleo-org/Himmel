@@ -92,7 +92,7 @@ else
 fi
 
 _MERGED_REG=""
-_REG_BASE="${CRITICS_BASE_JSON:-$SCRIPT_DIR/critics.json}"
+_REG_BASE="${CRITICS_BASE_JSON:-$SCRIPT_DIR/../handover/critics.json}"
 if [ -n "${CRITICS_JSON:-}" ]; then
     REG="$CRITICS_JSON"
 elif [ -r "$SCRIPT_DIR/../lib/critics-config.sh" ] && . "$SCRIPT_DIR/../lib/critics-config.sh" \
