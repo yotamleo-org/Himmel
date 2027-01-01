@@ -261,7 +261,7 @@ _qmd_shrunk_note() {
   [ -s "$file" ] || return 0
   CMD="$cmd" awk -F'\t' -v wanted="$wanted" '
     wanted == " " || index(wanted, " " $1 " ") {
-      out = out sep "\"" $1 "\" had " $2 " documents and has " $3 " now"
+      out = out sep "\"" $1 "\" had " $2 " documents and " $3 " at the last count"
       sep = ", "
     }
     END {

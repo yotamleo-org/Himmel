@@ -160,7 +160,7 @@ EOF
 shrunk_report() {
     [ -s "$1" ] || return 0
     awk -F'\t' -v cmd="bash scripts/luna/qmd-reindex.sh --accept-sizes$2" '
-        { printf "  The search collection \"%s\" had %d documents and has %d now.\n", $1, $2, $3 }
+        { printf "  The search collection \"%s\" had %d documents and %d at the last count.\n", $1, $2, $3 }
         END {
             print "  A search there can miss what was written. Look into the files."
             print "  If the drop is intended: " cmd

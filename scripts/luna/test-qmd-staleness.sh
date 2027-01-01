@@ -400,12 +400,12 @@ set_fixture "$HOST_FRESH"
 printf 'himmel\t1195\t4\n' >"$TMP_ROOT/index.shrunk"
 out=$(QMD_INDEX_PATH="$TMP_ROOT/index.sqlite" run_guard --quiet) && rc=0 || rc=$?
 assert_rc "a shrunken collection in a fresh index -> rc 9" 9 "$rc"
-assert_contains "names the collection and both numbers" '"himmel" had 1195 documents and has 4 now' "$out"
+assert_contains "names the collection and both numbers" '"himmel" had 1195 documents and 4 at the last count' "$out"
 assert_contains "names the accept command" "qmd-reindex.sh --accept-sizes" "$out"
 set_fixture "$(mk_docs '3d ago')"
 out=$(QMD_INDEX_PATH="$TMP_ROOT/index.sqlite" run_guard) && rc=0 || rc=$?
 assert_rc "stale outranks shrunken in the exit code" 3 "$rc"
-assert_contains "but the banner still names the collection" '"himmel" had 1195 documents and has 4 now' "$out"
+assert_contains "but the banner still names the collection" '"himmel" had 1195 documents and 4 at the last count' "$out"
 rm -f "$TMP_ROOT/index.shrunk"
 
 echo "== required-collections usage errors =="

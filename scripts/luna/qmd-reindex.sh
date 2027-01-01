@@ -436,7 +436,7 @@ record_sizes() {
     awk -F'\t' '$1 == "size" { print $2 "\t" $3 }' <<<"$rows" | atomic_write "$base.sizes" || return 1
     awk -F'\t' '$1 == "shrunk" { print $2 "\t" $3 "\t" $4 }' <<<"$rows" | atomic_write "$base.shrunk" || return 1
     awk -F'\t' -v cmd="bash scripts/luna/qmd-reindex.sh --accept-sizes$IDX_DESC" '$1 == "shrunk" {
-        printf "WARN qmd-reindex: the search collection \"%s\" had %d documents and has %d now. If that is intended: %s\n", $2, $3, $4, cmd
+        printf "WARN qmd-reindex: the search collection \"%s\" had %d documents and %d at the last count. If that is intended: %s\n", $2, $3, $4, cmd
     }' <<<"$rows" >&2
 }
 

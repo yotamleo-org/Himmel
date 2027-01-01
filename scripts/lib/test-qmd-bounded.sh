@@ -253,7 +253,7 @@ assert_eq "T8e a natural question passes through to qmd's own expansion, a dash 
 assert_eq "T8f a search naming no fleet word keeps its verb and words, a dash word quoted" "search|--|how does the waiter wake \"-p\"|search|how does the waiter wake|" "$(t8 search "how does the waiter wake -p")$(t8 search "how does the waiter wake")"
 mkdir -p "$TMP/t8idx"
 printf 'luna\t1195\t4\n' >"$TMP/t8idx/index.shrunk"
-t8_note() { INDEX_PATH="$TMP/t8idx/index.sqlite" QMD_VOCAB_EXPAND=0 t8 search "$@" 2>&1 >/dev/null | grep -c '"luna" had 1195 documents and has 4 now.*--accept-sizes$'; }
+t8_note() { INDEX_PATH="$TMP/t8idx/index.sqlite" QMD_VOCAB_EXPAND=0 t8 search "$@" 2>&1 >/dev/null | grep -c '"luna" had 1195 documents and 4 at the last count.*--accept-sizes$'; }
 assert_eq "T8g a shrunken collection is named when it or everything is searched, and only then" "1 1 1 0" \
     "$(t8_note -c luna x) $(t8_note --collection=luna x) $(t8_note x) $(t8_note -c himmel x)"
 assert_eq "T8h an index named by its path gets a command for that index" "1" \

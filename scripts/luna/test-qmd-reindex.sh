@@ -1329,11 +1329,11 @@ sized 1195
 assert_not_contains "a normal size is silent" "documents and has" "$out"
 sized 4
 assert_rc "a shrunken collection leaves the refresh successful" 0 "$rc"
-assert_contains "1195 to 4 is reported with both numbers" '"notes" had 1195 documents and has 4 now' "$out"
+assert_contains "1195 to 4 is reported with both numbers" '"notes" had 1195 documents and 4 at the last count' "$out"
 assert_contains "the report names the accept command" "qmd-reindex.sh --accept-sizes" "$out"
 assert_contains "the shrunken collection is kept for search and doctor" $'notes\t1195\t4' "$(cat "$SHRUNK" 2>/dev/null || true)"
 sized 4 --no-cleanup
-assert_contains "the next run still reports it" '"notes" had 1195 documents and has 4 now' "$out"
+assert_contains "the next run still reports it" '"notes" had 1195 documents and 4 at the last count' "$out"
 sized 4 --accept-sizes
 assert_rc "--accept-sizes rc 0" 0 "$rc"
 assert_rc "--accept-sizes only reads the counts" "status" "$(calls)"
@@ -1346,15 +1346,15 @@ assert_rc "documents that are back end the report" "0:0" "$rc:$(wc -c <"$SHRUNK"
 sized part
 assert_not_contains "a count that cannot be read is not reported as zero" "documents and has" "$out"
 sized none
-assert_contains "a collection that is gone is reported" '"notes" had 650 documents and has 0 now' "$out"
+assert_contains "a collection that is gone is reported" '"notes" had 650 documents and 0 at the last count' "$out"
 sized odd --accept-sizes
 assert_rc "documents without a readable collection are never accepted" 6 "$rc"
 sized part --accept-sizes
 assert_rc "one collection with an unreadable count: nothing is accepted" 6 "$rc"
 sized part
-assert_contains "a warning stands while the count cannot be read" '"notes" had 650 documents and has 0 now' "$out"
+assert_contains "a warning stands while the count cannot be read" '"notes" had 650 documents and 0 at the last count' "$out"
 sized none
-assert_contains "it is still reported by the next run" '"notes" had 650 documents and has 0 now' "$out"
+assert_contains "it is still reported by the next run" '"notes" had 650 documents and 0 at the last count' "$out"
 sized none --accept-sizes
 sized none
 assert_not_contains "a collection let go on purpose is silent" "documents and has" "$out"

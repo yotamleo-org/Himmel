@@ -38,7 +38,7 @@ fill() {
     while [ "$i" -lt "$1" ]; do : > "$NOTES/$i.md"; i=$((i + 1)); done
 }
 refresh() { bash scripts/luna/qmd-reindex.sh --qmd-bin "$w/bin/qmd" "$@" > "$w/out" 2>&1 || fail "the refresh ended with an error"; }
-named() { grep -F '"notes" had 60 documents and has 4 now' "$w/out" || fail "$1 does not name the collection"; }
+named() { grep -F '"notes" had 60 documents and 4 at the last count' "$w/out" || fail "$1 does not name the collection"; }
 silent() { ! grep -F 'documents and has' "$w/out" || fail "$1 still names the collection"; }
 search() { bash scripts/lib/qmd-bounded.sh search -c notes "cache" > "$w/out" 2>&1; }
 

@@ -3031,7 +3031,7 @@ check_c83_qmd_embed_backlog() {
         if [ "$sizes" != "${idx%.sqlite}.shrunk" ]; then name="${sizes##*/}"; accept="$accept --index ${name%.shrunk}"; fi
         while IFS=$'\t' read -r name was now; do
             shrunk=1
-            emit WARN C83-qmd-embed-backlog "the search collection \"$name\" had $was documents and has $now now, so a search there can miss what was written" \
+            emit WARN C83-qmd-embed-backlog "the search collection \"$name\" had $was documents and $now at the last count, so a search there can miss what was written" \
                 "$accept   # only if the drop is intended; otherwise bring the files back and run bash scripts/luna/qmd-reindex.sh"
         done < "$sizes"
     done
