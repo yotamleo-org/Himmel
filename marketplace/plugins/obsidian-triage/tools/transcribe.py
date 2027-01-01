@@ -141,14 +141,14 @@ def run_model(wav, model_arg):
                 if target != name:
                     model = None
                     model = load_model(device, compute, target)[0]
-            segments, _info = model.transcribe(wav, language=language)
+            segments, _info = model.transcribe(wav, language=language, vad_filter=True)
             return list(segments)
         except Exception as e:
             print(f"transcribe: cuda failed ({type(e).__name__}: {e}); retrying on cpu",
                   file=sys.stderr)
             model = None
             model, _ = load_model("cpu", DEFAULTS["cpu"][0], cpu_model_name(model_arg))
-    segments, _info = model.transcribe(wav)
+    segments, _info = model.transcribe(wav, vad_filter=True)
     return list(segments)
 
 

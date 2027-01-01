@@ -829,7 +829,7 @@ assert_eq "non-git --check newer: rc 0" "0" "$rc"
 assert_contains "non-git --check newer: names the installed version" "0\.3\.0" "$out"
 assert_contains "non-git --check newer: names the latest release" "v0\.4\.0" "$out"
 assert_contains "non-git --check newer: says it is not a git checkout" "not a git checkout" "$out"
-assert_contains "non-git --check newer: names the pacman route" "pacman -Syu himmel" "$out"
+assert_contains "non-git --check newer: names the Arch route" "packaging/aur/PKGBUILD and run makepkg -si" "$out"
 assert_contains "non-git --check newer: names the tarball route" "tarball" "$out"
 assert_contains "non-git --check newer: asked only the fixed releases URL" "https://api.github.com/repos/yotamleo-org/Himmel/releases/latest" "$(cat "$NGLOG")"
 if grepq "$out" "up to date"; then assert_fail "non-git --check newer: must not say 'up to date'"; else assert_pass "non-git --check newer: does not say 'up to date'"; fi
@@ -866,7 +866,7 @@ for args in "" "--only pull"; do
     run_ng STUB_CURL_LOG="$NGLOG" STUB_CURL_TAG=v0.4.0 -- $args
     assert_eq "non-git update '$args': refuses (rc 1)" "1" "$rc"
     assert_contains "non-git update '$args': says it is not a git checkout" "not a git checkout" "$out"
-    assert_contains "non-git update '$args': names the pacman route" "pacman -Syu himmel" "$out"
+    assert_contains "non-git update '$args': names the Arch route" "packaging/aur/PKGBUILD and run makepkg -si" "$out"
     assert_contains "non-git update '$args': names the tarball route" "tarball" "$out"
     assert_eq "non-git update '$args': refusal made no network call" "0" "$(wc -l < "$NGLOG" | tr -d ' ')"
     if grepq "$out" "git pull"; then assert_fail "non-git update '$args': must not run or advertise a git pull"; else assert_pass "non-git update '$args': no git pull"; fi
@@ -1068,6 +1068,21 @@ assert_eq "config_ui restart fails: keeps the retry marker" "yes" "$([ -f "$HOME
 rm -f "$HOME/.himmel/state/config-ui-rebuild-pending"
 
 make_cui_repo scripts/config-ui/server.ts
+mkdir -p "$HOME/.himmel/state"; : > "$HOME/.himmel/state/config-ui-rebuild-pending"
+run_cui apply CUI_NO_BUN=1
+assert_eq "config_ui never set up, bun missing: rc 0" "0" "$cui_rc"
+assert_contains "config_ui never set up, bun missing: row says skipped" "STATUS=skipped DETAIL=not set up here" "$cui_out"
+assert_eq "config_ui never set up, bun missing: an old retry marker goes" "no" "$([ -f "$HOME/.himmel/state/config-ui-rebuild-pending" ] && echo yes || echo no)"
+
+make_cui_repo scripts/config-ui/server.ts
+mkdir -p "$TMP/cui-own-units"; : > "$TMP/cui-own-units/himmel-ui.service"
+run_cui apply CUI_NO_BUN=1 HIMMELCTL_SYSTEMD_USER_UNIT_DIR="$TMP/cui-own-units"
+assert_eq "config_ui service there, bun missing: rc 1" "1" "$cui_rc"
+assert_contains "config_ui service there, bun missing: row says failed" "STATUS=failed" "$cui_out"
+rm -f "$HOME/.himmel/state/config-ui-rebuild-pending"
+
+make_cui_repo scripts/config-ui/server.ts
+mkdir "$CUI_REPO/scripts/config-ui/agui-web/dist"
 run_cui apply CUI_NO_BUN=1
 assert_eq "config_ui bun missing: rc 1" "1" "$cui_rc"
 assert_contains "config_ui bun missing: row says failed" "STATUS=failed" "$cui_out"
