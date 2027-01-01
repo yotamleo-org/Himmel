@@ -1,6 +1,5 @@
 name: Main Red Fix Dispatch
 
-# A merged PR marked `fixes-main-red` (label or `Fixes-main-red:` body line) dispatches ci.yml on main at once.
 on:
   push:
     branches: [main]
