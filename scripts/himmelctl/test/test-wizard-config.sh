@@ -542,9 +542,13 @@ gate_q() {
     && HOME="$_hQ" bash "$repo_root/scripts/hooks/check-commit-msg.sh" "$work/msgQ" >/dev/null 2>&1)
 }
 gate_q && fail "caseQ off: control: with no setting the commit check should ask for a ticket"
-mkdir -p "$_hQ/.himmel"; printf 'TRACKER=none\nTICKET_ID_PATTERN=^ABC-[0-9]+$\n' > "$_hQ/.himmel/himmel.conf"
 run_cfg_q set commit.ticketIdRequired off
-[ "$CFG_RC" -eq 0 ] || fail "caseQ off: with no tracker set, off should exit 0 (got rc=$CFG_RC): $CFG_OUT"
+[ "$CFG_RC" -eq 0 ] || fail "caseQ off: in a fresh home, off should exit 0 (got rc=$CFG_RC): $CFG_OUT"
+gate_q || fail "caseQ off: in a fresh home, a commit without a ticket should pass after off (got: $(cat "$_hQ/.himmel/himmel.conf" 2>&1))"
+printf 'TRACKER=none\nTICKET_ID_REQUIRED=1\nTICKET_ID_PATTERN=^ABC-[0-9]+$\n' > "$_hQ/.himmel/himmel.conf"
+gate_q && fail "caseQ off: control: a required own pattern should refuse a commit without a ticket"
+run_cfg_q set commit.ticketIdRequired off
+[ "$CFG_RC" -eq 0 ] || fail "caseQ off: with no tracker and an own pattern, off should exit 0 (got rc=$CFG_RC): $CFG_OUT"
 gate_q || fail "caseQ off: a commit without a ticket should pass after off (got: $(cat "$_hQ/.himmel/himmel.conf" 2>&1))"
 grep -qxF 'TICKET_ID_PATTERN=^ABC-[0-9]+$' "$_hQ/.himmel/himmel.conf" || fail "caseQ off: the user's own pattern must stay (got: $(cat "$_hQ/.himmel/himmel.conf"))"
 echo "ok: caseQ the ticket rule goes off without a tracker"
