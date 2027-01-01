@@ -921,7 +921,7 @@ prov_read_reconcile_report() {
     if [ -n "$dir" ]; then
         for d in "$dir"/retained-*; do
             [ -d "$d" ] || continue
-            printf '  retained from an earlier purge: %s  (rm -rf %s when done)\n' "$d" "$(_provread_shq "$d")"
+            printf '  retained from an earlier purge: %s  (rm -rf %q when done)\n' "$d" "$d"
         done
     fi
     return 0

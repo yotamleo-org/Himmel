@@ -261,7 +261,7 @@ run that later refuses or halts still shows it.
   `no-backup`, or a failed step): path, kind, unit, the reason in plain words, the
   backup and `.ours` snapshot paths when present, and hand commands. A kept
   file gets a `diff -u` and a take-back command that saves the live file to
-  `<path>.mine` first (and refuses when a `.mine` already exists, also as a dangling link). Paths are quoted so that bash, zsh and fish read them alike. **No printed command deletes the live file.**
+  `<path>.mine` first (and refuses when a `.mine` already exists, also as a dangling link). Both are quoted so that bash, zsh and fish read them alike. **No printed command deletes the live file.**
 - `backups held: N` when kept backups block `--purge-state` (add
   `--keep-backups` to retain them), with the number of `.ours` snapshots of the
   same units, and one `retained from an earlier purge:
