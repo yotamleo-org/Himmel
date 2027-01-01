@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Promise: of two callers that claim a qmd lock at the same moment, one gets in, also where mkdir says yes to both.
-# race LABEL LOCK SITE ALIVE PROGRAM...: SITE holder is the lock itself, SITE clear the guard for clearing a lock whose holder is dead.
-# CACHE in PROGRAM stands for the folder with the locks. The stub "inside" stays up to 3 seconds where only the holder may be and notes a second caller.
+# race LABEL LOCK SITE ALIVE PROGRAM...: CACHE in PROGRAM is the folder with the locks; SITE holder is LOCK itself, clear the guard for removing it once its holder is dead.
 # selector: names ensure-qmd-daemon.sh qmd-daemon-switch.sh qmd-embed-model.sh testlib-late-mkdir.sh
 set -uo pipefail
 
