@@ -28,6 +28,32 @@ test("13824: two askers inside one stamp share one build, and a changed source b
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
+test("while an answer is built, and for the same time again, a source that changes all the time starts no second build", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "status-shared-"));
+  try {
+    const bucket = join(dir, "bucket"), ledger = join(bucket, "owed.jsonl");
+    mkdirSync(bucket);
+    let n = 0, now = 1_000_000;
+    const change = () => appendFileSync(ledger, JSON.stringify({ op: "add", id: `o${++n}`, actor: "operator", key: "PROJ-1", text: "look" }) + "\n");
+    change();
+    const env = { HOME: dir, HIMMEL_BUCKET_DIR: bucket, HIMMEL_JIRA_MIRROR: join(dir, "jira"), HIMMEL_STATE_DIR: join(dir, "state") };
+    const reader = createStatusReader({ env, senv: () => env, repo: dir, now: () => now, redact: (s) => s });
+    while ((await reader.needs()).owed.reading) await new Promise<void>((r) => setImmediate(r));
+    change();
+    const first = reader.read();
+    change();
+    const second = reader.read();
+    now += 3_000;
+    const built = await first;
+    expect(await second).toBe(built);
+    change();
+    now += 2_900;
+    expect(await reader.read()).toBe(built);
+    now += 200;
+    expect(await reader.read()).not.toBe(built);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
 test("13824: a source that cannot be looked at does not fail the answer", async () => {
   const dir = mkdtempSync(join(tmpdir(), "status-shared-"));
   try {

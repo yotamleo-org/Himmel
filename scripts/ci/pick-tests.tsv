@@ -1,5 +1,5 @@
 # changed path (regex)<TAB>suites, space apart (* stays in one folder; package:<dir>, go:<dir>, bun:<dir> = a folder of Bun tests that is no package)<TAB>wide = a repo-wide check, not a test of that file
-^(\.claude/settings\.json|\.(codex|agents)/hooks\.json|marketplace/plugins/[^/]+/hooks/hooks\.json)$	scripts/parity/test-hook-inventory.sh scripts/hooks/test-plugin-hook-bash-wiring.sh scripts/hooks/test-wired-hooks-integrity-resolution.sh scripts/guardrails/test-hook-probe.sh go:core
+^(\.claude/settings\.json|\.(codex|agents)/hooks\.json|\.codex/hook-chains\.conf|marketplace/plugins/[^/]+/hooks/hooks\.json)$	scripts/parity/test-hook-inventory.sh scripts/hooks/test-plugin-hook-bash-wiring.sh scripts/hooks/test-wired-hooks-integrity-resolution.sh scripts/guardrails/test-hook-probe.sh go:core
 ^(scripts|VERSION|marketplace/plugins/(himmel-ops/hooks|himmel-bus/lib))(/|$)	scripts/himmel/test-runtime-release-pack.sh	wide
 ^scripts/himmel/phase/(live|speaks-once)$	scripts/himmel/test-phase-twice.sh
 ^scripts/hooks/initiative-runbook\.md$	scripts/hooks/test-inject-initiative.sh
@@ -58,3 +58,5 @@
 ^scripts/(lib/js-tests-end\.sh|ci/node-suite-reporter\.mjs)$	package:marketplace/plugins/himmel-bus package:scripts/himmel-run
 ^scripts/hooks/test-block-destructive-commands-[a-d]\.sh$	scripts/ci/test-corpus-sandbox.sh	wide
 ^scripts/hooks/run-hook-with-bash\.js$	go:core
+^scripts/lint/staticcheck/	go:core go:controlplane
+^scripts/lint/gohygiene/	go:core
