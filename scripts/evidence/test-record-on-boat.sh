@@ -360,7 +360,7 @@ for why in '.cost.costUSD = 98' '.cost.costUSD = 98.1 | .cost.creditsUSD = 0.1' 
     reset; PLACE=instabox; plan "$why"; refused_before "14687 on the plan, refused: $why" no-sandbox-available
 done
 full='.cost.starts |= (.extraStarts = "fail" | .nextStartUSD = null | .windows = [{window: "day", used: 2500, included: 2500, max: 2500, freesAt: "2027-01-02T00:00:00Z"}])'
-starts="record-on-boat: InstaBox starts no machine: the included starts for today are used up; new ones from 2027-01-02 00:00:00 UTC"
+starts="record-on-boat: InstaBox: the included starts for today are used up; new ones from 2027-01-02 00:00:00 UTC"
 reset; PLACE=instabox; plan "$full"; refused_before "14689 used-up starts are refused" no-sandbox-available
 grep -qxF "$starts" <<<"$OUT" && pass "14689 used-up starts are named, with the time new ones come" || bad "14689 reason (got: $(head3))"
 reset; PLACE=instabox; plan '.cost.costUSD = 100'; run

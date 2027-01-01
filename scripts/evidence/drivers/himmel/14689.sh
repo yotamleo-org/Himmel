@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # feature: evidence
-# evidence: when InstaBox's included starts are used up, the test pool and the recorder say so and when new ones come, and the pool goes on to Boat.
+# evidence: when InstaBox's included starts are used up, the test pool and the recorder say so and when new ones come, and a start InstaBox refuses for that is a plain no for the pool.
 # verify: fix
-# mutate: scripts/vm/boat/lib/provider-instabox.sh::case "$?" in 0 | 4)
+# mutate: scripts/vm/boat/lib/provider-instabox.sh::if why=$(instabox_used_up
+# not-shown: that the run then goes on to Boat; the suite of the pool checks it.
 # not-shown: a real used-up account; instabox and gh here are fixtures, with answers shaped like the service's own.
 # shellcheck disable=SC2016,SC2034
 set -u
@@ -63,17 +64,19 @@ bad=""
 want() { grep -qF -- "$2" <<<"$out" || bad="${bad:-$1}"; printf '%s\n%s\n' "$1" "$out"; }
 pool() {
     out="$(instabox_start pool-x demo clean '{"org":"demo","atOnce":9,"startsPerDay":2500,"maxCredit":50}')"
-    case "$?" in 1) out+=$'\n  -> goes on to Boat' ;; 2) out+=$'\n  -> stops, start unclear' ;; *) broken "the pool started a machine" ;; esac
+    case "$?" in 1) out+=$'\n  -> a plain no' ;; 2) out+=$'\n  -> stops, start unclear' ;; *) broken "the pool started a machine" ;; esac
 }
 today="the included starts for today are used up; new ones from 2027-01-02 00:00:00 UTC"
 echo '{"error":{"code":"rate_limited","status":429}}' >"$HOME/answer"
 usage "$day" usage; pool; want "Pool, the day's starts are used up" "$today"
 usage "$hour" usage; pool; want "Pool, the hour's starts are used up" "the included starts for this hour are used up; new ones from 2027-01-01 18:40:12 UTC"
-usage . usage; usage "$day" after; pool; want "Pool, another run took the last start" "goes on to Boat"
+usage . usage; usage "$day" after; pool; want "Pool, another run took the last start" "a plain no"
 rm "$HOME/after"; usage . usage; echo '{"error":{"code":"internal"}}' >"$HOME/answer"; pool; want "Pool, a start that failed in another way" "stops, start unclear"
 usage "$day" usage
-out="$(cd "$r" && bash scripts/evidence/record-on-boat.sh --ticket TEST-1 --pr 7 --slug fixture-org/fixture-repo --out "$d/rec" --place instabox 2>&1 | sed 's/^/  /')"
-grep -q 'EVIDENCE-REFUSED no-sandbox-available' <<<"$out" || broken "the recorder stopped before the check: $out"
+(cd "$r" && bash scripts/evidence/record-on-boat.sh --ticket TEST-1 --pr 7 --slug fixture-org/fixture-repo --out "$d/rec" --place instabox) >"$d/log" 2>&1
+grep -qx 'EVIDENCE-REFUSED no-sandbox-available' "$d/log" || broken "the recorder stopped before the check"
+out="$(grep -o 'InstaBox: .*' "$d/log")" || out="no reason given"
+out="  refused; $out"
 want "Recorder, the day's starts are used up" "$today"
 [ -z "$bad" ] || fail "$bad"
 echo "EVIDENCE-CLAIM holds"
