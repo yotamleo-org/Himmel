@@ -3627,7 +3627,7 @@ POLICY
     (cd "$WT" && payload --pool first -- bash test-canon-path.sh && exit "$rc")
     rc=$?
     check "a refused start the usage no longer shows: Boat takes it" said "provider=boat machine=bx_fake"
-    check "a refused start the usage no longer shows: reason" said "instabox refused: it takes no new start right now"
+    check "a refused start the usage no longer shows: reason" said "instabox refused: its rate limit was reached"
     rm "$F/limited"
     cp "$F/free" "$F/usage"
     : >"$F/second"

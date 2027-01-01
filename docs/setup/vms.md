@@ -239,7 +239,7 @@ and with extra starts on the service may then charge for the second start.
 When the included starts of a minute, an hour or a day are used up, the pool says which and when
 new ones come, and the run goes on to Boat where that is listed. It does the same when InstaBox itself refuses the start
 for its rate limit and its list of machines shows none of that name. If the limit has passed by then, it only
-says that InstaBox takes no new start right now.
+says that the rate limit was reached.
 It never changes these settings. Of each output stream of a run it brings back at
 most the last 16 MiB.
 
