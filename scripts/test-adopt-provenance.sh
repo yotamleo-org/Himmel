@@ -155,6 +155,11 @@ grepq "$out" 'would replace scripts/worktree.sh (backed up to ' \
   || fail "--dry-run must say 'would replace X (backed up to ...)': $out"
 [ "$(prov_sha "$p6proj/scripts/worktree.sh")" = "$p6sha" ] || fail "--dry-run changed the file"
 echo "ok: --dry-run reports would-replace"
+rm "$p6proj/scripts/worktree.sh"
+out=$(HOME="$p6home" HIMMEL_PROVENANCE_DIR="$p6led" bash "$adopt" --profile core --scope project --target "$p6proj" --dry-run 2>&1)
+grepq "$out" 'would add scripts/worktree.sh' || fail "--dry-run must name a copy that is missing: $out"
+[ ! -e "$p6proj/scripts/worktree.sh" ] || fail "--dry-run wrote the missing copy"
+echo "ok: --dry-run reports would-add"
 
 p7home="$work/p7-home"; mkdir -p "$p7home"
 p7led="$work/p7-ledger"

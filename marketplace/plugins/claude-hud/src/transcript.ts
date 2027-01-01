@@ -2,17 +2,19 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as readline from 'node:readline';
 import { createHash } from 'node:crypto';
-import { getHudPluginDir } from './claude-config-dir.js';
-import { createDebug } from './debug.js';
-import type { AgentEntry, SessionTokenUsage, TodoItem, ToolEntry, TranscriptData } from './types.js';
-import { displayLabel, sanitizeDisplayText } from './utils/sanitize.js';
-import { truncateString } from './utils/truncate.js';
-import { sanitizeTranscriptModel } from './model-source.js';
+import { createDebug } from './debug.ts';
+import type { AgentEntry, OpenTask, SessionTokenUsage, TodoItem, ToolEntry, TranscriptData } from './types.ts';
+import { displayLabel, sanitizeDisplayText } from './utils/sanitize.ts';
+import { truncateString } from './utils/truncate.ts';
+import { sanitizeTranscriptModel } from './model-source.ts';
 
 const debug = createDebug('transcript');
 
 const TOOLS_KEPT = 20;
 const AGENTS_KEPT = 10;
+// Bounds for the running agent and workflow counts, so the saved state stays small.
+const OPEN_TASKS_TRACKED = 256;
+const PENDING_STOPS_TRACKED = 64;
 // Tools are tracked beyond those shown so an MCP call's late error still counts, but
 // bounded so the saved parser state stays small however long the session runs.
 const TOOLS_TRACKED = 256;
@@ -48,11 +50,14 @@ interface Entry {
   content?: unknown;
   timestamp?: string;
   isSidechain?: boolean;
+  isMeta?: boolean;
+  isCompactSummary?: boolean;
   advisorModel?: unknown;
   message?: { id?: unknown; model?: unknown; content?: Block[] | string; usage?: Usage };
-  toolUseResult?: { resolvedModel?: unknown; isAsync?: unknown; status?: unknown };
+  toolUseResult?: { resolvedModel?: unknown; isAsync?: unknown; status?: unknown; agentId?: unknown; taskId?: unknown };
   compactMetadata?: { postTokens?: unknown };
   attachment?: { type?: string; prompt?: unknown };
+  origin?: { kind?: unknown };
 }
 
 const emptyTranscript = (): TranscriptData => ({ tools: [], skills: [], mcpServers: [], mcpErrors: [], agents: [], todos: [] });
@@ -66,6 +71,14 @@ const count = (value: unknown): number =>
 function addUsage(total: SessionTokenUsage, usage: SessionTokenUsage): void {
   for (const field of USAGE_FIELDS) total[field] += usage[field];
 }
+
+// A main-conversation user turn starts a new turn, unless it is a tool result, a compaction's
+// summary, or a background task's notification: those continue the turn already running.
+const isPrompt = (entry: Entry): boolean =>
+  entry.type === 'user' && entry.isSidechain !== true && entry.isMeta !== true
+  && entry.isCompactSummary !== true && entry.origin?.kind !== 'task-notification'
+  && (typeof entry.message?.content === 'string'
+    || (Array.isArray(entry.message?.content) && !entry.message.content.some((block) => block?.type === 'tool_result')));
 
 const name = (value: unknown): string | undefined => displayLabel(value, NAME_MAX_LEN, '…') || undefined;
 
@@ -137,11 +150,23 @@ class Parser {
   // launch toolUseResult's agentId). Map agentId -> toolUseId from the launch
   // result so those notifications can still resolve completion.
   private agentIdToToolUseId = new Map<string, string>();
+  // Agents and workflows still running, by launch tool_use id; `start` is epoch ms. Kept apart from
+  // `agents`, which drops the oldest past AGENTS_KEPT however long that one is still running.
+  private openTasks = new Map<string, { kind: OpenTask['kind']; start: number; background: boolean }>();
+  // A launch result's agentId or taskId -> its tool_use id: notices and TaskStop name the task id.
+  private openTaskIds = new Map<string, string>();
+  // A TaskStop's tool_use id -> the task id it stops, until its result says whether it did.
+  private pendingStops = new Map<string, string>();
   // Claude Code logs one API response several times, sometimes non-adjacently, so usage
   // is the per-field max per message id. Ids evicted to bound memory settle into `settled`.
   private usageById = new Map<string, SessionTokenUsage>();
   private settled: SessionTokenUsage = { ...ZERO_USAGE };
   private lastIdlessUsage: string | undefined;
+  // The latest turn's usage: its message ids, plus idless and evicted usage. A prompt only marks the
+  // turn pending, so the previous turn's total stays shown until the new turn's first response.
+  private turnIds = new Set<string>();
+  private turnSettled: SessionTokenUsage = { ...ZERO_USAGE };
+  private turnPending = false;
   private data: TranscriptData = { ...emptyTranscript(), compactionCount: 0 };
 
   line(raw: string): void {
@@ -165,6 +190,7 @@ class Parser {
     } else {
       this.lastIdlessUsage = undefined;
     }
+    if (isPrompt(entry)) this.turnPending = true;
     if (entry.type === 'user' && typeof entry.message?.content === 'string') {
       const effort = EFFORT_COMMAND.exec(entry.message.content);
       if (effort) this.data.ultracodeActive = effort[1].toLowerCase() === 'ultracode';
@@ -179,10 +205,12 @@ class Parser {
       this.data.contextTokens = typeof post === 'number' && Number.isFinite(post) && post >= 0 ? Math.trunc(post) : undefined;
     }
     // A background agent's tool_result lands at launch; its completion is this enqueue,
-    // or (forked/resumed sessions) a queued_command attachment carrying the same notice.
+    // or (forked/resumed sessions) a queued_command attachment or the task-notification
+    // user turn carrying the same notice. A fork can keep only that user turn (#893).
     const notice =
       entry.type === 'queue-operation' && entry.operation === 'enqueue' ? entry.content
       : entry.type === 'attachment' && entry.attachment?.type === 'queued_command' ? entry.attachment.prompt
+      : entry.type === 'user' && entry.origin?.kind === 'task-notification' ? entry.message?.content
       : undefined;
     if (typeof notice === 'string' && at) {
       const taskId = /<task-id>([^<]+)<\/task-id>/.exec(notice)?.[1];
@@ -193,6 +221,9 @@ class Parser {
       // Background Bash and Monitor tasks send the same notice; only agents' are kept.
       const prev = toolUseId && this.agentCompletions.get(toolUseId);
       if (toolUseId && taskId && this.agents.has(toolUseId) && !(prev && prev <= at)) this.agentCompletions.set(toolUseId, at);
+      // The same rule ends a running agent or workflow: the notice needs a task id.
+      const openId = this.openTasks.has(toolUseId ?? '') ? toolUseId : taskId ? this.openTaskIds.get(taskId) : undefined;
+      if (taskId && openId && this.openTasks.get(openId)?.background) this.closeTask(openId);
     }
 
     // Only real turns carry activity; api-request-blob lines replay earlier messages' blocks.
@@ -224,6 +255,11 @@ class Parser {
       cacheCreationTokens: count(raw.cache_creation_input_tokens),
       cacheReadTokens: count(raw.cache_read_input_tokens),
     };
+    if (this.turnPending) {
+      this.turnPending = false;
+      this.turnIds.clear();
+      this.turnSettled = { ...ZERO_USAGE };
+    }
     // A main-conversation request always sends some context, so zero is a placeholder: gateways that
     // write one record per content block give thinking blocks all-zero usage. Keep the last real size.
     const contextTokens = usage.inputTokens + usage.cacheCreationTokens + usage.cacheReadTokens;
@@ -236,16 +272,21 @@ class Parser {
       this.lastIdlessUsage = undefined;
       const previous = this.usageById.get(id);
       this.usageById.set(id, previous ? maxUsage(previous, usage) : usage);
+      this.turnIds.add(id);
       if (this.usageById.size > MESSAGE_IDS_MAX) {
         const [oldestId, oldest] = this.usageById.entries().next().value as [string, SessionTokenUsage];
         this.usageById.delete(oldestId);
         addUsage(this.settled, oldest);
+        if (this.turnIds.delete(oldestId)) addUsage(this.turnSettled, oldest);
       }
       return;
     }
     // Without an id, only an identical record right after the previous one is a duplicate.
     const fingerprint = JSON.stringify(usage);
-    if (fingerprint !== this.lastIdlessUsage) addUsage(this.settled, usage);
+    if (fingerprint !== this.lastIdlessUsage) {
+      addUsage(this.settled, usage);
+      addUsage(this.turnSettled, usage);
+    }
     this.lastIdlessUsage = fingerprint;
   }
 
@@ -256,6 +297,7 @@ class Parser {
     if (skill) this.skills.add(skill);
     const server = mcpServer(toolName);
     if (server) this.mcpServers.add(server);
+    this.trackOpenTask(block, at);
 
     if (toolName === 'Task' || toolName === 'Agent') {
       this.agents.set(block.id as string, {
@@ -306,17 +348,65 @@ class Parser {
     }
   }
 
+  // Running counts: an Agent/Task or Workflow launch opens a task, a TaskStop waits for its result.
+  private trackOpenTask(block: Block, at: Date): void {
+    const id = block.id as string;
+    const kind = block.name === 'Workflow' ? 'workflow' : block.name === 'Task' || block.name === 'Agent' ? 'agent' : null;
+    if (kind) {
+      this.openTasks.set(id, { kind, start: at.getTime(), background: block.input?.run_in_background === true });
+      if (cap(this.openTasks, OPEN_TASKS_TRACKED)) {
+        for (const [taskId, toolUseId] of this.openTaskIds) if (!this.openTasks.has(toolUseId)) this.openTaskIds.delete(taskId);
+      }
+    } else if (block.name === 'TaskStop') {
+      const target = block.input?.task_id ?? block.input?.shell_id;
+      if (typeof target === 'string' && this.openTaskIds.has(target)) {
+        this.pendingStops.set(id, target);
+        cap(this.pendingStops, PENDING_STOPS_TRACKED);
+      }
+    }
+  }
+
+  private openTaskResult(block: Block, entry: Entry): void {
+    const id = block.tool_use_id as string;
+    const open = this.openTasks.get(id);
+    if (open) {
+      const result = entry.toolUseResult;
+      for (const taskId of [result?.agentId, result?.taskId]) {
+        if (typeof taskId === 'string' && taskId) this.openTaskIds.set(taskId, id);
+      }
+      if (result?.isAsync === true || result?.status === 'async_launched') open.background = true;
+      // A foreground task ends at its result; a launch that failed never ran.
+      if (!open.background || block.is_error) this.closeTask(id);
+    }
+    const stopped = this.pendingStops.get(id);
+    if (stopped !== undefined) {
+      this.pendingStops.delete(id);
+      // A stopped task sends no notice: the stop's own successful result ends it.
+      const target = this.openTaskIds.get(stopped);
+      if (!block.is_error && target) this.closeTask(target);
+    }
+  }
+
+  private closeTask(toolUseId: string): void {
+    this.openTasks.delete(toolUseId);
+    for (const [taskId, id] of this.openTaskIds) if (id === toolUseId) this.openTaskIds.delete(taskId);
+  }
+
   private toolResult(block: Block, entry: Entry, at: Date): void {
     const id = block.tool_use_id as string;
+    this.openTaskResult(block, entry);
     const tool = this.tools.get(id);
     if (tool) {
       tool.status = block.is_error ? 'error' : 'completed';
       tool.endTime = at;
       const server = mcpServer(tool.name);
-      if (server && block.is_error) {
+      // A call the user declined at the permission prompt is an error result too, but it says
+      // nothing about the server, so it leaves the server's state as it was.
+      const rejected = (entry.toolUseResult as unknown) === 'User rejected tool use';
+      if (server && block.is_error && !rejected) {
         this.mcpErrors.add(server);
         cap(this.mcpErrors, MCP_ERRORS_MAX);
-      } else if (server) {
+      } else if (server && !block.is_error) {
         this.mcpErrors.delete(server);
       }
     }
@@ -381,9 +471,15 @@ class Parser {
       nextTaskId: this.nextTaskId,
       agentCompletions: [...this.agentCompletions],
       agentIdToToolUseId: [...this.agentIdToToolUseId],
+      openTasks: [...this.openTasks],
+      openTaskIds: [...this.openTaskIds],
+      pendingStops: [...this.pendingStops],
       usageById: [...this.usageById],
       settled: this.settled,
       lastIdlessUsage: this.lastIdlessUsage,
+      turnIds: [...this.turnIds],
+      turnSettled: this.turnSettled,
+      turnPending: this.turnPending,
       data: this.data,
     };
   }
@@ -402,9 +498,16 @@ class Parser {
     parser.nextTaskId = s.nextTaskId;
     parser.agentCompletions = new Map(s.agentCompletions.map(([id, at]) => [id, new Date(at)]));
     parser.agentIdToToolUseId = new Map(s.agentIdToToolUseId);
+    // Absent from state saved before the counts existed.
+    parser.openTasks = new Map(s.openTasks ?? []);
+    parser.openTaskIds = new Map(s.openTaskIds ?? []);
+    parser.pendingStops = new Map(s.pendingStops ?? []);
     parser.usageById = new Map(s.usageById);
     parser.settled = s.settled;
     parser.lastIdlessUsage = s.lastIdlessUsage;
+    parser.turnIds = new Set(s.turnIds);
+    parser.turnSettled = s.turnSettled;
+    parser.turnPending = s.turnPending;
     parser.data = s.data;
     return parser;
   }
@@ -419,15 +522,22 @@ class Parser {
     }
     const sessionTokens = { ...this.settled };
     for (const usage of this.usageById.values()) addUsage(sessionTokens, usage);
+    const lastTurnTokens = { ...this.turnSettled };
+    for (const id of this.turnIds) {
+      const usage = this.usageById.get(id);
+      if (usage) addUsage(lastTurnTokens, usage);
+    }
     return {
       ...this.data,
       tools: [...this.tools.values()].slice(-TOOLS_KEPT),
       agents: [...this.agents.values()],
+      openTasks: [...this.openTasks.values()].map(({ kind, start }) => ({ kind, startTime: new Date(start) })),
       skills: [...this.skills],
       mcpServers: [...this.mcpServers],
       mcpErrors: [...this.mcpErrors],
       todos: this.todos,
       sessionTokens,
+      lastTurnTokens,
     };
   }
 }
@@ -487,9 +597,9 @@ function getHudVersion(): string {
   return hudVersion;
 }
 
-function cursorPath(homeDir: string, transcriptPath: string): string {
+function cursorPath(dataDir: string, transcriptPath: string): string {
   const key = createHash('sha256').update(path.resolve(transcriptPath)).digest('hex');
-  return path.join(getHudPluginDir(homeDir), 'transcript-cursors', `${key}.json`);
+  return path.join(dataDir, 'transcript-cursors', `${key}.json`);
 }
 
 function readCursor(file: string): Cursor | null {
@@ -599,7 +709,7 @@ async function parseFrom(
   return parser.finish();
 }
 
-export async function parseTranscript(transcriptPath: string, homeDir: string): Promise<TranscriptData> {
+export async function parseTranscript(transcriptPath: string, dataDir: string): Promise<TranscriptData> {
   let file: fs.promises.FileHandle;
   try {
     // Checked before opening, which would block on a pipe.
@@ -610,7 +720,7 @@ export async function parseTranscript(transcriptPath: string, homeDir: string): 
   }
   try {
     const stat = await file.stat();
-    const cursorFile = cursorPath(homeDir, transcriptPath);
+    const cursorFile = cursorPath(dataDir, transcriptPath);
     const save = (parser: Parser, offset: number): void =>
       writeCursor(cursorFile, { version: getHudVersion(), ino: stat.ino, offset, state: parser.save() });
     const cursor = readCursor(cursorFile);
@@ -634,9 +744,9 @@ export async function parseTranscript(transcriptPath: string, homeDir: string): 
 const AGENT_ID = /^[\w-]{1,64}$/;
 
 /** A subagent's effort, from the first assistant record of `<session>/subagents/agent-<id>.jsonl`. */
-async function subagentEffort(transcriptPath: string, agentId: string): Promise<string | undefined> {
+async function subagentEffort(subagentsDir: string, agentId: string): Promise<string | undefined> {
   if (!AGENT_ID.test(agentId)) return undefined;
-  const file = path.join(path.dirname(transcriptPath), path.basename(transcriptPath, '.jsonl'), 'subagents', `agent-${agentId}.jsonl`);
+  const file = path.join(subagentsDir, `agent-${agentId}.jsonl`);
   try {
     // Checked before opening, which would block on a pipe.
     if (!(await fs.promises.stat(file)).isFile()) return undefined;
@@ -664,8 +774,8 @@ async function subagentEffort(transcriptPath: string, agentId: string): Promise<
 }
 
 /** Sets each agent's effort in place; agents without a known id or first reply stay without one. */
-export async function addSubagentEfforts(transcriptPath: string, agents: AgentEntry[]): Promise<void> {
+export async function addSubagentEfforts(subagentsDir: string, agents: AgentEntry[]): Promise<void> {
   await Promise.all(agents.map(async (agent) => {
-    if (agent.agentId) agent.effort = await subagentEffort(transcriptPath, agent.agentId);
+    if (agent.agentId) agent.effort = await subagentEffort(subagentsDir, agent.agentId);
   }));
 }
