@@ -297,7 +297,7 @@ const STATE_NOTE: Record<string, string> = { idle: "Its agent is idle", parked: 
 /** The calendar day where this machine is, written year first. */
 const localDay = (ms: number) => new Date(ms).toLocaleDateString("sv-SE");
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-const SOURCE_NAMES: Record<SrcId, string> = { jira: "the Jira copy", db: "the state database", git: "the merged pull requests", t3: "the live sessions", workers: "the worker records", promises: "the promise files", owed: "what is owed", github: "GitHub" };
+const SOURCE_NAMES: Record<SrcId, string> = { jira: "the Jira copy", db: "the state database", git: "the merged pull requests", t3: "the live sessions", workers: "the worker records", promises: "the list of what this version promises", owed: "what is owed", github: "GitHub" };
 
 const RESIDUAL_LABEL = /(^|-)residual(-|$)/;
 const isRemainder = (labels: string[]) => labels.includes("remainder");

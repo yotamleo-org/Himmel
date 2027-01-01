@@ -208,7 +208,7 @@ export function float(box, el) {
   box.style.setProperty("top", `${r.bottom + box.offsetHeight + 8 > innerHeight ? Math.max(0, r.top - w.top - box.offsetHeight - 8) : below}px`);
 }
 
-const SOURCE = { jira: "The Jira copy", db: "The state database", git: "The git history", t3: "The live sessions", workers: "The CI records", promises: "The promises", owed: "The owed proofs", github: "The GitHub check results" };
+const SOURCE = { jira: "The Jira copy", db: "The state database", git: "The git history", t3: "The live sessions", workers: "The CI records", promises: "The list of what this version promises", owed: "The owed proofs", github: "The GitHub check results" };
 const why = (s) => (s.reason ? `: ${s.reason.replace(/[.\s]+$/, "")}` : "");
 const STATE = { absent: "not there", disabled: "switched off", error: "could not be read", reading: "still being read" };
 /** What is wrong with the state database, "" when it was read. `shown` = the page still shows what it gave before. */
@@ -218,7 +218,7 @@ export const dbWords = (model, shown) => {
 };
 /** How old the numbers are, and which source is missing. `at` holds the newest times the server sent. */
 export function sourceLine(model, at, now, failed) {
-  const p = make("p", "w21-src"), word = { live: "are", github: "are", owed: "are", promises: "are", workers: "are", t3: "are" };
+  const p = make("p", "w21-src"), word = { live: "are", github: "are", owed: "are", workers: "are", t3: "are" };
   const add = (id, text, warn) => {
     const e = make("span", warn ? "w21-warn" : "", text);
     e.dataset.source = id;

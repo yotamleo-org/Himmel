@@ -18,7 +18,7 @@ afterEach(() => { while (cleanups.length) cleanups.pop()!(); });
 
 const NOW = Date.now();
 const iso = (minAgo: number) => new Date(NOW - minAgo * 60_000).toISOString();
-type Seed = { id: string; title: string; instance: string; parent?: string; runs: string[]; settled?: boolean; settledAt?: boolean; archived?: boolean; prs?: { number: number; state: string; draft?: boolean; checks?: string | null }[]; model?: string; updated?: number; question?: boolean; task?: string; item?: string; tasks?: unknown; entries?: unknown[] };
+type Seed = { id: string; title: string; instance: string; parent?: string; runs: string[]; settled?: boolean; settledAt?: boolean; archived?: boolean; prs?: { number: number; state: string; draft?: boolean; checks?: string | null }[]; model?: string; updated?: number; question?: boolean; task?: string; item?: string; tasks?: unknown; entries?: unknown[]; list?: unknown };
 const SEEDS: Seed[] = [
   { id: "root-thread", title: "Resume Workflow Chief Operations", instance: "antigravity_chief", runs: ["running"] },
   { id: "sub-1", title: "Sub-Chief 6 · Docs & Catalog", instance: "claudeAgent_claude_chief", parent: "root-thread", runs: ["completed"] },
@@ -53,7 +53,7 @@ function t3Store(dir: string, seeds: Seed[] = SEEDS, waits = true): { home: stri
       lineage: s.parent ? { parentThreadId: s.parent, relationshipToParent: "subagent", rootThreadId: s.parent } : undefined,
       settledOverride: s.settled ? "settled" : null,
       settledAt: s.settledAt ? iso(30) : undefined,
-      pullRequests: [...(s.entries ?? []), ...(s.prs ?? []).map((p) => ({ number: p.number, url: `https://github.com/acme/widgets/pull/${p.number}`, snapshot: { state: p.state, isDraft: p.draft, checksState: p.checks } }))],
+      pullRequests: s.list ?? [...(s.entries ?? []), ...(s.prs ?? []).map((p) => ({ number: p.number, url: `https://github.com/acme/widgets/pull/${p.number}`, snapshot: { state: p.state, isDraft: p.draft, checksState: p.checks } }))],
     };
     db.query("INSERT INTO orchestration_v2_projection_threads VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
       .run(s.id, "p", s.title, "claudeAgent", "full", "default", null, iso(120), iso(s.updated ?? 5), s.archived ? iso(1) : null, null, JSON.stringify(payload), s.instance, null);
@@ -173,6 +173,10 @@ test("13711: a question T3 holds open wins over any run, a running command does 
 
 test("13711: a background task list that is no list marks only its own agent as not known", async () => {
   expect(await statesOf([builder("broken", { tasks: { kind: "command" } }), builder("done", {})])).toEqual({ broken: ["waiting", "unknown"], done: ["finished", null] });
+});
+
+test("13711: a pull request list that is torn or no list marks only its own agent as not known", async () => {
+  expect(await statesOf([builder("torn", { list: "[{" }), builder("nolist", { list: { number: 7020 } }), builder("done", {})])).toEqual({ torn: ["waiting", "unknown"], nolist: ["waiting", "unknown"], done: ["finished", null] });
 });
 
 test("13711: an empty entry in a pull request list is skipped and the others stay", async () => {

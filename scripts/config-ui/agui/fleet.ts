@@ -553,9 +553,10 @@ function t3TreeOf({ rows, waits }: StoreRead, env: Record<string, string | undef
       let prs: T3Node["prs"] = [], links: any[] = [];
       try {
         const list = r.prs ? JSON.parse(r.prs) : [];
+        if (!Array.isArray(list)) waits.unread.add(r.id);
         links = Array.isArray(list) ? list : [];
         prs = Array.isArray(list) ? list.flatMap((p: any) => Number.isSafeInteger(p?.number) ? [{ number: p.number as number, url: typeof p.url === "string" && p.url.startsWith("https://") ? p.url : null, open: p.snapshot?.state === "open" }] : []) : [];
-      } catch { }
+      } catch { waits.unread.add(r.id); }
       const title = redact(String(r.title ?? "")).slice(0, 120), instance = r.instance ?? "";
       return {
         threadId: r.id, parent: parentOf.get(r.id) ?? null, title, instance: r.instance, model: typeof r.model === "string" && r.model ? r.model : null,

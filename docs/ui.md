@@ -260,7 +260,9 @@ The Status page (`#/status`, first in the bar) shows one version at a time and w
 (`~/.himmel/state/jira-mirror/<KEY>`) decides which tickets a version holds and which are done. The state database,
 the T3 sessions and the worker records say which step an open ticket is in, and the fetched main branch names its
 merged pull requests. `gh` tells, at most once a minute, whether the checks of an open pull request pass and whether
-it conflicts; without it the page says "CI not known" instead of a zero.
+it conflicts; without it the page says "CI not known" instead of a zero. The line under the heading names each source
+that is missing or old, such as the list of what the version promises when its file is more than a day old. Status and
+Fleet give up on a read after a minute without an answer, say so and ask again.
 
 Where the state database holds work rows, the page opens on **Now**. It answers three questions in sentences: what is
 going on, what needs you, and what is stuck or dropped. Under them stand the alerts of the scheduled jobs, one
