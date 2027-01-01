@@ -1030,13 +1030,13 @@ done
 mkf scripts/handover/chief-kit/grant-round.sh
 mkf scripts/hooks/lib/headless-spawn-join.sh
 mkf docs/plan-charter.md
-mkf scripts/handover/chief-kit/relay-batch.sh
+mkf scripts/handover/chief-kit/next-dispatchable.sh
 git -C "$FX" add -A
 git -C "$FX" commit -q -m "chore: real widening suites"
 for pair in scripts/handover/chief-kit/grant-round.sh:scripts/docs/test-dev-graph.sh \
             scripts/hooks/lib/headless-spawn-join.sh:scripts/hooks/test-escape-class-corpus.sh \
             docs/plan-charter.md:scripts/docs/test-workflow-page-drift.sh \
-            scripts/handover/chief-kit/relay-batch.sh:scripts/docs/test-how-a-change-ships.sh; do
+            scripts/handover/chief-kit/next-dispatchable.sh:scripts/docs/test-how-a-change-ships.sh; do
     named="${pair%%:*}"; suite="${pair#*:}"
     change "$named"
     out="$( cd "$FX" && HIMMEL_SUITES_LOCAL=1 bash "$IS" --plan "$range" 2>/dev/null | awk '$1 == "LOCAL" { print $2 }' )"
