@@ -333,8 +333,8 @@ options:
                           --with-codex or the interactive prompt,
                           never this flag (one door, not two). 'none' skips the
                           lanes question and selects nothing.
-  --with-search          install: also set up local search (qmd) for your notes; downloads
-                          about 3 GB and keeps a small server running
+  --with-search          install: also set up local search (qmd); downloads about 3 GB
+                          and keeps a small server running
   --without-search       install: take an earlier choice of local search back
   --with-codex           install: additionally select the codex lane (opt-in)
                           Selecting a lane records the choice, probes it, and on an
@@ -3438,9 +3438,8 @@ async function cmdInstall(args) {
     console.log(`  to be asked all of them: node ${bin} install --ask-all`);
   }
   if (rc === 0 && !args.declined && !args.withoutSearch && answers.qmd === false) {
-    const bin = shellQuote(displayPath(path.join(repoRoot(), 'scripts', 'himmelctl', 'bin.js')));
-    console.log('himmelctl: local search for your notes is not set up. It downloads about 3 GB and keeps a small server running.');
-    console.log(`  to add it: node ${bin} install --scope ${answers.scope || 'project'} --with-search`);
+    console.log('himmelctl: local search is not set up. It downloads about 3 GB and keeps a small server running.');
+    console.log('  to add it: run the same install command again with --with-search');
   }
   return rc;
 }

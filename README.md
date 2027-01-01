@@ -182,7 +182,7 @@ Full methodology and failure taxonomy live in
 ## Quickstart
 
 Try the guards, branch worktree flow, and local UI in a throwaway folder before
-adding himmel to a real repo. Local search for your notes is not part of it; add
+adding himmel to a real repo. Local search is not part of it; add
 `--with-search` to set it up too, a download of about 3 GB. Uninstall takes himmel's wiring out again and
 keeps the search tool and your settings ([what stays](docs/setup/updating.md#undo)).
 
