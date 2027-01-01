@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# test-cadence-failed-crontab-read.sh — arming a timed job after a failed crontab read leaves the schedule as it was.
+# Promise: arming a timed job after a failed crontab read leaves the schedule as it was.
 set -uo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 1
 # shellcheck source=lib/crontab-locked-rmw.sh

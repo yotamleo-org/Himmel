@@ -77,7 +77,7 @@ else
     [ -z "$schedule$command" ] || bad "$([ -n "$schedule" ] && echo schedule || echo command)" "not allowed with remove"
 fi
 
-err_file=$(mktemp) || die "cannot make a scratch file"
+err_file=$(mktemp -t cron-entry.XXXXXX) || die "cannot make a scratch file"
 trap 'rm -f "$err_file"' EXIT
 cur=$(crontab -u "$user" -l 2>"$err_file")
 status=$?
