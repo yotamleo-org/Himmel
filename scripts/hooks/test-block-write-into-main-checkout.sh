@@ -319,8 +319,20 @@ check_both "35j a copy of the stream a variable names allows" allow \
     "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"echo x >&\$fd\",\"cwd\":\"$FIX/primary\"}}"
 check_both "35k a quoted stream number allows" allow \
     "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"echo x >&'2'\",\"cwd\":\"$FIX/primary\"}}"
+check_both "35u a stream number behind a backslash allows" allow \
+    "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"printf x >&\\\\2\",\"cwd\":\"$FIX/primary\"}}"
+check_both "35v a stream number with empty quotes behind it allows" allow \
+    "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"printf x 2>&1\\\"\\\"\",\"cwd\":\"$FIX/primary\"}}"
+check_both "35w a backslash inside quotes makes it a file name and denies" block \
+    "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"echo x >&\\\"\\\\2\\\"\",\"cwd\":\"$FIX/primary\"}}"
+check_both "35x a quoted dash before a digit makes it a file name and denies" block \
+    "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"echo x >&\\\"2-\\\"3\",\"cwd\":\"$FIX/primary\"}}"
 check_both "35l both streams into the worktree allow" allow \
     "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"echo x >& $FIX/wt/stray.txt\",\"cwd\":\"$FIX/wt\"}}"
+check_both "35y both streams into a worktree file named cd allow" allow \
+    "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"echo x >& cd\",\"cwd\":\"$FIX/wt\"}}"
+check_both "35z both streams into a file named cd in the primary deny" block \
+    "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"echo x >& cd\",\"cwd\":\"$FIX/primary\"}}"
 check_both "35m both streams into a folder outside allow" allow \
     "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"echo x >&$FIX/outside-13412/a.txt\",\"cwd\":\"$FIX/primary\"}}"
 check_both "35n rm in the worktree with a stream copy behind a space allows" allow \

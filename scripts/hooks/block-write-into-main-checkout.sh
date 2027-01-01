@@ -2059,6 +2059,7 @@ _bwimc_ecwd_track() {
     esac
     for ((j = 0; j < n; j++)); do
         [ "$j" = "$cmdi" ] && continue
+        [ "$j" -gt 0 ] && [[ "${toks[$((j-1))]}" =~ ^[0-9]*\>\&$ ]] && continue
         _bwimc_unqv "${toks[$j]}"; case "$_BWIMC_UNQ" in
             cd|pushd|popd) _bwimc_ecwd_unres=1 ;;
         esac
@@ -3691,8 +3692,9 @@ if [ "$_bwimc_hbq" = 7 ] && [ "${#_bwimc_readings[@]}" -gt 1 ]; then
 fi
 
 _bwimc_copy_re="^([0-9]+-?|-|\"([0-9]+-?|-)\"|'([0-9]+-?|-)')[]\`)}]*[\"']?[]\`)}]*\$"
+_bwimc_copy_parts_re="^(\\\\?[0-9]|\"[0-9]*\"|'[0-9]*')+(\\\\?-|\"-\"|'-')?\$"
 _bwimc_is_stream_copy() {
-    [[ "$1" =~ $_bwimc_copy_re ]]
+    [[ "$1" =~ $_bwimc_copy_re ]] || { [[ "$1" == *[0-9]* ]] && [[ "$1" =~ $_bwimc_copy_parts_re ]]; }
 }
 
 _bwimc_amp_rest() {
