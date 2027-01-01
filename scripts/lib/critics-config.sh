@@ -22,8 +22,6 @@
 #                         so a branch's own critics.json never decides its own
 #                         gate; <cr-dir>/critics.json only outside a git
 #                         checkout or where no `main` carries the file.
-#                         Where scripts/cr/ holds no critics.json, the one in
-#                         scripts/handover/ is read, in both cases.
 #   the overlay (critics.local.json, gitignored), first that applies:
 #     CRITICS_LOCAL_JSON  when set (a missing file then means no overlay);
 #     ${HIMMELCTL_CACHE_DIR:-$HOME/.claude/himmel}/critics.local.json;
