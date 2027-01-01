@@ -365,14 +365,15 @@ login_folder() {
     _canon_parent "$dir" || return 1
     dir=$_CP_OUT
     _tolower_ascii "$dir"; lower=$_TOLOWER_OUT
-    [ "${2:-0}" = 1 ] || for g in ${HARNESS_TOKEN_GLOBS[@]+"${HARNESS_TOKEN_GLOBS[@]}"}; do
+    for g in ${HARNESS_TOKEN_GLOBS[@]+"${HARNESS_TOKEN_GLOBS[@]}"}; do
         # shellcheck disable=SC2053 # a descriptor token path is a glob
         [[ $lower == ${g%/*} ]] || continue
+        if [ "${2:-0}" = 1 ] && ! misses_logins "x.${g##*.}"; then continue; fi
         [ ! -e "$dir/${g##*/}" ] || return 0
         if ! found=$(find "$dir" -maxdepth 1 -name "${g##*/}" 2>/dev/null) || [ -n "$found" ]; then return 0; fi
     done
     [[ $lower/ == */userdata/providers/* ]] || return 1
-    if ! found=$(find "$dir" -maxdepth 3 -type f \( -name auth.json -o -name '*token*' -o -name '*oauth*' -o -name '*credentials*' \) 2>/dev/null); then return 0; fi
+    if ! found=$(find "$dir" -maxdepth 3 ! -type d \( -name auth.json -o -name '*token*' -o -name '*oauth*' -o -name '*credentials*' \) 2>/dev/null); then return 0; fi
     [ -n "$found" ] || return 1
     [ "${2:-0}" = 1 ] || return 0
     while IFS= read -r g; do
@@ -382,7 +383,7 @@ login_folder() {
 }
 
 misses_logins() {
-    [[ $1 =~ ^[A-Za-z0-9_.*-]*\.(md|mdx|jsonl|toml|sh|py|go|rs|js|mjs|cjs|jsx|ts|tsx|css|html)$ ]]
+    [[ $1 =~ ^[A-Za-z0-9_.*/-]*\.(md|mdx|jsonl|toml|sh|py|go|rs|js|mjs|cjs|jsx|ts|tsx|css|html)$ ]]
 }
 
 cloud_cred_path() {
@@ -1021,7 +1022,7 @@ rs_search_pass() {
             if [ -n "$take" ]; then
                 if [ "$take" = glob ]; then
                     if misses_logins "$w"; then some=1; else other=1; fi
-                elif [ "$take:$w" = mode:recurse ]; then
+                elif [[ $take:$w == mode:rec* ]]; then
                     rec=1
                 fi
                 take=''
@@ -1031,7 +1032,7 @@ rs_search_pass() {
             case "$w" in
                 --) ends=1 ;;
                 --no-index) rec=1 ;;
-                --rec* | --deref* | --d*=recurse) if [ "$prog" = grep ]; then rec=1; fi ;;
+                --rec* | --deref* | --d*=rec*) if [ "$prog" = grep ]; then rec=1; fi ;;
                 --files) continue 2 ;;
                 --directories) take=mode ;;
                 --include=* | --glob=* | --iglob=*) if misses_logins "${w#*=}"; then some=1; else other=1; fi ;;
@@ -1056,7 +1057,7 @@ rs_search_pass() {
                         if [ -n "$w" ]; then
                             if [ "$take" = glob ]; then
                                 if misses_logins "$w"; then some=1; else other=1; fi
-                            elif [ "$take:$w" = mode:recurse ]; then
+                            elif [[ $take:$w == mode:rec* ]]; then
                                 rec=1
                             fi
                             take='' w=''
