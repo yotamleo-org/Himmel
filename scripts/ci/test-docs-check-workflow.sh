@@ -61,7 +61,7 @@ matrix_problem() {
             case "$page" in docs/*) [ -f "$ROOT/$page" ] || problem=1 ;; *) problem=1 ;; esac
         fi
     done <<< "$rows"
-    [ "$count" -eq 24 ] || problem=1
+    [ "$count" -eq 25 ] || problem=1
     [ "$problem" -eq 0 ] || echo "matrix-rows"
     local p
     for p in $seen; do
