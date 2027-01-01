@@ -19,6 +19,7 @@ import time
 
 BUILT = {'node_modules', '__pycache__', '.pytest_cache', '.ruff_cache', '.mypy_cache', '.venv', 'dist', 'build', '.vitest', '.tokensave'}
 SECRET = re.compile(r'^\.env|secret|token|credential|\.(pem|key|p12)$', re.I)
+KEY_FILE = re.compile(r'^\.env|\.(pem|key|p12)$', re.I)
 NUMBER = re.compile(r'(?<!\d)\d{4,5}(?!\d)')
 BACKUP = 'refs/himmel-prune-backup/copies/'
 KEPT = 'himmel-kept'
@@ -186,7 +187,7 @@ def own_files(clone):
     for path in out:
         st = os.lstat(os.path.join(clone, path))
         size += st.st_size
-        if SECRET.search(os.path.basename(path)) and path not in tracked:
+        if (KEY_FILE if path in tracked else SECRET).search(os.path.basename(path)):
             raise Keep('a file with a secret-looking name lies in it')
         if not (stat.S_ISREG(st.st_mode) or stat.S_ISLNK(st.st_mode)):
             raise Keep('%s is no plain file' % path)
@@ -227,8 +228,10 @@ def doubt(a, root, clone, pulls, owned, limit):
         raise Keep('an open T3 thread owns it')
     if numbers & set(NUMBER.findall(os.path.relpath(clone, root))):
         raise Keep('an open pull request has its ticket number')
-    if heads & set(git(clone, 'for-each-ref', '--format=%(objectname)', 'refs/heads').split() + git(clone, 'rev-parse', 'HEAD').split()):
+    if heads & set(git(clone, 'rev-list', 'HEAD', '--branches').split()):
         raise Keep('an open pull request has its commit')
+    if os.path.lexists(os.path.join(clone, '.git/modules')):
+        raise Keep('another repository lies in it: a submodule')
     if linked_alive(clone):
         raise Keep('other work folders belong to it')
     last, size = newest(clone)
@@ -253,6 +256,8 @@ def remove(a, root, clone, seen, limit):
     size, shas, files = seen
     day, rel = time.strftime('%Y-%m-%d'), os.path.relpath(clone, root)
     to = os.path.join(root, KEPT, day, rel)
+    if os.path.islink(os.path.join(root, KEPT)) or os.path.islink(os.path.join(root, KEPT, 'list.tsv')):
+        raise Keep('%s or its list is a link' % KEPT)
     if os.path.lexists(to):
         raise Keep('there is already a folder %s' % to)
     if shas:
@@ -263,13 +268,16 @@ def remove(a, root, clone, seen, limit):
     for path in files:
         os.makedirs(os.path.dirname(os.path.join(to, path)), exist_ok=True)
         shutil.copy2(os.path.join(clone, path), os.path.join(to, path), follow_symlinks=False)
-    pulls = open_pulls(a.main)
-    doubt(a, root, clone, pulls, owned_folders(), limit)
+    gone = [row[3:] for row in git(clone, 'status', '--porcelain', '-z', '--no-renames', '--untracked-files=no').split('\0') if 'D' in row[:2]]
     if missing_in(a.main, commits_of(clone)) or own_files(clone) != files or not all(same(os.path.join(clone, f), os.path.join(to, f)) for f in files):
         raise Keep('it changed during the clean-up')
+    if os.path.realpath(os.path.join(clone, '.git/objects')) in lenders(sum(find_clones(os.path.join(root, rel.split('/')[0])), [])):
+        raise Keep('another clone borrows its history')
+    pulls = open_pulls(a.main)
+    doubt(a, root, clone, pulls, owned_folders(), limit)
     with open(os.path.join(root, KEPT, 'list.tsv'), 'a', errors='surrogateescape') as o:
-        for what in ['commit ' + s for s in sorted(shas)] + ['file ' + f.replace('\n', '?') for f in files]:
-            o.write('%s\t%s\tkept %s\n' % (day, rel, what))
+        for what in ['commit ' + s for s in sorted(shas)] + ['file ' + f for f in files] + ['note: deleted there ' + f for f in gone]:
+            o.write('%s\t%s\tkept %s\n' % (day, rel, what.replace('\n', '?')))
         o.flush()
         shutil.rmtree(clone)
         o.write('%s\t%s\tremoved, %d MB\n' % (day, rel, size / 1e6))
