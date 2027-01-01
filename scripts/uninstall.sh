@@ -2132,8 +2132,6 @@ EOF
     fi
   fi
   if command -v crontab >/dev/null 2>&1; then
-    # shellcheck source=lib/crontab-locked-rmw.sh
-    . "$SCRIPT_DIR/lib/crontab-locked-rmw.sh"
     _cron_err=$(mktemp)
     _cron_snap=$(crontab_rows 2>"$_cron_err")
     _cron_rc=$?
@@ -2205,7 +2203,7 @@ EOF
           fi
         fi
       fi
-    elif crontab_is_empty "$_cron_rc" "$(cat "$_cron_err")"; then
+    elif [ "$_cron_rc" -eq 1 ] && grep -qxE '([^[:space:]]*crontab: )?no crontab for [^[:space:]]+' "$_cron_err"; then
       :
     else
       _query_failed=1
