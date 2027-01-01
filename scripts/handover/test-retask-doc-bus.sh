@@ -29,7 +29,7 @@ has "$DOC" 'record that is still in the store is data' "retask doc: a stored bus
 has "$DOC" "session's own shell can reach the message store" "retask doc: no hook keeps a session's shell out of the store"
 lacks "$DOC" "pending \($KP-4818 T6\)" "retask doc: no stale pending-guard sentence"
 has "$DOC" 'recomputes the chain' "retask doc: same-uid residual"
-has "$DOC" 'worker-token\.sh current` first and fall back' "retask doc: the readers ask worker-token.sh current first and fall back only after it"
+has "$DOC" 'worker-token\.sh current` first and falls back' "retask doc: the readers ask worker-token.sh current first and fall back only after it"
 has "$DOC" 'hash chain shows a direct write afterwards' "retask doc: a direct write is seen afterwards, not stopped"
 has "$DOC" 'bus message is therefore never an authority by itself' "retask doc: a bus message is never an authority by itself"
 has "$DOC" 'T1.*T4.*T6|T1, T4' "retask doc: T1/T4/T6 residuals named"

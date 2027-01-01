@@ -505,7 +505,7 @@ The cache is a head-bound file per PR: a snapshot is used only for the head SHA
 the run bound at start, so a push never reads a stale-head green. `scripts/ci/api-budget.sh`
 prints the live budget as one read-only line (`gh-api: remaining=R/5000 reset=HH:MMZ graphql=G/5000`).
 `ghq_routes` in `scripts/lib/gh-quota.sh` is the one table of the callers whose reads ride the read token
-(`read,main`): `ready-check`, `check-ci`, `go`, `tick`, `shepherd`, `cr-disposition`,
+(`read,main`): `ready-check`, `check-ci`, `go`, `tick`, `cr-disposition`,
 `next-dispatchable` and `ticket-status`; every other caller is `main`. A scan gates on the token its
 reads ride (`ghq_scan_token`), and a `blocked/` marker records the caller's routes.
 `scripts/measurements/gh-graphql-callers.sh` is a read-only measurement that prints an estimate of GraphQL points per hour by calling script (1 point per call), with `watch` (samples the live fleet, changes nothing), `run` (one command under a counting shim) and `report` modes.
@@ -883,11 +883,22 @@ A Codex-only gate drops the other one:
 { "panel": [ { "slug": "coderabbit", "drop": true } ] }
 ```
 
+**What the `codex` and `claude` rows mean in your project.** `/pr-check` ends with a
+record in `.git/cr-critic-scores.jsonl`: which model was the reader, which was the judge, and
+the commit for which both answered `none`. That record passes the shipped `codex` row, or the
+`claude` row the installer wrote, whichever models answered. Without it the merge goes through
+with the note `no finished /pr-check is recorded for commit ...`. The merge is held only where
+you asked for a review: a `codex` or `claude` row that you wrote into `critics.local.json`
+needs an answer from that family, and `CR_REQUIRE_CROSS_MODEL` needs one model that is not
+Claude. Then run `/pr-check`, merge on GitHub yourself, or start the session with
+`CR_MERGE_GATE_OK=1`. An open finding holds the merge as before. In the Himmel repository
+itself the `codex` row needs its own review.
+
 A project without Codex needs no hand edit. When `adopt.sh` installs into a project
 (`--scope project`) and finds no `codex` CLI on `PATH`, it writes this Claude-only
 overlay, which adds the `claude` row for that project, to `scripts/cr/critics.local.json`, only if the file is absent: codex stays
 listed as `best-effort` and not required, and a Claude row is the one `hard` reviewer, so
-the merge gate asks for the Claude review `/pr-check` records instead of a Codex one.
+a `/pr-check` by Claude alone is enough.
 
 ```json
 { "panel": [
