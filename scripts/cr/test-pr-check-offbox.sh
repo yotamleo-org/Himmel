@@ -2619,6 +2619,30 @@ case_js_writes() {
     ask google
     check "js-writes: a look that gives no answer after the wave voids the part" says ok red 125 "the checkout there was not the head's tree: stray.txt"
 }
+case_js_claim() {
+    own_anchor
+    swap "$ANCHOR/scripts/cr/pr-check-offbox-keeper.sh" "PATH=$WORK/stand-ins/login:" "PATH=$CASE/late:$WORK/stand-ins/login:"
+    mkdir "$CASE/late" || exit 1
+    program "$CASE/late/mkdir" 'case "${!#}" in *.taken) ;; *) exec '"$(command -v mkdir)"' "$@" ;; esac
+[ ! -e "${!#}" ] || exit 1
+echo look >>'"'$CASE/looks'"'
+for _ in $(seq 100); do [ "$(wc -l <'"'$CASE/looks'"')" -lt 2 ] || break; sleep 0.1; done
+'"$(command -v mkdir)"' -p "${!#}"'
+    real_places
+    publish "$CASE_NAME"
+    write "$T/one.test.mjs" 'import { appendFileSync } from "node:fs"; import { test } from "node:test"; test("one", () => { appendFileSync("'"$CASE/runs"'", "one\n"); });'
+    write "$T/two.test.mjs" 'import { appendFileSync } from "node:fs"; import { test } from "node:test"; test("two", () => { appendFileSync("'"$CASE/runs"'", "two\n"); });'
+    jobs_are ok one.test.mjs two.test.mjs
+    ask google
+    check "js-claim: the run counts" ran_at google
+    check "js-claim: with a mkdir that looks first and creates later, each test runs once" test "$(sort "$CASE/runs" | paste -sd ' ' -)" = "one two"
+    swap "$ANCHOR/scripts/cr/pr-check-offbox-keeper.sh" 'lane() {' 'lane() { chmod a-w "$own/groups";'
+    publish "$CASE_NAME"
+    : >"$CASE/runs"
+    ask google
+    check "js-claim: a claim that cannot be made ends the run without a result" test "$rc" = 75 -a ! -s "$CASE/runs"
+    check "js-claim: it is said" grep -q "a test group cannot be claimed" "$CASE/err"
+}
 case_js_one_lane() {
     real_places
     write "$T/a-once.test.mjs" 'import { existsSync, writeFileSync } from "node:fs"; import { test } from "node:test"; test("one", () => { const seen = process.env.HIMMEL_TMP_ROOT + "/once"; if (existsSync(seen)) return; writeFileSync(seen, ""); writeFileSync("stray.txt", "left"); });'
@@ -2978,7 +3002,7 @@ branch-row-ignored fenced-quoted-name recorded-session diff-fails rows-are-sound
 place account-setting broken-logs suite-missing code-against-log stopped-early-signs js-logs commands-end log-too-large skips second-try fast-record limit-cut order listed list-broken change-over late-loss all-busy
 boat-not-measured boat-hours left-out-setting tests-here left-out-boat-only left-out-no-start left-out-answers nothing-leaves foreign-code deny-list real-account-setting replay-job"
 GUEST_CASES="unlisted-stays edited-suite-stays warm-other-worktree cached-tool-changed root-guest-refused left-repository audit-line interrupted
-google-run red-jobs own-lines programs-apart programs-modes programs-copy programs-way programs-links setup-git timed-jobs daily-batch all-skipped stopped-early guest-limit machine-refused unclean-machine mounted-places next-machine js-setup js-setup-fails js-writes js-one-lane js-again-limit js-restore-limit js-wave-limit js-clean-limit js-wave-cut old-runner-cut shell-look-limit shell-stop js-setup-limit plugin-packages plugin-packages-fail plugin-packages-limit plugin-packages-output plugin-packages-guest boat-run install-guest install-fails machine-tools shell-isolation
+google-run red-jobs own-lines programs-apart programs-modes programs-copy programs-way programs-links setup-git timed-jobs daily-batch all-skipped stopped-early guest-limit machine-refused unclean-machine mounted-places next-machine js-setup js-setup-fails js-writes js-claim js-one-lane js-again-limit js-restore-limit js-wave-limit js-clean-limit js-wave-cut old-runner-cut shell-look-limit shell-stop js-setup-limit plugin-packages plugin-packages-fail plugin-packages-limit plugin-packages-output plugin-packages-guest boat-run install-guest install-fails machine-tools shell-isolation
 replay-machine replay-box replay-own-box"
 ACCOUNT_CASES="real-machine-list real-boat-program real-home-kept"
 run_cases() {
