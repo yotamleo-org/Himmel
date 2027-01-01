@@ -79,6 +79,7 @@ resolve_node() {
         esac
         [ -d "$_rn_root" ] || continue
         _rn_newest="$(printf '%s\n' "$_rn_root"/[0-9]*/bin/node | sort -V | tail -1)"
+        [ -x "$_rn_newest" ] || _rn_newest="$(printf '%s\n' "$_rn_root"/*/bin/node | sort -V | tail -1)"
         if [ -n "$_rn_newest" ] && [ -x "$_rn_newest" ]; then printf '%s\n' "$_rn_newest"; return 0; fi
     done
 

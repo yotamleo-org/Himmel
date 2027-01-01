@@ -165,6 +165,10 @@ for manager in volta asdf mise; do
     make_fake_node "$shim"
     out="$(found)"; rc=$?
     if [ "$rc" -eq 1 ] && [ -z "$out" ]; then pass "14007 $manager stand-in alone is not taken"; else fail "14007 $manager stand-in alone is not taken -> rc=$rc out='$out'"; fi
+    make_fake_node "$root/lts-jod/bin"
+    out="$(found)"
+    if [ "$out" = "$root/lts-jod/bin/node" ]; then pass "14007 $manager: a folder named after a release line is taken when there is no other"; else fail "14007 $manager: a folder named after a release line is taken when there is no other -> out='$out'"; fi
+    rm -rf "$root/lts-jod"
     make_fake_node "$root/8.9.0/bin"
     make_fake_node "$root/20.5.0/bin"
     out="$(found)"; rc=$?
