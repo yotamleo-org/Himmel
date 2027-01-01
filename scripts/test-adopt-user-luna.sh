@@ -61,10 +61,10 @@ for hist_profile in core luna; do
   hist_home="$work/history-home-$hist_profile"; mkdir -p "$hist_home"
   hist_file="$hist_home/.claude/settings.json"
   [ "$hist_profile" = luna ] || mkdir -p "$work/history-$hist_profile"
-  out=$(HOME="$hist_home" bash "$adopt" --profile "$hist_profile" --scope project --target "$work/history-$hist_profile" --dry-run 2>&1) || fail "$hist_profile dry run failed: $out"
+  out=$(HOME="$hist_home" CLAUDE_CONFIG_DIR="" bash "$adopt" --profile "$hist_profile" --scope project --target "$work/history-$hist_profile" --dry-run 2>&1) || fail "$hist_profile dry run failed: $out"
   grepq "$out" -F "DRY: would set cleanupPeriodDays to 180 in $hist_file" || fail "$hist_profile dry run does not show the history period: $out"
   [ ! -e "$hist_file" ] || fail "$hist_profile dry run wrote the user settings"
-  HOME="$hist_home" bash "$adopt" --profile "$hist_profile" --scope project --target "$work/history-$hist_profile" >/dev/null || fail "$hist_profile install failed"
+  HOME="$hist_home" CLAUDE_CONFIG_DIR="" bash "$adopt" --profile "$hist_profile" --scope project --target "$work/history-$hist_profile" >/dev/null || fail "$hist_profile install failed"
   [ "$(jq .cleanupPeriodDays "$hist_file")" = 180 ] || fail "$hist_profile project install did not set the history period"
 done
 hist_home="$work/history-home-moved"; mkdir -p "$hist_home" "$work/history-moved"
