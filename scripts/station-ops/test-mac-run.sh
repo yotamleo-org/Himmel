@@ -174,6 +174,10 @@ if command -v zsh >/dev/null && [ -x /usr/bin/python3 ]; then
     check "a test run over ssh takes its turn by itself, under its folder's name" "$(over_ssh "bash $W/inner_tmp/TICKET-2/prove.sh")" "$(folder "$W/inner_tmp/TICKET-2")"
     chmod +x "$W/inner_tmp/TICKET-2/prove.sh"
     check "so does a test that is started without bash" "$(over_ssh "cd / && $W/inner_tmp/TICKET-2/prove.sh")" "$(folder "$W/inner_tmp/TICKET-2")"
+    for form in "X=1 P" "env X=1 P" "timeout 600 P" "cd /
+P" "P|cat" "P&&true"; do
+        check "and this form of it: $form" "$(over_ssh "timeout() { shift; \"\$@\"; }; ${form//P/$W/inner_tmp/TICKET-2/prove.sh}")" "$(folder "$W/inner_tmp/TICKET-2")"
+    done
     cp "$W/inner_tmp/TICKET-2/prove.sh" "$W/inner_tmp/TICKET-2/test-restart.sh"
     check "and one with 'start' in its name" "$(over_ssh "bash $W/inner_tmp/TICKET-2/test-restart.sh")" "$(folder "$W/inner_tmp/TICKET-2")"
     ln -s "$HERE/mac-run.py" "$W/mac-run"
@@ -184,6 +188,8 @@ if command -v zsh >/dev/null && [ -x /usr/bin/python3 ]; then
     check "and that time counts" "$(grep -cE 'TICKET-4", "waited_s": 50[0-9]' "$W/state/runs.jsonl")" 1
     check "reading a log does not" "$(over_ssh "echo \"\$HIMMEL_MAC_RUN\"; cat $W/inner_tmp/TICKET-2/prove.sh")" "
 $(cat "$W/inner_tmp/TICKET-2/prove.sh")"
+    check "nor does a search in a test" "$(over_ssh "echo \"\$HIMMEL_MAC_RUN\"; env X=1 grep -c echo $W/inner_tmp/TICKET-2/prove.sh")" "
+1"
     check "nor does a shell that did not come over ssh" "$(ZDOTDIR="$W/z" SSH_CONNECTION="" zsh -c "bash $W/inner_tmp/TICKET-2/prove.sh")" ""
 fi
 
