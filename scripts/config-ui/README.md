@@ -139,6 +139,19 @@ with an HTTP address is sent one `initialize` request with no header, login or
 query string from its entry; a
 server started by a program is not started, only its program is looked for.
 
+## Status page: whose tickets
+
+`status-tracker.ts` decides where the tickets of the project come from (`trackerKind`: `TRACKER`, else Jira where a
+project key is set or the commits of the checkout name tickets of a copy on this machine, else a local list with items, else GitHub issues) and turns GitHub issues and local items into the tickets
+that `status-model.ts` reads. `GET /api/status?part=start` (`status-start.ts`) answers the start view: projects, last
+changes with their readers, refused commands and next steps. A null list means "not recorded".
+
+`GET /api/status?part=history&t=<KEY>` (`ticket-history.ts`) answers the stage moves of one Jira ticket, oldest first:
+`{key, events: [{at, who, from, to}]}`. It runs the Jira command line `history <KEY> --json` for the project of the key
+and only reads. A key of the wrong shape or of a project the page does not show answers 400, a project whose
+tickets are not in Jira 403, and a failed read 502 `history unavailable`, never an empty list. Ask for it when one
+ticket is opened, not for a list of tickets.
+
 ## Status page: waiting messages
 
 In **Status → Live**, **Waiting messages** lists current desks and leads with
@@ -147,89 +160,15 @@ A warning marks more than 20 messages or a wait over 30 minutes. Empty queues
 stay out of the list. An unreadable queue says “not known”. One grouped read
 per T3 snapshot uses request times and counts only. Message text stays in T3.
 
-## Work and its data routes
+## Work
 
-Work has one page, `#/status`. The Board page is gone. Its old addresses lead on (`boardAddress` in `public/nav.js`):
-`#/board`, `#/roadmap` and `#/kanban` open the Breakdown with the same version and ticket, `?tab=chains` opens Waves and
-`?tab=tidy` opens Health. To move a ticket or set its Sector, use Jira or `node scripts/jira/dist/index.js`. The routes
-below still answer; no page calls them.
+Work has one page, `#/status`. The Board page and its routes are gone. Its old addresses lead on (`boardAddress` in
+`public/nav.js`): `#/board`, `#/roadmap` and `#/kanban` open the Breakdown with the same version and ticket, `?tab=chains`
+opens Waves and `?tab=tidy` opens Health. To move a ticket or set its Sector, use Jira or `node scripts/jira/dist/index.js`.
 
-`GET /api/board` (token-gated, GET only, read-only, `board.ts`) adds two reads beside `/api/roadmap`:
-the saved status-drift summary (`scripts/handover/drift-summary.mjs` over `focus-drift.txt`, named by `HIMMEL_FOCUS_DRIFT` or
-`$TRACKER_HANDOVERS_DIR/focus-drift.txt`, else the newest `<handover root>/<slug>/himmel/focus-drift.txt`) and the chain
-read (`chief-kit/chain-state.mjs`, over the registry `HIMMEL_CHAIN_REGISTRY` names, else the newest
-`<handover root>/<slug>/himmel/chains.json`, a `himmel.chain-registry/1` file). The handover root and these names are read
-as `/api/health` reads its settings: the checkout's `.env`, `himmel.conf`, the non-empty process environment winning. Both
-reads are Jira-backed: with TRACKER set to none, local or GitHub they answer absent. A script is started only when its
-input is found; otherwise that part answers `{state: "absent", reason}` and the page says so in words (drift: not read, waits for you:
-not read, no Chains tab content): it never shows a made-up count.
-
-`GET /api/roadmap/history?key=<KEY>` (token-gated, GET only, read-only) feeds the ticket drawer's stage
-history. It runs the Jira CLI's `history <KEY> --json` as the key's own project (argv, no shell, no write lock) and answers
-`{key, events: [{at, who, from, to}]}`: the status moves only, oldest first. The key must be `<PROJECT>-<n>` for a project on
-the Board (400 otherwise); a tracker that is not Jira answers 403; a failed read, text that is not JSON or entries that are
-not changelog entries answer 502 `history unavailable`, which the drawer shows as unavailable, never as an empty history.
-The page asks only when a drawer opens, never per card and never on load.
-
-`POST /api/board/drift-refresh` (token-gated) runs the report-only `status-drift.sh` and replaces `focus-drift.txt` through a temp file only when the run
-ends on a clean `sdrift=<n>:<sig>` line. Otherwise the saved file stays and the answer says why; a second call joins the run.
-`GET /api/board` never runs it. It runs without the sweep's snapshot, since the sweep writes and Refresh stays report-only.
-One timed run took 121 s on the station, so a call usually waits about 2 minutes; past about 50 open tickets a run can hit
-its 200 s budget and keep the old file. The origin column reads each row's Jira history: `moved in Jira by <name>`, or
-himmel's Jira account when the author's address equals `JIRA_EMAIL`. A person on that same login reads as himmel's account,
-which the page's wording says. The Team
-mode switch sits on Configure → Tracker (`tracker.teamMode`).
-
-- **Projects.** The Board covers every Jira project that has a mirror on this machine, wherever config-ui
-  is launched (the himmel checkout or an adopter repo). **The enumeration source is the mirror root,
-  `~/.himmel/state/jira-mirror/`: each directory there named by a project key (`HIMMEL/`, `SALUS/`, ...) is a project, with
-  its `<KEY>-<n>.md` tickets inside and its `<KEY>.versions.tsv` snapshot beside it.** `JIRA_PROJECT_KEY` no longer narrows
-  the Board; `HIMMEL_JIRA_MIRROR`, when set, only relocates the mirror dir of the project `JIRA_PROJECT_KEY` names (else
-  HIMMEL). Narrow it with `--project KEY` (repeatable, `bun scripts/config-ui/server.ts --project SALUS --project HIMMEL`) or its
-  env twin `HIMMEL_BOARD_PROJECTS=SALUS,HIMMEL` (`himmelctl ui --project KEY` passes the flag on, except with `--service`, which refuses it), and on the page with the Project filter. Each card shows its key
-  (`PROJ-12`); versions, Sectors and the plan stay per project: a version name two projects share is two entries in the
-  strip, shown `v1.1.3 (SALUS)` and `v1.1.3 (HIMMEL)` while more than one project is on the Board (the default view is then
-  every version, not one project's running version). The plan tables name a ticket by its full key. The chain and drift reads
-  of `GET /api/board` still read the one mirror `JIRA_PROJECT_KEY` (else HIMMEL) names.
-- **Sources.** The Jira mirrors above, each with its `<mirror>.versions.tsv` snapshot; the plan dir (`HIMMEL_ROADMAP_PLAN_DIR`: `stage1/C??.tsv`,
-  `stage1/themes-overlay.tsv`, `stage3/placement.tsv`; without it the board still renders and drift is 0); the drift
-  log (`HIMMEL_ROADMAP_DRIFT_LOG`, else `$TRACKER_HANDOVERS_DIR/roadmap-drift.tsv`; read only, `tracker.py` is its
-  writer); the workers from `workers.sh`. No mirror: the page says so and names `node scripts/jira/dist/index.js mirror`.
-- **tracker.py** stays the CLI/offline renderer until the page reaches parity; the semantics here are a port of it.
-- **Sync plan.** `legSync` lists the Jira CLI commands that mirror each worker marker onto its ticket (flag and comment
-  a stuck worker, clear the flag on resume, note READY/WRAPPED once). The chief kit is the one writer; workers never
-  write Jira and the sync plan never does; only the lane writes below change Jira from this page.
-- **Writes.** The Board's lanes are writable: dragging a card to another column transitions the ticket in
-  Jira, and the per-card Sector select sets its Sector with `jira edit <key> --sector` (the CLI checks the name against
-  the live option list and has no way to clear one, so "no sector" is not offered as a write). Both go through
-  `POST /api/roadmap/write` (token gate, same-origin and JSON checks, the machine write lock, one audit row per write),
-  body `{key, status}` or `{key, sector}`. The server validates `key` (`<PROJECT>-<n>`, the project one of the enumerated
-  Board projects, else 400), `status` (a board column id) and the
-  Sector name before any child runs, shells to the Jira CLI as the card's own project (`JIRA_PROJECT_KEY` is the key's project,
-  never a default; `CONFIG_UI_JIRA_CLI` overrides the CLI path, tests use a stub), then runs an
-  incremental `jira mirror` over that project's mirror so the board re-reads Jira; the reply says `mirror: refreshed|stale`. A refusal moves the
-  card back and shows the reason above the board.
-- **Local tracker.** With `TRACKER=local` (or no `TRACKER` and no `JIRA_PROJECT_KEY`, as the resolver
-  `project-mode.mjs` decides), the Board reads the local tracker store through the tracker seam
-  (`local-tracker.ts` runs `scripts/lib/tracker.sh` as an argv child, never a shell string; the store is `TRACKER_STORE`,
-  else `<handover root>/<user>/<repo>/tracker`). Cards keep their generated `LOCAL-<n>` id, `fix_version` is the version
-  (`(no version)` for none) and the item's `sector:` line the Sector; there is no plan, drift or worker sync. A drop posts
-  `{key, backend: "local", status}` and runs `tracker_transition <id> <status> --allow-back`; a Sector select (or its
-  "new sector…" option) posts `{key, backend: "local", sector}` and runs `tracker_sector <id> <name>`. Same token gate,
-  write lock and audit row as a Jira write (`action: tracker-transition|tracker-sector`); no Jira CLI runs. The seam
-  refuses a status off its ladder (400, the reason in `output`), an absent item answers 404, and a move the seam will
-  not make (out of Done) answers 409. An empty store is not a source. The tracker is read
-  from the project the server was started in (its working directory), not the checkout the UI is served from. A Jira write
-  (`{key, status|sector}` without `backend: "local"`) answers 403 unless the project's tracker is Jira: a local or none
-  project, or any other non-empty `TRACKER` (a typo, `Local`, `github` with gh logged out), is refused whatever Jira
-  mirror is lying around.
-- **No tracker.** With `TRACKER=none`, `GET /api/sources` lists `none`.
-- **Sector grouping.** A ticket groups under the mirror's `sector:` line; a retired `theme-<slug>` label is the
-  fallback, then the plan overlay; a ticket with none is under "(no sector)". The wire keys (`themes`, `theme`, `unthemed`)
-  keep their names, the page shows Sector.
-- **Librarian.** Stale In Progress, version drift, no sector (it proposes `jira edit <key> --sector`), released-but-open and duplicate titles, as proposals
-  only. A fixVersion move or a close needs operator approval or a recorded standing rule. Lane: Opus judgement,
-  bulk passes on Haiku. Cadence: event-driven on MERGED/WRAPPED plus a daily sweep.
+`roadmap.ts` reads the ticket copy of one Jira project (`~/.himmel/state/jira-mirror/<KEY>/`, or `HIMMEL_JIRA_MIRROR`) and
+its `<KEY>.versions.tsv`; it keeps each file's answer until the file changes. `board.ts` reads what waits for the chief or the
+user. `local-tracker.ts` reads the local ticket list through the tracker seam.
 
 ## Agent run view (AG-UI)
 
@@ -434,9 +373,8 @@ opens Configure, unless you moved to another page before the answer came. Soaks 
 rail (`#/soaks` still answers until slice A10 deletes it). The theme is dark by
 default; the rail's "Light theme" toggle is kept per browser in `localStorage`
 (`himmel-theme`) and applied at load by both documents.
-Plain `himmelctl ui` prints ONE URL and lands on the fleet when
-`agui-web/dist` is built and `HANDOVER_DIR` is set, on the console otherwise; `LANDING` in
-`server.ts` is the one-line switch (`"config"` lands on the console). The token
+Plain `himmelctl ui` prints ONE URL. It opens Status once Himmel is set up for a project or
+`HANDOVER_DIR` is set, and Configure until then (`landingOf` in `server.ts`); `--agui` opens the fleet. The token
 only ever travels in the URL fragment: the console reads `#t=<token>[&page=<id>]`
 and clears it from the address bar, the AG-UI page keeps `#t=<token>`, and
 requests carry it in the `X-Himmel-Token` header. The rail's Fleet dot is the
@@ -609,13 +547,6 @@ imports, so its suite runs in CI without an install.
   through the page against the temp-HOME store, and a scan of the markup, fields,
   browser storage, audit log and argv must never find it (a control test plants
   it to prove the scan sees each place). Commit rules preview before they apply.
-- Development graph docs page e2e (`dev-graph-docs.e2e.ts`, journey J-DG1,
-  same suite): it needs no himmelctl. It serves `docs/guide` over `node:http`
-  and walks `dev-graph.html`: node count, the W2 NO-GO step as refused with its
-  condition and source, the `#w=&s=` deep link, autoplay, reduced motion (no
-  autoplay, no `animate` call, no running animation), no horizontal scroll at
-  390 px, dark `--bg`, and the error banner for an unknown id or an unjoined
-  step. A spec must be named `*.e2e.ts` to be picked up.
 - Fleet page e2e (`fleet-console.e2e.ts`, same opt-in suite, needs `agui-web/dist`): the fleet landing loads with no
   console error and no `securitypolicyviolation` at 1280 and 390 px, light and dark, under the server's
   `default-src 'self'`. `agui-web/src/zod-jitless.ts` is imported first so zod skips its `new Function` probe, which the

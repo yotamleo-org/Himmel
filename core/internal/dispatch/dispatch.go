@@ -3,10 +3,10 @@ package dispatch
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -28,9 +28,7 @@ const (
 	minMemberTimeout     = 500 * time.Millisecond
 	sizeScaleFreeBytes   = 4096
 	sizeScaleMaxExtra    = 30 * time.Second
-	slowPace             = 500 * time.Millisecond
-	slowLoadRatio        = 2.0
-	slowHostStretch      = 4
+	declaredStretch      = 4
 	killWait             = 1500 * time.Millisecond
 	MinDeclaredEntryS    = 61
 	MaxDeclaredEntryS    = 600
@@ -38,6 +36,24 @@ const (
 
 // A variable so a test can fire the join timer while a member still runs.
 var joinGrace = 2 * time.Second
+
+// Himmel deleted these. A hook list from before still names them, and a name here is passed over when its file is gone.
+var removedChecks = map[string]bool{
+	"block-leg-askuserquestion.sh":   true,
+	"bus-deliver-hook.sh":            true,
+	"bus-deliver-sessionstart.sh":    true,
+	"claudex-inbox-hook.sh":          true,
+	"claudex-inbox-sessionstart.sh":  true,
+	"console-compact-reinject.sh":    true,
+	"console-precompact-snapshot.sh": true,
+	"guard-leg-context-handoff.sh":   true,
+	"guard-leg-wakeup.sh":            true,
+	"guard-memory-capture.sh":        true,
+	"memory-bash-line-check.sh":      true,
+	"memory-index-state-notice.sh":   true,
+	"speak-reply.sh":                 true,
+	"stop-console-idle-guard.sh":     true,
+}
 
 // Both this list and registry mustRun flags establish a mandatory member.
 var mustRunMembers = map[string]bool{
@@ -141,7 +157,6 @@ type run struct {
 	scope     scope
 	inertOnly bool
 	declared  bool
-	loadRatio float64
 
 	deadlineMu       sync.Mutex
 	deadline         time.Time
@@ -162,7 +177,6 @@ type groupResult struct {
 	emitters  []emitter
 	warnings  []string
 	stderr    []string
-	paces     []time.Duration
 	lifecycle []string
 }
 
@@ -187,7 +201,7 @@ func envValue(env []string, name string) string {
 }
 
 // Reserve max(5s, T/12) on a declared timeout. Only a mandatory
-// member on a slow host can extend the fast deadline.
+// member can extend the fast deadline.
 func entryDeadlines(o Options) (fast, declared time.Time) {
 	fast = o.Start.Add(envDuration(o.Env, "RUN_HOOK_CHAIN_ENTRY_TIMEOUT_MS", defaultEntryTimeout) -
 		envDuration(o.Env, "RUN_HOOK_CHAIN_ENTRY_SAFETY_MARGIN_MS", defaultEntryMargin))
@@ -221,22 +235,6 @@ func memberWindow(env []string, payloadBytes int) time.Duration {
 	return defaultMemberTimeout + extra
 }
 
-func loadRatio() float64 {
-	raw, err := os.ReadFile("/proc/loadavg")
-	if err != nil {
-		return -1
-	}
-	fields := strings.Fields(string(raw))
-	if len(fields) == 0 {
-		return -1
-	}
-	load, err := strconv.ParseFloat(fields[0], 64)
-	if err != nil {
-		return -1
-	}
-	return load / float64(max(1, runtime.NumCPU()))
-}
-
 // Errors leave the launcher responsible for crash handling.
 func Dispatch(o Options, payload []byte) (Decision, error) {
 	if o.Start.IsZero() {
@@ -257,10 +255,9 @@ func Dispatch(o Options, payload []byte) (Decision, error) {
 	}
 	fast, declared := entryDeadlines(o)
 	r := &run{opts: o, event: event, harness: &Harness{ID: o.Harness}, dialect: dialects[dialectName],
-		deadline: fast, declaredDeadline: declared, declared: !declared.IsZero(), loadRatio: -1}
+		deadline: fast, declaredDeadline: declared, declared: !declared.IsZero()}
 	if r.declared {
 		r.deadline = minTime(fast, declared)
-		r.loadRatio = loadRatio()
 	}
 	r.envNames = map[string]bool{}
 	for _, kv := range o.Env {
@@ -734,6 +731,9 @@ func (r *run) preflight(groups []Group) ([][]member, error) {
 				continue
 			}
 			st, err := os.Stat(m.script)
+			if errors.Is(err, os.ErrNotExist) && removedChecks[m.base] && filepath.Base(filepath.Dir(m.script)) == "hooks" {
+				continue
+			}
 			if err != nil || !st.Mode().IsRegular() {
 				return nil, fmt.Errorf("chain member not found: %s", m.script)
 			}
@@ -855,21 +855,7 @@ func (r *run) memberIntegrityFailure(m member, v integrity.Verdict, res *groupRe
 	return false
 }
 
-// Use load until this group has two pace samples.
-func (r *run) hostSlow(res *groupResult) bool {
-	if len(res.paces) >= 2 {
-		sorted := slices.Clone(res.paces)
-		slices.Sort(sorted)
-		return sorted[(len(sorted)-1)/2] >= envDuration(r.opts.Env, "RUN_HOOK_CHAIN_SLOW_PACE_MS", slowPace)
-	}
-	limit := slowLoadRatio
-	if v, err := strconv.ParseFloat(envValue(r.opts.Env, "RUN_HOOK_CHAIN_SLOW_LOAD_RATIO"), 64); err == nil && v >= 0 {
-		limit = v
-	}
-	return r.loadRatio >= 0 && r.loadRatio >= limit
-}
-
-func (r *run) bound(m member, groupDeadline time.Time, res *groupResult) time.Duration {
+func (r *run) bound(m member, groupDeadline time.Time) time.Duration {
 	window := m.window
 	now := time.Now()
 	if m.index.TimeoutMS > 0 {
@@ -881,11 +867,11 @@ func (r *run) bound(m member, groupDeadline time.Time, res *groupResult) time.Du
 	case window == 0:
 		window = memberWindow(r.opts.Env, len(r.call.Member))
 	}
-	if m.mustRun && r.declared && r.hostSlow(res) {
+	if m.mustRun && r.declared {
 		r.deadlineMu.Lock()
 		r.deadline = r.declaredDeadline
 		r.deadlineMu.Unlock()
-		return min(max(window, minMemberTimeout)*slowHostStretch, r.declaredDeadline.Sub(now))
+		return min(max(window, minMemberTimeout)*declaredStretch, r.declaredDeadline.Sub(now))
 	}
 	entry := r.entryDeadline().Sub(now)
 	if m.mustRun {
@@ -904,7 +890,7 @@ func (r *run) runMember(m member, groupDeadline time.Time, res *groupResult) (st
 	if !v.OK {
 		return r.memberIntegrityFailure(m, v, res)
 	}
-	bound := r.bound(m, groupDeadline, res)
+	bound := r.bound(m, groupDeadline)
 	if bound <= 0 || bound < minMemberTimeout && m.index.TimeoutMS == 0 {
 		return res.fail(m.cannotRun("was left no safe window before the entry deadline", true))
 	}
@@ -931,7 +917,6 @@ func (r *run) runMember(m member, groupDeadline time.Time, res *groupResult) (st
 		}
 		return false
 	}
-	res.paces = append(res.paces, out.Elapsed)
 	switch out.Kind {
 	case chain.Deny:
 		reason := out.Reason

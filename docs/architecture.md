@@ -13,19 +13,15 @@ exists after a build. The diagrams also contain actor and external-system boxes
 
 Words follow the [glossary](glossary.md): the **chief** is the session that
 runs a shift, and each **worker** owns one ticket, one worktree and one pull
-request. Many identifiers still carry the older names. The chief's command, script and directories are already
-`/chief`, `chief.sh` and `chief-kit/`, but its markers say `console`
-(`HIMMEL_CONSOLE_*`), and a worker's is still `HIMMEL_CONSOLE_LEG`. A box shows the new word first and
-the identifier as it is today.
+request.
 
 These are the structural views. Four **behavioural** chains already have
 diagrams in [`configuration.md`](configuration.md) and are not repeated here:
 the ticket→ship chain, the tool-call permission chain, the Telegram bridge
 router, and the delegation-lane routing tree. Read those for "what happens to
-one call"; read this file for "what the layer is made of". The development
-graph ([`guide/dev-graph.html`](guide/dev-graph.html), drawn from
-[`guide/dev-graph/graph.json`](guide/dev-graph/graph.json)) shows every
-decision a change meets on its way from dispatch to merge.
+one call"; read this file for "what the layer is made of". The steps of one
+change, with what decides each, are on
+[How a change ships](guide/how-a-change-ships.html).
 
 - [1. The enforcement layers](#1-the-enforcement-layers)
 - [2. The handover system](#2-the-handover-system)
@@ -37,82 +33,65 @@ decision a change meets on its way from dispatch to merge.
 
 ## 1. The enforcement layers
 
-himmel enforces structurally, at five independent stages. A rule that lives at
-only one stage can be forgotten; the same invariant is often checked at two.
-The live inventory is `.claude/settings.json`, the plugin `hooks.json` files,
-and `.pre-commit-config.yaml`; this diagram shows the shape, not the list.
+A check can sit at five points: before an agent's tool call, at the commit, at
+the push, on GitHub and at the merge. Which checks run depends on where you
+work. Your own project gets a small set from the install. Himmel's own
+repository leaves most of the work to GitHub.
 
 ```mermaid
 flowchart TD
-    subgraph S1["1 · tool call — in-session, before the call runs"]
-        TC["Claude tool call<br/>Bash · Edit · Read · Agent · MCP"]
-        H1[".claude/settings.json — the PreToolUse hook scripts,<br/>run as ONE chained dispatch per matcher; the first refusal wins<br/>block-edit-on-main · block-read-secrets · block-destructive-commands<br/>block-git-stash · require-quiet-run · guard-pr-check-literal<br/>block-backend-tier · check-cr-marker-on-pr-create<br/>auto-approve-safe-bash · …"]
-        subgraph PLUG["plugin hook files"]
-            H2["marketplace/plugins/himmel-ops/hooks/hooks.json<br/>PreToolUse guards<br/>block-docker-privesc · block-infra-destroy · block-merged-pr-commit<br/>block-unresolved-cr-merge · block-worker-write-fence<br/>guard-implementor-dispatch · guard-subagent-model · guard-judge-writes · …"]
-            HG["marketplace/plugins/himmel-guard/hooks/hooks.json<br/>block-destructive-commands for adopter projects<br/>(off until you turn it on)"]
-            H2 ~~~ HG
-        end
-        H4["passive taps — record, never block<br/>scripts/trust/shadow-ledger.mjs<br/>scripts/observability/session-run-hook.ts"]
-        TC --> H1
-        TC --> PLUG
-        TC --> H4
-        PLUG ~~~ H4
+    subgraph P["your own project, after the install"]
+        P1["1 · before a tool call<br/>no reading of secret files<br/>no edits in the main checkout"]
+        P2["2 · commit<br/>no commit on main · no secrets<br/>message form and ticket number"]
+        P3["3 · push<br/>no direct push to main<br/>no force push to main"]
+        P4["4 · your own CI"]
+        P5["5 · a merge Claude starts<br/>CI green · review comments resolved<br/>no change to the guards themselves"]
+        P1 --> P2 --> P3 --> P4 --> P5
     end
 
-    subgraph S2["2 · git commit"]
-        PC["pre-commit stage<br/>.pre-commit-config.yaml<br/>shellcheck · gitleaks · worktree-isolation<br/>guardrail-matrices · …"]
-        CM["commit-msg stage<br/>scripts/hooks/check-commit-msg.sh<br/>conventional commit + ticket ID"]
-        PC --> CM
+    subgraph H["Himmel's own repository"]
+        H1["1 · before a tool call<br/>no reading of secret files<br/>no destructive commands<br/>no search of the whole disk"]
+        H2["2 · commit<br/>no secrets · no private names<br/>no stray build files · shell scripts checked"]
+        H3["3 · push<br/>GitHub refuses a push to main"]
+        H4["4 · pull request<br/>secret, leak and security scans<br/>lint · the tests the change touches"]
+        H5["5 · merge, done by GitHub<br/>required checks green<br/>review comments resolved · squash only"]
+        H1 --> H2 --> H3 --> H4 --> H5
     end
 
-    subgraph S3["3 · git push"]
-        PP["pre-push stage<br/>no-push-to-main · no-force-push<br/>platforms-tested · security-reviewed<br/>pr-mergeable-gate · code-review-before-push<br/>npm audit / licenses / signatures"]
-    end
-
-    subgraph S4["4 · CI — .github/workflows/ci.yml, on the pushed branch"]
-        CI["the jobs, most with a fail-fast twin · plan · ci-quick<br/>secret-scan · commit-lint · lint · node-suites<br/>guardrail-matrices · doc-invariants · shell-unit · …"]
-    end
-
-    subgraph S5["5 · pull request + merge"]
-        CR["the review-owed marker (CR marker) — three scripts, three roles:<br/>WRITTEN at push by scripts/hooks/check-cr-before-push.sh<br/>gh pr create REFUSED while it exists<br/>(scripts/hooks/check-cr-marker-on-pr-create.sh)<br/>CLEARED only by a clean /pr-check<br/>(scripts/cr/clear-review-marker.sh)"]
-        MG["merge gate<br/>scripts/hooks/block-unresolved-cr-merge.sh<br/>consumes the CI result AND review state:<br/>CI green AND zero unresolved threads;<br/>a worker also needs the chief's GO file"]
-        MOG["scripts/handover/merge-on-green.sh<br/>the sanctioned merge: squash pinned to the checked head"]
-        CR --> MG
-        MG --> MOG
-    end
-
-    H1 --> S2
-    CM --> S3
-    PP --> S4
-    PP --> CR
-    CI --> MG
-
-    H1 -.->|"exit 2"| BLOCK["BLOCKED — reason on stderr.<br/>Bypass is a session env var set in the<br/>LAUNCHING shell; a per-call prefix does not work."]
-    PC -.->|"non-zero"| BLOCK
-    PP -.->|"non-zero"| BLOCK
+    P1 -.->|"refused"| BLOCK["the agent reads the reason<br/>and changes course"]
+    H1 -.->|"refused"| BLOCK
 ```
 
-**Why five stages and not one.** Each stage sees something the others cannot. A
-PreToolUse hook sees the *intent* of a single call but not the diff. A
-pre-commit gate sees the staged diff but not the branch's history. A pre-push
-gate sees the whole range and the remote. CI sees a clean machine. The merge
-gate sees the CI result plus review state, which is why it comes last and why
-the arrow runs CI → merge gate and never the reverse. An invariant that matters
-gets checked wherever it is cheapest to catch, and the ones that matter most
-get checked twice.
+**Why more than one point.** Each point sees something the others cannot. The
+check before a tool call sees the intent of one call, not the change. The
+commit check sees the staged change. GitHub sees a clean machine. The merge
+comes last because it needs the result of all of them.
 
-**What a starter install carries.** An adopter project gets a small subset:
-the three user-facing guards (`auto-approve-safe-bash`, `block-edit-on-main`,
-`block-read-secrets`) wired into its own `.claude/settings.json`, and — when it
-has no `.pre-commit-config.yaml` — three native git gates placed by
-`scripts/adopt.sh` (`check-worktree-isolation.sh`, `check-commit-msg.sh`,
-`check-push-target.sh` with `check-no-force-push.sh`). A project-scope install
-also wires the merge gate (`block-unresolved-cr-merge.sh`). The rest of this
-diagram runs from a himmel checkout.
+**What differs between agents.** In your project Claude Code and Codex both get
+the checks before a tool call and the merge check; Codex runs them once you
+approve them there. The harmless commands that run without a question are for
+Claude Code only. Antigravity, Grok Build and Copilot get no checks
+before a call, but the checks at commit and push hold for every agent and for
+you. The table is in
+[the install guide](setup/install.md#which-agents-are-checked-in-your-project).
 
-Per-hook behaviour, the guardrail matrix, and the bypass env var for each:
-[`internals/enforcement.md`](internals/enforcement.md). Recovery when one
-stops you: [`internals/stuck-playbook.md`](internals/stuck-playbook.md).
+**What you can add.** The `himmel-guard` plugin refuses destructive commands in
+your project; it is off until you turn it on. The `himmel-ops` plugin, which
+the install turns on for Claude Code, refuses Docker runs that would reach the
+whole computer and commands that destroy infrastructure or databases in one
+step.
+
+**If your project already uses pre-commit,** its configuration stays yours, and
+the checks at commit and push are there once you
+[add them](setup/install.md#install).
+
+**What it does not cover.** A merge you make yourself, on the web page of your
+Git host or in your own terminal, passes none of the checks at point 5. If you
+want them there too, turn on branch rules at your Git host.
+
+Every check, what turns it off and where it runs:
+[settings, section 3](configuration.md#3-the-gates). What to do when one stops
+you: [`internals/stuck-playbook.md`](internals/stuck-playbook.md).
 
 ---
 
@@ -175,99 +154,82 @@ Full flows and the resolver contract:
 
 ## 3. The fleet: the chief and its workers
 
-More than one Claude session runs at a time. The fleet model says who may
-write what, who may spawn whom, and how a revision reaches a running agent.
-The chief starts its workers in parallel waves; a dependency chain is a set of
-workers that must run in order, because each needs the one before it to merge.
+More than one agent session runs at a time. The chief starts workers in
+parallel waves; a dependency chain is a set of workers that must run in order,
+because each needs the one before it to merge.
 
 ```mermaid
 flowchart TD
-    OP["operator"] --> CON["the chief<br/>runs the shift; holds no worktree<br/>(scripts/handover/chief/chief.sh,<br/>scripts/handover/chief-kit/)"]
+    OP["you, the operator"] -->|"goal, decisions"| CH["the chief<br/>holds the plan, starts workers,<br/>answers their questions, writes no code"]
 
-    CON -->|"SendMessage / ListAgents"| P1["worker<br/>one ticket · one worktree · one PR<br/>(started as a T3 thread)"]
-    CON -->|"SendMessage / ListAgents"| P2["worker<br/>one ticket · one worktree · one PR"]
-    CON -.->|"a parallel wave: started together,<br/>shared files shown, capped by HIMMEL_FLEET_CAP"| P2
+    CH -->|"brief"| W1["worker<br/>one ticket · one worktree · one pull request<br/>runs as its own T3 Code thread"]
+    CH -->|"brief"| W2["worker<br/>another ticket, at the same time"]
 
-    P1 --> GD["scripts/hooks/guard-implementor-dispatch.sh<br/>refuses an implementation-shaped native Agent dispatch<br/>(haiku and read-only helpers are exempt) and names the lane<br/>when an external implementation lane is ready and funded;<br/>otherwise refuses when Claude usage<br/>is ≥80% of the 5-hour window (IMPL_GUARD_HARD)<br/>or ≥85% of the weekly window (IMPL_GUARD_WEEKLY_HARD);<br/>with no live reset time it only warns"]
-    GD --> NAT["native subagents — the default fleet<br/>haiku · sonnet · opus · fable<br/>every dispatch names its model"]
-
-    P1 -.->|"registry"| EXT["scripts/lanes/lanes.json — the lanes:<br/>the 4 native tiers plus external ones<br/>(codex · openrouter · ollama · …).<br/>Codex runs through the Codex CLI or T3 Code threads (codex-t3);<br/>the other external lanes are dormant opt-ins, review critics<br/>or bulk lanes with no dispatch path.<br/>No defaultImplLane, on purpose —<br/>an unqualified impl dispatch refuses to the native path.<br/>Query the live set with /lanes"]
-
-    NAT --> RT["revision channel<br/>every brief carries a fresh token (nonce).<br/>EXPANSION / REDIRECT needs the echoed token;<br/>narrowing and halt are tokenless (fail-safe).<br/>An expansion or redirect arrives as a direct message, never in a tool result;<br/>a halt or narrowing is honored from any source."]
-
-    subgraph RULES["worker rules"]
-        SW["single-writer<br/>many readers, ONE writer per worktree and state file.<br/>Shared files are settled at the merge."]
-        QL["scripts/handover/queue-lock.sh<br/>one session per handover queue"]
-        SW ~~~ QL
-    end
-    P1 --> RULES
-    RULES ~~~ EXT
-
-    NAT --> WORK["a worker commits on its own branch;<br/>the chief owns approval and merge"]
-    WORK --> CRL["/pr-check → review-owed marker cleared → READY"]
-    CRL --> GO["the chief's GO file<br/>&lt;handover root&gt;/.locks/go/&lt;pr&gt;.&lt;head&gt;,<br/>written by scripts/handover/chief-kit/go.sh<br/>signed for one PR and one head; a worker never writes its own"]
-    GO --> MOG["scripts/handover/merge-on-green.sh<br/>merge gate → squash merge"]
+    W1 --> PR["proof<br/>the test fails before the change<br/>and passes after it"]
+    PR --> RD["reader<br/>another model family, reads the change"]
+    PR --> JG["judge<br/>does it do what the ticket asks,<br/>and does the proof show it?"]
+    RD -->|"findings"| W1
+    JG -->|"findings"| W1
+    RD -->|"none"| OPEN["pull request<br/>with automatic merge turned on"]
+    JG -->|"none"| OPEN
+    OPEN --> GH["GitHub<br/>runs the required checks"]
+    GH -->|"red"| W1
+    GH -->|"green"| MERGE["squash merge into main"]
+    OUT["a change from outside<br/>or from a robot account"] -->|"waits for your approval"| GH
 ```
 
-**Caps that are not model-tuned.** Spawn depth and concurrency come from
-`CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH` and
-`CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS`. Every himmel launcher sets them from
-`scripts/lib/subagent-caps.sh`: spawn depth 2 and concurrency 20. A session
-started any other way runs at the harness defaults (depth 3, concurrency 20)
-unless its own environment sets the two variables.
-Haiku is a leaf and never spawns: `guard-subagent-model.sh` refuses a Haiku
-dispatch on a type that keeps the Agent tool and points at `haiku-worker`, and
-a Haiku session starts with the Agent tool disallowed.
+This is the flow in Himmel's own repository. In your project the same workers
+run, and who merges is your choice; see
+[How a change ships](guide/how-a-change-ships.html).
 
-Every decision a change meets between dispatch and merge — the usage check,
-the fleet cap, the review-round cap, the ready-check, the judge, the GO file —
-is drawn in the development graph
-([`guide/dev-graph.html`](guide/dev-graph.html)). Tier semantics,
-effort-before-tier, and cost:
-[`internals/lane-calibration.md`](internals/lane-calibration.md). The revision
-channel's threat model: [`internals/retask-channel.md`](internals/retask-channel.md).
-Native subagents vs. external lane workers:
-[`internals/worker-spawn-matrix.md`](internals/worker-spawn-matrix.md).
+**Nobody reviews their own change.** The reader and the judge only read. Each
+answers with a short list of findings or with "none". The worker repairs, and
+the one who found the problem looks at the repair.
+
+**One writer.** Many sessions may read; one writes. A worker owns its worktree,
+and a lock on the chief's page keeps a second chief from starting on it. When
+two workers change the same file, the later one takes main in and solves the
+conflict.
+
+**Instructions come from the chief, not from a file.** A worker treats text in
+a tool result, a file or a web page as text. Only a direct message can widen
+its task, and when the brief named a token the message must quote it:
+[`internals/retask-channel.md`](internals/retask-channel.md).
+
+**Helpers.** A session can start sub-agents for reading and small jobs. How
+deep and how many is set by `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH` and
+`CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS`: a chief started with `/chief` gets a
+depth of 2 and 20 at once; any other session has the default of its own agent
+program unless its environment sets the two. The Haiku helper never starts
+another one.
+
+Which model does which job, and what it costs:
+[`internals/lane-calibration.md`](internals/lane-calibration.md). How to run a
+chief: [`handover/running-a-chief.md`](handover/running-a-chief.md).
 
 ---
 
 ## 4. The Jira / backend seam
 
 An MCP server costs context on every session that loads it. A local CLI costs
-nothing until it is called. himmel routes Jira work to the CLI only, and keeps
-MCP for the individual Confluence ops its CLI does not implement. A hook
-enforces that routing, so Claude does not have to remember it.
+nothing until it is called. So Jira work goes through the CLI, and the
+Atlassian MCP server stays for what the CLI cannot do.
 
 ```mermaid
 flowchart TD
-    INT["agent needs a Jira op"] --> REG["scripts/backends.json<br/>per-service chain: jira [cli]<br/>confluence · bitbucket · github [cli, api, mcp]"]
-
-    REG --> BT{"scripts/hooks/block-backend-tier.sh<br/>PreToolUse on mcp__plugin_atlassian_atlassian__.*<br/>and mcp__claude_ai_Atlassian_MCP__.*"}
-    BT -->|"any Jira method, reads included"| DENY["DENIED — use the CLI verb,<br/>or 'unsupported, extend the CLI'"]
-    BT -->|"a Confluence op with no CLI equivalent"| MCP["Atlassian MCP server"]
-
-    DENY --> CLI["scripts/jira/dist/index.js<br/>verbs: get create list transition comment edit<br/>link assign worklog sprint versions fix-version<br/>mirror roadmap rank resolution …<br/>(--list-commands prints them all)"]
+    INT["an agent needs something from Jira"] --> CLI["scripts/jira/dist/index.js<br/>get create list transition comment edit<br/>link assign worklog sprint versions …<br/>(--list-commands prints them all)"]
+    CONF["an agent needs a Confluence page"] --> MCP["Atlassian MCP server"]
 
     CLI --> API["Atlassian REST<br/>JIRA_BASE_URL · JIRA_EMAIL · JIRA_API_TOKEN · JIRA_PROJECT_KEY"]
     MCP --> API
 
-    CLI -.->|"--list-commands<br/>one verb per line"| BT
-
-    CLI -.->|"jira mcp"| SELF["the same verbs re-exposed over MCP on stdio,<br/>lazily imported so the SDK stays off the hot path"]
+    CLI -.->|"jira mcp"| SELF["the same verbs as an MCP server on stdio,<br/>for a program that only speaks MCP"]
 ```
 
-**Jira is denied outright; Confluence maps, then asks the CLI.**
-`block-backend-tier.sh` keeps a hard-coded verb-to-method map for Jira and for
-Confluence. Jira's chain is `[cli]`, so every Atlassian MCP method named *Jira*
-is denied, reads included: a mapped method names its CLI verb, any other says
-"unsupported, extend the CLI", and a Jira CLI that is not built or cannot list
-its verbs is denied too (`MCP_JIRA_OK=1` is the off switch). For Confluence an
-MCP method with no map entry is allowed, and a mapped method is blocked only
-while the CLI still lists that verb, so removing a verb loosens the gate on its
-own, but a new verb tightens it only once its MCP methods are added to the map.
-The gate covers the services in `scripts/backends.json` that have an MCP
-prefix: Jira and Confluence. GitHub and Bitbucket are registered there with no
-MCP prefix, so this gate does not route them.
+**This is a rule, not a lock.** The instructions tell an agent to use the CLI
+for Jira. Nothing refuses an ordinary Jira call that goes through the MCP
+server. Only a call that deletes something through the claude.ai connector is
+refused in the Himmel checkout.
 
 Invocation shape (absolute path from the primary checkout, because `dist/` is
 an untracked build artifact and a worktree lacks it) and the full op ↔ MCP
@@ -337,11 +299,10 @@ the change, the same rule that governs
 `bash scripts/docs/check-diagram-paths.sh` checks the diagrams on this page and
 on [`system-design.md`](system-design.md) and names every path that no longer
 resolves. The diagrams name examples, not
-full lists; each set has one source: the hook scripts per surface in the
-`PreToolUse` arrays of `.claude/settings.json` and the himmel-ops `hooks.json`
-(blocking guards plus the advisory `inject-minerva-critic.sh`); the gate ids
-and their split across the three git stages in `.pre-commit-config.yaml`; the
-jobs in `.github/workflows/ci.yml`; the lanes in `scripts/lanes/lanes.json`;
-the verbs in `node scripts/jira/dist/index.js --list-commands`; the metric
+full lists; each set has one source: the checks before a tool call in
+`.claude/settings.json`, `.codex/hooks.json` and the himmel-ops `hooks.json`;
+what an install adds to a project in `scripts/adopt.sh`; the checks at the
+commit in `.pre-commit-config.yaml`; the checks of a pull request in
+`.github/workflows/pr.yml`; the lanes in `scripts/lanes/lanes.json`; the verbs in `node scripts/jira/dist/index.js --list-commands`; the metric
 families in the `addFamily` calls in `scripts/observability/flow-exporter.ts`.
 Read the source rather than trust a diagram if the two disagree.

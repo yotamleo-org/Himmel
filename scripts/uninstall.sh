@@ -348,6 +348,8 @@ _ix_calocks=$(m_index config-audit-locks) || exit 2
 _ix_htmp=$(m_index himmel-tmp) || exit 2
 _ix_stamps=$(m_index update-built-stamps) || exit 2
 _ix_reap=$(m_index tmp-reap-files) || exit 2
+_ix_phase=$(m_index phase-program) || exit 2
+_ix_phase_log=$(m_index phase-program-logs) || exit 2
 
 CHANNEL_DIR="$(strip_trailing_slash "$(m_path "$_ix_channel")")"
 BRIDGE_ROOT="$(strip_trailing_slash "$(m_path "$_ix_bridge")")"
@@ -3127,6 +3129,8 @@ if [ "$HALTED" -eq 0 ] && [ "$LEDGER_OK" -eq 1 ]; then
           restore\ *)
             case "$_adopter_path" in
               */.claude/commands/*) _adopter_other="${_adopter_path%/.claude/commands/*}" ;;
+              */.claude/skills/*) _adopter_other="${_adopter_path%/.claude/skills/*}" ;;
+              */.agents/skills/*) _adopter_other="${_adopter_path%/.agents/skills/*}" ;;
               */.codex/*) _adopter_other="${_adopter_path%/.codex/*}" ;;
               */.gitignore|*/.worktreeinclude) _adopter_other="${_adopter_path%/*}" ;;
               */scripts/*) _adopter_other="${_adopter_path%/scripts/*}" ;;
@@ -3487,7 +3491,7 @@ remove_if_empty() {
 }
 
 remove_own_file() {
-  [ -f "$1" ] || [ -L "$1" ] || return 0
+  [ -f "$1" ] || [ -L "$1" ] || [ -p "$1" ] || return 0
   ! keep_for_index "$1" || return 0
   if guarded run rm -f -- "$1"; then
     [ "$DRY_RUN" -eq 1 ] || echo "  removed: $1"
@@ -3541,6 +3545,28 @@ else
   remove_own_file "$_htmp/locks/tmp-reap-cadence.lock"
   remove_if_empty "$_htmp/locks"
   remove_if_empty "$_htmp"
+  _phase="$(m_path "$_ix_phase")"
+  if [ ! -L "$_phase" ] && [ -d "$_phase" ]; then
+    for _own in himmel placed live off .tick; do remove_own_file "$_phase/$_own"; done
+    for _own in "$_phase"/.new.*; do
+      [[ ${_own##*/} =~ ^\.new\.[a-zA-Z0-9]{6}(\.placed|\.live)?$ ]] || continue
+      remove_own_file "$_own"
+    done
+    remove_if_empty "$_phase/.lock"
+    remove_if_empty "$_phase"
+  fi
+  for _own in "${_phase%/*}"/.program.??????; do
+    [[ ${_own##*/} =~ ^\.program\.[a-zA-Z0-9]{6}$ ]] && [ ! -L "$_own" ] && [ -d "$_own" ] || continue
+    remove_own_file "$_own/pin"
+    remove_own_file "$_own/himmel"
+    remove_if_empty "$_own"
+  done
+  _phase_log="$(m_path "$_ix_phase_log")"
+  _phase_log="${_phase_log%/*}"
+  if [ ! -L "$_phase_log" ] && [ -d "$_phase_log" ]; then
+    for _own in answered fallback today; do remove_own_file "$_phase_log/$_own.log"; done
+    remove_if_empty "$_phase_log"
+  fi
 
   if [ "$SKIP_SETTINGS" -ne 1 ]; then
     if _gitdir="$(git -C "$PWD" rev-parse --absolute-git-dir 2>/dev/null)"; then

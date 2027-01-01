@@ -1,0 +1,1208 @@
+{
+  "groups": [
+    {
+      "id": "secrets",
+      "name": "Your passwords and keys"
+    },
+    {
+      "id": "work",
+      "name": "Your work and your main version"
+    },
+    {
+      "id": "private",
+      "name": "Private things and text from outside"
+    },
+    {
+      "id": "smooth",
+      "name": "Less waiting and asking"
+    },
+    {
+      "id": "himmel",
+      "name": "Only inside Himmel"
+    }
+  ],
+  "checks": [
+    {
+      "id": "secrets-not-read",
+      "name": "Secrets are not read",
+      "gives": "An agent cannot open or print the files that usually hold passwords and keys.",
+      "example": "An agent wants to print the file .env. The command is refused, and your keys do not reach the chat.",
+      "whenStopped": "Nothing is broken. Do not paste the key into the chat: what you write there is kept. Put it where the program reads it yourself. To allow it for one session, start the agent with READ_SECRETS_OK=1.",
+      "whenOff": "An agent can copy your keys into a chat, a log or a file without noticing.",
+      "limits": "It knows the files by their name and place, for example .env. A password inside an ordinary note is not noticed.",
+      "default": "on",
+      "switch": {
+        "kind": "env",
+        "keys": [
+          "READ_SECRETS_OK"
+        ]
+      },
+      "group": "secrets",
+      "where": [
+        "before-call"
+      ],
+      "stops": true,
+      "audience": "everybody",
+      "agents": {
+        "claude": "yes",
+        "codex": "yes",
+        "antigravity": "no",
+        "grok": "no"
+      },
+      "needs": [
+        "jq"
+      ],
+      "messages": [
+        "block-read-secrets: refusing"
+      ],
+      "members": [
+        "block-read-secrets.sh"
+      ],
+      "sources": [
+        {
+          "kind": "hook",
+          "path": "scripts/hooks/block-read-secrets.sh"
+        }
+      ]
+    },
+    {
+      "id": "no-key-in-web-search",
+      "name": "No key in a web search",
+      "gives": "An access key of a known form does not land in a web search or in the address of a page that is opened.",
+      "example": "An agent pastes an error text with a GitHub key into a web search. The search is refused.",
+      "whenStopped": "Ask the agent to search again without the key. If the key was already sent somewhere, replace it with a new one.",
+      "whenOff": "A key in an error text can end up at a search service.",
+      "limits": "It looks at the web search and the page reader that are built in, not at other tools that open pages.",
+      "default": "off",
+      "switch": {
+        "kind": "plugin",
+        "key": "himmel-guard@himmel"
+      },
+      "group": "secrets",
+      "where": [
+        "before-call"
+      ],
+      "stops": true,
+      "audience": "everybody",
+      "agents": {
+        "claude": "if-switched-on",
+        "codex": "no",
+        "antigravity": "no",
+        "grok": "no"
+      },
+      "needs": [
+        "jq"
+      ],
+      "messages": [
+        "block-token-shaped-web-query: "
+      ],
+      "members": [
+        "block-token-shaped-web-query.sh"
+      ],
+      "sources": [
+        {
+          "kind": "hook",
+          "path": "marketplace/plugins/himmel-ops/hooks/block-token-shaped-web-query.sh"
+        }
+      ]
+    },
+    {
+      "id": "no-secret-in-commit",
+      "name": "No secret in a commit",
+      "gives": "A password or key in a file is found before it is saved for good.",
+      "example": "You commit a note with a Telegram key in it. The commit is refused and names the place.",
+      "whenStopped": "Take the key out of the file and commit again. If it was pushed before, replace the key with a new one.",
+      "whenOff": "A key stays in the history of the project, even after you delete it from the file.",
+      "limits": "If your project has its own .pre-commit-config.yaml, only that list runs, so this check has to stand in it.",
+      "default": "on",
+      "switch": null,
+      "group": "secrets",
+      "where": [
+        "commit",
+        "pull-request"
+      ],
+      "stops": true,
+      "audience": "everybody",
+      "agents": {
+        "claude": "yes",
+        "codex": "yes",
+        "antigravity": "yes",
+        "grok": "yes"
+      },
+      "needs": [
+        "gitleaks"
+      ],
+      "messages": [
+        "gitleaks found a secret in the staged changes"
+      ],
+      "members": [],
+      "sources": [
+        {
+          "kind": "git-hook",
+          "path": ".pre-commit-config.yaml",
+          "hook": "gitleaks"
+        },
+        {
+          "kind": "git-hook",
+          "path": "scripts/precommit-packs/run.sh"
+        },
+        {
+          "kind": "workflow",
+          "path": ".github/workflows/pr.yml",
+          "job": "secret-scan"
+        }
+      ]
+    },
+    {
+      "id": "key-alarm",
+      "name": "Alarm when a key shows up",
+      "gives": "You hear at once when a key appeared in an output, so that you can replace it.",
+      "example": "A log prints a GitHub key. The check cannot take it back, but it raises an alarm.",
+      "whenStopped": "It stops nothing. Replace the key that the alarm names.",
+      "whenOff": "A key in an output can stay unnoticed.",
+      "default": "off",
+      "switch": null,
+      "group": "secrets",
+      "where": [
+        "after-call"
+      ],
+      "stops": false,
+      "audience": "maintainers",
+      "agents": {
+        "claude": "no",
+        "codex": "no",
+        "antigravity": "no",
+        "grok": "no"
+      },
+      "needs": [
+        "jq"
+      ],
+      "messages": [],
+      "members": [
+        "detect-token-in-output.sh"
+      ],
+      "sources": [
+        {
+          "kind": "hook",
+          "path": "scripts/hooks/detect-token-in-output.sh"
+        }
+      ]
+    },
+    {
+      "id": "nothing-destroyed",
+      "name": "Nothing is destroyed",
+      "gives": "An agent cannot delete whole folders, overwrite your history, tear down servers or databases, or start a container with power over your computer.",
+      "example": "An agent wants to delete a folder with everything in it to start fresh. The command is refused, and your files stay.",
+      "whenStopped": "Read what the agent wanted to delete. If it is right, run the command yourself in your own terminal.",
+      "whenOff": "One wrong command of an agent can delete work that no undo brings back.",
+      "default": "off",
+      "switch": {
+        "kind": "plugin",
+        "key": "himmel-guard@himmel"
+      },
+      "group": "work",
+      "where": [
+        "before-call"
+      ],
+      "stops": true,
+      "audience": "everybody",
+      "agents": {
+        "claude": "if-switched-on",
+        "codex": "no",
+        "antigravity": "no",
+        "grok": "no"
+      },
+      "needs": [
+        "jq"
+      ],
+      "messages": [
+        "block-destructive-commands: destructive command refused",
+        "block-docker-privesc: refusing",
+        "block-infra-destroy: denied"
+      ],
+      "members": [
+        "block-destructive-commands.sh",
+        "block-docker-privesc.sh",
+        "block-infra-destroy.sh"
+      ],
+      "sources": [
+        {
+          "kind": "hook",
+          "path": "scripts/hooks/block-destructive-commands.sh"
+        },
+        {
+          "kind": "hook",
+          "path": "scripts/hooks/block-docker-privesc.sh"
+        },
+        {
+          "kind": "hook",
+          "path": "scripts/hooks/block-infra-destroy.sh"
+        }
+      ]
+    },
+    {
+      "id": "no-edit-on-main",
+      "name": "No edit on main",
+      "gives": "An agent does not edit files while your project is on its main version.",
+      "example": "An agent wants to create a file while the project is on main. The edit is refused, and main stays as it was.",
+      "whenStopped": "Ask the agent to make a branch or a worktree and do the work there. To allow it for one session, start the agent with EDIT_ON_MAIN_OK=1.",
+      "whenOff": "Unfinished work of an agent can land in your main version.",
+      "limits": "It looks at the tools that edit files, not at a command that writes one. Files that git ignores can still be changed.",
+      "default": "on",
+      "switch": {
+        "kind": "env",
+        "keys": [
+          "EDIT_ON_MAIN_OK"
+        ]
+      },
+      "group": "work",
+      "where": [
+        "before-call"
+      ],
+      "stops": true,
+      "audience": "everybody",
+      "agents": {
+        "claude": "yes",
+        "codex": "yes",
+        "antigravity": "no",
+        "grok": "with-full-access"
+      },
+      "needs": [
+        "jq",
+        "git"
+      ],
+      "messages": [
+        "block-edit-on-main: refusing to edit"
+      ],
+      "members": [
+        "block-edit-on-main.sh"
+      ],
+      "sources": [
+        {
+          "kind": "hook",
+          "path": "scripts/hooks/block-edit-on-main.sh"
+        },
+        {
+          "kind": "library",
+          "path": "scripts/guardrails/lib.sh"
+        }
+      ]
+    },
+    {
+      "id": "main-is-safe",
+      "name": "Main is safe",
+      "gives": "A push to main is refused, also one that would overwrite its history.",
+      "example": "An agent types a push to main. The push is refused, and the change goes through a pull request.",
+      "whenStopped": "Push a branch with its own name and open a pull request.",
+      "whenOff": "A change can reach main without a look at it, or overwrite the work of others.",
+      "limits": "It guards what you push. Your own copy of main can still be changed on your computer. If your project has its own .pre-commit-config.yaml, only that list runs, so this check has to stand in it.",
+      "default": "on",
+      "switch": {
+        "kind": "config",
+        "key": "protectedBranches"
+      },
+      "group": "work",
+      "where": [
+        "commit",
+        "push"
+      ],
+      "stops": true,
+      "audience": "everybody",
+      "agents": {
+        "claude": "yes",
+        "codex": "yes",
+        "antigravity": "yes",
+        "grok": "yes"
+      },
+      "needs": [
+        "git"
+      ],
+      "messages": [
+        "to protected branch"
+      ],
+      "members": [],
+      "sources": [
+        {
+          "kind": "git-hook",
+          "path": "scripts/precommit-packs/run.sh"
+        },
+        {
+          "kind": "git-hook",
+          "path": "scripts/hooks/check-push-target.sh"
+        },
+        {
+          "kind": "git-hook",
+          "path": "scripts/hooks/check-no-force-push.sh"
+        },
+        {
+          "kind": "git-hook",
+          "path": "scripts/hooks/check-worktree-isolation.sh"
+        },
+        {
+          "kind": "git-hook",
+          "path": "scripts/hooks/check-main-ref-transaction.sh"
+        }
+      ]
+    },
+    {
+      "id": "no-open-findings",
+      "name": "No merge with open findings",
+      "gives": "An agent cannot merge a change while a check is red or its review is not settled.",
+      "example": "An agent wants to merge although a reviewer asked for a fix. The merge is refused, and the reason is named.",
+      "whenStopped": "Fix what is named, or answer the remark and close it. Then merge again.",
+      "whenOff": "An agent can merge a change that somebody has already found a fault in.",
+      "limits": "It reads the remarks of CodeRabbit. An open remark of a person alone does not stop the merge. A merge that you click on GitHub is not checked.",
+      "default": "on",
+      "switch": {
+        "kind": "env",
+        "keys": [
+          "CR_MERGE_GATE_OK",
+          "CI_MERGE_GATE_OK"
+        ]
+      },
+      "group": "work",
+      "where": [
+        "merge"
+      ],
+      "stops": true,
+      "audience": "everybody",
+      "agents": {
+        "claude": "yes",
+        "codex": "no",
+        "antigravity": "no",
+        "grok": "no"
+      },
+      "needs": [
+        "jq",
+        "gh"
+      ],
+      "messages": [
+        "block-unresolved-cr-merge: "
+      ],
+      "members": [
+        "block-unresolved-cr-merge.sh"
+      ],
+      "sources": [
+        {
+          "kind": "hook",
+          "path": "scripts/hooks/block-unresolved-cr-merge.sh"
+        }
+      ]
+    },
+    {
+      "id": "no-half-finished-merge",
+      "name": "No half-finished merge",
+      "gives": "A commit that still holds conflict marks from a merge is refused.",
+      "example": "A file still holds a line of <<<<<<<. The commit is refused and names the file.",
+      "whenStopped": "Open the file, keep the right lines, remove the marks and commit again.",
+      "whenOff": "A file with conflict marks is saved and does not work any more.",
+      "limits": "If your project has its own .pre-commit-config.yaml, only that list runs, so this check has to stand in it.",
+      "default": "on",
+      "switch": null,
+      "group": "work",
+      "where": [
+        "commit"
+      ],
+      "stops": true,
+      "audience": "everybody",
+      "agents": {
+        "claude": "yes",
+        "codex": "yes",
+        "antigravity": "yes",
+        "grok": "yes"
+      },
+      "needs": [
+        "git"
+      ],
+      "messages": [
+        "conflict markers in staged changes"
+      ],
+      "members": [],
+      "sources": [
+        {
+          "kind": "git-hook",
+          "path": "scripts/precommit-packs/run.sh"
+        }
+      ]
+    },
+    {
+      "id": "commit-text",
+      "name": "Commit text in the agreed form",
+      "gives": "Your history stays readable, and each change can be found again.",
+      "example": "The commit text says \"fixed stuff\". It is refused, and the right form is shown.",
+      "whenStopped": "Write the text as type and subject, for example \"fix: the login page loads again\".",
+      "whenOff": "The history fills with texts that say nothing.",
+      "limits": "Himmel's own git hooks ask for a ticket number by default. TICKET_ID_REQUIRED=0 turns that off, and so does TRACKER=none unless you require a number yourself. Where only the project pack runs, a number is asked for only if you switched that on. If your project has its own .pre-commit-config.yaml, only that list runs, so this check has to stand in it.",
+      "default": "on",
+      "switch": null,
+      "group": "work",
+      "where": [
+        "commit"
+      ],
+      "stops": true,
+      "audience": "everybody",
+      "agents": {
+        "claude": "yes",
+        "codex": "yes",
+        "antigravity": "yes",
+        "grok": "yes"
+      },
+      "needs": [
+        "git"
+      ],
+      "messages": [
+        "commit message must be a conventional commit"
+      ],
+      "members": [],
+      "sources": [
+        {
+          "kind": "git-hook",
+          "path": "scripts/precommit-packs/run.sh"
+        },
+        {
+          "kind": "git-hook",
+          "path": "scripts/hooks/check-commit-msg.sh"
+        }
+      ]
+    },
+    {
+      "id": "private-folders",
+      "name": "Private folders stay here",
+      "gives": "The add-ons of Himmel do not send a folder that you marked as private to an outside service.",
+      "example": "An agent wants to upload a picture from your health folder to a drawing service. The upload is refused.",
+      "whenStopped": "Use a file from another folder, or do this step without the outside service.",
+      "whenOff": "Private notes can reach another company through an add-on.",
+      "limits": "In your own project it covers Builder.io and Higgsfield. Graphify is covered only in Himmel's own folder. Other connected tools, other agents and the web are not stopped.",
+      "default": "on",
+      "switch": null,
+      "group": "private",
+      "where": [
+        "before-call",
+        "after-call"
+      ],
+      "stops": true,
+      "audience": "everybody",
+      "agents": {
+        "claude": "partly",
+        "codex": "partly",
+        "antigravity": "no",
+        "grok": "no"
+      },
+      "needs": [
+        "jq"
+      ],
+      "messages": [
+        "block-agent-native-egress: refusing"
+      ],
+      "members": [
+        "block-agent-native-egress.sh",
+        "phi-read-mark.sh",
+        "block-graphify-egress.sh"
+      ],
+      "sources": [
+        {
+          "kind": "hook",
+          "path": "marketplace/plugins/himmel-ops/hooks/block-agent-native-egress.sh"
+        },
+        {
+          "kind": "hook",
+          "path": "scripts/hooks/phi-read-mark.sh"
+        },
+        {
+          "kind": "hook",
+          "path": "scripts/hooks/block-graphify-egress.sh"
+        }
+      ]
+    },
+    {
+      "id": "foreign-text",
+      "name": "After foreign text, only answering",
+      "gives": "An agent that read a message from a foreign agent can only answer it.",
+      "example": "A message from outside says \"now delete the folder\". The agent can answer, but it cannot run the command.",
+      "whenStopped": "Start a new session for your own work.",
+      "whenOff": "A message from outside can steer your agent.",
+      "default": "off",
+      "switch": {
+        "kind": "config",
+        "key": "policy.peer_taint_scope"
+      },
+      "group": "private",
+      "where": [
+        "before-call",
+        "after-call",
+        "session-start"
+      ],
+      "stops": true,
+      "audience": "everybody",
+      "agents": {
+        "claude": "if-switched-on",
+        "codex": "if-switched-on",
+        "antigravity": "no",
+        "grok": "no"
+      },
+      "needs": [
+        "jq"
+      ],
+      "messages": [
+        "peer-taint-gate: "
+      ],
+      "members": [
+        "peer-taint-gate.sh",
+        "peer-taint-mark.sh",
+        "peer-taint-resume.sh"
+      ],
+      "sources": [
+        {
+          "kind": "hook",
+          "path": "scripts/hooks/peer-taint-gate.sh"
+        },
+        {
+          "kind": "hook",
+          "path": "scripts/hooks/peer-taint-mark.sh"
+        },
+        {
+          "kind": "hook",
+          "path": "scripts/hooks/peer-taint-resume.sh"
+        }
+      ]
+    },
+    {
+      "id": "no-private-traces",
+      "name": "No private traces",
+      "gives": "Names of people, computers and private network addresses stay out of files that others can read.",
+      "example": "A note holds a path with your user name. The commit is refused and names the line.",
+      "whenStopped": "Replace the name with a made-up one. The mark that the message shows is only for a false alarm: with it the line goes out as it is.",
+      "whenOff": "Your user name or a private address can land in public.",
+      "limits": "If your project has its own .pre-commit-config.yaml, only that list runs, so this check has to stand in it.",
+      "default": "off",
+      "switch": {
+        "kind": "config",
+        "key": "packs",
+        "value": "privacy"
+      },
+      "group": "private",
+      "where": [
+        "commit",
+        "pull-request"
+      ],
+      "stops": true,
+      "audience": "everybody",
+      "agents": {
+        "claude": "if-switched-on",
+        "codex": "if-switched-on",
+        "antigravity": "if-switched-on",
+        "grok": "if-switched-on"
+      },
+      "needs": [
+        "git"
+      ],
+      "messages": [
+        "leak-class gate refused the staged changes"
+      ],
+      "members": [],
+      "sources": [
+        {
+          "kind": "git-hook",
+          "path": ".pre-commit-config.yaml",
+          "hook": "leak-classes"
+        },
+        {
+          "kind": "git-hook",
+          "path": "scripts/precommit-packs/run.sh"
+        },
+        {
+          "kind": "workflow",
+          "path": ".github/workflows/pr.yml",
+          "job": "leak-classes"
+        }
+      ]
+    },
+    {
+      "id": "harmless-run",
+      "name": "Harmless commands run without asking",
+      "gives": "You are not asked \"may I?\" for commands that only look.",
+      "example": "An agent types git status. It runs at once, without a question to you.",
+      "whenStopped": "It stops nothing. For a command that it does not know you are asked as usual.",
+      "whenOff": "You answer a question for many harmless commands.",
+      "default": "on",
+      "switch": null,
+      "group": "smooth",
+      "where": [
+        "before-call"
+      ],
+      "stops": false,
+      "audience": "everybody",
+      "agents": {
+        "claude": "yes",
+        "codex": "no",
+        "antigravity": "no",
+        "grok": "no"
+      },
+      "needs": [
+        "jq"
+      ],
+      "messages": [],
+      "members": [
+        "auto-approve-safe-bash.sh"
+      ],
+      "sources": [
+        {
+          "kind": "hook",
+          "path": "scripts/hooks/auto-approve-safe-bash.sh"
+        }
+      ]
+    },
+    {
+      "id": "no-whole-disk-search",
+      "name": "No search of the whole disk",
+      "gives": "A search does not slow down the whole computer.",
+      "example": "An agent searches the whole home folder for one file. The search is refused, and a smaller one is suggested.",
+      "whenStopped": "Ask the agent to search in one project folder.",
+      "whenOff": "A single search can keep the disk busy for minutes.",
+      "default": "off",
+      "switch": null,
+      "group": "smooth",
+      "where": [
+        "before-call"
+      ],
+      "stops": true,
+      "audience": "maintainers",
+      "agents": {
+        "claude": "no",
+        "codex": "no",
+        "antigravity": "no",
+        "grok": "no"
+      },
+      "needs": [
+        "jq"
+      ],
+      "messages": [
+        "block-whole-disk-search"
+      ],
+      "members": [
+        "block-whole-disk-search.sh"
+      ],
+      "sources": [
+        {
+          "kind": "hook",
+          "path": "scripts/hooks/block-whole-disk-search.sh"
+        }
+      ]
+    },
+    {
+      "id": "shell-faults",
+      "name": "Known shell faults",
+      "gives": "Typical mistakes in shell scripts are found before they are saved.",
+      "example": "A script breaks when a file name has a space. The commit is refused and names the line.",
+      "whenStopped": "Ask the agent to fix the line that is named.",
+      "whenOff": "Such mistakes show up only when the script runs.",
+      "limits": "If your project has its own .pre-commit-config.yaml, only that list runs, so this check has to stand in it.",
+      "default": "off",
+      "switch": {
+        "kind": "config",
+        "key": "packs",
+        "value": "shell"
+      },
+      "group": "smooth",
+      "where": [
+        "commit"
+      ],
+      "stops": true,
+      "audience": "everybody",
+      "agents": {
+        "claude": "if-switched-on",
+        "codex": "if-switched-on",
+        "antigravity": "if-switched-on",
+        "grok": "if-switched-on"
+      },
+      "needs": [
+        "shellcheck"
+      ],
+      "messages": [
+        "shellcheck reported problems in staged shell files"
+      ],
+      "members": [],
+      "sources": [
+        {
+          "kind": "git-hook",
+          "path": ".pre-commit-config.yaml",
+          "hook": "shellcheck"
+        },
+        {
+          "kind": "git-hook",
+          "path": "scripts/precommit-packs/run.sh"
+        }
+      ]
+    },
+    {
+      "id": "no-git-stash",
+      "name": "No git stash",
+      "gives": "Agents that work side by side do not throw away the unsaved work of each other.",
+      "example": "An agent wants to put its work on the shared pile of git. The command is refused.",
+      "whenStopped": "Commit the work on a branch instead.",
+      "whenOff": "One agent can drop the unsaved work of another.",
+      "default": "off",
+      "switch": {
+        "kind": "env",
+        "keys": [
+          "GIT_STASH_OK"
+        ]
+      },
+      "group": "himmel",
+      "where": [
+        "before-call"
+      ],
+      "stops": true,
+      "audience": "maintainers",
+      "agents": {
+        "claude": "no",
+        "codex": "no",
+        "antigravity": "no",
+        "grok": "no"
+      },
+      "needs": [
+        "jq"
+      ],
+      "messages": [
+        "block-git-stash"
+      ],
+      "members": [
+        "block-git-stash.sh"
+      ],
+      "sources": [
+        {
+          "kind": "hook",
+          "path": "scripts/hooks/block-git-stash.sh"
+        }
+      ]
+    },
+    {
+      "id": "connected-tools",
+      "name": "Connected tools ask the list first",
+      "gives": "A connected tool that the list counts as dangerous, for example one that deletes or sends mail, runs only if the list allows it.",
+      "example": "A mail tool wants to send a message, and the list does not allow it. The call is refused.",
+      "whenStopped": "Add the tool to the list, if it should be allowed.",
+      "whenOff": "A connected tool can delete or send without a question.",
+      "limits": "It goes by the list. A tool that the list counts as harmless runs, and the call of an unknown tool is only written down.",
+      "default": "off",
+      "switch": null,
+      "group": "himmel",
+      "where": [
+        "before-call"
+      ],
+      "stops": true,
+      "audience": "maintainers",
+      "agents": {
+        "claude": "no",
+        "codex": "no",
+        "antigravity": "no",
+        "grok": "no"
+      },
+      "needs": [
+        "jq"
+      ],
+      "messages": [
+        "mcp-policy"
+      ],
+      "members": [
+        "mcp-policy.sh"
+      ],
+      "sources": [
+        {
+          "kind": "hook",
+          "path": "scripts/hooks/mcp-policy.sh"
+        }
+      ]
+    },
+    {
+      "id": "antigravity-gate",
+      "name": "The gate for Antigravity",
+      "gives": "Each call of Antigravity is put into the form that the other checks read.",
+      "example": "Antigravity wants to change its own list of checks. The call is refused.",
+      "whenStopped": "Make the change yourself, if it is right.",
+      "whenOff": "The other checks cannot read the calls of Antigravity.",
+      "default": "off",
+      "switch": null,
+      "group": "himmel",
+      "where": [
+        "before-call",
+        "after-call",
+        "session-start",
+        "turn-end"
+      ],
+      "stops": true,
+      "audience": "maintainers",
+      "agents": {
+        "claude": "no",
+        "codex": "no",
+        "antigravity": "no",
+        "grok": "no"
+      },
+      "needs": [
+        "jq"
+      ],
+      "messages": [
+        "antigravity-hook-adapter"
+      ],
+      "members": [
+        "antigravity-hook-adapter.sh",
+        "block-agy-salus-egress.sh",
+        "block-antigravity-read-fence.sh"
+      ],
+      "sources": [
+        {
+          "kind": "hook",
+          "path": "scripts/hooks/antigravity-hook-adapter.sh"
+        },
+        {
+          "kind": "hook",
+          "path": "scripts/hooks/block-agy-salus-egress.sh"
+        },
+        {
+          "kind": "hook",
+          "path": "scripts/hooks/block-antigravity-read-fence.sh"
+        }
+      ]
+    },
+    {
+      "id": "known-gate-commands",
+      "name": "Known gate commands need no click",
+      "gives": "The workers of Himmel run a fixed list of commands without waiting for a click.",
+      "example": "A worker starts the upload check. It runs without a question.",
+      "whenStopped": "It stops nothing.",
+      "whenOff": "A worker waits for a click on a command that is always allowed.",
+      "default": "off",
+      "switch": null,
+      "group": "himmel",
+      "where": [
+        "before-call"
+      ],
+      "stops": false,
+      "audience": "maintainers",
+      "agents": {
+        "claude": "no",
+        "codex": "no",
+        "antigravity": "no",
+        "grok": "no"
+      },
+      "needs": [
+        "jq"
+      ],
+      "messages": [],
+      "members": [
+        "permission-allow-gate-shapes.sh"
+      ],
+      "sources": [
+        {
+          "kind": "hook",
+          "path": "scripts/hooks/permission-allow-gate-shapes.sh"
+        }
+      ]
+    },
+    {
+      "id": "fingerprint",
+      "name": "Fingerprint at the start",
+      "gives": "A check that was changed during a session is noticed.",
+      "example": "Somebody changes a check while an agent works. The change is noticed at the next call.",
+      "whenStopped": "Look at the change. If it is right, start a new session.",
+      "whenOff": "A changed check can stay unnoticed.",
+      "default": "off",
+      "switch": null,
+      "group": "himmel",
+      "where": [
+        "session-start"
+      ],
+      "stops": false,
+      "audience": "maintainers",
+      "agents": {
+        "claude": "no",
+        "codex": "no",
+        "antigravity": "no",
+        "grok": "no"
+      },
+      "needs": [
+        "git"
+      ],
+      "messages": [],
+      "members": [
+        "record-hook-integrity.sh",
+        "record-primary-baseline.sh"
+      ],
+      "sources": [
+        {
+          "kind": "hook",
+          "path": "scripts/hooks/record-hook-integrity.sh"
+        },
+        {
+          "kind": "hook",
+          "path": "scripts/hooks/record-primary-baseline.sh"
+        }
+      ]
+    },
+    {
+      "id": "chief-turn-end",
+      "name": "End of a turn of the chief",
+      "gives": "The agent that leads the others does not stop while work, a question or an answer is open.",
+      "example": "The leading agent wants to end its turn while work is waiting. It is told to go on.",
+      "whenStopped": "It goes on by itself.",
+      "whenOff": "Work can lie still without anybody noticing.",
+      "default": "off",
+      "switch": null,
+      "group": "himmel",
+      "where": [
+        "turn-end"
+      ],
+      "stops": true,
+      "audience": "maintainers",
+      "agents": {
+        "claude": "no",
+        "codex": "no",
+        "antigravity": "no",
+        "grok": "no"
+      },
+      "needs": [
+        "jq"
+      ],
+      "messages": [
+        "stop-chief-idle-guard"
+      ],
+      "members": [
+        "stop-chief-idle-guard.sh",
+        "stop-chief-ask-mirror.sh",
+        "stop-chief-telegram-reply.sh"
+      ],
+      "sources": [
+        {
+          "kind": "hook",
+          "path": "scripts/hooks/stop-chief-idle-guard.sh"
+        },
+        {
+          "kind": "hook",
+          "path": "scripts/hooks/stop-chief-ask-mirror.sh"
+        },
+        {
+          "kind": "hook",
+          "path": "scripts/hooks/stop-chief-telegram-reply.sh"
+        }
+      ]
+    },
+    {
+      "id": "no-leftovers",
+      "name": "No leftovers in the commit",
+      "gives": "Files that a build or a test left behind are not saved.",
+      "example": "A lock file of the wrong tool lies in a folder. The commit is refused.",
+      "whenStopped": "Take the file out of the commit with git restore --staged and its name. It stays on your computer.",
+      "whenOff": "Files that nobody needs pile up in the project.",
+      "default": "off",
+      "switch": null,
+      "group": "himmel",
+      "where": [
+        "commit"
+      ],
+      "stops": true,
+      "audience": "maintainers",
+      "agents": {
+        "claude": "no",
+        "codex": "no",
+        "antigravity": "no",
+        "grok": "no"
+      },
+      "needs": [
+        "git"
+      ],
+      "messages": [
+        "ERROR: artifact-leakage"
+      ],
+      "members": [],
+      "sources": [
+        {
+          "kind": "git-hook",
+          "path": ".pre-commit-config.yaml",
+          "hook": "artifact-leakage"
+        },
+        {
+          "kind": "git-hook",
+          "path": "scripts/hooks/check-artifact-leakage.sh"
+        }
+      ]
+    },
+    {
+      "id": "outside-change-is-seen",
+      "name": "A change from outside is looked at",
+      "gives": "A change from somebody who may not write to the project is merged only after the owner has said yes.",
+      "example": "A stranger opens a pull request. It waits until the owner has approved it.",
+      "whenStopped": "Wait for the approval. A new commit needs a new one.",
+      "whenOff": "A change from outside can be merged without a look at it.",
+      "default": "off",
+      "switch": null,
+      "group": "himmel",
+      "where": [
+        "pull-request"
+      ],
+      "stops": true,
+      "audience": "maintainers",
+      "agents": {
+        "claude": "no",
+        "codex": "no",
+        "antigravity": "no",
+        "grok": "no"
+      },
+      "needs": [],
+      "messages": [
+        "codeowner-review-gate"
+      ],
+      "members": [],
+      "sources": [
+        {
+          "kind": "workflow",
+          "path": ".github/workflows/codeowner-review-gate.yml",
+          "job": "gate"
+        },
+        {
+          "kind": "library",
+          "path": "scripts/ci/codeowner-review-gate.mjs"
+        }
+      ]
+    },
+    {
+      "id": "packages-are-old-enough",
+      "name": "No brand-new or known-bad package",
+      "gives": "A package that came out in the last three days or has a known fault is noticed before the merge.",
+      "example": "A pull request brings a package from yesterday. It waits until the package is three days old.",
+      "whenStopped": "Wait, or take the version before it.",
+      "whenOff": "A package that was taken over can get in before anybody has noticed it.",
+      "limits": "One of the two searches for known faults needs the key of an outside service. On a pull request from a stranger there is no key, so only the public list of faults and the age are checked. That list is asked only for npm packages that are shipped, and of the faults on it only high and critical ones stop the merge. The merge also stops when the list cannot be read. It leaves out Bun projects and packages used only for building.",
+      "default": "off",
+      "switch": null,
+      "group": "himmel",
+      "where": [
+        "pull-request"
+      ],
+      "stops": true,
+      "audience": "maintainers",
+      "agents": {
+        "claude": "no",
+        "codex": "no",
+        "antigravity": "no",
+        "grok": "no"
+      },
+      "needs": [],
+      "messages": [
+        "YOUNG: ",
+        "FAIL — the Socket report does not pass the policy"
+      ],
+      "members": [],
+      "sources": [
+        {
+          "kind": "workflow",
+          "path": ".github/workflows/lockfile-release-age.yml",
+          "job": "lockfile-release-age"
+        },
+        {
+          "kind": "workflow",
+          "path": ".github/workflows/socket-scan.yml",
+          "job": "scan"
+        },
+        {
+          "kind": "workflow",
+          "path": ".github/workflows/pr.yml",
+          "job": "security-scan"
+        },
+        {
+          "kind": "library",
+          "path": "scripts/ci/check-lockfile-release-age.mjs"
+        },
+        {
+          "kind": "library",
+          "path": "scripts/security/socket-scan.sh"
+        }
+      ]
+    },
+    {
+      "id": "no-huge-file",
+      "name": "No huge file, no stray spaces",
+      "gives": "A commit that adds or changes a very large file, or adds stray spaces at the end of lines, is refused.",
+      "example": "A video of 300 MB lies in the folder and is saved by mistake. The commit is refused and names the file.",
+      "whenStopped": "Take the file out of the commit. If it belongs there, raise hygieneMaxKiB. For spaces, clean the lines that are named.",
+      "whenOff": "A huge file stays in the history and makes every copy of the project slow.",
+      "limits": "If your project has its own .pre-commit-config.yaml, only that list runs, so this check has to stand in it.",
+      "default": "off",
+      "switch": {
+        "kind": "config",
+        "key": "packs",
+        "value": "hygiene"
+      },
+      "group": "work",
+      "where": [
+        "commit"
+      ],
+      "stops": true,
+      "audience": "everybody",
+      "agents": {
+        "claude": "if-switched-on",
+        "codex": "if-switched-on",
+        "antigravity": "if-switched-on",
+        "grok": "if-switched-on"
+      },
+      "needs": [
+        "git"
+      ],
+      "messages": [
+        "large staged file",
+        "whitespace problems in staged changes"
+      ],
+      "members": [],
+      "sources": [
+        {
+          "kind": "git-hook",
+          "path": "scripts/precommit-packs/run.sh"
+        }
+      ]
+    }
+  ],
+  "notChecks": {
+    "why": "A hook list starts these too, but they only bring notes, messages or records.",
+    "members": [
+      "afk-denied-to-request.sh",
+      "afk-prompt-to-request.sh",
+      "check-update-available.sh",
+      "chief-compact-reinject.sh",
+      "end-session-wiki.sh",
+      "inject-doc-freshness.sh",
+      "inject-initiative.sh",
+      "inject-where-are-we.sh",
+      "inject-worktree-nudge.sh",
+      "jira-nudge-on-end.sh",
+      "notify-chief-on-prompt.sh",
+      "qmd-staleness-notice.sh",
+      "refresh-where-are-we-on-end.sh",
+      "remarks-hook.sh",
+      "session-run-hook.ts",
+      "telegram-notification.sh",
+      "telegram-session-end.sh"
+    ],
+    "jobs": {
+      "why": "These build and test Himmel itself.",
+      "ids": [
+        "config-ui-e2e.yml:e2e",
+        "controlplane.yml:controlplane-test",
+        "core.yml:plan",
+        "core.yml:race",
+        "core.yml:test",
+        "core.yml:build",
+        "core.yml:release",
+        "pr.yml:lint",
+        "pr.yml:pick",
+        "pr.yml:go",
+        "pr.yml:part",
+        "pr.yml:arch-package",
+        "pr.yml:program",
+        "pr.yml:model-run",
+        "pr.yml:models",
+        "pr.yml:tests",
+        "test-record.yml:record",
+        "test-record.yml:missing"
+      ]
+    }
+  }
+}
