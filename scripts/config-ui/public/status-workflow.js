@@ -425,7 +425,7 @@ function renderDetail(s, data, model, ui, go) {
   if (s.steps.length) actions.append(btn("w21-chip", "Open in Breakdown", () => openBreakdown(go, s.steps.join(","))));
   if (s.id === "review") actions.append(btn("w21-chip", "Open in Live", () => go({ view: "live", step: "" })));
   if (actions.children.length) box.append(actions);
-  if (s.fix) box.append(make("div", "w21-lbl", "A gap here is being repaired."));
+  if (s.fix) box.append(make("div", "w21-lbl", "This step is being repaired."));
   if (s.to) box.append(make("div", "w21-lbl", "Goes back"), make("div", "w21-ilt", `To “${entry(s.to).t}”: ${s.ret}`));
   const wrong = s.at === s.step || s.id === "queue" ? WRONG.filter((w) => w.at === s.step) : [];
   if (wrong.length) box.append(make("div", "w21-lbl", "What can go wrong"), ...wrong.map((w) => make("div", "w21-ilt", `${w.t}: ${w.d}`)));

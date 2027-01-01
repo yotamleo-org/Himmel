@@ -4,7 +4,7 @@
 /**
  * A step. s: one sentence. go: what must be true to go on. out: when it is done. long: how long it takes, measured on 1 January 2027.
  * ins: the rows inside it, top to bottom; n: [id, name, more] side by side; par: at the same time; lane: one below the other beside them.
- * fix: a gap here is being repaired; it goes when the repair is on main. read: a file this was read from, and a text that must still stand in it.
+ * fix: this step is being repaired; it goes when the repair is on main. read: a file this was read from, and a text that must still stand in it.
  */
 export const STEPS = [
   { id: "ready", c: "todo", t: "Ready to start", s: "Nothing blocks the ticket any more. One worker takes it.", go: "one worker takes it",

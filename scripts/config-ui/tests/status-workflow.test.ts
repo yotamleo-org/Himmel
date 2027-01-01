@@ -125,7 +125,7 @@ test("there is no second row of tabs: the seven short steps stand on the chart, 
   expect(detail).toContain("Not there yet: The worker changes the code again.");
   const back = draw({}, { wn: "conflict" }).byClass("w21-spop")[0].textContent;
   expect(back).toContain("To “Build and prove”: back to the worker");
-  expect(back).toContain("A gap here is being repaired.");
+  expect(back).toContain("This step is being repaired.");
 });
 
 test("all 16 states show real numeric live counts including a finding, the full test, a red main, what is handed in and Ready without design tickets", () => {
