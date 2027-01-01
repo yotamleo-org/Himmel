@@ -67,7 +67,7 @@ fi
 # shellcheck disable=SC1091
 . "$HERE/../../lib/gate-repo-resolver.sh" || { echo "cr-disposition: cannot load scripts/lib/gate-repo-resolver.sh" >&2; exit 2; }
 if [ "$VERB" = ruled ]; then GATE_DIR=$PWD; else GATE_DIR=$(gate_repo_dir cr-disposition "" "") || exit 2; fi
-common=$(git -C "$GATE_DIR" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || common=""  # swallow-ok: empty fails closed on the next line
+common=$(git -C "$GATE_DIR" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || common=""
 [ -n "$common" ] || { echo "cr-disposition: not in a git repo, so there is no CR ledger" >&2; exit 2; }
 LEDGER="$common/cr-critic-scores.jsonl"
 GH_ERRF=$(mktemp "${TMPDIR:-/tmp}/cr-disposition-gh.XXXXXX" 2>/dev/null) || GH_ERRF=/dev/null  # swallow-ok: no stderr capture only loses the rate-limit wording

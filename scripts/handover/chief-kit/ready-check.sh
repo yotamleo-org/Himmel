@@ -590,7 +590,7 @@ fi
 
 RESULT=0
 mark_fail() { RESULT=1; }
-PRF_DIR=$(mktemp -d "${TMPDIR:?}/ready-check-files.XXXXXX" 2>/dev/null) || PRF_DIR=""  # swallow-ok: no scratch fails every kept_files call below  # prim-ok: ready-check sources no prim.sh
+PRF_DIR=$(mktemp -d "${TMPDIR:?}/ready-check-files.XXXXXX" 2>/dev/null) || PRF_DIR=""  # prim-ok: ready-check sources no prim.sh
 kept_files() {
     [ -n "$PRF_DIR" ] || return 1
     if [ ! -e "$PRF_DIR/rc" ]; then
@@ -1771,7 +1771,7 @@ else
         local expl="" derived="" unres="" pairs="" bad="" suite_steps rc
         wf_why=""
         main_runs=$("$GH" run list --repo "$nwo" --workflow "$1" --branch "${tp_branch:-main}" --json databaseId,status,conclusion,event --limit 20 2>/dev/null) || { wf_why="cannot read main's runs"; return 1; }
-        main_row=$(printf '%s' "$main_runs" | jq -r '[.[] | select(.status == "completed" and (.event == "schedule" or .event == "push"))][0] | select(.conclusion == "failure" or .conclusion == "timed_out") | "\(.databaseId) \(.event)"' 2>/dev/null)  # swallow-ok: unparsable runs read as empty, which returns 1 on the next line
+        main_row=$(printf '%s' "$main_runs" | jq -r '[.[] | select(.status == "completed" and (.event == "schedule" or .event == "push"))][0] | select(.conclusion == "failure" or .conclusion == "timed_out") | "\(.databaseId) \(.event)"' 2>/dev/null)
         [ -n "$main_row" ] || return 1
         main_id="${main_row%% *}"; main_event="${main_row#* }"
         pr_jobs=$(wf_failed_jobs "$2") && [ -n "$pr_jobs" ] || { wf_why="cannot read the failed jobs of run $2"; return 1; }
@@ -1876,7 +1876,7 @@ LINES
         wf_why=""
         wf_sp_id=""
         [ "$1" = macos-cadence.yml ] || return 1
-        row=$(printf '%s' "$2" | jq -r --arg h "$SHA" '[.[] | select(.headSha == $h and .status == "completed" and (.displayTitle // "" | startswith("macos-cadence suites:")))][0] | select(. != null) | "\(.databaseId) \(.displayTitle)"' 2>/dev/null)  # swallow-ok: unparsable runs read as no suites run, the caller fails closed
+        row=$(printf '%s' "$2" | jq -r --arg h "$SHA" '[.[] | select(.headSha == $h and .status == "completed" and (.displayTitle // "" | startswith("macos-cadence suites:")))][0] | select(. != null) | "\(.databaseId) \(.displayTitle)"' 2>/dev/null)
         [ -n "$row" ] || return 1
         id="${row%% *}"; title="${row#* }"; names="${title#macos-cadence suites:}"
         # shellcheck disable=SC2086  # word-splitting the named paths IS the point (repo paths carry no whitespace)
@@ -1920,7 +1920,7 @@ EOF
         if [ -z "$wf_main_ref" ]; then
             git fetch -q origin '+refs/heads/main:refs/remotes/origin/main' 2>/dev/null || return 1
             wf_main_ref=refs/remotes/origin/main
-            wf_head_mb=$(git merge-base "$wf_main_ref" "$SHA" 2>/dev/null) || wf_head_mb=""  # swallow-ok: an empty merge-base fails the comparison closed below
+            wf_head_mb=$(git merge-base "$wf_main_ref" "$SHA" 2>/dev/null) || wf_head_mb=""
         fi
         [ -n "$wf_head_mb" ] || return 1
         a_mb=$(git merge-base "$wf_main_ref" "$1" 2>/dev/null) || return 1
@@ -2420,7 +2420,7 @@ check_partial_remainder() {
     reader="$anchor/scripts/lib/pr_remainder.py"
     ans=""; rc=0
     if [ -f "$reader" ]; then
-        ans=$(printf '%s' "${cov_body:-}" | python3 -I "$reader" "$key" 2>/dev/null) || rc=$?  # swallow-ok: a non-zero rc or empty answer FAILs item 17 below
+        ans=$(printf '%s' "${cov_body:-}" | python3 -I "$reader" "$key" 2>/dev/null) || rc=$?
     else
         rc=3
     fi
@@ -2614,7 +2614,7 @@ check_conflicts_resolved() {
         return 0
     fi
     rc=0
-    out=$("$_TIMEOUT_BIN" -k 5 20 python3 -I "$det" detect --repo-dir "$PWD" --head "$head" --base-ref refs/remotes/origin/main --pr "$PR" 2>/dev/null </dev/null) || rc=$?  # swallow-ok: a non-zero rc WARNs just below
+    out=$("$_TIMEOUT_BIN" -k 5 20 python3 -I "$det" detect --repo-dir "$PWD" --head "$head" --base-ref refs/remotes/origin/main --pr "$PR" 2>/dev/null </dev/null) || rc=$?
     if [ "$rc" -ne 0 ]; then
         echo "[WARN] 20. conflicts unknown (detector exit $rc)"
         return 0
@@ -2624,7 +2624,7 @@ check_conflicts_resolved() {
         '') echo "[PASS] 20. conflicts resolved: no hand-resolved merge conflict in origin/main..$h7"; return 0 ;;
     esac
     rc=0
-    listed=$(printf '%s' "${cov_body:-}" | "$_TIMEOUT_BIN" -k 5 10 python3 -I -c "$C20_READER" "$det" 2>/dev/null) || rc=$?  # swallow-ok: a non-zero rc WARNs just below
+    listed=$(printf '%s' "${cov_body:-}" | "$_TIMEOUT_BIN" -k 5 10 python3 -I -c "$C20_READER" "$det" 2>/dev/null) || rc=$?
     if [ "$rc" -ne 0 ]; then
         echo "[WARN] 20. conflicts unknown (body reader exit $rc)"
         return 0
@@ -2835,7 +2835,7 @@ check_lane_gate() {
         return 0
     fi
     if [ -e "$dir" ] || [ -L "$dir" ]; then
-        files=$(grep -rlF --include='*.log' -e "branch=$b" -- "$dir" 2>/dev/null) || rc=$?  # swallow-ok: a grep error FAILs just below
+        files=$(grep -rlF --include='*.log' -e "branch=$b" -- "$dir" 2>/dev/null) || rc=$?
         if [ "$rc" -gt 1 ]; then
             echo "[FAIL] 22. lane gate: cannot read the launch records under $dir"
             mark_fail

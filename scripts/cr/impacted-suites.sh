@@ -2676,7 +2676,7 @@ fl_lock_telemetry() {
     fi
     [ ! -L "$path" ] || return 0
     mkdir -p "$(dirname "$path")" 2>/dev/null || return 0
-    host=$(hostname 2>/dev/null) || host=unknown # swallow-ok: the host is a label on a best-effort telemetry line
+    host=$(hostname 2>/dev/null) || host=unknown
     if [ -n "$fl_lock_hold_start" ]; then hold=$((SECONDS - fl_lock_hold_start)); fi
     wait_s="${SUITE_SEM_WAITED:-0}"
     case "$wait_s" in ''|*[!0-9]*) wait_s=0 ;; esac

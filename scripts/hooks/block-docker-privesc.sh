@@ -64,7 +64,6 @@ cat_rc=0
 input=$(cat) || cat_rc=$?
 if [ "$cat_rc" -ne 0 ]; then
     rest=""
-    # swallow-ok: read -d '' returns 1 at EOF
     IFS= read -r -d '' rest || true
     input+=$rest
     parse_rc=0
@@ -416,7 +415,6 @@ deny_priv() {
     exit 2
 }
 
-# swallow-ok: read -d '' on a literal heredoc always returns 1 at EOF
 IFS= read -r -d '' DP_JQ <<'DP_JQ_EOF' || true
 def b: (. // "") | sub("^.*[/\\\\]"; "");
 def w: if .t == "lit" then .v else (.raw // "") end;
@@ -445,7 +443,7 @@ if ! { [ -r "$lib" ] && . "$lib"; } 2>/dev/null; then
     exit 2
 fi
 ast_rc=0
-pos=$(BASH_AST_MAX_S=10 bash_ast_positions "$cmd" 2>/dev/null) || ast_rc=$? # swallow-ok: the rc is read next
+pos=$(BASH_AST_MAX_S=10 bash_ast_positions "$cmd" 2>/dev/null) || ast_rc=$?
 case "$ast_rc" in
     0)
         if verdict=$(printf '%s' "$pos" | jq -r "$DP_JQ" 2>/dev/null); then

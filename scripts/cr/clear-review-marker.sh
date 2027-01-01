@@ -583,7 +583,7 @@ if [ -f "$_rr_head_file" ] && [ ! -L "$_rr_head_file" ]; then
 elif [ "$check_findings" -eq 0 ] && [ -z "$check_sweeps" ] && [ ! -e "$_rr_head_file" ] && [ ! -L "$_rr_head_file" ] && [ -f "$ledger" ] \
     && awk -v h="\"$tip\"" 'index($0, "\"kind\":\"avail\"") && index($0, h) && index($0, "\"status\":\"ok\"") && !index($0, "(carried by clear-cr-marker)") { f = 1; exit } END { exit f }' "$ledger"; then
     _jg_rc=0
-    _jg_hit=$(bash "$SCRIPT_DIR/review-round.sh" judge-go --branch "$branch" --head "$tip" 2>/dev/null) || _jg_rc=$? # swallow-ok: a judge GO not taken leaves every gate at the tip, as without it
+    _jg_hit=$(bash "$SCRIPT_DIR/review-round.sh" judge-go --branch "$branch" --head "$tip" 2>/dev/null) || _jg_rc=$?
     _jg_read=""
     [ "$_jg_rc" -ne 0 ] || _jg_read=$(grep -F "\"branch\":\"$branch\",\"head\":\"$tip\",\"status\":\"ok\",\"source\":\"judge:$_jg_hit\"" "$ledger" | sed -n 's/.*"outside_readings":\["\([0-9a-f]*\)".*/\1/p' | tail -n 1)
     if [ "${#_jg_read}" -eq 40 ]; then

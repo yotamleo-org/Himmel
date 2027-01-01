@@ -390,7 +390,6 @@ deny() {
     exit 2
 }
 
-# swallow-ok: read -d '' on a literal heredoc always returns 1 at EOF
 IFS= read -r -d '' BS_JQ <<'BS_JQ_EOF' || true
 def lit: .t == "lit" and (.g | not);
 def isbus: lit and (.v | split("/") | any(. == "bus"));
@@ -444,7 +443,7 @@ model_verdict() {
         echo legacy; return
     fi
     command -v shfmt >/dev/null 2>&1 || { echo "noshfmt $BASH_AST_SHFMT_INSTALL"; return; }
-    pos=$(bash_ast_positions "$1" 2>/dev/null) || rc=$? # swallow-ok: the rc is read next
+    pos=$(bash_ast_positions "$1" 2>/dev/null) || rc=$?
     [ "$rc" = 5 ] && { echo timeout; return; }
     [ "$rc" = 0 ] || { echo legacy; return; }
     v=$(printf '%s' "$pos" | jq -r "$BS_JQ" 2>/dev/null) || v=legacy # swallow-ok: legacy hands the call to the unchanged word walker

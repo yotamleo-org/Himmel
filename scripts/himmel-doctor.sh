@@ -3028,7 +3028,7 @@ _c84_release_state() {
     local rel="$1" cli json="" rc=0 pk node_bin out
     command -v jq >/dev/null 2>&1 || return 0
     if [ -n "${HIMMEL_DOCTOR_RM_STATE_PROBE:-}" ]; then
-        json="$(bash "$HIMMEL_DOCTOR_RM_STATE_PROBE" "$rel" --json 2>/dev/null)" || rc=$?  # swallow-ok: rc is read below
+        json="$(bash "$HIMMEL_DOCTOR_RM_STATE_PROBE" "$rel" --json 2>/dev/null)" || rc=$?
     else
         load_dotenv --root "$REPO_ROOT" JIRA_PROJECT_KEY >/dev/null 2>&1 || true
         pk="${JIRA_PROJECT_KEY:-}"
@@ -3036,7 +3036,7 @@ _c84_release_state() {
         [ -f "$cli" ] || cli="$STATION_ROOT/scripts/jira/dist/index.js"
         node_bin="$(resolve_node 2>/dev/null)" || return 0
         { [ -n "$pk" ] && [ -f "$cli" ]; } || return 0
-        json="$(JIRA_PROJECT_KEY="$pk" ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 20} "$node_bin" "$cli" release state "$rel" --json 2>/dev/null)" || rc=$?  # swallow-ok: rc is read below
+        json="$(JIRA_PROJECT_KEY="$pk" ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 20} "$node_bin" "$cli" release state "$rel" --json 2>/dev/null)" || rc=$?
     fi
     if [ "$rc" -ne 0 ] && [ "$rc" -ne 3 ]; then
         printf 'UNREADABLE\tjira release state exited %s\n' "$rc"
@@ -3049,7 +3049,7 @@ _c84_release_state() {
 _c84_unplaced() {
     local rel="$1" json="" rc=0 pk node_bin cli sf out
     if [ -n "${HIMMEL_DOCTOR_RM_STATE_PROBE:-}" ]; then
-        json="$(bash "$HIMMEL_DOCTOR_RM_STATE_PROBE" "$rel" --json 2>/dev/null)" || rc=$?  # swallow-ok: a failed read leaves the count unknown, and nothing is warned
+        json="$(bash "$HIMMEL_DOCTOR_RM_STATE_PROBE" "$rel" --json 2>/dev/null)" || rc=$?
     else
         load_dotenv --root "$REPO_ROOT" JIRA_PROJECT_KEY >/dev/null 2>&1 || true
         pk="${JIRA_PROJECT_KEY:-}"
@@ -3057,7 +3057,7 @@ _c84_unplaced() {
         [ -f "$cli" ] || cli="$STATION_ROOT/scripts/jira/dist/index.js"
         node_bin="$(resolve_node 2>/dev/null)" || return 0
         { [ -n "$pk" ] && [ -f "$cli" ]; } || return 0
-        json="$(JIRA_PROJECT_KEY="$pk" ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 20} "$node_bin" "$cli" release state "$rel" --json 2>/dev/null)" || rc=$?  # swallow-ok: a failed read leaves the count unknown, and nothing is warned
+        json="$(JIRA_PROJECT_KEY="$pk" ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 20} "$node_bin" "$cli" release state "$rel" --json 2>/dev/null)" || rc=$?
     fi
     { [ "$rc" -eq 0 ] || [ "$rc" -eq 3 ]; } && [ -n "$json" ] || return 0
     sf="$(mktemp "${TMPDIR:-/tmp}/doctor-unplaced.XXXXXX" 2>/dev/null)" || return 0  # swallow-ok: no file leaves the count unknown
@@ -3853,7 +3853,7 @@ check_c96_jira_test_project() {
             return 0
         fi
         node_bin="$(resolve_node 2>/dev/null)" || { emit INFO C96-jira-test-project "node not found -- the Jira test project was not checked"; return 0; }
-        json="$(${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 20} "$node_bin" "$cli" live-test --json 2>/dev/null)" || rc=$?  # swallow-ok: rc is read below
+        json="$(${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 20} "$node_bin" "$cli" live-test --json 2>/dev/null)" || rc=$?
     fi
     tp="$(jq -r 'if type == "object" and has("test_project") then (.test_project // "") else error end' <<< "$json" 2>/dev/null)" || json=""
     if [ "$rc" -ne 0 ] || [ -z "$json" ]; then
@@ -5889,7 +5889,7 @@ check_c118_sudo_chat() {
 _c119_no_spec() {
     local out="" rc=0 pk cli node_bin mirror k
     if [ -n "${HIMMEL_DOCTOR_SPEC_CHECK_PROBE:-}" ]; then
-        out="$(bash "$HIMMEL_DOCTOR_SPEC_CHECK_PROBE" "$@" 2>/dev/null)" || rc=$?  # swallow-ok: a failed read prints UNREAD below, never a clean answer
+        out="$(bash "$HIMMEL_DOCTOR_SPEC_CHECK_PROBE" "$@" 2>/dev/null)" || rc=$?
     else
         load_dotenv --root "$REPO_ROOT" JIRA_PROJECT_KEY >/dev/null 2>&1 || true
         pk="${JIRA_PROJECT_KEY:-}"
@@ -5898,7 +5898,7 @@ _c119_no_spec() {
         node_bin="$(resolve_node 2>/dev/null)" || { echo "UNREAD node was not found"; return 1; }
         { [ -n "$pk" ] && [ -f "$cli" ]; } || { echo "UNREAD needs JIRA_PROJECT_KEY and the built jira CLI"; return 1; }
         mirror="$(. "$SELF_DIR/lib/jira-project.sh" 2>/dev/null && jira_mirror_dir 2>/dev/null)" || mirror=""  # swallow-ok: no mirror path leaves the CLI's own default
-        out="$(JIRA_PROJECT_KEY="$pk" ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 30} "$node_bin" "$cli" release spec-check ${mirror:+--mirror "$mirror"} "$@" 2>/dev/null)" || rc=$?  # swallow-ok: a failed read prints UNREAD below, never a clean answer
+        out="$(JIRA_PROJECT_KEY="$pk" ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 30} "$node_bin" "$cli" release spec-check ${mirror:+--mirror "$mirror"} "$@" 2>/dev/null)" || rc=$?
     fi
     if [ "$rc" -ne 0 ] && [ "$rc" -ne 1 ]; then echo "UNREAD spec-check exited $rc"; return 1; fi
     for k in "$@"; do

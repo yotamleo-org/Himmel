@@ -92,7 +92,7 @@ uk() { CLASS=UNKNOWN; REASON="$1"; return 1; }
 
 scratch_fetch() {
     local url def alt pr="$1"
-    url=$(ag config --local remote.origin.url 2>/dev/null) || url=""  # swallow-ok: no origin url fails the later nwo check
+    url=$(ag config --local remote.origin.url 2>/dev/null) || url=""
     [ -n "$url" ] || return 1
     def=$(ag symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null) || def=""  # swallow-ok: no origin HEAD falls back to main
     def="${def#origin/}"
@@ -1338,7 +1338,7 @@ cmd_replay() {
     caller_refused && { echo "current-base-interaction: replay executes suites and is chief-only" >&2; exit 3; }
     REPLAY_PROVED=0 REPLAY_CAP=40 INTERACTION_REPLAY=1
     scratch_init || { echo "current-base-interaction: no scratch" >&2; exit 2; }
-    url=$(ag config --local remote.origin.url 2>/dev/null) || url=""  # swallow-ok: no origin url stops the replay below
+    url=$(ag config --local remote.origin.url 2>/dev/null) || url=""
     [ -n "$url" ] || { echo "current-base-interaction: no origin url" >&2; exit 2; }
     def=$(ag symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null) || def=""  # swallow-ok: no origin HEAD falls back to main
     def="${def#origin/}"; [ -n "$def" ] || def=main

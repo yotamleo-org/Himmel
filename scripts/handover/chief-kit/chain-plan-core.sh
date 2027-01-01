@@ -92,9 +92,9 @@ pred_check() {
   local pr="$1" out live state title keys k s lines pairs="" all=() skips at
   refuse() { printf '%s' "$pairs"; echo "REFUSE $1"; exit 1; }
   out="$("$GH_READ_BIN" pr view "$pr" --json headRefOid,state,title 2>/dev/null)" || out=""  # swallow-ok: an unread PR is empty, which REFUSEs below
-  live="$(jq -r '.headRefOid // ""' <<< "$out" 2>/dev/null)" || live=""  # swallow-ok: an unparsable read is empty, which REFUSEs below
+  live="$(jq -r '.headRefOid // ""' <<< "$out" 2>/dev/null)" || live=""
   state="$(jq -r '.state // ""' <<< "$out" 2>/dev/null)" || state=""  # swallow-ok: an unparsable read is empty, which REFUSEs below
-  title="$(jq -r '.title | strings' <<< "$out" 2>/dev/null)" || title=""  # swallow-ok: an unparsable read is empty, which REFUSEs below
+  title="$(jq -r '.title | strings' <<< "$out" 2>/dev/null)" || title=""
   [ -n "$live" ] || refuse "cannot read PR $pr's head: unknown."
   [ "$state" = OPEN ] || refuse "PR $pr is not open: nothing to GO."
   [ -n "$title" ] || refuse "cannot read PR $pr's title: its ticket keys are unknown."
@@ -122,7 +122,7 @@ pred_check() {
 go_check() {
   local pr="$1" graph="$2" jl gen now age row head key live peers m out hash
   refuse() { echo "REFUSE $1"; exit 1; }
-  jl="$(jq -r '.jira_links // "unknown"' "$graph" 2>/dev/null)" || usage  # swallow-ok: an unreadable graph is a usage error
+  jl="$(jq -r '.jira_links // "unknown"' "$graph" 2>/dev/null)" || usage
   [ "$jl" = ok ] || refuse "the graph's jira_links is $jl: an unread Jira Blocks link may hold PR $pr. Rebuild the graph."
   jq -e '(.nodes | type == "array") and (.edges | type == "array")
          and all(.edges[]; type == "object" and (.kind | IN("H1", "H2", "S1", "S2", "independent"))
@@ -140,7 +140,7 @@ go_check() {
   [ -n "$row" ] || refuse "the graph lists no node #$pr."
   IFS=$'\t' read -r head key <<< "$row"
   out="$("$GH_READ_BIN" pr view "$pr" --json headRefOid,state 2>/dev/null)" || out=""  # swallow-ok: an unread head is empty, which REFUSEs below
-  live="$(jq -r '.headRefOid // ""' <<< "$out" 2>/dev/null)" || live=""  # swallow-ok: an unparsable head is empty, which REFUSEs on the next line
+  live="$(jq -r '.headRefOid // ""' <<< "$out" 2>/dev/null)" || live=""
   [ -n "$live" ] || refuse "cannot read PR $pr's live head: unknown."
   [ "$(jq -r '.state // ""' <<< "$out" 2>/dev/null)" = OPEN ] || refuse "PR $pr is not open: nothing to GO."  # swallow-ok: an unparsable state is not OPEN, which REFUSEs
   [ "$live" = "$head" ] || refuse "the graph has PR $pr at $head, but its head is now $live: rebuild the graph."

@@ -72,7 +72,6 @@ done < "$list"
 
 runners="sudo|doas|su|runuser|pkexec|script|xargs|parallel|watch|timeout|nice|stdbuf|setsid|ionice|chrt|taskset|flock|ssh|unshare|nsenter|chroot|busybox|time|strace|ltrace|firejail|bwrap|systemd-run"
 
-# swallow-ok: read -d '' on a literal heredoc always returns 1 at EOF
 IFS= read -r -d '' VERDICT_JQ <<'VERDICT_JQ_EOF' || true
 def base: (. // "") | sub("^.*/"; "");
 def listed: IN($L[]);
@@ -124,7 +123,7 @@ lib_ast="$HERE/../lib/bash-ast.sh"
 # shellcheck source=../lib/bash-ast.sh
 if { [ -r "$lib_ast" ] && . "$lib_ast"; } 2>/dev/null; then
     ast_rc=0
-    pos=$(BASH_AST_MAX_S=5 bash_ast_positions "$cmd" 2>/dev/null) || ast_rc=$? # swallow-ok: the rc is read next
+    pos=$(BASH_AST_MAX_S=5 bash_ast_positions "$cmd" 2>/dev/null) || ast_rc=$?
     if [ "$ast_rc" = 0 ]; then
         # swallow-ok: a failed verdict falls back to the regex reader, never to a denial
         verdict=$(printf '%s' "$pos" | jq -r --argjson L "[$names_json]" --arg R "$runners" "$VERDICT_JQ" 2>/dev/null) || verdict=""

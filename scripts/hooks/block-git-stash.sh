@@ -124,7 +124,6 @@ DENY
     exit 2
 }
 
-# swallow-ok: read -d '' on a literal heredoc always returns 1 at EOF
 IFS= read -r -d '' GS_JQ <<'GS_JQ_EOF' || true
 def lcs: (. // "") | ascii_downcase;
 def base: lcs | sub("^.*[/\\\\]"; "") | sub("\\.exe$"; "");
@@ -183,7 +182,7 @@ if ! { [ -r "$lib" ] && . "$lib"; } 2>/dev/null; then
     exit 2
 fi
 ast_rc=0
-pos=$(bash_ast_positions "$cmd" 2>/dev/null) || ast_rc=$? # swallow-ok: the rc is read next
+pos=$(bash_ast_positions "$cmd" 2>/dev/null) || ast_rc=$?
 case "$ast_rc" in
     0)
         if verdict=$(printf '%s' "$pos" | jq -r "$GS_JQ" 2>/dev/null); then

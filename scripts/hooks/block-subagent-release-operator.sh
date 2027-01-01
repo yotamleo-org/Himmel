@@ -44,7 +44,7 @@ command -v jq >/dev/null 2>&1 \
     || deny "block-subagent-release-operator: cannot read the hook input without jq; every Bash call is denied until jq is on PATH. $BYPASS"
 
 input=""
-IFS= read -r -d '' input 2>/dev/null || true # swallow-ok: read -d '' returns 1 at EOF on every input; empty input is the parse deny below
+IFS= read -r -d '' input 2>/dev/null || true
 verdict=$(jq -r '
 def ctl: "\\x00-\\x08\\x0a-\\x1f\\x7f";
 def piecere:

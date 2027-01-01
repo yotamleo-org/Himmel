@@ -21,7 +21,7 @@ set -uo pipefail
 
 HOOKS="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 GUARD="$HOOKS/block-write-into-main-checkout.sh"
-BEGIN_MARK="IFS= read -r -d '' _BWIMC_AST_PROG <<'BWIMC_AST_EOF' || true # swallow-ok: read -d '' returns 1 at the heredoc's end"
+BEGIN_MARK="IFS= read -r -d '' _BWIMC_AST_PROG <<'BWIMC_AST_EOF' || true"
 END_MARK='BWIMC_AST_EOF'
 
 _block() {

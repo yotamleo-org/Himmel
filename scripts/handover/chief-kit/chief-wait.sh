@@ -2480,7 +2480,7 @@ askdrift_wake() {
     local out rc=0 ids
     [ -n "$console_doc" ] && [ -r "$console_doc" ] || return 1
     [ -e "${console_doc%/*}/owed.jsonl" ] || return 1
-    out="$(timeout -k 2 "${CHIEF_WAIT_ASKDRIFT_TIMEOUT:-20}" bash "$HERE/waiting-ask-drift.sh" --doc "$console_doc" </dev/null 2>/dev/null 9>&-)" || rc=$?  # gnu-ok: Linux-only kit; swallow-ok: the rc is kept and read below
+    out="$(timeout -k 2 "${CHIEF_WAIT_ASKDRIFT_TIMEOUT:-20}" bash "$HERE/waiting-ask-drift.sh" --doc "$console_doc" </dev/null 2>/dev/null 9>&-)" || rc=$?  # gnu-ok: Linux-only kit
     if [ "$rc" -eq 0 ]; then rm -f "$askdrift_file"; return 1; fi
     [ "$rc" -eq 1 ] || return 1
     ids="$(printf '%s\n' "$out" | awk -F'\t' 'NF >= 2 && !seen[$2]++ { print $2 }')"
@@ -2502,9 +2502,9 @@ rmlease_wake() {
     anchor="$(cd "$REPO" && . "$REPO/scripts/lib/git-clean.sh" && git_env_scrub && git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || anchor=""  # swallow-ok: no anchor leaves the CLI unavailable, which reads as an unreadable state
     cli="${anchor%/.git}/scripts/jira/dist/index.js"
     if [ -n "${CHIEF_WAIT_RMLEASE:-}" ]; then
-        out="$(timeout -k 2 "${CHIEF_WAIT_RMLEASE_TIMEOUT:-30}" bash "$CHIEF_WAIT_RMLEASE" "$rel" --json </dev/null 2>/dev/null 9>&-)" || rc=$?  # gnu-ok: Linux-only kit; swallow-ok: the rc is kept and read below
+        out="$(timeout -k 2 "${CHIEF_WAIT_RMLEASE_TIMEOUT:-30}" bash "$CHIEF_WAIT_RMLEASE" "$rel" --json </dev/null 2>/dev/null 9>&-)" || rc=$?  # gnu-ok: Linux-only kit
     elif [ -n "$anchor" ] && [ -f "$cli" ]; then
-        out="$(JIRA_PROJECT_KEY="$pk" timeout -k 2 "${CHIEF_WAIT_RMLEASE_TIMEOUT:-30}" node "$cli" release state "$rel" --json </dev/null 2>/dev/null 9>&-)" || rc=$?  # gnu-ok: Linux-only kit; swallow-ok: the rc is kept and read below
+        out="$(JIRA_PROJECT_KEY="$pk" timeout -k 2 "${CHIEF_WAIT_RMLEASE_TIMEOUT:-30}" node "$cli" release state "$rel" --json </dev/null 2>/dev/null 9>&-)" || rc=$?  # gnu-ok: Linux-only kit
     else
         return 1
     fi
@@ -2599,7 +2599,7 @@ orphan_wake() {
     [ -n "$console_doc" ] && [ -f "$console_doc" ] && [ -r "$orphan_cmd" ] || return 1
     if [ -e "$orphan_at_file" ] && [ -n "$(find "$orphan_at_file" -mmin "-${CHIEF_WAIT_ORPHAN_SAMPLE_MIN:-5}" 2>/dev/null)" ]; then return 1; fi  # swallow-ok: an unreadable marker reads as stale, so the check runs
     : > "$orphan_at_file" 2>/dev/null
-    out="$(timeout -k 2 "${CHIEF_WAIT_ORPHAN_TIMEOUT:-60}" bash "$orphan_cmd" --doc "$console_doc" </dev/null 2>/dev/null 9>&-)" || rc=$?  # gnu-ok: Linux-only kit; swallow-ok: the rc is kept and only 0 or 1 acts, any other rc is no wake and no all-clear
+    out="$(timeout -k 2 "${CHIEF_WAIT_ORPHAN_TIMEOUT:-60}" bash "$orphan_cmd" --doc "$console_doc" </dev/null 2>/dev/null 9>&-)" || rc=$?  # gnu-ok: Linux-only kit
     case "$rc" in
         0) rm -f "$orphan_file"; return 1 ;;
         1) ;;
@@ -3638,7 +3638,7 @@ size_file="$inbox.wait.size"
 size_wake() {
     local out seen total rc=0
     seen="$(cat "$size_file" 2>/dev/null)"; case "$seen" in ''|*[!0-9]*) seen=0 ;; esac  # swallow-ok: an unreadable marker reads as 0 and re-baselines below
-    out="$(bash "${CHIEF_WAIT_SIZE:-$HERE/size-override.sh}" pending --since "$seen" </dev/null 2>/dev/null 9>&-)" || rc=$?  # swallow-ok: rc 1 is "nothing new"; the total decides
+    out="$(bash "${CHIEF_WAIT_SIZE:-$HERE/size-override.sh}" pending --since "$seen" </dev/null 2>/dev/null 9>&-)" || rc=$?
     total="$(printf '%s\n' "$out" | sed -n '1s/^total=\([0-9][0-9]*\)$/\1/p')"
     [ -n "$total" ] || return 1
     if [ ! -f "$size_file" ]; then printf '%s\n' "$total" > "$size_file"; return 1; fi

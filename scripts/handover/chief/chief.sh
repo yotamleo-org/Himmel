@@ -1498,7 +1498,7 @@ owed_section() {
 untracked_section() {
     local manifest="${1%.md}.fleet.json" scan="${CHIEF_ORPHAN_SCAN:-$kit/orphan-scan.sh}" out lines rc=0
     [ -f "$manifest" ] && [ -f "$scan" ] || return 0
-    out="$(timeout -k 2 "${CHIEF_ORPHAN_SCAN_TIMEOUT:-60}" bash "$scan" --fleet "$manifest" --self "$2" --repo "${project_dir:-$repo}" </dev/null 2>/dev/null)" || rc=$?  # swallow-ok: the rc is kept and a nonzero one is written into the section; gnu-ok: Linux-only kit
+    out="$(timeout -k 2 "${CHIEF_ORPHAN_SCAN_TIMEOUT:-60}" bash "$scan" --fleet "$manifest" --self "$2" --repo "${project_dir:-$repo}" </dev/null 2>/dev/null)" || rc=$?
     lines="$(printf '%s\n' "$out" | grep '^# orphan ')" || lines=""
     [ -n "$lines" ] || [ "$rc" -eq 0 ] || { printf '## Untracked sessions and PRs\n\nThe orphan scan did not complete (exit %s) and found nothing: run orphan-scan.sh --fleet %s yourself.\n' "$rc" "$manifest"; return 0; }
     [ -n "$lines" ] || return 0
@@ -2322,9 +2322,9 @@ EOF_PRS
         [ "$npr" -le "$cap" ] || printf -- '- +%s more open PRs with no live worker: list them with gh pr list\n' "$((npr - cap))"
         resume_rc=0
         if [ -n "${CHIEF_MUST_RESUME_ROWS:-}" ]; then
-            rows="$(bash "$CHIEF_MUST_RESUME_ROWS" 2>/dev/null)" || resume_rc=$?  # swallow-ok: the failure becomes a Must disposition row below
+            rows="$(bash "$CHIEF_MUST_RESUME_ROWS" 2>/dev/null)" || resume_rc=$?
         else
-            rows="$(timeout -k 2 90 bash "$kit/next-dispatchable.sh" --resume-only ${rmanifest:+--workers-from "$rmanifest"} 2>/dev/null)" || resume_rc=$?  # swallow-ok: the failure becomes a Must disposition row below
+            rows="$(timeout -k 2 90 bash "$kit/next-dispatchable.sh" --resume-only ${rmanifest:+--workers-from "$rmanifest"} 2>/dev/null)" || resume_rc=$?
         fi
         if [ "$resume_rc" -ne 0 ]; then
             printf -- '- RESUME rows unavailable: next-dispatchable.sh --resume-only exited %s (124 is a timeout), so the In Progress tickets with no worker are not listed; re-run: bash %s --resume-only --workers-from %s\n' "$resume_rc" "$kit/next-dispatchable.sh" "$smanifest"

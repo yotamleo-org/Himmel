@@ -60,7 +60,7 @@ fi
 # shellcheck source=scripts/lib/git-clean.sh
 # shellcheck disable=SC1091
 . "$ANCHOR/scripts/lib/git-clean.sh" 2>/dev/null && git_env_scrub
-common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || common=""  # swallow-ok: empty fails closed on the next line
+common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || common=""
 [ -n "$common" ] || { echo "dependabot-go: not in a git repo, so there is no CR ledger" >&2; exit 2; }
 
 sweep_one() {
@@ -200,7 +200,7 @@ EOF
     exit 0
 fi
 
-pr_json=$("$GH" pr view "$PR" --json author,headRefName,headRefOid,state,changedFiles 2>/dev/null) || refuse "cannot read PR #$PR"  # swallow-ok: rc is checked, an unreadable PR refuses
+pr_json=$("$GH" pr view "$PR" --json author,headRefName,headRefOid,state,changedFiles 2>/dev/null) || refuse "cannot read PR #$PR"
 author=$(printf '%s' "$pr_json" | jq -r '.author.login // empty' 2>/dev/null) || author=""  # swallow-ok: empty fails the author check
 [ "$author" = app/dependabot ] || refuse "PR #$PR is authored by '${author:-unknown}', not app/dependabot - a human PR goes through the review panel"
 [ "$(printf '%s' "$pr_json" | jq -r '.state // empty' 2>/dev/null)" = OPEN ] || refuse "PR #$PR is not open"  # swallow-ok: an unreadable state fails the equality
@@ -210,10 +210,10 @@ case "$BRANCH" in
     ''|*[\"\\]*|*[[:cntrl:]]*) refuse "the head branch '$BRANCH' cannot be written into a ledger row" ;;
 esac
 want=$(printf '%s' "$pr_json" | jq -r '.changedFiles // empty' 2>/dev/null) || want=""  # swallow-ok: empty fails the count check
-nwo=$("$GH" repo view --json nameWithOwner -q .nameWithOwner 2>/dev/null) || nwo=""  # swallow-ok: empty fails closed on the next line
+nwo=$("$GH" repo view --json nameWithOwner -q .nameWithOwner 2>/dev/null) || nwo=""
 [ -n "$nwo" ] || refuse "cannot resolve the repository"
-files=$("$GH" api --paginate "repos/$nwo/pulls/$PR/files" --jq '.[].filename' 2>/dev/null) || refuse "cannot read PR #$PR's files"  # swallow-ok: rc is checked, an unreadable list refuses
-prev=$("$GH" api --paginate "repos/$nwo/pulls/$PR/files" --jq '.[].previous_filename // empty' 2>/dev/null) || refuse "cannot read PR #$PR's renamed paths"  # swallow-ok: rc is checked, an unreadable list refuses
+files=$("$GH" api --paginate "repos/$nwo/pulls/$PR/files" --jq '.[].filename' 2>/dev/null) || refuse "cannot read PR #$PR's files"
+prev=$("$GH" api --paginate "repos/$nwo/pulls/$PR/files" --jq '.[].previous_filename // empty' 2>/dev/null) || refuse "cannot read PR #$PR's renamed paths"
 [ -n "$files" ] || refuse "PR #$PR lists no changed files"
 case "$want" in ''|*[!0-9]*) refuse "PR #$PR reports no changedFiles count" ;; esac
 [ "$(printf '%s\n' "$files" | sort -u | wc -l | tr -d ' ')" -ge "$want" ] || refuse "the file list is shorter than the $want changed files (truncated)"
@@ -229,7 +229,7 @@ ROOT=""
 # shellcheck source=scripts/lib/handover-path.sh
 # shellcheck disable=SC1091
 if . "$ANCHOR/scripts/lib/handover-path.sh" 2>/dev/null; then
-    ROOT=$(go_resolve_root "$ANCHOR" 2>/dev/null) || ROOT=""  # swallow-ok: empty ROOT fails closed on the next line
+    ROOT=$(go_resolve_root "$ANCHOR" 2>/dev/null) || ROOT=""
 fi
 [ -n "$ROOT" ] || refuse "cannot resolve the handover root to read judge $QID's verdict"
 why=$(go_trust_verdict "$ROOT" "$QID" "$SHA" "$ANCHOR" "$PR") || refuse "judge $QID has no signed GO for this head: $why"

@@ -149,7 +149,7 @@ if [ -z "$gh_cmd" ]; then
     [ -f "$gh_cmd" ] || gh_cmd=gh
 fi
 
-read -r -d '' PY <<'PYEOF' || true  # swallow-ok: read -d '' exits 1 at the end of the heredoc
+read -r -d '' PY <<'PYEOF' || true
 import datetime, glob, json, os, re, subprocess, sys
 
 IN_WORK = ('In Progress', 'In Review', 'IN CI')

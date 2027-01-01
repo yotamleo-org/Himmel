@@ -801,7 +801,7 @@ if [ -n "$PR" ] && [ -z "$DNOOP" ]; then
         CEILINGS_BLOCK="CEILINGS: not read (no scripts/ledger/ceiling-lookup.sh at $ANCHOR)"
     else
         lk_rc=0
-        CEILINGS_BLOCK=$(in_reviewed bash "$ANCHOR/scripts/ledger/ceiling-lookup.sh" --ids ${VREPO:+--repo "$VREPO"} --range "origin/main...$HEAD" </dev/null 2>/dev/null) || lk_rc=$?  # swallow-ok: a failed lookup is recorded as not read with its rc below
+        CEILINGS_BLOCK=$(in_reviewed bash "$ANCHOR/scripts/ledger/ceiling-lookup.sh" --ids ${VREPO:+--repo "$VREPO"} --range "origin/main...$HEAD" </dev/null 2>/dev/null) || lk_rc=$?
         case "$CEILINGS_BLOCK" in
             CEILINGS:*) ;;
             *) CEILINGS_BLOCK="CEILINGS: not read (ceiling-lookup.sh failed, rc=$lk_rc)" ;;

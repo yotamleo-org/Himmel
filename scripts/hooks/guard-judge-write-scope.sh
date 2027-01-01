@@ -49,7 +49,7 @@ if command -v cat >/dev/null 2>&1; then
     input=$(cat) || deny "the hook payload could not be read"
 else
     input=""
-    IFS= read -r -d '' input || true  # swallow-ok: read returns 1 at end of input with no NUL; input holds every byte read
+    IFS= read -r -d '' input || true
 fi
 
 raw_names_judge() {
@@ -122,7 +122,7 @@ closure_scope() {
     key=${BASH_REMATCH[1]}
     case "${dir##*/}" in designs|design|plans) ;; *) deny "$path is not in a specs designs/, design/ or plans/ folder" ;; esac
     specs=${dir%/*}
-    real=$(cd -P "$dir" 2>/dev/null && pwd -P) || deny "$dir cannot be resolved"  # swallow-ok: an unresolved dir is denied on this line
+    real=$(cd -P "$dir" 2>/dev/null && pwd -P) || deny "$dir cannot be resolved"
     [ "$real" = "$dir" ] || deny "$dir resolves to $real; a scope record lists canonical paths only"
     record="$specs/ledgers/spec-rounds/$key/closure-scope.json"
     if [ -L "$record" ] || [ ! -f "$record" ]; then

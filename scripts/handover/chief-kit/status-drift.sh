@@ -769,7 +769,6 @@ mirror_read() {
     local row
     TS_J_STATUS="" TS_J_TYPE=""
     [ -r "$MIRROR_DIR/$1.md" ] || return 1
-    # swallow-ok: an unreadable or unparsable file is rc 1 below and the caller reads the ticket live
     row=$(awk -F'"' '/^---$/ { if (++n == 2) exit; next } n == 1 && /^type: "/ { t = $2 } n == 1 && /^status: "/ { s = $2 } END { if (s != "" && t != "") print t "\t" s }' "$MIRROR_DIR/$1.md" 2>/dev/null)
     [ -n "$row" ] || return 1
     TS_J_TYPE=${row%%$'\t'*}

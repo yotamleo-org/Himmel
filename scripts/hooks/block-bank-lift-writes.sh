@@ -867,7 +867,6 @@ if [[ "$CMD" =~ (^|[^A-Za-z0-9_.-])(cd|pushd|popd)([^A-Za-z0-9_.-]|$) ]]; then
 fi
 analyse "$CMD" 0
 
-# swallow-ok: read -d '' on a literal heredoc always returns 1 at EOF
 IFS= read -r -d '' BL_JQ <<'BL_JQ_EOF' || true
 def thru: length == 1 and (.[0] | .prog == "tee"
   or (.prog == "cat" and all(.argv[1:][]; .t == "lit" and (.v | startswith("-")))));
@@ -887,7 +886,7 @@ if [[ $CMD == *'|'* ]] && [[ "$CMD" =~ (^|[^A-Za-z0-9_.-])(bash|sh|zsh|dash|ksh|
         deny "the command model (scripts/lib/bash-ast.sh) is missing, so this command that pipes into a shell cannot be read (fail-closed)"
     fi
     bl_rc=0
-    bl_pos=$(bash_ast_positions "$CMD" 2>/dev/null) || bl_rc=$? # swallow-ok: the rc is read next and every nonzero denies
+    bl_pos=$(bash_ast_positions "$CMD" 2>/dev/null) || bl_rc=$?
     case "$bl_rc" in
         0) ;;
         2) deny "shfmt or jq is not on PATH, so this command that pipes into a shell cannot be read (fail-closed). $BASH_AST_SHFMT_INSTALL" ;;

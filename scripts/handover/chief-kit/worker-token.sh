@@ -94,7 +94,7 @@ fi
 legacy_key() {
     local root
     root="$(handover_root)" || die 6 "cannot resolve the handover root"
-    root="$(cd "$root" 2>/dev/null && pwd -P)" || die 6 "cannot enter the handover root"  # swallow-ok: a failed cd exits 6 with its own line
+    root="$(cd "$root" 2>/dev/null && pwd -P)" || die 6 "cannot enter the handover root"
     case "$bucket" in
         "$root") printf '.' ;;
         "$root"/*) printf '%s' "${bucket#"$root"/}" ;;

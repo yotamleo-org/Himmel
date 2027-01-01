@@ -59,8 +59,8 @@ if [ -z "$reg" ]; then
     # shellcheck source=../../lib/load-dotenv.sh
     . "$HERE/../../lib/load-dotenv.sh"
     load_dotenv --root "$(_load_dotenv_primary_for "$HERE/../../.." 2>/dev/null)" HANDOVER_DIR USER_SLUG 2>/dev/null || true # swallow-ok: an unreadable .env leaves the resolver's own fallback; a registry that is not there is refused below
-    root="$(handover_root 2>/dev/null)" || refuse "no handover root resolves: pass --registry"  # swallow-ok: no default registry path refuses, naming --registry
-    slug="$(cd "$HERE/../../.." && user_slug 2>/dev/null)" || refuse "no user slug resolves: pass --registry"  # swallow-ok: no default registry path refuses, naming --registry
+    root="$(handover_root 2>/dev/null)" || refuse "no handover root resolves: pass --registry"
+    slug="$(cd "$HERE/../../.." && user_slug 2>/dev/null)" || refuse "no user slug resolves: pass --registry"
     reg="$root/$slug/himmel/chains.json"
 fi
 # shellcheck source=../../lib/jira-project.sh

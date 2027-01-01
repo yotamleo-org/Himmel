@@ -884,7 +884,6 @@ $normalised
 EOF
 [ -z "$offender" ] && [ -n "$logical" ] && scan_line "$logical"
 
-# swallow-ok: read -d '' on a literal heredoc always returns 1 at EOF
 IFS= read -r -d '' TP_JQ <<'TP_JQ_EOF' || true
 def words: [.argv[] | .raw] | join(" ");
 def gate($re): ((.argv[0].v? // "") | test($re))
@@ -904,7 +903,7 @@ if [ -z "$offender" ] && [ "${GUARD_UNWRAP_DEPTH:-0}" = 0 ] && [ -z "$_tp_varian
     # shellcheck source=../lib/bash-ast.sh
     if { [ -r "$_tp_lib" ] && . "$_tp_lib"; } 2>/dev/null; then
         _tp_rc=0
-        _tp_pos=$(bash_ast_positions "$cmd" 2>/dev/null) || _tp_rc=$? # swallow-ok: the rc is read next
+        _tp_pos=$(bash_ast_positions "$cmd" 2>/dev/null) || _tp_rc=$?
         if [ "$_tp_rc" = 5 ]; then
             echo "block-tail-pipe-on-gates: the command model timed out, so this command that names a gate and tail/head cannot be read; refusing. Split the command." >&2
             exit 2

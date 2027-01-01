@@ -43,7 +43,7 @@ command -v jq >/dev/null 2>&1 || exit 0
 export LC_ALL=C
 
 input=""
-IFS= read -r -d '' input 2>/dev/null || true  # swallow-ok: read -d '' returns 1 at EOF on every input; empty input is allowed below
+IFS= read -r -d '' input 2>/dev/null || true
 [ -n "$input" ] || exit 0
 if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "block-station-load-test.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 fields=$(jq -r '(.tool_name // "") + "\n" + (.cwd // "") + "\n" + (.tool_input.command // "")' <<<"$input" 2>/dev/null) || exit 0  # swallow-ok: a workflow guard allows a call it cannot parse

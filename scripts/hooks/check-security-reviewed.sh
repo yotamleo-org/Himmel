@@ -134,7 +134,7 @@ if grep -qiE '^[[:space:]]*\[skip security-review\]' <<<"$commit_msgs"; then
 fi
 
 att_rc=0
-att_out=$(bash "$SCRIPT_DIR/../lib/attest-trailers.sh" range "$diff_base" HEAD --only security 2>/dev/null) || att_rc=$?  # swallow-ok: the helper exit code is mapped just below, rc 1 is a missing trailer and any other rc refuses the push
+att_out=$(bash "$SCRIPT_DIR/../lib/attest-trailers.sh" range "$diff_base" HEAD --only security 2>/dev/null) || att_rc=$?
 case "$att_rc" in
     0)
         line=$(printf '%s\n' "$att_out" | sed -n 's/^ATTEST security needed found: //p' | head -n 1)

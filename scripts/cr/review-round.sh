@@ -2311,7 +2311,7 @@ if [ "$verb" = "judge-go" ]; then
         fi
         cf_repo="$(printf '%s' "$cf_url" | sed -nE 's#^https?://[^/]+/([^/]+/[^/]+)/pull/.*$#\1#p' | LC_ALL=C tr '[:upper:]' '[:lower:]')"
         if [ -z "$cf_repo" ]; then
-            cf_repo="$(git remote get-url origin 2>/dev/null | sed -E 's#^(https?://[^/]+/|git@[^:]+:|ssh://git@[^/]+/)##; s#\.git$##' | LC_ALL=C tr '[:upper:]' '[:lower:]')"  # swallow-ok: empty repo fails closed below
+            cf_repo="$(git remote get-url origin 2>/dev/null | sed -E 's#^(https?://[^/]+/|git@[^:]+:|ssh://git@[^/]+/)##; s#\.git$##' | LC_ALL=C tr '[:upper:]' '[:lower:]')"
         fi
         [ -n "$cf_repo" ] || { echo "review-round: cannot resolve repo for PR #$pr - cross-family judge-go refused" >&2; exit 8; }
         if ! cf_th="$(open_review_threads '{owner}' '{repo}' "$pr" ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 5 30} "${_RR_GH[@]}" 2>/dev/null)"; then
@@ -2408,7 +2408,7 @@ if [ "$verb" = "judge-go" ]; then
         cf_model="$(printf '%s\n' "$cf_hdr" | sed -n 's/^model: //p' | head -n 1)"
         cf_provider="$(printf '%s\n' "$cf_hdr" | sed -n 's/^provider: //p' | head -n 1)"
         [ -n "$cf_provider" ] || { echo "review-round: cross-family verdict missing signed provider: header" >&2; exit 8; }
-        cf_family="$(node -e 'const mf = require(process.argv[1]); process.stdout.write(mf.familyOf(process.argv[2]) || "");' "$HIMMEL_ROOT/scripts/lib/model-family.cjs" "$cf_model" 2>/dev/null)" || cf_family=""  # swallow-ok: empty family fails closed below
+        cf_family="$(node -e 'const mf = require(process.argv[1]); process.stdout.write(mf.familyOf(process.argv[2]) || "");' "$HIMMEL_ROOT/scripts/lib/model-family.cjs" "$cf_model" 2>/dev/null)" || cf_family=""
         [ -n "$cf_family" ] || { echo "review-round: verdict model $cf_model has no recognized model family - cross-family judge-go refused" >&2; exit 8; }
         cf_source_sha=$(printf '%s' "$cf_snap" | go_record_sha256) || { echo "review-round: cannot digest the signed verdict snapshot" >&2; exit 5; }
         jg_hit="$cf_qid/$cf_name"

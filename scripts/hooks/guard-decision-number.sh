@@ -28,7 +28,7 @@ if command -v cat >/dev/null 2>&1; then
     input=$(cat) || deny "the hook payload could not be read"
 else
     input=""
-    IFS= read -r -d '' input || true  # swallow-ok: read returns 1 at end of input with no NUL; input holds every byte read
+    IFS= read -r -d '' input || true
 fi
 
 raw_names_decision() { case "$input" in *verbatim-d*) return 0 ;; esac; return 1; }
@@ -130,7 +130,7 @@ done
 ledger="$dir/rulings-in-force.jsonl"
 held=""
 if [ -r "$ledger" ]; then
-    held=$(jq -r --arg n "$n" 'select((.id | type) == "number" and (.id | tostring) == $n) | 1' "$ledger" 2>/dev/null | head -n 1) || held=""  # swallow-ok: an unreadable ledger holds no row for n, so the write is denied below
+    held=$(jq -r --arg n "$n" 'select((.id | type) == "number" and (.id | tostring) == $n) | 1' "$ledger" 2>/dev/null | head -n 1) || held=""
 fi
 [ -n "$held" ] || deny "decision number $n is not reserved: the ledger $ledger has no row for it, and no next-id placeholder. A number picked by hand can clash with another session's. Take one with
     $next_id_cmd

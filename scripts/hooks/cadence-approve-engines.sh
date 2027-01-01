@@ -513,7 +513,7 @@ segment_is_gh_read() {
     return 0
 }
 
-IFS= read -r -d '' _CAE_JQ <<'CAE_JQ_EOF' || true # swallow-ok: read -d '' returns 1 at the heredoc's end
+IFS= read -r -d '' _CAE_JQ <<'CAE_JQ_EOF' || true
 def ctl: test("[\u0001-\u001f\u007f]");
 def okredir:
   .hdoc == false
@@ -593,7 +593,7 @@ if ! { [ -r "$ast_lib" ] && . "$ast_lib"; } 2>/dev/null; then
     exit 0
 fi
 ast_rc=0
-pos=$(bash_ast_positions "$cmd" 2>/dev/null) || ast_rc=$? # swallow-ok: the rc is read next
+pos=$(bash_ast_positions "$cmd" 2>/dev/null) || ast_rc=$?
 if [ "$ast_rc" -ne 0 ]; then
     if [ "$ast_rc" -eq 2 ]; then
         echo "cadence-approve-engines: shfmt not on PATH, so this command that names a cadence engine or gh api cannot be read and is not auto-approved; it falls through to the normal permission flow. $BASH_AST_SHFMT_INSTALL" >&2

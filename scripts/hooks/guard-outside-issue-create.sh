@@ -12,7 +12,7 @@ if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/l
 { [ -r "${BASH_SOURCE[0]%/*}/../lib/git-clean.sh" ] && . "${BASH_SOURCE[0]%/*}/../lib/git-clean.sh"; } 2>/dev/null && git_env_scrub
 
 payload=""
-IFS= read -r -d '' payload 2>/dev/null || true # swallow-ok: read -d '' returns 1 at EOF
+IFS= read -r -d '' payload 2>/dev/null || true
 if ! command -v jq >/dev/null 2>&1; then
     echo "guard-outside-issue-create: jq missing, cannot read the call; allowing" >&2
     exit 0 # fail-open-ok: the payload cannot be read, so no create can be recognised

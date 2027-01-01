@@ -532,7 +532,7 @@ PY
     fi
 }
 
-IFS= read -r -d '' GL_TOKENS_PY <<'PY' || true  # swallow-ok: read -d '' returns 1 at the end of the text, by design
+IFS= read -r -d '' GL_TOKENS_PY <<'PY' || true
 import os, re, sys
 
 doc, root, kit = sys.argv[1], sys.argv[2], sys.argv[3]
@@ -596,7 +596,7 @@ for k, p in out:
     print('%s\t%s' % (k, p))
 PY
 
-IFS= read -r -d '' GL_WALK_JS <<'JS' || true  # swallow-ok: read -d '' returns 1 at the end of the text, by design
+IFS= read -r -d '' GL_WALK_JS <<'JS' || true
 const fs = require('fs');
 const path = require('path');
 const [resolver, rootArg, pluginsDir, tokenText, eventText] = process.argv.slice(1);
@@ -724,7 +724,7 @@ try {
 }
 JS
 
-IFS= read -r -d '' GL_VERDICT_PY <<'PY' || true  # swallow-ok: read -d '' returns 1 at the end of the text, by design
+IFS= read -r -d '' GL_VERDICT_PY <<'PY' || true
 import os, sys
 
 doc, tokens, closure = sys.argv[1], sys.argv[2], sys.argv[3]
@@ -815,7 +815,7 @@ fi
 
 # shellcheck source=../../lib/worker-identity.sh
 . "$(dirname "$0")/../../lib/worker-identity.sh"
-IFS= read -r -d '' FM_PY <<'PY' || true  # swallow-ok: read -d '' returns 1 at the end of the text, by design
+IFS= read -r -d '' FM_PY <<'PY' || true
 import json, os, re, sys
 from datetime import datetime
 
@@ -929,7 +929,7 @@ if [ -n "$(worker_description_field "$doc")" ] && ! worker_doc_has_run "$doc"; t
 fi
 
 if [ "$judge" -eq 0 ] && [ -n "$cwd" ] && grep -Eq '^> \*\*Contract:\*\*' "$doc"; then
-    rc=0; prim_root="$(python3 -I "$(dirname "$0")/salus_marked.py" primary "$cwd" 2>/dev/null)" || rc=$?  # swallow-ok: rc is kept and any answer but 0 or 10 refuses below
+    rc=0; prim_root="$(python3 -I "$(dirname "$0")/salus_marked.py" primary "$cwd" 2>/dev/null)" || rc=$?
     case "$rc" in
         0)
             new_wt="$(cd "$(dirname "$0")/../.." && pwd)/_new-worktree.sh"

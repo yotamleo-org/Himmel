@@ -12,7 +12,7 @@ HERE=${HOOK_SELF%/*}
 [ "$HERE" != "$HOOK_SELF" ] || HERE=.
 
 input=""
-IFS= read -r -d '' input 2>/dev/null || true  # swallow-ok: read -d '' returns 1 at EOF on every input; empty input is allowed below
+IFS= read -r -d '' input 2>/dev/null || true
 [ -n "$input" ] || exit 0
 if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "block-whole-disk-search.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 fields=$(jq -r '(.tool_name // "" | tostring) + "\n" + (.session_id // "" | tostring | gsub("\n"; " ")) + "\n" + (has("agent_id") | tostring) + "\n" + (.tool_input.workdir // .cwd // "" | tostring | gsub("\n"; " ")) + "\n" + (.tool_input.command // "" | tostring)' <<<"$input" 2>/dev/null) || exit 0  # swallow-ok: a workflow guard allows a call it cannot parse

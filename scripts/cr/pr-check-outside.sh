@@ -71,7 +71,6 @@ if [ "${1:-}" = "--pr" ]; then
     fi
     pc_rc=0
     pc_auth="authorized fetch-only"
-    # swallow-ok: the exit code is kept in pc_rc and decides below (5 refuses, any other non-zero is exit 2)
     [ "$fetch_only" -eq 1 ] || pc_auth="$(bash "$here/review-round.sh" check --pr "$PR" --head "$HEAD" 2>/dev/null)" || pc_rc=$?
     if [ "$pc_rc" -eq 5 ]; then
         pc_ap="${HOME:-/nonexistent}/.himmel/outside-pr-approvals.jsonl"

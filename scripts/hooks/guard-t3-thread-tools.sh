@@ -88,7 +88,7 @@ refuse() {
 }
 
 input=""
-IFS= read -r -d '' input 2>/dev/null || true  # swallow-ok: read -d '' returns 1 at EOF by design
+IFS= read -r -d '' input 2>/dev/null || true
 
 command -v jq >/dev/null 2>&1 \
     || refuse "a T3 tool call" "jq is not on PATH, so the tool input cannot be checked for a provider instance or a chief title." no-jq
@@ -323,8 +323,8 @@ case "$t3_tool" in
 esac
 if [ "$self_tool" = 1 ] && ! jq -e '.tool_input | type == "object" and .threadId == null' <<<"$input" >/dev/null 2>&1; then self_tool=0; fi
 case "$t3_tool" in
-    schedule_task) sched_raw=$(jq -c '.tool_input | objects | .scheduledTaskId | select(. != null and . != "")' <<<"$input" 2>/dev/null) || refuse "$tool" "Its tool_input could not be walked, so it cannot be checked." walk-failed ;; # swallow-ok: a failed walk refuses
-    run_scheduled_task_now) sched_raw=$(jq -c '.tool_input | objects | .taskId // empty' <<<"$input" 2>/dev/null) || refuse "$tool" "Its tool_input could not be walked, so it cannot be checked." walk-failed ;; # swallow-ok: a failed walk refuses
+    schedule_task) sched_raw=$(jq -c '.tool_input | objects | .scheduledTaskId | select(. != null and . != "")' <<<"$input" 2>/dev/null) || refuse "$tool" "Its tool_input could not be walked, so it cannot be checked." walk-failed ;;
+    run_scheduled_task_now) sched_raw=$(jq -c '.tool_input | objects | .taskId // empty' <<<"$input" 2>/dev/null) || refuse "$tool" "Its tool_input could not be walked, so it cannot be checked." walk-failed ;;
 esac
 thread_ids="" own_env="" linked_ids=()
 if [ "$thread_exempt" = 0 ]; then

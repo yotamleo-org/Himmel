@@ -12,7 +12,7 @@ if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/l
 command -v jq >/dev/null 2>&1 || { warn "jq missing"; exit 0; }
 
 input=""
-IFS= read -r -d '' input 2>/dev/null || true  # swallow-ok: read -d '' returns 1 at EOF by design
+IFS= read -r -d '' input 2>/dev/null || true
 
 tool=$(jq -r '.tool_name // ""' <<<"$input") || { warn "hook input is not JSON"; exit 0; }
 case "$tool" in

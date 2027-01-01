@@ -2178,7 +2178,6 @@ _partial_remainder_gate() {
             partial_body=""
             partial_gh_rc=0
             partial_reader_rc=0
-            # swallow-ok: a failed read sets partial_gh_rc, which refuses below (exit 26), so no plausible value reaches the decision
             partial_body=$("$GH_READ_BIN" pr view "$pr_num" --repo "$nwo" --json body -q .body 2>/dev/null) || partial_gh_rc=$?
             partial_ans=""
             if [ "$partial_gh_rc" -eq 0 ]; then partial_ans=$(_pr_remainder_answer "$partial_key" "$partial_body") || partial_reader_rc=$?; fi
@@ -2757,7 +2756,7 @@ trigger_station_post_merge() {
 
 _jira_fold_request() {
     local repo_root="$1" key="$2" jcur="$3" pr_num="$4" pr_sha="$5" what="$6" out rc=0 req decls rel cur
-    decls=$(cd "$repo_root" && node scripts/jira/dist/index.js release for-project "${key%%-*}" --json 2>/dev/null) || rc=$?  # swallow-ok: rc is read below
+    decls=$(cd "$repo_root" && node scripts/jira/dist/index.js release for-project "${key%%-*}" --json 2>/dev/null) || rc=$?
     if [ "$rc" -ne 0 ]; then
         echo "merge-on-green: WARN $key closed unplaced ($what); the declared release of ${key%%-*} could not be read (rc=$rc), so no Done-fold request was filed" >&2
         JIRA_AUTO_TRANSITION_RESULT="$JIRA_AUTO_TRANSITION_RESULT fold-request=failed"

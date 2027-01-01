@@ -57,7 +57,7 @@ fleet="$(printf '%s\n' "$pf_out" | sed -n -E 's/.*FLEET .*total=([0-9]+)\/([0-9]
 verdict="$(printf '%s\n' "$pf_out" | sed '/^[[:space:]]*$/d' | tail -n 1)"
 
 dp_rc=0
-dp_out="$(bash "$dispatch" --why --dispositions ${dispatch_args[@]+"${dispatch_args[@]}"} 2>/dev/null)" || dp_rc=$?  # swallow-ok: the rc is kept in dp_rc and read on the next line
+dp_out="$(bash "$dispatch" --why --dispositions ${dispatch_args[@]+"${dispatch_args[@]}"} 2>/dev/null)" || dp_rc=$?
 if grep -q -E '^# (quota-pause|gh-stall)|open PRs unknown|live workers unknown' <<< "$dp_out" || [ "$dp_rc" -ne 0 ]; then
     unknown+=("dispatcher")
 fi
@@ -68,7 +68,7 @@ if [ "${#unknown[@]}" -gt 0 ]; then
     exit 3
 fi
 
-read -r -d '' PY <<'PYEOF' || true  # swallow-ok: read -d '' exits 1 at the end of the heredoc
+read -r -d '' PY <<'PYEOF' || true
 import datetime, json, os, re, sys
 
 KEY = re.compile(r'^[A-Z][A-Z0-9_]*-\d+')

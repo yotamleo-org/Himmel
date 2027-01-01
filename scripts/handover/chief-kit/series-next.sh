@@ -71,7 +71,7 @@ need_item() {
     has_item "$1" || refuse "no such item in $LEDGER: $1"
 }
 
-PRIMARY="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || fail "not in a git repository"   # swallow-ok: the failure is reported by fail
+PRIMARY="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || fail "not in a git repository"
 PRIMARY="${PRIMARY%/.git}"
 
 wt_dirty() { local s; s="$(git -C "$1" status --porcelain)" || return 0; [ -n "$s" ]; }

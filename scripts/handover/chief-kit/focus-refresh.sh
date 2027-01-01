@@ -185,7 +185,6 @@ if [ "$VER" = auto ]; then
     rel_fail() { echo "focus-refresh: WARN: focus-version: auto: $1; the page is not rendered" >&2; failed release; }
     [[ "$REL" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || rel_fail "no release: line in the chief doc"
     rc=0
-    # swallow-ok: stderr is dropped, the exit code is checked on the next line and rel_fail names it
     rs=$(JIRA_PROJECT_KEY="${JIRA_PROJECT_KEY:-HIMMEL}" bounded 60 "${JIRA[@]}" release state "$REL" --json 2>/dev/null) || rc=$?
     case "$rc" in 0 | 3) ;; *) rel_fail "release state $REL failed (rc$rc)" ;; esac
     # swallow-ok: unparseable output leaves VER empty and rel_fail names it

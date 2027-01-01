@@ -2652,7 +2652,7 @@ _bwimc_ast_run() {
     done
 }
 
-IFS= read -r -d '' _BWIMC_AST_PROG <<'BWIMC_AST_EOF' || true # swallow-ok: read -d '' returns 1 at the heredoc's end
+IFS= read -r -d '' _BWIMC_AST_PROG <<'BWIMC_AST_EOF' || true
 # bash-ast.jq — the shared Bash command model. Input: the
 # `shfmt -ln bash --to-json` tree of ONE Bash command. `ba::model($env)`
 # turns it into the normalized model a guard predicate reads, so the

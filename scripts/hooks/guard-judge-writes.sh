@@ -87,7 +87,7 @@ command -v jq >/dev/null 2>&1 || deny "unparseable-payload" "jq not on PATH"
 
 [ -n "$input" ] || deny "unparseable-payload" "empty stdin"
 if [ "$subagent_judge" = 1 ]; then
-    agent_type=$(printf '%s' "$input" | jq -r '.agent_type | select(type == "string") // empty' 2>/dev/null) || deny "unparseable-payload" "cannot parse JSON stdin"  # swallow-ok: an unparseable payload is denied
+    agent_type=$(printf '%s' "$input" | jq -r '.agent_type | select(type == "string") // empty' 2>/dev/null) || deny "unparseable-payload" "cannot parse JSON stdin"
     case "$agent_type" in
         judge | judge-ro | *:judge | *:judge-ro) ;;
         *) exit 0 ;;

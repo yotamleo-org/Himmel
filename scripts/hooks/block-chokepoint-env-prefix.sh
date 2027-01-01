@@ -1397,7 +1397,7 @@ pobf_relief() {
     return 0
 }
 
-IFS= read -r -d '' OBF_AST_JQ <<'OBF_AST_EOF' || true # swallow-ok: read -d '' returns 1 at the heredoc's end
+IFS= read -r -d '' OBF_AST_JQ <<'OBF_AST_EOF' || true
 def lit: .t == "lit";
 def wv: .v // "";
 def isin($s): . as $x | $s | any(. == $x);

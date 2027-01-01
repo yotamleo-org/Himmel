@@ -124,7 +124,7 @@ chain_s2() {
     echo "REFUSE — the pair graph has PR #$cpr at ${ghead:-unknown}, but HEAD is $head: the PR moved while the pair was rebuilt. Re-run the check. Do not merge forward."
     exit 1
   fi
-  jl="$(jq -r '.jira_links // "unknown"' "$sd/graph.json" 2>/dev/null)" || jl=unknown  # swallow-ok: an unparsable graph reads as unknown, which REFUSEs below
+  jl="$(jq -r '.jira_links // "unknown"' "$sd/graph.json" 2>/dev/null)" || jl=unknown
   if [ "$jl" != ok ]; then
     echo "REFUSE — the pair graph's Jira links are $jl: an unread Blocks link between #$pred and #$cpr would make the pair H1. Do not merge forward."
     exit 1

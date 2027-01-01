@@ -189,7 +189,7 @@ extract_section() {
     fi
 }
 
-read -r -d '' T3_LOOKUP <<'PYEOF' || true  # swallow-ok: read -d '' returns 1 at the heredoc end
+read -r -d '' T3_LOOKUP <<'PYEOF' || true
 import os, re, sqlite3, stat, sys, unicodedata
 
 CHIEF_PROFILES = ("claudeAgent_claude_chief", "claudeAgent_chief")

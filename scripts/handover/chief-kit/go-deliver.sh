@@ -70,9 +70,9 @@ gd_brief_token() {
 gd_worker_token() {
     local t rc=0
     if [ -n "${4:-}" ]; then
-        t=$(HANDOVER_DIR="$4" bash "$_GD_HERE/worker-token.sh" current "$3" 2>/dev/null) || rc=$?  # swallow-ok: every exit is handled below
+        t=$(HANDOVER_DIR="$4" bash "$_GD_HERE/worker-token.sh" current "$3" 2>/dev/null) || rc=$?
     else
-        t=$(bash "$_GD_HERE/worker-token.sh" current "$3" 2>/dev/null) || rc=$?  # swallow-ok: every exit is handled below
+        t=$(bash "$_GD_HERE/worker-token.sh" current "$3" 2>/dev/null) || rc=$?
     fi
     case "$rc" in
         0) printf '%s\n' "$t"; return 0 ;;

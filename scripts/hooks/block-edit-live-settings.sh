@@ -4026,7 +4026,7 @@ if [ "$tool_name" = "Bash" ]; then
         *'<<'*)
             if { [ -r "$SCRIPT_DIR/../lib/bash-ast.sh" ] && . "$SCRIPT_DIR/../lib/bash-ast.sh"; } 2>/dev/null; then
                 hd_rc=0
-                hd_pos=$(bash_ast_positions "$cmd"$'\n'__after_the_bodies__ 2>/dev/null) || hd_rc=$? # swallow-ok: the rc is read next
+                hd_pos=$(bash_ast_positions "$cmd"$'\n'__after_the_bodies__ 2>/dev/null) || hd_rc=$?
                 [ "$hd_rc" -ne 0 ] || printf '%s' "$cmd" | shfmt -ln bash --to-json >/dev/null 2>&1 || hd_rc=3
                 if [ "$hd_rc" -eq 2 ]; then
                     SHFMT_NOTE=1

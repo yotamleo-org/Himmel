@@ -4,7 +4,7 @@
 # where each simple command runs instead of re-tokenizing the text.
 # The model is embedded, a copy of scripts/hooks/lib/bash-ast.jq: a file read at run time would escape the hook's integrity pin.
 
-IFS= read -r -d '' _BASH_AST_JQ <<'BASH_AST_JQ_EOF' || true # swallow-ok: read -d '' returns 1 at the heredoc's end
+IFS= read -r -d '' _BASH_AST_JQ <<'BASH_AST_JQ_EOF' || true
 # bash-ast.jq — the shared Bash command model. Input: the
 # `shfmt -ln bash --to-json` tree of ONE Bash command. `ba::model($env)`
 # turns it into the normalized model a guard predicate reads, so the
@@ -316,7 +316,7 @@ def calls:
   | map({argv: (.cmd | if .k? == "call" then .argv else [] end), redirs});
 BASH_AST_JQ_EOF
 
-IFS= read -r -d '' _BASH_AST_POS_JQ <<'BASH_AST_POS_EOF' || true # swallow-ok: read -d '' returns 1 at the heredoc's end
+IFS= read -r -d '' _BASH_AST_POS_JQ <<'BASH_AST_POS_EOF' || true
 # ---- command positions --------------------------------------------------
 def _names: "\\b(GLOBIGNORE|CDPATH|HOME|PWD|OLDPWD|BASHOPTS|SHELLOPTS)\\b";
 def _shells: ["bash","sh","zsh","dash","ksh","rbash","mksh","ash"];

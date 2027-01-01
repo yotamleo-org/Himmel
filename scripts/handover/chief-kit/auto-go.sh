@@ -248,7 +248,7 @@ fail() {
     exit 10
 }
 
-LEG=$(jq -r --arg w "$WORKER" "$JQ_W"'[W[]? | select(.label == $w)] | if length == 1 then "\(.[0].lane // "unknown")\t\(.[0].doc)" else "missing" end' "$FLEET" 2>/dev/null) || fail 1 "cannot read the fleet manifest $FLEET"  # swallow-ok: an unreadable manifest escalates at check 1
+LEG=$(jq -r --arg w "$WORKER" "$JQ_W"'[W[]? | select(.label == $w)] | if length == 1 then "\(.[0].lane // "unknown")\t\(.[0].doc)" else "missing" end' "$FLEET" 2>/dev/null) || fail 1 "cannot read the fleet manifest $FLEET"
 [ -n "$LEG" ] || fail 1 "cannot read the fleet manifest $FLEET"
 [ "$LEG" != missing ] || fail 1 "worker $WORKER is not exactly once in the fleet manifest"
 LANE="${LEG%%$'\t'*}"; WORKER_DOC="${LEG#*$'\t'}"
@@ -317,7 +317,7 @@ else
         REM_BAD="the anchor has no scripts/lib/pr_remainder.py"
     else
         REM_RC=0
-        REM_ANS=$(printf '%s' "${PR_BODY//$'\r'/}" | python3 -I "$ANCHOR/scripts/lib/pr_remainder.py" "$REM_KEY" 2>/dev/null) || REM_RC=$?  # swallow-ok: a non-zero REM_RC is REM_BAD below
+        REM_ANS=$(printf '%s' "${PR_BODY//$'\r'/}" | python3 -I "$ANCHOR/scripts/lib/pr_remainder.py" "$REM_KEY" 2>/dev/null) || REM_RC=$?
         REM_KIND="${REM_ANS%%$'\t'*}"
         case "$REM_KIND" in
             none|remaining|handed-off|owed) [ "$REM_RC" -eq 0 ] || REM_BAD="pr_remainder.py exit $REM_RC" ;;
@@ -598,7 +598,7 @@ add_check 6 pass
 if [ "$GRAPH_SET" -eq 0 ]; then
     add_check 7 pred-at-go
 else
-    LISTED=$(jq -r --arg id "#$PR" 'if (.nodes | type) == "array" then ([.nodes[] | select(.id == $id)] | length | tostring) else error("no nodes array") end' "$GRAPH" 2>/dev/null) || fail 7 "cannot read the chain graph $GRAPH"  # swallow-ok: an unreadable graph escalates at check 7
+    LISTED=$(jq -r --arg id "#$PR" 'if (.nodes | type) == "array" then ([.nodes[] | select(.id == $id)] | length | tostring) else error("no nodes array") end' "$GRAPH" 2>/dev/null) || fail 7 "cannot read the chain graph $GRAPH"
     case "$LISTED" in ''|*[!0123456789]*) fail 7 "cannot read the chain graph $GRAPH" ;; esac
     if [ "$LISTED" -eq 0 ]; then
         add_check 7 pred-at-go
@@ -613,7 +613,7 @@ fi
 if printf '%s\n' "$FILES" | tr '\t' '\n' | grep -qx 'VERSION'; then
     fail 8 "PR $PR changes the root VERSION file: a release cut is chief-only"
 fi
-MSGS=$("$GH_BIN" api "repos/$NWO/pulls/$PR/commits" --paginate --jq '.[] | .commit.message' 2>/dev/null) || fail 8 "cannot read PR $PR's commits"  # swallow-ok: an unreadable commit list escalates at check 8
+MSGS=$("$GH_BIN" api "repos/$NWO/pulls/$PR/commits" --paginate --jq '.[] | .commit.message' 2>/dev/null) || fail 8 "cannot read PR $PR's commits"
 [ -n "$MSGS" ] || fail 8 "PR $PR's commit list is empty"
 if printf '%s\n' "$MSGS" | tr -d '\r' | grep -q '^Fixes-main-red:'; then
     fail 8 "a commit of PR $PR declares Fixes-main-red: a fix-for-red takes the chief's FIX-GO"

@@ -90,7 +90,7 @@ remainder_answer() {
     local key ans rc=0
     key=$( . "$HERE/../../lib/ticket-status.sh" >/dev/null 2>&1 || exit 3; ticket_key_from_title "$1" ) || { printf 'no [KEY] in the title\n'; return 1; }
     [ -f "$ANCHOR/scripts/lib/pr_remainder.py" ] || { printf 'the anchor has no scripts/lib/pr_remainder.py\n'; return 1; }
-    ans=$(printf '%s' "${2//$'\r'/}" | python3 -I "$ANCHOR/scripts/lib/pr_remainder.py" "$key" 2>/dev/null) || rc=$?  # swallow-ok: a non-zero rc is reported below
+    ans=$(printf '%s' "${2//$'\r'/}" | python3 -I "$ANCHOR/scripts/lib/pr_remainder.py" "$key" 2>/dev/null) || rc=$?
     case "${ans%%$'\t'*}" in
         none|remaining|handed-off|owed) [ "$rc" -eq 0 ] || { printf 'pr_remainder.py exit %s\n' "$rc"; return 1; }; printf '%s\n' "${ans%%$'\t'*}" ;;
         *) printf 'pr_remainder.py gave no answer\n'; return 1 ;;

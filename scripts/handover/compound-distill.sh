@@ -143,7 +143,7 @@ case "$pf" in
   *) echo "compound-distill: skipped, preflight said: ${pf:-<nothing>}"; exit 0 ;;
 esac
 
-CLAUDE="${COMPOUND_CLAUDE:-$(command -v claude 2>/dev/null)}"  # swallow-ok: empty means claude is not on PATH, refused on the next line
+CLAUDE="${COMPOUND_CLAUDE:-$(command -v claude 2>/dev/null)}"
 [ -n "$CLAUDE" ] || { echo "compound-distill: claude is not on PATH" >&2; exit 1; }
 
 # launch-profile-ok: a tool-free summarizer (--tools ""), so no tool profile applies

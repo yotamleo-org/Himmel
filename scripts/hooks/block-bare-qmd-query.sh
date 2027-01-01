@@ -1369,7 +1369,7 @@ qmd_check() {
     return 0
 }
 
-IFS= read -r -d '' QA_JQ <<'QA_JQ_EOF' || true # swallow-ok: read -d '' returns 1 at the heredoc's end
+IFS= read -r -d '' QA_JQ <<'QA_JQ_EOF' || true
 def lc: (. // "") | ascii_downcase;
 def b: lc | sub("^.*[/\\\\]"; "") | sub("\\.(exe|cmd)$"; "");
 def wv: if .t == "lit" then .v else (.raw // "") end;
@@ -1479,7 +1479,7 @@ case "$cmd_nq" in
             exit 2
         fi
         qa_rc=0
-        qa_pos=$(bash_ast_positions "$cmd" 2>/dev/null) || qa_rc=$? # swallow-ok: the rc is read next
+        qa_pos=$(bash_ast_positions "$cmd" 2>/dev/null) || qa_rc=$?
         case "$qa_rc" in
             0)
                 # swallow-ok: a jq failure leaves the verdict legacy, so qmd_check decides

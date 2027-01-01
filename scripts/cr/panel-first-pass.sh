@@ -323,7 +323,7 @@ ceilings_header() {
         echo "CEILINGS: not read (HIMMEL_REPO unset)" >&2
         return 0
     fi
-    ch_out=$(bash "$HIMMEL_REPO/scripts/ledger/ceiling-lookup.sh" --range "$db_sha...$HEAD_SHA" </dev/null 2>/dev/null) || ch_rc=$?  # swallow-ok: a failed lookup prints a not-read header naming its rc below
+    ch_out=$(bash "$HIMMEL_REPO/scripts/ledger/ceiling-lookup.sh" --range "$db_sha...$HEAD_SHA" </dev/null 2>/dev/null) || ch_rc=$?
     case "$ch_out" in
         CEILINGS:*) printf '%s\n' "$ch_out" >&2 ;;
         *) echo "CEILINGS: not read (the anchor's ceiling-lookup.sh failed, rc=$ch_rc)" >&2 ;;

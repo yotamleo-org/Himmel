@@ -284,7 +284,7 @@ scan_pr() {
     fi
     contract="$(go_gate_contract "$pr" "$head" "$GOROOT" "$NWO")" || { hold "$pr" "$head" - go-signature; return; }
     [ "$contract" != legacy ] || { hold "$pr" "$head" - no-contract; return; }
-    class="$(GH="$GH_BIN" pr_class "$NWO" "$pr" "$head" "$DBRANCH" "$REPO" </dev/null 2>/dev/null 9>&-)" || rc=$?  # swallow-ok: rc is checked, a refusal holds as class-unknown
+    class="$(GH="$GH_BIN" pr_class "$NWO" "$pr" "$head" "$DBRANCH" "$REPO" </dev/null 2>/dev/null 9>&-)" || rc=$?
     [ "$rc" -eq 0 ] && [ -n "$class" ] || { hold "$pr" "$head" - class-unknown; return; }
     if [[ " $MERGE_CLASSES " != *" $class "* ]]; then
         if [ "$dry" -eq 1 ]; then say "SKIPPED pr=$pr head=$head class=$class reason=class-$class"; else unhold "$pr" "$head"; fi

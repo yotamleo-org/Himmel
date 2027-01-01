@@ -46,7 +46,7 @@ git_env_scrub
 if ! top=$(cd -- "$target" 2>/dev/null && git rev-parse --show-toplevel 2>/dev/null) || [ -z "$top" ] || ! cd -- "$top"; then
     die 2 "the target ($target) is not inside a git work tree"
 fi
-gcd=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || die 2 "not inside a git repository" # swallow-ok: a failed read refuses on this line (exit 2)
+gcd=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || die 2 "not inside a git repository"
 ledger="$gcd/cr-critic-scores.jsonl"
 persp="$anchor/scripts/handover/perspectives/outside-security.md"
 [ -f "$persp" ] && [ -r "$persp" ] || die 7 "cannot read the perspective $persp"

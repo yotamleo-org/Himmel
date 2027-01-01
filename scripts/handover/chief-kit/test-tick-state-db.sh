@@ -280,7 +280,6 @@ untracked_lines=""
 untracked_cmd="${TICK_ORPHAN_CMD:-}"
 if [ "$doctor_ttl" -gt 0 ] && [ -n "$untracked_cmd" ] && [ -n "$WORKERS_FROM" ] && [ -r "$WORKERS_FROM" ] && [ -f "$untracked_cmd" ] && command -v jq >/dev/null 2>&1; then
     untracked_rc=0
-    # swallow-ok: the rc is kept; 0 is a complete scan, 2 a usage refusal that prints nothing, any other rc a partial one
     untracked_out="$(timeout -k 2 "$(tick_bound 30)" bash "$untracked_cmd" --fleet "$WORKERS_FROM" ${HIMMEL_CONSOLE_NAME:+--self "$HIMMEL_CONSOLE_NAME"} --repo "$REPO" </dev/null 2>/dev/null)" || untracked_rc=$?  # gnu-ok: console kit is Linux-only
     if [ "$untracked_rc" -eq 2 ]; then
         untracked_summary="!"

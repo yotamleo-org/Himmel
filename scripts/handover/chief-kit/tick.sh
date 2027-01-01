@@ -3068,7 +3068,7 @@ if [ -r "$HERE/holds.py" ] && command -v python3 >/dev/null 2>&1; then
         h_doc="$(printf '%s' "$leg_docmap" | sed -n "s/^$h_label=//p" | head -n 1)"
         [ -z "$h_doc" ] || hreg_docs="$hreg_docs$h_doc"$'\n'
     done <<< "$leg_candmap"
-    hreg_summary="$(printf '%s' "$hreg_docs" | timeout -k 2 10 python3 -I "$HERE/holds.py" summary --repo "$REPO" --live-docs - --open-prs "$prs" 2>/dev/null)" || hreg_summary='?'  # gnu-ok: Linux-only kit; swallow-ok: a failed read shows as hreg=?, never as an all-clear
+    hreg_summary="$(printf '%s' "$hreg_docs" | timeout -k 2 10 python3 -I "$HERE/holds.py" summary --repo "$REPO" --live-docs - --open-prs "$prs" 2>/dev/null)" || hreg_summary='?'  # gnu-ok: Linux-only kit
 fi
 
 dispatch_summary=none
@@ -3076,7 +3076,7 @@ dispatch_alerts=""
 # shellcheck source=../../lib/timeout-bin.sh
 . "$HERE/../../lib/timeout-bin.sh" 2>/dev/null
 tick_deadline_off
-dispatch_runs="$(cd "$pr_repo" 2>/dev/null && ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 2 "$(tick_bound 20)"} "$GH_READ_BIN" api 'repos/{owner}/{repo}/actions/runs?event=workflow_dispatch&status=in_progress&per_page=100' --jq '.workflow_runs[] | [.id, .path, .head_branch, .head_sha, .run_started_at] | @tsv' 2>/dev/null)" || dispatch_summary='?'  # swallow-ok: an unreadable runs list renders as dispatch=?
+dispatch_runs="$(cd "$pr_repo" 2>/dev/null && ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 2 "$(tick_bound 20)"} "$GH_READ_BIN" api 'repos/{owner}/{repo}/actions/runs?event=workflow_dispatch&status=in_progress&per_page=100' --jq '.workflow_runs[] | [.id, .path, .head_branch, .head_sha, .run_started_at] | @tsv' 2>/dev/null)" || dispatch_summary='?'
 if [ "$dispatch_summary" = none ] && [ -n "$dispatch_runs" ]; then
     dispatch_runs="$(printf '%s\n' "$dispatch_runs" | sort -t $'\t' -k5,5)"
     dispatch_max="${TICK_DISPATCH_MAX:-5}"; case "$dispatch_max" in ''|*[!0-9]*) dispatch_max=5 ;; esac
@@ -3126,8 +3126,8 @@ if [ "$dispatch_summary" = none ] && [ -n "$dispatch_runs" ]; then
     [ -z "$dispatch_list" ] || dispatch_summary="$dispatch_list"
 fi
 
-cadence_summary="$(cd "$pr_repo" 2>/dev/null && CI_CADENCE_DIR="$pr_repo" ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 2 "$(tick_bound 40)"} bash "$HERE/ci-cadence.sh" field 2>/dev/null)" || cadence_summary='?'  # swallow-ok: an unreadable cadence renders as cadence=?
-review_summary="$(${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 2 "$(tick_bound 10)"} bash "$HERE/ci-cadence.sh" review 2>/dev/null)" || review_summary='?'  # swallow-ok: an unreadable review renders as review=?
+cadence_summary="$(cd "$pr_repo" 2>/dev/null && CI_CADENCE_DIR="$pr_repo" ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 2 "$(tick_bound 40)"} bash "$HERE/ci-cadence.sh" field 2>/dev/null)" || cadence_summary='?'
+review_summary="$(${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 2 "$(tick_bound 10)"} bash "$HERE/ci-cadence.sh" review 2>/dev/null)" || review_summary='?'
 [ -n "$review_summary" ] || review_summary='?'
 
 tracker_summary=skip
@@ -3292,7 +3292,7 @@ if [ "$tick_fast" != 1 ] && [ -f "$vm_probe" ] && [ -d "$nd_mirror" ]; then
     vm_owners="${owner_keys# }"
     [ -n "${vm_owners// }" ] || vm_owners=NONE-0
     vm_rc=0
-    vm_out="$(timeout -k 2 "$(tick_bound "${TICK_VMISMATCH_TIMEOUT:-30}")" bash "$vm_probe" --mirror "$nd_mirror" --owners "$vm_owners" 2>/dev/null)" || vm_rc=$?  # gnu-ok: console kit is Linux-only; swallow-ok: the exit status is kept in vm_rc and read below
+    vm_out="$(timeout -k 2 "$(tick_bound "${TICK_VMISMATCH_TIMEOUT:-30}")" bash "$vm_probe" --mirror "$nd_mirror" --owners "$vm_owners" 2>/dev/null)" || vm_rc=$?  # gnu-ok: console kit is Linux-only
     if grep -q '^vmismatch=[0-9][0-9]*$' < <(printf '%s\n' "$vm_out") && ! grep -q "$(printf '\tUNKNOWN$')" < <(printf '%s\n' "$vm_out"); then
         vmismatch_summary="$(printf '%s\n' "$vm_out" | grep -c "$(printf '\tRESET$')")" || true  # swallow-ok: grep -c exits 1 and prints 0 on no match
         [ "$vmismatch_summary" -gt 0 ] || [ "$vm_rc" -eq 0 ] || vmismatch_summary='?'
@@ -3492,7 +3492,7 @@ if [ "$tick_fast" != 1 ] && [[ "$rm_rel" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; the
             fi
         fi
         if [ "$rm_chit" != 1 ]; then
-            rm_json="$(JIRA_PROJECT_KEY="$rm_pk" timeout -k 2 "$(tick_bound "${TICK_RMQ_TIMEOUT:-30}")" node "$rm_cli" release state "$rm_rel" --json 2>/dev/null)" || rm_rc=$?  # gnu-ok: console kit is Linux-only; swallow-ok: the exit status is kept in rm_rc and read below
+            rm_json="$(JIRA_PROJECT_KEY="$rm_pk" timeout -k 2 "$(tick_bound "${TICK_RMQ_TIMEOUT:-30}")" node "$rm_cli" release state "$rm_rel" --json 2>/dev/null)" || rm_rc=$?  # gnu-ok: console kit is Linux-only
             if [ -n "$rm_cfile" ] && [ "$rm_rc" -eq 0 ] && [ -n "$rm_json" ]; then
                 { printf '%s\n0\n%s\n' "$rm_ckey" "$rm_json" > "$rm_cfile.$$" && mv -f "$rm_cfile.$$" "$rm_cfile"; } 2>/dev/null || true
             fi
@@ -4245,9 +4245,9 @@ fi
 proof_escaped="" proof_unwoken="" proof_dated=""
 if [ -n "$console_doc" ] && [ -s "${console_doc%/*}/owed.jsonl" ]; then
     tick_now_s
-    proof_escaped=$(python3 -I "$HERE/proof_wake.py" escaped --bucket "${console_doc%/*}" --now "$tick_now" 2>/dev/null) || proof_escaped='?'  # swallow-ok: an unreadable ledger shows as ?, never as an all-clear
-    proof_unwoken=$(python3 -I "$HERE/proof_wake.py" unwoken --bucket "${console_doc%/*}" --now "$tick_now" 2>/dev/null) || proof_unwoken='?'  # swallow-ok: as above
-    proof_dated=$(python3 -I "$HERE/proof_wake.py" dated --bucket "${console_doc%/*}" --now "$tick_now" 2>/dev/null) || proof_dated='?'  # swallow-ok: as above
+    proof_escaped=$(python3 -I "$HERE/proof_wake.py" escaped --bucket "${console_doc%/*}" --now "$tick_now" 2>/dev/null) || proof_escaped='?'
+    proof_unwoken=$(python3 -I "$HERE/proof_wake.py" unwoken --bucket "${console_doc%/*}" --now "$tick_now" 2>/dev/null) || proof_unwoken='?'
+    proof_dated=$(python3 -I "$HERE/proof_wake.py" dated --bucket "${console_doc%/*}" --now "$tick_now" 2>/dev/null) || proof_dated='?'
     [ "$proof_escaped" != 0 ] || proof_escaped=""
     [ "$proof_unwoken" != 0 ] || proof_unwoken=""
     [ "$proof_dated" != 0/0 ] || proof_dated=""
@@ -4803,7 +4803,6 @@ untracked_lines=""
 untracked_cmd="${TICK_ORPHAN_CMD:-}"
 if [ "$doctor_ttl" -gt 0 ] && [ -n "$untracked_cmd" ] && [ -n "$WORKERS_FROM" ] && [ -r "$WORKERS_FROM" ] && [ -f "$untracked_cmd" ] && command -v jq >/dev/null 2>&1; then
     untracked_rc=0
-    # swallow-ok: the rc is kept; 0 is a complete scan, 2 a usage refusal that prints nothing, any other rc a partial one
     untracked_out="$(timeout -k 2 "$(tick_bound 30)" bash "$untracked_cmd" --fleet "$WORKERS_FROM" ${HIMMEL_CONSOLE_NAME:+--self "$HIMMEL_CONSOLE_NAME"} --repo "$REPO" </dev/null 2>/dev/null)" || untracked_rc=$?  # gnu-ok: console kit is Linux-only
     if [ "$untracked_rc" -eq 2 ]; then
         untracked_summary="!"
@@ -4824,7 +4823,7 @@ if [ -n "$crfirst_rows" ] && [ -z "${pr_read_failed:-}" ] && [ "$pr_repo" = "$RE
     [ "$cf_bound" -ge "$cf_floor" ] || cf_bound="$cf_floor"
     cf_rc=0
     # shellcheck disable=SC2016
-    cf_out="$(cd "$pr_repo" 2>/dev/null && printf '%s' "$crfirst_rows" | timeout -k 2 "$cf_bound" bash -c '. "$1" || exit 0; HIMMEL_CONSOLE_DOC=$2; export HIMMEL_CONSOLE_DOC; cr_first_sweep "$(_cmg_local_nwo)"' _ "$HERE/../../lib/cr-first-release.sh" "$console_doc" 2>/dev/null)" || cf_rc=$?  # gnu-ok: console kit is Linux-only; swallow-ok: the exit status is kept in cf_rc and read below
+    cf_out="$(cd "$pr_repo" 2>/dev/null && printf '%s' "$crfirst_rows" | timeout -k 2 "$cf_bound" bash -c '. "$1" || exit 0; HIMMEL_CONSOLE_DOC=$2; export HIMMEL_CONSOLE_DOC; cr_first_sweep "$(_cmg_local_nwo)"' _ "$HERE/../../lib/cr-first-release.sh" "$console_doc" 2>/dev/null)" || cf_rc=$?  # gnu-ok: console kit is Linux-only
     case "$cf_rc" in
         0) ;;
         124 | 137) cf_out="crfirst=?" ;;

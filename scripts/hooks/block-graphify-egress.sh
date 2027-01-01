@@ -79,7 +79,6 @@ if ! { [ -r "$lib" ] && . "$lib"; } 2>/dev/null; then
     echo "block-graphify-egress: cannot load $lib - refusing to evaluate" >&2
     exit 2
 fi
-# swallow-ok: read -d '' on a literal heredoc always returns 1 at EOF
 IFS= read -r -d '' GA_JQ <<'GA_JQ_EOF' || true
 def lcs: (. // "") | ascii_downcase;
 def base: lcs | sub("^.*[/\\\\]"; "") | sub("\\.exe$"; "");
@@ -103,7 +102,7 @@ elif any(.[]; unread or viaenv) then "legacy"
 else "skip" end
 GA_JQ_EOF
 ast_rc=0
-pos=$(BASH_AST_MAX_S=10 bash_ast_positions "$cmd" 2>/dev/null) || ast_rc=$? # swallow-ok: the rc is read next
+pos=$(BASH_AST_MAX_S=10 bash_ast_positions "$cmd" 2>/dev/null) || ast_rc=$?
 case "$ast_rc" in
     0)
         if verdict=$(printf '%s' "$pos" | jq -r "$GA_JQ" 2>/dev/null); then
