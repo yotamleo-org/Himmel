@@ -495,6 +495,17 @@ check 'the retried scan records the fingerprint' 1 "$([ "$(pl_fp)" != "$pl_fp_be
 printf '{"lastSync":"2026-11-01T00:40:00Z"}\n' > "$M/.cursor.json"
 pl_tick > /dev/null
 check 'a changed input inside the floor still launches nothing' 14 "$(pl_n)"
+pl_owner() {
+    printf '# worker\n\n## Results\n- LIVE, at work\n' > "$WORK/ZZTEST-$1-N9-pool.md"
+    printf '{"schema":1,"workers":[{"doc":"%s","label":"N9","lane":"native","lockless":true}]}\n' "$WORK/ZZTEST-$1-N9-pool.md" > "$PL_WF"
+    touch -t 202611010006 "$PL_WF"
+}
+pl_owner 7
+pl_go 'a worker in the fleet manifest launches a snapshot past the floor' 15
+pl_owner 8
+pl_go 'a changed owner set behind a manifest of the same size and time launches a snapshot past the floor' 16
+check 'the snapshot gets the new owner key' 1 "$(tail -n 1 "$pl_log.args" | grep -o -- '--owners .*' | grep -c 'ZZTEST-8 ')"
+pl_go 'the same owner set launches no further snapshot' 16
 pl_nice_want=$(( $(nice) + 10 )); [ "$pl_nice_want" -le 19 ] || pl_nice_want=19
 check 'every launched snapshot runs at nice +10' "$pl_nice_want" "$(sort -u "$pl_nice")"
 
