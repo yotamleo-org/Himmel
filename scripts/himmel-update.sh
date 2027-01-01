@@ -1785,7 +1785,7 @@ update_jira_cli() {
         fi
     fi
     STATUS_jira_cli="failed"
-    DETAIL_jira_cli="build failed — (cd scripts/jira && $pm install && $pm run build)"
+    DETAIL_jira_cli="build failed — (cd scripts/jira && $([ "$pm" = npm ] && echo 'npm ci' || echo 'bun install') && $pm run build)"
     return 1
 }
 

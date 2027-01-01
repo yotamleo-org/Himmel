@@ -62,6 +62,19 @@ echo "$outA" | jq -e '[.[].id] == ["wire-a","wire-b","plugins-a","qmd-a","dep-a"
   || fail "case a: expected the 6 entries in deps[] order (got: $(echo "$outA" | jq -c '[.[].id]'))"
 echo "ok: case a — planInstall orders 6 per-item-type entries in deps[] order"
 
+mkdir -p "$work/lockbin" "$work/lockdir"
+cat >"$work/lockbin/npm" <<'STUB'
+#!/bin/sh
+[ "$1" != install ] || echo rewritten > package-lock.json
+STUB
+chmod +x "$work/lockbin/npm"
+echo original >"$work/lockdir/package-lock.json"
+build_cmd=$(echo "$outA" | jq -r '.[] | select(.id == "build-a") | .args[1]')
+lock_bash=$(command -v bash)
+PATH="$work/lockbin" "$lock_bash" -c "$build_cmd" himmel-build "$work/lockdir" || fail "case a: the build command failed: $build_cmd"
+[ "$(cat "$work/lockdir/package-lock.json")" = original ] || fail "case a: the build rewrote the lock file, so the next update refuses: $build_cmd"
+echo "ok: case a — a build with npm leaves the lock file alone"
+
 outB=$("$node_bin" -e "
 const { planInstall } = require(process.env.INSTALL_ENGINE_LIB);
 const items = [
