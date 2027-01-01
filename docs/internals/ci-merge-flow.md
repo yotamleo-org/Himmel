@@ -9,6 +9,8 @@ elsewhere: the suite runner in [testing.md](testing.md), the merge gate exits in
 ## What the workflows must keep
 
 - The ruleset requires the check named exactly `codeowner-review-gate`, which is the job's `name:`.
+- The concurrency group of `codeowner-review-gate.yml` names the event. Only a `pull_request` run satisfies the required check, and GitHub keeps one pending run per group: a review event in the same group would replace the pending `pull_request` run and leave the check without a result.
+- The job of `codeowner-review-gate.yml` is skipped only for the owner's own pull requests. A skipped job counts as success, so a wider skip would hide a red. It has no checkout step, and it reads its script and `CODEOWNERS` from the base commit, so a pull request edits neither its gate nor its owners.
 - A workflow that provides a required check, like `lockfile-release-age.yml`, has no `paths:` filter, because a required check behind a path filter never reports on a pull request that skips it.
 - `lockfile-release-age.yml` only reads lockfiles as text and asks the npm registry only for publish times; it never installs the dependencies it checks.
 - `socket-scan.yml` has a `paths:` filter and must not be added to branch protection; every scan it starts costs quota.

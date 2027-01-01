@@ -1,8 +1,5 @@
 name: Lockfile Release Age
 
-# A lockfile entry a PR adds must have been public for 3 days
-# (scripts/ci/check-lockfile-release-age.mjs), unless it is on the security-fix
-# allowlist scripts/ci/release-age-allow.txt.
 on:
   pull_request:
     types: [opened, synchronize, reopened]
