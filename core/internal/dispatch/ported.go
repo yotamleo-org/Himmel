@@ -51,15 +51,14 @@ var ports = portsOf(map[string]func(guards.Input, string) (guards.Decision, erro
 		a, err := autoapprove.Check(in)
 		return guards.Decision{Stdout: a.Stdout}, err
 	},
-	"block-destructive-commands.sh":  plain(destructive.Check),
-	"block-docker-privesc.sh":        plain(dockerprivesc.Check),
-	"block-git-stash.sh":             plain(gitstash.Check),
-	"block-infra-destroy.sh":         plain(infradestroy.Check),
-	"phi-read-mark.sh":               plain(phimark.Check),
-	"block-read-secrets.sh":          plain(readsecrets.Check),
-	"block-whole-disk-search.sh":     plain(wholedisk.Check),
-	"detect-token-in-output.sh":      plain(tokenoutput.Check),
-
+	"block-destructive-commands.sh": plain(destructive.Check),
+	"block-docker-privesc.sh":       plain(dockerprivesc.Check),
+	"block-git-stash.sh":            plain(gitstash.Check),
+	"block-infra-destroy.sh":        plain(infradestroy.Check),
+	"phi-read-mark.sh":              plain(phimark.Check),
+	"block-read-secrets.sh":         plain(readsecrets.Check),
+	"block-whole-disk-search.sh":    plain(wholedisk.Check),
+	"detect-token-in-output.sh":     plain(tokenoutput.Check),
 
 	"block-edit-live-settings.sh": func(in guards.Input, _ string) (guards.Decision, error) {
 		if shell.LocaleFrom(in.Env).Unsure(string(in.Payload)) {
