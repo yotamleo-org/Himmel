@@ -299,8 +299,16 @@ check_both "35f both streams into a quoted name in the primary denies" block \
     "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"echo x >&'$FIX/primary/stray.txt'\",\"cwd\":\"$FIX/wt\"}}"
 check_both "35o rm of a file in the primary behind a stream copy denies" block \
     "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"rm 2>&1 $FIX/primary/stray.txt\",\"cwd\":\"$FIX/wt\"}}"
-check_both "35p a write into the primary right after a stream copy denies" block \
+check_both "35p control: a write into the primary right after a stream copy still denies" block \
     "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"echo x 2>&1 >$FIX/primary/stray.txt\",\"cwd\":\"$FIX/wt\"}}"
+check_both "35q a quoted name that starts like a stream number denies" block \
+    "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"echo x >&\\\"2)\\\"\",\"cwd\":\"$FIX/primary\"}}"
+check_both "35r the same name in a bash -c body denies" block \
+    "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"bash -c 'echo x >&\\\"2)\\\"'\",\"cwd\":\"$FIX/primary\"}}"
+check_both "35s control: zsh, touch in the primary behind a number pattern in the background still denies" block \
+    "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"print -r -- f<1-2>& touch $FIX/primary/stray.txt\",\"cwd\":\"$FIX/wt\"}}"
+check_both "35t control: zsh, cd joined to the same pattern, then a write, still denies" block \
+    "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"print -r -- f<1-2>&cd $FIX/primary; echo x >stray.txt\",\"cwd\":\"$FIX/wt\"}}"
 check_both "35g a stream copy with a space before the number allows" allow \
     "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"echo x >& 2\",\"cwd\":\"$FIX/primary\"}}"
 check_both "35h a stream copy in a subshell allows" allow \

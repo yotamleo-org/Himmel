@@ -72,8 +72,7 @@
 # walk, the clause splitter, the redirect pre-pass, the tokenizer — now
 # agrees on what a token IS, and NO loop may consume a token outside its own
 # class:
-#   redirect-op  `[fd]>`/`>>` with the optional clobber `|`, and `>&` before a
-#                word that is no stream number — recognised by
+#   redirect-op  `[fd]>`/`>>` with the optional clobber `|` — recognised by
 #                _bwimc_redirect_op_of and handled ONLY by the redirect walk.
 #                Every operand loop (tee, rm, touch, ln, sed -i, cp/mv) tests
 #                for it BEFORE treating a token as a filename and hands it on.
@@ -1046,10 +1045,18 @@ _bwimc_strip_prefix() {
     fi
     _BWIMC_SP="${1:$((n - ${#_BWIMC_SPT}))}"
 }
+_bwimc_sp_push() {
+    local at
+    pend[np]="$clause"; np=$((np+1))
+    for at in ${amps[@]+"${amps[@]}"}; do
+        pend[np]="${clause:$at}"; pend[np]="${pend[np]//$'\001'/}"; np=$((np+1))
+    done
+    clause=""; amps=()
+}
 _bwimc_split_clauses() {
     local _ww="" _wb=0 _we=0
     local text="$1" skel="${2:-}"
-    local i=0 len=${#text} c clause="" prevact="" run pend=() np=0 k
+    local i=0 len=${#text} c clause="" prevact="" run pend=() np=0 k amps=()
     _bwimc_sp_pipe=0
     ! _bwimc_text_untrusted "$text" || _bwimc_sp_pipe=1
     if _bwimc_simple "$text"; then
@@ -1093,7 +1100,7 @@ _bwimc_split_clauses() {
                     if [ "$prevact" = '>' ]; then
                         clause+="${c}"
                     else
-                        pend[np]="$clause"; np=$((np+1)); clause=""
+                        _bwimc_sp_push
                         [ "$prevact" = '|' ] || [ "${_ww:$((i-_wb+1)):1}" = '|' ] || _bwimc_sp_pipe=1
                         for ((k=0; k<np; k++)); do _bwimc_split_emit "${pend[k]}"; done
                         pend=(); np=0; _bwimc_sp_pipe=1
@@ -1101,9 +1108,9 @@ _bwimc_split_clauses() {
                     ;;
                 '&')
                     if [ "$prevact" = '>' ] || [ "$prevact" = '<' ]; then
-                        clause+="${c}"
+                        clause+="${c}"; amps+=("${#clause}")
                     else
-                        pend[np]="$clause"; np=$((np+1)); clause=""
+                        _bwimc_sp_push
                         if [ "${_ww:$((i-_wb+1)):1}" != '>' ]; then
                             for ((k=0; k<np; k++)); do _bwimc_split_emit "${pend[k]}"; done
                             pend=(); np=0
@@ -1111,7 +1118,7 @@ _bwimc_split_clauses() {
                     fi
                     ;;
                 ';'|"$_BWIMC_NL")
-                    pend[np]="$clause"; np=$((np+1)); clause=""
+                    _bwimc_sp_push
                     for ((k=0; k<np; k++)); do _bwimc_split_emit "${pend[k]}"; done
                     pend=(); np=0
                     ;;
@@ -1122,7 +1129,7 @@ _bwimc_split_clauses() {
                         clause+="${text:$i:$((_BWIMC_AE - i + 1))}"
                         i=$((_BWIMC_AE + 1)); prevact=')'; continue
                     else
-                        pend[np]="$clause"; np=$((np+1)); clause=""
+                        _bwimc_sp_push
                     fi
                     ;;
                 *) clause+="${c}" ;;
@@ -1135,7 +1142,7 @@ _bwimc_split_clauses() {
         if [ "$_BWIMC_ACT" = 1 ]; then prevact="$c"; else prevact=""; fi
         i=$((i+1))
     done
-    pend[np]="$clause"; np=$((np+1))
+    _bwimc_sp_push
     for ((k=0; k<np; k++)); do _bwimc_split_emit "${pend[k]}"; done
 }
 
@@ -3683,7 +3690,7 @@ if [ "$_bwimc_hbq" = 7 ] && [ "${#_bwimc_readings[@]}" -gt 1 ]; then
     fi
 fi
 
-_bwimc_copy_re="^[\"']?([0-9]+-?|-)[]\"'\`)}]*\$"
+_bwimc_copy_re="^([0-9]+-?|-|\"([0-9]+-?|-)\"|'([0-9]+-?|-)')[]\`)}]*[\"']?[]\`)}]*\$"
 _bwimc_is_stream_copy() {
     [[ "$1" =~ $_bwimc_copy_re ]]
 }
