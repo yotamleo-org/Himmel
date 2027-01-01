@@ -738,7 +738,7 @@ scripts/test-check-plugin-drift.sh	mktemp	8
 scripts/test-claude-deepseek.sh	errexit	1
 scripts/test-claude-openrouter.sh	mktemp	1
 scripts/test-clean-fresh-lock.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/test-clean-only.sh	gnu-flag	3	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/test-clean-only.sh	gnu-flag	3	These cases require Linux procfs to assert that a live process in the checkout prevents pruning. The cases run only with procfs at scripts/test-clean-only.sh:183, :536 and :660.
 scripts/test-clean-prune-strays.sh	errexit	1
 scripts/test-clean-prune-strays.sh	mktemp	1
 scripts/test-clean-stray-sweep.sh	errexit	1
@@ -785,7 +785,7 @@ scripts/test-unlanded-work.sh	mktemp	25
 scripts/test-user-slug-resolve.sh	mktemp	1
 scripts/testing/test-claude-mock-turn.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/tmp-reap.sh	gnu-flag	6	These checks use procfs for session and judge-holder identity and liveness. Apply requires readable procfs on Linux at scripts/tmp-reap.sh:61, Darwin checks session liveness with kill -0 at :167, and judge holders are unknown without procfs at :475.
-scripts/uninstall.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/uninstall.sh	gnu-flag	2	The supervisor check reads Linux process arguments when readable at scripts/uninstall.sh:1933, otherwise it queries ps at :1936. It verifies the process arguments before signaling the PID.
 scripts/uninstall.sh	mktemp	1
 scripts/unlanded-work.sh	mktemp	4
 scripts/upstreams/drift-fix-cadence.sh	errexit	1
@@ -816,7 +816,7 @@ scripts/where-are-we/test-statusline-rollup.sh	mktemp	1
 scripts/where-are-we/test-statusline-segment.sh	mktemp	1
 scripts/where-are-we/test-statusline-wrapper.sh	mktemp	1
 scripts/worktree.sh	errexit	1
-scripts/worktree.sh	gnu-flag	4	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/worktree.sh	gnu-flag	4	Procfs supplies an extra PID existence check for stale lock detection, which skips Darwin at scripts/worktree.sh:696. The ancestor working-directory scan requires procfs at :1982. The caller working-directory check at :2046 also works without procfs.
 scripts/worktree.sh	mktemp	2
 templates/luna-second-brain/_profiles/salus/.claude/hooks/block-cloud-egress.sh	errexit	1
 templates/luna-second-brain/scripts/hooks/install-nostash-hooks.sh	errexit	1
