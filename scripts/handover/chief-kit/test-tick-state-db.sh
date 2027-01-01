@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Promise: the tick's end-of-tick state DB hook spools one bounded observation per tick through observe.sh, drains it detached, and never changes the tick's printed bytes, exit status or deadline.
 # Platform guard: the chief kit is Linux-only (flock, /proc/uptime, GNU stat); this suite exercises that platform.
+# Measurement only: select this suite on main without changing its assertions.
 # shellcheck disable=SC2015,SC2154,SC2059,SC2034,SC2010,SC2012,SC2016,SC2046,SC2089,SC2090,SC2123,SC2155,SC2174,SC2329
 set -uo pipefail
 
