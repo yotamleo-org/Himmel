@@ -706,7 +706,7 @@ scripts/t3/prepare-t3-resume.sh	gnu-flag	1	The Antigravity export uses a Linux i
 scripts/t3/relay-bind.sh	gnu-flag	1	The relay closes inherited file descriptors before running the command. It lists them from procfs and falls back to /dev/fd when procfs is absent at scripts/t3/relay-bind.sh:103.
 scripts/t3/test-harness-links.sh	gnu-flag	1	The fixture simulates absent procfs to exercise the Python fallback. The simulation is selected by the fixture check at scripts/t3/test-harness-links.sh:800.
 scripts/t3/test-prepare-t3-resume.sh	gnu-flag	1	The fixture forwards the in-memory file descriptor to a child on Linux. The capability check at scripts/t3/test-prepare-t3-resume.sh:112 selects the Linux cases or checks the unsupported-host refusal.
-scripts/t3/test-relay-bind.sh	gnu-flag	3	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/t3/test-relay-bind.sh	gnu-flag	3	The relay fixture inspects Linux procfs to verify standard input and inherited descriptors. It skips on other platforms at scripts/t3/test-relay-bind.sh:9.
 scripts/telegram/break-glass.sh	gnu-flag	3	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/telegram/dispatch-lane.sh	kill-after	1
 scripts/telegram/restart-bridge.sh	errexit	1
