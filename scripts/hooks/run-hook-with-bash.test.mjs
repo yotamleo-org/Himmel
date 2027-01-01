@@ -3887,7 +3887,7 @@ test('a kept check in its own entry that gives no answer leaves no process behin
   try {
     for (const name of LONE_KEPT) {
       const pidFile = join(dir, name);
-      const run = loneKept(name, `cat >/dev/null; sleep 300 & echo "$!" > '${pidFile}'; wait`, { RUN_HOOK_LONE_GUARD_TIMEOUT_MS: '700' });
+      const run = loneKept(name, `cat >/dev/null; sleep 20 & echo "$!" > '${pidFile}'; wait`, { RUN_HOOK_LONE_GUARD_TIMEOUT_MS: '700' });
       assert.equal(run.status, 2, `${name}: ${run.stderr}`);
       const pid = readFileSync(pidFile, 'utf8').trim();
       const left = spawnSync('ps', ['-p', pid, '-o', 'stat='], { encoding: 'utf8' }).stdout.trim();
