@@ -173,10 +173,10 @@ scripts/eval/relay-cost/test-real-bus-delivery.sh	gnu-flag	1	pre-existing GNU-on
 scripts/eval/retrieval-eval/pilot/fixtures/run/stub-claude	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/eval/retrieval-eval/pilot/test-run-pilot.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/eval/scrape-bench/vm-run-local.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/eval/test-burst-cost.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/eval/test-harness-run.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/eval/test-burst-cost.sh	gnu-flag	1	The live fork-count case requires readable Linux system counters at scripts/eval/test-burst-cost.sh:69. The synthetic-counter cases still run without procfs.
+scripts/eval/test-harness-run.sh	gnu-flag	2	The runner test reads Linux process states to confirm descendant exit. The suite skips Darwin at scripts/eval/test-harness-run.sh:6 because the runner requires Linux.
 scripts/eval/test-worktree-latency-curve.sh	errexit	1
-scripts/eval/worker-digest/test-worker-ledger.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/eval/worker-digest/test-worker-ledger.sh	gnu-flag	1	The status publication test reads Linux lock data to observe a waiting writer. If the lock table is absent or unreadable, the fixture waits until the deadline at scripts/eval/worker-digest/test-worker-ledger.sh:818.
 scripts/eval/worktree-latency-curve.sh	errexit	1
 scripts/evidence/drivers/himmel/12684.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/evidence/drivers/himmel/12704.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
