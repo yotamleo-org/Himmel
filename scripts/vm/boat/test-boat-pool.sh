@@ -3988,6 +3988,13 @@ SH
     check "InstaBox alone: the public commit under it comes from GitHub" test "$(git -C "$CASE/sent" rev-parse HEAD^)" = "$(git -C "$WT" merge-base "$head" HEAD)"
     check "InstaBox alone: only the change was sent, not the whole tree" test ! -e "$F/received"
     check "InstaBox alone: no commit of its own was sent" not_sent "$unpublished"
+    other_tree() {
+        rm -rf "$CASE/sent"
+        sed "s/--detach [0-9a-f]*/--detach $head/" "$CASE/copy.sh" >"$CASE/other.sh"
+        ! GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="url.file://$WT.insteadOf" GIT_CONFIG_VALUE_0=https://github.com/example/project \
+            sh "$CASE/other.sh" <"$F/received.pack" >/dev/null 2>&1 && [ "$(git -C "$CASE/sent" rev-parse HEAD)" = "$head" ]
+    }
+    check "InstaBox alone: another tree than the scanned one ends the copy" other_tree
     check "InstaBox alone: two starts" test "$(grep -c '^create ' "$F/second")" = 2
     git -C "$WT" update-ref refs/remotes/origin/main HEAD
     : >"$CASE/policy/seen"
