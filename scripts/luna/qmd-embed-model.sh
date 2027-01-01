@@ -289,8 +289,10 @@ swap_lock_acquire() {
             warn "clearing a stale swap lock (holder $(cat "$d/pid" 2>/dev/null || echo unknown) is gone)"
             serialized_stale_clear "$d"
         fi
-        claim_dir "$d" pid "$$" \
-            || die 2 "another qmd-embed-model swap holds $d (pid $(cat "$d/pid" 2>/dev/null || echo unknown)); wait for it, or remove the directory if that pid is gone"
+        if ! claim_dir "$d" pid "$$"; then
+            [ -d "$d" ] || die 5 "could not take $d, and nobody holds it now: check that the disk has room, then try again"
+            die 2 "another qmd-embed-model swap holds $d (pid $(cat "$d/pid" 2>/dev/null || echo unknown)); wait for it, or remove the directory if that pid is gone"
+        fi
     fi
     printf '%s\n' swap >"$d/role"
     trap swap_lock_release EXIT
