@@ -203,7 +203,8 @@ passes `--home <home>` for exactly that home, and every plain run refreshes the 
 A luna or medical vault has no Antigravity hooks unless you ran `--enable-global` or
 work in a Himmel Antigravity profile. A medical vault needs one of the two before Antigravity opens it.
 An adopted repo carries its own checks in `.agents/hooks.json`, started by `scripts/harnesses/antigravity-checks.sh`;
-with the global backstop or a Himmel profile both run, and either one can refuse a call.
+with the global backstop or a Himmel profile both run, and either one can refuse a call. The same holds for a vault
+into which you also installed Himmel as a project; the vault setup itself never writes that file.
 
 | Command | Effect |
 |---|---|

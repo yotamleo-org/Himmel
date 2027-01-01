@@ -338,7 +338,7 @@ plan_antigravity() {
   local f="$TARGET/$ANTIGRAVITY_HOOKS"
   [[ ! "$TARGET" -ef "$HIMMEL_ROOT" ]] || return 0
   if [[ -L "$TARGET/.agents" || -L "$f" ]] \
-    || { [[ -e "$f" ]] && ! jq -es 'length <= 1 and all(.[]; type == "object")' "$f" >/dev/null 2>&1; }; then
+    || { [[ -e "$f" ]] && ! { [[ -f "$f" ]] && jq -es 'length == 1 and (.[0] | type == "object")' "$f" >/dev/null 2>&1; }; }; then
     ANTIGRAVITY_STATE=unreadable
   else
     ANTIGRAVITY_STATE=ready
