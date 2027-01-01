@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Test that shipped lockfiles resolve a package at or above the release that fixes an
-# advisory: postcss-selector-parser in the docs site (GHSA-rj75-hqrm-r3gf) and zod under
-# the MCP server and AG-UI client lockfiles (SNYK-JS-ZOD-20510278, CVE-2023-54404).
+# advisory: postcss-selector-parser in the docs site (GHSA-rj75-hqrm-r3gf), zod under
+# the MCP server and AG-UI client lockfiles (SNYK-JS-ZOD-20510278, CVE-2023-54404) and
+# golang.org/x/text in core/go.mod (GHSA-jpjm-c3r5-q96r, GO-2026-6629).
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -14,6 +15,7 @@ fail() { printf '  FAIL  %s\n' "$1"; failures=$((failures + 1)); }
 
 lock_versions() {
   case "$1" in
+    *.mod) awk -v m="$2" '$1 == m { sub(/^v/, "", $2); print $2 }' "$1"; return ;;
     *.lock) grep -oE "\[\"$2@[^\"]+\"" "$1" | sed -E 's/^.*@//; s/"$//' ; return ;;
   esac
   node -e 'const l = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); const n = "node_modules/" + process.argv[2]; for (const [k, v] of Object.entries(l.packages)) if (k === n || k.endsWith("/" + n)) { if (!v.version) process.exit(1); console.log(v.version) }' "$1" "$2"
@@ -97,6 +99,7 @@ floor_rows jira-package-lock.pre-fix.json scripts/jira/package-lock.json zod 4.6
 floor_rows luna-correlate-bun.pre-fix.lock marketplace/plugins/luna-correlate/bun.lock zod 4.6.6 "$zod_adv"
 floor_rows telegram-himmel-bun.pre-fix.lock marketplace/plugins/telegram-himmel/bun.lock zod 4.6.6 "$zod_adv"
 floor_rows agui-web-bun.pre-fix.lock scripts/config-ui/agui-web/bun.lock zod 4.6.6 "$zod_adv"
+floor_rows core-go.pre-fix.mod core/go.mod golang.org/x/text 0.41.0 "GHSA-jpjm-c3r5-q96r, GO-2026-6629"
 meets_floor "$REPO_ROOT/marketplace/plugins/himmel-bus/package-lock.json" zod 4.6.6
 case $? in
   0) pass "marketplace/plugins/himmel-bus/package-lock.json resolves zod >= 4.6.6 ($zod_adv)" ;;
