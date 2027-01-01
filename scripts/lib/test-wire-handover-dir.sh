@@ -13,19 +13,19 @@ td="$(mktemp -d)"
 export HIMMEL_PROVENANCE_DIR="$td/prov"
 
 s1="$td/s1.json"
-bash "$wire" "$s1" "C:/Documents/luna/handovers" >/dev/null
-check "create on missing file" "$(jq -r '.env.HANDOVER_DIR' "$s1")" "C:/Documents/luna/handovers"
+bash "$wire" "$s1" "/srv/Documents/luna/handovers" >/dev/null
+check "create on missing file" "$(jq -r '.env.HANDOVER_DIR' "$s1")" "/srv/Documents/luna/handovers"
 
 s2="$td/s2.json"
-printf '%s' '{"statusLine":{"type":"command"},"env":{"HIMMEL_REPO":"C:/himmel"}}' > "$s2"
-bash "$wire" "$s2" "C:/Documents/luna/handovers" >/dev/null
-check "sibling env key preserved" "$(jq -r '.env.HIMMEL_REPO' "$s2")" "C:/himmel"
+printf '%s' '{"statusLine":{"type":"command"},"env":{"HIMMEL_REPO":"/srv/himmel"}}' > "$s2"
+bash "$wire" "$s2" "/srv/Documents/luna/handovers" >/dev/null
+check "sibling env key preserved" "$(jq -r '.env.HIMMEL_REPO' "$s2")" "/srv/himmel"
 check "top-level key preserved"   "$(jq -r '.statusLine.type' "$s2")" "command"
-check "HANDOVER_DIR added"        "$(jq -r '.env.HANDOVER_DIR' "$s2")" "C:/Documents/luna/handovers"
+check "HANDOVER_DIR added"        "$(jq -r '.env.HANDOVER_DIR' "$s2")" "/srv/Documents/luna/handovers"
 
 s4="$td/s4.json"
 printf '%s' 'not json {' > "$s4"
-if bash "$wire" "$s4" "C:/Documents/luna/handovers" >/dev/null 2>&1; then
+if bash "$wire" "$s4" "/srv/Documents/luna/handovers" >/dev/null 2>&1; then
   echo "FAIL: invalid JSON not refused"; fails=$((fails+1))
 else
   echo "ok - refuses invalid JSON"
@@ -33,21 +33,21 @@ fi
 check "invalid file unchanged" "$(cat "$s4")" "not json {"
 
 s5="$td/s5.json"
-bash "$wire" "$s5" "C:/Documents/luna/handovers" >/dev/null
+bash "$wire" "$s5" "/srv/Documents/luna/handovers" >/dev/null
 h5a="$(cat "$s5")"
-bash "$wire" "$s5" "C:/Documents/luna/handovers" >/dev/null
+bash "$wire" "$s5" "/srv/Documents/luna/handovers" >/dev/null
 check "idempotent re-run" "$(cat "$s5")" "$h5a"
 
 s6="$td/s6.json"
-printf '%s' '{"env":{"HANDOVER_DIR":"C:/Documents/luna-old/handovers","KEEP":"x"}}' > "$s6"
-bash "$wire" "$s6" "C:/Documents/luna-new/handovers" >/dev/null
-check "last-adopt-wins overwrite" "$(jq -r '.env.HANDOVER_DIR' "$s6")" "C:/Documents/luna-new/handovers"
+printf '%s' '{"env":{"HANDOVER_DIR":"/srv/Documents/luna-old/handovers","KEEP":"x"}}' > "$s6"
+bash "$wire" "$s6" "/srv/Documents/luna-new/handovers" >/dev/null
+check "last-adopt-wins overwrite" "$(jq -r '.env.HANDOVER_DIR' "$s6")" "/srv/Documents/luna-new/handovers"
 check "overwrite keeps sibling"   "$(jq -r '.env.KEEP' "$s6")" "x"
 
 s7="$td/s7.json"
 printf '   \n' > "$s7"
-bash "$wire" "$s7" "C:/Documents/luna/handovers" >/dev/null
-check "whitespace file -> created" "$(jq -r '.env.HANDOVER_DIR' "$s7")" "C:/Documents/luna/handovers"
+bash "$wire" "$s7" "/srv/Documents/luna/handovers" >/dev/null
+check "whitespace file -> created" "$(jq -r '.env.HANDOVER_DIR' "$s7")" "/srv/Documents/luna/handovers"
 
 s8dir="$td/vault8/handovers"
 mkdir -p "$s8dir"
@@ -66,15 +66,15 @@ if [ "$prev_hd" = "__UNSET__" ]; then unset HANDOVER_DIR; else export HANDOVER_D
 
 mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
 s8="$td/w8.json"; printf '{"model":"x"}\n' > "$s8"; chmod 640 "$s8"
-bash "$wire" "$s8" "C:/v/handovers" >/dev/null
-check "the settings file keeps its mode" "$(mode_of "$s8"):$(jq -r '.env.HANDOVER_DIR' "$s8")" "640:C:/v/handovers"
+bash "$wire" "$s8" "/srv/v/handovers" >/dev/null
+check "the settings file keeps its mode" "$(mode_of "$s8"):$(jq -r '.env.HANDOVER_DIR' "$s8")" "640:/srv/v/handovers"
 s9="$td/w9.json"; printf '{"model":"y"}\n' > "$s9"; printf 'keep' > "$td/victim9"
 ln -s "$td/victim9" "$s9.handoverdir.tmp"
-bash "$wire" "$s9" "C:/v/handovers" >/dev/null 2>&1
+bash "$wire" "$s9" "/srv/v/handovers" >/dev/null 2>&1
 check "a link at the old temp name is not written through" "$(cat "$td/victim9")" "keep"
-check "a link at the old temp name does not stop the write" "$(jq -r '.env.HANDOVER_DIR' "$s9")" "C:/v/handovers"
+check "a link at the old temp name does not stop the write" "$(jq -r '.env.HANDOVER_DIR' "$s9")" "/srv/v/handovers"
 printf '{"model":"z"}\n' > "$td/real10.json"; ln -s "$td/real10.json" "$td/w10.json"
-err10="$(bash "$wire" "$td/w10.json" "C:/v/handovers" 2>&1 >/dev/null)"; rc10=$?
+err10="$(bash "$wire" "$td/w10.json" "/srv/v/handovers" 2>&1 >/dev/null)"; rc10=$?
 check "a linked settings file is refused" "$([ "$rc10" -ne 0 ] && echo refused || echo written)" "refused"
 check "a linked settings file: link and target stay as they were" "$([ -L "$td/w10.json" ] && echo link || echo replaced):$(jq -c . "$td/real10.json")" 'link:{"model":"z"}'
 case "$err10" in *"link to $td/real10.json"*) got10=named ;; *) got10="$err10" ;; esac

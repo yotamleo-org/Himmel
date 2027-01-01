@@ -386,9 +386,7 @@ for page in $PENDING; do
 done
 
 PWSH_CALL=$'(^|[^A-Za-z0-9_.-])["\']?(pwsh|powershell)(\\.exe)?["\']?[[:space:]]+(-[A-Za-z]+([[:space:]]|$)|[^[:space:]]*\\.ps1)|(spawn|spawnSync|exec|execSync|execFile|execFileSync)\\([[:space:]]*.(pwsh|powershell)(\\.exe)?.[,)]'
-PWSH_ALLOW='scripts/cr/test-cr-guarded-closure.sh
-scripts/docs/test-docs-dropped-terms.sh
-scripts/handover/test-merge-on-green.sh'
+PWSH_ALLOW='scripts/docs/test-docs-dropped-terms.sh'
 
 pwsh_calls() {
   while IFS= read -r f; do
