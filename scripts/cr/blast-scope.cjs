@@ -17,7 +17,7 @@ const SCOPE = [
   /^scripts\/hooks\//,
   /^scripts\/ci\/check-/,
   /^scripts\/cr\/clear-(cr|review)-marker\.sh$/,
-  /^scripts\/(cr|handover)\/set-impl-family\.sh$/,
+  /^scripts\/cr\/set-impl-family\.sh$/,
   /^scripts\/testing\/check-/,
   /^scripts\/handover\/chief-kit\/ready-check\.sh$/,
   /^scripts\/guardrails\/egress-matrix\.json$/,
