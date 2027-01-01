@@ -498,7 +498,7 @@ got=$(GH="$ROOT/ghaw" tpc acme/widget 7 "$(aw_pr scripts/handover/critics.json)"
 [ "$got" = "2:list core-missing $CRITICS_ROW" ] || fail "9k: an older list let the reviewer list at its new place through: $got"
 aw_main "$ADOPTED" "$CORE_ALL"
 got=$(GH="$ROOT/ghaw" tpc acme/widget 7 "$(aw_pr scripts/handover/critics.json)" "$CA")
-[ "$got" = "0:hit scripts/handover/critics.json" ] || fail "9k: a list with every core line does not hit the reviewer list at its new place: $got"
+case "$got" in "2:anchor PR #7 touches trust path scripts/handover/critics.json "*) ;; *) fail "9k: a list with every core line does not name the reviewer list at its new place a trust path: $got" ;; esac
 aw_main '' '^deploy/'
 got=$(GH="$ROOT/ghaw" tpc acme/widget 7 "$(aw_pr .claude/settings.json)" "$CA")
 [ "$got" = "0:none" ] || fail "9k: a non-adopted repo's list was judged against the core: $got"
