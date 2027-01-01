@@ -142,64 +142,62 @@ install_boot_unit() {
   echo "ensure-qmd-daemon: installed and enabled $unit (runs $self at login$([ "$QMD_INDEX_NAME" = index ] && echo ", before $boot_before")); re-run after the plugin path changes"  # t13b-ok: message text only, starts nothing
 }
 
-args_name_index() {
-  local -a words
-  local w prev="" got=index
-  read -r -a words <<EOF
-$1
-EOF
-  for w in "${words[@]:-}"; do
-    [ "$prev" != --index ] || got="$w"
-    case "$w" in --index=*) got="${w#--index=}" ;; esac
-    prev="$w"
-  done
-  [ "$got" = "$QMD_INDEX_NAME" ]
-}
-
-args_port() {
-  local -a words
-  local w prev="" got=""
-  read -r -a words <<EOF
-$1
-EOF
-  for w in "${words[@]:-}"; do
-    [ "$prev" != --port ] || got="$w"
-    case "$w" in --port=*) got="${w#--port=}" ;; esac
-    prev="$w"
-  done
-  case "$got" in ''|*[!0-9]*) return 1 ;; esac
-  [ "${#got}" -le 9 ] && echo "$((10#$got))"
-}
-
 boot_show() { "$QMD_SYSTEMCTL" --user show -p "$1" --value "$2" 2>/dev/null; }
 
-unit_loaded() { [ "$(boot_show FragmentPath "$1")" -ef "$QMD_UNIT_DIR/$1" ]; }
+unit_loaded() {
+  local file="${QMD_UNIT_DIR//\/\//\/}/$1"
+  [ -f "$file" ] && [ ! -L "$file" ] && [ "$(boot_show FragmentPath "$1")" = "$file" ]
+}
+
+server_port() {
+  local index=index port="$shared_port" http=0 command="" program
+  program="${1##*/}"
+  case "${program%.exe}" in
+    qmd) shift ;;
+    bun|node) case "${2##*/}" in qmd|qmd.js) shift 2 ;; *) return 1 ;; esac ;;
+    *) return 1 ;;
+  esac
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --index|--port|--host)
+        [ "$#" -ge 2 ] || return 1
+        case "$1" in --index) index="$2" ;; --port) port="$2" ;; esac
+        shift ;;
+      --index=*) index="${1#*=}" ;;
+      --port=*) port="${1#*=}" ;;
+      --host=*) ;;
+      --http) http=1 ;;
+      mcp) [ -z "$command" ] || return 1; command=mcp ;;
+      *) return 1 ;;
+    esac
+    shift
+  done
+  [ "$command$http" = mcp1 ] && [ "$index" = "$QMD_INDEX_NAME" ] && echo "$port"
+}
 
 server_pid() {
-  local pid args first second _
-  while read -r pid args; do
-    read -r first second _ <<EOF
-$args
-EOF
-    first="${first##*/}"
-    case "${first%.exe}" in
-      qmd) ;;
-      bun|node) case "${second##*/}" in qmd|qmd.js) ;; *) continue ;; esac ;;
-      *) continue ;;
-    esac
-    case " $args " in *" mcp "*"--http "*) ;; *) continue ;; esac
-    args_name_index "$args" || continue
-    [ "$(args_port "$args" || echo "$shared_port")" = "$1" ] || continue
-    echo "$pid"
+  local dir word
+  local -a argv
+  for dir in "${QMD_PROC:-/proc}"/[0-9]*; do
+    [ -O "$dir" ] || continue
+    argv=()
+    while IFS= read -r -d '' word; do argv+=("$word"); done 2>/dev/null < "$dir/cmdline"
+    [ "${#argv[@]}" -gt 1 ] && [ "$(server_port "${argv[@]}")" = "$1" ] || continue
+    echo "${dir##*/}"
     return 0
-  done <<EOF
-$("$QMD_PS" -u "$(id -u)" -o pid= -o args= 2>/dev/null)
-EOF
+  done
   return 1
 }
 
+serves_from_unit() {
+  local main
+  case "$("$QMD_CURL" -s -m 2 "http://localhost:$2/health" 2>/dev/null)" in *'"status":"ok"'*) ;; *) return 1 ;; esac
+  main="$(boot_show MainPID "$1")"
+  [ "$(boot_show ActiveState "$1")" = active ] && [ -n "$main" ] && [ "$(server_pid "$2")" = "$main" ]
+}
+
 hand_over() {
-  local unit="$1" stem="${1%.service}" port="$shared_port" url pid main tasks QMD_INDEX_NAME=index
+  local unit="$1" stem="${1%.service}" port="$shared_port" url pid main tasks tries QMD_INDEX_NAME=index
   if ! unit_loaded "$unit"; then
     echo "ensure-qmd-daemon: systemd does not use $QMD_UNIT_DIR/$unit; no server was moved" >&2  # t13b-ok: message text only, starts nothing
     return 1
@@ -220,10 +218,16 @@ hand_over() {
     return
   fi
   if "$QMD_SYSTEMCTL" --user restart "$unit"; then  # t13b-ok: moves the one running qmd server of this index into its unit
-    pid="$(server_pid "$port")" || return 0
-    [ "$pid" != "$(boot_show MainPID "$unit")" ] || return 0
+    case "${QMD_WAIT_TRIES:-}" in ''|*[!0-9]*) tries=10 ;; *) tries=$((10#$QMD_WAIT_TRIES)) ;; esac
+    while :; do
+      serves_from_unit "$unit" "$port" && return 0
+      tries=$((tries - 1))
+      [ "$tries" -gt 0 ] || break
+      sleep 1
+    done
   fi
-  echo "ensure-qmd-daemon: the qmd server of $unit was not moved into it${pid:+ (PID $pid)}. Look: journalctl --user -u $unit, then run this again" >&2  # t13b-ok: message text only, starts nothing
+  pid="$(server_pid "$port")"
+  echo "ensure-qmd-daemon: $unit does not serve its index after the restart${pid:+, the server is PID $pid}. Look: journalctl --user -u $unit, then run this again" >&2  # t13b-ok: message text only, starts nothing
   return 1
 }
 
@@ -432,6 +436,20 @@ recycle_lock="$qmd_state_dir/recycle$idx_sfx.lock"
 recycle_stamp="$qmd_state_dir/recycle$idx_sfx.stamp"
 recycle_log="$qmd_state_dir/recycle$idx_sfx.log"
 
+args_name_index() {
+  local -a words
+  local w prev="" got=index
+  read -r -a words <<EOF
+$1
+EOF
+  for w in "${words[@]:-}"; do
+    [ "$prev" != --index ] || got="$w"
+    case "$w" in --index=*) got="${w#--index=}" ;; esac
+    prev="$w"
+  done
+  [ "$got" = "$QMD_INDEX_NAME" ]
+}
+
 qmd_rss() {
   local row rss etime args
   row="$("$QMD_PS" -o rss= -o etime= -o args= -p "$1" 2>/dev/null)" || return 1
@@ -443,6 +461,21 @@ EOF
   args_name_index "$args" || return 1
   last_args="$args"
   echo "$rss $etime"
+}
+
+args_port() {
+  local -a words
+  local w prev="" got=""
+  read -r -a words <<EOF
+$1
+EOF
+  for w in "${words[@]:-}"; do
+    [ "$prev" != --port ] || got="$w"
+    case "$w" in --port=*) got="${w#--port=}" ;; esac
+    prev="$w"
+  done
+  case "$got" in ''|*[!0-9]*) return 1 ;; esac
+  [ "${#got}" -le 9 ] && echo "$((10#$got))"
 }
 
 index_serves() {

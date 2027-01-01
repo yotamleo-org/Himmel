@@ -36,7 +36,8 @@ bin="$work/bin"
 mkdir -p "$bin"
 printf '#!/bin/sh\nexit 1\n' > "$bin/no-ps"
 chmod +x "$bin/no-ps"
-export QMD_PS="$bin/no-ps"
+export QMD_PS="$bin/no-ps" QMD_PROC="$work/proc"
+mkdir -p "$QMD_PROC"
 
 if ! command -v timeout >/dev/null 2>&1; then
   cat > "$bin/timeout" <<'TOEOF'
@@ -72,6 +73,7 @@ cat > "$mock_curl" <<'EOF'
 qmd_reply='{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"qmd","version":"2.5.2"},"instructions":"QMD is your local search engine."}}'
 mode="${QMD_MOCK_CURL_MODE:-dead}"
 [ "$mode" = sentinel ] && [ "${QMD_MOCK_SENTINEL_AUTH:-0}" = 1 ] && [ -f "$QMD_MOCK_STATE/alive" ] && mode=auth401
+case "$mode $*" in alive*/health) printf '{"status":"ok","uptime":3}'; exit 0 ;; esac
 case "$mode" in
   alive)   printf '%s' "$qmd_reply"; exit 0 ;;
   foreign) printf '%s' '{"jsonrpc":"2.0","id":1,"result":{"serverInfo":{"name":"other-server"}}}'; exit 0 ;;
@@ -1051,7 +1053,13 @@ if [ "${1:-}" = --user ] && [ "${2:-}" = show ]; then
   exit 0
 fi
 case "${2:-}" in
-  restart) [ -z "${QMD_MOCK_MAIN:-}" ] || echo "$QMD_MOCK_MAIN" > "$QMD_MOCK_STATE/show-MainPID-$3"; exit "${QMD_MOCK_RESTART_RC:-0}" ;;
+  restart)
+    if [ -n "${QMD_MOCK_MAIN:-}" ]; then
+      echo "$QMD_MOCK_MAIN" > "$QMD_MOCK_STATE/show-MainPID-$3"
+      echo active > "$QMD_MOCK_STATE/show-ActiveState-$3"
+    fi
+    [ -z "${QMD_MOCK_EXITS:-}" ] || rm -r "${QMD_PROC:?}/$QMD_MOCK_EXITS"
+    exit "${QMD_MOCK_RESTART_RC:-0}" ;;
   show-environment) exit "${QMD_MOCK_MANAGER_RC:-0}" ;;
   daemon-reload) exit "${QMD_MOCK_RELOAD_RC:-0}" ;;
 esac
@@ -1163,12 +1171,6 @@ ps3="$work/ps3"
 mkdir -p "$ps3"
 cat > "$ps3/ps" <<'EOF'
 #!/usr/bin/env bash
-if [ "$1" = -u ]; then
-  for f in "$QMD_MOCK_STATE"/ps3-args-*; do
-    kill -0 "${f##*-}" 2>/dev/null && echo "${f##*-} $(cat "$f")"
-  done
-  exit 0
-fi
 pid="${!#}"
 kill -0 "$pid" 2>/dev/null || exit 1
 echo "$pid" >> "$QMD_MOCK_STATE/ps3-pids.log"
@@ -1180,7 +1182,13 @@ xdg3="$work/xdg3"
 mkdir -p "$xdg3/qmd"
 default_argv="bun /x/dist/cli/qmd.js mcp --http --port 8181"
 gmail_argv="bun /x/dist/cli/qmd.js --index gmail --port $test_port mcp --http --daemon"
-set_proc() { echo "$2" > "$state/ps3-rss-$1"; echo "$3" > "$state/ps3-args-$1"; }
+set_argv() { local p="$1"; shift; mkdir -p "$QMD_PROC/$p"; printf '%s\0' "$@" > "$QMD_PROC/$p/cmdline"; }
+set_proc() {
+  echo "$2" > "$state/ps3-rss-$1"; echo "$3" > "$state/ps3-args-$1"
+  # shellcheck disable=SC2086 # one field per word
+  set_argv "$1" $3
+}
+drop_proc() { rm -rf "$state/ps3-rss-$1" "$state/ps3-args-$1" "${QMD_PROC:?}/$1"; }
 two_procs() {
   rm -f "$xdg3/qmd/"* "$state/ps3-pids.log"
   sleep 300 & dflt_pid=$!
@@ -1203,7 +1211,7 @@ run_idx() {
   rc=$?
   set -e
 }
-reap_two() { kill "$dflt_pid" "$gm_pid" 2>/dev/null || true; wait "$dflt_pid" "$gm_pid" 2>/dev/null || true; }
+reap_two() { kill "$dflt_pid" "$gm_pid" 2>/dev/null || true; wait "$dflt_pid" "$gm_pid" 2>/dev/null || true; drop_proc "$dflt_pid"; drop_proc "$gm_pid"; }
 
 two_procs "$default_argv" 7340032 "$gmail_argv" 1048576
 run_idx QMD_INDEX_NAME=gmail
@@ -1218,6 +1226,7 @@ echo "ok (z14): a healthy named index reads its own pidfile and leaves the defau
 
 two_procs "$default_argv" 1048576 "$gmail_argv" 1048576
 kill -KILL "$gm_pid" 2>/dev/null; wait "$gm_pid" 2>/dev/null || true
+drop_proc "$gm_pid"
 rm -f "$state/alive" "$state/qmd-argv.log"
 UNWIND=0 QMD_MOCK_STATE="$state" bash "$fake_daemon" &
 gm_pid=$!
@@ -1253,7 +1262,9 @@ grep -q 'recycle: restart rc=0' "$xdg3/qmd/recycle-gmail.log" 2>/dev/null || fai
 grep -qx -- "--index gmail --port $test_port mcp --http --daemon" "$state/qmd-argv.log" || fail "(z14b) named over ceiling: the restart did not start the gmail index ($(cat "$state/qmd-argv.log" 2>/dev/null))"
 kill -0 "$gm_pid" 2>/dev/null && fail "(z14b) named over ceiling: its own server was not stopped"
 kill -0 "$dflt_pid" 2>/dev/null || fail "(z14b) named over ceiling: the default index's server was stopped"
-kill "$(cat "$xdg3/qmd/mcp-gmail.pid")" 2>/dev/null || true
+restarted_pid="$(cat "$xdg3/qmd/mcp-gmail.pid")"
+kill "$restarted_pid" 2>/dev/null || true
+drop_proc "$restarted_pid"
 reap_two
 echo "ok (z14b): a named recycle uses its own lock, stamp and log, stops only its own server, and restarts it"
 
@@ -1478,7 +1489,7 @@ case "$2" in
     case "$4" in
       PIDFile) [ "$QMD_MOCK_SUB" = older ] || echo "/run/user/1000/${6%.service}.pid" ;;
       SubState) echo "$QMD_MOCK_SUB" ;;
-      FragmentPath) [ "$QMD_MOCK_SUB" = elsewhere ] && echo "/elsewhere/$6" || echo "$QMD_UNIT_DIR/$6" ;;
+      FragmentPath) [ "$QMD_MOCK_SUB" = elsewhere ] && echo "$QMD_MOCK_LIVE/$6" || echo "$QMD_UNIT_DIR/$6" ;;
     esac ;;
   start|restart) [ "${QMD_MOCK_UNIT_FAILS:-0}" = 1 ] && exit 1; touch "$QMD_MOCK_STATE/alive" ;;
 esac
@@ -1498,8 +1509,18 @@ session_start dead
 case "$calls" in *' start '*) fail "(z24) a home without the unit file reached a unit of the same name ($calls)" ;; esac
 [ -e "$state/qmd-argv.log" ] || fail "(z24) without the unit file the direct start was not used"
 run_unit
+export QMD_MOCK_LIVE="$work/live"
+mkdir -p "$QMD_MOCK_LIVE"
 session_start elsewhere
 case "$calls" in *' start '*) fail "(z24) a unit systemd loaded from another home was started ($calls)" ;; esac
+mv "$unit" "$QMD_MOCK_LIVE/"
+ln -s "$QMD_MOCK_LIVE/qmd-daemon.service" "$unit"
+session_start elsewhere
+case "$calls" in *' start '*) fail "(z24) the live unit was started through another home's link to it ($calls)" ;; esac
+session_start dead
+case "$calls" in *' start '*) fail "(z24) a unit file that is a link was accepted ($calls)" ;; esac
+rm "$unit"
+run_unit
 session_start dead
 [ "$rc" -eq 0 ] || fail "(z24) unit start: expected rc 0, got $rc ($out)"
 grep -qxF -- '--user start qmd-daemon.service' <<< "$calls" || fail "(z24) a session did not start the server through its unit ($calls)"
@@ -1547,14 +1568,23 @@ rm -f "$xdg3/qmd/"*.pid "$state/alive"
 run_idx QMD_UNIT_PIDFILE="$work/unit.pid" QMD_MOCK_CURL_MODE=sentinel
 kill -0 "$dflt_pid" 2>/dev/null && fail "(z25) a server whose pid file is in another cache directory was not taken over ($out)"
 reap_two
-for other in 'bash -c qmd mcp --http --port 8181' 'node /x/agent.js qmd mcp --http --port 8181' 'bun /x/qmd.js search mcp' \
-  'bun /x/qmd.js mcp --http --port 9999' 'bun /x/qmd.js --index salus mcp --http --port 8181'; do
-  two_procs "$other" 1048576 "$gmail_argv" 1048576
+not_a_server() {
+  two_procs "$default_argv" 1048576 "$gmail_argv" 1048576
+  set_argv "$dflt_pid" "$@"
   rm -f "$state/alive"
   run_idx QMD_UNIT_PIDFILE="$work/unit.pid" QMD_MOCK_CURL_MODE=sentinel
-  kill -0 "$dflt_pid" 2>/dev/null || fail "(z25) a process that is not this index's server was killed ($other, $out)"
+  kill -0 "$dflt_pid" 2>/dev/null || fail "(z25) a process that is not this index's server was killed ($*, $out)"
   reap_two
-done
+}
+not_a_server bun /x/qmd.js search 'mcp --http'
+not_a_server bun /x/qmd.js search mcp --http
+not_a_server /x/qmd query 'mcp --http --port 8181'
+not_a_server bash -c 'qmd mcp --http --port 8181'
+not_a_server node /x/agent.js qmd mcp --http --port 8181
+not_a_server bun /x/qmd.js mcp
+not_a_server bun /x/qmd.js mcp stop --http
+not_a_server bun /x/qmd.js mcp --http --port 9999
+not_a_server bun /x/qmd.js --index salus mcp --http --port 8181
 echo "ok (z25): the unit replaces a server of its index that runs outside it, and leaves other indexes alone"
 
 old_unit() {
@@ -1569,7 +1599,7 @@ Environment="QMD_MCP_URL=http://localhost:8183/mcp"
 old_gmail() { old_unit ", gmail index" "" "$gmail_env" > "$units/qmd-daemon-gmail.service"; }
 upgrade() {
   rm -f "$state/systemctl.log"
-  run_idx QMD_SYSTEMCTL="$bin/systemctl" QMD_UNIT_DIR="$units" QMD_PS3_ETIME=10:00 "$@" -- --upgrade-boot-units
+  run_idx QMD_SYSTEMCTL="$bin/systemctl" QMD_UNIT_DIR="$units" QMD_WAIT_TRIES=1 "$@" -- --upgrade-boot-units
   calls="$(grep -E 'start|stop|reload' "$state/systemctl.log" 2>/dev/null || true)"
 }
 rm -rf "$units"; rm -f "$state"/show-*
@@ -1613,6 +1643,13 @@ upgrade QMD_MOCK_RESTART_RC=1
 [ "$rc" -eq 1 ] || fail "(z26) a failed handover must be an error: got rc $rc ($out)"
 upgrade
 [ "$rc" -eq 1 ] || fail "(z26) a restart that leaves the server outside its unit must be an error: got rc $rc ($out)"
+upgrade QMD_MOCK_MAIN="$dflt_pid" QMD_MOCK_CURL_MODE=dead
+[ "$rc" -eq 1 ] || fail "(z26) a moved server that does not answer must be an error: got rc $rc ($out)"
+set_show MainPID qmd-daemon.service 0
+upgrade QMD_MOCK_MAIN="$dflt_pid" QMD_MOCK_EXITS="$dflt_pid"
+[ "$rc" -eq 1 ] || fail "(z26) a server that exits right after the restart must be an error: got rc $rc ($out)"
+set_proc "$dflt_pid" 1048576 "$default_argv"
+set_show MainPID qmd-daemon.service 0
 upgrade QMD_MOCK_MAIN="$dflt_pid"
 [ "$rc" -eq 0 ] || fail "(z26) a rerun after a failed handover: expected rc 0, got $rc ($out)"
 case "$calls" in *'restart qmd-daemon.service'*) ;; *) fail "(z26) a rerun after a failed handover did not move the server ($calls)" ;; esac
@@ -1660,4 +1697,5 @@ run_unit QMD_DAEMON_OFF_FLAG=/flags/qmd.off
 grep -qxF 'Environment="QMD_DAEMON_OFF_FLAG=/flags/qmd.off"' "$units/qmd-daemon.service" || fail "(z26) a custom off flag did not reach the unit"
 echo "ok (z26): only --upgrade-boot-units changes older units: settings kept, running servers moved, stopped ones left stopped, all undone when systemd does not reload"
 
+for f in "$state"/ps3-args-* "$QMD_PROC"/*; do [ ! -e "$f" ] || fail "a process fixture outlived its process ($f)"; done
 echo "PASS: all ensure-qmd-daemon cases"
