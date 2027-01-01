@@ -1,37 +1,4 @@
 #!/usr/bin/env python3
-"""series-ledger.py: the one reader and writer of a stacked series' ledger <sid>.json.
-
-Invariant: every ledger write goes through this script, under its lock; exactly one worker writes a series, and
-only `pass` moves it.
-
-USAGE
-    series-ledger.py read     --ledger P
-    series-ledger.py create   --ledger P --sid S --completes-ticket yes|no --writer DOC [--grant TEXT]
-    series-ledger.py add-item --ledger P --key K [--branch B] [--worktree W] [--cut-from SHA] [--wip SHA]
-                              [--writes a,b] [--state planned|authoring|committed|published|abandoned]
-                              [--publish-branch B] [--published-head SHA]
-                              [--scope TEXT] [--do-not TEXT]... [--commit-text TEXT]
-    series-ledger.py set     --ledger P [--key K] field=value ...     (item fields with --key, else top-level)
-    series-ledger.py pass     --ledger P --from DOC --to DOC
-    series-ledger.py find     --bucket B --doc DOC --manifest M      (reads <B>/series/*.json; takes no lock)
-
-Ledger fields: sid, completes_ticket, writer, grant, passes[{from,to,at}], items[{key, branch, worktree,
-cut_from, wip, writes[], state, publish_branch, published_head, and when given scope, do_not[], commit_text}].
-`add-item` alone records scope, do_not and commit_text (the item's own instructions, which series-next.sh start prints);
-`set` refuses them, sid, writer, passes and items (only `pass` moves the writer), the item key, any unknown field,
-and any state outside the five known ones.
-
-Every write takes flock on <P>.lock, reads the ledger, changes it and replaces it by write-temp-then-rename, so
-a reader never sees a half-written file and two writers never lose an update. `read` takes no lock.
-
-`find` prints one line, `<sid> <ledger realpath> <writer|from> <label|->`, or nothing: the series DOC belongs to,
-as the ledger's writer or as the `from` of a pass, and the label of the one fleet-manifest entry whose doc is the
-ledger's current writer (`-` for no entry or several). Paths are compared by realpath. An unreadable ledger is exit 1.
-
-Exit: 0 ok, 1 ledger missing or not valid JSON or not writable (a read-only directory), 2 usage or a refused field/state, 3 lock timeout
-(SERIES_LEDGER_LOCK_TIMEOUT seconds, default 10), 4 conflict (ledger exists, duplicate or unknown key, `pass`
-from a doc that is not the writer).
-"""
 import argparse
 import datetime
 import fcntl
@@ -85,8 +52,6 @@ def store(path, data):
 
 
 class Locked:
-    """flock on <ledger>.lock, polled until SERIES_LEDGER_LOCK_TIMEOUT."""
-
     def __init__(self, path):
         self.lock_path = path + ".lock"
         self.f = None
@@ -214,7 +179,6 @@ def cmd_pass(a):
 
 
 def manifest_label(manifest, doc):
-    """The manifest `label` of the one entry whose doc is DOC (by realpath), else "-" for no entry or several."""
     try:
         with open(manifest, encoding="utf-8") as f:
             data = json.load(f)
@@ -231,8 +195,6 @@ def manifest_label(manifest, doc):
 
 
 def cmd_find(a):
-    """<sid> <ledger> <writer|from> <label|->: the series DOC belongs to, as the ledger's writer or as a doc that
-    passed it on, and the manifest label of the ledger's current writer. A writer role wins over a from role."""
     series = os.path.join(a.bucket, "series")
     try:
         names = sorted(n for n in os.listdir(series) if n.endswith(".json"))
