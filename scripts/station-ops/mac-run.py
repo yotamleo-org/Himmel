@@ -33,11 +33,12 @@ NOTE_S = 300
 ALERT_S = 3600
 MIN_OUTSIDE_PERCENT = 20
 GRACE_S = 5
-SHELL_LINE = ("[[ -n $SSH_CONNECTION && -z $HIMMEL_MAC_RUN && $ZSH_EXECUTION_STRING != *tart* && $ZSH_EXECUTION_STRING =~ "
-              "'(^|[^a-z.])(bash|sh|zsh|node|bun|npm|go)[^;|&]*(test|prove|suite|lint|mut)' ]] && "
+SHELL_LINE = ("[[ -n $SSH_CONNECTION && -z $HIMMEL_MAC_RUN && ! $ZSH_EXECUTION_STRING =~ '(^|[ /;&|])tart ' && $ZSH_EXECUTION_STRING =~ "
+              "'(^|[^a-z.])(bash|sh|zsh|node|bun|npm|go|make)[^;|&]*(test|prove|suite|lint|mut)"
+              "|(^|[;&|]) *[^ ;|&]*(test|prove|suite|lint|mut)[^ /;|&]*[.](sh|py|mjs)( |;|$)' ]] && "
               "exec /usr/bin/python3 -I %s --auto $ZSH_EXECUTION_STRING  # test runs take turns: mac-run.py")
 FOLDER = re.compile(r"/(?:inner_tmp|himmel_tmp)(?:\.noindex)?/([^/\s'\";]+)")
-NAMED = re.compile(r"mac-run(?:\.py)?\s+([^-\s]\S*)\s+--\s")
+NAMED = re.compile(r"mac-run(?:\.py)?\s+(?:--since\s+(\d+)\s+)?([^-\s]\S*)\s+--\s")
 
 
 def table():
@@ -133,7 +134,7 @@ def locked():
 
 class Turn:
     def __init__(self, ticket, command, since):
-        os.makedirs(LINE, exist_ok=True)
+        os.makedirs(LINE, mode=0o700, exist_ok=True)
         self.idle = Idle()
         self.me = {"ticket": ticket, "command": command[:200], "came": since, "runs": False}
         with locked():
@@ -173,9 +174,14 @@ class Turn:
 
 def end_tree(child, known):
     """ends the run and everything it started, also what moved to a group of its own"""
+    mine = {}
     for sig in (signal.SIGTERM, signal.SIGKILL):
-        known |= below(child.pid)
+        if child.poll() is None:
+            known |= below(child.pid)
+        now = born()
         for pid in known:
+            if pid not in now or mine.setdefault(pid, now[pid]) != now[pid]:
+                continue
             try:
                 os.kill(pid, sig)
             except (ProcessLookupError, PermissionError):
@@ -186,6 +192,12 @@ def end_tree(child, known):
             if not any(alive(p) for p in known):
                 return
             time.sleep(0.1)
+
+
+def born():
+    """{pid: when it started}: a number that another process got since then is not the same process"""
+    out = subprocess.run(["ps", "-Ao", "pid=,lstart="], stdout=subprocess.PIPE, universal_newlines=True).stdout
+    return {int(pid): when for pid, when in (line.split(None, 1) for line in out.splitlines())}
 
 
 def below(pid):
@@ -324,7 +336,7 @@ def load_line():
 
 
 def main(words):
-    os.makedirs(LINE, exist_ok=True)
+    os.makedirs(LINE, mode=0o700, exist_ok=True)
     since = None
     if words[:1] == ["--since"] and len(words) > 1 and words[1].isdigit():
         since, words = int(words[1]), words[2:]
@@ -335,8 +347,9 @@ def main(words):
     elif words == ["--load"]:
         load_line()
     elif len(words) == 2 and words[0] == "--auto":
-        m = NAMED.search(words[1]) or FOLDER.search(words[1])
-        return run(m.group(1) if m else "ssh-%d" % os.getpid(), ["/bin/zsh", "-c", words[1]], words[1])
+        named, folder = NAMED.search(words[1]), FOLDER.search(words[1])
+        ticket = named.group(2) if named else folder.group(1) if folder else "ssh-%d" % os.getpid()
+        return run(ticket, ["/bin/zsh", "-c", words[1]], words[1], int(named.group(1)) if named and named.group(1) else None)
     elif len(words) > 2 and words[1] == "--" and not words[0].startswith("-"):
         return run(words[0], words[2:], " ".join(words[2:]), since)
     else:

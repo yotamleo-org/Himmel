@@ -6,9 +6,8 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 # shellcheck source=../lib/prim.sh
 . "$HERE/../lib/prim.sh"
 W="$(tmpdir)" || exit 1
-PIDS=""
-# shellcheck disable=SC2086 # a list of pids
-trap 'kill $PIDS 2>/dev/null; rm -rf "$W"' EXIT
+# shellcheck disable=SC2046 # a list of pids
+trap 'kill $(jobs -p) 2>/dev/null; rm -rf "$W"' EXIT
 export HIMMEL_MAC_RUN_DIR="$W/state"
 unset HIMMEL_MAC_RUN HIMMEL_MAC_RUN_CALLER
 export HIMMEL_MAC_RUN_STEP_S=0.1
@@ -48,7 +47,7 @@ waits() { grep -q "^waits .* $1 " <<< "$(mr --list)"; }
 folder() { grep -oE "/(inner_tmp|himmel_tmp)(\.noindex)?/[^/]+" <<< "$1/" | head -n 1 | sed "s#.*/##"; }
 gone() { ! kill -0 "$1" 2>/dev/null; }
 # shellcheck disable=SC2016 # expanded by the child
-hold() { python3 -I "$HERE/mac-run.py" ${SINCE:+--since "$SINCE"} "$1" -- bash -c 'echo $$ > "$1"; while [ ! -e "$2" ]; do sleep 0.05; done' _ "$W/$2.up" "$W/$2.stop" 2> "$W/$2.err" & LAST=$!; PIDS="$PIDS $LAST"; }
+hold() { python3 -I "$HERE/mac-run.py" ${SINCE:+--since "$SINCE"} "$1" -- bash -c 'echo $$ > "$1"; while [ ! -e "$2" ]; do sleep 0.05; done' _ "$W/$2.up" "$W/$2.stop" 2> "$W/$2.err" & LAST=$!; }
 
 hold A a1
 check "the first run starts" "$(until_true test -s "$W/a1.up")" yes
@@ -102,7 +101,6 @@ check "a run works in the class that lets a person's programs go first" "$(mr U 
 sleep 300 & boss=$!
 # shellcheck disable=SC2016 # expanded by the child
 HIMMEL_MAC_RUN_CALLER=$boss python3 -I "$HERE/mac-run.py" E -- bash -c 'sleep 300 & echo $! > "$1.part" && mv "$1.part" "$1"; wait' _ "$W/e.child" 2> "$W/e.err" & run=$!
-PIDS="$PIDS $run"
 check "a run over ssh starts" "$(until_true test -s "$W/e.child")" yes
 kill "$boss"
 wait "$run"
@@ -174,9 +172,15 @@ if command -v zsh >/dev/null && [ -x /usr/bin/python3 ]; then
     echo 'echo "$HIMMEL_MAC_RUN"' > "$W/inner_tmp/TICKET-2/prove.sh"
     over_ssh() { ZDOTDIR="$W/z" SSH_CONNECTION=x zsh -c "$1"; }
     check "a test run over ssh takes its turn by itself, under its folder's name" "$(over_ssh "bash $W/inner_tmp/TICKET-2/prove.sh")" "$(folder "$W/inner_tmp/TICKET-2")"
+    chmod +x "$W/inner_tmp/TICKET-2/prove.sh"
+    check "so does a test that is started without bash" "$(over_ssh "cd / && $W/inner_tmp/TICKET-2/prove.sh")" "$(folder "$W/inner_tmp/TICKET-2")"
+    cp "$W/inner_tmp/TICKET-2/prove.sh" "$W/inner_tmp/TICKET-2/test-restart.sh"
+    check "and one with 'start' in its name" "$(over_ssh "bash $W/inner_tmp/TICKET-2/test-restart.sh")" "$(folder "$W/inner_tmp/TICKET-2")"
     ln -s "$HERE/mac-run.py" "$W/mac-run"
     idle 0
     check "a run that names its ticket keeps that name and does not wait for itself" "$(over_ssh "python3 -I $W/mac-run TICKET-3 -- bash $W/inner_tmp/TICKET-2/prove.sh; grep -o 'TICKET-3\", \"waited' $W/state/runs.jsonl; python3 -I $W/mac-run --list | grep -c 'runs .* TICKET-3 '")" "TICKET-3
+1"
+    check "nor does one that says since when it waited, and that time counts" "$(over_ssh "python3 -I $W/mac-run --since $(($(date +%s) - 500)) TICKET-4 -- bash $W/inner_tmp/TICKET-2/prove.sh; grep -cE 'TICKET-4\", \"waited_s\": 50[0-9]' $W/state/runs.jsonl")" "TICKET-4
 1"
     check "reading a log does not" "$(over_ssh "echo \"\$HIMMEL_MAC_RUN\"; cat $W/inner_tmp/TICKET-2/prove.sh")" "
 $(cat "$W/inner_tmp/TICKET-2/prove.sh")"
