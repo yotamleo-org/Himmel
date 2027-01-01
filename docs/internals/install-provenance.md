@@ -197,7 +197,8 @@ it, is reused. The temporary name is `<sidecar>.tmp.<pid>`, one per run; the
 next save removes those of runs that are gone. The step goes on only when the
 published sidecar matches the live file. Several changed units of one file, such
 as two keys of `settings.json`, share the sidecar the first of them made in this
-run: it holds the whole file as it was. If the save cannot be made (a sidecar with other
+run: it holds the whole file as it was. A file edited since the run last wrote
+it no longer shares it, so that unit is kept. If the save cannot be made (a sidecar with other
 bytes or a symlink already sits at that path, or the copy fails) nothing is
 restored: the unit is recorded `failed` and its backup is kept.
 `--yes` never restores. The offer reads the terminal through fd 8, saved at

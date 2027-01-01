@@ -521,9 +521,9 @@ _provread_backup_is_as_recorded() {
 }
 
 prov_read_apply() {
-    local u="$1" action="$2" dry=0 kind path ptr
+    local u="$1" action="$2" dry=0 link=0 kind path ptr
     shift 2
-    while [ $# -gt 0 ]; do case "$1" in --dry-run) dry=1; shift ;; *) shift ;; esac; done
+    while [ $# -gt 0 ]; do case "$1" in --dry-run) dry=1; shift ;; --link) link=1; shift ;; *) shift ;; esac; done
     kind=$(printf '%s' "$u" | jq -r '.kind')
     path=$(printf '%s' "$u" | jq -r '.path // ""')
     ptr=$(printf '%s' "$u" | jq -r '.unit // ""')
@@ -557,7 +557,7 @@ prov_read_apply() {
             ;;
         file)
             if [ "$action" = "remove" ]; then
-                if [ -f "$path" ] || [ -L "$path" ]; then _provread_guarded rm -f -- "$path" || { _provread_err "cannot remove $path"; return 1; }; fi
+                if { [ -f "$path" ] && [ ! -L "$path" ]; } || { [ "$link" = 1 ] && [ -L "$path" ]; }; then _provread_guarded rm -f -- "$path" || { _provread_err "cannot remove $path"; return 1; }; fi
                 return 0
             fi
             local backup mode eff_sha

@@ -611,22 +611,45 @@ printf 'half' > "$DEST87.himmel-uninstall-backup.tmp.$DEAD87"
 RUN_TTY_ANSWER=$'y\nr' run_uninstall --skip-tasks --skip-plugins --skip-hooks >/dev/null
 check "RED87: the dead run's copy is gone" "$([ -e "$DEST87.himmel-uninstall-backup.tmp.$DEAD87" ] && echo yes || echo no)" "no"
 
-echo "==== RED88: two changed keys of one settings file are both taken out, with one save of the whole file ===="
+echo "==== RED88: two changed keys of one settings file are both taken out, also with an unchanged one between them, with one save of the whole file ===="
 new_case red88
 SIDE88="$CASE_SETTINGS.himmel-uninstall-backup"
 ( prov_begin --writer wire-himmel-repo.sh -- seed-red88 >/dev/null
-  for key in HANDOVER_DIR LUNA_VAULT_PATH; do
+  for key in HANDOVER_DIR HIMMEL_REPO LUNA_VAULT_PATH; do
     prov_record create json-key "$CASE_SETTINGS" --unit "/env/$key" --scope user --class code \
       --writer wire-himmel-repo.sh --row user-settings --pre-absent --post-json '"/opt/red88-installed"' >/dev/null
   done
   prov_end ok >/dev/null )
-printf '{"env":{"HANDOVER_DIR":"/opt/mine-1","LUNA_VAULT_PATH":"/opt/mine-2","MY_KEY":"stays"}}\n' > "$CASE_SETTINGS"
+printf '{"env":{"HANDOVER_DIR":"/opt/mine-1","HIMMEL_REPO":"/opt/red88-installed","LUNA_VAULT_PATH":"/opt/mine-2","MY_KEY":"stays"}}\n' > "$CASE_SETTINGS"
 cp "$CASE_SETTINGS" "$CASE_DIR/red88.before"
 out88=$(RUN_TTY_ANSWER=$'y\nd\nd' run_uninstall --skip-tasks --skip-plugins --skip-hooks)
 check "RED88: uninstall completed" "$(printf '%s\n' "$out88" | tr -d '\r' | grep -c '^Uninstall complete\.$')" "1"
-check "RED88: both keys are gone, the user's own stays" "$(jq -c .env "$CASE_SETTINGS")" '{"MY_KEY":"stays"}'
+check "RED88: both keys and the unchanged one between them are gone, the user's own stays" "$(jq -c .env "$CASE_SETTINGS")" '{"MY_KEY":"stays"}'
 check "RED88: the save is the file before the first change" \
   "$(cmp -s "$SIDE88" "$CASE_DIR/red88.before" && echo same || echo differs)" "same"
+
+echo "==== RED90: an edit made while the second question is open is kept, not deleted ===="
+new_case red90
+( prov_begin --writer wire-himmel-repo.sh -- seed-red90 >/dev/null
+  for key in HANDOVER_DIR LUNA_VAULT_PATH; do
+    prov_record create json-key "$CASE_SETTINGS" --unit "/env/$key" --scope user --class code \
+      --writer wire-himmel-repo.sh --row user-settings --pre-absent --post-json '"/opt/red90-installed"' >/dev/null
+  done
+  prov_end ok >/dev/null )
+printf '{"env":{"HANDOVER_DIR":"/opt/mine-1","LUNA_VAULT_PATH":"/opt/mine-2","MY_KEY":"stays"}}\n' > "$CASE_SETTINGS"
+mkdir -p "$CASE_DIR/editjq"
+cat > "$CASE_DIR/editjq/jq" <<EOF
+#!/usr/bin/env bash
+case "\$*" in *'.path // empty'*)
+  if ! grep -q mine-1 "$CASE_SETTINGS" && grep -q mine-2 "$CASE_SETTINGS"; then
+    sed 's/mine-2/mine-3/' "$CASE_SETTINGS" > "$CASE_DIR/red90.edited" && cat "$CASE_DIR/red90.edited" > "$CASE_SETTINGS"
+  fi ;;
+esac
+exec "$(command -v jq)" "\$@"
+EOF
+chmod +x "$CASE_DIR/editjq/jq"
+PATH="$CASE_DIR/editjq:$PATH" RUN_TTY_ANSWER=$'y\nd\nd' run_uninstall --skip-tasks --skip-plugins --skip-hooks >/dev/null
+check "RED90: the value typed in the meantime is still there" "$(jq -c .env "$CASE_SETTINGS")" '{"LUNA_VAULT_PATH":"/opt/mine-3","MY_KEY":"stays"}'
 
 echo "==== RED89: a link in the file's place is removed when the user says delete, and what it points to stays ===="
 new_case red89
