@@ -62,13 +62,13 @@ their source is the plugin's `commands/<name>.md`, not `.claude/commands/`,
 and their rows are paraphrased one-liners rather than verbatim frontmatter
 (the plugin descriptions are multi-sentence).
 
-> **Not listed: `marketplace/plugins/claude-hud/commands/`**.
+> **Not listed: `marketplace/plugins/claude-hud/skills/`**.
 > claude-hud is vendored as the statusline **renderer only** — wired as
 > `node …/claude-hud/dist/index.js`, never installed as a plugin (not
 > registered in himmel's top-level registry
 > `marketplace/.claude-plugin/marketplace.json`; the vendored tree's own
 > `.claude-plugin/*` files are inert upstream artifacts), so its upstream
-> `/claude-hud:setup` / `/claude-hud:configure` commands are not invokable here. See
+> `/hud` skill is not invokable here. See
 > [marketplace/plugins/claude-hud/VENDORED.md](../marketplace/plugins/claude-hud/VENDORED.md).
 
 > **Not itemized: `marketplace/plugins/lean-skills/skills/`**.
