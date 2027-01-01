@@ -155,6 +155,13 @@ DOCTOR_SHARED_CHECKS=" C12 C19 C20 C38 C40 C44 C45 C49 C50 C56 C69 C80 C83 C89 C
 emit() {
     local sev="$1" id="$2" msg="$3" remedy="${4:-}" col="" cn="${2%%-*}" scope="project"
     case "$DOCTOR_SHARED_CHECKS" in *" $cn "*) scope="shared" ;; esac
+    if [ "$sev" = FAIL ] || [ "$sev" = WARN ]; then
+        local note
+        if note="$(download_note "$id" "$msg")" && download_only; then
+            sev=INFO; msg="$note"
+            case "$id" in C38-*|C78-*|C155-*) ;; *) remedy="" ;; esac
+        fi
+    fi
     case "$sev" in
         FAIL) col="$C_RED"; n_fail=$((n_fail+1)) ;;
         WARN) col="$C_YEL"; n_warn=$((n_warn+1)) ;;
@@ -526,6 +533,61 @@ install_answer() {
     local f="${HIMMELCTL_CACHE_DIR:-${HOME:-}/.claude/himmel}/install-profile.json"
     [ -f "$f" ] && command -v jq >/dev/null 2>&1 || return 1
     jq -er "$1" "$f" 2>/dev/null
+}
+
+DOWNLOAD_ONLY=""
+download_only() {
+    if [ -z "$DOWNLOAD_ONLY" ]; then
+        if _download_only; then DOWNLOAD_ONLY=yes; else DOWNLOAD_ONLY=no; fi
+    fi
+    [ "$DOWNLOAD_ONLY" = yes ]
+}
+
+_download_only() {
+    local root main out h
+    [ "$(install_answer '.devOverlay == false and .scope == "project"')" = true ] || return 1
+    root="$(cd "$REPO_ROOT" && pwd -P)" || return 1
+    [ -d "$root/.git" ] || return 1
+    jq -es --arg root "$root" '[.[] | select(.op == "install-begin" and .writer == "himmelctl" and .himmel_root == $root and .argv[0] == "install")]
+        | length > 0 and all(.[]; (.argv | index("--contribute") | not)
+            and (.target | type == "string" and . != $root and (startswith($root + "/") | not)))' \
+        "${HIMMEL_PROVENANCE_DIR:-${HOME:-}/.himmel}/provenance.jsonl" >/dev/null 2>&1 || return 1
+    for h in pre-commit commit-msg pre-push reference-transaction; do
+        [ ! -e "$root/.git/hooks/$h" ] || return 1
+    done
+    main="$(git -C "$root" symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null)" || return 1
+    main="${main#origin/}"
+    out="$(git -C "$root" for-each-ref --format='%(refname:short)' refs/heads 2>/dev/null)" || return 1
+    [ -z "$out" ] || [ "$out" = "$main" ] || return 1
+    out="$(git -C "$root" worktree list --porcelain 2>/dev/null)" || return 1
+    [ "$(grep -c '^worktree ' <<< "$out")" -eq 1 ] || return 1
+    if out="$(git -C "$root" symbolic-ref -q --short HEAD 2>/dev/null)"; then
+        [ "$out" = "$main" ] || return 1
+    else
+        git -C "$root" describe --exact-match --tags HEAD >/dev/null 2>&1 || return 1
+    fi
+    out="$(git -C "$root" rev-list -n 1 HEAD --branches --not --remotes --tags 2>/dev/null)" || return 1
+    [ -z "$out" ] || return 1
+    git -C "$root" diff --quiet HEAD 2>/dev/null
+}
+
+download_note() {
+    local what end="This concerns only people who change Himmel itself, not your install."
+    case "$1" in
+        C20-node) what="Himmel is developed with another Node.js version than the one on this computer" ;;
+        C32-main-ref-guard) what="the guard for the main branch of Himmel's own folder is not active" ;;
+        C42-sweep-health) what="the check for forgotten branches of Himmel itself found something or could not finish" ;;
+        C46-plugin-enabled-missing) what="some plugins for work on Himmel itself are not installed" ;;
+        C65-git-hooks) what="the commit checks of Himmel's own folder are not set up" ;;
+        C65-branch-protection) what="the protection of Himmel's own main branch on GitHub is missing or could not be checked" ;;
+        C139-memory-structure) what="Claude Code's notes about work on Himmel itself are missing or need tidying" ;;
+        C147-statechart-renderer) what="the program that draws Himmel's own diagrams is missing or has another version" ;;
+        C152-tmp-reap) what="the hourly clean-up of temporary files from work on Himmel is not switched on" ;;
+        C38-uv|C155-programs)
+            what="optional program(s) ${2%% —*}"; end="Himmel is installed without it; some extras need it." ;;
+        *) return 1 ;;
+    esac
+    printf '%s. %s' "$what" "$end"
 }
 
 forge_keychain_locked() {
@@ -4065,7 +4127,7 @@ check_c46_plugin_enabled_missing() {
         emit INFO C46-plugin-enabled-missing "'claude plugin list --json' failed or was not a JSON array -- scan skipped"
         return
     fi
-    local f id ids n=0 detail="" bad=""
+    local f id ids n=0 detail="" bad="" DOWNLOAD_ONLY="$DOWNLOAD_ONLY"
     for f in "$SETTINGS" "$CLAUDE_DIR_R/settings.local.json" "$proj_dir/settings.json" "$proj_dir/settings.local.json"; do
         [ -f "$f" ] || continue
         if ! ids="$(jq -r '(.enabledPlugins // {}) | to_entries[] | select(.value == true) | .key' "$f" 2>/dev/null)"; then
@@ -4075,6 +4137,7 @@ check_c46_plugin_enabled_missing() {
             [ -n "$id" ] || continue
             case $'\n'"$installed"$'\n' in *$'\n'"$id"$'\n'*) continue ;; esac
             n=$((n+1)); detail="$detail $id ($f);"
+            case "$f" in "$proj_dir"/*) ;; *) DOWNLOAD_ONLY=no ;; esac
         done <<< "$ids"
     done
     if [ "$n" -gt 0 ]; then
@@ -5465,12 +5528,18 @@ check_c154_t3_entries() {
 }
 
 check_c140_profile_e2e() {
-    local prog="${HIMMEL_DOCTOR_PROFILE_E2E:-$SELF_DIR/t3/profile-e2e.sh}" out rc line n=0
+    local prog="${HIMMEL_DOCTOR_PROFILE_E2E:-$SELF_DIR/t3/profile-e2e.sh}" out rc line n=0 lanes what="every shipped Claude, Antigravity and Codex profile"
     [ -f "$prog" ] || return 0
     [ -d "$HOME/.claude/plugins" ] || { emit INFO C140-profile-e2e "no Claude plugin cache on this station: the profiles' declared skills were not checked"; return 0; }
-    out="$(bash "$prog" --quiet 2>&1)"; rc=$?
+    lanes="$(install_answer 'select((.lanes | type) == "array" and (.lanes != [] or .lanesMeaningful == true)) | "chosen:" + (["codex", "antigravity"] - (["codex", "antigravity"] - .lanes) | join(","))')"
+    set -- --quiet
+    if [ -n "$lanes" ]; then
+        set -- --quiet --lanes "${lanes#chosen:}"
+        what="every profile of Claude and of the tools chosen at the install"
+    fi
+    out="$(bash "$prog" "$@" 2>&1)"; rc=$?
     if [ "$rc" -eq 0 ]; then
-        emit OK C140-profile-e2e "every shipped Claude, Antigravity and Codex profile resolves its declared skills: ${out##*$'\n'}"
+        emit OK C140-profile-e2e "$what resolves its declared skills: ${out##*$'\n'}"
         return 0
     fi
     while IFS= read -r line; do
@@ -6413,7 +6482,7 @@ check_c152_tmp_reap_cadence() {
         0:ARMED*)
             dead="$(_c24_dead_cron_paths | sed -n 's/^HIMMEL-TmpReap: //p' | sort -u | tr '\n' ' ')"
             if [ -n "$dead" ]; then
-                emit WARN C152-tmp-reap "the hourly clean-up of the temp folder runs a file that no longer exists: ${dead% }" "$fix"
+                DOWNLOAD_ONLY=no emit WARN C152-tmp-reap "the hourly clean-up of the temp folder runs a file that no longer exists: ${dead% }" "$fix"
             elif "${TMP_REAP_CADENCE_CRONTAB:-crontab}" -l 2>/dev/null | grep '^[^#]*\\ .*# HIMMEL-TmpReap$' >/dev/null; then
                 emit INFO "$id" "the hourly clean-up of the temp folder is in the crontab; a path in it holds a space, so whether its files exist is not checked" "crontab -l"
             else
