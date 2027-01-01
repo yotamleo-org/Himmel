@@ -116,9 +116,9 @@ fi
 mkdir "$tmp/payload" && : >"$tmp/list" && : >"$tmp/verdicts" && : >"$tmp/stderr" || exit 2
 mkdir "$out" || { rm -rf "$tmp"; die "--out must be a new directory"; }
 
-tree="" reason=interrupted refusal=75 pool_pid="" place="" machine="" address=""
+tree="" reason=interrupted refusal=75 pool_pid="" place="" machine="" address="" about=""
 plain() { tr -cd '[:print:]' | cut -c1-600; }
-pool_said() { sed -n "s/^$1-pool: //p" "$tmp/stderr" | awk '/^(started|reused|leased) / { next } { last = $0 } /^start refused: / { exit } END { print last }' | plain; }
+pool_said() { sed -n "s/^$1-pool: //p" "$tmp/stderr" | awk '/^(started|reused|leased) |^provider=/ { next } { last = $0 } /^start refused: / { exit } END { print last }' | plain; }
 audit() {
     local file="$common/offbox-runs.jsonl" lease line
     lease=$(sed -n 's/^boat-pool: \(started\|reused\) \([A-Za-z0-9_-]*\) .*/\1 \2/p' "$tmp/stderr" | tail -n 1)
@@ -138,7 +138,11 @@ audit() {
 on_exit() {
     local rc=$?
     trap - EXIT INT TERM
-    [ -z "$pool_pid" ] || kill -TERM "$pool_pid" 2>/dev/null
+    if [ -n "$pool_pid" ]; then
+        kill -TERM "$pool_pid" 2>/dev/null
+        read_machine
+        [ -z "$home" ] || [ -z "$machine" ] || keep_raw
+    fi
     if [ "$rc" != 0 ]; then
         rm -rf "${out:?}"/*
         : >"$tmp/verdicts"
@@ -655,28 +659,41 @@ take_answer() {
     answer_counts
 }
 last_line() {
-    local line
-    line=$({
-        jq -e . "$tmp/stdout" >/dev/null 2>&1 || cat "$tmp/stdout"
+    {
+        if jq -e . "$tmp/stdout" >/dev/null 2>&1; then jq -c . "$tmp/stdout"; else cat "$tmp/stdout"; fi | grep -vE '^[{].*"(exitCode|stdout|stderr|type)":'
         decode stdout
         echo
         grep -vE '^(google-pool: leased|boat-pool: (started|reused|provider=)) ?' "$tmp/stderr"
         decode stderr
-    } | grep -v '^OFFBOX1 ' | grep '[^[:space:]]' | tail -n 1 | plain)
-    [ -n "$line" ] || line=$(tr '\n' ' ' <"$tmp/stdout" | sed 's/ *$//' | plain)
-    printf '%s\n' "${line:-nothing was printed}"
+    } | grep -v '^OFFBOX1 ' | grep '[^[:space:]]' | tail -n 1 | plain
+}
+clip() {
+    local size
+    size=$(wc -c <"$1") || return 1
+    [ "$size" -gt 10000000 ] || { cat "$1"; return; }
+    head -c 5000000 "$1" && printf '\n[%s bytes are left out here]\n' "$((size - 10000000))" && tail -c 5000000 "$1"
+}
+read_machine() {
+    machine=$(sed -n -e 's/^google-pool: leased //p' -e 's/^boat-pool: started \([A-Za-z0-9_-]*\) .*/\1/p' -e 's/^boat-pool: reused \([A-Za-z0-9_-]*\) .*/\1/p' "$tmp/stderr" | tail -n 1)
+    case "$place:$machine" in google:*" "*) address=${machine#* } machine=${machine%% *} ;; esac
 }
 keep_raw() {
-    local lost="$home/.himmel/state/offbox-lost" name
+    local lost="$home/.himmel/state/offbox-lost" id=${machine//[!A-Za-z0-9_-]/_} name line
     local -a kept
-    name="$(date -u +%Y%m%dT%H%M%SZ)-$machine"
-    if ! (umask 077 && mkdir -p "$lost" && mkdir "$lost/$name" && tail -c 10000000 "$tmp/stdout" >"$lost/$name/stdout" && tail -c 10000000 "$tmp/stderr" >"$lost/$name/stderr") 2>/dev/null; then
-        printf 'OFFBOX cannot keep the raw output of %s\n' "$machine" >&2
-        return
+    name="$(date -u +%Y%m%dT%H%M%SZ)-${id:0:60}-$$"
+    line=$(last_line)
+    about="its output could not be kept"
+    if [ ! -L "$lost" ] && (umask 077 && mkdir -p "$lost" && mkdir -m 700 "$lost/$name") 2>/dev/null; then
+        if { clip "$tmp/stdout" >"$lost/$name/stdout" && clip "$tmp/stderr" >"$lost/$name/stderr"; } 2>/dev/null; then
+            about="its output is kept in ~/.himmel/state/offbox-lost/$name"
+        else
+            rm -rf "${lost:?}/$name"
+        fi
+        kept=("$lost"/20[0-9][0-9][0-9][0-9][0-9][0-9]T[0-9][0-9][0-9][0-9][0-9][0-9]Z-*)
+        [ "${#kept[@]}" -le 20 ] || rm -rf "${kept[@]:0:${#kept[@]}-20}"
     fi
-    printf 'OFFBOX the raw output of %s is in ~/.himmel/state/offbox-lost/%s\n' "$machine" "$name" >&2
-    kept=("$lost"/[0-9]*Z-*)
-    [ "${#kept[@]}" -le 20 ] || rm -rf "${kept[@]:0:${#kept[@]}-20}"
+    printf 'OFFBOX the run on %s has no result, %s\n' "$id" "$about" >&2
+    about="$about, ${line:+its last line: }${line:-no line of it says why}"
 }
 ask() {
     local until=$2 secs=4200 budget=3000 rc said busy='^admission refused: (active-cap|remote-window-minute|remote-window-hour)(; idle .* is kept)?$'
@@ -717,20 +734,18 @@ ask() {
         fi
         sleep "$((until - SECONDS < 60 ? until - SECONDS : 60))"
     done
-    machine=$(sed -n -e 's/^google-pool: leased //p' -e 's/^boat-pool: started \([A-Za-z0-9_-]*\) .*/\1/p' -e 's/^boat-pool: reused \([A-Za-z0-9_-]*\) .*/\1/p' "$tmp/stderr" | tail -n 1)
-    address=""
-    case "$place:$machine" in google:*" "*) address=${machine#* } machine=${machine%% *} ;; esac
+    address="" about=""
+    read_machine
     ! take_answer || return 0
     [ -z "$machine" ] || keep_raw
     case "$place:$rc:$said" in
-        *:0:* | *:91:*) return 1 ;;
+        *:0:* | *:91:*) why="$why${about:+, $about}"; return 1 ;;
         "google:75:every machine of Google is busy" | "boat:125:every sandbox is busy and the pool is full") why="only busy"; return 2 ;;
         google:125:* | boat:125:* | boat:2:*) ;;
         google:*) said=$(sed -n 's/^offbox-guest: //p' "$tmp/stderr" | tail -n 1 | plain) ;;
         boat:*) said=$(decode stderr | sed -n 's/^offbox-guest: //p' | tail -n 1 | plain) ;;
     esac
-    [ -n "$said" ] || said="the run ended with exit $rc${machine:+, its last line: $(last_line)}"
-    why=$said
+    why="${said:-the run ended with exit $rc${about:+, $about}}"
     return 1
 }
 if [ "$mode" = all ]; then

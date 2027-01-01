@@ -417,6 +417,7 @@ while [ "$1" != --payload ]; do shift; done
 does=$(sed -n "$(wc -l <"$d/$me.calls" | tr -d " ")p" "$d/$me.does" 2>/dev/null)
 case "$does" in
     "" | answer* | half*) ;;
+    hang) echo "boat-pool: started bx_1 (slot s1)" >&2; echo "so far"; : >"$d/hangs"; exec sleep 60 ;;
     *) read -r nap rc said <<<"$does"; sleep "$nap"; printf "$me-pool: %b\n" "$said" >&2; [ ! -e "$d/$me.prints" ] || cat "$d/$me.prints"; exit "$rc" ;;
 esac
 if [ "$me" = google ]; then echo "google-pool: leased g1 203.0.113.1" >&2; else echo "boat-pool: started bx_1 (slot s1)" >&2; fi
@@ -1269,37 +1270,70 @@ case_late_loss() {
     check "late-loss: Boat is not asked" asked 1 0
 }
 kept_raw() { ls -A "$CASE/home/.himmel/state/offbox-lost" 2>/dev/null; }
+kept_at() { echo "its output is kept in ~/.himmel/state/offbox-lost/$(kept_raw)"; }
+again() { rm -rf "$CASE/home/.himmel/state/offbox-lost" && : >"$STUB/boat.calls" && ask "${1:-boat}"; }
+no_result() { nothing 75 "no result from a test machine (boat: $1, $(kept_at), $2)"; }
 case_raw_kept() {
-    local lost="$CASE/home/.himmel/state/offbox-lost" started='started bx_9 (slot s9)' said="no result from a test machine (boat: the run ended with exit 1, its last line: " at n
+    local lost="$CASE/home/.himmel/state/offbox-lost" started='started bx_9 (slot s9)' none='no line of it says why' at n pid
     stand_in_pools
     left_out_on
     jobs_are ok
     printf '0 1 %s\\nthe line went dead\n' "$started" >"$STUB/boat.does"
     printf '{"stdout":"","stderr":"","exitCode":1}\n' >"$STUB/boat.prints"
     ask boat
-    check "raw-kept: the last line of the pool is the reason" nothing 75 "${said}the line went dead)"
+    check "raw-kept: the last line of the pool is the reason" no_result "the run ended with exit 1" "its last line: the line went dead"
     at=$(kept_raw)
-    check "raw-kept: one folder, named after the machine" test "$(wc -l <<<"$at" | tr -d ' ') ${at#*Z-}" = "1 bx_9"
+    check "raw-kept: one folder, named after the machine" grep -qxE '[0-9]{8}T[0-9]{6}Z-bx_9-[0-9]+' <<<"$at"
     check "raw-kept: the output is whole" cmp "$STUB/boat.prints" "$lost/$at/stdout"
     check "raw-kept: the error output is whole" grep -qx "the line went dead" "$lost/$at/stderr"
     check "raw-kept: only the account can read it" test -n "$(find "$lost/$at" -maxdepth 0 -perm 700)"
-    check "raw-kept: the folder is named" grep -qF "offbox-lost/$at" "$CASE/err"
-    echo "0 1 $started" >"$STUB/boat.does" && : >"$STUB/boat.calls"
-    ask boat
-    check "raw-kept: no line at all: the bare answer is the reason" nothing 75 "$said"'{"stdout":"","stderr":"","exitCode":1})'
-    : >"$STUB/boat.prints" && : >"$STUB/boat.calls"
-    ask boat
-    check "raw-kept: no output at all is said" nothing 75 "${said}nothing was printed)"
-    printf '{"stdout":"","stderr":"offbox-guest: cannot look\\nlast\\n","exitCode":1}\n' >"$STUB/boat.prints" && : >"$STUB/boat.calls"
-    ask boat
+    check "raw-kept: the folder is named" grep -qxF "OFFBOX the run on bx_9 has no result, $(kept_at)" "$CASE/err"
+    echo "0 1 $started" >"$STUB/boat.does"
+    again
+    check "raw-kept: a bare answer says nothing" no_result "the run ended with exit 1" "$none"
+    printf 'OFFBOX1 0123 half' >"$STUB/boat.prints"
+    again
+    check "raw-kept: half a result line says nothing" no_result "the run ended with exit 1" "$none"
+    printf '{"error":"made up"}\n' >"$STUB/boat.prints"
+    again
+    check "raw-kept: an answer of another form is shown" no_result "the run ended with exit 1" 'its last line: {"error":"made up"}'
+    : >"$STUB/boat.prints" && printf '0 125 %s\\nboat-pool: provider=boat machine=bx_9 commit=none exit=125\n' "$started" >"$STUB/boat.does"
+    again
+    check "raw-kept: the pool's closing line is not a reason" no_result "the run ended with exit 125" "$none"
+    printf '{"stdout":"","stderr":"offbox-guest: cannot look\\nlast\\n","exitCode":0}\n' >"$STUB/boat.prints" && echo "0 0 $started" >"$STUB/boat.does"
+    again
+    check "raw-kept: exit 0 without a result" no_result "it printed 0 result lines, not one" "its last line: last"
+    echo "0 1 $started" >"$STUB/boat.does"
+    again
     check "raw-kept: the keeper's own reason comes first" nothing 75 "no result from a test machine (boat: cannot look)"
-    rm -rf "$lost" && : >"$STUB/boat.calls" && echo "0 125 two sandboxes could not be prepared" >"$STUB/boat.does"
-    ask boat
+    { head -c 6000000 /dev/zero | tr '\0' a; echo; head -c 6000000 /dev/zero | tr '\0' b; } >"$STUB/boat.prints"
+    again
+    at=$lost/$(kept_raw)/stdout
+    check "raw-kept: of a large output both ends stay" test "$(head -c 1 "$at")$(tail -c 1 "$at")" = ab
+    check "raw-kept: what is left out is said" grep -qx '\[2000001 bytes are left out here\]' "$at"
+    check "raw-kept: its size" test "$(wc -c <"$at" | tr -d ' ')" -lt 10000100
+    : >"$STUB/boat.prints" && echo "0 2 cannot read or update the pool state" >"$STUB/boat.does"
+    again
     check "raw-kept: without a machine nothing is kept" test ! -e "$lost"
-    rm "$STUB/boat.does" "$STUB/boat.prints" && : >"$STUB/boat.calls"
-    ask boat
+    rm "$STUB/boat.does" "$STUB/boat.prints"
+    again
     check "raw-kept: control: a run with a result counts" ran_at boat
     check "raw-kept: a run with a result keeps nothing" test ! -e "$lost"
+    printf '%s\n' '0 1 leased ../../g\033[1m 203.0.113.1' >"$STUB/google.does" && : >"$STUB/google.calls"
+    again google
+    check "raw-kept: a machine's name cannot lead out of the folder" grep -qxE '[0-9]{8}T[0-9]{6}Z-______g__1m-[0-9]+' <<<"$(kept_raw)"
+    echo hang >"$STUB/boat.does" && : >"$STUB/boat.calls"
+    OUT="$CASE/out-hang"
+    (cd "$WT" && exec env -i PATH="$CASE/bin:$PATH" HOME="$CASE/home" TMPDIR="$CASE/tmp" HIMMEL_REPO="$ANCHOR" "$CLIENT_BASH" "$CLIENT" run --mode all --order boat \
+        --base "$BASE" --head "$(git rev-parse HEAD)" --jobs-file "$CASE/jobs" --jobs 1 --js-jobs 1 --out "$OUT") >"$CASE/stdout" 2>"$CASE/err" &
+    pid=$!
+    for n in $(seq 300); do [ ! -e "$STUB/hangs" ] || break; sleep 0.1; done
+    kill -TERM "$pid"
+    wait "$pid"
+    rc=$?
+    check "raw-kept: an interrupted run: exit 143" rc_is 143
+    check "raw-kept: an interrupted run is kept" grep -qx "so far" "$lost/$(kept_raw)/stdout"
+    rm -rf "$lost"
     for n in $(seq 10 34); do mkdir -p "$lost/202601${n}T000000Z-bx_old" || exit 1; done
     echo half1 >"$STUB/boat.does" && : >"$STUB/boat.calls"
     ask boat
@@ -1307,7 +1341,10 @@ case_raw_kept() {
     check "raw-kept: the newest 20 stay" test "$(kept_raw | wc -l | tr -d ' ') $(kept_raw | head -n 1)" = "20 20260116T000000Z-bx_old"
     rm -rf "$lost" && : >"$lost" && : >"$STUB/boat.calls"
     ask boat
-    check "raw-kept: a folder that cannot be made is said" grep -q "^OFFBOX cannot keep the raw output of bx_1$" "$CASE/err"
+    check "raw-kept: a folder that cannot be made is said" nothing 75 "no result from a test machine (boat: the run ended with exit 1, its output could not be kept, $none)"
+    rm "$lost" && mkdir "$CASE/elsewhere" && ln -s "$CASE/elsewhere" "$lost" && : >"$STUB/boat.calls"
+    ask boat
+    check "raw-kept: nothing is kept behind a link" test -z "$(ls -A "$CASE/elsewhere")"
 }
 boat_prints() {
     local rc
@@ -1558,7 +1595,7 @@ case_left_out_answers() {
     check "left-out-answers: control: a whole answer passes" test "$rc $(cut -f 2 "$OUT/verdicts" | sort | uniq -c | tr -s ' ')" = "0  2 pass"
     echo 'nonce=9999' >"$STUB/boat.edit"
     ask boat
-    check "left-out-answers: another run's number" nothing 75 "no result from a test machine (boat: the result belongs to another run)"
+    check "left-out-answers: another run's number" nothing 75 "no result from a test machine (boat: the result belongs to another run, $(kept_at), no line of it says why)"
     echo 'filter=".after = \"0\" | .changed = [\"helper.txt\"]"' >"$STUB/boat.edit"
     ask boat
     check "left-out-answers: another tree makes every test red" test "$rc $(cut -f 2,5 "$OUT/verdicts" | sort -u)" = "0 red	the checkout there was not the head's tree: helper.txt"
@@ -1568,8 +1605,8 @@ case_left_out_answers() {
     check "left-out-answers: its neighbour passes" says ok pass 0
     rm "$STUB/boat.edit"
     swap "$ANCHOR/scripts/vm/boat/boat-pool.sh" '"OFFBOX1 %s "' '"OFFBOX1 0%s "' && publish "$CASE_NAME"
-    ask boat
-    check "left-out-answers: a wrong SHA-256" nothing 75 "no result from a test machine (boat: the result does not match its SHA-256)"
+    again
+    check "left-out-answers: a wrong SHA-256" nothing 75 "no result from a test machine (boat: the result does not match its SHA-256, $(kept_at), no line of it says why)"
 }
 case_nothing_leaves() {
     stand_in_pools
