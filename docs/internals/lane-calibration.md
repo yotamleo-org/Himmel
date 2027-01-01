@@ -24,8 +24,8 @@ is data.
 
 ### Metered OpenRouter workers
 
-`headed-arm-worker.sh --lane openrouter` (or `WORKER_SESSION_LANE=openrouter`) uses
-`scripts/claude-openrouter` with a pinned Sonnet 5.6 default. A fresh session
+An OpenRouter worker runs on
+`scripts/claude-openrouter`. A fresh session
 start measured about **0.17 USD**; even a short reply pays the initial prompt
 cost. Fleet admission still applies, but native Claude and codex subscription
 usage budgets do not. The backend refuses unknown credit or key-limit readings and
@@ -81,14 +81,10 @@ never turns off another member's `enable`), the de-duplicated `permissions.allow
 union, the union of the `mcpServers` allowlists, and ONE skill-listing pass over
 the union of the members' required ids. `skillOverrides` can shorten the listing only for skills
 that no plugin brings; for a plugin's skills it does nothing. Role/non-additive profiles refuse as
-members. `headed-arm-worker.sh --consult` is a judge-shaped, plugin-scoped session
-with `Edit`/`Write`/`NotebookEdit` denied and a single `append-results.sh` Bash
-allow on its own doc; Bash runs in Claude Code's sandbox, writes confined to the doc file plus temp dirs, reads open; it launches with `--setting-sources ""` so no user/project/local scope's write roots load, with their hooks, deny/ask and env carried instead. Each consult's launch
-line in `launch-logs/<session>.log` carries `role=consult` and `chief=` (the chief that launched it); consult
-cost is joined later from the session transcript, not written at launch.
+members. A consult is a short, read-only session
+([`consult-preface.md`](../handover/consult-preface.md)).
 
-`worker-impl` is the profile a worker gets from
-`headed-arm-worker.sh --profile worker-impl`. **The worker profiles are thin on purpose:** `worker-impl`
+`worker-impl` is the profile of an implementation worker. **The worker profiles are thin on purpose:** `worker-impl`
 is the floor plus base `lean-skills` (kept on every lane, for the test-first skills), with a tool deny list, workflows
 off and an MCP allowlist (`qmd`), because the measured worker floor is schema-shaped, not roster-shaped (~40k of a
 74.3k first-turn floor is tool and MCP schemas, ~9k the base system prompt), so
@@ -123,8 +119,7 @@ rules are omitted entirely and remain on the classifier path. A suite run
 that wants the deterministic rule uses the label `suite`; any other label
 simply falls back to today's classifier path — no regression. Unlisted suite
 directories also retain that path. The matcher's handling of the env prefix
-and of a tail glob is unproven until the chief's first native
-`--profile worker-impl` dispatch. Operator-managed
+and of a tail glob is unproven. Operator-managed
 user-scope rules remain preserved by `sanitize_settings`.
 
 `worker-impl`'s `mcpServers: ["qmd"]` layers `--mcp-config` +
@@ -286,7 +281,7 @@ No worker, judge or helper runs on Opus at `high` or above unless the launch nam
 
 - **Workers.** An implementation worker with no `model` key is Sonnet 5.6; with no `effort` key it runs at its lane's `medium`. A worker on an Opus or Fable model needs a `tier` (it names the model) and, at `high` or `xhigh`, an `effort_reason` (it names the effort): `gen-briefs.py` refuses the worker otherwise and writes the reason as the brief's `> **Effort exception:**` line.
 - **Judges.** A judge with no PR and a first judge, or a declared `none` delta, of a PR that touches no trust path and no `hooks/` file run at `medium`. A judge of a trust-path, hooks or unreadable-diff PR, a trust delta and a spec marked `"trust": true` run at `high`, routed J0 by their `ROUTE: judge ... trust` line. A finding delta is Sonnet.
-- **Launcher.** `headed-arm-worker.sh` runs a native launch with no model on Sonnet 5.6, a `--judge` launch at `medium` (`high` only when its brief carries an `Effort exception` line, or `HIMMEL_CONSOLE_JUDGE_EFFORT` says so), and a release manager at `medium` (`HIMMEL_RM_EFFORT` overrides). `gen-judge-brief.py` writes the exception line for a trust-path, hooks or unreadable-diff PR.
+- **Judge briefs.** `gen-judge-brief.py` writes the exception line for a trust-path, hooks or unreadable-diff PR.
 - **Subagents.** `guard-agent-model.sh` denies an Opus dispatch of an untyped, `general-purpose` or `claude` helper, and of the named helpers (`brief-drafter`, `ticket-auditor`, `page-reviewer`, `comment-sicko`, `edit-runner`, `haiku-worker`), unless the prompt has a `TIER:` or `ESCALATION:` line. `guard-subagent-model.sh` denies a helper call whose model or effort differs from its route in `scripts/lanes/routing-table.json`, so Opus at `high` needs a route row that says so or a step to it. An unnamed helper is Sonnet at `medium`; mechanical, leaf and review-fix work is Haiku at `medium`.
 - **Kept at their current tier.** `judge` and `judge-ro` (Opus; the front matter is `medium`, and the trust-path and hooks judge tier gets `high` from its dispatch) and the release manager (Opus). The closure critic stays Sonnet at `high` (decision 1606).
 - **Not yet done.** Defaulting a `bulk: mechanical` worker to Haiku, and the full model, effort and lane router.
@@ -398,7 +393,7 @@ one level, then move up a model at a lower effort. Before you raise an Opus
 above `high` on a hard task, test Fable 5.2: on FrontierCode 2.0, Fable 5.2 at
 `high` scored 45.3 % against 45.5 % for Opus 5.5 at `max`, for about half the
 cost per task (measured on Opus 5.5, not re-run for Opus 5.6). A Fable worker still needs a `> **Tier:** fable — <category>:
-<reason>` line (`headed-arm-worker.sh`). The check matches the whole
+<reason>` line (`gen-briefs.py`). The check matches the whole
 Fable family, so `claude-fable-5-2` passes it with no code change. The
 OpenRouter lane does not take Fable 5.2 yet: its launcher maps only
 `claude-fable-5-1`.
@@ -829,7 +824,7 @@ Effort is a **per-dispatch** lever — use the full scale per item, do not flatt
 to one default. Raise effort before raising model tier: Fable-5 `low` ≈
 prior-gen `xhigh`, and the same shift applies down-tier.
 
-The Opus lane runs **Claude Opus 5.6** (the chief and headed-arm default
+The Opus lane runs **Claude Opus 5.6** (the chief default
 since 2026-12-21, `claude-opus-5-6`). Anthropic's
 [Prompting Claude Opus 5.6](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-6#calibrate-effort)
 guide says effort is the main control for how much it thinks. Start at `medium`, its default,
@@ -863,38 +858,11 @@ to its tier row (alias `opus`, or full id `claude-opus-…`) and exports the row
 `effort` as `CLAUDE_CODE_EFFORT_LEVEL`, over any ambient value, unless the model is the one
 `route.mjs` gives for kind `telegram-run`: then the router's effort is exported; a route's own
 env still wins, and a row with no level-shaped `effort` leaves the ambient
-setting alone. The worker launcher mirrors this for native-lane workers — see the ruling below.
+setting alone.
 
-**Ruling (2026-09-26): effort-at-dispatch is shipped, on both
-paths.** Re-verified live on main at `cb43cfbfa`. Two mechanisms cover the two
-dispatch surfaces, both keyed off the same `lanes.json` `effort` field
-(the `lanes` rows of `scripts/lanes/lanes.json`, e.g. `"id": "haiku"` → `"effort": "low"`,
-`"id": "sonnet"` → `"effort": "medium"`):
-- **Telegram/native dispatch** (`bfa9201a0`): `laneEffort()` in
-  `scripts/telegram/run.ts` resolves the model to its lane row and
-  `spawnSpec()` folds the row's `effort` into `CLAUDE_CODE_EFFORT_LEVEL` for
-  the spawned session's env.
-- **Chief-launched native worker** (`79b205218`):
-  the native-lane effort block of `scripts/handover/chief-kit/headed-arm-worker.sh` mirrors the same
-  match rule (exact model id, or `claude-<tier-id>-` prefix) for `LANE=native`
-  — a `HEADED_ARM_LAUNCHER_ENV` token wins, then a role default (consult,
-  judge, release manager), then `WORKER_SESSION_EFFORT`, then the row read with
-  `jq` from `lanes.json`. A `CLAUDE_CODE_EFFORT_LEVEL` inherited from the
-  launching shell is never a source: the launcher reports it on stderr and
-  unsets it (on a role launch the role default overwrites it, unreported). The launcher does not export the variable: it passes the value
-  as `claude --effort`, clears the variable, and propagates
-  `WORKER_SESSION_EFFORT_FLAG` and `HIMMEL_ROUTE_EFFORT_FIELD=1` (a judge or
-  release manager also gets `HIMMEL_VERDICT_EFFORT`). The rows are in
-  `scripts/handover/chief-kit/test-headed-arm-worker.sh` and its part
-  `test-headed-arm-worker-b.sh` (cases 34a-34n).
-
-A third, related mechanism — the tier-reason gate that requires a sanctioned
-`> **Tier:** opus|fable — <category>: <reason>` line before an Opus/Fable worker
-launches (`a3260c8f6`; category tags added in
-`d5a71757f`) — is the "raise effort before tier" enforcement point referenced
-above; it is the tier gate in `headed-arm-worker.sh`. All four shipping SHAs are
-ancestors of current main and none has been reverted. This closes the question
-as answered, not as a gap: no lane class was found uncovered.
+The tier-reason gate, which requires a sanctioned
+`> **Tier:** opus|fable — <category>: <reason>` line in the brief of an Opus or Fable worker,
+is the "raise effort before tier" enforcement point; it is in `gen-briefs.py`.
 
 **2026-09-07 caveat:** the `fable`/`sonnet` effort defaults above predate
 Fable 5.1 and Anthropic's Fable 5.1 prompting guide's instruction to re-run
@@ -1118,10 +1086,7 @@ an opted-in codex-exec dispatch can do.
 ## Context mode — an arming-time choice, not a station default
 
 Context mode is chosen **per launch** via `--context 1m|standard`
-(the 7th positional of `headed-arm.sh`). The baseline
-default is **`standard`**; the headed launchers use per-profile defaults,
-including a declared `1m` mode, without an
-operator override (no committed profile declares `1m`). A chief launch defaults to `1m`; `chief.sh --context standard`
+of `chief.sh`. A chief launch defaults to `1m`; `chief.sh --context standard`
 or `CHIEF_CONTEXT=standard` in the launching shell opts down to the standard mode.
 Himmel sets no compaction size: every launch passes `--autocompact auto`, each model
 compacts where its provider says, and nothing of ours compacts, stops or restarts a
@@ -1148,13 +1113,6 @@ is ignored with a warning.
 **No summary size in T3 either.** `scripts/t3/provider-instances.sh` sets none on a
 `claudeAgent_*` instance. Every apply removes 400000, the size earlier runs wrote, from a himmel
 profile's instance, whoever set it; any other number stays.
-
-`WORKER_SESSION_CONTEXT=1m` plus the sanctioned brief line
-`> **Context:** 1m — operator-ruling: <reason>` remains a per-worker override to
-`auto`; a chief needs no override, since it defaults to `1m`. The brief line alone does
-not elevate a standard profile; a bare `WORKER_SESSION_CONTEXT=1m` without it refuses. Launch logs
-record the resolved profile and context source; argv must match the
-profile plus the sanctioned override. The profile defaults here apply to the two headed launchers.
 
 ### Context-budget evidence audit — 2026-10-02
 
@@ -1219,7 +1177,7 @@ only family that refuses the suffix**, in both alias and full-id form — which 
 why a `1m` chief launch gets no suffix on Fable, and why the launch log
 says so rather than claiming a mode it could not set.
 
-**2026-12-21:** the chief and headed-arm default moved to
+**2026-12-21:** the chief default moved to
 `claude-opus-5-6`. The rows above were measured on Opus 5 and have **not** been
 re-run for `claude-opus-5-6` — its `[1m]` handling and plain-launch
 `context_window_size` are unmeasured; re-measure with the zero-spend method
@@ -1267,44 +1225,13 @@ child peaked at 966,764 tokens.
 | lane | default mode | override |
 |---|---|---|
 | chief launch (`*-chief.md`) | `1m` | `--context standard` / `CHIEF_CONTEXT=standard` |
-| headed worker / worker launch | profile `contextMode` (`standard` unless declared) | `WORKER_SESSION_CONTEXT=1m` plus reasoned brief Context line; either alone does not enable 1m |
-| subagent of either | inherits the parent | none — set it on the parent's launch |
+| subagent | inherits the parent | none — set it on the parent's launch |
 
 Given that, the chief-side mitigation is a lean parent (the
 relay/judge split), not a scan: `scripts/lanes/ceiling-conformance.sh`
 does not reach subagents, since they carry no `-n` name.
 
-### The worker launcher pins the default, it does not just document it
-
-Workers were already pinned to the standard context mode by
-the table above — but the fact lived only in prose, one convention every
-ad-hoc chief-kit copy of the worker launcher had to remember correctly.
-`scripts/handover/chief-kit/headed-arm-worker.sh` makes it structural: a thin
-wrapper around `headed-arm.sh` whose resolved worker launch must be a
-standard-context one. `WORKER_SESSION_CONTEXT=1m` now refuses with
-exit 2; absence of a `[1m]` model suffix
-is not equivalent because Fable-family launches can strip that suffix while
-still receiving `--autocompact auto`. A caller that hands the headed wrapper an already-`[1m]`-
-suffixed model still gets it forwarded unchanged, and `headed-arm.sh` strips
-the literal suffix under standard mode (`scripts/handover/chief-kit/
-test-headed-arm-worker.sh` asserts this end-to-end). The wrapper also adds the
-worker-only `IMPL_GUARD_OK=1` env and folds `WORKER_SESSION_REPO` onto `headed-arm.sh`'s own
-`HEADED_ARM_REPO` seam.
-
-**Sanctioned operator-ruled 1M opt-in.** The refusal above is not
-absolute — a brief (the handover doc `headed-arm-worker.sh` is given) carrying a
-well-formed `> **Context:** 1m — operator-ruling: <non-empty reason>` line
-opens the door for that one worker, same shape as the Tier-line gate:
-a fixed marker, grepped by exact prefix, non-blank free text
-required. Without the line — or with an empty reason, a malformed line, or no
-line at all — the refusal is byte-identical to before. On acceptance the
-wrapper still runs the profile, worker system prompt, fleet reservation and subscription usage budget preflight
-unchanged; it exports `CHIEF_CONTEXT=1m` in its own process (after the
-env scrub already ran, so that scrub's own logic is untouched) so
-`headed-arm.sh`'s independent `CHIEF_CONTEXT`-gate — a file this ticket does
-not edit — passes for that one exec, and it switches the internal
-`HEADED_ARM_REQUIRED_AUTOCOMPACT` argv-verify value to the resolved `auto`. The launch log and the `--dry-run` report both record
-`context=1m (operator-ruling)` plus the reason text.
+### Context fill
 
 **No worker hands off or checkpoints for its size.** A worker compacts at its
 provider's summary point and carries on; the restore gate
@@ -1325,10 +1252,7 @@ workers (processes whose argv carries `claude … -n HIMMEL-…`/`-n LUNA-…`,
 excluding names containing `-chief` — chiefs are not workers) and refuses a
 new launch — token `SKIPPED-FLEET` — once the count is at or above
 `HIMMEL_FLEET_CAP` (`~/.himmel/config.json` `.policy`, else a legacy `.env`
-line, default **4**; the process env is ignored). Wired before the launch is
-started in `scripts/handover/chief-kit/headed-arm-worker.sh`, so a new worker is
-refused before the konsole window is ever created — cheaper than
-refusing after a signal/deadline wait. Off switch: `FLEET_CAP_OK=1` in the
+line, default **4**; the process env is ignored). Off switch: `FLEET_CAP_OK=1` in the
 *launching* shell only (a per-call prefix is refused by
 `block-chokepoint-env-prefix.sh`, `scripts/chokepoints.json`).
 
@@ -1355,7 +1279,7 @@ derived number.
 
 **Launch vs. read.** The `SKIPPED-FLEET` refusal itself only
 fires when the caller sets `CADENCE_USAGE_LAUNCH=1`, declaring an actual launch
-intent (`headed-arm-worker.sh`) — a plain usage budget READ (a
+intent — a plain usage budget READ (a
 `/pr-check` critic pass, a statusline probe, a hook-smoke test) gets the same
 informational `FLEET native=N claudex=M total=X/CAP` line, printed
 unconditionally either way, but is never itself refused by a cap that exists
@@ -1364,8 +1288,7 @@ to gate new launches, not reads.
 ## Every launch path applies a role-matched plugin profile
 
 A claude session's plugin set is fixed at launch by `--settings <profile file>`
-(`scripts/lanes/plugin-profiles.json`). Previously only `headed-arm-worker.sh`
-did this; the chief launch, `hop.sh`, `schedule-resume.sh`, the
+(`scripts/lanes/plugin-profiles.json`). The chief launch, `hop.sh`, `schedule-resume.sh`, the
 morning-briefing `--llm` call and the automated review critic launched claude with the
 operator's FULL plugin set. They now all go through
 `scripts/lanes/profile-settings.sh <profile>` (writes
@@ -1374,10 +1297,9 @@ fallback to the full set) and the profile is picked from the role:
 
 | Launch path | Profile |
 |---|---|
-| `chief.sh` launch / `headed-arm.sh --role chief` | `chief` (floor only: handover, himmel-ops, qmd; MCP qmd) |
+| `chief.sh` launch | `chief` (floor only: handover, himmel-ops, qmd; MCP qmd) |
 | `schedule-resume.sh` | from the resumed doc via `scripts/lanes/role-profile.sh` |
 | `hop.sh` | `HOP_PROFILE`, else `chief` / `worker-impl` from the caller's role env, else `user` |
-| worker brief (`headed-arm-worker.sh`) | `--profile` / `WORKER_SESSION_PROFILE` win; else a `profile: <name>` line in the brief's first 60 lines; else the unprofiled-launch refusal stands |
 | `generate-morning-briefing.sh --llm`, `cr/hermes-critic.sh` | `bare` (floor plugins only) |
 
 `role-profile.sh` precedence: explicit `profile:` line, then chief doc, then a
@@ -1420,7 +1342,7 @@ cheaper tier rules the same is unmeasured.
 |---|---|---|
 | chief | judges, haiku publisher, sonnet VM runner | right shape; judge tier and publisher failures unmeasured |
 | worker-impl | rarely; implements inline | right; no live cost budget |
-| consult / judge session | not measured (a consult has Edit/Write denied) | no evidence either way |
+| consult / judge session | not measured (a consult must not edit) | no evidence either way |
 | bare, telegram | not measured | no evidence either way |
 
 **Fold-vs-keep is an eval, not a habit**: per subagent class,
@@ -1484,8 +1406,7 @@ fixture and passes on the reference.
   and the agent's final report with every model and lane name redacted. It
   never sees the acceptance result, so the two signals stay independent;
 - wall time, turns, tool calls (deduplicated by id) and compactions. A single
-  headless run cannot hand off, so handoffs are measured only when a lane is
-  driven through its worker launcher (phase 2);
+  headless run cannot hand off, so handoffs are not measured;
 - cost: the agent's `total_cost_usd`, which on a subscription lane is the
   API-price equivalent, and the account-wide five-hour subscription usage budget reading before and
   after. Any other session running at the same time lands in that delta, so
@@ -1563,8 +1484,8 @@ are where a top-tier parent quietly burns its scarce weekly quota on mechanical
 edits, and because a worker lane on a shared branch can absorb several findings
 per dispatch instead of one round-trip each.
 
-The launch-time `> **Tier:** … — tier-return: <reason>` category tag that
-`headed-arm-worker.sh` validates is a different thing and stays.
+The `> **Tier:** … — tier-return: <reason>` category tag that
+`gen-briefs.py` validates is a different thing and stays.
 
 An escalation is measured as an **observed** re-dispatch, not a declared one: a
 Sonnet subagent whose task the parent then dispatched again at a higher tier.
