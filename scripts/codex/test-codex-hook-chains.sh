@@ -179,6 +179,12 @@ printf 'shell: block-git-stash.sh\nshell: block-git-stash.sh chain-probe.sh\n' >
 refuses "a chain that is listed twice" chain:shell "twice in .codex/hook-chains.conf"
 printf 'shell: block-git-stash.sh+chain-probe.sh\n' > "$FX/.codex/hook-chains.conf"
 refuses "a chain with another mark between its checks" chain:shell "is not a list of file names"
+for gap in '' '  ' $'\t'; do
+  printf 'shell:%schain-probe.sh\n' "$gap" > "$FX/.codex/hook-chains.conf"
+  refuses "a chain with '$gap' after its name" chain:shell "is not a list of file names"
+done
+printf 'shell: chain-probe.sh \n' > "$FX/.codex/hook-chains.conf"
+refuses "a chain with a blank at its end" chain:shell "is not a list of file names"
 printf 'shell: block-git-stash.sh no-such-check.sh\n' > "$FX/.codex/hook-chains.conf"
 refuses "a chain with a check that is not there" chain:shell "'no-such-check.sh' not found"
 : > "$FX/.codex/hook-chains.conf"
@@ -227,6 +233,8 @@ reader_fails "an empty chain" "$TMP_ROOT/empty.conf"
 reader_fails "a chain that is listed twice" "$TMP_ROOT/twice.conf"
 sed 's/^shell: \([^ ]*\) /shell: \1+/' "$LIST" > "$TMP_ROOT/mark.conf"
 reader_fails "another mark between two checks" "$TMP_ROOT/mark.conf"
+sed 's/^read: /read:  /' "$LIST" > "$TMP_ROOT/gap.conf"
+reader_fails "two blanks after a chain name" "$TMP_ROOT/gap.conf"
 reader_fails "a missing list" "$TMP_ROOT/none.conf"
 
 printf '\n%s passed, %s failed\n' "$pass" "$fail"

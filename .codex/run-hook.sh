@@ -33,14 +33,15 @@ case "$hook" in
     if [ -f "$list" ] && [ -r "$list" ]; then
       why="not in .codex/hook-chains.conf"
       members=""
-      while read -r chain checks || [ -n "$chain" ]; do
-        [ "$chain" = "${hook#chain:}:" ] || continue
+      while IFS= read -r line || [ -n "$line" ]; do
+        case "$line" in "${hook#chain:}:"*) checks=${line#"${hook#chain:}:"} ;; *) continue ;; esac
         if [ -n "$members" ]; then why="twice in .codex/hook-chains.conf"; break; fi
         case "$checks" in
           '') why="no checks in .codex/hook-chains.conf"; break ;;
-          *[!A-Za-z0-9_.\ -]*|*'  '*) why="its line in .codex/hook-chains.conf is not a list of file names"; break ;;
+          *[!A-Za-z0-9_.\ -]*|*'  '*|*' '|[!\ ]*) why="its line in .codex/hook-chains.conf is not a list of file names"; break ;;
         esac
         why=""
+        checks=${checks# }
         members=${checks// /+}
       done < "$list"
     fi
