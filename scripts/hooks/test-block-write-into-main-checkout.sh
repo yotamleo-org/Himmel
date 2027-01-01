@@ -1097,6 +1097,8 @@ for c in "bash -c -e '$_w11884'" "sh -c -e '$_w11884'" "zsh -c -e '$_w11884'" "b
     "env -S bash -c -e '$_w11884'" "env -S 'bash -e' -c -u '$_w11884'" "env '-Sbash -u' -c -e '$_w11884'" \
     "env --split-string='bash -e' -c -u '$_w11884'" "env -iS 'bash -e' -c -u '$_w11884'" "env -S 'bash -e' -c '$_w11884'" \
     "bash -c -n +n '$_w11884'" "bash -n -c '$_w11884'" \
+    "bash -c +o noexec '$_w11884'" "bash -n -c +o noexec '$_w11884'" "bash +o noexec -c -e '$_w11884'" \
+    "bash -c -o noexec -o pipefail +o noexec '$_w11884'" "zsh -c +o exec -o exec '$_w11884'" \
     "bash -c -e 'echo x > $FIX/primary/f'" "bash -c -e 'git -C $FIX/primary commit -m x'" \
     "bash -c '$_w11884'" "zsh -coerrexit '$_w11884'" "bash -c '-x; $_w11884'"; do
     check_both "11884 $c from a worktree denies" block "$(_j11798 "$c" "$FIX/wt")"
@@ -1108,7 +1110,9 @@ for c in "bash -c -e 'echo hi'" "bash -c -o pipefail 'echo hi'" "bash -c -e 'tou
     "flock -s $FIX/wt/l grep -e bash -c -e '$_w11884' README.md" "timeout 5 grep -e bash -c -e '$_w11884' README.md" \
     "bash -s -- bash -c -e '$_w11884' </dev/null" "env -S 'printf %s' bash -c -e '$_w11884'" "git log -S 'bash -e' -c -u '$_w11884'" \
     "command -v bash -c -e '$_w11884'" "xargs -I bash echo bash -c -e '$_w11884'" \
-    "bash -c -n '$_w11884'" "bash -n -c -e '$_w11884'" "bash -c -o noexec '$_w11884'" "bash -cn -e '$_w11884'"; do
+    "bash -c -n '$_w11884'" "bash -n -c -e '$_w11884'" "bash -c -o noexec '$_w11884'" "bash -cn -e '$_w11884'" \
+    "zsh -c -o no_exec '$_w11884'" "zsh -c -o NO_EXEC '$_w11884'" "zsh -c --no-exec '$_w11884'" "zsh -c +o exec '$_w11884'" \
+    "bash -c +o pipefail -o noexec '$_w11884'"; do
     check_both "11884 ctl $c from a worktree allows" allow "$(_j11798 "$c" "$FIX/wt")"
 done
 

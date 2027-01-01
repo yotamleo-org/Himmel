@@ -3391,8 +3391,12 @@ def go($st):
       | ($rest | map(tv)) as $t
       | def after($i): call($rest[$i:]; $R; $st);
         def keep($r): {r: $r, st: $st};
-        def ovals: if startswith("--") then 0 else (gsub("[^oO]"; "") | length) end;
-        def noexec($n): if test("^-[A-NP-Za-np-z]*n") or . == "noexec" then true
+        # the sign of each option that still waits for its name
+        def ovals: if startswith("--") then "" else .[0:1] as $s | gsub("[^oO]"; "") | gsub("."; $s) end;
+        def optname($s; $n): ($s + (ascii_downcase | gsub("[-_]"; ""))) as $o
+          | if $o == "-noexec" or $o == "+exec" then true elif $o == "+noexec" or $o == "-exec" then false else $n end;
+        def noexec($n): if startswith("--") then optname("-"; $n)
+                        elif test("^-[A-NP-Za-np-z]*n") then true
                         elif test("^[+][A-NP-Za-np-z]*n") then false else $n end;
         # a shell that only checks the syntax keeps the plain next word
         def cbody($i; $v0; $n0):
@@ -3402,7 +3406,7 @@ def go($st):
             | if $rest[$j].k != "lit" then {b: $rest[$j], n: $n}
               elif $x == "-" or $x == "--" then {b: $rest[$j + 1], n: $n}
               elif ($x | test("^[-+][A-Za-z0-9_-]+$")) then go($j + 1; $v + ($x | ovals); $x | noexec($n))
-              elif $v > 0 and ($x | test("^[A-Za-z][A-Za-z0-9_]*$")) then go($j + 1; $v - 1; $x | noexec($n))
+              elif $v != "" and ($x | test("^[A-Za-z][A-Za-z0-9_]*$")) then go($j + 1; $v[1:]; $x | optname($v[0:1]; $n))
               else {b: $rest[$j], n: $n} end end;
           go($i; $v0; $n0) | if .n then $rest[$i] else .b end;
         # $more run under the new root $ro: every absolute path it names is
@@ -3540,12 +3544,13 @@ def go($st):
             if $i >= ($rest | length) then {k: "stdin"}
             else ($t[$i]) as $x
             | if ($x | test("^-[a-zA-Z]*c[a-zA-Z]*$")) then {k: "c", b: cbody($i + 1; ($x | ovals); ($x | noexec($n)))}
-              elif $x == "-o" or $x == "+o" or $x == "-O" or $x == "+O" then sh($i + 2; $v; (($t[$i + 1] // "") | noexec($n)))
+              elif $x == "-o" or $x == "+o" or $x == "-O" or $x == "+O" then sh($i + 2; $v; (($t[$i + 1] // "") | optname($x[0:1]; $n)))
               elif $x == "--" then {k: "file"}
+              elif $x == "--rcfile" or $x == "--init-file" then sh($i + 2; $v; $n)
               elif ($x | test("^[-+]")) and $rest[$i].k == "lit" then sh($i + 1; $v + ($x | ovals); ($x | noexec($n)))
-              elif $v > 0 then sh($i + 1; $v - 1; ($x | noexec($n)))
+              elif $v != "" then sh($i + 1; $v[1:]; ($x | optname($v[0:1]; $n)))
               else {k: "file"} end end;
-          sh(0; 0; false) as $m
+          sh(0; ""; false) as $m
           | if $m.k == "c" then keep(if $m.b == null then [] else op_body($m.b; $st) end)
             elif $m.k == "stdin" then
               ([$R[] | select((.fd // "0") == "0" and (.op | IN("<<", "<<-", "<<<")))] | last) as $h
@@ -3756,8 +3761,22 @@ _bwimc_is_shc_cflag() {
 }
 
 _bwimc_shc_noexec() {
-    if [[ $1 =~ ^-[A-NP-Za-np-z]*n ]] || [ "$1" = noexec ]; then _BWIMC_NOEXEC=1
+    local sign="${2:-}"
+    case "$1" in --*) sign=- ;; esac
+    if [ -n "$sign" ]; then
+        _tolower_ascii "${1//[-_]/}"
+        case "$sign$_TOLOWER_OUT" in
+            -noexec | +exec) _BWIMC_NOEXEC=1 ;;
+            +noexec | -exec) _BWIMC_NOEXEC=0 ;;
+        esac
+    elif [[ $1 =~ ^-[A-NP-Za-np-z]*n ]]; then _BWIMC_NOEXEC=1
     elif [[ $1 =~ ^[+][A-NP-Za-np-z]*n ]]; then _BWIMC_NOEXEC=0; fi
+}
+
+_bwimc_shc_signs() {
+    local o="${1//[!oO]/}"
+    case "$1" in --*) o="" ;; esac
+    _BWIMC_SIGNS="${o//?/${1:0:1}}"
 }
 
 _bwimc_shc_body_idx() {
@@ -3765,7 +3784,7 @@ _bwimc_shc_body_idx() {
     local -a words=("${@:2}")
     _bwimc_unqv "${words[$idx]}"
     _bwimc_shc_noexec "$_BWIMC_UNQ"
-    vals="${_BWIMC_UNQ//[!oO]/}"
+    _bwimc_shc_signs "$_BWIMC_UNQ"; vals=$_BWIMC_SIGNS
     idx=$((idx+1))
     while [ "$idx" -lt "${#words[@]}" ]; do
         if _bwimc_redirect_op_of "${words[$idx]}"; then
@@ -3778,9 +3797,9 @@ _bwimc_shc_body_idx() {
             ended=1
         elif [[ $w =~ ^[-+][A-Za-z0-9_-]+$ ]]; then
             _bwimc_shc_noexec "$w"
-            case "$w" in --*) ;; *) vals="$vals${w//[!oO]/}" ;; esac
+            _bwimc_shc_signs "$w"; vals="$vals$_BWIMC_SIGNS"
         elif [ -n "$vals" ] && [[ $w =~ ^[A-Za-z][A-Za-z0-9_]*$ ]]; then
-            _bwimc_shc_noexec "$w"
+            _bwimc_shc_noexec "$w" "${vals:0:1}"
             vals="${vals#?}"
         else
             break
@@ -3800,13 +3819,11 @@ _bwimc_shell_owns_cflag() {
         _bwimc_unqv "${words[$idx]}"; w=$_BWIMC_UNQ
         idx=$((idx+1))
         if [ "$in_sh" = 1 ]; then
-            _bwimc_shc_noexec "$w"
             case "$w" in
                 - | --) return 1 ;;
-                --rcfile | --init-file) vals="${vals}o" ;;
-                --*) ;;
-                [-+]*) vals="$vals${w//[!oO]/}" ;;
-                *) [ -n "$vals" ] || return 1; vals="${vals#?}" ;;
+                --rcfile | --init-file) vals="${vals}f" ;;
+                [-+]*) _bwimc_shc_noexec "$w"; _bwimc_shc_signs "$w"; vals="$vals$_BWIMC_SIGNS" ;;
+                *) [ -n "$vals" ] || return 1; _bwimc_shc_noexec "$w" "${vals:0:1}"; vals="${vals#?}" ;;
             esac
             continue
         fi
