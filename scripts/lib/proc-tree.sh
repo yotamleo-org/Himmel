@@ -7,7 +7,7 @@ proc_tree_process_identity() {
     local pid="$1" value=""
     [ -n "$pid" ] || return 1
 
-    value=$(unset COLUMNS; TZ=UTC LC_ALL=C ps -ww -p "$pid" -o lstart= -o command= 2>/dev/null) || value=""
+    value=$(env -u COLUMNS TZ=UTC LC_ALL=C ps -ww -p "$pid" -o lstart= -o command= 2>/dev/null) || return 1
     [ -n "$value" ] || return 1
     printf 'posix:%s\n' "$value"
 }
@@ -16,7 +16,7 @@ proc_tree_process_alive() {
     local pid="$1" err=""
     [ -n "$pid" ] || return 1
     kill -0 "$pid" 2>/dev/null && return 0
-    err=$(LC_ALL=C kill -0 "$pid" 2>&1 >/dev/null)
+    err=$(export LC_ALL=C; kill -0 "$pid" 2>&1 >/dev/null)
     case "$err" in
         *"No such process"*) return 1 ;;
         *) return 2 ;;

@@ -96,6 +96,16 @@ unset -f ps
 rc=0; proc_tree_group_alive 2147483647 || rc=$?
 check "T14 group_alive: a group without a process is gone" "$rc" "1"
 
+said=$(env LC_ALL=xx_NONE bash -s -- "$HERE/proc-tree.sh" 2>&1 <<'SH'
+. "$1"
+id=$(proc_tree_process_identity "$$")
+proc_tree_process_alive 2147483647
+echo "alive rc $?, identity ${id%%:*}"
+SH
+)
+check "T15 with a missing language a process is found and a gone one is gone" "$(grep '^alive' <<< "$said")" "alive rc 1, identity posix"
+check "T15 no helper switches the language of bash itself" "$(grep -c 'proc-tree.sh: .*setlocale' <<< "$said")" "0"
+
 if [ "$fails" -eq 0 ]; then
     echo "ALL PASS"
 else
