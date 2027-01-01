@@ -13,7 +13,7 @@ has() { case "$2" in *"$3"*) pass "$1" ;; *) fail "$1 (missing '$3' in: $2)" ;; 
 matches() { printf '%s\n' "$2" | grep -qxE "$3" && pass "$1" || fail "$1 (got '$2', want /$3/)"; }
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/worker-token-test.XXXXXX")" || exit 1
-WORK="$(cd "$WORK" && pwd -P)" || exit 1
+WORK="$(CDPATH='' cd -- "$WORK" && pwd -P)" || exit 1
 trap 'chmod -R u+rw "$WORK" 2>/dev/null; rm -rf "$WORK"' EXIT
 export HOME="$WORK/home"
 export HANDOVER_DIR="$WORK/root"
@@ -469,6 +469,12 @@ for mintform in "${forms[@]}"; do
         eq "WT20: symlink path under $readform" "$(form "$readform" current "$WORK/bucket-link-$n/${D##*/}")" "$expected"
     done
 done
+
+bucket
+ln -s "$B" "$WORK/bucket-link-$n"
+eq "WT20: mint through a linked folder uses the physical bucket" "$(wt mint "$WORK/bucket-link-$n/${D##*/}" Y-N1)" "$(physical 1)"
+mkdoc "$D"
+eq "WT20: and the real path reads that token" "$(wt current "$D")" "$(physical 1)"
 
 bucket; wt mint "$D" Y-N1 >/dev/null; mkdoc "$D"
 t1="$(physical 1)"; t2="$(physical 2)"
