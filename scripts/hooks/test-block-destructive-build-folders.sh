@@ -22,10 +22,11 @@ new_project() {
     g -C "$1" add -A && g -C "$1" commit -qm base
 }
 p="$tmp/my project"
-mkdir -p "$p/notes" "$p/packages/web" "$p/packages/site/Build" "$p/htmlcov"
+mkdir -p "$p/notes" "$p/packages/web" "$p/packages/site/Build" "$p/packages/site/node_modules" "$p/htmlcov"
 echo text > "$p/notes/today.md"
 echo page > "$p/packages/site/Build/index.html"
 echo page > "$p/htmlcov/index.html"
+echo kept > "$p/packages/site/node_modules/patched.js"
 printf '*.log\n/target/\n' > "$p/.gitignore"
 new_project "$p" || { echo "FAIL no fixture repository"; exit 1; }
 mkdir -p "$p/node_modules/a" "$p/dist" "$p/.next" "$p/target/debug" "$p/__pycache__" "$p/packages/web/node_modules" \
@@ -38,6 +39,7 @@ echo new > "$p/packages/web/src/new.js"
 ln -s "$tmp/other-project" "$p/out"
 mkdir -p "$p/packages/lib" "$p/tmp" "$p/temp" "$p/.tmp" "$p/data"
 ln -s "$tmp/other-project" "$p/packages/lib/dist"
+ln -s ../../notes "$p/packages/lib/node_modules"
 ln -s "$tmp/other-project" "$p/packages/link"
 g init -q -b main "$p/.cache/clone" || { echo "FAIL no nested repository"; exit 1; }
 g init -q --bare "$p/.turbo/store" || { echo "FAIL no bare repository"; exit 1; }
@@ -88,7 +90,8 @@ for hook in "$@"; do
         no "$c"
     done
     for c in 'rm -rf tmp' 'rm -rf temp' 'rm -rf .tmp' 'rm -rf data' \
-        'rm -rf packages/lib/dist' 'rm -rf packages/lib/dist/' 'rm -rf packages/lib/dist/*' 'rm -rf packages/lib/dist/build' 'rm -rf packages/link/node_modules' \
+        'rm -rf packages/lib/dist' 'rm -rf packages/lib/dist/' 'rm -rf packages/lib/dist/*' 'rm -rf packages/lib/dist/build' \
+        'rm -rf packages/lib/node_modules/*' 'rm -rf packages/lib/node_modules/today.md' 'rm -rf packages/site/node_modules' 'rm -rf packages/link/node_modules' \
         'rm -rf packages/site/build' 'rm -rf packages/site/Build' 'rm -rf packages/SITE/build/' 'rm -rf htmlcov' 'rm -rf packages/essay/coverage' 'rm -rf packages/essay/coverage/*' \
         'rm -rf packages/essay/coverage/essay.txt' \
         'rm -rf .cache' 'rm -rf .cache/clone' 'rm -rf .turbo' 'rm -rf .turbo/store' 'rm -rf .tox' 'rm -rf .tox/a/b/c/d' \
@@ -120,7 +123,7 @@ for hook in "$@"; do
     no 'rm -rf dist' "$p/.git"
     no 'rm -rf x' "$p/.cache/clone"
 
-    line='rm -rf node_modules'
+    line='rm -rf node_modules' kept='rm -rf packages/site/node_modules'
     ask 2 "no folder named: $line" "$(jq -nc --arg c "$line" '{tool_name:"Bash",tool_input:{command:$c}}')"
     ask 2 "another start folder: $line" "$(jq -nc --arg c "$line" --arg d "$p" '{tool_name:"Bash",cwd:$d,tool_input:{command:$c,workdir:"/"}}')"
     ask 2 "PowerShell: $line" "$(jq -nc --arg c "$line" --arg d "$p" '{tool_name:"PowerShell",cwd:$d,tool_input:{command:$c}}')"
@@ -128,8 +131,8 @@ for hook in "$@"; do
     ask 2 "the home folder is the project: $line" "$(payload "$line" "$p")" HOME="$p"
     ask 2 "the home folder is in the project: $line" "$(payload "$line" "$p")" HOME="$p/notes"
     ask 2 "no home folder: $line" "$(payload "$line" "$p")" HOME=
-    ask 2 "git is pointed elsewhere: rm -rf htmlcov" "$(payload 'rm -rf htmlcov' "$p")" GIT_DIR="$p/packages/inner/.git" GIT_WORK_TREE="$p"
-    ask 2 "another index: rm -rf htmlcov" "$(payload 'rm -rf htmlcov' "$p")" GIT_INDEX_FILE="$tmp/none"
+    ask 2 "git is pointed elsewhere: $kept" "$(payload "$kept" "$p")" GIT_DIR="$p/packages/inner/.git" GIT_WORK_TREE="$p"
+    ask 2 "another index: $kept" "$(payload "$kept" "$p")" GIT_INDEX_FILE="$tmp/none"
 done
 
 echo "test-block-destructive-build-folders: $((cases - failed)) passed, $failed failed"
