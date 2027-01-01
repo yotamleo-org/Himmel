@@ -138,7 +138,7 @@ mkdir -p "$tmp/jq-home" "$tmp/jq-project/.claude"
 translate() {
     local rc=0 payload=$1
     shift
-    printf '%s' "$payload" | env -u CLAUDE_CONFIG_DIR -u HANDOVER_DIR -u HIMMEL_WORKER HOME="$tmp/jq-home" CLAUDE_PROJECT_DIR="$tmp/jq-project" \
+    printf '%s' "$payload" | env -u CLAUDE_CONFIG_DIR -u HANDOVER_DIR -u HIMMEL_WORKER ${LANG_ROW+-u LC_ALL -u LANG -u LC_CTYPE} ${LANG_ROW:+"$LANG_ROW"} HOME="$tmp/jq-home" CLAUDE_PROJECT_DIR="$tmp/jq-project" \
         bash "$GUARD/hooks/translate-tool-call.sh" "$@" >/dev/null 2>"$tmp/dg.err" || rc=$?
     if grep -qF 'could not answer' "$tmp/dg.err"; then rc="$rc for another reason"; fi
     echo "$rc"
@@ -162,7 +162,7 @@ for row in "$dg|git@reset@--hard" "$docker_guard|docker@run@--privileged@x" "$GU
         for lang_set in '' LANG=en_US.UTF-8 LC_ALL=C; do
             text=${row#*|}
             blank_call=$(jq -nc --arg c "${text//@/$(printf '%b' "\\x${hex// /\\x}")}" '{hook_event_name:"PreToolUse",tool_name:"PowerShell",tool_input:{command:$c}}')
-            rc=$(unset LC_ALL LANG LC_CTYPE; [ -z "$lang_set" ] || export "${lang_set?}"; translate "$blank_call" --himmel-skip "${row%%|*}")
+            rc=$(LANG_ROW=$lang_set; translate "$blank_call" --himmel-skip "${row%%|*}")
             [ "$hex" = 20 ] || grep -qF 'special blanks read as ordinary spaces' "$tmp/dg.err" || rc="$rc for another reason"
             want 2 "$rc" "14646 ${row##*/}, blank $hex, ${lang_set:-no language}"
         done
