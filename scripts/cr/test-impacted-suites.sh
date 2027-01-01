@@ -468,13 +468,13 @@ out="$(apart_of "$FX/ci-dropped.yml")"; rc=$?
 if [ "$rc" -eq 0 ] && grepq "$out" 'scripts/qa/'; then pass "a glob dropped from the test command but left in its ls is reported"; else fail "dropped test glob not reported: rc=$rc out=$out"; fi
 rm -f "$FX/ci-dropped.yml"
 nested=""
-for f in scripts/api-lane/sub/x.test.mjs scripts/cr/tests/x.test.mjs scripts/install/sub/x.test.mjs scripts/qa/sub/x.test.mjs scripts/state/tests/sub/x.test.mjs scripts/alibaba/sub/x.test.ts scripts/handover/chief-kit/sub/x.test.ts marketplace/plugins/claude-hud/tests/sub/x.test.js marketplace/plugins/pstack/skills/statechart/scripts/test/sub/x.test.ts; do
+for f in scripts/api-lane/sub/x.test.mjs scripts/cr/tests/x.test.mjs scripts/install/sub/x.test.mjs scripts/qa/sub/x.test.mjs scripts/state/tests/sub/x.test.mjs scripts/handover/chief-kit/sub/x.test.ts marketplace/plugins/claude-hud/tests/sub/x.test.js marketplace/plugins/pstack/skills/statechart/scripts/test/sub/x.test.ts; do
     bash "$IS" --runner "$f" >/dev/null 2>&1; rc=$?
     [ "$rc" -eq 2 ] || nested="$nested $f:rc=$rc"
 done
 if [ -z "$nested" ]; then pass "--runner refuses a test below a sub-folder of a flat glob"; else fail "--runner maps tests no job runs:$nested"; fi
-out="$(bash "$IS" --runner scripts/alibaba/x.test.ts 2>&1)"
-if [ "$out" = 'bun test ./scripts/alibaba/x.test.ts --dots' ]; then pass "--runner gives bun an exact file path"; else fail "--runner bun path: $out"; fi
+out="$(bash "$IS" --runner scripts/handover/chief-kit/x.test.ts 2>&1)"
+if [ "$out" = 'bun test ./scripts/handover/chief-kit/x.test.ts --dots' ]; then pass "--runner gives bun an exact file path"; else fail "--runner bun path: $out"; fi
 
 cat > "$FX/.github/workflows/ci.yml" <<'YAML'
 name: ci
