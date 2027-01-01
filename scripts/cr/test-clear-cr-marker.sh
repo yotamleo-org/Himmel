@@ -4512,7 +4512,7 @@ case "$*" in *headRefName*) echo '{"headRefName":"feat/x","author":{"login":"t"}
 EOS
     chmod +x "$tmp/mg/gh"
     MERGE_RC=0
-    MERGE_OUT=$(cd "$tmp" && env -u CR_LEDGER HOME="$tmp/home" HIMMEL_REPO="$tmp" PATH="$tmp/mg:$PATH" CRITICS_LOCAL_JSON="$tmp/no-overlay.json" \
+    MERGE_OUT=$(cd "$tmp" && env -u CR_LEDGER HOME="$tmp/home" HIMMEL_REPO="${MG_ANCHOR:-$tmp}" PATH="$tmp/mg:$PATH" CRITICS_LOCAL_JSON="$tmp/no-overlay.json" \
         bash -c ". \"\$1/scripts/lib/review-merge-gate.sh\" && cr_reviewer_gate 42 \"\$2\" o/r" _ "$tmp" "$sha" 2>&1) || MERGE_RC=$?
 }
 pair_merge_has() {
@@ -4523,10 +4523,14 @@ pair_merge_has() {
 pair_repo "$REG_BOTH" || exit 1
 pair_panel
 pair_merge_has "QE2 a met pair on the merge gate" "NOTE: k=2 met (google,openai)"
-mv "$tmp/scripts/handover/critic-pair.cjs" "$tmp/scripts/handover/blast-scope.cjs" "$tmp/scripts/cr/" \
-    && sed 's#/\.\./handover/#/../cr/#' "$tmp/scripts/lib/pair-scope.sh" > "$tmp/ps.tmp" && mv "$tmp/ps.tmp" "$tmp/scripts/lib/pair-scope.sh" || exit 1
-pair_merge_has "QE2 a checkout from before the move on the merge gate" "NOTE: k=2 met (google,openai)"
-pair_clears "QE2 a checkout from before the move clears" "pair=met:google,openai"
+old_main="$PAIR_KIT/a-old-main"
+cp -R "$tmp" "$old_main" \
+    && mv "$old_main/scripts/handover/critic-pair.cjs" "$old_main/scripts/handover/blast-scope.cjs" "$old_main/scripts/cr/" \
+    && sed 's#/\.\./handover/#/../cr/#' "$tmp/scripts/lib/pair-scope.sh" > "$old_main/scripts/lib/pair-scope.sh" || exit 1
+MG_ANCHOR="$old_main" pair_merge_has "QE2 a main checkout from before the move on the merge gate" "NOTE: k=2 met (google,openai)"
+write_marker "$tmp" "$sha"
+HIMMEL_REPO="$old_main" HOME="$tmp/home" run_clear "$tmp" 0 "QE2 a main checkout from before the move clears"
+pair_out_has "QE2 a main checkout from before the move clears" "pair=met:google,openai"
 rm -rf "$tmp"
 pair_repo "$REG_BOTH" || exit 1
 FM_BEHAV="gemini-api=timeout" pair_panel
