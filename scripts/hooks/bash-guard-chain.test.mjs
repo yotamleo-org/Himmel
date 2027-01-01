@@ -489,10 +489,9 @@ test('no verdict: a runner killed by SIGKILL refuses the call, through the real 
   assert.deepEqual([r.status, r.stdout], [2, ''], JSON.stringify(r));
   assert.ok(r.stderr.endsWith(NO_VERDICT(137)), r.stderr);
 });
-// macOS shows a crash window for each of these, so a Mac takes only the plain kills.
-const CRASHES = process.platform === 'darwin' ? [] : [['ABRT', 134], ['SEGV', 139]];
+const CRASHES_WITHOUT_A_MAC_WINDOW = process.platform === 'darwin' ? [] : [['ABRT', 134], ['SEGV', 139]];
 test('no verdict: a node that dies at start refuses the call, whatever its end', async () => {
-  const passed = await Promise.all([['exit 0', 0], ['exit 2', 2], ['exit 1', 1], ['exit 9', 9], ['exit 127', 127], ['exit 255', 255], ...CRASHES.map(([name, code]) => [`kill -${name} $$`, code]), ['kill -TERM $$', 143], ['kill -KILL $$', 137]].map(async ([body, code]) => {
+  const passed = await Promise.all([['exit 0', 0], ['exit 2', 2], ['exit 1', 1], ['exit 9', 9], ['exit 127', 127], ['exit 255', 255], ...CRASHES_WITHOUT_A_MAC_WINDOW.map(([name, code]) => [`kill -${name} $$`, code]), ['kill -TERM $$', 143], ['kill -KILL $$', 137]].map(async ([body, code]) => {
     const dir = freshDir();
     const t = stubTree(dir, PRE, say);
     const node = put(join(dir, 'bin/node'), `#!/bin/sh\n${body}\n`, 0o755);
@@ -619,7 +618,7 @@ test('no verdict: a stop while node is still looked up ends with 2', async () =>
 });
 test('no verdict: a shell in front that is killed, crashes or is stopped at once never ends as a pass, and the entry has the harness refuse such an end', async () => {
   assert.equal(PRE.entry.onFailure, 'block');
-  const cases = SHELLS.flatMap((sh) => ['SIGKILL', ...CRASHES.map(([name]) => `SIG${name}`), 'SIGTERM'].flatMap((signal) => ['at once', 'while a guard runs'].flatMap((when) => [false, true].map((alone) => [sh, signal, when, alone]))));
+  const cases = SHELLS.flatMap((sh) => ['SIGKILL', ...CRASHES_WITHOUT_A_MAC_WINDOW.map(([name]) => `SIG${name}`), 'SIGTERM'].flatMap((signal) => ['at once', 'while a guard runs'].flatMap((when) => [false, true].map((alone) => [sh, signal, when, alone]))));
   const passed = await Promise.all(cases.map(async ([sh, signal, when, alone]) => {
     const dir = freshDir();
     const pid = join(dir, 'tmp/guard.pid');
