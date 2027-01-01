@@ -383,12 +383,13 @@ refuses edits in the project's own checkout on any branch (a linked worktree and
 an untracked, gitignored file are free), which is correct for a review-gated team repo and wrong for a personal
 repo you edit in place. A `.single-writer` file at that repo's root allows edits
 there. Git must ignore the file: once it is committed, the guard is off in every
-clone. Run this at the repo's root; the first line makes this checkout ignore it
-if nothing does yet:
+clone. Run this at the repo's root. The first line makes this clone and its linked
+worktrees ignore the file if nothing does yet; the second creates it only if Git
+really ignores it:
 
 ```bash
 git check-ignore -q .single-writer || echo .single-writer >> "$(git rev-parse --git-path info/exclude)"
-touch .single-writer
+git check-ignore -q .single-writer && touch .single-writer
 ```
 
 If `git ls-files .single-writer` prints the name, Git already tracks the file: run
