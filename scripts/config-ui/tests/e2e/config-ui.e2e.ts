@@ -22,12 +22,21 @@ async function openConfig(page: Page, v: Variant = {}, o: BootOpts = {}, tile?: 
   await page.locator("#h-configure").waitFor();
   if (tile) await page.locator(`button.tile[data-tile="${tile}"]`).click();
 }
-test("the address himmelctl ui prints opens the page it names", async ({ page }) => {
+test("the address himmelctl ui prints opens Configure before the set-up and Status after it", async ({ page }) => {
+  const opens = async (id: string) => {
+    await page.goto(h.launch);
+    await expect(page.locator(`#pages a[data-page="${id}"]`)).toHaveAttribute("aria-current", "page");
+  };
   h = await boot();
-  const named = /&page=(\w+)$/.exec(h.launch)?.[1];
-  expect(named).toMatch(/^(?:status|config)$/);
-  await page.goto(h.launch);
-  await expect(page.locator(`#pages a[data-page="${named}"]`)).toHaveAttribute("aria-current", "page");
+  await opens("config");
+  await h.stop();
+  h = await boot({}, { seedState: (dir) => {
+    const cache = join(dir, "set-up");
+    mkdirSync(cache, { recursive: true });
+    writeFileSync(join(cache, "state.json"), JSON.stringify({ targets: {}, given: { [dir]: { adoptedAt: "2026-12-01T10:00:00Z" } } }));
+    return { HIMMELCTL_CACHE_DIR: cache };
+  } });
+  await opens("status");
 });
 const heads = (region: string) => `#${region} .bhead`;
 const titles = (page: Page, region: string) => page.locator(`${heads(region)} .bt`).allTextContents();

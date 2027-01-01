@@ -12,7 +12,7 @@ const RECENT = 600;
 function git(repo: string, args: string[]): Promise<string | null> {
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_")));
   return new Promise((done) => {
-    execFile("git", ["-C", repo, ...args], { env, timeout: 20_000, maxBuffer: 64 * 1024 * 1024 }, (err, out) => done(err ? null : String(out)));
+    execFile("git", ["-C", repo, "-c", "log.showSignature=false", ...args], { env, timeout: 20_000, maxBuffer: 64 * 1024 * 1024 }, (err, out) => done(err ? null : String(out)));
   });
 }
 

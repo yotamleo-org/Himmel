@@ -70,6 +70,8 @@ test("a Jira project with names of its own shows its open work, its steps, what 
 test("the Jira tickets of another project are not shown, and this project's own issues are", async () => {
   const m = machine();
   put(join(m.home, ".himmel/state/jira-mirror/ALPHA/ALPHA-1.md"), jiraFile(1, { status: "Selected", cat: "To Do" }).replaceAll("SHOP", "ALPHA"));
+  for (let i = 0; i < 19; i++) m.git("commit", "-q", "--allow-empty", "-m", `chore: step ${i}`);
+  m.git("commit", "-q", "--allow-empty", "-m", "docs: thanks for ALPHA-1");
   const { model } = boot(m, { GH_CMD: gh(m) });
   let got = await model();
   while (got.sources.github.state === "reading") got = await model();
@@ -98,6 +100,11 @@ test("a list that is chosen and cannot be read is a fault, and files that cannot
   expect([part.sources.jira.state, part.sources.jira.stale]).toEqual(["ok", false]);
   const line = sourceLine(part as never, {}, Date.now(), "") as unknown as El;
   expect(line.all().filter((e) => e.className === "w21-warn").map((e) => e.textContent)).toContain("1 file of the copy could not be read.");
+  const half = join(m.home, "half");
+  put(join(half, "LOCAL-1.md"), "---\nid: LOCAL-1\ntitle: Count the till\nstatus: To Do\ntype: Task\nfix_version: \nepic: \nsector: \n---\n");
+  mkdirSync(join(half, "LOCAL-2.md"));
+  const some = await boot(m, { TRACKER: "local", TRACKER_STORE: half }).model();
+  expect([some.tickets.length, some.sources.jira.state, some.sources.jira.reason]).toEqual([1, "ok", "1 file of the list could not be read"]);
   put(join(m.home, "list"), "a file where the folder should be");
   const local = await boot(m, { TRACKER: "local", TRACKER_STORE: join(m.home, "list") }).model();
   expect([local.tracker, local.sources.jira.state, local.sources.jira.reason]).toEqual(["local", "error", "the ticket list could not be read"]);
@@ -162,16 +169,20 @@ test("a new user without a tracker sees projects, changes, who read them and wha
 });
 
 test("two changes with one title stay two, and a reading counts for its own change, also after the merge", async () => {
-  const m = machine(), commit = (title: string, day: number) => { m.git("commit", "-q", "--allow-empty", `--date=2026-12-0${day}T10:00:00Z`, "-m", title); return m.git("rev-parse", "HEAD"); };
+  const m = machine(), commit = (title: string, day: number, text = title) => { writeFileSync(join(m.shop, "till.txt"), text); m.git("add", "till.txt"); m.git("commit", "-q", "--allow-empty", `--date=2026-12-0${day}T10:00:00Z`, "-m", title); return m.git("rev-parse", "HEAD"); };
   const built = commit("feat: a till", 1);
   m.git("switch", "-q", "main");
   const read = commit("fix: a typo", 2);
   commit("fix: a typo", 3);
-  commit("feat: a till (#5)", 4);
+  m.git("rm", "-qf", "till.txt");
+  m.git("commit", "-q", "-m", "chore: without the till");
+  commit("feat: a till (#5)", 4, "feat: a till");
+  m.git("switch", "-qc", "feat/other", "feat/receipt~1");
+  commit("feat: a till", 1, "another till with the same title");
   put(join(m.shop, ".git/cr-critic-scores.jsonl"), [built, read].map((head) => JSON.stringify({ kind: "avail", head, model: "codex", status: "ok" })).join("\n") + "\n");
   const { changes } = await boot(m).start(), rows = (title: RegExp) => changes.filter((c) => title.test(c.title)).map((c) => [c.main, c.readers.length]);
   expect(rows(/a typo/).sort()).toEqual([[true, 0], [true, 1]]);
-  expect(rows(/a till/)).toEqual([[true, 1]]);
+  expect(rows(/a till/).sort()).toEqual([[false, 0], [true, 1]]);
 });
 
 test("a record that is no plain file does not hold the page up", async () => {

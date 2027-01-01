@@ -1,5 +1,5 @@
 // The tickets of the Status page for every tracker: a Jira copy, GitHub issues or the local list, all as the same records.
-import { readLocalItems, type LocalItem } from "./local-tracker";
+import { readLocalList, type LocalItem } from "./local-tracker";
 import { byVersion, ghStatus, runningOf, type Ver } from "./roadmap";
 import type { Issue } from "./status-model";
 import type { MergedPr, TrackerKind } from "./status-types";
@@ -50,7 +50,7 @@ export function githubTickets(rows: GhIssue[], clean: (s: string) => string): Ti
 export function localTickets(items: LocalItem[], clean: (s: string) => string): Tickets {
   const issues = new Map(items.map((i): [string, Issue] => {
     const [p, k] = i.id.split("-");
-    return [i.id, { k: Number(k), p, sn: i.status, cat: "", res: "", fv: i.fix_version ? [clean(i.fix_version)] : [], labels: [], sector: clean(i.sector.trim()), upd: "", title: clean(i.title), blockedBy: [], type: i.type, priority: "", parent: i.epic || null, created: "" }];
+    return [i.id, { k: Number(k), p, sn: clean(i.status), cat: "", res: "", fv: i.fix_version ? [clean(i.fix_version)] : [], labels: [], sector: clean(i.sector.trim()), upd: "", title: clean(i.title), blockedBy: [], type: clean(i.type), priority: "", parent: i.epic ? clean(i.epic) : null, created: "" }];
   }));
   return withVersions(issues, [...new Set(items.map((i) => clean(i.fix_version)).filter(Boolean))].sort(byVersion));
 }
@@ -60,10 +60,10 @@ function withVersions(issues: Map<string, Issue>, list: string[]): Tickets {
   return { issues, versions, current: runningOf([...issues.values()], versions) };
 }
 
-export const readLocalTickets = async (env: Env, root: string, clean: (s: string) => string): Promise<Tickets | null> => {
-  const items = await readLocalItems(env, root);
-  if (!items && trackerSetting(env, root) === "local") throw new Error("the ticket list could not be read");
-  return items?.length ? localTickets(items, clean) : null;
+export const readLocalTickets = async (env: Env, root: string, clean: (s: string) => string): Promise<{ tickets: Tickets; bad: number } | null> => {
+  const list = await readLocalList(env, root);
+  if ((!list || (!list.items.length && list.bad)) && trackerSetting(env, root) === "local") throw new Error("the ticket list could not be read");
+  return list?.items.length ? { tickets: localTickets(list.items, clean), bad: list.bad } : null;
 };
 
 export type Merged = Map<string, MergedPr[]>;

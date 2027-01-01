@@ -14,7 +14,7 @@ const TEXT_FIELDS = new Set(["JIRA_EMAIL", "JIRA_BASE_URL", "JIRA_PROJECT_KEY"])
 const revealButton = (name) => `<button class="btn" type="button" data-act="reveal" data-reveal="${esc(name)}" aria-pressed="false" aria-label="Show ${esc(name)}">show</button>`;
 
 /** Yellow is only what is missing where it is needed, or not a real value. */
-const secretTone = (s, needed) => (s.status === "set" ? "ok" : needed || s.required === "required" || s.status === "placeholder" ? "warn" : "off");
+const secretTone = (s, needed) => (s.status === "set" ? "ok" : needed || s.status === "placeholder" ? "warn" : "off");
 function secretRow(s, msg, cfg) {
   const status = `<span class="st ${secretTone(s, cfg && JIRA_LABEL[s.name])}">${esc(STATUS[s.status] || s.status)}</span>${SOURCE[s.source] ? `<span class="ro" data-source="${esc(s.source)}">${esc(SOURCE[s.source])}</span>` : ""}`;
   const what = cfg && JIRA_LABEL[s.name]

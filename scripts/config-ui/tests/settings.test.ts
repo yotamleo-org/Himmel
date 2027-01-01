@@ -182,10 +182,11 @@ test("the Jira rows read Site, Email, API token, Project key whatever order the 
   expect([...p.matchAll(/data-setup-form data-name="([A-Z_]+)"/g)].map((m) => m[1])).toEqual(["JIRA_BASE_URL", "JIRA_EMAIL", "JIRA_API_TOKEN", "JIRA_PROJECT_KEY"]);
 });
 
-test("a secret nobody needs is plain grey when it is not set; one that is needed, or that is no real value, is yellow", () => {
+test("a secret that is not set is plain grey, also the one its own feature needs; one the chosen tracker needs, or that is no real value, is yellow", () => {
   const [first] = setupData.secrets, tone = (s: object) => /class="st (\w+)"/.exec(panel(cfg("secrets", { setup: { ...setupData, secrets: [{ ...first, name: "TELEGRAM_BOT_TOKEN", ...s }] } })))?.[1];
   expect(tone({ status: "not-set", required: "optional" })).toBe("off");
-  expect(tone({ status: "not-set", required: "required" })).toBe("warn");
+  expect(tone({ status: "not-set", required: "required" })).toBe("off");
+  expect(tone({ name: "JIRA_API_TOKEN", status: "not-set", required: "optional" })).toBe("warn");
   expect(tone({ status: "placeholder", required: "optional" })).toBe("warn");
   expect(tone({ status: "set", required: "optional" })).toBe("ok");
 });

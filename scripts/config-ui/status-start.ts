@@ -48,14 +48,17 @@ const bare = (subject: string) => subject.replace(/\s*\(#\d+\)$/, "");
 type Commit = { hash: string; at: number; made: number; title: string };
 const COMMIT = "--format=%H%x09%ct%x09%at%x09%s";
 const commitsOf = (log: string): Commit[] => log.split("\n").filter(Boolean).map((l) => { const [hash, at, made, ...title] = l.split("\t"); return { hash, at: Number(at) * 1000, made: Number(made), title: title.join("\t") }; });
-/** One name for all commits of one change: a commit that was moved keeps its title and the time it was written; a pull request merged as one commit keeps the title of its branch and adds its number. Two changes that only share a title stay two. */
-function changeNames(main: Commit[]): (c: Commit) => string {
-  const landed = new Map<string, Commit[]>();
-  for (const c of main) landed.set(bare(c.title), [...(landed.get(bare(c.title)) ?? []), c]);
-  return (c) => {
-    const title = bare(c.title), same = landed.get(title) ?? [], [merged] = same;
-    return same.length === 1 && merged.title !== title && c.made <= merged.made ? title : `${title}\0${c.made}`;
-  };
+/** One name for all commits of one change: a commit that was moved keeps its title and the time it was written; a pull request merged as one commit changes the same files to the same contents as its branch. Two changes that only share a title stay two. */
+async function changeNames(repo: string, main: string, landed: Commit[], seen: Commit[]): Promise<(c: Commit) => string> {
+  const onMain = new Set(landed.map((c) => c.hash)), same = new Map<string, string>();
+  const files = (...range: string[]) => git(repo, ["diff", "--raw", "--no-abbrev", ...range]);
+  await Promise.all(seen.filter((c) => main && !onMain.has(c.hash)).map(async (c) => {
+    const merged = landed.filter((m) => m.title !== bare(m.title) && bare(m.title) === bare(c.title));
+    const own = merged.length ? await files(`${main}...${c.hash}`) : "";
+    for (const m of merged) if (own && own === await files(`${m.hash}^`, m.hash)) same.set(c.hash, m.hash);
+  }));
+  const merges = new Set(same.values());
+  return (c) => same.get(c.hash) ?? (merges.has(c.hash) ? c.hash : `${bare(c.title)}\0${c.made}`);
 }
 
 async function changesOf(p: Project, env: Env): Promise<Change[]> {
@@ -69,9 +72,10 @@ async function changesOf(p: Project, env: Env): Promise<Change[]> {
     main ? git(p.path, ["log", "-n", "2000", COMMIT, main]) : "",
     heads.length ? git(p.path, ["log", "--no-walk", "--ignore-missing", COMMIT, ...heads]) : "",
   ]);
-  const onMain = new Set(commitsOf(landed).map((c) => c.hash)), nameOf = changeNames(commitsOf(landed)), readOf = new Map(commitsOf(read).map((c) => [nameOf(c), c.hash]));
+  const onMain = new Set(commitsOf(landed).map((c) => c.hash)), commits = commitsOf(log), readHeads = commitsOf(read);
+  const nameOf = await changeNames(p.path, main, commitsOf(landed), [...commits, ...readHeads]), readOf = new Map(readHeads.map((c) => [nameOf(c), c.hash]));
   const shown = new Map<string, Change>();
-  for (const c of commitsOf(log)) {
+  for (const c of commits) {
     const key = nameOf(c), by = readings.get(c.hash) ?? readings.get(readOf.get(key) ?? ""), old = shown.get(key);
     const readers: Reading[] = by ? [...by].map(([model, found]) => ({ model, found })) : [];
     if (!old) shown.set(key, { project: p.name, title: c.title, at: new Date(c.at).toISOString(), main: onMain.has(c.hash), readers });

@@ -118,6 +118,8 @@ class Source<T> {
     }
     return this.good;
   }
+  /** The last good answer belongs to something else now. */
+  forget() { this.good = null; this.at = null; }
   src(): Src {
     const at = this.state === "reading" ? null : this.at;
     const old = this.limit !== null && this.state !== "absent" && this.state !== "reading" && (at === null || this.o.now() - Date.parse(at) > this.limit);
@@ -355,6 +357,7 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
   };
   const project = o.project ?? o.repo;
   const settings = () => reuse("settings", () => { const env = o.senv(); const copy = jiraCopy(env, project); return { env, slug: repoSlug(env, o.repo) ?? null, copy, named: trackerKind(env, project, !!copy) }; });
+  let ticketsFrom = "";
   let mirror: { id: string; read: ReturnType<typeof createMirror>["read"] } | null = null;
   let history: { id: string; read: ReturnType<typeof createHistory>["read"] } | null = null;
   const bucketWith = (env: Env, name: string): string | null => {
@@ -362,6 +365,7 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     return file && existsSync(file) ? file.slice(0, -name.length) : null;
   };
 
+  const unreadFiles = (bad: number, where: string) => (bad ? { reason: `${bad} ${bad === 1 ? "file" : "files"} of the ${where} could not be read` } : {});
   async function readJira(): Promise<Got<Facts["jira"] & {}>> {
     const { copy } = settings();
     if (!copy) return { value: null, reason: "there is no local Jira copy on this machine" };
@@ -372,7 +376,7 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     if (!issues.size) return { value: null, reason: "there is no local Jira copy on this machine" };
     finishClosed(issues);
     const { current, list } = runningVersion(dir, project, issues.values());
-    return { value: { issues, versions: list, current }, at: lastSync, ...(bad ? { reason: `${bad} ${bad === 1 ? "file" : "files"} of the copy could not be read` } : {}) };
+    return { value: { issues, versions: list, current }, at: lastSync, ...unreadFiles(bad, "copy") };
   }
   type Tracked = { kind: TrackerKind; got: Got<Facts["jira"] & {}>; merged?: Merged };
   async function readTickets(env: Env, slug: string | null, named: TrackerKind | null): Promise<Tracked> {
@@ -381,7 +385,7 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     if (named === "jira") return { kind: "jira", got: await readJira() };
     if (named !== "github") {
       const value = await reuse("local", () => readLocalTickets(env, project, o.redact));
-      if (value || named === "local") return { kind: "local", got: value ? { value } : { value: null, reason: "the ticket list is empty" } };
+      if (value || named === "local") return { kind: "local", got: value ? { value: value.tickets, ...unreadFiles(value.bad, "list") } : { value: null, reason: "the ticket list is empty" } };
     }
     if (!slug) return none;
     const { value, reason, at } = await readIssues();
@@ -498,7 +502,9 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
   }
 
   async function facts(asked?: string, about?: string): Promise<{ f: Facts; version: string | null; reading: boolean }> {
-    const { env, slug, named } = settings();
+    const { env, slug, named, copy } = settings(), from = JSON.stringify([named, copy]);
+    if (from !== ticketsFrom) jira.forget();
+    ticketsFrom = from;
     let kind: TrackerKind = named ?? "none", tied: Merged | undefined;
     const [j, g, h, l, mr] = await Promise.all([
       jira.read(async () => {

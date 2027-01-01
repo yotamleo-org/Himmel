@@ -1,5 +1,5 @@
 // local-tracker.ts — Roadmap and Kanban on the local tracker backend (TRACKER=local, no Jira).
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { runChild, type ChildResult } from "./lock";
 import { SECTOR_RE, STATUS_NAMES, type WriteResult } from "./jira-write";
@@ -22,19 +22,24 @@ function seam(script: string, args: string[], env: Env, root: string, timeoutMs:
   return runChild(seamArgv(script, args), { cwd: root, env: { ...env, TRACKER: "local" }, timeoutMs, onSpawn });
 }
 
-export async function readLocalItems(env: Env, root: string): Promise<LocalItem[] | null> {
+/** bad counts the ticket files that could not be read. null = the list as a whole could not be. */
+export async function readLocalList(env: Env, root: string): Promise<{ items: LocalItem[]; bad: number } | null> {
   const r = await seam('_tracker_local_store && tracker_query', [], env, root, READ_MS);
   if (r.rc !== 0) return null;
   const [store, ...rows] = r.stdout.split("\n");
-  try { if (existsSync(store)) readdirSync(store); } catch { return null; }
+  let files: string[] = [];
+  try { files = readdirSync(store).filter((f) => f.endsWith(".md") && ID_RE.test(f.slice(0, -3))); } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT") return null;
+  }
   const out: LocalItem[] = [];
   for (const row of rows) {
     const id = row.split("\t")[0];
     if (!ID_RE.test(id)) continue;
     try { out.push(parseLocalItem(readFileSync(join(store, `${id}.md`), "utf8")) as LocalItem); } catch { }
   }
-  return out;
+  return { items: out, bad: Math.max(0, files.length - out.length) };
 }
+export const readLocalItems = async (env: Env, root: string): Promise<LocalItem[] | null> => (await readLocalList(env, root))?.items ?? null;
 
 export function parseLocalWrite(b: Record<string, unknown>): LocalWriteReq | { error: string } {
   const key = b.key;
