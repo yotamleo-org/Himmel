@@ -2529,7 +2529,7 @@ fl_claim_dir() {
     case "$rc" in
         0) ;;
         2) rm -rf -- "$1" ;;
-        *) [ -e "$1/pid" ] || [ ! -d "$1" ] || rc=2; rmdir "$1" 2>/dev/null ;;
+        *) rmdir "$1" 2>/dev/null; rc=1 ;;
     esac
     return "$rc"
 }
