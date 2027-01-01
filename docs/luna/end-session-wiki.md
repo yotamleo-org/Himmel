@@ -274,7 +274,7 @@ bash scripts/sessions-reindex.sh                       # default ~/Documents/lun
 bash scripts/sessions-reindex.sh --vault ~/Documents/salus
 ```
 
-It regenerates `<vault>/sessions/_index.md` (links every session note → no orphans) and creates a `sessions/<repo>.md` hub for each repo that doesn't already resolve `[[<repo>]]` somewhere in the vault. Lean-invoke: run on demand after a batch of captures (or wire it into the clip-pipeline cadence).
+It regenerates `<vault>/sessions/_index.md` (links every session note → no orphans), lists the notes under `sessions/_archive/` in `sessions/_archive/_index.md` instead, and creates a `sessions/<repo>.md` hub for each repo that doesn't already resolve `[[<repo>]]` somewhere in the vault. Lean-invoke: run on demand after a batch of captures (or wire it into the clip-pipeline cadence).
 
 ## Disabling per-session
 

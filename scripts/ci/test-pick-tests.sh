@@ -155,6 +155,8 @@ done << 'ROWS'
 .claude/settings.json scripts/guardrails/test-hook-probe.sh
 .claude/settings.json go:core
 scripts/hooks/run-hook-with-bash.js go:core
+scripts/lint/staticcheck/go.mod go:controlplane
+scripts/lint/gohygiene/main.go go:core
 .claude/agents/auditor.md scripts/test-agent-web-tools.sh
 scripts/himmel/phase/live scripts/himmel/test-phase-twice.sh
 scripts/handover/platform-dropped.re scripts/himmel/test-runtime-release-pack.sh
@@ -184,8 +186,6 @@ marketplace/plugins/luna-mcp/.claude-plugin/plugin.json scripts/ci/test-pr-plan.
 scripts/jira/reconcile-config.json scripts/ci/test-pr-plan.sh
 scripts/ci/pick-tests.tsv scripts/cr/test-pr-check-prepublish.sh
 scripts/ci/test-bun-subfolder-home.sh scripts/ci/test-impacted-selection.sh
-scripts/handover/wrap-subtree-check.sh scripts/docs/test-dev-graph.sh
-docs/handover/worker-preface.md scripts/docs/test-dev-graph.sh
 scripts/handover/chief-kit/vm-runner.sh scripts/lib/test-chokepoint-seam-guard.sh
 scripts/codex/codex-profiles.sh scripts/lib/test-chokepoint-seam-guard.sh
 .claude/commands/cr-learnings-refresh.md scripts/agents-md/test-skills.sh
@@ -227,6 +227,8 @@ docs/launchers.md scripts/models/test-wording-sites.sh
 scripts/models/wording-sites.json scripts/models/test-wording-sites.sh
 LICENSE scripts/handover/test-workflow-chain-e2e.sh scripts/testing/test-flow-commit-push.sh
 .github/workflows/test-record.yml scripts/ci/test-ci-container-jobs.sh
+.github/workflows/zz-new-workflow.yml scripts/ci/test-ci-container-jobs.sh scripts/ci/test-ci-main-cron.sh scripts/ci/test-workflow-red-workflow.sh scripts/ci/test-jira-live-workflow.sh scripts/ci/test-model-nightly-workflow.sh scripts/ci/test-check-run-timelines.sh scripts/ci/test-ship-gate-Judge-and-settle.sh scripts/upstreams/test-ci-tool-pins.sh scripts/handover/chief-kit/test-tick-fields-late-holds.sh
+.github/workflows/zz-new-workflow.yaml scripts/upstreams/test-ci-tool-pins.sh
 ROWS
 while read -r path avoids; do
     got=$(cd "$repo" && bash "$pick" "$path" 2> /dev/null | cut -f1)

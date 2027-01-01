@@ -374,7 +374,7 @@ class TestMain(unittest.TestCase):
         self.assertEqual(vp.main(["nope"], vm_factory=boom), 2)
 
     def test_non_ubuntu_exit_4(self):
-        vm = _AssertNoPowerVM(os_="windows")
+        vm = _AssertNoPowerVM(os_="fedora")
         self.assertEqual(vp.main(["win"], vm_factory=lambda n: vm), 4)
 
     def test_unreachable_raw_transport_exit_3(self):

@@ -456,7 +456,7 @@ test("service: a start writes neither the token nor any 64-character hex value t
 test("without --service a start still prints a link holding a 64-character token", async () => {
   const p = spawnServer(tmp(), []);
   cleanups.push(() => p.kill());
-  expect(/^http:\/\/127\.0\.0\.1:\d+\/(?:agui\/)?#t=[0-9a-f]{64}$/.test(await readUrlLine(p.stdout))).toBe(true);
+  expect(/^http:\/\/127\.0\.0\.1:\d+\/#t=[0-9a-f]{64}&page=(?:status|config)$/.test(await readUrlLine(p.stdout))).toBe(true);
 });
 
 test("service: a token file that is group-readable or a symlink is refused, and the server does not start", async () => {
