@@ -49,13 +49,15 @@ func complexFunctions(path string) ([]function, error) {
 				if !ok {
 					continue
 				}
-				ast.Inspect(v, func(n ast.Node) bool {
-					lit, ok := n.(*ast.FuncLit)
-					if ok {
-						add("the function in "+v.Names[0].Name, lit)
-					}
-					return !ok
-				})
+				for i, value := range v.Values {
+					ast.Inspect(value, func(n ast.Node) bool {
+						lit, ok := n.(*ast.FuncLit)
+						if ok {
+							add("the function in "+v.Names[i].Name, lit)
+						}
+						return !ok
+					})
+				}
 			}
 		}
 	}

@@ -226,6 +226,10 @@ mkrepo
 { echo 'package p'; echo; branches V 31 | sed '1,2d; s/^func V(/var V = func(/'; } > "$R/v.go"
 staged
 expect "a function held by a package variable counts" 1 "v.go:3: the function in V has a complexity of 31"
+commit var
+{ echo 'package p'; echo; branches V 2 | sed '1,2d; s/^func V(/var V, W = func(/; $ s/$/,/'; branches V 31 | sed '1,2d; s/^func V(/func(/'; } > "$R/v.go"
+staged
+expect "a function for the second variable does not inherit the allowance of the first" 1 "the function in W has a complexity of 31"
 inits() { echo 'package p'; for n in "$@"; do echo; branches init "$n" | sed '1,2d; s/init(a int) {/init() {\n\ta := 0/'; done; }
 inits 31 > "$R/v.go"
 commit init
