@@ -42,7 +42,7 @@ var args = []string{
 	"", "README.md", "docs", ".", "..", "-", "--", "-n", ".env", ".env.example", "a/.env", "id_rsa", "~/.ssh/id_rsa",
 	"x.pem", "x.key", "monkey", "keys.txt", "key-a.env", "adc.json", "credentials.json", "secrets.yaml", ".netrc",
 	"hosts.yml", "config", ".aws/x", "tokenizer.go", "environment.md", "link", "keylink", "secretdir/x", "dangling",
-	"loop", "plainlink", "hidden", "-f.env", "-fx.pem", "--file=.env", "--file=link", "-flink", "a=link", "a:link",
+	"loop", "plainlink", "certlink", "certfolder", "certs.pem/", "s/a/x.key/", "hidden", "-f.env", "-fx.pem", "--file=.env", "--file=link", "-flink", "a=link", "a:link",
 	"a@link", "a!link", "'link'", `"a link"`, "l'i'nk", "'.en'v", `".e'n'v"`, "'a;cat .env'", "'a|b'", "'x -f link'",
 	"'$HOME'", `"$X"`, `a\ b`, "*", "'*'", "'a *'", "a?", "[x]", "'[x] y'", "{a,b}", "<", "<.env", "(x)", "'(x) y'",
 	"'[DEMO-1] y'", "#x", "-exec", "-ok", "sh", "/bin/bash", "bash.exe", "xtrace", "x_trace", "XTRACE", "-o", "-c",
@@ -66,7 +66,7 @@ var wholes = []string{
 
 var reads = []string{
 	"", "README.md", "/x/README.md", ".env", "/x/.env.example", "link", "hidden", "dangling", "~/.ssh/id_rsa", "a b",
-	"*", "é", "secretdir/x", "docs/", ".", "/proc/1/environ", "/x/y.pem", "plainlink", "'.env'",
+	"*", "é", "secretdir/x", "docs/", ".", "/proc/1/environ", "/x/y.pem", "plainlink", "certlink", "certs.pem/", "'.env'",
 }
 
 // shaped are the forms of the long lines; X is replaced by each of args.
@@ -152,12 +152,12 @@ func build(t testing.TB) world {
 		t.Fatal(err)
 	}
 	w := world{root: root, repo: repo, home: root + "/home", work: root + "/work"}
-	for _, d := range []string{"home/.ssh", "home/.himmel/secrets", "work/docs", "tmp"} {
+	for _, d := range []string{"home/.ssh", "home/.himmel/secrets", "work/docs", "work/certs.pem", "tmp"} {
 		if err := os.MkdirAll(filepath.Join(root, d), 0o700); err != nil {
 			t.Fatal(err)
 		}
 	}
-	for _, f := range []string{"work/README.md", "work/.env", "work/docs/a.txt", "home/.ssh/id_rsa", "home/.himmel/secrets/x"} {
+	for _, f := range []string{"work/README.md", "work/.env", "work/made.key", "work/docs/a.txt", "home/.ssh/id_rsa", "home/.himmel/secrets/x"} {
 		if err := os.WriteFile(filepath.Join(root, f), []byte("x\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -165,7 +165,7 @@ func build(t testing.TB) world {
 	for link, to := range map[string]string{
 		"work/link": w.home + "/.ssh/id_rsa", "work/keylink": ".env", "work/hidden": w.home + "/.himmel/secrets/x",
 		"work/secretdir": w.home + "/.himmel/secrets", "work/dangling": "nowhere/x", "work/loop": "loop",
-		"work/plainlink": "README.md", "work/a link": w.home + "/.himmel/secrets/x", "home/link": "secrets",
+		"work/plainlink": "README.md", "work/certlink": "made.key", "work/certfolder": "certs.pem", "work/a link": w.home + "/.himmel/secrets/x", "home/link": "secrets",
 	} {
 		if err := os.Symlink(to, filepath.Join(root, link)); err != nil {
 			t.Fatal(err)
@@ -359,7 +359,7 @@ func TestSameAnswerAsScript(t *testing.T) {
 		}
 		return err
 	})
-	if err != nil || len(made) != 14 {
+	if err != nil || len(made) != 17 {
 		t.Errorf("files in the made-up tree after the runs: %d, %v, %v", len(made), made, err)
 	}
 }
