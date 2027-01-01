@@ -14,7 +14,7 @@ import { hostname, homedir } from "node:os";
 import { briefTextCounted, knownProject, protectedRanges } from "./key-brief";
 import { killTree, SPAWN_OWN_GROUP } from "../lib/kill-tree.mjs";
 import { readdir, readFile, stat, lstat, mkdir, open, unlink, copyFile, chmod, rename, rm, rmdir, realpath, appendFile } from "node:fs/promises";
-import { constants, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { constants, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { appendIfExists, appendOutboxLine, atomicWrite, chatSession, defaultRoot, sessionDir } from "./bus";
 import { askLiveChief, hasT3Program, markRetired, projectPath, readRetired, readLiveChief, refreshLiveChief, repliesUnread, spawnT3Cli, T3_THREAD_ID, type LiveChief, type T3Cli } from "./live-chief";
 import { defaultAccessPath, isAllowed, isGroupAllowed, loadAccess, operatorChatId, type Access } from "./gate";

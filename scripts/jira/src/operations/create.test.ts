@@ -317,7 +317,6 @@ describe('10944 R8 the dispatcher of this checkout reads the filed text', () => 
     writeFileSync(bodyFile, renderIssue(readinessIssue('Task', markdownToAdf(agentBody(detail)), fields, [], 'ACME'), []));
     return runReadiness({ key: 'ACME-0', bodyFile }, 'ACME', undefined, fixture);
   }
-  const names = (r: { gates: Array<{ name: string }> }) => r.gates.map((g) => g.name);
   const noScope = (r: { lines: string[] }) => r.lines.includes('# scope ACME-0 unknown');
 
   it('10944 R9 outside a test run the environment cannot swap the check script', async () => {

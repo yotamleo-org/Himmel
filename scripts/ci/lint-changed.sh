@@ -4,7 +4,7 @@
 set -uo pipefail
 export OXLINT_FAIL_CLOSED=1
 lints=(history-comments new-ticket-ids new-comments go-comments env-values platform-dropped no-tmp-literal no-npx-test-tools
-    skill-size oxlint-complexity oxlint-hardening test-honesty shell-lint flag-parity exit-parity pip-hashes test-ratchet git-env-scrub swallowed-errors ruff)
+    skill-size oxlint test-honesty shell-lint flag-parity exit-parity pip-hashes test-ratchet git-env-scrub swallowed-errors ruff)
 
 die() { echo "lint-changed: $*" >&2; exit 2; }
 from_rules() {
@@ -45,9 +45,8 @@ run_lint() {
             from_rules scripts/lint/check-no-npx-test-tools.sh && bash "$gate/scripts/lint/check-no-npx-test-tools.sh" --range "$base" ;;
         skill-size)
             if [ "$whole" = 1 ]; then bash scripts/lint/skill-lint.sh; else bash scripts/lint/skill-lint.sh --changed "$base..HEAD"; fi ;;
-        oxlint-complexity | oxlint-hardening)
-            changed_paths
-            if [ "$whole" = 1 ]; then bash "scripts/hooks/check-$1.sh"; else bash "scripts/hooks/check-$1.sh" --files ${paths[@]+"${paths[@]}"}; fi ;;
+        oxlint)
+            from_rules scripts/lint/{check-oxlint.mjs,oxlintrc.json,landmines/package.json} && node "$gate/scripts/lint/check-oxlint.mjs" --base "$base" ;;
         test-honesty)
             changed_paths
             if [ "$whole" = 0 ] && trigger=$(node scripts/lint/honesty-surface.mjs --triggers) && [ -n "$trigger" ]; then
@@ -101,7 +100,7 @@ case "$tmp" in /*) mkdir -p "$tmp/rules" || die "no scratch folder" ;; *) die "h
 git diff --name-only -z "$base" HEAD > "$tmp/changed" || die "cannot read the change"
 git diff --no-renames --name-only -z "$base" HEAD > "$tmp/touched" || die "cannot read the change"
 whole=0
-if grep -qzxE '\.github/workflows/pr\.yml|\.pre-commit-config\.yaml|scripts/ci/lint-changed\.sh|scripts/lint/skill-lint\.sh|scripts/lint/skill-size-allowlist\.txt|scripts/hooks/check-oxlint-(complexity|hardening)\.sh' "$tmp/touched"; then whole=1; fi
+if grep -qzxE '\.github/workflows/pr\.yml|\.pre-commit-config\.yaml|scripts/ci/lint-changed\.sh|scripts/lint/skill-lint\.sh|scripts/lint/skill-size-allowlist\.txt' "$tmp/touched"; then whole=1; fi
 
 pids=()
 for name in "${lints[@]}"; do

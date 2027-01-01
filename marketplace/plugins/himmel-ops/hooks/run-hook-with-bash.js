@@ -1838,11 +1838,6 @@ function pluginLocalCopy(base) {
   return null;
 }
 
-function isUnderDir(dir, root) {
-  const rel = path.relative(root, dir);
-  return rel === '' || (rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel));
-}
-
 function himmelScopeLib() {
   for (const candidate of [path.join(__dirname, 'lib', 'himmel-scope.sh'), path.join(__dirname, '..', 'lib', 'himmel-scope.sh')]) {
     if (fs.existsSync(candidate)) return candidate;

@@ -1,0 +1,37 @@
+{
+  "plugins": ["typescript", "unicorn", "oxc", "promise"],
+  "categories": { "correctness": "off" },
+  "env": { "node": true, "browser": true, "es2024": true },
+  "globals": { "Bun": "readonly", "HTMLRewriter": "readonly" },
+  "rules": {
+    "complexity": ["warn", { "max": 30 }],
+    "no-undef": "error",
+    "no-unused-vars": ["error", { "args": "none", "caughtErrors": "none", "ignoreRestSiblings": true, "varsIgnorePattern": "^_" }],
+    "accessor-pairs": "warn",
+    "array-callback-return": "warn",
+    "no-constructor-return": "warn",
+    "no-fallthrough": "error",
+    "no-inner-declarations": "error",
+    "no-new-wrappers": "error",
+    "no-proto": "error",
+    "no-prototype-builtins": "error",
+    "no-return-assign": "warn",
+    "no-self-compare": "error",
+    "no-throw-literal": "warn",
+    "no-unmodified-loop-condition": "warn",
+    "no-unreachable-loop": "warn",
+    "oxc/bad-bitwise-operator": "warn",
+    "oxc/misrefactored-assign-op": "error",
+    "oxc/no-this-in-exported-function": "error",
+    "promise/no-multiple-resolved": "error",
+    "promise/no-promise-in-callback": "error",
+    "promise/no-return-wrap": "error",
+    "unicorn/no-instanceof-builtins": "warn",
+    "unicorn/no-new-buffer": "error",
+    "unicorn/no-object-as-default-parameter": "warn",
+    "unicorn/prefer-node-protocol": "warn"
+  },
+  "overrides": [
+    { "files": ["**/.claude/workflows/*.js"], "globals": { "agent": "readonly", "parallel": "readonly", "pipeline": "readonly", "phase": "readonly", "args": "readonly" } }
+  ]
+}

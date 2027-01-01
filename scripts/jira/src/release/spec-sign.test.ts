@@ -1,10 +1,10 @@
 import { describe, it, expect, beforeAll, beforeEach, afterAll, afterEach, vi } from 'vitest';
-import { chmodSync, copyFileSync, cpSync, existsSync, mkdtempSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, truncateSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, truncateSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { coreBypass, declare, fold, request, state, coreSnapshot, readOperatorRecords, pinnedSha, signSpec, specCheck, specReview, type Ctx, type JiraPort } from './engine.js';
+import { coreBypass, declare, coreSnapshot, readOperatorRecords, pinnedSha, signSpec, specCheck, specReview, type Ctx, type JiraPort } from './engine.js';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { Command } from 'commander';
 import * as pinned from './pinned.js';
@@ -18,7 +18,6 @@ import { coreMatch } from './core.js';
 import * as ledger from './ledger.js';
 import type { IssueSnap, OperatorRow } from './types.js';
 import { appendChain, loadKey, readChain } from './ledger.js';
-import { withLock } from './ledger.js';
 const KP = "HIMMEL";
 
 vi.setConfig({ testTimeout: 300_000, hookTimeout: 300_000 });

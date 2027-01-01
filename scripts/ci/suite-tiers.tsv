@@ -835,6 +835,7 @@ scripts/lib/test-worktree-inuse.sh	pr	trust-path
 scripts/lint/test-audit-prompt-sentence.sh	pr	static-gate
 scripts/lint/test-check-history-comments.sh	pr	static-gate
 scripts/lint/test-check-mcp-sdk-v1.sh	pr	static-gate
+scripts/lint/test-check-oxlint.sh	pr	static-gate
 scripts/lint/test-check-platform-dropped.sh	pr	static-gate
 scripts/lint/test-check-ruff.sh	pr	static-gate
 scripts/lint/test-check-swallowed-errors.sh	pr	catch:2919

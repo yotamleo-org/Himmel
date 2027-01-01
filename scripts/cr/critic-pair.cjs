@@ -24,7 +24,6 @@ const canon = (v) => {
   return JSON.stringify(v);
 };
 const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
-const full = (h) => typeof h === "string" && /^[0-9a-f]{40}$/.test(h);
 
 const LASTING = new Set(["quota-5h", "quota-long", "auth"]);
 const TRANSIENT = new Set(["timeout", "rate-limit", "hermes-gateway-down", "http-5xx", "upstream-error",

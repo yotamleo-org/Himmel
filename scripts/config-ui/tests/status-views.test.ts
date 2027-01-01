@@ -1,7 +1,5 @@
 // Promise: Live and Waves draw a step nobody reports as a dash, never a zero, and never read a ticket's title as markup.
 import { test, expect, beforeAll, afterAll } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { live } from "../public/status-live.js";
 import { waves } from "../public/status-waves.js";
 import fixture from "./fixtures/status-model.json";

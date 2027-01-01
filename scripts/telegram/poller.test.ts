@@ -1728,12 +1728,11 @@ test("mixed batch — photo and text in same batch both land in inbox; offset ad
 
 test("consumer contract — image_path in inbox entry points to a file that exists at write time", async () => {
   const r = root();
-  const written: Array<{ image_path?: string; resolvedBefore: boolean }> = [];
-  let downloadResolved = false;
+  let entryBeforeDownload: boolean | undefined;
 
   const fetchImage: FetchImageFn = async (_file_id, _uid) => {
     await new Promise<void>((res) => setTimeout(res, 5));
-    downloadResolved = true;
+    entryBeforeDownload = existsSync(join(r, "inbound.jsonl")) && readFileSync(join(r, "inbound.jsonl"), "utf8") !== "";
     return "/tmp/att/200.jpg";
   };
 
@@ -1743,7 +1742,7 @@ test("consumer contract — image_path in inbox entry points to a file that exis
   const lines = await readNewLines(join(r, "inbound.jsonl"), join(r, "inbound.jsonl.cursor"));
   expect(lines.length).toBe(1);
   expect(lines[0].image_path).toBe("/tmp/att/200.jpg");
-  expect(downloadResolved).toBe(true);
+  expect(entryBeforeDownload).toBe(false);
 });
 
 test("a batch of N photos does not delay getUpdates by N × file-fetch timeout (concurrent downloads)", async () => {

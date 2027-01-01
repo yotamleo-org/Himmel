@@ -25,7 +25,6 @@ const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');
 const bound = (scope) => (scope.startsWith('jira-mirror:') ? DAY : 15 * MIN);
 const metaOf = (q, k) => q.get('SELECT value FROM meta WHERE key=?', [k])?.value ?? null;
 const minIso = (a, b) => (ms(a) <= ms(b) ? a : b);
-const maxIso = (a, b) => (ms(a) >= ms(b) ? a : b);
 
 export const dbq = (db) => ({
   get: (s, p = []) => { const r = db.prepare(s).get(...p); return r ? { ...r } : undefined; },

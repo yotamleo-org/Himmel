@@ -174,7 +174,6 @@ describe('loopback: the real CLI through the bridge', () => {
   };
   const deps = () => ({ runCli: execCli(CLI) });
   const issuePosts = () => seen.filter((r) => r.method === 'POST' && r.path === '/rest/api/3/issue');
-  const posts = () => seen.filter((r) => r.method !== 'GET');
 
   it('the CLI is built', () => {
     if (!existsSync(CLI)) throw new Error(`the built CLI is missing: ${CLI}. Run "npm run build" in scripts/jira (pretest does it); this test never skips.`);

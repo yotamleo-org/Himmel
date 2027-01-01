@@ -29,7 +29,7 @@ test("a failed writer record is a CRITICAL finding", async () => {
 });
 
 test("no registry is absent, a refused registry is an error", async () => {
-  const { w, env } = fixture();
+  const { env } = fixture();
   expect(await readStateHealth(repoRoot, env)).toMatchObject({ state: "absent" });
   writeFileSync(env.HIMMEL_STATE_HEALTH_REGISTRY, "x\tactive\t600\t3600\t-\t../x\tw\t-\to\n");
   expect(await readStateHealth(repoRoot, env)).toMatchObject({ state: "error", reason: "the state-health registry could not be read" });
