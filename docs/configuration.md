@@ -148,7 +148,7 @@ install profile or scope: [Install profiles](setup/profiles/README.md).
 | Release channel: `stable` or `pre` | machine · `channel` in `install-profile.json` (a new install records `pre`) | next update | `bash scripts/himmel-update.sh --check` reports the channel's newest tag | delete the `channel` key (plain `git pull --ff-only`) | `scripts/himmel-update.sh` |
 | Release channel for one run | session · `HIMMEL_UPDATE_CHANNEL=stable` or `=pre` before the command | that run | `--check` reports the channel's newest tag | omit it | `scripts/himmel-update.sh` |
 | Installation scope: `project` or `user` | machine · `node scripts/himmelctl/bin.js scope set <project\|user>` (`--dry-run` previews) | when the command finishes | `node scripts/himmelctl/bin.js scope get` | `scope set` to the other value | `scripts/himmelctl/bin.js` |
-| Your handle | machine · `USER_SLUG=<kebab-case>` in `~/.himmel/himmel.conf` | next handover or worktree command | new handover files land under your handle | remove the line (back to a slug of your Git host login, else of `git config user.name`) | `scripts/lib/user-slug.sh` |
+| Your handle | machine · `USER_SLUG=<kebab-case>` in `~/.himmel/himmel.conf` | next handover command | new handover files land under your handle | remove the line (back to a slug of your Git host login, else of `git config user.name`) | `scripts/lib/user-slug.sh` |
 | Jira accounts that count as the fleet's own, besides the account the Jira token belongs to (a ticket assigned to any other account is held by another contributor and is neither handed out nor resumed) | machine · `FLEET_ASSIGNEES=<accountId>,<accountId>` in `~/.himmel/himmel.conf` | next `jira mirror --full` (an incremental run rewrites only the tickets that changed since the last run) | `jira mirror --full`, then a ticket assigned to a listed account reads `holder: "fleet"` in its mirror file and `bash scripts/handover/chief-kit/next-dispatchable.sh --why-ticket <KEY>` prints no `GATE <KEY> held-by-person:` line | remove the line (only the token account counts) | `scripts/jira/src/client.ts`, `scripts/jira/src/commands/mirror.ts` |
 
 Release channel detail: [updating.md](setup/updating.md#release-channels).
@@ -738,7 +738,7 @@ for the future API lane and is not exported by these loaders.
 
 | Knob | Default | Set in | Read by |
 |---|---|---|---|
-| `USER_SLUG` | Git host login, else `git config user.name`, slugified | `himmel.conf` | names your handover folder and scratch folders, not worktrees (`scripts/lib/user-slug.sh`) |
+| `USER_SLUG` | Git host login, else `git config user.name`, slugified | `himmel.conf` | names your folder of handover files; worktrees do not use it (`scripts/lib/user-slug.sh`) |
 | `HANDOVER_DIR` | inline `<repo>/handovers/`, once that folder exists | `himmel.conf` | `scripts/lib/handover-path.sh` — external handover state repo (Mode B) |
 | `HANDOVER_DIRECT_MAIN` / `HANDOVER_PR_AUTO` / `HANDOVER_PR_BASE` | branched-PR flow ON | env | handover PR flow (`.claude/commands/handover-pr-open.md`) |
 | `JIRA_BASE_URL` | — | `himmel.conf` (or active station profile / `.local`; `.env` fallback for one release) | the Jira / Confluence CLI's destination; only set operator-trusted URLs, since requests send credentials there |
