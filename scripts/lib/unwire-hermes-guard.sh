@@ -18,6 +18,8 @@ Everything else stays: Hermes itself, its service, chats, keys, other hooks,
 every profile folder, edited files and anything behind a linked folder. The
 guard file stays too while a config still names it or Hermes is running,
 because Hermes refuses every tool call when a hook it must run is missing.
+A config stays as it is when its hooks block is not "event:" lines with
+"- key: value" entries under them.
 Exit 1 when a file of ours could not be changed.
 EOF
 }
@@ -72,8 +74,6 @@ hermes_runs() {
   pgrep -u "$(id -u)" -f '(^|[/[:space:]])hermes([[:space:]]|$)|hermes_cli|/hermes-agent/' >/dev/null 2>&1
 }
 
-# Prints the config without our entries. A hooks block in any other layout than
-# "event:" lines with "- key: value" entries under them is printed unchanged.
 without_our_hooks() {
   GUARD="$2" awk '
     function indent(s) { match(s, /^ */); return RLENGTH }
