@@ -826,6 +826,24 @@ test('a chain of many slow-but-deciding must-run members DENIES strictly before 
   }
 });
 
+test('time lost between two checks counts against the entry deadline (F1)', () => {
+  withChain((dir) => {
+    const clock = join(dir, 'clock.cjs');
+    writeFileSync(clock, `const start = Date.now(); let now = start, lost = 0;
+      Date.now = () => { const t = now; now += lost; lost = 0; return t; };
+      require('node:child_process').spawnSync = (bash, args, { timeout }) => {
+        process.stderr.write('may run until ' + (now - start + timeout) + ';');
+        now += Math.min(1300, timeout); lost = 900;
+        return timeout > 1300 ? { status: 0 } : { status: null, signal: 'SIGKILL', error: { code: 'ETIMEDOUT' } };
+      };`);
+    const env = { ...process.env, RUN_HOOK_CHAIN_MEMBER_TIMEOUT_MS: '1500', RUN_HOOK_CHAIN_ENTRY_TIMEOUT_MS: '6000', RUN_HOOK_CHAIN_ENTRY_SAFETY_MARGIN_MS: '500' };
+    const members = ['block-agy-salus-egress.sh', 'block-jira-compound-write.sh', 'block-git-stash.sh'].map((n) => join(dir, n));
+    const result = spawnSync(process.execPath, ['--require', clock, LAUNCHER, '--chain', ...members], { encoding: 'utf8', input: PAYLOAD, env });
+    assert.equal(result.status, 2, result.stderr);
+    assert.deepEqual(result.stderr.match(/(?<=may run until )\d+/g), ['1500', '3700', '5500']);
+  });
+});
+
 test('a starved denial names the member that actually spent the shared budget, not a later must-run member that ran longer in its own window (F2)', () => {
   const dir = makeTmpDir('hook-bash-consumer-attribution-');
   try {
