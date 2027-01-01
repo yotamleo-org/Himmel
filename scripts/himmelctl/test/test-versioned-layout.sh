@@ -220,8 +220,8 @@ cp -a "$tree_src" "$flat"
 out=$(HOME="$td/home" "$bash_bin" "$flat/scripts/himmel-update.sh" 2>&1); rc=$?
 [ "$rc" -eq 1 ] || fail "caseI: himmel-update.sh on a flat tree exited $rc: $out"
 grepq "$out" -F 'himmelctl update' && fail "caseI: a flat (non-versioned) tree was sent to himmelctl update: $out"
-grepq "$out" -F 'package manager' || fail "caseI: a flat tree lost the package-manager route: $out"
-echo "ok: caseI himmel-update.sh routes the layout to himmelctl update, a flat tree to its package manager"
+grepq "$out" -F 'Arch package' || fail "caseI: a flat tree lost the route of its own package: $out"
+echo "ok: caseI himmel-update.sh routes the layout to himmelctl update, a flat tree to the way it was installed"
 
 td="$work/caseJ"
 mkdir -p "$td/base/1.0.0"
