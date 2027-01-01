@@ -1,19 +1,22 @@
 #!/usr/bin/env bun
-import { appendFileSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { defaultRoot } from "./bus";
 import { projectPath, readLiveChief } from "./live-chief";
 import { resolveBash } from "../himmelctl/lib/helpers.js";
 
 const USAGE = `usage:
-  bun needs-you.ts add "<question or line for the operator>"
+  bun needs-you.ts add "<question or line for the operator>" [--new-since "<what changed since the old answer>"]
   bun needs-you.ts close <number> "<the answer>"
   bun needs-you.ts check < <reply text>`;
 const POINT = /^([0-9]+[a-z]?)\.\s+|^\*\*([A-Z])\.\s+/;
 const HEADING = /^(#+)\s+(.*)$/;
 const FALLBACK = "## Questions: answer when you like";
+const ANSWERED_EXIT = 3;
 
-class Refusal extends Error {}
+class Refusal extends Error {
+  constructor(message: string, readonly exit = 1) { super(message); }
+}
 
 function listFile(): string {
   let dir = process.env.NEEDS_YOU_DIR;
@@ -57,6 +60,71 @@ export function parse(body: string): { lines: string[]; points: Point[]; done: n
     }
   });
   return { lines, points, done };
+}
+
+export type Answer = { when: string; subject: string; text: string };
+
+export function oldAnswers(body: string, rulings: string): Answer[] {
+  const { lines, done } = parse(body);
+  const closed = (done < 0 ? [] : lines.slice(done + 1)).flatMap((line): Answer[] => {
+    const m = /^- (\d{1,2} [A-Z][a-z]+,? \d{1,2}:\d{2}):? (?:\(point \w+\) )*(.+)$/.exec(line);
+    if (!m || /\breplaced by the next number\b| Answer: replaced(?::| by \d)/i.test(m[2])) return [];
+    return [{ when: m[1], subject: m[2].split(" Answer: ")[0], text: line.slice(2) }];
+  });
+  const ruled = rulings.split("\n").filter((l) => l.trim()).map((l) => JSON.parse(l) as { id: number; date: string; line: string; status: string; reserved?: boolean })
+    .filter((r) => r.status === "in-force" && !r.reserved)
+    .map((r) => ({ when: r.date, subject: r.line, text: `${r.date} (decision ${r.id}) ${r.line}` }));
+  return [...closed, ...ruled];
+}
+
+function subjectWords(text: string): Set<string> {
+  const sentences = text.replace(/https?:\/\/\S+|\*\*|^\(point \w+\) /g, "").split(/(?<=[.?!:])\s+/);
+  let opening = "";
+  for (const s of sentences) {
+    opening += ` ${s}`;
+    if (opening.split(/\s+/).length > 8) break;
+  }
+  const words = (opening.toLowerCase().match(/[\p{L}\p{N}]+(?:-[\p{L}\p{N}]+)*/gu) ?? []).filter((w) => w.length > 2 && !/^\d+$/.test(w));
+  return new Set(words.map((w) => (w === "auto" ? "automatic" : w.replace(/(?<=.{4})(?:ing|ed|es|s)$/, ""))));
+}
+
+const LIKELY = 0.5, RELATED = 0.35, RARE_SHARED = 4, RARE = 3.5;
+
+export function answeredBefore(text: string, answers: Answer[]): Answer[] {
+  const subjects = answers.map((a) => subjectWords(a.subject));
+  const seen = new Map<string, number>();
+  for (const words of subjects) for (const w of words) seen.set(w, (seen.get(w) ?? 0) + 1);
+  const rarity = (w: string) => Math.log((Math.max(answers.length, 1000) + 1) / ((seen.get(w) ?? 0) + 1));
+  const weight = (words: Iterable<string>) => [...words].reduce((sum, w) => sum + rarity(w) ** 2, 0);
+  const asked = subjectWords(text);
+  const near = answers.map((answer, i) => {
+    const shared = [...asked].filter((w) => subjects[i].has(w));
+    return { answer, score: weight(shared) / Math.sqrt(weight(asked) * weight(subjects[i]) || 1), rare: shared.filter((w) => rarity(w) > RARE).length };
+  }).sort((a, b) => b.score - a.score);
+  if (!near.some((n) => n.score >= LIKELY && n.rare >= RARE_SHARED)) return [];
+  return near.filter((n) => n.score >= RELATED).slice(0, 3).map((n) => n.answer);
+}
+
+const answeredText = (found: Answer[]) => `this question looks answered already, so it was not added and not sent:
+${found.map((a) => `  ${a.text}`).join("\n")}
+Act on that answer. Only if something changed since then, ask with: bun scripts/telegram/needs-you.ts add "<text>" --new-since "<what changed since that answer>"`;
+
+function foundFor(text: string, file: string, body: string): Answer[] {
+  const rulings = join(dirname(file), "../decisions/rulings-in-force.jsonl");
+  return answeredBefore(text, oldAnswers(body, existsSync(rulings) ? readFileSync(rulings, "utf8") : ""));
+}
+
+export function mirroredAsks(reply: string): string[] {
+  const asks: string[] = [];
+  let fence = false, open = false;
+  for (const line of reply.split("\n")) {
+    if (/^\s*(`{3,}|~{3,})/.test(line)) { fence = !fence; open = false; continue; }
+    if (fence) continue;
+    if (MIRRORED.test(line)) { asks.push(line.replace(MIRRORED, "").trim()); open = true; }
+    else if (open && line.trim()) asks[asks.length - 1] += ` ${line.trim()}`;
+    else open = false;
+  }
+  return asks;
 }
 
 function save(file: string, body: string): void {
@@ -166,11 +234,14 @@ function record(no: number, text: string, at: number): void {
 if (import.meta.main) {
   const [verb, ...args] = process.argv.slice(2);
   try {
-    if (verb === "add" && args.length === 1 && args[0].trim()) {
-      const text = args[0].replace(/\s+/g, " ").trim();
+    const changed = args[1] === "--new-since" && args.length === 3 ? args[2].trim() : "";
+    if (verb === "add" && args[0]?.trim() && (args.length === 1 || changed)) {
+      const text = `${args[0]}${changed && ` New since your last answer: ${changed}`}`.replace(/\s+/g, " ").trim();
       const file = listFile(), at = Date.now();
       const no = locked(file, () => {
         const before = readFileSync(file, "utf8");
+        const found = changed ? [] : foundFor(text, file, before);
+        if (found.length) throw new Refusal(answeredText(found), ANSWERED_EXIT);
         const next = addPoint(before, text);
         save(file, next.body);
         try {
@@ -188,14 +259,16 @@ if (import.meta.main) {
       locked(file, () => save(file, closePoint(readFileSync(file, "utf8"), args[0], args[1].replace(/\s+/g, " ").trim(), new Date())));
       console.log(`closed point ${args[0]}`);
     } else if (verb === "check" && args.length === 0) {
-      const why = refusal(await Bun.stdin.text(), parse(readFileSync(listFile(), "utf8")).points.map((p) => p.no), await isMirrored());
-      if (why) console.log(why);
+      const reply = await Bun.stdin.text(), file = listFile(), body = readFileSync(file, "utf8"), mirrored = await isMirrored();
+      const answered = mirrored ? mirroredAsks(reply).map((ask) => ({ ask, found: foundFor(ask, file, body) })).find((a) => a.found.length) : undefined;
+      const why = [refusal(reply, parse(body).points.map((p) => p.no), mirrored), answered && `"Needs you: ${answered.ask}": ${answeredText(answered.found)}`].filter(Boolean);
+      if (why.length) console.log(why.join("\n\n"));
     } else {
       console.error(USAGE);
       process.exit(2);
     }
   } catch (e) {
     console.error(`needs-you: ${(e as Error).message}`);
-    process.exit(1);
+    process.exit(e instanceof Refusal ? e.exit : 1);
   }
 }
