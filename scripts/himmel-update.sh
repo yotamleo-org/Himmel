@@ -301,17 +301,39 @@ clear_retired_harness_entries() {
     return 0
 }
 
+_project_install_only() {
+    local rc=0
+    [ -f "$ROOT/scripts/lib/user-scope-install.sh" ] || return 1
+    bash "$ROOT/scripts/lib/user-scope-install.sh" || rc=$?
+    [ "$rc" -eq 1 ]
+}
+
+_t3_left_alone() {
+    local file="$1" roles="" registry
+    [ -z "${only_item:-}" ] && _project_install_only || return 1
+    for registry in "$ROOT/scripts/codex/codex-profiles.json" "$ROOT/scripts/t3/antigravity-profiles.json"; do
+        [ ! -f "$registry" ] || roles="$roles $(jq -r '.profiles | keys | join(" ")' "$registry") "
+    done
+    ! jq -e --arg dir "$HOME/.himmel/launch-profiles/" --arg roles "$roles" '[(.providerInstances // {}) | to_entries[]
+        | select(.key != "claudeAgent")
+        | select((.value.config.launchArgs? | strings | contains($dir))
+            // (.key | test("^(codex|antigravity)_") and (sub("^[a-z]+_"; "") as $role | $roles | contains(" " + $role + " "))))]
+        | length > 0' "$file" >/dev/null 2>&1
+}
+
 update_codex() {
     local mode="$1"
     echo ""
     echo "==> codex plugin re-sync + hooks.json sanitize"
     local cache="${CODEX_HOME:-$HOME/.codex}/plugins/cache"
-    local set_file="$ROOT/scripts/codex/himmel-plugin-set.conf" market="" defaults="" dir name have want v
+    local set_file="$ROOT/scripts/codex/himmel-plugin-set.conf" market="" defaults="" dir name have want v ours=0
     if [ -r "$set_file" ]; then
         market=$(tr -d '\r' < "$set_file" | sed -n 's/^marketplace: *//p')
         defaults=" $(tr -d '\r' < "$set_file" | sed -n 's/^default: *//p') "
     fi
     if [ -n "$market" ]; then
+        ! grep -Eq "^[[:space:]]*\[(marketplaces\.[\"']?${market}[\"']?|plugins\.[\"'][^\"']+@${market}[\"'])\]" "${CODEX_HOME:-$HOME/.codex}/config.toml" 2>/dev/null || ours=1
+        for dir in "$cache/$market"/*/*/; do [ ! -d "$dir" ] || ours=1; done
         for dir in "$cache/$market"/*/; do
             name="${dir%/}"; name="${name##*/}"
             case "$defaults" in *" $name "*) continue ;; esac
@@ -339,6 +361,10 @@ update_codex() {
     fi
     if [ ! -d "$cache" ]; then
         echo "    skip: no codex plugin cache ($cache) — run scripts/codex/install-himmel-codex.sh first."
+        return 0
+    fi
+    if [ -n "$market" ] && [ "$ours" -eq 0 ] && _project_install_only; then
+        echo "    skip: Himmel is installed in projects only, so Codex's own settings stay as they are. To switch Himmel's plugins and search on in Codex for every project: bash scripts/codex/install-himmel-codex.sh"
         return 0
     fi
     local installer="$ROOT/scripts/codex/install-himmel-codex.sh"
@@ -1426,6 +1452,11 @@ sync_t3_providers() {
         STATUS_t3_providers="skipped"; DETAIL_t3_providers="jq missing"
         return 0
     fi
+    if _t3_left_alone "$file"; then
+        echo "==> T3 provider instances: skipped (Himmel is installed in projects only, so T3 Code's menu stays as it is. To add Himmel's entries: bash scripts/himmel-update.sh --only t3_providers)"
+        STATUS_t3_providers="skipped"; DETAIL_t3_providers="project install; add them with --only t3_providers"
+        return 0
+    fi
     echo ""
     echo "==> T3 provider instances"
     out=$(env -u T3_PI_RESOLVER -u T3_PI_PROFILES -u T3_PI_EMPTY_OK bash "$ROOT/scripts/t3/provider-instances.sh" --apply --settings-file "$file" 2>&1) || rc=$?
@@ -1464,6 +1495,12 @@ sync_harness_links() {
     if ! command -v jq >/dev/null 2>&1; then
         echo "==> Harness skill links: skipped (jq is not on PATH)"
         STATUS_harness_links="skipped"; DETAIL_harness_links="jq missing"
+        return 0
+    fi
+    if _t3_left_alone "${T3CODE_HOME:-$HOME/.t3}/userdata/settings.json" \
+        && ! grep -Eq '^UNCHANGED [^:]+: .* -> |^WOULD-REMOVE |WOULD-REMOVE own link|: dangling skills link ' <<< "$(bash "$script" --dry-run 2>&1)"; then
+        echo "==> Harness skill links: skipped (Himmel is installed in projects only, so the other agents' skill folders stay as they are. To link your own skills into them: bash scripts/himmel-update.sh --only harness_links)"
+        STATUS_harness_links="skipped"; DETAIL_harness_links="project install; link them with --only harness_links"
         return 0
     fi
     echo ""
