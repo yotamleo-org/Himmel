@@ -58,9 +58,9 @@ scripts/cloud/test-parity-probe.sh	9
 scripts/codex/test-dispatch-codex-exec.sh	220
 scripts/codex/test-hook-smoke-demo.sh	17
 scripts/cr/test-claude-floor-review.sh	29
-scripts/cr/test-clear-cr-marker-b.sh	215
-scripts/cr/test-clear-cr-marker-c.sh	274
-scripts/cr/test-clear-cr-marker.sh	232
+scripts/cr/test-clear-cr-marker-b.sh	210
+scripts/cr/test-clear-cr-marker-c.sh	221
+scripts/cr/test-clear-cr-marker.sh	195
 scripts/cr/test-cr-guarded-closure.sh	16
 scripts/cr/test-critic-first-pass-claude.sh	107
 scripts/cr/test-critic-first-pass.sh	190
