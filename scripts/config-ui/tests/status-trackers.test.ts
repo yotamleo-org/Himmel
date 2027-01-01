@@ -81,7 +81,7 @@ function gh(m: ReturnType<typeof machine>) {
 test("a project on GitHub shows its issues without any setting, each with the pull request that closes it", async () => {
   const m = machine(), { model } = boot(m, { GH_CMD: gh(m) });
   let got = await model();
-  for (let i = 0; i < 50 && got.sources.github.state === "reading"; i++) { await Bun.sleep(50); got = await model(); }
+  while (got.sources.github.state === "reading") got = await model();
   expect([got.tracker, got.version]).toEqual(["github", { name: "First shop", released: false }]);
   expect(steps(got)).toEqual({ "#1": "todo/waits", "#2": "checks/running" });
   expect(got.tickets.map((t) => [t.key, t.type, t.priority, t.blockedBy, t.prs.map((p) => p.number)])).toEqual([["#1", "Feature", "High", ["#2"], []], ["#2", "Bug", "", [], [9]]]);
