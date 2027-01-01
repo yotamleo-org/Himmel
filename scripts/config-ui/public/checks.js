@@ -15,7 +15,7 @@ function card(c, since, open) {
   const [cls, word] = PILL[String(c.on)];
   const fact = (label, text) => `<dt>${label}</dt><dd>${esc(text)}</dd>`;
   return `<details class="bundle" data-check="${esc(c.id)}"${open.has(c.id) ? " open" : ""}><summary><span class="pill ${cls}">${word}</span> <b>${esc(c.name)}</b> <span class="sub">${esc(c.gives)}</span></summary>` +
-    `${c.why ? `<p class="sub">${esc(c.why)}</p>` : ""}<dl>${fact("Example", c.example)}${fact("When it stops you", c.whenStopped)}${fact("Without it", c.whenOff)}${fact("So far", stopped(c, since))}</dl></details>`;
+    `${c.why ? `<p class="sub">${esc(c.why)}</p>` : ""}<dl>${fact("Example", c.example)}${fact("When it stops you", c.whenStopped)}${c.limits ? fact("What it does not do", c.limits) : ""}${fact("Without it", c.whenOff)}${fact("To switch it off", c.switchOff)}${fact("So far", stopped(c, since))}</dl></details>`;
 }
 
 export function renderChecks(model, { err = false, open = new Set() } = {}) {

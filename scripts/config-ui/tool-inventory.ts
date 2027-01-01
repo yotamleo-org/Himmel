@@ -12,6 +12,11 @@ export type InvHook = { kind: "hook"; source: string; name: string; wired: [stri
 export type Cli = { name: string; path: string | null; version: string | null; state: State };
 export type Inventory = { state: State; scanned_at: string; sources: Source[]; tools: InvTool[]; hooks: InvHook[]; clis: Cli[]; servers: ServerRow[] };
 const asked = new WeakMap<Inventory, Entry[]>();
+/** One start of a script by the agent. needs: a file of the project without which this start does nothing. recorded: what it stops is written down. */
+export type Start = { name: string; source: string; needs?: string; recorded: boolean };
+const started = new WeakMap<Inventory, { starts: Start[]; settings: Record<string, any>[] }>();
+/** What the agent really starts, and its settings from the weakest to the strongest. */
+export const startsOf = (inv: Inventory) => started.get(inv)!;
 
 export const CLIS = ["rtk", "qmd", "gh", "bun", "node", "codex", "skillspector"];
 const RUNNERS = new Set(["run-hook-with-bash.js", "run-node.sh", "translate-tool-call.sh"]);
@@ -35,14 +40,15 @@ const specOf = (v: unknown, k: string): unknown => (isObj(v) && isObj(v.mcpServe
 const mcpKeys = (v: unknown) => isObj(v) && isObj(v.mcpServers) ? Object.keys(v.mcpServers).filter((k) => NAME.test(k)) : [];
 
 function wirings(hooks: unknown) {
-  const out: { event: string; matcher: string; scripts: string[]; skips: boolean }[] = [];
+  const out: { event: string; matcher: string; scripts: string[]; skips: boolean; recorded: boolean; needs: Map<string, string> }[] = [];
   if (!isObj(hooks)) return out;
   for (const [event, groups] of Object.entries(hooks)) {
     if (!Array.isArray(groups)) continue;
     for (const g of groups) for (const h of isObj(g) && Array.isArray(g.hooks) ? g.hooks : []) {
       if (!isObj(h) || typeof h.command !== "string") continue;
       const scripts = [...new Set(h.command.split(/[\s"'`;|&()]+/).map((t: string) => basename(t)).filter((b: string) => SCRIPT.test(b) && !RUNNERS.has(b)))] as string[];
-      out.push({ event, matcher: typeof g.matcher === "string" && g.matcher ? g.matcher : "*", scripts, skips: SKIPS.test(h.command) });
+      out.push({ event, matcher: typeof g.matcher === "string" && g.matcher ? g.matcher : "*", scripts, skips: SKIPS.test(h.command), recorded: /\s--chain\s/.test(h.command),
+        needs: new Map([...h.command.matchAll(/--optional\s+["']?\$\{?CLAUDE_PROJECT_DIR\}?\/([^\s"']+)/g)].map((m) => [basename(m[1]!), m[1]!])) });
     }
   }
   return out;
@@ -65,11 +71,13 @@ export function scanToolInventory(env: Env, now: number, { clis: probe = true }:
   const sources: Source[] = [], tools: InvTool[] = [], hookRows = new Map<string, InvHook>(), skipping = new Map<string, boolean>();
   const source = (id: string, reads: string, state: State, found: Record<string, number> | null, reason?: string) =>
     sources.push({ id, reads, state, ...(reason ? { reason } : {}), found: state === "ok" ? found : null });
+  const starts: (Start & { skips: boolean })[] = [];
   const addHooks = (src: string, list: ReturnType<typeof wirings>) => {
     for (const w of list) for (const name of w.scripts) {
       const key = `${src}\0${name}`, row = hookRows.get(key) || { kind: "hook" as const, source: src, name, wired: [], runs_twice: false };
       if (!row.wired.some(([e, m]) => e === w.event && m === w.matcher)) row.wired.push([w.event, w.matcher]);
       hookRows.set(key, row);
+      starts.push({ name, source: src, needs: w.needs.get(name), recorded: w.recorded, skips: w.skips });
       skipping.set(key, (skipping.get(key) ?? true) && w.skips);
     }
   };
@@ -207,6 +215,7 @@ export function scanToolInventory(env: Env, now: number, { clis: probe = true }:
   const state: State = sources.some((s) => s.state === "ok") ? "ok" : sources.some((s) => s.state === "error") ? "error" : "absent";
   const inv: Inventory = { state, scanned_at: new Date(now).toISOString(), sources, tools, hooks: hooks.sort((a, b) => a.source.localeCompare(b.source) || a.name.localeCompare(b.name)), clis, servers: serverRows(entries) };
   asked.set(inv, entries);
+  started.set(inv, { starts: starts.filter((s) => !(s.skips && inProject.has(s.name))), settings: ["user", "project", "local"].map((scope) => settings[scope]!.v).filter(isObj) });
   return inv;
 }
 
