@@ -172,7 +172,7 @@ function openPrs(f: Facts, known: (key: string) => boolean, merged?: Set<number>
     const prev = ticketHoldKind.get(h.ticket);
     if (!prev || (!prev.operator && h.kind === "operator")) ticketHoldKind.set(h.ticket, { operator: h.kind === "operator", kind: h.kind });
   }
-  const cleanText = plain ?? ((s: string) => s), holdWords = (kind: string) => (f.userView && kind === "operator" ? "Waiting for your decision" : TICKET_HOLD_WORDS[kind] ?? "Ticket hold");
+  const cleanText = plain ?? ((s: string) => s), holdWords = (kind: string) => (f.userView && kind === "operator" ? "Waiting for a decision from you" : TICKET_HOLD_WORDS[kind] ?? "Ticket hold");
   const pullRows = pullRowsOf(f.db?.rows ?? []);
   const unread = f.sources.github.state === "reading";
   const saved = f.db?.prs ?? [], { github, slug } = f;
