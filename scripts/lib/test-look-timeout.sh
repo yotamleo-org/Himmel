@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # test-look-timeout.sh — a working command goes on past its limit, a hung one is reported and stopped.
+# Promise: a command that still works is not cut off at its limit, and one that hangs or was stopped is never called passed.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=prim.sh
