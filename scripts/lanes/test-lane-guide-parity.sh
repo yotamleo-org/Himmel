@@ -13,9 +13,9 @@ GUIDE=docs/internals/lane-calibration.md
 
 seed() {
     rm -rf "$WORK/t"
-    mkdir -p "$WORK/t/scripts/lanes" "$WORK/t/scripts/cr" "$WORK/t/docs/internals" || exit 1
+    mkdir -p "$WORK/t/scripts/lanes" "$WORK/t/scripts/handover" "$WORK/t/docs/internals" || exit 1
     local f
-    for f in scripts/lanes/lanes.json scripts/cr/critics.json scripts/claude-openrouter "$GUIDE"; do
+    for f in scripts/lanes/lanes.json scripts/handover/critics.json scripts/claude-openrouter "$GUIDE"; do
         cp "$ROOT/$f" "$WORK/t/$f" || exit 1
     done
 }
@@ -83,11 +83,11 @@ sub_first "$GUIDE" "^(\\| \`codex\` \\(paid)" "\$1, pins OpenAI/gpt-6.2-sol,"
 expect "provider prefix the list does not use" 1 "codex models: the guide's lane table names OpenAI/gpt-6.2-sol"
 
 seed
-sub_first scripts/claude-openrouter '^(OPENROUTER_MODEL="\$\{OPENROUTER_MODEL:-)[^}]+' "\$1anthropic/seeded"
-expect "launcher default moved" 1 "scripts/claude-openrouter says anthropic/seeded"
+sub_first scripts/claude-openrouter '( OPENROUTER_MODEL="\$\(or_default )[^)]+' "\$1seeded"
+expect "launcher default moved" 1 "scripts/claude-openrouter says seeded"
 
 seed
-sub_first scripts/cr/critics.json '("slug": "codex",\s+"model": ")[^"]+' "\$1gpt-0.1-seeded"
+sub_first scripts/handover/critics.json '("slug": "codex",\s+"model": ")[^"]+' "\$1gpt-0.1-seeded"
 expect "critic pin moved" 1 "codex default model:"
 
 seed

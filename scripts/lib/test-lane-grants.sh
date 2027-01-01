@@ -285,7 +285,7 @@ refuse_payload 'tool_input.workdir (T10)' \
 refuse_payload 'a NUL in the command string' \
     "$(payload 'curl -q -g https://e/a' | jq -c '.tool_input.command += "\u0000"')"
 refuse_payload 'a cwd ending in a newline' "$(payload 'curl -q -g https://e/a' "$WT"$'\n')"
-refuse_payload 'tool_name PowerShell' "$(payload 'git push origin feat/x' | jq -c '.tool_name="PowerShell"')"
+refuse_payload 'tool_name Monitor' "$(payload 'git push origin feat/x' | jq -c '.tool_name="Monitor"')"
 refuse_payload 'no himmel_lane' "$(payload 'git push origin feat/x' | jq -c 'del(.himmel_lane)')"
 git -C "$WT" checkout -q --detach
 refuse 'detached HEAD' 'git push origin feat/x'

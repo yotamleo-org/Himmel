@@ -18,8 +18,9 @@ test("13085: the lines of the database are the order of work, front, behind and 
   const facts = { jira: null, git: null, t3: null, workers: null, promises: null, owed: null, github: null, slug: null, sources,
     db: { enabled: true, lastIngest: null, tickets: [], prs: [], queue: [], holds: [], openSubtasks: new Map(), partial: new Set(), rows } } as unknown as Facts;
   expect(buildStatus(facts, null, NOW).model.order).toStrictEqual({ title: "The order of work", rows: [
-    { title: "first", keys: ["PROJ-1", "PROJ-2"], place: "front", state: "not known" }, { title: "second", keys: [], place: "front", state: "not known" },
-    { title: "after", keys: [], place: "behind", note: "waits for a word", state: "not known" }, { title: "late", keys: [], place: "parked", state: "not known" },
+    { title: "first", keys: ["PROJ-1", "PROJ-2"], place: "front", state: "not known", why: "no sign of work on it, and the Jira copy, the state database, the live sessions, GitHub and the merged pull requests cannot be seen here" },
+    { title: "second", keys: [], place: "front", state: "not known", why: "the line names no ticket and no state" },
+    { title: "after", keys: [], place: "behind", note: "waits for a word", state: "not known", why: "the line names no ticket and no state" }, { title: "late", keys: [], place: "parked", state: "not known", why: "the line names no ticket and no state" },
   ] });
   rows.splice(0, rows.length, line("gone", "dropped", 1));
   expect(buildStatus(facts, null, NOW).model.order).toBeNull();
@@ -61,6 +62,19 @@ test("the count of rows that were left out comes with the list", () => {
   const kept = list("ledger", 1);
   kept.body.lost = "2";
   expect(workOf([kept], [], asIs, NOW)!.lost).toBe(2);
+});
+
+test("13885: a point left out of the operator's own list is counted apart and makes that list incomplete", () => {
+  const sources = Object.fromEntries(["jira", "db", "git", "t3", "workers", "promises", "owed", "github"].map((id) => [id, { state: "absent", stale: false }]));
+  const built = (lost: string) => {
+    const own = list("needs", 1);
+    own.body.lost = lost;
+    return buildStatus({ jira: null, git: null, t3: null, workers: null, promises: null, owed: null, github: null, slug: null, sources,
+      db: { enabled: true, lastIngest: null, tickets: [], prs: [], queue: [], holds: [], openSubtasks: new Map(), partial: new Set(), rows: [list("ledger", 1), own] } } as unknown as Facts, null, NOW).model;
+  };
+  const one = built("1"), none = built("0");
+  expect([one.work!.needsLost, one.work!.lost, one.owed]).toEqual([1, 0, { state: "ok", outsideMissing: true }]);
+  expect([none.work!.needsLost, none.owed]).toEqual([undefined, { state: "ok" }]);
 });
 
 test("a row that a worker took itself runs, with that worker and since that worker's last word", () => {

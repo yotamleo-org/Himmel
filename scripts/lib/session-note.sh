@@ -1,6 +1,38 @@
 #!/usr/bin/env bash
 # session-note.sh — Pure markdown renderer for end-session-wiki session notes.
 
+# The text on stdin as the secret scan of the vault around folder $1 accepts it.
+# A hit that stands there encoded takes its whole line along, and a text that stays refused is left out as a whole.
+without_secrets() {
+    local dir="$1" text found next _
+    command -v gitleaks >/dev/null || { echo "session-note: gitleaks is not installed, so the secret scan did not run" >&2; cat; return 3; }
+    text="$(cat; printf x)"; text="${text%x}"
+    while [ -n "$dir" ] && [ ! -f "$dir/.gitleaks.toml" ]; do
+        case "$dir" in */*) dir="${dir%/*}" ;; *) dir="" ;; esac
+    done
+    for _ in 1 2 3 4 5 6 7 8 9; do
+        if found="$(printf '%s' "$text" | gitleaks stdin --no-banner --log-level fatal ${dir:+--config "$dir/.gitleaks.toml"} --report-format json --report-path -)"; then
+            printf '%s' "$text"
+            return 0
+        fi
+        if [ -z "$found" ]; then
+            echo "session-note: the secret scan failed, so the text was not scanned" >&2
+            printf '%s' "$text"
+            return 3
+        fi
+        next="$(printf '%s' "$text" | HOME=/dev/null jq -Rsj --slurpfile found <(printf '%s' "$found") '
+            "(removed by the secret scan)" as $gone | . as $text | $found[0] as $hits
+            | reduce ([$hits[].Secret | select(. != "")] | unique[]) as $s (.; split($s) | join($gone))
+            | if . != $text then . else
+                [$hits[] | range(.StartLine - 1; .EndLine)] as $lines
+                | split("\n") | to_entries | map(if IN(.key; $lines[]) then $gone else .value end) | join("\n")
+              end' && printf x)" || break
+        text="${next%x}"
+    done
+    printf '(removed by the secret scan)'
+    return 4
+}
+
 render_session_note() {
     local summary="" summary_src="${FINAL_TURN:-}"
     [ -n "$summary_src" ] || summary_src="${LAST_ASSISTANT:-}"
@@ -70,7 +102,7 @@ ${raw_body}"
 > _Transcript unavailable._"
     fi
 
-    sed -E 's/R-[0-9a-fA-F]{32}/[nonce]/g' <<EOF
+    sed -E 's/R-[0-9a-fA-F]{32}/[nonce]/g' <<EOF | without_secrets "${NOTE_VAULT:-}" || [ $? = 3 ]
 ---
 date: ${NOW_ISO}
 type: session

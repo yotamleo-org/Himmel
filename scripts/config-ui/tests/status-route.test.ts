@@ -180,6 +180,15 @@ test("what is owed is as old as its ledger, not as the read of it", async () => 
   expect((await model()).sources.owed).toMatchObject({ state: "ok", stale: true, at: old.toISOString() });
 });
 
+test("13711: the list of promises is as old as its file, and old after a day", async () => {
+  for (const [hours, stale] of [[48, true], [1, false]] as const) {
+    const { model, src } = boot(), at = new Date(Date.now() - hours * HOUR);
+    utimesSync(join(src!.bucket, "specs/versions/v1.9.1-promise.tsv"), at, at);
+    const { sources } = await model();
+    expect([hours, sources.promises.state, sources.promises.stale, Math.round((Date.now() - Date.parse(sources.promises.at!)) / HOUR)]).toEqual([hours, "ok", stale, hours]);
+  }
+});
+
 test("localhost is sent to the address that holds the sign-in, and only for a page", async () => {
   const { ask } = boot(), port = new URL((await ask()).url).port;
   const get = (path: string, init: RequestInit = {}, host = `localhost:${port}`) => fetch(`http://127.0.0.1:${port}${path}`, { redirect: "manual", ...init, headers: { host, ...init.headers } });
@@ -427,13 +436,14 @@ test("13085: the order of work is the record's overlay, in its order, each row w
 });
 
 test("14220: a row says 'not known' when the page knows no reason for it to wait", async () => {
-  const quiet: [string, string[]][] = [["No sign of anything", ["PROJ-7"]], ["Not in the Jira copy", ["PROJ-999"]], ["A design is being written", ["PROJ-9"]], ["One blocked, one without a sign", ["PROJ-6", "PROJ-21"]]];
-  expect((await orderOf(quiet)).rows).toStrictEqual(quiet.map(([title, keys]) => ({ title, keys, state: "not known" })));
+  const quiet: [string, string[], string][] = [["No sign of anything", ["PROJ-7"], "no sign of work on it"], ["Not in the Jira copy", ["PROJ-999"], "its ticket was not found in the Jira copy"],
+    ["A design is being written", ["PROJ-9"], "a session is on it, but nothing is being built yet"], ["One blocked, one without a sign", ["PROJ-6", "PROJ-21"], "no sign of work on it"]];
+  expect((await orderOf(quiet.map(([title, keys]) => [title, keys]))).rows).toStrictEqual(quiet.map(([title, keys, why]) => ({ title, keys, state: "not known", why })));
 });
 
 test("14220: a blocked row is 'not known' when the sessions or the database cannot be read", async () => {
-  for (const missing of [{ env: { T3CODE_HOME: join(tmpdir(), "no-such-t3") } }, { db: { absent: true } }]) {
-    expect((await orderOf([["Reports wait", ["PROJ-6"]]], missing)).rows).toEqual([{ title: "Reports wait", keys: ["PROJ-6"], state: "not known" }]);
+  for (const [missing, source] of [[{ env: { T3CODE_HOME: join(tmpdir(), "no-such-t3") } }, "the live sessions"], [{ db: { absent: true } }, "the state database and GitHub"]] as const) {
+    expect((await orderOf([["Reports wait", ["PROJ-6"]]], missing)).rows).toEqual([{ title: "Reports wait", keys: ["PROJ-6"], state: "not known", why: `no sign of work on it, and ${source} cannot be seen here` }]);
   }
 });
 
