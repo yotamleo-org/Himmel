@@ -19,13 +19,6 @@
       "# Python / PowerShell, file level (extensions newly scanned). PowerShell is windows-parked."
     ]
   },
-  "scripts/guardrails/graphify-fence.sh": {
-    "reason": "guard detector: matches a Windows spelling (.exe / pwsh / PowerShell tool) so the guard stays closed",
-    "lines": [
-      "#   (c) PowerShell - the hook routes PowerShell commands here too, but they are",
-      "#       parsed with POSIX word-splitting; a PowerShell-only quoting/escaping"
-    ]
-  },
   "scripts/guardrails/leak-classes.sh": {
     "reason": "guard detector: matches a Windows spelling (.exe / pwsh / PowerShell tool) so the guard stays closed",
     "lines": [
@@ -36,27 +29,7 @@
   "scripts/guardrails/lesson-write-fence.sh": {
     "reason": "guard detector: matches a Windows spelling (.exe / pwsh / PowerShell tool) so the guard stays closed",
     "lines": [
-      "#     4. Bash|PowerShell: an ARCHITECTURE INVERSION, not",
-      "#        `-tDIR` attached, PowerShell built-in aliases, `ln -sf`,",
-      "#             `test`/`[`/`echo`/`printf`/the PowerShell readers `Get-Content`",
-      "#             interpreters `node`/`python`/`python3`/`bash`/`sh`/`pwsh`/",
-      "#             `-e`/`--eval`, python `-c`, bash/sh `-c`, pwsh",
-      "#             INLINE value: PowerShell/long-option `-Path:X`/`-Path=X`/",
-      "#             `mv`'s source does, without a PowerShell-specific dispatch.",
-      "#             named PowerShell cmdlets: that",
-      "#        `git`/`git.exe` clause carrying a",
-      "#     scanning limits documented on block-terminal-write-fence.sh. (PowerShell",
-      "#     `includeif.*`) is SHAPE-detected (git/git.exe command-position token",
-      "            pwsh)",
-      "        node|bun|deno|python|python3|bash|sh|pwsh)",
-      "        git|git.exe|*/git|*/git.exe) : ;;",
-      "    Bash|PowerShell)"
-    ]
-  },
-  "scripts/guardrails/lib.sh": {
-    "reason": "guard detector: matches a Windows spelling (.exe / pwsh / PowerShell tool) so the guard stays closed",
-    "lines": [
-      "    local wrap='sudo([[:space:]]+'\"$flg\"'('\"$val\"')?)*|env([[:space:]]+('\"$flg\"'('\"$val\"')?|'\"$ASSIGN\"'))*|exec([[:space:]]+(-a'\"$val\"'|'\"$flg\"'))*|timeout([[:space:]]+'\"$flg\"'('\"$val\"')?)*'\"$val\"'|nohup([[:space:]]+--)?|nice([[:space:]]+(-n'\"$val\"'|--a[a-z-]*'\"$val\"'|'\"$flg\"'))*|time([[:space:]]+(-[of]'\"$val\"'|--[of][a-z-]*'\"$val\"'|'\"$flg\"'))*|xargs([[:space:]]+(-[adeilnps]'\"$val\"'|--[admp][a-z-]*'\"$val\"'|'\"$flg\"'))*|cmd(\\.exe)?([[:space:]]+/[[:alnum:]]+(:[[:alnum:]]+)?)*[[:space:]]+/c|(powershell|pwsh)(\\.exe)?([[:space:]]+-[^[:space:]]+)*[[:space:]]+-c[[:alnum:]]*'"
+      "        git|git.exe|*/git|*/git.exe) : ;;"
     ]
   },
   "scripts/handover/chief-kit/ready-check.sh": {
@@ -99,18 +72,9 @@
       "        find|find.exe)    sw_find_walks_unproven_cwd; return ;;"
     ]
   },
-  "scripts/hooks/block-agy-salus-egress.sh": {
-    "reason": "guard detector: matches an other-platform command spelling so the guard stays closed",
-    "lines": [
-      "        *\"git push\"*|*\"git remote add\"*|*\"git remote set-url\"*|*\"curl \"*|*\"curl.exe\"*|*\"wget \"*|*\"Invoke-WebRequest\"*|*\"Invoke-RestMethod\"*|*\"scp \"*|*\"rclone \"*) CLASS=\"network/push command\" ;;"
-    ]
-  },
   "scripts/hooks/block-destructive-commands.sh": {
     "reason": "guard detector: matches a Windows spelling (.exe / pwsh / PowerShell tool) so the guard stays closed",
     "lines": [
-      "# PreToolUse hook for Bash/PowerShell.",
-      "    Bash|PowerShell|\"\") ;;",
-      "if [ \"$tool\" != PowerShell ]; then",
       "    if contains '(^|[^[:alnum:]_.-])(ssh|scp|sftp)(\\.exe)?[[:space:]][^;&|]*(-[[:alnum:]]*p[[:space:]]*|-o[[:space:]]*[\"'\"'\"']?port[=[:space:]]+|(ssh|scp|sftp)://[^[:space:]/]*:)'\"$_vp\"; then",
       "_xwrap='(busybox(\\.exe)?|command(\\.exe)?([[:space:]]+-[-[:alnum:]]*)*|eval(\\.exe)?|xargs\\.exe([[:space:]]+(-[adeilnps]'\"${CMDVAL}\"'|--[admp][a-z-]*'\"${CMDVAL}\"'|'\"${CMDFLG}\"'))*|((ba|da|k|mk|z|a)?sh|fish)(\\.exe)?([[:space:]]+'\"${CMDFLG}\"'('\"${CMDVAL}\"')?)*[[:space:]]+-[[:alnum:]]*c[[:alnum:]]*)[[:space:]]+'",
       "FIND_VERB_PAT=\"${MASS_CMDPOS}\"'find(\\.exe)?[[:space:]]'",
@@ -125,7 +89,6 @@
       "if contains \"${CMDPOS}\"'((format|diskpart|bcdedit)(\\.exe)?([^[:alnum:]_.-]|$)|mkfs)'; then",
       "if contains '(^|[^[:alnum:]_.-])cipher(\\.exe)?[[:space:]]+/w'; then",
       "if contains \"${CMDPOS}\"'schtasks(\\.exe)?[[:space:]]+(/create|/change|/delete|/end|/run|/config)([^[:alnum:]_.-]|$)'; then",
-      "if contains \"${CMDPOS}\"'(taskkill|stop-process|pskill)(\\.exe)?([^[:alnum:]_.-]|$)'; then",
       "if contains '(^|[^[:alnum:]_.-])kill(\\.exe)?[[:space:]]+-9'; then",
       "if contains \"${CMDPOS}\"'(shutdown|reboot|logoff)(\\.exe)?([^[:alnum:]_.-]|$)'; then",
       "if contains '(^|[^[:alnum:]_.-])reg(\\.exe)?[[:space:]]+(add|delete)([[:space:]]|$)'; then",
@@ -135,72 +98,36 @@
       "                gh|gh.exe) _gh_inv $((i + 1)) ;;",
       "                rm|rm.exe) _rm_inv $((i + 1)) ;;",
       "    local l=$1 g='(^|[^[:alnum:]_.-])git(\\.exe)?[[:space:]]+'",
-      "if [ \"$tool\" = PowerShell ] && [ \"$_rm_long_hit\" = 1 ]; then _rm_blind=1; fi",
       "_gg='git(\\.exe)?[[:space:]]+([^;&|]*[[:space:]])?'",
       "_re_shell='(ba|z|da|k|c|tc)?sh(\\.exe)?([^[:alnum:]_.-]|$)'",
       "_re_bare='(python[0-9.]*|nodejs|node|perl|ruby|php|deno|bun)(\\.exe)?([[:space:]]+-[a-z]?)*[[:space:]]*($|[;&|)<>]|[0-9]+>)'",
       "_re_dl='(^|[^[:alnum:]_.-])(curl|wget)(\\.exe)?'",
       "if contains '(^|[^[:alnum:]_.-])(source|\\.|eval|(ba|z|da|k)?sh|python[0-9.]*|nodejs|node|perl|ruby)(\\.exe)?[[:space:]][^;&|]*(<\\(|\\$\\(|`)[[:space:]]*(curl|wget)(\\.exe)?([^[:alnum:]_.-]|$)'; then",
-      "if contains '(^|[^[:alnum:]_.-])(iwr|irm|invoke-webrequest|invoke-restmethod|curl|wget)(\\.exe)?[^|;&]*\\|[[:space:]]*(iex|invoke-expression)([^[:alnum:]_.-]|$)' \\",
       "            run1='(^|[^[:alnum:]_.-])(source|\\.|(ba|z|da|k)?sh|python[0-9.]*|nodejs|node|perl|ruby)(\\.exe)?[[:space:]]+(-[^[:space:]]+[[:space:]]+)*'\"$q\"'(\\./)?'\"$xr\"'([^[:alnum:]_./~-]|$)'"
-    ]
-  },
-  "scripts/hooks/block-docker-privesc.sh": {
-    "reason": "guard detector: matches a Windows spelling (.exe / pwsh / PowerShell tool) so the guard stays closed",
-    "lines": [
-      "# PreToolUse hook for Bash/PowerShell.",
-      "    Bash|PowerShell) ;;",
-      "if [ \"$tool\" != PowerShell ]; then"
-    ]
-  },
-  "scripts/hooks/block-edit-live-settings.sh": {
-    "reason": "guard detector: matches a Windows spelling (.exe / pwsh / PowerShell tool) so the guard stays closed",
-    "lines": [
-      "# PowerShell write-path arms.",
-      "# under PowerShell aren't covered (see the PowerShell arm below).",
-      "# Bash/PowerShell arm:",
-      "if [ \"$tool_name\" = \"Bash\" ] || [ \"$tool_name\" = \"PowerShell\" ]; then",
-      "    if [ \"$tool_name\" = \"PowerShell\" ]; then"
     ]
   },
   "scripts/hooks/block-git-stash.sh": {
     "reason": "guard detector: matches a Windows spelling (.exe / pwsh / PowerShell tool) so the guard stays closed",
     "lines": [
-      "# PreToolUse hook for Bash/PowerShell.",
-      "    Bash|PowerShell|\"\") ;;",
-      "CMDPOS='(^|[|;&(`])[[:space:]]*(('\"$ASSIGN\"'|'\"$EXEPFX\"'(sudo([[:space:]]+-[^[:space:]]+([[:space:]]+[^-[:space:]][^[:space:]]*)?)*|env([[:space:]]+(-[^[:space:]]+([[:space:]]+[^-[:space:]][^[:space:]]*)?|'\"$ASSIGN\"'))*|cmd(\\.exe)?([[:space:]]+/[[:alnum:]]+(:[[:alnum:]]+)?)*[[:space:]]+/c|(powershell|pwsh)(\\.exe)?([[:space:]]+-[^[:space:]]+)*[[:space:]]+-c[[:alnum:]]*))[[:space:]]+)*'\"$EXEPFX\"",
       "GITSTASH=\"${CMDPOS}\"'git(\\.exe)?'\"${GITOPTS}${SEP}\"'stash'",
       "GITREFVERB=\"${CMDPOS}\"'git(\\.exe)?'\"${GITOPTS}${SEP}\"'(update-ref|symbolic-ref)'",
       "GITUPDATEREF_STDIN=\"${CMDPOS}\"'git(\\.exe)?'\"${GITOPTS}${SEP}\"'update-ref[^|;&`]*'\"${STDIN_LIT}\"'([^[:alnum:]_-]|$)'",
-      "def base: lcs | sub(\"^.*[/\\\\\\\\]\"; \"\") | sub(\"\\\\.exe$\"; \"\");",
-      "  | (if (.prog | IN(\"cmd\", \"cmd.exe\", \"powershell\", \"pwsh\", \"powershell.exe\", \"pwsh.exe\")) then ($a0 | split_words) else $a0 end) as $a",
-      "    elif (.opaque != null) or (.prog | IN(\"cmd\", \"cmd.exe\", \"powershell\", \"pwsh\", \"powershell.exe\", \"pwsh.exe\")) then",
-      "if [ \"$tool\" != PowerShell ]; then"
+      "def base: lcs | sub(\"^.*[/\\\\\\\\]\"; \"\") | sub(\"\\\\.exe$\"; \"\");"
     ]
   },
   "scripts/hooks/block-graphify-egress.sh": {
     "reason": "guard detector: matches a Windows spelling (.exe / pwsh / PowerShell tool) so the guard stays closed",
     "lines": [
-      "# PreToolUse hook (Bash|PowerShell) - NARROW data-egress fence for `graphify`",
-      "    Bash|PowerShell) ;;",
-      "CMDPOS='(^|[|;&(`]|[)][[:space:]]*[{])[[:space:]]*(('\"$ASSIGN\"'|'\"$EXEPFX\"'(sudo([[:space:]]+'\"$CMDFLG\"'('\"$CMDVAL\"')?)*|setsid([[:space:]]+'\"$CMDFLG\"')*|stdbuf([[:space:]]+'\"$CMDFLG\"'('\"$CMDVAL\"')?)*|env([[:space:]]+('\"$CMDFLG\"'('\"$CMDVAL\"')?|'\"$ASSIGN\"'))*|timeout([[:space:]]+('\"$CMDFLG\"'('\"$CMDVAL\"')?))*'\"$CMDVAL\"'|nice([[:space:]]+(-n'\"$CMDVAL\"'|--a[a-z-]*'\"$CMDVAL\"'|'\"$CMDFLG\"'))*|time([[:space:]]+(-[of]'\"$CMDVAL\"'|--o[a-z-]*'\"$CMDVAL\"'|--f[a-z-]*'\"$CMDVAL\"'|'\"$CMDFLG\"'))*|exec([[:space:]]+(-a'\"$CMDVAL\"'|'\"$CMDFLG\"'))*|command([[:space:]]+'\"$CMDFLG\"')*|nohup([[:space:]]+--)?|builtin|cmd(\\.exe)?([[:space:]]+/[[:alnum:]]+(:[[:alnum:]]+)?)*[[:space:]]+/c|(powershell|pwsh)(\\.exe)?([[:space:]]+-[^[:space:]]+)*[[:space:]]+-c[[:alnum:]]*))[[:space:]]+)*'\"$EXEPFX\"",
       "QUIETRUN_TAIL='quiet-run\\.sh.*[^[:alnum:]_.-]graphify(\\.exe)?([^[:alnum:]_.-]|$)'",
       "cmdpos_hit=$(printf '%s\\n%s' \"$cmd_lc\" \"$cmd_nq\" | grep -E \"${CMDPOS}graphify(\\.exe)?([^[:alnum:]_.-]|\\$)\")",
-      "if [ \"$tool\" != PowerShell ]; then",
-      "def base: lcs | sub(\"^.*[/\\\\\\\\]\"; \"\") | sub(\"\\\\.exe$\"; \"\");",
-      "def shellish: .prog | IN(\"cmd\", \"cmd.exe\", \"powershell\", \"pwsh\", \"powershell.exe\", \"pwsh.exe\");"
+      "def base: lcs | sub(\"^.*[/\\\\\\\\]\"; \"\") | sub(\"\\\\.exe$\"; \"\");"
     ]
   },
   "scripts/hooks/block-infra-destroy.sh": {
     "reason": "guard detector: matches a Windows spelling (.exe / pwsh / PowerShell tool) so the guard stays closed",
     "lines": [
-      "# PreToolUse hook for Bash/PowerShell.",
-      "#   * the flat scan (PowerShell, or input the tokenizer cannot read) denies a",
-      "    Bash|PowerShell) ;;",
-      "if [ \"$tool\" != PowerShell ]; then",
       "        bin=$(printf '%s' \"${1##*[/\\\\]}\" | tr '[:upper:]' '[:lower:]'); bin=${bin%.exe}; bin=${bin%.cmd}",
       "            bin=$(printf '%s' \"${1##*[/\\\\]}\" | tr '[:upper:]' '[:lower:]'); bin=${bin%.exe}; bin=${bin%.cmd}",
-      "if [ \"$tool\" != PowerShell ] && [ \"${GU_TOKENIZED:-0}\" = 1 ]; then",
       "        _b=${_b%.exe}"
     ]
   },
@@ -208,13 +135,6 @@
     "reason": "guard detector: matches a Windows spelling (.exe / pwsh / PowerShell tool) so the guard stays closed",
     "lines": [
       "        node|node.exe|*/node|*/node.exe) ;;"
-    ]
-  },
-  "scripts/hooks/block-lesson-enforcement-writes.sh": {
-    "reason": "guard detector: matches a Windows spelling (.exe / pwsh / PowerShell tool) so the guard stays closed",
-    "lines": [
-      "# PreToolUse hook (Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell|",
-      "    Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell|apply_patch) ;;"
     ]
   },
   "scripts/hooks/block-pr-check-args.sh": {
@@ -226,15 +146,12 @@
   "scripts/hooks/block-read-secrets.sh": {
     "reason": "guard detector: matches a Windows spelling (.exe / pwsh / PowerShell tool) so the guard stays closed",
     "lines": [
-      "# PreToolUse hook for Bash/PowerShell/Read/Grep.",
-      "            cmd=\"${d##*/}\"; cmd=\"${cmd%.exe}\"",
-      "    Bash|PowerShell)"
+      "            cmd=\"${d##*/}\"; cmd=\"${cmd%.exe}\""
     ]
   },
   "scripts/hooks/block-rogue-codex-exec.sh": {
     "reason": "guard detector: matches a Windows spelling (.exe / pwsh / PowerShell tool) so the guard stays closed",
     "lines": [
-      "# Fail posture (sized for a Bash|PowerShell-wide matcher - a missing dep",
       "#      codex/codex.exe in COMMAND POSITION + an `exec` verb -> exit 2.",
       "_CODEX_BASE='([^[:space:]|;&()`]*[/\\\\])?(codex|codex\\.exe)'"
     ]
@@ -242,68 +159,18 @@
   "scripts/hooks/block-terminal-write-fence.sh": {
     "reason": "guard detector: matches a Windows spelling (.exe / pwsh / PowerShell tool) so the guard stays closed",
     "lines": [
-      "# PreToolUse hook for Bash/PowerShell — codex-lane terminal write-fence.",
-      "# Two classes, both scoped to a tool_input.command (Bash/PowerShell payloads):",
-      "#       it. The git-commit and PowerShell-writer (Set-Content/Out-File/",
       "# `.exe` suffix on the Windows lane (`git.exe push`, `curl.exe`) IS handled.",
-      "    Bash|PowerShell|\"\") ;;",
       "    gp_shape='git(\\.exe)?([[:space:]]+-[^[:space:];&|]+([[:space:]]+[^[:space:];&|]+)?)*[[:space:]]+push([[:space:]]|$)'",
       "    gu_shape='(git(\\.exe)?([[:space:]]+-[^[:space:];&|]+([[:space:]]+[^[:space:];&|]+)?)*[[:space:]]+remote[[:space:]]+set-url|git(\\.exe)?([[:space:]]+-[^[:space:];&|]+([[:space:]]+[^[:space:];&|]+)?)*[[:space:]]+config([[:space:]]+-[^[:space:];&|]+([[:space:]]+[^[:space:];&|]+)?)*([[:space:]]+(set|add|replace-all))?([[:space:]]+-[^[:space:];&|]+([[:space:]]+[^[:space:];&|]+)?)*[[:space:]]+[^[:space:];&|]*(url|insteadof)[[:space:]]+[^[:space:];&|]|git(\\.exe)?[[:space:]]+([^;&|]*[[:space:]])?(-c|--config-env)[=[:space:]]*[^[:space:];&|]*insteadof=)'",
       "    gh_shape='gh(\\.exe)?([[:space:]]|$)'",
-      "    gh_allow='gh(\\.exe)?[[:space:]]+(issue([[:space:]]|$)|pr[[:space:]]+(view|diff|checks|status|list)([[:space:]]|$)|run[[:space:]]+(view|list|watch)([[:space:]]|$))'",
-      "    net_shape='(curl|wget|invoke-webrequest|invoke-restmethod|iwr|irm)(\\.exe)?([[:space:]]|$)'"
-    ]
-  },
-  "scripts/hooks/block-worker-write-fence.sh": {
-    "reason": "guard detector: matches a Windows spelling (.exe / pwsh / PowerShell tool) so the guard stays closed",
-    "lines": [
-      "# PreToolUse hook for Bash/PowerShell/mcp__* — the dispatched-worker write fence.",
-      "#   - the pin-dir class: a Bash/PowerShell command whose text names the",
-      "# fences are command-TEXT fences: they deny a Bash/PowerShell command whose text",
-      "case \"$tool\" in Bash|PowerShell) tool_is_shell=1 ;; esac",
-      "$(pwsh_flag=0; [ \"$tool\" = \"PowerShell\" ] && pwsh_flag=1",
-      "printf '%s' \"$pin_cmd\" | awk -v initcwd=\"$tool_cwd\" -v pwsh=\"$pwsh_flag\" '",
-      "# PowerShell. One variable drives both the",
-      "BEGIN { SQ = sprintf(\"%c\", 39); NUL = sprintf(\"%c\", 0); if (NUL == \"\") NUL = \"\\001NUL\\001\"; ESC = pwsh ? \"`\" : \"\\\\\"; cwd_cand[1] = initcwd; ncand = 1; MAXCAND = 32 }",
-      "# a command PowerShell never pointed there. Caught by the escape-grammar",
-      "# PowerShell backtick escapes are not",
-      "# PowerShell command like  bash \"C:/dir/`forge.sh\"  -- which really does run",
-      "function pwsh_unescape(c) {",
-      "    # existing forge.sh and the fence denied a command PowerShell would never",
-      "# PowerShell also has a",
-      "# VARIABLE-LENGTH escape, `u{...}, which pwsh_unescape() above cannot express",
-      "# because it resolves exactly one character. Checked against a real PowerShell",
-      "# character is left in PWSH_U. The hex is converted by hand because gawk",
-      "function pwsh_unicode(line, p,   rest, hex, i, c, n, d) {",
-      "    PWSH_U = sprintf(\"%c\", n)",
-      "        if (esc) { cur = cur (pwsh ? pwsh_unescape(ch) : ch); esc = 0; continue }",
-      "            # PowerShell embeds a literal quote by",
-      "            # content-scanned: a fail-OPEN. pwsh-gated because bash has no",
-      "                if (pwsh && substr(line, p + 1, 1) == SQ) { cur = cur SQ; p++; continue }",
-      "            # Inside a double-quoted PowerShell string",
-      "            # narrow because real bash IS narrow there). pwsh_unescape() above",
-      "            if (pwsh && ch == ESC) {",
-      "                uadv = pwsh_unicode(line, p)",
-      "                if (uadv > 0) { cur = cur PWSH_U; p += uadv - 1; continue }",
-      "            if (!pwsh && ch == ESC) {",
-      "        # this, the PowerShell arm had no escape handling of any kind, so a",
-      "        # backtick-escaped separator inside an unquoted PowerShell path split",
-      "            if (pwsh) {",
-      "    # A bash backslash-newline (or PowerShell",
-      "                echo \"⛔ block-worker-write-fence: refusing a Bash/PowerShell command that\"",
-      "                echo \"⛔ block-worker-write-fence: refusing a Bash/PowerShell command that could\""
+      "    gh_allow='gh(\\.exe)?[[:space:]]+(issue([[:space:]]|$)|pr[[:space:]]+(view|diff|checks|status|list)([[:space:]]|$)|run[[:space:]]+(view|list|watch)([[:space:]]|$))'"
     ]
   },
   "scripts/hooks/block-write-into-main-checkout.sh": {
     "reason": "guard detector: matches a Windows spelling (.exe / pwsh / PowerShell tool) so the guard stays closed",
     "lines": [
-      "# Shared DESTINATION-based write fence for Bash/PowerShell-mediated writes into",
-      "# This script closes that gap by resolving the TARGET PATH a Bash/PowerShell",
-      "# and PowerShell-writer (Set-Content/Out-File/Add-Content) arms have NO",
-      "        Bash|PowerShell) ;;",
       "_BWIMC_ARMVERB_RE='^([^[:space:]]*/)?(sed|eval|bash|sh|zsh|dash|ksh|install|rsync|dd|cp|mv|rm|touch|truncate|tar|gtar|bsdtar|ln|git)(\\.exe)?$'",
       "        _tolower_ascii \"${_BWIMC_SPU##*/}\"; wl=\"${_TOLOWER_OUT%.exe}\"",
-      "        echo \"    PRIMARY checkout from a Bash/PowerShell-mediated command —\"",
       "      else ($p.v | base_of | ascii_downcase | sub(\"\\\\.exe$\"; \"\")) as $n",
       "            _tolower_ascii \"$t\"; t=\"${_TOLOWER_OUT%.exe}\"",
       "        if _bwimc_m=$(printf '%s' \"$_bwimc_ibody_clause_sp\" | tr '[:upper:]' '[:lower:]' | grep -E '^[[:space:]]*git(\\.exe)?([[:space:]]+-[^[:space:]]+([[:space:]]+[^[:space:]]+)?)*[[:space:]]+commit([[:space:]]|$)') && [ -n \"$_bwimc_m\" ]; then",
@@ -374,12 +241,6 @@
       "    { \"id\": \"dropdb\", \"bins\": [\"dropdb\", \"dropuser\", \"dropdb.exe\"], \"always\": true, \"note\": \"dropdb\" },"
     ]
   },
-  "scripts/hooks/lib-test-block-destructive.sh": {
-    "reason": "fixture / eval / probe data for a detector",
-    "lines": [
-      "j_pwsh() { printf '{\"tool_name\":\"PowerShell\",\"tool_input\":{\"command\":%s}}' \"$(printf '%s' \"$1\" | jq -Rs .)\"; }"
-    ]
-  },
   "scripts/hooks/lib/bash-ast-bwimc.jq": {
     "reason": "guard detector: matches a Windows spelling (.exe / pwsh / PowerShell tool) so the guard stays closed",
     "lines": [
@@ -396,14 +257,7 @@
   "scripts/hooks/lib/headless-spawn-join.sh": {
     "reason": "guard detector: matches a Windows spelling (.exe / pwsh / PowerShell tool) so the guard stays closed",
     "lines": [
-      "# Prints the SPAWN_PATTERN for one program (e.g. `claude(\\.exe)?`). Deny-leaning",
-      "        *.py|*.sh|*.bash|*.zsh|*.rb|*.yaml|*.yml|*.toml|*.pl|*.r|*.R|*.ps1) hash_cmt=1 ;;"
-    ]
-  },
-  "scripts/hooks/record-hook-integrity.sh": {
-    "reason": "names the PowerShell tool for guard coverage or transcript parsing",
-    "lines": [
-      "# now denies that Bash/PowerShell shape for EVERY dispatched worker lane (GLM"
+      "# Prints the SPAWN_PATTERN for one program (e.g. `claude(\\.exe)?`). Deny-leaning"
     ]
   },
   "scripts/hooks/record-subagent-state.sh": {
