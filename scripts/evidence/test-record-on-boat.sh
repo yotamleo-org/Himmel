@@ -50,7 +50,7 @@ exit 125
 SH
 printf 'v1\n' > "$FIX/app.txt"
 mkdir -p "$FIX/scripts/lib"
-printf '%s\n' 'case "$1" in entry) cat "$SUITE/entry" ;; *) exit 3 ;; esac' > "$FIX/scripts/lib/vm-places.sh"
+printf '%s\n' 'case "$*" in "entry instabox") cat "$SUITE/entry" ;; *) exit 3 ;; esac' > "$FIX/scripts/lib/vm-places.sh"
 mkdir -p "$FIX/core"
 printf 'module fixture\n\ngo 1.99.0\n' > "$FIX/core/go.mod"
 fg add -A && fg commit -q -m base
@@ -143,8 +143,8 @@ printf '%s\n' "$*" >> "$SUITE/insta"
 verb="$1"; shift
 case "$verb" in
     usage) if [ -f "$SUITE/usage" ]; then cat "$SUITE/usage"; [ "$(cat "$SUITE/mode")" != badusage ] || exit 1; ! grep -q '"error"' "$SUITE/usage" || exit 5; else printf '{"cost":{"allowanceUSD":20,"costUSD":5,"creditsUSD":9,"overageUSD":0,"starts":{"enforced":true,"extraStarts":"%s","nextStartUSD":0,"extraMonthUSD":0}}}\n' "$(cat "$SUITE/extra")"; fi ;;
-    create) echo acquire >> "$SUITE/calls"; [ "$(cat "$SUITE/mode")" != nocreate ] || exit 6; [ "$(cat "$SUITE/mode")" != limited ] || { mv "$SUITE/after" "$SUITE/usage"; echo 'instabox: error rate_limited: starts per day limit reached' >&2; echo '{"error":{"code":"rate_limited","message":"starts per day limit reached: all 2,500 starts","status":429,"retryAt":"2027-01-02T00:00:00Z"}}'; exit 5; }; echo '{"id":"m_t1"}' ;;
-    push) echo push >> "$SUITE/calls" ;;
+    create) echo acquire >> "$SUITE/calls"; ! flock -n "$HOME/.himmel/vm/boat-pool/instabox.lock" true || echo create >> "$SUITE/unlocked"; [ "$(cat "$SUITE/mode")" != nocreate ] || exit 6; [ "$(cat "$SUITE/mode")" != limited ] || { mv "$SUITE/after" "$SUITE/usage"; echo 'instabox: error rate_limited: starts per day limit reached' >&2; echo '{"error":{"code":"rate_limited","message":"starts per day limit reached: all 2,500 starts","status":429,"retryAt":"2027-01-02T00:00:00Z"}}'; exit 5; }; echo '{"id":"m_t1"}' ;;
+    push) echo push >> "$SUITE/calls"; flock -n "$HOME/.himmel/vm/boat-pool/instabox.lock" true || echo push >> "$SUITE/held" ;;
     exec)
         for a; do last="$a"; done
         case "$*" in
@@ -166,7 +166,7 @@ SH
 chmod +x "$SUITE/bin/gh" "$SUITE/bin/boat" "$SUITE/bin/instabox"
 export PATH="$SUITE/bin:$PATH"
 
-limit() { printf '{"kind":"instabox","maxCredit":%s}\n' "$1" > "$SUITE/entry"; }
+limit() { jq -cn --argjson m "$1" '{kind: "instabox", org: "demo"} + if $m then {maxCredit: $m} else {} end' > "$SUITE/entry"; }
 NUM=100
 reset() {
     rm -rf "$SUITE/calls" "$SUITE/ghcalls" "$SUITE/out" "$SUITE/rec" "$SUITE/command" "$SUITE/count"
@@ -335,6 +335,8 @@ reset; SLUG="fixture-org/$(printf 'r%.0s' $(seq 4100))" refused_before "14032 S5
 
 reset; PLACE=instabox; run
 if [ "$RC" -eq 0 ] && [ "$(steps)" = "scan acquire push setup run ask fetch drain " ] && [ -f "$SUITE/rec/boat.json" ] && grep -q 'EVIDENCE-RECORDED-ON-INSTABOX' <<<"$OUT"; then pass "14032 I all right on InstaBox"; else bad "14032 I (rc=$RC; steps: $(steps); got: $(head3))"; fi
+[ ! -e "$SUITE/unlocked" ] && [ ! -e "$SUITE/held" ] && pass "14728 the start holds the pool's start lock, the recording does not" || bad "14728 start lock"
+grep -q '^usage --org demo ' "$SUITE/insta" && grep -q '^create .*--org demo ' "$SUITE/insta" && pass "14728 the workspace of the entry is asked and used" || bad "14728 workspace ($(head -2 "$SUITE/insta"))"
 grep -q '^create .*--no-vault --secrets none' "$SUITE/insta" && pass "14032 I the machine gets no vault and no secret" || bad "14032 I create flags"
 grep -q 'umount /proc/sys/kernel/random/boot_id' "$SUITE/setup" && grep -q 'bubblewrap ffmpeg' "$SUITE/setup" && grep -q -- '--place instabox' "$SUITE/command" \
     && pass "14032 I setup readies the sandbox and the command names the service" || bad "14032 I setup"
@@ -348,6 +350,7 @@ reset; PLACE=instabox; limit 50; money 9 pay ',"nextStartUSD":0' ',"extraMonthUS
 used_up() { printf '{"cost":{"allowanceUSD":5,"costUSD":20,"creditsUSD":9,"creditsUsedUSD":%s,"overageUSD":15,"extraStartsUSD":16,"starts":{"enforced":true,"extraStarts":"pay","nextStartUSD":0,"extraMonthUSD":%s}}}\n' "$1" "$2" > "$SUITE/usage"; }
 reset; PLACE=instabox; used_up 15 18; refused_before "14728 a used-up allowance without maxCredit is refused, with credit there" no-sandbox-available
 grep -q 'bought credit is used only when maxCredit is set' <<<"$OUT" && pass "14728 the refusal names the setting" || bad "14728 setting (got: $(head3))"
+reset; PLACE=instabox; rm "$SUITE/entry"; used_up 15 18; refused_before "14728 settings that cannot be read allow no bought credit" no-sandbox-available
 reset; PLACE=instabox; limit 19; used_up 15 18; refused_before "14728 credit used up to maxCredit is refused" no-sandbox-available
 grep -q 'reaches maxCredit' <<<"$OUT" && pass "14728 maxCredit reached is named" || bad "14728 maxCredit reason (got: $(head3))"
 reset; PLACE=instabox; limit 50; used_up 15 18; run

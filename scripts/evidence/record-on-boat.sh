@@ -103,9 +103,13 @@ if [ "$place" = boat ]; then
     delete=(bash "$ROOT/scripts/vm/boat/boat-pool.sh" drain --pool "$pool")
 else
     used_up() { local why; why="$(jq -L "$HERE" -er 'include "instabox-usage"; used_up' <<<"$1" 2>>"$out/create.log")" && say "InstaBox: $why"; }
-    usage="$(instabox usage --json </dev/null)" || usage=""
+    lock="$HOME/.himmel/vm/boat-pool/instabox.lock"
+    { (umask 077 && mkdir -p "${lock%/*}") && exec 8>>"$lock" && flock -w 600 8; } || { say "InstaBox: another start holds $lock"; refuse "no-sandbox-available"; }
+    entry="$(bash "$ROOT/scripts/lib/vm-places.sh" entry instabox </dev/null)" || entry="{}"
+    max="$(jq .maxCredit <<<"$entry")" org=()
+    ! name="$(jq -er .org <<<"$entry")" || org=(--org "$name")
+    usage="$(instabox usage "${org[@]}" --json </dev/null)" || usage=""
     ! used_up "$usage" || refuse "no-sandbox-available"
-    max="$(bash "$ROOT/scripts/lib/vm-places.sh" entry instabox </dev/null | jq .maxCredit)"
     why="$(jq -L "$HERE" -sr --argjson max "${max:-null}" 'include "instabox-usage";
         if length == 1 then .[0] else null end | money_refused($max)' <<<"$usage")" || why="its usage answer cannot be read"
     [ -z "$why" ] || { say "InstaBox: $why"; refuse "no-sandbox-available"; }
@@ -114,11 +118,12 @@ else
             and ((has("extraDayCapUSD") | not)
                 or all(.extraDayUSD, .extraDayCapUSD; type == "number") and .extraDayUSD <= .extraDayCapUSD))' <<<"$usage" >/dev/null ||
         { say "InstaBox: the next start is not free, overage is unpaid, or it cannot be read"; refuse "no-sandbox-available"; }
-    { created="$(instabox create --name "$pool" --template "$INSTABOX_TEMPLATE" --delete-after "$(((LIFE + 300) / 60))m" --no-vault --secrets none --fail-fast --ready-timeout 5m --meta runner=himmel-record --json </dev/null 2>"$out/create.log")" && id="$(jq -er .id <<<"$created")"; } || {
+    { created="$(instabox create --name "$pool" "${org[@]}" --template "$INSTABOX_TEMPLATE" --delete-after "$(((LIFE + 300) / 60))m" --no-vault --secrets none --fail-fast --ready-timeout 5m --meta runner=himmel-record --json </dev/null 2>"$out/create.log")" && id="$(jq -er .id <<<"$created")"; } || {
         say "no sandbox id came back. If one was made, it is named $pool; to delete it: instabox rm $pool --yes"
-        ! grep -q '^instabox: error rate_limited' "$out/create.log" || { usage="$(instabox usage --json </dev/null 2>>"$out/create.log")" && used_up "$usage"; } || used_up "$created"
+        ! grep -q '^instabox: error rate_limited' "$out/create.log" || { usage="$(instabox usage "${org[@]}" --json </dev/null 2>>"$out/create.log")" && used_up "$usage"; } || used_up "$created"
         refuse "no-sandbox-available"
     }
+    exec 8>&-
     delete=(instabox rm "$id" --yes)
 fi
 [[ $id =~ ^[A-Za-z0-9_-]+$ ]] || refuse "no-sandbox-available"
