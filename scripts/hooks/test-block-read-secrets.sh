@@ -3005,6 +3005,46 @@ mkdir -p "$nf_dir/home/shut/.codex" && chmod 000 "$nf_dir/home/shut/.codex" || e
 assert_rc "14675 refused: a login folder that cannot be looked at" 2 "$(in_rc . "$(j_bash 'grep -r x home/shut/.codex')" '')"
 assert_rc "14675 refused: one kind of file in a login folder that cannot be looked at" 2 "$(in_rc . "$(j_bash 'grep -r --include=*.md x home/shut/.codex')" '')"
 chmod 700 "$nf_dir/home/shut/.codex"
+crowd() {
+    local n d=$nf_dir/crowd$1
+    for n in 01 02 03 04 05 06 07 08 09 10 11 12; do mkdir -p "$d/w$n/sub" && echo made up > "$d/w$n/a.md" || return 1; done
+}
+n=0
+while IFS='|' read -r file also; do
+    n=$((n + 1))
+    crowd "$n" && mkdir -p "$nf_dir/crowd$n/$(dirname "$file")" && echo made up > "$nf_dir/crowd$n/$file" || exit 1
+    [ -z "$also" ] || echo made up > "$nf_dir/crowd$n/$also" || exit 1
+    for w in "grep -r x crowd$n/*" "grep -r x crowd$n/*/" "rg -uu x $nf_dir/crowd$n/*" "cd crowd$n && grep -rn x *" "find crowd$n/* -type f -exec cat {} +" "grep -r x crowd?$n crowd$n/w*/"; do
+        case "$w:$file" in *'/w*/':w* | *'/*:'* | *'/*/:'* | *'x *:'* | 'find '*) assert_rc "14675 refused, $file among many: $w" 2 "$(in_rc . "$(j_bash "$w")" '')" ;; esac
+    done
+done <<'G'
+w05/.codex/auth.json|
+w05/.claude/.credentials.json|
+w05/.gemini/oauth_creds.json|
+w05/.gemini/mcp-oauth-tokens-v2.json|
+w05/.cursor/auth.json|
+w05/.cursor/sdk/auth.json|
+w05/.config/cursor/auth.json|
+w05/userdata/provider-auth/x/cursor.json|
+w05/.grok/auth.json|
+w05/.grok/mcp_credentials.json|
+w05/.himmel/profiles/grok/one/auth.json|
+w05/userdata/providers/x/auth.json|
+w05/auth.json|w05/config.toml
+w05/agent/auth.json|w05/agent/config.toml
+w05/.agent/auth.json|w05/.agent/config.toml
+G
+crowd deep && mkdir -p "$nf_dir/crowddeep/w05/.himmel/profiles/grok" "$nf_dir/crowdgrok/.himmel/profiles/grok" && crowd link && ln -s "$nf_dir/home/.claude" "$nf_dir/crowdlink/w13" \
+    && crowd inner && ln -s "$nf_dir/home/.claude" "$nf_dir/crowdinner/w05/way" && crowd calm || exit 1
+for n in 01 02 03 04 05 06 07 08 09 10; do mkdir -p "$nf_dir/crowdgrok/.himmel/profiles/grok/$n" && echo made up > "$nf_dir/crowdgrok/.himmel/profiles/grok/$n/note.md" || exit 1; done
+assert_rc "14675 allowed: many profile folders without a token" 0 "$(in_rc . "$(j_bash 'grep -r x crowdgrok/.himmel/profiles/grok/*')" '')"
+echo made up > "$nf_dir/crowdgrok/.himmel/profiles/grok/07/mcp_credentials.json" || exit 1
+for w in 'grep -r x crowdgrok/.himmel/profiles/grok/*' 'grep -r x crowdgrok/.himmel/profiles/grok/*/' 'grep -r x crowdlink/*' 'grep -R x crowdinner/*' 'grep -r x home/.[a-z]*' 'grep -r x ho*/.[a-z]*' 'grep -r x *' 'grep -r x */' 'grep -r x ~/.t3/userdata/prov*' 'grep -r x crowd*/w*'; do
+    assert_rc "14675 refused, among many: $w" 2 "$(in_rc . "$(j_bash "$w")" '')"
+done
+for w in 'grep -r x crowdcalm/*' 'grep -r x crowdcalm/*/' 'rg x crowdcalm/*/' 'find crowdcalm/* -type f -exec cat {} +' 'ls crowdcalm/* | xargs cat' 'grep -R x crowdcalm/*' 'grep -r x crowdinner/*' 'grep -r --include=*.jsonl x crowdlink/*' 'grep -r x crowdca*/w*'; do
+    assert_rc "14675 allowed, among many: $w" 0 "$(in_rc . "$(j_bash "$w")" '')"
+done
 assert_rc "14675 refused: Read in a Codex home with another name" 2 "$(in_rc . "$(j_read box/agent/auth.json)" '')"
 assert_rc "14675 allowed: Read of an auth.json that is no Codex home's" 0 "$(in_rc . "$(j_read box/web/auth.json)" '')"
 rm -rf "$nf_dir"
