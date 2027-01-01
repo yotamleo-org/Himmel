@@ -140,24 +140,16 @@ function resolveVault(arg) {
  *
  * The shape is deliberate. The previous predicate INFERRED containment from
  * the shape of relative(base, full) — "doesn't start with '..', and
- * resolve()s back" — and was bypassed twice: a junctioned directory passed
- * the pure string comparison (CR round 2), and on Windows a cross-drive
- * `full` makes relative() return an ABSOLUTE path (it cannot express a
- * cross-drive traversal), which neither starts with ".." nor changes under
- * resolve(), so both guards passed (CR round 4). A parent-chain walk proves
- * the membership relation directly instead of interpreting an escape-shaped
- * string, so there is no third relative() shape left to misread: a
- * cross-drive `full` walks up to `D:\` and terminates without ever
- * equalling a `C:\...` base. Equality is case-folded on win32 (NTFS is
- * case-insensitive; realpathSync output is canonical-case but resolve()
- * output keeps caller casing). Exported for the unit cases in
+ * resolve()s back" — and was bypassed twice: a symlinked directory passed
+ * the pure string comparison (CR round 2), and an absolute relative() result
+ * neither starts with ".." nor changes under resolve(), so both guards passed
+ * (CR round 4). A parent-chain walk proves the membership relation directly
+ * instead of interpreting an escape-shaped string. Exported for the unit cases in
  * tests/test-grow-feed-log.sh (Test 22). */
 export function isContainedIn(base, full) {
-  const fold = (p) => (process.platform === "win32" ? p.toLowerCase() : p);
-  const want = fold(base);
   let cur = full;
   for (;;) {
-    if (fold(cur) === want) return true;
+    if (cur === base) return true;
     const parent = dirname(cur);
     if (parent === cur) return false;
     cur = parent;
@@ -167,7 +159,7 @@ export function isContainedIn(base, full) {
 /** Refuse (exit 2) unless `full` is PROVEN inside `base` (isContainedIn).
  * Shared by both the lexical containment check (resolve()d path strings,
  * cheap, runs even when `full` doesn't exist yet) and the real-path
- * re-check below (realpathSync output, resolves through symlinks/junctions,
+ * re-check below (realpathSync output, resolves through symlinks,
  * needs both paths to exist). `label` is folded into the error message to
  * distinguish which check failed. */
 function assertContained(base, full, label) {
@@ -430,7 +422,7 @@ async function main() {
   } catch (e) {
     die(2, `path-safety: could not resolve real path: ${e.code || e.message}`);
   }
-  assertContained(realVault, realTarget, "symlink/junction escape");
+  assertContained(realVault, realTarget, "symlink escape");
 
   process.stderr.write(`grow-feed-log: target vault=${vault} file=${target}\n`);
 

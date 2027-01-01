@@ -133,6 +133,7 @@ yourself once the folder exists. Uninstall leaves the marker there.
 |---|---|---|---|---|---|
 | The himmel download, its `.env` and its worktrees | wherever you cloned it, for example `~/himmel` | user | you | Never touched: delete it yourself, after the uninstall | `himmel-clone` |
 | Every `settings.json` key himmel did not add: your MCP servers, your own hooks | `~/.claude/settings.json` | user | you | Never touched | `foreign-settings` |
+| `cleanupPeriodDays`, how long Claude Code keeps sessions. Install and update write 180 when it is missing, at project scope too | `~/.claude/settings.json` | user | you | Never touched, and uninstall says so: without it Claude Code deletes sessions after 30 days | `history-period` |
 | Your handover notes and their registry | `~/.claude/handover/registry.json` and your handover folders | user | you | Never touched | `handover-registry` |
 | Caches other tools wrote while himmel ran: npm, node-gyp, bun, Claude Code's plugin cache, qmd's models | `~/.npm/_cacache`, `~/.cache/node-gyp`, `~/.bun/install/cache`, `~/.claude/plugins/cache` | user | another tool | Never touched: clear them with each tool | `third-party-caches` |
 | uv's download cache | `~/.cache/uv` | user | another tool | Never touched: clear it with `uv cache clean` | `uv-cache` |

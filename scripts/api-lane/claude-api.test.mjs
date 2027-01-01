@@ -449,7 +449,7 @@ test('every account out of credit still pages the operator, chief inbox present'
   const root = chiefBridge(f, ['test-chief']);
   const marked = spawnSync(process.execPath, [STATE, 'exhausted'], { env: { ...f.env, HIMMEL_API_ACCOUNT: 'B' }, encoding: 'utf8' });
   assert.equal(marked.status, 0, marked.stderr);
-  const r = launch(keyFiles(f), { HIMMEL_API_ACCOUNT: 'auto', HIMMEL_API_KIND: 'graphify', HIMMEL_API_JOB_ID: 'job-all-dry',
+  const r = launch(keyFiles(f), { HIMMEL_API_ACCOUNT: 'auto', HIMMEL_API_KIND: 'bulk', HIMMEL_API_JOB_ID: 'job-all-dry',
     BRIDGE_ROOT: root, HIMMEL_CONSOLE_NAME: 'test-chief', STUB_DEAD_TAILS: 'AAAA', STUB_DEAD_OUT: DEAD });
   assert.equal(r.status, 6, r.stderr);
   assert.doesNotMatch(r.stderr, /rotating this call/);

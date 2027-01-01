@@ -61,7 +61,7 @@ tell_chief() {
 tell() {
     local worker="$1" who id text sev="" kind=cadence:for-you
     [ -z "${CADENCE_ALERT_KIND:-}" ] || kind="$CADENCE_ALERT_KIND"
-    case "$worker" in *-login-* | snyk-scan | graph-key-* | security-audit) kind="cadence:$(_slug "$worker")" ;; esac
+    case "$worker" in *-login-* | snyk-scan | security-audit) kind="cadence:$(_slug "$worker")" ;; esac
     [ -z "${CADENCE_ALERT_SEVERITY:-}" ] || sev="[$CADENCE_ALERT_SEVERITY] "
     : > "$dedupe_dir/$(_slug "$worker").row" 2>/dev/null
     while IFS="$(printf '\t')" read -r who id text; do

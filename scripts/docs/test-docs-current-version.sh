@@ -8,14 +8,11 @@ ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 PATTERN='Windows|\bWSL2?\b|PowerShell|\.ps1\b|Git[- ]Bash|\bMSYS|%LOCALAPPDATA%|schtasks|gpt-5\.[0-5]\b|gpt-6-(sol|astra)\b|claude-(opus|sonnet|haiku)-4|\b(Haiku|Sonnet|Opus) 4\.[0-9]|\bWS[0-9]+\b'
 
 PENDING='
-why-himmel.md
 setup/install.md
 setup/new-machine.md
 handover/afk-mode.md
 handover/running-a-chief.md
 internals/enforcement.md
-internals/stuck-playbook.md
-internals/egress-matrix.md
 internals/harness-compat.md
 internals/lane-calibration.md
 evals/review-panel.md

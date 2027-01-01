@@ -106,7 +106,7 @@ test('the station home refuses policy substitution', () => {
 });
 
 test('API-only roles and Claude order apply across lanes', () => {
-  const opus = 'claude-opus-5-5';
+  const opus = 'claude-opus-5-6';
   write({ models: { ['anthropic/' + opus]: { chains: ['api'] } } });
   assert.equal(effectiveJudgeClass('anthropic', opus, 'high'), 'deep');
   assert.equal(effectiveJudgeClass('claude', opus, 'high'), null);

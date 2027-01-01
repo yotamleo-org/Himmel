@@ -301,9 +301,9 @@ for (const mode of ["gh", "scanner"]) {
     if (target === "default") delete runEnv.FOLLOW_REPO_SCAN;
     const t0 = Date.now();
     const r = spawnSync(process.execPath, ["--import", pathToFileURL(preload).href, ...args], {
-      env: runEnv, encoding: "utf8", timeout: 12000, killSignal: "SIGKILL", detached: process.platform !== "win32",
+      env: runEnv, encoding: "utf8", timeout: 12000, killSignal: "SIGKILL", detached: true,
     });
-    if (r.error && process.platform !== "win32") {
+    if (r.error) {
       try { process.kill(-r.pid, "SIGKILL"); } catch { /* watchdog already reaped the group */ }
     }
     let scan;

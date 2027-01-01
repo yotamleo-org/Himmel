@@ -22,10 +22,8 @@
  * instead of a closed port, and asserts an owner session actually attempts
  * an outbound call while a non-owner does not — behaviour, not source shape.
  *
- * The Windows `ps`-fallback case stays source-inspection: this suite only
- * ever runs on Linux CI, so a real `ps` that throws (MSYS-only) can't be
- * reproduced behaviourally here — the shape check is the cheapest guard
- * that still exists for it.
+ * The `ps`-fallback case stays source-inspection: the shape check is the
+ * cheapest guard that exists for a `ps` that throws.
  */
 
 import { describe, test, expect } from 'bun:test'
@@ -33,7 +31,7 @@ import { mkdtempSync, rmSync } from 'fs'
 import { tmpdir } from 'os'
 import { dirname, join } from 'path'
 
-const serverPath = new URL(import.meta.resolve('../server.ts')).pathname.replace(/^\/([A-Za-z]:)/, '$1')
+const serverPath = new URL(import.meta.resolve('../server.ts')).pathname
 const serverDir = dirname(serverPath)
 const src = await Bun.file(serverPath).text()
 
@@ -58,7 +56,7 @@ test('plugin dependencies are installed (fails under CI only)', () => {
 })
 
 describe('telegram-himmel fork — TELEGRAM_OWN_POLLER gate survives an upstream re-sync', () => {
-  test('an unusable ps still kills the stale poller (Windows)', () => {
+  test('an unusable ps still kills the stale poller', () => {
     expect(src).toMatch(/let looksLikeServer = true/)
     const region = src.match(/let looksLikeServer = true[\s\S]*?if \(looksLikeServer\) \{/)
     expect(region).not.toBeNull()

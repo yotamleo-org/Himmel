@@ -117,7 +117,6 @@ scripts/hooks/block-worker-write-fence.sh	pending	-	-
 scripts/hooks/block-write-into-main-checkout.sh	pending	-	-
 scripts/hooks/cadence-approve-engines.sh	pending	-	-
 scripts/hooks/cadence-deny-background.sh	pending	-	-
-scripts/hooks/cadence-deny-powershell.sh	pending	-	-
 scripts/hooks/check-cr-before-push.sh	static:needs-live-state	-	-
 scripts/hooks/check-cr-marker-on-pr-create.sh	pending	-	-
 scripts/hooks/check-hook-file-parse.sh	pending	-	-
@@ -126,7 +125,6 @@ scripts/hooks/check-template-himmel-plugins.sh	pending	-	-
 scripts/hooks/check-template-version.sh	pending	-	-
 scripts/hooks/check-write-hold.sh	pending	-	-
 scripts/hooks/chief-compact-reinject.sh	pending	-	-
-scripts/hooks/claudex-inbox-hook.sh	pending	-	-
 scripts/hooks/detect-dirty-primary.sh	pending	-	-
 scripts/hooks/detect-token-in-output.sh	pending	-	-
 scripts/hooks/end-session-wiki.sh	pending	-	-

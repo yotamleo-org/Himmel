@@ -1046,7 +1046,16 @@ class TestExportCrTrainingData(unittest.TestCase):
         self.assertEqual(os.path.realpath(ledger),
                          os.path.realpath(os.path.join(self.repo, ".git", "cr-critic-scores.jsonl")))
         self.assertEqual(seeds, os.path.join(top, "scripts", "eval", "review-panel", "key", "seeds.json"))
-        self.assertEqual(kf, os.path.join(top, "scripts", "cr", "known-findings.json"))
+        self.assertEqual(kf, os.path.join(top, "scripts", "handover", "known-findings.json"))
+
+    def test_known_findings_default_follows_the_layout_of_the_selected_repo(self):
+        old = os.path.join(self.repo, "scripts", "cr", "known-findings.json")
+        new = os.path.join(self.repo, "scripts", "handover", "known-findings.json")
+        for path in (old, new):
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write("{}")
+            self.assertEqual(os.path.realpath(self.mod.default_paths(self.repo)[3]), os.path.realpath(path))
 
     def test_explicit_paths_run_outside_any_worktree_without_discovery(self):
         outside = tempfile.mkdtemp(prefix="cr-export-outside.", dir=self.root)
