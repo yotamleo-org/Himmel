@@ -244,7 +244,7 @@ audit_case A6 plugin_version_bump "$EF"
 tests_under 'scripts/jira|scripts/bitbucket|scripts/himmel-run|plugins/himmel-gh|plugins/himmel-jira|marketplace/plugins/himmel-bus|marketplace/plugins/luna-mcp' > "$EF"
 audit_case A9 node_suites "$EF"
 printf '%s\n' scripts/testing/test-fakekey-claude-startup.sh > "$EF"
-if grep -qx 'scripts/lanes/plugin-profiles.mjs' <<< "$(audit_closure "$EF")"; then
+if closure=$(audit_closure "$EF") && grep -qx 'scripts/lanes/plugin-profiles.mjs' <<< "$closure"; then
   pass "A11 audit closure reaches scripts/lanes/plugin-profiles.mjs from test-fakekey-claude-startup.sh"
 else fail "A11 audit closure missed a known reference (vacuous audit)"; fi
 job_block() {
