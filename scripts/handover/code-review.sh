@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# Usage: code-review.sh setting | next <model that wrote the change> [<model tried already>...] | record <branch> <full commit> <model that read it> <model that wrote it>
+# Usage: code-review.sh settings | set review|judge|coderabbit <value> | setting | next <model that wrote the change> [<model tried already>...] | record <branch> <full commit> <model that read it> <model that wrote it>
 # setting prints cross-family, cross-family-only, off or a model name; next prints "off", or "<model> <other family|same family>"; record notes that the reader left no open finding.
-# The setting: git config --local himmel.codeReview. Not set means on, unless an older setting says otherwise.
+# settings prints all of them as one JSON line; from says where the review setting comes from: default, project or computer (an older setting of this computer that counts over the project).
+# set review cross-family|cross-family-only|off|<model>, set judge auto|always|never, set coderabbit off|best-effort|required. They stand in the project's git config as himmel.*; not set means cross-family, auto and off.
 set -uo pipefail
 here="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)" || exit 1
-usage() { sed -n '2,4s/^# //p' "${BASH_SOURCE[0]}" >&2; exit 2; }
+usage() { sed -n '2,5s/^# //p' "${BASH_SOURCE[0]}" >&2; exit 2; }
 model_ok() { [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._/:-]*$ ]]; }
 
 own_setting() {
@@ -42,6 +43,46 @@ setting() {
   elif [ -n "$own" ]; then echo "$own"
   else echo "${old:-cross-family}"
   fi
+}
+
+flag_on() {
+  local value rc=0
+  value="$(git config --local --bool --get "$1")" || rc=$?
+  [ "$rc" -le 1 ] || { echo "code-review: the setting $1 cannot be read" >&2; return 2; }
+  [ "$value" = true ] && echo yes
+  return 0
+}
+
+settings() {
+  local own old review from=default judge rc=0 rabbit=off on must
+  own="$(own_setting)" || return 2
+  old="$(older_settings)" || return 2
+  review="$(setting)" || return 2
+  if [ "$old" = cross-family-only ]; then from=computer
+  elif [ -n "$own" ]; then from=project
+  elif [ -n "$old" ]; then from=computer
+  fi
+  judge="$(git config --local --get himmel.codeReviewJudge)" || rc=$?
+  [ "$rc" -le 1 ] || { echo "code-review: the setting himmel.codeReviewJudge cannot be read" >&2; return 2; }
+  case "${judge:=auto}" in auto|always|never) ;; *) echo "code-review: himmel.codeReviewJudge is neither auto, always nor never" >&2; return 2 ;; esac
+  on="$(flag_on himmel.coderabbit)" || return 2
+  must="$(flag_on himmel.coderabbitRequired)" || return 2
+  if [ -n "$on" ]; then rabbit=best-effort; [ -z "$must" ] || rabbit=required; fi
+  printf '{"review":"%s","from":"%s","judge":"%s","coderabbit":"%s"}\n' "$review" "$from" "$judge" "$rabbit"
+}
+
+set_one() {
+  local rabbit=true must=false
+  case "$1:$2" in
+    review:*) model_ok "$2" || usage; git config --local himmel.codeReview "$2" || return 2 ;;
+    judge:auto|judge:always|judge:never) git config --local himmel.codeReviewJudge "$2" || return 2 ;;
+    coderabbit:off|coderabbit:best-effort|coderabbit:required)
+      [ "$2" != off ] || rabbit=false
+      [ "$2" != required ] || must=true
+      git config --local himmel.coderabbit "$rabbit" && git config --local himmel.coderabbitRequired "$must" || return 2 ;;
+    *) usage ;;
+  esac
+  settings
 }
 
 next_model() {
@@ -86,6 +127,8 @@ record() {
 }
 
 case "${1:-}" in
+  settings) [ "$#" -eq 1 ] || usage; settings ;;
+  set) [ "$#" -eq 3 ] || usage; set_one "$2" "$3" ;;
   setting) [ "$#" -eq 1 ] || usage; setting ;;
   next) [ "$#" -ge 2 ] || usage; shift; next_model "$@" ;;
   record) [ "$#" -eq 5 ] || usage; shift; record "$@" ;;

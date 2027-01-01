@@ -20,7 +20,22 @@ ask() { bash scripts/handover/code-review.sh next "$@" 2>&1; }
 
 setting() { bash scripts/handover/code-review.sh setting 2>&1; }
 
+all() { bash scripts/handover/code-review.sh settings 2>&1; }
+put() { bash scripts/handover/code-review.sh set "$@" 2>/dev/null; echo "rc $?"; }
+
 is "never set: on" "$(setting)" "cross-family"
+is "never set: all of them" "$(all)" '{"review":"cross-family","from":"default","judge":"auto","coderabbit":"off"}'
+is "the page sets the review" "$(put review cross-family-only)" '{"review":"cross-family-only","from":"project","judge":"auto","coderabbit":"off"}
+rc 0'
+is "the page sets the judge" "$(put judge always)" '{"review":"cross-family-only","from":"project","judge":"always","coderabbit":"off"}
+rc 0'
+is "the page lets the merge wait for CodeRabbit" "$(put coderabbit required)" '{"review":"cross-family-only","from":"project","judge":"always","coderabbit":"required"}
+rc 0'
+is "and takes that back" "$(put coderabbit best-effort)" '{"review":"cross-family-only","from":"project","judge":"always","coderabbit":"best-effort"}
+rc 0'
+is "a value nobody knows is not written" "$(put judge maybe; all)" 'rc 2
+{"review":"cross-family-only","from":"project","judge":"always","coderabbit":"best-effort"}'
+git config --local --remove-section himmel
 git config --local himmel.codeReview off
 is "switched off" "$(setting) $(ask claude-opus-5-6)" "off off"
 git config --local --unset himmel.codeReview
@@ -33,6 +48,7 @@ rm scripts/cr/critics.local.json
 echo '{"policy":{"CR_REQUIRE_CROSS_MODEL":true}}' > home/.himmel/config.json
 git config --local himmel.codeReview off
 is "the older duty of a second family is not switched off by the new setting" "$(setting)" "cross-family-only"
+is "and the page learns that the computer decides" "$(all | jq -r .from)" "computer"
 rm home/.himmel/config.json
 git config --local himmel.codeReview cross-family
 printf 'claude\tgpt-1 grok-1 claude-1\ngpt\tclaude-1 gpt-1\ngemini\tclaude-1\ngrok\tgpt-1\n*\tgemini-1\n' > scripts/handover/reader-models.tsv
