@@ -2065,7 +2065,7 @@ function has_lang_fork(s,   i, c, d, buf, dq) {
     dq[0] = 0
     for (i = 1; i <= length(s); i++) {
         c = substr(s, i, 1)
-        if (c == "#" && !dq[d] && (i == 1 || substr(s, i - 1, 1) ~ /[[:space:];&|()]/)) break
+        if (c == "#" && !dq[d] && (i == 1 || substr(s, i - 1, 1) ~ /[[:space:];&|(]/)) break
         if (c == "\\") {
             i++
             c = "Q"
