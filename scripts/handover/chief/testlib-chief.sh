@@ -3,7 +3,6 @@
 # git-env-ok: every git call here runs in a scratch fixture repo under this suite's own temp dir, as test-*.sh suites do
 KP=HIMMEL
 
-unset HIMMEL_BUS_NAME
 unset CHIEF_CONTEXT
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO_REAL="$(cd "$HERE/../../.." && pwd)"
@@ -67,9 +66,6 @@ for _e in "$REPO_REAL"/scripts/* "$REPO_REAL"/docs/*; do
     esac
 done
 C="$fixture_repo/scripts/handover/chief/chief.sh"
-mkdir -p "$fixture_repo/marketplace/plugins/himmel-bus/bin"
-printf '#!/usr/bin/env bash\nexit 0\n' > "$fixture_repo/marketplace/plugins/himmel-bus/bin/bus"
-chmod +x "$fixture_repo/marketplace/plugins/himmel-bus/bin/bus"
 
 root="$tmp/handovers"
 mkdir -p "$root"

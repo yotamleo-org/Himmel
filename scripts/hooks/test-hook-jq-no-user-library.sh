@@ -129,7 +129,6 @@ scripts/hooks/detect-dirty-primary.sh	pending	-	-
 scripts/hooks/detect-token-in-output.sh	pending	-	-
 scripts/hooks/end-session-wiki.sh	pending	-	-
 scripts/hooks/guard-agent-model.sh	pending	-	-
-scripts/hooks/guard-bus-store.sh	pending	-	-
 scripts/hooks/guard-chief-dispatch.sh	pending	-	-
 scripts/hooks/guard-chief-foreground.sh	pending	-	-
 scripts/hooks/guard-chief-kill.sh	pending	-	-

@@ -176,7 +176,7 @@ done
 check "5d launch line forces session persistence" \
     "$(printf '%s\n' "$out5b" | grep -c -- 'CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1')" "1"
 check "5d env prefix precedes the claude binary" \
-    "$(printf '%s\n' "$out5b" | grep -c -E '^(would-)?launch: cd [^;]* && \{ bash [^;]*record-launch.sh [^;]*; (if \[ -f [^;]*chief-bus-exec.sh \]; then bash [^;]*chief-bus-exec.sh [^;]* -- )?env( -u [A-Z_]+)+ CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH=[0-9]+ CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS=[0-9]+ CLAUDE_CODE_SUBAGENT_MODEL=[a-z]+ CLAUDE_CODE_SUBAGENT_EFFORT=[a-z]+( TMPDIR=[^ ]+ CLAUDE_CODE_TMPDIR=[^ ]+)? CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 claude ')" "1"
+    "$(printf '%s\n' "$out5b" | grep -c -E '^(would-)?launch: cd [^;]* && \{ bash [^;]*record-launch.sh [^;]*; env( -u [A-Z_]+)+ CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH=[0-9]+ CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS=[0-9]+ CLAUDE_CODE_SUBAGENT_MODEL=[a-z]+ CLAUDE_CODE_SUBAGENT_EFFORT=[a-z]+( TMPDIR=[^ ]+ CLAUDE_CODE_TMPDIR=[^ ]+)? CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 claude ')" "1"
 
 doc6A="$root/tester/nextrepo/DEMO-nextleg-${today}A-chief.md"
 doc6B="$root/tester/nextrepo/DEMO-nextleg-${today}B-chief.md"
@@ -243,13 +243,8 @@ check "6d next --relay-on-live is still accepted and writes the marker" "$(sed -
 check "6d --relay-on-live is next-only" "$(chief new --bucket reldemo2 --relay-on-live >/dev/null 2>&1; echo $?)" "1"
 check "6d --no-relay-on-live is next-only" "$(chief new --bucket reldemo2 --no-relay-on-live >/dev/null 2>&1; echo $?)" "1"
 rm -f "$doc6dB" "$BRIDGE_ROOT/consoles/DEMO-nextleg-${today}A-chief.md.handover" "$mark6d"
-rc6e=0
-HIMMEL_BUS_NAME="DEMO-nextleg-${today}A-chief" chief next --bucket reldemo >/dev/null || rc6e=$?
-check "6e bus-identified next succeeds" "$rc6e" "0"
-check "6e next from a bus-identified chief writes the relay-on-live marker unasked" "$(sed -n 1p "$mark6d" 2>/dev/null)" "DEMO-nextleg-${today}B-chief"
-rm -f "$doc6dB" "$BRIDGE_ROOT/consoles/DEMO-nextleg-${today}A-chief.md.handover" "$mark6d"
-HIMMEL_BUS_NAME="DEMO-nextleg-${today}A-chief" chief next --bucket reldemo --no-relay-on-live >/dev/null
-check "6e --no-relay-on-live wins over a bus identity" "$([ -f "$mark6d" ] && echo yes || echo no)" "no"
+chief next --bucket reldemo --no-relay-on-live >/dev/null
+check "6e --no-relay-on-live writes no marker""$([ -f "$mark6d" ] && echo yes || echo no)" "no"
 HANDOVER_DIR="$root" bash "$QL" release "$doc6dA" "$token6da" >/dev/null 2>&1
 
 out6ba="$(chief new --bucket outsidesrc)"

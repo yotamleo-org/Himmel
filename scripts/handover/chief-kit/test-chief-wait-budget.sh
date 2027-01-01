@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # test-chief-wait-budget.sh — Exercises chief-wait.sh's WAKE budget-recovered: a usage
 # verdict that flips from SKIPPED-BANK or SKIPPED-FLEET to PROCEED wakes the chief exactly
-# once and runs the fleet nudge once; a BANK-STALE or BANK-UNKNOWN read is neither side.
-# tick.sh, the usage verdict and the nudge are stubbed (CHIEF_WAIT_TICK / CHIEF_WAIT_USAGE /
-# CHIEF_WAIT_NUDGE), so no gh, lock, bank read or bus send happens here. bash 3.2-safe.
+# once; a BANK-STALE or BANK-UNKNOWN read is neither side.
+# tick.sh and the usage verdict are stubbed (CHIEF_WAIT_TICK / CHIEF_WAIT_USAGE),
+# so no gh, lock or bank read happens here. bash 3.2-safe.
 #
 # CHIEF_WAIT overrides the script under test (the RED control).
 #
@@ -29,15 +29,13 @@ mkdir -p "$STUB"
 {
     printf '#!/usr/bin/env bash\ncat "$STUB/tick.line"\n' > "$STUB/tick.sh"
     printf '#!/usr/bin/env bash\ncat "$STUB/bank"\n' > "$STUB/bank.sh"
-    printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "$STUB/nudge.calls"\necho "BUS-NUDGE N1 ok"\necho "NUDGED 1 of 1"\n' > "$STUB/nudge.sh"
     printf '#!/usr/bin/env bash\nexit 2\n' > "$STUB/budget-off.sh"
     printf '#!/usr/bin/env bash\nexit 0\n' > "$STUB/sweep-off.sh"
     printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$1" >> "$STUB/pages"\nexit 0\n' > "$STUB/page.sh"
 }
 chmod +x "$STUB"/*.sh
 export STUB
-export CHIEF_WAIT_TICK="$STUB/tick.sh" CHIEF_WAIT_USAGE="$STUB/bank.sh" CHIEF_WAIT_NUDGE="$STUB/nudge.sh"
-export CHIEF_WAIT_INTERVAL=1 CHIEF_WAIT_POLL_SEC=0.2
+export CHIEF_WAIT_TICK="$STUB/tick.sh" CHIEF_WAIT_USAGE="$STUB/bank.sh"export CHIEF_WAIT_INTERVAL=1 CHIEF_WAIT_POLL_SEC=0.2
 export CHIEF_WAIT_DISPATCH="$STUB/no-dispatch.sh"
 export CHIEF_WAIT_FAIL_WAKE=1000
 export CHIEF_WAIT_PAGE_CMD="$STUB/page.sh" CHIEF_WAIT_PAGE_TIMEOUT=2
@@ -82,7 +80,6 @@ stop_waiter() {
 count() { grep -c -- "$1" "$2" 2>/dev/null || true; }
 quiet() { timeout -k 5 4 bash "$WAIT" "$1" --workers-from "$MANIFEST" > "$2" 2>/dev/null; check "$3: the waiter runs until its timeout" "124" "$?"; }  # gnu-ok: Linux-only kit
 
-: > "$STUB/nudge.calls"
 bank SKIPPED-BANK
 I="$(new_inbox r1)"
 start "$I" "$WORK/r1.out" --workers-from "$MANIFEST"
@@ -94,13 +91,9 @@ check "(r1) the flip to PROCEED ends the wait" "0" "$rc"
 check "(r1) the wake names the old verdict and the new one" "WAKE budget-recovered from=SKIPPED-BANK usage=PROCEED" "$(head -n1 "$WORK/r1.out")"
 check "(r1) exactly one budget-recovered wake in the run" "1" "$(count '^WAKE budget-recovered' "$WORK/r1.out")"
 check "(r1) the flip is one wake, not a second generic usage wake" "1" "$(count '^WAKE ' "$WORK/r1.out")"
-check "(r1) the nudge runs once, on the fleet manifest" "$MANIFEST" "$(cat "$STUB/nudge.calls")"
-check "(r1) the nudge's per-worker lines are printed under the wake" "BUS-NUDGE N1 ok" "$(sed -n 2p "$WORK/r1.out")"
 quiet "$I" "$WORK/r1b.out" "(r1b)"
 check "(r1) a second poll at PROCEED wakes nothing" "" "$(cat "$WORK/r1b.out")"
-check "(r1) the second poll runs no nudge" "1" "$(grep -c . "$STUB/nudge.calls")"
 
-: > "$STUB/nudge.calls"
 bank PROCEED
 I="$(new_inbox r2)"
 quiet "$I" "$WORK/r2.out" "(r2)"
@@ -130,7 +123,6 @@ check "(r4) PROCEED to SKIPPED-BANK wakes no budget-recovered" "0" "$(count '^WA
 check "(r4) the generic usage wake still fires" "WAKE tick changed=usage usage=SKIPPED-BANK" "$(head -n1 "$WORK/r4.out")"
 
 for word in SKIPPED-FLEET BANK-STALE BANK-UNKNOWN; do
-    : > "$STUB/nudge.calls"
     bank "$word"
     I="$(new_inbox "r5-$word")"
     start "$I" "$WORK/r5-$word.out" --workers-from "$MANIFEST"
@@ -142,11 +134,9 @@ for word in SKIPPED-FLEET BANK-STALE BANK-UNKNOWN; do
         check "(r5) $word to PROCEED wakes budget-recovered" "WAKE budget-recovered from=$word usage=PROCEED" "$(head -n1 "$WORK/r5-$word.out")"
     else
         check "(r5) an undecided $word then PROCEED wakes no budget-recovered" "0" "$(count '^WAKE budget-recovered' "$WORK/r5-$word.out")"
-        check "(r5) an undecided $word then PROCEED nudges nobody" "0" "$(grep -c . "$STUB/nudge.calls")"
     fi
 done
 
-: > "$STUB/nudge.calls"
 bank PROCEED
 I="$(new_inbox r7)"
 start "$I" "$WORK/r7a.out" --workers-from "$MANIFEST"
@@ -160,9 +150,7 @@ start "$I" "$WORK/r7b.out" --workers-from "$MANIFEST"
 wait_exit "$WPID"
 [ "$rc" = running ] && stop_waiter "$WPID"
 check "(r7) PROCEED, BANK-UNKNOWN, PROCEED wakes no budget-recovered" "0" "$(cat "$WORK/r7a.out" "$WORK/r7b.out" | grep -c '^WAKE budget-recovered')"
-check "(r7) PROCEED, BANK-UNKNOWN, PROCEED nudges nobody" "0" "$(grep -c . "$STUB/nudge.calls")"
 
-: > "$STUB/nudge.calls"
 bank SKIPPED-BANK
 I="$(new_inbox r8)"
 start "$I" "$WORK/r8a.out" --workers-from "$MANIFEST"
@@ -176,7 +164,6 @@ start "$I" "$WORK/r8b.out" --workers-from "$MANIFEST"
 wait_exit "$WPID"
 [ "$rc" = running ] && stop_waiter "$WPID"
 check "(r8) SKIPPED-BANK, BANK-STALE, PROCEED wakes once from SKIPPED-BANK" "WAKE budget-recovered from=SKIPPED-BANK usage=PROCEED" "$(cat "$WORK/r8a.out" "$WORK/r8b.out" | grep '^WAKE budget-recovered')"
-check "(r8) the nudge runs once" "1" "$(grep -c . "$STUB/nudge.calls")"
 
 bank SKIPPED-BANK
 I="$(new_inbox r6)"
@@ -199,7 +186,6 @@ hb_start() {
     WPID=$!
 }
 
-: > "$STUB/nudge.calls"
 bank PROCEED
 I="$(new_inbox hb1)"
 printf 'SKIPPED-BANK\n' > "$I.wait.usage"

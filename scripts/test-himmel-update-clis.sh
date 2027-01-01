@@ -468,7 +468,7 @@ unset CODEX_BIN
 
 echo "missing @himmel plugins: install line + table row"
 cat > "$TMP/market.json" <<'EOF'
-{"name":"himmel","plugins":[{"name":"alpha","version":"1.0.0"},{"name":"himmel-bus","version":"1.0.0"}]}
+{"name":"himmel","plugins":[{"name":"alpha","version":"1.0.0"},{"name":"beta-tool","version":"1.0.0"}]}
 EOF
 cat > "$TMP/installed.json" <<'EOF'
 {"plugins":{"alpha@himmel":[{"version":"1.0.0"}]}}
@@ -476,12 +476,12 @@ EOF
 RC=0
 OUT="$(cd "$CLONE" && PATH="$STUBS:/usr/bin:/bin" HIMMEL_MARKETPLACE_JSON="$TMP/market.json" \
     HIMMEL_INSTALLED_PLUGINS_JSON="$TMP/installed.json" bash scripts/himmel-update.sh --only plugins 2>&1)" || RC=$?
-if has '^    plugins +skipped .*claude plugin install himmel-bus@himmel'; then
+if has '^    plugins +skipped .*claude plugin install beta-tool@himmel'; then
     assert_pass "missing plugin gets a table row carrying its exact install command"
 else
     assert_fail "missing plugin → table row with install line (rc=$RC): $OUT"
 fi
-printf '{"plugins":{"alpha@himmel":[{"version":"1.0.0"}],"himmel-bus@himmel":[{"version":"1.0.0"}]}}\n' > "$TMP/installed.json"
+printf '{"plugins":{"alpha@himmel":[{"version":"1.0.0"}],"beta-tool@himmel":[{"version":"1.0.0"}]}}\n' > "$TMP/installed.json"
 OUT="$(cd "$CLONE" && PATH="$STUBS:/usr/bin:/bin" HIMMEL_MARKETPLACE_JSON="$TMP/market.json" \
     HIMMEL_INSTALLED_PLUGINS_JSON="$TMP/installed.json" bash scripts/himmel-update.sh --only plugins 2>&1)" || RC=$?
 if has '^    plugins +up-to-date'; then

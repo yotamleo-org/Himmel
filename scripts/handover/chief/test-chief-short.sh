@@ -10,7 +10,7 @@ trap 'rm -rf "$tmp"' EXIT
 
 export HOME="$tmp/home"
 mkdir -p "$HOME"
-unset HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_RELAY HIMMEL_BUS_NAME CHIEF_CONTEXT
+unset HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_RELAY CHIEF_CONTEXT
 export HIMMELCTL_CACHE_DIR="$tmp/himmelctl-cache"
 export HANDOVER_REGISTRY="$tmp/no-registry.json"
 export BRIDGE_ROOT="$tmp/bridge"
@@ -127,21 +127,6 @@ check "4c recover refuses STALE lock that is not STALE-DEAD" "$([ "$rc_rec_stale
 check "4c STALE refusal names not provably dead" "$(printf '%s\n' "$out_rec_stale" | grep -c 'not provably dead')" "1"
 HANDOVER_DIR="$root" bash "$QL" release "$docA" "$tokStart" >/dev/null 2>&1
 
-bus_stub="$tmp/bus-stub"
-prof_stub="$tmp/profiles-stub.mjs"
-cat > "$prof_stub" <<'EOF'
-process.stdout.write('["himmel-bus"]\n');
-EOF
-cat > "$bus_stub" <<'EOF'
-#!/usr/bin/env bash
-[ "$1" = status ] && [ "$2" = "${BUS_STUB_NAME:-}" ] && { echo "${BUS_STUB_STATE:-gone}"; exit 0; }
-exit 1
-EOF
-chmod +x "$bus_stub"
-rc_bus_re=0
-out_bus_re="$(BUS_STUB_NAME="$(basename "$docA" .md)" BUS_STUB_STATE=gone CHIEF_BUS_PROFILES_MJS="$prof_stub" CHIEF_BUS_CLI="$bus_stub" chief start "$docA" --dry-run 2>&1)" || rc_bus_re=$?
-check "4d start refuses a previously bound bus session" "$([ "$rc_bus_re" -ne 0 ] && echo refused || echo allowed)" "refused"
-check "4d start refusal directs operator to chief.sh recover" "$(printf '%s\n' "$out_bus_re" | grep -c 'already bound.*chief.sh recover')" "1"
 
 mkdir -p "${docA}.tok.tmp"
 rc_ro=0
@@ -250,13 +235,8 @@ docP_next_dry="$(printf '%s\n' "$out_rdry" | sed -n 's/^would-doc: //p')"
 check "6 recover --dry-run does not create next page" "$([ ! -e "$docP_next_dry" ] && echo clean)" "clean"
 check "6 recover --dry-run does not create work dir" "$([ ! -e "$tmp/dry-rec-work" ] && echo clean || echo created)" "clean"
 
-rc_rec_live=0
-out_rec_live="$(BUS_STUB_NAME="$(basename "$docP" .md)" BUS_STUB_STATE=live CHIEF_BUS_CLI="$bus_stub" chief recover "$docP" 2>&1)" || rc_rec_live=$?
-check "6b recover refuses when predecessor is still live on the bus even without bus profile opt-in" "$([ "$rc_rec_live" -ne 0 ] && echo refused || echo allowed)" "refused"
-check "6b bus-live refusal names bus session still live" "$(printf '%s\n' "$out_rec_live" | grep -c 'bus session .* is still live')" "1"
-
 rc_rec=0
-out_rec="$(BUS_STUB_NAME="$(basename "$docP" .md)" BUS_STUB_STATE=gone CHIEF_BUS_PROFILES_MJS="$prof_stub" CHIEF_BUS_CLI="$bus_stub" chief recover "$docP" 2>&1)" || rc_rec=$?
+out_rec="$(chief recover "$docP" 2>&1)" || rc_rec=$?
 check "7 recover succeeds without chief-kit" "$rc_rec" "0"
 docP2="$(printf '%s\n' "$out_rec" | sed -n 's/^doc: //p')"
 tokP2="$(token_of "$out_rec")"
@@ -271,7 +251,6 @@ check "7 recover carries epics, decisions, priority" "$(grep -cE '^(epics: APP-1
 check "7 recover carries Current direction" "$(grep -cF 'Keep APP-42 moving and start APP-43 once N1 lands.' "$docP2")" "1"
 check "7 recover preserves outside --project in recovered page" "$(grep -cF "$foreign" "$docP2")" "1"
 check "7 recover carries both fleet manifest workers with lane and added" "$(jq -r '[.workers[] | "\(.label):\(.lane):\(.added)"] | join(",")' "${docP2%.md}.fleet.json")" "N1:claude:2026-12-31T01:00:00Z,N2:codex:2026-12-31T01:05:00Z"
-check "7 recover links bus predecessor on launch line" "$(printf '%s\n' "$out_rec" | grep -c -- "--predecessor $(basename "$docP" .md)")" "1"
 check "7 recover writes predecessor handover relay file" "$(cat "$BRIDGE_ROOT/consoles/$(basename "$docP" .md).md.handover" 2>/dev/null)" "$(basename "$docP2" .md)"
 check "7 recover acquires queue lock on recovered page" "$([ -n "$tokP2" ] && echo yes)" "yes"
 check "7 recover writes no unresolved placeholders" "$(grep -c '{{' "$docP2")" "0"
@@ -292,15 +271,8 @@ check "7b recovered-page duplicate refusal names the held queue lock" "$(printf 
 HANDOVER_DIR="$root" bash "$QL" release "$docP2" "$tokP2" >/dev/null 2>&1
 
 rc_unb=0
-out_unb="$(BUS_STUB_NAME="$(basename "$docP2" .md)" BUS_STUB_STATE=unbound CHIEF_BUS_PROFILES_MJS="$prof_stub" CHIEF_BUS_CLI="$bus_stub" chief start "$docP2" --dry-run 2>&1)" || rc_unb=$?
-check "7b start on unbound successor page succeeds" "$rc_unb" "0"
-check "7b start on unbound successor page preserves --predecessor on bus launch" "$(printf '%s\n' "$out_unb" | grep -c -- "--predecessor $(basename "$docP" .md)")" "1"
-
-docP2_fill="$tmp/OUTSIDEAPP-nextleg-${today}C-chief.md"
-sed '1s/$/ (fill signal 45 %)/' "$docP2" > "$docP2_fill"
-rc_unb_fill=0
-out_unb_fill="$(BUS_STUB_NAME="$(basename "$docP2_fill" .md)" BUS_STUB_STATE=unbound CHIEF_BUS_PROFILES_MJS="$prof_stub" CHIEF_BUS_CLI="$bus_stub" chief start "$docP2_fill" --dry-run 2>&1)" || rc_unb_fill=$?
-check "7b start on older fill-signal successor heading preserves --predecessor" "$rc_unb_fill:$(printf '%s\n' "$out_unb_fill" | grep -c -- "--predecessor $(basename "$docP" .md)")" "0:1"
+chief start "$docP2" --dry-run >/dev/null 2>&1 || rc_unb=$?
+check "7b start on the successor page succeeds" "$rc_unb" "0"
 
 mkdir -p "$(dirname "$docP2")/specs/decisions"
 printf '# Current direction, full text\nRuling 1 verbatim.\n' > "$(dirname "$docP2")/specs/decisions/chief-direction-2026-12-31.md"

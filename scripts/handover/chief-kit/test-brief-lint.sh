@@ -212,7 +212,7 @@ if (a[0] === 'release' && a[1] === 'core-check') {
   const paths = (opt('--paths') || '').split(',').filter(Boolean);
   const abs = paths.find((p) => p.startsWith('/'));
   if (abs) { console.error('release core-check: --paths takes repository-relative paths; ' + abs + ' is absolute'); process.exit(1); }
-  const hit = paths.find((p) => /^(scripts\/handover\/|marketplace\/plugins\/himmel-bus\/)/.test(p));
+  const hit = paths.find((p) => /^(scripts\/handover\/|marketplace\/plugins\/core-sample\/)/.test(p));
   const design = a.includes('--docs-only') && paths.length > 0 && paths.every((p) => p.startsWith('docs/') || p.endsWith('.md'));
   for (const k of a.slice(a.indexOf('--key') + 1)) {
     const t = ticket(k);
@@ -396,12 +396,12 @@ dl_refused() {
     err="$(bash "$LINT" ${4:+"$4"} "$2" 2>&1 >/dev/null)" || rc=$?
     { [ "$rc" -eq 3 ] && grep -Fq 'design leg' <<< "$err" && grep -Fq -- "$3" <<< "$err"; } && ok "$1" || bad "$1 (rc=$rc): $err"
 }
-mk dl_repomd '# '"$KP"'-9419 — marker on a repo .md' "$PA" '> **Contract:** y' "$DL" '> **Writes:** specs/design/'"$KP"'-9419-x.md marketplace/plugins/himmel-bus/SKILL.md' '## Results (newest at the bottom)'
+mk dl_repomd '# '"$KP"'-9419 — marker on a repo .md' "$PA" '> **Contract:** y' "$DL" '> **Writes:** specs/design/'"$KP"'-9419-x.md marketplace/plugins/core-sample/SKILL.md' '## Results (newest at the bottom)'
 mk dl_dotdot '# '"$KP"'-9419 — marker on a specs/ traversal' "$PA" '> **Contract:** y' "$DL" '> **Writes:** specs/../scripts/'"$KP"'-9419-x.md' '## Results (newest at the bottom)'
 mk dl_dot '# '"$KP"'-9419 — marker on a specs/ dot segment' "$PA" '> **Contract:** y' "$DL" '> **Writes:** specs/./'"$KP"'-9419-x.md' '## Results (newest at the bottom)'
 mk dl_empty '# '"$KP"'-9419 — marker on a specs/ empty segment' "$PA" '> **Contract:** y' "$DL" '> **Writes:** specs//'"$KP"'-9419-x.md' '## Results (newest at the bottom)'
 mk dl_absout '# '"$KP"'-9419 — absolute bucket file outside specs/' "$PA" '> **Contract:** y' "$DL" "> **Writes:** $tmp/state/u/r/$KP-9419-x.md" '## Results (newest at the bottom)'
-dl_refused "8q7 the marker beside a repo .md file outside specs/ is refused, naming it" "$tmp/dl_repomd.md" 'marketplace/plugins/himmel-bus/SKILL.md'
+dl_refused "8q7 the marker beside a repo .md file outside specs/ is refused, naming it" "$tmp/dl_repomd.md" 'marketplace/plugins/core-sample/SKILL.md'
 dl_refused "8q8 --core-only: the marker on a specs/ path with a .. segment is refused" "$tmp/dl_dotdot.md" 'specs/../scripts/'"$KP"'-9419-x.md' --core-only
 dl_refused "8q9 --core-only: the marker on a specs/ path with a . segment is refused" "$tmp/dl_dot.md" 'specs/./'"$KP"'-9419-x.md' --core-only
 dl_refused "8q10 the marker on a specs/ path with an empty segment is refused" "$tmp/dl_empty.md" 'specs//'"$KP"'-9419-x.md'

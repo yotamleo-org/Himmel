@@ -11,7 +11,7 @@ tmp="$(himmel_tmp_mkdir chief-next-seed)" || { echo "test-chief-next-seed: himme
 tmp="$(cd "$tmp" && pwd -P)"
 trap 'rm -rf "$tmp"' EXIT
 export HOME="$tmp/home"; mkdir -p "$HOME"
-unset HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_RELAY HIMMEL_BUS_NAME CHIEF_CONTEXT
+unset HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_RELAY CHIEF_CONTEXT
 
 export HIMMELCTL_CACHE_DIR="$tmp/himmelctl-cache"
 export HANDOVER_REGISTRY="$tmp/no-registry-for-this-suite.json"

@@ -147,30 +147,17 @@ STUB
 chmod +x "$tmp/cpjira"
 export STUB_GC="$tmp/gc" CHAIN_PLAN_JIRA_CMD="$tmp/cpjira"
 
-cat > "$tmp/bus" <<'STUB'
-#!/usr/bin/env bash
-[ "${STUB_BUS_FAIL:-0}" = 1 ] && { echo "bus: no such peer" >&2; exit 1; }
-[ "$1" = send ] || exit 2
-[ -z "${STUB_BUS_LAND_FROM:-}" ] || { mkdir -p "$STUB_BUS_LAND_TO" && cp -R "$STUB_BUS_LAND_FROM"/. "$STUB_BUS_LAND_TO"/; } || exit 1
-if [ "${STUB_BUS_TOKFAIL:-0}" = 1 ]; then
-    echo send >> "$STUB_BUS_DIR/sends"
-    case "$3" in "${TMPDIR:-/tmp}"/*) ;; *) exit 2 ;; esac
-    printf 'bus: rejected token %s: %s\n' "$(sed -n 's/^Your token `\(.*\)`\.$/\1/p' "$3")" "$(tr '\n' ' ' < "$3")" >&2; exit 1
-fi
-printf '%s\n' "$2" > "$STUB_BUS_DIR/to"
-cp "$3" "$STUB_BUS_DIR/body"
-echo send >> "$STUB_BUS_DIR/sends"
-echo "sent #7 to $2"
-STUB
 cat > "$tmp/census" <<'STUB'
 #!/usr/bin/env bash
 [ -z "${STUB_CENSUS_LAND_FROM:-}" ] || { mkdir -p "$STUB_CENSUS_LAND_TO" && cp -R "$STUB_CENSUS_LAND_FROM"/. "$STUB_CENSUS_LAND_TO"/; } || exit 1
 [ -z "${STUB_SESSION-x}" ] || printf '4242\t%s\tclaude-sonnet-5-5\t\n' "${STUB_SESSION:-@@KP@@-1-N1-feature-2026-10-31}"
 STUB
 sed -i.kpbak "s/@@KP@@/$KP/g" "$tmp/census"; rm -f "$tmp/census".kpbak  # prim-ok: test fixture placeholder fill
-chmod +x "$tmp/bus" "$tmp/census"
-mkdir -p "$tmp/busdir"
-export AUTO_GO_BUS="$tmp/bus" AUTO_GO_CENSUS="$tmp/census" STUB_BUS_DIR="$tmp/busdir"
+chmod +x "$tmp/census"
+export AUTO_GO_CENSUS="$tmp/census"
+msg_line() { grep '^SENDMESSAGE to=' <<< "$OUT"; }
+msg_to()   { local l; l="$(msg_line)" || { echo none; return; }; l="${l#SENDMESSAGE to=}"; printf '%s\n' "${l%% :: *}"; }
+msg_body() { local l; l="$(msg_line)" || return 0; printf '%s\n' "${l#* :: }"; }
 
 VSCOPE="u/$VBUCKET"
 mkdir -p "$HOME/.config/himmel"
@@ -320,16 +307,16 @@ check    "usage errors write no audit row" "$(audit_rows)" "0"
 
 HIMMEL_CONSOLE_RELAY=1 run --dry-run 77 "$SHA"
 check "relay: exit 3" "$RC" "3"
-OUT=$(HIMMEL_CONSOLE_LEG=1 env -u AUTO_GO_ANCHOR -u AUTO_GO_BUS -u AUTO_GO_CENSUS -u GH_CMD -u JIRA_CMD bash "$SCRIPT" --doc "$CHIEF" --fleet "$FLEET" --worker N1 --dry-run 77 "$SHA" 2>&1); RC=$?
+OUT=$(HIMMEL_CONSOLE_LEG=1 env -u AUTO_GO_ANCHOR -u AUTO_GO_CENSUS -u GH_CMD -u JIRA_CMD bash "$SCRIPT" --doc "$CHIEF" --fleet "$FLEET" --worker N1 --dry-run 77 "$SHA" 2>&1); RC=$?
 check "chief-spawned worker: exit 3" "$RC" "3"
 check "exit 3 writes no audit row" "$(audit_rows)" "0"
 nogo  "exit 3"
-OUT=$(env -u HIMMEL_CONSOLE_LEG -u AUTO_GO_ANCHOR -u AUTO_GO_BUS -u AUTO_GO_CENSUS -u GH_CMD -u JIRA_CMD HIMMEL_CONSOLE_JUDGE_NOVERDICT=1 bash "$SCRIPT" --doc "$CHIEF" --fleet "$FLEET" --worker N1 77 "$SHA" 2>&1); RC=$?
+OUT=$(env -u HIMMEL_CONSOLE_LEG -u AUTO_GO_ANCHOR -u AUTO_GO_CENSUS -u GH_CMD -u JIRA_CMD HIMMEL_CONSOLE_JUDGE_NOVERDICT=1 bash "$SCRIPT" --doc "$CHIEF" --fleet "$FLEET" --worker N1 77 "$SHA" 2>&1); RC=$?
 check    "desk (LEG unset, marker set): exit 3" "$RC" "3"
 contains "desk (LEG unset, marker set): the chief-worker refusal" "$OUT" "chief-spawned worker"
 check    "desk (LEG unset, marker set): no audit row" "$(audit_rows)" "0"
 nogo     "desk (LEG unset, marker set)"
-OUT=$(env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_JUDGE_NOVERDICT -u AUTO_GO_ANCHOR -u AUTO_GO_BUS -u AUTO_GO_CENSUS -u GH_CMD -u JIRA_CMD HIMMEL_CONSOLE_JUDGE=1 bash "$SCRIPT" --doc "$CHIEF" --fleet "$FLEET" --worker N1 77 "$SHA" 2>&1); RC=$?
+OUT=$(env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_JUDGE_NOVERDICT -u AUTO_GO_ANCHOR -u AUTO_GO_CENSUS -u GH_CMD -u JIRA_CMD HIMMEL_CONSOLE_JUDGE=1 bash "$SCRIPT" --doc "$CHIEF" --fleet "$FLEET" --worker N1 77 "$SHA" 2>&1); RC=$?
 check    "judge (LEG and marker unset, JUDGE=1): exit 3" "$RC" "3"
 contains "judge (LEG and marker unset, JUDGE=1): the chief-worker refusal" "$OUT" "chief-spawned worker"
 check    "judge (LEG and marker unset, JUDGE=1): no audit row" "$(audit_rows)" "0"
@@ -361,7 +348,7 @@ for h in go_header_lines go_covering_go go_head_go go_judge_pending_holds go_ear
     check    "11956-A15 no $h: exit 1" "$RC" "1"
     contains "11956-A15 no $h: names the library" "$OUT" "cannot load scripts/lib/go-gate.sh"
     nogo     "11956-A15 no $h"
-    check    "11956-A15 no $h: nothing sent" "$(cat "$tmp/busdir/to" 2>/dev/null || echo none)" "none"
+    check    "11956-A15 no $h: nothing sent" "$(msg_to)" "none"
 done
 
 run --dry-run 77 "$SHA"
@@ -373,7 +360,7 @@ check    "clean: row outcome would-go" "$(last_row | jq -r .outcome)" "would-go"
 check    "clean: checks 1-6 and 8 pass, in order" "$(last_row | jq -r '[.checks[] | select(.result != "pred-at-go") | .n] | join(",")')" "1,2,3,4,5,6,8"
 check    "clean: check 5 (no judge needed) passes" "$(last_row | jq -r '.checks[] | select(.n == 5) | .result')" "pass"
 check    "clean: no --graph is check7=pred-at-go" "$(last_row | jq -r '.checks[] | select(.n == 7) | .result')" "pred-at-go"
-check    "clean: no GO written, so no qid, delta, go_file or bus" "$(last_row | jq -r '[.qid, .delta, .go_file, .bus] | map(tostring) | join(",")')" "null,null,null,null"
+check    "clean: no GO written, so no qid, delta or go_file" "$(last_row | jq -r '[.qid, .delta, .go_file] | map(tostring) | join(",")')" "null,null,null"
 nogo     "clean"
 run --dry-run 77 "$SHA"
 check    "a second run appends a second row" "$(audit_rows)" "2"
@@ -557,44 +544,39 @@ check "auto-go.sh is a trust path" "$(printf 'scripts/handover/chief-kit/auto-go
 fi
 GOF="$HANDOVER_DIR/.locks/go/77.$SHA"
 JLINE='This touches a guard/gate, so the chief runs an opus judge before GO.'
-gofresh() { rm -rf "$HANDOVER_DIR/.locks" "$VDIR" "$HANDOVER_DIR/u/$VBUCKET/judge-pending"; rm -f "$AUDIT" "$tmp/busdir/to" "$tmp/busdir/body"; reset; }
+gofresh() { rm -rf "$HANDOVER_DIR/.locks" "$VDIR" "$HANDOVER_DIR/u/$VBUCKET/judge-pending"; rm -f "$AUDIT"; OUT=''; reset; }
 gofile() { [ -f "${1:-$GOF}" ] && echo yes || echo no; }
-bust()   { cat "$tmp/busdir/to" 2>/dev/null || echo none; }
 q() { last_row | jq -r "$1"; }
 dry_nothing() {
     check "$1: no GO file" "$(gofile)" "no"
-    check "$1: nothing sent on the bus" "$(bust)" "none"
+    check "$1: no message printed" "$(msg_to)" "none"
 }
 if _part a; then
 
 gofresh; run 77 "$SHA"
 check    "A1b ordinary: exit 0" "$RC" "0"
-check    "A1b ordinary: GO-SENT <pr> <head> to <label> bus=<#n> qid=none" "$OUT" "GO-SENT 77 $SHA to N1 bus=#7 qid=none"
+check    "A1b ordinary: GO-WRITTEN <pr> <head> qid=none" "$(grep '^GO-' <<< "$OUT")" "GO-WRITTEN 77 $SHA qid=none"
 check    "A1b ordinary: the GO file exists" "$(gofile)" "yes"
 contains "A1b ordinary: the GO file binds the head" "$(cat "$GOF" 2>/dev/null)" "head=$SHA"
 contains "A1b ordinary: the GO file is signed" "$(cat "$GOF" 2>/dev/null)" "mac="
-duplicate_sends=$(wc -l < "$tmp/busdir/sends")
-first_out="$OUT"; first_rows=$(audit_rows)
-run 77 "$SHA"
-check "duplicate exact-head READY: exit 0 from recorded GO" "$RC" "0"
-check "duplicate exact-head READY: no second bus send" "$(wc -l < "$tmp/busdir/sends")" "$duplicate_sends"
-check "duplicate exact-head READY: replay the same receipt" "$OUT" "$first_out"
-check "duplicate exact-head READY: no second audit entry" "$(audit_rows)" "$first_rows"
 lacks    "A1b ordinary: a plain GO carries no trust-reviewed line" "$(cat "$GOF" 2>/dev/null)" "trust-reviewed="
-check    "A1b ordinary: bus message goes to the worker's live session" "$(bust)" "$KP-1-N1-feature-2026-10-31"
-BODY=$(cat "$tmp/busdir/body" 2>/dev/null)
-contains "A1b ordinary: bus message is GO <pr> <head> - merge with: bash" "$BODY" "GO 77 $SHA - merge with: bash "
-contains "A1b ordinary: bus message names the GO file" "$BODY" "--go $GOF"
-contains "A1b ordinary: bus message quotes the worker's token" "$BODY" "\`CS-N1-tok1\`"
+check    "A1b ordinary: the message names the worker's live session" "$(msg_to)" "$KP-1-N1-feature-2026-10-31"
+BODY=$(msg_body)
+contains "A1b ordinary: the messageis GO <pr> <head> - merge with: bash" "$BODY" "GO 77 $SHA - merge with: bash "
+contains "A1b ordinary: the messagenames the GO file" "$BODY" "--go $GOF"
+contains "A1b ordinary: the messagequotes the worker's token" "$BODY" "\`CS-N1-tok1\`"
 lacks    "A1b ordinary: completes-ticket no leaves the Jira transition off" "$BODY" "--jira-transition"
 check    "A1b ordinary: audit outcome go" "$(q .outcome)" "go"
 check    "A1b ordinary: audit go_file" "$(q .go_file)" "$GOF"
-check    "A1b ordinary: audit bus" "$(q .bus)" "#7"
 check    "A1b ordinary: audit qid and delta are null" "$(q '[.qid, .delta] | map(tostring) | join(",")')" "null,null"
 check    "A1b ordinary: audit checks 1-6 and 8 pass" "$(q '[.checks[] | select(.result != "pred-at-go" and .result != "pass") | .n] | length')" "0"
 check    "A1b ordinary: the signed GO record names auto-go and script" "$(grep -l -x 'model: auto-go' "$VDIR"/go-pr-77/*.md 2>/dev/null | xargs grep -l -x 'effort: script' 2>/dev/null | wc -l | tr -d ' ')" "1"
+run 77 "$SHA"
+check    "duplicate exact-head READY: exit 10" "$RC" "10"
+contains "duplicate exact-head READY: says the GO exists" "$OUT" "GO already exists at "
+check    "duplicate exact-head READY: no second message" "$(msg_to)" "none"
 gofresh; write_fixtures native "" '> **Completes ticket:** yes'; run 77 "$SHA"
-contains "A1b completes-ticket yes adds --jira-transition" "$(cat "$tmp/busdir/body" 2>/dev/null)" "--jira-transition --go $GOF"
+contains "A1b completes-ticket yes adds --jira-transition" "$(msg_body)" "--jira-transition --go $GOF"
 
 gofresh
 export REAL_FLOCK
@@ -620,7 +602,6 @@ else
 fi
 STUB
 chmod +x "$MEET/flock"
-before_sends=$(wc -l < "$tmp/busdir/sends")
 PATH="$MEET:$PATH" bash "$SCRIPT" --doc "$CHIEF" --fleet "$FLEET" --worker N1 77 "$SHA" > "$tmp/first" 2>&1 & first=$!
 PATH="$MEET:$PATH" USER_SLUG=u2 bash "$SCRIPT" --doc "$CHIEF" --fleet "$FLEET" --worker N1 77 "$SHA" > "$tmp/second" 2>&1 & second=$!
 wait "$first"; first_rc=$?
@@ -628,7 +609,7 @@ wait "$second"; second_rc=$?
 check "two scopes: the second caller finds the lock held" "$(cat "$MEET/tried")" "1"
 check "two scopes: one approval and one refusal" "$first_rc,$second_rc" "0,10"
 contains "two scopes: delivery needs reconciliation" "$(cat "$tmp/second")" "ESCALATE auto-go 9 "
-check "two scopes: one send" "$(( $(wc -l < "$tmp/busdir/sends") - before_sends ))" "1"
+check "two scopes: one message" "$(cat "$tmp/first" "$tmp/second" | grep -c '^SENDMESSAGE to=')" "1"
 check "two scopes: the GO file exists" "$(gofile)" "yes"
 
 export READY_STUB_TITLE='fix(x): ['"$KP"'-1] a partial change'
@@ -637,19 +618,19 @@ BODY_CLEAN=$'## Ticket coverage\n- ask: done\n\nRED then GREEN: the new row fail
 BODY_OWED=$'## Ticket coverage\n- ask: done\n\n11061 live proof: owed \xe2\x86\x92 proof by 2026-12-05\n\nRED then GREEN: the new row failed before the change\n'
 BRIEF_YES='> **Completes ticket:** yes'
 fi
-mline() { head -n 1 "$tmp/busdir/body" 2>/dev/null; }
+mline() { msg_body | sed 's/ contract no:.*//'; }
 if _part a; then
 gofresh; write_fixtures native "" "$BRIEF_YES"; READY_STUB_BODY="completes-ticket: no"$'\n'"$BODY_REST" run 77 "$SHA"
 check    "C1 body no over brief yes: exit 0" "$RC" "0"
 lacks    "C1 body no over brief yes: the GO message has no --jira-transition" "$(mline)" "--jira-transition"
-contains "C1 body no over brief yes: the GO message names why" "$(cat "$tmp/busdir/body" 2>/dev/null)" "contract no: contract no from the PR body, brief says yes; merge without --jira-transition"
-contains "C1 body no over brief yes: the GO message names the GO file" "$(cat "$tmp/busdir/body" 2>/dev/null)" "--go $GOF"
+contains "C1 body no over brief yes: the GO message names why" "$(msg_body)" "contract no: contract no from the PR body, brief says yes; merge without --jira-transition"
+contains "C1 body no over brief yes: the GO message names the GO file" "$(msg_body)" "--go $GOF"
 check    "C6 body no over brief yes: check 3 audit reason" "$(q '.checks[] | select(.n == 3) | .reason')" "contract no from the PR body, brief says yes"
 gofresh; write_fixtures native "" "$BRIEF_YES"; READY_STUB_BODY=$'completes-ticket: no\n## Ticket coverage\n- ask: done\n\nRED then GREEN: the new row failed before the change\n' run --dry-run 77 "$SHA"
 check    "C8 body no over brief yes, no Remaining line: exit 0" "$RC" "0"
 check    "C8 body no over brief yes, no Remaining line: ready-go runs under contract no" "$(q '.checks[] | select(.n == 3) | .reason')" "contract no from the PR body, brief says yes"
 gofresh; write_fixtures native "" "$BRIEF_YES"; READY_STUB_BODY="completes-ticket: yes"$'\n'"$BODY_CLEAN" run 77 "$SHA"
-contains "C2 body yes, brief yes, no remainder: the GO message carries --jira-transition" "$(cat "$tmp/busdir/body" 2>/dev/null)" "--jira-transition --go $GOF"
+contains "C2 body yes, brief yes, no remainder: the GO message carries --jira-transition" "$(msg_body)" "--jira-transition --go $GOF"
 check    "C2 body yes, brief yes: no check 3 reason" "$(q '.checks[] | select(.n == 3) | .reason // "none"')" "none"
 gofresh; write_fixtures native "" "$BRIEF_YES"; READY_STUB_BODY=$'completes-ticket: yes\ncompletes-ticket: no\n'"$BODY_CLEAN" run --dry-run 77 "$SHA"
 esc      "A8 body names yes and no, brief yes" 3
@@ -657,19 +638,19 @@ contains "A8 body names yes and no: says so" "$OUT" "the PR body names both comp
 gofresh; write_fixtures native "" "$BRIEF_YES"; READY_STUB_BODY="$BODY_REST" run 77 "$SHA"
 check    "A2 no body line, a Remaining line, brief yes: exit 0" "$RC" "0"
 lacks    "A2 a Remaining line, brief yes: the merge line has no --jira-transition" "$(mline)" "--jira-transition"
-contains "A2 a Remaining line, brief yes: the message says why" "$(cat "$tmp/busdir/body" 2>/dev/null)" "contract no: the PR body leaves a remainder (remaining); merge without --jira-transition"
+contains "A2 a Remaining line, brief yes: the message says why" "$(msg_body)" "contract no: the PR body leaves a remainder (remaining); merge without --jira-transition"
 check    "A2 a Remaining line, brief yes: check 3 audit reason" "$(q '.checks[] | select(.n == 3) | .reason')" "the PR body leaves a remainder (remaining)"
 gofresh; write_fixtures native "" "$BRIEF_YES"; READY_STUB_BODY="$BODY_OWED" run 77 "$SHA"
 check    "A1 the PR 5894 shape (an owed line, no completes-ticket line), brief yes: exit 0" "$RC" "0"
 lacks    "A1 the PR 5894 shape: the merge line has no --jira-transition" "$(mline)" "--jira-transition"
-contains "A1 the PR 5894 shape: the message says why" "$(cat "$tmp/busdir/body" 2>/dev/null)" "contract no: the PR body leaves a remainder (remaining); merge without --jira-transition"
+contains "A1 the PR 5894 shape: the message says why" "$(msg_body)" "contract no: the PR body leaves a remainder (remaining); merge without --jira-transition"
 gofresh; write_fixtures native "" "$BRIEF_YES"; READY_STUB_BODY="$BODY_CLEAN" run 77 "$SHA"
 contains "A3 brief yes, a clean body: the flag stays" "$(mline)" "--jira-transition --go $GOF"
 check    "A3 brief yes, a clean body: no check 3 reason" "$(q '.checks[] | select(.n == 3) | .reason // "none"')" "none"
 gofresh; printf '# worker\n\n## Results\n' > "$WORKER"; READY_STUB_BODY="$BODY_REST" run 77 "$SHA"
 check    "A5 no brief line, no body line, a Remaining line: exit 0" "$RC" "0"
 lacks    "A5 no contract on record: the merge line has no --jira-transition" "$(mline)" "--jira-transition"
-contains "A5 no contract on record: the message says so" "$(cat "$tmp/busdir/body" 2>/dev/null)" "contract no: no contract on record; merge without --jira-transition"
+contains "A5 no contract on record: the message says so" "$(msg_body)" "contract no: no contract on record; merge without --jira-transition"
 check    "A5 no contract on record: check 3 audit reason" "$(q '.checks[] | select(.n == 3) | .reason')" "no contract on record"
 gofresh; printf '# worker\n\n## Results\n' > "$WORKER"; READY_STUB_BODY="$BODY_CLEAN" run --dry-run 77 "$SHA"
 check    "A5 no contract on record, a clean body: exit 0" "$RC" "0"
@@ -687,7 +668,7 @@ esc      "A7 the reader exits 2" 3
 contains "A7 the reader exits 2: says the remainder is unreadable" "$OUT" "remainder unreadable"
 for variant in 'completes-ticket: maybe' '  completes-ticket: no' $'```\ncompletes-ticket: no\n```' $'~~~\ncompletes-ticket: no\n~~~' $'```\nunclosed\ncompletes-ticket: no' $'```\n~~~\ncompletes-ticket: no\n~~~\n```' $'````\n```\ncompletes-ticket: no\n```\n````'; do
     gofresh; write_fixtures native "" "$BRIEF_YES"; READY_STUB_BODY=$'RED then GREEN: the new row failed before the change\n\n'"$variant"$'\n'"$BODY_CLEAN" run 77 "$SHA"
-    contains "C5 ignored body line [$(printf '%s' "$variant" | tr '\n' '|')], brief yes: the brief's yes stands" "$(cat "$tmp/busdir/body" 2>/dev/null)" "--jira-transition --go $GOF"
+    contains "C5 ignored body line [$(printf '%s' "$variant" | tr '\n' '|')], brief yes: the brief's yes stands" "$(msg_body)" "--jira-transition --go $GOF"
 done
 gofresh; printf '# worker\n\n> **Completes ticket:** no\n\n## Results\n%s\n' "$BRIEF_YES" > "$WORKER"; READY_STUB_BODY="$BODY_CLEAN" run 77 "$SHA"
 check    "B1 brief no, a yes under Results, a clean body: exit 0" "$RC" "0"
@@ -698,7 +679,7 @@ lacks    "B2 a brief with a yes and a no line: no merge line with --jira-transit
 gofresh; write_fixtures native "" "$BRIEF_YES"; READY_STUB_BODY="$BODY_CLEAN"$'\n## Remaining\n- the docs follow\n' run 77 "$SHA"
 check    "B3 brief yes, a list under a Remaining heading: exit 0" "$RC" "0"
 lacks    "B3 a list under a Remaining heading: the merge line has no --jira-transition" "$(mline)" "--jira-transition"
-contains "B3 a list under a Remaining heading: the message says why" "$(cat "$tmp/busdir/body" 2>/dev/null)" "contract no: the PR body leaves a remainder (remaining); merge without --jira-transition"
+contains "B3 a list under a Remaining heading: the message says why" "$(msg_body)" "contract no: the PR body leaves a remainder (remaining); merge without --jira-transition"
 gofresh; printf '# worker\n\n%s\n\n## Results\n> **Completes ticket:** no\n' "$BRIEF_YES" > "$WORKER"; READY_STUB_BODY="$BODY_CLEAN" run 77 "$SHA"
 contains "B4 brief yes, a no only under Results: the flag stays" "$(mline)" "--jira-transition --go $GOF"
 gofresh; write_fixtures native ""; READY_STUB_BODY="completes-ticket: yes"$'\n'"$BODY_REST" run --dry-run 77 "$SHA"
@@ -720,7 +701,7 @@ dry_nothing "A1b dry-run"
 gofresh; verdict q1 "**GO** for head \`$SHA\`."
 STUB_FILE=scripts/ci/x.sh run 77 "$SHA"
 check    "A1b trust hit + judge GO: exit 0" "$RC" "0"
-check    "A1b trust hit + judge GO: GO-SENT names the qid" "$OUT" "GO-SENT 77 $SHA to N1 bus=#7 qid=q1"
+check    "A1b trust hit + judge GO: GO-WRITTEN names the qid" "$(grep '^GO-' <<< "$OUT")" "GO-WRITTEN 77 $SHA qid=q1"
 contains "A1b trust hit + judge GO: the GO file is trust-reviewed by the judge's qid" "$(cat "$GOF" 2>/dev/null)" "trust-reviewed=q1"
 check    "A1b trust hit + judge GO: audit qid" "$(q .qid)" "q1"
 check    "A1b trust hit + judge GO: audit delta stays null (a GO at the head itself)" "$(q .delta)" "null"
@@ -904,7 +885,8 @@ fi
 hrun() { STUB_FILE=scripts/ci/x.sh STUB_PR_HEAD=$1 READY_STUB_HEAD=$1 run 77 "$1"; }
 sent() {
     check "$1: exit 0" "$RC" "0"
-    check "$1: GO-SENT" "$OUT" "GO-SENT 77 $2 to N1 bus=#7 qid=$3"
+    check "$1: GO-WRITTEN" "$(grep '^GO-' <<< "$OUT")" "GO-WRITTEN 77 $2 qid=$3"
+    lacks "$1: a message is printed" "$(msg_to)" "none"
 }
 drun() { STUB_FILE=scripts/ci/x.sh STUB_PR_HEAD=$1 READY_STUB_HEAD=$1 run --dry-run 77 "$1"; }
 would() {
@@ -982,35 +964,29 @@ gofresh; mkdir -p "$HANDOVER_DIR"; printf 'x\n' > "$HANDOVER_DIR/.locks"; run 77
 check    "A1b go.sh refuses: exit 10" "$RC" "10"
 contains "A1b go.sh refuses: ESCALATE auto-go 9" "$OUT" "ESCALATE auto-go 9 "
 check    "A1b go.sh refuses: audit names check 9" "$(q '[.checks[] | select(.result == "fail")][0].n')" "9"
-check    "A1b go.sh refuses: nothing sent" "$(bust)" "none"
-gofresh; STUB_BUS_FAIL=1 run 77 "$SHA"
-check    "A1b bus fails: exit 11, the GO stands" "$RC" "11"
-contains "A1b bus fails: GO-WRITTEN names the qid" "$OUT" "GO-WRITTEN 77 $SHA qid=none bus-failed: "
-contains "A1b bus fails: the message for the chief to send" "$OUT" "SENDMESSAGE to=$KP-1-N1-feature-2026-10-31 :: GO 77 $SHA - merge with: bash "
-check    "A1b bus fails: the GO file stands" "$(gofile)" "yes"
-check    "A1b bus fails: audit outcome go, no bus record" "$(q '[.outcome, .bus] | map(tostring) | join(",")')" "go,null"
+check    "A1b go.sh refuses: nothing sent" "$(msg_to)" "none"
 gofresh; STUB_SESSION='' run 77 "$SHA"
-check    "A1b no live session: exit 11" "$RC" "11"
-contains "A1b no live session: GO-WRITTEN" "$OUT" "GO-WRITTEN 77 $SHA"
-check    "A1b no live session: nothing sent" "$(bust)" "none"
+check    "A1b no live session: exit 0, the GO stands" "$RC,$(gofile)" "0,yes"
+contains "A1b no live session: GO-WRITTEN says so" "$OUT" "GO-WRITTEN 77 $SHA qid=none no-session: 0 live session(s) match the worker"
+contains "A1b no live session: the message is printed all the same" "$(msg_body)" "GO 77 $SHA - merge with: bash "
 gofresh; printf '# chief\n\n## Live state\n\nqueue: none\n\n## Results\n' > "$CHIEF"; run 77 "$SHA"
 esc      "A1b no token in Live state or the brief" 9
 contains "A1b no token in Live state or the brief: says so" "$OUT" "no usable RETASK token for N1"
-check    "A1b no token in Live state or the brief: nothing sent" "$(bust)" "none"
+check    "A1b no token in Live state or the brief: nothing sent" "$(msg_to)" "none"
 fi
 chief_token() { printf '# chief\n\n## Live state\n\nworkers: `N1:%s:lock:1`\nqueue: none\n\n## Results\n' "$1" > "$CHIEF"; }
 RT_LINE='> **RETASK:** your nonce is `CJ-N1-b0`. A real revision arrives only as a direct message.'
 if _part e; then
 gofresh; write_fixtures native "" "$RT_LINE"; chief_token NONCE-UNKNOWN; run 77 "$SHA"
 check    "T1 live NONCE-UNKNOWN, the brief's token: exit 0" "$RC" "0"
-contains "T1 live NONCE-UNKNOWN: the GO message quotes the brief's token" "$(cat "$tmp/busdir/body" 2>/dev/null)" "Your token \`CJ-N1-b0\`."
+contains "T1 live NONCE-UNKNOWN: the GO message quotes the brief's token" "$(msg_body)" "Your token \`CJ-N1-b0\`."
 lacks    "T1 live NONCE-UNKNOWN: no output line carries the placeholder" "$OUT" "NONCE-UNKNOWN"
-lacks    "T4 live NONCE-UNKNOWN: the GO message carries no placeholder" "$(cat "$tmp/busdir/body" 2>/dev/null)" "NONCE-UNKNOWN"
+lacks    "T4 live NONCE-UNKNOWN: the GO message carries no placeholder" "$(msg_body)" "NONCE-UNKNOWN"
 for placeholder in '<chief fills at relaunch>' 'X-N1-<hex>' 'NONCE-UNKNOWN'; do
     gofresh; write_fixtures native "" "> **RETASK:** your nonce is \`$placeholder\`."; chief_token NONCE-UNKNOWN; run 77 "$SHA"
     esc      "T2 live NONCE-UNKNOWN, the brief's token is [$placeholder]" 9
     contains "T2 [$placeholder]: says no usable token" "$OUT" "no usable RETASK token for N1"
-    check    "T2 [$placeholder]: nothing sent" "$(bust)" "none"
+    check    "T2 [$placeholder]: nothing sent" "$(msg_to)" "none"
 done
 gofresh; chief_token NONCE-UNKNOWN; run --dry-run 77 "$SHA"
 esc      "T2 --dry-run refuses too when no token is usable" 9
@@ -1068,7 +1044,7 @@ rmdir "$AUDIT"
 AG="$HERE/auto-go.sh"
 check    "A1b auto-go.sh calls the chokepoint seam guard with its registry key" "$(grep -cx 'chokepoint_seam_guard scripts/handover/chief-kit/auto-go.sh || exit 96' "$AG")" "1"
 check    "A1b auto-go.sh hands a relative entry off to the anchor" "$(grep -cE '^\. .*anchor-handoff\.sh' "$AG")" "1"
-check    "A1b the registry names every seam auto-go.sh reads" "$(jq -r '."scripts/handover/chief-kit/auto-go.sh".seam_env_vars // [] | sort | join(",")' "$HERE/../../chokepoints.json")" "AUTO_GO_ANCHOR,AUTO_GO_BUS,AUTO_GO_CENSUS,GH_CMD,JIRA_CMD"
+check    "A1b the registry names every seam auto-go.sh reads" "$(jq -r '."scripts/handover/chief-kit/auto-go.sh".seam_env_vars // [] | sort | join(",")' "$HERE/../../chokepoints.json")" "AUTO_GO_ANCHOR,AUTO_GO_CENSUS,GH_CMD,JIRA_CMD"
 
 reset
 TTREAD=ghp_READTOKEN0123456789
@@ -1255,7 +1231,7 @@ rm -rf "$tmp/late"; mv "$VDIR/qlate" "$tmp/late"
 STUB_LAND_FROM="$tmp/late" STUB_LAND_TO="$VDIR/qlate" run 77 "$SHA"
 esc      "11770 a NO-GO landing after check 5" 5
 contains "11770 a late NO-GO: the refusal names it" "$OUT" "verdict qlate ruled NO-GO"
-check    "11770 a late NO-GO: nothing sent on the bus" "$(bust)" "none"
+check    "11770 a late NO-GO: no message printed" "$(msg_to)" "none"
 gofresh
 
 check "AG1 the wrapper parses" "$(bash -n "$AGT/scripts/handover/chief-kit/go.sh" && echo ok)" "ok"
@@ -1266,17 +1242,13 @@ contains "AG1 go.sh runs with --no-deliver" "$(cat "$tmp/ag-argv.log" 2>/dev/nul
 
 gofresh; write_fixtures native "" "- 10:00 READY 77 $SHA GREEN"
 mkdir -p "$HANDOVER_DIR/u/$VBUCKET"; cp "$CHIEF" "$HANDOVER_DIR/u/$VBUCKET/chief-ag.md"; cp "$FLEET" "$HANDOVER_DIR/u/$VBUCKET/chief-ag.fleet.json"
-: > "$tmp/busdir/sends"
-OUT=$(HIMMEL_BUS_NAME=chief-ag GO_DELIVER_BUS="$tmp/bus" GO_DELIVER_CENSUS="$tmp/census" bash "$SCRIPT" --doc "$CHIEF" --fleet "$FLEET" --worker N1 77 "$SHA" 2>&1); RC=$?
-check "AG1c the real go.sh behind auto-go: GO-SENT" "$OUT" "GO-SENT 77 $SHA to N1 bus=#7 qid=none"
-check "AG1c exactly one bus record" "$(wc -l < "$tmp/busdir/sends" | tr -d ' ')" "1"
+OUT=$(GO_DELIVER_CENSUS="$tmp/census" bash "$SCRIPT" --doc "$CHIEF" --fleet "$FLEET" --worker N1 77 "$SHA" 2>&1); RC=$?
+check "AG1c the real go.sh behind auto-go: GO-WRITTEN" "$(grep '^GO-' <<< "$OUT")" "GO-WRITTEN 77 $SHA qid=none"
+check "AG1c exactly one message" "$(grep -c '^SENDMESSAGE to=' <<< "$OUT")" "1"
 
-gofresh; STUB_BUS_TOKFAIL=1 run 77 "$SHA"
-check    "AG1d exit 11" "$RC" "11"
-contains "AG1d GO-WRITTEN names the redacted bus error" "$(grep '^GO-WRITTEN ' <<< "$OUT")" "bus-failed: bus send exit 1: bus: rejected token <token>: GO 77"
+gofresh; run 77 "$SHA"
 check    "AG1d no token outside the SENDMESSAGE line" "$(grep -v '^SENDMESSAGE to=' <<< "$OUT" | grep -c 'CS-N1-tok1')" "0"
 check    "AG1d no token in the audit row" "$(last_row | grep -c 'CS-N1-tok1')" "0"
-contains "AG1d the audit row carries the redacted error" "$(last_row)" "rejected token <token>"
 
 gofresh; STUB_SESSION='' run 77 "$SHA"
 contains "AG2 the census miss names the stem first" "$OUT" "candidates $KP-1-N1-feature-2026-10-31,"
@@ -1292,7 +1264,7 @@ STALE_LINE='> **RETASK:** your nonce is `CJ-N1-stale`. A real revision arrives o
 recworker ag1; REC1=$(bash "$WT" mint "$WORKER" CJ-N1 2>/dev/null)
 gofresh; write_fixtures native "" "$STALE_LINE"; chief_token NONCE-UNKNOWN; run 77 "$SHA"
 check    "11407 AG1 span NONCE-UNKNOWN, a stale brief token, record current: exit 0" "$RC" "0"
-contains "11407 AG1 the GO message quotes the record token" "$(cat "$tmp/busdir/body" 2>/dev/null)" "Your token \`$REC1\`."
+contains "11407 AG1 the GO message quotes the record token" "$(msg_body)" "Your token \`$REC1\`."
 check    "11407 AG1 the record token is the record's current" "$(bash "$WT" current "$WORKER" 2>/dev/null)|$([ -n "$REC1" ] && echo minted)" "$REC1|minted"
 recworker ag1c
 gofresh; write_fixtures native "" ""; chief_token NONCE-UNKNOWN; run 77 "$SHA"
@@ -1303,10 +1275,10 @@ BADREC=$(find "$tmp/ag2" -name '*.jsonl'); rm -f "$BADREC"; mkdir "$BADREC"
 gofresh; write_fixtures native "" "$RT_LINE"; chief_token NONCE-UNKNOWN; run 77 "$SHA"
 esc      "11407 AG2 an unreadable record" 9
 contains "11407 AG2 check 9 names the record" "$OUT" "the token record for N1 is unreadable"
-check    "11407 AG2 nothing sent" "$(bust)" "none"
+check    "11407 AG2 nothing sent" "$(msg_to)" "none"
 recworker ag3; bash "$WT" mint "$WORKER" CJ-N1 >/dev/null 2>&1; REC3=$(recrows ag3)
 gofresh; write_fixtures native "" "$STALE_LINE"; chief_token NONCE-UNKNOWN
-OUT=$(HIMMEL_CONSOLE_LEG=1 env -u AUTO_GO_ANCHOR -u AUTO_GO_BUS -u AUTO_GO_CENSUS -u GH_CMD -u JIRA_CMD bash "$SCRIPT" --doc "$CHIEF" --fleet "$FLEET" --worker N1 77 "$SHA" 2>&1); RC=$?
+OUT=$(HIMMEL_CONSOLE_LEG=1 env -u AUTO_GO_ANCHOR -u AUTO_GO_CENSUS -u GH_CMD -u JIRA_CMD bash "$SCRIPT" --doc "$CHIEF" --fleet "$FLEET" --worker N1 77 "$SHA" 2>&1); RC=$?
 check    "11407 AG3 HIMMEL_CONSOLE_LEG=1 with a record: exit 3 as today, the record untouched" "$RC $(recrows ag3)|$([ -n "$REC3" ] && echo minted)" "3 $REC3|minted"
 WORKER="$WORKER_KEEP"
 gofresh
@@ -1344,7 +1316,7 @@ for mint5 in other unset legacy; do
         h5="$(ag5_mac himmel-retask-v1 "u/ag5-legacy/$stem5|1")"; held5="CJ-N1-${h5:0:8}"
         # shellcheck disable=SC2016
         printf '# worker\n\n> **Completes ticket:** no\n> **RETASK:** your nonce is `%s`.\n\n## Results\n' "$held5" > "$WORKER"
-        relay5="$(HANDOVER_DIR="$tmp/ag5-unrelated" HIMMEL_BUS_NAME='' RELAY_BATCH_CENSUS="$tmp/census" bash "$HERE/relay-batch.sh" "$CHIEF" --successor AG5-successor --fresh N1 2>&1)"
+        relay5="$(HANDOVER_DIR="$tmp/ag5-unrelated" RELAY_BATCH_CENSUS="$tmp/census" bash "$HERE/relay-batch.sh" "$CHIEF" --successor AG5-successor --fresh N1 2>&1)"
         check "AG5: the relay already recorded its pending rotation" "$(bash "$WT" gen "$WORKER" 2>/dev/null)" "current=1 pending=2:AG5-successor state=ok"
         REC5="$(HANDOVER_DIR="$tmp/ag5-unrelated" bash "$WT" rotate "$WORKER" --to AG5-successor 2>/dev/null)"
         contains "AG5: legacy relay quotes held token" "$relay5" "$held5"
@@ -1354,7 +1326,7 @@ for mint5 in other unset legacy; do
     run 77 "$SHA"
     check "AG5: $mint5 GO succeeds" "$RC" 0
     check "AG5: $mint5 has a nonempty minted token" "$([ -n "$REC5" ] && echo yes)" yes
-    contains "AG5: $mint5 GO quotes the held token across roots" "$(cat "$tmp/busdir/body" 2>/dev/null)" "Your token \`$REC5\`."
+    contains "AG5: $mint5 GO quotes the held token across roots" "$(msg_body)" "Your token \`$REC5\`."
 done
 WORKER="$WORKER_KEEP"
 
@@ -1374,7 +1346,7 @@ if _part f; then
 gofresh; pending qp "$SHA" "$((PNOW - 60))"; run 77 "$SHA"
 esc      "11785-R1 an open marker at the head, no verdict" 5
 contains "11785-R1 the refusal is judge-pending" "$OUT" "ESCALATE auto-go 5 judge-pending: judge qp was dispatched for head ${SHA:0:8}"
-check    "11785-R1 nothing sent on the bus" "$(bust)" "none"
+check    "11785-R1 no message printed" "$(msg_to)" "none"
 fi
 PAT() { date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ; }
 if _part f; then
@@ -1395,7 +1367,7 @@ gofresh; rm -rf "$tmp/land"; pending qp "$SHA" "$((PNOW - 60))" "$tmp/land"
 STUB_LAND_FROM="$tmp/land" STUB_LAND_TO="$PDIR" run 77 "$SHA"
 esc      "11785-R6 a marker landing after check 5" 5
 contains "11785-R6 the second read refuses" "$OUT" "ESCALATE auto-go 5 judge-pending: judge qp was marked for head ${SHA:0:8} after check 5; no GO written"
-check    "11785-R6 nothing sent on the bus" "$(bust)" "none"
+check    "11785-R6 no message printed" "$(msg_to)" "none"
 gofresh; verdict qj "**GO** for head \`$JUDGED\`."; rm -rf "$tmp/land"; pending qp "$NDOC" "$((PNOW - 60))" "$tmp/land"
 STUB_LAND_FROM="$tmp/land" STUB_LAND_TO="$PDIR" STUB_FILE=scripts/ci/x.sh STUB_PR_HEAD=$NDOC READY_STUB_HEAD=$NDOC run 77 "$NDOC"
 contains "11785-R6 a carry: the second read refuses" "$OUT" "was marked for head ${NDOC:0:8} after check 5; no GO written"
@@ -1466,7 +1438,7 @@ STUB_GOLAND_FROM="$tmp/goland" STUB_GOLAND_TO="$PDIR" wrun 77 "$SHA"
 esc      "12288-R1 a marker landing while go.sh writes the GO" 5
 contains "12288-R1 the third read withdraws" "$OUT" "ESCALATE auto-go 5 judge-pending: GO withdrawn, nothing sent: judge qw was marked for head ${SHA:0:8} while the GO was being written"
 check    "12288-R1 no GO file is left" "$(gofile)" "no"
-check    "12288-R1 nothing sent on the bus" "$(bust)" "none"
+check    "12288-R1 no message printed" "$(msg_to)" "none"
 check    "12288-R1 the audit row is an escalate" "$(q '.outcome')" "escalate"
 check    "12288-R1 the audit row names no GO file" "$(q '.go_file // "null"')" "null"
 
@@ -1480,7 +1452,7 @@ STUB_GOLAND_FROM="$tmp/goland" STUB_GOLAND_TO="$PDIR" wrun 77 "$SHA"
 esc      "12288-R3 an unreadable marker at the third read" 5
 contains "12288-R3 the GO is withdrawn" "$OUT" "ESCALATE auto-go 5 cannot read the judge-pending markers (GO withdrawn, nothing sent): "
 check    "12288-R3 no GO file is left" "$(gofile)" "no"
-check    "12288-R3 nothing sent on the bus" "$(bust)" "none"
+check    "12288-R3 no message printed" "$(msg_to)" "none"
 
 gofresh; rm -rf "$tmp/goland"; pending qw "$SHA" "$((PNOW - 60))" "$tmp/goland"
 PATH="$tmp/rmshim:$PATH" STUB_GOLAND_FROM="$tmp/goland" STUB_GOLAND_TO="$PDIR" wrun 77 "$SHA"
@@ -1488,32 +1460,29 @@ check    "12288-R4 a GO file that cannot be deleted: exit 10" "$RC" "10"
 check    "12288-R4 the whole check-9 line, action before cause" "$(grep -c -xF -e "$W4LINE" <<< "$OUT")" "1"
 check    "12288-R4 the audit row is an escalate at 9" "$(last_row | jq -r '[.checks[] | select(.result == "fail")][0].n')" "9"
 check    "12288-R4 the GO file stands" "$(gofile)" "yes"
-check    "12288-R4 nothing sent on the bus" "$(bust)" "none"
+check    "12288-R4 no message printed" "$(msg_to)" "none"
 check    "12288-R4 the audit row names the standing file" "$(q '.go_file')" "$GOF"
 
 run 77 "$SHA"
 check    "12288-R11 after a failed withdraw, an open marker: exit 10" "$RC" "10"
 contains "12288-R11 the first read refuses" "$OUT" "ESCALATE auto-go 5 judge-pending: judge qw was dispatched for head ${SHA:0:8}"
-check    "12288-R11 nothing sent while the marker is open" "$(bust)" "none"
+check    "12288-R11 nothing sent while the marker is open" "$(msg_to)" "none"
 vat qw "**GO** for head \`$SHA\`." "$(PAT "$((PNOW - 30))")"; run 77 "$SHA"
 check    "12288-R11 after the verdict: exit 10" "$RC" "10"
 contains "12288-R11 the reconcile refuses the standing file" "$OUT" "ESCALATE auto-go 9 GO already exists at $GOF"
-check    "12288-R11 nothing sent after the verdict" "$(bust)" "none"
+check    "12288-R11 nothing sent after the verdict" "$(msg_to)" "none"
 
 gofresh; verdict qj "**GO** for head \`$JUDGED\`."; rm -rf "$tmp/goland"; pending qw "$NDOC" "$((PNOW - 60))" "$tmp/goland"
 STUB_CENSUS_LAND_FROM="$tmp/goland" STUB_CENSUS_LAND_TO="$PDIR" STUB_FILE=scripts/ci/x.sh STUB_PR_HEAD=$NDOC READY_STUB_HEAD=$NDOC run 77 "$NDOC"
 esc      "12288-R5 a carried GO is withdrawn too" 5
 contains "12288-R5 the third read refuses" "$OUT" "GO withdrawn, nothing sent: judge qw was marked for head ${NDOC:0:8} while the GO was being written"
 check    "12288-R5 no GO file is left" "$(gofile "$HANDOVER_DIR/.locks/go/77.$NDOC")" "no"
-check    "12288-R5 nothing sent on the bus" "$(bust)" "none"
+check    "12288-R5 no message printed" "$(msg_to)" "none"
 
 gofresh; wrun 77 "$SHA"
 sent     "12288-R6 no marker: the wrapper path still sends" "$SHA" none
 check    "12288-R6 the re-read is logged" "$(q '.checks[] | select(.n == 9) | .reason')" "judge-pending re-read after the GO write: none open"
 
-gofresh; STUB_BUS_TOKFAIL=1 run 77 "$SHA"
-check    "12288-R6b bus failed: exit 11" "$RC" "11"
-contains "12288-R6b the check-9 reason starts with the re-read" "$(q '.checks[] | select(.n == 9) | .reason')" "judge-pending re-read after the GO write: none open; GO written; bus: "
 
 gofresh; rm -rf "$tmp/goland"; pending qw "$SHA" "$((PNOW - 60))" "$tmp/goland"
 STUB_GOLAND_FROM="$tmp/goland" STUB_GOLAND_TO="$PDIR" wrun 77 "$SHA"
@@ -1533,12 +1502,8 @@ STUB_CENSUS_LAND_FROM="$tmp/goland" STUB_CENSUS_LAND_TO="$PDIR" run 77 "$SHA"
 esc      "12288-R9 a marker landing during the session lookup" 5
 contains "12288-R9 the third read withdraws" "$OUT" "ESCALATE auto-go 5 judge-pending: GO withdrawn, nothing sent: judge qw was marked for head ${SHA:0:8}"
 check    "12288-R9 no GO file is left" "$(gofile)" "no"
-check    "12288-R9 nothing sent on the bus" "$(bust)" "none"
+check    "12288-R9 no message printed" "$(msg_to)" "none"
 
-gofresh; rm -rf "$tmp/goland"; pending qw "$SHA" "$((PNOW - 60))" "$tmp/goland"
-STUB_BUS_LAND_FROM="$tmp/goland" STUB_BUS_LAND_TO="$PDIR" run 77 "$SHA"
-sent     "12288-R10 a marker landing during the bus send does not stop the GO (D6 residual)" "$SHA" none
-check    "12288-R10 the marker did land" "$([ -e "$PDIR/77.$SHA.qw" ] && echo yes || echo no)" "yes"
 
 git -C "$ANCHOR" merge-base --is-ancestor "$JUDGED" "$SHA"; check "11956 setup: JUDGED is an ancestor of SHA" "$?" "0"
 git -C "$ANCHOR" merge-base --is-ancestor "$SHA" "$JUDGED"; check "11956 setup: SHA is not an ancestor of JUDGED" "$?" "1"
@@ -1548,7 +1513,7 @@ go56() { vat qg "**GO** for head \`$1\`." "$(PAT "$((PNOW - 60))")"; }
 gofresh; pending qp "$JUDGED" "$((PNOW - 60))"; run 77 "$SHA"
 esc      "11956-A1 a judge still runs on the earlier head" 5
 contains "11956-A1 the refusal names the earlier head" "$OUT" "judge-pending: judge qp was dispatched for head ${JUDGED:0:8}"
-check    "11956-A1 nothing sent on the bus" "$(bust)" "none"
+check    "11956-A1 no message printed" "$(msg_to)" "none"
 gofresh; pending qp "$JUDGED" "$((PNOW - 120))"; go56 "$NDOC"; at56 "$NDOC2"
 sent     "11956-A2 a real GO between the two heads covers the marker" "$NDOC2" none
 gofresh; pending qp "$JUDGED" "$((PNOW - 120))"; go56 "$NDOC"; at56 "$NDOC"
@@ -1570,7 +1535,7 @@ gofresh; rm -rf "$tmp/goland"; pending qp "$JUDGED" "$((PNOW - 60))" "$tmp/golan
 STUB_GOLAND_FROM="$tmp/goland" STUB_GOLAND_TO="$PDIR" wrun 77 "$SHA"
 esc      "11956-A8 the marker lands while go.sh runs" 5
 contains "11956-A8 the GO is withdrawn" "$OUT" "GO withdrawn, nothing sent"
-check    "11956-A8 nothing sent on the bus" "$(bust)" "none"
+check    "11956-A8 no message printed" "$(msg_to)" "none"
 gofresh; pending qp "$JUDGED" "$((PNOW - 120))"; vat qp "**NO-GO** for head \`$JUDGED\`." "$(PAT "$((PNOW - 60))")"; run 77 "$SHA"
 esc      "11956-A9 the judge ruled NO-GO at the earlier head" 5
 contains "11956-A9 the refusal names the NO-GO" "$OUT" "verdict qp ruled NO-GO"
@@ -1580,10 +1545,6 @@ esc      "11956-A10 a stale marker still holds" 5
 contains "11956-A10 the refusal says stale" "$OUT" "stale past 60 min"
 gofresh; vat qn "**NO-GO** for head \`$JUDGED\`." "$(PAT "$((PNOW - 60))")" 78 "pr: 77"; run 77 "$SHA"
 sent     "11956-A11 another PR's NO-GO that quotes this PR does not hold" "$SHA" none
-gofresh; rm -rf "$tmp/goland"; pending qp "$JUDGED" "$((PNOW - 60))" "$tmp/goland"
-STUB_BUS_LAND_FROM="$tmp/goland" STUB_BUS_LAND_TO="$PDIR" run 77 "$SHA"
-sent     "11956-A12 a marker landing during the bus send does not stop the GO" "$SHA" none
-check    "11956-A12 the marker did land" "$([ -e "$PDIR/77.$JUDGED.qp" ] && echo yes || echo no)" "yes"
 gofresh; vat qn "**NO-GO** for head \`$JUDGED\`." "$(PAT "$((PNOW - 60))")"
 mkdir -p "$tmp/badhdr"; rm -f "$tmp/badhdr.asked"
 printf '#!/usr/bin/env bash\n[ "$*" != "-qxF -e pr: 77" ] || { echo asked >> "%s"; exit 2; }\nexec "%s" "$@"\n' "$tmp/badhdr.asked" "$(command -v grep)" > "$tmp/badhdr/grep"; chmod +x "$tmp/badhdr/grep"
@@ -1591,7 +1552,7 @@ PATH="$tmp/badhdr:$PATH" run 77 "$SHA"
 esc      "11956-A14 a failed header match is a read failure" 5
 contains "11956-A14 the refusal names the record" "$OUT" "cannot read the verdict $VDIR/qn/"
 check    "11956-A14 the stub was asked" "$([ -s "$tmp/badhdr.asked" ] && echo yes || echo no)" "yes"
-check    "11956-A14 nothing sent on the bus" "$(bust)" "none"
+check    "11956-A14 no message printed" "$(msg_to)" "none"
 
 A13T="$tmp/a13tree"; mkdir -p "$A13T/scripts/lib" "$A13T/scripts/handover/chief-kit"; ln -s "$REALTREE/marketplace" "$A13T/marketplace"
 for e in "$AGT"/scripts/*; do case "${e##*/}" in lib|handover) ;; *) ln -s "$e" "$A13T/scripts/${e##*/}" ;; esac; done
@@ -1615,7 +1576,7 @@ OUT=$(bash "$A13T/scripts/handover/chief-kit/auto-go.sh" --doc "$CHIEF" --fleet 
 check    "11956-A13 the marker landed between the two reads" "$([ -f "$PDIR/77.$SHA.qp" ] && [ ! -d "$tmp/m56" ] && echo landed || echo waiting)" "landed"
 esc      "11956-A13 a marker at the head itself, after the third check read it" 5
 contains "11956-A13 the GO is withdrawn" "$OUT" "GO withdrawn, nothing sent: judge qp was marked for head ${SHA:0:8}"
-check    "11956-A13 nothing sent on the bus" "$(bust)" "none"
+check    "11956-A13 no message printed" "$(msg_to)" "none"
 
 gofresh; rm -rf "$tmp/m56"; pending qp "$SHA" "$((PNOW - 60))" "$tmp/m56"; vat qg "**GO** for head \`$SHA\`." "$(PAT "$((PNOW - 60))")"
 mkdir -p "$tmp/badsel"; printf '#!/usr/bin/env bash\n[ "$*" != "-m1 ^%s " ] || exit 2\nexec "%s" "$@"\n' "$SHA" "$(command -v grep)" > "$tmp/badsel/grep"; chmod +x "$tmp/badsel/grep"
@@ -1625,7 +1586,7 @@ check    "11956-A13b the marker landed between the two reads" "$([ -f "$PDIR/77.
 esc      "11956-A13b another qid's GO at the head and a failing grep do not hide the marker" 5
 contains "11956-A13b the GO is withdrawn" "$OUT" "GO withdrawn, nothing sent: judge qp was marked for head ${SHA:0:8}"
 check    "11956-A13b no GO file is left" "$([ -e "$GOF" ] && echo yes || echo no)" "no"
-check    "11956-A13b nothing sent on the bus" "$(bust)" "none"
+check    "11956-A13b no message printed" "$(msg_to)" "none"
 fi
 if _part d; then
 

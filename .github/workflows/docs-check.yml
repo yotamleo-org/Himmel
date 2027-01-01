@@ -41,7 +41,7 @@ jobs:
           - { name: test-ui-doc-actions.sh, path: scripts/docs/test-ui-doc-actions.sh, page: 12 pages }
           - { name: test-workflow-page-drift.sh, path: scripts/docs/test-workflow-page-drift.sh, page: 3 pages }
           - { name: test-one-rule-per-gate-docs.sh, path: scripts/handover/test-one-rule-per-gate-docs.sh, page: 4 pages }
-          - { name: test-retask-doc-bus.sh, path: scripts/handover/test-retask-doc-bus.sh, page: docs/glossary.md }
+          - { name: test-retask-doc-bus.sh, path: scripts/handover/test-retask-doc-bus.sh, page: docs/internals/retask-channel.md }
           - { name: test-remote-setup-guide.sh, path: scripts/remote-setup/test-remote-setup-guide.sh, page: docs/setup/remote-setup.md }
           - { name: test-message-classes-doc.sh, path: scripts/telegram/test-message-classes-doc.sh, page: 3 pages }
           - { name: test-documented-commands.sh, path: scripts/testing/test-documented-commands.sh, page: docs/internals/enforcement.md }

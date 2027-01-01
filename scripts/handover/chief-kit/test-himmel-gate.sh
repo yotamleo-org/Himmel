@@ -9,7 +9,7 @@
 #   5. a piped stdout refuses, except a lone --help.
 #   6. a relative entry from a linked worktree runs the anchor's gate, not the
 #      branch's.
-#   7. a dirty file the gate runs or sources refuses (HG1: go.sh's delivery library and the bus).
+#   7. a dirty file the gate runs or sources refuses (HG1: go.sh's delivery library).
 #
 # Platform guard: POSIX bash 3.2+.
 set -uo pipefail
@@ -48,9 +48,8 @@ for f in scripts/cr/pr-check-context.sh scripts/cr/pr-check-env.sh scripts/cr/cr
     cp "$ORIGIN/scripts/cr/orphan-check.sh" "$ORIGIN/$f"
 done
 GO_DEPS="scripts/lib/timeout-bin.sh scripts/handover/chief-kit/go-deliver.sh scripts/handover/chief-kit/close-facts.sh
-    scripts/lib/worker-identity.sh scripts/lanes/lib/claude-sessions.sh scripts/lib/session-name.sh
-    marketplace/plugins/himmel-bus/bin/bus marketplace/plugins/himmel-bus/lib/store.mjs scripts/telegram/bus.ts"
-mkdir -p "$ORIGIN/scripts/lanes/lib" "$ORIGIN/marketplace/plugins/himmel-bus/bin" "$ORIGIN/marketplace/plugins/himmel-bus/lib" "$ORIGIN/scripts/telegram"
+    scripts/lib/worker-identity.sh scripts/lanes/lib/claude-sessions.sh scripts/lib/session-name.sh"
+mkdir -p "$ORIGIN/scripts/lanes/lib"
 # shellcheck disable=SC2086 # GO_DEPS is a space-free path list
 for f in scripts/cr/sibling.sh scripts/guardrails/lib.sh scripts/lib/load-dotenv.sh scripts/lib/go-gate.sh scripts/lib/handover-path.sh $GO_DEPS; do
     echo ': dependency' >"$ORIGIN/$f"

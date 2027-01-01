@@ -3148,15 +3148,14 @@ if [ -n "$_TIMEOUT_BIN" ] && command -v flock >/dev/null 2>&1; then
 else
     pass "T8541f: skipped, needs GNU timeout and flock"
 fi
-H_DOC_G="$(h_doc halted-bus 'LIVE — working')"
+H_DOC_G="$(h_doc halted-relayed 'LIVE — working')"
 printf '%s\n' '- 10:01 SUCCESSION accepted: new-chief replaces old-chief' >> "$H_DOC_G"
-printf '#!/bin/sh\ntouch "%s/bus-called"\n' "$TMPDIR_ROOT" > "$TMPDIR_ROOT/bus-stub"; chmod +x "$TMPDIR_ROOT/bus-stub"
 h_hold "$H_DOC_G" "$H_HOST-pid$H_PID" "$H_HOST" >/dev/null
-HIMMEL_BUS_NAME=fixture-worker APPEND_RESULTS_BUS="$TMPDIR_ROOT/bus-stub" HANDOVER_DIR="$H_ROOT" bash "$LIB" status --sweep --reap-dead >/dev/null 2>&1
-if grepq "$(h_tail "$H_DOC_G")" '^- [0-9:]* HALTED' && [ ! -e "$TMPDIR_ROOT/bus-called" ]; then
-    pass "T8541g: the HALTED append skips bus adopt"
+HANDOVER_DIR="$H_ROOT" bash "$LIB" status --sweep --reap-dead >/dev/null 2>&1
+if grepq "$(h_tail "$H_DOC_G")" '^- [0-9:]* HALTED'; then
+    pass "T8541g: a relayed worker gets its HALTED append"
 else
-    fail "T8541g: tail=$(h_tail "$H_DOC_G") bus-called=$([ -e "$TMPDIR_ROOT/bus-called" ] && echo yes || echo no)"
+    fail "T8541g: tail=$(h_tail "$H_DOC_G")"
 fi
 H_DOC_H="$(h_doc halted-takeover-live 'LIVE — working')"
 H_LK_H="$(h_hold "$H_DOC_H" "$H_HOST-pid$$" "$H_HOST")"

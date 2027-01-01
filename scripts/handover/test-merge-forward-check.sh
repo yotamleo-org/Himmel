@@ -260,7 +260,7 @@ leak-classes	cancelled
 lint	cancelled
 node-suites (bitbucket)	cancelled
 node-suites (ci-orchestrator)	cancelled
-node-suites (himmel-bus, marketplace/plugins/himmel-bus, 24)	cancelled
+node-suites (luna-mcp, marketplace/plugins/luna-mcp, 24)	cancelled
 node-suites (himmel-gh, plugins/himmel-gh)	success
 node-suites (himmel-jira, plugins/himmel-jira)	cancelled
 node-suites (himmel-run)	success

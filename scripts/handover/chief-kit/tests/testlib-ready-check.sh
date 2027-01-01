@@ -242,7 +242,7 @@ case "$args" in
 success|bun-suites (ubuntu-latest)
 success|node-suites (jira)
 success|node-suites (himmel-gh, plugins/himmel-gh)
-success|node-suites (himmel-bus, marketplace/plugins/himmel-bus, 26.13.0)
+success|node-suites (luna-mcp, marketplace/plugins/luna-mcp, 26.13.0)
 success|shell-unit (ubuntu-latest)}" \
             | jq -R -n '{total_count: 0, jobs: [inputs | select(length > 0) | index("|") as $i | {conclusion: .[:$i], name: .[$i + 1:]}]}' \
             | jq -r "${args#*--jq }" ;;

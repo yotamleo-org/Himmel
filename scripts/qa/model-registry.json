@@ -377,18 +377,6 @@
             "blob": "f82fe3581a2d58d0ee8993b98b7baa91654973e3"
           },
           {
-            "path": "marketplace/plugins/himmel-bus/lib/identity.mjs",
-            "blob": "b529c6a823aef7b132b1956fa8eba9c877486cd2"
-          },
-          {
-            "path": "marketplace/plugins/himmel-bus/lib/deliver.mjs",
-            "blob": "e5cb3e8a2f1c078bd0048b3b6c0b4cc55f674b87"
-          },
-          {
-            "path": "marketplace/plugins/himmel-bus/lib/edges.mjs",
-            "blob": "a99e972220aaeeb98024b2e2a138e2ece652435c"
-          },
-          {
             "path": "scripts/handover/chief-kit/inbox-audit.sh",
             "blob": "ccfe4fb647a4e6b37d5280a81b164b554e700fcc"
           }

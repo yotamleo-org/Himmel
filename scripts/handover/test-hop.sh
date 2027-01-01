@@ -9,7 +9,7 @@ HOP="$(cd "$(dirname "$0")" && pwd)/hop.sh"
 [ -x "$HOP" ] || chmod +x "$HOP"
 
 unset HOP_PROFILE HOP_MODEL HIMMEL_SESSION_MODEL ANTHROPIC_MODEL ANTHROPIC_BASE_URL HIMMEL_CONSOLE_DOC HIMMEL_CONSOLE_LEG WORKER_SESSION_LANE
-unset CLAUDE_CODE_SESSION_ID CLAUDE_PID WORKER_SESSION_ID WORKER_SESSION_DOC HEADED_ARM_LAUNCH_RECORD HIMMEL_BUS_NAME CONTEXT_FILL_TRANSCRIPT SESSION_NAME_CMDLINE_FILE
+unset CLAUDE_CODE_SESSION_ID CLAUDE_PID WORKER_SESSION_ID WORKER_SESSION_DOC HEADED_ARM_LAUNCH_RECORD CONTEXT_FILL_TRANSCRIPT SESSION_NAME_CMDLINE_FILE
 unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_CMD GH_CMD
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
@@ -325,10 +325,6 @@ printf 'headed-arm-worker: profile=worker-impl lane=claudex model=gpt-6.1-sol ro
     > "$TMP/cache/launch-logs/reused-bus.log"
 printf '{"type":"assistant","isSidechain":false,"message":{"model":"claude-sonnet-5-5"}}\n' \
     > "$TMP/claude-cfg/projects/proj1/$T25_SID8.jsonl"
-out=$(env HIMMEL_CONSOLE_LEG=1 HIMMEL_BUS_NAME=reused-bus CLAUDE_CODE_SESSION_ID="$T25_SID8" bash "$HOP" --handover-root "$TMP/handovers/$SLUG" --message m --print --dry-run 2>&1)
-rc=$?
-assert_rc "T25m native session transcript beats stale unverified fallback launch log rc=0" 0 "$rc"
-assert_contains "T25m prints native transcript model instead of refusing on stale bus log" "--model claude-sonnet-5-5 " "$out"
 
 T25_SID9="99999999-2222-3333-4444-555555555555"
 printf 'claude\0--model\0claude-opus-4-6[1m]\0' > "$TMP/t25n-cmdline"
@@ -342,10 +338,6 @@ assert_contains "T25n preserves [1m] suffix from chief cmdline" '--model claude-
 T25_SID10="aaaaaaaa-2222-3333-4444-555555555555"
 printf 'headed-arm-worker: profile=worker-impl lane=claudex model=gpt-6.1-sol role=impl session=other-sess-bus session_id=00000000-0000-0000-0000-000000000001 launched=2026-12-29T10:00:00Z\n' \
     > "$TMP/cache/launch-logs/other-sess-bus.log"
-out=$(env HIMMEL_CONSOLE_LEG=1 HIMMEL_BUS_NAME=other-sess-bus CLAUDE_CODE_SESSION_ID="$T25_SID10" ANTHROPIC_MODEL=claude-sonnet-5-5 bash "$HOP" --handover-root "$TMP/handovers/$SLUG" --message m --print --dry-run 2>&1)
-rc=$?
-assert_rc "T25o foreign bus log skipped and falls through to ANTHROPIC_MODEL rc=0" 0 "$rc"
-assert_contains "T25o uses ANTHROPIC_MODEL instead of foreign bus log" "--model claude-sonnet-5-5 " "$out"
 
 printf '# worker\nRETASK token T-x\n' > "$TMP/other-sess-doc.md"
 printf 'headed-arm-worker: profile=worker-impl lane=native model=claude-opus-5-5 role=impl session=other-sess-doc session_id=00000000-0000-0000-0000-000000000002 launched=2026-12-29T10:00:00Z\n' \
@@ -373,15 +365,6 @@ rc=$?
 assert_rc "T25s verified model=default record skips stale unverified launch record rc=0" 0 "$rc"
 assert_contains "T25s falls through to ANTHROPIC_MODEL instead of stale claudex record" "--model claude-sonnet-5-5 " "$out"
 
-printf 'headed-arm-worker: profile=worker-impl lane=native model=default role=impl session=nosid-lr launched=2026-12-30T10:00:00Z\n' \
-    > "$TMP/cache/launch-logs/nosid-lr.log"
-printf 'headed-arm-worker: profile=worker-impl lane=native model=claude-opus-5-5 role=impl session=nosid-bus launched=2026-12-30T10:00:00Z\n' \
-    > "$TMP/cache/launch-logs/nosid-bus.log"
-out=$(env HIMMEL_CONSOLE_LEG=1 HEADED_ARM_LAUNCH_RECORD="$TMP/cache/launch-logs/nosid-lr.log" HIMMEL_BUS_NAME=nosid-bus bash "$HOP" --handover-root "$TMP/handovers/$SLUG" --message m --print --dry-run 2>&1)
-rc=$?
-assert_rc "T25t no-sid default HEADED_ARM_LAUNCH_RECORD falls through to bus log rc=0" 0 "$rc"
-assert_contains "T25t uses bus log model when no-sid launch record says model=default" "--model claude-opus-5-5 " "$out"
-
 out=$(env HIMMEL_CONSOLE_LEG=1 WORKER_SESSION_LANE=claudex HOP_MODEL=claude-sonnet-5-5 bash "$HOP" --handover-root "$TMP/handovers/$SLUG" --message m --print --dry-run 2>&1)
 rc=$?
 assert_rc "T25u HOP_MODEL does not bypass non-native lane rc=2" 2 "$rc"
@@ -407,11 +390,6 @@ out=$(env HIMMEL_CONSOLE_LEG=1 CLAUDE_PID=5153 SESSION_NAME_CMDLINE_FILE="$TMP/t
 rc=$?
 assert_rc "T25x HOP_MODEL does not bypass non-native cmdline model rc=2" 2 "$rc"
 assert_not_contains "T25x non-native cmdline with HOP_MODEL prints no command" "claude --settings" "$out"
-
-out=$(env HIMMEL_CONSOLE_LEG=1 HIMMEL_BUS_NAME=reused-bus HOP_MODEL=claude-sonnet-5-5 bash "$HOP" --handover-root "$TMP/handovers/$SLUG" --message m --print --dry-run 2>&1)
-rc=$?
-assert_rc "T25x HOP_MODEL does not bypass non-native fallback bus log rc=2" 2 "$rc"
-assert_not_contains "T25x non-native fallback log with HOP_MODEL prints no command" "claude --settings" "$out"
 
 out=$(env HIMMEL_CONSOLE_LEG=1 HIMMEL_SESSION_MODEL=gpt-6.1-sol CONTEXT_FILL_TRANSCRIPT="$TMP/claude-cfg/projects/proj1/$T25_SID8.jsonl" HOP_MODEL=claude-sonnet-5-5 bash "$HOP" --handover-root "$TMP/handovers/$SLUG" --message m --print --dry-run 2>&1)
 rc=$?

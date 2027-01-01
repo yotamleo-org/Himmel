@@ -246,7 +246,6 @@ scripts/handover/chief-kit/test-leg-doc-lock.sh	scripts/handover/chief-kit/test-
 scripts/handover/chief-kit/test-leg-event.sh	scripts/handover/chief-kit/test-worker-event.sh	path	fail	W	never
 scripts/handover/chief-kit/test-leg-jira-status.sh	scripts/handover/chief-kit/test-worker-jira-status.sh	path	fail	W	never
 scripts/handover/chief-kit/test-leg-pretrust.sh	scripts/handover/chief-kit/test-worker-pretrust.sh	path	fail	W	never
-scripts/handover/chief/console-bus-exec.sh	scripts/handover/chief/chief-bus-exec.sh	path	fail	W	never
 scripts/handover/chief/console.sh	scripts/handover/chief/chief.sh	path	fail	W	never
 scripts/handover/chief/test-console-handoff-roundtrip.sh	scripts/handover/chief/test-chief-handoff-roundtrip.sh	path	fail	W	never
 scripts/handover/chief/test-console.sh	scripts/handover/chief/test-chief.sh	path	fail	W	never

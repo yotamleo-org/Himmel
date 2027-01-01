@@ -418,13 +418,12 @@ for job in lanes-and-trust-suites observability-and-himmelctl-suites; do
 done
 for s in 'mkdir -p "$RUNNER_TEMP/js-suite-report"' 'scripts/ci/js-suite-manifest.mjs'; do
   st=$(step_of node-suites "$s")
-  if grep -qF "matrix.pkg != 'himmel-bus'" <<< "$st" && grep -qF "$nodecond" <<< "$st"; then
-    ok "W1 node-suites: the step holding '$s' carries the himmel-bus and run_node_suites conditions"
-  else bad "W1 node-suites: the step holding '$s' lacks matrix.pkg != 'himmel-bus' or the run_node_suites condition"; fi
+  if grep -qF "$nodecond" <<< "$st"; then ok "W1 node-suites: the step holding '$s' carries the run_node_suites condition"
+  else bad "W1 node-suites: the step holding '$s' lacks the run_node_suites condition"; fi
 done
 tstep=$(step_of node-suites 'outputFile.json=')
-if grep -qF "matrix.pkg != 'himmel-bus'" <<< "$tstep" && grep -qF 'npm test -- ' <<< "$tstep"; then ok "W1 node-suites: the reporting npm test step excludes himmel-bus"
-else bad "W1 node-suites: no npm test step with --outputFile.json= gated on matrix.pkg != 'himmel-bus'"; fi
+if grep -qF 'npm test -- ' <<< "$tstep"; then ok "W1 node-suites: an npm test step writes the report"
+else bad "W1 node-suites: no npm test step with --outputFile.json="; fi
 shard=$(job_block shell-unit-shard)
 if grep -qF 'echo "HIMMEL_REQUIRE_BUN_TEST=1" >> "$GITHUB_ENV"' <<< "$shard"; then ok "W1 shell-unit-shard: exports HIMMEL_REQUIRE_BUN_TEST=1 through GITHUB_ENV"
 else bad "W1 shell-unit-shard: does not export HIMMEL_REQUIRE_BUN_TEST=1 through GITHUB_ENV"; fi
@@ -630,12 +629,6 @@ else bad "W4 Bun split coverage or manifest execution failed"; fi
 m12_if() { sed -n 's/^[[:space:]]*\(- \)\{0,1\}if:[[:space:]]*//p' <<< "$1" | head -n 1; }
 m12_lines() { job_block node-suites | grep -F -- "$1" | grep -F -- "$2"; }
 m12_gate() { printf "\${{ matrix.pkg == '%s' && !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}" "$1"; }
-m12_step_exact() {
-  job_block node-suites | awk -v want="$1" '
-    /^      - / { if (hit) exit; buf = "" }
-    { buf = buf $0 "\n"; t = $0; sub(/^[[:space:]]+/, "", t); sub(/^- /, "", t); if (t == want) hit = 1 }
-    END { if (hit) printf "%s", buf }'
-}
 lm_pkg="$ROOT/marketplace/plugins/luna-mcp/package.json"
 lm_test=$(node -p "require('$lm_pkg').scripts.test" 2>/dev/null) || lm_test=""
 if [ "$lm_test" = 'node --test dist/tests/*.test.js && bash tests/test-luna-mcp.sh' ]; then ok "M12a: the luna-mcp test script is the one the job mirrors"
@@ -669,16 +662,6 @@ want_up="\${{ !cancelled() && $nodecond }}"
 if [ "$(m12_if "$ustep")" = "$want_up" ] && grep -qxF '          path: js-suite-manifest/' <<< "$ustep"; then
   ok "M12i: the manifest upload step runs for every package of the matrix"
 else bad "M12i: the manifest upload step has if [$(m12_if "$ustep")] or lost its path: [$ustep]"; fi
-bus_run='run: bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label node-suites/${{ matrix.pkg }} -- npm test'
-bus_lines=$(job_block node-suites | sed 's/^[[:space:]]*//' | grep -cxF "$bus_run")
-bus_if=$(m12_if "$(m12_step_exact "$bus_run")")
-if [ "$bus_lines" = 1 ] && [ "$bus_if" = "$(m12_gate himmel-bus)" ]; then ok "M12h: himmel-bus keeps its own bare npm test step, gated on himmel-bus alone"
-else bad "M12h: himmel-bus npm test step: $bus_lines line(s), if [$bus_if]"; fi
-hb=$(step_of node-suites 'manifest-js-node-suites-himmel-bus.txt')
-if grep -qF -- '--report node "$RUNNER_TEMP/node-himmel-bus.jsonl" marketplace/plugins/himmel-bus' <<< "$hb" \
-   && [ "$(m12_if "$hb")" = "\${{ !cancelled() && matrix.pkg == 'himmel-bus' && $nodecond }}" ]; then
-  ok "M12j: himmel-bus keeps the list of what its test step reported"
-else bad "M12j: no manifest step reads the himmel-bus report: [$hb]"; fi
 for row in "node-suites|readiness-adapter|!cancelled() && matrix.pkg == 'jira' && $nodecond" \
     'lanes-and-trust-suites|trust|!cancelled()' 'lanes-and-trust-suites|where-are-we|!cancelled()' \
     'lanes-and-trust-suites|lessons|!cancelled()' 'observability-and-himmelctl-suites|himmelctl|!cancelled()'; do
@@ -687,9 +670,6 @@ for row in "node-suites|readiness-adapter|!cancelled() && matrix.pkg == 'jira' &
   if [ "$got" = "\${{ $cond }}" ]; then ok "M14: the $label step runs after a red step before it"
   else bad "M14: a red step before $label cuts its list: if [$got]"; fi
 done
-want_opts='NODE_OPTIONS: --test-reporter=${{ github.workspace }}/scripts/ci/node-suite-reporter.mjs --test-reporter-destination=${{ runner.temp }}/node-himmel-bus.jsonl --test-reporter=spec --test-reporter-destination=stdout'
-if [ "$(m12_step_exact "$bus_run" | sed 's/^[[:space:]]*//' | grep -cxF -- "$want_opts")" = 1 ]; then ok "W5: the himmel-bus test step runs with the node suite reporter"
-else bad "W5: the himmel-bus test step lacks the node suite reporter"; fi
 direct=$(grep -E '^[^#]* node --test( |$)' "$CI_YML")
 if [ -n "$direct" ] && ! grep -vq -- '--test-reporter=[^ ]*scripts/ci/node-suite-reporter\.mjs' <<< "$direct"; then ok "W5: every node --test line of ci.yml runs with the node suite reporter"
 else bad "W5: a node --test line of ci.yml runs without the node suite reporter"; fi

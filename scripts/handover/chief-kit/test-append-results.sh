@@ -30,11 +30,6 @@ fails=0
 mkdir -p "$tmp/vault/.git"
 cp "$HERE/../../../templates/luna-second-brain/.gitleaks.toml" "$tmp/vault/.gitleaks.toml"
 export TICK_VAULT_DIR="$tmp/vault"
-# shellcheck disable=SC2016  # $* and $2 expand in the stub, not here
-printf '#!/bin/sh\necho "$*" >> "%s/bus.log"\necho "adopted: legx chief old -> $2"\n' "$tmp" > "$tmp/bus"
-chmod +x "$tmp/bus"
-export APPEND_RESULTS_BUS="$tmp/bus"
-export HIMMEL_BUS_NAME=legx
 check()    { [ "$2" = "$3" ] && echo "ok - $1" || { echo "FAIL - $1: [$2]!=[$3]"; fails=$((fails+1)); }; }
 contains() { case "$2" in *"$3"*) echo "ok - $1" ;; *) echo "FAIL - $1: output does not contain [$3]"; fails=$((fails+1)) ;; esac; }
 
@@ -206,105 +201,11 @@ cmp -s "$d10b" "$tmp/d10b.before" && echo "ok - 10: refused doc unchanged withou
 
 d11="$tmp/$KP-9-N2-fixture-2026-10-21.md"
 printf '# worker\n\nYour RETASK token is X-2.\n\n## Results (newest at the bottom)\n\n- 10:00 LIVE up\n' > "$d11"
-: > "$tmp/bus.log"
 rc=0; bash "$SCRIPT" "$d11" "SUCCESSION accepted: CON-B-chief replaces CON-A-chief" >/dev/null 2>&1 || rc=$?
 check "11: the acknowledgement appends rc 0" "$rc" 0
-check "11: the bus adopts the new chief" "$(cat "$tmp/bus.log")" "adopt CON-B-chief"
-check "11: the adopt result is a bullet, its arrow never a '>'" "$(grep -c '^- [0-9:]* bus-adopt: adopted: legx chief old → CON-B-chief$' "$d11")" 1
-check "11: the SUCCESSION bullet stays the newest line" "$(tail -n 1 "$d11" | sed 's/^- [0-9:]* //')" "SUCCESSION accepted: CON-B-chief replaces CON-A-chief"
-printf '#!/bin/sh\necho "bus: CON-C-chief does not succeed CON-B-chief" >&2\nexit 1\n' > "$tmp/bus"
-rc=0; bash "$SCRIPT" "$d11" "SUCCESSION accepted: CON-C-chief replaces CON-B-chief" >/dev/null 2>&1 || rc=$?
-check "11: a refused adopt still appends rc 0" "$rc" 0
-check "11: a refused adopt is recorded with its reason" "$(grep -c '^- [0-9:]* bus-adopt: refused (bus: CON-C-chief does not succeed CON-B-chief)$' "$d11")" 1
-check "11: after a refusal the SUCCESSION bullet stays the newest line" "$(tail -n 1 "$d11" | sed 's/^- [0-9:]* //')" "SUCCESSION accepted: CON-C-chief replaces CON-B-chief"
-printf '#!/bin/sh\necho "$*" >> "%s/bus.log"\n' "$tmp" > "$tmp/bus"
-: > "$tmp/bus.log"
-bash "$SCRIPT" "$d11" "SUCCESSION accepted: CON-D-chief replaces CON-C-chief and more" >/dev/null 2>&1
-bash "$SCRIPT" "$d8" "SUCCESSION accepted: CON-D-chief replaces CON-C-chief" >/dev/null 2>&1
-check "11: no adopt for trailing text or a chief doc" "$(cat "$tmp/bus.log")" ""
-HIMMEL_BUS_NAME='' bash "$SCRIPT" "$d11" "SUCCESSION accepted: CON-E-chief replaces CON-D-chief" >/dev/null 2>&1
-check "11: a worker with no bus identity runs no adopt" "$(cat "$tmp/bus.log")" ""
-check "11: a worker with no bus identity gets no bus-adopt bullet" "$(tail -n 2 "$d11" | grep -c 'bus-adopt:')" 0
-printf '#!/bin/sh\nexec sleep 30\n' > "$tmp/bus"
-rc=0; APPEND_RESULTS_BUS_TIMEOUT=1 bash "$SCRIPT" "$d11" "SUCCESSION accepted: CON-F-chief replaces CON-E-chief" >/dev/null 2>&1 || rc=$?
-check "11: a stalled adopt still appends rc 0" "$rc" 0
-check "11: a stalled adopt is recorded as timed out" "$(grep -c '^- [0-9:]* bus-adopt: refused (timed out after 1s)$' "$d11")" 1
-# shellcheck disable=SC2016
-printf '#!/bin/sh\necho "$*" >> "%s/bus.log"\necho "adopted: legx chief $2 -> $2"\n' "$tmp" > "$tmp/bus"
-: > "$tmp/bus.log"
-before11="$(grep -c 'bus-adopt:' "$d11")"
-bash "$SCRIPT" "$d11" "SUCCESSION accepted: CON-F-chief replaces CON-E-chief" >/dev/null 2>&1
-check "11: a repeated acknowledgement still runs the adopt" "$(cat "$tmp/bus.log")" "adopt CON-F-chief"
-check "11: an unchanged chief writes no bus-adopt bullet" "$(grep -c 'bus-adopt:' "$d11")" "$before11"
-
-d12="$tmp/$KP-9-N3-fixture-2026-10-21.md"
-printf '# worker\n\nYour RETASK token is X-3.\n\n## Results (newest at the bottom)\n\n- 10:00 LIVE up\n- 10:05 SUCCESSION accepted: CON-B-chief replaces CON-A-chief\n- 10:09 SUCCESSION accepted: CON-C-chief replaces CON-B-chief\n' > "$d12"
-# shellcheck disable=SC2016  # $* and $2 expand in the stub, not here
-printf '#!/bin/sh\necho "$*" >> "%s/bus.log"\necho "adopted: legx chief CON-A-chief -> $2"\n' "$tmp" > "$tmp/bus"
-: > "$tmp/bus.log"
-rc=0; bash "$SCRIPT" "$d12" "LIVE working" >/dev/null 2>&1 || rc=$?
-check "12: the marker bullet appends rc 0" "$rc" 0
-check "12: the bus adopts the newest accepted successor" "$(cat "$tmp/bus.log")" "adopt CON-C-chief"
-check "12: a changed chief is recorded as a bus-adopt bullet" "$(grep -c '^- [0-9:]* bus-adopt: adopted: legx chief CON-A-chief → CON-C-chief$' "$d12")" 1
-check "12: the marker bullet stays the newest line" "$(tail -n 1 "$d12" | sed 's/^- [0-9:]* //')" "LIVE working"
-# shellcheck disable=SC2016
-printf '#!/bin/sh\necho "$*" >> "%s/bus.log"\necho "adopted: legx chief $2 -> $2"\n' "$tmp" > "$tmp/bus"
-: > "$tmp/bus.log"
-bash "$SCRIPT" "$d12" "READY 1 abc GREEN" >/dev/null 2>&1
-check "12: an already-adopted worker still runs the idempotent adopt" "$(cat "$tmp/bus.log")" "adopt CON-C-chief"
-check "12: no change writes no bus-adopt bullet" "$(grep -c 'bus-adopt:' "$d12")" 1
-# shellcheck disable=SC2016
-printf '#!/bin/sh\necho "$*" >> "%s/bus.log"\necho "bus: chief CON-B-chief on the chain to CON-C-chief is still live" >&2\nexit 1\n' "$tmp" > "$tmp/bus"
-: > "$tmp/bus.log"
-rc=0; bash "$SCRIPT" "$d12" "BLOCKED waiting" >/dev/null 2>&1 || rc=$?
-check "12: a refused re-adopt was attempted" "$(cat "$tmp/bus.log")" "adopt CON-C-chief"
-check "12: a refused re-adopt still appends rc 0" "$rc" 0
-check "12: a refused re-adopt writes no bullet" "$(grep -c 'bus-adopt:' "$d12")" 1
-# shellcheck disable=SC2016
-printf '#!/bin/sh\necho "$*" >> "%s/bus.log"\n' "$tmp" > "$tmp/bus"
-: > "$tmp/bus.log"
-bash "$SCRIPT" "$d12" "CONSULT design :: q :: read: x" >/dev/null 2>&1
-check "12: a non-marker bullet runs no adopt" "$(cat "$tmp/bus.log")" ""
-d12b="$tmp/$KP-9-N4-fixture-2026-10-21.md"
-printf '# worker\n\nYour RETASK token is X-4.\n\n## Results (newest at the bottom)\n\n- 10:00 LIVE up\n' > "$d12b"
-bash "$SCRIPT" "$d12b" "LIVE no succession yet" >/dev/null 2>&1
-check "12: a doc with no accepted succession runs no adopt" "$(cat "$tmp/bus.log")" ""
-HIMMEL_BUS_NAME='' bash "$SCRIPT" "$d12" "LIVE unbound" >/dev/null 2>&1
-check "12: a worker with no bus identity runs no re-adopt" "$(cat "$tmp/bus.log")" ""
-
-anc13="$tmp/anchor13"
-mkdir -p "$anc13/scripts/handover/chief-kit" "$anc13/scripts/lib" "$anc13/marketplace/plugins/himmel-bus/bin"
-for f13 in append-results.sh bucket-gitleaks.sh worker-doc-lock.sh; do cp "$HERE/$f13" "$anc13/scripts/handover/chief-kit/$f13"; done
-cp "$HERE/../../lib/git-clean.sh" "$HERE/../../lib/jira-cli-path.sh" "$HERE/../../lib/flock.sh" "$HERE/../../lib/prim.sh" "$anc13/scripts/lib/" || { echo "FAIL: fixture setup (cp)" >&2; exit 1; }
-cp -r "$HERE/../../lib/flock-fallback" "$anc13/scripts/lib/" || { echo "FAIL: fixture setup (cp)" >&2; exit 1; }
-# shellcheck disable=SC2016  # $2 expands in the stub, not here
-printf '#!/bin/sh\necho "adopted: legx chief CON-A-chief -> $2"\n' > "$anc13/marketplace/plugins/himmel-bus/bin/bus"
-chmod +x "$anc13/marketplace/plugins/himmel-bus/bin/bus"
-git13() { git -C "$anc13" -c user.name=t -c user.email=t@t -c commit.gpgsign=false -c core.hooksPath=/dev/null "$@"; }
-git13 init -q
-git13 add -A
-git13 commit -q -m fixture
-wt13="$tmp/wt13"
-git13 worktree add -q "$wt13" -b leg13
-# shellcheck disable=SC2016
-printf '#!/bin/sh\necho "bus: old chief CON-A-chief is not gone and sent no relay naming $2" >&2\nexit 1\n' > "$wt13/marketplace/plugins/himmel-bus/bin/bus"
-d13="$tmp/$KP-9-N5-fixture-2026-10-21.md"
-printf '# worker\n\nYour RETASK token is X-5.\n\n## Results (newest at the bottom)\n\n- 10:00 LIVE up\n' > "$d13"
-rc=0; env -u APPEND_RESULTS_BUS bash "$wt13/scripts/handover/chief-kit/append-results.sh" "$d13" "SUCCESSION accepted: CON-B-chief replaces CON-A-chief" >/dev/null 2>&1 || rc=$?
-check "13: the acknowledgement appends rc 0" "$rc" 0
-check "13: a stale worktree bus adopts through the anchor's" "$(grep -c '^- [0-9:]* bus-adopt: adopted: legx chief CON-A-chief → CON-B-chief \[via anchor\]$' "$d13")" 1
-rm -f "$anc13/marketplace/plugins/himmel-bus/bin/bus"
-d13b="$tmp/$KP-9-N6-fixture-2026-10-21.md"
-printf '# worker\n\nYour RETASK token is X-6.\n\n## Results (newest at the bottom)\n\n- 10:00 LIVE up\n' > "$d13b"
-rc=0; env -u APPEND_RESULTS_BUS bash "$wt13/scripts/handover/chief-kit/append-results.sh" "$d13b" "SUCCESSION accepted: CON-B-chief replaces CON-A-chief" >/dev/null 2>&1 || rc=$?
-check "13: no anchor bus still appends rc 0" "$rc" 0
-check "13: no anchor bus falls back to the worktree copy and says so" "$(grep -c '^- [0-9:]* bus-adopt: refused (bus: old chief CON-A-chief is not gone and sent no relay naming CON-B-chief) \[via worktree\]$' "$d13b")" 1
-d13c="$tmp/$KP-9-N7-fixture-2026-10-21.md"
-printf '# worker\n\nYour RETASK token is X-7.\n\n## Results (newest at the bottom)\n\n- 10:00 LIVE up\n' > "$d13c"
-# shellcheck disable=SC2016
-printf '#!/bin/sh\necho "adopted: legx chief old -> $2"\n' > "$tmp/bus"
-rc=0; bash "$wt13/scripts/handover/chief-kit/append-results.sh" "$d13c" "SUCCESSION accepted: CON-B-chief replaces CON-A-chief" >/dev/null 2>&1 || rc=$?
-check "13: an explicit APPEND_RESULTS_BUS still wins and is not labelled" "$(grep -c '^- [0-9:]* bus-adopt: adopted: legx chief old → CON-B-chief$' "$d13c")" 1
+check "11: the SUCCESSION bullet is the newest line" "$(tail -n 1 "$d11" | sed 's/^- [0-9:]* //')" "SUCCESSION accepted: CON-B-chief replaces CON-A-chief"
+bash "$SCRIPT" "$d11" "LIVE working" >/dev/null 2>&1
+check "11: an acknowledgement and a later marker add one bullet each" "$(grep -c '^- ' "$d11")" 3
 
 d14="$tmp/$KP-9-N14-fixture-2026-11-08-RESUME.md"
 printf '# worker\n\nYour RETASK token is X-14.\n\n## Results (newest at the bottom)\n\n- 10:00 LIVE up\n\n## State at hand-off\n\n- committed\n\n## Remaining steps\n\n- ship\n\n## Traps learned\n\n- a trap\n' > "$d14"

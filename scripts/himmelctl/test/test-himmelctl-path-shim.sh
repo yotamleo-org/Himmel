@@ -185,9 +185,8 @@ echo "ok: caseF successful install self-applies the same launcher"
 
 mode_f2() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
 [ "$(mode_f2 "$work/caseF-state/himmel")" = 700 ] || fail "caseF2: himmel state dir is not 0700"
-[ "$(mode_f2 "$work/caseF-state/himmel/bus")" = 700 ] || fail "caseF2: himmel/bus is not 0700"
 [ ! -e "$homeF/.local/state" ] || fail "caseF2: install wrote the fake HOME's .local/state"
-echo "ok: caseF2 install creates the himmel XDG state home and bus at 0700"
+echo "ok: caseF2 install creates the himmel XDG state home at 0700"
 
 set +e
 

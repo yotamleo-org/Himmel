@@ -436,8 +436,8 @@ test('CLI: --held file shows the overlap in the reason, and --classify-only writ
 });
 
 const STATE_SPEC = 'Spec, threat model, token budget and plan: state repo handovers/yotamleo/himmel/specs/ACME-4818/.';
-const T4827 = { key: 'ACME-4827', type: 'Task', status: 'To Do', title: 'himmel-bus T4: MCP server', description: `Add the server in scripts/bus/server.mjs.\n${STATE_SPEC}` };
-const T4836 = { key: 'ACME-4836', type: 'Task', status: 'To Do', title: 'himmel-bus T13: docs', description: `Document it in docs/internals/bus.md.\n${STATE_SPEC}` };
+const T4827 = { key: 'ACME-4827', type: 'Task', status: 'To Do', title: 'message store T4: MCP server', description: `Add the server in scripts/bus/server.mjs.\n${STATE_SPEC}` };
+const T4836 = { key: 'ACME-4836', type: 'Task', status: 'To Do', title: 'message store T13: docs', description: `Document it in docs/internals/bus.md.\n${STATE_SPEC}` };
 
 test('LOCAL-NATIVE: a ticket that cites the state-repo spec', () => {
   for (const t of [T4827, T4836]) {

@@ -16,8 +16,7 @@ check()    { [ "$2" = "$3" ] && echo "ok - $1" || { echo "FAIL - $1: [$2]!=[$3]"
 contains() { case "$2" in *"$3"*) echo "ok - $1" ;; *) echo "FAIL - $1: [$2] lacks [$3]"; fails=$((fails+1)) ;; esac; }
 lacks()    { case "$2" in *"$3"*) echo "FAIL - $1: [$2] has [$3]"; fails=$((fails+1)) ;; *) echo "ok - $1" ;; esac; }
 
-unset HIMMEL_TICKET HIMMEL_LANE HIMMEL_MODEL HIMMEL_BUS_NAME
-export HIMMEL_AGENT_FAULTS_FILE="$tmp/state/agent-faults.jsonl"
+unset HIMMEL_TICKET HIMMEL_LANE HIMMEL_MODELexport HIMMEL_AGENT_FAULTS_FILE="$tmp/state/agent-faults.jsonl"
 export HIMMEL_FAULT_NOW=1800000000
 F="$HIMMEL_AGENT_FAULTS_FILE"
 tk=HIMMEL

@@ -128,7 +128,16 @@ MEMBERS=()
 while IFS= read -r m; do MEMBERS+=("$ROOT/$m"); done < <(
     jq -r '.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[].command' "$SETTINGS" \
         | grep -o -E 'scripts/hooks/[A-Za-z0-9_-]+\.sh' | awk '!seen[$0]++')
-MEMBERS+=("$HERE/guard-bus-store.sh")
+# A stand-in text guard for one folder: it denies the folder's name, and a glob or an expansion in its place.
+cat > "$SANDBOX/folder-guard.sh" <<'GUARD'
+#!/usr/bin/env bash
+cmd=$(jq -r '.tool_input.command // empty')
+case "$cmd" in
+    *'state/himmel/bus'* | *'state/himmel/$'* | *'state/himmel/\$'*) echo "folder-guard: refused" >&2; exit 2 ;;
+esac
+GUARD
+chmod +x "$SANDBOX/folder-guard.sh"
+MEMBERS+=("$SANDBOX/folder-guard.sh")
 [ "${#MEMBERS[@]}" -gt 1 ] || { echo "FAIL fixture: no Bash PreToolUse members in $SETTINGS"; exit 1; }
 
 chain() {

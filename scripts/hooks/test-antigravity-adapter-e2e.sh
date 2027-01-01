@@ -949,26 +949,17 @@ jq '.profiles.bare2 = {}' "$TMP/fr-registry.saved" > "$FR_REG"
 assert_pass "T-7 control: a profile with no MCP keys keeps graphify" "$(make_lazy graphify graph_stats)" "$FRE"
 assert_pass "T-7 control: a profile with no MCP keys keeps design context7" "$(make_lazy context7 query-docs)" "$FRE"
 cp "$TMP/fr-registry.saved" "$FR_REG"
-jq '.profiles.design.catalogMcpServers = "himmel-bus"' "$TMP/fr-registry.saved" > "$FR_REG"; t7_deny "catalogMcpServers a string"
+jq '.profiles.design.catalogMcpServers = "undeclared-server"' "$TMP/fr-registry.saved" > "$FR_REG"; t7_deny "catalogMcpServers a string"
 jq '.profiles.design.catalogMcpServers = ["a b"]' "$TMP/fr-registry.saved" > "$FR_REG"; t7_deny "catalogMcpServers name with a space"
-echo "== 10b. himmel-bus outside every profile, and block-unresolved-cr-merge on the run_command chain =="
+echo "== 10b. a server outside every profile =="
 CHIEF_ART="$(art_for chief conv-1)"; mkdir -p "$CHIEF_ART"
 WORKER_ART="$(art_for worker conv-1)"; mkdir -p "$WORKER_ART"
 ARTIFACT_DIR="$CHIEF_ART"
 for art in "$CHIEF_ART" "$DESIGN_ART" "$WORKER_ART" "$BARE_ART"; do
     ARTIFACT_DIR="$art"
-    both_deny "himmel-bus send (artifact=<$art>)" "does not declare" himmel-bus send
+    both_deny "undeclared-server send (artifact=<$art>)" "does not declare" undeclared-server send
 done
 ARTIFACT_DIR="$CHIEF_ART"
-BUS_BIN="$REPO/marketplace/plugins/himmel-bus/bin/bus"
-assert_pass "run_command bus agy-chief passes the full chain" \
-    "$(make_pre run_command "$(jq -cn --arg c "node $BUS_BIN agy-chief neon-2" '{CommandLine:$c}')")"
-bus_out="$(run_adapter "$(make_pre run_command "$(jq -cn --arg c "node $BUS_BIN agy-chief neon-binder" '{CommandLine:$c}')")")"; bus_rc=$?
-if [ "$bus_rc" -eq 0 ] && { [ -z "$bus_out" ] || [ "$(printf '%s' "$bus_out" | jq -r '.decision // empty')" = deny ]; } && [ ! -e "$HOME/.himmel/bus" ]; then
-    ok "run_command bus agy-chief with a bind in the name registers nothing"
-else
-    bad "run_command bus agy-chief with a bind in the name (rc=$bus_rc out=<$bus_out>)"
-fi
 ARTIFACT_DIR="$DESIGN_ART"
 cp "$TMP/fr-registry.saved" "$FR_REG"
 t8_profiles="$(jq -r '.profiles | to_entries[] | select((((.value.mcpServers // {}) | length) + ((.value.optionalMcpServers // []) | length)) > 0) | .key' "$REG")"

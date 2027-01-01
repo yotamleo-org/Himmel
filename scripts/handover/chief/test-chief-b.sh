@@ -453,83 +453,18 @@ mkdir -p "$root/tester/dec87x/specs/decisions"; cp "$spill87u" "$root/tester/dec
 seq 1 40000 | sed 's/^/decisions: filler line /' >> "$root/tester/dec87x/specs/decisions/$(basename "$spill87u")"; run81 dec87x
 check "87b a spilled line found before more decisions text is kept" "$rc81" "0"
 
-b88="$tmp/bus88"; mkdir -p "$b88/bin"
+b88="$tmp/paste88"; mkdir -p "$b88/bin"
 cat > "$b88/bin/claude" <<'STUB'
 #!/usr/bin/env bash
-printf 'pid=%s bus_name=%s extra=%s\n' "$$" "${HIMMEL_BUS_NAME:-<unset>}" "${HIMMEL_BUS_EXTRA:-<unset>}" >> "$B88_SEEN"
+echo started >> "$B88_SEEN"
 STUB
-cat > "$b88/bus" <<'STUB'
-#!/usr/bin/env bash
-printf '%s\n' "$*" >> "$(dirname "$0")/calls"
-[ -z "${BUS88_HANG:-}" ] || exec sleep 30
-[ -z "${BUS88_FAIL:-}" ]
-STUB
-chmod +x "$b88/bin/claude" "$b88/bus"
-for v88 in in out; do
-  if [ "$v88" = in ]; then n88='["qmd","himmel-bus"]'; else n88='["qmd"]'; fi
-  printf "console.log('%s');\n" "$n88" > "$b88/profiles-$v88.mjs"
-done
-printf "process.exit(3);\n" > "$b88/profiles-broken.mjs"
-print88() {
-  ( cd "$fixture_repo" && HANDOVER_DIR="$root" USER_SLUG=tester JIRA_PROJECT_KEY=DEMO CHIEF_WORK_DIR="$tmp/work88" \
-      CHIEF_BUS_PROFILES_MJS="$b88/profiles-$1.mjs" bash "$C" "$2" --bucket "$3" --name bus88-chief ) 2>&1
-}
-paste88() {
-  local line; line="$(printf '%s\n' "$1" | sed -n 's/^launch: //p')"; shift
-  rm -f "$b88/calls" "$b88/seen"
-  ( cd "$tmp" && env PATH="$b88/bin:$PATH" B88_SEEN="$b88/seen" CHIEF_BUS_CLI="$b88/bus" \
-      HIMMEL_BUS_NAME=old-chief HIMMEL_BUS_EXTRA=1 "$@" bash -c "$line" ) >/dev/null 2>&1
-}
-pid88() { sed -n 's/^pid=\([0-9]*\) .*/\1/p' "$b88/seen" 2>/dev/null; }
-s88a="DEMO-nextleg-${today}A-bus88-chief"
-out88a="$(print88 in new bus88in)"
-paste88 "$out88a"
-check "88 opted-in new: the pasted line registers the chief, then binds the pid claude runs as" \
-    "$(cat "$b88/calls" 2>/dev/null)" "register $s88a --role console
-bind $s88a $(pid88)"
-check "88 opted-in new: claude gets HIMMEL_BUS_NAME and no other HIMMEL_BUS_*" \
-    "$(sed 's/^pid=[0-9]* //' "$b88/seen" 2>/dev/null)" "bus_name=$s88a extra=<unset>"
-s88b="DEMO-nextleg-${today}B-bus88-chief"
-out88b="$(print88 in next bus88in)"
-paste88 "$out88b"
-check "88 opted-in next: register carries --predecessor <outgoing session>" \
-    "$(sed -n 1p "$b88/calls" 2>/dev/null)" "register $s88b --role console --predecessor $s88a"
-HANDOVER_DIR="$root" bash "$QL" release "$root/tester/bus88in/$s88b.md" "$(token_of "$out88b")" >/dev/null 2>&1
-HANDOVER_DIR="$root" bash "$QL" release "$root/tester/bus88in/$s88a.md" "$(token_of "$out88a")" >/dev/null 2>&1
-out88c="$(print88 out new bus88out)"
-paste88 "$out88c"
-check "88 opted-out: bus never called" "$([ -e "$b88/calls" ] && echo called || echo none)" "none"
-check "88 opted-out: claude still starts" "$([ -s "$b88/seen" ] && echo started || echo not-started)" "started"
-HANDOVER_DIR="$root" bash "$QL" release "$root/tester/bus88out/$s88a.md" "$(token_of "$out88c")" >/dev/null 2>&1
-out88d="$(print88 in new bus88fail)"
-paste88 "$out88d" BUS88_FAIL=1
-check "88 failed register: no bind, claude starts unbound" \
-    "$(cat "$b88/calls" 2>/dev/null)|$(sed 's/^pid=[0-9]* //' "$b88/seen" 2>/dev/null)" "register $s88a --role console|bus_name=<unset> extra=<unset>"
-HANDOVER_DIR="$root" bash "$QL" release "$root/tester/bus88fail/$s88a.md" "$(token_of "$out88d")" >/dev/null 2>&1
-out88e="$(print88 broken new bus88probe)"
-paste88 "$out88e"
-check "88 broken profile probe: chief.sh warns the printed line runs unbound" \
-    "$(printf '%s\n' "$out88e" | grep -c 'the printed console line runs claude unbound')" "1"
-check "88 broken profile probe: bus never called, claude still starts" \
-    "$([ -e "$b88/calls" ] && echo called || echo none)|$([ -s "$b88/seen" ] && echo started || echo not-started)" "none|started"
-HANDOVER_DIR="$root" bash "$QL" release "$root/tester/bus88probe/$s88a.md" "$(token_of "$out88e")" >/dev/null 2>&1
-
-out89a="$(print88 in new bus89hang)"
-if [ -n "$_TIMEOUT_BIN" ]; then
-    rc89=0
-    paste88 "$out89a" BUS88_HANG=1 BUS_EXEC_SECS=1 "$_TIMEOUT_BIN" 20 || rc89=$?
-    check "89 stuck bus: the pasted line does not hang" "$rc89" "0"
-    check "89 stuck bus: claude starts unbound" \
-        "$(sed 's/^pid=[0-9]* //' "$b88/seen" 2>/dev/null)" "bus_name=<unset> extra=<unset>"
-else
-    echo "ok - SKIPPED: 89 stuck bus: no timeout or gtimeout on this host"
-fi
-HANDOVER_DIR="$root" bash "$QL" release "$root/tester/bus89hang/$s88a.md" "$(token_of "$out89a")" >/dev/null 2>&1
-out89b="$(print88 in new bus89gone)"
-paste88 "$(printf '%s\n' "$out89b" | sed 's/chief-bus-exec\.sh/chief-bus-exec-gone.sh/g')"
-check "89 wrapper missing: claude still starts" "$([ -s "$b88/seen" ] && echo started || echo not-started)" "started"
-check "89 wrapper missing: bus never called" "$([ -e "$b88/calls" ] && echo called || echo none)" "none"
-HANDOVER_DIR="$root" bash "$QL" release "$root/tester/bus89gone/$s88a.md" "$(token_of "$out89b")" >/dev/null 2>&1
+chmod +x "$b88/bin/claude"
+out88="$( ( cd "$fixture_repo" && HANDOVER_DIR="$root" USER_SLUG=tester JIRA_PROJECT_KEY=DEMO CHIEF_WORK_DIR="$tmp/work88" \
+    bash "$C" new --bucket paste88 --name paste88-chief ) 2>&1)"
+( cd "$tmp" && env PATH="$b88/bin:$PATH" B88_SEEN="$b88/seen" \
+    bash -c "$(printf '%s\n' "$out88" | sed -n 's/^launch: //p')" ) >/dev/null 2>&1
+check "88 the pasted launch line starts claude once" "$(cat "$b88/seen" 2>/dev/null)" "started"
+HANDOVER_DIR="$root" bash "$QL" release "$root/tester/paste88/DEMO-nextleg-${today}A-paste88-chief.md" "$(token_of "$out88")" >/dev/null 2>&1
 
 printf '#!/usr/bin/env bash\necho "bank ok 9%%"\necho PROCEED\n' > "$tmp/az-bank.sh"
 printf '#!/usr/bin/env bash\necho "OK   C29-child-session: none"\n' > "$tmp/az-doctor.sh"

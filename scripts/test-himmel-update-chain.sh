@@ -362,7 +362,7 @@ case "$(uname -s)" in
         ;;
 esac
 
-echo "Test 6: apply run creates \$XDG_STATE_HOME/himmel and himmel/bus at 0700, idempotently"
+echo "Test 6: apply run creates \$XDG_STATE_HOME/himmel at 0700, idempotently"
 make_mock_clone
 claude_ok_6="$TMP/claude-ok-test6"; make_claude_stub "$claude_ok_6" 0
 fake_home_6="$TMP/fake-home-test6"; mkdir -p "$fake_home_6"
@@ -378,9 +378,9 @@ update_6() {
 rc=0; out=$(update_6) || rc=$?
 assert_eq "state dirs: rc 0" "0" "$rc"
 assert_eq "state dirs: himmel is 0700" "700" "$(mode_of "$xdg_state_6/himmel" 700)"
-assert_eq "state dirs: himmel/bus is 0700" "700" "$(mode_of "$xdg_state_6/himmel/bus" 700)"
+assert_eq "state dirs: no message log folder is made" "no" "$([ -e "$xdg_state_6/himmel/bus" ] && echo yes || echo no)"
 assert_eq "state dirs: real HOME gained no .local/state" "no" "$([ -e "$fake_home_6/.local/state" ] && echo yes || echo no)"
-touch "$xdg_state_6/himmel/bus/marker"
+mkdir -m 700 "$xdg_state_6/himmel/bus"; touch "$xdg_state_6/himmel/bus/marker"
 rc=0; out=$(update_6) || rc=$?
 assert_eq "state dirs: second run rc 0" "0" "$rc"
 assert_eq "state dirs: second run left himmel/bus content alone" "yes" "$([ -e "$xdg_state_6/himmel/bus/marker" ] && echo yes || echo no)"

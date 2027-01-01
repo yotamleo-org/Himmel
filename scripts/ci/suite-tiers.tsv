@@ -141,6 +141,7 @@ scripts/ci/test-main-sweep-red-issue.sh	pr	trust-path
 scripts/ci/test-main-sweep-red-workflow.sh	pr	trust-path
 scripts/ci/test-orphan-census.sh	pr	trust-path
 scripts/ci/test-model-nightly-workflow.sh	pr	trust-path
+scripts/ci/test-no-himmel-bus.sh	pr	trust-path
 scripts/ci/test-os-verify-workflow.sh	pr	trust-path
 scripts/ci/test-pages-workflow.sh	pr	trust-path
 scripts/ci/test-plan-shards.sh	pr	trust-path

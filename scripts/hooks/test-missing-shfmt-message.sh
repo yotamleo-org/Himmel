@@ -51,7 +51,6 @@ check 2 "$ROOT/scripts/hooks/block-read-secrets.sh" "grep -n '.env' f{1,2}"
 check 2 "$ROOT/scripts/hooks/block-bank-lift-writes.sh" 'echo ls | bash'
 check 2 "$ROOT/scripts/hooks/block-edit-live-settings.sh" "$live"
 check 2 "$ROOT/scripts/hooks/block-write-into-main-checkout.sh" 'echo x > out.txt'
-check 2 "$ROOT/scripts/hooks/guard-bus-store.sh" 'grep -l "bus register failed" notes.txt'
 # shellcheck disable=SC2016 # the text of the command
 check 2 "$ROOT/scripts/hooks/guard-pr-check-literal.sh" 'for f in a b; do echo "bash scripts/cr/$f.sh" | grep -c x; done'
 printf_glob="git grep -n -e pending -- scripts/hooks/*.sh | grep -iE 'write|printf|> *\"\\\$'"

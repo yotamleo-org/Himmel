@@ -29,7 +29,7 @@ export HANDOVER_REGISTRY="$tmp/no-registry-for-this-suite.json"
 export BRIDGE_ROOT="$tmp/bridge"
 export HIMMEL_CONFIG_DIR="$tmp/config" HIMMEL_RELEASE_STATE_DIR="$tmp/releases"
 export UNGUARDED_LAUNCH_OK=1
-unset HIMMEL_BUS_NAME HEADED_ARM_REPO
+unset HEADED_ARM_REPO
 printf '#!/usr/bin/env bash\necho "bank-preflight: worker=unknown five_hour=9.0 seven_day=91.0 extra_usage=n/a"\necho PROCEED\n' > "$tmp/facts-bank.sh"
 printf '#!/usr/bin/env bash\necho "#5 [DEMO-1] stub pr (feat/x)"\n' > "$tmp/facts-prs.sh"
 export HANDOFF_FACTS_BANK="$tmp/facts-bank.sh" HANDOFF_FACTS_PRS="$tmp/facts-prs.sh"
@@ -61,9 +61,6 @@ for folder in scripts docs; do
 done
 C="$fixture_repo/scripts/handover/chief/chief.sh"
 [ -z "${RED_CHIEF_SH:-}" ] || cp "$RED_CHIEF_SH" "$C"
-mkdir -p "$fixture_repo/marketplace/plugins/himmel-bus/bin"
-printf '#!/usr/bin/env bash\nexit 0\n' > "$fixture_repo/marketplace/plugins/himmel-bus/bin/bus"
-chmod +x "$fixture_repo/marketplace/plugins/himmel-bus/bin/bus"
 
 root="$tmp/handovers"
 mkdir -p "$root"

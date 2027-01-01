@@ -40,7 +40,6 @@ live prefix || { echo "live copy failed"; exit 1; }
 pf=$LIVE
 cp "$FIX/dependabot.pre-7173.yml" "$pf/.github/dependabot.yml"
 expect "pre-fix config is refused" 1 "$pf"
-says "himmel-bus is named" "marketplace/plugins/himmel-bus/package.json: no npm entry"
 says "agui-web is named" "scripts/config-ui/agui-web/package.json: no npm entry"
 says "e2e is named" "scripts/config-ui/tests/e2e/package.json: no npm entry"
 says "site is named" "site/package.json: no npm entry"

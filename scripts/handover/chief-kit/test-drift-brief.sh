@@ -181,7 +181,7 @@ const fs = require('fs');
 const a = process.argv.slice(2);
 if (process.env.LINT_STUB_LOG) fs.appendFileSync(process.env.LINT_STUB_LOG, a.join(' ') + '\n');
 if (a[0] === 'release' && a[1] === 'core-check') {
-  const hit = a[a.indexOf('--paths') + 1].split(',').find((p) => p.startsWith('marketplace/plugins/himmel-bus/'));
+  const hit = a[a.indexOf('--paths') + 1].split(',').find((p) => p.startsWith('marketplace/plugins/core-sample/'));
   for (const k of a.slice(a.indexOf('--key') + 1)) console.log(hit ? 'CORE ' + k + ' ' + hit : 'NOT-CORE ' + k);
 } else if (a[0] === 'release' && a[1] === 'spec-check') {
   for (const k of a.slice(a.indexOf('--mirror') + 2)) console.log('NO-SPEC ' + k);
@@ -265,11 +265,11 @@ contains 'B3: an actions workflow file is in Writes' "$(writes_of) " ' .github/w
 # shellcheck disable=SC2016  # literal backticks from the brief
 contains 'B3: the Writes note still forbids other workflow files' "$(line_of '> **Writes note:**')" 'every `.github/workflows/` file except `ci.yml` and the Dependabot PRs'\'' own files'
 
-BUS=marketplace/plugins/himmel-bus/package.json
+BUS=marketplace/plugins/core-sample/package.json
 { mk_pr 31 'Bump zod from 4 to 5' '' "$BUS"; mk_pr 32 'Bump a from 1 to 2' '' "$X_REQ"; } | prs_file
 comb '#31,#32' --key ACME-1
 same 'B5: the core-path PR is left out of the Dependabot block' "$(block_of '> **Dependabot PRs:**' | grep -oE '^> - #[0-9]+' | tr -d '> -' | paste -sd, -)" '#32'
-case "$(writes_of)" in *himmel-bus*) fail 'B5: a core path is in Writes' ;; *"$X_REQ"*) pass 'B5: no core path in Writes' ;; *) fail "B5: no Writes line ($comb_err)" ;; esac
+case "$(writes_of)" in *core-sample*) fail 'B5: a core path is in Writes' ;; *"$X_REQ"*) pass 'B5: no core path in Writes' ;; *) fail "B5: no Writes line ($comb_err)" ;; esac
 not_contains 'B5: no close line for it' "$comb_text" 'gh pr close 31'
 contains 'B5: stderr names the core path' "$comb_err" "drift-brief: PR #31 touches core path $BUS: route it apart"
 contains 'B5: the NOT-in-scope line names it' "$(line_of '> NOT in scope:')" '#31'
