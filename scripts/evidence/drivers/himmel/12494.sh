@@ -11,6 +11,7 @@ fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 T=$(tmpdir) || fail "mktemp failed"
 trap 'rm -rf "$T"' EXIT
 
+export HOME="$T/home" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_LANE_POLICY_PATH="$T/home/no-lane-policy.json"
 ledger="$T/escalation-ledger.jsonl"
 escalate() {
     printf '{"threadId":"t-1","caller":"%s","harness":"claude","trigger":"mode-step-up","from":"approval","to":"auto"}\n' "$1" >"$T/req.json"
@@ -23,7 +24,7 @@ echo "escalate: chief $first, chief again $second, worker $worker"
 [ "$first/$second/$worker" = 0/3/4 ] || fail "route.mjs escalate did not step once, then ask, and refuse a worker"
 [ "$(grep -c '"ruleId"' "$ledger")" = 3 ] || fail "a decision left no audit row"
 
-export HOME="$T/home" HANDOVER_DIR="$T/ho" USER_SLUG=tester
+export HANDOVER_DIR="$T/ho" USER_SLUG=tester
 export NEXT_DISPATCH_GIT_DIR="$T/main"
 export NEXT_DISPATCH_MIRROR="$T/mirror/ACME"
 export TICKET_STATUS_STATE_DIR="$T/none"

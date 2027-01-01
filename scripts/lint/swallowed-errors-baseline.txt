@@ -273,7 +273,6 @@ scripts/hooks/guard-implementor-dispatch.sh	true-after-read	9
 scripts/hooks/guard-judge-writes.sh	cmdsub-devnull	10
 scripts/hooks/guard-judge-writes.sh	true-after-read	1
 scripts/hooks/guard-worker-context-handoff.sh	cmdsub-devnull	17
-scripts/hooks/guard-memory-capture.sh	cmdsub-devnull	2
 scripts/hooks/guard-pr-check-literal.sh	cmdsub-devnull	9
 scripts/hooks/guard-pr-check-literal.sh	true-after-read	1
 scripts/hooks/guard-relay-writes.sh	cmdsub-devnull	21
@@ -300,8 +299,6 @@ scripts/hooks/lib/guard-unwrap.sh	cmdsub-devnull	1
 scripts/hooks/log-classifier-denial.sh	cmdsub-devnull	8
 scripts/hooks/log-classifier-denial.sh	true-after-read	1
 scripts/hooks/mcp-policy.sh	cmdsub-devnull	3
-scripts/hooks/memory-bash-line-check.sh	cmdsub-devnull	3
-scripts/hooks/memory-index-state-notice.sh	cmdsub-devnull	1
 scripts/hooks/notify-chief-on-prompt.sh	cmdsub-devnull	4
 scripts/hooks/notify-chief-on-prompt.sh	default-zero	1
 scripts/hooks/notify-chief-on-prompt.sh	true-after-read	1

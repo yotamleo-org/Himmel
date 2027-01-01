@@ -11,6 +11,7 @@ tree="$PWD"
 [ -f "$tree/scripts/lanes/route.mjs" ] || fail "run this driver from the repository root"
 w="$(mktemp -d "${TMPDIR:?}/ev-11591.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox
 trap 'rm -rf "$w"' EXIT
+export HOME="$w" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_LANE_POLICY_PATH="$w/no-lane-policy.json"
 export HIMMEL_TMP_ROOT="$w/disk"
 
 cat > "$w/family.mjs" <<'JS'

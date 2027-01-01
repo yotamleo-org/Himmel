@@ -8,6 +8,7 @@ set -u
 
 w="$(mktemp -d "${TMPDIR:?}/ev-13048.XXXXXX")" || { echo "EVIDENCE-CLAIM fails: no scratch directory"; exit 1; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
+export HOME="$w" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_LANE_POLICY_PATH="$w/no-lane-policy.json"
 export HIMMEL_ROUTE_LEDGER="$w/route-ledger.jsonl"
 bad=""
 

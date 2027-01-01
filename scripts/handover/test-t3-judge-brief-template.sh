@@ -3,6 +3,10 @@ set -u
 HERE="$(CDPATH='' cd -- "$(dirname -- "$0")" >/dev/null && pwd)"
 TPL="$HERE/../../docs/handover/t3-judge-brief-template.md"
 ROUTE_JS="$HERE/../lanes/route.mjs"
+. "$HERE/../lib/prim.sh" || exit 1
+work=$(tmpdir) || exit 1
+trap 'rm -rf "$work"' EXIT
+export HOME="$work" HIMMEL_POLICY_FOLLOWS_HOME=1
 pass=0 fail=0
 ok() { pass=$((pass + 1)); echo "  ok   $1"; }
 bad() { fail=$((fail + 1)); echo "  FAIL $1"; }
