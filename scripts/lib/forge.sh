@@ -1,37 +1,5 @@
 #!/usr/bin/env bash
 # forge.sh — the forge-dispatch seam.
-#
-# A single forge abstraction with two backends, selected per-repo from the
-# `origin` remote URL. Source this file, then call the forge_* verbs; each
-# routes to the github or bitbucket backend. The verbs cover exactly the
-# operations himmel uses today — no speculative interface.
-#
-# Detection precedence (spec §2, exhaustive — no ambiguity unattended):
-#   1. $FORGE (github|bitbucket) verbatim — the only disambiguator for mixed
-#      remotes and the test override.
-#   2. else `git remote get-url origin`, its HOST (https, ssh://, scp-like; the
-#      domain or a subdomain of it, case-insensitive) matched against
-#      github.com / bitbucket.org — never a substring of the URL.
-#   3. else (no origin, or matches neither) → non-zero + actionable message.
-#      Never infer the forge from a non-origin remote (silent wrong-API risk).
-#
-# Backend command overrides (test seams, exact parallel to each other):
-#   GH_CMD          Default `gh`.
-#   BITBUCKET_CMD   Default `node <primary-checkout>/scripts/bitbucket/dist/index.js`.
-#
-# Two more kinds, local-git and none. The
-# detection precedence above now lives in scripts/lib/project-mode.sh
-# (project_mode_forge, which also reads git config himmel.forge). forge_detect
-# keeps its exits for github/bitbucket callers: 2 = invalid, 3 = the origin
-# names neither forge and nothing chose local-git or none explicitly. Only an
-# explicit FORGE / himmel.forge reaches the local-git or none backend, so no
-# existing caller is routed off gh/bitbucket by detection alone.
-#
-# Adapter ledger (a test aid, spec section 6.3): with HIMMEL_ADAPTER_LEDGER
-# set, every public verb appends one JSONL line {ts, tracker, forge, op, id,
-# rc, ms} to that file. Unset, nothing is written.
-
-# Resolve dir of this file so we can source the backends regardless of cwd.
 _FORGE_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 # shellcheck source=scripts/lib/forge-github.sh
@@ -168,7 +136,6 @@ forge_pr_has_merged()  { _forge_dispatch forge_pr_has_merged "$@"; }
 forge_issue_create()   { _forge_dispatch forge_issue_create "$@"; }
 
 forge_change_id()      { _forge_dispatch forge_change_id "$@"; }
-# forge_change_view <id> [github-owner/repo]: the pinned GitHub read also carries base_sha, base_repo, head_repo.
 forge_change_view()    { _forge_dispatch forge_change_view "$@"; }
 forge_change_open()    { _forge_dispatch forge_change_open "$@"; }
 forge_checks()         { _forge_dispatch forge_checks "$@"; }

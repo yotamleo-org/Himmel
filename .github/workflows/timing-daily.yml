@@ -1,16 +1,8 @@
 name: timing-daily
 
-# The timing tests, once a day (operator decisions 1345 and 1348).
-# A timing test is a suite time cap, a row that fails only on a timeout (got rc 124),
-# or a row asserting work finished within N seconds. PR and main CI skip the suites
-# tagged `daily` in scripts/ci/suite-tiers.tsv and report a cap hit that printed no
-# FAIL row as a CAP-ALERT (green); this job runs the daily suites and reads the last
-# day's CAP-ALERT lines from main's ci.yml runs, then names the cap rows it would
-# change (scripts/ci/timing-daily.sh). A red run here is the alert: workflow-red.yml
-# opens one ci-red issue for it. Scheduled and dispatch only, never a merge gate.
 on:
   schedule:
-    - cron: '41 11 * * *'   # daily, UTC, after ledger-drift's 10:53
+    - cron: '41 11 * * *'
   workflow_dispatch:
 
 permissions:
@@ -25,10 +17,7 @@ concurrency:
 jobs:
   timing:
     runs-on: ubuntu-24.04
-    # The daily suites are the ones that overran 600-1250 s caps in CI; each keeps its own cap.
     timeout-minutes: 240
-    # The same prebuilt CI image the shell-unit shards run in (docs/internals/ci-image.md),
-    # so a daily suite sees the tools it saw in CI.
     container:
       image: ${{ vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:9afdaacda9c8c72b0f422a10a19fe1be4954ec0fcb8d007c01783fc56f082d43' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
       credentials:
@@ -43,7 +32,6 @@ jobs:
         shell: bash -e {0}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # The image bakes at; a container has no systemd, so start the daemon here.
       - name: Start atd (CI image)
         timeout-minutes: 1
         run: |

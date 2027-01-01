@@ -1,18 +1,5 @@
 #!/usr/bin/env bash
-# resolve-user-home.sh — cross-platform user-home + default-vault resolution
-#, extracted verbatim from scripts/luna/pipeline-cadence.sh
-# so other cadence scripts can share it instead of
-# carrying their own copy.
-#
-# CANONICAL copy of the cross-platform home/vault resolution. Spec A16
-# deliberately converted scripts/luna/pipeline-cadence.sh ONLY;
-# the remaining copies — including cadence-format.sh's byte-identical
-# cadence_user_home() — are converted separately.
-#
-# Sourced, not executed. bash 3.2-safe; no side effects.
-
-# User-home resolution (generalized from default_vault): $HOME, with /tmp as
-# the last-resort floor when it is unset.
+# resolve-user-home.sh — cross-platform user-home and default-vault resolution.
 resolve_user_home() {
     printf '%s' "${HOME:-/tmp}"
 }

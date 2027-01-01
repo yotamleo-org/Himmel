@@ -1,13 +1,20 @@
 #!/usr/bin/env bash
 # scripts/cr/outside-security-audit.sh --pr <n> --head <40-hex sha> [--target <dir>]
-# Only the primary checkout runs the audit. It reads the PR diff and blobs without checking out or running the PR tree.
-# Exit: 0 a row was written (`outside-audit: <verdict> <report>`), 2 invalid arguments, wrong checkout or ineligible PR or head.
-#       6 stage 1 is incomplete at <head> (a CodeRabbit failure or error, CI, or a lint-surface path;
-#         a running, rate-limited, skipped, absent, paged or unreadable CodeRabbit is a note, as in ready-check 16h).
-#       7 no verdict: the size cap, an empty diff, a critic exit other than 0 or 4, no registry row,
-#         no new score row, a trust_path_check refusal, or a record that could not be written.
-#       8 the head is already audited (a fail row, or an ok row under the current perspective).
+# Only the primary checkout runs the audit.
+# Exit: 0 row written, 2 bad arguments, checkout, PR or head, 6 stage 1 incomplete, 7 no verdict, 8 already audited.
 set -uo pipefail
+case "${1:-}" in
+-h|--help)
+  cat <<'EOF'
+outside-security-audit.sh: security audit of an outside PR from its diff, without running its tree.
+Usage: outside-security-audit.sh --pr <pr-number> --head <40-hex sha> [--target <dir>]
+Runs only as the copy in the primary checkout that HIMMEL_REPO names.
+Exit: 0 a row was written; 2 bad arguments, wrong checkout or an ineligible PR or head;
+6 stage 1 incomplete at that head; 7 no verdict (size cap, empty diff, critic failure,
+missing row, path check refusal, record not written); 8 head already audited.
+EOF
+  exit 2 ;;
+esac
 usage() { echo "usage: outside-security-audit.sh --pr <pr-number> --head <40-hex sha> [--target <dir>]" >&2; exit 2; }
 { [ "$#" -eq 4 ] || { [ "$#" -eq 6 ] && [ "$5" = --target ] && [ -n "$6" ]; }; } && [ "$1" = --pr ] && [ "$3" = --head ] || usage
 PR=$2 H=$4 target=${6:-.}

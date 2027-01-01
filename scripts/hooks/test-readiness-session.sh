@@ -498,6 +498,7 @@ done
 
 FP="$tmp/fprim"; mkdir -p "$FP/scripts/handover" "$FP/scripts/lib" "$FP/.claude" "$tmp/unhooked/.claude"
 cp -p "$REPO_ROOT/scripts/handover/queue-lock.sh" "$FP/scripts/handover/"; cp -p "$REPO_ROOT"/scripts/lib/*.sh "$FP/scripts/lib/"
+cp -R "$REPO_ROOT/scripts/lib/flock-fallback" "$FP/scripts/lib/"
 printf '{"hooks":{"PreToolUse":[{"hooks":[{"type":"command","command":"node x/run-hook-with-bash.js y"}]}]}}\n' > "$FP/.claude/settings.json"
 printf '{}\n' > "$tmp/unhooked/.claude/settings.json"
 mkdir -p "$tmp/orphan"; cp -p "$HOOK" "$tmp/orphan/readiness-session.sh"

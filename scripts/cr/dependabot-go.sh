@@ -1,47 +1,27 @@
 #!/usr/bin/env bash
 # scripts/cr/dependabot-go.sh — record that a Dependabot dependency-only PR has the
 # one review it can get: a signed judge GO at its exact head.
-#
-#   dependabot-go.sh <pr> <head-sha> --judge <qid>
-#
-# Nobody checks a Dependabot branch out, so review-round.sh judge-go (which needs
-# the branch in the working tree and a spent round cap) cannot record it. This
-# has ledger-append.sh append one `dependabot-go` row to the CR ledger; the
-# merge gate (review-merge-gate.sh) reads it for that head
-# and that branch only. Refused, with the ledger untouched, unless ALL hold:
-#   1. the PR is open, its author is app/dependabot and its head is <head-sha>;
-#   2. every file the PR changes (renames' old names included, every page, the
-#      count matching changedFiles) has a manifest or lockfile NAME (allowlist
-#      below; a directory never qualifies) and the list is not empty;
-#   3. a judge verdict under verdicts/<qid>/ is a signed GO for <head-sha> naming
-#      this PR (go_trust_verdict, the check go.sh makes for a trust-reviewed GO).
-# Exit 0 recorded (or already there); 2 refused or unreadable.
-#
-#   dependabot-go.sh <pr> <head-sha> --check
-#
-# runs checks 1 and 2 only (no verdict, no row): exit 0 when the PR is a
-# dependency-only Dependabot PR at that head.
-#
-#   dependabot-go.sh --sweep
-#
-# lands every open Dependabot PR with no chief turn; tick.sh runs
-# it when DEPENDABOT_AUTOLAND=on. A PR is squash-merged at once with
-# --match-head-commit at its head, never left on auto-merge (that would also
-# merge a later, unjudged head), only when ALL hold, in this order:
-#   a. --check passes (the allowlist, before any judge spend);
-#   b. GitHub reports it CLEAN at that head and every required check `pass`;
-#   c. a judge call (DEPENDABOT_JUDGE_CALL, default scripts/api-lane/judge-call.sh:
-#      sonnet, 0.50 USD) records a signed GO at that head, under qid
-#      dbot-<pr>-<head12>; one call per head, a NO-GO or failed call included;
-#   d. the record path above appends the dependabot-go row and the row is there.
-# A PR already on auto-merge is left alone. Prints one line per PR, then
-# `dependabot-go sweep: merged=<n> skipped=<n>`; exit 2 only when the list is unreadable.
-#
-#
 # Platform guard: POSIX bash 3.2+.
+# Exit: 0 recorded, checked or swept, 2 usage, refused or unreadable.
 set -u
 
 usage() { echo "usage: dependabot-go.sh <pr> <head-sha> --judge <qid> | <pr> <head-sha> --check | --sweep" >&2; exit 2; }
+case "${1:-}" in
+-h|--help)
+  cat <<'EOF'
+dependabot-go.sh: record or land a Dependabot dependency-only PR.
+Usage: dependabot-go.sh <pr> <head-sha> --judge <qid>   record the GO for that head in the CR ledger
+       dependabot-go.sh <pr> <head-sha> --check         only check that the PR is dependency-only at that head
+       dependabot-go.sh --sweep                         SQUASH-MERGES the open Dependabot PRs (100 at most) that
+                                                        pass the check, are CLEAN, get a signed judge GO
+                                                        and pass the merge gates
+A judge call in the sweep costs API credit. A PR already on auto-merge is left alone.
+Env: DEPENDABOT_JUDGE_CALL (judge command, default scripts/api-lane/judge-call.sh).
+Exit: 0 recorded, already there, or check passed; 2 usage, refused or unreadable.
+With --sweep, 2 means a usage error or that the PR list could not be read.
+EOF
+  exit 2 ;;
+esac
 
 MODE=record PR="" SHA="" QID=""
 if [ "$#" -eq 1 ] && [ "$1" = --sweep ]; then

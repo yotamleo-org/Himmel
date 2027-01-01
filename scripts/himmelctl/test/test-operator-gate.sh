@@ -245,7 +245,7 @@ if ! command -v python3 >/dev/null 2>&1 || ! command -v jq >/dev/null 2>&1; then
     echo "SKIP config CLI cases: python3 and jq are needed"
 else
 reset_cfg
-marked set policy.guards.read-clamp off
+marked set policy.guards.guard-worker-wakeup off
 eq "(a) a marked process cannot set a guard" 3 "$rc"
 has "(a) the refusal names the marker" "env marker CODEX_THREAD_ID" "$out"
 eq "(a) and writes nothing" "$before" "$(bytes)"
@@ -254,10 +254,10 @@ marked set policy.PREPUBLISH_TESTS_HERE on
 eq "(a) a marked process cannot say whether tests may start here" 3 "$rc"
 eq "(a) and writes nothing" "$before" "$(bytes)"
 
-at_pty set policy.guards.read-clamp off
+at_pty set policy.guards.guard-worker-wakeup off
 eq "(b) the operator can set it" 0 "$rc"
-marked get policy.guards.read-clamp
-eq "(b) get prints value and layer" "policy.guards.read-clamp: off (layer: config.json:policy.guards)" "$(last)"
+marked get policy.guards.guard-worker-wakeup
+eq "(b) get prints value and layer" "policy.guards.guard-worker-wakeup: off (layer: config.json:policy.guards)" "$(last)"
 
 reset_cfg
 at_pty set policy.guards.block-read-secrets warn
@@ -268,15 +268,15 @@ marked set policy.guards.block-read-secrets warn --dry-run
 eq "(c) bin.js validates before the gate and in a dry run" 2 "$rc"
 has "(c) naming its own usage" "himmelctl: config set:" "$out"
 
-reset_cfg '{"version":1,"policy":{"guards":{"read-clamp":"off"}}}'
-marked reset policy.guards.read-clamp --yes
+reset_cfg '{"version":1,"policy":{"guards":{"guard-worker-wakeup":"off"}}}'
+marked reset policy.guards.guard-worker-wakeup --yes
 eq "(d') a marked process cannot reset a guard" 3 "$rc"
 eq "(d') and writes nothing" "$before" "$(bytes)"
-at_pty reset policy.guards.read-clamp --yes
+at_pty reset policy.guards.guard-worker-wakeup --yes
 eq "(d) the operator can reset it" 0 "$rc"
-eq "(d) the key is gone" null "$(jq -c '.policy.guards["read-clamp"]' "$CFG")"
-marked get policy.guards.read-clamp
-eq "(d) and get falls back to the registry" "policy.guards.read-clamp: enforce (layer: registry-default)" "$(last)"
+eq "(d) the key is gone" null "$(jq -c '.policy.guards["guard-worker-wakeup"]' "$CFG")"
+marked get policy.guards.guard-worker-wakeup
+eq "(d) and get falls back to the registry" "policy.guards.guard-worker-wakeup: off (layer: registry-default)" "$(last)"
 
 reset_cfg
 marked set reports.report_day utc
@@ -316,13 +316,13 @@ eq "(j) a subtree reset needs --yes" 2 "$rc"
 has "(j) and lists the children" "policy.limits.subagentCaps.spawnDepth" "$out"
 marked reset policy.limits.subagentCaps --dry-run
 eq "(j) a reset dry run exits 0" 0 "$rc"
-marked set policy.guards.read-clamp off --dry-run
+marked set policy.guards.guard-worker-wakeup off --dry-run
 eq "(j) a set dry run exits 0" 0 "$rc"
 eq "(j) and neither writes" "$before" "$(bytes)"
 at_pty reset policy.limits.subagentCaps --yes
 eq "(i) reset removes the subtree" "0 null" "$rc $(jq -c '.policy.limits.subagentCaps' "$CFG")"
 
-marked set policy.Guards.read-clamp off
+marked set policy.Guards.guard-worker-wakeup off
 eq "a miscased path is unknown" 2 "$rc"
 marked set reports.nonsense x
 eq "an unknown field is refused" 2 "$rc"
@@ -367,7 +367,7 @@ eq "a behaviour reset drops the key" "0 " "$rc $(grep '^TRACKER=' "$H/.himmel/hi
 reset_cfg
 out=$(env -i PATH="$PATH" HOME="$H" HIMMEL_CONFIG_AUDIT_DIR="$H/state" HIMMEL_CONFIG_DIR="$H/.himmel" \
     HIMMEL_CONFIG_AUDIT_ENV_FILE="$H/no.env" CLAUDECODE=1 HIMMEL_LUNA_CONFIG_PATH="$CFG" \
-    node "$BIN" config set policy.guards.read-clamp off 2>&1 </dev/null); rc=$?
+    node "$BIN" config set policy.guards.guard-worker-wakeup off 2>&1 </dev/null); rc=$?
 eq "(n) the real environment's marker refuses with the seam unset" 3 "$rc"
 eq "(n) and writes nothing" "$before" "$(bytes)"
 fi
