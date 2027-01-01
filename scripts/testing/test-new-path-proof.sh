@@ -29,11 +29,11 @@ perspectives/not-moved.md none none
 "
 places="handover" made=1 bad=0 n=0
 mkdir -p scripts/handover/perspectives
+[ -e scripts/handover/critics.json ] || cp scripts/cr/critics.json scripts/handover/critics.json || exit 2
 while read -r f _; do
     [ -n "$f" ] || continue
     for p in $places; do [ -e "scripts/$p/$f" ] || [ "$made" != 1 ] || echo made-up > "scripts/$p/$f"; done
 done <<< "$rows"
-[ -e scripts/handover/critics.json ] || cp scripts/cr/critics.json scripts/handover/critics.json || exit 2
 git add -f -A && g commit -qm main && git remote add origin "$t/origin" && git clone -q --bare . "$t/origin" && git fetch -q origin && git worktree add -q -b work "$t/wt" main || exit 2
 base=$(git rev-parse main)
 ledger="$t/main/.git/cr-critic-scores.jsonl"
