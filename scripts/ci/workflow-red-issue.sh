@@ -124,7 +124,6 @@ named_in_list() {
   return 1
 }
 
-# A deleted workflow never runs again, so no green run of its own can close its issue.
 close_deleted() {
   local n b64 text name bad=0
   if ! gh api --paginate "repos/$REPO/issues?state=open&per_page=100&labels=$LABEL" \

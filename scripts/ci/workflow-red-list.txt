@@ -13,7 +13,7 @@
 # that has neither). An open issue about a workflow with neither is closed as deleted.
 # not-listed: CI -- main-sweep-red.yml owns main-red
 # not-listed: Knockout gate -- report only; knockout-share.sh reads its results
-# not-listed: CI (os:macos cadence) -- deleted; its issue stays open until the daily check on the Mac is green (HIMMEL-14340)
+# not-listed: CI (os:macos cadence) -- deleted; its issue stays open until the daily check on the Mac is green
 os-verify
 Docs check
 Pages
