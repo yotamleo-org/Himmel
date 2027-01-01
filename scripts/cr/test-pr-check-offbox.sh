@@ -1445,7 +1445,8 @@ case_raw_kept() {
     rm "$lost" && mkdir "$CASE/elsewhere" && ln -s "$CASE/elsewhere" "$lost" && : >"$STUB/boat.calls"
     ask boat
     check "raw-kept: nothing is kept behind a link" test -z "$(ls -A "$CASE/elsewhere")"
-    short_waits
+    swap "$CLIENT" 'sleep "$((until - SECONDS < 60 ? until - SECONDS : 60))"' 'sleep 1'
+    publish "$CASE_NAME"
     rm "$STUB/boat.prints" && echo "0 125 no machine of Google is left" >"$STUB/google.does" && : >"$STUB/google.calls"
     printf '%s\n' "0 125 $started\\nboat-pool: admission refused: active-cap" answer >"$STUB/boat.does"
     again google
