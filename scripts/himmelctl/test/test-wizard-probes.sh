@@ -3183,55 +3183,6 @@ echo "$outPHItildeRoots" | jq -e '.actual == "present"' >/dev/null \
 echo "ok: phi-coherence — a ~-prefixed phi-roots entry expands against \$HOME and matches the expanded vault path (present)"
 rm -f "$phi_tilde_home/.config/claude-glm/phi-roots"
 
-phi_tildebs_home="$work/phi-tildebs-home"; mkdir -p "$phi_tildebs_home/Documents/luna" "$phi_tildebs_home/.config/claude-glm"
-: > "$phi_tildebs_home/Documents/luna/.salus"
-phi_tildebs_cfg="$work/phi-tildebs-config.json"
-cat > "$phi_tildebs_cfg" <<'JSON'
-{"version":1,"luna":{"vaultPath":"~\\Documents\\luna","cadence":{"enabled":false,"schedules":{"fetchHealth":{"time":"01:30"},"harvest":{"time":"02:00"},"synthesize":{"time":"03:00"},"health":{"time":"04:00","day":"SUN"}},"models":{"harvest":"sonnet","synthesize":"sonnet","health":"haiku"}},"phi":{"declared":false}},"bridge":{"enabled":false,"envPath":"~/x/.env","whisper":{"cli":null,"model":"ggml-small.bin"}}}
-JSON
-
-run_phi_tildebs() {
-  HIMMEL_LUNA_CONFIG_PATH="$phi_tildebs_cfg" HOME="$phi_tildebs_home" "$node_bin" -e "
-const { runProbe } = require('$probes_lib_w');
-const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
-const item = manifest.items.find((i) => i.id === 'phi-coherence');
-const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user', env: process.env };
-console.log(JSON.stringify(runProbe(item, ctx)));
-"
-}
-
-outPHItildebsVault=$(run_phi_tildebs)
-echo "$outPHItildebsVault" | jq -e '.actual == "degraded"' >/dev/null \
-  || fail "phi-coherence: a ~\\-prefixed vaultPath must expand against \$HOME before the marker check — expected degraded (marker present via the real path, not listed) (got: $outPHItildebsVault)"
-echo "$outPHItildebsVault" | jq -e '.detail | contains("~") | not' >/dev/null \
-  || fail "phi-coherence: ~\\-prefixed vaultPath detail still carries a literal '~' — expansion did not happen (got: $outPHItildebsVault)"
-echo "ok: phi-coherence — a ~\\-prefixed vaultPath expands against \$HOME and reads the correct (degraded) verdict, not a false 'present'"
-
-phi_tildebs2_vault="$phi_tildebs_home/Documents/luna2"; mkdir -p "$phi_tildebs2_vault"
-: > "$phi_tildebs2_vault/.salus"
-phi_tildebs2_cfg="$work/phi-tildebs2-config.json"
-cat > "$phi_tildebs2_cfg" <<JSON
-{"version":1,"luna":{"vaultPath":"$phi_tildebs2_vault","cadence":{"enabled":false,"schedules":{"fetchHealth":{"time":"01:30"},"harvest":{"time":"02:00"},"synthesize":{"time":"03:00"},"health":{"time":"04:00","day":"SUN"}},"models":{"harvest":"sonnet","synthesize":"sonnet","health":"haiku"}},"phi":{"declared":false}},"bridge":{"enabled":false,"envPath":"~/x/.env","whisper":{"cli":null,"model":"ggml-small.bin"}}}
-JSON
-# shellcheck disable=SC2088  # deliberate literal '~': the fixture proves the
-printf '%s\n' '~\Documents\luna2' > "$phi_tildebs_home/.config/claude-glm/phi-roots"
-
-run_phi_tildebs2() {
-  HIMMEL_LUNA_CONFIG_PATH="$phi_tildebs2_cfg" HOME="$phi_tildebs_home" "$node_bin" -e "
-const { runProbe } = require('$probes_lib_w');
-const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
-const item = manifest.items.find((i) => i.id === 'phi-coherence');
-const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user', env: process.env };
-console.log(JSON.stringify(runProbe(item, ctx)));
-"
-}
-
-outPHItildebsRoots=$(run_phi_tildebs2)
-echo "$outPHItildebsRoots" | jq -e '.actual == "present"' >/dev/null \
-  || fail "phi-coherence: a ~\\-prefixed phi-roots entry must expand against \$HOME to match a fully-expanded vaultPath — expected present (coherent) (got: $outPHItildebsRoots)"
-echo "ok: phi-coherence — a ~\\-prefixed phi-roots entry expands against \$HOME and matches the expanded vault path (present)"
-rm -f "$phi_tildebs_home/.config/claude-glm/phi-roots"
-
 ea_bat="$work/ea-batdir"; mkdir -p "$ea_bat"
 
 outEAnone=$(PIPELINE_BAT_DIR="$ea_bat" "$node_bin" -e "

@@ -137,7 +137,7 @@ function expandHomeForCtx(p, ctx) {
   if (typeof p !== 'string' || p === '') return p;
   const home = (ctx.env && ctx.env.HOME) || os.homedir();
   if (p === '~') return home;
-  if (p.slice(0, 2) === '~/' || p.slice(0, 2) === '~\\') return path.join(home, p.slice(2));
+  if (p.slice(0, 2) === '~/') return path.join(home, p.slice(2));
   return p;
 }
 

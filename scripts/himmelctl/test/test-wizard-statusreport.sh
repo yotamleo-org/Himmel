@@ -906,7 +906,6 @@ const home = process.env.HOME;
 const inputNonTilde = '/already/absolute/path';
 const inputBareTildeNoSep = '~something';
 console.log(JSON.stringify({
-  backslash: expandHome('~\\\\Documents\\\\luna'),
   forwardSlash: expandHome('~/Documents/luna'),
   bareTilde: expandHome('~'),
   nonTilde: expandHome(inputNonTilde),
@@ -917,17 +916,15 @@ console.log(JSON.stringify({
   inputBareTildeNoSep,
 }));
 ")
-echo "$outL" | jq -e '.backslash == .expectedNested' >/dev/null \
-  || fail "case l: a ~\\-prefixed path must expand to path.join(\$HOME, 'Documents', 'luna') -- REAL nested directory segments, not one mangled 'Documents\\luna' segment (got: $outL)"
 echo "$outL" | jq -e '.forwardSlash == .expectedNested' >/dev/null \
-  || fail "case l: a ~/-prefixed path must resolve to the SAME platform-native join as the ~\\ case above — behaviour byte-identical to before this fix (got: $outL)"
+  || fail "case l: a ~/-prefixed path must expand to \$HOME/Documents/luna (got: $outL)"
 echo "$outL" | jq -e '.bareTilde == .home' >/dev/null \
   || fail "case l: a bare ~ must still expand to exactly \$HOME (got: $outL)"
 echo "$outL" | jq -e '.nonTilde == .inputNonTilde' >/dev/null \
   || fail "case l: a non-tilde path must be returned unchanged (got: $outL)"
 echo "$outL" | jq -e '.bareTildeNoSep == .inputBareTildeNoSep' >/dev/null \
   || fail "case l: a bare ~something (no separator) must still fall through unexpanded — expandHome's own header comment documents this as deliberate (got: $outL)"
-echo "ok: case l — expandHome() direct unit coverage (platform-neutral: every expectation built via Node's own path.join, none hand-assembled with / or \\): ~\\ now resolves to real nested directory segments; ~/, bare ~, a non-tilde path, and a bare ~something all stay byte-identical to before"
+echo "ok: case l — expandHome() expands ~/ and a bare ~; a non-tilde path and a bare ~something stay unchanged"
 
 caseM_dir="$work/caseM-target"; mkdir -p "$caseM_dir"
 homeM="$work/homeM"; mkdir -p "$homeM"
