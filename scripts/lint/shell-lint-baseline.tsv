@@ -383,7 +383,7 @@ scripts/hooks/block-destructive-commands.sh	errexit	1
 scripts/hooks/block-docker-privesc.sh	errexit	1
 scripts/hooks/block-docker-privesc.sh	gnu-flag	1	The line compares a mount path with the list of protected folders. It opens nothing in procfs, so it answers the same on every system.
 scripts/hooks/block-edit-live-settings.sh	errexit	1
-scripts/hooks/block-edit-live-settings.sh	gnu-flag	3	GNU realpath -m is used only when the probe at scripts/hooks/block-edit-live-settings.sh:593 saw it work. Otherwise Python resolves the path, chosen at :596 and :598, and with neither the guard refuses at :601.
+scripts/hooks/block-edit-live-settings.sh	gnu-flag	3	The guard tries GNU realpath -m once at scripts/hooks/block-edit-live-settings.sh:593. The calls at :628 and :681 run only when that try worked or CANON_FORCE names this mode at :590. Otherwise Python resolves the path, chosen at :596 and :598, and with neither the guard refuses at :601.
 scripts/hooks/block-edit-on-main.sh	errexit	1
 scripts/hooks/block-edit-on-main.sh	gnu-flag	2	GNU realpath is tried once on every host with a missing path, and is used only when the answer is right at scripts/hooks/block-edit-on-main.sh:85. Otherwise Python resolves the path, chosen at scripts/hooks/block-edit-on-main.sh:87, and without Python the guard refuses at scripts/hooks/block-edit-on-main.sh:92.
 scripts/hooks/block-git-stash.sh	errexit	1
