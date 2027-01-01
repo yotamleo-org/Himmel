@@ -1634,9 +1634,9 @@ save_live_next() {
 }
 
 save_live_copy() {
-  local live="$1" side="$2" tmp
+  local live="$1" side="$2" half="$1.himmel-uninstall-backup.tmp" tmp
   [ -n "$live" ] && [ -f "$live" ] && [ ! -L "$side" ] || return 1
-  for tmp in "$side".tmp.*; do
+  for tmp in "$half".*; do
     case "${tmp##*.}" in *[!0-9]*) continue ;; esac
     kill -0 "${tmp##*.}" 2>/dev/null || guarded run rm -f -- "$tmp"
   done
@@ -1644,7 +1644,7 @@ save_live_copy() {
     [ ! -L "$live" ] && [ -f "$side" ] && [ ! "$side" -ef "$live" ] && cmp -s -- "$live" "$side"
     return
   fi
-  tmp="$side.tmp.$$"
+  tmp="$half.$$"
   guarded run rm -f -- "$tmp" || return 1
   cp -p -- "$live" "$tmp" 2>/dev/null && cmp -s -- "$live" "$tmp" && guarded run mv -n -- "$tmp" "$side"
   guarded run rm -f -- "$tmp"

@@ -193,7 +193,7 @@ copies the live file to `<path>.himmel-uninstall-backup` and prints that path;
 the unit is then restored and recorded `restored`. The copy is written under a
 temporary name first, so a half copy never takes the sidecar's name. A sidecar
 that already holds the bytes of a live plain file, as a broken-off run leaves
-it, is reused. The temporary name is `<sidecar>.tmp.<pid>`, one per run; the
+it, is reused. The temporary name is `<path>.himmel-uninstall-backup.tmp.<pid>`, one per run; the
 next save removes those of runs that are gone. The step goes on only when the
 published sidecar matches the live file. Several changed units of one file, such
 as two keys of `settings.json`, get one sidecar each, made right before the
