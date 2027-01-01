@@ -1,11 +1,6 @@
 #!/usr/bin/env bash
-# test-fleet-reservation-key.sh. Pins the ONE
-# source of truth for a fleet reservation's on-disk key
-# (scripts/lib/fleet-reservation-key.sh): usage-preflight.sh reserves under it
-# and arm-resume.sh releases by it, so the two can never disagree.
-#
-# Platform: the reservation dir is a POSIX tmpfs construct (same
-# rationale as test-bank-preflight-fleet.sh).
+# test-fleet-reservation-key.sh — usage-preflight.sh and arm-resume.sh use the same fleet reservation key.
+# Platform: POSIX.
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 LIB="$REPO/scripts/lib/fleet-reservation-key.sh"

@@ -1,14 +1,6 @@
 #!/usr/bin/env bash
-# doctor-counts.sh — the one writer of the statusline's doctor counts file.
-# Sourced by himmel-doctor.sh (full runs only) and
-# doctor-cadence.sh. The HUD segment (scripts/statusline/hud-custom-lines.sh)
-# reads `<state dir>/counts` and shows its mtime age once it is over 24 h.
-#
-#   doctor_counts_write <state-dir> <fail> <warn>
-#
-# Atomic (tmp in the same dir, then mv) so a HUD read never sees a torn file.
-# Returns non-zero on any failure; callers treat that as best-effort.
-# bash 3.2-safe; sourced, no side effects.
+# doctor-counts.sh: the one writer of the statusline's doctor counts file (sourced, bash 3.2-safe).
+# doctor_counts_write <state-dir> <fail> <warn> returns non-zero on failure.
 # shellcheck source=lib/prim.sh
 # shellcheck disable=SC1091
 . "$(dirname "${BASH_SOURCE[0]}")/lib/prim.sh" || return 1

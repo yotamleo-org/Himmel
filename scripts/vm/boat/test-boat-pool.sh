@@ -21,7 +21,16 @@ POOL_SH="$HERE/boat-pool.sh"
 . "$REPO_ROOT/scripts/lib/himmel-tmp.sh" || exit 1
 WORK="$(himmel_tmp_mkdir boat-pool-test)" || exit 1
 trap 'chmod -R u+rwx "$WORK" 2>/dev/null; rm -rf "$WORK"' EXIT
-mkdir -p "$WORK/tmp"
+mkdir -p "$WORK/tmp" "$WORK/bin"
+cat >"$WORK/bin/gitleaks" <<'FAKE'
+#!/usr/bin/env bash
+case "$1" in
+    stdin) ! grep -q planted-finding ;;
+    dir) cd "${!#}" && ! grep -rq planted-finding . ;;
+esac
+FAKE
+chmod +x "$WORK/bin/gitleaks"
+PATH="$WORK/bin:$PATH"
 
 FAILED=0
 CASES=0
@@ -41,7 +50,7 @@ printed() { grep -qF -- "$1" "$CASE/out"; }
 calls() { grep -c -- "^$1" "$F/calls.log" 2>/dev/null; }
 calls_are() { [ "$(calls "$1")" = "$2" ]; }
 no_calls() { [ ! -s "$F/calls.log" ]; }
-state() { jq -r "$1" "$CASE/pool/default/pool.json"; }
+state() { jq -r "$1" "$CASE/pool/shared/pool.json"; }
 state_is() { [ "$(state "$1")" = "$2" ]; }
 pushed() { grep -qE -- " $1\$" "$F/pushed.log"; }
 not_pushed() { ! grep -qE -- "$1" "$F/pushed.log"; }
@@ -92,9 +101,12 @@ new_case() {
     ) || exit 1
 }
 pool() {
+    local verb="${1:-}" fixed=()
+    [ "$#" -eq 0 ] || shift
+    case "${OWN_DEFAULTS:-}$verb" in acquire | run | fanout) fixed=(--idle-ttl-secs 600 --wait-secs 0) ;; esac
     env -i PATH="$PATH" HOME="$CASE/home" HIMMEL_BOAT_TEST=1 HIMMEL_BOAT_BIN="$CASE/bin/boat" \
         HIMMEL_BOAT_STATE="$CASE/state" HIMMEL_BOAT_EVIDENCE="$CASE/evidence" HIMMEL_BOAT_POOL_STATE="$CASE/pool" \
-        HIMMEL_BOAT_CLOCK="$CASE/clock" ${EXTRA_ENV:+"$EXTRA_ENV"} "$SHELL_UNDER_TEST" "$POOL_SH" "$@" >"$CASE/${LOG:-}out" 2>"$CASE/${LOG:-}err"
+        HIMMEL_BOAT_CLOCK="$CASE/clock" ${EXTRA_ENV:+"$EXTRA_ENV"} "$SHELL_UNDER_TEST" "$POOL_SH" ${verb:+"$verb"} ${fixed[@]+"${fixed[@]}"} "$@" >"$CASE/${LOG:-}out" 2>"$CASE/${LOG:-}err"
     rc=$?
 }
 run() { pool run --billed --worktree "$WT" "$@"; }
@@ -162,7 +174,7 @@ core() {
     check "first run: exit 0" rc_is 0
     check "first run: ran in the pushed checkout" printed alpha
     check "first run: one start" calls_are new 1
-    check "the start sends --no-env, the small type and a TTL" grep -qE '^new --type small --ttl 900 --no-env --label himmel-pool=default-[0-9a-f]{16} --label himmel-pool-slot=[A-Za-z0-9-]+ --json$' "$F/calls.log"
+    check "the start sends --no-env, the small type and a TTL" grep -qE '^new --type small --ttl 900 --no-env --label himmel-pool=shared-[0-9a-f]{16} --label himmel-pool-slot=[A-Za-z0-9-]+ --json$' "$F/calls.log"
     check "a tracked file is pushed" pushed a.txt
     check "the example env file is pushed" pushed '\.env\.example'
     check "no secret path is pushed" not_pushed '(\.env$|\.env\.production|local\.json|\.npmrc|id_rsa|\.pem|credentials|\.aws/)'
@@ -275,17 +287,17 @@ check "no extra-starts mode in the limits: named" said "extra-starts-not-fail"
 fake '.keepGoing.mode = "fail" | .nextStartDollars = 0.03'
 pool acquire --billed
 check "a paid next start: refused" said "next-start-paid"
-fake '.nextStartDollars = 0 | .starts.day.used = 160'
+fake '.nextStartDollars = 0 | .starts.day.used = 200'
 pool acquire --billed
-check "the day window at 80%: refused" said "remote-window-day"
-fake '.starts.day.used = 3 | .starts.hour.used = 48'
+check "the day window full: refused" said "remote-window-day"
+fake '.starts.day.used = 3 | .starts.hour.used = 60'
 pool acquire --billed
-check "the hour window at 80%: exit 4" rc_is 4
-check "the hour window at 80%: refused" said "admission refused: remote-window-hour"
-fake '.starts.hour.used = 0 | .starts.minute.used = 9'
+check "the hour window full: exit 4" rc_is 4
+check "the hour window full: refused" said "admission refused: remote-window-hour"
+fake '.starts.hour.used = 0 | .starts.minute.used = 12'
 pool acquire --billed
-check "the minute window at 80%: exit 4" rc_is 4
-check "the minute window at 80%: refused" said "admission refused: remote-window-minute"
+check "the minute window full: exit 4" rc_is 4
+check "the minute window full: refused" said "admission refused: remote-window-minute"
 fake '.starts.minute.used = 0 | .canStart = false'
 pool acquire --billed
 check "an account that cannot start: exit 4" rc_is 4
@@ -334,7 +346,7 @@ check "a start with no readable id: nothing recorded" state_is '.sandboxes | len
 rm "$F/new-garbage"
 pool acquire --billed
 check "acquire prints the warm sandbox" printed bx_fake2
-jq --argjson pid "$$" --argjson t "$T0" '.sandboxes[0].busy = {pid: $pid, since: $t, until: ($t + 5000)}' "$CASE/pool/default/pool.json" >"$CASE/pool.tmp" && mv "$CASE/pool.tmp" "$CASE/pool/default/pool.json"
+jq --argjson pid "$$" --argjson t "$T0" '.sandboxes[0].busy = {pid: $pid, since: $t, until: ($t + 5000)}' "$CASE/pool/shared/pool.json" >"$CASE/pool.tmp" && mv "$CASE/pool.tmp" "$CASE/pool/shared/pool.json"
 run --max-sandboxes 1 -- true
 check "a full and busy pool: exit 125" rc_is 125
 check "a full and busy pool: named" said "every sandbox is busy and the pool is full"
@@ -357,7 +369,7 @@ holder_dies_at() {
 }
 clock "$T0"
 holder_dies_at $((T0 + 10))
-jq --argjson pid "$holder" '.sandboxes[0].busy.pid = $pid' "$CASE/pool/default/pool.json" >"$CASE/held" && mv "$CASE/held" "$CASE/pool/default/pool.json"
+jq --argjson pid "$holder" '.sandboxes[0].busy.pid = $pid' "$CASE/pool/shared/pool.json" >"$CASE/held" && mv "$CASE/held" "$CASE/pool/shared/pool.json"
 PATH="$CASE/bin:$PATH" run --max-sandboxes 1 --wait-secs 1000 -- true
 kill "$holder" 2>/dev/null
 rm "$CASE/bin/cat"
@@ -365,10 +377,188 @@ check "a holder that dies while a run waits: the run takes its sandbox" rc_is 0
 check "a holder that dies while a run waits: no new start" said "reused bx_fake2"
 check "a holder that dies while a run waits: it does not sit out the minute" test "$(cat "$CASE/clock")" -le $((T0 + 30))
 clock "$T0"
-jq --argjson pid "$$" --argjson t "$T0" '.sandboxes[0].busy = {pid: $pid, since: $t, until: ($t + 12)}' "$CASE/pool/default/pool.json" >"$CASE/held" && mv "$CASE/held" "$CASE/pool/default/pool.json"
+jq --argjson pid "$$" --argjson t "$T0" '.sandboxes[0].busy = {pid: $pid, since: $t, until: ($t + 12)}' "$CASE/pool/shared/pool.json" >"$CASE/held" && mv "$CASE/held" "$CASE/pool/shared/pool.json"
 run --max-sandboxes 1 --wait-secs 55 -- true
 check "a lease that ends while a run waits: the run takes its sandbox" said "reused bx_fake2"
 check "a lease that ends while a run waits: it does not sit out the minute" test "$(cat "$CASE/clock")" -le $((T0 + 20))
+
+echo "== a waiting run sleeps through a busy pool =="
+pool_changes() {
+    cat >"$CASE/bin/cat" <<HOOK
+#!/usr/bin/env bash
+if [ "\$1" = '$CASE/clock' ]; then
+    f='$CASE/pool/shared/pool.json' p='$1'
+    [ "\$($(command -v cat) "\$1")" -lt $2 ] || p='$3'
+    $(command -v jq) -c "\$p" "\$f" >"\$f.hook" && mv "\$f.hook" "\$f"
+fi
+exec $(command -v cat) "\$@"
+HOOK
+    chmod +x "$CASE/bin/cat"
+}
+busy_case() {
+    new_case "$1"
+    pool acquire --billed
+    jq -c --argjson pid "$$" --argjson t "$T0" '.sandboxes[0].busy = {pid: $pid, since: $t, until: ($t + 5000)}' "$CASE/pool/shared/pool.json" >"$CASE/held" && mv "$CASE/held" "$CASE/pool/shared/pool.json"
+    printf 'scripts/t/test-ok.sh\n' >"$CASE/suites"
+}
+others='.sandboxes[0].busy.until += 1 | .sandboxes |= (if length == 1 then . + [.[0] | .id = null | .slot = "s-claim" | .state = "starting"] else .[:1] end)'
+for verb in run fanout; do
+    busy_case "wait-busy-$verb"
+    printf '#!/usr/bin/env bash\necho x >>"%s"\nexec "%s" "$@"\n' "$CASE/jq.log" "$(command -v jq)" >"$CASE/bin/jq" && chmod +x "$CASE/bin/jq"
+    case "$verb" in
+        run) args=(-- true) ;;
+        fanout) args=(--suites-file "$CASE/suites") ;;
+    esac
+    : >"$CASE/jq.log"
+    PATH="$CASE/bin:$PATH" pool "$verb" --billed --worktree "$WT" --max-sandboxes 1 "${args[@]}"
+    once=$(grep -c x "$CASE/jq.log")
+    clock "$T0"; : >"$CASE/jq.log"
+    pool_changes "$others" 9999999999 .
+    PATH="$CASE/bin:$PATH" pool "$verb" --billed --worktree "$WT" --max-sandboxes 1 --wait-secs 55 "${args[@]}"
+    check "a $verb that waits while the pool changes: it waited its time" test "$(command cat "$CASE/clock")" -ge $((T0 + 55))
+    check "a $verb that waits while the pool changes: other runs do not wake it" test "$(grep -c x "$CASE/jq.log")" -le $((once * 2 + 5))
+    check "a $verb that waits while the pool changes: the counter saw the run" test "$once" -gt 0
+done
+busy_case wait-turnover
+printf '#!/usr/bin/env bash\necho x >>"%s"\nexec "%s" "$@"\n' "$CASE/jq.log" "$(command -v jq)" >"$CASE/bin/jq" && chmod +x "$CASE/bin/jq"
+: >"$CASE/jq.log"
+PATH="$CASE/bin:$PATH" run --max-sandboxes 1 -- true
+once=$(grep -c x "$CASE/jq.log")
+clock "$T0"; : >"$CASE/jq.log"
+pool_changes '.sandboxes[0] |= (.id = "bx_r\(.busy.until)" | .slot = "s\(.busy.until)" | .busy.until += 1)' 9999999999 .
+PATH="$CASE/bin:$PATH" run --max-sandboxes 1 --wait-secs 55 -- true
+check "a waiting run sees busy sandboxes replaced: it does not wake" test "$(grep -c x "$CASE/jq.log")" -le $((once * 2 + 5))
+
+box() {
+    local id="\"bx_$1\""
+    [ "$2" != starting ] || id=null
+    printf '{"id":%s,"slot":"%s","state":"%s","type":"small","config":"small//","created_at":%s,"last_used":%s,"idle_ttl":600,"worktree":"","busy":%s}' \
+        "$id" "$1" "$2" "$3" "$3" "$4"
+}
+doc() { local IFS=,; printf '{"version":1,"sandboxes":[%s],"starts":[]}' "$*"; }
+check_nothing_new() {
+    local want="$1" rc=0
+    shift
+    (
+        eval "$(sed -n '/^leases_live() {/,/^}/p; /^offers() {/,/^}/p; /^nothing_new() {/,/^}/p' "$POOL_SH")"
+        declare -F leases_live offers nothing_new >/dev/null || exit 2
+        # shellcheck disable=SC2034
+        before="$1" SEEN_AFTER="$2" KEPT_MOST=0 ALL_MOST=0 SAW_NONE="${SAW:-}" PASSED="${PASSED:- }" WAIT_NOW="${WAIT_NOW:-10}" SLEPT="${SLEPT:-0}"
+        shift 2
+        # shellcheck disable=SC2034
+        for POOL_TEXT in "$@"; do nothing_new "$before" || exit 1; done
+    )
+    rc=$?
+    [ "$rc" -eq "$want" ]
+}
+quiet() { check_nothing_new 0 "$@"; }
+wakes() { check_nothing_new 1 "$@"; }
+busy='{"pid":1,"since":5,"until":5000}'
+idle="$(box a warm 5 null)" taken="$(box a warm 5 "$busy")" booked="$(box n starting 5 "$busy")"
+check "a reservation taken back after the lease wakes the waiter" wakes "$(doc "$idle")" "$(doc "$taken")" "$(doc "$idle")"
+check "a sandbox released during the lease wakes the waiter" wakes "$(doc "$taken")" "$(doc "$idle")" "$(doc "$idle")"
+check "an idle sandbox the waiter passed over does not wake it" quiet "$(doc "$idle")" "$(doc "$idle")" "$(doc "$idle" "$booked")"
+PASSED=" a=5 " check "a sandbox freed before lease and passed over stays quiet" quiet "$(doc "$taken")" "$(doc "$idle")" "$(doc "$idle" "$booked")"
+check "a place that is gone wakes the waiter" wakes "$(doc "$taken")" "$(doc "$taken")" "$(doc)"
+check "a place that is booked again does not wake the waiter" quiet "$(doc "$taken")" "$(doc "$taken")" "$(doc "$booked")"
+check "a sandbox that was booked, then ran, then is gone wakes the waiter" wakes "$(doc "$booked")" "$(doc "$booked")" "$(doc "$(box n warm 5 "$busy")")" "$(doc)"
+SAW=1 check "a reservation taken back before the second look wakes the waiter" wakes "$(doc "$idle")" "$(doc "$idle")" "$(doc "$idle")"
+second="$(box b warm 5 "$busy")"
+check "a place freed while another is booked wakes the waiter" wakes "$(doc "$taken" "$second" "$booked")" "$(doc "$taken" "$second" "$booked")" "$(doc "$taken" "$booked")"
+check "a sandbox that ran at the second look, then is gone wakes the waiter" wakes "$(doc "$booked")" "$(doc "$(box n warm 5 "$busy")")" "$(doc)"
+check "a booking that is taken back does not wake the waiter" quiet "$(doc "$taken" "$booked")" "$(doc "$taken" "$booked")" "$(doc "$taken")"
+short="$(box a warm 5 '{"pid":1,"since":5,"until":15}')"
+WAIT_NOW=10 SLEPT=10 check "an expired lease in the current pool wakes the waiter" wakes "$(doc "$taken")" "$(doc "$taken")" "$(doc "$short")"
+
+busy_case wait-extended
+jq -c --argjson t "$T0" '.sandboxes[0].busy.until = ($t + 12)' "$CASE/pool/shared/pool.json" >"$CASE/held" && mv "$CASE/held" "$CASE/pool/shared/pool.json"
+printf '#!/usr/bin/env bash\necho x >>"%s"\nexec "%s" "$@"\n' "$CASE/jq.log" "$(command -v jq)" >"$CASE/bin/jq" && chmod +x "$CASE/bin/jq"
+: >"$CASE/jq.log"
+PATH="$CASE/bin:$PATH" run --max-sandboxes 1 -- true
+once=$(grep -c x "$CASE/jq.log")
+clock "$T0"; : >"$CASE/jq.log"
+pool_changes . $((T0 + 5)) "if .sandboxes[0].busy.pid == $$ then .sandboxes[0].busy.until = $((T0 + 5000)) else . end"
+PATH="$CASE/bin:$PATH" run --max-sandboxes 1 --wait-secs 55 -- true
+check "a lease extended from 12s to 5000s while waiting: it waited its time" test "$(command cat "$CASE/clock")" -ge $((T0 + 55))
+check "a lease extended from 12s to 5000s while waiting: it does not wake early" test "$(grep -c x "$CASE/jq.log")" -le $((once * 2 + 5))
+
+busy_case wait-shortened
+pool_changes . $((T0 + 5)) "if .sandboxes[0].busy.pid == $$ then .sandboxes[0].busy.until = $((T0 + 12)) else . end"
+PATH="$CASE/bin:$PATH" run --max-sandboxes 1 --wait-secs 55 -- true
+check "a lease shortened while a run waits: the run takes its sandbox" said "reused bx_fake1"
+check "a lease shortened while a run waits: within seconds" test "$(command cat "$CASE/clock")" -le $((T0 + 20))
+
+busy_case wait-asleep
+pool acquire --billed --count 1
+jq -c '.state = "stopped"' "$F/sandboxes/bx_fake2/meta.json" >"$CASE/meta" && cp "$CASE/meta" "$F/sandboxes/bx_fake2/meta.json"
+fake '.activeSandboxes = 100'
+printf '#!/usr/bin/env bash\necho x >>"%s"\nexec "%s" "$@"\n' "$CASE/jq.log" "$(command -v jq)" >"$CASE/bin/jq" && chmod +x "$CASE/bin/jq"
+clock "$T0"; : >"$CASE/jq.log"
+PATH="$CASE/bin:$PATH" run --max-sandboxes 2 -- true
+once=$(grep -c x "$CASE/jq.log")
+check "a sleeping sandbox that may not wake: the wake is refused" said "admission refused: active-cap"
+check "a sleeping sandbox that may not wake: exit 125" rc_is 125
+clock "$T0"; : >"$CASE/jq.log"
+pool_changes '.sandboxes[0].busy.until += 1' 9999999999 .
+PATH="$CASE/bin:$PATH" run --max-sandboxes 2 --wait-secs 55 -- true
+check "a waiting run passed a sleeping sandbox over: exit 125" rc_is 125
+check "a waiting run passed a sleeping sandbox over: it waited its time" test "$(command cat "$CASE/clock")" -ge $((T0 + 55))
+check "a waiting run passed a sleeping sandbox over: it does not wake for it" test "$(grep -c x "$CASE/jq.log")" -le $((once * 2 + 5))
+
+busy_case wait-asleep-mid-lease
+pool acquire --billed --count 1
+jq -c '.state = "stopped"' "$F/sandboxes/bx_fake2/meta.json" >"$CASE/meta" && cp "$CASE/meta" "$F/sandboxes/bx_fake2/meta.json"
+fake '.activeSandboxes = 100'
+real_cat="$(command -v cat)"
+real_jq="$(command -v jq)"
+real_gl="$(command -v gitleaks)"
+printf '#!/usr/bin/env bash\necho x >>"%s"\nexec "%s" "$@"\n' "$CASE/jq.log" "$real_jq" >"$CASE/bin/jq" && chmod +x "$CASE/bin/jq"
+clock "$T0"; : >"$CASE/jq.log"
+PATH="$CASE/bin:$PATH" run --max-sandboxes 2 -- true
+once=$(grep -c x "$CASE/jq.log")
+jq -c --argjson pid "$$" --argjson t "$T0" '.sandboxes[1].busy = {pid: $pid, since: $t, until: ($t + 5000)}' "$CASE/pool/shared/pool.json" >"$CASE/held" && mv "$CASE/held" "$CASE/pool/shared/pool.json"
+printf '#!/usr/bin/env bash\n: >"%s"\nexec "%s" "$@"\n' "$CASE/scanned" "$real_gl" >"$CASE/bin/gitleaks" && chmod +x "$CASE/bin/gitleaks"
+cat >"$CASE/bin/cat" <<HOOK
+#!/usr/bin/env bash
+if [ "\$1" = '$CASE/clock' ] && [ -e '$CASE/scanned' ] && [ ! -e '$CASE/freed' ]; then
+    : >'$CASE/freed'
+    '$real_jq' -c '.sandboxes[1].busy = null' '$CASE/pool/shared/pool.json' >'$CASE/pool/shared/pool.json.hook' &&
+        mv '$CASE/pool/shared/pool.json.hook' '$CASE/pool/shared/pool.json'
+fi
+exec '$real_cat' "\$@"
+HOOK
+chmod +x "$CASE/bin/cat"
+clock "$T0"; : >"$CASE/jq.log"
+PATH="$CASE/bin:$PATH" run --max-sandboxes 2 --wait-secs 55 -- true
+check "a sleeping sandbox freed between seen and lease: the wake was refused" said "admission refused: active-cap"
+check "a sleeping sandbox freed between seen and lease: exit 125" rc_is 125
+check "a sleeping sandbox freed between seen and lease: it waited its time" test "$("$real_cat" "$CASE/clock")" -ge $((T0 + 55))
+check "a sleeping sandbox freed between seen and lease: it does not re-wake for it" test "$(grep -c x "$CASE/jq.log")" -le $((once * 2 + 5))
+
+busy_case wait-freed
+real_cat="$(command -v cat)"
+real_jq="$(command -v jq)"
+printf '#!/usr/bin/env bash\n[ "$("%s" "%s")" -lt %s ] && echo x >>"%s"\nexec "%s" "$@"\n' "$real_cat" "$CASE/clock" $((T0 + 40)) "$CASE/jq.log" "$real_jq" >"$CASE/bin/jq" && chmod +x "$CASE/bin/jq"
+: >"$CASE/jq.log"
+PATH="$CASE/bin:$PATH" run --max-sandboxes 1 -- true
+once=$(grep -c x "$CASE/jq.log")
+clock "$T0"; : >"$CASE/jq.log"
+pool_changes "$others" $((T0 + 40)) ".sandboxes |= (.[:1] | map(if .busy.pid == $$ then .busy = null | .last_used = $((T0 + 40)) else . end))"
+PATH="$CASE/bin:$PATH" run --max-sandboxes 1 --wait-secs 1000 -- true
+check "a sandbox freed while a run waits: the run takes it" said "reused bx_fake1"
+check "a sandbox freed while a run waits: within seconds" test "$("$real_cat" "$CASE/clock")" -le $((T0 + 50))
+check "a sandbox freed while a run waits: quiet before the release" test "$(grep -c x "$CASE/jq.log")" -le $((once + 2))
+busy_case wait-room
+printf '#!/usr/bin/env bash\n[ "$("%s" "%s")" -lt %s ] && echo x >>"%s"\nexec "%s" "$@"\n' "$real_cat" "$CASE/clock" $((T0 + 40)) "$CASE/jq.log" "$real_jq" >"$CASE/bin/jq" && chmod +x "$CASE/bin/jq"
+: >"$CASE/jq.log"
+PATH="$CASE/bin:$PATH" run --max-sandboxes 1 -- true
+once=$(grep -c x "$CASE/jq.log")
+clock "$T0"; : >"$CASE/jq.log"
+pool_changes "$others" $((T0 + 40)) ".sandboxes |= map(select(.slot != \"s-claim\" and .busy.pid != $$))"
+PATH="$CASE/bin:$PATH" run --max-sandboxes 1 --wait-secs 1000 -- true
+check "a place freed while a run waits: the run starts its own" said "started bx_fake2"
+check "a place freed while a run waits: within seconds" test "$("$real_cat" "$CASE/clock")" -le $((T0 + 50))
+check "a place freed while a run waits: quiet before the removal" test "$(grep -c x "$CASE/jq.log")" -le $((once + 2))
 
 echo "== extra starts from the wallet =="
 new_case wallet
@@ -405,7 +595,7 @@ an empty wallet and a paid start|. + {nextStartDollars: 0.5, wallet: {balanceDol
 a price above the balance|.nextStartDollars = 6|wallet-empty
 no price|del(.nextStartDollars)|next-start-paid
 no limits with the wallet|del(.startLimitsWithWallet) + {nextStartDollars: 0.5}|missing-counter
-the day of a free start is full|.starts.day.used = 160|remote-window-day
+the day of a free start is full|.starts.day.used = 200|remote-window-day
 the day with the wallet is full|. * {nextStartDollars: 0.5, starts: {day: {used: 4800}}}|remote-window-day
 ROWS
 check "wallet: all rows were read" test "$n" = 14
@@ -435,8 +625,11 @@ boat_places '{}'
 seeded unset 500
 pool acquire --billed --pool unset --max-starts-per-day place
 check "no setting: no local day limit" rc_is 0
+fake '.starts.day.used = 199'
+pool acquire --billed --pool last-one --max-starts-per-day place
+check "no setting, one start left in the day window: admitted" rc_is 0
 starts="$(calls new)"
-fake '.starts.day.used = 160'
+fake '.starts.day.used = 200'
 pool acquire --billed --pool none-left --max-starts-per-day place
 check "no setting, the day window full: refused" said "admission refused: remote-window-day"
 fake '.starts.day.used = 3 | .nextStartDollars = 0.03'
@@ -468,13 +661,13 @@ pool reap
 check "at the idle TTL: reap exits 0" rc_is 0
 check "at the idle TTL: the sandbox is deleted" grep -qx 'delete bx_fake1' "$F/ended.log"
 check "at the idle TTL: the pool is empty" state_is '.sandboxes | length' 0
-check "the burn is recorded" test "$(jq -r .seconds "$CASE/pool/default/burn.jsonl")" = 600
+check "the burn is recorded" test "$(jq -r .seconds "$CASE/pool/shared/burn.jsonl")" = 600
 run -- true
 clock $((T0 + 1400))
 run -- true
 check "an expired sandbox is never reused" said "started bx_fake3"
 check "an expired sandbox is deleted by the next command" grep -qx 'delete bx_fake2' "$F/ended.log"
-jq '.sandboxes[0].busy = {pid: 2147483646, since: .sandboxes[0].last_used, until: (.sandboxes[0].last_used + 5000)}' "$CASE/pool/default/pool.json" >"$CASE/pool.tmp" && mv "$CASE/pool.tmp" "$CASE/pool/default/pool.json"
+jq '.sandboxes[0].busy = {pid: 2147483646, since: .sandboxes[0].last_used, until: (.sandboxes[0].last_used + 5000)}' "$CASE/pool/shared/pool.json" >"$CASE/pool.tmp" && mv "$CASE/pool.tmp" "$CASE/pool/shared/pool.json"
 clock $((T0 + 2100))
 pool reap
 check "a lease of a dead process does not keep a sandbox alive" grep -qx 'delete bx_fake3' "$F/ended.log"
@@ -492,8 +685,8 @@ pool reap --idle-ttl-secs 1
 check "the retried delete: exit 0" rc_is 0
 check "the retried delete: gone" test ! -d "$F/sandboxes/bx_fake4"
 mkdir -p "$F/sandboxes/bx_stray" "$F/sandboxes/bx_other"
-jq -cn --arg l "$(cat "$CASE/pool/default/id")" '{id: "bx_stray", state: "idle", labels: {"himmel-pool": $l, "himmel-pool-slot": "s-unknown"}}' >"$F/sandboxes/bx_stray/meta.json"
-echo '{"id":"bx_other","state":"idle","labels":{"himmel-pool":"default-0123456789abcdef","himmel-pool-slot":"s-unknown"}}' >"$F/sandboxes/bx_other/meta.json"
+jq -cn --arg l "$(cat "$CASE/pool/shared/id")" '{id: "bx_stray", state: "idle", labels: {"himmel-pool": $l, "himmel-pool-slot": "s-unknown"}}' >"$F/sandboxes/bx_stray/meta.json"
+echo '{"id":"bx_other","state":"idle","labels":{"himmel-pool":"shared-0123456789abcdef","himmel-pool-slot":"s-unknown"}}' >"$F/sandboxes/bx_other/meta.json"
 pool reap
 check "an unrecorded sandbox of this pool is deleted" test ! -d "$F/sandboxes/bx_stray"
 check "a same-named pool of another station is left alone" test -d "$F/sandboxes/bx_other"
@@ -510,7 +703,7 @@ pool reap --watch --interval 100
 check "the watcher exits 0 once the pool is empty" rc_is 0
 check "the watcher deleted the idle sandbox" grep -qx 'delete bx_fake1' "$F/ended.log"
 check "the watcher waited out the idle TTL" test "$(cat "$CASE/clock")" -ge $((T0 + 600))
-check "the watcher left no pid file" test ! -e "$CASE/pool/default/watcher.pid"
+check "the watcher left no pid file" test ! -e "$CASE/pool/shared/watcher.pid"
 new_case watch-quiet
 run -- true
 printf '#!/usr/bin/env bash\necho x >>"%s"\nexec "%s" "$@"\n' "$CASE/jq.log" "$(command -v jq)" >"$CASE/bin/jq" && chmod +x "$CASE/bin/jq"
@@ -521,7 +714,7 @@ check "a watcher of an unchanged pool: it does not look every interval" test "$(
 new_case watch-dead-holder
 run -- true
 holder_dies_at $((T0 + 20))
-jq --argjson pid "$holder" --argjson t "$T0" '.sandboxes[0].busy = {pid: $pid, since: $t, until: ($t + 5000)}' "$CASE/pool/default/pool.json" >"$CASE/held" && mv "$CASE/held" "$CASE/pool/default/pool.json"
+jq --argjson pid "$holder" --argjson t "$T0" '.sandboxes[0].busy = {pid: $pid, since: $t, until: ($t + 5000)}' "$CASE/pool/shared/pool.json" >"$CASE/held" && mv "$CASE/held" "$CASE/pool/shared/pool.json"
 PATH="$CASE/bin:$PATH" pool reap --watch --interval 10
 kill "$holder" 2>/dev/null
 rm "$CASE/bin/cat"
@@ -529,13 +722,13 @@ check "a watcher whose holder dies: it deletes the sandbox" gone bx_fake1
 check "a watcher whose holder dies: it does not wait for the lease to end" test "$(cat "$CASE/clock")" -le $((T0 + 700))
 new_case watch-fraction
 run -- true
-jq '.sandboxes[0].last_used += 0.5' "$CASE/pool/default/pool.json" >"$CASE/frac" && mv "$CASE/frac" "$CASE/pool/default/pool.json"
+jq '.sandboxes[0].last_used += 0.5' "$CASE/pool/shared/pool.json" >"$CASE/frac" && mv "$CASE/frac" "$CASE/pool/shared/pool.json"
 pool reap --watch --interval 10
 check "a watcher of a pool with a fractional time: exit 0" rc_is 0
 check "a watcher of a pool with a fractional time: it still deletes" gone bx_fake1
 clock "$T0"
 EXTRA_ENV="HIMMEL_BOAT_POOL_AUTOWATCH=1" run -- true
-for _ in $(seq 100); do [ -e "$CASE/pool/default/watcher.pid" ] || break; sleep 0.1; done
+for _ in $(seq 100); do [ -e "$CASE/pool/shared/watcher.pid" ] || break; sleep 0.1; done
 check "a run starts a watcher that deletes its sandbox" grep -qx 'delete bx_fake2' "$F/ended.log"
 
 echo "== the watcher outlives the session that started it =="
@@ -556,7 +749,7 @@ new_case scope-none
 scope_stub 'exit 1'
 PATH="$CASE/bin:$PATH" EXTRA_ENV="HIMMEL_BOAT_POOL_AUTOWATCH=1" run -- true
 check "no user scope: the run still passes" rc_is 0
-check "no user scope: one line names the command that ends the sandboxes" said "boat-pool.sh reap --pool default"
+check "no user scope: one line names the command that ends the sandboxes" said "boat-pool.sh reap --pool shared"
 check "no user scope: the old watcher deletes the idle sandbox" deleted_soon bx_fake1
 new_case scope-slow
 scope_stub "case \"\$*\" in *' reap --watch '*) sleep 1; : >'$CASE/joined' ;; esac"
@@ -566,16 +759,16 @@ check "slow scope: the watcher there deletes the idle sandbox" deleted_soon bx_f
 new_case scope-lost
 scope_stub 'case "$*" in *"-- true") ;; *) exit 1 ;; esac'
 PATH="$CASE/bin:$PATH" EXTRA_ENV="HIMMEL_BOAT_POOL_AUTOWATCH=1" run -- true
-check "the scoped start fails: the run says how to end the sandboxes" said "boat-pool.sh reap --pool default"
+check "the scoped start fails: the run says how to end the sandboxes" said "boat-pool.sh reap --pool shared"
 check "the scoped start fails: the old watcher deletes the idle sandbox" deleted_soon bx_fake1
 for broken in watcher.lock watcher.pid; do
     new_case "claim-$broken"
     scope_stub :
-    mkdir -p "$CASE/pool/default/$broken"
+    mkdir -p "$CASE/pool/shared/$broken"
     PATH="$CASE/bin:$PATH" EXTRA_ENV="HIMMEL_BOAT_POOL_AUTOWATCH=1" run -- true
     check "$broken cannot be written: the run still passes" rc_is 0
     check "$broken cannot be written: the run says so" said "cannot claim the pool's watcher"
-    check "$broken cannot be written: the run says how to end the sandboxes" said "boat-pool.sh reap --pool default"
+    check "$broken cannot be written: the run says how to end the sandboxes" said "boat-pool.sh reap --pool shared"
     check "$broken cannot be written: no scope is started" test ! -e "$CASE/scope.log"
     check "$broken cannot be written: the watcher without a scope deletes the idle sandbox" deleted_soon bx_fake1
 done
@@ -583,21 +776,21 @@ claim_with_pid_of() {
     new_case "claim-$1"
     shift
     scope_stub :
-    mkdir -p "$CASE/pool/default/watcher.lock"
+    mkdir -p "$CASE/pool/shared/watcher.lock"
     "$@" >/dev/null 2>&1 &
     other=$!
-    echo "$other" >"$CASE/pool/default/watcher.pid"
+    echo "$other" >"$CASE/pool/shared/watcher.pid"
     check "no lock, the number is taken: its program runs" kill -0 "$other"
     PATH="$CASE/bin:$PATH" EXTRA_ENV="HIMMEL_BOAT_POOL_AUTOWATCH=1" run -- true
 }
-claim_with_pid_of running bash -c 'while :; do sleep 0.2; done' boat-pool.sh reap --watch --pool default
+claim_with_pid_of running bash -c 'while :; do sleep 0.2; done' boat-pool.sh reap --watch --pool shared
 check "no lock, a watcher runs: the run passes" rc_is 0
 check "no lock, a watcher runs: the run made its sandbox" test "$(state '.sandboxes[0].id')" = bx_fake1
 check "no lock, a watcher runs: no second one is started" not_said "the watcher stays in this session's scope"
-check "no lock, a watcher runs: watcher.pid still names it" grep -qx "$other" "$CASE/pool/default/watcher.pid"
+check "no lock, a watcher runs: watcher.pid still names it" grep -qx "$other" "$CASE/pool/shared/watcher.pid"
 kill "$other" 2>/dev/null
 wait "$other" 2>/dev/null
-claim_with_pid_of other-pool bash -c 'while :; do sleep 0.2; done' boat-pool.sh reap --watch --pool default2
+claim_with_pid_of other-pool bash -c 'while :; do sleep 0.2; done' boat-pool.sh reap --watch --pool shared2
 check "no lock, the number is another pool's watcher: a watcher deletes the idle sandbox" deleted_soon bx_fake1
 kill "$other" 2>/dev/null
 wait "$other" 2>/dev/null
@@ -637,7 +830,7 @@ if systemd-run --user --scope --quiet --collect -- true >/dev/null 2>&1; then
     session=$!
     for _ in $(seq 600); do [ ! -s "$CASE/ran" ] || break; sleep 0.1; done
     check "the run in the session scope ended and passed" grep -qx 0 "$CASE/ran"
-    watcher="$(cat "$CASE/pool/default/watcher.pid" 2>/dev/null)"
+    watcher="$(cat "$CASE/pool/shared/watcher.pid" 2>/dev/null)"
     check "the session scope is stopped" systemctl --user stop "$unit.scope"
     check "a stopped session scope leaves the watcher running" kill -0 "${watcher:-none}"
     kill "$session" 2>/dev/null
@@ -689,14 +882,14 @@ rm "$F/fail-extend"
 
 echo "== drain and malformed state =="
 mkdir -p "$F/sandboxes/bx_other"
-echo '{"id":"bx_other","state":"idle","labels":{"himmel-pool":"default-0123456789abcdef","himmel-pool-slot":"s-unknown"}}' >"$F/sandboxes/bx_other/meta.json"
+echo '{"id":"bx_other","state":"idle","labels":{"himmel-pool":"shared-0123456789abcdef","himmel-pool-slot":"s-unknown"}}' >"$F/sandboxes/bx_other/meta.json"
 pool drain
 check "drain: exit 0" rc_is 0
 check "drain: only the sandbox of another station is left" test "$(ls "$F/sandboxes")" = bx_other
 check "drain: the pool is empty" state_is '.sandboxes | length' 0
 run -- true
 : >"$F/calls.log"
-echo '{"version":1,"sandboxes":"none"}' >"$CASE/pool/default/pool.json"
+echo '{"version":1,"sandboxes":"none"}' >"$CASE/pool/shared/pool.json"
 run -- true
 check "a malformed state: run exits 2" rc_is 2
 check "a malformed state: named" said "the pool state is malformed"
@@ -705,13 +898,13 @@ check "a malformed state: acquire exits 2" rc_is 2
 pool status
 check "a malformed state: status exits 2" rc_is 2
 check "a malformed state: nothing is started or dispatched" bash -c '! grep -qE "^(new|exec|push)" "$0"' "$F/calls.log"
-: >"$CASE/pool/default/pool.json"
+: >"$CASE/pool/shared/pool.json"
 run -- true
 check "an empty state file is malformed too" rc_is 2
 pool drain
 check "drain on a malformed state: exit 0" rc_is 0
 check "drain on a malformed state: only the sandbox of another station is left" test "$(ls "$F/sandboxes")" = bx_other
-check "drain on a malformed state: the file is set aside" compgen -G "$CASE/pool/default/pool.json.malformed.*"
+check "drain on a malformed state: the file is set aside" compgen -G "$CASE/pool/shared/pool.json.malformed.*"
 run -- true
 check "after the drain the pool works again" rc_is 0
 : >"$F/fail-delete"
@@ -721,7 +914,7 @@ check "a drain that cannot delete: exit 6" rc_is 6
 check "a drain that cannot delete: the sandbox stays recorded" state_is '.sandboxes | length' 1
 rm "$F/fail-delete" "$F/fail-stop"
 : >"$F/list-garbage"
-: >"$CASE/pool/default/pool.json"
+: >"$CASE/pool/shared/pool.json"
 pool drain
 check "a list response of another shape: drain exits 6" rc_is 6
 check "a list response of another shape: named" said "cannot list the pool's sandboxes"
@@ -731,7 +924,7 @@ echo "== failed pool updates =="
 new_case update
 run -- true
 check "seed a warm sandbox" rc_is 0
-cp "$CASE/pool/default/pool.json" "$CASE/before" || exit 1
+cp "$CASE/pool/shared/pool.json" "$CASE/before" || exit 1
 ln -s "$(command -v jq)" "$CASE/bin/real-jq" || exit 1
 cat >"$CASE/bin/jq" <<'SH'
 #!/usr/bin/env bash
@@ -750,11 +943,11 @@ PATH="$CASE/bin:$PATH" EXTRA_ENV="FAULT=read" pool status
 check "interrupted read: exits 2" rc_is 2
 check "interrupted read: does not recommend a drain" not_said "drain"
 for fault in interrupted invalid empty; do
-    cp "$CASE/before" "$CASE/pool/default/pool.json" || exit 1
+    cp "$CASE/before" "$CASE/pool/shared/pool.json" || exit 1
     PATH="$CASE/bin:$PATH" EXTRA_ENV="FAULT=$fault" pool reap
     check "$fault update: exits 2" rc_is 2
     check "$fault update: reports the unchanged file" said "pool state unchanged"
-    check "$fault update: keeps every byte" cmp -s "$CASE/before" "$CASE/pool/default/pool.json"
+    check "$fault update: keeps every byte" cmp -s "$CASE/before" "$CASE/pool/shared/pool.json"
     pool status --json
     check "$fault update: status works without a drain" rc_is 0
 done
@@ -762,14 +955,14 @@ done
 echo "== races and failed syncs =="
 new_case race
 printf '#!/usr/bin/env bash\njq %s %s >%s.tmp && mv %s.tmp %s\n' "'.sandboxes |= map(select(.state != \"starting\"))'" \
-    "$CASE/pool/default/pool.json" "$CASE/pool/default/pool.json" "$CASE/pool/default/pool.json" "$CASE/pool/default/pool.json" >"$F/on-new"
+    "$CASE/pool/shared/pool.json" "$CASE/pool/shared/pool.json" "$CASE/pool/shared/pool.json" "$CASE/pool/shared/pool.json" >"$F/on-new"
 chmod +x "$F/on-new"
 pool acquire --billed
 check "a slot dropped while its start runs: exit 4" rc_is 4
 check "a slot dropped while its start runs: the new sandbox is deleted" grep -qx 'delete bx_fake1' "$F/ended.log"
 new_case takeover
 printf '#!/usr/bin/env bash\njq --argjson p %s %s %s >%s.tmp && mv %s.tmp %s\n' "$$" "'.sandboxes |= map(if .busy != null then .busy.pid = \$p else . end)'" \
-    "$CASE/pool/default/pool.json" "$CASE/pool/default/pool.json" "$CASE/pool/default/pool.json" "$CASE/pool/default/pool.json" >"$F/on-exec"
+    "$CASE/pool/shared/pool.json" "$CASE/pool/shared/pool.json" "$CASE/pool/shared/pool.json" "$CASE/pool/shared/pool.json" >"$F/on-exec"
 chmod +x "$F/on-exec"
 run -- true
 check "a lease taken over during the run: the run still returns its code" rc_is 0
@@ -821,7 +1014,7 @@ tree_of() (
 same_as_full() {
     local got
     got="$(tree_of bx_fake1)"
-    jq '.sandboxes[].worktree = ""' "$CASE/pool/default/pool.json" >"$CASE/pool.tmp" && mv "$CASE/pool.tmp" "$CASE/pool/default/pool.json"
+    jq '.sandboxes[].worktree = ""' "$CASE/pool/shared/pool.json" >"$CASE/pool.tmp" && mv "$CASE/pool.tmp" "$CASE/pool/shared/pool.json"
     LOG=full- other -- true
     [ "$rc" = 0 ] && grep -qF 'synced 11 changed' "$CASE/full-err" && [ -n "$got" ] && [ "$got" = "$(tree_of bx_fake1)" ]
 }
@@ -951,13 +1144,21 @@ check "wake without GNU timeout: the command runs" rc_is 0
 check "wake without GNU timeout: the resume reached Boat" calls_are resume 1
 check "wake without GNU timeout: the machine is kept" state_is '.sandboxes[0].id' bx_fake1
 
+new_case hung-cli
+mkdir "$CASE/tools"
+printf '#!/bin/sh\n[ "$1" != --foreground ] || shift\necho "$3" >>"%s"\nshift 3\nexec "$@"\n' "$CASE/limits.log" >"$CASE/tools/timeout" && chmod +x "$CASE/tools/timeout"
+PATH="$CASE/tools:$PATH" run --timeout 77 -- true
+check "hung CLI: the command runs" rc_is 0
+check "hung CLI: the remote command also has a limit on this computer" grep -qx 137 "$CASE/limits.log"
+check "hung CLI: every other call has one too" grep -qx 600 "$CASE/limits.log"
+
 new_case wake-lost
 pool acquire --billed
 remote_state stopped
 wrap_boat <<SH
 #!/usr/bin/env bash
 if [ "\$1" = limits ]; then
-    jq '.sandboxes = []' "$CASE/pool/default/pool.json" >"$CASE/empty" && mv "$CASE/empty" "$CASE/pool/default/pool.json"
+    jq '.sandboxes = []' "$CASE/pool/shared/pool.json" >"$CASE/empty" && mv "$CASE/empty" "$CASE/pool/shared/pool.json"
 fi
 exec "$CASE/bin/boat.real" "\$@"
 SH
@@ -1150,14 +1351,14 @@ differences() {
     other -- sh -c 'test ! -L "sub dir" && test ! -e z.log && test -x "../moved/a file" || exit 31; test -x ../held || exit 32; test -f ../himmel-wt.old/mine || exit 33'
     check "a linked folder, a hard link and a folder beside the checkout: nothing outside is changed" rc_is 0
     check "a file nobody can read: no full copy" not_said "copying the whole checkout"
-    jq '.sandboxes[].worktree = ""' "$CASE/pool/default/pool.json" >"$CASE/pool.tmp" && mv "$CASE/pool.tmp" "$CASE/pool/default/pool.json"
+    jq '.sandboxes[].worktree = ""' "$CASE/pool/shared/pool.json" >"$CASE/pool.tmp" && mv "$CASE/pool.tmp" "$CASE/pool/shared/pool.json"
     other -- test -f ../himmel-wt.old/mine
     check "the forced full copy keeps the folder beside the checkout" rc_is 0
     check "the forced full copy sends all files" said "synced 11 changed"
 
     two_trees "halfway-$1"
     run -- sh -c 'mkdir ../.pool-old-half && echo x >../.pool-old-half/f'
-    jq '.sandboxes[].worktree = ""' "$CASE/pool/default/pool.json" >"$CASE/pool.tmp" && mv "$CASE/pool.tmp" "$CASE/pool/default/pool.json"
+    jq '.sandboxes[].worktree = ""' "$CASE/pool/shared/pool.json" >"$CASE/pool.tmp" && mv "$CASE/pool.tmp" "$CASE/pool/shared/pool.json"
     other -- sh -c 'test ! -e ../.pool-old-half'
     check "a full copy removes the old checkout a failed rebuild left" rc_is 0
 
@@ -1165,9 +1366,9 @@ differences() {
     run -- true
     : >"$F/always-json"
     echo changed >"$WT2/a.txt"
-    other -- sh -c "ls -d '$CASE'/pool/default/scratch.*/sync.*.stage && cat a.txt"
+    other -- sh -c "ls -d '$CASE'/pool/shared/scratch.*/sync.*.stage && cat a.txt"
     check "the staged files are still there while the command runs, and the answer is read" rc_is 0
-    check "the staged files are gone after the hand-back" bash -c '! ls -d "$0"/pool/default/scratch.* 2>/dev/null' "$CASE"
+    check "the staged files are gone after the hand-back" bash -c '! ls -d "$0"/pool/shared/scratch.* 2>/dev/null' "$CASE"
     check "an answer in the envelope of the real CLI: exit 0" rc_is 0
     check "an answer in the envelope of the real CLI: no full copy" not_said "copying the whole checkout"
 
@@ -1299,7 +1500,7 @@ payloads() {
     payload_case "payload-snapshot-name-$1"
     run --from payload -- true
     check "payload-own-sandbox: a worktree run from a snapshot named payload: exit 0" rc_is 0
-    jq --argjson t "$T0" --argjson pid "$$" '.sandboxes[0].busy = {pid: $pid, since: $t, until: ($t - 1)}' "$CASE/pool/default/pool.json" >"$CASE/pool.tmp" && mv "$CASE/pool.tmp" "$CASE/pool/default/pool.json"
+    jq --argjson t "$T0" --argjson pid "$$" '.sandboxes[0].busy = {pid: $pid, since: $t, until: ($t - 1)}' "$CASE/pool/shared/pool.json" >"$CASE/pool.tmp" && mv "$CASE/pool.tmp" "$CASE/pool/shared/pool.json"
     run --from payload -- true
     check "payload-own-sandbox: its expired lease does not delete the sandbox" said "reused bx_fake1"
 
@@ -1398,7 +1599,7 @@ payloads() {
     payload_case "payload-expired-$1"
     hold_payload
     check "expired-lease-is-reaped: the command runs" test -e "$CASE/ready"
-    jq --argjson t "$T0" '.sandboxes[0].busy.until = $t - 1' "$CASE/pool/default/pool.json" >"$CASE/pool.tmp" && mv "$CASE/pool.tmp" "$CASE/pool/default/pool.json"
+    jq --argjson t "$T0" '.sandboxes[0].busy.until = $t - 1' "$CASE/pool/shared/pool.json" >"$CASE/pool.tmp" && mv "$CASE/pool.tmp" "$CASE/pool/shared/pool.json"
     check "expired-lease-is-reaped: the sandbox was just used" state_is '.sandboxes[0].last_used' "$T0"
     check "expired-lease-is-reaped: the holder is alive" kill -0 "$HOLDER"
     payload -- true
@@ -1417,7 +1618,7 @@ claude_rows() {
 }
 commit_all() { git -C "$WT" add "$1" && git -C "$WT" -c user.name=fixture -c user.email=fixture commit -qm "$1"; }
 copy_lists() { find "$CASE/pool" -name 'copy-*' -exec basename {} \; 2>/dev/null; }
-copy_list() { cat "$CASE"/pool/default/copy-*.txt; }
+copy_list() { cat "$CASE"/pool/shared/copy-*.txt; }
 turns_into_session() {
     claude_rows >"$CASE/rows"
     printf '#!/usr/bin/env bash\ncp %q %q\n' "$CASE/rows" "$WT/a.txt" >"$F/$1"
@@ -1449,7 +1650,7 @@ sessions() {
     check "the same worktree without it: exit 0" rc_is 0
     check "the same worktree without it: copied as before" printed alpha
 
-    list="$CASE/pool/default/$(copy_lists)"
+    list="$CASE/pool/shared/$(copy_lists)"
     check "the file list is there after a normal end, one per copy" test -f "$list"
     check "the file list: only its owner can read it" test "$(ls -l "$list" | cut -c1-10)" = "-rw-------"
     check "the file list: time, head, base and sandbox" test "$(head -n 4 "$list" | tr '\n' ' ')" = \
@@ -1504,7 +1705,7 @@ sessions() {
     run -- cat late.txt
     check "a file made while the sandbox starts: it is copied" printed late
     check "a file ignored while the sandbox starts: it is not copied" not_pushed 'dropped\.txt'
-    check "the file list: a line break and a backslash in a name stay apart" bash -c 'grep -qxF "two\\nlines\\\\n.txt" "$0"' "$CASE/pool/default/$(copy_lists)"
+    check "the file list: a line break and a backslash in a name stay apart" bash -c 'grep -qxF "two\\nlines\\\\n.txt" "$0"' "$CASE/pool/shared/$(copy_lists)"
 
     new_case "session-late-warm-$1"
     run -- true
@@ -1540,7 +1741,7 @@ sessions() {
     check "a file list that cannot be written: nothing is pushed" calls_are push 0
 
     new_case "list-age-$1"
-    root="$CASE/pool/default"
+    root="$CASE/pool/shared"
     mkdir -p "$root/copy-1-folder-1.txt"
     for list in "copy-$((T0 - 15 * 86400))-bx_a-1.txt" "copy-$((T0 - 13 * 86400))-bx_a-2.txt" "copy-$((T0 - 15 * 86400)).txt" copy-notes.txt notes.txt; do echo x >"$root/$list"; done
     run -- true
@@ -1775,7 +1976,7 @@ hook() {
     { echo '#!/usr/bin/env bash'; cat; } >"$F/$1"
     chmod +x "$F/$1"
 }
-edit_state() { jq "$1" "$CASE/pool/default/pool.json" >"$CASE/pool.tmp" && mv "$CASE/pool.tmp" "$CASE/pool/default/pool.json"; }
+edit_state() { jq "$1" "$CASE/pool/shared/pool.json" >"$CASE/pool.tmp" && mv "$CASE/pool.tmp" "$CASE/pool/shared/pool.json"; }
 write_no() { printf 'mv "%s" "%s" 2>/dev/null\n' "$CASE/no.json" "$CASE/evidence/gates/no-oc6.json"; }
 prepared_no() { no_for oc6 && mv "$CASE/evidence/gates/no-oc6.json" "$CASE/no.json"; }
 
@@ -2583,7 +2784,7 @@ SH
     : >"$F/calls.log"
     mkdir "$CASE/tools"
     while IFS= read -r tool; do ln -s "$tool"/* "$CASE/tools/" 2>/dev/null; done < <(tr ':' '\n' <<<"$PATH")
-    rm -f "$CASE/tools/flock" "$CASE/pool/default/lock"
+    rm -f "$CASE/tools/flock" "$CASE/pool/shared/lock"
     PATH="$CASE/tools" run -- true
     check "b13: no flock: exit 2" rc_is 2
     check "b13: no flock: named" said "paid100 needs flock, so it works on Linux only"
@@ -2780,8 +2981,92 @@ paid20_rows() {
     check "c2: a small machine counts half" rc_is 0
 }
 
+warm_rows() {
+    local busy
+    echo "== warm machines are used while starts are short =="
+    new_case warm-other
+    pool acquire --billed --count 2
+    remote_state stopped
+    edit_state '.sandboxes |= map(if .id == "bx_fake1" then .last_used += 1 else . end)'
+    fake '.starts.day.used = .starts.day.limit'
+    run -- true
+    check "a stopped machine that may not be woken: the run succeeds" rc_is 0
+    check "a stopped machine that may not be woken: the warm one is used" said "reused bx_fake2 (0 starts)"
+
+    new_case warm-busy
+    pool acquire --billed
+    fake '.starts.day.used = .starts.day.limit'
+    busy=".sandboxes[0].busy = {pid: $$, since: $T0, until: ($T0 + 12)}"
+    edit_state "$busy"
+    run -- true
+    check "no start left, no wait: exit 125" rc_is 125
+    check "no start left, no wait: the last line names the limit" test "$(tail -n 1 "$CASE/err")" = "boat-pool: admission refused: remote-window-day"
+    run --wait-secs 55 -- true
+    check "no start left: the run waits for the busy machine" said "reused bx_fake1 (0 starts)"
+    clock "$T0"
+    edit_state "$busy"
+    echo scripts/t/test-ok.sh >"$CASE/suites"
+    pool fanout --billed --worktree "$WT" --suites-file "$CASE/suites" --wait-secs 55
+    check "no start left: a fanout waits for the busy machine" rc_is 0
+    check "no start left: one start in all" calls_are new 1
+
+    new_case window-edge
+    fake '.starts.hour.used = 59'
+    pool acquire --billed
+    check "one start left in the hour window: admitted" rc_is 0
+    new_case window-minute
+    fake '.starts.minute.used = 11'
+    pool acquire --billed
+    check "one start left in the minute window: admitted" rc_is 0
+    check "one start left in the minute window: a start was sent" calls_are new 1
+
+    local verb
+    for verb in run fanout; do
+        new_case "gate-wait-$verb"
+        pool acquire --billed
+        fake '.starts.day.used = .starts.day.limit'
+        edit_state ".sandboxes[0].busy = {pid: $$, since: $T0, until: ($T0 + 200)}"
+        jq '.decision = "no"' "$CASE/evidence/gates/golive.json" >"$CASE/no.json"
+        (for _ in $(seq 1200); do
+            if [ "$(cat "$CASE/clock")" -gt "$((T0 + 10))" ] 2>/dev/null; then mv "$CASE/no.json" "$CASE/evidence/gates/golive.json"; exit; fi
+            sleep 0.02
+        done) &
+        if [ "$verb" = run ]; then
+            run --wait-secs 1000 -- true
+        else
+            echo scripts/t/test-ok.sh >"$CASE/suites"
+            pool fanout --billed --worktree "$WT" --suites-file "$CASE/suites" --wait-secs 1000
+        fi
+        wait
+        check "a gate withdrawn while a $verb waits: exit 2" rc_is 2
+        check "a gate withdrawn while a $verb waits: named" said "is not yes"
+    done
+
+    new_case swap-waits
+    pool acquire --billed --count 2
+    edit_state ".sandboxes[0].busy = {pid: $$, since: $T0, until: ($T0 + 12)} | .sandboxes[1].config = \"held\""
+    fake '.starts.day.used = .starts.day.limit'
+    run --max-sandboxes 2 --wait-secs 55 -- true
+    check "a swap that gets no start: the run waits for the busy machine" said "reused bx_fake1 (0 starts)"
+
+    new_case own-defaults
+    seeded shared 70
+    edit_state ".sandboxes = [range(12) | {id: \"bx_b\(.)\", slot: \"b\(.)\", state: \"warm\", type: \"small\", config: \"held\", worktree: \"\", created_at: $T0, last_used: $T0, idle_ttl: 9000, busy: {pid: $$, since: $T0, until: ($T0 + 9000)}}]"
+    OWN_DEFAULTS=1 run -- true
+    check "no options: machine 13 and start 71 are admitted" rc_is 0
+    clock $((T0 + 1700))
+    fake '.starts.day.used = .starts.day.limit'
+    OWN_DEFAULTS=1 run -- true
+    check "no options: a machine idle for 1700 s is still warm" said "reused bx_fake1 (0 starts)"
+    OWN_DEFAULTS=1 run --pool shared -- true
+    check "no options: joins the shared pool" said "reused bx_fake1 (0 starts)"
+    edit_state ".sandboxes |= map(if .config != \"held\" then .busy = {pid: $$, since: ($T0 + 1700), until: ($T0 + 1800)} else . end)"
+    OWN_DEFAULTS=1 run -- true
+    check "no options: the run waits for the busy machine" said "reused bx_fake1 (0 starts)"
+}
+
 second_service() {
-    local PATH="$PATH" head why tree commit ticket=123 unpublished real_git real_tar
+    local PATH="$PATH" head why tree commit ticket=123 later=456 unpublished real_git real_tar
     new_case second
     real_git=$(command -v git)
     real_tar=$(command -v tar)
@@ -2798,6 +3083,7 @@ second_service() {
     git -C "$WT" update-ref refs/remotes/origin/main "$head"
     printf '%s\n' '#!/usr/bin/env bash' "if [ \"\$1\" = ls-remote ]; then case \$PWD in */scratch.*) cat '$CASE/public'; exit ;; esac; exit 128; fi" \
         "a=(); for x; do [ \"\$x\" != https://github.com/example/project ] || [ ! -d '$CASE/ahead' ] || x='$CASE/ahead'; a+=(\"\$x\"); done" \
+        "case \" \$*\" in *' rev-parse --verify HEAD') if [ -e '$CASE/late-commit' ]; then rm '$CASE/late-commit'; '$real_git' -C '$WT' -c user.name=t -c user.email=t@localhost commit -q --allow-empty -m late; fi ;; esac" \
         "exec '$real_git' \"\${a[@]}\"" >"$CASE/bin/git"
     chmod +x "$CASE/bin/git"
     publish() { printf '%s\trefs/heads/seen\n' "$(git -C "$WT" rev-parse "$1")" >>"$CASE/public"; }
@@ -2816,7 +3102,11 @@ second_service() {
 INSTA_HOME=${BASH_SOURCE[0]%/*}
 insta_may() {
     printf '%s\n' "$RUN_CHANGED" >>"$INSTA_HOME/seen"
-    [ ! -e "$INSTA_HOME/deny" ] && ! grep -wFf "$INSTA_HOME/stay-on-boat" <<<"$3"
+    printf '%s\n' "${GUARD_CHANGE-}" >"$INSTA_HOME/word"
+    INSTA_NO="the ticket is on the list stay-on-boat"
+    ! grep -wFf "$INSTA_HOME/stay-on-boat" <<<"$3" || return 1
+    INSTA_NO="the change holds guard or trust files (a.txt)"
+    [ ! -e "$INSTA_HOME/deny" ]
 }
 POLICY
     jq -n --arg policy "$CASE/policy" '{kind:"instabox",atOnce:3,startsPerDay:7,org:"demo",snapshot:"clean",
@@ -2837,6 +3127,38 @@ POLICY
     check "second service: server expiry and neither kind of secret" grep -qE '^create .*--delete-after [0-9]+[ms] .*--no-vault --secrets none' "$F/second"
     check "second service: deleted" grep -q '^rm ' "$F/second"
     check "second service: Boat has no start" calls_are new 0
+    cp "$F/limits.json" "$CASE/limits.kept"
+    cp "$CASE/evidence/gates/oc1.json" "$CASE/oc1.kept"
+    cp "$F/second" "$CASE/second.kept"
+    record oc1 '.extra_starts = "wallet" | .auto_topup = "off" | .wallet_dollars = 8'
+    fake '.keepGoing = {mode: "wallet", enabled: false} | .wallet = {balanceDollars: 5} | .startLimitsWithWallet = {perDay: 6000, perHour: 2400, perMinute: 240} | .nextStartDollars = 0.5'
+    run --max-starts-per-day place -- true
+    check "included starts used: the second service runs it" said "provider=instabox"
+    check "included starts used: the refusal is named" said "admission refused: included-starts-used"
+    cp "$CASE/oc1.kept" "$CASE/evidence/gates/oc1.json"
+    cp "$CASE/limits.kept" "$F/limits.json"
+    fake '.nextStartDollars = 0 | .starts.day.used = .starts.day.limit'
+    run -- true
+    check "the day window is full: the second service runs it" said "provider=instabox"
+    check "used-up starts: Boat has no start" calls_are new 0
+    cp "$CASE/limits.kept" "$F/limits.json"
+    places instabox
+    : >"$F/second"
+    : >"$CASE/late-commit"
+    run -- true
+    check "a commit after the first look: InstaBox refuses" rc_is 125
+    check "a commit after the first look: reason" said "the head changed since"
+    git -C "$WT" reset -q --soft "$head"
+    for why in assume-unchanged skip-worktree; do
+        git -C "$WT" update-index "--$why" a.txt
+        run -- true
+        check "a file hidden by $why: InstaBox refuses" rc_is 125
+        check "a file hidden by $why: reason" said "a file is hidden from git"
+        git -C "$WT" update-index "--no-$why" a.txt
+    done
+    check "a changed head or a hidden file: no machine" test "$(grep -c '^create ' "$F/second")" = 0
+    places boat instabox
+    cp "$CASE/second.kept" "$F/second"
     fake '.nextStartDollars = 0 | .activeSandboxes = .maxActiveSandboxes'
     echo 7 >"$F/exit"
     run -- bash scripts/t/test-red.sh
@@ -2869,23 +3191,21 @@ POLICY
     jq 'del(.cost.extraStartsUSD)' "$F/free" >"$F/usage"
     run -- true
     check "no paid start listed yet: runs" said "provider=instabox"
-    paid='.cost.starts.extraStarts = "pay" | .cost.starts.windows[1].used = 8'
-    jq "$paid | .cost.starts.nextStartUSD = 1" "$F/free" >"$F/usage"
-    run -- true
-    check "a paid start the money covers: runs" said "provider=instabox"
-    jq "$paid | .cost.starts.nextStartUSD = 1 | .cost.costUSD = 6 | .cost.overageUSD = 2" "$F/free" >"$F/usage"
-    run -- true
-    check "paid starts with the allowance used up: runs" said "provider=instabox"
-    jq "$paid | .cost.starts.nextStartUSD = 7" "$F/free" >"$F/usage"
-    run -- true
-    check "a paid start the money does not cover: refused" rc_is 125
-    for why in '.cost.starts.windows[1].max = 8' '.cost.starts.extraMonthUSD = 8' '.cost.costUSD = 7 | .cost.creditsUSD = 3' \
-        '.cost.starts.extraDayCapUSD = 5 | .cost.starts.extraDayUSD = 4.5' '.cost.starts.extraDayCapUSD = 5'; do
-        jq "$paid | .cost.starts.nextStartUSD = 1 | $why" "$F/free" >"$F/usage"
+    pay='.cost.starts.extraStarts = "pay"'
+    paid="$pay | .cost.starts.windows[1].used = 8"
+    for why in "$paid" "$pay | .cost.starts.windows[0] |= (.used = 3 | .included = 3)" \
+        "$pay | .cost.starts.windows[2].used = 8" "$pay | .cost.starts.nextStartUSD = 1"; do
+        jq "$why" "$F/free" >"$F/usage"
         run -- true
-        check "a paid start is refused: $why" rc_is 125
+        check "a start that would be bought is refused: $why" rc_is 125
+        check "a start that would be bought: reason" said "no free machine or included start"
     done
-    for why in '.cost.costUSD = 10 | .cost.creditsUSD = 4' "$paid | .cost.starts.nextStartUSD = 1 | .cost.costUSD = 10 | .cost.creditsUSD = 4"; do
+    for why in "$pay" "$pay | .cost.costUSD = 6 | .cost.overageUSD = 2"; do
+        jq "$why" "$F/free" >"$F/usage"
+        run -- true
+        check "extra starts on, an included start is free: $why" said "provider=instabox"
+    done
+    for why in '.cost.costUSD = 10 | .cost.creditsUSD = 4' "$pay | .cost.costUSD = 10 | .cost.creditsUSD = 4"; do
         jq "$why" "$F/free" >"$F/usage"
         run -- true
         check "used credit is counted once: $why" said "provider=instabox"
@@ -2971,7 +3291,8 @@ POLICY
     (cd "$WT" && payload -- bash keeper.sh && exit "$rc")
     rc=$?
     check "wrong pack: refused" rc_is 125
-    check "wrong pack: reason" said "payload verification"
+    check "wrong pack: reason" said "start refused"
+    check "wrong pack: it is the first answer" not_said "instabox refused"
     echo dirty >>"$WT/a.txt"
     run -- true
     check "uncommitted tree" said "clean"
@@ -3019,6 +3340,7 @@ POLICY
     printf '%s\n^%s\n' "$commit" "$head" | git -C "$WT" pack-objects --revs --thin --stdout -q >"$CASE/payload/tree.pack" || exit 1
     printf '%s=%s\n' head "$unpublished" base "$head" tree "$tree" commit "$commit" >"$CASE/payload/meta"
     printf '%s\n' '#!/usr/bin/env bash' 'if [ "$1" = stdin ]; then cat >/dev/null; fi' \
+        'if [ "$1" = git ] && [ -f "$HOME/unread" ]; then echo "1:00PM ERR [git] fatal: Invalid revision range" >&2; fi' \
         'if [ "$1" = dir ] && [ -f "${!#}/a.txt" ]; then cat "${!#}/a.txt" >"$HOME/scanned"; [ ! -f "$HOME/hit" ]; fi' >"$CASE/bin/gitleaks"
     fake '.activeSandboxes = 0 | .nextStartDollars = 1'
     (cd "$WT" && payload --pool upload -- bash keeper.sh && exit "$rc")
@@ -3027,20 +3349,37 @@ POLICY
     check "unpublished upload: exact commit" said "commit=$unpublished exit=0"
     check "unpublished upload: shared policy saw the changed file" grep -qx a.txt "$CASE/policy/seen"
     check "unpublished upload: scan sees the new tree" grep -qx new "$CASE/home/scanned"
-    for why in barred missing guard scan internal; do
+    for why in barred missing guard internal; do
         case "$why" in
             barred) echo "$ticket" >"$CASE/policy/stay-on-boat" ;;
             missing) rm "$CASE/policy/stay-on-boat" ;;
             guard) echo 98765 >"$CASE/policy/stay-on-boat"; touch "$CASE/policy/deny" ;;
-            scan) rm "$CASE/policy/deny"; touch "$CASE/home/hit" ;;
-            internal) rm "$CASE/home/hit"; git -C "$WT" branch INTERNAL-work ;;
+            internal) rm "$CASE/policy/deny"; git -C "$WT" branch INTERNAL-work ;;
         esac
         (cd "$WT" && payload --pool upload -- bash keeper.sh && exit "$rc")
         rc=$?
         check "unpublished upload: $why stays on Boat" rc_is 125
         check "unpublished upload: Boat reports no room for $why" said "next-start-paid"
+        case "$why" in
+            barred) check "unpublished upload: the rule for $why" said "(rule: listed)" ;;
+            missing) check "unpublished upload: the rule for $why" said "(rule: files)" ;;
+            guard) check "unpublished upload: the rule for $why" said "(rule: guard)" ;;
+        esac
     done
     git -C "$WT" branch -d INTERNAL-work
+    rm -r "$CASE/pool/scans"
+    touch "$CASE/home/hit"
+    (cd "$WT" && payload --pool upload -- bash keeper.sh && exit "$rc")
+    rc=$?
+    check "unpublished upload: a finding ends the start" rc_is 125
+    check "unpublished upload: a finding: reason" said "start refused: gitleaks hit"
+    rm "$CASE/home/hit"
+    touch "$CASE/home/unread"
+    (cd "$WT" && payload --pool upload -- bash keeper.sh && exit "$rc")
+    rc=$?
+    check "unpublished upload: commits that could not be read end the start" rc_is 125
+    check "unpublished upload: commits that could not be read: reason" said "start refused: gitleaks hit or scan failed"
+    rm "$CASE/home/unread"
     check "unpublished upload: only one eligible start" test "$(grep -c '^create ' "$F/second")" = 7
     fake '.nextStartDollars = 0'
     jq '.machines = 3' "$F/free" >"$F/usage"
@@ -3094,6 +3433,31 @@ POLICY
     check "InstaBox first and full: Boat takes it" said "provider=boat machine=bx_fake"
     cp "$F/free" "$F/usage"
     : >"$F/second"
+    : >"$F/calls.log"
+    rm -r "$CASE/pool/scans"
+    touch "$CASE/home/hit"
+    (cd "$WT" && payload --pool first -- bash keeper.sh && exit "$rc")
+    rc=$?
+    check "InstaBox first, a finding: refused" rc_is 125
+    check "InstaBox first, a finding: reason" said "start refused: gitleaks hit"
+    check "InstaBox first, a finding: no InstaBox machine" test "$(grep -c '^create ' "$F/second")" = 0
+    check "InstaBox first, a finding: no Boat call" no_calls
+    rm "$CASE/home/hit"
+    cp "$CASE/payload/tree.pack" "$CASE/whole.pack"
+    echo changed >>"$CASE/payload/tree.pack"
+    for why in first only; do
+        if [ "$why" = first ]; then places instabox boat; else places instabox; fi
+        (cd "$WT" && payload --pool first -- bash keeper.sh && exit "$rc")
+        rc=$?
+        check "InstaBox $why, wrong pack: refused" rc_is 125
+        check "InstaBox $why, wrong pack: reason" said "start refused: gitleaks hit or scan failed"
+        check "InstaBox $why, wrong pack: no InstaBox machine" test "$(grep -c '^create ' "$F/second")" = 0
+        check "InstaBox $why, wrong pack: no Boat call" no_calls
+        check "InstaBox $why, wrong pack: it is the first answer" not_said "instabox refused"
+    done
+    mv "$CASE/whole.pack" "$CASE/payload/tree.pack"
+    places instabox boat
+    : >"$F/second"
     : >"$CASE/payload/models.tar"
     (cd "$WT" && payload --pool first -- bash test-canon-path.sh && exit "$rc")
     rc=$?
@@ -3101,6 +3465,12 @@ POLICY
     check "a Boat-only file in the payload: no InstaBox machine" test "$(grep -c '^create ' "$F/second")" = 0
     check "a Boat-only file in the payload: Boat takes it" said "provider=boat machine=bx_fake"
     rm "$CASE/payload/models.tar"
+    mkdir "$CASE/away" && mv "$CASE/payload/meta" "$CASE/payload/tree.pack" "$CASE/away/"
+    (cd "$WT" && payload --pool first -- true && exit "$rc")
+    rc=$?
+    check "a payload that names no commit: Boat takes it" said "provider=boat machine=bx_fake"
+    check "a payload that names no commit: InstaBox says nothing" not_said "instabox refused"
+    mv "$CASE/away/meta" "$CASE/away/tree.pack" "$CASE/payload/"
     : >"$F/second"
     : >"$F/calls.log"
 
@@ -3116,7 +3486,8 @@ POLICY
     echo changed >>"$CASE/payload/tree.pack"
     (cd "$WT" && payload --pool first -- bash test-canon-path.sh && exit "$rc")
     rc=$?
-    check "a payload that is not the head it names: no commit is named" said "commit=unknown"
+    check "a payload whose pack is not the commit it names: refused" rc_is 125
+    check "a payload whose pack is not the commit it names: reason" said "start refused"
     cp "$CASE/tree.kept" "$CASE/payload/tree.pack"
 
     boat_never() {
@@ -3312,10 +3683,42 @@ SH
     EXTRA_ENV=""
     check "a caller's index file: the upload runs" said "provider=instabox"
     check "a caller's index file is left alone" cmp -s "$CASE/other.index" "$CASE/other.kept"
+
+    git -C "$WT" checkout -q --detach
+    run --pool alone -- true
+    check "no branch name: the ticket of a branch that holds the commit" said "provider=instabox machine=pool-$ticket-"
+    (cd "$WT" && payload --pool alone -- true && exit "$rc")
+    rc=$?
+    check "no branch name, a payload: InstaBox refuses" said "a payload needs a branch"
+    echo "$ticket" >"$CASE/home/.himmel/state/never-boat"
+    run --pool alone -- true
+    check "no branch name, barred ticket: refused" said "instabox refused: barred ticket"
+    echo 98765 >"$CASE/home/.himmel/state/never-boat"
+    git -C "$WT" branch INTERNAL-detached
+    run --pool alone -- true
+    check "no branch name, held by an INTERNAL branch: refused" said "internal change"
+    git -C "$WT" branch -d INTERNAL-detached
+    git -C "$WT" -c user.name=t -c user.email=t@localhost commit -q --allow-empty -m "fix: himmel-$later later"
+    run --pool alone -- true
+    check "no branch name: the ticket of its commits" said "provider=instabox machine=pool-$later-"
+    echo "$later" >"$CASE/home/.himmel/state/never-boat"
+    run --pool alone -- true
+    check "no branch name, a commit on a barred ticket: refused" said "instabox refused: barred ticket"
+    echo 98765 >"$CASE/home/.himmel/state/never-boat"
+    git -C "$WT" checkout -q --detach "$unpublished"
+    git -C "$WT" -c user.name=t -c user.email=t@localhost commit -q --allow-empty -m plain
+    run --pool alone -- true
+    check "no branch name and no ticket: refused" rc_is 125
+    check "no branch name and no ticket: reason" said "unknown ticket"
+    git -C "$WT" branch plain-held
+    git -C "$WT" worktree add -q "$CASE/himmel-$ticket-folder" plain-held
+    run --pool alone -- true
+    check "a folder name that holds a ticket number supplies no ticket" said "unknown ticket"
+    git -C "$WT" checkout -q "feat/himmel-$ticket-test"
     git config -f "$CASE/home/.gitconfig" core.attributesFile "$CASE/attributes"
     git config -f "$CASE/home/.gitconfig" filter.swap.smudge 'echo dirty'
     git config -f "$CASE/home/.gitconfig" filter.swap.clean cat
-    rm -f "$CASE/home/scanned"
+    rm -rf "$CASE/home/scanned" "$CASE/pool/scans"
     run --pool alone -- true
     check "InstaBox, a checkout filter: the run succeeds" rc_is 0
     check "InstaBox, a checkout filter: the scan reads the commit" grep -qx new "$CASE/home/scanned"
@@ -3395,6 +3798,7 @@ SH
     run --pool alone -- true
     check "branch ignore file, no finding: sent" rc_is 0
     check "branch ignore file, no finding: the tree goes whole" grep -qx './.gitleaksignore' "$F/received"
+    rm -r "$CASE/pool/scans"
     echo dir >"$CASE/home/finding"
     run --pool alone -- true
     check "branch ignore file, finding in the tree: refused" rc_is 125
@@ -3409,14 +3813,349 @@ SH
     (cd "$WT" && payload --pool alone -- bash keeper.sh && exit "$rc")
     rc=$?
     check "branch ignore file, finding in the history: refused" rc_is 125
-    check "branch ignore file, finding in the history: reason" said "payload verification or gitleaks failed"
+    check "branch ignore file, finding in the history: reason" said "gitleaks hit"
     rm "$CASE/home/finding"
+    scans_once
+    git -C "$WT" checkout -qf -B "feat/himmel-$ticket-word" "$head" && git -C "$WT" clean -qfd || exit 1
+    echo 98765 >"$CASE/policy/stay-on-boat"
+    rm -f "$CASE/policy/deny" "$CASE/home/hit"
+    cp "$F/free" "$F/usage"
+    places instabox
+    mkdir -p "$WT/scripts/hooks" && echo probe >"$WT/scripts/hooks/probe.sh"
+    git -C "$WT" add -A && git -C "$WT" -c user.name=t -c user.email=t@localhost commit -qm probe || exit 1
+    for why in "" gap open; do
+        EXTRA_ENV="GUARD_CHANGE=$why" run --pool word -- true
+        check "unpublished guard file, word '$why': refused" rc_is 125
+        check "unpublished guard file, word '$why': reason" said "unpublished change to guard or trust files"
+    done
+    git -C "$WT" reset -q --hard "$head"
+    echo probe >"$WT/probe.txt"
+    git -C "$WT" add -A && git -C "$WT" -c user.name=t -c user.email=t@localhost commit -qm probe || exit 1
+    EXTRA_ENV="GUARD_CHANGE=open" run --pool word -- true
+    check "an ordinary unpublished change still runs there" said "provider=instabox"
+    check "the caller's word reaches the policy" grep -qx open "$CASE/policy/word"
+    git -C "$WT" reset -q --hard "$head"
+    mkdir -p "$WT/scripts/ci" && echo '^listed/' >"$WT/scripts/ci/ci-trust-paths.txt"
+    git -C "$WT" add -A && git -C "$WT" -c user.name=t -c user.email=t@localhost commit -qm list || exit 1
+    : >"$CASE/public"
+    publish HEAD
+    printf '%s\tHEAD\n' "$(git -C "$WT" rev-parse HEAD)" >>"$CASE/public"
+    mkdir "$WT/listed" && echo probe >"$WT/listed/probe.txt"
+    git -C "$WT" add -A && git -C "$WT" -c user.name=t -c user.email=t@localhost commit -qm probe || exit 1
+    run --pool word -- true
+    check "unpublished file of the trust list: refused" said "unpublished change to guard or trust files"
+    for why in scripts/himmel/phase-entry.sh core/internal/guards/check.go .codex/run-hook.sh .gitleaks.toml lib/boat-fence.sh; do
+        git -C "$WT" reset -q --hard "$head"
+        mkdir -p "$(dirname "$WT/$why")" && echo probe >>"$WT/$why"
+        git -C "$WT" add -f "$why" && git -C "$WT" -c user.name=t -c user.email=t@localhost commit -qm probe || exit 1
+        run --pool word -- true
+        check "unpublished $why: refused" said "unpublished change to guard or trust files"
+    done
+    git -C "$WT" reset -q --hard "$head"
+    cp "$HERE/fixtures/fake-boat-cli.sh" "$CASE/bin/boat" && chmod +x "$CASE/bin/boat" || exit 1
+    jq -cn --arg a "$ACCT" '{account_id: $a, plan: "trial"}' >"$CASE/state/config.json"
+    places instabox boat
+    fake '.nextStartDollars = 0 | .activeSandboxes = 0'
+    : >"$F/second"
+    run --pool only --boat-only -- true
+    check "boat only: Boat takes it" said "provider=boat"
+    check "boat only: the second service is not asked" test ! -s "$F/second"
+    fake '.nextStartDollars = 1'
+    run --pool only-none --boat-only -- true
+    check "boat only, no start: no result" rc_is 125
+    check "boat only, no start: said" said "admission refused: next-start-paid"
+    check "boat only, no start: the second service is not asked" test ! -s "$F/second"
+    places instabox
+    run --pool only-none --boat-only -- true
+    check "boat only, Boat left out of the list: refused" said "vm.places leaves Boat out"
+}
+
+one_answer() {
+    local why base tree commit list packed
+    refused_early() {
+        check "one answer: $1: refused" rc_is 125
+        check "one answer: $1: reason" said "start refused: gitleaks hit or scan failed"
+        check "one answer: $1: no machine" not_called "new|push"
+    }
+    for why in committed changed untracked linked word; do
+        new_case "answer-$why"
+        case "$why" in
+            committed) echo planted-finding >"$WT/b.txt" && git -C "$WT" -c user.name=t -c user.email=t@localhost commit -qam planted ;;
+            changed) echo planted-finding >>"$WT/b.txt" ;;
+            untracked) echo planted-finding >"$WT/new.txt" ;;
+            linked) mkdir "$WT/planted-finding" && echo ok >"$WT/planted-finding/file" && ln -s planted-finding/file "$WT/link" ;;
+        esac
+        if [ "$why" = word ]; then run -- echo planted-finding; else run -- true; fi
+        refused_early "$why"
+    done
+    new_case answer-fanout
+    echo planted-finding >"$WT/new.txt"
+    echo scripts/t/test-ok.sh >"$CASE/suites"
+    pool fanout --billed --worktree "$WT" --suites-file "$CASE/suites"
+    refused_early "fanout"
+    new_case answer-fanout-word
+    echo 'exit 0' >"$WT/scripts/t/planted-finding.sh"
+    git -C "$WT" add -A && git -C "$WT" -c user.name=t -c user.email=t@localhost commit -qm named || exit 1
+    echo scripts/t/planted-finding.sh >"$CASE/suites"
+    pool fanout --billed --worktree "$WT" --suites-file "$CASE/suites"
+    refused_early "a suite's name"
+    new_case answer-fanout-late
+    for why in 1 2 3; do echo 'exit 0' >"$WT/scripts/t/s$why.sh"; echo "scripts/t/s$why.sh"; done >"$CASE/suites"
+    printf '%s\n' '#!/usr/bin/env bash' "echo planted-finding >'$WT/late.txt'" >"$F/on-new" && chmod +x "$F/on-new"
+    pool fanout --billed --worktree "$WT" --suites-file "$CASE/suites"
+    check "one answer: fanout, a late finding: refused" rc_is 125
+    check "one answer: fanout, a late finding: one line" test "$(grep -c 'start refused' "$CASE/err")" = 1
+    check "one answer: fanout, a late finding: nothing sent" not_pushed 'late[.]txt'
+    check "one answer: fanout, a late finding: no suite passes" test "$(grep -c '^\[PASS\]' "$CASE/out")" = 0
+    payload_case answer-payload
+    echo planted-finding >"$CASE/payload/two.txt"
+    payload -- true
+    refused_early "payload"
+    asked() { (cd "$WT" && pool scan --payload "$CASE/payload" "$@" && exit "$rc"); rc=$?; }
+    asked -- true
+    refused_early "scan, a finding in the folder"
+    echo fine >"$CASE/payload/two.txt"
+    asked -- true
+    check "one answer: scan, nothing to object to" rc_is 0
+    check "one answer: scan, nothing to object to: no machine" not_called "new|push"
+    asked -- echo planted-finding
+    refused_early "scan, a finding in the words"
+    base=$(git -C "$WT" rev-parse HEAD)
+    echo more >>"$WT/b.txt" && git -C "$WT" -c user.name=t -c user.email=t@localhost commit -qam more || exit 1
+    commit=$(git -C "$WT" rev-parse HEAD)
+    printf '%s\n' '#!/usr/bin/env bash' '[ "$1" != git ] || { echo "$*" >"$HOME/range"; [ ! -e "$HOME/finding" ]; }' >"$CASE/bin/gitleaks" && chmod +x "$CASE/bin/gitleaks"
+    PATH="$CASE/bin:$PATH" asked --commits "$base..$commit" -- true
+    check "one answer: scan, clean commits" rc_is 0
+    check "one answer: scan reads the named commits" grep -q -- "--log-opts=$base..$commit " "$CASE/home/range"
+    touch "$CASE/home/finding"
+    PATH="$CASE/bin:$PATH" asked --commits "$base..$commit" -- true
+    refused_early "scan, a finding in the commits"
+    rm "$CASE/home/finding"
+    printf 'planted-finding\0' >"$WT/c.bin" && git -C "$WT" add c.bin && git -C "$WT" -c user.name=t -c user.email=t@localhost commit -qm binary &&
+        git -C "$WT" rm -q c.bin && git -C "$WT" -c user.name=t -c user.email=t@localhost commit -qm back || exit 1
+    printf '%s\n' '#!/usr/bin/env bash' '[ "$1" != dir ] || ! grep -rq planted-finding .' >"$CASE/bin/gitleaks"
+    PATH="$CASE/bin:$PATH" asked --commits "$base..$commit" -- true
+    check "one answer: scan, commits without the binary file" rc_is 0
+    PATH="$CASE/bin:$PATH" asked --commits "$commit..$(git -C "$WT" rev-parse HEAD)" -- true
+    refused_early "scan, a finding in a binary file that a later commit takes back"
+    printf '%s\n' '#!/usr/bin/env bash' '[ "$1" != stdin ] || ! grep -q planted-finding' >"$CASE/bin/gitleaks"
+    PATH="$CASE/bin:$PATH" asked --commits "$base..$commit" -- true
+    check "one answer: scan, commits with clean texts" rc_is 0
+    git -C "$WT" -c user.name=t -c user.email=t@localhost commit -q --allow-empty -m planted-finding || exit 1
+    PATH="$CASE/bin:$PATH" asked --commits "$commit..$(git -C "$WT" rev-parse HEAD)" -- true
+    refused_early "scan, a finding in a commit message"
+    (cd "$WT" && pool run --billed --payload "$CASE/payload" --commits "$base..$commit" -- true && exit "$rc")
+    rc=$?
+    check "one answer: only scan takes commits" rc_is 2
+    payload_case answer-archive
+    mkdir "$CASE/packed" && echo planted-finding >"$CASE/packed/in.txt" && tar -C "$CASE/packed" -cf "$CASE/payload/files.tar" in.txt
+    printf '%s\n' '#!/usr/bin/env bash' '[ "$1" != dir ] || ! grep -q planted-finding in.txt' >"$CASE/bin/gitleaks" && chmod +x "$CASE/bin/gitleaks"
+    PATH="$CASE/bin:$PATH" payload -- true
+    refused_early "archive"
+    new_case answer-committed-archive
+    mkdir "$CASE/packed" && echo planted-finding >"$CASE/packed/in.txt" && tar -C "$CASE/packed" -cf "$WT/files.tar" in.txt
+    git -C "$WT" add files.tar && git -C "$WT" -c user.name=t -c user.email=t@localhost commit -qm archive || exit 1
+    printf '%s\n' '#!/usr/bin/env bash' '[[ "$1" != dir || " $* " != *" --max-archive-depth "* || ! -f files.tar ]] || ! tar -xOf files.tar | grep -q planted-finding' >"$CASE/bin/gitleaks" && chmod +x "$CASE/bin/gitleaks"
+    PATH="$CASE/bin:$PATH" run -- true
+    refused_early "a committed archive"
+    payload_case answer-ignore-names
+    echo planted-finding >"$CASE/payload/.ignorelist" && : >"$CASE/payload/.gitleaksignore"
+    payload -- true
+    refused_early "a file beside an ignore list"
+    for why in same other copied extra tail link; do
+        payload_case "answer-pack-$why"
+        base=$(git -C "$WT" rev-parse HEAD)
+        [ "$why" != copied ] || { mkdir "$WT/new" && cp "$WT/a.txt" "$WT/new/copy.txt" && git -C "$WT" add new; } || exit 1
+        [ "$why" != link ] || { mkdir "$WT/sub" && link=$(git -C "$WT" -c user.name=t -c user.email=t@localhost commit-tree 'HEAD^{tree}' -m strange </dev/null) &&
+            git -C "$WT" update-index --add --cacheinfo "160000,$link,sub"; } || exit 1
+        seq 2000 >"$WT/b.txt" && git -C "$WT" -c user.name=t -c user.email=t@localhost commit -qam numbers || exit 1
+        tree=$(git -C "$WT" rev-parse 'HEAD^{tree}')
+        commit=$(GIT_AUTHOR_NAME=offbox GIT_AUTHOR_EMAIL=offbox@localhost GIT_AUTHOR_DATE='@0 +0000' \
+            GIT_COMMITTER_NAME=offbox GIT_COMMITTER_EMAIL=offbox@localhost GIT_COMMITTER_DATE='@0 +0000' \
+            git -C "$WT" commit-tree "$tree" -p "$base" -m offbox </dev/null) || exit 1
+        printf '%s=%s\n' head "$(git -C "$WT" rev-parse HEAD)" base "$base" tree "$tree" commit "$commit" >"$CASE/payload/meta"
+        list=$(git -C "$WT" rev-list --objects "$commit" "^$base")
+        [ "$why" != link ] || list+=$'\n'$link
+        [ "$why" != extra ] || list+=$'\n'$(echo extra | git -C "$WT" hash-object -w --stdin)
+        packed=(-c pack.compression=9); [ "$why" = same ] || packed=(-c pack.compression=0)
+        if [ "$why" = copied ]; then
+            printf '%s\n^%s\n' "$commit" "$base" | git -C "$WT" -c pack.useSparse=true pack-objects --revs --thin --stdout -q >"$CASE/payload/tree.pack" || exit 1
+        else
+            git -C "$WT" "${packed[@]}" pack-objects --no-reuse-object --stdout -q <<<"$list" >"$CASE/payload/tree.pack" || exit 1
+        fi
+        [ "$why" != tail ] || python3 -I -c 'import hashlib, sys
+data = open(sys.argv[1], "rb").read() + b"strange"
+open(sys.argv[1], "wb").write(data + hashlib.sha1(data).digest())' "$CASE/payload/tree.pack" || exit 1
+        (cd "$WT" && payload -- true && exit "$rc")
+        rc=$?
+        case "$why" in
+            extra | tail | link) refused_early "a pack ($why)" ;;
+            *) check "one answer: a pack ($why) runs" rc_is 0 ;;
+        esac
+    done
+    for why in error missing skipped unread; do
+        new_case "answer-$why"
+        printf '%s\n' '#!/usr/bin/env bash' '[ "$1" != dir ] || exit 126' >"$CASE/bin/gitleaks" && chmod +x "$CASE/bin/gitleaks"
+        case "$why" in
+            missing) printf '%s\n' '#!/usr/bin/env bash' 'exit 127' >"$CASE/bin/gitleaks" ;;
+            skipped) printf '%s\n' '#!/usr/bin/env bash' '[ "$1" != dir ] || echo "1:00PM WRN skipping file: permission denied path=x" >&2' >"$CASE/bin/gitleaks" ;;
+            unread) printf '%s\n' '#!/usr/bin/env bash' '[ "$1" != stdin ] || echo "1:00PM ERR error=\"stderr is not empty\"" >&2' >"$CASE/bin/gitleaks" ;;
+        esac
+        PATH="$CASE/bin:$PATH" run -- true
+        refused_early "scan $why"
+    done
+    new_case answer-late
+    printf '%s\n' '#!/usr/bin/env bash' "echo planted-finding >'$WT/late.txt'" >"$F/on-new" && chmod +x "$F/on-new"
+    run -- true
+    check "one answer: a file that changed after the first look: refused" rc_is 125
+    check "one answer: a file that changed after the first look: reason" said "start refused"
+    check "one answer: a file that changed after the first look: not sent" not_pushed 'late[.]txt'
+    new_case answer-clean
+    echo planted-finding >"$WT/kept.log"
+    echo fine >"$WT/new.txt"
+    run -- cat new.txt
+    check "one answer: clean files run" rc_is 0
+    check "one answer: a file that is not sent does not count" not_pushed 'kept[.]log'
+    echo finer >"$WT/new.txt"
+    run -- cat new.txt
+    check "one answer: a second start with a change runs" printed finer
+    echo planted-finding >"$WT/new.txt"
+    run -- cat new.txt
+    check "one answer: a finding ends a start on a warm machine" rc_is 125
+    check "one answer: a finding ends a start on a warm machine: nothing runs" test ! -s "$CASE/out"
+    new_case answer-late-link
+    run -- true
+    echo fine >"$WT/new.txt"
+    echo fine >"$WT/planted-finding"
+    printf '%s\n' '#!/usr/bin/env bash' 'case "$1" in stdin) ! grep -q planted-finding ;;' "dir) ln -sfn planted-finding '$WT/link' ;; esac" >"$CASE/bin/gitleaks" && chmod +x "$CASE/bin/gitleaks"
+    PATH="$CASE/bin:$PATH" run -- true
+    check "one answer: a link that changed after the first look: refused" rc_is 125
+    check "one answer: a link that changed after the first look: reason" said "start refused"
+    check "one answer: a link that changed after the first look: its list is not sent" not_pushed ' keep$'
+}
+
+scans_once() {
+    local pid name mark tree base commit
+    cat >"$CASE/bin/gitleaks" <<'FAKE'
+#!/usr/bin/env bash
+case "$1" in
+    stdin) cat >/dev/null ;;
+    version) cat "$HOME/scan-version" 2>/dev/null || true ;;
+    git) [ -d "${!#}" ] ;;
+    dir)
+        [ "${!#}" = . ] || exit 0
+        find . -type f | LC_ALL=C sort >"$HOME/listed"
+        echo scan >>"$HOME/scan-count"
+        [ ! -e "$HOME/scan-slow" ] || sleep 3
+        [ ! -e "$HOME/scan-swap" ] || echo '# swapped' >>"$0"
+        [ ! -e "$HOME/scan-error" ] || exit 126
+        ! grep -rq planted-finding . ;;
+esac
+FAKE
+    listed() { rm -f "$CASE/home/listed"; run --pool alone -- true; }
+    commit() { git -C "$WT" add -A && git -C "$WT" -c user.name=t -c user.email=t@localhost commit -qm "$1" || exit 1; }
+    only() { [ "$(tr '\n' ' ' <"$CASE/home/listed")" = "$1 " ]; }
+    whole() { [ "$(wc -l <"$CASE/home/listed")" -eq "$(git -C "$WT" ls-files | wc -l)" ]; }
+    rm -rf "$CASE/pool/scans"
+    jq '.machines = 0' "$F/free" >"$F/usage"
+    listed
+    check "scan once: the first commit is scanned whole" whole
+    listed
+    check "scan once: the same commit runs" rc_is 0
+    check "scan once: the same commit is not scanned again" test ! -e "$CASE/home/listed"
+    echo changed >"$WT/a.txt"; commit changed
+    listed
+    check "scan once: changed content is scanned again, and only that" only ./a.txt
+    mv "$WT/a.txt" "$WT/moved.txt"; commit moved
+    listed
+    check "scan once: an old file at a new path is scanned" only ./moved.txt
+    echo planted-finding >"$WT/b.txt"; commit bad
+    listed
+    check "scan once: a finding is refused" said "gitleaks hit"
+    echo more >"$WT/c.txt"; commit "on top of a finding"
+    listed
+    check "scan once: a commit with a finding is no base" only "./b.txt ./c.txt"
+    check "scan once: the finding is refused again" said "gitleaks hit"
+    rm "$WT/b.txt"; commit clean
+    listed
+    check "scan once: clean again runs" rc_is 0
+    echo again >"$WT/c.txt"; commit "scanner error"
+    touch "$CASE/home/scan-error"
+    listed
+    check "scan once: a scan that ends in an error is refused" said "gitleaks hit"
+    rm "$CASE/home/scan-error"
+    listed
+    check "scan once: a commit whose scan ended in an error is scanned again" only ./c.txt
+    echo swap >"$WT/c.txt"; commit swap
+    cp "$CASE/bin/gitleaks" "$CASE/gitleaks.kept"
+    touch "$CASE/home/scan-swap"
+    listed
+    check "scan once: a scan during which the program changed is refused" said "gitleaks hit"
+    rm "$CASE/home/scan-swap"
+    cp "$CASE/gitleaks.kept" "$CASE/bin/gitleaks"
+    listed
+    check "scan once: a scan during which the program changed is no base" only ./c.txt
+    echo 2 >"$CASE/home/scan-version"
+    listed
+    check "scan once: another version of the scan program scans whole" whole
+    echo '# another program' >>"$CASE/bin/gitleaks"
+    listed
+    check "scan once: another scan program scans whole" whole
+    echo '# another rule' >>"$WT/.gitleaks.toml"; commit rules
+    listed
+    check "scan once: unpublished scan rules stay off the second service" said "unpublished change to guard or trust files"
+    publish HEAD
+    printf '%s\tHEAD\n' "$(git -C "$WT" rev-parse HEAD)" >"$CASE/public.main"
+    grep -v "$(printf '\tHEAD')\$" "$CASE/public" >>"$CASE/public.main"
+    mv "$CASE/public.main" "$CASE/public"
+    listed
+    check "scan once: changed rules scan whole" whole
+    for name in .gitleaksignore .gitattributes; do
+        echo '# changed' >>"$WT/$name"; commit "$name"
+        listed
+        check "scan once: a changed $name scans whole" whole
+    done
+    echo lost >"$WT/a.txt"; commit lost
+    for mark in "$CASE/pool/scans"/*; do case "$mark" in *.lock) ;; *) touch "${mark%/*}/$(printf '%040d' 1)-${mark##*-}" ;; esac; done
+    listed
+    check "scan once: a base this repository does not have scans whole" whole
+    echo both >"$WT/a.txt"; commit both
+    : >"$CASE/home/scan-count"
+    touch "$CASE/home/scan-slow"
+    (LOG=held- run --pool alone -- true; exit "$rc") &
+    pid=$!
+    run --pool other -- true
+    check "scan once: the second start of a commit runs" rc_is 0
+    wait "$pid"; rc=$?
+    check "scan once: the first start of a commit runs" rc_is 0
+    check "scan once: two starts of one commit scan once" test "$(grep -c scan "$CASE/home/scan-count")" = 1
+    rm "$CASE/home/scan-slow"
+    tree=$(git -C "$WT" rev-parse 'HEAD^{tree}')
+    base=$(git -C "$WT" rev-parse HEAD~1)
+    commit=$(GIT_AUTHOR_NAME=offbox GIT_AUTHOR_EMAIL=offbox@localhost GIT_AUTHOR_DATE='@0 +0000' \
+        GIT_COMMITTER_NAME=offbox GIT_COMMITTER_EMAIL=offbox@localhost GIT_COMMITTER_DATE='@0 +0000' \
+        git -C "$WT" commit-tree "$tree" -p "$base" -m offbox </dev/null) || exit 1
+    printf '%s\n^%s\n' "$commit" "$base" | git -C "$WT" pack-objects --revs --thin --stdout -q >"$CASE/payload/tree.pack" || exit 1
+    printf '%s=%s\n' head "$(git -C "$WT" rev-parse HEAD)" base "$base" tree "$tree" commit "$commit" >"$CASE/payload/meta"
+    for name in first second; do
+        (cd "$WT" && payload --pool alone -- bash keeper.sh && exit "$rc")
+        rc=$?
+        check "scan once: the $name upload of a commit that was scanned runs" rc_is 0
+    done
+    mkdir "$WT/sub"
+    git -C "$WT" update-index --add --cacheinfo "160000,$base,sub" && git -C "$WT" -c user.name=t -c user.email=t@localhost commit -qm submodule || exit 1
+    listed
+    check "scan once: a commit that adds a submodule to a scanned one runs" rc_is 0
+    listed
+    check "scan once: a commit with a name that was not read gets no mark" test -e "$CASE/home/listed"
 }
 
 if [ -z "$groups" ]; then
     paid20_rows
+    warm_rows
 elif [ "$groups" = compat ]; then
     second_service
+    one_answer
 elif command -v flock >/dev/null 2>&1; then
     for group in $groups; do
         ("paid100_$group"; echo END) >"$WORK/$group.rows" 2>&1 &

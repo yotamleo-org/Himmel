@@ -681,6 +681,64 @@ check("retry: the bot-check line is replaced by the fetched text, one section on
 check("retry: the clip ends ok, the rest of the body kept", fm_value(old, "harvest_status") == "ok" and MARK in old_text and "## Source" in old_text)
 check("a clip stamped ok over a real fetched text is left alone", good.read_text(encoding="utf-8") == fetched_clip("https://example.com/docs/good", "jina", ARTICLE_MD))
 
+early_heading = "Überblick.\n\n## Usage\n\n" + FILLER
+legacy_article = fetched_clip("https://example.com/post", "jina", early_heading)
+p = make_clip(legacy_article)
+fc = FakeFirecrawl()
+mod.process_clip(p, False, fc, NR)
+check("retry: a legacy article with a short introduction is left untouched",
+      not fc.calls and p.read_text(encoding="utf-8") == legacy_article)
+
+article_with_source = early_heading + "\n\n## Source\nhttps://example.com/post"
+fc = FakeFirecrawl(markdown=article_with_source)
+p = make_clip(THIN + "My handwritten line.\n")
+mod.process_clip(p, False, fc, NR)
+first = p.read_text(encoding="utf-8")
+mod.process_clip(p, False, fc, NR)
+check("retry: a newly saved article with a short introduction uses one fetch",
+      len(fc.calls) == 1 and article_with_source in first and p.read_text(encoding="utf-8") == first)
+
+
+def request_retry(text):
+    return text.replace("harvest_status: ok", "harvest_status: partial\nharvest_flag: thin-body")
+
+
+for _ in range(3):
+    p.write_text(request_retry(p.read_text(encoding="utf-8")), encoding="utf-8")
+    mod.process_clip(p, False, fc, NR)
+written = p.read_text(encoding="utf-8")
+check("retry: explicit retries replace the full article including its own Source heading",
+      len(fc.calls) == 4 and written.count("## Harvested content") == 1
+      and written.count(FILLER) == 1 and article_with_source in written
+      and written.endswith("short.\nMy handwritten line.\n"))
+
+edited = request_retry(written.replace("Usage", "Notes"))
+p.write_text(edited, encoding="utf-8")
+mod.process_clip(p, False, fc, NR)
+check("retry: an edit inside the article prevents a fetch or replacement",
+      len(fc.calls) == 4 and p.read_text(encoding="utf-8") == edited)
+mod.write_pending_report(p.parent, [p])
+report = (p.parent / mod.PENDING_REPORT).read_text(encoding="utf-8")
+check("retry: the edited partial appears under Needs attention",
+      f"[[{p.stem}]]" in report.split("## Needs attention")[1])
+
+legacy_annotated = fetched_clip("https://example.com/post", "jina", JUNK_LINE + "\n\nMy own comment.")
+p = make_clip(legacy_annotated)
+fc = FakeFirecrawl()
+mod.process_clip(p, False, fc, NR)
+check("retry: an old bot check followed by a separate paragraph is left untouched",
+      not fc.calls and p.read_text(encoding="utf-8") == legacy_annotated)
+
+legacy_adjacent = fetched_clip("https://example.com/post", "jina", JUNK_LINE + "\nMy own comment.")
+p = make_clip(legacy_adjacent)
+fc = FakeFirecrawl()
+mod.process_clip(p, False, fc, NR)
+written = p.read_text(encoding="utf-8")
+check("retry: replacing the first notice line preserves an immediately following note",
+      len(fc.calls) == 1 and JUNK_LINE not in written
+      and written.count("## Harvested content") == 1
+      and written.endswith("My own comment.\n\n## Source\n[l](https://example.com/post)\n"))
+
 log = []
 install_backends(log, jina_md=JUNK_LINE)
 v = vault_of(inbox=[("old.md", fetched_clip("https://example.com/docs/old", "jina", JUNK_LINE))])

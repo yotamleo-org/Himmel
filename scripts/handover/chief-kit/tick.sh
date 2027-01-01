@@ -961,7 +961,7 @@ pool_stale_serialized() {
         [ "$#" -eq 0 ] || holds="$(timeout -k 2 "$(tick_bound 40)" bash "$HERE/tick.sh" "$@" 7>&- 2>/dev/null | sed -n 's/^pool-holds=/&/p')"  # gnu-ok: chief kit is Linux-only; swallow-ok: a failed step leaves no holds file, which pool_dispositions reads as unchecked
         case "$holds" in '' | 'pool-holds=?') [ "$#" -eq 0 ] || rm -f "$(pool_holds_file "$doc")" ;; esac
         out="$(timeout -k 2 "$(tick_bound 40)" bash "$HERE/tick.sh" --pool-stale --doc "$doc" --repo "$repo" --prior "$file" 7>&- 2>/dev/null)" || out=""  # gnu-ok: chief kit is Linux-only; swallow-ok: a failed read reads skip
-        if printf '%s\n' "$out" | grep -q '^pool-stale=' && ! printf '%s\n' "$out" | grep -q '^pool-stale=skip$'; then
+        if grep -q '^pool-stale=' < <(printf '%s\n' "$out") && ! grep -q '^pool-stale=skip$' < <(printf '%s\n' "$out"); then
             { printf '%s\n' "$out" > "$file.$$" && mv -f "$file.$$" "$file"; } || printf 'tick: pool-stale file not saved: %s\n' "$file" >&2
             rm -f "$file.$$"
         fi
@@ -2502,7 +2502,7 @@ for leg in $WORKERS_SPLIT; do
             [ -z "$hold_age" ] || holds_summary="$(csv_add "$holds_summary" "$label:${hold_age}m")"
         fi
         if [ "$tail_status" = LIVE ]; then
-            newest_bullet="$(sed -nE '/^- /p' "$leg_doc" 2>/dev/null | tail -n 1)" || newest_bullet=""  # pipefail-ok: sed reads the doc to EOF
+            newest_bullet="$(worker_status_lines "$leg_doc" 2>/dev/null | sed -nE '/^- /p' | tail -n 1)" || newest_bullet=""  # pipefail-ok: sed reads the doc to EOF
             if printf '%s\n' "$newest_bullet" | grep -qE '^- ([0-9]{1,2}:[0-9]{2}[[:space:]]+)?(\*\*)?LIVE([^A-Za-z0-9_]|$)' \
                 && printf '%s\n' "$newest_bullet" | grep -qE '[Hh]olding at READY|READY[^0-9a-f]*[0-9]+[[:space:]]+[0-9a-f]{40}'; then  # pipefail-ok: one extracted line
                 if ! printf '%s\n' "$newest_bullet" | grep -qiE "((^|[^[:alnum:]_])(no longer|not|never|without|cannot)([^[:alnum:]_]|$)|n't)[^;.]{0,30}READY"; then  # pipefail-ok: one extracted line
@@ -2511,7 +2511,7 @@ for leg in $WORKERS_SPLIT; do
             fi
         fi
         if [ "$tail_status" = READY ]; then
-            ready_line="$(grep -E '^- ([0-9]{1,2}:[0-9]{2}[[:space:]]+)?(\*\*)?READY[^A-Za-z0-9_]' "$leg_doc" 2>/dev/null | tail -n 1)" || ready_line=""  # pipefail-ok: tail reads its input to EOF
+            ready_line="$(worker_status_lines "$leg_doc" 2>/dev/null | grep -E '^- ([0-9]{1,2}:[0-9]{2}[[:space:]]+)?(\*\*)?READY[^A-Za-z0-9_]' | tail -n 1)" || ready_line=""  # pipefail-ok: tail reads its input to EOF
             ready_pr="$(printf '%s\n' "$ready_line" | sed -nE 's/^.*READY[^0-9a-f]*([0-9]+)[[:space:]]+([0-9a-f]{40}).*$/\1/p')"
             ready_head="$(printf '%s\n' "$ready_line" | sed -nE 's/^.*READY[^0-9a-f]*([0-9]+)[[:space:]]+([0-9a-f]{40}).*$/\2/p')"
             ready_m="$(stat -c %Y "$leg_doc" 2>/dev/null)" || ready_m=""  # gnu-ok: Linux-only kit
@@ -2555,7 +2555,7 @@ for leg in $WORKERS_SPLIT; do
                 fi
                 if [ "$lock_status" != NOLOCK ] && [ "$leg_idle_seconds" -ge "$(( idle_min * 60 ))" ] && [ "$leg_foreground_running" = 0 ]; then
                     leg_label_state=IDLE-HELD
-                    ho_bullet="$(grep -E '^- ([0-9]{1,2}:[0-9]{2}[[:space:]]+)?(\*\*)?(LIVE|FINDING|RESOLVED|READY|BLOCKED|HALTED|WRAPPED|PARKED-BANK|PARKED-USAGE|RESUMED|MERGED)([^A-Za-z0-9_]|$)' "$leg_doc" 2>/dev/null | tail -n 1)" || ho_bullet=""  # pipefail-ok: tail reads grep to EOF; swallow-ok: an unreadable doc reads as no hold, which flags nothing
+                    ho_bullet="$(worker_status_lines "$leg_doc" 2>/dev/null | grep -E '^- ([0-9]{1,2}:[0-9]{2}[[:space:]]+)?(\*\*)?(LIVE|FINDING|RESOLVED|READY|BLOCKED|HALTED|WRAPPED|PARKED-BANK|PARKED-USAGE|RESUMED|MERGED)([^A-Za-z0-9_]|$)' | tail -n 1)" || ho_bullet=""  # pipefail-ok: tail reads grep to EOF; swallow-ok: an unreadable doc reads as no hold, which flags nothing
                     ho_re='^- ([0-9]{1,2}:[0-9]{2}[[:space:]]+)?(\*\*)?LIVE[^A-Za-z0-9_].*HOLD-OUTSIDE[[:space:]]+pr=#?([0-9]+)'
                     if [[ $ho_bullet =~ $ho_re ]]; then holdout_summary="$(csv_add "$holdout_summary" "$label:${BASH_REMATCH[3]}")"; fi
                 fi
@@ -3275,7 +3275,7 @@ if [ "$tick_fast" != 1 ] && [ -f "$vm_probe" ] && [ -d "$nd_mirror" ]; then
     [ -n "${vm_owners// }" ] || vm_owners=NONE-0
     vm_rc=0
     vm_out="$(timeout -k 2 "$(tick_bound "${TICK_VMISMATCH_TIMEOUT:-30}")" bash "$vm_probe" --mirror "$nd_mirror" --owners "$vm_owners" 2>/dev/null)" || vm_rc=$?  # gnu-ok: console kit is Linux-only; swallow-ok: the exit status is kept in vm_rc and read below
-    if printf '%s\n' "$vm_out" | grep -q '^vmismatch=[0-9][0-9]*$' && ! printf '%s\n' "$vm_out" | grep -q "$(printf '\tUNKNOWN$')"; then
+    if grep -q '^vmismatch=[0-9][0-9]*$' < <(printf '%s\n' "$vm_out") && ! grep -q "$(printf '\tUNKNOWN$')" < <(printf '%s\n' "$vm_out"); then
         vmismatch_summary="$(printf '%s\n' "$vm_out" | grep -c "$(printf '\tRESET$')")" || true  # swallow-ok: grep -c exits 1 and prints 0 on no match
         [ "$vmismatch_summary" -gt 0 ] || [ "$vm_rc" -eq 0 ] || vmismatch_summary='?'
     else
@@ -3307,7 +3307,7 @@ if [ -n "$leaks_version" ]; then
         leaks_summary='?'
     elif [ "$lk_rc" -eq 0 ]; then
         leaks_summary="$(printf '%s\n' "$lk_out" | grep -c '^LEAK ')" || true  # swallow-ok: grep -c exits 1 and prints 0 on no match
-    elif printf '%s\n' "$lk_out" | grep -q 'is not frozen'; then
+    elif grep -q 'is not frozen' < <(printf '%s\n' "$lk_out"); then
         :
     else
         leaks_summary='?'
@@ -4591,8 +4591,8 @@ if [ -n "$console_doc" ]; then
     if [ -n "$rm_count" ]; then
         read -r rm_r rm_f rm_j rm_n <<< "$rm_count"
         rm_alert=""
-        printf '%s\n' "$rm_out" | grep -q '^ALERT' && rm_alert=",ALERT"
-        printf '%s\n' "$rm_out" | grep -q '^PARTIAL' && rm_alert="$rm_alert,partial"
+        grep -q '^ALERT' < <(printf '%s\n' "$rm_out") && rm_alert=",ALERT"
+        grep -q '^PARTIAL' < <(printf '%s\n' "$rm_out") && rm_alert="$rm_alert,partial"
         if [ "$rm_f" -gt 0 ] || [ -n "$rm_alert" ]; then
             ready_tail=" ready-mismatch=$rm_f/$rm_r,nogo=$rm_n/$rm_j$rm_alert"
         fi

@@ -114,12 +114,52 @@ test("GET /api/agent-setup serves the scan; any other method is refused", async 
     expect(ok.status).toBe(200);
     const body = await ok.json();
     expect(row(body.rows, "skill", "stray-skill")).toMatchObject({ verdict: "unapproved" });
+    const source = (file: string) => JSON.parse(readFileSync(join(REPO, "scripts/lanes", file), "utf8"));
+    const table = source("routing-table.json");
+    const { routes, profiles } = body.catalog;
+    expect(routes.map((r: any) => [r.rule, r.kind])).toEqual([...table.rows, ...table.site_rows].flatMap((r: any) =>
+      r.refusal ? [] : r.kinds.map((kind: string) => [r.id, kind])));
+    expect(profiles.map((p: any) => p.name).sort()).toEqual(Object.keys(source("plugin-profiles.json").profiles).sort());
+    expect(routes.find((r: any) => r.kind === "audit")).toMatchObject({
+      agent: "auditor", profiles: ["auditor"], model: expect.stringMatching(/\S/), effort: "medium",
+    });
+    expect(profiles.find((p: any) => p.name === "auditor")).toMatchObject({ readOnly: true, gate: false });
+    expect(profiles.find((p: any) => p.name === "readiness")).toMatchObject({ probeOnly: true });
+    expect(profiles.find((p: any) => p.name === "t3-relay")).toMatchObject({ denied: ["Agent", "Task"] });
+    expect(profiles.find((p: any) => p.name === "worker-impl")).toMatchObject({ readOnly: false, gate: true });
+    expect(JSON.stringify(body.catalog)).not.toContain("Bash(");
     expect(JSON.stringify(body)).not.toContain(SECRET);
     const post = await fetch(`http://127.0.0.1:${s.port}/api/agent-setup`, { method: "POST", headers: { ...h, Origin: `http://127.0.0.1:${s.port}` }, body: "{}" });
     expect([403, 405]).toContain(post.status);
     const js = await fetch(`http://127.0.0.1:${s.port}/agent-setup.js`, { headers: h });
     expect(js.status).toBe(200);
   } finally { s.stop(); }
+});
+
+test("the catalog preserves model labels and distinguishes absent, empty and filtered profile lists", () => {
+  const { dir } = machine();
+  const table = JSON.parse(readFileSync(join(REPO, "scripts/lanes/routing-table.json"), "utf8"));
+  table.site_rows = [];
+  table.rows = table.rows.filter((r: any) => ["audit", "research", "extract"].includes(r.kinds[0]));
+  table.claude_instances = { audit: [], research: ["claudeAgent_bad name", "claudeAgent_auditor"] };
+  const lanes = join(dir, "scripts/lanes");
+  put(join(lanes, "routing-table.json"), JSON.stringify(table));
+  put(join(lanes, "plugin-profiles.json"), JSON.stringify({ profiles: { auditor: {}, relay: { denyTools: ["Agent"] }, "bad name": {} } }));
+  put(join(lanes, "lanes.json"), JSON.stringify({ lanes: [{
+    id: "opus", class: "claude-tier",
+    models: [{ id: "vendor/Model One", model_class: "deep", chains: ["helper"], efforts: ["medium"] }],
+  }] }));
+  const setup = scanAgentSetup({ HOME: "", HIMMEL_REPO: dir }, Date.now());
+  const { routes, profiles } = setup.catalog!;
+  expect(profiles.map((p) => p.name)).toEqual(["auditor", "relay"]);
+  expect(routes.find((r: any) => r.kind === "audit")).toMatchObject({ model: "vendor/Model One", profiles: [] });
+  expect(routes.find((r: any) => r.kind === "research").profiles).toEqual(["auditor"]);
+  expect(routes.find((r: any) => r.kind === "extract").profiles).toBeNull();
+  const html = renderAgentSetup(setup);
+  expect(html).toContain("<td>vendor/Model One</td>");
+  expect(html).toContain("<td>None listed</td>");
+  expect(html).toContain("<td>Set by the role or caller</td><td>Tools denied: Agent</td>");
+  expect(html.match(/<td>Unrestricted<\/td>/g)).toHaveLength(1);
 });
 
 test("the page shows each item with its verdict and fix, escapes it, and says loading before the scan", () => {

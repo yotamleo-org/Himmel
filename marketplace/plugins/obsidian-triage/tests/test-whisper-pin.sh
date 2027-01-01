@@ -2,7 +2,6 @@
 # faster-whisper + av are pinned to a pair that decodes, both media
 # rungs install exactly that pair, and whisper-probe.py catches the av.open
 # `metadata_errors` mismatch (av 19 dropped the kwarg faster-whisper 1.2.1 passes).
-# Hermetic: fake av / faster_whisper modules, no install, no network.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 tools="$here/../tools"

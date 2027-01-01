@@ -2,24 +2,6 @@
 # scripts/ci/test-suite-lock-brand-gap.sh
 # regression suite for the advisory suite lock's claim gap and its reclaim
 # guard.
-#
-# _suite_lock_claim used to fork (proc_tree_process_identity --
-# pwsh on Windows) BETWEEN the lock mkdir and the owner-file brand. A slow
-# probe left the live lock unbranded long enough for a second run to read it
-# as a crash husk and reclaim it: two holders. Case 1 reproduces that with a
-# `ps` shim that delays the FIRST identity probe (no timing sweep: the delay
-# is fixed and longer than the loser's whole husk spin), and asserts the two
-# runs never overlap.
-#
-# A mkdir failure on the `.reclaim` guard that is NOT another
-# reclaimer holding it (EACCES on a read-only parent) is a permanent refusal,
-# not contention -- it must not burn the SUITE_LOCK_WAIT budget. Cases 2-3
-# cover _suite_sem_reclaim and _suite_lock_reclaim.
-#
-# Every case runs in a mktemp sandbox with its OWN lock path.
-#
-# Usage: bash scripts/ci/test-suite-lock-brand-gap.sh
-# Exit codes: 0 -- all cases passed; 1 -- at least one failed.
 set -uo pipefail
 unset SUITE_LOCK_WAIT FAIL_LOG_DIR
 

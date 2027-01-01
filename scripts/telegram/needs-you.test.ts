@@ -1,10 +1,10 @@
 // Promise: a point is written once, sent once and closed without touching the rest of the list
 import { expect, test } from "bun:test";
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { needRows } from "../state/import-work.mjs";
-import { addPoint, closePoint, parse, refusal } from "./needs-you";
+import { addPoint, closePoint, parse, refusal, notePath } from "./needs-you";
 
 const LIST = "# Title\n\nIntro.\n\n## Questions\n1. **First?** More.\n   and more\n6a. Desk step.\n\n## Later\n9. Later one.\n\n## Done\n- 29 Dec 07:21 (point 12) Old. Answer: yes\n";
 const standing = (body: string) => parse(body).points.map((p) => p.no);
@@ -38,6 +38,14 @@ test("a reply is refused only when what is for the operator names no standing po
   for (const reply of ["All merged.", "Needs you 1: approve it", "Shall I go on? (point 6a)", "Needs you: nothing", "> why?\n```\nwhy?\n```\nDone."]) expect(refusal(reply, no)).toBeNull();
 });
 
+test("a chief whose questions are put on the list for it may write them once, in its reply", () => {
+  for (const reply of ["Needs you: approve it", "Done.\n\n1. Needs you: may I go on?\nReply yes?\n\n```\nrun it?\n```"]) {
+    expect(refusal(reply, ["1"], true)).toBeNull();
+    expect(refusal(reply, ["1"])).not.toBeNull();
+  }
+  for (const reply of ["Shall I go on?", "Needs you: approve it\n\nShall I also go on?", "Needs you 4: approve it"]) expect(refusal(reply, ["1"], true)).not.toBeNull();
+});
+
 test("the command writes, sends the same text once and closes", () => {
   const dir = mkdtempSync(join(tmpdir(), "needs-you-"));
   try {
@@ -46,13 +54,15 @@ test("the command writes, sends the same text once and closes", () => {
     const route = join(dir, "route.sh");
     writeFileSync(route, `#!/bin/sh\nprintf '%s|' "$@" >> "${join(dir, "sent")}"\necho escalate\n`);
     chmodSync(route, 0o755);
-    const run = (...args: string[]) => Bun.spawnSync([process.execPath, join(import.meta.dir, "needs-you.ts"), ...args], { env: { ...process.env, NEEDS_YOU_DIR: dir, NEEDS_YOU_ROUTE: route } });
+    const run = (...args: string[]) => Bun.spawnSync([process.execPath, join(import.meta.dir, "needs-you.ts"), ...args], { env: { ...process.env, NEEDS_YOU_DIR: dir, NEEDS_YOU_ROUTE: route, BRIDGE_ROOT: dir } });
     writeFileSync(route, "#!/bin/sh\nexit 1\n");
     expect(run("add", "Go on?").exitCode).toBe(1);
     expect(standing(readFileSync(join(dir, "list.md"), "utf8"))).toEqual([]);
+    expect(existsSync(notePath(dir))).toBe(false);
     writeFileSync(route, `#!/bin/sh\nprintf '%s|' "$@" >> "${join(dir, "sent")}"\necho escalate\n`);
     expect(run("add", "Go on?").exitCode).toBe(0);
     expect(readFileSync(join(dir, "sent"), "utf8")).toBe("reply|--kind|chief-ask|operator|Needs you 1: Go on?|");
+    expect(JSON.parse(readFileSync(notePath(dir), "utf8"))).toEqual({ no: "1", text: "Go on?", at: expect.any(Number) });
     expect(run("close", "1", "yes").exitCode).toBe(0);
     expect(standing(readFileSync(join(dir, "list.md"), "utf8"))).toEqual([]);
   } finally {

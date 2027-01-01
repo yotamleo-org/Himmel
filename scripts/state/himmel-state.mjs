@@ -3,9 +3,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as D from './db.mjs';
-import { run as ingestRun, purge, rebaseStatusLog, mergeHistory, SLICE_RE } from './ingest.mjs';
+import { run as ingestRun, purge, rebaseStatusLog, mergeHistory, importGithubMerges, importGithubPulls, SLICE_RE, versionCountDue, recordVersionCount, importVersionCounts } from './ingest.mjs';
 import * as S from './shadow.mjs';
 import * as L from './ledger.mjs';
+import { alert } from './alerts.mjs';
 
 const { StateDbError, now, seam } = D;
 const SYS = { actor: 'himmel-state', actor_role: 'system', trust: 'system', source: 'cli' };
@@ -271,7 +272,17 @@ function cmdSlice([, op, key, slice, spec, ...extra]) {
 }
 
 function cmdImport([, op, file, flag, ...extra]) {
-  if (op !== 'merges' || !file || (flag !== undefined && flag !== '--dry-run') || extra.length) usage('import merges <file> [--dry-run]');
+  if (op === 'github-merges' && file && flag && !extra.length) {
+    const { db } = open(false);
+    if (db) out(`imported ${importGithubMerges(db, file, flag)} merge events`);
+    return 0;
+  }
+  if (op === 'github-pulls' && file && flag === undefined) {
+    const { R, db } = open(false);
+    if (db) out(`imported ${importGithubPulls(db, file, { root: R })} pull events`);
+    return 0;
+  }
+  if (op !== 'merges' || !file || (flag !== undefined && flag !== '--dry-run') || extra.length) usage('import merges <file> [--dry-run] | import github-merges <repo-dir> <cursor-file> | import github-pulls <repo-dir>');
   const { events, incomplete } = mergeHistory(file);
   if (flag) out(`would consider ${events.length} merges`);
   else {
@@ -285,10 +296,18 @@ function cmdImport([, op, file, flag, ...extra]) {
   return incomplete ? 1 : 0;
 }
 
-const ROW_USAGE = 'row list|log [<json>] | row open|claim|release|answer|miss|deliver|line <json>';
+/** One line per recorded merge: ticket, number, and `closes` when the feed itself has to close the ticket. */
+function cmdMerges() {
+  const { db } = open(false);
+  if (!db) throw new StateDbError('missing', 'no database');
+  for (const m of db.prepare("SELECT m.ticket, m.number, m.contract='yes' AND e.source='github' closes FROM merges m JOIN events e ON e.id=m.event_id").all()) out(`${m.ticket}\t${m.number}\t${m.closes ? 'closes' : '-'}`);
+  return 0;
+}
+
+const ROW_USAGE = 'row list|log [<json>] | row open|claim|release|answer|miss|deliver|line|heading <json>';
 const ROW_TEXT_MAX = 1000;
 function cmdRow([, op, json, ...rest]) {
-  if (rest.length || !['list', 'log', 'open', 'claim', 'release', 'answer', 'miss', 'deliver', 'line'].includes(op)) usage(ROW_USAGE);
+  if (rest.length || !['list', 'log', 'open', 'claim', 'release', 'answer', 'miss', 'deliver', 'line', 'heading'].includes(op)) usage(ROW_USAGE);
   let a;
   try { a = JSON.parse(op === 'line' && json === '-' ? fs.readFileSync(0, 'utf8') : json ?? '{}'); } catch { usage(ROW_USAGE); }
   if (!a || typeof a !== 'object' || Array.isArray(a)) usage(ROW_USAGE);
@@ -309,11 +328,45 @@ function cmdRow([, op, json, ...rest]) {
   const { R, db } = open(false);
   if (!db) throw notReady();
   const check = (tx, id) => L.leakCheck(R, L.exportLine(tx.get('SELECT * FROM events WHERE id=?', [id]), D.SCHEMA_MAX));
-  try { out(JSON.stringify(op === 'line' ? D.writeLine(db, a, { check }) : D.writeRow(db, op, a, { check }))); } catch (e) {
+  try { out(JSON.stringify(op === 'line' ? D.writeLine(db, a, { check }) : op === 'heading' ? D.writeHeading(db, a, { check }) : D.writeRow(db, op, a, { check }))); } catch (e) {
     if (e.code === 'secret-found') throw new StateDbError('bad-body', 'refused: the text looks like it holds a secret; nothing was written');
     if (e.code === 'scan-unavailable') throw new StateDbError('rows-not-ready', 'the secret scan did not run; nothing was written; send it as a message');
     if (['disabled', 'migration-pending'].includes(e.code)) throw notReady();
     throw e;
+  }
+  return 0;
+}
+
+/** The alerts of the cadences, a row per cause. Exit 3: no rows are kept here, so the caller tells it its own way. */
+function cmdAlert(args) {
+  if (!process.env.HIMMEL_STATE_DB_DIR && process.env.HOME !== D.hooks.home()) return 3;
+  const { R, db } = open(false);
+  const off = (why) => { err(`no alert row is kept here: ${why}`); return 3; };
+  if (!db) return 3;
+  try {
+    for (const line of alert(R, db, args, { log: process.env.CADENCE_ALERT_HISTORY, sent: process.env.CADENCE_ALERT_HISTORY_SENT })) out(line);
+    return 0;
+  } catch (e) {
+    if (['disabled', 'migration-pending', 'rows-not-ready', 'scan-unavailable'].includes(e.code)) return off(e.message);
+    throw e;
+  }
+}
+
+const VC_USAGE = 'version-count list <version> | due | record <version> <came_in> <done> <open> | import <version> <trend-file>';
+function cmdVersionCount([, op, ...args]) {
+  const [version, ...rest] = args;
+  const good = op === 'due' ? !args.length : !!version?.trim() && (op === 'list' ? !rest.length
+    : op === 'import' ? rest.length === 1 : op === 'record' && rest.length === 3 && rest.every((n) => /^\d+$/.test(n)));
+  if (!good) usage(VC_USAGE);
+  const { R, db } = op === 'list' || op === 'due' ? openRead() : open(false);
+  if (!db && (op === 'record' || op === 'import')) throw new StateDbError('missing', 'no database');
+  if (!db) return noDb();
+  if (op === 'due') out(versionCountDue(db) ? 'yes' : 'no');
+  else if (op === 'list') out(JSON.stringify(D.versionCounts(db, version)));
+  else if (op === 'import') out(JSON.stringify(importVersionCounts(db, R.root, version, fs.readFileSync(rest[0], 'utf8'))));
+  else {
+    const [came_in, done, opened] = rest.map(Number);
+    out(JSON.stringify({ added: recordVersionCount(db, R.root, { version, came_in, done, open: opened }) }));
   }
   return 0;
 }
@@ -495,18 +548,21 @@ function cmdHealth(pos) {
 }
 
 export function main(argv) {
+  if (argv[0] === 'alert') return cmdAlert(argv.slice(1));
   const { pos, flags } = parseArgs(argv);
   switch (pos[0]) {
     case 'migrate': return cmdMigrate(pos);
     case 'row': return cmdRow(pos);
     case 'slice': return cmdSlice(pos);
     case 'import': return cmdImport(pos);
+    case 'merges': return cmdMerges();
     case 'enable': return cmdEnable();
     case 'disable': return cmdDisable();
     case 'status': return cmdStatus(flags);
     case 'proof': return cmdProof(pos);
     case 'go-step': return cmdGoStep(pos, flags);
     case 'where': return cmdWhere(pos);
+    case 'version-count': return cmdVersionCount(pos);
     case 'verify': return cmdVerify(flags);
     case 'ingest': return cmdIngest(flags);
     case 'cache-reset': return cmdCacheReset();
@@ -521,7 +577,7 @@ export function main(argv) {
     case 'export': return cmdExport(pos);
     case 'rebuild': return cmdRebuild(pos, flags);
     case 'health': return cmdHealth(pos);
-    default: return usage('ops: migrate enable disable status proof go-step row slice import verify ingest cache-reset shadow-status shadow scope roster source metrics backup restore export rebuild health');
+    default: return usage('ops: migrate enable disable status proof go-step version-count row alert slice import merges verify ingest cache-reset shadow-status shadow scope roster source metrics backup restore export rebuild health');
   }
 }
 

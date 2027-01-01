@@ -18,7 +18,7 @@ fi
 printf 'a\n' >"$T/wt/f"
 printf 'a\n' >"$T/wt/pat.txt"
 
-SIX="block-read-secrets.sh block-destructive-commands.sh block-tail-pipe-on-gates.sh require-quiet-run.sh block-infra-destroy.sh block-bare-qmd-query.sh"
+THREE="block-read-secrets.sh block-destructive-commands.sh block-infra-destroy.sh"
 L1='guard-unwrap: refusing a command whose quoting this guard cannot read and that runs a nested shell, an eval or a quoted command word.'
 P2='    (denied with its variable expansions removed or defaulted — a variable that expands to nothing, or to its default word, leaves this command; rc=2)'
 
@@ -69,9 +69,9 @@ only_grep_f() {
   gf=$(grep -o -- 'grep -f' "$T/err" | wc -l | tr -d ' ')
   if [ "$all" = "$gf" ]; then ok; else no "$1: stderr names a -f other than grep -f"; fi
 }
-allowed_by_six() {
+allowed_by_three() {
   local h
-  for h in $SIX; do
+  for h in $THREE; do
     run "$h" "$2"
     if [ "$RC" = 0 ] && [ ! -s "$T/err" ]; then ok; else no "$1 $h: want rc 0 and empty stderr, got rc $RC"; sed 's/^/    | /' "$T/err"; fi
   done
@@ -107,10 +107,10 @@ site2_text_without_tokenizer_cause() {
 site2_text_without_tokenizer_cause R2 "$R2"
 site2_text_without_tokenizer_cause R3 "$R3"
 
-allowed_by_six G1 'grep -n -E '\''^   ```bash'\'' -A3 f'
-allowed_by_six G2 'grep -n -f pat.txt f'
-allowed_by_six G4 'grep -n '\''ready-go\|READY_GO\|AUTO_GO_[A-Z_]*=\|[$]{AUTO_GO_[A-Z_]*'\'' f'
-allowed_by_six G5 'grep -n "^load_dotenv()\|^_load_dotenv_primary_for()\|LOAD_DOTENV\|-z \"[$]{!\|already set\|wins" f'
+allowed_by_three G1 'grep -n -E '\''^   ```bash'\'' -A3 f'
+allowed_by_three G2 'grep -n -f pat.txt f'
+allowed_by_three G4 'grep -n '\''ready-go\|READY_GO\|AUTO_GO_[A-Z_]*=\|[$]{AUTO_GO_[A-Z_]*'\'' f'
+allowed_by_three G5 'grep -n "^load_dotenv()\|^_load_dotenv_primary_for()\|LOAD_DOTENV\|-z \"[$]{!\|already set\|wins" f'
 
 run "$BRS" 'grep -n '\''^load_dotenv()\|^_load_dotenv_primary_for()\|LOAD_DOTENV\|-z "${!\|already set\|wins'\'' f'
 want_rc "G6 single quotes alone stay denied by the expansion re-read" 2
@@ -118,13 +118,13 @@ want_rc "G6 single quotes alone stay denied by the expansion re-read" 2
 run "$BRS" 'bash -c "grep -n \"\$X\" f"'
 want_rc "S1 variable in a nested shell" 2
 has_exact "S1 variable in a nested shell" "$P2"
-allowed_by_six "S1 value spelled out" 'bash -c "grep -n \"x\" f"'
+allowed_by_three "S1 value spelled out" 'bash -c "grep -n \"x\" f"'
 
 run "$BRS" 'case x in a) bash -c '\''echo hi'\'';; esac'
 want_rc "S2 case statement" 2
 first_is "S2 case statement" "$L1"
 has_line "S2 case statement" '    Cause: ' 'a case arm ending in ;;'
-allowed_by_six "S2 nested call split out" 'bash -c '\''echo hi'\'''
+allowed_by_three "S2 nested call split out" 'bash -c '\''echo hi'\'''
 
 run "$BRS" '$V${Z}cat .env'
 want_rc N1 2
@@ -137,9 +137,9 @@ want_rc N2 2
 run "$BRS" 'grep -n -f pat.txt .env'
 want_rc M1 2
 
-allowed_by_six N4 'grep -n '\''a'\'' f'
-allowed_by_six "I5 untokenizable" 'echo "abc'
-allowed_by_six "I5 expansion re-read" 'cat $F'
+allowed_by_three N4 'grep -n '\''a'\'' f'
+allowed_by_three "I5 untokenizable" 'echo "abc'
+allowed_by_three "I5 expansion re-read" 'cat $F'
 
 run "$BRS" "$R1" READ_SECRETS_OK=1
 want_rc "N5 READ_SECRETS_OK" 2

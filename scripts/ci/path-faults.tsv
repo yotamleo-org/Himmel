@@ -7,7 +7,33 @@
 #   break  <file>::<text>[::+k], resolved by scripts/evidence/mutate-resolve.awk; the break is that one line made blank
 #   red    plain text the suite prints when it catches the fault
 #   old    <test file>#<row label> of a small test that catches the same fault today, or -
+# A "not caught" line says that the suite missed the fault of the next row on that day; its red field is -.
 # A change to a file named in field 3 that moves a line mends the row in the same pull request.
+guard-in-session	scripts/testing/test-documented-commands.sh	.claude/settings.json::"PreToolUse": [::+6	expected exactly one Bash --chain command	scripts/hooks/wire-hook-bash.test.mjs#rewrites the known hook inventory through the Bash resolver
+# not caught on 2026-12-25, reported
+guard-in-session	scripts/testing/test-documented-commands.sh	.claude/settings.json::"matcher": "Read|Grep",::+4	-	scripts/hooks/wire-hook-bash.test.mjs#rewrites the known hook inventory through the Bash resolver
+# not caught on 2026-12-25, reported
+guard-in-session	scripts/testing/test-documented-commands.sh	.claude/settings.json::inject-initiative.sh	-	scripts/hooks/wire-hook-bash.test.mjs#installs a missing owned SessionStart entry back into place
+# not caught on 2026-12-25, reported
+guard-in-session	scripts/testing/test-documented-commands.sh	scripts/hooks/run-hook-with-bash.js::  'block-destructive-commands.sh',	-	scripts/hooks/run-hook-with-bash.test.mjs#MUST_RUN_CHAIN_MEMBERS covers exactly the deny-capable security guards
+# not caught on 2026-12-25, reported
+guard-in-session	scripts/testing/test-documented-commands.sh	scripts/hooks/run-hook-with-bash.js::  'block-git-stash.sh',	-	scripts/hooks/run-hook-with-bash.test.mjs#MUST_RUN_CHAIN_MEMBERS covers exactly the deny-capable security guards
+guard-in-session	scripts/testing/test-documented-commands.sh	scripts/hooks/run-hook-with-bash.js::  'block-write-into-main-checkout.sh',	FAIL slow chain: four copies of F08 under a 500 ms window returned	scripts/hooks/run-hook-with-bash.test.mjs#MUST_RUN_CHAIN_MEMBERS covers exactly the deny-capable security guards
+guard-in-session	scripts/testing/test-documented-commands.sh	scripts/hooks/run-hook-with-bash.js::DENY ${basename} (budget=${bound}ms elapsed=${elapsed}ms)::+2	FAIL slow chain: four copies of F08 under a 500 ms window returned	-
+# not caught on 2026-12-25, reported
+guard-in-session	scripts/testing/test-documented-commands.sh	scripts/hooks/run-hook-with-bash.js::chain member not found: ${member}::+1	-	scripts/hooks/run-hook-with-bash.test.mjs#a missing or duplicated member fails the whole chain closed before anything runs
+# not caught on 2026-12-25, reported
+guard-in-session	scripts/testing/test-documented-commands.sh	scripts/hooks/run-hook-with-bash.js::function relayDeny(::+6	-	scripts/hooks/run-hook-with-bash.test.mjs#a deny expressed as JSON on exit 0 short-circuits exactly like exit 2
+guard-in-session	scripts/testing/test-documented-commands.sh	scripts/hooks/run-hook-with-bash.js::function relayDeny(::+7	FAIL the Bash hook did not run	scripts/hooks/run-hook-with-bash.test.mjs#readiness residuals: chain delivery passes the valid allow and relays the valid deny unchanged
+guard-in-session	scripts/testing/test-documented-commands.sh	scripts/hooks/run-hook-with-bash.js::if (code !== undefined) break;	FAIL the Bash hook did not run	-
+# not caught on 2026-12-25, reported
+guard-in-session	scripts/testing/test-documented-commands.sh	scripts/hooks/run-hook-with-bash.js::if (notice === null) return 2;	-	scripts/hooks/run-hook-with-bash.test.mjs#chain caches childEnv and session integrity record once across all members while still denying tampered tail member
+# not caught on 2026-12-25, reported
+guard-in-session	scripts/testing/test-documented-commands.sh	scripts/hooks/run-hook-with-bash.js::if (specific.permissionDecision === 'ask') decision = 'ask';	-	scripts/hooks/run-hook-with-bash.test.mjs#chain merges two emitters: ask beats allow, reasons and context joined
+# not caught on 2026-12-25, reported
+guard-in-session	scripts/testing/test-documented-commands.sh	scripts/hooks/run-hook-with-bash.js::return Boolean(output.hookSpecificOutput)	-	scripts/hooks/run-hook-with-bash.test.mjs#a deny expressed as JSON on exit 0 short-circuits exactly like exit 2
+# not caught on 2026-12-25, reported
+guard-in-session	scripts/testing/test-documented-commands.sh	scripts/hooks/run-hook-with-bash.js::return crashed;	-	scripts/hooks/run-hook-with-bash.test.mjs#a must-run member that crashes DENIES the chain instead of falling open
 ticket-to-merge	scripts/handover/test-workflow-chain-e2e.sh	scripts/cr/ledger-append.sh::nothing written (dedup on head+model).::+4	FAIL - review: the row binds the head, the model and status ok	scripts/cr/test-ledger-append.sh#avail write under the argv cap lands its row
 ticket-to-merge	scripts/handover/test-workflow-chain-e2e.sh	scripts/handover/chief-kit/go.sh::READY_OUT=$(cd "$GATE_DIR" && READY_CHECK_LIVE_VERIFY=	FAIL - f: go.sh refuses a head that is not clean (exit 4)	scripts/handover/chief-kit/test-go.sh#4565: unreviewed head (no ledger ok row) -> exit 4
 ticket-to-merge	scripts/handover/test-workflow-chain-e2e.sh	scripts/handover/chief-kit/go.sh::its real verdict is not from a strong-class::+1	FAIL - b: go.sh refuses a first judge below the strong class (exit 10)	-
@@ -17,5 +43,95 @@ ticket-to-merge	scripts/handover/test-workflow-chain-e2e.sh	scripts/handover/chi
 ticket-to-merge	scripts/handover/test-workflow-chain-e2e.sh	scripts/handover/chief-kit/ready-check.sh::ready-check: --target is given once	FAIL - target: the refusal says why	-
 ticket-to-merge	scripts/handover/test-workflow-chain-e2e.sh	scripts/handover/merge-on-green.sh::audit "REFUSED reason=policy-refused phase=chief-go-flag::+1	FAIL - e: merge-on-green.sh refuses a worker with no --go	scripts/handover/test-merge-on-green.sh#7165-a: chief worker without --go (valid GO on disk)
 ticket-to-merge	scripts/handover/test-workflow-chain-e2e.sh	scripts/handover/merge-on-green.sh::gate=check-ci:0 prune=	FAIL - happy: MERGED is audited	scripts/handover/test-merge-on-green.sh#2380-1: MERGED line carries the CR state
-ticket-to-merge	scripts/handover/test-workflow-chain-e2e.sh	scripts/hooks/block-unresolved-cr-merge.sh::_raw=${payload//\\[nrt]/ }	FAIL - e: the merge guard refuses a merge when jq is missing	-
 ticket-to-merge	scripts/handover/test-workflow-chain-e2e.sh	scripts/lib/go-gate.sh::if ! go_verdict_mac_ok_text "$snap" "$scope" "$qid" "$name"; then::+2	FAIL - b: go-gate refuses a record edited after signing	-
+# not caught on 2026-12-25, reported
+worker-round-trip	scripts/handover/chief-kit/test-chief-kit-e2e.sh	scripts/handover/chief-kit/append-results.sh::echo "append-results: $verdict - refusing::+1	-	scripts/handover/chief-kit/test-append-results.sh#10: a secret-shaped bullet is refused rc 7
+# not caught on 2026-12-25, reported
+worker-round-trip	scripts/handover/chief-kit/test-chief-kit-e2e.sh	scripts/handover/chief-kit/append-results.sh::has no '## Results' heading - refusing::+1	-	scripts/handover/chief-kit/test-append-results.sh#4: no Results heading
+# not caught on 2026-12-25, reported
+worker-round-trip	scripts/handover/chief-kit/test-chief-kit-e2e.sh	scripts/handover/chief-kit/board.mjs::else if (tail === 'BLOCKED' || tail === 'HALTED') phase = 'BLOCKED';	-	scripts/handover/chief-kit/test-board.sh#--json: a BLOCKED worker need reads clear the BLOCKED worker
+# not caught on 2026-12-25, reported
+worker-round-trip	scripts/handover/chief-kit/test-chief-kit-e2e.sh	scripts/handover/chief-kit/board.mjs::else if (tail === 'READY') phase = info.pr ? 'READY' : 'READY-TO-OPEN';	-	scripts/handover/chief-kit/test-board.sh#--json: a READY worker is a go need
+# not caught on 2026-12-25, reported
+worker-round-trip	scripts/handover/chief-kit/test-chief-kit-e2e.sh	scripts/handover/chief-kit/chief-wait.sh::FINDING*) m=FINDING ;;	-	scripts/handover/chief-kit/test-chief-wait-t3-relay.sh#(pathA) a FINDING wakes worker-finding
+# not caught on 2026-12-25, reported
+worker-round-trip	scripts/handover/chief-kit/test-chief-kit-e2e.sh	scripts/handover/chief-kit/chief-wait.sh::WAKE worker-ready %s pr=%s head=%s	-	scripts/handover/chief-kit/test-chief-wait-t3-relay.sh#(pathA) a READY written by the thread wakes worker-ready
+# not caught on 2026-12-25, reported
+worker-round-trip	scripts/handover/chief-kit/test-chief-kit-e2e.sh	scripts/handover/chief-kit/close-wrapped-worker.sh::has live subagents (above); retry once they finish::+7	-	scripts/handover/chief-kit/test-close-wrapped-worker.sh#subagents: worker with a live child -> rc 7
+# not caught on 2026-12-25, reported
+worker-round-trip	scripts/handover/chief-kit/test-chief-kit-e2e.sh	scripts/handover/chief-kit/close-wrapped-worker.sh::if pid_is_siblings_window "$pid"; then continue; fi	-	scripts/handover/chief-kit/test-close-wrapped-worker.sh#9648 1: the original doc closes with its relaunch live -> rc 0
+# not caught on 2026-12-25, reported
+worker-round-trip	scripts/handover/chief-kit/test-chief-kit-e2e.sh	scripts/handover/chief-kit/close-wrapped-worker.sh::live session(s) matched worker names::+1	-	scripts/handover/chief-kit/test-close-wrapped-worker.sh#two-match: rc 5
+# not caught on 2026-12-25, reported
+worker-round-trip	scripts/handover/chief-kit/test-chief-kit-e2e.sh	scripts/handover/chief-kit/close-wrapped-worker.sh::proof-handoff persistence failed::+1	-	scripts/handover/chief-kit/test-close-wrapped-worker.sh#9848 failed persistence blocks direct retirement
+worker-round-trip	scripts/handover/chief-kit/test-chief-kit-e2e.sh	scripts/handover/chief-kit/close-wrapped-worker.sh::refusing - the doc's last Results marker-bullet is::+1	close: a WRAPPED above a later LIVE bullet is refused (rc 4)	scripts/handover/chief-kit/test-close-wrapped-worker.sh#not-wrapped: rc 4
+worker-round-trip	scripts/handover/chief-kit/test-chief-kit-e2e.sh	scripts/handover/chief-kit/close-wrapped-worker.sh::refusing - the queue lock on $DOC is not free::+1	close: a WRAPPED worker with its lock still held is refused (rc 3)	scripts/handover/chief-kit/test-close-wrapped-worker.sh#held-lock: rc 3
+# not caught on 2026-12-25, reported
+worker-round-trip	scripts/handover/chief-kit/test-chief-kit-e2e.sh	scripts/handover/chief-kit/close-wrapped-worker.sh::start_sweep || echo	-	scripts/handover/chief-kit/test-close-wrapped-worker.sh#sweep started detached: the sweep was called once with --drain
+worker-round-trip	scripts/handover/chief-kit/test-chief-kit-e2e.sh	scripts/handover/chief-kit/close-wrapped-worker.sh::wrap-subtree-check.sh did not report CLOSABLE (see above)::+1	close: a live worker-spawned child refuses the close (rc 6)	scripts/handover/chief-kit/test-close-wrapped-worker.sh#subtree-withheld: rc 6
+# not caught on 2026-12-25, reported
+worker-round-trip	scripts/handover/chief-kit/test-chief-kit-e2e.sh	scripts/handover/chief-kit/tick.sh::*'status: STALE-DEAD'*) lock_status=STALE-DEAD ;;	-	scripts/handover/chief-kit/test-tick-b.sh#a past-TTL dead-owner lock reads STALE-DEAD
+# not caught on 2026-12-25, reported
+worker-round-trip	scripts/handover/chief-kit/test-chief-kit-e2e.sh	scripts/handover/chief-kit/tick.sh::[ "$closable_n" -eq 0 ] || closable_tail=" closable=$closable_n"	-	scripts/handover/chief-kit/test-tick-b.sh#an old CLOSABLE worker is counted in closable=1
+# not caught on 2026-12-25, reported
+worker-round-trip	scripts/handover/chief-kit/test-chief-kit-e2e.sh	scripts/handover/chief-kit/tick.sh::holds_summary="$(csv_add "$holds_summary" "$label:${hold_age}m")"	-	scripts/handover/chief-kit/test-tick-holds.sh#a BLOCKED worker past 20 min and an awaiting FINDING read holds=
+# not caught on 2026-12-25, reported
+worker-round-trip	scripts/handover/chief-kit/test-chief-kit-e2e.sh	scripts/handover/chief-kit/tick.sh::tail_status="READY!stale"	-	scripts/handover/chief-kit/test-tick-b.sh#a READY older than 30 minutes with no GO file reads READY!stale
+# not caught on 2026-12-25, reported
+worker-round-trip	scripts/handover/chief-kit/test-chief-kit-e2e.sh	scripts/handover/queue-lock.sh::echo "Work is owned elsewhere. Pick a different queue, or override with QUEUE_LOCK_TAKEOVER=1."::+2	-	scripts/handover/test-queue-lock.sh#T2: second acquire while FRESH rc=2
+# not caught on 2026-12-25, reported
+worker-round-trip	scripts/handover/chief-kit/test-chief-kit-e2e.sh	scripts/handover/queue-lock.sh::echo "queue-lock: release refused -- held by session=$rel_holder, not '$session'::+1	-	scripts/handover/test-queue-lock.sh#T5: release by wrong session rc=2
+worker-round-trip	scripts/handover/test-worker-lifecycle.sh	scripts/handover/reconcile-workers.sh::[ "$rc" -eq 1 ] || return 1	T3 live holder lock was removed	-
+# not caught on 2026-12-25, reported
+worker-round-trip	scripts/handover/chief-kit/test-chief-kit-e2e.sh	scripts/handover/worker-start.sh::*) fail "usage-preflight.sh ($verdict)" ;;	-	scripts/handover/test-worker-start.sh#R7 a SKIPPED-BANK verdict exits non-zero
+# not caught on 2026-12-25, reported
+worker-round-trip	scripts/handover/chief-kit/test-chief-kit-e2e.sh	scripts/handover/wrap-subtree-check.sh::queue lock still held for %s::+1	-	scripts/handover/test-wrap-subtree-check.sh#--queue-doc with the lock held: rc 1
+# not caught on 2026-12-25, reported
+worktree	scripts/test-worktree-prune-unified.sh	scripts/lib/worktree-ceiling.sh::worktree ceiling reached ($live live::+1	-	scripts/test-new-worktree-ceiling.sh#at the ceiling: second worktree is refused, nothing created
+worktree	scripts/test-worktree-prune-unified.sh	scripts/lib/worktree-fresh-lock.sh::printf '%s\n' "$doc"	FAIL: 3: T3 FRESH lock kept	scripts/test-clean-fresh-lock.sh#1: FRESH-locked worktree survives
+# not caught on 2026-12-25, reported
+worktree	scripts/test-worktree-prune-unified.sh	scripts/lib/worktree-inuse.sh::WORKTREE_KEEP_REASON="the T3 threads cannot be read"::+1	-	scripts/test-worktree-orphans.sh#15: T3 not readable keeps
+worktree	scripts/test-worktree-prune-unified.sh	scripts/lib/worktree-inuse.sh::confirmed via /proc, not inferred from a blocked rename::+1	FAIL: 3: T3 live process kept	scripts/lib/test-worktree-inuse.sh#T6: a directory held by a live process cwd was NOT reported in-use
+# not caught on 2026-12-25, reported
+worktree	scripts/test-worktree-prune-unified.sh	scripts/lib/worktree-inuse.sh::if _worktree_holds "$real" "$path"; then WORKTREE_KEEP_REASON	-	scripts/test-worktree-orphans.sh#15: a thread's merged tree stays
+# not caught on 2026-12-31, reported
+worktree	scripts/test-worktree-prune-unified.sh	scripts/lib/worktree-inuse.sh::ignored files that may be user data, first: $u"::+1	-	scripts/test-worktree-orphans.sh#15: ignored user files keep a merged tree
+worktree	scripts/test-worktree-prune-unified.sh	scripts/worktree.sh::"claude agent "*" (pid "[0-9]*")")::+7	FAIL: 3: lock carrying a reason kept despite an exact merged head	-
+# not caught on 2026-12-25, reported
+worktree	scripts/test-worktree-prune-unified.sh	scripts/worktree.sh::(open PR exists::+2	-	scripts/test-cr-marker-sweep.sh#B: marker was swept despite open PR
+# not caught on 2026-12-25, reported
+worktree	scripts/test-worktree-prune-unified.sh	scripts/worktree.sh::PR_STATE="open"	-	scripts/test-clean-only.sh#10b: lowercase repo name, open PR: refused
+# not caught on 2026-12-25, reported
+worktree	scripts/test-worktree-prune-unified.sh	scripts/worktree.sh::WORKTREE_HOLD="git activity $(fmt_age	-	scripts/test-worktree-orphans.sh#7: a parked tree touched within the idle window is kept
+worktree	scripts/test-worktree-prune-unified.sh	scripts/worktree.sh::[ "$added" -ge 95 ]	FAIL: 9: a second copy of a line the base already held is not landed	-
+# not caught on 2026-12-25, reported
+worktree	scripts/test-worktree-prune-unified.sh	scripts/worktree.sh::[ -n "$remote_sha" ] && [ "$remote_sha" = "$tip" ]	-	scripts/test-worktree-orphans.sh#1: no-PR tree with an unpushed commit is kept
+# not caught on 2026-12-25, reported
+worktree	scripts/test-worktree-prune-unified.sh	scripts/worktree.sh::cutoff=$(( now - 10#$CHECKPOINT_TTL_DAYS	-	scripts/test-clean-garden-accounting.sh#F1 positive control
+worktree	scripts/test-worktree-prune-unified.sh	scripts/worktree.sh::echo "DRY clean-garden: would prune $br ($wt)$dry_note"::+3	FAIL: 1: nothing removed	-
+# not caught on 2026-12-25, reported
+worktree	scripts/test-worktree-prune-unified.sh	scripts/worktree.sh::exec bash "$PRIMARY_WORKTREE/scripts/_new-worktree.sh"	-	scripts/test-worktree-verbs.sh#worktree.sh new <branch> creates the worktree
+# not caught on 2026-12-25, reported
+worktree	scripts/test-worktree-prune-unified.sh	scripts/worktree.sh::if [ -n "$tracked" ]; then echo "tracked"; return 0; fi	-	scripts/test-clean-prune-strays.sh#4: tracked-WIP
+# not caught on 2026-12-25, reported
+worktree	scripts/test-worktree-prune-unified.sh	scripts/worktree.sh::if resume_held "$wt"; then WORKTREE_HOLD=	-	scripts/test-worktree-orphans.sh#4: RESUME-held tree not flagged
+# not caught on 2026-12-25, reported
+worktree	scripts/test-worktree-prune-unified.sh	scripts/worktree.sh::log "  stray-sweep keep registered worktree: $stray_dir"::+1	-	scripts/test-clean-stray-sweep.sh#registered worktree was swept or de-registered
+worktree	scripts/test-worktree-prune-unified.sh	scripts/worktree.sh::or one of its parent processes, is inside it"::+2	FAIL: 7: the caller's own tree is kept	-
+# not caught on 2026-12-25, reported
+worktree	scripts/test-worktree-prune-unified.sh	scripts/worktree.sh::printf 'CEILING %s/%s worktrees	-	scripts/test-worktree-orphans.sh#5: CEILING line names live/ceiling
+# not caught on 2026-12-25, reported
+worktree	scripts/test-worktree-prune-unified.sh	scripts/worktree.sh::printf 'STUCK %s %s since %s\n'	-	scripts/test-sweep-health.sh#2b: STUCK line names the path
+# not caught on 2026-12-25, reported
+worktree	scripts/test-worktree-prune-unified.sh	scripts/worktree.sh::quarantined no-.git husk refused: real content present::+1	-	scripts/test-clean-stray-sweep.sh#3688-b: no-.git husk holding real content was reaped
+# not caught on 2026-12-25, reported
+worktree	scripts/test-worktree-prune-unified.sh	scripts/worktree.sh::set -- -p "$tip"	-	scripts/test-worktree-orphans.sh#7: clean parked tree with a pushed commit reclaimed
+# not caught on 2026-12-25, reported
+worktree	scripts/test-worktree-prune-unified.sh	scripts/worktree.sh::stray husk refused: ignored user data present::+2	-	scripts/test-clean-stray-sweep.sh#1738-a: husk with ignored .env was swept
+# not caught on 2026-12-25, reported
+worktree	scripts/test-worktree-prune-unified.sh	scripts/worktree.sh::stray_ignored_verdict() {::+20	-	scripts/test-worktree-orphans.sh#1: detached tree with ignored user data kept
+# not caught on 2026-12-25, reported
+worktree	scripts/test-worktree-prune-unified.sh	scripts/worktree.sh::then echo "forgotten $(cap_list	-	scripts/test-clean-prune-strays.sh#9: mixed worktree was pruned
+# not caught on 2026-12-25, reported
+worktree	scripts/test-worktree-prune-unified.sh	scripts/worktree.sh::tracked)::+2	-	scripts/test-clean-garden-accounting.sh#E4: expected refs/checkpoints/wt-staged-autosave to exist
+worktree	scripts/test-worktree-prune-unified.sh	scripts/worktree.sh::update-ref "$ref" "$tip" "" 2>/dev/null || return 1	FAIL: 5: backup ref holds the old tip	-

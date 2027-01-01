@@ -230,13 +230,14 @@ query($q: String!, $after: String) {
         while t < hi:
             u = min(t + timedelta(hours=12), hi)
             rng = "%s..%s" % (t.strftime("%Y-%m-%dT%H:%M:%SZ"), u.strftime("%Y-%m-%dT%H:%M:%SZ"))
-            got = json.loads(self.gh(
-                "run", "list", "--repo", self.repo, "--workflow", "ci.yml", "--event", "pull_request",
-                "--created", rng, "--limit", "1000",
-                "--json", "databaseId,headBranch,headSha,status,conclusion,createdAt,startedAt,updatedAt,attempt"))
-            if len(got) >= 1000:
-                raise SystemExit("run list %s returned its 1000 limit: the slice is truncated" % rng)
-            out += got
+            for workflow in ("ci.yml", "pr.yml"):
+                got = json.loads(self.gh(
+                    "run", "list", "--repo", self.repo, "--workflow", workflow, "--event", "pull_request",
+                    "--created", rng, "--limit", "1000",
+                    "--json", "databaseId,headBranch,headSha,status,conclusion,createdAt,startedAt,updatedAt,attempt"))
+                if len(got) >= 1000:
+                    raise SystemExit("run list %s returned its 1000 limit: the slice is truncated" % rng)
+                out += got
             t = u
         seen, uniq = set(), []
         for r in out:

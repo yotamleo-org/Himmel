@@ -18,8 +18,8 @@ test("13085: the lines of the database are the order of work, front, behind and 
   const facts = { jira: null, git: null, t3: null, workers: null, promises: null, owed: null, github: null, slug: null, sources,
     db: { enabled: true, lastIngest: null, tickets: [], prs: [], queue: [], holds: [], openSubtasks: new Map(), partial: new Set(), rows } } as unknown as Facts;
   expect(buildStatus(facts, null, NOW).model.order).toStrictEqual({ title: "The order of work", rows: [
-    { title: "first", keys: ["PROJ-1", "PROJ-2"], place: "front" }, { title: "second", keys: [], place: "front" },
-    { title: "after", keys: [], place: "behind", note: "waits for a word" }, { title: "late", keys: [], place: "parked" },
+    { title: "first", keys: ["PROJ-1", "PROJ-2"], place: "front", state: "not known" }, { title: "second", keys: [], place: "front", state: "not known" },
+    { title: "after", keys: [], place: "behind", note: "waits for a word", state: "not known" }, { title: "late", keys: [], place: "parked", state: "not known" },
   ] });
   rows.splice(0, rows.length, line("gone", "dropped", 1));
   expect(buildStatus(facts, null, NOW).model.order).toBeNull();
@@ -29,6 +29,11 @@ test("without a list in the database there is no work to show, not an empty list
   expect(workOf([], [], asIs, NOW)).toBeNull();
   expect(workOf([need("a", 1)], [], asIs, NOW)).toBeNull();
   expect(workOf([list("ledger", 1)], [], asIs, NOW)).toEqual({ lists: { ledger: ago(1) }, total: 0, offRows: null, lost: 0, unstarted: [], dropped: [], running: [], waiting: [], faster: [], merged: [] });
+});
+
+test("14116: an order without any copied list still opens the first view", () => {
+  const line: DbRow = { id: "l-1", type: "line", state: "front", owner: "lead", changed: ago(1), body: { what: "first", rank: 1 } };
+  expect(workOf([line], [], asIs, NOW)).not.toBeNull();
 });
 
 test("a list that could not be read carries since when", () => {
@@ -127,4 +132,28 @@ test("14470: a line for nobody that somebody has claimed is shown as theirs", ()
 test("the reference of a row goes through the path filter", () => {
   const w = workOf([list("ledger", 1), row("x", "open", { kind: "improve", src: "ledger:/srv/notes/plan.md" })], [], (s) => s.replace(/\/srv\/\S+/, "[path]"), NOW)!;
   expect(w.faster.map((r) => r.ref)).toEqual(["[path]"]);
+});
+
+test("each work row carries the version of its ticket or linked pull request, or none when unversioned", () => {
+  const sources = Object.fromEntries(["jira", "db", "git", "t3", "workers", "promises", "owed", "github"].map((id) => [id, { state: "ok", stale: false }]));
+  const issue = (k: number, fv: string[]) => ({
+    k, p: "PROJ", sn: "To Do", cat: "To Do", res: "", fv, labels: [], sector: "Calendar", upd: ago(1),
+    title: `Ticket ${k}`, blockedBy: [], type: "Task", priority: "Medium", parent: null, created: ago(10),
+  });
+  const rows = [
+    list("ledger", 1),
+    row("v1", "running", { where: "PROJ-1" }),
+    row("v2", "waiting", { where: "PROJ-2" }),
+    row("pr-v1", "running", { where: "PR 50" }),
+    row("bare", "open", { who: "", where: "" }),
+  ];
+  const github = new Map([[50, { ci: "running" as const, conflict: false, branch: "feat/proj-1-work", title: "Work", bot: false, draft: false }]]);
+  const facts = {
+    jira: { issues: new Map([["PROJ-1", issue(1, ["v1.0"])], ["PROJ-2", issue(2, ["v2.0"])]]), current: "v1.0", versions: [{ n: "v1.0", rel: false, date: "" }, { n: "v2.0", rel: false, date: "" }] },
+    db: { enabled: true, lastIngest: null, tickets: [], prs: [], queue: [], holds: [], openSubtasks: new Map(), partial: new Set(), rows, signed: [], parked: [], gone: [] },
+    git: new Map(), t3: [], workers: {}, promises: null, owed: [], github, slug: "o/n", sources,
+  } as unknown as Facts;
+  const w = buildStatus(facts, "v1.0", NOW).model.work!;
+  const byId = Object.fromEntries([...w.running, ...w.waiting, ...w.dropped, ...w.unstarted].map((r) => [r.id, r.version]));
+  expect(byId).toEqual({ v1: "v1.0", v2: "v2.0", "pr-v1": "v1.0", bare: "none" });
 });

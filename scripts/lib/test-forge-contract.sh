@@ -1,14 +1,5 @@
 #!/usr/bin/env bash
-# test-forge-contract.sh — the forge contract (I6
-# WP4): one case list run against all four forge backends.
-#   github     recorded fixtures replayed through a GH_CMD stub
-#   bitbucket  documented-shape fixtures replayed through a BITBUCKET_CMD stub
-#              (no Bitbucket account; see scripts/lib/fixtures/forge/README.md)
-#   local-git  a temp repo whose origin is a file:// bare remote
-#   none       every verb refuses with rc 4
-# Plus the local-git change-id collision (feat/a-b then feat-a/b, rc 2) and the
-# adapter ledger (one line per verb call when set, no file when unset).
-# No network; HOME and git config are sandboxed under a temp root.
+# test-forge-contract.sh — the forge contract: one case list run against all four forge backends.
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

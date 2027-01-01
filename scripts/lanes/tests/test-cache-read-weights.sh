@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
 # scripts/lanes/tests/test-cache-read-weights.sh - cache reads are priced per model.
-# One table (scripts/lanes/lib/cache-read-weights.tsv) feeds the bash, python and JS readers; the
-# unknown-model default is the 0.1 row in lib/burn-weights.sh. Drift check: no listed copy
-# may carry a flat 0.1 cache-read price of its own.
 # Platform guard: bash 3.2+, jq, python3, node; drives worker-burn.sh and the readers.
 set -u
 
@@ -71,7 +68,7 @@ EOF
 eq "js reader matches the table" "$(node "$TMP/js-reader.mjs" 2>&1)" "0.05 0.025 0.1 0.1"
 
 flat_re='0\.1 \* \(typeof|0\.1 \* p\b|0\.1 *\* *(u\.get|u\.cache|cache_read|t\.cacheRead|cr\b)|cache_read[a-z_]*"?\)? *\* *0\.1|W_CR *= *float|cacheRead: *0\.1|\* *0\.1 \* *cache'
-COPIES="scripts/eval/chief-load-inventory.py scripts/eval/context-replay.py scripts/eval/autocompact-ab.py scripts/eval/handover-cost.py scripts/eval/graphify-ab/summarize.py scripts/eval/retrieval-eval/answer-ab.py scripts/eval/worker-digest/worker-digest.ts scripts/config-ui/agui/lane.ts scripts/api-lane/cache-report.mjs"
+COPIES="scripts/eval/chief-load-inventory.py scripts/eval/context-replay.py scripts/eval/autocompact-ab.py scripts/eval/handover-cost.py scripts/eval/retrieval-eval/answer-ab.py scripts/eval/worker-digest/worker-digest.ts scripts/config-ui/agui/lane.ts scripts/api-lane/cache-report.mjs"
 hits=""
 for c in $COPIES; do
     if [ ! -f "$REPO/$c" ]; then hits="$hits missing:$c"; continue; fi

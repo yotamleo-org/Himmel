@@ -232,7 +232,7 @@ ahead. Exit 22 is retired.
    ordinary GO file (merge approval) (and a trust-reviewed GO on a trust path) is still required.
 3. **Your PR is unrelated:** it merges on the chief's GO. Report `MAIN-RED <job> <case> caused-by: #<pr>`
    (`caused-by: unknown` when no PR in the range can be named) to the
-   chief (or confirm one is open). Main stays "red" until the next push run, cron sweep or a manual
+   chief (or confirm one is open). Main stays "red" until the next full run or a manual
    `gh workflow run ci.yml --ref main` completes green; the advisory merge queues one.
 4. **An unreadable commit list or failed log** only leaves a declaration unverified,
    so the merge goes ahead as an advisory.

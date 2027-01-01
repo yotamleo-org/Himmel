@@ -1,12 +1,12 @@
 // The Breakdown view, and the filter bar and ticket row that every view shares.
 import {
-  DROPPED, STOP, RUNNING, ago, btn, cap, chev, dayOf, daysOld, dbWords, fmt, has, indexOf, jiraLink, link, list, liveSteps, make, many, meaning, openBlockers, outsideOf,
-  paint, pct, peek, pick, prLink, press, seg, stageOf, stageSum, stepCount, stepLabel, sw, tip, titleOf, typeChip, unreadMark,
+  DROPPED, STOP, RUNNING, ago, btn, cap, chev, collectOpenPrs, dayOf, daysOld, dbWords, fmt, has, indexOf, isHoldTicket, isQueuedPr, jiraLink, link, list, liveSteps, make, many, meaning, openBlockers, outsideOf,
+  paint, pct, peek, pick, prBucket, prLink, press, seg, stageOf, stageSum, stepCount, stepLabel, sw, tip, titleOf, typeChip, unreadMark,
 } from "./status.js";
-import { droppedCounts, droppedRows } from "./status-dropped.js";
+import { droppedCounts, droppedRows, listsDropped } from "./status-dropped.js";
 
 const PRIO = ["Highest", "High", "Medium", "Low", "Lowest"];
-const NO_AREA = "No area", NO_PRIO = "No priority", NO_STATUS = "No status";
+const NO_AREA = "No area", NO_PRIO = "No priority", NO_STATUS = "No status", RESIDUAL_LABEL = /(^|-)residual(-|$)/;
 const areaOf = (t) => t.area || NO_AREA;
 const prioOf = (t) => t.priority || NO_PRIO;
 const jiraOf = (t) => t.jira || NO_STATUS;
@@ -26,13 +26,34 @@ function kept(t, ui) {
 }
 
 /** A ticket closed without being built is not work done: it shows only when its own step is asked for. */
+const WF_STEPS = {
+  "wf/upload": ["Pull request opened", "review"],
+  "wf/conflict": ["Conflict with main", "review"],
+  "wf/checks": ["PR checks", "checks"],
+  "wf/red-check": ["Red check", "checks"],
+  "wf/passed": ["Checks passed", "go"],
+  "wf/operator": ["Waiting for the operator", "go"],
+  "wf/queue": ["Merge queue", "go"],
+  "wf/hold": ["Held pull request", "checks"],
+};
+const PR_BUCKETS = new Set(["upload", "conflict", "checks", "red-check", "passed", "operator", "queue"]);
+const wfPrBuckets = (ui) => {
+  const steps = list(ui.step);
+  if (!steps.length || !steps.every((id) => id.startsWith("wf/") && PR_BUCKETS.has(id.slice(3)))) return null;
+  return new Set(steps.map((id) => id.slice(3)));
+};
+const stepMatch = (ticket, id) => (id === "wf/hold"
+  ? (ticket.step === "checks/parked" && isHoldTicket(ticket))
+  : id.startsWith("wf/")
+    ? (ticket.prs ?? []).some((p) => prBucket(p) === id.slice(3))
+    : ticket.step === id);
 export function match(ticket, ui) {
   const steps = list(ui.step);
-  return (steps.length ? steps.includes(ticket.step) : ticket.step !== DROPPED) && kept(ticket, ui);
+  return (steps.length ? steps.some((id) => stepMatch(ticket, id)) : ticket.step !== DROPPED) && kept(ticket, ui);
 }
 
 function tally(tickets) {
-  const c = { total: 0, dropped: 0, owed: 0, stage: {}, step: {} };
+  const c = { total: 0, dropped: 0, owed: 0, remainder: 0, residual: 0, stage: {}, step: {} };
   for (const t of tickets) {
     if (t.step === DROPPED) { c.dropped++; continue; }
     const s = stageOf(t.step);
@@ -40,6 +61,10 @@ function tally(tickets) {
     c.stage[s] = (c.stage[s] ?? 0) + 1;
     c.step[t.step] = (c.step[t.step] ?? 0) + 1;
     if (t.owed > 0) c.owed++;
+    if (s !== "done") {
+      if (t.labels.includes("remainder")) c.remainder++;
+      else if (t.labels.some((l) => RESIDUAL_LABEL.test(l))) c.residual++;
+    }
   }
   c.open = c.total - (c.stage.done ?? 0);
   c.moving = RUNNING.reduce((n, s) => n + (c.stage[s] ?? 0), 0);
@@ -122,38 +147,57 @@ function options(tickets, valuesOf, chosen, name = (v) => v, most = TOP) {
   return top.map(([v, k]) => [v, `${name(v)} · ${fmt(k)}`]);
 }
 
-function filtersOn(model, ui) {
+function filtersOn(model, ui, prMode = false) {
   const on = [];
   if (ui.q) on.push(`“${ui.q}”`);
-  if (has(ui.promise)) on.push(promiseName(model, ui.promise));
-  if (has(ui.group)) on.push(groupName(model, ui.group));
-  if (ui.type) on.push(ui.type);
-  if (ui.prio) on.push(`${ui.prio} priority`);
-  if (ui.jira) on.push(`status ${ui.jira}`);
-  if (ui.label) on.push(`label ${ui.label}`);
-  if (ui.area) on.push(`area ${ui.area}`);
-  if (ui.blocked) on.push("Blocked");
-  if (ui.owed) on.push("Proof owed");
-  if (ui.dropped) on.push("Dropped work");
-  for (const h of list(ui.hide)) on.push(`${model.stages.find((s) => s.id === h)?.label ?? h} hidden`);
-  if (ui.step) on.push(list(ui.step).map((s) => stepLabel(model, s)).join(", "));
+  if (!prMode) {
+    if (has(ui.promise)) on.push(promiseName(model, ui.promise));
+    if (has(ui.group)) on.push(groupName(model, ui.group));
+    if (ui.type) on.push(ui.type);
+    if (ui.prio) on.push(`${ui.prio} priority`);
+    if (ui.jira) on.push(`status ${ui.jira}`);
+    if (ui.label) on.push(`label ${ui.label}`);
+    if (ui.area) on.push(`area ${ui.area}`);
+    if (ui.blocked) on.push("Blocked");
+    if (ui.owed) on.push("Proof owed");
+    if (ui.dropped) on.push("Dropped work");
+    for (const h of list(ui.hide)) on.push(`${model.stages.find((s) => s.id === h)?.label ?? h} hidden`);
+  }
+  if (ui.step) on.push(list(ui.step).map((s) => WF_STEPS[s]?.[0] ?? stepLabel(model, s)).join(", "));
   return on;
 }
 
-function searchBox(ui, go) {
+function searchBox(ui, go, label = "Find a ticket", placeholder = "Name or number") {
   const q = make("input", "w21-find");
   q.type = "search";
-  q.placeholder = "Name or number";
+  q.placeholder = placeholder;
   q.value = ui.q ?? "";
-  q.setAttribute("aria-label", "Find a ticket");
+  q.setAttribute("aria-label", label);
   q.oninput = (e) => { if (!e?.isComposing) go({ q: q.value }); };
   q.oncompositionend = () => go({ q: q.value });
   return q;
 }
 
-/** With the list of open work there are two more fields: the place of a row and who has it. */
 export function filters(model, ui, go, work = null) {
-  const box = make("div", "w21-fbox"), bar = make("div", "w21-filters"), { all, epics } = indexOf(model);
+  const box = make("div", "w21-fbox"), bar = make("div", "w21-filters"), prMode = Boolean(wfPrBuckets(ui)) && !work;
+  if (prMode) {
+    bar.dataset.mode = "pr";
+    bar.append(
+      field("Find a pull request", "w21-fld-find", searchBox(ui, go, "Find a pull request", "PR number, ticket or title")),
+      field("\u00a0", "w21-fld-end", btn("w21-chip", "Reset filters", () => go({ ...CLEAR }))),
+    );
+    box.append(bar);
+    const on = filtersOn(model, ui, true);
+    const line = make("div", "w21-line2");
+    line.append(
+      make("span", "w21-lbl", `Filters on: ${on.join(" · ")}`),
+      btn("w21-chip", "Clear the step filter", () => go({ step: "" })),
+      make("span", "w21-lbl", "Ticket filters are hidden while viewing pull requests across the repository."),
+    );
+    box.append(line);
+    return box;
+  }
+  const { all, epics } = indexOf(model);
   const drill = { hide: ui.hide, promise: ui.promise, group: ui.group, dropped: ui.dropped, epics }, scope = all.filter((t) => t.step !== DROPPED && kept(t, drill));
   const promised = all.filter((t) => t.step !== DROPPED && kept(t, { ...drill, group: "" }));
   const unset = (k) => (v) => go({ [k]: v });
@@ -217,14 +261,15 @@ export function filters(model, ui, go, work = null) {
   return box;
 }
 
-const asksUnread = (model, ui) => list(ui.step).some((id) => model.stages.some((s) => s.unread && s.id === stageOf(id)));
+const asksUnread = (model, ui) => list(ui.step).some((id) => model.stages.some((s) => s.unread && s.id === (WF_STEPS[id]?.[1] ?? stageOf(id))));
 export function emptyNote(model, ui, go) {
-  const n = make("div", "w21-none"), on = filtersOn(model, ui);
+  const prMode = Boolean(wfPrBuckets(ui)), n = make("div", "w21-none"), on = filtersOn(model, ui, prMode);
   if (asksUnread(model, ui)) {
     n.append("The checks are still being read.");
     return n;
   }
-  n.append(on.length ? `No tickets match. Filters on: ${on.join(", ")}. ` : "No tickets here.");
+  const noun = prMode ? "pull requests" : "tickets";
+  n.append(on.length ? `No ${noun} match. Filters on: ${on.join(", ")}. ` : `No ${noun} here.`);
   if (on.length) n.append(btn("w21-chip", "Reset filters", () => go({ ...CLEAR })));
   return n;
 }
@@ -234,7 +279,7 @@ const WAITS = {
   "review/conflict": { text: "A fix", said: true }, "checks/running": { text: "CI", said: true }, "checks/failing": { text: "A fix", said: true },
   "go/green": { text: "The chief’s go" }, "go/queue": { text: "Its turn", said: true },
   "todo/sign": { text: "You", said: true }, "todo/locked": { text: "Another agent", said: true }, "todo/proof": { text: "The proof agent", said: true },
-  "todo/decide": { text: "The chief" }, "agent/blocked": { text: "The chief" }, "built/limit": { text: "A decision" }, "checks/parked": { text: "The chief" }, "go/signed": { text: "The merge" },
+  "todo/decide": { text: "The chief" }, "agent/blocked": { text: "The chief" }, "checks/parked": { text: "The chief" }, "go/signed": { text: "The merge" },
 };
 function waitOf(model, t) {
   const open = openBlockers(model, t);
@@ -394,24 +439,76 @@ function groups(model, ui, go, board, tickets, opts) {
   }) };
 }
 
-export function ticketList(model, ui, go, label, tickets, board) {
+function prMatchesSearch(model, p, q) {
+  if (!q) return true;
+  const title = p.ticket ? (indexOf(model).by.get(p.ticket)?.title ?? outsideOf(model, p.ticket)?.title ?? "") : "";
+  return `#${p.number} ${p.repo}#${p.number} ${p.ticket ?? ""} ${title}`.toLowerCase().includes(q);
+}
+
+function prRow(model, p, go) {
+  const bucket = prBucket(p);
+  const stage = WF_STEPS[`wf/${bucket}`]?.[1] ?? "review";
+  const label = WF_STEPS[`wf/${bucket}`]?.[0] ?? stepLabel(model, p.step);
+  const row = make("div", "w21-tk w21-pr-row");
+  row.dataset.pr = `${p.repo}#${p.number}`;
+  row.dataset.bucket = bucket;
+  if (p.ticket) row.dataset.ticket = p.ticket;
+  const lead = make("span", "w21-prs");
+  lead.append(sw(stage), prLink(model, p));
+  const name = make("span", "w21-nm");
+  const title = p.ticket ? (indexOf(model).by.get(p.ticket)?.title ?? outsideOf(model, p.ticket)?.title ?? p.ticket) : "No linked ticket";
+  if (p.ticket) name.append(btn("w21-lnk", `${p.ticket} · ${title}`, () => go({ t: p.ticket })));
+  else name.append(make("span", "w21-dim", title));
+  const tags = [];
+  if (p.draft) tags.push("Draft");
+  if ((p.awaitingApproval || p.pullStep === "Waiting for you") && bucket !== "operator") tags.push("Waiting for your approval");
+  if (isQueuedPr(p) && bucket !== "queue") tags.push("In merge queue");
+  if (p.scope === "elsewhere") tags.push("Other version");
+  else if (p.scope === "unlinked") tags.push("Unlinked");
+  for (const tag of tags) name.append(make("small", "w21-wh", tag));
+  const stop = bucket === "conflict" || bucket === "red-check" ? " w21-stop" : "";
+  row.append(lead, name, make("span", `w21-stp${stop}`, label));
+  return row;
+}
+
+function prBucketList(model, ui, go, buckets) {
+  const f = make("section", "w21-list");
+  const allPrs = collectOpenPrs(model);
+  if (allPrs === null) {
+    f.append(cap("In these steps", null), make("div", "w21-none", "The open pull requests are still being read."));
+    return f;
+  }
+  const q = (ui.q ?? "").trim().toLowerCase();
+  const prs = allPrs.filter((p) => buckets.has(prBucket(p)) && prMatchesSearch(model, p, q));
+  f.append(cap("In these steps", prs.length));
+  if (!prs.length) {
+    f.append(emptyNote(model, ui, go));
+    return f;
+  }
+  f.append(...prs.map((p) => prRow(model, p, go)));
+  return f;
+}
+
+export function ticketList(model, ui, go, label, tickets, board, extraPrs = []) {
   const f = make("section", "w21-list"), right = make("span", "w21-right"), sort = Object.hasOwn(SORTS, ui.sort ?? "") ? ui.sort : "step", per = ui.prefs?.per ?? 0;
   right.append(make("span", "w21-lbl", "Sort"), pick("Sort", SORT_NAMES, sort, (v) => go({ sort: v, page: 0 })));
-  if (!tickets.length) {
+  const total = tickets.length + extraPrs.length;
+  if (!total) {
     f.append(cap(label, asksUnread(model, ui) ? null : 0, right), emptyNote(model, ui, go));
     return f;
   }
   const rows = [...tickets].sort((a, b) => SORTS[sort](a, b) || SORTS.changed(a, b)), opts = { model, ui };
-  if (board) {
+  if (board && rows.length) {
     const { gone, top, list: parts } = groups(model, ui, go, board, rows, opts);
-    f.append(cap(label, asksUnread(model, ui) ? null : tickets.length, ...top, right));
+    f.append(cap(label, asksUnread(model, ui) ? null : total, ...top, right));
     if (gone.length) f.style.setProperty("--tk", widths(gone));
-    f.append(listHead(gone), ...parts);
+    f.append(listHead(gone), ...parts, ...extraPrs.map((p) => prRow(model, p, go)));
     return f;
   }
-  f.append(cap(label, asksUnread(model, ui) ? null : tickets.length, right));
+  f.append(cap(label, asksUnread(model, ui) ? null : total, right));
   const shown = ui.shown ?? FIRST, pages = per ? Math.ceil(rows.length / per) : 1, page = Math.min(ui.page ?? 0, pages - 1);
-  f.append(listHead(), ...(per ? rows.slice(page * per, (page + 1) * per) : rows.slice(0, shown)).map((t) => ticketRow(t, opts, go)));
+  if (rows.length) f.append(listHead(), ...(per ? rows.slice(page * per, (page + 1) * per) : rows.slice(0, shown)).map((t) => ticketRow(t, opts, go)));
+  f.append(...extraPrs.map((p) => prRow(model, p, go)));
   if (!per && rows.length > shown) f.append(btn("w21-more", asksUnread(model, ui) ? "Show more" : `Show more · ${fmt(rows.length - shown)} left`, () => go({ shown: shown + NEXT })));
   if (pages > 1) {
     const pager = make("div", "w21-pager"), back = btn("", "Previous", () => go({ page: page - 1 })), next = btn("", "Next", () => go({ page: page + 1 }));
@@ -604,8 +701,10 @@ function board(model, ui, go, rows, unread) {
 function waySentence(model, { groups, none, landed }, now) {
   const n = groups.reduce((sum, g) => sum + g.rows.length, 0), k = none.length, open = `so this page cannot say whether ${k === 1 ? "it hangs" : "they hang"}.`, said = make("h2");
   if (n) {
-    const [first] = groups[0].rows;
-    said.append(`${many(n, "pull request")} ${n === 1 ? "hangs" : "hang"}. `, prLink(model, first, ""), n === 1 ? " has waited " : " has waited longest: ", ago(first.since, now), `, for ${groups[0].who}.`);
+    const [first] = groups[0].rows, dated = Number.isFinite(Date.parse(first.since ?? ""));
+    said.append(`${many(n, "pull request")} ${n === 1 ? "hangs" : "hang"}. `, prLink(model, first, ""));
+    if (dated) said.append(n === 1 ? " has waited " : " has waited longest: ", ago(first.since, now), `, for ${groups[0].who}.`);
+    else said.append(` waits for ${groups[0].who}.`);
     if (k) said.append(` ${fmt(k)} more ${k === 1 ? "has" : "have"} no step recorded yet, ${open}`);
   } else if (k) said.append(`No step is recorded yet for ${many(k, "open pull request")}, ${open}`);
   else if (!landed) said.append("No open pull request is recorded.");
@@ -618,10 +717,12 @@ function wayRow(model, row, go, now) {
   if (row.title) name.append(make("small", "", row.ticket));
   if (row.note) said.append(make("small", "", `${row.note}.`));
   el.append(name, prLink(model, row), said);
-  if (row.since) {
+  if (Number.isFinite(Date.parse(row.since ?? ""))) {
     const waits = make("span", "", `Waiting since ${dayOf(row.since, now)}, `);
     waits.append(ago(row.since, now));
     el.append(waits, make("span", "", `Next: ${row.next}`));
+  } else if (row.next) {
+    el.append(make("span", "", ""), make("span", "", `Next: ${row.next}`));
   }
   return el;
 }
@@ -636,7 +737,8 @@ function hanging(model, ui, go, now) {
   }
   el.append(waySentence(model, way, now));
   if (bad) el.append(make("p", "w21-warn", bad));
-  const lists = [...way.groups.map((g) => [g.who, `${g.who[0].toUpperCase()}${g.who.slice(1)} has to act`, g.rows]), ["", "No step recorded yet", way.none]];
+  const actorLabel = (who) => (who === "you" ? "You have to act" : `${who[0].toUpperCase()}${who.slice(1)} has to act`);
+  const lists = [...way.groups.map((g) => [g.who, actorLabel(g.who), g.rows]), ["", "No step recorded yet", way.none]];
   for (const [who, label, rows] of lists) {
     if (!rows.length) continue;
     const g = make("div", "w21-waygrp"), all = ui.wayAll?.[who];
@@ -651,12 +753,27 @@ function hanging(model, ui, go, now) {
 
 export function breakdown(model, given, go) {
   const ui = { ...given, epics: indexOf(model).epics };
-  const el = make("div", "w21-breakdown"), rows = rowsOf(model, ui), unread = !model.closed;
+  const el = make("div", "w21-breakdown"), rows = rowsOf(model, ui), unread = !model.closed, buckets = wfPrBuckets(ui);
   if (model.way !== undefined && !depth(ui)) el.append(hanging(model, ui, go, Date.now()));
-  el.append(filters(model, ui, go), board(model, ui, go, rows, unread));
-  if (unread) el.append(make("p", "w21-hint", "The merged tickets are still being read."));
-  const split = ui.step && depth(ui) < 2 ? rows : null;
-  if (ui.step || !rows.length) el.append(ticketList(model, ui, go, ui.step ? "In these steps" : "Tickets", indexOf(model).all.filter((t) => match(t, ui)), split));
-  el.append(...droppedRows(model, ui, go));
+  if (buckets) {
+    el.append(filters(model, ui, go), prBucketList(model, ui, go, buckets));
+  } else {
+    el.append(filters(model, ui, go), board(model, ui, go, rows, unread));
+    if (unread) el.append(make("p", "w21-hint", "The merged tickets are still being read."));
+    const split = ui.step && depth(ui) < 2 ? rows : null;
+    if (ui.step || !rows.length) {
+      const matched = indexOf(model).all.filter((t) => match(t, ui));
+      let extraPrs = [];
+      const hasTicketFilter = Boolean(has(ui.promise) || has(ui.group) || ui.type || ui.prio || ui.jira || ui.label || ui.area || ui.blocked || ui.owed || ui.dropped);
+      if (list(ui.step).includes("wf/hold") && !hasTicketFilter && !list(ui.hide).includes(WF_STEPS["wf/hold"][1])) {
+        const allPrs = collectOpenPrs(model) ?? [];
+        const holdMatchedKeys = new Set(matched.filter(isHoldTicket).map((t) => t.key));
+        const q = (ui.q ?? "").trim().toLowerCase();
+        extraPrs = allPrs.filter((p) => prBucket(p) === "hold" && (!p.ticket || !holdMatchedKeys.has(p.ticket)) && prMatchesSearch(model, p, q));
+      }
+      el.append(ticketList(model, ui, go, ui.step ? "In these steps" : "Tickets", matched, split, extraPrs));
+    }
+  }
+  el.append(...droppedRows(model, ui, go, !depth(ui) && listsDropped(model, ui)));
   return el;
 }

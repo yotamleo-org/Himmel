@@ -5,6 +5,7 @@
 # mutate: scripts/jira/src/commands/sector-areas.ts::if (areas.some((a) => same(a, name))) throw new Error
 # tools: bun
 set -uo pipefail
+export HIMMEL_SECRETS_KEYRING=off
 
 # shellcheck source=../../../lib/prim.sh
 . scripts/lib/prim.sh || exit 2

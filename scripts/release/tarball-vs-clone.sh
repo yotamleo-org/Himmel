@@ -1,16 +1,5 @@
 #!/usr/bin/env bash
 # tarball-vs-clone.sh -- the fresh-guest acceptance body (P4).
-# Installs himmel TWO ways from the SAME commit, each into its own HOME, then
-# asserts they CONVERGED (ADR Q3) -- not merely that both installs exited 0:
-#
-#   clone path    git clone <bundle>  ->  himmelctl install
-#   tarball path  the README's adopter steps, verbatim: sha256sum -c, tar -x,
-#                 himmelctl install
-#
-# and that the checksum step is real: a corrupted copy of the tarball must FAIL
-# `sha256sum -c`. Runs on a guest (scripts/test-tarball-install-vm.sh drives it)
-# and, against a stub himmelctl, hermetically (scripts/release/test-tarball-vs-clone.sh).
-#
 # USAGE:
 #   tarball-vs-clone.sh --work <dir> --tarball <himmel-V-linux.tar.gz> --bundle <git.bundle> [--prebuilt <relpath>]...
 #   --prebuilt: a path the extracted tarball must carry so an adopter never runs npm
@@ -87,6 +76,7 @@ git clone -q "$bundle" "$prefix_a" 2>/dev/null \
   && step_ok "clone of the same commit" || step_fail "clone of the bundle"
 [ -f "$prefix_a/$CTL" ] || step_fail "clone lacks $CTL"
 
+show_log() { echo "--- $1"; sed 's/^/    | /' "$1"; echo "--- end of $1"; }
 install_side() {
   local label="$1" prefix="$2" home="$work/home-$1" target="$work/target-$1"
   mkdir -p "$home" "$target"
@@ -95,11 +85,13 @@ install_side() {
     step_ok "$label: himmelctl install --scope user exits 0"
   else
     step_fail "$label: himmelctl install --scope user (see $work/install-$label-user.log)"
+    show_log "$work/install-$label-user.log"
   fi
   if ( cd "$target" && HOME="$home" node "$prefix/$CTL" install --scope project --without-search </dev/null >"$work/install-$label-project.log" 2>&1 ); then
     step_ok "$label: himmelctl install --scope project exits 0"
   else
     step_fail "$label: himmelctl install --scope project (see $work/install-$label-project.log)"
+    show_log "$work/install-$label-project.log"
   fi
 }
 install_side clone "$prefix_a"

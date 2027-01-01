@@ -1,13 +1,5 @@
 #!/usr/bin/env bash
 # test-branch-shipped.sh — self-contained tests for branch_has_merged_pr.
-#
-# Usage: bash scripts/lib/test-branch-shipped.sh
-# Exit:  0 = all pass, 1 = one or more failures.
-#
-# Strategy: write tiny GH_CMD stub scripts into a temp dir, export
-# FORGE=github + GH_CMD=<stub>, source branch-shipped.sh, call
-# branch_has_merged_pr, assert the rc.  All stubs and state live in
-# a mktemp'd dir that is cleaned up on exit.
 
 set -uo pipefail
 

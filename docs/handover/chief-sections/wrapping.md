@@ -5,7 +5,9 @@ Read on demand from the chief doc's `## On demand` (a WRAPPED the waiter did not
 ## Wrapping a worker
 
 **The waiter wraps workers; do not run `worker-event` / `close-wrapped-worker` by hand;
-run any other bounded script as `timeout 90` in the foreground.** A waiter started
+run any other bounded script as `timeout 90` in the foreground.** The gate scripts
+(`go.sh`, `ready-check.sh`, `ready-go.sh`) take no prefix, and `ready-check.sh` runs in
+the background. A waiter started
 with `--doc` and `--workers-from` runs `worker-event.sh` itself on every new `WRAPPED`
 or `MERGED` worker (`waiter.md`, the script relay) and wakes you only with
 `WAKE worker-event <line> out=<file>` when it could not. A `worker-event.sh` re-run on a
@@ -92,5 +94,3 @@ digested afterwards with `bash scripts/handover/chief-kit/worker-digest-step.sh
 `<session> digest=…` line per session, or `digest=skipped:no-chain`. The
 `traj=` fields are recorded only — `rbg` and `vbc` are unreliable,
 never act on them.
-
-Start the graph pass with `bash scripts/handover/chief-kit/graph-pass-detached.sh start`, never with `run_in_background`: it survives your window, and the next chief reads `bash scripts/handover/chief-kit/graph-pass-detached.sh status` (running, finished or none) instead of re-running the pass. A pass that stops at the chunk cap (exit 4) is a capped, resumable stop, not a failure: the series resumes it until it promotes, continues across the hand-over, and the next chief reads `status` (`resumable, continuing`) and starts nothing while it reads `running` or `resumable, continuing`, and starts a new series only on `none` or `finished` (`promoted`, `exhausted` or `failed rc=<n>`) when the graph is stale again. Read the log it prints as `pass_log=` (`~/.claude/graphmap-cadence/graphmap-himmel.log`): the pass writes its promote line there, and the launcher log named `log=` stays nearly empty.

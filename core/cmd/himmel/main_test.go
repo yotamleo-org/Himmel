@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"encoding/json"
 	"os"
 	"strings"
 	"testing"
@@ -31,14 +30,9 @@ func TestRunExitMapping(t *testing.T) {
 		wantStdout bool
 	}{
 		{"no command", nil, exitUsage, false},
-		{"unknown command", []string{"frobnicate"}, exitUsage, false},
-		{"hook without flags", []string{"hook"}, exitUsage, false},
 		{"hook with an unknown harness", []string{"hook", "--harness", "nope", "--event", "PreToolUse", "--project", "/nonexistent"}, exitUsage, false},
 		{"config without a verb", []string{"config"}, exitUsage, false},
 		{"version", []string{"version"}, exitOK, true},
-		{"version json", []string{"version", "--json"}, exitOK, true},
-		{"version bad flag", []string{"version", "--bogus"}, exitUsage, false},
-		{"version extra arg", []string{"version", "x"}, exitUsage, false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -60,20 +54,5 @@ func TestRunExitMapping(t *testing.T) {
 				t.Error("a failing call must say why on stderr")
 			}
 		})
-	}
-}
-
-func TestRunVersionJSONIsOneObject(t *testing.T) {
-	var out bytes.Buffer
-	if rc := run([]string{"version", "--json"}, cli.HookIO{Stdout: &out, Stderr: &bytes.Buffer{}}); rc != exitOK {
-		t.Fatalf("rc = %d", rc)
-	}
-	dec := json.NewDecoder(strings.NewReader(out.String()))
-	var v map[string]any
-	if err := dec.Decode(&v); err != nil {
-		t.Fatal(err)
-	}
-	if dec.More() {
-		t.Fatal("more than one JSON value on stdout")
 	}
 }

@@ -1,32 +1,5 @@
 #!/usr/bin/env bash
-# scripts/ci/test-run-shell-tests-rotation-guards.sh — run-shell-tests.sh
-# resume rotation, sub-cases 17g-17j: the cases where rotation
-# must DISABLE itself rather than guess.
-#
-# CASE 17 SPANS THREE FILES. If you grepped "Case 17" and landed here, the
-# other two are test-run-shell-tests-rotation.sh (17a-17f: the rotation
-# contract proper) and test-run-shell-tests-rotation-cursor.sh (17k-17m: the
-# cursor file's path — symlink refusal and key encoding). Split
-# them because the sharded shell-unit job parallelises across FILES, so one
-# long file was the floor on every shard.
-#
-#   17g  HOME unset does not crash the runner (FIX 3): a bare $HOME under
-#        `set -u` would abort the WHOLE runner on a host that merely lacks a
-#        home directory.
-#   17h  HOME unset DISABLES rotation rather than synthesising a shared
-#        root-level cursor path (FIX 4).
-#   17i  a plan narrowed by --skip-extra leaves an existing cursor untouched
-#        rather than clearing it on the strength of a partial plan (FIX 8).
-#   17j  the same proof via SUITE_TIER_MODE=fast instead of --skip-extra.
-#
-# Shared fixtures, including mk_rotate_sandbox, are in
-# run-shell-tests-fixture.sh.
-#
-# Platform guard: bash-only, like every suite in this family; Linux/macOS.
-#
-# Usage: bash scripts/ci/test-run-shell-tests-rotation-guards.sh
-#
-# Exit codes: 0 — all cases passed; 1 — at least one failed.
+# test-run-shell-tests-rotation-guards.sh: run-shell-tests.sh rotation cases 17g-17j: when rotation is off.
 set -uo pipefail
 
 # shellcheck source=run-shell-tests-fixture.sh

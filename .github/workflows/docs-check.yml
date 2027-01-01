@@ -56,7 +56,7 @@ jobs:
           - { name: test-message-classes-doc.sh, path: scripts/telegram/test-message-classes-doc.sh, page: 3 pages }
           - { name: test-documented-commands.sh, path: scripts/testing/test-documented-commands.sh, page: docs/internals/enforcement.md }
     container:
-      image: ${{ vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:ed99b0f2c90493b3e491d85eaad78d7efee494bc412779032c8343706b0adb95' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
+      image: ${{ vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:9afdaacda9c8c72b0f422a10a19fe1be4954ec0fcb8d007c01783fc56f082d43' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}

@@ -15,9 +15,8 @@ Words follow the [glossary](glossary.md): the **chief** is the session that
 runs a shift, and each **worker** owns one ticket, one worktree and one pull
 request. Many identifiers still carry the older names. The chief's command, script and directories are already
 `/chief`, `chief.sh` and `chief-kit/`, but its markers say `console`
-(`HIMMEL_CONSOLE_*`), and a worker's is still `HIMMEL_CONSOLE_LEG` (exported by
-`headed-arm-worker.sh`). A box shows the new word first and the identifier as it
-is today.
+(`HIMMEL_CONSOLE_*`), and a worker's is still `HIMMEL_CONSOLE_LEG`. A box shows the new word first and
+the identifier as it is today.
 
 These are the structural views. Four **behavioural** chains already have
 diagrams in [`configuration.md`](configuration.md) and are not repeated here:
@@ -53,13 +52,11 @@ flowchart TD
             HG["marketplace/plugins/himmel-guard/hooks/hooks.json<br/>block-destructive-commands for adopter projects<br/>(off until you turn it on)"]
             H2 ~~~ HG
         end
-        H3["scripts/hooks/guardrail-block.mjs<br/>installs 3 of them into USER scope (~/.claude/settings.json):<br/>auto-approve-safe-bash · block-edit-on-main · block-read-secrets<br/>so they still fire outside a himmel checkout"]
         H4["passive taps — record, never block<br/>scripts/trust/shadow-ledger.mjs<br/>scripts/observability/session-run-hook.ts"]
         TC --> H1
         TC --> PLUG
         TC --> H4
         PLUG ~~~ H4
-        H3 -.->|"installs into user scope"| H1
     end
 
     subgraph S2["2 · git commit"]
@@ -187,7 +184,7 @@ workers that must run in order, because each needs the one before it to merge.
 flowchart TD
     OP["operator"] --> CON["the chief<br/>runs the shift; holds no worktree<br/>(scripts/handover/chief/chief.sh,<br/>scripts/handover/chief-kit/)"]
 
-    CON -->|"SendMessage / ListAgents"| P1["worker<br/>one ticket · one worktree · one PR<br/>(launched by scripts/handover/chief-kit/headed-arm-worker.sh)"]
+    CON -->|"SendMessage / ListAgents"| P1["worker<br/>one ticket · one worktree · one PR<br/>(started as a T3 thread)"]
     CON -->|"SendMessage / ListAgents"| P2["worker<br/>one ticket · one worktree · one PR"]
     CON -.->|"a parallel wave: started together,<br/>shared files shown, capped by HIMMEL_FLEET_CAP"| P2
 
@@ -225,8 +222,8 @@ a Haiku session starts with the Agent tool disallowed.
 Every decision a change meets between dispatch and merge — the usage check,
 the fleet cap, the review-round cap, the ready-check, the judge, the GO file —
 is drawn in the development graph
-([`guide/dev-graph.html`](guide/dev-graph.html)); the local dashboard shows the
-same graph on its Workflow page. Tier semantics, effort-before-tier, and cost:
+([`guide/dev-graph.html`](guide/dev-graph.html)). Tier semantics,
+effort-before-tier, and cost:
 [`internals/lane-calibration.md`](internals/lane-calibration.md). The revision
 channel's threat model: [`internals/retask-channel.md`](internals/retask-channel.md).
 Native subagents vs. external lane workers:

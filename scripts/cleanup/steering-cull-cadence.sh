@@ -12,6 +12,10 @@ ALERT="$SCRIPT_DIR/../luna/cadence-alert.sh"
 . "$SCRIPT_DIR/../lib/llm-backend.sh"
 # shellcheck source=../lib/cadence-format.sh
 . "$SCRIPT_DIR/../lib/cadence-format.sh"
+# shellcheck source=../lib/crontab-locked-rmw.sh
+. "$SCRIPT_DIR/../lib/crontab-locked-rmw.sh" || exit 4
+# shellcheck source=../cadence-cron.sh
+. "$SCRIPT_DIR/../cadence-cron.sh" || exit 4
 STATE_DIR="${STEERING_CULL_STATE_DIR:-${HOME:-}/.himmel/state/steering-cull}"
 CRONTAB_BIN="${STEERING_CULL_CRONTAB:-crontab}"
 RUNNER_DIR="${STEERING_CULL_RUNNER_DIR:-${HOME:-}/.claude/steering-cull-cadence}"
@@ -251,15 +255,17 @@ cmd_arm() {
         printf ' >> "$log" 2>&1\n'
     } > "$runner" || { echo "ERR steering-cull: cannot write the runner $runner" >&2; return 4; }
     chmod +x "$runner" || { echo "ERR steering-cull: cannot chmod the runner $runner" >&2; return 4; }
-    { printf '%s\n' "$CRON_TAB" | { grep -vF "# $TASK_NAME" || true; } | sed '/^$/d'; printf '%s\n' "$entry"; } | "$CRONTAB_BIN" - \
+    { printf '%s\n' "$CRON_TAB" | { grep -vF "# $TASK_NAME" || true; } | sed '/^$/d'; printf '%s\n' "$entry"; } | crontab_write "$CRONTAB_BIN" \
         || { echo "ERR steering-cull: crontab install failed" >&2; return 4; }
     echo "steering-cull-cadence ARMED: weekly day $day $time — $runner (status: bash scripts/cleanup/steering-cull-cadence.sh status)"
 }
 
 cmd_status() {
-    local last
+    local entries entry last
     cron_read || return 1
-    if [ -n "$(cron_entry)" ]; then echo "ARMED      $TASK_NAME ($(cron_entry | awk '{print $1, $2, $3, $4, $5}'))"
+    entries="$(printf '%s\n' "$CRON_TAB" | cadence_live_entries "# $TASK_NAME")"
+    entry=${entries%%$'\n'*}
+    if [ -n "$entry" ]; then echo "ARMED      $TASK_NAME ($(printf '%s' "$entry" | awk '{print $1, $2, $3, $4, $5}'))"
     else echo "not armed  $TASK_NAME"; fi
     last="$(ls -1t "$STATE_DIR/last-run.json" 2>/dev/null)"
     [ -z "$last" ] || echo "  last run   $(date -r "$last" '+%Y-%m-%d %H:%M' 2>/dev/null)"
@@ -275,7 +281,7 @@ cmd_disarm() {
     local guard_rc=0
     bash "$SCRIPT_DIR/../lib/test-run-guard" check --tool "$CRONTAB_BIN" steering-cull-disarm "$RUNNER_DIR" || guard_rc=$?
     [ "$guard_rc" -ne 77 ] || return 77
-    { printf '%s\n' "$CRON_TAB" | grep -vF "# $TASK_NAME" || true; } | "$CRONTAB_BIN" - || return 4
+    { printf '%s\n' "$CRON_TAB" | grep -vF "# $TASK_NAME" || true; } | crontab_write "$CRONTAB_BIN" || return 4
     rm -f "$RUNNER_DIR/steering-cull-cadence.sh"
     echo "steering-cull-cadence: disarmed"
 }

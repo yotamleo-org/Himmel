@@ -122,8 +122,8 @@ while IFS=$'\t' read -r num branch; do
   [ -n "$num" ] || continue
   shas="$(ghr api --paginate "repos/$REPO/pulls/$num/commits?per_page=100" --jq '.[].sha' | jq -Rsc 'split("\n") | map(select(length > 0))')" \
     || die "PR $num: cannot read commits"
-  runs="$(ghr api "repos/$REPO/actions/workflows/ci.yml/runs?event=pull_request&per_page=100&branch=$(jq -rn --arg b "$branch" '$b | @uri')" \
-    --jq '[.workflow_runs[] | {id, head_sha, created_at, conclusion}]' | jq -c --argjson shas "$shas" '[.[] | select(.head_sha as $h | $shas | index($h))]')" \
+  runs="$(ghr api "repos/$REPO/actions/runs?event=pull_request&per_page=100&branch=$(jq -rn --arg b "$branch" '$b | @uri')" \
+    --jq '[.workflow_runs[] | select((.path | test("/(ci|pr)[.]yml$"))) | {id, head_sha, created_at, conclusion}]' | jq -c --argjson shas "$shas" '[.[] | select(.head_sha as $h | $shas | index($h))]')" \
     || die "PR $num: cannot read runs"
   withjobs="[]"
   for id in $(jq -r '.[].id' <<<"$runs"); do

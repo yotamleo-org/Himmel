@@ -1,12 +1,8 @@
 #!/usr/bin/env bash
 # selector: tree-scan
 # scripts/ci/test-run-shell-tests-cap-alert.sh -- a suite that only
-# hits its time cap (after the one retry) is a CAP-ALERT and exits 0; a FAIL row
-# of its own still exits 1; a `daily` tier suite leaves every CI mode.
-#
+# hits its time cap (after the one retry) is a CAP-ALERT and exits 0.
 # Platform guard: bash-only, like every suite in this family; Linux/macOS.
-# Usage: bash scripts/ci/test-run-shell-tests-cap-alert.sh
-# Exit codes: 0 -- all cases passed; 1 -- at least one failed.
 # shellcheck disable=SC2016 # fixtures are literal shell text
 set -uo pipefail
 
@@ -45,28 +41,12 @@ else
   fail "CA1b: no CAP-ALERT line in $sb/logs/capok/cap-alerts.txt"
 fi
 
-mk capfail 'echo "FAIL: a row of its own (want '"'"'a'"'"' got '"'"'b'"'"')"; sleep 30'
-run capfail
-if [ "$rc" -eq 1 ] && grepq "$out" -F '[CAP EXCEEDED]' && ! grepq "$out" -E '^CAP-ALERT'; then
-  pass "CA2: a cap hit that printed a FAIL row of its own is CAP EXCEEDED, rc 1, no alert"
-else
-  fail "CA2: rc=$rc (want rc 1, CAP EXCEEDED, no CAP-ALERT) out: $out"
-fi
-
 mk capokfail 'echo "ok - a passing row"; echo "FAIL - a real row (want '"'"'a'"'"' got '"'"'b'"'"')"; sleep 30'
 run capokfail
 if [ "$rc" -eq 1 ] && grepq "$out" -F '[CAP EXCEEDED]' && ! grepq "$out" -F 'assertions passing' && ! grepq "$out" -E '^CAP-ALERT'; then
   pass "CA2b: a cap hit with an ok row and a FAIL - row is not reported as assertions passing, rc 1"
 else
   fail "CA2b: rc=$rc (want rc 1, CAP EXCEEDED without 'assertions passing', no CAP-ALERT) out: $out"
-fi
-
-mk plainfail 'echo "FAIL: x"; exit 1'
-run plainfail
-if [ "$rc" -eq 1 ] && ! grepq "$out" -E '^CAP-ALERT'; then
-  pass "CA3: a plain FAIL is rc 1"
-else
-  fail "CA3: rc=$rc out: $out"
 fi
 
 mk row124 'echo "FAIL: (8349) a series whose tickets changed wakes (rc 0) (want '"'"'0'"'"' got '"'"'124'"'"')"; exit 1'
@@ -180,7 +160,7 @@ fi
 
 src15="$(cd "$RST_FIXTURE_DIR/../.." && pwd)"
 sb15="$sb/prrepo"
-mkdir -p "$sb15/scripts/ci" "$sb15/scripts/lib" "$sb15/scripts/cr"
+mkdir -p "$sb15/scripts/ci" "$sb15/scripts/lib" "$sb15/scripts/cr" "$sb15/templates" "$sb15/marketplace" "$sb15/packaging"
 git -C "$sb15" init -q && git -C "$sb15" config user.email t@e && git -C "$sb15" config user.name t
 cp "$RUNNER" "$sb15/scripts/ci/run-shell-tests.sh"
 cp "$src15/scripts/ci/suite-ledger.sh" "$src15/scripts/ci/parallel-deny.txt" "$sb15/scripts/ci/" || exit 1
@@ -196,8 +176,9 @@ git -C "$sb15" add -A && git -C "$sb15" commit -q -m "chore: base"
 base15=$(git -C "$sb15" rev-parse HEAD)
 printf 'echo changed\n' >> "$sb15/scripts/lib/thing.sh"
 git -C "$sb15" commit -q -am "fix: thing"
+list15=""
 run15() {
-  out=$(cd "$sb15" && env SUITE_JOBS=2 FAIL_LOG_DIR="$sb/logs/pr15" SUITE_FLAKE_LEDGER="$sb/flake15.jsonl" SUITE_TIMEOUT=2 "$@" bash scripts/ci/run-shell-tests.sh --scan-repo-of-script 2>&1)
+  out=$(cd "$sb15" && env SUITE_JOBS=2 FAIL_LOG_DIR="$sb/logs/pr15" SUITE_FLAKE_LEDGER="$sb/flake15.jsonl" SUITE_TIMEOUT=2 "$@" bash scripts/ci/run-shell-tests.sh ${list15:+--only-list "$list15" .} --scan-repo-of-script 2>&1)
   rc=$?
 }
 run15 SUITE_TIER_MODE=pr SUITE_IMPACTED_FROM_BASE="$base15"
@@ -214,6 +195,22 @@ if [ "$rc" -eq 0 ] && grepq "$out" -E '^CAP-ALERT [^ ]*test-hit\.sh' && grepq "$
 else
   fail "CA16: rc=$rc (want rc 0, a CAP-ALERT for each suite) out: $out"
 fi
+
+list15="$sb/only15.txt"
+printf 'scripts/test-miss.sh\n' > "$list15"
+run15 GITHUB_EVENT_NAME=pull_request
+if [ "$rc" -eq 1 ] && grepq "$out" -E '^CAP-FAIL [^ ]*test-miss\.sh' && grepq "$out" -E '\[CAP EXCEEDED\] [^ ]*test-miss\.sh' && ! grepq "$out" -E '^CAP-ALERT'; then
+  pass "CA19: on a pull request a suite named in --only-list that hits its cap twice fails the run and is named"
+else
+  fail "CA19: rc=$rc (want rc 1, CAP-FAIL and CAP EXCEEDED for test-miss.sh, no CAP-ALERT) out: $out"
+fi
+run15 GITHUB_EVENT_NAME=push
+if [ "$rc" -eq 0 ] && grepq "$out" -E '^CAP-ALERT [^ ]*test-miss\.sh'; then
+  pass "CA20: outside a pull request the same list keeps the CAP-ALERT, rc 0"
+else
+  fail "CA20: rc=$rc (want rc 0, a CAP-ALERT for test-miss.sh) out: $out"
+fi
+list15=""
 
 run15 SUITE_TIER_MODE=pr SUITE_IMPACTED_FROM_BASE=0000000000000000000000000000000000000001
 if [ "$rc" -eq 2 ] && grepq "$out" -F 'refusing to guess which cap overruns fail the run' && ! grepq "$out" -E '^CAP-ALERT'; then

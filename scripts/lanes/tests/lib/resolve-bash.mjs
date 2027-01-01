@@ -1,12 +1,5 @@
 // scripts/lanes/tests/lib/resolve-bash.mjs — test helper
-// On this machine (and generally on Windows), a bare `bash` on PATH can
-// resolve to the WSL launcher (C:\Windows\System32\bash.exe) instead of Git
-// Bash — confirmed empirically: WSL bash cannot read a `C:/Users/...`
-// Windows-form path at all ("No such file or directory"), which breaks every
-// bench test that shells out to a .sh fixture. scripts/hooks/run-hook-with-
-// bash.js already solves exactly this (refuses the WSL/WindowsApps aliases,
-// selects a real Git Bash), so bench tests reuse it here instead of
-// re-deriving the same resolver a second time.
+// On Windows a bare `bash` can be the WSL launcher, which cannot read C:/ paths, so this picks a real Git Bash.
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';

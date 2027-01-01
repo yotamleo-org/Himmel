@@ -41,10 +41,10 @@ assert_eq "retired-format-only directory is not armed" "$_stamp_rc" "1"
 rm -rf "$_stamp_tmp"
 
 echo "[test-cadence-format] runner format stamp"
-if [ "$CADENCE_RUNNER_FORMAT_VERSION" = 35 ]; then
-  pass=$((pass + 1)); echo "  ok: CADENCE_RUNNER_FORMAT_VERSION is the expected 35"
+if [ "$CADENCE_RUNNER_FORMAT_VERSION" = 36 ]; then
+  pass=$((pass + 1)); echo "  ok: CADENCE_RUNNER_FORMAT_VERSION is the expected 36"
 else
-  fail=$((fail + 1)); echo "  FAIL: expected CADENCE_RUNNER_FORMAT_VERSION=35, got '$CADENCE_RUNNER_FORMAT_VERSION'"
+  fail=$((fail + 1)); echo "  FAIL: expected CADENCE_RUNNER_FORMAT_VERSION=36, got '$CADENCE_RUNNER_FORMAT_VERSION'"
 fi
 
 echo "[test-cadence-format] CADENCE_RUNNER_BASENAMES includes upstream-watch"
@@ -55,18 +55,18 @@ case " $CADENCE_RUNNER_BASENAMES " in
     fail=$((fail + 1)); echo "  FAIL: upstream-watch missing from CADENCE_RUNNER_BASENAMES: '$CADENCE_RUNNER_BASENAMES'" ;;
 esac
 
-echo "[test-cadence-format] cadence_runner_stamp sees armed graphmap AST/publish runners"
-_ast_tmp="$(mktemp -d -t cadence-ast.XXXXXX)" || exit 1
-for _n in graphmap-ast-luna graphmap-ast-himmel graphmap-publish-himmel; do
-  printf '#!/usr/bin/env bash\n# %s 17\n' "$CADENCE_FORMAT_MARKER" > "$_ast_tmp/$_n.sh"
+echo "[test-cadence-format] cadence_runner_stamp sees each armed runner of a folder"
+_fmt_tmp="$(mktemp -d -t cadence-ast.XXXXXX)" || exit 1
+for _n in pipeline-harvest pipeline-synthesize pipeline-health; do
+  printf '#!/usr/bin/env bash\n# %s 17\n' "$CADENCE_FORMAT_MARKER" > "$_fmt_tmp/$_n.sh"
 done
-_ast_got="$(CADENCE_RUNNER_PLATFORM_OS=linux cadence_runner_stamp "$_ast_tmp")"; _ast_rc=$?
-if [ "$_ast_rc" -eq 0 ] && [ "$_ast_got" = 17 ]; then
-  pass=$((pass + 1)); echo "  ok: AST/publish-only .sh runners are seen (stamp 17)"
+_fmt_got="$(CADENCE_RUNNER_PLATFORM_OS=linux cadence_runner_stamp "$_fmt_tmp")"; _fmt_rc=$?
+if [ "$_fmt_rc" -eq 0 ] && [ "$_fmt_got" = 17 ]; then
+  pass=$((pass + 1)); echo "  ok: three .sh runners are seen (stamp 17)"
 else
-  fail=$((fail + 1)); echo "  FAIL: AST/publish-only .sh runners not seen (rc=$_ast_rc stamp='$_ast_got', want rc=0 stamp=17)"
+  fail=$((fail + 1)); echo "  FAIL: three .sh runners not seen (rc=$_fmt_rc stamp='$_fmt_got', want rc=0 stamp=17)"
 fi
-for _n in graphmap-ast-luna graphmap-ast-himmel graphmap-publish-himmel graphmap-semantic-luna doctor-cadence; do
+for _n in pipeline-health qmd-reindex doctor-cadence; do
   _one_tmp="$(mktemp -d -t cadence-one.XXXXXX)" || exit 1
   printf '#!/usr/bin/env bash\n# %s 17\n' "$CADENCE_FORMAT_MARKER" > "$_one_tmp/$_n.sh"
   _one_got="$(CADENCE_RUNNER_PLATFORM_OS=linux cadence_runner_stamp "$_one_tmp")"; _one_rc=$?
@@ -77,14 +77,14 @@ for _n in graphmap-ast-luna graphmap-ast-himmel graphmap-publish-himmel graphmap
   fi
   rm -rf "$_one_tmp"
 done
-printf '#!/usr/bin/env bash\n# %s 12\n' "$CADENCE_FORMAT_MARKER" > "$_ast_tmp/graphmap-publish-himmel.sh"
-_ast_got="$(CADENCE_RUNNER_PLATFORM_OS=linux cadence_runner_stamp "$_ast_tmp")"
-if [ "$_ast_got" = 12 ]; then
-  pass=$((pass + 1)); echo "  ok: a stale publish runner pulls the minimum to 12"
+printf '#!/usr/bin/env bash\n# %s 12\n' "$CADENCE_FORMAT_MARKER" > "$_fmt_tmp/pipeline-health.sh"
+_fmt_got="$(CADENCE_RUNNER_PLATFORM_OS=linux cadence_runner_stamp "$_fmt_tmp")"
+if [ "$_fmt_got" = 12 ]; then
+  pass=$((pass + 1)); echo "  ok: a stale runner pulls the minimum to 12"
 else
-  fail=$((fail + 1)); echo "  FAIL: expected minimum 12 with a stale publish runner, got '$_ast_got'"
+  fail=$((fail + 1)); echo "  FAIL: expected minimum 12 with a stale runner, got '$_fmt_got'"
 fi
-rm -rf "$_ast_tmp"
+rm -rf "$_fmt_tmp"
 
 echo "[test-cadence-format] CADENCE_RUNNER_BASENAMES includes doctor-cadence"
 case " $CADENCE_RUNNER_BASENAMES " in

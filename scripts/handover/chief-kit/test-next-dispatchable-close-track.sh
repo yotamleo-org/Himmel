@@ -185,6 +185,8 @@ why50="$(NEXT_DISPATCH_MIRROR="$M" NEXT_DISPATCH_GH_CMD="$WORK/gh" bash "$SUT" -
 has "I15 --why-ticket names the lost-deferral gate" "$why50" "lost-deferral: remainder on ${KP}-51 closed unfulfilled (Won't Do)"
 why52="$(NEXT_DISPATCH_MIRROR="$M" NEXT_DISPATCH_GH_CMD="$WORK/gh" bash "$SUT" --why-ticket ${KP}-52 --mirror "$M" 2>/dev/null)"
 has "I15 --why-ticket keeps the plain hand-off gate for an open target" "$why52" "drop: remainder on ${KP}-53"
+why54="$(NEXT_DISPATCH_MIRROR="$M" NEXT_DISPATCH_GH_CMD="$WORK/gh" bash "$SUT" --why-ticket ${KP}-54 --mirror "$M" 2>/dev/null)"
+has "I15 --why-ticket keeps it for a target that a commit on main completes" "$why54" "drop: remainder on ${KP}-55"
 
 OWEB="$WORK/b"
 n=1

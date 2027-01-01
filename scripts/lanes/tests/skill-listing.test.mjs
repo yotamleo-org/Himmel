@@ -1,7 +1,6 @@
 // scripts/lanes/tests/skill-listing.test.mjs
 // Per-profile skillOverrides (non-plugin skills name-only) and a
-// computed skillListingBudgetFraction. Pure functions + the resolver hook; no
-// live claude spawn (the measured half lives in profile-context-probe.mjs).
+// computed skillListingBudgetFraction.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, symlinkSync } from 'node:fs';
@@ -250,7 +249,7 @@ test('real registry: UI profiles size on 1m, non-UI profiles keep the 200k denom
     const enabledIds = Object.entries(resolveProfile(reg, name).enabledPlugins).filter(([, on]) => on).map(([id]) => id);
     assert.throws(() => skillListingSettings({ entries, configDir, enabledIds, requiredIds: enabledIds }), /exceeds the 0\.05 sanity cap/, name);
   }
-  for (const [name, want] of [['user', 0.029], ['chief', 0.013], ['worker-impl', 0.018], ['worker-docs', 0.018], ['worker-eval', 0.014], ['worker-bus', 0.018], ['maintainer-hooks', 0.018], ['console-judge', 0.014]]) {
+  for (const [name, want] of [['user', 0.025], ['chief', 0.013], ['worker-impl', 0.018], ['worker-docs', 0.018], ['worker-eval', 0.014], ['worker-bus', 0.018], ['maintainer-hooks', 0.018], ['console-judge', 0.014]]) {
     assert.equal(fraction(name), want, name);
   }
 });

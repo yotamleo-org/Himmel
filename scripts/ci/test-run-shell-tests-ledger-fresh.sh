@@ -74,9 +74,7 @@ scripts/cr/test-pr-check-context.sh	212
 scripts/docs/test-dev-graph.sh	6
 scripts/docs/test-docs-dropped-terms.sh	23
 scripts/eval/compaction-handoff/test-compaction-ab.sh	18
-scripts/eval/graphify-ab/test-graphify-ab.sh	9
 scripts/eval/guard-corpus/test-guard-corpus.sh	85
-scripts/eval/lane-quality/pilot-4869/test-pilot.sh	53
 scripts/eval/lane-quality/test-lane-quality-calibration.sh	42
 scripts/eval/lane-quality/test-lane-quality.sh	99
 scripts/eval/lane-quality/test-trajectory.sh	8
@@ -89,11 +87,6 @@ scripts/eval/routing/test-score.sh	17
 scripts/eval/steering-cull/test-steering-cull.sh	12
 scripts/eval/test-eval-runs.sh	16
 scripts/eval/worker-digest/test-worker-ledger.sh	41
-scripts/graphify/test-graph-cadence.sh	89
-scripts/graphify/test-refresh-graph-map-lock.sh	115
-scripts/graphify/test-refresh-graph-map-resume.sh	27
-scripts/graphify/test-refresh-graph-map.sh	209
-scripts/graphify/test-semantic-update.sh	153
 scripts/guardrails/test-check-git-env-scrub.sh	52
 scripts/guardrails/test-graphify-fence.sh	43
 scripts/guardrails/test-hook-probe.sh	12
@@ -101,7 +94,7 @@ scripts/guardrails/test-lesson-write-fence.sh	131
 scripts/handover/chief-kit/test-append-results.sh	43
 scripts/handover/chief-kit/test-auto-go-b.sh	261
 scripts/handover/chief-kit/test-auto-go-c.sh	188
-scripts/handover/chief-kit/test-auto-go-d.sh	299
+scripts/handover/chief-kit/test-auto-go-d.sh	153
 scripts/handover/chief-kit/test-auto-go-e.sh	211
 scripts/handover/chief-kit/test-auto-go.sh	406
 scripts/handover/chief-kit/test-board.sh	106
@@ -119,8 +112,6 @@ scripts/handover/chief-kit/test-gen-briefs.sh	606
 scripts/handover/chief-kit/test-go.sh	372
 scripts/handover/chief-kit/test-grant-round.sh	41
 scripts/handover/chief-kit/test-handover-token-grammar.sh	29
-scripts/handover/chief-kit/test-headed-arm-worker-env.sh	16
-scripts/handover/chief-kit/test-headed-arm-worker.sh	279
 scripts/handover/chief-kit/test-holds.sh	112
 scripts/handover/chief-kit/test-judge-ladder.sh	13
 scripts/handover/chief-kit/test-live-state.sh	27
@@ -156,12 +147,8 @@ scripts/handover/chief/test-chief-b.sh	271
 scripts/handover/chief/test-chief-c.sh	545
 scripts/handover/chief/test-chief-handoff-roundtrip.sh	20
 scripts/handover/chief/test-chief.sh	241
-scripts/handover/test-bus-idle-waker.sh	153
 scripts/handover/test-generate-morning-briefing.sh	37
 scripts/handover/test-handover-root-dotenv.sh	10
-scripts/handover/test-headed-arm-tabs.sh	75
-scripts/handover/test-headed-arm.sh	265
-scripts/handover/test-konsole-macos.sh	27
 scripts/handover/test-merge-fork-pr.sh	24
 scripts/handover/test-merge-forward-check.sh	14
 scripts/handover/test-merge-on-green-jira-end-state.sh	26
@@ -185,9 +172,6 @@ scripts/himmelctl/test/test-wizard-statusreport.sh	30
 scripts/himmelctl/test/test-wizard-vm-mode.sh	17
 scripts/hooks/test-auto-approve-safe-bash.sh	56
 scripts/hooks/test-auto-arm-on-cap.sh	9
-scripts/hooks/test-block-bank-lift-writes.sh	13
-scripts/hooks/test-block-bare-qmd-query.sh	145
-scripts/hooks/test-block-chokepoint-env-prefix.sh	188
 scripts/hooks/test-block-destructive-commands-a.sh	51
 scripts/hooks/test-block-destructive-commands-b.sh	61
 scripts/hooks/test-block-destructive-commands-c.sh	47
@@ -197,12 +181,9 @@ scripts/hooks/test-block-edit-live-settings.sh	257
 scripts/hooks/test-block-git-stash.sh	13
 scripts/hooks/test-block-graphify-egress.sh	20
 scripts/hooks/test-block-himmel-config-writes.sh	132
-scripts/hooks/test-block-jira-compound-write.sh	26
 scripts/hooks/test-block-read-secrets.sh	172
-scripts/hooks/test-block-tail-pipe-on-gates.sh	26
 scripts/hooks/test-block-unresolved-cr-merge.sh	574
 scripts/hooks/test-block-vault-sweep.sh	14
-scripts/hooks/test-block-worker-write-fence.sh	16
 scripts/hooks/test-bus-deliver-hook.sh	16
 scripts/hooks/test-cadence-approve-engines.sh	25
 scripts/hooks/test-check-cr-before-push.sh	27
@@ -213,10 +194,6 @@ scripts/hooks/test-end-session-wiki.sh	51
 scripts/hooks/test-escape-class-corpus.sh	65
 scripts/hooks/test-fork-precommit-core.sh	76
 scripts/hooks/test-guard-empty-expansion.sh	16
-scripts/hooks/test-guard-implementor-dispatch.sh	276
-scripts/hooks/test-guard-pr-check-literal.sh	105
-scripts/hooks/test-guard-relay-writes.sh	15
-scripts/hooks/test-guard-worker-context-handoff.sh	77
 scripts/hooks/test-hook-chain-latency.sh	112
 scripts/hooks/test-hook-construct-scaling.sh	80
 scripts/hooks/test-hook-rewrite-integrity.sh	38
@@ -227,7 +204,6 @@ scripts/hooks/test-run-hook-with-bash-unroll.sh	29
 scripts/hooks/test-session-end-timeout-budget.sh	12
 scripts/hooks/test-stop-chief-idle-guard.sh	20
 scripts/hooks/test-telegram-session-end.sh	16
-scripts/lanes/test-lane-canary.sh	12
 scripts/lanes/test-worker-pr-open.sh	64
 scripts/lanes/tests/test-stop-worker.sh	20
 scripts/lib/test-afk-sudo.sh	113
@@ -242,7 +218,6 @@ scripts/lib/test-cr-first-release.sh	44
 scripts/lib/test-cr-merge-gate.sh	87
 scripts/lib/test-fixture-trap-clean.sh	71
 scripts/lib/test-go-gate.sh	151
-scripts/lib/test-graphify-bin.sh	17
 scripts/lib/test-provenance-read.sh	21
 scripts/lib/test-qmd-bin.sh	19
 scripts/lib/test-qmd-bounded.sh	21
@@ -254,7 +229,6 @@ scripts/lib/test-watch-loop.sh	13
 scripts/lib/test-wire-pretooluse-hooks.sh	11
 scripts/lib/test-wire-statusline.sh	29
 scripts/lint/test-shell-lint.sh	58
-scripts/luna/test-graphmap-cadence.sh	79
 scripts/luna/test-qmd-cadence.sh	13
 scripts/luna/test-qmd-reindex.sh	58
 scripts/luna/test-vault-stall-cadence.sh	87

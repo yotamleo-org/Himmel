@@ -17,9 +17,9 @@ Delivery commits validate cursor shape and reject stale or halted cursors.
 An empty, malformed JSON or invalid-shaped persisted cursor wakes the reader;
 `read` persists a fail-closed halt and returns one explicit `notice` explaining
 that recovery will replay from the beginning. Subsequent reads return no records
-and no repeated notice; `pending` is false. The delivery hook (`lib/deliver.mjs`)
-and the MCP server's `read` (`server/index.mjs`) forward `notice` to the reader's
-console; the primitive does not print to stdout. A halted log makes `bin/bus wait` time out (exit 3); a log about to halt wakes it (exit 0), and the session's next hook run or `read()` persists the halt and prints the notice.
+and no repeated notice; `pending` is false. The MCP server's `read`
+(`server/index.mjs`) forwards `notice` to the reader's
+console; the primitive does not print to stdout. A halted log makes `bin/bus wait` time out (exit 3); a log about to halt wakes it (exit 0), and the next `read()` persists the halt and prints the notice.
 
 After investigating/repairing the cause, call `unhalt(root, name)` explicitly.
 It clears the halt flag and removes the session's read-by-hand marks
@@ -59,9 +59,7 @@ prints `{"event":"bus-wake"}` and exits. It prints no record and commits nothing
 only the delivery hook advances the cursor, and `read n` writes a mark in
 `seen/<name>` instead. Exit 0 = woke, **3 = timed out**, any other nonzero =
 error (unbound identity, bad `--timeout`). It polls `store.wake` every 500 ms,
-scanning once per change of the log, cursor and mark files. Workers on a bus-enabled profile (`worker-bus` among them) get the MCP server through
-the registry `mcpCatalog` entry; its `npm run start` installs or reinstalls the locked deps
-when the installed runtime deps differ from the lockfile (`ensure-deps.mjs`), then execs `server/index.mjs`.
+scanning once per change of the log, cursor and mark files. No profile starts the MCP server any more.
 
 ## Identity and registration CLI
 
@@ -72,7 +70,7 @@ when the installed runtime deps differ from the lockfile (`ensure-deps.mjs`), th
 pid-reused claude is `identity unbound`. Names are single-use once bound (re-registering a never-bound name with the same role, chief, pair and predecessor is adopted, so a re-armed launch is not burned); `bind` is once;
 `rebind` only when the bound pid is gone; `adopt <new chief>` (run as the worker)
 only when the old chief stamped the new one as its successor (`succeed`, below), is `gone`, or its own record names the new one;
-`succeed <new chief>` (run as the outgoing chief, which `chief.sh next --arm` does right after registering the successor; a pasted launch registers only at paste time, so the outgoing chief runs it by hand there) writes `successor` into the caller's peer record, only when the caller has the `chief` role and `<new chief>` is a registered `chief` whose predecessor is the caller; stamped once, the same stamp again is a no-op, a different one is refused. It prints `stamped: <chief> successor <new>`;
+`succeed <new chief>` (run by hand as the outgoing chief, once the successor has registered) writes `successor` into the caller's peer record, only when the caller has the `chief` role and `<new chief>` is a registered `chief` whose predecessor is the caller; stamped once, the same stamp again is a no-op, a different one is refused. It prints `stamped: <chief> successor <new>`;
 `adopt` prints `adopted: <worker> chief <old> -> <new>` (a worker with no bus binding gets `identity unbound`, expected: only headed workers launched with a chief on a bus-enabled profile are registered); `unread <name>` prints `1` when a record is undelivered and not read by hand, or the log is about to halt, else `0`, without consuming it or touching the cursor (a presence flag, not a count; a halted log is `0`; `tip <name>` prints the newest record number, `0` for an empty log, read-only, so the waker can tell a second message from the first while `unread` stays `1`; the idle waker `bus-idle-waker.sh` under `scripts/handover/` uses it and types one fixed, digit-free `You have unread himmel messages: read them now.` line into an idle headed worker's konsole, never message content, only while its screen shows the idle input box and only into a konsole session whose claude was launched as `-n <name>`); `status <name>` prints `live|gone|unbound`; `peers` prints the caller's own edges.
 `register <name> --role worker|chief|judge|consult [--chief <c>] [--pair <worker>] [--predecessor <old>]`: `chief` and `console` are one role and read the same, but a chief is still STORED as `console` (a reader that predates `chief` drops a record whose role it does not know, and the long-lived MCP servers read records), so every writer keeps writing `console` until the fleet has turned over. `--role console` is accepted; `--console <c>` is refused (use `--chief <c>`). The chief a session belongs to is stored under the `console` field of its peer record.
 `peers` prints a live edge bare and any other suffixed ` (gone)` or ` (unbound)`. `adopt` onto the chief already held is a no-op; a worker that missed a succession adopts the newest chief in one step when every chief on its predecessor chain stamped its successor (live or not), or is gone, or sent the worker a record naming its successor, and no unstamped chief but the target is live. The stamp is per succession, not per worker, so a worker that missed an adopt no longer strands the next one. The send edge rule is unchanged: a stamp lets a worker adopt, it grants no edge by itself (threat model: `docs/internals/retask-channel.md`).

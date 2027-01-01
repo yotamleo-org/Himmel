@@ -58,8 +58,8 @@ column are relative to `scripts/eval/` unless they start with `scripts/`.
 | bug-origin class count | `class.<class>` (`review_miss` is the review-miss subtotal; `credit.<layer>` counts review-miss rows with that layer on record) | The number of bug-fix rows per class of how the bug got in, plus how many review misses each review layer saw. | Read the mix: many of one class names the layer to improve. A high credit count means that layer keeps seeing bugs and letting them through. | count | The fixer's own reading, one row per fix; the 20 seed rows have no second reader. `credit` may sum above the row count, since a row seen by three layers counts in all three. | `bug-origin/bug-origin-report.py` |
 | proof-first share (self-reported) | `pdd.pct` (halves `ticket_first.pct` and `red_green.pct`; `.k` and `.n` beside each) | The share of merged PRs whose ticket has a DoD and a Proof and was created before the first commit, and whose body names RED then GREEN. | High: work is proven before it is built. | share, 0 to 1, with a Wilson interval | The ticket's created time stands in for when the sections were written (the mirror keeps no description history), so a section added later reads as early. Self-reported: RED and GREEN are words the author wrote, not a checked test run. The row is `partial` below `--min-n` readable PRs. | `worker-digest/pdd_share.py` |
 | Wilson interval | `ci` with `ci_method` `wilson` (`ci_level` 0.95) | A 95 % range for a share of k in n that stays between 0 and 1 and holds at small n. | Narrow: the share is well measured. Wide: too few cases to rank. | `lo` and `hi`, in the share's unit | Covers sampling noise only, not a biased sample. | `worker-digest/pdd_share.py`, `review-panel/score.py`, `escapes.py`, `judge-accuracy/` |
-| review precision | `precision_pct` in `docs/evals/evals-data.json` (no eval-runs row) | Of the real review findings the author ruled true or false, the share ruled true. | High: a finding is usually right. | percent, with a Wilson and a by-PR bootstrap interval | The author who rules is the one who fixes. Deferred and unruled findings are on neither side. From data file v4 only recorded dispositions count; a verdict the thread recorder inferred from thread state, or of unknown source, is counted out by source (`left_out`). A v3 data file pooled every source, and the page labels its figures so. | `scripts/cr/evals-page-gen.py` |
-| cache read share | `read_ratio_pct` in `docs/evals/evals-data.json` (`hit_pct` in `cache-health.py`, `cache_hit_pct` in `weekly-rollup.py`) | The share of input tokens read from the prompt cache rather than sent uncached or written to the cache. | High: sessions cost less. | percent | No interval. The evals page reads one `cache-probe.sh` run over recent sessions; `cache-health.py` reads a recent window against a baseline window; `weekly-rollup.py` takes the mean of the cache-health history over the week. | `cache-probe.sh` via `scripts/cr/evals-page-gen.py`, `cache-health.py`, `weekly-rollup.py` |
+| review precision | `precision_pct` in `docs/evals/evals-data.json` (no eval-runs row) | Of the real review findings the author ruled true or false, the share ruled true. | High: a finding is usually right. | percent, with a Wilson and a by-PR bootstrap interval | The author who rules is the one who fixes. Deferred and unruled findings are on neither side. From data file v4 only recorded dispositions count; a verdict the thread recorder inferred from thread state, or of unknown source, is counted out by source (`left_out`). A v3 data file pooled every source, and the page labels its figures so. | `scripts/handover/evals-page-gen.py` |
+| cache read share | `read_ratio_pct` in `docs/evals/evals-data.json` (`hit_pct` in `cache-health.py`, `cache_hit_pct` in `weekly-rollup.py`) | The share of input tokens read from the prompt cache rather than sent uncached or written to the cache. | High: sessions cost less. | percent | No interval. The evals page reads one `cache-probe.sh` run over recent sessions; `cache-health.py` reads a recent window against a baseline window; `weekly-rollup.py` takes the mean of the cache-health history over the week. | `cache-probe.sh` via `scripts/handover/evals-page-gen.py`, `cache-health.py`, `weekly-rollup.py` |
 
 ## The eval-runs ledger
 
@@ -147,7 +147,7 @@ python3 scripts/eval/retrieval-eval/retrieval-eval.py exposure --days 14
   `--index-state` that is not the state the served index was built as; a graph that resolves
   into a checkout's `graphify-out`. A refusal writes no ledger row.
 - **Graph arms** read the graph built at the first commit (`--index-state s`) or the second (`l`)
-  of the pair, through `WORKER_GRAPH_OUT` (`worker-graph.sh` reads that directory instead of the
+  of the pair, through `WORKER_GRAPH_OUT` (the arm reads that directory instead of the
   primary's). One process per pair for the graph bank: each run is one ledger row, and
   `stale-report` pools the run directories it finds under `DIR`.
 - **`stale-report`** prints one row per arm, contrast (`L-S`, `C-L`) and stratum, the Added
@@ -232,8 +232,8 @@ the route output is never in the prompt. Adding a tool changes the tool block, w
 the front of the cache prefix, so each arm keeps its own prefix cache; within an arm
 the prefix is written once and read by every later call.
 
-These arms take the question sample whole (`--pool 75 --n 75` is all 75 questions; the
-`split` field keeps the 25 held-out ones apart in the row) with no closed-book screen.
+These arms take the question sample whole (`--pool 71 --n 71` is all 70 questions; the
+`split` field keeps the 24 held-out ones apart in the row) with no closed-book screen.
 Cost is priced per call from the usage split (input, output, cache read, cache
 creation) through `scripts/lanes/model-price.mjs`, never from `total_cost_usd`; a model
 with no price row is reported `unpriced`. The table adds `priced_usd`,
@@ -270,7 +270,7 @@ The full run is billed (about 300 sessions on Sonnet 5.6) and by hand:
 HIMMEL_BILLED_OK=1 HIMMEL_OPENROUTER_OK=1 python3 scripts/eval/retrieval-eval/answer-ab.py run \
   --questions scripts/eval/retrieval-eval/questions.jsonl --out DIR --repo . \
   --arms vanilla,fused-cached,bm25-rerank,vec-rerank --model claude-sonnet-5-6 \
-  --pool 75 --n 75 --max-usd 32
+  --pool 71 --n 71 --max-usd 32
 ```
 
 ## Supported answers: the three-arm pilot (retrieval-eval/pilot)

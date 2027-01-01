@@ -1,9 +1,6 @@
 #!/usr/bin/env bash
 # himmel-bus has no network code in server/ or lib/ (threat model T7-2): rulings
-# and tokens must not leave the station. Includes a planted-violation control so
-# the lint cannot pass vacuously.
-#
-# Usage: bash marketplace/plugins/himmel-bus/tests/test-lint.sh
+# and tokens must not leave the station.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")/.." && pwd)"

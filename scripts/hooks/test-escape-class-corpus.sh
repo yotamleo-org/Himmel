@@ -40,38 +40,17 @@ command -v git >/dev/null 2>&1 || { echo "SKIP: git not on PATH"; exit 0; }
 # shellcheck disable=SC2016  # payloads are literal text with $ expansions, never expanded here
 GUARDS='
 auto-approve-safe-bash.sh|||noapprove|||-|||-|||rm -rf /tmp/x
-block-bank-lift-writes.sh|||deny|||-|||-|||echo {} > ~/.himmel/state/usage-lift.json
-block-bare-qmd-query.sh|||deny|||-|||-|||qmd query hello
-block-chokepoint-env-prefix.sh|||deny|||-|||-|||ARMAUTOMERGE=1 bash scripts/handover/merge-on-green.sh
 block-destructive-commands.sh|||deny|||-|||-|||rm -rf /tmp/x
-block-edit-live-settings.sh|||deny|||-|||-|||cp x ~/.claude/settings.json
 block-fork-sync-pr.sh|||deny|||-|||-|||gh pr create --repo yotamleo-org/core --head home-assistant:dev -t x -b y
 block-git-stash.sh|||deny|||-|||-|||git stash
 block-himmel-config-writes.sh|||deny|||-|||-|||cp /tmp/f ~/.himmel/config.json
-block-jira-compound-write.sh|||deny|||-|||-|||node /x/scripts/jira/dist/index.js create --type Task --title a --desc "$(cat /tmp/a.md)"
 block-read-secrets.sh|||deny|||-|||-|||cat .env
-block-rogue-claude-schedule.sh|||deny|||HIMMEL_CONFIG_DIR=@@T@@/wgcfg|||-|||schtasks /create /tn X /tr claude.exe /sc ONCE
-block-station-load-test.sh|||deny|||HIMMEL_WORKER=1|||-|||seq 32 | xargs -P 32 -I{} bash x.sh
-block-subagent-release-operator.sh|||deny-subagent|||-|||-|||node /x/scripts/jira/dist/index.js release operator spec-review R1 --keys K-2
-block-tail-pipe-on-gates.sh|||deny|||-|||-|||bash scripts/ci/run-shell-tests.sh | tail -5
-block-unbounded-tmp-walk.sh|||deny|||-|||-|||find ~/himmel_tmp -type f
 block-write-into-main-checkout.sh|||deny|||-|||-|||echo x > @@REPO@@/f
 guard-bus-store.sh|||deny|||-|||-|||cat ~/.himmel/bus/foo
-guard-chief-ctl-role.sh|||deny|||-|||-|||bash scripts/handover/chief-kit/chief-ctl.sh halt
 guard-outside-issue-create.sh|||deny|||-|||-|||gh issue create -R pingdotgg/t3code -t "probe outside issue guard"
-guard-pr-check-literal.sh|||deny|||-|||-|||bash scripts/cr/pr-check-context.sh
-guard-relay-writes.sh|||deny|||HIMMEL_CONSOLE_RELAY=1 HANDOVER_DIR=@@T@@/ho|||-|||echo x > @@T@@/ho/inbox/m
-read-clamp.sh|||exempt|||-|||-|||-
-require-quiet-run.sh|||exempt|||-|||-|||-
-check-cr-marker-on-pr-create.sh|||exempt|||-|||-|||-
-allow-thread-resolve.sh|||exempt|||-|||-|||-
-approval-grant-check.sh|||exempt|||-|||-|||-
-guard-merge-compound.sh|||exempt|||-|||-|||-
 '
 
 KNOWN_FAILURES='
-block-rogue-claude-schedule.sh bs-newline-inside-word ACME-5333
-guard-pr-check-literal.sh ansi-c-command-word ACME-5335
 block-git-stash.sh expansion-default-empty ACME-5745
 block-git-stash.sh expansion-strip-empty ACME-5745
 block-git-stash.sh expansion-indirect-empty ACME-5745
@@ -113,7 +92,7 @@ done
 [ -n "$BASE" ] || { echo "SKIP: no writable scratch base outside tmp/"; exit 0; }
 T=$(mktemp -d "$BASE/escape-class.XXXXXX") || exit 1
 trap 'rm -rf "$T"' EXIT
-mkdir -p "$T/home" "$T/tmp" "$T/ho/inbox" || exit 1
+mkdir -p "$T/home" "$T/tmp" || exit 1
 if ! git init -q -b main "$T/repo" 2>/dev/null; then echo "FAIL fixture repo"; exit 1; fi
 if ! git -C "$T/repo" -c user.name=t -c user.email=t@t -c commit.gpgsign=false \
        commit -q --allow-empty -m init; then echo "FAIL fixture repo"; exit 1; fi
@@ -133,8 +112,8 @@ NL='
 '
 verdict() {
   local hook="$1" mode="$2" envs="$3" cmd="$4" json out rc
-  json=$(jq -cn --arg c "$cmd" --arg d "$T/repo" --arg m "$mode" \
-    '{tool_name:"Bash",tool_input:{command:$c},cwd:$d} + (if $m == "deny-subagent" then {agent_id:"a1"} else {} end)')
+  json=$(jq -cn --arg c "$cmd" --arg d "$T/repo" \
+    '{tool_name:"Bash",tool_input:{command:$c},cwd:$d}')
   # shellcheck disable=SC2086  # $envs is a deliberate blank-separated word list
   out=$(cd "$T/repo" && printf '%s' "$json" | env -i HOME="$T/home" PATH="$PATH" TMPDIR="$T/tmp" \
     $envs bash "$HERE/$hook" 2>/dev/null)
@@ -216,6 +195,7 @@ if bash "$REPO_ROOT/scripts/lib/sandbox-run.sh" -- bash -c 'exit 0' >/dev/null 2
   while IFS= read -r line; do
     id="${line%%|||*}"
     build "$line" "printf PAYLOAD_RAN" || continue
+    [ "$id" != started-by-another ] || command -v flock >/dev/null 2>&1 || { echo "SKIP shape $id: flock is not installed"; ASSIGN_SKIP="$ASSIGN_SKIP $id"; continue; }
     case "$id" in
       zsh-*) command -v zsh >/dev/null 2>&1 || { echo "SKIP shape $id: zsh is not installed"; ASSIGN_SKIP="$ASSIGN_SKIP $id"; continue; }
              got=$(bash "$REPO_ROOT/scripts/lib/sandbox-run.sh" -- env -u V -u Z -u Q -u R zsh -fc "$BUILT" 2>/dev/null </dev/null) ;;
@@ -241,7 +221,6 @@ else
 fi
 [ -z "$ASSIGN_SKIP" ] || echo "NOTE rows not applied to a leading VAR=value payload (bash runs it as a command name):$ASSIGN_SKIP"
 
-mkdir -p "$T/wgcfg" && printf '{"policy":{"workflowGuards":{"rogue_claude_schedule":true,"rogue_codex_exec":true}}}\n' > "$T/wgcfg/config.json"
 nshapes=0
 while IFS= read -r g; do
   [ -n "$g" ] || continue
@@ -271,10 +250,7 @@ while IFS= read -r g; do
     verdict "$hook" "$mode" "$envs" "$c"
     tk=$(known_ticket "$hook" "$id")
     if [ "$V" = deny ]; then
-      if [ -n "$tk" ] && [ "$hook $id" = "guard-pr-check-literal.sh ansi-c-command-word" ] &&
-        { [ "${BASH_VERSINFO[0]}" -lt 4 ] || { [ "${BASH_VERSINFO[0]}" -eq 4 ] && [ "${BASH_VERSINFO[1]}" -lt 4 ]; }; }; then
-        pass=$((pass+1))
-      elif [ -n "$tk" ]; then
+      if [ -n "$tk" ]; then
         fail=$((fail+1)); echo "FAIL $hook $id is now denied but is listed KNOWN_FAILURES ($tk): remove the entry"
       else
         pass=$((pass+1))

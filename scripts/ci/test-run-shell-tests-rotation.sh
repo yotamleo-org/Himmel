@@ -1,33 +1,5 @@
 #!/usr/bin/env bash
-# scripts/ci/test-run-shell-tests-rotation.sh — run-shell-tests.sh resume
-# rotation, sub-cases 17a-17f.
-#
-# CASE 17 SPANS THREE FILES. If you grepped "Case 17" and landed here, the
-# other two are test-run-shell-tests-rotation-guards.sh (17g-17j: HOME unset,
-# narrowed plans) and test-run-shell-tests-rotation-cursor.sh (17k-17m: the
-# cursor file's path — symlink refusal and key encoding).
-#
-# Why three files: every 17x sub-case drives the same six-suite sandbox, and
-# the sharded shell-unit job parallelises across FILES, so one long file was
-# the floor on every shard count. The sandbox's test-a.sh sleep is load-bearing
-# — a SUITE_RUN_BUDGET below it is what truncates the run — and is held at the
-# 3s floor ($RST_ROTATE_SLEEP / $RST_ROTATE_BUDGET in the fixture).
-#
-# 17a-17f, the rotation contract proper: a truncated run writes a cursor
-# naming the first unrun suite; the next run resumes there and wraps, covering
-# every suite without re-running the same front section forever (17a, 17b); a
-# completed run clears the cursor (17c); a stale cursor falls back loudly
-# (17d); SUITE_ROTATE=0 disables it (17e); --list never rotates or writes a
-# cursor (17f).
-#
-# Shared fixtures, including mk_rotate_sandbox, are in
-# run-shell-tests-fixture.sh.
-#
-# Platform guard: bash-only, like every suite in this family; Linux/macOS.
-#
-# Usage: bash scripts/ci/test-run-shell-tests-rotation.sh
-#
-# Exit codes: 0 — all cases passed; 1 — at least one failed.
+# test-run-shell-tests-rotation.sh: run-shell-tests.sh rotation cases 17a-17f.
 set -uo pipefail
 
 # shellcheck source=run-shell-tests-fixture.sh

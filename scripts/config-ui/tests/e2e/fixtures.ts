@@ -1,7 +1,4 @@
-// fixture feeds + the server harness. The bundle order and titles
-// come from the real scripts/himmelctl/lib/feed-bundles.json, so the suite
-// checks the UI renders the CURRENT table order (a reorder there is followed,
-// not flagged); the rows are synthetic and deterministic.
+// fixture feeds + the server harness.
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
@@ -185,7 +182,7 @@ export async function boot(v: Variant = {}, o: BootOpts = {}): Promise<Harness> 
     promUrl = `http://127.0.0.1:${(prom.address() as { port: number }).port}`;
   }
   const stubCad = join(ROOT, "scripts/config-ui/tests/stub-cadence.sh");
-  for (const c of ["scripts/luna/pipeline-cadence.sh", "scripts/luna/graphmap-cadence.sh", "scripts/luna/qmd-cadence.sh", "scripts/doctor-cadence.sh"]) {
+  for (const c of ["scripts/luna/pipeline-cadence.sh", "scripts/luna/qmd-cadence.sh", "scripts/doctor-cadence.sh"]) {
     mkdirSync(join(cad, c, ".."), { recursive: true });
     copyFileSync(stubCad, join(cad, c));
   }

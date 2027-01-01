@@ -308,11 +308,14 @@ export async function applyVersions(
     let defaultVersion: string | undefined;
     try {
       defaultVersion = earliestUnreleased(await fetchVersions(project));
-    } catch {
-      defaultVersion = undefined;
+    } catch (e) {
+      const raw = e instanceof Error ? e.message : String(e);
+      const http = /^HTTP \d{3}\b/.exec(raw);
+      const cause = e instanceof SyntaxError ? 'invalid JSON response' : http ? http[0] : raw.split(/\r?\n/, 1)[0]!.slice(0, 200);
+      throw new Error(`jira create: could not read versions for project ${project} (${cause}); nothing was created`, { cause: e });
     }
-    if (defaultVersion) fields['fixVersions'] = [{ name: defaultVersion }];
     if (defaultVersion) {
+      fields['fixVersions'] = [{ name: defaultVersion }];
       console.error(`jira: ${options.type} defaults to fixVersion ${defaultVersion}; --fix-version overrides`);
     } else {
       console.error(`jira: no unreleased version found; filing the ${options.type} with no fixVersion`);
@@ -340,7 +343,7 @@ interface PlacementOptions {
 /** The label a proposed version leaves on the ticket until the release manager confirms or moves it. */
 const proposedLabel = (v: string): string => `proposed-${labelSlug(v)}`;
 
-function assertBacklogDecision(o: PlacementOptions): void {
+export function assertBacklogDecision(o: PlacementOptions): void {
   if (o.decision !== undefined || !/^(bug|task|story)$/i.test(o.type)) return;
   const highBug = /^bug$/i.test(o.type) && /^(high|highest|critical|blocker)$/i.test(o.priority ?? '');
   const labels = (o.labels === undefined ? [] : parseLabels(o.labels)).map((l) => l.toLowerCase());
@@ -1078,7 +1081,7 @@ export function registerCreate(program: Command): void {
     )
     .option(
       '--chief-override <reason>',
-      'Chief only (HIMMEL_CONSOLE=1): file into --fix-version with a reason, recorded in the admissions ledger',
+      'Chief only: file into --fix-version with a reason, recorded in the admissions ledger',
     )
     .option(
       '--affects-version <name>',
@@ -1102,7 +1105,7 @@ export function registerCreate(program: Command): void {
     .option('--fu-override <id>', 'An optional named override for a hardening residual: a judge verdict id (XX-jNNNN-N) or decision-N; the fu-override label is added and the id is printed into the ticket description, unverified')
     .option('--class <id>', 'Residual class id, stamped as the class-<id> label')
     .option('--area <name>', 'Residual area; an open residual with the same class and area is commented on instead of filing a new one')
-    .option('--not-chief-miss', 'Chief session only (HIMMEL_CONSOLE=1): this Bug is not about a miss of the chief\'s own, so it carries no chief-miss label')
+    .option('--not-chief-miss', 'Chief session only: this Bug is not about a miss of the chief\'s own, so it carries no chief-miss label')
     .option('--needs-model-call <yes|no>', 'Whether proving the ticket needs a model call; written to the description as a needs_model_call line (with proof_target)', needsModelCallArg)
     .option('--proof-target <target>', `Where the proof runs: ${PROOF_TARGETS.join('|')} (default ${DEFAULT_PROOF_TARGET}); written to the description as a proof_target line`, proofTargetArg)
     .option('--project <key>', 'Project key (default: JIRA_PROJECT_KEY env var)')

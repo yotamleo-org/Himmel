@@ -27,6 +27,7 @@
 #
 # Bypass: set GIT_STASH_OK=1 in the shell that launched the agent. Session-
 # sticky; restart without it to re-enable the guard.
+[ -n "${LC_ALL:-}${LANG:-}" ] || export LANG=C
 set -euo pipefail
 
 # shellcheck disable=SC2154 # rc is assigned inside the trap string.
@@ -62,6 +63,12 @@ case "$tool" in
 esac
 
 [ -z "$cmd" ] && exit 0
+
+if [[ ( $tool == Bash || -z $tool ) && $cmd == *rtk* ]]; then
+    # shellcheck source=lib/guard-unwrap.sh
+    . "${BASH_SOURCE[0]%/*}/lib/guard-unwrap.sh" 2>/dev/null || { echo "block-git-stash: cannot load lib/guard-unwrap.sh - refusing to evaluate" >&2; exit 2; }
+    guard_drop_rtk "$cmd"; cmd=$GU_NO_RTK
+fi
 
 cmd_lc=$(printf '%s' "$cmd" | LC_ALL=C tr '[:upper:]\n\r' '[:lower:];;')
 cmd_nq=$(printf '%s' "${cmd//\\$'\n'/}" | LC_ALL=C tr '[:upper:]\n\r' '[:lower:];;' | LC_ALL=C tr -d "'\"\\\\")

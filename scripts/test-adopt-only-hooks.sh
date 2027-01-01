@@ -1,15 +1,5 @@
 #!/usr/bin/env bash
-# test-adopt-only-hooks.sh — adopt.sh --only-hooks.
-#
-# `himmelctl ensure --items pre-commit-hooks` used to run the whole adopt
-# (settings wiring, plugins, marketplaces, CLAUDE.md, statusline). --only-hooks
-# places the git gate hooks and nothing else. Sandboxed HOME + target only.
-#
-# Covers:
-#   1. project scope: hooks placed, sandbox HOME byte-identical (user settings,
-#      plugin + marketplace registries, CLAUDE.md), `claude` never invoked.
-#   2. user scope (target = a scratch repo): same.
-#   3. contradictory / unsupported flag combos exit 2.
+# test-adopt-only-hooks.sh: adopt.sh --only-hooks places the git gate hooks and nothing else.
 
 set -euo pipefail
 

@@ -25,7 +25,7 @@ function sandbox() {
   assert.equal(node('himmel-state.mjs', 'enable').status, 0);
   const lines = (...args) => node('lines.mjs', ...args);
   const ok = (...args) => { const r = lines(...args); assert.equal(r.status, 0, r.stderr); return r.stdout; };
-  const rows = (op) => JSON.parse(node('himmel-state.mjs', 'row', op, '{"type":"line"}').stdout);
+  const rows = (op, type = 'line') => JSON.parse(node('himmel-state.mjs', 'row', op, JSON.stringify({ type })).stdout);
   const add = (what) => ok('shift', '--front', what, '--by', 't', '--why', 'asked', '--owner', 'mcp:lead');
   env.HANDOVER_DIR = path.join(root, 'handovers');
   env.USER_SLUG = 't';
@@ -199,4 +199,27 @@ test('the dispatcher ranks and holds by the lines only while the database owns t
   s.ok('rollback', lists, '--by', 'first');
   assert.equal(s.ok('dispatch').trim(), 'null');
   listed(['PROJ-1', 'PROJ-2']);
+});
+
+test('the heading is one text that a new one replaces, and the log keeps who wrote each and why', () => {
+  const s = sandbox();
+  s.add('a');
+  assert.match(s.ok('heading', 'Phones first', '--by', 't', '--why', 'asked'), /^heading: Phones first\nfront:\n {2}1\. \S+ a\n$/);
+  s.ok('heading', 'Phones for everybody', '--by', 'u', '--why', 'clearer');
+  s.ok('heading', 'Phones for everybody', '--by', 'v', '--why', 'the same again');
+  const [row, ...rest] = s.rows('list', 'heading');
+  assert.deepEqual([row.id, row.body.text, rest], ['heading', 'Phones for everybody', []]);
+  assert.deepEqual(s.rows('log', 'heading').map((w) => [w.actor, w.why, w.changes[0].before?.text, w.changes[0].after.text]),
+    [['t', 'asked', undefined, 'Phones first'], ['u', 'clearer', 'Phones first', 'Phones for everybody']]);
+  assert.deepEqual([front(s), s.rows('log').length], [['a'], 1]);
+  assert.doesNotMatch(s.ok('at', '2100-01-01'), /Phones/);
+});
+
+test('a heading without a text, a writer or a reason writes nothing', () => {
+  const s = sandbox();
+  for (const args of [['heading', '--by', 't', '--why', 'w'], ['heading', 'x', '--why', 'w'], ['heading', 'x', '--by', 't'], ['heading', 'x', 'y', '--by', 't', '--why', 'w']]) {
+    assert.equal(s.lines(...args).status, 2, args.join(' '));
+  }
+  assert.notEqual(s.lines('heading', ' ', '--by', 't', '--why', 'w').status, 0);
+  assert.deepEqual(s.rows('list', 'heading'), []);
 });

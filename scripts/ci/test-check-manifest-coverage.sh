@@ -1,18 +1,6 @@
 #!/usr/bin/env bash
 # selector: tree-scan
 # Test for scripts/ci/check-manifest-coverage.sh.
-#
-# The pre-fix row runs the lint on dependabot.yml as it stood at 2082a0923
-# (test-check-manifest-coverage-fixtures/dependabot.pre-7173.yml, copied verbatim
-# from git), against the live manifests, so it is proven against what the real
-# config missed, not a hand-written look-alike. The mutation rows start from a
-# copy of the live tree and break one rule at a time.
-#
-# Usage: bash scripts/ci/test-check-manifest-coverage.sh
-#
-# Exit codes:
-#   0 — all cases passed
-#   1 — at least one case failed
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"

@@ -1,23 +1,5 @@
 #!/usr/bin/env bash
-# scripts/plugin-test.sh — self-bootstrapping test entry point for a
-# marketplace plugin that declares its own deps.
-#
-# A fresh worktree only gets scripts/jira/ deps installed (by
-# _new-worktree.sh), so a raw `bun test` in marketplace/plugins/<plugin>/
-# fails with "Cannot find module '@modelcontextprotocol/sdk/...'" until
-# someone runs `bun install` by hand. That RED baseline masks real
-# regressions — a developer (or an overnight subagent) can't tell a
-# pre-existing env failure from a change they just introduced.
-#
-# This helper installs the plugin's deps THEN runs its tests, so a fresh
-# checkout reaches a GREEN baseline in one command. Opt-in per plugin: no
-# per-worktree cost (you only `bun install` the plugin you actually test),
-# and it self-bootstraps because `bun test` (the runner subcommand) never
-# runs the package.json `start` script — the one that would `bun install`.
-#
-# Usage:
-#   bash scripts/plugin-test.sh <plugin>      # dir name under marketplace/plugins/
-#   bash scripts/plugin-test.sh luna-correlate
+# plugin-test.sh: install one marketplace plugin's deps, then run its tests (--help).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -28,6 +10,17 @@ usage() {
   exit 2
 }
 
+case "${1:-}" in
+  -h|--help)
+    cat <<'EOF'
+plugin-test.sh: run `bun install` for one plugin, then `bun test`, so a fresh
+checkout reaches a green baseline in one command.
+
+Usage: bash scripts/plugin-test.sh <plugin>
+  <plugin>  a directory name under marketplace/plugins/, e.g. luna-correlate
+EOF
+    exit 0 ;;
+esac
 [ $# -eq 1 ] || usage
 PLUGIN="$1"
 DIR="$ROOT/marketplace/plugins/$PLUGIN"

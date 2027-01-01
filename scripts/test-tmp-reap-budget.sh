@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Promise: tmp-reap --max-reap stops scanning once the budget is spent (no per-entry forks past it),
-# never reaps a top-level session.t3-* dir, keeps session dirs a live process, systemd unit, cadence
+# never reaps a top-level session.t3-* dir or anything in it, keeps session dirs a live process, systemd unit, cadence
 # script or LaunchAgent still names, reaps unreferenced dead ones whole, and runs no heredoc per entry.
 # shellcheck disable=SC2015
 set -uo pipefail
@@ -22,6 +22,10 @@ absent() { [ ! -e "$2" ] && echo "ok - $1" || { echo "FAIL - $1: $2 still exists
 DK="$T/disk"
 H="$T/home"
 export HIMMEL_TMP_ROOT="$DK"
+export TMP_REAP_GO_FILE="$T/tmp-reap.go" TMP_REAP_MACHINE_ID=test-machine
+bash "$HERE/tmp-reap.sh" --allow </dev/null > /dev/null 2>&1 && { echo "FAIL: --allow without a terminal allowed the clean-up" >&2; exit 1; }
+echo test-machine > "$TMP_REAP_GO_FILE"
+echo 10 > "${TMP_REAP_GO_FILE%.go}.passes"
 export TMP_REAP_TMP_ROOT="$T/tmp" TMP_REAP_ARCHIVE_ROOT="$T/archive" TMP_REAP_SESSIONS_DIR="$T/sessions"
 export TMP_REAP_STATUS_FILE="$T/state/last.json" TMP_REAP_T3_BIN="$T/no-t3" TMP_REAP_REPO="$T/repo"
 git init -q "$T/repo" || exit 1
@@ -65,7 +69,7 @@ sleep 0.3
 reap >/dev/null
 check "the full run exits 0" "$?" 0
 exists "idle session.t3-claudeAgent survives" "$DK/session.t3-claudeAgent"
-absent "its stale unused child is reaped" "$DK/session.t3-claudeAgent/stale"
+exists "its stale unused child is kept" "$DK/session.t3-claudeAgent/stale/f"
 exists "its fresh child is kept" "$DK/session.t3-claudeAgent/fresh"
 exists "a dir a live process sits in survives" "$DK/session.live"
 exists "a dir a systemd user unit names survives" "$DK/session.unit"

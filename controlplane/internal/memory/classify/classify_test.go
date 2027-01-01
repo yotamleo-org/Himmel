@@ -84,7 +84,6 @@ func TestDecisions(t *testing.T) {
 		{"Block push without review", 5, Candidate, "merge.gate"},
 		{"Block merge without approval", 6, Candidate, "merge.gate"},
 		{"Never commit to the default branch", 3, Memory, "main.protect"},
-		{"Never push to main", 5, Candidate, "main.protect"},
 		{"Never send externally", 5, Candidate, "egress.send"},
 		{"Block post to example.org", 5, Candidate, "egress.send"},
 		{"Block upload to localhost", 3, Unenforceable, ""},

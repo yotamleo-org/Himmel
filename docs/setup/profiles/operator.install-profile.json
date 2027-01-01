@@ -5,7 +5,6 @@
     "installPersistence": true
   },
   "cadences": {
-    "graphmap": "off",
     "pipeline": "armed",
     "qmd": "armed"
   },

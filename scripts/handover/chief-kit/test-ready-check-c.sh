@@ -9,10 +9,10 @@ WF_REPO_ROOT="$(cd "$HERE/../../.." && pwd)"
 WFDIR="$tmp/wf"; RUNDIR="$tmp/runs"
 mkdir -p "$WFDIR" "$RUNDIR"
 git -C "$WF_REPO_ROOT" show HEAD:.github/workflows/ci.yml > "$WFDIR/ci.yml"
-git -C "$WF_REPO_ROOT" show HEAD:.github/workflows/pr-title-lint.yml > "$WFDIR/pr-title-lint.yml"
+git -C "$WF_REPO_ROOT" show HEAD:.github/workflows/pr.yml > "$WFDIR/pr.yml"
 git -C "$WF_REPO_ROOT" show HEAD:.github/workflows/ci-image.yml > "$WFDIR/ci-image.yml"
-git -C "$WF_REPO_ROOT" show HEAD:.github/workflows/macos-cadence.yml > "$WFDIR/macos-cadence.yml"
-cp "$WFDIR/pr-title-lint.yml" "$WFDIR/new-thing.yml"
+cat "$HERE/fixtures/former-macos-cadence.yml" > "$WFDIR/macos-cadence.yml"
+cp "$WFDIR/pr.yml" "$WFDIR/new-thing.yml"
 real_run() {
     printf '[{"conclusion":"%s","databaseId":38329960360,"event":"workflow_dispatch","headSha":"%s","status":"%s","workflowName":"CI"}]' "$2" "$3" "$1"
 }
@@ -314,7 +314,7 @@ ANC_PRFILE=scripts/pr-file.sh
 ANC_OLD=scripts/old-name.sh
 ANC_NEW=scripts/new-name.sh
 ANC_BRANCH=fix/acme-7245-macos-bsd-tools
-git -C "$WF_REPO_ROOT" show HEAD:"$ANC_WF" > "$WFDIR/macos-cadence.yml"
+cat "$HERE/fixtures/former-macos-cadence.yml" > "$WFDIR/macos-cadence.yml"
 anc_blob() { printf '%s\n' "$1" | git -C "$REPO" hash-object -w --stdin; }
 anc_commit() {
     local idx="$tmp/anc.idx" tree
@@ -504,7 +504,7 @@ rc=0; out="$(run)" || rc=$?
 check "workflow PR, run list errors: exit 1 (fail closed)" "$rc" "1"
 contains "workflow PR, run list errors: check 10 fails" "$out" "[FAIL] 10."
 
-git -C "$WF_REPO_ROOT" show HEAD:.github/workflows/macos-cadence.yml > "$WFDIR/macos-cadence.yml"
+cat "$HERE/fixtures/former-macos-cadence.yml" > "$WFDIR/macos-cadence.yml"
 MAC_A="marketplace/plugins/handover/scripts/test-skill-e2e.sh"
 MAC_B="marketplace/plugins/obsidian-triage/tests/test-dedup-sweep.sh"
 MAC_F="marketplace/plugins/himmel-ops/scripts/test-ticket-standard-check.sh"
@@ -760,7 +760,7 @@ check "workflow with no workflow_dispatch trigger: exit 1" "$rc" "1"
 contains "workflow with no workflow_dispatch trigger: check 10 fails" "$out" "[FAIL] 10."
 contains "workflow with no workflow_dispatch trigger: names the missing trigger" "$out" "no workflow_dispatch trigger"
 
-wf_run ".github/workflows/pr-title-lint.yml"
+wf_run ".github/workflows/pr.yml"
 check "exempted workflow without a trigger: exit 0" "$rc" "0"
 contains "exempted workflow without a trigger: check 10 passes" "$out" "[PASS] 10."
 

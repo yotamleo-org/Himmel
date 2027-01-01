@@ -1,28 +1,4 @@
 #!/usr/bin/env python3
-"""skill-desc-yaml.py — does each description read whole when parsed as YAML?
-
-Called by scripts/lint/skill-lint.sh as `python3 -I skill-desc-yaml.py PATH...`.
-For each PATH it takes the frontmatter's `description:` line plus the lines
-after it that are indented or blank, parses that block alone as a one-key
-YAML document, and reports a description that:
-
-  - does not parse                      -> [desc-yaml-error]
-  - parses as a non-string or empty     -> [desc-yaml-error]
-  - is a plain scalar read shorter than
-    it is written (` #` starts a comment) -> [desc-truncated]
-
-For a PATH whose basename is not SKILL.md (a command file) it then parses the
-whole frontmatter block as YAML and reports one that does not parse, does not
-parse to a mapping (an unquoted `argument-hint: [--a] [--b]` is the usual
-break), or opens with --- and never closes -> [frontmatter-yaml-error]. A
-description that already failed to parse is reported once, as
-[desc-yaml-error], not again here.
-
-Output: one finding per line, `<argv index>\\t<tag>\\t<message>` (the index, not
-the path, names the file: a path may hold a TAB). Messages hold no TAB or
-newline. Exit 0 (with or without findings), 3 when `import yaml` fails, 2 on a
-usage error. Any other failure is an uncaught exception, so a non-zero exit.
-"""
 import sys
 if not sys.flags.isolated and not getattr(sys.flags, "safe_path", False):
     sys.path = [p for p in sys.path[1:] if p not in ("", ".")]

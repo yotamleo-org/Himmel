@@ -1,22 +1,6 @@
 #!/usr/bin/env bash
 # Per-session tool-call / error / denial census from Claude Code transcripts
 # (the MVP slice of the Jarvis tool-call observability epic).
-#
-# Pure reader over `~/.claude/projects/<slug>/<session-id>.jsonl`. It never
-# writes a transcript, never starts a probe, never talks to a network: the
-# only thing it produces is one JSON line per session appended to
-# `~/.himmel/tool-call-census.jsonl`, which the flow exporter reads passively.
-#
-# Transcript shape this relies on (verified against live transcripts,
-# 2026-08-20):
-#   - assistant records carry `message.content[]` blocks of `type:"tool_use"`
-#     with `.name` (MCP tools arrive pre-namespaced, e.g. `mcp__qmd__query`)
-#     and `.id`.
-#   - user records carry `message.content[]` blocks of `type:"tool_result"`
-#     with `.tool_use_id` and `.is_error`; `.content` is either a string or an
-#     array of `{type:"text",text}` blocks.
-#   - a PreToolUse hook denial arrives as one of those error results, its text
-#     starting `PreToolUse:<Tool> hook error: [<hook cmd>]: <hook-name>: ...`.
 set -euo pipefail
 
 usage() {

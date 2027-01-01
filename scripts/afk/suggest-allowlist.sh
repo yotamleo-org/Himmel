@@ -1,5 +1,14 @@
 #!/usr/bin/env bash
 # suggest-allowlist — turn the AFK approval ledger into candidate allowlist classes.
+set -uo pipefail
+
+since="30d"
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --since) [ $# -ge 2 ] || { echo "ERR suggest-allowlist: --since needs a value" >&2; exit 2; }; since="$2"; shift 2 ;;
+        -h|--help)
+            cat <<'USAGE'
+# suggest-allowlist — turn the AFK approval ledger into candidate allowlist classes.
 #
 # Slice 3 of the AFK sudo approvals design (spec section 10). Read-only: it reads the world-readable
 # ledger and prints to stdout; it writes no file. The operator pastes the
@@ -14,13 +23,8 @@
 # a decimal integer becomes <int> and a path under $HOME becomes <path under $HOME>.
 # A group seen twice or more is a suggestion (with count, last use, exit codes);
 # a group seen once is listed as "seen once, not suggested".
-set -uo pipefail
-
-since="30d"
-while [ $# -gt 0 ]; do
-    case "$1" in
-        --since) [ $# -ge 2 ] || { echo "ERR suggest-allowlist: --since needs a value" >&2; exit 2; }; since="$2"; shift 2 ;;
-        -h|--help) sed -n '2,19p' "$0"; exit 0 ;;
+USAGE
+            exit 0 ;;
         *) echo "ERR suggest-allowlist: unknown argument '$1' (usage: [--since 30d|12h])" >&2; exit 2 ;;
     esac
 done

@@ -6,102 +6,6 @@ unset ARMAUTOMERGE CR_MERGE_GATE_OK CR_REQUIRE_CROSS_MODEL SKIP_CR CR_PROFILE
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
-CLEAR="$SCRIPT_DIR/clear-review-marker.sh"
-make_repo() {
-    tmp=$(tracked_fixture_dir) || return 1
-    (
-        fixture_enter_git_init_dir "$tmp" || exit 1
-        git init -q -b main .
-        git config user.email t@t.t; git config user.name t
-        echo hi > f.txt
-        git add f.txt
-        git commit -qm "base"
-        git checkout -qb feat/x
-        echo more >> f.txt
-        git commit -qam "work"
-        git init -q --bare .git/test-origin.git
-        git remote add origin .git/test-origin.git
-        git push -q -u origin feat/x
-    ) >/dev/null 2>&1 || { rm -rf "$tmp"; return 1; }
-    sha=$(git -C "$tmp" rev-parse --verify refs/heads/feat/x) || { rm -rf "$tmp"; return 1; }
-    [ -n "$sha" ] || { rm -rf "$tmp"; return 1; }
-    mkdir -p "$tmp/scripts/cr" "$tmp/scripts/lib"
-    cp "$CLEAR" "$tmp/scripts/cr/clear-review-marker.sh" || { rm -rf "$tmp"; return 1; }
-    cp "$(dirname "$CLEAR")/ledger-amend-auth.js" "$tmp/scripts/cr/ledger-amend-auth.js" || { rm -rf "$tmp"; return 1; }
-    cp "$(dirname "$CLEAR")/../lib/chokepoint-seam-guard.sh" "$tmp/scripts/lib/chokepoint-seam-guard.sh" || { rm -rf "$tmp"; return 1; }
-    cp "$(dirname "$CLEAR")/../chokepoints.json" "$tmp/scripts/chokepoints.json" || { rm -rf "$tmp"; return 1; }
-    cp "$(dirname "$CLEAR")/anchor-handoff.sh" "$tmp/scripts/cr/anchor-handoff.sh" || { rm -rf "$tmp"; return 1; }
-}
-
-write_marker() {
-    local tmp="$1" sha="$2" lane="${3:-full}" endpoint="${4:-.git/test-origin.git}" base="${5:-}"
-    if [ -z "$base" ]; then
-        base=$(git -C "$tmp" rev-parse --verify refs/heads/main 2>/dev/null || echo deadbeef)
-    fi
-    mkdir -p "$tmp/.git/cr-pending/feat"
-    printf '2026-07-16T10:00:00+02:00 | %s | %s | origin | refs/heads/feat/x | %s | %s\n' "$sha" "$lane" "$endpoint" "$base" > "$tmp/.git/cr-pending/feat/x"
-}
-
-write_ledger() {
-    local tmp="$1"; shift
-    : > "$tmp/.git/cr-critic-scores.jsonl"
-    local l
-    for l in "$@"; do printf '%s\n' "$l" >> "$tmp/.git/cr-critic-scores.jsonl"; done
-}
-
-avail_bad() { printf '{"kind":"avail","head":"%s","model":"coderabbit","status":"unavailable"}' "$1"; }
-
-marker_path() { printf '%s/.git/cr-pending/feat/x' "$1"; }
-
-case_inv1() {
-    local tmp sha rc=0 out mp
-    if ! make_repo; then
-        echo "FAIL: invariant1 -- fixture repo setup failed" >&2
-        return 1
-    fi
-    mp=$(marker_path "$tmp")
-    write_marker "$tmp" "$sha"
-    write_ledger "$tmp" "$(avail_bad "$sha")"
-    out=$(cd "$tmp" && bash "$tmp/scripts/cr/clear-review-marker.sh" 2>&1) || rc=$?
-    if [ "$rc" -ne 14 ]; then
-        echo "FAIL: invariant1 -- expected exit 14 (fail-closed; sole evidence is status=unavailable), got $rc: $out" >&2
-        rm -rf "$tmp"
-        return 1
-    fi
-    if [ ! -f "$mp" ]; then
-        echo "FAIL: invariant1 -- marker was removed despite the fail-closed refusal" >&2
-        rm -rf "$tmp"
-        return 1
-    fi
-    rm -rf "$tmp"
-    echo "PASS: invariant1 (fail-closed on attempted-but-failed lanes -- sole evidence status=unavailable => exit 14, marker intact)"
-    return 0
-}
-
-case_inv3() {
-    local tmp sha rc=0 out mp
-    if ! make_repo; then
-        echo "FAIL: invariant3 -- fixture repo setup failed" >&2
-        return 1
-    fi
-    mp=$(marker_path "$tmp")
-    write_marker "$tmp" "$sha"
-    write_ledger "$tmp"
-    out=$(cd "$tmp" && bash "$tmp/scripts/cr/clear-review-marker.sh" 2>&1) || rc=$?
-    if [ "$rc" -ne 14 ]; then
-        echo "FAIL: invariant3 -- expected exit 14 (present-but-empty ledger, zero responders), got $rc: $out" >&2
-        rm -rf "$tmp"
-        return 1
-    fi
-    if [ ! -f "$mp" ]; then
-        echo "FAIL: invariant3 -- marker was removed despite zero responders" >&2
-        rm -rf "$tmp"
-        return 1
-    fi
-    rm -rf "$tmp"
-    echo "PASS: invariant3 (zero responders refuses -- present-but-empty ledger => exit 14, marker intact)"
-    return 0
-}
 
 INV5_DESTRUCTIVE='rm|unlink|shred|-delete|mv'
 case_inv5() {
@@ -205,32 +109,12 @@ if [ "${1:-}" = --list-new-files ]; then
     exit $?
 fi
 
-# shellcheck source=scripts/lib/fixture-tempdir.sh
-# shellcheck disable=SC1091
-. "$SCRIPT_DIR/../lib/fixture-tempdir.sh"
-
-# shellcheck source=scripts/lib/prim.sh
-# shellcheck disable=SC1091
-. "$SCRIPT_DIR/../lib/prim.sh" || exit 1
-fixture_base=$(tmpdir) || exit 1
-FIXTURE_LIST="$fixture_base/paths"
-: > "$FIXTURE_LIST" || exit 1
-_d=''
-trap 'while IFS= read -r _d; do [ -n "$_d" ] && rm -rf "$_d"; done <"$FIXTURE_LIST"; rm -rf "$fixture_base"' EXIT
-tracked_fixture_dir() {
-    local d
-    d=$(fixture_mktemp_dir) || return 1
-    printf '%s\n' "$d" >>"$FIXTURE_LIST"
-    printf '%s\n' "$d"
-}
 # shellcheck source=scripts/lib/timeout-bin.sh
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/../lib/timeout-bin.sh"
 
 dispatch_case() {
     case "$1" in
-        inv1) case_inv1 ;;
-        inv3) case_inv3 ;;
         inv5) case_inv5 ;;
         inv7) case_inv7 ;;
         inv7x) case_inv7x ;;
@@ -253,12 +137,7 @@ if case "$CASE_TIMEOUT" in ''|*[!0-9]*) true ;; *) [ "$CASE_TIMEOUT" -eq 0 ] ;; 
     CASE_TIMEOUT=120
 fi
 
-if [ ! -f "$CLEAR" ]; then
-    echo "test-pr-check-run: missing script under test: $CLEAR" >&2
-    exit 1
-fi
-
-CASES=(inv1 inv3 inv5 inv7 inv7x)
+CASES=(inv5 inv7 inv7x)
 
 echo "== /pr-check orchestration invariants =="
 

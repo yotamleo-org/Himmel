@@ -1,8 +1,6 @@
 /**
- * pull-cadence.sh behavioral tests — no network, no real connector.
- *
- * Uses the PULL_CMD test seam: the wrapper passes PULL_CMD to `bash -c` so
- * a shell snippet like 'exit 75' substitutes the real pull invocation.
+ * pull-cadence.sh with the real pull replaced through PULL_CMD: no network, no
+ * connector, and a home folder and alert sender of its own.
  */
 import { test, expect } from 'bun:test';
 import { mkdtempSync } from 'node:fs';
@@ -10,85 +8,48 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 
 const SCRIPT = join(import.meta.dir, 'pull-cadence.sh');
-
 const BASH = Bun.which('bash') ?? 'bash';
+const twoDaysAgo = () => new Date(Date.now() - 2 * 86400000).toISOString().slice(0, 10);
 
-interface RunResult {
-  rc: number;
-  stdout: string;
-  stderr: string;
-}
-
-/**
- * Invoke pull-cadence.sh with a PULL_CMD snippet and pinned date window.
- * LUNA_VITALS_ARTIFACT_DIR is a fresh tmpdir to avoid cross-test pollution.
- */
-async function runWrapper(pullCmdSnippet: string): Promise<RunResult> {
-  const dir = mkdtempSync(join(tmpdir(), 'pull-cadence-test-')).replace(/\\/g, '/');
-  const proc = Bun.spawn([BASH, SCRIPT], {
-    env: {
-      ...process.env,
-      PULL_CMD: pullCmdSnippet,
-      LUNA_VITALS_ARTIFACT_DIR: dir,
-      HIMMEL_FLOW_RUNS_LEDGER: join(dir, 'flow-runs.jsonl'),
-      FROM: '2026-06-28',
-      TO: '2026-06-29',
-    },
-    stdout: 'pipe',
-    stderr: 'pipe',
-  });
-  const [rc, stdout, stderr] = await Promise.all([
+async function run(rc: number, to: string | undefined, ownDir: boolean) {
+  const home = mkdtempSync(join(tmpdir(), 'pull-cadence-home-')).replace(/\\/g, '/');
+  const env: Record<string, string | undefined> = {
+    ...process.env,
+    PULL_CMD: `exit ${rc}`,
+    HOME: home,
+    HIMMEL_FLOW_RUNS_LEDGER: join(home, 'flow-runs.jsonl'),
+    CADENCE_ALERT_SEND_CMD: 'true',
+    CADENCE_ALERT_FILE: join(home, 'alerts.log'),
+    CADENCE_ALERT_DEDUPE_DIR: join(home, 'alert-sent'),
+    CADENCE_ALERT_STREAK_DIR: join(home, 'alert-streak'),
+    CADENCE_ALERT_SEND_FAILED_MARK: join(home, 'alert-send-failed'),
+    FROM: to && '2024-01-01',
+    TO: to,
+    LUNA_VITALS_ARTIFACT_DIR: ownDir ? `${home}/own` : undefined,
+  };
+  for (const name of Object.keys(env)) if (env[name] === undefined) delete env[name];
+  const proc = Bun.spawn([BASH, SCRIPT], { env, stdout: 'pipe', stderr: 'pipe' });
+  const [code, stdout, stderr] = await Promise.all([
     proc.exited,
     new Response(proc.stdout).text(),
     new Response(proc.stderr).text(),
   ]);
-  return { rc, stdout: stdout.trim(), stderr: stderr.trim() };
+  return { code, stdout, stderr, dir: ownDir ? `${home}/own` : `${home}/.claude/gh-vitals` };
 }
 
-const TIMEOUT = 60_000;
-
-test('PULL_CMD exit 75 -> wrapper exits 75 and prints re-consent reminder', async () => {
-  const { rc, stderr } = await runWrapper('exit 75');
-  expect(rc).toBe(75);
-  const msg = stderr.toLowerCase();
-  expect(msg).toContain('re-consent');
-  expect(msg).toContain('auth');
-}, TIMEOUT);
-
-test('PULL_CMD exit 0 -> wrapper exits 0, artifact path on stdout, no re-consent', async () => {
-  const { rc, stdout, stderr } = await runWrapper('exit 0');
-  expect(rc).toBe(0);
-  expect(stdout).toContain('gh-2026-06-29.json');
-  expect(stderr.toLowerCase()).not.toContain('re-consent');
-}, TIMEOUT);
-
-test('PULL_CMD exit 1 -> wrapper exits 1, no re-consent reminder', async () => {
-  const { rc, stderr } = await runWrapper('exit 1');
-  expect(rc).toBe(1);
-  expect(stderr.toLowerCase()).not.toContain('re-consent');
-}, TIMEOUT);
-
-test('defaults: artifact goes to ~/.claude/gh-vitals and the window ends 2 days ago', async () => {
-  const tmpHome = mkdtempSync(join(tmpdir(), 'pull-cadence-home-')).replace(/\\/g, '/');
-  const env = {
-    ...process.env,
-    PULL_CMD: 'exit 0',
-    HOME: tmpHome,
-    HIMMEL_FLOW_RUNS_LEDGER: join(tmpHome, 'flow-runs.jsonl'),
-  };
-  delete env.FROM;
-  delete env.TO;
-  delete env.LUNA_VITALS_ARTIFACT_DIR;
-  const expectedTo = new Date(Date.now() - 2 * 86400000).toISOString().slice(0, 10);
-  const proc = Bun.spawn([BASH, SCRIPT], {
-    env,
-    stdout: 'pipe',
-    stderr: 'pipe',
-  });
-  const [rc, stdout] = await Promise.all([
-    proc.exited,
-    new Response(proc.stdout).text(),
-  ]);
-  expect(rc).toBe(0);
-  expect(stdout.trim()).toBe(`${tmpHome}/.claude/gh-vitals/gh-${expectedTo}.json`);
-});
+test("law: the exit code is the pull's, success names exactly the dated artifact, and only a consent failure asks to re-consent", async () => {
+  for (const rc of [0, 1, 74, 75, 76, 127]) {
+    for (const to of [undefined, '2026-06-29', '2024-02-29']) {
+      for (const ownDir of [true, false]) {
+        const before = twoDaysAgo();
+        const got = await run(rc, to, ownDir);
+        const label = `rc=${rc} TO=${to} ownDir=${ownDir}`;
+        const dates = to ? [to] : [before, twoDaysAgo()];
+        expect(got.code, label).toBe(rc);
+        expect(rc === 0 ? dates.map((d) => `${got.dir}/gh-${d}.json\n`) : [''], label).toContain(got.stdout);
+        expect(/re-consent/i.test(got.stderr), label).toBe(rc === 75);
+        expect(got.stderr.includes('auth-url'), label).toBe(rc === 75);
+      }
+    }
+  }
+}, 120_000);

@@ -1,12 +1,58 @@
-import { placeBacklog } from '../backlog.js';
 import type { Command } from 'commander';
-import { request, projectKey } from '../client.js';
-import { writeJiraBreadcrumb } from '../breadcrumb.js';
 import type { Leave } from '../release/leave.js';
-import { fileArrival } from '../release/arrive.js';
-import { mechanismOf } from '../release/version-writes.js';
-import { appendAdmission } from './admissions-ledger.js';
-import { assertIntakeGate, checkConsoleOverride, checkIntakeGate, chiefOverrideOf, INTAKE_GATES } from './intake-gate.js';
+
+export const INTAKE_GATES = 'critical|regression|must:<decision-ref>|receipt';
+
+export const VERSION_COMMANDS = [
+  {
+    name: 'versions',
+    spec: 'versions',
+    description: 'List project versions (name, released, releaseDate)',
+    hasOptions: true,
+  },
+  {
+    name: 'version-create',
+    spec: 'version-create <name>',
+    description: 'Create a project version',
+    hasOptions: true,
+  },
+  {
+    name: 'version-edit',
+    spec: 'version-edit <name>',
+    description: 'Edit an existing project version (name, start date, release date, description)',
+    hasOptions: true,
+  },
+  {
+    name: 'version-release',
+    spec: 'version-release <name>',
+    description: 'Mark an existing project version released',
+    hasOptions: true,
+  },
+  {
+    name: 'version-archive',
+    spec: 'version-archive <name>',
+    description: 'Archive a project version (refused while issues carry it, unless --force)',
+    hasOptions: true,
+  },
+  {
+    name: 'version-move',
+    spec: 'version-move <name>',
+    description: 'Reposition a project version in the release list (after another version, or First/Last)',
+    hasOptions: true,
+  },
+  {
+    name: 'fix-version',
+    spec: 'fix-version <key>',
+    description: 'Add or remove one fixVersion on an issue (multi-valued; other versions untouched)',
+    hasOptions: true,
+  },
+  {
+    name: 'affects-version',
+    spec: 'affects-version <key>',
+    description: 'Add or remove one affectsVersion on an issue (multi-valued; `current` = earliest unreleased version)',
+    hasOptions: true,
+  },
+] as const;
 
 interface JiraVersion {
   id: string;
@@ -92,8 +138,10 @@ export function buildAffectsVersionBody(
   return { update: { versions: [{ [op]: { name } }] } };
 }
 
-export const fetchVersions = (project: string) =>
-  request<JiraVersion[]>('GET', `/project/${encodeURIComponent(project)}/versions`);
+export async function fetchVersions(project: string): Promise<JiraVersion[]> {
+  const { request } = await import('../client.js');
+  return request<JiraVersion[]>('GET', `/project/${encodeURIComponent(project)}/versions`);
+}
 
 export async function listVersions(project: string): Promise<string[]> {
   const versions = await fetchVersions(project);
@@ -105,6 +153,7 @@ export async function createVersion(
   name: string,
   opts: VersionCreateOptions,
 ): Promise<string> {
+  const { request } = await import('../client.js');
   const created = await request<JiraVersion>(
     'POST',
     '/version',
@@ -122,6 +171,7 @@ export async function releaseVersion(
   if (date !== undefined) body.releaseDate = checkDate(date, '--date');
   const found = (await fetchVersions(project)).find((v) => v.name === name);
   if (!found) throw new Error(`no version named "${name}" in project ${project}`);
+  const { request } = await import('../client.js');
   await request('PUT', `/version/${found.id}`, body);
   return `Released version ${name}`;
 }
@@ -138,6 +188,7 @@ export async function archiveVersion(
 ): Promise<string> {
   const found = (await fetchVersions(project)).find((v) => v.name === name);
   if (!found) throw new Error(`no version named "${name}" in project ${project}`);
+  const { request } = await import('../client.js');
   const archived = !opts.unarchive;
   if (archived && !opts.force) {
     const counts = await request<{ issuesFixedCount?: number; issuesAffectedCount?: number }>(
@@ -168,6 +219,7 @@ export async function editVersion(
   }
   const found = (await fetchVersions(project)).find((v) => v.name === name);
   if (!found) throw new Error(`no version named "${name}" in project ${project}`);
+  const { request } = await import('../client.js');
   await request('PUT', `/version/${found.id}`, body);
   return `Edited version ${name}`;
 }
@@ -197,6 +249,7 @@ export async function moveVersion(
     return v;
   };
   const moving = find(name);
+  const { request } = await import('../client.js');
   if (opts.after !== undefined) {
     const anchor = find(opts.after);
     if (!anchor.self) throw new Error(`version "${opts.after}" has no self URL in the Jira response`);
@@ -228,6 +281,13 @@ export function projectFromKey(key: string): string {
   return key.slice(0, idx);
 }
 
+export function versionReadBackError(key: string, version: string, err: unknown): Error {
+  const cause = err instanceof Error ? err.message : String(err);
+  return new Error(
+    `PUT applied for ${key} (${version}) but the read-back failed: ${cause}; check with get before retrying`,
+  );
+}
+
 async function verifyVersionField(
   key: string,
   field: 'fixVersions' | 'versions',
@@ -235,9 +295,18 @@ async function verifyVersionField(
   op: 'add' | 'remove',
   name: string,
 ): Promise<void> {
-  const got = await request<{ fields?: Record<string, unknown> }>('GET', `/issue/${key}?fields=${field}`);
-  const raw = got.fields?.[field];
+  const { request } = await import('../client.js');
+  const scoped = field === 'fixVersions' && op === 'add';
+  let got: { fields?: Record<string, unknown> };
+  try {
+    got = await request<{ fields?: Record<string, unknown> }>('GET', `/issue/${key}?fields=${field}`);
+  } catch (e) {
+    if (scoped) throw versionReadBackError(key, name, e);
+    throw e;
+  }
+  const raw = got?.fields?.[field];
   if (!Array.isArray(raw)) {
+    if (scoped) throw versionReadBackError(key, name, new Error(`read-back returned no ${field} list`));
     throw new Error(`${label} ${key}: ${field} was not changed — the read-back returned no ${field} list to check.`);
   }
   const names = (raw as Array<{ name?: string }>).map((v) => v.name ?? '');
@@ -256,6 +325,7 @@ export async function setFixVersion(
   writer?: string,
   leave?: Leave,
 ): Promise<string> {
+  const { request } = await import('../client.js');
   const body = buildFixVersionBody(op, name);
   if (leave) await request('PUT', `/issue/${key}`, body, writer, { leave });
   else await request('PUT', `/issue/${key}`, body, ...(writer === undefined ? [] : [writer]));
@@ -272,6 +342,11 @@ export async function addFixVersionGated(
   name: string,
   o: { gate?: string; chiefOverride?: string },
 ): Promise<string> {
+  const { assertIntakeGate, checkConsoleOverride, checkIntakeGate, chiefOverrideOf } = await import('./intake-gate.js');
+  const { placeBacklog } = await import('../backlog.js');
+  const { appendAdmission } = await import('./admissions-ledger.js');
+  const { fileArrival } = await import('../release/arrive.js');
+  const { mechanismOf } = await import('../release/version-writes.js');
   if (o.gate !== undefined) assertIntakeGate(o.gate);
   const override = chiefOverrideOf(o);
   const overrideReason = override === undefined ? undefined : checkConsoleOverride(override);
@@ -303,9 +378,16 @@ export async function setAffectsVersion(
   name: string,
 ): Promise<string> {
   const version = await resolveAffectsVersion(projectFromKey(key), name);
+  const { request } = await import('../client.js');
   await request('PUT', `/issue/${key}`, buildAffectsVersionBody(op, version));
   await verifyVersionField(key, 'versions', 'Affects-version', op, version);
   return `${key} affectsVersion ${op === 'add' ? '+' : '-'}${version}`;
+}
+
+async function resolveProject(project?: string): Promise<string> {
+  if (project !== undefined) return project;
+  const { projectKey } = await import('../client.js');
+  return projectKey();
 }
 
 export function registerVersions(program: Command): void {
@@ -314,7 +396,7 @@ export function registerVersions(program: Command): void {
     .description('List project versions (name, released, releaseDate)')
     .option('--project <key>', 'Project key (default: JIRA_PROJECT_KEY env var)')
     .action(async (options: { project?: string }) => {
-      for (const row of await listVersions(options.project ?? projectKey())) console.log(row);
+      for (const row of await listVersions(await resolveProject(options.project))) console.log(row);
     });
 
   program
@@ -337,7 +419,7 @@ export function registerVersions(program: Command): void {
         },
       ) => {
         console.log(
-          await createVersion(options.project ?? projectKey(), name, {
+          await createVersion(await resolveProject(options.project), name, {
             description: options.description,
             startDate: options.startDate,
             releaseDate: options.releaseDate,
@@ -357,7 +439,7 @@ export function registerVersions(program: Command): void {
     .option('--description <text>', 'Version description')
     .action(async (name: string, options: VersionEditOptions & { project?: string }) => {
       console.log(
-        await editVersion(options.project ?? projectKey(), name, {
+        await editVersion(await resolveProject(options.project), name, {
           name: options.name,
           description: options.description,
           startDate: options.startDate,
@@ -372,7 +454,7 @@ export function registerVersions(program: Command): void {
     .option('--project <key>', 'Project key (default: JIRA_PROJECT_KEY env var)')
     .option('--date <date>', 'Release date, YYYY-MM-DD')
     .action(async (name: string, options: { project?: string; date?: string }) => {
-      console.log(await releaseVersion(options.project ?? projectKey(), name, options.date));
+      console.log(await releaseVersion(await resolveProject(options.project), name, options.date));
     });
 
   program
@@ -383,7 +465,7 @@ export function registerVersions(program: Command): void {
     .option('--force', 'Archive even if issues still carry the version')
     .action(async (name: string, options: VersionArchiveOptions & { project?: string }) => {
       console.log(
-        await archiveVersion(options.project ?? projectKey(), name, {
+        await archiveVersion(await resolveProject(options.project), name, {
           unarchive: options.unarchive,
           force: options.force,
         }),
@@ -398,7 +480,7 @@ export function registerVersions(program: Command): void {
     .option('--position <pos>', 'First or Last')
     .action(async (name: string, options: VersionMoveOptions & { project?: string }) => {
       console.log(
-        await moveVersion(options.project ?? projectKey(), name, {
+        await moveVersion(await resolveProject(options.project), name, {
           after: options.after,
           position: options.position,
         }),
@@ -416,10 +498,12 @@ export function registerVersions(program: Command): void {
     )
     .option(
       '--chief-override <reason>',
-      'With --add, console session only (HIMMEL_CONSOLE=1): admit into a frozen version without a gate; the reason is recorded in the admissions ledger',
+      'With --add, chief only: admit into a frozen version without a gate; the reason is recorded in the admissions ledger',
     )
     .option('--by <O-id>', 'The operator record the write carries out; a --remove out of an open declared version needs it (the key\'s newest decision, covering the removal)')
     .action(async (key: string, options: { add?: string; remove?: string; gate?: string; chiefOverride?: string; by?: string }) => {
+      const { chiefOverrideOf } = await import('./intake-gate.js');
+      const { writeJiraBreadcrumb } = await import('../breadcrumb.js');
       if ((options.add === undefined) === (options.remove === undefined)) {
         throw new Error('fix-version needs exactly one of --add <name> or --remove <name>');
       }
@@ -442,6 +526,7 @@ export function registerVersions(program: Command): void {
     .option('--add <name>', 'Version name to add')
     .option('--remove <name>', 'Version name to remove')
     .action(async (key: string, options: { add?: string; remove?: string }) => {
+      const { writeJiraBreadcrumb } = await import('../breadcrumb.js');
       if ((options.add === undefined) === (options.remove === undefined)) {
         throw new Error('affects-version needs exactly one of --add <name> or --remove <name>');
       }

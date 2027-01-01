@@ -1,30 +1,9 @@
 #!/usr/bin/env bash
-# test-pkgbuild.sh -- the AUR package's acceptance test (design
-# §2 and §4.3). Four modes:
-#
-#   (default)       CONTAINER. Builds a tarball + git bundle of this checkout's
-#                   HEAD, then runs `--in-container` in archlinux:base-devel
-#                   (docker or podman): makepkg -si + namcap, three installs
-#                   (clone, tarball, AUR) converged with converge-check.sh,
-#                   `himmelctl update` deferring to pacman, pacman -R with the
-#                   wiring still in place, every wired hook failing OPEN on the
-#                   missing prefix, then `himmelctl uninstall` via the per-user
-#                   launcher. Exit 3 when no container runtime answers.
-#   --host          NO ROOT, on an Arch host (makepkg on PATH). Builds the REAL
-#                   PKGBUILD (its pinned release tarball; nothing is installed
-#                   into the system): sha256sums enforced + a corrupted-tarball
-#                   RED control, the package file list and wrapper, print-only
-#                   install hooks, namcap when present (--namcap <cmd> overrides),
-#                   `himmelctl update` deferring to pacman, and the hook
-#                   fail-open check against a scratch HOME wired to a prefix
-#                   that is then deleted.
-#   --static        no network: PKGBUILD tag vs VERSION, URLs vs upstream slug.
-#   --in-container  internal: the default mode's body, as root (/src, /art).
-#
+# test-pkgbuild.sh -- the AUR package's acceptance test.
 # USAGE:
-#   test-pkgbuild.sh [--runtime docker|podman] [--image <ref>]
-#   test-pkgbuild.sh --host [--keep] [--namcap <cmd>]
-#   test-pkgbuild.sh --static | --in-container
+#   test-pkgbuild.sh [--runtime docker|podman] [--image <ref>]   in a container: build, install, update, remove
+#   test-pkgbuild.sh --host [--keep] [--namcap <cmd>]   on an Arch host, no root: build the release, install nothing
+#   test-pkgbuild.sh --static | --in-container   no network: tag and addresses | internal, the container's part
 # Exit: 0 all assertions passed | 1 an assertion failed | 2 usage | 3 no usable
 # container runtime (default mode) or no makepkg (--host): not a code failure
 # shellcheck disable=SC2015  # `A && ok || bad`: both helpers return 0, so C never masks a failed A
@@ -238,7 +217,8 @@ if [ "$mode" = in-container ]; then
   [ "$(pacman -Qq himmel)" = himmel ] && [ -x /usr/bin/himmelctl ] && ok "pacman owns himmel; /usr/bin/himmelctl is on PATH" || bad "package not installed"
 
   w=/build/w; install -d -o builder "$w"
-  su builder -c "set -e; cd $w; git clone -q /art/himmel.bundle clone; mkdir -p tarball && tar -xzf '$tgz' -C tarball --strip-components=1; for s in clone tarball aur; do mkdir -p home-\$s target-\$s; git -C target-\$s init -q .; done" \
+  install -o builder -m 600 /art/himmel.bundle "$w/himmel.bundle" &&
+    su builder -c "set -e; cd $w; git clone -q ./himmel.bundle clone; mkdir -p tarball && tar -xzf '$b/$name' -C tarball --strip-components=1; for s in clone tarball aur; do mkdir -p home-\$s target-\$s; git -C target-\$s init -q .; done" \
     || bad "could not stage the clone and tarball trees"
   inst() {
     local s="$1"; shift
@@ -249,7 +229,7 @@ if [ "$mode" = in-container ]; then
   inst tarball "node $w/tarball/scripts/himmelctl/bin.js"
   inst aur /usr/bin/himmelctl
   su builder -c "for s in clone tarball aur; do mkdir -p $w/target-\$s/.git/hooks; printf '#!/bin/sh\nexit 0\n' > $w/target-\$s/.git/hooks/commit-msg; chmod 755 $w/target-\$s/.git/hooks/commit-msg; done"
-  su builder -c "bash /src/scripts/release/converge-check.sh \
+  su builder -c "bash $w/clone/scripts/release/converge-check.sh \
     --a-home $w/home-clone --a-prefix $w/clone --a-target $w/target-clone \
     --b-home $w/home-tarball --b-prefix $w/tarball --b-target $w/target-tarball \
     --c-home $w/home-aur --c-prefix /opt/himmel --c-target $w/target-aur" >/tmp/converge.log 2>&1; crc=$?

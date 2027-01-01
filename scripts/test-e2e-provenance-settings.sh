@@ -1,15 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015
 # test-e2e-provenance-settings.sh -- the settings.json wire libs record what they
-# did in the install-provenance ledger. Drives the real
-# test-e2e-symmetry.sh install phase (statusline, himmel-repo, the PreToolUse trio,
-# the SessionStart hook) plus luna-vault and handover-dir against a scratch HOME,
-# then asserts the ledger rows: op, kind, unit, scope, backup and pre/post shas.
-#
-# RED before the slice: no lib writes a ledger, so provenance.jsonl never exists.
-# jq-only (no git / node / bun). The uninstall side is S6's, not read here.
-#
-# Usage: bash scripts/test-e2e-provenance-settings.sh
+# did in the install-provenance ledger.
 set -u
 here="$(cd "$(dirname "$0")" && pwd)"
 lib="$here/lib"
@@ -194,15 +186,31 @@ check "wire rc=0 when the ledger is unwritable" "$rc" "0"
 check "settings still wired"            "$(jq -r .env.HIMMEL_REPO "$S2")" "C:/fake/himmel"
 check "a warning names the record failure" "$([ "$(printf '%s' "$err" | grep -c 'provenance')" -ge 1 ] && echo yes || echo no)" "yes"
 
+echo "==== A FAILED PUBLICATION STILL FAILS THE WIRE ===="
+mkdir -p "$td/mvbin"
+# shellcheck disable=SC2016 # the stub's $last and $@ must stay literal
+printf '#!/bin/sh\nfor last; do :; done\ncase "$last" in */wp-*/settings.json) exit 1;; esac\nPATH="${PATH#*:}" exec mv "$@"\n' > "$td/mvbin/mv"
+chmod +x "$td/mvbin/mv"
+for lib_name in himmel-repo handover-dir luna-vault; do
+  WP="$td/wp-$lib_name/.claude/settings.json"; mkdir -p "$td/wp-$lib_name/.claude"; printf '{}\n' > "$WP"
+  out="$(PATH="$td/mvbin:$PATH" bash "$lib/wire-$lib_name.sh" "$WP" "$HIMMEL_FAKE" 2>/dev/null)"; rc=$?
+  check "wire-$lib_name rc!=0 when the publication fails" "$([ "$rc" -ne 0 ] && echo yes || echo no)" "yes"
+  check "wire-$lib_name prints no success line then"      "$(printf '%s' "$out" | grep -c 'set env')" "0"
+  check "wire-$lib_name leaves the file as it was"        "$(cat "$WP")" "{}"
+done
+
 echo "==== A FAILED WRITE STILL FAILS THE WIRE (never a success echo) ===="
-for w in himmel-repo:himmelrepo luna-vault:lunavault handover-dir:handoverdir; do
-  lib_name="${w%%:*}"; tmp_tag="${w##*:}"
-  WF="$td/wf-$lib_name/.claude/settings.json"; mkdir -p "$WF.$tmp_tag.tmp"
+for lib_name in himmel-repo handover-dir; do
+  WF="$td/wf-$lib_name/.claude/settings.json"; mkdir -p "$td/wf-$lib_name/.claude"; ln -s "$td/wf-$lib_name/absent.json" "$WF"
   out="$(bash "$lib/wire-$lib_name.sh" "$WF" "$HIMMEL_FAKE" 2>/dev/null)"; rc=$?
   check "wire-$lib_name rc!=0 when the settings write fails" "$([ "$rc" -ne 0 ] && echo yes || echo no)" "yes"
   check "wire-$lib_name prints no success line"              "$(printf '%s' "$out" | grep -c 'set env')" "0"
 done
-WF="$td/wf-hooks/.claude/settings.json"; mkdir -p "$WF.wirehooks.tmp"
+WF="$td/wf-luna-vault/.claude/settings.json"; mkdir -p "$td/wf-luna-vault/.claude"; ln -s "$td/wf-luna-vault/absent.json" "$WF"
+out="$(bash "$lib/wire-luna-vault.sh" "$WF" "$HIMMEL_FAKE" 2>/dev/null)"; rc=$?
+check "wire-luna-vault rc!=0 when the settings write fails" "$([ "$rc" -ne 0 ] && echo yes || echo no)" "yes"
+check "wire-luna-vault prints no success line"              "$(printf '%s' "$out" | grep -c 'set env')" "0"
+WF="$td/wf-hooks/.claude/settings.json"; mkdir -p "$td/wf-hooks/.claude"; ln -s "$td/wf-hooks/absent.json" "$WF"
 out="$(bash "$lib/wire-pretooluse-hooks.sh" "$WF" "$HIMMEL_FAKE" 2>/dev/null)"; rc=$?
 check "wire-pretooluse-hooks rc!=0 when the settings write fails" "$([ "$rc" -ne 0 ] && echo yes || echo no)" "yes"
 check "wire-pretooluse-hooks prints no success line"              "$(printf '%s' "$out" | grep -c 'wired')" "0"

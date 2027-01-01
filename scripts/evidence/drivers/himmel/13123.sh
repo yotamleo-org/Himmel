@@ -4,6 +4,7 @@
 # evidence: A worker's READY wake fails loud: with no delegated parent and no chief thread ready-wake.sh refuses with rc 2 and a no-chief-wake-target message, a chief send that fails exits non-zero naming the target and rc, a delegated child and a working send both succeed; and an offline GitHub during a review round's base check still exits 8 but prints an OFFLINE-STOP reason=github-unreachable line with a recovery hint, while a diverged base prints none (https://github.com/yotamleo-org/Himmel).
 # not-shown: a live chief thread receiving the wake through the real T3 send, which needs the operator's running T3 server (https://github.com/yotamleo-org/Himmel)
 set -u
+export HIMMEL_SECRETS_KEYRING=off
 
 w="$(mktemp -d "${TMPDIR:?}/ev-13123.XXXXXX")" || { echo "setup: no scratch directory"; exit 2; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT

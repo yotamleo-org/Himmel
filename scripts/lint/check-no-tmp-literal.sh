@@ -1,12 +1,28 @@
 #!/usr/bin/env bash
 # Platform guard (posix-bash): POSIX bash 3.2+.
-#
-# Usage:  check-no-tmp-literal.sh --range <base> [--tip <ref>]   # <base> against <tip>, tip defaults to HEAD
-# Findings print as `path:line: literal tmp path: <text>`.
-# Exit: 0 clean · 1 findings · 2 cannot evaluate (fail-closed): git or awk failed, the base
-# is unknown, the allow list is missing, or a changed path is quoted by git
+# check-no-tmp-literal.sh — refuse an added line that names a literal temp folder.
+# Exit: 0 clean, 1 findings, 2 usage or cannot evaluate.
 
 set -uo pipefail
+
+case "${1:-}" in
+    -h|--help)
+        cat <<'EOF'
+check-no-tmp-literal.sh - refuses an added line under scripts/ that names /tmp,
+/var/tmp or /dev/shm. Markdown files are not judged.
+
+Usage:
+  check-no-tmp-literal.sh --range <base> [--tip <ref>]
+      the merge base of <base> and <ref> against <ref> (default HEAD)
+  check-no-tmp-literal.sh --list-new-files <tree> [--range <base> [--tip <ref>]]
+      list the hits in newly added files as path<TAB>line<TAB>text, with the
+      allow list of <tree>; without --range it reads the index
+Exit: 0 clean, or the list was printed; 1 findings (path:line: literal tmp path: text);
+      2 usage error or cannot evaluate.
+A file that must name those paths needs a row in scripts/lint/no-tmp-literal-allow.tsv.
+EOF
+        exit 0 ;;
+esac
 export LC_ALL=C
 
 PATH_RE='(^|[^A-Za-z0-9_./})])(/tmp|/var/tmp|/dev/shm)([^A-Za-z0-9_-]|$)'

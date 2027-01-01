@@ -1,7 +1,8 @@
 import { assertAdmissionsWritable, type AdmissionInput } from './admissions-ledger.js';
-import { fetchVersions } from './versions.js';
+import { chiefCall } from '../release/chief-thread.js';
+import { fetchVersions, INTAKE_GATES } from './versions.js';
 
-export const INTAKE_GATES = 'critical|regression|must:<decision-ref>|receipt';
+export { INTAKE_GATES };
 
 /** The `frozen: <date>` line of a version description; absent means the version takes intakes as before. */
 export function frozenDate(description: string | undefined): string | undefined {
@@ -19,16 +20,14 @@ export function chiefOverrideOf<T>(o: { chiefOverride?: T }): T | undefined {
 }
 
 /**
- * A chief override needs a reason, the chief marker and a ledger location.
+ * A chief override needs a reason, to be the chief and a ledger location.
  * Returns the trimmed reason; the ledger probe throws when no location is set
  * or the ledger cannot take an append, so no ticket is filed or moved without its row.
  */
-export function checkConsoleOverride(reason: string): string {
+export function checkConsoleOverride(reason: string, call = chiefCall()): string {
   const trimmed = reason.trim();
   if (!trimmed) throw new Error('--chief-override needs a reason');
-  if (process.env['HIMMEL_CONSOLE'] !== '1') {
-    throw new Error('--chief-override is for the console session only (HIMMEL_CONSOLE=1 is not set)');
-  }
+  if (!call.chief) throw new Error(`--chief-override is for the console session only (${call.why})`);
   assertAdmissionsWritable();
   return trimmed;
 }

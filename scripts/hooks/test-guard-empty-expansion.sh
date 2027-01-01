@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# test-guard-empty-expansion.sh — block-bare-qmd-query.sh and block-read-secrets.sh
-# deny their protected command behind a variable expansion that expands to
-# nothing, and keep allowing read-only
-# look-alikes that name no protected target. block-git-stash.sh no longer calls
-# the expansion lib; its literal rows stay below.
+# test-guard-empty-expansion.sh — block-read-secrets.sh denies its protected
+# command behind a variable expansion that expands to nothing, and keeps
+# allowing read-only look-alikes that name no protected target.
+# block-git-stash.sh no longer calls the expansion lib; its literal rows stay
+# below.
 #
 # Nothing is executed: each command is only piped to a hook as JSON, with a
 # scratch HOME. Platform guard: bash 3.2-safe; needs jq (SKIP without).
@@ -73,14 +73,10 @@ deny_shapes() {
 }
 
 check deny block-git-stash.sh 'git stash'
-deny_shapes block-bare-qmd-query.sh 'qmd' 'query hello'
-check deny block-bare-qmd-query.sh 'qmd ${V:-} query hello'
-check deny block-bare-qmd-query.sh 'qmd $V search hello'
 deny_shapes block-read-secrets.sh 'cat' '.env'
 check deny block-read-secrets.sh 'cat ${V:-} .env'
 
 for op in ':-' '-' ':=' '=' ':+' '+'; do
-  check deny block-bare-qmd-query.sh "\${V${op}qmd} query hello"
   check deny block-read-secrets.sh "\${V${op}cat} .env"
 done
 check deny block-read-secrets.sh '${A:-cat} ${B:-x} .env'
@@ -98,7 +94,7 @@ check allow block-git-stash.sh '${V:-git} stash list'
 check allow block-git-stash.sh '${V:-echo} stash drop'
 
 check allow block-git-stash.sh 'echo ${V:-x}'
-for h in block-git-stash.sh block-bare-qmd-query.sh block-read-secrets.sh; do
+for h in block-git-stash.sh block-read-secrets.sh; do
   check allow "$h" 'echo "${X:-$(date)}"'
   check allow "$h" 'ls "${D:-$(pwd)}"'
   check allow "$h" 'git log "${R:-$(cat f)}"'
@@ -109,12 +105,6 @@ check allow block-git-stash.sh '${V:-}git stash list'
 check allow block-git-stash.sh 'git ${V:-} stash show'
 check allow block-git-stash.sh 'git ${V:-} status'
 check allow block-git-stash.sh 'grep -rn "git stash" $DIR'
-check allow block-bare-qmd-query.sh 'echo ${V:-x}'
-check allow block-bare-qmd-query.sh 'ls $D'
-check allow block-bare-qmd-query.sh 'grep qmd $F'
-check allow block-bare-qmd-query.sh 'qmd ${V:-} status'
-check allow block-bare-qmd-query.sh '${V:-}qmd get $ID'
-check allow block-bare-qmd-query.sh 'echo qmd query $X'
 check allow block-read-secrets.sh 'echo ${V:-x}'
 check allow block-read-secrets.sh 'ls $D'
 check allow block-read-secrets.sh 'cat $F'
@@ -139,8 +129,6 @@ check deny block-read-secrets.sh 'eval \$V cat .env'
 check deny block-read-secrets.sh 'bash -c "\${V:-}cat .env"'
 check deny block-read-secrets.sh 'sh -c "\$V cat .env"'
 check deny block-read-secrets.sh 'echo `\${V:-}cat .env`'
-check deny block-bare-qmd-query.sh 'eval \${V:-}qmd query hello'
-check deny block-bare-qmd-query.sh 'bash -c "\${V:-}qmd query hello"'
 check deny block-read-secrets.sh 'eval \$x"; cat .env; "'
 check deny block-read-secrets.sh 'echo $\$c{ ; ${V}cat .env'
 check deny block-read-secrets.sh 'echo $$c\$d{ ; ${V}cat .env'

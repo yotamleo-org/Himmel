@@ -1,22 +1,4 @@
 #!/usr/bin/env python3
-"""clip-relevance-collect.py - the no-model half of the weekly clip-relevance pass.
-
-  clip-relevance-collect.py collect [--vault P] [--failure-dir P] [--cr-ledger P] [--today YYYY-MM-DD] [--days 7]
-  clip-relevance-collect.py mark clip|candidate <id>... [--today YYYY-MM-DD]
-
-collect prints what the weekly agent reads (.claude/commands/clip-relevance-weekly.md):
-  - the evidence clips whose triaged_at falls in the window: front matter, the first 1,100 characters
-    of the body, and a flag for a clip with no fetched text; minus every clip in the seen-ledger;
-  - a sum of the window's failure-review digests;
-  - a sum of the window's review-critic ledger rows (45 MB: aggregated here, never printed raw);
-  - the candidates already proposed.
-The same inputs print the same bytes. Clip text is untrusted data: every body line is quoted with
-"| ", so nothing in a clip can pass for a section header or an instruction. Writes nothing.
-
-mark appends ids to the seen-ledger (kind, id, date; tab separated), once each. The ledger is
-$CLIP_RELEVANCE_SEEN, else ~/.himmel/state/clip-relevance/seen.tsv.
-Exit: 0 ok, 2 usage or no evidence folder.
-"""
 import argparse
 import collections
 import datetime

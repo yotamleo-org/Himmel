@@ -96,7 +96,7 @@ eq "P4c malformed registry after a good snapshot: no partial override" "$(pool)"
 echo "== pool callers refuse a malformed config with exit 2"
 cfg '{"vm":{"pool":{"snapshot":"lab-snap","max":0}}}'
 for c in "scripts/verify/t3-lifecycle-vm.sh --pick-vm" "scripts/vm/dry-run-restore.sh himmel-ar-1" "scripts/vm/llm-slim-vm.sh" \
-         "scripts/vm/adopt-plugins-e2e.sh --billed himmel-ar-1" "scripts/vm/adopted-features-e2e.sh himmel-ar-1" "scripts/vm/graph-choices-e2e.sh himmel-ar-1"; do
+         "scripts/vm/adopt-plugins-e2e.sh --billed himmel-ar-1" "scripts/vm/adopted-features-e2e.sh himmel-ar-1"; do
     # shellcheck disable=SC2086
     out="$(cd "$REPO_ROOT" && bash $c 2>&1)"; rc=$?
     if [ "$rc" -eq 2 ] && grep -q "vm.pool config error" <<<"$out"; then pass "P8 exit 2 on malformed vm.pool: $c"; else fail "P8 $c: rc=$rc out=$out"; fi

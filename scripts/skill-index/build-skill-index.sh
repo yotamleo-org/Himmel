@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# skill-index/build-skill-index — scan installed Claude Code skills,
-# commands, agents; emit one markdown file per item into a directory
-# that qmd can ingest as the `skills` collection: $OUT_DIR/<qualified-name>.md (`plugin:component`, or `local:component` for project-local), each with frontmatter name, kind (command|agent|skill), plugin (<name>|local), invocation, then the source description and the first 40 body lines. Exit: 0 index dir written (prints path + item count), 1 usage/input error, 2 required tool missing.
+# build-skill-index.sh — write one markdown file per installed skill, command and agent, for the `skills` qmd collection.
+# Exit: 0 done, 1 usage or input error, 2 missing tool or write error.
 set -uo pipefail
 
 OUT_DIR="${SKILL_INDEX_DIR:-$HOME/.claude/skill-index}"
@@ -23,6 +22,8 @@ Optional:
 
 After running:
   bash scripts/skill-index/ensure-skill-index.sh
+
+Exit: 0 done, 1 usage or input error, 2 missing tool or write error.
 
 To query:
   qmd query --collection skills 'how do I review a PR'
@@ -47,7 +48,16 @@ REPO_ROOT=$(git rev-parse --show-toplevel 2>/dev/null || echo "")
 
 gather() {
     local sources=()
-    [ -d "$HOME/.claude/plugins/cache" ] && sources+=("$HOME/.claude/plugins/cache")
+    local registry="$HOME/.claude/plugins/installed_plugins.json" installed path
+    if [ -f "$registry" ]; then
+        installed=$(python3 -I -c 'import json,sys
+for entries in json.load(open(sys.argv[1]))["plugins"].values():
+    for e in entries:
+        print(e["installPath"])' "$registry") || return 1
+        while IFS= read -r path; do
+            [ -d "$path" ] && sources+=("$path")
+        done <<<"$installed"
+    fi
     [ -n "$REPO_ROOT" ] && [ -d "$REPO_ROOT/marketplace/plugins" ] && sources+=("$REPO_ROOT/marketplace/plugins")
     [ -n "$REPO_ROOT" ] && [ -d "$REPO_ROOT/.claude" ] && sources+=("$REPO_ROOT/.claude")
 
@@ -63,7 +73,7 @@ gather() {
             fi
             name=$(basename "$f" .md)
             printf '%s|%s|%s:%s|%s\n' "$kind" "$plugin" "$plugin" "$name" "$f"
-        done
+        done || return 1
         find "$src" -path '*/agents/*.md' -type f 2>/dev/null | while read -r f; do
             local plugin name kind="agent"
             if [[ "$f" == */plugins/cache/* ]]; then
@@ -75,7 +85,7 @@ gather() {
             fi
             name=$(basename "$f" .md)
             printf '%s|%s|%s:%s|%s\n' "$kind" "$plugin" "$plugin" "$name" "$f"
-        done
+        done || return 1
         find "$src" -path '*/skills/*/SKILL.md' -type f 2>/dev/null | while read -r f; do
             local plugin name kind="skill"
             if [[ "$f" == */plugins/cache/* ]]; then
@@ -87,7 +97,7 @@ gather() {
             fi
             name=$(basename "$(dirname "$f")")
             printf '%s|%s|%s:%s|%s\n' "$kind" "$plugin" "$plugin" "$name" "$f"
-        done
+        done || return 1
     done
 }
 
@@ -119,9 +129,30 @@ extract_body() {
     ' "$file"
 }
 
-tmp_list=$(mktemp)
+generated_entry() {
+    local file="$1"
+    [ -f "$file" ] && [ ! -L "$file" ] && awk -v file="${file##*/}" '
+        NR == 1 && $0 != "---" { exit }
+        NR == 2 && /^name: [^:]+:.+$/ {
+            name = substr($0, 7)
+            safe = name
+            gsub(/[:\/]/, "_", safe)
+        }
+        NR == 3 && !/^kind: (command|agent|skill)$/ { exit }
+        NR == 4 && $0 != "plugin: " substr(name, 1, index(name, ":") - 1) { exit }
+        NR == 5 && !/^invocation: \/.+$/ { exit }
+        NR == 6 && !/^source: .+$/ { exit }
+        NR == 7 {
+            generated = ($0 == "---" && safe ".md" == file)
+            exit
+        }
+        END { exit !generated }
+    ' "$file"
+}
+
+tmp_list=$(mktemp "${TMPDIR:-$HOME}/skill-list.XXXXXX") || exit 2
 trap 'rm -f "$tmp_list"' EXIT
-gather > "$tmp_list"
+gather > "$tmp_list" || { echo "ERR build-skill-index: cannot scan skill sources" >&2; exit 1; }
 total=$(wc -l < "$tmp_list" | tr -d ' ')
 
 if [ "$DRY_RUN" -eq 1 ]; then
@@ -133,6 +164,7 @@ fi
 
 mkdir -p "$OUT_DIR" || { echo "ERR build-skill-index: cannot create $OUT_DIR" >&2; exit 2; }
 seen=$'\n'
+kept=$'\n'
 written=0
 while IFS='|' read -r kind plugin qname src; do
     [ -z "$qname" ] && continue
@@ -140,8 +172,11 @@ while IFS='|' read -r kind plugin qname src; do
     seen="$seen$qname"$'\n'
     safe_name=$(printf '%s' "$qname" | tr ':/' '__')
     out_file="$OUT_DIR/$safe_name.md"
-    desc=$(extract_description "$src")
-    body=$(extract_body "$src")
+    if { [ -e "$out_file" ] || [ -L "$out_file" ]; } && ! generated_entry "$out_file"; then
+        echo "ERR build-skill-index: refusing to overwrite $out_file" >&2
+        exit 2
+    fi
+    desc=$(extract_description "$src") && body=$(extract_body "$src") || exit 1
     {
         echo "---"
         echo "name: $qname"
@@ -158,9 +193,17 @@ while IFS='|' read -r kind plugin qname src; do
         echo "## Body excerpt"
         echo
         echo "$body"
-    } > "$out_file"
+    } > "$out_file.tmp" && mv -f -- "$out_file.tmp" "$out_file" || exit 2
+    kept="$kept$safe_name.md"$'\n'
     written=$((written+1))
 done < "$tmp_list"
+
+for out_file in "$OUT_DIR"/*.md "$OUT_DIR"/.*.md; do
+    case "$kept" in *$'\n'"${out_file##*/}"$'\n'*) continue ;; esac
+    if generated_entry "$out_file"; then
+        rm -f -- "$out_file" || exit 2
+    fi
+done
 
 echo "build-skill-index: wrote $written item files to $OUT_DIR"
 echo "Next: bash scripts/skill-index/ensure-skill-index.sh   (registers the 'skills' qmd collection)"

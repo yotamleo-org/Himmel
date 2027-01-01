@@ -50,6 +50,8 @@ home "$(codex_stub_hook project - sideways pre_tool_use:0:0 'a.sh')"
 check "an unknown trust status is not checked" 3 'unrecognized trust status' "$T/repo"
 home "$plug"
 check "a checkout whose project entries are not listed is not checked" 3 'no project hook entry' "$T/repo"
+home "$newplug"
+check "beside an unapproved entry it is a note, so an update says one thing" 10 "^note${tab}Codex lists no project hook entry" "$T/repo"
 home
 check "an empty hook list is not checked" 3 'no himmel hook entry' "$T/bare"
 printf '{"data":[{"cwd":"/s","hooks":[],"errors":[{"path":"p","message":"bad json"}]}]}' > "$T/home/hooks-list.json"

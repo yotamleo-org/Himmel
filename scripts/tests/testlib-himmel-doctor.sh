@@ -1,14 +1,6 @@
 # shellcheck shell=bash
 # sourced-lib: only ever sourced by the test-himmel-doctor parts; the parts run in the environment their caller gives them
 # shellcheck disable=SC2034
-
-# grepq <text> [grep-args...] — a `grep -q` test against <text> with NO
-# pipeline. printf/echo-into-`grep -q` is a trap under this file's
-# `set -o pipefail`: grep -q exits the instant it matches, the producer
-# then takes SIGPIPE writing the remainder, and pipefail reports the
-# PIPELINE as failed — so a SUCCESSFUL match returns non-zero whenever
-# the match lands early in a large input. A here-string is not a pipeline,
-# so the status is grep's own verdict alone.
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
 case "${TMPDIR:-}" in ?*/) TMPDIR="${TMPDIR%/}" ;; esac
@@ -56,7 +48,7 @@ chmod +x "$DOCTOR_CRON_STUB_DIR/crontab"
 export PATH="$DOCTOR_CRON_STUB_DIR:$PATH"
 
 C8_EMPTY="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c8.XXXXXX")" || { echo "FAIL: mktemp -d failed"; exit 1; }
-export PIPELINE_BAT_DIR="$C8_EMPTY/pipeline" GRAPHMAP_BAT_DIR="$C8_EMPTY/graphmap" QMD_CADENCE_BAT_DIR="$C8_EMPTY/qmd" GRAPH_CHOICES_BAT_DIR="$C8_EMPTY/graph-choices"
+export PIPELINE_BAT_DIR="$C8_EMPTY/pipeline" QMD_CADENCE_BAT_DIR="$C8_EMPTY/qmd"
 
 failures=0
 pass() { printf '  PASS  %s\n' "$1"; }

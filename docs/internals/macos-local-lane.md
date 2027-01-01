@@ -4,20 +4,18 @@ A chief-owned way to get a real macOS proof for BSD-userland, `ps`/`stat`/`sed`,
 `sandbox-exec`, Keychain and launchd/cron fixes, on the Linux station. It is a
 **local repro lane only**: it is **not** wired into GitHub CI (EULA; a
 self-hosted runner on a public repo is a risk — the CI path is GitHub's macOS
-runners: the scheduled `.github/workflows/macos-cadence.yml` run and on-demand
+runners: on-demand
 `.github/workflows/os-verify.yml` dispatches).
 
-**Status: not usable unattended (first real run, 2026-10-08).** The runner is
-untouched by a real guest: no macOS disk exists on the station. The image the
-plan named, `sickcodes/docker-osx:naked-auto`, is gone from Docker Hub (the only
-tags are `latest`, `master` and one sha, all pushed 2025-11-11), and `latest`
+**Status: not usable unattended.** The runner has no macOS disk on the station.
+The image tag `sickcodes/docker-osx:naked-auto` is gone from Docker Hub (only
+`latest`, `master`, and one sha remain), and `latest`
 ships no `BaseSystem.img` or `mac_hdd_ng.img`. A bootable disk needs a **one-time
 interactive macOS install** (VNC on port 5900 for docker-osx, the browser viewer
 on port 8006 for `dockur/macos`) with the installer fetched from Apple, then
 Remote Login enabled by hand. Until someone does that, the lane cannot run a
 suite. The operator chose not to pursue it: macOS proof goes to the
-`macos-cadence.yml` runs (Tuesday and Friday, 05:43 UTC) and on-demand
-`os-verify.yml` dispatches, the CI path named above.
+Macs we have and to on-demand `os-verify.yml` dispatches.
 
 ## Image choice
 
@@ -27,7 +25,7 @@ suite. The operator chose not to pursue it: macOS proof goes to the
 | macOS versions | Catalina to Sequoia (Tahoe listed) via `SHORTNAME` | 11 to 15 via `VERSION` (26 "very slow") |
 | Headless SSH | **Yes** — `-p 50922:10022`, no display needed; `naked-auto` takes `USERNAME`/`PASSWORD`/`OSX_COMMANDS` | **No documented SSH or unattended path**; setup is interactive in a browser viewer (port 8006) |
 | Persistent disk | Bring your own `mac_hdd_ng.img` (`naked` / `naked-auto`) | Container volume, `DISK_SIZE` |
-| Maintenance | ~53k stars, GPL-3.0, last push 2025-11-11 (luna note, revalidated 2026-09-14) = **community-thin, stale** | Active, 622 commits; commit dates not visible on the README page |
+| Maintenance | GPL-3.0, **community-thin, stale** | Active; commit dates not visible on the README page |
 | EULA text | luna note flags the licensing risk | README: "only run this container on Apple hardware" |
 
 **Choice: `sickcodes/docker-osx:latest`** (the `naked-auto` tag no longer exists),
@@ -40,7 +38,7 @@ lane only needs the container to boot an image we already own. If it stops booti
 `dockur/macos` is the fallback, but it needs a manual first install and an SSH
 setup inside the guest. **Re-verify the flags below on the first real run.**
 
-## Host requirements (read-only check, 2026-10-08, this station)
+## Host requirements (read-only check, this station)
 
 | Need | Station |
 |---|---|
@@ -98,7 +96,7 @@ for the duration. Standing cost: ~50 GiB of disk. Nothing runs when idle.
 Apple's licence permits macOS only on Apple-branded hardware. Docker-OSX on a
 non-Apple station is outside that, which is why this is **local, operator-approved
 repro only** — never in GitHub CI, never on a shared or hosted runner, never
-redistributing the disk image. The operator's call of 2026-10-08 accepts that for
+redistributing the disk image. The operator accepts that for
 local testing; this doc does not make the licensing question go away.
 
 ## Not done yet

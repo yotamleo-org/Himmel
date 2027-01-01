@@ -1,26 +1,5 @@
 #!/usr/bin/env bash
 # test-detach.sh — regression test for scripts/lib/detach.sh.
-#
-# Usage: bash scripts/lib/test-detach.sh
-#
-# Guards the two properties detach_run must hold so a SessionEnd hook never
-# overruns its budget (the recurring "Hook cancelled"):
-#   1. detach_run RETURNS IMMEDIATELY — independent of how long the child runs.
-#      The bug: without setsid the old ( cmd & ) double-fork let
-#      the shell INTERMITTENTLY wait for the backgrounded child at exit, so a
-#      slow child blocked the caller. `disown` removes the job from the shell's
-#      table so neither the call nor the caller's exit waits for it.
-#   2. The child STILL RUNS to completion after the caller returns (detach must
-#      not drop the work — the refresh/crystallization has to land).
-#
-# The caller-returns cases assert ORDERING, not a wall-clock bound:
-# the child is held on a release file the test only creates AFTER the caller has
-# come back, so "the caller did not wait" reads as "the child's completion marker
-# is still absent on return". A blocking detach never sees the release, so the
-# child times out and writes its marker BEFORE the caller returns — the case
-# fails the same on an idle or a loaded host.
-#
-# Exit: 0 = all pass, 1 = at least one failed.
 set -uo pipefail
 
 LIB_DIR="$(cd "$(dirname "$0")" && pwd)"

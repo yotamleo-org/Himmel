@@ -1,11 +1,5 @@
 #!/usr/bin/env bash
-# Smoke test for scripts/cr/pr-check-env.sh.
-#
-# Runs the script under test against isolated mktemp fixtures only - never
-# the real repo's .env, never the network. Each fixture is a throwaway copy
-# of scripts/cr/pr-check-env.sh + scripts/lib/load-dotenv.sh so the script's
-# own SCRIPT_DIR/HIMMEL_ROOT resolution lands inside the fixture, not the
-# real checkout.
+# test-pr-check-env.sh: suite for pr-check-env.sh; fixtures only.
 set -uo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SCRIPT="$DIR/pr-check-env.sh"

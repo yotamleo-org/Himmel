@@ -12,15 +12,16 @@ command -v jq >/dev/null 2>&1 || { echo "SKIP: jq not on PATH"; exit 0; }
 T="$(mktemp -d "${TMPDIR:-/tmp}/himmel-block-graphify-egress.XXXXXX")"
 trap 'rm -rf "$T"' EXIT
 PROJECT="$T/project"
-mkdir -p "$PROJECT/scripts/hooks" "$PROJECT/scripts/guardrails" "$PROJECT/scripts/lib" "$T/luna"
+mkdir -p "$PROJECT/scripts/hooks/lib" "$PROJECT/scripts/guardrails" "$PROJECT/scripts/lib" "$T/luna"
 cp "$HOOKS_DIR/../lib/bash-ast.sh" "$HOOKS_DIR/../lib/timeout-bin.sh" "$PROJECT/scripts/lib/"
 : > "$T/luna/journal.md"
 HOOK="$PROJECT/scripts/hooks/block-graphify-egress.sh"
 cp "$HOOKS_DIR/block-graphify-egress.sh" "$HOOK"
+cp "$HOOKS_DIR/lib/guard-unwrap.sh" "$HOOKS_DIR/lib/shell-tokenize.sh" "$PROJECT/scripts/hooks/lib/"
 cp "$HOOKS_DIR/../guardrails/lib.sh" "$PROJECT/scripts/guardrails/lib.sh"
 cat > "$PROJECT/scripts/guardrails/graphify-fence.sh" <<'FENCE_EOF'
 #!/usr/bin/env bash
-echo "FENCE_INVOKED"
+echo "FENCE_INVOKED $1"
 exit 0
 FENCE_EOF
 chmod +x "$PROJECT/scripts/guardrails/graphify-fence.sh"
@@ -29,6 +30,20 @@ pass=0
 fail=0
 ok()  { pass=$((pass + 1)); printf '  ok   %s\n' "$1"; }
 bad() { fail=$((fail + 1)); printf '  FAIL %s\n' "$1"; }
+
+lang_dir=$(mktemp -d "${TMPDIR:-$HOME}/lang.XXXXXX") || exit 1
+cat > "$lang_dir/lang-probe.sh" <<'PROBE'
+trap 'case $BASH_COMMAND in *LC_ALL:-*LANG:-*|"export LANG=C") ;; *) [ -s "$LANG_SEEN" ] || { printenv LANG || echo unset; } >"$LANG_SEEN" ;; esac' DEBUG
+PROBE
+lang_seen=''
+for lang_set in '' LANG=en_US.UTF-8 LC_ALL=C.UTF-8; do
+    : > "$lang_dir/lang-seen"
+    env -u LC_ALL -u LANG -u LC_CTYPE ${lang_set:+"$lang_set"} BASH_ENV="$lang_dir/lang-probe.sh" LANG_SEEN="$lang_dir/lang-seen" \
+        bash "$HOOK" >/dev/null 2>&1 </dev/null || :
+    lang_seen="$lang_seen$(cat "$lang_dir/lang-seen")|"
+done
+rm -rf "$lang_dir"
+if [ "$lang_seen" = 'C|en_US.UTF-8|unset|' ]; then ok "14008 every check starts with a language"; else bad "14008 every check starts with a language: got $lang_seen"; fi
 
 run_hook() {
     local cmd="$1"
@@ -50,6 +65,23 @@ if [ "$rc" -eq 0 ] && grep -q FENCE_INVOKED <<<"$out"; then
 else
     bad "direct invocation: rc=$rc out=$out"
 fi
+
+out="$(run_hook "rtk proxy graphify update $T/luna/journal.md --backend claude" 2>&1)"; rc=$?
+if [ "$rc" -eq 0 ] && grep -q FENCE_INVOKED <<<"$out"; then
+    ok "13321 an rtk-wrapped invocation reaches the fence"
+else
+    bad "13321 rtk-wrapped invocation: rc=$rc out=$out"
+fi
+
+g="graphify update $T/luna/journal.md --backend claude"
+for w in "rtk bypass $g" "rtk run '$g'" "rtk run '$g' 2>&1" "rtk run '$g' # note" "rtk run \"$g \\\"x\\\"\"" "timeout 10 rtk proxy $g" "timeout -k 5 30 rtk proxy $g"; do
+    out="$(run_hook "$w" 2>&1)"; rc=$?
+    if [ "$rc" -eq 0 ] && grep -q FENCE_INVOKED <<<"$out" && ! grep -qE 'FENCE_INVOKED.*rtk ' <<<"$out"; then
+        ok "13321 reaches the fence: ${w%% "$T"*}"
+    else
+        bad "13321 ${w%% "$T"*}: rc=$rc out=$out"
+    fi
+done
 
 out="$(run_hook "env FOO=1 graphify update $T/luna/journal.md --backend claude" 2>&1)"; rc=$?
 if [ "$rc" -eq 0 ] && grep -q FENCE_INVOKED <<<"$out"; then
@@ -394,22 +426,11 @@ echo "graphify-fence: DENY fake reason" >&2
 exit 2
 FENCE_EOF
 out="$(run_hook "cd $T/luna && graphify query q" 2>&1)"; rc=$?
-if [ "$rc" -eq 2 ] && grep -q 'DENY fake reason' <<<"$out" && grep -qF 'bash scripts/graphify/worker-graph.sh query "<question>"' <<<"$out" \
-    && grep -qF 'bash scripts/graphify/worker-graph.sh explain "<symbol>"' <<<"$out" \
-    && grep -qF 'bash scripts/graphify/worker-graph.sh path "<A>" "<B>"' <<<"$out"; then
-    ok "a fence denial keeps its reason and names worker-graph.sh"
+if [ "$rc" -eq 2 ] && grep -qx 'graphify-fence: DENY fake reason' <<<"$out"; then
+    ok "a fence denial keeps its reason"
 else
-    bad "denial hint: rc=$rc out=$out"
+    bad "fence denial: rc=$rc out=$out"
 fi
-
-for verb in "query q journal.md" "explain journal.md"; do
-    out="$(run_hook "cd $T/luna && bash scripts/graphify/worker-graph.sh $verb" 2>&1)"; rc=$?
-    if [ "$rc" -eq 0 ]; then
-        ok "worker-graph.sh passes the hook after a cd ($verb)"
-    else
-        bad "wrapper ($verb): worker-graph rc=$rc out=$out"
-    fi
-done
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

@@ -73,7 +73,6 @@ scripts/evidence/drivers/himmel/12687.sh	evals
 scripts/evidence/drivers/himmel/12691.sh	lanes
 scripts/evidence/drivers/himmel/12693.sh	shell-lib
 scripts/evidence/drivers/himmel/12694.sh	docs
-scripts/evidence/drivers/himmel/12695.sh	luna
 scripts/evidence/drivers/himmel/12696.sh	luna
 scripts/evidence/drivers/himmel/12700.sh	ci
 scripts/evidence/drivers/himmel/12702.sh	ci
@@ -167,7 +166,6 @@ scripts/evidence/drivers/himmel/14074.sh	handover
 scripts/evidence/drivers/himmel/14122.sh	housekeeping
 scripts/evidence/drivers/himmel/14228.sh	guards
 scripts/evidence/drivers/himmel/14230.sh	guards
-scripts/evidence/drivers/himmel/14280.sh	install
 scripts/evidence/drivers/himmel/14316.sh	docs
 scripts/evidence/drivers/himmel/14322.sh	install
 scripts/evidence/drivers/himmel/14340.sh	install
@@ -254,7 +252,6 @@ scripts/test-himmel-update-chain.sh	install
 scripts/test-himmel-update-check.sh	install
 scripts/test-himmel-update-clis.sh	install
 scripts/test-himmel-update-drift.sh	install
-scripts/test-himmel-update-graph-fetch.sh	install
 scripts/test-himmel-update-hermes.sh	install
 scripts/test-himmel-update-migrations.sh	install
 scripts/test-himmel-update-no-mirror.sh	install

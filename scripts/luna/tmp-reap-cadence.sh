@@ -8,6 +8,8 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 HIMMEL_ROOT="$(cd "$HERE/../.." && pwd)"
 # shellcheck source=../lib/cadence-format.sh
 . "$HIMMEL_ROOT/scripts/lib/cadence-format.sh"
+# shellcheck source=../lib/crontab-locked-rmw.sh
+. "$HIMMEL_ROOT/scripts/lib/crontab-locked-rmw.sh" || exit 4
 # shellcheck source=../lib/himmel-tmp.sh
 . "$HIMMEL_ROOT/scripts/lib/himmel-tmp.sh"
 
@@ -16,6 +18,7 @@ CRONTAB_BIN="${TMP_REAP_CADENCE_CRONTAB:-crontab}"
 DEFAULT_LOG="$(cadence_user_home)/.himmel/tmp-reap.log"
 LOG="${TMP_REAP_CADENCE_LOG:-$DEFAULT_LOG}"
 REAPER="$HIMMEL_ROOT/scripts/tmp-reap.sh"
+allow_hint() { bash "$REAPER" --allowed || echo "It only lists, and deletes nothing, until a person runs: bash $REAPER --allow"; }
 MINUTE=17
 
 MAX_REAP=5000
@@ -149,7 +152,7 @@ cron_read() {
 
 cron_install() {
   local tab="$1"
-  if ! "$CRONTAB_BIN" - <"$tab"; then # read-sink-ok: $tab is this script's own mktemp file, never argv or env
+  if ! crontab_write "$CRONTAB_BIN" <"$tab"; then # read-sink-ok: $tab is this script's own mktemp file, never argv or env
     echo "ERR tmp-reap-cadence: crontab install failed; the rejected tab is left at $tab" >&2
     return 4
   fi
@@ -193,6 +196,7 @@ cmd_arm() {
   fi
   if [ "$(row_count)" -eq 1 ] && [ "$(row_now)" = "$entry" ]; then
     echo "tmp-reap-cadence: $TASK is already armed"
+    allow_hint
     return 0
   fi
   mkdir -p "$(dirname "$LOG")" || exit 1
@@ -201,6 +205,7 @@ cmd_arm() {
   cron_install "$tab" || exit 4
   cadence_prov_record "$TASK"
   echo "tmp-reap-cadence: armed $TASK hourly at minute $MINUTE -> $REAPER --apply --max-reap $MAX_REAP (locked, idle priority)"
+  allow_hint
   echo "Disarm anytime with: bash scripts/luna/tmp-reap-cadence.sh disarm"
 }
 

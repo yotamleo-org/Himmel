@@ -202,7 +202,7 @@ Missing file → defaults applied (`enabled: true`, `dry_run: false`, `min_durat
 
 Your vault almost certainly does not live where the operator's does, and you may keep more than one (e.g. a general vault plus a project-specific one). The hook resolves the target vault in this order (**first match wins**):
 
-1. **`vault_path` in `.claude/end-session-wiki.json`** (per-repo, absolute path): the most specific, highest priority. An absolute path is machine-specific, so prefer `vault` (below) for anything you commit and share.
+1. **`vault_path` in `.claude/end-session-wiki.json`** (per-repo, absolute path): the most specific, highest priority. An absolute path is machine-specific, so prefer `vault` (below) for anything you commit and share. The path counts only when you have declared that vault yourself: an entry in `~/.claude/luna-vaults.json` (any name), your `LUNA_VAULT_PATH`, or a real vault (a folder with `.obsidian/`) anywhere below `~/Documents`. A vault that lies inside a git checkout, or in the repo whose config names it, needs the registry entry or `LUNA_VAULT_PATH`: such a folder can come with a clone. A vault kept in its own git repository (its root is the vault) still counts. That holds for every config, also one you wrote yourself; a path that is not declared, not absolute or that contains `..` **skips the capture**, and one line on stderr names the path and how to declare it. A repo that you have trusted in Claude Code can set `LUNA_VAULT_PATH` in its own project settings, just as it can bring its own hooks, so trust a repo only if you accept both.
 2. **`vault` name in `.claude/end-session-wiki.json`** (per-repo, **distributable**): a vault *name* instead of a path, so the same committed config works on every machine. Resolved per-machine: first the operator registry `~/.claude/luna-vaults.json`, else the convention `~/Documents/<name>`. The convention target must be a real vault (contain an `.obsidian/` folder); a name that resolves to no real vault, or fails validation (1–64 chars, must match `[A-Za-z0-9._-]`, start alphanumeric, no `/` or `..`), **skips the capture rather than misrouting it** (logged as `skipped: vault …`). A config file that exists but is **not valid JSON** also skips (fail-closed) rather than falling through to the default, so a malformed config can't silently leak a sensitive repo's sessions into the general vault.
 3. **`LUNA_VAULT_PATH` environment variable** (global): your default vault for everything that doesn't override it per-repo. The hook reads the **live process environment**, so set it in `~/.claude/settings.json`'s `env` block (what `/end-session-wiki-setup` and `scripts/adopt.sh` write, via `scripts/lib/wire-luna-vault.sh`) or export it from your shell profile. Putting it in the repo-root `.env` does **nothing** for this hook; that key is not bridged (see `.env.example`). A `settings.json` `env` value is applied at session start, so it takes effect for **new** sessions.
 4. **Built-in default:** the `luna` vault: the `luna` entry in `~/.claude/luna-vaults.json` if you have one, else the `~/Documents/luna` convention. The bare convention is honored **only when it is a real vault** (contains an `.obsidian/` folder), so a stock luna install works with zero config. With no configured vault **and** no real `~/Documents/luna`, the hook **skips** (logged `skipped: vault unresolved …`) rather than materializing a phantom vault for someone who never set luna up. An explicit `luna` registry entry is honored as-is (no existence check), like `vault_path`.
@@ -217,13 +217,15 @@ Your vault almost certainly does not live where the operator's does, and you may
 { "vault_path": "~/Documents/my-vault" }
 ```
 
+A vault outside `~/Documents` also needs its entry in `~/.claude/luna-vaults.json` (below) or has to be your `LUNA_VAULT_PATH`; `/end-session-wiki-setup` writes the config and the entry.
+
 `.claude/end-session-wiki.json`: route by vault name (distributable, safe to commit):
 
 ```json
 { "vault": "salus" }
 ```
 
-`~/.claude/luna-vaults.json`: per-machine registry. The `vaults` map resolves names outside `~/Documents/<name>`.
+`~/.claude/luna-vaults.json`: per-machine name→path map, needed for a `vault` name that doesn't live at `~/Documents/<name>`, and for a `vault_path` outside `~/Documents` or inside a git checkout:
 
 ```json
 { "vaults": { "salus": "~/Documents/salus" } }

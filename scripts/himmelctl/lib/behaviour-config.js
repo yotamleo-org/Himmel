@@ -223,4 +223,4 @@ function confPathNormalize(v) {
   return /^[A-Za-z]:[\\/]/.test(v) ? v.replace(/\\/g, '/') : v;
 }
 
-module.exports = { confPath, confLocalPath, readConfigVar, envOrConf, layersSetting, profileLayer, writeTarget, upsertConfEntries, confPathOk, confPathNormalize, explain };
+module.exports = { confPath, confLocalPath, configFiles, readConfigVar, envOrConf, layersSetting, profileLayer, writeTarget, upsertConfEntries, confPathOk, confPathNormalize, explain };

@@ -92,7 +92,6 @@ SHELL:scripts/hooks/check-update-available.sh
 SHELL:scripts/hooks/check-uv-lock.sh
 SHELL:scripts/hooks/detect-dirty-primary.sh
 SHELL:scripts/hooks/end-session-wiki.sh
-SHELL:scripts/hooks/graphify-freshness-advisory.sh
 SHELL:scripts/hooks/guard-pr-check-literal.sh
 SHELL:scripts/hooks/inject-doc-freshness.sh
 SHELL:scripts/hooks/inject-initiative.sh
@@ -121,7 +120,6 @@ SHELL:scripts/cr/live-gate-e2e.sh
 SHELL:scripts/handover/chief-kit/action-zero.sh
 SHELL:scripts/handover/chief-kit/handoff-facts.sh
 SHELL:scripts/handover/chief-kit/run-suite.sh
-SHELL:scripts/lanes/lane-canary.sh
 SHELL:scripts/lib/go-gate.sh
 # Shell: unsets 11 of 14 (misses GIT_IMPLICIT_WORK_TREE, GIT_GRAFT_FILE, GIT_SHALLOW_FILE).
 SHELL:scripts/cr/pr-check-context.sh

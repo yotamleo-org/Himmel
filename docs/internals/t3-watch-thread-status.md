@@ -175,7 +175,9 @@ sending a marker: the verifier fails so the contract and this page are re-read b
 ## Threads that stand still because a run died
 
 When the agent's process dies between two turns, or T3 itself crashes, T3 wakes a thread that declared its background
-run. In four cases it wakes nobody, and `scripts/t3/lost-runs.sh` finds them:
+run. In four cases it wakes nobody, and `scripts/t3/lost-runs.sh` finds them. It also finds a child thread that waits for
+an approval, because T3 does not wake the parent for that. For a child's question T3 tells the parent itself, so a
+question gives no row:
 
 | Row | What happened | What the database shows |
 | --- | --- | --- |
@@ -183,12 +185,23 @@ run. In four cases it wakes nobody, and `scripts/t3/lost-runs.sh` finds them:
 | `lost-run` | The agent's process died, and the lost run was not declared | T3 noted the loss in the last turn (`restartCancelledBackgroundWork`, no entry with `awaited`) and started no new turn |
 | `cut-off` | The session was closed, or its process was killed, in the middle of a turn | The last turn is `failed`, with the closed event stream or `process_killed_by_signal` as its error |
 | `past-limit` | A background run never ends | The run still stands in the list of a live session 2 hours and 10 minutes after the first look that saw it |
+| `approval` | A child thread waits for an approval that nobody gives | Its request has been `pending` for five minutes or longer |
 
-- `bash scripts/t3/lost-runs.sh` only lists. `--wake` also sends one message to each thread whose row says `wake`, at most
-  10 per run and once per loss. `--help` names every verdict.
-- A wake comes 90 seconds after the first sight at the earliest, because T3 may still act by itself. By hand that takes
-  two or three runs. The very first run has nothing to compare with. It finds a `lost-run` only when T3 noted the loss,
-  or when the run is still listed although its session has ended; the second kind is only listed, as `session-unclear`.
+- `bash scripts/t3/lost-runs.sh` only lists. `--wake` sends at most one message per recipient to up to 10 recipients per
+  run. It combines approval requests for the same parent and records each request separately. `--help` names every verdict.
+- For an `approval` the message goes to the parent, not to the child. It names the child's thread, its task while that
+  is open, the kind of approval and since when it waits, and says that `task_cancel` ends the child. One run is enough.
+  If the parent is settled, archived, snoozed or was stopped, has an open or lost question itself, or had a run that waited for
+  a person, the row is only listed. The message starts a new turn, so it also names the parent's lost run or cut-off turn,
+  also while a child of the parent is open. While that finding is still within its 90 seconds the message is held and the
+  row says `wait`. A parent in the middle of a turn gets the message when the turn ends, and until then the row says
+  `told-queued`. When that turn waits for the child, both stand still and somebody else has to act. A parent in another
+  project cannot be told: the row ends as `could-not-wake`. A thread that a person started, a fork, and a child that
+  works without an open request get no row.
+- For the other rows a wake comes 90 seconds after the first sight at the earliest, because T3 may still act by itself. By
+  hand that takes two or three runs. The very first run has nothing to compare with. It finds a `lost-run` only when T3
+  noted the loss, or when the run is still listed although its session has ended; the second kind is only listed. Its
+  reason is `session-unclear`, or a stronger one such as `open-question`.
 - A run that the agent did not declare with `t3_background_wait` can be a dev server that it left running on purpose. Such
   a thread is woken only when somebody leads it: an open parent thread, or a row in a manifest of the folder given with
   `--bucket`. All others are only listed.
@@ -208,10 +221,11 @@ run. In four cases it wakes nobody, and `scripts/t3/lost-runs.sh` finds them:
   script by itself: how soon a chief hears depends on how often it is run.
 - Once the record of sent messages has more than 4000 lines, it is cut to its newest 2000 and the older claims of sends
   whose end is not known. A wait that is still open after that many newer messages can be told a second time.
-- Exit 3 means that T3's state could not be read, that the script's own record could not be read, or that another look is
-  running. It also comes when an update renamed an index or a field of a thread, a turn or a run that the script needs,
-  or added a field to a run, a loss note or a linked pull request. A Claude thread whose last turn completed has a
-  list of runs (`pendingBackgroundTasks`), so a missing one counts as renamed there. A thread whose turns all failed, and
-  a thread of another agent, may have none. If T3 renames the
-  whole loss note (`restartCancelledBackgroundWork`), the script cannot tell that from a turn without a loss. Nobody is woken after that point. When a list is printed
-  all the same, the threads marked `woken` in it did get their message.
+- Exit 3 means that T3's state could not be read, that the script's own record could not be read, or that another look
+  is running. It also comes when an update renamed an index or a field of a thread, a turn or a run that the script
+  needs, added a field to a run, a loss note or a linked pull request, or uses a new kind of request in a child thread.
+  A Claude thread whose last turn completed has a list of runs (`pendingBackgroundTasks`), so a missing one counts as
+  renamed there. A thread whose turns all failed, and a thread of another agent, may have none. It also comes when a turn
+  holds a list shaped like the loss note under another name than `restartCancelledBackgroundWork`. One single thread in
+  such a form stops the look for all threads. Nobody is woken after that point. When a list is printed all the same, the
+  threads marked `woken` in it did get their message.

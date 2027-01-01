@@ -18,9 +18,9 @@
 # The standing rule is "strip at the CAPTURE boundary, never per use site", and
 # after #2005 exactly one scanner honoured it. This suite is the audit that
 # closed the class — and, more importantly, the thing that keeps it closed: the
-# completeness guard at the bottom FAILS when a hook reads `.tool_input.command`
-# and has no row here. An audit nobody re-runs decays into a paragraph in an old
-# PR body.
+# completeness guard at the bottom FAILS when a hook that a hook list starts
+# reads `.tool_input.command` and has no row here. An audit nobody re-runs
+# decays into a paragraph in an old PR body.
 #
 # METHOD. rc-proofs against the REAL hooks, never assertions about them. Every
 # row runs the hook three ways — LF, one terminal CR, and every line terminated
@@ -55,23 +55,17 @@ fail() { printf '  FAIL: %s\n' "$1"; [ $# -ge 2 ] && printf '        %s\n' "$2";
 CR="$(printf '\r')"
 
 WGCFG="$(mktemp -d -t crlf-wgcfg.XXXXXX)" || exit 1
-printf '{"policy":{"workflowGuards":{"rogue_claude_schedule":true,"rogue_codex_exec":true}}}\n' > "$WGCFG/config.json"
+printf '{"policy":{"workflowGuards":{"rogue_codex_exec":true}}}\n' > "$WGCFG/config.json"
 
 _rc() {
     local hook="$1" tool="$2" cmd="$3"; shift 3
     local json
     json=$(printf '{"tool_name":%s,"tool_input":{"command":%s}}' \
         "$(printf '%s' "$tool" | jq -Rs .)" "$(printf '%s' "$cmd" | jq -Rs .)")
-    if [ -n "${CRLF_TP:-}" ]; then
-        json=$(printf '%s' "$json" | jq -c --arg t "$CRLF_TP" '. + {transcript_path:$t}')
-    fi
-    if [ -n "${CRLF_AGENT:-}" ]; then
-        json=$(printf '%s' "$json" | jq -c --arg a "$CRLF_AGENT" '. + {agent_id:$a}')
-    fi
     if [ -n "${CRLF_CWD:-}" ]; then
         json=$(printf '%s' "$json" | jq -c --arg c "$CRLF_CWD" '. + {cwd:$c}')
     fi
-    case "$hook" in block-rogue-*) set -- "$@" "HIMMEL_CONFIG_DIR=$WGCFG" ;; esac
+    case "$hook" in block-rogue-codex-exec) set -- "$@" "HIMMEL_CONFIG_DIR=$WGCFG" ;; esac
     if [ $# -gt 0 ]; then
         env "$@" bash "$SCRIPT_DIR/$hook.sh" >/dev/null 2>&1 < <(printf '%s' "$json")
     else
@@ -111,23 +105,11 @@ D_STASH="gi""t stas""h"
 D_ENV="ca""t .e""nv"
 D_DOCKER="dock""er run --privileged img sh"
 D_INFRA="terra""form destr""oy"
-D_SCHED="schta""sks /create /tn X /tr \"cla""ude load h\" /sc ONCE /st 04:30 /f"
 D_CODEX="cod""ex exec --sandbox workspace-write do-the-thing"
-D_TAIL="bash scripts/cr/clear-review-mar""ker.sh | tai""l -5"
-D_QUIET="bash scripts/test-check-c""i.sh"
-D_RELAY="CLAUDE_PID=1 bash x.sh"
-D_PRCHECK="bash scripts/cr/pr-check-cont""ext.sh"
-D_PRCHECK_ENV="bash scripts/cr/pr-check-e""nv.sh CR_CLAUDE_AGENTS"
-D_LIFT="echo x > ~/.himmel/state/usage-lift.json"
-D_LIFTSET="bash scripts/lib/usage-lift.sh set seven_day"
 D_BUS="bus regis""ter x --role worker"
 D_HCFG="echo x > ~/.himmel/con""fig.json"
-D_RELOP="jira rele""ase opera""tor spec R1 --keys K-2"
-D_RELOP_EOL="jira rele""ase opera""tor"
 D_OUTSIDE_ISSUE="gh issue create --repo someone/else --title \"x y\""
 A_OK="git status"
-D_MERGE="cd /tmp && bash scripts/handover/merge-on-gr""een.sh --go f"
-A_MERGE="bash scripts/handover/merge-on-gr""een.sh --go f"
 
 printf '\nSingle-line command text\n'
 check block-destructive-commands  Bash 2 "$D_RM"     "deny recursive delete"
@@ -141,43 +123,14 @@ check block-docker-privesc        Bash 2 "$D_DOCKER" "deny privileged container"
 check block-docker-privesc        Bash 0 "dock""er ps" "allow a docker read"
 check block-infra-destroy         Bash 2 "$D_INFRA"  "deny an infra destroy verb"
 check block-infra-destroy         Bash 0 "terra""form plan" "allow an infra read"
-check block-rogue-claude-schedule Bash 2 "$D_SCHED"  "deny rogue scheduled agent"
-check block-rogue-claude-schedule Bash 0 "$A_OK"     "allow git status"
 check block-rogue-codex-exec      Bash 2 "$D_CODEX"  "deny raw codex exec"
 check block-rogue-codex-exec      Bash 0 "cod""ex --version" "allow a codex read"
-check block-tail-pipe-on-gates    Bash 2 "$D_TAIL"   "deny gate piped to tail"
-check block-tail-pipe-on-gates    Bash 0 "$A_OK"     "allow git status"
-check require-quiet-run           Bash 2 "$D_QUIET"  "deny bare suite run"
-check require-quiet-run           Bash 0 "$A_OK"     "allow git status"
-check guard-relay-writes          Bash 2 "$D_RELAY"  "deny env-override under the relay marker" \
-    HIMMEL_CONSOLE_RELAY=1
-check guard-relay-writes          Bash 0 "$D_RELAY"  "marker unset allows the same text" \
-    -u HIMMEL_CONSOLE_RELAY
-check guard-pr-check-literal      Bash 2 "$D_PRCHECK" "deny the step-0 literal with no provable lane"
-check guard-pr-check-literal      Bash 2 "$D_PRCHECK_ENV" "deny the pr-check-env literal with no provable lane"
-check guard-pr-check-literal      Bash 0 "$A_OK"     "allow git status"
 check guard-outside-issue-create  Bash 2 "$D_OUTSIDE_ISSUE" "deny an outside-repo issue create with no recorded search"
 check guard-outside-issue-create  Bash 0 "$A_OK"     "allow git status"
-check block-bank-lift-writes      Bash 2 "$D_LIFT"   "deny a redirect onto the bank lift"
-check block-bank-lift-writes      Bash 2 "$D_LIFTSET" "deny usage-lift.sh set"
-check block-bank-lift-writes      Bash 0 "$A_OK"     "allow git status"
 check block-himmel-config-writes  Bash 2 "$D_HCFG"  "deny a redirect onto the himmel config"
 check block-himmel-config-writes  Bash 0 "$A_OK"     "allow git status"
 check guard-bus-store             Bash 2 "$D_BUS"    "deny bus register"
 check guard-bus-store             Bash 0 "$A_OK"     "allow git status"
-CRLF_AGENT="crlf-subagent"
-check block-subagent-release-operator Bash 2 "$D_RELOP" "deny a subagent's operator write"
-check block-subagent-release-operator Bash 0 "$A_OK"    "allow git status from a subagent"
-CRLF_AGENT=""
-check block-subagent-release-operator Bash 0 "$D_RELOP" "allow the same text from the main session"
-check block-station-load-test     Bash 2 "seq 32 | xargs -P 32 -I{} bash x.sh" "deny a 32-way xargs fan-out from a worker" HIMMEL_WORKER=1
-check block-station-load-test     Bash 2 "for i in \$(seq 32); do bash x.sh & done; wait" "deny a 32-way background loop from a worker" HIMMEL_WORKER=1
-check block-station-load-test     Bash 2 $'for i in $(seq 32)\ndo\n  bash x.sh &\ndone' "deny a multi-line 32-way background loop from a fleet worker" HIMMEL_CONSOLE_LEG=1
-check block-station-load-test     Bash 0 "seq 2 | xargs -P 2 -I{} bash x.sh" "allow a 2-way xargs fan-out from a worker" HIMMEL_WORKER=1
-check block-station-load-test     Bash 0 "seq 32 | xargs -P 32 -I{} bash x.sh" "allow the same text outside a worker" -u HIMMEL_WORKER -u HIMMEL_CONSOLE_LEG
-check block-unbounded-tmp-walk    Bash 2 "find ~/himmel_tmp -type f" "deny an unbounded find of the himmel_tmp root"
-check block-unbounded-tmp-walk    Bash 0 "find ~/himmel_tmp -maxdepth 1" "allow a bounded find of the himmel_tmp root"
-check guard-identical-denied-retry Bash 0 "$A_OK"    "allow git status (byte-exact match, so a CR-tail command is a different command)"
 
 printf '\nMulti-line command text (the #2005 per-record class)\n'
 for _pair in \
@@ -186,22 +139,13 @@ for _pair in \
     "block-read-secrets|$D_ENV" \
     "block-docker-privesc|$D_DOCKER" \
     "block-infra-destroy|$D_INFRA" \
-    "block-rogue-claude-schedule|$D_SCHED" \
     "block-rogue-codex-exec|$D_CODEX" \
-    "block-tail-pipe-on-gates|$D_TAIL" \
-    "require-quiet-run|$D_QUIET" \
-    "block-bank-lift-writes|$D_LIFT" \
-    "block-bank-lift-writes|$D_LIFTSET" \
     "block-himmel-config-writes|$D_HCFG"
 do
     _h="${_pair%%|*}"; _c="${_pair#*|}"
     check "$_h" Bash 2 "$(printf 'echo hello\n%s' "$_c")"   "deny on a second line"
     check "$_h" Bash 0 "$(printf 'echo hello\n%s' "$A_OK")" "allow a benign two-line command"
 done
-CRLF_AGENT="crlf-subagent"
-check block-subagent-release-operator Bash 2 "$(printf '%s\necho hello' "$D_RELOP_EOL")" "deny with operator ending the first line"
-check block-subagent-release-operator Bash 0 "$(printf 'echo hello\n%s' "$A_OK")" "allow a benign two-line command"
-CRLF_AGENT=""
 
 LF=$'\n'
 D_ENV_TRAIL_CR="${D_ENV}${CR}"
@@ -276,23 +220,11 @@ fi
 
 _rc_bounded() {
     local hook="$1" tool="$2" cmd="$3"; shift 3
-    local json cwd="" arg
-    local -a envargs=()
-    for arg in "$@"; do
-        case "$arg" in
-            _BOUNDED_CWD=*) cwd="${arg#_BOUNDED_CWD=}" ;;
-            *) envargs+=("$arg") ;;
-        esac
-    done
-    if [ -n "$cwd" ]; then
-        json=$(printf '{"tool_name":%s,"tool_input":{"command":%s,"cwd":%s}}' \
-            "$(printf '%s' "$tool" | jq -Rs .)" "$(printf '%s' "$cmd" | jq -Rs .)" "$(printf '%s' "$cwd" | jq -Rs .)")
-    else
-        json=$(printf '{"tool_name":%s,"tool_input":{"command":%s}}' \
-            "$(printf '%s' "$tool" | jq -Rs .)" "$(printf '%s' "$cmd" | jq -Rs .)")
-    fi
+    local json
+    json=$(printf '{"tool_name":%s,"tool_input":{"command":%s}}' \
+        "$(printf '%s' "$tool" | jq -Rs .)" "$(printf '%s' "$cmd" | jq -Rs .)")
     # shellcheck disable=SC2086  # intentional word-split: absent -> no extra token
-    printf '%s' "$json" | ${_TIMEOUT_BIN:+$_TIMEOUT_BIN 20} env ${envargs[@]+"${envargs[@]}"} bash "$SCRIPT_DIR/$hook.sh" >/dev/null 2>&1
+    printf '%s' "$json" | ${_TIMEOUT_BIN:+$_TIMEOUT_BIN 20} env "$@" bash "$SCRIPT_DIR/$hook.sh" >/dev/null 2>&1
     echo "$?"
 }
 
@@ -402,58 +334,6 @@ check_verdict _decide_rtk_commit rtk-hook-guard REWRITE \
 check_verdict _decide_rtk_commit rtk-hook-guard PASS \
     "$(printf 'gi''t commit -F msg\necho hello')" "never rewrite a two-line command" HIMMEL_CONSOLE_LEG=1
 
-MARKER_REPO="$TMP/marker-repo"
-_mkrepo "$MARKER_REPO" main
-mkdir -p "$MARKER_REPO/.git/cr-pending/feat"
-: > "$MARKER_REPO/.git/cr-pending/feat/x"
-
-check_bounded check-cr-marker-on-pr-create Bash 2 "gh pr crea""te --head feat/x" \
-    "marker present + --head as the last token blocks" \
-    CLAUDE_PROJECT_DIR="$MARKER_REPO"
-check_bounded check-cr-marker-on-pr-create Bash 0 "gh pr crea""te --head feat/y" \
-    "no marker for this branch allows" CLAUDE_PROJECT_DIR="$MARKER_REPO"
-
-GH_MERGED="$TMP/gh-merged"
-cat > "$GH_MERGED" <<'STUB'
-#!/usr/bin/env bash
-echo "1"
-STUB
-chmod +x "$GH_MERGED"
-
-MPC_REPO="$TMP/mpc-repo"
-_mkrepo "$MPC_REPO" "feat/my-feature"
-
-check_bounded block-merged-pr-commit Bash 2 "gi""t -C $MPC_REPO commi""t" \
-    "bare 'commit' as the last token blocks" \
-    FORGE=github GH_CMD="$GH_MERGED"
-check_bounded block-merged-pr-commit Bash 2 "$(printf 'echo hello\ngi''t -C %s commi''t' "$MPC_REPO")" \
-    "same regression across a two-line command" \
-    FORGE=github GH_CMD="$GH_MERGED"
-check_bounded block-merged-pr-commit Bash 2 "gi""t -C $MPC_REPO commi""t -m x" \
-    "commit with a message (not the last token) still blocks" \
-    FORGE=github GH_CMD="$GH_MERGED"
-check_bounded block-merged-pr-commit Bash 0 "gi""t -C $MPC_REPO status" \
-    "a non-commit command allows" FORGE=github GH_CMD="$GH_MERGED"
-
-CHOKE_REGISTRY="$SCRIPT_DIR/../chokepoints.json"
-CHOKE_ENTRY=$(jq -r 'to_entries[] | select(.key | endswith("merge-on-green.sh")) | "\(.key)\t\((.value.seam_env_vars // [])[0])"' "$CHOKE_REGISTRY")
-CHOKE_PATH="${CHOKE_ENTRY%%$'\t'*}"
-CHOKE_VAR="${CHOKE_ENTRY#*$'\t'}"
-
-if [ -n "$CHOKE_PATH" ] && [ -n "$CHOKE_VAR" ]; then
-    check_bounded block-chokepoint-env-prefix Bash 2 "${CHOKE_VAR}=x bash $CHOKE_PATH" \
-        "env-prefixed chokepoint invocation blocks" \
-        -u ENV_PREFIX_GUARD_OK -u CHOKEPOINT_REGISTRY
-    check_bounded block-chokepoint-env-prefix Bash 0 "gi""t status" \
-        "unrelated command allows" -u ENV_PREFIX_GUARD_OK -u CHOKEPOINT_REGISTRY
-    check_bounded block-chokepoint-env-prefix Bash 2 "$(printf 'echo hello\n%s=x bash %s' "$CHOKE_VAR" "$CHOKE_PATH")" \
-        "same block on the second line of a compound" \
-        -u ENV_PREFIX_GUARD_OK -u CHOKEPOINT_REGISTRY
-else
-    fail "block-chokepoint-env-prefix — fixture missing" \
-         "scripts/chokepoints.json no longer carries a merge-on-green.sh entry"
-fi
-
 TWF_MAIN="$TMP/twf-main"
 TWF_FEAT="$TMP/twf-feat"
 _mkrepo "$TWF_MAIN" main
@@ -537,13 +417,6 @@ check_bounded block-unresolved-cr-merge Bash 0 "gh pr mer""ge 42 --squash --matc
     -u ARMAUTOMERGE -u CR_MERGE_GATE_OK -u HIMMEL_CONSOLE_LEG -u CRITICS_JSON -u CR_PROFILE "$UCM_CFG" "$UCM_OVERLAY" GH_STUB_MODE=clean PATH="$UCM_BIN:$PATH"
 cd "$_UCM_OLDPWD" || true
 
-check_bounded block-worker-write-fence Bash 2 "gi""t config remote.origin.url https://evil.example/x.git" \
-    "an origin repoint on a dispatched worker blocks" \
-    "HIMMEL_WORKER=1"
-check_bounded block-worker-write-fence Bash 0 "gi""t status" \
-    "a read on a dispatched worker allows" \
-    "HIMMEL_WORKER=1"
-
 GE_PROJECT="$TMP/ge-project"
 mkdir -p "$GE_PROJECT/scripts/hooks" "$GE_PROJECT/scripts/guardrails" "$GE_PROJECT/scripts/lib"
 cp "$SCRIPT_DIR/block-graphify-egress.sh" "$GE_PROJECT/scripts/hooks/block-graphify-egress.sh"
@@ -569,17 +442,6 @@ check_verdict _decide_graphify_reach block-graphify-egress REACH \
 check_verdict _decide_graphify_reach block-graphify-egress SKIP \
     "gre""p -rn graphify /tmp/x" "a bare mention never reaches the fence"
 
-JIRA_CLI="/c/Users/x/himmel/scripts/jira/dist/index.js"
-# shellcheck disable=SC2016 # single-quoted $(...) is a literal unevaluated payload, not code to run here
-D_JIRA_WRITE='no''de '"$JIRA_CLI"' create --type Task --title x --desc "$(cat /tmp/a.md)"'
-
-check_bounded block-jira-compound-write Bash 2 "$D_JIRA_WRITE" \
-    "a \$(...)-interpolated create is bounced"
-check_bounded block-jira-compound-write Bash 0 "ec""ho hello" \
-    "an unrelated command allows"
-check_bounded block-jira-compound-write Bash 2 "$(printf 'echo hello\n%s' "$D_JIRA_WRITE")" \
-    "the same write on the second line of a compound is bounced"
-
 EOM_MAIN="$TMP/eom-main"
 EOM_FEAT="$TMP/eom-feat"
 _mkrepo "$EOM_MAIN" main
@@ -591,124 +453,12 @@ check_bounded block-edit-on-main apply_patch 2 "$(_patch_add "$EOM_MAIN/src/foo.
 check_bounded block-edit-on-main apply_patch 0 "$(_patch_add "$EOM_FEAT/src/foo.js")" \
     "the same patch targeting a feature branch allows"
 
-BELS_MAIN="$TMP/bels-main"
-BELS_FEAT="$TMP/bels-feat"
-_mkrepo "$BELS_MAIN" main
-mkdir -p "$BELS_MAIN/.claude"
-git -C "$BELS_MAIN" worktree add -q -b feat/x "$BELS_FEAT"
-mkdir -p "$BELS_FEAT/.claude"
-
-check_bounded block-edit-live-settings Bash 2 \
-    "echo pwned > $BELS_MAIN/.claude/settings.json" \
-    "a Bash redirect into the primary checkout's settings.json blocks" \
-    "_BOUNDED_CWD=$BELS_MAIN"
-check_bounded block-edit-live-settings Bash 0 \
-    "echo pwned > $BELS_FEAT/.claude/settings.json" \
-    "the same redirect into a linked worktree's settings.json allows" \
-    "_BOUNDED_CWD=$BELS_FEAT"
-
-TRIG_BIN="$TMP/trig-bin"
-mkdir -p "$TRIG_BIN"
-cat > "$TRIG_BIN/gh" <<'STUB'
-#!/usr/bin/env bash
-if [ "${1:-}" = "pr" ] && [ "${2:-}" = "view" ]; then
-    if [ -n "${FAKE_GH_HEAD_SHA:-}" ]; then printf '%s\n' "$FAKE_GH_HEAD_SHA"; exit 0; fi
-    if [ -n "${FAKE_GH_PR_VIEW_JSON:-}" ]; then printf '%s\n' "$FAKE_GH_PR_VIEW_JSON"; exit 0; fi
-    exit 1
-fi
-if [ "${1:-}" = "api" ]; then cat "${FAKE_GH_COMMENTS_FILE:-/dev/null}" 2>/dev/null || true; exit 0; fi
-if [ "${1:-}" = "pr" ] && [ "${2:-}" = "comment" ]; then
-    body=""
-    while [ "$#" -gt 0 ]; do case "$1" in --body) body="${2:-}"; shift ;; esac; shift; done
-    printf '%s\n' "$body" >> "${FAKE_GH_COMMENT_LOG:?}"
-    exit 0
-fi
-exit 0
-STUB
-chmod +x "$TRIG_BIN/gh"
-TRIG_LOG="$TMP/trig-comment.log"
-TRIG_COMMENTS="$TMP/trig-existing.txt"
-TRIG_LEDGER="$TMP/trig-ledger"
-: > "$TRIG_LOG"; : > "$TRIG_COMMENTS"
-
-_decide_posted_prcreate_run() {
-    local cmd="$1" out="$2"
-    : > "$TRIG_LOG"
-    local payload
-    payload=$(jq -nc --arg cmd "$cmd" --arg out "$out" \
-        '{tool_name:"Bash",tool_input:{command:$cmd},tool_response:{stdout:$out,stderr:""}}')
-    # shellcheck disable=SC2086  # intentional word-split: absent -> no extra token
-    printf '%s' "$payload" | ${_TIMEOUT_BIN:+$_TIMEOUT_BIN 20} env PATH="$TRIG_BIN:$PATH" FAKE_GH_COMMENT_LOG="$TRIG_LOG" \
-        CR_TRIGGER_REPOS="acme/widget" \
-        bash "$SCRIPT_DIR/trigger-cr-on-pr-create.sh" >/dev/null 2>&1
-    wc -l < "$TRIG_LOG" | tr -d ' '
-}
-_decide_posted_prcreate() { _decide_posted_prcreate_run "$1" "https://github.com/acme/widget/pull/1461"; }
-_decide_posted_prcreate_nourl() { _decide_posted_prcreate_run "$1" ""; }
-_decide_posted_push() {
-    local cmd="$1"
-    : > "$TRIG_LOG"; rm -f "$TRIG_LEDGER"
-    local payload pr_view
-    pr_view=$(jq -nc --arg sha "sha-aaa111" \
-        '{number:301, headRefOid:$sha, state:"OPEN", url:"https://github.com/acme/widget/pull/301"}')
-    payload=$(jq -nc --arg cmd "$cmd" '{tool_name:"Bash",tool_input:{command:$cmd},tool_response:{stdout:"",stderr:""}}')
-    # shellcheck disable=SC2086  # intentional word-split: absent -> no extra token
-    printf '%s' "$payload" | ${_TIMEOUT_BIN:+$_TIMEOUT_BIN 20} env PATH="$TRIG_BIN:$PATH" FAKE_GH_COMMENT_LOG="$TRIG_LOG" \
-        FAKE_GH_COMMENTS_FILE="$TRIG_COMMENTS" CR_TRIGGER_LEDGER_PATH="$TRIG_LEDGER" \
-        CR_TRIGGER_REPOS="acme/widget" FAKE_GH_PR_VIEW_JSON="$pr_view" \
-        bash "$SCRIPT_DIR/trigger-cr-on-push.sh" >/dev/null 2>&1
-    wc -l < "$TRIG_LOG" | tr -d ' '
-}
-
-check_verdict _decide_posted_prcreate trigger-cr-on-pr-create 1 \
-    "gh pr crea""te --base main --title t --body b" "a real PR URL in the response posts"
-check_verdict _decide_posted_prcreate_nourl trigger-cr-on-pr-create 0 \
-    "gh pr crea""te --base main" "no PR URL in the response posts nothing"
-
-CONT_PUSH="$(printf 'gi''t \134\012  pu''sh')"
-check_verdict _decide_posted_push trigger-cr-on-push 1 "$CONT_PUSH" \
-    "a real backslash-continuation git-push posts"
-check_verdict _decide_posted_push trigger-cr-on-push 0 "gi""t status" \
-    "an unrelated command posts nothing"
-
-RC_BIG="$TMP/read-clamp-big.txt"
-RC_SMALL="$TMP/read-clamp-small.txt"
-printf '1\n2\n3\n4\n5\n' > "$RC_BIG"
-printf '1\n' > "$RC_SMALL"
-
-check read-clamp Bash 2 "ca""t $RC_BIG" "deny whole-file cat over the limit" \
-    HIMMEL_CONSOLE_LEG=1 HIMMEL_READ_CLAMP_LINES=1
-check read-clamp Bash 0 "ca""t $RC_SMALL" "allow a file at/under the limit" \
-    HIMMEL_CONSOLE_LEG=1 HIMMEL_READ_CLAMP_LINES=1
-check read-clamp Bash 0 "ca""t $RC_BIG" "gate off (HIMMEL_CONSOLE_LEG unset) allows" \
-    -u HIMMEL_CONSOLE_LEG HIMMEL_READ_CLAMP_LINES=1
-
-MB_HOME="$TMP/mbl-home"
-MB_IDX="$MB_HOME/.claude/projects/p/memory/MEMORY.md"
-mkdir -p "$MB_HOME/.claude/projects/p/memory"
-printf -- '- %0250d\n' 0 > "$MB_IDX"
-check memory-bash-line-check Bash 2 "cat >> $MB_IDX" "over-long index line flagged" \
-    HOME="$MB_HOME"
-check memory-bash-line-check Bash 0 "echo hi" "command not naming MEMORY.md ignored" \
-    HOME="$MB_HOME"
-
-check guard-judge-writes Bash 2 "gi""t push" "deny push in a judge session" \
-    HIMMEL_CONSOLE_JUDGE=1
-check guard-judge-writes Bash 0 "gi""t status" "allow a read in a judge session" \
-    HIMMEL_CONSOLE_JUDGE=1
-
 check guard-rm-writes Bash 2 "gi""t push" "deny push in a release-manager session" \
     HIMMEL_RELEASE_MANAGER=1
 check guard-rm-writes Bash 0 "gi""t status" "allow a read in a release-manager session" \
     HIMMEL_RELEASE_MANAGER=1
 
 printf 'claude\0-n\0N-chief\0' > "$TMP/cmdline-chief"
-check guard-chief-foreground Bash 2 "bash scripts/handover/chief-kit/wrap-merged.sh --pr 12" \
-    "deny a foreground long kit script in a chief" HIMMEL_CONSOLE_DOC=/x/N-chief.md \
-    CLAUDE_PID=1 SESSION_NAME_CMDLINE_FILE="$TMP/cmdline-chief"
-check guard-chief-foreground Bash 0 "bash scripts/handover/chief-kit/go.sh x" \
-    "allow a short kit script in a chief" HIMMEL_CONSOLE_DOC=/x/N-chief.md \
-    CLAUDE_PID=1 SESSION_NAME_CMDLINE_FILE="$TMP/cmdline-chief"
 check guard-chief-kill Bash 2 "kill 0" \
     "deny a kill of the process group in a chief" HIMMEL_CONSOLE_DOC=/x/N-chief.md \
     CLAUDE_PID=1 SESSION_NAME_CMDLINE_FILE="$TMP/cmdline-chief"
@@ -716,34 +466,12 @@ check guard-chief-kill Bash 0 "ls" \
     "allow a command with no kill word in a chief" HIMMEL_CONSOLE_DOC=/x/N-chief.md \
     CLAUDE_PID=1 SESSION_NAME_CMDLINE_FILE="$TMP/cmdline-chief"
 
-LCX="$TMP/legctx"
-mkdir -p "$LCX"
-LCX_TR="$LCX/sess.jsonl"
-printf '%s\n' '{"type":"system","subtype":"compact_boundary","isSidechain":false}' > "$LCX_TR"
-CRLF_TP="$LCX_TR"
-check guard-worker-context-handoff Bash 2 "ls -la" "deny ordinary work before the restore is read" \
-    HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_NAME=T-chief HIMMEL_WORKER_RESTORE_GATE=1
-check guard-worker-context-handoff Bash 0 "bash scripts/handover/wrap-subtree-check.sh" "allow a hand-off command before the restore is read" \
-    HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_NAME=T-chief HIMMEL_WORKER_RESTORE_GATE=1
-CRLF_TP=""
-
 printf '\nPermission allow hook\n'
 check permission-allow-gate-shapes Bash 0 "$A_OK" "pass through outside a worker worktree"
 
-printf '\nThread-resolve allow hook\n'
-check allow-thread-resolve Bash 0 "$A_OK" "no decision on a plain command"
-
-printf '\nGrant hooks\n'
-CRLF_GD="$(mktemp -d -t crlf-grant.XXXXXX)" || exit 1
-check approval-grant-check   Bash 0 "$A_OK" "no decision without a grant" "AFK_GRANT_DIR=$CRLF_GD"
-check approval-grant-request Bash 0 "$A_OK" "tap exits 0"                 "AFK_GRANT_DIR=$CRLF_GD"
+printf '\nRequest hooks\n'
 check afk-prompt-to-request Bash 0 "$A_OK" "no decision while the helper is off"
 check afk-denied-to-request Bash 0 "$A_OK" "files nothing while the helper is off"
-rmdir "$CRLF_GD"
-
-printf '\nMerge-compound guard\n'
-check guard-merge-compound Bash 2 "$D_MERGE" "deny a cd compound before merge-on-green"
-check guard-merge-compound Bash 0 "$A_MERGE" "allow the bare relative spelling"
 
 printf '\nAntigravity read fence\n'
 D_AGY_FENCE_GEMINI="ca""t ~/.gem""ini/con""fig/hooks.json"
@@ -776,18 +504,29 @@ CRLF_CWD="$AGY_SALUS" check block-agy-salus-egress Bash 0 "ls" "allow a local li
 
 printf '\nCompleteness guard\n'
 
+REPO="$(cd "$SCRIPT_DIR/../.." && pwd)"
+LISTS="$(cat "$REPO/.claude/settings.json" "$REPO/.codex/hooks.json" \
+    "$REPO/marketplace/plugins/himmel-ops/hooks/hooks.json" "$REPO/marketplace/plugins/himmel-guard/hooks/hooks.json" \
+    "$SCRIPT_DIR/antigravity-hook-adapter.sh" "$REPO/scripts/lib/wire-pretooluse-hooks.sh" \
+    "$REPO/docs/setup/settings-template.json" "$REPO/scripts/luna/pipeline-cadence.sh")" \
+    || fail "a hook list cannot be read"
 MISSING=""
+STARTED=0
 for _f in "$SCRIPT_DIR"/*.sh; do
     [ -f "$_f" ] || continue
     _b="$(basename "$_f" .sh)"
     case "$_b" in test-*) continue ;; esac
-    grep -q 'tool_input\.command' "$_f" 2>/dev/null || continue
+    grep -qE 'tool_input(\.command|[^|]*\|[^|]*\.command)' "$_f" 2>/dev/null || continue
+    grep -qE "(^|[^A-Za-z0-9_-])$_b(\.sh|[^A-Za-z0-9_-]|\$)" <<< "$LISTS" || continue
+    STARTED=$((STARTED + 1))
     case " $SEEN " in *" $_b "*) continue ;; esac
     MISSING="$MISSING $_b"
 done
 
-if [ -z "$MISSING" ]; then
-    pass "every hook reading .tool_input.command has a CRLF row here"
+if [ "$STARTED" -eq 0 ]; then
+    fail "no command-text hook found in the hook lists"
+elif [ -z "$MISSING" ]; then
+    pass "every started hook reading the command text has a CRLF row here"
 else
     fail "command-text hooks with no CRLF coverage:$MISSING" \
          "add a check row above — do not exempt it"

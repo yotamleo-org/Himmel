@@ -21,7 +21,21 @@ The **enrich** stage runs `fxtwitter-enrich.mjs` (X) and `ig-embed-enrich.mjs` (
 
 ### Extracting GitHub repositories from clip bodies
 
-`tools/harvest-clip-body-batch.py <vault> --extract-body-repos [--resolve-redirects] [--api-budget N] [--limit N] [--stamp-limit N] [--dry-run]` scans harvested clips across `Clippings/` (including `_done/` and `_evidence/`, excluding `_synthesis/`) for `github.com/<owner>/<repo>` links (with or without `https://`) in clip bodies, matches against existing vault notes by `source:` URL (all notes outside `Clippings/`, so a project that only has a clip of its own is still listed) and filename slug (tool notes only), optionally resolves canonical repo names, stars, and 404s via `gh api` (`--resolve-redirects`, bounded by `--api-budget`, default 20), and ranks missing candidates by distinct authors, mentions (including prior stamped clips), stars, and clip verdict/folder signal. Clips are stamped (`body_repos_extracted: true`, `body_repos: [...]`) under `_clip_lock` only when `--resolve-redirects` is active and `--dry-run` is off, up to `--stamp-limit` (default 50), and only for harvested clips with body links whose repos resolved or returned 404 and were not truncated by `--limit`. A clip stays unstamped, and its repositories come back on every run, while any repository it names is outside the 20 lookups or the 25 rows (in `--extract-body-repos`, `--limit 0` falls back to 25); raise both `--api-budget` and `--limit` to lift those caps. Before the first clip is stamped, the listed missing repositories are appended as one JSON line to `<vault>/.harvest-body-repos.jsonl`. A clip that already has a `body_repos` or `body_repos_extracted` key without being stamped `true` is left alone and reported; delete both keys to have a clip read again. A clip stamped while its harvest was partial is not read again after its text is filled in, unless both keys are deleted. Linked (symlinked) clips are skipped. A GitHub 404 is stamped as gone, though it can also mean the credentials lack access. This command outputs ranked JSON proposals only; batch ingest dispatch is separate work.
+`tools/harvest-clip-body-batch.py <vault> --extract-body-repos [--resolve-redirects] [--api-budget N] [--limit N] [--stamp-limit N] [--dry-run]` scans harvested clips across `Clippings/` (including `_done/` and `_evidence/`, excluding `_synthesis/`) for `github.com/<owner>/<repo>` links (with or without `https://`) in clip bodies, matches against existing vault notes by `source:` URL (all notes outside `Clippings/`, so a project that only has a clip of its own is still listed) and filename slug (tool notes only), optionally resolves canonical repo names, stars, and 404s via `gh api` (`--resolve-redirects`, bounded by `--api-budget`, default 20), and ranks missing candidates by distinct authors, mentions (including prior stamped clips), stars, and clip verdict/folder signal. Clips are stamped (`body_repos_extracted: true`, `body_repos: [...]`) under `_clip_lock` only when `--resolve-redirects` is active and `--dry-run` is off, up to `--stamp-limit` (default 50), and only for harvested clips with body links whose repos resolved or returned 404 and were not truncated by `--limit`. A clip stays unstamped, and its repositories come back on every run, while any repository it names is outside the 20 lookups or the 25 rows (in `--extract-body-repos`, `--limit 0` falls back to 25); raise both `--api-budget` and `--limit` to lift those caps. Before the first clip is stamped, the listed missing repositories are appended as one JSON line to `<vault>/.harvest-body-repos.jsonl`. A clip that already has a `body_repos` or `body_repos_extracted` key without being stamped `true` is left alone and reported; delete both keys to have a clip read again. A clip stamped while its harvest was partial is not read again after its text is filled in, unless both keys are deleted. Linked (symlinked) clips are skipped. A GitHub 404 is stamped as gone, though it can also mean the credentials lack access. Extraction saves ranked proposals for a separate ingest run.
+
+Run `/ingest-clip-repos <vault> [--api-budget N] [--dry-run]` to write a
+Tech note for one saved project per run with `luna-ingest`. It reads harvests in
+order, preserves their ranking, checks redirects and skips existing notes.
+The selector makes up to 20 GitHub lookups by default. Each ingest can make
+its own calls and follows up to one README reference. Use `--dry-run` to
+preview the selection without writing anything. Run the command again for the
+next project.
+
+Safety refusals are recorded in `<vault>/.harvest-body-repos.dismissed` so they
+leave room for later projects. To dismiss a project manually, run
+`python3 -IB tools/ingest-clip-repos.py "<vault>" --dismiss owner/repo` from the
+plugin directory. A GitHub 404 is reported each time it is encountered until
+access is restored or the project is dismissed.
 
 ### Cookie-backed media paths removed
 
@@ -62,12 +76,13 @@ non-empty process value still wins; a set-but-empty one does not. The
 duplicate-key and empty-placeholder rules are in
 [`docs/internals/environment-gotchas.md`](../../../docs/internals/environment-gotchas.md).
 
-Every result is classified as exactly `ok`, `auth-or-cookie-expired`,
-`blocked-or-rate-limited`, or `transport-fail`. Missing credentials or
-required CLIs become classified health failures rather
-than crashes. Current status and the preserved last-success epoch are written
+Every result is classified as `ok`, `auth-or-cookie-expired`,
+`blocked-or-rate-limited`, `transport-fail` or `cooldown`. A `cooldown` result
+means the Instagram probe was skipped without sending a request. The run can
+still succeed. Missing credentials and missing CLIs produce classified health
+failures. Current status and the preserved last-success epoch are written
 atomically to `~/.himmel/fetch-health.json` (override:
-`HIMMEL_FETCH_HEALTH_STATE`) and exported by the existing passive flow exporter
+`HIMMEL_FETCH_HEALTH_STATE`) and, except for `cooldown`, exported by the existing passive flow exporter
 at `http://127.0.0.1:9877/metrics` as `clip_fetch_source_status` and
 `clip_fetch_source_last_success_timestamp`.
 
@@ -273,7 +288,7 @@ node tools/feed-clip.mjs --vault <path> --cap 3
 - **Failures** — a feed that errors (HTTP status, timeout, not a feed, larger than 8 MiB, a malformed list line) is one `✗ feed-clip:` line; the other feeds are still processed and the exit code stays 0. Login-walled hosts (`x.com`, `instagram.com`, `reddit.com`, …) are refused, also when a redirect leads to one. So is any host that is, or resolves to, a loopback, private (RFC 1918, unique-local IPv6), link-local, unspecified or reserved address, an IP literal and the IPv4-mapped IPv6 forms included, on every hop: the feed fails with `refused: <host> …` and the run goes on. A name is resolved once per hop and the socket connects to the address that was checked, so a name that answers differently the second time is never reached. The suite's loopback fixture server gets in only through the test-only `--unsafe-allow-host <host:port>` option, which the feed list, the environment and the nightly runner's command line cannot set. Exit 2 is for an unusable vault or an unreadable or unwritable state file.
 - **Scheduling** — the nightly harvest runner that `scripts/luna/pipeline-cadence.sh` generates runs it before the harvest, at most `--feed-cap` (default 2, set when arming) new clips per feed (see the nightly paragraph below); outside that runner it runs only when invoked by hand.
 
-`tests/test-feed-clip.sh` covers it against synthetic fixture feeds served from local files and a loopback server (never a real feed): one clip per entry and none on the second run, the Telegram clip shape, failing feeds, the cap (3, 3, 3, 1, 0 for ten entries), the seen state, `--dry-run`, a crafted feed that must not stall the parser, a redirect loop, the body-size caps, and non-printable characters in a title. Each guard on untrusted input has a row that goes red when the guard is deleted.
+`tests/test-feed-clip.sh` covers it against synthetic fixtures (local files and a loopback server, never a real feed). Each guard on untrusted input has a row that goes red when the guard is deleted.
 
 ### One-time backfill: `/migrate-clip-lifecycle`
 
@@ -382,11 +397,6 @@ node tools/synthesis-candidates.mjs [vault] [--today YYYY-MM-DD] [--since YYYY-M
   line per failing one, `⊘ … excluded from synthesis (input)` per unreadable clip, and a
   `counts` line per kind. `json` adds each candidate's `evidence` list. Same vault and
   same `--today`: byte-identical output. The vault is never written.
-- **Ranks interleave the kinds** (best concept, best author, best tag, best folder, then the
-  second of each…), so the runbook's per-run page cap cannot be spent on one lens.
-- **The four lenses are independent**, as in the runbook: a subject may pass as a concept and as
-  a tag, because a concept synthesis and a tag index proposal are different pages. Each lens
-  applies its own dedup (a concept page, a person note, a `60-Maps/` MOC, a synthesis page).
 - **Skip reasons.** `confidence-floor`: `single-source-domain`, `single-author-on-platform`,
   `too-few-sources` (a concept needs 3 distinct sources, a tag or folder 2), `single-24h-window`,
   `undated-evidence` (fewer than 2 evidence clips carry a parseable date). `dedup`:
@@ -419,12 +429,11 @@ node tools/synthesis-candidates.mjs [vault] [--today YYYY-MM-DD] [--since YYYY-M
 ### Clip funnel (outcomes, read-only)
 
 `tools/clip-funnel.mjs --vault <v> [--as-of YYYY-MM-DD] [--days N]` prints one
-JSON document answering "is the pipeline doing its job": of the clips taken in,
-how many a synthesis page cites, how many subject pages were created or
-extended, how many daily actions are open and applied, how many clips wait on
-media. The morning report (`scripts/handover/generate-morning-briefing.sh`)
-renders it as its `Clip funnel` block. It writes nothing to the vault, reads
-each file once and prints the same bytes on two runs.
+JSON document answering "is the pipeline doing its job". The morning report
+renders it as its `Clip funnel` block. It writes nothing to the vault and prints
+the same bytes on two runs. The window, the per-stage counts and the
+`stalled` rule are stated in the tool's header comment; the list below gives each
+stage's rules.
 
 - **intake:** the flat `Clippings/_evidence/` pool (a subfolder is not evidence).
   A clip stamped `archived: true` is counted in `intake.archived` (the report's
@@ -432,8 +441,11 @@ each file once and prints the same bytes on two runs.
   movement, so the share of clips cited is of the clips still in view.
 - **cited:** a clip is cited when a page in `Clippings/_synthesis/` links it by
   name; the folder in the link and a `.md` suffix do not matter, so a link to
-  the clip's old `_done/` folder still counts. Accepted proposals under
-  `_synthesis/_done/` are not scanned.
+  the clip's old `_done/` folder still counts. A synthesis page counts toward
+  `cited.moved_in_window` and `cited.last` only when it cites at least one live
+  clip; `cited.synthesis_pages` still counts every page in
+  `Clippings/_synthesis/`. Accepted proposals under `_synthesis/_done/` are not
+  scanned.
 - **subjects:** `.synthesize-stubs.ledger.jsonl`, `stub-create` rows = created,
   `densify` rows = extended, counted per distinct page.
 - **actions:** open = the `## Daily report` items in `50-Journal/Daily/` that
@@ -444,11 +456,6 @@ each file once and prints the same bytes on two runs.
   an edit that never landed, so either still reads as applied.
 - **media:** clips with `ig_media_pending: true` or `x_media_pending: true` in
   `Clippings/` (the inbox) or `_evidence/`.
-
-Each stage reports `moved_in_window` (events dated inside the window, default
-the 7 days ending on `--as-of`) and `last` (its newest event). `stalled` names
-the stages with no movement in the window: `intake`, `cited` and `subjects`
-always, `actions` only while some are open, `media` only while some clips wait.
 
 ### Applying the daily actions: `tools/apply-clip-actions.mjs`
 
@@ -541,7 +548,7 @@ The clip-ingest brief (tracked in the operator's private handover repo) document
 This plugin lives in himmel as **independent triage LOGIC**, not embedded in a fork of any upstream skill. Why:
 
 - **LOGIC stays in himmel.** The `/triage-clips` and `/synthesize-clips` runbooks are pure-markdown agent instructions with no dependency on any specific upstream skill. They run against any vault that has a `Clippings/` folder and (optionally) a `_CLAUDE.md` Folder Map.
-- **Companion plugins are not absorbed.** `obsidian` (kepano) and `obsidian-second-brain` (eugeniughelbur) are NOT declared in himmel's marketplace — they install from their own sources (a bare-SHA himmel pin is not installable and kepano publishes no tags). We read their OUTPUTS (skill invocations, frontmatter conventions) — we don't fork their SOURCE.
+- **Companion plugins.** Triage uses the skills and frontmatter conventions of `obsidian` and `obsidian-second-brain`. Both install from their own sources.
 
 Trade-off accepted: a few Luna-flavored fallbacks in the command bodies (folder names like `30-Resources/Concepts/`, `20-Areas/`, `50-Journal/Daily/`). All such paths fall back to `<vault>/_CLAUDE.md` Folder Map for non-Luna vaults. Easy to delete the Luna-specific paragraphs if upstreaming a subset to `eugeniughelbur/obsidian-second-brain` later.
 
@@ -553,11 +560,7 @@ This plugin ships as part of himmel's marketplace. With the himmel marketplace r
 /plugin install obsidian-triage
 ```
 
-Companion plugins — read the **Install method** column carefully (different sources have different install paths):
-
-| Plugin | Repo (pinned) | Install method | Why |
-|--------|--------------|----------------|-----|
-| `obsidian` (kepano) | [kepano/obsidian-skills](https://github.com/kepano/obsidian-skills) — NOT in himmel marketplace | `/plugin install obsidian@obsidian-skills` (kepano's own marketplace) | Provides `obsidian-markdown` skill that `/triage-clips` can use for OFM syntax. **Recommended, not required** — conservative-subset fallback is documented in the command body. *(Not himmel-pinned: a bare-SHA pin isn't installable and kepano publishes no tags.)* |
+For optional Obsidian Markdown support, run `/plugin install obsidian@obsidian-skills` from [the upstream marketplace](https://github.com/kepano/obsidian-skills). Without `obsidian-markdown`, `/triage-clips` uses the conservative syntax subset documented in the command.
 
 ## Usage
 
@@ -654,7 +657,7 @@ Run: `bash marketplace/plugins/obsidian-triage/tests/test-triage-invariants.sh`
 
 `tests/test-apply-clip-actions.sh` is the fixture-vault acceptance test for `tools/apply-clip-actions.mjs`: a dry run leaves the tree byte-identical, `--limit` bounds both dry-run and apply, a second run never repeats an action, fold lands inside `## Evidence` (CRLF kept, a seeded link not repeated), archive stamps only the two keys, evaluate and ticket actions are never touched, the daily timeline stops listing applied actions while keeping the rest, revert restores the vault byte for byte (twice over, also when several folds hit one map) and refuses a page edited since (exit 3), a held run lock stops `--apply` and `--revert` (exit 2), bad arguments are refused (exit 1), a ledger line naming a page outside the vault is refused on its own line while the rest is undone (exit 3), a malformed ledger line stops the revert before any write (exit 1), and a page that became a symbolic link or a link planted at the temporary file's name is refused with its target left byte for byte unchanged. Pure Node.
 
-`tests/test-telegram-digest.sh` + `tests/test-synthesize-telegram-digest.sh` + `tests/test-telegram-clip-inbox.sh` cover the promotion digest (one batched reply per chat — not per promotion — distinct-subject dedup, non-telegram/suppression exclusion, reply threading), its end-to-end emission from `synthesize-stubs --apply` (digest file written, stale-cleared on no-op re-run, suppressed under `--no-telegram-digest`), and the telegram-clip inbox-state contract (no `processed:`/`lifecycle:` marker, `telegram_chat_id` provenance). Pure Node.
+`tests/test-telegram-digest.sh` + `tests/test-synthesize-telegram-digest.sh` cover the promotion digest (one batched reply per chat — not per promotion — distinct-subject dedup, non-telegram/suppression exclusion, reply threading) and its end-to-end emission from `synthesize-stubs --apply` (digest file written, stale-cleared on no-op re-run, suppressed under `--no-telegram-digest`). Pure Node.
 
 `tests/test-grow-feed-log.sh` covers the feed-log entry point against a temp fixture vault (never the real vault): feed-row placement inside the `## Log` table (right after the last existing row, `## Products` untouched), idempotent re-run by `--msg-id` (byte-identical no-op), pipe/newline cell sanitization, `--dry-run` no-write, product-mode section insertion before `## Notes` plus its own product-name idempotency gate, vault/target-file/`## Log`-table validation exit codes, and the `updated:` frontmatter bump on a real write only. Pure Node.
 
@@ -724,9 +727,6 @@ content to send there.
 
 ## Cross-refs
 
-- Sibling task (install pipeline: the Web Clipper extension and templates): done
-- This plugin's clip-ingest work: shipped; the heuristics still awaiting calibration on real clips are listed under Known issues
-- Handover: tracked in the operator's private handover repo
 - Templates landed in luna: `_Templates/Web-Clipper/` + `_Templates/Web-Clipper/import/`
 - Reference page: luna `30-Resources/Tech/Obsidian Web Clipper Templates.md`
 - Source article (the *why*): Kanika (@KanikaBK) — "fill in Related Notes before closing the clip"

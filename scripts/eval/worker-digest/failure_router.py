@@ -734,7 +734,7 @@ def decide(a, table, cls, t, workers, counted, c, state, state_ok, today, jbin, 
 OK_LINE = re.compile(r"\[(PASS|FAIL|FLAKE)\] (\S+)")
 JS_LINE = re.compile(r"(?:\u2713|\u276f|\u00d7|##\[group\]) *(\S+\.(?:ts|mjs|js))(?=[ :]|$)")
 ANSI = re.compile(r"(?:\x1b|\^\[)\[[0-9;]*m")
-RUN_WORKFLOWS = ("ci.yml", "timing-daily.yml")
+RUN_WORKFLOWS = ("ci.yml", "pr.yml", "timing-daily.yml")
 MAX_GAP = timedelta(days=7)
 
 

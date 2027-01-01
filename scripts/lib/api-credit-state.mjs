@@ -25,7 +25,7 @@ const KILL_GRACE = 5;
 const LOCK_RECLAIM_AGE = 60;
 const SOURCES = ['operator-console-snapshot', 'automatic-snapshot'];
 const LOCK_WAIT_MS = 5000;
-function lockReclaimAge(env) {
+export function lockReclaimAge(env) {
   const raw = env?.HIMMEL_API_LOCK_RECLAIM_S;
   return /^[1-9][0-9]{0,5}$/.test(raw ?? '') ? Number(raw) : LOCK_RECLAIM_AGE;
 }
@@ -35,8 +35,12 @@ function lockWaitMs(env) {
     ? Number(raw) : LOCK_WAIT_MS;
 }
 function takeLock(lock, env, waitMs = lockWaitMs(env), reason = 'ledger-locked-or-unwritable', what = 'ledger') {
-  const onReclaim = (f) => console.error(`api credit-state: reclaimed a stale empty ${what} lock ${lock} (age ${f.age}s, holder ${f.pid ?? 'unrecorded'} not running)`);
-  try { acquireDirLock(lock, { waitMs, crashAfterS: lockReclaimAge(env), onReclaim }); } catch (e) {
+  const onReclaim = (f) => {
+    const holder = f.reused ? 'ended, a newer process has its number' : 'not running';
+    console.error(`api credit-state: reclaimed a stale empty ${what} lock ${lock} (age ${f.age}s, holder ${f.pid ?? 'unrecorded'} ${holder})`);
+  };
+  try { acquireDirLock(lock, { waitMs, crashAfterS: lockReclaimAge(env), onReclaim, spareForeignFile: true }); } catch (e) {
+    if (e.code === 'DIRLOCK_FOREIGN_FILE') refuse('lock-path-in-use', 'BANK-UNKNOWN', e.message);
     if (e.code !== 'DIRLOCK') throw e;
     const f = e.facts;
     refuse(reason, 'BANK-UNKNOWN', f.age === null ? `${lock} could not be created`
@@ -864,6 +868,21 @@ export function creditExpiry(env = process.env, now = Math.floor(Date.now() / 10
     return { verdict: e.verdict || 'BANK-UNKNOWN', reason: e.verdict ? e.message : 'state-io-failure', accounts: [] };
   }
 }
+const WARN_DAYS = 14;
+export function creditDue(summary) {
+  return summary.accounts.filter((r) => r.state === 'ok' && r.alert && r.days_left <= WARN_DAYS)
+    .sort((a, b) => a.expires_on.localeCompare(b.expires_on));
+}
+export function creditLine(summary) {
+  const unread = summary.verdict !== 'PROCEED' || summary.accounts.some((r) => r.state === 'invalid-reading' || r.state === 'no-reading');
+  const days = (n) => `${n} ${n === 1 ? 'day' : 'days'}`;
+  const sum = (usd) => (Number(usd) < 1 ? 'under $1' : `about $${Math.round(Number(usd))}`);
+  const due = creditDue(summary).map((r) => `account ${r.account} loses ${sum(r.projected_unused_usd)} on ${
+    new Date(`${r.expires_on}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' })
+  } (in ${days(r.days_left)}${r.reading_age_days === undefined ? '' : `, by a reading ${days(Math.max(1, r.reading_age_days))} old`})`);
+  if (due.length) return `API credit will lapse unused: ${due.join('; ')}.${unread ? ' Some credit could not be read.' : ''}`;
+  return unread ? 'API credit could not be read, so it is not known whether any is about to lapse.' : null;
+}
 export function expiryLines(summary) {
   if (summary.verdict !== 'PROCEED') return [`api-credit: unknown (${summary.reason})`];
   const cents = (v) => v.replace(/(\.\d\d)\d*$/, '$1');
@@ -992,7 +1011,9 @@ function main() {
   if (command === 'accounts') { console.log(JSON.stringify(accountTags(process.env))); return; }
   if (command === 'expiry') {
     const summary = creditExpiry(process.env);
-    if (args[0] === '--text') { for (const line of expiryLines(summary)) console.log(line); } else console.log(JSON.stringify(summary));
+    if (args[0] === '--text') for (const line of expiryLines(summary)) console.log(line);
+    else if (args[0] === '--due') for (const day of new Set(creditDue(summary).map((r) => r.expires_on))) console.log(day);
+    else console.log(JSON.stringify(summary));
     return;
   }
   const options = {};

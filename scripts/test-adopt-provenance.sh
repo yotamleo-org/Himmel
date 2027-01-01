@@ -1,13 +1,5 @@
 #!/usr/bin/env bash
 # test-adopt-provenance.sh — the settings merge and the provenance ledger scenarios.
-# The adopt.sh smoke tests live in several suites so
-# each stays well under the runner's per-suite time cap. Same fixture
-# (scripts/lib/adopt-test-fixture.sh): stubs `claude` on PATH, throwaway temp
-# dirs, a fake HOME.
-#
-# Covers the settings.json hook-block merge and the provenance ledger rows that
-# adopt.sh records, split from scripts/test-adopt-features.sh.
-
 # shellcheck disable=SC2154 # the fixture, sourced below, assigns work/adopt/pchome and the rest
 set -euo pipefail
 
@@ -130,7 +122,7 @@ echo "ok: a failed snapshot leaves the user's file untouched, lists it, exits no
 
 p6cp="$work/p6-cp-bin"; mkdir -p "$p6cp"
 # shellcheck disable=SC2016 # the stub's $# and $@ must stay literal
-printf '#!/bin/sh\nfor a; do last="$a"; done\ncase "$last" in */p6-proj/scripts/worktree.sh) [ "$#" -eq 2 ] && { : > "$last"; exit 1; };; esac\nPATH="${PATH#*:}" cp "$@"\n' > "$p6cp/cp"
+printf '#!/bin/sh\nfor a; do last="$a"; done\ncase "$1:$last" in */scripts/worktree.sh:./.adopt-new.*) : > "$last"; exit 1;; esac\nPATH="${PATH#*:}" exec cp "$@"\n' > "$p6cp/cp"
 chmod +x "$p6cp/cp"
 set +e
 out=$(PATH="$p6cp:$PATH" HOME="$p6home" HIMMEL_PROVENANCE_DIR="$p6led" bash "$adopt" --profile core --scope project --target "$p6proj" 2>&1); rc=$?
@@ -157,6 +149,66 @@ grepq "$out" 'would replace scripts/worktree.sh (backed up to ' \
   || fail "--dry-run must say 'would replace X (backed up to ...)': $out"
 [ "$(prov_sha "$p6proj/scripts/worktree.sh")" = "$p6sha" ] || fail "--dry-run changed the file"
 echo "ok: --dry-run reports would-replace"
+
+p7home="$work/p7-home"; mkdir -p "$p7home"
+p7led="$work/p7-ledger"
+p7proj="$work/p7-proj"; mkdir -p "$p7proj/scripts/hooks"
+printf 'outside-owned\n' > "$work/p7-victim"
+ln -s "$work/p7-victim" "$p7proj/scripts/worktree.sh"
+ln -s "$work/p7-dangling" "$p7proj/scripts/hooks/block-edit-on-main.sh"
+set +e
+out=$(HOME="$p7home" HIMMEL_PROVENANCE_DIR="$p7led" bash "$adopt" --profile core --scope project --target "$p7proj" 2>&1); rc=$?
+set -e
+[ "$(cat "$work/p7-victim")" = "outside-owned" ] || fail "S7: a symlink at a copy destination was written through to its target: $out"
+[ ! -e "$work/p7-dangling" ] || fail "S7: a dangling symlink at a copy destination was written through and created its target: $out"
+[ -L "$p7proj/scripts/worktree.sh" ] && [ -L "$p7proj/scripts/hooks/block-edit-on-main.sh" ] || fail "S7: the destination symlinks were replaced: $out"
+[ "$rc" -ne 0 ] || fail "S7: adopt exited 0 although it refused copy destinations: $out"
+grepq "$out" 'not replaced.*scripts/worktree.sh.*symlink' || fail "S7: the refused symlink destination is not listed: $out"
+grepq "$out" 'not replaced.*scripts/hooks/block-edit-on-main.sh.*symlink' || fail "S7: the refused dangling symlink destination is not listed: $out"
+[ -f "$p7proj/scripts/hooks/block-read-secrets.sh" ] || fail "S7: the other portable files were not copied"
+echo "ok: S7 a symlink at a copy destination is refused, listed and never written through"
+
+p8home="$work/p8-home"; mkdir -p "$p8home"
+p8led="$work/p8-ledger"
+p8out="$work/p8-outside"; mkdir -p "$p8out"
+p8proj="$work/p8-proj"; mkdir -p "$p8proj/scripts" "$p8proj/inside-lanes"
+ln -s "$p8out" "$p8proj/scripts/guardrails"
+ln -s ../inside-lanes "$p8proj/scripts/harnesses"
+set +e
+out=$(HOME="$p8home" HIMMEL_PROVENANCE_DIR="$p8led" bash "$adopt" --profile core --scope project --target "$p8proj" 2>&1); rc=$?
+set -e
+[ -z "$(ls -A "$p8out")" ] || fail "S8: files were copied through a folder link to $p8out: $(ls -A "$p8out")"
+[ -L "$p8proj/scripts/guardrails" ] || fail "S8: the folder link was replaced: $out"
+[ "$rc" -ne 0 ] || fail "S8: adopt exited 0 although it refused copy destinations: $out"
+grepq "$out" 'not replaced scripts/guardrails/lib.sh .*outside the target' || fail "S8: a file whose folder leads outside is not listed: $out"
+[ "$(jq -sr '[.[]|select(.kind=="file" and (.path|contains("/guardrails/")))]|length' "$p8led/provenance.jsonl")" = "0" ] \
+  || fail "S8: a refused copy was recorded"
+[ -f "$p8proj/inside-lanes/registry.jq" ] || fail "S8: a folder link that stays inside the target must still be copied through: $out"
+[ -f "$p8proj/scripts/hooks/block-read-secrets.sh" ] || fail "S8: the other portable files were not copied"
+echo "ok: S8 a copy whose folder leads outside the target is refused and listed; a link that stays inside still works"
+
+p11="$work/proj-outside-claude"; p11out="$work/p11-outside"; mkdir -p "$p11" "$p11out"
+git -C "$p11" init -q
+printf '{}\n' > "$p11out/settings.json"
+ln -s "$p11out" "$p11/.claude"
+if out=$(bash "$repo_root/scripts/adopt.sh" --profile core --scope project --target "$p11" 2>&1); then fail "S11: adopt into a .claude that leads outside reported success: $out"; fi
+[ "$(cat "$p11out/settings.json")" = "{}" ] && [ "$(ls -A "$p11out")" = settings.json ] || fail "S11: adopt wrote through a .claude that leads outside: $out"
+grepq "$out" 'leads outside the target' || fail "S11: the refusal does not say why: $out"
+echo "ok: S11 a .claude folder that leads outside the target is refused before anything is written"
+
+p9out="$work/p9-outside"; mkdir -p "$p9out"
+p9proj="$work/p9-proj"; mkdir -p "$p9proj/scripts"
+p9bin="$work/p9-bin"; mkdir -p "$p9bin"
+# shellcheck disable=SC2016 # the stub's $1 and $@ must stay literal
+printf '#!/bin/sh\ncase "$1" in */scripts/worktree.sh) [ -L "%s/scripts" ] || { mv "%s/scripts" "%s/scripts.moved" && ln -s "%s" "%s/scripts"; };; esac\nPATH="${PATH#*:}" exec cp "$@"\n' \
+  "$p9proj" "$p9proj" "$p9proj" "$p9out" "$p9proj" > "$p9bin/cp"
+chmod +x "$p9bin/cp"
+set +e
+out=$(PATH="$p9bin:$PATH" HOME="$p6home" HIMMEL_PROVENANCE_DIR="$work/p9-ledger" bash "$adopt" --profile core --scope project --target "$p9proj" 2>&1); rc=$?
+set -e
+[ -L "$p9proj/scripts" ] || fail "S9: the swap did not happen: $out"
+[ -z "$(ls -A "$p9out")" ] || fail "S9: a copy followed a folder link that appeared after the check: $(ls -A "$p9out")"
+echo "ok: S9 a folder swapped for a link during the copy receives nothing"
 
 p4gate="$work/p4-gate"; mkdir -p "$p4gate/scripts/hooks"
 HOME="$p4home" git -C "$p4gate" init -q

@@ -77,7 +77,7 @@ function answerFor(list: Spec[], mode: Mode, version: string) {
   };
 }
 
-type Mode = "waves" | "dropped" | "pieces" | "work" | "populated" | "absent" | "multi" | "jira";
+type Mode = "top" | "waves" | "dropped" | "pieces" | "work" | "populated" | "absent" | "multi" | "jira";
 let served: Spec[] = [];
 async function serve(page: Page, mode: Mode) {
   served = mode === "absent" ? [] : mode === "jira" ? [...JIRA, AWAY] : mode === "multi" ? [...DB, { key: "PROJ-8", step: "review/open", prs: [[15]] }] : [...DB];
@@ -150,28 +150,24 @@ test("Breakdown lists the seeded tickets in UI names, with stage counts that mat
   expect(problems).toEqual([]);
 });
 
-if (!OWN) test("Dropped work shows every piece of the audit in one state, counts that add up, a search and filters", async ({ page }) => {
+if (!OWN) test("Dropped work pieces join the single ordered Now list with filters and search", async ({ page }) => {
   await open(page, "pieces");
-  const block = page.locator('[data-block="pieces"]'), rows = block.locator("li"), chip = (name: string) => block.getByRole("button", { name, exact: true });
-  await expect(block.locator("h2")).toHaveText("Dropped work 7");
-  const counts = ["Nobody on it · 3", "Being worked on · 1", "Has an owner and waits · 1", "Part on main · 1", "On main · 1"];
-  for (const name of ["All · 7", "Let go · 1", ...counts]) await expect(chip(name)).toBeVisible();
-  expect(counts.reduce((n, c) => n + Number(c.split("· ")[1]), 0)).toBe(7);
+  const block = page.locator('[data-block="now-list"]'), rows = block.locator("li[data-work]"), chip = (name: string) => block.getByRole("button", { name, exact: true });
+  await expect(block.locator("h2")).toHaveText("Work in order 7");
+  for (const name of ["All open · 7", "Runs · 3", "Waits · 2", "Has nobody · 2", "Parked / Let go · 1"]) await expect(chip(name)).toBeVisible();
   await expect(rows).toHaveCount(7);
-  await chip("Nobody on it · 3").click();
-  await expect(rows.locator("b")).toHaveText(["Show a year at once", "Print address labels", "Export to a phone"]);
-  await expect(rows.filter({ hasText: "Print address labels" })).toContainText("nobody on it");
-  await chip("Has an owner and waits · 1").click();
-  await expect(rows).toContainText("Waits for: the palette");
-  await chip("Let go · 1").click();
+  await chip("Has nobody · 2").click();
+  await expect(rows.locator("b")).toHaveText(["Show a year at once", "Export to a phone"]);
+  await chip("Waits · 2").click();
+  await expect(rows).toHaveCount(2);
+  await expect(block).toContainText("waits for the palette");
+  await chip("Parked / Let go · 1").click();
+  await expect(rows).toHaveCount(1);
   await expect(rows).toContainText("the phone does it by itself");
-  await chip("All · 7").click();
+  await chip("All open · 7").click();
   await block.getByRole("searchbox", { name: "Find a piece of work" }).pressSequentially("event");
-  await expect(rows.locator("b")).toHaveText(["Search the events", "Repeat an event each week", "Read an event file"]);
-  await expect(block).toContainText("3 pieces match.");
+  await expect(rows.locator("b")).toHaveText(["Repeat an event each week", "Search the events"]);
   await expect(block.getByRole("searchbox", { name: "Find a piece of work" })).toBeFocused();
-  await block.getByRole("combobox", { name: "Worth" }).selectOption("2");
-  await expect(rows.locator("b")).toHaveText(["Read an event file"]);
   expect(problems).toEqual([]);
 });
 
@@ -179,7 +175,8 @@ if (!OWN) test("the Dropped work filter on Live and Breakdown keeps only that wo
   await open(page, "dropped");
   const block = (id: string) => page.locator(`[data-block="${id}"]`), filter = page.getByRole("button", { name: "Only dropped work · 6", exact: true });
   await view(page, "now");
-  await expect(block("pieces").locator("h2")).toHaveText("Dropped work 7");
+  await expect(block("now-list").locator("h2")).toHaveText("Work in order 14");
+  await expect(block("now-list")).not.toContainText("Colour by calendar");
   await view(page, "breakdown");
   await expect(filter).toHaveAttribute("aria-pressed", "false");
   await expect(stage(page, "todo")).not.toHaveText("1");
@@ -213,12 +210,13 @@ if (!OWN) test("the page opens on Now with the work rows, and the operator's lis
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await open(page, "work");
   await expect(status(page)).toHaveAttribute("data-view", "now");
-  await expect(page.locator('[data-answer="stuck"]')).toContainText("Nobody works on 1 piece of work yet.");
-  await expect(page.locator('[data-block="dropped"] li[data-work]')).toHaveCount(1);
+  await expect(page.locator('[data-now="viz"] [data-bucket="nobody"] b')).toHaveText("1");
+  await page.locator('[data-now="viz"] [data-bucket="nobody"]').click();
+  await expect(page.locator('[data-block="now-list"] li[data-work]')).toHaveCount(1);
   await view(page, "breakdown");
   await expect(status(page)).toHaveAttribute("data-view", "breakdown");
   await view(page, "now");
-  await page.getByRole("button", { name: "Open your list" }).click();
+  await page.getByRole("button", { name: /^Open your list/ }).click();
   await expect(status(page)).toHaveAttribute("data-view", "needs");
   await expect(page.locator("article h3")).toHaveText(["1. Swap the account", "2. Try the new command", "3. Read the short text"]);
   await page.getByRole("button", { name: "Copy: calendar --month" }).click();
@@ -235,9 +233,9 @@ test("8621: Breakdown opens on what hangs, since when and on whom, and a ticket 
   page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
   h = await boot({}, { seedState: (dir) => { scratchDir = dir; return JSON.parse(execFileSync(process.execPath, [FIXTURE, dir, "way"], { encoding: "utf8" })).env; } });
   await page.goto(`${h.url}&page=status`);
-  await expect(way(page).locator("h2")).toHaveText("3 pull requests hang. PR #21 has waited longest: 3 days, for the agent or the chief. 2 more have no step recorded yet, so this page cannot say whether they hang.");
-  expect(await wayGroups(page)).toEqual([["The agent or the chief has to act: 1", "o/n#21"], ["The chief has to act: 2", "o/n#22", "o/n#12"], ["No step recorded yet: 2", "o/n#13", "o/n#14"]]);
-  await expect(way(page).locator('[data-way="o/n#22"]')).toContainText("this step has to be repeated");
+  await expect(way(page).locator("h2")).toHaveText("2 pull requests hang. PR #21 has waited longest: 3 days, for the merge program. 3 more have no step recorded yet, so this page cannot say whether they hang.");
+  expect(await wayGroups(page)).toEqual([["The merge program has to act: 1", "o/n#21"], ["The chief has to act: 1", "o/n#12"], ["No step recorded yet: 3", "o/n#13", "o/n#14", "o/n#22"]]);
+  await expect(way(page).locator('[data-way="o/n#22"]')).toContainText("No step recorded yet");
   for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 900 });
     await expect(way(page).locator("h2")).toBeInViewport();
@@ -255,24 +253,6 @@ test("8621: Breakdown opens on what hangs, since when and on whom, and a ticket 
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Pull request #14");
   await expect(lines).toHaveCount(1);
   await expect(lines).toContainText("PR #14 was first seen open");
-  expect(problems).toEqual([]);
-});
-
-test("Workflow counts a blocked start and a proof run from this station's records, and shows the time for each step", async ({ page }) => {
-  problems = [];
-  page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
-  h = await boot({}, { seedState: (dir) => JSON.parse(execFileSync(process.execPath, [FIXTURE, dir, "populated"], { encoding: "utf8" })).env });
-  const state = join(h.home, ".himmel/state");
-  for (const dir of ["denial-acks", "proof-launch", "config-ui"]) mkdirSync(join(state, dir), { recursive: true });
-  writeFileSync(join(state, "denial-acks/feat+proj-1-x.page"), "class=SHIP-STEP\nts=1000\n");
-  writeFileSync(join(state, "proof-launch/PROJ-7-a-1.json"), '{"key":"PROJ-7","outcome":"launched"}\n');
-  writeFileSync(join(state, "config-ui/steps.json"), JSON.stringify({ written: "2026-12-30T10:00:00Z", note: "Made-up numbers.", steps: [{ name: "Signed to merged", before: 8, now: 4 }] }));
-  await page.goto(`${h.url}&page=status`);
-  await expect(page.locator("#w21-status")).toHaveAttribute("data-ready", "true");
-  await page.evaluate(() => { location.hash = "#/status?view=workflow"; });
-  await expect(page.locator('.pele-node[data-id="x8"]')).toContainText("1 ticket", { timeout: 30_000 });
-  await expect(page.locator('.pele-node[data-id="x23"]')).toContainText("1 ticket");
-  await expect(page.locator(".w21-times tr").nth(1)).toHaveText("Signed to merged8 min4 min");
   expect(problems).toEqual([]);
 });
 
@@ -303,25 +283,6 @@ test("Live, Waves and Workflow switch cleanly and show the database's items", as
   await expect(status(page)).toHaveAttribute("data-view", "workflow");
   await view(page, "breakdown");
   await expect(stage(page, "todo")).toHaveText("3");
-  expect(problems).toEqual([]);
-});
-
-test("Workflow toggles Whole chain, Main line and By short step, each with live counts", async ({ page }) => {
-  await open(page, "populated");
-  await view(page, "workflow");
-  if (VIEWS_READY) {
-    const look = (name: string) => page.getByRole("button", { name, exact: true });
-    for (const name of ["Whole chain", "Main line"]) {
-      await look(name).click();
-      await expect(look(name)).toHaveAttribute("aria-pressed", "true");
-      await expect(page.locator(".w21-workflow svg").first()).toContainText("Building");
-      await expect(page.locator(".w21-workflow svg").first()).toContainText("1 ticket");
-    }
-    await look("By short step").click();
-    for (const id of ["todo/waits", "todo/held"]) await expect(page.locator(`.w21-workflow [data-step="${id}"]`).first()).toContainText("1");
-    await expect(page.locator('.w21-workflow [data-step="agent/building"]').first()).toContainText("1");
-  }
-  await expect(status(page)).toHaveAttribute("data-view", "workflow");
   expect(problems).toEqual([]);
 });
 
@@ -450,6 +411,26 @@ test("13445: a slow GitHub and slow questions: the page comes first with the mar
   }
 });
 
+if (!OWN) test("14259: a view picked while a read is landing is not written over", async ({ page }) => {
+  let release = () => {};
+  const held = new Promise<void>((done) => { release = done; });
+  await page.route("**/api/mode", async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.route("**/api/status", async (route) => {
+    const response = await route.fetch();
+    await page.evaluate(() => history.replaceState(null, "", "#/status?view=needs"));
+    await route.fulfill({ response });
+  }, { times: 1 });
+  await open(page, "jira");
+  expect(await page.evaluate(() => location.hash)).toContain("view=needs");
+  release();
+  await page.evaluate(() => dispatchEvent(new HashChangeEvent("hashchange")));
+  await expect(status(page)).toHaveAttribute("data-view", "needs");
+  expect(problems).toEqual([]);
+});
+
 test("with no state database the page says so, shows no ticket and raises no error", async ({ page }) => {
   await open(page, "absent");
   await expect(page.locator('[data-source="db"]')).toHaveAttribute("data-state", "absent");
@@ -500,7 +481,7 @@ const brokenWords = (rows: Locator) => rows.evaluateAll((els) => els.flatMap((el
   return cut;
 }));
 
-test("tables never break a word mid-letter in Breakdown, Live and By short step at 1440 and 390 px", async ({ page }) => {
+test("tables never break a word mid-letter in Breakdown, Live and Workflow at 1440 and 390 px", async ({ page }) => {
   test.setTimeout(60_000);
   await open(page, "multi");
   for (const width of [1440, 390]) {
@@ -516,8 +497,8 @@ test("tables never break a word mid-letter in Breakdown, Live and By short step 
     await view(page, "workflow");
     if (VIEWS_READY) {
       await page.getByRole("button", { name: "By short step", exact: true }).click();
-      await expect(page.locator(".w21-workflow [data-step]").first()).toBeVisible();
-      expect(await brokenWords(page.locator(".w21-workflow [data-step]"))).toEqual([]);
+      await expect(page.locator(".w21-workflow .w21-kc").first()).toBeVisible();
+      expect(await brokenWords(page.locator(".w21-workflow .w21-kc"))).toEqual([]);
     }
   }
   expect(problems).toEqual([]);
@@ -758,10 +739,11 @@ test("a line with a typed wait reads as waiting in the work rows", async ({ page
   run("lines.mjs", "shift", "--front", "Print the report", "--runs", "word:operator", "--by", "chief-t", "--why", "review", "--owner", "mcp:builder-1");
   await page.reload();
   await view(page, "now");
-  const row = (text: string) => page.locator('[data-block="faster"] li', { hasText: text });
-  await expect(row("Print the report").locator(":scope > span > span")).toHaveText("waiting");
-  await expect(row("Print the report").locator("details p")).toContainText("Waits for: word:operator");
-  await expect(row("Read the report").locator(":scope > span > span")).toHaveText("running");
+  const row = (text: string) => page.locator('[data-block="now-list"] li[data-work]', { hasText: text });
+  await expect(row("Print the report").locator(".w21-tag")).toContainText("waits for word from operator");
+  await expect(row("Print the report")).toContainText("With mcp:builder-1");
+  await expect(row("Read the report").locator(".w21-tag")).toHaveText("running");
+  await expect(row("Read the report")).toContainText("With desk");
   expect(problems).toEqual([]);
 });
 
@@ -964,6 +946,146 @@ async function cardsKeepTheirShape(page: Page, width: number) {
   expect(seen, `at ${width} px`).toEqual({ sizes: ["224x86"], bad: [], sideways: 0 });
 }
 
+if (!OWN) test("74 front lines wrap, keep their numbers and fit with all 108 lines in Breakdown", async ({ page }) => {
+  const active = [1, 3, 5, 7, 9, 12, 74];
+  const lines = Array.from({ length: 108 }, (_, i) => ({
+    title: `Calendar for school ${i + 1}`, note: "Check the month on a phone and print two weeks together.", now: active.includes(i + 1),
+    place: i < 74 ? "front" : i < 91 ? "behind" : "parked", state: "in review", keys: [],
+  }));
+  await page.route("**/api/status", async (route) => {
+    const response = await route.fetch();
+    if (response.status() === 304) return route.fulfill({ response });
+    const json = await response.json();
+    if (!json.top) return route.fulfill({ response });
+    json.top.front = lines.slice(0, 74);
+    json.top.parked = lines.slice(91).map((r) => r.title);
+    json.order.rows = lines;
+    await route.fulfill({ response, json });
+  });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await open(page, "top");
+  await settled(page);
+  const list = page.locator('[data-block="now-list"]');
+  await list.getByRole("button", { name: "In front", exact: true }).click();
+  await expect(list.locator('li[data-section="front"]')).toHaveCount(74);
+  for (const width of [390, 2000]) {
+    await page.setViewportSize({ width, height: 1150 });
+    await list.evaluate((e) => e.scrollIntoView());
+    await page.screenshot({ path: join(__dirname, `../../test-results/front-${width}.png`) });
+  }
+  await list.getByRole("button", { name: "All", exact: true }).click();
+  await list.getByRole("button", { name: "Parked / Let go · 17", exact: true }).click();
+  await expect(list.locator('li[data-bucket="parked"]')).toHaveCount(17);
+  await list.locator('[data-nf="all"]').click();
+  const fits = async (area: Locator) => {
+    for (const width of [390, 900, 2000]) {
+      await page.setViewportSize({ width, height: 900 });
+      const bad = await area.locator("li, li b, li p").evaluateAll((els) => els.filter((e) => e.scrollWidth > e.clientWidth + 1 || e.getBoundingClientRect().right > innerWidth + 1).map((e) => e.textContent));
+      expect(bad, `at ${width} px`).toEqual([]);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    }
+  };
+  await fits(list);
+  await view(page, "breakdown");
+  const order = page.locator(".w21-order");
+  await expect(order.locator("li")).toHaveCount(108);
+  await expect(order.locator("h2")).toHaveText(["In front", "Behind", "Parked"]);
+  await fits(order);
+  expect(problems).toEqual([]);
+});
+
+if (!OWN) test("front line notes show plain state and priority labels and Parked filters cleanly across refreshes", async ({ page }) => {
+  const frontLines = [
+    { title: "Import events from a phone", note: "BEING BUILT: Highest, for users. Two pull requests are in review right now.", place: "front", keys: [] },
+    { title: "Draw the month faster", note: "MERGING: High, for users. Final check runs before it lands on main.", place: "front", keys: [] },
+    { title: "Pick the phone theme", note: "WAITS FOR YOU: Medium, needs your pick between the two phone layouts.", place: "front", keys: [] },
+    { title: "Export a whole semester", note: "NEXT: Low, queued once the active build finishes.", place: "front", keys: [] },
+    { title: "Check the printed page", note: "Two of three kinds of event file work. The third is being tested.", place: "front", keys: [] },
+  ];
+  const parkedLines = [
+    "Team calendar", "Print two weeks together", "Holiday colours", "Offline archive", "Shared birthday list",
+    "Lunar calendar", "Address labels", "Fax summary", "Yearly wall poster",
+  ];
+  let refreshed = false;
+  await page.route("**/api/status", async (route) => {
+    const headers = { ...route.request().headers() };
+    delete headers["if-none-match"];
+    const response = await route.fetch({ headers });
+    const json = await response.json();
+    if (!json.top) return route.fulfill({ response });
+    json.top.heading = refreshed ? "Get the calendar onto everybody's phone (refreshed)" : "Get the calendar onto everybody's phone";
+    json.top.front = frontLines;
+    json.top.parked = parkedLines;
+    json.order = { title: "The order of work", rows: [...frontLines, ...parkedLines.map((title) => ({ title, place: "parked", keys: [] }))] };
+    if (json.work) {
+      json.work.faster = frontLines.map((l, i) => ({
+        id: `ord-${i}`, text: l.title, state: "running", who: "chief-desk", next: "", waits: "", wakes: "",
+        place: i + 1, rank: 0, busy: false, prs: [], ref: `ord-${i}`, named: [], after: [], tags: [], key: null, version: null, since: null,
+      }));
+    }
+    await route.fulfill({ response, json });
+  });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await open(page, "top");
+  await settled(page);
+  const list = page.locator('[data-block="now-list"]'), rows = list.locator('li[data-section="front"]');
+  await expect(rows).toHaveCount(5);
+  await expect(rows.nth(0).locator(".w21-tag")).toHaveText("being built");
+  await expect(rows.nth(0).locator(".w21-prio")).toHaveText("Highest");
+  await expect(rows.nth(0).locator(".w21-now-note")).toHaveText("for users. Two pull requests are in review right now.");
+  await expect(rows.nth(1).locator(".w21-tag")).toHaveText("merging");
+  await expect(rows.nth(1).locator(".w21-prio")).toHaveText("High");
+  await expect(rows.nth(2).locator(".w21-tag")).toHaveText("waits for you");
+  await expect(rows.nth(2).locator(".w21-prio")).toHaveText("Medium");
+  await expect(rows.nth(3).locator(".w21-tag")).toHaveText("next");
+  await expect(rows.nth(3).locator(".w21-prio")).toHaveText("Low");
+  await expect(rows.nth(4).locator(".w21-now-note")).toHaveText(frontLines[4].note);
+
+  await list.getByRole("button", { name: "Parked / Let go · 9", exact: true }).click();
+  await expect(list.locator('li[data-bucket="parked"] b')).toHaveText(parkedLines);
+
+  refreshed = true;
+  const refresh = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/status" && !r.url().includes("part="));
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await refresh;
+  await expect(status(page).locator("h1")).toHaveText("Get the calendar onto everybody's phone (refreshed)");
+  await expect(list.locator('li[data-bucket="parked"] b')).toHaveText(parkedLines);
+
+  for (const width of [390, 900, 2000]) {
+    await page.setViewportSize({ width, height: 900 });
+    const bad = await page.locator(".w21-now").locator("li, li b, li p, .w21-tag, .w21-prio").evaluateAll((els) =>
+      els.filter((e) => e.scrollWidth > e.clientWidth + 1 || e.getBoundingClientRect().right > innerWidth + 1).map((e) => e.textContent));
+    expect(bad, `at ${width} px`).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+  }
+  expect(problems).toEqual([]);
+});
+
+if (!OWN) test("Now opens with the top drawing, Needs you, named holds, and single ordered list on desktop and phone", async ({ page }) => {
+  await open(page, "top");
+  await expect(status(page).locator("h1")).toHaveText("Get the calendar onto everybody's phone");
+  await expect(status(page)).toContainText("Where we're heading");
+  await expect(status(page)).toContainText(/The order last changed at \d\d:\d\d: “phones first”\./);
+  await expect(page.locator('[data-now="viz"]')).toBeVisible();
+  await expect(page.locator('[data-now="you"]')).toContainText("2 things wait for you now. First: Swap the account.1 more can wait.");
+  await expect(page.locator('[data-now="holds"]')).toBeVisible();
+  await expect(page.locator('[data-block="now-list"] li[data-section="front"] b')).toHaveText(["Import events from a phone", "Draw the month faster", "Mail the weekly report", "Share a month"]);
+  await expect(page.locator('[data-block="now-list"] li[data-section="behind"] b')).toHaveText(["Add a dark colour set", "Translate the menu"]);
+  for (const width of [1440, 700, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    const sideways = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+    expect(sideways, `at ${width} px`).toBe(0);
+    if (width <= 720) {
+      const cols = await page.locator('[data-block="now-list"] li[data-work]').first().evaluate((e) => getComputedStyle(e).gridTemplateColumns.trim().split(/\s+/).length);
+      expect(cols, `single column at ${width} px`).toBe(1);
+    }
+    if (width !== 700) await page.screenshot({ path: join(__dirname, `../../test-results/status-now-top-${width}.png`), fullPage: true });
+  }
+  await page.locator('[data-now="you"]').getByRole("button", { name: /^Open your list/ }).click();
+  await expect(status(page).locator("h1")).toHaveText("Needs you");
+  expect(problems).toEqual([]);
+});
+
 if (!OWN) test("Live draws the rows of the list as tracks between the tickets, and one place filter changes the total", async ({ page }) => {
   await open(page, "work");
   await view(page, "live");
@@ -1008,7 +1130,10 @@ if (!OWN) test("Waves holds every row of the made-up list in main's cards, with 
   const bands = (await page.locator("[data-band] .w21-n").allInnerTexts()).map((x) => Number(x) || 0), rest = (await page.locator(".w21-rest button").allInnerTexts()).map((x) => Number.parseInt(x, 10));
   expect([...bands, ...rest].reduce((a, b) => a + b, 0)).toBe(perWave.reduce((a, b) => a + b, 0));
   await view(page, "now");
-  for (const [block, n] of [["dropped", "1"], ["unstarted", "2"], ["running", "2"], ["waiting", "6"]]) await expect(page.locator(`[data-block="${block}"] .w21-count`)).toHaveText(n);
+  await expect(page.locator('[data-now="viz"] [data-bucket="runs"] b')).toHaveText("3");
+  await expect(page.locator('[data-now="viz"] [data-bucket="waits"] b')).toHaveText("8");
+  await expect(page.locator('[data-now="viz"] [data-bucket="nobody"] b')).toHaveText("1");
+  await expect(page.locator('[data-block="now-list"] h2')).toHaveText("Work in order 12");
   expect(problems).toEqual([]);
 });
 

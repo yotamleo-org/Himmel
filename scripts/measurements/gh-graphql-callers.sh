@@ -1,40 +1,5 @@
 #!/usr/bin/env bash
 # gh-graphql-callers.sh — which script spends the shared GitHub GraphQL budget.
-# Read-only: it never changes gh for anyone else.
-#
-#   watch [--log F] [--seconds S] [--interval I] [--floor N]
-#       Changes nothing: polls ps for live gh processes of the whole fleet
-#       for S seconds (default 3600) and charges each, once, to its nearest .sh
-#       ancestor. A gh shorter-lived than I (default 0.2 s) is missed. The bucket
-#       line printed at the end is the probe's own reading, shared with the fleet.
-#       Refuses (rc 2) before watching when the bucket has fewer than N points
-#       left (default 1500) or cannot be read; watch spends only its two probes,
-#       so --floor 0 lets a measurement run when the quota is low.
-#
-#   run [--log F] [--floor N] -- <cmd...>
-#       Runs ONE command with a counting `gh` shim first on PATH for that child
-#       tree only (nothing else sees it). Same log. Refuses (rc 2) before
-#       running anything when the GraphQL bucket has fewer than N points left
-#       (default 1500) or cannot be read.
-#
-#   report [--log F] [--hours H] [--top N]
-#       Aggregates a log: calls, points and points per hour by caller, largest
-#       first. H is the observation window in hours; without it the window is the
-#       log's own first-to-last epoch span, or 1 h when that span is under a
-#       minute. The first output line states the estimate and the window used.
-#
-# Log line: epoch <TAB> calling-script <TAB> points <TAB> first gh args. The
-# calling script is the nearest .sh ancestor process, so tick.sh calling
-# check-ci.sh is charged to check-ci.sh.
-#
-# Points are an ESTIMATE: 1 per GraphQL-bound gh call (the 10-07 watcher
-# audit's costing). It under-counts a query with a 200-row files connection and
-# any call `watch` polls too late to see, and it over-counts any process named
-# gh, such as a suite stub. A `{rateLimit{...}}` probe answers cost 1, so it is
-# charged 1. Which calls spend GraphQL is ghq_bucket_of's rule (gh-quota.sh):
-# core shapes (api without graphql, pr diff, run, workflow) are not logged.
-# Env: GH_CALLERS_LOG default log.
-#
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -42,7 +7,46 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/../lib/gh-quota.sh"
 LOG_DEFAULT="${GH_CALLERS_LOG:-${TMPDIR:-/tmp}/gh-graphql-callers.log}"
 
-usage() { sed -n '2,39p' "$0" >&2; exit 64; }
+usage() {
+    cat >&2 <<'USAGE'
+gh-graphql-callers.sh — which script spends the shared GitHub GraphQL budget.
+Read-only: it never changes gh for anyone else.
+
+  watch [--log F] [--seconds S] [--interval I] [--floor N]
+      Changes nothing: polls ps for live gh processes of the whole fleet
+      for S seconds (default 3600) and charges each, once, to its nearest .sh
+      ancestor. A gh shorter-lived than I (default 0.2 s) is missed. The bucket
+      line printed at the end is the probe's own reading, shared with the fleet.
+      Refuses (rc 2) before watching when the bucket has fewer than N points
+      left (default 1500) or cannot be read; watch spends only its two probes,
+      so --floor 0 lets a measurement run when the quota is low.
+
+  run [--log F] [--floor N] -- <cmd...>
+      Runs ONE command with a counting `gh` shim first on PATH for that child
+      tree only (nothing else sees it). Same log. Refuses (rc 2) before
+      running anything when the GraphQL bucket has fewer than N points left
+      (default 1500) or cannot be read.
+
+  report [--log F] [--hours H] [--top N]
+      Aggregates a log: calls, points and points per hour by caller, largest
+      first. H is the observation window in hours; without it the window is the
+      log's own first-to-last epoch span, or 1 h when that span is under a
+      minute. The first output line states the estimate and the window used.
+
+Log line: epoch <TAB> calling-script <TAB> points <TAB> first gh args. The
+calling script is the nearest .sh ancestor process, so tick.sh calling
+check-ci.sh is charged to check-ci.sh.
+
+Points are an ESTIMATE: 1 per GraphQL-bound gh call (the 10-07 watcher
+audit's costing). It under-counts a query with a 200-row files connection and
+any call `watch` polls too late to see, and it over-counts any process named
+gh, such as a suite stub. A `{rateLimit{...}}` probe answers cost 1, so it is
+charged 1. Which calls spend GraphQL is ghq_bucket_of's rule (gh-quota.sh):
+core shapes (api without graphql, pr diff, run, workflow) are not logged.
+Env: GH_CALLERS_LOG default log.
+USAGE
+    exit 64
+}
 
 gqlc_cost() {
     if [ "$(ghq_bucket_of "$@")" = graphql ]; then echo 1; else echo 0; fi

@@ -1,28 +1,34 @@
 #!/usr/bin/env bash
-# bump-codex-sessionend-timeout.sh
-#
-# The openai-codex marketplace plugin ships a SessionEnd hook
-# (session-lifecycle-hook.mjs SessionEnd) with `timeout: 5`. Its broker
-# teardown regularly takes longer, so Claude Code cancels it and every session
-# end prints "SessionEnd hook ... failed: Hook cancelled". Raise that one
-# timeout to MIN_TIMEOUT seconds in the installed plugin cache.
-#
-# Only the SessionEnd lifecycle-hook timeout is touched, and only upward: a
-# larger existing value is kept. Idempotent. Exits 1 (and does not print a final
-# OK) when any hooks.json was skipped (unparseable, temp-file or write failure).
-#
-#
-#   bump-codex-sessionend-timeout.sh            # patch in place, report
-#   bump-codex-sessionend-timeout.sh --dry-run  # report what WOULD change
-#
-# Env overrides: CLAUDE_CONFIG_DIR (default ~/.claude), MIN_TIMEOUT (default 30).
+# bump-codex-sessionend-timeout.sh - raise the codex plugin's SessionEnd hook timeout in the installed plugin cache.
 set -euo pipefail
 
 DRY_RUN=0
 for arg in "$@"; do
   case "$arg" in
     --dry-run) DRY_RUN=1 ;;
-    -h|--help) sed -n '2,/^set /p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help)
+      cat <<'USAGE'
+bump-codex-sessionend-timeout.sh
+
+The openai-codex marketplace plugin ships a SessionEnd hook
+(session-lifecycle-hook.mjs SessionEnd) with `timeout: 5`. Its broker
+teardown regularly takes longer, so Claude Code cancels it and every session
+end prints "SessionEnd hook ... failed: Hook cancelled". Raise that one
+timeout to MIN_TIMEOUT seconds in the installed plugin cache.
+
+Only the SessionEnd lifecycle-hook timeout is touched, and only upward: a
+larger existing value is kept. Idempotent.
+
+
+  bump-codex-sessionend-timeout.sh            # patch in place, report
+  bump-codex-sessionend-timeout.sh --dry-run  # report what WOULD change
+
+Env overrides: CLAUDE_CONFIG_DIR (default ~/.claude), MIN_TIMEOUT (default 30).
+Exit codes: 0 done or nothing to do; 1 jq is missing, the cache cannot be scanned, or a
+hooks.json was skipped (unparseable, temp-file or write failure; no final OK then);
+2 usage or a bad MIN_TIMEOUT.
+USAGE
+      exit 0 ;;
     *) echo "ERR: unknown argument: $arg" >&2; exit 2 ;;
   esac
 done

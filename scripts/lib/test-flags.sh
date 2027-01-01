@@ -1,11 +1,5 @@
 #!/usr/bin/env bash
-# test-flags.sh — flags.sh, flags.py and flags.mjs read scripts/lib/flags.tsv the same way:
-# environment, then himmel.conf.local, then himmel.conf, then the registry default; an unknown
-# name fails loudly; .env is never read. A fixture registry and a fixture HIMMEL_CONFIG_DIR
-# keep the real ~/.himmel out of it. FLAGS_LIB_DIR overrides the readers' directory (the RED
-# control: a missing directory fails every row). bash 3.2-safe.
-#
-# Run: bash scripts/lib/test-flags.sh
+# test-flags.sh — flags.sh, flags.py and flags.mjs read scripts/lib/flags.tsv the same way.
 # shellcheck disable=SC2015,SC2163  # A && pass || fail reporting idiom; export "$@" exports the KEY=VAL arguments
 KP=HIMMEL
 set -u

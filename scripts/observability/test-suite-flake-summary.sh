@@ -2,18 +2,6 @@
 # shellcheck disable=SC2016  # fixture suite bodies are single-quoted on purpose: their $vars must stay literal
 # scripts/observability/test-suite-flake-summary.sh — the reader
 # that surfaces suite-flake ledger rows (written by scripts/ci/run-shell-tests.sh).
-#
-#   R1  tick format counts this repo's flake rows since the cutoff, with the
-#       top suite and its repeat count; other repos, legacy rows (no repo id),
-#       non-flake rows, malformed lines and rows before the cutoff are skipped
-#   R2  no matching rows reads none; an absent ledger reads none; a ledger
-#       that is not a readable file reads ?
-#   R3  counts format is "<n><TAB><suite>", most-flaked first, inside --days
-#   R4  detail format carries suite, case, sha, run and the suite's repeat count
-#   R5  end to end: the id the reader derives equals the id the runner writes for this checkout (the no-copy guard is F19 in test-run-shell-tests-flake.sh)
-#   R6  only the last SUITE_FLAKE_TAIL_ROWS lines are read (bounded)
-#
-# Usage: bash scripts/observability/test-suite-flake-summary.sh
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SUT="$HERE/suite-flake-summary.sh"

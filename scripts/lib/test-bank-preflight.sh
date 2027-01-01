@@ -743,8 +743,8 @@ check "CRLF jq output renews standing policy" '0:true' "$(crlf_lift)"
 check "standing default ceiling permits both banks at 99" PROCEED "$(CADENCE_USAGE_MAX_PCT='' verdict "$(lfx 99 99 "$NOW" "")")"
 check "standing ceiling still refuses full five-hour bank" SKIPPED-BANK "$(CADENCE_USAGE_MAX_PCT='' verdict "$(lfx 100 99 "$NOW" "")")"
 check "standing ceiling still refuses full weekly bank" SKIPPED-BANK "$(CADENCE_USAGE_MAX_PCT='' verdict "$(lfx 99 100 "$NOW" "")")"
-check "standing preserves explicit five-hour ceiling" SKIPPED-BANK "$(verdict "$(lfx 90 99 "$NOW" "")")"
-check "standing preserves an explicit CADENCE_USAGE_MAX_PCT five-hour ceiling" SKIPPED-BANK "$(CADENCE_USAGE_MAX_PCT=85 verdict "$(lfx 90 99 "$NOW" "")")"
+check "standing set by the user wins over the exported ceiling of 85" PROCEED "$(verdict "$(lfx 90 99 "$NOW" "")")"
+check "standing set by the user wins over CADENCE_USAGE_MAX_PCT=85 in the call" PROCEED "$(CADENCE_USAGE_MAX_PCT=85 verdict "$(lfx 90 99 "$NOW" "")")"
 jq --arg a "1234abcd1234abcd" --arg me "$(id -un)" '.account=$a | .set_by=$me' "$USAGE_LIFT_FILE" > "$W/standing.json"; mv "$W/standing.json" "$USAGE_LIFT_FILE"; chmod 600 "$USAGE_LIFT_FILE"
 check "renewed standing lift from another account, set_by the user -> follows" 'usage-lift: VALID' "$(bash "$LIFT" show "$W/lc.json" | tail -1)"
 jq '.set_by="t"' "$USAGE_LIFT_FILE" > "$W/standing.json"; mv "$W/standing.json" "$USAGE_LIFT_FILE"; chmod 600 "$USAGE_LIFT_FILE"
@@ -830,11 +830,14 @@ check "standing lift with a multiline set_by -> INVALID: set_by" 'usage-lift: IN
 follow_lift "$HA" true 42; fcache "$HB" 90 90
 check "standing lift with a numeric set_by -> INVALID: set_by" 'usage-lift: INVALID: set_by' "$(fshow | tail -1)"
 follow_lift "$HA" true "\"$ME\""; fcache "$HA" 90 90
-check "standing lift, cache still on the origin account -> INVALID: cache-account" \
+check "standing lift set by the user, cache still on the origin account -> VALID" \
+  'usage-lift: VALID' "$(fshow | tail -1)"
+follow_lift "$HB" true '"t"'
+check "standing lift set by another user, cache of another account -> INVALID: cache-account" \
   'usage-lift: INVALID: cache-account' "$(fshow | tail -1)"
 follow_lift "$HA" true "\"$ME\""
 check "followed lift, seven_day=100 -> SKIPPED-BANK (no extra_usage)" SKIPPED-BANK "$(CADENCE_USAGE_MAX_PCT='' fverdict 10 100)"
-check "followed lift, explicit ceiling 85 binds five_hour=90" SKIPPED-BANK "$(CADENCE_USAGE_MAX_PCT=85 fverdict 90 10)"
+check "followed lift wins over an explicit ceiling of 85, five_hour=90" PROCEED "$(CADENCE_USAGE_MAX_PCT=85 fverdict 90 10)"
 follow_lift "$HB" true "\"$ME\""; fcache "$HB" 90 90
 check "standing lift on its origin account -> VALID" 'usage-lift: VALID' "$(fshow | tail -1)"
 check "standing lift on its origin account prints no followed line" 0 "$(fshow | grep -c '^usage-lift: followed:')"
@@ -879,9 +882,12 @@ mkdir -p "$W/id-un-empty"
 printf '%s\n' '#!/usr/bin/env bash' "if [ \"\${1:-}\" = -un ]; then echo ''; else exec $(command -v id) \"\$@\"; fi" > "$W/id-un-empty/id"; chmod +x "$W/id-un-empty/id"
 follow_lift "$HA" true '""'; fcache "$HB" 90 90
 check "empty id -un and empty set_by never follow -> INVALID: set_by" 'usage-lift: INVALID: set_by' "$(PATH="$W/id-un-empty:$PATH" fshow | tail -1)"
-follow_lift "$HA" true "\"$ME\""
 printf '{"five_hour":{"utilization":10},"seven_day":{"utilization":10,"resets_at":%s}}' "$LRESET" > "$W/fc-noacct.json"
-check "login unreadable and cache without account -> INVALID: account" 'usage-lift: INVALID: account' \
+follow_lift "$HA" true "\"$ME\""
+check "standing lift set by the user, login unreadable and cache without account -> VALID" 'usage-lift: VALID' \
+  "$(CLAUDE_ACCOUNT_CONFIG="$W/absent-login.json" bash "$LIFT" show "$W/fc-noacct.json" 2>/dev/null | tail -1)"
+follow_lift "$HA" true '"t"'
+check "standing lift set by another user, login unreadable and cache without account -> INVALID: account" 'usage-lift: INVALID: account' \
   "$(CLAUDE_ACCOUNT_CONFIG="$W/absent-login.json" bash "$LIFT" show "$W/fc-noacct.json" 2>/dev/null | tail -1)"
 rm -f "$USAGE_LIFT_FILE"
 lift_followed=true; export lift_followed
@@ -1205,34 +1211,26 @@ check "spare: the ledger row carries account, resets and Fable use" \
 rm -f "$W/normal.jsonl"
 STAMP=$real spare_cache 40 $((real+96*H)) 9 $((real+96*H)); cp "$W/sc.json" "$W/sc-next.json"
 STAMP=$real spare_cache 40 $((real+72*H)) 5 $((real+48*H))
-(
+normal_with_rewrite() (
   export W
   # shellcheck disable=SC2329
   jq() {
-    command jq "$@"; local rc=$?
-    case "$*" in *extra_usage.utilization*) cp "$W/sc-next.json" "$W/sc.tmp" && mv "$W/sc.tmp" "$W/sc.json" ;; esac
-    return "$rc"
+    if [[ "$*" != *extra_usage.utilization* ]]; then command jq "$@"; return; fi
+    command jq "$@" > "$W/sc.read" &&
+      cp "$W/sc-next.json" "$W/sc.tmp" && mv "$W/sc.tmp" "$W/sc.json" &&
+      cat "$W/sc.read"
   }
   export -f jq
-  normal >/dev/null
+  normal
 )
+normal_with_rewrite >/dev/null
 check "spare: a cache rewritten mid-run does not mix its fields into the ledger row" \
   "40 $(iso $((real+72*H))) 5" "$(command jq -r '"\(.seven_day) \(.seven_day_reset) \(.fable_used)"' "$W/normal.jsonl")"
 check "spare: ... and the rewrite did happen" "$(iso $((real+96*H)))" "$(command jq -r .seven_day.resets_at "$W/sc.json")"
 rm -f "$W/normal.jsonl"
 A=deadbeefdeadbeef STAMP=$real spare_cache 11 $((real+72*H)) 5 $((real+48*H)); cp "$W/sc.json" "$W/sc-other.json"
 STAMP=$real spare_cache 40 $((real+72*H)) 5 $((real+48*H)); cp "$W/sc.json" "$W/sc-next.json"; cp "$W/sc-other.json" "$W/sc.json"
-raced="$(
-  export W
-  # shellcheck disable=SC2329
-  jq() {
-    command jq "$@"; local rc=$?
-    if [[ "$*" == *extra_usage.utilization* ]]; then cp "$W/sc-next.json" "$W/sc.tmp" && mv "$W/sc.tmp" "$W/sc.json"; fi
-    return "$rc"
-  }
-  export -f jq
-  normal
-)"
+raced="$(normal_with_rewrite)"
 check "spare: another login's reading followed by this login's cache is BANK-UNKNOWN" BANK-UNKNOWN "$raced"
 rm -f "$W/normal.jsonl"
 A=deadbeefdeadbeef spare_cache 11 $((T+72*H)) 0 $((T+72*H)); cp "$W/sc.json" "$W/sc-other.json"
@@ -1294,6 +1292,17 @@ check "account swap -> producer saw USAGE_FORCE_REFRESH=1" 1 "$(cat "$W/swap-see
 check "account swap, probe fails -> BANK-UNKNOWN" BANK-UNKNOWN "$(swap_run deadbeefdeadbeef "")"
 check "same account -> PROCEED" PROCEED "$(swap_run "$ACCT" "")"
 check "same account -> refresh not forced" "" "$(cat "$W/swap-seen")"
+
+printf '%s\n' '#!/usr/bin/env bash' "echo '$(fx 12 34 "" "")'" > "$W/fetch-ok.sh"
+chmod +x "$W/fetch-ok.sh"
+stamp_account "$(fx 95 95 "$((NOW-900))" "")" | jq '.oauth_checked_at = .primaries_refreshed_at' > "$W/aged.json"
+check "same account: the old reading refuses without refresh" BANK-STALE \
+  "$(CADENCE_USAGE_CACHE="$W/aged.json" CADENCE_USAGE_LEDGER="$W/aged.jsonl" CADENCE_USAGE_SKIP_REFRESH=1 FLEET_PS_CMD="$NO_FLEET" bash "$SUT" </dev/null 2>"$W/aged.err")"
+aged_verdict="$(CADENCE_USAGE_CACHE="$W/aged.json" CADENCE_USAGE_LEDGER="$W/aged.jsonl" HUD_USAGE_SNAPSHOT="$W/aged-hud.json" \
+  USAGE_OAUTH_TTL=3540 USAGE_OAUTH_CMD="$W/fetch-ok.sh" FLEET_PS_CMD="$NO_FLEET" bash "$SUT" </dev/null 2>"$W/aged.err")"
+check "same account: the refreshed reading replaces a stale refusal" PROCEED "$aged_verdict"
+check "same account: both windows and the timestamp are refreshed together" true \
+  "$(jq --arg a "$ACCT" --argjson now "$NOW" '.account == $a and .primaries_refreshed_at >= $now and .five_hour.utilization == 12 and .seven_day.utilization == 34' "$W/aged.json")"
 
 NULL_CLAUDE="$W/null-claude.js"
 cat > "$NULL_CLAUDE" <<'NULL_EOF'

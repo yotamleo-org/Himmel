@@ -36,6 +36,7 @@ DRIFT="$HERE/status-drift.sh"
 . "$HERE/../../lib/env-value.sh"
 
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/status-drift-test.XXXXXX")" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
+tmp="$(cd "$tmp" && pwd)" || { echo "FAIL: cannot resolve tmp" >&2; exit 1; }
 trap 'rm -rf "$tmp"' EXIT
 unset GH_REPO HIMMEL_CONSOLE_DOC
 fails=0
@@ -183,7 +184,13 @@ hb=$(date -u -d "@$now" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -r "$now" +%Y
 printf '{\n  "session": "s",\n  "heartbeat": "%s"\n}\nstatus: %s\n' "$hb" "$(cat "$FX/lock.status" 2>/dev/null || echo FRESH)"
 exit "$rc"
 EOS
-chmod +x "$tmp/jira-stub.sh" "$tmp/bin/gh" "$tmp/lock-stub.sh"
+export REAL_NODE; REAL_NODE="$(command -v node)"
+cat >"$tmp/bin/node" <<'EOS'
+#!/usr/bin/env bash
+case "$*" in *"himmel-state.mjs merges") cat "$FX/db-merges" 2>/dev/null; exit 0 ;; esac
+exec "$REAL_NODE" "$@"
+EOS
+chmod +x "$tmp/jira-stub.sh" "$tmp/bin/gh" "$tmp/bin/node" "$tmp/lock-stub.sh"
 export WORKER_SESSION_JIRA_CLI="$tmp/jira-stub.sh"
 export TICKET_STATUS_QUEUE_LOCK="$tmp/lock-stub.sh"
 export PATH="$tmp/bin:$PATH"
@@ -773,6 +780,19 @@ check "3b: a Done ticket is not MERGED-NO-ROW" "$(dcount MERGED-NO-ROW)" 0
 reset "To Do"; mergedpr "[{\"number\":77,\"title\":\"fix: [$K] shipped by hand\"}]"; logrow merge "$K" moved 77 no
 drift
 check "3b: a PR with a merge row is not MERGED-NO-ROW" "$(dcount MERGED-NO-ROW)" 0
+reset "To Do"; mergedpr "[{\"number\":77,\"title\":\"fix: [$K] shipped by the service\"}]"; printf '%s\t77\t-\n' "$K" > "$FX/db-merges"
+drift
+check "3b: a merge that the state database holds is not MERGED-NO-ROW" "$(dcount MERGED-NO-ROW)" 0
+printf '%s\t77\tcloses\n' "$K" > "$FX/db-merges"
+drift
+contains "3b: one that should have closed its ticket is, while the ticket is open" "$(drows MERGED-NO-ROW)" "MERGED-NO-ROW $K PR #77"
+printf 'operator-directed\n' > "$FX/labels.$K"
+drift
+check "3b: and not while an operator label keeps the ticket open" "$(dcount MERGED-NO-ROW)" 0
+rm "$FX/labels.$K"
+pr 78 "fix: [$K] second" 0000000000000000000000000000000000000078
+drift
+check "3b: and not while another PR of the ticket is open" "$(dcount MERGED-NO-ROW)" 0
 reset "To Do"; mergedpr "[{\"number\":78,\"title\":\"fix: [$KP-90019] y follows [$K]\"},{\"number\":79,\"title\":\"chore: no key\"}]"
 drift
 check "3b: only the first [KEY] of a merged title counts (a later key gets no row)" "$(drows MERGED-NO-ROW | grep -c "MERGED-NO-ROW $K ")" 0
@@ -1915,6 +1935,10 @@ fr_reset() {
     rm -rf "$FR"; mkdir -p "$FR/doc" "$FR/mir"
     printf '# chief\n\n## Live state\ntracker: https://example.invalid/t\nfocus-version: v1.1.3\n' > "$FR/doc/chief.md"
 }
+fr_drop() { sed "/^$1:/d" "$FR/doc/chief.md" > "$tmp/chief.t" && mv "$tmp/chief.t" "$FR/doc/chief.md"; }
+ts_touch() {
+    TZ=UTC touch -t "$(date -u -d "@$2" +%Y%m%d%H%M.%S 2>/dev/null || date -u -r "$2" +%Y%m%d%H%M.%S)" "$1"
+}
 fr() { HIMMEL_CONFIG_DIR="$tmp/frconfig" bash "$FOCUS" --doc "$FR/doc/chief.md" "$@" >"$tmp/frout" 2>"$tmp/frerr"; echo $? >"$tmp/frrc"; }
 frrc() { cat "$tmp/frrc"; }
 frout() { cat "$tmp/frout"; }
@@ -1923,7 +1947,7 @@ frseq() { awk '{ print $1 }' "$FX/fr.log" 2>/dev/null | paste -sd, -; }
 if _part c; then
 PAGE="$FR/doc/roadmap-tracker.html"
 
-fr_reset; sed -i '/^focus-version:/d' "$FR/doc/chief.md"  # gnu-ok: Linux-only kit
+fr_reset; fr_drop focus-version
 fr
 check "3c: no focus-version line prints skip" "$(frout)" "focus=skip"
 check "3c: and exits 0" "$(frrc)" 0
@@ -2046,11 +2070,11 @@ fr_reset; printf '{"unknown":false,"stale":true,"unowned":["'"$KP"'-2"]}\n' > "$
 fr
 check "9686 S5: a stale summary stages state partial" "$(fst stale)" "partial:1:$KP-2"
 fr_reset; echo drift > "$FX/fr.fail"
-printf 'UNOWNED '"$KP"'-5 x | writer=- | fix=y\nsdrift=1:aaaaaaaa\n' > "$FR/doc/focus-drift.txt"; touch -d '1 hour ago' "$FR/doc/focus-drift.txt" # gnu-ok: Linux-only kit
+printf 'UNOWNED '"$KP"'-5 x | writer=- | fix=y\nsdrift=1:aaaaaaaa\n' > "$FR/doc/focus-drift.txt"; ts_touch "$FR/doc/focus-drift.txt" "$(($(date -u +%s) - 3600))"
 DRIFT_SUMMARY_KNOWN="$tmp/none.tsv" FR_DRIFT_SUMMARY="" fr
 check "9686 S5 control: a published drift file 1 h old (real summary) reads complete" "$(fst stale)" "1:$KP-5"
 fr_reset; echo drift > "$FX/fr.fail"
-printf 'UNOWNED '"$KP"'-5 x | writer=- | fix=y\nsdrift=1:aaaaaaaa\n' > "$FR/doc/focus-drift.txt"; touch -d '4 hours ago' "$FR/doc/focus-drift.txt" # gnu-ok: Linux-only kit
+printf 'UNOWNED '"$KP"'-5 x | writer=- | fix=y\nsdrift=1:aaaaaaaa\n' > "$FR/doc/focus-drift.txt"; ts_touch "$FR/doc/focus-drift.txt" "$(($(date -u +%s) - 14400))"
 DRIFT_SUMMARY_KNOWN="$tmp/none.tsv" FR_DRIFT_SUMMARY="" fr
 check "9686 S5: a published drift file 4 h old (drift failing) stages state partial" "$(cat "$FX/stale.seen")" "$(printf 'state\tpartial\n'"$KP"'-5')"
 check "9686 S5: and focus-state reads stale=partial" "$(fst stale)" "partial:1:$KP-5"
@@ -2079,7 +2103,7 @@ check "9686 S5: and the refresh still ends ok" "$(frout)" "focus=ok"
 fi
 fr_auto() {
     fr_reset
-    sed -i '/^focus-version:/d' "$FR/doc/chief.md"  # gnu-ok: Linux-only kit
+    fr_drop focus-version
     [ -z "$1" ] || printf '%s\n' "$1" >> "$FR/doc/chief.md"
     [ -z "$2" ] || printf '%s\n' "$2" >> "$FR/doc/chief.md"
     printf '{"release":"R","status":"OK","versions":%s}\n' "${3:-[\"v1.1.4\",\"v1.1.5\"]}" > "$FX/fr.release"
@@ -2104,7 +2128,7 @@ fr_auto "focus-version: auto" "release: R" '["v1.1.4"]'
 printf '{"release":"R","status":"UNKNOWN","versions":[]}\n' > "$FX/fr.release"; echo 3 > "$FX/fr.release.rc"
 fr
 check "3d: a not-OK release state (exit 3) with no version is loud, FAILED:release" "$(frout)" "focus=FAILED:release"
-fr_reset; sed -i '/^focus-version:/d' "$FR/doc/chief.md"; printf 'focus-version: auto\nrelease: ACME-R\n' >> "$FR/doc/chief.md"  # gnu-ok: Linux-only kit
+fr_reset; fr_drop focus-version; printf 'focus-version: auto\nrelease: ACME-R\n' >> "$FR/doc/chief.md"
 printf '{"release":"ACME-R","versions":["a1.0"]}\n' > "$FX/fr.release"; rm -f "$FX/fr.rel.log"
 JIRA_PROJECT_KEY=ACME fr
 contains "3d: an adopted project renders its own current version" "$(grep '^tracker ' "$FX/fr.log" | tail -n 1)" "--version a1.0 "
@@ -2130,7 +2154,7 @@ for bad in read-fail empty null-version semi-version no-release; do
         empty) printf '{"release":"R","versions":[]}\n' > "$FX/fr.release" ;;
         null-version) printf '{"release":"R","versions":[null]}\n' > "$FX/fr.release" ;;
         semi-version) printf '{"release":"R","versions":["v1;x"]}\n' > "$FX/fr.release" ;;
-        no-release) sed -i '/^release:/d' "$FR/doc/chief.md" ;;  # gnu-ok: Linux-only kit
+        no-release) fr_drop release ;;
     esac
     echo "page-before" > "$PAGE"; : > "$FX/fr.log"
     fr
@@ -2247,7 +2271,7 @@ rm -f "$FX/fr.sleep"
 
 if command -v flock >/dev/null 2>&1; then
     fr_reset
-    ( exec 9>"$FR/mir/HIMMEL.lock"; flock 9; sleep 3 ) &
+    ( exec 9>"$FR/mir/HIMMEL.lock"; flock 9; exec sleep 3 ) &
     holder=$!
     n=0
     while [ "$n" -lt 50 ] && ( exec 8>"$FR/mir/HIMMEL.lock"; flock -n 8 ); do sleep 0.1; n=$((n + 1)); done
@@ -2320,9 +2344,6 @@ check "T8 RED control: a healthy drift pass prints no pause line" "$(grep -c 'QU
 NOW=1794139200
 export TICKET_STATUS_NOW=$NOW
 fi
-ts_touch() {
-    TZ=UTC touch -t "$(date -u -d "@$2" +%Y%m%d%H%M.%S 2>/dev/null || date -u -r "$2" +%Y%m%d%H%M.%S)" "$1"
-}
 cod_doc() { ts_touch "$tmp/$K-N1-slug-2026-10-21.md" "$((NOW - $1))"; }
 cod_comment() { printf 'Yotam Leopold\t%s\n%s\n' "$(iso_at "$1")" "$2" > "$FX/comments.$K"; }
 if _part d; then

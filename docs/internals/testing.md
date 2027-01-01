@@ -16,6 +16,17 @@ that fails for an unrelated reason). Before removing a test it requires a
 candidate-evidence record. A new or repaired assertion is shown RED against the
 broken subject before it goes green.
 
+Five traps that pass at home and fail on GitHub:
+
+- **A full home folder.** GitHub's is nearly empty. Build what the test reads in a scratch `HOME`.
+- **User namespaces.** Some containers have none. Ask first, and report a skip as a skip.
+- **Long output cut off**, often at 64 KB. `process.exit()` in Node drops what a pipe has not taken yet. Set
+  `process.exitCode` and return.
+- **A new prompt file.** Where `scripts/models/test-prompt-targets.sh` looks, it needs its entry in
+  `scripts/models/prompt-targets.json`.
+- **A suite over 600 seconds.** The runner ends it there, unless it has a longer limit of its own. Split it
+  before it gets close.
+
 ## Removal ratchets are one-shot helpers
 
 A removal ratchet checks that something removed stays removed: a retired term,
@@ -105,9 +116,8 @@ gets exit 96 by design. Point it at a scratch copy instead.
 
 `bash scripts/ci/run-shell-tests.sh` runs the full shell-test corpus. It is
 the same entrypoint CI's `shell-unit` job runs, matrixed over
-`ubuntu-latest` (the required, gating worker on every push/PR). Windows is
-dropped and macOS runs on its own cadence workflow, so no PR, no
-nightly and no manual dispatch of `ci.yml` runs a Windows or macOS shard. Running the
+`ubuntu-latest`. macOS is checked on a Mac, so no
+run of `ci.yml` has a macOS shard. Running the
 full corpus is slow and noisy — run it in a subagent rather than foregrounding
 it in an interactive session.
 
@@ -126,84 +136,21 @@ concurrent jobs and only 5 macOS, so keep to one OS unless the change is
 OS-specific. It needs `os-verify.yml` on the default branch, and a branch
 whose diff is docs-only reports `0 impacted shell suites` and passes.
 
-### macOS runs on its own cadence, not the nightly
+### macOS is checked on a Mac
 
-macOS shell-unit is `.github/workflows/macos-cadence.yml` (`CI (os:macos
-cadence)`): Tuesday + Friday 05:43 UTC, the same 8-shard partition and
-`SUITE_TIER_MODE=all` corpus the nightly's macOS workers had. `ci.yml` contains no
-macOS job and no macOS health step, so a macOS red is a red of *that* workflow
-and never of `CI` or main. It is never on `push` and never on an unlabelled PR,
-and a red shard is not `continue-on-error`: it reddens the cadence run, which is
-the point.
+`ci.yml` contains no macOS job, so a macOS red is never a red of `CI` or main. Run the changed
+suites on a Mac by name: `bash scripts/ci/run-shell-tests.sh --only-list <file> .`. A one-off run on
+GitHub's macOS machines is a dispatch of `os-verify.yml`.
 
-**Proving a macOS fix inside its PR: the `ci:macos` label.** A PR that fixes
-macOS code (or whose brief says macOS) gets the label before `READY`; the
-workflow then runs on the PR head when the label is added and on every later
-push, and both its jobs are skipped on a PR without the label (after a push an unlabelled PR
-lists its two `macos-cadence` checks as skipped, which use no macOS runner, so
-the rule that PRs spend no macOS shards stands). A PR run
-never records breakages and never uploads `macos-breakage-record`: that record
-belongs to main's cadence runs.
+### A macOS red is a split slice, never a hold
 
-```bash
-gh pr edit <pr> --add-label ci:macos             # run the macOS suites on this PR's head
-gh workflow run macos-cadence.yml --ref main     # dispatch (the file must be on the ref's default branch)
-gh run list --workflow macos-cadence.yml         # its runs, apart from the nightly `CI` runs
-```
+A PR is never blocked on an OS it did not run. When a run on a Mac is red:
 
-**A macOS fix worker proves only its own suites.** A full run is 8
-shards and 70-110 min, and it is red from suites unrelated to the PR. Dispatch
-the PR branch with `suites` set instead: one runner runs just those suites
-(`run-shell-tests.sh --only-list`) in minutes.
-
-```bash
-gh workflow run macos-cadence.yml --ref <branch> -f suites="<path/test-a.sh> <path/test-b.sh>"
-```
-
-`suites` is space-separated repo-relative `test-*.sh` paths. The run is titled
-`macos-cadence suites: <paths>`, and `ready-check.sh` item 10 accepts it when
-the run's log shows `[PASS] <suite>` for every named suite, however red the rest
-is; a named suite that failed or never ran fails the check and is named. The
-route holds only when the named suites cover every `test-*.sh` the PR changes
-(an unnamed one fails the check and is named) and the PR's `macos-cadence.yml`
-diff is the `suites` wiring alone; any other workflow edit still needs an
-unfiltered dispatch at the head, green or red only where main already is. A
-filtered run records no breakage metric
-(a partial run would read the unlisted suites as fixed); empty `suites` is the
-unchanged full cadence.
-
-**Breakage metric.** Every cadence run's `summary` job records which suites are
-red now that were green on the previous completed cadence run
-(`scripts/ci/macos-breakage.sh`): a row in the run's job summary (both head
-shas + the new breakages), and a `macos-breakage-record` artifact
-(`record.json`, kept 90 days). A red run with no failed suite, or with fewer
-shard reports than expected, is flagged `infra_suspect` — a shard died before
-reporting, so the list is incomplete. To read it back:
-
-```bash
-bash scripts/ci/macos-breakage.sh report --repo yotamleo-org/Himmel --limit 12
-```
-
-It prints one line per recorded run (date, run id, head, previous head,
-red/new counts, new suites) then `runs` and `new_breakages` per ISO week.
-
-### A nightly OS red is a split slice, never a hold
-
-macOS is verified by the cadence above (Windows is dropped); nothing else
-runs it: there is no per-PR all-OS proof, and a PR is never blocked on an OS
-it did not run. When the nightly goes red, or the macOS cadence goes
-red:
-
-- **The nightly files it.** A red `shell-unit` aggregator runs
-  `scripts/ci/shell-extended-nightly-issue.sh`, which opens or refreshes ONE
-  consolidated issue (label `shell-extended-nightly-ci`) and closes it when the
-  nightly goes green. A red macOS cadence run files nothing: read the run's summary
-  (new breakages) or `macos-breakage.sh report`.
 - **The chief splits it.** The chief turns each distinct failure cluster
   into its own ticket under the epic that owns the OS-portability work,
   one slice per cluster. The slice is fixed and
   verified like any other change; it is **never** a hold on an unrelated PR.
-- **Verifying a slice before the next cadence run** is optional and operator-
+- **Verifying a slice on GitHub** is optional and operator-
   requested only: the diagnostic `os-verify.yml` workflow
   dispatches the impacted suites on one OS. It is not a per-PR gate and no worker
   dispatches it unasked.
@@ -324,27 +271,18 @@ path, rather than guessing, when the path has no mapping; `--runner-check` is
 a drift guard that fails when ci.yml runs a JS/TS test invocation the map does
 not yet cover.
 
-### PR shards run the impacted suites
+### A pull request runs the tests of its files
 
-On a pull request to `main`, the 8 `shell-unit-shard` jobs run only the
-suites that the **base** commit's `scripts/ci/impacted-selection.sh` selects
-for the PR's diff (`SUITE_IMPACTED_FROM_BASE`). The script decides on the
-**full** sweep in any of these cases:
+The `tests` job of `pr.yml` asks `scripts/ci/pick-tests.sh` which tests the changed files need: a
+changed test, a test named after a changed file, a changed package, and the rows of
+`scripts/ci/pick-tests.tsv`. The shell tests are split over as many runners as
+`plan-shards.sh` finds worth it. The Go tests of a changed module run in a job
+beside them; `core.yml` and `controlplane.yml` add the race detector, format and build. A changed file without a test of its own is
+named in the log. Everything else runs in the full run on main.
 
-- the PR changes a path listed in `scripts/ci/ci-trust-paths.txt` (ci.yml,
-  the runner, the selector, the trust list itself). PR shards run
-  `SUITE_TIER_MODE=impacted`, which has no tier floor, so every trust path
-  counts. Under `SUITE_TIER_MODE=pr`, the rollback mode, only the
-  selector-integrity paths count: ci.yml, `run-shell-tests.sh`,
-  `impacted-selection.sh`, `ci-trust-paths.txt`, `suite-tiers.tsv`,
-  `scripts/cr/impacted-*` and `anchor-handoff.sh`. Any other trust path gets
-  the impacted suites plus the PR tier;
-- the base is not on `origin/main`;
-- the base predates the script;
-- the selector errors.
+### The full run on main
 
-A docs-only PR's shards exit 0 with nothing to run, so all required contexts
-still report. Each shard writes a manifest (`SUITE_MANIFEST`) that holds the
+Each shard writes a manifest (`SUITE_MANIFEST`) that holds the
 selection header and every suite's fate. The `shell-unit` aggregator
 recomputes the selection and runs `scripts/ci/shard-manifest-verify.sh`, which
 fails the check when:
@@ -357,10 +295,9 @@ fails the check when:
 - a suite ran red;
 - a suite was left unrun.
 
-The push run on main, the main cron sweep,
-a `workflow_dispatch` and the nightly schedule run the full sweep minus the
-suites in `scripts/ci/full-run-leaves-out.txt`. A pull request still selects
-those suites like any other. `scripts/ci/daily-suites.sh` runs them once a day
+The run on main, started by `main-full.yml` or by hand, is the full sweep minus the
+suites in `scripts/ci/full-run-leaves-out.txt`. A pull request that touches
+such a suite still runs it. `scripts/ci/daily-suites.sh` runs them once a day
 on `main` off GitHub and reports a red, a missing result and a suite with no
 result since the last scheduled run. A manual full run leaves them out as well, so before a release tag every listed
 suite needs a `pass` row in `~/.himmel/state/daily-suites.tsv`; check the commit
@@ -371,24 +308,6 @@ still: in a watched repo that holds the list, its `cadence=` field reads
 `impacted-suites.sh --selector-miss` rows in the step summary and in the
 `selector-miss-ledger` artifact. Those rows name the red suites a PR run
 would not have selected.
-
-### PR jobs and shard setup skip when the diff cannot reach them
-
-On a pull request a `plan` job runs the **base** commit's
-`scripts/ci/pr-plan.sh` over `scripts/ci/pr-job-gates.txt` (`<group> <ERE>`
-lines) and exposes one `run_<group>` output per gated job. A gated job skips only
-when the plan succeeded and said `false`; a plan that failed, printed nothing
-or did not run (push, schedule, dispatch) runs everything. The plan is all-true
-on a trust-path diff, a path no group names, a base without the gates file or
-any selector error, or an invalid regex in the list. `secret-scan` is not
-gated (a secret can land in any file). Only path-pure jobs are gated; a job
-whose suites glob or run files no gate group can enumerate (`lint`,
-`bun-suites`, `claude-startup`, `lanes-and-trust-suites`,
-`hook-lib-suites`, `observability-and-himmelctl-suites`, `other-js-suites`) is ungated and runs on
-every PR (trust judges j2543e, j2543g), pinned by test-pr-plan.sh A8. Gated
-non-matrix jobs (`git-env-scrub`, ...) skip at job level, which reports
-`skipped`. The matrix required job `node-suites` and `security-scan` always
-start and skip their steps, so every required name still reports.
 
 The short checks (`secret-scan`, `bwk-awk-mktemp-gate`, `unchecked-mktemp-range`,
 `commit-lint`, `jira-cli-smoke`, `claude-startup`, `guardrail-matrices`,
@@ -406,14 +325,7 @@ same selection env and skips the apt/bun/ffmpeg/gitleaks/pre-commit setup when
 it has not. The run step and manifest upload stay unconditional, so the
 aggregator's manifest verification is unchanged.
 
-On a pull request of this repository, the repository variables `CI_PLAN_RUNNER` and
-`CI_GATE_RUNNER` name the machine label for `plan` and `ci-gate`. Name only a label
-that starts a fresh machine for each job. When its jobs fail or stay queued, clear the
-variable (`gh variable delete CI_GATE_RUNNER`): the next run takes `ubuntu-24.04`, as
-forks and all other runs always do.
-
-The plan also sizes the matrix, on a pull request and on a main-sweep, nightly or
-manual run (those over the full sweep).
+The `plan` job sizes the matrix.
 `scripts/ci/plan-shards.sh` costs each selected suite from
 `scripts/ci/suite-durations.tsv`. A suite missing from the ledger costs the
 median, and `scripts/ci/ledger-drift.sh --no-row` lists it. It packs the suites longest-first and picks the fewest shards (at most `CI_MAX_SHARDS`, 32 when unset) whose
@@ -421,7 +333,7 @@ slowest shard stays under max(90 s, the makespan at that cap). The shard total
 reaches the run step's `--shard i/N` and the aggregator's `--shards`. If the
 `--list` fails, the plan falls back to the per-shard `shard-has-work.sh` probes
 at the cap. If the plan job times out or leaves no output, a pull request runs
-all 32 shards of 32, and a nightly, main-sweep or manual run 8. A shard that
+all 32 shards of 32, and a run on main 8. A shard that
 spends its 2700 s run budget says it ran out of time and names the suites that
 did not run. The two fallback counts are spelled at three sites in `ci.yml` (the
 matrix list, the run step and the aggregator's `SHARD_TOTAL`);
@@ -542,7 +454,7 @@ still exactly the unsharded run list.
 - **Renewing it.** `bash scripts/ci/ledger-drift.sh --renew suite-durations.renewed.tsv`
   uses the last five green `main` runs. A suite needs at least three measurements.
   An existing row changes only when the median differs by more than 25% and
-  more than 15 seconds. The daily `ledger-drift` workflow offers the list and
+  more than 15 seconds. It offers the list and
   report in the `suite-durations-renewed` artifact. Review both before copying
   the list into `scripts/ci/suite-durations.tsv` in a single pull request.
 - **A row naming a suite that no longer exists** is ignored for assignment —
@@ -613,6 +525,27 @@ The reproduction of the telegram failure mode lives in
 `--dots` and `--test-reporter=dot` are chosen, not an oversight: a noisy
 default reporter buries the PASS/FAIL summary line in per-case output and
 costs extra tail/grep round-trips to recover it.
+
+## Opting in to billed model calls
+
+If your script makes a billed model call, require an explicit opt-in before
+the call. Give every `test-*-live.sh` suite a header too. Use `#` or `//`
+to match the language.
+
+- `# billed-opt-in: --billed|HIMMEL_BILLED_OK` lists the options the script
+  checks. Keep just one if it accepts only one. To run it on demand, pass
+  `--billed` or set `HIMMEL_BILLED_OK=1` for that command. Without opt-in,
+  exit with status 2 or, for a live suite, print `SKIP` and exit with status 0.
+- `# billed-opt-in: arming` applies when the operator opts in by arming a
+  cadence. The file must be a `*-cadence.sh` script or be named by one.
+- `# billed-exempt: <reason>` explains why the file makes no billed call
+  of its own, for example when it only mentions a command in help text.
+- `# billed-daemon: <capIdentifier>` names the cap a long-running daemon
+  uses to bound its calls.
+
+Run `bash scripts/ci/test-billed-optin.sh --lint` to check the headers.
+The lint looks for each declared option or cap in the code. Test the
+refusal path too, so a missing opt-in cannot trigger a billed call.
 
 ## Plugin evals (on-demand, billed)
 
@@ -726,4 +659,4 @@ rerun, so a `gh` error there reruns nothing and exits 1. The PR heads are
 re-read right before each rerun and a moved head is skipped, so a fleet pass can
 rerun some PRs and still exit 1 when a later re-read or rerun fails.
 
-`bash scripts/lint/flag-parity.sh [--staged | --changed A..B] --baseline scripts/lint/flag-parity-baseline.tsv` fails a doc (`docs/`, `.claude/commands/`, skills) that writes a `--flag` after a tracked script name the script lacks; `--advisory` lists usage-header flags no doc mentions. Pre-commit and the CI lint job run it; ~0.3 s on the full tree.
+`bash scripts/lint/flag-parity.sh [--staged | --changed A..B] --baseline scripts/lint/flag-parity-baseline.tsv` fails a doc (`docs/`, `.claude/commands/`, skills) that writes a `--flag` after a tracked script name the script lacks; `--advisory` lists the flags in a usage header or help text that no doc mentions. Pre-commit and the CI lint job run it; ~0.3 s on the full tree.

@@ -39,6 +39,7 @@ if ! { [ -r "$_gu_lib" ] && . "$_gu_lib"; } 2>/dev/null; then
     exit 2
 fi
 if [ "$tool" != PowerShell ]; then
+    guard_drop_rtk "$cmd"; cmd=$GU_NO_RTK
     guard_unwrap "${BASH_SOURCE[0]}" "$cmd" || exit 2
 fi
 

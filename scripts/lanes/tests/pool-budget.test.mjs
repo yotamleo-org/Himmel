@@ -101,7 +101,7 @@ const lit = (n) => ['node', '-e', `console.log(${JSON.stringify(n)})`];
 
 test('PB2 caps', () => {
   assert.deepEqual(caps({ env: {}, configDir: fresh('x'), ceiling: 1000 }).r, {
-    build_wip: 20, parked_pr: 30, worktree_ceiling: 1000,
+    build_wip: null, parked_pr: null, worktree_ceiling: 1000,
     sources: { build_wip: 'default', parked_pr: 'default', worktree_ceiling: 'flag' },
   });
   const env = { HIMMEL_BUILD_WIP_CAP: '10', HIMMEL_PARKED_PR_CAP: '10' };
@@ -116,10 +116,10 @@ test('PB2 caps', () => {
   assert.equal(bad.r.build_wip, 12);
   for (const v of ['0', 'x', '100001', '1.5']) {
     const r = caps({ env: { HIMMEL_BUILD_WIP_CAP: v }, configDir: fresh('x'), ceiling: 1000 });
-    assert.equal(r.r.build_wip, 20);
+    assert.equal(r.r.build_wip, null);
     assert.equal(r.lines.length, 1);
   }
-  assert.throws(() => caps({ env: {}, configDir: fresh('x'), ceiling: 40 }), (e) => e instanceof PoolBudgetInputError && /20/.test(e.message) && /30/.test(e.message) && /40/.test(e.message));
+  assert.throws(() => caps({ env: { HIMMEL_PARKED_PR_CAP: '30' }, configDir: fresh('x'), ceiling: 20 }), (e) => e instanceof PoolBudgetInputError && /30/.test(e.message) && /20/.test(e.message));
   for (const cmd of [['bash', '-c', 'exit 1'], lit('abc'), ['bash', '-c', 'printf "1\\n2\\n"'], lit(0), lit(100001)]) {
     assert.throws(() => caps({ env: process.env, configDir: fresh('x'), ceilingCmd: cmd }), PoolBudgetInputError);
   }
@@ -161,15 +161,26 @@ test('PB2 caps', () => {
   }
 });
 
+test('PB2c no built-in caps, a configured one still holds', () => {
+  const many = { v: 1, build: Array.from({ length: 25 }, (_, i) => ({ key: `ACME-${i + 1}`, track: 'default', ready_to_park: false })), parked: [], waiting: [{ key: 'ACME-99', track: 'default', since: '2026-11-01T00:00:00Z', size: 'M' }] };
+  const open = plan(many, { build_wip: null, parked_pr: 30 });
+  assert.deepEqual([open.caps.build_wip, open.over_cap.build, open.launch?.key, open.blocked], [null, 0, 'ACME-99', []]);
+  const full = st({ build: [bld('default', true)], parked: Array.from({ length: 40 }, (_, i) => prk('default', i + 1)) });
+  const free = plan(full, { build_wip: null, parked_pr: null });
+  assert.deepEqual([free.caps.parked_pr, free.over_cap.parked, free.park_refused], [null, 0, []]);
+  const held = plan(many, { build_wip: 25, parked_pr: 30 });
+  assert.deepEqual([held.launch, held.blocked], [null, ['build-full']]);
+});
+
 test('PB2b room', () => {
   const room = (args, env = {}) => run(MODULE, ['room', ...args], { env: { HIMMEL_CONFIG_DIR: fresh('x'), ...env } });
   const ok = room(['--build', '18', '--parked', '4']);
   assert.equal(ok.code, 0, ok.err);
   assert.deepEqual(JSON.parse(ok.out), {
-    build: { used: 18, cap: 20, room: 2, source: 'default' },
-    parked: { used: 4, cap: 30, room: 26, source: 'default' },
+    build: { used: 18, cap: null, room: null, source: 'default' },
+    parked: { used: 4, cap: null, room: null, source: 'default' },
   });
-  const over = JSON.parse(room(['--build', '33', '--parked', '30'], { HIMMEL_BUILD_WIP_CAP: '30' }).out);
+  const over = JSON.parse(room(['--build', '33', '--parked', '30'], { HIMMEL_BUILD_WIP_CAP: '30', HIMMEL_PARKED_PR_CAP: '30' }).out);
   assert.deepEqual(over.build, { used: 33, cap: 30, room: 0, source: 'env' });
   assert.equal(over.parked.room, 0);
   const guarded = { HIMMEL_CONFIG_DIR: writeCfg({ policy: { HIMMEL_WORKTREE_CEILING: 0, workflowGuards: { worktree_ceiling: true } } }) };

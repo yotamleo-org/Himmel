@@ -1,25 +1,19 @@
 #!/usr/bin/env bash
 # JIRA_PROJECT_KEY verify, with an optionality gate.
-#
-# Usage: bash scripts/setup/check-jira-key.sh <required|optional>
-#
-#   required  (--with-jira)   unset key -> loud error + rc=1 (setup aborts)
-#   optional  (default)       unset key -> one-line skip notice + rc=0
-#   key set                   echo it + rc=0 (either mode)
-#   tracker not jira:  a set key no longer counts: the
-#                             tracker comes from scripts/lib/project-mode.sh
-#                             (TRACKER > git config himmel.tracker > jira when
-#                             the key is set); required -> rc=1, optional -> skip
-#   TRACKER=jira, no key     rc=1 in EITHER mode: an explicit jira tracker
-#                             without a key is a config error, not a skip
-#
-# Extracted from setup.sh step 0.4 so the gating logic is hermetic-
-# testable (test-check-jira-key.sh).
 set -euo pipefail
 
 mode="${1:-optional}"
 case "$mode" in
   required|optional) ;;
+  -h|--help)
+    cat <<'USAGE'
+check-jira-key.sh - check that setup can use Jira: JIRA_PROJECT_KEY is set and the tracker is jira.
+
+Usage: check-jira-key.sh [required|optional]     (default: optional)
+Exit codes: 0 the key is usable, or optional and Jira is skipped; 1 required but not
+usable, or the tracker setting is invalid (also TRACKER=jira without a key, in either mode); 2 usage.
+USAGE
+    exit 0 ;;
   *) echo "usage: check-jira-key.sh <required|optional>" >&2; exit 2 ;;
 esac
 

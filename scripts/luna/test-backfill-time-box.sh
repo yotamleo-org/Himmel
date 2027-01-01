@@ -63,12 +63,13 @@ new_sandbox() {
     done
     printf '{"enabled":true,"vault_path":"%s"}\n' "$VAULT" > "$REPO/.claude/end-session-wiki.json"
     printf '0\n' > "$SB/clock"
+    jq -n --arg v "$VAULT" '{vaults: {v: $v}}' > "$SB/luna-vaults.json"
 }
 
 run_backfill() {
     OUT="$(STEP_CLOCK_FILE="$SB/clock" STEP_CLOCK_STEP="${STEP:-10}" BACKFILL_NOW_CMD="$STEP_CLOCK" \
         bash "$BACKFILL" --projects-dir "$PROJ" --project "$REPO" --state-file "$STATE" \
-        --vault-registry /dev/null "$@" 2>&1)"
+        --vault-registry "$SB/luna-vaults.json" "$@" 2>&1)"
     RC=$?
 }
 
@@ -196,6 +197,7 @@ for r in a b; do
     git -C "$SB/repo-$r" init -q
     printf '{"enabled":true,"vault_path":"%s"}\n' "$SB/vault-$r" > "$SB/repo-$r/.claude/end-session-wiki.json"
 done
+jq -n --arg a "$SB/vault-a" --arg b "$SB/vault-b" '{vaults: {a: $a, b: $b}}' > "$SB/luna-vaults.json"
 n=0
 for r in b b a a; do
     n=$((n + 1))
@@ -210,7 +212,7 @@ printf '0\n' > "$SB/clock"
 run_in_repo() {
     OUT="$(cd "$SB/repo-$1" && HOME="$SB/home" STEP_CLOCK_FILE="$SB/clock" BACKFILL_NOW_CMD="$STEP_CLOCK" \
         bash "$BACKFILL" --source codex --codex-sessions-dir "$CODEX" --state-file "$STATE" \
-        --vault-registry /dev/null --time-box "$2" 2>&1)"
+        --vault-registry "$SB/luna-vaults.json" --time-box "$2" 2>&1)"
     RC=$?
 }
 vault_notes() { find "$SB/vault-$1/sessions" -type f -name '*.md' 2>/dev/null | wc -l | tr -d ' '; }

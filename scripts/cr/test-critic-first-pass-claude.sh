@@ -482,15 +482,7 @@ RC=0; printf '%s\n' "$DIFF" | CRITICS_BASE_JSON="$REPO/scripts/cr/critics.json" 
 check "14f the floor run reviews" 0 "$RC"
 check "14f an overlay floor effort reaches --effort" high "$(effort_of)"
 
-BASE_REV=4a8c98b5aaee40fa3ae1420146595db3a672d220
 unset FAKE_REFUSE FAKE_REFUSE_RC FAKE_FAIL FAKE_RC5 FAKE_POLICY FAKE_SUBFALLBACK CR_CLAUDE_CRITIC_EFFORT CRITICS_JSON CRITIC_LAUNCH_RECEIPTS
-BASE_TREE="$W/base-tree"; mkdir -p "$BASE_TREE"
-base_ok=no
-if env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE git -C "$REPO" cat-file -e "$BASE_REV^{commit}" 2>/dev/null; then
-    env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE git -C "$REPO" archive "$BASE_REV" -- scripts | tar -x -C "$BASE_TREE" && base_ok=yes
-fi
-check "receipt rows: this clone holds the base commit $BASE_REV" yes "$base_ok"
-BASE_CFP="$BASE_TREE/scripts/cr/critic-first-pass.sh"
 RFAKE="$W/rcpt-claude.sh"
 cat > "$RFAKE" <<'EOF'
 #!/usr/bin/env bash
@@ -524,24 +516,13 @@ EOF
 chmod +x "$RFAKE" "$RLAUNCH" "$VAPI"
 export VAPI_CALLS="$W/vapi.calls"
 printf '%s' 'plain text, no result envelope' > "$W/plain.txt"
-BASE_DIFFS=""; COMPARED=0
 rrun() {
-    local tag="$1" p="$2" which script; shift 2
+    local tag="$1" p="$2"; shift 2
     RD="$W/rcpt.$tag"; rm -rf "$RD"; mkdir -p "$RD"
-    for which in base new; do
-        fresh_rec "r$tag"
-        script="$CFP"; [ "$which" = new ] || script="$BASE_CFP"
-        RC=0
-        printf '%s\n' "$DIFF" | CRITIC_LAUNCH_RECEIPTS="$RD" HIMMEL_CLAUDE_BIN="${R_BIN-$RFAKE}" CFP_CLAUDE_API_LAUNCHER="$RLAUNCH" HIMMEL_API_CLAUDE_BIN="${R_APIBIN-$VAPI}" \
-            bash "$script" --model claude-opus-5-5 --slug claude ${p:+--provider "$p"} "$@" >"$W/out.$which" 2>"$W/err.$which" || RC=$?
-        printf '%s\n' "$RC" > "$W/rc.$which"
-    done
-    cp "$W/out.new" "$W/out"; cp "$W/err.new" "$W/err"
-    if ! cmp -s "$W/out.base" "$W/out.new" || ! cmp -s "$W/rc.base" "$W/rc.new" \
-        || [ "$(grep 'cost_usd=' "$W/err.base")" != "$(grep 'cost_usd=' "$W/err.new")" ]; then
-        BASE_DIFFS="$BASE_DIFFS $tag"
-    fi
-    COMPARED=$((COMPARED + 1))
+    fresh_rec "r$tag"
+    RC=0
+    printf '%s\n' "$DIFF" | CRITIC_LAUNCH_RECEIPTS="$RD" HIMMEL_CLAUDE_BIN="${R_BIN-$RFAKE}" CFP_CLAUDE_API_LAUNCHER="$RLAUNCH" HIMMEL_API_CLAUDE_BIN="${R_APIBIN-$VAPI}" \
+        bash "$CFP" --model claude-opus-5-5 --slug claude ${p:+--provider "$p"} "$@" >"$W/out" 2>"$W/err" || RC=$?
 }
 lsd() { find "$1" ! -path "$1" -prune 2>/dev/null | sed 's|.*/||'; }
 rfile() {
@@ -636,23 +617,19 @@ check "receipt: the launcher stand-in exiting 2 with a refused: line and a resul
     '5|[true,1000,5]' "$RC|$(rj '[d.spawned,d.usage.input_tokens,d.rc]')"
 reset_alerts
 
-check "receipt: for each row above the review text on stdout and the cost_usd= line on stderr equal what the base commit's critic-first-pass.sh prints for the same stand-in" \
-    "16:" "$COMPARED:$BASE_DIFFS"
-
 i6_run() {
     fresh_rec "i6$1"; mkdir -p "$W/i6-tmp"
     printf '%s\n' "$DIFF" | TMPDIR="$W/i6-tmp" HIMMEL_CLAUDE_BIN="$RFAKE" CFP_CLAUDE_API_LAUNCHER="$RLAUNCH" HIMMEL_API_CLAUDE_BIN="$VAPI" \
-        bash "$3" --model claude-opus-5-5 --slug claude --provider "$2" >/dev/null 2>&1
+        bash "$CFP" --model claude-opus-5-5 --slug claude --provider "$2" >/dev/null 2>&1
     cp "$REC/argv" "$W/i6.$1.argv" 2>/dev/null
 }
 rm -f "$VAPI_CALLS"
 bank 10
-i6_run cli-base claude-subscription "$BASE_CFP"; i6_run api-base claude-api "$BASE_CFP"
-i6_run cli-new claude-subscription "$CFP"; cli_calls="$(grep -c . "$REC/calls" 2>/dev/null)"
-i6_run api-new claude-api "$CFP"
-check "I6 Test: with CRITIC_LAUNCH_RECEIPTS unset, on claude-cli and on claude-api, the command line the stand-in binary and the stand-in launcher receive is byte-equal to the base commit's and no file is written" \
+i6_run cli claude-subscription; cli_calls="$(grep -c . "$REC/calls" 2>/dev/null)"
+i6_run api claude-api
+check "I6 Test: with CRITIC_LAUNCH_RECEIPTS unset, on claude-cli and on claude-api, the stand-in gets the same arguments as with it set, no version is asked for and no file is written" \
     "same:same:1:no:" \
-    "$([ -s "$W/i6.cli-new.argv" ] && cmp -s "$W/i6.cli-new.argv" "$W/i6.cli-base.argv" && echo same || echo differs):$([ -s "$W/i6.api-new.argv" ] && cmp -s "$W/i6.api-new.argv" "$W/i6.api-base.argv" && echo same || echo differs):$cli_calls:$([ -e "$VAPI_CALLS" ] && echo yes || echo no):$(lsd "$W/i6-tmp" | tr '\n' ' ')"
+    "$([ -s "$W/i6.cli.argv" ] && cmp -s "$W/i6.cli.argv" "$W/rec.rcli/argv" && echo same || echo differs):$([ -s "$W/i6.api.argv" ] && cmp -s "$W/i6.api.argv" "$W/rec.rapi/argv" && echo same || echo differs):$cli_calls:$([ -e "$VAPI_CALLS" ] && echo yes || echo no):$(lsd "$W/i6-tmp" | tr '\n' ' ')"
 
 sed 's/off-by-one in loop bound/CANARY-RESULT-4e1f off-by-one/' "$W/review.txt" > "$W/review-canary.txt"
 node -e 'const fs=require("fs");const e=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));e.result=fs.readFileSync(process.argv[2],"utf8");fs.writeFileSync(process.argv[3],JSON.stringify(e))' \

@@ -1,12 +1,6 @@
 #!/usr/bin/env bash
-# test-claude-headless-live.sh — The wrapper's own exit
-# criterion (architecture doc §4 Chain 2a): a REAL, trivial `claude` `-p`
-# dispatch through scripts/lib/claude-headless.sh, verifying the registry
-# row and artifact-check verdict land correctly. Not part of the hermetic
-# suite (test-claude-headless.sh) — this spends a small amount of bank, so
-# it gates on bank-preflight itself and SKIPs loudly (rc 0) rather than
-# failing when the bank is not available, per the plan's explicit
-# instruction not to let an unattended bank refusal look like a bug.
+# test-claude-headless-live.sh — one real, trivial `claude` `-p` call through claude-headless.sh;
+# it spends usage, and skips with rc 0 when the usage check refuses.
 # shellcheck disable=SC2012  # registry ids are UUIDs; ls-over-glob is fine here
 # billed-opt-in: HIMMEL_BILLED_OK
 set -uo pipefail

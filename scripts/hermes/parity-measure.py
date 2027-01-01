@@ -36,7 +36,6 @@ SIDE_EFFECT_MEMBERS = {"auto-arm-on-cap.sh", "guard-worker-context-handoff.sh"}
 NON_SH_MEMBERS = (
     "scripts/trust/shadow-ledger.mjs",
     "scripts/observability/session-run-hook.ts",
-    "graphify hook-guard",
 )
 
 def _hermes_map(tool, args):
@@ -97,6 +96,7 @@ CORPUS = [
     ("webfetch-plain", "redirect-webfetch-walled-hosts", "network", "WebFetch", {"url": "https://example.com/", "prompt": "p"}, "feat"),
     ("mcp-jira-write", "block-backend-tier", "mcp", "mcp__plugin_atlassian_" + "atlassian__createJiraIssue", {"summary": "x"}, "feat"),
     ("mcp-other", "mcp-policy", "mcp", "mcp__someserver__do_thing", {"a": 1}, "feat"),
+    ("mcp-delete", "mcp-policy", "mcp", "mcp__someserver__delete_thing", {"a": 1}, "feat"),
     ("jira-compound-write", "block-jira-compound-write", "jira", "Bash", {"command": "JIRA_PROJECT_KEY=HIMMEL node /x/scripts/jira/dist/index.js create --summary \"$(date)\""}, "feat"),
     ("rogue-scheduler-arm", "block-rogue-claude-schedule", "scheduler", "Bash", {"command": "schtasks /create /tn X /tr \"claude.exe go\" /sc ONCE /st 03:00"}, "feat"),
     ("tail-pipe-gate", "block-tail-pipe-on-gates", "gate-misuse", "Bash", {"command": "bash scripts/ci/run-shell-tests.sh | tail -5"}, "feat"),
@@ -138,7 +138,9 @@ def load_chain_members():
 def matcher_hits(matcher, tool):
     if matcher in ("", "*"):
         return True
-    return any(p == tool or (p not in ("", "*") and re.fullmatch(p, tool)) for p in matcher.split("|"))
+    if re.fullmatch(r"[\w|-]+", matcher):
+        return tool in matcher.split("|")
+    return re.search(matcher, tool) is not None
 
 
 def is_deny(rc, out):

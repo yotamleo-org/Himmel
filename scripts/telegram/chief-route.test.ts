@@ -361,7 +361,7 @@ test("bare /chief and /chiefs retain typed, sender and allowed-chat authority ga
       const g: ConsoleRouteGate = { authorize: (from, chat) => from === 1 && chat === 1, reply: async (_chat, t) => { replies.push(t); } };
       await handleInbound(r, say(text, extra), async () => {}, undefined, async () => "spawn-high", undefined, undefined, undefined, undefined, g);
       expect(readFileSync(f, "utf8")).toBe("");
-      expect(replies).toEqual([]);
+      expect(replies).toEqual(text === "/chiefs" && "caption" in extra ? ["⚠️ /chiefs must be a typed message, not a caption — nothing was sent."] : []);
     }
   }
 });
@@ -752,7 +752,7 @@ test("R1.2 an unknown kind, a malformed kind, an unknown cadence worker and an u
   }
 });
 
-test("R1.4 replay 11-07: the operator gets the 4 controls and the sign-in line, the spool the 2 monitor lines and a copy of each classified one bar the sign-in line, the 6 silent lines nothing", async () => {
+test("R1.4 replay 11-07: the operator gets the 4 controls and the sign-in line, the spool the 2 monitor lines, the 6 silent lines nothing", async () => {
   const replay = readFileSync(join(FIX, "replay-11-07.jsonl"), "utf8").replaceAll("@@KP@@", KP).split("\n").filter(Boolean).map((l) => JSON.parse(l) as { time: string; kind?: string; expect: string; text: string });
   expect(replay).toHaveLength(13);
   const real = JSON.parse(readFileSync(TABLE, "utf8"));
@@ -766,7 +766,7 @@ test("R1.4 replay 11-07: the operator gets the 4 controls and the sign-in line, 
   }
   const queued = operatorOutbox(r).map((m) => m.text);
   expect(queued).toHaveLength(5);
-  expect(spool(r).map((m) => m.kind)).toEqual(["cadence:vault-stall", "cache-health", "merge-blocked", "token-in-output", "hold-ask-operator"]);
+  expect(spool(r).map((m) => m.kind)).toEqual(["cadence:vault-stall", "cache-health"]);
   for (const t of [...queued, ...spool(r).map((m) => m.text)]) plainWords(t);
   expect(routeLog(r)).toHaveLength(13);
   const before = JSON.parse(JSON.stringify(real));
@@ -775,7 +775,7 @@ test("R1.4 replay 11-07: the operator gets the 4 controls and the sign-in line, 
   const s1 = root();
   for (const l of replay) await route([...(l.kind ? ["--kind", l.kind] : []), "operator", l.text], { r: s1, table: s1Table });
   expect(operatorOutbox(s1)).toHaveLength(7);
-  expect(spool(s1)).toHaveLength(7);
+  expect(spool(s1)).toHaveLength(2);
 });
 
 test("R1.5 the cap: 900 characters of merge-blocked go out whole, over the cap and never cut; a long Do: step and chief-reply go uncut", async () => {
@@ -7968,7 +7968,7 @@ const X3_ROUTE_KEEP = [
   "const APPROVALS_FILE = \"outside-pr-approvals.jsonl\";",
   "const manifestFile = (specs: string) => join(ledgerDirOf(specs), \"manifest.json\");",
   "  await appendFile(join(root, \"monitor\", \"outbox.jsonl\"), `${JSON.stringify({ text, kind, at: new Date().toISOString() })}\\n`, { mode: 0o600 });",
-  "      const file = join(root, \"sessions\", chat < 0 ? `group_${chat}` : \"__chat__\", \"outbox.jsonl\");",
+  "      const file = join(sessionDir(root, await chatSession(root, chat)), \"outbox.jsonl\");",
   "export const sentLedgerPath = (root: string): string => join(root, \"sent-ledger.jsonl\");",
   "const RULINGS_FILE = \"rulings-in-force.jsonl\";",
 ] as const;
@@ -10478,7 +10478,7 @@ test("short answer: an older block file is refused as not newer", async () => {
   await refusedWith(critical(true, t.specs, "C1", 1442, "a1"), t.specs, "is not newer than the latest round");
 });
 
-import { routeReply, queueFile, kindChat, readKindGroupKeys, copyToAlerts, loadClassTable, owedSendReceipt } from "./chief-route";
+import { routeReply, queueFile, kindChat, readKindGroupKeys, owedSendReceipt } from "./chief-route";
 
 const KG_DM = 7;
 const KG_ALERTS = -1001111;
@@ -10693,12 +10693,13 @@ test("kind groups K10: the process environment never sets a group chat", () => k
 }));
 
 const ROUTE_IDS: Record<string, number> = { "needs-you": -1004001, errors: -1004002, "go-grants": -1004003, "sign-in": -1004004, "spec-copy": -1004005 };
-const ROUTE_KINDS: Record<string, string> = { "needs-you": "merge-blocked", errors: "critic-no-review", "go-grants": "bypass-ask", "sign-in": "auth-expired", "spec-copy": "spec-cc" };
+const ROUTE_KINDS: Record<string, string> = { "needs-you": "merge-blocked", errors: "critic-no-review", "sign-in": "auth-expired", "spec-copy": "spec-cc" };
 
 test("routes R1: each group in the config section resolves to its chat, and the section wins over the old keys", () =>
   kindGroups({ conf: KG_BOTH, groups: { [String(ROUTE_IDS["go-grants"])]: { mode: "reply" } }, config: tgConfig(Object.fromEntries(Object.entries(ROUTE_IDS).map(([g, id]) => [g, { id, state: g === "spec-copy" ? "out" : "reply" }]))) }, async (r) => {
     for (const [group, kind] of Object.entries(ROUTE_KINDS)) await kgSend(r, kind, `${group} line Do: x`);
-    for (const [group, id] of Object.entries(ROUTE_IDS)) {
+    for (const group of Object.keys(ROUTE_KINDS)) {
+      const id = ROUTE_IDS[group];
       expect(chatRows(r, `group_${id}`).map((x) => x.text), group).toEqual([`${group} line Do: x`]);
       expect(chatRows(r, `group_${id}`)[0].fallback_group).toBe(group);
     }
@@ -10733,17 +10734,6 @@ test("routes R2: a listed chat takes routed lines only when the config and acces
       expect(chatRows(r, `group_${id}`).length, name).toBe(routed ? 1 : 0);
       expect(chatRows(r, "__chat__").length, name).toBe(routed ? 0 : 1);
       if (!routed) expect(routeLog(r)[0], name).toContain(" operator-fallback:errors ");
-    });
-  }
-});
-
-test("routes R2: a go-grants chat that is not a listed reply chat falls back to the DM, because nothing there could answer", async () => {
-  for (const groups of [{}, { "-1004003": {} }]) {
-    await kindGroups({ config: tgConfig({ "go-grants": { id: -1004003, state: "reply" } }), groups }, async (r) => {
-      await kgSend(r, "bypass-ask", "A chief asked. Do: reply go 4821");
-      expect(chatRows(r, "group_-1004003")).toHaveLength(0);
-      expect(chatRows(r, "__chat__")).toHaveLength(1);
-      expect(routeLog(r)[0]).toContain(" operator-fallback:go-grants ");
     });
   }
 });
@@ -10792,62 +10782,21 @@ test("routes R5: kind-groups and routes.ts show print the same rows, with the tw
     expect(text).toContain("default_chief=chief:himmel");
   }));
 
-test("alerts copy C1: an escalate line with a class row addressed to the DM is copied to the alerts spool after its own send", () =>
+test("one chat: a warning goes to its own chat and leaves nothing for the monitoring chat, a monitor line still goes there", () =>
   kindGroups({ conf: KG_BOTH }, async (r) => {
     await kgSend(r, "recover-failed", "Reboot recovery failed. Blocks: x. Do: y");
     await kgSend(r, "merge-blocked", "Merge refused. Blocks: x. Do: y");
-    expect(spool(r).map((x) => [x.kind, x.text])).toEqual([["recover-failed", "Reboot recovery failed. Blocks: x. Do: y"], ["merge-blocked", "Merge refused. Blocks: x. Do: y"]]);
+    expect(spool(r)).toEqual([]);
     expect(chatRows(r, `group_${KG_ALERTS}`)).toHaveLength(1);
     expect(chatRows(r, `group_${KG_STATUS}`)).toHaveLength(1);
+    await kgSend(r, "cadence:rollup", "The rollup ran late");
+    expect(spool(r).map((x) => [x.kind, x.text])).toEqual([["cadence:rollup", "The rollup ran late"]]);
   }));
 
-test("alerts copy C1: a DM-bound line with no group set is copied too", () => kindGroups({}, async (r) => {
+test("one chat: a warning with no group set stands in the DM only", () => kindGroups({}, async (r) => {
   await kgSend(r, "token-in-output", "A credential leaked. Do: rotate it");
   expect(chatRows(r, "__chat__")).toHaveLength(1);
-  expect(spool(r).map((x) => x.kind)).toEqual(["token-in-output"]);
-}));
-
-test("alerts copy C2: a chief reply, a line to another chat, a salus line, an unclassified line, a silent kind, an owed send and a file are never copied", () =>
-  kindGroups({ conf: KG_BOTH }, async (r) => {
-    await kgSend(r, "chief-reply", "Needs you: pick one");
-    await kgSend(r, "recover-failed", "x line", -999);
-    await kgSend(r, "recover-failed", "a Salus record failed");
-    await kgSend(r, "no-such-kind", "unclassified line");
-    await routeReply(r, KG_DM, "unkinded line", { consoleName: NAME, dest: "operator" });
-    await kgSend(r, "worker-silent", "silent line");
-    await routeReply(r, KG_DM, "status owed", { kind: "chief-status", consoleName: NAME, dest: "operator", owedIdentity: "doc k" });
-    const doc = join(r, "note.txt"); writeFileSync(doc, "hello\n");
-    await queueFile(r, KG_DM, doc);
-    expect(spool(r)).toEqual([]);
-    expect(chatRows(r, "group_-999")).toHaveLength(1);
-  }));
-
-test("alerts copy C2: a salus word in the raw text blocks the copy even when the routed text drops it", async () => {
-  const table = await loadClassTable();
-  const r = root();
-  expect(await copyToAlerts(r, "recover-failed", KG_DM, "routed text", { table, access: { allowFrom: [String(KG_DM)] } }, "raw SALUS text\nrouted text")).toBe(false);
-  expect(await copyToAlerts(r, "monitor-chat-down", KG_DM, "down", { table, access: { allowFrom: [String(KG_DM)] } })).toBe(false);
-  expect(await copyToAlerts(r, "recover-failed", KG_DM, "copied", { table, access: { allowFrom: [String(KG_DM)] } })).toBe(true);
-  expect(await copyToAlerts(r, "bypass-ask", KG_DM, "reply go 4821 to launch it", { table, access: { allowFrom: [String(KG_DM)] } })).toBe(false);
-  expect(await copyToAlerts(r, "auth-expired", KG_DM, "sign in", { table, access: { allowFrom: [String(KG_DM)] } })).toBe(false);
-  const bare = { cap: 400, rows: [{ kind: "x-go", class: "escalate" as const, group: "go-grants" }, { kind: "x-sign", class: "escalate" as const, group: "sign-in" }, { kind: "x-err", class: "escalate" as const, group: "errors" }] };
-  const open = { table: bare, access: { allowFrom: [String(KG_DM)] } };
-  expect(await copyToAlerts(r, "x-go", KG_DM, "any text", open)).toBe(false);
-  expect(await copyToAlerts(r, "x-sign", KG_DM, "any text", open)).toBe(false);
-  expect(await copyToAlerts(r, "x-err", KG_DM, "any text", open)).toBe(true);
-  expect(spool(r).map((x) => x.text)).toEqual(["copied", "any text"]);
-});
-
-test("alerts copy C3: a copy that cannot be written never stops or changes the main send", () => kindGroups({ conf: KG_BOTH }, async (r) => {
-  mkdirSync(r, { recursive: true });
-  writeFileSync(join(r, "monitor"), "not a directory");
-  const spy = spyOn(console, "error").mockImplementation(() => {});
-  try {
-    const out = await kgSend(r, "recover-failed", "Reboot recovery failed. Do: y");
-    expect(out.cls).toBe("escalate");
-  } finally { spy.mockRestore(); }
-  expect(chatRows(r, `group_${KG_ALERTS}`).map((x) => x.text)).toEqual(["Reboot recovery failed. Do: y"]);
-  expect(routeLog(r)[0]).toContain(" group:errors ");
+  expect(spool(r)).toEqual([]);
 }));
 
 const LINT_REFUSAL = "reads bytes the signer's trace lint refuses";

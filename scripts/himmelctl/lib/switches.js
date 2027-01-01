@@ -98,28 +98,6 @@ function fileState(file) {
   }
 }
 
-function markerFile(marker) {
-  return path.join(process.env.GRAPHMAP_BAT_DIR || path.join(home(), '.claude', 'graphmap-cadence'), marker.file);
-}
-
-function markerRows() {
-  return data.markers.map((marker) => {
-    const file = markerFile(marker);
-    const paused = fileState(file);
-    return {
-      id: marker.id,
-      state: paused ? 'off' : 'on',
-      since: paused ? paused.since : null,
-      reason: (paused && paused.text) || null,
-      owner: 'chief',
-      where: file,
-      back: paused ? `himmelctl switches on ${marker.id} --yes` : `himmelctl switches off ${marker.id} --reason <text>`,
-      paid: true,
-      flip: 'marker',
-    };
-  });
-}
-
 function listed(id, state, where, back, since = null) {
   return { id, state, since, reason: null, owner: 'operator', where, back };
 }
@@ -142,7 +120,7 @@ function stopRows(root) {
   } catch (e) {
     if (e.code !== 'ENOENT') throw e;
   }
-  const tool = `bash ${quote(path.join(root, 'scripts', 'handover', 'chief-kit', 'stop.sh'))}`;
+  const tool = `bash ${quote(path.join(root, 'scripts', 'handover', 'stop.sh'))}`;
   for (const name of stops) {
     const file = path.join(dir, name);
     const stop = fileState(file);
@@ -155,15 +133,6 @@ function stopRows(root) {
   }
   if (stops.length === 0) rows.push(listed('merge-stops', 'on', dir, `mkdir -p ${quote(dir)} && touch ${quote(path.join(dir, 'off.merge'))}`));
   return rows;
-}
-
-function bypassRow() {
-  const config = path.join(home(), '.himmel', 'state', 'bypass-service', 'config');
-  const bucket = /^bucket=(.+)$/m.exec(fileState(config)?.text || '')?.[1];
-  const stop = bucket && fileState(path.join(bucket, 'bypass-queue', 'stop'));
-  const off = !bucket || Boolean(stop);
-  return listed('bypass-launcher', off ? 'off' : 'on', bucket ? path.join(bucket, 'bypass-queue') : config,
-    `himmelctl bypass ${off ? 'on' : 'off'} (live state: himmelctl bypass status)`, stop ? stop.since : null);
 }
 
 function hotRows() {
@@ -218,11 +187,11 @@ function flippableRows() {
     error = e.message;
     cron = [{ id: 'cron', state: 'unreadable', since: null, reason: error, owner: 'operator', where: 'crontab', back: 'crontab -l' }];
   }
-  return { error, rows: [...cron, ...markerRows()] };
+  return { error, rows: cron };
 }
 
 function listedRows(root) {
-  return [...stopRows(root), bypassRow(), ...hotRows(), ...policyRows(root)];
+  return [...stopRows(root), ...hotRows(), ...policyRows(root)];
 }
 
 function today() {
@@ -258,15 +227,6 @@ function flipCronLocked(verb, id, reason) {
   const r = spawnSync(resolveBash(), ['-c', '. "$1" && shift && with_lock "$@"', 'switches', prim, lock,
     process.execPath, __filename, '--locked', verb, id, reason], { stdio: 'inherit' });
   return r.status === 0 ? 0 : 1;
-}
-
-function flipMarker(verb, row, reason) {
-  if (verb === 'on') {
-    fs.unlinkSync(row.where);
-    return;
-  }
-  fs.mkdirSync(path.dirname(row.where), { recursive: true });
-  fs.writeFileSync(row.where, `${reason}\n`, { flag: 'wx' });
 }
 
 function print(rows) {
@@ -322,8 +282,7 @@ function run(argv, { root }) {
   }
   if (verb === 'on' && row.owner === 'operator') return fail(3, `${id} was paused by the operator. ${row.back}`);
   if (verb === 'on' && row.paid && !args.yes) return fail(3, `${id} spends money; add --yes to switch it on`);
-  if (row.flip === 'marker') flipMarker(verb, row, args.reason);
-  else if (flipCronLocked(verb, id, args.reason || '') !== 0) return 1;
+  if (flipCronLocked(verb, id, args.reason || '') !== 0) return 1;
   console.log(`${id} is now ${verb}`);
   return 0;
 }

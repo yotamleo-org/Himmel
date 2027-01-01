@@ -746,6 +746,125 @@ test('CE34 a retired key removed by hand from a recorded file is still a change,
   assert.equal(s.alerts().length, 1);
 });
 
+test('CE35 beside a key that stays lost, each later change is told once and by its own name', () => {
+  const s = written();
+  fs.writeFileSync(s.conf, 'JIRA_EMAIL=a\nHANDOVER_DIR=/x\n');
+  ok(s.ca('watch'));
+  assert.match(ok(s.ca('accept')).stdout, /result=accepted/);
+  fs.writeFileSync(s.conf, 'JIRA_EMAIL=a\n');
+  ok(s.ca('watch'));
+  const told = () => s.alerts().length, policy = (key) => {
+    const doc = JSON.parse(fs.readFileSync(s.json, 'utf8'));
+    doc.policy = { ...doc.policy, [key]: '1' };
+    fs.writeFileSync(s.json, JSON.stringify(doc));
+    for (let i = 0; i < 2; i++) ok(s.ca('watch'));
+    return s.alerts().at(-1);
+  };
+  const before = told();
+  assert.match(policy('HIMMEL_FLEET_CAP'), /added: policy\.HIMMEL_FLEET_CAP\)/);
+  const next = policy('ARMAUTOMERGE');
+  assert.match(next, /added: policy\.ARMAUTOMERGE\)/);
+  assert.doesNotMatch(next, /HIMMEL_FLEET_CAP/);
+  fs.appendFileSync(s.conf, 'USER_SLUG=me\n');
+  for (let i = 0; i < 2; i++) ok(s.ca('watch'));
+  assert.match(s.alerts().at(-1), /himmel\.conf changed.*\(added: USER_SLUG\)/);
+  assert.doesNotMatch(s.alerts().at(-1), /HANDOVER_DIR/);
+  assert.equal(told(), before + 3);
+  assert.match(s.ca('check').stdout, /^LOSS\thimmel\.conf\tlost keys\tHANDOVER_DIR\t/m);
+});
+
+test('CE36 a key lost and another one changed in the same save are both told, in one alert', () => {
+  const s = written();
+  fs.writeFileSync(s.conf, 'JIRA_EMAIL=a\nHANDOVER_DIR=/x\n');
+  ok(s.ca('watch'));
+  assert.match(ok(s.ca('accept')).stdout, /result=accepted/);
+  const before = s.alerts().length;
+  fs.writeFileSync(s.conf, 'JIRA_EMAIL=b\n');
+  for (let i = 0; i < 3; i++) ok(s.ca('watch'));
+  const told = s.alerts().slice(before).join('\n');
+  assert.match(told, /lost keys: HANDOVER_DIR \(changed: JIRA_EMAIL\)/);
+  assert.equal(s.alerts().length, before + 1);
+});
+
+test('CE41 a change told beside a lost key is not named again when the next change comes before the next pass', () => {
+  const s = written();
+  fs.writeFileSync(s.conf, 'JIRA_EMAIL=a\nHANDOVER_DIR=/x\nUSER_SLUG=me\n');
+  ok(s.ca('watch'));
+  assert.match(ok(s.ca('accept')).stdout, /result=accepted/);
+  const next = (body) => {
+    const before = s.alerts().length;
+    fs.writeFileSync(s.conf, body);
+    ok(s.ca('watch'));
+    return s.alerts().slice(before).join('\n');
+  };
+  assert.match(next('JIRA_EMAIL=b\nUSER_SLUG=me\n'), /lost keys: HANDOVER_DIR \(changed: JIRA_EMAIL\)/);
+  const edit = next('JIRA_EMAIL=b\nUSER_SLUG=you\n');
+  assert.match(edit, /changed: USER_SLUG/);
+  assert.doesNotMatch(edit, /JIRA_EMAIL/);
+  const loss = next('JIRA_EMAIL=b\n');
+  assert.match(loss, /lost keys: .*USER_SLUG/);
+  assert.doesNotMatch(loss, /JIRA_EMAIL/);
+});
+
+test('CE42 a key lost beside a renamed one with the same value is one alert, and later changes do not name either again', () => {
+  const s = written();
+  fs.writeFileSync(s.conf, 'HANDOVER_DIR=1\nLUNA_VAULT_PATH=1\nJIRA_EMAIL=a\n');
+  ok(s.ca('watch'));
+  assert.match(ok(s.ca('accept')).stdout, /result=accepted/);
+  const next = (body) => {
+    const before = s.alerts().length;
+    fs.writeFileSync(s.conf, body);
+    for (let i = 0; i < 4; i++) ok(s.ca('watch'));
+    return s.alerts().slice(before);
+  };
+  const loss = next('CR_PROFILE=1\nJIRA_EMAIL=a\n');
+  assert.equal(loss.length, 1, loss.join('\n'));
+  assert.match(loss[0], /lost keys: LUNA_VAULT_PATH \(renamed: HANDOVER_DIR to CR_PROFILE\)/);
+  const later = next('CR_PROFILE=1\nHIMMEL_AFK=2\nJIRA_EMAIL=a\n');
+  assert.equal(later.length, 1, later.join('\n'));
+  assert.match(later[0], /added: HIMMEL_AFK/);
+  assert.doesNotMatch(later[0], /HANDOVER_DIR|LUNA_VAULT_PATH|CR_PROFILE/);
+});
+
+test('CE37 without a database a rename beside a lost key is said once, and the key stays lost', () => {
+  const s = station({ enable: false });
+  fs.writeFileSync(s.conf, 'JIRA_EMAIL=a\nHANDOVER_DIR=/x\nUSER_SLUG=me\n');
+  ok(s.ca('watch'));
+  fs.writeFileSync(s.conf, 'JIRA_EMAIL=a\nUSER_SLUG=me\n');
+  ok(s.ca('watch'));
+  fs.writeFileSync(s.json, '{"policy":{"ONE":"1"}}\n');
+  ok(s.ca('watch'));
+  fs.writeFileSync(s.json, '{"policy":{"TWO":"1"}}\n');
+  assert.match(ok(s.ca('watch')).stderr, /config\.json renamed: policy\.ONE to policy\.TWO/);
+  assert.doesNotMatch(ok(s.ca('watch')).stderr, /renamed/);
+  assert.match(s.ca('check').stdout, /^LOSS\thimmel\.conf\tlost keys\tHANDOVER_DIR\t/m);
+  assert.equal(s.alerts().length, 1);
+});
+
+test('CE38 a change whose record moved on in the meantime is not written, and the answer says so', () => {
+  const s = written();
+  const f = { path: s.json, file: 'config.json', sha: 'f'.repeat(64), seen: null, event: -1 };
+  assert.equal(s.lib('drift', { files: [f] }).passed, 1);
+  assert.equal(s.drifts().length, 0);
+});
+
+test('CE40 a change nobody was told about is still told when the same file then loses a key', () => {
+  const s = written(), down = path.join(s.root, 'sink-down');
+  fs.writeFileSync(s.conf, 'JIRA_EMAIL=a\nHANDOVER_DIR=/x\n');
+  ok(s.ca('watch'));
+  assert.match(ok(s.ca('accept')).stdout, /result=accepted/);
+  const before = s.alerts().length;
+  fs.writeFileSync(down, '');
+  fs.writeFileSync(s.conf, 'JIRA_EMAIL=b\nHANDOVER_DIR=/x\n');
+  s.ca('watch');
+  fs.rmSync(down);
+  fs.writeFileSync(s.conf, 'JIRA_EMAIL=b\n');
+  for (let i = 0; i < 3; i++) ok(s.ca('watch'));
+  const told = s.alerts().slice(before);
+  assert.equal(told.filter((l) => /lost keys: HANDOVER_DIR/.test(l)).length, 1);
+  assert.equal(told.filter((l) => /changed: JIRA_EMAIL/.test(l)).length, 1);
+});
+
 test('CE30 a save after a key loss reread is checked against a fresh snapshot', () => {
   const s = written();
   fs.writeFileSync(s.conf, 'JIRA_EMAIL=a\n');
@@ -766,4 +885,18 @@ test('CE30 a save after a key loss reread is checked against a fresh snapshot', 
   assert.equal(s.events('config.write').length, 2);
   ok(s.ca('watch'));
   assert.deepEqual(s.drifts().map((d) => d.body.path), [s.conf]);
+});
+
+test('CE39 the alert row of a changed file stays open until the change is accepted', () => {
+  const s = written(), bridge = path.join(s.root, 'bridge'), env = { HIMMEL_CONFIG_ALERT_CMD: '', BRIDGE_ROOT: bridge };
+  ok(s.caWith(env, 'watch'));
+  fs.mkdirSync(path.join(bridge, 'consoles'), { recursive: true });
+  fs.writeFileSync(path.join(bridge, 'consoles', 'chief.md'), '');
+  fs.writeFileSync(s.json, '{"policy":{"ONE":"1"}}\n');
+  const states = () => s.rows("SELECT state FROM rows WHERE type='alert'").map((r) => r.state);
+  for (let i = 0; i < 3; i++) s.caWith(env, 'watch');
+  assert.deepEqual(states(), ['open']);
+  assert.match(ok(s.ca('accept')).stdout, /result=accepted/);
+  ok(s.caWith(env, 'watch'));
+  assert.deepEqual(states(), ['done']);
 });

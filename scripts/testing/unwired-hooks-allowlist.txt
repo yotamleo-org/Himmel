@@ -3,7 +3,6 @@
 # which fails on an unlisted unwired script AND on an entry that is now wired.
 #
 # Known unwired, tracked, NOT to be wired here:
-bus-deliver-run.js|node runner for the bus-deliver hooks, never wired on its own
 #
 # Called only from another script (the audit's "called only from other scripts"):
 block-mcp-when-plugin-exists.sh|called from block-backend-tier.sh and check-mcp-plugin-refs.sh, not a registered hook itself
@@ -146,3 +145,4 @@ redirect-webfetch-walled-hosts.sh|taken out of the hook lists on purpose, the pr
 require-quiet-run.sh|taken out of the hook lists on purpose, the program stays
 trigger-cr-on-pr-create.sh|taken out of the hook lists on purpose, the program stays
 trigger-cr-on-push.sh|taken out of the hook lists on purpose, the program stays
+graphify-freshness-advisory.sh|stub: a session open during the update still names it, and its start chain refuses a missing file

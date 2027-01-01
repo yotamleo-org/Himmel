@@ -37,8 +37,8 @@ The kind says how soon it matters.
 
 "Hardening" here means the maturity-ladder step from Proven to Hardened
 ([glossary](../glossary.md)): the feature is monitored and wired into the checks
-that keep it working (decision 112). It is never software-security hardening;
-the threat model is a trusted machine (decision 109).
+that keep it working. It is never software-security hardening;
+the threat model is a trusted machine.
 
 **Why the split matters.**
 - Without the split, every review leftover lands in the current version as if it
@@ -81,8 +81,9 @@ check would already catch it. Polish covers:
 - cosmetics and dead UI;
 - code shape;
 - extra metrics;
-- guard-evasion spellings that only a contrived command reaches. Under decision
-  109 these are polish, in line with the "features over guard spiral" standing decision.
+- guard-evasion spellings that only a contrived command reaches. Under the
+  trusted-machine threat model these are polish, in line with the "features over
+  guard spiral" standing rule.
 
 **The test at the fix.** A hardening follow-up's fix must do one of two things:
 - add or repair a check that goes RED without the fix (its RED row is the evidence); or
@@ -128,7 +129,7 @@ current one.
 | f | `--fu-class hardening` with no dependency chain, priority High or above | next |
 | g | anything else | backlog |
 
-- **Row d.** An escape that is a must under ruling 104 (Critical, data loss, a
+- **Row d.** An escape that is a release must (Critical, data loss, a
   broken operator flow, a regression in the frozen set) is filed with `--gate`
   and lands by row c. Row d's "next" covers only escapes that are not musts.
 - **Row e.** The `--residual-of` parent forms a dependency chain only while it is open. A
@@ -145,8 +146,7 @@ current one.
 
 ## What the verb files
 
-Operator decisions 746 and 762: a polish follow-up never earned its ticket (since
-10-24, 211 were filed, 17 closed, none High), so the verb files by class:
+Polish follow-ups are not filed as Jira tickets, so the verb files by class:
 
 | Class | `jira create --residual-of` |
 |---|---|
@@ -264,7 +264,7 @@ class definitions above are tuned from those numbers.
 ## How the classes are refined
 
 The classes are judgement calls, so we watch whether the calls hold up. At each
-version close (decision 23), the release manager looks at:
+version close, the release manager looks at:
 - **Escapes a parked follow-up predicted.** A hardening or polish ticket was
   waiting, and then that exact failure happened (a deferred escape). Each one
   means a class was set too low. If it happens repeatedly, tighten the definition.
@@ -279,7 +279,7 @@ version close (decision 23), the release manager looks at:
 - **The mix per version.** How many follow-ups each class adds.
 - **The polish recount.** When every v1.1.3 promise is done and the release manager is about to close v1.1.3, the release manager re-runs the
   audit of findings noted as polish with no ticket (the spec named under "What the
-  verb files", decision D7). It counts the noted rows since the audit's cutoff and
+  verb files"). It counts the noted rows since the audit's cutoff and
   the mirror's `polish-noted:` batch comments, draws a sample of 30, and re-checks
   the 21 unproven rows of the first audit by their keys. It also checks every
   `fu-override` id against a real verdict or decision, and looks for a downgraded

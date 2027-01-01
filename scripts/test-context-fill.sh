@@ -1,15 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015  # A && B || C is intentional in check()/contains(), as in scripts/cr/test-known-findings.sh
-# Test harness for context-fill.sh. Builds a throwaway
-# CLAUDE_CONFIG_DIR holding fake session transcripts + fake claude-hud
-# snapshots, then asserts the three verdicts the ticket asks for: a fresh
-# snapshot reads back exactly, a missing/stale/malformed one fails LOUD with
-# an empty stdout, and one session never reads another session's snapshot.
-#
-# Fixtures are placed via the script's own --cache-path resolver, so the suite
-# hashes the same path the HUD does. The end-to-end proof against a REAL running HUD is
-# recorded in the PR body, not here - a hermetic suite must not
-# depend on a live statusline.
+# Test harness for context-fill.sh.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"; SCRIPT="$HERE/context-fill.sh"

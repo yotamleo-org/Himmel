@@ -1,7 +1,4 @@
-// the Roadmap page. Pure rendering, no DOM: renderRoadmap(data, ui) → HTML.
-// data = GET /api/roadmap (null while loading); ui = { version, theme }, indices into data.versions / data.themes (the Sectors) or null.
-// Everything shown is the server's live read. With ui.writes the Kanban cards are draggable and carry a Sector
-// select, and app.js posts the drop or the select to /api/roadmap/write. The rest of the page proposes only.
+// the Roadmap page.
 import { esc, pageHeader, pg } from "./render.js";
 
 const COLS = [["todo", "To do"], ["prog", "In progress"], ["rev", "In review"], ["ci", "CI"], ["done", "Done"], ["wont", "Won't"]];
@@ -377,8 +374,8 @@ function asideHtml(ch, rows, fresh, d, nv, owed) {
   const wait = chainOk(ch) || rows.length ? `${nTickets(rows.length)} ${rows.length === 1 ? "waits" : "wait"} for you, any version` : "waits for you: not read";
   const unread = nvOk(nv) ? 0 : d.noVersionCount || 0;
   const owedNote = unreadOwed(owed);
-  return `<div class="aside"><a href="#/shift">${wait} Shift →</a>${unread ? `<a href="${boardHref({ tab: "nv" })}">${nTickets(unread)} with no version not read yet →</a>` : ""}`
-    + `${owedNote.length ? `<span class="ro">(${esc(owedNote.join("; "))})</span>` : ""}<a href="#/report">Morning report →</a><button class="btn" data-act="refresh-roadmap" aria-label="refresh: read the board again">↻ refresh</button>${fresh ? `<span class="ro rd" title="${esc(fresh)}">${esc(fresh)}</span>` : ""}</div>`;
+  return `<div class="aside"><a href="#/status?view=needs">${wait} Needs you →</a>${unread ? `<a href="${boardHref({ tab: "nv" })}">${nTickets(unread)} with no version not read yet →</a>` : ""}`
+    + `${owedNote.length ? `<span class="ro">(${esc(owedNote.join("; "))})</span>` : ""}<button class="btn" data-act="refresh-roadmap" aria-label="refresh: read the board again">↻ refresh</button>${fresh ? `<span class="ro rd" title="${esc(fresh)}">${esc(fresh)}</span>` : ""}</div>`;
 }
 
 const projectOf = (t) => (/^[A-Za-z][A-Za-z0-9]*-\d+$/.test(idOf(t)) ? idOf(t).slice(0, idOf(t).indexOf("-")) : "GitHub");

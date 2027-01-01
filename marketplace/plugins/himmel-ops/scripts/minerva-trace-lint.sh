@@ -1,26 +1,37 @@
 #!/usr/bin/env bash
-# minerva-trace-lint.sh <spec.md> <plan.md> [<alt-root>] — minerva's terminal
-# step runs this before the execute hand-off; a non-zero exit sends the run back
-# to the spec or plan stage. Rules:
-#   1. A surface-shaped spec (any line outside a code fence names status, report,
-#      doctor, health, probe, check or inventory) or any spec that carries a
-#      `## Fact ownership` section has that section checked: a table with an owner
-#      column. Each row's existing-surfaces cell (column 2) cites backticked
-#      repo-relative paths that exist, or reads `none (grep: <pattern>)` — the grep
-#      is the mechanical inventory step, which self-answer mode cannot skip. A
-#      backticked word that is not path-shaped (no `/`, no extension, no glob
-#      character: a flag, an identifier) is not a path and is not looked up.
-#   2. Every spec carries `## Invariants`: `none`, or lines opening with I<n>
-#      (an indented continuation line may follow one).
-#   3. Every I<n> appears in plan.md on a line that names a test (`test-`,
-#      `.test.` or `Test:`). plan.md is a file of its own: the spec cannot stand in
-#      for it once it lists an I<n> line.
-# Paths resolve against the cwd's git top level, or <alt-root> when given (a spec kept
-# in another repo, e.g. the state repo, cites paths of either). Every miss is named on stderr.
-# `--spec-only <spec.md> [<alt-root>]` runs rules 1 and 2 alone, for a spec with no plan yet.
-# Exit 0 ok, 1 refused, 2 usage. bash 3.2-safe.
+# minerva-trace-lint.sh - checks spec and plan before the hand-off to execution.
 set -u
 set -f
+
+case "${1:-}" in
+  -h|--help)
+    cat <<'EOF'
+minerva-trace-lint.sh - checks spec and plan before the hand-off to execution.
+
+Usage:
+  minerva-trace-lint.sh <spec.md> <plan.md> [<alt-root>]
+  minerva-trace-lint.sh --spec-only <spec.md> [<alt-root>]
+
+Rules:
+  1. A spec that names a status, report, doctor, health, probe, check or
+     inventory outside a code fence, or that has a '## Fact ownership' section,
+     needs a table there with an owner column and at least one data row. Every
+     row names an owner. Column 2 of each row cites existing repo-relative
+     paths in backticks, or reads 'none (grep: `<pattern>`)'. A flag or a word
+     in backticks without '/', '.' or a glob character is not looked up.
+  2. Every spec has '## Invariants': 'none', or lines that open with I<n>;
+     an indented line may continue one.
+  3. Every I<n> stands in the plan on a line that names its test ('test-',
+     '.test.' or 'Test:'). The plan is a file of its own.
+--spec-only skips rule 3.
+
+Paths resolve against the git top level of the current directory, and against
+<alt-root> when it is given.
+
+Exit codes: 0 ok, 1 refused (stderr names every miss), 2 usage error.
+EOF
+    exit 0 ;;
+esac
 
 spec_only=0
 if [ "${1:-}" = "--spec-only" ]; then spec_only=1; shift; fi

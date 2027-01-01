@@ -7,6 +7,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TASK_NAME=HIMMEL-SecurityAudit
 # shellcheck source=../lib/crontab-locked-rmw.sh
 . "$SCRIPT_DIR/../lib/crontab-locked-rmw.sh" || exit 2
+# shellcheck source=../cadence-cron.sh
+. "$SCRIPT_DIR/../cadence-cron.sh" || exit 2
 CRONTAB_BIN="${SECURITY_AUDIT_CRONTAB:-crontab}"
 RUNNER_DIR="${SECURITY_AUDIT_RUNNER_DIR:-$HOME/.claude/security-audit-cadence}"
 
@@ -132,8 +134,11 @@ def github(kind):
         if kind == 'code-scanning':
             loc = item['most_recent_instance']['location']
             rule = item['rule']
-            result.append(row(loc['path'], loc.get('start_line'), rule['id'],
-                              rule.get('security_severity_level') or rule.get('severity')))
+            code = row(loc['path'], loc.get('start_line'), rule['id'],
+                       rule.get('security_severity_level') or rule.get('severity'))
+            if 'number' in item:
+                code['id'] = f"github-{item['number']}"
+            result.append(code)
         elif kind == 'dependabot':
             advisory = item['security_advisory']
             result.append(row(item['dependency']['manifest_path'], 0,
@@ -236,6 +241,16 @@ def coderabbit():
 for name, kind in [('github-code', 'code-scanning'), ('github-dependabot', 'dependabot'), ('github-secret', 'secret-scanning')]:
     collect(name, lambda kind=kind: github(kind))
 
+# The findings that were looked at; snyk-scan.sh reads and checks the same list. One marked fixed counts as open when it comes back.
+def triage():
+    path = Path(os.environ.get('SNYK_SCAN_TRIAGE') or Path(script_dir) / 'snyk-code-triage.tsv')
+    try:
+        rows = [line.split('\t') for line in path.read_text().splitlines() if line and not line.startswith('#')]
+    except (OSError, UnicodeDecodeError):
+        messages.append('WARN snyk-code: the triage list cannot be read, so every finding counts as open')
+        return set()
+    return {(r[0], r[2].lower(), r[3]) for r in rows if len(r) > 4 and r[1] in ('false-positive', 'hardened')}
+
 # A failed/disabled Code component is retained independently of a successful OS report.
 def snyk():
     files = sorted(Path(snyk_dir).glob('????-??-??.json')) if snyk_dir else []
@@ -252,12 +267,19 @@ def snyk():
         for item in project['vulnerabilities']:
             result.append(row(project.get('displayTargetFile') or project.get('path'), 0, item['id'], item['severity']))
     if data['code_status'] == 'ok':
-        code_rows = []
+        triaged = triage()
+        code_rows, settled = [], 0
         for run in data['code']['runs']:
             for item in run.get('results', []):
                 loc = item['locations'][0]['physicalLocation']
-                code_rows.append(row(loc['artifactLocation']['uri'], loc.get('region', {}).get('startLine'),
-                                     item['ruleId'], item.get('level', 'warning')))
+                code = row(loc['artifactLocation']['uri'], loc.get('region', {}).get('startLine'),
+                           item['ruleId'], item.get('level', 'warning'))
+                code['id'] = (item.get('fingerprints') or {}).get('identity')
+                if (code['id'], code['category'], code['file']) in triaged:
+                    settled += 1
+                else:
+                    code_rows.append(code)
+        messages.append(f'OK snyk-code: {len(code_rows)} open rows, {settled} already triaged')
         sources['snyk-code'] = code_rows
     else:
         messages.append('SKIP snyk-code: existing report marks Code off, failed or over quota; baseline retained')
@@ -275,9 +297,13 @@ def inventory(by_source):
         for finding in findings:
             identity = (finding['file'], finding['line'], finding['category'])
             if identity not in result:
-                result[identity] = dict(finding, sources=[])
+                result[identity] = dict(finding, sources=[], ids={}, bare=False)
             merged = result[identity]
             merged['sources'].append(source)
+            if finding.get('id'):
+                merged['ids'][source, finding['id']] = finding['severity']
+            else:
+                merged['bare'] = True
             if RANK[finding['severity']] > RANK[merged['severity']]:
                 merged['severity'] = finding['severity']
     for finding in result.values():
@@ -285,16 +311,47 @@ def inventory(by_source):
     return result
 
 old, current = inventory(previous['sources']), inventory(sources)
-new = sorted(current.keys() - old.keys())
-closed = sorted(old.keys() - current.keys())
+# Code above a finding moves its line. A scanner's id that left its place and stands elsewhere in the same file under the same rule is that finding.
+# What no id proves counts as new.
+def left(here, there):
+    result = {}
+    for k, f in here.items():
+        for i, severity in f['ids'].items():
+            if k not in there or i not in there[k]['ids']:
+                result.setdefault((k[0], k[2]), {})[i] = severity
+    return result
+
+def all_in(f, ids):
+    return not f['bare'] and f['ids'].keys() <= ids.keys()
+
+gone, arrived = left(old, current), left(current, old)
+new, moved, before, worse = set(), set(), {}, set()
+for k, f in current.items():
+    known = gone.get((k[0], k[2]), {})
+    if k in old:
+        # Another finding in the same place, by the id of a scanner that already had one there, is new.
+        if {s for s, _ in f['ids'].keys() - old[k]['ids'].keys() - known.keys()} & {s for s, _ in old[k]['ids']}:
+            new.add(k)
+    elif all_in(f, known):
+        moved.add(k)
+    else:
+        new.add(k)
+    severities = [known[i] for i in f['ids'] if i in known] + ([old[k]['severity']] if k in old else [])
+    if k not in new:
+        before[k] = max(severities, key=RANK.get)
+        # A finding that came here is measured by its own old severity, not by that of its new neighbours.
+        if any(RANK[severity] >= 3 and RANK[known[i]] < RANK[severity] for i, severity in f['ids'].items() if i in known):
+            worse.add(k)
+closed = sorted(k for k in old.keys() - current.keys() if not all_in(old[k], arrived.get((k[0], k[2]), {})))
+new = sorted(new)
 # An existing row promoted to High/Critical also deserves an alert.
-escalated = [k for k in current.keys() & old.keys() if RANK[current[k]['severity']] >= 3 and RANK[old[k]['severity']] < RANK[current[k]['severity']]]
+escalated = [k for k, was in before.items() if k in worse or (RANK[current[k]['severity']] >= 3 and RANK[was] < RANK[current[k]['severity']])]
 high = [k for k in new + escalated if RANK[current[k]['severity']] >= 3]
 now = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H%M%S.%fZ')
 reports = state_dir / 'reports'
 reports.mkdir(exist_ok=True, mode=0o700)
 report = reports / (now + '.md')
-lines = [f'# Security audit {now}', '', f'Repository: {repo}', '', f'New: {len(new)}; Closed: {len(closed)}', '', *messages, '']
+lines = [f'# Security audit {now}', '', f'Repository: {repo}', '', f'New: {len(new)}; Closed: {len(closed)}; Moved: {len(moved)}', '', *messages, '']
 for title, identities, table in [('New', new, current), ('Newly closed', closed, old), ('Severity escalations', sorted(escalated), current)]:
     lines.extend(['## ' + title, ''])
     for identity in identities:
@@ -310,7 +367,7 @@ print('\n'.join(messages))
 print(f'security-audit: New: {len(new)}; Closed: {len(closed)}; report: {report}')
 alert = str(Path(script_dir).parent / 'luna/cadence-alert.sh')
 if high:
-    fingerprint = hashlib.sha256(json.dumps([(k, current[k]['severity']) for k in sorted(high)]).encode()).hexdigest()[:16]
+    fingerprint = hashlib.sha256(json.dumps([(k, current[k]['severity'], sorted(current[k]['ids'])) for k in sorted(high)]).encode()).hexdigest()[:16]
     env = dict(os.environ, CADENCE_ALERT_EXIT_ON_SEND_FAIL='1')
     subprocess.run(['bash', alert, 'fail', 'security-audit', f'{len(high)} new-high-critical-{fingerprint}',
                     str(report), 'new or escalated security findings', 'review the dated report'], env=env, check=True)
@@ -389,7 +446,7 @@ cmd_status() {
         [ -n "$line" ] || continue
         [ "$count" -ne 0 ] || entry="$line"
         count=$((count + 1))
-    done <<< "$(cron_entry)"
+    done <<< "$(printf '%s\n' "$CRON_TAB" | cadence_live_entries "# $TASK_NAME")"
     if [ "$count" -gt 0 ]; then
         read -r minute hour dom month dow rest <<< "$entry"
         [ "$count" -le 1 ] || duplicate=" [DUPLICATE: $count cron entries]"

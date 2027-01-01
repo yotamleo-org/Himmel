@@ -1,18 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015,SC2016  # A && B || C is intentional in check(); single-quoted awk programs and literal backticks
 # scripts/handover/chief-kit/test-delta-class.sh - suite for delta-class.sh, the
-# classifier a chief runs before re-judging a later push:
-#   1. a changed file matching the trust list -> trust (also the old path of a rename)
-#   2. a delta outside every judged finding's lines -> none
-#   3. a delta on a finding's lines (verdict `finding:` line or CR-ledger row at
-#      the judged head) -> finding; a ledger row for another head is ignored
-#   4. trust beats finding
-#   5. fail closed: unreadable trust list / verdict / ledger, unknown sha -> trust
-#   6. a NO-GO verdict with no `finding:` line -> finding, never none
-#   7. always exit 0 and print exactly one word
-#  10. a new head that does not descend from the judged head -> trust
-#
-# Hermetic: temp git repo and files only.
+# classifier a chief runs before re-judging a later push
 # Platform guard: POSIX bash 3.2+.
 set -uo pipefail
 

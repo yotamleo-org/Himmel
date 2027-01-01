@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startServer } from "../server";
 // @ts-ignore plain browser ES module, no types
-import { renderSetup } from "../public/setup.js";
+import { renderConfigure } from "../public/setup.js";
 
 const STUB = join(import.meta.dir, "stub-recorder.js");
 const TOKEN = "t".repeat(64);
@@ -97,18 +97,10 @@ test("the forge is detected from the project's origin and shown, never offered a
   expect((await boot().setup()).choices.forge).toEqual({ value: "none", error: null });
 });
 
-test("the page renders a dry-run form per path, the default marked, the forge read-only and a pointer to Settings", async () => {
-  const s = await boot("HANDOVER_DIR=/srv/state/handovers\n", "git@github.com:me/repo.git").setup();
-  const html: string = renderSetup(s, {}, {});
-  expect(html).toContain("Setup choices");
-  expect(html).toMatch(/data-path-form[^>]*data-target="handover-root"/);
-  expect(html).toMatch(/data-path-form[^>]*data-target="luna-vault"/);
-  expect(html).toContain('value="/srv/state/handovers"');
-  expect(html).toMatch(/not set · default/);
-  expect(html).toMatch(/Forge[\s\S]*github/);
-  expect(html).not.toMatch(/data-target="forge"/);
-  expect(html).toMatch(/href="#\/config"[^>]*>[^<]*Settings/);
-  for (const g of ["Plugin set", "Models and tools for handed-out work", "Auto-ship steps"]) expect(html).toContain(g);
+test("the Configure page shows the saved folder in its path form", async () => {
+  const setup = await boot("HANDOVER_DIR=/srv/state/handovers\n").setup();
+  const html: string = renderConfigure({ rows: [] }, { tile: "scope", setup, state: { open: new Set(), bundles: {}, filt: {}, plans: {} }, msgs: {} });
+  expect(html).toMatch(/data-path="handover-root" value="\/srv\/state\/handovers"/);
 });
 
 test("a path change runs its dry-run first, and only the bound preview runs the write", async () => {

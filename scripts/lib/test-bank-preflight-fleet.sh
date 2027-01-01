@@ -1,20 +1,6 @@
 #!/usr/bin/env bash
-# test-bank-preflight-fleet.sh — RED-first suite for the atomic
-# admission + reservation mechanism that closes the arm-time TOCTOU race:
-# two concurrent declared launches both observing the fleet under cap and
-# both proceeding, pushing the fleet over HIMMEL_FLEET_CAP (deferred from an earlier
-# /pr-check).
-#
-# SUT is a variable (FLEET_SUT) — not a hardcoded path — so this SAME suite
-# can run unmodified against the pre-fix script to produce genuine RED
-# evidence (both concurrent launches PROCEED there: no reservation mechanism
-# exists to make the second call see the first's claim) and against the
-# fixed script for GREEN. Chief ruling (HIMMEL-nextleg-2026-09-13D,
-# 2026-09-13): write case (a) first, run it RED against the pre-fix copy,
-# THEN implement — RED and GREEN both go in the PR body side by side.
-#
-# Platform: the atomic mkdir admission/reservation mechanism it exercises
-# is a POSIX tmpfs (${XDG_RUNTIME_DIR:-/tmp}/himmel-fleet-<uid>) construct.
+# test-bank-preflight-fleet.sh — two launches at the same time cannot both take the last fleet slot.
+# Platform: POSIX.
 # shellcheck disable=SC2016
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"

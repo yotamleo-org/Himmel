@@ -10,6 +10,8 @@ RUNNER_DIR="${FAILREV_RUNNER_DIR:-${HOME:-}/.claude/failure-review-cadence}"
 # shellcheck source=../../lib/resolve-user-home.sh
 # shellcheck disable=SC1091
 . "$ROOT/scripts/lib/resolve-user-home.sh"
+# shellcheck source=../lib/crontab-locked-rmw.sh
+. "$ROOT/scripts/lib/crontab-locked-rmw.sh" || exit 4
 
 resolve_primary() {
     local common
@@ -157,11 +159,11 @@ cmd_arm() {
             "$vault" "$([ "$live" -eq 1 ] && printf ' --live')"
     } > "$runner.new" || { rm -f "$runner.new"; echo "ERR failure-review-cadence: cannot write the runner $runner.new" >&2; return 4; }
     chmod +x "$runner.new" || { rm -f "$runner.new"; echo "ERR failure-review-cadence: cannot chmod the runner $runner.new" >&2; return 4; }
-    { cron_without_entry; printf '%s\n' "$entry"; } | "$CRONTAB_BIN" - \
+    { cron_without_entry; printf '%s\n' "$entry"; } | crontab_write "$CRONTAB_BIN" \
         || { rm -f "$runner.new"; echo "ERR failure-review-cadence: crontab install failed" >&2; return 4; }
     if ! mv -f "$runner.new" "$runner"; then
         rm -f "$runner.new"
-        { printf '%s\n' "$CRON_TAB"; } | "$CRONTAB_BIN" - \
+        { printf '%s\n' "$CRON_TAB"; } | crontab_write "$CRONTAB_BIN" \
             || echo "ERR failure-review-cadence: could not restore the previous crontab; check 'crontab -l'" >&2
         echo "ERR failure-review-cadence: cannot install the runner $runner (crontab restored)" >&2
         return 4
@@ -188,7 +190,7 @@ cmd_disarm() {
     local guard_rc=0
     bash "$SCRIPT_DIR/../../lib/test-run-guard" check --tool "$CRONTAB_BIN" failure-review-cadence-disarm "$RUNNER_DIR" || guard_rc=$?
     [ "$guard_rc" -ne 77 ] || return 77
-    cron_without_entry | "$CRONTAB_BIN" - || return 4
+    cron_without_entry | crontab_write "$CRONTAB_BIN" || return 4
     rm -f "$RUNNER_DIR/failure-review-cadence.sh"
     echo "failure-review-cadence: disarmed"
 }

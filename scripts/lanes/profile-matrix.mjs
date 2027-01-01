@@ -279,7 +279,7 @@ function buildGenerated(st, h, profile, role, dec, restriction) {
   const wanted = wantedMcp(st, role, rolePlugins(st, profile, role, dec.resolve));
   if (h === 'antigravity') {
     entry.localSkills = [cloneLocal(LOCAL_SKILLS.antigravity)];
-    entry.catalogMcpServers = wanted.filter((n) => n !== 'himmel-bus' && catalogAllowed(st, n));
+    entry.catalogMcpServers = wanted.filter((n) => catalogAllowed(st, n));
     entry.optionalMcpServers = [];
     entry.mcpServers = {};
   } else {
@@ -559,6 +559,7 @@ function planAll(st, cells) {
       continue;
     }
     cell.out = { unsupported: plan.unsupported, expected: plan.expected, archetype: plan.archetype, view: plan.view };
+    if (cell.harness === 'codex' && cell.state === 'generate') plan.entry.expectedSkills = plan.expected.skills;
     const parent = parentInputs(st, cell.harness, plan.entry);
     cell.out.entryHash = sha(canon({ entry: withoutEntryKnobs(withoutPurpose(plan.entry)), ...parent, role: withoutEntryKnobs(noComments(cell.role)), decision: withoutEntryKnobs(cell.dec) }));
   }

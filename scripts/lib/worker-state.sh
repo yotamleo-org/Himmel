@@ -169,7 +169,7 @@ ws_inputs_sig() {
 
 ws_halt_swept() {
     local b
-    b="$(sed -nE '/^- ([0-9]{1,2}:[0-9]{2}[[:space:]]+)?(\*\*)?HALTED([^A-Za-z0-9_]|$)/p' "$1" 2>/dev/null | tail -n 1)" || b=""  # pipefail-ok: tail reads sed to EOF; swallow-ok: an unreadable doc has no sweep text
+    b="$(worker_status_lines "$1" 2>/dev/null | sed -nE '/^- ([0-9]{1,2}:[0-9]{2}[[:space:]]+)?(\*\*)?HALTED([^A-Za-z0-9_]|$)/p' | tail -n 1)" || b=""  # pipefail-ok: tail reads sed to EOF; swallow-ok: an unreadable doc has no sweep text
     case "$b" in *'was freed by'*) printf '1' ;; *) printf '0' ;; esac
 }
 

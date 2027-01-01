@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # test-board-section.sh — Hermetic tests for board-section.mjs, the chief's one-command
-# writer of board sections. Every doc lives in a temp bucket; nothing reads
-# the operator's handover root.
-#
+# writer of board sections.
 # PLATFORM GUARD: node only; no OS-specific behaviour beyond symlinks.
 set -uo pipefail
 

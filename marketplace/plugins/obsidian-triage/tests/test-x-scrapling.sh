@@ -1,11 +1,5 @@
 #!/usr/bin/env bash
-# Tests for the cookieless Scrapling X backend:
-# tools/x-scrapling-media.py (extraction from recorded status HTML) and its
-# wiring into x-media-fetch.py as the only backend.
-# Hermetic: NO network. Extraction runs on fixtures/x-scrapling/*.html (+ a
-# recorded video.twimg.com URL log); the fetch path runs a stub
-# X_SCRAPLING_PYTHON that prints canned helper JSON, and stub curl / gallery-dl /
-# ffmpeg on a sealed PATH.
+# Hermetic tests for x-scrapling-media.py and its wiring into x-media-fetch.py as the only backend.
 set -u -o pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

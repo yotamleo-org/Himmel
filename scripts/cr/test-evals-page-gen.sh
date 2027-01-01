@@ -1,14 +1,11 @@
 #!/usr/bin/env bash
-# scripts/cr/test-evals-page-gen.sh - suite for evals-page-gen.py, the generator behind docs/evals/README.md:
-# Wilson 95% precision per critic and pooled from a fixture ledger with known counts, counts pinned to
-# cr-scores.sh, the proof-first and test-first shares from a fixture eval-runs ledger, the cache-probe
-# refusals, a rendered page whose every percentage carries "as of <date>, n = <n>", and no typed figure.
-# Fixture ledgers and fixture cache-probe output only: no model call, no network, never a live ledger.
+# test-evals-page-gen.sh: suite for evals-page-gen.py; fixture ledgers only, no network.
 set -u
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
-GEN="$HERE/evals-page-gen.py"
+GEN="$ROOT/scripts/handover/evals-page-gen.py"
+OLD_GEN="$HERE/evals-page-gen.py"
 PAGE="$ROOT/docs/evals/README.md"
 DATA="$ROOT/docs/evals/evals-data.json"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/evals-page-test.XXXXXX")" || { echo "test-evals-page-gen: mktemp -d failed" >&2; exit 1; }
@@ -214,8 +211,11 @@ has "render: interval printed" "$(cat "$R")" "77.8 to 94.2"
 has "render: date and n under a figure" "$(cat "$R")" "as of 2026-10-25, n = 60"
 has "render: cache regenerate saves the probe output" "$(cat "$R")" "1. \`bash scripts/eval/cache-probe.sh first-turn"
 has "render: cache regenerate bounds the sample on both ends" "$(cat "$R")" "-newermt <first-day> ! -newermt <day-after-last-day>"
-has "render: cache regenerate then feeds the data step" "$(cat "$R")" "2. \`python3 scripts/cr/evals-page-gen.py data --cache-probe cache-probe.txt"
-has "render: cache regenerate ends with the render step" "$(cat "$R")" "3. \`python3 scripts/cr/evals-page-gen.py render\`"
+eq "data: generator names scripts/handover/evals-page-gen.py" "$(jget "$OUT" generator)" "scripts/handover/evals-page-gen.py"
+has "render: header names scripts/handover/evals-page-gen.py" "$(cat "$R")" "written by \`scripts/handover/evals-page-gen.py\`."
+has "render: cache regenerate then feeds the data step" "$(cat "$R")" "2. \`python3 scripts/handover/evals-page-gen.py data --cache-probe cache-probe.txt"
+has "render: cache regenerate ends with the render step" "$(cat "$R")" "3. \`python3 scripts/handover/evals-page-gen.py render\`"
+lacks "render: old scripts/cr/evals-page-gen.py path is gone" "$(cat "$R")" "scripts/cr/evals-page-gen.py"
 has "render: cache figure says cache reads, not tokens omitted from a request" "$(cat "$R")" "were cache reads"
 has "render: links the review panel method page" "$(cat "$R")" "(review-panel.md)"
 has "render: links the prompt cache method page" "$(cat "$R")" "(../internals/prompt-cache.md)"
@@ -471,6 +471,44 @@ has "no typed figure: the page has headline figures to check" "$figs" "."
 for lit in $figs; do
   eq "no typed figure: '$lit' absent from the generator" "$(grep -cF -- "$lit" "$GEN")" "0"
 done
+
+python3 -I "$OLD_GEN" data --ledger "$L" --eval-runs "$E" --critics "$K" --cache-probe "$C" --as-of 2026-10-25 --out "$TMP/old-data.json" > /dev/null 2>&1; rc=$?
+eq "forwarder: old path data exits 0" "$rc" "0"
+eq "forwarder: old path data matches new path byte-for-byte" "$(cmp -s "$OUT" "$TMP/old-data.json" && echo same || echo differ)" "same"
+python3 -I "$OLD_GEN" render --data "$TMP/old-data.json" --out "$TMP/old-page.md" > /dev/null 2>&1; rc=$?
+eq "forwarder: old path render exits 0" "$rc" "0"
+eq "forwarder: old path render matches new path byte-for-byte" "$(cmp -s "$R" "$TMP/old-page.md" && echo same || echo differ)" "same"
+python3 -I "$OLD_GEN" check --data "$DATA" --critics "$KLIVE" --readme "$ROOT/README.md" --page "$PAGE" > /dev/null 2>&1; rc=$?
+eq "forwarder: old path check exits 0" "$rc" "0"
+
+mkdir -p "$TMP/fwd/real/scripts/cr" "$TMP/fwd/real/scripts/handover"
+cp "$OLD_GEN" "$TMP/fwd/real/scripts/cr/evals-page-gen.py"
+cat > "$TMP/fwd/real/scripts/handover/evals-page-gen.py" <<'PY'
+#!/usr/bin/env python3
+import sys
+SENTINEL_ATTR = "from-handover"
+if __name__ == "__main__":
+    print("sentinel-forwarded:" + " ".join(sys.argv[1:]))
+    sys.exit(17)
+PY
+chmod +x "$TMP/fwd/real/scripts/handover/evals-page-gen.py"
+out_fwd="$(python3 -I "$TMP/fwd/real/scripts/cr/evals-page-gen.py" --probe one 2>&1)"; rc_fwd=$?
+eq "forwarder: old path forwards exit code to ../handover/evals-page-gen.py" "$rc_fwd" "17"
+has "forwarder: old path forwards arguments to ../handover/evals-page-gen.py" "$out_fwd" "sentinel-forwarded:--probe one"
+ln -s "$TMP/fwd/real/scripts/cr" "$TMP/fwd/linked-cr"
+out_sym="$(python3 -I "$TMP/fwd/linked-cr/evals-page-gen.py" --sym two 2>&1)"; rc_sym=$?
+eq "forwarder: symlinked scripts/cr forwards exit code" "$rc_sym" "17"
+has "forwarder: symlinked scripts/cr forwards arguments" "$out_sym" "sentinel-forwarded:--sym two"
+attr_fwd="$(python3 -I -c 'import runpy, sys; print(runpy.run_path(sys.argv[1]).get("SENTINEL_ATTR", ""))' "$TMP/fwd/real/scripts/cr/evals-page-gen.py" 2>&1)"; rc_attr=$?
+eq "forwarder: runpy.run_path re-exports moved module attributes" "$rc_attr:$attr_fwd" "0:from-handover"
+
+mkdir -p "$TMP/fwd-esc/real/scripts/cr" "$TMP/fwd-esc/real/scripts/handover"
+cp "$OLD_GEN" "$TMP/fwd-esc/real/scripts/cr/evals-page-gen.py"
+printf 'print("escaped")\n' > "$TMP/fwd-esc/outside.py"
+ln -s "$TMP/fwd-esc/outside.py" "$TMP/fwd-esc/real/scripts/handover/evals-page-gen.py"
+out_esc="$(python3 -I "$TMP/fwd-esc/real/scripts/cr/evals-page-gen.py" --help 2>&1)"; rc_esc=$?
+eq "forwarder: symlink escape outside scripts/handover is refused" "$([ "$rc_esc" -ne 0 ] && echo refused || echo ran)" "refused"
+lacks "forwarder: symlink escape target never runs" "$out_esc" "escaped"
 
 echo "evals-page-gen: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

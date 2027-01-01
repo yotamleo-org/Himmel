@@ -1,38 +1,6 @@
 #!/usr/bin/env bash
-# Smoke test for the luna template's graphify-out ignore block + RETASK-nonce
-# gitleaks allowlist.
-#
-# Asserts:
-#   1. `git check-ignore` matches graphify-out/graph.json under the template
-#      .gitignore.
-#   2. Baseline (RED): the same RETASK nonce leaks under the template's
-#      ruleset WITHOUT the new allowlist regex — proves the nonce would
-#      otherwise trip the generic-api-key rule, not that gitleaks silently
-#      no-ops on this fixture.
-#   3. A RETASK nonce alone (e.g. `token="Y-N204-a68d71"`) does NOT leak  # gitleaks:allow
-#      against the template .gitleaks.toml (GREEN — the new allowlist entry
-#      is what suppresses the baseline finding above).
-#   4. RED-preserving control: the same nonce SUFFIXED with a real-looking
-#      credential still leaks — the allowlist regex is anchored to the exact
-#      nonce shape, not a prefix match. The finding's own `.Secret` field
-#      (not the whole report) is checked for the nonce prefix, so an
-#      unrelated rule matching only the suffix does not count as proof the
-#      allowlist anchor still holds.
-#   5-7. The same baseline / allowlisted / anchor-control shape
-#      for the 16-hex nonce (`B-N44-<16 hex>`): allowlisted, while a 17-hex
-#      tail and a credential-suffixed 16-hex nonce still leak.
-#
-# `run_gitleaks` classifies gitleaks' own exit code rather than treating any
-# nonzero as "leak found": 0 = clean, 1 = leak found (gitleaks' documented
-# --exit-code default), anything else = a scanner/config error, which fails
-# the assertion regardless of which outcome was expected.
-#
-# Skips (with an explicit SKIP verdict, never a silent pass) if gitleaks is
-# not on PATH.
-#
+# Smoke test for the luna template's graphify-out ignore and RETASK-nonce gitleaks allowlist.
 # Platform guard: Git Bash on Windows / any POSIX bash 3.2+.
-#
-# Usage: bash scripts/test-template-graphify-ignore.sh
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"

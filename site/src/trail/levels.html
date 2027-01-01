@@ -89,7 +89,7 @@ next: commit these files on a branch</code></pre></div>
           </ul>
         </div>
         <div class="io cmd"><span class="lab">Run</span><pre><code><span class="p">$ </span>node ~/himmel/scripts/himmelctl/bin.js install --scope project</code></pre></div>
-        <div class="io out"><span class="lab">Real output, the lines that matter</span><pre><code>  .gitignore: added .claude/worktrees/
+        <div class="io out"><span class="lab">Real output, the lines that matter</span><pre><code>  …/himmel-trial/.git/info/exclude: added .claude/settings.local.json .claude/worktrees/ .env
   The install is uncommitted on main, which the git gates now refuse commits on.
   Commit it once with: bash …/adopt.sh --scope project --target …/himmel-trial --commit-install
 …
@@ -117,7 +117,7 @@ installed:
         <div class="io cmd"><span class="lab">Run from ~/himmel-trial</span><pre><code><span class="p">$ </span>bash ~/himmel/scripts/adopt.sh --scope project --target ~/himmel-trial --commit-install</code></pre></div>
         <div class="io out"><span class="lab">Real output, at the end</span><pre><code>  committed the install on main (chore: add himmel)
 ──── Done ────</code></pre></div>
-        <p>The install also added <code>.claude/worktrees/</code> to <code>.gitignore</code>, so a later <code>git add -A</code> never stages a worktree. On a real project with a shared <code>main</code>, you can instead commit the install on a branch and merge it by pull request.</p>
+        <p>The install also added <code>.claude/worktrees/</code> to <code>.git/info/exclude</code>, so a later <code>git add -A</code> never stages a worktree. On a real project with a shared <code>main</code>, you can instead commit the install on a branch and merge it by pull request.</p>
         <p class="ok"><span><b>Success:</b> <code>git log --oneline -1</code> shows <code>chore: add himmel</code>, and <code>git status</code> is clean.</span></p>
       </div></li>
       <li class="step"><div>

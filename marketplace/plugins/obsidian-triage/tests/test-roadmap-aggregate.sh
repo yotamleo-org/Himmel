@@ -1,14 +1,5 @@
 #!/usr/bin/env bash
 # Tests for roadmap-aggregate.mjs + lib/roadmap-aggregate.mjs.
-#
-# Scope (no live vault — uses a synthetic fixture vault):
-#   1. scripts parse (node --check)
-#   2. usage / arg-error exit codes
-#   3. pure lib: per-source parsers (daily / deferred / synthesis / promotion / component)
-#   4. CLI: JSON shape, counts, empty-source graceful, --emit none
-#   5. vault validation: missing .obsidian → rc2
-#
-# Cross-platform: bash on Linux/macOS/Git-Bash. Uses node (not bun) for CI.
 
 set -u -o pipefail
 

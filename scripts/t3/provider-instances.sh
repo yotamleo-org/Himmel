@@ -1,47 +1,6 @@
 #!/usr/bin/env bash
 # scripts/t3/provider-instances.sh - make every himmel launch profile a T3 Code
 # provider instance (claudeAgent_<profile>) in a T3 settings file.
-#
-# Usage: provider-instances.sh [--dry-run | --apply [--close-working-sessions]] [--maintainer-hooks] --settings-file <path>
-#   --dry-run  (default) print a diff of providerInstances against <path>, then the
-#              ids to add to .t3.instance_narrow in ~/.himmel/config.json:
-#              each claudeAgent_<profile> the settings carry, each _relay copy, and every other enabled
-#              non-claudeAgent instance the settings carry (guard-t3-thread-tools.sh
-#              refuses an id missing from that list once it exists).
-#              It also names the built-ins "codex" and "claudeAgent", entry or none, since T3
-#              enables them unconfigured (pingdotgg/t3code c621d5fe,
-#              packages/contracts/src/settings.ts, DEFAULT_ENABLED_DEFAULT_INSTANCES); one is off
-#              the list only when its entry has enabled:false or config.enabled:false
-#              (resolveProviderInstanceEnabled there). No codex entry is ever written for this.
-#   --apply    refresh installed Codex role skills, back <path> up to <path>.bak.<UTC stamp>, then replace it atomically; only the newest
-#              T3_PI_MAX_BACKUPS (default 5) backups are kept. A symlinked <path> is refused (rc 2). A changed profile with a working T3 session keeps its old entry and waits, the others are written (a dry run says which); --close-working-sessions writes all of them.
-# rc 0 ok; rc 2 usage / unreadable or malformed settings file / resolver failure; rc 5 at least one changed profile waits because a T3 session on it works, also when others were written; when T3's state cannot be read, every change waits and nothing is written;
-# rc 3 an instance environment entry names a himmel guard bypass flag, or an instance's
-# launchArgs carry a permission-bypass flag (nothing written); rc 96 seam guard refusal (a registered
-# seam differs from the session's launch environment on the anchor copy, or the guard lib is missing;
-# nothing run).
-# Every claudeAgent_<profile> instance (new or already covering a profile) gets config.usageLimits
-# false when it carries none (null counts as none); a T3 Code that reads the key then skips the
-# usage-limits probe and shows no limits row for it, and an older one ignores it. An explicit
-# value is kept, and the built-in "claudeAgent" instance is left alone.
-# Every Claude instance (driver claudeAgent, the built-in, the hand-made and the _relay copies included)
-# gets the two helper backstops of scripts/lib/subagent-caps.sh, CLAUDE_CODE_SUBAGENT_MODEL and
-# CLAUDE_CODE_SUBAGENT_EFFORT, in its environment list when it carries no entry of that name; an
-# entry the operator set is kept, and an environment that is not a list is left alone. Every instance also gets TMPDIR=<disk temp root>/session.t3-<id> (--apply makes it, mode 700), Claude ones CLAUDE_CODE_TMPDIR=/tmp. <settings file>.tmproot keeps every root used, so a moved root or a restored backup carries those entries along.
-# A profile the resolver refuses with rc 4 (a maintainer grant) is skipped with one stderr line.
-# Env seams: T3_PI_PROFILES (comma list). "operator" alone may resolve to no settings; it
-# gets an instance carrying only the resolver's default Artifact deny, as does the built-in
-# "claudeAgent" instance. Scripts, registries and the settings folder are the primary
-# checkout's only (docs/internals/t3-provider-instances.md).
-# Relay copies: .t3.relay_instances in $HOME/.himmel/config.json (absent or [] = none) adds
-# "<id>_relay" beside each listed instance; T3_PI_BUILTIN_RELAY=1 also lets the built-in
-# "codex" (no entry) get a driver-only copy.
-# Antigravity: antigravity_<p> (driver antigravity) is added for each profile that
-# antigravity-profiles.sh --list names, only when `T3CODE_HOME=<settings file's T3 home> ... --check
-# --profile <p>` exits 0 with "OK antigravity_<p>". rc 1 with "NOT OK antigravity_<p>..." adds nothing;
-# any other outcome, or a failed --list, writes nothing and exits 2. Existing antigravity entries
-# are never edited, and no "_relay" copy is made of any antigravity_* id.
-# Its seams are registered in scripts/chokepoints.json (docs/internals/t3-provider-instances.md).
 # Platform: POSIX bash 3.2+, jq, node (default resolver).
 set -u
 unset CDPATH
@@ -59,7 +18,121 @@ FILE=""
 ONLY=""
 MAINT=0
 CLOSE=0
+COMPOSE=""
+REASON=""
 die() { echo "provider-instances: $2" >&2; exit "$1"; }
+
+usage() {
+    cat <<'EOF'
+provider-instances.sh — manage T3 Code providerInstances entries in a T3 settings file.
+
+Usage:
+  provider-instances.sh [--dry-run | --apply [--close-working-sessions]]
+                        [--maintainer-hooks] [--only <id>]...
+                        --settings-file <path>
+  provider-instances.sh [--dry-run | --apply [--close-working-sessions]]
+                        --compose <a,b> --reason <why>
+                        --settings-file <path>
+  provider-instances.sh -h | --help
+
+Options:
+  --settings-file <path>     Target T3 settings JSON file (required; symlinks
+                             are refused).
+  --dry-run                  Default mode: print the proposed providerInstances
+                             diff, any working-session holds, session temp dirs
+                             that would be created, and recommended IDs for
+                             .t3.instance_narrow in ~/.himmel/config.json.
+                             Leaves <path> untouched.
+  --apply                    Refresh stale shared Codex role skills when no
+                             Codex session blocks it, create mode-700 session
+                             TMPDIR directories (when a disk temp root is
+                             available), back up <path> to
+                             <path>.bak.<UTC stamp> (keeping the newest
+                             T3_PI_MAX_BACKUPS, default 5), and atomically
+                             replace <path>. Changed profiles with working T3
+                             sessions keep their old entries and wait (exit 5);
+                             without --close-working-sessions, if working-
+                             session state cannot be read, all changes wait
+                             and <path> is not updated.
+  --close-working-sessions   With --apply: write all changed profiles without
+                             holding back profiles that have working sessions.
+  --maintainer-hooks         Include claudeAgent_maintainer-hooks (refused
+                             inside a Claude session where CLAUDECODE is set;
+                             cannot combine with --compose; ignored if --only
+                             does not include claudeAgent_maintainer-hooks).
+  --only <id>                Limit updates/removals to the named instance ID
+                             (repeatable; [A-Za-z0-9._-]+; cannot combine with
+                             --compose).
+  --compose <a,b>            Compose a profile from comma-separated parts
+                             (requires --reason; cannot combine with --only or
+                             --maintainer-hooks).
+  --reason <why>             Reason text for --compose.
+  -h, --help                 Print this help and exit 0 (runs after the
+                             chokepoint seam guard).
+
+Behavior:
+  - Scripts, registries, and profile settings are read from the primary
+    checkout only; conflicting override env vars or an existing ~/.jq file
+    are refused (exit 2).
+  - Non-built-in claudeAgent entries covering a resolved profile get
+    config.usageLimits=false when unset or null (explicit values are kept).
+  - Every claudeAgent instance with a list/absent environment gets the
+    CLAUDE_CODE_SUBAGENT_MODEL and CLAUDE_CODE_SUBAGENT_EFFORT defaults from
+    subagent-caps.sh if not already set.
+  - When a disk temp root is available, every instance with a list/absent
+    environment (except ids outside [A-Za-z0-9._-], and maintainer entries without
+    --maintainer-hooks, which keep their original form) gets
+    TMPDIR=<root>/session.t3-<id> (tracked in <path>.tmproot; a custom
+    TMPDIR is kept) and Claude instances also get
+    CLAUDE_CODE_TMPDIR set to the system temp directory if not already set.
+  - Maintainer-grant profiles refused by the resolver with rc 4 are skipped.
+    Built-in "claudeAgent" receives the default Artifact deny when it has no
+    custom launchArgs; profiles marked null or t3Entry=false in their registry
+    (including "operator") are skipped and get no new entry.
+  - Relay copies listed in .t3.relay_instances (~/.himmel/config.json) add
+    <id>_relay entries (skipped for denied roles, Antigravity profile
+    instances, and registered Codex roles; built-in "codex" with no settings
+    entry requires T3_PI_BUILTIN_RELAY=1).
+  - Antigravity profile instances (antigravity_<p>) are checked and added only
+    when <path> is <T3 home>/userdata/<file>, and when
+    antigravity-profiles.sh --check exits 0 with "OK antigravity_<p>" (rc 1
+    "NOT OK" skips; other failures exit 2); existing Antigravity entries are
+    not replaced wholesale, though generated displayName labels, missing
+    worker HIMMEL_CONSOLE_LEG=1 or TMPDIR env entries, and retirement cleanup
+    still apply.
+  - Codex profile instances (codex_<p>) are added—or have their launchArgs
+    updated while preserving operator launch policy—when codex-profiles.sh
+    --check --profile <p> exits 0 with "OK codex_<p>". An entry with a custom
+    homePath or shadowHomePath keeps its config, but its generated
+    displayName label, worker HIMMEL_CONSOLE_LEG and TMPDIR env entries
+    still apply. With --apply, stale shared Codex role skills are refreshed
+    once first (not when run from a Codex thread's own home; it waits while
+    a working session uses the shared Codex home or has no instance ID, or
+    working-session state cannot be read, unless --close-working-sessions),
+    and a profile that then checks OK is added or updated. rc 1 "NOT OK" skips the entry; other failures exit 2.
+  - Retired profile entries written by this tool are dropped unless open
+    threads still reference them (or open thread state is unreadable).
+
+Environment:
+  T3_PI_PROFILES             Comma-separated Claude profile list (default:
+                             plugin-profiles.mjs --list).
+  T3_PI_MAX_BACKUPS          Max <path>.bak.* backups to keep (1-9999;
+                             default: 5).
+  T3_PI_BUILTIN_RELAY=1      Allow a relay copy for built-in "codex" with no settings entry.
+  HIMMEL_TMP_ROOT            Disk temp root for per-instance TMPDIR dirs.
+
+Exit codes:
+  0   Succeeded, or --help.
+  2   Usage error, missing/symlinked/malformed <path>, ~/.jq present, pinned
+      env var conflict, resolver/helper/jq failure, or <path> changed mid-run.
+  3   Malformed launchArgs, or an instance environment/launchArgs carries a
+      guard-bypass or permission-bypass flag (<path> left untouched).
+  5   --apply: a changed profile waits on a working T3 session, a retired
+      entry is kept because open threads use it, or working/open thread state
+      could not be read (changes wait, retired entries are kept).
+  96  Chokepoint seam guard refusal (seam mismatch or unreadable guard lib).
+EOF
+}
 
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -67,16 +140,21 @@ while [ $# -gt 0 ]; do
         --apply) MODE=apply; shift ;;
         --maintainer-hooks) MAINT=1; shift ;;
         --close-working-sessions) CLOSE=1; shift ;;
+        --compose) { [ $# -ge 2 ] && [ -n "$2" ]; } || die 2 "--compose needs a comma list of profiles"; COMPOSE="$2"; shift 2 ;;
+        --reason) { [ $# -ge 2 ] && [ -n "$2" ]; } || die 2 "--reason needs a text"; REASON="$2"; shift 2 ;;
         --settings-file) [ $# -ge 2 ] || die 2 "--settings-file needs a path"; FILE="$2"; shift 2 ;;
         --only)
             [ $# -ge 2 ] || die 2 "--only needs an instance id"
             case "$2" in ''|*[!A-Za-z0-9._-]*) die 2 "bad --only instance id '$2'" ;; esac
             ONLY="$ONLY $2"; shift 2 ;;
-        *) die 2 "usage: provider-instances.sh [--dry-run | --apply [--close-working-sessions]] [--maintainer-hooks] [--only <id>]... --settings-file <path> (got '$1')" ;;
+        -h|--help) usage; exit 0 ;;
+        *) die 2 "usage: provider-instances.sh [--dry-run | --apply [--close-working-sessions]] [--maintainer-hooks] [--only <id>]... [--compose <a,b> --reason <why>] --settings-file <path> (got '$1')" ;;
     esac
 done
 [ "$MAINT" = 0 ] || [ -z "${CLAUDECODE:-}" ] || die 2 "--maintainer-hooks refused inside a Claude session (operator only; nothing written)"
 [ -n "$FILE" ] || die 2 "--settings-file <path> is required"
+[ -z "$COMPOSE$REASON" ] || { [ -n "$COMPOSE" ] && [ -n "$REASON" ] && [ -z "$ONLY" ] && [ "$MAINT" = 0 ]; } \
+    || die 2 "--compose goes with --reason, and without --only and --maintainer-hooks"
 [ ! -L "$FILE" ] || die 2 "settings file is a symlink, refusing to read or replace it (nothing written): $FILE"
 [ -f "$FILE" ] || die 2 "settings file not found: $FILE"
 MAX_BAK="${T3_PI_MAX_BACKUPS:-5}"
@@ -113,6 +191,11 @@ fi
 
 CODEX_PROFILE_ROOT="$HOME/.himmel/codex-profiles"
 CALLER_CODEX_HOME="${CODEX_HOME:-}"
+only_missing_skills() {
+    grep -q '; installed; missing expected skills: ' "$1" &&
+        ! grep -qvE '^(OK codex_[^ ]+|NOT OK codex_[^;]+; installed; missing expected skills: .*)$' "$1"
+}
+
 codex_thread_home() {
     local h r
     r="$(cd "$1" 2>/dev/null && pwd -P)"
@@ -172,6 +255,11 @@ jq -e 'type == "object" and ((.providerInstances // {}) | type == "object")' "$F
 DENIED="$(jq -er '.deniedRoles | select(type == "array" and length > 0 and all(.[]; type == "string" and test("^[a-z0-9-]+$"))) | join("|")' "$HERE/antigravity-profiles.json")" || die 2 "cannot load denied roles"
 DENIED_ROLE="^($DENIED|chief_relay|maintainer-[a-z0-9.-]+)(_relay)?$"
 DENIED_ID="^(codex|antigravity|agy|claudeAgent)_($DENIED|chief_relay|maintainer-[a-z0-9.-]+)(_relay)?$"
+COMPOSED=""
+if [ -n "$COMPOSE" ]; then
+    COMPOSED="$(cd "$P" && node scripts/lanes/compose-profile.mjs --parts "$COMPOSE" --reason "$REASON")" || die 2 "the profile was not made; nothing written"
+    ONLY=" claudeAgent_$(sed -n 's/^name //p' <<<"$COMPOSED")"
+fi
 WANT=" $ONLY "
 for oid in $ONLY; do
     case "$oid" in *_relay) WANT="$WANT${oid%_relay} " ;; esac
@@ -352,7 +440,7 @@ for p in $CODEX_LIST; do
             continue
         fi
         codex_refreshed=1
-        if bash "$CODEX_SCRIPT" --apply >&2 && bash "$CODEX_SCRIPT" --check >"$WORK/refreshed" 2>&1; then
+        if bash "$CODEX_SCRIPT" --apply >&2 && { bash "$CODEX_SCRIPT" --check >"$WORK/refreshed" 2>"$WORK/refreshed.err" || only_missing_skills "$WORK/refreshed"; }; then
             echo "provider-instances: refreshed shared Codex role skills" >&2
         else
             echo "provider-instances: codex_$p: role skills are still stale after refresh (shared installation)" >&2
@@ -511,6 +599,37 @@ bus_free() {
 SUM_READ="$(cksum < "$FILE")"
 FULL='{}'
 GEN='{}'
+add_made() {
+    local name csp full mp args
+    csp="$(sed -n 's/^settings //p' <<<"$1")"
+    full="$(sed -n 's/^mcp //p' <<<"$1")"
+    name="$(sed -n 's/^name //p' <<<"$1")"
+    { [ -n "$csp" ] && [ -n "$name" ]; } || die 2 "the profile maker named no file; nothing written"
+    [ "$full" != - ] || full=""
+    case "$csp$full" in *[[:space:]]*) die 2 "the made profile has whitespace in its path; launchArgs would split it" ;; esac
+    mp="$(bus_free "$name" "$full")" || die 2 "profile '$name': cannot write its T3 server list (nothing written)"
+    args="--settings $csp"
+    [ -z "$mp" ] || args="$args --mcp-config $mp --strict-mcp-config"
+    GEN="$(printf '%s' "$GEN" | jq --arg p "$name" --arg a "$args" '.[$p] = $a')" || die 2 "jq failed"
+    [ "$mp" = "$full" ] || FULL="$(printf '%s' "$FULL" | jq --arg i "claudeAgent_$name" --arg lean "$args" \
+        --arg full "--settings $csp --mcp-config $full --strict-mcp-config" '.[$i] = {lean: $lean, full: $full}')" || die 2 "jq failed"
+}
+if [ -n "$COMPOSE" ]; then
+    add_made "$COMPOSED"
+else
+    MADE_ENTRIES="$(jq -r '(.providerInstances // {}) | to_entries[]
+      | select((.key | startswith("claudeAgent_x-")) and (.key | endswith("_relay") | not))
+      | .key as $k | .value | objects | .config | objects | .launchArgs | strings
+      | [scan("--settings ([^ ]+)")[0]] | select(length > 0) | "\($k) \(.[0])"' "$FILE")" || die 2 "jq failed"
+    while read -r mid msp; do
+        { [ -n "$mid" ] && wanted "$mid"; } || continue
+        if again="$(cd "$P" && node scripts/lanes/compose-profile.mjs --again "$msp")"; then
+            add_made "$again"
+        else
+            echo "provider-instances: '$mid' is kept as it is, because its profile cannot be made again from its parts" >&2
+        fi
+    done <<<"$MADE_ENTRIES"
+fi
 for p in $PROFILES; do
     case "$p" in ''|*[!A-Za-z0-9._-]*) die 2 "bad profile name '$p'" ;; esac
     ! no_entry "claudeAgent_$p" || continue
@@ -565,7 +684,7 @@ NEW="$(jq --argjson gen "$GEN" --arg deny "$DENY_ARGS" --arg re "$OWNED_RE" '
   | reduce ($gen | keys_unsorted[]) as $p (.;
       ("claudeAgent_" + $p) as $id
       | (($pi | to_entries | map(select(.key != $id and .key != "claudeAgent" and (.key | endswith("_relay") | not)) | .value | basenames | index($p + ".json")) | any)) as $covered
-      | if $covered then .
+      | if $covered and ($p | startswith("x-") | not) then .
         else .providerInstances[$id] = (($pi[$id] // {"driver":"claudeAgent","displayName":("Claude (" + $p + ")"),"enabled":true})
               | .config = ((.config // {}) + {launchArgs: $gen[$p]}))
         end)
@@ -675,8 +794,7 @@ BACKSTOP_JQ='
       (.providerInstances[$id] | if has("environment") and .environment != null then .environment else [] end) as $env
       | ($env | if type == "array" then [.[] | objects | .name] else [] end) as $have
       | if ($env | type) != "array" then $env
-        else ($caps + (if $id == "claudeAgent_graphify" then [{name:"ENABLE_TOOL_SEARCH",value:"false"}] else [] end)) as $defaults
-          | $env + [$defaults[] | select(.name as $n | $have | index($n) | not)] end))'
+        else $env + [$caps[] | select(.name as $n | $have | index($n) | not)] end))'
 NEW="$(printf '%s' "$NEW" | jq --argjson caps "$BACKSTOPS" "$BACKSTOP_JQ")" \
     || die 2 "backstop merge failed"
 # shellcheck disable=SC2016
@@ -756,7 +874,7 @@ DROP_JQ='def config_written($h; $p):
     | select($no | has($base)) | select(($asked | length) == 0 or ($asked | index($id)) != null)
     | ($base | capture("^(?<h>claudeAgent|antigravity|codex)_(?<p>.+)$")) as $k
     | {id: $id, own: (.value | type == "object" and .driver == $k.h
-        and ((keys - ["config", "displayName", "driver", "enabled", "environment"]) == []) and .enabled != false
+        and ((keys - ["config", "displayName", "driver", "enabled", "environment", "usageAccess"]) == []) and .enabled != false and (.usageAccess == null or .usageAccess == "allowed")
         and name_written($k.h; $k.p; $id; $base) and config_written($k.h; $k.p) and (.environment | env_written($k.h; $id; $base)))}]'
 CLAUDE_ENV="$(jq -nc --arg root probe --argjson past '[]' --argjson caps "$BACKSTOPS" \
     '{providerInstances:{probe:{driver:"claudeAgent"}}} | '"$TMPDIR_JQ"' | $caps + [.providerInstances.probe.environment[] | select(.name != "TMPDIR")]')" \
@@ -849,7 +967,8 @@ say_waiting() {
     local cmd dir
     dir="$(cd "$(dirname "$FILE")" && pwd)" || die 2 "cannot resolve the directory of $FILE"
     cmd="bash $(printf '%q' "$HERE/provider-instances.sh") --apply --close-working-sessions"
-    jq -rn --arg mode "$MODE" --arg unread "$UNREAD" --argjson busy "$BUSY" --argjson held "$HELD" --arg cmd "$cmd" \
+    [ -z "$COMPOSE" ] || cmd="$cmd --compose $(printf '%q' "$COMPOSE") --reason $(printf '%q' "$REASON")"
+    jq -rn --arg made "$COMPOSE" --arg mode "$MODE" --arg unread "$UNREAD" --argjson busy "$BUSY" --argjson held "$HELD" --arg cmd "$cmd" \
         --arg file "$(printf '%q' "$dir/$(basename "$FILE")")" --slurpfile a "$WORK/before.json" --slurpfile b "$WORK/after.json" '
       ($a[0].providerInstances // {}) as $x | ($b[0].providerInstances // {}) as $y
       | ([($x + $y) | keys[] | select($x[.] != $y[.])] - $held) as $written
@@ -866,7 +985,7 @@ say_waiting() {
         + ": " + ([$held[] | . + (if ($busy.instances[.] // 0) > 0 then " (\($busy.instances[.]))" else "" end)] | join(", "))
         + ". The next update tries again. To apply \(if $n == 1 then "it" else "them" end) now and close those sessions: \($cmd)"
         + (if ($held | index("claudeAgent_maintainer-hooks")) then " --maintainer-hooks" else "" end)
-        + ([$held[] | " --only " + (if test("^[A-Za-z0-9._-]+$") then . else @sh end)] | join("")) + " --settings-file " + $file' >&2 || die 2 "jq failed"
+        + (if $made != "" then "" else [$held[] | " --only " + (if test("^[A-Za-z0-9._-]+$") then . else @sh end)] | join("") end) + " --settings-file " + $file' >&2 || die 2 "jq failed"
 }
 if [ "$MODE" != apply ] && [ "$CHANGED" = 1 ] && [ "$CLOSE" = 0 ]; then hold_back; fi
 

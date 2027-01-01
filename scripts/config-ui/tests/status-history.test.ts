@@ -20,6 +20,10 @@ function repo(): string {
   return dir;
 }
 
+test("a merged change carries the time of its merge commit", () => {
+  expect(mergedOf("2026-01-09 1767950000\tfix: PROJ-1 x (#9)", "PROJ").get("PROJ-1")).toEqual([{ number: 9, day: "2026-01-09", title: "fix: PROJ-1 x", at: 1767950000000 }]);
+});
+
 test("only a subject that ends in a pull request number counts, for every ticket it names, newest first", () => {
   const log = ["2026-01-09\tfix: PROJ-1 again (#9)", "2026-01-08\tfeat: [PROJ-1] and PROJ-2, PROJ-1\ttab (#8)", "2026-01-07\tfeat: [PROJ-1] see (#7) later", "2026-01-06\tdocs: no ticket (#6)", "2026-01-05\tfeat: XPROJ-1 PROJ-12 (#5)", ""].join("\n");
   const of = mergedOf(log, "PROJ");

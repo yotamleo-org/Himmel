@@ -13,7 +13,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync, spawn } from 'node:child_process';
-import { mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, renameSync, rmSync, statSync, utimesSync } from 'node:fs';
+import fs, { mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, renameSync, rmSync, statSync, utimesSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { join, dirname, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { makeTmpDir } from '../lib/test-tmpdir.mjs';
@@ -367,6 +368,60 @@ test('a lock whose holder is gone is stale, and the next worker takes it', async
     assert.equal(result.started, true);
     assert.equal(result.ran, 1);
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+for (const [label, body] of [['empty', ''], ['non-numeric', 'x']]) test(`a lock with a live owner and an ${label} pid file is not stale`, () => {
+  const dir = scratch();
+  try {
+    const lock = join(dir, 'worker.lock');
+    assert.equal(acquireLock(dir), true, 'precondition: this process must hold the lock');
+    writeFileSync(join(lock, 'pid'), body);
+    const old = new Date(Date.now() - 5 * 60 * 1000);
+    utimesSync(lock, old, old);
+    assert.equal(lockIsStale(dir), false, 'a live owner was judged dead on an unreadable pid');
+    assert.equal(workerIsLive(dir), true);
+    assert.equal(acquireLock(dir), false, 'a second worker took the lock of a live owner');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+for (const marked of [true, false]) test(`an old lock with an empty pid file is taken over (owner marker ${marked ? 'present' : 'missing'})`, () => {
+  const dir = scratch();
+  try {
+    const lock = join(dir, 'worker.lock');
+    mkdirSync(lock, { recursive: true });
+    if (marked) writeFileSync(join(lock, `own.${process.pid}.9f1c2b40`), '');
+    writeFileSync(join(lock, 'pid'), '');
+    const old = new Date(Date.now() - 5 * 60 * 1000);
+    utimesSync(join(lock, 'pid'), old, old);
+    utimesSync(lock, old, old);
+    assert.equal(lockIsStale(dir), true, 'an old lock with an empty pid file never goes stale');
+    assert.equal(acquireLock(dir), true, 'an old lock with an empty pid file wedged the queue');
+    assert.equal(readFileSync(join(lock, 'pid'), 'utf8'), String(process.pid));
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('taking the lock and a heartbeat never write the pid file in place, and leave no temporary file', async () => {
+  const dir = scratch();
+  const pidFile = join(dir, 'worker.lock', 'pid');
+  const written = [];
+  const real = fs.writeFileSync;
+  try {
+    enqueue(dir, { name: 'j', argv: [process.execPath, '-e', '0'], payload: '' });
+    fs.writeFileSync = (file, ...rest) => { written.push(String(file)); return real(file, ...rest); };
+    syncBuiltinESMExports();
+    assert.equal(acquireLock(dir), true);
+    assert.ok(written.length > 0, 'precondition: the writes must be observed');
+    rmSync(pidFile);
+    assert.equal((await drain(dir)).ran, 1);
+    assert.equal(readFileSync(pidFile, 'utf8'), String(process.pid), 'the heartbeat did not write the pid file');
+    assert.equal(written.includes(pidFile), false, 'the pid file was written in place');
+    const names = readdirSync(join(dir, 'worker.lock')).filter((n) => !n.startsWith('own.'));
+    assert.deepEqual(names, ['pid'], 'a temporary file was left in the lock');
+  } finally {
+    fs.writeFileSync = real;
+    syncBuiltinESMExports();
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('a worker releases its lock when the drain finishes', async () => {

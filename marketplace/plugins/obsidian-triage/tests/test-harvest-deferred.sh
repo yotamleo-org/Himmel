@@ -1,10 +1,5 @@
 #!/usr/bin/env bash
-# source-level per-clip partials are a deferred, NON-blocking
-# class. The retry count lives on the clip (frontmatter), so it survives the
-# daily G-5 state rotation; after DEFER_ATTENTION_AFTER retries a clip moves to
-# the needs-attention bucket of the pending report and is no longer retried.
-# Blocking classes (failed, and the runbook-level stale-read / rate-limited /
-# catastrophic) keep the run from writing .harvest.done.
+# Per-clip partials caused by the source are a deferred class that does not block the harvest.
 set -euo pipefail
 export HARVEST_SCRAPE_DENY=all
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

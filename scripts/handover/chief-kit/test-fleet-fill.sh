@@ -482,7 +482,7 @@ ff_reset_state; ff_fleet 1
 ff_pool_raw "$(ff_row ACME-301 scripts/a.sh)" "$(FF_T LOCAL ACME-302 High v1.0.1 'proof row' files=- proof)" "# why ACME-301 listed LOCAL tier 1" "# why ACME-302 listed LOCAL tier 1"
 ff_plan
 check "P-proof-noslot: one PICK for the fresh row" "ACME-301" "$(ff_pick_keys)"
-has "P-proof-noslot: the proof row is a PROOF line" "$FF_OUT" "PROOF ACME-302 proof-launch.sh"
+has "P-proof-noslot: the proof row is a PROOF line" "$FF_OUT" "PROOF ACME-302 start a proof worker in T3"
 check "P-proof-noslot: the run spent one slot" "1" "$(jq -s -r '.[-1].picks | length' "$FF_LEDGER")"
 
 ff_reset_state; ff_fleet 1
@@ -520,13 +520,13 @@ printf '{"policy":{"HIMMEL_PARKED_PR_CAP":4}}\n' > "$WORK/pb-parked/config.json"
 ff_reset_state; ff_fleet 10
 ff_plan
 check "P-pool-budget: the built-in build cap cuts no fill the operator's target allows" "10" "$(ff_picks)"
-has "P-pool-budget: it warns with the count" "$FF_OUT" "WARN build-wip-cap build=30/20 source=default not-enforced"
+lacks "P-pool-budget: there is no built-in build cap to warn about" "$FF_OUT" "build-wip-cap"
 ff_env "HIMMEL_CONFIG_DIR=$WORK/pb-build"
 ff_plan
 check "P-pool-budget: a configured build cap of 33 with 30 building gives 3 picks" "3" "$(ff_picks)"
 has "P-pool-budget: the warning names the cap and its source" "$FF_OUT" "WARN build-wip-cap build=30/33 source=config room=3"
 has "P-pool-budget: the deadline counts the capped picks" "$FF_OUT" "deadline_picks=3"
-lacks "P-pool-budget: 4 parked of 30 is no warning" "$FF_OUT" "parked-pr-cap"
+lacks "P-pool-budget: with no configured parked cap there is no warning" "$FF_OUT" "parked-pr-cap"
 ff_reset_state; ff_fleet 10; ff_env "HIMMEL_BUILD_WIP_CAP=30"
 ff_plan
 has "P-pool-budget: a full configured build pool is supply-short build-wip-cap" "$FF_OUT" "supply-short picks=0 slack=10 build-wip-cap"

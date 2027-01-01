@@ -8,8 +8,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, 
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { legSync, readRoadmap, SYNC_LABEL, userAreas } from "../roadmap";
-import { BOARD_REFRESH_MS, boardRefreshDue, driftSince, renderBoard, renderKanban, renderRoadmap, pinsFromSearch, searchWithPins, togglePin } from "../public/roadmap.js";
-import { navLinks, parseLanding } from "../public/nav.js";
+import { BOARD_REFRESH_MS, boardRefreshDue, driftSince, renderBoard, renderKanban, pinsFromSearch, searchWithPins, togglePin } from "../public/roadmap.js";
 import { startServer } from "../server";
 const KP = "HIMMEL";
 const kp = KP.toLowerCase();
@@ -192,35 +191,6 @@ test("librarian: stale In Progress, drift, unthemed, released-but-open and dupli
   expect(l.releasedOpen[0].proposal).toContain("v1.1.2");
   expect(l.duplicates.map((p) => p.keys)).toEqual([[1, 6]]);
   for (const list of Object.values(l)) for (const p of list) expect(p.needsApproval).toBe(true);
-});
-
-test("the page renders every section and escapes ticket text", () => {
-  const r = read(station());
-  r.tickets[0].t = "<script>x</script>";
-  const html = renderRoadmap(r, { version: null, theme: null });
-  for (const id of ["rm-releases", "rm-drift", "rm-sync", "rm-librarian"]) expect(html).toContain(`id="${id}"`);
-  expect(html).not.toContain('id="rm-kanban"');
-  expect(html).not.toContain("rm-board");
-  expect(html).toContain('href="#/roadmap/v1.1.2"');
-  expect(html).not.toContain("<script>x");
-  const drill = renderRoadmap(r, { version: null, theme: null, ver: r.versions[r.tickets[0].v].n });
-  expect(drill).not.toContain("<script>x");
-  expect(drill).toContain("&lt;script&gt;x");
-  const board = renderKanban(r, { version: null, theme: null });
-  expect(board).not.toContain("<script>x");
-  expect(board).toContain("&lt;script&gt;x");
-  const tracker = renderRoadmap(r, { version: null, theme: r.themes.indexOf("tracker"), ver: "v1.1.2" });
-  expect(tracker).not.toContain("Orphaned work");
-  expect(renderRoadmap(null, {})).toContain("loading");
-  expect(renderRoadmap({ state: "absent", reason: "no Jira mirror" }, {})).toContain("no Jira mirror");
-});
-
-test("the rail lists one Board entry after Configure, and Board is a console route; the old landings resolve to it", () => {
-  const labels = navLinks({ here: "console", token: TOKEN, current: "board" }).map((l) => l.label);
-  expect(labels).toEqual(["Status", "Configure", "Board", "Judges", "Health", "Agent setup", "Docs"]);
-  expect(parseLanding(`#t=${TOKEN}&page=board`)).toEqual({ token: TOKEN, page: "board" });
-  expect(parseLanding(`#t=${TOKEN}&page=roadmap`)).toEqual({ token: TOKEN, page: "board" });
-  expect(parseLanding(`#t=${TOKEN}&page=kanban`)).toEqual({ token: TOKEN, page: "board", q: "v=all" });
 });
 
 const driftOk = (real: { class: string; key: string; line: string }[] = [], known = 0, transient = 0) => ({
@@ -533,36 +503,6 @@ test("Board: loading, no tracker, unavailable and GitHub read-only states, and t
   expect(gh).not.toContain("draggable");
 });
 
-test("#/roadmap/<version>: one version's board, four status columns, ticket links, the other versions absent", () => {
-  const r = read(station());
-  const html = renderRoadmap(r, { version: null, theme: null, ver: "v1.1.2" });
-  expect(html).toContain("v1.1.2");
-  for (const col of ["To do", "In progress", "Review / CI", "Done"]) expect(html).toContain(col);
-  expect(html).toContain("Roadmap in the ui");
-  expect(html).toContain("Resumed work");
-  expect(html).not.toContain("Shipped thing");
-  expect(html).not.toContain("Left behind");
-  expect(html).toContain('href="#/roadmap"');
-  expect(html).not.toContain('id="rm-sync"');
-  expect(html).toContain(`<b>${KP}-1</b>`);
-  expect(html).toContain("classifier permission hold");
-  const none = renderRoadmap(r, { version: null, theme: null, ver: "v9.9.9" });
-  expect(none).toContain("v9.9.9");
-  expect(none).toContain("no such version");
-});
-
-test("#/kanban: every version's tickets on one board, no version filter, Done hideable", () => {
-  const r = read(station());
-  const all = renderKanban(r, { version: null, theme: null, hideDone: false });
-  for (const t of ["Roadmap in the ui", "Shipped thing", "Left behind", "Resumed work", "Roadmap in the UI!"]) expect(all).toContain(t);
-  expect(all).not.toContain('data-rm-filter="version"');
-  expect(all).toContain('data-rm-filter="theme"');
-  const hidden = renderKanban(r, { version: null, theme: null, hideDone: true });
-  expect(hidden).not.toContain("Shipped thing");
-  expect(hidden).toContain("Left behind");
-  expect(renderKanban(r, { version: null, theme: r.themes.indexOf("tracker"), hideDone: false })).not.toContain("Orphaned work");
-});
-
 test("a ticket with a sector and no theme label groups under its Sector; the old theme label is the fallback", () => {
   const d = mkdtempSync(join(tmpdir(), "roadmap-sector-"));
   cleanups.push(() => rmSync(d, { recursive: true, force: true }));
@@ -587,15 +527,6 @@ test("a GitHub issue with no theme gets the plan proposal, not a Jira edit of th
   const r = readRoadmap({ mirrorDir: "", github: [{ number: 7, title: "t", state: "OPEN", labels: [], milestone: null }], workers: { state: "absent" } });
   expect(r.librarian.unthemed.map((p) => p.k)).toEqual([7]);
   expect(r.librarian.unthemed[0].proposal).not.toContain("jira edit");
-});
-
-test("kanban pages: an empty mirror shows the empty state, not a blank board", () => {
-  const r = readRoadmap({ mirrorDir: "/nonexistent/mirror", workers: { state: "absent" } });
-  expect(renderKanban(r, { hideDone: false })).toContain("no Jira mirror");
-  expect(renderRoadmap(r, { ver: "v1.1.2" })).toContain("no Jira mirror");
-  expect(renderKanban(null, {})).toContain("loading");
-  const none = { ...read(station()), tickets: [] };
-  expect(renderKanban(none, { hideDone: false })).toContain("No tickets");
 });
 
 test("GET /api/roadmap: token-gated, GET-only, served live from the mirror the env names", async () => {
@@ -718,7 +649,6 @@ test("Board: the default page has no No version lane and no ticket for it; its t
   const leaked = { ...r, tickets: [...r.tickets, ...nvRead(withNoVersion(station())).tickets] };
   expect(board(leaked)).toContain("Loose ticket");
   expect(board(leaked, { tab: "nv" })).not.toContain("Loose ticket");
-  expect(renderKanban(r, { version: null, theme: null })).not.toContain("Loose ticket");
 });
 
 test("Board: the No version tab draws the fetched tickets in columns with a Jira line, and finds and filters work there; a versioned ticket is not drawn", () => {
@@ -1864,7 +1794,7 @@ test("readOwed: the round, the classes and the open operator-critical findings c
 
 test("readOwed: a finding whose restore check is owed puts no operator-critical row on the board; after RESTORE-BREAKS the row is back", async () => {
   const { readOwed } = await import("../board");
-  const SEAL = resolve(import.meta.dir, "../../handover/chief-kit/critic-seal.sh");
+  const SEAL = resolve(import.meta.dir, "../../handover/critic-seal.sh");
   const hex = (text: string) => new Bun.CryptoHasher("sha256").update(text).digest("hex");
   const quote = "the park rm keeps its simple placement under the park root";
   const finding = "- **r1** (major; operator-critical: reverses-ruling) the spec moves the park rm. That reverses decision 1096 rule 1.";
@@ -1953,7 +1883,8 @@ test("9559 slice 1: the aside says the same thing on every tab, and links the ti
   for (const tab of ["roadmap", "chains", "tidy", "nv"]) {
     const a = asideOf(shell(tab, { v: "v1.1.3" }));
     expect(a).toMatch(/waits? for you, any version/);
-    expect(a).toContain("Morning report");
+    expect(a).toContain("Needs you");
+    expect(a).not.toContain("Morning report");
     expect(a).toContain("refresh");
   }
   expect(asideOf(shell("roadmap", { v: "v1.1.3" }))).toMatch(/^\d+ tickets? waits? for you, any version/);
@@ -2095,9 +2026,6 @@ test("9559 slice 2 Roadmap: a card is a chain card, and an open ticket's wait re
   const ft = html.match(new RegExp(`<div class="rm-card cc[ "][^>]*aria-label="${K(1)}:[\\s\\S]*?</div></div>`))![0];
   expect(ft).toContain(`<div class="rm-ft">`);
   expect(ft).toContain("FAST-TRACK");
-  const kan = renderKanban(r, { version: null, theme: null });
-  expect(kan).toContain(`<div class="rm-card"`);
-  expect(kan).not.toContain("rm-card cc");
 });
 
 test("9559 slice 2 No version: the panel head says how many tickets have no version, in the Chains head's look, and its cards and lane heads match the Roadmap's", () => {
@@ -2368,4 +2296,10 @@ test("a secret stored after a Roadmap read is masked in the next one, and an edi
   expect(await read()).not.toContain(canary);
   s.put(2, issue(2, "In Progress", "In Progress", ["v1.1.2"], "Orphaned wOrk"));
   expect(await read()).toContain("Orphaned wOrk");
+});
+
+test("Board aside links waiting items to Status Needs you instead of the retired Shift page", () => {
+  const html = renderBoard(read(station()), { version: null, theme: null, v: "all", writes: true }, null);
+  expect(html).toContain('href="#/status?view=needs"');
+  expect(html).not.toContain('href="#/shift"');
 });

@@ -1,35 +1,6 @@
 #!/usr/bin/env bash
-# upgrade-path-guest.sh -- GUEST side of the VM e2e upgrade-path stage.
-#
-# Runs ON the VM against a staged himmel tree (scripts/vm/upgrade-path-e2e.sh stages
-# it and calls this). It proves an upgrade works end to end before a station roll:
-#   1. baseline: install the tree's own pins (ast-grep, graphify, qmd);
-#      himmel-doctor -> "before"
-#   2. upgrade: move ast-grep / graphify to the stage INPUTS (the
-#      station targets; they are inputs, not repo pins, so this stage is independent
-#      of whichever dependency PR carries them) via himmel-update.sh / the installers
-#   3. assert: himmel-doctor shows no new FAIL and no worsened check other than the
-#      named harness artefacts; graphify update + query; qmd add + search;
-#      lane-canary.sh --dry-run
-#
-# Live lane canaries stay a HOST step after a station roll (the golden guest is
-# credential-free by design: no claude login, no lane keys, no konsole).
-#
-# Inputs (env, ALL required; refuses with exit 2 when one is missing or malformed):
-#   UPGRADE_AST_GREP_VERSION     e.g. 0.50.0
-#   UPGRADE_GRAPHIFY_VERSION     e.g. 0.9.85
-#
-# Usage: bash scripts/vm/upgrade-path-guest.sh [repo-root]
-# Exit: 0 every assertion passed; 1 an assertion failed; 2 bad/missing inputs.
-# The final line is `RESULT: N failure(s)`.
-#
-# Sourced (BASH_SOURCE != $0) it defines only the pure helpers, for the hermetic test.
-
-# --- doctor comparison (pure; unit-tested) ----------------------------------
-
-# Check names whose WARN is an artefact of the harness, not of the upgrade: C32 sees
-# a git repo because the guest tree is git-init'd for himmel-update.sh; C42 cannot
-# reach `gh` in the credential-free guest. Allowlisted by NAME, never by count.
+# upgrade-path-guest.sh — guest side of the VM e2e upgrade-path stage.
+# Exit: 0 every assertion passed, 1 an assertion failed, 2 bad or missing inputs.
 DOCTOR_ARTEFACT_ALLOW="C32-main-ref-guard C33-alert-delivery C42-sweep-health"
 
 doctor_worst() {
@@ -92,6 +63,44 @@ fi
 
 set -uo pipefail
 
+case "${1:-}" in
+  -h|--help)
+    cat <<'EOF'
+upgrade-path-guest.sh — guest side of the VM end-to-end upgrade-path stage.
+
+Intended for a credential-free guest VM: deletes and recreates
+$HOME/.himmel-upgrade-stage, may run git init in [repo-root] when .git is
+absent, installs uv if missing, and runs baseline and upgrade installers.
+When sourced, defines only its pure comparison helpers and returns 0.
+
+Usage:
+  UPGRADE_AST_GREP_VERSION=x.y.z upgrade-path-guest.sh [repo-root]
+  upgrade-path-guest.sh -h | --help
+
+Arguments:
+  repo-root  Staged Himmel tree to test (default: two directories above this script).
+  -h, --help Show this help and exit 0.
+
+Environment (required):
+  UPGRADE_AST_GREP_VERSION  Target ast-grep version in plain x.y.z form
+                            (refuses with exit 2 if unset or malformed).
+
+Stages:
+  1. Baseline install of the tree-pinned ast-grep and qmd_fork, plus himmel-doctor before.
+  2. Run himmel-update for jira_cli and qmd_fork, and upgrade ast-grep to UPGRADE_AST_GREP_VERSION.
+  3. Assert himmel-doctor has no new FAIL and no un-allowlisted regression
+     (harness-artefact WARNs allowlisted: C32-main-ref-guard, C33-alert-delivery,
+     C42-sweep-health), and qmd collection add + search succeeds.
+  Final line printed: "RESULT: N failure(s)".
+
+Exit codes:
+  0  Every assertion passed (or --help).
+  1  At least one assertion failed.
+  2  Missing/malformed UPGRADE_AST_GREP_VERSION or unreadable repo-root.
+EOF
+    exit 0 ;;
+esac
+
 ROOT="${1:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)}"
 fails=0
 pass() { echo "PASS  $1"; }
@@ -99,14 +108,10 @@ fail() { echo "FAIL  $1"; fails=$((fails + 1)); }
 note() { echo "----  $1"; }
 verdict() { if [ "$1" -eq 0 ]; then pass "$2"; else fail "$3"; fi; }
 
-for v in UPGRADE_AST_GREP_VERSION UPGRADE_GRAPHIFY_VERSION; do
-  if [ -z "${!v:-}" ]; then echo "upgrade-path-guest: $v is required (a station target is an input)" >&2; exit 2; fi
-done
-for v in UPGRADE_AST_GREP_VERSION UPGRADE_GRAPHIFY_VERSION; do
-  if ! [[ "${!v}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-    echo "upgrade-path-guest: $v '${!v}' is not a plain x.y.z version" >&2; exit 2
-  fi
-done
+if [ -z "${UPGRADE_AST_GREP_VERSION:-}" ]; then echo "upgrade-path-guest: UPGRADE_AST_GREP_VERSION is required (a station target is an input)" >&2; exit 2; fi
+if ! [[ "$UPGRADE_AST_GREP_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  echo "upgrade-path-guest: UPGRADE_AST_GREP_VERSION '$UPGRADE_AST_GREP_VERSION' is not a plain x.y.z version" >&2; exit 2
+fi
 
 export PATH="$HOME/.local/bin:$HOME/.npm-global/bin:$HOME/.bun/bin:$PATH"
 export NPM_CONFIG_PREFIX="$HOME/.npm-global"; mkdir -p "$NPM_CONFIG_PREFIX"
@@ -124,7 +129,7 @@ if [ ! -d .git ]; then
 fi
 
 if ! command -v uv >/dev/null 2>&1; then
-  note "installing uv (graphify's installer) from the astral release tarball"
+  note "installing uv from the astral release tarball"
   mkdir -p "$WORK/uv" "$HOME/.local/bin"
   if curl -sfL -o "$WORK/uv.tgz" https://github.com/astral-sh/uv/releases/latest/download/uv-x86_64-unknown-linux-gnu.tar.gz \
      && tar -xzf "$WORK/uv.tgz" -C "$WORK/uv" --strip-components=1; then
@@ -141,14 +146,6 @@ BASE_AST=""; command -v ast-grep >/dev/null 2>&1 && BASE_AST="$(ast-grep --versi
 TREE_AST="$(sed -n 's/^AST_GREP_VERSION="${AST_GREP_VERSION:-\(.*\)}"$/\1/p' scripts/machine-setup/install-code-kit-clis.sh | head -1)"
 if [ -n "$TREE_AST" ] && [ "$(first_semver "$BASE_AST")" = "$TREE_AST" ]; then pass "baseline ast-grep: $BASE_AST (tree pin $TREE_AST)"; else fail "baseline ast-grep '${BASE_AST:-none}' is not the tree pin '${TREE_AST:-?}' (see $WORK/ast-grep-base.log)"; fi
 
-note "baseline: graphify (tree pin)"
-( . scripts/lib/graphify-bin.sh && graphify_install ) >"$WORK/graphify-base.log" 2>&1; irc=$?
-if [ "$irc" -eq 0 ]; then pass "baseline graphify installer rc=0"; else fail "baseline graphify installer rc=$irc (see $WORK/graphify-base.log)"; fi
-BASE_GRAPHIFY="$(graphify --version 2>&1)"; grc=$?
-BASE_GRAPHIFY="$(printf '%s\n' "$BASE_GRAPHIFY" | grep -Eo '[0-9]+\.[0-9]+\.[0-9]+(\+himmel\.[0-9]+)?' | head -1)"
-TREE_GRAPHIFY="$( . scripts/lib/graphify-bin.sh && _graphify_version )"
-if [ "$grc" -eq 0 ] && [ -n "$TREE_GRAPHIFY" ] && [ "$BASE_GRAPHIFY" = "$TREE_GRAPHIFY" ]; then pass "baseline graphify: $BASE_GRAPHIFY (tree pin $TREE_GRAPHIFY)"; else fail "baseline graphify '${BASE_GRAPHIFY:-none}' is not the tree pin '${TREE_GRAPHIFY:-?}' (see $WORK/graphify-base.log)"; fi
-
 note "baseline: qmd fork (himmel-update --only qmd_fork)"
 bash scripts/himmel-update.sh --only qmd_fork >"$WORK/qmd-base.log" 2>&1; urc=$?
 ( . scripts/lib/qmd-bin.sh && qmd_cmd --version >/dev/null 2>&1 ); crc=$?
@@ -162,11 +159,6 @@ note "doctor before: $(tail -1 "$WORK/doctor-before.txt")"
 
 note "upgrade: jira cli rebuild (himmel-update --only jira_cli)"
 bash scripts/himmel-update.sh --only jira_cli >"$WORK/up-jira.log" 2>&1; verdict $? "himmel-update --only jira_cli" "himmel-update --only jira_cli (see $WORK/up-jira.log)"
-
-note "upgrade: graphify -> $UPGRADE_GRAPHIFY_VERSION (himmel-update --only graphify)"
-GRAPHIFY_VERSION="$UPGRADE_GRAPHIFY_VERSION" bash scripts/himmel-update.sh --only graphify >"$WORK/up-graphify.log" 2>&1; irc=$?
-GOT="$(first_semver "$(graphify --version 2>&1)")"
-if [ "$irc" -eq 0 ] && [ "$GOT" = "$UPGRADE_GRAPHIFY_VERSION" ]; then pass "graphify now: $GOT"; else fail "graphify install rc=$irc, version '$GOT', wanted $UPGRADE_GRAPHIFY_VERSION (see $WORK/up-graphify.log)"; fi
 
 note "upgrade: qmd fork (himmel-update --only qmd_fork)"
 bash scripts/himmel-update.sh --only qmd_fork >"$WORK/up-qmd.log" 2>&1; verdict $? "himmel-update --only qmd_fork" "himmel-update --only qmd_fork (see $WORK/up-qmd.log)"
@@ -185,19 +177,6 @@ REG="$(doctor_regressions "$WORK/doctor-before.txt" "$WORK/doctor-after.txt" $DO
 verdict $? "himmel-doctor: no new FAIL, no un-allowlisted regression" "himmel-doctor regressed:"
 [ -z "$REG" ] || printf '%s\n' "$REG" | sed 's/^/        /'
 
-note "assert: graphify update + query"
-mkdir -p "$WORK/gsmoke"
-printf 'def alpha():\n    return beta()\n\ndef beta():\n    return 1\n' > "$WORK/gsmoke/m.py"
-graphify update "$WORK/gsmoke" >"$WORK/graphify-update.log" 2>&1; urc=$?
-if [ "$urc" -ne 0 ]; then
-  fail "graphify update rc=$urc (see $WORK/graphify-update.log)"
-elif [ -f "$WORK/gsmoke/graphify-out/graph.json" ]; then
-  Q="$(graphify query "what does alpha call" --graph "$WORK/gsmoke/graphify-out/graph.json" 2>"$WORK/graphify-query.err")"; qrc=$?
-  if [ "$qrc" -eq 0 ] && [ -n "$Q" ]; then pass "graphify update built a graph and query answered"; else fail "graphify query rc=$qrc or empty (see $WORK/graphify-query.err)"; fi
-else
-  fail "graphify update built no graph.json (see $WORK/graphify-update.log)"
-fi
-
 note "assert: qmd collection add + search"
 mkdir -p "$WORK/qsmoke"
 printf '# Alpha\nthe upgrade path smoke note about pinned versions\n' > "$WORK/qsmoke/a.md"
@@ -213,11 +192,6 @@ if [ "$qrc" -eq 0 ] && grep -q 'a\.md\|Alpha' "$WORK/qmd-search.log"; then
 else
   fail "qmd add + search rc=$qrc or the note was not found (see $WORK/qmd-add.log, $WORK/qmd-search.log)"
 fi
-
-note "assert: lane-canary.sh --dry-run"
-LC="$(timeout 60 bash scripts/lanes/lane-canary.sh --lanes native,openrouter --dry-run 2>&1)"; lcrc=$?
-if [ "$lcrc" -eq 0 ]; then pass "lane-canary --dry-run rc=0"; else fail "lane-canary --dry-run rc=$lcrc"; fi
-[ "$lcrc" -eq 0 ] || printf '%s\n' "$LC" | tail -6 | sed 's/^/        /'
 
 echo "RESULT: $fails failure(s)"
 [ "$fails" -eq 0 ]

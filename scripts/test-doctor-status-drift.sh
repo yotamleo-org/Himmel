@@ -1,11 +1,6 @@
 #!/usr/bin/env bash
+# test-doctor-status-drift.sh: the doctor's C80 status-drift check against planted files. bash 3.2-safe.
 # shellcheck disable=SC2015  # A && B || C is intentional in the pass/fail reporting lines
-# test-doctor-status-drift.sh — Exercises the doctor's C80 status-drift check against a planted
-# focus-drift.txt (HIMMEL_DOCTOR_FOCUS_DRIFT), a planted known-bug file (DRIFT_SUMMARY_KNOWN) and a
-# planted mirror, all under a temp HOME. The check reads the saved file and never re-runs the
-# drift pass. bash 3.2-safe.
-#
-# Run: bash scripts/test-doctor-status-drift.sh
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DOC="$ROOT/scripts/himmel-doctor.sh"
@@ -96,7 +91,7 @@ has 'sdrift=unknown with no HEALTH row keeps the read-failure wording' "$out" 'W
 plant 40000 'sdrift=0:00000000
 '
 out="$(doctor)"
-has 'a file older than one focus refresh is WARN stale' "$out" "WARN C80-status-drift: file $HM is stale: older than one focus refresh"
+has 'an old list is INFO with its age' "$out" "INFO C80-status-drift: the last list is 11 hours old; for a new one use the check button on the Board page"
 
 rm -f "$HIMMEL_DOCTOR_FOCUS_DRIFT"
 out="$(doctor)"

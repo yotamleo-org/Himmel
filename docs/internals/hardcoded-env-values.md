@@ -58,5 +58,5 @@ Wired in three places:
 
 - pre-commit: the `no-new-hardcoded-env-values-staged` hook (`--staged`)
 - pre-push: the `no-new-hardcoded-env-values` hook (range)
-- CI `lint` job: the PR range, run from the BASE copy of the script and its
-  allowlist, and `--tree` on every event from the checkout
+- CI: the PR range in the `lint` job of `pr.yml`, run from the BASE copy of the script and
+  its allowlist, and `--tree` in the `lint` job of the full run on main

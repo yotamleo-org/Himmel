@@ -235,6 +235,136 @@ class Audit(unittest.TestCase):
         self.run_once()
         self.assertIn('New: 0; Closed: 0', self.report())
 
+    def scan(self, day, *findings, os_ids=()):
+        d = self.root / 'snyk'
+        d.mkdir(exist_ok=True)
+        results = [{'ruleId': 'javascript/reDOS', 'level': level, 'fingerprints': {'identity': name} if name else {},
+                    'locations': [{'physicalLocation': {'artifactLocation': {'uri': uri}, 'region': {'startLine': line}}}]}
+                   for name, uri, line, level in findings]
+        (d / f'2026-10-{day}.json').write_text(json.dumps({
+            'repo': 'example/project', 'code_status': 'ok', 'code': {'runs': [{'results': results}]},
+            'open_source': [{'path': 'package.json', 'vulnerabilities': [{'id': i, 'severity': 'high'} for i in os_ids]}]}))
+
+    def alerts(self):
+        p = self.root / 'notified'
+        return len(p.read_text().splitlines()) if p.exists() else 0
+
+    # A finding whose line moved is the same finding when its scanner says so: no alert, no closure.
+    def test_moved_line(self):
+        self.scan(10, ('id-1', 'src/a.js', 9, 'error'))
+        self.run_once()
+        self.scan(11, ('id-1', 'src/a.js', 14, 'error'))
+        self.run_once()
+        self.assertIn('New: 0; Closed: 0; Moved: 1', self.report())
+        self.assertEqual(self.alerts(), 1)
+        self.scan(12, ('id-1', 'src/a.js', 15, 'error'), ('id-2', 'src/a.js', 40, 'error'))
+        self.run_once()
+        self.assertIn('New: 1; Closed: 0; Moved: 1', self.report())
+        self.assertIn('<code>40</code>', self.report())
+        self.assertEqual(self.alerts(), 2)
+
+    # Another finding of the same rule in the same file is new, on another line, on the same line and without an id.
+    def test_not_a_moved_line(self):
+        self.scan(10, ('id-1', 'src/a.js', 9, 'error'))
+        self.run_once()
+        self.scan(11, ('id-2', 'src/a.js', 14, 'error'))
+        self.run_once()
+        self.assertIn('New: 1; Closed: 1; Moved: 0', self.report())
+        self.scan(12, ('id-3', 'src/a.js', 14, 'error'))
+        self.run_once()
+        self.assertIn('New: 1; Closed: 0; Moved: 0', self.report())
+        self.scan(13, ('', 'src/a.js', 20, 'error'))
+        self.run_once()
+        self.assertIn('New: 1; Closed: 1; Moved: 0', self.report())
+        self.assertEqual(self.alerts(), 4)
+
+    # A second scanner on the line hides neither a new id there nor its own new finding on a line another one moved to.
+    def test_two_scanners_on_one_line(self):
+        def second(file, line):
+            with (self.exports / 'arnica.csv').open('w', newline='') as f:
+                csv.writer(f).writerows([['Severity', 'Status', 'Asset', 'File', 'Start_Line', 'Type'],
+                                         ['High', 'Open', 'example/project', file, line, 'javascript/reDOS']])
+        self.scan(10, ('id-1', 'src/a.js', 9, 'error'))
+        self.run_once()
+        self.scan(11, ('id-2', 'src/a.js', 9, 'error'))
+        second('src/a.js', 9)
+        self.run_once()
+        self.assertIn('New: 1; Closed: 0; Moved: 0', self.report())
+        self.scan(12, ('id-3', 'src/b.js', 9, 'error'))
+        self.run_once()
+        self.scan(13, ('id-3', 'src/b.js', 14, 'error'))
+        second('src/b.js', 14)
+        self.run_once()
+        self.assertIn('Moved: 0', self.report())
+        self.assertIn('<code>14</code>', self.report())
+
+    # Two scanners report a line; one finding moves with its id, and an unrelated one without an id stands where it lands.
+    def test_moved_beside_new_without_id(self):
+        def second(line):
+            with (self.exports / 'arnica.csv').open('w', newline='') as f:
+                csv.writer(f).writerows([['Severity', 'Status', 'Asset', 'File', 'Start_Line', 'Type'],
+                                         ['High', 'Open', 'example/project', 'src/a.js', line, 'javascript/reDOS']])
+        self.scan(10, ('id-1', 'src/a.js', 9, 'error'))
+        second(9)
+        self.run_once()
+        self.scan(11, ('id-1', 'src/a.js', 14, 'error'))
+        second(14)
+        self.run_once()
+        self.assertIn('New: 1; Closed: 1; Moved: 0', self.report())
+        self.assertEqual(self.alerts(), 2)
+
+    # A finding that moves onto the line of another one, or away from it, is no new finding.
+    def test_moved_onto_and_off_another(self):
+        self.scan(10, ('id-1', 'src/a.js', 9, 'error'), ('id-2', 'src/a.js', 14, 'error'))
+        self.run_once()
+        self.scan(11, ('id-1', 'src/a.js', 14, 'error'), ('id-2', 'src/a.js', 14, 'error'))
+        self.run_once()
+        self.assertIn('New: 0; Closed: 0', self.report())
+        self.scan(12, ('id-1', 'src/a.js', 14, 'error'), ('id-2', 'src/a.js', 20, 'error'))
+        self.run_once()
+        self.assertIn('New: 0; Closed: 0; Moved: 1', self.report())
+        self.assertEqual(self.alerts(), 1)
+
+    # A moved row that became worse still alerts.
+    def test_moved_line_promoted(self):
+        self.scan(10, ('id-1', 'src/a.js', 9, 'warning'))
+        self.run_once()
+        self.assertEqual(self.alerts(), 0)
+        self.scan(11, ('id-1', 'src/a.js', 14, 'error'))
+        self.run_once()
+        self.assertEqual(self.alerts(), 1)
+
+    # So does one that became worse while it moved onto the line of one that was as bad before.
+    def test_promoted_onto_another(self):
+        self.scan(10, ('id-1', 'src/a.js', 9, 'warning'), ('id-2', 'src/a.js', 14, 'error'))
+        self.run_once()
+        self.assertEqual(self.alerts(), 1)
+        self.scan(11, ('id-1', 'src/a.js', 14, 'error'), ('id-2', 'src/a.js', 14, 'error'))
+        self.run_once()
+        self.assertEqual(self.alerts(), 2)
+
+    # A finding on the triage list does not alert; the same id in another file does, and so does one marked fixed that comes back or one with a word that settles nothing.
+    def test_triaged_code_finding(self):
+        triage = self.root / 'triage.tsv'
+        triage.write_text('# note\nid-1\tfalse-positive\tjavascript/reDOS\tsrc/a.js\tlooked at\nid-2\tfixed\tjavascript/reDOS\tsrc/a.js\tgone\nid-3\tunsure\tjavascript/reDOS\tsrc/a.js\tlater\n')
+        self.env['SNYK_SCAN_TRIAGE'] = str(triage)
+        self.scan(10, ('id-1', 'src/a.js', 5, 'error'))
+        self.assertIn('0 open rows, 1 already triaged', self.run_once())
+        self.assertEqual(self.alerts(), 0)
+        self.scan(11, ('id-1', 'src/b.js', 5, 'error'))
+        self.run_once()
+        self.assertEqual(self.alerts(), 1)
+        self.scan(12, ('id-1', 'src/a.js', 5, 'error'), ('id-2', 'src/a.js', 9, 'error'), ('id-3', 'src/a.js', 12, 'error'))
+        self.assertIn('2 open rows, 1 already triaged', self.run_once())
+        self.assertEqual(self.alerts(), 2)
+
+    # Without its triage list every finding counts, and the rest of the report is still read.
+    def test_triage_list_missing(self):
+        self.env['SNYK_SCAN_TRIAGE'] = str(self.root / 'none.tsv')
+        self.scan(10, ('id-1', 'src/a.js', 5, 'error'), os_ids=('GHSA-1',))
+        self.assertIn('the triage list cannot be read', self.run_once())
+        self.assertIn('New: 2; Closed: 0', self.report())
+
     # Reading Snyk's existing report must spend zero new tests, including quota skips.
     def test_snyk_report(self):
         d = self.root / 'snyk'
@@ -400,6 +530,13 @@ esac
         entry = (self.root / 'cron').read_text()
         (self.root / 'cron').write_text(entry + entry)
         self.assertIn('[DUPLICATE: 2 cron entries]', self.run_audit('status'))
+        (self.root / 'cron').write_text(entry + '  # ' + entry)
+        status_paused_copy = self.run_audit('status')
+        self.assertIn('ARMED', status_paused_copy)
+        self.assertNotIn('DUPLICATE', status_paused_copy)
+        (self.root / 'cron').write_text('  # ' + entry)
+        self.assertIn('not armed', self.run_audit('status'))
+        (self.root / 'cron').write_text(entry)
 
     # Installer probes must judge the real status, not an invented healthy fixture.
     def test_installer_cadence_probe(self):

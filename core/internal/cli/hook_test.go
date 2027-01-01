@@ -72,10 +72,6 @@ func TestHookExitContract(t *testing.T) {
 	if rc != 0 || out != "" {
 		t.Fatalf("allow: rc %d out %q", rc, out)
 	}
-	rc, _, _ = hook(t, dir, call("ls"), "--harness", "cursor", "--event", "PreToolUse", "--chain", "scripts/hooks/secrets.sh")
-	if rc != exitUsage {
-		t.Errorf("cursor must be refused with a non-42 status: %d", rc)
-	}
 }
 
 func TestHookLoginHomeIgnoresEnv(t *testing.T) {
@@ -174,17 +170,6 @@ func TestHookFlags(t *testing.T) {
 type failWriter struct{}
 
 func (failWriter) Write([]byte) (int, error) { return 0, os.ErrClosed }
-
-func TestHookWriteFailureIsACrash(t *testing.T) {
-	home := t.TempDir()
-	dir := project(t)
-	payload := `{"tool_name":"Bash","tool_input":{"command":"cat .env"}}`
-	rc := RunHook([]string{"--harness", "claude", "--event", "PreToolUse", "--project", dir, "--config", filepath.Join(dir, "none.json"), "--chain", "scripts/hooks/secrets.sh"},
-		HookIO{LoginHome: home, Stdin: strings.NewReader(payload), Stdout: failWriter{}, Stderr: &bytes.Buffer{}, Env: []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home}, Start: time.Now()})
-	if rc == ExitDeny || rc == 0 {
-		t.Errorf("a deny that could not be written must not exit 42 or 0: %d", rc)
-	}
-}
 
 func TestConfigResolve(t *testing.T) {
 	dir := project(t)

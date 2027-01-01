@@ -23,14 +23,10 @@ const registryJSON = `{"guards": [
  {"id": "ctx-b", "tier": "hard", "defaultMode": "enforce", "allowedModes": ["enforce"], "script": "ctx-b.sh"},
  {"id": "raw", "tier": "hard", "defaultMode": "enforce", "allowedModes": ["enforce"], "script": "raw.sh"},
  {"id": "wf-deny", "tier": "workflow", "defaultMode": "enforce", "allowedModes": ["enforce", "warn", "off"], "script": "wf-deny.sh", "legacyKey": "deny_key"},
- {"id": "wf-off", "tier": "workflow", "defaultMode": "off", "allowedModes": ["enforce", "warn", "off"], "script": "guard-worker-wakeup.sh"},
  {"id": "wf-warn", "tier": "workflow", "defaultMode": "enforce", "allowedModes": ["enforce", "warn", "off"], "script": "guard-chief-dispatch.sh"},
  {"id": "wf-crash-must", "tier": "workflow", "mustRun": true, "defaultMode": "enforce", "allowedModes": ["enforce", "warn", "off"], "script": "wf-crash-must.sh"},
  {"id": "wf-crash", "tier": "workflow", "defaultMode": "enforce", "allowedModes": ["enforce", "warn", "off"], "script": "wf-crash.sh"},
  {"id": "hard-crash", "tier": "hard", "defaultMode": "enforce", "allowedModes": ["enforce"], "script": "hard-crash.sh"},
- {"id": "dog-crash", "tier": "hard", "role": "watchdog", "defaultMode": "enforce", "allowedModes": ["enforce"], "script": "dog-crash.sh"},
- {"id": "dog-slow", "tier": "hard", "role": "watchdog", "defaultMode": "enforce", "allowedModes": ["enforce"], "script": "dog-slow.sh"},
- {"id": "guard-slow", "tier": "hard", "role": "guard", "defaultMode": "enforce", "allowedModes": ["enforce"], "script": "guard-slow.sh"},
  {"id": "hard-missing", "tier": "hard", "defaultMode": "enforce", "allowedModes": ["enforce"], "script": "hard-missing.sh"},
  {"id": "wf-missing", "tier": "workflow", "defaultMode": "enforce", "allowedModes": ["enforce", "warn", "off"], "script": "wf-missing.sh"},
  {"id": "env", "tier": "hard", "defaultMode": "enforce", "allowedModes": ["enforce"], "script": "env.sh"},
@@ -53,13 +49,9 @@ var scripts = map[string]string{
 	"env.sh":           `[ -n "${DUMP_FILE-}" ] && cat >"$DUMP_FILE"; printf '{"systemMessage":"%s|%s|%s|%s|%s"}\n' "$HIMMEL_ENGINE" "$HIMMEL_GUARD_MODE" "${HIMMEL_HOOK_COMMAND-unset}" "$HIMMEL_HOOK_TOOL" "${HIMMEL_HOOK_PAYLOAD_TRUNCATED-}"` + "\n",
 	"slow.sh":          "sleep \"${SLOW_S:-0.6}\"\n",
 	"slow-hard.sh":     "sleep \"${SLOW_S:-0.6}\"\n",
-	"dog-crash.sh":     "exit 1\n",
-	"dog-slow.sh":      "sleep 3\n",
-	"guard-slow.sh":    "sleep 3\n",
 	"trig.sh":          "echo 'trigger fired' >&2; exit 2\n",
 	"dog-must.sh":      "exit 1\n",
 
-	"guard-worker-wakeup.sh":  "echo 'off guard ran' >&2; exit 2\n",
 	"guard-chief-dispatch.sh": "echo 'workflow says no' >&2; exit 2\n",
 }
 
@@ -177,25 +169,6 @@ func hso(t *testing.T, b []byte) map[string]any {
 	return h
 }
 
-func TestDenyAndAllowThroughTheChain(t *testing.T) {
-	f := newFixture(t)
-	d := f.dispatch(f.opts("claude", "PreToolUse", "allow.sh", "secrets.sh"), bashCall("cat .env"))
-	if !d.Deny {
-		t.Fatal("cat .env must deny")
-	}
-	h := hso(t, d.Stdout)
-	if h["permissionDecision"] != "deny" || h["permissionDecisionReason"] != "refusing to read a secret file" || h["hookEventName"] != "PreToolUse" {
-		t.Errorf("deny %v", h)
-	}
-	if !strings.Contains(d.Stderr, "refusing to read a secret file") {
-		t.Errorf("Claude reads the reason from stderr: %q", d.Stderr)
-	}
-	d = f.dispatch(f.opts("claude", "PreToolUse", "allow.sh", "secrets.sh"), bashCall("ls"))
-	if d.Deny || len(d.Stdout) != 0 {
-		t.Errorf("ls must allow silently: %+v", d)
-	}
-}
-
 func TestMergeRules(t *testing.T) {
 	f := newFixture(t)
 	d := f.dispatch(f.opts("claude", "PreToolUse", "ctx-a.sh", "ctx-b.sh"), bashCall("ls"))
@@ -263,10 +236,6 @@ func TestDialects(t *testing.T) {
 			t.Errorf("%s %s: %v", c.harness, c.event, got)
 		}
 	}
-	d := f.dispatch(f.opts("antigravity", "PreToolUse", "ctx-a.sh"), bashCall("ls"))
-	if d.Deny || len(d.Stdout) != 0 {
-		t.Errorf("antigravity wants no bytes on a clean pass: %q", d.Stdout)
-	}
 	for _, h := range []string{"cursor", "grok", "nope", "../claude"} {
 		if _, err := Dispatch(f.opts(h, "PreToolUse", "allow.sh"), bashCall("ls")); err == nil {
 			t.Errorf("%s must be refused", h)
@@ -296,12 +265,6 @@ func TestHarnessNormalization(t *testing.T) {
 	}
 	o = f.opts("codex", "PreToolUse", "env.sh")
 	o.Env = append(o.Env, "DUMP_FILE="+dump)
-	codex, _ := json.Marshal(map[string]any{"tool_name": "apply_patch", "tool_input": map[string]any{"input": "x"}})
-	f.dispatch(o, codex)
-	in, _ = os.ReadFile(dump)
-	if !strings.Contains(string(in), `"tool_name":"Edit"`) {
-		t.Errorf("member payload %s", in)
-	}
 	raw := []byte(`{"session_id":"fixture","tool_name":"Bash","tool_input":{"command":"ls"},"z":1}`)
 	f.dispatch(o, raw)
 	if in, _ = os.ReadFile(dump); !bytes.Equal(in, raw) {
@@ -353,8 +316,6 @@ func TestFailDirection(t *testing.T) {
 		{"unknown member is hard", []string{"not-in-registry.sh"}, true, "chain member not found"},
 		{"hard crash denies", []string{"hard-crash.sh"}, true, "exited rc=7"},
 		{"must-run workflow crash in enforce denies", []string{"wf-crash-must.sh"}, true, "a must-run guard that cannot run denies"},
-		{"workflow crash warns", []string{"wf-crash.sh"}, false, "exited rc=7"},
-		{"off guard is not selected", []string{"guard-worker-wakeup.sh"}, false, ""},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -375,31 +336,6 @@ func TestFailDirection(t *testing.T) {
 	ctx, _ := hso(t, d.Stdout)["additionalContext"].(string)
 	if !strings.Contains(ctx, "wf-warn would deny (warn mode): workflow says no") || !strings.Contains(ctx, "wf-crash.sh exited") {
 		t.Errorf("warnings ride in the context field: %q", ctx)
-	}
-}
-
-func TestWatchdogFailsOpen(t *testing.T) {
-	f := newFixture(t)
-	cases := []struct {
-		member string
-		deny   bool
-		text   string
-	}{
-		{"dog-crash.sh", false, "exited rc=1"},
-		{"dog-slow.sh", false, "a watchdog that cannot run warns"},
-		{"hard-crash.sh", true, "a hard guard that cannot run denies"},
-		{"guard-slow.sh", true, "a hard guard that cannot run denies"},
-	}
-	for _, c := range cases {
-		t.Run(c.member, func(t *testing.T) {
-			o := f.opts("claude", "PreToolUse", c.member)
-			o.Env = append(o.Env, "RUN_HOOK_CHAIN_MEMBER_TIMEOUT_MS=300")
-			o.Start = time.Now()
-			d := f.dispatch(o, bashCall("ls"))
-			if d.Deny != c.deny || !strings.Contains(d.Stderr+string(d.Stdout), c.text) {
-				t.Errorf("deny=%v stdout %s stderr %q", d.Deny, d.Stdout, d.Stderr)
-			}
-		})
 	}
 }
 

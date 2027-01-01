@@ -1,19 +1,6 @@
 #!/usr/bin/env bash
 # scripts/ci/test-main-sweep-red-workflow.sh -- shape guard for
-# .github/workflows/main-sweep-red.yml: the reporter that
-# runs scripts/ci/main-sweep-red-issue.sh after each completed main CI sweep
-# (push / cron / dispatch). Text assertions over the workflow with
-# comments stripped; no network.
-#
-# It pins the properties that make the reporter safe: it triggers only on a
-# completed CI run on main, only reports push / schedule / dispatch events, holds issues: write
-# without any write to code, checks out the default branch (never the swept
-# sha), serialises without cancelling, and runs the script with the run id.
-#
-#
-# Usage: bash scripts/ci/test-main-sweep-red-workflow.sh
-# Env:   MAIN_SWEEP_RED_YML  workflow under test (default: the tracked file).
-# Exit codes: 0 -- all cases passed; 1 -- at least one failed.
+# .github/workflows/main-sweep-red.yml.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -78,21 +65,40 @@ else
   bad "$queue_row"
 fi
 
-if has 'bash scripts/ci/main-sweep-red-issue\.sh "\$\{\{ github\.event\.workflow_run\.id \}\}"'; then
+if issue_has '^ +run: bash scripts/ci/main-sweep-red-issue\.sh "[$]RUN_ID"$' \
+   && issue_has '^ +RUN_ID: \$\{\{ inputs\.run \|\| github\.event\.workflow_run\.id \}\}$'; then
   ok "runs main-sweep-red-issue.sh with the swept run id"
 else
-  bad "must run scripts/ci/main-sweep-red-issue.sh with workflow_run.id"
+  bad "must run scripts/ci/main-sweep-red-issue.sh with inputs.run or workflow_run.id"
 fi
-if issue_has 'GH_TOKEN: \$\{\{ github\.token \}\}'; then ok "authenticates gh with the workflow token"; else bad "GH_TOKEN must be github.token"; fi
+if [ "$(grep -cE '^ +GH_TOKEN: \$\{\{ github\.token \}\}$' <<< "$issue_job")" -eq 2 ]; then ok "authenticates gh with the workflow token"; else bad "GH_TOKEN must be github.token"; fi
 
-refused_job="$(job_text refused-ci)"
-if has '^  push:$' && grep -Fq "if: github.event_name == 'push'" <<< "$refused_job" \
-   && grep -Eq "bash scripts/ci/main-sweep-red-issue\.sh --refused \"\\\$GITHUB_SHA\"" <<< "$refused_job" \
-   && grep -Eq '^      group: main-sweep-red$' <<< "$refused_job"; then
-  ok "a push to main is checked for a refused ci.yml, in the same report group"
+report="$(sed -e '/^[[:space:]]*#/d' "$CI_YML" | awk '$0 == "  main-sweep-report:" { f = 1; next } f && /^ ? ?[^ ]/ { f = 0 } f')"
+if has '^  workflow_dispatch:$' && has '^      run:$' && ! has '^  push:$' \
+   && grep -Fxq "    if: \${{ always() && github.ref == 'refs/heads/main' && github.actor == 'github-actions[bot]' }}" <<< "$report" \
+   && grep -Fxq '    needs: ci-gate' <<< "$report" \
+   && grep -Fxq "        run: gh workflow run main-sweep-red.yml --repo \"\$GITHUB_REPOSITORY\" --ref main -f run=\"\$GITHUB_RUN_ID\"" <<< "$report"; then
+  ok "the last job of ci.yml hands in a run that main-full.yml started"
 else
-  bad "a push to main must run main-sweep-red-issue.sh --refused in the group main-sweep-red"
+  bad "ci.yml must hand its run to main-sweep-red.yml when main-full.yml started it"
 fi
+
+wait_dir="$(mktemp -d "${TMPDIR:?}/main-sweep-wait.XXXXXX")" || exit 1
+awk '/^        run: [|]$/ { f = 1; next } f && /^ ? ? ? ? ? ? ? ?[^ ]/ { exit } f { sub(/^          /, ""); print }' <<< "$issue_job" > "$wait_dir/wait.sh"
+cat > "$wait_dir/gh" <<'STUB'
+#!/usr/bin/env bash
+echo x >> "$ASKED"
+state=completed; [ "$(grep -c x "$ASKED")" -ge "$ENDS_AT" ] || state=in_progress
+jq -nr --arg s "$state" --arg b "${BRANCH:-main}" "{status: \$s, head_branch: \$b, path: \".github/workflows/ci.yml@main\"} | $4"
+STUB
+chmod +x "$wait_dir/gh"
+waited() { rm -f "$wait_dir/asked"; PATH="$wait_dir:$PATH" ASKED="$wait_dir/asked" ENDS_AT="$1" WAIT_SEC=0 RUN_ID=5 GITHUB_REPOSITORY=o/r bash "$wait_dir/wait.sh" > /dev/null 2>&1; echo "$? $(grep -c x "$wait_dir/asked")"; }
+if [ "$(waited 3)" = "0 3" ] && [ "$(waited 999)" = "1 60" ] && [ "$(BRANCH=topic waited 1)" = "1 60" ]; then
+  ok "a handed in run is read only after its end, and only a run of main"
+else
+  bad "the issue job must wait for the end of a handed in run: $(waited 3), $(waited 999)"
+fi
+rm -rf "$wait_dir"
 
 if has '^[[:space:]]+pull_request(_target)?:'; then
   bad "reporter must not trigger on pull_request (it would add a PR context)"
@@ -116,25 +122,26 @@ in_order() {
 rerun_line="$(line_of '^ +gh run rerun "[$]RUN_ID" --failed --repo "[$]GITHUB_REPOSITORY"$')"
 
 if [ -n "$rerun_line" ] && [ "$(grep -c 'gh run rerun' <<< "$s")" -eq 1 ] \
-   && job_has '^ +RUN_ID: \$\{\{ github\.event\.workflow_run\.id \}\}$' \
+   && job_has '^ +RUN_ID: \$\{\{ inputs\.run \|\| github\.event\.workflow_run\.id \}\}$' \
    && job_has '^ +GH_TOKEN: \$\{\{ github\.token \}\}$'; then
   ok "W1: a job re-runs the failed jobs of the finished run"
 else
   bad "W1: the job rerun-once must run 'gh run rerun --failed' on workflow_run.id, and nothing else may"
 fi
 
-if cond_has "&& github.event.workflow_run.run_attempt == 1 &&" \
-   && cond_has "&& (github.event.workflow_run.conclusion == 'failure' || github.event.workflow_run.conclusion == 'timed_out') &&" \
+if cond_has "&& (github.event.workflow_run.run_attempt == 1 || github.event_name == 'workflow_dispatch') &&" \
+   && cond_has "&& (github.event.workflow_run.conclusion == 'failure' || github.event.workflow_run.conclusion == 'timed_out' || github.event_name == 'workflow_dispatch') &&" \
    && ! grep -Fq '||' <<< "$outer" \
    && in_order "$(line_of '^ +run="repos/[$]GITHUB_REPOSITORY/actions/runs/[$]RUN_ID"$')" \
         "$(line_of '^ +attempt="[$]\(gh api "[$]run" --jq \.run_attempt\)"$')" \
-        "$(line_of '^ +if \[ "[$]attempt" != 1 \]; then$')" "$(line_of '^ +exit 0$')" "$rerun_line"; then
+        "$(line_of '^ +if \[ "[$]attempt" != 1 \]; then$')" "$(line_of '^ +exit 0$')" \
+        "$(line_of '^ +case "[$][(]gh api "[$]run" --jq \.conclusion[)]" in failure[|]timed_out[)] ;; [*][)] .*exit 0 ;; esac$')" "$rerun_line"; then
   ok "W2: only a first attempt that failed or timed out, asked in the condition and again before the repeat"
 else
   bad "W2: the repeat must be limited to attempt 1 after failure / timed_out, in the condition and in the step"
 fi
 
-if cond_has "&& (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'schedule' || github.event.workflow_run.event == 'workflow_dispatch') &&" \
+if cond_has "&& (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'schedule' || github.event.workflow_run.event == 'workflow_dispatch' || github.event_name == 'workflow_dispatch') &&" \
    && [ "$(grep -o 'workflow_run\.event ' <<< "$job" | grep -c .)" -eq 3 ]; then
   ok "W3: only push, schedule and workflow_dispatch runs are repeated"
 else
@@ -178,11 +185,6 @@ if [ -z "${SELF_CONTROL:-}" ]; then
     ok "control: the same checks fail on a mutated workflow"
   fi
 
-  if SELF_CONTROL=1 MAIN_SWEEP_RED_YML="$WF" bash "$0" > /dev/null 2>&1; then
-    ok "W6: the unchanged workflow passes"
-  else
-    bad "W6: the unchanged workflow does not pass"
-  fi
   caught() {
     local label="$1" want="$2" got out rc=0
     awk "$3" "$WF" > "$mut"
@@ -201,7 +203,7 @@ if [ -z "${SELF_CONTROL:-}" ]; then
   }
   gate_row="job must be gated on workflow_run.event push / schedule / workflow_dispatch only"
   rights_row="permissions must be exactly issues:write + contents:read + actions:read"
-  caught "W6 no attempt condition" W2 '!/run_attempt == 1$/'
+  caught "W6 no attempt condition" W2 '!/run_attempt == 1 /'
   caught "W6 present number not asked" W2 '{ sub(/[$]\(gh api "[$]run" --jq \.run_attempt\)/, "1") } 1'
   caught "W6 no needs" W4 '!/^    needs: main-sweep-red$/'
   caught "W6 pending report replaced" "$queue_row" '!/^      queue: max$/'

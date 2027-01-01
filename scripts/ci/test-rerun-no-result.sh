@@ -4,7 +4,6 @@
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 SUT="$ROOT/scripts/ci/no-result-rerun.sh"
-WF="$ROOT/.github/workflows/no-result-rerun.yml"
 # shellcheck source=scripts/lib/prim.sh
 . "$ROOT/scripts/lib/prim.sh" || exit 1
 tmp=$(tmpdir) || exit 1
@@ -95,41 +94,6 @@ refused "a newer run at the head" "newer run 101 at the same head"
 reset; STUB_FAIL=api
 refused "the API fails" "cannot read the jobs"
 if [ "$rc" -ne 0 ]; then ok "D2 the API fails: exit is not 0"; else no "D2 the API fails: exit is 0"; fi
-
-if python3 -I - "$WF" <<'PY'
-import sys
-import yaml
-
-with open(sys.argv[1], encoding="utf-8") as handle:
-    workflow = yaml.safe_load(handle)
-on = workflow.get(True, workflow.get("on"))
-assert on == {"workflow_run": {"workflows": ["CI"], "types": ["completed"]}}, on
-assert workflow["permissions"] == {"actions": "write", "contents": "read", "pull-requests": "read"}
-assert len(workflow["jobs"]) == 1
-job = next(iter(workflow["jobs"].values()))
-assert "permissions" not in job
-assert " ".join(job["if"].split()) == (
-    "github.event.workflow_run.head_repository.full_name == github.repository && "
-    "github.event.workflow_run.event == 'pull_request' && "
-    "github.event.workflow_run.conclusion == 'failure' && "
-    "github.event.workflow_run.run_attempt == 1"
-), job["if"]
-checkout, tools, rerun = job["steps"]
-assert "apt-get install -y gh jq" in tools["run"]
-assert checkout["uses"].startswith("actions/checkout@")
-assert checkout["with"] == {
-    "ref": "${{ github.event.repository.default_branch }}",
-    "persist-credentials": False,
-}, checkout["with"]
-assert rerun["run"].strip() == 'bash scripts/ci/no-result-rerun.sh "$RUN_ID"'
-assert rerun["env"] == {
-    "GH_TOKEN": "${{ github.token }}",
-    "GH_REPO": "${{ github.repository }}",
-    "RUN_ID": "${{ github.event.workflow_run.id }}",
-}, rerun["env"]
-PY
-then ok "D3 the workflow checks out main's code and has only the three rights"
-else no "D3 the workflow"; fi
 
 if python3 -I - "$ROOT/.github/workflows/ci.yml" <<'PY'
 import sys

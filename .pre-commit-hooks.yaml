@@ -1,21 +1,4 @@
-# Hooks exported for OTHER repos to consume via pre-commit's remote-repo
-# mechanism (worktree isolation was enforced only in himmel;
-# luna and other operator repos relied on prose). himmel's OWN gates stay
-# wired as `repo: local` in .pre-commit-config.yaml — that file remains the
-# source of truth for what runs HERE.
-#
-# Consumer example (full snippet + luna's PR-lane regex:
-# docs/luna/pr-lane-guard.md):
-#
-#   - repo: https://github.com/yotamleo/himmel
-#     rev: <commit SHA>   # pin; bump with `pre-commit autoupdate --bleeding-edge`
-#     hooks:
-#       - id: pr-lane-isolation
-#         files: ^(_Templates/|_?CLAUDE\.md$|docs/|\.gitignore$|\.obsidian/)
-#
-# `language: script` (NOT system): pre-commit runs the entry relative to the
-# clone of THIS repo in its cache, so the scripts can source their sibling
-# scripts/guardrails/lib.sh wherever they're consumed.
+# Hooks other repositories use through pre-commit; docs/luna/pr-lane-guard.md shows how.
 
 - id: pr-lane-isolation
   name: PR-lane isolation (block main commits touching PR-lane paths)

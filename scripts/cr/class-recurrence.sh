@@ -1,32 +1,6 @@
 #!/usr/bin/env bash
-# scripts/cr/class-recurrence.sh — the restructure trigger: a finding class that
-# keeps coming back gets ONE restructure ticket, not one more patch per PR.
-#
-# Usage: class-recurrence.sh [--days N] [--ledger FILE] [--merged-file FILE]
-#                            [--members FILE] [--epic KEY] [--dry-run]
-#
-# A pair is (area, class). area = the finding's directory cut to its first three
-# segments; class = the `class=` id an amend row carries, else known-findings.sh --classify's
-# (unattributed rows are never counted; `new:<slug>` counts as `new-<slug>`).
-# The placeholder labels class-unclassified and class-unattributed never count either.
-# In the rolling window (--days, default 14) a class fires when either holds:
-#   - one pair appears in >= 5 distinct merged PRs and >= 2 of them deferred it;
-#   - >= 3 open, not-yet-folded residuals carry its `class-<id>` label, or one
-#     does beside an already folded sibling (a fold that failed half way is retried).
-# Per fired class, in order:
-#   1. a ticket labelled restructure-class-<id> exists  -> comment the evidence;
-#   2. the class has a member of the structural-fix epic (--members) -> label the member, comment;
-#   3. else file one ticket in the epic (at most 2 new per rolling week).
-# Then every open residual of the class is folded into that ticket: a Relates
-# link, the folded-into-<KEY> label and a RED row in the ticket's Proof. A folded
-# residual stays open and keeps its version.
-#
-# Env: JIRA_PROJECT_KEY (required); JIRA_CMD (Jira CLI override, word-split);
-#      GH_CMD (default gh); CR_LEDGER (default <git-common-dir>/cr-critic-scores.jsonl).
-# Merged PRs come from `gh pr list --state merged` unless --merged-file is given.
-# Exit: 0 ok · 2 usage, no merged list or no project key · 3 a Jira write failed ·
-#       4 a Jira lookup failed (nothing is filed on an unreadable tracker).
-#
+# class-recurrence.sh: files one restructure ticket for a finding class that keeps coming back.
+# Exit: 0 ok, 2 usage, no merged list or no project key, 3 a Jira write failed, 4 a Jira lookup failed.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -45,7 +19,37 @@ RESIDUAL_MIN=3
 PR_MIN=5
 DEFER_MIN=2
 
-usage() { sed -n '2,32p' "$0" | sed 's/^# \{0,1\}//' >&2; }
+usage() {
+cat <<'EOF' >&2
+Usage: class-recurrence.sh [--days N] [--ledger FILE] [--merged-file FILE]
+                           [--members FILE] [--epic KEY] [--dry-run]
+
+A pair is (area, class). area = the finding's directory cut to its first three
+segments; class = the `class=` id an amend row carries, else known-findings.sh --classify's
+(unattributed rows are never counted; `new:<slug>` counts as `new-<slug>`).
+The placeholder labels class-unclassified and class-unattributed never count either.
+A class fires when either holds:
+  - in the rolling window (--days, default 14) one pair appears in >= 5 distinct merged PRs
+    and >= 2 of them deferred it;
+  - >= 3 open, not-yet-folded residuals of any age carry its `class-<id>` label, or one
+    does beside an already folded sibling (a fold that failed half way is retried).
+Per fired class, in order:
+  1. a ticket labelled restructure-class-<id> exists  -> comment the evidence;
+  2. the class has a member of the structural-fix epic (--members) -> label the member, comment;
+  3. else file one ticket in the epic (at most 2 new per rolling week).
+Then the open, not-yet-folded residuals of the class (the query reads at most 500
+residuals) are folded into that ticket: a Relates
+link, the folded-into-<KEY> label and a RED row, in the Proof of a new ticket or in a
+comment on an existing one. A folded
+residual stays open and keeps its version.
+
+Env: JIRA_PROJECT_KEY (required); JIRA_CMD (Jira CLI override, word-split);
+     GH_CMD (default gh); CR_LEDGER (default <git-common-dir>/cr-critic-scores.jsonl).
+Merged PRs come from `gh pr list --state merged` unless --merged-file is given.
+Exit: 0 ok · 2 usage, no merged list or no project key · 3 a Jira write failed ·
+      4 a Jira lookup failed (nothing is filed on an unreadable tracker).
+EOF
+}
 die() { echo "class-recurrence: $*" >&2; exit 2; }
 
 # shellcheck source=../lib/prim.sh

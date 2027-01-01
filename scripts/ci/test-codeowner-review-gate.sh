@@ -1,16 +1,5 @@
 #!/usr/bin/env bash
 # Suite for scripts/ci/codeowner-review-gate.mjs + .github/workflows/codeowner-review-gate.yml
-#
-# Part 1 — decision logic over JSON/text fixtures (offline, no network):
-#   pr.json, permission.json, reviews.json, files.txt, CODEOWNERS.
-# Part 2 — live mode (--repo/--pr-number/--base-sha) against a stub `gh` on PATH:
-#   pins WHICH endpoints are called and at WHICH ref (CODEOWNERS from the BASE sha).
-# Part 3 — static assertions over the workflow YAML (no pull_request_target, no
-#   checkout, minimal permissions, sha-pinned actions, no `${{ }}` in run:), each
-#   with a negative control proving the checker CAN fail.
-#
-# Usage: bash scripts/ci/test-codeowner-review-gate.sh
-# Exit: 0 all passed, 1 at least one failed.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"

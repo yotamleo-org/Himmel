@@ -1,17 +1,4 @@
-// Pure helpers for scripts/lanes/codex-usage-probe.ts. Kept in a
-// plain .mjs — importable by node --test — so the framing parser and the
-// rateLimits normalizer are unit-testable without ever spawning `codex`.
-
-// takeJsonRpcMessage(buf) -> { text, rest } | null
-// Extract ONE JSON-RPC message from a byte buffer, tolerating BOTH stdio
-// JSON-RPC framings on the INBOUND side:
-//   - newline-delimited JSON (the MCP stdio shape — requests are SENT in this
-//     framing; codex's own rollout files are NDJSON too), and
-//   - LSP-style `Content-Length: N\r\n\r\n<bytes>` frames.
-// Which one a message uses is decided per message start, not per stream, and
-// non-`{` banner lines are skipped, so a chatty server preamble cannot wedge
-// the parser. Returns null when no COMPLETE message is in the buffer yet
-// (the caller keeps the buffer and waits for more bytes). Never throws.
+// Pure helpers for scripts/lanes/codex-usage-probe.ts.
 export function takeJsonRpcMessage(buf) {
   let b = buf;
   for (;;) {

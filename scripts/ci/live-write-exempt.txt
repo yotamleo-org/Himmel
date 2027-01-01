@@ -24,13 +24,11 @@
 */scripts/handover/test-worker-lifecycle.sh writes cadence-ledger.jsonl, launch-profiles and launch-logs under HOME
 */scripts/himmelctl/test/test-update-autostash.sh writes .local/state/himmel/bus under HOME
 */scripts/himmelctl/test/test-wizard-adopter-profile.sh writes the bank refresh marker under HOME
-*/scripts/hooks/test-auto-arm-on-subagent-cap.sh writes into the handover root
 */scripts/hooks/test-codex-sessionstart-hooks.sh writes .claude/himmel/himmel-update-check-last under HOME
 */scripts/hooks/test-fork-precommit-core.sh writes go telemetry under .config
 */scripts/hooks/test-refresh-where-are-we-on-end.sh writes stop-queue under HOME
 */scripts/hooks/test-stop-chief-idle-guard.sh writes cadence-ledger.jsonl under HOME
 */scripts/luna-vitals/connectors/test-pull-cadence-arm.sh writes flow-runs.jsonl under HOME
 */templates/luna-second-brain/scripts/test-vault-git.sh writes .local/bin under HOME
-ci-quick/claude-startup__consult writes cadence-ledger.jsonl, launch-logs and the bus peers dir under HOME
 hook-lib-suites/hook-lib-suites writes stop-queue under HOME
 lanes-and-trust-suites/lanes writes cache/codex-bank.json.refresh.attempt under HOME

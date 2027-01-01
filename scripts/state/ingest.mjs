@@ -1,12 +1,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { parseRepo } from './reducers.mjs';
-import { leakCheck } from './ledger.mjs';
+import { parseRepo, clean } from './reducers.mjs';
+import { leakCheck, appendScannedRows } from './ledger.mjs';
+import { closeListed } from './tree-rows.mjs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
-  transact, acquireLease, releaseLease, lockIngest, now, witness, seam, resolveRoot, checkSourceDir, openChecked,
+  transact, acquireLease, releaseLease, lockIngest, now, witness, seam, resolveRoot, checkSourceDir, openChecked, rowKey,
   hooks as dbHooks, StateDbError,
 } from './db.mjs';
 
@@ -31,7 +32,7 @@ const TOKEN_OVERFLOW = /^[0-9a-f]{32} (-|\d{4}-\d\d-\d\dT[\d:.]+Z) \d{4}-\d\d-\d
 const SOURCE_SCOPES = { 'status-log': 'd', workers: 'b', 'holds-register': 'g' };
 
 export const hooks = {
-  orphan: path.join(HERE, '..', 'handover', 'chief-kit', 'orphan-pr-check.sh'),
+  orphan: path.join(HERE, '..', 'handover', 'orphan-pr-check.sh'),
   mirrorMid: () => {},
 };
 
@@ -419,6 +420,559 @@ function statusEvents(rows, slg, rebase, schema) {
   return { events, diffs };
 }
 
+const MERGED_FLOOR = '2026-12-30T21:08:00Z';
+const MERGED_LIMIT = 100;
+
+/** The tickets a pull request is about: the [KEY]s right after `type(scope):`, not a key mentioned later. */
+export function titleTickets(title) {
+  const run = String(title ?? '').match(/^\s*(?:revert\s+"?)*(?:[\w-]+(?:\([^)]*\))?!?:\s*)?((?:\[[A-Za-z][A-Za-z0-9]*-[0-9]+\]\s*)+)/i)?.[1] ?? '';
+  return new Set(Array.from(run.matchAll(/\[([^\]]+)\]/g), (m) => m[1].toUpperCase()));
+}
+
+/** A merge completes its ticket unless the pull request says that a part is left. */
+export function completesTicket(pr, ticket) {
+  const text = `${pr.title ?? ''}\n${pr.body ?? ''}`;
+  return titleTickets(pr.title).has(ticket) && !/^\s*revert\b/i.test(pr.title)
+    && !/^[^\w\n]*completes[- ]ticket[^\w\n:]*:[^\w\n]*no\b/im.test(text)
+    && (/^[^\w\n]*completes[- ]ticket[^\w\n:]*:[^\w\n]*yes\b/im.test(text) || !/^[^\w\n]*remaining[^\w\n:]*(?::|$)\W*(?!(?:none|nothing)(?: here| left)?\s*(?:[^\w\s]|$)(?!.*\b(?:but|except)\b))\w/im.test(text))
+    && !new RegExp(`\\bpart\\s+of\\W+${ticket}\\b`, 'i').test(text);
+}
+
+/** Sets the ticket of each new merge right. What Jira refuses or cannot answer stays in `todo` for the next run. */
+function settleTickets(run, repo, todo, save, list) {
+  const started = Date.now();
+  const jira = (...args) => {
+    const r = run(process.execPath, [process.env.STATE_FEED_JIRA || path.join(HERE, '..', 'jira', 'dist', 'index.js'), ...args]);
+    if (r.status !== 0 && !(args[0] === 'transition' && r.status === 3)) throw Object.assign(new Error(r.why), { refused: r.status === 4 });
+    return r.out;
+  };
+  if (list.status !== 0) throw new StateDbError('bad-call', 'GitHub gave no list of open pull requests: ' + list.why);
+  const open = new Set(JSON.parse(list.out).flatMap((pr) => [...titleTickets(pr.title)]));
+  const settled = (ticket) => { delete todo[ticket]; save(); };
+  for (const [ticket, merge] of Object.entries(todo)) {
+    if (Date.now() - started > 40000) break;
+    if (open.has(ticket)) continue;
+    try {
+      if (!merge.closed) {
+        const { status, issuetype, labels } = JSON.parse(jira('get', ticket, '--json')).fields;
+        const done = status.statusCategory.key === 'done';
+        if ((done && !merge.closing) || issuetype.name === 'Epic' || labels.some((l) => l.startsWith('operator'))) { settled(ticket); continue; }
+        if (!merge.completes) {
+          const swept = run('bash', [process.env.STATE_FEED_TICKET_STATUS || path.join(HERE, '..', 'handover', 'chief-kit', 'worker-jira-status.sh'), ticket, '--event', 'sweep', '--repo', repo]);
+          if (swept.status !== 0 || /^WARN /m.test(swept.err)) throw new Error(swept.why);
+          settled(ticket);
+          continue;
+        }
+        merge.closing = true;
+        save();
+        if (!done) jira('transition', ticket, 'Done', '--no-version');
+        merge.closed = true;
+        save();
+      }
+      const line = `Done with PR #${merge.number}.`;
+      if (!merge.wrote || !jira('comments', ticket).includes(line)) {
+        merge.wrote = true;
+        save();
+        jira('comment', ticket, line);
+      }
+      settled(ticket);
+    } catch (e) {
+      if (e.refused && !merge.closed) delete merge.closing;
+      delete todo[ticket];
+      todo[ticket] = merge;
+      save();
+      console.error(`WARN state-feed: ${ticket} is not settled after PR #${merge.number}, the next run tries again: ${e.message}`);
+    }
+  }
+}
+
+export function importGithubMerges(db, repoDir, cursorFile) {
+  const meta = Object.fromEntries(db.prepare('SELECT key, value FROM meta').all().map((r) => [r.key, r.value]));
+  if (meta.enabled !== '1' || Number(meta.schema_version) < 3) return 0;
+  const repo = repoId(repoDir);
+  if (!parseRepo(repo)) throw new StateDbError('bad-call', 'no GitHub repository for ' + repoDir);
+  let cursors = {};
+  try { cursors = JSON.parse(fs.readFileSync(cursorFile, 'utf8')) ?? {}; } catch (e) { if (e.code !== 'ENOENT' && e.name !== 'SyntaxError') throw e; }
+  const cursor = cursors[repo] ?? {};
+  const at = (s) => (typeof s === 'string' && ISO_RE.test(s) ? Date.parse(s) : NaN);
+  const stamp = (ms) => new Date(ms).toISOString().replace(/\.\d+Z$/, 'Z');
+  const started = Date.now();
+  const since = at(cursor.since) || Date.parse(MERGED_FLOOR);
+  const until = at(cursor.until) || null;
+  const range = until ? `${stamp(since)}..${stamp(until)}` : `>=${stamp(since)}`;
+  const gh = process.env.STATE_FEED_GH_READ || path.join(HERE, '..', 'lib', 'gh-read.sh');
+  const run = (cmd, args) => {
+    const r = spawnSync(cmd, args, { cwd: repoDir, encoding: 'utf8', timeout: 45000, maxBuffer: 8 * KB * KB, env: { ...process.env, GH_READ_NO_MAIN_FALLBACK: '1' } });
+    return { status: r.status, out: r.stdout, err: r.stderr, why: String(r.stderr || r.error?.message || '').trim().split('\n').pop() || `exit ${r.status}` };
+  };
+  const project = process.env.WORKER_SESSION_JIRA_STATUS === '0' ? '' : process.env.JIRA_PROJECT_KEY;
+  const openList = project && run(gh, ['pr', 'list', '--repo', repo, '--state', 'open', '--limit', '1000', '--json', 'title']);
+  const r = run(gh, ['pr', 'list', '--repo', repo, '--state', 'merged', '--search', `merged:${range}`,
+    '--limit', String(MERGED_LIMIT), '--json', 'number,title,body,mergeCommit,mergedAt,headRefName,headRefOid,isCrossRepository']);
+  let prs = null;
+  try { if (r.status === 0) prs = JSON.parse(r.out); } catch { }
+  if (!Array.isArray(prs)) throw new StateDbError('bad-call', 'GitHub gave no list of merged pull requests: ' + r.why);
+  const save = () => {
+    fs.writeFileSync(`${cursorFile}.tmp`, JSON.stringify(cursors) + '\n', { mode: 0o600 });
+    fs.renameSync(`${cursorFile}.tmp`, cursorFile);
+  };
+  cursors[repo] = cursor;
+  cursor.settle_from ??= stamp(started);
+  cursor.todo ??= {};
+  const known = db.prepare('SELECT 1 x FROM merges WHERE repo=? AND number=?');
+  const fresh = prs.filter((p) => at(p?.mergedAt) >= at(cursor.settle_from) && !known.get(repo, p.number)).sort((a, b) => at(a.mergedAt) - at(b.mergedAt));
+  for (const pr of project ? fresh : []) {
+    for (const ticket of titleTickets(pr.title)) if (ticket.startsWith(`${project}-`) && !(cursor.todo[ticket]?.at > pr.mergedAt)) cursor.todo[ticket] = { number: pr.number, at: pr.mergedAt, completes: completesTicket(pr, ticket) };
+  }
+  save();
+  const { ids } = transact(db, (tx) => {
+    for (const pr of prs) {
+      const number = pr?.number, sha = String(pr?.mergeCommit?.oid ?? '').toLowerCase();
+      if (!(Number.isInteger(number) && number > 0) || !/^[0-9a-f]{40}$/.test(sha)) continue;
+      if (tx.get('SELECT 1 x FROM merges WHERE repo=? AND number=?', [repo, number])) continue;
+      const keys = new Set(Array.from(String(pr.title ?? '').matchAll(/\[([A-Za-z][A-Za-z0-9]*-[0-9]+)\]/g), (m) => m[1].toUpperCase()));
+      for (const ticket of keys) {
+        const event = { ...EV, kind: 'merge.recorded', subject: ticket, source: 'github', source_key: `gh:${repo}#${number}:${ticket}`,
+          body: { repo, number, ticket, sha, ...(completesTicket(pr, ticket) ? { contract: 'yes' } : { contract: 'no', remaining: `PR #${number} does not complete the ticket` }) } };
+        if (at(pr.mergedAt)) event.ts = pr.mergedAt;
+        tx.append(event);
+      }
+    }
+  }, { rows: true });
+  Object.assign(cursor, prs.length >= MERGED_LIMIT
+    ? { since: stamp(since), until: stamp(since + Math.max(1000, Math.floor(((until ?? started) - since) / 2))) }
+    : { since: stamp(until ?? Math.max(since, started - 3600000)), until: undefined });
+  save();
+  try { closeListed(repoDir, prs); }
+  catch (e) { process.stderr.write(`tree-rows: merged pull requests closed no rows: ${e.message}\n`); }
+  if (project && !until && !cursor.until && Object.keys(cursor.todo).length) settleTickets(run, repo, cursor.todo, save, openList);
+  return ids.length;
+}
+
+const PULL_SLICES = 16;
+const PULL_SLICE_MS = DAY / PULL_SLICES;
+const PULL_LOOKUP_BATCH = 50;
+const PULL_OPEN_FIELDS = 'totalCount pageInfo{hasNextPage endCursor}nodes{number title isDraft headRefOid mergeable commits(last:1){nodes{commit{oid statusCheckRollup{state}}}}}';
+const PULL_QUERY = [
+  `query($owner:String!,$name:String!,${Array.from({ length: PULL_SLICES }, (_, i) => `$m${i}:String!`).join(',')}){`,
+  'repository(owner:$owner,name:$name){',
+  `open:pullRequests(states:OPEN,first:100,orderBy:{field:CREATED_AT,direction:DESC}){${PULL_OPEN_FIELDS}}`,
+  `openOld:pullRequests(states:OPEN,first:100,orderBy:{field:CREATED_AT,direction:ASC}){${PULL_OPEN_FIELDS}}`,
+  'recentMerged:pullRequests(states:MERGED,first:100,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{number title headRefOid mergedAt}}',
+  'recentClosed:pullRequests(states:CLOSED,first:50,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{number}}',
+  '}',
+  Array.from({ length: PULL_SLICES }, (_, i) => `m${i}:search(query:$m${i},type:ISSUE,first:100){pageInfo{hasNextPage endCursor}nodes{... on PullRequest{number title headRefOid mergedAt}}}`).join(''),
+  '}',
+].join('');
+const PULL_OPEN_PAGE_QUERY = `query($owner:String!,$name:String!,$after:String!){repository(owner:$owner,name:$name){open:pullRequests(states:OPEN,first:100,after:$after,orderBy:{field:CREATED_AT,direction:DESC}){${PULL_OPEN_FIELDS}}}}`;
+const PULL_MERGED_PAGE_QUERY = 'query($q:String!,$after:String!){search(query:$q,type:ISSUE,first:100,after:$after){pageInfo{hasNextPage endCursor}nodes{... on PullRequest{number title headRefOid mergedAt}}}}';
+
+const PULL_ROLLUP = { SUCCESS: 'passed', FAILURE: 'failed', ERROR: 'failed', PENDING: 'running', EXPECTED: 'running' };
+const PULL_MERGEABLE = new Set(['MERGEABLE', 'CONFLICTING', 'UNKNOWN']);
+const PULL_FIELDS = ['repo', 'number', 'ticket', 'head', 'step', 'since', 'waits_for', 'hold_reason', 'checks', 'conflict', 'queued', 'merged_at'];
+
+function pullTickets(title) {
+  const head = [...titleTickets(title)];
+  if (head.length) return head;
+  return [...new Set(Array.from(String(title ?? '').matchAll(/\[([A-Za-z][A-Za-z0-9]*-[0-9]+)\]/g), (m) => m[1].toUpperCase()))];
+}
+
+function isQueuedHead(queueDir, number, head) {
+  if (!queueDir) return false;
+  let fd;
+  try { fd = fs.openSync(path.join(queueDir, String(number)), O.O_RDONLY | O.O_NOFOLLOW | O.O_NONBLOCK); } catch { return false; }
+  try {
+    const st = dbHooks.fstat(fd);
+    if (!st.isFile() || st.size > 256) return false;
+    const text = readFd(fd, st.size).toString('utf8');
+    return text.replace(/\r?\n$/, '') === head;
+  } catch { return false; } finally { fs.closeSync(fd); }
+}
+
+function parseOpenNode(p) {
+  if (!p || typeof p !== 'object') return null;
+  const number = p.number;
+  const head = typeof p.headRefOid === 'string' ? p.headRefOid.toLowerCase() : '';
+  if (!Number.isSafeInteger(number) || number < 1) return null;
+  if (!/^[0-9a-f]{40}$/.test(head)) return null;
+  if (typeof p.title !== 'string' || typeof p.isDraft !== 'boolean') return null;
+  if (!PULL_MERGEABLE.has(p.mergeable)) return null;
+  if (!p.commits || !Array.isArray(p.commits.nodes) || p.commits.nodes.length !== 1) return null;
+  const commit = p.commits.nodes[0]?.commit;
+  if (!commit || typeof commit !== 'object') return null;
+  if (commit.oid !== undefined && String(commit.oid).toLowerCase() !== head) return null;
+  const rollup = commit.statusCheckRollup;
+  let checks;
+  if (rollup === null) {
+    checks = 'none';
+  } else if (rollup && typeof rollup === 'object' && Object.hasOwn(PULL_ROLLUP, rollup.state)) {
+    checks = PULL_ROLLUP[rollup.state];
+  } else {
+    return null;
+  }
+  return { number, title: p.title, isDraft: p.isDraft, head, mergeable: p.mergeable, checks };
+}
+
+function parseMergedNode(p) {
+  if (!p || typeof p !== 'object') return null;
+  const number = p.number;
+  const head = typeof p.headRefOid === 'string' ? p.headRefOid.toLowerCase() : '';
+  const mergedAt = typeof p.mergedAt === 'string' && ISO_RE.test(p.mergedAt) ? p.mergedAt : '';
+  const mergedMs = mergedAt ? Date.parse(mergedAt) : NaN;
+  if (!Number.isSafeInteger(number) || number < 1 || !/^[0-9a-f]{40}$/.test(head) || typeof p.title !== 'string' || !Number.isFinite(mergedMs)) return null;
+  return { number, title: p.title, head, mergedAt, mergedMs };
+}
+
+function runPullGraphql(gh, repoDir, env, args) {
+  const r = spawnSync(gh, args, { cwd: repoDir, encoding: 'utf8', timeout: 45000, maxBuffer: 16 * KB * KB, env: { ...env, GH_READ_NO_MAIN_FALLBACK: '1' } });
+  const why = String(r.stderr || r.error?.message || '').trim().split('\n').pop() || `exit ${r.status}`;
+  if (r.status !== 0) throw new StateDbError('bad-call', 'GitHub gave no pull request status: ' + why);
+  let resp;
+  try { resp = JSON.parse(r.stdout); } catch { resp = null; }
+  if (!resp || typeof resp !== 'object' || Array.isArray(resp) || (Array.isArray(resp.errors) && resp.errors.length > 0)) {
+    throw new StateDbError('bad-call', 'GitHub gave a partial or invalid pull request status');
+  }
+  return resp;
+}
+
+function addOpenNodes(openMap, nodes) {
+  const seen = new Set();
+  for (const rawNode of nodes) {
+    const node = parseOpenNode(rawNode);
+    if (!node || seen.has(node.number)) return false;
+    seen.add(node.number);
+    if (!openMap.has(node.number)) openMap.set(node.number, node);
+  }
+  return true;
+}
+
+function addMergedNode(mergedMap, mergedOlder, rawNode, cutoffMs) {
+  const node = parseMergedNode(rawNode);
+  if (!node) return false;
+  if (node.mergedMs < cutoffMs) mergedOlder.add(node.number);
+  else if (!mergedMap.has(node.number)) mergedMap.set(node.number, node);
+  return true;
+}
+
+function parsePullAnswer(resp, cutoffMs) {
+  const repoObj = resp.data?.repository;
+  const openConn = repoObj?.open;
+  const openOldConn = repoObj?.openOld;
+  const recentMergedConn = repoObj?.recentMerged;
+  const recentClosedConn = repoObj?.recentClosed;
+  if (!openConn || typeof openConn !== 'object' || !Array.isArray(openConn.nodes) || typeof openConn.pageInfo?.hasNextPage !== 'boolean') return null;
+  if (!Number.isSafeInteger(openConn.totalCount) || openConn.totalCount < 0) return null;
+  if (!openOldConn || typeof openOldConn !== 'object' || !Array.isArray(openOldConn.nodes)) return null;
+  if (!recentMergedConn || typeof recentMergedConn !== 'object' || !Array.isArray(recentMergedConn.nodes)) return null;
+  if (!recentClosedConn || typeof recentClosedConn !== 'object' || !Array.isArray(recentClosedConn.nodes)) return null;
+  const openMap = new Map();
+  if (!addOpenNodes(openMap, openConn.nodes) || !addOpenNodes(openMap, openOldConn.nodes)) return null;
+  let openMore = null;
+  if (!openConn.pageInfo.hasNextPage) {
+    if (openMap.size < openConn.totalCount) return null;
+  } else if (openMap.size < openConn.totalCount) {
+    openMore = { cursor: openConn.pageInfo.endCursor, minTotal: openConn.totalCount };
+  }
+  const mergedMap = new Map();
+  const mergedOlder = new Set();
+  for (const rawNode of recentMergedConn.nodes) if (!addMergedNode(mergedMap, mergedOlder, rawNode, cutoffMs)) return null;
+  const sliceMore = [];
+  for (let i = 0; i < PULL_SLICES; i++) {
+    const slice = resp.data?.[`m${i}`];
+    if (!slice || typeof slice !== 'object' || !Array.isArray(slice.nodes) || typeof slice.pageInfo?.hasNextPage !== 'boolean') return null;
+    for (const rawNode of slice.nodes) if (!addMergedNode(mergedMap, mergedOlder, rawNode, cutoffMs)) return null;
+    if (slice.pageInfo.hasNextPage) sliceMore.push({ index: i, cursor: slice.pageInfo.endCursor });
+  }
+  const recentClosed = new Set();
+  for (const rawNode of recentClosedConn.nodes) {
+    if (!rawNode || typeof rawNode !== 'object' || !Number.isSafeInteger(rawNode.number) || rawNode.number < 1) return null;
+    recentClosed.add(rawNode.number);
+  }
+  return { openMap, mergedMap, mergedOlder, recentClosed, openMore, sliceMore, stillOpen: new Set() };
+}
+
+function paginateOpenPulls(gh, repoDir, env, owner, name, parsed) {
+  if (!parsed.openMore) return;
+  let { cursor, minTotal } = parsed.openMore;
+  const seenCursors = new Set();
+  let hasNext = true;
+  while (hasNext) {
+    if (typeof cursor !== 'string' || !cursor || seenCursors.has(cursor)) {
+      throw new StateDbError('bad-call', 'GitHub gave a partial or invalid pull request status');
+    }
+    seenCursors.add(cursor);
+    const resp = runPullGraphql(gh, repoDir, env, [
+      'api', 'graphql', '-f', `query=${PULL_OPEN_PAGE_QUERY}`, '-f', `owner=${owner}`, '-f', `name=${name}`, '-f', `after=${cursor}`,
+    ]);
+    const conn = resp.data?.repository?.open;
+    if (!conn || typeof conn !== 'object' || !Array.isArray(conn.nodes) || typeof conn.pageInfo?.hasNextPage !== 'boolean'
+      || !Number.isSafeInteger(conn.totalCount) || conn.totalCount < 0 || !addOpenNodes(parsed.openMap, conn.nodes)) {
+      throw new StateDbError('bad-call', 'GitHub gave a partial or invalid pull request status');
+    }
+    minTotal = Math.min(minTotal, conn.totalCount);
+    hasNext = conn.pageInfo.hasNextPage;
+    cursor = conn.pageInfo.endCursor;
+  }
+  if (parsed.openMap.size < minTotal) throw new StateDbError('bad-call', 'GitHub gave a partial or invalid pull request status');
+}
+
+function paginateMergedSlices(gh, repoDir, env, sliceQueries, cutoffMs, parsed) {
+  for (const item of parsed.sliceMore) {
+    let cursor = item.cursor;
+    const seenCursors = new Set();
+    let hasNext = true;
+    while (hasNext) {
+      if (typeof cursor !== 'string' || !cursor || seenCursors.has(cursor)) {
+        throw new StateDbError('bad-call', 'GitHub gave a partial or invalid pull request status');
+      }
+      seenCursors.add(cursor);
+      const resp = runPullGraphql(gh, repoDir, env, [
+        'api', 'graphql', '-f', `query=${PULL_MERGED_PAGE_QUERY}`, '-f', `q=${sliceQueries[item.index]}`, '-f', `after=${cursor}`,
+      ]);
+      const search = resp.data?.search;
+      if (!search || typeof search !== 'object' || !Array.isArray(search.nodes) || typeof search.pageInfo?.hasNextPage !== 'boolean') {
+        throw new StateDbError('bad-call', 'GitHub gave a partial or invalid pull request status');
+      }
+      for (const rawNode of search.nodes) {
+        if (!addMergedNode(parsed.mergedMap, parsed.mergedOlder, rawNode, cutoffMs)) {
+          throw new StateDbError('bad-call', 'GitHub gave a partial or invalid pull request status');
+        }
+      }
+      hasNext = search.pageInfo.hasNextPage;
+      cursor = search.pageInfo.endCursor;
+    }
+  }
+}
+
+function resolveMissingPulls(db, gh, repoDir, env, repo, owner, name, cutoffMs, parsed) {
+  const openNums = db.prepare("SELECT json_extract(body, '$.number') AS number FROM rows WHERE type = 'pull' AND state = 'open' AND json_extract(body, '$.repo') = ?")
+    .all(repo)
+    .map((r) => r.number)
+    .filter((n) => Number.isSafeInteger(n) && n > 0 && !parsed.openMap.has(n) && !parsed.mergedMap.has(n)
+      && !parsed.mergedOlder.has(n) && !parsed.recentClosed.has(n));
+  for (let i = 0; i < openNums.length; i += PULL_LOOKUP_BATCH) {
+    const batch = openNums.slice(i, i + PULL_LOOKUP_BATCH);
+    const fields = batch.map((n, j) => `p${j}:pullRequest(number:${n}){number state title headRefOid mergedAt}`).join('');
+    const query = `query($owner:String!,$name:String!){repository(owner:$owner,name:$name){${fields}}}`;
+    const resp = runPullGraphql(gh, repoDir, env, ['api', 'graphql', '-f', `query=${query}`, '-f', `owner=${owner}`, '-f', `name=${name}`]);
+    const repoObj = resp.data?.repository;
+    if (!repoObj || typeof repoObj !== 'object') throw new StateDbError('bad-call', 'GitHub gave a partial or invalid pull request status');
+    for (let j = 0; j < batch.length; j++) {
+      const n = batch[j];
+      if (!Object.hasOwn(repoObj, `p${j}`)) throw new StateDbError('bad-call', 'GitHub gave a partial or invalid pull request status');
+      const pr = repoObj[`p${j}`];
+      if (pr === null) { parsed.recentClosed.add(n); continue; }
+      if (!pr || typeof pr !== 'object') throw new StateDbError('bad-call', 'GitHub gave a partial or invalid pull request status');
+      if (pr.state === 'MERGED') {
+        if (!addMergedNode(parsed.mergedMap, parsed.mergedOlder, { ...pr, number: n }, cutoffMs)) {
+          throw new StateDbError('bad-call', 'GitHub gave a partial or invalid pull request status');
+        }
+      } else if (pr.state === 'CLOSED') {
+        parsed.recentClosed.add(n);
+      } else if (pr.state === 'OPEN') {
+        parsed.stillOpen.add(n);
+      } else {
+        throw new StateDbError('bad-call', 'GitHub gave a partial or invalid pull request status');
+      }
+    }
+  }
+}
+
+function holdForPull(number, tickets, ticketHolds, queueHolds) {
+  let other = null;
+  for (const ticket of tickets) {
+    const h = ticketHolds.get(ticket);
+    if (!h) continue;
+    if (h.operator) return h;
+    if (!other) other = h;
+  }
+  if (other) return other;
+  if (queueHolds.has(String(number)) || tickets.some((t) => queueHolds.has(t))) return { operator: false, reason: '' };
+  return null;
+}
+
+function pullStep(pr, conflict, queued, hold) {
+  if (hold) return hold.operator ? ['Waiting for you', 'you', hold.reason] : ['On hold', 'chief', hold.reason];
+  if (pr.isDraft) return ['Draft', 'agent', ''];
+  if (conflict === 'yes') return ['Clashes with main', 'agent', ''];
+  if (pr.checks === 'failed') return ['A check failed', 'agent', ''];
+  if (queued === 'yes') return ['Queued to merge', 'merge program', ''];
+  if (pr.checks === 'passed') return ['Checks passed', 'chief', ''];
+  return ['Checks running', 'agent', ''];
+}
+
+function leftOutPulls(R, changes, scan) {
+  if (!changes.length) return [];
+  try {
+    scan(R, changes.map((c) => `${JSON.stringify({ data: c.data })}\n`).join(''));
+    return [];
+  } catch (e) {
+    if (e.code !== 'secret-found') throw e;
+    if (changes.length === 1) return changes;
+    const half = changes.length >> 1;
+    return [...leftOutPulls(R, changes.slice(0, half), scan), ...leftOutPulls(R, changes.slice(half), scan)];
+  }
+}
+
+export function importGithubPulls(db, repoDir, { root = null, scan = leakCheck, env = process.env } = {}) {
+  let meta;
+  try {
+    meta = Object.fromEntries(db.prepare('SELECT key, value FROM meta').all().map((r) => [r.key, r.value]));
+  } catch (e) {
+    if (/no such table/i.test(String(e?.message))) return 0;
+    throw e;
+  }
+  if (meta.enabled !== '1' || Number(meta.schema_version) < 2) return 0;
+  const repo = repoId(repoDir, env);
+  if (!parseRepo(repo)) throw new StateDbError('bad-call', 'no GitHub repository for ' + repoDir);
+  const [owner, name] = repo.split('/');
+  const ts = now();
+  const nowMs = Date.parse(ts);
+  const cutoffMs = nowMs - DAY;
+  const stamp = (ms) => new Date(ms).toISOString().replace(/\.\d+Z$/, 'Z');
+  const args = ['api', 'graphql', '-f', `query=${PULL_QUERY}`, '-f', `owner=${owner}`, '-f', `name=${name}`];
+  const sliceQueries = [];
+  for (let i = 0; i < PULL_SLICES; i++) {
+    const from = stamp(cutoffMs + i * PULL_SLICE_MS);
+    const to = stamp(cutoffMs + (i + 1) * PULL_SLICE_MS);
+    const range = i === PULL_SLICES - 1 ? `>=${from}` : `${from}..${to}`;
+    const q = `repo:${owner}/${name} is:pr is:merged merged:${range}`;
+    sliceQueries.push(q);
+    args.push('-f', `m${i}=${q}`);
+  }
+  const gh = env.STATE_FEED_GH_READ || path.join(HERE, '..', 'lib', 'gh-read.sh');
+  const parsed = parsePullAnswer(runPullGraphql(gh, repoDir, env, args), cutoffMs);
+  if (!parsed) throw new StateDbError('bad-call', 'GitHub gave a partial or invalid pull request status');
+  paginateOpenPulls(gh, repoDir, env, owner, name, parsed);
+  paginateMergedSlices(gh, repoDir, env, sliceQueries, cutoffMs, parsed);
+  resolveMissingPulls(db, gh, repoDir, env, repo, owner, name, cutoffMs, parsed);
+  const queueDir = env.HIMMEL_MERGE_QUEUE_DIR || '';
+  const R = root ?? resolveRoot({ env });
+  let written = 0;
+  transact(db, (tx) => {
+    const latestRow = tx.get(
+      "SELECT max(e.ts) AS ts FROM events e JOIN rows r ON r.event_id = e.id WHERE r.type = 'pull' AND json_extract(r.body, '$.repo') = ?",
+      [repo],
+    );
+    const latestMs = latestRow?.ts ? Date.parse(latestRow.ts) : NaN;
+    if (Number.isFinite(latestMs) && latestMs > nowMs) return;
+    const ticketHolds = new Map();
+    for (const h of tx.all('SELECT ticket, kind, reason FROM ticket_holds WHERE released_event IS NULL ORDER BY event_id')) {
+      ticketHolds.set(String(h.ticket).toUpperCase(), { operator: h.kind === 'operator', reason: h.reason });
+    }
+    const queueHolds = new Set(
+      tx.all("SELECT h.name FROM queue_holds h JOIN queue_docs d ON d.doc = h.doc WHERE d.state = 'active' AND lower(d.repo) = ?", [repo])
+        .map((h) => String(h.name).toUpperCase()),
+    );
+    const prTickets = new Map();
+    for (const row of tx.all("SELECT number, ticket FROM prs WHERE lower(repo) = ? AND ticket IS NOT NULL AND ticket != ''", [repo])) {
+      prTickets.set(row.number, String(row.ticket).toUpperCase());
+    }
+    const dbQueued = new Set(
+      tx.all("SELECT pr, head FROM merge_queue WHERE lower(repo) = ? AND state IN ('intent', 'in_flight', 'unknown')", [repo])
+        .map((row) => `${row.pr}:${String(row.head).toLowerCase()}`),
+    );
+    const goneMerged = new Set(
+      tx.all("SELECT json_extract(body, '$.number') AS number FROM rows WHERE type = 'pull' AND state = 'gone' AND json_extract(body, '$.repo') = ?", [repo])
+        .map((row) => row.number),
+    );
+    const have = new Map(
+      tx.all("SELECT id, state, body, event_id FROM rows WHERE type = 'pull' AND state IN ('open', 'merged') AND json_extract(body, '$.repo') = ? ORDER BY event_id", [repo])
+        .map((row) => {
+          const body = JSON.parse(row.body);
+          return [body.number, { ...row, body }];
+        }),
+    );
+    const wanted = new Map();
+    for (const p of parsed.openMap.values()) wanted.set(p.number, { kind: 'open', pr: p });
+    for (const p of parsed.mergedMap.values()) wanted.set(p.number, { kind: 'merged', pr: p });
+    const changes = [];
+    for (const [number, entry] of [...wanted].sort((a, b) => a[0] - b[0])) {
+      const cur = have.get(number);
+      if (entry.kind === 'open' && (cur?.state === 'merged' || goneMerged.has(number))) continue;
+      const p = entry.pr;
+      const tickets = pullTickets(p.title);
+      const dbTicket = prTickets.get(number);
+      if (dbTicket && !tickets.includes(dbTicket)) tickets.push(dbTicket);
+      const ticket = tickets[0] ?? '';
+      let state;
+      let rawData;
+      if (entry.kind === 'merged') {
+        state = 'merged';
+        const since = cur && cur.body.step === 'Merged' && cur.body.head === p.head ? cur.body.since : p.mergedAt;
+        rawData = {
+          repo, number, ticket, head: p.head, step: 'Merged', since,
+          waits_for: '', hold_reason: '', checks: 'none', conflict: 'no', queued: 'no', merged_at: p.mergedAt,
+        };
+      } else {
+        state = 'open';
+        const conflict = p.mergeable === 'CONFLICTING'
+          ? 'yes'
+          : p.mergeable === 'MERGEABLE'
+            ? 'no'
+            : cur && cur.body.head === p.head
+              ? cur.body.conflict
+              : 'no';
+        const queued = dbQueued.has(`${number}:${p.head}`) || isQueuedHead(queueDir, number, p.head) ? 'yes' : 'no';
+        const hold = holdForPull(number, tickets, ticketHolds, queueHolds);
+        const [step, waitsFor, holdReason] = pullStep(p, conflict, queued, hold);
+        const since = cur && cur.body.step === step && cur.body.head === p.head ? cur.body.since : ts;
+        rawData = {
+          repo, number, ticket, head: p.head, step, since,
+          waits_for: waitsFor, hold_reason: holdReason, checks: p.checks, conflict, queued, merged_at: '',
+        };
+      }
+      const data = clean(rawData, 'data', 'row');
+      if (!cur) changes.push({ kind: 'row.open', state, data });
+      else if (cur.state !== state || PULL_FIELDS.some((k) => cur.body[k] !== data[k])) changes.push({ kind: 'row.set', cur, state, data });
+    }
+    for (const [number, cur] of [...have].sort((a, b) => a[0] - b[0])) {
+      if (wanted.has(number)) continue;
+      if (cur.state === 'merged') {
+        const mergedMs = Date.parse(cur.body.merged_at);
+        if (Number.isFinite(mergedMs) && mergedMs >= cutoffMs) continue;
+        changes.push({ kind: 'row.close', cur, state: 'gone' });
+        continue;
+      }
+      if (parsed.stillOpen.has(number)) continue;
+      if (parsed.recentClosed.has(number)) changes.push({ kind: 'row.close', cur, state: 'closed' });
+      else if (parsed.mergedOlder.has(number)) changes.push({ kind: 'row.close', cur, state: 'gone' });
+    }
+    if (!changes.length) return;
+    const pullEvent = (c, next) => {
+      const id = c.cur?.id ?? `p-${next}`;
+      const body = c.kind === 'row.open'
+        ? { id, type: 'pull', state: c.state, data: c.data }
+        : c.kind === 'row.close'
+          ? { id, prev: c.cur.event_id, state: c.state }
+          : { id, prev: c.cur.event_id, state: c.state, data: c.data };
+      const source_key = rowKey(c.kind === 'row.open' ? { id, prev: 0, state: 'open' } : body);
+      return [{ ts, kind: c.kind, subject: id, actor: 'himmel-state', actor_role: 'cron', trust: 'exec', source: 'row', source_key, body }];
+    };
+    const samePull = (cur, state, data) => Boolean(cur && cur.state === state && PULL_FIELDS.every((k) => cur.body[k] === data[k]));
+    let kept = changes;
+    try {
+      appendScannedRows(R, tx, kept, pullEvent, scan);
+    } catch (e) {
+      if (e.code !== 'secret-found') throw e;
+      const flagged = new Set(leftOutPulls(R, changes, scan));
+      const candidates = changes.flatMap((c) => {
+        if (!flagged.has(c)) return [c];
+        if (!c.data?.hold_reason) return [c];
+        const data = { ...c.data, hold_reason: '' };
+        return samePull(c.cur, c.state, data) ? [] : [{ ...c, data }];
+      });
+      const stillFlagged = new Set(leftOutPulls(R, candidates, scan));
+      for (const c of stillFlagged) process.stderr.write(`pull-rows: left out PR #${c.data?.number ?? c.cur?.body?.number ?? '?'}: flagged by the secret scan\n`);
+      kept = candidates.filter((c) => !stillFlagged.has(c));
+      if (!kept.length) return;
+      appendScannedRows(R, tx, kept, pullEvent, scan);
+    }
+    written = kept.length;
+  }, { rows: true, watermark: { key: `pull_sync:${repo}`, ts } });
+  return written;
+}
+
 function splitLines(buf, base, slg) {
   const rows = [];
   let start = 0;
@@ -465,6 +1019,47 @@ export function rebaseStatusLog(db, reason) {
     out = { status_log_generation: slg, matched, ambiguous, imported: events.length };
   }, { lifecycle: true });
   return out;
+}
+
+const VC = { actor: 'himmel-state', actor_role: 'system', trust: 'system', kind: 'version.count' };
+const feedKey = (at) => `version-count:feed:${at.slice(0, 13)}`;
+
+export function versionCountDue(db) {
+  return db.prepare("SELECT value FROM meta WHERE key='enabled'").get()?.value === '1'
+    && !db.prepare('SELECT 1 x FROM events WHERE source_key=?').get(feedKey(now()));
+}
+
+function appendVersionCounts(db, root, events) {
+  for (const t0 = Date.now(); lockIngest(root) !== 'ok';) {
+    if (Date.now() - t0 >= 30000) throw new StateDbError('busy', 'an ingest is running; no version count was written');
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+  }
+  return transact(db, (tx) => {
+    if (tx.get("SELECT value FROM meta WHERE key='enabled'")?.value !== '1') throw new StateDbError('disabled', 'state is disabled');
+    for (const e of events) tx.append(e);
+  }, { lifecycle: true }).ids.length;
+}
+
+export function recordVersionCount(db, root, { version, ...counts }) {
+  const at = now();
+  return appendVersionCounts(db, root, [{ ...VC, subject: version, source: 'jira-mirror', source_key: feedKey(at), body: { version, at, ...counts } }]);
+}
+
+const TREND_ROW = /^(\d{4}-\d\d-\d\d)[T ](\d\d:\d\d(?::\d\d(?:\.\d{1,3})?)?)(?:Z|\+00:?00)?\t(\d+)\t(\d+)\t(\d+)$/;
+
+export function importVersionCounts(db, root, version, text) {
+  const events = [], seen = new Map();
+  for (const [i, line] of text.split(/\r?\n/).entries()) {
+    if (!line || (i === 0 && line === 'at_utc\tcame_in\tdone\topen')) continue;
+    const m = TREND_ROW.exec(line);
+    const ms = m ? Date.parse(`${m[1]}T${m[2]}Z`) : NaN;
+    if (!Number.isFinite(ms) || !iso(ms).startsWith(m[1])) throw new StateDbError('bad-body', `line ${i + 1} of the trend file is not a time and three counts; nothing was imported`);
+    const at = iso(ms), [came_in, done, open] = m.slice(3).map(Number);
+    const row = `${at}:${came_in}:${done}:${open}`, nth = (seen.get(row) ?? 0) + 1;
+    seen.set(row, nth);
+    events.push({ ...VC, subject: version, source: 'trend-file', source_key: `version-count:trend-file:${version}:${row}:${nth}`, body: { version, at, came_in, done, open } });
+  }
+  return { lines: events.length, added: appendVersionCounts(db, root, events) };
 }
 
 function ensureSnapDir(rootDir) {

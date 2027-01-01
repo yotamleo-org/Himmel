@@ -4,8 +4,7 @@ The embed model is a **per-machine option**, and the model a machine runs is
 **not necessarily local**. Never infer it: run
 `bash scripts/luna/qmd-embed-model.sh check` (or `show`) to read the configured
 model; the SessionStart qmd advisory prints it as `embed-model=`. The station
-embeds with `openai:qwen/qwen3-embedding-8b` on **OpenRouter** (operator ruling
-2026-10-15), so its documents and queries leave the machine
+embeds with `openai:qwen/qwen3-embedding-8b` on **OpenRouter**, so its documents and queries leave the machine
 under the egress matrix.
 
 Without a config, qmd embeds with **embeddinggemma-300M**. **Qwen3-Embedding-0.6B**
@@ -39,6 +38,10 @@ in the index, whatever the dimensions:
 | `qmd-reindex.sh` (and so the qmd cadence) | refuses before `qmd update` (exit 7); an unreadable index only WARNs |
 | `himmel-doctor` row `C49-qmd-embed-model` | WARN |
 
+`qmd-reindex.sh` proves that an embed is complete by reading qmd's printed text, and
+exits 6 when it no longer knows the wording. It does not query the index tables on
+purpose: that would tie it to qmd's private schema and to a native SQLite driver.
+
 ## Capability classes
 
 `qmd-embed-model.sh capability` classifies the host. Only Qwen is gated; gemma
@@ -54,7 +57,7 @@ The gate only runs in `set`. `reembed`, `swap`, `qmd-reindex.sh`, the cadence an
 the doctor never call it, so an incremental `qmd embed` (new and changed
 documents only) keeps working on a `query`-class host.
 
-### Measured cost (2026-10-04)
+### Measured cost
 
 These are CPU-only figures (`QMD_FORCE_CPU=1`). They come from a 32-thread x86 host
 under load (load average about 22, nice 19). Queries are synthetic, and the

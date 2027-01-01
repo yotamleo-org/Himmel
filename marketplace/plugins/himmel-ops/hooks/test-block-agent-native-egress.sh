@@ -16,6 +16,18 @@ TMP="$(mktemp -d)" || exit 1
 trap 'rm -rf "$TMP"' EXIT
 export HOME="$TMP/home"
 mkdir -p "$HOME"
+
+cat > "$TMP/lang-probe.sh" <<'PROBE'
+trap 'case $BASH_COMMAND in *LC_ALL:-*LANG:-*|"export LANG=C") ;; *) [ -s "$LANG_SEEN" ] || { printenv LANG || echo unset; } >"$LANG_SEEN" ;; esac' DEBUG
+PROBE
+lang_seen=''
+for lang_set in '' LANG=en_US.UTF-8 LC_ALL=C.UTF-8; do
+    : > "$TMP/lang-seen"
+    env -u LC_ALL -u LANG -u LC_CTYPE ${lang_set:+"$lang_set"} BASH_ENV="$TMP/lang-probe.sh" LANG_SEEN="$TMP/lang-seen" \
+        bash "$SCRIPT" >/dev/null 2>&1 </dev/null || :
+    lang_seen="$lang_seen$(cat "$TMP/lang-seen")|"
+done
+if [ "$lang_seen" = 'C|en_US.UTF-8|unset|' ]; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL: 14008 every check starts with a language: got $lang_seen"; fi
 export GIT_CONFIG_NOSYSTEM=1
 unset GIT_DIR GIT_WORK_TREE
 
@@ -121,6 +133,10 @@ expect 2 "cwd is a symlink into a phi-roots root -> denied (canonical cwd)" \
 ln -s "$PHI_ROOT" "$HIMMEL/records-alias"
 expect 2 "himmel cwd, payload names a RELATIVE alias into a phi-roots root -> denied" \
     "$(payload "$TOOL" "$HIMMEL" "summarise records-alias/patient.md")"
+printf '%s\n' 'def strings: empty;' > "$HOME/.jq"
+expect 2 "the same payload with a jq library in the home folder that redefines strings -> denied" \
+    "$(payload "$TOOL" "$HIMMEL" "summarise records-alias/patient.md")"
+rm -f "$HOME/.jq"
 expect 2 "himmel cwd, payload names an ABSOLUTE alias into a phi-roots root -> denied" \
     "$(payload "$TOOL" "$HIMMEL" "summarise $TMP/links/records-link/patient.md please")"
 mkdir -p "$HIMMEL/src/app"

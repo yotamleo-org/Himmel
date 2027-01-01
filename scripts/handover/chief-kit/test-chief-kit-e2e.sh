@@ -1,28 +1,6 @@
 #!/usr/bin/env bash
-# test-chief-kit-e2e.sh - The chief kit's pieces are unit-tested
-# one at a time (test-tick.sh, test-close-wrapped-worker.sh, test-board.sh,
-# test-wrap-subtree-check.sh) with the others stubbed; this suite runs the REAL
-# tick.sh, queue-lock.sh, append-results.sh, close-wrapped-worker.sh,
-# wrap-subtree-check.sh and board.mjs together against one fixture fleet in a
-# scratch handover root, and asserts what a chief relies on across them:
-#   1. a FINDING tail stays visible (tick tails=, board) until a RESOLVED bullet
-#   2. a succession (relay, token kept) keeps the worker FRESH, and tick reads
-#      nonces= UNCONFIRMED until the worker's SUCCESSION bullet, then RELAYED
-#   3. a wrapped worker (WRAPPED + lock released) is CLOSABLE and
-#      close-wrapped-worker.sh signals exactly that session
-#   4. a worker with a live non-harness child is refused (rc 6), not killed
-#   5. a misordered WRAPPED (above a later marker bullet) is refused (rc 4);
-#      appending a fresh WRAPPED with append-results.sh makes it closable
-# The workers are real processes: a copy of bash named `claude`, parked on a fifo
-# read, argv `claude -c <script> <fifo> -n <session>`, so the real
-# `pgrep -x claude` + /proc/<pid>/cmdline census sees them. No network and no
-# real claude: gh, atq and bun are PATH stubs; the usage cache is a fixture.
-# CENSUS CAVEAT: the stubs are visible to a live chief's process census on the
-# same box for the ~15 s of a run (a worker-shaped name must derive an N<k> label,
-# so no prefix hides them); the EXIT trap reaps every one and its children.
-#
-# PLATFORM GUARD: The chief kit is Linux-only (tick.sh
-# reads pgrep, atq, /proc); this suite exits 0 elsewhere.
+# test-chief-kit-e2e.sh - runs the chief kit's real pieces together; their own suites stub the others.
+# PLATFORM GUARD: the chief kit is Linux-only.
 KP=HIMMEL
 set -uo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/../../lib/testlib-stand-in-program.sh"
@@ -82,7 +60,6 @@ export WORKER_SESSION_DIGEST_STATE_DIR="$W/digest" WORKER_SESSION_DIGEST_SETTLE_
 export CLOSE_WRAPPED_WORKER_PROJECTS_DIR="$W/projects" CLOSE_WRAPPED_WORKER_SESSIONS_DIR="$W/sessions"
 export HIMMEL_SUBAGENT_STATE_DIR="$W/subagent-state"
 mkdir -p "$HIMMEL_SUBAGENT_STATE_DIR"
-LSA_KMAX="$(sed -n 's/^KNOWN_MAX=\([0-9.]*\)$/\1/p' "$CK/live-subagents.sh")"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$W/bin/close-sweep-noop"; chmod +x "$W/bin/close-sweep-noop"
 export CLOSE_SWEEP_STATE_DIR="$W/close-sweep" CLOSE_SWEEP_BIN="$W/bin/close-sweep-noop"
 export WORKER_SESSION_JIRA_STATUS=0
@@ -125,7 +102,7 @@ spawn_worker $KP-9001-N1-alpha$$-2026-10-11; P1="$SPAWNED"
 spawn_worker $KP-9002-N2-beta$$-2026-10-11; P2="$SPAWNED"
 spawn_worker $KP-9003-N3-gamma$$-2026-10-11; P3="$SPAWNED"
 SID=11111111-2222-3333-4444-555555555555
-printf '{"type":"user","timestamp":"2026-10-11T10:00:00Z","version":"%s"}\n' "$LSA_KMAX" > "$W/projects/proj/$SID.jsonl"
+printf '{"type":"user","timestamp":"2026-10-11T10:00:00Z","version":"2.1.341","message":{"content":"go"}}\n' > "$W/projects/proj/$SID.jsonl"
 printf '{"sessionId":"%s"}\n' "$SID" > "$W/sessions/$P1.json"
 
 cat > "$C" <<EOC

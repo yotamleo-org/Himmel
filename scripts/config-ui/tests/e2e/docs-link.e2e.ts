@@ -48,7 +48,7 @@ test("J2. the console reads the shared tokens: light and dark values, system fon
   expect(await page.locator(".w21-top .brand").innerText()).toMatch(/^himmel/);
   await page.evaluate(() => document.fonts.ready);
   expect(fontAsks, "the page asked for its own fonts, and got none").toBeGreaterThan(0);
-  const text = await page.locator("#main h1").first().evaluate((el) => { const r = document.createRange(); r.selectNodeContents(el); return { width: r.getBoundingClientRect().width, status: document.fonts.status }; });
+  const text = await page.evaluate(() => { const r = document.createRange(); r.selectNodeContents(document.querySelector("#main h1")!); return { width: r.getBoundingClientRect().width, status: document.fonts.status }; });
   expect(text.width, "the heading still draws in a system font").toBeGreaterThan(20);
   expect(text.status).toBe("loaded");
   expect(await page.evaluate(() => (window as unknown as { __csp: string[] }).__csp)).toEqual([]);

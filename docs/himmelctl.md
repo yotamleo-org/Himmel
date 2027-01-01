@@ -199,21 +199,20 @@ report` and check for non-zero rows and a PROVEN collection line.
 
 ## `switches`
 
-`switches [--json]` lists the on/off switches in one place: cron jobs, the two
-code map pause markers, workflow guards, policy values, the write holds, merge
-stops, the CI runner, the bypass launcher and the stop files. Each row has an
+`switches [--json]` lists the on/off switches in one place: cron jobs, workflow
+guards, policy values, the write holds, merge stops, the CI runner and the
+stop files. Each row has an
 id, a state, since when, the reason, the owner (chief or operator), where it
 lives and the way back. A guard row shows the configured value only.
 
 `switches off <id> --reason <text>` and `switches on <id>` change only cron jobs
-already in the crontab and the markers `semantic.paused` and
-`semantic-luna.paused`. Every other row is listed with the operator's own
+already in the crontab. Every other row is listed with the operator's own
 command. No command here changes a guard, a policy value or a merge stop.
 
 A paused job is one commented line: `#paused <date> <reason># <old line>`. The
 older spellings `#2520#`, `#codemap-per-merge#` and a plain `#` before a himmel
 job also read as paused. `on` refuses a `#2520#` line, which is the operator's
-pause. Switching on a job or marker that spends money needs `--yes`; any job not
+pause. Switching on a job that spends money needs `--yes`; any job not
 listed as free in `lib/switches.json` counts as one. The old crontab is copied to
 `~/.himmel/state/switches/` before each write, and a crontab that cannot be read
 is never rewritten.

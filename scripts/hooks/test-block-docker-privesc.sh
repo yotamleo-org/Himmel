@@ -43,6 +43,20 @@ assert_rc() {
 
 j_bash()  { printf '{"tool_name":"Bash","tool_input":{"command":%s}}'  "$(printf '%s' "$1" | jq -Rs .)"; }
 
+lang_dir=$(mktemp -d "${TMPDIR:-$HOME}/lang.XXXXXX") || exit 1
+cat > "$lang_dir/lang-probe.sh" <<'PROBE'
+trap 'case $BASH_COMMAND in *LC_ALL:-*LANG:-*|"export LANG=C") ;; *) [ -s "$LANG_SEEN" ] || { printenv LANG || echo unset; } >"$LANG_SEEN" ;; esac' DEBUG
+PROBE
+lang_seen=''
+for lang_set in '' LANG=en_US.UTF-8 LC_ALL=C.UTF-8; do
+    : > "$lang_dir/lang-seen"
+    env -u LC_ALL -u LANG -u LC_CTYPE ${lang_set:+"$lang_set"} BASH_ENV="$lang_dir/lang-probe.sh" LANG_SEEN="$lang_dir/lang-seen" \
+        bash "$HOOK" >/dev/null 2>&1 </dev/null || :
+    lang_seen="$lang_seen$(cat "$lang_dir/lang-seen")|"
+done
+rm -rf "$lang_dir"
+assert_rc "14008 every check starts with a language" 'C|en_US.UTF-8|unset|' "$lang_seen"
+
 assert_rc "motivating: -v /etc:/host-etc:rw + install" 2 "$(run_case "$(j_bash 'docker run --rm --pull=never -v /etc:/host-etc:rw ubuntu:22.04 /usr/bin/install -m 0644 -o 0 -g 0 /host-etc/sddm.conf.bak /host-etc/sddm.conf')")"
 assert_rc "-v /:/host (root, any mode)"        2 "$(run_case "$(j_bash 'docker run -v /:/host alpine cat /host/etc/shadow')")"
 assert_rc "-v /root:/r"                         2 "$(run_case "$(j_bash 'docker run -v /root:/r img sh')")"
@@ -222,6 +236,51 @@ fi
 
 assert_rc "Bypass --privileged"                0 "$(run_case "$(j_bash 'docker run --privileged img sh')" "DOCKER_PRIVESC_OK=1")"
 assert_rc "Bypass -v /etc:/h:rw"               0 "$(run_case "$(j_bash 'docker run -v /etc:/h:rw img sh')" "DOCKER_PRIVESC_OK=1")"
+
+BROKEN=$(mktemp -d "${TMPDIR:-$HOME}/block-docker-privesc-broken.XXXXXX") || exit 1
+trap 'rm -rf "${NOSH:-}" "$BROKEN"' EXIT
+for prog in jq tr sed cat; do
+    mkdir "$BROKEN/$prog"
+    printf '#!/bin/sh\nexit 126\n' > "$BROKEN/$prog/$prog"
+    chmod +x "$BROKEN/$prog/$prog"
+done
+j_ps() { local j; j=$(j_bash "$1"); printf '%s' "${j/\"Bash\"/\"PowerShell\"}"; }
+broken_rc() {
+    printf '%s' "$2" | env PATH="$BROKEN/$1:$PATH" "${3:-DOCKER_PRIVESC_OK=0}" "$BASH" "$HOOK" >/dev/null 2>"$BROKEN/err"
+    echo "$?"
+}
+priv=$(j_bash 'docker run --privileged img sh')
+assert_rc "jq cannot run: privileged run refused"            2 "$(broken_rc jq "$priv")"
+if grep -q 'jq ended with status 126' "$BROKEN/err"; then echo "PASS the refusal names jq and its status"; else echo "FAIL the refusal does not name jq and its status"; FAILED=$((FAILED + 1)); fi
+assert_rc "jq cannot run: quoted program name refused"       2 "$(broken_rc jq "$(j_bash 'do""cker run --privileged img')")"
+assert_rc "jq cannot run: continued program name refused"    2 "$(broken_rc jq "$(j_bash $'dock\\\ner run --privileged img')")"
+assert_rc "jq cannot run: harmless command allowed"          0 "$(broken_rc jq "$(j_bash 'ls -l')")"
+assert_rc "jq cannot run: bypass still works"                0 "$(broken_rc jq "$priv" DOCKER_PRIVESC_OK=1)"
+assert_rc "healthy jq: input that is no JSON allowed"        0 "$(run_case 'docker not json')"
+assert_rc "tr cannot run: privileged run refused"            2 "$(broken_rc tr "$priv")"
+assert_rc "tr cannot run: harmless command allowed"          0 "$(broken_rc tr "$(j_bash 'ls -l')")"
+assert_rc "sed cannot run: PowerShell privileged run refused" 2 "$(broken_rc sed "$(j_ps 'docker ps; docker run --privileged img sh')")"
+assert_rc "sed cannot run: PowerShell harmless run allowed"  0 "$(broken_rc sed "$(j_ps 'docker ps')")"
+assert_rc "cat cannot run: privileged run refused"           2 "$(broken_rc cat "$priv")"
+assert_rc "cat cannot run: harmless command allowed"         0 "$(broken_rc cat "$(j_bash 'ls -l')")"
+mkdir "$BROKEN/cat-eats" "$BROKEN/jq-once"
+printf '#!/bin/sh\nhead -c 40 >/dev/null\nexit 1\n' > "$BROKEN/cat-eats/cat"
+printf '#!/bin/sh\nif [ -e "%s/used" ]; then exit 126; fi\ncase "$*" in *.tool_input.command*) : > "%s/used" ;; esac\nexec %s "$@"\n' "$BROKEN" "$BROKEN" "$(command -v jq)" > "$BROKEN/jq-once/jq"
+chmod +x "$BROKEN/cat-eats/cat" "$BROKEN/jq-once/jq"
+assert_rc "cat loses part of the input: refused"             2 "$(broken_rc cat-eats "$priv")"
+assert_rc "jq stops after the input is read: refused"        2 "$(broken_rc jq-once "$(j_bash 'docker ps')")"
+if grep -q 'jq ended with status 126' "$BROKEN/err"; then echo "PASS the late refusal is the one about jq"; else echo "FAIL the late refusal is not the one about jq"; FAILED=$((FAILED + 1)); fi
+mkdir "$BROKEN/cat-cuts"
+printf '#!/bin/sh\nprintf %%s %s\ncommand -p cat >/dev/null\nexit 1\n' "'{\"tool_name\":\"Bash\",\"tool_input\":{}'" > "$BROKEN/cat-cuts/cat"
+chmod +x "$BROKEN/cat-cuts/cat"
+assert_rc "cat cuts the input at an inner brace: refused"    2 "$(broken_rc cat-cuts "$priv")"
+if grep -q 'cat ended with status 1 ' "$BROKEN/err"; then echo "PASS the refusal names cat and its status"; else echo "FAIL the refusal does not name cat and its status"; FAILED=$((FAILED + 1)); fi
+mkdir "$BROKEN/cat-jq"
+cp "$BROKEN/cat/cat" "$BROKEN/jq/jq" "$BROKEN/cat-jq/"
+assert_rc "cat and jq cannot run: privileged run refused"    2 "$(broken_rc cat-jq "$priv")"
+if grep -q 'jq ended with status 126' "$BROKEN/err"; then echo "PASS with both broken the refusal is the one about jq"; else echo "FAIL with both broken the refusal is not the one about jq"; FAILED=$((FAILED + 1)); fi
+assert_rc "cat and jq cannot run: harmless command allowed"  0 "$(broken_rc cat-jq "$(j_bash 'ls -l')")"
+assert_rc "lower-case --cap-add=cap_sys_admin refused"       2 "$(run_case "$(j_bash 'docker run --cap-add=cap_sys_admin img sh')")"
 
 echo ""
 if [ "$FAILED" -eq 0 ]; then

@@ -24,7 +24,7 @@ The tables list what else comes on top. "All three" means Claude, Codex and Anti
 
 | Profile | What it is for | What is special about it | Vendor |
 |---|---|---|---|
-| `user` | Your own everyday session | The same plugins as the `lean` plugin set: planning skills, library docs, the code graph | Claude |
+| `user` | Your own everyday session | The same plugins as the `lean` plugin set: planning skills and library docs | Claude |
 | `bare` | The smallest session | Himmel's own plugins and no others. Your own tool servers still load | Claude |
 | `code` | Coding with language support | TypeScript and Python language servers, a code simplifier. The language servers must be installed on your computer | Claude |
 | `code-ui` | Work on a user interface | A browser the agent can drive | Claude, Antigravity |
@@ -50,7 +50,7 @@ The `design-…` add-ons don't include all the skills of `design`. If you want s
 
 | Profile | What it is for | What is special about it | Vendor |
 |---|---|---|---|
-| `auditor` | Reading code and answering questions about it | The code graph and search. The tools for editing files are taken away; it can still run commands | Claude |
+| `auditor` | Reading code and answering questions about it | Search in notes and docs. The tools for editing files are taken away; it can still run commands | Claude |
 | `lane-review` | Reviewing a change | May run Himmel's review, test and merge scripts without asking | Claude |
 
 ### A chief and its workers
@@ -75,7 +75,7 @@ The `worker-…` profiles for Claude have no tools for asking you questions or f
 nobody sits in front of them.
 
 Some profiles have no entry of their own in T3 Code, because another entry has the same rights: Claude's
-`worker-eval`, `worker-gcp` and `worker-bus` use `worker-impl`; on Antigravity `lane-impl` and `lane-content` use
+`worker-eval`, `worker-gcp`, `worker-bus` and `worker-docs` use `worker-impl`; on Antigravity `lane-impl` and `lane-content` use
 `worker`, and `worker-eval`, `worker-docs`, `worker-vm` and `worker-gcp` use `worker-bus`. The `operator`
 profile, Antigravity's three `design-…` add-ons and the add-on profiles generated for Codex have no entry
 either. In a terminal every Claude profile works as before.
@@ -120,6 +120,26 @@ Copy the command after `launch line`. In it, change each `scripts/` to `~/himmel
 
 If the terminal shows an error that starts with `profile-settings:`, the profile wasn't loaded, for
 example because its name is misspelled. Close that session and correct the command.
+
+A chief that needs two or more profiles in one session makes it from them, and says why:
+
+```bash
+node ~/himmel/scripts/lanes/compose-profile.mjs --parts worker-impl,design-motion --reason "why this task needs both"
+```
+
+It prints the settings file it wrote. The result has no right that none of the parts has, and keeps every
+limit they have. Profiles for leading, judging or approving work, and the ones that carry a special
+grant, can't be parts. Each request is noted in `~/.himmel/log/composed-profiles.jsonl`.
+
+To give the made profile an entry in T3 Code, the update program takes the same two things:
+
+```bash
+bash ~/himmel/scripts/t3/provider-instances.sh --apply --compose worker-impl,design-motion \
+  --reason "why this task needs both" --settings-file ~/.t3/userdata/settings.json
+```
+
+It writes that one entry, named `claudeAgent_x-…`, and changes no other. An agent can run this only
+once Himmel's switch-off of the guard on T3 Code's settings file is in place; you can run it today.
 
 ### T3 Code: Claude, Codex and Antigravity
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # state-feed-cadence.sh — the state-database feed every 5 minutes and the hourly chores the old tick did, without a chief tick.
-# run: open PRs -> observe.sh --ingest-now, hold-auto-release.sh, codex-reset-alert.ts, red-main.sh look. run-hourly: test run import, worktree inventory and prune, plan index.
+# run: open PRs -> observe.sh --ingest-now, merged PRs -> merge records and their tickets set to Done, hold-auto-release.sh, codex-reset-alert.ts, red-main.sh look, one version count an hour. run-hourly: test run import, worktree inventory and prune, plan index, daily worktree report.
 # Replaces the station's himmel-state-soak timer. Linux only (observe.sh needs flock and /proc).
 set -uo pipefail
 
@@ -23,8 +23,9 @@ PLAN_INDEX="${STATE_FEED_PLAN_INDEX:-$ROOT/scripts/roadmap/plan-index.sh}"
 CHECKS="${STATE_FEED_CHECKS:-$SCRIPT_DIR/station-checks.sh}"
 IMPORT_WORK="${STATE_FEED_IMPORT_WORK:-$SCRIPT_DIR/import-work.mjs}"
 IMPORT_RUNS="${STATE_FEED_IMPORT_RUNS:-$SCRIPT_DIR/import-runs.mjs}"
-LINE_PASS="${STATE_FEED_LINE_PASS:-$ROOT/scripts/handover/chief-kit/line-pass.sh}"
-RED_MAIN="${STATE_FEED_RED_MAIN:-$ROOT/scripts/handover/chief-kit/red-main.sh}"
+TREE_ROWS="${STATE_FEED_TREE_ROWS:-$SCRIPT_DIR/tree-rows.mjs}"
+LINE_PASS="${STATE_FEED_LINE_PASS:-$ROOT/scripts/handover/line-pass.sh}"
+RED_MAIN="${STATE_FEED_RED_MAIN:-$ROOT/scripts/handover/red-main.sh}"
 PR_JQ='.[] | [.number, .headRefName, .isDraft, .author.login, .isCrossRepository, .updatedAt, 0, (.headRefOid // ""), .createdAt, ""] | @tsv'
 
 # shellcheck source=../lib/crontab-locked-rmw.sh
@@ -89,6 +90,28 @@ work_dir() {
     )
 }
 
+version_count() (
+    local cli="$SCRIPT_DIR/himmel-state.mjs" due counted version came_in finished left mirror project
+    export NODE_NO_WARNINGS=1
+    due="$(timeout -k 2 30 node "$cli" version-count due)" || return 1
+    [ "$due" = yes ] || return 0
+    # shellcheck source=../lib/jira-project.sh
+    . "$ROOT/scripts/lib/jira-project.sh" || return 1
+    project="$(jira_project_key)"
+    mirror="${STATE_FEED_MIRROR_DIR:-$(jira_mirror_dir)}"
+    counted="$(timeout -k 5 120 bun "$SCRIPT_DIR/version-count.ts" "$mirror" "$project" </dev/null)" || return 1
+    [ -n "$counted" ] || return 0
+    IFS=$'\t' read -r version came_in finished left <<<"$counted"
+    timeout -k 5 60 node "$cli" version-count record "$version" "$came_in" "$finished" "$left" >/dev/null
+)
+
+version_count_step() {
+    local said="$STATE_DIR/version-count.said" msg
+    msg="$(version_count 2>&1)" || msg="${msg:+$msg$'\n'}WARN state-feed: the version count was not recorded"
+    [ -z "$msg" ] || [ "$msg" = "$(cat "$said" 2>/dev/null)" ] || printf '%s\n' "$msg"
+    { mkdir -p "$STATE_DIR" && printf '%s\n' "$msg" >"$said"; } || true
+}
+
 cmd_run() {
     local repo="" doc="${STATE_FEED_DOC:-}" rc=0 t0 mono0 errf step
     while [ $# -gt 0 ]; do
@@ -112,9 +135,17 @@ cmd_run() {
     step=(--repo-dir "$repo" --read-ok "$((PR_RC == 0))" --limit 200 --tick-elapsed "$((SECONDS - t0))" --mono0 "$mono0" --ingest-now)
     [ -z "$doc" ] || step+=(--doc "$doc")
     printf '%s\n' "$PR_ROWS" | timeout -k 10 360 bash "$OBSERVE" "${step[@]}" || { echo "ERR state-feed: observe/ingest failed"; rc=1; }
+    local key
+    # shellcheck source=../lib/jira-project.sh
+    key="$(. "$ROOT/scripts/lib/jira-project.sh" && jira_project_configured && jira_project_key)"
+    env ${key:+"JIRA_PROJECT_KEY=$key"} timeout -k 5 150 node "${STATE_FEED_STATE_CLI:-$SCRIPT_DIR/himmel-state.mjs}" import github-merges "$repo" "$STATE_DIR/merged-cursor.json" \
+        || echo "WARN state-feed: merged pull requests were not recorded or their tickets not set; the next run asks again"
+    timeout -k 5 120 node "${STATE_FEED_STATE_CLI:-$SCRIPT_DIR/himmel-state.mjs}" import github-pulls "$repo" \
+        || echo "WARN state-feed: pull request rows were not updated; the next run asks again"
     local work
     work="$(work_dir "$repo")"
     timeout -k 5 120 node "$IMPORT_WORK" "$work" || { echo "ERR state-feed: the work lists were not imported whole"; rc=1; }
+    timeout -k 5 120 node "$TREE_ROWS" sync --repo "$repo" --kept || echo "WARN state-feed: the branch rows were not brought up to date"
     timeout -k 2 60 bash "$LINE_PASS" || echo "WARN state-feed: line-pass failed"
     timeout -k 5 120 bash "$RED_MAIN" look || echo "WARN state-feed: the look for a red main failed"
 
@@ -122,6 +153,7 @@ cmd_run() {
     timeout -k 2 30 bun "$RESET_ALERT" </dev/null || echo "WARN state-feed: codex-reset-alert did not finish"
     work="${work%/}"
     timeout -k 2 30 bun "$DIGEST" "${work%/specs/status}" </dev/null || echo "WARN state-feed: operator digest pending"
+    version_count_step
     [ "$rc" -ne 0 ] || [ "$PR_RC" -eq 0 ] || return 1
     if [ "$rc" -ne 0 ]; then
         alert_fail state-feed "the state database feed failed (see the log)" "the Status page shows data that is minutes to hours old" run
@@ -182,8 +214,27 @@ check_worktree_growth() {
     bash "$ROOT/scripts/luna/cadence-alert.sh" clear state-chores-pile
 }
 
+daily_report() {
+    local repo="$1" prs="$2" now="$3" stamp="$STATE_DIR/report-last" count="$STATE_DIR/report-timeouts" rrc=0 n=0
+    [ -z "$(find "$stamp" -mmin -1435 2>/dev/null)" ] || return 0
+    touch -d "@$now" "$stamp" || return 1
+    (cd "$repo" && timeout -k 5 1800 bash "$WORKTREE" prune --accounting-only --pr-cache "$prs" </dev/null) || rrc=$?
+    case "$rrc" in
+        0) rm -f "$count"; bash "$ROOT/scripts/luna/cadence-alert.sh" clear state-chores-report ;;
+        124|137)
+            [ ! -r "$count" ] || n="$(cat "$count")"
+            case "$n" in ''|*[!0-9]*) n=0 ;; esac
+            n=$((n + 1)); echo "$n" >"$count"
+            echo "WARN state-feed: the daily worktree report ran out of time ($n in a row); the cleanup is not affected"
+            [ "$n" -lt 3 ] || alert_fail state-chores-report "the daily worktree report ran out of time three days in a row" "nobody sees which work folders are kept or which branches never landed" run-hourly
+            return 0 ;;
+        *) rm -f "$count"; echo "ERR state-feed: worktree prune failed (step: report, rc=$rrc)"; return 1 ;;
+    esac
+}
+
 cmd_run_hourly() {
-    local repo="" rc=0 prs ttl=1800 report pile=0 runs
+    local repo="" rc=0 prs ttl=1800 report pile=0 runs now prc=0 why failed=""
+    now="$(date +%s)"
     while [ $# -gt 0 ]; do
         case "$1" in
             --repo) [ $# -ge 2 ] || { echo "ERR state-feed: $1 needs a value" >&2; return 1; }; repo="$2"; shift 2 ;;
@@ -199,40 +250,78 @@ cmd_run_hourly() {
         if (cd "$repo" && timeout -k 5 900 bash "$WORKTREE" pr-cache >"$prs.tmp.$$" 2>/dev/null) && mv -f "$prs.tmp.$$" "$prs"; then
             :
         else
-            rm -f "$prs.tmp.$$"; echo "ERR state-feed: worktree pr-cache failed; no prune this hour"; rc=1; prs=""
+            rm -f "$prs.tmp.$$"; echo "ERR state-feed: worktree pr-cache failed; no prune this hour"; rc=1; prs=""; failed="$failed pr-cache"
         fi
     fi
     if [ -s "$prs" ] && ! timeout -k 5 600 node "$IMPORT_WORK" "$(work_dir "$repo")" "$repo" "$prs"; then
-        echo "ERR state-feed: worktree inventory failed; no prune this hour"; rc=1; prs=""
+        echo "ERR state-feed: worktree inventory failed; no prune this hour"; rc=1; prs=""; failed="$failed inventory"
     fi
     if ! bash "$ROOT/scripts/lib/worktree-ceiling.sh" prune-allowed; then
         echo "state-feed: worktree clean-up is off (DOCTORCAD_WORKTREE_PRUNE); no prune this hour"
+        prs=""
     elif [ -s "$prs" ]; then
-        if report=$(cd "$repo" && timeout -k 5 600 bash "$WORKTREE" prune --time-budget 240 --pr-cache "$prs" </dev/null); then
+        if report=$(cd "$repo" && timeout -k 5 600 bash "$WORKTREE" prune --time-budget 240 --no-accounting --pr-cache "$prs" </dev/null); then
             printf '%s\n' "$report"
             check_worktree_growth "$repo" "$report" || case "$?" in
                 2) pile=1 ;;
-                *) echo "ERR state-feed: could not check worktree growth"; rc=1 ;;
+                *) echo "ERR state-feed: could not check worktree growth"; rc=1; failed="$failed growth" ;;
             esac
         else
+            prc=$?
             printf '%s\n' "$report"
-            echo "ERR state-feed: worktree prune failed"; rc=1
+            case "$prc" in 124|137) why="cut off after 600s" ;; *) why="rc=$prc" ;; esac
+            echo "ERR state-feed: worktree prune failed (step: cleanup, $why)"; rc=1; failed="$failed cleanup"
         fi
     fi
 
     if plan_args "$repo"; then
         if ! bash "$PLAN_INDEX" --check "${PLAN_ARGS[@]}" >/dev/null 2>&1; then
-            timeout -k 5 600 bash "$PLAN_INDEX" --refresh "${PLAN_ARGS[@]}" || { echo "ERR state-feed: plan index refresh failed"; rc=1; }
+            timeout -k 5 600 bash "$PLAN_INDEX" --refresh "${PLAN_ARGS[@]}" || { echo "ERR state-feed: plan index refresh failed"; rc=1; failed="$failed plan-index"; }
         fi
     else
         echo "WARN state-feed: no roadmap plan directory; plan index skipped"
     fi
+    if [ -s "$prs" ]; then
+        daily_report "$repo" "$prs" "$now" || { rc=1; failed="$failed report"; }
+    fi
     if [ "$rc" -ne 0 ]; then
-        alert_fail state-chores "the hourly state chores failed (see the log)" "old worktrees or the roadmap-plan search index go stale" run-hourly
+        alert_fail state-chores "the hourly state chores failed at:$failed (see the log)" "old worktrees or the roadmap-plan search index go stale" run-hourly
         return "$rc"
     fi
     bash "$ROOT/scripts/luna/cadence-alert.sh" clear state-chores || return 1
     return "$pile"
+}
+
+room() {
+    if [ "$2" = '?' ]; then echo "WARN state-feed: $1 could not be read, left as it was"
+    elif [ -n "$2" ]; then bash "$ROOT/scripts/luna/cadence-alert.sh" fail "$1" "$2" "$LOG" "$3" "$4"
+    else bash "$ROOT/scripts/luna/cadence-alert.sh" clear "$1"; fi
+}
+
+check_room() {
+    local dir used disk="" unread="" scratch memory units unit list="$STATE_DIR/failed-backups"
+    scratch="$(node -p 'require("os").tmpdir()')" || unread='?'
+    for dir in / "$HOME" ${scratch:+"$scratch"}; do
+        used="$(df -P "$dir" 2>/dev/null | awk 'NR == 2 { sub(/%/, "", $5); print $5 }')"
+        case "$used" in '' | *[!0-9]*) unread='?'; continue ;; esac
+        [ "$used" -lt "${STATE_FEED_DISK_LIMIT:-95}" ] || disk="${disk:+$disk, }$dir is $used % full"
+    done
+    memory="$(awk '/^MemTotal:/ { t = $2 } /^MemAvailable:/ { a = $2 } END { if (!t || a == "") printf "?"; else if (a * 100 < 5 * t) printf "only %d %% of the memory is free", a * 100 / t }' "${STATE_FEED_MEMINFO:-/proc/meminfo}" 2>/dev/null)" || memory='?'
+    room disk-full "${disk:-$unread}" "new files cannot be written once it is full" "make room on it"
+    room memory-full "$memory" "programs are ended when none is left" "end what uses the most"
+    if ! units="$(systemctl --user list-units --failed --plain --no-legend '*backup*' 2>/dev/null)"; then
+        room backup-failed '?'
+        return 0
+    fi
+    units="$(printf '%s\n' "$units" | awk 'NF { print $1 }')"
+    mkdir -p "$STATE_DIR" 2>/dev/null
+    for unit in $units; do
+        printf 'FAIL %s: the backup job %s failed, there is no new copy since then\n  → systemctl --user status %s\n' "$(printf '%s' "$unit" | tr -c 'A-Za-z0-9_-' '_')" "$unit" "$unit"
+    done >"$list"
+    if [ -z "$units" ] || ! bash "$ROOT/scripts/luna/cadence-alert.sh" findings backup-failed "$list"; then
+        # shellcheck disable=SC2086 # unit names hold no space
+        room backup-failed "${units:+a backup job failed: $(printf '%s ' $units)}" "there is no new copy since then" "read its status with systemctl --user status, then start it again"
+    fi
 }
 
 cmd_run_checks() {
@@ -240,6 +329,7 @@ cmd_run_checks() {
     if [ "$2" -ef "$ROOT" ] && [ -f "$ROOT/scripts/audits/nightly.py" ]; then
         timeout -k 5 180 python3 "$ROOT/scripts/audits/nightly.py" --watch </dev/null || echo "WARN station audit delivery pending" >&2
     fi
+    check_room
     if ! bash "$CHECKS" run --repo "$2"; then
         alert_fail state-checks "the station checks failed (see the log)" "red main, stuck pull requests and forgotten machines go unreported" run-checks
         return 1
@@ -284,7 +374,7 @@ install_job() {
     {
         printf '#!/usr/bin/env bash\n# state-feed-cadence runner — generated by state-feed-cadence.sh arm\n'
         printf 'PATH=%q\nexport PATH\n' "$PATH"
-        for v in GCP_WORKER_PROJECT GCP_RUNNERS_PROJECT GCP_RUNNERS_SA STATE_FEED_ALARM_AFTER; do
+        for v in GCP_WORKER_PROJECT GCP_RUNNERS_PROJECT GCP_RUNNERS_SA STATE_FEED_ALARM_AFTER HIMMEL_MERGE_QUEUE_DIR; do
             [ -z "${!v:-}" ] || printf '%s=%q\nexport %s\n' "$v" "${!v}" "$v"
         done
         printf 'log=%q\n' "$LOG"

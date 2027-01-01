@@ -49,6 +49,8 @@ fi
 # shellcheck source=../lib/cadence-format.sh
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/../lib/cadence-format.sh"
+# shellcheck source=../lib/crontab-locked-rmw.sh
+. "$SCRIPT_DIR/../lib/crontab-locked-rmw.sh" || exit 4
 # shellcheck source=../lib/observability-registry.sh
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/../lib/observability-registry.sh"
@@ -229,7 +231,7 @@ cron_read() {
 cron_install() {
     local tab_file="$1" err_file
     err_file=$(mktemp -t upstream-watch-cadence.err.XXXXXX)
-    if ! "$CRONTAB_BIN" - < "$tab_file" 2>"$err_file"; then
+    if ! crontab_write "$CRONTAB_BIN" < "$tab_file" 2>"$err_file"; then
         echo "ERR upstream-watch-cadence: crontab install failed:" >&2
         cat "$err_file" >&2
         echo "    rejected crontab left at: $tab_file" >&2

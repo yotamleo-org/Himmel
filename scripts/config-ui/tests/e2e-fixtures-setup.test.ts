@@ -64,9 +64,9 @@ test("Configure scope reads settle to zero loading placeholders, and settings.e2
   const { base, token } = parseLaunch(h.url);
   const headers = { "X-Himmel-Token": token };
   const get = (p: string) => fetch(`${base}${p}`, { headers }).then((r) => r.json()) as Promise<any>;
-  const [feed, setup, vm, rg, ar, gc, fc, rs, mode] = await Promise.all([
+  const [feed, setup, vm, rg, ar, fc, mode] = await Promise.all([
     get("/api/feed"), get("/api/setup"), get("/api/vm"), get("/api/review-gate"),
-    get("/api/api-roles"), get("/api/graph-choices"), get("/api/fleet-cap"), get("/api/report-settings"),
+    get("/api/api-roles"), get("/api/fleet-cap"),
     fetch(`${base}/api/mode`, { headers }),
   ]);
   expect(mode.headers.get("x-himmel-session")).toBe("0");
@@ -75,14 +75,12 @@ test("Configure scope reads settle to zero loading placeholders, and settings.e2
     vm: { data: vm, error: null },
     reviewGate: { data: rg, error: null, draft: reviewGateDraft(rg) },
     apiRoles: { data: ar, error: null, draft: apiRolesDraft(ar) },
-    graph: { data: gc, error: null },
     fleetCap: { data: fc, error: null, draft: String(fc.cap) },
-    reports: { data: rs, error: null },
   };
   const html: string = renderConfigure(feed, { tile: "scope", setup, state, msgs: {}, verify: null });
   const text = html.replace(/<[^>]*>/g, " ");
   expect(text).not.toContain("loading");
-  expect(html.split('<details class="cat"').length - 1).toBe(7);
+  expect(html.split('<details class="cat"').length - 1).toBe(6);
   expect(html).toMatch(/data-tile="review"[\s\S]*?<span class="tval">[^<]+<\/span>/);
   const secretsTval = /data-tile="secrets"[\s\S]*?<span class="tval">([^<]*)<\/span>/.exec(html)?.[1] ?? "";
   expect(secretsTval.split(" · ").length).toBeGreaterThanOrEqual(3);

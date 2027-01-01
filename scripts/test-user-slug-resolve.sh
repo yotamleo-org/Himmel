@@ -1,13 +1,5 @@
 #!/usr/bin/env bash
 # Smoke test for scripts/lib/user-slug.sh.
-#
-# Covers:
-#   1. $USER_SLUG set -> resolver returns its value.
-#   2. $USER_SLUG unset + git config user.name set -> slugified return.
-#   3. $USER_SLUG unset + git config slugifies special chars to dashes.
-#   4. $USER_SLUG unset + git config missing -> rc=2, helpful stderr.
-#   5. user_slug_verify prints the source on stderr + value on stdout.
-#   6. Empty USER_SLUG falls through to git config (treated as unset).
 set -uo pipefail
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }

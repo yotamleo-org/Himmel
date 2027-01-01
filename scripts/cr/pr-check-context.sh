@@ -538,8 +538,8 @@ scripts/clean-garden.sh scripts/worktree.sh scripts/clean.sh scripts/_new-worktr
 scripts/observability/session-run-hook.ts scripts/observability/session-run-ledger.ts
 scripts/hermes/invoke.sh scripts/hermes/egress-gate.sh scripts/codex/dispatch-codex-exec.sh scripts/codex/codex-arg-filter.sh scripts/codex/companion-liveness.sh scripts/codex/reap-mcp-fleet.sh
 scripts/guardrails/egress-matrix-eval.mjs scripts/guardrails/egress-matrix.json scripts/guardrails/phi-list-paths.cjs
-scripts/state/db.mjs scripts/state/himmel-state.mjs scripts/state/ingest.mjs scripts/state/ledger.mjs scripts/state/open-readonly.mjs scripts/state/reducers.mjs scripts/state/shadow.mjs
-scripts/statusline/usage-cache-producer.sh
+scripts/state/alerts.mjs scripts/state/db.mjs scripts/state/himmel-state.mjs scripts/state/ingest.mjs scripts/state/ledger.mjs scripts/state/open-readonly.mjs scripts/state/reducers.mjs scripts/state/shadow.mjs scripts/state/tree-rows.mjs scripts/state/way-steps.mjs
+scripts/statusline/usage-cache-producer.sh scripts/skill-index/build-skill-index.sh scripts/skill-index/ensure-skill-index.sh
 scripts/handover/chief-kit/priority.sh scripts/handover/chief-kit/fill_order.py
 scripts/t3/thread-list.sh scripts/t3/thread-slots.sh scripts/t3/chief-send.sh scripts/t3/t3-send.sh scripts/hooks/t3-maintainer-lib.sh
 scripts/lanes/usage-status.ts scripts/lanes/bank-status-core.mjs scripts/lanes/funded-max-pct.mjs scripts/lanes/openrouter-cost.sh
@@ -551,10 +551,10 @@ scripts/telegram/lockdown.ts scripts/telegram/peer-notify-route.ts
 scripts/telegram/chief-heartbeat-watch.ts
 scripts/telegram/router.ts scripts/telegram/auto-action.ts scripts/telegram/telegram-api.ts scripts/telegram/session-status.ts
 scripts/telegram/log-timestamp.ts scripts/telegram/gate.ts scripts/telegram/afk-sudo-route.ts scripts/telegram/run.ts scripts/telegram/routes.ts scripts/telegram/reply-chat.ts scripts/telegram/profiles.ts scripts/telegram/profiles.json
-scripts/jira/src/release/pinned.ts scripts/jira/src/release/verbatim.ts scripts/jira/src/release/fence-ancestry.ts scripts/jira/src/env-file.ts scripts/jira/src/handover-root.ts scripts/jira/src/release/paths.ts scripts/jira/src/release/process-mark.ts scripts/jira/src/release/sign-lint.ts scripts/jira/src/release/engine-core.ts scripts/jira/src/release/signer.ts scripts/jira/src/release/spec-sign.ts
+scripts/jira/src/release/pinned.ts scripts/jira/src/release/verbatim.ts scripts/jira/src/release/fence-ancestry.ts scripts/jira/src/release/chief-thread.ts scripts/jira/src/env-file.ts scripts/jira/src/handover-root.ts scripts/jira/src/release/paths.ts scripts/jira/src/release/process-mark.ts scripts/jira/src/release/sign-lint.ts scripts/jira/src/release/engine-core.ts scripts/jira/src/release/signer.ts scripts/jira/src/release/spec-sign.ts
 scripts/jira/src/release/admits.ts scripts/jira/src/release/core.ts scripts/jira/src/release/filing-rules.ts scripts/jira/src/release/judge-input.ts scripts/jira/src/release/ledger.ts scripts/jira/src/release/lines.ts scripts/jira/src/release/operator-acts.ts scripts/jira/src/release/operator-work.ts scripts/jira/src/release/pin-seal.ts scripts/jira/src/release/reducer.ts scripts/jira/src/release/types.ts scripts/jira/src/release/version-writes.ts
 scripts/jira/src/commands/admissions-ledger.ts scripts/jira/src/live-test-guard.ts scripts/jira/src/mirror-cursor.ts
-scripts/jira/src/release/pinned.js scripts/jira/src/release/verbatim.js scripts/jira/src/release/fence-ancestry.js scripts/jira/src/env-file.js scripts/jira/src/handover-root.js scripts/jira/src/release/paths.js scripts/jira/src/release/process-mark.js scripts/jira/src/release/sign-lint.js scripts/jira/src/release/engine-core.js scripts/jira/src/release/signer.js
+scripts/jira/src/release/pinned.js scripts/jira/src/release/verbatim.js scripts/jira/src/release/fence-ancestry.js scripts/jira/src/release/chief-thread.js scripts/jira/src/env-file.js scripts/jira/src/handover-root.js scripts/jira/src/release/paths.js scripts/jira/src/release/process-mark.js scripts/jira/src/release/sign-lint.js scripts/jira/src/release/engine-core.js scripts/jira/src/release/signer.js
 scripts/jira/src/release/spec-sign.js scripts/jira/src/release/admits.js scripts/jira/src/release/core.js scripts/jira/src/release/filing-rules.js scripts/jira/src/release/judge-input.js scripts/jira/src/release/ledger.js scripts/jira/src/release/lines.js scripts/jira/src/release/operator-acts.js scripts/jira/src/release/operator-work.js
 scripts/jira/src/release/pin-seal.js scripts/jira/src/release/reducer.js scripts/jira/src/release/types.js scripts/jira/src/release/version-writes.js scripts/jira/src/commands/admissions-ledger.js scripts/jira/src/live-test-guard.js scripts/jira/src/mirror-cursor.js
 scripts/telegram/triage.ts scripts/telegram/transcribe.ts
@@ -585,8 +585,9 @@ cr_pathspecs=(':(top)scripts/cr/' ':(top)scripts/lib/' ':(top)scripts/api-lane/'
     ':(top)scripts/observability/session-run-hook.ts' ':(top)scripts/observability/session-run-ledger.ts'
     ':(top)scripts/hermes/invoke.sh' ':(top)scripts/hermes/egress-gate.sh' ':(top)scripts/codex/dispatch-codex-exec.sh' ':(top)scripts/codex/codex-arg-filter.sh' ':(top)scripts/codex/companion-liveness.sh' ':(top)scripts/codex/reap-mcp-fleet.sh'
     ':(top)scripts/guardrails/egress-matrix-eval.mjs' ':(top)scripts/guardrails/egress-matrix.json' ':(top)scripts/guardrails/phi-list-paths.cjs'
-    ':(top)scripts/state/db.mjs' ':(top)scripts/state/himmel-state.mjs' ':(top)scripts/state/ingest.mjs' ':(top)scripts/state/ledger.mjs' ':(top)scripts/state/open-readonly.mjs' ':(top)scripts/state/reducers.mjs' ':(top)scripts/state/shadow.mjs'
+    ':(top)scripts/state/alerts.mjs' ':(top)scripts/state/db.mjs' ':(top)scripts/state/himmel-state.mjs' ':(top)scripts/state/ingest.mjs' ':(top)scripts/state/ledger.mjs' ':(top)scripts/state/open-readonly.mjs' ':(top)scripts/state/reducers.mjs' ':(top)scripts/state/shadow.mjs' ':(top)scripts/state/tree-rows.mjs' ':(top)scripts/state/way-steps.mjs'
     ':(top)scripts/statusline/usage-cache-producer.sh'
+    ':(top)scripts/skill-index/build-skill-index.sh' ':(top)scripts/skill-index/ensure-skill-index.sh'
     ':(top)scripts/handover/chief-kit/priority.sh' ':(top)scripts/handover/chief-kit/fill_order.py'
     ':(top)scripts/t3/thread-list.sh' ':(top)scripts/t3/thread-slots.sh' ':(top)scripts/t3/chief-send.sh' ':(top)scripts/t3/t3-send.sh' ':(top)scripts/hooks/t3-maintainer-lib.sh'
     ':(top)scripts/lanes/usage-status.ts' ':(top)scripts/lanes/bank-status-core.mjs' ':(top)scripts/lanes/funded-max-pct.mjs' ':(top)scripts/lanes/openrouter-cost.sh'
@@ -606,6 +607,7 @@ cr_pathspecs=(':(top)scripts/cr/' ':(top)scripts/lib/' ':(top)scripts/api-lane/'
     ':(top)scripts/jira/src/release/pinned.ts'
     ':(top)scripts/jira/src/release/verbatim.ts'
     ':(top)scripts/jira/src/release/fence-ancestry.ts'
+    ':(top)scripts/jira/src/release/chief-thread.ts'
     ':(top)scripts/jira/src/env-file.ts'
     ':(top)scripts/jira/src/handover-root.ts'
     ':(top)scripts/jira/src/release/paths.ts' ':(top)scripts/jira/src/release/process-mark.ts'
@@ -618,7 +620,7 @@ cr_pathspecs=(':(top)scripts/cr/' ':(top)scripts/lib/' ':(top)scripts/api-lane/'
     ':(top)scripts/jira/src/release/operator-acts.ts' ':(top)scripts/jira/src/release/operator-work.ts' ':(top)scripts/jira/src/release/pin-seal.ts'
     ':(top)scripts/jira/src/release/reducer.ts' ':(top)scripts/jira/src/release/types.ts' ':(top)scripts/jira/src/release/version-writes.ts'
     ':(top)scripts/jira/src/commands/admissions-ledger.ts' ':(top)scripts/jira/src/live-test-guard.ts' ':(top)scripts/jira/src/mirror-cursor.ts'
-    ':(top)scripts/jira/src/release/pinned.js' ':(top)scripts/jira/src/release/verbatim.js' ':(top)scripts/jira/src/release/fence-ancestry.js'
+    ':(top)scripts/jira/src/release/pinned.js' ':(top)scripts/jira/src/release/verbatim.js' ':(top)scripts/jira/src/release/fence-ancestry.js' ':(top)scripts/jira/src/release/chief-thread.js'
     ':(top)scripts/jira/src/env-file.js' ':(top)scripts/jira/src/handover-root.js' ':(top)scripts/jira/src/release/paths.js' ':(top)scripts/jira/src/release/process-mark.js'
     ':(top)scripts/jira/src/release/sign-lint.js' ':(top)scripts/jira/src/release/engine-core.js' ':(top)scripts/jira/src/release/signer.js'
     ':(top)scripts/jira/src/release/spec-sign.js' ':(top)scripts/jira/src/release/admits.js' ':(top)scripts/jira/src/release/core.js'

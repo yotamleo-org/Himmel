@@ -23,7 +23,7 @@ jobs:
       matrix:
         shard: [1, 2, 3, 4, 5, 6, 7, 8]
     container:
-      image: ${{ vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:ed99b0f2c90493b3e491d85eaad78d7efee494bc412779032c8343706b0adb95' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
+      image: ${{ vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:9afdaacda9c8c72b0f422a10a19fe1be4954ec0fcb8d007c01783fc56f082d43' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -84,3 +84,42 @@ jobs:
             proofs-all.tsv
             proofs-failing.tsv
           retention-days: 90
+
+  guard-corpus-full:
+    runs-on: ubuntu-24.04
+    container:
+      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:9afdaacda9c8c72b0f422a10a19fe1be4954ec0fcb8d007c01783fc56f082d43') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
+      options: --init --user 1001 --privileged
+    permissions:
+      contents: read
+      packages: read
+    timeout-minutes: 240
+    env:
+      LANG: C.UTF-8
+      LC_ALL: C.UTF-8
+    defaults:
+      run:
+        shell: bash -e {0}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Record runner image (apt cache key)
+        if: ${{ !job.container.id }}
+        run: echo "APT_IMAGE=${ImageVersion:-unknown}" >> "$GITHUB_ENV"
+      - name: Cache apt debs (guard-corpus)
+        if: ${{ !job.container.id }}
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/apt-archives
+          key: apt-${{ runner.os }}-${{ env.APT_IMAGE }}-guard-corpus-${{ hashFiles('.github/scripts/apt-install.sh') }}
+      - name: Install bubblewrap + socat
+        if: ${{ !job.container.id }}
+        run: bash .github/scripts/apt-install.sh bubblewrap socat
+      - name: Allow unprivileged user namespaces (bwrap sandbox)
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          bwrap --die-with-parent --unshare-pid --unshare-net --ro-bind / / --dev /dev --proc /proc true || { echo "::error::the sandbox can't be opened (bwrap)"; exit 1; }
+      - name: Full guard-corpus replay
+        run: bash scripts/eval/guard-corpus/test-guard-corpus.sh

@@ -1,12 +1,6 @@
 #!/usr/bin/env bash
 # The hashed requirements files must resolve: every pin satisfies the dependency
-# ranges its siblings declare. A bump of one package (a Dependabot PR) can leave a
-# lock that `pip install --require-hashes` refuses; no CI job installs these files,
-# so this suite resolves them (metadata only, nothing is installed).
-# The scrapling lock pins `scrapling`, not `scrapling[fetchers]`, so a second input
-# line activates the extra whose floors (curl-cffi, patchright, ...) the lock must meet.
-# Needs uv and the package index; SKIP (exit 0) when either is unreachable, FAIL
-# instead when HIMMEL_REQUIRE_UV=1 (the CI shards set it). One index miss is retried.
+# ranges its siblings declare.
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 tools="$here/../tools"
@@ -43,6 +37,7 @@ fresh() { local lock=$1 py=$2 name=$3 rc=0 out
 }
 fresh "$tools/requirements-whisper.txt" 3.12 whisper
 fresh "$tools/requirements-scrapling.txt" 3.11.5 scrapling
+fresh "$tools/requirements-whisper-cuda.txt" 3.12 cuda
 
 sed 's/^curl-cffi==.*/curl-cffi==0.15.0 \\/' "$tools/requirements-scrapling.txt" > "$tmp/stale.txt"
 rc=0; out=$(resolve 3.11.5 "$tmp/stale.txt") || rc=$?

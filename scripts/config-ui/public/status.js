@@ -113,8 +113,39 @@ export const daysOld = (iso, now) => {
 };
 
 export const DROPPED = "done/dropped";
-export const STOP = new Set(["todo/waits", "todo/held", "todo/locked", "todo/sign", "agent/blocked", "built/limit", "checks/parked", "built/vm", "built/held", "review/conflict", "checks/failing"]);
+export const STOP = new Set(["todo/waits", "todo/held", "todo/locked", "todo/sign", "agent/blocked", "checks/parked", "built/vm", "built/held", "review/conflict", "checks/failing"]);
 export const RUNNING = ["agent", "built", "review", "checks", "go"];
+export const isQueuedPr = (p) => Boolean(p.autoMerge || p.inQueue || p.step === "go/queue" || p.note === "Also in the merge queue" || p.note === "Also queued to merge");
+export const isMergedPr = (p) => Boolean(p && (p.pullStep === "Merged" || p.step === "done" || (typeof p.step === "string" && p.step.startsWith("done/")) || p.merged === true));
+export function prBucket(p) {
+  if (isMergedPr(p)) return null;
+  const operator = p.awaitingApproval || p.pullStep === "Waiting for you";
+  if (p.draft) return !operator && (p.step === "checks/parked" || p.pullStep === "On hold") ? "hold" : "upload";
+  if (p.step === "review/conflict") return "conflict";
+  if (operator) return "operator";
+  if (p.step === "checks/parked") return "hold";
+  if (p.ci === "red" || p.step === "checks/failing") return "red-check";
+  if (isQueuedPr(p)) return "queue";
+  if (p.ci === "green") return "passed";
+  if (p.ci === "none" || p.step === "review/open") return "upload";
+  return "checks";
+}
+export const isHoldTicket = (t) => {
+  if (!t) return false;
+  if (t.step === "todo/waits" || t.step === "todo/held" || t.step === "todo/locked" || t.step === "agent/blocked") return true;
+  if (t.step !== "checks/parked") return false;
+  return !(t.prs?.length && t.prs.every((p) => prBucket(p) !== "hold"));
+};
+export function collectOpenPrs(model) {
+  if (model.openPullRequests === null || (model.sources?.github && model.sources.github.state !== "ok")) return null;
+  if (Array.isArray(model.openPullRequests)) return model.openPullRequests.filter((p) => !isMergedPr(p));
+  const seen = new Map();
+  for (const t of model.tickets ?? []) {
+    for (const p of t.prs ?? []) if (!isMergedPr(p)) seen.set(`${p.repo}#${p.number}`, p);
+  }
+  for (const p of model.loosePrs ?? []) if (!isMergedPr(p)) seen.set(`${p.repo}#${p.number}`, p);
+  return [...seen.values()];
+}
 
 const INDEX = new WeakMap();
 /** What every view looks up: the shown tickets by key, who waits on whom, the epics and the steps. */
@@ -237,7 +268,7 @@ export function versionPick(model, go) {
 /**
  * The head of every view. `trail` is [[name, fn or null]], `sub` the nodes under the title.
  */
-export function pageHead({ ui, go, trail, title, sub, tail, back }) {
+export function pageHead({ ui, go, trail, title, sub, tail, back, over }) {
   const head = make("header", "w21-head"), bar = make("div", "w21-bar1"), crumbs = make("nav", "w21-crumbs"), views = make("div", "w21-seg w21-views");
   crumbs.setAttribute("aria-label", "Where you are");
   if (back) crumbs.append(back);
@@ -256,6 +287,6 @@ export function pageHead({ ui, go, trail, title, sub, tail, back }) {
   bar.append(crumbs, views);
   const line = make("div", "w21-sub");
   line.append(...sub);
-  head.append(bar, make("h1", "", title), line, ...tail);
+  head.append(bar, ...(over ? [make("p", "w21-goal", over)] : []), make("h1", "", title), line, ...tail);
   return head;
 }

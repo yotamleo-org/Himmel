@@ -31,7 +31,6 @@ const part = (n: number, name: string, state: string, detail: string, command: s
 const THREE = {
   parts: [
     part(1, "Main bot", "not set", "not set up yet", "bash scripts/remote-setup/remote-setup.sh bot"),
-    part(2, "Away launches", "off", "do part 1 first", null, "docs/internals/bypass-launch-route.md"),
     part(3, "Sudo bot", "off", "do part 1 first", null, "docs/internals/afk-sudo.md"),
   ],
   ok: false,
@@ -66,30 +65,30 @@ test("remote_tile_renders_exit3_json: an unset station answers with every part, 
   const r = await body(b);
   expect(r.status).toBe(200);
   const j = JSON.parse(r.text);
-  expect(j.parts.map((p: { part: number }) => p.part)).toEqual([1, 2, 3]);
+  expect(j.parts.map((p: { part: number }) => p.part)).toEqual([1, 3]);
   expect(j.parts[0]).toEqual(THREE.parts[0]);
   expect(j.ok).toBe(false);
   expect(readFileSync(b.argvFile, "utf8").trim()).toBe("status --json");
 });
 
-test("the tile shows however many parts the helper reports: a fourth row is drawn like the others", async () => {
+test("the tile shows however many parts the helper reports: an added row is drawn like the others", async () => {
   const b = boot(FOUR);
   const j = JSON.parse((await body(b)).text);
-  expect(j.parts).toHaveLength(4);
+  expect(j.parts).toHaveLength(3);
   const html: string = renderConfigure(null, { tile: "remote", setup: null, state: {}, msgs: {}, verify: null, remote: j });
-  expect([...html.matchAll(/data-remote-part="(\d+)"/g)].map((m) => m[1])).toEqual(["1", "2", "3", "4"]);
+  expect([...html.matchAll(/data-remote-part="(\d+)"/g)].map((m) => m[1])).toEqual(["1", "3", "4"]);
 });
 
 test("remote_tile_one_degraded: a partly set up part is partial and keeps its next command", async () => {
-  const b = boot({ parts: [part(1, "Main bot", "ok", "@main reachable", null), part(2, "Away launches", "partial", "the away lease ended 2026-12-01 00:00 UTC", "node scripts/himmelctl/bin.js bypass status"), part(3, "Sudo bot", "off", "not set up (optional)", 'sudo bash scripts/lib/afk-sudo/install.sh --user "$USER"')], ok: false });
+  const b = boot({ parts: [part(1, "Main bot", "ok", "@main reachable", null), part(2, "Second part", "partial", "half done", "bash second.sh status"), part(3, "Sudo bot", "off", "not set up (optional)", 'sudo bash scripts/lib/afk-sudo/install.sh --user "$USER"')], ok: false });
   const j = JSON.parse((await body(b)).text);
   expect(j.parts.map((p: { state: string }) => p.state)).toEqual(["ok", "partial", "off"]);
-  expect(j.parts[1].command).toBe("node scripts/himmelctl/bin.js bypass status");
+  expect(j.parts[1].command).toBe("bash second.sh status");
   expect(j.ok).toBe(false);
 });
 
 test("an all-ok and all-off station is ok", async () => {
-  const b = boot({ parts: [part(1, "Main bot", "ok", "ok", null), part(2, "Away launches", "off", "not set up (optional)", "x"), part(3, "Sudo bot", "skipped", "arrives in a later update", null)], ok: true }, { STUB_RC: "0" });
+  const b = boot({ parts: [part(1, "Main bot", "ok", "ok", null), part(2, "Second part", "off", "not set up (optional)", "x"), part(3, "Sudo bot", "skipped", "arrives in a later update", null)], ok: true }, { STUB_RC: "0" });
   expect(JSON.parse((await body(b)).text).ok).toBe(true);
 });
 
@@ -120,7 +119,7 @@ test("remote_tile_canary_absent: a token planted in the helper's answer, its std
   const secret = "e2e-canary-" + hex(12);
   const leaky = { parts: [
     { ...part(1, "Main bot", "partial", `bridge-health: getMe with ${canary} failed`, `curl https://api.telegram.org/bot${canary}/getMe`), error: `token ${canary}`, token: canary },
-    part(2, "Away launches", "partial", `TELEGRAM_BOT_TOKEN=${secret}`, null, `docs/x?t=${canary}`),
+    part(2, "Second part", "partial", `TELEGRAM_BOT_TOKEN=${secret}`, null, `docs/x?t=${canary}`),
     part(3, "Sudo bot", "off", `Bearer ${secret}${secret}`, null),
   ], ok: false };
   const b = boot(leaky, { STUB_LEAK: canary, TELEGRAM_BOT_TOKEN: canary });
@@ -172,7 +171,7 @@ test("the open tile draws one row per part with a state chip, the detail, a copy
 });
 
 test("a part with no command shows no copy button, and the state chip tells ok from partial from off", () => {
-  const html = panelOf(cfgRemote({ parts: [part(1, "Main bot", "ok", "@main reachable", null), part(2, "Away launches", "partial", "armed", "node scripts/himmelctl/bin.js bypass status"), part(3, "Sudo bot", "off", "not set up (optional)", "x y")], ok: false }));
+  const html = panelOf(cfgRemote({ parts: [part(1, "Main bot", "ok", "@main reachable", null), part(2, "Second part", "partial", "armed", "bash second.sh status"), part(3, "Sudo bot", "off", "not set up (optional)", "x y")], ok: false }));
   const rows = html.split('data-remote-part="').slice(1);
   expect(rows[0]).not.toContain('data-act="copy"');
   expect(rows[0]).toContain('class="st ok"');
@@ -204,11 +203,6 @@ test("remote_tile_integration_real_aggregator: the real helper answers the real 
   const home = join(dir, "home");
   mkdirSync(join(home, ".claude", "channels", "telegram"), { recursive: true });
   writeFileSync(join(home, ".claude", "channels", "telegram", ".env"), `TELEGRAM_BOT_TOKEN=${canary}\n`, { mode: 0o600 });
-  const bucket = join(dir, "bucket");
-  mkdirSync(join(bucket, "bypass-queue"), { recursive: true });
-  mkdirSync(join(home, ".himmel", "state", "bypass-service"), { recursive: true });
-  writeFileSync(join(home, ".himmel", "state", "bypass-service", "config"), `bucket=${bucket}\n`);
-  writeFileSync(join(bucket, "bypass-queue", ".expiry"), `expires=${Math.floor(Date.now() / 1000) + 86400}\nuntil=x\nrenew=auto\npid=999999\nnote=${secret}\n`);
   const afk = join(dir, "afk");
   mkdirSync(join(afk, "etc", "himmel"), { recursive: true });
   writeFileSync(join(afk, "etc", "himmel", "afk-sudo.json"), JSON.stringify({ enabled: true, operator_id: 4242, notice_chat_id: -5, notice_token: secret }));
@@ -216,7 +210,7 @@ test("remote_tile_integration_real_aggregator: the real helper answers the real 
   const r = await body(b);
   expect(r.status).toBe(200);
   const j = JSON.parse(r.text);
-  expect(j.parts.map((p: { part: number }) => p.part)).toEqual([1, 2, 3]);
+  expect(j.parts.map((p: { part: number }) => p.part)).toEqual([1, 3]);
   expect(["ok", "partial", "not set", "error"]).toContain(j.parts[0].state);
   for (const p of j.parts) expect(["ok", "partial", "not set", "off", "skipped", "error"]).toContain(p.state);
   for (const text of [r.text, await (await b.get("/api/setup")).text()]) {

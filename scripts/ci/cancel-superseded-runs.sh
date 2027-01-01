@@ -20,7 +20,7 @@
 # (~20 s to take effect). Chief-run only, not wired into any hook or workflow.
 set -uo pipefail
 
-WORKFLOWS="ci.yml codeowner-review-gate.yml"
+WORKFLOWS="pr.yml codeowner-review-gate.yml"
 RUN_LIMIT=200
 
 usage() { echo "usage: cancel-superseded-runs.sh [--dry-run] [--branch <b>]" >&2; exit 2; }

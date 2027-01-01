@@ -145,7 +145,8 @@ server keys with the same tool map so audit rows carry a class. Its destructive 
 are in `allow_destructive` and remain subject to the T3 guard.
 
 The MCP policy refuses `t3_mcp_server_update` as destructive under `t3-code`, `t3_code`, and
-`t3_code_direct`. The unlisted `t3_mcp_servers_read` tool can still run in observe mode.
+`t3_code_direct`. The policy lists every T3 tool that this repository names; a T3 tool it does not list still runs and is
+recorded as `unlisted-tool`.
 
 **Bypass.** `T3_THREAD_TOOLS_OK=1` lifts the refusal, as it does every rule of the guard, and prints the allow to
 stderr. It also lifts a merge that the shell route's GO and trust-path gates would refuse. It reaches a hook three
@@ -179,8 +180,7 @@ live T3 tools, or when the three missing names appear anywhere else in the docs 
 
 ## The steer hook
 
-`marketplace/plugins/himmel-ops/hooks/steer-t3-tool-calls.sh` (PreToolUse, plugin lane, suite
-`test-steer-t3-tool-calls.sh` beside it) refuses `t3_background_wait` when a `taskIds` entry is an Agent id (`a`
+`marketplace/plugins/himmel-ops/hooks/steer-t3-tool-calls.sh` (PreToolUse, plugin lane) refuses `t3_background_wait` when a `taskIds` entry is an Agent id (`a`
 plus at least sixteen hex digits), contains `placeholder` in any case, is blank, or is not a string. Any other form
 passes, since only these are known to fail. The deny names the right call: wait for the subagent's result message, or
 start the command with `run_in_background` and pass its id.

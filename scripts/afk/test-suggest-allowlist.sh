@@ -1,11 +1,5 @@
 #!/usr/bin/env bash
 # Test for scripts/afk/suggest-allowlist.sh (AFK approvals slice 3, spec section 10).
-#
-# Fixture ledger: three `crontab -l` runs, one `pacman -Syu` run, plus rows the
-# script must ignore (a refused run, an old run, a sudo-kind run, a request row).
-# Asserts: one suggested class for crontab (count 3), pacman listed as
-# "seen once, not suggested", varying ints and $HOME paths fold into typed
-# slots, --since drops old rows, and the script changes no file.
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

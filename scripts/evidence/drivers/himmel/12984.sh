@@ -3,6 +3,7 @@
 # verify: fix
 # mutate: scripts/handover/chief-kit/tick.sh::pd_script='cc=
 set -u
+export HIMMEL_SECRETS_KEYRING=off
 # not-shown: a real next-dispatchable pass on a loaded station (the tick-queue suite stubs it and shims the 300 s cap of https://www.gnu.org/software/coreutils/ to 1 s), and the status page render, which lives in the state repo and prints the not-ready.sh banner shown here
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }

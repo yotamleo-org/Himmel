@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"testing"
 )
 
@@ -114,6 +115,71 @@ func TestSourcedClosure(t *testing.T) {
 	}
 	if _, err := SourcedClosure(filepath.Join(root, "none.sh"), root); err == nil {
 		t.Error("a missing file must error")
+	}
+}
+
+// Both readers must see a source statement that goes on over the next line.
+func TestClosureParityWithNodeOnContinuedSource(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("Node parity requires node on PATH")
+	}
+	module, err := filepath.Abs("../../../scripts/hooks/hook-integrity.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	write := func(name, body string) string {
+		p := filepath.Join(root, name)
+		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	lib := write("a.sh", "")
+	if err := os.Mkdir(filepath.Join(root, "lib dir"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	spaced := write("lib dir/b.sh", "")
+	const self = `"$(dirname "$0")/a.sh"`
+	cases := []struct {
+		name, body string
+		libs       []string
+		unresolved bool
+	}{
+		{"name on the next line", "source \\\n  " + self, []string{lib}, false},
+		{"dot, name on the next line", ". \\\n" + self, []string{lib}, false},
+		{"no space before the break", "source\\\n " + self, []string{lib}, false},
+		{"two breaks", "true && \\\nsource \\\n \\\n" + self, []string{lib}, false},
+		{"after a trailing comment", "x=1 # note \\\nsource \\\n" + self, []string{lib}, false},
+		{"unknown name on the next line", "source \\\n \"$ELSEWHERE/a.sh\"", []string{}, true},
+		{"break inside the name", "source ./a\\\n.sh", []string{lib}, false},
+		{"quoted name with a space", "source \"./lib dir/\\\nb.sh\"", []string{spaced}, false},
+		{"other text after a dot", "jq 'else . end' \\\n x", []string{}, false},
+		{"comment does not go on", "# source \\\n\"$ELSEWHERE/a.sh\"", []string{}, false},
+		{"escaped backslash does not go on", "echo source \\\\\n\"$ELSEWHERE/a.sh\"", []string{}, false},
+	}
+	const script = `const r=require(process.argv[1]).sourcedClosure(process.argv[2],process.argv[3]);console.log(JSON.stringify(r))`
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			file := write("case.sh", c.body+"\n")
+			got, err := SourcedClosure(file, root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			raw, err := exec.Command("node", "-e", script, module, file, root).Output()
+			if err != nil {
+				t.Fatal(err)
+			}
+			var node struct{ Libs, Unresolved []string }
+			if err := json.Unmarshal(raw, &node); err != nil {
+				t.Fatal(err)
+			}
+			for reader, r := range map[string]Closure{"program": got, "script runner": {Libs: node.Libs, Unresolved: node.Unresolved}} {
+				if !slices.Equal(r.Libs, c.libs) || (len(r.Unresolved) > 0) != c.unresolved {
+					t.Errorf("%s: libs %v unresolved %v", reader, r.Libs, r.Unresolved)
+				}
+			}
+		})
 	}
 }
 

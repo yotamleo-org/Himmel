@@ -5,7 +5,6 @@ import { isResidual, placeByRules, type Placement, type Rule, type TicketIn } fr
 import { ALREADY, effectOn, terminalOf } from './reducer.js';
 import type { IssueSnap, Op, OperatorRow, RequestRow, RulingRow, Verb } from './types.js';
 
-
 export type DoorResult = RuledDecision | RefuseDecision;
 
 type Decl = { current: string; versions: string[] };
@@ -25,10 +24,6 @@ const ev = (q: RequestRow): Record<string, unknown> => (q.evidence && typeof q.e
 const snapOf = (input: JudgeInput, key: string): IssueSnap | undefined => input.issues.find((i) => i.key === key);
 const heldOf = (input: JudgeInput, snap: IssueSnap | undefined): string[] =>
   input.versions.filter((v) => snap?.fixVersions.includes(v));
-
-export function parentVersion(input: JudgeInput, parent: string): string | null {
-  return heldOf(input, snapOf(input, parent))[0] ?? null;
-}
 
 function supersedes(input: JudgeInput, key: string, op: Op): string[] {
   if (op.kind === 'none') return [];
@@ -202,27 +197,31 @@ function operatorStanding(b: Base, d: DoorResult): string | null {
   return null;
 }
 
-export function apartFrom(input: JudgeInput, q: RequestRow, d: RuledDecision): { parent: string; parent_version: string } | null {
+export function apartFrom(input: JudgeInput, q: RequestRow, d: RuledDecision, rec?: OperatorRow): { parent: string; parent_version: string } | null {
   const parent = input.required_parent?.[q.key];
   if (!parent || d.op === 'none') return null;
-  const held = new Set(heldOf(input, snapOf(input, q.key)));
-  if (d.op === 'move' || d.op === 'remove') { if (d.from) held.delete(d.from); }
-  if ((d.op === 'add' || d.op === 'move') && d.to) held.add(d.to);
-  const mine = input.versions.find((v) => held.has(v)) ?? null;
+  const after = (snap: IssueSnap | undefined): Set<string> => {
+    const held = new Set(snap?.fixVersions);
+    if ((d.op === 'move' || d.op === 'remove') && d.from) held.delete(d.from);
+    if ((d.op === 'add' || d.op === 'move') && d.to) held.add(d.to);
+    return held;
+  };
   const psnap = snapOf(input, parent);
-  const pv = psnap ? parentVersion(input, parent) : null;
-  if (psnap && pv !== null && pv === mine) return null;
-  return { parent, parent_version: !psnap ? 'unknown' : pv ?? 'none' };
+  if (!psnap) return { parent, parent_version: 'unknown' };
+  const mine = after(snapOf(input, q.key));
+  const theirs = rec && newestDecision(input, parent)?.id === rec.id ? after(psnap) : new Set(psnap.fixVersions);
+  if (mine.size + theirs.size === 0 || [...theirs].some((v) => mine.has(v))) return null;
+  return { parent, parent_version: input.versions.find((v) => theirs.has(v)) ?? 'none' };
 }
 
-function withApart(b: Base, d: DoorResult, kind: 'A' | 'O'): DoorResult {
+function withApart(b: Base, d: DoorResult, kind: 'A' | 'O', rec?: OperatorRow): DoorResult {
   if (d.outcome === 'REFUSE') return d;
   const r = d as RuledDecision & { rule?: Rule };
-  const apart = apartFrom(b.input, b.q, r);
+  const apart = apartFrom(b.input, b.q, r, rec);
   const { rule: _r, ...rest } = r;
   if (!apart) return rest;
   const ground = `door:${kind === 'A' ? 'operator-ask' : 'operator'}-apart:${apart.parent}@${apart.parent_version}`;
-  return { ...rest, ground, reason: `${r.reason}; the key ends in ${r.to ?? r.from ?? 'backlog'}, its parent ${apart.parent} in ${apart.parent_version}` };
+  return { ...rest, ground, reason: `${r.reason}; the key ends in ${r.to ?? 'backlog'}, its parent ${apart.parent} in ${apart.parent_version}` };
 }
 
 function strip(d: DoorResult): DoorResult {
@@ -332,7 +331,7 @@ export function doorDecide(input: JudgeInput, q: RequestRow): Decision {
   if (ev(q).rule === 'version-repair' && q.from === 'repair') return standing(b, repair(b));
   const rec = operatorRecord(input, q);
   if (rec) {
-    const d = withApart(b, ruleO(b, rec), 'O');
+    const d = withApart(b, ruleO(b, rec), 'O', rec);
     return q.verb === 'REVERSION' && rec.op === 'keep' ? openIfElsewhere(b, d) : d;
   }
   if (q.verb === 'INTAKE' && q.from === 'arrive' && ev(q).rule === 'placement') {

@@ -273,11 +273,7 @@ const MEMBERS = {
   'hang.sh': `sleep 3`,
   'hang2.sh': `sleep 3`,
   'block-read-secrets.sh': `sleep 3`,
-  'guard-pr-check-literal.sh': `sleep 3`,
-  'guard-relay-writes.sh': `sleep 3`,
   'block-edit-on-main.sh': `sleep 3`,
-  'guard-memory-capture.sh': `sleep 3`,
-  'block-bare-qmd-query.sh': `sleep 3`,
   'block-agy-salus-egress.sh': `sleep 3`,
   'block-jira-compound-write.sh': `printf 'boom\\n' >&2; exit 1`,
   'block-git-stash.sh': `kill -9 "$$"`,
@@ -558,6 +554,11 @@ test('MUST_RUN_CHAIN_MEMBERS covers exactly the deny-capable security guards', (
       'block-chokepoint-env-prefix.sh',
       'block-destructive-commands.sh',
       'block-edit-live-settings.sh',
+      'block-docker-privesc.sh',
+      'block-infra-destroy.sh',
+      'block-graphify-egress.sh',
+      'block-agent-native-egress.sh',
+      'peer-taint-gate.sh',
       'block-edit-on-main.sh',
       'block-git-stash.sh',
       'block-himmel-config-writes.sh',
@@ -579,37 +580,6 @@ test('MUST_RUN_CHAIN_MEMBERS covers exactly the deny-capable security guards', (
       'guard-relay-writes.sh',
     ].sort(),
   );
-});
-
-test('a starved subagent release-operator fence still runs and denies', () => {
-  const dir = makeTmpDir('hook-bash-starve-fence-');
-  try {
-    writeFileSync(join(dir, 'hog.sh'), '#!/usr/bin/env bash\nsleep 3\n');
-    chmodSync(join(dir, 'hog.sh'), 0o755);
-    const realJq = (process.env.PATH || '').split(':').map((d) => join(d, 'jq')).find((p) => existsSync(p));
-    assert.ok(realJq, 'the row needs jq on PATH');
-    writeFileSync(join(dir, 'jq'), `#!/usr/bin/env bash\nsleep 0.9\nexec ${JSON.stringify(realJq)} "$@"\n`);
-    chmodSync(join(dir, 'jq'), 0o755);
-    const payload = JSON.stringify({
-      tool_name: 'Bash', agent_id: 'a1',
-      tool_input: { command: 'node scripts/jira/dist/index.js release operator spec-review R1 --keys K-2' },
-    });
-    const result = spawnSync(
-      process.execPath,
-      [LAUNCHER, '--chain', join(dir, 'hog.sh'), join(HERE, 'block-subagent-release-operator.sh')],
-      {
-        encoding: 'utf8',
-        input: payload,
-        env: {
-          ...process.env, PATH: `${dir}:${process.env.PATH}`, RUN_HOOK_CHAIN_BUDGET_MS: '600', RUN_HOOK_CHAIN_MEMBER_TIMEOUT_MS: '2000',
-        },
-      },
-    );
-    assert.equal(result.status, 2, result.stderr);
-    assert.match(result.stdout + result.stderr, /block-subagent-release-operator: a subagent may not run/);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
 });
 
 test('a must-run member over its budget DENIES the chain instead of being skipped', () => {
@@ -904,30 +874,27 @@ test('advisory members are bounded by the entry deadline, not just the shared ch
     }
 
     const logFile = join(dir, 'skips.jsonl');
-    const HARNESS_MS = 2200;
-    const t0 = Date.now();
+    const ENTRY_MS = 1000;
+    const MARGIN_MS = 200;
     const result = spawnSync(process.execPath, [LAUNCHER, '--chain', ...names.map((n) => join(dir, n))], {
       encoding: 'utf8',
       input: PAYLOAD,
-      timeout: HARNESS_MS,
+      timeout: 20_000,
       killSignal: 'SIGKILL',
       env: {
         ...process.env,
         RUN_HOOK_CHAIN_MEMBER_TIMEOUT_MS: '2000',
         RUN_HOOK_CHAIN_BUDGET_MS: '50',
-        RUN_HOOK_CHAIN_ENTRY_TIMEOUT_MS: '1000',
-        RUN_HOOK_CHAIN_ENTRY_SAFETY_MARGIN_MS: '200',
+        RUN_HOOK_CHAIN_ENTRY_TIMEOUT_MS: String(ENTRY_MS),
+        RUN_HOOK_CHAIN_ENTRY_SAFETY_MARGIN_MS: String(MARGIN_MS),
         RUN_HOOK_CHAIN_SKIP_LOG: logFile,
       },
     });
-    const wall = Date.now() - t0;
     assert.notEqual(
       result.signal,
       'SIGKILL',
-      `advisory members must decide (with SKIPs) before the entry timeout, not be killed by it (stderr: ${result.stderr})`,
+      `advisory members must decide (with SKIPs) by themselves (stderr: ${result.stderr})`,
     );
-    assert.ok(wall < HARNESS_MS, `chain took ${wall}ms, must stay under the ${HARNESS_MS}ms harness stand-in for the entry timeout`);
-    assert.ok(wall < 1500, `chain took ${wall}ms, must decide near the real ~800ms entry deadline, not merely avoid the ${HARNESS_MS}ms kill-switch`);
     assert.equal(result.status, 1, `the chain must land on the all-skipped result, not crash or deny (stderr: ${result.stderr})`);
     const rows = readFileSync(logFile, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
     assert.equal(rows.length, names.length, `expected one skip entry per advisory member (stderr: ${result.stderr})`);
@@ -935,6 +902,12 @@ test('advisory members are bounded by the entry deadline, not just the shared ch
       assert.equal(row.action, 'skip');
       assert.equal(row.reason, 'ETIMEDOUT');
     }
+    const granted = rows.map((row) => row.budget);
+    const least = names.length;
+    assert.ok(
+      granted.reduce((sum, ms) => sum + ms, 0) <= ENTRY_MS - MARGIN_MS + least,
+      `the members were granted ${granted.join(' + ')} ms, together more than the ${ENTRY_MS - MARGIN_MS} ms before the entry deadline`,
+    );
     assert.deepEqual(
       rows.map((row) => row.member).sort(),
       names.slice().sort(),
@@ -943,40 +916,6 @@ test('advisory members are bounded by the entry deadline, not just the shared ch
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
-});
-
-test('a starved guard-pr-check-literal.sh DENIES the chain instead of being skipped', () => {
-  withChain((dir) => {
-    const result = spawnSync(
-      process.execPath,
-      [LAUNCHER, '--chain', join(dir, 'guard-pr-check-literal.sh'), join(dir, 'allow.sh')],
-      {
-        encoding: 'utf8',
-        input: PAYLOAD,
-        env: { ...process.env, RUN_HOOK_CHAIN_MEMBER_TIMEOUT_MS: '500', RUN_HOOK_CHAIN_SKIP_LOG: join(dir, 'skips.jsonl') },
-      },
-    );
-    assert.equal(result.status, 2, result.stderr);
-    assert.match(result.stderr, /DENY guard-pr-check-literal\.sh \(budget=500ms/);
-    assert.equal(ran(dir, 'allow.sh'), false, 'a starved literal guard must deny, not skip past it');
-  });
-});
-
-test('a starved guard-relay-writes.sh DENIES the chain instead of being skipped', () => {
-  withChain((dir) => {
-    const result = spawnSync(
-      process.execPath,
-      [LAUNCHER, '--chain', join(dir, 'guard-relay-writes.sh'), join(dir, 'allow.sh')],
-      {
-        encoding: 'utf8',
-        input: PAYLOAD,
-        env: { ...process.env, RUN_HOOK_CHAIN_MEMBER_TIMEOUT_MS: '500', RUN_HOOK_CHAIN_SKIP_LOG: join(dir, 'skips.jsonl') },
-      },
-    );
-    assert.equal(result.status, 2, result.stderr);
-    assert.match(result.stderr, /DENY guard-relay-writes\.sh \(budget=500ms/);
-    assert.equal(ran(dir, 'allow.sh'), false, 'a starved relay-write guard must deny, not skip past it');
-  });
 });
 
 test('a starved block-edit-on-main.sh DENIES the chain instead of being skipped', () => {
@@ -994,77 +933,6 @@ test('a starved block-edit-on-main.sh DENIES the chain instead of being skipped'
     assert.match(result.stderr, /DENY block-edit-on-main\.sh \(budget=500ms/);
     assert.equal(ran(dir, 'allow.sh'), false, 'a starved main-checkout guard must deny, not skip past it');
   });
-});
-
-test('a starved guard-memory-capture.sh DENIES the chain instead of being skipped', () => {
-  withChain((dir) => {
-    const result = spawnSync(
-      process.execPath,
-      [LAUNCHER, '--chain', join(dir, 'guard-memory-capture.sh'), join(dir, 'allow.sh')],
-      {
-        encoding: 'utf8',
-        input: PAYLOAD,
-        env: { ...process.env, RUN_HOOK_CHAIN_MEMBER_TIMEOUT_MS: '500', RUN_HOOK_CHAIN_SKIP_LOG: join(dir, 'skips.jsonl') },
-      },
-    );
-    assert.equal(result.status, 2, result.stderr);
-    assert.match(result.stderr, /DENY guard-memory-capture\.sh \(budget=500ms/);
-    assert.equal(ran(dir, 'allow.sh'), false, 'a starved memory-capture guard must deny, not skip past it');
-  });
-});
-
-test('a starved block-bare-qmd-query.sh DENIES the chain instead of being skipped', () => {
-  withChain((dir) => {
-    const result = spawnSync(
-      process.execPath,
-      [LAUNCHER, '--chain', join(dir, 'block-bare-qmd-query.sh'), join(dir, 'allow.sh')],
-      {
-        encoding: 'utf8',
-        input: PAYLOAD,
-        env: { ...process.env, RUN_HOOK_CHAIN_MEMBER_TIMEOUT_MS: '500', RUN_HOOK_CHAIN_SKIP_LOG: join(dir, 'skips.jsonl') },
-      },
-    );
-    assert.equal(result.status, 2, result.stderr);
-    assert.match(result.stderr, /DENY block-bare-qmd-query\.sh \(budget=500ms/);
-    assert.equal(ran(dir, 'allow.sh'), false, 'a starved bare-qmd-query guard must deny, not skip past it');
-  });
-});
-
-const UNEXPANDED_GUARD = join(HERE, 'block-unexpanded-file-path.sh');
-function unexpandedHangingJqRun(extraEnv = {}) {
-  let out;
-  withChain((dir) => {
-    writeFileSync(join(dir, 'jq'), '#!/bin/sh\nexec sleep 3\n');
-    chmodSync(join(dir, 'jq'), 0o755);
-    const env = {
-      ...process.env,
-      PATH: `${dir}:${process.env.PATH}`,
-      RUN_HOOK_CHAIN_SKIP_LOG: join(dir, 'skips.jsonl'),
-      ...extraEnv,
-    };
-    if (!('UNEXPANDED_FILE_PATH_OK' in extraEnv)) delete env.UNEXPANDED_FILE_PATH_OK;
-    const result = spawnSync(process.execPath, [LAUNCHER, '--chain', UNEXPANDED_GUARD, join(dir, 'allow.sh')], {
-      encoding: 'utf8',
-      input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Write', tool_input: { file_path: '/tmp/x', content: 'x' } }),
-      env,
-    });
-    out = { result, laterRan: ran(dir, 'allow.sh') };
-  });
-  return out;
-}
-
-test('a block-unexpanded-file-path.sh whose jq hangs DENIES the chain instead of being skipped', () => {
-  const run = unexpandedHangingJqRun({ RUN_HOOK_CHAIN_MEMBER_TIMEOUT_MS: '500' });
-  assert.equal(run.result.status, 2, run.result.stderr);
-  assert.match(run.result.stderr, /DENY block-unexpanded-file-path\.sh \(budget=500ms/);
-  assert.equal(run.laterRan, false, 'a hung long-path guard must deny, not skip past it');
-});
-
-test('UNEXPANDED_FILE_PATH_OK=1 in the launcher env reaches the long-path guard as a chain member', () => {
-  const run = unexpandedHangingJqRun({ UNEXPANDED_FILE_PATH_OK: '1' });
-  assert.equal(run.result.status, 0, run.result.stderr);
-  assert.doesNotMatch(run.result.stderr, /block-unexpanded-file-path/);
-  assert.equal(run.laterRan, true, 'the switched-off guard lets the chain reach the next member');
 });
 
 test('a must-run member that crashes DENIES the chain instead of falling open', () => {
@@ -1545,6 +1413,180 @@ test('verifyProjectHookIntegrity denies a pinned script whose on-disk content dr
 });
 
 const hookIntegrity = require('./hook-integrity.js');
+
+const STARTER = 'scripts/hooks/starter.sh';
+const OWN_FOLDER = 'here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"\n';
+
+function withStarted(files, unpinned, fn) {
+  const dir = makeTmpDir('hook-started-');
+  const pins = makeTmpDir('hook-started-pins-');
+  const at = (rel) => join(dir, ...rel.split('/'));
+  const write = (rel, text) => {
+    mkdirSync(dirname(at(rel)), { recursive: true });
+    writeFileSync(at(rel), text);
+  };
+  try {
+    const pinMap = {};
+    for (const [rel, text] of Object.entries(files)) {
+      write(rel, text);
+      if (!unpinned.includes(rel)) pinMap[rel] = gitBlobSha1(Buffer.from(text));
+    }
+    writeFileSync(join(pins, 'started.json'), JSON.stringify({ session_id: 'started', pins: pinMap }));
+    withEnv(
+      { CLAUDE_PROJECT_DIR: dir, HIMMEL_HOOK_INTEGRITY_DIR: pins, HIMMEL_HOOK_INTEGRITY_BYPASS_OK: undefined },
+      () => fn({ dir, at, write, verify: () => verifyProjectHookIntegrity(at(STARTER), 'started') }),
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(pins, { recursive: true, force: true });
+  }
+}
+
+const STARTED_TREES = {
+  'bash, beside the check': {
+    [STARTER]: 'bash "$(dirname "$0")/tool.sh"\n',
+    'scripts/hooks/tool.sh': 'exit 0\n',
+  },
+  'bash, in another pinned folder': {
+    [STARTER]: 'bash "${BASH_SOURCE[0]%/*}/../lib/tool.sh" check || exit 2\n',
+    'scripts/lib/tool.sh': 'exit 0\n',
+  },
+  'node, behind the folder of the check': {
+    [STARTER]: `${OWN_FOLDER}printf x | node "$here/tool.js" --out y\n`,
+    'scripts/hooks/tool.js': 'process.exit(0);\n',
+  },
+  'python, behind a folder set from that folder': {
+    [STARTER]: `${OWN_FOLDER}kit="$here/../handover/kit"\npython3 -I "$kit/tool.py"\n`,
+    'scripts/handover/kit/tool.py': 'pass\n',
+  },
+  'a path held in a variable': {
+    [STARTER]: 'here=${BASH_SOURCE[0]%/*}\ntool="$here/tool.mjs"\nnode "$tool"\n',
+    'scripts/hooks/tool.mjs': 'process.exit(0);\n',
+  },
+  'a helper of a helper': {
+    [STARTER]: 'bash "$(dirname "$0")/first.sh"\n',
+    'scripts/hooks/first.sh': 'exec node "$(dirname "$0")/../lib/second.js"\n',
+    'scripts/lib/second.js': 'process.exit(0);\n',
+  },
+  'a lib that a helper sources': {
+    [STARTER]: 'bash "$(dirname "$0")/first.sh"\n',
+    'scripts/hooks/first.sh': '. "$(dirname "$0")/../lib/part.sh"\n',
+    'scripts/lib/part.sh': 'part=1\n',
+  },
+  'a helper that a sourced lib starts': {
+    [STARTER]: '. "$(dirname "$0")/../lib/part.sh"\n',
+    'scripts/lib/part.sh': 'node "${BASH_SOURCE[0]%/*}/tool.cjs"\n',
+    'scripts/lib/tool.cjs': 'process.exit(0);\n',
+  },
+};
+
+for (const [name, files] of Object.entries(STARTED_TREES)) {
+  test(`started helper: ${name} — unchanged passes, changed or gone is refused by name`, () => {
+    withStarted(files, [], ({ at, write, verify }) => {
+      const helper = Object.keys(files).at(-1);
+      assert.equal(verify().ok, true, 'the unchanged tree');
+      write(helper, `${files[helper]}\n`);
+      const changed = verify();
+      assert.equal(changed.ok, false, 'a changed helper');
+      assert.equal(changed.relPath, helper);
+      write(helper, files[helper]);
+      assert.equal(verify().ok, true, 'the helper as it was');
+      rmSync(at(helper));
+      const gone = verify();
+      assert.equal(gone.ok, false, 'a pinned helper that is gone');
+      assert.equal(gone.relPath, helper);
+    });
+  });
+}
+
+test('started helper: the runner names the changed helper and never runs the check', () => {
+  const files = { ...STARTED_TREES['node, behind the folder of the check'] };
+  files[STARTER] += ': > "${BASH_SOURCE[0]%/*}/ran"\n';
+  withStarted(files, [], ({ dir, at, write }) => {
+    const run = () => spawnSync(process.execPath, [LAUNCHER, at(STARTER)], {
+      cwd: dir,
+      encoding: 'utf8',
+      input: JSON.stringify({ session_id: 'started', hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'echo hi' } }),
+    });
+    write('scripts/hooks/tool.js', 'process.exit(1);\n');
+    const refused = run();
+    assert.equal(refused.status, 2, refused.stderr);
+    assert.match(refused.stderr, /DENY starter\.sh .*scripts\/hooks\/tool\.js/);
+    assert.equal(existsSync(at('scripts/hooks/ran')), false);
+    write('scripts/hooks/tool.js', files['scripts/hooks/tool.js']);
+    const passed = run();
+    assert.equal(passed.status, 0, passed.stderr);
+    assert.equal(existsSync(at('scripts/hooks/ran')), true);
+  });
+});
+
+test('started helper: one without a pin is judged as before', () => {
+  const files = {
+    [STARTER]: `${OWN_FOLDER}bash "$here/../tools/outside.sh"\nnode "$here/late.js"\nbash "$here/absent.sh"\nbash "$here/$1.sh"\nbash "$elsewhere/tool.sh"\n`,
+    'scripts/tools/outside.sh': 'exit 0\n',
+    'scripts/hooks/late.js': 'process.exit(0);\n',
+    'scripts/hooks/tool.sh': 'exit 0\n',
+  };
+  withStarted(files, ['scripts/tools/outside.sh', 'scripts/hooks/late.js'], ({ write, verify }) => {
+    assert.equal(verify().ok, true);
+    for (const rel of ['scripts/tools/outside.sh', 'scripts/hooks/late.js', 'scripts/hooks/tool.sh']) write(rel, 'changed\n');
+    assert.equal(verify().ok, true);
+  });
+});
+
+test('started helper: a shell file added to a pinned folder needs a pin, like a sourced one', () => {
+  withStarted({ [STARTER]: 'bash "$(dirname "$0")/../lib/added.sh"\n' }, [], ({ write, verify }) => {
+    assert.equal(verify().ok, true);
+    write('scripts/lib/added.sh', 'exit 0\n');
+    const added = verify();
+    assert.equal(added.ok, false);
+    assert.equal(added.relPath, 'scripts/lib/added.sh');
+  });
+});
+
+test('started helper: its own source statements are followed where they can be, and never refused as unresolved', () => {
+  withStarted({
+    [STARTER]: 'bash "$(dirname "$0")/tool.sh"\n',
+    'scripts/hooks/tool.sh': '. $picked_at_run_time\n. "$(dirname "$0")/../other/part.sh"\n',
+    'scripts/other/part.sh': 'part=1\n',
+  }, ['scripts/other/part.sh'], ({ verify }) => {
+    assert.deepEqual([verify().ok, verify().reason], [true, undefined]);
+  });
+});
+
+test('started helper: two that start each other end the walk', () => {
+  withStarted({
+    [STARTER]: 'bash "$(dirname "$0")/one.sh"\n',
+    'scripts/hooks/one.sh': 'bash "$(dirname "$0")/two.sh"\n',
+    'scripts/hooks/two.sh': 'bash "$(dirname "$0")/one.sh"\nbash "$(dirname "$0")/starter.sh"\n',
+  }, [], ({ verify }) => assert.equal(verify().ok, true));
+});
+
+test('started helper: a verification reads the check, its libs and its helpers once each', () => {
+  const fs = require('node:fs');
+  const files = {
+    [STARTER]: '. "$(dirname "$0")/../lib/part.sh"\nbash "$(dirname "$0")/tool.sh"\nnode "$(dirname "$0")/tool.js"\n',
+    'scripts/lib/part.sh': 'bash "${BASH_SOURCE[0]%/*}/../hooks/tool.sh"\n',
+    'scripts/hooks/tool.sh': 'node "$(dirname "$0")/tool.js"\n',
+    'scripts/hooks/tool.js': 'process.exit(0);\n',
+  };
+  withStarted(files, [], ({ at, verify }) => {
+    const reads = new Map(Object.keys(files).map((rel) => [fs.realpathSync(at(rel)), 0]));
+    const read = fs.readFileSync;
+    fs.readFileSync = function counted(file, ...rest) {
+      const real = typeof file === 'string' && existsSync(file) ? fs.realpathSync(file) : file;
+      if (reads.has(real)) reads.set(real, reads.get(real) + 1);
+      return read.call(this, file, ...rest);
+    };
+    try {
+      assert.equal(verify().ok, true);
+    } finally {
+      fs.readFileSync = read;
+    }
+    assert.deepEqual([...reads.values()], [1, 1, 1, 1]);
+  });
+});
+
 const WD_REL = 'scripts/hooks/auto-arm-on-cap.sh';
 
 function watchdogFixture({ extraUnpinnedLib = false } = {}) {
@@ -2069,7 +2111,7 @@ test('report pass: R5 — a refused call names the report calls after the base d
       assertRefusedWithReportLine(fx, res, call.tool_name);
       assert.ok(res.stderr.indexOf('DENY ') < res.stderr.indexOf(D5_LEAD), res.stderr);
       assert.ok(res.stderr.includes(`bash ${appendScript(fx)} '${fx.doc}' 'BLOCKED — `), res.stderr);
-      assert.ok(res.stderr.includes('bypass queue'), res.stderr);
+      assert.ok(res.stderr.includes('ask your chief to start you again'), res.stderr);
     }
   });
 });
@@ -3104,9 +3146,9 @@ const ADVISORY_CHAIN_MEMBERS = new Map([
 ]);
 
 for (const name of [
-  'block-docker-privesc.sh', 'block-infra-destroy.sh', 'block-merged-pr-commit.sh', 'block-unresolved-cr-merge.sh', 'block-worker-write-fence.sh',
-  'block-graphify-egress.sh', 'block-rogue-codex-exec.sh', 'block-lesson-enforcement-writes.sh', 'guard-chief-foreground.sh', 'guard-chief-kill.sh',
-  'block-agent-native-egress.sh', 'guard-judge-writes.sh', 'guard-rm-writes.sh', 'block-busy-loop.sh', 'block-vault-sweep.sh', 'peer-taint-gate.sh',
+  'block-merged-pr-commit.sh', 'block-unresolved-cr-merge.sh', 'block-worker-write-fence.sh',
+  'block-rogue-codex-exec.sh', 'block-lesson-enforcement-writes.sh', 'guard-chief-foreground.sh', 'guard-chief-kill.sh',
+  'guard-judge-writes.sh', 'guard-rm-writes.sh', 'block-busy-loop.sh', 'block-vault-sweep.sh',
 ]) ADVISORY_CHAIN_MEMBERS.set(name, 'member of an --each chain: it has its own full window, and a timeout is skipped as the timeout of its own entry was');
 
 test('check-write-hold.sh is advisory: a must-run overrun fails the chain closed, against I5, and QL_TIMEOUT is 15 s', () => {
@@ -3343,12 +3385,14 @@ test('R5: the Antigravity lane stays at its default under its 60 s host timeout'
   assert.match(chainCeilingProblems({ adapter }).join('\n'), /adapter names --entry-timeout-s/);
 });
 
+const PROGRAM_SESSION = '00000000-0000-4000-8000-000000000001';
+
 const CALL_PAYLOAD = (extra = {}) =>
   JSON.stringify({
     hook_event_name: 'PreToolUse',
     tool_name: 'Read',
     tool_use_id: 'toolu_01IDENTITYA',
-    session_id: 'sess-identity',
+    session_id: PROGRAM_SESSION,
     tool_input: { file_path: '/tmp/example.txt' },
     ...extra,
   });
@@ -3450,7 +3494,7 @@ test('the run log holds one row per invocation and shares the invocation id with
     assert.equal(row.invocation, skipRows[0].invocation);
     assert.equal(row.callId, 'toolu_01IDENTITYA');
     assert.equal(row.tool, 'Read');
-    assert.equal(row.session, 'sess-identity');
+    assert.equal(row.session, PROGRAM_SESSION);
     assert.equal(row.event, 'PreToolUse');
     assert.equal(row.origin, 'test');
     assert.equal(row.exit, 0);
@@ -3697,6 +3741,74 @@ test('run rows never land in the project log from a test-shaped call', () => {
   });
 });
 
+const withoutLogOverrides = (project) => {
+  const env = { ...process.env, CLAUDE_PROJECT_DIR: project };
+  delete env.RUN_HOOK_CHAIN_SKIP_LOG;
+  delete env.RUN_HOOK_CHAIN_RUN_LOG;
+  return env;
+};
+
+test('a made-up session id is a test run even without the test variables', () => {
+  withChain((dir) => {
+    const project = makeTmpDir('hook-bash-origin-project-');
+    try {
+      const calls = [{ session_id: 'h9-grok-1' }, { session_id: 'ev-1' }, { tool_use_id: 'c1' },
+        {}, { session_id: `agent-${PROGRAM_SESSION}` }, { session_id: '20261231_010203_ab12cd' }];
+      for (const call of calls) {
+        spawnSync(process.execPath, [LAUNCHER, '--chain', join(dir, 'allow.sh')],
+          { encoding: 'utf8', input: CALL_PAYLOAD(call), env: withoutLogOverrides(project) });
+      }
+      const rows = jsonlRows(join(project, '.claude', 'logs', 'hook-runs.jsonl'));
+      assert.deepEqual(rows.map((r) => r.origin), ['test', 'test', 'test', 'production', 'production', 'production']);
+    } finally {
+      rmSync(project, { recursive: true, force: true });
+    }
+  });
+});
+
+test('a run in a linked worktree logs into the primary checkout, so removing the worktree keeps the record', () => {
+  withChain((dir) => {
+    const root = makeTmpDir('hook-bash-worktree-log-');
+    try {
+      const primary = join(root, 'primary');
+      const linked = join(root, 'linked');
+      mkdirSync(join(primary, '.git', 'worktrees', 'linked'), { recursive: true });
+      mkdirSync(linked);
+      writeFileSync(join(linked, '.git'), `gitdir: ${join(primary, '.git', 'worktrees', 'linked')}\n`);
+      const run = () => spawnSync(process.execPath, [LAUNCHER, '--chain', join(dir, 'allow.sh')],
+        { encoding: 'utf8', input: CALL_PAYLOAD(), env: withoutLogOverrides(linked) });
+      run();
+      assert.equal(jsonlRows(join(linked, '.claude', 'logs', 'hook-runs.jsonl')).length, 1,
+        'another repository keeps its rows in the worktree, where its readers look');
+      mkdirSync(join(primary, 'scripts', 'hooks'), { recursive: true });
+      writeFileSync(join(primary, 'scripts', 'hooks', 'run-hook-with-bash.js'), '');
+      run();
+      rmSync(linked, { recursive: true, force: true });
+      assert.equal(jsonlRows(join(primary, '.claude', 'logs', 'hook-runs.jsonl')).length, 1);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
+test('a skip with neither a session nor a call id leaves the project skip log alone', () => {
+  withChain((dir) => {
+    const project = makeTmpDir('hook-bash-skip-log-project-');
+    try {
+      const skipLog = join(project, '.claude', 'logs', 'hook-chain-skips.jsonl');
+      const run = (input) => spawnSync(process.execPath, [LAUNCHER, '--chain', join(dir, 'hang.sh')],
+        { encoding: 'utf8', input, env: { ...withoutLogOverrides(project), RUN_HOOK_CHAIN_MEMBER_TIMEOUT_MS: '500' } });
+      run(PAYLOAD);
+      run(CALL_PAYLOAD({ session_id: 'ev-1' }));
+      assert.equal(existsSync(skipLog), false, 'a fixture payload writes no skip row');
+      run(CALL_PAYLOAD());
+      assert.equal(jsonlRows(skipLog).length, 1, 'a real call still writes its skip row');
+    } finally {
+      rmSync(project, { recursive: true, force: true });
+    }
+  });
+});
+
 const READINESS_GUARD = 'guard-readiness-tools.sh';
 const READINESS_DENY =
   '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"readiness tool-deny: not-allowed (fixture)"}}';
@@ -3749,6 +3861,52 @@ function readinessLoneRun(body, env = {}, { name = READINESS_GUARD, args = READI
     rmSync(dir, { recursive: true, force: true });
   }
 }
+
+const LONE_KEPT = ['block-agent-native-egress.sh', 'peer-taint-gate.sh'];
+const PEER_ALLOW = '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow"}}';
+const loneKept = (name, body, env = {}) => readinessLoneRun(body, env, { name, args: [] });
+
+test('a kept check in its own entry, ended early, with another code or without an answer, is refused by name', () => {
+  for (const name of LONE_KEPT) {
+    for (const [how, body, env] of [
+      ['ended early', 'kill -9 $$', {}],
+      ['another code', 'exit 7', {}],
+      ['stray output', 'echo stray', {}],
+      ['no answer', 'sleep 30 & wait', { RUN_HOOK_LONE_GUARD_TIMEOUT_MS: '700' }],
+    ]) {
+      const run = loneKept(name, `cat >/dev/null; ${body}`, env);
+      assert.equal(run.status, 2, `${name}, ${how}: ${run.stderr}`);
+      assert.match(run.stderr, new RegExp(`DENY ${name.replace('.', '\\.')} \\(`), how);
+      assert.match(run.stderr, /Try the same command again/, how);
+    }
+  }
+});
+
+test('a kept check in its own entry that answers normally is passed on as before', () => {
+  for (const name of LONE_KEPT) {
+    const quiet = loneKept(name, 'cat >/dev/null; echo note >&2');
+    assert.deepEqual([quiet.status, quiet.stdout, quiet.stderr], [0, '', 'note\n'], name);
+    const refused = loneKept(name, 'cat >/dev/null; echo no >&2; exit 2');
+    assert.deepEqual([refused.status, refused.stderr], [2, 'no\n'], name);
+  }
+  const allow = loneKept('peer-taint-gate.sh', `cat >/dev/null; printf '%s\\n' '${PEER_ALLOW}'`);
+  assert.deepEqual([allow.status, allow.stdout], [0, `${PEER_ALLOW}\n`], allow.stderr);
+  assert.equal(loneKept('block-agent-native-egress.sh', `cat >/dev/null; printf '%s\\n' '${PEER_ALLOW}'`).status, 2);
+  for (const other of ['{}', PEER_ALLOW.replace('"allow"', '"ask"')]) {
+    assert.equal(loneKept('peer-taint-gate.sh', `cat >/dev/null; printf '%s\\n' '${other}'`).status, 2, other);
+  }
+});
+
+test('the deadline of a kept check in its own entry sits under the host timeout of that entry', () => {
+  const { LONE_KEPT_TIMEOUT_MS } = require('./run-hook-with-bash.js');
+  const file = join(HERE, '..', '..', 'marketplace', 'plugins', 'himmel-ops', 'hooks', 'hooks.json');
+  const hooks = JSON.parse(readFileSync(file, 'utf8')).hooks.PreToolUse.flatMap((group) => group.hooks);
+  assert.deepEqual([...LONE_KEPT_TIMEOUT_MS.keys()], LONE_KEPT);
+  for (const [name, ms] of LONE_KEPT_TIMEOUT_MS) {
+    const entry = hooks.find((hook) => hook.command.includes(`/${name}"`) && !hook.command.includes(' --each '));
+    assert.ok(entry && ms < entry.timeout * 1000, `${name}: ${ms}`);
+  }
+});
 
 test('readiness residuals: the guard basename is registered with the must-run members', () => {
   assert.equal(MUST_RUN_CHAIN_MEMBERS.has(READINESS_GUARD), true);

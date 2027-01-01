@@ -3,10 +3,10 @@
   "bundles": [
     {
       "id": "search",
-      "title": "Search & graph",
+      "title": "Search",
       "rows": [
-        "qmd-*", "graph*",
-        "doctor:C33-graph-stale", "doctor:C33-graph-size", "doctor:C33-alert-delivery", "doctor:C70-graph-semantic", "doctor:C70-graph-data","doctor:C88-graph-api-optin", "doctor:C92-*", "doctor:C93-graph-role", "doctor:C94-graph-config", "doctor:C38-uv-graphify", "doctor:C52-graphify-ollama", "doctor:C40-qmd-vec", "doctor:C44-skill-index",
+        "qmd-*",
+        "doctor:C33-alert-delivery", "doctor:C38-uv", "doctor:C40-qmd-vec", "doctor:C44-skill-index",
         "doctor:C45-*", "doctor:C49-qmd-embed-model", "doctor:C50-qmd-fork-stamp", "doctor:C56-qmd-orphans", "doctor:C69-qmd-cli-key", "doctor:C83-qmd-embed-backlog", "doctor:C89-qmd-rerank"
       ]
     },
@@ -55,7 +55,7 @@
         "doctor:C27-guard-signals",
         "probe-disagree:C28-guardrail-consent", "doctor:C32-main-ref-guard", "doctor:C34-cost-guards",
         "doctor:C41-mcp-argv-key", "doctor:C43-rtk-hook", "doctor:C57-dotenv-allowlists", "doctor:C58-mcp-sdk-v1", "doctor:C82-mcp-sources", "doctor:C102-lane-grants",
-        "doctor:C65-git-hooks", "doctor:C65-branch-protection", "doctor:C65-gate-deps", "doctor:C65-pack-version",
+        "doctor:C65-git-hooks", "doctor:C65-branch-protection", "doctor:C65-pack-version",
         "doctor:C74-himmel-conf", "doctor:C74-env-keys", "doctor:C74-policy", "doctor:C74-config-keys", "doctor:C74-config-missing", "doctor:C74-config-drift", "doctor:C74-config-watch",
         "doctor:C75-keyring", "doctor:C75-secrets", "doctor:C75-config-keys", "doctor:C95-barrier-off", "doctor:C96-jira-test-project", "doctor:C97-codex-mcp-literal-key", "doctor:C101-guard-refusals", "doctor:C122-user-scope"
       ]
@@ -63,7 +63,7 @@
     {
       "id": "bypass",
       "title": "Bypass flags",
-      "rows": ["flag:*", "doctor:C103-bypass-launcher"]
+      "rows": ["flag:*"]
     },
     {
       "id": "lanes",
@@ -89,7 +89,7 @@
         "plugin:anydesign@himmel", "plugin:popular-web-designs@himmel", "plugin:design-md@himmel", "plugin:hermes-artifact-design@himmel", "plugin:anthropic-design-skills@himmel", "plugin:hallmark@himmel", "plugin:unslop-ui@himmel",
         "plugin:shadcn-mcp@himmel", "plugin:higgsfield-skills@himmel", "plugin:higgsfield-prompting@himmel", "plugin:emilkowalski-skills@himmel", "plugin:himmel-bus@himmel",
         "plugin:humanizer@himmel", "plugin:domain-modeling@himmel", "plugin:himmel-guard@himmel",
-        "doctor:C6-mcp", "doctor:C15-plugins", "doctor:C15-plugins-ondemand",
+        "doctor:C6-mcp", "doctor:C15-plugins", "doctor:C15-plugins-ondemand", "doctor:C15-plugins-own",
         "doctor:C17-dep-readiness", "doctor:C37-vendored-skill-dupes",
         "doctor:C46-plugin-enabled-missing", "doctor:C72-design-mcp-auth",
         "doctor:C76-duplicate-plugin-installs", "doctor:C79-plugin-cache-drift",

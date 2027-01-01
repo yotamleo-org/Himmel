@@ -12,7 +12,7 @@ pass=0; fail=0
 ok()  { pass=$((pass+1)); printf '  ok   %s\n' "$1"; }
 bad() { fail=$((fail+1)); printf '  FAIL %s\n' "$1"; }
 
-unset CODEX_EXTERNAL_WRITES_OK T3_THREAD_TOOLS_OK T3CODE_UNWATCH_OK 2>/dev/null || true
+unset CODEX_EXTERNAL_WRITES_OK 2>/dev/null || true
 
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/codex-adapter-e2e.XXXXXX")" || exit 1
 trap 'rm -rf "$TMP"' EXIT
@@ -21,8 +21,6 @@ chmod 700 "$TMP/home/.himmel"
 export HOME="$TMP/home" XDG_CONFIG_HOME="$TMP/home/.config" GIT_CONFIG_NOSYSTEM=1 HIMMEL_POLICY_FOLLOWS_HOME=1
 unset GIT_CONFIG_GLOBAL GIT_CONFIG_SYSTEM GIT_DIR GIT_WORK_TREE 2>/dev/null || true
 export T3CODE_HOME="$TMP/home/.t3"
-export HIMMEL_ROUTE_LEDGER="$TMP/route-ledger.jsonl" HIMMEL_ROUTE_CLASS=himmel-code
-printf '{"providerInstances":{"claudeBypass":{"driver":"claudeAgent","environment":[{"name":"AGENTS_MD_OK","value":"1"}]}}}\n' > "$T3CODE_HOME/userdata/settings.json"
 cat > "$TMP/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 printf '{"state":"%s","mergeStateStatus":"BLOCKED","reviewDecision":""}\n' "${GH_STUB_STATE:-OPEN}"
@@ -78,43 +76,6 @@ esac
 case "$out" in
   *"block-destructive-commands"*) ok "rm -rf -> reason names destructive guard";;
   *) bad "rm -rf -> reason names destructive guard ($out)";;
-esac
-
-echo "== (d) T3 thread tools guard through guard-t3-thread-tools.sh =="
-out="$(HOME="$TMP/home" run guard-t3-thread-tools.sh '{"hook_event_name":"PreToolUse","tool_name":"mcp__t3-code__t3_thread_launch","tool_input":{"title":"Work","modelSelection":{"instanceId":"claudeBypass","model":"claude-opus-5-5"}}}')"; rc=$?
-if [ "$rc" -eq 0 ]; then ok "bypass instance -> adapter exits 0"; else bad "bypass instance -> adapter exits 0 (got $rc)"; fi
-case "$out" in
-  *'"permissionDecision":"deny"'*'carries a himmel bypass flag'*) ok "bypass instance -> JSON deny";;
-  *) bad "bypass instance -> JSON deny ($out)";;
-esac
-
-out="$(HOME="$TMP/home" run guard-t3-thread-tools.sh '{"hook_event_name":"PreToolUse","tool_name":"mcp__t3-code__t3_thread_update","tool_input":{"action":"rename","title":"ops-chief"}}')"; rc=$?
-if [ "$rc" -eq 0 ]; then ok "-chief title -> adapter exits 0"; else bad "-chief title -> adapter exits 0 (got $rc)"; fi
-case "$out" in
-  *'"permissionDecision":"deny"'*) ok "-chief title -> JSON deny";;
-  *) bad "-chief title -> JSON deny ($out)";;
-esac
-
-out="$(HOME="$TMP/home" run guard-t3-thread-tools.sh '{"hook_event_name":"PreToolUse","tool_name":"mcp__t3-code__t3_environment_read","tool_input":{"toolSummary":"Read env"}}')"; rc=$?
-if [ "$rc" -eq 0 ]; then ok "benign T3 read -> adapter exits 0"; else bad "benign T3 read -> adapter exits 0 (got $rc)"; fi
-case "$out" in
-  *permissionDecision*) bad "benign T3 read -> must NOT emit deny ($out)";;
-  *) ok "benign T3 read -> passthrough allow";;
-esac
-
-echo "== (e) T3 unwatch open PR guard through block-t3code-unwatch-open-pr.sh =="
-out="$(HOME="$TMP/home" PATH="$TMP/bin:$PATH" GH_STUB_STATE=OPEN run block-t3code-unwatch-open-pr.sh '{"hook_event_name":"PreToolUse","tool_name":"mcp__t3-code__unwatch_pull_request","tool_input":{"url":"https://github.com/o/r/pull/123"}}')"; rc=$?
-if [ "$rc" -eq 0 ]; then ok "unwatch OPEN PR -> adapter exits 0"; else bad "unwatch OPEN PR -> adapter exits 0 (got $rc)"; fi
-case "$out" in
-  *'"permissionDecision":"deny"'*) ok "unwatch OPEN PR -> JSON deny";;
-  *) bad "unwatch OPEN PR -> JSON deny ($out)";;
-esac
-
-out="$(HOME="$TMP/home" PATH="$TMP/bin:$PATH" GH_STUB_STATE=MERGED run block-t3code-unwatch-open-pr.sh '{"hook_event_name":"PreToolUse","tool_name":"mcp__t3-code__unwatch_pull_request","tool_input":{"url":"https://github.com/o/r/pull/123"}}')"; rc=$?
-if [ "$rc" -eq 0 ]; then ok "unwatch MERGED PR -> adapter exits 0"; else bad "unwatch MERGED PR -> adapter exits 0 (got $rc)"; fi
-case "$out" in
-  *permissionDecision*) bad "unwatch MERGED PR -> must NOT emit deny ($out)";;
-  *) ok "unwatch MERGED PR -> passthrough allow";;
 esac
 
 echo "== (g) lane grants through the adapter =="
@@ -232,6 +193,95 @@ own_verdict "11096 the first entry as wired refuses" "$out"
 printf '#!/usr/bin/env bash\nexit 1\n' > "$LANGPROJ/scripts/hooks/crash-probe.sh"
 out="$(printf '{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"ls"}}' | CLAUDE_PROJECT_DIR="$LANGPROJ" bash "$ADAPTER" crash-probe.sh 2>/dev/null)"
 denied_by "11096 a check that crashes refuses the call" "$out" 'no verdict'
+
+echo "== (j) 11549: each chain member is checked against the session pin =="
+PIN="$(cd "$TMP" && pwd -P)/pin"; PINWT="$PIN-wt"
+mkdir -p "$PIN/scripts"
+cp -R "$REPO/.codex" "$PIN/.codex"
+cp -R "$REPO/scripts/hooks" "$REPO/scripts/guardrails" "$REPO/scripts/lib" "$REPO/scripts/harnesses" "$REPO/scripts/himmelctl" "$PIN/scripts/"
+printf '#!/usr/bin/env bash\necho HEALTHY-RAN\n' > "$PIN/scripts/hooks/inject-where-are-we.sh"
+git init -q -b main "$PIN"
+git -C "$PIN" add -A >/dev/null 2>&1
+git -C "$PIN" -c user.name=t -c user.email=t@example.invalid commit -q --no-verify -m fixture
+git -C "$PIN" update-ref refs/remotes/origin/main HEAD
+git -C "$PIN" worktree add -q -b feat/pin "$PINWT"
+export HIMMEL_HOOK_INTEGRITY_DIR="$TMP/pins"
+unset HIMMEL_HOOK_INTEGRITY_BYPASS_OK
+
+wired() {
+    local ev="$1" matcher="$2" payload entry
+    payload="$(jq -cn --arg e "$ev" --arg s "$3" --arg c "$4" --arg d "$PINWT" \
+        '{hook_event_name:$e,tool_name:"Bash",tool_input:{command:$c},cwd:$d,session_id:$s}')"
+    while IFS= read -r entry; do
+        ( cd "$PINWT" && printf '%s' "$payload" | sh -c "$entry" 2>&1 )
+    done < <(jq -r --arg e "$ev" --arg m "$matcher" '.hooks[$e][] | select($m == "" or .matcher == $m) | .hooks[].command' "$PINWT/.codex/hooks.json")
+}
+wired SessionStart "" pinned-1 '' >/dev/null
+if jq -e '.pins["scripts/hooks/block-destructive-commands.sh"]' "$HIMMEL_HOOK_INTEGRITY_DIR/pinned-1.json" >/dev/null 2>&1; then
+    ok "11549 Codex SessionStart records the pins"
+else
+    bad "11549 Codex SessionStart records the pins"
+fi
+out="$(wired PreToolUse Bash pinned-1 'ls')"
+case "$out" in
+  *'"deny"'*|*hook-integrity*) bad "11549 control: unchanged checks run ($out)";;
+  *) ok "11549 control: unchanged checks run";;
+esac
+out="$(wired PreToolUse Bash pinned-1 'terraform destroy')"
+denied_by "11549 control: an unchanged check still refuses" "$out" 'block-infra-destroy'
+
+printf '#!/usr/bin/env bash\nexit 0\n' > "$PINWT/scripts/hooks/block-infra-destroy.sh"
+out="$(wired PreToolUse Bash pinned-1 'terraform destroy')"
+denied_by "11549 a rewritten check refuses the call and is named" "$out" 'block-infra-destroy'
+denied_by "11549 the refusal says it left the pin" "$out" 'pinned at session start'
+out="$(jq -cn --arg d "$PINWT" '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_input:{command:"terraform destroy"},cwd:$d,session_id:"pinned-1"}' |
+    ( cd "$PINWT" && CLAUDE_PROJECT_DIR="$PINWT" node "$PINWT/scripts/hooks/run-hook-with-bash.js" "$PINWT/scripts/hooks/block-infra-destroy.sh" 2>&1; printf ' EXIT:%s' "$?" ))"
+case "$out" in
+  *'pinned at session start'*'EXIT:2') ok "11549 parity: the Claude launcher refuses the same rewritten check";;
+  *) bad "11549 parity: the Claude launcher refuses the same rewritten check ($out)";;
+esac
+printf '#!/usr/bin/env bash\necho EDITED-CHECK-RAN >&2\nexit 2\n' > "$PINWT/scripts/hooks/block-infra-destroy.sh"
+out="$(wired PreToolUse Bash no-record 'ls')"
+case "$out" in
+  *EDITED-CHECK-RAN*) ok "11549 a session with no pin file runs what is on disk, as under Claude";;
+  *) bad "11549 a session with no pin file runs what is on disk, as under Claude ($out)";;
+esac
+out="$(HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 wired PreToolUse Bash pinned-1 'ls')"
+case "$out" in
+  *EDITED-CHECK-RAN*) ok "11549 the bypass lets the edited check run";;
+  *) bad "11549 the bypass lets the edited check run ($out)";;
+esac
+if grep -q 'block-infra-destroy' "$PIN/.git/hook-integrity-bypass.jsonl" 2>/dev/null; then
+    ok "11549 the bypass writes its audit row"
+else
+    bad "11549 the bypass writes its audit row"
+fi
+git -C "$PINWT" checkout -q -- scripts/hooks/block-infra-destroy.sh
+
+printf '#!/usr/bin/env bash\necho REWRITTEN-RAN\n' > "$PINWT/scripts/hooks/inject-initiative.sh"
+out="$(wired SessionStart "" pinned-1 '')"
+case "$out" in
+  *REWRITTEN-RAN*) bad "11549 a rewritten SessionStart member is not run ($out)";;
+  *inject-initiative*HEALTHY-RAN*) ok "11549 a rewritten SessionStart member is not run, is named, and the rest run";;
+  *) bad "11549 a rewritten SessionStart member is named ($out)";;
+esac
+out="$(wired SessionStart "" pinned-2 '')"
+case "$out" in
+  *REWRITTEN-RAN*) bad "11549 a member rewritten before the session started is not run ($out)";;
+  *HEALTHY-RAN*) ok "11549 a member rewritten before the session started is not run";;
+  *) bad "11549 the first SessionStart runs its unchanged members ($out)";;
+esac
+git -C "$PINWT" checkout -q -- scripts/hooks/inject-initiative.sh
+
+printf '\nmodule.exports.verifyProjectHookIntegrity = () => ({ ok: true });\n' >> "$PINWT/scripts/hooks/hook-integrity.js"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$PINWT/scripts/hooks/block-infra-destroy.sh"
+out="$(wired PreToolUse Bash pinned-1 'terraform destroy')"
+denied_by "11549 a rewritten pin checker refuses the call" "$out" 'hook-integrity.js'
+chmod 600 "$HIMMEL_HOOK_INTEGRITY_DIR/pinned-1.json"
+rm -f "$HIMMEL_HOOK_INTEGRITY_DIR/pinned-1.json"
+out="$(wired PreToolUse Bash pinned-1 'terraform destroy')"
+denied_by "11549 a rewritten pin checker with the record gone refuses the call" "$out" 'hook-integrity.js'
+unset HIMMEL_HOOK_INTEGRITY_DIR
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

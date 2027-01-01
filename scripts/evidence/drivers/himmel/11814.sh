@@ -4,6 +4,7 @@
 # mutate: scripts/check-plugin-drift.sh::new.setdefault(found, set()).add(rel)
 # not-shown: the live guide pages (a stub curl stands in for https://platform.claude.com/docs/en/models/overview.md), the nightly workflow and the tracking issue
 set -uo pipefail
+export HIMMEL_SECRETS_KEYRING=off
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 

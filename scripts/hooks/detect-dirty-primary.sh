@@ -44,6 +44,7 @@
 # advisory convention in this repo: the tool already ran, so exit 2 informs
 # the model rather than blocking anything — see
 # scripts/hooks/check-hook-file-parse.sh.
+[ -n "${LC_ALL:-}${LANG:-}" ] || export LANG=C
 set -uo pipefail
 
 CLAUDE_PROJECT_DIR="${CLAUDE_PROJECT_DIR:-}"
@@ -94,9 +95,9 @@ fi
 
 baseline_out="$(cat "$baseline_file" 2>/dev/null)"
 
-new_lines="$(LC_ALL=C comm -13 \
-    <(printf '%s\n' "$baseline_out" | LC_ALL=C sort) \
-    <(printf '%s\n' "$current_out" | LC_ALL=C sort) \
+new_lines="$(export LC_ALL=C; comm -13 \
+    <(printf '%s\n' "$baseline_out" | sort) \
+    <(printf '%s\n' "$current_out" | sort) \
     2>/dev/null | sed '/^$/d')"
 
 if [ "$current_out" != "$baseline_out" ]; then

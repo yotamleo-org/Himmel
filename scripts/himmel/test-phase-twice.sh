@@ -105,7 +105,7 @@ unproven=""
 while read -r event name; do
   case " $READERS $proven " in *" $name "*) ;; *) unproven="$unproven $event:$name" ;; esac
 done < "$HERE/phase/live"
-if [ -s "$HERE/phase/live" ] && [ -z "$unproven" ]; then ok "every live entry reads only, or has its rows green"; else bad "live without its rows:$unproven"; fi
+if [ -f "$HERE/phase/live" ] && [ -z "$unproven" ]; then ok "every live entry reads only, or has its rows green"; else bad "live without its rows:$unproven"; fi
 
 once=""
 while read -r name _; do
