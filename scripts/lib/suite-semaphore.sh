@@ -176,7 +176,9 @@ _suite_sem_unclaim() {
 _suite_sem_unclaim_old() {
     local old
     old=$(find "$1" -maxdepth 0 -mmin +1) || return 1  # gnu-ok: -maxdepth/-mmin are BSD find too
-    [ -z "$old" ] || _suite_sem_unclaim "$1"
+    [ -n "$old" ] || return 0
+    find "$1/claim" -mmin +1 -delete  # gnu-ok: -mmin/-delete are BSD find too
+    rmdir "$1"
 }
 
 _suite_sem_reclaim() {
