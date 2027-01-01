@@ -796,7 +796,6 @@ scripts/test-clean-only.sh	gnu-flag	3	pre-existing GNU-only shell usage baseline
 scripts/test-clean-prune-strays.sh	errexit	1
 scripts/test-clean-prune-strays.sh	mktemp	1
 scripts/test-clean-stray-sweep.sh	errexit	1
-scripts/test-clean-stray-sweep.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/test-clean-stray-sweep.sh	mktemp	2
 scripts/test-cr-marker-sweep.sh	errexit	1
 scripts/test-cr-marker-sweep.sh	mktemp	1
@@ -807,7 +806,6 @@ scripts/test-himmel-doctor.sh	gnu-flag	1	Existing Linux process fixture checks p
 scripts/test-himmel-doctor.sh	mktemp	77
 scripts/test-himmel-update-axis-b.sh	mktemp	1
 scripts/test-himmel-update-chain.sh	errexit	1
-scripts/test-himmel-update-chain.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/test-himmel-update-chain.sh	mktemp	1
 scripts/test-himmel-update-check.sh	errexit	1
 scripts/test-himmel-update-hermes.sh	mktemp	1
