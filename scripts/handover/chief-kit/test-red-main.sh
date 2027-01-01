@@ -48,6 +48,20 @@ chief() { printf '{"v":1,"chiefs":{"c":{"nwo":"O/R","mode":"t3","state":"%s","pr
 ISSUES="$W/gh/issues_state_open_per_page_100"
 issue() { jq -cn --argjson n "$1" --arg t "$2" --arg at "${3:-2027-01-01T00:00:00Z}" '{number: $n, title: $t, updated_at: $at, user: {login: "ann"}, author_association: "MEMBER", body: "the body"}'; }
 issues() { local IFS=,; printf '[%s]\n' "$*" > "$ISSUES"; }
+ALERTS="$W/gh/dependabot_alerts_state_open_per_page_100"
+PULLS="$W/gh/pulls_state_open_per_page_100"
+DYNAMIC="$W/gh/actions_runs_event_dynamic_per_page_100"
+alerts() { local IFS=,; printf '[%s]\n' "$*" > "$ALERTS"; }
+alert() { jq -cn --argjson n "$1" --arg p "$2" '{number: $n, security_advisory: {severity: "high"}, security_vulnerability: {package: {name: $p}, first_patched_version: {identifier: "2.0"}}, dependency: {manifest_path: "core/go.mod"}}'; }
+pulls() { local IFS=,; printf '[%s]\n' "$*" > "$PULLS"; }
+pull() { jq -cn --argjson n "$1" --arg t "$2" --arg by "${3:-dependabot[bot]}" '{number: $n, title: $t, user: {login: $by}, head: {sha: "s\($n)"}}'; }
+checks() {
+    local n="$1"
+    shift
+    printf '%s\n' "$@" | jq -Rsc '{check_runs: (split("\n") | map(select(. != "") | split("=") | {name: .[0], status: (if .[1] == "running" then "in_progress" else "completed" end), conclusion: .[1]}))}' > "$W/gh/commits_s${n}_check-runs_per_page_100"
+}
+dynamic() { local IFS=,; printf '{"workflow_runs":[%s]}\n' "$*" > "$DYNAMIC"; }
+robot_run() { jq -cn --argjson id "$1" --arg c "$2" --arg t "$3" --argjson age "${4:-1}" '{id: $id, conclusion: $c, status: "completed", display_title: $t, path: "dynamic/dependabot/dependabot-updates", created_at: (now - $age * 86400 | todate)}'; }
 known() { state '.issues | join(",")'; }
 runs_file() { printf '%s' "$W/gh/actions_workflows_${1}_runs_branch_main_status_success_per_page_50"; }
 listed() {
@@ -70,7 +84,7 @@ run() {
 }
 red() { : > "$W/gh/calls"; rm -f "$W/gh/sends" "$W/gh/left"; out="$(bash "$SCRIPT" "$@" 2>&1)"; rc=$?; sent=""; [ ! -f "$W/gh/sends" ] || sent="$(cat "$W/gh/sends")"; }
 yes() { if eval "$2"; then ok "$1"; else bad "$1: $sent"; fi; }
-fresh() { rm -f "$W/cp/red-main.json" "$LIST"; green; green_one knockout-gate_yml; listed ci_yml; listed main-tree-checks_yml; listed proofs-nightly_yml; listed knockout-gate_yml; issues; chief active; red look; }
+fresh() { rm -f "$W/cp/red-main.json" "$LIST"; green; green_one knockout-gate_yml; listed ci_yml; listed main-tree-checks_yml; listed proofs-nightly_yml; listed knockout-gate_yml; issues; alerts; pulls; dynamic; chief active; red look; }
 state() { jq -r "$1" "$W/cp/red-main.json"; }
 sends() { grep -c '^--refuse-settled' <<< "$sent"; }
 says() { grep -Fq -- "$1" <<< "$sent"; }
@@ -91,13 +105,13 @@ listed ci_yml 1
 red look
 yes "the first look only remembers what is there" '[ "$rc" = 0 ] && [ "$(sends)" = 0 ] && [ "$(state ".seen | length")" = 1 ]'
 red look
-yes "a pass with nothing new makes five reads and sends nothing" '[ "$rc" = 0 ] && [ "$(sends)" = 0 ] && [ "$(wc -l < "$W/gh/calls" | tr -d " ")" = 5 ]'
+yes "a pass with nothing new makes eight reads and sends nothing" '[ "$rc" = 0 ] && [ "$(sends)" = 0 ] && [ "$(wc -l < "$W/gh/calls" | tr -d " ")" = 8 ]'
 run 2 lint
 listed ci_yml 1 2
 red look
 yes "a new red run is one message to the chief" '[ "$rc" = 0 ] && [ "$(sends)" = 1 ] && says "chief-1 - | red main e1: main is red since run 2 at 111111111. Failing: lint."'
 red look
-yes "the next pass is five reads and no message" '[ "$(sends)" = 0 ] && [ "$(wc -l < "$W/gh/calls" | tr -d " ")" = 5 ]'
+yes "the next pass is eight reads and no message" '[ "$(sends)" = 0 ] && [ "$(wc -l < "$W/gh/calls" | tr -d " ")" = 8 ]'
 run 3 lint
 listed ci_yml 1 2 3
 red look
@@ -122,7 +136,7 @@ yes "and not again" '[ "$(sends)" = 0 ]'
 printf '{"repository":{"full_name":"o/r"}}\n' > "$W/gh/actions_runs_7"
 printf '{"workflow_runs":[{"id":7,"run_attempt":1,"event":"push","conclusion":"success"},{"id":8,"run_attempt":1,"event":"pull_request","conclusion":"failure"}]}\n' > "$W/gh/actions_workflows_ci_yml_runs_branch_main_status_completed_per_page_50"
 red look
-yes "a green run and a pull request's run are not looked at" '[ "$rc" = 0 ] && [ "$(wc -l < "$W/gh/calls" | tr -d " ")" = 5 ]'
+yes "a green run and a pull request's run are not looked at" '[ "$rc" = 0 ] && [ "$(wc -l < "$W/gh/calls" | tr -d " ")" = 8 ]'
 run 9 late
 listed ci_yml 9
 mv "$W/gh/actions_runs_9_attempts_1_jobs_per_page_30" "$W/jobs"
@@ -362,10 +376,50 @@ issues "$one"
 red look
 yes "a file kept from before goes on and remembers the issues in silence" '[ "$rc" = 0 ] && [ "$(sends)" = 0 ] && [ "$(state .v)" = 1 ] && [ "$(state .seq)" = 4 ] && [ "$(known)" = 1 ]'
 
+echo "# package updates from the robot"
+fresh
+pulls "$(pull 21 "chore(deps): Bump a from 1 to 2")" "$(pull 22 "chore(deps): Bump b from 1 to 2")" "$(pull 23 "a person" ann)"
+checks 21 lint=success tests=skipped codeowner-review-gate=failure
+checks 22 lint=failure tests=running
+red look
+yes "while one change is still being checked, nothing is sent" '[ "$rc" = 0 ] && [ "$(sends)" = 0 ]'
+checks 22 lint=failure tests=success
+red look
+yes "then the chief gets one list with what is green, and what is red and why" '[ "$rc" = 0 ] && [ "$(sends)" = 1 ] && says "- #21 chore(deps): Bump a from 1 to 2, green" && says "- #22 chore(deps): Bump b from 1 to 2, red: lint" && ! says "#23"'
+red look
+yes "and no second one" '[ "$rc" = 0 ] && [ "$(sends)" = 0 ]'
+pulls "$(pull 21 "chore(deps): Bump a from 1 to 2")"
+red look
+yes "a change that is gone gives no list" '[ "$rc" = 0 ] && [ "$(sends)" = 0 ]'
+pulls "$(pull 21 "chore(deps): Bump a from 1 to 2")" "$(pull 22 "chore(deps): Bump b from 1 to 2")"
+checks 22 lint=success
+red look
+yes "a red change that turns green gives the whole list again" '[ "$(sends)" = 1 ] && says "#21" && says "#22 chore(deps): Bump b from 1 to 2, green"'
+npm="npm_and_yarn in /a, /b/c, /d - Update"
+dynamic "$(robot_run 31 failure "$npm #1")" "$(robot_run 30 success "$npm #0")" "$(robot_run 29 failure "pip in /x for y, z - Update #7")" "$(robot_run 32 success "pip in /x for y, z - Update #8")" "$(robot_run 28 failure "docker in /old - Update #3" 9)"
+red look
+yes "a run of the robot that failed is told, one that went well since or is old is not" '[ "$(sends)" = 1 ] && says "- Dependabot could not look for npm_and_yarn in /a: run 31" && ! says "pip in" && ! says docker'
+red look
+yes "and is told once" '[ "$rc" = 0 ] && [ "$(sends)" = 0 ]'
+mv "$PULLS" "$W/pulls"
+issues "$(issue 41 "beside it")"
+red look
+yes "a failed read of the changes is an error, keeps the memory and holds up no other line" '[ "$rc" = 1 ] && [ "$(sends)" = 1 ] && says "new issue #41" && [ "$(state ".robots | length")" = 3 ]'
+mv "$W/pulls" "$PULLS"
+checks 21 lint=running
+alerts "$(alert 7 left-pad)"
+red look
+yes "a security fault is one line at once, while the changes are still being checked" '[ "$rc" = 0 ] && [ "$(sends)" = 1 ] && says "security: high fault in left-pad (core/go.mod), fixed in 2.0; Dependabot alert 7"'
+red look
+yes "and no second one for the same fault" '[ "$(sends)" = 0 ]'
+rm "$ALERTS"
+red look
+yes "a failed read of the alerts is an error and forgets nothing" '[ "$rc" = 1 ] && [ "$(sends)" = 0 ] && [ "$(state ".alerts[0]")" = 7 ]'
+
 echo "# old chief-kit/red-main.sh forwards to scripts/handover/red-main.sh"
 fresh
 SCRIPT="$HERE/red-main.sh" red look
-yes "old chief-kit/red-main.sh runs look through the forwarder" '[ "$rc" = 0 ] && [ "$(wc -l < "$W/gh/calls" | tr -d " ")" = 5 ]'
+yes "old chief-kit/red-main.sh runs look through the forwarder" '[ "$rc" = 0 ] && [ "$(wc -l < "$W/gh/calls" | tr -d " ")" = 8 ]'
 mkdir -p "$W/fwd/chief-kit"
 cp "$HERE/red-main.sh" "$W/fwd/chief-kit/red-main.sh"
 printf '%s\n' 'printf "here=%s|forwarded:%s" "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)" "$#"; printf "|%s" "$@"; exit 7' > "$W/fwd/red-main.sh"

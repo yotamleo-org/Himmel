@@ -55,6 +55,19 @@ Actions account. For everyone else the line ends in `(title not shown, from outs
 - With no active chief, or when sending fails, the line waits for the next pass
   and goes to whoever is chief then.
 
+## How a package update is noticed
+
+The same look reads the open pull requests of Dependabot, the runs in which it
+looks for updates, and the open security alerts.
+
+- When no Dependabot pull request is being checked any more, the chief gets one
+  list: what is green, what is red with the names of the red checks, and which
+  Dependabot run failed in the last eight days. The approval that is still
+  missing does not count as red. The list comes again only when a line in it is new.
+- The green ones are one question to the operator. A red one is repaired, or held
+  back with a reason in `scripts/upstreams/pin-holds.json`, in the same turn.
+- A new security alert is one line of its own and does not wait for the list.
+
 ## Triage
 
 After a first failure or timeout, Main Sweep Red requests one rerun of the
