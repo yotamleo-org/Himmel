@@ -140,7 +140,8 @@ PR has its ticket number or commit, and no other clone in these folders borrows 
 commit the main repository lacks is first kept under refs/himmel-prune-backup/copies/,
 and every changed, new or ignored file (build output aside) under
 <scratch folder>/himmel-kept/, beside the list of what went (list.tsv). Files outside
-a clone are never touched. A scratch folder has tmp or scratch in its name.
+a clone are never touched. A scratch folder, or one above it, has
+tmp or scratch in its name.
 
 This command never forces past a refusal. If it refuses, leave the worktree in place
 and check the reason with its owner.'

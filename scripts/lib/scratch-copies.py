@@ -226,7 +226,7 @@ def doubt(a, root, clone, pulls, owned, limit):
     numbers, heads = pulls
     if under(clone, owned) or any(clone.startswith(o + '/') for o in owned if o.startswith(root + '/')):
         raise Keep('an open T3 thread owns it')
-    if numbers & set(NUMBER.findall(os.path.relpath(clone, root))):
+    if numbers & set(NUMBER.findall(clone)):
         raise Keep('an open pull request has its ticket number')
     if heads & set(git(clone, 'rev-list', 'HEAD', '--branches').split()):
         raise Keep('an open pull request has its commit')
@@ -339,9 +339,10 @@ def main():
     a = p.parse_args()
     a.main = os.path.realpath(a.main)
     a.roots = sorted({os.path.realpath(r) for r in a.roots})
+    home = os.path.realpath(os.path.expanduser('~'))
     try:
         for root in a.roots:
-            if not os.path.isdir(root) or not re.search('tmp|scratch', os.path.basename(root)) or any((p + '/').startswith(root.rstrip('/') + '/') for p in (os.path.expanduser('~'), a.main)):
+            if not os.path.isdir(root) or not re.search('tmp|scratch', root[len(home):] if under(home, [root]) else root) or any((p + '/').startswith(root.rstrip('/') + '/') for p in (os.path.expanduser('~'), a.main)):
                 raise Keep('%s is no scratch folder' % root)
         return clean(a)
     except (Keep, OSError, ValueError) as e:
