@@ -8,27 +8,31 @@ set -uo pipefail
 case "${1:-}" in
     -h|--help)
         cat <<'EOF'
-check-swallowed-errors.sh - refuses a new failed read that becomes a plausible
-value. Tests and fixtures are not judged.
+check-swallowed-errors.sh - refuses a new failed read that looks like "all is
+well". Tests, fixtures and the folders evidence, eval and testing are not judged.
 
-Usage: check-swallowed-errors.sh [--root DIR] [--baseline FILE] [--write-baseline]
-       check-swallowed-errors.sh --range BASE
-  --range BASE      the .sh and .mjs files under scripts/ that changed between the
-                    merge base of BASE and HEAD; a finding whose line was not in the
-                    file before is refused, and so is a count in the baseline that grew
-  without --range   the .sh files of the whole tree under scripts/hooks, scripts/cr,
-                    scripts/handover and scripts/ci, against the baseline
-  --root DIR        the tree to scan (default: this checkout)
-  --baseline FILE   the accepted counts (default: scripts/lint/swallowed-errors-baseline.txt)
-  --write-baseline  write the counts of the tree to the baseline
+Usage: check-swallowed-errors.sh --range BASE [--all]
+  --range BASE  the .sh, .js, .mjs, .ts and .tsx files under scripts/ that changed
+                between the merge base of BASE and HEAD; only a line that was not in
+                the file before is judged
+  --all         also show the shapes after which nothing takes the empty answer for
+                "nothing there"
 Shapes:
   cmdsub-devnull   2>/dev/null inside $(...) on one line, when the line does not look at
                    the result: no "|| return 1" or "|| exit 1", no "rc=$?", no "if x=$(...)"
   true-after-read  "|| true" or "|| :" after any $(...) or a read on the line
   default-zero     "|| echo 0" or "|| echo []", also with printf
-  catch-value      .mjs: a catch that answers 0, '', [], {}, true or process.exit(0)
+  lost-read        "< <(git ...)" and the like: nobody sees that the command failed
+  two-reads        two $(...) compared with each other: both fail, both are empty, equal
+  cut-pipe         a printed list into "grep -qFx" under pipefail: grep leaves early, the
+                   pipe counts as failed, a hit looks like a miss
+  catch-value      JavaScript and TypeScript: a catch that is empty, or answers or sets 0,
+                   '', [], {}, true, undefined or process.exit(0)
   idle-mark        a "swallow-ok: <reason>" that exempts nothing; at a harmless form below it
                    may stay
+Reported when the lines after it take the empty answer for "nothing there":
+  [ -n "$x" ] || return 0, if [ -n "$x" ] without else, [ "$x" -gt 0 ], a comparison
+  with another read, a loop or a pipe that is fed with it, or a catch that answers []
 Harmless, and never reported:
   read -d '' with "|| true"     it always ends with a failure, at the end of its input;
                                 not with "< file", which may be missing
@@ -38,31 +42,17 @@ Harmless, and never reported:
   x=$(...), an empty x refused  the first line that reads x is [ -n "$x" ] || return 1,
                                 [ -z "$x" ] && exit 1 or the same with "if"
 "swallow-ok: <reason>" on the line, or on the comment line above, exempts it.
-Exit: 0 clean, or the baseline was written; 1 new findings (path:line: shape: text);
+Exit: 0 clean; 1 new findings (path:line: shape: text);
       2 usage error or cannot evaluate.
 EOF
         exit 0 ;;
 esac
 
 SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
-ROOT="$(cd "$SELF_DIR/../.." && pwd)"
-BASELINE=""
-WRITE=0
-RANGE=""
-while [ $# -gt 0 ]; do
-    case "$1" in
-        --root)           [ $# -ge 2 ] || { echo "check-swallowed-errors: --root needs a dir" >&2; exit 2; }
-                          ROOT="$2"; shift 2 ;;
-        --baseline)       [ $# -ge 2 ] || { echo "check-swallowed-errors: --baseline needs a file" >&2; exit 2; }
-                          BASELINE="$2"; shift 2 ;;
-        --write-baseline) WRITE=1; shift ;;
-        --range)          [ $# -eq 2 ] && [ -n "$2" ] && [ -z "$BASELINE" ] && [ "$WRITE" -eq 0 ] || { echo "check-swallowed-errors: --range needs a base and stands alone" >&2; exit 2; }
-                          RANGE="$2"; shift 2 ;;
-        *) echo "usage: check-swallowed-errors.sh [--root DIR] [--baseline FILE] [--write-baseline]" >&2; exit 2 ;;
-    esac
-done
-[ -d "$ROOT" ] || { echo "check-swallowed-errors: root '$ROOT' is not a directory" >&2; exit 2; }
-[ -n "$BASELINE" ] || BASELINE="$SELF_DIR/swallowed-errors-baseline.txt"
+ALL=0
+case "$#:${1:-}:${3:---all}" in 2:--range:--all) ;; 3:--range:--all) ALL=1 ;; *) echo "usage: check-swallowed-errors.sh --range BASE [--all]" >&2; exit 2 ;; esac
+RANGE="$2"
+[ -n "$RANGE" ] || { echo "check-swallowed-errors: --range needs a base" >&2; exit 2; }
 
 # shellcheck source=../lib/prim.sh
 . "$SELF_DIR/../lib/prim.sh" || { echo "check-swallowed-errors: cannot load scripts/lib/prim.sh" >&2; exit 2; }
@@ -103,7 +93,7 @@ export P_PROMISE="\\.catch\\([ \\t]*(\\([^)]*\\)|[A-Za-z_\$][A-Za-z0-9_\$]*)[ \\
 export P_MARK='(#|//|/\*).*swallow-ok[:][ \t]*([^ \t<"]|$)'
 
 scan() {
-    awk -v F="$1" -v UNREAD="${2:-0}" '
+    awk -v F="$1" -v UNREAD="$2" -v BEFORE="$3" '
     BEGIN {
         pd = ENVIRON["P_DEVNULL"]; pt = ENVIRON["P_TRUE"]; pz = ENVIRON["P_ZERO"]; prev_ok = 0
         ph = ENVIRON["P_HANDLED"]; pm = ENVIRON["P_MASKED"]; pa = ENVIRON["P_ASSIGN"]; pw = ENVIRON["P_WORD"]; px = ENVIRON["P_COMMAND"]; pe = ENVIRON["P_REDIRECT"]; pr = ENVIRON["P_RETURN"]; pc = ENVIRON["P_CATCH"] "$"; pv = ENVIRON["P_CATCH_VALUE"]; pp = ENVIRON["P_PROMISE"]
@@ -206,7 +196,10 @@ scan() {
         if (UNREAD) { idle(mark, shown); return }
         if (is_comment) { idle(above, above_text); above = mark; above_text = shown }
         found = 0; opens = 0; known = 0; quiet = (ok || prev_ok); raw = $0
-        if (ok && !is_comment) { if (!sub(/\/\*[^*]*swallow-ok[:][^*]*\*\//, "", s)) sub(/swallow-ok[:].*$/, "", s); raw = s }
+        if (ok && !is_comment) { if (!sub(/\/\*[^*]*swallow-ok[:][^*]*\*\//, "", s)) { if (js) sub(/\/\/[^"\047`]*swallow-ok[:].*$/, "", s); else sub(/swallow-ok[:].*$/, "", s) }; raw = s }
+        plain = s
+        if (ok && !is_comment) { sub(/[ \t]*(#|\/\/|\/\*)?[ \t]*$/, "", plain); gsub(/\t/, "␉", plain); if (BEFORE) quiet = 0 } else plain = shown
+        if (BEFORE && prev_ok) quiet = 0
         if (js) {
             if (!is_comment) {
                 t = s; gsub(/"([^"\\]|\\.)+"/, "\"s\"", t); gsub(/\047([^\047\\]|\\.)+\047/, "\"s\"", t); gsub(/`([^`\\]|\\.)+`/, "\"s\"", t)
@@ -215,8 +208,8 @@ scan() {
                 if (inner && depth - 1 <= inner && sub(/^\}/, "", t)) { depth--; inner = 0 }
                 code = t
                 if (s ~ pv || s ~ pp || s ~ pce) found = 1
-                else if (depth > 0 && !inner && (code ~ pr || code ~ pcs)) { if (silent) used = 1; else found = 1 }
-                if (found && !quiet) printf "%s\tcatch-value\t%d\t%s\n", F, at, shown
+                else if (depth > 0 && !inner && (code ~ pr || code ~ pcs)) { if (silent) { used = 1; if (BEFORE) printf "%s\tcatch-value\t%d\t%s\n", F, at, plain } else found = 1 }
+                if (found && !quiet) printf "%s\tcatch-value\t%d\t%s\n", F, at, plain
                 if (depth > 0 && !inner && code ~ /(=>|function[^{]*\))[ \t]*\{$/) inner = depth
                 if (depth > 0) { depth += gsub(/\{/, "", t); depth -= gsub(/\}/, "", t); if (depth < 0) depth = 0 }
                 if (depth <= inner) inner = 0
@@ -228,13 +221,13 @@ scan() {
                 }
             }
         } else if (!is_comment) {
-            if (raw ~ pd && !(raw ~ plit && gsub(/2>\/dev\/null/, "&", raw) == 1 && (known = 1)) && unread(s)) { found = 1; if (!quiet) printf "%s\tcmdsub-devnull\t%d\t%s\n", F, at, shown }
+            if (raw ~ pd && !(raw ~ plit && gsub(/2>\/dev\/null/, "&", raw) == 1 && (known = 1)) && unread(s)) { found = 1; if (!quiet) printf "%s\tcmdsub-devnull\t%d\t%s\n", F, at, plain }
             t = raw; if (sub(pf, "", t)) known = 1
-            if (t ~ pt) { found = 1; if (!quiet) printf "%s\ttrue-after-read\t%d\t%s\n", F, at, shown }
-            if (pipefail && raw ~ pcut) { found = 1; if (!quiet) printf "%s\tcut-pipe\t%d\t%s\n", F, at, shown }
-            if (raw ~ pfeed) { found = 1; if (!quiet) printf "%s\tlost-read\t%d\t%s\n", F, at, shown }
-            if (raw ~ ptwo) { found = 1; if (!quiet) printf "%s\ttwo-reads\t%d\t%s\n", F, at, shown }
-            if (raw ~ pz) { found = 1; if (!quiet) printf "%s\tdefault-zero\t%d\t%s\n", F, at, shown }
+            if (t ~ pt) { found = 1; if (!quiet) printf "%s\ttrue-after-read\t%d\t%s\n", F, at, plain }
+            if (pipefail && raw ~ pcut) { found = 1; if (!quiet) printf "%s\tcut-pipe\t%d\t%s\n", F, at, plain }
+            if (raw ~ pfeed) { found = 1; if (!quiet) printf "%s\tlost-read\t%d\t%s\n", F, at, plain }
+            if (raw ~ ptwo) { found = 1; if (!quiet) printf "%s\ttwo-reads\t%d\t%s\n", F, at, plain }
+            if (raw ~ pz) { found = 1; if (!quiet) printf "%s\tdefault-zero\t%d\t%s\n", F, at, plain }
         }
         if (!is_comment) {
             if (!found && !opens && !known) idle(mark, shown)
@@ -251,6 +244,158 @@ scan() {
     }'
 }
 
+taken_for_fine() {
+    python3 -I - "$@" <<'PY'
+import re
+import sys
+
+LEAVES_FINE = r'(?:return(?:\s+0)?|exit(?:\s+0)?|continue|break|true|:)\s*(?:;|\}|$|#)'
+LOUD = r'unknown|cannot|unavailable|unreadable|WARN|warn|error|ERROR|\bdie\b|\bfail|refuse|held|HOLD|return [1-9]|exit [1-9]'
+SAYS_FINE = r'(?:\{\s*)?(?:echo(?! *"?un)[^;]*;\s*)?' + LEAVES_FINE
+CLEANS_UP = r'unlink|release|[cC]lose|kill|rmSync|\brm\(|dispose|abort|cancel|stop\(|chmod|utimes|destroy|removeEventListener|unref|write\(|JSON\.parse\((?:line|l|row|s|raw)\)|statSync|mkdir'
+READS = r'readFile|readdir|fetch|query|\.all\(|\.get\(|exec|spawn|parse|await|read[A-Z(]'
+
+
+def indent(line):
+    return len(line) - len(line.lstrip())
+
+
+def near(lines, at, count):
+    return ' '.join(lines[at + 1:at + 1 + count])
+
+
+def read_cannot_matter(lines, at):
+    line = lines[at]
+    return (re.search(r'\$\(\s*(?:printf|echo)\s.*\|\s*(?:grep|sed|tr|head|tail)\b[^|]*(?:\|\|\s*(?:true|:))?\s*\)', line)
+            or re.search(r'\|\s*grep\b[^|]*\|\|\s*(?:true|:)\s*\)', line)
+            or re.search(r'2>&1[^)]*\)"?\s*\|\|\s*(?:true|:)', line)
+            or re.search(r'\$\(\s*(?:git (?:-C \S+ )?config\b|command -v |dirname |basename |cat 2>)', line))
+
+
+def looked_at_here(lines, at):
+    line = lines[at]
+    return (re.search(r'^\s*(?:if\s+)?\[\s+-[nz]\s+"?\$\{?(\w+)\}?"?\s+\].*\b\1="?\$\(', line)
+            or re.search(r'!=\s+"?\$[^|]*\]\s*\|\|\s*(?:break|return 0|continue)', line)
+            or re.search(r'\)"?\s*(?:&& \w+=0 )?\|\|\s*(?:\w+=\$\?|held|die|fail|refuse|unknown\b|\{[^}]*(?:' + LOUD + '))', line)
+            or re.search(r'\)"?\s*\|\|\s*\{\s*$', line) and re.search(LOUD, near(lines, at, 1))
+            or re.match(r'\s*(?:case|if) .*"?\$\?', near(lines, at, 1))
+            or re.search(r'\)"?\s*&&\s*$', line))
+
+
+def two_reads(line):
+    both = r'"\$\([^"]*(?:"[^"]*"[^"]*)*\)"'
+    if re.search(r'\$\((?:printf|echo|id|<|date)\b|\$\(< ', line) or re.search(r'\]\s*\|\|\s*(?:\{.*)?(?:' + LOUD + ')', line):
+        return False
+    more_text = re.search(r'\)[^)"=]*[^)"=\s][^)"=]*"\s*(?:\]|==?|!=)', line.split('[', 1)[-1])
+    return not more_text or bool(re.search(both + r'\s*(?:==?|!=)\s*' + both + r'\s*\]', line))
+
+
+def lost_read(lines, at):
+    counted = r'(?:-gt 0\s*\]\]?\s*\|\||-eq 0\s*\]\]?\s*&&).*(?:' + LOUD + ')'
+    return not re.search(r'\)\s*\|\|', lines[at]) and not re.search(counted, near(lines, at, 2))
+
+
+def skipped_in_silence(lines, at, name, value):
+    line, set_again = lines[at], r'\b' + name + r'="?\$\('
+    if re.search(r'then\s+(?:printf|echo)\b[^;]*' + value, line):
+        return False
+    if re.search(r';\s*fi\s*$', line):
+        end = at
+        if re.search(r';\s*else\b', line):
+            return False
+    else:
+        end = next((i for i in range(at + 1, min(len(lines), at + 40)) if lines[i].strip() and indent(lines[i]) <= indent(line)), None)
+        if end is None or re.match(r'\s*(?:else|elif)', lines[end]):
+            return False
+    after = near(lines, end, 1)
+    return not re.search(LOUD, after) and not re.search(set_again, after)
+
+
+def fed_on(lines, at, value):
+    line = lines[at]
+    if re.match(r'\s*(?:el)?if\b', line):
+        if re.match(r'\s*(?:el)?if\s+!', line):
+            return False
+        end = next((i for i in range(at + 1, min(len(lines), at + 40)) if lines[i].strip() and indent(lines[i]) <= indent(line) and re.match(r'\s*(?:else|fi)\b', lines[i])), None)
+        if end is not None and lines[end].strip().startswith('else'):
+            return False
+    return bool(re.search(r'<<<\s*' + value, line) or re.search(r"printf '%s\\?n?' " + value, line))
+
+
+def first_use(lines, at, name, value, rest):
+    seen = 0
+    for i in range(at, min(len(lines), at + 14)):
+        line = rest if i == at else lines[i]
+        if i > at:
+            if re.match(r'\s*(#|$)', line):
+                continue
+            seen += 1
+            if seen > 8 or re.search(r'(?:^|[;&|({\s])' + name + r'\+?=', line) and not re.search(value, line):
+                return False
+        if not re.search(value, line) or i > at and re.search(r'(?:^|[;&|({\s])' + name + r'\+?="?\$\(', line):
+            continue
+        if re.search(r'(?:-z\s+' + value + r'\s*\]\]?\s*&&|-n\s+' + value + r'\s*\]\]?\s*\|\|)\s*' + SAYS_FINE, line):
+            return True
+        if re.search(value + r'\s+-(?:gt|ge|eq|ne)\s+[01]\b', line):
+            return not re.search(r'\|\|.*(?:' + LOUD + ')', line)
+        if re.match(r'\s*case\s+' + value + r'\s+in', line):
+            return bool(re.search(r'(?:^|[\s;])\*\)\s*' + LEAVES_FINE, ' '.join(lines[i:i + 7])))
+        if re.search(r'if\s+\[\[?\s+-n\s+' + value + r'\s*\]\]?\s*;\s*then', line):
+            return skipped_in_silence(lines, i, name, value)
+        if re.search(r'^\s*(?:el)?if\b.*\[\[?\s+' + value + r'\s+==?\s+"?\$', line):
+            return True
+        if i > at:
+            return fed_on(lines, i, value)
+    return False
+
+
+def shell(lines, at, kind):
+    line = lines[at]
+    if read_cannot_matter(lines, at) or looked_at_here(lines, at):
+        return False
+    if kind == 'cut-pipe':
+        return bool(re.search(r'grep\s+-(?=\w*F)(?=\w*x)\w+', line))
+    if kind == 'two-reads':
+        return two_reads(line)
+    if kind == 'lost-read':
+        return lost_read(lines, at)
+    if kind == 'cmdsub-devnull' and (re.search(r'\[\[?\s+"?\$\(.*2>/dev/null.*\)"?\s+!=\s+"?\$', line)
+                                     or re.search(r'\$\(.*2>/dev/null\)\s*\|\s*jq', line) or re.match(r'\s*"?\$\(\w+ 2>/dev/null \|', line)):
+        return True
+    if re.search(r'&&\s*\w+="?\$\(.*\)"?\s*;\s*then', line):
+        return False
+    found = re.search(r'(?:^|[\s;&|({!])([A-Za-z_]\w*)\+?="?[^\s]*?\$\(', line)
+    if not found:
+        return False
+    name, rest = found[1], line[found.end():]
+    value = r'"?\$(?:\{' + name + r'(?::?-[^}]*)?\}|' + name + r'(?![A-Za-z0-9_]))"?'
+    return bool(re.search(r'\)"?\s*&&\s*(?:break|return(?: 0)?)\b', rest) or re.search(r'\)"?\s*&&\s*\[\s+-z\s+' + value + r'\s+\]', rest)) or first_use(lines, at, name, value, rest)
+
+
+def script(lines, at):
+    start = at
+    while start and at - start < 40 and not re.search(r'\btry\b', lines[start]):
+        start -= 1
+    tried = '\n'.join(lines[start:at + 1]).split('catch')[0]
+    after = near(lines, at, 3)
+    answer = lines[at].split('catch')[-1] + ' ' + near(lines, at, 1)
+    return bool(re.search(READS, tried)) and not (
+        re.search(CLEANS_UP, tried) or re.search(r'if \(!|=== undefined|== null|\?\?|return null|throw|error|unknown|unread', after)
+        or re.search(r'return (?:true|false|\{|""|\'\'|0)|= null', answer))
+
+
+path, text, findings, everything = sys.argv[1:]
+with open(text, encoding='utf-8', errors='replace', newline='\n') as f:
+    lines = f.read().split('\n')
+with open(findings, encoding='utf-8', errors='replace', newline='\n') as f:
+    for row in filter(None, f.read().split('\n')):
+        _, kind, number, shown = row.split('\t', 3)
+        at = int(number) - 1
+        if everything == '1' or kind == 'idle-mark' or (script(lines, at) if kind == 'catch-value' else shell(lines, at, kind)):
+            sys.stdout.buffer.write(f'{path}:{number}: {kind}: {shown}\n'.encode('utf-8', 'replace'))
+PY
+}
+
 die() { echo "check-swallowed-errors: $1, cannot evaluate" >&2; exit 2; }
 at() {
     local entry
@@ -260,107 +405,42 @@ at() {
     [ -z "$entry" ] || git show "$1:$2" > "$3"
 }
 judge_range() {
-    local top before status path old unread rows=scripts/lint/swallowed-errors-baseline.txt red=0
+    local top before status path old unread
     { top=$(git rev-parse --show-toplevel) && cd "$top"; } || die "not in a git work tree"
     before=$(git merge-base "$RANGE" HEAD) || die "no common commit with the base $RANGE"
     git -c diff.renameLimit=0 diff -M -C --name-status -z --diff-filter=ACMRT "$before" HEAD -- scripts > "$WORK/changed" || die "git diff failed"
-    : > "$WORK/moved"
     : > "$WORK/spent"
     : > "$WORK/out"
     while IFS= read -r -d '' status; do
         IFS= read -r -d '' path || die "cannot read the changed paths"
         old=$path
         case "$status" in
-            [RC]*) IFS= read -r -d '' path || die "cannot read the changed paths"
-                printf '%s\t%s\n' "$old" "$path" >> "$WORK/moved" ;;
+            [RC]*) IFS= read -r -d '' path || die "cannot read the changed paths" ;;
             A) old="" ;;
         esac
         case "$old$path" in *[$'\t\n\\']*) die "a changed path holds a tab, a line break or a backslash" ;; esac
         unread=0
-        case "$path" in */test-*.sh | */test-*.mjs | */testlib-*.sh | */testlib-*.mjs | *.test.mjs | *.test.js | *.test.ts | *.test.tsx | *.spec.ts | */fixtures/* | */testdata/* | *.md) continue ;; *.sh | *.mjs | *.js | *.ts | *.tsx) ;; *) unread=1 ;; esac
+        case "$path" in */test-*.sh | */test-*.mjs | */testlib-*.sh | */testlib-*.mjs | *.test.mjs | *.test.js | *.test.ts | *.test.tsx | *.spec.ts | */fixtures/* | */testdata/* | scripts/evidence/* | scripts/eval/* | scripts/testing/* | *.md) continue ;; *.sh | *.mjs | *.js | *.ts | *.tsx) ;; *) unread=1 ;; esac
         : > "$WORK/left"
         { [ -z "$old" ] || [ "$old" = "$path" ] || at HEAD "$old" "$WORK/left"; } || die "cannot read $old"
         { at "$before" "$old" "$WORK/was" && at HEAD "$path" "$WORK/is"; } || die "cannot read $path"
-        { scan "$path" "$unread" < "$WORK/was" > "$WORK/was.hits" && scan "$path" "$unread" < "$WORK/left" > "$WORK/left.hits" && scan "$path" "$unread" < "$WORK/is" > "$WORK/is.hits"; } || die "scan of $path failed"
+        { scan "$path" "$unread" 1 < "$WORK/was" > "$WORK/was.hits" && scan "$path" "$unread" 1 < "$WORK/left" > "$WORK/left.hits" && scan "$path" "$unread" 0 < "$WORK/is" > "$WORK/is.hits"; } || die "scan of $path failed"
         awk -F'\t' -v old="$old" -v spent="$WORK/spent.new" '
         BEGIN { printf "" > spent }
         FILENAME == ARGV[1] { was[$2 "\t" $4]++; next }
         FILENAME == ARGV[2] { was[$2 "\t" $4]--; next }
         FILENAME == ARGV[3] { if ($1 == old) was[$2 "\t" $4]--; next }
-        was[$2 "\t" $4]-- <= 0 { printf "%s:%s: %s: %s\n", $1, $3, $2, $4; next }
+        was[$2 "\t" $4]-- <= 0 { print; next }
         $1 != old { printf "%s\t%s\t-\t%s\n", old, $2, $4 > spent }
-        ' "$WORK/was.hits" "$WORK/left.hits" "$WORK/spent" "$WORK/is.hits" >> "$WORK/out" || die "awk failed on $path"
+        ' "$WORK/was.hits" "$WORK/left.hits" "$WORK/spent" "$WORK/is.hits" > "$WORK/new" || die "awk failed on $path"
+        [ ! -s "$WORK/new" ] || taken_for_fine "$path" "$WORK/is" "$WORK/new" "$ALL" >> "$WORK/out" || die "cannot read the lines after the findings in $path"
         cat "$WORK/spent.new" >> "$WORK/spent" || die "cannot keep the moved findings"
     done < "$WORK/changed"
-    { at "$before" "$rows" "$WORK/rows.was" && at HEAD "$rows" "$WORK/rows.is"; } || die "cannot read $rows"
-    awk -F'\t' '
-    FILENAME == ARGV[1] { from[$2] = $1; next }
-    FILENAME == ARGV[2] { was[$1 "\t" $2] = $3 + 0; next }
-    ($1 "\t" $2) in is { printf "%s\t%s\t%s (a second row)\n", $1, $2, $3 }
-    { is[$1 "\t" $2] += $3; path[$1 "\t" $2] = $1; kind[$1 "\t" $2] = $2 }
-    END {
-        for (k in is) {
-            allowed = was[k] + 0
-            if (is[k] > allowed && path[k] in from) {
-                o = from[path[k]] "\t" kind[k]
-                free = was[o] - is[o] - used[o]
-                take = is[k] - allowed; if (take > free) take = free
-                if (take > 0) { used[o] += take; allowed += take }
-            }
-            if (is[k] > allowed) printf "%s\t%d\n", k, is[k]
-        }
-    }
-    ' "$WORK/moved" "$WORK/rows.was" "$WORK/rows.is" > "$WORK/grown" || die "awk failed on $rows"
-    if [ -s "$WORK/out" ]; then
-        LC_ALL=C sort "$WORK/out"
-        advice
-        red=1
-    fi
-    if [ -s "$WORK/grown" ]; then
-        cat "$WORK/grown"
-        echo "check-swallowed-errors: the baseline grew (rows above). It only goes down: handle the error, or mark the line '# swallow-ok: <reason>'." >&2
-        red=1
-    fi
-    exit "$red"
-}
-advice() {
-    echo "check-swallowed-errors: a failed read became a plausible value (listed above). Use run_or_unknown/require_ok from scripts/lib/result.sh," >&2
-    echo "  or mark the line 'swallow-ok: <reason>' in a comment. An idle-mark exempts nothing: take the mark out. Existing findings are the baseline: scripts/lint/swallowed-errors-baseline.txt." >&2
-}
-[ -z "$RANGE" ] || judge_range
-
-FILES="$WORK/files"
-( cd "$ROOT" && find scripts/hooks scripts/cr scripts/handover scripts/ci -type f -name '*.sh' \
-    ! -name 'test-*.sh' ! -path '*/fixtures/*' ! -path '*/testdata/*' ) > "$FILES.raw" \
-    || { echo "check-swallowed-errors: file listing failed under $ROOT (fail-closed)" >&2; exit 2; }
-LC_ALL=C sort "$FILES.raw" > "$FILES" || { echo "check-swallowed-errors: sort failed" >&2; exit 2; }
-[ -s "$FILES" ] || { echo "check-swallowed-errors: no scripts found under $ROOT/scripts/{hooks,cr,handover,ci}" >&2; exit 2; }
-
-HITS="$WORK/hits"
-( cd "$ROOT" && while IFS= read -r f; do scan "$f" < "./$f" || exit 2; done < "$FILES" ) > "$HITS" || { echo "check-swallowed-errors: scan failed" >&2; exit 2; }
-
-if [ "$WRITE" -eq 1 ]; then
-    awk -F'\t' '{ c[$1 "\t" $2]++ } END { for (k in c) printf "%s\t%d\n", k, c[k] }' "$HITS" | LC_ALL=C sort > "$BASELINE" \
-        || { echo "check-swallowed-errors: cannot write $BASELINE" >&2; exit 2; }
-    echo "check-swallowed-errors: baseline written to $BASELINE ($(wc -l < "$BASELINE" | tr -d ' ') rows)"
-    exit 0
-fi
-
-[ -r "$BASELINE" ] || { echo "check-swallowed-errors: baseline '$BASELINE' not readable (fail-closed)" >&2; exit 2; }
-
-awk -F'\t' '
-FILENAME == ARGV[1] { base[$1 "\t" $2] = $3 + 0; next }
-{ key = $1 "\t" $2; n[key]++; rows[key] = rows[key] sprintf("%s:%s: %s: %s\n", $1, $3, $2, $4) }
-END {
-    for (k in n) if (n[k] > (k in base ? base[k] : 0)) { printf "%s", rows[k]; bad = 1 }
-    exit bad ? 1 : 0
-}' "$BASELINE" "$HITS" > "$WORK/out"
-rc=$?
-if [ "$rc" -eq 1 ]; then
+    [ -s "$WORK/out" ] || exit 0
     LC_ALL=C sort "$WORK/out"
-    advice
-elif [ "$rc" -ne 0 ]; then
-    echo "check-swallowed-errors: awk failed (rc=$rc)" >&2
-    rc=2
-fi
-exit "$rc"
+    echo "check-swallowed-errors: a failed read looks like an empty answer, and the lines after it take that for fine (listed above)." >&2
+    echo "  Look at the result: '|| return 1', '|| die', a value that says unknown, or run_or_unknown/require_ok from scripts/lib/result.sh." >&2
+    echo "  Or mark the line 'swallow-ok: <reason>' in a comment. An idle-mark exempts nothing: take the mark out." >&2
+    exit 1
+}
+judge_range

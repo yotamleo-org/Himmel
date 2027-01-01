@@ -208,6 +208,8 @@ put scripts/t3/old.sh '#!/usr/bin/env bash' 'n=$(wc -l x || echo 0)' 'echo one' 
 judged 1 "a new finding in the place of an old one is refused" "old.sh:2: default-zero"
 put scripts/x/log.mjs 'try { a = read(); } catch (e) {' '  if (e.code) { note(e); }' '  console.error(e);' '  return [];' '}'
 judged 1 "mjs: a catch that says it and still answers an empty list" "scripts/x/log.mjs:4: catch-value"
+put scripts/x/text.mjs 'try { a = read(); } catch (e) {' '  log("} swallow-ok: x");' '  return [];' '}'
+judged 1 "mjs: a text that names a note does not end the catch" "scripts/x/text.mjs:3: catch-value"
 put scripts/x/after.mjs 'try { a = read(); } catch (e) {' '  if (e.code !== 1) {' '    throw e;' '  }' '  a = null;' '}' 'return [];'
 judged 0 "mjs: a value after the catch has ended is clean"
 put scripts/t3/copy.sh '#!/usr/bin/env bash' "$L_ZERO" 'echo one' 'echo two' 'echo three' 'echo four'

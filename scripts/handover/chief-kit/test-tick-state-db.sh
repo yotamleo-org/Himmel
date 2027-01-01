@@ -71,7 +71,7 @@ if [ "$HAVE_BASE" = 1 ]; then
         {
             old = $0
             sub(/[ \t]*[#;][ \t]*swallow-ok:.*$/, "")
-            sub(/[$][{]TMPDIR:-[^}]*[}]\/himmel-chain-links/, "$(dirname \"$(mktemp -u -t himmel.XXXXXX)\")/himmel-chain-links")
+            sub(/[$][{]TMPDIR:-[^}]*[}]\/himmel-chain-links/, "${TMPDIR:-$(dirname \"$(mktemp -u -t himmel.XXXXXX)\")}/himmel-chain-links")
             if ($0 == "") next
             print ($0 in now) ? $0 : old
         }' "$SUT" "$BASE_SUT" > "$BASE_SUT.unmarked" && cat "$BASE_SUT.unmarked" > "$BASE_SUT"
