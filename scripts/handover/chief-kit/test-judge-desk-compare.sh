@@ -118,7 +118,7 @@ eq "a dsk verdict directory fails the scans" "$RC" 3
 rmdir "$B/verdicts/dsk1a"
 
 GO="$WORK/root/.locks/go/1.$(head_of 1)"
-printf 'pr=1\n' > "$GO"; touch -d '2026-11-28T11:00:00Z' "$GO"
+printf 'pr=1\n' > "$GO"; TZ=UTC0 touch -t 202611281100 "$GO"
 run
 eq "a GO file with no chief-go record fails the scans" "$RC" 3
 has "the scan names it" "$(cat "$B/judge-desk/compare.md")" "has no chief-go record"
@@ -167,7 +167,7 @@ run
 eq "a peek before the verdict taints" "$(field 1 class)" TAINTED
 
 python3 -I "$MK" "$PD/old.jsonl" '[["user","p"],["tool","Bash",{"command":"bash /x/chief-kit/go.sh 1 abc"},"ok",0]]'
-touch -d '2026-11-20T00:00:00Z' "$PD/old.jsonl"
+TZ=UTC0 touch -t 202611200000 "$PD/old.jsonl"
 python3 -I "$MK" "$PD/$DESK.jsonl" '[["user","p"]]'
 run
 eq "a transcript from before --since is not scanned" "$RC" 0
