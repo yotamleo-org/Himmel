@@ -218,7 +218,7 @@ export async function boot(v: Variant = {}, o: BootOpts = {}): Promise<Harness> 
     throw e;
   }).finally(() => clearTimeout(timer));
   return {
-    url, home,
+    url: url.replace(/&page=\w+/, ""), home,
     argv: () => readFileSync(argv, "utf8").split("\n").filter(Boolean),
     argvFile: argv,
     stateFiles: () => (existsSync(state) ? readdirSync(state) : []),

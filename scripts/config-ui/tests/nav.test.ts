@@ -1,10 +1,10 @@
 import { test, expect, afterEach } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DOCS_URL, PAGES, fleetDot, healthDot, navLinks, pageHref, parseLanding } from "../public/nav.js";
 import * as nav from "../public/nav.js";
-import { LANDING, launchUrl, startServer } from "../server";
+import { landingOf, launchUrl, startServer } from "../server";
 
 const TOKEN = "a".repeat(64);
 const RUN = "0b6e1c2a-3f4d-4e5f-8a9b-0c1d2e3f4a5b";
@@ -187,13 +187,21 @@ test("the Health status dot takes the verdict's ok, warn and fail, and is off un
   expect(healthDot({ cls: "fail", word: "Act now" }).title).toBe("health: Act now");
 });
 
-test("himmelctl ui prints ONE URL: the landing switch picks the fleet or the console", () => {
-  expect(["fleet", "config"]).toContain(LANDING);
-  expect(launchUrl(BASE, TOKEN, { landing: "fleet", built: true })).toBe(`${BASE}/agui/#t=${TOKEN}`);
-  expect(launchUrl(BASE, TOKEN, { landing: "config", built: true })).toBe(`${BASE}/#t=${TOKEN}`);
-  expect(launchUrl(BASE, TOKEN, { landing: "fleet", built: false })).toBe(`${BASE}/#t=${TOKEN}`);
-  expect(launchUrl(BASE, TOKEN, { landing: "config", built: true, agui: "fleet" })).toBe(`${BASE}/agui/#t=${TOKEN}`);
-  expect(launchUrl(BASE, TOKEN, { landing: "config", built: false, agui: RUN })).toBe(`${BASE}/agui/#t=${TOKEN}&run=${RUN}`);
+test("himmelctl ui opens Status once a project is set up or a chief works here, else Configure", () => {
+  const home = mkdtempSync(join(tmpdir(), "landing-")), env = { PATH: process.env.PATH, HOME: home, HIMMELCTL_CACHE_DIR: home };
+  try {
+    expect(landingOf(env)).toBe("config");
+    expect(landingOf({ ...env, HANDOVER_DIR: home })).toBe("status");
+    writeFileSync(join(home, "state.json"), JSON.stringify({ targets: {}, given: { [home]: { adoptedAt: "2026-12-31T10:00:00Z" } } }));
+    expect(landingOf(env)).toBe("status");
+  } finally { rmSync(home, { recursive: true, force: true }); }
+  for (const landing of ["status", "config"] as const) {
+    const url = launchUrl(BASE, TOKEN, { landing });
+    expect(url).toBe(`${BASE}/#t=${TOKEN}&page=${landing}`);
+    expect(parseLanding(new URL(url).hash)?.page).toBe(landing);
+  }
+  expect(launchUrl(BASE, TOKEN, { landing: "config", agui: "fleet" })).toBe(`${BASE}/agui/#t=${TOKEN}`);
+  expect(launchUrl(BASE, TOKEN, { landing: "config", agui: RUN })).toBe(`${BASE}/agui/#t=${TOKEN}&run=${RUN}`);
 });
 
 const railIds = (html: string) => [...html.matchAll(/data-page="([^"]+)"/g)].map((m) => m[1]);

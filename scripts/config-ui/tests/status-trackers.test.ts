@@ -143,6 +143,8 @@ test("the start view has nothing yellow, and a source that is not set up is not 
   expect(el.textContent).toContain("Not recorded in your projects yet.");
   const sources = Object.fromEntries(["jira", "db", "git", "t3", "workers", "promises", "owed", "github"].map((id) => [id, { state: "absent", reason: "not here", stale: false }]));
   expect((sourceLine({ sources } as never, {}, 0, "") as unknown as El).textContent).toBe("");
+  const hub = { tracker: "github", sources: { ...sources, jira: { state: "ok", at: new Date(0).toISOString(), stale: false } } };
+  expect((sourceLine(hub as never, {}, 120_000, "") as unknown as El).textContent).toBe("The issues on GitHub are 2 minutes old.");
   const broken = { ...sources, github: { state: "error", reason: "no answer", stale: false } };
   expect((sourceLine({ sources: broken } as never, {}, 0, "") as unknown as El).all().filter((e) => e.className === "w21-warn").length).toBe(1);
 });

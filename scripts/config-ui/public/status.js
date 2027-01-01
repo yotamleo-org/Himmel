@@ -236,7 +236,7 @@ export function sourceLine(model, at, now, failed) {
     if (model.sources[id].state === "absent" && fresh(model)) continue;
     const name = sourceName(model, id), s = model.sources[id], time = Date.parse(at[id] ?? s.at ?? ""), old = Number.isFinite(time) ? span(now - time) : null, be = word[id] ?? "is";
     if (s.state !== "ok") add(id, `${name} ${s.state === "error" ? "" : `${be} `}${STATE[s.state]}${why(s)}.${old && s.state === "error" ? ` Shown as read ${old} ago.` : ""}`, s.state !== "absent");
-    else if (id === "jira") add(id, old ? `${name} is ${old} old.` : `${name} does not say how old it is.`, s.stale);
+    else if (id === "jira") add(id, old ? `${name} ${be} ${old} old.` : `${name} ${be === "are" ? "do not say how old they are" : "does not say how old it is"}.`, s.stale);
     else if (s.stale) add(id, old ? `${name} ${be} ${old} old.` : `${name} ${be} of unknown age.`, true);
   }
   if (model.owed?.reading?.includes("questions")) add("questions", "The open questions are still being read.", true);

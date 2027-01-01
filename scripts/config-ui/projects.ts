@@ -20,7 +20,8 @@ const STATE_JS = join(import.meta.dir, "..", "himmelctl", "lib", "state.js");
 const GUARD = join(import.meta.dir, "..", "lib", "launch-guard-check.sh");
 
 const listed = new Map<string, { stamp: string; paths: string[] }>();
-function givenPaths(env: Env): string[] {
+/** The projects Himmel was set up for. */
+export function givenPaths(env: Env): string[] {
   const dir = env.HIMMELCTL_CACHE_DIR || join(home(env), ".claude", "himmel");
   let stamp = "-";
   try { const s = statSync(join(dir, "state.json")); stamp = `${s.mtimeMs}:${s.size}`; } catch { }

@@ -22,7 +22,7 @@ import { readFreshness } from "./freshness";
 import { readBank, readLegs, readMode, readMonitoring, readPromptCache, readStateHealth } from "./health-sources";
 import { readRagEvalRows } from "./rag-eval";
 import { readQuota } from "./quota-sources";
-import { boardProjects, isProtected, loadFeed, readProjects, saveFeed, summarize } from "./projects";
+import { boardProjects, givenPaths, isProtected, loadFeed, readProjects, saveFeed, summarize } from "./projects";
 import { appendAudit } from "./audit";
 import { journalStream, resolveJournal, resolveJournals } from "./agui/sse";
 import { procRootOf, readFleet, t3StoreFile, type Fleet } from "./agui/fleet";
@@ -1339,10 +1339,11 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   return { server, port: server.port, token, stop: () => { clearTimeout(idle); server.stop(true); } };
 }
 
-export const LANDING: "fleet" | "config" = "fleet";
-export function launchUrl(base: string, token: string, o: { landing: "fleet" | "config"; built: boolean; agui?: string }): string {
-  if (o.agui && o.agui !== "fleet") return `${base}/agui/#t=${token}&run=${o.agui}`;
-  return o.agui === "fleet" || (o.landing === "fleet" && o.built) ? `${base}/agui/#t=${token}` : `${base}/#t=${token}`;
+/** Status once Himmel is set up for a project (or a chief works here), else the page where the set-up is finished. */
+export const landingOf = (env: Env): "status" | "config" => (chiefPresent(env) || givenPaths(env).length ? "status" : "config");
+export function launchUrl(base: string, token: string, o: { landing: "status" | "config"; agui?: string }): string {
+  if (o.agui) return `${base}/agui/#t=${token}${o.agui === "fleet" ? "" : `&run=${o.agui}`}`;
+  return `${base}/#t=${token}&page=${o.landing}`;
 }
 
 export function rebuildAguiIfStale(log: (m: string) => void, dist = AGUI_DIST, web = AGUI_WEB): void {
@@ -1510,7 +1511,7 @@ if (import.meta.main) {
   const { port, token } = startServer({ port: i > 0 ? Number(process.argv[i + 1]) : 0, noIdle: service, token: fixed, tokenFromFile: service, readOnly: process.argv.includes("--read-only"), aguiDist, aguiWeb, ...(only.length ? { projects: only } : {}) });
   const run = a > 0 ? process.argv[a + 1] : undefined;
   const agui = a > 0 ? (run && !run.startsWith("--") ? run : "fleet") : undefined;
-  const url = launchUrl(`http://${LOOPBACK}:${port}`, token, { landing: chiefPresent(process.env) ? LANDING : "config", built: existsSync(join(aguiDist, "index.html")), agui });
+  const url = launchUrl(`http://${LOOPBACK}:${port}`, token, { landing: landingOf(process.env), agui });
   console.log(service ? url.split("#")[0] : url);
   const stale = url.includes("/agui/") ? aguiStaleWarning(aguiDist, aguiWeb) : null;
   if (stale) console.error(stale);

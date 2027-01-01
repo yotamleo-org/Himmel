@@ -441,7 +441,7 @@ if (!OWN) test("14259: a view picked while a read is landing is not written over
 test("with no state database and no ticket the page opens on the start view, calls nothing missing and raises no error", async ({ page }) => {
   await open(page, "absent");
   await expect(page.locator('[data-block="projects"]')).toBeVisible();
-  await expect(page.locator('[data-block="next"] [data-setup="tickets"]')).toBeVisible();
+  await expect(page.locator('[data-block="next"] [data-setup="jira"]')).toBeVisible();
   await expect(page.locator(".w21-status .w21-warn")).toHaveCount(0);
   await expect(page.locator('[data-source="db"]')).toHaveCount(0);
   await view(page, "breakdown");

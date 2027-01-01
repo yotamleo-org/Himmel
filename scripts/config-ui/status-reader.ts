@@ -505,7 +505,7 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
         return t.got;
       }),
       git.read(() => readGit(env, named)),
-      github.read(readHub),
+      github.read(() => (slug ? readHub() : { value: null, reason: "this project has no GitHub repository" })),
       owed.read(() => readOwed(env)),
       readMainRuns().catch(() => ({ value: null, state: "error" as const })),
     ]);

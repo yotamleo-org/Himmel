@@ -730,7 +730,7 @@ function wayRow(model, row, go, now) {
 const WAY_FIRST = 5;
 /** Which open pull requests hang, by who has to act. */
 function hanging(model, ui, go, now) {
-  const el = make("section", "w21-way"), { way } = model, bad = dbWords(model, !!way);
+  const el = make("section", "w21-way"), { way } = model, bad = fresh(model) ? "" : dbWords(model, !!way);
   el.setAttribute("aria-label", "Which pull requests hang");
   if (!way) {
     el.append(make("h2", "", `This page cannot say which pull requests hang. ${bad}`));
