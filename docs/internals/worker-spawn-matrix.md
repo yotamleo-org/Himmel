@@ -104,6 +104,6 @@ validation:
 
 Evidence note (codex-direct probe, 2026-07-07): the deterministic
 hook path denied a patch-tool write on a main checkout, while a terminal-path
-write went through — the fix for such gaps is structural
+write (`pwsh Set-Content`) went through — the fix for such gaps is structural
 (extend the hook matcher to the terminal tool), not a classifier copy, which
 is exactly the posture this contract locks in.

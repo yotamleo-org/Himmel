@@ -48,7 +48,7 @@ Wherever you see the literal token `YYYY-MM-DD` in instructions below — includ
 
 1. If `$1` is a directory, use it. Accept an absolute path (`/home/user/luna`, `/Users/user/Documents/luna`) or `~/Documents/luna`.
 2. Else if `$OBSIDIAN_VAULT_PATH` is set and exists, use that.
-3. Else try `~/Documents/luna` (Luna default — the canonical Luna vault path per himmel `docs/setup/new-machine.md` §5). This resolves to `/home/<user>/Documents/luna` or `/Users/<user>/Documents/luna`.
+3. Else try `~/Documents/luna` (Luna default — the canonical Luna vault path per himmel `docs/setup/new-machine.md` §5). `~` is the home folder of the current user.
 4. If none found, exit 1 with: `triage-clips: vault path not found; pass as $1 or set OBSIDIAN_VAULT_PATH`.
 
 **Path handling:**

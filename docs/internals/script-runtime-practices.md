@@ -15,9 +15,9 @@ every rule traces to a ticket with a measurement or an incident behind it.
 |---|---|---|
 | Shell scripts | bash 3.2-safe (macOS floor). `scripts/hooks/CLAUDE.md` is normative for this repo's hooks. | Same rule as the hooks subtree; a bash-4-only construct (`mapfile`, associative arrays) silently breaks on macOS. |
 
-## 2. What it costs — spawn economics
+## 2. What it costs — MSYS spawn economics
 
-> Historical: measured on a host that himmel no longer supports.
+> Historical: measured on the Windows MSYS host, which is no longer supported.
 > The numbers show the shape of the cost, not Linux figures.
 
 External-process spawn from a bash script is not free, and the cost is not

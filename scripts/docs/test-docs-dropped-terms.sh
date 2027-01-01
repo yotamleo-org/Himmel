@@ -179,7 +179,10 @@ docs/internals/lane-calibration.md	`anthropic/claude-haiku-4.5`, which logs `unr
 docs/internals/retask-channel.md	codex lanes: OpenAI's GPT-6 Astra guide ("Initiative and Follow-Through")
 docs/internals/retask-channel.md	completion", while pvncher's *Rethinking skills and prompts for GPT-6 Astra*
 docs/internals/validation-gates.md	   critics made more trouble than they were worth — gptoss+kimi were
+docs/internals/script-runtime-practices.md	## 2. What it costs — MSYS spawn economics
+docs/internals/script-runtime-practices.md	> Historical: measured on the Windows MSYS host, which is no longer supported.
 docs/internals/worker-spawn-matrix.md	- `scripts/telegram/phi-egress-guard.ts` (renamed from `glm-guard.ts`)
+docs/internals/worker-spawn-matrix.md	write (`pwsh Set-Content`) went through — the fix for such gaps is structural
 docs/internals/enforcement.md	> **Platform tier:** Windows is dropped: no Windows host is
 docs/internals/enforcement.md	> supported or tested. A Windows, PowerShell or Git Bash note below describes
 docs/internals/enforcement.md	`fedora`, `arch`, `wsl`, `posix`, `gitbash`, `git-bash`, `powershell`,
