@@ -435,6 +435,7 @@ GATE
 dg_build() {
     rm -rf "$DGROOT"; mkdir -p "$DGA/scripts/handover/chief-kit"
     cp -R "$HERE/../lib" "$DGA/scripts/lib"; cp -R "$HERE" "$DGA/scripts/cr"
+    cp "$HERE/../handover/critics.json" "$DGA/scripts/handover/"
     : > "$DGA/scripts/handover/chief-kit/go.sh"
     dg_gate_stub "$DGA"
     git init -q "$DGA"; git -C "$DGA" remote add origin https://github.com/o/r.git
@@ -602,6 +603,7 @@ dg7_build() {
     local f
     rm -rf "$DG7"; mkdir -p "$DG7_SEED/scripts/ci" "$DG7_SEED/scripts/hooks" "$DG7_SEED/scripts/handover/chief-kit" "$DG7_SEED/scripts/lint"
     cp -R "$HERE/../lib" "$DG7_SEED/scripts/lib"; cp -R "$HERE" "$DG7_SEED/scripts/cr"
+    cp "$HERE/../handover/critics.json" "$DG7_SEED/scripts/handover/"
     for f in ci/home-canary.sh ci/live-witness.sh ci/run-shell-tests.sh handover/suite-coverage.sh handover/chief-kit/current-base-interaction.sh; do
         mkdir -p "$DG7_SEED/scripts/$(dirname "$f")"; cp "$HERE/../$f" "$DG7_SEED/scripts/$f"
     done
