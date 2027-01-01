@@ -87,6 +87,7 @@ scan() {
     }
     function idle(line, text) { if (line) printf "%s\tidle-mark\t%d\t%s\n", F, line, text }
     function leave_catch() { if (!used) idle(muted, muted_text); muted = 0; used = 0 }
+    function outside_text(t) { gsub(/"([^"\\]|\\.)*"|\047([^\047\\]|\\.)*\047|`([^`\\]|\\.)*`/, "", t); return t !~ /["\047`]/ }
     function unread(line,   i, c, n, part, parts, stack, top, two, from, lost, rest, word) {
         n = 1; from = 0; split("", lost); parts = ""; stack = ""
         for (i = 1; i <= length(line); i++) {
@@ -133,7 +134,12 @@ scan() {
         if (UNREAD) { idle(mark, shown); next }
         if (is_comment) { idle(above, above_text); above = mark; above_text = shown }
         found = 0; opens = 0; quiet = (ok || prev_ok); raw = $0
-        if (ok && !is_comment) { if (!sub(/\/\*[^*]*swallow-ok[:][^*]*\*\//, "", s)) { if (js) { if (match(s, /\/\/[^"\047`]*swallow-ok[:].*$/)) { t = substr(s, 1, RSTART - 1); u = t; gsub(/"([^"\\]|\\.)*"|\047([^\047\\]|\\.)*\047|`([^`\\]|\\.)*`/, "", u); if (u !~ /["\047`]/) s = t } } else sub(/swallow-ok[:].*$/, "", s) }; raw = s }
+        if (ok && !is_comment) {
+            if (js && match(s, /\/\*[^*]*swallow-ok[:][^*]*\*\//) && outside_text(substr(s, 1, RSTART - 1))) s = substr(s, 1, RSTART - 1) substr(s, RSTART + RLENGTH)
+            else if (js && match(s, /\/\/[^"\047`]*swallow-ok[:].*$/) && outside_text(substr(s, 1, RSTART - 1))) s = substr(s, 1, RSTART - 1)
+            else if (!js) sub(/swallow-ok[:].*$/, "", s)
+            raw = s
+        }
         if (js) {
             if (!is_comment) {
                 t = s; gsub(/"([^"\\]|\\.)+"/, "\"s\"", t); gsub(/\047([^\047\\]|\\.)+\047/, "\"s\"", t); gsub(/`([^`\\]|\\.)+`/, "\"s\"", t)

@@ -177,6 +177,8 @@ put scripts/x/text.mjs 'try { a = read(); } catch (e) {' '  log("} swallow-ok: x
 judged 1 "mjs: a text that names a note does not end the catch" "scripts/x/text.mjs:3: catch-value"
 put scripts/x/text.mjs 'try { a = read(); } catch (e) {' '  log("} // swallow-ok: x");' '  return [];' '}'
 judged 1 "mjs: a text that looks like a note does not end the catch" "scripts/x/text.mjs:3: catch-value"
+put scripts/x/text.mjs 'try { a = read(); } catch (e) {' '  log("/*", "} swallow-ok: x */");' '  return [];' '}'
+judged 1 "mjs: two texts that look like a note do not end the catch" "scripts/x/text.mjs:3: catch-value"
 put scripts/x/after.mjs 'try { a = read(); } catch (e) {' '  if (e.code !== 1) {' '    throw e;' '  }' '  a = null;' '}' 'return [];'
 judged 0 "mjs: a value after the catch has ended is clean"
 put scripts/t3/copy.sh '#!/usr/bin/env bash' "$L_ZERO" 'echo one' 'echo two' 'echo three' 'echo four'
