@@ -192,6 +192,7 @@ if ! result=$(jq -r --arg sep "$SOH" '
     ((.tool_name // "")|tostring|chk) + $sep +
     ((.tool_input.file_path // "")|tostring|chk) + $sep +
     ((.tool_input.path // "")|tostring|chk) + $sep +
+    ((.tool_input.glob // "")|tostring|chk) + $sep +
     ((.tool_input.command // "")|tostring)
 ' <<<"$input" 2>/dev/null); then
     echo "block-read-secrets: unparseable input or field-delimiter collision — failing closed" >&2
@@ -202,6 +203,8 @@ _rd_rest="${result#*$'\001'}"
 _rd_fp="${_rd_rest%%$'\001'*}"
 _rd_rest="${_rd_rest#*$'\001'}"
 _rd_gpath="${_rd_rest%%$'\001'*}"
+_rd_rest="${_rd_rest#*$'\001'}"
+_rd_glob="${_rd_rest%%$'\001'*}"
 _rd_cmd="${_rd_rest#*$'\001'}"
 
 HARNESS_TOKEN_GLOBS=()
@@ -243,6 +246,17 @@ _canon_parent() {
     _CP_REAL="${d%/*}"
     _CP_OUT="$d"
 }
+
+# shellcheck disable=SC2016 # the written forms of $CODEX_HOME, in the lower case the paths are compared in
+HARNESS_TOKEN_GLOBS=(${HARNESS_TOKEN_GLOBS[@]+"${HARNESS_TOKEN_GLOBS[@]}"} '/$codex_home/auth.json' '/${codex_home}/auth.json')
+if [ -n "${CODEX_HOME:-}" ]; then
+    case "$CODEX_HOME" in /*) ;; *) CODEX_HOME=$PWD/$CODEX_HOME ;; esac
+    _canon_parent "$CODEX_HOME" || _CP_OUT=$CODEX_HOME
+    for _hr_f in "${CODEX_HOME%/}" "${_CP_OUT%/}"; do
+        _tolower_ascii "$_hr_f"
+        HARNESS_TOKEN_GLOBS[${#HARNESS_TOKEN_GLOBS[@]}]="${_TOLOWER_OUT//[][*?\\]/?}/auth.json"
+    done
+fi
 
 _fp_token_globs() {
     local g
@@ -341,6 +355,34 @@ login_token_path() {
             case "$b" in auth.json|oauth_creds.json|*token*|*oauth*|*credentials*) return 0 ;; esac ;;
     esac
     return 1
+}
+
+login_folder() {
+    local dir=$1 lower g found
+    [ -d "$dir" ] || return 1
+    case "$dir" in . | ./) dir=$PWD ;; /*) ;; *) dir=$PWD/${dir#./} ;; esac
+    case "$dir" in /*[!/]/) dir=${dir%/} ;; esac
+    _canon_parent "$dir" || return 1
+    dir=$_CP_OUT
+    _tolower_ascii "$dir"; lower=$_TOLOWER_OUT
+    [ "${2:-0}" = 1 ] || for g in ${HARNESS_TOKEN_GLOBS[@]+"${HARNESS_TOKEN_GLOBS[@]}"}; do
+        # shellcheck disable=SC2053 # a descriptor token path is a glob
+        [[ $lower == ${g%/*} ]] || continue
+        [ ! -e "$dir/${g##*/}" ] || return 0
+        if ! found=$(find "$dir" -maxdepth 1 -name "${g##*/}" 2>/dev/null) || [ -n "$found" ]; then return 0; fi
+    done
+    [[ $lower/ == */userdata/providers/* ]] || return 1
+    if ! found=$(find "$dir" -maxdepth 3 -type f \( -name auth.json -o -name '*token*' -o -name '*oauth*' -o -name '*credentials*' \) 2>/dev/null); then return 0; fi
+    [ -n "$found" ] || return 1
+    [ "${2:-0}" = 1 ] || return 0
+    while IFS= read -r g; do
+        if misses_logins "x.${g##*.}"; then return 0; fi
+    done <<<"$found"
+    return 1
+}
+
+misses_logins() {
+    [[ $1 =~ ^[A-Za-z0-9_.*-]*\.(md|mdx|jsonl|toml|sh|py|go|rs|js|mjs|cjs|jsx|ts|tsx|css|html)$ ]]
 }
 
 cloud_cred_path() {
@@ -921,6 +963,122 @@ rs_shift_glob_secret() {
     return 1
 }
 
+# shellcheck disable=SC2016 # the written forms of $HOME and $PWD
+rs_search_word() {
+    local f=$1
+    local -a g
+    case "$f" in
+        \~ | \~/*) f=$HOME${f#\~} ;;
+        '$HOME' | '$HOME/'*) f=$HOME${f#'$HOME'} ;;
+        '${HOME}' | '${HOME}/'*) f=$HOME${f#'${HOME}'} ;;
+        '$CODEX_HOME' | '$CODEX_HOME/'*) f=${CODEX_HOME:-}${f#'$CODEX_HOME'} ;;
+        '${CODEX_HOME}' | '${CODEX_HOME}/'*) f=${CODEX_HOME:-}${f#'${CODEX_HOME}'} ;;
+        '$PWD' | '$PWD/'*) f=.${f#'$PWD'} ;;
+        '${PWD}' | '${PWD}/'*) f=.${f#'${PWD}'} ;;
+    esac
+    g=("$f")
+    if [ "$2" = 1 ]; then
+        local IFS=''
+        rs_expand "$f"
+        IFS=$' \t\n'
+    fi
+    for f in "${g[@]}"; do
+        if login_folder "$f" "$3"; then RS_LOGIN=$f; return 0; fi
+    done
+    return 1
+}
+
+rs_search_pass() {
+    local s=0 i n w prog rec take ends named some other
+    local -a idx at
+    [[ $cmd == *grep* || $cmd == *rg* || $cmd == *ag* ]] || return 1
+    if [ "${GU_TOKENIZED:-0}" != 1 ]; then
+        [[ $cmd =~ (^|[^A-Za-z0-9_-])(rg|ripgrep|ag|[a-z]*grep)[[:space:]] ]] || return 1
+        set -f
+        for w in ${cmd//[\'\"\;\|\&\(\)]/ }; do
+            if rs_search_word "$w" 0 0; then set +f; return 0; fi
+        done
+        set +f
+        return 1
+    fi
+    while [ "$s" -lt "$ST_NSEG" ]; do
+        read -r -a idx <<<"${GU_SW[s]:-}"
+        n=${#idx[@]} i=${GU_CORE[s]:-0} rec=0 take='' ends=0 named=0 some=0 other=0 at=()
+        s=$((s + 1))
+        [ "$i" -lt "$n" ] || continue
+        prog=${ST_W[idx[i]]##*/}
+        case "$prog" in
+            grep | egrep | fgrep | zgrep | ugrep) prog="grep" ;;
+            rg | ripgrep) prog=rg rec=1 ;;
+            ag) rec=1 ;;
+            rgrep) prog="grep" rec=1 ;;
+            git)
+                while [ "$i" -lt "$n" ] && [ "${ST_W[idx[i]]}" != grep ]; do i=$((i + 1)); done ;;
+            *) continue ;;
+        esac
+        while i=$((i + 1)); [ "$i" -lt "$n" ]; do
+            w=${ST_W[idx[i]]}
+            if [ -n "$take" ]; then
+                if [ "$take" = glob ]; then
+                    if misses_logins "$w"; then some=1; else other=1; fi
+                elif [ "$take:$w" = mode:recurse ]; then
+                    rec=1
+                fi
+                take=''
+                continue
+            fi
+            if [ "$ends" = 1 ]; then at[${#at[@]}]=$i; continue; fi
+            case "$w" in
+                --) ends=1 ;;
+                --no-index) rec=1 ;;
+                --rec* | --deref* | --d*=recurse) if [ "$prog" = grep ]; then rec=1; fi ;;
+                --files) continue 2 ;;
+                --directories) take=mode ;;
+                --include=* | --glob=* | --iglob=*) if misses_logins "${w#*=}"; then some=1; else other=1; fi ;;
+                --include | --glob | --iglob) take=glob ;;
+                --regexp=* | --file=*) named=1 ;;
+                --regexp | --file) named=1 take=skip ;;
+                --context | --after-context | --before-context | --max-count | --exclude | --exclude-dir | --exclude-from | --type | --type-not | --max-depth | --threads | --sort | --sortr | --replace | --color | --colors | --encoding | --ignore-file | --pre | --max-columns | --max-filesize)
+                    if [ "$prog:$w" != grep:--color ]; then take=skip; fi ;;
+                --*) ;;
+                -?*)
+                    w=${w#-}
+                    while [ -n "$w" ]; do
+                        case "$prog:${w:0:1}" in
+                            grep:[rR]) rec=1 ;;
+                            grep:d) take=mode ;;
+                            *:[ef]) named=1 take=skip ;;
+                            rg:g) take=glob ;;
+                            *:[ABCm] | grep:D | rg:[tTjMrEd]) take=skip ;;
+                        esac
+                        w=${w:1}
+                        [ -n "$take" ] || continue
+                        if [ -n "$w" ]; then
+                            if [ "$take" = glob ]; then
+                                if misses_logins "$w"; then some=1; else other=1; fi
+                            elif [ "$take:$w" = mode:recurse ]; then
+                                rec=1
+                            fi
+                            take='' w=''
+                        fi
+                    done ;;
+                *) at[${#at[@]}]=$i ;;
+            esac
+        done
+        [ "$rec" = 1 ] || continue
+        [ "$other" = 0 ] || some=0
+        if [ "$named" = 0 ] && [ "${#at[@]}" -gt 0 ]; then at=("${at[@]:1}"); fi
+        if [ "${#at[@]}" -eq 0 ]; then
+            if [[ $prog == [ra]g ]] && [ "$s" -gt 1 ] && [ "${ST_SEP[s - 2]:-}" = '|' ]; then continue; fi
+            if rs_search_word . 0 "$some"; then return 0; fi
+        fi
+        for i in ${at[@]+"${at[@]}"}; do
+            if rs_search_word "${ST_W[idx[i]]}" "${ST_G[idx[i]]:-0}" "$some"; then return 0; fi
+        done
+    done
+    return 1
+}
+
 RS_FOLDER_CAP=32
 rs_cd_targets() {
     local s=0 i n w core take text re by
@@ -1044,7 +1202,7 @@ rs_folders() {
     rs_cd_targets "$1"
     [ "${#RS_CD[@]}" -gt 0 ] || return 0
     _tolower_ascii "$1"
-    re='\.ssh|\.aws|\.kube|\.docker|gcloud|(^|[^a-z])gh/|\.himmel|secrets/|peer-bridge|config-audit|legacy_cred|api-credit|userdata|\.codex|\.gemini|\.cursor|cursor/|\.grok'
+    re='\.ssh|\.aws|\.kube|\.docker|gcloud|(^|[^a-z])gh/|\.himmel|secrets/|peer-bridge|config-audit|legacy_cred|api-credit|userdata|\.codex|\.gemini|\.cursor|cursor/|\.grok|auth\.json|\.claude/?([^/a-z0-9._-]|$)'
     if [[ $_TOLOWER_OUT =~ $re ]]; then all=1; fi
     re='(^|[^A-Za-z0-9_-])(cd|pushd)[[:space:]]|-C|--chdir'
     if [[ "${GU_V[*]-} ${GU_ST:-} ${GU_RT:-}" =~ $re ]]; then all=1; fi
@@ -1055,6 +1213,8 @@ rs_folders() {
             "~${HOME##*/}" | "~${HOME##*/}/"*) t=$HOME${t#"~${HOME##*/}"} ;;
             '$HOME' | '$HOME/'*) t=$HOME${t#'$HOME'} ;;
             '${HOME}' | '${HOME}/'*) t=$HOME${t#'${HOME}'} ;;
+            '$CODEX_HOME' | '$CODEX_HOME/'*) t=${CODEX_HOME:-}${t#'$CODEX_HOME'} ;;
+            '${CODEX_HOME}' | '${CODEX_HOME}/'*) t=${CODEX_HOME:-}${t#'${CODEX_HOME}'} ;;
             '$PWD/'*) t=.${t#'$PWD'} ;;
             '${PWD}/'*) t=.${t#'${PWD}'} ;;
         esac
@@ -2731,6 +2891,15 @@ case "$tool" in
 
     Grep)
         gpath="$_rd_gpath"
+        case "$gpath" in \~ | \~/*) _rd_folder=$HOME${gpath#\~} ;; *) _rd_folder=${gpath:-.} ;; esac
+        _rd_kind=0
+        if misses_logins "$_rd_glob"; then _rd_kind=1; fi
+        if [ "${READ_SECRETS_OK:-0}" != 1 ] && login_folder "$_rd_folder" "$_rd_kind"; then
+            echo "⛔ block-read-secrets: refusing a search over a whole login folder: $_rd_folder" >&2
+            echo "    It would read the login token in it. Search one of its subfolders or files, or set glob to one kind of file, such as *.md." >&2
+            bypass_hint
+            exit 2
+        fi
         [ -z "$gpath" ] && exit 0
         if is_secret_path "$gpath"; then
             [ "${READ_SECRETS_OK:-0}" = "1" ] && exit 0
@@ -2869,6 +3038,10 @@ EOF
         rs_body_pass
         if [ "$g4_interp" = 1 ] && rs_interp_text "$cmd" && interp_env_dump "$REPLY"; then
             block=1; g4_note="an interpreter prints the whole environment or reads /proc/*/environ"
+        fi
+
+        if [ "$block" != 1 ] && rs_search_pass; then
+            block=1; g4_note="a search over a whole login folder reads the token in it: $RS_LOGIN; search a subfolder or a file, or add --include='*.md' (rg: -g '*.md')"
         fi
 
         if [ "$block" != 1 ]; then

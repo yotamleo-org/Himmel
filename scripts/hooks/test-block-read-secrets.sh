@@ -2892,6 +2892,61 @@ for w in 'cd ~/.ssh && ls -l' 'cd ~/.ssh && cat plain.pub' 'cd ~/.ssh && cat kno
     assert_rc "11262 allowed: $w" 0 "$(go_rc "$w")"
 done
 assert_rc "11262 a link to a file is no folder, and nothing is said" "" "$(cd "$nf_dir" && printf '%s' "$(j_bash 'cd readme && ls')" | bash "$HOOK" 2>&1)"
+mkdir -p "$nf_dir/home/.claude/projects" "$nf_dir/home/.grok/notes" "$nf_dir/moved/notes" "$nf_dir/plain/.claude" "$nf_dir/home/.t3/userdata/providers/y/notes" || exit 1
+for n in home/.claude/projects/a.md home/.claude/settings.json home/.grok/notes/a.md moved/auth.json moved/notes/a.md plain/.claude/a.md home/.t3/userdata/providers/y/notes/a.md; do
+    echo made up > "$nf_dir/$n" || exit 1
+done
+ln -s "$nf_dir/home/.codex" "$nf_dir/docs/codex" && ln -s "$nf_dir/moved" "$nf_dir/docs/moved" || exit 1
+mkdir -p "$nf_dir/home/.t3/userdata/providers/z" && echo made up > "$nf_dir/home/.t3/userdata/providers/z/login-token.txt" && mkdir -p "$nf_dir/home/.t3/userdata/providers/m" && echo made up > "$nf_dir/home/.t3/userdata/providers/m/oauth.md" || exit 1
+in_rc() { (cd "$nf_dir/$1" && HOME=$nf_dir/home && CODEX_HOME=${3-$nf_dir/moved} && export HOME CODEX_HOME && run_case "$2"); }
+j_search() { jq -cn --arg p "$1" --arg g "$2" '{tool_name:"Grep",tool_input:({pattern:"x"} + (if $p == "" then {} else {path:$p} end) + (if $g == "" then {} else {glob:$g} end))}'; }
+# shellcheck disable=SC2016 # $HOME is for the command under test
+for w in 'grep -r x ~/.codex' 'grep -rn x ~/.claude' 'grep -R x ~/.gemini/' 'grep -rn x $HOME/.grok' 'egrep -ri x "$HOME/.cursor"' 'grep --recursive x ~/.config/cursor' 'grep x -r ~/.codex' \
+    'grep -d recurse x ~/.codex' 'grep -drecurse x ~/.codex' 'grep --directories=recurse x ~/.codex' 'grep --directories recurse x ~/.codex' 'grep -rn x ~/.t3/userdata/providers/z' 'grep -rn --include=*.txt x ~/.t3/userdata/providers/z' 'grep -rn --include=*.md x ~/.t3/userdata/providers/m' 'grep -r -e x ~/.codex' 'grep -rex ~/.codex' 'grep -r -A 2 x docs ~/.codex' 'grep -r x docs/codex' 'grep -r x ~/.cod*' 'grep -rn x ~/.t3/userdata/providers/x' 'grep -rn x ~/.t3/userdata/providers' \
+    'rg x ~/.codex' 'ag x ~/.codex' 'rgrep x ~/.codex' 'rg -u x ~/.claude' 'rg -t json x ~/.codex' 'rg --files-with-matches x ~/.claude' 'git grep --no-index x ~/.codex' 'git grep --no-index x -- ~/.codex' \
+    'grep -r --include=*.json x ~/.codex' 'grep -r --include=* x ~/.codex' 'rg -g "!*.md" x ~/.codex' 'rg -g "*.md" -g "*.json" x ~/.codex' \
+    'cd ~/.codex && grep -r x .' 'cd ~/.codex && grep -r x' 'cd ~/.claude && rg x' 'cd ~ && grep -r x .claude' 'cd ~/.claude && grep -r settings.json' "bash -c 'grep -r x ~/.codex'" 'ls && grep -r x ~/.codex | head' \
+    'grep -r x moved' 'grep -r x docs/moved' 'cat moved/auth.json' 'cd moved && cat auth.json' 'cd moved && grep -r x .' 'cat docs/moved/auth.json' \
+    'rg x "$CODEX_HOME"' 'grep -r x ${CODEX_HOME}/' 'cat $CODEX_HOME/auth.json' 'cat "${CODEX_HOME}/auth.json"' 'cd "$CODEX_HOME" && cat auth.json' 'cd $CODEX_HOME && rg x'; do
+    assert_rc "11262 refused: $w" 2 "$(in_rc . "$(j_bash "$w")")"
+done
+# shellcheck disable=SC2016 # $CODEX_HOME is for the command under test
+for w in 'grep -r x docs' 'grep -rn x ~/.claude/projects' 'grep -n x ~/.claude/settings.json' 'grep -rn x ~/.grok/notes' 'rg x ~/.claude/projects' 'grep -rn --include=*.md x ~/.claude' "grep -rn --include='*.md' x ~/.codex" \
+    'rg -g "*.md" x ~/.claude' 'grep -rn --include=*.md x ~/.t3/userdata/providers/x' 'cd ~/.claude && grep -rn x projects' 'cd ~/.claude && ls | rg x' 'cd ~/.claude && grep -n x settings.json' 'grep -rn x plain/.claude' 'grep -rn x moved/notes' 'cat moved/notes/a.md' \
+    'grep -rn x ~/.t3/userdata/providers/y/notes' 'ls ~/.claude' 'git grep x' 'grep --directories=skip x ~/.codex' 'grep --directories skip x ~/.codex' 'grep -d skip x ~/.codex' 'rg --files ~/.codex' 'git grep -r x -- plain' 'git -C plain grep -r x -- ~/.codex' 'grep -rn x $CODEX_HOME/notes' 'cd ~/.claude && rg --files'; do
+    assert_rc "11262 allowed: $w" 0 "$(in_rc . "$(j_bash "$w")")"
+done
+assert_rc "11262 refused: a moved home with a relative name" 2 "$(in_rc . "$(j_bash 'grep -r x moved')" moved)"
+assert_rc "11262 refused: a file in a moved home with a relative name" 2 "$(in_rc . "$(j_bash 'cat moved/auth.json')" ./moved/)"
+assert_rc "11262 refused: into a moved home with a relative name" 2 "$(in_rc . "$(j_bash 'cd moved && cat auth.json')" moved)"
+assert_rc "11262 refused: a search in a moved home with a relative name" 2 "$(in_rc . "$(j_bash 'cd docs && cd ../moved && grep -r x .')" moved)"
+assert_rc "11262 allowed: the same folder without CODEX_HOME" 0 "$(in_rc . "$(j_bash 'grep -r x moved')" '')"
+while IFS='|' read -r want at path glob; do
+    assert_rc "11262 Grep in $at, path=$path glob=$glob" "$want" "$(in_rc "$at" "$(j_search "${path/\~/$nf_dir/home}" "${glob/SEP/$'\001'}")")"
+done <<'E'
+2|.|~/.codex|
+2|.|~/.claude/|
+2|.|~/.gemini|
+2|.|docs/codex|
+2|.|~/.codex|*.json
+2|.|~/.codex|!*.md
+2|.|~/.codex|*.{md,json}
+2|home/.codex||
+2|home/.codex|.|
+2|moved||
+2|.|moved|
+2|.|moved/auth.json|
+2|.|~/.t3/userdata/providers/x|
+2|.|docs|aSEPb
+0|.|docs|
+0|.||
+0|.|~/.claude/projects|
+0|.|~/.claude|*.md
+2|.|~/.t3/userdata/providers/m|*.md
+0|home/.claude||**.md
+0|.|plain/.claude|
+0|.|moved/notes|
+E
 rm -rf "$nf_dir"
 
 echo ""

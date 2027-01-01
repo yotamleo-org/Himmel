@@ -2167,7 +2167,14 @@ to it too); a worktree's own copy stays editable.
 while the registry does not load (`READ_SECRETS_OK=1` in the launching shell is
 the operator route). The codex and gemini token paths and
 T3's `userdata/providers/` token rule also stay in the hook, so no descriptor
-edit unfences them.
+edit unfences them. When `CODEX_HOME` is set where the hook runs, the
+`auth.json` in that folder counts as a token path too.
+
+A search over a whole folder that directly holds such a token is refused: the
+Grep tool, `grep -r`, `rg`, `ag` and `git grep --no-index`. A search of a
+subfolder or of a named file is allowed, and so is one that is held to another
+kind of file that is never a token, such as Markdown, `jsonl` or code
+(`--include='*.md'`, `rg -g '*.md'`, `glob` in the Grep tool).
 
 **`env -S` text.** The Bash arm decodes GNU `env -S` escapes
 (`\c \f \n \r \t \v \# \$ \_ \\ \' \"`, `${NAME}`) and judges the decoded
