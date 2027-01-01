@@ -6,6 +6,8 @@ set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../lib/git-clean.sh
 . "$SCRIPT_DIR/../lib/git-clean.sh"
+# shellcheck source=../lib/result.sh
+. "$SCRIPT_DIR/../lib/result.sh" || { echo "ERR break-glass: cannot load scripts/lib/result.sh" >&2; exit 20; }
 git_env_scrub
 FLEET_WORKERS='.workers'
 
@@ -172,10 +174,14 @@ sync_primary() {
 }
 
 op_station_status() {
-    local f bank vmspend now hb st age live=0 stale=0 oldest=0 lines=""
-    echo "host $(hostname 2>/dev/null) up $(cut -d' ' -f1 /proc/uptime 2>/dev/null)s"
-    echo "load $(cut -d' ' -f1-3 /proc/loadavg 2>/dev/null)"
-    echo "mem $(awk '/^MemAvailable:/{printf "%d MiB available", $2/1024}' /proc/meminfo 2>/dev/null)"
+    local f bank vmspend now hb st age live=0 stale=0 oldest=0 lines="" host=unknown up=unknown load=unknown mem=unknown
+    ! run_or_unknown hostname || host="$RESULT_OUT"
+    [ ! -r /proc/uptime ] || ! run_or_unknown cut -d' ' -f1 /proc/uptime || up="${RESULT_OUT}s"
+    [ ! -r /proc/loadavg ] || ! run_or_unknown cut -d' ' -f1-3 /proc/loadavg || load="$RESULT_OUT"
+    [ ! -r /proc/meminfo ] || mem="$(awk '/^MemAvailable:/{printf "%d MiB available", $2/1024}' /proc/meminfo)" || mem=unknown
+    echo "host $host up $up"
+    echo "load $load"
+    echo "mem $mem"
     echo "primary $(git -C "$PRIMARY" symbolic-ref --quiet --short HEAD 2>/dev/null || echo detached)" \
         "$(git -C "$PRIMARY" rev-parse --short HEAD 2>/dev/null)" \
         "$( [ -z "$(git -C "$PRIMARY" status --porcelain --untracked-files=no 2>/dev/null)" ] && echo clean || echo dirty)"

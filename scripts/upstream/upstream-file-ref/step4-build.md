@@ -63,7 +63,7 @@
 - Regenerate any hash/manifest artifacts with the repo's own tooling if it has
   them; run the same commands its CI runs.
 - Arm himmel's own CR gate on the throwaway clone once:
-  `bash "<primary-checkout>/scripts/cr/install-cr-gate.sh" --target
+  `bash "<primary-checkout>/scripts/handover/install-cr-gate.sh" --target
   '<clone-path>'` — the primary checkout, NEVER a worktree; this arming
   command names the clone by path, so it runs from wherever the session
   currently sits. Then review it: `/pr-check` takes no argument, ever

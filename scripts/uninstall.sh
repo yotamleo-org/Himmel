@@ -2929,6 +2929,7 @@ EOF
         fi
         continue
       fi
+      _strip_block="no block was there when it was checked"
       if [ -f "$_p" ]; then
         _ext_rc=0
         _ext_text="$(bash "$SCRIPT_DIR/lib/unwire-user-claude-md.sh" --extract "$_p" 2>/dev/null)" || _ext_rc=$?
@@ -2950,9 +2951,10 @@ EOF
             prov_read_outcome kept "$(jq -nc --arg p "$_p" '{kind:"block",path:$p,unit:$p}')" block-unrecorded-modified
             continue
           fi
+          _strip_block="$_ext_text"
         fi
       fi
-      if ! bash "$SCRIPT_DIR/lib/unwire-user-claude-md.sh" "$_p" "$_dry"; then
+      if ! bash "$SCRIPT_DIR/lib/unwire-user-claude-md.sh" --only-block "$_strip_block" "$_p" "$_dry"; then
         fail_step "[6/8] user rule file: could not strip himmel's block from $_p"
       elif [ "$_dry" -eq 0 ] && [ -f "$_p" ]; then
         _probe_rc=0
@@ -3959,7 +3961,13 @@ remove_command_shim "$_ix_qmdw" qmd qmd
 qmd_print_stub_kept_line "$_qmd_stub_unit"
 echo ""
 
-[ "$LEDGER_OK" -eq 1 ] && { prov_read_reconcile_report; echo ""; }
+if [ "$LEDGER_OK" -eq 1 ]; then
+  prov_read_reconcile_report
+else
+  _dry_lbl=""; [ "$DRY_RUN" -eq 1 ] && _dry_lbl="DRY: "
+  echo "${_dry_lbl}Reconcile report - no install record; the 'kept' lines above name what stays"
+fi
+echo ""
 
 if [ "$LEDGER_OK" -eq 1 ]; then
   if [ "$HALTED" -eq 1 ]; then
@@ -3973,7 +3981,7 @@ if [ "$LEDGER_OK" -eq 1 ]; then
       _prov_handled_keys=""
       if [ -n "$_prov_session_iid" ] && [ -n "$_prov_scan_ledger" ] && [ -f "$_prov_scan_ledger" ]; then
         _prov_handled_keys="$(jq -c --arg iid "$_prov_session_iid" \
-          'select(.iid==$iid and (.op=="restored" or .op=="removed" or (.op=="kept" and (.reason != "user-modified" and .reason != "already-absent" and .reason != "no-systemctl" and .reason != "unrecorded-plugin")))) | [(.path // ""), (.unit // "")]' \
+          "$PROV_READ_HANDLED_JQ"'select(.iid==$iid and handled(.op; .reason)) | [(.path // ""), (.unit // "")]' \
           "$_prov_scan_ledger")"
       fi
       _prov_handled_keys="

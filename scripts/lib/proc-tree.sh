@@ -3,10 +3,6 @@
 # spawned.
 #
 
-proc_tree_is_windows() {
-    [ -r "/proc/$$/winpid" ]
-}
-
 proc_tree_process_identity() {
     local pid="$1" value=""
     [ -n "$pid" ] || return 1

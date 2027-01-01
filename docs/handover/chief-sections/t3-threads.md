@@ -194,7 +194,7 @@ A detached or default-branch worktree is skipped, and the sweep appends nothing 
 
 **The chief override.** A cloud-lane session, an operator branch, a Dependabot branch, a hand-authored branch and a
 thread that settled before any pass have no stamp, and the gate refuses them until a chief stamps them. From the
-branch's worktree: `bash scripts/cr/set-impl-family.sh --model <id> --source <source> --actor chief --worktree <path>`,
+branch's worktree: `bash scripts/handover/set-impl-family.sh --model <id> --source <source> --actor chief --worktree <path>`,
 or `--author none --source <source> --actor chief --worktree <path>` for a branch no model wrote. For a T3 thread the
 source is `t3:<threadId>`; the sweep never overrides a source whose newest row has actor `chief`. The writer appends
 nothing when the newest row for the source already holds the same model, whoever wrote it: to take over a sweep row
@@ -203,7 +203,7 @@ stamp.
 
 **After a GO-key rotation** every earlier row stops verifying and the branch is held. A re-stamp does not clear that:
 each old row stays active and unverified until a signed void retires it. For each open branch, and each source and model
-its old rows name, void first, then stamp: `bash scripts/cr/set-impl-family.sh --void <source> --model <id> --actor chief
+its old rows name, void first, then stamp: `bash scripts/handover/set-impl-family.sh --void <source> --model <id> --actor chief
 --worktree <path>`, then the stamp. A void appended after the new stamp retires the new row too. Re-apply a chief
 override with its `--actor chief` stamp before the sweep runs on that thread, or the sweep, which no longer sees the old
 chief row, replaces it with a sweep row; threads with no override take the sweep. The sweep stamps only a thread's

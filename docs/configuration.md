@@ -968,7 +968,7 @@ CodeRabbit account for a signal the App already posts on the PR — and every
 CodeRabbit-driven fix round it forced cost an extra paid codex panel row too,
 because the cross-model marker needs a row at the NEW head. One PR (#523) ran
 twelve rounds spending a CodeRabbit call on nearly every one. Measure a
-branch's panel cost with `scripts/cr/cr-scores.sh --by-branch <branch>`. That
+branch's panel cost with `scripts/handover/cr-scores.sh --by-branch <branch>`. That
 paragraph IS the rationale and stays here, in the public doc; the longer-form
 argument behind it, and the budget/termination parts deliberately NOT
 implemented yet, are in the review-posture design note in the state repo.

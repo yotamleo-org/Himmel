@@ -1151,7 +1151,7 @@ git -C "$D1/repo" -c user.name=t -c user.email=t@example.com commit -q --allow-e
 git -C "$D1/repo" worktree add -q -b feat/aaa "$D1/wt-a"
 git -C "$D1/repo" worktree add -q -b feat/bbb "$D1/wt-b"
 d1_ledger="$D1/repo/.git/cr-critic-scores.jsonl"
-d1_stamp() { HOME="$D1/home" bash "$HERE/../../cr/set-impl-family.sh" --model claude-opus-5-5 --source "t3:$1" --actor sweep --worktree "$2" >/dev/null 2>&1; }
+d1_stamp() { HOME="$D1/home" bash "$HERE/../../handover/set-impl-family.sh" --model claude-opus-5-5 --source "t3:$1" --actor sweep --worktree "$2" >/dev/null 2>&1; }
 d1_stamp tb "$D1/wt-b"
 world
 printf '{"threads":[{"threadId":"ta","state":"waiting","worktreePath":"%s"},{"threadId":"tb","state":"running","worktreePath":"%s"},{"threadId":"ts","state":"settled"}],"owned":[]}\n' "$D1/wt-a" "$D1/wt-b" > "$STUB/t3-list.out"

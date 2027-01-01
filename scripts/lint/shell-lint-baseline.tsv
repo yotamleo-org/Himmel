@@ -97,7 +97,7 @@ scripts/ci/fork-drift-issue.sh	mktemp	1
 scripts/ci/jira-cli-smoke.sh	errexit	1
 scripts/ci/orphan-census.sh	gnu-flag	8	The session and scope lines read Linux process data only when procfs is there, checked at scripts/ci/orphan-census.sh:256. The program path comes from procfs on a host that has such links, checked at scripts/ci/orphan-census.sh:334, and from ps at scripts/ci/orphan-census.sh:337 on any other host.
 scripts/ci/orphan-census.sh	mktemp	1
-scripts/ci/run-shell-tests.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/ci/run-shell-tests.sh	gnu-flag	1	The number of suites that may run at once depends on the free Linux memory, read only when the kernel table is readable, checked in the line itself at scripts/ci/run-shell-tests.sh:2485. Without it the number is one unless SUITE_SLOTS sets another.
 scripts/ci/run-shell-tests.sh	mktemp	3
 scripts/ci/run-unchecked-mktemp-under-bwk.sh	errexit	1
 scripts/ci/test-check-hooks-on-pr-range.sh	errexit	4
@@ -109,7 +109,7 @@ scripts/ci/test-impacted-selection.sh	mktemp	1
 scripts/ci/test-orphan-census.sh	gnu-flag	3	The live session cases need setsid and Linux process data. They are skipped without them at scripts/ci/test-orphan-census.sh:342.
 scripts/ci/test-orphan-census.sh	mktemp	1
 scripts/ci/test-run-shell-tests-flake.sh	mktemp	1
-scripts/ci/test-run-shell-tests.sh	gnu-flag	3	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/ci/test-run-shell-tests.sh	gnu-flag	2	The case compares the Linux process namespace inside and outside the sandbox. It runs only when a real sandbox starts, tried at scripts/ci/test-run-shell-tests.sh:2084.
 scripts/ci/tmp-sweep.sh	mktemp	1
 scripts/clean-garden.sh	errexit	1
 scripts/clean.sh	errexit	1
@@ -495,7 +495,6 @@ scripts/lib/native-auth-pin.sh	gnu-flag	2	The local test server is allowed only 
 scripts/lib/own-test-run.sh	gnu-flag	1	The line checks that a process still belongs to the run before it is signalled. It runs only for a run that was started in a Linux control group, checked at scripts/lib/own-test-run.sh:114; other runs are matched by process group. A group that cannot be read counts as no match.
 scripts/lib/own-tree.sh	gnu-flag	4	The search for a process that still works in a file tree walks Linux processes. Only a btrfs tree, which exists on Linux alone, gets there: every other folder leaves at scripts/lib/own-tree.sh:99. What could not be read counts as busy.
 scripts/lib/proc-query.sh	gnu-flag	6	Procfs supplies Linux process fields and UUIDs. The capability check at scripts/lib/proc-query.sh:3 selects the ps and lsof fallbacks for process queries at :21, :31, :44, :53 and :63. UUID generation falls back to uuidgen at :71.
-scripts/lib/proc-tree.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/lib/py-armor.sh	gnu-flag	1
 scripts/lib/qmd-bin.sh	gnu-flag	1
 scripts/lib/register-auto-arm-hook.sh	errexit	1
@@ -674,7 +673,7 @@ scripts/t3/relay-bind.sh	gnu-flag	1	The relay closes inherited file descriptors 
 scripts/t3/test-harness-links.sh	gnu-flag	1	The fixture simulates absent procfs to exercise the Python fallback. The simulation is selected by the fixture check at scripts/t3/test-harness-links.sh:800.
 scripts/t3/test-prepare-t3-resume.sh	gnu-flag	1	The fixture forwards the in-memory file descriptor to a child on Linux. The capability check at scripts/t3/test-prepare-t3-resume.sh:112 selects the Linux cases or checks the unsupported-host refusal.
 scripts/t3/test-relay-bind.sh	gnu-flag	3	The relay fixture inspects Linux procfs to verify standard input and inherited descriptors. It skips on other platforms at scripts/t3/test-relay-bind.sh:9.
-scripts/telegram/break-glass.sh	gnu-flag	3	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/telegram/break-glass.sh	gnu-flag	3	The station status shows Linux uptime, load and memory. Each of the three lines from scripts/telegram/break-glass.sh:179 on checks that its kernel file is readable, and without it the value is unknown.
 scripts/telegram/dispatch-lane.sh	kill-after	1
 scripts/telegram/restart-bridge.sh	errexit	1
 scripts/telegram/restart-bridge.sh	gnu-flag	3	The supervisor working-directory check reads procfs when available at scripts/telegram/restart-bridge.sh:200 and falls back to lsof at :204. The older GNU stat timestamp probe falls back to BSD stat at :245.
@@ -759,7 +758,7 @@ scripts/usage/test-usage.sh	errexit	1
 scripts/usage/usage-compute.sh	errexit	1
 scripts/usage/usage-read.sh	errexit	1
 scripts/usage/usage-read.sh	mktemp	1
-scripts/verify/test-t2.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/verify/test-t2.sh	gnu-flag	1	The probe lists its open files from Linux process data. When the listing fails it writes that down and the check fails, at scripts/verify/test-t2.sh:179.
 scripts/vm/boat/boat-pool.sh	gnu-flag	1	The cleanup uses Linux directory descriptors when O_PATH is available at scripts/vm/boat/boat-pool.sh:790. Without O_PATH it uses the directory-relative chmod branch at :792.
 scripts/vm/boat/test-boat-run.sh	gnu-flag	1	Existing Linux-only fixture inspects child process IDs in procfs
 scripts/vm/ci-runner/egress-refresh.sh	errexit	1

@@ -1005,7 +1005,7 @@ the shared context assembler lands.
 
 ### CR gate in an adopter's own repo
 An adopter installs the gate on one repo, run from himmel's **primary checkout**, with
-`bash <primary-checkout>/scripts/cr/install-cr-gate.sh --target <path>`, then
+`bash <primary-checkout>/scripts/handover/install-cr-gate.sh --target <path>`, then
 reviews by starting a session whose cwd IS that repo and running a bare
 `/pr-check` there — `/pr-check` takes no argument, ever (operator
 ruling 2026-08-31); cwd alone selects the repo under review. The installed

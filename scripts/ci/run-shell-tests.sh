@@ -120,7 +120,7 @@
 #                      A cap overrun is rerun only if a full cap still fits
 #                      inside HOME_CANARY_TIMEOUT when set, else inside it
 #   SUITE_JOBS         suites run at once (default 1; on a GitHub Actions
-#                      runner the CPU count, capped at 4, except on Windows).
+#                      runner the CPU count, capped at 4).
 #                      Each suite keeps its own log, rc, cap and retry; its
 #                      output prints as one block when it finishes
 #   SUITE_PARALLEL_DENY the list of suites that run alone (default
@@ -1074,7 +1074,6 @@ _suite_lock_orphan_reap() {
   local -a _kids=() _kid_ids=()
   [ -n "$_pid" ] && [ -n "$_ident" ] || return 1
   case "$_oppid" in ''|*[!0-9]*) return 1 ;; esac
-  proc_tree_is_windows && return 1
   proc_tree_process_identity_matches "$_pid" "$_ident" || return 1
   proc_tree_process_alive "$_oppid"
   [ "$?" -eq 1 ] || return 1
@@ -1923,7 +1922,6 @@ _suite_tree() {
 _suite_stop() {
   local _pid _ident _i _n=0 _live=""
   local -a _pids=() _ids=()
-  ! proc_tree_is_windows || return 0
   ! _suite_ours "$watch_pid" "$watch_ident" || kill -TERM -"$watch_pid" 2>/dev/null
   _suite_root_safe || return 0
   for _pid in $(_suite_tree "$suite_pid"); do
@@ -2483,7 +2481,8 @@ _host_lock_ok=0
 if [ -n "$_flock_bin" ] && "$_flock_bin" -E 75 -n -s 9 9</dev/null 2>/dev/null; then _host_lock_ok=1; fi  # prim-ok: shared/exclusive lock, which with_lock cannot express; the kernel drops it when the holder dies
 suite_slots=1
 if [ "$sandbox_active" -eq 1 ] && [ "$_host_lock_ok" -eq 1 ]; then
-  _mem_kib=$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo 2>/dev/null) || _mem_kib=0  # swallow-ok: unknown RAM never earns a second slot
+  _mem_kib=0
+  if [ -r /proc/meminfo ]; then _mem_kib=$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo) || _mem_kib=0; fi
   case "$_mem_kib" in ''|*[!0-9]*) _mem_kib=0 ;; esac
   suite_slots=$(_suite_slot_default "$_ncpu" "$_mem_kib")
 fi
@@ -2584,7 +2583,7 @@ _suite_parallel_denied() {
 _suite_jobs_decide() {
   if [ -n "${SUITE_JOBS:-}" ]; then
     suite_jobs=$(_suite_num SUITE_JOBS "$SUITE_JOBS" 1)
-  elif [ "${GITHUB_ACTIONS:-}" = true ] && [ "${HIMMEL_TEST_FIXTURE:-}" != 1 ] && ! proc_tree_is_windows; then
+  elif [ "${GITHUB_ACTIONS:-}" = true ] && [ "${HIMMEL_TEST_FIXTURE:-}" != 1 ]; then
     suite_jobs=$(getconf _NPROCESSORS_ONLN 2>/dev/null) || suite_jobs=1  # swallow-ok: an unknown CPU count runs serial
     suite_jobs=$(_suite_num "the CPU count" "$suite_jobs" 1)
     [ "$suite_jobs" -le 4 ] || suite_jobs=4
@@ -2810,7 +2809,7 @@ _live_check() {
   live_msgs=""
   witness_msgs=""
   [ -n "$live_root" ] || return 0
-  if [ -n "${1:-}" ] && ! proc_tree_is_windows && kill -0 -- "-$1" 2>/dev/null; then
+  if [ -n "${1:-}" ] && kill -0 -- "-$1" 2>/dev/null; then
     _grace=0
     while _members=$(proc_tree_group_members "$1") && [ -n "$_members" ] && [ "$_grace" -lt 5 ]; do
       sleep 0.2
