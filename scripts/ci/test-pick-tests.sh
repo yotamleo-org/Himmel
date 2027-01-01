@@ -157,6 +157,8 @@ marketplace/plugins/luna-mcp/scripts/land-merge.sh scripts/ci/test-pr-plan.sh
 marketplace/plugins/himmel-bus/bin/bus scripts/ci/test-pr-plan.sh
 scripts/himmel-run/bin/himmel-run scripts/ci/test-pr-plan.sh
 scripts/jira/src/jira-destination.d.mts scripts/ci/test-pr-plan.sh
+marketplace/plugins/luna-mcp/.claude-plugin/plugin.json scripts/ci/test-pr-plan.sh
+scripts/jira/reconcile-config.json scripts/ci/test-pr-plan.sh
 scripts/ci/pick-tests.tsv scripts/cr/test-pr-check-prepublish.sh
 scripts/ci/test-bun-subfolder-home.sh scripts/ci/test-impacted-selection.sh
 scripts/handover/wrap-subtree-check.sh scripts/docs/test-dev-graph.sh
