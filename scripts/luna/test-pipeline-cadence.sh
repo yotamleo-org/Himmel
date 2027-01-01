@@ -127,9 +127,6 @@ assert_not_contains "LUNA_VAULT_PATH used verbatim (no Documents/luna append)" "
 dv_b=$(run_dv -u LUNA_VAULT_PATH HOME="/posix/home")
 assert_contains "default_vault POSIX shape is \$HOME/Documents/luna" "/posix/home/Documents/luna" "$dv_b"
 
-dv_d=$(run_dv -u LUNA_VAULT_PATH -u HOME)
-assert_contains "default_vault falls back to /tmp when HOME is unset" "/tmp/Documents/luna" "$dv_d"
-
 echo "TEST: resolve_user_home resolves the user home"
 RUH_SRC="$(sed -n '/^resolve_user_home()/,/^}/p' "$HOME_LIB")"
 run_ruh() { env "$@" bash -c "$RUH_SRC"$'\n'"resolve_user_home"; }
@@ -139,7 +136,9 @@ assert_contains "resolve_user_home POSIX shape is \$HOME" "/posix/home" "$ruh_po
 assert_not_contains "resolve_user_home returns home only (no Documents append)" "Documents" "$ruh_posix"
 
 ruh_floor=$(run_ruh -u HOME)
-assert_contains "resolve_user_home floor is /tmp when HOME is unset" "/tmp" "$ruh_floor"
+if [ -n "$ruh_floor" ] && [ -d "$ruh_floor" ]; then pass "resolve_user_home names a folder that exists when HOME is unset"; else fail "resolve_user_home names a folder that exists when HOME is unset" "$ruh_floor"; fi
+dv_d=$(run_dv -u LUNA_VAULT_PATH -u HOME)
+if [ "$dv_d" = "$ruh_floor/Documents/luna" ]; then pass "default_vault follows resolve_user_home when HOME is unset"; else fail "default_vault follows resolve_user_home when HOME is unset" "$dv_d"; fi
 
 CSTATE="$TMP_ROOT/cron-state"
 mkdir -p "$CSTATE"

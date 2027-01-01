@@ -13,7 +13,7 @@ _ST_LIB="$LIB_DIR/session-transcript.sh"
 
 command -v jq >/dev/null 2>&1 || { printf 'session-analyzer: jq not found (required)\n' >&2; exit 1; }
 
-_HOME="${HOME:-/tmp}"
+_HOME=~
 
 PROJECTS_DIR="$_HOME/.claude/projects"
 OUT_PATH=""

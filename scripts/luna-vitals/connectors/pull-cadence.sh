@@ -15,8 +15,6 @@ case "${1:-}" in
     # shellcheck source=../../lib/crontab-locked-rmw.sh
     . "$_CADENCE_SCRIPT_DIR/../../lib/crontab-locked-rmw.sh"
 
-    BAT_DIR="${PULLCADENCE_BAT_DIR:-${HOME:-/tmp}/.claude/pull-cadence}"
-
     resolve_himmel_root() {
         local common_dir
         command -v git >/dev/null 2>&1 || return 1
@@ -41,6 +39,7 @@ case "${1:-}" in
     # shellcheck source=../../lib/cadence-format.sh
     # shellcheck disable=SC1091
     . "$_CADENCE_SCRIPT_DIR/../../lib/cadence-format.sh"
+    BAT_DIR="${PULLCADENCE_BAT_DIR:-$(cadence_user_home)/.claude/pull-cadence}"
     # shellcheck source=../../cadence-cron.sh
     . "$_CADENCE_SCRIPT_DIR/../../cadence-cron.sh" || exit 4
     # shellcheck source=../../lib/observability-registry.sh
