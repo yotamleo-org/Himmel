@@ -4,7 +4,7 @@
 set -u -o pipefail
 
 PLUGIN="$(cd "$(dirname "$0")/.." && pwd)"
-TMP="$(mktemp -d)"
+TMP="$(mktemp -d "${TMPDIR:-/tmp}/related-notes.XXXXXX")" || exit 1
 trap 'rm -rf "$TMP"' EXIT
 pass=0
 fail=0
