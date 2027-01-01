@@ -1,38 +1,20 @@
 #!/usr/bin/env bash
-# scripts/ci/check-ci-install-locks.sh — assert every package install the CI
-# runs is locked to artifacts we reviewed, not to whatever a registry serves
-# that day.
-#
-#   1. pip     every `pip install` in .github/workflows/*.yml and the CI image
-#              Dockerfile is `--require-hashes -r <file>`, and every entry of
-#              that file carries a --hash=sha256: (the whole closure, not just
-#              the top-level pins).
-#   2. npm/bun every `npm ci`, `npm install` and `bun install` carries
-#              --ignore-scripts, unless that line (or the comment line right
-#              above it) holds `install-scripts-ok: <reason>`.
-#   3. claude  the claude CLI is never `npm install`ed by name: the native
-#              binary comes through pin_fetch with the sha256 pinned in
-#              scripts/machine-setup/installer-pins.sh, whose version equals
-#              ci.yml's CLAUDE_CLI_VERSION, and the very next command installs
-#              the file pin_fetch verified. npm/bun i|install|add, npx and bunx
-#              by name are all refused.
-#   4. shellcheck-py   the version in requirements-shellcheck.txt equals the
-#              rev the pre-commit hook pins in .pre-commit-config.yaml.
-#   5. dependabot      every package-ecosystem has a cooldown of at least
-#              3 days, and a pip entry exists while requirements files do.
-#
-# Line-based, like check-actions-pinned.sh: backslash continuations are joined,
-# full-line comments dropped, and each `&&` / `||` / `;` / `|` segment is checked
-# alone, so `cd x && bun install` cannot hide an unguarded second install.
-#
-# Usage:
-#   check-ci-install-locks.sh [repo-root]    # default: the checkout this lives in
-#
-# Exit codes:
-#   0 — every install is locked
-#   1 — at least one violation (each is printed as `ERROR: file:line: ...`)
-#   2 — the scan itself failed (no .github/ under the root)
+# Asserts that every package install the CI runs is locked to artifacts we reviewed.
+# Exit: 0 every install locked, 1 violations, 2 no .github/ under the root.
 set -uo pipefail
+case "${1:-}" in
+-h|--help)
+  cat <<'EOF'
+check-ci-install-locks.sh: every package install the CI runs is locked to artifacts we reviewed.
+Usage: check-ci-install-locks.sh [repo-root]    (default: this checkout)
+Checks: pip installs use --require-hashes -r with every entry hashed; npm and bun installs carry
+--ignore-scripts (or `install-scripts-ok: <reason>` on that line or the comment above); the claude CLI
+comes through pin_fetch, never by package name; the shellcheck-py version equals the pre-commit rev;
+every dependabot ecosystem has a cooldown of at least 3 days and pip is listed while requirements files exist.
+Exit: 0 all locked, 1 violations (ERROR lines), 2 no .github/ under the root.
+EOF
+  exit 2 ;;
+esac
 
 ROOT="${1:-$(cd "$(dirname "$0")/../.." && pwd)}"
 GH="$ROOT/.github"
@@ -43,7 +25,6 @@ MIN_COOLDOWN_DAYS=3
 failures=0
 err() { printf 'ERROR: %s\n' "$*"; failures=$((failures + 1)); }
 
-# `install-scripts-ok:`.
 segments() {
   awk '
     function flush(   n, i, parts, seg) {

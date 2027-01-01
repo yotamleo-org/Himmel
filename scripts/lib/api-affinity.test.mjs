@@ -523,7 +523,7 @@ function refresher(f, hold = false) {
   const script = join(mkdtempSync(join(ROOT, 'refresh-')), 'refresh.mjs');
   writeFileSync(script, `import { refreshSnapshot } from ${JSON.stringify(join(HERE, 'api-credit-state.mjs'))};
 console.log(JSON.stringify(refreshSnapshot(process.env, 'A',
-  { remaining: '1.00', grant: '1.00', starts: '2026-01-01', expires: '2030-01-01' })));\n`);
+  { remaining: '1.00', grant: '1.00', starts: '2026-01-01', expires: '2030-01-01', readAt: new Date().toISOString().replace(/\\.\\d+/, '') })));\n`);
   return actor(f, [script], { ...f.env, HIMMEL_API_CREDIT_SNAPSHOT: f.store, HIMMEL_API_LOCK_WAIT_MS: '10000' }, hold);
 }
 async function snapshotStays(f, refresh, verdict, ...writers) {

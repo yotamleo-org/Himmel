@@ -444,8 +444,7 @@ Cost are the Maintainer pages. Old `#/shift` and `#/report` links redirect to
 Chief and Maintainer page, whether the files that page reads exist (it never
 reads them, so every page load gets an answer at once): Chief pages need
 `HANDOVER_DIR`, Tool health the eval-runs ledger or the T3 state store, Cost a
-usage store; with
-`HIMMEL_UI_READ_MODEL=telemetry`, Tool health and Cost need the telemetry store.
+usage store or the T3 state store.
 An entry shows only when present, so an adopter machine sees no Chief or
 Maintainer page; the page you are on stays on the
 rail while the answer is pending or failed. A `page=` landing on a hidden page

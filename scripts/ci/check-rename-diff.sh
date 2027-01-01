@@ -1,34 +1,20 @@
 #!/usr/bin/env bash
 # Platform guard: POSIX bash 3.2+, GNU/BSD coreutils.
-#
-# check-rename-diff.sh [--registry FILE] [--warn] [<base>]
-# check-rename-diff.sh [--registry FILE] --report <dir>
-#
-# Refuse a retired name on the lines a pull request ADDS. The
-# rename registry (scripts/lib/rename-aliases.tsv) is the source of truth; no
-# list lives here. Rows scanned, by their direction column (the mode):
-#   prose, path, directory   direction fail          (prose: case-insensitive word)
-#   identifier, marker       direction old-to-new    (rows whose new name is still
-#                                                     pending-N2892 count too)
-#   env, env-prefix          any direction           (a prefix row matches any name
-#                                                     that starts with it)
-# Not scanned: keep rows (their name, or any name starting with a keep prefix,
-# is exempt), warn prose rows, and the registry file itself.
-#
-# A line carrying `old-term-ok` (the existing inline marker, `# old-term-ok:` or
-# `<!-- old-term-ok: ... -->`) is skipped. A prose word followed by `.name` is
-# code (`x.word`), not prose, and is skipped; a prose row whose new phrase
-# contains the old word ignores the new phrase (old `X`, new `Y X`).
-#
-# Default mode scans <base>...HEAD (base: origin/main, else main) and exits
-# 0 clean, 1 on a hit. --warn prints the hits and exits 0 (report mode: the CI
-# step uses it while the --report work list still has hits, then drops it).
-# --report <dir> scans every tracked line at the working tree, writes
-# <dir>/hits.txt (path:line: old -> new: text) and <dir>/by-file.tsv (count,
-# path, most hits first), prints the totals and exits 0. Exit 2: usage or git
-# failure.
-#
+# Refuses a retired name on the lines a pull request adds.
 set -uo pipefail
+case "${1:-}" in
+-h|--help)
+  cat <<'EOF'
+check-rename-diff.sh: refuse a retired name on the lines a pull request adds.
+Usage: check-rename-diff.sh [--registry FILE] [--warn] [<base>]    (scans <base>...HEAD; default origin/main, else main)
+       check-rename-diff.sh [--registry FILE] --report <dir>       (scan every tracked line)
+--registry: the rename list (default scripts/lib/rename-aliases.tsv). --warn: print hits without failing.
+--report: write <dir>/hits.txt and <dir>/by-file.tsv, print totals.
+A line carrying `old-term-ok` is skipped.
+Exit: 0 clean, 1 a hit (0 with --warn or --report), 2 usage, unreadable registry or git failure.
+EOF
+  exit 2 ;;
+esac
 
 here="$(cd "$(dirname "$0")" && pwd)"
 registry="$here/../lib/rename-aliases.tsv"

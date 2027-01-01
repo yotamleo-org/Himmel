@@ -2,8 +2,6 @@
 # Usage:
 #   bash scripts/cr/residue-scan.sh                  # <default-branch>...HEAD
 #   bash scripts/cr/residue-scan.sh --diff-file <f>  # a unified diff (-U0 ok)
-#
-# Stdout: "residue-scan (advisory): N finding(s)" then "  - [class] file:line: text".
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"

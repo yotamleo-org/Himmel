@@ -1,5 +1,5 @@
 import { expect, test, afterAll } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmdirSync, statSync, writeFileSync, rmSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmdirSync, statSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -215,6 +215,23 @@ linux("prune drops samples older than 14 days and events older than 90 days", ()
   expect(lines(h.events).length).toBe(1);
 });
 
+linux("hourly prunes rewrite a ledger once a day, not once an hour", () => {
+  const h = home();
+  mkdirSync(join(h.dir, ".himmel"), { recursive: true });
+  const hour = 3_600_000;
+  const row = (at: number) => `${JSON.stringify({ ts: new Date(at).toISOString() })}\n`;
+  writeFileSync(h.samples, Array.from({ length: 14 * 24 }, (_, i) => row(NOW - (14 * 24 - i) * hour)).join(""));
+  let rewrites = 0;
+  for (let i = 1; i <= 48; i++) {
+    const inode = statSync(h.samples).ino;
+    prune(h.env, NOW + i * hour);
+    if (statSync(h.samples).ino !== inode) rewrites++;
+    appendFileSync(h.samples, row(NOW + i * hour));
+    expect(lines(h.samples).length).toBeLessThanOrEqual(15 * 24 + 1);
+  }
+  expect(rewrites).toBe(2);
+});
+
 linux("a torn tail does not swallow the PSI abort: gate aborts and print refuses OP-2e", () => {
   const h = home();
   const f = fake();
@@ -306,7 +323,7 @@ linux("pruning a 14 day history stays inside a small fixed memory budget", () =>
   mkdirSync(join(h.dir, ".himmel"), { recursive: true });
   const row = collectSample(probes(f, () => NOW), {}, []);
   const at = (minutesAgo: number) => `${JSON.stringify({ ...row, ts: new Date(NOW - (minutesAgo + 0.5) * 60_000).toISOString() })}\n`;
-  let text = "";
+  let text = at(20_160 + 24 * 60);
   for (let i = 20_164; i >= 0; i--) text += at(i);
   writeFileSync(h.samples, text);
   const hwm = `const hwm = () => Number(/VmHWM:[^0-9]*([0-9]+)/.exec(require("node:fs").readFileSync("/proc/self/status", "utf8"))[1]);`;
@@ -321,6 +338,7 @@ linux("pruning a 14 day history stays inside a small fixed memory budget", () =>
   const kb = measured(`
     ${load}
     const before = hwm();
+    prune({ HOME: ${JSON.stringify(h.dir)} }, ${NOW});
     prune({ HOME: ${JSON.stringify(h.dir)} }, ${NOW});
     console.log(JSON.stringify({ before, after: hwm() }));`);
   console.log(`prune of 20165 rows (${text.length} bytes): VmHWM ${empty} kB in an empty Bun, ${kb.before} kB before, ${kb.after} kB after`);

@@ -123,7 +123,7 @@ keep 'a function defined before the loop' 'cat() { :; }; for x in a; do cat $x; 
 keep 'an eval before the loop' 'eval "$(cat f)"; for x in a; do cat $x; done'
 keep 'shfmt calls past the unroll budget' 'for x in a; do cat $x; done' PATH="$SANDBOX/slow:$PATH"
 
-echo "== chain: the real Bash PreToolUse members =="
+echo "== chain: the real Bash PreToolUse members and the probe =="
 MEMBERS=()
 while IFS= read -r m; do MEMBERS+=("$ROOT/$m"); done < <(
     jq -r '.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[].command' "$SETTINGS" \

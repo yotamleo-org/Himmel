@@ -1759,6 +1759,13 @@ check_claude_dir_target() {
 }
 
 deny_message() {
+    local advice="If this is a heredoc that only MENTIONS a settings path in its body (the
+write target is some other file) and its consumer is not a bare \`cat\` or \`tee\`, the
+guard cannot tell it from a write: write that file with the
+Write tool instead and retry."
+    [ "${OPEN_TARGET:-0}" = 0 ] || advice="The text of this note counts as part of the command because a target is not written
+out: name each file \`cat\` or \`tee\` writes in full (no variable but \$HOME or a leading
+\$PWD, no wildcard, nothing under /dev/ or /proc/) and retry."
     cat >&2 <<EOF
 ⛔ block-edit-live-settings: refusing $1 on \`$2\` — $3.
 
@@ -1772,10 +1779,7 @@ launch):
     cd .claude/worktrees/<your-worker>
     # edit .claude/settings.json there
 
-If this is a heredoc that only MENTIONS a settings path in its body (the
-write target is some other file) and its consumer is not a bare \`cat\` or \`tee\`, the
-guard cannot tell it from a write: write that file with the
-Write tool instead and retry.
+$advice
 $([ "${SHFMT_NOTE:-0}" = 1 ] && echo "shfmt is not on PATH, so the heredoc could not be read as data; install shfmt (a station install goes to a test VM first).")
 
 Bypass (single-run, set in the LAUNCHING shell — a per-call prefix cannot
@@ -4016,7 +4020,7 @@ esac
 if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
     cmd=$(printf '%s' "$input" | jq -r '.tool_input.command // empty' 2>/dev/null || true)
     cmd_n=$cmd
-    SHFMT_NOTE=0
+    SHFMT_NOTE=0 OPEN_TARGET=0
     hd_bsnl=$'\\\n'
     case "$cmd" in
         *"$hd_bsnl"*) ;;
@@ -4033,6 +4037,9 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
                     hd_text=$(printf '%s' "$hd_pos" | jq --argjson quoted "$hd_quoted" -r '
                         def body_ok: .text != null and (.text | contains("\\") | not);
                         def plain: .opaque == null and (.via | length) == 0 and (.assigns | length) == 0;
+                        def written_out: .t == "lit" and (.g | not) and (.v | test("^/+(dev|proc)/") | not);
+                        def tee_target: written_out
+                            or (.t == "amb" and (.raw | test("^(~|[$](HOME|PWD|[{](HOME|PWD)…[}])|\"[$](HOME|PWD|[{](HOME|PWD)…[}])(/([^\"$Z-a]|[_Za^]|\\[|\\])*)?\")((/|\"([^\"$Z-a]|[_Za^]|\\[|\\])*\"|'"'"'[^'"'"']*'"'"')(([^ -*;<>?Z-a{|}]|[#%_Za])|\"([^\"$Z-a]|[_Za^]|\\[|\\])*\"|'"'"'[^'"'"']*'"'"')*)?$")));
                         def gitsub:
                             if .prog == "git" and .argv[0].raw == "git" and all(.argv[]; .t == "lit" and (.g | not))
                             then .argv[1].raw else null end;
@@ -4062,20 +4069,24 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
                                             | any($all[]; reads($f))
                                         else false end)
                                 and all(.[]; any(.redirs[]?; .hdoc == true) or beside);
+                        def saved_note(target; tee_word):
+                            all(.[]; ((.prog == "cat" and .argv[0].raw == "cat") or (.prog == "tee" and .argv[0].raw == "tee")) and plain
+                                and (.prog == "cat" or all(.argv[]; tee_word))
+                                and all(.redirs[]?;
+                                    if .hdoc == true then body_ok
+                                    else (.op == ">" or .op == ">>") and (.w | target) end))
+                            and any(.[]; any(.redirs[]?; .hdoc == true));
                         (if .[-1].argv[0].raw == "__after_the_bodies__" then .[:-1] else [] end)
-                        | if length > 0
-                            and ((all(.[]; ((.prog == "cat" and .argv[0].raw == "cat") or (.prog == "tee" and .argv[0].raw == "tee")) and plain
-                                    and all(.redirs[]?;
-                                        if .hdoc == true then body_ok
-                                        else (.op == ">" or .op == ">>") and .w.t == "lit"
-                                            and (.w.raw | test("^/(dev|proc)/") | not) end))
-                                  and any(.[]; any(.redirs[]?; .hdoc == true)))
-                                or commit_message)
+                        | if length > 0 and (saved_note(written_out; tee_target) or commit_message)
                         then [.[] | ([.argv[].raw]
                             + [.redirs[] | select(.hdoc != true) | ((.fd // "") | tostring) + .op + " " + (.w.raw // "")])
                             | join(" ")] | join(" ; ")
+                        elif saved_note(true; true) or (map(select(any(.in[]; . == "subst") | not))
+                            | saved_note(true; true) and (saved_note(written_out; tee_target) | not)) then "open target"
                         else empty end' 2>/dev/null) || hd_text="" # swallow-ok: an empty text keeps the whole command
-                    if [ -n "$hd_text" ]; then
+                    if [ "$hd_text" = "open target" ]; then
+                        OPEN_TARGET=1
+                    elif [ -n "$hd_text" ]; then
                         cmd=$hd_text
                         cmd_n=$cmd
                     fi
