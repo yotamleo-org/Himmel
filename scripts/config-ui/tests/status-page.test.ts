@@ -108,6 +108,33 @@ test("the ticket page says what is missing: no session, no title, no merged pull
   expect(draw({ t: "PROJ-4" }).el.textContent).toContain("PROJ-999 · not found, so it holds nothing");
 });
 
+test("a ticket shows who moved it from stage to stage, the newest first, and says when that could not be read", () => {
+  const moves = [{ at: "2026-01-10T09:00:00.000+00:00", who: "Robin", from: "To Do", to: "In Progress" }, { at: "2026-01-11T09:00:00.000+00:00", who: "Kim", from: "In Progress", to: "In Review" }];
+  const shown = (extra: object, t = "PROJ-1") => draw({ t }, { ...model, ...extra }).el.find((e) => e.dataset.list === "moves").map((e) => e.find((x) => x.className === "w21-ev").map((x) => x.children.map((c) => (typeof c === "string" ? c : c.textContent)).slice(1)).concat([[e.textContent]]));
+  expect(shown({ moves: { "PROJ-1": moves } })[0].slice(0, 2)).toEqual([["In Progress → In Review", "Kim"], ["To Do → In Progress", "Robin"]]);
+  expect(shown({ moves: { "PROJ-101": moves } }, "PROJ-101")[0]).toHaveLength(3);
+  expect(shown({ moves: { "PROJ-1": "failed" } })[0][0][0]).toContain("could not be read from Jira");
+  expect(shown({ moves: { "PROJ-1": [] } })[0][0][0]).toContain("It was never moved.");
+  expect(shown({ tracker: "github" })).toEqual([]);
+});
+
+test("the stage history is asked once for each opening of a ticket, and never for a list", async () => {
+  const settle = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r)); };
+  const asked: string[] = [];
+  const reply = async (url: string) => {
+    if (url.includes("part=history")) { asked.push(new URL(url, "http://x").searchParams.get("t")!); return Response.json({ key: "PROJ-1", events: [] }); }
+    return url.includes("part=ticket") ? Response.json(fixture.more["PROJ-1"]) : url.includes("chain") ? new Response("no", { status: 404 }) : Response.json(fixture.model);
+  };
+  for (const [hash, want] of [["#/status", []], ["#/status?t=PROJ-1", ["PROJ-1"]]] as [string, string[]][]) await onPage(hash, reply, async (host) => {
+    const status = statusPage({ token: "t", onNeeds: () => {} }), unmount = status.mount();
+    try {
+      for (let i = 0; i < 3; i++) { await status.load(); await settle(); }
+      expect(asked).toEqual(want);
+      if (want.length) expect(host.textContent).toContain("It was never moved.");
+    } finally { unmount(); }
+  });
+});
+
 test("a ticket of another version says where it is and what here needs it, and an unknown one is not found", () => {
   const { el, went } = draw({ t: "PROJ-101" });
   expect(el.textContent).toContain("This ticket is in v0.9.2, not in v0.9.1.");
@@ -152,7 +179,7 @@ async function onPage(hash: string, reply: (url: string) => Promise<Response>, b
   put("history", { replaceState() {}, pushState() {} });
   put("localStorage", { getItem: () => null, setItem() {} });
   put("scrollX", 0); put("scrollY", 0); put("scrollTo", () => {}); put("addEventListener", () => {}); put("removeEventListener", () => {});
-  put("fetch", (url: string) => (url.includes("part=closed") ? Promise.resolve(Response.json(fixture.closed)) : reply(url)));
+  put("fetch", (url: string) => (url === "/api/machines" ? Promise.resolve(Response.json({ listed: true, machines: [] })) : url.includes("part=closed") ? Promise.resolve(Response.json(fixture.closed)) : reply(url)));
   page.document = { createElement: (tag: string) => new El(tag), createElementNS: (_: string, tag: string) => new El(tag), getElementById: () => host, addEventListener() {}, removeEventListener() {}, visibilityState: "visible", activeElement: null };
   try {
     await body(host, (next) => { reply = next; });
@@ -948,6 +975,19 @@ test("a link to a blocker stays in its row", () => {
   const { el } = draw(DESIGN, like(4, () => ({ blockedBy: ["PROJ-503"] })));
   expect(textsIn(rowOf(el, 500), "w21-won")).toEqual(["PROJ-503"]);
   expect(leadOf(el)).not.toContain("waiting");
+});
+
+test("14220: no open ticket leaves Waiting on empty", () => {
+  const waits = (step: string, extra: object = {}) => textsIn(rowOf(draw({ by: "prio", prio: "Low", promise: "1" }, like(2, () => ({ step, blockedBy: [], note: undefined, owed: 0, ...extra }))).el, 500), "w21-won");
+  const open = model.stages.filter((s) => s.id !== "done").flatMap((s) => s.steps).filter((s) => s.live).map((s) => s.id);
+  expect(open.length).toBeGreaterThan(20);
+  for (const step of open) expect([step, Boolean(waits(step)[0]) && waits(step)[0] !== "–"]).toEqual([step, true]);
+  expect(waits("todo/ready")).toEqual(["A free agent"]);
+  expect(waits("todo/backlog")).toEqual(["A place in the work"]);
+  expect(waits("todo/held")).toEqual(["Reason not known"]);
+  expect(waits("todo/held", { note: "Waiting for the chief’s decision" })).toEqual(["Waiting for the chief’s decision"]);
+  expect(waits("todo/part", { owed: 1 })).toEqual(["A proof"]);
+  expect(waits("done/merged")).toEqual(["–"]);
 });
 
 test("the sentence about the bars goes while a status is open", () => {
