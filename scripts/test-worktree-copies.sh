@@ -37,12 +37,13 @@ export PATH="$T/bin:$PATH"
 git checkout -q -b main
 printf 'report.md\nnode_modules/\n' > .gitignore
 echo one > code.txt
+echo a > credentials.json
 { git add . && git commit -qm one && echo two > code.txt && git commit -qam two; } || die "commit"
 { git remote add origin "$T/origin.git" && git push -q origin main && git --git-dir="$T/origin.git" symbolic-ref HEAD refs/heads/main; } || die "push"
 
 S="$T/scratch"
 clone() { git clone -q "$T/origin.git" "$S/$1" 2>/dev/null || die "clone $1"; }
-for n in plain a/b/c/build/e/f/g/deep big job/own number-7777/wt pr-head secret lender used linked staged nested module submodule env list-link/tmp/clone owned; do clone "$n"; done
+for n in plain a/b/c/build/e/f/g/deep big job/own number-7777/wt pr-head secret lender used linked staged nested module submodule env env-committed list-link/tmp/clone owned; do clone "$n"; done
 echo notes > "$S/job/recording.txt"
 O="$S/job/own"
 { echo only-here > "$O/new.txt" && git -C "$O" add new.txt && git -C "$O" commit -qm own; } || die "own"
@@ -56,8 +57,9 @@ mkdir "$O/node_modules" && echo built > "$O/node_modules/x.js"
 git -C "$S/pr-head" rev-parse HEAD > "$HOME/pr-head"
 git -C "$S/pr-head" commit -q --allow-empty -m after || die "pr-head"
 echo x > "$S/secret/my-token.txt"
-mkdir "$S/submodule/.git/modules"
-{ echo a > "$S/env/.env.sample" && git -C "$S/env" add .env.sample && git -C "$S/env" commit -qm env && echo b > "$S/env/.env.sample"; } || die "env"
+{ git -C "$S/submodule" -c protocol.file.allow=always submodule --quiet add "$T/origin.git" part && git -C "$S/submodule" commit -qm part; } || die "submodule"
+echo b > "$S/env/credentials.json"
+{ echo a > "$S/env-committed/.env" && git -C "$S/env-committed" add -f .env && git -C "$S/env-committed" commit -qm env; } || die "env-committed"
 mkdir "$S/list-link/tmp/himmel-kept"
 echo mine > "$T/mine.txt"
 ln -s "$T/mine.txt" "$S/list-link/tmp/himmel-kept/list.tsv"
@@ -111,7 +113,14 @@ expect "without --apply nothing is kept" gone "$S/himmel-kept"
 
 run --apply --min-days 0 "$S/list-link/tmp"
 expect "a list that is a link is not written through" grep -qx mine "$T/mine.txt"
-expect "and the clone stays" says "KEEP $S/list-link/tmp/clone: himmel-kept or its list is a link"
+expect "and the clone stays" says "KEEP $S/list-link/tmp/clone: a link lies in himmel-kept"
+rm -f "$S/list-link/tmp/himmel-kept/list.tsv"
+mkdir "$T/elsewhere"
+ln -s "$T/elsewhere" "$S/list-link/tmp/himmel-kept/$(date +%Y-%m-%d)"
+echo own > "$S/list-link/tmp/clone/own.txt"
+run --apply --min-days 0 "$S/list-link/tmp"
+expect "a day folder that is a link is not written through" gone "$T/elsewhere/clone"
+expect "and the clone stays too" says "KEEP $S/list-link/tmp/clone: a link lies in himmel-kept"
 
 run --apply --min-days 0 "$S"
 expect "it ends well" test "$RC" -eq 0
@@ -134,7 +143,8 @@ expect "the list names the file deleted there" grep -q "job/own.*deleted there .
 expect "a clone with the number of an open pull request stays" says "KEEP $S/number-7777/wt: an open pull request has its ticket number"
 expect "a clone at the commit of an open pull request stays" says "KEEP $S/pr-head: an open pull request has its commit"
 expect "a clone with a secret-looking file stays" says "KEEP $S/secret: a file with a secret-looking name"
-expect "a clone with a changed key file that git knows stays" says "KEEP $S/env: a file with a secret-looking name"
+expect "a clone with a changed key file that git knows stays" says "KEEP $S/env: a file with a secret-looking name lies in it"
+expect "a clone with a key file in its own commit stays" says "KEEP $S/env-committed: a file with a secret-looking name lies in its commits"
 expect "a clone with a submodule stays" says "KEEP $S/submodule: another repository lies in it"
 expect "a clone with more than 100 MB of its own stays" says "KEEP $S/big: it has 100 MB of its own files"
 expect "a clone whose history another one borrows stays" says "KEEP $S/lender: another clone borrows its history"

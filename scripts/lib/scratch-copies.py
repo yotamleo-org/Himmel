@@ -19,7 +19,7 @@ import time
 
 BUILT = {'node_modules', '__pycache__', '.pytest_cache', '.ruff_cache', '.mypy_cache', '.venv', 'dist', 'build', '.vitest', '.tokensave'}
 SECRET = re.compile(r'^\.env|secret|token|credential|\.(pem|key|p12)$', re.I)
-KEY_FILE = re.compile(r'^\.env|\.(pem|key|p12)$', re.I)
+KEY_FILE = re.compile(r'^\.env|\.(pem|key|p12)$|^(credentials?|secrets?|tokens?)(\.\w+)?$', re.I)
 NUMBER = re.compile(r'(?<!\d)\d{4,5}(?!\d)')
 BACKUP = 'refs/himmel-prune-backup/copies/'
 KEPT = 'himmel-kept'
@@ -109,7 +109,7 @@ def newest(top):
     for d, subs, files in walk(top):
         for n in files + subs + ['.']:
             st = os.lstat(os.path.join(d, n))
-            last = max(last, st.st_mtime, 0 if under(shared, [d]) else st.st_ctime)
+            last = max(last, st.st_mtime, 0 if under(shared, [d]) or d == top and n == '.' else st.st_ctime)
             size += st.st_blocks * 512 if stat.S_ISREG(st.st_mode) and st.st_nlink == 1 else 0
     return last, size
 
@@ -249,6 +249,9 @@ def judge(a, root, clone, lent, pulls, owned, limit):
     shas = missing_in(a.main, commits_of(clone))
     if shas and git(clone, 'rev-parse', '--is-shallow-repository').strip() != 'false':
         raise Keep('its history is cut off, so its commits cannot be kept')
+    names = git(clone, 'log', '-m', '--name-only', '--no-renames', '--format=', '-z', '--stdin', '--not', '--remotes', text=lines(shas)) if shas else ''
+    if any(KEY_FILE.search(os.path.basename(n.strip('\n'))) for n in names.split('\0')):
+        raise Keep('a file with a secret-looking name lies in its commits')
     return size, shas, own_files(clone)
 
 
@@ -256,8 +259,8 @@ def remove(a, root, clone, seen, limit):
     size, shas, files = seen
     day, rel = time.strftime('%Y-%m-%d'), os.path.relpath(clone, root)
     to = os.path.join(root, KEPT, day, rel)
-    if os.path.islink(os.path.join(root, KEPT)) or os.path.islink(os.path.join(root, KEPT, 'list.tsv')):
-        raise Keep('%s or its list is a link' % KEPT)
+    if any(os.path.realpath(p) != p for p in (to, os.path.join(root, KEPT, 'list.tsv'))):
+        raise Keep('a link lies in %s' % KEPT)
     if os.path.lexists(to):
         raise Keep('there is already a folder %s' % to)
     if shas:
@@ -271,7 +274,8 @@ def remove(a, root, clone, seen, limit):
     gone = [row[3:] for row in git(clone, 'status', '--porcelain', '-z', '--no-renames', '--untracked-files=no').split('\0') if 'D' in row[:2]]
     if missing_in(a.main, commits_of(clone)) or own_files(clone) != files or not all(same(os.path.join(clone, f), os.path.join(to, f)) for f in files):
         raise Keep('it changed during the clean-up')
-    if os.path.realpath(os.path.join(clone, '.git/objects')) in lenders(sum(find_clones(os.path.join(root, rel.split('/')[0])), [])):
+    near = [os.path.join(root, n) for n in os.listdir(root)] + (sum(find_clones(os.path.join(root, rel.split('/')[0])), []) if '/' in rel else [])
+    if os.path.realpath(os.path.join(clone, '.git/objects')) in lenders(near):
         raise Keep('another clone borrows its history')
     pulls = open_pulls(a.main)
     doubt(a, root, clone, pulls, owned_folders(), limit)
@@ -279,7 +283,14 @@ def remove(a, root, clone, seen, limit):
         for what in ['commit ' + s for s in sorted(shas)] + ['file ' + f for f in files] + ['note: deleted there ' + f for f in gone]:
             o.write('%s\t%s\tkept %s\n' % (day, rel, what.replace('\n', '?')))
         o.flush()
-        shutil.rmtree(clone)
+        aside = clone + '.going'
+        if os.path.lexists(aside):
+            raise Keep('%s is in the way' % aside)
+        os.rename(clone, aside)
+        if newest(aside)[0] > limit or under(aside, open_files()):
+            os.rename(aside, clone)
+            raise Keep('it changed during the clean-up')
+        shutil.rmtree(aside)
         o.write('%s\t%s\tremoved, %d MB\n' % (day, rel, size / 1e6))
 
 
