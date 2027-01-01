@@ -807,7 +807,7 @@ scripts/ci/run-shell-tests.sh	mkdir-claim	6	pre-existing directory creation flag
 scripts/ci/shellcheck-pr-range.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/codex/hook-smoke-demo.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/cr/dependabot-go.sh	mkdir-claim	2	the head's claim is decided by its owner file, created with noclobber; the other folder only marks a failed call
-scripts/cr/impacted-suites.sh	mkdir-claim	5	pre-existing directory creation flagged when adding the lock-claim check
+scripts/cr/impacted-suites.sh	mkdir-claim	4	pre-existing directory creation flagged when adding the lock-claim check
 scripts/cr/pr-check-offbox-keeper.sh	mkdir-claim	9	existing shell command lists and continuations counted by the expanded lock-claim check
 scripts/cr/pr-check-offbox.guest.sh	mkdir-claim	4	existing shell command lists and continuations counted by the expanded lock-claim check
 scripts/cr/pr-check-offbox.sh	mkdir-claim	5	existing shell command lists and continuations counted by the expanded lock-claim check
