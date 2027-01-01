@@ -7,14 +7,17 @@ instabox_cli() {
     timeout ${foreground:+"$foreground"} -k 2 "$secs" env -i HOME="$HOME" PATH="$PATH" LANG=C INSTABOX_NO_UPDATE_CHECK=1 INSTABOX_NO_TELEMETRY=1 instabox "$@" 2>/dev/null
 }
 
+instabox_used_up() { jq -er -f "$HERE/../../evidence/instabox-starts.jq" 2>/dev/null; }
+
 instabox_room() {
-    local org="$1" config="$2" usage money
+    local org="$1" config="$2" usage money why
     money='def money: type == "number" and . >= 0;
         def rated: if has("extraStartsUSD") then .extraStartsUSD elif .starts.extraMonthUSD == 0 then 0 else null end;
         def unrated: [.starts.extraMonthUSD - rated, 0] | max;
         def spent: .costUSD + unrated;
         def balance: .creditsUSD - ([spent - ([.allowanceUSD, .costUSD] | max), 0] | max);'
     usage=$(INSTA_CLI_SECS=60 instabox_cli usage --org "$org" --json </dev/null) || usage=""
+    if why=$(instabox_used_up <<<"$usage"); then log "instabox refused: $why"; return 1; fi
     jq -se "$money"'
         length == 1 and (.[0].cost | (.allowanceUSD | money) and (.creditsUSD | money) and (.costUSD | money)
             and (.overageUSD | money) and (.starts.extraMonthUSD | money) and (rated | money)
@@ -51,10 +54,23 @@ instabox_has_image() {
 }
 
 instabox_start() {
-    local machine="$1" org="$2" snapshot="$3"
+    local machine="$1" org="$2" snapshot="$3" why
     instabox_room "$org" "$4" || return 1
     INSTA_CLI_SECS=420 instabox_cli create --name "$machine" --org "$org" --snapshot "$snapshot" --delete-after "$((TIMEOUT + 900))s" \
-        --auto-suspend 0 --no-vault --secrets none --fail-fast --ready-timeout 5m --json </dev/null >"$SCRATCH/created" || { INSTA_ID="$machine" instabox_stop; return 2; }
+        --auto-suspend 0 --no-vault --secrets none --fail-fast --ready-timeout 5m --json </dev/null >"$SCRATCH/created" || {
+        # The same code can follow an accepted start, and rm says "not found" too early: only a list without the name makes it a plain no.
+        if jq -e '.error.code == "rate_limited"' "$SCRATCH/created" >/dev/null 2>&1; then
+            INSTA_CLI_SECS=60 instabox_cli rm "$machine" --yes </dev/null >/dev/null
+            if INSTA_CLI_SECS=60 instabox_cli ls --json </dev/null |
+                jq -es --arg n "$machine" 'length == 1 and (.[0] | type == "array" and all(.[]; .name != $n))' >/dev/null 2>&1; then
+                why=$(INSTA_CLI_SECS=60 instabox_cli usage --org "$org" --json </dev/null | instabox_used_up) || why="it takes no new start right now"
+                log "instabox refused: $why"
+                return 1
+            fi
+        fi
+        INSTA_ID="$machine" instabox_stop
+        return 2
+    }
     jq -ers --arg name "$machine" 'select(length == 1) | .[0] | select(.name == $name and .state == "running")
         | .id | strings | select(test("^[a-zA-Z0-9][a-zA-Z0-9_-]*$"))' "$SCRATCH/created" >"$SCRATCH/id" || {
         local left
