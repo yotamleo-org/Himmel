@@ -4805,7 +4805,6 @@ check_c78_shfmt() {
         "$hint (see docs/setup/new-machine.md)"
 }
 
-# Test seam: HIMMEL_DOCTOR_PROGRAM_PATH is searched for the programs instead of PATH.
 check_c154_programs() {
     local lib="$SELF_DIR/setup/ensure-tools.sh" missing
     # shellcheck source=setup/ensure-tools.sh disable=SC1091,SC2030
