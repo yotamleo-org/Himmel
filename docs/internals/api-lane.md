@@ -83,7 +83,8 @@ reading, so a strict limit cannot hide credit about to expire, but never by a re
 that a named call refuses: the summary names the reason instead. Stale reading (an automatic one older than ten
 minutes): calls by name are refused; automatic calls stay within the account cap. A reading that is malformed, or a snapshot file
 that holds no valid snapshot, refuses. An account with no reading at all is limited by its cap and our own
-record. It is off by default.
+record. The notes printed before a call then name this local limit as the stop, not the API's credit answer. It is
+off by default.
 
 On a credit-exhausted answer (exit 6) to an auto-routed call, the launcher marks the account
 and re-runs the same call on the next unmarked account the call may use, one pass over the

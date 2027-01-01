@@ -50,8 +50,11 @@ test('a reading of zero left is our estimate, not a block: the named account run
   assert.equal(f.called(), true);
   f.config.enforce_budget = true;
   f.save();
+  rmSync(f.paths.log);
   const e = f.run(f.good, { HIMMEL_API_JOB_ID: 'job-enforce' });
-  assert.match(e.stderr, /api bank gate said SKIPPED-BANK; an unknown, stale or estimated balance is not a block/);
+  assert.match(e.stderr, /api bank gate said SKIPPED-BANK; the local limit decides before the call reaches the API/);
+  assert.match(e.stderr, /reservation refused/);
+  assert.equal(f.called(), false);
 });
 
 test('no automatic A/B rotation: a named A with zero left runs on A and B stays untouched', () => {
@@ -440,6 +443,25 @@ test('auto routing launches on a snapshot older than 24 h and warns', () => {
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stderr, /WARN.*credit reading/);
   assert.equal(f.called(), true);
+});
+
+test('the launcher warning names the stop that applies, the same one as the credit line of the preflight', () => {
+  const local = /is the hard stop: a call past it is refused before it reaches the API/g;
+  const api = /the credit answer from the API is the hard stop/g;
+  for (const source of ['operator-console-snapshot', 'automatic-snapshot']) {
+    for (const enforce of [true, false]) {
+      const f = fixture();
+      f.config.enforce_budget = enforce;
+      for (const a of ['A', 'B']) Object.assign(f.snapshot.accounts[a], { source, starts_at: f.now - 400000, observed_at: f.now - 90000 });
+      f.save();
+      const r = launch(keyFiles(f), { HIMMEL_API_ACCOUNT: 'auto', HIMMEL_API_KIND: 'graphify', HIMMEL_API_JOB_ID: 'job-stop-1' });
+      const name = `${source}, enforce_budget ${enforce}: ${r.stderr}`;
+      assert.equal(r.status, 0, name);
+      assert.match(r.stderr, /WARN: no fresh credit reading/, name);
+      assert.deepEqual([r.stderr.match(local)?.length ?? 0, r.stderr.match(api)?.length ?? 0], enforce ? [2, 0] : [0, 2], name);
+      assert.doesNotMatch(r.stderr, /credit answer decides/, name);
+    }
+  }
 });
 
 test('auto routing launches with no snapshot file at all, inside the caps', () => {

@@ -680,7 +680,7 @@ fi
 CACHE_TTL="${HIMMEL_API_CACHE_TTL:-5m}"
 case "$CACHE_TTL" in 5m|1h) ;; *) refuse "HIMMEL_API_CACHE_TTL must be 5m or 1h" ;; esac
 
-AUTO_ROUTED=0 ROTATED=""
+AUTO_ROUTED=0 ROTATED="" PICK=""
 if [ "$STATION_CHAIN" = 0 ] && [ "$HIMMEL_API_ACCOUNT" = auto ] && llm_backend_api_account_list_ok "${HIMMEL_API_ROTATE_TRIED:-}"; then
   ROTATED="$HIMMEL_API_ROTATE_TRIED"
   ROLE_ACCTS="$(printf '%s' "${ROLE_ACCTS:-${LLM_API_ACCOUNTS// /,}}" | tr ',' '\n' | grep -vxF -e "${ROTATED//,/$'\n'}" | paste -sd, -)"
@@ -695,9 +695,6 @@ if [ "$HIMMEL_API_ACCOUNT" = auto ]; then
   fi
   case "$PICK" in *'"verdict":"PROCEED"'*) ;; *) refuse "auto routing: no account has room for the budget ($PICK)" ;; esac
   export HIMMEL_API_SNAPSHOT_OPTIONAL=1
-  case "$PICK" in *'"snapshot_stale":true'*)
-    echo "claude-api: WARN: no fresh credit reading; routing on our own spend estimate, the per-call budget bounds this call and Anthropic's credit answer decides" >&2 ;;
-  esac
   case "$PICK" in *'"over_estimate":true'*)
     echo "claude-api: WARN: our own spend estimate has no room left on either account; the call goes on and the API's credit answer decides" >&2 ;;
   esac
@@ -706,16 +703,23 @@ if [ "$HIMMEL_API_ACCOUNT" = auto ]; then
 fi
 
 ROSTER="$(node "$REPO/scripts/api-lane/roster.mjs")" || refuse "roster: ${ROSTER#reason=}"
-ROSTER_KEY="" ROSTER_ORG="" ROSTER_CYCLE=""
+ROSTER_KEY="" ROSTER_ORG="" ROSTER_CYCLE="" ENFORCED=""
 while IFS='=' read -r k v; do
   case "$k" in
     key_id) ROSTER_KEY="$v" ;; organization_id) ROSTER_ORG="$v" ;;
-    cycle_id) ROSTER_CYCLE="$v" ;; state_dir) STATE_DIR="$v" ;;
+    cycle_id) ROSTER_CYCLE="$v" ;; state_dir) STATE_DIR="$v" ;; enforce_budget) ENFORCED="$v" ;;
   esac
 done <<EOF
 $ROSTER
 EOF
 [ -n "$ROSTER_KEY" ] || refuse "roster has no key_id for account $HIMMEL_API_ACCOUNT"
+case "$AUTO_ROUTED:$PICK" in 1:*'"snapshot_stale":true'*)
+  if [ "$ENFORCED" = true ]; then
+    echo "claude-api: WARN: no fresh credit reading; the local limit is the hard stop: a call past it is refused before it reaches the API" >&2
+  else
+    echo "claude-api: WARN: no fresh credit reading; our own estimate blocks no call, the per-call budget bounds this one and the credit answer from the API is the hard stop" >&2
+  fi ;;
+esac
 
 KEY="${ANTHROPIC_API_KEY:-}"
 if [ -n "$KEY" ]; then
@@ -748,7 +752,9 @@ BANK_VERDICT="$(env -u CLAUDE_CODE_OAUTH_TOKEN -u ANTHROPIC_API_KEY "${LLM_API_O
 case "$BANK_VERDICT" in
   PROCEED) ;;
   SKIPPED-FLEET) refuse "api bank gate said SKIPPED-FLEET: the api lane is at its own admission limit" ;;
-  BANK-UNKNOWN|BANK-STALE|SKIPPED-BANK) echo "claude-api: note: the api bank gate said $BANK_VERDICT; an unknown, stale or estimated balance is not a block" >&2 ;;
+  BANK-UNKNOWN|BANK-STALE|SKIPPED-BANK)
+    if [ "$ENFORCED" = true ]; then echo "claude-api: note: the api bank gate said $BANK_VERDICT; the local limit decides before the call reaches the API" >&2
+    else echo "claude-api: note: the api bank gate said $BANK_VERDICT; an unknown, stale or estimated balance is not a block" >&2; fi ;;
   *) echo "claude-api: the api bank gate printed no known verdict" >&2; refuse "api bank gate said BANK-UNKNOWN" ;;
 esac
 
