@@ -2061,6 +2061,7 @@ function has_gnu_cmd_construct(s, depth,   n, i, c, j, k, ch, tok, u, base, rhs,
 
 function has_lang_fork(s,   part) {
     gsub(/\047[^\047]*\047/, "Q", s)
+    gsub(/\\./, "Q", s)
     while (match(s, /[$<>]?\([^()]*\)/)) {
         part = substr(s, RSTART, RLENGTH)
         s = substr(s, 1, RSTART - 1) "Q" substr(s, RSTART + RLENGTH)
@@ -2207,7 +2208,7 @@ FNR == 1 {
     if ($0 ~ ENVIRON["REGEX_CLASS_CMD"] && $0 ~ ENVIRON["PCRE_CLASS"]) finding("regex-class", FNR, $0)
     if ($0 ~ ENVIRON["BASH32"] || quoted_slash_subst($0)) finding("bash32", FNR, $0)
     if ($0 ~ ENVIRON["ECHO_FLAG"]) finding("echo-e", FNR, $0)
-    if (/^\[ -n .*\] \|\| export LANG=C[[:space:]]*$/) lang_at_start = 1
+    if (!hd_skip_cur && $0 == "[ -n \"${LC_ALL:-}${LANG:-}\" ] || export LANG=C") lang_at_start = 1
     if (!lang_at_start && !hd_skip_cur && index($0, "$(") && /(LC_[A-Z]+|LANG)=/) {
         if (has_lang_fork(strip_unquoted_comment($0))) finding("lang-fork", FNR, $0)
     }
