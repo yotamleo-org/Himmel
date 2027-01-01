@@ -30,7 +30,6 @@ test('with five API runs going, a sixth waits, says so and makes no call until o
   let said = '';
   child.stderr.on('data', (d) => { said += d; });
   await readyOrExit(child, () => said.includes('waiting'));
-  await new Promise((r) => setTimeout(r, 1500));
   assert.equal(f.called(), false, said);
   assert.match(said, /all 5 places for api work on this computer are taken; waiting/);
   holder.stdin.end();

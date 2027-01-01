@@ -22,7 +22,7 @@ turn_take() {
     while :; do
         for ((i = 1; i <= places; i++)); do
             { exec 7>>"$dir/$kind-$i"; } 2>/dev/null || { echo "turns: cannot open $dir/$kind-$i" >&2; return 2; }
-            if himmel_flock -n 7; then # prim-ok: tried without waiting, one file per place, held until the process ends
+            if himmel_flock -n 7; then
                 export HIMMEL_TURN_HELD="${HIMMEL_TURN_HELD:+$HIMMEL_TURN_HELD }$kind"
                 return 0
             fi

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests for turns.sh: places per kind, waiting, and a place that is free again after a kill.
+# Promise: too much heavy work starts at once on a computer, or work waits for ever on a place whose holder is gone.
 set -uo pipefail
 
 LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
