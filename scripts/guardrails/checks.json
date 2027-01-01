@@ -25,10 +25,11 @@
     {
       "id": "secrets-not-read",
       "name": "Secrets are not read",
-      "gives": "An agent cannot open or print your passwords and keys.",
+      "gives": "An agent cannot open or print the files that usually hold passwords and keys.",
       "example": "An agent wants to print the file .env. The command is refused, and your keys do not reach the chat.",
-      "whenStopped": "Nothing is broken. Tell the agent which single value it needs, or type the value yourself. To allow it for one session, start the agent with READ_SECRETS_OK=1.",
+      "whenStopped": "Nothing is broken. Do not paste the key into the chat: what you write there is kept. Put it where the program reads it yourself. To allow it for one session, start the agent with READ_SECRETS_OK=1.",
       "whenOff": "An agent can copy your keys into a chat, a log or a file without noticing.",
+      "limits": "It knows the files by their name and place, for example .env. A password inside an ordinary note is not noticed.",
       "default": "on",
       "switch": {
         "kind": "env",
@@ -67,10 +68,11 @@
     {
       "id": "no-key-in-web-search",
       "name": "No key in a web search",
-      "gives": "An access key never lands in a web search or a page address.",
+      "gives": "An access key of a known form does not land in a web search or in the address of a page that is opened.",
       "example": "An agent pastes an error text with a GitHub key into a web search. The search is refused.",
       "whenStopped": "Ask the agent to search again without the key. If the key was already sent somewhere, replace it with a new one.",
       "whenOff": "A key in an error text can end up at a search service.",
+      "limits": "It looks at the web search and the page reader that are built in, not at other tools that open pages.",
       "default": "off",
       "switch": {
         "kind": "plugin",
@@ -111,6 +113,7 @@
       "example": "You commit a note with a Telegram key in it. The commit is refused and names the place.",
       "whenStopped": "Take the key out of the file and commit again. If it was pushed before, replace the key with a new one.",
       "whenOff": "A key stays in the history of the project, even after you delete it from the file.",
+      "limits": "If your project has its own .pre-commit-config.yaml, only that list runs, so this check has to stand in it.",
       "default": "on",
       "switch": null,
       "group": "secrets",
@@ -240,10 +243,11 @@
     {
       "id": "no-edit-on-main",
       "name": "No edit on main",
-      "gives": "An agent works on its own copy and never directly on your main version.",
+      "gives": "An agent does not edit files while your project is on its main version.",
       "example": "An agent wants to create a file while the project is on main. The edit is refused, and main stays as it was.",
       "whenStopped": "Ask the agent to make a branch or a worktree and do the work there. To allow it for one session, start the agent with EDIT_ON_MAIN_OK=1.",
       "whenOff": "Unfinished work of an agent can land in your main version.",
+      "limits": "It looks at the tools that edit files, not at a command that writes one. Files that git ignores can still be changed.",
       "default": "on",
       "switch": {
         "kind": "env",
@@ -283,10 +287,11 @@
     {
       "id": "main-is-safe",
       "name": "Main is safe",
-      "gives": "Nobody commits or pushes directly to main, and nobody overwrites its history.",
+      "gives": "A push to main is refused, also one that would overwrite its history.",
       "example": "An agent types a push to main. The push is refused, and the change goes through a pull request.",
       "whenStopped": "Push a branch with its own name and open a pull request.",
       "whenOff": "A change can reach main without a look at it, or overwrite the work of others.",
+      "limits": "It guards what you push. Your own copy of main can still be changed on your computer. If your project has its own .pre-commit-config.yaml, only that list runs, so this check has to stand in it.",
       "default": "on",
       "switch": {
         "kind": "config",
@@ -338,10 +343,11 @@
     {
       "id": "no-open-findings",
       "name": "No merge with open findings",
-      "gives": "A change is not merged while a check is red or a review remark is open.",
+      "gives": "An agent cannot merge a change while a check is red or its review is not settled.",
       "example": "An agent wants to merge although a reviewer asked for a fix. The merge is refused, and the reason is named.",
       "whenStopped": "Fix what is named, or answer the remark and close it. Then merge again.",
       "whenOff": "An agent can merge a change that somebody has already found a fault in.",
+      "limits": "It reads the remarks of CodeRabbit. An open remark of a person alone does not stop the merge. A merge that you click on GitHub is not checked.",
       "default": "on",
       "switch": {
         "kind": "env",
@@ -382,10 +388,11 @@
     {
       "id": "no-half-finished-merge",
       "name": "No half-finished merge",
-      "gives": "Conflict marks from a merge do not land in your files.",
+      "gives": "A commit that still holds conflict marks from a merge is refused.",
       "example": "A file still holds a line of <<<<<<<. The commit is refused and names the file.",
       "whenStopped": "Open the file, keep the right lines, remove the marks and commit again.",
       "whenOff": "A file with conflict marks is saved and does not work any more.",
+      "limits": "If your project has its own .pre-commit-config.yaml, only that list runs, so this check has to stand in it.",
       "default": "on",
       "switch": null,
       "group": "work",
@@ -419,15 +426,11 @@
       "name": "Commit text in the agreed form",
       "gives": "Your history stays readable, and each change can be found again.",
       "example": "The commit text says \"fixed stuff\". It is refused, and the right form is shown.",
-      "whenStopped": "Write the text as type and subject, for example \"fix: the login page loads again\". If a ticket number is asked for and you use no tickets, set TICKET_ID_REQUIRED=0.",
+      "whenStopped": "Write the text as type and subject, for example \"fix: the login page loads again\".",
       "whenOff": "The history fills with texts that say nothing.",
+      "limits": "A ticket number is asked for only if ticketRequired is set to true. If your project has its own .pre-commit-config.yaml, only that list runs, so this check has to stand in it.",
       "default": "on",
-      "switch": {
-        "kind": "env",
-        "keys": [
-          "TICKET_ID_REQUIRED"
-        ]
-      },
+      "switch": null,
       "group": "work",
       "where": [
         "commit"
@@ -461,10 +464,11 @@
     {
       "id": "private-folders",
       "name": "Private folders stay here",
-      "gives": "A folder that you mark as private is not sent to outside tools or to other agents.",
+      "gives": "An agent that read a folder you marked as private can no longer start or write to other agents.",
       "example": "An agent read a file from your health folder. After that it cannot write to other agents.",
       "whenStopped": "Start a new session for the other work. The mark belongs only to the session that read the private folder.",
-      "whenOff": "Private notes can leave your computer through a tool or another agent.",
+      "whenOff": "Private notes can reach another agent, and through it another company.",
+      "limits": "It knows other agents, Higgsfield and graphify. Other connected tools and the web are not stopped.",
       "default": "on",
       "switch": null,
       "group": "private",
@@ -563,8 +567,9 @@
       "name": "No private traces",
       "gives": "Names of people, computers and private network addresses stay out of files that others can read.",
       "example": "A note holds a path with your user name. The commit is refused and names the line.",
-      "whenStopped": "Replace the name with a made-up one. If the line is right as it is, add the mark that the message shows.",
+      "whenStopped": "Replace the name with a made-up one. The mark that the message shows is only for a false alarm: with it the line goes out as it is.",
       "whenOff": "Your user name or a private address can land in public.",
+      "limits": "If your project has its own .pre-commit-config.yaml, only that list runs, so this check has to stand in it.",
       "default": "off",
       "switch": {
         "kind": "config",
@@ -687,6 +692,7 @@
       "example": "A script breaks when a file name has a space. The commit is refused and names the line.",
       "whenStopped": "Ask the agent to fix the line that is named.",
       "whenOff": "Such mistakes show up only when the script runs.",
+      "limits": "If your project has its own .pre-commit-config.yaml, only that list runs, so this check has to stand in it.",
       "default": "off",
       "switch": {
         "kind": "config",
@@ -770,9 +776,10 @@
       "id": "connected-tools",
       "name": "Connected tools ask the list first",
       "gives": "Connected tools do not delete, send or share unless the list allows it.",
-      "example": "A mail tool wants to send a message that nobody asked for. The call is refused.",
+      "example": "A mail tool wants to send a message, and the list does not allow it. The call is refused.",
       "whenStopped": "Add the tool to the list, if it should be allowed.",
       "whenOff": "A connected tool can delete or send without a question.",
+      "limits": "It knows the tools that stand in the list. Calls of an unknown tool are only written down.",
       "default": "off",
       "switch": null,
       "group": "himmel",
@@ -980,7 +987,7 @@
       "name": "No leftovers in the commit",
       "gives": "Files that a build or a test left behind are not saved.",
       "example": "A lock file of the wrong tool lies in a folder. The commit is refused.",
-      "whenStopped": "Delete the file and commit again.",
+      "whenStopped": "Take the file out of the commit with git restore --staged and its name. It stays on your computer.",
       "whenOff": "Files that nobody needs pile up in the project.",
       "default": "off",
       "switch": null,
@@ -999,13 +1006,93 @@
       "needs": [
         "git"
       ],
-      "messages": [],
+      "messages": [
+        "ERROR: artifact-leakage"
+      ],
       "members": [],
       "sources": [
         {
           "kind": "git-hook",
           "path": ".pre-commit-config.yaml",
           "hook": "artifact-leakage"
+        }
+      ]
+    },
+    {
+      "id": "outside-change-is-seen",
+      "name": "A change from outside is looked at",
+      "gives": "A change from somebody else is merged only after the owner has said yes.",
+      "example": "Somebody from outside opens a pull request. It waits until the owner has approved it.",
+      "whenStopped": "Wait for the approval. A new commit needs a new one.",
+      "whenOff": "A change from outside can be merged without a look at it.",
+      "default": "off",
+      "switch": null,
+      "group": "himmel",
+      "where": [
+        "pull-request"
+      ],
+      "stops": true,
+      "audience": "maintainers",
+      "agents": {
+        "claude": "no",
+        "codex": "no",
+        "antigravity": "no",
+        "grok": "no"
+      },
+      "needs": [],
+      "messages": [
+        "codeowner-review-gate"
+      ],
+      "members": [],
+      "sources": [
+        {
+          "kind": "workflow",
+          "path": ".github/workflows/codeowner-review-gate.yml",
+          "job": "gate"
+        }
+      ]
+    },
+    {
+      "id": "packages-are-old-enough",
+      "name": "No brand-new or known-bad package",
+      "gives": "A package that came out in the last three days or has a known fault is noticed before the merge.",
+      "example": "A pull request brings a package from yesterday. It waits until the package is three days old.",
+      "whenStopped": "Wait, or take the version before it.",
+      "whenOff": "A package that was taken over can get in before anybody has noticed it.",
+      "default": "off",
+      "switch": null,
+      "group": "himmel",
+      "where": [
+        "pull-request"
+      ],
+      "stops": true,
+      "audience": "maintainers",
+      "agents": {
+        "claude": "no",
+        "codex": "no",
+        "antigravity": "no",
+        "grok": "no"
+      },
+      "needs": [],
+      "messages": [
+        "Refuse a lockfile entry younger than 3 days"
+      ],
+      "members": [],
+      "sources": [
+        {
+          "kind": "workflow",
+          "path": ".github/workflows/lockfile-release-age.yml",
+          "job": "lockfile-release-age"
+        },
+        {
+          "kind": "workflow",
+          "path": ".github/workflows/socket-scan.yml",
+          "job": "scan"
+        },
+        {
+          "kind": "workflow",
+          "path": ".github/workflows/pr.yml",
+          "job": "security-scan"
         }
       ]
     }
@@ -1030,6 +1117,26 @@
       "session-run-hook.ts",
       "telegram-notification.sh",
       "telegram-session-end.sh"
-    ]
+    ],
+    "jobs": {
+      "why": "These build and test Himmel itself.",
+      "ids": [
+        "config-ui-e2e.yml:e2e",
+        "controlplane.yml:controlplane-test",
+        "core.yml:plan",
+        "core.yml:race",
+        "core.yml:test",
+        "core.yml:build",
+        "core.yml:release",
+        "pr.yml:lint",
+        "pr.yml:pick",
+        "pr.yml:go",
+        "pr.yml:part",
+        "pr.yml:arch-package",
+        "pr.yml:tests",
+        "test-record.yml:record",
+        "test-record.yml:missing"
+      ]
+    }
   }
 }
