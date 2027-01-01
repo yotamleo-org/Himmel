@@ -12,7 +12,7 @@ Get started
   Moving from an older install
 Use it
   The daily loop
-  The development graph
+  How a change ships
   Slash commands
   The himmelctl command
   Settings & configuration

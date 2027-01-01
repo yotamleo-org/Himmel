@@ -181,6 +181,14 @@ test("13824: a notice of a closed ticket is dropped, one of an open ticket stays
   expect([got.rows.map((r) => r.id), got.noCause]).toEqual([["o1", "o3", "o4", "o7", "o8", "o11"], ["o6"]]);
 });
 
+test("14127: the answers are looked up, not searched for again with every row", () => {
+  const count = 200;
+  let reads = 0;
+  const rows = readLedger(written(Array.from({ length: count }, (_, i) => ruling(`o${i + 1}`)))).rows.map((r) => Object.defineProperty({ ...r }, "answers", { get: () => { reads++; return undefined; } }));
+  expect(liveRows(rows, () => false).noCause).toHaveLength(count);
+  expect(reads).toBeLessThan(count * 10);
+});
+
 test("13230: a damaged line is counted, and a blank one is not", () => {
   const good = [step("o1"), { op: "correct", ref: "o1", text: "x" }, { op: "close", ref: "o9" }];
   for (const bad of ["[1]", '"o1"', "5", "null", "{}", '{"op":"edit","id":"o2"}', '{"op":"add","id":"o2"', "{} {}"]) {

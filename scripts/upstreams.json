@@ -40,7 +40,7 @@
     "registries": [
       "scripts/lanes/lanes.json",
       "scripts/handover/critics.json",
-      "scripts/lanes/routing-table.json",
+      "scripts/models/supported-models.json",
       "scripts/lanes/lib/model-prices.tsv"
     ],
     "known_ids": [
@@ -207,9 +207,9 @@
       "kind": "commit_head",
       "mode": "pin",
       "tracked_repo": "jarrodwatts/claude-hud",
-      "pinned_commit": "83e98cf0806d137ea94133ea4945821ede9ee420",
+      "pinned_commit": "932c5de9578b182f025b781665eb745c1b4cd6f0",
       "tier": "A",
-      "note": "Vendored at marketplace/plugins/claude-hud (VENDORED.md); pin = 83e98cf, v0.14.1 (previously cf95a32 v0.13.1 plus two docs commits; v0.13.0 3bb6835; v0.12.0 a759168; v0.11.3 5621429; v0.11.2 02d73c4; v0.11.1 45b5885). The local vendored-tree drift (our own edits) is separately guarded by scripts/statusline/check-hud-drift.sh (himmel-dev pre-commit); this entry guards UPSTREAM advance. Not in marketplace.json by design — it is the statusline renderer (wired via node), not a marketplace plugin."
+      "note": "Vendored at marketplace/plugins/claude-hud (VENDORED.md); pin = 932c5de, v0.23.1 (previously v0.14.1 83e98cf; cf95a32 v0.13.1 plus two docs commits; v0.13.0 3bb6835; v0.12.0 a759168; v0.11.3 5621429; v0.11.2 02d73c4; v0.11.1 45b5885). The local vendored-tree drift (our own edits) is separately guarded by scripts/statusline/check-hud-drift.sh (himmel-dev pre-commit); this entry guards UPSTREAM advance. Not in marketplace.json by design — it is the statusline renderer (wired via node), not a marketplace plugin."
     },
     {
       "name": "rtk",

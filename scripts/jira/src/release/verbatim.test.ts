@@ -128,6 +128,28 @@ describe('question block', () => {
     expect(shortAnswer(blockFile('yes 1.1.3', [{ answer: 'yes 1.1.3', meaning: 'place it in v1.1.3' }, { answer: 'no', meaning: 'leave it out' }]), 'yes 1.1.3')).toEqual({ ok: true });
   });
 
+  describe('a plain word on a yes or no question', () => {
+    const yesNo = [{ answer: 'yes', meaning: 'go ahead' }, { answer: 'no', meaning: 'do not' }];
+
+    it('counts as yes or no', () => {
+      for (const w of ['ok', 'OK.', 'okay', 'y', 'yep', 'go', 'approved', 'n', 'nope']) {
+        expect(shortAnswer(blockFile(w, yesNo), w, 'ACME-1'), w).toEqual({ ok: true });
+        expect(checkWords(blockFile(w, yesNo), w), w).toEqual({ ok: true });
+      }
+    });
+
+    it('is refused when the question has other options', () => {
+      expect(shortAnswer(blockFile('ok'), 'ok')).toMatchObject({ ok: false });
+      expect(shortAnswer(blockFile('ok', [...yesNo, { answer: 'later', meaning: 'ask again' }]), 'ok')).toMatchObject({ ok: false });
+    });
+
+    it('is refused when the answer says more than that word', () => {
+      for (const said of ['yes, but not the second part', 'ok but wait']) {
+        for (const quote of [said, 'yes', 'ok']) expect(shortAnswer(blockFile(said, yesNo), quote), `${said} / ${quote}`).toMatchObject({ ok: false });
+      }
+    });
+  });
+
   it('shortAnswer refuses what is not the listed answer', () => {
     const mac = [{ answer: 'mac-ci no', meaning: 'skip the mac run' }, { answer: 'mac-ci yes', meaning: 'run it' }];
     expect(shortAnswer(blockFile('a1'), 'a3')).toMatchObject({ ok: false });

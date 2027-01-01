@@ -7,7 +7,7 @@ import { homedir } from "node:os";
 import { createHash } from "node:crypto";
 import { promisify } from "node:util";
 import { gzip } from "node:zlib";
-import { stat } from "node:fs/promises";
+import { lstat, stat } from "node:fs/promises";
 import { basename, dirname, extname, join, resolve, sep } from "node:path";
 import { scrubProviderKeys } from "./scrub-provider-keys";
 import { redact, redactDeep, envValues } from "../himmelctl/lib/redact.js";
@@ -774,7 +774,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     headers.delete("content-length");
     return new Response(text, { status: res.status, statusText: res.statusText, headers });
   };
-  const guardStream = (inner: ReadableStream<Uint8Array>): ReadableStream<Uint8Array> => {
+  const guardStream = (inner: ReadableStream<Uint8Array>, signedAt: string | null): ReadableStream<Uint8Array> => {
     const openedAt = literalsDirty ? -1 : literalsEpoch;
     const openedSeen = seen.size, openedLocks = storeLocks;
     const reader = inner.getReader();
@@ -792,6 +792,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
           }
           chunk = enc.encode(maskLiterals(dec.decode(chunk), true));
         }
+        if (signedAt === null || loginStamp() !== signedAt) { c.close(); return reader.cancel(); }
         c.enqueue(chunk);
       },
       cancel: (why) => reader.cancel(why),
@@ -926,7 +927,9 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   const boardServed = new Map<string, Served & { stamp: string }>();
   async function boardRoute(req: Request, doc: string): Promise<Response> {
     const url = new URL(req.url);
-    const stamp = await stampOf([doc, `${doc.replace(/\.md$/, "")}.board.json`, sectionsPathOf(doc)]);
+    const board = `${doc.replace(/\.md$/, "")}.board.json`;
+    const linked = await lstat(board).then((s) => (s.isSymbolicLink() ? ":link" : ""), () => "");
+    const stamp = await stampOf([doc, board, sectionsPathOf(doc)]) + linked;
     const key = `${doc}\0${url.search}`;
     let hit = boardServed.get(key);
     if (!hit || hit.stamp !== stamp || hit.redaction !== redaction()) {
@@ -1050,7 +1053,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       return new Response(JSON.stringify({ token: newToken() }), { headers: { "content-type": "application/json", "cache-control": "no-store", "referrer-policy": "no-referrer" } });
     }
     if (path.startsWith("/api/")) {
-      const session = auth.session(req.headers.get("cookie")) !== null;
+      const signedAt = loginStamp(), session = auth.session(req.headers.get("cookie")) !== null;
       if (!session && !holds(req.headers.get("x-himmel-token"))) return new Response("unauthorized", { status: 401 });
       signedIn.set(req, false);
       bump();
@@ -1255,7 +1258,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
           threadId: run, pollMs: opts.aguiPollMs ?? AGUI_POLL_MS, idleMs: opts.aguiIdleMs ?? AGUI_IDLE_MS, maxMs: opts.aguiMaxMs ?? AGUI_MAX_MS,
           redact: (v) => redactOut(v),
           onClose: () => { active--; if (deferred && active === 0) { deferred = false; bump(); } },
-        }));
+        }), signedAt);
         return new Response(body, { headers: { "content-type": "text/event-stream", "cache-control": "no-store" } });
       }
       if (path === "/api/setup") {

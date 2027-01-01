@@ -141,7 +141,7 @@ function mirror(issues: Array<{ key: string; fixVersions: string[]; status?: str
 }
 
 async function setup() {
-  declare(ctx(), { project: 'HIMMEL', versions: ['v1', 'v2'], decision: '106', verbatim: 'R = v1 + v2', mode: 'observe' });
+  declare(ctx(), { project: 'HIMMEL', versions: ['v1', 'v2'], decision: '106', verbatim: 'R = v1 + v2' });
   freeze(ctx(), { version: 'v1', keys: ['K-1'], decision: '104', verbatim: 'frozen at 1' });
   leaseAcquire(ctx(rmEnv), { expectEpoch: 0, doc: DOC, session: 'rm-1' });
 }
@@ -327,7 +327,7 @@ describe('release bucket-check verdict', () => {
   const env = () => ({ HIMMEL_RELEASE_STATE_DIR: join(root, 'release'), HIMMEL_RELEASE_KEY_DIR: join(root, 'keys') });
   const NOW = new Date('2026-11-08T12:00:00.000Z');
   const mir = () => join(root, 'mirror');
-  const declared = () => declare(ctx(env()), { project: 'BKT', versions: ['v1.1.9', 'v1.1.10'], decision: '106', verbatim: 'R', mode: 'observe' });
+  const declared = () => declare(ctx(env()), { project: 'BKT', versions: ['v1.1.9', 'v1.1.10'], decision: '106', verbatim: 'R' });
   const versions = (text = 'v1.1.8\ttrue\t2026-10-01\tfalse\nv1.1.10\tfalse\t\tfalse\nv1.1.9\tfalse\t\tfalse\n') => writeFileSync(`${mir()}.versions.tsv`, text);
   function world(issues: Parameters<typeof mirror>[0] = []) {
     declared();
@@ -511,7 +511,7 @@ describe('release bucket-check verdict', () => {
 
   it('row 1, a readable mirror, no versions file and no release naming the project: NONE with the mirror, and no fetch', async () => {
     const other = { ...ctx(env()), release: 'S1', dir: join(root, 'release', 'S1'), keyPath: join(root, 'keys', 'S1.key') };
-    declare(other, { project: 'SALUS', versions: ['v2'], decision: '1', verbatim: 'S', mode: 'observe' });
+    declare(other, { project: 'SALUS', versions: ['v2'], decision: '1', verbatim: 'S' });
     mirror([{ key: 'ADOPT-1', fixVersions: [] }]);
     const s = stub('fail');
     expect(await check(['ADOPT-1'], s)).toEqual([`NONE ADOPT-1 ${mir()}`]);

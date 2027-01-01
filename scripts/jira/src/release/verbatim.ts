@@ -85,6 +85,17 @@ export function renderQuestion(q: Omit<Question, 'answer'>): string {
   return `${lines.join('\n')}\n`;
 }
 
+export const shellQuote = (s: string): string => (/^[A-Za-z0-9_./:@%+=-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`);
+
+const YES_NO = new Map([...['ok', 'okay', 'y', 'yep', 'go', 'approved'].map((w) => [w, 'yes'] as const), ...['n', 'nope'].map((w) => [w, 'no'] as const)]);
+
+const isYesNo = (options: Question['options']): boolean => options.map((o) => norm(o.answer)).sort().join() === 'no,yes';
+
+function optionOf(options: Question['options'], word: string): string {
+  const said = norm(word);
+  return (isYesNo(options) && YES_NO.get(said)) || said;
+}
+
 export function shortAnswer(text: string, quote: string, key?: string): { ok: true } | { ok: false; why: string } {
   const p = parseQuestion(text);
   if ('none' in p) return { ok: false, why: 'no Question block' };
@@ -92,8 +103,14 @@ export function shortAnswer(text: string, quote: string, key?: string): { ok: tr
   if (p.q.answer === null) return { ok: false, why: 'the block has no answer paragraph' };
   if (key !== undefined && !namesKeyToken(p.q.subject, key)) return { ok: false, why: `the Question line does not name ${key}` };
   if (norm(p.q.answer) !== norm(quote)) return { ok: false, why: 'it is not the answer paragraph' };
-  if (!p.q.options.some((o) => norm(o.answer) === norm(quote))) return { ok: false, why: 'it is not a listed option' };
+  const option = optionOf(p.q.options, quote);
+  if (!p.q.options.some((o) => norm(o.answer) === option)) return { ok: false, why: 'it is not a listed option' };
   return { ok: true };
+}
+
+export function saysNo(text: string, quote: string): boolean {
+  const p = parseQuestion(text);
+  return 'ok' in p && p.ok && isShort(quote) && isYesNo(p.q.options) && optionOf(p.q.options, quote) === 'no';
 }
 
 export function checkWords(text: string, words: string): { ok: true } | { ok: false; why: string } {

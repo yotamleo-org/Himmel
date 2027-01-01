@@ -166,6 +166,11 @@ describe('jira release', () => {
     expect(repairSeen.opts).toMatchObject({ apply: true, refuse: refuseRequest });
   });
 
+  it('declare takes no --mode', async () => {
+    await expect(run('operator', 'declare', 'R1', '--versions', 'v1', '--decision', '1', '--verbatim-file', join(root, 'verbatim.txt'), '--mode', 'observe'))
+      .rejects.toThrow(/unknown option '--mode'/);
+  });
+
   it('declares, freezes, queues a request and reports the state as JSON', async () => {
     const vf = join(root, 'verbatim.txt');
     await run('operator', 'declare', 'R1', '--versions', 'v1,v2', '--decision', '106', '--verbatim-file', vf);
@@ -173,12 +178,12 @@ describe('jira release', () => {
     await run('request', 'R1', '--verb', 'INTAKE', '--key', 'K-2', '--to', 'v1', '--why', 'found work');
     await run('state', 'R1', '--json', '--mirror-root', join(root, 'no-mirror'));
     expect(out.slice(0, 3)).toEqual([
-      'DECLARED R1 = v1 + v2 (current v1, observe)',
+      'DECLARED R1 = v1 + v2 (current v1)',
       'FROZEN baseline-v1-g1 (2 keys)',
       'REQ Q-R1-0001',
     ]);
     const s = JSON.parse(out[3]);
-    expect(s).toMatchObject({ release: 'R1', mode: 'observe', versions: ['v1', 'v2'], requests: { open: ['Q-R1-0001'] } });
+    expect(s).toMatchObject({ release: 'R1', versions: ['v1', 'v2'], requests: { open: ['Q-R1-0001'] } });
     expect(s.requests.oldest_open).toMatch(/^\d{4}-\d{2}-\d{2}T/);
     expect(s.inputs.mirror).toBe('UNKNOWN');
     expect(s.burndown.v1.baseline).toBe(2);
@@ -494,7 +499,7 @@ describe('jira release drift', () => {
 
 describe('jira release state admissions budget', () => {
   const stateOut = (n: number) => ({
-    release: 'R1', status: 'OK', mode: 'observe', inputs: {}, burndown: {}, admissions_today: { v1: n },
+    release: 'R1', status: 'OK', inputs: {}, burndown: {}, admissions_today: { v1: n },
     leaks: { unauthorized: [], ruled_in_non_member: [] }, requests: { open: [], claimed: [] }, integrity: [],
   }) as never;
 
@@ -549,7 +554,7 @@ describe('jira release state admissions budget', () => {
 
 describe('jira release state prints the version lines', () => {
   const base = {
-    release: 'R1', status: 'OK', mode: 'observe', inputs: {}, admissions_today: {},
+    release: 'R1', status: 'OK', inputs: {}, admissions_today: {},
     leaks: { unauthorized: [], ruled_in_non_member: [] }, requests: { open: [], claimed: [] }, integrity: [],
   };
   const dayOf = (n: number, came: number, done: number, left = 0, extra: Record<string, unknown> = {}) => ({
@@ -852,6 +857,11 @@ describe('liveJira.newestFixVersionEntry', () => {
   it('adapter returns create when only other fields changed', async () => {
     serve(real(8706));
     expect(await liveJira.newestFixVersionEntry('ACME-8706')).toEqual({ id: 'create', ts: '' });
+  });
+
+  it('adapter refuses an entry whose time is not a time', async () => {
+    serve([{ id: '7', created: '2026-12-20T10:00:00.000+0100; ls', items: [{ field: 'Fix Version' }] }]);
+    await expect(liveJira.newestFixVersionEntry('ACME-1')).rejects.toThrow('is not a time');
   });
 
   it('adapter reads the last page', async () => {

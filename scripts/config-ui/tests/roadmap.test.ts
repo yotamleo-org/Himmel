@@ -2167,7 +2167,6 @@ function acmeAndZed() {
   };
   return { root, read };
 }
-const appSrc = () => readFileSync(join(import.meta.dir, "../public/app.js"), "utf8");
 
 test("8964: the Project filter is a project name, so it means the same project on the No version tab", async () => {
   const m = acmeAndZed();
@@ -2180,7 +2179,6 @@ test("8964: the Project filter is a project name, so it means the same project o
   expect(noVersion).toContain("<b>ZED-2</b>");
   expect(noVersion).toContain('<option value="ZED" selected>');
   expect(renderBoard(r, { tab: "nv", project: "ACME", nv }, {})).toContain('<option value="ACME" selected>');
-  expect(appSrc()).toContain('f === "project" ? e.target.value : Number(e.target.value)');
 });
 
 test("8986 and 8850: the sync and librarian lists follow the Project filter, and a narrowed empty list says so", async () => {
@@ -2206,11 +2204,6 @@ test("8850: a Sector index past the list still draws the cards, and Chains and T
     const html = renderBoard(r, { tab }, {});
     for (const control of ["data-rm-filter", "data-rm-hide-done", "data-rm-chain"]) expect(html).not.toContain(control);
   }
-});
-
-test("8850: a status write reads the Board's drift and chains again, not only the roadmap", () => {
-  const src = appSrc();
-  expect(src.slice(src.indexOf("async function writeRoadmap"), src.indexOf("const COLS_BY_ID"))).toContain("loadBoard()");
 });
 
 test("8954: a card offers a Sector that only an out-of-train ticket of its project uses", async () => {

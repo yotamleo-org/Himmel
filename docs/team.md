@@ -9,10 +9,10 @@ You work with one Claude session in your project. When you hand himmel a list of
 
 - **Its job:** “The operator's chief of staff: a persistent, operator-facing session that owns the shift.”
 - **Model tier:** Claude Opus 5.6
-- **What it may do:** “It holds the queue lock on its own document, the GO authority and the token (nonce) mint.” “It dispatches workers, watches the fleet, acts on rulings and merges on GO, and does no implementation itself.”
-- **What it never does:** “`orchestrator-inline-guard`: a top-tier parent must not implement inline”
+- **What it may do:** “It holds the queue lock on its own document.” “It dispatches workers, watches the fleet, answers their questions and brings you only the calls that need you, and does no implementation itself.”
+- **What it never does:** “The chief writes no code itself.”
 - **Where it runs:** “you ship from and always run in the himmel clone”
-- **Defined in:** `docs/handover/chief-template.md`, `docs/glossary.md`, `docs/internals/lane-calibration.md`
+- **Defined in:** `docs/handover/chief-template.md`, `docs/glossary.md`, `docs/internals/lane-calibration.md`, `docs/handover/running-a-chief.md`
 
 </details>
 
@@ -47,7 +47,7 @@ You work with one Claude session in your project. When you hand himmel a list of
 - **Model tier:** opus
 - **What it may do:** “Your job: you read, you verify, you write one verdict, and you stop.”
 - **What it never does:** “You do not implement, you do not open or push a PR, and you do not merge.”
-- **Where it runs:** “a judge worker with its own worktree, queue lock and lifecycle; survives past one turn” “an in-process child”
+- **Where it runs:** “a read-only session of its own, for example a T3 Code thread on another model family” “an in-process child”
 - **Defined in:** `.claude/agents/judge.md`, `.claude/agents/judge-ro.md`, `docs/handover/judge-preface.md`, `docs/glossary.md`
 
 </details>

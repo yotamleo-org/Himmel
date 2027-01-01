@@ -48,7 +48,11 @@ export const liveJira: JiraPort & { addLabels(key: string, labels: string[]): Pr
     const got = await request<{ fields?: { fixVersions?: Array<{ name?: string }> } }>('GET', `/issue/${key}?fields=fixVersions`);
     return (got.fields?.fixVersions ?? []).map((v) => v.name ?? '');
   },
-  newestFixVersionEntry: (key) => newestFixVersionEntry(<T>(path: string) => request<T>('GET', path), key),
+  async newestFixVersionEntry(key) {
+    const newest = await newestFixVersionEntry((path) => request('GET', path), key);
+    if (!/^[\dT:.Z+-]*$/.test(newest.ts)) throw new Error(`${key}: the time of the newest Fix Version entry is not a time`);
+    return newest;
+  },
   async setFixVersion(key, op, version, leave, bound) {
     await setFixVersion(key, op, version, bound ? boundWriter('rm-apply', bound) : 'rm-apply', leave);
     writeJiraBreadcrumb(key);
@@ -246,7 +250,7 @@ function linesText(v: string, l: VersionLines): string[] {
 }
 
 export function renderState(s: StateOut, budgets: Record<string, number> = {}): string {
-  const out = [`release ${s.release}: ${s.status}${s.mode ? ` (${s.mode})` : ''}`];
+  const out = [`release ${s.release}: ${s.status}`];
   out.push(`inputs: ${Object.entries(s.inputs).map(([k, v]) => `${k}=${v}`).join(' ')}`);
   if (s.lease) out.push(`lease: epoch ${s.lease.epoch} ${s.lease.released ? 'released' : `held by ${s.lease.owner_doc}`}`);
   for (const [v, b] of Object.entries(s.burndown)) {
@@ -826,15 +830,13 @@ export function registerRelease(program: Command): void {
     .requiredOption('--versions <list>', 'Comma-separated versions; the first is current')
     .requiredOption('--decision <n>', 'Operator decision number')
     .requiredOption('--verbatim-file <path>', 'The operator\'s words, verbatim')
-    .option('--mode <mode>', 'observe | live', 'observe')
-    .action((release: string, o: { versions: string; decision: string; verbatimFile: string; mode: string }) => {
-      if (o.mode !== 'observe' && o.mode !== 'live') throw new Error('release operator declare: --mode is observe or live');
+    .action((release: string, o: { versions: string; decision: string; verbatimFile: string }) => {
       refuseTestKeyMint(release);
       const d = declare(ctxFor(release), {
         project: projectKey(), versions: list(o.versions), decision: o.decision,
-        verbatim: readBodyFile(o.verbatimFile, '--verbatim-file').trim(), mode: o.mode,
+        verbatim: readBodyFile(o.verbatimFile, '--verbatim-file').trim(),
       });
-      console.log(`DECLARED ${release} = ${d.versions.join(' + ')} (current ${d.current}, ${d.mode})`);
+      console.log(`DECLARED ${release} = ${d.versions.join(' + ')} (current ${d.current})`);
     });
   operator.command('freeze <release>')
     .requiredOption('--version <v>', 'The version whose baseline this freezes')
