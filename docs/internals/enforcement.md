@@ -1681,19 +1681,10 @@ critic round (decisions 804 to 806).
   or `<path> is missing (<O-id>)`. When core-check has the mirror but no spec
   reader, it prints `no spec reader` and never `BYPASS`, so the gate fails
   closed.
-- **What refuses it.** `gen-briefs.py` writes no brief, `brief-lint.sh`
-  refuses the brief, and `next-dispatchable.sh` lists
-  the key as a `DESIGN` row. One exception: `brief-lint.sh` passes a relaunch
-  of a doc that has run (or of a `-RESUME.md` successor whose one predecessor
-  has run) when an open PR on its own GitHub origin names the key, and logs a
-  `relaunch-exempt` row; a read that fails refuses. Prepublish `check`,
-  `worker-pr-open.sh` (on create) and Check 23 of `ready-check.sh` refuse too:
-  the first two through `scripts/lib/core-spec-gate.sh`, Check 23 through
-  `scripts/lib/core-spec-lines.sh`. A direct `gh pr create` is not gated
-  there; Check 23 still refuses the merge. Prepublish and PR open read
-  the core list of the default branch, never the branch's own; Check 23 reads the
-  list of the checkout it runs from. The docs-only exception above does not apply
-  here, because these callers pass no docs-only flag.
+- **What refuses it.** `gen-briefs.py` writes no brief, and
+  `next-dispatchable.sh` lists the key as a `DESIGN` row. The start of a
+  worker, the pull request and `ready-check.sh` no longer ask. Check 23 of
+  `ready-check.sh` wants a ticket key in the title and nothing more.
 - **Recording a reviewed spec.** The chief runs
   `jira release operator spec-review <release> --keys <K> --spec <spec> --plan <plan> --verdict <critic file>`.
   A CLEAN round is recorded in the critic file and the row only, never in the
@@ -4627,12 +4618,12 @@ the panel's own non-Claude rows are the only source.
 
 ### Main CI cadence — after a merge, one run at a time
 
-`main-full.yml` starts `ci.yml` at every tenth merged commit, and once a night if main moved. One run goes at a
+`main-full.yml` starts `ci.yml` after every merge, and once a night if main moved. One run goes at a
 time and only the newest waits behind it; a running one is not cancelled.
 `gh workflow run ci.yml --ref main` starts it by hand. A pull request does not start it. The night
 keeps the full guard-corpus replay (`proofs-nightly.yml`).
 
-- **A break can span ten merges and more.** The run's "Merge range since the previous main run" step summary
+- **A break can span the merges that landed during one run.** The run's "Merge range since the previous main run" step summary
   lists `git log --oneline <previous completed sweep>..<sha>` (best effort).
 - **A merge with no run at its sha is unknown, neither red nor green**; most
   merges have none. The red signal is the newest completed

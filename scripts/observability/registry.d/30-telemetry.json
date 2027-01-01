@@ -480,7 +480,7 @@
         "kind"
       ],
       "grandfathered": false,
-      "_note": "One row per suite run or cgroup event: cause scoped, unscoped, batch-uncapped, cgroup-oom, cgroup-thrash, late-classified, oom-evidence-unavailable or abort. cgroup-run.sh writes scoped, unscoped, batch-uncapped, cgroup-oom, cgroup-thrash (swap or reclaim stall over its threshold) and oom-evidence-unavailable; cgroup-sampler.ts writes abort, overload (load above the thread count) and scans (one scan command or the repo's shell lint in several copies); the warden adds the rest in a later slice. A cgroup-oom row a reviewer marks reviewed: runaway counts as reviewed for gate 1a-enforce."
+      "_note": "One row per suite run or cgroup event: cause scoped, unscoped, batch-uncapped, cgroup-oom, cgroup-thrash, late-classified, oom-evidence-unavailable or abort. cgroup-run.sh writes scoped, unscoped, batch-uncapped, cgroup-oom, cgroup-thrash (swap or reclaim stall over its threshold) and oom-evidence-unavailable; cgroup-sampler.ts writes abort, overload (a desktop program waited for the processor), scans (one scan command or the repo's shell lint in several copies) and machine (a VirtualBox machine older than ten minutes); the warden adds the rest in a later slice. A cgroup-oom row a reviewer marks reviewed: runaway counts as reviewed for gate 1a-enforce."
     },
     {
       "id": "cgroup-samples",
