@@ -65,8 +65,8 @@ STUB
 chmod +x "$tmp/ghbin/gh" || exit 1
 export PATH="$tmp/ghbin:$PATH"
 fails=0
-check()    { [ "$2" = "$3" ] && echo "ok - $1" || { echo "FAIL - $1: [$2]!=[$3]"; fails=$((fails+1)); }; }
-contains() { case "$2" in *"$3"*) echo "ok - $1" ;; *) echo "FAIL - $1: output does not contain [$3]"; fails=$((fails+1)) ;; esac; }
+check()    { [ "$2" = "$3" ] && echo "ok - $1" || { echo "FAIL - $1: [$2]!=[$3]"; fails=$((fails+1)) failed="${failed:-}  $1"$'\n'; }; }
+contains() { case "$2" in *"$3"*) echo "ok - $1" ;; *) echo "FAIL - $1: output does not contain [$3]"; fails=$((fails+1)) failed="${failed:-}  $1"$'\n' ;; esac; }
 
 # shellcheck disable=SC2086  # WV_NOPR is a deliberate argument list
 wv() {
@@ -1714,4 +1714,5 @@ contains "...with the paper's answer" "$out" '"verdict":"NO-GO"'
 
 [ "$fails" -eq 0 ] && { echo "PASS: test-write-verdict.sh"; exit 0; }
 echo "FAIL: $fails case(s)"
+printf '%s' "${failed:-}"
 exit 1
