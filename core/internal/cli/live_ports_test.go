@@ -65,7 +65,7 @@ var programLate = regexp.MustCompile(`^himmel hook: [a-z-]+\.sh: (?:no answer wi
 // record of the calls it gave up names the cause.
 func todayRanOut(record string) bool {
 	body, _ := os.ReadFile(record)
-	return strings.Contains(string(body), `"reason":"ETIMEDOUT"`) && !strings.Contains(string(body), `"reason":"ENOBUFS"`)
+	return (strings.Contains(string(body), `"reason":"ETIMEDOUT"`) || strings.Contains(string(body), `"reason":"ENTRY_DEADLINE"`)) && !strings.Contains(string(body), `"reason":"ENOBUFS"`)
 }
 
 func TestOnlyRunningOutOfTimeIsNoAnswer(t *testing.T) {
@@ -73,7 +73,7 @@ func TestOnlyRunningOutOfTimeIsNoAnswer(t *testing.T) {
 	if todayRanOut(record) {
 		t.Error("today's runner: no record, and yet out of time")
 	}
-	for cause, want := range map[string]bool{"ENOBUFS": false, "ETIMEDOUT": true} {
+	for cause, want := range map[string]bool{"ENOBUFS": false, "ETIMEDOUT": true, "ENTRY_DEADLINE": true} {
 		if err := os.WriteFile(record, []byte(`{"action":"deny","elapsed":45006,"reason":"`+cause+`"}`+"\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
