@@ -1267,7 +1267,7 @@ const utc = (t = Math.floor(Date.now() / 1000)) => new Date(t * 1000).toISOStrin
 const refreshArgs = (account, remaining) => ['--input-type=module', '-e', REFRESH, account, remaining];
 const refreshNow = (f, env = {}) => JSON.parse(spawnSync(process.execPath, refreshArgs('A', '1.00'),
   { env: { ...f.env, ...env }, encoding: 'utf8', timeout: 15000 }).stdout);
-function refreshing(f, { account = 'A', remaining = '1.00', env = {} } = {}) {
+function refreshing(f, { account = 'A', remaining = '1.00', env = {}, args = refreshArgs(account, remaining) } = {}) {
   const dir = mkdtempSync(join(T, 'watch-'));
   const seen = join(dir, 'blocked');
   const preload = join(dir, 'preload.mjs');
@@ -1277,7 +1277,7 @@ fs.mkdirSync = (path, options) => { try { return real(path, options); } catch (e
   if (e.code === 'EEXIST') fs.appendFileSync(${JSON.stringify(seen)}, path + '\\n');
   throw e; } };
 syncBuiltinESMExports();\n`);
-  const child = spawn(process.execPath, ['--import', preload, ...refreshArgs(account, remaining)],
+  const child = spawn(process.execPath, ['--import', preload, ...args],
     { env: { ...f.env, ...env }, timeout: 15000 });
   let stdout = '';
   let code;
@@ -1328,6 +1328,33 @@ test('N12 a a redirected parent cannot move a waiting refresh to another snapsho
   assert.deepEqual(readFileSync(path), original);
   assert.deepEqual(readFileSync(f.paths.snapshot), original);
   assert.equal(existsSync(lock), false);
+});
+
+test('a redirected parent cannot make a waiting call check one ledger and write another', async () => {
+  const f = fixture();
+  assert.equal(f.call('reserve', ['--id', 'first', '--usd', '0.10']).verdict, 'PROCEED');
+  const alias = join(f.dir, 'alias');
+  const other = join(f.dir, 'other');
+  mkdirSync(other);
+  symlinkSync(f.dir, alias);
+  const path = join(alias, basename(f.paths.state));
+  const original = readFileSync(path, 'utf8');
+  f.config.ledger_path = path; f.save();
+  delete f.env.HIMMEL_API_CREDIT_STATE;
+  const lock = lockOf(path);
+  mkdirSync(lock);
+  const child = refreshing(f, { env: { HIMMEL_API_LOCK_WAIT_MS: '10000' }, args: f.args('reserve', ['--id', 'waiting', '--usd', '0.10']) });
+  assert.equal(await child.blockedOn(lock), true);
+  rmSync(alias);
+  symlinkSync(other, alias);
+  writeFileSync(path, original);
+  rmdirSync(lock);
+  assert.equal((await child.answer()).reason, 'lock-path-in-use');
+  assert.equal(readFileSync(path, 'utf8'), original);
+  assert.equal(readFileSync(f.paths.state, 'utf8'), original);
+  assert.equal(existsSync(lock), false);
+  assert.equal(f.call('reserve', ['--id', 'waiting', '--usd', '0.10']).verdict, 'PROCEED');
+  assert.deepEqual(Object.keys(JSON.parse(readFileSync(path, 'utf8')).accounts.A.jobs), ['first', 'waiting']);
 });
 
 test('N12 b a refresh waiting for the snapshot lock leaves the ledger free', async () => {
@@ -2757,17 +2784,18 @@ test('a reading whose entry time lies after its observation is refused everywher
   }
 });
 
-test('a snapshot file that holds no valid snapshot is refused by every path, never read as no reading', async () => {
+test('a snapshot file that holds no valid snapshot is refused by every path for one reason, never read as no reading', async () => {
   const f = surplus();
   const { creditExpiry } = await import(SUT);
   const env = { ...f.env, HIMMEL_API_SNAPSHOT_OPTIONAL: '1' };
-  const reserve = (e) => JSON.parse(spawnSync(process.execPath, f.args('reserve', ['--id', 'job', '--usd', '0.01']), { env: e, encoding: 'utf8' }).stdout).verdict;
+  const reserve = (e) => JSON.parse(spawnSync(process.execPath, f.args('reserve', ['--id', 'job', '--usd', '0.01']), { env: e, encoding: 'utf8' }).stdout);
   for (const text of ['{', 'null', '[]', '0', '""', '{}', '{"version":1}', '{"version":1,"accounts":null}', '{"version":1,"accounts":{"A":null}}']) {
     writeFileSync(f.paths.snapshot, text);
     const summary = creditExpiry(f.env);
-    assert.deepEqual([pickOnly(f, '0.01', 'A').verdict, reserve(env), reserve(f.env)], ['SKIPPED-BANK', 'BANK-UNKNOWN', 'BANK-UNKNOWN'], text);
-    assert.notEqual(summary.accounts[0]?.state ?? 'refused', 'ok', text);
-    assert.notEqual(summary.accounts[0]?.state, 'no-reading', text);
+    const auto = reserve(env), named = reserve(f.env), reason = text === '{' ? 'unreadable-state' : 'invalid-snapshot';
+    assert.deepEqual([pickOnly(f, '0.01', 'A').verdict, auto.verdict, named.verdict], ['SKIPPED-BANK', 'BANK-UNKNOWN', 'BANK-UNKNOWN'], text);
+    assert.deepEqual([auto.reason, named.reason, summary.accounts[0]?.reason ?? summary.reason], [reason, reason, reason], text);
+    assert.equal(summary.accounts[0]?.state ?? 'invalid-reading', 'invalid-reading', text);
   }
 });
 

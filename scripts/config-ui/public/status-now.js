@@ -962,7 +962,8 @@ function creditRow(r) {
     text.append(` ${dollars(r.remaining_usd)} spendable, grant ${dollars(r.grant_usd)}`);
     if (r.reading_age_days) text.append(make("small", "", `by a reading ${days(r.reading_age_days)} old`));
     if (r.alert) text.append(make("small", "w21-warn", "Some of the grant will lapse unused"));
-  } else if (r.state !== "expired") text.append(make("small", "w21-warn", "Credit not known: no usable reading"));
+  } else if (r.state !== "expired") text.append(make("small", "w21-warn", r.named_calls_refused
+    ? "Stale reading: calls by name are refused; automatic calls stay within the account cap" : "Credit not known: no usable reading"));
   li.append(text, make("span", r.alert ? "w21-warn" : "", r.state === "ok" ? `expires ${r.expires_on} (${days(r.days_left)})` : r.state === "expired" ? `expired ${r.expires_on}` : ""));
   return li;
 }

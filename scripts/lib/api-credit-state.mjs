@@ -243,7 +243,8 @@ function spendable(config, s, a, account, now, optional) {
     unspent: atLeastZero(grant - consumed - reserved), available: stale ? least(open, record.available) : open };
 }
 function snapshotRow(config, snapshot, a, account, now, optional) {
-  if (!object(snapshot) || snapshot.version !== 1 || !object(snapshot.accounts) || !own(snapshot.accounts, account)) refuse('missing-snapshot');
+  if (!object(snapshot) || snapshot.version !== 1 || !object(snapshot.accounts)) refuse('invalid-snapshot');
+  if (!own(snapshot.accounts, account)) refuse('missing-snapshot');
   const s = snapshot.accounts[account];
   const { grant, cap, reserved, consumed, age, stale, expires, available } = spendable(config, s ?? null, a, account, now, optional);
   return {
@@ -467,14 +468,14 @@ export function configuredAccount(env = process.env) {
   }
 }
 
-function openLedger(config, env, rolling = false) {
-  const real = (path) => { try { return realPathOf(path); } catch { return path; } };
-  const statePath = real(resolve(config.ledger_path));
+const realOr = (path) => { try { return realPathOf(path); } catch { return path; } };
+const ledgerPathOf = (config) => realOr(resolve(config.ledger_path));
+function openLedger(config, env, statePath, rolling = false) {
   try {
     const stat = lstatSync(statePath);
     if (!stat.isFile() || stat.nlink !== 1) refuse('aliased-or-invalid-ledger');
   } catch (e) { if (e.code !== 'ENOENT') refuse(e.verdict ? e.message : 'unreadable-state'); }
-  if (env.HIMMEL_API_CREDIT_STATE && real(resolve(env.HIMMEL_API_CREDIT_STATE)) !== statePath) refuse('ledger-path-mismatch');
+  if (env.HIMMEL_API_CREDIT_STATE && realOr(resolve(env.HIMMEL_API_CREDIT_STATE)) !== statePath) refuse('ledger-path-mismatch');
   const sentinels = [`${statePath}.initialized`, join(realpathSync(dirname(configPathFor(env))), `${basename(statePath)}.config-initialized`)];
   for (const sentinel of sentinels) {
     if (existsSync(sentinel) && readFileSync(sentinel, 'utf8') !== 'api-credit-ledger-v1\n') refuse('invalid-ledger-sentinel');
@@ -510,7 +511,8 @@ export function creditState(command, options = {}, env = process.env) {
     statePath = realPathOf(statePath);
     lock = `${statePath}.lock`;
     takeLock(lock, env); held = true;
-    const { state, sentinels } = openLedger(config, env, command === 'rollover');
+    if (ledgerPathOf(config) !== statePath) refuse('lock-path-in-use', 'BANK-UNKNOWN', 'the ledger path changed while waiting for its lock; nothing was changed');
+    const { state, sentinels } = openLedger(config, env, statePath, command === 'rollover');
     if (proofOnly) return proofCommand(command, options, env, { config, state, statePath, lock, sentinels });
     let a = state.accounts[account];
     if (command === 'rollover') {
@@ -899,12 +901,14 @@ export function creditExpiry(env = process.env, now = Math.floor(Date.now() / 10
     const config = env.HIMMEL_API_CREDIT_CONFIG ? read(path) : readIfPresent(path, undefined);
     if (config === undefined) return { verdict: 'PROCEED', accounts: [] };
     configs(config);
-    const { state: ledger } = openLedger(config, env);
+    const { state: ledger } = openLedger(config, env, ledgerPathOf(config));
     for (const a of Object.values(ledger.accounts)) sweep(a, now, callTimeout(env));
     const snapshot = readIfPresent(env.HIMMEL_API_CREDIT_SNAPSHOT || join(stateRoot(), 'snapshot.json'), { version: 1, accounts: {} });
     if (!object(snapshot) || snapshot.version !== 1 || !object(snapshot.accounts)) refuse('invalid-snapshot');
-    return { verdict: 'PROCEED', accounts: Object.keys(config.accounts).sort().map((account) =>
-      expiryRow(config.accounts[account], snapshot.accounts[account], ledger.accounts[account], account, now)) };
+    return { verdict: 'PROCEED', accounts: Object.keys(config.accounts).sort().map((account) => {
+      const s = snapshot.accounts[account], r = expiryRow(config.accounts[account], s, ledger.accounts[account], account, now);
+      return enforcing(config) && r.reason === 'stale-snapshot' && s.observed_at <= now ? { ...r, named_calls_refused: true } : r;
+    }) };
   } catch (e) {
     return { verdict: e.verdict || 'BANK-UNKNOWN', reason: e.verdict ? e.message : 'state-io-failure', accounts: [] };
   }

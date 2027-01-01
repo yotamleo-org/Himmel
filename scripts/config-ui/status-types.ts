@@ -77,7 +77,7 @@ export type StatusModel = {
   /** null = the state database holds no work rows here. */
   work: Work | null;
   credit?: string;
-  creditAccounts?: { account: string; state: "ok" | "expired" | "no-reading" | "invalid-reading"; remaining_usd?: string; grant_usd?: string; expires_on?: string; days_left?: number; alert?: boolean; reading_age_days?: number }[];
+  creditAccounts?: { account: string; state: "ok" | "expired" | "no-reading" | "invalid-reading"; remaining_usd?: string; grant_usd?: string; expires_on?: string; days_left?: number; alert?: boolean; reading_age_days?: number; named_calls_refused?: boolean }[];
   generatedAt: string; closedTag: string; jiraBase: string | null; prBase: string | null;
   version: { name: string; released: boolean } | null; versions: { name: string; released: boolean; total: number; done: number }[];
   sources: Record<SrcId, Src>;

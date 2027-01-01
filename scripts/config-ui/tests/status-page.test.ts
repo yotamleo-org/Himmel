@@ -1154,6 +1154,7 @@ test("12972: every view ends with each API account, what it may spend and its ex
     { account: "B", state: "ok", remaining_usd: "3.126000", grant_usd: "50.000000", expires_on: "2030-06-01", days_left: 1, alert: false },
     { account: "C", state: "expired", expires_on: "2030-05-01" },
     { account: "D", state: "no-reading" },
+    { account: "E", state: "invalid-reading", named_calls_refused: true },
   ];
   for (const hash of ["#/status", "#/status?view=live", "#/status?view=needs"]) {
     await onPage(hash, async () => Response.json({ ...fixture.model, creditAccounts }), async (host) => {
@@ -1166,6 +1167,7 @@ test("12972: every view ends with each API account, what it may spend and its ex
           "Account B $3.12 spendable, grant $50.00expires 2030-06-01 (1 day)",
           "Account Cexpired 2030-05-01",
           "Account DCredit not known: no usable reading",
+          "Account EStale reading: calls by name are refused; automatic calls stay within the account cap",
         ]);
       } finally { unmount(); }
     });
