@@ -516,7 +516,6 @@ scripts/lib/bun-install.sh	gnu-flag	1	The Linux x64 package uses the baseline bu
 scripts/lib/cgroup-run.sh	gnu-flag	2	These Linux interfaces identify the current cgroup and set its process OOM score adjustment. The cgroup read checks readability at scripts/lib/cgroup-run.sh:49, the OOM write is best-effort at :151, and non-Linux hosts run the command without cgroup enforcement via :215 and :248.
 scripts/lib/chokepoint-seam-guard.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/lib/claude-headless.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/lib/fleet-launch.sh	gnu-flag	1	The line only compares the name of the file that the function is given with the form of a Linux process environment file. The function ends when that file is not readable at scripts/lib/fleet-launch.sh:41.
 scripts/lib/flow-run-ledger.sh	gnu-flag	2	The ledger reads Linux NUL-separated process arguments when readable at scripts/lib/flow-run-ledger.sh:159. Otherwise it queries ps at :162.
 scripts/lib/go-gate.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/lib/handover-path.sh	gnu-flag	1	GNU realpath resolves paths with missing components. If the command fails at scripts/lib/handover-path.sh:144, the next branch tries Python and the Bash walk at :150.
