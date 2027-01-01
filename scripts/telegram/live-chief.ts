@@ -196,6 +196,7 @@ async function sendAlert(root: string, timeout: number, key?: string): Promise<n
   const env = { ...process.env };
   const send = (thread: string): Promise<number> => {
     const left = Math.max(0, end - Date.now());
+    // t3-send makes up to three capped calls and a 5 s read; they must end before the kill
     const each = Math.max(1, Math.floor((left / 1000 - 5) / 3));
     const idempotency = key ? ["--idempotency-key", key] : [];
     const p = Bun.spawn([BASH_BIN, join(anchor, "scripts/t3/t3-send.sh"), ...idempotency, "--refuse-settled", "--refuse-retired", thread, "-"], {
