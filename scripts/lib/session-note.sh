@@ -50,7 +50,7 @@ without_secrets() {
         next="$(printf '%s' "$text" | without_cut_keys && printf x)" || { printf '(removed by the secret scan)'; return 4; }
         text="${next%x}" ;;
     esac
-    command -v gitleaks >/dev/null || { echo "session-note: gitleaks is not installed, so the secret scan did not run" >&2; printf '%s' "$text"; return 3; }
+    command -v gitleaks >/dev/null || { echo "session-note: gitleaks is not installed, so the secret scan did not run" >&2; return 3; }
     while [ -n "$dir" ] && [ ! -f "$dir/.gitleaks.toml" ]; do
         case "$dir" in */*) dir="${dir%/*}" ;; *) dir="" ;; esac
     done
@@ -61,7 +61,6 @@ without_secrets() {
         fi
         if [ -z "$found" ]; then
             echo "session-note: the secret scan failed, so the text was not scanned" >&2
-            printf '%s' "$text"
             return 3
         fi
         next="$(printf '%s' "$text" | HOME=/dev/null jq -Rsj --slurpfile found <(printf '%s' "$found") '
@@ -146,7 +145,7 @@ ${raw_body}"
 > _Transcript unavailable._"
     fi
 
-    sed -E 's/R-[0-9a-fA-F]{32}/[nonce]/g' <<EOF | without_secrets "${NOTE_VAULT:-}" || [ $? = 3 ]
+    sed -E 's/R-[0-9a-fA-F]{32}/[nonce]/g' <<EOF | without_secrets "${NOTE_VAULT:-}"
 ---
 date: ${NOW_ISO}
 type: session

@@ -691,8 +691,15 @@ MARKDOWN="$(
     TRANSCRIPT_READABLE="$TRANSCRIPT_READABLE" \
     KEPT_COMMANDS="$KEPT_COMMANDS" \
     NOTE_VAULT="$VAULT_ROOT" \
-    render_session_note
-)" || { MARKDOWN=""; log_msg "ERROR: the report of the secret scan cannot be read"; }
+    render_session_note 2>/dev/null
+)" || {
+    case "$?" in
+        4) NOT_SAVED="the report of the secret scan cannot be read" ;;
+        *) NOT_SAVED="the secret scan failed"; command -v gitleaks >/dev/null || NOT_SAVED="gitleaks is not installed, so the secret scan did not run" ;;
+    esac
+    MARKDOWN=""
+    log_msg "ERROR: $NOT_SAVED"
+}
 
 if [ "$CFG_DRY_RUN" = "true" ]; then
     RENDERED_LEN=${#MARKDOWN}
@@ -717,7 +724,7 @@ if [ -n "$MARKDOWN" ] && write_note_to_file "$ABS_PATH" "$MARKDOWN"; then
     rm -f "$DEGRADED_MARKER_PATH" 2>/dev/null || true
 else
     [ -z "$MARKDOWN" ] || log_msg "ERROR: local fs write failed: $ABS_PATH"
-    printf '!! end-session-wiki: session note was NOT saved: %s (see %s)\n' "$ABS_PATH" "$LOG_PATH" >&2
+    printf '!! end-session-wiki: session note was NOT saved: %s (see %s)\n' "${NOT_SAVED:-$ABS_PATH}" "$LOG_PATH" >&2
     _esw_release_early "$SESSION_ID"
 fi
 HOOK_OK=1

@@ -1596,7 +1596,7 @@ EOF
         NOTE_VAULT="$vault_root" \
         render_session_note
     )" || {
-        printf 'backfill: ERROR: the report of the secret scan cannot be read, no note for %s\n' "$session_id" >&2
+        printf 'backfill: ERROR: the secret scan did not work, no note for %s\n' "$session_id" >&2
         _bump_counter "$harness" new -1
         TRY_AGAIN=true
         return 0

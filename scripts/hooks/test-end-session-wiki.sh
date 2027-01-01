@@ -27,7 +27,7 @@ export HIMMEL_API_LANE=on HIMMEL_API_ACCOUNT=A
 export STUB_MODE="noop"
 CRYSTALLIZE_PID_DIR="$(mktemp -d)"
 export CRYSTALLIZE_PID_DIR
-SCANNER=1; command -v gitleaks >/dev/null 2>&1 || { SCANNER=0; export PATH="$SCRIPT_DIR/testdata/scanner:$PATH"; }
+SCANNER=1; command -v gitleaks >/dev/null 2>&1 || { SCANNER=0; export PATH="${HOOK%/*}/testdata/scanner:$PATH"; }
 
 if ! command -v setsid >/dev/null 2>&1; then
     SETSID_SHIM_DIR="$(mktemp -d "${TMPDIR:-/tmp}/esw-setsid-shim.XXXXXX")" || { echo "test-end-session-wiki: mktemp -d failed" >&2; exit 1; }
@@ -103,6 +103,31 @@ test_unreadable_scan_report() {
     rm -rf "$sb"
 }
 test_unreadable_scan_report
+
+test_no_scan_no_note() {
+    local sb said bin dir tool why dirs
+    for why in "gitleaks is not installed" "the secret scan failed"; do
+        sb="$(make_sandbox)"
+        bin="$sb/bin"
+        mkdir "$bin"
+        IFS=: read -ra dirs <<< "$PATH"
+        for dir in "${dirs[@]}"; do
+            for tool in "$dir"/*; do
+                [ -x "$tool" ] && [ "${tool##*/}" != gitleaks ] && [ ! -e "$bin/${tool##*/}" ] && ln -s "$tool" "$bin/"
+            done
+        done
+        [ "$why" = "the secret scan failed" ] && ln -s "$(dirname "$HOOK")/testdata/scanner/gitleaks" "$bin/"
+        said="$(PATH="$bin" GITLEAKS_STUB_RC=1 run_hook "$sb" 2>&1 >/dev/null)"
+        if [ -z "$(find "$sb/vault" -name '*.md' -print)" ]; then pass "no note is saved: $why"; else fail "a note was saved unscanned: $why"; fi
+        case "$said" in
+            *$'\n'*) fail "more than one line is said: $said" ;;
+            *"session note was NOT saved: $why"*) pass "one line says so: $why" ;;
+            *) fail "the line does not name the cause '$why' (got: $said)" ;;
+        esac
+        rm -rf "$sb"
+    done
+}
+test_no_scan_no_note
 
 test_harness_fixture() {
     local name="$1" fixture="$2" event="$3" reply="$4" sb note log wrong
