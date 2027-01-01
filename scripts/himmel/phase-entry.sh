@@ -126,7 +126,6 @@ today_runs() {
     out=$(! uses_runner || export RUN_NODE_VERDICT=1; command -p sh -c "$today"; c=$?; printf x; exit "$c")
     code=$?
     out=${out%x}
-    # A file on the way that is cut short ends with a plain 0; only the runner itself says 90, 91 or 92.
     ! uses_runner || case "$code" in 90) code=0 ;; 91) code=1 ;; 92) code=2 ;; 0) said=no ;; esac
     today_ends "$code" "$said"
 }
