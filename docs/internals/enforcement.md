@@ -4522,9 +4522,9 @@ waited for, up to 9 minutes; then the review reads `busy`.
 non-draft pull requests one look per finished version, guard changes first, until
 the included reviews are used up or eight minutes have passed. A push that only
 joins main is no new version. Critical, major and minor points go as one message
-to the T3 thread that opened the pull request, or to the chief when no open
-thread owns it. The look is no check, holds nothing back, and is neither reader
-nor judge. When changes waited and no look ended for a day, the Status page shows
+to the T3 thread that opened the pull request. When no open thread owns it, they
+are one line in the chief's inbox, which wakes nobody. The look is no check,
+holds nothing back, and is neither reader nor judge. When changes waited and no look ended for a day, the Status page shows
 the alert `coderabbit-look`; the next good pass ends it. Without the command, or
 in another repository, the step does nothing.
 

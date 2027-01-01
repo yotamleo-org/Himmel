@@ -1,12 +1,12 @@
 // Promise: a finished change gets one CodeRabbit look and no second one, its points reach the builder, and a day without a look is told.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { gitCleanEnv } from '../lanes/git-clean.mjs';
-import { isFinished, message, owner, pass } from './coderabbit-green.mjs';
+import { isFinished, message, owner, pass, tellChief } from './coderabbit-green.mjs';
 
 const roots = [];
 after(() => roots.forEach((dir) => rmSync(dir, { recursive: true, force: true })));
@@ -114,6 +114,16 @@ test('points go to the builder, trivial ones do not, and a failed delivery is a 
   assert.equal(f.sent[0].number, 1);
   assert.match(f.sent[0].text, /1\. major, a\.txt:3\nfix it/);
   assert.equal(message(1, head, [{ ...MAJOR, severity: 'trivial' }]), null);
+});
+
+test('points nobody owns are one line in the inbox of the chief, and without an inbox they count as not delivered', () => {
+  const top = mkdtempSync(join(tmpdir(), 'crg-'));
+  roots.push(top);
+  const inbox = join(top, 'inbox.tsv');
+  assert.equal(tellChief(inbox, 7, 'abc', 'a'), false);
+  writeFileSync(inbox, '');
+  assert.equal(tellChief(inbox, 7, 'abc', 'one\n\ttwo'), true);
+  assert.equal(readFileSync(inbox, 'utf8'), 'coderabbit\t#7\tabc\tCHIEF: no open thread owns this change. one two\n');
 });
 
 test('a used-up allowance ends the pass, and only a day without a look is told', () => {

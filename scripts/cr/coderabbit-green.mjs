@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // CLI: coderabbit-green.mjs; one CodeRabbit look per finished version of our own green pull requests, its points go to the thread that owns the change. Exit 0 done or nothing to do, 1 points not delivered or a read failed, 3 changes waited and no look ended for a day.
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -94,13 +94,19 @@ export function owner(db, slug, number) {
   return r.status === 0 ? r.stdout.trim() : '';
 }
 
+export function tellChief(inbox, number, head, text) {
+  if (!existsSync(inbox)) return false;
+  appendFileSync(inbox, `coderabbit\t#${number}\t${head}\tCHIEF: no open thread owns this change. ${text.replace(/\s+/g, ' ')}\n`);
+  return true;
+}
+
 function send(slug, number, head, text) {
   const userdata = process.env.T3_USERDATA || join(process.env.T3CODE_HOME || join(homedir(), '.t3'), 'userdata');
-  const sent = (args, input) => spawnSync('bash', args, { input, encoding: 'utf8', timeout: 60000 }).status === 0;
   const thread = owner(join(userdata, 'statev2.sqlite'), slug, number);
   const key = `coderabbit-${number}-${head.slice(0, 12)}`;
-  return (thread !== '' && sent([join(ROOT, 'scripts/t3/t3-send.sh'), '--idempotency-key', key, '--exact-id', '--refuse-settled', thread, '-'], text))
-    || sent([join(ROOT, 'scripts/audits/chief-alert.sh'), `No open thread owns this change.\n${text}`]);
+  const primary = dirname(gitClean(['-C', ROOT, 'rev-parse', '--path-format=absolute', '--git-common-dir'], { encoding: 'utf8' }).trim());
+  const sent = thread !== '' && spawnSync('bash', [join(primary, 'scripts/t3/t3-send.sh'), '--idempotency-key', key, '--exact-id', '--refuse-settled', thread, '-'], { input: text, timeout: 60000 }).status === 0;
+  return sent || tellChief(join(homedir(), '.himmel', 'state', 'chief-inbox.tsv'), number, head, text);
 }
 
 function main() {
