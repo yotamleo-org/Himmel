@@ -3514,7 +3514,7 @@ EOF
 
 check_c75_keyring() {
     local hs="$SELF_DIR/lib/himmel-secrets" envfile state names="" key layer
-    local envnames="" dot="" kr=0 other=0 unset_n=0 status_out names_failed=0 stale="" rc
+    local envnames="" dot="" kr=0 other=0 unset_n=0 status_out names_failed=0 stale="" held rc
     envfile="${HIMMEL_DOCTOR_ENV_FILE:-$(_doctor_env_file)}"
     if [ ! -x "$hs" ]; then
         emit WARN C75-keyring "$hs is missing or not executable" "restore it: git checkout -- scripts/lib/himmel-secrets"
@@ -3553,7 +3553,8 @@ check_c75_keyring() {
             env|credentials)
                 other=$((other + 1))
                 [ "$layer:$state" = env:unlocked ] || continue
-                [ "$(env -u "$key" "$hs" status --no-dotenv "$key" 2>/dev/null | sed -n "s/^$key: //p")" = keyring ] || continue
+                held="$(env -u "$key" "$hs" status --no-dotenv "$key")" || continue
+                [ "${held##*$'\n'}" = "$key: keyring" ] || continue
                 rc=0
                 "$hs" same-value "$key" <<< "${!key}" >/dev/null 2>&1 || rc=$?
                 [ "$rc" -ne 1 ] || stale="${stale:+$stale, }$key" ;;
@@ -4219,23 +4220,37 @@ check_c58_mcp_sdk_v1() {
 }
 
 check_c48_tmp_usage() {
-    local df_bin="${HIMMEL_DOCTOR_TMP_DF:-df}" stat_bin="${HIMMEL_DOCTOR_TMP_STAT:-stat}" dir pct mount type over limit
+    local df_bin="${HIMMEL_DOCTOR_TMP_DF:-df}" stat_bin="${HIMMEL_DOCTOR_TMP_STAT:-stat}" pct type over=80 limit="(warn at 80%)"
     command -v "$df_bin" >/dev/null 2>&1 || return 0
-    for dir in /tmp "/tmp/claude-$(id -u)"; do
-        read -r pct mount <<< "$("$df_bin" -P "$dir" 2>/dev/null | awk 'NR==2 {gsub("%","",$5); print $5, $6}')"
-        case "$pct" in ''|*[!0-9]*) continue ;; esac
-        [ "$dir" = /tmp ] || [ "$mount" = "$dir" ] || continue
-        over=80 limit="(warn at 80%)"
-        type="$("$stat_bin" -f -c %T "$dir" 2>/dev/null)" || type=""
-        case "$type" in
-            tmpfs|ramfs) over=51 limit="(warn above 50%); it is a RAM disk ($type), so these files use memory" ;;
-        esac
-        if [ "$((10#$pct))" -ge "$over" ]; then
-            emit WARN C48-tmp-usage "$dir is ${pct}% full $limit" "run: bash $REPO_ROOT/scripts/tmp-reap.sh (dry-run lists what it would archive and reap), then re-run it with --apply"
-        else
-            emit OK C48-tmp-usage "$dir is ${pct}% full $limit"
-        fi
-    done
+    pct="$("$df_bin" -P /tmp 2>/dev/null | awk 'NR==2 {gsub("%","",$5); print $5}')"
+    case "$pct" in ''|*[!0-9]*) return 0 ;; esac
+    type="$("$stat_bin" -f -c %T /tmp 2>/dev/null)" || type=""
+    case "$type" in
+        tmpfs|ramfs) over=51 limit="(warn above 50%); it is a RAM disk ($type), so these files use memory" ;;
+    esac
+    if [ "$((10#$pct))" -ge "$over" ]; then
+        emit WARN C48-tmp-usage "/tmp is ${pct}% full $limit" "run: bash $REPO_ROOT/scripts/tmp-reap.sh (dry-run lists what it would archive and reap), then re-run it with --apply"
+    else
+        emit OK C48-tmp-usage "/tmp is ${pct}% full $limit"
+    fi
+}
+
+check_c48_scratch_disk() {
+    local df_bin="${HIMMEL_DOCTOR_TMP_DF:-df}" mounts="${HIMMEL_DOCTOR_TMP_MOUNTS:-/proc/self/mounts}" dir out pct
+    [ -r "$mounts" ] || return 0
+    dir="$(awk -v name="/claude-$(id -u)" 'substr($2, length($2) - length(name) + 1) == name { print $2; exit }' "$mounts")"
+    [ -n "$dir" ] || return 0
+    if ! out="$("$df_bin" -P "$dir")"; then
+        emit WARN C48-tmp-usage "cannot read how full the disk under Claude's scratch folder $dir is" "run: df -h $dir"
+        return 0
+    fi
+    pct="$(awk 'NR==2 {gsub("%","",$5); print $5}' <<< "$out")"
+    case "$pct" in ''|*[!0-9]*) return 0 ;; esac
+    if [ "$((10#$pct))" -ge 80 ]; then
+        emit WARN C48-tmp-usage "the disk under Claude's scratch folder $dir is ${pct}% full (warn at 80%)" "run: bash $REPO_ROOT/scripts/tmp-reap.sh (dry-run lists what it would archive and reap), then re-run it with --apply"
+    else
+        emit OK C48-tmp-usage "the disk under Claude's scratch folder $dir is ${pct}% full (warn at 80%)"
+    fi
 }
 
 check_c51_firecrawl_parked() {
@@ -6473,6 +6488,7 @@ run_check C45 check_c45_qmd_daemon  # t13b-ok: doctor row that reads ps only, st
 run_check C46 check_c46_plugin_enabled_missing
 run_check C47 check_c47_runaway_procs  # t13b-ok: doctor row that reads ps only, kills nothing
 run_check C48 check_c48_tmp_usage
+run_check C48 check_c48_scratch_disk
 run_check C49 check_c49_qmd_embed_model
 run_check C56 check_c56_qmd_orphans
 run_check C50 check_c50_qmd_fork_stamp
