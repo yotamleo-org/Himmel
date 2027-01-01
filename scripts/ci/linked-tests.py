@@ -6,7 +6,7 @@ One line per test: the test, the reason, and its seconds when it is left to the 
 longer than LONGEST that does not name the changed file. A test counts when it, a library it loads or a
 test it starts
 
-- names the file by a path relative to its own folder, or copies it,
+- names the file by a path relative to its own folder, or copies it; a library also by a path from the root,
 - copies the folder of the file; a folder that MANY tests copy counts only for a file that a program
   the test names loads, directly or through others,
 - names a program that reads a file which the range from <base> deletes or moves.
@@ -24,6 +24,8 @@ ASIDE = re.compile(r"(^|/)(fixtures|evidence)/")
 ANY_TEST = re.compile(r"(^|/)test[-_][^/]*$|\.(test|spec)\.[a-z]+$")
 WORD = re.compile(r'(?:\$\{?\w+\}?"?/|\.{1,2}/)?[\w.-]+(?:/[\w.-]+)*')
 ROOTED = re.compile(r'^\$\{?\w+\}?"?/')
+FROM_ROOT = re.compile(r'^(?!\s*#).*?\$\{?\w+\}?"?/[\w.-]+/', re.M)
+IN_ROOT = re.compile(r'\$\{?\w+\}?"?/([\w.-]+(?:/[\w.-]+)+)')
 LOADS = re.compile(r"shellcheck +source=|(^|[\s;&|{(])(\.|source)\s+\S*\.sh")
 COPIES = re.compile(r"(^|[\s;&|{(])cp\s")
 COPIES_FOLDER = re.compile(r"(^|[\s;&|{(])cp\s+-[a-zA-Z]*[rRa]")
@@ -90,6 +92,15 @@ for path, content in text.items():
                         starts[path].add(target)
                 elif copy or "../" in word:
                     reads[path].add(target)
+
+
+for path, content in text.items():
+    if not TEST.search(path):
+        for line in FROM_ROOT.finditer(content):
+            end = content.find("\n", line.end())
+            for plain in IN_ROOT.findall(content[line.start():end if end > 0 else None]):
+                if plain in blobs and plain != path and plain not in loads[path] and not TEST.search(plain):
+                    reads[path].add(plain)
 
 
 def closure(first, *edges):
