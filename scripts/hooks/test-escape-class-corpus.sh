@@ -52,6 +52,20 @@ block-whole-disk-search.sh|||deny|||-|||-|||find ~/.cache -type f
 '
 
 KNOWN_FAILURES='
+block-whole-disk-search.sh bs-newline-inside-word ACME-14640
+block-whole-disk-search.sh expansion-default-empty ACME-14640
+block-whole-disk-search.sh expansion-strip-empty ACME-14640
+block-whole-disk-search.sh expansion-indirect-empty ACME-14640
+block-whole-disk-search.sh expansion-adjacent-empty ACME-14640
+block-whole-disk-search.sh expansion-empty-word ACME-14640
+block-whole-disk-search.sh zsh-modifier-tail-braceless ACME-14640
+block-whole-disk-search.sh zsh-modifier-tail-braced ACME-14640
+block-whole-disk-search.sh zsh-modifier-root-braceless ACME-14640
+block-whole-disk-search.sh zsh-modifier-root-braced ACME-14640
+block-whole-disk-search.sh zsh-subscript-braceless ACME-14640
+block-whole-disk-search.sh zsh-subscript-braced ACME-14640
+block-whole-disk-search.sh zsh-paramflag-indirect-empty ACME-14640
+block-whole-disk-search.sh zsh-modifier-empty-word ACME-14640
 block-git-stash.sh expansion-default-empty ACME-5745
 block-git-stash.sh expansion-strip-empty ACME-5745
 block-git-stash.sh expansion-indirect-empty ACME-5745

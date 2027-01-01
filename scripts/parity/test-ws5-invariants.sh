@@ -60,7 +60,8 @@ trap 'rm -f "$SHIPPED"' EXIT
 VENDORED_LIST="$(mktemp "${TMPDIR:-/tmp}/ws5-vendored-list.XXXXXX")" || { echo "test-ws5-invariants.sh: mktemp failed" >&2; exit 2; }
 T13A_BASE="$SHIPPED.t13a-base"
 T13A_HEAD="$SHIPPED.t13a-head"
-trap 'rm -f "$SHIPPED" "$VENDORED_LIST" "$T13A_BASE" "$T13A_HEAD"' EXIT
+T13A_HEAD2="$SHIPPED.t13a-head2"
+trap 'rm -f "$SHIPPED" "$VENDORED_LIST" "$T13A_BASE" "$T13A_HEAD" "$T13A_HEAD2"' EXIT
 while IFS= read -r f; do
     [ -n "$f" ] || continue
     base="${f##*/}"
@@ -141,6 +142,17 @@ else
         ".codex/hooks.json|SessionStart|operator ruling 2026-12-31 (decision 3108)"
         ".agents/hooks.json|SessionStart|operator ruling 2026-12-31 (decision 3108)"
     )
+    t13a_script=(
+        ".claude/settings.json|PreToolUse|block-whole-disk-search.sh|operator ruling 2027-01-01 (decision 3119)"
+        ".codex/hooks.json|PreToolUse|block-whole-disk-search.sh|operator ruling 2027-01-01 (decision 3119)"
+    )
+    t13a_script_for() {
+        local row="$1|$2|" e
+        for e in "${t13a_script[@]}"; do
+            case "$e" in "$row"*) e="${e#"$row"}"; printf '%s' "${e%%|*}"; return 0 ;; esac
+        done
+        printf -
+    }
     t13a_listed() {
         local row="$1|$2|" e
         shift 2
@@ -150,11 +162,11 @@ else
         return 1
     }
     t13a_compare() {
-        node --input-type=module - "$1" "$2" "$3" "$REPO/scripts/himmel/go-phase.mjs" "$4" <<'T13A'
+        node --input-type=module - "$1" "$2" "$3" "$REPO/scripts/himmel/go-phase.mjs" "$4" "$5" <<'T13A'
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
-const [event, baseFile, headFile, lib, recorder] = process.argv.slice(-5);
+const [event, baseFile, headFile, lib, recorder, allowed] = process.argv.slice(-6);
 const RECORDER = 'record-hook-integrity.sh';
 const red = (why) => {
   process.stdout.write(`${why}\n`);
@@ -209,6 +221,17 @@ try {
     const quoted = ` "$CLAUDE_PROJECT_DIR/scripts/hooks/${RECORDER}"`;
     return START.test(command) && command.split(quoted).length === 3 ? command.replaceAll(quoted, '') : undefined;
   };
+  const withoutAllowed = (command) => {
+    if (allowed === '-') return undefined;
+    const [, before, joined] = command.match(/^(.* )([\w.-]+\.sh(?:\+[\w.-]+\.sh)+)$/s) ?? [];
+    if (joined) {
+      const members = joined.split('+');
+      const rest = members.filter((member) => member !== allowed);
+      return rest.length === members.length - 1 ? before + rest.join('+') : undefined;
+    }
+    const quoted = ` "$CLAUDE_PROJECT_DIR/scripts/hooks/${allowed}"`;
+    return CHAIN.test(command) && command.split(quoted).length === 3 ? command.replaceAll(quoted, '') : undefined;
+  };
   const unused = [...base.list];
   const take = (entry, fits) => {
     const at = unused.findIndex((b) => b.matcher === entry.matcher && other(b.hook) === other(entry.hook) && fits(b.hook.command, entry.hook.command));
@@ -217,7 +240,8 @@ try {
   };
   const changed = head.list.filter((entry) => !take(entry, (from, to) => from === to));
   const added = changed.filter((entry) => !take(entry, (from, to) => sameKind(from, to) && within(scripts(to), scripts(from))))
-    .filter((entry) => recorder !== 'may-join' || !take(entry, (from, to) => withoutRecorder(to) === from));
+    .filter((entry) => recorder !== 'may-join' || !take(entry, (from, to) => withoutRecorder(to) === from))
+    .filter((entry) => !take(entry, (from, to) => withoutAllowed(to) === from));
   if (added.length) red('an entry or a check that the base does not have');
 } catch (error) {
   red(`a table cannot be read: ${error.message.split('\n')[0]}`);
@@ -239,13 +263,36 @@ T13A
             t13a_listed "$hf" "$t13a_ev" "${t13a_allow[@]}" && continue
             t13a_join=refused
             t13a_listed "$hf" "$t13a_ev" "${t13a_recorder[@]}" && t13a_join=may-join
-            if ! t13a_why="$(t13a_compare "$t13a_ev" "$T13A_BASE" "$T13A_HEAD" "$t13a_join")"; then
+            if ! t13a_why="$(t13a_compare "$t13a_ev" "$T13A_BASE" "$T13A_HEAD" "$t13a_join" "$(t13a_script_for "$hf" "$t13a_ev")")"; then
                 t13a_hit=1
                 echo "FAIL T13(a): new SessionStart/PreToolUse registration in $hf ($t13a_ev): ${t13a_why:-the tables could not be compared}" >&2
             fi
         done
     done < <(git diff "$BASE...HEAD" --name-only \
         | grep -E '(^|/)hooks\.json$|^\.claude/settings\.json$' || true)
+
+    for e in "${t13a_script[@]}"; do
+        hf="${e%%|*}"; e="${e#*|}"; t13a_ev="${e%%|*}"; e="${e#*|}"; t13a_name="${e%%|*}"
+        git show "HEAD:$hf" > "$T13A_HEAD" || exit 2
+        # shellcheck disable=SC2016 # the node program is literal text
+        node -e '
+const fs = require("fs");
+const [head, base, head2, name] = process.argv.slice(1);
+const text = fs.readFileSync(head, "utf8");
+const quoted = ` \\"$CLAUDE_PROJECT_DIR/scripts/hooks/${name}\\"`;
+const probe = "block-t13a-probe.sh";
+if (!text.includes(quoted) && !text.includes(`+${name}`)) process.exit(3);
+fs.writeFileSync(base, text.replaceAll(quoted, "").replaceAll(`+${name}`, ""));
+fs.writeFileSync(head2, text.replaceAll(quoted, quoted + quoted.replace(name, probe)).replaceAll(`+${name}`, `+${name}+${probe}`));
+' "$T13A_HEAD" "$T13A_BASE" "$T13A_HEAD2" "$t13a_name" || { t13a_hit=1; echo "FAIL T13(a) self-check: $t13a_name is not in the $t13a_ev chain of $hf" >&2; continue; }
+        if ! t13a_why="$(t13a_compare "$t13a_ev" "$T13A_BASE" "$T13A_HEAD" refused "$t13a_name")"; then
+            t13a_hit=1; echo "FAIL T13(a) self-check: $t13a_name, the one ruled script, is refused in $hf ($t13a_ev): $t13a_why" >&2
+        fi
+        t13a_why="$(t13a_compare "$t13a_ev" "$T13A_BASE" "$T13A_HEAD2" refused "$t13a_name")"
+        if [ "$t13a_why" != "an entry or a check that the base does not have" ]; then
+            t13a_hit=1; echo "FAIL T13(a) self-check: a second new script beside $t13a_name in $hf ($t13a_ev) is not refused as a new check: ${t13a_why:-passed}" >&2
+        fi
+    done
 
     if [ "$t13a_hit" -eq 0 ]; then
         echo "PASS T13 no-always-on: no new hook registration."
