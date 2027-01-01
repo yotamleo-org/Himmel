@@ -3298,7 +3298,8 @@ function claudeVersionOk() {
 async function cmdInstall(args) {
   if (!args.dryRun && which('bash') && !claudeVersionOk()) return 1;
   const existing = existingUserScope();
-  const installedBefore = (existing && (which('jq') || fs.existsSync(cachePath()))) || stateLib.listTargets({ forDir: process.cwd() }).length > 0;
+  let installedBefore = existing && (Boolean(which('jq')) || fs.existsSync(cachePath()));
+  try { installedBefore = installedBefore || stateLib.listTargets({ forDir: process.cwd() }).length > 0; } catch (_e) { }
   if (!installedBefore) {
     const absent = [
       [which('t3') || fs.existsSync(process.env.T3CODE_HOME || path.join(os.homedir(), '.t3')), 'T3 Code (https://t3.codes)'],

@@ -154,6 +154,10 @@ echo "ok: an earlier install without jq is asked for jq only"
 rm "$work/bare-home/.claude/himmel/install-profile.json"
 HOME="$work/bare-home" HIMMELCTL_CACHE_DIR="$work/bare-home/.claude/himmel" "$node_bin" "$repo_root/scripts/himmelctl/lib/state.js" add-target "$work/adopter" >/dev/null || fail "cannot record the project"
 goes_on "a project that already has Himmel, without T3 Code," "$work/git:$work/codex"
+printf 'broken' >"$work/bare-home/.claude/himmel/state.json"
+rc=0; out=$(bare_ctl "$work/git:$work/codex" install --scope project) || rc=$?
+if [ "$rc" -ne 1 ] || ! grep -qF 'Nothing was installed. Install T3 Code' <<<"$out"; then fail "an unreadable list of projects: want the stop, got $rc: $out"; fi
+echo "ok: an unreadable list of projects does not hide the sentence"
 
 mkdir -p "$work/fakeroot" "$work/status" "$work/qmdcfg"
 printf 'collections:\n  himmel:\n    path: /x\n' >"$work/qmdcfg/index.yml"

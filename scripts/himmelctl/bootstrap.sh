@@ -73,6 +73,7 @@ command -v git >/dev/null 2>&1 || absent="${absent:+$absent, and }git (https://g
 agent=0
 for bin in claude codex agy gemini grok; do ! command -v "$bin" >/dev/null 2>&1 || agent=1; done
 [ "$agent" -eq 1 ] || absent="${absent:+$absent, and }an agent: Claude Code (https://claude.com/claude-code), Codex (https://developers.openai.com/codex/cli), Gemini (https://antigravity.google/product/antigravity-cli) or Grok (https://docs.x.ai/build/overview)"
+[ ! -e "${HIMMELCTL_CACHE_DIR:-$HOME/.claude/himmel}/state.json" ] || absent=""
 [ -z "$absent" ] || echo "bootstrap: Himmel needs T3 Code, git and at least one agent. Nothing was installed. Install $absent; then open a new terminal and run the same command again." >&2
 [ "$dry_run" -eq 1 ] && exit 0
 [ -z "$absent" ] || exit 1

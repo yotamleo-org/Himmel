@@ -266,6 +266,13 @@ ctl=$(unset T3CODE_HOME; cd "$work/shI-project" && PATH="$cI" HOME="$work/shI-ho
 set -e
 [ "$(sed -n 's/^himmelctl: //p' <<<"$ctl" | grep '^Himmel needs')" = "$said" ] || fail "caseI(sh): the installer and the bootstrap must say the same sentence (got: $ctl)"
 echo "ok: caseI(sh) T3 Code, git and every agent missing -> one sentence, the installer's own, nothing installed"
+mkdir -p "$work/shI-home/.claude/himmel"; printf '{}' > "$work/shI-home/.claude/himmel/state.json"
+set +e
+out=$(unset T3CODE_HOME; unset HIMMELCTL_CACHE_DIR; PATH="$cI" HOME="$work/shI-home" HIMMELCTL_REPO_ROOT="$fixtureI" \
+      "$bash_bin" "$bootstrap_sh" --dry-run 2>&1); rc=$?
+set -e
+if [ "$rc" -ne 0 ] || grep -q 'Himmel needs' <<<"$out"; then fail "caseI(sh): a computer that has Himmel must not be stopped here (got rc=$rc): $out"; fi
+echo "ok: caseI(sh) a computer that already has Himmel -> the installer decides"
 
 dirW="$(mktemp -d)" || exit 1
 preloadW="$dirW/force-platform.js"
