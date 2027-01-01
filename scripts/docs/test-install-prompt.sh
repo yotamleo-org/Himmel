@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The prompt to paste in docs/setup/install.md must give the same commands as the page below it.
+# Promise: the prompt to paste in docs/setup/install.md gives the same commands as the page below it.
 # Usage: bash scripts/docs/test-install-prompt.sh [<page>]; exit 0 = every case passed, 1 = at least one failed.
 set -uo pipefail
 
@@ -21,7 +21,6 @@ while IFS= read -r line; do
   if grep -qxF -- "$line" <<<"$page"; then ok; else bad "the prompt's command stands in no bash block of the page: $line"; fi
 done <<<"$commands"
 
-# the page's own steps: a command added or changed there has to reach the prompt
 for head in '## Before you start' '## Install' '## Persist: commit it before you branch' '## A notes vault for this project (optional)'; do
   step=$(awk -v h="$head" '/^## /{on = ($0 == h)} on && /^```/{in_b = ($0 == "```bash" && !in_b); next} on && in_b && !/^#/' "$PAGE")
   [ -n "$step" ] || bad "no commands under '$head' (the heading moved?)"
