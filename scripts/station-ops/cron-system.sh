@@ -13,9 +13,9 @@ Usage: cron-system.sh [--check] --id ID --action set --tag T --schedule S --user
 Root jobs only. The command is one absolute path with no arguments under /usr/bin or /usr/sbin, no
 symlink on the way, an executable root owns that group and others cannot write, directories included.
 --check writes nothing. A repeated call reports result=unchanged.
-Exit: 0 ok, 3 bad parameter, 1 failed. The last line is op=cron-system ... result=...
+Exit: 0 ok, 2 this help, 3 bad parameter, 1 failed. The last line is op=cron-system ... result=...
 EOF
-  exit 0 ;;
+  exit 2 ;;
 esac
 ROOT=""
 WANT_UID=0

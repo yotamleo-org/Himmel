@@ -13,9 +13,9 @@ Usage: autologin.sh [--check] --id ID --operator-user U --action enable --sessio
        autologin.sh [--check] --id ID --operator-user U --action disable
 --check writes nothing. S is an installed desktop session; GDM needs it too, but does not use it.
 Supports SDDM, LightDM and GDM; any other display manager is refused.
-Exit: 0 ok, 3 bad parameter, 1 failed. The last line is op=autologin ... result=...
+Exit: 0 ok, 2 this help, 3 bad parameter, 1 failed. The last line is op=autologin ... result=...
 EOF
-  exit 0 ;;
+  exit 2 ;;
 esac
 ROOT=""
 if [ "$(id -u)" != 0 ]; then

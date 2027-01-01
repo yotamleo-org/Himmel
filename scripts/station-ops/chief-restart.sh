@@ -10,9 +10,9 @@ It stops nothing and starts no session. Run by the afk-sudo helper as the operat
 Usage: chief-restart.sh [--check] --id ID --operator-user U --session S --chief NAME --doc DOC --repo REPO
 --check sends nothing. A request from the chief itself is refused (self-restart); a settled thread is
 not revived. A failure says whether something may have been sent; look before repeating.
-Exit: 0 ok, 3 bad parameter, 1 failed. The last line is op=chief-restart ... result=...
+Exit: 0 ok, 2 this help, 3 bad parameter, 1 failed. The last line is op=chief-restart ... result=...
 EOF
-  exit 0 ;;
+  exit 2 ;;
 esac
 
 id=- check=0 user='' session='' chief='' doc='' repo=''

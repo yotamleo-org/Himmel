@@ -11,9 +11,9 @@ approves, the change after.
 Usage: cron-entry.sh [--check] --id ID --operator-user U --action set --tag T --schedule S --command C
        cron-entry.sh [--check] --id ID --operator-user U --action remove --tag T
 --check writes nothing. A repeated call reports result=unchanged.
-Exit: 0 ok, 3 bad parameter, 1 failed. The last line is op=cron-entry ... result=...
+Exit: 0 ok, 2 this help, 3 bad parameter, 1 failed. The last line is op=cron-entry ... result=...
 EOF
-  exit 0 ;;
+  exit 2 ;;
 esac
 ROOT=""
 WANT_UID=0

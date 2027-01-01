@@ -12,9 +12,9 @@ Usage: reboot-recover.sh [--check] --id ID --operator-user U --action arm --doc 
        reboot-recover.sh [--check] --id ID --operator-user U --action disarm
 arm writes a root-owned marker and a user unit that runs <repo>/scripts/station-ops/recover.sh once per
 arming; disarm removes the marker. --check writes nothing.
-Exit: 0 ok, 3 bad parameter, 1 failed. The last line is op=reboot-recover ... result=...
+Exit: 0 ok, 2 this help, 3 bad parameter, 1 failed. The last line is op=reboot-recover ... result=...
 EOF
-  exit 0 ;;
+  exit 2 ;;
 esac
 ROOT=""
 if [ "$(id -u)" != 0 ]; then

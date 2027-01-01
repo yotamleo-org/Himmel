@@ -269,6 +269,7 @@ if (isMain(import.meta.url)) {
     'codeowner-review-gate.mjs: the decision behind the required `codeowner-review-gate` check.',
     'Passes when the PR author has write or higher on the repo and is not a bot, or when every code owner of',
     'the changed paths approved the current head: the latest review counts, one that only comments does not.',
+    'The second way needs at least one changed file and one matching owner; without them it fails.',
     'Anything unreadable fails.',
     'Usage: --repo owner/name --pr-number N --base-sha SHA    (live; CODEOWNERS is read at the base, never the head)',
     '       --pr-file F --permission-file F --reviews-file F --files-file F --codeowners-file F    (offline)',

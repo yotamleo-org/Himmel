@@ -13,6 +13,12 @@ elsewhere: the suite runner in [testing.md](testing.md), the merge gate exits in
 - `lockfile-release-age.yml` only reads lockfiles as text and asks the npm registry only for publish times; it never installs the dependencies it checks.
 - `socket-scan.yml` has a `paths:` filter and must not be added to branch protection; every scan it starts costs quota.
 - `main-red-fix-dispatch.yml` runs on a push to main (or by hand), never on `pull_request_target`, so no pull request runs its own copy of the file with write rights.
+- `workflow-red.yml` and `main-sweep-red.yml` run the default branch's copy and check out the default branch, because they may write issues. `workflow-red.yml` reads only the run's API record, never files of the commit that triggered it.
+- The concurrency group of `workflow-red.yml` names one workflow and one branch. GitHub keeps one pending run per group and replaces it, so a wider group would drop the report of another workflow or branch.
+- `codeowner-review-gate.yml`, `lockfile-release-age.yml` and `pages.yml` never cancel a running job: the first two would leave a cancelled required check on the pull request, the last a half-published site.
+- Only `ci.yml` is named `CI`: `main-sweep-red.yml` starts on a workflow of that name, and `rerun-head.sh` selects runs by it. In `pages.yml` the `build` job runs the npm code with a read-only token; the `deploy` job holds the write rights and runs no code of the repo.
+- `ci-image.yml` never runs on a pull request and pushes only from main, so neither a fork nor a branch moves a tag. The run number and attempt are in the tag, because a rebuild of the same commit has new base layers and must not move a tag a job pins.
+- `.pre-commit-config.yaml` leaves the vendored folders out of shellcheck: a repair there would be a local edit that the next update from upstream has to merge.
 
 ## CI on main, and why PRs never update-branch
 

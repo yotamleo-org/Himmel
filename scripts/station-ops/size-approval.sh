@@ -10,9 +10,9 @@ Run by the afk-sudo helper as root from the root-owned installed copy: --check f
 the operator's one-time code.
 Usage: size-approval.sh [--check] --id ID --operator-user U --key K --label L --files N --scope HEX --reason WORD
 --check writes nothing. Every run writes a fresh expiry, so a re-approval renews.
-Exit: 0 ok, 3 bad parameter, 1 failed. The last line is op=size-approval ... result=...
+Exit: 0 ok, 2 this help, 3 bad parameter, 1 failed. The last line is op=size-approval ... result=...
 EOF
-  exit 0 ;;
+  exit 2 ;;
 esac
 ROOT=""
 if [ "$(id -u)" != 0 ]; then

@@ -329,7 +329,9 @@ async function main() {
     '--off removes them, and a hooks list that is empty then. --check leaves the settings as they are. The',
     'other two refuse a file formatted differently from how this script writes JSON.',
     'The default target is $CLAUDE_PROJECT_DIR, else this checkout; an ambiguous one is refused.',
+    'Exit: 0 done, 1 refused or failed, 2 this help.',
   ].join('\n'));
+    process.exitCode = 2;
     return;
   }
   let releaseLock;

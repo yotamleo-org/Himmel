@@ -79,6 +79,7 @@ function ownOrigin(): string {
 }
 
 function threadsOf(db: string, session: string): string[] {
+  // Loaded here, not imported: a runtime without node:sqlite refuses the chief instead of failing to start.
   const { DatabaseSync } = process.getBuiltinModule('node:sqlite');
   const con = new DatabaseSync(db, { readOnly: true, timeout: 2000 });
   try {

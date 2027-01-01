@@ -10,9 +10,9 @@ Run by the afk-sudo helper as root from the root-owned installed copy: --check b
 approves, the change after. It sources nothing from the checkout or from GitHub.
 Usage: helper-update.sh [--check] --id ID --operator-user U --commit <40 hex>
 --check installs nothing.
-Exit: 0 ok, 3 bad parameter, 1 failed. The last line is op=helper-update ... result=...
+Exit: 0 ok, 2 this help, 3 bad parameter, 1 failed. The last line is op=helper-update ... result=...
 EOF
-  exit 0 ;;
+  exit 2 ;;
 esac
 ROOT=""
 if [ "$(id -u)" != 0 ]; then

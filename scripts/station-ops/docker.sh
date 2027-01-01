@@ -10,9 +10,9 @@ Run by the afk-sudo helper as root from the root-owned installed copy: --check b
 approves, the change after.
 Usage: docker.sh [--check] --id ID --operator-user U --action start|stop
 --check changes nothing. stop takes docker.socket first, or socket activation restarts the service.
-Exit: 0 ok, 3 bad parameter, 1 failed. The last line is op=docker ... result=...
+Exit: 0 ok, 2 this help, 3 bad parameter, 1 failed. The last line is op=docker ... result=...
 EOF
-  exit 0 ;;
+  exit 2 ;;
 esac
 if [ "$(id -u)" != 0 ]; then
     [ -z "${HIMMEL_OPS_BIN:-}" ] || PATH="$HIMMEL_OPS_BIN:$PATH"

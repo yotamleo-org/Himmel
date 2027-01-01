@@ -12,9 +12,9 @@ Usage: system-update.sh [--check] --id ID [--operator-user U]    (U is not used)
 --check syncs nothing and says how many packages the last index sync would upgrade. When there
 is something to upgrade, both say reboot_recommended=yes|no. A held package lock fails the upgrade; nothing is forced.
 The full log is /var/log/himmel/ops/<id>.log.
-Exit: 0 ok, 1 failed. The last line is op=system-update ... result=...
+Exit: 0 ok, 2 this help, 1 failed. The last line is op=system-update ... result=...
 EOF
-  exit 0 ;;
+  exit 2 ;;
 esac
 ROOT=""
 if [ "$(id -u)" != 0 ]; then
