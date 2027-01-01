@@ -1,0 +1,304 @@
+#!/usr/bin/env bash
+# block-whole-disk-search.sh: PreToolUse Bash guard, refuses an unbounded recursive search or size walk of the whole disk,
+# the home folder or a huge tree in it; only the registered chief passes.
+#
+# Refused: find, gfind, bfs, fd, fdfind, rg, grep/egrep/fgrep/ugrep/ug with -r or -R, rgrep, du, ls -R and tree whose root
+# is /, $HOME, ~/.claude, ~/.cache, ~/himmel_tmp, ~/.t3, ~/.local/share, ~/.local/state or a folder above one of them,
+# and that carry no depth bound of 2 or less. du and ls -R are refused at any depth: du reads the whole tree to add it up.
+# Passed: a root deeper than those trees, a depth bound of 2 or less, git grep, qmd.
+# Chief: the hook input's session is the T3 thread of the active chief registered for this checkout's repo, with one
+# agent above the hook (t3m_caller_is_chief, chief_nearest_ok). A subagent call (agent_id) never is; no variable or
+# file the agent sets moves it.
+# A workflow guard: input it cannot parse is allowed. Exit 0 allows, exit 2 denies. bash 3.2-safe.
+set -uo pipefail
+
+command -v jq >/dev/null 2>&1 || exit 0
+export LC_ALL=C
+
+HOOK_SELF=${BASH_SOURCE[0]}
+HERE=${HOOK_SELF%/*}
+[ "$HERE" != "$HOOK_SELF" ] || HERE=.
+
+input=""
+IFS= read -r -d '' input 2>/dev/null || true  # swallow-ok: read -d '' returns 1 at EOF on every input; empty input is allowed below
+[ -n "$input" ] || exit 0
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "block-whole-disk-search.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
+fields=$(jq -r '(.tool_name // "" | tostring) + "\n" + (.session_id // "" | tostring | gsub("\n"; " ")) + "\n" + (has("agent_id") | tostring) + "\n" + (.cwd // "" | tostring | gsub("\n"; " ")) + "\n" + (.tool_input.command // "" | tostring)' <<<"$input" 2>/dev/null) || exit 0  # swallow-ok: a workflow guard allows a call it cannot parse
+tool=${fields%%$'\n'*}; fields=${fields#*$'\n'}
+sid=${fields%%$'\n'*}; fields=${fields#*$'\n'}
+subagent=${fields%%$'\n'*}; fields=${fields#*$'\n'}
+call_cwd=${fields%%$'\n'*}
+cmd=${fields#*$'\n'}
+
+[ "$tool" = Bash ] || exit 0
+[ -n "$cmd" ] || exit 0
+[ -n "${HOME:-}" ] || exit 0
+[ -n "$call_cwd" ] && [ -d "$call_cwd" ] || call_cwd=$PWD
+
+HOME_N=${HOME%/}
+too_wide() {
+    local t
+    [ "$1" = / ] && return 0
+    for t in "$HOME_N" "$HOME_N/.claude" "$HOME_N/.cache" "$HOME_N/himmel_tmp" "$HOME_N/.t3" "$HOME_N/.local/share" "$HOME_N/.local/state"; do
+        case "$t/" in "$1"/*) return 0 ;; esac
+    done
+    return 1
+}
+
+TOOL_RE='(^|[^A-Za-z0-9_.-])(find|gfind|bfs|fd|fdfind|rg|grep|egrep|fgrep|rgrep|ugrep|ug|du|ls|tree)([^A-Za-z0-9_.-]|$)'
+[[ $cmd =~ $TOOL_RE ]] || exit 0
+case $cmd in
+    */* | *'~'* | *HOME* | *..*) ;;
+    *) too_wide "$call_cwd" || exit 0 ;;
+esac
+
+# shellcheck source=lib/guard-unwrap.sh
+{ [ -r "$HERE/lib/guard-unwrap.sh" ] && . "$HERE/lib/guard-unwrap.sh"; } 2>/dev/null || { echo "block-whole-disk-search: lib/guard-unwrap.sh missing; the guard did not run" >&2; exit 0; }
+if [[ $cmd == *rtk* ]]; then guard_drop_rtk "$cmd"; cmd=$GU_NO_RTK; fi
+
+NP=""
+# shellcheck disable=SC2016,SC2088 # matches the literal ~ and $HOME words of the command text
+norm_path() {
+    local w=$1 out="" part
+    local -a parts
+    case $w in
+        '~' | '~/'*) w=$HOME_N${w#\~} ;;
+        '$HOME' | '$HOME/'*) w=$HOME_N${w#\$HOME} ;;
+        '${HOME}' | '${HOME}/'*) w=$HOME_N${w#\$\{HOME\}} ;;
+    esac
+    case $w in *'$'* | *'`'* | '~'*) return 1 ;; esac
+    case $w in *['*?[{']*) w=${w%%['*?[{']*}; case $w in */*) w=${w%/*}; w=${w:-/} ;; *) w=. ;; esac ;; esac
+    case $w in
+        /*) ;;
+        *) [ -n "$base" ] || return 1; w=$base/$w ;;
+    esac
+    IFS=/ read -r -a parts <<<"$w"
+    for part in "${parts[@]+"${parts[@]}"}"; do
+        case $part in '' | .) ;; ..) out=${out%/*} ;; *) out=$out/$part ;; esac
+    done
+    NP=${out:-/}
+}
+
+VALUE="" NEEDS=0 SHORT=""
+short_opt() {
+    local l=${1#-} vs=$2 j=0 c
+    VALUE="" NEEDS=0 SHORT=""
+    while [ "$j" -lt "${#l}" ]; do
+        c=${l:j:1}
+        case $vs in
+            *"$c"*)
+                SHORT=$c
+                if [ "$((j + 1))" -lt "${#l}" ]; then VALUE=${l:j+1}; else NEEDS=1; fi
+                return 0 ;;
+        esac
+        j=$((j + 1))
+    done
+    return 1
+}
+
+shallow() { case $1 in '' | *[!0-9]*) return 1 ;; esac; [ "$((10#$1))" -le 2 ]; }
+
+hit=""
+check_tool() {
+    local prog=$1 i=0 n a depth="" recur=1 bounded_ok=1 named=0 v
+    shift
+    local -a args=("$@") pos=() roots=()
+    n=${#args[@]}
+    case $prog in
+        find | gfind | bfs)
+            while [ "$i" -lt "$n" ]; do
+                case ${args[i]} in -H | -L | -P | -O*) i=$((i + 1)) ;; -D) i=$((i + 2)) ;; *) break ;; esac
+            done
+            while [ "$i" -lt "$n" ]; do
+                case ${args[i]} in -* | '(' | '!' | ')' | ',') break ;; esac
+                roots[${#roots[@]}]=${args[i]}; i=$((i + 1))
+            done
+            while [ "$i" -lt "$n" ]; do
+                [ "${args[i]}" != -maxdepth ] || depth=${args[i + 1]:-}
+                i=$((i + 1))
+            done
+            [ "${#roots[@]}" -gt 0 ] || roots=(.) ;;
+        fd | fdfind)
+            while [ "$i" -lt "$n" ]; do
+                a=${args[i]}
+                case $a in
+                    -x | -X | --exec | --exec-batch) break ;;
+                    --) pos+=("${args[@]:i+1}"); break ;;
+                    --max-depth=* | --maxdepth=* | --exact-depth=*) depth=${a#*=} ;;
+                    --max-depth | --maxdepth | --exact-depth) depth=${args[i + 1]:-}; i=$((i + 1)) ;;
+                    --search-path=* | --base-directory=*) roots[${#roots[@]}]=${a#*=}; named=1 ;;
+                    --search-path | --base-directory) roots[${#roots[@]}]=${args[i + 1]:-}; named=1; i=$((i + 1)) ;;
+                    --*=*) ;;
+                    --extension | --type | --exclude | --size | --threads | --color | --owner | --changed-within | --changed-before | --change-newer-than | --change-older-than | --newer | --older | --ignore-file | --max-results | --batch-size | --path-separator | --format | --min-depth | --and | --hyperlink) i=$((i + 1)) ;;
+                    --*) ;;
+                    -?*)
+                        if short_opt "$a" etESjcdo; then
+                            v=$VALUE
+                            if [ "$NEEDS" = 1 ]; then v=${args[i + 1]:-}; i=$((i + 1)); fi
+                            [ "$SHORT" != d ] || depth=$v
+                        fi ;;
+                    *) pos[${#pos[@]}]=$a ;;
+                esac
+                i=$((i + 1))
+            done
+            [ "${#pos[@]}" -le 1 ] || roots+=("${pos[@]:1}")
+            [ "${#roots[@]}" -gt 0 ] || [ "$named" = 1 ] || roots=(.) ;;
+        rg)
+            local given=0 files=0
+            while [ "$i" -lt "$n" ]; do
+                a=${args[i]}
+                case $a in
+                    --) pos+=("${args[@]:i+1}"); break ;;
+                    --type-list | --version | --help | -h | -V) return 0 ;;
+                    --files) files=1 ;;
+                    --max-depth=* | --maxdepth=*) depth=${a#*=} ;;
+                    --max-depth | --maxdepth) depth=${args[i + 1]:-}; i=$((i + 1)) ;;
+                    --regexp=* | --file=*) given=1 ;;
+                    --regexp | --file) given=1; i=$((i + 1)) ;;
+                    --*=*) ;;
+                    --glob | --iglob | --type | --type-not | --context | --after-context | --before-context | --max-count | --threads | --max-columns | --encoding | --replace | --max-filesize | --sort | --sortr | --type-add | --type-clear | --pre | --pre-glob | --colors | --color | --path-separator | --engine | --dfa-size-limit | --regex-size-limit | --context-separator | --field-match-separator | --field-context-separator | --hostname-bin | --hyperlink-format | --ignore-file) i=$((i + 1)) ;;
+                    --*) ;;
+                    -?*)
+                        if short_opt "$a" efgtTABCmjMErd; then
+                            v=$VALUE
+                            if [ "$NEEDS" = 1 ]; then v=${args[i + 1]:-}; i=$((i + 1)); fi
+                            case $SHORT in e | f) given=1 ;; d) depth=$v ;; esac
+                        fi ;;
+                    *) pos[${#pos[@]}]=$a ;;
+                esac
+                i=$((i + 1))
+            done
+            if [ "$given" = 1 ] || [ "$files" = 1 ]; then roots=("${pos[@]+"${pos[@]}"}"); elif [ "${#pos[@]}" -gt 1 ]; then roots=("${pos[@]:1}"); fi
+            [ "${#roots[@]}" -gt 0 ] || roots=(.) ;;
+        grep | egrep | fgrep | rgrep | ugrep | ug)
+            local given=0
+            [ "$prog" = rgrep ] || recur=0
+            while [ "$i" -lt "$n" ]; do
+                a=${args[i]}
+                case $a in
+                    --) pos+=("${args[@]:i+1}"); break ;;
+                    --recursive | --dereference-recursive | --directories=recurse) recur=1 ;;
+                    --max-depth=* | --depth=*) depth=${a#*=}; depth=${depth##*,} ;;
+                    --max-depth | --depth) depth=${args[i + 1]:-}; depth=${depth##*,}; i=$((i + 1)) ;;
+                    --regexp=* | --file=*) given=1 ;;
+                    --regexp | --file) given=1; i=$((i + 1)) ;;
+                    --*=*) ;;
+                    --directories) [ "${args[i + 1]:-}" != recurse ] || recur=1; i=$((i + 1)) ;;
+                    --max-count | --after-context | --before-context | --context | --devices | --include | --exclude | --exclude-dir | --include-dir | --exclude-from | --label | --color | --colour | --glob | --iglob | --file-type | --file-extension | --file-magic) i=$((i + 1)) ;;
+                    --*) ;;
+                    -[0-9] | -[0-9][0-9])
+                        case $prog in ugrep | ug) depth=${a#-} ;; esac ;;
+                    -?*)
+                        v=${a#-}
+                        if short_opt "$a" efmABCdDgtOMKNJ; then v=${v%%"$SHORT"*}; fi
+                        case $v in *[rR]*) recur=1 ;; esac
+                        if [ -n "$SHORT" ]; then
+                            [ "$NEEDS" = 0 ] || { VALUE=${args[i + 1]:-}; i=$((i + 1)); }
+                            case $SHORT in e | f) given=1 ;; d) [ "$VALUE" != recurse ] || recur=1 ;; esac
+                        fi ;;
+                    *) pos[${#pos[@]}]=$a ;;
+                esac
+                i=$((i + 1))
+            done
+            [ "$recur" = 1 ] || return 0
+            if [ "$given" = 1 ]; then roots=("${pos[@]+"${pos[@]}"}"); elif [ "${#pos[@]}" -gt 1 ]; then roots=("${pos[@]:1}"); fi
+            [ "${#roots[@]}" -gt 0 ] || roots=(.) ;;
+        du | ls)
+            bounded_ok=0
+            [ "$prog" = du ] || recur=0
+            while [ "$i" -lt "$n" ]; do
+                a=${args[i]}
+                case $a in
+                    --) pos+=("${args[@]:i+1}"); break ;;
+                    --recursive) recur=1 ;;
+                    --*=*) ;;
+                    --max-depth | --block-size | --threshold | --exclude | --exclude-from | --time-style | --files0-from | --ignore | --width | --tabsize | --format | --sort | --time | --color | --hide | --quoting-style | --indicator-style) i=$((i + 1)) ;;
+                    --*) ;;
+                    -?*)
+                        v=${a#-}
+                        if [ "$prog" = du ]; then
+                            short_opt "$a" dBtX && [ "$NEEDS" = 1 ] && i=$((i + 1))
+                        else
+                            if short_opt "$a" IwT; then v=${v%%"$SHORT"*}; [ "$NEEDS" = 0 ] || i=$((i + 1)); fi
+                            case $v in *R*) recur=1 ;; esac
+                        fi ;;
+                    *) pos[${#pos[@]}]=$a ;;
+                esac
+                i=$((i + 1))
+            done
+            [ "$recur" = 1 ] || return 0
+            roots=("${pos[@]+"${pos[@]}"}")
+            [ "${#roots[@]}" -gt 0 ] || roots=(.) ;;
+        tree)
+            while [ "$i" -lt "$n" ]; do
+                a=${args[i]}
+                case $a in
+                    --) pos+=("${args[@]:i+1}"); break ;;
+                    --*=*) ;;
+                    --filelimit | --charset | --sort | --timefmt | --hintro | --houtro) i=$((i + 1)) ;;
+                    --*) ;;
+                    -?*)
+                        if short_opt "$a" LPIoHT; then
+                            v=$VALUE
+                            if [ "$NEEDS" = 1 ]; then v=${args[i + 1]:-}; i=$((i + 1)); fi
+                            [ "$SHORT" != L ] || depth=$v
+                        fi ;;
+                    *) pos[${#pos[@]}]=$a ;;
+                esac
+                i=$((i + 1))
+            done
+            roots=("${pos[@]+"${pos[@]}"}")
+            [ "${#roots[@]}" -gt 0 ] || roots=(.) ;;
+        *) return 0 ;;
+    esac
+    if [ "$bounded_ok" = 1 ] && shallow "$depth"; then return 0; fi
+    for a in "${roots[@]+"${roots[@]}"}"; do
+        norm_path "$a" || continue
+        if too_wide "$NP"; then
+            hit="$prog $a"
+            return 1
+        fi
+    done
+    return 0
+}
+
+base=$call_cwd
+MARK="block-whole-disk-search: refused ("
+if guard_unwrap "$HOOK_SELF" "$cmd" 2>/dev/null; then
+    [ "$GU_CWD_UNKNOWN" = 0 ] || base=""
+else
+    err=$(guard_unwrap "$HOOK_SELF" "$cmd" 2>&1 >/dev/null)
+    case $err in *"$MARK"*) hit=${err#*"$MARK"}; hit=${hit%%)*} ;; esac
+fi
+
+if [ -z "$hit" ] && [ "$GU_TOKENIZED" = 1 ]; then
+    s=0
+    while [ "$s" -lt "$ST_NSEG" ]; do
+        idx=()
+        read -r -a idx <<<"${GU_SW[s]:-}"
+        core=${GU_CORE[s]:-0}
+        if [ "${GU_LOOKUP[s]:-0}" = 0 ] && [ "${#idx[@]}" -gt "$core" ]; then
+            words=()
+            for k in "${idx[@]:core}"; do words[${#words[@]}]=${ST_W[k]}; done
+            check_tool "${words[0]##*/}" "${words[@]:1}" || break
+        fi
+        s=$((s + 1))
+    done
+fi
+
+[ -n "$hit" ] || exit 0
+if [ "${GUARD_UNWRAP_DEPTH:-0}" != 0 ]; then printf '%s%s)\n' "$MARK" "$hit" >&2; exit 2; fi
+
+is_chief() {
+    [ -n "$sid" ] && [ "$subagent" = false ] || return 1
+    { [ -r "$HERE/../lib/go-gate.sh" ] && . "$HERE/../lib/go-gate.sh"; } 2>/dev/null || return 1
+    { [ -r "$HERE/t3-maintainer-lib.sh" ] && . "$HERE/t3-maintainer-lib.sh"; } 2>/dev/null || return 1
+    declare -F chief_nearest_ok >/dev/null 2>&1 && declare -F t3m_caller_is_chief >/dev/null 2>&1 || return 1
+    t3m_caller_is_chief "$(chief_nearest_ok)" "$sid" "$HERE/../.."
+}
+is_chief && exit 0
+
+reason="$MARK$hit). An unbounded recursive search or size walk of the whole disk, the home folder or a huge tree in it (~/.claude, ~/.cache, ~/himmel_tmp, ~/.t3, ~/.local/share, ~/.local/state) runs for minutes at full CPU and slows every session. Instead: git grep in a checkout; qmd for notes (bash scripts/lib/qmd-bounded.sh query -c <name> \"<question>\"); -maxdepth 2 or less (fd or rg --max-depth 2, tree -L 2); a narrower folder, such as one worktree; to find who writes the disk, /proc/<pid>/io. du and ls -R walk the whole tree at any depth, so give them a narrower folder. Only the registered chief may run such a walk: a worker that truly needs one asks its chief."
+printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":%s}}\n' "$(jq -Rn --arg r "$reason" '$r')"
+printf '%s\n' "$reason" >&2
+exit 2

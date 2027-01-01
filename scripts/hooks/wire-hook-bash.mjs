@@ -26,6 +26,7 @@ export const EXPECTED_SCRIPT_ORDER = Object.freeze([
   'auto-approve-safe-bash.sh',
   'block-read-secrets.sh',
   'block-destructive-commands.sh',
+  'block-whole-disk-search.sh',
   'block-destructive-commands.sh',
   'block-read-secrets.sh',
   'block-read-secrets.sh',
