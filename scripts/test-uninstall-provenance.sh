@@ -484,6 +484,14 @@ env23_ledger 'if .unit=="/env" and .pre.backup != null then del(.pre.sha) else .
 printf '{bad' > "$(env23_backup)"
 env23_uninstall
 env23_named_and_went_on "old record, damaged copy"
+env23_case red17h
+mkdir -p "$SUITE_TMP/nohash"
+for tool in sha256sum shasum; do printf '#!/bin/sh\nexit 127\n' > "$SUITE_TMP/nohash/$tool"; chmod +x "$SUITE_TMP/nohash/$tool"; done
+before23=$(cat "$CASE_SETTINGS")
+PATH="$SUITE_TMP/nohash:$PATH" env23_uninstall
+check "RED17 no checksum program: the summary says so" \
+  "$rc23|$(grep -c '^  - .*no working checksum program' <<< "$out23")" '2|1'
+check "RED17 no checksum program: the settings stay as they were" "$(cat "$CASE_SETTINGS")" "$before23"
 new_case red17a
 printf '{}\n' > "$CASE_SETTINGS"
 bash "$lib/wire-himmel-repo.sh" "$CASE_SETTINGS" "C:/fake/himmel" >/dev/null

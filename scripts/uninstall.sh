@@ -1638,7 +1638,11 @@ save_live_copy() {
 
 ledger_apply_unit() {
   local u="$1" _step="${2:-[6/8]}" verdict action reason unit backup _ans _apply_args
-  verdict=$(prov_read_verdict "$u") || { fail_step "$_step ledger verdict: could not read current state for a unit"; return 0; }
+  if ! verdict=$(prov_read_verdict "$u"); then
+    if prov_sha_text probe >/dev/null; then fail_step "$_step ledger verdict: could not read current state for a unit"
+    else fail_step "$_step ledger verdict: no working checksum program (sha256sum or shasum), so nothing could be compared with the install record"; fi
+    return 0
+  fi
   action="${verdict%% *}"; reason="${verdict#* }"
   unit=$(printf '%s' "$u" | jq -r 'if .kind == "block" then (.path // .unit // "?") else (.unit // .path // "?") end')
   _apply_args=()
