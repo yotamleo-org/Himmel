@@ -369,6 +369,18 @@ sweep
 check    "5: a head another sweep claimed spends no judge" "$(judged)" "0"
 check    "5: a claimed head with no verdict is never merged" "$(merged)" ""
 
+# shellcheck source=scripts/lib/testlib-late-mkdir.sh
+. "$HERE/../lib/testlib-late-mkdir.sh"
+for mode in once late; do
+    sreset
+    race="$tmp/race-$mode"
+    late_mkdir "$race" "dbot-$PR-$(printf '%.12s' "$SHA")" "$mode" || check "5: $mode: fixture" no yes
+    for n in 1 2; do PATH="$race:$PATH" bash "$WRITER" --sweep > "$race/out$n" 2>&1 & done
+    wait
+    check    "5: $mode: two sweeps at once judge a head once" "$(judged)" "1"
+    contains "5: $mode: the other sweep says the head is claimed" "$(cat "$race/out1" "$race/out2")" "the head is claimed by another sweep"
+done
+
 sreset; export STUB_DIFF_MOVES="$tmp/moved" STUB_PR_JSON_LATER; STUB_PR_JSON_LATER="$(pr_json app/dependabot OPEN "$OTHER" 1)"
 sweep
 check    "5: a head that moves while its diff is read spends no judge" "$(judged)" "0"

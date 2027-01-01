@@ -425,5 +425,22 @@ out="$(cd "$FX" && . "$GO_GATE" && go_check_verdict_route "$(cat "$VFILE")" "$RE
 check "29. the disposition refuses a NO-GO" "$rc" 2
 has "29b. names the NO-GO" "$out" "NO-GO"
 
+# shellcheck source=scripts/lib/testlib-late-mkdir.sh
+. "$HERE/testlib-late-mkdir.sh"
+for mode in once late; do
+    rm -f "$LOGS"/api-judge-*.log
+    RACE="$(mk_route "$SHA")"
+    late_mkdir "$TMP/race-$mode" "api-route-$RACE.claim" "$mode" || bad "30. $mode: no fixture"
+    for n in 1 2; do
+        ( cd "$FX" && PATH="$TMP/race-$mode:$TMP/bin:$PATH" bash "$JUDGE_CALL" --qid "race-$mode-$n" --base main --head "$SHA" --question-file "$TMP/q.md" \
+            --model gemini-4-carbon --max-budget-usd 0.10 --effort high --branch feat/codex-work --route-id "$RACE" > "$TMP/race-$mode/out$n" 2>&1 ) &
+        racers[n]=$!
+    done
+    wait "${racers[1]}" "${racers[2]}"
+    check "30. $mode: of two calls at once for one route, one is refused" "$(cat "$TMP/race-$mode/out1" "$TMP/race-$mode/out2" | grep -c 'holds route')" 1
+    check "30b. $mode: the other one is recorded" "$(cat "$LOGS/judge-call-race-$mode-"[12].json | jq -r .status)" RECORDED
+    check "30c. $mode: the route is free again" "$([ -e "$LOGS/api-route-$RACE.claim" ] && echo taken || echo free)" free
+done
+
 echo "pass=$pass fail=$fail"
 [ "$fail" -eq 0 ]

@@ -203,8 +203,8 @@ if [ -n "$ROUTE_ID" ]; then
   LOGS="${HIMMELCTL_CACHE_DIR:-$HOME/.claude/himmel}/launch-logs"
   CLAIM="$LOGS/api-route-$ROUTE_ID.claim"
   ( umask 077 && mkdir -p "$LOGS" ) || usage "cannot create $LOGS"
-  mkdir "$CLAIM" 2>/dev/null || usage "another judge call holds route $ROUTE_ID (remove $CLAIM if none is running)"
-  trap 'rmdir "$CLAIM" 2>/dev/null' EXIT
+  { mkdir "$CLAIM" && { ( set -C; : > "$CLAIM/owner" ) || { rmdir "$CLAIM"; false; }; }; } 2>/dev/null || usage "another judge call holds route $ROUTE_ID (remove $CLAIM if none is running)"
+  trap 'rm -f "$CLAIM/owner"; rmdir "$CLAIM" 2>/dev/null' EXIT
   PRE="$(node "$REPO/scripts/lib/verify-judge-route.mjs" --api-preflight "$ROUTE_ID" "$HEAD" "$PROVIDER" "$MODEL" \
     "$EFFORT" "$BRANCH" "$QID" "$WRITER" "${PR:--}" ${LANE:+"$LANE"} 2>&1)" || usage "$PRE"
   case "$PRE" in ""|same_family_fallback=true) ;; *) usage "unexpected judge preflight response" ;; esac

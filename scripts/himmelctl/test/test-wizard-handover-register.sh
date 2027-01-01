@@ -30,6 +30,7 @@ build_fixture() {
   cp "$repo_root/scripts/lib/env-append.sh" "$_d/scripts/lib/"
   cp "$repo_root/scripts/handover/register-state.sh" "$_d/scripts/handover/" 2>/dev/null || true
   cp "$repo_root/scripts/lib/git-clean.sh" "$_d/scripts/lib/"
+  cp "$repo_root/scripts/lib/prim.sh" "$_d/scripts/lib/"
   mkdir -p "$_d/marketplace/plugins/handover"
   cp -R "$repo_root/marketplace/plugins/handover/templates" "$_d/marketplace/plugins/handover/"
   chmod +x "$_d"/scripts/*.sh "$_d"/scripts/handover/*.sh
