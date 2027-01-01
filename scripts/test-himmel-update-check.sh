@@ -553,7 +553,8 @@ for channel in stable ""; do
     make_repo_channel
     mkdir -p "$CHECKOUT_DIR/scripts/jira"
     LOCK="$CHECKOUT_DIR/scripts/jira/package-lock.json"
-    printf '{"packages":{"node_modules/a":{"version":"1.0.0","libc":["glibc"],"peer":true}}}\n' > "$LOCK"
+    lock_write() { jq --indent 2 -n "{packages:{\"node_modules/a\":$1,\"node_modules/b\":{version:\"1.0.0\"}}}" > "$LOCK"; }
+    lock_write '{version:"1.0.0",libc:["glibc"],peer:true}'
     git -C "$CHECKOUT_DIR" add -f scripts/jira/package-lock.json && git -C "$CHECKOUT_DIR" commit --quiet -m "a lock file"
     LOCK_SHA=$(git -C "$CHECKOUT_DIR" rev-parse HEAD)
     channel_commit "the release"
@@ -566,13 +567,29 @@ for channel in stable ""; do
     label="channel '${channel:-none}'"
     lock_update() { HIMMEL_UPDATE_CHANNEL="$channel" bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --only pull 2>&1; }
 
-    printf '{"packages":{"node_modules/a":{"version":"2.0.0"}}}\n' > "$LOCK"
+    lock_kept() {
+        local before; before=$(git -C "$CHECKOUT_DIR" diff)
+        rc=0; out=$(lock_update) || rc=$?
+        assert_eq "$label, $1: refused" "1" "$rc"
+        assert_eq "$label, $1: the change is kept" "$before" "$(git -C "$CHECKOUT_DIR" diff)"
+    }
+    lock_write '{version:"1.0.0",libc:["musl"],peer:true}'
+    lock_kept "another value of libc"
+    lock_write '{version:"1.0.0",libc:["glibc"],peer:true,optional:true}'
+    lock_kept "an added line"
+    printf '{"packages":{"node_modules/a":{"version":"1.0.0"},"node_modules/b":{"version":"1.0.0"}}}\n' > "$LOCK"
+    lock_kept "another layout of the file"
+    lock_write '{version:"1.0.0"}' && chmod +x "$LOCK"
+    lock_kept "another file mode"
+    chmod -x "$LOCK"
+
+    lock_write '{version:"2.0.0"}'
     rc=0; out=$(lock_update) || rc=$?
     assert_eq "$label, own version in the lock file: refused" "1" "$rc"
     assert_contains "$label, own version: names the one command" "restore --staged --worktree -- scripts/jira/package-lock.json" "$out"
     assert_contains "$label, own version: the change is kept" '2.0.0' "$(cat "$LOCK")"
 
-    printf '{\n  "packages": {"node_modules/a": {"version": "1.0.0"}}\n}\n' > "$LOCK"
+    lock_write '{version:"1.0.0"}'
     git -C "$CHECKOUT_DIR" add -f scripts/jira/package-lock.json
     rc=0; out=$(lock_update) || rc=$?
     assert_eq "$label, lock file already staged: refused" "1" "$rc"

@@ -51,11 +51,12 @@ is_dirty_tracked() {
 
 JIRA_LOCK=scripts/jira/package-lock.json
 restore_own_lock_change() {
-    local now was same='del(.packages[]?.libc, .packages[]?.peer)'
     [ "$(git -C "$ROOT" status --porcelain --untracked-files=no)" = " M $JIRA_LOCK" ] || return 0
-    was=$(git -C "$ROOT" show "HEAD:$JIRA_LOCK" | jq -cS "$same") || return 0
-    now=$(jq -cS "$same" "$ROOT/$JIRA_LOCK") || return 0
-    [ -n "$was" ] && [ "$now" = "$was" ] || return 0
+    [ -z "$(git -C "$ROOT" diff --summary -- "$JIRA_LOCK")" ] || return 0
+    git -C "$ROOT" show "HEAD:$JIRA_LOCK" | jq --indent 2 --slurpfile mine "$ROOT/$JIRA_LOCK" '
+        .packages |= with_entries((($mine[0].packages[.key] // {}) | [has("libc"), has("peer")]) as $has
+        | if $has[0] then . else del(.value.libc) end | if $has[1] then . else del(.value.peer) end)' |
+        cmp -s - "$ROOT/$JIRA_LOCK" || return 0
     git -C "$ROOT" restore -- "$JIRA_LOCK" || return 0
     echo "update: put $JIRA_LOCK back. An earlier install or update of Himmel had changed it, and it held nothing of yours."
 }
