@@ -1,7 +1,6 @@
 # Scripts that hold a model name as fixed text, and why. Everything else asks scripts/lib/supported-models.cjs.
 # path<TAB>names, as the scan in test-fixed-model-names.sh finds them<TAB>reason
 marketplace/plugins/claude-hud/src/commands.ts	opus-5-5	the makers' own file; the name stands in a made-up example for the preview and chooses no model
-marketplace/plugins/claude-hud/src/schema.ts	haiku-4.5	the makers' own file; the name stands in a help text and chooses no model
 scripts/api-lane/gemini-api.mjs	gemini-4	the output cap belongs to this version
 scripts/api-lane/openai-api.mjs	gpt-6 gpt-6.3-astra	the effort levels each version accepts
 scripts/claude-deepseek	deepseek-flash	DeepSeek's own start; the name carries no version, so a newer model keeps it
