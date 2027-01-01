@@ -1,11 +1,24 @@
 #!/usr/bin/env bash
-# Usage: code-review.sh settings | set review|judge|coderabbit <value> | setting | next <model that wrote the change> [<model tried already>...] | record <branch> <full commit> <model that read it> <model that wrote it>
-# setting prints cross-family, cross-family-only, off or a model name; next prints "off", or "<model> <other family|same family>"; record notes that the reader left no open finding.
-# settings prints all of them as one JSON line; from says where the review setting comes from: default, project or computer (an older setting of this computer that counts over the project).
-# set review cross-family|cross-family-only|off|<model>, set judge auto|always|never, set coderabbit off|best-effort|required. They stand in the project's git config as himmel.*; not set means cross-family, auto and off.
 set -uo pipefail
 here="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)" || exit 1
-usage() { sed -n '2,5s/^# //p' "${BASH_SOURCE[0]}" >&2; exit 2; }
+usage() {
+  cat >&2 <<'EOF'
+usage: code-review.sh settings
+       code-review.sh set review cross-family|cross-family-only|off|<model>
+       code-review.sh set judge auto|always|never
+       code-review.sh set coderabbit off|best-effort|required
+       code-review.sh setting
+       code-review.sh next <model that wrote the change> [<model tried already>...]
+       code-review.sh record <branch> <full commit> <model that read it> <model that wrote it>
+
+settings  all settings as one JSON line; "from" is default, project or computer (an older setting of this computer that counts over the project)
+set       writes into the project's git config as himmel.*; not set means cross-family, auto and off
+setting   the review setting in one word
+next      "off", or "<model> <other family|same family>"
+record    notes for the merge check that the reader left no open finding
+EOF
+  exit 2
+}
 model_ok() { [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._/:-]*$ ]]; }
 
 own_setting() {
@@ -22,8 +35,7 @@ older_settings() (
   . "$lib/load-dotenv.sh" || exit 2
   # shellcheck source=../lib/critics-config.sh
   . "$lib/critics-config.sh" || exit 2
-  root="$(_load_dotenv_primary_for "$here/../.." 2>/dev/null)"
-  load_dotenv --root "$root" CR_PROFILE 2>/dev/null
+  { root="$(_load_dotenv_primary_for "$here/../..")" && load_dotenv --root "$root" CR_PROFILE; } 2>/dev/null || { echo "code-review: the older settings cannot be read" >&2; exit 2; }
   load_policy --root "$root" CR_REQUIRE_CROSS_MODEL 2>/dev/null || { echo "code-review: CR_REQUIRE_CROSS_MODEL in ~/.himmel/config.json cannot be read" >&2; exit 2; }
   rc=0
   list="$(critics_config_resolve "$here/../cr")" || rc=$?
