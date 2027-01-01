@@ -244,6 +244,11 @@ today "$repo" "scripts/test-git.sh scripts/test-top.sh" 3 "today's list is the f
 printf '[SKIP] ./scripts/test-head.sh — drives a real VM\n' > "$out/left-out-1.txt"
 today "$repo" "scripts/test-head.sh" 2 "today's list has no test that the runner always leaves out" \
     "scripts/test-head.sh	chosen	MISSED	record,today"
+printf '# planted\nscripts/test-plant.sh\n' > "$repo/scripts/ci/run-by-js-job.txt"
+echo '# u' >> "$repo/scripts/ci/suite-tiers.tsv"
+g add -A && g commit -qm "a test the JS jobs run" || exit 2
+today "$repo" "scripts/test-plant.sh" 1 "today's list has no test that the JS jobs run" \
+    "scripts/test-plant.sh	chosen	MISSED	record,today"
 
 wf="$ROOT/.github/workflows/test-record.yml"
 if grep -qE '^ +shard: \[.*, daily\]$' "$wf" &&

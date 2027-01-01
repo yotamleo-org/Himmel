@@ -13,7 +13,8 @@ test without a usable record is named with the reason. It runs no test and
 chooses nothing.
 
 Today's list is scripts/ci/impacted-selection.sh asked as a pull request asks it,
-with the tiers of scripts/ci/suite-tiers.tsv applied as run-shell-tests.sh does
+with the tiers of scripts/ci/suite-tiers.tsv applied as run-shell-tests.sh does,
+without those the JS jobs run (scripts/ci/run-by-js-job.txt)
 and without the tests that every recorded part left out. That is the recorded night's
 list of left-out tests, also for an older commit.
 
@@ -34,6 +35,7 @@ import subprocess
 import sys
 
 TIERS = "scripts/ci/suite-tiers.tsv"
+BY_JS_JOB = "scripts/ci/run-by-js-job.txt"
 EMPTY_BLOB = "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391"
 LINK = "120000"
 LEFT_OUT = re.compile(r"^\[SKIP\] (.+?) \u2014 (.*)$", re.M)
@@ -178,7 +180,8 @@ def today(repo, commit, left_out):
     tree = tree_of(repo, commit)
     rows = git(repo, "show", "%s:%s" % (commit, TIERS)) if TIERS in tree else []
     tiers = dict(row.split("\t")[:2] for row in rows if "\t" in row and not row.startswith("#"))
-    suites = {p for p in tree if SUITE.match(p) and tiers.get(p) != "daily"} - left_out
+    by_js = git(repo, "show", "%s:%s" % (commit, BY_JS_JOB)) if BY_JS_JOB in tree else []
+    suites = {p for p in tree if SUITE.match(p) and tiers.get(p) != "daily"} - left_out - {row.split()[0] for row in by_js if row.strip()}
     if lines[0] == "mode full":
         sys.stderr.write("replay-record: today is the full run on %s: %s\n" % (commit, lines[1]))
         return suites, True
