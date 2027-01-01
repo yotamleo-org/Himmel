@@ -282,7 +282,7 @@ md_pages=$(grep -rlE --include=index.html 'href="(/|\.)[^"#]*\.md["#]' "$dist"; 
 check "criterion 2: no site-local href ends in .md" test "$md_pages" = "rc=1"
 check "control: the .md scan had pages to read" test -n "$(find "$dist" -name index.html -print -quit 2>/dev/null)"
 check "criterion 2: .md link rewritten to its route" grep -q 'href="/Himmel/setup/install/"' "$(route_of getting-started.md)"
-check "criterion 2: repo-path link points at the GitHub blob URL" grep -q 'href="https://github.com/yotamleo-org/Himmel/blob/main/CLAUDE.md"' "$(route_of getting-started.md)"
+check "criterion 2: repo-path link points at the GitHub blob URL" grep -q 'href="https://github.com/yotamleo-org/Himmel/blob/main/.pre-commit-hooks.yaml"' "$(route_of getting-started.md)"
 c2=1
 nlinks=0
 while IFS= read -r h; do
