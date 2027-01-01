@@ -13,22 +13,9 @@ instabox_room() {
     local org="$1" config="$2" usage why
     usage=$(INSTA_CLI_SECS=60 instabox_cli usage --org "$org" --json </dev/null) || usage=""
     if why=$(instabox_used_up <<<"$usage"); then log "instabox refused: $why"; return 1; fi
-    if ! jq -e 'has("maxCredit")' <<<"$config" >/dev/null &&
-        jq -L "$HERE/../../evidence" -se 'include "instabox-usage"; .[0] | figures.allowance <= 2' <<<"$usage" >/dev/null 2>&1; then
-        log "instabox refused: the plan's allowance is used up, and bought credit is used only when maxCredit is set on the instabox entry in vm.places"
-        return 1
-    fi
-    jq -L "$HERE/../../evidence" -se 'include "instabox-usage";
-        length == 1 and (.[0] | figures as $f | .cost | $f.left > 2
-            and (.starts.extraStarts == "pay" and $f.credit > 2
-                or .overageUSD == 0 and (.starts.extraStarts != "pay" or .starts.nextStartUSD == 0)))' <<<"$usage" >/dev/null 2>&1 ||
-        { log "instabox refused: no money left on the plan, in bought credit or under the spend cap, or it cannot be read"; return 1; }
-    if jq -e 'has("maxCredit")' <<<"$config" >/dev/null; then
-        jq -L "$HERE/../../evidence" -se --argjson c "$config" 'include "instabox-usage";
-            .[0] | figures as $f | .cost | (.creditsUsedUSD | money) and (.starts.nextStartUSD | money)
-                and ([.creditsUsedUSD + $f.unrated, $f.past_plan] | max) + .starts.nextStartUSD + 2 < $c.maxCredit' <<<"$usage" >/dev/null 2>&1 ||
-            { log "instabox refused: the credit used reaches maxCredit, or cannot be read"; return 1; }
-    fi
+    why=$(jq -L "$HERE/../../evidence" -sr --argjson c "$config" 'include "instabox-usage";
+        if length == 1 then .[0] else null end | money_refused($c.maxCredit)' <<<"$usage" 2>/dev/null) || why="its usage answer cannot be read"
+    [ -z "$why" ] || { log "instabox refused: $why"; return 1; }
     jq -se --argjson c "$config" '
             def count: type == "number" and . >= 0 and . == floor;
             length == 1 and (.[0] | .org.id == $c.org
@@ -50,8 +37,8 @@ instabox_has_image() {
 instabox_start() {
     local machine="$1" org="$2" snapshot="$3" why
     instabox_room "$org" "$4" || return 1
-    INSTA_CLI_SECS=420 instabox_cli create --name "$machine" --org "$org" --snapshot "$snapshot" --delete-after "$((TIMEOUT + 900))s" \
-        --auto-suspend 0 --no-vault --secrets none --fail-fast --ready-timeout 5m --json </dev/null >"$SCRATCH/created" || {
+    INSTA_CLI_SECS=60 instabox_cli create --name "$machine" --org "$org" --snapshot "$snapshot" --delete-after "$((TIMEOUT + 900))s" \
+        --auto-suspend 0 --no-vault --secrets none --fail-fast --no-wait --json </dev/null >"$SCRATCH/created" || {
         if jq -e '.error.code == "rate_limited"' "$SCRATCH/created" >/dev/null 2>&1 &&
             INSTA_CLI_SECS=60 instabox_cli ls --json </dev/null |
             jq -es --arg n "$machine" 'length == 1 and (.[0] | type == "array" and all(.[]; (.name | type) == "string" and .name != $n))' >/dev/null 2>&1; then
@@ -63,28 +50,49 @@ instabox_start() {
         INSTA_ID="$machine" instabox_stop
         return 2
     }
-    jq -ers --arg name "$machine" 'select(length == 1) | .[0] | select(.name == $name and .state == "running")
-        | .id | strings | select(test("^[a-zA-Z0-9][a-zA-Z0-9_-]*$"))' "$SCRATCH/created" >"$SCRATCH/id" || {
-        local left
-        left=$(jq -r --arg name "$machine" 'select(.name == $name) | .id | strings | select(test("^[a-zA-Z0-9][a-zA-Z0-9_-]*$"))' "$SCRATCH/created" 2>/dev/null)
-        INSTA_ID="${left:-$machine}" instabox_stop
+    jq -ers 'select(length == 1) | .[0].machineId | strings | select(test("^[a-zA-Z0-9][a-zA-Z0-9_-]*$"))' "$SCRATCH/created" >"$SCRATCH/id" || {
+        INSTA_ID="$machine" instabox_stop
         return 2
     }
 }
 
+instabox_runs() {
+    local answer last
+    now
+    last=$((NOW + 30))
+    until answer=$(INSTA_CLI_SECS=300 instabox_cli wait "$INSTA_ID" --json </dev/null); do
+        now
+        [ "$NOW" -lt "$last" ] || return 1
+        pause 1
+    done
+    jq -es --arg name "$1" --arg id "$INSTA_ID" 'length == 1 and (.[0] | .id == $id and .name == $name and .state == "running")' <<<"$answer" >/dev/null 2>&1
+}
+
 instabox_stop() {
-    INSTA_CLI_SECS=60 instabox_cli rm "$INSTA_ID" --yes </dev/null >/dev/null || log "cannot delete $INSTA_ID; server expiry still applies"
+    local answer last
+    now
+    last=$((NOW + 120))
+    until answer=$(INSTA_CLI_SECS=60 instabox_cli rm "$INSTA_ID" --yes --json </dev/null); do
+        now
+        if [ "$NOW" -ge "$last" ] || ! jq -e '.error.code == "operation_conflict"' <<<"$answer" >/dev/null 2>&1; then
+            log "cannot delete $INSTA_ID; server expiry still applies"
+            return
+        fi
+        pause 2
+    done
 }
 
 instabox_copy() {
     local dest="$1" url="$2" head="$3"
     if [ -n "$SEND_TREE" ]; then
         tar -C "$SCRATCH/send" -cf - . | instabox_cli exec "$INSTA_ID" --stdin --timeout 300 -- sh -c \
-            "mkdir '$dest' && tar -C '$dest' -xf - && cd '$dest' && git init -q && git add -A -f &&
+            "mkdir '$dest' && tar -C '$dest' -xf - && cd '$dest' && git init -q &&
+                git remote add origin '$url' && git remote set-url --push origin no-push && git add -A -f &&
                 git -c user.name=pool -c user.email=pool@localhost commit -q --allow-empty -m sync" >/dev/null
     elif [ -n "$WT" ]; then
         instabox_cli exec "$INSTA_ID" --stdin --timeout 300 -- sh -s -- "$dest" "$url" "$head" >/dev/null <<'CHECKOUT'
 mkdir "$1" && cd "$1" && git init -q &&
+    git remote add origin "$2" && git remote set-url --push origin no-push &&
     GIT_TERMINAL_PROMPT=0 git fetch -q --depth=1 "$2" "$3" && git checkout -q --detach "$3" &&
     [ "$(git rev-parse HEAD)" = "$3" ]
 CHECKOUT

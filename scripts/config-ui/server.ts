@@ -7,7 +7,7 @@ import { homedir } from "node:os";
 import { createHash } from "node:crypto";
 import { promisify } from "node:util";
 import { gzip } from "node:zlib";
-import { stat } from "node:fs/promises";
+import { lstat, stat } from "node:fs/promises";
 import { basename, dirname, extname, join, resolve, sep } from "node:path";
 import { scrubProviderKeys } from "./scrub-provider-keys";
 import { redact, redactDeep, envValues } from "../himmelctl/lib/redact.js";
@@ -107,6 +107,7 @@ const STATIC: Record<string, [string, string]> = {
   "/status-live.js": ["status-live.js", "application/javascript; charset=utf-8"],
   "/status-waves.js": ["status-waves.js", "application/javascript; charset=utf-8"],
   "/status-workflow.js": ["status-workflow.js", "application/javascript; charset=utf-8"],
+  "/status-flow-list.js": ["status-flow-list.js", "application/javascript; charset=utf-8"],
   "/status.css": ["status.css", "text/css; charset=utf-8"],
   "/status-flow.css": ["status-flow.css", "text/css; charset=utf-8"],
   "/chain-w21.json": ["chain-w21.json", "application/json; charset=utf-8"],
@@ -814,7 +815,9 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   const boardServed = new Map<string, Served & { stamp: string }>();
   async function boardRoute(req: Request, doc: string): Promise<Response> {
     const url = new URL(req.url);
-    const stamp = await stampOf([doc, `${doc.replace(/\.md$/, "")}.board.json`, sectionsPathOf(doc)]);
+    const board = `${doc.replace(/\.md$/, "")}.board.json`;
+    const linked = await lstat(board).then((s) => (s.isSymbolicLink() ? ":link" : ""), () => "");
+    const stamp = await stampOf([doc, board, sectionsPathOf(doc)]) + linked;
     const key = `${doc}\0${url.search}`;
     let hit = boardServed.get(key);
     if (!hit || hit.stamp !== stamp || hit.redaction !== redaction()) {

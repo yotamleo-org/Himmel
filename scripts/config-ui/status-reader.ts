@@ -391,7 +391,7 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
       if (value || named === "local") return { kind: "local", got: value ? { value: value.tickets, ...unreadFiles(value.bad, "list") } : { value: null, reason: "the ticket list is empty" } };
     }
     if (!slug) return none;
-    const { value, reason, at } = await readIssues();
+    const { value, reason, at } = await readIssues(slug);
     if (!value) return named ? { kind: "github", got: { value, reason } } : none;
     return named || value.tickets.issues.size ? { kind: "github", got: { value: value.tickets, at }, merged: value.merged } : none;
   }
@@ -445,29 +445,28 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     });
   }), unshare);
   /** What GitHub said about one repository is never shown for another. */
-  function ofRepo<T>(get: () => Promise<Got<T>>, first = false): () => Promise<Got<T>> {
+  function ofRepo<T>(get: (slug: string | null) => Promise<Got<T>>, first = false): (slug: string | null) => Promise<Got<T>> {
     let of: string | null | undefined, read: () => Promise<Got<T>>;
-    return () => {
-      const { slug } = settings();
-      if (of !== slug) { of = slug; read = behind(GITHUB_MS, o.now, get, unshare, first); }
+    return (slug) => {
+      if (of !== slug) { of = slug; read = behind(GITHUB_MS, o.now, () => get(slug), unshare, first); }
       return read();
     };
   }
-  const readIssues = ofRepo<{ tickets: Facts["jira"] & {}; merged: Merged }>(async () => {
-    const { env, slug } = settings();
+  const readIssues = ofRepo<{ tickets: Facts["jira"] & {}; merged: Merged }>(async (slug) => {
+    const { env } = settings();
     if (!slug) return { value: null, reason: "this project has no GitHub repository" };
     const got = await readGithubTickets(env, project, slug, o.redact);
     return "absent" in got ? { value: null, reason: got.absent } : { value: got, at: new Date(o.now()).toISOString() };
   }, true);
-  const readHub = ofRepo<Facts["github"] & {}>(async () => {
-    const { env, slug, named } = settings();
+  const readHub = ofRepo<Facts["github"] & {}>(async (slug) => {
+    const { env, named } = settings();
     const res = await readGithub(env, slug, named === "github" || named === null);
     const at = new Date(o.now()).toISOString();
     if (!("prs" in res)) return { value: null, reason: res.absent };
     return { value: res.prs, at };
   });
-  const readMainRuns = ofRepo<GhMainCiRun[]>(async () => {
-    const { env, slug } = settings();
+  const readMainRuns = ofRepo<GhMainCiRun[]>(async (slug) => {
+    const { env } = settings();
     const res = await readMainCiRuns(env, slug);
     if (!("runs" in res)) return { value: null, state: "absent" };
     return { value: res.runs, state: "ok" };
@@ -526,9 +525,9 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
         return t.got;
       }),
       git.read(readGit),
-      github.read(() => (slug ? readHub() : { value: null, reason: "this project has no GitHub repository" })),
+      github.read(() => (slug ? readHub(slug) : { value: null, reason: "this project has no GitHub repository" })),
       owed.read(() => readOwed(env)),
-      readMainRuns().catch(() => ({ value: null, state: "error" as const })),
+      readMainRuns(slug).catch(() => ({ value: null, state: "error" as const })),
     ]);
     const early = { jira: jira.src(), git: git.src(), github: github.src(), owed: owed.src() };
     let d = await db.read(() => readDb(about));

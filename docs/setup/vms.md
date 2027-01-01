@@ -168,7 +168,7 @@ With `vm.places` unset, `boat-pool.sh` uses Boat alone. Once it is set (see
 | --- | --- |
 | Neither, or an empty list | Rents nothing |
 | `boat` | Boat alone |
-| `boat`, then `instabox` | Offers a `run` to InstaBox when the Boat pool is full, a machine, start or hour limit is reached, the next start would cost extra, or the wallet is empty |
+| `boat`, then `instabox` | Offers a `run` to InstaBox when the Boat pool is full, a machine, start or hour limit is reached, the next start would cost extra, or the wallet does not cover it |
 | `instabox` | InstaBox alone, for `run`; no Boat setup is needed |
 | `instabox`, then `boat` | Offers a `run` to InstaBox first; Boat takes it, before a job starts, when InstaBox refuses or is full |
 
@@ -225,7 +225,8 @@ With `maxCredit` set, nothing starts once the credit used comes within the same
 reserve of it, so a refill cannot raise what the pool may spend; without it the
 pool uses only what the plan includes and stops there. A monthly spend cap at InstaBox
 is only the most a month's use may go past the plan; it is no leave to spend bought
-credit. The upload check
+credit. A recording (`scripts/evidence/record-on-boat.sh`) follows the same rule and
+refuses a start with a price. The upload check
 leaves Boat out (`--no-boat`) when Boat's plan has 60 hours or fewer left or they
 cannot be read; with InstaBox in the list the run then goes there.
 
@@ -239,7 +240,8 @@ allowance, and with `maxCredit` the credits too, above the reserve, and no overa
 and `maxCredit` set, prepaid credit above the reserve is enough by itself. What InstaBox says may still be used before the
 spend cap stops machines must be above the reserve too. It counts the whole
 workspace. Two computers that start at the same moment can both pass that count,
-and with extra starts on the service may then charge for the second start.
+and with extra starts on the service may then charge for the second start; that
+holds for a recording too.
 When the included starts of a minute, an hour or a day are used up, the pool says which and when
 new ones come, and the run goes on to Boat where that is listed. It does the same when InstaBox itself refuses the start
 for its rate limit and its list of machines shows none of that name. If the usage then
@@ -313,6 +315,8 @@ newest `oc1` record says `"extra_starts": "wallet"`, `"auto_topup": "off"` and
 reports the mode `wallet`, extra starts on the invoice are off, the balance is not
 above the recorded one and the next start's price is not above the balance; a paid
 start counts against Boat's limits with wallet.
+When the included starts are used up and the balance is too small, the refusal
+`starts-used-up` says how many starts that were and when the next one frees.
 
 ### Security-posture audit
 

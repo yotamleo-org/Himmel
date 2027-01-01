@@ -1,13 +1,10 @@
 #!/usr/bin/env bash
 # Suite for docs/guide/how-a-change-ships.html and its data file how-a-change-ships/graph.json.
-# selector: names adopt.sh usage-preflight.sh headed-arm-worker.sh _new-worktree.sh
-# selector: names check-worktree-isolation.sh check-commit-msg.sh block-edit-on-main.sh
-# selector: names block-read-secrets.sh block-destructive-commands.sh auto-approve-safe-bash.sh
-# selector: names check-push-target.sh check-no-force-push.sh check-cr-before-push.sh
-# selector: names check-platforms-tested.sh check-security-reviewed.sh
-# selector: names check-ci.sh pr-check.md review-round.sh clear-review-marker.sh
-# selector: names check-cr-marker-on-pr-create.sh review-merge-gate.sh ci-green-gate.sh
-# selector: names go-gate.sh ready-check.sh go.sh merge-on-green.sh chief.sh relay-batch.sh chief-budget.sh
+# selector: names adopt.sh AGENTS.md _new-worktree.sh auto-approve-safe-bash.sh
+# selector: names block-destructive-commands.sh block-edit-on-main.sh block-read-secrets.sh block-unresolved-cr-merge.sh
+# selector: names check-ci.sh check-commit-msg.sh check-no-force-push.sh check-push-target.sh
+# selector: names check-worktree-isolation.sh chief.sh ci-green-gate.sh next-dispatchable.sh
+# selector: names pr-check.md review-merge-gate.sh
 # Platform guard (posix-bash): POSIX bash 3.2+, python3.
 set -uo pipefail
 
@@ -303,6 +300,12 @@ print(next(r["next"] for n in d["nodes"] for c in n["chains"] for r in c["rows"]
   r=$(problems "$(check page "$C")")
   if grep -qF "text not on the page with JS off" <<< "$r"; then ok "6d. CONTROL: a page missing one chain row fails case 4"; else bad "6d. CONTROL: a page missing one chain row fails case 4" "got: ${r:-nothing}"; fi
 fi
+
+CANON="$ROOT/site/src/styles/tokens.css"
+COPY="$ROOT/docs/guide/how-a-change-ships/tokens.css"
+if cmp -s "$CANON" "$COPY"; then ok "7. COLOURS: the page's tokens.css is the site's, byte for byte"; else bad "7. COLOURS: the page's tokens.css is the site's, byte for byte" "copy site/src/styles/tokens.css over docs/guide/how-a-change-ships/tokens.css"; fi
+{ cat "$CANON"; printf ' '; } > "$TMP/tokens.css"
+if cmp -s "$CANON" "$TMP/tokens.css"; then bad "7a. CONTROL: one byte more fails case 7"; else ok "7a. CONTROL: one byte more fails case 7"; fi
 
 echo
 echo "$pass passed, $fail failed"
