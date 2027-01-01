@@ -59,7 +59,8 @@ rest=$input
 while [[ $rest =~ $scan_re ]]; do
     m="${BASH_REMATCH[0]}"
     t=$m
-    rest="${rest#*"$m"}"
+    head="${rest%%"$m"*}"
+    rest="${rest:${#head}+${#m}}"
     if [[ $m == ya29.* ]]; then
         seg="${m:5}"; cut=$seg
         if [[ $seg =~ (ya29\.([A-Za-z0-9_-]\.)?[A-Za-z0-9_-]{20}|AIzaSy[A-Za-z0-9_-]{33}) ]]; then cut="${seg%%"${BASH_REMATCH[1]}"*}"; fi
