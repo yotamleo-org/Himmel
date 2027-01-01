@@ -69,6 +69,9 @@ check "every named file lies in the release: there" "$rc" "0"
 printf 'sha256:%s himmel-%s\n' "$a" "$a" "$z" "$b" "$c" "$c" > "$tmp/assets"
 ask there "$PIN" "$tmp/assets"
 check "one file in the release holds other bytes: not there" "$rc" "1"
+printf 'export PHASE_PIN_PROGRAM_linux_amd64\n' > "$tmp/bad"
+ask there "$tmp/bad" "$tmp/assets"
+check "a pin file with a line of another form: not there" "$rc" "1"
 before=$(cat "$PIN")
 ask write "$tmp/digests" HEAD
 check "written twice: the same pin file" "$(cat "$PIN")" "$before"
@@ -115,6 +118,8 @@ echo 'go build -trimpath' > "$P/scripts/himmel/build-phase-program.sh"
 commit flags > /dev/null
 ask due "$built"
 check "the way it is built has changed: due" "$rc" "0"
+ask due "$built" "$built"
+check "compared with a commit of one's own choice: not due" "$rc" "1"
 ask due 0123456789012345678901234567890123456789
 check "a commit that is not here: an error, not an answer" "$rc" "2"
 

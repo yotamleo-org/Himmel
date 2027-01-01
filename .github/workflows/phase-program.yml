@@ -38,6 +38,7 @@ jobs:
       - name: Does main need a new program, or has the open pull request the newest one
         id: due
         run: |
+          cp scripts/hooks/lib/phase-pin.sh "$RUNNER_TEMP/pin.main"
           built=$(cat scripts/himmel/phase-program.commit)
           open=$(gh pr list --head "$BRANCH" --base main --state open --json number,isCrossRepository --jq 'map(select(.isCrossRepository | not))[0].number // empty')
           tip=$(git ls-remote origin "refs/heads/$BRANCH" | cut -f1)
@@ -47,18 +48,24 @@ jobs:
           if [ "$rc" = 0 ] && [ -n "$open" ] && git fetch -q origin "$tip" &&
             proposed=$(git show FETCH_HEAD:scripts/himmel/phase-program.commit) && git show FETCH_HEAD:scripts/hooks/lib/phase-pin.sh > "$RUNNER_TEMP/pin" &&
             git merge-base --is-ancestor "$proposed" HEAD && bash scripts/ci/propose-phase-program.sh there "$RUNNER_TEMP/pin" "$RUNNER_TEMP/assets"; then
-            cp scripts/hooks/lib/phase-pin.sh "$RUNNER_TEMP/pin.main"
             cp "$RUNNER_TEMP/pin" scripts/hooks/lib/phase-pin.sh
             bash scripts/ci/propose-phase-program.sh due "$proposed" || rc=$?
             cp "$RUNNER_TEMP/pin.main" scripts/hooks/lib/phase-pin.sh
           fi
           case "$rc" in 0) echo due=true >> "$GITHUB_OUTPUT" ;; 1) ;; *) exit "$rc" ;; esac
 
-      - name: Build it from this commit of main
+      - name: Build it from main, and again if main gets a change for it meanwhile
         if: steps.due.outputs.due == 'true'
         run: |
-          bash scripts/himmel/build-phase-program.sh HEAD "$RUNNER_TEMP/program" | tee "$RUNNER_TEMP/digests"
-          bash scripts/ci/propose-phase-program.sh write "$RUNNER_TEMP/digests" HEAD
+          while :; do
+            bash scripts/himmel/build-phase-program.sh HEAD "$RUNNER_TEMP/program" | tee "$RUNNER_TEMP/digests"
+            bash scripts/ci/propose-phase-program.sh write "$RUNNER_TEMP/digests" HEAD
+            git fetch -q origin main
+            rc=0; bash scripts/ci/propose-phase-program.sh due HEAD FETCH_HEAD || rc=$?
+            [ "$rc" = 0 ] || break
+            git checkout -q --force --detach FETCH_HEAD
+          done
+          [ "$rc" = 1 ] || exit "$rc"
           git diff
 
       - name: Put the files where the update finds them, each under its digest
@@ -121,7 +128,6 @@ jobs:
       - name: Do the files that main names still lie in the release
         if: ${{ !cancelled() }}
         run: |
-          git show HEAD:scripts/hooks/lib/phase-pin.sh > "$RUNNER_TEMP/pin.main"
           bash scripts/ci/propose-phase-program.sh there "$RUNNER_TEMP/pin.main" "$RUNNER_TEMP/assets" || {
             echo "::error title=A file is missing in the release::Until it is back, updates keep the scripts. Build it with scripts/himmel/build-phase-program.sh from the commit in scripts/himmel/phase-program.commit and upload it under the name himmel-<sha256>."
             exit 1

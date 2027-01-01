@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # scripts/ci/propose-phase-program.sh - say whether main needs a new himmel program, and write its digests into the pin file.
-# Usage: propose-phase-program.sh due <commit> (exit 0 when the program built from <commit> is behind HEAD, 1 when not) | write <digest-lines> <commit> | there <pin-file> <asset-lines> (exit 0 when every file the pin file names is among the lines "sha256:<sha256> himmel-<sha256>"). Platform guard: POSIX bash 3.2+, git.
+# Usage: propose-phase-program.sh due <commit> [<newer>] (exit 0 when the program built from <commit> is behind <newer>, 1 when not; without <newer> it is HEAD) | write <digest-lines> <commit> | there <pin-file> <asset-lines> (exit 0 when every file the pin file names is among the lines "sha256:<sha256> himmel-<sha256>"). Platform guard: POSIX bash 3.2+, git.
 set -uo pipefail
 
-usage() { echo "usage: propose-phase-program.sh due <commit> | write <digest-lines> <commit> | there <pin-file> <asset-lines>" >&2; exit 2; }
+usage() { echo "usage: propose-phase-program.sh due <commit> [<newer>] | write <digest-lines> <commit> | there <pin-file> <asset-lines>" >&2; exit 2; }
 die() { echo "phase program proposal: $*" >&2; exit 2; }
 root=$(cd "$(dirname "$0")/../.." && pwd) && cd "$root" || exit 2
 pin=scripts/hooks/lib/phase-pin.sh
@@ -21,13 +21,13 @@ live_sums() {
 
 case "${1:-}" in
     due)
-        [ $# -eq 2 ] || usage
+        [ $# -eq 2 ] || [ $# -eq 3 ] || usage
         git rev-parse --verify --quiet "$2^{commit}" > /dev/null || die "no commit $2 here"
         if ! grep -q '^export PHASE_PIN_PROGRAM_' "$pin"; then echo "due: the pin file has no line per system"; exit 0; fi
         before=$(live_sums "$2") || die "cannot read $sheet at $2"
-        now=$(live_sums HEAD) || die "cannot read $sheet"
+        now=$(live_sums "${3:-HEAD}") || die "cannot read $sheet"
         if [ "$before" != "$now" ]; then echo "due: a file that a switched-on check reads has changed since $2"; exit 0; fi
-        git diff --quiet "$2" HEAD -- scripts/himmel/build-phase-program.sh core/go.mod core/go.sum core/cmd core/internal \
+        git diff --quiet "$2" "${3:-HEAD}" -- scripts/himmel/build-phase-program.sh core/go.mod core/go.sum core/cmd core/internal \
             ":(exclude)$sheet" ':(exclude,glob)core/**/*_test.go' ':(exclude,glob)core/**/testdata/**'
         case $? in
             0) echo "not due: nothing the program needs has changed since $2"; exit 1 ;;
@@ -52,6 +52,7 @@ case "${1:-}" in
     there)
         [ $# -eq 3 ] || usage
         digests=$(sed -n 's/^export PHASE_PIN_PROGRAM_[a-z0-9_]*=//p' "$2") || die "cannot read $2"
+        [ "$(grep -c '^export PHASE_PIN_PROGRAM_' "$2")" = "$(grep -cE '^export PHASE_PIN_PROGRAM_(darwin|linux)_(amd64|arm64)=[0-9a-f]{64}$' "$2")" ] || { echo "$2 has another form"; exit 1; }
         for digest in $digests; do
             grep -qxF "sha256:$digest himmel-$digest" "$3" || { echo "the release has no right file himmel-$digest"; exit 1; }
         done ;;
