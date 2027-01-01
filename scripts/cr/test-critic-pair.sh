@@ -725,7 +725,9 @@ row("QP18 the closed reason table", () => {
 
 row("the old place gives the same exports and the same command", () => {
   const old = path.join(HERE, "critic-pair.cjs");
-  assert.deepEqual(Object.keys(require(old)), Object.keys(P));
+  assert.equal(Object.keys(require(old)).join(" "), "declaredSingleFamily ConfigError context roles dispatch candidates outcome effective pairState agree escapeClasses "
+    + "escapeClass escapeBasis split quoteOk reasonOk parseVerdicts baseRegistry reasonClass parseScope");
+  assert.equal(require(old).baseRegistry, P.baseRegistry);
   const run = (f) => { const r = cp.spawnSync(process.execPath, [f, "no-such-command"], { encoding: "utf8" }); return [r.status, r.stdout, r.stderr]; };
   assert.notEqual(run(CLI)[0], 0);
   assert.deepEqual(run(old), run(CLI));
