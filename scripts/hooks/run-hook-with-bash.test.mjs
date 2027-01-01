@@ -3530,15 +3530,18 @@ function chainCeilingProblems({ settings, agents, installer, adapter }) {
         const command = hook.command;
         if (typeof command !== 'string' || !command.includes('run-hook-with-bash.js') || !command.includes('--chain') || command.includes('--chain --lifecycle')) continue;
         const where = `settings PreToolUse chain (matcher ${group.matcher}, first member ${(command.match(/hooks\/([A-Za-z0-9._-]+\.sh)/) || [])[1]}, timeout ${shownTimeout(hook.timeout)})`;
-        if (classifyCommand(command).kind !== 'owned') {
+        const { kind, phase } = classifyCommand(command);
+        if (kind !== 'owned') {
           problems.push(`${where}: not in the wirer's owned form`);
           continue;
         }
         const declared = [...new Set([...command.matchAll(/--entry-timeout-s=(\S*)/g)].map((m) => m[1]))];
         const missing = declared.length === 0 ? defaultTimeoutProblem(hook.timeout) : null;
         if (missing !== null) problems.push(`${where}: no declared ceiling and ${missing}`);
+        const limit = phase ? phase.limit : hook.timeout;
+        const fits = !phase || phase.declared === hook.timeout;
         for (const value of declared) {
-          if (!CEILING_DIGITS.test(value) || Number(value) !== hook.timeout) problems.push(`${where}: declared --entry-timeout-s=${value} differs from its timeout`);
+          if (!CEILING_DIGITS.test(value) || Number(value) !== limit || !fits) problems.push(`${where}: declared --entry-timeout-s=${value} differs from its timeout`);
         }
       }
     }
@@ -3581,11 +3584,10 @@ test('R5: every --chain caller keeps its declared ceiling within its host timeou
   assert.deepEqual(chainCeilingProblems(REAL_CEILING_FILES), []);
 });
 
-test('R5: two Claude Code PreToolUse chains are checked, and each declares 180 s under a 180 s timeout', () => {
+test('R5: two Claude Code PreToolUse chains are checked, and each declares 180 s under 192 s', () => {
   const seen = [];
   scratchSettings((hook) => { seen.push({ declared: hook.command.match(/--entry-timeout-s=(\S*)/)?.[1], timeout: hook.timeout }); });
-  assert.equal(seen.length, 2);
-  for (const entry of seen) assert.deepEqual(entry, { declared: '180', timeout: 180 });
+  assert.deepEqual(seen, [{ declared: '180', timeout: 192 }, { declared: '180', timeout: 192 }]);
 });
 
 test('R5 (I1 mutation 2): a declared ceiling under the old timeout is refused, naming each entry', () => {
@@ -3610,10 +3612,12 @@ test('R5 (I1 mutation 3): a spelling that is only the option after quote removal
   assert.match(problems[0], /matcher Bash.*not in the wirer's owned form/);
 });
 
+const unwrappedWithoutLimit = (command) => classifyCommand(command).phase.today.replaceAll('--entry-timeout-s=180 ', '');
+
 test('R5: a chain with no declared ceiling needs a numeric timeout of at least the launcher default', () => {
   for (const [timeout, reason] of [[30, /timeout 30 is under the 60 s launcher default/], ['60', /timeout "60" is not a finite number/], [undefined, /timeout undefined is not a finite number/], [{ toString: null }, /timeout \{"toString":null\} is not a finite number/]]) {
     const settings = scratchSettings((hook) => {
-      hook.command = hook.command.replaceAll('--entry-timeout-s=180 ', '');
+      hook.command = unwrappedWithoutLimit(hook.command);
       if (timeout === undefined) delete hook.timeout;
       else hook.timeout = timeout;
     });
@@ -3628,7 +3632,7 @@ test('R5: a chain with no declared ceiling needs a numeric timeout of at least t
 
 test('R5 control: a chain with no declared ceiling and a numeric 60 s timeout is accepted', () => {
   const settings = scratchSettings((hook) => {
-    hook.command = hook.command.replaceAll('--entry-timeout-s=180 ', '');
+    hook.command = unwrappedWithoutLimit(hook.command);
     hook.timeout = 60;
   });
   assert.deepEqual(chainCeilingProblems({ settings }), []);

@@ -37,8 +37,8 @@ mkdir -p "$fixtureRepo/scripts/install" "$fixtureRepo/scripts/lib"
 cp "$manifest_path" "$fixtureRepo/scripts/install/manifest.json"
 mkdir -p "$fixtureRepo/marketplace/plugins/claude-hud/dist"
 printf '// fixture stub\n' > "$fixtureRepo/marketplace/plugins/claude-hud/dist/index.js"
-statuslineStub_w="$(winpath "$fixtureRepo/marketplace/plugins/claude-hud/dist/index.js")"
-fixtureRepo_w="$(winpath "$fixtureRepo")"
+statuslineStub_w="$fixtureRepo/marketplace/plugins/claude-hud/dist/index.js"
+fixtureRepo_w="$fixtureRepo"
 
 targetA="$work/targetA"; mkdir -p "$targetA/.claude"
 baselineSettings='{"statusLine":{},"hooks":{"PreToolUse":[]}}'
@@ -50,28 +50,28 @@ printf '{"display":{"customLineCommand":"true"}}' > "$homeDir/.claude/claude-hud
 printf '%s' "$baselineSettings" > "$homeDir/.claude/settings.json"
 
 cacheDir="$work/cache"; mkdir -p "$cacheDir"
-cacheDir_w="$(winpath "$cacheDir")"
+cacheDir_w="$cacheDir"
 
 runA() {
   write_cache "$cacheDir/install-profile.json" adopter project none "" inline "" lean
-  ( cd "$targetA" && HIMMELCTL_REPO_ROOT="$fixtureRepo_w" HIMMELCTL_CACHE_DIR="$cacheDir_w" HIMMEL_LUNA_CONFIG_PATH="$cacheDir_w-luna-config.json" HOME="$homeDir" USERPROFILE="$(winpath "$homeDir")" \
+  ( cd "$targetA" && HIMMELCTL_REPO_ROOT="$fixtureRepo_w" HIMMELCTL_CACHE_DIR="$cacheDir_w" HIMMEL_LUNA_CONFIG_PATH="$cacheDir_w-luna-config.json" HOME="$homeDir" \
       "$node_bin" "$wizard" status --json --items "$1" )
 }
 
 runB() {
   write_cache "$cacheDir/install-profile.json" adopter user none "" inline "" lean
-  ( HIMMELCTL_REPO_ROOT="$fixtureRepo_w" HIMMELCTL_CACHE_DIR="$cacheDir_w" HIMMEL_LUNA_CONFIG_PATH="$cacheDir_w-luna-config.json" HOME="$homeDir" USERPROFILE="$(winpath "$homeDir")" \
+  ( HIMMELCTL_REPO_ROOT="$fixtureRepo_w" HIMMELCTL_CACHE_DIR="$cacheDir_w" HIMMEL_LUNA_CONFIG_PATH="$cacheDir_w-luna-config.json" HOME="$homeDir" \
       "$node_bin" "$wizard" status --json --items "$1" )
 }
 
 state_lib="$repo_root/scripts/himmelctl/lib/state.js"
-STATE_LIB_PATH="$(winpath "$state_lib")"
+STATE_LIB_PATH="$state_lib"
 export STATE_LIB_PATH
 MANIFEST_PATH_W="$fixtureRepo_w/scripts/install/manifest.json"
 export MANIFEST_PATH_W
 
 seedTarget() {
-  ( cd "$1" && HOME="$homeDir" USERPROFILE="$(winpath "$homeDir")" HIMMELCTL_CACHE_DIR="$cacheDir_w" \
+  ( cd "$1" && HOME="$homeDir" HIMMELCTL_CACHE_DIR="$cacheDir_w" \
     "$node_bin" -e "
 const stateLib = require(process.env.STATE_LIB_PATH);
 const manifest = JSON.parse(require('fs').readFileSync(process.env.MANIFEST_PATH_W, 'utf8'));

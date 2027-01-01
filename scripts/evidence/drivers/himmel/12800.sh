@@ -66,7 +66,7 @@ verdict() {
     printf 'ruling\n%s\n' "$2" > "$jev/$1.md"
     env -u CLAUDE_CODE_SESSION_ID CLAUDE_CODE_SESSION_ID=judge-sess \
         bash "$w/anchor/scripts/handover/write-verdict.sh" "$1" GO "$h" --branch topic --base main \
-        --evidence-file "$jev/$1.md" --model claude-opus-5-5 --effort high >"$w/out" 2>&1 ||
+        --evidence-file "$jev/$1.md" --model claude-opus-5-6 --effort high >"$w/out" 2>&1 ||
         fail "setup: write-verdict $(tail -n 1 "$w/out")"
 }
 check() {

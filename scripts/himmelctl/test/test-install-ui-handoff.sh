@@ -61,11 +61,11 @@ run_install() {
   while [ "$#" -gt 0 ] && [ "$1" != "--" ]; do envs+=("$1"); shift; done
   [ "$#" -eq 0 ] || shift
   rc=0
-  out=$(env "${scrub[@]}" PATH="$c/stub:$PATH" HOME="$c/home" USERPROFILE="$(winpath "$c/home")" \
-    HIMMELCTL_CACHE_DIR="$(winpath "$c/cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$c/cache/luna-config.json")" \
-    HIMMELCTL_REPO_ROOT="$(winpath "$c/fx")" HIMMELCTL_SYSTEMD_USER_UNIT_DIR="$c/units" \
+  out=$(env "${scrub[@]}" PATH="$c/stub:$PATH" HOME="$c/home" \
+    HIMMELCTL_CACHE_DIR="$c/cache" HIMMEL_LUNA_CONFIG_PATH="$c/cache/luna-config.json" \
+    HIMMELCTL_REPO_ROOT="$c/fx" HIMMELCTL_SYSTEMD_USER_UNIT_DIR="$c/units" \
     HIMMELCTL_INTERACTIVE=0 HIMMELCTL_UI_HANDOFF=1 ${envs[@]+"${envs[@]}"} \
-    ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 120} "$node_bin" "$wizard" install --from-profile "$(winpath "$c/profile.json")" "$@" < "$in" 2>&1) || rc=$?  # read-sink-ok: $in is a fixed /dev/null or a fixture path this suite writes
+    ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 120} "$node_bin" "$wizard" install --from-profile "$c/profile.json" "$@" < "$in" 2>&1) || rc=$?  # read-sink-ok: $in is a fixed /dev/null or a fixture path this suite writes
 }
 
 setup_link_re='http://127\.0\.0\.1:[0-9]+/#t=[0-9a-f]{64}&page=setup'
@@ -141,9 +141,9 @@ run_ui() {
   rc=0
   # shellcheck disable=SC2016
   printf '#!/bin/sh\necho "$*" >> "%s"\n' "$c/launches" > "$c/stub/bun"
-  out=$(env "${scrub[@]}" PATH="$c/stub:$PATH" HOME="$c/home" USERPROFILE="$(winpath "$c/home")" \
-    HIMMELCTL_CACHE_DIR="$(winpath "$c/cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$c/cache/luna-config.json")" \
-    HIMMELCTL_REPO_ROOT="$(winpath "$c/fx")" \
+  out=$(env "${scrub[@]}" PATH="$c/stub:$PATH" HOME="$c/home" \
+    HIMMELCTL_CACHE_DIR="$c/cache" HIMMEL_LUNA_CONFIG_PATH="$c/cache/luna-config.json" \
+    HIMMELCTL_REPO_ROOT="$c/fx" \
     HIMMELCTL_SYSTEMD_USER_UNIT_DIR="$c/units" HANDOVER_DIR="$c/handover" \
     ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 5} "$node_bin" "$wizard" ui "$@" < /dev/null 2>&1) || rc=$?  # read-sink-ok: /dev/null
 }

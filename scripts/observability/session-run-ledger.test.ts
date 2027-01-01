@@ -37,10 +37,10 @@ test("ledgerPath honours the env override, else lands beside the other himmel le
 
 test("serialization is a fixed field list in a fixed order (byte-stable across writers)", () => {
   expect(serializeSessionRun({
-    v: 2, kind: "session", ev: "start", session_id: "s1", cwd: "C:\\repo",
-    transcript_path: "C:\\t\\s1.jsonl", host: "OVERLORD8", started_at: NOW_ISO, pid: null,
+    v: 2, kind: "session", ev: "start", session_id: "s1", cwd: "/srv/repo",
+    transcript_path: "/srv/t/s1.jsonl", host: "OVERLORD8", started_at: NOW_ISO, pid: null,
     source: "startup", permission_mode: "auto",
-  })).toBe('{"v":2,"kind":"session","ev":"start","session_id":"s1","cwd":"C:\\\\repo","transcript_path":"C:\\\\t\\\\s1.jsonl","host":"OVERLORD8","started_at":"2026-07-13T12:00:00Z","pid":null,"source":"startup","permission_mode":"auto"}');
+  })).toBe('{"v":2,"kind":"session","ev":"start","session_id":"s1","cwd":"/srv/repo","transcript_path":"/srv/t/s1.jsonl","host":"OVERLORD8","started_at":"2026-07-13T12:00:00Z","pid":null,"source":"startup","permission_mode":"auto"}');
 
   expect(serializeSessionRun({
     v: 2, kind: "session", ev: "end", session_id: "s1", ended_at: NOW_ISO, reason: "prompt_input_exit",
@@ -141,15 +141,15 @@ test("descriptions are bounded so a dispatch brief cannot bloat the ledger", () 
 test("SessionStart payload becomes a v2 session start row carrying source + permission_mode", () => {
   const row = recordFromPayload("session-start", {
     session_id: "a1b2",
-    cwd: "C:\\repo",
-    transcript_path: "C:\\t\\a1b2.jsonl",
+    cwd: "/srv/repo",
+    transcript_path: "/srv/t/a1b2.jsonl",
     source: "resume",
     permission_mode: "auto",
     reason: "ignored-here",
   }, NOW_ISO, "OVERLORD8");
   expect(row).toEqual({
-    v: 2, kind: "session", ev: "start", session_id: "a1b2", cwd: "C:\\repo",
-    transcript_path: "C:\\t\\a1b2.jsonl", host: "OVERLORD8", started_at: NOW_ISO, pid: null,
+    v: 2, kind: "session", ev: "start", session_id: "a1b2", cwd: "/srv/repo",
+    transcript_path: "/srv/t/a1b2.jsonl", host: "OVERLORD8", started_at: NOW_ISO, pid: null,
     source: "resume", permission_mode: "auto",
   });
 });
@@ -344,7 +344,7 @@ test("the hook ENTRYPOINT actually consumes piped stdin and appends a row", asyn
   const transcript = writeTranscript();
 
   expect(await runHook("session-start", {
-    hook_event_name: "SessionStart", session_id: "e2e-1", cwd: "C:\\repo",
+    hook_event_name: "SessionStart", session_id: "e2e-1", cwd: "/srv/repo",
     transcript_path: transcript, source: "startup", permission_mode: "auto",
   }, ledger)).toBe(0);
 

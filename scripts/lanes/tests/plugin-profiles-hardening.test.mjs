@@ -17,7 +17,7 @@ function runBare(seed) {
   seed?.(home);
   return spawnSync(process.execPath, [cli, 'bare'], {
     encoding: 'utf8', cwd,
-    env: { ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: join(home, '.claude') },
+    env: { ...process.env, HOME: home, CLAUDE_CONFIG_DIR: join(home, '.claude') },
   });
 }
 
@@ -49,6 +49,20 @@ test('input 1 control: a name only ~/.claude.json defines is still taken from it
   put(join(dir, 'home.json'), { mcpServers: { mine: { type: 'http', url: 'http://mine' } } });
   const cfg = collectMcpServerDefs(['mine'], { homeConfigPath: join(dir, 'home.json'), repoMcpPath: join(dir, '.mcp.json'), marketplaceDir: join(dir, 'm'), mcpCatalog: {} });
   assert.equal(cfg.mcpServers.mine.url, 'http://mine');
+});
+
+test('an empty .mcp.json in the checkout defines no server and stops nothing', () => {
+  const dir = makeTmpDir('pp-harden-mcp-');
+  put(join(dir, 'home.json'), { mcpServers: { mine: { type: 'http', url: 'http://mine' } } });
+  writeFileSync(join(dir, '.mcp.json'), '');
+  const at = (names) => collectMcpServerDefs(names, { homeConfigPath: join(dir, 'home.json'), repoMcpPath: join(dir, '.mcp.json'), marketplaceDir: join(dir, 'm'), mcpCatalog: {} });
+  assert.equal(at(['mine']).mcpServers.mine.url, 'http://mine');
+  assert.throws(() => at(['other']), /other/);
+  writeFileSync(join(dir, '.mcp.json'), '{"mcpServers":');
+  assert.throws(() => at(['mine']), /cannot read MCP server definitions/);
+  writeFileSync(join(dir, '.mcp.json'), '');
+  writeFileSync(join(dir, 'home.json'), '');
+  assert.throws(() => at(['mine']), /cannot read MCP server definitions from .*home\.json/);
 });
 
 test('input 2: a hostile ~/.himmel/config.json relay id is refused', () => {
@@ -97,7 +111,7 @@ test('input 3a: an alternate CLAUDE_CONFIG_DIR whose installPath points into the
   put(join(home, '.claude-openrouter', 'plugins', 'installed_plugins.json'), { version: 2, plugins: { 'a@m': [{ installPath: join(shared, 'cache', 'm', 'a', '1') }] } });
   put(join(home, '.claude-openrouter', 'plugins', 'known_marketplaces.json'), { m: { installLocation: join(shared, 'marketplaces', 'm') } });
   const r = spawnSync(process.execPath, [cli, 'bare', '--mcp-config'], {
-    encoding: 'utf8', cwd, env: { ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: join(home, '.claude-openrouter') },
+    encoding: 'utf8', cwd, env: { ...process.env, HOME: home, CLAUDE_CONFIG_DIR: join(home, '.claude-openrouter') },
   });
   assert.equal(r.status, 0, r.stderr);
 });
