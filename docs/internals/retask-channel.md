@@ -112,22 +112,12 @@ a first pass handed back for review with work still on the table. Name the
 whole arc the brief actually wants (implement → run it → inspect the result →
 fix what fails), and say where to stop if you want exploration beyond the first
 pass. This is model-independent good practice, but it is load-bearing for the
-codex/hermes lanes: OpenAI's GPT-6 Astra guide ("Initiative and Follow-Through")
+codex lanes: OpenAI's GPT-6 Astra guide ("Initiative and Follow-Through")
 tells the model to "bias towards action and carry the user's intended task to
 completion", while pvncher's *Rethinking skills and prompts for GPT-6 Astra*
 ("Persistence") reports the same model "can feel more tentative about when to
 stop… define completion before starting". A requirement to halt after the first
 implementation is itself a completion condition — state it only when you mean it.
-
-**Name the provider on every codex dispatch:** a dispatch to
-the codex/hermes lane must pass `--provider openai-codex` alongside whatever
-`--model` it selects, whenever that model is codex-family. Hermes routes a
-model id newer than its own internal catalog to its DEFAULT provider instead
-of erroring on the id, so the omission does not surface as "unknown model" —
-it surfaces as `No LLM provider configured` from a lane that is in fact live
-and reachable. `scripts/cr/hermes-critic.sh` already
-does this for codex-family models; the trap is a new call site that copies
-only the `--model` half.
 
 **Long-output note at `xhigh`/`max`:** when a dispatch's effort is
 `xhigh`/`max` and the deliverable is long (multi-section doc, large diff,
@@ -365,7 +355,7 @@ checked by `merge-on-green.sh`; a bus message never substitutes for it.
     a worker's own inbound token is not in the record; a new session starts with an
     empty record; the T3 used row is unproven until the live proof.
   - **Other paths, owned by a follow-up ticket:** `brief-lint.sh`, the Codex and Antigravity T3
-    chains, Hermes, `t3_thread_launch` and `t3_thread_send`, and the skill templates.
+    chains, `t3_thread_launch` and `t3_thread_send`, and the skill templates.
   - The companion hook that verifies the token on scope-expanding messages stays
     **held**.
 

@@ -22,7 +22,7 @@ echo "update $*" >> "$SS_CALLS"
 [ -z "${SS_T_SEEN:-}" ] || cat "$SS_STATE" > "$SS_T_SEEN"
 if [ "$1 $2" = "--only ${SS_T_FAIL:-}" ]; then
     printf '%s\n' "==> config UI rebuild" "    error: bun build exploded" "==> update chain status" \
-        "    jira_cli       not-attempted" "    qmd_fork       not-attempted" "    hermes         not-attempted" \
+        "    jira_cli       not-attempted" "    qmd_fork       not-attempted" \
         "    luna_template  not-attempted" "    config_ui      failed         build failed" >&2
     exit 1
 fi
@@ -646,9 +646,8 @@ cat > "$W/ver-heal-behind" <<'EOF2'
     himmel         current  v1          v1
     plugins        behind   1/2         2 declared  version drift: a
     jira_cli       behind   built       source
-    hermes         behind   abc1234     def5678
     codex          behind   0.162.1     0.163.0     run /himmel-ops:himmel-update to upgrade
-    4 behind, 0 undetermined.
+    3 behind, 0 undetermined.
 EOF2
 cat > "$W/update-heal" <<'EOF2'
 #!/usr/bin/env bash
@@ -679,14 +678,13 @@ bash "$SCRIPT" --heal >/dev/null 2>&1; check "37 --heal without a bucket and chi
 bash "$SCRIPT" --heal --pr 5 --bucket "$W/bucket" --chief c >/dev/null 2>&1; check "37 --heal with --pr rc" "$?" 2
 
 : > "$SS_UCALLS"; rm -f "$HEAL_STAMP"
-heal "BEHIND:plugins,hermes,jira_cli" "$W/ver-heal-behind"
+heal "BEHIND:plugins,jira_cli" "$W/ver-heal-behind"
 check "38 heal rc" "$rc" 0
 contains "38 plugins runs the marketplace step" "$calls" "update --only marketplace"
 contains "38 jira_cli runs its step" "$calls" "update --only jira_cli"
-lacks "38 hermes is never healed" "$calls" "--only hermes"
 lacks "38 no step for a component the state does not name" "$calls" "--only luna_template"
 contains "38 the re-check runs" "$calls" "update --versions"
-contains "38 the heal reports codex as still behind and leaves hermes out" "$out" "STATION=BEHIND:codex"
+contains "38 the heal reports codex as still behind" "$out" "STATION=BEHIND:codex"
 check "38 the state is rewritten as a sync does" "$(cat "$SS_STATE")" "BEHIND:codex"
 check "38 the heal runs no usage build" "$(grep -c '^usage-compute' "$SS_UCALLS")" 0
 lacks "38 and prints no usage_compute line" "$out" "usage_compute"
@@ -702,9 +700,6 @@ check "39 the state stays ok" "$(cat "$SS_STATE")" "ok"
 heal "BEHIND:codex" "$W/ver-heal-behind"
 contains "39 a component with no step stays reported" "$out" "SKIP heal nothing-healable"
 lacks "39 and runs no step" "$calls" "--only"
-heal "BEHIND:hermes" "$W/ver-heal-behind"
-contains "39 a behind hermes stays reported" "$out" "SKIP heal nothing-healable"
-lacks "39 and no hermes update runs" "$calls" "--only"
 heal "BEHIND:pending" "$W/ver-heal-behind"
 contains "39 a sync in flight is not healed" "$out" "SKIP heal nothing-healable"
 check "39 neither case stamped" "$([ -e "$HEAL_STAMP" ] && echo yes || echo no)" "no"
@@ -892,7 +887,7 @@ REAL_REG="$HERE/../../lib/state-health-registry.tsv"
 check "47 the shipped registry names the usage store" "$(awk -F'\t' '$1=="usage" && $2=="active" && $5 ~ /usage\/build-checkpoint.json$/' "$REAL_REG" | wc -l | tr -d ' ')" 1
 
 run "$W/ver-heal-behind" docs/x.md
-check "83 a behind hermes is not counted" "$(printf '%s\n' "$out" | grep '^STATION=')" "STATION=BEHIND:plugins,jira_cli,codex"
+check "83 every component that is behind is counted" "$(printf '%s\n' "$out" | grep '^STATION=')" "STATION=BEHIND:plugins,jira_cli,codex"
 
 rm -f "$CUI_MARK"
 U="$W/ui-primary"

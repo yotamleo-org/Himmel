@@ -55,6 +55,7 @@
     {"glob":"scripts/handover/resume-context.sh","audience":"adopter","why":"v1 PORTABLE_FILES (adopt.sh), non-guard"},
     {"glob":"scripts/handover/resume.sh","audience":"adopter","why":"v1 PORTABLE_FILES (adopt.sh), non-guard"},
     {"glob":"scripts/handover/set-handover-dir.sh","audience":"adopter","why":"v1 PORTABLE_FILES (adopt.sh), non-guard"},
+    {"glob":"scripts/handover/standards-cadence.sh","audience":"adopter","why":"v1 PORTABLE_FILES (adopt.sh), non-guard"},
     {"glob":"scripts/hooks/lib/guard-unwrap.sh","audience":"adopter","why":"v1 PORTABLE_FILES (adopt.sh), non-guard"},
     {"glob":"scripts/hooks/lib/hook-jq.sh","audience":"adopter","why":"v1 PORTABLE_FILES (adopt.sh), non-guard"},
     {"glob":"scripts/hooks/lib/shell-tokenize.sh","audience":"adopter","why":"v1 PORTABLE_FILES (adopt.sh), non-guard"},
