@@ -26,7 +26,7 @@ D="$(cd "$made" && pwd -P)" || fail "the scratch folder cannot be entered"
 trap 'rm -rf "$D"' EXIT
 root="$(pwd -P)"
 ev="$D/scratch/claude-$(id -u)"
-mkdir -p "$D/home" "$D/root" "$ev" || fail "no fixture folders"
+(umask 077; mkdir -p "$D/home" "$D/root" "$ev") || fail "no fixture folders"
 unset HIMMEL_BUCKET_DIR HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_JUDGE HIMMEL_CONSOLE_JUDGE_NOVERDICT HIMMEL_CONSOLE_JUDGE_QID HIMMEL_CONSOLE_RELAY
 export HOME="$D/home" HANDOVER_DIR="$D/root" USER_SLUG=tester HIMMEL_SECRETS_KEYRING=off HIMMEL_TMP_ROOT="$D/scratch"
 export HIMMEL_VERDICT_MODEL=claude-opus-5-6 HIMMEL_VERDICT_EFFORT=high HIMMEL_CEILINGS_LEDGER="$D/none.tsv"
