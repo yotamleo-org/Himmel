@@ -25,10 +25,10 @@ while [ $# -gt 0 ]; do
     shift
 done
 case "$all" in
-    "pr view "*) cat "$GH_DIR/view"; [ ! -f "$GH_DIR/next-view" ] || mv "$GH_DIR/next-view" "$GH_DIR/view" ;;
+    "pr view "*) cat "$GH_DIR/view" ;;
     "repo view "*) echo o/r ;;
     *ci-trust-paths.txt*) cat "$GH_DIR/trust" ;;
-    *"/pulls/5/files "*) jq -r "$jq" "$GH_DIR/files" ;;
+    *"/compare/main..."*.filename*) echo "${path##*...}" > "$GH_DIR/asked"; jq '{files: .}' "$GH_DIR/files" | jq -r "$jq" ;;
     *"/pulls/5/commits "*) jq -Rs '[{commit: {message: .}}]' "$GH_DIR/message" | jq -r "$jq" ;;
     *"/compare/main..."*) v="${path##*...}"; jq -r "$jq" "$GH_DIR/size.${v:0:4}" ;;
     *"/statuses/"*) printf '%s\t%s\t%s\n' "${path##*/}" "$name" "$text" >> "$GH_DIR/marks" ;;
@@ -74,8 +74,9 @@ rr judge j1; is "reader and judge: read and judged" "$marked" "reader judge read
 fresh; echo '[{"filename":"b.sh","previous_filename":"hooks/a.sh"}]' > "$T/files"; rr reader r1; rr judge j1
 is "a protected path needs the guard reader too" "$marked" "reader judge "
 has "and says which path" "$out" "guard reader missing (hooks/a.sh is protected)"
-fresh; rr reader r1; printf '{"state":"OPEN","headRefOid":"%s"}\n' "$B" > "$T/next-view"; rr judge j1
-is "a new version while it looks: not read and judged" "$marked" "reader judge "; has "and says so" "$out" "got a new version meanwhile"
+is "the changed paths are those of the marked version" "$(cat "$T/asked")" "$A"
+fresh; jq -n '[range(300) | {filename: "f\(.)"}]' > "$T/files"; rr reader r1; rr judge j1
+is "as many files as GitHub names at most: needs the guard reader" "$marked" "reader judge "
 fresh; echo '[{"filename":"b.sh","previous_filename":"hooks/a.sh"}]' > "$T/files"; rr reader r1; rr judge j1
 say g1 gpt-6.2-sol assistant "$A guard reader: none"; rr guard g1
 is "with the guard reader it is read and judged" "$marked" "reader judge guard reader read-and-judged "
@@ -106,6 +107,8 @@ say c1 claude-opus-5-6 user "$A reader accepted: app.txt:3"
 fresh; rr reader accepted; refused "accepted, but not by the chief" "the chief's thread has no line"
 say c1 claude-opus-5-6 assistant "$A reader accepted: a word about somebody"
 fresh; rr reader accepted; refused "free text, which GitHub would show to everybody" "the chief's thread has no line"
+say c1 claude-opus-5-6 assistant "$A reader accepted: notes/private.md:2"
+fresh; rr reader accepted; refused "a place outside the change" "in no file of this change"
 say c1 claude-opus-5-6 assistant "$A reader accepted: app.txt:2"
 fresh; rr reader accepted
 is "a point the chief accepted is named" "$(cut -f2,3 "$T/marks")" "reader"$'\t'"accepted by the chief: app.txt:2"

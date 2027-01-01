@@ -72,26 +72,26 @@ def marks(version):
     return {r["context"]: r["description"] or "" for r in rows if r["state"] == "success"}
 
 
-def protected(pr):
-    """The first changed path, old names too, that main's own list protects."""
+def changed(version):
+    """The changed paths of exactly this commit against main, old names too. GitHub names 300 files at most."""
+    return api(f"compare/main...{version}", "--jq", ".files[]|.filename,(.previous_filename//empty)").splitlines()
+
+
+def protected(version):
+    """The first changed path that main's own list protects."""
     rules = [r for r in api(f"contents/{TRUST}?ref=main", "-H", "Accept: application/vnd.github.raw").splitlines() if r.strip() and not r.startswith("#")]
-    files = api(f"pulls/{pr}/files", "--paginate", "--jq", ".[]|.filename,(.previous_filename//empty)")
+    files = changed(version)
     if not rules or not files:
         refuse("the protected paths or the changed files could not be read")
-    hit = call("grep", "-m", "1", "-E", "\n".join(rules), ok=(0, 1), text=files + "\n")
-    return hit
+    if len(files) >= 300:
+        return "a change of 300 files or more"
+    return call("grep", "-m", "1", "-E", "\n".join(rules), ok=(0, 1), text="\n".join(files) + "\n")
 
 
-def current(pr):
-    return json.loads(call("gh", "pr", "view", pr, "--json", "state,headRefOid"))
-
-
-def conclude(pr, version):
+def conclude(version):
     have = marks(version)
     need = ["reader", "judge"]
-    path = protected(pr)
-    if current(pr)["headRefOid"] != version:
-        sys.exit(f"read-result: #{pr} got a new version meanwhile, not {ALL}")
+    path = protected(version)
     if path:
         need.append("guard")
     missing = [SAYS[n] for n in need if SAYS[n] not in have]
@@ -140,6 +140,8 @@ def accepted(version, role):
     points = re.findall(rf"^{version} {says} accepted: ([\w./-]+:[0-9]+)$", "\n".join(record(chiefs[0])[1]), re.MULTILINE)
     if not points:
         refuse(f"the chief's thread has no line '{version} {says} accepted: <file>:<line>'")
+    if points[-1].rsplit(":", 1)[0] not in changed(version):
+        refuse("the accepted place is in no file of this change")
     mark(version, says, f"accepted by the chief: {points[-1]}")
 
 
@@ -167,7 +169,7 @@ def main(args):
     if len(args) != 3 or not re.fullmatch(r"[1-9][0-9]*", args[0]) or args[1] not in (*SAYS, "join"):
         sys.exit(__doc__)
     pr, what, which = args
-    now = current(pr)
+    now = json.loads(call("gh", "pr", "view", pr, "--json", "state,headRefOid"))
     if now["state"] != "OPEN":
         refuse(f"#{pr} is {now['state'].lower()}")
     version = now["headRefOid"]
@@ -179,7 +181,7 @@ def main(args):
         accepted(version, what)
     else:
         answer(pr, version, what, which)
-    conclude(pr, version)
+    conclude(version)
 
 
 if __name__ == "__main__":
