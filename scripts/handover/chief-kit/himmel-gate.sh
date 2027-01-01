@@ -76,7 +76,7 @@ if ! (
     case "$name" in
         pr-check-context | pr-check-env)
             # git-env-ok: git_env_scrub from the anchor's git-clean.sh ran above, in this subshell
-            deps=$(git -C "$repo" ls-tree -r --name-only --full-tree refs/heads/main -- scripts/cr \
+            deps=$(_ab_git -C "$repo" ls-tree -r --name-only --full-tree refs/heads/main -- scripts/cr \
                 scripts/handover/cr-scores.sh \
                 scripts/handover/cr-tune.sh \
                 scripts/handover/coderabbit-count.mjs \
@@ -96,11 +96,11 @@ if ! (
             ;;
         cr-scores | known-findings)
             # git-env-ok: git_env_scrub from the anchor's git-clean.sh ran above, in this subshell
-            deps=$(git -C "$repo" ls-tree -r --name-only --full-tree refs/heads/main -- "scripts/handover/$name.sh") || exit 1
+            deps=$(_ab_git -C "$repo" ls-tree -r --name-only --full-tree refs/heads/main -- "scripts/handover/$name.sh") || exit 1
             ;;
         go)
             # git-env-ok: git_env_scrub from the anchor's git-clean.sh ran above, in this subshell
-            deps=$(git -C "$repo" ls-tree -r --name-only --full-tree refs/heads/main -- marketplace/plugins/himmel-bus/lib) || exit 1
+            deps=$(_ab_git -C "$repo" ls-tree -r --name-only --full-tree refs/heads/main -- marketplace/plugins/himmel-bus/lib) || exit 1
             deps="$deps scripts/lib/go-gate.sh scripts/lib/handover-path.sh scripts/lib/timeout-bin.sh"
             deps="$deps scripts/handover/chief-kit/go-deliver.sh scripts/handover/chief-kit/close-facts.sh"
             deps="$deps scripts/lib/git-clean.sh scripts/lib/worker-identity.sh"
