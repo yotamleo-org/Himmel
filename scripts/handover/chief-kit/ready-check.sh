@@ -1187,7 +1187,7 @@ _TIMEOUT_BIN=""
 . "$(cd "$SELF_DIR/../../lib" && pwd)/timeout-bin.sh" 2>/dev/null || _TIMEOUT_BIN=""  # swallow-ok: an empty _TIMEOUT_BIN leaves the fetches unbounded
 pr_mb_git() { ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 5 "${pr_t:-15}"} git "$@"; }
 pr_fetch_why=""
-pr_fetch_spent=0
+pr_fetch_spent=""
 pr_t=""
 pr_fetch_git() {
     local limit="${READY_CHECK_FETCH_LIMIT:-25}" try=1 rc words first="" log start=$SECONDS at pr_t
@@ -1196,7 +1196,7 @@ pr_fetch_git() {
     pr_fetch_why="timed out, the run's ${limit} s for fetches are used up"
     log=$(mktemp -t ready-check-fetch.XXXXXX 2>/dev/null) || log=/dev/null  # swallow-ok: no file loses git's words only, the exit code still decides
     pr_t=$limit
-    [ "$pr_fetch_spent" -eq 0 ] || pr_t=$((limit - pr_fetch_spent - (SECONDS - start)))
+    [ -z "$pr_fetch_spent" ] || pr_t=$((limit - pr_fetch_spent - (SECONDS - start)))
     while [ "$pr_t" -gt 0 ]; do
         at=$SECONDS; rc=0; pr_mb_git fetch "$@" >"$log" 2>&1 || rc=$?
         [ "$rc" -ne 0 ] || { pr_fetch_why=""; break; }
