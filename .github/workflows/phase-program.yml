@@ -128,7 +128,10 @@ jobs:
       - name: Do the files that main names still lie in the release
         if: ${{ !cancelled() }}
         run: |
-          bash scripts/ci/propose-phase-program.sh there "$RUNNER_TEMP/pin.main" "$RUNNER_TEMP/assets" || {
+          git fetch -q origin main
+          git show FETCH_HEAD:scripts/hooks/lib/phase-pin.sh > "$RUNNER_TEMP/pin.newest"
+          gh api --paginate "repos/$GH_REPO/releases" --jq '.[] | select(.tag_name == env.RELEASE) | .assets[] | .digest + " " + .name' > "$RUNNER_TEMP/assets"
+          bash scripts/ci/propose-phase-program.sh there "$RUNNER_TEMP/pin.newest" "$RUNNER_TEMP/assets" || {
             echo "::error title=A file is missing in the release::Until it is back, updates keep the scripts. Build it with scripts/himmel/build-phase-program.sh from the commit in scripts/himmel/phase-program.commit and upload it under the name himmel-<sha256>."
             exit 1
           }

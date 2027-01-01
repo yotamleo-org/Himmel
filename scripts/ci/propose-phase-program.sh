@@ -16,7 +16,7 @@ live_sums() {
         NR == FNR { live[$1] = 1; next }
         $1 == "check" { on = ($2 in live) }
         on || $1 == "shfmt" { print }
-    ' "$checks" -
+    ' <(git show "$2:$checks") -
 }
 
 case "${1:-}" in
@@ -24,8 +24,8 @@ case "${1:-}" in
         [ $# -eq 2 ] || [ $# -eq 3 ] || usage
         git rev-parse --verify --quiet "$2^{commit}" > /dev/null || die "no commit $2 here"
         if ! grep -q '^export PHASE_PIN_PROGRAM_' "$pin"; then echo "due: the pin file has no line per system"; exit 0; fi
-        before=$(live_sums "$2") || die "cannot read $sheet at $2"
-        now=$(live_sums "${3:-HEAD}") || die "cannot read $sheet"
+        before=$(live_sums "$2" "${3:-HEAD}") || die "cannot read $sheet at $2"
+        now=$(live_sums "${3:-HEAD}" "${3:-HEAD}") || die "cannot read $sheet"
         if [ "$before" != "$now" ]; then echo "due: a file that a switched-on check reads has changed since $2"; exit 0; fi
         git diff --quiet "$2" "${3:-HEAD}" -- scripts/himmel/build-phase-program.sh core/go.mod core/go.sum core/cmd core/internal \
             ":(exclude)$sheet" ':(exclude,glob)core/**/*_test.go' ':(exclude,glob)core/**/testdata/**'
@@ -52,7 +52,10 @@ case "${1:-}" in
     there)
         [ $# -eq 3 ] || usage
         digests=$(sed -n 's/^export PHASE_PIN_PROGRAM_[a-z0-9_]*=//p' "$2") || die "cannot read $2"
-        [ "$(grep -c '^export PHASE_PIN_PROGRAM_' "$2")" = "$(grep -cE '^export PHASE_PIN_PROGRAM_(darwin|linux)_(amd64|arm64)=[0-9a-f]{64}$' "$2")" ] || { echo "$2 has another form"; exit 1; }
+        case "$(sed -n 's/^export PHASE_PIN_PROGRAM_//p' "$2" | sed -E 's/=[0-9a-f]{64}$//' | xargs)" in
+            ''|'darwin_arm64 linux_amd64 linux_arm64') ;;
+            *) echo "$2 does not name each system once"; exit 1 ;;
+        esac
         for digest in $digests; do
             grep -qxF "sha256:$digest himmel-$digest" "$3" || { echo "the release has no right file himmel-$digest"; exit 1; }
         done ;;

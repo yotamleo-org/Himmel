@@ -72,6 +72,10 @@ check "one file in the release holds other bytes: not there" "$rc" "1"
 printf 'export PHASE_PIN_PROGRAM_linux_amd64\n' > "$tmp/bad"
 ask there "$tmp/bad" "$tmp/assets"
 check "a pin file with a line of another form: not there" "$rc" "1"
+grep -v linux_arm64 "$PIN" > "$tmp/bad"
+printf 'sha256:%s himmel-%s\n' "$a" "$a" "$b" "$b" "$c" "$c" > "$tmp/assets"
+ask there "$tmp/bad" "$tmp/assets"
+check "a pin file that leaves out a system: not there" "$rc" "1"
 before=$(cat "$PIN")
 ask write "$tmp/digests" HEAD
 check "written twice: the same pin file" "$(cat "$PIN")" "$before"
@@ -118,6 +122,14 @@ echo 'go build -trimpath' > "$P/scripts/himmel/build-phase-program.sh"
 commit flags > /dev/null
 ask due "$built"
 check "the way it is built has changed: due" "$rc" "0"
+before=$(git -C "$P" rev-parse HEAD)
+sheet 2 3 3.16.0
+echo other.sh >> "$P/scripts/himmel/phase/shell-chain.checks"
+newer=$(commit switched-on)
+git -C "$P" checkout -q "$before"
+ask due "$before" "$newer"
+check "a newer commit switches a check on and changes its file: due" "$rc" "0"
+git -C "$P" checkout -q main
 ask due "$built" "$built"
 check "compared with a commit of one's own choice: not due" "$rc" "1"
 ask due 0123456789012345678901234567890123456789
