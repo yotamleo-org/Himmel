@@ -1120,14 +1120,14 @@ settle() {
 }
 USED=""
 note_use() {
-    local service machine ticket branch head=$HEAD_ID repo="${WT:-.}"
+    local service machine ticket branch="" head=$HEAD_ID repo="${WT:-.}"
     [ -n "$USED" ] || return 0
     read -r service machine ticket <<<"$USED"
     USED=""
     [ "$service" = boat ] || { [ -e "$SCRATCH/began" ] && read -r USED_AT <"$SCRATCH/began"; } || return 0
     now
-    [ -z "$PAYLOAD" ] || head=$(sed -n 's/^head=//p' "$SCRATCH/payload/meta" 2>/dev/null)
-    branch=$(git -C "$repo" symbolic-ref -q --short HEAD 2>/dev/null)
+    [ -z "$PAYLOAD" ] || head=$(sed -n 's/^head=//p' "$SCRATCH/payload/meta")
+    if git -C "$repo" rev-parse --git-dir >/dev/null 2>&1; then branch=$(git -C "$repo" symbolic-ref -q --short HEAD); fi
     [ -n "$ticket" ] || ticket=$({ printf '%s\n' "$branch" && git -C "$repo" log -1 --format=%B "$head" --; } 2>/dev/null |
         grep -ioE '(^|[^[:alnum:]])himmel-[1-9][0-9]*' | sed -n '1s/.*-//p')
     jq -cn --arg service "$service" --arg machine "$machine" --arg pool "$POOL_NAME" --arg ticket "${ticket:+HIMMEL-$ticket}" --arg branch "$branch" \
