@@ -490,9 +490,10 @@ batch() {
     local kind=$1 name=$2 list=$3 mode=$4 prefix=$5
     [ -s "$own/$list" ] || return 0
     [ "$(as_test bash -c 'ulimit -f 64 && . scripts/lib/suite-bwrap.sh && suite_bwrap_decide /dev/null/offbox' </dev/null 2>>"$own/probe.log")" = bwrap ] || suite_jobs=1
+    { echo 'mode impacted'; sed 's/^/suite /' "$own/$list"; } >"$own/beside" && sudo -n install -m 644 "$own/beside" "$kept/bin/keep-floor-list" || die "cannot write the list of the suites that run together"
     jobs=$((jobs + 1))
     job "$jobs" "$kind" "$name" env HOME="$test_home" TMPDIR="$test_home/himmel_tmp" HIMMEL_TMP_ROOT="$test_home/himmel_tmp" \
-        SUITE_TIER_MODE="$mode" KEEP_FLOOR_GROUP2=names SUITE_MANIFEST="$result/${prefix}manifest" FAIL_LOG_DIR="$result/${prefix}fail-logs" \
+        SUITE_TIER_MODE="$mode" KEEP_FLOOR_GROUP2=names KEEP_FLOOR_MANIFEST="$kept/bin/keep-floor-list" SUITE_MANIFEST="$result/${prefix}manifest" FAIL_LOG_DIR="$result/${prefix}fail-logs" \
         SUITE_LOCK_WAIT=60 SUITE_LOCK_DIR="$locks/scan" SUITE_HOST_LOCK="$locks/host" SUITE_CHECKOUT_GUARD="$kept/checkout.sh" \
         HIMMEL_REQUIRE_SHFMT=1 SUITE_RUN_BUDGET="$budget" ${caps[@]+"${caps[@]}"} SUITE_JOBS="$suite_jobs" bash -c '
 bash scripts/ci/run-shell-tests.sh --only-list "$1" . </dev/null && exit 0

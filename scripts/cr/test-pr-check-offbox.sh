@@ -40,7 +40,8 @@ build_tree() {
     printf '%s\n' '#!/usr/bin/env bash' '[ -n "${HIMMEL_VM_MODE_CONFIG:-}" ] || exit 3' \
         '[[ "$(jq -r .vm.remote.ssh "$HIMMEL_VM_MODE_CONFIG")" == offbox-*@localhost ]] && [ -r "$(jq -r .vm.remote.identity "$HIMMEL_VM_MODE_CONFIG")" ]' \
         >"$WORK/tree/scripts/test-tarball-install-vm.sh"
-    suite ok '[ -z "${SUITE_ROTATE:-}" ] && [ "${KEEP_FLOOR_GROUP2:-}" = names ]'
+    suite ok '[ -z "${SUITE_ROTATE:-}" ] && [ "${KEEP_FLOOR_GROUP2:-}" = names ] && [ "$(head -n 1 "$KEEP_FLOOR_MANIFEST")" = "mode impacted" ] &&
+grep -qx "suite scripts/t/test-ok.sh" "$KEEP_FLOOR_MANIFEST" && ! grep -q unlisted "$KEEP_FLOOR_MANIFEST"'
     suite ok2 'exit 0'
     suite ok3 'exit 0'
     suite unlisted 'exit 0'

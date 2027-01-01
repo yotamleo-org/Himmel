@@ -122,8 +122,9 @@ LAUNCH
     exit 0
 fi
 
+{ echo 'mode impacted'; sed 's/^/suite /' "$payload/list"; } >"$run/bin/keep-floor-list" || die "cannot write the list of the suites that run together"
 suite_env=(env -i PATH="$run/bin:$run/node/bin:$PATH" HOME="$run/home" TMPDIR="$run/tmp" USER="$(id -un)" LANG=C.UTF-8
-    SUITE_TIER_MODE=all KEEP_FLOOR_GROUP2=names SUITE_MANIFEST="$result/manifest" FAIL_LOG_DIR="$result/fail-logs"
+    SUITE_TIER_MODE=all KEEP_FLOOR_GROUP2=names KEEP_FLOOR_MANIFEST="$run/bin/keep-floor-list" SUITE_MANIFEST="$result/manifest" FAIL_LOG_DIR="$result/fail-logs"
     SUITE_LOCK_WAIT=60 SUITE_LOCK_DIR="$locks/scan" SUITE_HOST_LOCK="$locks/host" HIMMEL_SUITE_SEMAPHORE_DIR="$locks/slots"
     HIMMEL_TMP_ROOT="$run/tmp" HIMMEL_REQUIRE_SHFMT=1 GOMODCACHE="$run/bin/gomod" GOTOOLCHAIN=local ${caps[@]+"${caps[@]}"})
 [ "$("${suite_env[@]}" bash -c '. scripts/lib/suite-bwrap.sh && suite_bwrap_decide /dev/null/offbox')" = bwrap ] || jobs=1
