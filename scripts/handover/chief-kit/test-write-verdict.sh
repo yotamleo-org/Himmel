@@ -205,6 +205,7 @@ contains "6b: prints the recovery line" "$out" "rm -r '$scope_dir/q9/.write-verd
 
 # shellcheck source=scripts/lib/testlib-late-mkdir.sh
 . "$REPO/scripts/lib/testlib-late-mkdir.sh"
+real_mktemp=$(type -P mktemp)
 for mode in once late; do
     race="$tmp/race-$mode" raced="$scope_dir/race-$mode"
     mkdir -p "$raced" && late_mkdir "$race/bin" .write-verdict.lock "$mode" || check "6c: $mode: fixture" no yes
@@ -217,7 +218,7 @@ case "\${!#}" in
         [ "\$RACER" != GO ] || other="$raced/judge.md"
         for _ in \$(seq 20); do [ ! -e "\$other" ] || break; sleep 0.1; done ;;
 esac
-exec '$(type -P mktemp)' "\$@"
+exec '$real_mktemp' "\$@"
 STAND_IN
     chmod +x "$race/bin/mktemp"
     for answer in GO NO-GO; do
