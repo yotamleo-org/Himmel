@@ -1,16 +1,12 @@
-// tracker-sources.ts — which trackers the UI can read for Roadmap and Kanban, and the GitHub issues reader.
+// The tracker settings of a project, its Jira copy and its GitHub issues.
 import { execFile, execFileSync } from "node:child_process";
 import { readFileSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { parseDotEnv } from "../himmelctl/lib/probes.js";
 import { readConfLayers } from "./conf-layers";
-import { readLocalItems } from "./local-tracker";
-import { boardProjects } from "./projects";
-// @ts-ignore -- plain ESM resolver shared with project-mode.sh, no type declarations
-import { projectModeTracker } from "../lib/project-mode.mjs";
+import { mirroredProjects } from "./projects";
 
-export type TrackerSource = "jira" | "github" | "local" | "none";
 type Env = Record<string, string | undefined>;
 export type GhIssue = {
   number: number; title: string; state: string; stateReason?: string | null; updatedAt?: string;
@@ -52,7 +48,7 @@ export function jiraCopy(env: Env, root: string): { dir: string; project: string
     return { dir, project: key || names.map((n) => /^([A-Z][A-Z0-9]*)-\d+\.md$/.exec(n)?.[1]).find(Boolean) || basename(dir) };
   }
   if (key) return { dir: jiraMirrorDir(env), project: key };
-  const all = boardProjects(env).filter(holdsOwnTickets);
+  const all = mirroredProjects(env).filter(holdsOwnTickets);
   if (!all.length) return null;
   const times = namedIn(root, env), [best] = all.map((p) => ({ p, ...times(p.key) })).sort((a, b) => b.n - a.n);
   const own = best.n >= 3 && best.share >= 0.1 ? best.p : undefined;
@@ -72,27 +68,6 @@ export function gh(env: Env, root: string, args: string[]): Promise<{ ok: boolea
   });
 }
 
-function seamBackend(env: Env, root: string): string {
-  const conf = readConfLayers(env);
-  const e = { ...env, TRACKER: env.TRACKER || conf.TRACKER || "", JIRA_PROJECT_KEY: env.JIRA_PROJECT_KEY || conf.JIRA_PROJECT_KEY || "" };
-  try { return projectModeTracker({ cwd: root, env: e }); } catch { return ""; }
-}
-
-export async function trackerSources(env: Env, root: string): Promise<TrackerSource[]> {
-  const out: TrackerSource[] = [];
-  if (trackerSetting(env, root) === "github" && (await gh(env, root, ["auth", "status"])).ok) out.push("github");
-  const backend = seamBackend(env, root);
-  const explicitLocal = trackerSetting(env, root) === "local";
-  if (backend === "local") {
-    const items = await readLocalItems(env, root);
-    if (items ? items.length : explicitLocal) out.push("local");
-  }
-  if (backend === "none") out.push("none");
-  if (explicitLocal && !out.length) return out;
-  if (boardProjects(env).some(holdsOwnTickets)) out.push("jira");
-  return out;
-}
-
 function holdsOwnTickets(p: { key: string; dir: string }): boolean {
   try { return readdirSync(p.dir).some((f) => f.startsWith(`${p.key}-`) && /^\d+\.md$/.test(f.slice(p.key.length + 1))); } catch { return false; }
 }
@@ -104,10 +79,6 @@ const clean = (i: GhIssue): GhIssue => ({
   milestone: i.milestone && typeof i.milestone.number === "number" && typeof i.milestone.title === "string" ? i.milestone : null,
 });
 
-export async function readGithubIssues(env: Env, root: string): Promise<GhIssue[] | null> {
-  const r = await gh(env, root, ISSUE_LIST);
-  return r.ok ? issuesOf(r.out) : null;
-}
 export const ISSUE_LIST = ["issue", "list", "--state", "all", "--limit", String(ISSUE_LIMIT), "--json", ISSUE_FIELDS];
 export function issuesOf(text: string): GhIssue[] | null {
   try {

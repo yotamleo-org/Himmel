@@ -12,10 +12,10 @@ mkdir -p "$root/yotamleo/himmel/epics/ACME-414-cr-epic/tasks/ACME-416-f2-ledger"
 reg="$tmp/registry.json"
 cat > "$reg" <<'JSON'
 { "repos": { "himmel": {
-  "path": "c:/work/himmel", "user": "yotamleo", "jira_project": "ACME"
+  "path": "/work/himmel", "user": "yotamleo", "jira_project": "ACME"
 } } }
 JSON
-RR="C:/Work/Himmel"
+RR="/Work/Himmel"
 
 run(){ HANDOVER_DIR="$root" HANDOVER_REGISTRY="$reg" bash "$R" --repo-root "$RR" --branch "$1"; }
 
@@ -29,7 +29,7 @@ check "no ticket -> rc 3" "$rc" "3"
 out="$(run feat/acme-999-absent)"; rc=$?
 check "no matching item -> rc 3" "$rc" "3"
 
-out="$(HANDOVER_DIR="$root" HANDOVER_REGISTRY="$reg" bash "$R" --repo-root "C:/Work/Other" --branch feat/acme-389-x)"; rc=$?
+out="$(HANDOVER_DIR="$root" HANDOVER_REGISTRY="$reg" bash "$R" --repo-root "/Work/Other" --branch feat/acme-389-x)"; rc=$?
 check "unregistered repo -> rc 3" "$rc" "3"
 
 badreg="$tmp/bad.json"; printf '{ this is not json' > "$badreg"
