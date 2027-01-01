@@ -1705,6 +1705,9 @@ ln -s "$m10k_home/secrets/note.txt" "$m10k_dir/rel/a6-link.md" || exit 1
 for m10k_cmd in "gh api x -F a=@sub/a*" "gh gist create sub/*" "cd sub && grep -l x a*" "gh api x -F a=@a*.md" "gh api x -F a=@sub/../.ssh/a*" "gh api x -F a=@.ssh/*"; do
     assert_rc "9580 a secret among names without their folder still denies ($m10k_cmd)" 2 "$(cd "$m10k_dir/rel" && run_case "$(j_bash "$m10k_cmd")")"
 done
+mkdir -p "$m10k_dir/rel/~/way" "$m10k_dir/rhome" && ln -s "$m10k_home/secrets" "$m10k_dir/rhome/way" && : > "$m10k_dir/rel/~/way/note.txt" || exit 1
+assert_rc "9580 a folder that is named like the home folder still denies what the home folder would" 2 \
+    "$(cd "$m10k_dir/rel" && run_case "$(j_bash "gh api x -F a=@~/way/n*")" "HOME=$m10k_dir/rhome")"
 assert_rc "9580 a harmless name inside the secrets folder still denies" 2 "$(cd "$m10k_home/secrets" && run_case "$(j_bash "gh api x -F a=@n*")")"
 rm "$m10k_dir/many/run-1500-link" || exit 1
 mkdir "$m10k_dir/many/.aws" "$m10k_dir/many/run-x.pem" || exit 1
