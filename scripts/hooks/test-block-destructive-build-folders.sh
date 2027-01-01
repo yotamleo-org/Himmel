@@ -54,6 +54,9 @@ q="$tmp/.cache/project"
 mkdir -p "$q"
 new_project "$q" || { echo "FAIL no project below a cache folder"; exit 1; }
 mkdir "$q/drafts" "$q/node_modules"
+mkdir "$tmp/bin" "$HOME/himmel_tmp/work"
+printf '%s\n' '#!/bin/sh' "cat '$tmp/mounts'" > "$tmp/bin/mount"
+chmod +x "$tmp/bin/mount"
 printf '%s\n' "mount --bind \"\$1\" \"\$2\" && exec bash \"\$3\"" > "$tmp/mounted"
 
 cases=0 failed=0
@@ -152,8 +155,18 @@ for hook in "$@"; do
     ask 2 "no home folder: $line" "$(payload "$line" "$p")" HOME=
     ask 2 "git is pointed elsewhere: $kept" "$(payload "$kept" "$p")" GIT_DIR="$p/packages/inner/.git" GIT_WORK_TREE="$p"
     ask 2 "another index: $kept" "$(payload "$kept" "$p")" GIT_INDEX_FILE="$tmp/none"
-    if unshare -rm true 2>/dev/null; then
-        for c in node_modules node_modules/a; do
+    no "rm -rf node_modules && rm -rf $HOME/himmel_tmp/work"
+    fake="PATH=$tmp/bin:$PATH"
+    ask 2 "the mount list cannot be read: $line" "$(payload "$line" "$p")" "$fake"
+    printf '/dev/d1 on %s (apfs, local)\n' / "$p" "$tmp/node_modules" > "$tmp/mounts"
+    ask 0 "the project is a mounted disk: $line" "$(payload "$line" "$p")" "$fake"
+    printf '/dev/d2 on %s (apfs, local)\n' "$p/packages/Web/Node_modules/a" > "$tmp/mounts"
+    for c in packages/web/node_modules packages/web/node_modules/a packages/web/node_modules/a/b; do
+        ask 2 "a disk mounted under another spelling: rm -rf $c" "$(payload "rm -rf $c" "$p")" "$fake"
+    done
+    rm "$tmp/mounts"
+    if unshare -rm mount --bind "$tmp/other-project" "$tmp/loose" 2>/dev/null; then
+        for c in node_modules node_modules/a node_modules/a/b; do
             got=0
             payload "rm -rf $c" "$p" | unshare -rm bash "$tmp/mounted" "$tmp/other-project" "$p/node_modules/a" "$hook" >/dev/null 2>&1 || got=$?
             cases=$((cases + 1))

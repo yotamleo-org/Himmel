@@ -69,6 +69,13 @@ guard_drop_rtk "$cmd"; cmd=$GU_NO_RTK
 _rb_git() { env -i PATH="$PATH" HOME="$HOME" LC_ALL=C git -c core.fsmonitor=false -C "$@" 2>/dev/null; }
 _rb_caches=' node_modules bower_components .next .nuxt .svelte-kit .turbo .parcel-cache .cache __pycache__ .pytest_cache .mypy_cache .ruff_cache .tox .nyc_output '
 _rb_outputs=' dist build target coverage htmlcov '
+_rb_mounted() {
+    local rc=1
+    shopt -s nocasematch
+    case "$_rb_mounts" in *" $1"*) rc=0 ;; esac
+    shopt -u nocasematch
+    return "$rc"
+}
 _rb_target() {
     local p=$1 rel rest part at kind='' up found typed parts
     case "$p" in */\*) p=${p%/\*} ;; */) p=${p%/} ;; esac
@@ -85,13 +92,14 @@ _rb_target() {
         case "$_rb_outputs" in *" $part "*) kind=output ;; esac
     done
     [ -n "$kind" ] || return 1
+    _rb_mounts=$(mount) || return 1
     at=$_rb_root up=$_rb_root rest=$rel/
     while [ -n "$rest" ]; do
         part=${rest%%/*} rest=${rest#*/}
         case "$part" in .[gG][iI][tT]) return 1 ;; esac
         [ ! -d "$at" ] || up=$at
         at=$at/$part
-        [ ! -L "$at" ] || return 1
+        [ ! -L "$at" ] && ! _rb_mounted "$at " || return 1
     done
     [ "$(_rb_git "$up" rev-parse --show-toplevel)" = "$_rb_root" ] || return 1
     found=$(_rb_git "$_rb_root" ls-files -- ":(icase,literal)$rel") && [ -z "$found" ] || return 1
@@ -99,8 +107,7 @@ _rb_target() {
         found=$(_rb_git "$_rb_root" ls-files --others --exclude-standard -- ":(icase,literal)$rel") && [ -z "$found" ] || return 1
     fi
     [ -e "$at" ] || return 0
-    found=$(mount) || return 1
-    case "$found" in *" $at "*|*" $at/"*) return 1 ;; esac
+    ! _rb_mounted "$at/" || return 1
     found=$(find "$at" \( -iname .git -o -name HEAD \) -print) && [ -z "$found" ]
 }
 _rm_build_only() {
@@ -136,9 +143,9 @@ _rm_build_only() {
     done
     [ "$n" -ge 1 ]
 }
-_rb_root='' _rb_cwd=''
+_rb_root='' _rb_cwd='' _rb_cut=''
 while _rm_build_only "$cmd"; do
-    cmd=$REPLY
+    cmd=$REPLY _rb_cut=1
     [ -n "$cmd" ] || exit 0
 done
 
