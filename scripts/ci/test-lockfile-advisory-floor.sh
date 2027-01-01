@@ -14,7 +14,7 @@ fail() { printf '  FAIL  %s\n' "$1"; failures=$((failures + 1)); }
 
 lock_versions() {
   case "$1" in
-    *.mod) awk -v m="$2" '{ sub(/^[[:space:]]*(require|replace)[[:space:]]+/, ""); sub(/[[:space:]]*\/\/.*/, "") } $1 == m { sub(/^v/, "", $NF); print $NF }' "$1"; return ;;
+    *.mod) awk -v m="$2" '{ sub(/^[[:space:]]*(require|replace)[[:space:]]+/, "") } $1 == m && /=>/ { exit 1 } $1 == m { sub(/^v/, "", $2); print $2 }' "$1"; return ;;
     *.lock) grep -oE "\[\"$2@[^\"]+\"" "$1" | sed -E 's/^.*@//; s/"$//' ; return ;;
   esac
   node -e 'const l = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); const n = "node_modules/" + process.argv[2]; for (const [k, v] of Object.entries(l.packages)) if (k === n || k.endsWith("/" + n)) { if (!v.version) process.exit(1); console.log(v.version) }' "$1" "$2"
@@ -104,10 +104,10 @@ case $? in
   0) pass "a require on one line of go.mod is read" ;;
   *) fail "a require on one line of go.mod is not read" ;;
 esac
-meets_floor "$FIX/go-replaced.mod" golang.org/x/text 0.41.0
+lock_versions "$FIX/go-single-line.mod" golang.org/x/text >/dev/null && ! lock_versions "$FIX/go-replaced.mod" golang.org/x/text >/dev/null
 case $? in
-  1) pass "a replace in go.mod that goes below the floor is flagged" ;;
-  *) fail "a replace in go.mod that goes below the floor is not flagged" ;;
+  0) pass "a go.mod that replaces the package is refused, not read" ;;
+  *) fail "a go.mod that replaces the package is read as if it did not" ;;
 esac
 meets_floor "$REPO_ROOT/marketplace/plugins/himmel-bus/package-lock.json" zod 4.6.6
 case $? in
