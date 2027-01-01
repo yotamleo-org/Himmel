@@ -288,7 +288,7 @@ const list = (text.match(/^Checks before a tool call:([\s\S]*?)\n\n/m) || ["", "
 const named = new Set(list.split(/[\s,]+/).map((w) => w.replace(/\x60/g, "").replace(/\.$/, "").replace(/\.sh$/, "")).filter((w) => w && w !== "and"));
 for (const s of wired) if (!named.has(s)) console.log("UNNAMED " + s);
 for (const s of named) if (!wired.has(s)) console.log("UNWIRED " + s);
-for (const s of new Set(text.match(/\bblock-[\w-]*\w|(?<=\u26d4 )[\w-]+/g))) if (!wired.has(s)) console.log("NEVER-SEEN " + s);
+for (const s of new Set(text.match(/\bblock-[\w-]*\w|(?<=\u26d4\s*\x60?)\w[\w-]*/g))) if (!wired.has(s)) console.log("NEVER-SEEN " + s);
 ' || echo "UNNAMED the comparison did not run")"
 page_field() { printf '%s\n' "$page" | sed -n "s/^$1 //p" | tr '\n' '|'; }
 assert_empty "docs/setup/codex.md names every check before a tool call" "$(page_field UNNAMED)"
