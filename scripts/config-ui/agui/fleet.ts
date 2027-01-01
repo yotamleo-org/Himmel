@@ -387,10 +387,10 @@ const NATIVE_QUERY = `SELECT json_extract(p.payload_json, '$.nativeThreadRef.nat
   FROM orchestration_v2_projection_provider_threads p
   LEFT JOIN orchestration_v2_projection_provider_threads up ON up.provider_thread_id = json_extract(p.payload_json, '$.forkedFrom.providerThreadId')
   WHERE p.driver = 'codex' AND p.thread_id IS NOT NULL`;
-const SESSION_QUERY = `SELECT json_extract(payload_json, '$.nativeThreadRef.nativeId') AS sid,
-    CASE WHEN COUNT(DISTINCT thread_id) = 1 THEN MIN(thread_id) END AS thread
-  FROM orchestration_v2_projection_provider_threads
-  WHERE driver = 'claudeAgent' AND thread_id IS NOT NULL AND sid <> '' GROUP BY sid`;
+const SESSION_QUERY = `SELECT sid, CASE WHEN COUNT(DISTINCT thread_id) = 1 THEN MIN(thread_id) END AS thread
+  FROM (SELECT json_extract(payload_json, '$.nativeThreadRef.nativeId') AS sid, thread_id
+    FROM orchestration_v2_projection_provider_threads
+    WHERE driver = 'claudeAgent' AND thread_id IS NOT NULL AND sid <> '' LIMIT -1) GROUP BY sid`;
 function linksOf(db: Database): ProviderLinks {
   const all = <T>(sql: string): T[] => { try { return db.query(sql).all() as T[]; } catch { return []; } };
   return { bound: all(BOUND_QUERY), natives: all(NATIVE_QUERY), sessions: all(SESSION_QUERY) };

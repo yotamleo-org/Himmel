@@ -339,6 +339,7 @@ linux("pruning a 14 day history stays inside a small fixed memory budget", () =>
     ${load}
     const before = hwm();
     prune({ HOME: ${JSON.stringify(h.dir)} }, ${NOW});
+    prune({ HOME: ${JSON.stringify(h.dir)} }, ${NOW});
     console.log(JSON.stringify({ before, after: hwm() }));`);
   console.log(`prune of 20165 rows (${text.length} bytes): VmHWM ${empty} kB in an empty Bun, ${kb.before} kB before, ${kb.after} kB after`);
   expect(readFileSync(h.samples, "utf8").split("\n").length - 1).toBe(20_160);
