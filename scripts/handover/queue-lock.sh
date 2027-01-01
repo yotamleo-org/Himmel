@@ -1020,8 +1020,8 @@ _ql_gen_unreadable() {
 }
 
 _ql_with_queue_mutation() (
-    local wait="$1"
-    shift
+    local wait="$1" mutation="$2"
+    shift 2
     # shellcheck source=../lib/flock.sh
     # shellcheck disable=SC1091
     . "$_QL_SCRIPT_DIR/../lib/flock.sh" || return 1
@@ -1031,16 +1031,24 @@ _ql_with_queue_mutation() (
     else
         himmel_flock -w 2 -E 4 9 || return "$?"
     fi
-    "$@"
+    case "$mutation" in
+        _ql_write_owner) _ql_write_owner "$@" ;;
+        _ql_takeover_remove_if_unchanged) _ql_takeover_remove_if_unchanged "$@" ;;
+        _ql_claim_take) _ql_claim_take "$@" ;;
+        _ql_claim_drop) _ql_claim_drop "$@" ;;
+        *) return 1 ;;
+    esac
 ) 9<"${3%/*}"
 
 _ql_takeover_remove_if_unchanged() {
     local lockdir="$1" raw="$2" gen="$3" claim_token="$4"
-    if [ "$(cat "$lockdir/owner.json" 2>/dev/null)" != "$raw" ] \
-        || [ "$(_ql_read_gen "$lockdir")" != "$gen" ] \
-        || [ "$(cat "$lockdir.claim/owner" 2>/dev/null)" != "$claim_token" ]; then
+    local current_raw current_claim
+    current_raw=$(cat "$lockdir/owner.json" 2>/dev/null) || return 2  # swallow-ok: a missing owner record refuses deletion
+    if [ "$current_raw" != "$raw" ] || [ "$(_ql_read_gen "$lockdir")" != "$gen" ]; then
         return 2
     fi
+    current_claim=$(cat "$lockdir.claim/owner" 2>/dev/null) || return 2  # swallow-ok: a missing claim refuses deletion
+    [ "$current_claim" = "$claim_token" ] || return 2
     rm -rf "$lockdir" 2>/dev/null
 }
 
