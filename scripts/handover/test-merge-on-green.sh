@@ -2709,7 +2709,7 @@ if [ "${HIMMEL_1495_SELF:-0}" != "1" ] && [ "${HIMMEL_6079_SELF:-0}" != "1" ]; t
     cp "$_cd_dir/sentinel.md" "$_cd_dir/sentinel.orig"
     _cd_out="$(HIMMEL_CONSOLE_DOC="$_cd_dir/sentinel.md" HIMMEL_CONSOLE_NAME="live-chief" HIMMEL_6079_SELF=1 bash "$SCRIPT_DIR/test-merge-on-green.sh" 2>&1)"; _cd_rc=$?
     if [ "$_cd_rc" -eq 0 ] && cmp -s "$_cd_dir/sentinel.md" "$_cd_dir/sentinel.orig" \
-        && printf '%s\n' "$_cd_out" | grep -qF 'chief-doc-partial=unset'; then
+        && grep -qF 'chief-doc-partial=unset' <<< "$_cd_out"; then
         pass; echo "  chief-doc hermetic (sentinel byte-identical after a bare merge)"
     else
         fail "bare merge touched the caller's HIMMEL_CONSOLE_DOC (rc=$_cd_rc): $(cat "$_cd_dir/sentinel.md")"
