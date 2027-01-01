@@ -813,7 +813,7 @@ check "and says so" "$(grep -c 'the hook runner is empty or missing' "$tmp/err")
 echo '//' > "$runner"
 check "a runner file with content runs" "$(verdict_rc allow "$uses")" "90"
 
-whole="$tmp/whole"
+whole="$tmp/whole \$draft"
 mkdir -p "$whole/scripts" "$whole/.claude" "$tmp/no-node"
 cp -R "$HERE/../hooks" "$HERE/../lib" "$HERE/../himmel" "$HERE/../guardrails" "$HERE/../harnesses" "$whole/scripts/"
 cp "$HERE/../../.claude/settings.json" "$whole/.claude/"

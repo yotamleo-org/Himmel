@@ -84,7 +84,8 @@ log_today() {
     mkdir -p "${HOME:-}/.himmel/log" && printf 'time=%s entry=%s event=%s status=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$name" "$event" "$1" >> "${HOME:-}/.himmel/log/today.log"
 }
 
-restore="git -C \"${CLAUDE_PROJECT_DIR:-.}\" checkout HEAD -- scripts/hooks/run-hook-with-bash.js scripts/lib/run-node.sh"
+printf -v restore %q "${CLAUDE_PROJECT_DIR:-.}"
+restore="git -C $restore checkout HEAD -- scripts/hooks/run-hook-with-bash.js scripts/lib/run-node.sh"
 repair="Run it again. If it is refused again, the lines above say what failed; repair it in your own terminal. For the hook runner: $restore; if Node is missing, install it"
 
 # https://docs.anthropic.com/en/docs/claude-code/hooks: a call is blocked only on exit 2
