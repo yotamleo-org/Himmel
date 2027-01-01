@@ -62,7 +62,7 @@ change docs notes.md 'text'
 green; say $? "a change without such a file"
 
 change tree tools/new.js 'export const b = (x) => x === x;'
-check --all; [ "$?" = 1 ] && [ "$(wc -l < "$t/out")" -eq 1 ] && grep -q '^tools/new.js:1:.*no-self-compare' "$t/out"; say $? "the whole tree shows the rules that hold everywhere, and only these"
+check --all; [ "$?" = 1 ] && [ "$(wc -l < "$t/out")" -eq 2 ] && grep -q '^tools/new.js:1:.*no-self-compare' "$t/out" && grep -q "^tools/old.mjs:1:.*'old'" "$t/out"; say $? "the whole tree shows the rules that hold everywhere, and only these"
 
 mkdir "$t/bin" || exit 2
 printf '#!/bin/sh\ncat "%s"\n' "$t/answer" > "$t/bin/bun" && chmod +x "$t/bin/bun" || exit 2
