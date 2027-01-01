@@ -152,14 +152,15 @@ if [ -n "${PICK_WIDE:-}" ]; then
     linked=$(PICKED=$picked awk -F'\t' '
         BEGIN { many = split(ENVIRON["PICKED"], line, "\n"); for (i = 1; i <= many; i++) { split(line[i], f, "\t"); there[f[1]] } }
         $1 == "" || $1 in there { next }
-        $3 != "" { print "left to the full run, " $3 " s: " $1 " (" $2 ")" > "/dev/stderr"; next }
+        $3 != "" { print "runs only in the full run, " $3 " s: " $1 " (" $2 ")" > "/dev/stderr"; next }
         { print $1 "\t" $2 }
     ' <<< "$linked") || exit 2
     picked=$picked${picked:+${linked:+$'\n'}}$linked
     scans=$(git show "${PICK_TREE:-}:scripts/ci/final-check-scans.txt" | PICKED=$picked awk -F'\t' -v most="$PICK_WIDE" '
         BEGIN { many = split(ENVIRON["PICKED"], line, "\n"); for (i = 1; i <= many; i++) { split(line[i], f, "\t"); there[f[1]] } }
+        $2 == "long" && $3 !~ /^([0-9]+|-)$/ { print "pick-tests: no seconds for the scan " $1 > "/dev/stderr"; bad = 1 }
         $2 == "long" && $3 ~ /^[0-9]+$/ { rows++; if ($3 + 0 <= most + 0 && !($1 in there)) print $1 "\tscan of the whole tree, " $3 " s" }
-        END { if (!rows) exit 1 }
+        END { if (!rows || bad) exit 1 }
     ') || { echo "pick-tests: cannot read the scans of final-check-scans.txt" >&2; exit 2; }
     picked=$picked${picked:+${scans:+$'\n'}}$scans
 fi

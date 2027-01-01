@@ -287,6 +287,17 @@ if grep -q '^scripts/handover/test-pr-merge\.sh	' <<< "$got"; then pass "and the
 if [ -z "$(cut -f1 <<< "$got" | sort | uniq -d)" ]; then pass "and none twice"; else fail "picked twice: $(cut -f1 <<< "$got" | sort | uniq -d)"; fi
 got=$(in_copy env PICK_WIDE=0 PICK_BASE="$moved_list" PICK_TREE="$moved_list" bash "$pick" scripts/cr/critics.json 2> /dev/null)
 if [ -n "$got" ] && ! grep -qF ", which reads the moved " <<< "$got"; then pass "a changed file that stays in its place does not"; else fail "a file that stays in its place counts as moved: $got"; fi
+long_test=scripts/cr/test-pr-check-offbox-b.sh times=scripts/ci/suite-durations.tsv scans_list=scripts/ci/final-check-scans.txt
+in_copy git read-tree "$moved_list" && blob=$(in_copy git show "$before:$times" | awk -F'\t' -v OFS='\t' -v slow="$long_test" '$1 == slow { $2 = 490 } { print }' | in_copy git hash-object -w --stdin) &&
+    in_copy git update-index --add --cacheinfo "100644,$blob,$times" && slower=$(in_copy git write-tree) || exit 2
+got=$(in_copy env PICK_WIDE=0 PICK_TREE="$slower" bash "$pick" scripts/ci/run-shell-tests.sh 2> /dev/null | cut -f1)
+if grep -qxF "$long_test" <<< "$got"; then pass "a test of 490 seconds that names the changed file starts"; else fail "a test of 490 seconds that names the changed file does not start"; fi
+in_copy env PICK_WIDE=0 PICK_BASE="$before" PICK_TREE="$slower" bash "$pick" "$reviewers" scripts/cr/critics.json > "$fx/got" 2> "$fx/err"
+left=$(sed -n "s/^runs only in the full run, [0-9]* s: \([^ ]*\) .*$by_move)\$/\1/p" "$fx/err")
+if [ -n "$left" ] && ! cut -f1 "$fx/got" | grep -xF -f <(printf '%s\n' "$left") > /dev/null; then pass "a long test that only names a reader of a moved file is logged as left to the full run"; else fail "a long test around a moved file is not left out with a line: $left"; fi
+blob=$(in_copy git show "$before:$scans_list" | awk -F'\t' -v OFS='\t' '!done && $2 == "long" && $3 ~ /^[0-9]+$/ { $3 = $3 "s"; done = 1 } { print }' | in_copy git hash-object -w --stdin) &&
+    in_copy git update-index --add --cacheinfo "100644,$blob,$scans_list" && unreadable=$(in_copy git write-tree) || exit 2
+if in_copy env PICK_WIDE=45 PICK_TREE="$unreadable" bash "$pick" LICENSE > /dev/null 2>&1; then fail "a scan with unreadable seconds is dropped without a word"; else pass "a scan with unreadable seconds stops the pick"; fi
 while read -r path wants; do
     got=$(cd "$repo" && PICK_WIDE=0 bash "$pick" "$path" 2> "$fx/err" | cut -f1)
     for want in $wants; do

@@ -54,7 +54,8 @@ or its `test/` or `tests/` folder. This local rule also applies to files at the 
   copied folder, around a program that loads it, or around one that reads a moved file (`linked-tests.py`);
 - the `long` scans of `final-check-scans.txt` that take no longer than those seconds; the `run` rows run in the `lint` job.
 
-A linked test over 5 minutes is left to the full run on main, and the log of the pick names it. The check before an
+A linked test over 5 minutes starts only when it reads, copies or names the changed file itself; otherwise the log of
+the pick says that it runs only in the full run. The check before an
 upload starts neither group.
 
 `ci.yml` is the full run on main. `main-full.yml` starts it at every tenth merged commit, and once a night

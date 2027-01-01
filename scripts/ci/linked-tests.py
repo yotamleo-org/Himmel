@@ -2,8 +2,9 @@
 """Prints the shell tests that read or copy a changed file without naming it by its path from the root.
 
 Usage: linked-tests.py <base or ""> <tree or ""> < changed paths   (in the repository; without <tree>: the index)
-One line per test: the test, the reason, and its seconds when it is longer than LONGEST: that one is
-left to the full run. A test counts when it, a library it loads or a test it starts
+One line per test: the test, the reason, and its seconds when it is left to the full run. That is a test
+longer than LONGEST that does not name the changed file. A test counts when it, a library it loads or a
+test it starts
 
 - names the file by a path relative to its own folder, or copies it,
 - copies the folder of the file; a folder that MANY tests copy counts only for a file that a program
@@ -135,18 +136,24 @@ if base:
             if not TEST.search(program) and exact.search(text[program]):
                 readers[program] = path
 
-why = {}
+why, by_name = {}, set()
 for test in tests:
     for path in sorted(changed | set(readers)):
-        if any(path in reads[p] for p in parts[test]):
-            why[test] = "reads or copies " + path
-            break
         over = {f for f in copied[test] if path.startswith(f + "/")}
-        if over and (min(popular[f] for f in over) <= MANY or path in closure(programs(test), loads)):
-            why[test] = "copies the folder of " + path
-            break
-        if path in readers and path in programs(test):
-            why[test] = "names " + path + ", which reads the moved " + readers[path]
+        if any(path in reads[p] for p in parts[test]):
+            reason, close = "reads or copies " + path, path in changed
+        elif over and (min(popular[f] for f in over) <= MANY or path in closure(programs(test), loads)):
+            reason = "copies the folder of " + path
+            word = re.compile(r"(?<![\w.-])" + re.escape(posixpath.basename(path)) + r"(?![\w.-])")
+            close = path in changed and any(word.search(text[p]) for p in parts[test])
+        elif path in readers and path in programs(test):
+            reason, close = "names " + path + ", which reads the moved " + readers[path], False
+        else:
+            continue
+        if close or test not in why:
+            why[test] = reason
+        if close:
+            by_name.add(test)
             break
 
 seconds = {}
@@ -155,4 +162,4 @@ for line in git("cat-file", "blob", blobs["scripts/ci/suite-durations.tsv"]).dec
     if value.isdigit():
         seconds[test] = int(value)
 for test in sorted(why):
-    print(test, why[test], seconds[test] if seconds.get(test, 0) > LONGEST else "", sep="\t")
+    print(test, why[test], seconds[test] if seconds.get(test, 0) > LONGEST and test not in by_name else "", sep="\t")
