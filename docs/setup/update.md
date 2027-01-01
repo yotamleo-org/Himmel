@@ -2,9 +2,9 @@
 
 Two steps: update the himmel download, then refresh the copies in each project.
 
-This page is for a download made with `git clone`, in `~/himmel`. For every other kind of
-install, and for each part of an update in detail, see
-[the update reference](updating.md).
+This page is for a download made with `git clone`, in `~/himmel`, that follows himmel's
+releases, as every new `himmelctl install` does. For every other kind of install, and for each
+part of an update in detail, see [the update reference](updating.md).
 
 ## 1. Update the download
 
@@ -64,8 +64,8 @@ names the backup.
 
 ## If the update stops
 
-Parts that were already updated stay updated, and the table marks the ones it did not reach
-with `not-attempted`. Fix the cause, then run the update again.
+Parts that were already updated stay updated. When the update ends with its table, the parts it
+did not reach are marked `not-attempted`. Fix the cause, then run the update again.
 
 | What you see | What to do |
 |---|---|
