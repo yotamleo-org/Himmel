@@ -146,5 +146,5 @@ test('ledgerRow: PASS -> exit 0/complete; FAILED -> exit 1/error; ticket key gra
 
 test('ledgerPath: env override wins over the HOME default', () => {
   assert.equal(ledgerPath({ HIMMEL_FLOW_RUNS_LEDGER: '/x/l.jsonl' }), '/x/l.jsonl');
-  assert.match(ledgerPath({ HOME: '/home/u' }).replace(/\\/g, '/'), /\/home\/u\/.himmel\/flow-runs.jsonl$/);
+  assert.match(ledgerPath({ HOME: '/home/u' }), /\/home\/u\/.himmel\/flow-runs.jsonl$/);
 });

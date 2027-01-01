@@ -107,7 +107,7 @@ scan_callers() {
   local root="$1"; shift
   local f rel a allowed list rc
   list="$(find "$root/scripts" -path '*/node_modules' -prune -o -type f \
-    \( -name '*.sh' -o -name '*.js' -o -name '*.mjs' -o -name '*.ts' -o -name '*.ps1' \) -print)" \
+    \( -name '*.sh' -o -name '*.js' -o -name '*.mjs' -o -name '*.ts' \) -print)" \
     || { printf 'scripts (find failed under %s)\n' "$root"; return 0; }
   while IFS= read -r f; do
     [ -n "$f" ] || continue
@@ -144,7 +144,6 @@ printf '#!/usr/bin/env bash\ntd="$(mktemp -d /tmp/x.XXXXXX)"\nother=/somewhere/r
 printf '#!/usr/bin/env bash\nHOME=/opt/mktemp-user %s=1 bash uninstall.sh --yes\n' "$V" > "$fx/scripts/test-mktemp-in-path.sh"
 printf "runSpawn(cmd, { env: { '%s': 1 } });\n" "$V" > "$fx/scripts/quoted-key.js"
 printf 'runSpawn(cmd, { env: { %s: 1 } });\n' "$V" > "$fx/scripts/numeric-value.mjs"
-printf '$env:%s = 1\n& uninstall.ps1 -Yes\n' "$V" > "$fx/scripts/ps-env.ps1"
 printf '#!/usr/bin/env bash\n%s=10 bash uninstall.sh --yes\n' "$V" > "$fx/scripts/test-value-10.sh"
 printf '#!/usr/bin/env bash\n%s=1x bash uninstall.sh --yes\n' "$V" > "$fx/scripts/test-value-1x.sh"
 printf '#!/usr/bin/env bash\n%s=1.5 bash uninstall.sh --yes\n' "$V" > "$fx/scripts/test-value-1dot5.sh"
@@ -196,8 +195,6 @@ pin q-js-comment.js 'spawn(c,{env:{@V@:"1"/*x*/}})'
 pin q-js-linecomment.js "spawn(c,{env:{@V@: \"1\"//x" '}})'
 pin q-js-plus.js 'spawn(c,{env:{@V@:"1"+""}})'
 pin q-js-crlf.js "spawn(c,{env:{@V@: \"1\"$CR" "}})$CR"
-pin q-ps-crlf.ps1 "\$env:@V@ = \"1\"$CR" "& uninstall.ps1 -Yes$CR"
-pin q-ps-hash.ps1 '$env:@V@ = "1"#c' '& uninstall.ps1 -Yes'
 pin h-under-home.sh 'td=$(mktemp -d "$HOME/x.XXXXXX")' 'HOME="$(dirname "$td")" @V@=1 bash uninstall.sh --yes'
 pin h-under-tilde-dq.sh 'td=$(mktemp -d ~/x.XXXXXX)' 'HOME="$(dirname "$td")" @V@=1 bash uninstall.sh --yes'
 pin h-dirname-other.sh 'other=/somewhere/real' 'HOME=$(dirname "$other") @V@=1 bash uninstall.sh --yes'
@@ -246,8 +243,6 @@ pin w-append.sh '@V@=' '@V@+=1 bash uninstall.sh --yes'
 pin w-subscript.sh 'export @V@' '@V@[0]=1 bash uninstall.sh --yes'
 pin w-js-unary.js 'spawn(c,{env:{@V@:+"1"}})'
 pin w-js-logical.js 'process.env.@V@ ??= "1"; spawn(c)'
-pin w-ps-setenv.ps1 "[Environment]::SetEnvironmentVariable('@V@', '1')" '& uninstall.ps1 -Yes'
-pin w-lowercase.ps1 "\$env:$(printf '%s' "$V" | tr '[:upper:]' '[:lower:]') = 1" '& uninstall.ps1 -Yes'
 pin h-unguarded.sh 'td=$(mktemp -d /nonexistent/x.XXXXXX)' 'HOME="$td@H@" @V@=1 bash uninstall.sh --yes'
 pin h-v-reassigned.sh 'td=$(mktemp -d) || exit 1' 'td=$HOME' 'HOME="$td" @V@=1 bash uninstall.sh --yes'
 pin h-second-home.sh 'td=$(mktemp -d) || exit 1' 'HOME="$td" true' 'HOME=~ @V@=1 bash uninstall.sh --yes'
@@ -309,8 +304,6 @@ check "quoted JS key with a numeric value is flagged" \
   "$(printf '%s' "$got" | grep -c 'scripts/quoted-key.js')" "1"
 check "unquoted JS key with a numeric value is flagged" \
   "$(printf '%s' "$got" | grep -c 'scripts/numeric-value.mjs')" "1"
-check "PowerShell \$env: assignment is flagged" \
-  "$(printf '%s' "$got" | grep -c 'scripts/ps-env.ps1')" "1"
 check "=10 is flagged (1 in an arithmetic context)" \
   "$(printf '%s' "$got" | grep -c 'scripts/test-value-10.sh')" "1"
 check "=1x is flagged (1 in an arithmetic context)" \

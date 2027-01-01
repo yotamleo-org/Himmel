@@ -248,7 +248,7 @@ validate_arm_inputs() {
     fi
     if [ -n "$QMD_JS" ]; then
         case "$QMD_JS" in
-            /*|[A-Za-z]:[/\\]*) : ;;
+            /*) : ;;
             *)
                 echo "ERR qmd-cadence: qmd script path resolved non-absolute ('$QMD_JS') — cannot be pinned into a scheduled runner." >&2
                 exit 2 ;;

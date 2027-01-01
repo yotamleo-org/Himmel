@@ -102,7 +102,7 @@ DELTA_SUFFIX = ".delta.patch"
 REL = "scripts/eval/review-panel"
 CBS_LIST, RESULTS = REL + "/cbs.txt", REL + "/results.jsonl"
 FIXTURES_REL, KEY_REL = REL + "/fixtures", REL + "/key/seeds.json"
-CRITICS_REL = "scripts/cr/critics.json"
+CRITICS_RELS = ("scripts/handover/critics.json", "scripts/cr/critics.json")
 ROSTER_TIER = "paid"
 PANEL_REL = "scripts/cr/critic-panel.sh"
 LEAK_MIN = 12
@@ -802,7 +802,7 @@ def tree_key(repo, rev):
 
 
 def tree_roster(repo, rev):
-    raw = tree_blob(repo, rev, CRITICS_REL)
+    raw = next((b for b in (tree_blob(repo, rev, p) for p in CRITICS_RELS) if b is not None), None)
     panel = json.loads(raw).get("panel", []) if raw else []
     return sorted(r["slug"] for r in panel if isinstance(r, dict) and r.get("tier") == ROSTER_TIER and r.get("slug"))
 
@@ -1396,7 +1396,7 @@ def stamp(repo, outputs, fixtures, key, panel=None, tiers=ROSTER_TIER, only="", 
         if loose:
             raise ValueError("the environment carries execution settings the run manifest cannot record: %s; "
                              "unset them for a gate sweep" % ", ".join(loose))
-    inputs = cbs_paths(repo, "HEAD") + [REL, CRITICS_REL, ":(exclude)" + RESULTS]
+    inputs = cbs_paths(repo, "HEAD") + [REL, *CRITICS_RELS, ":(exclude)" + RESULTS]
     dirty = _git(repo, "status", "--porcelain", "--", *inputs).strip()
     def same(path, rel):
         return os.path.realpath(path) == os.path.realpath(os.path.join(repo, rel))

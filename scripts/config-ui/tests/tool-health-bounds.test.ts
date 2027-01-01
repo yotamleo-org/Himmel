@@ -121,25 +121,21 @@ test("a reader process that dies is a 503, never an endless wait, and the defaul
   expect(WAIT_MS).toBeLessThan(60_000);
 });
 
-(process.platform === "win32" ? test.skip : test)("the hard limit also ends a subprocess the reader is blocked on", async () => {
-  const w = world({ HIMMEL_TOOL_HEALTH_WAIT_MS: "20000", HIMMEL_TOOL_HEALTH_LIMIT_MS: "2000" }), entry = join(w.root, "blocked.ts"), nap = `37.${process.pid}`;
-  writeFileSync(entry, `import { spawnSync } from "node:child_process";\nprocess.on("message", () => spawnSync("sleep", ["${nap}"]));\n`);
-  const runner = createToolHealthRunner(entry);
-  undo.push(() => runner.stop());
-  const napping = () => spawnSync("pgrep", ["-f", `^sleep ${nap}$`]).status === 0;
-  const reply = runner.read(w.env, w.repo, new URLSearchParams(), NOW);
-  let started = false;
-  for (let i = 0; i < 40 && !(started = napping()); i++) await Bun.sleep(100);
-  expect(started).toBe(true);
-  expect((await reply).status).toBe(504);
-  await Bun.sleep(200);
-  expect(napping()).toBe(false);
-}, 20_000);
+test("the hard limit also ends a subprocess the reader is blocked on", async () => {
+  const w = world({ HIMMEL_TOOL_HEALTH_WAIT_MS: "20000", HIMMEL_TOOL_HEALTH_LIMIT_MS: "2000" }), entry = join(w.root, "blocked.ts"), held = join(w.root, "held");
+  expect(spawnSync("mkfifo", [held]).status).toBe(0);
+  const script = `exec > '${held}'; echo started; exec sleep 37`;
+  writeFileSync(entry, `import { spawnSync } from "node:child_process";\nprocess.on("message", () => spawnSync("sh", ["-c", ${JSON.stringify(script)}]));\n`);
+  const runner = createToolHealthRunner(entry), reader = Bun.spawn(["cat", held], { stdout: "pipe" });
+  undo.push(() => { runner.stop(); reader.kill(); });
+  expect((await runner.read(w.env, w.repo, new URLSearchParams(), NOW)).status).toBe(504);
+  expect(await new Response(reader.stdout).text()).toBe("started\n");
+});
 
-(process.platform === "win32" ? test.skip : test)("a slow read that failed is not reused: the next request reads again", async () => {
+test("a slow read that failed is not reused: the next request reads again", async () => {
   const w = world(), bin = join(w.root, "bin"), reads = join(w.root, "reads.log");
   mkdirSync(bin);
-  writeFileSync(join(bin, "node"), `#!/bin/sh\necho read >> '${reads}'\nsleep 2.5\necho "archive gone" >&2\nexit 1\n`, { mode: 0o755 });
+  writeFileSync(join(bin, "node"), `#!/bin/sh\n[ -s '${reads}' ] || sleep 2.5\necho read >> '${reads}'\necho "archive gone" >&2\nexit 1\n`, { mode: 0o755 });
   writeFileSync(w.ledger, leg("a", 1) + "\n"); writeFileSync(`${w.ledger}.manifest.json`, "{}");
   w.env.PATH = `${bin}:${w.env.PATH}`;
   const runner = createToolHealthRunner();
@@ -150,7 +146,7 @@ test("a reader process that dies is a 503, never an endless wait, and the defaul
   }
   expect(readFileSync(reads, "utf8")).toBe("read\nread\n");
   expect(runner.stats().cached).toBe(0);
-}, 20_000);
+});
 
 test("the T3 read takes only the asked window from the store and folds equal rows into one", () => {
   const w = world(), dir = join(w.home, ".t3", "userdata");

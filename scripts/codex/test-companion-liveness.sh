@@ -39,7 +39,7 @@ make_state() {
       "kind": "task",
       "kindLabel": "rescue",
       "title": "Fixture Codex Task",
-      "workspaceRoot": "C:/tmp/ws",
+      "workspaceRoot": "/srv/ws",
       "jobClass": "task",
       "status": "$status",
       "createdAt": "$ts",

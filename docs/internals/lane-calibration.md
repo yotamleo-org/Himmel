@@ -979,7 +979,7 @@ is missing, stale or the probe fails, and never a refusal on that account).
 Implementation chunks go to native Claude subagents: `codex-exec` is dormant
 in `scripts/lanes/lanes.json`. A dispatch that opts in with
 `CODEX_EXEC_LANE_OK` (`scripts/codex/dispatch-codex-exec.sh`, default model
-the `codex` critic in `scripts/cr/critics.json`, at
+the `codex` critic in `scripts/handover/critics.json`, at
 **`--reasoning-effort medium`**, `low` for a mechanical chunk) draws the codex
 usage budget instead of the Claude one; the limits below apply to it.
 
