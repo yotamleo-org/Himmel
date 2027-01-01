@@ -345,6 +345,29 @@ rc=0; out=$(run "$DOC" 2>&1) || rc=$?
 check "count fails: rc 1" "$rc" "1"
 contains "count fails: says the census failed" "$out" "census failed (rc=2)"
 check "count fails: kill never called" "$(cat "$CALLS")" ""
+mkcmdline 201 claude -n "$SESSION_NAME" work
+mkcmdline 202 claude -n SOME-OTHER-SESSION work
+pgrep_x_stub 201 202
+reset_calls
+rc=0; out=$(CLAUDE_SESSIONS_READ_FAULT_AFTER=2 CLAUDE_SESSIONS_READ_FAULT_PID=202 run "$DOC" 2>&1) || rc=$?
+check "count fails partway, after a match: rc 1" "$rc" "1"
+contains "count fails partway, after a match: says the census failed" "$out" "census failed (rc=3)"
+check "count fails partway, after a match: kill never called" "$(cat "$CALLS")" ""
+
+pgrep_x_stub 201
+cat > "$W/bin/census-breaks-subtree.sh" <<STUB
+#!/usr/bin/env bash
+printf '#!/usr/bin/env bash\nexit 2\n' > "$W/bin/pgrep"
+echo "CLOSABLE: no non-harness process under claude pid \$1"
+STUB
+chmod +x "$W/bin/census-breaks-subtree.sh"
+reset_calls
+rc=0; out=$(SUBTREE_STUB="$W/bin/census-breaks-subtree.sh" run "$DOC" 2>&1) || rc=$?
+check "the second count fails: rc 1" "$rc" "1"
+contains "the second count fails: says why" "$out" "no longer the session that was matched"
+not_contains "the second count fails: nothing signalled" "$(cat "$CALLS")" "kill"
+rm -rf "$W/proc/202"
+mkcmdline 201 claude -n SOME-OTHER-SESSION work
 pgrep_x_stub 201
 
 mkdoc "- 10:30 HALTED - fleet pause" "- 10:00 WRAPPED - done"
@@ -875,7 +898,29 @@ check "record written: projects_dir" "$(rec_field projects_dir)" "$W/no-such-pro
 check "record written: closed_at is now" "$(( $(date +%s) - $(rec_field closed_at) < 30 ))" "1"
 check "record written: sweeps_seen 0" "$(rec_field sweeps_seen)" "0"
 check "record written: nothing left in pending/.tmp" "$(find "$SWEEP_STATE/pending/.tmp" -type f | wc -l | tr -d ' ')" "0"
+cat > "$W/bin/recycle-subtree.sh" <<STUB
+#!/usr/bin/env bash
+printf '%s (claude) S 1 1 1 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 98766 0 0\n' "\$1" > "$W/proc/\$1/stat"
+echo "CLOSABLE: no non-harness process under claude pid \$1"
+STUB
+chmod +x "$W/bin/recycle-subtree.sh"
+mkcmdline 210 claude -n "$SESSION_NAME" work
+printf '210 (claude) S 1 1 1 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 98765 0 0\n' > "$W/proc/210/stat"
+reset_calls
+rc=0; out=$(SUBTREE_STUB="$W/bin/recycle-subtree.sh" run "$DOC" 2>&1) || rc=$?
+check "recycled pid: rc 1" "$rc" "1"
+contains "recycled pid: says the start time changed" "$out" "start time changed"
+not_contains "recycled pid: nothing signalled" "$(cat "$CALLS")" "kill"
+check "recycled pid: no close record queued" "$(rec_json)" ""
+
 rm -f "$W/sessions/210.json" "$W/proc/210/stat"
+mkcmdline 210 claude --model "$SESSION_NAME" work
+reset_calls
+rc=0; out=$(run "$DOC" 2>&1) || rc=$?
+check "unnamed session: a model equal to the worker's name is no match, rc 0" "$rc" "0"
+contains "unnamed session: says CLOSED-ALREADY" "$out" "CLOSED-ALREADY"
+not_contains "unnamed session: nothing signalled" "$(cat "$CALLS")" "kill"
+
 mkcmdline 210 claude -n "$SESSION_NAME" work
 reset_calls
 : > "$W/not-a-dir"
@@ -1581,6 +1626,13 @@ not_contains "console: no worker digest line" "$out" "digest="
 check "console: no /tmp reap" "$(cat "$CALLS.reap")" ""
 check "console: no close record queued" "$(rec_json)" ""
 check "console: no close sweep started" "$(cat "$CALLS.sweep")" ""
+
+printf '230 (claude) S 1 1 1 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 98765 0 0\n' > "$W/proc/230/stat"
+reset_calls
+rc=0; out=$(SUBTREE_STUB="$W/bin/recycle-subtree.sh" run --chief "$CDOC" 2>&1) || rc=$?
+check "console: a recycled pid -> rc 1" "$rc" "1"
+not_contains "console: a recycled pid is never signalled" "$(cat "$CALLS")" "kill"
+rm -f "$W/proc/230/stat"
 
 mkcdoc "- 10:00 LIVE - still going"
 reset_calls

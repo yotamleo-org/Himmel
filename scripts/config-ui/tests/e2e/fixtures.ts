@@ -74,7 +74,8 @@ export const GH_ISSUES = [
   { number: 22, title: "Closed gh issue", state: "CLOSED", stateReason: "COMPLETED", labels: [], milestone: { number: 1, title: "m1" }, updatedAt: "2026-10-02T00:00:00Z" },
 ];
 export type Harness = {
-  url: string; home: string; argv: () => string[]; argvFile: string; stateFiles: () => string[]; stop: () => Promise<void>;
+  /** What himmelctl ui printed; url is the same address without its page. */
+  launch: string; url: string; home: string; argv: () => string[]; argvFile: string; stateFiles: () => string[]; stop: () => Promise<void>;
   ledgerLines: () => number; writeLedger: (rows: object[]) => void; setBullet: (bullet: string) => void; legDoc: string;
   writeFeed: (v: Variant) => void;
 };
@@ -171,7 +172,7 @@ export async function boot(v: Variant = {}, o: BootOpts = {}): Promise<Harness> 
     child.stderr!.on("data", (d) => (err += d));
     child.stdout!.on("data", (d) => {
       buf += d;
-      const m = /(http:\/\/127\.0\.0\.1:\d+)\/(?:agui\/)?(#t=[0-9a-f]{64})/.exec(buf);
+      const m = /(http:\/\/127\.0\.0\.1:\d+)\/(?:agui\/)?(#t=[0-9a-f]{64}\S*)\s/.exec(buf);
       if (m) ok(`${m[1]}/${m[2]}`);
     });
     child.on("error", fail);
@@ -183,7 +184,7 @@ export async function boot(v: Variant = {}, o: BootOpts = {}): Promise<Harness> 
     throw e;
   }).finally(() => clearTimeout(timer));
   return {
-    url: url.replace(/&page=\w+/, ""), home,
+    launch: url, url: url.replace(/&.*$/, ""), home,
     argv: () => readFileSync(argv, "utf8").split("\n").filter(Boolean),
     argvFile: argv,
     stateFiles: () => (existsSync(state) ? readdirSync(state) : []),

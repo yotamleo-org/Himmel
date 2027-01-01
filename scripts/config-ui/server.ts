@@ -45,7 +45,9 @@ import { scanAgentSetup } from "./agent-setup-scan";
 import { findDoc, readBoardFile, readSectionsFile, scrub, validName } from "./agui/board";
 import { sectionsPathOf } from "../handover/chief-kit/board-section.mjs";
 import { readOrCreateToken, readPrivateFile } from "./token-file";
-import { mergedSettings, settingsEnv } from "./tracker-sources";
+import { jiraCopy, mergedSettings, settingsEnv } from "./tracker-sources";
+import { trackerKind } from "./status-tracker";
+import { jiraBin, readHistory } from "./ticket-history";
 import { readVm, writeVm } from "./vm-config";
 import { readGate, writeGate } from "./review-gate";
 import { readRoles, saveRoles } from "./api-roles-settings";
@@ -854,6 +856,12 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         const more = await status.ticket(url.searchParams.get("t") ?? "");
         if (more && !existsSync(join(opts.aguiDist ?? AGUI_DIST, "embed.js"))) delete more.agents;
         return more ? json(redactOut(more)) : json({ error: "no such ticket" }, 404);
+      }
+      if (part === "history") {
+        const senv = statusEnv();
+        if (trackerKind(senv, trackerRoot, !!jiraCopy(senv, trackerRoot)) !== "jira") return json({ error: "this project's tracker is not Jira" }, 403);
+        const got = await readHistory(url.searchParams.get("t") ?? "", { env: senv, cwd: root, bin: jiraBin(env, [root, env.HIMMEL_REPO || stationRoot(root)]) });
+        return json(redactOut(got.body), got.status);
       }
       if (part === "closed") { const body = maskLiterals(JSON.stringify(await status.closed(version))); return cached(req, weakEtag(url, body), () => body); }
       if (part !== null) return json({ error: "no such part" }, 400);

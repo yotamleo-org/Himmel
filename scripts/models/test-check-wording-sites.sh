@@ -57,7 +57,7 @@ fresh() {
   rm -rf "${tmp:?}/root"
   mkdir -p "$tmp/root/scripts/lanes/lib" "$tmp/root/scripts/handover" "$tmp/root/scripts/models" || exit 1
   local f
-  for f in scripts/lanes/lanes.json scripts/handover/critics.json scripts/lanes/routing-table.json scripts/lanes/lib/model-prices.tsv scripts/models/wording-sites.json; do
+  for f in scripts/lanes/lanes.json scripts/handover/critics.json scripts/models/supported-models.json scripts/lanes/lib/model-prices.tsv scripts/models/wording-sites.json; do
     cp "$ROOT/$f" "$tmp/root/$f" || exit 1
   done
 }
@@ -114,12 +114,12 @@ new_in "a new id in lanes.json" scripts/lanes/lanes.json claude-opus-9-9 opus \
   'edit ".lanes[0].models += [{id: \"claude-opus-9-9\"}]"'
 new_in "a new id in critics.json" scripts/handover/critics.json gpt-9.9-sol gpt \
   'edit ".panel += [{slug: \"x\", model: \"gpt-9.9-sol\"}]"'
-new_in "a new id in routing-table.json" scripts/lanes/routing-table.json claude-fable-9 fable \
-  'edit ".alias.fable = \"claude-fable-9\""'
-new_in "a version-first Claude id" scripts/lanes/routing-table.json claude-3-haiku-20240307 haiku \
-  'edit ".alias.haiku = \"claude-3-haiku-20240307\""'
-new_in "a latest Claude alias" scripts/lanes/routing-table.json claude-3-5-haiku-latest haiku \
-  'edit ".alias.haiku = \"claude-3-5-haiku-latest\""'
+new_in "a new id in supported-models.json" scripts/models/supported-models.json claude-fable-9 fable \
+  'edit ".family_defaults.fable = \"claude-fable-9\""'
+new_in "a version-first Claude id" scripts/models/supported-models.json claude-3-haiku-20240307 haiku \
+  'edit ".family_defaults.haiku = \"claude-3-haiku-20240307\""'
+new_in "a latest Claude alias" scripts/models/supported-models.json claude-3-5-haiku-latest haiku \
+  'edit ".family_defaults.haiku = \"claude-3-5-haiku-latest\""'
 # shellcheck disable=SC2016
 new_in "a new id in model-prices.tsv" scripts/lanes/lib/model-prices.tsv gemini-9-neon gemini \
   'printf "gemini-9-neon\t1\t2\t3\t4\t5\n" >> "$target"'
@@ -134,17 +134,17 @@ out=$(drift); rc=$?
 rc_is "a critic slug and provider are not model ids" "$rc" 0
 
 fresh
-target="$tmp/root/scripts/lanes/routing-table.json"
-edit '.agent_types["gemini-reviewer"] = "research"' || bad "routing label: fixture not written"
+target="$tmp/root/scripts/models/supported-models.json"
+edit '.family_patterns = [["gemini", "gemini-reviewer"]]' || bad "pattern label: fixture not written"
 out=$(drift); rc=$?
-rc_is "a routing label is not a model id" "$rc" 0
+rc_is "a name pattern is not a model id" "$rc" 0
 
 fresh
-target="$tmp/root/scripts/lanes/routing-table.json"
-edit '.alias.opus = "claude-opus-9-9"' || bad "two lists: alias fixture not written"
+target="$tmp/root/scripts/models/supported-models.json"
+edit '.family_defaults.opus = "claude-opus-9-9"' || bad "two lists: default fixture not written"
 printf 'claude-opus-9-9\t1\t2\t3\t4\t5\n' >> "$tmp/root/scripts/lanes/lib/model-prices.tsv"
 out=$(drift)
-has "one id in two lists" "$out" "scripts/lanes/routing-table.json"
+has "one id in two lists" "$out" "scripts/models/supported-models.json"
 has "one id in two lists" "$out" "scripts/lanes/lib/model-prices.tsv"
 if [ "$(findings "$out")" -eq 1 ]; then ok; else bad "one id in two lists is one change: $(findings "$out") findings"; fi
 
