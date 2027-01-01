@@ -2623,16 +2623,20 @@ case_js_claim() {
     own_anchor
     swap "$ANCHOR/scripts/cr/pr-check-offbox-keeper.sh" "PATH=$WORK/stand-ins/login:" "PATH=$CASE/late:$WORK/stand-ins/login:"
     mkdir "$CASE/late" || exit 1
-    program "$CASE/late/mkdir" 'case "${!#}" in *.taken) ;; *) exec '"$(command -v mkdir)"' "$@" ;; esac
-[ ! -e "${!#}" ] || exit 1
-echo look >>'"'$CASE/looks'"'
-for _ in $(seq 100); do [ "$(wc -l <'"'$CASE/looks'"')" -lt 2 ] || break; sleep 0.1; done
-'"$(command -v mkdir)"' -p "${!#}"'
     real_places
     publish "$CASE_NAME"
     write "$T/one.test.mjs" 'import { appendFileSync } from "node:fs"; import { test } from "node:test"; test("one", () => { appendFileSync("'"$CASE/runs"'", "one\n"); });'
     write "$T/two.test.mjs" 'import { appendFileSync } from "node:fs"; import { test } from "node:test"; test("two", () => { appendFileSync("'"$CASE/runs"'", "two\n"); });'
     jobs_are ok one.test.mjs two.test.mjs
+    ask google
+    check "js-claim: with the ordinary mkdir the run counts" ran_at google
+    check "js-claim: with the ordinary mkdir each test runs once" test "$(sort "$CASE/runs" | paste -sd ' ' -)" = "one two"
+    : >"$CASE/runs"
+    program "$CASE/late/mkdir" 'case "${!#}" in *.taken) ;; *) exec '"$(command -v mkdir)"' "$@" ;; esac
+[ ! -e "${!#}" ] || exit 1
+echo look >>'"'$CASE/looks'"'
+for _ in $(seq 100); do [ "$(wc -l <'"'$CASE/looks'"')" -lt 2 ] || break; sleep 0.1; done
+'"$(command -v mkdir)"' -p "${!#}"'
     ask google
     check "js-claim: the run counts" ran_at google
     check "js-claim: with a mkdir that looks first and creates later, each test runs once" test "$(sort "$CASE/runs" | paste -sd ' ' -)" = "one two"
