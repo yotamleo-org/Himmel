@@ -380,6 +380,14 @@ out=$(bash "$old" --target "$d/work" 2>&1); rc=$?
 out=$(bash "$old" --bogus 2>&1); rc=$?
 [ "$rc" -eq 2 ] && [ "$out" = "$(bash "$INSTALLER" --bogus 2>&1)" ] && pass || fail "T34 wrong argument rc=$rc out=$out"
 
+echo "T35: a set GIT_DIR does not change the repository that --target names"
+for at in "$old" "$INSTALLER"; do
+    d="$TMP_ROOT/f35-$(basename "$(dirname "$at")")"; mk_foreign_repo "$d/a" || exit 1; mk_foreign_repo "$d/b" || exit 1
+    out=$(GIT_DIR="$d/b/work/.git" bash "$at" --target "$d/a/work" 2>&1); rc=$?
+    [ "$rc" -eq 0 ] && grep -Fq '# himmel-cr-gate-v1' "$d/a/work/.git/hooks/pre-push" && [ ! -e "$d/b/work/.git/hooks/pre-push" ] \
+        && pass || fail "T35 $at rc=$rc out=$out"
+done
+
 echo
 if [ "$SKIP" -gt 0 ]; then
     echo "install-cr-gate tests: $PASS passed, $FAIL failed, $SKIP skipped"
