@@ -152,7 +152,7 @@ func (g *guard) writtenOut(w shell.Word) bool {
 
 /** teeTarget: also a tee word that the parser doubts only because the note's own text names HOME or PWD; cat and tee set neither. */
 func (g *guard) teeTarget(w shell.Word) bool {
-	return g.writtenOut(w) || w.Type == "amb" && g.match(reassignedRE, w.Why) && g.match(homeTargetRE, w.Raw)
+	return g.writtenOut(w) || w.Type == "amb" && g.match(homeTargetRE, w.Raw)
 }
 
 /** savedNote: every command is cat or tee, and one at least reads a heredoc. written: each target is written out. */
