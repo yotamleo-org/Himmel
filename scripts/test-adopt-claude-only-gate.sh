@@ -155,6 +155,28 @@ HOME="$work/claude-only-home" PATH="$hermetic_path" bash "$adopt" --profile core
 cmp -s "$overlay" "$work/overlay-before.json" || fail "N3: re-adopt changed the seeded overlay"
 echo "ok: N3 re-adopting leaves the seeded overlay as it was"
 
+later() { HOME="$work/$1-home" PATH="$work/codex-bin:$hermetic_path" bash "$adopt" --profile core --scope project --target "$work/$1" 2>&1; }
+adopt_project later-codex "$hermetic_path" || fail "L1: adopting without codex failed"
+out=$(later later-codex) || fail "L1: the install with codex failed: $out"
+grepq "$out" 'codex is here now' || fail "L1: the install does not say that codex reviews again"
+rc=0; out=$(gate_run later-codex "$claude_ok" 2>&1) || rc=$?
+[ "$rc" -eq 2 ] || fail "L1: a project that got codex later merges without a codex pass (rc=$rc): $out"
+rc=0; out=$(gate_run later-codex "$codex_ok" 2>&1) || rc=$?
+[ "$rc" -eq 0 ] || fail "L1: a project that got codex later is held after a codex pass (rc=$rc): $out"
+cp "$work/later-codex/scripts/cr/critics.local.json" "$work/relaxed.json"
+out=$(later later-codex) || fail "L1: the third install failed: $out"
+cmp -s "$work/later-codex/scripts/cr/critics.local.json" "$work/relaxed.json" || fail "L1: a third install changed the reviewer list again"
+echo "ok: L1 a project that gets codex later asks for the codex review after the next install"
+
+adopt_project later-changed "$hermetic_path" || fail "L2: adopting without codex failed"
+changed="$work/later-changed/scripts/cr/critics.local.json"
+jq '.panel[1].effort = "high"' "$changed" > "$work/changed.json" || fail "L2: fixture"
+cp "$work/changed.json" "$changed" || fail "L2: fixture"
+out=$(later later-changed) || fail "L2: the install with codex failed: $out"
+cmp -s "$changed" "$work/changed.json" || fail "L2: a reviewer list that the user changed was replaced"
+grepq "$out" 'kept scripts/cr/critics.local.json' || fail "L2: the install does not name the list it kept: $out"
+echo "ok: L2 a generated reviewer list that the user changed is kept, and the install says so"
+
 old_list="$work/claude-only/scripts/cr/critics.json"
 new_list="$work/claude-only/scripts/handover/critics.json"
 printf '{"panel":[{"slug":"old-list","provider":"test","mode":"hard"}]}\n' > "$old_list"

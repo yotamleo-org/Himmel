@@ -378,9 +378,40 @@ seed_merge_trust_paths() {
 }
 
 CLAUDE_ONLY_CRITICS_MARKER='"_generated": "adopt.sh found no codex CLI'
+recorded_sha() {
+  local path
+  path="$(_prov_abs_path "$1")" || return 1
+  jq -R -r --arg path "$path" 'fromjson? | objects | select(.path == $path) | .post.sha // empty' "$(prov_ledger_path)" | tail -n 1
+}
+
+relax_claude_only_critics() {
+  local dest="$1" sha before
+  if ! sha="$(recorded_sha "$dest" 2>/dev/null)" || [[ -z "$sha" || "$sha" != "$(prov_sha_file "$dest")" ]]; then
+    echo "  kept scripts/cr/critics.local.json: it was written when this project had no codex CLI, but it is not as this install recorded it. Delete it if Codex should review here."
+    return 0
+  fi
+  if [[ $DRY_RUN -eq 1 ]]; then
+    echo "DRY: make codex a required reviewer again in $dest"
+    return 0
+  fi
+  before="$(mktemp "${TMPDIR:-/tmp}/adopt-critics.XXXXXX")" && cp -p "$dest" "$before" || return 1
+  printf '{\n  %s at first. Codex is here now, so this file changes nothing and you may delete it.",\n  "panel": []\n}\n' "$CLAUDE_ONLY_CRITICS_MARKER" > "$dest" || { rm -f "$before"; return 1; }
+  wrote scripts/cr/critics.local.json
+  echo "  scripts/cr/critics.local.json: codex is here now, so it is a required reviewer again"
+  prov_record replace file "$dest" --scope project --class code --row adopter-scripts \
+    --writer adopt.sh --pre-file "$before" --post-file "$dest" \
+    || echo "  warning: provenance record failed for $dest (uninstall will keep it)" >&2
+  rm -f "$before"
+}
+
 seed_claude_only_critics() {
   local dest="$TARGET/scripts/cr/critics.local.json"
   [[ "$TARGET" -ef "$HIMMEL_ROOT" ]] && return 0
+  if command -v codex >/dev/null 2>&1 && [[ -f "$dest" && ! -L "$dest" ]] && seeded_critics \
+    && jq -e '.panel | length > 0' "$dest" >/dev/null 2>&1; then
+    relax_claude_only_critics "$dest"
+    return
+  fi
   [[ -e "$dest" || -L "$dest" ]] && return 0
   command -v codex >/dev/null 2>&1 && return 0
   if [[ $DRY_RUN -eq 1 ]]; then
