@@ -4038,7 +4038,7 @@ mkdir() {
     command mkdir "$@" || return
     [ "${1##*/}" != "$contested" ] || echo yes >> "$fl_lock_dir/made"
     [ "$what" != stop-folder ] || [ "${1##*/}" != "$contested" ] || stop
-    if [ "$what" = gone-folder ] && [ ! -e "$fl_lock_dir/gone" ]; then
+    if [ "$what" = gone-folder ] && [ "${1##*/}" = head-deadbeef.lock ] && [ ! -e "$fl_lock_dir/gone" ]; then
         : > "$fl_lock_dir/gone"
         command rmdir "$1"
     fi
