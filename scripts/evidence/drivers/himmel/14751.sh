@@ -15,6 +15,7 @@ trap 'rm -rf "$w"' EXIT
 fail() { tail -8 "$w/out"; echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 mkdir -p "$w/home" "$w/mirror" "$w/jira" "$w/worker" "$w/main"
+printf '# a ticket\n' > "$w/mirror/$KP-1.md"
 cat > "$w/jira/index.js" <<'JS'
 const [area, verb, ...rest] = process.argv.slice(2);
 require('fs').appendFileSync(process.env.ASKED, `${area} ${verb}\n`);
@@ -50,7 +51,10 @@ lint
 brief "$KP-1" "$w/main"
 lint
 [ "$rc" = 3 ] || fail "a worker in the main folder is not refused"
-echo "finished ticket, worker in the main folder: refused"
+brief "$KP-9" "$w/worker"
+lint --core-only --skip-bucket
+[ "$rc" = 3 ] || fail "the launch check lets a ticket through that Jira does not hold"
+echo "finished ticket, unknown ticket, worker in the main folder: refused"
 
 rc=0
 # shellcheck disable=SC2016

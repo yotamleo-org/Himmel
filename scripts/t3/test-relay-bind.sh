@@ -75,8 +75,9 @@ STUB
 export REAL_QL="$REAL/scripts/handover/queue-lock.sh"
 chmod +x "$STUB_DIR"/*
 
-export BRIEF_LINT_JIRA_CLI="$T/jira/index.js"
-mkdir -p "$T/jira"
+export BRIEF_LINT_MIRROR="$T/mirror" BRIEF_LINT_JIRA_CLI="$T/jira/index.js"
+mkdir -p "$BRIEF_LINT_MIRROR" "$T/jira"
+for k in DEMO-1 DEMO-12 DEMO-400 DEMO-401 DEMO-403; do printf '# %s: t\n' "$k" > "$BRIEF_LINT_MIRROR/$k.md"; done
 cat > "$T/jira/index.js" <<'STUB'
 console.error('stub jira: no launch asks Jira: ' + process.argv.slice(2).join(' ')); process.exit(2);
 STUB
@@ -716,6 +717,7 @@ check '14. a hook-bypass build is refused rc 3 with the bypass set in the launch
 check '14. the refusal names the missing T3 bypass grant record' yes "$(grep -q 'no T3 hook-bypass grant record' "$T/err" && echo yes)"
 check '14. a refused prepare leaves no doc and no row' "absent 0" "$([ -e "$(gdoc DEMO-403 N3)" ] && echo present || echo absent) $(nrows)"
 check '14. and the pinned file it would edit' yes "$(grep -q 'scripts/hooks/block-read-secrets.sh' "$T/err" && echo yes)"
+check '14. a key missing from the mirror is refused rc 3, naming it' "3 yes" "$(gate DEMO-77 N2 scripts/a.sh) $(grep -q 'DEMO-77 is not in the Jira mirror' "$T/err" && echo yes)"
 check '14. a build on a core script launches rc 0 with no signed plan' 0 "$(gate DEMO-401 N4 scripts/handover/chief-kit/go.sh)"
 sd="$(gdoc DEMO-401 N4)"
 check '14. the launch records the gate decision in its doc' yes "$(grep -q '^> \*\*Launch gate:\*\* passed ' "$sd" && echo yes)"
