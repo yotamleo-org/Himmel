@@ -17,8 +17,7 @@
 #     and scripts/cr/anchor-handoff.sh equal main's committed bytes and modes
 #     (scripts/hooks/lib/anchor-bytes.sh), and so do the files the script
 #     runs or sources: all of scripts/cr, scripts/guardrails/lib.sh and
-#     scripts/lib/load-dotenv.sh for pr-check-context / pr-check-env, the program
-#     in scripts/handover for cr-scores / known-findings, and for
+#     scripts/lib/load-dotenv.sh for pr-check-context / pr-check-env, and for
 #     go: scripts/lib/go-gate.sh, handover-path.sh and timeout-bin.sh, its delivery
 #     library go-deliver.sh with what that sources (close-facts.sh, git-clean.sh,
 #     worker-identity.sh, scripts/lanes/lib/claude-sessions.sh, scripts/lib/session-name.sh) and
