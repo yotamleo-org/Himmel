@@ -9,7 +9,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync
 import { join } from 'node:path';
 import { stationGrant } from './station-fallback.test.mjs';
 import {
-  HERE, LAUNCH, STRIP, STATE, DUMMY, SESSION_ARGV0, HIMMEL_REPO, fixture, FB_ON, FB_OK, CALL_FAIL,
+  HERE, LAUNCH, STRIP, MEASURE, STATE, DUMMY, SESSION_ARGV0, HIMMEL_REPO, fixture, FB_ON, FB_OK, CALL_FAIL,
   alerts, alertText, fbCalls, fbArgs, STDIN_ONLY, PROMPT, KEY_B, keyFiles, launch, ledgerAtCap, DEAD, keysUsed,
   exhaustedAt, EVAL_GRANT, REFUSED_FIRST, REFUSED_LATE, fourAccounts, closeWithin, proofFixture, PV,
 } from './testlib-claude-api.mjs';
@@ -50,8 +50,11 @@ test('a reading of zero left is our estimate, not a block: the named account run
   assert.equal(f.called(), true);
   f.config.enforce_budget = true;
   f.save();
+  rmSync(f.paths.log);
   const e = f.run(f.good, { HIMMEL_API_JOB_ID: 'job-enforce' });
-  assert.match(e.stderr, /api bank gate said SKIPPED-BANK; an unknown, stale or estimated balance is not a block/);
+  assert.match(e.stderr, /api bank gate said SKIPPED-BANK; the local limit decides before the call reaches the API/);
+  assert.match(e.stderr, /reservation refused/);
+  assert.equal(f.called(), false);
 });
 
 test('no automatic A/B rotation: a named A with zero left runs on A and B stays untouched', () => {
@@ -364,6 +367,25 @@ test('two shared name lists match their originals', () => {
   assert.match(r.stdout, /^ANTHROPIC_BASE_URL=kept$/m);
 });
 
+test('measure-credit reads the key from a file, refreshes the snapshot and prints only outcome and cost', () => {
+  const f = fixture();
+  const keyFile = join(f.dir, 'key.env');
+  writeFileSync(keyFile, `ANTHROPIC_API_KEY=${DUMMY}\n`, { mode: 0o600 });
+  const env = { ...f.env, CLAUDECODE: '1', CLAUDE_CODE_ENTRYPOINT: 'cli' };
+  delete env.ANTHROPIC_API_KEY; delete env.HIMMEL_API_LANE; delete env.HIMMEL_API_KEY_ID; delete env.HIMMEL_API_JOB_ID;
+  const r = spawnSync('bash', [MEASURE, 'A', 'key-a', keyFile, '1.75', new Date().toISOString().replace(/\.\d+/, '')], { env, encoding: 'utf8', argv0: SESSION_ARGV0 });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /^total_cost_usd=0\.012345$/m);
+  assert.match(r.stdout, /^is_error=false$/m);
+  for (const text of [r.stdout, r.stderr, f.record()]) assert.ok(!text.includes(DUMMY));
+  const seen = readFileSync(f.paths.env, 'utf8');
+  assert.match(seen, /^key_present=1$/m);
+  assert.match(seen, /^session_markers=0$/m);
+  assert.match(seen, /--model claude-haiku-5-5/);
+  assert.match(seen, /--max-budget-usd 0\.05/);
+  assert.equal(JSON.parse(readFileSync(f.paths.snapshot, 'utf8')).accounts.A.remaining_usd, '1.750000');
+});
+
 test('with no key in the caller env the launcher reads key-<account>.env beside the ledger, child env only', () => {
   const f = fixture();
   const r = launch(keyFiles(f), { HIMMEL_API_ACCOUNT: 'B' });
@@ -421,6 +443,25 @@ test('auto routing launches on a snapshot older than 24 h and warns', () => {
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stderr, /WARN.*credit reading/);
   assert.equal(f.called(), true);
+});
+
+test('the launcher warning names the stop that applies, the same one as the credit line of the preflight', () => {
+  const local = /is the hard stop: a call past it is refused before it reaches the API/g;
+  const api = /the credit answer from the API is the hard stop/g;
+  for (const source of ['operator-console-snapshot', 'automatic-snapshot']) {
+    for (const enforce of [true, false]) {
+      const f = fixture();
+      f.config.enforce_budget = enforce;
+      for (const a of ['A', 'B']) Object.assign(f.snapshot.accounts[a], { source, starts_at: f.now - 400000, observed_at: f.now - 90000 });
+      f.save();
+      const r = launch(keyFiles(f), { HIMMEL_API_ACCOUNT: 'auto', HIMMEL_API_KIND: 'graphify', HIMMEL_API_JOB_ID: 'job-stop-1' });
+      const name = `${source}, enforce_budget ${enforce}: ${r.stderr}`;
+      assert.equal(r.status, 0, name);
+      assert.match(r.stderr, /WARN: no fresh credit reading/, name);
+      assert.deepEqual([r.stderr.match(local)?.length ?? 0, r.stderr.match(api)?.length ?? 0], enforce ? [2, 0] : [0, 2], name);
+      assert.doesNotMatch(r.stderr, /credit answer decides/, name);
+    }
+  }
 });
 
 test('auto routing launches with no snapshot file at all, inside the caps', () => {
@@ -674,13 +715,23 @@ test('auto routing refuses a caller-supplied key, which cannot follow the pick',
   assert.equal(f.called(), false);
 });
 
+function aMinuteAgo(f) {
+  const ledger = JSON.parse(readFileSync(f.paths.state, 'utf8'));
+  for (const j of Object.values(ledger.accounts.A.jobs)) { j.reserved_at -= 60; j.settled_at -= 60; }
+  writeFileSync(f.paths.state, JSON.stringify(ledger));
+}
+
 test('a Console refresh does not count already-billed ledger spend twice', () => {
   const f = fixture();
   assert.equal(f.run().status, 0);
-  const r = spawnSync(process.execPath, [join(HERE, 'grant-snapshot.mjs'), 'A', '1.987655'], { env: f.env, encoding: 'utf8' });
-  assert.equal(r.status, 0, r.stdout + r.stderr);
-  assert.equal(JSON.parse(readFileSync(f.paths.snapshot, 'utf8')).accounts.A.remaining_usd, '1.987655');
-  assert.equal(f.status().spent_est_usd, '0.012345');
+  aMinuteAgo(f);
+  const keyFile = join(f.dir, 'key.env');
+  writeFileSync(keyFile, `ANTHROPIC_API_KEY=${DUMMY}\n`, { mode: 0o600 });
+  const env = { ...f.env };
+  delete env.ANTHROPIC_API_KEY; delete env.HIMMEL_API_LANE; delete env.HIMMEL_API_KEY_ID; delete env.HIMMEL_API_JOB_ID;
+  const r = spawnSync('bash', [MEASURE, 'A', 'key-a', keyFile, '1.987655', new Date().toISOString().replace(/\.\d+/, '')], { env, encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(f.status().spent_est_usd, '0.024690');
 });
 
 test('the key reaches claude through the environment only, never through any argv', () => {
@@ -698,13 +749,14 @@ test('the key reaches claude through the environment only, never through any arg
   assert.ok(!readFileSync(f.paths.env, 'utf8').split('\n').find((l) => l.startsWith('args=')).includes(KEY_B));
 });
 
-test('a refresh while the Console lags a fresh settlement still counts that settlement', () => {
+test('a reading entered by hand does not add back a settlement that finished before it', () => {
   const f = fixture();
   f.snapshot.accounts.A.remaining_usd = '1.91'; f.save();
   assert.equal(f.run().status, 0);
-  const r = spawnSync(process.execPath, [join(HERE, 'grant-snapshot.mjs'), 'A', '1.91'], { env: f.env, encoding: 'utf8' });
+  aMinuteAgo(f);
+  const r = spawnSync(process.execPath, [join(HERE, 'grant-snapshot.mjs'), 'A', '1.91', '--read-at', new Date().toISOString().replace(/\.\d+/, '')], { env: f.env, encoding: 'utf8' });
   assert.equal(r.status, 0, r.stdout + r.stderr);
-  assert.equal(f.status().spent_est_usd, '0.102345');
+  assert.equal(f.status().spent_est_usd, '0.090000');
 });
 
 test('a refresh holds the ledger lock and refuses while another writer has it', () => {

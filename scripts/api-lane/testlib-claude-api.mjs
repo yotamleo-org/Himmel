@@ -16,6 +16,7 @@ export const PROC = { skip: !existsSync('/proc/self/stat') && 'managed-fleet run
 export const HERE = dirname(fileURLToPath(import.meta.url));
 export const LAUNCH = join(HERE, 'claude-api.sh');
 export const STRIP = join(HERE, 'strip-env.sh');
+export const MEASURE = join(HERE, 'measure-credit.sh');
 export const STATE = join(HERE, '..', 'lib', 'api-credit-state.mjs');
 export const guardAcceptedScratchDir = (prefix) => {
   try { const root = join(userInfo().homedir, 'himmel_tmp'); mkdirSync(root, { recursive: true, mode: 0o700 }); return mkdtempSync(join(root, `run.${prefix}`)); }
@@ -313,7 +314,7 @@ export function ledgerAtCap(f) {
   const accounts = {};
   for (const [name, cap] of [['A', '1.00'], ['B', '2.00']]) {
     accounts[name] = { organization_id: f.config.accounts[name].organization_id, cycle_id: f.config.accounts[name].cycle_id,
-      discrepancy: false, jobs: { 'spent-1': { status: 'settled', maximum_usd: cap, actual_usd: cap } } };
+      discrepancy: false, jobs: { 'spent-1': { status: 'settled', maximum_usd: cap, actual_usd: cap, reserved_at: f.now } } };
   }
   writeFileSync(f.paths.state, JSON.stringify({ version: 1, accounts }));
 }

@@ -467,7 +467,7 @@ test('probe mode refuses a run with no reservation, and reads options rather tha
   assert.equal(existsSync(f.paths.state), false);
 });
 
-test('kind=probe without a reserved run is only a label', () => {
+test('kind=probe without a reserved run is only a label, as measure-credit uses it', () => {
   const f = fixture();
   const r = f.run(f.good, { HIMMEL_API_KIND: 'probe' });
   assert.equal(r.status, 0, r.stderr);
