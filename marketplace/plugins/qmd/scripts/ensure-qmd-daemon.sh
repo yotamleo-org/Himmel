@@ -210,13 +210,13 @@ wait_serving() {
 }
 
 hand_over() {
-  local unit="$1" stem="${1%.service}" port="$shared_port" url pid main tasks QMD_INDEX_NAME=index
+  local unit="$1" stem="${1%.service}" port="$shared_port" url="" pid main tasks QMD_INDEX_NAME=index
+  local url_re="[ \"']QMD_MCP_URL=([^ \"']+)"
   if ! unit_loaded "$unit"; then
     echo "ensure-qmd-daemon: systemd does not use $QMD_UNIT_DIR/$unit; no server was moved" >&2  # t13b-ok: message text only, starts nothing
     return 1
   fi
-  url="$(sed -n 's/^Environment="QMD_MCP_URL=\(.*\)"$/\1/p' "$QMD_UNIT_DIR/$unit")"
-  url="${url//%%/%}"
+  [[ " $(boot_show Environment "$unit")" =~ $url_re ]] && url="${BASH_REMATCH[1]}"
   if [ "$stem" != qmd-daemon ]; then
     QMD_INDEX_NAME="${stem#qmd-daemon-}"
     port="$(url_port "$url")" || { echo "ensure-qmd-daemon: $unit names no usable QMD_MCP_URL; no server was moved" >&2; return 1; }  # t13b-ok: message text only, starts nothing
@@ -286,6 +286,7 @@ upgrade_boot_units() {
   manager_env="$(e="$("$QMD_SYSTEMCTL" --user show-environment 2>/dev/null)" && printf '%s\n' "$e" | sed -n '/^QMD_DAEMON_OFF_FLAG=/p')" || { echo "ensure-qmd-daemon: the systemd user manager does not answer; no unit was changed" >&2; return 1; }  # t13b-ok: message text only, starts nothing
   for unit in "$QMD_UNIT_DIR"/qmd-daemon.service "$QMD_UNIT_DIR"/qmd-daemon-*.service; do
     if grep -qsx 'RemainAfterExit=yes' "$unit"; then
+      unit_loaded "${unit##*/}" || { echo "ensure-qmd-daemon: systemd does not use $unit; left alone" >&2; rc=1; continue; }  # t13b-ok: message text only, starts nothing
       upgrade_boot_unit "$unit" || { rc=1; continue; }
       upgraded+=("$unit"); backups+=("$backup")
     fi

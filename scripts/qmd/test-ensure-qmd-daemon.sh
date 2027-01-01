@@ -1051,7 +1051,8 @@ echo "$*" >> "$QMD_MOCK_STATE/systemctl.log"
 if [ "${1:-}" = --user ] && [ "${2:-}" = show ]; then
   f="$QMD_MOCK_STATE/show-${4:-}-${6:-}"
   if [ -f "$f" ]; then cat "$f"  # read-sink-ok: the stub reads only its own fixture directory
-  elif [ "$4" = FragmentPath ]; then echo "$QMD_UNIT_DIR/$6"; fi
+  elif [ "$4" = FragmentPath ]; then echo "$QMD_UNIT_DIR/$6"
+  elif [ "$4" = Environment ]; then sed -n 's/^Environment="\(.*\)"$/\1/p' "$QMD_UNIT_DIR/$6" | sed '/\[/s/.*/"&"/' | tr '\n' ' '; fi
   exit 0
 fi
 case "${2:-}" in
@@ -1674,6 +1675,17 @@ for host in 127.0.0.2 '[::1]'; do
   upgrade QMD_MOCK_MAIN="$gm_pid" QMD_MOCK_HEALTH_AT="http://$host:8183"
   case "$out" in *'qmd-daemon-gmail.service does not serve'*) fail "(z26) health was not asked at the unit's own address $host ($out)" ;; esac
 done
+set_show Environment qmd-daemon-gmail.service 'PATH=/usr/bin QMD_INDEX_NAME=gmail QMD_MCP_URL=http://127.0.0.3:8183/mcp QMD_WAIT_TRIES=9'
+upgrade QMD_MOCK_MAIN="$gm_pid" QMD_MOCK_HEALTH_AT="http://127.0.0.3:8183"
+case "$calls$out" in *qmd-daemon-gmail.service*) fail "(z26) a healthy server at the address of a drop-in was restarted or reported ($calls, $out)" ;; esac
+rm -f "$state/show-Environment-qmd-daemon-gmail.service"
+old_shared
+ln -s "$units" "$work/alt-units"
+set_show FragmentPath qmd-daemon.service "$units/qmd-daemon.service"
+before="$(cat "$units/qmd-daemon.service"; ls "$units")"
+upgrade QMD_UNIT_DIR="$work/alt-units"
+[ "$rc" -eq 1 ] && [ "$(cat "$units/qmd-daemon.service"; ls "$units")" = "$before" ] || fail "(z26) the live unit was rewritten through another home's linked unit folder (rc $rc, $out)"
+run_unit
 set_show FragmentPath qmd-daemon.service /elsewhere/qmd-daemon.service
 set_show MainPID qmd-daemon.service 0
 upgrade
