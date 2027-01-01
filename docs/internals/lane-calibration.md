@@ -1184,8 +1184,7 @@ excluding names containing `-chief` — chiefs are not workers) and refuses a
 new launch — token `SKIPPED-FLEET` — once the count is at or above
 `HIMMEL_FLEET_CAP` (`~/.himmel/config.json` `.policy`, else a legacy `.env`
 line, default **4**; the process env is ignored). Off switch: `FLEET_CAP_OK=1` in the
-*launching* shell only (a per-call prefix is refused by
-`block-chokepoint-env-prefix.sh`, `scripts/chokepoints.json`).
+*launching* shell only (`scripts/chokepoints.json`).
 
 `load_policy` reads the cap as gate policy: `~/.himmel/config.json`
 `.policy.HIMMEL_FLEET_CAP` first, then the PRIMARY checkout's legacy `.env`

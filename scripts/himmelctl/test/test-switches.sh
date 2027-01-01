@@ -157,7 +157,7 @@ reset_tab
 mkdir -p "$HOME/.himmel/state/cp" "$HOME/.himmel/state/holds"
 : > "$HOME/.himmel/state/cp/off.pr-1"
 : > "$HOME/.himmel/state/holds/OFF"
-printf '{"policy":{"guards":{"block-bare-qmd-query":"off","guard-worker-wakeup":"warn","worktree-ceiling":"warn","rogue-schedule":"enforce"},"HIMMEL_FLEET_CAP":"50"}}' > "$HOME/.himmel/config.json"
+printf '{"policy":{"guards":{"block-git-stash":"off","guard-worker-wakeup":"warn","worktree-ceiling":"warn","rogue-schedule":"enforce"},"HIMMEL_FLEET_CAP":"50"}}' > "$HOME/.himmel/config.json"
 cp "$HOME/.himmel/config.json" "$W/config.orig"
 check "a guard shows its set value" is guard:worktree-ceiling state warn
 for id in implementor-lane-steering guard-worker-wakeup leaf-non-delegation; do
@@ -175,15 +175,15 @@ SHARERS="agy-native-orchestration rogue-schedule agy-manage-task-input agy-subag
 for id in $SHARERS; do check "one enforced sharer shows all as on: $id" is "guard:$id" state on; done
 SHARED_BACK="$(json_get guard:agy-native-orchestration back)"
 check "the off command names the sharer that enforces" has "$SHARED_BACK" "policy.guards.rogue-schedule off"
-check "a stored mode the check does not allow shows as on" is guard:block-bare-qmd-query state on
+check "a stored mode the check does not allow shows as on" is guard:block-git-stash state on
 refusal="$(node "$HERE/../bin.js" config set policy.guards.read-clamp warn 2>&1 </dev/null)"; rc=$?
 check "config set refuses warn on an enforce-only check" [ "$rc" -ne 0 ]
 check "the refusal names the allowed modes" [ "${refusal#*allowedModes \[enforce\]}" != "$refusal" ]
 check "a policy value is listed" is policy:HIMMEL_FLEET_CAP state 50
 check "a merge stop is listed" is merge-stop:pr-1 state off
 check "the holds marker is listed" is holds:write state off
-check "a check with no off mode is not told to switch off" is guard:require-quiet-run back "this check only enforces; there is nothing to switch"
-for id in guard:block-bare-qmd-query policy:HIMMEL_FLEET_CAP merge-stop:pr-1 holds:write ci-runner; do
+check "a check with no off mode is not told to switch off" is guard:read-clamp back "this check only enforces; there is nothing to switch"
+for id in guard:block-git-stash policy:HIMMEL_FLEET_CAP merge-stop:pr-1 holds:write ci-runner; do
     sw on "$id" --yes
     check "on refuses $id" [ "$RC" -eq 3 ]
     sw off "$id" --reason x

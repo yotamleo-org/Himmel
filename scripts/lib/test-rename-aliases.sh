@@ -527,7 +527,6 @@ scripts/hooks/guard-chief-foreground.sh
 scripts/hooks/guard-judge-writes.sh
 scripts/hooks/guard-rm-writes.sh
 scripts/hooks/guard-chief-dispatch.sh
-scripts/hooks/block-chokepoint-env-prefix.sh
 scripts/hooks/block-read-secrets.sh
 scripts/hooks/guard-worker-context-handoff.sh
 marketplace/plugins/himmel-ops/hooks/guard-judge-writes.sh

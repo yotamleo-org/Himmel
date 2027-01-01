@@ -49,7 +49,6 @@ git-hook gates):
 - `block-read-secrets`
 - `block-backend-tier`
 - `block-docker-privesc`
-- `block-rogue-claude-schedule`
 - `block-merged-pr-commit`
 - the pre-commit / pre-push git gates (harness-independent -- git runs them on
   every lane that commits): `agents-md-fresh`, `agents-skills-fresh`,
@@ -151,7 +150,6 @@ also tested.
 | block-read-secrets | `tested:scripts/hooks/test-codex-run-hook.sh` `tested:scripts/hooks/test-block-read-secrets.sh` `tested:scripts/hooks/test-codex-adapter-e2e.sh` | `tested:scripts/hooks/test-antigravity-adapter-e2e.sh` `tested:scripts/hooks/test-block-read-secrets.sh` |
 | block-backend-tier | `n/a` | `n/a` |
 | block-docker-privesc | `tested:scripts/hooks/test-codex-run-hook.sh` `tested:scripts/hooks/test-block-docker-privesc.sh` | `tested:scripts/hooks/test-antigravity-adapter-e2e.sh` `tested:scripts/hooks/test-block-docker-privesc.sh` |
-| block-rogue-claude-schedule | `n/a` | `n/a` |
 | block-merged-pr-commit | `n/a` | `n/a` |
 | write-authority / external-write-fence (cross-lane dimension, NOT a CC PreToolUse hook) | `n/a` | `n/a` |
 

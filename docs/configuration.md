@@ -390,11 +390,9 @@ plugin is installed. Scripts live under `scripts/hooks/`, or under
 | `block-read-secrets` | Read/Grep/Bash touching `.env`, keys, credentials | auth-gated | `READ_SECRETS_OK=1` |
 | `block-unexpanded-file-path` | a file-tool path the tools would change (over 4096 bytes, or not in form) | auth-gated (fail-closed) | `UNEXPANDED_FILE_PATH_OK=1` (floor, operator only) |
 | `block-destructive-commands` | recursive `rm`, `kill -9`, forced git rewrites, `curl\|sh`, … | auth-gated | `DESTRUCTIVE_OK=1` |
-| `block-rogue-claude-schedule` | one command that both registers a scheduler job and launches `claude` | workflow fence (default OFF via `.policy.workflowGuards.rogue_claude_schedule`) | `ROGUE_SCHEDULE_OK=1`; or use the sanctioned `pipeline-cadence.sh` |
 | `block-rogue-codex-exec` *(plugin)* | raw native `codex exec` outside the sanctioned dispatch script (no preflight, no pins, no registry, no watchdog) | chokepoint refusal: default OFF via `.policy.workflowGuards.rogue_codex_exec`; sandbox/trust-widening flags: always refused | `CODEX_EXEC_RAW_OK=1` (chokepoint refusal only, never the flags) |
 | `block-backend-tier` | an MCP (Model Context Protocol plugin-server) call for a service whose CLI ranks higher and has the verb (registry `scripts/backends.json`); every Jira MCP call, since Jira is CLI-only | auth-gated | `MCP_ALL_OK=1` or `MCP_<SERVICE>_OK=1` |
 | `block-jira-compound-write` | a Jira CLI write wrapped in `$(…)`/heredoc/chain | auth-gated (blocks the compound shape, prescribes the one literal retry) | `JIRA_COMPOUND_WRITE_OK=1` |
-| `block-tail-pipe-on-gates` | a pipeline in which any stage before the last invokes an exit-code-critical gate (`check-ci.sh`, `clear-review-marker.sh`, `run-shell-tests.sh`, `merge-on-green.sh`, `pr-merge.sh`, `scripts/*/test-*.sh`) and whose LAST stage is `tail`/`head` — `$?` would be tail's, not the gate's; also a gate followed by a later segment that does not surface its status | auth-gated (denies, exit 2) | a same-line `# tail-pipe-ok: <reason>` marker — deliberately NOT an env var, since a per-call prefix never reaches a hook |
 | `block-docker-privesc` *(plugin)* | privileged/secret-mounting docker runs | auth-gated | `DOCKER_PRIVESC_OK=1` |
 | `block-merged-pr-commit` *(plugin)* | `git commit` onto a branch whose PR already merged | auth-gated (hygiene) | `MERGED_PR_COMMIT_OK=1` |
 | `guard-outside-issue-create` | an outside `gh issue create` or `gh api … /issues` POST with no fresh matching search | auth-gated | `OUTSIDE_ISSUE_SEARCH_OK=1` |
@@ -408,10 +406,7 @@ plugin is installed. Scripts live under `scripts/hooks/`, or under
 | `check-update-available` | SessionStart checks for updates and Codex hook approvals. It also warns when himmel's own git config has `core.bare=true`. The background update check fetches from your clone's remote, including release tags on a release channel. Package installs without Git ask GitHub for the latest release. With `codex` installed, a foreground check asks Codex which himmel hooks it runs. A signed-in Codex contacts chatgpt.com. The lock wait and check share about five seconds. Each checkout and Codex home reuses the result for 24 hours unless the hook files, plugin settings, approvals or project trust change. If the check fails, each session repeats “not checked” and the reason until the next check. | warn-only | `UPDATE_CHECK_DISABLE=1` turns off both checks, not the `core.bare` warning |
 | `inject-initiative` | SessionStart | warn-only (opt-in; injects the drive-to-ship directive) | unset `HIMMEL_INITIATIVE` (default OFF) |
 | `block-git-stash` | `git stash` and its mutating verbs (`push`, `save`, `pop`, `drop`, `clear`, `branch`, `store`); every worktree shares one `refs/stash` | auth-gated | `GIT_STASH_OK=1` |
-| `block-bare-qmd-query` | a bare `qmd query`/`search`/`vsearch`, not run through `scripts/lib/qmd-bounded.sh` | auth-gated | `QMD_UNBOUNDED_OK=1` |
 | `block-whole-disk-search` | `find`, `bfs`, `fd`, `rg`, `grep -r`, `du`, `ls -R` or `tree` over `/`, the home folder, `~/.claude`, `~/.cache`, `~/himmel_tmp`, `~/.t3`, `~/.local/share` or `~/.local/state` with no depth bound of 2 or less (`du` and `ls -R` at any depth); the refusal names `git grep`, qmd, a depth bound and a narrower folder | workflow guard: it allows on its own errors (missing jq or library); a crash of the guard is refused by the Codex adapter | none; only the registered chief's T3 session passes, proven from the hook input, the chief registry and the T3 database |
-| `block-chokepoint-env-prefix` | an env-prefixed call that sets a registered chokepoint's seam variable (`scripts/chokepoints.json`) | auth-gated | `ENV_PREFIX_GUARD_OK=1` |
-| `require-quiet-run` | a bare run of `scripts/**/test-*.sh` or `scripts/ci/run-shell-tests.sh`; the deny prints the `scripts/quiet-run.sh` form | auth-gated (fail-open on its own errors) | `QUIET_RUN_BYPASS=1` |
 | `block-edit-live-settings` | a write to a live `settings.json` / `settings.local.json` (user scope, or the primary checkout's `.claude/`); the same edit in a linked worktree passes | auth-gated | `EDIT_LIVE_SETTINGS_OK=1` |
 | `block-write-into-main-checkout` | nothing today: no hook list starts it, the program stays in the repository | off | not needed |
 | `block-fork-sync-pr` | a `gh pr create` that syncs a registered fork with its upstream | auth-gated (fail-open on its own errors) | `FORK_SYNC_PR_OK=1` |
@@ -427,14 +422,10 @@ plugin is installed. Scripts live under `scripts/hooks/`, or under
 | `redirect-webfetch-walled-hosts` (project and *(plugin)*) | a WebFetch of a login-walled host (`x.com`, `instagram.com`, …); the deny names the fetch route | auth-gated | `HIMMEL_WEBFETCH_WALLED_OK=1` |
 | `block-worker-askuserquestion` / `guard-worker-wakeup` | AskUserQuestion / ScheduleWakeup in a chief-spawned worker (`HIMMEL_CONSOLE_LEG=1`) | auth-gated (the wakeup half is default OFF via `.policy.workflowGuards.worker_wakeup`) | unset `HIMMEL_CONSOLE_LEG` in the launching shell |
 | `guard-agent-model` | an `Agent` dispatch with a blocked model (Fable), a judge dispatch that overrides its frontmatter model, or a spec or plan critic or closure check sent as a judge on any model | auth-gated | an `ESCALATION: <reason>` line in the dispatch prompt |
-| `guard-identical-denied-retry` | a third byte-identical Bash command after two refusals of it in the same folder in the session | workflow guard (fail-open) | none: change the command (`himmel-ops:stuck-playbook`) |
-| `guard-merge-compound` | `merge-on-green.sh` run in any shape but one bare command | workflow guard (fail-open) | none: run the bare line it prints |
-| `guard-pr-check-literal` | a command that names a gate-allowed `scripts/cr` or `scripts/handover` writer and could change what it runs (a write redirect, here-string, `tee`, a shadowed reader) | HARD | none: run the script as its own literal command |
-| `block-bank-lift-writes` | an agent write to `~/.himmel/state/usage-lift.json` | HARD | none: the operator's own command |
 | `block-himmel-config-writes` | an agent write to `~/.himmel/config.json` (it holds the graphify salus egress opt-in) | HARD (a soft block, not a fence) | none |
 | `guard-relay-writes` | a relay worker (`HIMMEL_CONSOLE_RELAY=1`) writing chief state | HARD (fail-closed) | none |
 | `mcp-policy` | every `mcp__*` call, classified against `scripts/guardrails/mcp-policy.json` and audited | denies a `destructive` call on a registered server unless `allow_destructive` names it; otherwise warn-only (`observe` mode), and a server set to `enforce` denies | the registry's `mode` and `enforce_classes` |
-| `allow-thread-resolve`, `approval-grant-check` | the audited review-thread resolve call; a call the operator granted over Telegram | not a veto — only ever emits *allow* | — |
+| `approval-grant-check` | a call the operator granted over Telegram | not a veto — only ever emits *allow* | — |
 | `stop-chief-idle-guard` | Stop: a chief session ending its turn while it still holds its queue lock (once per turn) | workflow guard (fail-open) | release the lock (wrap) or `/chief next` |
 | `stop-chief-ask-mirror` | Stop: a finished reply holding `Needs you:`, handed to `ask-mirror.sh` through the stop queue so the ask reaches Telegram | workflow nudge (fail-open) | — |
 | `stop-chief-telegram-reply` | Stop: a chief turn that took an operator line, in a `WAKE telegram` block or as a T3 delivery, and got no success line from `chief-route.ts reply`, `ack` or `send-file` after it (once per turn) | workflow nudge (fail-open) | answer through `chief-route.ts reply`, `chief-route.ts ack` (T3) or stop again |
@@ -467,11 +458,10 @@ plugin is installed. Scripts live under `scripts/hooks/`, or under
 | `implementor_lane_steering` | the lane-steering part of `guard-implementor-dispatch` |
 | `subagent_park` | `block-subagent-park` |
 | `worker_wakeup` | `guard-worker-wakeup` |
-| `rogue_claude_schedule` | `block-rogue-claude-schedule` |
 | `rogue_codex_exec` | the raw `codex exec` chokepoint refusal |
 | `worktree_ceiling` | the worktree ceiling |
 
-All eight default to OFF. An unlisted key is ON. A guard that cannot load `scripts/lib/workflow-guards.sh` enforces. A config file that cannot be parsed leaves every key at its default. `bash scripts/lib/workflow-guards.sh status` prints the effective state.
+All seven default to OFF. An unlisted key is ON. A guard that cannot load `scripts/lib/workflow-guards.sh` enforces. A config file that cannot be parsed leaves every key at its default. `bash scripts/lib/workflow-guards.sh status` prints the effective state.
 
 The switches never touch the security fences: patient-data egress, the peer-taint gate, secret reads, the usage-quota cap, merge approval, and the refusal of Codex flags that widen the sandbox, config, profile, hooks or workspace. That last one reads shell text in sessions without the Codex shim, so a flag built at run time gets past it.
 

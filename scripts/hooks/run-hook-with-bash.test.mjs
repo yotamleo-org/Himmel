@@ -573,9 +573,6 @@ test('MUST_RUN_CHAIN_MEMBERS covers exactly the deny-capable security guards', (
     [...MUST_RUN_CHAIN_MEMBERS].sort(),
     [
       'block-agy-salus-egress.sh',
-      'block-bank-lift-writes.sh',
-      'block-bare-qmd-query.sh',
-      'block-chokepoint-env-prefix.sh',
       'block-destructive-commands.sh',
       'block-edit-live-settings.sh',
       'block-docker-privesc.sh',
@@ -588,9 +585,7 @@ test('MUST_RUN_CHAIN_MEMBERS covers exactly the deny-capable security guards', (
       'block-himmel-config-writes.sh',
       'block-jira-compound-write.sh',
       'block-read-secrets.sh',
-      'block-rogue-claude-schedule.sh',
       'block-subagent-release-operator.sh',
-      'block-tail-pipe-on-gates.sh',
       'block-unexpanded-file-path.sh',
       'block-whole-disk-search.sh',
       'block-write-into-main-checkout.sh',
@@ -599,7 +594,6 @@ test('MUST_RUN_CHAIN_MEMBERS covers exactly the deny-capable security guards', (
       'guard-decision-number.sh',
       'guard-judge-write-scope.sh',
       'guard-outside-issue-create.sh',
-      'guard-pr-check-literal.sh',
       'guard-readiness-tools.sh',
       'guard-relay-writes.sh',
     ].sort(),
@@ -653,14 +647,14 @@ test('a must-run member starved by the shared chain budget gets its own window a
     writeFileSync(join(dir, 'hog.sh'), `#!/usr/bin/env bash\n: > "$(dirname "$0")/ran-hog.sh"\nsleep 3\n`);
     chmodSync(join(dir, 'hog.sh'), 0o755);
     writeFileSync(
-      join(dir, 'block-chokepoint-env-prefix.sh'),
+      join(dir, 'block-jira-compound-write.sh'),
       `#!/usr/bin/env bash\n: > "$(dirname "$0")/ran-tail.sh"\nsleep 0.9\nprintf '%s' '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","permissionDecisionReason":"fast"}}'\n`,
     );
-    chmodSync(join(dir, 'block-chokepoint-env-prefix.sh'), 0o755);
+    chmodSync(join(dir, 'block-jira-compound-write.sh'), 0o755);
 
     const result = spawnSync(
       process.execPath,
-      [LAUNCHER, '--chain', join(dir, 'hog.sh'), join(dir, 'block-chokepoint-env-prefix.sh')],
+      [LAUNCHER, '--chain', join(dir, 'hog.sh'), join(dir, 'block-jira-compound-write.sh')],
       {
         encoding: 'utf8',
         input: PAYLOAD,
@@ -689,14 +683,14 @@ test('a starved-then-still-timed-out must-run member names the upstream budget c
     writeFileSync(join(dir, 'hog.sh'), `#!/usr/bin/env bash\n: > "$(dirname "$0")/ran-hog.sh"\nsleep 3\n`);
     chmodSync(join(dir, 'hog.sh'), 0o755);
     writeFileSync(
-      join(dir, 'block-chokepoint-env-prefix.sh'),
+      join(dir, 'block-jira-compound-write.sh'),
       `#!/usr/bin/env bash\n: > "$(dirname "$0")/ran-tail.sh"\nsleep 1.3\nprintf 'allow'\n`,
     );
-    chmodSync(join(dir, 'block-chokepoint-env-prefix.sh'), 0o755);
+    chmodSync(join(dir, 'block-jira-compound-write.sh'), 0o755);
 
     const result = spawnSync(
       process.execPath,
-      [LAUNCHER, '--chain', join(dir, 'hog.sh'), join(dir, 'block-chokepoint-env-prefix.sh')],
+      [LAUNCHER, '--chain', join(dir, 'hog.sh'), join(dir, 'block-jira-compound-write.sh')],
       {
         encoding: 'utf8',
         input: PAYLOAD,
@@ -708,7 +702,7 @@ test('a starved-then-still-timed-out must-run member names the upstream budget c
       },
     );
     assert.equal(result.status, 2, result.stderr);
-    const denyLine = result.stderr.split('\n').find((l) => l.includes('DENY block-chokepoint-env-prefix.sh'));
+    const denyLine = result.stderr.split('\n').find((l) => l.includes('DENY block-jira-compound-write.sh'));
     assert.ok(denyLine, `expected a DENY line for the tail:\n${result.stderr}`);
     assert.match(denyLine, /hog\.sh/, 'the DENY line must name the member that ate the shared budget');
   } finally {
@@ -765,9 +759,9 @@ test('a chain of many slow-but-deciding must-run members DENIES strictly before 
   try {
     const names = [
       'block-destructive-commands.sh',
-      'block-rogue-claude-schedule.sh',
-      'block-chokepoint-env-prefix.sh',
-      'block-tail-pipe-on-gates.sh',
+      'block-git-stash.sh',
+      'block-jira-compound-write.sh',
+      'guard-relay-writes.sh',
       'check-cr-marker-on-pr-create.sh',
       'block-edit-live-settings.sh',
       'block-write-into-main-checkout.sh',
@@ -824,12 +818,12 @@ test('a starved denial names the member that actually spent the shared budget, n
       `#!/usr/bin/env bash\n: > "$(dirname "$0")/ran-mid.sh"\nsleep 1.2\nprintf '%s' '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","permissionDecisionReason":"slow"}}'\n`,
     );
     chmodSync(join(dir, 'block-destructive-commands.sh'), 0o755);
-    writeFileSync(join(dir, 'block-tail-pipe-on-gates.sh'), `#!/usr/bin/env bash\n: > "$(dirname "$0")/ran-tail.sh"\nsleep 100\n`);
-    chmodSync(join(dir, 'block-tail-pipe-on-gates.sh'), 0o755);
+    writeFileSync(join(dir, 'guard-relay-writes.sh'), `#!/usr/bin/env bash\n: > "$(dirname "$0")/ran-tail.sh"\nsleep 100\n`);
+    chmodSync(join(dir, 'guard-relay-writes.sh'), 0o755);
 
     const result = spawnSync(
       process.execPath,
-      [LAUNCHER, '--chain', join(dir, 'hog.sh'), join(dir, 'block-destructive-commands.sh'), join(dir, 'block-tail-pipe-on-gates.sh')],
+      [LAUNCHER, '--chain', join(dir, 'hog.sh'), join(dir, 'block-destructive-commands.sh'), join(dir, 'guard-relay-writes.sh')],
       {
         encoding: 'utf8',
         input: PAYLOAD,
@@ -844,7 +838,7 @@ test('a starved denial names the member that actually spent the shared budget, n
     );
     assert.equal(result.status, 2, result.stderr);
     assert.equal(existsSync(join(dir, 'ran-mid.sh')), true, 'the middle must-run member must actually get to run in its own window');
-    const denyLine = result.stderr.split('\n').find((l) => l.includes('DENY block-tail-pipe-on-gates.sh'));
+    const denyLine = result.stderr.split('\n').find((l) => l.includes('DENY guard-relay-writes.sh'));
     assert.ok(denyLine, `expected a DENY line for the tail:\n${result.stderr}`);
     assert.match(denyLine, /hog\.sh/, 'the DENY line must name hog.sh, the member that actually spent the shared budget');
     assert.equal(
@@ -3409,11 +3403,7 @@ const SETTINGS_PATH = join(REPO_ROOT, '.claude', 'settings.json');
 const ADVISORY_CHAIN_MEMBERS = new Map([
   ['auto-approve-safe-bash.sh', 'fail-open nudge by design (J1310O F1)'],
   ['read-clamp.sh', 'fail-open nudge by design (J1310O F1)'],
-  ['require-quiet-run.sh', 'fail-open nudge by design (J1310O F1)'],
-  ['guard-identical-denied-retry.sh', 'fail-open by design: it may only deny the precisely counted third identical command'],
-  ['guard-merge-compound.sh', 'workflow nudge, fails open: a starved skip lets one merge spelling reach the classifier as before'],
   ['guard-bus-store.sh', 'speed bump, not a fence: a starved skip is acceptable'],
-  ['allow-thread-resolve.sh', 'allow-only, never denies: a starved skip leaves no decision, which is the default'],
   ['approval-grant-check.sh', 'allow-only, never denies: a starved skip leaves no decision, so the classifier refuses as before'],
   ['block-fork-sync-pr.sh', 'workflow guard, fails open on its own infra errors: a starved skip lets one sync PR through'],
   ['check-write-hold.sh', 'coordination guard, fails open: a must-run overrun would fail the chain closed, a starved skip passes one write'],

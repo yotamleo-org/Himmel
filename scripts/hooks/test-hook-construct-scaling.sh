@@ -53,7 +53,7 @@ CLOSED_TIMEOUT=${HOOK_SCALING_CLOSED_TIMEOUT:-3}
 # shellcheck source=../lib/timeout-bin.sh
 . "$REPO_ROOT/scripts/lib/timeout-bin.sh"
 
-KNOWN_HANG=' guard-identical-denied-retry.sh read-clamp.sh block-edit-live-settings.sh block-write-into-main-checkout.sh block-bank-lift-writes.sh block-himmel-config-writes.sh guard-bus-store.sh guard-relay-writes.sh '
+KNOWN_HANG=' read-clamp.sh block-edit-live-settings.sh block-write-into-main-checkout.sh block-himmel-config-writes.sh guard-bus-store.sh guard-relay-writes.sh '
 
 FAILED=0
 pass() { echo "PASS $1"; }

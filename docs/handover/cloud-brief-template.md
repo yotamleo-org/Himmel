@@ -63,7 +63,7 @@ at the marketplace versions at HEAD).
   `git worktree add -b <type/slug> .claude/worktrees/<name> origin/main` and work
   inside it. This settles the open question in
   the state-repo proposal `specs/proposals/cloud-hooks-proposal.md`.
-  `require-quiet-run` also refuses a bare suite run: wrap it as
+  Wrap a suite run as
   `bash scripts/quiet-run.sh suite -- bash <tracked test-*.sh>`. A
   third-party tool runs directly, never under quiet-run.
 - **Consequence.** In a plugin-profile environment the three guard-value plugin

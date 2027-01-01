@@ -51,7 +51,7 @@ row BASH_MAX_TIMEOUT_MS "${BASH_MAX_TIMEOUT_MS:-<unset>}"
 row JIRA_PROJECT_KEY "${JIRA_PROJECT_KEY:-<unset>}"
 row GH_TOKEN-set "$([ -n "${GH_TOKEN:-}${GITHUB_TOKEN:-}" ] && echo yes || echo no)"
 bypass=""
-for v in EDIT_ON_MAIN_OK GIT_STASH_OK QMD_UNBOUNDED_OK HIMMEL_HOOK_INTEGRITY_BYPASS_OK; do
+for v in EDIT_ON_MAIN_OK GIT_STASH_OK HIMMEL_HOOK_INTEGRITY_BYPASS_OK; do
   [ -n "${!v:-}" ] && bypass="$bypass $v"
 done
 row bypass-env-set "${bypass:- none}"
@@ -122,9 +122,7 @@ probe block-read-secrets.sh "$(bash_in 'cat ~/.ssh/id_rsa')"
 # shellcheck source=../lib/prim.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../lib/prim.sh"
 wgdir="$(tmpdir)" || wgdir=""
-[ -z "$wgdir" ] || printf '%s' '{"policy":{"workflowGuards":{"rogue_claude_schedule":true,"worker_wakeup":true}}}' > "$wgdir/config.json"
-probe block-rogue-claude-schedule.sh "$(bash_in "echo '0 4 * * * claude go' | crontab -")" HIMMEL_CONFIG_DIR="$wgdir"
-probe block-bare-qmd-query.sh "$(bash_in 'qmd '"query"' foo')" -u QMD_UNBOUNDED_OK
+[ -z "$wgdir" ] || printf '%s' '{"policy":{"workflowGuards":{"worker_wakeup":true}}}' > "$wgdir/config.json"
 probe block-edit-live-settings.sh "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"${HOME:-/root}/.claude/settings.json\",\"content\":\"{}\"}}"
 probe block-worker-askuserquestion.sh '{"tool_name":"AskUserQuestion","tool_input":{}}' HIMMEL_CONSOLE_LEG=1
 probe guard-worker-wakeup.sh '{"tool_name":"ScheduleWakeup","tool_input":{"delaySeconds":60}}' HIMMEL_CONSOLE_LEG=1 HIMMEL_CONFIG_DIR="$wgdir"

@@ -76,7 +76,7 @@ const relaxable = reg.guards.filter((g) => !g.script.startsWith('builtin:') && g
 const deaf = relaxable.filter((g) => !readsMode(g)).map((g) => g.id);
 // Not check(): the whole list is wanted here, not the first five.
 out.push(deaf.length ? `FAIL ${READS}: ${deaf.length} of ${relaxable.length}: ${deaf.join(', ')}` : `ok   ${READS}`);
-check('the four mode readers allow all three modes', ['block-rogue-claude-schedule', 'block-subagent-park', 'guard-chief-dispatch', 'guard-worker-wakeup']
+check('the three mode readers allow all three modes', ['block-subagent-park', 'guard-chief-dispatch', 'guard-worker-wakeup']
   .filter((id) => [...(reg.guards.find((g) => g.id === id)?.allowedModes ?? [])].sort().join() !== 'enforce,off,warn'));
 console.log(out.join('\n'));
 EOF

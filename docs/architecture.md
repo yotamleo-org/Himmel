@@ -46,7 +46,7 @@ and `.pre-commit-config.yaml`; this diagram shows the shape, not the list.
 flowchart TD
     subgraph S1["1 · tool call — in-session, before the call runs"]
         TC["Claude tool call<br/>Bash · Edit · Read · Agent · MCP"]
-        H1[".claude/settings.json — the PreToolUse hook scripts,<br/>run as ONE chained dispatch per matcher; the first refusal wins<br/>block-edit-on-main · block-read-secrets · block-destructive-commands<br/>block-git-stash · require-quiet-run · guard-pr-check-literal<br/>block-backend-tier · check-cr-marker-on-pr-create<br/>auto-approve-safe-bash · …"]
+        H1[".claude/settings.json — the PreToolUse hook scripts,<br/>run as ONE chained dispatch per matcher; the first refusal wins<br/>block-edit-on-main · block-read-secrets · block-destructive-commands<br/>block-git-stash<br/>block-backend-tier · check-cr-marker-on-pr-create<br/>auto-approve-safe-bash · …"]
         subgraph PLUG["plugin hook files"]
             H2["marketplace/plugins/himmel-ops/hooks/hooks.json<br/>PreToolUse guards<br/>block-docker-privesc · block-infra-destroy · block-merged-pr-commit<br/>block-unresolved-cr-merge · block-worker-write-fence<br/>guard-implementor-dispatch · guard-subagent-model · guard-judge-writes · …"]
             HG["marketplace/plugins/himmel-guard/hooks/hooks.json<br/>block-destructive-commands for adopter projects<br/>(off until you turn it on)"]

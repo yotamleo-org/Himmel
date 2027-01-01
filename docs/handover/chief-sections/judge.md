@@ -197,8 +197,8 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   rule above). Then record the no-op with one plain command at the main checkout's root (no `cd`,
   `&&`, `;`, pipe or redirect):
   `bash scripts/handover/chief-kit/write-verdict.sh <qid> GO <new head> --pr <n> --evidence-file <path> --delta-noop <judged head> --model <m> --effort <e>`.
-  There the relative path names the main checkout's own copy, which `guard-pr-check-literal.sh`
-  requires (the writer itself ignores the cwd), and it matches the project allow rule, which
+  There the relative path names the main checkout's own copy
+  (the writer itself ignores the cwd), and it matches the project allow rule, which
   resolves before the classifier. The fallback is
   `bash <primary checkout>/scripts/handover/chief-kit/write-verdict.sh` with the same arguments;
   it matches no allow rule, so in auto mode the classifier decides it. If both spellings are

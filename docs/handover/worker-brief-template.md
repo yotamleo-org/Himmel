@@ -220,7 +220,7 @@ template_version: 3
 >    A station is never load tested: use a stubbed clock, a simulated slow tick or CI.
 >    Edit files with the Edit tool; a script that must name a seam variable,
 >    `unset` or `-u` goes in a file run as `python3 -I <file>`, never a
->    heredoc or `perl -pi` on the command line (`block-chokepoint-env-prefix`).
+>    heredoc or `perl -pi` on the command line.
 > 4. **Ship:** `<type>(<scope>): [<TICKET>] <subject>`, then the standing ship
 >    sequence. Trailers go in the FIRST commit, token first after the colon:
 >    `Platforms tested: <os>` and `Security reviewed: manual — <what you

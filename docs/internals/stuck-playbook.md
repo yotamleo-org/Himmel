@@ -495,7 +495,7 @@ screen, which reads only `EnterWorktree`-pinned sessions: the fence runs the
 `HIMMEL_REPO` anchor's `scripts/cr/pr-check-context.sh`, outside the pin, so
 the screen refuses it. The operator's `!` in that window is refused too. A worker
 whose diff touches `scripts/cr/` cannot fall back to the bare relative literal,
-because `guard-pr-check-literal` correctly refuses branch bytes. Before the fix,
+because branch bytes are not the trusted ones. Before the fix,
 two workers each sat `BLOCKED` for 10-12 h on this.
 
 A worker that `cd`s into its worktree without the pin runs the exact fence

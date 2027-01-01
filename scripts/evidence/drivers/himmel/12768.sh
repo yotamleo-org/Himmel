@@ -62,7 +62,7 @@ check() {
 }
 
 commit_tree "$tree" || exit 2
-guard="$tree/scripts/hooks/require-quiet-run.sh"
+guard="$tree/scripts/hooks/block-git-stash.sh"
 cp "$guard" "$work/guard.orig" || exit 2
 check "$tree" repo 'this repository' "$guard" 1000
 cp "$work/guard.orig" "$guard" || exit 2

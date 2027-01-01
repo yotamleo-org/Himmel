@@ -141,40 +141,6 @@
       "        *\"git push\"*|*\"git remote add\"*|*\"git remote set-url\"*|*\"curl \"*|*\"curl.exe\"*|*\"wget \"*|*\"Invoke-WebRequest\"*|*\"Invoke-RestMethod\"*|*\"scp \"*|*\"rclone \"*) CLASS=\"network/push command\" ;;"
     ]
   },
-  "scripts/hooks/block-bank-lift-writes.sh": {
-    "reason": "comment that is still true (history or detector scope); guard detector: matches a Windows spelling (.exe / pwsh / PowerShell tool) so the guard stays closed",
-    "lines": [
-      "INTERP_RE='^(python[0-9.]*|pypy[0-9.]*|perl[0-9.]*|ruby[0-9.]*|node|nodejs|deno|bun|php[0-9.]*|lua[0-9.]*|luajit|[gmn]?awk|busybox-awk|osascript|pwsh|powershell|rscript|julia|tclsh|wish|jshell|groovy|scala|kotlin|swift)$'"
-    ]
-  },
-  "scripts/hooks/block-bare-qmd-query.sh": {
-    "reason": "guard detector: matches a Windows spelling (.exe / pwsh / PowerShell tool) so the guard stays closed",
-    "lines": [
-      "WRAP='(sudo|doas|nice|ionice|chrt|taskset|stdbuf|setsid|nohup|command|builtin|busybox|exec|eval|coproc|time|xargs|watch|unbuffer|parallel|systemd-run|systemd-inhibit|su|runuser|script|setpriv|unshare|nsenter|firejail|xvfb-run|strace|ltrace|chpst|cgexec|pkexec|screen|elvish|nu|xonsh|pwsh(\\.exe)?|powershell(\\.exe)?|fish|(r?ba|z|da|k|mk|lk|ok|pdk|po|ya|a|tc|c)?sh(\\.exe)?)'\"$OPTV\"",
-      "RUNTIME='((bun|node|bunx|npx|deno)(\\.exe)?[\"'\\'']?'\"$OPTV\"'[[:space:]]+((run|x)[[:space:]]+)?'\"$EXEPFX\"')?'",
-      "NESTWORD='(^|[^[:alnum:]_.-])((r?ba|z|da|k|mk|lk|ok|pdk|po|ya|a|tc|c)?sh|fish|elvish|nu|xonsh|pwsh|powershell|sg|su|runuser|script|flock|source|at|batch|eval|watch|parallel|tmux|screen|env|alias|xargs|python[0-9.]*|pypy[0-9]*|perl[0-9.]*|ruby|irb|node|nodejs|bun|deno|php|lua|luajit|tclsh|expect|rscript|osascript|ssh|docker|podman|nerdctl|kubectl|oc|lxc|incus|distrobox|toolbox)(\\.exe)?([^[:alnum:]_.-]|$)|<<<|<\\('",
-      "    case \"${1%.exe}\" in",
-      "        sh|bash|rbash|zsh|dash|ksh|mksh|lksh|oksh|pdksh|ash|yash|posh|csh|tcsh|fish|elvish|nu|xonsh|pwsh|powershell|sg|su|runuser|script|flock) mode='sh' ;;",
-      "        case \"${t%.exe}\" in",
-      "        piped=$pipe nw=${t%.exe} e0=$i enc=0 fo=0 ia=0 ct='' sj='' tk=0 hx=0 hs=0 tx=0",
-      "                if [ \"$mode\" = sh ] && { [ \"$nw\" = pwsh ] || [ \"$nw\" = powershell ]; } && [ \"$x\" != \"$t\" ] &&",
-      "DYNCAND=' tmux screen pwsh powershell '",
-      "DYNBODY='(^|[^[:alnum:]_.-])(tmux|screen|pwsh|powershell)(\\.exe)?([^[:alnum:]_.-]|$)'",
-      "    b=${b%.exe}",
-      "    for p in tmux screen pwsh powershell tmux.exe screen.exe pwsh.exe powershell.exe; do",
-      "        *qmd*|*\\$\\'*|*\\$\\\"*|*tmux*|*screen*|*pwsh*|*powershell*) ;;",
-      "                $cmd_lc$crude == *pwsh* || $cmd_lc$crude == *powershell* ]] ||"
-    ]
-  },
-  "scripts/hooks/block-chokepoint-env-prefix.sh": {
-    "reason": "guard detector: matches a Windows spelling (.exe / pwsh / PowerShell tool) so the guard stays closed",
-    "lines": [
-      "# block-chokepoint-env-prefix.sh -- PreToolUse hook (matcher \"Bash|PowerShell\"):",
-      "# PowerShell-native $env: syntax, sudo / xargs / find -exec wrappers (the",
-      "    Bash|PowerShell|\"\") ;;",
-      "            bash|sh|*/bash|*/sh|bash.exe|*/bash.exe|sh.exe|*/sh.exe|.|source)"
-    ]
-  },
   "scripts/hooks/block-destructive-commands.sh": {
     "reason": "guard detector: matches a Windows spelling (.exe / pwsh / PowerShell tool) so the guard stays closed",
     "lines": [
@@ -299,16 +265,6 @@
       "# PreToolUse hook for Bash/PowerShell/Read/Grep.",
       "            cmd=\"${d##*/}\"; cmd=\"${cmd%.exe}\"",
       "    Bash|PowerShell)"
-    ]
-  },
-  "scripts/hooks/block-rogue-claude-schedule.sh": {
-    "reason": "guard detector: matches a Windows spelling (.exe / pwsh / PowerShell tool) so the guard stays closed",
-    "lines": [
-      "# PreToolUse hook for Bash/PowerShell.",
-      "# where the .bat was just `\"claude.exe\" \"load <handover> overnight mode\"` — no",
-      "#     (b) launches the claude EXECUTABLE (claude.exe/.cmd/.ps1, a `/claude`",
-      "# The incident did both in ONE PowerShell call, which IS caught.",
-      "    Bash|PowerShell) ;;"
     ]
   },
   "scripts/hooks/block-rogue-codex-exec.sh": {
@@ -446,14 +402,6 @@
     "lines": [
       "# Windows shell (msys/cygwin/Windows_NT).",
       "    msys*|cygwin*|*Windows_NT*) exit 0 ;;"
-    ]
-  },
-  "scripts/hooks/guard-pr-check-literal.sh": {
-    "reason": "guard detector: matches a Windows spelling (.exe / pwsh / PowerShell tool) so the guard stays closed",
-    "lines": [
-      "                case \"${x%.exe}\" in",
-      "| (\"(?:^|[\\\\s;&|(\\\"'=])(?:[^\\\\s;&|(\\\"'=]*/)?(?:(?:\" + ($SHELLS | join(\"|\")) + \")(?:\\\\.exe)?|source|\\\\.|exec|eval)\\\\s+(?:-\\\\S+\\\\s+)*\\\\S*(?:\" + $names_re + \")\\\\.sh\") as $RUNGATE",
-      "  def pname: bname | sub(\"\\\\A=+\"; \"\") as $b | ($b | ascii_downcase | sub(\"\\\\.exe\\\\z\"; \"\")) as $c | if $c | isin($SHELLS) then $c else $b end;"
     ]
   },
   "scripts/hooks/infra-destroy-verbs.json": {

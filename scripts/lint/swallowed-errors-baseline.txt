@@ -132,11 +132,6 @@ scripts/hooks/auto-arm-on-subagent-cap.sh	cmdsub-devnull	5
 scripts/hooks/auto-arm-on-subagent-cap.sh	true-after-read	1
 scripts/hooks/block-backend-tier.sh	cmdsub-devnull	5
 scripts/hooks/block-backend-tier.sh	true-after-read	4
-scripts/hooks/block-bank-lift-writes.sh	cmdsub-devnull	6
-scripts/hooks/block-bare-qmd-query.sh	cmdsub-devnull	2
-scripts/hooks/block-bare-qmd-query.sh	true-after-read	3
-scripts/hooks/block-chokepoint-env-prefix.sh	cmdsub-devnull	7
-scripts/hooks/block-chokepoint-env-prefix.sh	true-after-read	4
 scripts/hooks/block-destructive-commands.sh	true-after-read	1
 scripts/hooks/block-docker-privesc.sh	cmdsub-devnull	2
 scripts/hooks/block-edit-live-settings.sh	cmdsub-devnull	9
@@ -154,14 +149,10 @@ scripts/hooks/block-lesson-enforcement-writes.sh	true-after-read	1
 scripts/hooks/block-merged-pr-commit.sh	cmdsub-devnull	4
 scripts/hooks/block-merged-pr-commit.sh	true-after-read	2
 scripts/hooks/block-read-secrets.sh	true-after-read	1
-scripts/hooks/block-rogue-claude-schedule.sh	cmdsub-devnull	1
-scripts/hooks/block-rogue-claude-schedule.sh	true-after-read	2
 scripts/hooks/block-rogue-codex-exec.sh	cmdsub-devnull	2
 scripts/hooks/block-rogue-codex-exec.sh	true-after-read	1
 scripts/hooks/block-subagent-park.sh	cmdsub-devnull	3
 scripts/hooks/block-subagent-park.sh	true-after-read	2
-scripts/hooks/block-tail-pipe-on-gates.sh	cmdsub-devnull	1
-scripts/hooks/block-tail-pipe-on-gates.sh	true-after-read	1
 scripts/hooks/block-terminal-write-fence.sh	cmdsub-devnull	2
 scripts/hooks/block-terminal-write-fence.sh	true-after-read	3
 scripts/hooks/block-unresolved-cr-merge.sh	cmdsub-devnull	22
@@ -241,8 +232,6 @@ scripts/hooks/guard-implementor-dispatch.sh	default-zero	1
 scripts/hooks/guard-implementor-dispatch.sh	true-after-read	9
 scripts/hooks/guard-judge-writes.sh	cmdsub-devnull	7
 scripts/hooks/guard-judge-writes.sh	true-after-read	1
-scripts/hooks/guard-pr-check-literal.sh	cmdsub-devnull	5
-scripts/hooks/guard-pr-check-literal.sh	true-after-read	1
 scripts/hooks/guard-relay-writes.sh	cmdsub-devnull	13
 scripts/hooks/guard-relay-writes.sh	true-after-read	1
 scripts/hooks/guard-subagent-model.sh	cmdsub-devnull	6
@@ -279,8 +268,6 @@ scripts/hooks/refresh-statusline-caches-periodic.sh	cmdsub-devnull	5
 scripts/hooks/refresh-statusline-caches-periodic.sh	default-zero	2
 scripts/hooks/refresh-statusline-caches-periodic.sh	true-after-read	4
 scripts/hooks/refresh-where-are-we-on-end.sh	cmdsub-devnull	1
-scripts/hooks/require-quiet-run.sh	cmdsub-devnull	1
-scripts/hooks/require-quiet-run.sh	true-after-read	1
 scripts/hooks/rtk-hook-guard.sh	cmdsub-devnull	3
 scripts/hooks/rtk-hook-guard.sh	true-after-read	1
 scripts/hooks/stop-chief-idle-guard.sh	cmdsub-devnull	5

@@ -24,7 +24,7 @@ mkcfg() { mkdir -p "$TMP/$1"; printf '%s\n' "$2" > "$TMP/$1/config.json"; printf
 EMPTY_CFG="$(mkcfg empty '{}')"
 
 echo "=== 1. Default-OFF native orchestration & worktree-ceiling keys ==="
-for k in antigravity_orchestration chief_dispatch implementor_lane_steering subagent_park worker_wakeup rogue_claude_schedule rogue_codex_exec worktree_ceiling; do
+for k in antigravity_orchestration chief_dispatch implementor_lane_steering subagent_park worker_wakeup rogue_codex_exec worktree_ceiling; do
     check_rc "default OFF for $k (missing config)" 1 env HIMMEL_CONFIG_DIR="$TMP/nonexistent" bash "$LIB" enabled "$k"
     check_rc "default OFF for $k (empty config)" 1 env HIMMEL_CONFIG_DIR="$EMPTY_CFG" bash "$LIB" enabled "$k"
 done
@@ -47,9 +47,9 @@ BAD_CFG="$(mkcfg bad '{"policy":{"workflowGuards": {broken')"
 check_rc "malformed JSON falls back to default OFF" 1 env HIMMEL_CONFIG_DIR="$BAD_CFG" bash "$LIB" enabled chief_dispatch
 check_rc "malformed JSON keeps an unlisted key ON" 0 env HIMMEL_CONFIG_DIR="$BAD_CFG" bash "$LIB" enabled some_future_guard
 
-echo "=== 4. status output lists all 8 keys ==="
+echo "=== 4. status output lists all 7 keys ==="
 status_out="$(env HIMMEL_CONFIG_DIR="$EMPTY_CFG" bash "$LIB" status)"
-status_want="$(printf '%s\toff\n' antigravity_orchestration chief_dispatch implementor_lane_steering subagent_park worker_wakeup rogue_claude_schedule rogue_codex_exec worktree_ceiling)"
+status_want="$(printf '%s\toff\n' antigravity_orchestration chief_dispatch implementor_lane_steering subagent_park worker_wakeup rogue_codex_exec worktree_ceiling)"
 if [ "$status_out" = "$status_want" ]; then
     ok "status prints all 8 default-off keys"
 else

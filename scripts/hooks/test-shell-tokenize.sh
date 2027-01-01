@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
 # Usage:
 #   bash scripts/quiet-run.sh suite -- bash scripts/hooks/test-shell-tokenize.sh
-#       run the suite; add --sync to rewrite both inlined copies from the lib
+#       run the suite; add --sync to rewrite the inlined copy from the lib
 #
 # Exit codes:
-#   0 - all cases passed (or --sync rewrote both copies)
+#   0 - all cases passed (or --sync rewrote the copy)
 #   1 - at least one case failed
 # shellcheck disable=SC2016 # the unit cases feed literal command text
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 LIB="$HERE/lib/shell-tokenize.sh"
-HOOKS=("$HERE/block-edit-live-settings.sh" "$HERE/guard-pr-check-literal.sh")
+HOOKS=("$HERE/block-edit-live-settings.sh")
 code_of() {
     awk '/^# shellcheck / || !/^[[:space:]]*#/' "$1"
 }
@@ -85,14 +85,14 @@ done
 SCRATCH=$(mktemp -d "${TMPDIR:-/tmp}/st-test.XXXXXX") || exit 1
 trap 'rm -rf "$SCRATCH"' EXIT
 FIRST_LINE=$(lib_block | sed -n 1p)
-awk -v b="$FIRST_LINE" '{print} !d && $0 == b {print ": drift"; d = 1}' "${HOOKS[1]}" > "$SCRATCH/hook.sh"
+awk -v b="$FIRST_LINE" '{print} !d && $0 == b {print ": drift"; d = 1}' "${HOOKS[0]}" > "$SCRATCH/hook.sh"
 if in_sync "$SCRATCH/hook.sh"; then fail "control: a mutated copy is reported in sync"
 else pass "control: a mutated copy is reported as drift"; fi
 sync_into "$SCRATCH/hook.sh"
-if in_sync "$SCRATCH/hook.sh" && [ "$(code_of "$SCRATCH/hook.sh"; echo x)" = "$(code_of "${HOOKS[1]}"; echo x)" ]; then
+if in_sync "$SCRATCH/hook.sh" && [ "$(code_of "$SCRATCH/hook.sh"; echo x)" = "$(code_of "${HOOKS[0]}"; echo x)" ]; then
     pass "control: sync restores the mutated copy"
 else fail "control: sync did not restore the mutated copy"; fi
-awk -v b="$FIRST_LINE" '$0 != b {print}' "${HOOKS[1]}" > "$SCRATCH/nobegin.sh"
+awk -v b="$FIRST_LINE" '$0 != b {print}' "${HOOKS[0]}" > "$SCRATCH/nobegin.sh"
 if in_sync "$SCRATCH/nobegin.sh"; then fail "control: a copy missing the first block line is reported in sync"
 else pass "control: a copy missing the first block line is reported as drift"; fi
 

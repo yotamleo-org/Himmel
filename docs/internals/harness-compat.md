@@ -565,7 +565,7 @@ Consequences for himmel's `.codex/hooks.json` matchers: **there is no
 `Read`/`Edit`/`Write`/`Grep` tool under Codex**, so the Codex edit matcher is
 `Edit|Write|MultiEdit|NotebookEdit|apply_patch`, and the edit guards
 (`block-edit-on-main`, `block-lesson-enforcement-writes`,
-`block-bank-lift-writes`, `block-himmel-config-writes`) read the target paths
+`block-himmel-config-writes`) read the target paths
 from the patch's `*** Add/Update/Delete File:` lines. `Bash`-matched guards *do* fire, but the
 command text is **PowerShell** (`Get-Content`, `Remove-Item`, …), so reader/
 destructive token lists tuned for bash shapes under-match. The `Bash` tool name
@@ -586,8 +586,6 @@ session-run-hook).
 Codex wiring and why — `shadow-ledger.mjs` ×7 + `session-run-hook.ts` ×4
 (observability, Claude-only events/plumbing), `trigger-cr-on-pr-create/push`
 (review-owed marker flow is Claude-driven), `block-jira-compound-write`,
-`block-tail-pipe-on-gates`,
-`block-chokepoint-env-prefix`,
 `orchestrator-inline-guard` (candidates to mirror through the platform wrappers — each
 needs the tool-name audit above first), `qmd-staleness-notice`
 (warn-only; cheap to mirror), and — the two the
@@ -600,10 +598,9 @@ entries — removed) and is gone entirely; hookify ON only in
 Codex (now off); security-guidance ON both, Codex side now off (runner-fatal);
 superpowers ON both; himmel-ops ON both (Codex side inert by design, mirrored into the project file).
 
-**Shell-surface guards mirrored.** `block-git-stash`,
-`block-rogue-claude-schedule`, `require-quiet-run` and `block-edit-live-settings`
+**Shell-surface guards mirrored.** `block-git-stash` and `block-edit-live-settings`
 were wired for Claude only; they are now in the `.codex/hooks.json` `Bash` chain,
-in the Claude chain's relative order. All four read `tool_input.command` (or `cmd`) on a shell
+in the Claude chain's relative order. Both read `tool_input.command` (or `cmd`) on a shell
 tool, which is the Codex shell payload too, so no hook script changed.
 Declared gap: `block-edit-live-settings`' Edit/Write arm
 reads `file_path`/`notebook_path`/`path`, and Codex edits through `apply_patch`,
