@@ -8,8 +8,9 @@ without_cut_keys() {
         | "-----END [A-Z0-9 _]*\($name)(?:-----)?" as $close
         | "(?:[\\s\"\u0027`,>]|\\\\+(?:[nrt]|\\n))*" as $gap
         | "(?:[ \\t\\r\"\u0027`,>]|\\\\+r)*(?:\\n|\\\\+n)[ \\t>\"\u0027`]*" as $newline
-        | "[A-Za-z0-9+/=]{20,}" as $long
-        | "(?=[A-Za-z]*(?:[0-9+/=]|[a-z][A-Z]))[A-Za-z0-9+/=]{1,19}(?![A-Za-z0-9+/=]|[ \\t]*[^\\s\"\u0027`,\\\\…])" as $short
+        | "(?=[A-Za-z]*(?:[0-9+/=]|[a-z][A-Z])|[A-Z]+(?![a-z]))" as $keylike
+        | "\($keylike)[A-Za-z0-9+/=]{20,}" as $long
+        | "\($keylike)[A-Za-z0-9+/=]{1,19}(?![A-Za-z0-9+/=]|[ \\t]*[^\\s\"\u0027`,\\\\…])" as $short
         | "(?:Proc-Type|DEK-Info|Version|Comment|Charset|Hash): [^\\n\\\\]*" as $header
         | "(?>(?:\($gap)(?:\($header)|\($long))|\($newline)\($short))*)" as $body
         | gsub("\($open)(?:[^-]|-(?!----BEGIN ))*?\($close)"

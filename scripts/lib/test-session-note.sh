@@ -172,6 +172,13 @@ $open
 after" "before
 $gone
 after"
+hides "cut off after a few capitals" "$open
+ABCD
+after" "$gone
+after"
+hides "a long word after the first line stays" "$open
+Electroencephalography continues here." "$gone
+Electroencephalography continues here."
 hides "only the last line" "before
 $close
 after" "before
