@@ -48,5 +48,5 @@ while kill -0 "$child" 2>/dev/null; do
     rc=0
     wait "$child" || rc=$?
 done
-himmel_flock -u 7
+[ "${HIMMEL_TURN_HELD#*:}" != "$$" ] || himmel_flock -u 7
 exit "$rc"

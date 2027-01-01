@@ -44,10 +44,16 @@ check "and frees it when it ends" "$(until_file "$W/s3.up")" yes
 
 wait "$LAST"
 # shellcheck disable=SC2016 # expanded by the child
-bash "$LIB/turns.sh" scan -- bash -c 'bash "$1/turns.sh" scan -- echo inside > "$2"' _ "$LIB" "$W/inside" 2> "$W/inside.err" & PIDS="$PIDS $!"
-check "a scan inside a scan uses its place" "$(until_true test -s "$W/inside")" yes
+bash "$LIB/turns.sh" scan -- bash -c 'bash "$1/turns.sh" scan -- echo inside > "$2"; : > "$2.done"; while [ -e "$2.done" ]; do sleep 0.05; done' _ "$LIB" "$W/inside" 2> "$W/inside.err" & PIDS="$PIDS $!"
+outer=$!
+check "a scan inside a scan uses its place" "$(until_true test -e "$W/inside.done"; cat "$W/inside")" "yes
+inside"
 check "without waiting" "$(cat "$W/inside.err")" ""
-wait "$!"
+bash "$LIB/turns.sh" scan -- touch "$W/beside" 2> "$W/beside.err" & PIDS="$PIDS $!"
+beside=$!
+check "the inner scan leaves the outer one its place" "$(until_true grep -q waiting "$W/beside.err")" yes
+rm "$W/inside.done"
+wait "$outer" "$beside"
 
 hold scan s4
 check "a scan holds the place" "$(until_file "$W/s4.up")" yes
