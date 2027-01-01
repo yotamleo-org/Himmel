@@ -37,7 +37,7 @@ mkdir -p "$tmp/ghr-root"
 printf 'himmel_github_token_vm2=%s\n' ghp_ROUNDSREADTOKEN > "$tmp/ghr-root/.env"
 export GH_READ_ENV_ROOT="$tmp/ghr-root" HIMMEL_SECRETS_KEYRING=off
 unset GH_TOKEN GITHUB_TOKEN himmel_github_token_vm2 CREDENTIALS_DIRECTORY
-export HOME="$tmp/home"
+export HOME="$tmp/home" HIMMEL_POLICY_FOLLOWS_HOME=1
 mkdir -p "$HOME/.config/himmel"
 printf '%s\n' 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef > "$HOME/.config/himmel/go-hmac.key"
 chmod 600 "$HOME/.config/himmel/go-hmac.key"

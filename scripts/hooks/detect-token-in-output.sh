@@ -10,7 +10,6 @@ tok_re='(ghs_[0-9A-Za-z_.-]{99,}[0-9A-Za-z_-]|gh[opusr]_[0-9A-Za-z]{36}|github_p
 b62="0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
 is_live_token() {
     local t="$1" body left seen="" ch c i j b n sum="" k prev=-1 run=0
-    [ "${t#ghp_HIMMELFIXTURE}" = "$t" ] || return 1
     case "$t" in
         github_pat_*) body="${t#github_pat_}" ;;
         AIzaSy*) body="${t#AIzaSy}" ;;
@@ -76,8 +75,6 @@ while [[ $rest =~ $scan_re ]]; do
             rest="${t:0:6}$split $rest"; continue
         fi
     fi
-    tail="${m#ghp_HIMMELFIXTURE}"
-    [ "$tail" = "$m" ] || rest="$tail$rest"
     long=0
     case "$rest" in [0-9A-Za-z]*) long=1 ;; esac
     if [[ $rest =~ ^(gh[opusr]_|github_pat_) ]]; then long=0; fi
@@ -90,7 +87,21 @@ while [[ $rest =~ $scan_re ]]; do
                case " ${fakes[*]-} " in *" $t "*) ;; *) fakes+=("$t") ;; esac
            fi ;;
     esac
-    case "$m" in AIzaSy*) rest="${m#AIzaSy}$rest" ;; esac
+    case "$m" in
+        AIzaSy*) rest="${m#AIzaSy}$rest" ;;
+        github_pat_*) rest="${m#github_pat_}$rest" ;;
+        gh[opusr]_*)
+            if [ "${#m}" -eq 40 ]; then rest="${m:4}$rest"
+            else
+                inner=${m:4}; found=""
+                while [[ $inner =~ gh[opusr]_[0-9A-Za-z]{36}|github_pat_[0-9A-Za-z_]{82} ]]; do
+                    found="$found${BASH_REMATCH[0]} "
+                    head="${inner%%"${BASH_REMATCH[0]}"*}"
+                    inner="${inner:${#head}+4}"
+                done
+                rest="$found$rest"
+            fi ;;
+    esac
 done
 done
 
@@ -131,7 +142,7 @@ if [[ $session =~ $tok_re ]]; then session=""; fi
 if [ "${#tokens[@]}" -eq 0 ]; then
     what="a token-shaped value"
     if [ "${#fakes[@]}" -gt 1 ]; then what="${#fakes[@]} token-shaped values"; fi
-    pmsg="TOKEN-IN-OUTPUT PLACEHOLDER: ${what} ($(describe "${fakes[@]}")) in a ${tool} tool call or result${session:+ in session ${session}} is a test fixture (the fixture prefix, no GitHub checksum, or a short, repeated or sequential body), not a credential. Nothing to rotate; the operator was not paged."
+    pmsg="TOKEN-IN-OUTPUT PLACEHOLDER: ${what} ($(describe "${fakes[@]}")) in a ${tool} tool call or result${session:+ in session ${session}} is a test fixture (no GitHub checksum, or a short, repeated or sequential body), not a credential. Nothing to rotate; the operator was not paged."
     if command -v jq >/dev/null 2>&1; then
         jq -cn --arg m "$pmsg" '{systemMessage: $m}'
     else
