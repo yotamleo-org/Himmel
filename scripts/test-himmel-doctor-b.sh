@@ -2201,7 +2201,7 @@ fi
 rm -rf "$c41_t"
 
 echo "== C41: a GitHub App installation token as a bare argument, long and old form -> WARN; the prefix in a name -> OK =="
-c41_long="ghs""_$(printf 'a_b.c-%.0s' $(seq 1 20))eeee"
+c41_long="ghs""_$(printf 'a_b.c-%.0s' $(seq 1 86))eeee"
 c41_old="_$(printf 'k7%.0s' $(seq 1 18))"
 for c41_tok in "$c41_long" "ghp$c41_old" "gho$c41_old" "ghu$c41_old" "ghs$c41_old" "ghr$c41_old"; do
     c41_setup
