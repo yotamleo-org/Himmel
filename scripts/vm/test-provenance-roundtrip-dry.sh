@@ -28,9 +28,9 @@ EOF
 
 cat >"$FAKEBIN/fakepy" <<'EOF'
 #!/usr/bin/env bash
-code="$2"
-case "$code" in *'json.load(open(sys.argv[1]))'*) exec python3 -I -c "$code" "${@:3}" ;; esac
-shift 3
+code="$3"
+case "$code" in *'json.load(open(sys.argv[1]))'*) exec python3 -I -c "$code" "${@:4}" ;; esac
+shift 4
 verb=$(printf '%s\n' "$code" | grep -o 'vbox\.[a-z_]*' | tail -n1)
 printf 'PY %s %s\n' "$verb" "$*" >> "$FAKE_LOG"
 case "$verb" in

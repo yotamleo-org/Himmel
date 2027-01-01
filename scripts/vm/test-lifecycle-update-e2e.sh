@@ -302,7 +302,7 @@ exit 0
 EOF
 cat >"$FAKEBIN/fakepy" <<'EOF'
 #!/usr/bin/env bash
-code="$2"; shift 3
+code="$3"; shift 4
 verb=$(printf '%s\n' "$code" | grep -o 'vbox\.[a-z_]*' | tail -n1)
 printf 'PY %s %s\n' "$verb" "$*" >> "$FAKE_LOG"
 [ -z "${FAKE_RESTORE_FAIL:-}" ] || [ "$verb" != vbox.power_off ] || exit 1

@@ -17,7 +17,7 @@ cat > "$t/scan.py" << 'PY'
 import re
 import sys
 
-start = re.compile(r"""(?:\bpython[\d.]*["']?|"?\$\{?(?!PRECOMMIT_PY_CMD\b)\w*(?:py|PY|python|PYTHON)\w*(?:\[@\])?\}?"?)((?: +-[A-Za-z]+)*?) +(?:-c\b|-(?= )|<<)""")
+start = re.compile(r"""(?:\bpython[\d.]*["']?|\bpy_armor\w*|"?\$\{?(?!PRECOMMIT_PY_CMD\b)\w*(?:py|PY|python|PYTHON)\w*(?:\[@\])?\}?"?)((?: +-[A-Za-z]+)*?) +(?:-c\b|-(?= )|<<)""")
 read = 0
 for name in sys.stdin.read().split("\0"):
     if not name or re.search(r"(^|/)(test[-_]|testlib)|/(tests|fixtures)/|^scripts/evidence/drivers/|^scripts/lib/adopt-test-fixture", name):
@@ -48,9 +48,11 @@ python3 tool.py -c x
 "${TOOL_PY_CMD[@]}" - "$1" <<PY
 /usr/bin/python3.12 <<PY
 "$PYTHON" -I - "$1" <<PY
+py_armor_capture -c "import json"
+py_armor -I - "$1" <<PY
 SH
 git init -q "$t/small" && mv "$t/a.sh" "$t/small/" && git -C "$t/small" add a.sh
-is "the search names a bare start and no other line" "$(scan "$t/small" | cut -d: -f2 | tr '\n' ' ')" = '1 2 6 7 8 '
+is "the search names a bare start and no other line" "$(scan "$t/small" | cut -d: -f2 | tr '\n' ' ')" = '1 2 6 7 8 10 '
 
 mkdir -p "$t/start" "$t/vault/20-Areas" "$t/home"
 for module in argparse json pathlib re unicodedata; do
@@ -63,7 +65,7 @@ rm -f "$t/loaded"
 
 echo '[]' > "$t/installed.json"
 ( cd "$t/start" && bash "$repo/scripts/check-tooling-catalog.sh" --installed "$t/installed.json" ) > "$t/out" 2>&1
-is "the catalog check answers" -s "$t/out"
+grep -q "ERR tooling-catalog disagrees" "$t/out"; say $? "the catalog check compares the installed set"
 clean "the catalog check"
 
 note="$t/vault/20-Areas/note.md"
