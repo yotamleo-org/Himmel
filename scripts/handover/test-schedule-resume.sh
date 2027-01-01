@@ -143,6 +143,8 @@ if [ "$1" = "-l" ]; then
     case "$READ" in
         ok) cat "$CRON_OUT"; exit 0 ;;
         none) echo "no crontab for $(id -un)" >&2 ;;
+        rows) cat "$CRON_OUT"; echo "no crontab for $(id -un)" >&2 ;;
+        flaky) [ ! -e "$CRON_OUT.again" ] || echo "no crontab for $(id -un)" >&2; : > "$CRON_OUT.again" ;;
         path) echo "crontab: cannot read /srv/no crontab for x/spool: Permission denied" >&2 ;;
     esac
     exit 1
@@ -155,13 +157,14 @@ printed() {
     READ="$1" CRON_OUT="$TMP/t7-cron" PATH="$TMP/read-bin:$PATH" sh -c "$2" >/dev/null 2>&1
     printf '%s %s %s' "$(grep -c keepme "$TMP/t7-cron")" "$(grep -c HIMMEL-Resume-x "$TMP/t7-cron")" "$(grep -c 'claude --settings' "$TMP/t7-cron")"
 }
-for read in path silent; do
+for read in path silent rows flaky; do
     assert_rc "T7 printed install after a failed read ($read) changes nothing" "1 1 0" "$(printed "$read" "$cron_line")"
     assert_rc "T7 printed removal after a failed read ($read) changes nothing" "1 1 0" "$(printed "$read" "$remove_line")"
 done
 assert_rc "T7 printed install keeps the other jobs" "1 1 1" "$(printed ok "$cron_line")"
 assert_rc "T7 printed install works without a crontab" "0 0 1" "$(printed none "$cron_line")"
-assert_rc "T7 printed removal keeps the other jobs" "1 0 0" "$(printed ok "$remove_line")"
+assert_rc "T7 printed removal keeps the other jobs" "1 1 0" "$(printed ok "$cron_line
+$remove_line")"
 
 pct_prof="$TMP/100%/profiles"
 mkdir -p "$pct_prof" || exit 1

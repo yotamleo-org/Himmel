@@ -116,10 +116,10 @@ EOF
 # WARNING: 'at' is not installed; falling back to crontab. crontab entries
 # are RECURRING - this fires daily at $RESUME_TIME until you remove it.
 # Step 1 - add a one-line entry to your crontab:
-t=\$(crontab -l 2>/dev/null) || case "\$(export LC_ALL=C; crontab -l 2>&1)" in "no crontab for \$(id -un)"|"crontab: no crontab for \$(id -un)") t= ;; *) echo "cannot read the crontab, nothing changed"; false ;; esac && printf '%s\n' \${t:+"\$t"} "$mm $hh * * * claude --settings \"$SR_SETTINGS_CRON\"$SR_MCP_CRON \"$SR_PROMPT_CRON\"" | crontab -
+t=\$(export LC_ALL=C; crontab -l 2>&1); case "\$?:\$t" in 0:*) ;; "1:no crontab for \$(id -un)"|"1:crontab: no crontab for \$(id -un)") t= ;; *) echo "cannot read the crontab, nothing changed"; false ;; esac && printf '%s\n' \${t:+"\$t"} "$mm $hh * * * claude --settings \"$SR_SETTINGS_CRON\"$SR_MCP_CRON \"$SR_PROMPT_CRON\" # HIMMEL-Resume-manual" | crontab -
 
 # Step 2 - REMOVE the entry after it has fired once:
-t=\$(crontab -l) && printf '%s\n' "\$t" | grep -v 'HIMMEL-Resume' | crontab -
+t=\$(crontab -l) && printf '%s\n' "\$t" | grep -v '# HIMMEL-Resume-manual\$' | crontab -
 
 # To install 'at' for one-shot scheduling instead:
 #   Debian/Ubuntu:  sudo apt install at && sudo systemctl enable --now atd
