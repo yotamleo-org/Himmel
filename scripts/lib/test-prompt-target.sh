@@ -11,7 +11,7 @@ fails=0
 ok() { echo "ok - $1"; }
 bad() { echo "FAIL - $1"; fails=$((fails + 1)); }
 
-unset PROMPT_TARGET_OK PROMPT_TARGETS_FILE PROMPT_TARGETS_ALIASES
+unset PROMPT_TARGET_OK PROMPT_TARGETS_FILE SUPPORTED_MODELS_FILE
 # shellcheck source=scripts/lib/himmel-tmp.sh
 . "$HERE/himmel-tmp.sh" || exit 1
 tmp="$(himmel_tmp_mkdir prompt-target-test)" || exit 1
@@ -32,8 +32,14 @@ write_record() {
   ], scan: [], untuned: []}' > "$tmp/targets.json"
 }
 write_record
-printf '%s\n' '{"alias":{"opus":"claude-opus-5-5","sonnet":"claude-sonnet-5-5","haiku":"claude-haiku-5-5","fable":"claude-fable-5-2"}}' > "$tmp/aliases.json"
-export PROMPT_TARGETS_FILE="$tmp/targets.json" PROMPT_TARGETS_ALIASES="$tmp/aliases.json"
+model_list() {
+  jq -n 'reduce $ARGS.positional[] as $p ({version: 1, updated: "2026-12-01", family_defaults: {}, models: []};
+    ($p | split(" ")) as [$fam, $ver] | ("claude-\($fam)-" + ($ver | gsub("[.]"; "-"))) as $id
+    | .family_defaults[$fam] = $id
+    | .models += [{id: $id, family: $fam, line: "claude:\($fam)", version: $ver, status: "current"}])' --args "$@"
+}
+model_list "opus 5.5" "sonnet 5.5" "haiku 5.5" "fable 5.2" > "$tmp/models.json"
+export PROMPT_TARGETS_FILE="$tmp/targets.json" SUPPORTED_MODELS_FILE="$tmp/models.json"
 
 run() {
   local m="$1"
@@ -116,23 +122,23 @@ run gpt-6.2-astra "$ROOT/$B"
 silent "a GPT tier at tuned_for"
 for pair in opus:5 sonnet:5 haiku:5 fable:5; do
   fam="${pair%%:*}"
-  printf '{"alias":{"%s":"claude-%s-4-1"}}\n' "$fam" "$fam" > "$tmp/one.json"
+  model_list "$fam 4.1" > "$tmp/one.json"
   jq --arg fam "$fam" '.surfaces[0].targets = {($fam): {tuned_for: "5", checked: "5"}}' "$tmp/targets.json" > "$tmp/one-targets.json"
-  out="$(PROMPT_TARGETS_ALIASES="$tmp/one.json" PROMPT_TARGETS_FILE="$tmp/one-targets.json" bash "$READER" check --model "$fam" "$ROOT/$A" 2>&1)"; rc=$?
-  expect "the alias $fam is compared as the table's id" 3
-  says "the alias $fam is compared as the table's id" "this launch runs claude-$fam-4-1"
+  out="$(SUPPORTED_MODELS_FILE="$tmp/one.json" PROMPT_TARGETS_FILE="$tmp/one-targets.json" bash "$READER" check --model "$fam" "$ROOT/$A" 2>&1)"; rc=$?
+  expect "the alias $fam is compared as the list's id" 3
+  says "the alias $fam is compared as the list's id" "this launch runs claude-$fam-4-1"
   lacks "the suggestion is left out below tuned_for ($fam)" "Launch claude-"
 done
-real="$ROOT/scripts/lanes/routing-table.json"
-for id in $(jq -r '.alias[]' "$real"); do
+real="$ROOT/scripts/models/supported-models.json"
+for id in $(jq -r '.family_defaults | .haiku, .sonnet, .opus, .fable' "$real"); do
   line="$(. "$HERE/current-models.sh"; printf '%s\n' "$id" | current_models_versions)"
   fam="$(printf '%s' "$line" | cut -f2)"; maj="$(printf '%s' "$line" | cut -f3)"; min="$(printf '%s' "$line" | cut -f4)"
   [ -n "$fam" ] || { bad "the version of $id comes from current_models_versions"; continue; }
   jq --arg fam "$fam" --arg v "$maj.$min" '.surfaces[0].targets = {($fam): {tuned_for: $v, checked: $v}}' "$tmp/targets.json" > "$tmp/one-targets.json"
-  out="$(PROMPT_TARGETS_ALIASES="$real" PROMPT_TARGETS_FILE="$tmp/one-targets.json" bash "$READER" check --model "$id" "$ROOT/$A" 2>&1)"; rc=$?
-  [ "$rc$out" = 0 ] && ok "the version of $id the alias table names comes from current_models_versions" || bad "the version of $id the alias table names comes from current_models_versions: $rc [$out]"
+  out="$(SUPPORTED_MODELS_FILE="$real" PROMPT_TARGETS_FILE="$tmp/one-targets.json" bash "$READER" check --model "$id" "$ROOT/$A" 2>&1)"; rc=$?
+  [ "$rc$out" = 0 ] && ok "the version of $id the model list names comes from current_models_versions" || bad "the version of $id the model list names comes from current_models_versions: $rc [$out]"
   jq --arg fam "$fam" --arg v "$maj.$((min + 1))" '.surfaces[0].targets = {($fam): {tuned_for: $v, checked: $v}}' "$tmp/targets.json" > "$tmp/one-targets.json"
-  out="$(PROMPT_TARGETS_ALIASES="$real" PROMPT_TARGETS_FILE="$tmp/one-targets.json" bash "$READER" check --model "$id" "$ROOT/$A" 2>&1)"; rc=$?
+  out="$(SUPPORTED_MODELS_FILE="$real" PROMPT_TARGETS_FILE="$tmp/one-targets.json" bash "$READER" check --model "$id" "$ROOT/$A" 2>&1)"; rc=$?
   expect "$id one minor below a target" 3
 done
 
@@ -211,13 +217,13 @@ rm -f "$tmp/targets.json"
 run claude-opus-5-5 "$ROOT/$A"
 expect "a missing record" 2
 write_record
-out="$(PROMPT_TARGETS_ALIASES="$tmp/absent.json" bash "$READER" check --model opus "$ROOT/$A" 2>&1)"; rc=$?
-expect "a missing alias table for an alias" 2
-out="$(PROMPT_TARGETS_ALIASES="$tmp/absent.json" bash "$READER" check --model opus "$ROOT/$N" 2>&1)"; rc=$?
-expect "a missing alias table for an alias and a file with no row" 0
-silent "a missing alias table for an alias and a file with no row"
-out="$(PROMPT_TARGETS_ALIASES="$tmp/absent.json" bash "$READER" check --model claude-opus-5-5 "$ROOT/$A" 2>&1)"; rc=$?
-expect "a full id needs no alias table" 0
+out="$(SUPPORTED_MODELS_FILE="$tmp/absent.json" bash "$READER" check --model opus "$ROOT/$A" 2>&1)"; rc=$?
+expect "a missing model list for an alias" 2
+out="$(SUPPORTED_MODELS_FILE="$tmp/absent.json" bash "$READER" check --model opus "$ROOT/$N" 2>&1)"; rc=$?
+expect "a missing model list for an alias and a file with no row" 0
+silent "a missing model list for an alias and a file with no row"
+out="$(SUPPORTED_MODELS_FILE="$tmp/absent.json" bash "$READER" check --model claude-opus-5-5 "$ROOT/$A" 2>&1)"; rc=$?
+expect "a full id needs no model list" 0
 mkdir -p "$tmp/bin"
 for t in awk cat grep dirname tr sed; do ln -s "$(command -v "$t")" "$tmp/bin/$t"; done
 out="$(PATH="$tmp/bin" "$BASH_BIN" "$READER" check --model claude-opus-5-5 "$ROOT/$A" 2>&1)"; rc=$?

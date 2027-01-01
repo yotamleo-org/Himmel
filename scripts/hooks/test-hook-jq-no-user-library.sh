@@ -206,6 +206,7 @@ scripts/lib/pr-poll-own-comment.sh	pending	-	-
 scripts/lib/release-check.sh	pending	-	-
 scripts/lib/review-merge-gate.sh	pending	-	-
 scripts/lib/session-name.sh	pending	-	-
+scripts/lib/session-note.sh	pending	-	-
 scripts/lib/session-transcript.sh	pending	-	-
 scripts/lib/update-channel.sh	pending	-	-
 scripts/lib/usage-cache-identity.sh	pending	-	-

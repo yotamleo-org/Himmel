@@ -160,7 +160,7 @@ EOF
 }
 
 declared=$(printf '%s\n' "$GUARDS" | sed -n 's/^\([A-Za-z0-9_.-]*\.sh\)|||.*/\1/p')
-wired=$(jq -r '.hooks.PreToolUse[]? | select(.matcher=="Bash" or .matcher=="*" or .matcher=="Bash|Monitor" or .matcher=="Bash|PowerShell")
+wired=$(jq -r '.hooks.PreToolUse[]? | select(.matcher=="Bash" or .matcher=="*" or .matcher=="Bash|Monitor")
   | .hooks[]?.command' "$SETTINGS" 2>/dev/null \
   | grep -o 'scripts/hooks/[A-Za-z0-9_.-]*\.sh' | sed 's|scripts/hooks/||' | sort -u)
 NOT_COMMAND_GUARDS=" auto-arm-on-cap.sh guard-worker-context-handoff.sh block-subagent-park.sh guard-identical-denied-retry.sh run-hook-with-bash.js "

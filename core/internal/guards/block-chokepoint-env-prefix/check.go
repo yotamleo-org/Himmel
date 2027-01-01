@@ -58,7 +58,7 @@ func allows(in guards.Input) bool {
 	if !ok {
 		return false
 	}
-	if tool != "Bash" && tool != "PowerShell" && tool != "" {
+	if tool != "Bash" && tool != "" {
 		return true
 	}
 	registry, _ := shell.Lookup(in.Env, "CHOKEPOINT_REGISTRY")
