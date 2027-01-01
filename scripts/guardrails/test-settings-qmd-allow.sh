@@ -2,8 +2,6 @@
 # a chief launched with --strict-mcp-config registers qmd as
 # mcp__qmd__* (not the plugin-scoped mcp__plugin_qmd_qmd__*), so the project
 # allow list must pre-approve BOTH spellings of the read-only query/get tools.
-#
-# Usage: bash scripts/guardrails/test-settings-qmd-allow.sh
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"

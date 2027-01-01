@@ -2,69 +2,7 @@
 # bash-ast.sh — one entry point that parses a Bash command once (shfmt
 # --to-json) and returns its COMMAND POSITIONS, so a PreToolUse guard reads
 # where each simple command runs instead of re-tokenizing the text.
-#
-#   bash_ast_positions CMD [S0] [TAGS] — prints one JSON array; each element is
-#   one simple command (inside substitutions, subshells, nested `bash -c` and
-#   `eval` bodies too):
-#
-#     prog     the program after unwrapping command/builtin/exec/nohup/env and
-#              the zsh precommand words noglob/nocorrect/-, basename only (an
-#              =cmd word reads as cmd); null for a redirect-only statement
-#     argv     [arg] from the program word on; arg is {t:"lit", v, g, raw}
-#              (one per word bash makes: brace expansion splits a word, g = an
-#              unquoted glob char survived) or {t:"dyn"|"amb", raw}
-#     via      the wrappers unwrapped, in order; lookup = `command -v/-V`
-#     redirs   [{op, fd, w:arg|null, hdoc, text}]: a heredoc body is DATA
-#              (hdoc true, w null, text its literal body or null)
-#     assigns  the names of prefix assignments
-#     cwd      the directories it can run in: each a chain of cd targets
-#              from the caller's cwd ([] = that cwd), null = unknown
-#     ecwd     where its words expand and its redirects open: cwd, except
-#              that `env -C D` moves only cwd
-#     in       enclosing contexts: pipe subshell brace compound bg subst
-#              coproc shell-c eval
-#     opaque   why this model cannot see what runs (sudo, xargs, find
-#              -exec, source, a non-literal command word, a shell reading
-#              stdin, …), else null
-#     body     the literal `bash -c`/`eval` body, re-parsed into the
-#              positions that follow it
-#     stdin    true when it is a shell reading its script from stdin, directly
-#              or as the inner command of a runner (nice sh, timeout 5 sh); a
-#              shell given -c or a script file is false; every position has it
-#     pipe     {id, stage, n}: the innermost pipeline it runs in, its stage
-#              (0-based) of n, else null. A brace group, subshell, loop or
-#              `bash -c` body takes its element's stage; a $(…) or backtick
-#              body is its own pipeline and never inherits one
-#
-#   S0 is the starting cwd set (default [[]]); TAGS the starting `in`.
-#   rc 2 = shfmt or jq missing (the message says so; the caller fails closed),
-#   rc 3 = shfmt could not parse the command, rc 4 = the model failed (the main
-#   call or any jq step after it: a body is never dropped with rc 0), rc 5 =
-#   the model ran past its bound: BASH_AST_TIMEOUT_S (1-13) when set, else
-#   10 s plus 1 s per KiB of command past 4 KiB, at most 40 s, which stays 5 s
-#   inside the hook runner's member window; BASH_AST_MAX_S caps either (a
-#   standalone hook with a 15 s entry timeout sets it). One deadline covers the
-#   command and every nested body. The timeout comes from timeout-bin.sh. A
-#   timeout appends the command to
-#   $XDG_STATE_HOME/himmel/bash-ast-timeouts.log. Every caller denies on rc 5.
-#
-# Nav algebra: `a && b` runs b where a succeeded, `a || b` where a failed; a
-# failed cd does not move. A subshell, `&`, `$(…)` and coproc do not carry a
-# cd out. A pipe carries its LAST element's cd out as one candidate beside
-# the cwd it started in (bash runs it in a subshell, zsh in the current
-# shell). A loop, an if or a case whose body moves the cwd, a function, a
-# `source`, an `eval`, `set`/`shopt`/`alias`, a declare/export, or an
-# assignment to CDPATH, HOME, PWD, OLDPWD, GLOBIGNORE, BASHOPTS or SHELLOPTS
-# adds an unknown candidate from there on; a CDPATH prefix assignment (or
-# `env CDPATH=…`) on a `bash -c`/`eval` command gives its body that candidate
-# from the start. `env -C D` moves only its own
-# command. A cd target that is not one literal non-glob word, `cd -`, `popd`
-# and a bare `pushd` are unknown. Past 16 candidates the set is unknown.
-#
-# The model below is a verbatim copy of the canonical
-# scripts/hooks/lib/bash-ast.jq (a hook reads no .jq file at run time, so the
-# integrity pin covers it here); test-bash-ast.sh fails when they drift.
-#
+# The model is embedded, a copy of scripts/hooks/lib/bash-ast.jq: a file read at run time would escape the hook's integrity pin.
 
 IFS= read -r -d '' _BASH_AST_JQ <<'BASH_AST_JQ_EOF' || true # swallow-ok: read -d '' returns 1 at the heredoc's end
 # bash-ast.jq — the shared Bash command model. Input: the

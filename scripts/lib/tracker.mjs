@@ -1,11 +1,5 @@
 #!/usr/bin/env node
-// tracker.mjs — JS mirror of the tracker seam's normalisation. One owner of the normalised item shape
-// {id,title,status,type,fix_version,epic}: tracker-jira.sh and tracker-local.sh
-// shell out to it, and board / where-are-we / cloud-route import it.
-//
-//   node tracker.mjs normalize-jira        Jira `get --json` on stdin -> item JSON
-//   node tracker.mjs local-get <file>      one local store item file -> item JSON
-//   node tracker.mjs field <name>          item JSON on stdin -> one field, bare
+// tracker.mjs — JS mirror of the tracker seam's normalisation.
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
