@@ -508,11 +508,13 @@ function bareCalls(top) {
   const covered = wrapperLine(own);
   const out = [];
   const before = own.slice(0, Math.max(covered - 1, 0)).filter((l) => !/^\s*#/.test(l));
-  const loads = before.filter((l) => /(^|[\s;&|({])(\.|source)\s+\S/.test(l));
-  const mayLoad = (name) => before.some((l) => l.includes(name)) && loads.some((l) => l.includes(name) || !/(^|[^$\w{-])[\w.-]+\.sh\b/.test(l));
+  const files = before.flatMap((l) => l.replace(/\s#.*$/, '').replace(/\d?>\s*\S+/g, '').split(/;|&&|\|\|/))
+    .map((c) => /^[\s({!]*(?:(?:then|else|do)\s+)?(?:\.|source)\s+(.+)$/.exec(c)).filter(Boolean).map((m) => m[1].split('/').pop());
+  const holds = (v, name) => before.some((l) => l.includes(name) && new RegExp('(^|\\W)' + v + '(=|\\s+in\\s)').test(l));
+  const loads = (name) => files.some((f) => f.includes(name) || [...f.matchAll(/\$\{?(\w+)/g)].some((m) => holds(m[1], name)));
   for (const lib of covered ? sourcedClosureFn()(path.join(ROOT, top), ROOT).libs : []) {
     const first = path.relative(ROOT, lib);
-    if (!mayLoad(path.basename(lib)) || WRAPPERS.includes(first)) continue;
+    if (!loads(path.basename(lib)) || WRAPPERS.includes(first)) continue;
     for (const rel of loadedBy(first)) {
       const lines = rd(rel).split('\n');
       const at = wrapperLine(lines);
@@ -1697,13 +1699,15 @@ lc_rows() {
         fx scripts/hooks/a.sh <<'FX'
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 LIB="$HERE/../lib/early.sh"
-. "$LIB"
+. "$LIB" # not other.sh
 if type -P jq >/dev/null 2>&1; then jq() { HOME=/dev/null command jq "$@"; }; fi
 bash "$HERE/../tools/mid.sh"
 FX
         fx scripts/hooks/b.sh <<'FX'
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 LIB="$HERE/../lib/early.sh"
+OTHER="$HERE/../lib/none.sh"
+[ ! -r "$OTHER" ] || . "$OTHER"
 if type -P jq >/dev/null 2>&1; then jq() { HOME=/dev/null command jq "$@"; }; fi
 . "$LIB"
 FX
