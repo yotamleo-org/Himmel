@@ -794,7 +794,7 @@ def youtube_scrapling(video_id: str, vault):
     py = yt_scrapling_python()
     if py is None:
         return None, "scrapling venv missing"
-    cmd = [py, str(YT_HELPER), "--video-id", video_id]
+    cmd = [py, str(YT_HELPER), f"--video-id={video_id}"]
     if vault is not None:
         cmd += ["--vault", str(vault)]
     try:

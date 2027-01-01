@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# PreToolUse hook for Bash/PowerShell — codex-lane terminal write-fence.
+# PreToolUse hook for Bash — codex-lane terminal write-fence.
 #
 # WHY: the codex-direct lane runs himmel's deny-guards through the
 # .codex/hooks.json adapter, but block-edit-on-main.sh is wired ONLY on the
@@ -12,13 +12,13 @@
 # so this hook is the codex-lane classifier SUBSTITUTE for the terminal write
 # surface, wired ONLY in .codex/hooks.json.
 #
-# Two classes, both scoped to a tool_input.command (Bash/PowerShell payloads):
+# Two classes, both scoped to a tool_input.command (Bash payloads):
 #
 #   (a) EXTERNAL-WRITE — plain/force git push; git remote-URL rewrite
 #       (remote set-url / config ...url); gh PR-mutations (create/merge/close/
 #       edit/review/comment/api/…) with a read carve-out (gh issue *, gh pr
 #       view/diff/checks/status/list, gh run view/list/watch); and network CLIs
-#       (curl/wget/iwr/irm/Invoke-WebRequest/Invoke-RestMethod). FAIL-CLOSED:
+#       (curl/wget). FAIL-CLOSED:
 #       denied UNLESS the named opt-in CODEX_EXTERNAL_WRITES_OK=1 is set,
 #       or the operator's config.json
 #       grants the payload's lane that one exact command shape
@@ -31,8 +31,7 @@
 #       main/master, or the PRIMARY checkout on a feature branch), regardless
 #       of the cwd's own branch — closing the gap where a subagent wrote into
 #       the primary checkout from an unrelated cwd and this class never saw
-#       it. The git-commit and PowerShell-writer (Set-Content/Out-File/
-#       Add-Content) arms have no extractable target, so they keep this
+#       it. The git-commit arm has no extractable target, so it keeps this
 #       lane's ORIGINAL cwd predicate (is_on_main on
 #       tool_input.cwd, fail-open on a feature branch or an unreadable
 #       branch, honouring a repo-root .single-writer marker) — a deliberate,
@@ -45,8 +44,7 @@
 # Known limitations (accidental-shape guard, like block-worker-write-fence /
 # block-read-secrets): a write verb displaced from command position (env-prefix
 # `FOO=1 git push`, sudo/xargs/timeout wrappers, hyphenated aliases) is missed
-# (under-block); command-text scanning shares those wrapper/quoting gaps. A
-# `.exe` suffix on the Windows lane (`git.exe push`, `curl.exe`) IS handled.
+# (under-block); command-text scanning shares those wrapper/quoting gaps.
 #
 # Exit codes: 0 allow; 2 block (stderr shown to the model). Bash 3.2-safe.
 [ -n "${LC_ALL:-}${LANG:-}" ] || export LANG=C
@@ -71,7 +69,7 @@ LIB_OK=1
 input=$(cat)
 tool=$(printf '%s' "$input" | jq -r '.tool_name // empty' 2>/dev/null || true)
 case "$tool" in
-    Bash|PowerShell|"") ;;
+    Bash|"") ;;
     *) exit 0 ;;
 esac
 
@@ -105,7 +103,7 @@ if [ "${CODEX_EXTERNAL_WRITES_OK:-0}" != "1" ]; then
     gu_shape='(git(\.exe)?([[:space:]]+-[^[:space:];&|]+([[:space:]]+[^[:space:];&|]+)?)*[[:space:]]+remote[[:space:]]+set-url|git(\.exe)?([[:space:]]+-[^[:space:];&|]+([[:space:]]+[^[:space:];&|]+)?)*[[:space:]]+config([[:space:]]+-[^[:space:];&|]+([[:space:]]+[^[:space:];&|]+)?)*([[:space:]]+(set|add|replace-all))?([[:space:]]+-[^[:space:];&|]+([[:space:]]+[^[:space:];&|]+)?)*[[:space:]]+[^[:space:];&|]*(url|insteadof)[[:space:]]+[^[:space:];&|]|git(\.exe)?[[:space:]]+([^;&|]*[[:space:]])?(-c|--config-env)[=[:space:]]*[^[:space:];&|]*insteadof=)'
     gh_shape='gh(\.exe)?([[:space:]]|$)'
     gh_allow='gh(\.exe)?[[:space:]]+(issue([[:space:]]|$)|pr[[:space:]]+(view|diff|checks|status|list)([[:space:]]|$)|run[[:space:]]+(view|list|watch)([[:space:]]|$))'
-    net_shape='(curl|wget|invoke-webrequest|invoke-restmethod|iwr|irm)(\.exe)?([[:space:]]|$)'
+    net_shape='(curl|wget)([[:space:]]|$)'
 
     grant=''
     if [ "$LIB_OK" = 1 ]; then
