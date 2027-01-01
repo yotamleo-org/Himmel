@@ -17,14 +17,14 @@ while IFS= read -r f; do
     checked=$((checked + 1))
     while IFS= read -r m; do
         [ -n "$m" ] || continue
-        p="$(printf '%s' "${m#github.com/}" | tr '[:upper:]' '[:lower:]')"
+        p="${m#*github.com/}"
         p="${p%.git}"
         case "$p" in
             */*) printf '%s\n' "$tracked" | grep -Fxq "$p" ;;
             *) printf '%s\n' "$tracked" | cut -d/ -f1 | grep -Fxq "$p" ;;
         esac || { echo "linked repository not a tracked upstream: $f"; fail "a manifest or template links an untracked repository"; }
     done <<EOF
-$(grep -ohE 'github\.com/[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)?' "$f")
+$(grep -ohiE '(^|[^a-z0-9-])github\.com/[a-z0-9_.-]+(/[a-z0-9_.-]+)?' "$f" | tr '[:upper:]' '[:lower:]')
 EOF
 done <<EOF
 $files
