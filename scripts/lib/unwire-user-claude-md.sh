@@ -119,7 +119,7 @@ unwire_user_claude_md() (
   fi
   if [ "$_ucm_delete_empty" -eq 1 ]; then
     aside="$target.himmel-removing.$$"
-    mv -- "$target" "$aside" || return 1 # prim-ok: a rename beside the file, so a late edit is in what was moved
+    mv -- "$target" "$aside" || return 1 # prim-ok: a rename in the same folder, so an edit that comes late moves along
     if ! _ucm_still_as_read "$aside"; then
       mv -n -- "$aside" "$target" || true # prim-ok: puts the user's own file back and never over a newer one
       [ ! -e "$aside" ] || echo "unwire-user-claude-md: $target was written anew meanwhile; the version before it is at $aside" >&2
