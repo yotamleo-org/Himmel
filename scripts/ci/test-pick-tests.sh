@@ -306,6 +306,7 @@ while read -r path wants; do
 done << 'ROWS'
 scripts/ci/run-shell-tests.sh scripts/cr/test-pr-check-offbox.sh scripts/cr/test-pr-check-offbox-b.sh scripts/cr/test-pr-check-offbox-d.sh
 scripts/lib/critics-config.sh scripts/handover/test-pr-merge.sh
+scripts/lib/himmel-tmp.sh scripts/audits/test-dropped-work.sh scripts/audits/test-own-limits.sh
 docs/setup/settings-template.json scripts/test-adopt.sh scripts/test-adopt-qmd-jira.sh scripts/test-adopt-user-luna.sh
 ROWS
 # shellcheck disable=SC2016

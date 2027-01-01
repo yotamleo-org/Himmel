@@ -6,7 +6,7 @@ One line per test: the test, the reason, and its seconds when it is left to the 
 longer than LONGEST that does not name the changed file. A test counts when it, a library it loads or a
 test it starts
 
-- names the file by a path relative to its own folder, or copies it; a library also by a path from the root,
+- loads the file, names it by a path relative to its own folder, or copies it; a library also by a path from the root,
 - copies the folder of the file; a folder that MANY tests copy counts only for a file that a program
   the test names loads, directly or through others,
 - names a program that reads a file which the range from <base> deletes or moves.
@@ -121,7 +121,9 @@ def programs_named(path):
         yield from near or (known if len(known) == 1 else [])
 
 
-tests = [p for p in shell if TEST.search(p)]
+LISTED = "scripts/ci/non-test-files.txt"
+no_test = {row.split("\t")[0] for row in git("cat-file", "blob", blobs[LISTED]).decode().splitlines()} if LISTED in blobs else set()
+tests = [p for p in shell if TEST.search(p) and p not in no_test]
 parts = {t: closure([t], loads, starts) for t in tests}
 copied = {t: {folder for p in parts[t] for folder in copies[p]} for t in tests}
 popular = Counter(folder for t in tests for folder in copied[t])
@@ -151,16 +153,20 @@ why, by_name = {}, set()
 for test in tests:
     for path in sorted(changed | set(readers)):
         over = {f for f in copied[test] if path.startswith(f + "/")}
-        if any(path in reads[p] for p in parts[test]):
+        if path in parts[test]:
+            reason, close = "loads " + path, path in changed
+        elif any(path in reads[p] for p in parts[test]):
             reason, close = "reads or copies " + path, path in changed
         elif over and (min(popular[f] for f in over) <= MANY or path in closure(programs(test), loads)):
             reason = "copies the folder of " + path
             word = re.compile(r"(?<![\w.-])" + re.escape(posixpath.basename(path)) + r"(?![\w.-])")
             close = path in changed and any(word.search(text[p]) for p in parts[test])
         elif path in readers and path in programs(test):
-            reason, close = "names " + path + ", which reads the moved " + readers[path], False
+            reason, close = "names " + path, False
         else:
             continue
+        if path not in changed:
+            reason += ", which reads the moved " + readers[path]
         if close or test not in why:
             why[test] = reason
         if close:
