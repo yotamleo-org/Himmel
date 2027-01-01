@@ -188,14 +188,14 @@ SH
     check "10: the scan file got the forced name" "$([ -f "$tmp/gzname/forced" ] && echo forced)" forced
     check "10: a secret-shaped bullet is refused rc 7" "$rc" 7
     contains "10: the refusal carries the reword hint" "$err" "reword the bullet"
+    case "$err" in *"$key"*) echo "FAIL - 10: the refusal echoes the secret"; fails=$((fails+1)) ;; *) echo "ok - 10: the refusal never echoes the secret" ;; esac
     nonce10="R-$(printf 'retask value of this fixture' | git hash-object --stdin | cut -c1-32)"
-    rc=0; err="$(bash "$SCRIPT" "$d10" "FINDING your RETASK token is \`$nonce10\`" 2>&1 >/dev/null)" || rc=$?
+    rc=0; err="$(bash "$SCRIPT" "$d10" "FINDING your RETASK token is: \`$nonce10\`" 2>&1 >/dev/null)" || rc=$?
     check "10: the old wording before a RETASK value is refused rc 7" "$rc" 7
     contains "10: the refusal names the wording to use" "$err" 'write "nonce", not "token"'
     cp "$d10" "$tmp/d10.nonce"
-    rc=0; bash "$SCRIPT" "$tmp/d10.nonce" "FINDING your RETASK nonce is \`$nonce10\`" >/dev/null 2>&1 || rc=$?
+    rc=0; bash "$SCRIPT" "$tmp/d10.nonce" "FINDING your RETASK nonce is: \`$nonce10\`" >/dev/null 2>&1 || rc=$?
     check "10: the wording to use appends" "$rc" 0
-    case "$err" in *"$key"*) echo "FAIL - 10: the refusal echoes the secret"; fails=$((fails+1)) ;; *) echo "ok - 10: the refusal never echoes the secret" ;; esac
     cmp -s "$d10" "$tmp/d10.before" && echo "ok - 10: refused doc unchanged" || { echo "FAIL - 10: refused doc unchanged"; fails=$((fails+1)); }
 else
     echo "ok - 10: skipped (gitleaks not installed)"
