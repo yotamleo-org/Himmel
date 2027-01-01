@@ -56,6 +56,9 @@ reviewing agent. You configure it per project with `git config --local`:
 git config --local himmel.codeReview cross-family-only
 ```
 
+A merge by an agent without a recorded review goes on, with a note that names what is
+missing. Only `cross-family-only` makes it wait for the review.
+
 Large or risky: it changes or deletes stored data, touches sign-in, rights,
 money or secrets, changes how the project is tested or released, or reaches
 into more than one part of the project.
