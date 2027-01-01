@@ -25,8 +25,8 @@ while [ "$SECONDS" -lt 40 ]; do :; done
 SHEOF
 cat > "$sb16b/think/test-think.sh" <<'SHEOF'
 #!/usr/bin/env bash
-sleep 3; echo "row 1"
-while [ "$SECONDS" -lt 9 ]; do :; done
+sleep 2; echo "row 1"
+while [ "$SECONDS" -lt 11 ]; do :; done
 SHEOF
 cat > "$sb16b/endless/test-endless.sh" <<'SHEOF'
 #!/usr/bin/env bash
@@ -39,7 +39,7 @@ done <<'ROWS'
 slow 4 60
 hung 4 7
 spin 4 7
-think 6 60
+think 8 60
 endless 4 10 60
 ROWS
 see16b() {

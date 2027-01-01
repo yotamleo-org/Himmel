@@ -377,21 +377,22 @@ _suite_procs() {
       printf "%d\n", sum
     }'
 }
+_suite_log_stat() {
+  stat -c '%s %Y' "$1" 2>/dev/null || stat -f '%z %m' "$1" 2>/dev/null
+}
 _suite_watch() {
   local suite=$1 pid=$2 log=$3 rcfile=$4 cap=$5 limit=$6
-  local from=$SECONDS at look=$(( cap / 2 )) size cpu=0 was_size=0 was_cpu=0 silent procs seen why
+  local from=$SECONDS at look=$(( cap / 2 )) size cpu=0 was_size=0 was_cpu=0 silent procs seen why end=0
   [ "$limit" -ge "$cap" ] || limit=$cap
   [ "$look" -le 30 ] || look=30
   [ "$look" -ge 1 ] || look=1
   sleep $((cap - look))
   while [ ! -s "$rcfile" ]; do
     at=$((SECONDS - from))
-    size=$(wc -c < "$log" 2>/dev/null) || size=$was_size
-    size=$((size))
+    read -r size silent < <(_suite_log_stat "$log") || size=$was_size silent=0
     procs=$(_suite_procs "$pid")
     cpu=$((${procs##*$'\n'} + 0))
     if [ "$at" -ge "$cap" ]; then
-      silent=$(stat -c %Y "$log" 2>/dev/null || stat -f %m "$log" 2>/dev/null) || silent=0
       silent=$(( $(date +%s) - silent ))
       seen="$suite after ${at}s (cap ${cap}s): log $size bytes ($((size - was_size)) new), processor ${cpu}s ($((cpu - was_cpu)) new), last line ${silent}s ago"
       why=''
@@ -399,13 +400,13 @@ _suite_watch() {
         why='no sign of progress'
       elif [ "$at" -ge "$limit" ]; then
         why='the run has no time left'
-        : > "$rcfile.spent"
+        end=3
       fi
       if [ -n "$why" ]; then
         [ ! -s "$rcfile" ] || return 1
         printf '[LOOK] %s; %s, stopping it. Its processes:\n' "$seen" "$why"
         case "$procs" in *$'\n'*) printf '%s\n' "${procs%$'\n'*}" ;; esac
-        return 0
+        return "$end"
       fi
       printf '[LOOK] %s; still working, not stopped\n' "$seen"
       [ $((at + look)) -le "$limit" ] || look=$((limit - at))
@@ -3101,15 +3102,17 @@ _suite_attempts() {
       ${_dfl[@]+"${_dfl[@]}"} bash "$suite" >"$log" 2>&1 </dev/null
     fi; printf '%s\n' "$?" > "$rcfile"; } 8>&- &
   suite_pid=$! suite_ident='' watch_ident=''
-  ( _suite_watch "$suite" "$suite_pid" "$log" "$rcfile" "$suite_timeout" "$((watch_budget - (SECONDS - run_start)))" || exit 0
-    [ -s "$rcfile" ] && exit 0
+  ( _suite_watch "$suite" "$suite_pid" "$log" "$rcfile" "$suite_timeout" "$((watch_budget - (SECONDS - run_start)))"
+    watch_end=$?
+    { [ "$watch_end" -eq 1 ] || [ -s "$rcfile" ]; } && exit 0
     if proc_tree_terminate "$suite_pid"; then
       printf '[TIME] %s — exceeded %ss; suite and its descendants terminated\n' \
         "$suite" "$suite_timeout"
     else
       printf '[TIME] %s — exceeded %ss; WARNING: descendants survived termination\n' \
         "$suite" "$suite_timeout"
-    fi ) 8>&- 9>&- &
+    fi
+    exit "$watch_end" ) 8>&- 9>&- &
   watch_pid=$!
   set +m
   exec 9>&-
@@ -3143,11 +3146,11 @@ _suite_attempts() {
     capped=1
     timed_out=$((timed_out + 1))
   fi
-  wait "$watch_pid" 2>/dev/null
-  watch_pid=''
   run_spent=0
-  [ ! -e "$rcfile.spent" ] || run_spent=1
-  rm -f "$rcfile" "$rcfile.spent"
+  wait "$watch_pid" 2>/dev/null
+  [ "$?" -ne 3 ] || run_spent=$capped
+  watch_pid=''
+  rm -f "$rcfile"
   _survivors=""
   [ "$capped" -eq 1 ] || [ ! -s "$survfile" ] || _survivors=$(cat "$survfile")
   rm -f "$survfile"
@@ -3286,7 +3289,7 @@ _suite_account() {
     _quar=1
   fi
   _cap_alert=0
-  if [ "$rc" -ne 0 ] && [ "$cases" != none ] && [ "$_quar" -eq 0 ] && [ "$_attempt" -eq 2 ]; then
+  if [ "$rc" -ne 0 ] && [ "$cases" != none ] && [ "$_quar" -eq 0 ] && [ "$_attempt" -eq 2 ] && [ "${run_spent:-0}" -eq 0 ]; then
     _trust=0
     ! _suite_trust_path "$suite_key" || _trust=1
     read -r _t2 _o2 <<< "$(_log_fail_rows "$log" "$_trust")"
@@ -3440,7 +3443,7 @@ _lane_launch() {
     _w_wt0=$witness_watched _w_wh0=$witness_hard _w_ww0=$witness_warn
     _suite_attempts
     { for _v in rc capped _attempt first_rc first_capped first_log log start suite_end suite_timeout \
-                suite relpath suite_key mf_rel; do
+                suite relpath suite_key mf_rel run_spent; do
         printf '%s=%q\n' "$_v" "${!_v:-}"
       done
       printf '_w_timed_out=%s\n' "$((timed_out - _w_t0))"
