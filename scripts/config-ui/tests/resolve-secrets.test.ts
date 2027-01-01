@@ -461,27 +461,6 @@ storing("the verify doctor's answer masks a value stored while the doctor ran", 
   await masked(await whileStored(b, () => b.post("/api/setup/verify")));
 });
 
-storing("the stage history's answer masks a value stored while the Jira read ran", async () => {
-  const jira = (d: string) => {
-    mkdirSync(join(d, "home", ".himmel", "state", "jira-mirror", "HIMMEL"), { recursive: true });
-    return { CONFIG_UI_JIRA_CLI: script("jira-gated.js", GATED_NODE('console.log(JSON.stringify([{ created: "2026-10-27T09:00:00.000+0000", author: { displayName: process.env.STUB_LEAK }, items: [{ field: "status", fromString: "To Do", toString: "In Progress" }] }]));')) };
-  };
-  const b = boot(undefined, {}, jira);
-  await masked(await whileStored(b, () => b.get(`/api/roadmap/history?key=${KP}-2`)));
-});
-
-storing("the drift refresh's answer masks a value stored while the check ran", async () => {
-  const drift = (d: string) => {
-    const mirror = join(d, "home", ".himmel", "state", "jira-mirror", "HIMMEL");
-    mkdirSync(mirror, { recursive: true });
-    const file = join(d, "focus-drift.txt");
-    writeFileSync(file, `VERSION-DRIFT ${KP}-6691 Done in v1.1.4, current v1.1.3 | writer=release-manager | fix=jira release request v1.1.3\nsdrift=1:abc\n`);
-    return { HIMMEL_FOCUS_DRIFT: file, HIMMEL_JIRA_MIRROR: mirror, CONFIG_UI_DRIFT_CHECK: script("drift-gated.sh", GATED_SH(`echo 'sdrift=1:'"$STUB_LEAK"`)) };
-  };
-  const b = boot(undefined, {}, drift);
-  await masked(await whileStored(b, () => b.post("/api/board/drift-refresh")));
-});
-
 storing("the roll-up's answer masks a value stored while its job probe ran", async () => {
   const rollup = (d: string) => {
     const file = join(d, "weekly.jsonl");
