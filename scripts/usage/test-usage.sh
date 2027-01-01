@@ -1016,6 +1016,29 @@ lockmsg() { grep -qF "store locked: $WKP/$1/.lock ($2" <<<"$(tail -n 1 "$WK/$1.e
 check "lock: a dead owner pid is named as not running" "yes" "$(lockmsg dead "owner pid 999999, not running")"
 check "lock: a live owner pid is named as running" "yes" "$(lockmsg live "owner pid $$, running")"
 check "lock: a lock with no pid (a reader's) says the owner is unknown" "yes" "$(lockmsg reader "owner unknown")"
+for contender in read write; do
+  store="$WKP/double-mkdir-$contender"
+  mkdir -p "$store/.lock"
+  printf '%s\n' "$$" > "$store/.lock/pid"
+  printf '%s\n' '{"ticket":"ACME-9001"}' > "$store/records.jsonl"
+  rc=0
+  (
+    # A non-atomic mkdir claimed success while another caller owns the directory.
+    export EXISTING_USAGE_LOCK="$store/.lock"
+    mkdir() {
+      if [ "$#" -eq 1 ] && [ "$1" = "$EXISTING_USAGE_LOCK" ]; then return 0; fi
+      command mkdir "$@"
+    }
+    sleep() { :; }
+    export -f mkdir sleep
+    case "$contender" in
+      read) bash "$READ" --store "$store" ;;
+      write) HOME="$PCH" TZ=UTC bash "$COMPUTE" --projects "$WP" --ledger "$WL" --store "$store" ;;
+    esac
+  ) > "$store/out" 2> "$store/err" || rc=$?
+  check "lock: a false mkdir success does not let a $contender caller in" "1/$$/yes" \
+    "$rc/$(cat "$store/.lock/pid" 2>/dev/null || true)/$(grep -q 'store locked:' "$store/err" && echo yes || echo no)"
+done
 check "usage-compute.sh carries no test seam (env-driven lock tries or pause hook)" "0" \
   "$(grep -c -E 'USAGE_COMPUTE_TEST_|test_pause' "$COMPUTE" || true)"
 }
