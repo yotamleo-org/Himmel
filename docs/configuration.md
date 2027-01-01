@@ -55,6 +55,12 @@ after this one are the full map.
 
 ### Review by a second model
 
+`/pr-check` uses one reader and one judge and starts no review panel. The
+critic tier and the cross-model rule below set up the panel, which runs only
+when you start `scripts/cr/critic-panel.sh` yourself; `CR_PROFILE=none` also
+tells the merge gate that no reviewer gates the repo. How the review works:
+[Review by a second model](guide/second-model-review.md).
+
 | Setting | Scope · store | Takes effect | Verify | Reverse | Read by |
 |---|---|---|---|---|---|
 | Critic tier: `none` (Claude only, no external spend), `free` or `paid`. No free reviewer is listed today, so `free` uses the paid Codex reviewer where Codex is set up; only `none` is sure to spend nothing outside Claude | machine · `CR_PROFILE=<tier>` in `~/.himmel/himmel.conf` | next `/pr-check` | `bash scripts/cr/critic-panel.sh --check` probes the critics of the selected tier | remove the line (tier `free`) | `scripts/cr/critic-panel.sh` |
@@ -499,7 +505,7 @@ The cache is a head-bound file per PR: a snapshot is used only for the head SHA
 the run bound at start, so a push never reads a stale-head green. `scripts/ci/api-budget.sh`
 prints the live budget as one read-only line (`gh-api: remaining=R/5000 reset=HH:MMZ graphql=G/5000`).
 `ghq_routes` in `scripts/lib/gh-quota.sh` is the one table of the callers whose reads ride the read token
-(`read,main`): `ready-check`, `check-ci`, `go`, `tick`, `ready-go`, `shepherd`, `cr-disposition`,
+(`read,main`): `ready-check`, `check-ci`, `go`, `tick`, `ready-go`, `cr-disposition`,
 `next-dispatchable` and `ticket-status`; every other caller is `main`. A scan gates on the token its
 reads ride (`ghq_scan_token`), and a `blocked/` marker records the caller's routes.
 `scripts/measurements/gh-graphql-callers.sh` is a read-only measurement that prints an estimate of GraphQL points per hour by calling script (1 point per call), with `watch` (samples the live fleet, changes nothing), `run` (one command under a counting shim) and `report` modes.
@@ -786,6 +792,9 @@ to `'0'`, or the CI range gate refuses every commit.
 
 **Review & merge (the automated review loop)**
 
+The `CR_*` and `CRITIC_*` rows act on the review panel, which `/pr-check` no longer
+starts ([Review by a second model](#review-by-a-second-model)).
+
 | Knob | Default | Set in | Effect |
 |---|---|---|---|
 | `CR_PROFILE` | unset (see Effect) | `himmel.conf` | which critic tier `/pr-check` runs. `none` = claude-only, panel skipped — the guaranteed no-external-spend setting. Unset → tier `free`, which (with no free critic row in `scripts/handover/critics.json` today) falls back to the paid codex anchor *where that lane is configured*. A lane without its key/CLI can't run and fails open — open onto the **mandatory claude-only floor**, never onto "no review": when every cross-model critic is absent or produced nothing, `/pr-check` performs the full diff review itself and the gate still requires that recorded review to clear (`scripts/cr/critic-panel.sh` exit contract — all critics failed → caller falls back claude-only; the backstop + hatch invariants live in `.claude/commands/pr-check.md` step 3.5). So "no codex" = a Claude self-review, not zero CR. The fail-open is for **absent** lanes only — a lane that *ran* and errored records `unavailable`, and if that failed attempt is the sole evidence at the HEAD the gate stays closed (`scripts/cr/clear-review-marker.sh` exit 14). To make the Claude-alone floor *insufficient*, set `CR_REQUIRE_CROSS_MODEL` (three rows down). Setting `CR_PROFILE=none` in the process environment also turns off the CodeRabbit App gates (next row); `check-ci.sh` reads the environment, not `himmel.conf`. |
@@ -837,8 +846,7 @@ flag and state, and the effective set.
 As shipped: codex `hard`, `required: true`; CodeRabbit `best-effort`. There is
 no standing claude row. A separate `standby` list holds `gemini-api` and `claude-pair`,
 the reviewers that make two on a guard change in family mode, which `CR_IMPL_FAMILY_SINCE`
-under `"policy"` in `~/.himmel/config.json` turns on; see
-[Two reviewers on guard changes](guide/second-model-review.md#two-reviewers-on-guard-changes).
+under `"policy"` in `~/.himmel/config.json` turns on.
 The top-level `claude_floor` field is not a panel row:
 `critic-panel.sh` runs one Claude critic on your subscription only when codex ran
 out (quota), or when no non-Claude critic answered for a lasting reason, and it
