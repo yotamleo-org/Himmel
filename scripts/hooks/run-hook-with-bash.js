@@ -407,6 +407,7 @@ const DEFAULT_LONE_GUARD_TIMEOUT_MS = 12_000;
 const LONE_KEPT_TIMEOUT_MS = new Map([
   ['block-agent-native-egress.sh', DEFAULT_LONE_GUARD_TIMEOUT_MS],
   ['peer-taint-gate.sh', 7_000],
+  ['block-infra-destroy.sh', DEFAULT_LONE_GUARD_TIMEOUT_MS],
 ]);
 
 function killProcessGroup(pid) {
