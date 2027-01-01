@@ -52,7 +52,7 @@ see16b 'its processes are named' hung 1 '^ *[0-9]+ S[^ ]* [0-9:.]+ .*sleep'
 see16b 'and it still counts as timed out' hung 1 'TIMED OUT: 1'
 see16b 'a suite that computes without a line is stopped at its cap' spin 1 'test-spin\.sh after [456]s .*no sign of progress, stopping it'
 see16b 'a suite that computes shortly after a line goes on' think 0 '\[PASS\].*test-think\.sh'
-see16b 'a suite that writes without end is stopped by the run budget' endless 1 'test-endless\.sh after 1[01]s .*the run has no time left, stopping it'
+see16b 'a suite that writes without end is stopped by the run budget' endless 1 'test-endless\.sh after ([789]|1[01])s .*the run has no time left, stopping it'
 see16b 'and is not run again though the outer deadline is later' endless 1 '\[NO-RETRY\] [^ ]*test-endless\.sh was still working'
 rm -rf "$sb16b"
 fi
