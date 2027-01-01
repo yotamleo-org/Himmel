@@ -145,13 +145,13 @@ for branch in feat/y main; do
     done
 done
 
-echo "TEST: A13 upgrade.sh --check, relative call with CDPATH exported -> same answer as without"
-mkdir -p "$TMP_ROOT/old-vault"
+echo "TEST: A13 upgrade.sh --check, started inside an old vault with CDPATH exported -> names the newer version"
+mkdir -p "$TMP_ROOT/old-vault/scripts"
+cp "$TEMPLATE_ROOT/scripts/upgrade.sh" "$TMP_ROOT/old-vault/scripts/"
 printf '{"template":"luna-second-brain","version":"0.1.0"}\n' > "$TMP_ROOT/old-vault/.vault-template.json"
-want=$(cd "$TEMPLATE_ROOT" && env -u CDPATH bash scripts/upgrade.sh --check --vault-dir "$TMP_ROOT/old-vault" 2>&1; echo "rc=$?")
-out=$(cd "$TEMPLATE_ROOT" && CDPATH=. bash scripts/upgrade.sh --check --vault-dir "$TMP_ROOT/old-vault" 2>&1; echo "rc=$?")
-assert_eq "A13 same answer" "$want" "$out"
-assert_has "A13 the answer is an answer" "rc=0" "$want"
+rc=0; out=$(cd "$TMP_ROOT/old-vault" && CDPATH=. bash scripts/upgrade.sh --check --template-dir "$TEMPLATE_ROOT" 2>&1) || rc=$?
+assert_eq "A13 rc=0" "0" "$rc"
+assert_has "A13 reads this vault's version" "available (vault is v0.1.0)" "$out"
 
 echo "== Part B: vault built by setup.sh, local bare remote, real pushes through the installed pre-push hook =="
 if ! command -v pre-commit >/dev/null 2>&1; then
