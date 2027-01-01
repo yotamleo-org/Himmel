@@ -750,7 +750,6 @@ export function writeRow(db, op, { actor, role, id, prev, type, level, data = {}
     };
     if (op === 'claim') {
       if (!WAITING.includes(cur.state)) refuse(cur.state);
-      if (held) refuse(`held by ${cur.owner} until ${cur.claim_until}`);
       change('row.claim', 'claimed');
     } else if (op === 'release') {
       if (cur.state === 'open') { out = { id, state: 'open' }; return; }

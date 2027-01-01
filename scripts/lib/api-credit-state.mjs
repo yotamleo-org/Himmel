@@ -509,7 +509,7 @@ export function creditState(command, options = {}, env = process.env) {
       mkdirSync(dirname(resolve(env.HIMMEL_API_CREDIT_STATE)), { recursive: true, mode: 0o700 });
     }
     statePath = realPathOf(statePath);
-    lock = `${statePath}.lock`;
+    lock = `${statePath}.${process.pid}.lock`;
     takeLock(lock, env); held = true;
     if (ledgerPathOf(config) !== statePath) refuse('lock-path-in-use', 'BANK-UNKNOWN', 'the ledger path changed while waiting for its lock; nothing was changed');
     const { state, sentinels } = openLedger(config, env, statePath, command === 'rollover');
