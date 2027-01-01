@@ -320,6 +320,7 @@
 .w21-head details[data-health] small a{color:inherit}
 .w21-head details[data-health] ul{margin:0;padding:0;list-style:none}
 .w21-head details[data-health] li{border-top:1px solid var(--rule);border-radius:0;padding:9px 14px;overflow-wrap:anywhere}
+.w21-head details[data-health] h3{margin:0;border-top:1px solid var(--rule);padding:12px 14px 6px;font-size:14px;font-weight:600}
 .w21-head details[data-health] li>span{color:var(--muted);font-size:12px;white-space:nowrap}
 
 @media (max-width:760px){

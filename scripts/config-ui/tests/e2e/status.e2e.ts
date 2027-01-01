@@ -640,6 +640,35 @@ test("the nightly audit line shows its count under Fleet health and nothing from
   expect(problems).toEqual([]);
 });
 
+test("Fleet health says how long both plans for rented machines last, and a broken answer is no zero", async ({ page }) => {
+  problems = [];
+  page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
+  const days = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString();
+  const hours = (left: number | null) => JSON.stringify({ planIncluded: { vmHours: 400, vmHoursRemaining: left, periodEnd: days(15) } });
+  const money = { cost: { allowanceUSD: 100, creditsUSD: 0, costUSD: 10, overageUSD: 0, remainingUSD: null, starts: { extraMonthUSD: 0 }, periodStart: days(-10), periodEnd: days(20) } };
+  for (const [left, line] of [[100, /^Boat: 100 of 400 hours leftLasts until \d+ \w+ at the pace since \d+ \w+, \d+ days before it renews on \d+ \w+\.$/], [null, "Boat: what is left cannot be read just now"]] as const) {
+    await h?.stop();
+    h = await boot({}, { seedState: (dir) => {
+      const himmel = join(dir, "home", ".himmel");
+      mkdirSync(himmel, { recursive: true, mode: 0o700 });
+      writeFileSync(join(himmel, "config.json"), JSON.stringify({ vm: { places: [{ kind: "boat" }, { kind: "instabox", org: "demo", repository: "https://github.com/o/n", policyDir: "/policy", atOnce: 2, startsPerDay: 20 }] } }), { mode: 0o600 });
+      const cli = (name: string, answer: string) => { writeFileSync(join(dir, name), `#!/bin/sh\ncat <<'EOF'\n${answer}\nEOF\n`, { mode: 0o755 }); return join(dir, name); };
+      const { env } = JSON.parse(execFileSync(process.execPath, [FIXTURE, dir, "populated"], { encoding: "utf8" }));
+      return { ...env, CONFIG_UI_BOAT_CLI: cli("boat-answer", hours(left)), CONFIG_UI_INSTABOX_CLI: cli("instabox-answer", JSON.stringify(money)) };
+    } });
+    await page.goto(`${h.url}&page=status`);
+    await expect(status(page)).toHaveAttribute("data-ready", "true");
+    await openHealth(page);
+    const machine = (name: string) => page.locator(`details[data-health] li[data-machine="${name}"]`);
+    await expect(page.locator("details[data-health] h3")).toHaveText("Rented machines");
+    await expect(machine("Boat")).toHaveText(line);
+    await expect(machine("InstaBox")).toHaveText(/^InstaBox: \$90 of \$100 leftLasts past the renewal on \d+ \w+ at the pace since \d+ \w+\.$/);
+    if (left) await expect(page.locator("details[data-health] > summary")).toContainText(/Boat runs out \d+ days before it renews\.$/);
+    else await expect(page.locator("details[data-health] > summary")).not.toContainText("Boat");
+  }
+  expect(problems).toEqual([]);
+});
+
 test("13824: of one live and three dead notices Needs you shows the live one, and the list is not called incomplete", async ({ page }) => {
   await open(page, "jira");
   const row = (id: string, x: object) => JSON.stringify({ op: "add", id, ...READY, text: id, ...x }) + "\n";
