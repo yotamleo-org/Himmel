@@ -190,7 +190,7 @@ rr_start_outer() {
     if [ "$pp" != "$PPID" ]; then why="ps cannot confirm the caller"
     elif ! command -v sleep >/dev/null 2>&1; then why="no sleep on PATH"
     # prim-ok: fixture copies of this script have no scripts/lib/prim.sh
-    elif ! rr_dir="$(mktemp -d "${TMPDIR:-/tmp}/review-round-start.XXXXXX" 2>/dev/null)"; then why="no temp dir"  # swallow-ok: a failed mktemp leaves start unsplit, and the stderr line says why
+    elif ! rr_dir="$(mktemp -d -t review-round-start.XXXXXX 2>/dev/null)"; then why="no temp dir"
     fi
     if [ -n "$why" ]; then
         rr_dir=""
