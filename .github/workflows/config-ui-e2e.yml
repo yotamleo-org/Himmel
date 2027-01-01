@@ -111,7 +111,8 @@ jobs:
           pattern: config-ui-e2e-report-*
           path: reports
       - name: Join the reports of the three parts
-        run: jq -se 'if length == 3 then .[0] + {suites: map(.suites[])} else error("a part left no report") end' reports/*/report.json > report.json
+        run: |
+          jq -se 'if length == 3 then .[0] + {suites: map(.suites[])} else error("a part left no report") end' reports/*/report.json > report.json
       - name: Attest each test
         run: node scripts/evidence/e2e-attest.mjs report.json "$(git rev-parse HEAD)" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" > e2e-attest.json
       - name: Upload the attestation
