@@ -209,8 +209,8 @@ Finish [part 1](#part-1) first: the Approve button comes from your main bot.
    - `"classes"`, the last line: list the commands you allow. Each one is the full path of the
      program and its exact words, and nothing else can be asked for.
 
-   A harmless first command, on Linux and on a Mac, which changes nothing and only prints the
-   number of the admin user:
+   A harmless first command, on Linux and on a Mac. It runs as the admin user, asks for that
+   user's number and changes nothing. You do not see the number, only whether the command worked:
 
    ```text
    "classes": {"who-am-i": {"argv": ["/usr/bin/id", "-u"]}}
