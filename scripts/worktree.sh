@@ -2473,7 +2473,7 @@ if [ "$ACCOUNTING_ONLY" -eq 0 ]; then
     dedupe_tmp="${TMPDIR:-}"
     [ ! -d "$dedupe_tmp" ] || dedupe_tmp=$(cd "$dedupe_tmp" && pwd -P) || dedupe_tmp="$TMPDIR"
     dedupe_tmp="${dedupe_tmp%/}"
-    case "$PRIMARY_WORKTREE" in */himmel_tmp/*) dedupe_scratch=1 ;; esac
+    case "$PRIMARY_WORKTREE:$COMMON_DIR_ABS" in */himmel_tmp/*) dedupe_scratch=1 ;; esac
     if [ -n "$dedupe_tmp" ]; then
         case "$PRIMARY_WORKTREE" in "$dedupe_tmp"/*) dedupe_scratch=1 ;; esac
     fi
