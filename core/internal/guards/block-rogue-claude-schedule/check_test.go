@@ -19,7 +19,7 @@ func TestSameAnswerAsScript(t *testing.T) {
 		{Name: "unrelated", Tool: "Bash", Input: "git status"},
 		{Name: "ordinary desktop locale", Tool: "Bash", Input: "git status", Env: map[string]string{"LANG": "en_US.UTF-8"}},
 		{Name: "scheduler only", Tool: "Bash", Input: "crontab -l"},
-		{Name: "Claude only", Tool: "Bash", Input: "claude --version"},
+		{Name: "one-off scheduler only", Tool: "Bash", Input: "at -l"},
 		{Name: "empty", Tool: "Bash"},
 	} {
 		t.Run(c.Name, func(t *testing.T) {
@@ -36,7 +36,7 @@ func TestSameAnswerAsScript(t *testing.T) {
 
 func TestPossibleScheduleGoesToBash(t *testing.T) {
 	world := testWorld(t)
-	for _, command := range []string{"CRONTAB CLAUDE", "at now claude", "register-scheduledtask CLAUDE", "schtasks /create claude.exe", "printf café"} {
+	for _, command := range []string{"CRONTAB CLAUDE", "at now claude", "claude --version", "printf café"} {
 		t.Run(command, func(t *testing.T) {
 			got := world.Go(scripttest.Case{Tool: "Bash", Input: command})
 			if got.Refuse || !strings.Contains(got.Message, guards.ErrNoAnswer.Error()) {
@@ -49,7 +49,7 @@ func TestPossibleScheduleGoesToBash(t *testing.T) {
 func TestUncertainCallsGoToBash(t *testing.T) {
 	world := testWorld(t)
 	for _, c := range []scripttest.Case{
-		{Name: "other tool", Tool: "PowerShell", Input: "git status"},
+		{Name: "other tool", Tool: "Edit", Input: "git status"},
 		{Name: "command is false", Input: `{"tool_name":"Bash","tool_input":{"command":false}}`},
 		{Name: "missing tools", Tool: "Bash", Input: "git status", Env: map[string]string{"PATH": "@ROOT@/tmp"}},
 	} {

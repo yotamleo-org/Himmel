@@ -1,5 +1,5 @@
-// Package rogueschedule skips the Bash workflow check when its input cannot
-// name both a scheduler and Claude. Bash decides every possible match.
+// Package rogueschedule skips the Bash workflow check when the command does
+// not name Claude. Bash checks scheduler syntax and policy for other calls.
 package rogueschedule
 
 import (
@@ -28,10 +28,7 @@ func Check(input guards.Input) (guards.Decision, error) {
 		return guards.Decision{}, guards.ErrNoAnswer
 	}
 
-	line := strings.ToLower(command.Text)
-	if strings.Contains(line, "claude") &&
-		(strings.Contains(line, "schtasks") || strings.Contains(line, "register-scheduled") ||
-			strings.Contains(line, "crontab") || strings.Contains(line, "at")) {
+	if strings.Contains(strings.ToLower(command.Text), "claude") {
 		return guards.Decision{}, guards.ErrNoAnswer
 	}
 	return guards.Decision{}, nil
