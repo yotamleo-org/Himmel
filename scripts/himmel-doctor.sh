@@ -542,7 +542,8 @@ download_only() {
 _download_only() {
     local root main out h
     [ "$(install_answer '.devOverlay == false and .scope == "project"')" = true ] || return 1
-    root="$(cd "$REPO_ROOT" 2>/dev/null && pwd -P)" && [ -d "$root/.git" ] || return 1
+    root="$(cd "$REPO_ROOT" && pwd -P)" || return 1
+    [ -d "$root/.git" ] || return 1
     jq -es --arg root "$root" '[.[] | select(.op == "install-begin" and .writer == "himmelctl" and .himmel_root == $root and .argv[0] == "install")]
         | length > 0 and all(.[]; (.argv | index("--contribute") | not)
             and (.target | type == "string" and . != $root and (startswith($root + "/") | not)))' \
@@ -561,7 +562,8 @@ _download_only() {
     else
         git -C "$root" describe --exact-match --tags HEAD >/dev/null 2>&1 || return 1
     fi
-    out="$(git -C "$root" rev-list -n 1 HEAD --branches --not --remotes --tags 2>/dev/null)" && [ -z "$out" ] || return 1
+    out="$(git -C "$root" rev-list -n 1 HEAD --branches --not --remotes --tags 2>/dev/null)" || return 1
+    [ -z "$out" ] || return 1
     git -C "$root" diff --quiet HEAD 2>/dev/null
 }
 
