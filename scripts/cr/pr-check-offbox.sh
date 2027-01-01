@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # pr-check-offbox.sh — runs tests of one exact git tree on a test machine and judges the result on the station.
-# Usage: pr-check-offbox.sh enabled | place | left-out | tests-here | run --mode batch --base <sha> --head <sha> --list <file> --jobs <n> --out <new dir> [--cap SUITE_TIMEOUT|SUITE_RUN_BUDGET=<n>]... | run --mode all --order google|boat-google|boat --base <sha> --head <sha> --jobs-file <file, lines: shell|js|fast|commands|lint TAB name> [--main <sha>, which a lint job needs] --jobs <n> --js-jobs <n> --out <new dir> [--cap SUITE_TIMEOUT=<n>] [--boat-secs <n>] [--google-hostkey "<type> <key>"] | judge --sent <dir> --answer <file> --out <new dir>
+# Usage: pr-check-offbox.sh enabled | place | left-out | tests-here | run --mode batch --base <sha> --head <sha> --list <file> --jobs <n> --out <new dir> [--cap SUITE_TIMEOUT|SUITE_RUN_BUDGET=<n>]... | run --mode all --order google|boat-google|boat --base <sha> --head <sha> --jobs-file <file, lines: shell|js|fast|commands|lint TAB name> [--main <sha>, which a lint job needs] --jobs <n> --js-jobs <n> --out <new dir> [--at-github <file, lines: a suite that GitHub runs instead>] [--cap SUITE_TIMEOUT=<n>] [--boat-secs <n>] [--google-hostkey "<type> <key>"] | judge --sent <dir> --answer <file> --out <new dir>
 # Exit: 0 <out> holds one finished run on the head's tree, and <out>/verdicts, where a suite without a row has no verdict; 2 usage, or tests-here cannot tell; 3 the operator's setting is off; 75 no run counts and <out> is empty. With --mode all also 4 a fenced path, so nothing was sent; 76 like 75, and a place was only busy.
 # shellcheck disable=SC2015
 set -uo pipefail
@@ -67,13 +67,14 @@ case "$verb" in
     run | judge) ;;
     *) die "usage: pr-check-offbox.sh enabled | run --mode batch --base <sha> --head <sha> --list <file> --jobs <n> --out <new dir> [--cap NAME=VALUE]..." ;;
 esac
-mode="" base="" head="" main="" list="" jobs="" out="" caps="" order="" jobs_file="" js_jobs="" sent="" answer="" hostkey=()
+mode="" base="" head="" main="" list="" jobs="" out="" caps="" order="" jobs_file="" at_github="" js_jobs="" sent="" answer="" hostkey=()
 while [ "$#" -gt 0 ]; do
     [ "$#" -ge 2 ] || die "$1 needs a value, or is unknown"
     case "$1" in
         --mode) case "$2" in batch | all) ;; *) die "unknown mode $2" ;; esac; mode=$2 ;;
         --order) case "$2" in google | boat-google | boat) ;; *) die "unknown order $2" ;; esac; order=$2 ;;
         --jobs-file) jobs_file=$2 ;;
+        --at-github) [ -f "$2" ] || die "--at-github takes a file"; at_github=$2 ;;
         --js-jobs) [[ "$2" =~ ^[1-9][0-9]?$ ]] || die "--js-jobs takes a number from 1 to 99"; js_jobs=$2 ;;
         --boat-secs) [[ "$2" =~ ^[1-9][0-9]{2,3}$ ]] && [ "$2" -gt 200 ] && [ "$2" -le 4200 ] || die "--boat-secs takes a number from 201 to 4200"; BOAT_RUN_SECS=$2 BOAT_LEFT_OUT_SECS=$2 ;;
         --google-hostkey) hostkey=(--google-hostkey "$2") ;;
@@ -625,6 +626,9 @@ write_payload() {
         cp "$HIMMEL_REPO/scripts/cr/pr-check-offbox-keeper.sh" "$tmp/payload/keeper.sh" &&
         cp "$HIMMEL_REPO/scripts/lib/prim.sh" "$tmp/payload/prim.sh" &&
         cp "$HIMMEL_REPO/scripts/cr/pr-check-offbox-checkout.sh" "$tmp/payload/checkout.sh" || refuse "cannot write the payload"
+    if [ -n "$at_github" ]; then
+        ! grep -qvE '^[A-Za-z0-9._/@+-]+[.]sh$' "$at_github" && cp "$at_github" "$tmp/payload/at-github" || refuse "the list of the suites left to GitHub holds something other than paths of suites"
+    fi
     if [ -n "${SUITE_PARALLEL_DENY:-}" ]; then
         [ -f "$SUITE_PARALLEL_DENY" ] && cp "$SUITE_PARALLEL_DENY" "$tmp/deny" || refuse "cannot read the list of SUITE_PARALLEL_DENY"
         awk '$1 == "" || $1 ~ /^#/ { next } $1 !~ /^[A-Za-z0-9._*\/-]*\/[A-Za-z0-9._*-]+[.]sh$/ { exit 1 } { print $1 }' "$tmp/deny" >"$tmp/payload/deny" ||
