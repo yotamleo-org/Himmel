@@ -380,7 +380,7 @@ print(round(m.ndcg(["docs/lock.md"], {"gold": ["docs/lock.md"], "gold1": ["Docs/
 
 REPO_ROOT="$(git -C "$HERE" rev-parse --show-toplevel)"
 n="$(py "$EV" check --repo "$REPO_ROOT" --questions "$HERE/questions.jsonl")"
-eq "shipped question set checks clean" "70 rc=0" "$n rc=$?"
+eq "shipped question set checks clean" "68 rc=0" "$n rc=$?"
 
 eq "shipped held-out slice: at least 20, half with no path or identifier word, none quoted elsewhere" "ok" "$(py -c 'import importlib.util,json,re,subprocess,sys
 s = importlib.util.spec_from_file_location("ev", sys.argv[1]); m = importlib.util.module_from_spec(s); s.loader.exec_module(m)

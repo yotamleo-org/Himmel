@@ -245,8 +245,8 @@ It is lean-invoke, not a hook, and changes nothing but that file. Tests:
   boolean-ish-field form ships instead, at 5 repo-wide hits. A detector that fires
   on every PR buries the checklist it is meant to sharpen.
 - **Declined, with the reason recorded so the next refresh does not re-litigate:**
-  the `<gate> | tail` return-code loss is already structurally enforced by the
-  registered PreToolUse hook `block-tail-pipe-on-gates.sh`, so it is
+  the `<gate> | tail` return-code loss was covered by a
+  hook at that time (since removed), so it was
   coverage, not a class; the ledger's `--set reason=` vs `--reason` trap is a
   CLI-workflow shape, not something a critic raises on a diff; `command -v` as a
   runnability probe had no App or ledger evidence in the window.
