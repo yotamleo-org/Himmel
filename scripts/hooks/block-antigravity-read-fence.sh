@@ -513,10 +513,9 @@ case "$TOOL_NAME" in
         ;;
     Bash|run_command)
         if [ -n "$AGENT_CWD" ]; then
-            if _cwd_real="$(canon_path "$AGENT_CWD")"; then
-                check_forbidden_homes "$_cwd_real"
-                check_own_worktree_cmd_tokens "$_cwd_real"
-            fi
+            _cwd_real="$(canon_path "$AGENT_CWD")" || deny "cannot resolve the command's working folder — fail closed"
+            check_forbidden_homes "$_cwd_real"
+            check_own_worktree_cmd_tokens "$_cwd_real"
             unset _cwd_real
         fi
         check_read_text "$CMD_LINE"
