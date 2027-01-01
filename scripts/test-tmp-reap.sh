@@ -984,7 +984,7 @@ for p in $D_PIDS; do pkill -P "$p" 2>/dev/null; kill "$p" 2>/dev/null; done; D_P
 
 echo "== 26. JS test and status-drift families: dry-run changes nothing, --apply keeps held and young =="
 build_tree
-NEW="cgroup-sampler- cgroup-order- cgroup-host- cgroup-reset- telegram-bus- legacy-conf- session-status- ts-d5d. status-drift-state."
+NEW="cgroup-sampler- cgroup-order- cgroup-host- cgroup-reset- telegram-bus- legacy-conf- session-status- ts-d5d. status-drift-state. jira-nudge-payload. telegram-session-end-payload. plugin-profiles-cachebust-"
 for n in $NEW; do
     mkdir -p "$ROOT/${n}old" "$ROOT/${n}young"; printf 'x\n' > "$ROOT/${n}old/f"; old "$ROOT/${n}old/f" "$ROOT/${n}old"
 done
@@ -1003,6 +1003,10 @@ for n in $NEW; do
 done
 exists "26. an old file a process holds open is kept" "$ROOT/status-drift-state.held"
 kill "$HOLD26" 2>/dev/null
+fresh_disk plugin-profiles-cachebust-a
+for n in jira-nudge-payload.a telegram-session-end-payload.a; do printf 'x\n' > "$DK/$n"; old "$DK/$n"; done
+TMP_REAP_REPO="$WR" dreap --apply >/dev/null
+for n in plugin-profiles-cachebust-a jira-nudge-payload.a telegram-session-end-payload.a; do absent "26. disk root: a left-behind $n is reaped" "$DK/$n"; done
 
 echo "== 27. kept trees of the suite list and the fast step, and copied logs =="
 fresh_disk impacted-suites.old impacted-suites.new impacted-suites.held fast-local/aaaa/old fast-local/aaaa/held tree-logs/old tree-logs/new

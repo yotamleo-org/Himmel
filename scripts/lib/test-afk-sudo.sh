@@ -2938,6 +2938,17 @@ for cfg in "$DONE/off.json" "$CFG_TPL"; do
 done
 # shellcheck disable=SC2016 # the install.sh text is matched literally
 assert_eq "the install ends with that line" 'done_line "$user" "$CONFIG"' "$(tail -n 1 "$INSTALL")"
+WHOLE="$tmp/whole"; mkdir -p "$WHOLE/scripts/lib" "$WHOLE/root/etc/sudoers.d" "$WHOLE/bin"
+cp -R "$LIB" "$WHOLE/scripts/lib/afk-sudo"; cp -R "$REPO_ROOT/scripts/station-ops" "$WHOLE/scripts/station-ops"
+sed -e "s#/etc/himmel#$WHOLE/root&#g; s#/etc/sudoers\.d/himmel#$WHOLE/root&#g; s#/usr/local/libexec/himmel#$WHOLE/root&#g; s#/var/log/himmel#$WHOLE/root&#g; s#/var/lib/himmel#$WHOLE/root&#g" "$INSTALL" > "$WHOLE/scripts/lib/afk-sudo/install.sh"
+printf '#!/bin/sh\necho 0\n' > "$WHOLE/bin/id"
+for c in chown visudo; do printf '#!/bin/sh\nexit 0\n' > "$WHOLE/bin/$c"; done
+cp "$tmp/installstub/install" "$STUBS/linux/uname" "$WHOLE/bin/"; chmod 0755 "$WHOLE/bin"/*
+# shellcheck disable=SC2030,SC2031 # PATH is set for this one call only
+whole() { PATH="$WHOLE/bin:$PATH" bash "$WHOLE/scripts/lib/afk-sudo/install.sh" --user op 2>&1 | tail -n 1; }
+assert_contains "RED: a whole first install ends with still disabled" "installed for op; still disabled. Enable: " "$(whole)"
+printf '{"enabled": true}\n' > "$WHOLE/root/etc/himmel/afk-sudo.json"
+assert_eq "RED: a whole install over an enabled config ends with already enabled" "installed for op; already enabled" "$(whole)"
 
 echo "== install.sh names each installed file older than this checkout =="
 OPSRC="$REPO_ROOT/scripts/station-ops"

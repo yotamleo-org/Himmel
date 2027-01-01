@@ -350,7 +350,8 @@ done
 case "$url" in
   */checksums.txt)
     sum="${DEB_SUM:-$(echo "fake deb payload" | sha256sum | awk '{print $1}')}"
-    printf '%s  rtk_amd64.deb\n' "$sum" > "$out" ;;
+    printf '%s  rtk_0.44.0-1_amd64.deb\n' "$sum" > "$out" ;;
+  */rtk_amd64.deb) exit 22 ;;
   *) echo "fake deb payload" > "$out" ;;
 esac
 EOF
@@ -376,10 +377,10 @@ out=$(env PATH="$BIN_DIR:$PATH" RTK_UPGRADE_PLATFORM=linux RTK_BIN_OWNER=dpkg RT
       RTK_INSTALL_DIR="$INSTALL_DIR" RTK_LATEST_TAG=v0.44.0 DEB_SUM= \
       bash "$UPGRADE" 2>&1); rc=$?
 assert_rc "dpkg-owned binary -> rc 0" 0 "$rc"
-if [ -e "$INSTALL_DIR/rtk_amd64.deb" ]; then
-  pass "dpkg branch downloaded rtk_amd64.deb (deb+apt flow taken)"
+if [ -e "$INSTALL_DIR/rtk_0.44.0-1_amd64.deb" ]; then
+  pass "dpkg branch downloaded the .deb of that version (deb+apt flow taken)"
 else
-  fail "dpkg branch did not download rtk_amd64.deb -- deb+apt flow was NOT taken" "$out"
+  fail "dpkg branch did not download the .deb of that version -- deb+apt flow was NOT taken" "$out"
 fi
 if [ -e "$TMP_ROOT/sudo-invoked" ]; then
   pass "dpkg branch invoked sudo apt (unchanged behavior)"

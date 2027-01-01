@@ -77,7 +77,7 @@ while [ $# -gt 0 ]; do
     case "$1" in -o) out="$2"; shift ;; http*) url="$1" ;; esac
     shift
 done
-case "$url" in */checksums.txt) printf '%064d  rtk_amd64.deb\n' 0 > "$out" ;; *) echo "not the published file" > "$out" ;; esac
+case "$url" in */checksums.txt) printf '%064d  rtk_0.44.0-1_amd64.deb\n' 0 > "$out" ;; *) echo "not the published file" > "$out" ;; esac
 STUB
 cat > "$w/bin/sudo" <<'STUB'
 #!/bin/sh

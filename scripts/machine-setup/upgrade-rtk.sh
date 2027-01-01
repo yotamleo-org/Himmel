@@ -240,7 +240,7 @@ fi
 if [ "$DRY_RUN" -eq 1 ]; then
   echo "DRY upgrade-rtk: $RTK_BIN_PATH  $CURRENT_VERSION -> $TARGET_VERSION (tag $TARGET_TAG)"
   if [ "$BIN_OWNER" = "dpkg" ]; then
-    echo "DRY would back up $RTK_BIN_PATH, install the new rtk_amd64.deb, smoke-test, and roll back on any failure."
+    echo "DRY would back up $RTK_BIN_PATH, install rtk_${TARGET_VERSION}-1_amd64.deb, smoke-test, and roll back on any failure."
   else
     echo "DRY would back up $RTK_BIN_PATH, download+verify $TARBALL_ASSET against checksums.txt, replace it in place, smoke-test, and roll back on any failure."
   fi
@@ -286,21 +286,22 @@ if [ -n "${RTK_DOWNLOAD_CMD:-}" ]; then
     exit 4
   fi
 elif [ "$BIN_OWNER" = "dpkg" ]; then
-  command -v sha256sum >/dev/null 2>&1 || { echo "upgrade-rtk: sha256sum required to verify rtk_amd64.deb" >&2; exit 2; }
-  DEB="$INSTALL_DIR/rtk_amd64.deb"
+  DEB_ASSET="rtk_${TARGET_VERSION}-1_amd64.deb"
+  command -v sha256sum >/dev/null 2>&1 || { echo "upgrade-rtk: sha256sum required to verify $DEB_ASSET" >&2; exit 2; }
+  DEB="$INSTALL_DIR/$DEB_ASSET"
   CHECKSUMS_FILE="$INSTALL_DIR/checksums.txt"
   if ! curl -fL --max-time 60 "https://github.com/rtk-ai/rtk/releases/download/${TARGET_TAG}/checksums.txt" -o "$CHECKSUMS_FILE"; then
     echo "upgrade-rtk: download of checksums.txt ($TARGET_TAG) failed -- $RTK_BIN_PATH was never touched." >&2
     exit 2
   fi
-  if ! curl -fL --max-time 120 "https://github.com/rtk-ai/rtk/releases/download/${TARGET_TAG}/rtk_amd64.deb" -o "$DEB"; then
-    echo "upgrade-rtk: download of rtk_amd64.deb ($TARGET_TAG) failed -- $RTK_BIN_PATH was never touched." >&2
+  if ! curl -fL --max-time 120 "https://github.com/rtk-ai/rtk/releases/download/${TARGET_TAG}/${DEB_ASSET}" -o "$DEB"; then
+    echo "upgrade-rtk: download of $DEB_ASSET ($TARGET_TAG) failed -- $RTK_BIN_PATH was never touched." >&2
     exit 2
   fi
-  EXPECTED_SUM="$(awk '$2=="rtk_amd64.deb"{print $1; exit}' "$CHECKSUMS_FILE" 2>/dev/null)"
+  EXPECTED_SUM="$(awk -v f="$DEB_ASSET" '$2==f{print $1; exit}' "$CHECKSUMS_FILE" 2>/dev/null)"
   ACTUAL_SUM="$(sha256sum "$DEB" 2>/dev/null | awk '{print $1}')"
   if [ -z "$EXPECTED_SUM" ] || [ "$ACTUAL_SUM" != "$EXPECTED_SUM" ]; then
-    echo "upgrade-rtk: rtk_amd64.deb does not match checksums.txt ($TARGET_TAG) -- expected ${EXPECTED_SUM:-<no entry>}, got ${ACTUAL_SUM:-<none>}. Refusing to install; $RTK_BIN_PATH was never touched." >&2
+    echo "upgrade-rtk: $DEB_ASSET does not match checksums.txt ($TARGET_TAG) -- expected ${EXPECTED_SUM:-<no entry>}, got ${ACTUAL_SUM:-<none>}. Refusing to install; $RTK_BIN_PATH was never touched." >&2
     exit 4
   fi
   if ! (sudo -n apt install -y "$DEB"; exit "$?"); then

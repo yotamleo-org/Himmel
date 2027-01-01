@@ -3009,10 +3009,26 @@ test("without TMPDIR the cachebust copy goes to himmel_tmp in the home folder", 
   const script = `import { readdirSync } from "node:fs"; import { loadPluginProfilesModule } from ${JSON.stringify(join(import.meta.dir, "poller.ts"))}; await loadPluginProfilesModule(${JSON.stringify(fixture)}); console.log(readdirSync(${JSON.stringify(join(home, "himmel_tmp"))}).join());`;
   const env: Record<string, string | undefined> = { ...process.env, HOME: home };
   delete env.TMPDIR;
+  delete env.HIMMEL_TMP_ROOT;
   const r = spawnSync(process.execPath, ["-e", script], { env, encoding: "utf8" });
   expect(r.status).toBe(0);
   expect(r.stdout).toContain("plugin-profiles-cachebust-");
   expect(cachebustDirs(join(home, "himmel_tmp"))).toEqual([]);
+});
+
+test("without TMPDIR the cachebust copy follows HIMMEL_TMP_ROOT, and a folder that cannot be made does not stop the load", () => {
+  const home = mk("poller-cachebust-root-");
+  const fixture = join(mk("plugin-profiles-fixture-"), "fixture.mjs");
+  writeFileSync(fixture, "export function validateRegistry() { return []; }\n");
+  writeFileSync(join(home, "a-file"), "");
+  const script = `import { existsSync, readdirSync } from "node:fs"; import { loadPluginProfilesModule } from ${JSON.stringify(join(import.meta.dir, "poller.ts"))}; const m = await loadPluginProfilesModule(${JSON.stringify(fixture)}); const root = process.env.HIMMEL_TMP_ROOT; console.log("loaded", typeof m.validateRegistry, existsSync(root) ? readdirSync(root).join() : "no folder");`;
+  const load = (root: string) => {
+    const env: Record<string, string | undefined> = { ...process.env, HOME: home, HIMMEL_TMP_ROOT: root };
+    delete env.TMPDIR;
+    return spawnSync(process.execPath, ["-e", script], { env, encoding: "utf8" }).stdout;
+  };
+  expect(load(join(home, "disk"))).toContain("loaded function plugin-profiles-cachebust-");
+  expect(load(join(home, "a-file", "disk"))).toContain("loaded function no folder");
 });
 
 test("a poller stopped by SIGTERM after loading the plugin-profiles module leaves no cachebust dir behind", () => {

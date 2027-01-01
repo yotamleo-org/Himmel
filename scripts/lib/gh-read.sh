@@ -298,7 +298,7 @@ gh_read() {
     if [ -z "$TMPDIR" ] && [ -r "$_GHR_HERE/himmel-tmp.sh" ]; then
         export -n TMPDIR
         # shellcheck source=scripts/lib/himmel-tmp.sh
-        TMPDIR="$(. "$_GHR_HERE/himmel-tmp.sh" && root="$(himmel_tmp_root)" && umask 077 && mkdir -p "$root" && printf '%s\n' "$root")" || TMPDIR=""
+        TMPDIR="$(. "$_GHR_HERE/himmel-tmp.sh" && root="$(himmel_tmp_root)" && umask 077 && mkdir -p "$root" && probe="$(mktemp "$root/gh-read.XXXXXX")" && rm -f "$probe" && printf '%s\n' "$root")" || TMPDIR=""
     fi
     if [ -z "$_GHR_TOK" ]; then
         _ghr_warn "$_GHR_WHY"

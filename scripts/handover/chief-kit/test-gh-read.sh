@@ -1218,6 +1218,16 @@ for row in "root 2" "emptyroot 1"; do
     check "Y2 no TMPDIR (${row% *}): gh itself gets no TMPDIR" "child unset" "$(grep '^child ' "$W/tmpseen")"
     check "Y3 no TMPDIR (${row% *}): no buffer stays behind" "" "$(ls "$DISK/root" 2>/dev/null)"
 done
+cat > "$W/tmpbin/mktemp" <<'STUB'
+#!/usr/bin/env bash
+case "$*" in "$HIMMEL_TMP_ROOT"/*) echo "mktemp: No space left on device" >&2; exit 1 ;; esac
+exec "$REALMKTEMP" "$@"
+STUB
+chmod +x "$W/tmpbin/mktemp"
+: > "$GHLOG"
+env -u TMPDIR HOME="$W/home-tmp" HIMMEL_TMP_ROOT="$DISK/root" REALSTUB="$W/bin/gh" TMPSEEN="$W/tmpseen" REALMKTEMP="$(command -v mktemp)" \
+    GH_READ_ENV_ROOT="$W/root" PATH="$W/tmpbin:$PATH" bash "$HELPER" run view 5 >/dev/null 2>&1
+check "Y4 no TMPDIR and a full disk folder: the read still rides the read token" "tok=$READTOK argv=run view 5" "$(cat "$GHLOG")"
 
 printf '%s fail\n' "$fails"
 [ "$fails" -eq 0 ]
