@@ -12,6 +12,7 @@
 ^scripts/state/alerts\.mjs$	scripts/cleanup/test-retire-map-jobs.sh
 ^scripts/lib/provenance-read\.sh$	scripts/test-uninstall-provenance*.sh
 ^scripts/lib/go-gate\.sh$	scripts/handover/chief-kit/test-go.sh scripts/handover/test-merge-on-green*.sh
+^scripts/cr/test-impacted-suites\.sh$	scripts/cr/test-impacted-suites-b.sh
 ^scripts/ci/run-shell-tests\.sh$	scripts/ci/test-run-shell-tests*.sh
 ^scripts/ci/pick-tests\.tsv$	scripts/ci/test-pick-tests.sh scripts/cr/test-pr-check-prepublish.sh
 ^scripts/ci/(check-pr-body-local|dev-contract)\.sh$	scripts/lib/test-dev-receipt.sh
