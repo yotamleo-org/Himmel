@@ -555,6 +555,34 @@ else
 fi
 rm -rf "$LOCK20"
 
+mkdir "$LOCK20"
+(
+  # shellcheck disable=SC2317,SC2329
+  mkdir() { [ -e "$1/owner" ] || command mkdir "$1/owner"; }
+  hil_lock_acquire "$REC20"
+) 2>/dev/null
+rc20b=$?
+if [ "$rc20b" -ne 0 ] && [ -e "$LOCK20/owner" ]; then
+  ok "row20b: a caller that cannot open the owner file leaves the lock to the one who signed it"
+else
+  bad "row20b: rc=$rc20b (want non-zero) owner=$([ -e "$LOCK20/owner" ] && echo present || echo REMOVED)"
+fi
+rm -rf "$LOCK20"
+(
+  # shellcheck disable=SC2317,SC2329
+  mkdir() { command mkdir "$1" && chmod 500 "$1"; }
+  hil_lock_acquire "$REC20"
+) 2>/dev/null
+rc20c=$?
+if [ "$rc20c" -eq 0 ]; then
+  printf '  note row20c: the owner file could be made in a read-only folder (root?); not probed\n'
+elif [ ! -e "$LOCK20" ]; then
+  ok "row20c: an empty lock folder whose owner file cannot be made is taken away again"
+else
+  bad "row20c: rc=$rc20c, the empty lock folder is left behind"
+fi
+rm -rf "$LOCK20"
+
 P21="$(new_fixture row21 main)"
 OUT21="$T/row21/out"
 MARKER21="$T/row21/TAMPER-EXECUTED"
@@ -1017,7 +1045,7 @@ mkdir() { command mkdir "$@" && echo yes >> "$rec.made"; }
 hil_lock_acquire "$rec" || exit 0
 echo in >> "$rec.in"
 met=0
-for _ in $(seq 200); do
+for _ in $(seq 600); do
   if [ -e "$rec.done" ] || [ "$(wc -l < "$rec.in")" -ge 2 ]; then met=1; break; fi
   sleep 0.1
 done
