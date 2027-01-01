@@ -1395,9 +1395,9 @@ cgrun() {
     GEN_BRIEFS_MIRROR="$CG/mirror" python3 "$SUT" "$CG/$1.json" --base 4ccb59dd6de2eba962c75f136096cd7b721ae312 --chief HIMMEL-nextleg-2026-10-08BZ-roadmap-chief --bucket "$CG/b-$1" --date 2026-10-08 --repo "$REPO" --handover-root "$WORK/handovers" 2>&1
 }
 cg_brief() { ls "$CG/b-$1"/*-N941-cg-2026-10-08.md 2>/dev/null; }
-cg_workers nomirror "$KP-9498" scripts/x/a.sh; o="$(cgrun nomirror)"; rc=$?
+cg_workers nomirror "$KP-9498" scripts/x/a.sh ''; o="$(cgrun nomirror)"; rc=$?
 { [ "$rc" = 1 ] && [ -z "$(cg_brief nomirror)" ]; } && has "a key that the Jira mirror lacks gets no brief" "$o" "$KP-9498 is not in the Jira mirror" || fail "a key that the Jira mirror lacks: rc=$rc $o"
-cg_mirror "$KP"-9497 Task Medium '[]'; cg_workers outside "$KP-9497" scripts/../../other/a.sh; o="$(cgrun outside)"; rc=$?
+cg_mirror "$KP"-9497 Task Medium '[]'; cg_workers outside "$KP-9497" scripts/../../other/a.sh ''; o="$(cgrun outside)"; rc=$?
 { [ "$rc" = 1 ] && [ -z "$(cg_brief outside)" ]; } && has "a write path outside the repository gets no brief" "$o" "which is outside the repository" || fail "a write path outside the repository: rc=$rc $o"
 
 CORE_WRITES="scripts/handover/chief-kit/next-dispatchable.sh"
