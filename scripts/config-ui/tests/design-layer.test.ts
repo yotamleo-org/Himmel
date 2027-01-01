@@ -91,7 +91,6 @@ test("app.css carries the mockups' full shared component set", () => {
 test("the page header is one shared render helper, not a page-local copy", async () => {
   const { pageHeader } = await import("../public/render.js");
   expect(pageHeader("Shift", "a <b> sub")).toBe('<header class="ph"><h1>Shift</h1><p>a &lt;b&gt; sub</p></header>');
-  for (const f of ["roadmap.js"]) expect(read(join(PUBLIC, f)), f).not.toMatch(/const pageHeader\s*=/);
 });
 
 test("the shell keeps live version identity under the lowercase himmel brand, with no rail footer", () => {
