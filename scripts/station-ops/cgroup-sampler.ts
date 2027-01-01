@@ -12,14 +12,14 @@ type Env = Record<string, string | undefined>;
 export type Class = "chief" | "worker" | "unknown";
 export type Group = Partial<GroupDetail> & { class?: Class; cpu_usec?: number | null };
 export type Row = { ts: string; boot_id: string | null; psi: { memory?: { full?: number | null }; io?: unknown; cpu?: unknown }; groups: Record<string, Group>; [k: string]: unknown };
-export type Event = { ts: string; cause: string; unit: string; class?: string };
+export type Event = { ts: string; cause: string; unit: string; class?: string; command?: string };
 export type Abort = { unit: string; class: string; reason: string };
 export type Cron = { state: string; restarts: number | null; oom_policy: string | null };
 export type Peak = (dir: string, cgroupId: number | null) => number | null;
-export type Proc = { pid: number; ppid: number; name: string; kind: string | null; ticks: number };
+export type Proc = { pid: number; ppid: number; name: string; kind: string | null; ticks: number; active: boolean };
 export type Procs = Record<string, Proc[]>;
 type Owners = Record<string, { id: string; title: string }[]>;
-export type Alert = { cause: "overload" | "scans"; unit: string; text: string };
+export type Alert = { cause: "overload" | "scans"; command?: string; unit: string; text: string };
 export type Options = { cpus?: number; procs?: Procs; tellChief?: (text: string) => void; lagMs?: number | null; env: Env; probes?: Probes; notify?: (argv: string[]) => void; stopped?: string[]; journal?: (unit: string, since: string) => string | null; fleet?: boolean | null; peak?: Peak };
 
 const SOURCE = "sampler";
@@ -38,7 +38,9 @@ const CHUNK_BYTES = 64 * 1024;
 const LOCK_WAIT_S = 30;
 const TS_KEY = Buffer.from('"ts":"');
 const SIGNAL_CAUSES = ['"cgroup-oom"', '"abort"', '"overload"', '"scans"'];
-const COPIES = { scan: 4, "full lint": 3 };
+const COPIES: Record<string, number> = { scan: 4, lint: 3 };
+const SEND_TRIES = 3;
+const SEND_AGAIN_MS = 20_000;
 const T3_WINDOW = "app-com.t3tools.T3Code.slice";
 
 const home = (env: Env) => env.HOME || homedir();
@@ -90,18 +92,21 @@ function layout(p: Probes) {
 }
 
 const SHELL = /^((ba|z|da)?sh|node|bun|python[\d.]*)$/;
+const FLAG_ALONE = /^-[BIux]+$/;
+const GIT_VALUE = /^(-C|-c|--(git-dir|work-tree|namespace|super-prefix|config-env|attr-source))$/;
+const program = (word: string): string => basename(word.split(/\s/)[0]);
 
 export function nameOf(argv: string[]): { name: string; kind: string | null } {
   let words = argv;
-  while (SHELL.test(basename(words[0]))) {
-    const next = words.findIndex((w, i) => i > 0 && !w.startsWith("-"));
-    if (next < 0 || words.slice(1, next).some((w) => w.startsWith("--") || /[ce]/.test(w)) || !/^[\w./+-]+$/.test(words[next])) break;
+  while (SHELL.test(program(words[0]))) {
+    const next = words.findIndex((w, i) => i > 0 && !FLAG_ALONE.test(w));
+    if (next < 0 || !/^[\w./+][\w./+-]*$/.test(words[next])) break;
     words = words.slice(next);
   }
-  const prog = basename(words[0]);
-  if (prog === "shellcheck-pr-range.sh" || (prog === "pre-commit" && words.includes("--all-files"))) return { name: prog, kind: "full lint" };
+  const prog = program(words[0]);
+  if (prog === "shellcheck") return { name: prog, kind: "lint" };
   if (prog === "git") {
-    const verb = words.slice(1).find((w, i, all) => !w.startsWith("-") && !["-C", "-c"].includes(all[i - 1]));
+    const verb = words.slice(1).find((w, i, all) => !w.startsWith("-") && !GIT_VALUE.test(all[i - 1] ?? ""));
     return /^[a-z-]+$/.test(verb ?? "") ? { name: `git ${verb}`, kind: verb === "status" ? "scan" : null } : { name: prog, kind: null };
   }
   return { name: prog, kind: ["du", "find", "fd", "bfs"].includes(prog) ? "scan" : null };
@@ -113,7 +118,7 @@ export function readProcs(p: Probes): Procs {
     if (!argv.length) return [];
     const stat = p.readText(`/proc/${pid}/stat`) ?? "";
     const f = stat.slice(stat.lastIndexOf(") ") + 2).split(" ");
-    return [{ pid: Number(pid), ppid: Number(f[1]) || 0, ...nameOf(argv), ticks: (Number(f[11]) || 0) + (Number(f[12]) || 0) }];
+    return [{ pid: Number(pid), ppid: Number(f[1]) || 0, ...nameOf(argv), ticks: (Number(f[11]) || 0) + (Number(f[12]) || 0), active: f[0] === "R" || f[0] === "D" }];
   })]));
 }
 
@@ -243,10 +248,29 @@ export function collectSample(p: Probes, classes: Record<string, Class>, before:
     batch_capped: groups["himmel-batch.slice"]?.capped === true,
     load1: Number.parseFloat(p.readText("/proc/loadavg") ?? "") || null,
     desktop_cpu_wait_us: desktopWaits(p, fixed.map((x) => x.unit).filter((u) => CHROME_UNIT.test(u))),
+    heavy: Object.fromEntries(running(procs).map((c) => [c.name, c.total])),
     groups,
     counts,
     cron: readCron(p),
   };
+}
+
+type Running = { name: string; kind: string; total: number; by: { unit: string; n: number }[] };
+function running(procs: Procs): Running[] {
+  const out = new Map<string, Running>();
+  for (const [unit, list] of Object.entries(procs)) {
+    for (const name of new Set(list.filter((x) => x.kind).map((x) => x.name))) {
+      const own = list.filter((x) => x.name === name);
+      const kind = own[0].kind!;
+      const n = kind === "lint" ? new Set(own.map((x) => x.ppid)).size : own.filter((x) => !own.some((y) => y.pid === x.ppid)).length;
+      const c = out.get(name) ?? { name, kind, total: 0, by: [] };
+      c.total += n;
+      c.by.push({ unit, n });
+      out.set(name, c);
+    }
+  }
+  for (const c of out.values()) c.by.sort((a, b) => b.n - a.n);
+  return [...out.values()];
 }
 
 const watched = (unit: string, cls: string | undefined) => cls === "chief" || CHROME_UNIT.test(unit) || /^plasma-kwin_/.test(unit) || unit === "himmel-ui.service";
@@ -318,7 +342,7 @@ function busiest(before: Proc[], now: Proc[]): string {
     by.set(x.name, { ticks: g.ticks + Math.max(0, x.ticks - (old.get(x.pid) ?? 0)), copies: g.copies + 1 });
   }
   const top = [...by].sort((a, b) => b[1].ticks - a[1].ticks || b[1].copies - a[1].copies)[0];
-  return top ? `mostly ${top[0]}${top[1].copies > 1 ? ` (${top[1].copies} running)` : ""}` : "with a command that has ended";
+  return top ? `right now mostly ${top[0]}${top[1].copies > 1 ? ` (${top[1].copies} running)` : ""}` : "by a command that has ended";
 }
 
 function overload(prev: Row | undefined, cur: Row, before: Procs, now: Procs, owners: Owners, threads: number): Alert[] {
@@ -328,37 +352,38 @@ function overload(prev: Row | undefined, cur: Row, before: Procs, now: Procs, ow
   const used = Object.entries(cur.groups).flatMap(([unit, g]) => {
     const was = prev.groups[unit];
     const from = was?.cgroup_id === g.cgroup_id ? was?.cpu_usec : 0;
-    return g.class && typeof g.cpu_usec === "number" && typeof from === "number" ? [{ unit, threads: (g.cpu_usec - from) / 1e6 / span }] : [];
-  }).sort((a, b) => b.threads - a.threads);
-  const all = used.reduce((n, u) => n + u.threads, 0);
-  if (all < threads / 4) return [];
+    if (!g.class || typeof g.cpu_usec !== "number" || typeof from !== "number") return [];
+    const active = Math.max(...[before, now].map((p) => (p[unit] ?? []).filter((x) => x.active).length));
+    const mine = (g.cpu_usec - from) / 1e6 / span;
+    return mine > threads ? [] : [{ unit, threads: mine, active, wants: Math.max(mine, active) }];
+  }).sort((a, b) => b.wants - a.wants);
+  const sum = (pick: (u: (typeof used)[number]) => number) => used.reduce((n, u) => n + pick(u), 0);
+  if (sum((u) => u.wants) < threads / 4) return [];
   const was = (prev.desktop_cpu_wait_us ?? {}) as Record<string, number>;
   const waited = Math.max(0, ...Object.entries((cur.desktop_cpu_wait_us ?? {}) as Record<string, number>).map(([u, t]) => (u in was ? t - was[u] : 0))) / 1e6;
-  const top = used.slice(0, 3).filter((u, i) => i === 0 || u.threads >= 1).map((u) => `${ownerOf(owners, u.unit)} with ${u.threads.toFixed(1)}, ${busiest(before[u.unit] ?? [], now[u.unit] ?? [])}`);
-  return [{ cause: "overload", unit: used[0].unit, text: `This computer is overloaded: load ${Math.round(load)} on ${threads} threads. The desktop waited ${waited.toFixed(1)} of the last ${Math.round(span)} seconds. Agents use ${all.toFixed(1)} threads, most of all ${top.join("; ")}.` }];
+  const top = used.slice(0, 3).filter((u, i) => i === 0 || u.wants >= 1).map((u) => `${ownerOf(owners, u.unit)} with ${u.threads.toFixed(1)} and ${u.active}, ${busiest(before[u.unit] ?? [], now[u.unit] ?? [])}`);
+  return [{ cause: "overload", unit: used[0].unit, text: `This computer is overloaded: load ${Math.round(load)} on ${threads} threads. The desktop waited ${waited.toFixed(1)} of the last ${Math.round(span)} seconds. Agents use ${sum((u) => u.threads).toFixed(1)} threads and have ${sum((u) => u.active)} commands running or waiting for the disk, most of all ${top.join("; ")}.` }];
 }
 
 function copies(before: Procs, now: Procs, owners: Owners): Alert[] {
-  const find = (procs: Procs, kind: string) => Object.entries(procs).flatMap(([unit, list]) => {
-    const own = list.filter((x) => x.kind === kind);
-    const roots = own.filter((x) => !own.some((y) => y.pid === x.ppid));
-    return roots.length ? [{ unit, n: roots.length, names: [...new Set(roots.map((x) => x.name))].join(", ") }] : [];
-  }).sort((a, b) => b.n - a.n);
-  const sum = (rows: { n: number }[]) => rows.reduce((n, x) => n + x.n, 0);
-  return Object.entries(COPIES).flatMap(([kind, limit]): Alert[] => {
-    const rows = find(now, kind);
-    if (sum(rows) < limit || sum(find(before, kind)) < limit) return [];
-    return [{ cause: "scans", unit: rows[0].unit, text: `${sum(rows)} copies of a ${kind} run at once: ${rows.slice(0, 3).map((x) => `${ownerOf(owners, x.unit)} runs ${x.n} (${x.names})`).join("; ")}.` }];
-  });
+  const earlier = new Map(running(before).map((c) => [c.name, c.total]));
+  return running(now).filter((c) => Math.min(c.total, earlier.get(c.name) ?? 0) >= COPIES[c.kind]).map((c) => ({
+    cause: "scans", command: c.name, unit: c.by[0].unit,
+    text: `${c.total} copies of ${c.name} run at once: ${c.by.slice(0, 3).map((x) => `${ownerOf(owners, x.unit)} runs ${x.n}`).join("; ")}.`,
+  }));
 }
 
 export const loadAlerts = (prev: Row | undefined, cur: Row, before: Procs, now: Procs, owners: Owners, threads: number): Alert[] =>
   [...overload(prev, cur, before, now, owners, threads), ...copies(before, now, owners)];
 
-function sendChief(text: string) {
+function sendChief(text: string, tries = SEND_TRIES) {
   const child = spawn("systemd-run", ["--user", "--collect", "--quiet", "--wait", "--slice=himmel.slice", "--", "bash", join(import.meta.dir, "..", "audits", "chief-alert.sh"), text], { stdio: ["ignore", "ignore", "inherit"] });
   child.on("error", (e) => console.error(`cgroup-sampler: line to the chief not sent: ${e.message}`));
-  child.on("exit", (code) => { if (code !== 0) console.error(`cgroup-sampler: line to the chief not sent: systemd-run exit ${code}`); });
+  child.on("exit", (code) => {
+    if (code === 0) return;
+    console.error(`cgroup-sampler: line to the chief not sent: systemd-run exit ${code}`);
+    if (tries > 1) setTimeout(sendChief, SEND_AGAIN_MS, text, tries - 1);
+  });
 }
 
 export const telegramArgv = (text: string): string[] => ["reply", "operator", text];
@@ -515,17 +540,18 @@ export function tick(o: Options): Row {
   const events = signalEvents(eventsFile(o.env));
   for (const a of abortSignals(history, row, events, events.filter((e) => e.cause === "abort"), o.journal ?? readJournal)) {
     append(eventsFile(o.env), { v: 1, ts: row.ts, host: hostname(), source: SOURCE, kind: "cgroup-event", unit: a.unit, class: a.class, cause: "abort", reason: a.reason });
+    (o.notify ?? sendTelegram)(telegramArgv(`cgroup ABORT: ${a.reason}. Run himmelctl cgroup status and the rollback block it prints.`));
     if (a.unit === "station") {
       const top = Object.entries(row.groups).filter(([, g]) => g.class).sort((x, y) => (y[1].current ?? 0) - (x[1].current ?? 0))[0];
       if (top) (o.tellChief ?? sendChief)(`Memory is short on this computer: ${a.reason}. The agent that holds most is ${ownerOf(owners, top[0])} with ${((top[1].current ?? 0) / 1024 ** 3).toFixed(1)} GB.`);
     }
-    (o.notify ?? sendTelegram)(telegramArgv(`cgroup ABORT: ${a.reason}. Run himmelctl cgroup status and the rollback block it prints.`));
   }
-  for (const a of loadAlerts(prev, row, o.procs ?? {}, procs, owners, o.cpus ?? cpus().length)) {
-    if (events.some((e) => e.cause === a.cause && Date.parse(row.ts) - Date.parse(e.ts) < DEDUP_MS)) continue;
-    append(eventsFile(o.env), { v: 1, ts: row.ts, host: hostname(), source: SOURCE, kind: "cgroup-event", unit: a.unit, class: row.groups[a.unit]?.class ?? "unknown", cause: a.cause, threads: owners[a.unit]?.map((t) => t.id) ?? [], reason: a.text });
-    (o.tellChief ?? sendChief)(a.text);
+  const fresh = loadAlerts(prev, row, o.procs ?? {}, procs, owners, o.cpus ?? cpus().length).filter((a) =>
+    !events.some((e) => e.cause === a.cause && e.command === a.command && Date.parse(row.ts) - Date.parse(e.ts) < DEDUP_MS));
+  for (const a of fresh) {
+    append(eventsFile(o.env), { v: 1, ts: row.ts, host: hostname(), source: SOURCE, kind: "cgroup-event", unit: a.unit, class: row.groups[a.unit]?.class ?? "unknown", cause: a.cause, command: a.command, threads: owners[a.unit]?.map((t) => t.id) ?? [], reason: a.text });
   }
+  if (fresh.length) (o.tellChief ?? sendChief)(fresh.map((a) => a.text).join(" "));
   append(samplesFile(o.env), row);
   return row;
 }

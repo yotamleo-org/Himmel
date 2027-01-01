@@ -5,6 +5,7 @@ import { cpus, homedir, hostname, totalmem } from "node:os";
 import { join } from "node:path";
 
 import cgroup from "../himmelctl/lib/cgroup.js";
+import { redact } from "../himmelctl/lib/redact.js";
 import { t3Owners } from "../config-ui/agui/fleet";
 import { CHROME_UNIT } from "../config-ui/station-pressure";
 import { append } from "./cgroup-sampler";
@@ -273,7 +274,7 @@ export async function tick(o: Options): Promise<void> {
 
   mkdirSync(wardenDir(o.env), { recursive: true, mode: 0o700 });
   writeFileSync(join(wardenDir(o.env), "classes.json"), `${JSON.stringify(Object.fromEntries([...infos].map(([u, i]) => [u, i.cls])), null, 2)}\n`);
-  const owners = Object.fromEntries([...infos].map(([u, i]) => [u, (i.threads ?? []).map((id) => ({ id, title: titles.get(id) ?? "" }))]));
+  const owners = Object.fromEntries([...infos].map(([u, i]) => [u, (i.threads ?? []).map((id) => ({ id, title: redact(titles.get(id) ?? "") }))]));
   writeFileSync(join(wardenDir(o.env), "owners.json"), `${JSON.stringify(owners)}\n`, { mode: 0o600 });
 
   const grants = homeGrants(Object.fromEntries(homes.map((h) => [h.name, scopes.filter((s) => s.home === h.name && infos.get(s.unit)!.cls === "chief").length])));

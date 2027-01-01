@@ -139,9 +139,9 @@ function home(armed = true) {
 const lines = (p: string) => (existsSync(p) ? readFileSync(p, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
 
 const KIB = 1024;
-function proc(f: Fake, pid: number, ppid: number, argv: string, ticks: number) {
+function proc(f: Fake, pid: number, ppid: number, argv: string, ticks: number, state = "S") {
   f.files.set(`/proc/${pid}/cmdline`, argv.split(" ").join("\0") + "\0");
-  f.files.set(`/proc/${pid}/stat`, `${pid} (x) S ${ppid} 0 0 0 0 0 0 0 0 0 ${ticks} 0 0 0`);
+  f.files.set(`/proc/${pid}/stat`, `${pid} (x) ${state} ${ppid} 0 0 0 0 0 0 0 0 0 ${ticks} 0 0 0`);
 }
 const psiCpu = (total: number) => `some avg10=0 avg60=0 avg300=0 total=${total}\nfull avg10=0 avg60=0 avg300=0 total=0\n`;
 
@@ -164,9 +164,9 @@ function busy(load: number) {
   cpu(W, 100);
   cpu(C, 100);
   tick(o);
-  const pass = (minutes = 1) => {
+  const pass = (minutes = 1, over: Partial<Parameters<typeof tick>[0]> = {}) => {
     t += minutes * 60_000;
-    return tick({ ...o, procs: readProcs(p) });
+    return tick({ ...o, procs: readProcs(p), ...over });
   };
   f.files.set("/proc/loadavg", `${load} 40.00 20.00 90/900 1\n`);
   f.files.set(`${ROOT}/session.slice/cpu.pressure`, psiCpu(13_400_000));
@@ -174,20 +174,21 @@ function busy(load: number) {
   cpu(C, 100 + 60 * 1.5);
   return { h, f, told, sent, pass, cpu };
 }
-const scanning = (f: Fake, n: number) => {
+const scanning = (f: Fake, n: number, state = "S") => {
   const pids = Array.from({ length: n }, (_, i) => 1000 + i);
   f.files.set(`${HOME_SLICE}/${W}/cgroup.procs`, [900, ...pids].join("\n") + "\n");
   proc(f, 900, 1, "bash /w/sweep.sh --token hidden", 1);
-  for (const pid of pids) proc(f, pid, 900, "git -C /w/private status --porcelain", 50);
+  for (const pid of pids) proc(f, pid, 900, "git --namespace private status --porcelain", 50, state);
 };
 
 linux("14719: an overloaded minute gives the chief one line with the thread, the command and the desktop's waiting time", () => {
   const b = busy(123.4);
-  scanning(b.f, 3);
+  scanning(b.f, 3, "R");
   const row = b.pass();
+  expect(row.heavy).toEqual({ "git status": 3 });
   expect(row.load1).toBe(123.4);
   expect(row.desktop_cpu_wait_us).toEqual({ "session.slice": 13_400_000 });
-  expect(b.told).toEqual(['This computer is overloaded: load 123 on 32 threads. The desktop waited 12.4 of the last 60 seconds. Agents use 15.7 threads, most of all "e21-worktrees" (thread-w) with 14.2, mostly git status (3 running); "chief" (thread-c) with 1.5, with a command that has ended.']);
+  expect(b.told).toEqual(['This computer is overloaded: load 123 on 32 threads. The desktop waited 12.4 of the last 60 seconds. Agents use 15.7 threads and have 3 commands running or waiting for the disk, most of all "e21-worktrees" (thread-w) with 14.2 and 3, right now mostly git status (3 running); "chief" (thread-c) with 1.5 and 0, by a command that has ended.']);
   expect(lines(b.h.events).map((e) => [e.cause, e.unit, e.class, e.threads])).toEqual([["overload", W, "worker", ["thread-w"]]]);
   b.cpu(W, 5000);
   b.pass();
@@ -225,23 +226,62 @@ linux("14719: four scans at once give one line that names thread and command and
   scanning(b.f, 4);
   b.pass();
   b.pass();
-  expect(b.told).toEqual(['4 copies of a scan run at once: "e21-worktrees" (thread-w) runs 4 (git status).']);
+  expect(b.told).toEqual(['4 copies of git status run at once: "e21-worktrees" (thread-w) runs 4.']);
   expect(readFileSync(b.h.events, "utf8")).not.toMatch(/hidden|private/);
 });
 
-linux("14719: a full lint and its own helper shells count as one", () => {
+const linting = (f: Fake, lints: number) => {
+  const pids = Array.from({ length: lints }, (_, i) => [2000 + 10 * i, 2001 + 10 * i]).flat();
+  f.files.set(`${HOME_SLICE}/${C}/cgroup.procs`, pids.join("\n") + "\n");
+  for (const pid of pids) proc(f, pid, 3000 + Math.floor(pid / 10), "shellcheck a.sh", 1, "R");
+};
+
+linux("14719: the parallel parts of one lint count as one, and different scans are not copies", () => {
   const b = busy(5);
-  const lint = (roots: number) => {
-    const pids = Array.from({ length: roots }, (_, i) => 2000 + 10 * i).flatMap((r) => [r, r + 1]);
-    b.f.files.set(`${HOME_SLICE}/${W}/cgroup.procs`, pids.join("\n") + "\n");
-    for (const pid of pids) proc(b.f, pid, pid % 10 ? pid - 1 : 1, "bash scripts/ci/shellcheck-pr-range.sh abc", 1);
-  };
-  lint(2);
-  b.pass();
+  linting(b.f, 2);
+  const mixed = ["git status", "du -s /a", "find /b", "fd c"];
+  b.f.files.set(`${HOME_SLICE}/${W}/cgroup.procs`, mixed.map((_, i) => 1000 + i).join("\n") + "\n");
+  mixed.forEach((argv, i) => proc(b.f, 1000 + i, 900, argv, 1));
+  const row = b.pass();
   expect(b.told).toEqual([]);
-  lint(3);
+  expect(row.heavy).toEqual({ shellcheck: 2, "git status": 1, du: 1, find: 1, fd: 1 });
+  linting(b.f, 3);
   b.pass();
-  expect(b.told).toEqual(['3 copies of a full lint run at once: "e21-worktrees" (thread-w) runs 3 (shellcheck-pr-range.sh).']);
+  expect(b.told).toEqual(['3 copies of shellcheck run at once: "chief" (thread-c) runs 3.']);
+});
+
+linux("14719: the minute of 1 January, overload with eight scans and four lints, gives exactly one line", () => {
+  const b = busy(123.4);
+  scanning(b.f, 8, "D");
+  linting(b.f, 4);
+  b.pass();
+  expect(b.told.length).toBe(1);
+  expect(b.told[0]).toMatch(/^This computer is overloaded: load 123 .*"e21-worktrees" \(thread-w\).* 8 copies of git status run at once: .* 4 copies of shellcheck run at once: [^\n]*$/);
+  b.pass();
+  expect(b.told.length).toBe(1);
+});
+
+linux("14719: agents that overload the computer by waiting for the disk are named although they use little processor time", () => {
+  const b = busy(60);
+  b.cpu(W, 110);
+  b.cpu(C, 110);
+  scanning(b.f, 9, "D");
+  b.pass();
+  expect(b.told.length).toBe(1);
+  expect(b.told[0]).toContain('most of all "e21-worktrees" (thread-w) with 0.2 and 9, right now mostly git status (9 running)');
+});
+
+linux("14719: without a stand-in the sampler itself starts the sender with the one line", async () => {
+  const b = busy(123.4);
+  const bin = scratch("fake-bin-");
+  const seen = join(bin, "seen");
+  writeFileSync(join(bin, "systemd-run"), `#!/bin/sh\nfor a; do last=$a; done\nprintf '%s' "$last" > "${seen}.part" && mv "${seen}.part" "${seen}"\n`);
+  chmodSync(join(bin, "systemd-run"), 0o755);
+  const path = process.env.PATH;
+  process.env.PATH = `${bin}:${path}`;
+  try { b.pass(1, { tellChief: undefined }); } finally { process.env.PATH = path; }
+  for (let i = 0; i < 100 && !existsSync(seen); i++) await Bun.sleep(20);
+  expect(readFileSync(seen, "utf8")).toStartWith("This computer is overloaded: load 123 on 32 threads.");
 });
 
 linux("14719: when memory is short the chief is told which agent holds most", () => {
@@ -265,7 +305,11 @@ test("14719: a command is named by its program, script or git verb, never by its
   expect(name("bash -c secret")).toEqual({ name: "bash", kind: null });
   expect(name("node --eval secret")).toEqual({ name: "node", kind: null });
   expect(name("git -c a.b=secret log")).toEqual({ name: "git log", kind: null });
-  expect(name("python3 /h/bin/pre-commit run shellcheck --all-files")).toEqual({ name: "pre-commit", kind: "full lint" });
+  expect(name("git --git-dir /w/private status")).toEqual({ name: "git status", kind: "scan" });
+  expect(name("node -r private app.js")).toEqual({ name: "node", kind: null });
+  expect(name("node -p secret")).toEqual({ name: "node", kind: null });
+  expect(nameOf(["/opt/app --token=/x/secret"])).toEqual({ name: "app", kind: null });
+  expect(name("/cache/py_env/bin/shellcheck a.sh b.sh")).toEqual({ name: "shellcheck", kind: "lint" });
 });
 
 linux("tick appends a row, one abort row and one Telegram line whose argv parses as reply operator <text>", () => {
