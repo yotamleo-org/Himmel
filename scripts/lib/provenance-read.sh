@@ -236,9 +236,10 @@ prov_read_units() {
             *) _provread_err "prov_read_units: unknown option $1"; return 2 ;;
         esac
     done
-    [ -n "${PROV_READ_FOLD:-}" ] && [ -f "$PROV_READ_FOLD" ] || return 0
+    [ -n "${PROV_READ_FOLD:-}" ] || return 0
     jq -c --arg path "$path" --argjson havepath "$have_path" --arg row "$row" --argjson haverow "$have_row" --argjson kinds "$kinds" \
-        'select(($havepath==0) or (.path == $path))
+        'if type == "object" then . else error("the install record holds an entry that is not an object") end
+         | select(($havepath==0) or (.path == $path))
          | select(($haverow==0) or ((.row // "") == $row))
          | select(($kinds|length)==0 or (.kind as $k | ($kinds | index($k)) != null))' \
         "$PROV_READ_FOLD"
@@ -835,14 +836,15 @@ PROV_READ_HANDLED_JQ='def handled($op; $reason): $op == "restored" or $op == "re
 _provread_held_units() {
     local u units
     units=$(prov_read_units) || return 1
+    units=$(printf '%s' "$units" | jq -c --slurpfile recs <(printf '%s' "$1") "$PROV_READ_HANDLED_JQ"'
+        ([$recs[0][] | select(handled(.st; .reason)) | [.path, .unit]]) as $done
+        | select((.path // "") != "" and (.eff_pre.backup? // "") != "")
+        | select([.path, (.unit // "")] as $key | $done | index([$key]) == null)') || return 1
     while IFS= read -r u; do
         [ -n "$u" ] || continue
         prov_read_unit_resolved "$u" "" || printf '%s\n' "$u"
     done <<EOF
-$(printf '%s' "$units" | jq -c --slurpfile recs <(printf '%s' "$1") "$PROV_READ_HANDLED_JQ"'
-    ([$recs[0][] | select(handled(.st; .reason)) | [.path, .unit]]) as $done
-    | select((.path // "") != "" and (.eff_pre.backup? // "") != "")
-    | select([.path, (.unit // "")] as $key | $done | index([$key]) == null)')
+$units
 EOF
 }
 

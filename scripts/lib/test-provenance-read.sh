@@ -1135,9 +1135,12 @@ for long in y z w; do prov_read_outcome kept "$umb" user-modified "" "$(head -c 
 rep_long=$(prov_read_reconcile_report 2>&1)
 check "3877: a long report shows all its entries" "$(printf '%s\n' "$rep_long" | grep -c -E 'y{60}|z{60}|w{60}')" "3"
 check "3877: a long report still counts what is held" "$(printf '%s\n' "$rep_long" | grep -c 'backups held: 1')" "1"
-printf 'not json\n' > "$w/torn-fold"
-rep_torn=$(PROV_READ_FOLD="$w/torn-fold" prov_read_reconcile_report 2>&1)
-check "3877: an install record that cannot be read does not look like no held backups" "$(printf '%s\n' "$rep_torn" | grep -c 'backups held: unknown')" "1"
+printf 'not json\n' > "$w/fold-torn"; printf '5\n' > "$w/fold-scalar"
+for odd_fold in torn scalar missing; do
+    rep_torn=$(PROV_READ_FOLD="$w/fold-$odd_fold" prov_read_reconcile_report 2>&1)
+    check "3877: a $odd_fold install record does not look like no held backups" "$(printf '%s\n' "$rep_torn" | grep -c 'backups held: unknown')" "1"
+    check "3877: a $odd_fold install record is a failed read, so --purge-state refuses" "$(PROV_READ_FOLD="$w/fold-$odd_fold" prov_read_units >/dev/null 2>&1 || echo refused)" "refused"
+done
 for path in $'/x/ends in a line break\n' "/x/it's" '/x/back\slash' ''; do
     back=""; eval "back=$(_provread_shq "$path"; printf x)"
     check "3877 2: $(printf '%q' "$path") comes back from its quoting" "$back" "${path}x"
