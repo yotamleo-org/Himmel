@@ -55,7 +55,7 @@ own_tree_busy() {
         [ "$rc" = 1 ] || return 0
     done
     rc=0
-    held=$(export LC_ALL=C && find /proc/[0-9]*/cwd /proc/[0-9]*/fd -maxdepth 1 -type l ! -path "/proc/$$/fd/*" -printf '%l/\n' 2>&1) || rc=$?
+    held=$(export LC_ALL=C; find /proc/[0-9]*/cwd /proc/[0-9]*/fd -maxdepth 1 -type l ! -path "/proc/$$/fd/*" -printf '%l/\n' 2>&1) || rc=$?
     case "$held" in *"$1/"*|*"$real/"*) return 0 ;; esac
     [ "$rc" = 0 ] && return 1
     case $'\n'"$held" in *$'\nfind: '*) ;; *) return 0 ;; esac

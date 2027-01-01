@@ -102,6 +102,7 @@ id=$(proc_tree_process_identity "$$")
 echo "identity ${id%%:*}"
 proc_tree_process_alive 2147483647
 echo "gone: rc $?"
+( readonly LC_ALL=C; proc_tree_process_alive 2147483647; echo "gone in a fixed language: rc $?" )
 ps() { echo "own ps, language $LC_ALL, zone $TZ, columns ${COLUMNS:-none}"; }
 COLUMNS=80
 proc_tree_process_identity "$$"
@@ -113,7 +114,8 @@ SH
 check "T15 with a missing language a process is found" "$(grep '^identity' <<< "$said")" "identity posix"
 check "T15 a ps function of the caller is asked" "$(grep '^posix' <<< "$said")" "posix:own ps, language C, zone UTC, columns none"
 check "T15 a caller with a fixed time zone gets no identity" "$(grep '^fixed' <<< "$said")" "fixed zone: rc 1"
-check "T15 with a missing language a process that is gone reads as gone" "$(grep '^gone' <<< "$said")" "gone: rc 1"
+check "T15 with a missing language a process that is gone reads as gone" "$(grep '^gone:' <<< "$said")" "gone: rc 1"
+check "T15 a process that is gone reads as gone when the language is fixed" "$(grep '^gone in' <<< "$said")" "gone in a fixed language: rc 1"
 check "T15 neither function switches the language of bash itself" "$(grep -c 'proc-tree.sh: .*setlocale' <<< "$said")" "0"
 
 if [ "$fails" -eq 0 ]; then
