@@ -362,7 +362,17 @@ rm -f "$CLAUDE_CONFIG_DIR/settings.json"
 
 echo "== the doctor warns when a Claude home keeps history for less than 180 days"
 export HIMMEL_DOCTOR_MANAGED_DIR="$WORK/managed"
-period() { bash "$REPO/scripts/himmel-doctor.sh" --only C156 --no-color --root "$REPO" 2>&1; }
+mkdir -p "$WORK/claudebin"; printf '#!/bin/sh\nexit 0\n' > "$WORK/claudebin/claude"; chmod +x "$WORK/claudebin/claude"
+period() { PATH="$WORK/claudebin:$PATH" bash "$REPO/scripts/himmel-doctor.sh" --only C156 --no-color --root "$REPO" 2>&1; }
+no_claude() { PATH="$no_claude_path" HOME="$WORK/laneonly" CLAUDE_CONFIG_DIR="$WORK/laneonly/.claude" bash "$REPO/scripts/himmel-doctor.sh" --only C156 --no-color --root "$REPO" 2>&1; }
+mkdir -p "$WORK/laneonly" "$WORK/plain-tools"
+for tool in git jq node; do ln -s "$(command -v "$tool")" "$WORK/plain-tools/$tool"; done
+# shellcheck source=scripts/lib/hermetic-path.sh
+# shellcheck disable=SC1091
+no_claude_path="$WORK/plain-tools:$(. "$REPO/scripts/lib/hermetic-path.sh" && scrub_path "$PATH" claude)"
+has "no Claude Code at all: not checked" "$(no_claude)" "INFO C156-history-retention: Claude Code is not on this computer"
+mkdir -p "$WORK/laneonly/.claude-deepseek"
+has "only a DeepSeek home and no claude on the path: WARN" "$(no_claude)" "WARN C156-history-retention"
 out="$(period)"
 has "no settings file means 30 days: WARN" "$out" "WARN C156-history-retention"
 has "the WARN has the repair in one line" "$out" "set \"cleanupPeriodDays\": 180 in $CLAUDE_CONFIG_DIR/settings.json"

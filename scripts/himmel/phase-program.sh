@@ -1,14 +1,44 @@
 #!/usr/bin/env bash
 # scripts/himmel/phase-program.sh - place or remove the himmel program that phase-entry.sh asks, count its calls.
 # standalone-cli: operator — run by hand, the on and off switch of the program on this machine.
-# Usage: phase-program.sh on <built-file> <sha256> [<live-list>] | off | state | count. Platform guard: POSIX bash 3.2+, no sourced files; sha256sum or shasum.
+# Usage: phase-program.sh on <built-file> <sha256> [<live-list>] | pinned | off | state | count. Platform guard: POSIX bash 3.2+, no sourced files; sha256sum or shasum.
 set -uo pipefail
 
-usage() { echo "usage: phase-program.sh on <built-file> <sha256> [<live-list>] | off | state | count" >&2; exit 2; }
+usage() { echo "usage: phase-program.sh on <built-file> <sha256> [<live-list>] | pinned | off | state | count" >&2; exit 2; }
 die() { echo "phase program: $*" >&2; exit 1; }
 sha256_of() {
     if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | awk '{ print $1 }'
     else shasum -a 256 "$1" | awk '{ print $1 }'; fi
+}
+pinned_program() {
+    local system_name='' last_byte
+    case "$(command -p uname -sm)" in
+        'Linux x86_64') system_name=linux_amd64 ;;
+        'Linux aarch64') system_name=linux_arm64 ;;
+        'Darwin arm64') system_name=darwin_arm64 ;;
+        'Darwin x86_64') system_name=darwin_amd64 ;;
+    esac
+    [ "$(LC_ALL=C tr -d '\000' < "$1" | wc -c)" -eq "$(wc -c < "$1")" ] && last_byte=$(tail -c 1 "$1") && [ -z "$last_byte" ] || return 1
+    LC_ALL=C awk -v system_name="$system_name" '
+        function no() { bad = 1; exit 1 }
+        function hex(s) { return length(s) == 64 && s !~ /[^0-9a-f]/ }
+        NR == 1 { if ($0 != "# shellcheck shell=bash") no(); next }
+        NR == 2 { program = substr($0, 26); if (index($0, "export PHASE_PIN_PROGRAM=") != 1 || !hex(program)) no(); next }
+        !wrapped && index($0, "export PHASE_PIN_PROGRAM_") == 1 {
+          if (split(substr($0, 26), pair, "=") != 2 || pair[1] !~ /^(darwin|linux)_(amd64|arm64)$/ || !hex(pair[2]) || pair[1] "" <= last "") no()
+          if (last == "") program = ""
+          last = pair[1]
+          if (pair[1] == system_name) program = pair[2]
+          next
+        }
+        !wrapped { if (index($0, "export PHASE_PIN_WRAPPER=") != 1 || !hex(substr($0, 26))) no(); wrapped = 1; next }
+        { if (index($0, "export PHASE_PIN_ENTRY=\047") != 1 || substr($0, length($0)) != "\047") no()
+          value = substr($0, 25, length($0) - 25)
+          if (split(value, part, " ") != 3 || value != part[1] " " part[2] " " part[3]) no()
+          if (part[1] !~ /^[A-Za-z0-9-]+([.][A-Za-z0-9-]+)?$/ || !hex(part[2]) || !hex(part[3]) || part[1] "" <= last_entry "") no()
+          last_entry = part[1] }
+        END { if (bad || !wrapped || last_entry == "") exit 1; if (program == "") exit 3; print program }
+    ' "$1"
 }
 
 [ -n "${HOME:-}" ] || die "no home directory"
@@ -24,8 +54,12 @@ case "${1:-}" in
         [ -f "$2" ] || die "no file at $2"
         pin=$(dirname "$0")/../hooks/lib/phase-pin.sh
         [ -f "$pin" ] || die "no pin file in this checkout; nothing changed"
-        grep -q '^export PHASE_PIN_PROGRAM=' "$pin" || die "the pin file of this checkout has no program line for this computer; nothing changed"
-        grep -qx "export PHASE_PIN_PROGRAM=$3" "$pin" || die "the pin file of this checkout names another digest; nothing changed"
+        pinned=$(pinned_program "$pin")
+        case $? in
+            0) [ "$pinned" = "$3" ] || die "the pin file of this checkout names another digest; nothing changed" ;;
+            3) die "the pin file of this checkout has no program line for this computer; nothing changed" ;;
+            *) die "the pin file of this checkout has another form; nothing changed" ;;
+        esac
         [ ! -d "$dir/himmel" ] || die "$dir/himmel is a directory; remove it first"
         [ ! -d "$dir/placed" ] || die "$dir/placed is a directory; remove it first"
         mkdir -p "$dir" || die "cannot create $dir"
@@ -48,6 +82,10 @@ case "${1:-}" in
         fi
         [ -f "$dir/himmel" ] || die "it was switched off meanwhile, so it is off"
         echo "phase program: on, $3" ;;
+    pinned)
+        [ $# -eq 1 ] || usage
+        [ -f "$(dirname "$0")/../hooks/lib/phase-pin.sh" ] || die "no pin file in this checkout"
+        pinned_program "$(dirname "$0")/../hooks/lib/phase-pin.sh" ;;
     off)
         [ $# -eq 1 ] || usage
         rm -f "$dir/himmel" "$dir/placed" "$dir/live" || die "cannot remove the program"

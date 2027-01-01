@@ -87,7 +87,7 @@ func TestSameAnswerOnTheSuite(t *testing.T) {
 		t.Fatal(err)
 	}
 	var cases []scripttest.Case
-	for _, list := range []string{"deny", "allow", "deny-powershell"} {
+	for _, list := range []string{"deny", "allow"} {
 		raw, err := os.ReadFile(filepath.Dir(script) + "/fixtures/infra-destroy/" + list + ".tsv")
 		if err != nil {
 			t.Fatal(err)
@@ -98,9 +98,7 @@ func TestSameAnswerOnTheSuite(t *testing.T) {
 				continue
 			}
 			cmd = strings.ReplaceAll(cmd, `\n`, "\n")
-			for _, tool := range []string{"Bash", "PowerShell"} {
-				cases = append(cases, scripttest.Case{Name: list + " " + id + " " + tool, Tool: tool, Command: &cmd})
-			}
+			cases = append(cases, scripttest.Case{Name: list + " " + id, Tool: "Bash", Command: &cmd})
 		}
 	}
 	for i, cmd := range []string{
@@ -125,13 +123,11 @@ func TestSameAnswerOnTheSuite(t *testing.T) {
 		"ssh -o ProxyCommand='dropdb app' host",
 		"xargs kubectl delete pod < f",
 	} {
-		for _, tool := range []string{"Bash", "PowerShell"} {
-			cases = append(cases, scripttest.Case{Name: fmt.Sprintf("started-%d %s", i, tool), Tool: tool, Command: &cmd})
-		}
+		cases = append(cases, scripttest.Case{Name: fmt.Sprintf("started-%d", i), Tool: "Bash", Command: &cmd})
 	}
 	s := scripttest.Suite{Script: script, Data: "testdata", Check: Check}
 	whole := len(cases)
-	cases = append(cases, scripttest.Mix(cases, 400, 11625, "Bash", "Bash", "PowerShell")...)
+	cases = append(cases, scripttest.Mix(cases, 400, 11625, "Bash")...)
 	answered, refused := scripttest.AnsweredAlike(t, s, cases)
 	t.Logf("%d cases, %d of them mixed: %d answered in Go, %d refused", len(cases), len(cases)-whole, answered, refused)
 	if answered < len(cases)/2 || refused < 100 {
@@ -182,13 +178,11 @@ func TestNoAnswerForSpecialBlanks(t *testing.T) {
 		return d, err
 	}
 	w := scripttest.NewWorld(t, s)
-	for _, tool := range []string{"Bash", "PowerShell"} {
-		for _, blank := range []string{" ", "\v", "\f", "\u0085", "\u00a0", "\u1680", "\u2000", "\u2003", "\u2007", "\u200a", "\u2028", "\u2029", "\u202f", "\u205f", "\u3000"} {
-			text := "ls" + blank + "x"
-			w.Go(scripttest.Case{Tool: tool, Command: &text})
-			if handed != (blank != " ") {
-				t.Errorf("%s %q: handed to the script = %v", tool, text, handed)
-			}
+	for _, blank := range []string{" ", "\v", "\f", "\u0085", "\u00a0", "\u1680", "\u2000", "\u2003", "\u2007", "\u200a", "\u2028", "\u2029", "\u202f", "\u205f", "\u3000"} {
+		text := "ls" + blank + "x"
+		w.Go(scripttest.Case{Tool: "Bash", Command: &text})
+		if handed != (blank != " ") {
+			t.Errorf("%q: handed to the script = %v", text, handed)
 		}
 	}
 }

@@ -36,6 +36,7 @@ case "$1" in
         else runs; jq -cn --arg name "$3" '{id:"i_demo",name:$name,state:"running"}'; fi
         [ ! -f "$f/failed" ] || exit 1 ;;
     wait)
+        if [ -f "$f/refused" ]; then echo '{"error":{"code":"cli_error","message":"it is stopped and not queued"}}'; exit 1; fi
         if [ -f "$f/crowd" ] && [ ! -f "$f/asked-$2" ]; then touch "$f/asked-$2"; echo '{"error":{"code":"cli_error","message":"it is stopped and not queued"}}'; exit 1; fi
         runs
         state=running
@@ -66,6 +67,12 @@ case "$1" in
             nameless) echo '[{}]' ;;
             *) echo '{"error":{"code":"internal"}}'; exit 1 ;;
         esac ;;
-    rm) [[ "$2" = i_demo || "$2" = i_pool-* || "$2" = pool-* ]] && [ "$3" = --yes ] ;;
+    rm)
+        if [ -f "$f/busy" ]; then
+            [ "$(grep -c '^rm ' "$f/second")" -lt "$(cat "$f/busy")" ] || rm "$f/busy"
+            echo '{"error":{"code":"operation_conflict","message":"machine has an active create operation"}}'
+            exit 1
+        fi
+        [[ "$2" = i_demo || "$2" = i_pool-* || "$2" = pool-* ]] && [ "$3" = --yes ] ;;
     *) exit 2 ;;
 esac
