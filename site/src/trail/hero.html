@@ -59,7 +59,7 @@
             <li>A <code>himmelctl</code> launcher in <code>~/.local/bin</code>, a cache in <code>~/.claude/himmel</code>.</li>
             <li>A trust entry for the project in <code>~/.claude.json</code>.</li>
           </ul>
-          <h4>Only with qmd search (<code>--with-qmd</code>)</h4>
+          <h4>Only with local search (<code>--with-search</code>)</h4>
           <ul><li>The qmd search tool, about 2.1 GB of search models, and an index of your himmel clone.</li></ul>
           <h4>Left alone</h4>
           <p>Your notes vault, scheduled jobs, the Telegram bridge and the second-model reviewers.</p>
@@ -77,11 +77,11 @@
       {{FLOWS_SVG}}
     </figure>
     <ul class="proofs" aria-label="What it does">
-      <li><span class="ptitle">One road for every change</span><span class="pdesc">Each change gets its own worktree. For merges run through Claude Code on GitHub or Bitbucket Cloud, the merge gate checks CI and review evidence before allowing the merge, sending failed checks back to the worktree with the reason.</span><span class="ptag"><a href="guide/dev-graph.html">How a change ships</a></span></li>
+      <li><span class="ptitle">One road for every change</span><span class="pdesc">Each change gets its own worktree. For merges run through Claude Code on GitHub or Bitbucket Cloud, the merge gate checks CI and review evidence before allowing the merge, sending failed checks back to the worktree with the reason.</span><span class="ptag"><a href="guide/how-a-change-ships.html">How a change ships</a></span></li>
       <li><span class="ptitle">Guardrails that hold</span><span class="pdesc">Edits and commits on main, pushes to main and reads of secret files are refused before they run; the optional <code>himmel-guard</code> plugin adds <code>rm -rf</code>, hard resets and force pushes.</span><span class="ptag"><a href="adoption-trail-levels.html#m-guardrails">Ship with guardrails</a> · in your project</span></li>
       <li><span class="ptitle">Cost you can see</span><span class="pdesc">Heavy work checks your remaining Claude usage first, and the fleet records the cost of what it merges.</span><span class="ptag"><a href="adoption-trail-levels.html#m-spend">Spend &amp; context</a></span></li>
     </ul>
-    <p class="shipstat"><b>himmel is built this way.</b> 6,260 PRs reviewed on himmel with 34,641 review findings logged (as of 2026-12-06). <a href="guide/dev-graph.html">See the graph they went through</a></p>
+    <p class="shipstat"><b>himmel is built this way.</b> 6,260 PRs reviewed on himmel with 34,641 review findings logged (as of 2026-12-06). <a href="guide/how-a-change-ships.html">See how a change ships</a></p>
     <p>New words such as worktree, gate and hook are explained on <a href="adoption-trail-questions.html#glossary">Questions and words</a>.</p>
   </div>
 </section>

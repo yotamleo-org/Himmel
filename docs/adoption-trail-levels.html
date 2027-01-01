@@ -9,7 +9,7 @@
 <script>try { var t = localStorage.getItem('starlight-theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch (e) {}</script>
 <style>
 /* Design tokens of the docs site and the himmel UI. site/src/styles/tokens.css, scripts/config-ui/public/tokens.css and
-   docs/guide/dev-graph/tokens.css are byte-identical: change all three together. */
+   docs/guide/how-a-change-ships/tokens.css are byte-identical: change all three together. */
 :root {
   --l-bg:#F3F6F8; --l-surface:#FFFFFF; --l-surface-2:#EAEFF3; --l-ink:#13202B; --l-muted:#4A5866;
   --l-rule:#CDD6DE; --l-rule-strong:#7C8B98; --l-accent:#1C5A9C; --l-accent-ink:#FFFFFF; --l-accent-soft:#DCE8F5;
@@ -681,7 +681,7 @@ Open a PR from a worktree branch instead.</code></pre></div>
 <div class="lvl-body">
 <p class="outcome">You hand the chief a list of tickets, and workers ship them in parallel, each through the same review and merge gate as your own changes.</p>
 <dl class="schema">
-<dt>Turn it on</dt><dd><p><code>/chief new</code> starts a chief; <code>himmelctl ui</code> opens the fleet view.</p></dd>
+<dt>Turn it on</dt><dd><p><code>/chief new</code> starts a chief; <code>himmelctl ui --agui</code> opens the fleet view.</p></dd>
 <dt>What you get</dt><dd><ul class="comps">
 <li><details class="comp">
 <summary><span class="cn">Written briefs for each worker</span></summary>
