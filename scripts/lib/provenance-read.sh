@@ -913,7 +913,7 @@ prov_read_reconcile_report() {
         fi
     done < <(printf '%s' "$recs" | jq -j ".[] | select($needs) | ([.path, .backup, .snap] | map(tostring | explode | index(0) != null) | any) as \$odd | (\$odd, .reason, .kind, .path, .unit, .backup, .snap, .detail) | tostring | (explode | map(if . == 0 then 65533 else . end) | implode) + \"\\u0000\"" 2>/dev/null)
     if ! held_units=$(_provread_held_units "$recs"); then
-        printf '  backups held: unknown, because the install record could not be read (nothing is deleted; --purge-state will refuse until it can be read)\n'
+        printf '  backups held: unknown, because the install record could not be read (--purge-state will refuse until it can be read)\n'
     fi
     held=$(printf '%s' "$held_units" | jq -rs '
         ([.[].eff_pre.backup] | unique | length) as $backups
