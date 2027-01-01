@@ -10,7 +10,7 @@ W="$(tmpdir)" || exit 1
 trap 'kill $(jobs -p) 2>/dev/null; rm -rf "$W"' EXIT
 export HIMMEL_MAC_RUN_DIR="$W/state"
 unset HIMMEL_MAC_RUN HIMMEL_MAC_RUN_CALLER
-export HIMMEL_MAC_RUN_STEP_S=0.1
+export HIMMEL_MAC_RUN_STEP_S=0.1 HIMMEL_MAC_RUN_FEW=1
 mkdir -p "$W/state" "$W/sys"
 cat > "$W/sys/top" <<'SH'
 #!/bin/sh
@@ -30,17 +30,11 @@ cat > "$W/sys/taskpolicy" <<'SH'
 shift 2
 RUN_CLASS=utility exec "$@"
 SH
-cat > "$W/sys/ps" <<'SH'
-#!/bin/sh
-PATH=/bin:/usr/bin ps "$@"
-case "$*" in *pcpu*) cat "$ROOM/checks" ;; esac
-SH
-chmod +x "$W/sys/top" "$W/sys/sysctl" "$W/sys/taskpolicy" "$W/sys/ps"
+chmod +x "$W/sys/top" "$W/sys/sysctl" "$W/sys/taskpolicy"
 export ROOM="$W" PATH="$W/sys:$PATH"
 idle() { echo "$1" > "$W/idle.new" && mv "$W/idle.new" "$W/idle"; }
 idle 90
 echo 10.0 > "$W/system"
-: > "$W/checks"
 echo 1 > "$W/memory"
 fails=0
 check() { if [ "$2" = "$3" ]; then echo "ok - $1"; else echo "FAIL - $1: got '$2', want '$3'"; fails=$((fails + 1)); fi; }
@@ -88,17 +82,28 @@ sleep 1.5
 echo 1 > "$W/memory"
 sleep 2
 check "nor while the system itself takes more than a third of the processors" "$(mr --list | grep -c '^runs')" 1
-for i in $(seq 200); do echo "$((980000 + i)) 1 90.0 /opt/homebrew/bin/shellcheck"; done > "$W/checks"
 echo 10.0 > "$W/system"
-sleep 2
-check "and short checks outside the line keep their processors" "$(mr --list | grep -c '^runs')" 1
-: > "$W/checks"
 check "with room again all start" "$(until_true test -s "$W/a2.up" -a -s "$W/c1.up" -a -s "$W/d1.up")" yes
 check "in the order they came" "$(cd "$W" && find a2.up -newer c1.up; cd "$W" && find c1.up -newer d1.up)" ""
 : > "$W/o1.stop"; : > "$W/a2.stop"; : > "$W/c1.stop"; : > "$W/d1.stop"
 wait "$LAST"
 empty() { [ -z "$(mr --list)" ]; }
 check "the line is empty again" "$(until_true empty)" yes
+
+idle 0.5
+HIMMEL_MAC_RUN_FEW=2
+hold K k1
+check "a run starts on a Mac whose processors are all busy" "$(until_true test -s "$W/k1.up")" yes
+hold L l1
+check "so does another while only few runs work" "$(until_true test -s "$W/l1.up")" yes
+hold N n1
+sleep 2
+check "but no more than that" "$([ -e "$W/n1.up" ] && echo started || echo waits)" waits
+: > "$W/k1.stop"; : > "$W/l1.stop"; : > "$W/n1.stop"
+wait "$LAST"
+check "these have ended" "$(until_true empty)" yes
+HIMMEL_MAC_RUN_FEW=1
+idle 90
 
 HIMMEL_MAC_RUN_STEP_S=600
 hold S s1
@@ -137,7 +142,7 @@ check "the exit code is the command's own" "$?" 7
 check "a run inside a run needs no second place" "$(mr G -- python3 -I "$HERE/mac-run.py" G -- echo inside)" inside
 mr G 2>/dev/null
 check "a wrong call runs nothing" "$?" 2
-check "each run is measured" "$(grep -c '"waited_s": [0-9]*, "ran_s": [0-9]*, "rc": ' "$W/state/runs.jsonl")" 12
+check "each run is measured" "$(grep -c '"waited_s": [0-9]*, "ran_s": [0-9]*, "rc": ' "$W/state/runs.jsonl")" 15
 
 load() { python3 -I -c '
 import os, runpy, sys

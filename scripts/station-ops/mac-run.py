@@ -10,8 +10,9 @@
   mac-run.py --load                     one line when memory is short, or when the load was over twice the processors for five minutes and
                                         folders outside the line work; once per overload, again only when it grew by half or after an hour
 
-Room is: at least one processor did nothing, both over the last minute and since the last start, one more for each
-ShellCheck outside the line, the system itself took at most 35 % of them, and macOS does not call memory short. One run may always go. Runs work in the class "utility", so a person's programs go first. A run ends with its ssh connection, and its process
+Room is: macOS does not call memory short, the system itself took at most 35 % of the processors over the last minute, and at least one
+processor did nothing, both over that minute and since the last start. While fewer runs than a third of the processors work, none needs to
+do nothing: work outside the line would hold everyone back. One run may always go. Runs work in the class "utility", so a person's programs go first. A run ends with its ssh connection, and its process
 group ends with the run, so nothing may be left behind on purpose. A place is a kernel lock: it is free again when its holder is gone.
 """
 import collections
@@ -31,6 +32,7 @@ LINE = os.path.join(STATE, "line")
 STEP_S = float(os.environ.get("HIMMEL_MAC_RUN_STEP_S", 5))
 LOOKS_BACK, LOOKS_SINCE_START = 12, 2
 MAX_SYSTEM_PERCENT = 35
+FEW = int(os.environ.get("HIMMEL_MAC_RUN_FEW") or os.cpu_count() // 3)
 NOTE_S = 300
 ALERT_S = 3600
 MIN_OUTSIDE_PERCENT = 20
@@ -92,13 +94,6 @@ def mean(looks, column):
     return sum(x[column] for x in looks) / len(looks)
 
 
-def shellchecks_outside(runs):
-    """the builders' short checks go past the line: each one keeps a processor free for the next"""
-    rows = table()
-    inside = {p for name, _ in runs for p in below(int(name.split("-")[1]))}
-    return sum(name == "shellcheck" and pid not in inside for pid, (_, _, name) in rows.items())
-
-
 class Idle:
     """what the processors did while this run waits at the head of the line"""
 
@@ -116,11 +111,10 @@ class Idle:
             self.top = subprocess.Popen(["top", "-l", "0", "-n", "0", "-s", "%g" % STEP_S], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, universal_newlines=True)
             threading.Thread(target=self.read, daemon=True).start()
         every = list(self.looks)
-        since = [x for x in every if x[0] - STEP_S >= max(e["began"] for _, e in runs)]
+        since = [x for x in every if x[0] - STEP_S >= max(e["began"] for e in runs)]
         if len(since) < LOOKS_SINCE_START or mean(every, 1) > MAX_SYSTEM_PERCENT or memory_short():
             return False
-        wanted = 100 * (1 + shellchecks_outside(runs))
-        return all(mean(x, 2) * os.cpu_count() >= wanted for x in (every, since))
+        return len(runs) < FEW or all(mean(x, 2) * os.cpu_count() >= 100 for x in (every, since))
 
     def stop(self):
         if self.top:
@@ -170,8 +164,8 @@ class Turn:
         """True once it is my turn: the first in the line whose ticket does not run yet, when nothing runs or the Mac has room"""
         with locked():
             line = entries()
-            runs = [(n, e) for n, e in line if e["runs"]]
-            busy = {e["ticket"] for _, e in runs}
+            runs = [e for _, e in line if e["runs"]]
+            busy = {e["ticket"] for e in runs}
             first = next((n for n, e in line if not e["runs"] and e["ticket"] not in busy), None)
             if first != self.name or runs and not self.idle.room(runs):
                 return False
