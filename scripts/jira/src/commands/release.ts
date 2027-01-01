@@ -251,7 +251,7 @@ function linesText(v: string, l: VersionLines): string[] {
 }
 
 export function renderState(s: StateOut, budgets: Record<string, number> = {}): string {
-  const out = [`release ${s.release}: ${s.status}${s.mode ? ` (${s.mode})` : ''}`];
+  const out = [`release ${s.release}: ${s.status}`];
   out.push(`inputs: ${Object.entries(s.inputs).map(([k, v]) => `${k}=${v}`).join(' ')}`);
   if (s.lease) out.push(`lease: epoch ${s.lease.epoch} ${s.lease.released ? 'released' : `held by ${s.lease.owner_doc}`}`);
   for (const [v, b] of Object.entries(s.burndown)) {
@@ -964,15 +964,13 @@ export function registerRelease(program: Command): void {
     .requiredOption('--versions <list>', 'Comma-separated versions; the first is current')
     .requiredOption('--decision <n>', 'Operator decision number')
     .requiredOption('--verbatim-file <path>', 'The operator\'s words, verbatim')
-    .option('--mode <mode>', 'observe | live', 'observe')
-    .action((release: string, o: { versions: string; decision: string; verbatimFile: string; mode: string }) => {
-      if (o.mode !== 'observe' && o.mode !== 'live') throw new Error('release operator declare: --mode is observe or live');
+    .action((release: string, o: { versions: string; decision: string; verbatimFile: string }) => {
       refuseTestKeyMint(release);
       const d = declare(ctxFor(release), {
         project: projectKey(), versions: list(o.versions), decision: o.decision,
-        verbatim: readBodyFile(o.verbatimFile, '--verbatim-file').trim(), mode: o.mode,
+        verbatim: readBodyFile(o.verbatimFile, '--verbatim-file').trim(),
       });
-      console.log(`DECLARED ${release} = ${d.versions.join(' + ')} (current ${d.current}, ${d.mode})`);
+      console.log(`DECLARED ${release} = ${d.versions.join(' + ')} (current ${d.current})`);
     });
   operator.command('freeze <release>')
     .requiredOption('--version <v>', 'The version whose baseline this freezes')

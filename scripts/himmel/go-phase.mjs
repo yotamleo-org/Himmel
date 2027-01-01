@@ -45,17 +45,17 @@ export function shareSeconds(event, name, limit) {
 }
 
 export function declaredSeconds(event, name, limit) {
-  return isSingleBeforeCall(event, name) ? limit + shareSeconds(event, name, limit) + 2 : limit;
+  return BEFORE_CALL.has(event) ? limit + shareSeconds(event, name, limit) + 2 : limit;
 }
 
 export function unwrap(text) {
-  return text.replace(/("(?:[^"\\\n]|\\.)*")(?:(,\s*"timeout": )(\d+))?/g, (all, s, key, declared) => {
+  return text.replace(/("(?:[^"\\\n]|\\.)*")(?:(,\s*"timeout":\s*)(\d+))?/g, (all, s, key, declared) => {
     const command = JSON.parse(s);
     const before = [MISSING_WRAPPER, EARLIER_MISSING].find((b) => command.startsWith(b)) ?? '';
     const m = command.slice(before.length).match(wrapped());
     if (!m) return all;
     const [, name, limit, body] = m;
-    return JSON.stringify(body.replaceAll("'\\''", "'")) + (key ? key + (name.includes('.') ? limit : declared) : '');
+    return JSON.stringify(body.replaceAll("'\\''", "'")) + (key ? key + (name.includes('.') || CHAIN_NAMES.has(name) ? limit : declared) : '');
   });
 }
 
@@ -119,7 +119,7 @@ export function build(source, registry, list, later = []) {
         cursor = at + raw.length;
         const declared = declaredSeconds(event, name, hook.timeout);
         if (wrapped && declared !== hook.timeout) {
-          const limit = text.slice(cursor).match(/^,\s*"timeout": /);
+          const limit = text.slice(cursor).match(/^,\s*"timeout":\s*/);
           if (!limit) throw new Error(`go-phase: ${id} does not state its time limit right after its command`);
           out += `${limit[0]}${declared}`;
           cursor += limit[0].length + String(hook.timeout).length;

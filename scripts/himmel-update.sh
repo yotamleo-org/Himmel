@@ -49,6 +49,23 @@ is_dirty_tracked() {
     [ -n "$out" ]
 }
 
+JIRA_LOCK=scripts/jira/package-lock.json
+restore_own_lock_change() {
+    [ "$(git -C "$ROOT" status --porcelain --untracked-files=no)" = " M $JIRA_LOCK" ] || return 0
+    [ -z "$(git -C "$ROOT" diff --summary -- "$JIRA_LOCK")" ] || return 0
+    git -C "$ROOT" show "HEAD:$JIRA_LOCK" | jq --indent 2 --slurpfile mine "$ROOT/$JIRA_LOCK" '
+        .packages |= with_entries((($mine[0].packages[.key] // {}) | [has("libc"), has("peer")]) as $has
+        | if $has[0] then . else del(.value.libc) end | if $has[1] then . else del(.value.peer) end)' |
+        cmp -s - "$ROOT/$JIRA_LOCK" || return 0
+    git -C "$ROOT" restore -- "$JIRA_LOCK" || return 0
+    echo "update: put $JIRA_LOCK back. An earlier install or update of Himmel had changed it, and it held nothing of yours."
+}
+
+lock_change_hint() {
+    git -C "$ROOT" diff --quiet HEAD -- "$JIRA_LOCK" 2>/dev/null ||
+        printf ' If you did not change %s yourself, put it back with: git -C %q restore --staged --worktree -- %s' "$JIRA_LOCK" "$ROOT" "$JIRA_LOCK"
+}
+
 report_plugin_gap() {
     local market_json="${HIMMEL_MARKETPLACE_JSON:-$ROOT/marketplace/.claude-plugin/marketplace.json}"
     local installed_json="${HIMMEL_INSTALLED_PLUGINS_JSON:-$HOME/.claude/plugins/installed_plugins.json}"
@@ -4259,7 +4276,7 @@ _channel_follow() {
         fi
         if is_dirty_tracked "$ROOT"; then
             STATUS_pull="failed"
-            DETAIL_pull="checkout has uncommitted changes — refusing to switch onto $tag with a dirty tree; commit or stash your changes, then re-run"
+            DETAIL_pull="checkout has uncommitted changes — refusing to switch onto $tag with a dirty tree; commit or stash your changes, then re-run.$(lock_change_hint)"
             return 1
         fi
         before="$describe"
@@ -4976,11 +4993,12 @@ if [ "${1:-}" = "--only" ]; then
     only_rc=0
     case "$only_item" in
         pull)
+            restore_own_lock_change
             if is_dirty_tracked "$ROOT"; then
                 if [ "${HIMMEL_UPDATE_AUTOSTASH:-}" = "1" ]; then
                     echo "update --only pull: dirty tree — HIMMEL_UPDATE_AUTOSTASH=1, autostashing local changes around the pull." >&2
                 else
-                    echo "update --only pull: checkout has uncommitted changes — refusing to pull into a dirty tree." >&2
+                    echo "update --only pull: checkout has uncommitted changes — refusing to pull into a dirty tree.$(lock_change_hint)" >&2
                     echo "        (or set HIMMEL_UPDATE_AUTOSTASH=1 to autostash them around the pull)." >&2
                     exit 1
                 fi
@@ -5238,6 +5256,7 @@ fi
 
 branch=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "?")
 
+skipped pull || restore_own_lock_change
 if ! skipped pull && is_dirty_tracked "$ROOT"; then
     if [ "${HIMMEL_UPDATE_AUTOSTASH:-}" = "1" ]; then
         echo "" >&2
@@ -5245,7 +5264,7 @@ if ! skipped pull && is_dirty_tracked "$ROOT"; then
     else
         echo "" >&2
         echo "update: checkout has uncommitted changes — refusing to pull into a dirty tree." >&2
-        echo "        commit or stash your changes, then re-run." >&2
+        echo "        commit or stash your changes, then re-run.$(lock_change_hint)" >&2
         echo "        (or set HIMMEL_UPDATE_AUTOSTASH=1 to autostash them around the pull)." >&2
         exit 1
     fi

@@ -4,22 +4,21 @@ import { releaseKeyPath, releaseRoot } from './paths.js';
 import { type Getter } from './version-writes.js';
 import { appendChain, contentSha, loadKey, mintKey, readChain, readSigned, withLock, writeSigned } from './ledger.js';
 import { baselineId, effectOn, terminalOf } from './reducer.js';
-import { checkWords, decisionsDirFor, resolveDecision } from './verbatim.js';
+import { checkWords, decisionsDirFor, resolveDecision, shellQuote } from './verbatim.js';
 import { byTime, type Baseline, type Declaration, type EventRow, type GoProof, type IssueSnap, type OperatorRow, type OutOfVersionRow, type RequestRow } from './types.js';
 import { appendOperator, type Ctx, f, latestRequests, type Loaded, locked, lockedAcross, operatorFence, readMirror, readOperatorRecords, type ReleaseRecord, ts } from './engine-core.js';
 import { mirrorState, type MirrorState } from '../mirror-cursor.js';
 
-export function declare(ctx: Ctx, o: { project: string; versions: string[]; decision: string; verbatim: string; mode: Declaration['mode'] }): Declaration {
+export function declare(ctx: Ctx, o: { project: string; versions: string[]; decision: string; verbatim: string }): Declaration {
   operatorFence(ctx);
   if (!/^[A-Za-z0-9._-]+$/.test(ctx.release)) throw new Error(`release: bad release name '${ctx.release}'`);
   if (!o.versions.length) throw new Error('release operator declare: --versions needs at least one version');
-  if (o.mode === 'live') throw new Error('release operator declare: a release is declared observe; live waits for the signed activation barrier');
   if (existsSync(f(ctx, 'release.json'))) throw new Error(`release ${ctx.release} is already declared`);
   mkdirSync(ctx.dir, { recursive: true });
   const k = mintKey(ctx.keyPath);
   return withLock(ctx.dir, () => {
     const decl: Declaration = {
-      project: o.project, release: ctx.release, versions: o.versions, current: o.versions[0], mode: o.mode,
+      project: o.project, release: ctx.release, versions: o.versions, current: o.versions[0],
       decision: o.decision, ts: ts(ctx),
     };
     writeSigned(f(ctx, 'release.json'), k, decl);
@@ -260,8 +259,6 @@ function withinDeadline<T>(p: Promise<T>, ms: number): Promise<T> {
 }
 
 export interface BucketOptions { get: Getter; deadlineMs: number; now: Date; cli?: string }
-
-const shellQuote = (s: string): string => (/^[A-Za-z0-9_./:@%+=-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`);
 
 export async function bucketCheck(env: Record<string, string | undefined>, keys: string[], mirrorRoot: string, o: BucketOptions): Promise<string[]> {
   const { issues } = readMirror(mirrorRoot);

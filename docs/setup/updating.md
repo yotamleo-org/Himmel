@@ -40,7 +40,7 @@ machine, and where it is wired.
 | A git checkout (`git clone`), no release channel recorded | `git pull --ff-only` on the checked-out branch, then the rest of the chain | [The update chain](#the-update-chain) |
 | A git checkout with `channel: stable` or `pre` (what `himmelctl install` records on a new station) | Detaches onto the newest matching release tag; never downgrades | [Release channels](#release-channels) |
 | A release tarball with the versioned layout (`~/.local/share/himmel/<version>/`, `current` symlink) | `himmelctl update` downloads, verifies and swaps `current` | [Installs without a git checkout](#installs-without-a-git-checkout) |
-| A native package (for example under `/usr/share/himmel`) | Your package manager (Arch: `pacman -Syu himmel`) | [Installs without a git checkout](#installs-without-a-git-checkout) |
+| A native package (the Arch recipe installs to `/opt/himmel`) | Your package manager. The Arch package is not on the AUR yet: build and install the newer recipe from [`packaging/aur/`](../../packaging/aur/) with `makepkg -si` | [Installs without a git checkout](#installs-without-a-git-checkout) |
 
 **Where it is wired** (the installation scope you chose at install):
 
@@ -61,8 +61,8 @@ The update acts on the himmel checkout that holds the script you run, not on
 your current directory: `bash ~/himmel/scripts/himmel-update.sh` updates
 `~/himmel` wherever you run it from. On this page `~/himmel` stands for your
 himmel root: the checkout, or the install root of a tarball
-(`~/.local/share/himmel/current`) or native package (for example
-`/usr/share/himmel`). The tree, branch and fork checks below apply to a git
+(`~/.local/share/himmel/current`) or native package
+(`/opt/himmel` on Arch). The tree, branch and fork checks below apply to a git
 checkout only. Before you update:
 
 - **Which version is it on?** `himmelctl --version` prints the `VERSION` file,
@@ -70,9 +70,11 @@ checkout only. Before you update:
 - **Is the tree clean?** An apply run refuses a checkout with uncommitted
   changes. Commit or stash them first (`git -C ~/himmel status`), or read
   [Recover](#recover) for the autostash opt-in.
-- **Which branch?** The pull lands on the checked-out branch's upstream. Keep
-  the download on its default branch; a feature branch takes the update the
-  way it takes any upstream change (merge or rebase).
+- **Which branch?** With a [release channel](#release-channels), which a new
+  install records, the update moves the checkout onto the newest release tag once
+  that is ahead of it, and then no branch is checked out. Without a channel the pull lands on the checked-out branch's
+  upstream, so keep the download on its default branch; a feature branch takes
+  the update the way it takes any upstream change (merge or rebase).
 - **A fork?** A plain `git pull origin` only pulls your fork; add an `upstream`
   remote ([Notes](#notes)).
 
@@ -109,7 +111,8 @@ bash ~/himmel/scripts/adopt.sh --profile core --scope project --dry-run
 ## Update
 
 1. Run one of these; they are the same engine. `himmelctl update` takes no
-   `--check`: preview with `bash ~/himmel/scripts/himmel-update.sh --check`.
+   `--check`, and its `--dry-run` prints the command and the launcher and uninstaller
+   files it would write, not what an update would change: preview with `bash ~/himmel/scripts/himmel-update.sh --check`.
    Inside Claude Code:
 
    ```
@@ -207,7 +210,8 @@ release yet reads `n/a` and does not change the exit code. Then:
   change that value: make the two agree yourself.
 - **The pull refused a dirty tree.** If you changed nothing yourself and
   `git -C ~/himmel status --short` names only `scripts/jira/package-lock.json`, an
-  older installer changed it. Run
+  older installer changed it. A newer update puts that file back by itself; the one in
+  v1.1.2 and v1.1.3-pre.3 cannot. Run
   `git -C ~/himmel checkout -- scripts/jira/package-lock.json` and update again.
   Changes of your own: commit or stash, then re-run. To keep
   local tracked diffs on purpose, autostash them for one run:
@@ -262,9 +266,10 @@ itself.
   state outside the bridge root).
 - Copied scripts the install record cannot prove are its own.
 - On a Mac, the Telegram bridge's start-up entry
-  (`~/Library/LaunchAgents/com.himmel.telegram-bridge.plist`), if you enabled
-  the bridge. Run `himmelctl bridge disable` before you uninstall, or the bridge
-  is started again.
+  (`~/Library/LaunchAgents/com.himmel.telegram-bridge.plist`), only when the
+  install record does not list it or you changed the file since. Otherwise it is
+  stopped and removed, or your own earlier file is put back. For a kept one, run `himmelctl bridge disable` before you
+  uninstall, or it may start the bridge again.
 
 Deleting Telegram state locally does not revoke the bot token; revoke it through @BotFather
 when you decommission the bot.
@@ -367,15 +372,17 @@ directories that aren't Obsidian vaults are skipped entirely.
 
 ### Why a pull is required
 
-himmel ships as two delivery layers, and only one of them is a "plugin":
+himmel ships as two delivery layers, and only one of them is a "plugin". In this
+section a *pull* is the update's first step: `git pull`, or on a
+[release channel](#release-channels) the switch to the newest release tag.
 
 | Surface | Where it lives | Updated by |
 |---------|----------------|------------|
-| Core hooks (`scripts/hooks/*`) | your checkout, run from `$CLAUDE_PROJECT_DIR` | **`git pull`** |
-| Slash commands (`.claude/commands/*`) | your checkout | **`git pull`** |
-| `settings.json` wiring, `scripts/*`, `CLAUDE.md`, docs | your checkout | **`git pull`** |
+| Core hooks (`scripts/hooks/*`) | your checkout, run from `$CLAUDE_PROJECT_DIR` | **updating the checkout** |
+| Slash commands (`.claude/commands/*`) | your checkout | **updating the checkout** |
+| `settings.json` wiring, `scripts/*`, `CLAUDE.md`, docs | your checkout | **updating the checkout** |
 | himmel plugins (`marketplace/plugins/*`) | your checkout, sourced `./plugins/*` | see below |
-| Plugins from other projects | their own GitHub repository, **pinned** in himmel's marketplace | only when the pin is bumped (= a `git pull`) |
+| Plugins from other projects | their own GitHub repository, **pinned** in himmel's marketplace | only when the pin is bumped (= an update of the checkout) |
 
 The hooks and commands are **not plugins**: they execute out of your repo
 checkout, so nothing but a pull changes them.
@@ -386,7 +393,7 @@ The himmel *plugins* depend on **how the marketplace was registered**:
   the marketplace from a local **`directory`** source
   (`path: <himmel-path>/marketplace`) with `autoUpdate: true`. A directory source
   has nothing to fetch over the network; `autoUpdate` only **re-syncs plugins
-  from the on-disk dir**, which changes only when you `git pull`. So with the
+  from the on-disk dir**, which changes only with a pull. So with the
   default setup, **everything is pull-gated**, plugins included.
 - **Direct-install path** (`claude plugin marketplace add /path/to/Himmel/marketplace`,
   run once from inside a session as `/plugin marketplace add ...`) registers the
@@ -396,7 +403,7 @@ The himmel *plugins* depend on **how the marketplace was registered**:
   (`claude plugin marketplace add yotamleo-org/Himmel`) fails with "Marketplace
   file not found". Every PR that changes a plugin bumps that plugin's version,
   and Claude Code replaces its cached copy only when the version differs, so a
-  plugin change reaches this install after you `git pull` the clone.
+  plugin change reaches this install after you update the clone.
 - **GitHub source with a `path`**: declare the marketplace in
   `extraKnownMarketplaces` with the entry `"himmel": { "source": { "source": "github",
   "repo": "yotamleo-org/Himmel", "path": "marketplace/.claude-plugin/marketplace.json" } }`
@@ -404,12 +411,12 @@ The himmel *plugins* depend on **how the marketplace was registered**:
   not run live by himmel). That source is fetched from GitHub, so it is not
   pull-gated the way the local-path forms are.
 
-Either way: **a `git pull` is required for the full update; `autoUpdate` never
+Either way: **a pull is required for the full update; `autoUpdate` never
 covers the core hooks.**
 
 ### The update chain
 
-Every update ends with an **installer-drift pass** (`--only drift`,
+Every update runs an **installer-drift pass** near its end (`--only drift`,
 read-only twin `--only drift-check`, also run by `--check`). It runs
 `himmelctl status --json`, converges the allow-listed items (today
 `pre-commit-hooks`, via `himmelctl ensure --items <id> --yes`) and re-checks, then
@@ -444,7 +451,8 @@ still applies but the step reports `failed` and your changes are preserved in
 reporting `updated` / `up-to-date` / `skipped` / `failed` / `not-attempted`
 in a closing status table (`t3_providers` can also read `waiting`, see below):
 
-1. `git pull --ff-only` (fails loudly if your branch has diverged from upstream
+1. On a [release channel](#release-channels), the switch to the newest release
+   tag. Without one, `git pull --ff-only` (fails loudly if your branch has diverged from upstream
    or local edits block the update. Reconcile manually; updates land on the
    currently checked-out branch's configured upstream).
 2. `claude plugin marketplace update himmel`: refresh plugins from the
@@ -453,7 +461,7 @@ in a closing status table (`t3_providers` can also read `waiting`, see below):
    artifact; a pull that changes the jira TypeScript source needs a rebuild
    to take effect.
 4. **qmd fork update:** qmd ships from a himmel-pinned fork outside this
-   checkout, so `git pull` here never touches it.
+   checkout, so the first step never touches it.
 5. **luna template upgrade** (`LUNA_VAULT_PATH`): content-preserving refresh
    of template-owned vault files only.
 
@@ -753,12 +761,12 @@ including the entry and quoting rules and the keyring-comparison rules of the ba
 
 ### Release channels
 
-By default, `scripts/himmel-update.sh`'s pull step is exactly what it has
-always been: `git pull --ff-only` on whatever branch you have checked out.
-Nothing below changes that unless you opt in.
+A new `himmelctl install` records `channel: pre`, so a new install follows release
+tags. Only an install with no channel recorded, and no `HIMMEL_UPDATE_CHANNEL`
+set, runs `git pull --ff-only` on whatever branch is checked out.
 
-Opting a station into a release channel makes the pull step follow a tagged
-release instead of your branch tip:
+On a release channel the pull step follows a tagged release instead of your
+branch tip:
 
 - **`channel: stable`:** follows the highest `vX.Y.Z` release tag (no
   `-pre.N` suffix).
@@ -777,7 +785,7 @@ Set it two ways, checked in this order (first one set wins):
    defaults a **new** adopter's profile to `channel: pre`; it never
    overwrites a profile that already has a `channel` value.
 
-Neither set → the channel is unset and the pull step is unchanged plain
+Neither set → the channel is unset and the pull step is plain
 `git pull --ff-only`.
 
 On a channel, `--check` (or apply mode's pull step) fetches tags and
@@ -810,8 +818,8 @@ pulls, or otherwise changes what you're on.
 
 ### Installs without a git checkout
 
-A release-tarball or native-package install (for example under
-`/usr/share/himmel`) has no `.git`, so there is no upstream to pull. himmel
+A release-tarball or native-package install (`/opt/himmel` on
+Arch) has no `.git`, so there is no upstream to pull. himmel
 tells that case apart by the install's own root having no `.git`, and:
 
 - **`bash scripts/himmel-update.sh --check`** (or `--dry-run`) compares the
@@ -838,8 +846,8 @@ release (a pre-release too, as long as no newer full version exists), verifies i
 logged in), extracts it into a new version directory and only then swaps
 `current`. A failed download or verify leaves `current` untouched. The previous
 version is kept, so `ln -sfn <previous-version> ~/.local/share/himmel/current`
-rolls back. For a native package, use the package manager (Arch: `pacman -Syu
-himmel`). For any other tarball install, download the next release tarball from
+rolls back. For a native package, use the package manager (Arch: build the newer
+recipe, as in the table at the top). For any other tarball install, download the next release tarball from
 the [releases page](https://github.com/yotamleo-org/Himmel/releases), verify its
 sha256 checksum, and extract it into a fresh directory (or remove the old
 install first): extracting over an existing tree keeps files the new release
@@ -944,14 +952,13 @@ unconditional rather than drift-driven:
   routine no-op.
 
 `--only <item>` re-runs any single step (`pull`, `marketplace`, `jira_cli`,
-`config_ui`, `qmd_fork`, `luna_template`,
+`config_ui`, `statechart`, `qmd_fork`, `luna_template`,
 `marketplaces`, `toolchain`, `clis`, `plugins`, `plugin-refresh`,
 `tools`, `drift`, `drift-check`, `env_migration`, `t3_providers`, `cgroup_watch`,
-`fast_checks`,
-`telegram`, `afk_helper`) without
+`fast_checks`, `telegram`, `afk_helper`, `agy_profiles`, `harness_links`, `tmp_reap`) without
 walking the chain, for the one thing that did not land. `t3_providers` makes every launch profile a T3 Code provider
-instance (`docs/internals/t3-provider-instances.md`); it also runs as the last
-advisory step of a full update, and skips with one line when T3 is not installed. A profile with a
+instance (`docs/internals/t3-provider-instances.md`); it also runs near the end
+of a full update, and skips with one line when T3 is not installed. A profile with a
 working T3 session keeps its old entry and the others are written. The row then reads `waiting` and names both groups,
 with the command that applies the rest now.
 
@@ -983,7 +990,9 @@ refuses it the `pull` row says `failed`.
 The nightly `/drift-fix` cadence runs this whole engine as its step 1A, so a
 machine that is on all day catches up without anyone asking.
 
-Plain `git pull` works too if you don't need the rest of the chain.
+Without a release channel, plain `git pull` works too if you don't need the rest of
+the chain. On a channel use the update: after it has moved the checkout onto a
+release tag no branch is checked out, and a plain `git pull` stops.
 
 ### When changes take effect
 
@@ -1120,8 +1129,9 @@ that `settings.local.json` protects.)
 
 ### Notes
 
-- **On a feature branch?** A pull lands updates on the default branch; merge or
-  rebase it into your branch as you would any upstream change. The hook files
+- **On a feature branch, without a release channel?** A pull lands the updates of
+  that branch's own upstream; merge or rebase the default branch into it as you
+  would any upstream change. The hook files
   resolve from `$CLAUDE_PROJECT_DIR`, so the updated file is on disk as long as
   the default branch is checked out at pull time.
 - **Forked `yotamleo-org/Himmel`** instead of cloning it directly? Add an `upstream`
