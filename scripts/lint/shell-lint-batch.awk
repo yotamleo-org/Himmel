@@ -2059,22 +2059,41 @@ function has_gnu_cmd_construct(s, depth,   n, i, c, j, k, ch, tok, u, base, rhs,
     return 0
 }
 
-function has_lang_fork(s,   part) {
-    gsub(/\047[^\047]*\047/, "Q", s)
-    gsub(/\\./, "Q", s)
-    while (match(s, /[$<>]?\([^()]*\)/)) {
-        part = substr(s, RSTART, RLENGTH)
-        s = substr(s, 1, RSTART - 1) "Q" substr(s, RSTART + RLENGTH)
-        gsub(/"[^"]*"/, "Q", part)
-        if (part ~ ENVIRON["LANG_FORK"]) return 1
+function has_lang_fork(s,   i, c, d, buf, dq) {
+    d = 0
+    buf[0] = ""
+    dq[0] = 0
+    for (i = 1; i <= length(s); i++) {
+        c = substr(s, i, 1)
+        if (c == "\\") {
+            i++
+            c = "Q"
+        } else if (c == "\"") {
+            dq[d] = !dq[d]
+            if (dq[d]) buf[d] = buf[d] "Q"
+            continue
+        } else if (c == "\047" && !dq[d]) {
+            while (++i <= length(s) && substr(s, i, 1) != "\047") {}
+            c = "Q"
+        } else if (c == "$" && substr(s, i + 1, 1) == "(") {
+            i++
+            buf[++d] = "$("
+            dq[d] = 0
+            continue
+        } else if (c ~ /[<>]/ && !dq[d] && substr(s, i + 1, 1) == "(") {
+            continue
+        } else if (c == "(" && !dq[d]) {
+            buf[++d] = "("
+            dq[d] = 0
+            continue
+        } else if (c == ")" && !dq[d] && d > 0) {
+            if ((buf[d] ")") ~ ENVIRON["LANG_FORK"]) return 1
+            d--
+            c = "Q"
+        }
+        if (!dq[d]) buf[d] = buf[d] c
     }
-    while (match(s, /\$\(/)) {
-        s = substr(s, RSTART)
-        part = s
-        gsub(/"[^"]*"/, "Q", part)
-        if (part ~ ENVIRON["LANG_FORK"]) return 1
-        s = substr(s, 3)
-    }
+    for (; d > 0; d--) if (buf[d] ~ ENVIRON["LANG_FORK"]) return 1
     return 0
 }
 
@@ -2208,7 +2227,7 @@ FNR == 1 {
     if ($0 ~ ENVIRON["REGEX_CLASS_CMD"] && $0 ~ ENVIRON["PCRE_CLASS"]) finding("regex-class", FNR, $0)
     if ($0 ~ ENVIRON["BASH32"] || quoted_slash_subst($0)) finding("bash32", FNR, $0)
     if ($0 ~ ENVIRON["ECHO_FLAG"]) finding("echo-e", FNR, $0)
-    if (!hd_skip_cur && $0 == "[ -n \"${LC_ALL:-}${LANG:-}\" ] || export LANG=C") lang_at_start = 1
+    if (hd_head > hd_tail && /^\[ -n "[$][{]LC_ALL:-[}][$][{]LANG:-[}]" \] [|][|] export LANG=C[[:space:]]*(#.*)?$/) lang_at_start = 1
     if (!lang_at_start && !hd_skip_cur && index($0, "$(") && /(LC_[A-Z]+|LANG)=/) {
         if (has_lang_fork(strip_unquoted_comment($0))) finding("lang-fork", FNR, $0)
     }
