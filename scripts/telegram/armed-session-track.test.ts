@@ -9,7 +9,7 @@ function ctx() { const dir = mkdtempSync(join(tmpdir(), "telegram-ast-")); retur
 
 const JSONL = [
   `{"type":"last-prompt","leafUuid":"x"}`,
-  `{"type":"user","timestamp":"2026-05-30T00:57:02Z","cwd":"C:/repo","message":{"role":"user","content":"load /h/x.md overnight mode"}}`,
+  `{"type":"user","timestamp":"2026-05-30T00:57:02Z","cwd":"/srv/repo","message":{"role":"user","content":"load /h/x.md overnight mode"}}`,
   `{"type":"assistant","timestamp":"2026-05-30T01:05:00Z","message":{"role":"assistant","content":[{"type":"text","text":"step done →"}]}}`,
   `{"type":"assistant","timestamp":"2026-05-30T01:06:00Z","message":{"role":"assistant","content":[{"type":"tool_use","name":"AskUserQuestion","input":{"questions":[{"question":"A or B?","header":"Pick"}]}}]}}`,
   `{"type":"user","timestamp":"2026-05-30T01:07:00Z","message":{"role":"user","content":[{"type":"tool_result","content":"Your questions have been answered: \\"A or B?\\"=\\"A\\"."}]}}`,
@@ -17,7 +17,7 @@ const JSONL = [
 
 test("record appends a breadcrumb", async () => {
   const { file } = ctx();
-  await record({ file, task:"t", ticket:"ACME-216", handover:"/h/x.md", cwd:"C:/repo", armed_at:"2026-05-30T00:57:00Z", mode:"ticket" });
+  await record({ file, task:"t", ticket:"ACME-216", handover:"/h/x.md", cwd:"/srv/repo", armed_at:"2026-05-30T00:57:00Z", mode:"ticket" });
   const rows = await readBreadcrumbs(file);
   expect(rows.length).toBe(1); expect(rows[0].ticket).toBe("ACME-216");
 });
@@ -36,7 +36,7 @@ test("resolve A-path: breadcrumb cwd → slug → newest transcript", async () =
   const { dir, file } = ctx();
   const proj = join(dir, "projects", "C--repo"); await mkdir(proj, { recursive: true });
   writeFileSync(join(proj, "s.jsonl"), JSONL, "utf8");
-  await record({ file, task:"z", ticket:"ACME-216", handover:"/h/x.md", cwd:"C:/repo", armed_at:"2026-05-30T00:57:00Z", mode:"ticket" });
+  await record({ file, task:"z", ticket:"ACME-216", handover:"/h/x.md", cwd:"/srv/repo", armed_at:"2026-05-30T00:57:00Z", mode:"ticket" });
   const r = await resolve({ file, projectsDir: join(dir, "projects") });
   expect(r.found).toBe(true); expect(r.source).toBe("breadcrumb"); expect(r.last_question).toBe("A or B?");
 });

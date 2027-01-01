@@ -904,7 +904,7 @@ const doc = JSON.parse(fs.readFileSync(process.argv[2], "utf8")).hooks;
 for (const [event, groups] of Object.entries(doc)) {
   groups.forEach((g, gi) => g.hooks.forEach((h, hi) => {
     const sessionEnd = event === "SessionEnd";
-    const cmd = process.platform === "win32" && typeof h.commandWindows === "string" ? h.commandWindows : h.command;
+    const cmd = h.command;
     const handler = { type: "command", command: cmd, async: h.async === true,
       timeout: sessionEnd ? Math.min(Math.max(h.timeout === undefined ? 1 : h.timeout, 1), 3) : Math.max(h.timeout === undefined ? 600 : h.timeout, 1) };
     if (typeof h.statusMessage === "string") handler.statusMessage = h.statusMessage;

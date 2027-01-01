@@ -1322,18 +1322,18 @@ OUT19G="$(bash "$LINT" "$CONT19G" 2>&1)"
 assert_contains     "19g [quote-break] fires across a line continuation" "[quote-break]" "$OUT19G"
 assert_not_contains "19g [parse] stays silent (the file parses)"        "[parse]"       "$OUT19G"
 
-PS19H="$TMP_ROOT/example.ps1"
+TXT19H="$TMP_ROOT/example.txt"
 # shellcheck disable=SC2016
 {
     printf 'param($x)\n'
     printf 'if ($x -eq 1) {\n'
     printf '    Write-Host "hi"\n'
     printf '}\n'
-} > "$PS19H"
+} > "$TXT19H"
 
-OUT19H="$(bash "$CHECKER19" "$PS19H" 2>&1)"; EC19H=$?
-if [ "$EC19H" -eq 0 ]; then pass "19h .ps1 direct call exits 0"; else fail "19h expected exit 0, got $EC19H" "$OUT19H"; fi
-if [ -z "$OUT19H" ]; then pass "19h .ps1 direct call prints nothing"; else fail "19h expected no output" "$OUT19H"; fi
+OUT19H="$(bash "$CHECKER19" "$TXT19H" 2>&1)"; EC19H=$?
+if [ "$EC19H" -eq 0 ]; then pass "19h .txt direct call exits 0"; else fail "19h expected exit 0, got $EC19H" "$OUT19H"; fi
+if [ -z "$OUT19H" ]; then pass "19h .txt direct call prints nothing"; else fail "19h expected no output" "$OUT19H"; fi
 
 FALSEPOS19I="$TMP_ROOT/concat-sed.sh"
 # shellcheck disable=SC2016
@@ -1827,7 +1827,7 @@ if [ "$HAVE_SHELLCHECK" = 1 ]; then
     printf '#!/bin/sh\ntest -f nested/reader.sh && test -f .shellcheckrc && test ! -e nested/include\n' > "$TMP_ROOT/sc-thin-bin/shellcheck"
     chmod +x "$TMP_ROOT/sc-thin-bin/shellcheck"
     printf 'external-sources=false\n# external-sources=true\n' > "$GATE/.shellcheckrc"
-    if (cd "$GATE" && git add .shellcheckrc && HOME="$TMP_ROOT/sc-empty-home" PATH="$TMP_ROOT/sc-thin-bin:$PATH" env -u SHELLCHECK_OPTS -u XDG_CONFIG_HOME -u APPDATA bash "$LINT" --staged) > "$TMP_ROOT/thin.out" 2>&1; then
+    if (cd "$GATE" && git add .shellcheckrc && HOME="$TMP_ROOT/sc-empty-home" PATH="$TMP_ROOT/sc-thin-bin:$PATH" env -u SHELLCHECK_OPTS -u XDG_CONFIG_HOME bash "$LINT" --staged) > "$TMP_ROOT/thin.out" 2>&1; then
         pass "disabled and commented source settings keep the snapshot scoped"
     else
         fail "disabled source settings expanded the snapshot" "$(cat "$TMP_ROOT/thin.out")"
@@ -2470,7 +2470,7 @@ $1 ~ /(^|\/)test-[^\/]+$/ { print }
 AWK
 cat > "$TMP_ROOT/good.sh" <<'SH'
 awk -F: '{ print }' file
-case "$p" in /*|[A-Za-z]:[/\\]*) ;; esac
+case "$p" in /*|*[/\\]*) ;; esac
 SH
 N26="$(awk_bracket_slash "$TMP_ROOT/bad.awk" "$TMP_ROOT/bad.sh" | wc -l)"
 if [ "$N26" -eq 8 ]; then pass "26 the bracket-slash scan flags all eight bad literals"; else fail "26 expected 8 hits, got $N26"; fi

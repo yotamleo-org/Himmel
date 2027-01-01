@@ -15,7 +15,7 @@ mkdir -p "$w/home" "$w/proj" "$w/fx/scripts" "$w/private" || fail "fixture folde
 printf '#!/usr/bin/env bash\nexit 0\n' > "$w/fx/scripts/adopt.sh"
 printf '%s\n' '[["vault \\[none[|]default-template[|]existing", "none"],["do you keep a personal/medical vault", "yes"],["personal/medical vault path", "'"$w/private"'"],["salus marker", "no"]]' > "$w/rules.json"
 
-(cd "$w/proj" && env -i PATH="$PATH" HOME="$w/home" USERPROFILE="$w/home" TMPDIR="$w" \
+(cd "$w/proj" && env -i PATH="$PATH" HOME="$w/home" TMPDIR="$w" \
     HIMMELCTL_INTERACTIVE=1 HIMMELCTL_BASH=bash HIMMELCTL_REPO_ROOT="$w/fx" HIMMELCTL_CACHE_DIR="$w/cache" \
     HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_CONFIG_AUDIT_ENV_FILE="$w/no-dotenv" \
     CLAUDE_GLM_CONFIG_DIR="$w/glm" HIMMEL_PROVENANCE_DIR="$w/prov" \

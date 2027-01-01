@@ -125,7 +125,7 @@ relsettings="$relhome/.claude/settings.json"
 hd=$(jq -r '.env.HANDOVER_DIR' "$relsettings" 2>/dev/null)
 expected_rel="$(norm "$relbase/rel-vault/handovers")"
 [ "$hd" = "$expected_rel" ] || fail "canonicalize: relative --luna-target persisted a wrong/non-canonical HANDOVER_DIR ([$hd] != [$expected_rel])"
-case "$hd" in /*|[A-Za-z]:/*) : ;; *) fail "canonicalize: HANDOVER_DIR is not absolute: $hd" ;; esac
+case "$hd" in /*) : ;; *) fail "canonicalize: HANDOVER_DIR is not absolute: $hd" ;; esac
 echo "ok: canonicalizes a relative --luna-target to an absolute HANDOVER_DIR"
 
 inline_vault="$work/inline-vault"

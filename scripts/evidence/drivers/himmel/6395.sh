@@ -27,7 +27,7 @@ apply() {
     printf '{"schemaVersion":2,"profile":"starter","devOverlay":false,"scope":"project","vault":{"mode":"none","path":""},"handover":{"mode":"inline","path":""},"pluginSet":"lean","lanes":[],"lanesMeaningful":true,"alwaysOn":false,"channel":"stable","commitRules":{"tracker":"jira","ticketIdRequired":true,"ticketIdPattern":"%s"}}\n' "$pattern" >"$prof"
     export HIMMEL_LUNA_CONFIG_PATH="$home/cfg/config.json" HIMMEL_POLICY_FOLLOWS_HOME=1 \
         HIMMEL_CONFIG_DIR="$home/cfg" HIMMEL_CONFIG_AUDIT_DIR="$w/audit" HIMMEL_CONFIG_AUDIT_ENV_FILE="$w/no-audit-env"
-    HOME="$home" USERPROFILE="$home" HIMMELCTL_CACHE_DIR="$home.cache" \
+    HOME="$home" HIMMELCTL_CACHE_DIR="$home.cache" \
         HIMMEL_USER_SCOPE_INSTALL=1 HIMMELCTL_INTERACTIVE=0 HIMMELCTL_REPO_ROOT="$fixture" HIMMELCTL_BASH=bash HIMMELCTL_BIN_DIR="$home/bin" \
         node "$wizard" install --from-profile "$prof" </dev/null 2>&1
 }

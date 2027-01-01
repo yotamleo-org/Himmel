@@ -93,11 +93,10 @@ JSON
 }
 
 home="$work/home"; mkdir -p "$home"
-homeWin=$(winpath "$home")
 
 run_gaps() {
   local _cache="$1"; shift
-  HIMMELCTL_CACHE_DIR="$(winpath "$_cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$_cache/luna-config.json")" HOME="$home" USERPROFILE="$homeWin" \
+  HIMMELCTL_CACHE_DIR="$_cache" HIMMEL_LUNA_CONFIG_PATH="$_cache/luna-config.json" HOME="$home" \
     "$node_bin" "$wizard" gaps "$@"
 }
 
@@ -147,8 +146,8 @@ standaloneProfile="$work/standalone.json"
 cp "$repo_root/docs/setup/profiles/operator.install-profile.json" "$standaloneProfile"
 cacheUnused="$work/cache-unused"; mkdir -p "$cacheUnused"
 set +e
-outH=$(HIMMELCTL_CACHE_DIR="$(winpath "$cacheUnused")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheUnused/luna-config.json")" HOME="$home" USERPROFILE="$homeWin" \
-  "$node_bin" "$wizard" gaps --from-profile "$(winpath "$standaloneProfile")" 2>&1); rcH=$?
+outH=$(HIMMELCTL_CACHE_DIR="$cacheUnused" HIMMEL_LUNA_CONFIG_PATH="$cacheUnused/luna-config.json" HOME="$home" \
+  "$node_bin" "$wizard" gaps --from-profile "$standaloneProfile" 2>&1); rcH=$?
 set -e
 [ "$rcH" -eq 0 ] || fail "case h: --from-profile should let gaps run without a cache profile (got rc=$rcH): $outH"
 echo "ok: case h — --from-profile points gaps at a profile outside the cache dir"
@@ -160,7 +159,7 @@ set -e
 grepq "$errI" -i 'preset' || fail "case i: expected an error naming --preset (got: $errI)"
 echo "ok: case i — --preset rejects a path-traversal name"
 
-outHelp=$(HIMMELCTL_CACHE_DIR="$(winpath "$work/help-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$work/help-cache/luna-config.json")" HOME="$home" USERPROFILE="$homeWin" \
+outHelp=$(HIMMELCTL_CACHE_DIR="$work/help-cache" HIMMEL_LUNA_CONFIG_PATH="$work/help-cache/luna-config.json" HOME="$home" \
   "$node_bin" "$wizard" --help)
 grepq "$outHelp" 'gaps' || fail "case j: bare --help should list the gaps subcommand (got: $outHelp)"
 echo "ok: case j — gaps is listed in the USAGE banner"
@@ -183,15 +182,15 @@ repoStubL="$work/repo-stub-l"
 mkdir -p "$repoStubL/docs/setup/profiles"
 cp "$repo_root/docs/setup/profiles/operator.install-profile.json" "$repoStubL/docs/setup/profiles/custom.install-profile.json"
 cacheL="$work/cache-l"; write_cache_off "$cacheL"
-outLjson=$(HIMMELCTL_CACHE_DIR="$(winpath "$cacheL")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheL/luna-config.json")" HOME="$home" USERPROFILE="$homeWin" \
-  HIMMELCTL_REPO_ROOT="$(winpath "$repoStubL")" "$node_bin" "$wizard" gaps --preset custom --json)
+outLjson=$(HIMMELCTL_CACHE_DIR="$cacheL" HIMMEL_LUNA_CONFIG_PATH="$cacheL/luna-config.json" HOME="$home" \
+  HIMMELCTL_REPO_ROOT="$repoStubL" "$node_bin" "$wizard" gaps --preset custom --json)
 node -e '
   const data = JSON.parse(require("fs").readFileSync(0, "utf8"));
   if (!Array.isArray(data.referenceOnly) || data.referenceOnly.length !== 0) throw new Error("a non-operator preset must omit group (b), got: " + JSON.stringify(data.referenceOnly));
   if (data.referenceOnlyOmitted !== true) throw new Error("expected referenceOnlyOmitted:true for a non-operator preset");
 ' <<< "$outLjson" || fail "case l: --json non-operator-preset assertions failed (got: $outLjson)"
-outLtext=$(HIMMELCTL_CACHE_DIR="$(winpath "$cacheL")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheL/luna-config.json")" HOME="$home" USERPROFILE="$homeWin" \
-  HIMMELCTL_REPO_ROOT="$(winpath "$repoStubL")" "$node_bin" "$wizard" gaps --preset custom)
+outLtext=$(HIMMELCTL_CACHE_DIR="$cacheL" HIMMEL_LUNA_CONFIG_PATH="$cacheL/luna-config.json" HOME="$home" \
+  HIMMELCTL_REPO_ROOT="$repoStubL" "$node_bin" "$wizard" gaps --preset custom)
 grepq "$outLtext" 'Armed cadences beyond the pipeline family' && fail "case l: a non-operator preset must not present the operator TBD rows as its own (got: $outLtext)"
 grepq "$outLtext" -i 'omitted' || fail "case l: expected an omission note explaining why group (b) is empty (got: $outLtext)"
 echo "ok: case l — a non-operator --preset omits the operator-machine TBD rows instead of presenting them as its own"

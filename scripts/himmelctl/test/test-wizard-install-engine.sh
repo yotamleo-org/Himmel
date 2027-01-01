@@ -28,7 +28,7 @@ cleanup() {
 trap cleanup EXIT
 . "$repo_root/scripts/himmelctl/test/_hermetic-home.sh"
 
-INSTALL_ENGINE_LIB="$(winpath "$install_engine_lib")"
+INSTALL_ENGINE_LIB="$install_engine_lib"
 export INSTALL_ENGINE_LIB
 
 outA=$("$node_bin" -e "
@@ -80,7 +80,7 @@ mkdir -p "$fixtureRepo/scripts/lib"
 markerOk="$work/marker-ok"
 cat > "$fixtureRepo/scripts/lib/wire-statusline.sh" <<SH
 #!/usr/bin/env bash
-echo done > "$(winpath "$markerOk")"
+echo done > "$markerOk"
 exit 0
 SH
 cat > "$fixtureRepo/scripts/lib/wire-pretooluse-hooks.sh" <<'SH'
@@ -89,9 +89,9 @@ exit 1
 SH
 fixtureTarget="$work/target"; mkdir -p "$fixtureTarget"
 
-FIXTURE_REPO="$(winpath "$fixtureRepo")"
-FIXTURE_TARGET="$(winpath "$fixtureTarget")"
-PLAN_CDE_PATH="$(winpath "$work/plan-cde.json")"
+FIXTURE_REPO="$fixtureRepo"
+FIXTURE_TARGET="$fixtureTarget"
+PLAN_CDE_PATH="$work/plan-cde.json"
 export FIXTURE_REPO FIXTURE_TARGET PLAN_CDE_PATH
 "$node_bin" -e "
 const { planInstall } = require(process.env.INSTALL_ENGINE_LIB);
@@ -314,7 +314,7 @@ echo "ok: case o — no HIMMELCTL_SUDO_PASSWORD + 2 linux dep items: the diagnos
 stderrLogP="$work/stderr-p.txt"
 stdoutLogP="$work/stdout-p.txt"
 planOutP="$work/plan-out-p.json"
-HIMMELCTL_SUDO_PASSWORD='p-secret-pw' PLAN_OUT_P="$(winpath "$planOutP")" "$node_bin" -e "
+HIMMELCTL_SUDO_PASSWORD='p-secret-pw' PLAN_OUT_P="$planOutP" "$node_bin" -e "
 const { planInstall } = require(process.env.INSTALL_ENGINE_LIB);
 const items = [
   { id: 'dep-x', deps: [], install: { type: 'dep' }, probe: { type: 'dep', cmd: 'toolone' } },
@@ -460,7 +460,7 @@ echo "$outY" | jq -e '.result.failed | length == 1 and .[0].id == "no-bash"' >/d
 echo "$outY" | jq -e '.result.failed[0].reason | test("no usable bash found")' >/dev/null \
   || fail "case y: the failure reason should name the missing bash, not a generic spawn error (got: $outY)"
 echo "$outY" | jq -e '.spawned == 0' >/dev/null \
-  || fail "case y: the entry must be REFUSED before any spawn — spawning the bare 'bash' is exactly the WSL-stub launch this resolution exists to prevent (got: $outY)"
+  || fail "case y: the entry must be REFUSED before any spawn — spawning the bare 'bash' is exactly the unchecked launch this resolution exists to prevent (got: $outY)"
 echo "ok: case y — a cmd:'bash' entry with no resolvable bash is refused before any spawn, naming the missing bash"
 
 repoZ="$work/repoZ"; mkdir -p "$repoZ/scripts/machine-setup"
@@ -472,8 +472,8 @@ jq '.enabledPlugins["obsidian-second-brain@himmel"] = true' "$f" > "$f.tmp" && m
 STUB
 homeZ="$work/homeZ"; mkdir -p "$homeZ/.claude"
 printf '{"enabledPlugins":{"obsidian-second-brain@himmel":false,"himmel-ops@himmel":true}}\n' > "$homeZ/.claude/settings.json"
-REPO_Z="$(winpath "$repoZ")"
-HOME_Z="$(winpath "$homeZ")"
+REPO_Z="$repoZ"
+HOME_Z="$homeZ"
 export REPO_Z HOME_Z
 unset CLAUDE_CONFIG_DIR
 outZ=$("$node_bin" -e "
@@ -498,7 +498,7 @@ echo "ok: case z — a user-scope plugins install logs each enabledPlugins chang
 cfgZ2="$work/cfgZ2"; mkdir -p "$cfgZ2"
 printf '{"enabledPlugins":{"obsidian-second-brain@himmel":false}}\n' > "$cfgZ2/settings.json"
 printf '{"enabledPlugins":{"obsidian-second-brain@himmel":false}}\n' > "$homeZ/.claude/settings.json"
-CFG_Z2="$(winpath "$cfgZ2")"
+CFG_Z2="$cfgZ2"
 export CFG_Z2
 outZ2=$("$node_bin" -e "
 const { planInstall, runInstall } = require(process.env.INSTALL_ENGINE_LIB);

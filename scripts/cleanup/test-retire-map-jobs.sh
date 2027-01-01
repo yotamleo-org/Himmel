@@ -36,7 +36,7 @@ unset QMD_CADENCE_BAT_DIR GRAPHMAP_BAT_DIR GRAPH_CHOICES_BAT_DIR CADENCE_ALERT_D
 new_home() {
     C="$W/$1"; H="$C/home"; M="$H/.claude/graphmap-cadence"; G="$H/.claude/graph-choices-cadence"; Q="$H/.claude/qmd-cadence"
     mkdir -p "$M" "$G" "$Q" "$H/.himmel"
-    export HOME="$H" USERPROFILE="$H" TAB="$C/tab" HIMMEL_CRONTAB_LOCK="$C/lock" HIMMEL_OBSERVABILITY_CONFIG="$C/observability.json"
+    export HOME="$H" TAB="$C/tab" HIMMEL_CRONTAB_LOCK="$C/lock" HIMMEL_OBSERVABILITY_CONFIG="$C/observability.json"
 }
 runner() { printf '#!/bin/sh\nexit 0\n' > "$1"; chmod +x "$1"; }
 tick_runner() { printf '#!/bin/sh\n# himmel-post-merge-mode: %s\nexit 0\n' "$1" > "$M/post-merge-refresh.sh"; chmod +x "$M/post-merge-refresh.sh"; }
