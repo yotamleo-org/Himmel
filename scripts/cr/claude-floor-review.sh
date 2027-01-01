@@ -115,7 +115,7 @@ fallback="$(norm "${CR_FLOOR_FALLBACK:-}")"
     || die "not eligible: CR_FLOOR_FALLBACK is not claude-only, so the gate would refuse a floor row. Nothing spent." 3
 
 # shellcheck disable=SC2016  # JS inside single quotes
-unlocked=$(LEDGER="$ledger" FULL_SHA="$head" CRITICS="$SCRIPT_DIR/critics.json" MF="$REPO_ROOT/scripts/lib/model-family.cjs" \
+unlocked=$(LEDGER="$ledger" FULL_SHA="$head" CRITICS="$SCRIPT_DIR/../handover/critics.json" MF="$REPO_ROOT/scripts/lib/model-family.cjs" \
     BRANCH="$branch" RECORD="$git_dir/cr-impl-family/$branch" REQUIRE="$require_cross" node -e '
   const fs = require("fs"), e = process.env;
   const mf = require(e.MF);

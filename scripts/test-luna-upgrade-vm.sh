@@ -1,19 +1,18 @@
 #!/usr/bin/env bash
-# test-luna-upgrade-vm.sh: host-driven Linux/Windows VM test of the luna upgrade roundtrip (--help).
+# test-luna-upgrade-vm.sh: host-driven Linux VM test of the luna upgrade roundtrip (--help).
 # Exit: 0 all passed, 1 an assertion or copy failed, 2 invalid VM configuration, 3 VM unreachable or skipped.
 set -uo pipefail
 
 case "${1:-}" in
   -h|--help)
     cat <<'EOF'
-test-luna-upgrade-vm.sh: on a Linux or Windows VM, run the luna template's upgrade
+test-luna-upgrade-vm.sh: on a Linux VM, run the luna template's upgrade
 suite, then a real scaffold, rollback and upgrade roundtrip. No LLM call.
 
 Usage: bash scripts/test-luna-upgrade-vm.sh [user@host] [port] [identity]
   defaults: the vm.mode VM (scripts/lib/vm-mode.sh): localhost 2222 and
   $HOME/.ssh/id_ed25519, unless ~/.himmel/config.json sets vm.mode remote.
   vm.mode none exits 3 (SKIP) before any ssh.
-  Windows: bash scripts/test-luna-upgrade-vm.sh <winuser>@localhost 2223 <key>
 
 Exit: 0 for help or all assertions passed, 1 for a failed assertion or copy, 2 for an invalid VM
 configuration, 3 for an unreachable or skipped VM; ssh's own code (255) if the connection breaks during the test run.
@@ -112,8 +111,7 @@ if [ ! -f "$UPGRADE" ]; then
   echo "FAIL  template not staged ($UPGRADE missing)"; echo "RESULT: 1 failure(s)"; exit 1
 fi
 
-# Resolve a WORKING python the way the engine does (on Windows `python3` is the
-# Microsoft Store stub: on PATH but emits no stdout). The engine's real deps are
+# Resolve a WORKING python the way the engine does (one that answers). The engine's real deps are
 # a working python + git + sha256sum -- NOT node (it is never invoked; the prior
 # node gate was vestigial).
 _have_py() {
@@ -126,8 +124,8 @@ PYBIN="$(_have_py || true)"
 HAVE_PY=0; [ -n "$PYBIN" ] && HAVE_PY=1
 
 # On a bootstrap-floor Linux VM python3 may be absent; install best-effort via
-# the scoped NOPASSWD drop-in. Windows has python; skip apt there.
-if [ "$HAVE_PY" -ne 1 ] && [ "${WIN:-0}" != 1 ]; then
+# the scoped NOPASSWD drop-in.
+if [ "$HAVE_PY" -ne 1 ]; then
   echo "  [setup] no working python -- installing via sudo apt-get (NOPASSWD) ..."
   sudo -n apt-get install -y python3 >/tmp/luna-upgrade-py.log 2>&1 \
     || echo "  [setup] apt-get install python3 failed (see /tmp/luna-upgrade-py.log)"

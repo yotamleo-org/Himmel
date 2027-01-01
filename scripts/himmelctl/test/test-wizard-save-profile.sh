@@ -34,7 +34,7 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/wizard-save-profile.XXXXXX") || fail "mktemp -
 cleanup() { rm -rf "$work"; }
 trap cleanup EXIT
 
-HIMMELCTL_BIN_DIR="$(winpath "$work/isolated-bin")"
+HIMMELCTL_BIN_DIR="$work/isolated-bin"
 export HIMMELCTL_BIN_DIR
 
 build_path() {
@@ -67,7 +67,7 @@ stage() {
 }
 
 BASE_ANSWERS=(starter project none inline none no none no no "" none no)
-config_questions=$("$node_bin" -e 'const rows = require(process.argv[1]).keys; console.log(rows.filter(r => r.class === "config" && !r.envOnly && !["TRACKER", "TICKET_ID_REQUIRED", "TICKET_ID_PATTERN"].includes(r.name)).length)' "$(winpath "$repo_root/scripts/himmelctl/lib/config-keys.json")")
+config_questions=$("$node_bin" -e 'const rows = require(process.argv[1]).keys; console.log(rows.filter(r => r.class === "config" && !r.envOnly && !["TRACKER", "TICKET_ID_REQUIRED", "TICKET_ID_PATTERN"].includes(r.name)).length)' "$repo_root/scripts/himmelctl/lib/config-keys.json")
 for ((i=0; i<config_questions; i++)); do BASE_ANSWERS+=(""); done
 BASE_ANSWERS+=("")
 
@@ -75,18 +75,18 @@ c1="$work/case1"; mkdir -p "$c1"
 p1=$(build_path "$c1" bash jq python3 npm --)
 h1="$work/h1"; mkdir -p "$h1"
 cache1_posix="$work/case1-cache"; mkdir -p "$cache1_posix"
-cache1_node=$(winpath "$cache1_posix")
+cache1_node="$cache1_posix"
 profiles1_posix="$work/case1-profiles"
-profiles1_node=$(winpath "$profiles1_posix")
+profiles1_node="$profiles1_posix"
 fixture1="$work/case1-fixture"; make_fixture "$fixture1"
 set +e
 out1=$(
   ( for a in "${BASE_ANSWERS[@]}"; do stage "$a"; done
     stage y
     stage myprofile
-  ) | PATH="$p1" HIMMEL_PROVENANCE_DIR="$(winpath "$work/prov1")" HOME="$h1" USERPROFILE="$(winpath "$h1")" HIMMELCTL_INTERACTIVE=1 \
+  ) | PATH="$p1" HIMMEL_PROVENANCE_DIR="$work/prov1" HOME="$h1" HIMMELCTL_INTERACTIVE=1 \
       HIMMELCTL_CACHE_DIR="$cache1_node" HIMMEL_LUNA_CONFIG_PATH="$cache1_node-luna-config.json" \
-      HIMMELCTL_PROFILES_DIR="$profiles1_node" HIMMELCTL_REPO_ROOT="$(winpath "$fixture1")" \
+      HIMMELCTL_PROFILES_DIR="$profiles1_node" HIMMELCTL_REPO_ROOT="$fixture1" \
       "$node_bin" "$wizard" install 2>&1
 )
 rc1=$?
@@ -114,18 +114,18 @@ c2="$work/case2"; mkdir -p "$c2"
 p2=$(build_path "$c2" bash jq python3 npm --)
 h2="$work/h2"; mkdir -p "$h2"
 cache2_posix="$work/case2-cache"; mkdir -p "$cache2_posix"
-cache2_node=$(winpath "$cache2_posix")
+cache2_node="$cache2_posix"
 profiles2_posix="$work/case2-profiles"
-profiles2_node=$(winpath "$profiles2_posix")
+profiles2_node="$profiles2_posix"
 fixture2="$work/case2-fixture"; make_fixture "$fixture2"
 set +e
 out2=$(
   ( for a in "${BASE_ANSWERS[@]}"; do stage "$a"; done
     stage y
     stage ""
-  ) | PATH="$p2" HIMMEL_PROVENANCE_DIR="$(winpath "$work/prov2")" HOME="$h2" USERPROFILE="$(winpath "$h2")" HIMMELCTL_INTERACTIVE=1 \
+  ) | PATH="$p2" HIMMEL_PROVENANCE_DIR="$work/prov2" HOME="$h2" HIMMELCTL_INTERACTIVE=1 \
       HIMMELCTL_CACHE_DIR="$cache2_node" HIMMEL_LUNA_CONFIG_PATH="$cache2_node-luna-config.json" \
-      HIMMELCTL_PROFILES_DIR="$profiles2_node" HIMMELCTL_REPO_ROOT="$(winpath "$fixture2")" \
+      HIMMELCTL_PROFILES_DIR="$profiles2_node" HIMMELCTL_REPO_ROOT="$fixture2" \
       "$node_bin" "$wizard" install 2>&1
 )
 rc2=$?
@@ -142,14 +142,14 @@ c3="$work/case3"; mkdir -p "$c3"
 p3=$(build_path "$c3" bash jq python3 npm --)
 h3="$work/h3"; mkdir -p "$h3"
 cache3_posix="$work/case3-cache"; mkdir -p "$cache3_posix"
-cache3_node=$(winpath "$cache3_posix")
+cache3_node="$cache3_posix"
 profiles3_posix="$work/case3-profiles"
-profiles3_node=$(winpath "$profiles3_posix")
+profiles3_node="$profiles3_posix"
 fixture3="$work/case3-fixture"; make_fixture "$fixture3"
 set +e
-out3=$(PATH="$p3" HIMMEL_PROVENANCE_DIR="$(winpath "$work/prov3")" HOME="$h3" USERPROFILE="$(winpath "$h3")" HIMMELCTL_INTERACTIVE=1 \
+out3=$(PATH="$p3" HIMMEL_PROVENANCE_DIR="$work/prov3" HOME="$h3" HIMMELCTL_INTERACTIVE=1 \
       HIMMELCTL_CACHE_DIR="$cache3_node" HIMMEL_LUNA_CONFIG_PATH="$cache3_node-luna-config.json" \
-      HIMMELCTL_PROFILES_DIR="$profiles3_node" HIMMELCTL_REPO_ROOT="$(winpath "$fixture3")" \
+      HIMMELCTL_PROFILES_DIR="$profiles3_node" HIMMELCTL_REPO_ROOT="$fixture3" \
       "$node_bin" "$wizard" install --dry-run 2>&1 <<INPUT
 starter
 project
@@ -173,9 +173,9 @@ c4="$work/case4"; mkdir -p "$c4"
 p4=$(build_path "$c4" bash jq python3 npm --)
 h4="$work/h4"; mkdir -p "$h4"
 cache4_posix="$work/case4-cache"; mkdir -p "$cache4_posix"
-cache4_node=$(winpath "$cache4_posix")
+cache4_node="$cache4_posix"
 profiles4_posix="$work/case4-profiles"
-profiles4_node=$(winpath "$profiles4_posix")
+profiles4_node="$profiles4_posix"
 fixture4="$work/case4-fixture"; make_fixture "$fixture4"
 profile4="$work/case4-profile.json"
 cat > "$profile4" <<'JSON'
@@ -183,10 +183,10 @@ cat > "$profile4" <<'JSON'
 JSON
 set +e
 # shellcheck disable=SC2086  # intentional word-split: absent -> no extra token
-out4=$(PATH="$p4" HOME="$h4" USERPROFILE="$(winpath "$h4")" HIMMELCTL_INTERACTIVE=0 \
+out4=$(PATH="$p4" HOME="$h4" HIMMELCTL_INTERACTIVE=0 \
       HIMMELCTL_CACHE_DIR="$cache4_node" HIMMEL_LUNA_CONFIG_PATH="$cache4_node-luna-config.json" \
-      HIMMELCTL_PROFILES_DIR="$profiles4_node" HIMMELCTL_REPO_ROOT="$(winpath "$fixture4")" \
-      ${_TIMEOUT_BIN:+$_TIMEOUT_BIN 20} "$node_bin" "$wizard" install --from-profile "$(winpath "$profile4")" </dev/null 2>&1
+      HIMMELCTL_PROFILES_DIR="$profiles4_node" HIMMELCTL_REPO_ROOT="$fixture4" \
+      ${_TIMEOUT_BIN:+$_TIMEOUT_BIN 20} "$node_bin" "$wizard" install --from-profile "$profile4" </dev/null 2>&1
 ); rc4=$?
 set -e
 [ "$rc4" -eq 0 ] || fail "case4: --from-profile install should succeed (got rc=$rc4): $out4"
@@ -199,17 +199,17 @@ c5="$work/case5"; mkdir -p "$c5"
 p5=$(build_path "$c5" bash jq python3 npm --)
 h5="$work/h5"; mkdir -p "$h5"
 cache5_posix="$work/case5-cache"; mkdir -p "$cache5_posix"
-cache5_node=$(winpath "$cache5_posix")
+cache5_node="$cache5_posix"
 profiles5_posix="$work/case5-profiles"
-profiles5_node=$(winpath "$profiles5_posix")
+profiles5_node="$profiles5_posix"
 fixture5="$work/case5-fixture"; make_fixture "$fixture5" 1
 set +e
 out5=$(
   ( for a in "${BASE_ANSWERS[@]}"; do stage "$a"; done
     stage y
-  ) | PATH="$p5" HOME="$h5" USERPROFILE="$(winpath "$h5")" HIMMELCTL_INTERACTIVE=1 \
+  ) | PATH="$p5" HOME="$h5" HIMMELCTL_INTERACTIVE=1 \
       HIMMELCTL_CACHE_DIR="$cache5_node" HIMMEL_LUNA_CONFIG_PATH="$cache5_node-luna-config.json" \
-      HIMMELCTL_PROFILES_DIR="$profiles5_node" HIMMELCTL_REPO_ROOT="$(winpath "$fixture5")" \
+      HIMMELCTL_PROFILES_DIR="$profiles5_node" HIMMELCTL_REPO_ROOT="$fixture5" \
       "$node_bin" "$wizard" install 2>&1
 )
 rc5=$?
@@ -224,18 +224,18 @@ c6="$work/case6"; mkdir -p "$c6"
 p6=$(build_path "$c6" bash jq python3 npm --)
 h6="$work/h6"; mkdir -p "$h6"
 cache6_posix="$work/case6-cache"; mkdir -p "$cache6_posix"
-cache6_node=$(winpath "$cache6_posix")
+cache6_node="$cache6_posix"
 profiles6_posix="$work/case6-profiles-dir/nested"; mkdir -p "$profiles6_posix"
-profiles6_node=$(winpath "$profiles6_posix")
+profiles6_node="$profiles6_posix"
 fixture6="$work/case6-fixture"; make_fixture "$fixture6"
 set +e
 out6=$(
   ( for a in "${BASE_ANSWERS[@]}"; do stage "$a"; done
     stage y
     stage "../evil"
-  ) | PATH="$p6" HOME="$h6" USERPROFILE="$(winpath "$h6")" HIMMELCTL_INTERACTIVE=1 \
+  ) | PATH="$p6" HOME="$h6" HIMMELCTL_INTERACTIVE=1 \
       HIMMELCTL_CACHE_DIR="$cache6_node" HIMMEL_LUNA_CONFIG_PATH="$cache6_node-luna-config.json" \
-      HIMMELCTL_PROFILES_DIR="$profiles6_node" HIMMELCTL_REPO_ROOT="$(winpath "$fixture6")" \
+      HIMMELCTL_PROFILES_DIR="$profiles6_node" HIMMELCTL_REPO_ROOT="$fixture6" \
       "$node_bin" "$wizard" install 2>&1
 )
 rc6=$?
@@ -301,15 +301,15 @@ run_case7a_attempt() {
   local _target="$work/target7a-$_n"; mkdir -p "$_target"
   local _cache="$work/cache7a-$_n"; write_cache7 "$_cache"
   local _profiles_posix="$work/profiles7a-$_n"
-  local _profiles_node; _profiles_node=$(winpath "$_profiles_posix")
+  local _profiles_node; _profiles_node="$_profiles_posix"
   set +e
   CASE7A_OUT=$(
     ( sleep 1.5
       printf 'y\n'
       sleep 1.5
       printf 'ensured\n'
-    ) | ( cd "$_target" && HIMMELCTL_REPO_ROOT="$(winpath "$repo7")" HIMMELCTL_CACHE_DIR="$(winpath "$_cache")" \
-          HIMMEL_LUNA_CONFIG_PATH="$(winpath "$_cache")-luna-config.json" HOME="$work/home7a-$_n" USERPROFILE="$(winpath "$work/home7a-$_n")" \
+    ) | ( cd "$_target" && HIMMELCTL_REPO_ROOT="$repo7" HIMMELCTL_CACHE_DIR="$_cache" \
+          HIMMEL_LUNA_CONFIG_PATH="$_cache-luna-config.json" HOME="$work/home7a-$_n" \
           HIMMELCTL_PROFILES_DIR="$_profiles_node" HIMMELCTL_INTERACTIVE=1 \
           "$node_bin" "$wizard" ensure 2>&1 )
   )
@@ -339,11 +339,11 @@ echo "ok: case7a ensure offers to save after a real converge; byte-identical fil
 target7b="$work/target7b"; mkdir -p "$target7b"
 cache7b="$work/cache7b"; write_cache7 "$cache7b"
 profiles7b_posix="$work/profiles7b"
-profiles7b_node=$(winpath "$profiles7b_posix")
+profiles7b_node="$profiles7b_posix"
 set +e
 # shellcheck disable=SC2086  # intentional word-split: absent -> no extra token
-out7b=$( cd "$target7b" && HIMMELCTL_REPO_ROOT="$(winpath "$repo7")" HIMMELCTL_CACHE_DIR="$(winpath "$cache7b")" \
-      HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cache7b")-luna-config.json" HOME="$work/home7b" USERPROFILE="$(winpath "$work/home7b")" \
+out7b=$( cd "$target7b" && HIMMELCTL_REPO_ROOT="$repo7" HIMMELCTL_CACHE_DIR="$cache7b" \
+      HIMMEL_LUNA_CONFIG_PATH="$cache7b-luna-config.json" HOME="$work/home7b" \
       HIMMELCTL_PROFILES_DIR="$profiles7b_node" HIMMELCTL_INTERACTIVE=0 \
       ${_TIMEOUT_BIN:+$_TIMEOUT_BIN 20} "$node_bin" "$wizard" ensure --yes </dev/null 2>&1 ); rc7b=$?
 set -e
@@ -356,11 +356,11 @@ echo "ok: case7b ensure --yes suppresses the save offer; no prompt, no file, no 
 target7c="$work/target7c"; mkdir -p "$target7c"
 cache7c="$work/cache7c"; write_cache7 "$cache7c"
 profiles7c_posix="$work/profiles7c"
-profiles7c_node=$(winpath "$profiles7c_posix")
+profiles7c_node="$profiles7c_posix"
 set +e
 # shellcheck disable=SC2086  # intentional word-split: absent -> no extra token
-out7c=$( cd "$target7c" && HIMMELCTL_REPO_ROOT="$(winpath "$repo7")" HIMMELCTL_CACHE_DIR="$(winpath "$cache7c")" \
-      HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cache7c")-luna-config.json" HOME="$work/home7c" USERPROFILE="$(winpath "$work/home7c")" \
+out7c=$( cd "$target7c" && HIMMELCTL_REPO_ROOT="$repo7" HIMMELCTL_CACHE_DIR="$cache7c" \
+      HIMMEL_LUNA_CONFIG_PATH="$cache7c-luna-config.json" HOME="$work/home7c" \
       HIMMELCTL_PROFILES_DIR="$profiles7c_node" HIMMELCTL_INTERACTIVE=1 \
       ${_TIMEOUT_BIN:+$_TIMEOUT_BIN 20} "$node_bin" "$wizard" ensure --dry-run </dev/null 2>&1 ); rc7c=$?
 set -e
@@ -375,9 +375,9 @@ c8="$work/case8"; mkdir -p "$c8"
 p8=$(build_path "$c8" bash jq python3 npm --)
 h8="$work/h8"; mkdir -p "$h8"
 cache8_posix="$work/case8-cache"; mkdir -p "$cache8_posix"
-cache8_node=$(winpath "$cache8_posix")
+cache8_node="$cache8_posix"
 profiles8_posix="$work/case8-profiles"; mkdir -p "$profiles8_posix"
-profiles8_node=$(winpath "$profiles8_posix")
+profiles8_node="$profiles8_posix"
 fixture8="$work/case8-fixture"; make_fixture "$fixture8"
 dest8="$profiles8_posix/existing.install-profile.json"
 printf 'OLD-CONTENT-PLACEHOLDER' > "$dest8"
@@ -388,9 +388,9 @@ out8=$(
     stage existing
     sleep 1.5
     stage y
-  ) | PATH="$p8" HIMMEL_PROVENANCE_DIR="$(winpath "$work/prov8")" HOME="$h8" USERPROFILE="$(winpath "$h8")" HIMMELCTL_INTERACTIVE=1 \
+  ) | PATH="$p8" HIMMEL_PROVENANCE_DIR="$work/prov8" HOME="$h8" HIMMELCTL_INTERACTIVE=1 \
       HIMMELCTL_CACHE_DIR="$cache8_node" HIMMEL_LUNA_CONFIG_PATH="$cache8_node-luna-config.json" \
-      HIMMELCTL_PROFILES_DIR="$profiles8_node" HIMMELCTL_REPO_ROOT="$(winpath "$fixture8")" \
+      HIMMELCTL_PROFILES_DIR="$profiles8_node" HIMMELCTL_REPO_ROOT="$fixture8" \
       "$node_bin" "$wizard" install 2>&1
 )
 rc8=$?
@@ -426,9 +426,9 @@ else
   p9=$(build_path "$c9" bash jq python3 npm --)
   h9="$work/h9"; mkdir -p "$h9"
   cache9_posix="$work/case9-cache"; mkdir -p "$cache9_posix"
-  cache9_node=$(winpath "$cache9_posix")
+  cache9_node="$cache9_posix"
   profiles9_posix="$work/case9-profiles"; mkdir -p "$profiles9_posix"
-  profiles9_node=$(winpath "$profiles9_posix")
+  profiles9_node="$profiles9_posix"
   fixture9="$work/case9-fixture"; make_fixture "$fixture9"
   outside9="$work/case9-outside.json"
   printf 'do-not-overwrite' > "$outside9"
@@ -441,9 +441,9 @@ else
       stage symtarget
       sleep 1.5
       stage y
-    ) | PATH="$p9" HOME="$h9" USERPROFILE="$(winpath "$h9")" HIMMELCTL_INTERACTIVE=1 \
+    ) | PATH="$p9" HOME="$h9" HIMMELCTL_INTERACTIVE=1 \
         HIMMELCTL_CACHE_DIR="$cache9_node" HIMMEL_LUNA_CONFIG_PATH="$cache9_node-luna-config.json" \
-        HIMMELCTL_PROFILES_DIR="$profiles9_node" HIMMELCTL_REPO_ROOT="$(winpath "$fixture9")" \
+        HIMMELCTL_PROFILES_DIR="$profiles9_node" HIMMELCTL_REPO_ROOT="$fixture9" \
         "$node_bin" "$wizard" install 2>&1
   )
   rc9=$?
@@ -463,9 +463,9 @@ c10="$work/case10"; mkdir -p "$c10"
 p10=$(build_path "$c10" bash jq python3 npm --)
 h10="$work/h10"; mkdir -p "$h10"
 cache10_posix="$work/case10-cache"; mkdir -p "$cache10_posix"
-cache10_node=$(winpath "$cache10_posix")
+cache10_node="$cache10_posix"
 profiles10_posix="$work/case10-profiles"; mkdir -p "$profiles10_posix"
-profiles10_node=$(winpath "$profiles10_posix")
+profiles10_node="$profiles10_posix"
 fixture10="$work/case10-fixture"; make_fixture "$fixture10"
 dest10="$profiles10_posix/existing.install-profile.json"
 printf 'OLD-CONTENT-PLACEHOLDER' > "$dest10"
@@ -495,11 +495,11 @@ out10=$(
     stage existing
     sleep 1.5
     stage y
-  ) | PATH="$p10" HOME="$h10" USERPROFILE="$(winpath "$h10")" HIMMELCTL_INTERACTIVE=1 \
+  ) | PATH="$p10" HOME="$h10" HIMMELCTL_INTERACTIVE=1 \
       HIMMELCTL_CACHE_DIR="$cache10_node" HIMMEL_LUNA_CONFIG_PATH="$cache10_node-luna-config.json" \
-      HIMMELCTL_PROFILES_DIR="$profiles10_node" HIMMELCTL_REPO_ROOT="$(winpath "$fixture10")" \
+      HIMMELCTL_PROFILES_DIR="$profiles10_node" HIMMELCTL_REPO_ROOT="$fixture10" \
       DENY_PROFILE_SAVE_TMP_DIR="$profiles10_node" \
-      NODE_OPTIONS="--require=$(winpath "$denyTmp10")" \
+      NODE_OPTIONS="--require=$denyTmp10" \
       "$node_bin" "$wizard" install 2>&1
 )
 rc10=$?
@@ -519,9 +519,9 @@ c11="$work/case11"; mkdir -p "$c11"
 p11=$(build_path "$c11" bash jq python3 npm --)
 h11="$work/h11"; mkdir -p "$h11"
 cache11_posix="$work/case11-cache"; mkdir -p "$cache11_posix"
-cache11_node=$(winpath "$cache11_posix")
+cache11_node="$cache11_posix"
 profiles11_posix="$work/case11-profiles"; mkdir -p "$profiles11_posix"
-profiles11_node=$(winpath "$profiles11_posix")
+profiles11_node="$profiles11_posix"
 fixture11="$work/case11-fixture"; make_fixture "$fixture11"
 dest11="$profiles11_posix/existing.install-profile.json"
 printf 'OLD-CONTENT-PLACEHOLDER' > "$dest11"
@@ -551,11 +551,11 @@ out11=$(
     stage existing
     sleep 1.5
     stage y
-  ) | PATH="$p11" HOME="$h11" USERPROFILE="$(winpath "$h11")" HIMMELCTL_INTERACTIVE=1 \
+  ) | PATH="$p11" HOME="$h11" HIMMELCTL_INTERACTIVE=1 \
       HIMMELCTL_CACHE_DIR="$cache11_node" HIMMEL_LUNA_CONFIG_PATH="$cache11_node-luna-config.json" \
-      HIMMELCTL_PROFILES_DIR="$profiles11_node" HIMMELCTL_REPO_ROOT="$(winpath "$fixture11")" \
+      HIMMELCTL_PROFILES_DIR="$profiles11_node" HIMMELCTL_REPO_ROOT="$fixture11" \
       DENY_PROFILE_SAVE_RENAME_DIR="$profiles11_node" \
-      NODE_OPTIONS="--require=$(winpath "$denyRename11")" \
+      NODE_OPTIONS="--require=$denyRename11" \
       "$node_bin" "$wizard" install 2>&1
 )
 rc11=$?
@@ -620,13 +620,13 @@ JS
 
 set +e
 out12=$(
-  cd "$h12" && HOME="$h12" USERPROFILE="$(winpath "$h12")" HIMMELCTL_INTERACTIVE=0 \
-    HIMMEL_LUNA_CONFIG_PATH="$(winpath "$work/config-12.json")" \
-    HIMMELCTL_CACHE_DIR="$(winpath "$cache12")" HIMMELCTL_BIN_DIR="$(winpath "$work/bin-12")" \
-    HOLD_REWRITE_DIR="$(winpath "$cache12")" SECOND_WRITER_JS="$(winpath "$second12")" \
-    NOT_OWNER_FILE="$(winpath "$work/not-owner12")" \
-    SECOND_WRITER_BIN="$(winpath "$wizard")" SECOND_WRITER_DONE="$(winpath "$done12")" \
-    NODE_OPTIONS="--require=$(winpath "$hold12")" \
+  cd "$h12" && HOME="$h12" HIMMELCTL_INTERACTIVE=0 \
+    HIMMEL_LUNA_CONFIG_PATH="$work/config-12.json" \
+    HIMMELCTL_CACHE_DIR="$cache12" HIMMELCTL_BIN_DIR="$work/bin-12" \
+    HOLD_REWRITE_DIR="$cache12" SECOND_WRITER_JS="$second12" \
+    NOT_OWNER_FILE="$work/not-owner12" \
+    SECOND_WRITER_BIN="$wizard" SECOND_WRITER_DONE="$done12" \
+    NODE_OPTIONS="--require=$hold12" \
     "$node_bin" "$wizard" ensure --no-network --items wiring-pretooluse </dev/null 2>&1
 )
 rc12=$?
@@ -684,14 +684,14 @@ race_two_waiters() {
   local name="$1" dir="$work/$1"; shift
   mkdir -p "$dir"
   printf '%s' "$("$node_bin" -e 'process.stdout.write(String(process.pid))')" > "$dir/install-profile.json.lock"
-  local envs=(LOCK_LIB="$(winpath "$lib13")" PROFILE="$(winpath "$dir/install-profile.json")"
-    B_READ="$(winpath "$dir/b-read")" A_HOLD="$(winpath "$dir/a-hold")"
-    A_OUT="$(winpath "$dir/a-out")" B_IN="$(winpath "$dir/b-in")" "$@")
-  env "${envs[@]}" "$node_bin" "$(winpath "$dir13/waiter-b.js")" &
+  local envs=(LOCK_LIB="$lib13" PROFILE="$dir/install-profile.json"
+    B_READ="$dir/b-read" A_HOLD="$dir/a-hold"
+    A_OUT="$dir/a-out" B_IN="$dir/b-in" "$@")
+  env "${envs[@]}" "$node_bin" "$dir13/waiter-b.js" &
   local pid_b=$!
   for _i in $(seq 1 100); do [ -f "$dir/b-read" ] && break; sleep 0.1; done
   [ -f "$dir/b-read" ] || fail "$name: waiter B never read the stale lock"
-  env "${envs[@]}" "$node_bin" "$(winpath "$dir13/waiter-a.js")" &
+  env "${envs[@]}" "$node_bin" "$dir13/waiter-a.js" &
   local pid_a=$!
   wait "$pid_a" || fail "$name: waiter A failed to take the stale lock over"
   wait "$pid_b" || fail "$name: waiter B failed"
@@ -704,7 +704,7 @@ b13="$(cat "$work/case13/b-in")"; a13="$(cat "$work/case13/a-out")"
 [ "$b13" -ge "$a13" ] || fail "case13: waiter B took the lock while waiter A still held it (B in at $b13, A out at $a13)"
 echo "ok: case13 two waiters that find the same dead owner do not both take the lock"
 
-race_two_waiters case14 PAUSE_TOMB_UNTIL="$(winpath "$work/case14/a-out")" A_LINGER_MS=3000
+race_two_waiters case14 PAUSE_TOMB_UNTIL="$work/case14/a-out" A_LINGER_MS=3000
 b14="$(cat "$work/case14/b-in")"; a14="$(cat "$work/case14/a-out")"
 [ $((b14 - a14)) -lt 2000 ] \
   || fail "case14: waiter B waited $((b14 - a14))ms for a lock its owner had already released (the restored lock stayed behind)"

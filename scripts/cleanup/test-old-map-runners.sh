@@ -28,7 +28,7 @@ unset QMD_CADENCE_BAT_DIR GRAPHMAP_BAT_DIR GRAPH_CHOICES_BAT_DIR
 
 fire() {
     local kind="$1" dir="$2" runner tab="$3" payload="${4/#bash /bash $ROOT/}" c="$W/$1" out rc map
-    export HOME="$c/home" USERPROFILE="$c/home" TAB="$c/tab" ALARMS="$c/alarms"
+    export HOME="$c/home" TAB="$c/tab" ALARMS="$c/alarms"
     export HIMMEL_CRONTAB_LOCK="$c/lock" HIMMEL_OBSERVABILITY_CONFIG="$c/observability.json"
     runner="$HOME/.claude/$dir"; map="$HOME/repo/graphify-out/graph.json"
     mkdir -p "$(dirname "$runner")" "$(dirname "$map")"; echo '{}' > "$map"

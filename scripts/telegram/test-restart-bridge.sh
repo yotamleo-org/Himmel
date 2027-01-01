@@ -18,7 +18,7 @@ capture_ps_ef() {
 cleanup() {
   local pids=() p pat
   for pat in "$WORK/fakebin/bun" "$WORK/decoybin/bun" "$WORK/slowbin/stage2" "$HOME/.bun/bin/bun" "$WORK/precedence-bin/bun"; do
-    # shellcheck disable=SC2009 # portable across GNU/BSD/MSYS ps -ef; pgrep is
+    # shellcheck disable=SC2009 # portable across GNU/BSD ps -ef; pgrep is
     while IFS= read -r p; do [ -n "$p" ] && pids+=("$p"); done \
       < <(capture_ps_ef | grep -F "$pat" | grep -v grep | awk '{print $2}')
   done
@@ -287,7 +287,7 @@ if command -v flock >/dev/null 2>&1; then
   poll_until "$POLLER_PAT" 0 30 >/dev/null
   poll_until "$SUPERVISOR_PAT" 0 10 >/dev/null
 else
-  skip "stale lock from a killed holder does not wedge the next start" "no 'flock' on PATH on this host (MSYS/Windows Git Bash here) — the real target is Linux; flock's kernel-level release-on-exit is not exercisable without it"
+  skip "stale lock from a killed holder does not wedge the next start" "no 'flock' on PATH on this host — the real target is Linux; flock's kernel-level release-on-exit is not exercisable without it"
 fi
 
 start_decoy
