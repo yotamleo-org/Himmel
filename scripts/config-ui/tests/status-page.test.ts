@@ -301,7 +301,7 @@ test("14535:a refused key on the Status page says the link no longer works and h
   });
 });
 
-test("13481: Needs you says nothing about an old Jira copy, a missing ledger or an item still being prepared, and the Status view does", async () => {
+test("13481: Needs you says nothing about an old Jira copy or an item still being prepared, and the Status view does", async () => {
   const at = new Date(Date.now() - 53 * 60_000).toISOString();
   const quiet = { ...fixture.model, sources: { ...fixture.model.sources, jira: { state: "ok", stale: true, at } }, asks: [], notReady: [{ id: "b", key: "PROJ-8", text: "B", reason: "a step row" }], notes: [], owed: { state: "absent" } };
   for (const view of ["needs", "breakdown"]) {
@@ -309,7 +309,7 @@ test("13481: Needs you says nothing about an old Jira copy, a missing ledger or 
       const status = statusPage({ token: "t", onNeeds: () => {} }), unmount = status.mount();
       try {
         await status.load();
-        const said = [/The Jira copy is 53 minutes old\./, /There is no owed ledger on this machine\./, /1 item is marked for you, but is not ready/];
+        const said = [/The Jira copy is 53 minutes old\./, /1 item is marked for you, but is not ready/];
         for (const words of said) if (view === "needs") expect(host.textContent).not.toMatch(words); else expect(host.textContent).toMatch(words);
         if (view === "needs") expect(host.textContent).toContain("Nothing needs you.");
       } finally {
@@ -645,15 +645,15 @@ test("outside text stays text in the first view, and ages and titles read as wor
   expect(["feat(ci): [PROJ-1] the page opens", "fix!: PROJ-2: a line", "Plain words"].map(plainTitle)).toEqual(["The page opens", "A line", "Plain words"]);
 });
 
-test("the page opens on Now where there is work to show, and on Breakdown where there is none", async () => {
+test("the page opens on Now where there is work to show, and on Breakdown where there are only tickets", async () => {
   for (const [work, title, other] of [[WORK, "Where things stand", "Outside the promises"], [null, "Outside the promises", "Where things stand"]] as const) {
-    for (const hash of ["#/status", "#/status?view=now"]) await onPage(hash, async () => Response.json({ ...fixture.model, work }), async (host) => {
+    await onPage("#/status", async () => Response.json({ ...fixture.model, work }), async (host) => {
       const status = statusPage({ token: "t", onNeeds: () => {} }), unmount = status.mount();
       try {
         await status.load();
         expect(host.textContent).toContain(title);
         expect(host.textContent).not.toContain(other);
-        expect(host.marked("stView", "now")).toHaveLength(work ? 1 : 0);
+        expect(host.marked("stView", "now")).toHaveLength(1);
       } finally {
         unmount();
       }
@@ -661,7 +661,24 @@ test("the page opens on Now where there is work to show, and on Breakdown where 
   }
 });
 
-test("a view cleared from the address while a read lands is not put back, and view=now without work is corrected", async () => {
+test("without work and without a ticket the page opens on the start view, and reads it once", async () => {
+  const bare = { ...fixture.model, work: null, tickets: [], versions: [], version: null }, asked: string[] = [];
+  const first = { projects: [{ name: "shop", current: true, last: null }], changes: [], stopped: null, next: [] };
+  await onPage("#/status", async (url: string) => { asked.push(url); return Response.json(url.includes("part=start") ? first : url.includes("part=closed") ? { tag: "", tickets: [] } : bare); }, async (host) => {
+    const status = statusPage({ token: "t", onNeeds: () => {} }), unmount = status.mount();
+    try {
+      await status.load();
+      await Bun.sleep(0);
+      expect(host.textContent).toContain("Your projects 1shop");
+      await status.load();
+      expect(asked.filter((u) => u.includes("part=start"))).toHaveLength(1);
+    } finally {
+      unmount();
+    }
+  });
+});
+
+test("a view cleared from the address while a read lands is not put back", async () => {
   const at = () => (globalThis as any).location;
   const writes = () => {
     const written: string[] = [];
@@ -679,19 +696,6 @@ test("a view cleared from the address while a read lands is not put back, and vi
       await loading;
       expect(host.textContent).toContain("Where things stand");
       expect(written.at(-1)).toContain("view=now");
-    } finally {
-      unmount();
-    }
-  });
-  await onPage("#/status", async () => Response.json({ ...fixture.model, work: null }), async (host) => {
-    const written = writes(), status = statusPage({ token: "t", onNeeds: () => {} }), unmount = status.mount();
-    try {
-      await status.load();
-      at().hash = "#/status?view=now";
-      written.length = 0;
-      await status.load();
-      expect(host.textContent).toContain("Outside the promises");
-      expect(written.at(-1)).toContain("view=breakdown");
     } finally {
       unmount();
     }

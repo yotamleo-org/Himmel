@@ -391,10 +391,10 @@ test("Fleet health says why the list was not read, so the link never opens on no
   }
 });
 
-test("a missing ledger has its line in Fleet health", () => {
+test("a missing ledger is no point for the chief in Fleet health", () => {
   const box = health(needs({ owed: { state: "absent" } }));
-  expect(box.all("summary")[0].textContent).toBe("Fleet health 1 thing for the chief. You need to do nothing here.");
-  expect(lines(box)).toEqual(["There is no owed ledger on this machine.Chief acts"]);
+  expect(box.all("summary")[0].textContent).toBe("Fleet health nothing to look at.");
+  expect(lines(box)).toEqual([]);
 });
 
 const KINDS = ["failing-checks", "sources", "unowned-prs", "expired-holds", "chief-decision", "owed-proofs", "malformed"];

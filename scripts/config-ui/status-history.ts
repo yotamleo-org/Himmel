@@ -4,7 +4,8 @@ import { readdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import type { MergedPr } from "./status-types";
 
-const MAIN = "refs/remotes/origin/main";
+/** The main branch as it was last fetched; a project that is only on this machine has just its own. */
+const MAINS = ["refs/remotes/origin/main", "refs/remotes/origin/master", "refs/heads/main", "refs/heads/master"];
 type History = { of: Map<string, MergedPr[]>; recent: MergedPr[]; fetchedAt: string | null };
 const RECENT = 600;
 
@@ -22,9 +23,9 @@ const prOf = (line: string): MergedPr | null => {
 
 export const commonDir = async (repo: string) => (await git(repo, ["rev-parse", "--path-format=absolute", "--git-common-dir"]))?.trim() || null;
 
-/** log: one line per commit, `day<TAB>subject`, newest first. */
+/** log: one line per commit, `day<TAB>subject`, newest first. No project = the keys of every project. */
 export function mergedOf(log: string, project: string): Map<string, MergedPr[]> {
-  const of = new Map<string, MergedPr[]>(), KEYS = new RegExp(`\\b${project}-\\d+\\b`, "g");
+  const of = new Map<string, MergedPr[]>(), KEYS = new RegExp(`\\b${project || "[A-Z][A-Z0-9]*"}-\\d+\\b`, "g");
   for (const line of log.split("\n")) {
     const pr = prOf(line);
     if (!pr) continue;
@@ -37,13 +38,15 @@ export function mergedOf(log: string, project: string): Map<string, MergedPr[]> 
   return of;
 }
 
-async function fetchedAt(common: string): Promise<string | null> {
+/** The newest sign of a fetch: a clone that never fetched again has the time of the clone. */
+async function fetchedAt(common: string, main: string): Promise<string | null> {
   const worktrees = await readdir(join(common, "worktrees")).catch(() => [] as string[]);
   const heads = [common, ...worktrees.map((w) => join(common, "worktrees", w))].map((d) => join(d, "FETCH_HEAD"));
   const times = await Promise.all(heads.map(async (f) => {
-    try { return /\bbranch 'main' of /.test(await readFile(f, "utf8")) ? (await stat(f)).mtimeMs : 0; } catch { return 0; }
+    try { return /\bbranch '(?:main|master)' of /.test(await readFile(f, "utf8")) ? (await stat(f)).mtimeMs : 0; } catch { return 0; }
   }));
-  const moved = (await readFile(join(common, "logs", MAIN), "utf8").catch(() => "")).trimEnd().split("\n").pop() ?? "";
+  const last = async (ref: string) => (await readFile(join(common, "logs", ref), "utf8").catch(() => "")).trimEnd().split("\n").pop() ?? "";
+  const moved = (await last(main)) || (await last("refs/remotes/origin/HEAD"));
   const at = Math.max(...times, Number(/> (\d+) [+-]\d{4}(?:\t|$)/.exec(moved)?.[1] ?? 0) * 1000);
   return at > 0 ? new Date(at).toISOString() : null;
 }
@@ -51,7 +54,8 @@ async function fetchedAt(common: string): Promise<string | null> {
 export function createHistory(repo: string, project: string): { read(): Promise<History | null> } {
   let hash = "", of = new Map<string, MergedPr[]>(), recent: MergedPr[] = [], running: Promise<History | null> | null = null;
   async function read(): Promise<History | null> {
-    const now = (await git(repo, ["rev-parse", "--verify", "--quiet", MAIN]))?.trim();
+    let now = "", main = "";
+    for (main of MAINS) if ((now = (await git(repo, ["rev-parse", "--verify", "--quiet", main]))?.trim() ?? "")) break;
     const common = await commonDir(repo);
     if (!now || !common) { if (hash) throw new Error("the merged history cannot be read"); return null; }
     if (now !== hash) {
@@ -61,7 +65,7 @@ export function createHistory(repo: string, project: string): { read(): Promise<
       recent = log.split("\n", RECENT).map(prOf).filter((p) => p !== null);
       hash = now;
     }
-    return { of, recent, fetchedAt: await fetchedAt(common) };
+    return { of, recent, fetchedAt: main.startsWith("refs/heads/") ? new Date().toISOString() : await fetchedAt(common, main) };
   }
   return { read: () => (running ??= read().finally(() => { running = null; })) };
 }

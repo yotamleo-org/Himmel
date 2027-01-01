@@ -100,9 +100,9 @@ test("a pull request seen on GitHub before the next database feed has no recorde
   expect(groups(page(facts([], undefined, { github })))).toEqual([["No step recorded yet: 1", "o/n#99"]]);
 });
 
-test("a database that is missing, switched off or unreadable is named, and the rest of the page stays", () => {
+test("a database that is switched off or unreadable is named, one that was never there is not, and the rest of the page stays", () => {
   const none = page(facts([], undefined, { db: null }, { state: "absent", reason: "there is no state database on this machine yet" }));
-  expect(first(none).textContent).toBe("This page cannot say which pull requests hang. The state database is not there: there is no state database on this machine yet.");
+  expect(none.textContent).not.toContain("which pull requests hang");
   expect(none.cls("w21-fbox")).toHaveLength(1);
   const off = page(facts([], undefined, {}, { state: "disabled", reason: "the state database is switched off, so this is the last recorded data" }));
   expect(first(off).textContent).toContain("The state database is switched off");

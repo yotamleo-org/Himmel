@@ -6,7 +6,6 @@ export const VIEW_EVENT = "himmel-status-view";
 const DAY = 86_400_000;
 const UNREAD = "This list could not be read.";
 const INCOMPLETE = "Some places could not be read, so this list may be incomplete.";
-const NO_LEDGER = "There is no owed ledger on this machine.";
 const UNSAVED = "This browser could not save that, so the item stays here.";
 const PART = { github: "GitHub is still being read.", questions: "The open questions are still being read." };
 const asking = (needs) => !!needs?.owed.reading?.includes("questions");
@@ -322,7 +321,6 @@ export function fleetHealth(needs) {
   }
   const why = owed.state === "failed" && owed.reason ? `${UNREAD.slice(0, -1)}: ${owed.reason.replace(/[.\s]+$/, "")}.` : unreadWords(owed);
   if (why) line("unread", "warn", why, []);
-  if (owed.state === "absent") line("no-ledger", "info", NO_LEDGER, []);
   const n = rows.children.length;
   const reading = owed.reading ?? [];
   summary.append(make("b", "", "Fleet health"), " ", make("span", "", reading.length ? reading.map((p) => PART[p]).join(" ") : n ? `${counted(n, "thing", "things")} for the chief. You need to do nothing here.` : "nothing to look at."));

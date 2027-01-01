@@ -289,8 +289,7 @@ test("Live, Waves and Workflow switch cleanly and show the database's items", as
 test("the bell and the rail badge count the unowned pull request, the overdue hold and the chief's decision", async ({ page }) => {
   await open(page, "populated");
   await openHealth(page);
-  await expect(chiefLines(page)).toHaveCount(4);
-  await expect(page.locator('[data-note="no-ledger"]')).toContainText("There is no owed ledger on this machine.");
+  await expect(chiefLines(page)).toHaveCount(3);
   await expect(bell(page).locator("b")).toHaveCount(0);
   await expect(page.locator(".sh-badge")).toHaveCount(0);
   await expect(page.locator('[data-note="unowned-prs"]')).toContainText("o/n#14");
@@ -431,14 +430,17 @@ if (!OWN) test("14259: a view picked while a read is landing is not written over
   expect(problems).toEqual([]);
 });
 
-test("with no state database the page says so, shows no ticket and raises no error", async ({ page }) => {
+test("with no state database and no ticket the page opens on the start view, calls nothing missing and raises no error", async ({ page }) => {
   await open(page, "absent");
-  await expect(page.locator('[data-source="db"]')).toHaveAttribute("data-state", "absent");
-  await expect(page.locator('[data-source="db"]')).toContainText("no state database");
+  await expect(page.locator('[data-block="projects"]')).toBeVisible();
+  await expect(page.locator('[data-block="next"] [data-setup="tickets"]')).toBeVisible();
+  await expect(page.locator(".w21-status .w21-warn")).toHaveCount(0);
+  await expect(page.locator('[data-source="db"]')).toHaveCount(0);
+  await view(page, "breakdown");
   await expect(page.locator("[data-ticket]")).toHaveCount(0);
   await expect(page.locator(".w21-sub")).toContainText("0 of 0 tickets");
   await expect(page.locator(".w21-none")).toContainText("No tickets here.");
-  if (!OWN) await expect(way(page)).toHaveText("This page cannot say which pull requests hang. The state database is not there: there is no state database on this machine yet.");
+  await expect(way(page)).toHaveCount(0);
   await view(page, "workflow");
   await expect(status(page)).toHaveAttribute("data-view", "workflow");
   expect(problems).toEqual([]);
