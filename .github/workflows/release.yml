@@ -1,10 +1,5 @@
 name: Release
 
-# On a version tag, build the pre-built himmel tarball and
-# publish it with its SHA256 as release assets. Tag-only -- never runs on a PR,
-# so it adds nothing to PR CI time. The build + hash live in
-# scripts/release/build-tarball.sh (tested by scripts/release/test-build-tarball.sh,
-# which also asserts THIS file uploads both assets).
 on:
   push:
     tags: ['v*']
@@ -16,9 +11,9 @@ jobs:
   tarball:
     runs-on: ubuntu-latest
     permissions:
-      contents: write   # create the release if absent + upload assets
-      id-token: write      # attest-build-provenance: mint the OIDC token
-      attestations: write  # attest-build-provenance: publish the attestation
+      contents: write
+      id-token: write
+      attestations: write
     env:
       TAG: ${{ github.ref_name }}
       GH_TOKEN: ${{ github.token }}
@@ -79,8 +74,6 @@ jobs:
             "dist-release/himmel-${ver}-linux.tar.gz" \
             "dist-release/himmel-${ver}-linux.tar.gz.sha256"
 
-      # What an adopter does: download the PUBLISHED assets and verify with the
-      # published hash. Fails the job if the uploaded pair does not verify.
       - name: Verify the published pair
         run: |
           ver="${TAG#v}"

@@ -1,17 +1,19 @@
 #!/usr/bin/env bash
 # recover.sh - the user-side half of the reboot-recover station op.
-# Run by the user unit himmel-recover.service (installed by reboot-recover.sh) at the operator's login. Acts only
-# when root armed a marker (/var/lib/himmel/reboot-recover.json) for THIS user, and only once per arming:
-#   1. checks the services (default telegram-bridge.service; HIMMEL_RECOVER_SERVICES overrides), starting one that is down
-#   2. verifies the Telegram bridge (<repo>/scripts/telegram/restart-bridge.sh status)
-#   3. records the arming as used, then sends the one T3 chief registered with the marker's doc a message (<repo>/scripts/t3/t3-send.sh)
-#   4. sends a one-message status: through chief-route.ts reply --kind (recover-failed when the exit code will be
-#      non-zero, else recover-ok) when the bridge is up; else straight to the bot API (token and operator id as afk-run reads them)
-# With no marker, a marker for another user, or an arming already recovered: prints why and does nothing (exit 0).
-# Exit 0 normally; 1 when the marker is unreadable or a step the marker asked for failed (the status still goes out).
-# Env (test seams, all optional): HIMMEL_RECOVER_ROOT (path prefix for /var/lib/himmel and /etc/himmel),
-# HIMMEL_RECOVER_STATE (state dir), HIMMEL_RECOVER_BRIDGE_TIMEOUT, HIMMEL_RECOVER_T3_WAIT (probe seconds, at most 120), HIMMEL_RECOVER_T3_PROBE, T3_SEND_BIN, TELEGRAM_ENV, AFK_TELEGRAM_API.
 set -u
+case "${1:-}" in
+-h|--help)
+  cat <<'EOF'
+recover.sh: the user-side half of reboot-recover, run at login by himmel-recover.service.
+Usage: recover.sh    (no arguments)
+It acts only when root armed a marker for this user, once per arming: check and start the services,
+check the Telegram bridge, message the T3 chief registered with the marker's doc, send one status.
+Variables: HIMMEL_RECOVER_SERVICES (default telegram-bridge.service).
+Exit: 0 done or nothing to do; 1 the marker, the state folder or the lock cannot be used (no status goes
+out), or a step failed (the status is still tried). A status that cannot be sent is only said on stderr.
+EOF
+  exit 0 ;;
+esac
 RR=${HIMMEL_RECOVER_ROOT:-}
 marker="$RR/var/lib/himmel/reboot-recover.json"
 state_dir=${HIMMEL_RECOVER_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/himmel}

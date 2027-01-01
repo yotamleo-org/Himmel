@@ -27,9 +27,8 @@ now_ms() { awk -v s="$(date +%s)" 'BEGIN{printf "%.0f", s*1000}'; }
 
 backdate() {
   local file="$1" epoch="$2" ts
-  touch -d "@$epoch" "$file" 2>/dev/null && return 0
-  ts="$(date -r "$epoch" +%Y%m%d%H%M.%S 2>/dev/null)" && touch -t "$ts" "$file" 2>/dev/null && return 0
-  echo "backdate: cannot set mtime on this platform (neither GNU 'touch -d @' nor BSD 'date -r' + 'touch -t' worked)" >&2
+  ts="$(date -u -d "@$epoch" +%Y%m%d%H%M.%S 2>/dev/null || date -u -r "$epoch" +%Y%m%d%H%M.%S 2>/dev/null)" && TZ=UTC0 touch -t "$ts" "$file" 2>/dev/null && return 0
+  echo "backdate: cannot set mtime on this platform" >&2
   exit 1
 }
 

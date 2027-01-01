@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: the drift registry lists no retired Obsidian desktop plugin and describes only the fork it covers, the fork scan builds its table from this checkout without one, the Codex installer leaves a user's claude-obsidian marketplace alone and says nothing about it, and the tree leak scan exempts no gone path while the history scan keeps the exemption its old commits need.
+# evidence: the drift registry lists no retired Obsidian desktop plugin and describes only the fork it covers, the fork scan builds its table from this checkout without one, the Codex installer leaves a user's claude-obsidian marketplace alone and says nothing about it, and neither leak scan exempts the gone plugin folder.
 # verify: fix
 # mutate: scripts/upstreams.json::"_comment": "Fleet-wide registry
 set -u
@@ -59,11 +59,11 @@ fi
 [ -r .leak-classes-ignore ] && [ -r .gitleaks.toml ] || fail "cannot read a leak scan config"
 gone="$(printf '%s' "$files" | grep -c .)"
 listed="$(grep -c 'obsidian' .leak-classes-ignore)"
-history="$(grep -cF "'''^templates/luna-second-brain/\.obsidian/plugins/'''" .gitleaks.toml)"
-echo "   files under the plugin folder: $gone (want 0); tree exemption lines naming it: $listed (want 0); history exemption: $history (want 1)"
+secrets="$(grep -ci 'obsidian' .gitleaks.toml)"
+echo "   files under the plugin folder: $gone (want 0); tree exemption lines naming it: $listed (want 0); secret scan lines naming it: $secrets (want 0)"
 [ "$gone" = 0 ] || bad="$bad the exempted folder still has files;"
 [ "$listed" = 0 ] || bad="$bad the tree scan still exempts the gone folder;"
-[ "$history" = 1 ] || bad="$bad the history scan lost the exemption for the old commits;"
+[ "$secrets" = 0 ] || bad="$bad the secret scan still exempts the gone folder;"
 
 if [ -z "$bad" ]; then
     echo "EVIDENCE-CLAIM holds"
