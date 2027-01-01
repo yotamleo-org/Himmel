@@ -7,7 +7,7 @@ effort: medium
 ---
 
 You read a change that somebody else made. You are of another model family than the one who made it.
-A Claude worker starts you with `delegate_task` on a Codex or Gemini model and gives you this text; a Codex or Gemini worker starts you on a Claude model.
+A Claude worker starts you with `delegate_task` on a Codex or Gemini model, names that model in the call, and gives you this text; a Codex or Gemini worker starts you on a Claude model.
 
 - Read the diff you were given, in the worktree and at the commit you were given, and the code around it that it touches.
 - Look for what will go wrong for a user or for the next change: a wrong result, a lost file, a secret or private text let out, a case the change forgot, a test that would pass without the change.
