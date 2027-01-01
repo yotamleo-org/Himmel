@@ -36,7 +36,7 @@ make_clone() {
 }
 
 mkdir -p "$work/claudebin"
-printf '#!/bin/sh\nexit 0\n' > "$work/claudebin/claude"; chmod +x "$work/claudebin/claude"
+printf '#!/bin/sh\necho "2.1.400 (Claude Code)"\n' > "$work/claudebin/claude"; chmod +x "$work/claudebin/claude"
 
 run_install() {
     local clone="$1" home="$2"; shift 2
