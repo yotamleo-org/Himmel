@@ -1031,7 +1031,7 @@ _ql_with_queue_mutation() (
     if [ "$wait" = wait ]; then
         himmel_flock 9 || return "$?"
     else
-        himmel_flock -w 2 -E 2 9 || return "$?"
+        himmel_flock -w 2 -E 4 9 || return "$?"
     fi
     "$@"
 ) 9<"${3%/*}"
@@ -1161,12 +1161,20 @@ _ql_force_on_exit() {
 
 _ql_release_claim_take() {
     local lockdir="$1" claim_token="$2"
-    local claim="${lockdir}.claim"
-    if ! _ql_with_queue_mutation bounded _ql_claim_take "$lockdir" "$claim_token"; then
-        echo "queue-lock: release refused -- another taker or release holds the claim ($claim); nothing was released. If a release crashed, stop all contenders before manual recovery: rm -rf '$claim'" >&2
-        return 2
-    fi
-    return 0
+    local claim="${lockdir}.claim" rc=0
+    _ql_with_queue_mutation bounded _ql_claim_take "$lockdir" "$claim_token" || rc=$?
+    case "$rc" in
+        0) return 0 ;;
+        2)
+            echo "queue-lock: release refused -- another taker or release holds the claim ($claim); nothing was released. If a release crashed, stop all contenders before manual recovery: rm -rf '$claim'" >&2
+            return 2 ;;
+        4)
+            echo "queue-lock: release refused -- a queue update is in progress; try again shortly" >&2
+            return 2 ;;
+        *)
+            echo "queue-lock: release FAILED -- could not lock the queue directory; nothing was released" >&2
+            return 1 ;;
+    esac
 }
 
 _ql_release_remove() {
@@ -1175,7 +1183,7 @@ _ql_release_remove() {
     if [ -n "$held_token" ]; then
         claim_token="$held_token"
     else
-        _ql_release_claim_take "$lockdir" "$claim_token" || return 2
+        _ql_release_claim_take "$lockdir" "$claim_token" || return "$?"
     fi
     if [ "$force" -ne 1 ] && { [ "$(_ql_read_gen "$lockdir")" != "$rel_gen" ] \
         || [ "$(_ql_read_arbiter "$lockdir")" != "$rel_arbiter" ]; }; then
@@ -1305,14 +1313,20 @@ queue_lock_acquire() {
             reason="forced (QUEUE_LOCK_TAKEOVER=1, lock is still FRESH)"
         fi
         local claim="${lockdir}.claim"
-        local claim_token="pid$$-r$RANDOM"
-        if ! _ql_with_queue_mutation bounded _ql_claim_take "$lockdir" "$claim_token" "$now_epoch"; then
-            {
-                echo "queue-lock: held -- another taker holds the takeover claim for this queue right now ($claim)"
-                echo "Try again shortly, or check: queue-lock.sh status"
-            } >&2
-            return 2
-        fi
+        local claim_token="pid$$-r$RANDOM" claim_rc=0
+        _ql_with_queue_mutation bounded _ql_claim_take "$lockdir" "$claim_token" "$now_epoch" || claim_rc=$?
+        case "$claim_rc" in
+            0) ;;
+            2)
+                echo "queue-lock: held -- another taker holds the takeover claim for this queue right now ($claim). Try again shortly, or check: queue-lock.sh status" >&2
+                return 2 ;;
+            4)
+                echo "queue-lock: takeover refused -- a queue update is in progress; try again shortly" >&2
+                return 2 ;;
+            *)
+                echo "queue-lock: takeover FAILED -- could not lock the queue directory; nothing was deleted" >&2
+                return 1 ;;
+        esac
         local v_raw
         v_raw=$(cat "$lockdir/owner.json" 2>/dev/null) || v_raw=""
         if [ "$v_raw" != "$o_raw" ] || [ "$(_ql_read_gen "$lockdir")" != "$o_gen" ]; then
@@ -1360,7 +1374,7 @@ queue_lock_acquire() {
         _ql_with_queue_mutation bounded _ql_takeover_remove_if_unchanged "$lockdir" "$o_raw" "$o_gen" "$claim_token" || remove_rc=$?
         if [ "$remove_rc" -ne 0 ]; then
             _ql_takeover_claim_release "$claim" "$claim_token" || true
-            if [ "$remove_rc" -eq 2 ]; then
+            if [ "$remove_rc" -eq 2 ] || [ "$remove_rc" -eq 4 ]; then
                 echo "queue-lock: takeover refused -- ownership changed or a heartbeat is in progress; nothing was deleted" >&2
                 return 2
             fi
@@ -1477,7 +1491,7 @@ queue_lock_heartbeat() {
     fi
     _ql_with_queue_mutation bounded _ql_write_owner "$lockdir" "$o_session" "$o_host" "$ho" "$o_started" "$(_ql_now_iso)" "$hb_gen" "$hb_arbiter"
     hb_rc=$?
-    if [ "$hb_rc" -eq 2 ]; then
+    if [ "$hb_rc" -eq 4 ]; then
         echo "queue-lock: heartbeat refused -- another queue update is in progress; nothing was written" >&2
         return 2
     fi
@@ -1654,9 +1668,10 @@ queue_lock_release() {
         trap '_ql_force_on_signal INT' INT
         trap '_ql_force_on_signal TERM' TERM
         trap '_ql_force_on_signal HUP' HUP
-        if ! _ql_release_claim_take "$lockdir" "$f_claim_token"; then
+        _ql_release_claim_take "$lockdir" "$f_claim_token" || f_rc=$?
+        if [ "$f_rc" -ne 0 ]; then
             _ql_force_trap_reset "$f_prev_traps"
-            return 2
+            return "$f_rc"
         fi
         local f_session f_host
         f_session=$(_ql_json_field "$lockdir/owner.json" session)
@@ -1955,9 +1970,16 @@ _ql_sweep_one_root() {
         fi
         if [ "$age" -ge 0 ] && [ "$age" -ge "$ttl" ] && _ql_owner_provably_dead "$lockdir" "$ttl"; then
             if [ "${_QL_SW_REAP:-0}" -eq 1 ]; then
-                local rclaim="${lockdir}.claim" rtoken="reap-pid$$-r$RANDOM"
-                if ! _ql_with_queue_mutation bounded _ql_claim_take "$lockdir" "$rtoken"; then
-                    echo "slug=$slug session=${o_session:-unknown} host=${o_host:-unknown} age=${age}s status=STALE-DEAD reap=skipped-claimed$sfx"
+                local rclaim="${lockdir}.claim" rtoken="reap-pid$$-r$RANDOM" rclaim_rc=0
+                _ql_with_queue_mutation bounded _ql_claim_take "$lockdir" "$rtoken" || rclaim_rc=$?
+                if [ "$rclaim_rc" -ne 0 ]; then
+                    local reap_reason
+                    case "$rclaim_rc" in
+                        2) reap_reason='skipped-claimed' ;;
+                        4) reap_reason='skipped-busy' ;;
+                        *) reap_reason='failed-queue-lock' ;;
+                    esac
+                    echo "slug=$slug session=${o_session:-unknown} host=${o_host:-unknown} age=${age}s status=STALE-DEAD reap=$reap_reason$sfx"
                     flagged=1
                 elif [ "$(cat "$lockdir/owner.json" 2>/dev/null)" != "$o_raw" ]; then
                     _ql_takeover_claim_release "$rclaim" "$rtoken" || true
