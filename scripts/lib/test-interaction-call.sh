@@ -209,7 +209,7 @@ for p in handover/merge-on-green.sh hooks/block-unresolved-cr-merge.sh; do
   read -r -a signs < <(sed -n '/^holds_chief_kit() {$/,/^}$/s/^ *for f in \(.*\); do$/\1/p' "$SRC/scripts/$p")
   here=0
   for f in "${signs[@]}"; do [ ! -f "$SRC/scripts/handover/chief-kit/$f" ] || here=$((here + 1)); done
-  check "IC5 $p knows the harness by any of three programs this checkout has" "${#signs[@]} $here" "3 3"
+  check "IC5 $p knows the harness by any of four programs this checkout has" "${#signs[@]} $here" "4 4"
 done
 
 echo "== IC6 gate library unavailable =="

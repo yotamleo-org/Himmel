@@ -856,7 +856,7 @@ for url in git@github.com:O/R.git ssh://git@github.com/o/r https://github.com/o/
     err_has "himmel-origin-form-$n-no-go-refuses" "no chief GO"
 done
 
-for url in ready-check.sh worker-token.sh; do
+for url in go.sh ready-check.sh worker-token.sh; do
     harness_checkout "$TMP/harness-only-$url" https://github.com/o/r.git "$url"
     HIMMEL_REPO="$TMP/harness-only-$url" t "himmel-known-by-$url-alone-no-go-refuses" 2 Bash "$PINNED"
     err_has "himmel-known-by-$url-alone-no-go-refuses" "no chief GO"
