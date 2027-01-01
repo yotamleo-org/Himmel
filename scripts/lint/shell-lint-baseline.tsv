@@ -855,7 +855,7 @@ scripts/lib/interaction-call.sh	mkdir-claim	2	pre-existing directory creation fl
 scripts/lib/observability-registry.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/lib/subagent-caps.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/lib/suite-semaphore.sh	mkdir-claim	2	the claim helper decides by a file created with noclobber; two callers with one queue number only tie, their ticket names differ
-scripts/lib/usage-preflight.sh	mkdir-claim	8	pre-existing directory creation flagged when adding the lock-claim check
+scripts/lib/usage-preflight.sh	mkdir-claim	5	pre-existing directory creation flagged when adding the lock-claim check
 scripts/luna/post-merge-refresh.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/luna/qmd-embed-model.sh	mkdir-claim	3	existing shell command lists and continuations counted by the expanded lock-claim check
 scripts/roadmap/plan-index.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check

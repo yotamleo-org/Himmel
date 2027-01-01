@@ -93,7 +93,8 @@ build_repo_template() {
         || { echo "FAIL: cp timeout-bin.sh into template failed" >&2; rm -rf "$REPO_TEMPLATE"; return 1; }
     cp "$(dirname "$CLEAR")/../lib/merge-block-alert.sh" "$REPO_TEMPLATE/scripts/lib/merge-block-alert.sh" \
         || { echo "FAIL: cp merge-block-alert.sh into template failed" >&2; rm -rf "$REPO_TEMPLATE"; return 1; }
-    cp "$(dirname "$CLEAR")/single-family.sh" "$REPO_TEMPLATE/scripts/cr/single-family.sh" \
+    mkdir -p "$REPO_TEMPLATE/scripts/handover"
+    cp "$(dirname "$CLEAR")/../handover/single-family.sh" "$REPO_TEMPLATE/scripts/handover/single-family.sh" \
         || { echo "FAIL: cp single-family.sh into template failed" >&2; rm -rf "$REPO_TEMPLATE"; return 1; }
     cp "$(dirname "$CLEAR")/../lib/git-clean.sh" "$REPO_TEMPLATE/scripts/lib/git-clean.sh" \
         || { echo "FAIL: cp git-clean.sh into template failed" >&2; rm -rf "$REPO_TEMPLATE"; return 1; }
@@ -4185,9 +4186,10 @@ PAIR_TPL=$(fixture_mktemp_dir) || exit 1
     fixture_enter_git_init_dir "$PAIR_TPL" || exit 1
     git init -q -b main .
     git config user.email t@t.t; git config user.name t
-    mkdir -p scripts/hooks scripts/ci docs
+    mkdir -p scripts/hooks scripts/ci scripts/handover docs
     for d in cr lib guardrails lint; do cp -R "$SCRIPT_DIR/../$d" scripts/ || exit 1; done
     cp "$SCRIPT_DIR/../ci/ci-trust-paths.txt" scripts/ci/ || exit 1
+    find "$SCRIPT_DIR/../handover" -maxdepth 1 -type f ! -name 'test-*' -exec cp {} scripts/handover/ \; || exit 1
     find scripts -name 'test-*' -delete
     awk 'BEGIN { for (i = 1; i <= 100; i++) printf "guard_step_%d() { return 0; }\n", i }' > scripts/hooks/guard.sh
     printf 'doc\n' > docs/a.md

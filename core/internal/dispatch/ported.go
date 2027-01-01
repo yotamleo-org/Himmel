@@ -14,6 +14,7 @@ import (
 	"himmel/core/internal/chain"
 	"himmel/core/internal/guards"
 	threadresolve "himmel/core/internal/guards/allow-thread-resolve"
+	approvalgrant "himmel/core/internal/guards/approval-grant-check"
 	autoapprove "himmel/core/internal/guards/auto-approve-safe-bash"
 	banklift "himmel/core/internal/guards/block-bank-lift-writes"
 	barequery "himmel/core/internal/guards/block-bare-qmd-query"
@@ -29,6 +30,7 @@ import (
 	maincheckout "himmel/core/internal/guards/block-write-into-main-checkout"
 	livesettings "himmel/core/internal/guards/blockeditlivesettings"
 	identicalretry "himmel/core/internal/guards/guard-identical-denied-retry"
+	mergecompound "himmel/core/internal/guards/guard-merge-compound"
 	prliteral "himmel/core/internal/guards/guard-pr-check-literal"
 	phimark "himmel/core/internal/guards/phi-read-mark"
 	quietrun "himmel/core/internal/guards/require-quiet-run"
@@ -54,6 +56,7 @@ type port struct {
 // ports is the one table; its files come from the list that guards.Ported reads.
 var ports = portsOf(map[string]func(guards.Input, string) (guards.Decision, error){
 	"allow-thread-resolve.sh": plain(threadresolve.Check),
+	"approval-grant-check.sh": plain(approvalgrant.Check),
 	"auto-approve-safe-bash.sh": func(in guards.Input, _ string) (guards.Decision, error) {
 		a, err := autoapprove.Check(in)
 		return guards.Decision{Stdout: a.Stdout}, err
@@ -70,6 +73,7 @@ var ports = portsOf(map[string]func(guards.Input, string) (guards.Decision, erro
 	"block-rogue-claude-schedule.sh": plain(rogueschedule.Check),
 	"block-whole-disk-search.sh":     plain(wholedisk.Check),
 	"block-tail-pipe-on-gates.sh":    plain(tailpipe.Check),
+	"guard-merge-compound.sh":        plain(mergecompound.Check),
 	"guard-pr-check-literal.sh":      plain(prliteral.Check),
 	"require-quiet-run.sh":           plain(quietrun.Check),
 
