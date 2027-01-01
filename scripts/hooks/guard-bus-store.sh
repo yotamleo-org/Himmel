@@ -380,9 +380,10 @@ env_assign_word() {
 }
 
 if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "guard-bus-store.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
+SHFMT_NOTE=""
 deny() {
     local msg reason
-    msg="bus store-deny: $1. himmel-bus keeps its store off-limits to a session's own tool calls (a soft block). Allowed: bus status|peers|wait|send|adopt. Registration is the launcher's. Bypass: BUS_STORE_GUARD_OK=1 in the launching shell."
+    msg="bus store-deny: $1. himmel-bus keeps its store off-limits to a session's own tool calls (a soft block). Allowed: bus status|peers|wait|send|adopt. Registration is the launcher's. Bypass: BUS_STORE_GUARD_OK=1 in the launching shell.$SHFMT_NOTE"
     reason=$(printf '%s' "$msg" | jq -Rs . 2>/dev/null) || reason='"bus store-deny: denied"'
     printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":%s}}\n' "$reason"
     printf '%s\n' "$msg" >&2
@@ -442,6 +443,7 @@ model_verdict() {
     if ! { [ -r "$lib" ] && . "$lib"; } 2>/dev/null; then
         echo legacy; return
     fi
+    command -v shfmt >/dev/null 2>&1 || { echo "noshfmt $BASH_AST_SHFMT_INSTALL"; return; }
     pos=$(bash_ast_positions "$1" 2>/dev/null) || rc=$? # swallow-ok: the rc is read next
     [ "$rc" = 5 ] && { echo timeout; return; }
     [ "$rc" = 0 ] || { echo legacy; return; }
@@ -502,6 +504,7 @@ case "$tool" in
         case "$cmd_q" in
             *bus*) case "$cmd_q" in *register* | *bind*) verdict=$(model_verdict "$cmd") ;; esac ;;
         esac
+        case "$verdict" in "noshfmt "*) SHFMT_NOTE=" shfmt not on PATH, so this command is judged by its words alone. ${verdict#noshfmt }" ;; esac
         [ "$verdict" = deny ] && deny "bus register|bind|rebind is the launcher's, not a session's"
         [ "$verdict" = timeout ] && deny "the command model timed out, so this command that names bus and an identity verb cannot be read"
         if [ "$verdict" != allow ]; then

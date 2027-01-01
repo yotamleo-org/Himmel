@@ -253,9 +253,6 @@ import { readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
 import { resolve, join } from "node:path";
 import os from "node:os";
 
-// Use os.tmpdir() so Node resolves paths consistently on all platforms
-// (bash mktemp produces POSIX /c/... paths on Windows that Node.js cannot
-// resolve without normalizeVaultPath — os.tmpdir() returns the native path).
 const vault4b = join(os.tmpdir(), "cvault4b-" + process.pid);
 mkdirSync(vault4b, { recursive: true });
 const opts = { vault: vault4b, componentsDir: "30-Resources/Components", dryRun: false };
@@ -401,9 +398,9 @@ const vault = join(os.tmpdir(), "cvault5c-" + process.pid);
 mkdirSync(vault, { recursive: true });
 const opts = { vault, componentsDir: "30-Resources/Components", dryRun: false };
 // Build the backslash via char-code to keep literal backslashes out of the
-// heredoc (bash + JS double-escaping is a footgun). desc = regex \d+ path C:\x
+// heredoc (bash + JS double-escaping is a footgun). desc = regex \d+ path a\x
 const BS = String.fromCharCode(92);
-const desc = "regex " + BS + "d+ path C:" + BS + "x";
+const desc = "regex " + BS + "d+ path a" + BS + "x";
 const rec = { name: "Back Slash", type: "tool", description: desc, path: "tools/bs.mjs",
   repo: "alice/repo", key: "tool:back-slash", trust_tier: "known-author", safety_flag: "" };
 const r = await upsertComponentNote(rec, opts);

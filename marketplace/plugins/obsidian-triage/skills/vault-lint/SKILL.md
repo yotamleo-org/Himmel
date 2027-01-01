@@ -24,7 +24,7 @@ Run the vault-lint engine against a vault root. Deterministic, report-only, file
    ```bash
    python "<himmel-repo-root>/marketplace/plugins/obsidian-triage/skills/vault-lint/vault_lint.py" "<vault>"
    ```
-   e.g. `python "C:/Users/op/himmel/marketplace/plugins/obsidian-triage/skills/vault-lint/vault_lint.py" "<vault>"`.
+   e.g. `python "/srv/himmel/marketplace/plugins/obsidian-triage/skills/vault-lint/vault_lint.py" "<vault>"`.
    The engine loads `<vault>/.vault-lint.json` if present, otherwise uses its shipped defaults.
    It writes the report to the configured `report_path` (default `<vault>/_lint-report-{date}.md`,
    date-substituted) and prints a JSON summary to stdout.
