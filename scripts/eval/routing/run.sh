@@ -100,8 +100,16 @@ fi
 mkdir -p "$out" || exit 2
 out="$(cd "$out" && pwd)"
 # prim-ok: a try-lock held for the whole run that refuses a second one; with_lock waits and wraps one command
-mkdir "$out/.lock" 2>/dev/null || { echo "run.sh: another run holds $out (remove $out/.lock if none does)" >&2; exit 3; }
-trap 'rm -rf "$scratch" "$out/.lock"' EXIT
+if mkdir "$out/.lock" 2>/dev/null && claim_file "$out/.lock/owner"; then
+    trap 'rm -rf "$scratch" "$out/.lock"' EXIT
+else
+    if [ "$?" -eq 2 ]; then
+        rmdir "$out/.lock" 2>/dev/null || true
+        die "cannot claim run lock $out/.lock"
+    fi
+    echo "run.sh: another run holds $out (remove $out/.lock if none does)" >&2
+    exit 3
+fi
 cset="$(cat "$CASES/open.jsonl" "$CASES/sealed.jsonl" | sha16)" || die "cannot hash the case set"
 python3 -c 'import json,os,sys
 path = sys.argv[1]
