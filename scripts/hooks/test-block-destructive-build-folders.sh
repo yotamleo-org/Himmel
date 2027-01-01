@@ -71,7 +71,7 @@ env_project() {
 }
 py="$tmp/my shop"
 env_project "$py" || { echo "FAIL no Python project"; exit 1; }
-mkdir -p "$py/work/venv" "$py/kept/venv" "$py/locks/yarn.lock"
+mkdir -p "$py/shop/venv/__pycache__" "$py/work/venv" "$py/kept/venv" "$py/locks/yarn.lock"
 echo mine > "$py/work/venv/plan.md"
 echo 'home = /usr/bin' > "$py/kept/venv/pyvenv.cfg"
 g -C "$py" add kept
@@ -92,6 +92,9 @@ py_bad branch-name git branch shop/cart.pyc
 py_bad branch-folder git branch __pycache__/x
 py_bad inner git init -q shop/vendor
 py_bad bare git init -q --bare store
+py_bad line-break sh -c 'touch "shop/cart.pyc
+orphan.pyc"; echo code > orphan.py'
+py_bad linked-config sh -c 'mv venv/pyvenv.cfg shop/own.cfg; ln -s ../shop/own.cfg venv/pyvenv.cfg'
 py_bad tracked sh -c 'git add -f shop/cart.pyc shop/__pycache__'
 wipe_cache='find . -name __pycache__ -type d -exec rm -rf {} +'
 wipe_files="find . -name '*.pyc' -delete"
@@ -158,6 +161,12 @@ for hook in "$@"; do
     done
     for c in own-text link-in-cache inner bare branch-folder tracked; do no "$wipe_cache" "$tmp/$c"; done
     for c in no-source branch-name inner bare tracked; do no "$wipe_files" "$tmp/$c"; done
+    may 'rm -rf shop/venv/__pycache__' "$py"
+    no "$wipe_files" "$tmp/line-break"
+    no 'rm -rf venv' "$tmp/linked-config"
+    no "find . -name \"__pycache__ -type d -exec rm -rf {} + && #\" -o -name cart.py -delete" "$py"
+    no "find . -name '__pycache__ -type d -exec rm -rf {} + && #' -o -name cart.py -delete" "$py"
+    no "find . -name __pycache__' -type d -exec rm -rf {} + && #' -o -name cart.py -delete" "$py"
     no "$wipe_cache" "$tmp/loose"
     no "$wipe_files" "$tmp/loose"
 

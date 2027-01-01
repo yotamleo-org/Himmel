@@ -89,7 +89,7 @@ _rb_target() {
     case "$typed" in /*) typed=$rel ;; esac
     IFS=/ read -ra parts <<<"$typed"
     for part in "${parts[@]}"; do
-        case "$_rb_caches" in *" $part "*) kind=${kind:-cache} ;; esac
+        case "$_rb_caches" in *" $part "*) [ "$kind" = output ] || kind=cache ;; esac
         case "$_rb_outputs" in *" $part "*) kind=output ;; esac
         case "$part" in venv|.venv) kind=${kind:-env} ;; esac
     done
@@ -106,7 +106,7 @@ _rb_target() {
         at=$at/$part
         [ ! -L "$at" ] && ! _rb_mounted "$at " || return 1
         if [ "$kind" = env ] && [ -e "$at" ]; then
-            case "$part" in venv|.venv) [ -f "$at/pyvenv.cfg" ] || return 1 ;; esac
+            case "$part" in venv|.venv) [ -f "$at/pyvenv.cfg" ] && [ ! -L "$at/pyvenv.cfg" ] || return 1 ;; esac
         fi
     done
     [ "$(_rb_git "$up" rev-parse --show-toplevel)" = "$_rb_root" ] || return 1
@@ -157,14 +157,14 @@ _rm_build_only() {
 }
 _find_python_only() {
     local found part name bad
-    local cache="-name [\"']?__pycache__[\"']?" files="-name (\"\\*\\.py(c|o|\\[co\\])\"|'\\*\\.py(c|o|\\[co\\])')" rest=' *(&& *([^&].*))?$'
+    local cache="-name (__pycache__|\"__pycache__\"|'__pycache__')" files="-name (\"\\*\\.py(c|o|\\[co\\])\"|'\\*\\.py(c|o|\\[co\\])')" rest=' *(&& *([^&].*))?$'
     local re_cache="^find \\./? ($cache -type d|-type d $cache)( -prune)? -exec rm (-rf|-fr|-r) (\\{\\}|'\\{\\}') (\\+|\\\\;|';')$rest"
     local re_files="^find \\./? ($files|$files -type f|-type f $files) -delete$rest"
     [ "$tool" = Bash ] || return 1
     if [[ $1 =~ $re_cache ]]; then
         name=__pycache__ bad=(-path '*/__pycache__/*' ! '(' -type f -name '*.py[co]' ')')
     elif [[ $1 =~ $re_files ]]; then
-        name='*.py[co]' bad=(-name '*.py[co]' ! -type f)
+        name='*.py[co]' bad=(-name '*.py[co]' '(' ! -type f -o -path $'*\n*' ')')
     else
         return 1
     fi
