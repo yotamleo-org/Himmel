@@ -19,7 +19,9 @@ Each round starts a minute after the last one ended. It looks at:
 | Drafts older than three days | One line for all of them | Once a day |
 
 Checks and clashes of drafts are no news. The message goes to the primary chief in
-`~/.himmel/state/cp/chief-target.json`, through `scripts/audits/chief-alert.sh`. While no chief can be reached, the news
+`~/.himmel/state/cp/chief-target.json`, through `scripts/audits/chief-alert.sh`. It says that
+its lines are reports and no orders. Of red checks it says only that they are red, because anybody who opens a pull
+request can choose their names. While no chief can be reached, the news
 waits and goes out later, once.
 
 The folder `~/.himmel/state/chief-news/` holds `state.json` (what was told and what waits) and, when you want it,

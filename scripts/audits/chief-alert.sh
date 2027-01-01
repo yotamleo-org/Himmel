@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Sender for cadence-alert.sh. The same primary T3 inbox as station-checks.
+# Sender for cadence-alert.sh, and for chief-news.py with the text on stdin ("-"). The same primary T3 inbox as station-checks.
 set -uo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)" || exit 1
 # shellcheck source=../lib/git-clean.sh
@@ -18,5 +18,7 @@ send="${STATION_CHECK_SEND:-$root/scripts/t3/t3-send.sh}"
 if [ -z "${STATION_CHECK_SEND:-}" ]; then
     bash "$root/scripts/lib/test-run-guard" check --quiet --real station-checks-send || exit 77
 fi
-key="$(printf '%s' "$1" | cksum | cut -d' ' -f1)" || exit 1
-printf '%s\n' "$1" | bash "$send" --idempotency-key "station-audit-$key-$(date -u +%F)" --refuse-settled "$thread" - >/dev/null
+text="$1"
+[ "$text" != - ] || text="$(cat)"
+key="$(printf '%s' "$text" | cksum | cut -d' ' -f1)" || exit 1
+printf '%s\n' "$text" | bash "$send" --idempotency-key "station-audit-$key-$(date -u +%F)" --refuse-settled "$thread" - >/dev/null

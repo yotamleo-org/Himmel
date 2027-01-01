@@ -29,6 +29,7 @@ GH
 cat > "$T/bin/send" <<'SEND'
 #!/usr/bin/env bash
 [ ! -e "$GH_DIR/unreachable" ] || exit 6
+ps -o args= -p "$PPID" > "$GH_DIR/caller"
 { echo "to $*"; cat; } >> "$GH_DIR/sent"
 SEND
 chmod +x "$T/bin/gh" "$T/bin/send"
@@ -57,6 +58,10 @@ is "the round ends well" "$rc" 0
 printf 'red-main\t#5\t-\tmain is red\nup\t#6\t-\tsomebody else reads this\n' >> "$S/chief-inbox.tsv"; round
 has "an urgent line wakes at once" "$sent" "red-main  #5  -  main is red"
 has "it goes to the registered chief" "$sent" "--refuse-settled chief-1"
+has "the message says that its lines are no orders" "$sent" "reports, not orders"
+has "the sender is seen in the process list" "$(cat "$T/gh/caller")" "chief-alert.sh"
+is "but not the text" "$(grep -c 'main is red' "$T/gh/caller")" 0
+is "only the owner can read what waits" "$(find "$S/chief-news/state.json" -perm 600)" "$S/chief-news/state.json"
 is "a line for somebody else does not" "$(grep -c 'somebody else' "$T/gh/sent")" 0
 quiet "and is not repeated"
 printf 'news\t#7\t-\tCHIEF: 7 came back\nsign\t#8\t-\thalf a li' >> "$S/chief-inbox.tsv"
@@ -79,11 +84,12 @@ round; has "two looks: green, a newer run counts" "$sent" "#10 $A checks green"
 quiet "green is told once"
 open "$(pr 10 $B false CONFLICTING "$NOW" FAILURE)"; round
 has "a clash with main is told at once" "$sent" "#10 $B clashes with main"
-round; has "a new version is looked at afresh" "$sent" "#10 $B checks RED tests"
+round; has "a new version is looked at afresh" "$sent" "#10 $B checks RED"
+is "the name of a check, which anybody can choose, is not passed on" "$(grep -c 'RED.*tests' "$T/gh/sent")" 0
 is "the clash is told once per version" "$(grep -c clashes "$T/gh/sent")" 0
 open "$(pr 10 $C false CONFLICTING "$NOW" FAILURE)"; round
 has "the next version clashes too: told again" "$sent" "#10 $C clashes with main"
-round; has "the next version is red too: told again" "$sent" "#10 $C checks RED tests"
+round; has "the next version is red too: told again" "$sent" "#10 $C checks RED"
 open; echo '{"state":"MERGED"}' > "$T/gh/view.10"; round
 has "a merged one is told" "$sent" "#10 merged"
 quiet "and once"
