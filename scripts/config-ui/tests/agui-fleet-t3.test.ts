@@ -292,7 +292,7 @@ test("12527: t3Board with no registered chief treats every chief-role root as ac
 });
 
 const con = (name: string, o: Partial<Row> = {}): Row => ({ name, role: "console", state: "running", live: true, lock: "held", console: name, parent: null, predecessor: null, pid: 1, run: name, model: null, ticket: null, pr: null,
-  activity: null, lastEventAt: null, subagents: { total: 0, running: 0 }, failures: 0, agents: [], usage: null, cloud: null, ...o } as Row);
+  activity: null, lastEventAt: null, subagents: { total: 0, running: 0 }, failures: 0, agents: [], usage: null, ...o } as Row);
 const wk = (name: string, chief: string): Row => ({ ...con(name), role: "worker", console: chief, parent: chief, state: "running" } as Row);
 
 test("12527: a retired console is a Past chief, not a primary one, once the active chief is known; selecting it brings it back", () => {

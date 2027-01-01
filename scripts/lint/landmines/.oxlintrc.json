@@ -10,7 +10,6 @@
           "scripts/api-lane/bulk-call.test.mjs": 7,
           "scripts/api-lane/claude-api.test.mjs": 5,
           "scripts/config-ui/tests/actions.test.ts": 4,
-          "scripts/config-ui/tests/agui-fleet-graph.test.ts": 1,
           "scripts/config-ui/tests/agui-fleet.test.ts": 1,
           "scripts/config-ui/tests/bank-route.test.ts": 1,
           "scripts/config-ui/tests/board.test.ts": 1,

@@ -16,8 +16,8 @@ load_dotenv --root "$anchor" HANDOVER_DIR
 root=$(cd "$anchor" && handover_root 2>/dev/null) || root=""
 
 scan=""
-[ -n "$root" ] && scan=$(find "$root" -maxdepth 4 -type f \( -name '*.md' -o -name cloud-route.jsonl -o -name '*.fleet.json' \) 2>/dev/null) # gnu-ok: BSD find also supports -maxdepth
-pick() { printf '%s\n' "$scan" | awk -v mode="$1" -v want="$2" 'function ends(s, t) { return length(s) >= length(t) && substr(s, length(s) - length(t) + 1) == t } { n = split($0, p, "/"); b = p[n] } mode == "eq" && b == want { print; exit } mode == "all" && b == want { print } mode == "suffix" && ends(b, want) { print } mode == "chief" && (ends(b, "-console.md") || ends(b, "-chief.md")) { print }'; }
+[ -n "$root" ] && scan=$(find "$root" -maxdepth 4 -type f \( -name '*.md' -o -name '*.fleet.json' \) 2>/dev/null) # gnu-ok: BSD find also supports -maxdepth
+pick() { printf '%s\n' "$scan" | awk -v mode="$1" -v want="$2" 'function ends(s, t) { return length(s) >= length(t) && substr(s, length(s) - length(t) + 1) == t } { n = split($0, p, "/"); b = p[n] } mode == "eq" && b == want { print; exit } mode == "suffix" && ends(b, want) { print } mode == "chief" && (ends(b, "-console.md") || ends(b, "-chief.md")) { print }'; }
 
 out=$(claude_sessions)
 rc=$?
@@ -58,10 +58,9 @@ while IFS="$sep" read -r pid name model autocompact _; do
 done <<EOF
 $out
 EOF
-routes="" manifests="" chiefs=""
+manifests="" chiefs=""
 if [ -n "$root" ]; then
-    routes=$(pick all cloud-route.jsonl)
     manifests=$(pick suffix .fleet.json)
     chiefs=$(pick chief x)
 fi
-jq -n --arg census "$census" --rawfile rows <(printf '%s' "$rows") --rawfile routes <(printf '%s' "$routes") --rawfile manifests <(printf '%s' "$manifests") --rawfile chiefs <(printf '%s' "$chiefs") '{census: $census, sessions: [$rows | split("\n")[] | select(length > 0) | split("\t") | {pid: .[0], name: .[1], model: .[2], doc: .[3], status: (.[4] // ""), autocompact: (.[5] // ""), startedAt: (if (.[6] // "") == "" then null else (.[6] | tonumber) * 1000 end)}], cloudRoutes: [$routes | split("\n")[] | select(length > 0)], manifests: [$manifests | split("\n")[] | select(length > 0)], consoleDocs: [$chiefs | split("\n")[] | select(length > 0)]}'
+jq -n --arg census "$census" --rawfile rows <(printf '%s' "$rows") --rawfile manifests <(printf '%s' "$manifests") --rawfile chiefs <(printf '%s' "$chiefs") '{census: $census, sessions: [$rows | split("\n")[] | select(length > 0) | split("\t") | {pid: .[0], name: .[1], model: .[2], doc: .[3], status: (.[4] // ""), autocompact: (.[5] // ""), startedAt: (if (.[6] // "") == "" then null else (.[6] | tonumber) * 1000 end)}], manifests: [$manifests | split("\n")[] | select(length > 0)], consoleDocs: [$chiefs | split("\n")[] | select(length > 0)]}'

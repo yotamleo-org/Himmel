@@ -384,26 +384,13 @@ or worker doc moves, and at least every 30 s. A focused tab polls
 every 5 s, an unfocused or unused one every 30 s, and a hidden one only sends a
 heartbeat.
 
-**Cloud sessions.** A `claude --cloud` session has no local
-process, so its node comes from the chief buckets' `cloud-route.jsonl` (each
-ticket's newest routing across them; a CLOUD-OK from the last 72 hours) plus its
-PR on GitHub: the newest PR whose title cites the ticket, and the `CLOUD-DONE` /
-`CLOUD-BLOCKED` comment carrying the session link. It hangs under the chief
-its brief names, and a local worker on the same ticket (its shepherd) hangs under
-it. Its tokens read "not measured": no source exposes a cloud session's usage.
-GitHub is read in one batched GraphQL query per minute at most
-(`agui/fleet-cloud.ts`, shared and cached); a failed or throttled read, or one
-still running after 2 seconds, shows the nodes as "GitHub status unknown" for
-that poll and never holds up the page longer.
-
 **Sections, orphans and filters.** Empty attention lists are hidden:
 
-- **Needs you** lists operator-owned `CLOUD-BLOCKED` questions on a PR.
+- **Needs you** is for reasons only the operator can settle; no session reason is one yet.
 - **Needs the chief** lists chief actions, by severity:
   - a `BLOCKED` or `FINDING` marker;
   - context at 85 % or more of the session's real window (the launch's declared
-    `CLAUDE_CODE_MAX_CONTEXT_TOKENS`, then `--autocompact`, then the model's);
-  - a `CLOUD-DONE` PR awaiting its shepherd.
+    `CLAUDE_CODE_MAX_CONTEXT_TOKENS`, then `--autocompact`, then the model's).
   The chief board's action cards also appear here. Each session's highest-severity
   attention reason has one owner, defined in `fleet-model.ts`; the attention count
   and state filter cover both lists. Permission prompts and MCP-auth waits need
@@ -419,11 +406,7 @@ that poll and never holds up the page longer.
 - **Running** groups sessions per live chief.
 - **Finished** is closed by default.
 
-Cloud is a lane like native. A cloud session is never an orphan for
-want of a shepherd.
-
-Each card is one line: its name links to the run page (a cloud session's to its
-cloud session) and its chevron expands the status and lineage detail. A worker's
+Each card is one line: its name links to the run page and its chevron expands the status and lineage detail. A worker's
 hops (`N1494`, `N1494b`, `-RESUME`) and a chief's succession chain each fold
 into one entry, with every hop linked.
 
