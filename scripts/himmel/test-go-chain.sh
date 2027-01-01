@@ -32,6 +32,8 @@ if gen "$TMP/chain" --with-chain; then
   if node "$ROOT/scripts/hooks/wire-hook-bash.mjs" --check "$TMP/chain/table.json" 2>&1 | grep -q 'already wired'; then ok "the wirer reads the wrapped chain as today's"; else bad "the wirer does not read the wrapped chain as today's"; fi
   jq '(.. | .command? | strings) |= (sub("127[)] echo \"himmel: this call is refused[.].*?;; "; "") | sub(" \\(this drops your own changes to it\\): git checkout HEAD -- "; ": git checkout -- ") | sub("git checkout HEAD -- "; "git checkout -- "))' "$TMP/chain/table.json" > "$TMP/was.json"
   if ! cmp -s "$TMP/was.json" "$TMP/chain/table.json" && node "$ROOT/scripts/hooks/wire-hook-bash.mjs" --check "$TMP/was.json" 2>&1 | grep 'already wired' > /dev/null && gen "$TMP/upgraded" --with-chain --settings "$TMP/was.json" && cmp -s "$TMP/upgraded/table.json" "$TMP/chain/table.json"; then ok "a table with the ending text of before is read, and brought up to date"; else bad "a table with the ending text of before is not read"; fi
+  jq '(.hooks.PreToolUse[] | select(.matcher | IN("Bash", "Read|Grep")) | .hooks[0].timeout) = 180' "$TMP/was.json" > "$TMP/was180.json"
+  if gen "$TMP/upgraded180" --with-chain --settings "$TMP/was180.json" && cmp -s "$TMP/upgraded180/table.json" "$TMP/chain/table.json"; then ok "a table whose two chains have 180 seconds outside is brought up to date"; else bad "a table whose two chains have 180 seconds outside is not brought up to date"; fi
   if gen "$TMP/again" --with-chain --settings "$TMP/chain/table.json" && cmp -s "$TMP/again/table.json" "$TMP/chain/table.json"; then ok "a table already wrapped gives the same table"; else bad "a table already wrapped gives the same table"; fi
 else
   bad "the generator failed on the project table"
@@ -61,13 +63,17 @@ done
 bare=$(node --input-type=module -e '
 const { unwrap } = await import(process.argv[2]);
 const { readFileSync } = await import("node:fs");
-const entries = JSON.parse(unwrap(readFileSync(process.argv[1], "utf8"))).hooks.PreToolUse;
-console.log(...["Bash", "Read|Grep"].flatMap((matcher) => {
-  const { timeout, command } = entries.find((e) => e.matcher === matcher).hooks[0];
-  return [timeout, command.includes("phase-entry.sh"), command.includes("--entry-timeout-s=180 ")];
-}));
+const stored = readFileSync(process.argv[1], "utf8");
+for (const text of [stored, JSON.stringify(JSON.parse(stored))]) {
+  const entries = JSON.parse(unwrap(text)).hooks.PreToolUse;
+  console.log(...["Bash", "Read|Grep"].flatMap((matcher) => {
+    const { timeout, command } = entries.find((e) => e.matcher === matcher).hooks[0];
+    return [timeout, command.includes("phase-entry.sh"), command.includes("--entry-timeout-s=180 ")];
+  }));
+}
 ' "$STORED" "$HERE/go-phase.mjs")
-if [ "$bare" = '180 false true 180 false true' ]; then ok "without the wrapper both chains have their 180 seconds again"; else bad "without the wrapper: $bare"; fi
+one='180 false true 180 false true'
+if [ "$bare" = "$one"$'\n'"$one" ]; then ok "without the wrapper both chains have their 180 seconds again, also in a table on one line"; else bad "without the wrapper: $bare"; fi
 
 sed 's/; else .*//' "$TMP/new" | grep -o 'scripts/hooks/[A-Za-z0-9._-]*\.sh' | grep -v '/run-hook' > "$TMP/want"
 jq -r '.groups[0].members[].script' "$INDEX" > "$TMP/got"

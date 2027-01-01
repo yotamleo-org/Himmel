@@ -49,7 +49,7 @@ export function declaredSeconds(event, name, limit) {
 }
 
 export function unwrap(text) {
-  return text.replace(/("(?:[^"\\\n]|\\.)*")(?:(,\s*"timeout": )(\d+))?/g, (all, s, key, declared) => {
+  return text.replace(/("(?:[^"\\\n]|\\.)*")(?:(,\s*"timeout":\s*)(\d+))?/g, (all, s, key, declared) => {
     const command = JSON.parse(s);
     const before = [MISSING_WRAPPER, EARLIER_MISSING].find((b) => command.startsWith(b)) ?? '';
     const m = command.slice(before.length).match(wrapped());
