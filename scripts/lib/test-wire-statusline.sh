@@ -530,23 +530,40 @@ wire_case 33c '{"display":null,"mine":1}' -
 wire_case 33d "{\"display\":{$moved33,\"timeFormat\":\"relative\"}}" -
 [ "$(jq -r '.display | .customLineCommand + "|" + .timeFormat' "$c33/claude-hud.json")" = "$ours33|relative" ] \
   || fail "33d: after a moved clone want the new path and the user's value: $(cat "$c33/claude-hud.json")"
-wire_case 33e '{not json' -
-[ "$(cat "$c33/claude-hud.json")" = '{not json' ] || fail "33e: an unreadable config was overwritten"
-case "$err33" in *"$c33/claude-hud.json holds no usable JSON"*) ;; *) fail "33e: no message names the file: $err33" ;; esac
-[ "$(jq -r .statusLine.type "$c33/p/settings.json")" = command ] || fail "33e: the statusLine was not wired"
+big33="{\"display\":{\"timeFormat\":\"relative\"},\"pad\":\"$(printf '%040000d' 0)\"}"
+for bad33 in '{not json' '' "$big33"; do
+  wire_case 33e "$bad33" -
+  [ "$(cat "$c33/claude-hud.json")" = "$bad33" ] || fail "33e: a config that cannot be read as settings was overwritten"
+  case "$err33" in *"$c33/claude-hud.json cannot be read as settings"*) ;; *) fail "33e: no message names the file: $err33" ;; esac
+  [ "$(jq -r .statusLine.type "$c33/p/settings.json")" = command ] || fail "33e: the statusLine was not wired"
+done
+if [ "$(id -u)" != 0 ]; then
+  chmod 000 "$c33/claude-hud.json"; rm "$c33/p/settings.json"
+  CLAUDE_CONFIG_DIR="$c33" bash "$HELPER" "$c33/p/settings.json" "$REPO_ROOT" >/dev/null 2>&1 || fail "33e: a config without read permission stopped the wiring"
+  chmod 600 "$c33/claude-hud.json"
+  [ "$(cat "$c33/claude-hud.json")" = "$bad33" ] || fail "33e: a config without read permission was overwritten"
+fi
 echo "ok 33b-33e own values, a switched-off section and an unreadable file stay; only himmel's own line is renewed"
 
+legacy33="$TMP/33f/plugins/claude-hud/config.json"
 wire_case 33f - '{"display":{"timeFormat":"relative","customLineCommand":"echo mine"}}'
 [ "$(jq -c '.display | [has("timeFormat"), has("customLineCommand"), .contextValue]' "$c33/claude-hud.json")" = '[false,false,"both"]' ] \
   || fail "33f: the new file hides values of the user's config.json: $(cat "$c33/claude-hud.json")"
-[ "$(jq -r .display.timeFormat "$c33/plugins/claude-hud/config.json")" = relative ] || fail "33f: the user's config.json changed"
-wire_case 33g - "{\"display\":{$moved33,\"timeFormat\":\"relative\"}}"
-[ "$(jq -r '.display | .customLineCommand + "|" + .timeFormat' "$c33/claude-hud.json")" = "$ours33|relative" ] \
-  || fail "33g: a value edited in himmel's older file was lost: $(cat "$c33/claude-hud.json")"
-[ ! -e "$c33/plugins/claude-hud/config.json" ] || fail "33g: himmel's older file was not removed"
-[ "$(hud_rows "33g/claude-hud.json" | jq -r '[.op, .pre.state] | join(",")')" = "replace,present" ] \
-  || fail "33g: the uninstall would delete the user's value: $(hud_rows "33g/claude-hud.json")"
-echo "ok 33f-33g values in the older config.json stay in force"
+[ "$(jq -r .display.timeFormat "$legacy33")" = relative ] || fail "33f: the user's config.json changed"
+for upper33 in - '{"display":{"showPromptCache":false}}'; do
+  old33="{\"lineLayout\":\"compact\",\"display\":{$moved33,\"timeFormat\":\"relative\"}}"
+  wire_case 33g "$upper33" "$old33"
+  [ "$(cat "$c33/plugins/claude-hud/config.json")" = "$old33" ] || fail "33g: an older file with a value of the user was removed or changed"
+  [ "$(jq -r '.display | .customLineCommand + "|" + (has("timeFormat") | tostring)' "$c33/claude-hud.json")" = "$ours33|false" ] \
+    || fail "33g: want himmel's new path above it and the user's value not hidden: $(cat "$c33/claude-hud.json")"
+  rm "$c33/claude-hud.json"
+done
+wire_case 33h - "{\"display\":{$moved33,\"timeFormat\":\"absolute\"}}"
+[ ! -e "$c33/plugins/claude-hud/config.json" ] || fail "33h: an older file with only himmel's values was not removed"
+[ "$(jq -r .display.timeFormat "$c33/claude-hud.json")" = absolute ] || fail "33h: a value of the removed file is missing in the new one"
+wire_case 33i - "{\"mine\":1}{\"display\":{$moved33}}"
+[ -e "$c33/plugins/claude-hud/config.json" ] || fail "33i: an older file that is not one JSON object was removed"
+echo "ok 33f-33i the older config.json goes only when nothing of the user is in it"
 
 cfg34="$TMP/cfg34"
 proj34="$TMP/proj34"; mkdir -p "$proj34/.claude"
