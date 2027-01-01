@@ -5,6 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { appendFileSync, chmodSync, chownSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs';
 import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -238,6 +239,26 @@ test('usage store lock and pending commit prevent compaction', t => {
   assert.equal(readFileSync(commit, 'utf8'), 'pending');
   assert.deepEqual(readFileSync(f.path), before);
   assert.deepEqual(archives(f), []);
+});
+
+test('usage archive defers to the shell PID claim after creating the lock directory', t => {
+  const f = domain(t, 'usage-records');
+  const lock = join(f.dir, '.lock');
+  const pid = join(lock, 'pid');
+  const mkdir = fs.mkdirSync;
+  fs.mkdirSync = (path, ...args) => {
+    mkdir(path, ...args);
+    if (path === lock) writeFileSync(pid, 'shell owner\n', { flag: 'wx' });
+  };
+  syncBuiltinESMExports();
+  try {
+    assert.throws(() => compactLedger(f), /ledger lock busy/);
+    assert.equal(readFileSync(pid, 'utf8'), 'shell owner\n');
+    assert.deepEqual(readdirSync(lock), ['pid']);
+  } finally {
+    fs.mkdirSync = mkdir;
+    syncBuiltinESMExports();
+  }
 });
 
 test('status-events symlink alias cannot opt into a custom registry rotation', t => {
