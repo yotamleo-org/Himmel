@@ -3732,8 +3732,8 @@ A security fence: fails CLOSED on a missing `jq`, a payload that does not
 parse, and the unreadable files above. Override: `T3_THREAD_TOOLS_OK=1` (launching shell, session-sticky, tier
 `floor`); the allow is printed to stderr. It lifts every rule, the `t3-pr-route`
 merge refusal included, so wherever it reaches it also lets a T3 merge through
-that the shell route's GO and trust-path gates would refuse. The Antigravity
-adapter scrubs every `*_OK` variable, so there nothing lifts a refusal. Wired in `EXPECTED_SCRIPT_ORDER`
+that the shell route's GO and trust-path gates would refuse. On Antigravity it
+works the same way, set before T3 Code starts. Wired in `EXPECTED_SCRIPT_ORDER`
 (`wire-hook-bash.mjs`) and the `.claude/settings.json` PreToolUse stanza for
 matcher `mcp__t3-code__.*`. On Codex it runs in the `.codex/hooks.json` `mcp__.*`
 chain, which sends `mcp__t3_code__` and `mcp__t3_code_direct__`.
@@ -4959,9 +4959,7 @@ the tool still trims and expands it before it writes or reads.
 
 Every deny names its class, the remedy and the bypass. Bypass (single run, operator
 only, set in the launching shell): `UNEXPANDED_FILE_PATH_OK=1`, tier `floor`. It also
-reopens the raw-path gap of every file guard behind this one. The Antigravity adapter
-strips every `*_OK` switch today, so the switch does not reach the guard in that lane
-until that strip is removed.
+reopens the raw-path gap of every file guard behind this one.
 
 ### `guard-judge-write-scope.sh` — judge-ro write fence
 

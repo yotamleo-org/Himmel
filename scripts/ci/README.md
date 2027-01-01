@@ -47,8 +47,16 @@ and the checks listed in `pick-tests.tsv`. It reads `tree-invariant-suites.txt` 
 marked `added` count for new, deleted, renamed and type-changed files, seen against `PICK_BASE`), without the slow suites that `main-tree-checks.yml` leaves out. It also starts tests that mention a changed or deleted
 file by its path from the repository root. A file name alone counts only in the same folder
 or its `test/` or `tests/` folder. This local rule also applies to files at the root.
-With `PICK_SCANS_UP_TO=<seconds>`, as `pr.yml` calls it, it adds the `long` scans of `final-check-scans.txt`
-that take no longer than that; the `run` rows run in the `lint` job. The check before an upload leaves them out.
+
+`pr.yml` calls it with `PICK_WIDE=<seconds>`. Then it also starts
+
+- the tests that read or copy a changed file without naming its path: by a relative path, through a library or a
+  copied folder, around a program that loads it, or around one that reads a moved file (`linked-tests.py`);
+- the `long` scans of `final-check-scans.txt` that take no longer than those seconds; the `run` rows run in the `lint` job.
+
+A linked test over 5 minutes starts only when it reads, copies or names the changed file itself; otherwise the log of
+the pick says that it runs only in the full run. The check before an
+upload starts neither group.
 
 `ci.yml` is the full run on main. `main-full.yml` starts it after every merge, and once a night
 if main moved, one run at a time; its summary lists the merges it covers.
