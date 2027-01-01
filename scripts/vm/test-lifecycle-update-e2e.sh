@@ -224,7 +224,7 @@ OUT=$(
     . "$GUEST"
     # shellcheck disable=SC2329  # called by lc_uptime_ms in the sourced guest helper
     read() { return 1; }
-    HOME="$U4/home" lc_update 0 "$U4/src" "$U4/wk" 60
+    HOME="$U4/home" lc_update 0 "$U4/src" "$U4/wk" 60 2>&1
 ); RC=$?
 expect "U4: an unreadable guest uptime stops the update" "$RC" 2
 has "U4: an unreadable guest uptime names the missing clock" '^update: Linux guest uptime is unavailable$'
