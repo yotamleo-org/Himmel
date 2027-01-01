@@ -118,7 +118,7 @@ const TILE_IDS = ["secrets", "review", "tracker", "scope", "remote"];
 
 function route() {
   let hash = location.hash;
-  const board = /^#\/(?:board|roadmap|kanban)(?:\/([^/?#]+))?(?:\?([^#]*))?$/.exec(hash);
+  const board = /^#\/(?:board|roadmap|kanban)(?:\/([^/?#]+))?\/?(?:\?([^#]*))?$/.exec(hash);
   if (board) {
     hash = boardAddress(board[2] ?? "", board[1]);
     history.replaceState(null, "", location.pathname + location.search + hash);

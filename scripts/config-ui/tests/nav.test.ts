@@ -94,7 +94,13 @@ test("every old address of the Board leads to the part of Status that answers it
     ["#/board?v=all", "#/status?view=breakdown"],
     ["#/board?v=v1.1.3&at=PROJ-7", "#/status?view=breakdown&v=v1.1.3&t=PROJ-7"],
     ["#/board?tab=nv", "#/status?view=breakdown&v=none"],
+    ["#/board/", "#/status?view=breakdown"],
+    ["#/roadmap/v1.2.3+build.4", "#/status?view=breakdown&v=v1.2.3%2Bbuild.4"],
+    ["#/roadmap/R%26D/", "#/status?view=breakdown&v=R%26D"],
+    ["#/roadmap/50%", "#/status?view=breakdown&v=50%25"],
     ["#/board?tab=chains", "#/status?view=waves"],
+    ["#/board?tab=chains&v=v1.1.3&at=PROJ-7", "#/status?view=waves&v=v1.1.3&t=PROJ-7"],
+    ["#/board?tab=chains&why=PROJ-7.PROJ-8", "#/status?view=waves&t=PROJ-7"],
     ["#/board?v=all&tab=tidy", "#/health"],
   ]) expect([from, (await landedOn(from)).urls]).toEqual([from, ["/" + to]]);
 });
