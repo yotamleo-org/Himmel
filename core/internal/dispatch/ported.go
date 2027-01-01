@@ -28,6 +28,7 @@ import (
 	tailpipe "himmel/core/internal/guards/block-tail-pipe-on-gates"
 	maincheckout "himmel/core/internal/guards/block-write-into-main-checkout"
 	livesettings "himmel/core/internal/guards/blockeditlivesettings"
+	tokenoutput "himmel/core/internal/guards/detect-token-in-output"
 	identicalretry "himmel/core/internal/guards/guard-identical-denied-retry"
 	mergecompound "himmel/core/internal/guards/guard-merge-compound"
 	prliteral "himmel/core/internal/guards/guard-pr-check-literal"
@@ -71,6 +72,7 @@ var ports = portsOf(map[string]func(guards.Input, string) (guards.Decision, erro
 	"block-read-secrets.sh":          plain(readsecrets.Check),
 	"block-rogue-claude-schedule.sh": plain(rogueschedule.Check),
 	"block-tail-pipe-on-gates.sh":    plain(tailpipe.Check),
+	"detect-token-in-output.sh":      plain(tokenoutput.Check),
 	"guard-merge-compound.sh":        plain(mergecompound.Check),
 	"guard-pr-check-literal.sh":      plain(prliteral.Check),
 	"require-quiet-run.sh":           plain(quietrun.Check),
