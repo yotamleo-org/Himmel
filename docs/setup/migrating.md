@@ -265,7 +265,7 @@ A guard hook wired from two settings layers (user settings, project settings, an
 
 A machine with the raw user-level wire, not the wrapped form, still guards every repo, and inside a himmel checkout each trio hook runs twice per call. The doctor reports that as a WARN. Running twice is slower but harmless: leave the raw user entry until the given-scopes migration removes it, because unwiring it by hand first leaves projects without it.
 
-`inject-initiative` (SessionStart) is wired by `scripts/setup.sh`, by `adopt --scope user` and, into the project's `settings.local.json`, by a project install. It is not skipped for you: on a machine that also wired it at the user layer, remove that entry with `bash ~/himmel/scripts/lib/unwire-pretooluse-hooks.sh --sessionstart ~/.claude/settings.json`. Keep `--sessionstart`: without it the command removes the guards for tool calls from your user settings too.
+`inject-initiative` (SessionStart) is wired by `scripts/setup.sh`, by `adopt --scope user` and, into the project's `settings.local.json`, by a project install. It is not skipped for you: on a machine that also wired it at the user layer, remove that entry with `bash ~/himmel/scripts/lib/unwire-pretooluse-hooks.sh --sessionstart ~/.claude/settings.json`. Keep `--sessionstart`: without it the command also removes the guards for tool calls from your user settings, the wrapped ones included.
 
 `bash ~/himmel/scripts/himmel-doctor.sh --only C81` WARNs and names any script wired from more than one layer. A user entry run through `guardrail-skip-in-himmel.js` and a plugin entry that reads the project settings do not count.
 

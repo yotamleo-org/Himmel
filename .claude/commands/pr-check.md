@@ -16,4 +16,10 @@ Run `/pr-check` with no arguments in the repository under review. Follow steps 4
 
 4. **Judge.** Only after the reader answers `none`, start one read-only judge from another model family with the judge brief, ticket, worktree, full HEAD SHA and proof. Repair findings and rerun affected checks. After any edit, commit and return to the reader before asking the judge again with updated proof. Continue until both answer `none` on the same HEAD.
 
-5. **Report.** Give the repository, branch, reviewed SHA, both models and their answers. A missing answer leaves the review incomplete.
+5. **Record.** When both answered `none` on the same HEAD, run both lines in the reviewed worktree, with the full SHA and the exact model id that answered. The merge check of a project that installed Himmel reads them. Never record an answer nobody gave.
+
+   `bash "$HIMMEL_REPO/scripts/handover/record-review.sh" reader <branch> <sha> <reader model>`
+
+   `bash "$HIMMEL_REPO/scripts/handover/record-review.sh" judge <branch> <sha> <judge model>`
+
+6. **Report.** Give the repository, branch, reviewed SHA, both models and their answers. A missing answer leaves the review incomplete.
