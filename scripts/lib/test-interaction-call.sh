@@ -542,6 +542,86 @@ echo "== IC8 one deadline, nesting and containment =="
 PGF="$TOP/pg"; export INTERACTION_TEST_PGID_FILE="$PGF"
 cl8() { : > "$PGF"; cl call "${1:-2}"; }
 mk_anchor enforce
+probe() { echo "PROBE $1: call took $EL s, $((fails - F0)) checks failed"; F0=$fails; }
+mutate() {
+  python3 - "$A/scripts/lib/interaction-call.sh" "$1" <<'PY'
+import sys
+p, to = sys.argv[1:]
+t = open(p).read()
+old = """if [ "$n" -ge "$kill_at" ]; then rc=137; break; fi"""
+assert t.count(old) == 1
+open(p, "w").write(t.replace(old, to))
+PY
+  . "$A/scripts/lib/interaction-call.sh"
+}
+F0=$fails
+set_gate enforce '( trap "" TERM; sleep 30 ) & wait'
+cl8 5
+check "IC8b2 reason" "$IC_REASON" blocked-retry:gate-timeout
+# TERM comes after 5 s, KILL 5 s later, and the call returns only when the group is gone: load makes it longer, never shorter.
+le "IC8b2 group lives 4 s after TERM" 9 "$EL"
+le "IC8b2 within 5 + 15" "$EL" 20
+check "IC8b2 groups gone" "$(pgone "$PGF" && echo yes)" yes
+probe "new case, quiet machine"
+set_gate enforce '( trap "" TERM; sleep 30 ) & wait'
+: > "$TOP/probe"
+( sleep 6; while [ "$(grep -c '^group' "$PGF")" -lt 3 ]; do sleep 0.1; done
+  pg=$(awk '$1 == "group" { n++; if (n == 3) print $3 }' "$PGF")
+  sleep 3; kill -0 -- "-$pg" 2> /dev/null && echo alive1 >> "$TOP/probe"
+  sleep 3; kill -0 -- "-$pg" 2> /dev/null && echo alive4 >> "$TOP/probe" ) &
+MON=$!
+cl8 2
+wait "$MON"
+check "IC8b2 reason" "$IC_REASON" blocked-retry:gate-timeout
+contains "IC8b2 group alive 1 s after TERM" "$(cat "$TOP/probe")" alive1
+contains "IC8b2 group alive 4 s after TERM" "$(cat "$TOP/probe")" alive4
+le "IC8b2 within 2 + 15" "$EL" 17
+check "IC8b2 groups gone" "$(pgone "$PGF" && echo yes)" yes
+probe "case of main, its watcher 6 s late"
+for _ in $(seq 1 $(($(nproc) * 8))); do ( while [ ! -e "$TOP/load.stop" ]; do :; done ) & done
+set_gate enforce '( trap "" TERM; sleep 30 ) & wait'
+cl8 5
+check "IC8b2 reason" "$IC_REASON" blocked-retry:gate-timeout
+# TERM comes after 5 s, KILL 5 s later, and the call returns only when the group is gone: load makes it longer, never shorter.
+le "IC8b2 group lives 4 s after TERM" 9 "$EL"
+le "IC8b2 within 5 + 15" "$EL" 20
+check "IC8b2 groups gone" "$(pgone "$PGF" && echo yes)" yes
+probe "new case, 8 busy processes per core"
+set_gate enforce '( trap "" TERM; sleep 30 ) & wait'
+: > "$TOP/probe"
+( while [ "$(grep -c '^group' "$PGF")" -lt 3 ]; do sleep 0.1; done
+  pg=$(awk '$1 == "group" { n++; if (n == 3) print $3 }' "$PGF")
+  sleep 3; kill -0 -- "-$pg" 2> /dev/null && echo alive1 >> "$TOP/probe"
+  sleep 3; kill -0 -- "-$pg" 2> /dev/null && echo alive4 >> "$TOP/probe" ) &
+MON=$!
+cl8 2
+wait "$MON"
+check "IC8b2 reason" "$IC_REASON" blocked-retry:gate-timeout
+contains "IC8b2 group alive 1 s after TERM" "$(cat "$TOP/probe")" alive1
+contains "IC8b2 group alive 4 s after TERM" "$(cat "$TOP/probe")" alive4
+le "IC8b2 within 2 + 15" "$EL" 17
+check "IC8b2 groups gone" "$(pgone "$PGF" && echo yes)" yes
+probe "case of main, 8 busy processes per core"
+: > "$TOP/load.stop"
+mutate 'rc=137; break'
+set_gate enforce '( trap "" TERM; sleep 30 ) & wait'
+cl8 5
+check "IC8b2 reason" "$IC_REASON" blocked-retry:gate-timeout
+# TERM comes after 5 s, KILL 5 s later, and the call returns only when the group is gone: load makes it longer, never shorter.
+le "IC8b2 group lives 4 s after TERM" 9 "$EL"
+le "IC8b2 within 5 + 15" "$EL" 20
+check "IC8b2 groups gone" "$(pgone "$PGF" && echo yes)" yes
+probe "new case, program stops hard at once"
+mk_anchor enforce; mutate ':'
+set_gate enforce '( trap "" TERM; sleep 30 ) & wait'
+cl8 5
+check "IC8b2 reason" "$IC_REASON" blocked-retry:gate-timeout
+# TERM comes after 5 s, KILL 5 s later, and the call returns only when the group is gone: load makes it longer, never shorter.
+le "IC8b2 group lives 4 s after TERM" 9 "$EL"
+le "IC8b2 within 5 + 15" "$EL" 20
+check "IC8b2 groups gone" "$(pgone "$PGF" && echo yes)" yes
+probe "new case, program never stops hard"
+[ -n "${PROBE_GO_ON:-}" ] || exit 1
 set_gate enforce 'sleep 30'; cl8 2
 check "IC8a reason" "$IC_REASON" blocked-retry:gate-timeout
 check "IC8a f19" "$(gl 19)" none; check "IC8a f18" "$(gl 18)" -
