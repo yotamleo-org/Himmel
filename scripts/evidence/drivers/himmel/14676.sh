@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: the three plugin homepages, the issue form's README link and the baseline capture's stubbed origin name the repository's current address, not the old one
+# evidence: the three plugin manifests drop their old-address homepage, and the issue form's README link and the baseline capture's stubbed origin name the repository's current address, not the old one
 # verify: fix
 # mutate: scripts/hooks/capture-baseline.sh::echo "https://github.com/yotamleo-org/himmel.git"
 # mutate-with: :
@@ -9,18 +9,18 @@ set -u
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 host=github.com
-new="https://$host/yotamleo-org/Himmel"  # env-literal-ok: the project's own address the plugins must name
+new="https://$host/yotamleo-org/Himmel"  # env-literal-ok: the project's own address the links must name
 n=0
 for f in marketplace/plugins/obsidian-triage/.claude-plugin/plugin.json \
     plugins/himmel-gh/.claude-plugin/plugin.json \
     plugins/himmel-jira/.claude-plugin/plugin.json; do
     n=$((n + 1))
-    home="$(jq -r '.homepage // ""' "$f")" || fail "plugin $n cannot be read"
-    if [ "$home" != "$new" ]; then
-        echo "plugin $n: homepage is not the current address"
+    has="$(jq -r 'has("homepage")' "$f")" || fail "plugin $n cannot be read"
+    if [ "$has" != false ]; then
+        echo "plugin $n: the manifest still carries a homepage"
         fail "plugin $n homepage"
     fi
-    echo "plugin $n: homepage is the current address"
+    echo "plugin $n: the manifest carries no homepage"
 done
 
 urls="$(cd .github/ISSUE_TEMPLATE && awk 'u { if ($1 != "about:") print "continued"; u = 0 } $1 == "url:" { v = $0; sub(/^[ \t]*url:[ \t]*/, "", v); sub(/[ \t]+#.*$/, "", v); print v; u = 1 } END { if (u) print "continued" }' config.yml)" || fail "the issue form cannot be read"
