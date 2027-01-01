@@ -19,13 +19,14 @@ export const PAGES = [
   { id: "toolhealth", label: "Tool health", group: "maintainer", area: "telemetry" },
   { id: "cost", label: "Cost", group: "maintainer", area: "telemetry" },
   { id: "health", label: "Health", group: "system", area: "telemetry" },
+  { id: "checks", label: "Checks", group: "system", area: "telemetry" },
   { id: "judges", label: "Judges", group: "system", area: "telemetry" },
   { id: "agentsetup", label: "Agent setup", group: "system", area: "configuration" },
 ];
 const areaOf = (id) => PAGES.find((p) => p.id === id)?.area ?? "telemetry";
 const WORST_FIRST = ["fail", "warn", "off", "ok"];
 const LAYERED = ["chief", "maintainer"];
-const LANDS = ["status", "config", "health", "toolhealth", "agentsetup", "cost", "soaks", "judges"];
+const LANDS = ["status", "config", "health", "toolhealth", "agentsetup", "cost", "soaks", "checks", "judges"];
 
 export const TILES = ["secrets", "review", "tracker", "scope", "remote"];
 const OLD_PAGE = { setup: { id: "config", tile: "secrets" }, configure: { id: "config" }, board: { id: "status", q: "view=breakdown" }, roadmap: { id: "status", q: "view=breakdown" }, kanban: { id: "status", q: "view=breakdown" }, workflow: { id: "status", q: "view=workflow" }, shift: { id: "status", q: "view=live" }, report: { id: "status", q: "view=now" } };

@@ -94,7 +94,7 @@ export function mirroredProjects(env: Env): JiraProject[] {
 }
 
 const cacheFile = (env: Env, name: string, checkout?: string) => join(feedsDir(env), checkout ? `at-${createHash("sha1").update(checkout).digest("hex").slice(0, 12)}.json` : `${name}.json`);
-const himmelTree = (path?: string) => !!path && existsSync(join(path, "scripts", "hooks", "wire-hook-bash.mjs"));
+export const himmelTree = (path?: string) => !!path && existsSync(join(path, "scripts", "hooks", "wire-hook-bash.mjs"));
 const judges = (name: string, path: string | undefined, repo: unknown) => typeof repo !== "string" || !repo || name === repo || name.startsWith(`${repo}.`) || (repo === "himmel" && himmelTree(path));
 export function saveFeed(env: Env, name: string, body: string, checkout?: string): void {
   if (!NAME.test(name)) return;
