@@ -84,7 +84,7 @@ Bash(rtk git stash drop*)
 Bash(rtk git stash clear*)
 ```
 
-`permissions.allow` has 168 entries; read them in `.claude/settings.json`.
+`permissions.allow` has 142 entries; read them in `.claude/settings.json`.
 <!-- END GENERATED permissions -->
 
 ---

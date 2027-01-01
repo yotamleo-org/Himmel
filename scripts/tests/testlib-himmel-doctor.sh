@@ -137,7 +137,7 @@ write_guardrail_settings() {
             PreToolUse: [
                 { matcher: "Bash", hooks: [ { type: "command", command: $c1 } ] },
                 { matcher: "Edit|Write|MultiEdit|NotebookEdit", hooks: [ { type: "command", command: $c2 } ] },
-                { matcher: "Bash|PowerShell|Read|Grep", hooks: [ { type: "command", command: $c3 } ] }
+                { matcher: "Bash|Read|Grep", hooks: [ { type: "command", command: $c3 } ] }
             ]
         } }' > "$claude_dir/settings.json"
 }

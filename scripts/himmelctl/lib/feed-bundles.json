@@ -102,7 +102,7 @@
       "rows": [
         "scheduler-backend", "cadence-armed", "cadence-runs-*", "doctor-cadence", "rollup-cadence",
         "doctor:C8-cadence", "doctor:C9-scheduler", "probe-disagree:C9-scheduler",
-        "doctor:C24-cadence-registry", "doctor:C146-cronie-compat", "doctor:C152-tmp-reap"
+        "doctor:C24-cadence-registry", "session-history-period", "doctor:C146-cronie-compat", "doctor:C152-tmp-reap"
       ]
     },
     {

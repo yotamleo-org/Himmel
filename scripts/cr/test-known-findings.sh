@@ -6,7 +6,7 @@
 set -uo pipefail
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
-HERE="$(cd "$(dirname "$0")" && pwd)"; SCRIPT="$HERE/known-findings.sh"
+HERE="$(cd "$(dirname "$0")" && pwd)"; HO="$(cd "$HERE/../handover" && pwd)"; SCRIPT="$HO/known-findings.sh"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/kf-test.XXXXXX")"; trap 'rm -rf "$tmp"' EXIT
 fails=0
 _TK='HIMMEL-'
@@ -212,9 +212,9 @@ contains "list: pipe in title escaped" "$lrow" 'a\|b c'
 contains "list: pipe in source escaped" "$lrow" 's\|t'
 check "list: pipe-title is one row with 7 unescaped separators" "$(tr -cd '|' <<< "${lrow//\\|/}" | wc -c | tr -d ' ')" "7"
 
-rungs="$(node -e 'const j=require(process.argv[1]);const ok=["design","gate","advisory","prompt","human"];console.log(j.classes.filter(c=>!ok.includes(c.rung)).length)' "$HERE/known-findings.json" 2>&1)"
+rungs="$(node -e 'const j=require(process.argv[1]);const ok=["design","gate","advisory","prompt","human"];console.log(j.classes.filter(c=>!ok.includes(c.rung)).length)' "$HO/known-findings.json" 2>&1)"
 check "rung: every shipped class has a valid rung" "$rungs" "0"
-nolm="$(node -e 'const j=require(process.argv[1]);console.log(j.classes.filter(c=>c.kind==="rebuttal"&&!(typeof c.learning_match==="string"&&c.learning_match.length)).map(c=>c.id).join(","))' "${KF_CATALOG_UNDER_TEST:-$HERE/known-findings.json}" 2>&1)"
+nolm="$(node -e 'const j=require(process.argv[1]);console.log(j.classes.filter(c=>c.kind==="rebuttal"&&!(typeof c.learning_match==="string"&&c.learning_match.length)).map(c=>c.id).join(","))' "${KF_CATALOG_UNDER_TEST:-$HO/known-findings.json}" 2>&1)"
 check "learning_match: every shipped rebuttal class carries one" "$nolm" ""
 lad="$(bash "$SCRIPT" --ladder 2>&1)"; ladrc=$?
 check "ladder: exit 0" "$ladrc" "0"
@@ -368,9 +368,9 @@ lst="$(bash "$SCRIPT" --list 2>&1)"
 for rid in ps1-twin-parity ps1-bom-policy scheduler-task-xml-encoding worker-worktree-plugin-profile; do
   not_contains "retired: $rid is gone from --list" "$lst" "\`$rid\`"
 done
-check "retired: gnu-only-utility canonical text has no Git Bash" "$(node -e 'console.log(/Git Bash/.test(require(process.argv[1]).classes.find(x=>x.id==="gnu-only-utility").canonical))' "$HERE/known-findings.json")" "false"
+check "retired: gnu-only-utility canonical text has no Git Bash" "$(node -e 'console.log(/Git Bash/.test(require(process.argv[1]).classes.find(x=>x.id==="gnu-only-utility").canonical))' "$HO/known-findings.json")" "false"
 
-cp "$HERE/known-findings.json" "$tmp/kf-jq.json"
+cp "$HO/known-findings.json" "$tmp/kf-jq.json"
 vf "$(rd 2)" b1 a000061 jq1 scripts/foo.sh fixed 'jq .flag // empty swallows false' > "$tmp/jq-ledger.jsonl"
 vf "$(rd 2)" b1 a000062 jq2 scripts/foo.sh fixed 'jq .flag parsing fails' >> "$tmp/jq-ledger.jsonl"
 vf "$(rd 2)" b1 a000063 jq3 docs/foo.md fixed 'jq .flag // empty swallows false' >> "$tmp/jq-ledger.jsonl"
@@ -381,8 +381,8 @@ vf "$(rd 2)" b1 a000063 jq3 docs/foo.md fixed 'jq .flag // empty swallows false'
 KNOWN_FINDINGS_FILE="$tmp/kf-jq.json" CR_LEDGER="$tmp/jq-ledger.jsonl" bash "$SCRIPT" --refresh >/dev/null 2>&1
 check "refresh: jq negative-only ledger attributes no findings" "$(node -e 'const e=require(process.argv[1]).classes.find(c=>c.id==="jq-alternative-swallows-false").evidence.ledger;console.log(e.findings,e.agreed)' "$tmp/kf-jq.json")" "0 0"
 
-cp "$HERE/known-findings.json" "$tmp/kf.json"
-before_sum="$(cksum < "$HERE/known-findings.json")"
+cp "$HO/known-findings.json" "$tmp/kf.json"
+before_sum="$(cksum < "$HO/known-findings.json")"
 {
   echo '{"kind":"finding","ts":"2026-08-01T00:00:00Z","branch":"b","head":"aaaa111","model":"codex","finding_id":"codex-1","severity":"imp","file":"scripts/hooks/x.sh","line":1,"verdict":"disproved","text":"fail-open errexit"}'
   echo '{"kind":"finding","ts":"2026-08-01T00:00:01Z","branch":"b","head":"aaaa111","model":"codex","finding_id":"codex-2","severity":"imp","file":"scripts/hooks/x.sh","line":2,"verdict":"","text":"fail-open errexit"}'
@@ -400,7 +400,7 @@ contains "refresh: hook class sees 2 ledger findings (amend resolved)" "$r" "hoo
 contains "refresh: errexit learning attributed (250 uses) + shell bucket" "$r" "errexit-false-positive: ledger findings=2 agreed=1 disproved=1 (50%) deferred=0 unadjudicated=0 | learnings rows=1 uses=250"
 contains "refresh: unmatched learning surfaced as candidate" "$r" "Totally novel learning"
 contains "refresh: export summary" "$r" "learnings export: 2 rows, 257 uses, 1 rows matched no class"
-check "refresh: shipped JSON untouched" "$(cksum < "$HERE/known-findings.json")" "$before_sum"
+check "refresh: shipped JSON untouched" "$(cksum < "$HO/known-findings.json")" "$before_sum"
 ev="$(node -e 'const j=require(process.argv[1]);const c=j.classes.find(c=>c.id==="errexit-false-positive");console.log(c.evidence.learnings_uses, j.learnings_export.rows, j.refreshed_at.length)' "$tmp/kf.json" 2>&1)"
 check "refresh: JSON evidence + export summary + date written" "$ev" "250 2 10"
 
@@ -412,14 +412,14 @@ ev_after="$(node -e 'const j=require(process.argv[1]);console.log(JSON.stringify
 check "refresh with a missing ledger leaves ledger evidence unchanged" "$ev_after" "$ev_before"
 
 { printf '\357\273\277'; cat "$tmp/learn.csv"; } > "$tmp/learn-bom.csv"
-cp "$HERE/known-findings.json" "$tmp/kf-bom.json"
+cp "$HO/known-findings.json" "$tmp/kf-bom.json"
 rb="$(KNOWN_FINDINGS_FILE="$tmp/kf-bom.json" CR_LEDGER="$tmp/ledger.jsonl" bash "$SCRIPT" --refresh --learnings "$tmp/learn-bom.csv" 2>&1)"; rbrc=$?
 check "refresh: BOM-prefixed learnings csv exits 0" "$rbrc" "0"
 contains "refresh: BOM csv parses (export summary)" "$rb" "learnings export: 2 rows, 257 uses, 1 rows matched no class"
 
 contains "prompt: anchor-handshake rebuttal present" "$p" "[pr-check-anchor-handshake-escalation]"
 
-cp "$HERE/known-findings.json" "$tmp/kf-anchor.json"
+cp "$HO/known-findings.json" "$tmp/kf-anchor.json"
 printf 'Learning,Repository,File,Pull Request,URL,Created By,Usage,Last Used,Created At,Updated At\n' > "$tmp/anchor-learn.csv"
 {
   printf '"In `scripts/cr/pr-check-context.sh`, `HIMMEL_REPO` and `PR_CHECK_ANCHOR_DELEGATED` are process-environment inputs. The repository under review does not load `.env` files or source repository-supplied paths before the anchor is selected; `scripts/guardrails/lib.sh` is sourced only from `HIMMEL_ROOT`, which derives from the executing script location and is validated as a Himmel checkout. Therefore, an actor that controls the launching environment can replace the anchor through `HIMMEL_REPO` before any delegation-handshake check runs.",himmel,scripts/cr/pr-check-context.sh,2078,,coderabbitai,"9","x","y","z"\n'  # leak-allow: hostname test fixture reproducing a real CR learning row
@@ -433,17 +433,17 @@ aev="$(node -e 'const j=require(process.argv[1]);const c=j.classes.find(c=>c.id=
 check "anchor rebuttal: ONLY the real escalation-claim learning attributes (9 uses, 1 row, not 13/2)" "$aev" "9 1"
 
 LHDR='Learning,Repository,File,Pull Request,URL,Created By,Usage,Last Used,Created At,Updated At'
-LFILE='scripts/cr/known-findings.sh'
+LFILE='scripts/handover/known-findings.sh'
 lrow() { printf '"%s",himmel,%s,1,,u,"%s","x","y","z"\n' "$1" "$2" "$3"; }  # leak-allow: hostname test fixture CR-learnings CSV row's repository field
 lrun() {
-  cp "$HERE/known-findings.json" "$tmp/kf-$1.json"
+  cp "$HO/known-findings.json" "$tmp/kf-$1.json"
   KNOWN_FINDINGS_FILE="$tmp/kf-$1.json" CR_LEDGER="$tmp/absent-ledger.jsonl" KNOWN_FINDINGS_TICKET_STATUS="${3:-$tmp/no-such-status.tsv}" bash "$SCRIPT" --refresh --learnings "$2" 2>&1
   echo "$?" > "$tmp/rc-$1"
 }
 { echo "$LHDR"; lrow 'Always frobnicate the zorble widget quickly.' "$LFILE" 3; lrow 'Never forget to frobnicate the zorble widget slowly.' "$LFILE" 4; } > "$tmp/l-cluster.csv"
 lc="$(lrun cluster "$tmp/l-cluster.csv")"
 check "feed: two unmatched rows sharing a rule give exactly one PROPOSE-CLASS" "$(printf '%s\n' "$lc" | grep -c '^PROPOSE-CLASS ')" "1"
-contains "feed: PROPOSE-CLASS names id, rows, uses and globs" "$lc" "PROPOSE-CLASS id=frobnicate-zorble-widget rows=2 uses=7 globs=scripts/cr/** match=frobnicate[\\s\\S]{1,120}?zorble[\\s\\S]{1,120}?widget kind=fix canonical="
+contains "feed: PROPOSE-CLASS names id, rows, uses and globs" "$lc" "PROPOSE-CLASS id=frobnicate-zorble-widget rows=2 uses=7 globs=scripts/handover/** match=frobnicate[\\s\\S]{1,120}?zorble[\\s\\S]{1,120}?widget kind=fix canonical="
 lcm="$(printf '%s\n' "$lc" | sed -n 's/^PROPOSE-CLASS .* match=\(.*\) kind=.*/\1/p')"
 check "feed: the proposed match regex matches its own source learning" "$(node -e 'console.log(new RegExp(process.argv[1],"i").test("Always frobnicate the zorble widget quickly."))' "$lcm")" "true"
 
@@ -475,39 +475,48 @@ not_contains "feed: a rule that says not Windows is not STALE" "$lnw" "STALE row
 { echo "$LHDR"; lrow 'Himmel supports Linux and macOS, not Windows, in the zonkdrift wrapper.' 'scripts/cr/no-such-file-zz.sh' 2; } > "$tmp/l-nowingone.csv"
 contains "feed: a rule that says not Windows still reaches the file-gone check" "$(lrun nowingone "$tmp/l-nowingone.csv")" "STALE row=1 uses=2 reason=file-gone"
 
-awt="$tmp/anchor-repo"; wwt="$tmp/anchor-wt"; mkdir -p "$awt/scripts/cr"
+awt="$tmp/anchor-repo"; wwt="$tmp/anchor-wt"; mkdir -p "$awt/scripts/cr" "$awt/scripts/handover"
+cp "$SCRIPT" "$awt/scripts/handover/"
 cp "$HERE/known-findings.sh" "$HERE/anchor-handoff.sh" "$awt/scripts/cr/"
-node -e 'const fs=require("fs");const j=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));j.refreshed_at="2000-01-01";fs.writeFileSync(process.argv[2],JSON.stringify(j,null,2)+"\n")' "$HERE/known-findings.json" "$awt/scripts/cr/known-findings.json"
+node -e 'const fs=require("fs");const j=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));j.refreshed_at="2000-01-01";fs.writeFileSync(process.argv[2],JSON.stringify(j,null,2)+"\n")' "$HO/known-findings.json" "$awt/scripts/handover/known-findings.json"
 : > "$tmp/wt-ledger.jsonl"
 ( cd "$awt" && git init -q . && git config user.email t@t && git config user.name t && git config commit.gpgsign false && git add -A && git commit -qm base && git worktree add -q -b wt-branch "$wwt" ) || { echo "FAIL - anchor/worktree fixture"; fails=$((fails+1)); }
-awt_before="$(cksum < "$awt/scripts/cr/known-findings.json")"
-wt_out="$(cd "$wwt" && env -u CR_ANCHOR_HANDED_OFF HIMMEL_REPO="$awt" CR_LEDGER="$tmp/wt-ledger.jsonl" bash scripts/cr/known-findings.sh --refresh 2>&1)"; wt_rc=$?
+awt_before="$(cksum < "$awt/scripts/handover/known-findings.json")"
+wt_out="$(cd "$wwt" && env -u CR_ANCHOR_HANDED_OFF HIMMEL_REPO="$awt" CR_LEDGER="$tmp/wt-ledger.jsonl" bash scripts/handover/known-findings.sh --refresh 2>&1)"; wt_rc=$?
 check "worktree refresh: exit 0" "$wt_rc" "0"
 contains "worktree refresh: the entry really handed off to the anchor" "$wt_out" "handing off to the anchor"
-check "worktree refresh: the worktree's catalogue was rewritten" "$(node -e 'console.log(require(process.argv[1]).refreshed_at!=="2000-01-01")' "$wwt/scripts/cr/known-findings.json")" "true"
-check "worktree refresh: the anchor's catalogue is untouched" "$(cksum < "$awt/scripts/cr/known-findings.json")" "$awt_before"
+check "worktree refresh: the worktree's catalogue was rewritten" "$(node -e 'console.log(require(process.argv[1]).refreshed_at!=="2000-01-01")' "$wwt/scripts/handover/known-findings.json")" "true"
+check "worktree refresh: the anchor's catalogue is untouched" "$(cksum < "$awt/scripts/handover/known-findings.json")" "$awt_before"
 
-kf_reset() { for _kf in "$awt" "$wwt"; do node -e 'const fs=require("fs");const p=process.argv[1];const j=JSON.parse(fs.readFileSync(p,"utf8"));j.refreshed_at="2000-01-01";fs.writeFileSync(p,JSON.stringify(j,null,2)+"\n")' "$_kf/scripts/cr/known-findings.json"; done; }
+kf_reset() { for _kf in "$awt" "$wwt"; do node -e 'const fs=require("fs");const p=process.argv[1];const j=JSON.parse(fs.readFileSync(p,"utf8"));j.refreshed_at="2000-01-01";fs.writeFileSync(p,JSON.stringify(j,null,2)+"\n")' "$_kf/scripts/handover/known-findings.json"; done; }
 kf_reset
-awt_before="$(cksum < "$awt/scripts/cr/known-findings.json")"; wwt_before="$(cksum < "$wwt/scripts/cr/known-findings.json")"
-cp "$wwt/scripts/cr/known-findings.json" "$tmp/kf-explicit.json"; explicit_before="$(cksum < "$tmp/kf-explicit.json")"
-( cd "$wwt" && env -u CR_ANCHOR_HANDED_OFF HIMMEL_REPO="$awt" CR_LEDGER="$tmp/wt-ledger.jsonl" KNOWN_FINDINGS_FILE="$tmp/kf-explicit.json" bash scripts/cr/known-findings.sh --refresh >/dev/null 2>&1 ); ex_rc=$?
+awt_before="$(cksum < "$awt/scripts/handover/known-findings.json")"; wwt_before="$(cksum < "$wwt/scripts/handover/known-findings.json")"
+cp "$wwt/scripts/handover/known-findings.json" "$tmp/kf-explicit.json"; explicit_before="$(cksum < "$tmp/kf-explicit.json")"
+( cd "$wwt" && env -u CR_ANCHOR_HANDED_OFF HIMMEL_REPO="$awt" CR_LEDGER="$tmp/wt-ledger.jsonl" KNOWN_FINDINGS_FILE="$tmp/kf-explicit.json" bash scripts/handover/known-findings.sh --refresh >/dev/null 2>&1 ); ex_rc=$?
 check "explicit file refresh: exit 0" "$ex_rc" "0"
 check "explicit file refresh: the named copy was rewritten" "$([ "$(cksum < "$tmp/kf-explicit.json")" != "$explicit_before" ] && echo changed || echo same)" "changed"
-check "explicit file refresh: the worktree's catalogue is untouched" "$(cksum < "$wwt/scripts/cr/known-findings.json")" "$wwt_before"
-check "explicit file refresh: the anchor's catalogue is untouched" "$(cksum < "$awt/scripts/cr/known-findings.json")" "$awt_before"
-node -e 'const fs=require("fs");const p=process.argv[1];const j=JSON.parse(fs.readFileSync(p,"utf8"));j.classes=j.classes.slice(1);fs.writeFileSync(p,JSON.stringify(j,null,2)+"\n")' "$wwt/scripts/cr/known-findings.json"
-dropped_id="$(node -e 'console.log(require(process.argv[1]).classes[0].id)' "$awt/scripts/cr/known-findings.json")"
-contains "handed-off --list reads the anchor's catalogue, not the worktree's" "$(cd "$wwt" && env -u CR_ANCHOR_HANDED_OFF HIMMEL_REPO="$awt" bash scripts/cr/known-findings.sh --list 2>/dev/null)" "$dropped_id"
-kf_reset; wwt_before="$(cksum < "$wwt/scripts/cr/known-findings.json")"
-( cd "$wwt" && env -u CR_ANCHOR_HANDED_OFF CR_LEDGER="$tmp/wt-ledger.jsonl" bash "$awt/scripts/cr/known-findings.sh" --refresh >/dev/null 2>&1 ); abs_rc=$?
+check "explicit file refresh: the worktree's catalogue is untouched" "$(cksum < "$wwt/scripts/handover/known-findings.json")" "$wwt_before"
+check "explicit file refresh: the anchor's catalogue is untouched" "$(cksum < "$awt/scripts/handover/known-findings.json")" "$awt_before"
+node -e 'const fs=require("fs");const p=process.argv[1];const j=JSON.parse(fs.readFileSync(p,"utf8"));j.classes=j.classes.slice(1);fs.writeFileSync(p,JSON.stringify(j,null,2)+"\n")' "$wwt/scripts/handover/known-findings.json"
+dropped_id="$(node -e 'console.log(require(process.argv[1]).classes[0].id)' "$awt/scripts/handover/known-findings.json")"
+contains "handed-off --list reads the anchor's catalogue, not the worktree's" "$(cd "$wwt" && env -u CR_ANCHOR_HANDED_OFF HIMMEL_REPO="$awt" bash scripts/handover/known-findings.sh --list 2>/dev/null)" "$dropped_id"
+contains "the old path still hands off and lists the anchor's catalogue" "$(cd "$wwt" && env -u CR_ANCHOR_HANDED_OFF HIMMEL_REPO="$awt" bash scripts/cr/known-findings.sh --list 2>/dev/null)" "$dropped_id"
+kf_reset; wwt_before="$(cksum < "$wwt/scripts/handover/known-findings.json")"
+( cd "$wwt" && env -u CR_ANCHOR_HANDED_OFF CR_LEDGER="$tmp/wt-ledger.jsonl" bash "$awt/scripts/handover/known-findings.sh" --refresh >/dev/null 2>&1 ); abs_rc=$?
 check "absolute-spelled refresh: exit 0" "$abs_rc" "0"
-check "absolute-spelled refresh: the worktree's catalogue was rewritten" "$([ "$(cksum < "$wwt/scripts/cr/known-findings.json")" != "$wwt_before" ] && echo changed || echo same)" "changed"
-check "absolute-spelled refresh: the anchor's catalogue is untouched" "$(cksum < "$awt/scripts/cr/known-findings.json")" "$awt_before"
-nokf_out="$(cd "$repo" && env -u CR_ANCHOR_HANDED_OFF -u KNOWN_FINDINGS_FILE CR_LEDGER="$tmp/wt-ledger.jsonl" bash "$awt/scripts/cr/known-findings.sh" --refresh 2>&1)"; nokf_rc=$?
+check "absolute-spelled refresh: the worktree's catalogue was rewritten" "$([ "$(cksum < "$wwt/scripts/handover/known-findings.json")" != "$wwt_before" ] && echo changed || echo same)" "changed"
+check "absolute-spelled refresh: the anchor's catalogue is untouched" "$(cksum < "$awt/scripts/handover/known-findings.json")" "$awt_before"
+oldt="$tmp/old-layout"; mkdir -p "$oldt/scripts/cr"
+cp "$awt/scripts/handover/known-findings.json" "$oldt/scripts/cr/known-findings.json"
+git init -q "$oldt"; oldt_before="$(cksum < "$oldt/scripts/cr/known-findings.json")"
+( cd "$oldt" && env -u CR_ANCHOR_HANDED_OFF -u KNOWN_FINDINGS_FILE CR_LEDGER="$tmp/wt-ledger.jsonl" bash "$awt/scripts/handover/known-findings.sh" --refresh >/dev/null 2>&1 ); oldt_rc=$?
+check "refresh from a tree with the old layout: exit 0" "$oldt_rc" "0"
+check "refresh from a tree with the old layout: its catalogue was rewritten in place" "$([ "$(cksum < "$oldt/scripts/cr/known-findings.json")" != "$oldt_before" ] && [ ! -e "$oldt/scripts/handover" ] && echo changed || echo same)" "changed"
+check "refresh from a tree with the old layout: the anchor's catalogue is untouched" "$(cksum < "$awt/scripts/handover/known-findings.json")" "$awt_before"
+nokf_out="$(cd "$repo" && env -u CR_ANCHOR_HANDED_OFF -u KNOWN_FINDINGS_FILE CR_LEDGER="$tmp/wt-ledger.jsonl" bash "$awt/scripts/handover/known-findings.sh" --refresh 2>&1)"; nokf_rc=$?
 check "refresh in a tree with no catalogue: exit 2" "$nokf_rc" "2"
-contains "refresh in a tree with no catalogue: says what is missing" "$nokf_out" "--refresh needs scripts/cr/known-findings.json in the current git tree"
-check "refresh in a tree with no catalogue: the anchor's catalogue is untouched" "$(cksum < "$awt/scripts/cr/known-findings.json")" "$awt_before"
+contains "refresh in a tree with no catalogue: says what is missing" "$nokf_out" "--refresh needs scripts/handover/known-findings.json in the current git tree"
+check "refresh in a tree with no catalogue: the anchor's catalogue is untouched" "$(cksum < "$awt/scripts/handover/known-findings.json")" "$awt_before"
 
 printf '%s7001\tIn Progress\n%s7002\tDone\n' "$_TK" "$_TK" > "$tmp/status.tsv"
 { echo "$LHDR"; lrow "Defer the snarfle cache fix to ${_TK}7001 until later." "$LFILE" 2; lrow "Defer the gizmo rewrite to ${_TK}7002 for now." "$LFILE" 2; } > "$tmp/l-defer.csv"
@@ -625,5 +634,11 @@ bash "$SCRIPT" --bogus >/dev/null 2>&1; check "unknown option → exit 2" "$?" "
 KNOWN_FINDINGS_FILE="$tmp/nope.json" bash "$SCRIPT" --list >/dev/null 2>&1; check "missing JSON → exit 2" "$?" "2"
 bash "$SCRIPT" --refresh --learnings "$tmp/nope.csv" >/dev/null 2>&1; check "missing learnings csv → exit 2" "$?" "2"
 ( cd "$repo" && bash "$SCRIPT" --diff "nosuchref...HEAD" >/dev/null 2>&1 ); check "bad range → exit 2, not a false clean" "$?" "2"
+
+place() { (cd "$repo" && bash "$@" 2>&1; echo "rc=$?"); }
+check "the old place prints the same findings" "$(place "$HERE/known-findings.sh" --diff "$base...HEAD")" "$(place "$SCRIPT" --diff "$base...HEAD")"
+contains "the old place prints findings" "$(place "$HERE/known-findings.sh" --diff "$base...HEAD")" "[mktemp-no-template]"
+check "the old place refuses an unknown option" "$(place "$HERE/known-findings.sh" --bogus)" "$(place "$SCRIPT" --bogus)"
+check "the old place exits 2 on an unknown option" "$(place "$HERE/known-findings.sh" --bogus | tail -n 1)" "rc=2"
 
 [ "$fails" -eq 0 ] && { echo "ALL PASS"; exit 0; } || { echo "$fails FAILED"; exit 1; }

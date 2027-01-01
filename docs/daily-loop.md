@@ -176,8 +176,9 @@ for a feature change.
   launched Claude Code, because a per-command prefix cannot reach the hook
   process. It is session-sticky on purpose, so you cannot toggle it per edit by
   accident; restart Claude without it to turn the guard back on.
-- **Per repo:** `touch "<repo>/.single-writer"`. Local and gitignored, so it is
-  never committed and cannot weaken a shared clone.
+- **Per repo:** a `.single-writer` file at the repo's root. Git must ignore it:
+  once it is committed, the guard is off in every clone. The two commands are in
+  [install](setup/install.md), at `.single-writer`.
 
 ---
 

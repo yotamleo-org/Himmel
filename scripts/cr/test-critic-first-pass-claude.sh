@@ -304,6 +304,7 @@ mk_tree() {
     rm -rf "$T"; mkdir -p "$T/scripts/cr" "$T/scripts/lib"
     for f in "$REPO"/scripts/cr/*; do ln -s "$f" "$T/scripts/cr/$(basename "$f")"; done
     for f in "$REPO"/scripts/lib/*; do ln -s "$f" "$T/scripts/lib/$(basename "$f")"; done
+    ln -s "$REPO/scripts/handover" "$T/scripts/handover"
     rm "$T/scripts/cr/critic-first-pass.sh"; cp "$CFP" "$T/scripts/cr/critic-first-pass.sh"
     CFP_RUN="$T/scripts/cr/critic-first-pass.sh"; TREE="$T"
 }
