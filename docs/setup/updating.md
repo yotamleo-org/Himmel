@@ -1,5 +1,7 @@
 # Updating, or undoing the install
 
+Only want to update? [Update](update.md) has the two steps; this page is the full reference.
+
 Audience: newcomer, after the first install.
 
 **The task:** bring one himmel install up to a newer version and confirm it
