@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # check-test-honesty.sh — pinned oxlint plus @interfere/landmines over the JavaScript and TypeScript tests.
-# Exit: 0 clean or skipped, 1 findings or not evaluated, 2 usage.
+# Exit: 0 clean or skipped, 1 findings or not evaluated, 2 usage, or a missing tool or download.
 set -uo pipefail
 
 case "${1:-}" in
@@ -16,12 +16,12 @@ Usage: check-test-honesty.sh [--files PATH...] | --seed | --triggers
   --seed           print the counts the tree has now; the config is not written
   --triggers       print the regex of the paths whose change needs a full run
 Environment:
-  OXLINT_FAIL_CLOSED=1  a missing node is exit 1, and so is a missing bun when the
+  OXLINT_FAIL_CLOSED=1  a missing node is exit 2, and so is a missing bun when the
                         lint package is not installed or out of date; without it
                         the check is skipped with a warning and exit 0
 --triggers without node is always exit 1.
 Exit: 0 clean, nothing to judge or skipped; 1 findings, or the run could not be
-      evaluated; 2 usage error.
+      evaluated; 2 usage error, or the lint package could not be installed.
 EOF
         exit 0 ;;
 esac
@@ -37,7 +37,7 @@ refuse() {
 
 fail_open() {
     echo "WARN check-test-honesty: $* (fail-open)" >&2
-    [ "${OXLINT_FAIL_CLOSED:-}" = 1 ] && exit 1
+    [ "${OXLINT_FAIL_CLOSED:-}" = 1 ] && exit 2
     exit 0
 }
 
@@ -165,7 +165,12 @@ marker_sha=""
 if [ -f "$marker" ]; then marker_sha=$(<"$marker"); fi
 if [ "$marker_sha" != "$lock_sha" ]; then
     command -v bun >/dev/null 2>&1 || fail_open "bun not found on PATH and the install is missing or stale - skipping the test-honesty gate"
-    (cd "$PKG_REL" && bun install --frozen-lockfile >&2) || refuse "bun install --frozen-lockfile failed in $PKG_REL"
+    if ! said=$(cd "$PKG_REL" && bun install --frozen-lockfile 2>&1); then
+        printf '%s\n' "$said" >&2
+        case "$said" in *"lockfile is frozen"*) refuse "$lock does not fit $PKG_REL/package.json" ;; esac
+        echo "check-test-honesty: bun install --frozen-lockfile failed in $PKG_REL" >&2
+        exit 2
+    fi
     mkdir -p "$PKG_REL/node_modules" || refuse "cannot create $PKG_REL/node_modules"
     printf '%s\n' "$lock_sha" > "$marker" || refuse "cannot write $marker"
 fi
