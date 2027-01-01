@@ -103,7 +103,7 @@ if [ "$place" = boat ]; then
     delete=(bash "$ROOT/scripts/vm/boat/boat-pool.sh" drain --pool "$pool")
 else
     used_up() { local why; why="$(jq -er -f "$HERE/instabox-starts.jq" <<<"$1" 2>/dev/null)" && say "InstaBox: $why"; }
-    usage="$(instabox usage --json </dev/null)"
+    usage="$(instabox usage --json </dev/null)" || usage=""
     jq -se 'def money: type == "number" and . >= 0;
         def rated: if has("extraStartsUSD") then .extraStartsUSD elif .starts.extraMonthUSD == 0 then 0 else null end;
         def spent: .costUSD + ([.starts.extraMonthUSD - rated, 0] | max);

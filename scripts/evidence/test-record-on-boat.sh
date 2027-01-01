@@ -140,7 +140,7 @@ cat > "$SUITE/bin/instabox" <<'SH'
 printf '%s\n' "$*" >> "$SUITE/insta"
 verb="$1"; shift
 case "$verb" in
-    usage) if [ -f "$SUITE/usage" ]; then cat "$SUITE/usage"; else printf '{"cost":{"allowanceUSD":2,"costUSD":5,"creditsUSD":9,"overageUSD":0,"starts":{"enforced":true,"extraStarts":"%s","nextStartUSD":0,"extraMonthUSD":0}}}\n' "$(cat "$SUITE/extra")"; fi ;;
+    usage) if [ -f "$SUITE/usage" ]; then cat "$SUITE/usage"; [ "$(cat "$SUITE/mode")" != badusage ] || exit 1; else printf '{"cost":{"allowanceUSD":2,"costUSD":5,"creditsUSD":9,"overageUSD":0,"starts":{"enforced":true,"extraStarts":"%s","nextStartUSD":0,"extraMonthUSD":0}}}\n' "$(cat "$SUITE/extra")"; fi ;;
     create) echo acquire >> "$SUITE/calls"; [ "$(cat "$SUITE/mode")" != nocreate ] || exit 6; [ "$(cat "$SUITE/mode")" != limited ] || { mv "$SUITE/after" "$SUITE/usage"; echo 'instabox: error rate_limited: starts per day limit reached' >&2; exit 5; }; echo '{"id":"m_t1"}' ;;
     push) echo push >> "$SUITE/calls" ;;
     exec)
@@ -363,6 +363,7 @@ reset; PLACE=instabox; plan "$full"; refused_before "14689 used-up starts are re
 grep -qxF "$starts" <<<"$OUT" && pass "14689 used-up starts are named, with the time new ones come" || bad "14689 reason (got: $(head3))"
 reset; PLACE=instabox; plan '.cost.costUSD = 100'; run
 ! grep -q 'included starts' <<<"$OUT" && pass "14689 a used-up allowance is not called used-up starts" || bad "14689 other reason (got: $(head3))"
+reset badusage; PLACE=instabox; plan .; refused_before "14689 a usage answer that ended in an error is refused" no-sandbox-available
 reset limited; PLACE=instabox; plan "$full"; mv "$SUITE/usage" "$SUITE/after"; plan .; run
 [ "$RC" -ne 0 ] && grep -qxF "$starts" <<<"$OUT" && ! grep -q '^pool acquire' "$SUITE/calls" && pass "14689 a start InstaBox refuses is named too, and Boat is not asked" || bad "14689 refused start (rc=$RC; got: $(head3))"
 reset; PLACE=instabox; money 9 pay ''; refused_before "14032 I a paid start without a price is refused" no-sandbox-available

@@ -49,6 +49,7 @@ case "$1" in
         case "$(cat "$f/limited")" in
             gone) echo '[{"name":"other"}]' ;;
             left) cat "$f/left" ;;
+            nameless) echo '[{}]' ;;
             *) echo '{"error":{"code":"internal"}}'; exit 1 ;;
         esac ;;
     rm) [ ! -f "$f/limited" ] || exit 4

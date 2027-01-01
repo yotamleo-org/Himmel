@@ -3611,7 +3611,7 @@ POLICY
     check "the last start went to another: Boat takes it" said "provider=boat machine=bx_fake"
     check "the last start went to another: reason" said "$today"
     check "the last start went to another: deleted by name" grep -qE '^rm pool-[^ ]+ --yes$' "$F/second"
-    for why in left unreadable; do
+    for why in left nameless unreadable; do
         cp "$F/free" "$F/usage"
         echo "$why" >"$F/limited"
         (cd "$WT" && payload --pool first -- bash test-canon-path.sh && exit "$rc")

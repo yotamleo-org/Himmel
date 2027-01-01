@@ -62,7 +62,7 @@ instabox_start() {
         if jq -e '.error.code == "rate_limited"' "$SCRATCH/created" >/dev/null 2>&1; then
             INSTA_CLI_SECS=60 instabox_cli rm "$machine" --yes </dev/null >/dev/null
             if INSTA_CLI_SECS=60 instabox_cli ls --json </dev/null |
-                jq -es --arg n "$machine" 'length == 1 and (.[0] | type == "array" and all(.[]; .name != $n))' >/dev/null 2>&1; then
+                jq -es --arg n "$machine" 'length == 1 and (.[0] | type == "array" and all(.[]; (.name | type) == "string" and .name != $n))' >/dev/null 2>&1; then
                 why=$(INSTA_CLI_SECS=60 instabox_cli usage --org "$org" --json </dev/null | instabox_used_up) || why="it takes no new start right now"
                 log "instabox refused: $why"
                 return 1
