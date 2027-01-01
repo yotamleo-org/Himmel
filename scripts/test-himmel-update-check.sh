@@ -547,6 +547,49 @@ assert_contains "channel dirty + AUTOSTASH=1: still refuses (autostash doesn't a
 assert_eq "channel dirty + AUTOSTASH=1: HEAD still unchanged" "$BEHIND_SHA" "$(git -C "$CHECKOUT_DIR" rev-parse HEAD)"
 git -C "$CHECKOUT_DIR" restore file.txt 2>/dev/null || true
 
+echo "Test 14b: the update puts back a lock file that only npm changed, and keeps every change of the user's own"
+lock_now() { git -C "$CHECKOUT_DIR" status --porcelain --untracked-files=no; }
+for channel in stable ""; do
+    make_repo_channel
+    mkdir -p "$CHECKOUT_DIR/scripts/jira"
+    LOCK="$CHECKOUT_DIR/scripts/jira/package-lock.json"
+    printf '{"packages":{"node_modules/a":{"version":"1.0.0","libc":["glibc"],"peer":true}}}\n' > "$LOCK"
+    git -C "$CHECKOUT_DIR" add -f scripts/jira/package-lock.json && git -C "$CHECKOUT_DIR" commit --quiet -m "a lock file"
+    LOCK_SHA=$(git -C "$CHECKOUT_DIR" rev-parse HEAD)
+    channel_commit "the release"
+    channel_tag_here "v0.1.0"
+    NEW_SHA=$(git -C "$CHECKOUT_DIR" rev-parse HEAD)
+    git -C "$CHECKOUT_DIR" push --quiet origin HEAD:refs/heads/lock-main
+    git -C "$CHECKOUT_DIR" fetch --quiet origin lock-main:refs/remotes/origin/lock-main
+    git -C "$CHECKOUT_DIR" switch --quiet -c lock-main "$LOCK_SHA"
+    git -C "$CHECKOUT_DIR" branch --quiet --set-upstream-to=origin/lock-main
+    label="channel '${channel:-none}'"
+    lock_update() { HIMMEL_UPDATE_CHANNEL="$channel" bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --only pull 2>&1; }
+
+    printf '{"packages":{"node_modules/a":{"version":"2.0.0"}}}\n' > "$LOCK"
+    rc=0; out=$(lock_update) || rc=$?
+    assert_eq "$label, own version in the lock file: refused" "1" "$rc"
+    assert_contains "$label, own version: names the one command" "restore --staged --worktree -- scripts/jira/package-lock.json" "$out"
+    assert_contains "$label, own version: the change is kept" '2.0.0' "$(cat "$LOCK")"
+
+    printf '{\n  "packages": {"node_modules/a": {"version": "1.0.0"}}\n}\n' > "$LOCK"
+    git -C "$CHECKOUT_DIR" add -f scripts/jira/package-lock.json
+    rc=0; out=$(lock_update) || rc=$?
+    assert_eq "$label, lock file already staged: refused" "1" "$rc"
+    git -C "$CHECKOUT_DIR" restore --staged scripts/jira/package-lock.json
+    printf 'mine\n' >> "$CHECKOUT_DIR/file.txt"
+    rc=0; out=$(lock_update) || rc=$?
+    assert_eq "$label, a second changed file: refused" "1" "$rc"
+    assert_eq "$label, a second changed file: both changes are kept" "$(printf ' M file.txt\n M scripts/jira/package-lock.json')" "$(lock_now)"
+    git -C "$CHECKOUT_DIR" restore file.txt
+
+    rc=0; out=$(lock_update) || rc=$?
+    assert_eq "$label, only npm's change: the update goes through" "0" "$rc"
+    assert_contains "$label, only npm's change: says what it did" "it held nothing of yours" "$out"
+    assert_eq "$label, only npm's change: at the new version" "$NEW_SHA" "$(git -C "$CHECKOUT_DIR" rev-parse HEAD)"
+    assert_eq "$label, only npm's change: nothing is changed any more" "" "$(lock_now)"
+done
+
 echo "Test 15: HIMMEL_UPDATE_CHANNEL env overrides the profile's channel"
 make_repo_channel
 channel_tag_here "v0.1.0"
