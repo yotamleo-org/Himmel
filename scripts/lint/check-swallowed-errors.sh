@@ -78,13 +78,22 @@ scan() {
         ph = ENVIRON["P_HANDLED"]; pm = ENVIRON["P_MASKED"]; pr = ENVIRON["P_RETURN"]; pc = ENVIRON["P_CATCH"] "$"; pv = ENVIRON["P_CATCH_VALUE"]; pp = ENVIRON["P_PROMISE"]
         js = (F ~ /\.mjs$/)
     }
-    function unread(line,   i, c, n, part, parts, depth) {
-        n = 1; parts = ""; depth = 0
+    function unread(line,   i, c, n, part, parts, stack, top, two) {
+        n = 1; parts = ""; stack = ""
         for (i = 1; i <= length(line); i++) {
-            c = substr(line, i, 1)
-            if (c == "(" || (c == "{" && (depth > 0 || parts ~ /(\$|(\|\||&&)[ \t]*)$/))) depth++
-            else if ((c == ")" || c == "}") && depth > 0) depth--
-            if (c == ";" && depth == 0) { part[n++] = parts; parts = "" } else parts = parts c
+            c = substr(line, i, 1); two = substr(line, i, 2); top = substr(stack, length(stack))
+            if (c == "\\") { i++; continue }
+            if (two == "$(" || two == "${") { stack = stack "p"; parts = parts two; i++; continue }
+            if (c == "\"") { stack = (top == "d") ? substr(stack, 1, length(stack) - 1) : stack "d"; parts = parts c; continue }
+            if (top == "d") { if (c == "$") parts = parts c; continue }
+            if (c == "\047") {
+                two = substr(line, i + 1); if (index(two, c)) two = substr(two, 1, index(two, c) - 1)
+                i += length(two) + 1; if (index(two, "2>/dev/null")) parts = parts two
+                continue
+            }
+            if (c == "(" || (c == "{" && (top == "p" || parts ~ /(\|\||&&)[ \t]*$/))) stack = stack "p"
+            else if ((c == ")" || c == "}") && top == "p") stack = substr(stack, 1, length(stack) - 1)
+            if (c == ";" && stack == "") { part[n++] = parts; parts = "" } else parts = parts c
         }
         part[n] = parts
         for (i = 1; i <= n; i++) {
@@ -95,7 +104,8 @@ scan() {
         return 0
     }
     {
-        gsub(/\t/, " "); s = $0; sub(/^ +/, "", s); sub(/\r$/, "", s)
+        s = $0; sub(/^[ \t]+/, "", s); sub(/\r$/, "", s)
+        shown = s; gsub(/\t/, "\\t", shown)
         is_comment = js ? (s ~ /^(\/\/|\/\*|\*)/) : (s ~ /^#/)
         ok = (index($0, "swallow-ok:") > 0)
         if (js) {
@@ -103,16 +113,16 @@ scan() {
                 t = s; gsub(/"([^"\\]|\\.)+"/, "\"s\"", t); gsub(/\047([^\047\\]|\\.)+\047/, "\"s\"", t); gsub(/`([^`\\]|\\.)+`/, "\"s\"", t)
                 sub(/[ \t]+\/\/.*$/, "", t); sub(/[ \t]*\/\*.*\*\/$/, "", t)
                 gsub(/(=>|function[^{]*\))[ \t]*\{[^{}]*\}/, "f", t); code = t
-                if (!ok && !prev_ok && (s ~ pv || s ~ pp || (depth > 0 && !inner && code ~ pr))) printf "%s\tcatch-value\t%d\t%s\n", F, NR, s
+                if (!ok && !prev_ok && (s ~ pv || s ~ pp || (depth > 0 && !inner && code ~ pr))) printf "%s\tcatch-value\t%d\t%s\n", F, NR, shown
                 if (depth > 0 && !inner && code ~ /(=>|function[^{]*\))[ \t]*\{$/) inner = depth
                 if (depth > 0) { depth += gsub(/\{/, "", t); depth -= gsub(/\}/, "", t); if (depth < 0) depth = 0 }
                 if (depth <= inner) inner = 0
                 if (code ~ pc) depth = (ok || prev_ok) ? 0 : 1
             }
         } else if (!is_comment && !ok && !prev_ok) {
-            if ($0 ~ pd && unread(s)) printf "%s\tcmdsub-devnull\t%d\t%s\n", F, NR, s
-            if ($0 ~ pt) printf "%s\ttrue-after-read\t%d\t%s\n", F, NR, s
-            if ($0 ~ pz) printf "%s\tdefault-zero\t%d\t%s\n", F, NR, s
+            if ($0 ~ pd && unread(s)) printf "%s\tcmdsub-devnull\t%d\t%s\n", F, NR, shown
+            if ($0 ~ pt) printf "%s\ttrue-after-read\t%d\t%s\n", F, NR, shown
+            if ($0 ~ pz) printf "%s\tdefault-zero\t%d\t%s\n", F, NR, shown
         }
         prev_ok = (is_comment && ok)
     }'

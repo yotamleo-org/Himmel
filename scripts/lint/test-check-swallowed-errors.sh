@@ -95,9 +95,11 @@ put scripts/hooks/g.sh '#!/usr/bin/env bash' 'a="$(cat x 2>/dev/null)" || return
 run
 if [ "$RC" -eq 0 ]; then pass "a line that looks at the result is clean"; else fail "handled -> rc=$RC: $OUT"; fi
 put scripts/hooks/g.sh '#!/usr/bin/env bash' 'a="$(cat x 2>/dev/null)"; b="$(cat y 2>/dev/null)" || return 1' 'a="$(cat x 2>/dev/null)"; b="$(cat y 2>/dev/null)"; rc=$?' \
-    'a="$(cat x 2>/dev/null)" || return 1; b="$(cat y 2>/dev/null)"; rc=$?'
+    'a="$(cat x 2>/dev/null)" || return 1; b="$(cat y 2>/dev/null)"; rc=$?' \
+    "a=\"\$(grep -F '(' x 2>/dev/null)\" || return 1; b=\"\$(cat y 2>/dev/null)\"" \
+    'a="$(cat x 2>/dev/null)" || { echo "this would exit 1"; a=""; }'
 run
-if [ "$RC" -eq 1 ] && has "g.sh:2" && has "g.sh:3" && ! has "g.sh:4"; then pass "a check of the second read does not cover the first"; else fail "two reads -> rc=$RC: $OUT"; fi
+if [ "$RC" -eq 1 ] && has "g.sh:2" && has "g.sh:3" && ! has "g.sh:4" && has "g.sh:5" && has "g.sh:6"; then pass "a check of the second read does not cover the first"; else fail "two reads -> rc=$RC: $OUT"; fi
 put scripts/hooks/g.sh '#!/usr/bin/env bash' 'a="$(cat x 2>/dev/null)" || return 0' 'b="$(cat x 2>/dev/null)" || continue'
 run
 if [ "$RC" -eq 1 ] && has "g.sh:2" && has "g.sh:3"; then pass "a silent way out is refused"; else fail "silent way out -> rc=$RC: $OUT"; fi
@@ -165,7 +167,9 @@ judged 0 "mjs: an answer that says it is unknown is clean"
 put scripts/t3/tab.sh '#!/usr/bin/env bash' $'n=$(wc -l x ||\techo 0)'
 { commit tab && g checkout -q main && g merge -q --ff-only t && g checkout -q t; } || fail "tab fixture"
 put scripts/t3/tab.sh '#!/usr/bin/env bash' $'n=$(wc -l x ||\techo 0) # other'
-judged 1 "a change behind a tab is seen" "tab.sh:2: default-zero: n=\$(wc -l x || echo 0) # other"
+judged 1 "a change behind a tab is seen" "tab.sh:2: default-zero: n=\$(wc -l x ||\\techo 0) # other"
+put scripts/t3/tab.sh '#!/usr/bin/env bash' 'n=$(wc -l x || echo 0)'
+judged 1 "a tab that became a space is a change" "tab.sh:2: default-zero"
 put scripts/t3/copy.sh '#!/usr/bin/env bash' "$L_ZERO" 'echo one' 'echo two' 'echo three' 'echo four'
 put scripts/t3/copy2.sh '#!/usr/bin/env bash' "$L_ZERO" 'echo one' 'echo two' 'echo three' 'echo four'
 put scripts/t3/old.sh '#!/usr/bin/env bash' 'exec bash scripts/t3/copy.sh'
