@@ -388,6 +388,12 @@ function mkdir_claim(s,   target, hit, before, rest, silent) {
     return !(hit in scratch)
 }
 
+function finish_mkdir_claim(following) {
+    if (mkdir_line && following !~ /^([[:space:]]*if[[:space:]]+claim_file[[:space:]]|[[:space:]]*claim_file[[:space:]].*&&[[:space:]]*break([[:space:];]|$))/)
+        print file[mkdir_file], "mkdir-claim", mkdir_line, mkdir_raw
+    mkdir_line = 0
+}
+
 function strip_prim_messages(s, drop_c,   n, i, out, cmd_pos, in_msg, c, nxt, j, tok, keep, raw, endp, inner, cleaned) {
     n = length(s)
     out = ""
@@ -1994,6 +2000,7 @@ function has_gnu_cmd_construct(s, depth,   n, i, c, j, k, ch, tok, u, base, rhs,
 }
 
 FNR == 1 {
+    finish_mkdir_claim("")
     for (v in tracked) delete tracked[v]
     for (v in scratch) delete scratch[v]
     for (v in bash_var) delete bash_var[v]
@@ -2116,8 +2123,15 @@ FNR == 1 {
     if (code ~ ENVIRON["MKTEMP_NOARG"]) finding("mktemp", FNR, $0)
     if (testfile && $0 ~ ENVIRON["COPIED_PROGRAM"]) finding("copied-program", FNR, $0)
     if (primitives && !testfile && FILENAME !~ /\/evidence\/drivers\//) {
+        if (mkdir_line && code !~ /^[[:space:]]*$/) finish_mkdir_claim(code)
         if (index(code, "=")) scratch_vars(code)
-        if (index(code, "mkdir") && mkdir_claim(code)) finding("mkdir-claim", FNR, $0)
+        if (index(code, "mkdir") && mkdir_claim(code)) {
+            if (code ~ /^[[:space:]]*if[[:space:]]+mkdir[[:space:]][^;&|]*;[[:space:]]*then[[:space:]]*$/) {
+                mkdir_file = FILENAME
+                mkdir_line = FNR
+                mkdir_raw = $0
+            } else finding("mkdir-claim", FNR, $0)
+        }
     }
     if (primitives && !has_prim_ok($0) && !has_prim_ok(previous)) {
         if (code ~ ENVIRON["PRIM_TMPDIR"]) finding("prim-tmpdir", FNR, $0)
@@ -2128,3 +2142,5 @@ FNR == 1 {
     octal_arith()
     kill_after()
 }
+
+END { finish_mkdir_claim("") }
