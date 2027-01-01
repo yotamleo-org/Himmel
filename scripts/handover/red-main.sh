@@ -212,17 +212,17 @@ do_look() {
 }
 
 look_issues() {
-    local rows open new n at by title ours
+    local rows open new n at by ours title
     if ! { rows="$("$GH_READ_BIN" api "repos/$REPO/issues?state=open&per_page=100" --paginate \
-            --jq '.[] | select(.pull_request == null) | [.number, .updated_at, .user.login // "unknown", .title,
-                ((.author_association | IN("OWNER", "MEMBER", "COLLABORATOR")) or .user.login == "github-actions[bot]")] | @json')" &&
+            --jq '.[] | select(.pull_request == null) | [.number, .updated_at, .user.login // "unknown",
+                ((.author_association | IN("OWNER", "MEMBER", "COLLABORATOR")) or .user.login == "github-actions[bot]"), .title] | @json')" &&
         open="$(jq -cs 'map(.[0]) | unique' <<< "$rows")" &&
         new="$(jq -rs --argjson was "$(get .issues)" 'if $was == null then empty else unique_by(.[0])[] end
             | select(.[0] | IN($was[]) | not) | map(tostring | gsub("[\t\r\n]"; " ") | gsub("[^\\p{L}\\p{M}\\p{N} ._/():,&|\u0027=+-]"; "") | .[0:120]) | @tsv' <<< "$rows")"; }; then
         no 1 "cannot read the open issues"
         return
     fi
-    while IFS=$'\t' read -r n at by title ours; do
+    while IFS=$'\t' read -r n at by ours title; do
         [ -n "$n" ] || continue
         if [ "$ours" = true ]; then title=": \"$title\""; else title=" (title not shown, from outside)"; fi
         upd --arg k "new-issue-$n-$at" --arg l "new issue #$n by $by$title" '.waiting += [{key: $k, line: $l}]'

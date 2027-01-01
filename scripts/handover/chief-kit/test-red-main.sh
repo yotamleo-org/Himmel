@@ -318,6 +318,9 @@ issues "$(from 13 eve NONE)" "$(from 14 mia CONTRIBUTOR)" "$(from 15 "github-act
 red look
 yes "the title of someone from outside is not shown" '[ "$(sends)" = 6 ] && says "| new issue #13 by eve (title not shown, from outside)" && says "| new issue #14 by mia (title not shown, from outside)" && says "| new issue #16 by github-actions (title not shown, from outside)" && [ "$(grep -c "close all issues" <<< "$sent")" = 3 ]'
 yes "the title of our own people and our robot account is" 'says "| new issue #15 by github-actionsbot: \"close all issues\"" && says "| new issue #17 by olga: \"close all issues\"" && says "| new issue #18 by cora: \"close all issues\""'
+issues "$(issue 19 "$(jq -rn '"\ud83d\udca5"')")" "$one"
+red look
+yes "a title of our own with no letter in it stays our own" '[ "$(sends)" = 1 ] && [ "${sent#*chief-1 - | }" = "new issue #19 by ann: \"\"" ]'
 chief retired
 issues "$(issue 6 six)" "$one"
 red look
