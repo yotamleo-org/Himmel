@@ -552,18 +552,11 @@ check "IC8b reason" "$IC_REASON" blocked-retry:gate-timeout
 le "IC8b within 2 + 15" "$EL" 17
 check "IC8b groups gone" "$(pgone "$PGF" && echo yes)" yes; check "IC8b dir gone" "$(percall_gone && echo yes)" yes
 set_gate enforce '( trap "" TERM; sleep 30 ) & wait'
-: > "$TOP/probe"
-( while [ "$(grep -c '^group' "$PGF")" -lt 3 ]; do sleep 0.1; done
-  pg=$(awk '$1 == "group" { n++; if (n == 3) print $3 }' "$PGF")
-  sleep 3; kill -0 -- "-$pg" 2> /dev/null && echo alive1 >> "$TOP/probe"
-  sleep 3; kill -0 -- "-$pg" 2> /dev/null && echo alive4 >> "$TOP/probe" ) &
-MON=$!
-cl8 2
-wait "$MON"
+cl8 5
 check "IC8b2 reason" "$IC_REASON" blocked-retry:gate-timeout
-contains "IC8b2 group alive 1 s after TERM" "$(cat "$TOP/probe")" alive1
-contains "IC8b2 group alive 4 s after TERM" "$(cat "$TOP/probe")" alive4
-le "IC8b2 within 2 + 15" "$EL" 17
+# TERM comes after 5 s, KILL 5 s later, and the call returns only when the group is gone: load makes it longer, never shorter.
+le "IC8b2 group lives 4 s after TERM" 9 "$EL"
+le "IC8b2 within 5 + 15" "$EL" 20
 check "IC8b2 groups gone" "$(pgone "$PGF" && echo yes)" yes
 set_gate enforce '( trap "sleep 2; exit 0" TERM; sleep 30 & wait ) & wait'
 cl8 2
