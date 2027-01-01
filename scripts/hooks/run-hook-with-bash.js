@@ -394,7 +394,6 @@ const MUST_RUN_CHAIN_MEMBERS = new Set([
   READINESS_GUARD,
 ]);
 
-// Himmel deleted these. A hook list from before still names them, and a name here is passed over when its file is gone.
 const REMOVED_CHECKS = new Set([
   'allow-thread-resolve.sh',
   'block-bank-lift-writes.sh',
