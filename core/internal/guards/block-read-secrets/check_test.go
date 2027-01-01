@@ -85,6 +85,22 @@ var shaped = []string{
 	"echo \"x\" | awk -e 'BEGIN{system(\"X\")}'",
 }
 
+// started are the forms in which another program starts X.
+var started = []string{
+	"find . -name x -exec X \\;", "find . -execdir X {} +", "find . -ok X ';'", "git -c alias.x='!X' x", "git -c alias.x='X' x",
+	"git -c core.pager='X' log", "git -c core.sshCommand='X' fetch", "git -c core.fsmonitor='X' status",
+	"git -c sequence.editor='X' rebase", "git -c diff.external='X' diff", "git -c pager.log='X' log", "git rebase -x 'X' main",
+	"git rebase --exec='X' main", "git bisect run X", "git submodule foreach 'X'", "git submodule foreach X",
+	"git fetch --upload-pack 'X' origin", "git clone --upload-pack='X' a b", "git push --receive-pack 'X' origin",
+	"git archive --exec='X' main", "cd docs && git bisect run X", "ls | git bisect run X", "fd x -x X", "fd -HIx X",
+	"fd x --exec-batch=X", "parallel X ::: a", "watch -n 5 X", "flock f X", "flock -w 5 f -c 'X'", "taskset -c 0 X",
+	"systemd-run --user -p A=b X", "script -qc 'X' /dev/null", "su -c 'X' user", "ssh -o ProxyCommand='X' host",
+	"rsync -a -e 'X' a b:c", "tar -xf a.tar --to-command='X'", "tar -cf a.tar --checkpoint-action=exec='X' d",
+}
+
+// startable are harmless and secret commands for X.
+var startable = []string{"cat .env", "cat README.md", "ls", "cat link", "printenv", "git log", "head -n 3 keylink"}
+
 // swaps replace one word at a time of the two long cost lines.
 var swaps = []string{
 	".env", "printenv", "env", "set", "-x", "xargs", "$f", "$n", "$HOME", "'*'", "*", "link", "keylink", "{", "}", "(",
@@ -235,6 +251,11 @@ func payloads(t *testing.T, w world) map[string][]string {
 			if (i+j)%2 == 0 || i < 3 {
 				add("long forms", bash(strings.ReplaceAll(s, "X", a)))
 			}
+		}
+	}
+	for _, form := range started {
+		for _, c := range startable {
+			add("started", bash(strings.ReplaceAll(form, "X", c)))
 		}
 	}
 	for _, c := range long() {
