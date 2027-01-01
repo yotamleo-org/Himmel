@@ -2442,12 +2442,12 @@ case_old_runner_cut() {
     publish "$CASE_NAME"
     swap "$WT/scripts/ci/run-shell-tests.sh" 'checkout_guard="${SUITE_CHECKOUT_GUARD:-}"
 unset SUITE_CHECKOUT_GUARD' 'checkout_guard=""; : "${SUITE_CHECKOUT_GUARD:-}"'
-    write "$T/test-writes.sh" 'echo left >stray.txt'
-    jobs_are writes unending
+    write "$T/test-a-writes.sh" 'echo left >stray.txt'
+    jobs_are a-writes unending
     ask google
     check "old-runner-cut: the run counts" ran_at google
-    check "old-runner-cut: the suite passed there" grep -q "^\[PASS\] .*test-writes.sh" "$OUT/logs/batch.log"
-    check "old-runner-cut: a runner that does not look itself gives its writer no pass" says writes red 125 "the checkout there was not the head's tree: stray.txt"
+    check "old-runner-cut: the suite passed there" grep -q "^\[PASS\] .*test-a-writes.sh" "$OUT/logs/batch.log"
+    check "old-runner-cut: a runner that does not look itself gives its writer no pass" says a-writes red 125 "the checkout there was not the head's tree: stray.txt"
 }
 case_shell_look_limit() {
     own_anchor
