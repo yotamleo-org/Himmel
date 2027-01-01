@@ -388,6 +388,8 @@ asked_before() {
 cp "$src_scripts/codex/codex-profiles.json" "$CLONE/scripts/codex/codex-profiles.json" || exit 1
 cp "$src_scripts/t3/antigravity-profiles.json" "$CLONE/scripts/t3/antigravity-profiles.json" || exit 1
 asked_before antigravity_worker refreshed
+step sync_t3_providers
+check_has "and the next update looks after the menu" "row updated" "$OUT"
 asked_before codex_design refreshed
 asked_before codex_second-account left
 asked_before grok_worker left

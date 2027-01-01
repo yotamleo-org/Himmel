@@ -333,8 +333,8 @@ update_codex() {
     fi
     if [ -n "$market" ]; then
         ! grep -Eq "^[[:space:]]*\[(marketplaces\.[\"']?${market}[\"']?|plugins\.[\"'][^\"']+@${market}[\"'])\]" "${CODEX_HOME:-$HOME/.codex}/config.toml" 2>/dev/null || ours=1
+        for dir in "$cache/$market"/*/*/; do [ ! -d "$dir" ] || ours=1; done
         for dir in "$cache/$market"/*/; do
-            [ ! -d "$dir" ] || ours=1
             name="${dir%/}"; name="${name##*/}"
             case "$defaults" in *" $name "*) continue ;; esac
             have=""

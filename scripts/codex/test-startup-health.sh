@@ -375,10 +375,10 @@ printf '[marketplaces.other]\nsource = "x"\n' > "$H/config.toml"
 health() { rc=0; out="$(unset HIMMEL_USER_SCOPE_INSTALL HIMMELCTL_CACHE_DIR CLAUDE_CONFIG_DIR; HOME="$TMP/projhome" CODEX_HOME="$H" bash "$DETECT" 2>&1)" || rc=$?; }
 health
 check_rc 0 "$rc" "project install, Codex never set up for every project -> exit 0"
-mkdir -p "$H/plugins/cache/$MARKET"
-health
-check_rc 0 "$rc" "project install, only an empty folder is there -> exit 0"
 mkdir -p "$H/plugins/cache/$MARKET/himmel-ops"
+health
+check_rc 0 "$rc" "project install, only an empty plugin folder is there -> exit 0"
+mkdir -p "$H/plugins/cache/$MARKET/himmel-ops/1.0.0"
 health
 check_rc 1 "$rc" "project install, but the plugins were set up once and are lost -> exit 1"
 want_line '^WARN plugin-unregistered:' "$out" "the lost set-up is named"

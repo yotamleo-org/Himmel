@@ -380,12 +380,12 @@ codex_wait_case "project install, a foreign plugin in Codex" "$idle" 0 waits "in
 export HIMMEL_USER_SCOPE_INSTALL=1
 codex_wait_case "user-wide install, a foreign plugin in Codex" "$idle" 0 runs ""
 unset HIMMEL_USER_SCOPE_INSTALL
-mkdir -p "$CODEX_HOME_C/plugins/cache/himmel"
+mkdir -p "$CODEX_HOME_C/plugins/cache/himmel/himmel-ops"
 codex_wait_case "project install, only an empty folder of Himmel's in Codex" "$idle" 0 waits "installed in projects only"
 printf '[plugins."himmel-ops@himmel"]\nenabled = true\n' > "$CODEX_HOME_C/config.toml"
 codex_wait_case "project install, Himmel's plugins in Codex's settings but their files lost" "$idle" 0 runs ""
 rm "$CODEX_HOME_C/config.toml"
-mkdir -p "$CODEX_HOME_C/plugins/cache/himmel/himmel-ops"
+mkdir -p "$CODEX_HOME_C/plugins/cache/himmel/himmel-ops/1.0.0"
 codex_wait_case "project install, Himmel's plugins in Codex" "$idle" 0 runs ""
 rm "$CW/root/scripts/lib/user-scope-install.sh" "$CW/root/scripts/codex/himmel-plugin-set.conf"
 CODEX_HOME_C="$TMP/codex-present"
