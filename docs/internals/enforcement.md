@@ -2376,8 +2376,8 @@ regression rows. The detection half is `detect-token-in-output.sh` below.
   without piping content to stdout, so .env rotation/edit keeps working.
   The exemption is read from the program's own option list; a command whose
   options cannot be read that way, a script or program that may write outside
-  the edited file, or an `awk` operand that is not a regular file, gets the
-  full scan. So does a `sed` script with a dollar address such as `$a`,
+  the edited file, an `awk` operand that is not a regular file, or an `awk`
+  edit after a change of folder (`cd`, `env -C`), gets the full scan. So does a `sed` script with a dollar address such as `$a`,
   because the variable re-read takes it for a variable; a line number works.
 
 `sed` and `awk` WITHOUT `-i`/`--in-place` ARE blocked, because they

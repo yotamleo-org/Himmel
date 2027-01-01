@@ -764,7 +764,7 @@ rs_edits_in_place() {
         done
         return 0
     fi
-    [ "$j" -lt "$k" ] || return 1
+    [ "$j" -lt "$k" ] && [ "${GU_CWD_UNKNOWN:-0}" = 0 ] || return 1
     for w in "${words[@]}"; do
         d=${w//[\'\"\\]/}
         if [ -e "$d" ] && [ ! -f "$d" ]; then return 1; fi
