@@ -130,10 +130,12 @@ t0=$SECONDS
 assert_rc 'paren-pair run x5000 then shutdown (linear)' 2 "$(run_case "$(j_bash "echo hi$pad; shutdown now")")"
 if [ $((SECONDS - t0)) -gt $((4 * BX)) ]; then
     echo "FAIL paren-pair run x5000 took $((SECONDS - t0))s (budget $((4 * BX))s)"; FAILED=$((FAILED + 1)); fi
+pushd "$(dirname "$0")/../lib" >/dev/null || exit 1
 # shellcheck source=../lib/timeout-bin.sh
-. "$(cd "$(dirname "$0")" && pwd)/../lib/timeout-bin.sh"
+. ./timeout-bin.sh
+popd >/dev/null || exit 1
 [ -n "$_TIMEOUT_BIN" ] || { echo "FAIL no timeout command, so a check without an answer would hang this suite"; exit 1; }
-run_bounded() { printf '%s' "$1" | "$_TIMEOUT_BIN" -k 5 60 bash "$(dirname "$HOOK")/../lib/sandbox-run.sh" -- bash "$HOOK" >/dev/null 2>&1; echo "$?"; }
+run_bounded() { printf '%s' "$1" | "$_TIMEOUT_BIN" -k 5 60 bash "$(cd "$(dirname "$HOOK")/../lib" && pwd)/sandbox-run.sh" -- bash "$HOOK" >/dev/null 2>&1; echo "$?"; }
 pad=$(awk 'BEGIN{for(i=0;i<3000;i++) printf "\"a%d b\" ", i}')
 t0=$SECONDS
 assert_rc 'quoted words x3000 ok (linear)' 0 "$(run_bounded "$(j_bash "cat $pad")")"
