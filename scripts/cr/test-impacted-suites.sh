@@ -4039,9 +4039,10 @@ mkdir() {
 hold() {
     echo in >> "$fl_lock_dir/in"
     for _ in $(seq 200); do
-        [ ! -e "$fl_lock_dir/done" ] && [ "$(wc -l < "$fl_lock_dir/in")" -lt 2 ] || break
+        [ ! -e "$fl_lock_dir/done" ] && [ "$(wc -l < "$fl_lock_dir/in")" -lt 2 ] || return 0
         sleep .1
     done
+    echo 'the other caller never came' >> "$fl_lock_dir/in"
 }
 rm() {
     if [ "$*" = "-rf -- $fl_lock_dir/head-deadbeef.lock" ] && grep -qx 2147483646 "$3/pid"; then

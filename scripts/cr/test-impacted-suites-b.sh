@@ -3,3 +3,4 @@
 # selector: names test-impacted-suites.sh impacted-suites.sh anchor-handoff.sh impacted-selection.sh suite-coverage.sh timeout-bin.sh
 set -uo pipefail
 exec bash "$(dirname "$0")/test-impacted-suites.sh" --part b
+
