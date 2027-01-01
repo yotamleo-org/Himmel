@@ -37,7 +37,7 @@ suite a-writes 'echo left > "$R/suites/stray"; echo changed > "$R/suites/tracked
 suite b-reads '[ ! -e "$R/suites/stray" ] && [ "$(cat "$R/suites/tracked")" = kept ]'
 run 1
 echo "one suite writes into the checkout, the next one reads it: exit $rc"
-grep -E '^ran [0-9]+ suites/' "$case_dir/manifest"
+sed -n 's#^ran \([0-9]*\) suites/test-\(.*\)\.sh$#\2: result \1#p' "$case_dir/manifest"
 grep -Fxq 'ran 1 suites/test-a-writes.sh' "$case_dir/manifest" || fail writer-not-refused
 grep -Fxq 'ran 0 suites/test-b-reads.sh' "$case_dir/manifest" || fail reader-lost-its-result
 [ ! -e "$R/suites/stray" ] && [ "$(cat "$R/suites/tracked")" = kept ] || fail checkout-not-put-back
