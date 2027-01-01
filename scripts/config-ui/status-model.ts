@@ -460,7 +460,7 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
   };
   const recordOf = recordsOf(f);
   const isOpenKey = (key: string) => { const i = issues.get(key); return !!i && isOpen(bucketOf(i)); };
-  const sourcesIn = (...states: Src["state"][]) => ROW_SOURCES.filter((id) => states.includes(f.sources[id].state)).map((id) => SOURCE_NAMES[id]).join(" and ");
+  const sourcesIn = (...states: Src["state"][]) => new Intl.ListFormat("en-GB").format(ROW_SOURCES.filter((id) => states.includes(f.sources[id].state)).map((id) => SOURCE_NAMES[id]));
   const cannotRead = sourcesIn("error"), stillReading = sourcesIn("reading"), notHere = sourcesIn("absent", "disabled");
   const workOn = (key: string) => (db?.rows ?? []).filter((r) => r.type === "work" && keysIn(String(r.body.where ?? "")).includes(key));
   const openPieces = new Set((work?.audit?.pieces ?? []).filter((p) => p.state !== "main" && p.state !== "letgo").map((p) => p.ticket));
@@ -500,6 +500,7 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
     if (stillReading) return `still reading ${stillReading}`;
     const missing = f.jira ? keys.filter((k) => !issues.has(k)).length : 0;
     if (missing) return keys.length === 1 ? "its ticket is not in the Jira copy" : `${missing} of its ${keys.length} tickets ${missing === 1 ? "is" : "are"} not in the Jira copy`;
+    if (keys.some((k) => sessions.get(k)?.some((s) => s.kind !== "chief"))) return "a session is on it, but nothing is being built yet";
     return notHere ? `no sign of work on it, and ${notHere} cannot be seen here` : "no sign of work on it";
   };
   /** The reason given when the work was let go, else how the ticket was closed. */

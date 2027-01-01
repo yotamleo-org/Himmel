@@ -729,7 +729,7 @@ test("lines placed with the shift command stand in front, behind and parked", as
 
 if (!OWN) test("14220: every line says why it waits, was let go or is not known", async ({ page }) => {
   await open(page, "jira");
-  const shift = (...args: string[]) => execFileSync(process.execPath, [join(__dirname, "../../../state/lines.mjs"), "shift", ...args, "--by", "chief-t", "--why", "review", "--owner", "desk"], { env: { ...process.env, ...seeded }, encoding: "utf8" });
+  const shift = (...args: string[]) => execFileSync(process.execPath, [join(__dirname, "../../../state/lines.mjs"), "shift", ...args, "--by", "chief-t", "--why", "review", "--owner", "mcp:builder-1"], { env: { ...process.env, ...seeded }, encoding: "utf8" });
   const shot = async (name: string) => {
     if (process.env.E2E_SHOTS) await page.locator(name.endsWith("now") ? '[data-block="now-list"]' : ".w21-order").screenshot({ path: join(process.env.E2E_SHOTS, `14220-${name}.png`) });
   };
