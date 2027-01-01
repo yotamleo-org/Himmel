@@ -304,6 +304,7 @@ for mode in first unborn only busy moved overtaken; do
     git -C "$tl" rm -q .worktreeinclude; git -C "$tl" commit -q --no-verify -m "chore: drop it"
   fi
   if [ "$mode" = first ]; then
+    mkdir -p "$tl/.git/hooks"
     cat > "$tl/.git/hooks/prepare-commit-msg" <<'HOOK'
 #!/bin/sh
 echo >> "$1"
