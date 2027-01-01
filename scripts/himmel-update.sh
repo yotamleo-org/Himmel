@@ -1888,6 +1888,11 @@ update_config_ui() {
     echo "==> config UI rebuild (scripts/config-ui/agui-web/dist)"
     bun=$(resolve_bun 2>/dev/null) || bun=""
     if [ -z "$bun" ]; then
+        if [ ! -d "$web/dist" ] && [ ! -e "${HIMMELCTL_SYSTEMD_USER_UNIT_DIR:-$HOME/.config/systemd/user}/$unit" ]; then
+            rm -f "$pending"
+            STATUS_config_ui="skipped"; DETAIL_config_ui="not set up here — to use it, install bun (https://bun.sh) and run: himmelctl ui"
+            return 0
+        fi
         mkdir -p "${pending%/*}" 2>/dev/null && : > "$pending" 2>/dev/null || true
         STATUS_config_ui="failed"; DETAIL_config_ui="bun not on PATH — the config UI was not rebuilt; $unit (if running) still serves the old build; install bun, the next update retries"
         return 1
@@ -1986,7 +1991,7 @@ update_cgroup_watch() {
     fi
     [ "$gitdir" = "$common" ] || return 0
     for name in warden sampler; do
-        unit="himmel-cgroup-$name.service"; files="cgroup-sampler.ts ../himmelctl/lib/cgroup.js ../config-ui/station-pressure.ts ../config-ui/token-file.ts"
+        unit="himmel-cgroup-$name.service"; files="cgroup-sampler.ts ../handover/chief-kit/redact.mjs ../himmelctl/lib/cgroup.js ../config-ui/station-pressure.ts ../config-ui/token-file.ts"
         [ "$name" != warden ] || files="cgroup-warden.ts ../config-ui/agui/fleet.ts $files"
         grep -Fxq "ExecStart=/usr/bin/env bun $dir/cgroup-$name.ts" "$units/$unit" 2>/dev/null || continue
         state=$(systemctl --user is-active "$unit" 2>/dev/null) || true
@@ -4918,7 +4923,7 @@ if [ ! -e "$ROOT/.git" ] && { [ "${1:-}" != "--plugins-check" ] && [ "${1:-}" !=
     if [ -L "$(dirname "$ROOT")/current" ] && [ "$(dirname "$ROOT")/current" -ef "$ROOT" ]; then
         NONGIT_ROUTE="run \`himmelctl update\` — this is a versioned release-tarball install ($(dirname "$ROOT")/current), which it updates by download, sha256 verify, extract into a new version directory and an atomic swap of current"
     else
-        NONGIT_ROUTE="update through the package manager that installed it (Arch: pacman -Syu himmel), or download the next release tarball from the releases page, verify its sha256 checksum and extract it into a fresh directory (or remove $ROOT first) — extracting over the existing tree keeps files the new release deleted"
+        NONGIT_ROUTE="use the way it was installed: for an Arch package, set the new version and checksum in packaging/aur/PKGBUILD and run makepkg -si there (himmel is not on the AUR yet); for a release tarball, download the next release tarball from the releases page, verify its sha256 checksum and extract it into a fresh directory (or remove $ROOT first) — extracting over the existing tree keeps files the new release deleted"
     fi
     if [ "${1:-}" != "--check" ] && [ "${1:-}" != "--dry-run" ]; then
         echo "update: $ROOT is not a git checkout (no .git), so there is no upstream to pull — nothing was changed." >&2

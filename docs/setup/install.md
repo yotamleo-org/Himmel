@@ -388,16 +388,16 @@ named once, and every later mention in this guide is qualified.
 |---|---|---|---|
 | **Install profile** | `starter`, `luna`, `operator`, `custom` — resolving to the manifest categories `core`, `luna`, `all` | [`scripts/install/manifest.json`](../../scripts/install/manifest.json) membership | *Which items* the installer wants present |
 | **Saved install-profile file** | any `*.install-profile.json` | [`docs/setup/profiles/`](profiles/README.md), or the wizard's own cache | *Your recorded answers* — scope, install profile, plugin set, release channel — replayable with `--from-profile <file>` |
-| **Plugin profile** | `lean`, `full` | the always-on and on-demand tiers in [`docs/setup/settings-template.json`](settings-template.json), toggled with `/profile` | *Which marketplace plugins* are enabled in your Claude Code sessions |
+| **Plugin profile** | `lean`, `full` | the always-on and on-demand tiers in [`docs/setup/settings-template.json`](settings-template.json), toggled with `himmelctl profile` | *Which marketplace plugins* are enabled in your Claude Code sessions |
 
 They are independent. A `starter` install profile with the `lean` plugin
 profile, recorded in a saved install-profile file, is the ordinary adopter
 setup, and is exactly what `--scope project` gives you.
 
-The plugin profile toggles with `/profile`, which runs
-`scripts/machine-setup/plugin-profile.sh`: `/profile lean` turns every
-on-demand plugin off, `/profile full` turns them all on, and
-`/profile enable <plugin>` or `/profile disable <plugin>` toggles one. Which
+A starter install for one project turns on one plugin, `himmel-ops`. Add another to this project with
+`claude plugin install <name>@himmel --scope project`. Run from your project,
+`himmelctl profile lean` turns the installed on-demand plugins off there and `profile full` turns
+them on; right after this guide none is installed ([more or fewer plugins](profiles/README.md#more-or-fewer-plugins)). Which
 plugins are always on and which are on-demand is the `enabledPlugins` block of
 [`docs/setup/settings-template.json`](settings-template.json). A separate
 file, `scripts/lanes/plugin-profiles.json`, picks the plugins each dispatched
@@ -411,7 +411,7 @@ computer already has himmel installed for every project, see
 [An existing machine-wide install](migrating.md#an-existing-machine-wide-install).
 
 This guide uses project scope; pick one value from each of the other three axes. Nothing here is a package
-deal, and every guard has an off switch (see
+deal, and most guards have an off switch (see
 [configuration.md](../configuration.md) for the full map).
 
 | Axis | Choice | What lands | What it requires | What it costs |
@@ -423,8 +423,8 @@ deal, and every guard has an off switch (see
 | **Release channel** | unset (no recorded channel) | `git pull --ff-only` on your branch | Nothing | You track the tip, including work in progress — this is the *fallback*, not what a fresh install records |
 | | `stable` | The highest `vX.Y.Z` tag | Nothing | You update only when a release is cut |
 | | `pre` | The highest tag including `-pre.N` | Nothing | Prereleases, so earlier fixes and earlier breakage |
-| **Plugin profile** | `lean` (what the install records) | The everyday plugin set | Nothing | Fewer skills loaded, less context spent per session |
-| | `full` (later, with `/profile full`) | Every marketplace plugin | Nothing | More context per session for surfaces you may never invoke |
+| **Plugin profile** | `lean` (what the install records) | `himmel-ops` in a starter project | Nothing | Fewer skills loaded, less context spent per session |
+| | `full` (`himmelctl profile full`) | Every on-demand plugin that is installed | Such a plugin, installed first | More context per session for surfaces you may never invoke |
 
 Item membership is **data, not prose**. Read
 [`scripts/install/manifest.json`](../../scripts/install/manifest.json) rather
@@ -439,7 +439,7 @@ written tracks the tip.
 ### Minimal config
 
 - **`USER_SLUG`:** your kebab-case handle. Skip it and himmel derives one from
-  `git config user.name`. That is the whole required configuration.
+  your login at the Git host, else from `git config user.name`. Nothing else is required.
 - **Everything else is opt-in.** The companion vault, Telegram and Jira
   are all absent until you configure them; the harness runs fully without any of
   them. A starter install through `himmelctl install` sets up qmd search unless
@@ -447,9 +447,10 @@ written tracks the tip.
   install chose. A direct `adopt.sh` run sets up neither qmd nor the Jira CLI
   unless asked with `--with-qmd` or `--with-jira`. The wizard also adds
   `--with-qmd` for the `luna` and `operator` presets and `--with-jira` for
-  `operator` or a Jira tracker. Add Jira later by filling the `JIRA_*` values
-  in `.env` (the local CLI needs four values and no cloud ID), then re-running
-  from your project root:
+  `operator` or a Jira tracker. Add Jira later: put
+  `JIRA_BASE_URL`, `JIRA_EMAIL` and `JIRA_PROJECT_KEY` in `~/.himmel/himmel.conf`
+  and the token in the keyring (`~/himmel/scripts/lib/himmel-secrets put --stdin JIRA_API_TOKEN`
+  reads it from standard input), then run this from your project root:
   `bash ~/himmel/scripts/adopt.sh --profile core --scope project --with-jira`.
 - **Handover state:** the install copies the `/handover-resume` command and
   `scripts/handover/set-handover-dir.sh`. Run
@@ -473,7 +474,7 @@ written tracks the tip.
 
 ### Adapting himmel to a repo that is not himmel
 
-himmel's gates encode himmel's own conventions. Six of them will not fit your
+himmel's gates encode himmel's own conventions. Five of them may not fit your
 repo unchanged. Each is *what it assumes → how to change it → how to turn it
 off*.
 
@@ -485,19 +486,7 @@ extended-regex. To switch it off entirely, set `TICKET_ID_REQUIRED=0`. The
 conventional-commit shape is still enforced, only the ticket reference is
 dropped.
 
-**2. Attestation trailers.** Two pre-push gates ask you to *attest*, in the
-commit message, that you did something a machine cannot verify:
-`Platforms tested: <os>` on shell and script diffs
-([`scripts/hooks/check-platforms-tested.sh`](../../scripts/hooks/check-platforms-tested.sh))
-and `Security reviewed: <token>` on non-docs code
-([`scripts/hooks/check-security-reviewed.sh`](../../scripts/hooks/check-security-reviewed.sh)).
-Both belong in the **first** commit of a branch, written after actually testing
-and reviewing: the gate fires at push, far too late to teach the habit. They
-are opt-in for adopters: they run only if you list the `platforms-tested` and
-`security-reviewed` hook ids in your own `.pre-commit-config.yaml`. Omit the ids
-and neither ever fires.
-
-**3. `.single-writer`: the one you will want on day one.** `block-edit-on-main`
+**2. `.single-writer`: the one you will want on day one.** `block-edit-on-main`
 refuses edits in the project's own checkout on any branch (a linked worktree and
 an untracked, gitignored file are free), which is correct for a review-gated team repo and wrong for a personal
 repo you edit in place. A `.single-writer` file at that repo's root allows edits
@@ -520,8 +509,8 @@ only and does not change the git hooks: a commit on `main` or `master` is still 
 commit on a branch and fast-forward as in
 [Persist](#persist-commit-it-before-you-branch).
 
-**4. The worktree workflow, and where the off switch goes.** `/worktree` creates an
-isolated branch and worktree next to your `.claude/` directory; `block-edit-on-main`
+**3. The worktree workflow, and where the off switch goes.** `bash scripts/worktree.sh feat/<name>`
+creates an isolated branch and worktree; `block-edit-on-main`
 keeps edits inside one. For a deliberate one-off, the off switch for that hook is
 `EDIT_ON_MAIN_OK=1`, and it must be set in the shell that **launches**
 Claude Code (`EDIT_ON_MAIN_OK=1 claude`). A per-call prefix inside a session does
@@ -530,12 +519,14 @@ reach the commit check: `check-worktree-isolation` does not read it, and a commi
 on `main` or `master` is still refused. This is the most
 common adopter confusion; it is worth reading twice.
 
-**5. Which guards you may disable, and which you should not.** Disabling is
-per-hook: remove the stanza from the `.claude/settings.json` the installer
-wired, or the hook id from `.pre-commit-config.yaml`.
-- **Reasonable to disable:** the ticket-ID requirement, the attestation
-  trailers, the doc-freshness warn-only hook, and the backend-routing guard
-  (`block-backend-tier.sh`) if you have no Jira.
+**4. Which guards you may disable, and which you should not.** Most guards have a switch of
+their own, listed in [configuration.md](../configuration.md#32-session-gates-claude-code-hooks).
+To take out one that the installer wrote, remove its entry from both `settings.json` and
+`settings.local.json` in the project's `.claude/`: most guards stand in both. If the project
+also has Codex checks, remove it from `.codex/hooks.json` too. The next install puts it back. A guard
+that comes with a plugin has no entry there: use its switch if it has one, or turn the plugin off. A git check listed in your own
+`.pre-commit-config.yaml` goes when you remove its id there.
+- **Reasonable to disable:** the ticket-ID requirement.
 - **Keep:** `block-read-secrets.sh` (stops `.env`, `*.pem`, `id_rsa` and
   friends from reaching the model as tool results). To block destructive commands
   too, turn on the `himmel-guard` plugin (next bullet): its
@@ -552,13 +543,13 @@ wired, or the hook id from `.pre-commit-config.yaml`.
   `himmel-ops` for the busy-loop or web-token guard outside himmel, enable
   `himmel-guard` to keep it.
 
-**6. Optional subsystems: skip these on a first install.** None of them is part of
+**5. Optional subsystems: skip these on a first install.** None of them is part of
 the portable core, and skipping them changes nothing about the hooks or the
 worktree workflow.
 
 | Subsystem | What it is | Skip signal |
 |---|---|---|
-| Jira (`scripts/jira/`) | Local Jira CLI plus the backend-routing guard | Absent without `JIRA_*` credentials; the guard never fires |
+| Jira (`scripts/jira/`) | Local Jira CLI | From a git checkout it is built only when you ask for it with `--with-jira`, or choose Jira or `operator` in the wizard. A release download brings it built; without the `JIRA_*` values it cannot reach Jira |
 | luna / Obsidian (`scripts/luna/`) | Vault management and the clip pipeline | Not in the `core` install profile at all |
 | Telegram (`scripts/telegram/`) | Remote dispatch and chat bridge | Absent without a bot token |
 | AFK (unattended) mode (`scripts/afk/`) | Unattended multi-ticket dispatch | Depends on handover plus Jira |
@@ -586,7 +577,7 @@ machine, run `bash scripts/antigravity/install-antigravity-backstop.sh --enable-
 | See what drifted | `node ~/himmel/scripts/himmelctl/bin.js status` |
 | Fix what drifted | `node ~/himmel/scripts/himmelctl/bin.js ensure` |
 | Update the harness | `bash ~/himmel/scripts/himmel-update.sh` (or `/himmel-ops:himmel-update` once `himmel-ops` is installed), then the install again from your project (Claude Code's own `autoUpdate` does **not** deliver himmel) |
-| Diagnose a sick install | `/himmel-doctor` (`--fix` repairs the node wiring) |
+| Diagnose a sick install | `/himmel-ops:himmel-doctor`. It names the fault and the remedy; to repair the hook entries, run the install again from your project |
 | Preview an offboard | `node ~/himmel/scripts/himmelctl/bin.js uninstall --dry-run` (or `-n`) |
 | Offboard | `node ~/himmel/scripts/himmelctl/bin.js uninstall` (add `--yes` when there is no terminal to confirm) |
 

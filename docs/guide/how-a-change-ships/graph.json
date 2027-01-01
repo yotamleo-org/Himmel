@@ -6,7 +6,7 @@
     "project": "a starter install copies it into your project (scripts/adopt.sh PORTABLE_FILES)",
     "clone": "it runs from your himmel clone; a starter install does not copy it",
     "plugin": "a plugin; a starter install turns on himmel-ops only",
-    "human": "you, or the chief's GO; a judge only on trust paths"
+    "human": "you, or automatic merge once the checks are green"
   },
   "inputs": [
     {
@@ -55,34 +55,30 @@
         230,
         52
       ],
-      "what": "The chief, a long-running session you talk to, turns tickets into work. Ready tickets start together as a parallel wave; a ticket that needs another one merged first waits in a dependency chain. Which release a ticket belongs to is the release manager's ruling, not the chief's.",
+      "what": "The chief, a long-running session you talk to, turns tickets into work. Ready tickets start together as a parallel wave; a ticket that needs another one merged first waits in a dependency chain. Working alone, you are the one who picks the next change.",
       "loop": [
         "Pick the next ticket",
         "See which files it shares with running workers",
-        "Write the brief and the worktree",
-        "Start the worker"
+        "Write the brief",
+        "Start the worker in its own worktree"
       ],
       "chains": [
         {
           "title": "Starting a worker",
           "rows": [
             {
-              "k": "cap",
-              "q": "Is the fleet at its size cap?",
-              "by": "the usage check",
+              "k": "first",
+              "q": "Does the ticket need another one merged first?",
+              "by": "the list of ready tickets",
               "outcome": {
                 "kind": "refuse",
                 "text": "Wait"
               },
-              "next": "The chief waits until a worker finishes.",
+              "next": "It starts when the other one is on main.",
               "source": {
-                "file": "scripts/lib/usage-preflight.sh",
-                "line": 746,
-                "text": "emit SKIPPED-FLEET"
-              },
-              "reach": {
-                "kind": "project",
-                "text": "in your project"
+                "file": "scripts/handover/chief-kit/next-dispatchable.sh",
+                "line": 32,
+                "text": "(EXCLUDE_LABELS) and has no unresolved"
               }
             },
             {
@@ -93,18 +89,18 @@
                 "kind": "allow",
                 "text": "Allow"
               },
-              "next": "The worker starts in its own thread, with a one-time token for later changes of plan.",
+              "next": "The worker starts in its own T3 Code thread.",
               "end": true
             }
           ],
           "try": [
             {
-              "hit": "cap",
-              "label": "the fleet is full"
+              "hit": "first",
+              "label": "it builds on another ticket"
             },
             {
               "hit": "ok",
-              "label": "there is a free slot"
+              "label": "nothing stands in its way"
             }
           ]
         }
@@ -448,63 +444,6 @@
               }
             },
             {
-              "k": "owed",
-              "q": "Code changed since the last clean review?",
-              "by": "the review-before-push check",
-              "outcome": {
-                "kind": "allow",
-                "text": "Allow, review owed"
-              },
-              "next": "The push goes through and leaves a review-owed marker, which the pull-request check reads.",
-              "source": {
-                "file": "scripts/hooks/check-cr-before-push.sh",
-                "line": 969,
-                "text": "→ code-review: marker written for ${branch}"
-              },
-              "reach": {
-                "kind": "clone",
-                "text": "from your himmel clone"
-              }
-            },
-            {
-              "k": "platforms",
-              "q": "Script changes with no `Platforms tested:` line in a commit or the PR body?",
-              "by": "the platforms-tested check",
-              "outcome": {
-                "kind": "refuse",
-                "text": "Refuse"
-              },
-              "next": "Name the systems you tested on, such as `Platforms tested: linux`, in the branch's first commit.",
-              "source": {
-                "file": "scripts/hooks/check-platforms-tested.sh",
-                "line": 181,
-                "text": "attestation was found in any non-merge commit"
-              },
-              "reach": {
-                "kind": "clone",
-                "text": "from your himmel clone"
-              }
-            },
-            {
-              "k": "security",
-              "q": "Code changes with no `Security reviewed:` line in a commit or the PR body?",
-              "by": "the security-reviewed check",
-              "outcome": {
-                "kind": "refuse",
-                "text": "Refuse"
-              },
-              "next": "Say how you checked it, such as `Security reviewed: manual — <what you did>`, in the branch's first commit.",
-              "source": {
-                "file": "scripts/hooks/check-security-reviewed.sh",
-                "line": 247,
-                "text": "'Security reviewed:' attestation was found in any non-merge commit on"
-              },
-              "reach": {
-                "kind": "clone",
-                "text": "from your himmel clone"
-              }
-            },
-            {
               "k": "ok",
               "q": "Otherwise",
               "by": "",
@@ -526,7 +465,7 @@
               "label": "you force-push to main"
             },
             {
-              "hit": "owed",
+              "hit": "ok",
               "label": "you push your branch"
             }
           ]
@@ -662,7 +601,7 @@
         210,
         52
       ],
-      "what": "A reader checks the diff. Once the reader has no findings, a judge checks the request and proof. Both are read-only and use a different model family from the author when available. The report says when only one family is available.",
+      "what": "A reader checks the diff. Once the reader has no findings, a judge checks the request and proof. Both are read-only and use a different model family from the author when available. The report says when only one family is available. That is the order of the review command. In Himmel's own repository both start side by side, before the pull request opens. You start the review yourself: nothing refuses a pull request that had none.",
       "loop": [
         "Read the diff",
         "Repair findings",
@@ -687,21 +626,6 @@
                 "file": ".claude/commands/pr-check.md",
                 "line": 17,
                 "text": "After any edit, commit and return to the reader"
-              }
-            },
-            {
-              "k": "cap",
-              "q": "Legacy panel only. Three full rounds used already?",
-              "by": "the review round",
-              "outcome": {
-                "kind": "ask",
-                "text": "Ask"
-              },
-              "next": "One diff-only round may follow, and it blocks only on critical findings or ones that show a flow broken today. A judge NO-GO, every finding of that round fixed, or a red CI run buys one more bounded diff-only round. A fourth full round is refused.",
-              "source": {
-                "file": "scripts/cr/review-round.sh",
-                "line": 1134,
-                "text": "a 4th full round is refused"
               }
             },
             {
@@ -731,47 +655,6 @@
               "label": "nothing blocking is found"
             }
           ]
-        },
-        {
-          "title": "Opening the pull request",
-          "rows": [
-            {
-              "k": "owed",
-              "q": "Is a review still owed for this branch?",
-              "by": "the review-before-PR check",
-              "outcome": {
-                "kind": "refuse",
-                "text": "Refuse"
-              },
-              "next": "Opening the pull request waits for a clean review.",
-              "source": {
-                "file": "scripts/hooks/check-cr-marker-on-pr-create.sh",
-                "line": 509,
-                "text": "Automated review pending for ${branch}."
-              }
-            },
-            {
-              "k": "ok",
-              "q": "Otherwise",
-              "by": "",
-              "outcome": {
-                "kind": "allow",
-                "text": "Allow"
-              },
-              "next": "The pull request opens. In a starter install this check is not installed, so it always opens.",
-              "end": true
-            }
-          ],
-          "try": [
-            {
-              "hit": "owed",
-              "label": "you open it before the review"
-            },
-            {
-              "hit": "ok",
-              "label": "you open it after a clean review"
-            }
-          ]
         }
       ]
     },
@@ -789,10 +672,10 @@
         36,
         46
       ],
-      "what": "One gate sees everything the earlier steps produced: CI on this exact commit, the reviewers and CodeRabbit's review threads. Any merge Claude tries goes through it. It refuses on what it can read; a failed read lets the merge through with a warning, except in a clone armed with the CodeRabbit app, where an unreadable review ledger holds every required reviewer and a failed CodeRabbit read holds a required CodeRabbit review.",
+      "what": "One gate sees everything the earlier steps produced: CI on this exact commit, a recorded review if there is one, and CodeRabbit's review threads. Any merge Claude tries in your project goes through it; a merge you make yourself does not. When it cannot read the pull request, CI or CodeRabbit's threads, it refuses too; try again. Only a recorded review or a list of reviewers it cannot read lets the merge through with a warning, and in a clone armed with the CodeRabbit app that holds the merge as well, unless the reviewer is optional.",
       "loop": [
         "Claude asks to merge",
-        "The gate reads CI, the reviewers and CodeRabbit's threads",
+        "The gate reads CI, the recorded review and CodeRabbit's threads",
         "Any no: back to that step",
         "All yes: on to approval"
       ],
@@ -802,7 +685,7 @@
           "rows": [
             {
               "k": "reviewer",
-              "q": "A required reviewer has not passed at this commit?",
+              "q": "Did you record reviews in this clone, and a required reviewer has not passed at this commit?",
               "by": "the reviewer gate",
               "outcome": {
                 "kind": "refuse",
@@ -846,6 +729,21 @@
               }
             },
             {
+              "k": "trust",
+              "q": "Does the change touch a file that guards your project, such as a check or the merge gate itself?",
+              "by": "the guarded-files check",
+              "outcome": {
+                "kind": "refuse",
+                "text": "Refuse"
+              },
+              "next": "Read the change, then merge it yourself at your Git host or in your own terminal. The install guide describes the one exception, for a project that a chief is allowed to merge in.",
+              "source": {
+                "file": "scripts/hooks/block-unresolved-cr-merge.sh",
+                "line": 565,
+                "text": "touches CI trust path $trust_hit and needs a trust-reviewed GO"
+              }
+            },
+            {
               "k": "ok",
               "q": "Otherwise",
               "by": "",
@@ -853,7 +751,7 @@
                 "kind": "allow",
                 "text": "Allow"
               },
-              "next": "On to approval; the merge runs once it is given, pinned to the checked commit.",
+              "next": "On to approval.",
               "end": true
             }
           ],
@@ -867,6 +765,10 @@
               "label": "a review thread is still open"
             },
             {
+              "hit": "trust",
+              "label": "the change edits a guard"
+            },
+            {
               "hit": "ok",
               "label": "reviewers passed, threads resolved and CI green"
             }
@@ -877,10 +779,10 @@
     {
       "id": "approve",
       "label": "Approval",
-      "sub": "you, or the chief",
+      "sub": "you decide",
       "reach": {
         "kind": "human",
-        "text": "approval: you, or the chief in a fleet"
+        "text": "approval: you, or automatic once the checks are green"
       },
       "box": [
         628,
@@ -888,16 +790,15 @@
         164,
         52
       ],
-      "what": "Working alone, you decide when to merge: himmel does not require a GO for your own merges, except a change to a CI trust path, which needs a trust-reviewed GO. In a fleet, the worker reports READY and waits; the chief, itself a Claude session, checks it and writes a signed approval, the GO, for that one commit. A judge is added only when the change touches a trust path such as a guard, a gate or CI.",
+      "what": "You decide when to merge: say so to Claude, or press the button yourself. You can also decide it beforehand and turn on automatic merge at your Git host. Himmel's own repository works that way: a worker whose reader and judge have no findings turns it on, and GitHub merges once its required checks are green.",
       "loop": [
-        "READY, and wait",
-        "The ready-check",
-        "A trust path? A judge rules",
-        "GO for this exact commit"
+        "The checks are green",
+        "You say yes, or said so beforehand",
+        "The merge runs"
       ],
       "chains": [
         {
-          "title": "Before READY",
+          "title": "Before the merge",
           "rows": [
             {
               "k": "ci",
@@ -910,7 +811,7 @@
               "next": "Same exits as Tests & CI.",
               "source": {
                 "file": "scripts/check-ci.sh",
-                "line": 94,
+                "line": 6,
                 "text": "1 — at least one check failed"
               },
               "reach": {
@@ -919,37 +820,18 @@
               }
             },
             {
-              "k": "ready",
-              "q": "Does the chief's ready-check fail? (head, CI, threads, open findings, release note)",
-              "by": "the readiness check",
-              "outcome": {
-                "kind": "refuse",
-                "text": "Refuse"
-              },
-              "next": "The worker fixes the one line that failed.",
-              "source": {
-                "file": "scripts/handover/chief-kit/ready-check.sh",
-                "line": 2984,
-                "text": "echo \"READY-CHECK FAIL\""
-              },
-              "reach": {
-                "kind": "clone",
-                "text": "from your himmel clone"
-              }
-            },
-            {
-              "k": "trust",
-              "q": "Does the change touch a trust path (guards, gates, CI)?",
-              "by": "the approval writer",
+              "k": "outside",
+              "q": "In Himmel's own repository: does the change come from outside or from a robot account?",
+              "by": "the rules of the repository",
               "outcome": {
                 "kind": "ask",
-                "text": "Ask a judge"
+                "text": "Ask"
               },
-              "next": "A separate judge session rules GO or NO-GO on that exact commit.",
+              "next": "It waits for the operator's approval.",
               "source": {
-                "file": "scripts/handover/chief-kit/go.sh",
-                "line": 363,
-                "text": "refusing the plain GO for PR"
+                "file": "AGENTS.md",
+                "line": 22,
+                "text": "Only a change from outside or from a robot account waits for the operator's approval."
               },
               "reach": {
                 "kind": "clone",
@@ -964,101 +846,22 @@
                 "kind": "allow",
                 "text": "Allow"
               },
-              "next": "The worker reports READY and waits. Waiting for approval is the only wait a worker is allowed.",
+              "next": "The merge runs when you say so, or by itself if you turned that on.",
               "end": true
             }
           ],
           "try": [
             {
-              "hit": "trust",
-              "label": "the change edits a guard"
+              "hit": "ci",
+              "label": "a check is red"
+            },
+            {
+              "hit": "outside",
+              "label": "a stranger sends a change to Himmel"
             },
             {
               "hit": "ok",
               "label": "every check passes"
-            }
-          ]
-        },
-        {
-          "title": "Writing the approval",
-          "rows": [
-            {
-              "k": "self",
-              "q": "A worker trying to approve its own merge?",
-              "by": "the approval writer",
-              "outcome": {
-                "kind": "refuse",
-                "text": "Refuse"
-              },
-              "next": "Only the chief writes the approval file, signed for one pull request and one commit.",
-              "source": {
-                "file": "scripts/handover/chief-kit/go.sh",
-                "line": 251,
-                "text": "go: refusing - this is a chief-spawned worker"
-              },
-              "reach": {
-                "kind": "clone",
-                "text": "from your himmel clone"
-              }
-            },
-            {
-              "k": "nogo",
-              "q": "No approval for this exact commit?",
-              "by": "the approval gate",
-              "outcome": {
-                "kind": "refuse",
-                "text": "Refuse"
-              },
-              "next": "A new push needs a new approval.",
-              "source": {
-                "file": "scripts/lib/go-gate.sh",
-                "line": 86,
-                "text": "a GO for an older head is stale, never reuse it."
-              },
-              "reach": {
-                "kind": "project",
-                "text": "in your project"
-              }
-            },
-            {
-              "k": "red",
-              "q": "Is main itself red?",
-              "by": "the merge",
-              "outcome": {
-                "kind": "allow",
-                "text": "Allow, with a warning"
-              },
-              "next": "A red main does not stop a change whose own checks passed: the merge goes ahead with a `MAIN-RED` warning and an audit line naming the red run (a change that declares the fix, or a red made only of runner timeouts, is audited without the warning), and the chief fixes main first. If main's state cannot be read at all, the merge refuses and can be retried.",
-              "source": {
-                "file": "scripts/handover/merge-on-green.sh",
-                "line": 1462,
-                "text": "echo \"MAIN-RED advisory:"
-              },
-              "reach": {
-                "kind": "project",
-                "text": "in your project"
-              }
-            },
-            {
-              "k": "ok",
-              "q": "Otherwise",
-              "by": "",
-              "outcome": {
-                "kind": "allow",
-                "text": "Allow"
-              },
-              "next": "Squash merge; the worker wraps up and the chief closes its window.",
-              "end": true
-            }
-          ],
-          "try": [
-            {
-              "hit": "self",
-              "label": "the worker writes its own approval"
-            },
-            {
-              "hit": "ok",
-              "label": "the chief approves this commit"
             }
           ]
         }
@@ -1078,49 +881,30 @@
         146,
         52
       ],
-      "what": "The merge is pinned to the commit that was checked; the merge squashes it. The handover writes what was done and what is next, so the next session, or the next shift of the chief, starts where this one stopped.",
+      "what": "The merge squashes the change into one commit on main. The handover writes what was done and what is next, so the next session, or the next chief, starts where this one stopped.",
       "loop": [
-        "Merge the checked commit",
+        "Merge",
         "Write the handover",
         "The next session reads it",
         "Back to Plan"
       ],
       "chains": [
         {
-          "title": "Handing over the chief",
+          "title": "Starting the next chief",
           "rows": [
             {
-              "k": "budget",
-              "q": "Is the chief's turn or cache budget spent?",
-              "by": "the chief budget check",
-              "outcome": {
-                "kind": "allow",
-                "text": "Hand over"
-              },
-              "next": "It starts its successor and writes a handoff note.",
-              "source": {
-                "file": "scripts/handover/chief-kit/chief-budget.sh",
-                "line": 33,
-                "text": "TURN_BUDGET=\"$(num_env CHIEF_TURN_BUDGET 400)\""
-              },
-              "reach": {
-                "kind": "clone",
-                "text": "from your himmel clone"
-              }
-            },
-            {
-              "k": "busy",
-              "q": "Something of its own still running?",
+              "k": "held",
+              "q": "Is another chief already running on that page?",
               "by": "the chief start",
               "outcome": {
                 "kind": "refuse",
                 "text": "Refuse"
               },
-              "next": "It stops its own tasks first.",
+              "next": "One chief per handover page. Talk to the one that runs, or let it finish first.",
               "source": {
                 "file": "scripts/handover/chief/chief.sh",
-                "line": 463,
-                "text": "wrap refused: this session has live non-harness processes"
+                "line": 3444,
+                "text": "refusing second chief on"
               },
               "reach": {
                 "kind": "clone",
@@ -1129,33 +913,24 @@
             },
             {
               "k": "ok",
-              "q": "Is the relay delivered to every running worker? (the relay counts each worker it reached or printed a message for)",
-              "by": "the relay",
+              "q": "Otherwise",
+              "by": "",
               "outcome": {
                 "kind": "allow",
                 "text": "Allow"
               },
-              "next": "The old chief sends any printed message, then wraps; the new chief carries on from step 1.",
-              "source": {
-                "file": "scripts/handover/chief-kit/relay-batch.sh",
-                "line": 344,
-                "text": "echo \"RELAYED $sent of $total\""
-              },
-              "reach": {
-                "kind": "clone",
-                "text": "from your himmel clone"
-              },
+              "next": "The new chief reads the open work and the running workers from the page and carries on.",
               "end": true
             }
           ],
           "try": [
             {
-              "hit": "busy",
-              "label": "a task is still running"
+              "hit": "held",
+              "label": "the old chief still runs"
             },
             {
               "hit": "ok",
-              "label": "every worker has the relay"
+              "label": "the page is free"
             }
           ]
         }

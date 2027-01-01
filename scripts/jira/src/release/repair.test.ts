@@ -69,7 +69,7 @@ interface World {
 
 function build(w: World) {
   const versions = w.versions ?? V2;
-  const decl = { project: 'ACME', release: 'R1', versions, current: versions[0]!, mode: 'observe' as const, decision: '1', ts: at(0) };
+  const decl = { project: 'ACME', release: 'R1', versions, current: versions[0]!, decision: '1', ts: at(0) };
   const operator = chain<OperatorRow>(w.operator ?? []);
   const rulings = chain<RulingRow>(w.rulings ?? []);
   const state = reduce({

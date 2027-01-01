@@ -1196,9 +1196,12 @@ def run_bodies(rec):
 _KEY = r"([Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Tt][Oo][Kk][Ee][Nn]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|" \
        r"[Pp][Aa][Ss][Ss][Ww][Dd]|[Pp][Aa][Ss][Ss]|[Pp][Ww][Dd])"
 _SP = r"[ \t\r\f\v]"
-_SEP = r"([\\\"']?" + _SP + r"*[:=]" + _SP + r"*"
+_SEP = r"([A-Za-z0-9_]{0,40}[\\\"']?" + _SP + r"*[:=]" + _SP + r"*"
 _FLAG = r"(--[a-z-]*(password|passwd|token|secret|api-?key)[a-z-]*)(" + _SP + r"+|=)"
 _TAIL = r"""(?:[^ \t\r\f\v"'\\]|\\(?:.|$)|"(?:\\.|[^"\\])*(?:"|\\?$)|'[^']*(?:'|$))*"""
+_USER = r"(^|" + _SP + r")(-u" + _SP + r"*|--user(?:" + _SP + r"+|=))" \
+        r"""(?:"(?:[^"+:][^":]*)?:(?:\\.|[^"\\])*(?:"|\\?$)|'(?:[^'+:][^':]*)?:[^']*(?:'|$)|""" \
+        r"""(?:[^ \t\r\f\v"'+:][^ \t\r\f\v"':]*)?:)"""
 REDACT = [(re.compile(a), b) for a, b in (
     (r"ghs_[A-Za-z0-9_.-]{100,}|gh[pousr]_[A-Za-z0-9]{20,}", "[REDACTED]"),
     (r"github_pat_[A-Za-z0-9_]{20,}", "[REDACTED]"),
@@ -1211,11 +1214,12 @@ REDACT = [(re.compile(a), b) for a, b in (
     (_FLAG + r"'[^']*'" + _TAIL, r"\1\3'[REDACTED]'"),
     (_FLAG + r'"(?:\\.|[^"\\])*\\?$', r'\1\3"[REDACTED]"'),
     (_FLAG + r"'[^']*$", r"\1\3'[REDACTED]'"),
-    (_KEY + _SEP + r")\"[^\\\"]*\"", r'\1\2"[REDACTED]"'),
-    (_KEY + _SEP + r")'[^']*'", r"\1\2'[REDACTED]'"),
+    (_KEY + _SEP + r')"(?:\\.|[^"\\])*(?:"|\\?$)', r'\1\2"[REDACTED]"'),
+    (_KEY + _SEP + r")'[^']*(?:'|$)", r"\1\2'[REDACTED]'"),
     (_KEY + _SEP + r"[\\\"']?)[^ \t\r\f\v\\\"']+", r"\1\2[REDACTED]"),
     (r"(--[a-z-]*(password|passwd|token|secret|api-?key)[a-z-]*)" + _SP + r"+[^ \t\r\f\v\"'-][^ \t\r\f\v]*", r"\1 [REDACTED]"),
-    (r"(^|" + _SP + r")-p[^ \t\r\f\v-][^ \t\r\f\v]*", r"\1-p[REDACTED]"))]
+    (r"(^|" + _SP + r")-p[^ \t\r\f\v-][^ \t\r\f\v]*", r"\1-p[REDACTED]"),
+    (_USER + _TAIL, r"\1\2[REDACTED]"))]
 PEM_BEGIN = re.compile(r"-----BEGIN[A-Z ]*PRIVATE KEY-----")
 PEM_END = re.compile(r"-----END[A-Z ]*PRIVATE KEY-----")
 
@@ -1223,18 +1227,19 @@ PEM_END = re.compile(r"-----END[A-Z ]*PRIVATE KEY-----")
 def redact(s):
     out, inkey = [], False
     for line in s.split("\n"):
+        if inkey:
+            ends = list(PEM_END.finditer(line))
+            inkey = not ends or bool(PEM_BEGIN.search(line, ends[-1].end()))
+            continue
+        begin = PEM_BEGIN.search(line)
+        if begin:
+            ends = list(PEM_END.finditer(line, begin.end()))
+            rest = line[ends[-1].end():] if ends else ""
+            again = PEM_BEGIN.search(rest)
+            inkey = not ends or bool(again)
+            line = line[:begin.start()] + "[REDACTED-PEM]" + (rest[:again.start()] + "[REDACTED-PEM]" if again else rest)
         for rx, rep in REDACT:
             line = rx.sub(rep, line)
-        if not inkey and PEM_BEGIN.search(line):
-            if PEM_END.search(line):
-                out.append(re.sub(r"-----BEGIN[A-Z ]*PRIVATE KEY-----.*-----END[A-Z ]*PRIVATE KEY-----", "[REDACTED-PEM]", line, count=1))
-                continue
-            out.append(re.sub(r"-----BEGIN[A-Z ]*PRIVATE KEY-----.*", "[REDACTED-PEM]", line, count=1))
-            inkey = True
-            continue
-        if inkey:
-            inkey = not PEM_END.search(line)
-            continue
         out.append(line)
     return "\n".join(out)
 

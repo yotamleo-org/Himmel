@@ -1,13 +1,10 @@
 #!/usr/bin/env bash
 # Suite for docs/guide/how-a-change-ships.html and its data file how-a-change-ships/graph.json.
-# selector: names adopt.sh usage-preflight.sh headed-arm-worker.sh _new-worktree.sh
-# selector: names check-worktree-isolation.sh check-commit-msg.sh block-edit-on-main.sh
-# selector: names block-read-secrets.sh block-destructive-commands.sh auto-approve-safe-bash.sh
-# selector: names check-push-target.sh check-no-force-push.sh check-cr-before-push.sh
-# selector: names check-platforms-tested.sh check-security-reviewed.sh
-# selector: names check-ci.sh pr-check.md review-round.sh clear-review-marker.sh
-# selector: names check-cr-marker-on-pr-create.sh review-merge-gate.sh ci-green-gate.sh
-# selector: names go-gate.sh ready-check.sh go.sh merge-on-green.sh chief.sh relay-batch.sh chief-budget.sh
+# selector: names adopt.sh AGENTS.md _new-worktree.sh auto-approve-safe-bash.sh
+# selector: names block-destructive-commands.sh block-edit-on-main.sh block-read-secrets.sh block-unresolved-cr-merge.sh
+# selector: names check-ci.sh check-commit-msg.sh check-no-force-push.sh check-push-target.sh
+# selector: names check-worktree-isolation.sh chief.sh ci-green-gate.sh next-dispatchable.sh
+# selector: names pr-check.md review-merge-gate.sh
 # Platform guard (posix-bash): POSIX bash 3.2+, python3.
 set -uo pipefail
 
