@@ -269,6 +269,7 @@ rm "$HOME/.himmel/config.json"; mkfifo "$HOME/.himmel/config.json"
 OUT="$(timeout 60 node "$BIN" switches 2>&1)"; RC=$?
 check "account settings that are no regular file do not stop the listing" [ "$RC" -eq 0 ]
 check "and they show as unreadable" has "$OUT" unreadable
+check "with a way to look that does not wait on the pipe" has "$OUT" "this is no regular file; look at it: ls -l"
 rm "$HOME/.himmel/config.json"
 printf '{"policy":{"guards":{"worktree-ceiling":"off"},"workflowGuards":[]}}' > "$HOME/.himmel/config.json"
 check "settings that cannot be read leave the check on" is guard:worktree-ceiling state on

@@ -214,7 +214,7 @@ function policyRows(root) {
   const config = policyConfigPath();
   let policy;
   try {
-    if (!fs.statSync(config).isFile()) return [listed('policy', 'unreadable', config, 'himmelctl config list policy')];
+    if (!fs.statSync(config).isFile()) return [listed('policy', 'unreadable', config, `this is no regular file; look at it: ls -l ${quote(config)}`)];
     policy = JSON.parse(fs.readFileSync(config, 'utf8')).policy || {};
   } catch (e) {
     if (e.code !== 'ENOENT') return [listed('policy', 'unreadable', config, 'himmelctl config list policy')];
