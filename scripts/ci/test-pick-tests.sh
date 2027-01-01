@@ -132,6 +132,7 @@ while read -r path wants; do
         if grep -qxF "$want" <<< "$got"; then pass "$path starts $want"; else fail "$path does not start $want"; fi
     done
 done << 'ROWS'
+.gitleaks.toml scripts/ci/test-check-packed-files.sh
 .claude/settings.json scripts/guardrails/test-hook-probe.sh
 .claude/settings.json scripts/hermes/test-parity-measure.sh
 .claude/settings.json scripts/lint/test-list-enforced-rules.sh

@@ -50,3 +50,4 @@
 ^scripts/observability/	bun:scripts/observability
 ^scripts/jira/src/	scripts/handover/chief-kit/test-proof-transition.py
 ^scripts/.*\.(sh|mjs|js|ts|py)$	scripts/cr/test-cr-guarded-closure.sh	wide
+^\.gitleaks\.toml$	scripts/ci/test-check-packed-files.sh
