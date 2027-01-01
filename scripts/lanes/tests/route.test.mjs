@@ -1668,9 +1668,12 @@ test('multi-lane verify --helper enforces class_efforts floors, Terra/Helium kin
   assert.equal(t.lanes['antigravity-t3'].models['gemini-4-neon'].bank, 'open');
   assert.equal(t.lanes['antigravity-t3'].models['claude-opus-5-5'].bank, 'spent', 'an empty Claude pool refuses Claude models while the Gemini pool stays open');
   const nativeSpent = (cmd, args, opts = {}) => (cmd === 'bun' ? ALL_OPEN.replace('opus funded', 'opus spent') : (opts.env?.GEMINI_QUOTA_GROUP === 'Claude and GPT models' ? 'THIRD-PARTY-ADMIT\n' : 'GEMINI-ADMIT\n'));
-  const u = collect({ kind: 'design', named_lane: 'antigravity-t3', class: 'himmel-code' }, { deps: deps({ ctx: WITH_AGY, bankExec: nativeSpent }) });
+  const shared = structuredClone(REGISTRY);
+  const native = shared.lanes.find((l) => l.id === 'opus').models;
+  native.push({ ...native.find((m) => m.id === 'claude-opus-5-6'), id: 'claude-opus-5-5' });
+  const u = collect({ kind: 'design', named_lane: 'antigravity-t3', class: 'himmel-code' }, { deps: deps({ registry: shared, ctx: WITH_AGY, bankExec: nativeSpent }) });
   assert.equal(u.lanes['antigravity-t3'].models['claude-opus-5-5'].bank, 'open', 'the third-party pool serves Opus while native Opus is spent');
-  assert.equal(u.lanes.opus.models['claude-opus-5-6'].bank, 'spent', 'the third-party pool verdict never relabels the native Opus lane open');
+  assert.equal(u.lanes.opus.models['claude-opus-5-5'].bank, 'spent', 'the third-party pool verdict never relabels the native Opus lane open (same model id, separate banks)');
 });
 
 test('a build or a critic starts on Antigravity or Codex without a reason, and a weaker model or a lower effort still needs one', () => {
