@@ -93,6 +93,7 @@ run_cadence_posix() {
     UPSTREAMWATCH_PLATFORM=posix \
     HIMMEL_OBSERVABILITY_CONFIG="$state/observability.json" \
     HIMMEL_PROVENANCE_DIR="$state/provenance" \
+    HIMMEL_CRONTAB_LOCK="$state/cron.lock" \
     bash "$CADENCE" "$@"
 }
 
@@ -107,6 +108,7 @@ run_cadence_posix_anchor() {
       UPSTREAMWATCH_PLATFORM=posix \
       HIMMEL_OBSERVABILITY_CONFIG="$state/observability.json" \
       HIMMEL_PROVENANCE_DIR="$state/provenance" \
+      HIMMEL_CRONTAB_LOCK="$state/cron.lock" \
       bash "$CADENCE" "$@" )
 }
 
@@ -180,22 +182,85 @@ assert_has "$out" "[DUPLICATE: 2 cron entries]" "posix status: flags a doubled e
 cp "$pstate/tab.single" "$pstate/tab"
 assert_rc 3 "posix dedup: re-arm without --force" run_cadence_posix "$pstate" arm
 
-echo "== test: POSIX arm publish-before-install ordering (round-3 fix) =="
+echo "== test: POSIX arm leaves runner unchanged when crontab install fails =="
 pstate2=$(new_scratch_posix); proot2=$(make_root); mv "$proot2" "$pstate2/root"
 touch "$pstate2/install_fail"
 out=$(run_cadence_posix "$pstate2" arm 2>&1); rc=$?
 if [ "$rc" -eq 4 ]; then pass "posix install-fail: rc=4"; else fail "posix install-fail: expected rc=4 got rc=$rc; output: $out"; fi
 assert_has "$out" "crontab install failed" "posix install-fail: reports install failure"
 if [ -f "$pstate2/bat/upstream-watch.sh" ]; then
-  pass "posix install-fail: runner still published despite failed install"
+  fail "posix install-fail: runner must not be created when crontab install fails"
 else
-  fail "posix install-fail: runner missing — publish must happen BEFORE install"
+  pass "posix install-fail: runner not created when crontab install fails"
+fi
+if ls "$pstate2/bat"/.upstream-watch.sh.* >/dev/null 2>&1; then
+  fail "posix install-fail: stray staged runner left behind"
+else
+  pass "posix install-fail: staged runner cleaned up on failed install"
 fi
 if [ -f "$pstate2/tab" ]; then
   fail "posix install-fail: no cron entry should have been installed"
 else
   pass "posix install-fail: no cron entry installed"
 fi
+rm -f "$pstate2/install_fail"
+run_cadence_posix "$pstate2" arm --time 06:00 >/dev/null 2>&1
+printf '# OLD-RUNNER-SENTINEL\n' >> "$pstate2/bat/upstream-watch.sh"
+old_runner_sum=$(cksum < "$pstate2/bat/upstream-watch.sh")
+touch "$pstate2/install_fail"
+out=$(run_cadence_posix "$pstate2" arm --force --time 07:30 2>&1); rc=$?
+if [ "$rc" -eq 4 ]; then pass "posix force install-fail: rc=4"; else fail "posix force install-fail: expected rc=4 got rc=$rc"; fi
+assert_has "$out" "previous cadence and runner left unchanged" "posix force install-fail: reports previous cadence stays intact"
+if grep -qF '# OLD-RUNNER-SENTINEL' "$pstate2/bat/upstream-watch.sh" && [ "$(cksum < "$pstate2/bat/upstream-watch.sh")" = "$old_runner_sum" ]; then
+  pass "posix force install-fail: existing runner stays byte-identical when crontab write fails"
+else
+  fail "posix force install-fail: existing runner was overwritten despite failed crontab write"
+fi
+pstate2b=$(new_scratch_posix); proot2b=$(make_root); mv "$proot2b" "$pstate2b/root"
+mkdir -p "$pstate2b/failmv"
+cat > "$pstate2b/failmv/mv" <<'MVEOF'
+#!/usr/bin/env bash
+case "$*" in *upstream-watch.sh*) exit 1 ;; esac
+exec /bin/mv "$@"
+MVEOF
+chmod +x "$pstate2b/failmv/mv"
+out=$(PATH="$pstate2b/failmv:$PATH" run_cadence_posix "$pstate2b" arm 2>&1); rc=$?
+if [ "$rc" -eq 4 ]; then pass "posix fresh mv-fail: rc=4"; else fail "posix fresh mv-fail: expected rc=4 got rc=$rc"; fi
+assert_has "$out" "failed to publish runner" "posix fresh mv-fail: reports publish failure"
+st=$(run_cadence_posix "$pstate2b" status 2>&1)
+if [ -f "$pstate2b/tab" ] && case "$st" in *"not armed"*) true ;; *) false ;; esac; then
+  pass "posix fresh mv-fail: crontab installed before mv and rolled back to not armed"
+else
+  fail "posix fresh mv-fail: expected crontab install-then-rollback to not armed"
+fi
+if ls "$pstate2b/bat"/.upstream-watch.sh.* >/dev/null 2>&1; then
+  fail "posix fresh mv-fail: stray staged runner left behind"
+else
+  pass "posix fresh mv-fail: staged runner cleaned up"
+fi
+run_cadence_posix "$pstate2b" arm --time 06:00 >/dev/null 2>&1
+printf '# FORCE-MV-SENTINEL\n' >> "$pstate2b/bat/upstream-watch.sh"
+out=$(PATH="$pstate2b/failmv:$PATH" run_cadence_posix "$pstate2b" arm --force --time 07:30 2>&1); rc=$?
+if [ "$rc" -eq 4 ]; then pass "posix force mv-fail: rc=4"; else fail "posix force mv-fail: expected rc=4 got rc=$rc"; fi
+assert_has "$out" "crontab updated, but failed to publish runner" "posix force mv-fail: prints retry guidance"
+if grep -qF '# FORCE-MV-SENTINEL' "$pstate2b/bat/upstream-watch.sh"; then
+  pass "posix force mv-fail: existing runner stays intact when replacement publish fails"
+else
+  fail "posix force mv-fail: existing runner lost or changed"
+fi
+if ls "$pstate2b/bat"/.upstream-watch.sh.* >/dev/null 2>&1; then
+  fail "posix force mv-fail: stray staged runner left behind"
+else
+  pass "posix force mv-fail: staged runner cleaned up"
+fi
+rm -f "$pstate2b/bat/upstream-watch.sh"
+out=$(PATH="$pstate2b/failmv:$PATH" run_cadence_posix "$pstate2b" arm --force --time 08:30 2>&1); rc=$?
+if [ "$rc" -eq 4 ]; then pass "posix force missing-runner mv-fail: rc=4"; else fail "posix force missing-runner mv-fail: expected rc=4 got rc=$rc"; fi
+st=$(run_cadence_posix "$pstate2b" status 2>&1)
+case "$st" in
+  *"not armed"*) pass "posix force missing-runner mv-fail: status reports not armed instead of pointing at missing runner" ;;
+  *) fail "posix force missing-runner mv-fail: left ARMED row pointing at missing runner" ;;
+esac
 
 echo "== test: POSIX disarm removes cron entry AND registry entry =="
 out=$(run_cadence_posix "$pstate" disarm 2>&1); rc=$?
@@ -280,6 +345,7 @@ run_cadence_posix_handover() {
       UPSTREAMWATCH_PLATFORM=posix \
       HIMMEL_OBSERVABILITY_CONFIG="$state/observability.json" \
       HIMMEL_PROVENANCE_DIR="$state/provenance" \
+      HIMMEL_CRONTAB_LOCK="$state/cron.lock" \
       bash "$CADENCE" "$@" )
 }
 

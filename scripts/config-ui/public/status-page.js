@@ -5,7 +5,7 @@ import { keepStream, ticketPage, ticketTop } from "./status-ticket.js";
 import { VIEW_EVENT, fleetHealth, loadNeeds, needsLine, needsPage, viewSettings } from "./status-notes.js";
 import { columns, deskMessages, kept, live, liveData } from "./status-live.js";
 import { READY, partitionWork, weigh, withItems } from "./status-items.js";
-import { nowView, orderChanged, totalLine, writtenLine } from "./status-now.js";
+import { creditBlock, nowView, orderChanged, totalLine, writtenLine } from "./status-now.js";
 import { dropsFor, listsDropped } from "./status-dropped.js";
 import { alertBlock } from "./status-alerts.js";
 import { STALE_LINK } from "./nav.js";
@@ -335,7 +335,8 @@ export function statusPage(page) {
     host.dataset.view = has(ui.t) ? "ticket" : ui.view;
     host.dataset.ready = String(!!shownModel);
     const lapse = shownModel?.credit ? [make("p", "w21-credit w21-warn", shownModel.credit)] : [];
-    host.replaceChildren(...lapse, ...(shownModel ? content(shownModel) : waiting()));
+    const credit = shownModel?.creditAccounts && !has(ui.t) ? [creditBlock(shownModel.creditAccounts)] : [];
+    host.replaceChildren(...lapse, ...(shownModel ? content(shownModel) : waiting()), ...credit);
     keepStream(has(ui.t) && !host.querySelector(".w21-subpage") ? ui.t : "", host);
     const h1 = host.querySelector("h1");
     if (h1) h1.tabIndex = -1;

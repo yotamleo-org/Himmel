@@ -114,6 +114,9 @@ gets exit 96 by design. Point it at a scratch copy instead.
 
 ## Shell suites
 
+A row whose assertion is that something terminates skips when `scripts/lib/timeout-bin.sh` found no
+`timeout`; run unbounded, the failing row would hang the suite.
+
 `bash scripts/ci/run-shell-tests.sh` runs the full shell-test corpus. It is
 the same entrypoint CI's `shell-unit` job runs, matrixed over
 `ubuntu-latest`. macOS is checked on a Mac, so no

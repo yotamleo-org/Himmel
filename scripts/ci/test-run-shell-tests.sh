@@ -1047,9 +1047,6 @@ else
   check_timeout_2267 "/repo/scripts/hooks/test-block-destructive-commands-d.sh" "1200"
 
 
-  check_timeout_2267 "scripts/hooks/test-block-write-into-main-checkout.sh" "1200"
-  check_timeout_2267 "/repo/scripts/hooks/test-block-write-into-main-checkout.sh" "1200"
-
   for p2267 in test-run-shell-tests-timing \
                test-run-shell-tests-discovery \
                test-run-shell-tests-rotation \
@@ -1094,9 +1091,6 @@ else
   check_os_timeout_2267 Linux "scripts/hooks/test-block-edit-live-settings.sh" "600"
   check_os_timeout_2267 Darwin "scripts/hooks/test-block-edit-live-settings.sh" "3600"
   check_os_timeout_2267 Darwin "/repo/scripts/hooks/test-block-edit-live-settings.sh" "3600"
-  check_os_timeout_2267 Linux "scripts/hooks/test-block-write-into-main-checkout-evaldata.sh" "600"
-  check_os_timeout_2267 Darwin "scripts/hooks/test-block-write-into-main-checkout-evaldata.sh" "3600"
-  check_os_timeout_2267 Darwin "/repo/scripts/hooks/test-block-write-into-main-checkout-evaldata.sh" "3600"
   check_os_timeout_2267 Linux "scripts/test-adopt-sequences.sh" "600"
   check_os_timeout_2267 Darwin "scripts/test-adopt-sequences.sh" "1200"
   check_os_timeout_2267 Darwin "/repo/scripts/test-adopt-sequences.sh" "1200"
@@ -1119,7 +1113,6 @@ else
     check_os_timeout_2267 Darwin "$p2267" "1800"
   done
   for p2267 in scripts/test-adopt.sh scripts/test-adopt-features.sh scripts/test-himmel-doctor.sh \
-               scripts/hooks/test-block-primary-git-writes.sh \
                scripts/hooks/test-block-unresolved-cr-merge.sh scripts/hooks/test-block-destructive-commands-d.sh; do
     # shellcheck disable=SC2034,SC2329 # SUITE_* and the uname stub are used by the eval-defined _suite_timeout_for
     lin2267=$(eval "$fn2267"; uname() { printf 'Linux\n'; }; SUITE_TIMEOUT=600; SUITE_TIMEOUT_EXPLICIT=''; SUITE_TIER_MODE=all; GUARD_CORPUS_TIER=''; _suite_timeout_for "$p2267")
@@ -1132,8 +1125,7 @@ else
     fi
   done
   for k2267 in "scripts/test-himmel-doctor.sh 604" "scripts/test-adopt-features.sh 1203" \
-               "scripts/hooks/test-block-write-into-main-checkout-evaldata.sh 603" \
-               "scripts/hooks/test-block-unresolved-cr-merge.sh 604" "scripts/hooks/test-block-primary-git-writes.sh 603" \
+               "scripts/hooks/test-block-unresolved-cr-merge.sh 604" \
                "scripts/hooks/test-block-edit-live-settings.sh 1803" "scripts/hooks/test-block-destructive-commands-d.sh 1204"; do
     s2267=${k2267% *}; d2267=${k2267#* }
     # shellcheck disable=SC2034,SC2329 # SUITE_* and the uname stub are used by the eval-defined _suite_timeout_for
@@ -1144,8 +1136,7 @@ else
       fail "2267: Darwin cap '${cap2267}' for '$s2267' does not clear its 40664974972 kill at ${d2267}s"
     fi
   done
-  for m2267 in "scripts/ci/test-tier-replay.sh 874" "scripts/cr/test-pr-check-rounds.sh 1700" "scripts/ci/test-run-shell-tests.sh 911" \
-               "scripts/hooks/test-block-write-into-main-checkout-evaldata.sh 1203"; do
+  for m2267 in "scripts/ci/test-tier-replay.sh 874" "scripts/cr/test-pr-check-rounds.sh 1700" "scripts/ci/test-run-shell-tests.sh 911"; do
     s2267=${m2267% *}; d2267=${m2267#* }
     # shellcheck disable=SC2034,SC2329 # SUITE_* and the uname stub are used by the eval-defined _suite_timeout_for
     cap2267=$(eval "$fn2267"; uname() { printf 'Darwin\n'; }; SUITE_TIMEOUT=600; SUITE_TIMEOUT_EXPLICIT=''; SUITE_TIER_MODE=all; GUARD_CORPUS_TIER=''; _suite_timeout_for "$s2267")
@@ -1933,7 +1924,7 @@ if [ -n "$dep_ln" ] && [ -n "$shard_ln" ] && [ "$dep_ln" -lt "$shard_ln" ]; then
 else
   fail "23f: ci.yml wiring — ensure-deps line='${dep_ln:-missing}' shard-with-root-. line='${shard_ln:-missing}' (deps must come first)"
 fi
-if [ -n "$dep_ln" ] && ! sed -n "$((dep_ln - 2)),$((dep_ln + 2))p" "$ci23" | grep -qE '\|\| *(true|:)|continue-on-error'; then # pipefail-ok: a 5-line sed window, far under the pipe buffer, so grep -q cannot SIGPIPE the producer
+if [ -n "$dep_ln" ] && ! grep -qE '\|\| *(true|:)|continue-on-error' <<< "$(sed -n "$((dep_ln - 2)),$((dep_ln + 2))p" "$ci23")"; then
   pass "23f: the ensure-deps step is not swallowed (no || true, no continue-on-error)"
 else
   fail "23f: the ensure-deps step is swallowed (|| true / continue-on-error near line ${dep_ln:-?})"
