@@ -1384,11 +1384,11 @@ jobs:
         if: matrix.pkg == 'plugins'
         timeout-minutes: 5
         run: |
-          (cd marketplace/plugins/claude-hud && npm ci --ignore-scripts --no-audit --no-fund && npm run build)
+          (cd marketplace/plugins/claude-hud && npm ci --ignore-scripts --no-audit --no-fund && npm run typecheck)
           (cd marketplace/plugins/pstack/skills/statechart/scripts && npm ci --ignore-scripts --no-audit --no-fund)
       - if: ${{ !cancelled() && matrix.pkg == 'plugins' }}
         working-directory: marketplace/plugins/claude-hud
-        run: ls tests/*.test.js && bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label other-js-suites/claude-hud -- node --test --test-reporter="$GITHUB_WORKSPACE/scripts/ci/node-suite-reporter.mjs" --test-reporter-destination="$RUNNER_TEMP/js-suite-report/node-other-hud.jsonl" --test-reporter=spec --test-reporter-destination=stdout tests/*.test.js
+        run: ls tests/*.test.js && bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label other-js-suites/claude-hud -- node --import ./tests/clean-env.js --test --test-reporter="$GITHUB_WORKSPACE/scripts/ci/node-suite-reporter.mjs" --test-reporter-destination="$RUNNER_TEMP/js-suite-report/node-other-hud.jsonl" --test-reporter=spec --test-reporter-destination=stdout tests/*.test.js
       - if: ${{ !cancelled() && matrix.pkg == 'plugins' }}
         working-directory: marketplace/plugins/pstack/skills/statechart/scripts
         run: ls test/*.test.ts && bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label other-js-suites/statechart -- node --test --disable-warning=ExperimentalWarning --test-reporter="$GITHUB_WORKSPACE/scripts/ci/node-suite-reporter.mjs" --test-reporter-destination="$RUNNER_TEMP/js-suite-report/node-other-statechart.jsonl" --test-reporter=spec --test-reporter-destination=stdout test/*.test.ts

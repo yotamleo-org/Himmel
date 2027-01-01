@@ -37,6 +37,10 @@ for h in record wired broken armed hud; do
   rc=0; run_detect "$work/$h" || rc=$?
   [ "$rc" -eq 0 ] || fail "detect $h: want 0 (existing), got $rc"
 done
+rc=0; HOME="$work/wired" HIMMELCTL_CACHE_DIR="$work/new/.claude/himmel" CLAUDE_CONFIG_DIR="$work/new/.claude" bash "$detect" || rc=$?
+[ "$rc" -eq 0 ] || fail "a user-wide install seen from an agent with a settings folder of its own: want 0, got $rc"
+rc=0; HOME="$work/broken" HIMMELCTL_CACHE_DIR="$work/project/.claude/himmel" CLAUDE_CONFIG_DIR="$work/project/.claude" bash "$detect" || rc=$?
+[ "$rc" -eq 1 ] || fail "a project install beside a broken settings file that is not in use: want 1, got $rc"
 echo "ok: detection"
 
 mkdir -p "$work/adopter"
@@ -113,6 +117,25 @@ rc=0; out=$(PATH="$work/codex:$work/tools:$no_agents" ctl_in "$work/noclaude" "$
 grep -q 'installing for Codex' <<<"$out" || fail "claude missing with codex: want the note, got rc=$rc: $out"
 grep -q 'requires --from-profile' <<<"$out" || fail "claude missing with codex: the run must get past the check, got rc=$rc: $out"
 echo "ok: claude missing with codex goes on"
+
+mkdir -p "$work/onlycodex" "$work/codexproject"
+git -C "$work/codexproject" init -q -b main
+git -C "$work/codexproject" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m first
+rc=0; out=$(PATH="$work/codex:$work/tools:$no_agents" ctl_in "$work/onlycodex" "$work/codexproject" install --scope project --without-search) || rc=$?
+[ "$rc" -eq 0 ] || fail "an install with codex only: want 0, got $rc: $out"
+for f in .claude/settings.json .claude.json; do
+  [ ! -e "$work/onlycodex/$f" ] || fail "an install with codex only made Claude Code's own file ~/$f: $(cat "$work/onlycodex/$f")"
+done
+rc=0; out=$(PATH="$work/codex:$work/tools:$no_agents" ctl_in "$work/onlycodex" "$work/codexproject" status) || rc=$?
+grep -q '^0 red, 0 degraded' <<<"$out" || fail "status with codex only shows faults (rc=$rc): $(grep -E '^(red|degraded) |red,' <<<"$out")"
+echo "ok: an install with codex only leaves Claude Code's files alone and status shows no fault"
+rc=0; out=$(PATH="$work/codex:$work/tools:$no_agents" HOME="$work/onlycodex" CLAUDE_CONFIG_DIR="" bash "$repo_root/scripts/adopt.sh" --profile luna --scope project --target "$work/codexvault" 2>&1 </dev/null) || rc=$?
+[ "$rc" -eq 0 ] && [ -d "$work/codexvault" ] || fail "a second brain with codex only: want 0 and a vault, got $rc: $out"
+[ ! -e "$work/onlycodex/.claude/settings.json" ] || fail "a second brain with codex only made ~/.claude/settings.json"
+printf '{"left":"over"}\n' >"$work/onlycodex/.claude.json"
+rc=0; out=$(PATH="$work/codex:$work/tools:$no_agents" ctl_in "$work/onlycodex" "$work/codexproject" install --scope project --without-search) || rc=$?
+[ "$rc" -eq 0 ] && [ "$(cat "$work/onlycodex/.claude.json")" = '{"left":"over"}' ] || fail "an install without claude changed a leftover ~/.claude.json (rc=$rc): $(cat "$work/onlycodex/.claude.json")"
+echo "ok: a second brain and a leftover ~/.claude.json stay without Claude Code's files too"
 
 mkdir -p "$work/fakeroot" "$work/status" "$work/qmdcfg"
 printf 'collections:\n  himmel:\n    path: /x\n' >"$work/qmdcfg/index.yml"
