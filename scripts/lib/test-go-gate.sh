@@ -1731,7 +1731,7 @@ resign() {
 mkH() {
     local rid; newrid; rid=$RID
     ask_row "$rid" standard re-judge finding "$2" "${4:-$J}" "$3"
-    t3v "$1" GO "$2" "$rid" claudeAgent claude-sonnet-5-5 high claude-t3 h || { dfail "fixture: mkH $1"; return 1; }
+    t3v "$1" GO "$2" "$rid" claudeAgent claude-sonnet-5-6 high claude-t3 h || { dfail "fixture: mkH $1"; return 1; }
     HV=$(vpath "$1" h)
 }
 RJ=$(node "$REAL/scripts/lanes/route.mjs" ask --kind judge --phase first --delta-class trust --head "$J" --no-lanes --record | jq -er .route_id)

@@ -231,7 +231,7 @@ pf gemini-4-hydrogen "$W/agy-empty5h"
 check "Gemini pool empty, another Gemini model → SKIPPED-BANK (one pool)" SKIPPED-BANK "$PFOUT"
 pf gemini-4-neon "$W/agy-full"
 check "Gemini pool full → PROCEED (control)" PROCEED "$PFOUT"
-for ORCH in gemini-pro-orchestrator-neon gemini-pro-orchestrator gemini-pro-orchestrator-argon; do
+for ORCH in gemini-pro-orchestrator-neon gemini-pro-orchestrator; do
   pf "$ORCH" "$W/agy-empty5h"
   check "Gemini pool empty, $ORCH → SKIPPED-BANK (Orchestrators draw the Gemini pool)" SKIPPED-BANK "$PFOUT"
   pf "$ORCH" "$W/agy-full"
