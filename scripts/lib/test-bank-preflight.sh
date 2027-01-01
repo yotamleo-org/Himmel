@@ -21,6 +21,7 @@ export HOME="$W/home"; mkdir -p "$HOME"
 export HIMMEL_POLICY_FOLLOWS_HOME=1
 set_cap() { mkdir -p "$HOME/.himmel"; printf '{"policy":{"HIMMEL_FLEET_CAP":%s}}\n' "$1" > "$HOME/.himmel/config.json"; }
 with_cap() { local cap="$1" rc; shift; set_cap "$cap"; "$@"; rc=$?; set_cap 4; return "$rc"; }
+REAL_PATH=$PATH
 set_cap 4
 export USAGE_LIFT_FILE="$W/home/.himmel/state/usage-lift.json"
 printf '%s' '{"oauthAccount":{"accountUuid":"uuid-bank-preflight-test"}}' > "$HOME/.claude.json"
@@ -335,6 +336,7 @@ check "4 workers, config cap=4, env HIMMEL_FLEET_CAP=50 -> SKIPPED-FLEET (env ig
 printf '{' > "$HOME/.himmel/config.json"
 check "4 workers, unparseable config.json, env HIMMEL_FLEET_CAP=50 -> SKIPPED-FLEET (default 4)" SKIPPED-FLEET \
   "$(fleet_verdict "$p4" HIMMEL_FLEET_CAP=50)"
+REAL_PATH=$PATH
 set_cap 4
 
 fleet_verdict "$p3" HIMMEL_FLEET_CAP=4 >/dev/null
@@ -1109,7 +1111,7 @@ spare_cache() {
 spare_ledger() { { lrow $((T-24*H)) 30; lrow $((T-12*H)) 35; lrow "$T" 40; } > "$W/spare.jsonl"; }
 spare() {
   CADENCE_USAGE_CACHE="$W/sc.json" CADENCE_USAGE_LEDGER="$W/spare.jsonl" CADENCE_USAGE_NOW="${NOW_AT:-$T}" \
-  CADENCE_USAGE_SKIP_REFRESH=1 FLEET_PS_CMD="$NO_FLEET" bash "$SUT" --fable-spare </dev/null 2>"$W/err.log"
+  CADENCE_USAGE_SKIP_REFRESH=1 FLEET_PS_CMD="$NO_FLEET" PATH="${JQ_DIR:-}$REAL_PATH" bash "$SUT" --fable-spare </dev/null 2>"$W/err.log"
 }
 in_use() { spare | grep -v 'fable_spare=idle'; }
 field() { in_use | grep -o " $1=[^ ]*" | cut -d= -f2; }
@@ -1189,7 +1191,7 @@ check "spare: a day later the 24-hour trailing window has moved (1h of history l
 
 normal() {
   CADENCE_USAGE_CACHE="$W/sc.json" CADENCE_USAGE_LEDGER="$W/normal.jsonl" CADENCE_USAGE_SKIP_REFRESH=1 \
-  CADENCE_USAGE_WORKER=testleg FLEET_PS_CMD="$NO_FLEET" bash "$SUT" </dev/null 2>"$W/err.log"
+  CADENCE_USAGE_WORKER=testleg FLEET_PS_CMD="$NO_FLEET" PATH="${JQ_DIR:-}$REAL_PATH" bash "$SUT" </dev/null 2>"$W/err.log"
 }
 real=$(date +%s)
 rm -f "$W/normal.jsonl"
@@ -1211,41 +1213,36 @@ check "spare: the ledger row carries account, resets and Fable use" \
 rm -f "$W/normal.jsonl"
 STAMP=$real spare_cache 40 $((real+96*H)) 9 $((real+96*H)); cp "$W/sc.json" "$W/sc-next.json"
 STAMP=$real spare_cache 40 $((real+72*H)) 5 $((real+48*H))
-normal_with_rewrite() (
-  export W
-  # shellcheck disable=SC2329
-  jq() {
-    if [[ "$*" != *extra_usage.utilization* ]]; then command jq "$@"; return; fi
-    command jq "$@" > "$W/sc.read" &&
-      cp "$W/sc-next.json" "$W/sc.tmp" && mv "$W/sc.tmp" "$W/sc.json" &&
-      cat "$W/sc.read"
-  }
-  export -f jq
-  normal
-)
-normal_with_rewrite >/dev/null
+mkdir -p "$W/jq-next" "$W/jq-other"
+cat > "$W/jq-next/jq" <<'EOF'
+#!/usr/bin/env bash
+W=${0%/*/*} PATH=${PATH#*:}
+if [[ "$*" != *extra_usage.utilization* ]]; then exec jq "$@"; fi
+jq "$@" > "$W/sc.read" &&
+  cp "$W/sc-next.json" "$W/sc.tmp" && mv "$W/sc.tmp" "$W/sc.json" &&
+  cat "$W/sc.read"
+EOF
+cat > "$W/jq-other/jq" <<'EOF'
+#!/usr/bin/env bash
+W=${0%/*/*} PATH=${PATH#*:}
+jq "$@"; rc=$?
+if [[ "$*" == *'then .account else empty'* ]]; then cp "$W/sc-other.json" "$W/sc.tmp" && mv "$W/sc.tmp" "$W/sc.json"; fi
+exit "$rc"
+EOF
+chmod +x "$W/jq-next/jq" "$W/jq-other/jq"
+JQ_DIR="$W/jq-next:" normal >/dev/null
 check "spare: a cache rewritten mid-run does not mix its fields into the ledger row" \
   "40 $(iso $((real+72*H))) 5" "$(command jq -r '"\(.seven_day) \(.seven_day_reset) \(.fable_used)"' "$W/normal.jsonl")"
 check "spare: ... and the rewrite did happen" "$(iso $((real+96*H)))" "$(command jq -r .seven_day.resets_at "$W/sc.json")"
 rm -f "$W/normal.jsonl"
 A=deadbeefdeadbeef STAMP=$real spare_cache 11 $((real+72*H)) 5 $((real+48*H)); cp "$W/sc.json" "$W/sc-other.json"
 STAMP=$real spare_cache 40 $((real+72*H)) 5 $((real+48*H)); cp "$W/sc.json" "$W/sc-next.json"; cp "$W/sc-other.json" "$W/sc.json"
-raced="$(normal_with_rewrite)"
+raced="$(JQ_DIR="$W/jq-next:" normal)"
 check "spare: another login's reading followed by this login's cache is BANK-UNKNOWN" BANK-UNKNOWN "$raced"
 rm -f "$W/normal.jsonl"
 A=deadbeefdeadbeef spare_cache 11 $((T+72*H)) 0 $((T+72*H)); cp "$W/sc.json" "$W/sc-other.json"
 spare_ledger; spare_cache 40 $((T+72*H)) 0 $((T+72*H))
-raced="$(
-  export W
-  # shellcheck disable=SC2329
-  jq() {
-    command jq "$@"; local rc=$?
-    if [[ "$*" == *'then .account else empty'* ]]; then cp "$W/sc-other.json" "$W/sc.tmp" && mv "$W/sc.tmp" "$W/sc.json"; fi
-    return "$rc"
-  }
-  export -f jq
-  in_use
-)"
+raced="$(JQ_DIR="$W/jq-other:" in_use)"
 check "spare: another login's cache written after the account check reads unknown" "${UNKNOWN}account" "$raced"
 A=deadbeefdeadbeef STAMP=$real spare_cache 40 $((real+72*H)) 5 $((real+48*H)); normal >/dev/null
 check "spare: a mismatched cache writes account=? and no reset" "? " "$(jq -r '"\(.account) \(.seven_day_reset)"' "$W/normal.jsonl")"

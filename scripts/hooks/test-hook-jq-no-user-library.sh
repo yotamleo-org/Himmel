@@ -182,7 +182,7 @@ scripts/hooks/record-read-clamp.sh	pending	-	-
 scripts/hooks/record-subagent-state.sh	spy-only:subagent-start:allow-path-only	-	-
 scripts/hooks/refresh-statusline-caches-periodic.sh	spy-only:post-bash:allow-path-only	-	-
 scripts/hooks/require-quiet-run.sh	spy-only:pre-bash:allow-path-only	-	-
-scripts/hooks/rtk-hook-guard.sh	reach:pre-bash-stash	-	-
+scripts/hooks/rtk-hook-guard.sh	pending	-	-
 scripts/hooks/stop-chief-ask-mirror.sh	spy-only:stop:allow-path-only	-	-
 scripts/hooks/stop-chief-telegram-reply.sh	pending	-	-
 scripts/hooks/t3-maintainer-lib.sh	pending	-	-
