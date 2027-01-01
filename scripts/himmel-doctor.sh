@@ -5478,7 +5478,11 @@ check_c154_t3_entries() {
             continue
         fi
         case "$home" in
-            hidden) continue ;;
+            hidden)
+                [ "$state" = unauthenticated ] || continue
+                n=$((n + 1))
+                emit WARN C154-t3-entries "T3 Code entry $entry is not signed in to Codex" "its CODEX_HOME is a hidden value in T3 Code; run with that folder: CODEX_HOME=<folder> codex login"
+                continue ;;
             -) home="${CODEX_HOME:-$HOME/.codex}" ;;
             \~) home="$HOME" ;;
             \~/*) home="$HOME/${home#??}" ;;
