@@ -408,7 +408,6 @@ scripts/handover/chief-kit/test-worker-budget.sh	pr	static-gate
 scripts/handover/chief-kit/test-worker-doc-lock.sh	pr	trust-path
 scripts/handover/chief-kit/test-worker-event.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/chief-kit/test-worker-jira-status.sh	pr	trust-path
-scripts/handover/chief-kit/test-worker-pretrust.sh	pr	guard
 scripts/handover/chief-kit/test-live-state.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/chief-kit/test-live-subagents.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/chief-kit/test-next-dispatchable.sh	local	behaviour suite, 0 catches in the 400-PR audit window

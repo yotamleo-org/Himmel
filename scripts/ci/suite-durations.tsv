@@ -477,7 +477,6 @@ scripts/handover/chief-kit/test-worker-budget.sh	2
 scripts/handover/chief-kit/test-worker-doc-lock.sh	13
 scripts/handover/chief-kit/test-worker-event.sh	47
 scripts/handover/chief-kit/test-worker-jira-status.sh	128
-scripts/handover/chief-kit/test-worker-pretrust.sh	88
 scripts/handover/chief-kit/test-live-state.sh	23
 scripts/handover/chief-kit/test-live-subagents.sh	3
 scripts/handover/chief-kit/test-next-dispatchable.sh	814
