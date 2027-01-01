@@ -1101,7 +1101,7 @@ rs_near() {
 }
 
 rs_look() {
-    local follow=$1 pattern=${RS_PATTERN%/} names='|.|..|userdata|providers|' heads='|auth.json|userdata|' near='' up='' last='' f k b listed nc=0 dots=0
+    local follow=$1 sep='//|//' pattern=${RS_PATTERN%/} names='|.|..|userdata|providers|' heads='|auth.json|userdata|' near='' up='' last='' f k b listed nc=0 dots=0
     local -a g known above
     RS_LOOK=(${RS_PATHS[@]+"${RS_PATHS[@]}"})
     [ "${#RS_PATHS[@]}" -gt 8 ] || return 0
@@ -1133,7 +1133,7 @@ rs_look() {
         heads=${heads#*|}
         for f in ${g[@]+"${g[@]}"}; do if [ -e "$f" ] || [ -L "$f" ]; then rs_look_at "${f%/*}"; fi; done
     done
-    listed=$(IFS='|'; printf '|%s|' "${RS_PATHS[*]}")
+    listed=$sep$(printf "%s$sep" "${RS_PATHS[@]}")
     if shopt -q dotglob; then dots=1; fi
     shopt -s dotglob
     rs_expand_path "$pattern/*/auth.json"
@@ -1141,7 +1141,7 @@ rs_look() {
     for f in ${g[@]+"${g[@]}"}; do if [ -e "$f" ] || [ -L "$f" ]; then
         f=${f%/*}
         f=${f%/*}
-        [[ $listed != *"|$f|"* && $listed != *"|$f/|"* ]] || rs_look_at "$f"
+        [[ $listed != *"$sep$f$sep"* && $listed != *"$sep$f/$sep"* ]] || rs_look_at "$f"
     fi; done
     if [ "$follow" = 1 ]; then
         for b in "$pattern/*" "$pattern/.[!.]*"; do
@@ -1149,7 +1149,7 @@ rs_look() {
             for f in ${g[@]+"${g[@]}"}; do if [ -L "$f" ]; then rs_look_at "${f%/*}"; fi; done
         done
     fi
-    case "$pattern" in */*) up=${pattern%/*} b=/ ;; *) up=. b='|' ;; esac
+    case "$pattern" in */*) up=${pattern%/*} b=/ ;; *) up=. b=$sep ;; esac
     case "$up" in
         *[][*?\{\\]*) ;;
         *)
@@ -1157,7 +1157,7 @@ rs_look() {
             if [ "$near" != all ]; then
                 last=one near=${near#|}
                 while [ -n "$near" ]; do
-                    if [[ $listed == *"$b${near%%|*}|"* || $listed == *"$b${near%%|*}/|"* ]]; then last=''; break; fi
+                    if [[ $listed == *"$b${near%%|*}$sep"* || $listed == *"$b${near%%|*}/$sep"* ]]; then last=''; break; fi
                     near=${near#*|}
                 done
             fi ;;

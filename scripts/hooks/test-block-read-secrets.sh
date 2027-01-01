@@ -3055,6 +3055,11 @@ crowd hidden && mkdir -p "$nf_dir/crowdhidden/.out/agent" && echo made up > "$nf
 for w in 'grep -r x crowdhidden/w0[1-3]' 'grep -r x crowdhidden/*' 'grep -r x crowdhidden/*/'; do
     assert_rc "14675 allowed, the token is in a hidden folder the wildcard leaves out: $w" 0 "$(in_rc . "$(j_bash "$w")" '')"
 done
+: > "$nf_dir/crowdhidden/notes|.out|copy" || exit 1
+for w in 'grep -r x *' 'grep -r x w*' 'grep -r x */'; do
+    assert_rc "14675 allowed, a file name with bars next to the hidden folder: $w" 0 "$(in_rc crowdhidden "$(j_bash "$w")" '')"
+done
+assert_rc "14675 refused, the hidden folder itself next to a file name with bars" 2 "$(in_rc crowdhidden "$(j_bash 'grep -r x .[a-z]* *')" '')"
 for w in 'grep -r x crowdgrok/.himmel/profiles/grok/*' 'grep -r x crowdgrok/.himmel/profiles/grok/*/' 'grep -r x crowdlink/*' 'grep -R x crowdinner/*' 'grep -r x home/.[a-z]*' 'grep -r x ho*/.[a-z]*' 'grep -r x *' 'grep -r x */' 'grep -r x ~/.t3/userdata/prov*' 'grep -r x crowd*/w*'; do
     assert_rc "14675 refused, among many: $w" 2 "$(in_rc . "$(j_bash "$w")" '')"
 done
