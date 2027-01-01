@@ -122,18 +122,21 @@ if [ -f "$HOOK" ]; then
 #!/bin/sh
 if [ "$1" = '[:upper:]' ]; then
     echo x >>"$TR_CALLS"
-    if [ "$(grep -c x "$TR_CALLS")" = "$TR_FAIL_AT" ]; then exit 1; fi
+    if [ "$(grep -c x "$TR_CALLS")" = "$TR_FAIL_AT" ]; then printf %s "$TR_SAYS"; exit 1; fi
 fi
 exec "$TR_REAL" "$@"
 EOF
     chmod +x "$shim/tr" || exit 1
     for n in 0 1 2 3; do
-        : >"$shim/calls"
-        want=2
-        [ "$n" != 0 ] || want=0
-        assert_rc "a failing lowercase step refuses (step $n of 3)" "$want" \
-            "$(run_hook "npx ls -la" "PATH=$shim:$PATH" "TR_CALLS=$shim/calls" "TR_FAIL_AT=$n" "TR_REAL=$(command -v tr)")"
+        for says in '' l; do
+            : >"$shim/calls"
+            want=2
+            [ "$n" != 0 ] || want=0
+            assert_rc "a failing lowercase step refuses (step $n of 3, output '$says')" "$want" \
+                "$(run_hook "npx ls -la" "PATH=$shim:$PATH" "TR_CALLS=$shim/calls" "TR_FAIL_AT=$n" "TR_SAYS=$says" "TR_REAL=$(command -v tr)")"
+        done
     done
+    assert_rc "a command named like a bare suffix is allowed" 0 "$(run_hook "npx ./.cmd x")"
     rm -rf "$shim"
 fi
 
