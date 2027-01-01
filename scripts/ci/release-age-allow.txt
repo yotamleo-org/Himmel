@@ -6,8 +6,8 @@
 # entry is ignored with a WARN and the young entry fails again. Remove the line once the
 # release is 3 days old.
 # Blank lines and # comments are ignored.
-@astrojs/internal-helpers@0.14.2  until=2027-01-04  operator-approved for HIMMEL-14338: no three-day wait, comes with astro 7.5.8
-@astrojs/runtime@0.1.9  until=2027-01-04  operator-approved for HIMMEL-14338: no three-day wait, comes with astro 7.5.8
-@astrojs/vite-plugin-astro@0.1.10  until=2027-01-04  operator-approved for HIMMEL-14338: no three-day wait, comes with astro 7.5.8
-astro@7.5.8  until=2027-01-04  operator-approved for HIMMEL-14338: no three-day wait
-js-yaml@5.7.0  until=2027-01-04  operator-approved for HIMMEL-14338: no three-day wait
+@astrojs/internal-helpers@0.14.2  until=2027-01-04  operator-approved for the full update: no three-day wait, comes with astro 7.5.8
+@astrojs/runtime@0.1.9  until=2027-01-04  operator-approved for the full update: no three-day wait, comes with astro 7.5.8
+@astrojs/vite-plugin-astro@0.1.10  until=2027-01-04  operator-approved for the full update: no three-day wait, comes with astro 7.5.8
+astro@7.5.8  until=2027-01-04  operator-approved for the full update: no three-day wait
+js-yaml@5.7.0  until=2027-01-04  operator-approved for the full update: no three-day wait
