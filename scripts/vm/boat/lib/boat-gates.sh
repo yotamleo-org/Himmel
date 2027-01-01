@@ -90,45 +90,35 @@ boat_plan_limits() {
 }
 
 boat_gate_records() {
-    local f raw date epoch
+    local f rows date row epoch
+    local -a files=()
     for f in "$BOAT_GATES_DIR"/*.json; do
         [ -f "$f" ] || continue
-        raw="$(jq -c --arg acct "$BOAT_ACCOUNT" --arg gate "$1" '
-            select(type == "object" and .gate == $gate and .account_id == $acct
-                and (.decision == "yes" or .decision == "no") and (.date | type) == "string"
-                and (.recorded_by == "operator" or (.recorded_by == "chief" and ((.quote_ref // "") | tostring) != "")))
-        ' "$f" 2>/dev/null)" || continue
-        [ -n "$raw" ] || continue
-        date="$(jq -r .date <<<"$raw")"
-        epoch="$(boat_epoch "$date")" || continue
-        [ "$epoch" -le "$BOAT_NOW" ] || continue
-        jq -c --argjson e "$epoch" '. + {epoch: $e}' <<<"$raw"
+        files+=(--rawfile "file${#files[@]}" "$f")
     done
-}
-
-boat_gate_malformed() {
-    local f named=0
-    for f in "$BOAT_GATES_DIR"/*.json; do
-        [ -f "$f" ] || continue
-        jq -se 'length == 1 and (.[0] | type == "object")' "$f" >/dev/null 2>&1 || return 0
-        case "$(jq -sr --arg acct "$BOAT_ACCOUNT" --arg gate "$1" '.[0] | if .gate != $gate then "other"
-            elif ($gate | IN("oc1", "oc3", "go-live", "oc4", "oc5", "oc6")) and ((.account_id | type) != "string" or .account_id == "") then "bad-account"
-            elif .account_id != $acct then "other"
-            elif $gate == "release" or ((.plan | IN("trial", "paid20", "paid100", "both")) and ($gate != "oc1" or .plan != "both")
-                and ($gate != "oc6" or .plan == "paid100") and ($gate != "oc3" or .plan != "paid100")) then "named"
-            else "bad-plan" end' "$f")" in
-            named) named=$((named + 1)) ;;
-            bad-plan | bad-account) return 0 ;;
-        esac
-    done
-    [ "$(boat_gate_records "$1" | grep -c .)" != "$named" ]
+    [ "${#files[@]}" -gt 0 ] || return 0
+    rows="$(jq -nr "${files[@]}" --arg acct "$BOAT_ACCOUNT" --arg gate "$1" '
+        $ARGS.named | to_entries[] | select(.key | startswith("file")) | .value | fromjson
+        | if type != "object" then error("not one object")
+            elif .gate != $gate then empty
+            elif ($gate | IN("oc1", "oc3", "go-live", "oc4", "oc5", "oc6")) and ((.account_id | type) != "string" or .account_id == "") then error("bad account")
+            elif .account_id != $acct then empty
+            elif ($gate == "release" or ((.plan | IN("trial", "paid20", "paid100", "both")) and ($gate != "oc1" or .plan != "both")
+                and ($gate != "oc6" or .plan == "paid100") and ($gate != "oc3" or .plan != "paid100"))) | not then error("bad plan")
+            elif (.decision == "yes" or .decision == "no") and (.date | type) == "string" and (.date | test("[^0-9T:.Z+-]") | not)
+                and (.recorded_by == "operator" or (.recorded_by == "chief" and ((.quote_ref // "") | tostring) != "")) then .date, tojson
+            else error("bad record") end' 2>/dev/null)" || return 2
+    [ -n "$rows" ] || return 0
+    while IFS= read -r date && IFS= read -r row; do
+        epoch="$(boat_epoch "$date")" && [ "$epoch" -le "$BOAT_NOW" ] || return 2
+        printf '%s,"epoch":%s}\n' "${row%?}" "$epoch"
+    done <<<"$rows"
 }
 
 boat_gate_latest() {
-    local gate="$1" filter="$2" rows
-    ! boat_gate_malformed "$gate" || { echo '{"refused":"malformed"}'; return 0; }
-    rows="$(boat_gate_records "$gate" | jq -cs "map(select($filter))")" || return 2
-    jq -ce 'if length == 0 then empty else (max_by(.epoch).epoch) as $m
+    local rows
+    rows="$(boat_gate_records "$1")" || { echo '{"refused":"malformed"}'; return 0; }
+    jq -cse "map(select($2))"' | if length == 0 then empty else (max_by(.epoch).epoch) as $m
         | map(select(.epoch == $m)) | if length > 1 then {refused: "equal-dates"} else .[0] end end' <<<"$rows" || return 1
 }
 
@@ -166,8 +156,8 @@ boat_oc3_timely() {
     trial="$(boat_oc1 trial)" || return 1
     end="$(boat_epoch "$(jq -r .trial_end <<<"$trial")")" || return 2
     cutoff=$((end - 172800))
-    ! boat_gate_malformed oc3 || return 2
-    rows="$(boat_gate_records oc3 | jq -cs "map(select($(boat_plan_filter paid20)))")" || return 2
+    rows="$(boat_gate_records oc3)" || return 2
+    rows="$(jq -cs "map(select($(boat_plan_filter paid20)))" <<<"$rows")" || return 2
     jq -e --argjson cut "$cutoff" '
         ([.[] | select(.decision == "yes" and .epoch < $cut) | .epoch] | max) as $yes
         | $yes != null and ([.[] | select(.decision == "no" and .epoch >= $yes)] | length) == 0' <<<"$rows" >/dev/null

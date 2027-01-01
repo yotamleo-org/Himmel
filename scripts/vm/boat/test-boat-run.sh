@@ -253,6 +253,48 @@ admit paid20; check "own-limits: a smaller paid plan with no entry is refused" a
 rm "$ol/boat-limits.json"
 admit trial; check "own-limits: a trial with no settings file is refused" answered "4:own-limits: $ol/boat-limits.json has no entry for trial"
 
+echo "== gate records =="
+gr="$WORK/records"
+mkdir -p "$gr/gates" "$gr/bin" "$gr/state"
+echo '{}' >"$gr/state/config.json"
+printf '#!/bin/sh\necho x >>"%s/jq.calls"\nexec "%s" "$@"\n' "$gr" "$(command -v jq)" >"$gr/bin/jq"
+chmod +x "$gr/bin/jq"
+yes_record() {
+    jq -cn --arg g "$2" --arg p "$3" --arg d "$4" '{gate: $g, decision: "yes", account_id: "acct_1", plan: $p, date: $d, recorded_by: "operator",
+        price_dollars: 7, plan_key: "plan_big", asked_at: "2026-12-01T00:00:00Z", quote_ref: "note", extra_starts: "fail", auto_topup: "off", wallet_dollars: 0}' >"$gr/gates/$1.json"
+}
+gates() {
+    : >"$gr/jq.calls"
+    env PATH="$gr/bin:$fixture_path" BOAT_STATE="$gr/state" BOAT_GATES_DIR="$gr/gates" BOAT_ACCOUNT=acct_1 BOAT_NOW=1797768000 \
+        bash -c '. "$0/boat-gates.sh" && "$@"' "$HERE/lib" "$@" >"$WORK/out" 2>"$WORK/err"
+    rc=$?
+}
+at_most() { local n; n="$(grep -c . "$gr/jq.calls")"; [ "$n" -gt 0 ] && [ "$n" -le "$1" ] || { echo "jq started $n times" >&2; return 1; }; }
+both() { gates boat_gate_latest go-live '.plan == "paid100"'; }
+for g in go-live oc4 oc5 oc6 oc1; do yes_record "$g" "$g" paid100 2026-12-18T09:00:00Z; done
+for n in 1 2 3 4 5 6 7 8 9 10 11 12 13 14; do yes_record "old-$n" oc4 trial "2026-12-01T00:$((n + 10)):00Z"; done
+gates boat_start_gates_missing paid100
+check "gate-records: all yeses stand, so no gate is missing" answered "1:"
+check "gate-records: nineteen records need at most twenty jq starts for a start" at_most 20
+yes_record newer go-live paid100 2026-12-18T10:00:00+02:00
+both; check "gate-records: the latest record counts, with its own time zone" jq -e '.date == "2026-12-18T09:00:00Z" and .epoch == 1797584400' "$WORK/out"
+yes_record newer go-live paid100 2026-12-18T10:00:00+01:00
+both; check "gate-records: two records of one moment are refused" answered '0:{"refused":"equal-dates"}'
+refused_record() { both; check "gate-records: $1 is refused" answered '0:{"refused":"malformed"}'; }
+yes_record newer go-live paid100 2099-01-01T00:00:00Z; refused_record "a record from the future"
+yes_record newer go-live paid100 2026-02-30T00:00:00Z; refused_record "a day that does not exist"
+yes_record newer go-live other 2026-12-18T10:00:00Z; refused_record "an unknown plan"
+: >"$gr/gates/newer.json"; refused_record "an empty file"
+echo '{"gate":"other"} {"gate":"other"}' >"$gr/gates/newer.json"; refused_record "a file with two records"
+echo '[]' >"$gr/gates/newer.json"; refused_record "a file that holds no record"
+printf '{"gate":"other"' >"$gr/gates/newer.json"; printf '}' >"$gr/gates/newes.json"; refused_record "a record cut over two files"
+rm "$gr/gates/newes.json"
+echo '{"gate":"go-live","decision":"yes","account_id":"","plan":"paid100"}' >"$gr/gates/newer.json"; refused_record "a record without an account"
+echo '{"gate":"go-live","decision":"yes","account_id":"acct_1","plan":"paid100","date":"2026-12-18T10:00:00Z","recorded_by":"chief"}' >"$gr/gates/newer.json"
+refused_record "a chief's record without a quote"
+echo '{"gate":"go-live","decision":"no","account_id":"acct_2","plan":"paid100"}' >"$gr/gates/newer.json"
+both; check "gate-records: another account's record does not count" jq -e '.decision == "yes" and .account_id == "acct_1"' "$WORK/out"
+
 echo "== guard-proof preflight =="
 gp="$WORK/gp"
 mkdir -p "$gp/state" "$gp/evidence" "$gp/inputs"
