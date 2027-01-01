@@ -16,7 +16,7 @@ mkdir -p "$repo/scripts/handover/chief-kit" "$repo/scripts/ci" "$repo/scripts/x"
 cp -R "$root/scripts/lint" "$root/scripts/lib" "$root/scripts/hooks" "$repo/scripts/"
 cp "$root/.pre-commit-config.yaml" "$repo/" && cp "$root/scripts/handover/chief-kit/platform-dropped.re" "$repo/scripts/handover/chief-kit/"
 cp "$root/scripts/ci/lint-changed.sh" "$root/scripts/ci/check-test-ratchet.sh" "$root/scripts/ci/check-hardcoded-env-values.sh" "$root/scripts/ci/hardcoded-env-values-allow.txt" "$repo/scripts/ci/"
-cp "$root/scripts/guardrails/check-git-env-scrub.sh" "$repo/scripts/guardrails/" && : > "$repo/scripts/guardrails/git-env-baseline.txt"
+cp "$root/scripts/guardrails/check-git-env-scrub.sh" "$repo/scripts/guardrails/"
 for stub in hooks/check-oxlint-complexity hooks/check-oxlint-hardening lint/check-test-honesty; do
     cat > "$repo/scripts/$stub.sh" <<'EOF'
 #!/usr/bin/env bash
@@ -30,7 +30,8 @@ EOF
 printf '#!/usr/bin/env bash\necho a\n' > "$repo/scripts/x/a.sh"
 printf 'package p\n' > "$repo/scripts/x/p.go"
 printf 'text\n' > "$repo/docs/x.md"
-cd "$repo" && git init -q && git add -f -A && git commit -qm base || exit 2
+cd "$repo" && git init -q && git add -f -A || exit 2
+bash scripts/guardrails/check-git-env-scrub.sh --emit-baseline > "$t/baseline" && cp "$t/baseline" scripts/guardrails/git-env-baseline.txt && git add -A && git commit -qm base || exit 2
 
 bad=0
 say() { if [ "$1" = 0 ]; then echo "PASS $2"; else echo "FAIL $2"; sed 's/^/    /' "$t/out"; bad=1; fi; }
@@ -91,7 +92,7 @@ git checkout -q -b quieted main && printf '#!/usr/bin/env bash\ngit status\n' > 
 ! scrub_lint main && red git-env-scrub && grep -q "^ *$row\$" "$t/out"; say $? "an unscrubbed call stays red when the same change adds its baseline row"
 git checkout -q -b kept quieted && echo 'echo more' >> scripts/handover/new.sh && git commit -qam kept || exit 2
 scrub_lint quieted; say $? "a row that main already has stays valid"
-git checkout -q -b repaired quieted && git show clean:scripts/handover/scrubbed.sh > scripts/handover/new.sh && : > scripts/guardrails/git-env-baseline.txt && git commit -qam repaired || exit 2
+git checkout -q -b repaired quieted && git show clean:scripts/handover/scrubbed.sh > scripts/handover/new.sh && cp "$t/baseline" scripts/guardrails/git-env-baseline.txt && git commit -qam repaired || exit 2
 scrub_lint quieted; say $? "a change may scrub the call and take its row out"
 
 git checkout -q -b weaker main && printf 'new.%s\n' exe > scripts/x/list.txt && printf '#!/usr/bin/env bash\nexit 0\n' > scripts/lint/check-platform-dropped.sh &&
