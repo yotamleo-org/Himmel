@@ -4,7 +4,7 @@
 set -uo pipefail
 export OXLINT_FAIL_CLOSED=1
 lints=(history-comments new-ticket-ids new-comments go-comments env-values platform-dropped no-tmp-literal no-npx-test-tools
-    skill-size oxlint-complexity oxlint-hardening test-honesty shell-lint flag-parity exit-parity pip-hashes test-ratchet)
+    skill-size oxlint-complexity oxlint-hardening test-honesty shell-lint flag-parity exit-parity pip-hashes test-ratchet swallowed-errors)
 
 die() { echo "lint-changed: $*" >&2; exit 2; }
 from_rules() {
@@ -62,6 +62,8 @@ run_lint() {
             bash "$gate/scripts/hooks/check-pip-hashes.sh" ${paths[@]+"${paths[@]}"} ;;
         test-ratchet)
             from_rules scripts/ci/check-test-ratchet.sh && bash "$gate/scripts/ci/check-test-ratchet.sh" --range "$base" ;;
+        swallowed-errors)
+            from_rules scripts/lint/check-swallowed-errors.sh scripts/lib/prim.sh && bash "$gate/scripts/lint/check-swallowed-errors.sh" --range "$base" ;;
         *) echo "no lint has this name" >&2; return 2 ;;
     esac
 }

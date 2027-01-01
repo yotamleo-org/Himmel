@@ -83,6 +83,64 @@ bash "$LINT" --root "$R" --baseline "$R/base.txt" --write-baseline >/dev/null 2>
 run
 if [ "$RC" -eq 0 ] && [ -s "$R/base.txt" ]; then pass "--write-baseline then re-run is clean"; else fail "write-baseline -> rc=$RC: $OUT"; fi
 
+newroot handled
+put scripts/hooks/g.sh '#!/usr/bin/env bash' 'a="$(cat x 2>/dev/null)" || return 1' 'b="$(cat x 2>/dev/null)"; rc=$?' \
+    'if ! c="$(cat x 2>/dev/null)"; then exit 1; fi' 'd="$(cat x 2>/dev/null)" || { echo no >&2; exit 2; }'
+run
+if [ "$RC" -eq 0 ]; then pass "a line that looks at the result is clean"; else fail "handled -> rc=$RC: $OUT"; fi
+put scripts/hooks/g.sh '#!/usr/bin/env bash' 'a="$(cat x 2>/dev/null)" || return 0' 'b="$(cat x 2>/dev/null)" || continue'
+run
+if [ "$RC" -eq 1 ] && has "g.sh:2" && has "g.sh:3"; then pass "a silent way out is refused"; else fail "silent way out -> rc=$RC: $OUT"; fi
+
+R="$T/range"; mkdir -p "$R/scripts/lint"
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
+export GIT_CONFIG_GLOBAL="$T/gitconfig" GIT_CONFIG_NOSYSTEM=1
+g() { git -C "$R" "$@"; }
+commit() { g add -A && g commit -qm "$1"; }
+{ git config --global user.name tester && git config --global user.email tester@example.com && g init -q -b main; } || { echo "git fixture failed" >&2; exit 1; }
+put scripts/t3/old.sh '#!/usr/bin/env bash' "$L_ZERO" 'echo one' 'echo two' 'echo three' 'echo four'
+put scripts/x/old.mjs 'let a;' 'try { a = read(); } catch { a = null; }' 'export const b = 1;'
+printf 'scripts/hooks/h.sh\tdefault-zero\t1\n' > "$R/scripts/lint/swallowed-errors-baseline.txt"
+commit base || exit 1
+judged() {
+    local want="$1" name="$2"; shift 2
+    commit change || { fail "$name: fixture commit"; return; }
+    OUT="$(cd "$R" && bash "$LINT" --range main 2>&1)"; RC=$?
+    local w ok=1
+    [ "$RC" -eq "$want" ] || ok=0
+    for w in "$@"; do has "$w" || ok=0; done
+    if [ "$ok" = 1 ]; then pass "--range: $name"; else fail "--range: $name -> rc=$RC: $OUT"; fi
+    g checkout -q -f main && g branch -q -D t && g checkout -q -b t
+}
+g checkout -q -b t
+put scripts/t3/new.sh '#!/usr/bin/env bash' "dec=\"\$(printf '%s' \"\$out\" | jq -r '.hookSpecificOutput.permissionDecision // empty' 2>/dev/null || true)\""
+judged 1 "the swallowed line of an earlier miss is refused outside the four old folders" "scripts/t3/new.sh:2: true-after-read"
+put scripts/t3/old.sh '#!/usr/bin/env bash' 'echo zero' "$L_ZERO" 'echo one' 'echo two' 'echo three' 'echo four'
+judged 0 "a finding that was there before does not count"
+g mv scripts/t3/old.sh scripts/t3/moved.sh
+judged 0 "a moved file brings its findings along"
+put scripts/t3/old.sh '#!/usr/bin/env bash' "$L_ZERO" 'n=$(wc -l x || echo 0)'
+judged 1 "one more finding in an old file is refused, and only the new line is shown" "old.sh:3: default-zero"
+put scripts/x/one.mjs 'try { a = read(); } catch (e) { return []; }'
+judged 1 "mjs: a catch that answers an empty list" "scripts/x/one.mjs:1: catch-value"
+put scripts/x/two.mjs 'try { a = read(); }' 'catch {' '  return 0;' '}'
+judged 1 "mjs: the same over several lines" "scripts/x/two.mjs:3: catch-value"
+put scripts/x/three.mjs "const t = await r.text().catch(() => '');"
+judged 1 "mjs: a promise that answers an empty text" "scripts/x/three.mjs:1: catch-value"
+put scripts/x/fine.mjs 'try { a = read(); } catch { return null; }' 'try { rm(a); } catch {}' 'try { a(); } catch (e) { throw e; }' \
+    '// swallow-ok: an absent list is an empty list' 'try { a = read(); } catch { return []; }'
+judged 0 "mjs: unknown, clean-up, a new throw and a marked line are clean"
+put scripts/x/test-t.sh '#!/usr/bin/env bash' "$L_ZERO"; put scripts/x/t.test.mjs 'try { a(); } catch { return 0; }'
+judged 0 "tests are not judged"
+printf 'scripts/hooks/h.sh\tdefault-zero\t2\n' > "$R/scripts/lint/swallowed-errors-baseline.txt"
+judged 1 "a higher count in the baseline is refused" "the baseline grew"
+printf 'scripts/hooks/h.sh\tdefault-zero\t1\nscripts/x/n.sh\tdefault-zero\t1\n' > "$R/scripts/lint/swallowed-errors-baseline.txt"
+judged 1 "a new row in the baseline is refused" "scripts/x/n.sh"
+: > "$R/scripts/lint/swallowed-errors-baseline.txt"
+judged 0 "a smaller baseline is fine"
+OUT="$(cd "$R" && bash "$LINT" --range no-such-base 2>&1)"; RC=$?
+if [ "$RC" -eq 2 ]; then pass "--range: an unknown base cannot be judged"; else fail "--range unknown base -> rc=$RC: $OUT"; fi
+
 OUT="$(bash "$LINT" --root "$REPO" 2>&1)"; RC=$?
 if [ "$RC" -eq 0 ]; then pass "real tree clean against the committed baseline"; else fail "real tree -> rc=$RC: $(printf '%s' "$OUT" | head -5)"; fi
 
