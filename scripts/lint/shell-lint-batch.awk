@@ -2084,11 +2084,21 @@ function has_lang_fork(s,   i, c, d, buf, dq, esc) {
             continue
         } else if (c ~ /[<>]/ && !dq[d] && substr(s, i + 1, 1) == "(") {
             continue
+        } else if (c == ">" && !dq[d] && substr(s, i + 1, 1) == "|") {
+            i++
         } else if (c == "(" && !dq[d]) {
             buf[++d] = "("
             dq[d] = 0
             continue
-        } else if (c == ")" && !dq[d] && d > 0) {
+        } else if (c == "$" && !dq[d] && substr(s, i + 1, 1) == "{") {
+            i++
+            buf[++d] = "${"
+            dq[d] = 0
+            continue
+        } else if (c == "}" && !dq[d] && substr(buf[d], 1, 2) == "${") {
+            d--
+            c = "Q"
+        } else if (c == ")" && !dq[d] && d > 0 && substr(buf[d], 1, 2) != "${") {
             if ((buf[d] ")") ~ ENVIRON["LANG_FORK"]) return 1
             d--
             c = "Q"
