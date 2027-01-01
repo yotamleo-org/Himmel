@@ -356,7 +356,6 @@ async function upsertComponentNote(record, opts) {
 
 /** Main: scan repo, optionally write notes, emit JSON inventory. */
 async function mainEntryImpl(opts) {
-  if (opts.vault) opts.vault = opts.vault;
   if (opts.vault && !existsSync(opts.vault)) {
     console.error(`vault not found: ${opts.vault}`); process.exit(2);
   }
