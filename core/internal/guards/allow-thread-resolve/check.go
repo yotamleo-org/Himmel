@@ -11,6 +11,7 @@ import (
 
 const cli = "plugins/himmel-gh/lib/thread-resolve-action-cli.mjs"
 
+// Check strips trailing line feeds from the command as Bash substitution does.
 func Check(input guards.Input) (guards.Decision, error) {
 	call, ok := input.Call()
 	if !ok {
@@ -21,7 +22,6 @@ func Check(input guards.Input) (guards.Decision, error) {
 		return guards.Decision{}, guards.ErrNoAnswer
 	}
 
-	// Bash command substitution strips trailing line feeds before matching.
 	line := strings.TrimRight(command.Text, "\n")
 	if !strings.HasPrefix(line, "node ") || !strings.Contains(line, cli) ||
 		strings.ContainsAny(line, "\n\r") || strings.Contains(line, "..") {
