@@ -127,7 +127,12 @@ offer() {
 }
 
 drop_settings_key() {
-    jq --arg s "$1" 'del(.enabledPlugins[$s])' "$SETTINGS" | atomic_settings_write "$SETTINGS"
+    local file="$SETTINGS" to
+    while [ -L "$file" ]; do
+        to="$(readlink "$file")" || return 1
+        case "$to" in /*) file="$to" ;; *) file="$(dirname "$file")/$to" ;; esac
+    done
+    jq --arg s "$1" 'del(.enabledPlugins[$s])' "$file" | atomic_settings_write "$file"
 }
 
 remove_own() {

@@ -1495,6 +1495,30 @@ expect_eq "lists: an apply over a changed stored list exits 0" "$?" 0
 expect_eq "lists: no _relay copy is made from a changed stored list" "$(jq '.providerInstances|has("claudeAgent_worker-impl_relay")' "$NB_L")" false
 expect_ok "lists: that copy is named" grep -q 'claudeAgent_worker-impl_relay is left as it is' <<<"$out"
 cp "$NB/kept.bak" "$f"
+
+cat > "$REPO/scripts/lanes/stub-9.sh" <<'RES'
+#!/usr/bin/env bash
+[ "$1" != leaving ] || [ ! -e "$NB/gone" ] || exit 1
+body='{}' pre='' name="$1.json"
+[ "${2:-}" != --mcp-config ] || { body='{"mcpServers":{"a":{"command":"a"}}}'; pre=mcp-; name="$1.mcp.json"; }
+if command -v sha256sum >/dev/null 2>&1; then h="$(printf '%s\n' "$body" | sha256sum | cut -c1-12)"; else h="$(printf '%s\n' "$body" | shasum -a 256 | cut -c1-12)"; fi
+mkdir -p "$HOME/.himmel/launch-profiles/$pre$h" && printf '%s\n' "$body" > "$HOME/.himmel/launch-profiles/$pre$h/$name" && echo "$HOME/.himmel/launch-profiles/$pre$h/$name"
+RES
+NB_G="$NB/leaving.json"; printf '{"providerInstances":{}}' > "$NB_G"
+printf '{"t3":{"relay_instances":["claudeAgent_leaving"]}}' > "$CFG"
+lv_apply() { env PI_STUB=9 T3_PI_PROFILES="$1" bash "$GEN" --apply --settings-file "$NB_G" 2>&1; }
+lv_relay() { jq '.providerInstances|has("claudeAgent_leaving_relay")' "$NB_G"; }
+lv_apply leaving,other >/dev/null
+expect_eq "lists: control: a profile that resolves gets its _relay copy" "$(lv_relay)" true
+jq 'del(.providerInstances["claudeAgent_leaving_relay"])' "$NB_G" > "$NB_G.new" && mv "$NB_G.new" "$NB_G"
+: > "$NB/gone"
+out="$(lv_apply other)"
+expect_eq "lists: an apply with a profile that no longer resolves exits 0" "$?" 0
+expect_eq "lists: no _relay copy is made for a profile that no longer resolves" "$(lv_relay)" false
+expect_ok "lists: that profile is named" grep -q "profile 'leaving' no longer resolves" <<<"$out"
+rm -f "$NB/gone"
+lv_apply other >/dev/null
+expect_eq "lists: control: once it resolves again the copy is made" "$(lv_relay)" true
 rm -f "$CFG"
 
 mkdir -p "$NB/t3home/userdata"

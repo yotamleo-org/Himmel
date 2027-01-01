@@ -765,9 +765,9 @@ for rid in $(printf '%s' "$COPIES" | jq -r '.[]'); do
     list="$(printf '%s' "$NEW" | jq -r --arg i "$rid" '.providerInstances[$i] | objects | .config.launchArgs // ""' \
         | sed -n 's/.*--mcp-config \([^ ]*\/mcp-[0-9a-f]\{12\}\/[^ /]*\.mcp\.json\) --strict-mcp-config.*/\1/p')" || die 2 "jq failed"
     [ -n "$list" ] || continue
-    sum="${list%/*}"
-    [ ! -f "$list" ] || [ "$(sum12 < "$list")" != "${sum##*/mcp-}" ] || continue
-    echo "provider-instances: warning: ${rid}_relay is left as it is, not made or changed: the stored server list of '$rid' is gone or does not match its sum" >&2
+    sum="${list%/*}"; p="${list##*/}"; p="${p%.mcp.json}"
+    [ ! -f "$list" ] || [ "$(sum12 < "$list")" != "${sum##*/mcp-}" ] || ! "$RESOLVER" "$p" --mcp-config >/dev/null 2>&1 || continue
+    echo "provider-instances: warning: ${rid}_relay is left as it is, not made or changed: profile '$p' no longer resolves, or its stored server list is gone or does not match its sum" >&2
     COPIES="$(printf '%s' "$COPIES" | jq -c --arg i "$rid" '. - [$i]')" || die 2 "jq failed"
 done
 NEW="$(printf '%s' "$NEW" | jq --argjson ids "$COPIES" '

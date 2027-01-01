@@ -354,6 +354,17 @@ else
     fail "whole file -> old: $(cat "$d/old"); new: $(ls -l "$d/settings.json")"
 fi
 
+echo "== himmel-bus@himmel: a linked settings file stays a link =="
+d="$TMP/bus-link"; mkdir -p "$d/dots"; make_claude "$d" absent
+printf '%s\n' "$BUS_ROWS" > "$d/dots/real.json"; ln -s real.json "$d/dots/mid.json"; ln -s "$d/dots/mid.json" "$d/settings.json"
+out="$(bus_case "$d" user 0 "$BUS_ROWS")"; rc=$?
+if [ "$rc" -eq 0 ] && [ -L "$d/settings.json" ] && [ -L "$d/dots/mid.json" ] && ! grep -q '"himmel-bus@himmel"' "$d/dots/real.json" \
+    && ! grepq "$out" 'warn:' && [ -z "$(bus_case "$d" user 0 '')" ]; then
+    pass "linked settings -> the row leaves the real file, and a second run is silent"
+else
+    fail "linked settings -> rc=$rc, out: $out; $(ls -l "$d" "$d/dots")"
+fi
+
 echo "== himmel-bus@himmel: a claude that cannot list its plugins =="
 for _record in none user; do
     d="$TMP/bus-nolist-$_record"; make_claude "$d" absent
