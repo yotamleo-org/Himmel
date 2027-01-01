@@ -34,8 +34,16 @@ export function settingsEnv(root: string, env: Env): Env {
 
 export const jiraMirrorDir = (env: Env) => env.HIMMEL_JIRA_MIRROR || join(env.HOME || homedir(), ".himmel", "state", "jira-mirror", env.JIRA_PROJECT_KEY || "HIMMEL");
 
-/** The Jira copy of this machine and its project. Without a project key it is the one that has a copy, whatever its name. */
-export function jiraCopy(env: Env): { dir: string; project: string } | null {
+/** How often the last commits and branches of the checkout name a ticket of each project. */
+function namedIn(root: string, env: Env): (key: string) => number {
+  let text = "";
+  const own = Object.fromEntries(Object.entries(env).filter(([k]) => !k.startsWith("GIT_")));
+  try { text = execFileSync("git", ["-C", root, "-c", "log.showSignature=false", "log", "-n", "500", "--branches", "--remotes=origin", "--format=%s %D"], { encoding: "utf8", timeout: 5000, maxBuffer: 16 * 1024 * 1024, env: own as NodeJS.ProcessEnv, stdio: ["ignore", "pipe", "ignore"] }); } catch { }
+  return (key) => text.match(new RegExp(`\\b${key}-\\d`, "gi"))?.length ?? 0;
+}
+
+/** The Jira copy that belongs to the checkout, and its project. Without a project key it is the one whose tickets the commits of the checkout name; where Jira is chosen and only one copy is here, that one. */
+export function jiraCopy(env: Env, root: string): { dir: string; project: string } | null {
   const key = env.JIRA_PROJECT_KEY, dir = env.HIMMEL_JIRA_MIRROR;
   if (dir) {
     let names: string[] = [];
@@ -43,7 +51,10 @@ export function jiraCopy(env: Env): { dir: string; project: string } | null {
     return { dir, project: key || names.map((n) => /^([A-Z][A-Z0-9]*)-\d+\.md$/.exec(n)?.[1]).find(Boolean) || basename(dir) };
   }
   if (key) return { dir: jiraMirrorDir(env), project: key };
-  const own = boardProjects(env).find(holdsOwnTickets);
+  const all = boardProjects(env).filter(holdsOwnTickets);
+  if (!all.length) return null;
+  const times = namedIn(root, env), [best] = all.map((p) => ({ p, n: times(p.key) })).sort((a, b) => b.n - a.n);
+  const own = best.n || (all.length === 1 && trackerSetting(env, root) === "jira") ? best.p : undefined;
   return own ? { dir: own.dir, project: own.key } : null;
 }
 

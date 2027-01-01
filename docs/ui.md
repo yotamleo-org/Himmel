@@ -250,7 +250,7 @@ The Status page (`#/status`, first in the bar) shows one version at a time and w
 page was started in. The tickets come from where that project keeps them: the local Jira copy
 (`~/.himmel/state/jira-mirror/<KEY>`), the issues on GitHub (read with `gh`; a milestone is a version, `Blocked by #2` in
 the text is what an issue waits for, and a pull request belongs to the issue it closes) or the local list. Without a
-setting a Jira copy comes first, then a local list that has tickets, then GitHub. No setting of Himmel's own project is
+setting a Jira copy comes first when the project's commits name its tickets, then a local list that has tickets, then GitHub. No setting of Himmel's own project is
 needed: version, status and resolution names may be your own. The state database,
 the T3 sessions and the worker records say which step an open ticket is in, and the fetched main branch names its
 merged pull requests. `gh` tells, at most once a minute, whether the checks of an open pull request pass and whether

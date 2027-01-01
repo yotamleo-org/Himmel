@@ -141,8 +141,8 @@ server started by a program is not started, only its program is looked for.
 
 ## Status page: whose tickets
 
-`status-tracker.ts` decides where the tickets of the project come from (`trackerKind`: `TRACKER`, else Jira where a copy
-or a key is, else a local list with items, else GitHub issues) and turns GitHub issues and local items into the tickets
+`status-tracker.ts` decides where the tickets of the project come from (`trackerKind`: `TRACKER`, else Jira where a
+project key is set or the commits of the checkout name tickets of a copy on this machine, else a local list with items, else GitHub issues) and turns GitHub issues and local items into the tickets
 that `status-model.ts` reads. `GET /api/status?part=start` (`status-start.ts`) answers the start view: projects, last
 changes with their readers, refused commands and next steps. A null list means "not recorded".
 

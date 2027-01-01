@@ -1,5 +1,5 @@
 // local-tracker.ts — Roadmap and Kanban on the local tracker backend (TRACKER=local, no Jira).
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { runChild, type ChildResult } from "./lock";
 import { SECTOR_RE, STATUS_NAMES, type WriteResult } from "./jira-write";
@@ -26,6 +26,7 @@ export async function readLocalItems(env: Env, root: string): Promise<LocalItem[
   const r = await seam('_tracker_local_store && tracker_query', [], env, root, READ_MS);
   if (r.rc !== 0) return null;
   const [store, ...rows] = r.stdout.split("\n");
+  try { if (existsSync(store)) readdirSync(store); } catch { return null; }
   const out: LocalItem[] = [];
   for (const row of rows) {
     const id = row.split("\t")[0];

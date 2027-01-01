@@ -182,6 +182,14 @@ test("the Jira rows read Site, Email, API token, Project key whatever order the 
   expect([...p.matchAll(/data-setup-form data-name="([A-Z_]+)"/g)].map((m) => m[1])).toEqual(["JIRA_BASE_URL", "JIRA_EMAIL", "JIRA_API_TOKEN", "JIRA_PROJECT_KEY"]);
 });
 
+test("a secret nobody needs is plain grey when it is not set; one that is needed, or that is no real value, is yellow", () => {
+  const [first] = setupData.secrets, tone = (s: object) => /class="st (\w+)"/.exec(panel(cfg("secrets", { setup: { ...setupData, secrets: [{ ...first, name: "TELEGRAM_BOT_TOKEN", ...s }] } })))?.[1];
+  expect(tone({ status: "not-set", required: "optional" })).toBe("off");
+  expect(tone({ status: "not-set", required: "required" })).toBe("warn");
+  expect(tone({ status: "placeholder", required: "optional" })).toBe("warn");
+  expect(tone({ status: "set", required: "optional" })).toBe("ok");
+});
+
 test("a secret row keeps save and remove in one actions box so every input ends on the same edge", () => {
   const stored = { ...setupData, secrets: setupData.secrets.map((s) => (s.name === "TELEGRAM_BOT_TOKEN" ? { ...s, status: "set" } : s)) };
   const forms = [...panel(cfg("secrets", { setup: stored })).matchAll(/<form class="sform" data-setup-form[\s\S]*?<\/form>/g)].map((m) => m[0]);

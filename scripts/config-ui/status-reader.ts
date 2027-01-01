@@ -354,7 +354,7 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     return value;
   };
   const project = o.project ?? o.repo;
-  const settings = () => reuse("settings", () => { const env = o.senv(); return { env, slug: repoSlug(env, o.repo) ?? null, named: trackerKind(env, project) }; });
+  const settings = () => reuse("settings", () => { const env = o.senv(); const copy = jiraCopy(env, project); return { env, slug: repoSlug(env, o.repo) ?? null, copy, named: trackerKind(env, project, !!copy) }; });
   let mirror: { id: string; read: ReturnType<typeof createMirror>["read"] } | null = null;
   let history: { id: string; read: ReturnType<typeof createHistory>["read"] } | null = null;
   const bucketWith = (env: Env, name: string): string | null => {
@@ -362,12 +362,13 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     return file && existsSync(file) ? file.slice(0, -name.length) : null;
   };
 
-  async function readJira(env: Env): Promise<Got<Facts["jira"] & {}>> {
-    const copy = jiraCopy(env);
+  async function readJira(): Promise<Got<Facts["jira"] & {}>> {
+    const { copy } = settings();
     if (!copy) return { value: null, reason: "there is no local Jira copy on this machine" };
     const { dir, project } = copy, id = `${dir}\0${project}`;
     if (mirror?.id !== id) mirror = { id, read: createMirror(dir, project, o.redact).read };
     const { issues, lastSync, bad } = await reuse(`jira\0${id}`, mirror.read);
+    if (!issues.size && bad) throw new Error("no ticket of the local Jira copy could be read");
     if (!issues.size) return { value: null, reason: "there is no local Jira copy on this machine" };
     finishClosed(issues);
     const { current, list } = runningVersion(dir, project, issues.values());
@@ -377,7 +378,7 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
   async function readTickets(env: Env, slug: string | null, named: TrackerKind | null): Promise<Tracked> {
     const none: Tracked = { kind: "none", got: { value: null, reason: "no tracker is set up for this project" } };
     if (named === "none") return none;
-    if (named === "jira") return { kind: "jira", got: await readJira(env) };
+    if (named === "jira") return { kind: "jira", got: await readJira() };
     if (named !== "github") {
       const value = await reuse("local", () => readLocalTickets(env, project, o.redact));
       if (value || named === "local") return { kind: "local", got: value ? { value } : { value: null, reason: "the ticket list is empty" } };
@@ -387,8 +388,8 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     if (!value) return named ? { kind: "github", got: { value, reason } } : none;
     return named || value.tickets.issues.size ? { kind: "github", got: { value: value.tickets, at }, merged: value.merged } : none;
   }
-  async function readGit(env: Env, named: TrackerKind | null): Promise<Got<GitRead>> {
-    const project = (named === "jira" && jiraCopy(env)?.project) || "", id = `${o.repo}\0${project}`;
+  async function readGit(): Promise<Got<GitRead>> {
+    const { named, copy } = settings(), project = (named === "jira" && copy?.project) || "", id = `${o.repo}\0${project}`;
     if (history?.id !== id) history = { id, read: createHistory(o.repo, project).read };
     const h = await history.read();
     return h ? { value: h, at: h.fetchedAt } : { value: null, reason: "there is no fetched main branch to read" };
@@ -437,7 +438,9 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     });
   }), unshare);
   const readIssues = behind<{ tickets: Facts["jira"] & {}; merged: Merged }>(GITHUB_MS, o.now, async () => {
-    const got = await readGithubTickets(settings().env, project, o.redact);
+    const { env, slug } = settings();
+    if (!slug) return { value: null, reason: "this project has no GitHub repository" };
+    const got = await readGithubTickets(env, project, slug, o.redact);
     return "absent" in got ? { value: null, reason: got.absent } : { value: got, at: new Date(o.now()).toISOString() };
   }, unshare, true);
   const readHub = behind<Facts["github"] & {}>(GITHUB_MS, o.now, async () => {
@@ -504,7 +507,7 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
         tied = t.merged;
         return t.got;
       }),
-      git.read(() => readGit(env, named)),
+      git.read(readGit),
       github.read(() => (slug ? readHub() : { value: null, reason: "this project has no GitHub repository" })),
       owed.read(() => readOwed(env)),
       readMainRuns().catch(() => ({ value: null, state: "error" as const })),
@@ -541,7 +544,7 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     }
   };
   function stamps(): string {
-    const { env } = settings(), mirrorDir = jiraCopy(env)?.dir, bucket = bucketWith(env, "owed.jsonl"), t3File = t3StoreFile(o.env);
+    const { env, copy } = settings(), mirrorDir = copy?.dir, bucket = bucketWith(env, "owed.jsonl"), t3File = t3StoreFile(o.env);
     let dbFile: string | null = null;
     try { dbFile = resolveRoot({ env: o.env }).dbPath; } catch { dbFile = null; }
     const ciFiles = mainCiFiles(env);

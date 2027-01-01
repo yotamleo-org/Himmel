@@ -57,6 +57,7 @@ const check = (name: string, got: unknown, want: unknown) => {
 };
 try {
   check("no token", (await fetch(url)).status, 401);
+  check("no token for the start view", (await fetch(`${url}?part=start`)).status, 401);
   const get = async (query: string) => {
     let m = await (await fetch(url + query, { headers })).json() as any;
     for (let i = 0; i < 300 && m.owed?.reading; i++) { await Bun.sleep(50); m = await (await fetch(url + query, { headers })).json(); }

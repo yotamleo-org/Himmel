@@ -449,7 +449,10 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
   }
   const marked = new Set((work?.audit?.pieces ?? []).filter((p) => p.state !== "letgo").map((p) => p.ticket));
   const prsOf = new Map<string, Pr[]>(), holdsOf = new Map<string, string[]>(), owedOf = new Map<string, number>();
-  for (const p of prs) if (p.ticket && p.pullStep !== "Merged") push(prsOf, p.ticket, p);
+  for (const p of prs) {
+    const closes = f.tracker === "github" && same(p.repo, f.slug) ? (f.github?.get(p.number)?.closes ?? []).map((n) => `#${n}`).filter(known) : [];
+    if (p.pullStep !== "Merged") for (const t of new Set([...(p.ticket ? [p.ticket] : []), ...closes])) push(prsOf, t, p);
+  }
   for (const h of db?.holds ?? []) push(holdsOf, h.ticket, h.kind);
   for (const r of f.owed ?? []) if (typeof r.key === "string" && isOwedProof(r as OwedRow)) owedOf.set(r.key, (owedOf.get(r.key) ?? 0) + 1);
 
