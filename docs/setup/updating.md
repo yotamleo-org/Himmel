@@ -375,7 +375,7 @@ himmel ships as two delivery layers, and only one of them is a "plugin":
 | Slash commands (`.claude/commands/*`) | your checkout | **`git pull`** |
 | `settings.json` wiring, `scripts/*`, `CLAUDE.md`, docs | your checkout | **`git pull`** |
 | himmel plugins (`marketplace/plugins/*`) | your checkout, sourced `./plugins/*` | see below |
-| Upstream plugin (`claude-obsidian`) | GitHub `AgriciDaniel/claude-obsidian`, **tag-pinned** | only when the pin is bumped (= a `git pull`) |
+| Plugins from other projects | their own GitHub repository, **pinned** in himmel's marketplace | only when the pin is bumped (= a `git pull`) |
 
 The hooks and commands are **not plugins**: they execute out of your repo
 checkout, so nothing but a pull changes them.
@@ -1124,7 +1124,7 @@ that `settings.local.json` protects.)
 - Whether the *default* registration should switch to a github (floating) source
   so plugins auto-deliver without a pull is a deliberate trade-off (it would leave the core hooks pull-only regardless).
 - **Vendored plugin served from its external marketplace?** If `--plugins-check`
-  flags `claude-obsidian` as "served from another marketplace", an
+  flags a plugin as "served from another marketplace", an
   external auto-updating copy is shadowing the himmel tag pin. Migrate it to the
   pinned `@himmel` source **operator-present, in a fresh session**:
   `bash scripts/machine-setup/migrate-plugin-to-himmel.sh --apply <name@market> …`
