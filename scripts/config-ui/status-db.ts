@@ -103,7 +103,7 @@ function openVerdicts(db: Db): NonNullable<DbFacts["verdicts"]> {
       AND coalesce(model, '') NOT IN ('auto-go', 'chief-delta-noop')
       AND name NOT LIKE 'bind-%' AND name NOT LIKE 'delta-noop-%'
       AND (pr IS NOT NULL OR (head IS NOT NULL AND head <> '') OR (branch IS NOT NULL AND branch <> ''))
-      AND NOT (pr IS NOT NULL AND NOT EXISTS (SELECT 1 FROM prs p WHERE p.number = verdicts.pr AND p.gh_state = 'open')
+      AND NOT (pr IS NOT NULL AND pr IN (SELECT number FROM prs WHERE gh_state = 'merged') AND pr NOT IN (SELECT number FROM prs WHERE gh_state = 'open')
         AND EXISTS (SELECT 1 FROM prs p WHERE p.number = verdicts.pr AND p.gh_state = 'merged'
           AND (verdicts.repo IS NULL OR lower(p.repo) = lower(verdicts.repo) OR lower(p.repo) LIKE '%/' || lower(verdicts.repo))))
       AND NOT (pr IS NULL AND (head IS NULL OR head = '') AND branch IS NOT NULL
