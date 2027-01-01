@@ -5,7 +5,6 @@ f="$HOME/../fake"
 printf '%s\n' "$*" >>"$f/second"
 case "$1" in
     usage | workspace) cat "$f/$1" ;;
-    secrets) cat "$f/secrets" ;;
     create)
         [ "$2" = --name ] || exit 2
         if [ -f "$f/unclear" ]; then echo '{}'; exit 0; fi
@@ -39,6 +38,7 @@ case "$1" in
             */stderr) : >"$4" ;;
             *) exit 2 ;;
         esac ;;
+    secrets) cat "$f/secrets" ;;
     rm) [[ "$2" = i_demo || "$2" = pool-* ]] && [ "$3" = --yes ] ;;
     *) exit 2 ;;
 esac
