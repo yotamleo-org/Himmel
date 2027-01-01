@@ -3383,12 +3383,12 @@ POLICY
     cp "$F/plan" "$F/usage"
     run -- true
     check "free start on the plan's allowance, no prepaid: runs" said "provider=instabox"
-    for why in '.cost.costUSD = 98' '.cost.costUSD = 100' '.cost.starts.nextStartUSD = 0.05' 'del(.cost.starts.nextStartUSD)' \
+    for why in '.cost.costUSD = 98' '.cost.costUSD = 98.1 | .cost.creditsUSD = 0.1' '.cost.costUSD = 100' '.cost.starts.nextStartUSD = 0.05' 'del(.cost.starts.nextStartUSD)' \
         '.cost.starts.nextStartUSD = "0"' '.cost.overageUSD = 0.1'; do
         jq "$why" "$F/plan" >"$F/usage"
         run -- true
-        check "on the plan, no prepaid: $why" rc_is 125
-        check "on the plan, no prepaid: reason" said "no prepaid money left"
+        check "on the plan: $why" rc_is 125
+        check "on the plan: reason" said "no prepaid money left"
     done
     jq '.cost.starts.windows[1].used = 8' "$F/plan" >"$F/usage"
     run -- true

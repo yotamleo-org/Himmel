@@ -20,7 +20,7 @@ instabox_room() {
             and (.overageUSD | money) and (.starts.extraMonthUSD | money) and (rated | money)
             and ((.starts.extraStarts == "pay" and balance > 2)
               or ((.starts.extraStarts != "pay" or .starts.nextStartUSD == 0)
-                and .overageUSD == 0 and ([.allowanceUSD - spent, 0] | max) + balance > 2)))' <<<"$usage" >/dev/null 2>&1 ||
+                and .overageUSD == 0 and ((([.allowanceUSD - spent, 0] | max) + balance) * 1000000 | round) > 2000000)))' <<<"$usage" >/dev/null 2>&1 ||
         { log "instabox refused: no prepaid money left, or it cannot be read"; return 1; }
     jq -se --argjson c "$config" "$money"'
         .[0].cost
