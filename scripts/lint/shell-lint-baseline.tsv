@@ -799,8 +799,8 @@ templates/luna-second-brain/scripts/upgrade.sh	prim-atomic	1
 tests/fixtures/quota-gauge/atomicity-probe.sh	errexit	1
 tests/fixtures/quota-gauge/atomicity-probe.sh	mktemp	1
 marketplace/plugins/obsidian-triage/tools/ensure-deps.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
-marketplace/plugins/qmd/scripts/ensure-qmd-daemon.sh	mkdir-claim	5	pre-existing directory creation flagged when adding the lock-claim check
-marketplace/plugins/qmd/scripts/qmd-daemon-switch.sh	mkdir-claim	2	pre-existing directory creation flagged when adding the lock-claim check
+marketplace/plugins/qmd/scripts/ensure-qmd-daemon.sh	mkdir-claim	1	the one mkdir of claim_dir; the file made in one step below it, not the mkdir, decides who holds the lock
+marketplace/plugins/qmd/scripts/qmd-daemon-switch.sh	mkdir-claim	1	the one mkdir of claim_dir; the file made in one step below it, not the mkdir, decides who holds the lock
 scripts/api-lane/bulk-call.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/api-lane/judge-call.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/ci/run-shell-tests.sh	mkdir-claim	6	pre-existing directory creation flagged when adding the lock-claim check
@@ -857,7 +857,7 @@ scripts/lib/subagent-caps.sh	mkdir-claim	1	pre-existing directory creation flagg
 scripts/lib/suite-semaphore.sh	mkdir-claim	2	the claim helper decides by a file created with noclobber; two callers with one queue number only tie, their ticket names differ
 scripts/lib/usage-preflight.sh	mkdir-claim	8	pre-existing directory creation flagged when adding the lock-claim check
 scripts/luna/post-merge-refresh.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
-scripts/luna/qmd-embed-model.sh	mkdir-claim	3	existing shell command lists and continuations counted by the expanded lock-claim check
+scripts/luna/qmd-embed-model.sh	mkdir-claim	1	the one mkdir of claim_dir; the file made in one step below it, not the mkdir, decides who holds the lock
 scripts/roadmap/plan-index.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/setup/remove-user-scope-wide-rules.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/state/observe.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check

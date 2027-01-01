@@ -37,6 +37,18 @@ pidfile="${XDG_CACHE_HOME:-$HOME/.cache}/qmd/mcp.pid"
 launch_lock="${XDG_CACHE_HOME:-$HOME/.cache}/qmd/embed-swap.lock"
 here="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 
+# claim_dir DIR FILE TEXT: mkdir can say yes to two callers, so the one who creates FILE in DIR, in one step with TEXT, holds it.
+claim_dir() {
+  local rc=0
+  # prim-ok: the plugin installs without scripts/lib; the one mkdir of every lock here, whose winner is settled below it
+  mkdir "$1" 2>/dev/null || return 1
+  ( set -C; { printf '%s\n' "$3" || exit 3; } > "$1/$2" ) 2>/dev/null || rc=$?
+  [ "$rc" -ne 0 ] || return 0
+  [ "$rc" -ne 3 ] || rm -f "$1/$2"
+  rmdir "$1" 2>/dev/null
+  return 1
+}
+
 case "${1:-}" in
   off)
     mkdir -p "$(dirname -- "$QMD_DAEMON_OFF_FLAG")" || exit 1
@@ -45,15 +57,14 @@ case "${1:-}" in
     have_lock=0
     lock_i=0
     while [ "$lock_i" -lt 65 ]; do
-      # prim-ok: the plugin installs without scripts/lib; a bounded (65 tries) mkdir lock whose holder pid is read to clear a dead one, which with_lock cannot do
-      if mkdir "$launch_lock" 2>/dev/null; then have_lock=1; break; fi
+      if claim_dir "$launch_lock" pid "$$"; then have_lock=1; break; fi
       holder="$(cat "$launch_lock/pid" 2>/dev/null)"
       case "$holder" in
         ''|*[!0-9]*) ;;
         *)
-          # prim-ok: the plugin installs without scripts/lib; the second mkdir lock that serializes the dead-holder clear above
-          if ! kill -0 "$holder" 2>/dev/null && mkdir "$launch_lock.reclaim" 2>/dev/null; then
+          if ! kill -0 "$holder" 2>/dev/null && claim_dir "$launch_lock.reclaim" pid "$$"; then
             [ "$(cat "$launch_lock/pid" 2>/dev/null)" != "$holder" ] || rm -rf "$launch_lock"
+            rm -f "$launch_lock.reclaim/pid"
             rmdir "$launch_lock.reclaim" 2>/dev/null
           fi
           ;;
@@ -63,7 +74,6 @@ case "${1:-}" in
     done
     if [ "$have_lock" -eq 1 ]; then
       echo off > "$launch_lock/role"
-      echo "$$" > "$launch_lock/pid"
       trap 'rm -rf "$launch_lock"' EXIT
     else
       echo "qmd-daemon-switch: could not take $launch_lock in 65s; a launch may still be in flight - run off again to be sure" >&2
