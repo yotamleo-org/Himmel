@@ -9,8 +9,8 @@
   mac-run.py --load                     one line when memory is short, or when the load was over twice the processors for five minutes and
                                         folders outside the line work; again only for a new such folder, or after half an hour
 
-Room is: at least one processor does nothing, macOS itself does not call memory short, and the last start was long enough ago to show in
-both. One run may always go. Runs work in the class "utility", so a person's programs go first. A run ends with its ssh connection, and its process
+Room is: at least one processor did nothing, both over the last minute and since the last start, and macOS itself does not call memory
+short. One run may always go. Runs work in the class "utility", so a person's programs go first. A run ends with its ssh connection, and its process
 group ends with the run, so nothing may be left behind on purpose. A place is a kernel lock: it is free again when its holder is gone.
 """
 import collections
@@ -22,11 +22,13 @@ import shutil
 import signal
 import subprocess
 import sys
+import threading
 import time
 
 STATE = os.environ.get("HIMMEL_MAC_RUN_DIR") or os.path.expanduser("~/.himmel/state/mac-run")
 LINE = os.path.join(STATE, "line")
-SETTLE_S = float(os.environ.get("HIMMEL_MAC_RUN_SETTLE_S", 10))  # a start must show in the numbers before the next one
+STEP_S = float(os.environ.get("HIMMEL_MAC_RUN_STEP_S", 5))
+MINUTE, SETTLED = 12, 2  # looks: how far back, and how many after the last start before the next one
 NOTE_S = 300
 ALERT_S = 1800
 SHARE = 20  # percent of a processor: what a folder outside the line must use to make the line speak again
@@ -76,10 +78,36 @@ def memory_short():
     return subprocess.run(["sysctl", "-n", "kern.memorystatus_vm_pressure_level"], stdout=subprocess.PIPE, universal_newlines=True).stdout.strip() != "1"
 
 
-def room():
-    out = subprocess.run(["top", "-l", "2", "-n", "0", "-s", "2"], stdout=subprocess.PIPE, universal_newlines=True).stdout
-    idle = re.findall(r"CPU usage:.* ([\d.]+)% idle", out)
-    return bool(idle) and float(idle[-1]) * os.cpu_count() >= 100 and not memory_short()
+def shares(line):
+    """(user, system, idle) in percent of all processors, from one of top's lines"""
+    m = re.match(r"CPU usage: ([\d.]+)% user, ([\d.]+)% sys, ([\d.]+)% idle", line)
+    return tuple(float(x) for x in m.groups()) if m else None
+
+
+class Idle:
+    """what the processors did while this run waits at the head of the line"""
+
+    def __init__(self):
+        self.top, self.looks = None, collections.deque(maxlen=MINUTE)
+
+    def read(self):
+        found = filter(None, map(shares, self.top.stdout))
+        next(found, None)  # the first look is the time since the Mac started
+        for s in found:
+            self.looks.append((time.time(), s[2]))
+
+    def room(self, last_start):
+        if not self.top:
+            self.top = subprocess.Popen(["top", "-l", "0", "-n", "0", "-s", "%g" % STEP_S], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, universal_newlines=True)
+            threading.Thread(target=self.read, daemon=True).start()
+        every = list(self.looks)
+        since = [i for t, i in every if t - STEP_S >= last_start]
+        return len(since) >= SETTLED and all(sum(x) / len(x) * os.cpu_count() >= 100 for x in ([i for _, i in every], since)) and not memory_short()
+
+    def stop(self):
+        if self.top:
+            self.top.kill()
+            self.top.wait()
 
 
 def entries():
@@ -106,6 +134,7 @@ def locked():
 class Turn:
     def __init__(self, ticket, command, since):
         os.makedirs(LINE, exist_ok=True)
+        self.idle = Idle()
         self.me = {"ticket": ticket, "command": command[:200], "came": since, "runs": False}
         with locked():
             self.name = "%019d-%d" % (since * 1e9, os.getpid())
@@ -121,24 +150,16 @@ class Turn:
 
     def mine_now(self):
         """True once it is my turn: the first in the line whose ticket does not run yet, when nothing runs or the Mac has room"""
-        seen = None
-        while True:
-            with locked():
-                line = entries()
-                runs = {n: e for n, e in line if e["runs"]}
-                busy = {e["ticket"] for e in runs.values()}
-                first = next((n for n, e in line if not e["runs"] and e["ticket"] not in busy), None)
-                if first != self.name:
-                    return False
-                if not runs or seen == set(runs):
-                    self.me.update(runs=True, began=time.time())
-                    self.write()
-                    return True
-                if time.time() - max(e["began"] for e in runs.values()) < SETTLE_S:
-                    return False
-            if not room():
+        with locked():
+            line = entries()
+            runs = [e for _, e in line if e["runs"]]
+            busy = {e["ticket"] for e in runs}
+            first = next((n for n, e in line if not e["runs"] and e["ticket"] not in busy), None)
+            if first != self.name or runs and not self.idle.room(max(e["began"] for e in runs)):
                 return False
-            seen = set(runs)
+            self.me.update(runs=True, began=time.time())
+            self.write()
+            return True
 
     def leave(self, rc):
         with locked():
@@ -207,6 +228,7 @@ def run(ticket, argv, shown, since=None):
             time.sleep(1)
             if boss and not alive(boss):
                 raise Ended("the ssh connection is gone")
+        turn.idle.stop()
         if shutil.which("taskpolicy"):
             argv = ["taskpolicy", "-c", "utility"] + argv
         child = subprocess.Popen(argv, start_new_session=True, env=dict(os.environ, HIMMEL_MAC_RUN=ticket))
@@ -226,6 +248,7 @@ def run(ticket, argv, shown, since=None):
     finally:
         for s in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
             signal.signal(s, signal.SIG_IGN)
+        turn.idle.stop()
         if child:
             left = group_left(child.pid)
             if left:
@@ -289,8 +312,11 @@ def load_line():
             return
     except (OSError, ValueError):
         pass
-    print("The Mac is overloaded: %sload %d on %d processors over five minutes. Outside the waiting line: %s. In it: %s. Turns: %s."
-          % ("memory is short, " if short else "", load, cpus, names(outside), names(where[True]), summary()))
+    top = subprocess.run(["top", "-l", "2", "-n", "0", "-s", "2"], stdout=subprocess.PIPE, universal_newlines=True).stdout
+    now = [s for s in map(shares, top.splitlines()) if s]
+    used = " Right now %d %% of the processors work for programs, %d %% for the system (starting and ending programs, files), %d %% do nothing." % now[-1] if now else ""
+    print("The Mac is overloaded: %sload %d on %d processors over five minutes.%s Outside the waiting line: %s. In it: %s. Turns: %s."
+          % ("memory is short, " if short else "", load, cpus, used, names(outside), names(where[True]), summary()))
     with open(stamp, "w") as f:
         json.dump(sorted(outside), f)
 

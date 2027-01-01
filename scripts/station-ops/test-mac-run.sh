@@ -11,13 +11,16 @@ PIDS=""
 trap 'kill $PIDS 2>/dev/null; rm -rf "$W"' EXIT
 export HIMMEL_MAC_RUN_DIR="$W/state"
 unset HIMMEL_MAC_RUN HIMMEL_MAC_RUN_CALLER
-export HIMMEL_MAC_RUN_SETTLE_S=0
+export HIMMEL_MAC_RUN_STEP_S=0.1
 mkdir -p "$W/state" "$W/sys"
 # what the Mac says about itself: the share of its processors that does nothing, and its memory
 cat > "$W/sys/top" <<'SH'
 #!/bin/sh
 echo "CPU usage: 1.0% user, 0.0% sys, 99.0% idle"
-echo "CPU usage: 50.0% user, 5.0% sys, $(cat "$ROOM/idle")% idle"
+look() { echo "CPU usage: 44.0% user, 50.0% sys, $(cat "$ROOM/idle")% idle"; }
+look
+[ "$2" = 0 ] || exit 0
+while look; do sleep 0.1; done
 SH
 cat > "$W/sys/sysctl" <<'SH'
 #!/bin/sh
@@ -83,7 +86,7 @@ check "in the order they came" "$(cd "$W" && find a2.up -newer c1.up; cd "$W" &&
 wait "$LAST"
 until_true test -z "$(mr --list)" >/dev/null
 
-HIMMEL_MAC_RUN_SETTLE_S=600
+HIMMEL_MAC_RUN_STEP_S=600
 hold S s1
 check "a run starts" "$(until_true test -s "$W/s1.up")" yes
 hold T t1
@@ -93,7 +96,8 @@ check "right after a start the next one waits until that start shows in the numb
 check "but not once nothing is at work" "$(until_true test -s "$W/t1.up")" yes
 : > "$W/t1.stop"
 wait "$LAST"
-HIMMEL_MAC_RUN_SETTLE_S=0
+HIMMEL_MAC_RUN_STEP_S=0.1
+check "no helper of a waiting run is left" "$(pgrep -f "$W/sys/top" | wc -l | tr -d ' ')" 0
 # shellcheck disable=SC2016 # expanded by the child
 check "a run works in the class that lets a person's programs go first" "$(mr U -- sh -c 'echo "$RUN_CLASS"')" utility
 
@@ -142,12 +146,13 @@ printf 'p990001\nn/Users/x/inner_tmp/OUT-1/repo\np990002\nn/Volumes/S/himmel_tmp
 [ ! -e "$MORE" ] || printf 'p990001\nn/Users/x/inner_tmp/OUT-2\n'
 SH
 chmod +x "$W/bin/ps" "$W/bin/lsof"
+idle 0.5
 export IN_PID="$W/h1.up" MORE="$W/more"
 hold H h1
 check "a run has a place" "$(until_true test -s "$W/h1.up")" yes
 seen() { PATH="$W/bin:$PATH" load 62; }
 check "more than that names the folders outside the line first, the run with a place apart, and no idle one" "$(seen | sed 's/ Turns.*//')" \
-    "The Mac is overloaded: load 62 on 12 processors over five minutes. Outside the waiting line: OUT-1 (150 % of a processor, 1 processes). In it: IN-1 (80 % of a processor, 1 processes)."
+    "The Mac is overloaded: load 62 on 12 processors over five minutes. Right now 44 % of the processors work for programs, 50 % for the system (starting and ending programs, files), 0 % do nothing. Outside the waiting line: OUT-1 (150 % of a processor, 1 processes). In it: IN-1 (80 % of a processor, 1 processes)."
 check "the same again gives no line" "$(seen)" ""
 check "memory that is short is said even at a low load" "$(rm "$W/state/alerted"; echo 2 > "$W/memory"; PATH="$W/bin:$PATH" load 3 | grep -c 'overloaded: memory is short, load 3')" 1
 echo 1 > "$W/memory"
