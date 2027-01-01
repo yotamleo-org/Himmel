@@ -83,7 +83,7 @@ WIRE_ANTIGRAVITY_OURS_JQ='
 '
 # shellcheck disable=SC2016  # a jq program: $set/$gate are jq bindings, the rest is text for sh
 WIRE_ANTIGRAVITY_SPEC_JQ='
-  "sh -c \u0027for r in \"$(git rev-parse --show-toplevel)\" \"$(git rev-parse --git-common-dir)/..\"; do [ -f \"$r/scripts/harnesses/antigravity-checks.sh\" ] && break; done 2>/dev/null; "
+  "sh -c \u0027g=\"$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)\"; for r in \"$(git rev-parse --show-toplevel)\" \"$g/..\"; do [ -f \"$r/scripts/harnesses/antigravity-checks.sh\" ] && [ \"$(git -C \"$r\" rev-parse --path-format=absolute --git-common-dir)\" = \"$g\" ] && break; r=; done 2>/dev/null; "
   + "bash \"$r/scripts/harnesses/antigravity-checks.sh\" \"$@\" || printf \"%s\\n\" \"{\\\"decision\\\":\\\"deny\\\",\\\"reason\\\":\\\"himmel: the checks of this project could not run here, so the call was refused. Run the himmel install for this project again.\\\"}\"\u0027"
   + " antigravity-checks.sh"
   + ([ $set[] | select(.name != $gate) | " \u0027\(.matcher)=\(.script | sub("^.*/"; ""))\u0027" ] | add)
