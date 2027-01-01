@@ -31,7 +31,7 @@ missing_commands() {
       *)
         ! grep -qxF ".claude/commands/$name.md" <<<"$copied" || continue
         for plugin in himmel-ops handover; do
-          case "$name" in *:*) [ "$plugin" = "${name%%:*}" ] || continue ;; esac
+          case "$name" in *:*) if [ "$plugin" != "${name%%:*}" ] || ! grep -qxF "$plugin@himmel" <<<"$starter"; then continue; fi ;; esac
           [ -f "$PLUGINS/$plugin/commands/${name#*:}.md" ] || [ -f "$PLUGINS/$plugin/skills/${name#*:}/SKILL.md" ] || continue
           ! on "$plugin" "$1" || continue 2
         done

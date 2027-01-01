@@ -397,10 +397,9 @@ profile, recorded in a saved install-profile file, is the ordinary adopter
 setup, and is exactly what `--scope project` gives you.
 
 A starter install for one project turns on one plugin, `himmel-ops`. Add another to this project with
-`claude plugin install <name>@himmel --scope project`. The plugin profile is for plugins
-installed for your whole user, so after this guide it has nothing to change:
-`himmelctl profile lean` turns the on-demand ones off, `profile full` turns on those that are
-installed ([more or fewer plugins](profiles/README.md#more-or-fewer-plugins)). Which
+`claude plugin install <name>@himmel --scope project`. Run from your project,
+`himmelctl profile lean` turns the installed on-demand plugins off there and `profile full` turns
+them on; right after this guide none is installed ([more or fewer plugins](profiles/README.md#more-or-fewer-plugins)). Which
 plugins are always on and which are on-demand is the `enabledPlugins` block of
 [`docs/setup/settings-template.json`](settings-template.json). A separate
 file, `scripts/lanes/plugin-profiles.json`, picks the plugins each dispatched
@@ -427,7 +426,7 @@ deal, and every guard has an off switch (see
 | | `stable` | The highest `vX.Y.Z` tag | Nothing | You update only when a release is cut |
 | | `pre` | The highest tag including `-pre.N` | Nothing | Prereleases, so earlier fixes and earlier breakage |
 | **Plugin profile** | `lean` (what the install records) | `himmel-ops` in a starter project | Nothing | Fewer skills loaded, less context spent per session |
-| | `full` (`himmelctl profile full`) | Every on-demand plugin that is installed for your whole user | Such a plugin, installed for your whole user | More context per session for surfaces you may never invoke |
+| | `full` (`himmelctl profile full`) | Every on-demand plugin that is installed | Such a plugin, installed first | More context per session for surfaces you may never invoke |
 
 Item membership is **data, not prose**. Read
 [`scripts/install/manifest.json`](../../scripts/install/manifest.json) rather
@@ -528,7 +527,7 @@ its own, listed in [configuration.md](../configuration.md#32-session-gates-claud
 To take out one that the installer wrote, remove its entry from both `settings.json` and
 `settings.local.json` in the project's `.claude/`: most guards stand in both. If the project
 also has Codex checks, remove it from `.codex/hooks.json` too. The next install puts it back. A guard
-that comes with a plugin goes only when you turn the plugin off. A git check listed in your own
+that comes with a plugin has no entry there: use its switch, or turn the plugin off. A git check listed in your own
 `.pre-commit-config.yaml` goes when you remove its id there.
 - **Reasonable to disable:** the ticket-ID requirement.
 - **Keep:** `block-read-secrets.sh` (stops `.env`, `*.pem`, `id_rsa` and
@@ -553,7 +552,7 @@ worktree workflow.
 
 | Subsystem | What it is | Skip signal |
 |---|---|---|
-| Jira (`scripts/jira/`) | Local Jira CLI | From a git checkout it is built only when you ask for it with `--with-jira`, or choose Jira or `operator` in the wizard. A release download brings it built; without the `JIRA_*` values it does nothing |
+| Jira (`scripts/jira/`) | Local Jira CLI | From a git checkout it is built only when you ask for it with `--with-jira`, or choose Jira or `operator` in the wizard. A release download brings it built; without the `JIRA_*` values it cannot reach Jira |
 | luna / Obsidian (`scripts/luna/`) | Vault management and the clip pipeline | Not in the `core` install profile at all |
 | Telegram (`scripts/telegram/`) | Remote dispatch and chat bridge | Absent without a bot token |
 | AFK (unattended) mode (`scripts/afk/`) | Unattended multi-ticket dispatch | Depends on handover plus Jira |
