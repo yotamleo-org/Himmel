@@ -1,28 +1,19 @@
 #!/usr/bin/env bash
 # scripts/ci/fork-drift-issue.sh — maintain ONE consolidated upstream-drift
 # tracking issue from the nightly fork-drift workflow.
-#
-# The drift guard (scripts/check-plugin-drift.sh) reports via an EXIT CODE:
-#   0 = every tracked upstream CURRENT
-#   2 = DRIFT (at least one fork/pin is behind upstream)
-#   3 = INCOMPLETE (a check could not complete — expected in CI, where the
-#       probe/checkout registry entries have no local install)
-# This script turns that code into issue state, refreshing a single issue in
-# place (keyed by the `fork-drift` label) rather than opening a new one per run:
-#   rc 2 -> open the issue if absent, else refresh its body + add a "still
-#           drifting" comment.
-#   rc 0 -> if an issue is open, comment "cleared" and close it.
-#   rc 3 (or anything else) -> leave existing issue state untouched (an
-#           incomplete run must never open OR close — it proved nothing).
-#
-# Usage:  fork-drift-issue.sh <guard-exit-code> <report-file>
-# Env:
-#   GH_TOKEN / GITHUB_TOKEN  gh auth (issues:write) — supplied by the workflow.
-#   DRIFT_ISSUE_LABEL        marker label (default: fork-drift).
-#   DRIFT_ISSUE_TITLE        issue title (default below) — stable across runs.
-#   DRY_RUN=1                print the gh commands instead of running them
-#                            (used by the test harness; no network, no auth).
 set -uo pipefail
+case "${1:-}" in
+-h|--help)
+  cat <<'EOF'
+fork-drift-issue.sh: keep ONE upstream-drift issue in step with the drift guard's exit code.
+Usage: fork-drift-issue.sh <guard-exit-code> <report-file>
+Guard code 2 opens or refreshes the issue, 0 closes an open one, anything else leaves it unchanged.
+Variables: GH_TOKEN or GITHUB_TOKEN (issues:write), DRIFT_ISSUE_LABEL (default fork-drift),
+DRIFT_ISSUE_TITLE, DRY_RUN=1 (print the writing gh commands instead of running them).
+Exit: 0 done, 1 a gh or setup step failed, 2 usage or no report file.
+EOF
+  exit 0 ;;
+esac
 
 RC="${1:-}"
 REPORT="${2:-}"

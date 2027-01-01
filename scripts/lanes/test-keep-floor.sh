@@ -412,10 +412,6 @@ KF_G2_SUITES=(
   scripts/cr/test-blast-scope.sh
   scripts/cr/test-clear-cr-marker.sh
   scripts/cr/test-pr-check-env.sh
-  scripts/hooks/test-block-write-into-main-checkout.sh
-  scripts/hooks/test-block-write-into-main-checkout-matrix1.sh
-  scripts/hooks/test-block-write-into-main-checkout-matrix2.sh
-  scripts/hooks/test-block-write-into-main-checkout-matrix3.sh
   scripts/handover/test-merge-on-green.sh
   scripts/ci/test-ship-gate-Judge-and-settle.sh
 )

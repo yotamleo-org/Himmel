@@ -2200,6 +2200,30 @@ else
 fi
 rm -rf "$c41_t"
 
+echo "== C41: a GitHub App installation token as a bare argument, long and old form -> WARN; the prefix in a name -> OK =="
+c41_long="ghs""_$(printf 'a_b.c-%.0s' $(seq 1 86))eeee"
+c41_old="_$(printf 'k7%.0s' $(seq 1 18))"
+for c41_tok in "$c41_long" "ghp$c41_old" "gho$c41_old" "ghu$c41_old" "ghs$c41_old" "ghr$c41_old"; do
+    c41_setup
+    printf '{"mcpServers":{"app":{"command":"npx","args":["some-mcp","%s"]}}}\n' "$c41_tok" > "$c41_t/home/.claude.json"
+    out="$(c41_run)"
+    if grepq "$out" 'WARN C41-mcp-argv-key' && grepq "$out" -F "'app'" && ! grepq "$out" -F "$c41_tok"; then
+        pass "C41 ${c41_tok:0:4} argument of ${#c41_tok} characters -> WARN, value withheld"
+    else
+        fail "C41 ${c41_tok:0:4} argument of ${#c41_tok} characters -> $(printf '%s' "$out" | grep -A1 C41)"
+    fi
+    rm -rf "$c41_t"
+done
+c41_setup
+printf '{"mcpServers":{"app":{"command":"npx","args":["some-mcp","ghs_installation_notes.for-every-worker"]}}}\n' > "$c41_t/home/.claude.json"
+out="$(c41_run)"
+if grepq "$out" 'OK   C41-mcp-argv-key' && ! grepq "$out" 'WARN C41-mcp-argv-key'; then
+    pass "C41 an ordinary name with the ghs_ prefix -> OK"
+else
+    fail "C41 ordinary ghs_ name -> $(printf '%s' "$out" | grep -A1 C41)"
+fi
+rm -rf "$c41_t"
+
 echo "== C41: camelCase credential flags (--accessToken/--clientSecret/--authToken) with ordinary values -> WARN =="
 c41_setup
 cat > "$c41_t/home/.claude.json" <<'EOF'

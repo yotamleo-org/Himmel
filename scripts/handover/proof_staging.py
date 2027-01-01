@@ -1,12 +1,3 @@
-"""The one owner of "which staging a ticket's proof needs before a read-only worker can run it".
-
-needs(mirror_text, answers=(), unread=(), cli=None) -> [(name, who, words)], in NEEDS order, one entry per name.
-Inputs: the DoD and Proof sections of the ticket's description (cut by `ticket-policy-cli.mjs --sections`), the
-description's `Staging:` line, the next-step texts of the ticket's live partial-PR answers (every proof row of each answer's
-owed_lines, whichever owner the answer selected; an answer whose owed_lines is missing or malformed is an unknown need), and `unread` reasons the
-caller could not read an input (each is the need ('unknown', 'chief', <reason>), so a refusal is never skipped by a
-failed read). `Staging: none` drops the needs found in the DoD and Proof text, and only those.
-"""
 import collections, importlib.util, json, os, re, subprocess, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))

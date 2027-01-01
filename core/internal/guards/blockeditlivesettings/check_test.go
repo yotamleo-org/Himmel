@@ -39,6 +39,11 @@ func TestSameAnswerAsScript(t *testing.T) {
 }
 
 func TestAnswers(t *testing.T) {
+	tools := t.TempDir()
+	if err := os.WriteFile(filepath.Join(tools, "shfmt"), []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", tools+string(os.PathListSeparator)+os.Getenv("PATH"))
 	s := suite(t)
 	w := scripttest.NewWorld(t, s)
 	for _, c := range scripttest.Load(t, filepath.Join(s.Data, "cases.jsonl")) {

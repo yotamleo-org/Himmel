@@ -57,11 +57,6 @@ RAN_FLOOR = 6
 
 
 def scaffold_vault(run, vault="~/luna-test-vault", himmel="~/github/himmel"):
-    """Copy the template tree onto the guest and plant diverged user content.
-
-    Returns (user_sha, tmpl_setup_sha, tmpl_app_sha) as strings, or raises
-    SystemExit(3) on any scaffold step failure.
-    """
     tmpl = f"{himmel}/templates/luna-second-brain"
 
     rc, out = run(f"rm -rf {vault}")
@@ -121,18 +116,15 @@ def scaffold_vault(run, vault="~/luna-test-vault", himmel="~/github/himmel"):
 
 
 def assert_s1_no_stamp(run, vault="~/luna-test-vault"):
-    """S1: assert no .vault-template.json exists after scaffold rm."""
     rc, _out = run(f"test -e {vault}/.vault-template.json")
     return rc != 0
 
 
 def assert_s2_upgrade_complete(log_text):
-    """S2: exactly one 'Upgrade complete' line in drive_claude output."""
     return log_text.count("Upgrade complete") == 1
 
 
 def assert_s3_owned_files_restored(run, vault, tmpl_setup_sha, user_app_sha):
-    """S3: setup.sh restored to template sha; the user's app.json untouched."""
     rc1, out1 = run(f"sha256sum {vault}/scripts/setup.sh")
     got_setup = out1.strip().split()[0] if rc1 == 0 and out1.strip() else ""
 
@@ -145,7 +137,6 @@ def assert_s3_owned_files_restored(run, vault, tmpl_setup_sha, user_app_sha):
 
 
 def assert_s4_user_content(run, vault, user_sha):
-    """S4: planted user content byte-identical after upgrade."""
     daily = f"{vault}/50-Journal/Daily/2026-06-21.md"
     rc, out = run(f"sha256sum {daily}")
     if rc != 0 or not out.strip():
@@ -155,9 +146,6 @@ def assert_s4_user_content(run, vault, user_sha):
 
 
 def assert_s5_stamp(run, vault, himmel="~/github/himmel"):
-    """S5: .vault-template.json exists and its .version matches the NESTED
-    template marketplace.json metadata.version (NOT the repo-root marketplace).
-    """
     nested_mp = (
         f"{himmel}/templates/luna-second-brain/marketplace"
         f"/.claude-plugin/marketplace.json"
@@ -181,11 +169,6 @@ def assert_s5_stamp(run, vault, himmel="~/github/himmel"):
 
 
 def _is_auth_blocker(out, rc):
-    """Return True if the output + rc signal an auth/billing/quota env blocker.
-
-    Only fires when rc != 0 to avoid false-positives on a clean run whose
-    output happens to contain words like 'quota' or 'rate limit'.
-    """
     if rc == 0:
         return False
     lower = out.lower().strip() if out else ""
@@ -195,17 +178,6 @@ def _is_auth_blocker(out, rc):
 
 
 def vm_mode_skip_reason(env=None):
-    """The SKIP line when vm.mode rules this probe out, else None.
-
-    vm.mode comes from scripts/lib/vm-mode.sh, the one resolver. This probe
-    drives the local ubuntu_new VM through vmsdk, so it runs only under local:
-    none has no VM, and remote has no vmsdk route yet. It stays local-only by
-    design; remote SKIPs naming that gap.
-
-    A resolver error (vm-mode.sh mode exits 2) is not a configured none: it
-    returns a CONFIG ERROR line, and main() fails with 2 instead of skipping
-    (J1932 T2).
-    """
     import subprocess  # noqa: PLC0415
     res = subprocess.run(["bash", str(_LIB / "vm-mode.sh"), "mode"], env=env,
                          capture_output=True, text=True)

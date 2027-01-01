@@ -4,12 +4,12 @@
 
 IFS= read -r -d '' input 2>/dev/null || :
 
-tok_re='(gh[opusr]_[0-9A-Za-z]{36}|github_pat_[0-9A-Za-z_]{82}|AIzaSy[A-Za-z0-9_-]{33}|ya29\.[A-Za-z0-9._-]+)'
+tok_re='(ghs_[0-9A-Za-z_.-]{99,}[0-9A-Za-z_-]|gh[opusr]_[0-9A-Za-z]{36}|github_pat_[0-9A-Za-z_]{82}|AIzaSy[A-Za-z0-9_-]{33}|ya29\.[A-Za-z0-9._-]+)'
 [[ $input =~ $tok_re ]] || exit 0
 
 b62="0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
 is_live_token() {
-    local t="$1" body seen="" ch c i j b n sum="" k prev=-1 run=0
+    local t="$1" body left seen="" ch c i j b n sum="" k prev=-1 run=0
     [ "${t#ghp_HIMMELFIXTURE}" = "$t" ] || return 1
     case "$t" in
         github_pat_*) body="${t#github_pat_}" ;;
@@ -18,6 +18,13 @@ is_live_token() {
         *) body="${t:4}" ;;
     esac
     n=${#body}
+    case "$t" in github_pat_*|AIzaSy*|ya29.*) ;; *)
+        if [ "$n" -ne 36 ] || [ "${2:-0}" = 1 ]; then
+            left=$body
+            for ((i = 0; i < 7; i++)); do left="${left//"${left:0:1}"/}"; [ -n "$left" ] || return 1; done
+            return 0
+        fi ;;
+    esac
     for ((i = 0; i < n; i++)); do
         ch="${body:i:1}"
         case "$seen" in *"$ch"*) ;; *) seen="$seen$ch" ;; esac
@@ -30,7 +37,6 @@ is_live_token() {
         [ "$k" -lt 62 ] || prev=-1
     done
     case "$t" in github_pat_*|AIzaSy*|ya29.*) [ "$n" -ge 20 ] && [ "${#seen}" -ge 8 ]; return ;; esac
-    if [ "$n" -ne 36 ] || [ "${2:-0}" = 1 ]; then [ "${#seen}" -ge 8 ]; return; fi
     body="${t:4:30}"
     c=4294967295
     for ((i = 0; i < 30; i++)); do
@@ -50,16 +56,17 @@ is_live_token() {
 
 tokens=()
 fakes=()
-for scan_re in 'gh[opusr]_[0-9A-Za-z]{36}|github_pat_[0-9A-Za-z_]{82}' 'AIzaSy[A-Za-z0-9_-]{33}' 'ya29\.[A-Za-z0-9._-]+'; do
+for scan_re in 'ghs_[0-9A-Za-z_.-]{99,}[0-9A-Za-z_-]|gh[opusr]_[0-9A-Za-z]{36}|github_pat_[0-9A-Za-z_]{82}' 'AIzaSy[A-Za-z0-9_-]{33}' 'ya29\.[A-Za-z0-9._-]+'; do
 rest=$input
 while [[ $rest =~ $scan_re ]]; do
     m="${BASH_REMATCH[0]}"
     t=$m
-    rest="${rest#*"$m"}"
+    head="${rest%%"$m"*}"
+    rest="${rest:${#head}+${#m}}"
     if [[ $m == ya29.* ]]; then
         seg="${m:5}"; cut=$seg
         if [[ $seg =~ (ya29\.([A-Za-z0-9_-]\.)?[A-Za-z0-9_-]{20}|AIzaSy[A-Za-z0-9_-]{33}) ]]; then cut="${seg%%"${BASH_REMATCH[1]}"*}"; fi
-        if [[ ${seg:20} =~ (gh[opusr]_[0-9A-Za-z]{36}|github_pat_[0-9A-Za-z_]{82}) ]]; then
+        if [[ ${seg:20} =~ (ghs_[0-9A-Za-z_.-]{99,}[0-9A-Za-z_-]|gh[opusr]_[0-9A-Za-z]{36}|github_pat_[0-9A-Za-z_]{82}) ]]; then
             g="${seg:20}"; g="${seg:0:20}${g%%"${BASH_REMATCH[1]}"*}"
             if [ "${#g}" -lt "${#cut}" ]; then cut=$g; fi
         fi

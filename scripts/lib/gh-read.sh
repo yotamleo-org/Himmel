@@ -1,51 +1,5 @@
 #!/usr/bin/env bash
 # gh-read.sh — READ-ONLY gh calls on the read-only token.
-#
-# WHY: every worker and the chief share one station token (5000 REST/hour).
-# When it hit 0, go.sh and ready-check could not read the PR state and three
-# trust GOs waited ~6 minutes. Reads now ride a second, read-only token
-# (himmel_github_token_vm2, account B, public repos); every write keeps the main
-# token.
-#
-#   sourced:   defines gh_read <gh args...> and gh_read_rates
-#   executed:  gh-read.sh <gh args...>   (for `timeout`, `exec` and TICK_GH_CMD)
-#
-# The read tokens (quota.tsv: read, read2) go by account: another account than main's first, most
-# left in this bucket first. One on main's account, or of unknown account, waits for them (accounts.tsv,
-# asked once); while main's is unknown they take turns. One under the core floor, or at 0 GraphQL, with its
-# reset ahead is skipped, a refused one passes the read on, main is last. While main's own core row is under the
-# floor nobody on its account is asked: exit 75, a QUOTA-PAUSE line, no call (GraphQL: only a scan with nothing left).
-#
-# The token is chosen PER CALL and handed to that one gh child as GH_TOKEN. It is
-# never exported into the caller, never in argv, never printed. The router is an
-# ALLOWLIST of read shapes (_ghr_is_read): anything else, a merge, comment,
-# review, create, a non-GET api call, a GraphQL mutation, runs on the main token
-# exactly as before. A missing, malformed or refused (rate limit, bad credentials,
-# 401/403/404) read token falls back to the main token with ONE warning line per
-# process; the fallback is never an error.
-#
-# Env (optional): GH_READ_ENV_ROOT — directory whose .env holds the token (default:
-# the primary checkout's .env, found from this file). When set, that .env is the
-# only source: the environment, a credentials dir and the keyring are skipped.
-#   GH_READ_ENV_KEYRING       read only under GH_READ_ENV_ROOT: on = the keyring step
-#                             runs against a dead session bus, so only a test's stub
-#                             wallet on PATH can answer; default off
-#   GH_READ_TIMEOUT           seconds one read may take (default 120, 0 = none), as
-#                             `timeout --foreground` so a caller's outer kill reaches it.
-#                             A timed-out read exits 124 and is not retried
-#   GH_READ_REFUSED_FILE      a read that finally fails on a rate limit or a timeout
-#                             appends "<main|read> <graphql|core> rate-limit|stall"
-#   GH_READ_USED_FILE         an EXISTING file: every read attempt that ran appends
-#                             "<main|read> <graphql|core>" (a retry on main is a second
-#                             row, appended by perl, ending " <why> <what>": why is rl,
-#                             auth, notfound or http<code>, what the masked gh argv
-#                             without filter, field or query values, max 120 chars); an
-#                             absent file is never created
-#   GH_READ_NO_MAIN_FALLBACK  1 = a rate-limited read is not retried on main's account (scans);
-#                             a bad, missing or 404 token still falls back
-#   GH_READ_OFF               1 = every read fails at once (124) with a stall row;
-#                             writes are untouched
-#
 
 unset _GHR_TOK _GHR_TOK2
 _GHR_HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -317,7 +271,7 @@ _ghr_summary() {
         esac
     done
     out="${out# }"
-    out=$(printf '%s' "$out" | tr '\n\t' '  ' | sed -E 's/(gh[opsur]_|github_pat_)[A-Za-z0-9_]+/<redacted>/g')
+    out=$(printf '%s' "$out" | tr '\n\t' '  ' | sed -E 's/ghs_[A-Za-z0-9_.-]{100,}|(gh[opsur]_|github_pat_)[A-Za-z0-9_]+/<redacted>/g')
     printf '%s' "${out:0:120}"
 }
 

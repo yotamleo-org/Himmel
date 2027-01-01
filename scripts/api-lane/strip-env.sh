@@ -1,8 +1,14 @@
 #!/usr/bin/env bash
-# run a non-API child with every API-lane credential removed.
-# Usage: strip-env.sh -- <cmd> [args...]
-# Anything that is not the API launcher (subagents, tools, hooks it spawns) must
-# not inherit the API key or the lane selectors, or it would bill the API org.
+# run a non-API child without the API-lane variables listed below.
+case "${1:-}" in
+-h|--help)
+  cat <<'EOF'
+strip-env.sh: run a command without the Anthropic credentials and the API-lane variables this script lists.
+Usage: strip-env.sh -- <cmd> [args...]
+Exit: the command's own status; 2 this help or usage.
+EOF
+  exit 2 ;;
+esac
 [ "${1:-}" = "--" ] && shift
 [ "$#" -gt 0 ] || { echo "usage: strip-env.sh -- <cmd> [args...]" >&2; exit 2; }
 org=()

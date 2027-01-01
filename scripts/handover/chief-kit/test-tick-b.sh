@@ -10,6 +10,8 @@ KP=HIMMEL
 kp=$(printf '%s' "$KP" | tr '[:upper:]' '[:lower:]')
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=../../lib/canon-path.sh
+. "$HERE/../../lib/canon-path.sh" || exit 1
 if ! { [ -r "$HERE/tick-test-fixture.sh" ] && . "$HERE/tick-test-fixture.sh"; } 2>/dev/null; then
     printf 'FAIL - %s (tick-test-fixture.sh missing, unreadable or failing to load)\n' "$(basename "$0")"
     exit 1
@@ -82,12 +84,13 @@ if command -v node >/dev/null 2>&1; then
     contains 'and the board stays STALE until the next window' "$(t3361)" ' board=STALE:'
     write_console3361 none
     rm -f "$board3361"
-    bpath3361="$(PATH="$W/bin-3361:$PATH" BOARD_TICK="$SUT" node "$HERE/board.mjs" --doc "$W/handover/chief.md" --workers "$W/handover/$b3361.md" --repo "$REPO" 2>&1)"
+    bpath3361="$(PATH="$W/bin-3361:$PATH" BOARD_TICK="$SUT" node "$HERE/board.mjs" --doc "$W/handover/chief.md" --workers "$W/handover/$b3361.md" --repo "$REPO" 2>"$W/board3361.err")"
     if [ "$bpath3361" = "$board3361" ] && [ -f "$board3361" ]; then
         pass 'board.mjs writes the board JSON next to the chief doc'
     else
-        fail "board.mjs did not write the board ($bpath3361)"
+        fail "board.mjs did not write the board ($bpath3361 $(cat "$W/board3361.err"))"
     fi
+    contains 'board.mjs reports only the time of each part beside the path' "<$(sed -E 's/=[0-9]+ms/=/g' "$W/board3361.err")>" '<board: tick parts setup= workers= prs= pool= checks= usage= fleet= rest= output= observe=>'
     contains 'a board rendered from the current state reads board=ok' "$(t3361)" ' board=ok'
     if compgen -G "$W/handover/*.html" >/dev/null; then fail 'board.mjs left an html page in the bucket'; fi
     contains 'a board with no static page on disk still reads board=ok' "$(t3361)" ' board=ok'
@@ -741,8 +744,8 @@ for kg in APP2 MY_APP; do
     printf '%s\n' '# KG — CHIEF' '' '## Live state' '' "pool-disposition: $kg_l1" "pool-disposition: $kg_l3" "pool-disposition: $kg_l6" "pool-disposition: $kg_l7" '' '## Results' > "$kg_doc"
     printf 'CLOSE-OR-DISPATCH %s-103 nothing\n' "$kg" > "$kg_dir/focus-drift.txt"
     for n in 101 103 106 107; do printf '# disposition %s-%s listed LOCAL\n' "$kg" "$n"; done > "$kg_rows"
-    kg_mir="$(realpath -m "$W/kg-mirror")"
-    kg_sf="$kg_state/tick-pool-stale-$(printf '%s\n%s' "$(realpath -m "$kg_doc")" "$kg_mir" | cksum | cut -d' ' -f1).out"
+    kg_mir="$(canon_path_partial "$W/kg-mirror")"
+    kg_sf="$kg_state/tick-pool-stale-$(printf '%s\n%s' "$(canon_path_partial "$kg_doc")" "$kg_mir" | cksum | cut -d' ' -f1).out"
     printf 'STALE-DISPOSITION %s-106 line=%s %s-902=Done\nCHANGED-DISPOSITION %s-107 line=%s %s-903=open since %s-903 abc1234 via %s-903 abc1234 [%s-903] first\n' \
         "$kg" "$(kg_hash "$kg_l6")" "$kg" "$kg" "$(kg_hash "$kg_l7")" "$kg" "$kg" "$kg" "$kg" > "$kg_sf"
     kg_out="$(kg_pd --doc "$kg_doc" < "$kg_rows")"

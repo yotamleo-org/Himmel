@@ -1,7 +1,18 @@
 #!/usr/bin/env bash
 # usage: version-approval-alert.sh <key> <version> <decision> <open> <words-file>
-# Exit: 0 the line is queued for the operator, 1 nothing was sent, 2 bad arguments, 77 the sender refused the send.
+# Exit: 0 queued, 1 no chat id, unreadable words or failing sender, 2 bad arguments, 77 the sender refused.
 set -u
+case "${1:-}" in
+-h|--help)
+  cat <<'EOF'
+version-approval-alert.sh: tell the operator about a version approval, leading with their words.
+Usage: version-approval-alert.sh <key> <version> <decision> <open> <words-file>
+<words-file> holds only the operator's words; past 500 characters they are cut and the line says so.
+Exit: 0 queued in the bridge outbox (not proof the phone got it); 1 no operator chat id,
+unreadable file or failing sender; 2 bad arguments; 77 the sender refused (test guard).
+EOF
+  exit 2 ;;
+esac
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../.." && pwd)"
 export LC_ALL=C.UTF-8
