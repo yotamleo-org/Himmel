@@ -328,4 +328,3 @@ check "a symlink at the stored binary: its target keeps its mode" "$(find "$tmp/
 
 echo "passes=$passes fails=$fails"
 [ "$fails" -eq 0 ]
-
