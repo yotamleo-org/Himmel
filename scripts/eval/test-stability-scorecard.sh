@@ -67,6 +67,24 @@ check "jira list at the 500-row cap exits 1" "$rc" 1
 check "jira list at the cap reads unknown" "$(sed -n 7p "$td/s.tsv" | cut -f9)" unknown
 [ ! -d "$td/s.tsv.lock" ] && ok "no lock left behind" || bad "no lock left behind"
 
+mkdir "$td/race.tsv.lock"
+printf '%s\n' first > "$td/race.tsv.lock/owner"
+(
+    export RACE_SCORE_LOCK="$td/race.tsv.lock" SCORECARD_TSV="$td/race.tsv"
+    # shellcheck disable=SC2329
+    mkdir() {
+        if [ "$#" -eq 1 ] && [ "$1" = "$RACE_SCORE_LOCK" ]; then return 0; fi
+        command mkdir "$@"
+    }
+    # shellcheck disable=SC2329
+    sleep() { :; }
+    export -f mkdir sleep
+    bash "$tool" run --date 2026-10-25
+) > "$td/race.log" 2>&1
+check "race: a false mkdir success does not start the second writer" "$?" 1
+[ ! -e "$td/race.tsv" ] && ok "race: no scorecard was written" || bad "race: no scorecard was written"
+check "race: the second writer leaves the first claim" "$(cat "$td/race.tsv.lock/owner")" first
+
 printf '%s\n' '#!/usr/bin/env bash' 'git rev-parse --git-common-dir >/dev/null 2>&1 || exit 7' 'echo "'"${KP}"'-9 z"' >"$td/jgit.sh"
 mkdir "$td/nogit"
 (cd "$td/nogit" && SCORECARD_JIRA_CMD="bash $td/jgit.sh" SCORECARD_TSV="$td/cwd.tsv" bash "$tool" run --date 2026-10-25 >/dev/null 2>&1); rc=$?
