@@ -981,7 +981,7 @@ _go_hold_doc() {
 HOLD_NOTE=""
 if [ "$FORK_SET" -eq 0 ] && [ "$FIX_SET" -eq 0 ]; then
     KEYLESS_DEP=0
-    ! grep -qxF '[PASS] 23. core: skipped (dependency-only PR, no key)' <<< "$READY_OUT" || KEYLESS_DEP=1
+    ! grep -qxF '[PASS] 23. ticket key: skipped (dependency-only PR, no key)' <<< "$READY_OUT" || KEYLESS_DEP=1
     _go_contract_ok "$CONTRACT"
     _go_hold_doc
     HOLD_ARGS=("$NWO" "$PR" "$ANCHOR")

@@ -248,10 +248,9 @@ line and no per-ticket reason.
     line for a key is named `release signer-check unread` or `release spec-check
     unread` in the Waiting on you header, and its rows stay where they were.
   - **What a mark does not stop.** A worker already launched on your
-    signature, and that worker's merge. `spec-check` is read at dispatch and
-    launch only (`gen-briefs.py`, `brief-lint.sh`, `next-dispatchable.sh`; no
-    merge gate reads it), so halt such a worker yourself when the operator
-    asks.
+    signature, and that worker's merge. `spec-check` is read at dispatch only
+    (`gen-briefs.py`, `next-dispatchable.sh`), never at launch or merge, so
+    halt such a worker yourself when the operator asks.
   - **Standing rule 18, whole.** The chief signs specs after the critic
     rounds; send the operator only a spend grant, a ToS or account change,
     public policy, a reversal of his own ruling, a change to a `CLAUDE.md`
@@ -260,46 +259,16 @@ line and no per-ticket reason.
   - The core paths are the dispatch and launch gates
     (`scripts/ci/core-paths.txt:15`) and the release engine
     (`scripts/ci/core-paths.txt:21`) among the others listed above.
-- **The gate is enforced, with no flag.** `gen-briefs.py` refuses a core
-  worker with no `SPEC ok`, `next-dispatchable.sh` lists such a ticket as a
-  `DESIGN` row, and `brief-lint.sh` (run at every launch, even one that skips
-  the prior-art check) refuses any brief whose title names a key that `core-check`
-  answers `CORE` for without a `SPEC ok` from `spec-check`. `core-check` classifies
-  by the brief's `Writes:` paths (every Writes line is read); a brief with no usable
-  path is classified by the file paths its ticket names in the Jira mirror. A
-  ticket carrying the core label stays `CORE` unless the brief's own `Writes:` line
-  names only docs paths (a design worker, `BYPASS design`); a ticket-derived path never
-  makes one. An absolute path under the handover root counts as a docs-or-state
-  path, never as a core path. A judge brief linted with `--judge` skips the rule
-  (it writes nothing); without the flag it is gated like any keyed
-  brief. A line written into
-  the brief itself passes nothing, and a Results bullet alone exempts nothing: an
-  in-flight key passes only through the `core-snapshot` record, with one
-  exception. A relaunch of a brief that has run (its own Results bullet or, for a
-  `-RESUME.md` successor, the one predecessor's) passes a `BYPASS-NEEDS-SPEC` key
-  when an open pull request on the repository's GitHub origin names the key in
-  its title. `brief-lint.sh` makes one bounded `gh pr list` read for it, prints
-  `relaunch-exempt` and logs it to `core-gate.jsonl`; the spec is still owed. A
-  fresh brief for the key stays refused. When that read fails the refusal says so;
-  starting the worker as a T3 thread skips this gate, so do it only after confirming
-  by hand that the doc has run and an open PR names the key, never for a fresh
-  brief. A `gen-briefs.py` orphan resume of such a key stays refused, so relaunch
-  a T3 thread on the worker's own ran doc instead. A `BYPASS` key
-  is printed as `bypass=<class>` and logged to `core-gate.jsonl` beside the
-  brief. Run a minerva worker for each `CORE` key without `SPEC ok`.
-- **The minerva design worker launches on a key with no spec.** The
-  brief for that minerva worker carries the line `> **Design leg:** minerva`,
-  spelled exactly so, and a `Writes:` line that names the `.md` files of the
-  state repo's `specs/` folder (and, beside an absolute spec, that spec's own
-  minerva files, below). Each file is either relative to the bucket,
-  such as `specs/designs/<KEY>-<slug>.md` or `specs/plans/<KEY>-<slug>.md`,
-  or an absolute path under the handover root. `brief-lint.sh` then reads the
-  brief as a design worker. A key that is core only because of its label gets
-  `BYPASS design`, shown and logged like any other bypass, whatever paths the
-  ticket names. If any other token is on the `Writes:` line, such as a repo
-  file or a word of prose, the marker brief is refused outright. A build brief
-  never carries the marker, so it still needs `SPEC ok`. Without the marker, a
-  `specs/` token is not a path, and the ticket's own paths decide.
+- **Where it is still asked.** `gen-briefs.py` refuses a core worker with no
+  `SPEC ok`, and `next-dispatchable.sh` lists such a ticket as a `DESIGN` row.
+  The start of a worker (`brief-lint.sh`, `launch-preflight.sh`,
+  `relay-bind.sh`), the pull request (`worker-pr-open.sh`) and `ready-check.sh`
+  ask for no signed plan: the operator dropped it on 1 January 2027.
+- **The minerva design worker needs no spec.** Its `Writes:` line names only
+  the `.md` files of the state repo's `specs/` folder (and, beside an absolute
+  spec, that spec's own minerva files, below), each as an absolute path under
+  the handover root. `gen-briefs.py` reads such a worker as a design worker, and
+  a key that is core only because of its label gets `BYPASS design`.
 - **A design worker's `Writes:` line also names its spec's minerva files.**
   `gen-briefs.py` adds them itself, after the core gate, for every absolute spec
   under `specs/design`, `specs/designs` or `specs/spec` on a design worker: the
@@ -307,11 +276,10 @@ line and no per-ticket reason.
   the spec and plan critic returns r1 to r6 beside the spec. So a design worker's
   `scope` text need not list them and should not say "spec and plan only": a
   `> **Minerva files:**` line right after the `Writes:` line tells the worker they
-  are part of its Writes. `brief-lint.sh` and `gen-briefs.py` fold those exact names
+  are part of its Writes. `gen-briefs.py` folds those exact names
   out of the docs-only test, so a ticket may name them too and the worker stays a
   design worker; any other `.json` or `.html` still makes it a build worker. Siblings fold
-  only beside an absolute spec path under the handover root: next to a
-  bucket-relative spec, a sibling still refuses the `Design leg: minerva` brief.
+  only beside an absolute spec path under the handover root.
   A spec that keeps its estimate under another name, the `specs/<KEY>/` layout and a
   round past r6 are not added; those still cost one ask to the chief.
 

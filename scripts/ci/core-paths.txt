@@ -23,7 +23,7 @@
 ^scripts/jira/src/release/
 ^scripts/ci/core-paths\.txt$
 # The handover libraries.
-^scripts/lib/(handover-path|flags|core-spec-gate|core-spec-lines)\.
+^scripts/lib/(handover-path|flags)\.
 # Hooks and settings.
 ^scripts/hooks/lib/
 ^\.claude/settings\.json$
