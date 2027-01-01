@@ -3268,13 +3268,15 @@ qmd_boot_unit_is_ours() {
     {
       printf '%s\n' '[Unit]' 'Description=Himmel qmd search server (starts before the chief and workers)' 'Before=himmel-recover.service'
       if [ "$_form" = supervised ]; then
-        printf '%s\n' 'ConditionPathExists=!%h/.himmel/state/qmd-daemon.off' 'ConditionEnvironment=!QMD_DAEMON_DISABLED=1' \
+        printf '%s\n' 'ConditionEnvironment=!QMD_DAEMON_DISABLED=1' \
           'StartLimitIntervalSec=300' 'StartLimitBurst=5' '' '[Service]' 'Type=forking' 'PIDFile=%C/qmd/mcp.pid' \
           'Restart=on-failure' 'RestartSec=5' 'TimeoutStartSec=120' 'Environment=QMD_IN_UNIT=1'  # t13b-ok: text to compare a unit file with, starts nothing
       else
         printf '%s\n' '' '[Service]' 'Type=oneshot' 'RemainAfterExit=yes' 'TimeoutStartSec=120'
       fi
-      printf '%s\n' 'Environment=PATH=%h/.bun/bin:/usr/local/bin:/usr/bin:/bin' "$_line" '' '[Install]' 'WantedBy=default.target'
+      printf '%s\n' 'Environment=PATH=%h/.bun/bin:/usr/local/bin:/usr/bin:/bin'
+      [ "$_form" = oneshot ] || printf '%s\n' 'ExecCondition=/usr/bin/env test ! -e "%h/.himmel/state/qmd-daemon.off"'  # t13b-ok: text to compare a unit file with, starts nothing
+      printf '%s\n' "$_line" '' '[Install]' 'WantedBy=default.target'
     } | cmp -s - "$1" && return 0
   done
   return 1

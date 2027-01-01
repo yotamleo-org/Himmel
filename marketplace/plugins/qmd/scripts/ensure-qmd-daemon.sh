@@ -98,7 +98,6 @@ install_boot_unit() {
     printf '[Unit]\n'
     printf 'Description=%s\n' "$desc"
     [ "$QMD_INDEX_NAME" != index ] || printf 'Before=%s\n' "$boot_before"
-    printf 'ConditionPathExists=!%%h/.himmel/state/qmd-daemon.off\n'  # t13b-ok: writes a unit line, starts nothing
     printf 'ConditionEnvironment=!QMD_DAEMON_DISABLED=1\n'  # t13b-ok: writes a unit line, starts nothing
     printf 'StartLimitIntervalSec=300\n'
     printf 'StartLimitBurst=5\n'
@@ -111,6 +110,7 @@ install_boot_unit() {
     printf 'Environment=QMD_IN_UNIT=1\n'
     printf 'Environment=PATH=%%h/.bun/bin:/usr/local/bin:/usr/bin:/bin\n'
     [ -z "$env_lines" ] || printf '%s\n' "$env_lines"
+    printf 'ExecCondition=/usr/bin/env test ! -e "%%h/.himmel/state/qmd-daemon.off"\n'  # t13b-ok: writes a unit line, starts nothing
     printf 'ExecStart=/usr/bin/env bash "%s"\n' "${self//%/%%}"
     printf '\n[Install]\n'
     printf 'WantedBy=default.target\n'
@@ -160,10 +160,12 @@ case "${1:-}" in
 esac
 
 QMD_DAEMON_OFF_FLAG="${QMD_DAEMON_OFF_FLAG:-$HOME/.himmel/state/qmd-daemon.off}"
+nothing_started_rc=0
+[ "${QMD_IN_UNIT:-}" != 1 ] || nothing_started_rc=1
 if [ "${QMD_DAEMON_DISABLED:-}" = "1" ] || [ -e "$QMD_DAEMON_OFF_FLAG" ]; then
   echo "ensure-qmd-daemon: INFO - qmd is OFF by operator choice; not launching. Turn it back on: bash \"$(dirname -- "${BASH_SOURCE[0]}")/qmd-daemon-switch.sh\" on (or remove $QMD_DAEMON_OFF_FLAG / unset QMD_DAEMON_DISABLED)"
   [ "${1:-}" = "--recycle-if-stale" ] && exit 10  # t13b-ok: exit code only, starts nothing
-  exit 0
+  exit "$nothing_started_rc"
 fi
 
 PROBE_TIMEOUT=2
@@ -631,10 +633,10 @@ if ! mkdir "$swap_lock" 2>/dev/null; then
     case "$swap_role" in
       ensure)
         swap_holder="$(cat "$swap_lock/index" 2>/dev/null)"
-        [ "${swap_holder:-index}" != "$QMD_INDEX_NAME" ] || exit 0
+        [ "${swap_holder:-index}" != "$QMD_INDEX_NAME" ] || exit "$nothing_started_rc"
         swap_max="$swap_wait"
         swap_step=1 ;;
-      off) exit 0 ;;
+      off) exit "$nothing_started_rc" ;;
       swap) break ;;
     esac
     if swap_lock_stale "$swap_lock"; then swap_lock_reclaim; fi
@@ -696,7 +698,7 @@ start_rc=0
 start_marker="$qmd_state_dir/starting$idx_sfx"
 if [ "${QMD_DAEMON_DISABLED:-}" = "1" ] || [ -e "$QMD_DAEMON_OFF_FLAG" ]; then
   echo "ensure-qmd-daemon: INFO - qmd was turned OFF while this start was in progress; not launching."
-  exit 0
+  exit "$nothing_started_rc"
 fi
 idx_flag=""
 [ "$QMD_INDEX_NAME" = index ] || idx_flag="$QMD_INDEX_NAME"

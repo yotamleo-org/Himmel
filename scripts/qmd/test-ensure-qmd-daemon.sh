@@ -1066,7 +1066,7 @@ unit="$units/qmd-daemon.service"
 grep -qxF 'Before=himmel-recover.service' "$unit" || fail "(z12) install: the unit does not order before the chief launcher: $(cat "$unit")"
 grep -qxF 'WantedBy=default.target' "$unit" || fail "(z12) install: the unit is not wanted at boot: $(cat "$unit")"
 for line in 'Type=forking' 'PIDFile=%C/qmd/mcp.pid' 'Restart=on-failure' 'Environment=QMD_IN_UNIT=1' \
-  'ConditionPathExists=!%h/.himmel/state/qmd-daemon.off'; do
+  'ExecCondition=/usr/bin/env test ! -e "%h/.himmel/state/qmd-daemon.off"'; do
   grep -qxF -- "$line" "$unit" || fail "(z12) install: systemd does not supervise the server, missing $line: $(cat "$unit")"
 done
 grep -qxF "ExecStart=/usr/bin/env bash \"$script\"" "$unit" || fail "(z12) install: the unit does not run the ensure script: $(cat "$unit")"
@@ -1464,6 +1464,11 @@ session_start dead 0 1
 [ "$rc" -eq 0 ] || fail "(z24) inside the unit: expected rc 0, got $rc ($out)"
 [ -e "$state/qmd-argv.log" ] || fail "(z24) inside the unit the script must start qmd itself ($out)"
 [ -z "$calls" ] || fail "(z24) inside the unit the script called systemctl ($calls)"
+mkdir -p "$home/.himmel/state"
+touch "$home/.himmel/state/qmd-daemon.off"
+session_start dead 0 1
+rm -f "$home/.himmel/state/qmd-daemon.off"
+[ "$rc" -eq 1 ] || fail "(z24) inside the unit a start that starts nothing must fail, or systemd waits for a pid file: got rc $rc ($out)"
 echo "ok (z24): with the unit installed a session starts the server through systemd, never as its own child"
 
 two_procs "$default_argv" 1048576 "$gmail_argv" 1048576
