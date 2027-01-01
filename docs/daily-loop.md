@@ -340,7 +340,9 @@ until four gates pass:
    undisposed CodeRabbit body finding, no open critic finding. A
    **best-effort** reviewer (CodeRabbit, as shipped) that is pending, rate
    limited or absent prints a NOTE and does not block
-   ([reviewer modes](configuration.md#reviewer-modes));
+   ([reviewer modes](configuration.md#reviewer-modes)). In your own project a finished
+   `/pr-check` of the head passes the `codex` or `claude` row, and a missing one is a NOTE
+   unless your own settings require the review;
 2. the head SHA has green overall CI (no failing or pending check or status);
 3. in a chief-spawned worker, a chief GO file matches the head SHA;
 4. a PR touching a CI trust path (`scripts/ci/ci-trust-paths.txt`) carries a

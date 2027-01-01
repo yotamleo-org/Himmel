@@ -35,7 +35,8 @@ mkdir -p "$TMP/ghread-none" "$TMP/ghread-pool"
 : > "$TMP/ghread-none/.env"
 printf 'himmel_github_token_vm2=hookpooltoken\n' > "$TMP/ghread-pool/.env"
 export GH_READ_ENV_ROOT="$TMP/ghread-none"
-export CRITICS_BASE_JSON="$SCRIPT_DIR/../handover/critics.json" CRITICS_LOCAL_JSON="$TMP/no-overlay.json"
+export CRITICS_BASE_JSON="$SCRIPT_DIR/../handover/critics.json" CRITICS_LOCAL_JSON="$TMP/codex-required.json"
+printf '{"panel":[{"slug":"codex","mode":"hard"}]}\n' > "$CRITICS_LOCAL_JSON"
 unset CRITICS_JSON CR_PROFILE
 
 mkdir -p "$TMP/repo"
@@ -352,10 +353,10 @@ GH_STUB_CRSTATUS=absent fork_row ci-green own-fork-no-coderabbit-status-allows 0
 cp "$CRIT_LEDGER" "$CRIT_LEDGER.keep"
 printf '%s\n' '{"kind":"avail","head":"def456","model":"codex","status":"ok"}' > "$CRIT_LEDGER"
 fork_row ci-green own-fork-no-review-record-refuses 2 "gh pr merge 42 --squash -R x/y $OWN_PIN"
-err_has own-fork-no-review-record-refuses "codex (hard) is not-yet-run"
+err_has own-fork-no-review-record-refuses "no finished /pr-check is recorded"
 rm -f "$CRIT_LEDGER"
 fork_row ci-green own-fork-no-review-ledger-refuses 2 "gh pr merge 42 --squash -R x/y $OWN_PIN"
-err_has own-fork-no-review-ledger-refuses "codex (hard) cannot be read"
+err_has own-fork-no-review-ledger-refuses "no finished /pr-check is recorded"
 mv "$CRIT_LEDGER.keep" "$CRIT_LEDGER"
 GH_STUB_MODE=unresolved t project-named-open-finding-refuses 2 Bash "gh pr merge 42 --squash -R o/r $OWN_PIN"
 err_has project-named-open-finding-refuses "unresolved CodeRabbit"
@@ -369,7 +370,7 @@ mv "$CRIT_LEDGER" "$CRIT_LEDGER.off"
 GH_STUB_MODE=clean      t armed-no-critic-ledger-holds   2 Bash "gh pr merge 42 --squash --match-head-commit abc123"
 printf '%s\n' '{"kind":"avail","head":"def456","model":"codex","status":"ok"}' > "$CRIT_LEDGER"
 GH_STUB_MODE=clean      t merge-before-the-reviews-holds 2 Bash "gh pr merge 42 --squash --match-head-commit abc123"
-err_has merge-before-the-reviews-holds "codex (hard) is not-yet-run"
+err_has merge-before-the-reviews-holds "no finished /pr-check is recorded"
 for _row in "number|gh pr merge 42 --disable-auto" \
             "flag-first|gh pr merge --disable-auto 42" \
             "url|gh pr merge https://github.com/o/r/pull/42 --disable-auto" \
@@ -383,7 +384,7 @@ done
 for _row in "s|-s" "squash|--squash" "m|-m" "merge|--merge" "r|-r" "rebase|--rebase" "d|-d" "delete-branch|--delete-branch" \
             "pin|$PIN" "pin-equals|--match-head-commit=abc123"; do
     GH_STUB_MODE=clean t "disarm-with-${_row%%|*}-refuses" 2 Bash "gh pr merge 42 --disable-auto ${_row#*|}"
-    err_has "disarm-with-${_row%%|*}-refuses" "codex (hard) is not-yet-run"
+    err_has "disarm-with-${_row%%|*}-refuses" "no finished /pr-check is recorded"
 done
 for _row in "auto|gh pr merge 42 --disable-auto --auto" \
             "auto-first|gh pr merge 42 --auto --disable-auto" \
@@ -401,7 +402,7 @@ for _row in "auto|gh pr merge 42 --disable-auto --auto" \
     GH_STUB_MODE=clean t "disarm-${_row%%|*}-refuses" 2 Bash "${_row#*|}"
 done
 mv "$CRIT_LEDGER.off" "$CRIT_LEDGER"
-grep -q "BLOCK: codex (hard) cannot be read at head abc123" "$TMP/out-armed-no-critic-ledger-holds" "$TMP/err-armed-no-critic-ledger-holds" || { echo "FAIL armed-no-critic-ledger-holds: not the reviewer HOLD: $(cat "$TMP/out-armed-no-critic-ledger-holds" "$TMP/err-armed-no-critic-ledger-holds")"; fail=$((fail+1)); }
+grep -q "BLOCK: no finished /pr-check is recorded for commit abc123" "$TMP/out-armed-no-critic-ledger-holds" "$TMP/err-armed-no-critic-ledger-holds" || { echo "FAIL armed-no-critic-ledger-holds: not the reviewer HOLD: $(cat "$TMP/out-armed-no-critic-ledger-holds" "$TMP/err-armed-no-critic-ledger-holds")"; fail=$((fail+1)); }
 GH_STUB_MODE=error      t api-error-lookup-fails-closed  2 Bash "gh pr merge 42 --squash"
 GH_STUB_MODE=cr-ci-api-error t cr-ci-api-error-fails-closed 2 Bash "gh pr merge 42 --squash --match-head-commit abc123"
 grep -q "could not read what it needs" "$TMP/err-cr-ci-api-error-fails-closed" || { echo "FAIL cr-ci-api-error-fails-closed: no read-failure diagnostic"; fail=$((fail+1)); }

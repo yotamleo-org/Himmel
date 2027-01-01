@@ -10,7 +10,8 @@
 #             {"review":"no_code_review"|null,"panel":[row,...],
 #              "files":{"base":<path>,"local":<path>|null}}
 #           every row carries effective `mode` (hard | best-effort | advisory),
-#           pre-promotion `configured_mode`, and `required` (boolean), defaults filled in.
+#           pre-promotion `configured_mode`, `required` (boolean), defaults filled in, and
+#           `shipped`: true when himmel's own list or its installer set the row, not the user.
 #   rc 0 = resolved; rc 2 = config error, `<file>: <why>` on stderr;
 #   rc 3 = cannot evaluate (no node found), reason on stderr.
 #
@@ -153,6 +154,8 @@ const note = (slug, r, file) => {
     for (const k of Object.keys(r)) m[k] = file;
     setBy.set(slug, m);
 };
+const seeded = (r) => local._generated !== undefined && ((r.slug === "codex" && r.mode === "best-effort") || (r.slug === "claude" && r.mode === "hard"));
+const users = new Set(lp.filter((r) => r && !seeded(r) && (r.mode !== undefined || r.required !== undefined || !bp.some((b) => b && b.slug === r.slug))).map((r) => r.slug));
 const out = [], idx = new Map();
 for (const r of bp) {
     if (!r || typeof r !== "object" || typeof r.slug !== "string") continue;
@@ -176,6 +179,7 @@ return out.filter(Boolean).map((r) => {
     else if (r.mode !== "hard" && r.mode !== "best-effort" && r.mode !== "advisory")
         fail(from("mode"), "row " + r.slug + " has mode " + JSON.stringify(r.mode) + " (want hard, best-effort or advisory)");
     r.configured_mode = r.mode;
+    r.shipped = (r.slug === "codex" || r.slug === "claude") && !users.has(r.slug);
     if (r.precision !== undefined) fraction(r.precision, from("precision"), "row " + r.slug + " precision");
     if (r.mode === "advisory" && r.precision !== undefined && r.precision >= advisory_precision_floor)
         r.mode = "hard";
