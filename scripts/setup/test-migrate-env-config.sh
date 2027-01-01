@@ -47,7 +47,8 @@ rights() { node -p '(require("fs").statSync(process.argv[1]).mode & 0o777).toStr
 got=$(rights "$HOME/.himmel")
 if [ "$got" = 700 ]; then pass "the settings folder a move creates is the owner's alone"; else fail "the settings folder a move creates has rights $got"; fi
 rm -rf "$HOME/.himmel"
-(umask 002; bash "$SCRIPT" --env "$ENVF" --vault "$TMP/rights-vault") >/dev/null 2>&1
+(umask 002; bash "$SCRIPT" --env "$ENVF" --vault "$TMP/rights-vault") >/dev/null 2>&1; rc=$?
+if [ "$rc" = 0 ] && [ "$HOME/.himmel/himmel.conf" -ef "$TMP/rights-vault/.himmel/himmel.conf" ]; then pass "a move into a vault under umask 002 links himmel.conf"; else fail "a move into a vault under umask 002 did not link himmel.conf (rc=$rc)"; fi
 got="$(rights "$HOME/.himmel") $(rights "$TMP/rights-vault/.himmel")"
 if [ "$got" = "700 775" ]; then pass "so is the one a link to a vault creates, and the vault's keeps the usual rights"; else fail "settings folder and vault folder have rights $got"; fi
 rm -rf "$HOME/.himmel" "$TMP/rights-vault"
@@ -85,9 +86,11 @@ if command -v jq >/dev/null 2>&1; then
     got=$( (unset CR_FLOOR_FALLBACK; . "$HERE/../lib/load-dotenv.sh"; load_policy --root "$TMP/none" CR_FLOOR_FALLBACK; printf '[%s]' "${CR_FLOOR_FALLBACK-}") 2>&1)
     has "load_policy reads the migrated value" "[claude-only]" "$got"
     rm -rf "$HOME/.himmel"
-    (cd "$TMP" && bash -c "$cmd") >/dev/null 2>&1
+    (umask 002; cd "$TMP" && bash -c "$cmd") >/dev/null 2>&1
     v=$(jq -r '.policy.CR_FLOOR_FALLBACK // empty' "$HOME/.himmel/config.json" 2>/dev/null)
     if [ "$v" = claude-only ]; then pass "printed command creates ~/.himmel"; else fail "printed command without ~/.himmel wrote '$v'"; fi
+    got=$(rights "$HOME/.himmel")
+    if [ "$got" = 700 ]; then pass "and for its owner alone"; else fail "printed command created ~/.himmel with rights $got"; fi
 else
     echo "SKIP printed policy command (no jq)"
 fi

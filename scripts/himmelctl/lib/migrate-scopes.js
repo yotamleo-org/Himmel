@@ -331,7 +331,7 @@ async function dryRun(ctx) {
   for (const k of OPERATOR_KEYS) {
     if (typeof env[k] !== 'string') continue;
     if (k === 'ARMAUTOMERGE') {
-      console.log(`Yours to move: mkdir -p ~/.himmel && f=~/.himmel/config.json && { [ -f "$f" ] || echo {} > "$f"; } && jq --arg v ${shellQuote(env[k])} '.policy.ARMAUTOMERGE = $v' "$f" > "$f.tmp" && mv "$f.tmp" "$f"`);
+      console.log(`Yours to move: (umask 077; mkdir -p ~/.himmel) && f=~/.himmel/config.json && { [ -f "$f" ] || echo {} > "$f"; } && jq --arg v ${shellQuote(env[k])} '.policy.ARMAUTOMERGE = $v' "$f" > "$f.tmp" && mv "$f.tmp" "$f"`);
     } else {
       console.log(`Yours to move: printf '%s\\n' ${shellQuote(`${k}=${env[k]}`)} >> ~/.himmel/himmel.conf`);
     }
