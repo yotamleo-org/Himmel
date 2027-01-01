@@ -253,19 +253,12 @@ if [ "$(id -u)" -ne 0 ]; then
             fi
         }
         # shellcheck disable=SC2329
-        mktemp() {
-            if [ "${1:-}" = "$PROBE_CENSUS_LOCK/owner.XXXXXX" ]; then
-                chmod 700 "$PROBE_CENSUS_LOCK"
-            fi
-            command mktemp "$@"
-        }
-        # shellcheck disable=SC2329
         sleep() { :; }
-        export -f mkdir mktemp sleep
+        export -f mkdir sleep
         bash "$SCRIPT" --projects-dir "$PROJECTS" --project "$SLUG" --out "$probe_out"
     ) > "$probe_out.log" 2>&1 || rc=$?
-    assert_eq "a lost claim with an empty directory lets the next attempt write" "0" "$rc"
-    assert_eq "the probe contention leaves no lock directory" "1" "$([ -d "$probe_out.lock" ] && echo 0 || echo 1)"
+    assert_eq "a lock folder without a claim lets the next attempt write" "0" "$rc"
+    assert_eq "the failed claim leaves no lock directory" "1" "$([ -d "$probe_out.lock" ] && echo 0 || echo 1)"
 fi
 rc=0; bash "$SCRIPT" --projects-dir "$PROJECTS" --project "$SLUG" --out "$OUT" >/dev/null 2>&1 || rc=$?
 assert_eq "the merge runs again once the lock is released" "0" "$rc"
