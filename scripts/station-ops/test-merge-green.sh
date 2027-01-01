@@ -190,7 +190,7 @@ is "add: the names come from the record, the newest of each" "$(cat "$Q/21")" "$
 add 21 "$H" m1 m2; has "add, another version: the reason" "$out" "its version is $V"
 change 22 hooks/a.sh two sums; add 22 "$V" m1 m2; refused "protected file" "hooks/a.sh needs a guard reader" 22
 add 22 "$V" m1 m2 m3; has "add, with a guard reader: the line" "$(cat "$Q/22")" "guard reader m3: none"
-change 23 hooks/a.sh three; add 23 "$V" m1 m2 m3; refused "worse sums" "worse than main's" 23
+change 23 hooks/a.sh three; add 23 "$V" m1 m2 m3; refused "worse sums" "worse than main's: hooks/a.sh" 23
 change 24 app.txt four; echo five > "$W/app.txt"; g commit -qam later; g push -q origin main
 add 24 "$V" m1 m2; refused "a clash" "clashes with main" 24
 

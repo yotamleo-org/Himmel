@@ -202,18 +202,17 @@ ended() {
 }
 
 worse_sums() {
-    local sum blob file bad=0
+    local sum blob file
     while read -r sum blob file; do
         [ "$(g rev-parse -q --verify "$1:$file")" = "$blob" ] && [ "$(g show "$1:$file" | sha256sum | cut -d' ' -f1)" = "$sum" ] \
-            || { bad=$((bad + 1)); say "sum differs: $file" >&2; }
+            || printf '%s\n' "$file"
     done < <(g show "$1:$PORTED" | awk 'NF == 3')
-    printf '%s' "$bad"
 }
 
 looked() { awk -F'\t' -v who="$2" '$1 == who { name = $2 } END { print name }' "$REVIEWS/$1"; }
 
 add() {
-    local pr="$1" head="$2" now tree new rc=0 not="$1 not handed in:"
+    local pr="$1" head="$2" now tree new ours theirs rc=0 not="$1 not handed in:"
     [[ $pr =~ ^[1-9][0-9]*$ && $head =~ ^[0-9a-f]{40}$ ]] || die "add needs the number and the full version"
     if [ $# = 2 ]; then
         [ -r "$REVIEWS/$head" ] || die "$not there is no record of its reviewers"
@@ -225,7 +224,8 @@ add() {
     [ "$now" = "$head" ] || die "$not its version is $now"
     g diff --stat "origin/main...$head" | tail -n 14
     tree="$(g merge-tree --write-tree origin/main "$head")" || die "$not it clashes with main"
-    [ "$(worse_sums "$tree")" -le "$(worse_sums origin/main 2>/dev/null)" ] || die "$not the sums of the Go program's checks are worse than main's"
+    ours="$(worse_sums origin/main)" theirs="$(worse_sums "$tree")"
+    [ "$(grep -c . <<< "$theirs")" -le "$(grep -c . <<< "$ours")" ] || die "$not the sums of the Go program's checks are worse than main's: ${theirs//$'\n'/ }"
     if [ -z "${5:-}" ]; then
         protected "$(g show "origin/main:$TRUST")" < <(g -c core.quotePath=false diff --no-renames --name-only "origin/main...$head") || rc=$?
         [ "$rc" != 0 ] || die "$not the protected file $HIT needs a guard reader"
