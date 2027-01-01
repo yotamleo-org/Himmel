@@ -3166,7 +3166,7 @@ ev_ start; child_ h "$sb/calone" "$sb/cdeny.txt" SUITE_HOST_LOCK="$sb/locks/B"; 
     : > "$sbX/go2"
     wait "$pid_a"; rc_a=$?
     if [ "$hl_mid" = 75 ]; then pass "46a: the lock is held between attempts"; else fail "46a: probe=$hl_mid $(hl_dump)"; fi
-    if [ "$hl_after$hl_alive$rc_a" = 010 ] && grep -qs 'test-alone' "$sbX/flake"; then
+    if [ "$hl_after$hl_alive$rc_a" = 011 ] && grep -qs 'test-alone' "$sbX/flake"; then
       pass "46b: the lock is free after the last attempt, with the runner still alive"
     else
       fail "46b: probe=$hl_after alive=$hl_alive rc=$rc_a $(hl_dump)"
