@@ -7,7 +7,6 @@ seed_after_leaves() { :; }
 seed_after_mirror() { :; }
 . "$(dirname "${BASH_SOURCE[0]}")/lib/claude-config-dir.sh"
 
-# The lane mirrors ~/.claude. With CLAUDE_CONFIG_DIR the main home stands elsewhere; its session history period is the one the lane takes, "none" when it has none.
 lane_main_history() {
   local main
   main="$(claude_config_dir)"

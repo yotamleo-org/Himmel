@@ -71,8 +71,6 @@ _settings_history_state() {
     else "absent" end' 2>/dev/null || echo bad
 }
 
-# The same lock file as settings-lock.mjs: <settings>.lock, created exclusively, holding the writer's pid.
-# A lock left by a dead writer is named, not removed: between the look and the removal a live writer can take it.
 _settings_lock() {
   local lock="$1.lock" tries=0 holder
   until (set -C; printf '%s\n' "$$" > "$lock") 2>/dev/null; do

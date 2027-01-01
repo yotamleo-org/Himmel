@@ -22,7 +22,6 @@ _hist_num() { local v; v=$(_hist_conf "$1" "$2"); case "$v" in ''|*[!0-9]*) ;; *
 
 _hist_day() { case "$1" in ''|*[!0-9]*) printf 'none' ;; *) jq -rn --argjson t "$1" '$t | strftime("%Y-%m-%d")' ;; esac; }
 
-# The managed number, as "<days> <where>", when the managed source Claude Code uses has one; "helper <where>" when the first source with a policy key has a policyHelper program compute the policy, which the server cannot ask for. It uses one source: server, then MDM, then files, unless the first one with a policy key or managedSourcesBehavior sets that to "merge". The launchers' homes get no server settings: Claude Code does not use them with another ANTHROPIC_BASE_URL.
 _hist_managed() {
     local server="$1/remote-settings.json" dir="${HIMMEL_DOCTOR_MANAGED_DIR:-}" mdm="${HIMMEL_DOCTOR_MDM_PLIST:-/Library/Managed Preferences/com.anthropic.claudecode.plist}" f
     case "$1" in "${HOME:-}/.claude-deepseek"|"${HOME:-}/.claude-openrouter") server="" ;; esac
@@ -45,7 +44,6 @@ _hist_managed() {
         | (if $helper then "helper" else .doc.cleanupPeriodDays | if type == "number" and . >= 1 and . == floor then tostring else "refused" end end) + " " + .at' 2>/dev/null
 }
 
-# The project settings file with the key that counts where the doctor runs: the local one before the shared one.
 _hist_project_file() {
     local project f
     project="$(git rev-parse --show-toplevel 2>/dev/null)" || project="$PWD"
@@ -97,7 +95,6 @@ history_check_retention() {
     done
     [ "$own" -eq 1 ] || project_days=""
     [ -z "$project_days" ] || low="$low${low:+, }$project ($project_days, it stands over your own number in this project)"
-    # A launcher's home takes the number from the main settings file, also when managed settings decide for the main home.
     if [ "$lane_low" -eq 1 ] && [ -n "$(_hist_low "$(_hist_retention_days "$main")")" ]; then main_low=1; fi
     [ "$main_low" -eq 0 ] || fix="set \"cleanupPeriodDays\": 180 in $main/settings.json; the extra homes take it over when they are seeded again"
     [ -z "$project_days" ] || fix="$fix${fix:+; }raise cleanupPeriodDays to 180 in $project, or remove it there"

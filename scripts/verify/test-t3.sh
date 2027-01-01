@@ -157,14 +157,18 @@ if command -v jq >/dev/null 2>&1; then
     echo '{"projects":{}}' >"$TMP/adopter/.claude.json"
     check "seeding keeps an existing Claude config" adopter 'seed_adopter && grep -q projects "$HOME/.claude.json"'
     echo '{"projects":{},"tipsHistory":{}}' >"$TMP/adopter/.claude.json"
+    jq '.cleanupPeriodDays = 180' "$TMP/adopter/.claude/settings.json" >"$TMP/adopter/installed.json"
+    mv "$TMP/adopter/installed.json" "$TMP/adopter/.claude/settings.json"
     check "the uninstall verdict allows Claude to update its config" adopter 'o="$(verdict unused)" && [ -z "$o" ]'
     rm "$TMP/adopter/.claude.json"
     check "the uninstall verdict reports a deleted Claude config" adopter 'o="$(verdict unused)" && grep -qF ".claude.json" <<<"$o"'
     mkdir -p "$TMP/sk/.claude" "$TMP/sk/.t3-harness"
     echo '{"env":{"A":"1"}}' >"$TMP/sk/.t3-harness/seed-settings.json"
-    echo '{"env":{"A":"1"},"enabledPlugins":{},"extraKnownMarketplaces":{}}' >"$TMP/sk/.claude/settings.json"
+    echo '{"cleanupPeriodDays":180,"env":{"A":"1"},"enabledPlugins":{},"extraKnownMarketplaces":{}}' >"$TMP/sk/.claude/settings.json"
     check "settings compare ignores empty claude-CLI containers" env HOME="$TMP/sk" bash -c '. "$1"; vexec() { bash -c "$1"; }; seed_settings_kept' _ "$LIFE"
-    echo '{"env":{"A":"1"},"enabledPlugins":{"x@y":true}}' >"$TMP/sk/.claude/settings.json"
+    echo '{"env":{"A":"1"}}' >"$TMP/sk/.claude/settings.json"
+    check "settings compare flags a session history period that the uninstall removed" refuses env HOME="$TMP/sk" bash -c '. "$1"; vexec() { bash -c "$1"; }; seed_settings_kept' _ "$LIFE"
+    echo '{"cleanupPeriodDays":180,"env":{"A":"1"},"enabledPlugins":{"x@y":true}}' >"$TMP/sk/.claude/settings.json"
     check "settings compare still flags a leftover plugin entry" refuses env HOME="$TMP/sk" bash -c '. "$1"; vexec() { bash -c "$1"; }; seed_settings_kept' _ "$LIFE"
     rm "$TMP/sk/.claude/settings.json" "$TMP/sk/.t3-harness/seed-settings.json"
     check "settings compare fails when neither settings file is readable" refuses env HOME="$TMP/sk" bash -c '. "$1"; vexec() { bash -c "$1"; }; seed_settings_kept' _ "$LIFE"
