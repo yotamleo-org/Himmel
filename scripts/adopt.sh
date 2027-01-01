@@ -312,6 +312,7 @@ seed_merge_trust_paths() {
     echo "  error: cannot seed $dest" >&2
     return 1
   }
+  wrote scripts/ci/ci-trust-paths.txt
   prov_record create file "$dest" --scope project --class code --row adopter-scripts \
     --writer adopt.sh --pre-absent --post-file "$dest" --field "made_dirs=$made" \
     || echo "  warning: provenance record failed for $dest (uninstall will keep it)" >&2
@@ -347,6 +348,7 @@ JSON
     echo "  error: cannot seed $dest" >&2
     return 1
   }
+  wrote scripts/cr/critics.local.json
   echo "  scripts/cr/critics.local.json: Claude-only reviewer overlay (no codex CLI found)"
   prov_record create file "$dest" --scope project --class code --row adopter-scripts \
     --writer adopt.sh --pre-absent --post-file "$dest" --field "made_dirs=$made" \
@@ -365,6 +367,7 @@ wire_merge_gate() {
   specs=$(wire_chain_specs '$CLAUDE_PROJECT_DIR' | jq -c --arg gate "$WIRE_MERGE_GATE_NAME" 'map(select(.name == $gate))')
   printf '%s' "$base" | jq --argjson specs "$specs" "$WIRE_PRETOOLUSE_MERGE_JQ" \
     | atomic_settings_write "$settings" || return 1
+  wrote .claude/settings.json
   # shellcheck disable=SC2016
   rows=$(jq -c --argjson pre "$base" --argjson cc "$container_created" '
     .hooks.PreToolUse[] | select(any(.hooks[]; .command | contains("scripts/hooks/block-unresolved-cr-merge.sh"))) as $post
@@ -653,6 +656,7 @@ ensure_worktreeinclude() {
     [[ -s "$f" && -n "$(tail -c1 "$f")" ]] && echo >> "$f"
   fi
   printf '%s\n' "$line" >> "$f"
+  wrote .worktreeinclude
   prov_record "$op" file "$f" --scope project --class code --row adopter-scripts \
     --writer adopt.sh "${pre[@]}" --post-file "$f" \
     || echo "  warning: provenance record failed for $f (uninstall will keep it)" >&2
@@ -728,6 +732,7 @@ WRITTEN_HASHES=()
 OTHERS_EDITS=()
 STEP_FILE=""
 STEP_KEEPS=""
+STEP_HASHED=0
 file_hash() {
   if [[ -f "$TARGET/$1" ]]; then git -C "$TARGET" hash-object -- "$1" || echo unreadable; else echo absent; fi
 }
@@ -756,11 +761,16 @@ settings_besides_plugins() {
   [[ -s "$f" ]] || { echo '{}'; return 0; }
   jq -S 'del(.enabledPlugins, .extraKnownMarketplaces)' "$f" 2>/dev/null || cat "$f"
 }
+wrote() {
+  [[ "$STEP_FILE" == "$1" ]] || return 0
+  remember_written "$1"
+  STEP_HASHED=1
+}
 end_write() {
   [[ -n "$STEP_FILE" ]] || return 0
   if [[ -n "$STEP_KEEPS" && "$(settings_besides_plugins)" != "$STEP_KEEPS" ]]; then note_others_edit "$STEP_FILE"; fi
-  remember_written "$STEP_FILE"
-  STEP_FILE=""; STEP_KEEPS=""
+  if [[ $STEP_HASHED -eq 1 ]]; then find_others_edits "$STEP_FILE"; else remember_written "$STEP_FILE"; fi
+  STEP_FILE=""; STEP_KEEPS=""; STEP_HASHED=0
 }
 writes() {
   local rc
@@ -771,8 +781,14 @@ writes() {
   end_write
   return "$rc"
 }
+seeded_critics() { grep -qF "$CLAUDE_ONLY_CRITICS_MARKER" "$TARGET/scripts/cr/critics.local.json" 2>/dev/null; }
+track_seeded_critics() {
+  seeded_critics && [[ " ${SHARED_FILES[*]} " != *" scripts/cr/critics.local.json "* ]] && SHARED_FILES+=(scripts/cr/critics.local.json)
+  return 0
+}
 shared_file_hashes() {
   local f
+  track_seeded_critics
   for f in "${SHARED_FILES[@]}"; do
     edited_by_others "$f" && continue
     [[ -f "$TARGET/$f" ]] && git -C "$TARGET" hash-object -- "$f"
@@ -791,11 +807,12 @@ mark_install_pending() {
 }
 snapshot_user_edits() {
   [[ -e "$TARGET/.git" ]] || return 0
-  USER_EDITED="$(git -C "$TARGET" status --porcelain --untracked-files=all -- .gitignore .claude/settings.json scripts/ci/ci-trust-paths.txt .worktreeinclude | cut -c4- | tr '\n' ' ')"
+  track_seeded_critics
+  USER_EDITED="$(git -C "$TARGET" status --porcelain --untracked-files=all -- "${SHARED_FILES[@]}" | cut -c4- | tr '\n' ' ')"
   [[ -n "$USER_EDITED" ]] || return 0
   local marker; marker="$(install_marker)"
   if [[ -f "$marker" && "$(shared_file_hashes)" == "$(cat "$marker")" ]] \
-     && git -C "$TARGET" diff --cached --quiet -- .gitignore .claude/settings.json scripts/ci/ci-trust-paths.txt .worktreeinclude; then
+     && git -C "$TARGET" diff --cached --quiet -- "${SHARED_FILES[@]}"; then
     return 0
   fi
   PRE_EDITED=1
@@ -826,8 +843,7 @@ commit_install() {
   for f in "${PORTABLE_FILES[@]}" .claude/settings.json .worktreeinclude scripts/ci/ci-trust-paths.txt; do
     [[ -e "$TARGET/$f" ]] && paths+=("$f")
   done
-  grep -qF "$CLAUDE_ONLY_CRITICS_MARKER" "$TARGET/scripts/cr/critics.local.json" 2>/dev/null \
-    && paths+=(scripts/cr/critics.local.json)
+  if seeded_critics; then paths+=(scripts/cr/critics.local.json); fi
   if [[ -z "$(git -C "$TARGET" status --porcelain -- "${paths[@]}")" ]]; then
     return 0
   fi
@@ -847,25 +863,36 @@ commit_install() {
     echo "DRY: git -C $TARGET add + commit --no-verify the installed files"
     return 0
   fi
+  local own; own="$(mktemp -d -t adopt-index.XXXXXX)" || return 1
+  commit_in_own_index "$own/index" "$branch" "${paths[@]}" \
+    || echo "  WARNING: could not commit the install - commit it by hand" >&2
+  rm -rf "$own"
+}
+
+commit_in_own_index() {
+  local -x GIT_INDEX_FILE="$1"
+  local branch="$2" f
+  shift 2
+  if git -C "$TARGET" rev-parse -q --verify HEAD >/dev/null; then git -C "$TARGET" read-tree HEAD || return 1; fi
+  git -C "$TARGET" add -- "$@" || return 1
   find_others_edits
   for f in "${PORTABLE_FILES[@]}"; do
     copy_matches "$f" "$TARGET/$f" || note_others_edit "$f"
   done
+  local -a ours=()
+  for f in "$@"; do
+    if edited_by_others "$f"; then git -C "$TARGET" reset -q -- "$f" || return 1; else ours+=("$f"); fi
+  done
   if [[ ${#OTHERS_EDITS[@]} -gt 0 ]]; then
-    local -a ours=()
-    for f in "${paths[@]}"; do edited_by_others "$f" || ours+=("$f"); done
-    paths=("${ours[@]}")
     echo "  left out of the install commit, because they changed while the installer ran: ${OTHERS_EDITS[*]}"
     echo "  Look at them and commit them yourself."
-    [[ -n "$(git -C "$TARGET" status --porcelain -- "${paths[@]}")" ]] || return 0
   fi
-  if git -C "$TARGET" add -- "${paths[@]}" \
-     && git -C "$TARGET" commit -q --no-verify -m "chore: add himmel" -- "${paths[@]}"; then
-    rm -f "$(install_marker)"
-    echo "  committed the install on $branch (chore: add himmel)"
-  else
-    echo "  WARNING: could not commit the install - commit it by hand" >&2
-  fi
+  if git -C "$TARGET" diff --cached --quiet; then return 0; fi
+  git -C "$TARGET" commit -q --no-verify -m "chore: add himmel" || return 1
+  unset GIT_INDEX_FILE
+  git -C "$TARGET" reset -q -- "${ours[@]}" || return 1
+  rm -f "$(install_marker)"
+  echo "  committed the install on $branch (chore: add himmel)"
 }
 
 install_plugins() {

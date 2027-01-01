@@ -280,12 +280,63 @@ STUB
   else
     out_tw=$(HOME="$base_home" bash "$adopt" --profile core --scope project --target "$tw" --commit-install 2>&1) || fail "the repeat failed ($mode): $out_tw"
     [ "$(git -C "$tw" log --oneline | wc -l)" -eq 1 ] || fail "the repeat committed an edit made while the first run was going ($mode)"
+    grepq "$out_tw" -F "replaced scripts/worktree.sh (backed up to" || fail "the repeat replaced the edited scripts/worktree.sh without naming its backup ($mode): $out_tw"
     grepq "$out_tw" "sweep them in):.* .claude/settings.json" || fail "the repeat does not name .claude/settings.json ($mode): $out_tw"
   fi
   [ "$(jq -r .env.MINE "$tw/.claude/settings.json")" = 1 ] || fail "the user's settings edit is gone ($mode)"
   grep -qx my-notes.txt "$tw/.worktreeinclude" || fail "the user's .worktreeinclude edit is gone ($mode)"
 done
 echo "ok: a file edited while the installer ran stays out of its commit and is named"
+
+real_git=$(command -v git); real_jq=$(command -v jq)
+new_trial() {
+  mkdir -p "$1" "$work/late-$2"
+  git -C "$1" init -q -b main
+  git -C "$1" config user.email t@t; git -C "$1" config user.name t
+  git -C "$1" config commit.gpgsign false
+  git -C "$1" commit -q --allow-empty -m "chore: initial commit"
+}
+tl="$work/trial-late"; new_trial "$tl" git
+cat > "$work/late-git/git" <<STUB
+#!/usr/bin/env bash
+case " \$* " in *" commit "*"chore: add himmel"*) echo late-notes.txt >> "$tl/.worktreeinclude" ;; esac
+exec "$real_git" "\$@"
+STUB
+chmod +x "$work/late-git/git"
+out_tl=$(PATH="$work/late-git:$PATH" HOME="$base_home" bash "$adopt" --profile core --scope project --target "$tl" --commit-install 2>&1) || fail "the install failed (late): $out_tl"
+grep -qx late-notes.txt "$tl/.worktreeinclude" || fail "fixture: the edit right before the commit did not happen: $out_tl"
+committed=$(git -C "$tl" show HEAD:.worktreeinclude)
+grepq "$committed" -xF .claude/settings.local.json || fail "the install commit lacks the installer's own .worktreeinclude line"
+if grepq "$committed" late-notes; then fail "the install commit swept in an edit made right before git commit"; fi
+[ "$(git -C "$tl" status --porcelain -- .worktreeinclude)" = " M .worktreeinclude" ] || fail "the late edit is not left as the user's own change"
+[ -z "$(git -C "$tl" diff --cached --name-only)" ] || fail "the install left something staged"
+echo "ok: an edit made right before git commit stays out of the install commit"
+
+tn="$work/trial-record"; new_trial "$tn" jq
+cat > "$work/late-jq/jq" <<STUB
+#!/usr/bin/env bash
+if [ ! -e "$work/edited-record" ] && grep -qxF .claude/settings.local.json "$tn/.worktreeinclude" 2>/dev/null; then
+  : > "$work/edited-record"; echo record-notes.txt >> "$tn/.worktreeinclude"
+fi
+exec "$real_jq" "\$@"
+STUB
+chmod +x "$work/late-jq/jq"
+out_tn=$(PATH="$work/late-jq:$PATH" HOME="$base_home" bash "$adopt" --profile core --scope project --target "$tn" --commit-install 2>&1) || fail "the install failed (record): $out_tn"
+[ -e "$work/edited-record" ] || fail "fixture: the edit while the installer recorded its write did not happen: $out_tn"
+if git -C "$tn" cat-file -e HEAD:.worktreeinclude 2>/dev/null; then fail "the install commit swept in an edit made while the installer recorded its own write"; fi
+grepq "$out_tn" "left out of the install commit.* .worktreeinclude" || fail "the output does not name .worktreeinclude: $out_tn"
+echo "ok: an edit made while the installer records its own write stays out of the install commit"
+
+tc="$work/trial-critics"; new_trial "$tc" critics
+nocodex=$(scrub_path "$PATH" codex)
+PATH="$nocodex" HOME="$base_home" bash "$adopt" --profile core --scope project --target "$tc" >/dev/null 2>&1 || fail "the install failed (critics)"
+overlay="$tc/scripts/cr/critics.local.json"
+[ -f "$overlay" ] || fail "fixture: no reviewer file was written without codex"
+jq '.mine = 1' "$overlay" > "$work/overlay.json" && cp "$work/overlay.json" "$overlay"
+out_tc=$(PATH="$nocodex" HOME="$base_home" bash "$adopt" --profile core --scope project --target "$tc" --commit-install 2>&1) || fail "the repeat failed (critics): $out_tc"
+[ "$(git -C "$tc" log --oneline | wc -l)" -eq 1 ] || fail "the repeat committed the user's edit to the reviewer file: $out_tc"
+grepq "$out_tc" "sweep them in):.*scripts/cr/critics.local.json" || fail "the repeat does not name the reviewer file: $out_tc"
+echo "ok: an edit to the seeded reviewer file between two runs is the user's"
 
 fakeClone="$work/fake-himmel-clone"; mkdir -p "$fakeClone"
 ( cd "$repo_root" && git ls-files -z | tar --null -T - -cf - ) | tar -xf - -C "$fakeClone"
