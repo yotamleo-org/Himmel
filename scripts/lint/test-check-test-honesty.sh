@@ -512,20 +512,20 @@ case_i8_triggers() {
         scripts/lint/landmines/bunfig.toml scripts/lint/check-test-honesty.sh \
         scripts/lint/test-check-test-honesty.sh scripts/lint/honesty-surface.mjs \
         .github/workflows/ci.yml .pre-commit-config.yaml oxlint-suppressions.json a/oxlint-suppressions.json; do
-        if printf '%s\n' "$p" | grep -qxE "$trig"; then pass "i8-triggers match: $p"; else fail "i8-triggers match: $p"; fi
+        if grep -qxE "$trig" <<<"$p"; then pass "i8-triggers match: $p"; else fail "i8-triggers match: $p"; fi
     done
     for p in scripts/foo.test.ts xscripts/lanes/skill-cost.mjs.bak scripts/lanes/skill-cost.mjs.bak \
         xVENDORED.md scripts/lint/landmines/node_modules/x/bun.lock README.md; do
-        if printf '%s\n' "$p" | grep -qxE "$trig"; then fail "i8-triggers no match: $p"; else pass "i8-triggers no match: $p"; fi
+        if grep -qxE "$trig" <<<"$p"; then fail "i8-triggers no match: $p"; else pass "i8-triggers no match: $p"; fi
     done
     hs "$REPO" --precommit-files
     assert_eq "i8-precommit-files exits 0 with no node_modules" 0 "$HS_RC"
     pre=$HS_OUT
     for p in scripts/foo.test.ts a/b.tsx a/b.cjs scripts/lanes/skill-cost.mjs marketplace/plugins/x/VENDORED.md; do
-        if printf '%s\n' "$p" | grep -qE "$pre"; then pass "i8-precommit-files match: $p"; else fail "i8-precommit-files match: $p"; fi
+        if grep -qE "$pre" <<<"$p"; then pass "i8-precommit-files match: $p"; else fail "i8-precommit-files match: $p"; fi
     done
     for p in README.md a/b.py xscripts/lanes/skill-cost.mjs.bak; do
-        if printf '%s\n' "$p" | grep -qE "$pre"; then fail "i8-precommit-files no match: $p"; else pass "i8-precommit-files no match: $p"; fi
+        if grep -qE "$pre" <<<"$p"; then fail "i8-precommit-files no match: $p"; else pass "i8-precommit-files no match: $p"; fi
     done
     hs "$REPO" --list
     assert_eq "i8 --list exits 0 with no node_modules" 0 "$HS_RC"
