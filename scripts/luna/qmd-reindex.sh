@@ -402,8 +402,10 @@ record_sizes() {
     local accept="$1" base="${QMD_INDEX_PATH%.sqlite}" status rows
     status=$(run_qmd status 2>/dev/null) || return 1
     [ -e "$base.sizes" ] || : >"$base.sizes" || return 1
+    [ -e "$base.shrunk" ] || : >"$base.shrunk" || return 1
     rows=$(awk -v accept="$accept" '
         part == "old" { if (split($0, f, "\t") == 2) good[f[1]] = f[2]; next }
+        part == "told" { if (split($0, f, "\t") == 3) told[f[1]] = $0; next }
         /^[^[:space:]]/ { listed = ($0 ~ /^Collections/); documents = ($0 ~ /^Documents/); next }
         documents && $1 == "Total:" && $2 == "0" { empty = 1 }
         listed && $2 ~ /^\(qmd:/ { name = $1; unread[name] = 1; next }
@@ -421,6 +423,7 @@ record_sizes() {
         END {
             for (name in unread) {
                 half = 1
+                if (name in told) print "shrunk\t" told[name]
                 if (name in good) print "size\t" name "\t" good[name]
                 delete good[name]
             }
@@ -429,7 +432,7 @@ record_sizes() {
                 print "size\t" name "\t" good[name]
             }
             exit (!(seen || empty) || (accept == 1 && half))
-        }' part=old "$base.sizes" part=new - <<<"$status") || return 1
+        }' part=old "$base.sizes" part=told "$base.shrunk" part=new - <<<"$status") || return 1
     awk -F'\t' '$1 == "size" { print $2 "\t" $3 }' <<<"$rows" | atomic_write "$base.sizes" || return 1
     awk -F'\t' '$1 == "shrunk" { print $2 "\t" $3 "\t" $4 }' <<<"$rows" | atomic_write "$base.shrunk" || return 1
     awk -F'\t' -v cmd="bash scripts/luna/qmd-reindex.sh --accept-sizes$IDX_DESC" '$1 == "shrunk" {

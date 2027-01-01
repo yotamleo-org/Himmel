@@ -1343,6 +1343,8 @@ sized 700
 sized 100
 sized 650
 assert_rc "documents that are back end the report" "0:0" "$rc:$(wc -c <"$SHRUNK" 2>/dev/null | tr -d ' ')"
+sized part
+assert_not_contains "a count that cannot be read is not reported as zero" "documents and has" "$out"
 sized none
 assert_contains "a collection that is gone is reported" '"notes" had 650 documents and has 0 now' "$out"
 sized odd --accept-sizes
@@ -1350,7 +1352,7 @@ assert_rc "documents without a readable collection are never accepted" 6 "$rc"
 sized part --accept-sizes
 assert_rc "one collection with an unreadable count: nothing is accepted" 6 "$rc"
 sized part
-assert_not_contains "an unreadable count is not reported as zero" "documents and has" "$out"
+assert_contains "a warning stands while the count cannot be read" '"notes" had 650 documents and has 0 now' "$out"
 sized none
 assert_contains "it is still reported by the next run" '"notes" had 650 documents and has 0 now' "$out"
 sized none --accept-sizes
