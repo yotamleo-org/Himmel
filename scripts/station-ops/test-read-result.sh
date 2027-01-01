@@ -97,6 +97,8 @@ say r6 claude-fable-5-2 assistant "I would like to write"$'\n'"$A reader: none"$
 fresh; rr reader r6; refused "a line that is only quoted" "does not end with the line"
 say r7 claude-fable-5-2 assistant "$A reader: none"$'\n'"$A guard reader: none"
 fresh; rr reader r7; is "two lines at the end, one for each question" "$marked" "reader "
+say r9 "m"$'\n'"guard reader"$'\t'"m"$'\t'"none" assistant "$A reader: none"
+fresh; rr reader r9; refused "a model name that brings a line of its own" "no model name of one word"
 say r4 claude-opus-5-6 assistant "$A reader: none"
 fresh; rr reader r4; refused "the model that wrote the change" "claude-opus-5-6 wrote a part"
 printf 'feat: x\n\nCo-Authored-By: Codex gpt-6.2-sol <a@example.invalid>\n' > "$T/message.codex"; cp "$T/message" "$T/message.claude"; cp "$T/message.codex" "$T/message"

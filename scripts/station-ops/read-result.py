@@ -116,8 +116,8 @@ def verdicts(text):
 def answer(pr, version, role, thread):
     says = SAYS[role]
     model, said = record(thread)
-    if not model or not said:
-        refuse("the thread has no model or no answer")
+    if not re.fullmatch(r"\S+", model or "") or not said:
+        refuse("the thread has no model name of one word, or no answer")
     line = re.compile(rf"^([0-9a-f]{{40}}) {says}: (none|[0-9]+ findings?)$", re.MULTILINE)
     last = line.findall(verdicts(said[-1]))
     if not last:
