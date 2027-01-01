@@ -51,6 +51,23 @@ check scripts/cr/critic-pair.cjs true true
 check scripts/cr/critics.json true true
 check scripts/lib/test-pair-scope.sh false false
 check scripts/cr/test-critic-pair.sh false false
+check scripts/testing/check-unwired-hooks.sh true false
+check scripts/handover/set-impl-family.sh true true
+check scripts/handover/critics.json true true
+check scripts/handover/critic-pair.cjs true true
+check scripts/handover/perspectives/evidence-claim.md false true
+check scripts/handover/perspectives/outside-security.md false true
+check scripts/handover/install-cr-gate.sh false true
+check scripts/handover/single-family.sh false true
+check scripts/handover/known-findings.sh false true
+check scripts/handover/known-findings.json false true
+check scripts/handover/blast-scope.cjs false true
+check scripts/handover/claude-floor.mjs false true
+check scripts/handover/cr-scores.sh false false
+check scripts/handover/cr-tune.sh false false
+check scripts/handover/coderabbit-count.mjs false false
+check scripts/handover/standards-cadence.sh false false
+check scripts/handover/perspectives/not-moved.md false false
 
 printf 'B1: %s passed, %s failed\n' "$passed" "$failed"
 [ "$failed" -eq 0 ]

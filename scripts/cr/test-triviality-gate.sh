@@ -119,6 +119,14 @@ backends_one="diff --git a/scripts/backends.json b/scripts/backends.json
 +one line"
 check "$(classify_triviality "$backends_one")" "$(printf 'nontrivial\tsafety-path')"
 
+for moved in cr-scores.sh cr-tune.sh coderabbit-count.mjs standards-cadence.sh known-findings.sh \
+  known-findings.json critics.json perspectives/evidence-claim.md perspectives/outside-security.md \
+  install-cr-gate.sh set-impl-family.sh blast-scope.cjs critic-pair.cjs single-family.sh \
+  claude-floor.mjs; do
+  check "$(classify_triviality "diff --git a/scripts/handover/$moved b/scripts/handover/$moved"$'\n+one line')" $'nontrivial\tsafety-path'
+done
+check "$(classify_triviality 'diff --git a/scripts/handover/perspectives/not-moved.md b/scripts/handover/perspectives/not-moved.md'$'\n+one line')" $'trivial\tdocs-only'
+
 crlf_one="$(printf '%s' "$code_one" | sed 's/$/\r/')"
 check "$(vverdict "$(classify_triviality "$crlf_one")")" trivial
 crlf_docs="$(printf '%s' "$docs_multi" | sed 's/$/\r/')"

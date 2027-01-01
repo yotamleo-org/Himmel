@@ -132,7 +132,7 @@ TRUST="$SCRATCH/trust"
     [ -r "$f" ] || { echo "check-flags: cannot read $f (fail-closed)" >&2; exit 2; }
     grep -Ev '^[[:space:]]*(#|$)' "$f"
   done; } > "$TRUST"
-GATE_RE='^scripts/hooks/|^scripts/cr/|(^|/)merge-on-green\.sh$|(^|/)go\.sh$|(^|/)merge-forward-check\.sh$'
+GATE_RE='^scripts/hooks/|^scripts/cr/|^scripts/handover/cr-scores\.sh$|^scripts/handover/cr-tune\.sh$|^scripts/handover/coderabbit-count\.mjs$|^scripts/handover/standards-cadence\.sh$|^scripts/handover/known-findings\.sh$|^scripts/handover/known-findings\.json$|^scripts/handover/critics\.json$|^scripts/handover/perspectives/evidence-claim\.md$|^scripts/handover/perspectives/outside-security\.md$|^scripts/handover/install-cr-gate\.sh$|^scripts/handover/set-impl-family\.sh$|^scripts/handover/blast-scope\.cjs$|^scripts/handover/critic-pair\.cjs$|^scripts/handover/single-family\.sh$|^scripts/handover/claude-floor\.mjs$|(^|/)merge-on-green\.sh$|(^|/)go\.sh$|(^|/)merge-forward-check\.sh$'
 GATES="$SCRATCH/gates"
 { grep -E "$GATE_RE" "$FILES"; [ -s "$TRUST" ] && grep -E -f "$TRUST" "$FILES"; } | sort -u > "$GATES"
 

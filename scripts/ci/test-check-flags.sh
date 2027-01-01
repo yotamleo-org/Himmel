@@ -241,6 +241,24 @@ expect_rc "a permanent switch has no date" "$t" 1 "malformed: alpha"
 printf 'alpha\toff\trollout\t-\toperator\tbad rollout\n' > "$t/scripts/lib/flags.tsv"
 expect_rc "rollout needs a date" "$t" 1 "malformed: alpha"
 
+moved_places="cr-scores.sh cr-tune.sh coderabbit-count.mjs standards-cadence.sh known-findings.sh
+    known-findings.json critics.json perspectives/evidence-claim.md perspectives/outside-security.md
+    install-cr-gate.sh set-impl-family.sh blast-scope.cjs critic-pair.cjs single-family.sh
+    claude-floor.mjs"
+gate_re="$(sed -n "s/^GATE_RE='\(.*\)'\$/\1/p" "$SUT")"
+t="$(tree moved)"
+mkdir -p "$t/scripts/handover/perspectives"
+for f in $moved_places; do printf 'himmel_flag alpha\n' > "$t/scripts/handover/$f"; done
+expect_rc "a flag read in the moved review files fails" "$t" 1 "forbidden: alpha"
+for f in $moved_places; do
+    case "$f" in
+        *.md) if grep -Eq "$gate_re" <<< "scripts/handover/$f"; then pass "the gate pattern holds scripts/handover/$f"; else fail "the gate pattern lacks scripts/handover/$f"; fi
+            if grep -qF "scripts/handover/$f" "$WORK/out"; then fail "Markdown is scanned: scripts/handover/$f"; else pass "a flag read in scripts/handover/$f is not refused"; fi ;;
+        *) if grep -qF "forbidden: alpha read in scripts/handover/$f " "$WORK/out"; then pass "a flag read in scripts/handover/$f is refused"; else fail "a flag read in scripts/handover/$f is allowed"; fi ;;
+    esac
+done
+if [ -n "$gate_re" ] && ! grep -Eq "$gate_re" <<< scripts/handover/perspectives/not-moved.md; then pass "a page that did not move is no gate"; else fail "the gate pattern holds more than the moved files"; fi
+
 t="$(tree noregistry)"
 rm -f "$t/scripts/lib/flags.tsv"
 expect_rc "a missing registry is a usage error (rc 2)" "$t" 2 "registry"
