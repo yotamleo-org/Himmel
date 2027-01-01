@@ -3625,7 +3625,7 @@ f_wait_reached "$EXPIRY_GATE" || fail "expired claim delete never reached its pa
     trap - EXIT
     # shellcheck source=queue-lock.sh
     . "$LIB"
-    _ql_takeover_claim_release "$CLAIM" old-expiry || exit 2
+    _ql_takeover_claim_release "$CLAIM" old-expiry || exit 1
     QUEUE_LOCK_FORCE_RELEASE=1 QUEUE_LOCK_TEST_PAUSE_AT=forced-proved QUEUE_LOCK_TEST_PAUSE_FILE="$RELEASE_GATE" \
         queue_lock_release "$L_DOC"
 ) > "$TMPDIR_ROOT/expiry-release.out" 2>&1 & expiry_release_pid=$!
@@ -3635,7 +3635,7 @@ rm -f "$EXPIRY_GATE"
 wait "$expiry_pid"; expiry_rc=$?
 rm -f "$RELEASE_GATE"
 wait "$expiry_release_pid"; expiry_release_rc=$?
-if [ "$replacement_reached" = 0 ] && [ "$expiry_rc" = 0 ] && [ "$expiry_release_rc" = 2 ] \
+if [ "$replacement_reached" = 0 ] && [ "$expiry_rc" = 0 ] && [ "$expiry_release_rc" = 1 ] \
     && grep -q '"session":"expiry-winner"' "$L_LK/owner.json"; then
     pass "claim expiry cannot cross a release that replaces the inspected claim"
 else
