@@ -13,9 +13,9 @@ and exclusions in the initial brief, with the operator's up-front scope grant.
 If that grant is missing, narrow the task or obtain it before dispatch; a
 chief cannot manufacture operator permission. The brief grants task scope,
 not a bypass of the worker's tool-permission envelope. In particular, an auto-mode
-worker's mid-flight inbox EXPANSION may be refused by the classifier and needs
+worker's mid-flight EXPANSION may be refused by the classifier and needs
 operator confirmation in-window, even with a valid RETASK token. Do not use
-repeated inbox revisions as a workaround; see
+repeated revisions as a workaround; see
 [`../internals/retask-channel.md`](../../internals/retask-channel.md).
 
 **Addresses.** Take a thread's address from the current list of threads

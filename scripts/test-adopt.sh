@@ -220,7 +220,7 @@ for when in before between; do
   out_tu=$(HOME="$base_home" bash "$adopt" --profile core --scope project --target "$tu" --commit-install 2>&1) \
     || fail "the repeat failed ($when): $out_tu"
   [ "$(git -C "$tu" log --oneline | wc -l)" -eq 1 ] || fail "install commit swept in a user's edit made $when the stopped install"
-  grepq "$out_tu" -F "sweep them in): $edited" || fail "the held-back message does not name $edited ($when): $out_tu"
+  grepq "$out_tu" -E "sweep them in\):(.* )?${edited//./[.]} " || fail "the held-back message does not name $edited ($when): $out_tu"
 done
 echo "ok: a user's edit before or between a stopped install and its repeat blocks the auto-commit and is named"
 

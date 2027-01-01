@@ -371,7 +371,7 @@ say_agent_checks() {
   [[ $DRY_RUN -eq 0 ]] || note=" after a real install"
   echo "──── Which agents are checked in this project$note ────"
   echo "Checked before an agent acts: reading a secrets file, and editing files while the project is on its main branch."
-  echo "Claude Code alone is also checked for open review comments before it merges."
+  echo "Only with Claude Code: open review comments stop a merge, and harmless commands run without a question to you."
   if [[ "${CLAUDE_AVAILABLE:-1}" -eq 0 ]]; then
     echo "Claude Code: checks are in place, but Claude Code was not found on this computer."
   else
