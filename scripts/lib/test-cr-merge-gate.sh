@@ -783,6 +783,13 @@ anc_rc=0
 anc_out=$(env -u CRITICS_BASE_JSON -u CRITICS_JSON CRITICS_LOCAL_JSON="$TMP/no-overlay.json" \
   bash -c '. "$1/scripts/lib/critics-config.sh" && critics_config_resolve' _ "$TMP/anchor-wt" 2>&1) || anc_rc=$?
 anc_is base-critics-json-broken-main-is-an-error "$anc_rc $anc_out" "2 the reviewer list on main cannot be read"
+rm -f "$anc/.git/refs/heads/main" "$anc/.git/packed-refs"
+mkdir "$anc/.git/packed-refs"
+anc_rc=0
+# shellcheck disable=SC2016  # $1 expands in the child shell
+anc_out=$(env -u CRITICS_BASE_JSON -u CRITICS_JSON CRITICS_LOCAL_JSON="$TMP/no-overlay.json" \
+  bash -c '. "$1/scripts/lib/critics-config.sh" && critics_config_resolve' _ "$TMP/anchor-wt" 2>&1) || anc_rc=$?
+anc_is base-critics-json-unreadable-packed-refs-is-an-error "$anc_rc $anc_out" "2 the reviewer list on main cannot be read"
 carry_rows=("$(av abc123 claude ok '' 'trivial-descendant of reviewed head 3b73550718cda10fd83ff5bf4191d9dc78225e71 (carried by clear-cr-marker)')"
     "$(av 3b73550718cda10fd83ff5bf4191d9dc78225e71 codex ok)"
     "$(av 3b73550718cda10fd83ff5bf4191d9dc78225e71 claude unavailable critic-skipped "$ABSENT_DETAIL")")
