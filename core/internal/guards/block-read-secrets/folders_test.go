@@ -101,9 +101,12 @@ func TestNoAnswerAfterGoingIntoASecretFolder(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	if err := os.Symlink("round", w.work+"/docs/round"); err != nil {
+		t.Fatal(err)
+	}
 	for c, want := range map[string]int{
 		"cd docs && cd way && cat plain": 2, "cd docs; cd ./way; head -n 3 plain": 2, "cd ~/.himmel && cat plain": 0,
-		"cd docs && cd -P deep/.. && cat plain": 2, "cd docs && cd - && ls": 0,
+		"cd docs && cd -P deep/.. && cat plain": 2, "cd docs && cd - && ls": 0, "cd docs/round/x && ls": 0,
 		"cd docs && cd -- -dash && cat plain": 2,
 	} {
 		if code, _, _ := w.script(t, bash(c)); code != want {

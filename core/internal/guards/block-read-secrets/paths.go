@@ -1,6 +1,8 @@
 package readsecrets
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -133,8 +135,12 @@ func (p proof) visits(segments [][]string) ([]string, bool) {
 		}
 		for _, b := range bases {
 			for _, f := range []string{filepath.Clean(b + "/" + to), b + "/" + to} {
-				if info, err := os.Stat(f); err != nil || !info.IsDir() {
+				info, err := os.Stat(f)
+				if errors.Is(err, fs.ErrNotExist) || err == nil && !info.IsDir() {
 					continue
+				}
+				if err != nil {
+					return nil, false
 				}
 				real, err := filepath.EvalSymlinks(f)
 				if err != nil || p.guarded(strings.ToLower(real)) {

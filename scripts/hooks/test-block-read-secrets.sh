@@ -2862,7 +2862,7 @@ done
 assert_rc "14652 allowed: cat notes" 0 "$(here_rc .aws 'cat notes')"
 mkdir -p "$nf_dir/home/Config-Audit/backups" && echo made up > "$nf_dir/home/Config-Audit/backups/kept" || exit 1
 assert_rc "14652 refused: a folder name in other letters" 2 "$(here_rc Config-Audit/backups 'cat kept')"
-for n in docker/config.json config/gcloud/plain config/gh/plain himmel/secrets/plain himmel/peer-bridge/plain codex/auth.json gemini/oauth_creds.json cursor/auth.json grok/auth.json kube/config himmel/page aws/page; do
+for n in docker/config.json config/gcloud/plain config/gh/plain himmel/secrets/plain himmel/peer-bridge/plain codex/auth.json gemini/oauth_creds.json cursor/auth.json grok/auth.json kube/config himmel/page aws/page claude/.credentials.json config/cursor/auth.json config/gcloud/legacy_credentials/plain t3/userdata/providers/x/auth.json; do
     mkdir -p "$nf_dir/home/.${n%/*}" && echo made up > "$nf_dir/home/.$n" || exit 1
 done
 mkdir -p "$nf_dir/home/.ssh/sub" && ln -s "$nf_dir/home/.ssh/sub" "$nf_dir/deep" && ln -s home/.ssh "$nf_dir/-dash" || exit 1
@@ -2877,12 +2877,17 @@ for w in 'cd ~/.ssh && cat plain' 'cd ~/.ssh; cat plain' 'cd ~/.ssh && cat pla*'
     '(cd ~/.ssh && cat plain)' 'x=$(cd ~/.ssh && cat plain)' "bash -c 'cd ~/.ssh && cat plain'" "cd ~/.ssh && bash -c 'cat plain'" "cd ~ && bash -c 'cd .ssh && cat plain'" \
     'for f in plain; do cd ~/.ssh && cat $f; done' 'command cd ~/.ssh && cat plain' 'cd ~/.config/gcloud && cat plain' 'cd ~/.config && cat gcloud/plain' \
     'cd ~/.himmel/secrets && cat plain' 'cd ~/.himmel && cat secrets/plain' 'cd ~/.himmel/peer-bridge && cat plain' 'cd ~/.codex && cat auth.json' \
-    'cd ~/.gemini && cat oauth_creds.json' 'cd ~/.cursor && cat auth.json' 'cd ~/.grok && cat auth.json' 'cd ~/.kube && cat config' 'cd ~/.docker && cat config.json' 'cd ~/.aws && cat config'; do
+    'cd ~/.gemini && cat oauth_creds.json' 'cd ~/.cursor && cat auth.json' 'cd ~/.grok && cat auth.json' 'cd ~/.kube && cat config' 'cd ~/.docker && cat config.json' 'cd ~/.aws && cat config' \
+    'cd ~/.claude && cat .cred*' 'cd ~/.config/cursor && cat auth.json' 'cd ~/.config/gcloud/legacy_credentials && cat plain' \
+    'cd ~/.t3/userdata/providers/x && cat auth.json' 'cd ~/Config-Audit/backups && cat kept' \
+    'cd ~/.aws && cat con*' 'cd ~/.kube && cat con*' 'cd ~/.docker && cat con*' 'cd ~/.config/gcloud && cat pla*' 'cd ~/.himmel/secrets && cat pla*' 'cd ~/.himmel/peer-bridge && cat pla*' \
+    'cd ~/.codex && cat au*' 'cd ~/.gemini && cat oa*' 'cd ~/.cursor && cat au*' 'cd ~/.config/cursor && cat au*' 'cd ~/.grok && cat au*' \
+    'cd ~/.config/gcloud/legacy_credentials && cat pla*' 'cd ~/.t3/userdata/providers/x && cat au*' 'cd ~/Config-Audit/backups && cat ke*'; do
     assert_rc "11262 refused: $w" 2 "$(go_rc "$w")"
 done
 for w in 'cd ~/.ssh && ls -l' 'cd ~/.ssh && cat plain.pub' 'cd ~/.ssh && cat known_hosts config' 'cd ~/.aws && cat page' 'cd ~/.himmel && cat page' 'cd docs && cat a.md' \
     'cd docs && cat *.md' 'cd docs && grep -rn x sub' 'cd docs/sub && cat plain' "bash -c 'cd docs && cat a.md'" 'cd ~/.ssh && cd - && cat docs/a.md' 'cd gone && cat plain' \
-    'pushd docs && cat a.md && popd' 'env -C docs cat a.md' 'cd docs && cat ../docs/a.md' 'cd . && env -uChome/.ssh cat plain' 'cd . && sudo -u D home/.ssh cat plain' 'cd . && env -u -Chome/.ssh cat plain' 'cd . && env --unset -Chome/.ssh cat plain' \
+    'pushd docs && cat a.md && popd' 'env -C docs cat a.md' 'cd docs && cat ../docs/a.md' 'cd docs && grep -rn gcloud sub' 'cd . && env -uChome/.ssh cat plain' 'cd . && sudo -u D home/.ssh cat plain' 'cd . && env -u -Chome/.ssh cat plain' 'cd . && env --unset -Chome/.ssh cat plain' \
     'cd . && cd . && cd . && cd . && cd . && cd . && cd . && cat docs/a.md'; do
     assert_rc "11262 allowed: $w" 0 "$(go_rc "$w")"
 done
