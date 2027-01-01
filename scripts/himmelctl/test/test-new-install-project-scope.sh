@@ -107,6 +107,7 @@ for t in gitleaks shfmt; do printf '#!/bin/sh\nexit 0\n' >"$work/tools/$t"; chmo
 ln -s "$(command -v git)" "$work/git/git"
 mkdir "$work/node"; for t in node npm python3; do ln -s "$(command -v "$t")" "$work/node/$t"; done
 for t in t3 claude codex agy gemini grok; do mkdir -p "$work/$t"; printf '#!/bin/sh\necho "2.1.400 (Claude Code)"\n' >"$work/$t/$t"; chmod +x "$work/$t/$t"; done
+no_agents=$work/t3:$work/git:$(scrub_path "$PATH" claude codex)
 agent_line='an agent: Claude Code (https://claude.com/claude-code), Codex (https://developers.openai.com/codex/cli), Gemini (https://antigravity.google/product/antigravity-cli) or Grok (https://docs.x.ai/build/overview)'
 bare_ctl() { local path="$1"; shift; ( unset T3CODE_HOME; PATH="$path:${TOOLS-$work/tools}:$bare" ctl_in "$work/bare-home" "$work/adopter" "$@" ); }
 
