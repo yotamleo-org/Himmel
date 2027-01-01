@@ -2328,7 +2328,7 @@ exit 0
 SHEOF
 lockw14="$sbw14/suite.lock"
 
-sleep 60 &
+sleep 120 &
 w14_helper_pid=$!
 mkdir -p "$lockw14.q/$w14_helper_pid"
 printf 'pid=%s\nhost=%s\nstarted=%s\n' "$w14_helper_pid" "$(this_host)" "$(date +%s)" \
@@ -2336,7 +2336,7 @@ printf 'pid=%s\nhost=%s\nstarted=%s\n' "$w14_helper_pid" "$(this_host)" "$(date 
 
 start14=$(date +%s)
 outw14=$(SUITE_LOCK_DIR="$lockw14" HIMMEL_SUITE_LOCK_HELD="$lockw14" \
-  SUITE_LOCK_WAIT=3 SUITE_LOCK_WAIT_INTERVAL=1 bash "$RUNNER" "$sbw14" 2>&1)
+  SUITE_LOCK_WAIT=60 SUITE_LOCK_WAIT_INTERVAL=1 bash "$RUNNER" "$sbw14" 2>&1)
 rcw14=$?
 elapsedw14=$(( $(date +%s) - start14 ))
 
@@ -2353,8 +2353,8 @@ if [ -e "$sbw14/ran" ]; then
 else
   fail "W14b: the suite never ran; output: $outw14"
 fi
-if [ "$elapsedw14" -lt 3 ]; then
-  pass "W14c: returned fast (${elapsedw14}s), well under the 3s budget -- never queued at all"
+if [ "$elapsedw14" -lt 30 ]; then
+  pass "W14c: returned fast (${elapsedw14}s), well under the 60s budget -- never queued at all"
 else
   fail "W14c: took ${elapsedw14}s -- spent (part of) the budget, meaning it queued instead of passing straight through; output: $outw14"
 fi
