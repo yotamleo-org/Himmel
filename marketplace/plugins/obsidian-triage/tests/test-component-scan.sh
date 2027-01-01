@@ -398,9 +398,9 @@ const vault = join(os.tmpdir(), "cvault5c-" + process.pid);
 mkdirSync(vault, { recursive: true });
 const opts = { vault, componentsDir: "30-Resources/Components", dryRun: false };
 // Build the backslash via char-code to keep literal backslashes out of the
-// heredoc (bash + JS double-escaping is a footgun). desc = regex \d+ path C:\x
+// heredoc (bash + JS double-escaping is a footgun). desc = regex \d+ path a\x
 const BS = String.fromCharCode(92);
-const desc = "regex " + BS + "d+ path C:" + BS + "x";
+const desc = "regex " + BS + "d+ path a" + BS + "x";
 const rec = { name: "Back Slash", type: "tool", description: desc, path: "tools/bs.mjs",
   repo: "alice/repo", key: "tool:back-slash", trust_tier: "known-author", safety_flag: "" };
 const r = await upsertComponentNote(rec, opts);

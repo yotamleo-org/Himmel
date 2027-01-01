@@ -254,7 +254,7 @@ import { makeCliWebFn } from "$lib_url";
 
 // null when FOLLOW_WEB_CLI unset (default OFF).
 console.log("NULL_UNSET=" + (makeCliWebFn({}) === null));
-for (const cmd of ["agy", "/opt/bin/agy", "/opt/bin/AGY"]) {
+for (const cmd of ["agy", "/opt/bin/agy", "/opt/bin/AGY", "/opt/bin/agy.sh"]) {
   console.log("AGY_REFUSED=" + (makeCliWebFn({ FOLLOW_WEB_CLI: cmd, FOLLOW_WEB_CLI_ARGS: "-p" }) === null));
 }
 

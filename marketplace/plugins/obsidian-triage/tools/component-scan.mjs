@@ -203,7 +203,7 @@ function notedPath(record, opts) {
 
 /**
  * Escape a value for a double-quoted YAML scalar: backslash FIRST, then the
- * double-quote (so tool descriptions containing `\d+` or `C:\path` survive).
+ * double-quote (so tool descriptions containing `\d+` or `a\path` survive).
  * Matches the fxtwitter-enrich.mjs convention.
  */
 function yamlString(v) {

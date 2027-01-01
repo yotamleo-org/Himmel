@@ -292,8 +292,8 @@ run_tool "$V" >"$tmp/no-ffmpeg.out" 2>"$tmp/no-ffmpeg.err"
 rc=$?
 export PATH="$original_path"
 assert "missing ffmpeg exit 2" 2 "$rc"
-grep -q "winget" "$tmp/no-ffmpeg.err" && a=ok || a=no
-assert "stderr mentions winget" ok "$a"
+grep -q "apt or brew install ffmpeg" "$tmp/no-ffmpeg.err" && a=ok || a=no
+assert "stderr names the install command" ok "$a"
 
 cat > "$tmp/bin/ffmpeg" <<'STUB'
 #!/usr/bin/env bash

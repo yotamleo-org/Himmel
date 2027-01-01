@@ -542,7 +542,7 @@ function parseWebFactStdout(stdout) {
 export function makeCliWebFn(env = process.env) {
   const cmd = (env.FOLLOW_WEB_CLI || "").trim();
   if (!cmd) return null;
-  if (/^agy$/i.test(cmd.split("/").pop())) return null;
+  if (/^agy(\..+)?$/i.test(cmd.split("/").pop())) return null;
   const extra = (env.FOLLOW_WEB_CLI_ARGS || "").trim();
   const preArgs = extra ? extra.split(/\s+/) : [];
   let remaining = parseInt(env.FOLLOW_WEB_CLI_BUDGET || "", 10) || CLI_DEFAULT_BUDGET;
