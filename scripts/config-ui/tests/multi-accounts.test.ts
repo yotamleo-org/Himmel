@@ -38,13 +38,13 @@ const text = (html: string) => html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " "
 
 test("the Secrets tile has a Multi accounts section with rows A, B, C and D and their roles from the role map", async () => {
   const b = boot();
-  writeFileSync(join(b.credit, "roles.json"), JSON.stringify({ version: 1, roles: { judge: ["B"], graphify: ["A"] } }));
+  writeFileSync(join(b.credit, "roles.json"), JSON.stringify({ version: 1, roles: { judge: ["B"], critic: ["A"] } }));
   const data = await b.get();
   expect(data.rows.map((r: any) => r.account)).toEqual(["A", "B", "C", "D"]);
   const html = secretsTile({ data, error: null, draft: data.roleMap.roles });
   expect(html).toContain("<h3>Multi accounts</h3>");
   const rowOf = (l: string) => (html.match(new RegExp(`<tr[^>]*data-account-row="${l}"[\\s\\S]*?</tr>`)) || [""])[0];
-  expect(text(rowOf("A"))).toContain("graphify");
+  expect(text(rowOf("A"))).toContain("critic");
   expect(text(rowOf("B"))).toContain("judge");
   expect(text(rowOf("C"))).toContain("not configured");
   expect(html).not.toContain("org-A");
@@ -69,9 +69,9 @@ test("each account row names its key by the last 4 characters only, and an accou
 test("an edit through POST /api/api-roles changes the map that auto routing reads", async () => {
   const b = boot();
   expect(b.routed("judge")).toBe("");
-  const r = await b.post({ judge: ["B"], graphify: ["A", "B"] });
+  const r = await b.post({ judge: ["B"], critic: ["A", "B"] });
   expect(r.status).toBe(200);
   expect(b.routed("judge")).toBe("B");
-  expect(b.routed("graphify")).toBe("A,B");
+  expect(b.routed("critic")).toBe("A,B");
   expect((await b.get()).roleMap.roles.judge).toEqual(["B"]);
 });
