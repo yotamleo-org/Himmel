@@ -159,10 +159,9 @@
 #       and offline-first (npm ci / bun install --frozen-lockfile) from
 #       whichever lockfile the package dir commits. A suite with no
 #       package.json ancestor, or whose node_modules already exists, runs
-#       unchanged. A node or bun test file that stops before the end of its
-#       tests is red, also with exit code 0. Exit 2, naming the package dir
-#       and the install command, on a missing lockfile or a failed install —
-#       never a SKIP, never a bare FAIL — before the suite itself ever runs.
+#       unchanged. Exit 2, naming the package dir and the install command,
+#       on a missing lockfile or a failed install — never a SKIP, never a
+#       bare FAIL — before the suite itself ever runs.
 #
 # Exit codes: 0 ok / clean; 1 EITHER --check found a missing verdict OR
 # --runner-check found an unmapped/drifted/ambiguous invocation — these are
@@ -505,7 +504,6 @@ run_suite() {
                         return 2
                     fi ;;
             esac
-            # A test machine adds its own end record for node (HIMMEL_OFFBOX_NODE_REPORTER).
             case "$cmd" in
                 *"node --test "*) [[ -n "${HIMMEL_OFFBOX_NODE_REPORTER:-}" && "${NODE_OPTIONS:-}" = *"--test-reporter=$HIMMEL_OFFBOX_NODE_REPORTER"* ]] || cmd="${cmd/node --test /bash \"\$is_dir/../lib/js-tests-end.sh\" -- node --test }" ;;
                 *"bun test "*) cmd="${cmd/bun test /bash \"\$is_dir/../lib/js-tests-end.sh\" -- bun test }" ;;

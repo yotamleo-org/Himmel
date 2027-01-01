@@ -28,7 +28,6 @@ case "${1:-}" in
         fi ;;
     bun)
         if [ "${2:-}" = test ]; then
-            # A bun run inside a test prints its own "Ran" line, but it does not write this file.
             bun test --reporter=junit "--reporter-outfile=$tmp/ended.xml" "${@:3}" 2>&1 | tee "$tmp/said"
             rc=${PIPESTATUS[0]}
             if [ "$rc" = 0 ] && ! { [ -s "$tmp/ended.xml" ] && grep -qE '^Ran [0-9]+ tests? across [0-9]+ files?\.' "$tmp/said"; }; then
