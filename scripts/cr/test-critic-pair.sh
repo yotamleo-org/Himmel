@@ -728,9 +728,13 @@ row("the old place gives the same exports and the same command", () => {
   assert.equal(Object.keys(require(old)).join(" "), "declaredSingleFamily ConfigError context roles dispatch candidates outcome effective pairState agree escapeClasses "
     + "escapeClass escapeBasis split quoteOk reasonOk parseVerdicts baseRegistry reasonClass parseScope");
   assert.equal(require(old).baseRegistry, P.baseRegistry);
-  const run = (f) => { const r = cp.spawnSync(process.execPath, [f, "no-such-command"], { encoding: "utf8" }); return [r.status, r.stdout, r.stderr]; };
-  assert.notEqual(run(CLI)[0], 0);
-  assert.deepEqual(run(old), run(CLI));
+  const run = (f, ...args) => { const r = cp.spawnSync(process.execPath, [f, ...args], { encoding: "utf8" }); return [r.status, r.stdout, r.stderr]; };
+  assert.notEqual(run(CLI, "no-such-command")[0], 0);
+  assert.deepEqual(run(old, "no-such-command"), run(CLI, "no-such-command"));
+  const ctx = ctxOf();
+  const job = ["candidates", "--context", tmpfile("ctx.json", JSON.stringify(ctx)), "--accepted", "codex=gemini-4-neon"];
+  assert.deepEqual(run(CLI, ...job), [0, JSON.stringify({ candidates: P.candidates(ctx, [{ slug: "codex", responding_model: "gemini-4-neon" }]) }) + "\n", ""]);
+  assert.deepEqual(run(old, ...job), run(CLI, ...job));
 });
 
 row("codex-dispatch-refused is in the INVALID set", () => {
