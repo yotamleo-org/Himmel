@@ -147,7 +147,7 @@ function mirror(issues: Array<{ key: string; fixVersions: string[]; status?: str
 }
 
 async function setup() {
-  declare(ctx(), { project: 'HIMMEL', versions: ['v1', 'v2'], decision: '106', verbatim: 'R = v1 + v2', mode: 'observe' });
+  declare(ctx(), { project: 'HIMMEL', versions: ['v1', 'v2'], decision: '106', verbatim: 'R = v1 + v2' });
   freeze(ctx(), { version: 'v1', keys: ['K-1'], decision: '104', verbatim: 'frozen at 1' });
   leaseAcquire(ctx(rmEnv), { expectEpoch: 0, doc: DOC, session: 'rm-1' });
 }
@@ -189,6 +189,20 @@ describe('release state admissions_today', () => {
 
   it('is empty for a release that does not verify', () => {
     expect(state(ctx()).admissions_today).toEqual({});
+  });
+});
+
+describe('release state of a record written with the old mode field', () => {
+  it('verifies and names no mode', () => {
+    const c = ctx();
+    mkdirSync(c.dir, { recursive: true });
+    const k = ledger.mintKey(c.keyPath);
+    const decl = { project: 'HIMMEL', release: 'R1', versions: ['v1'], current: 'v1', mode: 'observe', decision: '106', ts: '2026-10-21T10:00:00.000Z' };
+    ledger.writeSigned(join(c.dir, 'release.json'), k, decl);
+    ledger.appendChain(join(c.dir, 'operator.jsonl'), k, { id: 'O-R1-0001', kind: 'declare', decision: '106', verbatim: 'R = v1', file: 'release.json', sha: ledger.contentSha(decl), ts: decl.ts });
+    const s = state(c);
+    expect(s).toMatchObject({ status: 'OK', versions: ['v1'] });
+    expect(s).not.toHaveProperty('mode');
   });
 });
 
@@ -920,7 +934,7 @@ describe('a ruled-away operator ask wakes the chief', () => {
 describe('T8 V3: state says when the lease owner is provably gone', () => {
   const leaseOf = () => state(ctx()).lease as Record<string, unknown> | null;
   const hold = (pid?: number) => {
-    declare(ctx(), { project: 'HIMMEL', versions: ['v1', 'v2'], decision: '106', verbatim: 'R = v1 + v2', mode: 'observe' });
+    declare(ctx(), { project: 'HIMMEL', versions: ['v1', 'v2'], decision: '106', verbatim: 'R = v1 + v2' });
     return leaseAcquire(ctx(rmEnv), { expectEpoch: 0, doc: DOC, session: 'rm-1', ...(pid === undefined ? {} : { pid }) });
   };
   const deadPid = () => {
@@ -993,7 +1007,7 @@ describe('the release state carries the version lines', () => {
 });
 
 describe('the chief\'s lists: priority review, chief placements and asks apart (S1b)', () => {
-  const declared2 = () => declare(ctx(), { project: 'HIMMEL', versions: ['v1', 'v2'], decision: '106', verbatim: 'R = v1 + v2', mode: 'observe' });
+  const declared2 = () => declare(ctx(), { project: 'HIMMEL', versions: ['v1', 'v2'], decision: '106', verbatim: 'R = v1 + v2' });
   const ask = (key: string, o: Partial<RequestRow> = {}) =>
     request(ctx(), { verb: 'INTAKE', key, from_v: null, to_v: 'v1', why: 'found work', evidence: {}, from: 'console', ...o });
   const at = (iso: string): Ctx => ({ ...ctx(), now: () => new Date(iso) });
