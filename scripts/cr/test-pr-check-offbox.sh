@@ -1401,6 +1401,9 @@ case_tests_here() {
     (cd "$WT" && in_env env HOME="$CASE/moved" LC_ALL=xx_NONE "$CLIENT_BASH" "$CLIENT" tests-here) >"$CASE/stdout" 2>"$CASE/err"
     check "tests-here: with a missing language off is still off" [ "$? $(cat "$CASE/stdout")" = "0 off" ]
     check "tests-here: bash never switches its own language" [ "$(grep -c 'pr-check-offbox.sh: .*setlocale' "$CASE/err")" = 0 ]
+    mkdir -p "$CASE/noenv" && printf '#!/bin/sh\necho "env: ls: No such file or directory" >&2\nexit 1\n' >"$CASE/noenv/env" && chmod +x "$CASE/noenv/env"
+    (cd "$WT" && in_env "$(command -v env)" HOME="$CASE/moved" PATH="$CASE/noenv:$PATH" "$CLIENT_BASH" "$CLIENT" tests-here) >"$CASE/stdout" 2>"$CASE/noenv.err"
+    check "tests-here: ls cannot start: cannot tell" [ "$? $(cat "$CASE/stdout") $(grep -c ' cannot be read$' "$CASE/noenv.err")" = "2  1" ]
     echo "$none" | tee "$account/config.json" >"$used/config.json"
     for file in "$account/config.json" "$used/config.json"; do
         echo "$off" >"$file"
