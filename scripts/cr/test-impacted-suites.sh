@@ -457,10 +457,6 @@ for line in arms.split("\n"):
     if re.match(r"^        \S+\)$", line):
         for pat in line.strip()[:-1].split("|"):
             mapped.update(p.relative_to(root).as_posix() for p in root.glob(pat))
-apart = {p.relative_to(root).as_posix() for p in root.glob("scripts/telemetry/tests/*.test.mjs")}
-if not apart or not apart <= ran:
-    print("the job leaves out: %s" % sorted(apart - ran))
-ran -= apart
 if not globs or ran != mapped:
     print("job only: %s; runner_for only: %s" % (sorted(ran - mapped), sorted(mapped - ran)))
 PY
