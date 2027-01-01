@@ -436,6 +436,8 @@ linux("14523: a VirtualBox machine that runs longer than ten minutes is named on
   expect(b.told).toEqual([]);
   at(10.5);
   at(11.5);
+  rmSync(b.h.samples);
+  at(12.5);
   expect(b.told).toEqual(['The VirtualBox machine test-machine-2 has been running on this computer for more than 10 minutes, started by "e21-worktrees" (thread-w).']);
   expect(lines(b.h.events).map((e) => [e.cause, e.unit, e.command])).toEqual([["machine", W, "VirtualBox machine test-machine-2"]]);
 });
@@ -474,6 +476,8 @@ test("14719: a command is named by its program, script or git verb, never by its
   expect(name("git --git-dir /w/private status")).toEqual({ name: "git status", kind: "scan" });
   expect(name("node -r private app.js")).toEqual({ name: "node", kind: null });
   expect(name("node -p secret")).toEqual({ name: "node", kind: null });
+  expect(name("VBoxHeadless --startvm 0820").name).toBe("VirtualBox machine without a plain name");
+  expect(name("VBoxHeadless --comment").name).toBe("VirtualBox machine without a plain name");
   expect(nameOf(["/opt/app --token=/x/secret"])).toEqual({ name: "app", kind: null });
   expect(name("/cache/py_env/bin/shellcheck a.sh b.sh")).toEqual({ name: "shellcheck", kind: "lint" });
 });

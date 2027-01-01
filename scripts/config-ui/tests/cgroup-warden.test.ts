@@ -213,6 +213,17 @@ describe("cgroup warden", () => {
     expect(b.calls.length).toBe(n);
   });
 
+  test("where the kernel knows no idle class the agents get the smallest weight, once", async () => {
+    const b = box();
+    const set = b.o.systemctl!;
+    b.o.systemctl = (args) => { const done = set(args); rmSync(join(b.at("app-t3code.slice"), "cpu.idle"), { force: true }); return done; };
+    await tick(b.o);
+    const weights = () => b.calls.filter((c) => c[3] === "app-t3code.slice").map((c) => c.slice(4));
+    expect(weights()).toEqual([["CPUWeight=idle"], ["CPUWeight=1"]]);
+    await tick(b.o);
+    expect(weights().length).toBe(2);
+  });
+
   test("a host without the io controller does not get its slice re-capped every pass", async () => {
     const b = box({ batch: true });
     await tick(b.o);

@@ -211,8 +211,9 @@ function giveWay(o: Options) {
   const weight = read(join(dir, "cpu.weight"));
   if (read(join(dir, "cpu.idle")) === "1" || weight === "1" || (weight === null && cache.has(unit))) return;
   touch(o.env, { unit, dir, class: "idle", props: ["CPUWeight=idle"], oom_adj: false });
-  const beforeSystemd252 = ["CPUWeight=1"];
-  if (setProps(o, unit, ["CPUWeight=idle"]) || setProps(o, unit, beforeSystemd252)) cache.set(unit, "idle");
+  const smallest = ["CPUWeight=1"];
+  const kernelHasIdle = () => !existsSync(join(dir, "cpu.weight")) || existsSync(join(dir, "cpu.idle"));
+  if ((setProps(o, unit, ["CPUWeight=idle"]) && kernelHasIdle()) || setProps(o, unit, smallest)) cache.set(unit, "idle");
 }
 
 function protectDesktop(o: Options) {

@@ -38,7 +38,7 @@ const PRUNE_SLACK_MS = 23 * 3_600_000;
 const CHUNK_BYTES = 64 * 1024;
 const LOCK_WAIT_S = 30;
 const TS_KEY = Buffer.from('"ts":"');
-const SIGNAL_CAUSES = ['"cgroup-oom"', '"abort"', '"overload"', '"scans"'];
+const SIGNAL_CAUSES = ['"cgroup-oom"', '"abort"', '"overload"', '"scans"', '"machine"'];
 const COPIES: Record<string, number> = { scan: 4, lint: 3 };
 const DESKTOP_WAIT_SHARE = 0.1;
 const MACHINE_AGE_S = 600;
@@ -111,7 +111,8 @@ export function nameOf(argv: string[]): { name: string; kind: string | null } {
   }
   const prog = program(words[0]);
   if (/^(VBoxHeadless|VirtualBoxVM)$/.test(prog)) {
-    const machine = words[words.indexOf("--comment") + 1];
+    const comment = words.indexOf("--comment");
+    const machine = comment < 0 ? "" : (words[comment + 1] ?? "");
     return { name: `VirtualBox machine ${/^[\w.-]{1,40}$/.test(machine) ? machine : "without a plain name"}`, kind: "machine" };
   }
   if (prog === "shellcheck") return { name: prog, kind: "lint" };
