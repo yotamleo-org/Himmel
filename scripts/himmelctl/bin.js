@@ -3068,6 +3068,14 @@ function offerRetiredPluginRemoval(root = repoRoot(), flags = []) {
   spawnSync(resolveBash(), [script, ...flags], { stdio: 'inherit' });
 }
 
+function placeFastProgram() {
+  const root = repoRoot();
+  const git = fs.statSync(path.join(root, '.git'), { throwIfNoEntry: false });
+  if (!git || !git.isDirectory()) return;
+  const r = spawnSync(resolveBash(), ['-p', path.join(root, 'scripts', 'himmel', 'phase-program.sh'), 'fetch'], { stdio: 'ignore' });
+  if (r.status === 0) console.log('himmelctl: placed the fast program for the safety checks');
+}
+
 function applyPluginStep(answers) {
   if (answers.pluginSet === 'full') offerRetiredPluginRemoval();
   return { rc: 0, failed: [], total: 0 };
@@ -3221,6 +3229,7 @@ async function runPlan(answers, args) {
   const pluginResult = applyPluginStep(answers);
   const lunaResult = applyLunaSectionsStep(answers);
   const commitRulesResult = applyCommitRulesStep(answers);
+  placeFastProgram();
   await printContributorProfile(answers, overlayCmd ? displayCommand(overlayCmd) : undefined, args.dryRun);
   await printAdopterEpilogue(answers, displayCommand(cmd), args.dryRun, pluginResult, vaultScaffolded, lunaResult);
   printUninstallFooter();
