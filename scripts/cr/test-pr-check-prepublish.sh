@@ -11,18 +11,17 @@ t=$(tmpdir) || exit 2
 trap 'rm -rf "$t"' EXIT
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR SKIP_CR
 export GIT_CONFIG_GLOBAL="$t/gitconfig" GIT_CONFIG_NOSYSTEM=1 HOME="$t/home" GIT_TERMINAL_PROMPT=0
-mkdir -p "$HOME" "$t/himmel/scripts/cr" "$t/himmel/scripts/ci"
+mkdir -p "$HOME" "$t/himmel/scripts/cr"
 ln -s "$root/.github" "$t/himmel/" || exit 2
 git config --global user.name tester && git config --global user.email tester@example.com && git config --global init.defaultBranch main || exit 2
 
-for f in "$root"/scripts/*; do case "${f##*/}" in cr | ci) ;; *) ln -s "$f" "$t/himmel/scripts/" ;; esac; done
-for f in "$root"/scripts/ci/*; do [ "${f##*/}" = pinned-shellcheck.sh ] || ln -s "$f" "$t/himmel/scripts/ci/"; done
-cat > "$t/himmel/scripts/ci/pinned-shellcheck.sh" <<'FAKE'
+for f in "$root"/scripts/*; do case "${f##*/}" in cr) ;; *) ln -s "$f" "$t/himmel/scripts/" ;; esac; done
+cat > "$t/himmel/scripts/cr/pinned-shellcheck.sh" <<'FAKE'
 #!/usr/bin/env bash
 if [ "${PWD##*/}" = alonebad ]; then echo 'no pip here' >&2; exit 1; fi
 mkdir -p "$PWD.pinned" && echo "$PWD.pinned"
 FAKE
-for f in "$root"/scripts/cr/*; do case "${f##*/}" in pr-check-offbox.sh | shellcheck-away.sh) ;; *) ln -s "$f" "$t/himmel/scripts/cr/" ;; esac; done
+for f in "$root"/scripts/cr/*; do case "${f##*/}" in pr-check-offbox.sh | shellcheck-away.sh | pinned-shellcheck.sh) ;; *) ln -s "$f" "$t/himmel/scripts/cr/" ;; esac; done
 cat > "$t/himmel/scripts/cr/shellcheck-away.sh" <<'FAKE'
 #!/usr/bin/env bash
 echo "$1" >> "$PWD.away"

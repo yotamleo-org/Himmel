@@ -201,7 +201,7 @@ shellcheck_away() {
 }
 shellcheck_here() {
     local bin
-    if bin=$(bash "$anchor/ci/pinned-shellcheck.sh" "$HIMMEL_REPO/.github/ci-image/requirements-shellcheck.txt" 2> "$tmp/pinned.said"); then shellcheck_with "$bin" here
+    if bin=$(bash "$anchor/cr/pinned-shellcheck.sh" "$HIMMEL_REPO/.github/ci-image/requirements-shellcheck.txt" 2> "$tmp/pinned.said"); then shellcheck_with "$bin" here
     else lint_open "$(tail -n 1 "$tmp/pinned.said")"; fi
 }
 no_answer() {

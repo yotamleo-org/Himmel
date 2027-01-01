@@ -42,7 +42,7 @@ if ! { mkdir -p "$folder" "${sock%/*}" && git -C "$root" ls-files -z -- "${skip[
 fi
 none() { echo "$host gives no ShellCheck: $(grep . "$folder/said" | tail -n 1 | cut -c1-200)" >&2; exit 1; }
 name=.himmel-shellcheck.$$.$RANDOM$RANDOM
-there=$(tar -cf - -C "$anchor" "${far#away/}" scripts/ci/pinned-shellcheck.sh scripts/lib/prim.sh .github/ci-image/requirements-shellcheck.txt |
+there=$(tar -cf - -C "$anchor" "${far#away/}" scripts/cr/pinned-shellcheck.sh scripts/lib/prim.sh .github/ci-image/requirements-shellcheck.txt |
     "${link[@]}" -o ControlMaster=auto -o ControlPersist=900 "$host" "cd && umask 077 && mkdir -p $name/away && tar -xf - -C $name/away && cd $name && pwd" 2> "$folder/said") || none
 [[ "$there" =~ ^/[A-Za-z0-9._/-]+$ ]] || none
 printf '%s\n' "$sock" > "$folder/sock" && printf '%s\n' "$host" > "$folder/host" && printf '%s\n' "$there" > "$folder/there" && printf '%s\n' "$root" > "$folder/root" || exit 1

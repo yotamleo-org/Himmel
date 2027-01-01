@@ -10,7 +10,7 @@ t=$(cd "$(tmpdir)" && pwd -P) || exit 2
 trap 'rm -rf "$t"' EXIT
 export HOME="$t/home" FAR="$t/far" HIMMEL_MACHINES_CONFIG="$t/machines.json"
 mkdir -p "$HOME" "$t/bin" "$t/work/lib" || exit 2
-away=$root/scripts/cr/shellcheck-away.sh pinned=$root/scripts/ci/pinned-shellcheck.sh pins=$root/.github/ci-image/requirements-shellcheck.txt
+away=$root/scripts/cr/shellcheck-away.sh pinned=$root/scripts/cr/pinned-shellcheck.sh pins=$root/.github/ci-image/requirements-shellcheck.txt
 version=$(sed -n 's/^shellcheck-py==\([0-9.]*\).*/\1/p' "$pins")
 
 cat > "$t/bin/ssh" <<'FAKE'
