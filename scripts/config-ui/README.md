@@ -615,13 +615,6 @@ imports, so its suite runs in CI without an install.
   through the page against the temp-HOME store, and a scan of the markup, fields,
   browser storage, audit log and argv must never find it (a control test plants
   it to prove the scan sees each place). Commit rules preview before they apply.
-- Development graph docs page e2e (`dev-graph-docs.e2e.ts`, journey J-DG1,
-  same suite): it needs no himmelctl. It serves `docs/guide` over `node:http`
-  and walks `dev-graph.html`: node count, the W2 NO-GO step as refused with its
-  condition and source, the `#w=&s=` deep link, autoplay, reduced motion (no
-  autoplay, no `animate` call, no running animation), no horizontal scroll at
-  390 px, dark `--bg`, and the error banner for an unknown id or an unjoined
-  step. A spec must be named `*.e2e.ts` to be picked up.
 - Fleet page e2e (`fleet-console.e2e.ts`, same opt-in suite, needs `agui-web/dist`): the fleet landing loads with no
   console error and no `securitypolicyviolation` at 1280 and 390 px, light and dark, under the server's
   `default-src 'self'`. `agui-web/src/zod-jitless.ts` is imported first so zod skips its `new Function` probe, which the

@@ -67,10 +67,10 @@ count() {
 is() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1: got '$3', expected '$2'"; fi; }
 last='[{"event":"workflow_dispatch","conclusion":"success","head_sha":"aaa"}]'
 use="workflow run ci.yml --repo o/r --ref main -f store=use"
-is "nine merged commits start nothing" "" "$(count push 9 "$last")"
-is "ten merged commits start the full run" "$use" "$(count push 10 "$last")"
-is "a red run counts as the last one" "" "$(count push 3 '[{"event":"workflow_dispatch","conclusion":"failure","head_sha":"aaa"}]')"
-is "a run that is under way counts as the last one" "" "$(count push 3 '[{"event":"workflow_dispatch","conclusion":null,"head_sha":"aaa"}]')"
+is "one merged commit starts the full run" "$use" "$(count push 1 "$last")"
+is "a merge that the last full run already covers starts nothing" "" "$(count push 0 "$last")"
+is "a red run counts as the last one" "" "$(count push 0 '[{"event":"workflow_dispatch","conclusion":"failure","head_sha":"aaa"}]')"
+is "a run that is under way counts as the last one" "" "$(count push 0 '[{"event":"workflow_dispatch","conclusion":null,"head_sha":"aaa"}]')"
 count push 10 '[{"event":"workflow_dispatch","conclusion":"cancelled","head_sha":"bbb"},{"event":"pull_request","conclusion":"success","head_sha":"ccc"},{"event":"workflow_dispatch","conclusion":"success","head_sha":"aaa"}]' > /dev/null
 is "a cancelled run and a pull request's run are no full run" "repos/o/r/compare/aaa...main" "$(cat "$T/runs.compared")"
 count push 10 '[{"event":"workflow_dispatch","conclusion":"startup_failure","head_sha":"bbb"},{"event":"workflow_dispatch","conclusion":"success","head_sha":"aaa"}]' > /dev/null
@@ -80,6 +80,9 @@ is "the red mark of a ci.yml that GitHub refuses is no full run" "repos/o/r/comp
 is "the night starts it at one commit and leaves the store out" "workflow run ci.yml --repo o/r --ref main -f store=ignore" "$(count schedule 1 "$last")"
 is "the night starts nothing when main did not move" "" "$(count schedule 0 "$last")"
 is "no earlier run: it starts" "$use" "$(count push 0 '[]')"
+
+starters="$(grep -lE '^[^#]*gh workflow run ci[.]yml' "$ROOT"/.github/workflows/*.yml | sed 's|.*/||' | tr '\n' ' ')"
+is "no other workflow starts a second full run for the same merge" "main-full.yml " "$starters"
 
 [ "$fails" -eq 0 ] && { echo "all passed"; exit 0; }
 echo "$fails failed" >&2
