@@ -72,7 +72,6 @@ scripts/handover/chief-kit/grant-round.sh	cmdsub-devnull	6
 scripts/handover/chief-kit/grant-round.sh	true-after-read	2
 scripts/handover/chief-kit/handoff-facts.sh	cmdsub-devnull	8
 scripts/handover/chief-kit/hook-copy-reaper.sh	cmdsub-devnull	1
-scripts/handover/chief-kit/inbox-send.sh	cmdsub-devnull	3
 scripts/handover/chief-kit/launch-cloud.sh	cmdsub-devnull	2
 scripts/handover/chief-kit/launch-cloud.sh	true-after-read	2
 scripts/handover/chief-kit/live-state.sh	cmdsub-devnull	2
@@ -105,6 +104,7 @@ scripts/handover/cut-tag.sh	cmdsub-devnull	3
 scripts/handover/flush.sh	cmdsub-devnull	3
 scripts/handover/flush.sh	true-after-read	1
 scripts/handover/hop.sh	cmdsub-devnull	2
+scripts/handover/inbox-send.sh	cmdsub-devnull	3
 scripts/handover/merge-fork-pr.sh	cmdsub-devnull	4
 scripts/handover/merge-on-green.sh	cmdsub-devnull	38
 scripts/handover/merge-on-green.sh	true-after-read	6
