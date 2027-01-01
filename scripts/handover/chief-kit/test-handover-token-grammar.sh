@@ -57,6 +57,9 @@ caught() {
     [ "$rc" -eq 42 ] && pass "RED $1 is still caught" || fail "RED $1: gitleaks rc=$rc, expected 42"
 }
 
+BUCKET="$HERE/bucket-gitleaks.sh"
+retask="R-$(printf 'retask value of this fixture' | git hash-object --stdin | cut -c1-32)"
+
 mint_lock() {
     local h="$WORK/h$1"; mkdir -p "$h/u"; printf '# d\n' > "$h/u/doc.md"
     local out; out="$(HANDOVER_DIR="$h" XDG_RUNTIME_DIR="$WORK/run" PATH="$2" \
@@ -93,6 +96,12 @@ for letter in "" ABC; do
         ${letter:+--letter "$letter"} 2>/dev/null)"
     tok="$(printf '%s\n' "$out" | awk '$1 == "N901" && $2 != "worktree:" { print $2 }')"
     [ -n "$tok" ] && allowed "gen-briefs (letter ${letter:-derived})" "$tok" || fail "gen-briefs minted no nonce (letter ${letter:-derived})"
+    sed "s/$tok/$retask/g" "$WORK/briefs$n"/*-N901-*.md > "$WORK/gen-brief.md"
+    if grep -F "$retask" "$WORK/gen-brief.md" >/dev/null && bash "$BUCKET" --config "$CONFIG" "$WORK/gen-brief.md" >/dev/null 2>&1; then
+        pass "a fresh gen-briefs brief with an R-32hex value scans clean (letter ${letter:-derived})"
+    else
+        fail "a fresh gen-briefs brief with an R-32hex value is refused by the scan (letter ${letter:-derived})"
+    fi
 done
 
 mkdir -p "$WORK/stub-gh" "$WORK/gh-live"
@@ -182,8 +191,6 @@ case "$shapes" in *"	$GRAMMAR'"*) pass "vault-stall CLOSED_SHAPES carries the gr
 [ -f "$DOC" ] && grep -qF -- "$GRAMMAR" "$DOC" && pass "the grammar doc states the rule verbatim" \
     || fail "$DOC does not state the rule verbatim"
 
-BUCKET="$HERE/bucket-gitleaks.sh"
-retask="R-$(printf 'retask value of this fixture' | git hash-object --stdin | cut -c1-32)"
 if fullmatch "$retask"; then fail "the R-32hex value is in the grammar: the rows below prove nothing"; fi
 bucket_rc() {
     printf '%s %s: `%s`\n' "$1" "$2" "$retask" > "$WORK/nonce.md"

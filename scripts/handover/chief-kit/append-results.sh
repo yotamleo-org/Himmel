@@ -280,9 +280,10 @@ vrc=$?
 rm -f "$scan"
 rmdir "$scan_dir"
 if [ "$vrc" -eq 1 ]; then
-    echo "append-results: $verdict - refusing; reword the bullet (break the key=value shape, drop the secret-like value) and re-run" >&2
+    echo "append-results: $verdict - refusing; reword the bullet (write \"nonce\", not \"token\", in front of a RETASK value; break the key=value shape, drop the secret-like value) and re-run" >&2
     exit 7
 fi
+[ "$vrc" -eq 0 ] || echo "append-results: $verdict - the bullet is written WITHOUT a secret scan; the vault save may refuse it" >&2
 
 proof_re='^(LIVE-)?PROOF ([A-Za-z][A-Za-z0-9]*-[0-9]+) (o[1-9][0-9]*) (PASS|FAIL) ([0-9]{4}-[0-9]{2}-[0-9]{2}) ([A-Za-z0-9._/:#@=+,%~-]+)( .*)?$'
 case "$lead" in
