@@ -1,0 +1,276 @@
+#!/usr/bin/env python3
+"""Test runs on a shared Mac take turns: at most N at once, one per ticket, the rest in the order they came.
+
+  mac-run.py <ticket> -- <command...>   wait for the turn, run the command, give back its exit code
+  mac-run.py --auto <shell command>     the same for a command that came over ssh; the ticket is the folder it names
+  mac-run.py --shell-line               the line for ~/.zshenv that sends test runs that come over ssh through --auto
+  mac-run.py --list                     who runs and who waits
+  mac-run.py --load                     one line when the load was over twice the processors for five minutes, else nothing
+
+N is the number in <state>/places, 4 without the file. A run ends with its ssh connection, and its process
+group ends with the run, so nothing may be left behind on purpose. A place is a kernel lock: it is free again when its holder is gone.
+"""
+import collections
+import fcntl
+import json
+import os
+import re
+import signal
+import subprocess
+import sys
+import time
+
+STATE = os.environ.get("HIMMEL_MAC_RUN_DIR") or os.path.expanduser("~/.himmel/state/mac-run")
+LINE = os.path.join(STATE, "line")
+PLACES = 4
+NOTE_S = 300
+ALERT_S = 600
+GRACE_S = 5
+SHELL_LINE = ("[[ -n $SSH_CONNECTION && -z $HIMMEL_MAC_RUN && $ZSH_EXECUTION_STRING != *tart* && $ZSH_EXECUTION_STRING =~ "
+              "'(^|[^a-z.])(bash|sh|zsh|node|bun|npm|go)[^;|&]*(test|prove|suite|lint|mut)' ]] && "
+              "exec /usr/bin/python3 -I %s --auto $ZSH_EXECUTION_STRING  # test runs take turns: mac-run.py")
+FOLDER = re.compile(r"/(?:inner_tmp|himmel_tmp)/([^/\s'\";]+)")
+
+
+def table():
+    out = subprocess.run(["ps", "-Ao", "pid=,ppid=,pcpu=,comm="], stdout=subprocess.PIPE, universal_newlines=True).stdout
+    rows = {}
+    for line in out.splitlines():
+        f = line.split(None, 3)
+        if len(f) == 4:
+            rows[int(f[0])] = (int(f[1]), float(f[2].replace(",", ".")), os.path.basename(f[3]))
+    return rows
+
+
+def caller():
+    """the sshd process this run hangs on, or None for a run that was not started over ssh"""
+    given = os.environ.get("HIMMEL_MAC_RUN_CALLER")
+    if given:
+        return int(given)
+    rows, pid = table(), os.getpid()
+    while pid in rows:
+        if rows[pid][2].startswith("sshd"):
+            return pid
+        pid = rows[pid][0]
+    return None
+
+
+def alive(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        pass
+    return True
+
+
+def places():
+    try:
+        with open(os.path.join(STATE, "places")) as f:
+            return max(1, int(f.read()))
+    except (OSError, ValueError):
+        return PLACES
+
+
+def entries():
+    """[(file, entry)] of everyone in the line, the oldest first; what its holder left behind is removed. The caller holds locked()"""
+    found = []
+    for name in sorted(os.listdir(LINE)):
+        path = os.path.join(LINE, name)
+        with open(path) as f:
+            try:
+                fcntl.flock(f, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            except BlockingIOError:
+                found.append((name, json.load(f)))
+                continue
+        os.unlink(path)
+    return found
+
+
+def locked():
+    lock = open(os.path.join(STATE, "lock"), "w")
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    return lock
+
+
+class Turn:
+    def __init__(self, ticket, command):
+        os.makedirs(LINE, exist_ok=True)
+        self.me = {"ticket": ticket, "command": command[:200], "came": time.time(), "runs": False}
+        with locked():
+            self.name = "%d-%d" % (time.time_ns(), os.getpid())
+            self.file = open(os.path.join(LINE, self.name), "w")
+            fcntl.flock(self.file, fcntl.LOCK_EX)
+            self.write()
+
+    def write(self):
+        self.file.seek(0)
+        self.file.truncate()
+        json.dump(self.me, self.file)
+        self.file.flush()
+
+    def mine_now(self):
+        """True once it is my turn: the first in the line whose ticket does not run yet, while a place is free"""
+        with locked():
+            line = entries()
+            busy = {e["ticket"] for _, e in line if e["runs"]}
+            if sum(e["runs"] for _, e in line) >= places():
+                return False
+            first = next((n for n, e in line if not e["runs"] and e["ticket"] not in busy), None)
+            if first != self.name:
+                return False
+            self.me.update(runs=True, began=time.time())
+            self.write()
+            return True
+
+    def leave(self, rc):
+        with locked():
+            os.unlink(os.path.join(LINE, self.name))
+            if self.me["runs"]:
+                row = {"ticket": self.me["ticket"], "waited_s": round(self.me["began"] - self.me["came"]), "ran_s": round(time.time() - self.me["began"]),
+                       "rc": rc, "places": places(), "load1": round(os.getloadavg()[0], 1)}
+                with open(os.path.join(STATE, "runs.jsonl"), "a") as f:
+                    f.write(json.dumps(row) + "\n")
+
+
+def end_tree(child, known):
+    """ends the run and everything it started, also what moved to a group of its own"""
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        known |= below(child.pid)
+        for pid in known:
+            try:
+                os.kill(pid, sig)
+            except (ProcessLookupError, PermissionError):
+                pass
+        until = time.time() + GRACE_S
+        while time.time() < until:
+            child.poll()
+            if not any(alive(p) for p in known):
+                return
+            time.sleep(0.1)
+
+
+def below(pid):
+    rows = table()
+    found, grew = {pid}, True
+    while grew:
+        more = {p for p, r in rows.items() if r[0] in found} - found
+        found |= more
+        grew = bool(more)
+    return found & set(rows)
+
+
+def group_left(pgid):
+    out = subprocess.run(["ps", "-Ao", "pid=,pgid="], stdout=subprocess.PIPE, universal_newlines=True).stdout
+    return {int(p) for p, g in (line.split() for line in out.splitlines()) if int(g) == pgid}
+
+
+class Ended(Exception):
+    pass
+
+
+def run(ticket, argv, shown):
+    if os.environ.get("HIMMEL_MAC_RUN"):  # a run inside a run uses the place it has
+        os.execvp(argv[0], argv)
+
+    def stop(signum, _frame):
+        raise Ended("signal %d" % signum)
+
+    for s in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        signal.signal(s, stop)
+    boss = caller()
+    turn, child, rc = Turn(ticket, shown), None, 143
+    try:
+        said = -NOTE_S
+        while not turn.mine_now():
+            waited = time.time() - turn.me["came"]
+            if waited - said >= NOTE_S:
+                said = waited
+                print("mac-run: %s waits for its turn, %d s so far; %s" % (ticket, waited, summary()), file=sys.stderr, flush=True)
+            time.sleep(1)
+            if boss and not alive(boss):
+                raise Ended("the ssh connection is gone")
+        child = subprocess.Popen(argv, start_new_session=True, env=dict(os.environ, HIMMEL_MAC_RUN=ticket))
+        while rc == 143:
+            try:
+                code = child.wait(timeout=1)
+                rc = code if code >= 0 else 128 - code
+                break
+            except subprocess.TimeoutExpired:
+                if boss and not alive(boss):
+                    raise Ended("the ssh connection is gone")
+    except Ended as e:
+        try:
+            print("mac-run: %s ended: %s" % (ticket, e), file=sys.stderr, flush=True)
+        except OSError:
+            pass
+    finally:
+        for s in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+            signal.signal(s, signal.SIG_IGN)
+        if child:
+            left = group_left(child.pid)
+            if left:
+                end_tree(child, left)
+        turn.leave(rc)
+    return rc
+
+
+def summary():
+    with locked():
+        line = entries()
+    runs = [e["ticket"] for _, e in line if e["runs"]]
+    return "%d of %d places taken (%s), %d waiting" % (len(runs), places(), ", ".join(runs), len(line) - len(runs))
+
+
+def show():
+    with locked():
+        line = entries()
+    for _, e in line:
+        began = e.get("began", e["came"])
+        print("%-7s %6d s  %s  %s" % ("runs" if e["runs"] else "waits", time.time() - began, e["ticket"], e["command"].replace("\n", " ")))
+
+
+def load_line():
+    cpus, load = os.cpu_count(), os.getloadavg()[1]
+    stamp = os.path.join(STATE, "alerted")
+    if load <= 2 * cpus or os.path.exists(stamp) and time.time() - os.path.getmtime(stamp) < ALERT_S:
+        return
+    rows, where = table(), collections.defaultdict(lambda: [0.0, 0])
+    out = subprocess.run(["lsof", "-a", "-d", "cwd", "-u", str(os.getuid()), "-Fpn"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, universal_newlines=True).stdout
+    pid = None
+    for line in out.splitlines():
+        if line[0] == "p":
+            pid = int(line[1:])
+        elif line[0] == "n" and pid in rows:
+            m = FOLDER.search(line[1:] + "/")
+            if m:
+                where[m.group(1)][0] += rows[pid][1]
+                where[m.group(1)][1] += 1
+    top = sorted(where.items(), key=lambda x: x[1], reverse=True)[:4]
+    names = ", ".join("%s (%d %% of a processor, %d processes)" % (n, cpu, count) for n, (cpu, count) in top) or "no work folder"
+    print("The Mac is overloaded: load %d on %d processors over five minutes. Folders that cause most of it: %s. Turns: %s." % (load, cpus, names, summary()))
+    open(stamp, "w").close()
+
+
+def main(words):
+    os.makedirs(LINE, exist_ok=True)
+    if words == ["--list"]:
+        show()
+    elif words == ["--shell-line"]:
+        print(SHELL_LINE % os.path.realpath(__file__))
+    elif words == ["--load"]:
+        load_line()
+    elif len(words) == 2 and words[0] == "--auto":
+        m = FOLDER.search(words[1])
+        return run(m.group(1) if m else "ssh-%d" % os.getpid(), ["/bin/zsh", "-c", words[1]], words[1])
+    elif len(words) > 2 and words[1] == "--" and not words[0].startswith("-"):
+        return run(words[0], words[2:], " ".join(words[2:]))
+    else:
+        print(__doc__, file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# One line to the chief when the Mac was overloaded for five minutes, at most one in ten. Run it once a minute on the station:
+#   systemd-run --user --unit=himmel-mac-load --on-calendar='*:0/1' --slice=himmel.slice -- bash <himmel>/scripts/station-ops/mac-load-alert.sh <ssh name> <mac-run.py there>
+set -uo pipefail
+[ "$#" -eq 2 ] || { echo "usage: mac-load-alert.sh <ssh name> <mac-run.py there>" >&2; exit 2; }
+line="$(ssh -n -o BatchMode=yes -o ConnectTimeout=20 -- "$1" "/usr/bin/python3 -I $2 --load")" || { echo "mac-load-alert: no answer from $1" >&2; exit 1; }
+[ -z "$line" ] || exec bash "$(dirname "${BASH_SOURCE[0]}")/../audits/chief-alert.sh" "$line"
