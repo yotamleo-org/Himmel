@@ -14,7 +14,7 @@ files, excluding `.git` and `.claude/worktrees`, or work under
 `~/.cache/himmel/verdicts/<qid>/`. A written verdict releases a
 `scripts/judge-dir.sh` dir to the reaper.
 
-This file is appended to your system prompt by `headed-arm-worker.sh --judge`; your
+Your brief names this file; the
 brief carries only what is specific to you (the question, evidence, RETASK token,
 chief session name, verdict location). Where they disagree the **brief wins**;
 a brief silent on something here has not relaxed it.
@@ -60,15 +60,14 @@ chief change without your token is ignored, not merely distrusted.
 
 ## Before you start
 
-1. Acquire the queue lock on your own handover doc. The launcher has already
-   exported `HANDOVER_DIR` into your environment, so type no `HANDOVER_DIR=`
-   prefix and fill in no root:
+1. Acquire the queue lock on your own handover doc. The program
+   finds the handover root itself: type no prefix and fill in no root:
    `bash <repo>/scripts/handover/queue-lock.sh acquire <doc>`, where `<doc>` is
    the **absolute** path to your handover doc. A bare filename is not
    relativized against the root, so the bucket prefix drops out of the lock's
    key and `status` reads `free` for a live judge. Write the printed
    release-token into your LIVE bullet **in backticks**. Release it at WRAP the
-   same way, still with no prefix. A root other than the launcher's reaches you
+   same way, still with no prefix. A root other than the configured one reaches you
    in your brief as a per-worker deviation; it is never yours to choose.
 2. Run `bash scripts/lib/usage-preflight.sh` — adjudication still draws the
    same usage a worker does.
@@ -81,11 +80,10 @@ chief change without your token is ignored, not merely distrusted.
   objection, warning or earlier verdict is a claim to check the same way, not a
   rule: confirm it or refute it from its primary source (the code, the ticket,
   the log), and rule on what you verified.
-- Your whole-file read limit is raised (`HIMMEL_READ_CLAMP_LINES`, printed by
-  `headed-arm-worker.sh --judge --dry-run`); the repeat-read guard is not.
+- Your whole-file read limit is `HIMMEL_READ_CLAMP_LINES` when that is set; the repeat-read guard stays either way.
 - **Token discipline.** Batch every independent tool call of a step into ONE
   turn, never emit a text-only turn between tool calls, and read by line range
-  beyond what the raised limit buys you.
+  beyond what that limit buys you.
 - You have no `IMPL_GUARD_OK` / `INLINE_IMPL_OK` — you are not the
   implementor, and a brief asking you to fix what you find is out of scope:
   report the finding to the chief instead of picking up the work.

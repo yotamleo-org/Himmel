@@ -1,35 +1,5 @@
 #!/usr/bin/env bash
-# scripts/ci/macos-breakage.sh -- the os:macos cadence breakage
-# metric. macOS shell-unit runs on its own lower-frequency workflow
-# (.github/workflows/macos-cadence.yml); this records, per run, which suites are
-# red NOW that were green on the previous completed cadence run, so the
-# operator can measure what the reduced macOS coverage costs and buys.
-#
-# bash 3.2-safe (the same script family runs on macOS); needs jq and, for the
-# gh-facing modes, an authenticated gh.
-#
-#   suites-from-logs <dir>   suite relpaths of the *.log files in <dir> (the
-#                            runner's FAIL_LOG_DIR; decodes its injective
-#                            escape: _s -> /, _u -> _). Exit 3, no output, when
-#                            <dir>/.run-complete is absent (run killed mid-loop)
-#   diff <prev.json> <cur.json>
-#                            suites in cur.failed and not in prev.failed, one
-#                            per line, sorted. A missing prev is a baseline.
-#   record --run-id N --head-sha S --run-at ISO --shards-result R
-#          --failed-dir D --out FILE [--prev-file F] [--shards-expected N]
-#                            union every failed.txt under D, diff against F,
-#                            write the run record JSON to FILE and print one
-#                            markdown summary row (with header) on stdout. A
-#                            red run whose failed list is empty, or that got
-#                            fewer than N failed.txt files, is `infra_suspect`
-#                            (a shard died before reporting: list incomplete).
-#   prev-record --repo R --run-id N --dest FILE
-#                            newest completed cadence run other than N that
-#                            carries a macos-breakage-record artifact -> FILE;
-#                            exit 1 when there is none (this run is a baseline).
-#   report --repo R [--limit N]
-#                            per-run breakages, then per ISO week totals, from
-#                            the recorded artifacts of the last N runs (12).
+# Records which macOS suites are red now that were green on the previous cadence run.
 set -uo pipefail
 
 WORKFLOW="macos-cadence.yml"
@@ -225,6 +195,20 @@ cmd_report() {
 sub="${1:-}"
 [ $# -gt 0 ] && shift
 case "$sub" in
+  -h|--help)
+    cat <<'EOF'
+macos-breakage.sh: which suites are red NOW on macOS that were green on the previous cadence run.
+Usage: macos-breakage.sh suites-from-logs <dir>      suite paths of the runner's failure logs
+       macos-breakage.sh diff <prev.json> <cur.json> newly failed suites (a missing prev is a baseline)
+       macos-breakage.sh record --run-id N --head-sha S --run-at ISO --shards-result R
+                                --out FILE [--failed-dir D] [--prev-file F] [--shards-expected N]
+       macos-breakage.sh prev-record --repo R --run-id N --dest FILE
+       macos-breakage.sh report --repo R [--limit N]  (default 12 runs)
+Needs jq, and gh for the GitHub calls. A record marked infra_suspect has an incomplete failed list.
+Exit: 0 ok, 1 prev-record found none (a baseline), 2 usage or error, 3 suites-from-logs found no
+.run-complete (the run was killed).
+EOF
+    exit 2 ;;
   suites-from-logs) cmd_suites_from_logs "$@" ;;
   diff) cmd_diff "$@" ;;
   record) cmd_record "$@" ;;

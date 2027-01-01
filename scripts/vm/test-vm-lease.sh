@@ -295,16 +295,14 @@ c1=$(cache_line 1)
 if [ "$(wc -l <"$LD/.tick.last")" = 3 ] && [ "$c1" -ge "$t0" ] 2>/dev/null && [ "$(cache_line 2)" = "vms=" ] && [ "$(cache_line 3)" = "vmorphan=$GUI:nolease:90m" ]; then pass "T19 the cache's three lines"; else fail_case "T19 cache: $(tr '\n' '|' <"$LD/.tick.last" 2>/dev/null)"; fi
 if ! grep -qE '^(controlvm|startvm|savestate)' "$ST/vbox.log"; then pass "T19 no save"; else fail_case "T19 a VM verb ran"; fi
 
-PEER_PREFIX=$(sed -n 's/^ *PREFIX = "\(.*\)"$/\1/p' "$REPO_ROOT/scripts/lib/vmsdk-job.py" | head -n 1)
-PEER_GOLDEN=$(sed -n 's/^ *GOLDEN = "\(.*\)"$/\1/p' "$REPO_ROOT/scripts/lib/vmsdk-job.py" | head -n 1)
 CI_CLONE=$(sed -n 's/^ *name="\(himmel-ci-\)\$i"$/\1/p' "$REPO_ROOT/scripts/handover/chief-kit/vm-runner.sh" | head -n 1)
 new_case
 got=""
-for n in ubuntu_new himmel-gui-1 himmel-matrix-cred himmel-ar-1 himmel-ar-3 "${CI_CLONE}1" himmel-x personal-vm "${PEER_PREFIX}7" "$PEER_GOLDEN" teststation; do
+for n in ubuntu_new himmel-gui-1 himmel-matrix-cred himmel-ar-1 himmel-ar-3 "${CI_CLONE}1" himmel-x personal-vm himmel-peerjob-7 himmel-peer-golden teststation; do
     got="$got $n=$(lease scope "$n" 2>&1)"
 done
 check "T20 scope for every fixture name" \
-    " ubuntu_new=save himmel-gui-1=save himmel-matrix-cred=save himmel-ar-1=save himmel-ar-3=show ${CI_CLONE}1=show himmel-x=show personal-vm=out ${PEER_PREFIX}7=out $PEER_GOLDEN=out teststation=out" "$got"
+    " ubuntu_new=save himmel-gui-1=save himmel-matrix-cred=save himmel-ar-1=save himmel-ar-3=show ${CI_CLONE}1=show himmel-x=show personal-vm=out himmel-peerjob-7=out himmel-peer-golden=out teststation=out" "$got"
 cp "$W/vms.json.orig" "$T/scripts/lib/vms.json"
 
 new_case

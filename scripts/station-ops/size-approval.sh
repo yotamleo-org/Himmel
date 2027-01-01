@@ -1,20 +1,19 @@
 #!/bin/bash
 # size-approval v1: record that the operator keeps one oversized brief whole, for 7 days.
-# Run by the afk-sudo helper as root after the operator's NONCE CODE, from the root-owned copy in
-# /usr/local/libexec/himmel/ops/. It writes /var/lib/himmel/size-approvals/<key>.<label>.<files>.<scope>
-# (root, 0644, in a root 0755 directory): one tab-separated line
-#   SIZE-APPROVAL <expires> <key> <label> <files> <scope> <id> <reason>
-# which scripts/handover/chief-kit/size-override.sh check reads for a trust-path brief of 21 to 300 files.
-#
-#   size-approval.sh [--check] --id ID --operator-user U --key K --label L --files N --scope HEX --reason WORD
-#
-# Every run writes a fresh <expires> (the run's epoch plus TTL_S) and reports result=changed: a re-approval renews.
-# --check validates and reports result=would-change before any filesystem call.
-# Last stdout line: op=size-approval id=ID result=changed|would-change|bad-param|failed [name=P] detail=...
-# Exit 0 ok, 3 bad-param, 1 failed.
-# Test seam: HIMMEL_OPS_ROOT (a path prefix) and HIMMEL_OPS_BIN (a PATH prefix) are honoured only when euid != 0.
 set -u
 PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
+case "${1:-}" in
+-h|--help)
+  cat <<'EOF'
+size-approval.sh: record that the operator keeps one oversized brief whole, for 7 days.
+Run by the afk-sudo helper as root from the root-owned installed copy: --check first, the record after
+the operator's one-time code.
+Usage: size-approval.sh [--check] --id ID --operator-user U --key K --label L --files N --scope HEX --reason WORD
+--check writes nothing. Every run writes a fresh expiry, so a re-approval renews.
+Exit: 0 ok, 2 this help, 3 bad parameter, 1 failed. The last line is op=size-approval ... result=...
+EOF
+  exit 2 ;;
+esac
 ROOT=""
 if [ "$(id -u)" != 0 ]; then
     ROOT=${HIMMEL_OPS_ROOT:-}

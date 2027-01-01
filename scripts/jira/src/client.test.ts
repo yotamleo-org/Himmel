@@ -1289,7 +1289,7 @@ describe('a 200 that carries x-seraph-loginreason: AUTHENTICATED_FAILED', () => 
     base = TENANT;
     const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
     routeTenantTo(origin);
-    preload = join(dir, 'route.mjs');
+    preload = join(dir, 'fetch-preload.mjs');
     writeFileSync(preload, `const real = globalThis.fetch;\nglobalThis.fetch = (u, i) => real(String(u).replace(${JSON.stringify(TENANT)}, ${JSON.stringify(origin)}), i);\n`);
   });
 

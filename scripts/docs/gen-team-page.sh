@@ -62,7 +62,7 @@ ROLES = [
         "title": "The chief",
         "claims": ["docs/handover/chief-template.md"],
         "job": r(GLOSSARY, r"\| \*\*Chief\*\* \[[^\]]*\] \| (The operator's chief of staff: [^.]*\.)"),
-        "tier": r(LANES, r"The Opus lane runs \*\*([^*]+)\*\* \(the chief and headed-arm default"),
+        "tier": r(LANES, r"The Opus lane runs \*\*([^*]+)\*\* \(the chief default"),
         "may": [s(GLOSSARY, "It holds the queue lock on its own document"),
                 s(GLOSSARY, "It dispatches workers, watches the fleet")],
         "never": [r(GLOSSARY, r"\((`orchestrator-inline-guard`: a top-tier parent must not implement inline)\)")],
@@ -80,7 +80,7 @@ ROLES = [
                 s(GLOSSARY, "an implementing worker (implements and ships)")],
         "never": [s("AGENTS.md", "Nobody pushes to main"),
                   s("docs/handover/worker-preface.md", "Never call `AskUserQuestion`")],
-        "runs": [r("docs/handover/running-a-chief.md", r"\| Children \| [^|]* \| (headed sessions with their own worktrees and PRs) \|")],
+        "runs": [r("docs/handover/running-a-chief.md", r"\| Children \| [^|]* \| (T3 threads with their own worktrees and PRs) \|")],
     },
     {
         "title": "The reviewers",

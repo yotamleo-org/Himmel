@@ -10,6 +10,7 @@ fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 d="$(mktemp -d "${TMPDIR:?}/ev-13105.XXXXXX")" || fail setup-scratch # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$d"' EXIT
+export HOME="$d" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_LANE_POLICY_PATH="$d/no-lane-policy.json"
 cat >"$d/m.json" <<'JSON'
 [
 {"id":"linux","environmentId":"e1","os":"linux","arch":"x86_64","maxSlots":4,"capabilities":["node"],"quotaPool":"pa","enabled":true},

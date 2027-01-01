@@ -1,28 +1,19 @@
 #!/usr/bin/env bash
 # scripts/ci/check-actions-pinned.sh — assert every non-local GitHub Action
 # `uses:` is pinned to a full 40-hex commit SHA.
-#
-# A tag (`@v7`) is mutable: whoever controls the action repo can repoint it at
-# new code that then runs in our CI. A commit SHA is not. Dependabot's
-# github-actions ecosystem bumps SHA pins and their `# vX.Y.Z` comment natively.
-#
-# Greps .github/ (or the given dirs/files) for `uses:` lines in *.yml / *.yaml
-# that do not carry `@<40 hex>`. Exempt: local refs (`uses: ./...`) and
-# `docker://...@sha256:<64 hex>` refs (pinned by digest, not a git SHA);
-# a `docker://` ref without a digest is flagged.
-#
-# Line-based: a `uses:` is recognised at the start of a line (`uses:` or
-# `- uses:`, the key quoted or not). A YAML flow mapping (`- {uses: ...}`) is
-# not parsed, so a `uses:`, `container:` or `image:` key inside one is refused.
-#
-# Usage:
-#   check-actions-pinned.sh [scan-path ...]   # default: .github
-#
-# Exit codes:
-#   0 — every non-local `uses:` is SHA-pinned (or no scan path exists)
-#   1 — at least one unpinned `uses:` found
-#   2 — the scan itself failed (e.g. an unreadable file)
+# Exit: 0 all pinned or nothing to scan, 1 unpinned or refused line, 2 the scan failed.
 set -uo pipefail
+case "${1:-}" in
+-h|--help)
+  cat <<'EOF'
+check-actions-pinned.sh: every non-local GitHub Action `uses:` is pinned to a 40-hex commit SHA.
+Usage: check-actions-pinned.sh [scan-path ...]    (default: .github)
+Exempt: local `./` refs and `docker://` refs pinned by sha256 digest. A `uses:`, `container:` or
+`image:` key inside a YAML flow mapping is refused.
+Exit: 0 all pinned (or no scan path exists), 1 unpinned or refused line found, 2 the scan failed.
+EOF
+  exit 2 ;;
+esac
 
 if [ "$#" -gt 0 ]; then
   scan_targets=("$@")

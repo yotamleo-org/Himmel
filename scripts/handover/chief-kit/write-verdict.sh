@@ -1,203 +1,8 @@
 #!/usr/bin/env bash
 # scripts/handover/chief-kit/write-verdict.sh - the sanctioned
-# writer for a judge's verdict file. A console-judge CALL has no Write tool,
-# and the Bash text guards refuse the exact line go.sh --trust-reviewed needs
-# (`**GO** for head <sha>`), so before this a judge call could not record its
-# own ruling and the chief wrote the judge's file for it. This script
-# generates that line itself; the judge's prose comes from a file it wrote to
-# its scratch, so the command a judge types names nothing the guards key on.
-#
-# Usage: write-verdict.sh <qid> <GO|NO-GO> <head> --pr <n> --evidence-file <path> [--judge <name>] [--branch <name>] [--prior <GO|NO-GO>] [--repo <owner/name>] [--model <id>] [--effort <level>] [--route-id <id>] [--thread-id <id> --provider <id> [--verify-route]] [--delta-noop <judged-head>] [--lane] [--cause <ci|outside-code|authority|thin-question|defect>] [--supersedes <qid>/<name>:<sha256> ...] [--ruling <decision id>] [--tests-by-github [--suite-skip <test> ...]]
-#
-# `write-verdict.sh <qid> GO <head> --bind --pr <n>` attaches this qid's newest
-# signed branch GO (written with --branch and no --pr) for <head> to PR <n>, with no new
-# judgement: it refuses unless `gh pr view <n>` reports <head> as the PR's head
-# (exit 6; a read that fails, exit 7). It takes no --evidence-file, --judge,
-# --branch, --model or --effort: the record copies the source's model, effort,
-# branch and body, names the source in `bound-from:` and its bytes in
-# `bound-source-sha256:`, and is written as bind-pr<n>-<head>.md beside it.
-#
-# `write-verdict.sh lane-pr<n> GO|NO-GO <head> --lane --pr <n> --evidence-file <f>
-# --model <m> --effort <e>` records the lane verdict of a Codex-built PR (the
-# lane rubric R1-R4, docs/internals/validation-gates.md §1): the record is
-# <root>/lane/<user>/<bucket>/verdicts/lane-pr<n>/lane.md (lane-<head>.md beside a
-# NO-GO for another head) and its signed header carries `lane-rubric: R1-R4`.
-#
-# --repo <owner/name> rules on a PR of that adopted repo instead of this
-# checkout's: the record goes under <user>/<owner>--<name> and carries a
-# `repo: <owner/name>` header line, the line go.sh --repo checks. Run with no
-# --repo from a checkout whose origin is another repo, it refuses (exit 2) and
-# names that repo, so a verdict never lands silently in this harness's bucket.
-#
-# --model / --effort name the judge that ruled and are recorded as `model:` and
-# `effort:` header lines (inside the signed body); a verdict without both is
-# refused (exit 2). A flag wins, else HIMMEL_VERDICT_MODEL / HIMMEL_VERDICT_EFFORT
-# (effort also CLAUDE_CODE_EFFORT_LEVEL). An in-process judge call sees no model
-# env, so it passes the flags.
-# --route-id or HIMMEL_ROUTE_ID supplies the signed route_id header.
-#
-# Writes <root>/<user>/<bucket>/verdicts/<qid>/<name>.md (name defaults to
-# `judge`; <name>-<head>.md beside a NO-GO for another head), where <root>
-# and <user>/<bucket> are what go.sh resolves for this checkout (go-gate.sh's
-# go_resolve_root and go_verdict_scope, so the writer and the reader can never
-# disagree on the directory):
-#
-#     # VERDICT <qid> - <name>
-#
-#     writer-session: <CLAUDE_CODE_SESSION_ID>
-#     written-at: <UTC time>
-#
-#     ## Verdict
-#
-#     **GO** for head `<head>`.
-#
-#     pr: <n>                   (absent for a GO written with --branch and no --pr)
-#     repo: <owner/name>        (only when --repo is given)
-#     branch: <name>            (only when --branch is given)
-#     prior: <GO|NO-GO>         (only when --prior is given)
-#     flipped: <y|n>            (with prior: y when it differs from the answer)
-#     nogo-cause: <cause>       (a NO-GO written with --cause)
-#     supersedes: <qid>/<name>:<sha256>   (one per --supersedes entry of a GO)
-#     ruling: <decision id>     (a GO naming an authority NO-GO, from --ruling)
-#
-#     CEILINGS: <header>        (a --pr verdict without --delta-noop: the
-#     <id>\t<file>\t<anchor>\t<ticket> ...   ceilings ledger rows open for the
-#                               PR's touched files, ceiling-lookup.sh --ids;
-#                               `CEILINGS: not read (<reason>)` when it cannot run)
-#
-#     <the evidence file, verbatim>
-#     mac: <64 hex>
-#
-# the last line signs everything above it with the GO key
-# (go-gate.sh's go_verdict_mac, the himmel-verdict-v1 domain), bound to the
-# record's <user>/<bucket>, qid and name. review-round.sh's scope and NO-GO paths
-# and go.sh --trust-reviewed accept a record only when that mac verifies, so a
-# hand-written exact-format file buys nothing. A GO needs a readable GO key
-# (exit 3 without one); a NO-GO without one is written unsigned: it still vetoes,
-# it buys no delta round.
-#
-# It never touches judge-pending/: a judge's pending marker (go-gate.sh's
-# go_judge_pending_file) stops holding the automatic GO once a record of its qid
-# at its head is written in a later second than the marker's dispatched-at.
-#
-# the `pr:` line sits at a fixed place, two lines after the verdict
-# line, where go.sh --trust-reviewed reads it and refuses a verdict naming
-# another PR. review-round.sh reads only the first eight lines, so it is
-# unaffected. A verdict file with no `pr:` line (written before this field
-# existed) is refused by go.sh; the judge rewrites it with --pr.
-#
-# A GO for a branch that has no PR yet is written with --branch and no --pr: it
-# has no `pr:` line, so go.sh refuses it as merge trust, and review-round.sh
-# judge-go honours it only for that branch while no open PR exists.
-#
-# The writer-session stamp is a breadcrumb, not authentication: an in-process
-# judge call shares the chief's environment, so it names the session the
-# writer ran in, nothing more. Anything outside [A-Za-z0-9-] is stamped
-# `invalid` (a newline must not inject a line above the real verdict).
-#
-# Refuses, writing nothing:
-#   - <qid> or <name> not a path segment ([A-Za-z0-9][A-Za-z0-9._-]*, the
-#     go_trust_verdict rule), <head> not 40 lowercase hex, an answer other
-#     than GO / NO-GO, an evidence file that is missing, not a regular file
-#     or empty, not an absolute path under the judge scratch root claude-<uid>/, carrying a
-#     `.` or `..` segment, or reached through a symlink (so a secret is never
-#     copied into the handover state repo);
-#   - a chief worker (HIMMEL_CONSOLE_LEG) that is not a judge session
-#     (HIMMEL_CONSOLE_JUDGE=1): a worker must not certify its own trust-path PR;
-#     and a chief relay (HIMMEL_CONSOLE_RELAY), as go.sh refuses one;
-#   - a judge desk (exit 3): HIMMEL_CONSOLE_JUDGE_NOVERDICT set and not 0, or
-#     HIMMEL_CONSOLE_JUDGE=1 with no HIMMEL_CONSOLE_JUDGE_QID, checked before anything
-#     else; a CLAUDE_CODE_SESSION_ID listed in the harness bucket's judge-desk/sessions,
-#     whatever --repo names; and any dsk[0-9]* qid, whatever the environment;
-#   - any directory from <root>/<user> down to the target file that is a
-#     symlink, so the write cannot leave verdicts/<qid>/;
-#   - a GO when verdicts/<qid>/ already holds a NO-GO for the same head, or a
-#     verdict that does not parse (go.sh refuses on either anyway).
-# a new NO-GO evidence file must carry exactly one class: field,
-# one value or a comma set from option-parsing, cwd-indirection, shell-parsing,
-# tool-defaults, reader-allowlist, other; missing or invalid classes exit 2.
-# A class set naming `other` (NO-GO or GO) also needs exactly one non-empty
-# `class-reason:` line, so a free class is never recorded without its why.
-# The record keeps one canonical header: evidence carrying a `## Verdict`
-# heading, a bold **GO** / **NO-GO** verdict line, or a typed `prior:` /
-# `flipped:` line exits 2. `flipped` is never typed: --prior <GO|NO-GO> makes
-# the writer compute it (y when the prior differs from the answer).
-# A valid NO-GO is always written past those last two: go.sh treats
-# any NO-GO as a veto, so it only narrows, and refusing it would leave a
-# forged or mistaken GO alone on disk. The same answer again, or a verdict
-# for another head, is written. When <name>.md holds a NO-GO for another
-# head, the new ruling is written to <name>-<head>.md instead, so that veto
-# survives the PR returning to its head. A name over 150 bytes is
-# shortened with a hash suffix so no redirect target can exceed 255.
-#
-# a judge often rules on a head that follows the last reviewed one
-# by a test-only or comment-only commit. `--bind-reviewed <sha>` (NO-GO only)
-# checks, with review-round.sh's own `trivial-descendant` verb run in the repo
-# under review (the gated checkout; with --repo, the caller's cwd), that <head>
-# is a strict descendant of <sha> and the delta changes only
-# test paths or comment lines, then writes the NO-GO for <head> as usual and
-# records <sha> in a signed `reviewed-head:` annotation; any other delta exits 2,
-# nothing written. The verdict line keeps naming the judged head, so every veto
-# reader (go_trust_verdict, the GO-over-NO-GO scan, the scope round) still keys
-# on it; the round gate binds such a NO-GO to the reviewed head at read time.
-# `--delta-noop <judged-head>` (GO only) records that <head> needs no judge of its
-# own: this judge's real GO under <qid> rules on <judged-head>, and
-# `delta-class.sh --qid <qid> <judged-head> <head>`, run in the repo under review,
-# prints `none` (no trust-path file, no judged finding's lines touched). The record
-# is written as <name> = delta-noop-<head> (so the judged head's own record is
-# never replaced) and its signed header carries `delta: no-op`,
-# `delta-judged: <judged-head>` and `delta-class: none`; evidence that types any of
-# those lines is refused. A no-op is never itself a judged head: the next push is
-# classified against the real one, so the delta stays cumulative. go.sh
-# --trust-reviewed re-runs the classifier on such a record and refuses it unless
-# it still prints `none`. Any other class, an unjudged head, a NO-GO or a
-# no-op judged head exits 2, nothing written.
-# A no-op GO is also refused (exit 2, nothing written) while the PR has an
-# unresolved review thread, each one named. `--open-threads-ok <reason>` (--delta-noop only, one line) is the
-# chief's override: it warns, names the threads and signs
-# `open-threads-ok: <n> open, <reason>` into the header. An unreadable thread
-# read warns and writes; check-ci still refuses the merge over an open thread.
-# A `layer-decision:` evidence line without its text|os|classifier|accept
-# keyword draws a stderr warning (review-round.sh would silently ignore it).
-#
-# `--cause <ci|outside-code|authority|thin-question|defect>` records why a NO-GO stands, as the signed header
-# line `nogo-cause:`: ci when the only blocker is CI not finished or not green at that
-# head, outside-code when it lies outside the diff, authority when the only blocker is a
-# ruling only the operator can give (any class), thin-question when the judge lacked
-# material to rule, defect for anything in the diff. A defect cannot be superseded.
-# An unknown cause, a class set other than exactly `other` (authority is exempt), or a
-# `finding:` line lowers the cause to defect with a stderr note. Refusing would drop a veto.
-# A replacement in the same file at the same head also records defect if the old cause
-# reads as defect or if a non-authority cause would bypass an authority ruling.
-# On a GO the option is ignored with a note.
-# `--ruling <decision id>` (a GO with --supersedes only) is required when a named NO-GO has
-# cause authority, and is refused when none does: the id must be a recorded (not reserved)
-# row of the bucket's rulings ledger (go_ruling_held), and is signed in as `ruling: <id>`.
-# The merge gate (go_nogo_after) lifts an authority NO-GO only on that line and the ledger.
-# `--supersedes <qid>/<name>:<sha256>` (repeatable; a GO with --pr only, never with
-# --delta-noop or --bind) names a same-head NO-GO of another qid that this GO
-# replaces, as gen-judge-brief.py's `supersedes` key rendered it. Each entry must pass
-# go_supersede_entry_ok, name no go-pr- qid and not this qid, name a record that
-# go_nogo_records lists as a NO-GO for <head> on this PR, hash (go_record_sha256) to the
-# named sha and carry a ci, outside-code, authority or thin-question cause; every NO-GO of a named qid
-# at <head> must be named, and the evidence must name each qid as a whole word. Any failure exits
-# 2 and writes nothing. Each entry is signed into the header as `supersedes:`. On a
-# NO-GO the option is ignored with a note and checks nothing. Evidence carrying a
-# `nogo-cause:`, `supersedes:` or `ruling:` line exits 2.
-#
-# Exit codes:
-#   0  written (the path on stdout)
-#   2  usage / validation
-#   3  refused: a chief worker or relay; a judge desk (the marker, a judge session with no
-#      qid binding, a session listed in judge-desk/sessions, or that registry unreadable);
-#      a dsk qid; a GO with no readable GO key; a helper library that cannot load; or the
-#      root / <user>/<bucket> scope is unresolved
-#   4  refused: symlink, conflicting or unparsed verdict, or changing the route of an existing routed GO at the same head
-#   5  write failed
-#   6  refused (--bind only): the PR's head is not the verdict's head
-#   7  refused (--bind only): the PR's head could not be read from gh
-#
+# writer for a judge's verdict file.
 # Platform guard: POSIX bash 3.2+.
+# Exit: 0 written, 2 usage, 3 refused caller, 4 refused record, 5 write failed, 6 (--bind) refused, 7 PR or branch verdicts unreadable.
 set -u
 if [ -n "${HIMMEL_CONSOLE_JUDGE_NOVERDICT+x}" ] && [ "$HIMMEL_CONSOLE_JUDGE_NOVERDICT" != 0 ]; then
     echo "write-verdict: refusing - HIMMEL_CONSOLE_JUDGE_NOVERDICT is set (a judge desk writes no verdict); nothing written" >&2
@@ -234,6 +39,34 @@ seg_ok() {
     case "$1" in ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._-]*) return 1 ;; esac
 }
 
+case "${1:-}" in
+-h|--help)
+  cat <<'EOF'
+write-verdict.sh: the writer of a judge's signed verdict file.
+Usage: write-verdict.sh <qid> <GO|NO-GO> <head> --pr <n> --evidence-file <path> [options]
+       write-verdict.sh <qid> GO|NO-GO <head> --branch <name> --base <name> [--lane] --evidence-file <path>
+       write-verdict.sh lane-pr<n> GO|NO-GO <head> --lane --pr <n> --evidence-file <path> --model <m> --effort <e>
+       write-verdict.sh lane-pr<n> GO <head> --lane --bind --pr <n> --source-qid <qid>
+       write-verdict.sh <qid> GO <head> --bind --pr <n> [--repo <owner/name>]
+Options: --judge <name>, --branch <name>, --repo <owner/name>, --model <id>, --effort <level>
+(both required to record a verdict, or HIMMEL_VERDICT_MODEL / HIMMEL_VERDICT_EFFORT),
+--provider <id>, --thread-id <id>, --route-id <id> (or HIMMEL_ROUTE_ID), --verify-route,
+--prior <GO|NO-GO>, --residual-of <KEY>, --bind-reviewed <sha> (NO-GO only),
+--delta-noop <judged-head> [--open-threads-ok <reason>] (GO only),
+--cause <ci|outside-code|authority|thin-question|defect> (NO-GO only),
+--supersedes <qid>/<name>:<sha256> (GO only, repeatable), --ruling <decision id>,
+--tests-by-github [--suite-skip <test>] (a judge's own GO only; not with --bind, --delta-noop or --lane),
+--question-file <path>.
+The evidence file must lie under the judge scratch root; a new NO-GO needs one class: line.
+Refused for a chief worker that is not a judge, a chief relay and a judge desk.
+Exit: 0 written (prints the path); 2 usage or validation; 3 refused caller, no GO key, helper
+library or scope missing; 4 symlink, conflicting or unparsed verdict, or changed route;
+5 write failed; 6 (--bind) refused, as when the PR or its head differs, route data
+is missing or the source changed; 7 the PR is unreadable, or the branch verdicts cannot be read
+or copied; 96 the seam guard is missing or refuses.
+EOF
+  exit 2 ;;
+esac
 [ "$#" -ge 3 ] || usage
 QID=$1 ANSWER=$2 HEAD=$3
 case "$QID" in
@@ -526,8 +359,6 @@ if [ ! -s "$EV_SNAP" ]; then
     exit 2
 fi
 EVIDENCE=$EV_SNAP
-# a record is text. A NUL or other control byte (tab, LF and CR
-# stay) would make every consumer's whole-file read refuse the record.
 if [ "$(wc -c < "$EVIDENCE")" != "$(LC_ALL=C tr -d '\000-\010\013\014\016-\037\177' < "$EVIDENCE" | wc -c)" ]; then
     echo "write-verdict: evidence file '$EVIDENCE' holds a NUL or non-text control byte - refusing" >&2
     exit 2
@@ -1233,11 +1064,6 @@ if [ -f "$HERE/../../state/verdicts.mjs" ] && command -v node >/dev/null 2>&1; t
     node --no-warnings "$HERE/../../state/verdicts.mjs" add "$TARGET" >/dev/null ||
         echo "write-verdict: warning - the paper is written but has no database row; 'node scripts/state/verdicts.mjs import $VERDICTS' adds it" >&2
 fi
-# the evidence sat in a judge dir (<judge scratch root>/j<PR>[a-z]/...): the verdict is
-# written, so release that dir to tmp-reap.sh even while its holder (an in-process judge shares
-# the chief's pid) lives. only the PR's own dir (j<PR> or j<PR><a-z>, the --pr value)
-# is released; another PR's judge dir that held the evidence is left to its own verdict.
-# Best effort: the verdict is already on disk.
 jd_seg=${EVIDENCE_ORIG#"$SCRATCH"/}; jd_seg=${jd_seg%%/*}
 case "${PR:+$jd_seg}" in
     "j$PR"|"j$PR"[a-z])

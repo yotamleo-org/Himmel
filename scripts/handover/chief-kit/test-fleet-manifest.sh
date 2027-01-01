@@ -7,6 +7,8 @@ KP=HIMMEL
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=../../lib/portable-time.sh
+. "$HERE/../../lib/portable-time.sh" || exit 1
 SCRIPT="$HERE/../fleet-manifest.sh"
 
 if ! command -v flock >/dev/null 2>&1 || ! command -v jq >/dev/null 2>&1; then
@@ -485,7 +487,7 @@ held="$d12/$KP-12-N92-held.md"; printf '# w\n\n## Results\n\n- 11:00 WRAPPED —
 onproc="$d12/$KP-12-N93-onproc.md"
 open="$d12/$KP-12-N94-open.md"; printf '# w\n\n## Results\n\n- 10:00 LIVE — x\n' > "$open"
 race="$d12/$KP-12-N95-race.md"
-touch -d '2 hours ago' "$wrapped" "$held" "$open"
+portable_touch_ago 120 "$wrapped" "$held" "$open"
 lock12="$d12/queue-lock"
 # shellcheck disable=SC2016
 printf '#!/bin/bash\ncase "$2" in\n  */'"$KP"'-12-N92-*) exit 11 ;;\n  */'"$KP"'-12-N95-*) n=$(cat "%s/n95" 2>/dev/null || echo 0); echo $((n + 1)) > "%s/n95"; [ "$n" -lt 1 ] || exit 11 ;;\nesac\nexit 0\n' "$d12" "$d12" > "$lock12"
@@ -584,11 +586,11 @@ out="$(TICKET_STATUS_QUEUE_LOCK="$free" bash "$SCRIPT" retire "$m12g" --apply 2>
 check '12. the apply over a doc that just wrapped succeeds (rc 0)' 0 "$rc"
 check '12. a doc that wrapped under 1 h ago keeps its row' "keep	$m12g	N87	$fresh12	doc changed under 1 h ago" "$out"
 check '12. and the row stays in the manifest' "$fresh12" "$(jq -r '.workers[].doc' "$m12g")"
-touch -d '2 hours ago' "$fresh12"
+portable_touch_ago 120 "$fresh12"
 out="$(TICKET_STATUS_QUEUE_LOCK="$free" bash "$SCRIPT" retire "$m12g" 2>/dev/null)"
 check '12. the same doc an hour older is retired' "would-retire	$m12g	N87	$fresh12	lock free, no live session, newest marker WRAPPED" "$out"
 target12="$d12g/target.md"; link12="$d12g/$KP-12-N86-link.md"
-printf '# w\n\n## Results\n\n- 11:00 WRAPPED — done\n' > "$target12"; touch -d '2 hours ago' "$target12"; ln -s target.md "$link12"
+printf '# w\n\n## Results\n\n- 11:00 WRAPPED — done\n' > "$target12"; portable_touch_ago 120 "$target12"; ln -s target.md "$link12"
 printf '{"schema":1,"workers":[{"doc":"%s","label":"N86"}]}\n' "$link12" > "$m12g"
 out="$(TICKET_STATUS_QUEUE_LOCK="$free" bash "$SCRIPT" retire "$m12g" 2>/dev/null)"
 check '12. a doc that is a symlink keeps its row, even to an old WRAPPED target' "keep	$m12g	N86	$link12	doc is a symlink" "$out"
@@ -609,16 +611,16 @@ printf '{"repos":{"reg13":{"path":"%s","user":"yotamleo"}}}\n' "$tmp/gitrepo15" 
 real_home="$HOME"; HOME="$tmp/home13"; export HOME
 real_path="$PATH"; PATH="$tmp/ghbin:$PATH"; export PATH
 m13="$d13/chief.fleet.json"
-mk13() { printf '# w\n\n## Results\n\n%s\n' "$2" > "$d13/$1.md"; touch -d "$3" "$d13/$1.md"; }
+mk13() { printf '# w\n\n## Results\n\n%s\n' "$2" > "$d13/$1.md"; portable_touch_ago "$(( $3 * 1440 ))" "$d13/$1.md"; }
 mk13 TKT-31-N1301-blocked '- 10:00 LIVE — x
-- 11:00 BLOCKED — waiting' '5 days ago'
-mk13 TKT-32-N1302-pr '- 11:00 BLOCKED — waiting' '5 days ago'
-mk13 TKT-33-N1303-nomarker '' '5 days ago'
-mk13 TKT-34-N1304-lock '- 11:00 BLOCKED — waiting' '5 days ago'
-mk13 TKT-35-N1305-session '- 11:00 BLOCKED — waiting' '5 days ago'
-mk13 TKT-36-N1306-succ '- 11:00 SUCCESSION accepted: a replaces b' '5 days ago'
-mk13 TKT-37-N1307-fresh '- 11:00 BLOCKED — waiting' '1 day ago'
-mk13 TKT-38-N1308-otherpr '- 11:00 LIVE — x' '9 days ago'
+- 11:00 BLOCKED — waiting' 5
+mk13 TKT-32-N1302-pr '- 11:00 BLOCKED — waiting' 5
+mk13 TKT-33-N1303-nomarker '' 5
+mk13 TKT-34-N1304-lock '- 11:00 BLOCKED — waiting' 5
+mk13 TKT-35-N1305-session '- 11:00 BLOCKED — waiting' 5
+mk13 TKT-36-N1306-succ '- 11:00 SUCCESSION accepted: a replaces b' 5
+mk13 TKT-37-N1307-fresh '- 11:00 BLOCKED — waiting' 1
+mk13 TKT-38-N1308-otherpr '- 11:00 LIVE — x' 9
 lock13="$d13/queue-lock"
 # shellcheck disable=SC2016
 printf '#!/bin/bash\ncase "$2" in\n  */TKT-34-*) exit 11 ;;\nesac\nexit 0\n' > "$lock13"; chmod +x "$lock13"
@@ -660,8 +662,8 @@ N1305
 N1307" "$(jq -r '.workers[].label' "$m13")"
 d14="$tmp/yotamleo/other14"; mkdir -p "$d14"
 m14="$d14/chief.fleet.json"
-printf '# w\n\n## Results\n\n- 11:00 BLOCKED — waiting\n' > "$d14/TKT-41-N1401-pr.md"; touch -d '5 days ago' "$d14/TKT-41-N1401-pr.md"
-printf '# w\n\n## Results\n\n- 11:00 WRAPPED — done\n' > "$d14/TKT-42-N1402-wrapped.md"; touch -d '5 days ago' "$d14/TKT-42-N1402-wrapped.md"
+printf '# w\n\n## Results\n\n- 11:00 BLOCKED — waiting\n' > "$d14/TKT-41-N1401-pr.md"; portable_touch_ago 7200 "$d14/TKT-41-N1401-pr.md"
+printf '# w\n\n## Results\n\n- 11:00 WRAPPED — done\n' > "$d14/TKT-42-N1402-wrapped.md"; portable_touch_ago 7200 "$d14/TKT-42-N1402-wrapped.md"
 printf '{"schema":1,"workers":[{"doc":"%s","label":"N1401"},{"doc":"%s","label":"N1402"}]}\n' "$d14/TKT-41-N1401-pr.md" "$d14/TKT-42-N1402-wrapped.md" > "$m14"
 dry="$(FLEET_RETIRE_STALE_DAYS=3 TICKET_STATUS_QUEUE_LOCK="$free" bash "$SCRIPT" retire "$m14" 2>/dev/null)"
 check '14. a bucket with no registered repo keeps a row whose PRs cannot be checked' 1 "$(grep -c "^keep	$m14	N1401	$d14/TKT-41-N1401-pr.md	repo unknown$" <<<"$dry")"
@@ -675,7 +677,7 @@ printf 'fix/tkt-51-something\n' > "$tmp/ghbin/list"
 rm -f "$tmp/ghbin/calls" "$tmp/ghbin/count"
 for b in reg15a reg15b; do
     for k in 51:pr 52:gone; do
-        printf '# w\n\n## Results\n\n- 11:00 BLOCKED — waiting\n' > "$tmp/yotamleo/$b/TKT-${k%%:*}-N15${k%%:*}-${k##*:}.md"; touch -d '5 days ago' "$tmp/yotamleo/$b/TKT-${k%%:*}-N15${k%%:*}-${k##*:}.md"
+        printf '# w\n\n## Results\n\n- 11:00 BLOCKED — waiting\n' > "$tmp/yotamleo/$b/TKT-${k%%:*}-N15${k%%:*}-${k##*:}.md"; portable_touch_ago 7200 "$tmp/yotamleo/$b/TKT-${k%%:*}-N15${k%%:*}-${k##*:}.md"
     done
     printf '{"schema":1,"workers":[{"doc":"%s/TKT-51-N1551-pr.md","label":"N1551"},{"doc":"%s/TKT-52-N1552-gone.md","label":"N1552"}]}\n' "$tmp/yotamleo/$b" "$tmp/yotamleo/$b" > "$tmp/yotamleo/$b/chief.fleet.json"
 done
@@ -688,7 +690,7 @@ check '15. a ticket with no open PR there is retired' 1 "$(grep -c "^would-retir
 check '15. gh never sees the inherited GH_REPO' 0 "$(grep -c -v '^GH_REPO=unset ' "$tmp/ghbin/calls")"
 check '15. gh runs in the registered repo root' 0 "$(grep -c -v "^GH_REPO=unset $(cd -P "$tmp/gitrepo15" && pwd -P)\$" "$tmp/ghbin/calls")"
 d16="$tmp/yotamleo/reg16"; m16="$d16/chief.fleet.json"
-printf '# w\n\n## Results\n\n- 11:00 BLOCKED — waiting\n' > "$d16/TKT-61-N1661-late.md"; touch -d '5 days ago' "$d16/TKT-61-N1661-late.md"
+printf '# w\n\n## Results\n\n- 11:00 BLOCKED — waiting\n' > "$d16/TKT-61-N1661-late.md"; portable_touch_ago 7200 "$d16/TKT-61-N1661-late.md"
 printf '{"schema":1,"workers":[{"doc":"%s/TKT-61-N1661-late.md","label":"N1661"}]}\n' "$d16" > "$m16"
 printf 'main-x\n' > "$tmp/ghbin/list"; printf 'fix/tkt-61-opened-late\n' > "$tmp/ghbin/after"
 rm -f "$tmp/ghbin/count"

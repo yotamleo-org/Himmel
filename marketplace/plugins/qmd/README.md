@@ -209,6 +209,24 @@ writes `qmd-daemon-gmail.service` (the shared index keeps `qmd-daemon.service`) 
 `QMD_INDEX_NAME`, `QMD_MCP_URL`, `QMD_HTTP_TOKEN_FILE`, `QMD_HTTP_AUTH_FILE` and `QMD_WAIT_TRIES`
 from the environment you ran it in. Token paths must be absolute there.
 
+systemd owns the server while that unit is installed: a session that finds it down runs
+`systemctl --user start` on the unit instead of starting its own copy, so closing the session does
+not stop search. After a crash systemd starts the server again in about 5 seconds. A deliberate stop (`qmd mcp stop`,
+SIGTERM) stays stopped until the next session start. The install moves a server that already runs
+into the unit, which interrupts search for a moment.
+
+An older unit (`Type=oneshot`) keeps its old behaviour, closing a session can still stop search,
+until you run this once; the doctor names such units:
+
+```bash
+bash marketplace/plugins/qmd/scripts/ensure-qmd-daemon.sh --upgrade-boot-units
+```
+
+It rewrites the units of all indexes with their settings kept, moves each running server into its
+unit, and leaves a stopped server stopped. Each older file is kept next to its unit as
+`<unit>.older.<random>`. A unit with edits of your own is left alone and reported. When a server could
+not be moved, the command says so and fails; run it again.
+
 `luna-mcp` reaches this index through `LUNA_MCP_INDEXES` (see its README), with the url
 `http://localhost:8183`, the token file and `gmail.yml`; it searches `gmail` alone and never as part
 of a default search. Prove the daemon stays local: list its open connections with `ss -tnp` on the

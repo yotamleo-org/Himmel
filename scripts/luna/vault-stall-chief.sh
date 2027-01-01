@@ -1,24 +1,7 @@
 #!/usr/bin/env bash
-# scripts/luna/vault-stall-chief.sh — the luna vault's alert sink that tells the
-# live chief first and falls back to scripts/luna/vault-stall-alert.sh (Telegram).
-#
-#   vault-stall-chief.sh <message...>
-#
-# A vault stall (cadence:vault-stall, or cadence:for-you where alerts are kept as rows) and a stall repair (cadence:vault-stall-repair)
-# go to the live T3 chief, or to a legacy chief's inbox if no T3 route exists.
-# An unconfirmed T3 send, no live chief, a failed inbox send, a test-guard refusal
-# or any other kind (HIMMEL_ALERT_KIND, default cadence:vault-stall) hands the same
-# message to vault-stall-alert.sh, whose exit codes (0/1/2/77) and once-per-finding
-# record apply. A chief-delivered line records no finding. An empty message exits 2.
-#
-# This sits outside scripts/cr's trust closure on purpose: vault-stall-alert.sh is
-# inside it and must not reach the chief tools. A test on the station never reaches
-# the live queue: with FAILURE_ROUTE_INBOX_SEND unset, the test guard's refusal
-# skips the chief.
-#
-# Seams: FAILURE_ROUTE_SWEEP_CMD and FAILURE_ROUTE_INBOX_SEND (failure-route-notify.sh's
-# own), plus vault-stall-alert.sh's: MERGE_BLOCK_ALERT_CMD, TELEGRAM_ACCESS_PATH,
-# VAULT_STALL_ALERT_STATE.
+# vault-stall-chief.sh <alert text...> — tells the live chief first, else hands it to vault-stall-alert.sh (Telegram).
+# Every argument is alert text, so there is no help flag; an empty message exits 2.
+# Stays outside scripts/cr's trust closure: vault-stall-alert.sh is inside it and must not reach the chief tools.
 set -uo pipefail
 
 _here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

@@ -69,7 +69,7 @@ build_repo() {
     cp "$INSTALLER" "$REPO/scripts/hooks/install-cr-pre-push-legacy.sh"
     cp "$PUSH_HOOK" "$REPO/scripts/hooks/check-push-target.sh"
     cp "$LIB" "$REPO/scripts/guardrails/lib.sh"
-    cp "$SCRIPT_DIR/../lib/"{pr-head-reviewed,git-clean}.sh "$REPO/scripts/lib/"
+    cp "$SCRIPT_DIR/../lib/"{pr-head-reviewed,git-clean,prim}.sh "$REPO/scripts/lib/"
     cp "$LOCK_LIB" "$REPO/scripts/lib/shared-branch-lock.sh"
     cat > "$REPO/.pre-commit-config.yaml" <<'YAML'
 repos:

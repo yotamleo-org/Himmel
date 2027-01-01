@@ -1,15 +1,17 @@
 // per-kind cache hit rate and TTL pick from launches.jsonl.
-// Usage: node cache-report.mjs [<launches.jsonl>]   (default: the account-home state dir's launches.jsonl)
-// Groups are "<kind> | <model> | <organization_id>": each model has its own cache and a cache never crosses organizations.
-// Gaps are between launch records (completion time), so a long call can make an expired prefix look reusable.
-// Hit rate = cache_read / (input + cache_creation + cache_read), the same share docs/internals/prompt-cache.md uses.
-// TTL pick, in base-input-token equivalents (write 5m 1.25x, write 1h 2x, read per model: 0.05x Opus and Sonnet 5.5 and 5.6, 0.025x Fable 5.1, else 0.1x): a run whose gap since the previous run
-// of its kind is within the TTL reads its prefix P (cache_creation + cache_read) at that read price, otherwise it writes it again.
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { cacheReadWeight } from '../lib/burn-weights.mjs';
 
+if ((process.argv[2] === '-h' || process.argv[2] === '--help')) {
+  process.stdout.write(`cache-report.mjs: cache hit rate and cheaper TTL per call kind and model, from the API launch records.
+Usage: node cache-report.mjs [<launches.jsonl>]   (default: the API lane's state folder in your home)
+Gaps are measured between completion times, so a long call can make an expired prefix look reusable.
+Exit: 0 report printed, 2 this help.
+`);
+  process.exit(2);
+}
 const file = process.argv[2] ?? join(homedir(), '.himmel', 'state', 'api-credit', 'launches.jsonl');
 const kinds = Object.create(null);
 for (const line of readFileSync(file, 'utf8').split('\n')) {

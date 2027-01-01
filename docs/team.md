@@ -23,7 +23,7 @@ You work with one Claude session in your project. When you hand himmel a list of
 - **Model tier:** Sonnet 5.6, default implementor for well-specified impl briefs
 - **What it may do:** “You own the change until it is on main.” “A worker has kinds: an implementing worker (implements and ships), a relay, and a judge session.”
 - **What it never does:** “Nobody pushes to main.” “Never call `AskUserQuestion`.”
-- **Where it runs:** “headed sessions with their own worktrees and PRs”
+- **Where it runs:** “T3 threads with their own worktrees and PRs”
 - **Defined in:** `docs/handover/worker-preface.md`, `docs/handover/worker-preface-native.md`, `docs/handover/worker-preface-claudex.md`, `docs/handover/worker-preface-openrouter.md`, `docs/internals/lane-calibration.md`, `AGENTS.md`, `docs/glossary.md`, `docs/handover/running-a-chief.md`
 
 </details>

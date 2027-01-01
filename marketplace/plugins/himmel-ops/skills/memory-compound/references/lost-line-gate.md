@@ -15,9 +15,7 @@
 
 **Restore.** A file the pass added moves to `<snap>.removed-<UTC ts>/` (never
 deleted); a file someone else changed since the checkpoint is a **conflict**,
-printed and left untouched, and the exit code is 1 — merge those by hand. Only a
-restore done through the Write tool needs a relaunch with `MEMORY_CAPTURE_OK=1`.
-The pass itself never runs with it: only prose would govern it then.
+printed and left untouched, and the exit code is 1 — merge those by hand.
 
 **Explained-drops file.** Steps 5 and 6 rewrite, trim and delete lines, and
 `--lost-lines` matches whole lines, so every rewritten line prints as lost. As
@@ -98,7 +96,7 @@ git -C <memdir> reset -q -- .capture-log.jsonl
 git -C <memdir> commit --allow-empty -m "memory-compound <key>"
 ```
 
-The second add keeps a topic file the store's git ignores in the commit. The reset keeps the capture log, which the hook appends to concurrently, out of
+The second add keeps a topic file the store's git ignores in the commit. The reset keeps an old capture log out of
 the commit.
 
 **A pass that broke off (step 1).** Once `--lost-lines` against its snapshot is clean,

@@ -1,41 +1,5 @@
 #!/usr/bin/env bash
 # lane-grants.sh — per-lane capability grants from the operator's config.json.
-#
-#   {"lane_grants":{"codex":["git-push-branch"]},
-#    "lane_grants_origin":"github.com/OWNER/NAME"}
-#
-# A grant exempts ONE exact command shape from block-terminal-write-fence.sh,
-# never a whole deny arm. Every read, parse, type, symlink, ownership,
-# permission or path-mismatch failure grants nothing. Reference:
-# docs/internals/enforcement.md#lane-capability-grants.
-#
-# Sourced (not run); sources nothing. The caller sources
-# scripts/lib/load-dotenv.sh, scripts/lib/nwo.sh and scripts/guardrails/lib.sh
-# first. Bash 3.2-safe, jq only; every function returns, never exits, and is
-# safe under `set -euo pipefail` when called as `x=$(f) || x=`.
-#
-#   lane_config_path             the config path; rc 1 unless the policy-dir path
-#                                and the $HOME path are one file.
-#   lane_origin_ok <dir>         every fetch and push URL of <dir>'s origin (after
-#                                insteadOf and pushurl) names the pinned repo, and
-#                                no push refspec or mirror mode is set. A remote
-#                                helper (`::`) or an `@` in the URL path refuses.
-#   lane_grant_argv <command>    the words of ONE simple command of literal words,
-#                                one per line. LC_ALL=C, so no locale collation
-#                                widens the unquoted allowlist; a word starting
-#                                with = is refused (zsh expands it to a path).
-#   lane_net_host_ok <lane> <host> <port>
-#                                the one host check of a granted fetch, against
-#                                the lane's allow and deny lists
-#                                (lane_grants_hosts); open with no list set.
-#   lane_grant_shape <payload>   the capability the command holds a grant for. A
-#                                JSON string holding NUL is refused because bash
-#                                would drop the byte. gh picks its base repo among
-#                                all remotes, hence origin only.
-#   lane_grants_report [<root>]  for the doctor: `info:`, `<lane>: <caps> (<state>)`
-#                                and `problem:` lines in fixed text only. When
-#                                $HOME is not the account home it reads only the
-#                                $HOME config.
 
 _lane_helpers() {
     local f

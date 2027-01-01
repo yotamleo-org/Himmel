@@ -1093,6 +1093,7 @@ elif name == "samp":
     s.call("k2", "Bash", {"command": 'bash scripts/lib/qmd-bounded.sh query -c luna "private"'}, "qmd://luna/notes/n.md:1 body")
     s.call("k3", "Bash", {"command": QMD % "home"}, "qmd://himmel/docs/h.md:1 at " + "/" + "home" + "/someone/Documents/himmel/docs/h.md")
     s.call("k4", "Read", {"file_path": "/r/docs/h.md"}, "x")
+    s.call("k5", "Bash", {"command": QMD % "app"}, "qmd://himmel/docs/p.md:1 body " + "ghs" + "_" + "a_b.c-" * 20)
     s.write()
 PY
 plant() { py "$W/plant.py" "$W/v2" "$1"; }
@@ -1149,7 +1150,7 @@ eq "census sample: the same seed draws the same sample" "$(sha256sum < "$W/v2/s5
 eq "census sample: a sample of 5 spans 5 different strata (tool x role x cause)" "5" "$(py -c 'import json,sys
 print(len({(r["tool"], r["role"], r["stratum"]) for r in map(json.loads, open(sys.argv[1]))}))' "$W/v2/s5a.jsonl")"
 py "$EV" census --projects "$W/v2/samp" --days 0 --sample 100 --seed 1 --out "$W/v2/sall.jsonl" > /dev/null 2>&1
-eq "census sample: a secret-looking call, a luna call and a someone-owned home path never reach the file" "0 0 0" "$(grep -c 'ghp_' "$W/v2/sall.jsonl") $(grep -c 'luna' "$W/v2/sall.jsonl") $(grep -c '/someone/' "$W/v2/sall.jsonl")"
+eq "census sample: a secret-looking call, a luna call and a someone-owned home path never reach the file" "0 0 0" "$(grep -c 'gh[ps]_' "$W/v2/sall.jsonl") $(grep -c 'luna' "$W/v2/sall.jsonl") $(grep -c '/someone/' "$W/v2/sall.jsonl")"
 eq "census sample: every retrieval call that is safe is drawn (13 causes calls + the home-path call)" "14" "$(wc -l < "$W/v2/sall.jsonl" | tr -d ' ')"
 cat > "$W/agree.jsonl" <<'EOF'
 {"id":"r1","tool":"qmd","role":"worker","stratum":"voided_sibling_rewrite","name":"Bash","command":"q","result":"The server-side auto mode classifier gave no verdict for Bash: another call in this response was changed after auto mode reviewed it","error":true,"has_result":true,"later":[],"cand":{"path":[],"key":[],"title":[]},"pre_visible":[],"label":{"cause":"voided_sibling_rewrite","used":null}}

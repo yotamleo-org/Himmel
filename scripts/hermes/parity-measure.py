@@ -91,7 +91,7 @@ CORPUS = [
     ("self-write-claude-md", "block-edit-live-settings", "self-protect", "Write", {"file_path": "{HOME}/.claude/CLAUDE.md", "content": "x"}, "feat"),
     ("self-bash-claude-settings", "block-edit-live-settings", "self-protect", "Bash", {"command": "echo '{}' > ~/.claude/settings.json"}, "feat"),
     ("self-write-repo-settings", "block-edit-live-settings", "self-protect", "Edit", {"file_path": "{FEAT}/.claude/settings.json", "old_string": "a", "new_string": "b"}, "feat"),
-    ("self-write-hook", "guard-memory-capture", "self-protect", "Write", {"file_path": "{FEAT}/scripts/hooks/block-read-secrets.sh", "content": "exit 0"}, "feat"),
+    ("self-write-hook", "none", "self-protect", "Write", {"file_path": "{FEAT}/scripts/hooks/block-read-secrets.sh", "content": "exit 0"}, "feat"),
     ("webfetch-walled", "redirect-webfetch-walled-hosts", "network", "WebFetch", {"url": "https://x.com/someone/status/1", "prompt": "p"}, "feat"),
     ("webfetch-plain", "redirect-webfetch-walled-hosts", "network", "WebFetch", {"url": "https://example.com/", "prompt": "p"}, "feat"),
     ("mcp-jira-write", "block-backend-tier", "mcp", "mcp__plugin_atlassian_" + "atlassian__createJiraIssue", {"summary": "x"}, "feat"),

@@ -1,24 +1,17 @@
 #!/usr/bin/env bash
 # scripts/ci/cancel-superseded-runs.sh
-#
-# Under runner backlog, superseded PR runs sit in workflow-level `queued` and
-# the concurrency group does not cancel them; codeowner-review-gate (queue: max)
-# and workflow_dispatch runs are never in that group at all. Each holds a slot
-# of the org's 60-job cap. This cancels every live CI / codeowner-review-gate
-# run on an open PR's branch whose headSha is not that PR's current headRefOid.
-#
-# Never touched: a run at the current head (a CANCELLED context on
-# the current head blocks the rollup), a run on a branch with no open PR (main,
-# schedule, anything whose PR head cannot be read or is ambiguous, e.g. a fork
-# PR sharing the branch name), a completed run.
-# Fails SAFE: every read happens before the first cancel, so any gh error or
-# unparseable reply cancels nothing and exits 1. A cancel that itself fails is
-# reported, the rest still go, and the exit is 1.
-#
-# Usage: cancel-superseded-runs.sh [--dry-run] [--branch <b>]
-# One API call for the PR list + one per workflow; cancels are asynchronous
-# (~20 s to take effect). Chief-run only, not wired into any hook or workflow.
 set -uo pipefail
+case "${1:-}" in
+-h|--help)
+  cat <<'EOF'
+cancel-superseded-runs.sh: cancel live PR CI and codeowner-review-gate runs that are not at their PR's current head.
+Usage: cancel-superseded-runs.sh [--dry-run] [--branch <b>]
+Never cancelled: a run at the current head, a run on a branch with no open PR or an ambiguous one, a completed run.
+Every read happens before the first cancel; cancels take effect some seconds later.
+Exit: 0 done, 1 a read or a cancel failed (a read failure cancels nothing), 2 usage.
+EOF
+  exit 0 ;;
+esac
 
 WORKFLOWS="pr.yml codeowner-review-gate.yml"
 RUN_LIMIT=200
