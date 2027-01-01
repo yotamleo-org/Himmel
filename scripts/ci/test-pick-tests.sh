@@ -138,6 +138,7 @@ while read -r path wants; do
         if grep -qxF "$want" <<< "$got"; then pass "$path starts $want"; else fail "$path does not start $want"; fi
     done
 done << 'ROWS'
+.gitleaks.toml scripts/ci/test-check-packed-files.sh
 .claude/settings.json scripts/guardrails/test-hook-probe.sh
 .claude/settings.json scripts/hermes/test-parity-measure.sh
 .claude/settings.json scripts/lint/test-list-enforced-rules.sh
@@ -310,6 +311,27 @@ if [ "$uv_rc" = 99 ] && [ "$(cat "$fx/calls")" = curl ]; then
 else
     fail "the shell part with test-requirements-resolve.sh did not fetch uv: rc=$uv_rc calls=$(cat "$fx/calls") $(tail -n 1 "$fx/log")"
 fi
+scan_step=$(awk '/^      - name: Put pinned gitleaks on PATH \(packed-files suite\)$/ { on = 1; next } on && /^(      - |  [a-z])/ { exit } on' "$repo/.github/workflows/pr.yml")
+if grep -qF "if: \${{ !job.container.id && !startsWith(matrix.part, 'others ') && contains(needs.pick.outputs.picked, 'test-check-packed-files.sh') }}" <<< "$scan_step"; then
+    pass "a change from a fork gets gitleaks when test-check-packed-files.sh is picked"
+else
+    fail "a change from a fork starts test-check-packed-files.sh without gitleaks"
+fi
+sed '1,/^        run: |$/d; s/^          //' <<< "$scan_step" > "$fx/scan-step"
+mkdir -p "$fx/scan-src" && printf '#!/usr/bin/env bash\necho scanner\n' > "$fx/scan-src/gitleaks" && chmod +x "$fx/scan-src/gitleaks" && tar -czf "$fx/scan.tgz" -C "$fx/scan-src" gitleaks || exit 2
+cat > "$fx/bin/curl" << 'STUB'
+#!/usr/bin/env bash
+while [ "$#" -gt 1 ]; do [ "$1" = -o ] && cp "$SCAN_TGZ" "$2"; shift; done
+STUB
+printf '#!/usr/bin/env bash\ncat > /dev/null\n' > "$fx/bin/sha256sum" && chmod +x "$fx/bin/sha256sum"
+: > "$fx/github-path"
+if ( cd "$fx" && SCAN_TGZ="$fx/scan.tgz" GITHUB_PATH="$fx/github-path" RUNNER_TEMP="$fx" PATH="$fx/bin:$PATH" bash -eo pipefail "$fx/scan-step" ) > "$fx/log" 2>&1 &&
+    [ -s "$fx/github-path" ] && [ "$(PATH="$(cat "$fx/github-path"):$PATH" gitleaks)" = scanner ]; then
+    pass "that step puts gitleaks on PATH"
+else
+    fail "that step does not put gitleaks on PATH: $(tail -n 1 "$fx/log")"
+fi
+rm -f "$fx/bin/sha256sum"
 : > "$fx/scripts/ci/pick-parts.sh"
 if run_part; then fail "an empty part passed"; else pass "an empty part is red"; fi
 printf 'echo n.test.mjs\nexit 1\n' > "$fx/scripts/ci/pick-parts.sh"
