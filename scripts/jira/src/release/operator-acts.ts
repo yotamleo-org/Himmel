@@ -9,17 +9,16 @@ import { byTime, type Baseline, type Declaration, type EventRow, type GoProof, t
 import { appendOperator, type Ctx, f, latestRequests, type Loaded, locked, lockedAcross, operatorFence, readMirror, readOperatorRecords, type ReleaseRecord, ts } from './engine-core.js';
 import { mirrorState, type MirrorState } from '../mirror-cursor.js';
 
-export function declare(ctx: Ctx, o: { project: string; versions: string[]; decision: string; verbatim: string; mode: Declaration['mode'] }): Declaration {
+export function declare(ctx: Ctx, o: { project: string; versions: string[]; decision: string; verbatim: string }): Declaration {
   operatorFence(ctx);
   if (!/^[A-Za-z0-9._-]+$/.test(ctx.release)) throw new Error(`release: bad release name '${ctx.release}'`);
   if (!o.versions.length) throw new Error('release operator declare: --versions needs at least one version');
-  if (o.mode === 'live') throw new Error('release operator declare: a release is declared observe; live waits for the signed activation barrier');
   if (existsSync(f(ctx, 'release.json'))) throw new Error(`release ${ctx.release} is already declared`);
   mkdirSync(ctx.dir, { recursive: true });
   const k = mintKey(ctx.keyPath);
   return withLock(ctx.dir, () => {
     const decl: Declaration = {
-      project: o.project, release: ctx.release, versions: o.versions, current: o.versions[0], mode: o.mode,
+      project: o.project, release: ctx.release, versions: o.versions, current: o.versions[0],
       decision: o.decision, ts: ts(ctx),
     };
     writeSigned(f(ctx, 'release.json'), k, decl);
