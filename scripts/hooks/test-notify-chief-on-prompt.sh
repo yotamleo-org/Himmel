@@ -28,6 +28,7 @@ cat > "$SEND" <<'EOS'
 printf '%s\t%s\n' "$1" "$2" >> "$CALLS_FILE"
 EOS
 export CALLS_FILE="$CALLS"
+if [ -x "$HERE/../handover/inbox-send.sh" ]; then ok "the program the hook starts is in this tree"; else bad "the program the hook starts is in this tree"; fi
 
 fire() {
     local nt="$1" sid="$2"; shift 2
