@@ -2206,17 +2206,17 @@ cf_led="$cf_repo/.git/cr-critic-scores.jsonl"
 HOME="$cf_tmp/home" CR_LEDGER="$cf_led" bash "$cf_root/scripts/handover/set-impl-family.sh" --model gpt-6.2-sol --source "t3:cf-author-1" --actor launcher --worktree "$cf_repo" >/dev/null
 cf_rled="$cf_tmp/route-ledger.jsonl"
 cf_rid="$(HOME="$cf_tmp/home" HIMMEL_ROUTE_LEDGER="$cf_rled" node "$cf_root/scripts/lanes/route.mjs" ask --kind judge --phase first --delta-class trust --head "$cf_sha" --no-lanes --record | jq -er .route_id)"
-printf '{"thread":{"threadId":"cf-claude-1","providerInstanceId":"claudeAgent","model":"claude-opus-5-5","options":[{"id":"effort","value":"high"}]}}\n' > "$cf_tmp/t3/cf-claude-1.json"
+printf '{"thread":{"threadId":"cf-claude-1","providerInstanceId":"claudeAgent","model":"claude-opus-5-6","options":[{"id":"effort","value":"high"}]}}\n' > "$cf_tmp/t3/cf-claude-1.json"
 cat > "$cf_tmp/bin/t3" <<EOF
 #!/usr/bin/env bash
 [ "\${1:-}" = thread ] && [ "\${2:-}" = show ] && cat "$cf_tmp/t3/\${3}.json"
 EOF
 chmod +x "$cf_tmp/bin/t3"
-HOME="$cf_tmp/home" HIMMELCTL_CACHE_DIR="$cf_tmp/cache" bash "$cf_root/scripts/handover/launch-record.sh" cfj1 bare claude-t3 judge "t3:cf-claude-1" claude-opus-5-5 "$cf_rid" high --provider claudeAgent --head "$cf_sha" --branch feat/cf-demo --pr 777 || exit 1
+HOME="$cf_tmp/home" HIMMELCTL_CACHE_DIR="$cf_tmp/cache" bash "$cf_root/scripts/handover/launch-record.sh" cfj1 bare claude-t3 judge "t3:cf-claude-1" claude-opus-5-6 "$cf_rid" high --provider claudeAgent --head "$cf_sha" --branch feat/cf-demo --pr 777 || exit 1
 cf_jd="$(HOME="$cf_tmp/home" HIMMEL_TMP_ROOT="$cf_tmp/disktmp" bash "$cf_root/scripts/judge-dir.sh" --t3 cf-claude-1)" || exit 1
 printf 'reviewed %s\n' "$cf_sha" > "$cf_jd/ev.md" || exit 1
 HOME="$cf_tmp/home" HANDOVER_DIR="$cf_tmp/handover" USER_SLUG=tuser HIMMEL_TMP_ROOT="$cf_tmp/disktmp" HIMMEL_REPO="$cf_repo" CLAUDE_CODE_SESSION_ID="" \
-    bash "$cf_root/scripts/handover/write-verdict.sh" cfj1 GO "$cf_sha" --pr 777 --branch feat/cf-demo --evidence-file "$cf_jd/ev.md" --model claude-opus-5-5 --effort high --provider claudeAgent --thread-id cf-claude-1 --route-id "$cf_rid" >/dev/null || exit 1
+    bash "$cf_root/scripts/handover/write-verdict.sh" cfj1 GO "$cf_sha" --pr 777 --branch feat/cf-demo --evidence-file "$cf_jd/ev.md" --model claude-opus-5-6 --effort high --provider claudeAgent --thread-id cf-claude-1 --route-id "$cf_rid" >/dev/null || exit 1
 cf_vfile="$(find "$cf_tmp/handover" -path '*/verdicts/cfj1/*.md' | head -n 1)"
 [ -n "$cf_vfile" ] && [ -f "$cf_vfile" ] || { echo "FATAL: missing cfj1 verdict fixture" >&2; exit 1; }
 cat > "$cf_tmp/bin/gh" <<'CFGH'
@@ -2279,7 +2279,7 @@ assert_has "$cf_out" "does not match PR branch" "CF.7 refusal names branch misma
 cf_nat_jd="$(HOME="$cf_tmp/home" HIMMEL_TMP_ROOT="$cf_tmp/disktmp" bash "$cf_root/scripts/judge-dir.sh" 777)" || exit 1
 printf 'native reviewed %s\n' "$cf_sha" > "$cf_nat_jd/ev.md" || exit 1
 HOME="$cf_tmp/home" HANDOVER_DIR="$cf_tmp/handover" USER_SLUG=tuser HIMMEL_TMP_ROOT="$cf_tmp/disktmp" HIMMEL_REPO="$cf_repo" CLAUDE_CODE_SESSION_ID="11111111-2222-3333-4444-555555555555" \
-    bash "$cf_root/scripts/handover/write-verdict.sh" cfjnat GO "$cf_sha" --pr 777 --branch feat/cf-demo --evidence-file "$cf_nat_jd/ev.md" --model claude-opus-5-5 --effort high --route-id "$cf_rid" >/dev/null || exit 1
+    bash "$cf_root/scripts/handover/write-verdict.sh" cfjnat GO "$cf_sha" --pr 777 --branch feat/cf-demo --evidence-file "$cf_nat_jd/ev.md" --model claude-opus-5-6 --effort high --route-id "$cf_rid" >/dev/null || exit 1
 cf_nat_vfile="$(find "$cf_tmp/handover" -path '*/verdicts/cfjnat/*.md' | head -n 1)"
 [ -n "$cf_nat_vfile" ] && [ -f "$cf_nat_vfile" ] || exit 1
 cf_out="$(cf_run judge-go --cross-family --pr 777 --branch feat/cf-demo --head "$cf_sha" --verdict "$cf_nat_vfile" 2>&1)"; cf_rc=$?
@@ -2288,14 +2288,14 @@ assert_has "$cf_out" "requires a T3 cross-family verdict" "CF.8 refusal names T3
 cf_nogo_jd="$(HOME="$cf_tmp/home" HIMMEL_TMP_ROOT="$cf_tmp/disktmp" bash "$cf_root/scripts/judge-dir.sh" --t3 cf-nogo-ci)" || exit 1
 printf 'class: other\nclass-reason: ci red only\n\nci red only at %s\n' "$cf_sha" > "$cf_nogo_jd/ev.md" || exit 1
 HOME="$cf_tmp/home" HANDOVER_DIR="$cf_tmp/handover" USER_SLUG=tuser HIMMEL_TMP_ROOT="$cf_tmp/disktmp" HIMMEL_REPO="$cf_repo" CLAUDE_CODE_SESSION_ID="" \
-    bash "$cf_root/scripts/handover/write-verdict.sh" cfjnogo NO-GO "$cf_sha" --pr 777 --branch feat/cf-demo --evidence-file "$cf_nogo_jd/ev.md" --model claude-opus-5-5 --effort high --provider claudeAgent --thread-id cf-nogo-ci --route-id "$cf_rid" --cause ci --judge judge >/dev/null || exit 1
+    bash "$cf_root/scripts/handover/write-verdict.sh" cfjnogo NO-GO "$cf_sha" --pr 777 --branch feat/cf-demo --evidence-file "$cf_nogo_jd/ev.md" --model claude-opus-5-6 --effort high --provider claudeAgent --thread-id cf-nogo-ci --route-id "$cf_rid" --cause ci --judge judge >/dev/null || exit 1
 cf_nogo_vfile="$(find "$cf_tmp/handover" -path '*/verdicts/cfjnogo/judge.md' | head -n 1)"
 [ -n "$cf_nogo_vfile" ] && [ -f "$cf_nogo_vfile" ] || exit 1
 cf_nogo_hash="$(HOME="$cf_tmp/home" bash -c '. "$1"; go_record_sha256' _ "$cf_root/scripts/lib/go-gate.sh" < "$cf_nogo_vfile")" || exit 1
 sleep 1
 printf 'supersedes cfjnogo: ci rerun green at %s\n' "$cf_sha" > "$cf_jd/ev-sup.md" || exit 1
 HOME="$cf_tmp/home" HANDOVER_DIR="$cf_tmp/handover" USER_SLUG=tuser HIMMEL_TMP_ROOT="$cf_tmp/disktmp" HIMMEL_REPO="$cf_repo" CLAUDE_CODE_SESSION_ID="" \
-    bash "$cf_root/scripts/handover/write-verdict.sh" cfj1 GO "$cf_sha" --pr 777 --branch feat/cf-demo --evidence-file "$cf_jd/ev-sup.md" --model claude-opus-5-5 --effort high --provider claudeAgent --thread-id cf-claude-1 --route-id "$cf_rid" --supersedes "cfjnogo/judge:$cf_nogo_hash" --judge sup-go >/dev/null || exit 1
+    bash "$cf_root/scripts/handover/write-verdict.sh" cfj1 GO "$cf_sha" --pr 777 --branch feat/cf-demo --evidence-file "$cf_jd/ev-sup.md" --model claude-opus-5-6 --effort high --provider claudeAgent --thread-id cf-claude-1 --route-id "$cf_rid" --supersedes "cfjnogo/judge:$cf_nogo_hash" --judge sup-go >/dev/null || exit 1
 cf_sup_vfile="$(find "$cf_tmp/handover" -path '*/verdicts/cfj1/sup-go.md' | head -n 1)"
 [ -n "$cf_sup_vfile" ] && [ -f "$cf_sup_vfile" ] || exit 1
 cf_out="$(cf_run judge-go --cross-family --pr 777 --branch feat/cf-demo --head "$cf_sha" --verdict "$cf_sup_vfile" 2>&1)"; cf_rc=$?
@@ -2303,7 +2303,7 @@ assert_eq "$cf_rc" 0 "CF.9 --cross-family honors authenticated supersession of s
 cf_def_jd="$(HOME="$cf_tmp/home" HIMMEL_TMP_ROOT="$cf_tmp/disktmp" bash "$cf_root/scripts/judge-dir.sh" --t3 cf-nogo-def)" || exit 1
 printf 'class: other\nclass-reason: blocking defect\n\nblocking defect at %s\n' "$cf_sha" > "$cf_def_jd/ev.md" || exit 1
 HOME="$cf_tmp/home" HANDOVER_DIR="$cf_tmp/handover" USER_SLUG=tuser HIMMEL_TMP_ROOT="$cf_tmp/disktmp" HIMMEL_REPO="$cf_repo" CLAUDE_CODE_SESSION_ID="" \
-    bash "$cf_root/scripts/handover/write-verdict.sh" cfjdef NO-GO "$cf_sha" --pr 777 --branch feat/cf-demo --evidence-file "$cf_def_jd/ev.md" --model claude-opus-5-5 --effort high --provider claudeAgent --thread-id cf-nogo-def --route-id "$cf_rid" --judge judge >/dev/null || exit 1
+    bash "$cf_root/scripts/handover/write-verdict.sh" cfjdef NO-GO "$cf_sha" --pr 777 --branch feat/cf-demo --evidence-file "$cf_def_jd/ev.md" --model claude-opus-5-6 --effort high --provider claudeAgent --thread-id cf-nogo-def --route-id "$cf_rid" --judge judge >/dev/null || exit 1
 cf_out="$(cf_run judge-go --cross-family --pr 777 --branch feat/cf-demo --head "$cf_sha" --verdict "$cf_sup_vfile" 2>&1)"; cf_rc=$?
 assert_eq "$cf_rc" 8 "CF.10 --cross-family still vetoes on unsuperseded defect NO-GO (rc 8)"
 assert_has "$cf_out" "vetoed by judge NO-GO" "CF.10 refusal names judge NO-GO veto"
@@ -2410,7 +2410,7 @@ cn_rr() {
     CN_SHA="$1" cn_x bash "$cn_own/scripts/cr/review-round.sh" judge-go --cross-family --pr 777 --branch feat/cn-demo --head "$1" --verdict "$2" 2>&1
 }
 cn_newrid; cn_ask "$cn_RID" deep first trust "$cn_J"
-cn_t3v cn1 GO "$cn_J" "$cn_RID" claudeAgent claude-opus-5-5 high claude-t3 root || fail "CF.N fixture: root"
+cn_t3v cn1 GO "$cn_J" "$cn_RID" claudeAgent claude-opus-5-6 high claude-t3 root || fail "CF.N fixture: root"
 cn_nq1="$cn_HR/$cn_SC/verdicts/cn1"
 cn_nfile="$cn_nq1/delta-noop-$cn_H1.md"
 cn_resign "$cn_nq1/root.md" cn1 "delta-noop-$cn_H1" "s/for head \`$cn_J\`/for head \`$cn_H1\`/;s/^(pr: 777)\$/\\1\\ndelta: no-op\\ndelta-judged: $cn_J\\ndelta-class: none\\ndelta-main: $(cn_g -C "$cn_own" rev-parse HEAD)/;/^branch: /d" \
@@ -2429,7 +2429,7 @@ assert_has "$cn_out" "have a judge rule on $cn_H1 itself" "CF.N1 names the way o
 assert_eq "$(jq -c 'select(.delta == "no-op")' "$cn_led" | wc -l | tr -d ' ')" 0 "CF.N1 writes no ledger row"
 
 cn_newrid; cn_ask "$cn_RID" deep first trust "$cn_J"
-cn_t3v cnq1 NO-GO "$cn_J" "$cn_RID" claudeAgent claude-opus-5-5 high claude-t3 anchor || fail "CF.F fixture: anchor"
+cn_t3v cnq1 NO-GO "$cn_J" "$cn_RID" claudeAgent claude-opus-5-6 high claude-t3 anchor || fail "CF.F fixture: anchor"
 cn_newrid; cn_ask "$cn_RID" standard re-judge finding "$cn_H1" "$cn_J" cnq1
 cn_t3v cnf1 GO "$cn_H1" "$cn_RID" claudeAgent claude-sonnet-5-5 high claude-t3 h || fail "CF.F fixture: finding GO"
 cn_out="$(cn_rr "$cn_H1" "$(cn_vpath cnf1 h)")"; cn_rc=$?
@@ -2440,12 +2440,12 @@ cn_out="$(cn_rr "$cn_HT" "$(cn_vpath cnf2 h)")"; cn_rc=$?
 assert_eq "$cn_rc" 8 "CF.F2 the same with a trust delta refuses (rc 8)"
 assert_has "$cn_out" "below the required deep" "CF.F2 names the route-class reason"
 cn_nsid="66666666-6666-4666-8666-666666666666"
-printf '{"type":"assistant","message":{"model":"claude-opus-5-5"}}\n' > "$cn_tmp/home/.claude/projects/nat/$cn_nsid.jsonl"
+printf '{"type":"assistant","message":{"model":"claude-opus-5-6"}}\n' > "$cn_tmp/home/.claude/projects/nat/$cn_nsid.jsonl"
 cn_newrid; cn_ask "$cn_RID" deep first trust "$cn_J"; cn_rjn=$cn_RID
 cn_x bash "$cn_real/scripts/handover/launch-record.sh" cnl-nat bare native judge "$cn_nsid" opus "$cn_rjn" high >/dev/null || fail "CF.F fixture: native launch"
 cn_njd="$(cn_x bash "$cn_real/scripts/judge-dir.sh" 777 n)"; printf 'native checked %s\n' "$cn_J" > "$cn_njd/ev.md"
 CN_SESSION="$cn_nsid" cn_x bash "$cn_real/scripts/handover/write-verdict.sh" cnqn GO "$cn_J" --pr 777 --branch feat/cn-demo --evidence-file "$cn_njd/ev.md" \
-    --model claude-opus-5-5 --effort high --route-id "$cn_rjn" --judge anchor >/dev/null || fail "CF.F fixture: native anchor"
+    --model claude-opus-5-6 --effort high --route-id "$cn_rjn" --judge anchor >/dev/null || fail "CF.F fixture: native anchor"
 cn_newrid; cn_ask "$cn_RID" standard re-judge finding "$cn_H1" "$cn_J" cnqn
 cn_t3v cnf3 GO "$cn_H1" "$cn_RID" claudeAgent claude-sonnet-5-5 high claude-t3 h || fail "CF.F fixture: native-anchored GO"
 cn_out="$(cn_rr "$cn_H1" "$(cn_vpath cnf3 h)")"; cn_rc=$?
@@ -2665,7 +2665,7 @@ jn_ev_dir="$(HOME="$jn_tmp/home" HIMMEL_TMP_ROOT="$jn_tmp/disktmp" bash "$jn_roo
 jn_write() {
     local qid="$1" ans="$2" head="$3"; shift 3
     printf 'class: other\nclass-reason: fixture\n\nabout %s at %s; jnng is answered\n' "$ans" "$head" > "$jn_ev_dir/$qid-$ans.md"
-    jn_out="$(jn_env bash "$jn_root/scripts/handover/write-verdict.sh" "$qid" "$ans" "$head" --evidence-file "$jn_ev_dir/$qid-$ans.md" --model claude-opus-5-5 --effort high "$@")"; jn_rc=$?
+    jn_out="$(jn_env bash "$jn_root/scripts/handover/write-verdict.sh" "$qid" "$ans" "$head" --evidence-file "$jn_ev_dir/$qid-$ans.md" --model claude-opus-5-6 --effort high "$@")"; jn_rc=$?
 }
 jn_go() { jn_out="$(jn_env bash "$jn_root/scripts/cr/review-round.sh" judge-go --branch feat/jn-demo --head "$jn_head")"; jn_rc=$?; }
 jn_file() { find "$jn_ho" -path "*/verdicts/$1/$2.md" | head -n 1; }

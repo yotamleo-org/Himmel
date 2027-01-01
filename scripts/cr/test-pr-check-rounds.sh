@@ -22,7 +22,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 tmp="$(fixture_mktemp_dir)" || exit 1
 trap 'rm -rf "$tmp"' EXIT
 fails=0
-export HIMMEL_VERDICT_MODEL=claude-opus-5-5 HIMMEL_VERDICT_EFFORT=high
+export HIMMEL_VERDICT_MODEL=claude-opus-5-6 HIMMEL_VERDICT_EFFORT=high
 export HIMMEL_CEILINGS_LEDGER="$tmp/no-ceilings-ledger.tsv"
 case "${HIMMEL_CEILINGS_LEDGER:-}" in "$tmp"/*) ;; *) echo "FAIL: the ceilings ledger is not pinned inside the temp dir"; exit 1 ;; esac
 pass() { printf 'ok - %s\n' "$1"; }
