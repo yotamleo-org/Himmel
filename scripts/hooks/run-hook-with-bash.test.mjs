@@ -1733,8 +1733,10 @@ test('changed while it ran, in the chain of a session: a block in JSON arrives a
 test('changed while it ran: guard data that is put right is verified again for the next check', () => {
   const files = { [STARTER]: 'exit 0\n', [DATA]: '{}\n' };
   withStarted(files, [], ({ at, write }) => {
+    const records = process.env.HIMMEL_HOOK_INTEGRITY_DIR;
+    writeFileSync(join(records, 'put-right.json'), readFileSync(join(records, 'started.json')));
     const cache = new Map();
-    const ok = () => verifyProjectHookIntegrity(at(STARTER), 'started', cache).ok;
+    const ok = () => verifyProjectHookIntegrity(at(STARTER), 'put-right', cache).ok;
     write(DATA, '{"a":1}\n');
     assert.equal(ok(), false);
     write(DATA, files[DATA]);
