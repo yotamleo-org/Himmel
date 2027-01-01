@@ -2106,7 +2106,7 @@ do_core() {
     snapshot_user_edits
     remember_written
     trap 'INSTALL_RC=$?; release_index_lock; [[ $INSTALL_RC -eq 0 ]] || mark_install_pending' EXIT
-    local -a private=(.claude/settings.local.json .claude/worktrees/ .env)
+    local -a private=(.claude/settings.local.json .claude/worktrees/ .env .single-writer)
     [[ "$CODEX_STATE" != ready ]] || private+=(.claude/logs/)
     ensure_git_exclude "${private[@]}" || exit 1
     copy_portable
