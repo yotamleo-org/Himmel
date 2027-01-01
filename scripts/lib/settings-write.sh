@@ -78,6 +78,7 @@ _settings_lock() {
     if [ "$tries" -ge 50 ]; then
       holder=unknown
       if [ -r "$lock" ]; then read -r holder < "$lock" || holder="${holder:-unknown}"; fi
+      case "$holder" in *[!0-9]*) holder=unknown ;; esac
       echo "settings-write: $lock is held by process $holder or cannot be created; $1 is unchanged. If no such process runs, remove that file and run this step again." >&2
       return 1
     fi

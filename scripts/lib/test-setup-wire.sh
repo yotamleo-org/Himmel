@@ -103,6 +103,9 @@ sleep 0 & gone=$!; wait "$gone"
 printf '{"a":1}' > "$l"; printf '%s\n' "$gone" > "$l.lock"
 out="$(settings_keep_history "$l" 2>&1)" && rc=0 || rc=$?
 check "history: the lock of a dead writer is named, not taken" "$rc:$(cat "$l"):$(printf '%s' "$out" | grep -c "by process $gone.*remove that file")" '1:{"a":1}:1'
+printf 'private words\n' > "$td/words"; rm -f "$l.lock"; ln -s "$td/words" "$l.lock"
+out="$(settings_keep_history "$l" 2>&1)" && rc=0 || rc=$?
+check "history: words in the lock file are not printed" "$rc:$(printf '%s' "$out" | grep -c 'by process unknown'):$(printf '%s' "$out" | grep -c private)" '1:1:0'
 rm -f "$l.lock"; settings_keep_history "$l" >/dev/null
 check "history: the lock is gone after a write" "$(jq -c . "$l"):$([ -e "$l.lock" ] && echo locked || echo free)" '{"a":1,"cleanupPeriodDays":180}:free'
 

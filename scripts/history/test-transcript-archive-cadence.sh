@@ -393,6 +393,7 @@ days_in() { printf '{"cleanupPeriodDays": %s}\n' "$2" > "$1"; }
 days_in "$proj/.claude/settings.json" 30
 out="$(in_proj)"
 has "a project's own 30 stands over the user's 180: WARN" "$out" "$proj/.claude/settings.json (30 days, it stands over your own number in this project)"
+has "a traced git does not hide the project's 30" "$(cd "$proj/sub" && GIT_TRACE=1 period)" "$proj/.claude/settings.json (30 days"
 has "its repair names that file" "$out" "180 in $proj/.claude/settings.json, or remove it there"
 retention 30; has "with both below 180 the repair names both files" "$(in_proj)" "180 in $CLAUDE_CONFIG_DIR/settings.json; the extra homes take it over when they are seeded again; raise cleanupPeriodDays to 180 in $proj/.claude/settings.json"; retention 180
 mkdir -p "$HOME/.claude-openrouter"; days_in "$HOME/.claude-openrouter/settings.json" 30

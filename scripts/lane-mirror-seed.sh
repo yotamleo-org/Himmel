@@ -172,7 +172,7 @@ config_seed_stale() {
     if [ -f "${HOME}/.claude/$s" ]; then
       [ ! "${HOME}/.claude/$s" -nt "$CONFIG_DIR/.seeded" ] || return 0
     elif [ -f "$CONFIG_DIR/$s" ]; then
-      return 0
+      [ "$s" = settings.json ] && [ -n "$(lane_main_history)" ] || return 0
     fi
   done
   for d in commands skills hooks agents plugins/marketplaces; do

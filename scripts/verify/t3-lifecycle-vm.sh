@@ -498,8 +498,11 @@ EOF
 
 seed_adopter() { vexec "$(seed_script)"; }
 
+KEPT='{cleanupPeriodDays: 180}'
+kept_after() { if grep -q '^settings_keep_history()' "$1/scripts/lib/settings-write.sh"; then echo '{cleanupPeriodDays: 180}'; else echo '{}'; fi; }
+
 # shellcheck disable=SC2016
-seed_settings_kept() { vexec 'q="del(.enabledPlugins | select(. == {})) | del(.extraKnownMarketplaces | select(. == {}))"; a=$(jq -S "$q" "$HOME/.claude/settings.json") && b=$(jq -S "{cleanupPeriodDays: 180} + . | $q" "$HOME/.t3-harness/seed-settings.json") && [ -n "$a" ] && diff <(echo "$a") <(echo "$b")'; }
+seed_settings_kept() { vexec 'q="del(.enabledPlugins | select(. == {})) | del(.extraKnownMarketplaces | select(. == {}))"; a=$(jq -S "$q" "$HOME/.claude/settings.json") && b=$(jq -S "'"$KEPT"' + . | $q" "$HOME/.t3-harness/seed-settings.json") && [ -n "$a" ] && diff <(echo "$a") <(echo "$b")'; }
 
 # shellcheck disable=SC2016
 seed_file_kept() { vexec 'grep -q "^adopter file:" "$HOME/t3-adopter-keep.txt"'; }
@@ -600,6 +603,7 @@ run_path() {
     inv="$(TMPDIR="$HOME/himmel_tmp" tmpdir)" || return 4
     TMP_DIRS+=("$inv")
     tag="t3-run-$short-$path"
+    KEPT="$(kept_after "$t_head")"
     chain="fresh: install@head -> uninstall"
     [ "$path" = upgrade ] && chain="upgrade: install@base -> upgrade@head -> uninstall"
     seed_adopter || { say "cannot seed the adopter files"; setup=1; }

@@ -374,6 +374,11 @@ seed_config_dir
    cp.execFileSync('bash',['-c','CONFIG_DIR="$2"; . "$1" && lane_set_history 200','sh',path.join(scripts,'lane-mirror-seed.sh'),f.dir]);
    assert.strictEqual(seeded().cleanupPeriodDays,200);assert.strictEqual(fs.readFileSync(kept,'utf8'),before,'the settings file was rewritten in place');fs.rmSync(kept);
    fs.writeFileSync(moved,'{}');run(f);assert.strictEqual(seeded().cleanupPeriodDays,undefined);assert.strictEqual(seeded().theme,'dark');
+   fs.rmSync(path.join(f.home,'.claude','settings.json'));
+   for(const text of ['{"cleanupPeriodDays":180}','{}']) {
+    fs.writeFileSync(moved,text);run(f);const stamp=path.join(f.dir,'.seed-fingerprint'),first=fs.statSync(stamp).mtimeMs;
+    assert.strictEqual(seeded().theme,undefined);run(f);assert.strictEqual(fs.statSync(stamp).mtimeMs,first,'an unchanged home was seeded again');
+   }
   });
   test(lane+': two delayed stale contenders preserve a fresh acquisition',()=>raceRun(setup(lane)));
   test(lane+': two contenders delayed after final stat cannot rename the fresh lock',()=>raceRun(setup(lane),'rename'));

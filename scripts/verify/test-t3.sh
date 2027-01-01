@@ -162,12 +162,15 @@ if command -v jq >/dev/null 2>&1; then
     check "the uninstall verdict allows Claude to update its config" adopter 'o="$(verdict unused)" && [ -z "$o" ]'
     rm "$TMP/adopter/.claude.json"
     check "the uninstall verdict reports a deleted Claude config" adopter 'o="$(verdict unused)" && grep -qF ".claude.json" <<<"$o"'
-    mkdir -p "$TMP/sk/.claude" "$TMP/sk/.t3-harness"
+    mkdir -p "$TMP/sk/.claude" "$TMP/sk/.t3-harness" "$TMP/oldhead/scripts/lib"
+    echo 'atomic_settings_write() { :; }' >"$TMP/oldhead/scripts/lib/settings-write.sh"
     echo '{"env":{"A":"1"}}' >"$TMP/sk/.t3-harness/seed-settings.json"
     echo '{"cleanupPeriodDays":180,"env":{"A":"1"},"enabledPlugins":{},"extraKnownMarketplaces":{}}' >"$TMP/sk/.claude/settings.json"
     check "settings compare ignores empty claude-CLI containers" env HOME="$TMP/sk" bash -c '. "$1"; vexec() { bash -c "$1"; }; seed_settings_kept' _ "$LIFE"
     echo '{"env":{"A":"1"}}' >"$TMP/sk/.claude/settings.json"
     check "settings compare flags a session history period that the uninstall removed" refuses env HOME="$TMP/sk" bash -c '. "$1"; vexec() { bash -c "$1"; }; seed_settings_kept' _ "$LIFE"
+    check "settings compare expects no number from a head that writes none" env HOME="$TMP/sk" bash -c '. "$1"; vexec() { bash -c "$1"; }; KEPT="$(kept_after "$2")"; seed_settings_kept' _ "$LIFE" "$TMP/oldhead"
+    check "a head that writes the number is expected to leave it" test "$(inlib 'kept_after "$REPO_ROOT"')" = '{cleanupPeriodDays: 180}'
     echo '{"cleanupPeriodDays":180,"env":{"A":"1"},"enabledPlugins":{"x@y":true}}' >"$TMP/sk/.claude/settings.json"
     check "settings compare still flags a leftover plugin entry" refuses env HOME="$TMP/sk" bash -c '. "$1"; vexec() { bash -c "$1"; }; seed_settings_kept' _ "$LIFE"
     rm "$TMP/sk/.claude/settings.json" "$TMP/sk/.t3-harness/seed-settings.json"
