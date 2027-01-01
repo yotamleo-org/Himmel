@@ -52,3 +52,4 @@
 ^(scripts/(jira|bitbucket|himmel-run)|plugins/himmel-(gh|jira)|marketplace/plugins/(himmel-bus|luna-mcp))/.*([^d]|[^m]d|[^.]md)$	scripts/ci/test-pr-plan.sh	wide
 ^scripts/.*\.(sh|mjs|js|ts|py)$	scripts/cr/test-cr-guarded-closure.sh	wide
 ^scripts/lint/shell-lint-baseline\.tsv$	scripts/luna/test-post-merge-refresh.sh	wide
+^scripts/hooks/run-hook-with-bash\.js$	go:core
