@@ -2072,6 +2072,10 @@ fi
 pass=0 fail=0 skip=0 ran=0
 stop_on_fail="${SUITE_STOP_ON_FAIL:-}"
 unset SUITE_STOP_ON_FAIL
+checkout_guard="${SUITE_CHECKOUT_GUARD:-}"
+unset SUITE_CHECKOUT_GUARD
+_guard_on=0 _guard_wrote=0 _guard_pending=0 _guard_mute=0 _guard_seen=$'\n'
+_gs_suite=() _gs_rel=() _gs_key=() _gs_mf=() _gs_was=() _gs_red=""
 stopped=0
 stopped_suites=""
 skipped_ran=0
@@ -3023,6 +3027,73 @@ _lane_retire_live() {
   rm -f "$_lane_live.$_attempt.3" 2>/dev/null || true
   exit 2
 }
+_guard() { bash -c "$_guard_text" checkout-guard "$1" "$_guard_root" "$_guard_head"; }
+_guard_put_back() {
+  _guard restore >/dev/null && return 0
+  echo "run-shell-tests.sh: the checkout cannot be put back after $1 — refusing to run more suites" >&2
+  exit 2
+}
+_guard_suite() {
+  local found
+  found=$(_guard check) && return 0
+  _guard_put_back "$suite"
+  _guard_wrote=1
+  _guard_seen+="$found"$'\n'
+  printf '[CHECKOUT] %s — wrote into the checkout (%s); its result is void, and the checkout is put back\n' "$suite" "$(head -n 20 <<<"$found" | paste -sd ' ' -)" | tee -a "$log"
+  [ "$rc" -ne 0 ] || rc=1
+}
+_guard_hold() {
+  _gs_suite+=("$suite") _gs_rel+=("$relpath") _gs_key+=("$suite_key") _gs_mf+=("${mf_rel:-}")
+  if [ "$rc" -eq 0 ] && [ "$_attempt" -eq 1 ]; then _gs_was+=(""); else
+    _gs_was+=(red)
+    _gs_red="$suite"
+  fi
+}
+_guard_settle() {
+  [ "$_guard_pending" -eq 1 ] || return 0
+  _lanes_drain
+  local _next=("$suite" "$relpath" "$suite_key" "${mf_rel:-}" "${suite_alone:-0}") _gs_i _wave _wrote
+  _wave=$(_guard check) || [ $? -eq 1 ] || _guard_mute=1
+  [ "$_guard_mute" -eq 0 ] || {
+    echo "run-shell-tests.sh: the checkout cannot be read after the suites that ran at once — refusing to run more suites" >&2
+    exit 2
+  }
+  [ -n "$_wave" ] || [ -z "$_gs_red" ] || {
+    echo "run-shell-tests.sh: no write is left to name a writer, and the first result of $_gs_red was red or a second try — refusing to run more suites" >&2
+    exit 2
+  }
+  _guard_put_back "the suites that ran at once"
+  _guard_pending=0 _guard_seen=$'\n'
+  echo "[CHECKOUT] a suite wrote into the checkout; the ${#_gs_suite[@]} whose results were not yet in run again, one at a time"
+  for (( _gs_i = 0; _gs_i < ${#_gs_suite[@]}; _gs_i++ )); do
+    suite="${_gs_suite[_gs_i]}" relpath="${_gs_rel[_gs_i]}" suite_key="${_gs_key[_gs_i]}" mf_rel="${_gs_mf[_gs_i]}" suite_alone=0
+    if [ "$stopped" -eq 1 ]; then
+      stopped_suites="${stopped_suites}  ${suite}
+"
+      manifest_add "unrun ${mf_rel:-}"
+    elif [ "$budget_expired" -eq 1 ] || [ $(( SECONDS - run_start )) -ge "$SUITE_RUN_BUDGET" ]; then
+      [ "$budget_expired" -eq 1 ] || rotate_next="$relpath"
+      budget_expired=1
+      unrun_suites="${unrun_suites}  ${suite}
+"
+      manifest_add "unrun ${mf_rel:-}"
+    else
+      lane_suite[0]="$suite" lane_start[0]=$SECONDS
+      _suite_attempts
+      lane_suite[0]=""
+      _suite_account
+      [ -z "${_gs_was[_gs_i]}" ] || [ "$rc" -ne 0 ] || [ "$_attempt" -eq 2 ] || printf '[CHECKOUT] %s — red or a second try beside a writer, and green on its run again\n' "$suite"
+    fi
+  done
+  while IFS= read -r _wrote; do
+    [ -z "$_wrote" ] || [[ $_guard_seen == *$'\n'"$_wrote"$'\n'* ]] || {
+      echo "run-shell-tests.sh: $_wrote was written and no suite repeated it alone — refusing to run more suites" >&2
+      exit 2
+    }
+  done <<< "$_wave"
+  _gs_suite=() _gs_rel=() _gs_key=() _gs_mf=() _gs_was=() _gs_red=""
+  suite="${_next[0]}" relpath="${_next[1]}" suite_key="${_next[2]}" mf_rel="${_next[3]}" suite_alone="${_next[4]}"
+}
 _suite_attempts() {
   _attempt=1
   _lane_retired_attempt=""
@@ -3217,6 +3288,10 @@ WITNESSMSGS
     exit 2
   fi
 
+  _guard_wrote=0
+  if [ "$_guard_on" -eq 1 ] && [ -z "${_lane_live:-}" ]; then _guard_suite; fi
+  [ "$_guard_wrote" -eq 0 ] || break
+
   if [ "$rc" -ne 0 ] && [ "$live_fail" -eq 0 ] && [ "$_attempt" -eq 1 ] && _suite_quarantined "$suite_key"; then
     if [ "$capped" -eq 1 ]; then
       printf '[NO-RETRY] %s is tier quarantine and exceeded its %ss cap; a rerun cannot change the run'\''s result\n' "$suite" "$suite_timeout"
@@ -3312,6 +3387,7 @@ ${suite_key#"$manifest_root"/}
       esac
     fi
   fi
+  [ "$_guard_wrote" -eq 0 ] || _quar=0 _cap_alert=0
   _mf_rc=$_told_rc
   [ "$_cap_alert" -eq 0 ] || _mf_rc=0
   manifest_add "ran $_mf_rc ${mf_rel:-}"
@@ -3493,11 +3569,20 @@ _lane_reap() {
   # shellcheck disable=SC1090  # written by _lane_launch above
   . "$_res"
   lane_suite[_i]=""
-  timed_out=$((timed_out + _w_timed_out))
   witness_watched=$((witness_watched + _w_witness_watched))
   witness_hard=$((witness_hard + _w_witness_hard))
   witness_warn=$((witness_warn + _w_witness_warn))
-  _suite_account
+  if [ "$_guard_on" -eq 1 ] && [ "$_guard_pending" -eq 0 ]; then
+    _guard check >/dev/null
+    case $? in 0) ;; 1) _guard_pending=1 ;; *) _guard_pending=1 _guard_mute=1 ;; esac
+  fi
+  if [ "$_guard_pending" -eq 1 ]; then
+    _guard_hold
+  else
+    timed_out=$((timed_out + _w_timed_out))
+    _guard_wrote=0
+    _suite_account
+  fi
   rm -rf "${lane_out[_i]}"
   lane_out[_i]=""
   suite="$_s" relpath="$_r" suite_key="$_k" mf_rel="$_m"
@@ -3644,6 +3729,20 @@ if [ "$list_only" -eq 0 ]; then
   scan_root_abort_if_vanished
 fi
 
+if [ -n "$checkout_guard" ] && [ "$list_only" -eq 0 ]; then
+  _guard_rc=2
+  if _guard_text=$(cat -- "$checkout_guard") && [ -n "$_guard_text" ] &&
+    _guard_root=$(git -C "$scan_resolved" rev-parse --show-toplevel) && _guard_head=$(git -C "$scan_resolved" rev-parse HEAD); then
+    _guard_rc=0
+    _guard check >/dev/null || _guard_rc=$?
+  fi
+  case "$_guard_rc" in
+    0) _guard_on=1 ;;
+    1) echo "[CHECKOUT] the checkout was not clean at the start, so no suite's write is put back" ;;
+    *) echo "run-shell-tests.sh: the checkout guard gave no answer — refusing to run suites" >&2; exit 2 ;;
+  esac
+fi
+
 n_bwrap=0 n_direct=0
 [ "$list_only" -eq 1 ] || suites_open=1
 while IFS= read -r suite <&3; do
@@ -3700,6 +3799,7 @@ while IFS= read -r suite <&3; do
   fi
   if [ "$suite_jobs" -gt 1 ]; then
     if [ "$suite_alone" -eq 1 ]; then _lanes_drain; else _lane_free; fi
+    _guard_settle
   fi
 
   if [ "$stopped" -eq 1 ]; then
@@ -3737,7 +3837,10 @@ while IFS= read -r suite <&3; do
     _lane_launch "$lane_free"
   fi
 done 3< "$suites_file"
-[ "$suite_jobs" -le 1 ] || _lanes_drain
+if [ "$suite_jobs" -gt 1 ]; then
+  _lanes_drain
+  _guard_settle
+fi
 suites_open=0
 
 if [ "$list_only" -eq 0 ] && [ "$sentinel_owner" -eq 1 ] && [ "$budget_expired" -eq 0 ] && [ -z "$stopped_suites" ]; then
