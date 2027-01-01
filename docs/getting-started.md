@@ -4,8 +4,8 @@ Audience: newcomer. You have a Mac or a Linux computer and talk to a coding
 agent. You type sentences. The same steps as commands are folded away for those
 who want them. On a Mac you need Apple Silicon; Intel Macs are not supported.
 
-himmel puts checks around the agent you already use, and a second reading in
-front of your pull request. Five phases take you there: paste, choose, see it
+himmel puts checks around the agent you already use, and a cross-family code review
+in front of your pull request. Five phases take you there: paste, choose, see it
 hold, first change, go on.
 
 You need [git](https://git-scm.com/downloads), and
@@ -51,7 +51,7 @@ The agent asks you:
   and waits for your yes.
 
 It commits the install on a branch of its own. In a project without a remote it
-then joins that branch to your main branch. In a project with a remote it opens
+then merges that branch into your main branch. In a project with a remote it opens
 a pull request, and you merge it in the browser. After that, say:
 
 ```text
@@ -93,7 +93,7 @@ the last two lines.
 <details>
 <summary>No project to try it on? Make a spare one</summary>
 
-The first two lines tell git who you are. You need them once per computer.
+The first two lines set your git identity. You need them once per computer.
 
 ```bash
 git config --global user.name "Your Name"
@@ -102,7 +102,7 @@ mkdir ~/try-himmel && cd ~/try-himmel && git init -b main
 git commit --allow-empty -m "chore: first commit"
 ```
 
-This is enough up to the second reading in phase 4. A pull request needs a remote.
+This is enough up to the code review in phase 4. A pull request needs a remote.
 To try that too, make an empty repository on GitHub and connect it now, before the
 install:
 
@@ -141,17 +141,17 @@ Where the git check ends:
 
 <a id="your-first-loop"></a>
 
-## 4. First change, and a second reading
+## 4. First change, and a cross-family code review
 
-Each change gets a folder and a branch of its own, so your main folder stays as
-it is. In the same thread, say:
+Each change gets a git worktree and a branch of its own, so your main checkout stays
+as it is. In the same thread, say:
 
 ```text
 Start a change on the branch feat/try-himmel with scripts/worktree.sh. Add hello.txt there with one line of text and commit it. The ticket reference is #1.
 ```
 
-You should see a new folder, `.claude/worktrees/feat+try-himmel`, that holds the
-commit. Your main folder has no `hello.txt`.
+You should see a new worktree, `.claude/worktrees/feat+try-himmel`, that holds the
+commit. Your main checkout has no `hello.txt`.
 
 Two rules to know for your own changes:
 
@@ -160,30 +160,35 @@ Two rules to know for your own changes:
 - The commit message starts with a type, such as `feat:`, and a ticket reference such as
   `#1` is in it. You have no tickets? [Switch that rule off](troubleshooting.md#committing).
 
-**Now the second reading.** You ask for it; it does not start by itself. The
-install put two skills for it into the project, `reader` and `judge`, for Claude,
-Codex and Grok Build. Open a new thread in the project folder, if you can with an
-agent of another model family than the one that made the change, and say:
+**Now the cross-family code review.** A model of another family than the author's
+reads the diff, so it is not the author grading its own work. You start it; it does
+not run by itself. The install put two skills for it into the project, `reader` and
+`judge`, for Claude, Codex and Grok Build.
+
+Open a new thread in the project folder with an agent of another model family. If
+you have only one family, use a new thread of the same agent: still a code review,
+but not a cross-family one. Say:
 
 ```text
 Use the skill reader of this project on the branch feat/try-himmel.
 ```
 
-The reader looks for faults and changes nothing. You get one line for each fault, or
-`none`. Ask the first thread to repair what it found. Then open another new thread
-and say:
+The reader looks for bugs in the diff and edits nothing. It answers with one line
+per finding, or `none`. Have the author's thread fix the findings. Then, in another
+new thread, say:
 
 ```text
 Use the skill judge of this project on the last commit of the branch feat/try-himmel. The request was: add hello.txt with one line of text and nothing else. The proof is the commit itself.
 ```
 
-The judge says whether the change does what you asked for, in the same form.
+The judge checks the commit against the request and the proof, and answers in the
+same form.
 
-A lead agent can do all this for you: see [Lead agent and workers](guide/lead-and-worker.md).
+A lead agent can run the change and its review for you: see [Lead agent and workers](guide/lead-and-worker.md).
 In Claude Code, `/himmel-ops:pr-check` is a further way. It needs a remote named
 `origin`.
 
-When you are content, ask the agent to push the branch and open a pull request.
+When the findings are fixed, ask the agent to push the branch and open a pull request.
 You merge it.
 
 <details>

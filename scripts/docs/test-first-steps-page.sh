@@ -47,7 +47,7 @@ def anchors(md):
     return found
 
 
-phases = ["1. Paste", "2. Choose", "3. See it hold", "4. First change, and a second reading", "5. Go on"]
+phases = ["1. Paste", "2. Choose", "3. See it hold", "4. First change, and a cross-family code review", "5. Go on"]
 heads = [h for h in re.findall(r"^## (.+)$", text, re.M) if re.match(r"\d", h)]
 check("the page is called First steps and has the five phases in order",
       [] if text.startswith("# First steps\n") and heads == phases else [f"got {heads}"])
@@ -78,7 +78,7 @@ check("every quoted message is one the program gives",
 say = blocks(text, "text")
 placed = re.search(r"^PROJECT_SKILLS=\((.+)\)$", read("scripts/adopt.sh"), re.M).group(1).split()
 asked = [s for b in say for s in re.findall(r"\bskill ([\w-]+) of this project", b)]
-check("the sentences for the second reading work with every agent",
+check("the sentences for the code review work with every agent",
       [f"a command of one agent: {b.strip()}" for b in say if re.search(r"(?<!\S)[/$][a-z]", b)]
       + [f"not placed by the install: {s}" for s in asked if s not in placed]
       + [f"not asked for: {s}" for s in ("reader", "judge") if s not in asked])
