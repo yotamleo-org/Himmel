@@ -1,37 +1,6 @@
 #!/usr/bin/env bash
 # release-check.sh — release-tag lookup + version compare for a himmel install
 # that is NOT a git checkout (prerequisite P1).
-#
-# WHY this exists: himmel updates by `git pull` of its own checkout
-# (scripts/himmel-update.sh). A tarball or native-package install has no .git, so
-# there is no upstream to be behind — that install would neither update nor even
-# learn a newer release exists. This is the git-free half: ask GitHub for the
-# latest RELEASE tag and compare it with the install's VERSION file.
-#
-# Two ways to use it:
-#   . scripts/lib/release-check.sh          # sourced: defines release_* functions
-#   bash scripts/lib/release-check.sh --refresh <cache-file>
-#       # executed: one lookup, cache written ATOMICALLY and only on a definite
-#       # answer. This is what the SessionStart hook runs DETACHED, so the
-#       # network never sits on the session-start path.
-#
-# Integrity position: the ONLY thing fetched is one tag name.
-# The URL below is a constant, deliberately NOT overridable from the environment
-# — a hostile .env or settings file must not be able to steer the check at a
-# non-release endpoint. https is pinned (including across redirects), and the
-# reply is accepted only if its tag_name matches the strict release-tag grammar,
-# so nothing else from the response (release notes, a tampered body) can reach a
-# model's context or a shell. Nothing is downloaded or executed here.
-#
-# Failure vocabulary (cache-side `.fail` file, and release_fetch_latest's rc):
-#   rc 0  a release tag was found (RELEASE_LATEST_TAG)
-#   rc 3  HTTP 404 — no release has been published yet (a definite answer)
-#   rc 1  could not ask: no curl, network error, rate limit, any other HTTP code
-#   rc 2  the API answered 200 but with no valid release tag
-#
-# Bash 3.2 compatible.
-
-# Fixed, never read from the environment (see the integrity note above).
 HIMMEL_RELEASES_API="https://api.github.com/repos/yotamleo-org/Himmel/releases/latest"  # env-literal-ok: local settings must not redirect update checks
 # shellcheck disable=SC2034  # read by the callers that source this file
 HIMMEL_RELEASES_PAGE="https://github.com/yotamleo-org/Himmel/releases"  # env-literal-ok: direct users only to official Himmel downloads

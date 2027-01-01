@@ -2,42 +2,23 @@
 # scripts/handover/chief-kit/delta-class.sh - classify the delta between the head
 # a judge ruled on and a later head of the same PR, so the chief re-judges only
 # a push that needs it.
-#
-# Usage: delta-class.sh [--qid <qid> [--repo <owner/repo>] | --verdict-file <path>]...
-#                       [--ledger <path>] [--trust-file <path>] <judged-head> <new-head>
-# --repo reads the --qid verdicts from that adopted repo's bucket (where
-# write-verdict.sh --repo writes them); without it, the harness bucket.
-# Run it in the checkout that holds both commits. Prints ONE word and exits 0:
-#   trust    a file the delta touches (new name, and old name of a rename) matches a
-#            line of the trust list (scripts/ci/ci-trust-paths.txt, read from
-#            origin/main unless --trust-file names a copy). Needs a judge.
-#   finding  the delta touches the lines of a finding the prior judge named, or
-#            of a CR-ledger finding recorded at the judged head, or a merge in the delta
-#            resolved a conflict or changed what a plain remerge gives (its non-empty
-#            remerge-diff is PR-authored code no judge has read; a merge that resolved only a plugin version line, scripts/lib/version-bump-only.sh, is not). Needs a judge.
-#   none     neither. Needs a judge too, unless the new head is a clean merge of main
-#            (review-round.sh clean-merge-forward): then write-verdict.sh --delta-noop carries the GO.
-# It FAILS CLOSED: any read error (unreadable trust list, verdict or ledger, an
-# unknown sha, a bad regex, no verdict given) prints trust, never none; so does a
-# new head that does not descend from the judged head. A trust
-# hit wins over a finding hit.
-#
-# Findings come from two places, both at the judged head's line numbers:
-#   - a line `finding: <path>[:<line>[-<line>]]` in each prior verdict file
-#     (--verdict-file, or with --qid every non-no-op verdicts/<qid>/*.md that
-#     rules on the judged head); no line means the whole file. A judged head that only
-#     a `delta: no-op` record rules on is read through that record's `delta-judged:`
-#     line to the real judged head (one hop; a no-op is never itself a judged head),
-#     and the delta runs from that real head;
-#   - every `kind":"finding` row of the CR ledger whose head is the judged head
-#     (default <git-common-dir>/cr-critic-scores.jsonl): its file and line.
-# A fail-closed or path-match trust prints its reason on stderr; stdout stays one word.
-# A NO-GO verdict that names no `finding:` line classifies finding, never none:
-# its findings exist only as prose, so any delta needs a judge.
-#
 # Platform guard: POSIX bash 3.2+; needs git, jq (ledger rows only).
 set -u
 
+case "${1:-}" in
+-h|--help)
+  cat <<'EOF'
+delta-class.sh: does a push after a judged head need a new judge?
+Usage: delta-class.sh [--qid <qid> [--repo <owner/repo>]] [--verdict-file <path>]... [--ledger <path>] [--trust-file <path>] <judged-head> <new-head>
+Run it in the checkout that holds both commits. --repo reads the --qid verdicts from that adopted repo's bucket.
+With neither --qid nor --verdict-file it always prints trust.
+Prints one word: trust (a trust-list file is touched), finding (a judged finding's lines are
+touched, or a merge changed code no judge read) or none. A none still needs a judge unless the
+new head is a clean merge of main. It FAILS CLOSED: any read error prints trust.
+Exit: 0 whenever a word is printed.
+EOF
+  exit 2 ;;
+esac
 fin() { printf '%s\n' "$1"; exit 0; }
 trust() { [ "$#" -eq 0 ] || printf 'delta-class: trust: %s\n' "$*" >&2; fin trust; }
 

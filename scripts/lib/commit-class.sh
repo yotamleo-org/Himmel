@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
 # scripts/lib/commit-class.sh — conventional-commit subject classifier.
-# Factored from scripts/gen-changelog.sh so the changelog generator and the
-# doc-freshness detector classify commit subjects identically.
-# cc_classify <subject> → echoes one of: feat | fix | changed | other
 cc_classify() {
     case "$1" in
         feat:*|feat\(*) printf 'feat' ;;

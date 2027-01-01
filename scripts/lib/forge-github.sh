@@ -1,9 +1,5 @@
 #!/usr/bin/env bash
 # forge-github.sh — GitHub backend for the forge seam.
-#
-# Today's `gh` logic, MOVED not rewritten (the lift-and-shift regression guard,
-# spec §7). Every verb shells out to `${GH_CMD:-gh}` so the existing GH_CMD test
-# seam keeps working. Sourced by forge.sh; not run directly.
 
 _gh() { "${GH_CMD:-gh}" "$@"; }
 

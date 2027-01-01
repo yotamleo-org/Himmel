@@ -503,14 +503,12 @@ unrefused (measured: rc=0, `anchor_lane=himmel`). The anchor still
 decides whether to hand off to the branch's copy, so nothing about the anchor
 trust changes.
 
-**The fix.** `headed-arm-worker.sh` writes `permissions.deny: ["EnterWorktree"]`
-into every profiled worker's generated `<name>.leg-settings.json` (all lanes,
-not the relay). The tool is then absent from the worker's tool list. A worker works
-in its worktree by `cd <worktree path>` from its launch directory. Without the
+**The fix.** A worker works in its worktree by `cd <worktree path>` from its
+launch directory, never with `EnterWorktree`; its brief says so. Without the
 pin, `block-edit-on-main` resolves the target path of a file edit and
 `check-worktree-isolation` checks the branch at commit time.
 
-**A worker launched before the fix that is already pinned:** `BLOCKED` to the
+**A worker that is already pinned:** `BLOCKED` to the
 chief. The chief runs the canonical fence from its own unpinned session
 with cwd set to the worker's worktree, and hands the worker the output.
 
@@ -655,25 +653,6 @@ chief with the exact denial text; the chief never runs the denied command
 itself (permission laundering) — it routes it to the operator's own shell or
 the worker's window via `!`.
 
-A worker's writes to its own handover doc are a common source of
-this symptom, since the resolved handover root sits outside the worker's working
-directories. `headed-arm-worker.sh --profile` now grants every generated worker
-settings file only the worker **doc's own directory** as a
-`permissions.additionalDirectories` entry — never the whole handover root —
-so a Results write no longer falls to the classifier on a fresh launch. The
-grant is scoped this narrowly because `chief-kit/go.sh`'s merge GO is
-authenticated only by the *existence* of a file under
-`<handover_root>/.locks/go/<pr>.<sha>` (`go-gate.sh`, `merge-on-green.sh`),
-with no hook guarding that path: widening the grant to the root would let a
-worker's own Write auto-approve into `.locks/`, minting its own merge GO. As
-defense in depth, the same profile block also denies
-Edit/Write/MultiEdit/NotebookEdit on `<handover_root>/.locks/**` outright
-(the relay half of a split chief is exempt, matching its existing
-no-worktree-deny settings). A worker already running before its next launch
-does not pick this up — the interim above still applies to it.
-
----
-
 ## Symptom: a worker's `queue-lock.sh release` is denied `[Merge Without Review]` right after its merge
 
 `HANDOVER_DIR=<root> bash scripts/handover/queue-lock.sh release <doc> <token>`
@@ -751,9 +730,7 @@ terminal. `A file of himmel is missing or can't be read`: a person restores the 
 `WITHHELD:` lists live pids under the session. When the only survivors are the
 harness's own MCP servers (qmd, browser bridges) the subtree is clean — those
 are not yours to TaskStop and they do not block `WRAPPED`. Re-run and paste the
-`CLOSABLE:` line once nothing of yours remains. Related: `headed-arm.sh` polls
-only for the handover doc's **existence** — a placeholder file satisfies it,
-so a launch that "went through" is not evidence the brief was in place.
+`CLOSABLE:` line once nothing of yours remains.
 
 ## Symptom: a background task "stopped because the system is running low on memory" at zero pressure
 

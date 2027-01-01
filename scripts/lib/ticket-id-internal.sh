@@ -2,21 +2,6 @@
 # scripts/lib/ticket-id-internal.sh — Sourced by the CI ticket-ID
 # wrappers (scripts/ci/check-commit-range.sh, scripts/lib/check-pr-title.sh)
 # and by ready-check items 6 and 16.
-#
-# ticket_id_author_class <login>
-#   rc 0 = external: <login> is not on the allowlist.
-#   rc 1 = internal: a listed login, or a bot the hook already exempts
-#          (dependabot keeps its own author-metadata check).
-#   rc 2 = unknown: an EMPTY login, an unreadable allowlist or an empty one.
-#   A gate that must not mistake missing data for "internal" reads rc 2 as its
-#   own case (ready-check item 16 treats it as outside).
-#
-# ticket_id_author_is_external <login>
-#   rc 0 = class 0: skip ONLY the ticket-ID requirement (prints a NOTE on
-#          stderr). rc 1 = every other class: require the ticket ID — missing
-#          data never exempts anyone.
-# The allowlist is scripts/ci/ticket-id-internal-authors.txt (override the path
-# with TICKET_ID_INTERNAL_AUTHORS_FILE, for tests).
 
 ticket_id_author_class() {
   local login="${1:-}" here file line lc

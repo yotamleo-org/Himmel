@@ -28,6 +28,8 @@ _part() { [ "$pool_part" = "$1" ]; }
 KP=HIMMEL
 kpsub() { sed "s/@@KP@@/$KP/g" "$1" > "$1.kp" && cat "$1.kp" > "$1"; rm -f "$1.kp"; }
 HERE="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=../../lib/portable-time.sh
+. "$HERE/../../lib/portable-time.sh" || exit 1
 WAIT="${CHIEF_WAIT:-$HERE/chief-wait.sh}"
 
 fails=0
@@ -340,7 +342,7 @@ EOF
     I="$(new_inbox unownedhk)"
     looks 6 bash "$WAIT" "$I" --workers N1.md > "$WORK/unhk1.out" 2>/dev/null; digest_rc=$?
     check '(8934) the first sight of an unowned PR joins the digest, no wake' '124:0:1' "$digest_rc:$(grep -c '^WAKE ' "$WORK/unhk1.out"):$(grep -c '^unowned-prs #2575:12m' "$I.wait.housekeeping")"
-    touch -d '2 hours ago' "$I.wait.unowned"
+    portable_touch_ago 120 "$I.wait.unowned"
     unowned_hk '#2575:13m'
     looks 6 bash "$WAIT" "$I" --workers N1.md > "$WORK/unhk2.out" 2>/dev/null; digest_rc=$?
     check '(8197) the same unowned set past its re-wake window joins the digest, no wake' '124:0:1' "$digest_rc:$(grep -c '^WAKE ' "$WORK/unhk2.out"):$(grep -c '^unowned-prs #2575:13m' "$I.wait.housekeeping")"
@@ -1486,7 +1488,7 @@ hh_line FULL 'held-hi='"$KP"'-1,'"$KP"'-2' "$hh_s1" "$hh_s2" "$hh_s0"
 arm "$I" "$WORK/hh-w4.out" 20
 check '(10944 W4) a key new to the set wakes at once' '0:WAKE held-priority n=2 '"$KP"'-1,'"$KP"'-2' "$rc:$(grep '^WAKE ' "$WORK/hh-w4.out" | head -n 1)"
 check '(10944 W9) a snapshot line of the retired no-scope class prints no no-scope fix line' '0:1' "$(grep -c '^fix no-scope: ' "$WORK/hh-w4.out"):$(grep -c "^fix merged-no-remainder: a Remaining: or deferred line in the merged PR's body, or close$" "$WORK/hh-w4.out")"
-touch -d '5 minutes ago' "$I.wait.heldhi"
+portable_touch_ago 5 "$I.wait.heldhi"
 hh_mtime="$(stat -c %Y "$I.wait.heldhi" 2>/dev/null)"  # gnu-ok: Linux-only kit
 for hh_set in $KP-2,$KP-1 $KP-1; do
     hh_line FULL "held-hi=$hh_set" "$hh_s1"
@@ -1495,7 +1497,7 @@ for hh_set in $KP-2,$KP-1 $KP-1; do
 done
 check '(10944 W8) the marker holds the shrunk set and keeps its clock' "$KP-1:$hh_mtime" "$(cat "$I.wait.heldhi" 2>/dev/null):$(stat -c %Y "$I.wait.heldhi" 2>/dev/null)"  # gnu-ok: Linux-only kit
 hh_first w5
-touch -d '5 minutes ago' "$I.wait.heldhi"
+portable_touch_ago 5 "$I.wait.heldhi"
 hh_mtime="$(stat -c %Y "$I.wait.heldhi" 2>/dev/null)"  # gnu-ok: Linux-only kit
 hh_line FULL 'held-hi=?'
 arm_quiet "$I" "$WORK/hh-w5.out"

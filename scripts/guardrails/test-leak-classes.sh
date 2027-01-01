@@ -1,23 +1,9 @@
 #!/usr/bin/env bash
 # Hermetic test suite for scripts/guardrails/leak-classes.sh (RED-control
-# contract). Every case runs
-# against a scratch git repo under mktemp — never this repo's own tree —
-# so a scanner regression here can never be masked by real-tree noise, and
-# a real-tree false positive elsewhere can never fail this suite.
-#
-# Covers: one positive-detection case per class, the same-line allow-comment
-# convention, the absent-denylist skip line, the --staged/--tree split, the
-# redaction format, and one RED control per class: a scratch
-# mutant with that class's call site in scan_line() disabled, proving the
-# real script's detection — not the fixture or the harness — is what makes
-# the positive-detection case go red.
-#
+# contract).
 # Platform guard: POSIX bash 3.2+, same as the script under test.
 # shellcheck disable=SC2015  # A && B && pass || fail is intentional ternary-like
-# shorthand throughout this file (pass()/fail() always return 0), as in
-# scripts/test-context-fill.sh.
 # shellcheck disable=SC2016  # single-quoted bash -c bodies below intentionally
-# defer "$1"/"$class" expansion into the mutant's own subshell/positional args.
 set -uo pipefail
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
@@ -198,7 +184,6 @@ else
 fi
 fi
 
-# `# leak-allow: home-path <reason>` marker instead. Confirm the removal
 r=$(new_repo)
 printf 'HOME=/home/bob\n' > "$r/removed-allowlist.txt"  # leak-allow: home-path test fixture
 git -C "$r" add removed-allowlist.txt
@@ -293,7 +278,6 @@ else
     fail "T1k home-path: bare-root /users/ false-positived (rc=$SCAN_RC) out=$SCAN_OUT"
 fi
 
-# Windows path like C:/USERS/realname/project still evaded detection.  # leak-allow: home-path doc example
 r=$(new_repo)
 printf 'see C:/USERS/realname3/project\n' > "$r/allcaps.txt"  # leak-allow: home-path test fixture
 git -C "$r" add allcaps.txt

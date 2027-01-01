@@ -1,25 +1,6 @@
 #!/usr/bin/env node
 // egress-matrix-eval.mjs - CLI wrapper over the egress-matrix reference
 // semantics for shell consumers, and an importable evaluator for in-process ones.
-//
-// Reuses the SAME first-match-wins evaluation as the reference evaluate() in
-// test-egress-matrix.mjs: iterate `rules`, '*' wildcards, then `default`.
-// Unlike that helper (which collapses allow+log -> allow for its invariant
-// asserts), THIS wrapper PRESERVES the distinction the fence needs:
-//   allow       -> permitted, no ledger
-//   allow+log   -> permitted, ledger obligation
-//   conditional -> permitted ONLY if the caller verifies the rule condition
-//   deny        -> refused (pending-operator and any UNKNOWN verdict fail closed)
-// No rule match returns `default` (asserted "deny" by the matrix test).
-//
-// Exports: loadMatrix(path?) reads the matrix (default: egress-matrix.json beside
-// this file); evaluate(matrix, corpus, provider, purpose) returns {verdict, note};
-// evaluateOnStation(matrix, corpus, provider, purpose, home?) resolves station
-// grants; stationHome(env, baseUrl, passwdHome?) selects the trust-root home.
-//
-// Usage: node egress-matrix-eval.mjs <corpus> <provider> <purpose>
-// Prints ONE line to stdout: "<verdict>\t<note>". Exit 0 on a clean
-// evaluation, 2 on bad args / unreadable matrix (caller fails closed).
 import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, readSync, realpathSync } from "node:fs";
 import os from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
@@ -195,4 +176,13 @@ function invokedAsScript() {
   }
 }
 
+if (invokedAsScript() && (process.argv[2] === '-h' || process.argv[2] === '--help')) {
+  process.stdout.write(`egress-matrix-eval.mjs: evaluate one corpus/provider/purpose against scripts/guardrails/egress-matrix.json.
+Usage: node egress-matrix-eval.mjs <corpus> <provider> <purpose>
+Prints "<verdict><TAB><note>". allow and allow+log permit (allow+log needs a ledger line);
+conditional permits only if the caller verifies the rule's condition; anything else refuses.
+Exit: 0 evaluated (read the verdict, the status does not carry it), 2 bad arguments or unreadable matrix.
+`);
+  process.exit(2);
+}
 if (invokedAsScript()) main();
