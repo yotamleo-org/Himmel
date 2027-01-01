@@ -21,7 +21,7 @@ python3 -I - "$root" "$mode" <<'PY'
 import glob, json, os, re, sys, tempfile
 
 root, mode = sys.argv[1], sys.argv[2]
-DROPPED_RE = "scripts/handover/chief-kit/platform-dropped.re"
+DROPPED_RE = "scripts/handover/platform-dropped.re"
 PAGE = "docs/tooling-catalog.md"
 MARKETPLACE = "marketplace/.claude-plugin/marketplace.json"
 PROFILES = "scripts/lanes/plugin-profiles.json"

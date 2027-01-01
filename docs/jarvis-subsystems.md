@@ -43,8 +43,8 @@ steer the fleet by messaging the chief.
   `/chiefs` lists the live chiefs, and `/chief <text>` sends a message to the
   live chief. Detail: [telegram-bridge.md](telegram-bridge.md).
 - **The statusline** in each terminal ([below](#statusline)).
-- **The morning report.** `/morning-report` summarises an unattended run as
-  one page, and you drill into its PRs from there.
+- **The morning report.** `/afk-shift` ends with one page that
+  summarises the run, and you drill into its PRs from there.
 - **Metrics.** The Prometheus and Grafana stack charts session and fleet
   numbers: [architecture.md](architecture.md#5-the-observability-chain).
 

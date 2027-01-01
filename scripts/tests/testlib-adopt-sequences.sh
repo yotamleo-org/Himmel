@@ -425,7 +425,6 @@ run_sequences() {
     bad="$(grep '^bad ' "$D/rows" || true)"
     if [ -n "$xf" ]; then
       case "$xf" in
-        xfail-reinstall) pin='rc=[0-9]+ but nothing remains|a clean install must uninstall clean' ;;
         *) pin='no pin defined for this known-red row$' ;;
       esac
       other="$(printf '%s\n' "$bad" | grep -vE "^bad [^ ]+#[0-9]+ [UWX]: ($pin)" | grep . || true)"

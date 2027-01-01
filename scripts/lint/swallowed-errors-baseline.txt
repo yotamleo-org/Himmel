@@ -116,8 +116,6 @@ scripts/handover/close-wrapped-worker.sh	cmdsub-devnull	4
 scripts/handover/close-wrapped-worker.sh	true-after-read	2
 scripts/handover/flush.sh	cmdsub-devnull	4
 scripts/handover/flush.sh	true-after-read	1
-scripts/handover/generate-morning-briefing.sh	cmdsub-devnull	14
-scripts/handover/generate-morning-briefing.sh	true-after-read	11
 scripts/handover/hop.sh	cmdsub-devnull	5
 scripts/handover/worker-resume-brief.sh	cmdsub-devnull	7
 scripts/handover/worker-resume-brief.sh	true-after-read	1

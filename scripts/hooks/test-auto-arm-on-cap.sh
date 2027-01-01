@@ -40,6 +40,10 @@ assert_rc() {
     fi
 }
 
+make_stale() {
+    TZ=UTC0 touch -t 197001010000.01 "$@"
+    assert_rc "the fixture file is dated 1970" 0 $?
+}
 assert_file() {
     local desc="$1" mode="$2" path="$3"
     local ok=0
@@ -236,12 +240,9 @@ done
 echo "Test 6: stale cache — quiet no-op on the FIRST observation (below escalation count)"
 S="$TMP/s6"; mkdir -p "$S"
 C="$TMP/c6.json"; write_cache "$C" 95 14
-if touch -d '@1' "$C" 2>/dev/null; then
-    run_hook "$S" "$C"
-    assert_rc "stale-cache run exits 0" 0 $?
-else
-    echo "  SKIP  touch -d unsupported on this platform"
-fi
+make_stale "$C"
+run_hook "$S" "$C"
+assert_rc "stale-cache run exits 0" 0 $?
 
 
 echo "Test 9: missing cache — quiet no-op"
@@ -343,13 +344,11 @@ AUTO_ARM_STATE_DIR="$S" AUTO_ARM_CACHE="$C" \
 assert_rc "fallback-lib run exits 0 (below threshold, hook functional)" 0 $?
 assert_file "throttle marker written (hook ran past the lib source)" present "$S/auto-arm-last-check"
 
-if touch -d '@1' "$TMP/probe-touch" 2>/dev/null; then
-
 echo "Test 17: wedged statusline — 3rd consecutive stale check blocks (utilization-independent)"
 S="$TMP/s17"; mkdir -p "$S"
 H17="$TMP/handovers17"; mkdir -p "$H17"
 C="$TMP/c17.json"; write_cache "$C" 30 14
-touch -d '@1' "$C"
+make_stale "$C"
 run_hook "$S" "$C"
 assert_rc "1st stale check exits 0 (counting)" 0 $?
 rm -f "$S/auto-arm-last-check"
@@ -401,7 +400,7 @@ fi
 echo "Test 21: a fresh cache breaks the stale streak (counter resets)"
 S="$TMP/s21"; mkdir -p "$S"
 CS="$TMP/c21-stale.json"; write_cache "$CS" 30 14
-touch -d '@1' "$CS"
+make_stale "$CS"
 CF="$TMP/c21-fresh.json"; write_cache "$CF" 30 14
 run_hook "$S" "$CS"; rm -f "$S/auto-arm-last-check"
 run_hook "$S" "$CS"; rm -f "$S/auto-arm-last-check"
@@ -415,7 +414,7 @@ assert_rc "2 stale checks after a fresh one stay below the count bound" 0 $?
 echo "Test 22: per-SESSION one-shot — a second session under the SAME wedge gets its own block"
 S="$TMP/s22"; mkdir -p "$S"
 C="$TMP/c22.json"; write_cache "$C" 30 14
-touch -d '@1' "$C"
+make_stale "$C"
 run_hook_sid() {
     printf '{"session_id":"%s"}\n' "$3" | \
     AUTO_ARM_STATE_DIR="$1" AUTO_ARM_CACHE="$2" AUTO_ARM_STALE_MIN_CHECKS=1 \
@@ -447,7 +446,7 @@ assert_rc "session B re-check — one-shot held (exit 0)" 0 $?
 echo "Test 24: burst of tool calls WITHOUT clearing the throttle — counter stays at 1, no escalation"
 S="$TMP/s24"; mkdir -p "$S"
 C="$TMP/c24.json"; write_cache "$C" 30 14
-touch -d '@1' "$C"
+make_stale "$C"
 run_hook "$S" "$C"
 run_hook "$S" "$C"
 run_hook "$S" "$C"
@@ -465,7 +464,7 @@ fi
 echo "Test 25: unpersistable stale counter — loud WARN + immediate escalation (no silent stuck-at-1)"
 S="$TMP/s25"; mkdir -p "$S"
 C="$TMP/c25.json"; write_cache "$C" 30 14
-touch -d '@1' "$C"
+make_stale "$C"
 mkdir -p "$S/auto-arm-stale-count"
 run_hook "$S" "$C"
 assert_rc "counter-unpersistable run escalates immediately (exit 2)" 2 $?
@@ -474,7 +473,7 @@ assert_grep "WARN names the unpersistable counter" "cannot persist stale counter
 echo "Test 26: unpersistable one-shot marker — block downgrades to exit 1 (never a block loop)"
 S="$TMP/s26"; mkdir -p "$S"
 C="$TMP/c26.json"; write_cache "$C" 30 14
-touch -d '@1' "$C"
+make_stale "$C"
 mkdir -p "$S/auto-arm-stale-escalated-1-nosession"
 AUTO_ARM_STATE_DIR="$S" AUTO_ARM_CACHE="$C" AUTO_ARM_STALE_MIN_CHECKS=1 \
     AUTO_ARM_BIN="$ARM_STUB" ARM_LOG_PATH="$ARM_LOG" \
@@ -499,9 +498,9 @@ assert_rc "next check repeats the visible warn (exit 1), never an exit-2 loop" 1
 echo "Test 27: sid temp file — per-process, deleted after the read, orphans swept by the hygiene glob"
 S="$TMP/s27"; mkdir -p "$S"
 C="$TMP/c27.json"; write_cache "$C" 30 14
-touch -d '@1' "$C"
+make_stale "$C"
 touch "$S/auto-arm-sid-out" "$S/auto-arm-sid-out.99999"
-touch -d '@1' "$S/auto-arm-sid-out" "$S/auto-arm-sid-out.99999"
+make_stale "$S/auto-arm-sid-out" "$S/auto-arm-sid-out.99999"
 run_hook_sid "$S" "$C" "session-gamma-0003"
 assert_rc "escalation run exits 2" 2 $?
 assert_file "orphaned bare sid temp file swept" absent "$S/auto-arm-sid-out"
@@ -513,11 +512,6 @@ if [ "$sid_left" = "0" ]; then
 else
     echo "  FAIL  sid temp file deleted after the read (got $sid_left left)"
     fail=$((fail+1))
-fi
-
-
-else
-    echo "  SKIP  Tests 17-27 (touch -d unsupported on this platform)"
 fi
 
 echo "Test 29: both snapshot dirs unwritable — mktemp fallback; the block survives"

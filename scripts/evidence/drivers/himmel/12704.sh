@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 # evidence: with a find that has no -printf, a realpath that has no -m and a head that refuses a negative line count (the BSD forms), silent-worker-act still quotes a silent worker's last words, chief-wait still accepts a console inbox, and install-plugins and uninstall-plugins still print their --help text.
 # not-shown: a real macOS userland (the three BSD limits are simulated by PATH shims on Linux) and the changed test suites with their paste, grep, awk and wc forms
-# mutate: scripts/machine-setup/install-plugins.sh::sed -n '2,/^set -e/p' "$0" | sed 's/^# \{0,1\}//' | sed '$d'
+# mutate: scripts/machine-setup/install-plugins.sh::Exit codes:
 set -u
+
+# shellcheck source=scripts/lib/portable-time.sh
+. "$PWD/scripts/lib/portable-time.sh"
 
 src="$PWD/scripts/handover/chief-kit"
 for f in silent-worker-act.sh chief-wait.sh; do
@@ -40,7 +43,7 @@ name=DEMO-1-N1-w-2026-11-25
 wdoc="$w/bucket/$name.md"
 chief="$w/bucket/chief.md"
 printf '# worker\n\n## Results\n' > "$wdoc"
-touch -d '3 hours ago' "$wdoc"
+portable_touch_ago 180 "$wdoc" || exit 2
 printf '# chief\n\n## Results\n' > "$chief"
 printf '{"schema":1,"workers":[{"doc":"%s","label":"N1","lane":"native"}]}\n' "$wdoc" > "$w/fleet.json"
 {
