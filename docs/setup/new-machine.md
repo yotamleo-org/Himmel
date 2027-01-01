@@ -1019,10 +1019,10 @@ himmel for every project it also installs the plugins and wires the statusline,
 > ```bash
 > cd ~/himmel
 > # with bun instead of npm: bun install && bun run build
-> cd scripts/jira && npm install && npm run build && cd ../..
+> cd scripts/jira && npm ci && npm run build && cd ../..
 > # verify
 > node scripts/jira/dist/index.js list
-> # same shape for the Bitbucket CLI: cd scripts/bitbucket && npm install && npm run build
+> # same shape for the Bitbucket CLI: cd scripts/bitbucket && npm ci && npm run build
 > ```
 > (Needs Node 18+ with npm, OR bun; see [§1](#1-required-environment).)
 

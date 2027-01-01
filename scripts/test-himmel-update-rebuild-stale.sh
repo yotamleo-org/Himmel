@@ -25,7 +25,7 @@ cat > "$RS_BIN/logged-tool" <<'STUB'
 #!/bin/sh
 printf '%s|%s|%s\n' "$(basename "$0")" "$(pwd)" "$*" >> "$RS_CALLS"
 case "$(basename "$0") $*" in
-    "npm install --silent"|"npm run build --silent"|"bun install --frozen-lockfile"|"bun run build"|"claude plugin marketplace update himmel") ;;
+    "npm ci --silent"|"npm run build --silent"|"bun install --frozen-lockfile"|"bun run build"|"claude plugin marketplace update himmel") ;;
     "systemctl --user is-active himmel-ui.service"|"systemctl --user reset-failed himmel-ui.service"|"systemctl --user restart himmel-ui.service") ;;
     "curl "*) ;;
     *) echo "stub: unexpected call: $(basename "$0") $*" >&2; exit 64 ;;
