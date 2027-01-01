@@ -424,13 +424,13 @@ guard_plain_blanks() {
         return 2
     fi
     [ "$plain" != "$cmd" ] || return 0
-    if ! child=$(printf '%s' "$plain" | jq -Rsc --arg t "$tool" '{tool_name:$t,tool_input:{command:.}}' 2>/dev/null); then
+    if ! child=$(printf '%s' "$plain" | jq -Rsc --arg t "$tool" '{tool_name:$t,tool_input:{command:.}}'); then
         echo "guard-unwrap: cannot build the call with plain blanks - failing closed" >&2
         return 2
     fi
     ! err=$("${BASH:-bash}" "$hook" <<<"$child" 2>&1 >/dev/null) || return 0
     [ -z "$err" ] || printf '%s\n' "$err" >&2
-    echo "    (denied with its special blanks read as ordinary spaces, as PowerShell reads them)" >&2
+    echo "    (denied with its special blanks read as ordinary spaces)" >&2
     return 2
 }
 

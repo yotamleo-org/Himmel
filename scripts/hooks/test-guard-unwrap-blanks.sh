@@ -2,7 +2,7 @@
 # Promise: a command check gives one answer, whichever blank of PowerShell stands in the command and whatever language is set.
 set -uo pipefail
 HOOKS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)" || exit 1
-T="$(mktemp -d)" || exit 1
+T="$(mktemp -d "${TMPDIR:-/tmp}/guard-unwrap-blanks.XXXXXX")" || exit 1
 trap 'rm -rf "$T"' EXIT
 mkdir "$T/home"
 pass=0 fail=0
@@ -49,7 +49,7 @@ block-docker-privesc|PowerShell|docker@run@--privileged@made-up
 block-infra-destroy|PowerShell|terraform@destroy
 CASES
 wait
-second='    (denied with its special blanks read as ordinary spaces, as PowerShell reads them)'
+second='    (denied with its special blanks read as ordinary spaces)'
 for ((i = 1; i <= n; i++)); do
   got="$(cat "$T/rc.$i")"
   case "$got:${names[i]}" in
