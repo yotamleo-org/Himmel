@@ -128,6 +128,31 @@ rc=0; out=$(cd "$REPO" && printf '%s\n' "refs/heads/main $SHA_C3 refs/heads/main
 assert_eq "A11 relative call, CDPATH exported, push to main rc=1" "1" "$rc"
 assert_has "A11 explains" "Direct push to 'main' is not allowed" "$out"
 
+echo "TEST: A12 the three commit checks, relative call with CDPATH exported, on a branch -> allowed; on main -> refused for the right reason"
+cp "$TEMPLATE_ROOT"/scripts/hooks/check-worktree-isolation.sh "$TEMPLATE_ROOT"/scripts/hooks/check-pr-lane-isolation.sh \
+    "$TEMPLATE_ROOT"/scripts/hooks/check-pr-lane-staged.sh "$REPO/rel/hooks/"
+mkdir -p "$REPO/docs"; echo x > "$REPO/docs/a.md"; git -C "$REPO" add docs/a.md
+for branch in feat/y main; do
+    git -C "$REPO" switch -q "$branch"
+    for call in check-worktree-isolation.sh check-pr-lane-isolation.sh check-pr-lane-staged.sh; do
+        rc=0; out=$(cd "$REPO" && CDPATH=. bash rel/hooks/"$call" docs/a.md 2>&1) || rc=$?
+        if [ "$branch" = main ]; then
+            assert_eq "A12 $call on main rc=1" "1" "$rc"
+            assert_has "A12 $call on main names the branch" "on 'main'" "$out"
+        else
+            assert_eq "A12 $call on a branch rc=0" "0" "$rc"
+        fi
+    done
+done
+
+echo "TEST: A13 upgrade.sh --check, relative call with CDPATH exported -> same answer as without"
+mkdir -p "$TMP_ROOT/old-vault"
+printf '{"template":"luna-second-brain","version":"0.1.0"}\n' > "$TMP_ROOT/old-vault/.vault-template.json"
+want=$(cd "$TEMPLATE_ROOT" && env -u CDPATH bash scripts/upgrade.sh --check --vault-dir "$TMP_ROOT/old-vault" 2>&1; echo "rc=$?")
+out=$(cd "$TEMPLATE_ROOT" && CDPATH=. bash scripts/upgrade.sh --check --vault-dir "$TMP_ROOT/old-vault" 2>&1; echo "rc=$?")
+assert_eq "A13 same answer" "$want" "$out"
+assert_has "A13 the answer is an answer" "rc=0" "$want"
+
 echo "== Part B: vault built by setup.sh, local bare remote, real pushes through the installed pre-push hook =="
 if ! command -v pre-commit >/dev/null 2>&1; then
     fail "B needs pre-commit on PATH" "install pre-commit; the end-to-end rows cannot run without it"
@@ -136,7 +161,7 @@ else
     REMOTE="$TMP_ROOT/remote.git"
     cp -R "$TEMPLATE_ROOT" "$VAULT"
     { printf 'repos:\n'; sed -n '/^  - repo: local/,$p' "$TEMPLATE_ROOT/.pre-commit-config.yaml"; } > "$VAULT/.pre-commit-config.yaml"
-    setup_out=$( cd "$VAULT" && bash scripts/setup.sh 2>&1 ); setup_rc=$?
+    setup_out=$( cd "$VAULT" && CDPATH=. bash scripts/setup.sh 2>&1 ); setup_rc=$?
     assert_eq "B setup.sh rc=0" "0" "$setup_rc"
     [ "$setup_rc" -eq 0 ] || echo "$setup_out" | tail -20
     git init -q --bare "$REMOTE"
