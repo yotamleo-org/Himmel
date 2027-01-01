@@ -228,6 +228,10 @@ for hook in "$@"; do
     for c in packages/web/node_modules packages/web/node_modules/a packages/web/node_modules/a/b; do
         ask 2 "a disk mounted under another spelling: rm -rf $c" "$(payload "rm -rf $c" "$p")" "$fake"
     done
+    printf '/dev/d2 on %s (apfs, local)\n' "$py/shop/Cache" > "$tmp/mounts"
+    for c in "$wipe_cache" "$wipe_files"; do
+        ask 2 "a disk mounted below the start folder: $c" "$(payload "$c" "$py")" "$fake"
+    done
     rm "$tmp/mounts"
     if unshare -rm mount --bind "$tmp/other-project" "$tmp/loose" 2>/dev/null; then
         for c in node_modules node_modules/a node_modules/a/b; do
