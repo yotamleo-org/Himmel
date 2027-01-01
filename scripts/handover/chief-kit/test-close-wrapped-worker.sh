@@ -373,7 +373,7 @@ mk_launched_attempt() {
     rm -f "$W/chief.fleet.json" "$W/fleet-control.json"; rm -rf "${W:?}/home" "${W:?}/slots"; mkdir -p "$W/home"
     fleet_env bash "$HERE/fleet-manifest.sh" control init "$W/chief.fleet.json" --target 2 >/dev/null
     fleet_env bash "$HERE/fleet-manifest.sh" add "$W/chief.fleet.json" --lane native --pending "$DOC" >/dev/null
-    local who; who=$(jq -n --arg h "$(uname -n)" --arg b "$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || echo mac-boot)" '{host:$h,boot:$b,pid:999999,start:"1"}')
+    local who; who=$(jq -n --arg h "$(uname -n)" --arg b "$(PYTHONPATH="$HERE/../../lib" python3 -B -c 'import fleet_runtime; print(fleet_runtime.boot_id())')" '{host:$h,boot:$b,pid:999999,start:"1"}')
     jq --arg d "$DOC" --arg n "$SESSION_NAME" --arg m "$W/chief.fleet.json" --argjson w "$who" \
         '.attempts.one = {attempt_id:"one",phase:"launched",doc:$d,name:$n,keys:[],manifest:$m,family:.family,owner:$w,committer:$w,began_ticks:0,initial_marker:"",handoff_started:true}' \
         "$W/fleet-control.json" > "$W/fc.tmp" && mv "$W/fc.tmp" "$W/fleet-control.json"
@@ -853,7 +853,8 @@ check "record written: nothing left in pending/.tmp" "$(find "$SWEEP_STATE/pendi
 rm -f "$W/sessions/210.json" "$W/proc/210/stat"
 mkcmdline 210 claude -n "$SESSION_NAME" work
 reset_calls
-rc=0; out=$(CWL_SWEEP_STATE="/proc/no-such-dir/state" run "$DOC" 2>&1) || rc=$?
+: > "$W/not-a-dir"
+rc=0; out=$(CWL_SWEEP_STATE="$W/not-a-dir/state" run "$DOC" 2>&1) || rc=$?
 check "record written: a failed record write still exits 0" "$rc" "0"
 contains "record written: a failed record write prints the WARN" "$out" "close-wrapped-worker: WARN cannot queue the close sweep record"
 exact_count "record written: the TERM was still sent" "$(cat "$CALLS")" "kill -TERM 210" "1"
@@ -1258,7 +1259,8 @@ exact_count "ledger-fail: TERM still sent" "$(cat "$CALLS")" "kill -TERM 210" "1
 check "ledger-fail: no row written" "$([ -e "$LC_LEDGER" ] && { wc -l < "$LC_LEDGER" | tr -d ' '; } || echo 0)" "0"
 reset_calls
 rc=0; out=$(CWL_PROJECTS_DIR="$LC_PROJ" run "$DOC" 2>&1) || rc=$?
-WORKER_SESSION_COST_LEDGER="/proc/no-such-dir/x.jsonl" sweep_now
+: > "$W/not-a-dir"
+WORKER_SESSION_COST_LEDGER="$W/not-a-dir/x.jsonl" sweep_now
 check "ledger-unwritable: close still rc 0" "$rc" "0"
 check "ledger-unwritable: the record says cost=failed:write" "$(rec_field cost)" "failed:write"
 SESSION_NAME="$SESSION_SAVE"; DOC="$DOC_SAVE"
