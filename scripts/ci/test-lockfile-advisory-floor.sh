@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # Test that shipped lockfiles resolve a package at or above the release that fixes an
-# advisory: postcss-selector-parser in the docs site (GHSA-rj75-hqrm-r3gf), zod under
-# the MCP server and AG-UI client lockfiles (SNYK-JS-ZOD-20510278, CVE-2023-54404) and
-# golang.org/x/text in core/go.mod (GHSA-jpjm-c3r5-q96r, GO-2026-6629).
+# advisory: postcss-selector-parser in the docs site (GHSA-rj75-hqrm-r3gf) and zod under
+# the MCP server and AG-UI client lockfiles (SNYK-JS-ZOD-20510278, CVE-2023-54404).
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
