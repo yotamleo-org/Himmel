@@ -118,9 +118,9 @@ fi
 mkdir "$tmp/payload" && : >"$tmp/list" && : >"$tmp/verdicts" && : >"$tmp/stderr" || exit 2
 mkdir "$out" || { rm -rf "$tmp"; die "--out must be a new directory"; }
 
-tree="" reason=interrupted refusal=75 pool_pid="" place="" machine="" address=""
+tree="" reason=interrupted refusal=75 pool_pid="" place="" machine="" address="" about="" last="" unsaved="" begun=""
 plain() { tr -cd '[:print:]' | cut -c1-600; }
-pool_said() { sed -n "s/^$1-pool: //p" "$tmp/stderr" | awk 'over || /^(started|reused|leased|starting instabox|the watcher stays|cannot claim the pool)/ { next } /^instabox refused: / { second = $0; next } /^provider=instabox .*exit=125$/ { $0 = "instabox " $0 } /^instabox / { over = 1 } { last = $0 } /^start refused: / { exit } END { print (last == "" ? second : last) }' | plain; }
+pool_said() { sed -n "s/^$1-pool: //p" "$tmp/stderr" | awk 'over || /^(started|reused|leased|starting instabox|the watcher stays|cannot claim the pool)/ { next } /^instabox refused: / { second = $0; next } /^provider=instabox .*exit=125$/ { $0 = "instabox " $0 } /^provider=/ { next } /^instabox / { over = 1 } { last = $0 } /^start refused: / { exit } END { print (last == "" ? second : last) }' | plain; }
 instabox_said() {
     local said
     said=$(sed -n 's/^boat-pool: //p' "$tmp/stderr" | awk '/^instabox refused: / { sub(/^instabox refused: /, ""); said = $0 } /^instabox (start unclear|copy failed)/ { sub(/^instabox /, ""); said = $0; over = 1 } /^provider=instabox .*exit=125$/ && !over { said = "the run ended with exit 125" } END { print said }' | plain)
@@ -150,6 +150,11 @@ on_exit() {
     local rc=$?
     trap - EXIT INT TERM
     [ -z "$pool_pid" ] || kill -TERM "$pool_pid" 2>/dev/null
+    if [ -n "$unsaved" ]; then
+        for _ in 1 2 3 4 5; do [ -n "$pool_pid" ] && kill -0 "$pool_pid" 2>/dev/null || break; sleep 1; done
+        read_machine
+        [ -z "$machine" ] || keep_raw
+    fi
     if [ "$rc" != 0 ]; then
         rm -rf "${out:?}"/*
         : >"$tmp/verdicts"
@@ -675,6 +680,69 @@ take_answer() {
     base64 --decode <"$tmp/frame" >"$answer" 2>/dev/null || { why="the result is malformed"; return 1; }
     answer_counts
 }
+answer_lines() { if jq -e . "$tmp/stdout" >/dev/null 2>&1; then jq -c . "$tmp/stdout"; else cat "$tmp/stdout"; fi; }
+last_line() {
+    {
+        decode stdout
+        echo
+        answer_lines | jq -Rr '(fromjson? // null) as $it | if ($it | type) == "object" then $it | if (.error // .message) or has("stdout") or has("stderr") or has("exitCode") or .type == "stdout" or .type == "stderr" or .type == "exit" then empty else tojson end
+            elif test("^\\s*[{]\\s*\"((stdout|stderr|exitCode)\"\\s*:|type\"\\s*:\\s*\"(stdout|stderr|exit)\")") then empty else . end'
+        grep -vE '^(google-pool: leased|boat-pool: (started|reused|provider=|starting instabox|the watcher stays|cannot claim the pool)) ?' "$tmp/stderr"
+        decode stderr
+        echo
+        answer_lines | jq -Rr 'select(test("^\\s*[{]\\s*\"((error|message)\"\\s*:|type\"\\s*:\\s*\"error\")") and (fromjson? // null) == null)'
+        answer_lines | jq -Rr 'fromjson? | objects | select(.error // .message) | del(.stdout, .stderr, .data) | tojson'
+    } | grep -v '^OFFBOX1 ' | grep '[^[:space:]]' | tail -n 1 | plain
+}
+clip() {
+    local size
+    size=$(wc -c <"$1") || return 1
+    if [ "$size" -gt 10000000 ]; then
+        head -c 5000000 "$1" && printf '\n[%s bytes are left out here]\n' "$((size - 10000000))" && tail -c 5000000 "$1"
+    else
+        head -c 10000000 "$1"
+    fi
+}
+read_machine() {
+    machine=$(sed -n -e 's/^google-pool: leased //p' -e 's/^boat-pool: started \([A-Za-z0-9_-]*\) .*/\1/p' -e 's/^boat-pool: reused \([A-Za-z0-9_-]*\) .*/\1/p' "$tmp/stderr" | tail -n 1)
+    case "$place:$machine" in google:*" "*) address=${machine#* } machine=${machine%% *} ;; esac
+}
+keep_raw() {
+    local lost="$home/.himmel/state/offbox-lost" id=${machine//[!A-Za-z0-9_-]/_} name line at part n old form='^[0-9]{8}T[0-9]{6}Z-[A-Za-z0-9_-]{1,60}-[0-9]+$'
+    local -a kept=()
+    id=${id:0:60}
+    name="$unsaved-$id-$$"
+    part="$lost/.$name"
+    about="its output could not be kept"
+    if [ ! -L "$lost" ] && (umask 077 && mkdir -p "$lost") 2>/dev/null && [ -n "$(find "$lost" -maxdepth 0 -type d ! -perm -020 ! -perm -002)" ]; then
+        [ "$begun" = "$name" ] || [ -e "$lost/$name" ] || [ -L "$lost/$name" ] || [ -e "$part" ] || [ -L "$part" ] || begun=$name
+        if [ "$begun" = "$name" ]; then
+            [ -d "$lost/$name" ] || { { [ -d "$part" ] || mkdir -m 700 "$part"; } && clip "$tmp/stdout" >"$part/stdout" && clip "$tmp/stderr" >"$part/stderr" && touch "$part" && mv "$part" "$lost/$name"; } 2>/dev/null
+            if [ -d "$lost/$name" ]; then
+                about="its output is kept in ~/.himmel/state/offbox-lost/$name"
+                for at in "$lost"/*; do
+                    [[ -d "$at" && ! -L "$at" && "$at" != "$lost/$name" && "${at##*/}" =~ $form ]] && kept+=("$at")
+                done
+                while [ "${#kept[@]}" -gt 19 ]; do
+                    old=0
+                    for n in "${!kept[@]}"; do [ ! "${kept[n]}" -ot "${kept[old]}" ] || old=$n; done
+                    rm -rf "${kept[old]}"
+                    unset "kept[old]"
+                    kept=("${kept[@]}")
+                done
+                for at in "$lost"/.[0-9]*; do
+                    [[ ! -L "$at" && -d "$at" && "${at##*/.}" =~ $form ]] && ! kill -0 "${at##*-}" 2>/dev/null && rm -rf "$at"
+                done
+            else
+                rm -rf "${part:?}"
+            fi
+        fi
+    fi
+    printf 'OFFBOX the run on %s has no result, %s\n' "$id" "$about" >&2
+    unsaved=""
+    line=$(last_line)
+    last="${line:+its last line: }${line:-no line of it says why}"
+}
 ask() {
     local until=$2 secs=4200 budget=3000 rc said busy='^admission refused: (active-cap|remote-window-minute|remote-window-hour)(; idle .* is kept)?$'
     local spent='^admission refused: (local-day-budget|remote-window-day|included-starts-used)(; idle .* is kept)?$' limit off="" closed="" insta
@@ -694,6 +762,8 @@ ask() {
         printf '%s' "$caps" >>"$tmp/payload/meta" && cp "$tmp/payload/meta" "$sent/meta" || refuse "cannot write the payload"
     while :; do
         : >"$tmp/stdout" && : >"$tmp/stderr" || refuse "cannot write the output"
+        begun=""
+        unsaved=$(date -u +%Y%m%dT%H%M%SZ)
         "${pool[@]}" --timeout "$secs" --wait-secs "$((until > SECONDS ? until - SECONDS : 0))" --payload "$tmp/payload" -- bash keeper.sh </dev/null >"$tmp/stdout" 2>"$tmp/stderr" &
         pool_pid=$!
         relay
@@ -701,8 +771,11 @@ ask() {
         rc=$?
         pool_pid=""
         said=$(pool_said "$place")
+        address="" about="" last=""
+        read_machine
         [ "$place" != boat ] || { insta=$(instabox_said) second=${insta:-$second}; }
         [[ "$place:$rc" = boat:125 && ( "$said" =~ $busy || "$said" =~ $spent ) ]] || break
+        [ -z "$machine" ] || keep_raw
         if [ "$SECONDS" -ge "$until" ]; then
             [[ "$said" =~ $spent ]] || { why="only busy"; return 2; }
             case "${BASH_REMATCH[1]}" in
@@ -710,24 +783,29 @@ ask() {
                 remote-window-day) limit="the share of the Boat account's day window (on paid100 set in ~/.himmel/vm/boat-limits.json)" ;;
                 *) limit="the included starts of the Boat plan" ;;
             esac
-            why="$said, the limit is $limit"
+            why="$said, the limit is $limit${about:+, $about}"
             return 1
         fi
         sleep "$((until - SECONDS < 60 ? until - SECONDS : 60))"
     done
-    machine=$(sed -n -e 's/^google-pool: leased //p' -e 's/^boat-pool: started \([A-Za-z0-9_-]*\) .*/\1/p' -e 's/^boat-pool: reused \([A-Za-z0-9_-]*\) .*/\1/p' "$tmp/stderr" | tail -n 1)
-    address=""
-    case "$place:$machine" in google:*" "*) address=${machine#* } machine=${machine%% *} ;; esac
-    ! take_answer || return 0
+    ! take_answer || { unsaved=""; return 0; }
+    [ -z "$machine" ] || keep_raw
+    unsaved=""
     case "$place:$rc:$said" in
-        *:0:* | *:91:*) return 1 ;;
+        *:0:* | *:91:*) why="$why${about:+, $about, $last}"; return 1 ;;
         "google:75:every machine of Google is busy" | "boat:125:every sandbox is busy and the pool is full") why="only busy"; return 2 ;;
         google:125:* | boat:125:* | boat:2:*) ;;
         google:*) said=$(sed -n 's/^offbox-guest: //p' "$tmp/stderr" | tail -n 1 | plain) ;;
         boat:*) said=$(decode stderr | sed -n 's/^offbox-guest: //p' | tail -n 1 | plain) ;;
     esac
-    case "$said" in "instabox "*) why=${closed:-$(sed -n -e 's/^boat-pool: \(admission refused: .*\)/\1/p' -e 's/^boat-pool: \(boat refused: .*\)/\1/p' "$tmp/stderr" | tail -n 1 | plain)}; return 1 ;; esac
-    why="${said:-the run ended with exit $rc}"
+    case "$said" in
+        "instabox "*)
+            why=${closed:-$(sed -n -e 's/^boat-pool: \(admission refused: .*\)/\1/p' -e 's/^boat-pool: \(boat refused: .*\)/\1/p' "$tmp/stderr" | tail -n 1 | plain)}
+            case "$machine" in instabox-*) second="$second${about:+, $about}" ;; *) why="$why${about:+${why:+, }$about}" ;; esac
+            return 1 ;;
+    esac
+    why="${said:-the run ended with exit $rc}${about:+, $about}"
+    [ -n "$said" ] || why="$why${last:+, $last}"
     return 1
 }
 if [ "$mode" = all ]; then

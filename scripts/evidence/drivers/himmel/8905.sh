@@ -57,7 +57,7 @@ job() {
 
 n="$(grep -c . "$w/steps")"
 echo "1. a pull request adds an unlisted writer: zz-writer.sh"
-pull_request scripts/tools/zz-writer.sh "$(cat scripts/evidence/drivers/himmel/13910.sh)"
+pull_request scripts/tools/zz-writer.sh "$(cat scripts/evidence/drivers/himmel/13286.sh)"
 echo "   steps of ci-quick that run the writer test: $n"
 [ "$n" -gt 0 ] || fail "the unlisted writer passes: no step of the always-run job runs the writer test"
 while IFS=$'\t' read -r id _; do

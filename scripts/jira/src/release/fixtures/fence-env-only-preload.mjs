@@ -9,7 +9,7 @@ const HEAD = 'export function walk(opts: WalkOpts = {}): WalkResult {';
 plugin({
   name: 'fence-env-only',
   setup(build) {
-    build.onLoad({ filter: /[/\\]release[/\\]fence-ancestry\.ts$/ }, async ({ path }) => {
+    build.onLoad({ filter: /\/release\/fence-ancestry\.ts$/ }, async ({ path }) => {
       const src = await Bun.file(path).text();
       if (!src.includes(HEAD)) throw new Error(`fence-env-only-preload: ${path} no longer declares walk as expected`);
       const wrapped = src.replace(HEAD, 'function realWalk(opts: WalkOpts = {}): WalkResult {')

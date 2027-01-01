@@ -11,6 +11,7 @@ const TMP = process.env.HIMMEL_TMP_ROOT;
 const BASE = Date.parse('2026-12-01T00:00:00Z');
 const CLAIM_MS = 20 * 60 * 1000;
 const LET_THROUGH = 3;
+const ANSWERED = /No error has been found|is violated/;
 const HELD = '      if (held) refuse(`held by ${cur.owner} until ${cur.claim_until}`);\n';
 
 const MODELS = {
@@ -37,6 +38,7 @@ if (process.argv[2] === 'drive') {
 const jobs = Object.keys(MODELS).flatMap((name) => [keeps(name), ...Object.keys(MODELS[name].faults).map((fault) => breaks(name, fault))]);
 jobs.push(chart);
 let bad = 0;
+let unchecked = 0;
 await Promise.all(Array.from({ length: Math.max(1, Math.min(4, os.availableParallelism() - 1)) }, async () => {
   for (let job = jobs.shift(); job; job = jobs.shift()) {
     const lines = [];
@@ -48,11 +50,17 @@ await Promise.all(Array.from({ length: Math.max(1, Math.min(4, os.availableParal
     console.log(lines.join('\n'));
   }
 }));
-process.exit(bad ? 1 : 0);
+process.exit(bad ? 1 : unchecked ? 3 : 0);
+
+function noAnswer(lines, text, out) {
+  unchecked++;
+  lines.push(`NO ANSWER - ${text}`, out.slice(-4000));
+}
 
 function keeps(name) {
-  return async (say) => {
+  return async (say, lines) => {
     const out = await tlc(name, MODELS[name].good);
+    if (!ANSWERED.test(out)) return noAnswer(lines, `${name}: TLC ended without a result`, out);
     say(/No error has been found/.test(out), `${name}: the model of the code as it is keeps every rule (${out.match(/\d+ distinct states found/g)?.at(-1) ?? 'no count'})`, out.slice(-4000));
   };
 }
@@ -61,6 +69,7 @@ function breaks(name, fault) {
   return async (say, lines) => {
     const { file: source, faults: { [fault]: [rule, ...edits] } } = MODELS[name];
     const out = await tlc(name, fault);
+    if (!ANSWERED.test(out)) return noAnswer(lines, `${name}, fault "${fault}": TLC ended without a result`, out);
     if (!say(out.includes(`Invariant ${rule} is violated`), `${name}, fault "${fault}": the model breaks ${rule}`, out.slice(-4000))) return;
     const steps = trace(out);
     lines.push(`     path: ${steps.slice(1).map((s) => s.action).join(', ')}`);
@@ -68,7 +77,14 @@ function breaks(name, fault) {
     fs.writeFileSync(file, JSON.stringify(steps));
     const real = await drive(name, path.dirname(HERE), file);
     say(real.code === 0, `${name}, fault "${fault}": the real code stops that path`, real.out);
-    const planted = await drive(name, plant(name, fault, source, edits), file);
+    let copy;
+    try { copy = plant(name, fault, source, edits); } catch (e) {
+      if (e.code !== 'ERR_ASSERTION') throw e;
+      unchecked++;
+      lines.push(`OLD - ${name}, fault "${fault}": ${e.message}`);
+      return;
+    }
+    const planted = await drive(name, copy, file);
     say(planted.code === LET_THROUGH, `${name}, fault "${fault}": planted in the real code, it lets the path through`, planted.out);
   };
 }
@@ -95,7 +111,9 @@ async function tlc(name, value) {
   const dir = fs.mkdtempSync(path.join(TMP, 'tlc.'));
   fs.copyFileSync(path.join(HERE, `${name}.tla`), path.join(dir, `${name}.tla`));
   fs.writeFileSync(path.join(dir, `${name}.cfg`), cfgOf(name, value));
-  const args = ['-XX:+UseParallelGC', '-XX:ActiveProcessorCount=2', '-Xmx768m', '-cp', process.env.TLA2TOOLS, 'tlc2.TLC', '-workers', '1', '-metadir', path.join(dir, 'states'), `${name}.tla`];
+  const tmp = path.join(dir, 'tmp');
+  fs.mkdirSync(tmp);
+  const args = [`-Djava.io.tmpdir=${tmp}`, '-XX:+UseParallelGC', '-XX:ActiveProcessorCount=2', '-Xmx768m', '-cp', process.env.TLA2TOOLS, 'tlc2.TLC', '-workers', '1', '-metadir', path.join(dir, 'states'), `${name}.tla`];
   return (await run(process.env.JAVA, args, dir)).out;
 }
 
@@ -129,14 +147,14 @@ function plant(name, fault, file, edits) {
   return copy;
 }
 
-async function chart(say) {
+async function chart(say, lines) {
   const dir = fs.mkdtempSync(path.join(TMP, 'chart.'));
   fs.copyFileSync(path.join(HERE, 'WorkList.tla'), path.join(dir, 'WorkList.tla'));
   fs.writeFileSync(path.join(dir, 'WorkList.cfg'), `${cfgOf('WorkList', 'none')}VIEW ChartView\n`);
   const tool = path.join(HERE, '../../../marketplace/plugins/pstack/skills/statechart/scripts/statechart');
   const { out } = await run(tool, [path.join(dir, 'WorkList.tla'), '--view', path.join(HERE, 'WorkList.view.mjs'), '--out', path.join(dir, 'out')]);
   const drawn = path.join(dir, 'out/chart.mmd');
-  if (!say(fs.existsSync(drawn), 'the statechart is drawn', out)) return;
+  if (!fs.existsSync(drawn)) return noAnswer(lines, 'the statechart is not drawn', out);
   const text = fs.readFileSync(drawn, 'utf8');
   const kept = path.join(HERE, 'WorkList.mmd');
   say(fs.existsSync(kept) && fs.readFileSync(kept, 'utf8') === text, 'WorkList.mmd is the drawing of this model', `the new WorkList.mmd:\n${text}`);

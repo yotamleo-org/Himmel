@@ -50,6 +50,13 @@ else
   bad "a trail page differs from what render.mjs builds (run: node site/src/trail/render.mjs)" "${sync_out:-render.mjs or levels.json missing}"
 fi
 
+no_gitleaks="$(grep -hE '(apt-get|brew) install .*jq' "$LEVELS" "$ROOT/docs/setup/install.md" | grep -v gitleaks)"
+if [ "$(grep -cE '(apt-get|brew) install .*jq' "$LEVELS")" -eq 2 ] && [ -z "$no_gitleaks" ]; then
+  ok "every tool line for a new user brings gitleaks, which the first commit needs"
+else
+  bad "a tool line for a new user leaves out gitleaks, so the first commit is refused" "$no_gitleaks"
+fi
+
 nojs_missing() {
   python3 -I - "$1" "$2" <<'PY' || echo "checker exited non-zero (rc=$?)"
 import html, json, re, sys
