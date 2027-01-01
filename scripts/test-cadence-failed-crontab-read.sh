@@ -35,6 +35,7 @@ cat > "$W/crontab" <<'SH'
 if [ "${1:-}" = -l ]; then
     case "$READ" in
         path) echo "crontab: cannot read /srv/no crontab/spool: Permission denied" >&2 ;;
+        rows) cat "$TAB"; echo "crontab: no crontab for tester" >&2 ;;
         none) echo "crontab: no crontab for tester" >&2 ;;
     esac
     exit 1
@@ -58,7 +59,7 @@ arm() {
 }
 while read -r seam script args; do
     args="${args//@W/$W}"
-    for read in path silent; do
+    for read in path silent rows; do
         # shellcheck disable=SC2086  # the arguments of the table are single words
         arm "$read" "$seam" "$script" $args; rc=$?
         if [ "$rc" -ne 0 ] && cmp -s "$TAB" "$W/before" && grep -qE 'read (the )?crontab|crontab -l failed' "$W/out"; then
@@ -69,7 +70,7 @@ while read -r seam script args; do
     done
     # shellcheck disable=SC2086
     arm none "$seam" "$script" $args; rc=$?
-    if [ "$rc" -eq 0 ] && ! cmp -s "$TAB" "$W/before"; then
+    if [ "$rc" -eq 0 ] && grep -qE '^[^#]+ # HIMMEL-' "$TAB"; then
         pass "$script, no schedule yet: armed"
     else
         fail "$script, no schedule yet: exit $rc: $(tail -n 3 "$W/out")"

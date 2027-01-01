@@ -220,7 +220,7 @@ cron_read() {
     rc=$?
     set -e
     if [ "$rc" -ne 0 ]; then
-        if crontab_is_empty "$rc" "$(cat "$err_file")"; then
+        if [ -z "$CRON_TAB" ] && crontab_is_empty "$rc" "$(cat "$err_file")"; then
             CRON_TAB=""
         else
             echo "ERR upstream-watch-cadence: crontab -l failed (rc=$rc) — refusing to treat as an empty crontab:" >&2

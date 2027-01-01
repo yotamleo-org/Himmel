@@ -115,6 +115,10 @@ EOF
             cat <<EOF
 # WARNING: 'at' is not installed; falling back to crontab. crontab entries
 # are RECURRING - this fires daily at $RESUME_TIME until you remove it.
+# Before each step, look at your crontab. It must list your jobs or say "no crontab for <you>".
+# On any other error stop: the step would replace your crontab and lose your jobs.
+crontab -l
+
 # Step 1 - add a one-line entry to your crontab:
 (crontab -l 2>/dev/null; printf '%s\n' "$mm $hh * * * claude --settings \"$SR_SETTINGS_CRON\"$SR_MCP_CRON \"$SR_PROMPT_CRON\"") | crontab -
 

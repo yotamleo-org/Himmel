@@ -79,7 +79,7 @@ cron_read() {
     CRON_TAB=$(export LC_ALL=C; "$CRONTAB_BIN" -l 2>"$err")
     rc=$?
     if [ "$rc" -ne 0 ]; then
-        if crontab_is_empty "$rc" "$(cat "$err")"; then
+        if [ -z "$CRON_TAB" ] && crontab_is_empty "$rc" "$(cat "$err")"; then
             CRON_TAB=""
         else
             echo "ERR reconcile-cadence: crontab -l failed (rc=$rc); refusing to treat it as empty:" >&2

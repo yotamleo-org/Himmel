@@ -63,6 +63,7 @@ assert_contains "T1 chief with at uses at heredoc" "at 07:22 <<'CMD'" "$out"
 out=$(PATH="$TMP/no-at" bash "$SR" 07:22 "$TMP/chief-doc.md" 2>&1)
 rc=$?
 assert_rc "T2 chief without at (crontab fallback) rc=0" 0 "$rc"
+assert_contains "the crontab fallback says to stop after a failed read" "On any other error stop" "$out"
 assert_contains "T2 chief crontab passes --settings" "/chief.json\\\"" "$out"
 assert_contains "T2 chief crontab passes --mcp-config and --strict-mcp-config" "/chief.mcp.json\\\" --strict-mcp-config" "$out"
 assert_contains "T2 chief crontab uses crontab" "crontab -" "$out"

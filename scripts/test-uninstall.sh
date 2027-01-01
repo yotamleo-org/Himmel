@@ -151,7 +151,8 @@ assert_has "crontab read failure WARNs" "WARN: crontab -l failed (rc=2)" "$out"
 assert_not_has "crontab failure not masked as no-jobs" "no matching scheduled jobs found" "$out"
 assert_not_has "no rewrite attempted on failed listing" "stripped HIMMEL-Resume-" "$out"
 
-for message in '' 'crontab: cannot read /srv/no crontab/spool: Permission denied'; do
+for message in '' 'crontab: cannot read /srv/no crontab/spool: Permission denied' 'no crontab for fakeuser
+crontab: the spool is damaged'; do
     printf '#!/bin/sh\nprintf "%%s" "%s" >&2\nexit 1\n' "$message" > "$STUB_NIX/crontab"
     out=$(TELEGRAM_CHANNEL_DIR="$CHANNEL" BRIDGE_ROOT="$BRIDGE" PATH="$STUB_NIX:$HBIN" \
         bash "$CLI" --purge-state --dry-run --skip-plugins --skip-hooks </dev/null 2>&1); rc=$?
