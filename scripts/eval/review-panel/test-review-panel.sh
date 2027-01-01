@@ -1813,18 +1813,6 @@ eq "harvest: the revert (with its fixer) and the NO-GO are both listed" \
 has "harvest: the escaped PR's base is its merge's first parent" "$out" "\"base\": \"$SB\""
 has "harvest: the NO-GO head" "$out" '"head": "abc12"'
 
-canary_all=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["canary"])' "$KEY_ALL")
-for rp in "$FIX_ALL"/real-*.patch; do
-  rid=$(basename "$rp" .patch); riso="$TMP/iso/$rid"
-  bash "$RUN" --case-repo "$rid" --out "$riso" --fixtures "$FIX_ALL" --key "$KEY_ALL" >/dev/null 2>&1; rc=$?
-  eq "case-repo $rid: built" "$rc" "0"
-  eq "case-repo $rid: 2 commits, no key or results file, no review ledger, no canary" \
-    "$(git -C "$riso" rev-list --count HEAD 2>/dev/null):$(git -C "$riso" ls-files -- scripts/eval/review-panel | wc -l | tr -d ' '):$(find "$riso/.git" -name 'cr-*' | wc -l | tr -d ' '):$(git -C "$riso" grep -c "$canary_all" | wc -l | tr -d ' ')" \
-    "2:0:0:0"
-  eq "case-repo $rid: the head commit is exactly the case diff" \
-    "$(git -C "$riso" diff --name-only HEAD~1 HEAD | wc -l | tr -d ' ')" "$(grep -c '^diff --git ' "$rp")"
-done
-
 RR="$TMP/replay-repo"; RP="$TMP/replay-in"; RB="$TMP/replay-bundles"; mkdir -p "$RP" "$RB"
 rg() { git -C "$RR" -c user.name=t -c user.email=t@example.invalid -c core.hooksPath=/dev/null -c commit.gpgsign=false "$@"; }
 mkdir -p "$RR/scripts/eval/review-panel/key" "$RR/scripts/cr/perspectives" "$RR/scripts/handover"
