@@ -1050,10 +1050,10 @@ out="$(c154_run "$c154_t/apt")"
 if grepq "$out" -F "starts $c154_t/it's gone/himmel-secrets, which is gone"; then pass "C154 so is one whose path has an apostrophe"; else fail "C154 apostrophe -> $out"; fi
 c154_launcher "$REPO_ROOT/scripts/lib"
 out="$(c154_run "$c154_t/apt")"
-if grepq "$out" 'OK   C154-himmel-secrets'; then pass "C154 a command with its checkout -> OK"; else fail "C154 live command -> $out"; fi
+if grepq "$out" 'OK   C154-himmel-secrets' && "$c154_t/p/himmel-secrets" names --class secret >/dev/null 2>&1; then pass "C154 a command with its checkout, which starts -> OK"; else fail "C154 live command -> $out"; fi
 ln -sf "$REPO_ROOT/scripts/lib/himmel-secrets" "$c154_t/p/himmel-secrets"
 out="$(c154_run "$c154_t/apt")"
-if grepq "$out" 'WARN C154-himmel-secrets' && ! "$c154_t/p/himmel-secrets" names >/dev/null 2>&1; then pass "C154 a link to the command, which cannot start -> WARN"; else fail "C154 linked command -> $out"; fi
+if grepq "$out" 'WARN C154-himmel-secrets' && ! "$c154_t/p/himmel-secrets" names --class secret >/dev/null 2>&1; then pass "C154 a link to the command, which cannot start -> WARN"; else fail "C154 linked command -> $out"; fi
 rm -rf "$c154_t"
 
 echo "== C78: no shfmt on Linux -> WARN naming the denied verbs, apt-get remedy (RED) =="
