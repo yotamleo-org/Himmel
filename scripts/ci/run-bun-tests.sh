@@ -138,7 +138,7 @@ else
   done
 fi
 run_bucket() {
-  local i="$1" a="$2" l rc lim most file said
+  local i="$1" a="$2" l rc began=$SECONDS lim most file said
   local args=() look=()
   most=$((total - SECONDS + started))
   [ "$most" -ge 1 ] || most=1
@@ -162,7 +162,7 @@ run_bucket() {
   else
     cat "$logs/$i.$a.look" >> "$logs/$i.$a.log"
   fi
-  if [ "$rc" -eq 124 ] && grep -q ', stopping it\. Its processes:$' "$logs/$i.$a.look"; then
+  if [ "$rc" -eq 124 ] && [ $((SECONDS - began)) -ge "$lim" ] && grep -q ', stopping it\. Its processes:$' "$logs/$i.$a.look"; then
     file="none (no test had started)"
     [ ! -s "$logs/$i.$a.file" ] || file=$(<"$logs/$i.$a.file")
     said="[TIMEOUT] $suite — attempt $a: a bun process reached the $lim s limit and was stopped; last test file started: ${file#"$PWD"/}"
