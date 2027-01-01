@@ -28,7 +28,7 @@ export HIMMELCTL_BIN_DIR="$work/isolated-bin"
 
 stub="$work/stub"; mkdir -p "$stub"
 link_hermetic_tool bash "$stub"; link_hermetic_tool jq "$stub"; link_hermetic_tool python3 "$stub"; link_hermetic_tool npm "$stub"
-tpath="$stub:$(scrub_path "$PATH" graphify claude codex)"
+tpath="$stub:$(scrub_path "$PATH" graphify)"
 cat > "$stub/claude" <<'CLAUDE'
 #!/bin/sh
 [ "$1" != --version ] || echo "99.0.0 (Claude Code)"
