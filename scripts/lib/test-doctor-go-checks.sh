@@ -82,6 +82,9 @@ want "no pin file" "$none $PIN is missing"
 mkfifo "$PIN"
 want "a pipe in place of the pin file" "$none $PIN is missing"
 rm "$PIN"
+ln -s "$W/pin" "$PIN"
+want "a link in place of the pin file" "$none $PIN is missing or a link"
+rm "$PIN"
 zeros=$(printf '%064d' 0) own=$(sum "$program") lines=()
 for s in darwin_amd64 darwin_arm64 linux_amd64 linux_arm64; do lines+=("$s=$own"); done
 pin "$zeros" "${lines[@]}"

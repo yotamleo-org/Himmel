@@ -15,8 +15,8 @@ go_check_answers() {
     [ -f "$program" ] || { emit OK "$id" "the Go program is not switched on here; the checks before a shell command run as scripts"; return; }
     [ -s "$list" ] || { emit INFO "$id" "not checked: $list is missing or empty" "git checkout HEAD -- scripts/himmel/phase"; return; }
     pin="$REPO_ROOT/scripts/hooks/lib/phase-pin.sh"
-    if [ ! -f "$pin" ] || [ ! -r "$pin" ]; then
-        why="$pin is missing" fix="git checkout HEAD -- scripts/hooks/lib/phase-pin.sh"
+    if [ -L "$pin" ] || [ ! -f "$pin" ] || [ ! -r "$pin" ]; then
+        why="$pin is missing or a link" fix="git checkout HEAD -- scripts/hooks/lib/phase-pin.sh"
     elif ! pinned="$(bash -p "$himmel/phase-program.sh" pinned)"; then
         why="the pin file has another form or no line for this computer" fix="git checkout HEAD -- scripts/hooks/lib/phase-pin.sh scripts/himmel"
     elif [ "$(_go_sum "$program")" != "$pinned" ]; then
@@ -43,6 +43,6 @@ go_check_answers() {
     elif [ "$good" -lt "$all" ]; then
         emit WARN "$id" "Go answers: $good of $all checks before a shell command; these run as slower scripts because their files changed after the program was built: ${behind#, }" "$fix"
     else
-        emit OK "$id" "Go answers: $good of $all checks before a shell command"
+        emit OK "$id" "Go answers: $good of $all checks before a shell command, in every session started from now on"
     fi
 }
