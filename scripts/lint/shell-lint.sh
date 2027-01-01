@@ -60,7 +60,7 @@ Checks:
                 own or is not the last one. Homebrew's bash on a Mac can crash
                 there when no language is set, and the exit code is lost. Use
                 `$(env LC_ALL=C tool ...)` or `$(export LC_ALL=C; tool ...)`,
-                or start the script with
+                or make this the first command of the script:
                 `[ -n "${LC_ALL:-}${LANG:-}" ] || export LANG=C`.
                 It reads one line at a time: a function or builtin called in
                 `$( )`, a `( )` group and `local LC_ALL=` are not seen.
