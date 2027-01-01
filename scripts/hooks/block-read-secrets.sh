@@ -923,7 +923,7 @@ rs_shift_glob_secret() {
 
 RS_FOLDER_CAP=32
 rs_cd_targets() {
-    local s=0 i n w core take text re
+    local s=0 i n w core take text re by
     local -a idx
     RS_CD=() RS_CD_GLOB=()
     if [ "${GU_TOKENIZED:-0}" != 1 ]; then
@@ -937,7 +937,7 @@ rs_cd_targets() {
     fi
     while [ "$s" -lt "$ST_NSEG" ]; do
         read -r -a idx <<<"${GU_SW[s]:-}"
-        n=${#idx[@]} core=${GU_CORE[s]:-0} i=0 take=0
+        n=${#idx[@]} core=${GU_CORE[s]:-0} i=0 take=0 by=''
         while [ "$i" -lt "$n" ] && [ "$i" -le "$core" ]; do
             w=${ST_W[idx[i]]}
             if [ "$take" = 1 ]; then
@@ -948,18 +948,29 @@ rs_cd_targets() {
                     --chdir=*) rs_cd_add "${w#*=}" "${ST_G[idx[i]]:-0}" ;;
                     --chdir) take=1 ;;
                     --*) ;;
-                    -*[CD]*)
-                        while [[ $w == *[CD]* ]]; do
-                            w=${w#*[CD]}
-                            if [ -n "$w" ]; then rs_cd_add "$w" "${ST_G[idx[i]]:-0}"; else take=1; fi
+                    -?*)
+                        w=${w#-}
+                        while [ -n "$w" ]; do
+                            case "$by:$w" in
+                                env:C | sudo:D) take=1 ;;
+                                env:C* | sudo:D*) rs_cd_add "${w:1}" "${ST_G[idx[i]]:-0}"; break ;;
+                                env:[uSa]* | sudo:[ugphrtTURC]*) break ;;
+                            esac
+                            w=${w:1}
                         done ;;
+                    env | */env) by="env" ;;
+                    sudo | */sudo) by="sudo" ;;
                 esac
             else
                 case "$w" in
                     cd | pushd)
                         i=$((i + 1))
                         while [ "$i" -lt "$n" ]; do
-                            case "${ST_W[idx[i]]}" in -- | -[!-]* | +[0-9]*) i=$((i + 1)) ;; *) break ;; esac
+                            case "${ST_W[idx[i]]}" in
+                                --) i=$((i + 1)); break ;;
+                                -[!-]* | +[0-9]*) i=$((i + 1)) ;;
+                                *) break ;;
+                            esac
                         done
                         if [ "$i" -lt "$n" ]; then
                             rs_cd_add "${ST_W[idx[i]]}" "${ST_G[idx[i]]:-0}"
@@ -1005,10 +1016,11 @@ rs_visit() {
         out=$logical$'\001'$logical$'\001'
     else
         out=$(
+            exec 2>/dev/null
             unset CDPATH
             if cd -L -- "$1"; then printf '%s\001%s\001' "$PWD" "$(pwd -P)"; fi
             if [[ $1 == *..* ]] && cd -P -- "$1"; then printf '%s\001%s\001' "$PWD" "$PWD"; fi
-        ) 2>&- || return 0
+        ) || return 0
     fi
     while [[ $out == *$'\001'*$'\001'* ]]; do
         logical=${out%%$'\001'*} out=${out#*$'\001'}

@@ -159,7 +159,11 @@ func cdTarget(words []string) (string, bool) {
 	if i < 0 {
 		return "", false
 	}
-	for _, w := range words[i+1:] {
+	rest := words[i+1:]
+	for j, w := range rest {
+		if w == "--" && j+1 < len(rest) {
+			return rest[j+1], true
+		}
 		if w == "-" || !strings.HasPrefix(w, "-") {
 			return w, true
 		}
