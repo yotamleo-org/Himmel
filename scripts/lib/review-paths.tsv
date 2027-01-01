@@ -46,6 +46,8 @@ scripts/telegram/chief-census.sh
 scripts/hooks/check-commit-msg.sh
 scripts/hooks/block-fork-sync-pr.sh
 scripts/hooks/lib/hook-jq.sh
+scripts/hooks/lib/project-check.sh
+scripts/hooks/lib/project-check.js
 scripts/hooks/hook-integrity.js
 scripts/hooks/hook-integrity-lock.sh
 scripts/hooks/lib/harness-tool-translate.js
