@@ -2975,9 +2975,13 @@ else
   else
     echo "  no $_user_settings — nothing to unwire."
   fi
-  if jq -e 'has("cleanupPeriodDays")' "$_user_settings" >/dev/null 2>&1; then
-    echo "  kept: cleanupPeriodDays in $_user_settings (without it Claude Code deletes sessions after 30 days)"
-  fi
+  _hist_moved="${CLAUDE_CONFIG_DIR:+${CLAUDE_CONFIG_DIR/#\~/$HOME}/settings.json}"
+  [ "$_hist_moved" != "$_user_settings" ] || _hist_moved=""
+  for _hist_file in "$_user_settings" ${_hist_moved:+"$_hist_moved"}; do
+    if jq -e 'has("cleanupPeriodDays")' "$_hist_file" >/dev/null 2>&1; then
+      echo "  kept: cleanupPeriodDays in $_hist_file (without it Claude Code deletes sessions after 30 days)"
+    fi
+  done
   [ "$HALTED" -eq 1 ] || unwire_user_files
   if [ "$HALTED" -eq 1 ]; then
     echo "  project settings: skipped (halted after an earlier failure)"

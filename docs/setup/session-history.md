@@ -17,7 +17,8 @@ never deletes, moves or changes a transcript, and it makes no network call.
   touch nothing else there for this. A dry run, and an update with `--check`, say
   what would be written. A file that is not valid JSON, or is a link, is left
   alone and named; an empty one counts as missing. If `CLAUDE_CONFIG_DIR` is set,
-  they use the settings in that folder.
+  they use the settings in that folder; the DeepSeek and OpenRouter launchers go
+  on taking theirs from `~/.claude`.
 - **Another number.** Write it into that file yourself, for example
   `"cleanupPeriodDays": 3650`. Himmel leaves every number you set alone, lower or
   higher. If you delete the line, the next update writes 180 again.

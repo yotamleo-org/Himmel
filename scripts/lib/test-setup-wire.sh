@@ -97,12 +97,14 @@ out="$(settings_keep_history "$l" 2>&1)" && rc=0 || rc=$?
 check "history: a file another writer holds is not written" "$rc:$(cat "$l"):$(cat "$l.lock")" "1:{\"a\":1}:$$"
 check "history: the lock that stands in the way is named" "$(printf '%s' "$out" | grep -cF "$l.lock is held by process $$")" "1"
 ( sleep 1; printf '{"a":1,"cleanupPeriodDays":30}' > "$l"; rm -f "$l.lock" ) & waiter=$!
-settings_keep_history "$l" >/dev/null; wait "$waiter"
-check "history: a number written while it waited stays" "$(jq -c . "$l")" '{"a":1,"cleanupPeriodDays":30}'
+out="$(settings_keep_history "$l" 2>&1)"; wait "$waiter"
+check "history: a number written while it waited stays" "$(jq -c . "$l"):$(printf '%s' "$out" | grep -c 'already stands')" '{"a":1,"cleanupPeriodDays":30}:1'
 sleep 0 & gone=$!; wait "$gone"
 printf '{"a":1}' > "$l"; printf '%s\n' "$gone" > "$l.lock"
-settings_keep_history "$l" >/dev/null
-check "history: the lock of a dead writer does not hold it up" "$(jq -c . "$l"):$([ -e "$l.lock" ] && echo locked || echo free)" '{"a":1,"cleanupPeriodDays":180}:free'
+out="$(settings_keep_history "$l" 2>&1)" && rc=0 || rc=$?
+check "history: the lock of a dead writer is named, not taken" "$rc:$(cat "$l"):$(printf '%s' "$out" | grep -c "by process $gone.*remove that file")" '1:{"a":1}:1'
+rm -f "$l.lock"; settings_keep_history "$l" >/dev/null
+check "history: the lock is gone after a write" "$(jq -c . "$l"):$([ -e "$l.lock" ] && echo locked || echo free)" '{"a":1,"cleanupPeriodDays":180}:free'
 
 rm -rf "$td"
 [ "$fails" -eq 0 ] && echo "ALL PASS" || { echo "$fails FAILED"; exit 1; }

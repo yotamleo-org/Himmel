@@ -360,7 +360,7 @@ seed_config_dir
  for(const lane of ['openrouter','deepseek']) {
   test(lane+': the session history period follows the main home',()=>{
    const f=setup(lane),main=path.join(f.home,'.claude','settings.json'),days=()=>JSON.parse(fs.readFileSync(path.join(f.dir,'settings.json'),'utf8')).cleanupPeriodDays;
-   fs.writeFileSync(main,'{"cleanupPeriodDays":180}');run(f);assert.strictEqual(days(),180);
+   fs.rmSync(main,{force:true});cp.execFileSync('bash',['-c','. "$1" && settings_keep_history "$2"','sh',path.join(scripts,'lib/settings-write.sh'),main]);run(f);assert.strictEqual(days(),180);
    fs.writeFileSync(main,'{"cleanupPeriodDays":3650}');run(f);assert.strictEqual(days(),3650);
   });
   test(lane+': two delayed stale contenders preserve a fresh acquisition',()=>raceRun(setup(lane)));

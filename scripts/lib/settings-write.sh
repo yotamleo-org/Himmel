@@ -72,13 +72,16 @@ _settings_history_state() {
 }
 
 # The same lock file as settings-lock.mjs: <settings>.lock, created exclusively, holding the writer's pid.
+# A lock left by a dead writer is named, not removed: between the look and the removal a live writer can take it.
 _settings_lock() {
   local lock="$1.lock" tries=0 holder
   until (set -C; printf '%s\n' "$$" > "$lock") 2>/dev/null; do
-    holder="$(cat "$lock" 2>/dev/null)" || holder=""
-    case "$holder" in ''|*[!0-9]*) ;; *) kill -0 "$holder" 2>/dev/null || ps -p "$holder" >/dev/null 2>&1 || { rm -f -- "$lock"; holder=""; } ;; esac
     tries=$((tries + 1))
-    [ "$tries" -lt 50 ] || { echo "settings-write: $lock is held${holder:+ by process $holder} or cannot be created; $1 is unchanged" >&2; return 1; }
+    if [ "$tries" -ge 50 ]; then
+      holder="$(cat "$lock" 2>/dev/null)" || holder=""
+      echo "settings-write: $lock is held${holder:+ by process $holder} or cannot be created; $1 is unchanged. If no such process runs, remove that file and run this step again." >&2
+      return 1
+    fi
     sleep 0.1
   done
 }
@@ -93,7 +96,7 @@ settings_keep_history() {
     mkdir -p "$(dirname "$file")" && _settings_lock "$file" || return 1
     state="$(_settings_history_state "$file")"
     if [ "$state" = absent ]; then
-      { [ ! -e "$file" ] || cat "$file"; } | jq -s '(.[0] // {}) + {cleanupPeriodDays: 180}' | atomic_settings_write "$file" || rc=1
+      { [ ! -e "$file" ] || cat "$file"; } | jq -s '(.[0] // {}) | if has("cleanupPeriodDays") then . else . + {cleanupPeriodDays: 180} end' | atomic_settings_write "$file" || rc=1
     fi
     rm -f -- "$file.lock"
     [ "$rc" = 0 ] || return 1
