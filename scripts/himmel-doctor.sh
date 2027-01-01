@@ -5455,7 +5455,7 @@ check_c154_t3_entries() {
     local t3="${T3CODE_HOME:-$HOME/.t3}" settings entry left codex home mode state n=0
     settings="$t3/userdata/settings.json"
     [ -e "$settings" ] && [ -f "$prog" ] || return 0
-    if ! left="$(bash "$prog" --unowned --settings-file "$settings" 2>&1)"; then
+    if ! left="$(env -u CODEX_HOME bash "$prog" --unowned --settings-file "$settings" 2>&1)"; then
         emit WARN "$id" "cannot tell which T3 Code entries belong to a himmel profile: ${left%%$'\n'*}" "run it to see why: bash $(printf '%q --unowned --settings-file %q' "$prog" "$settings")"
         return 0
     fi

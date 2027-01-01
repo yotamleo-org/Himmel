@@ -319,8 +319,8 @@ SUM_READ="$(cksum < "$FILE")"
 if [ "$UNOWNED" = 1 ] || [ -n "$REMOVE" ]; then
     NOT_OURS="$(jq -c --argjson owned "$OWNED" '[(.providerInstances // {}) | to_entries[]
         | (.value | objects | .driver) as $d | select(["claudeAgent", "antigravity", "codex"] | index($d))
-        | (.value.config | objects | .launchArgs | strings
-            | scan("--settings[ =][\"\u0027]?([^ \"\u0027]+)")[0] | split("/")[-1] | $d + "_" + rtrimstr(".json")) // null as $made
+        | ((.value.config | objects | .launchArgs | strings
+            | scan("--settings[ =][\"\u0027]?([^ \"\u0027]+)")[0] | split("/")[-1] | $d + "_" + rtrimstr(".json")) // null) as $made
         | (.key | rtrimstr("_relay")) as $name
         | select($name != $d and ($owned | index($name) or index($made) | not) and ($made // "" | startswith("claudeAgent_x-") | not)) | .key]' "$FILE")" || die 2 "jq failed"
     if [ "$UNOWNED" = 1 ]; then
