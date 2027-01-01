@@ -56,6 +56,7 @@ jobs:
           if [ -s "$notes" ]; then
             gh release create "$TAG" --verify-tag --title "$TAG" --notes-file "$notes" "--latest=$latest"
           else
+            # Previous tag = the next one down in version order.
             prev="$(awk -v t="$TAG" 'f && !p{print;p=1} $0==t{f=1}' <<<"$versions")"
             if [ -n "$prev" ]; then
               bash scripts/release/gen-release-notes.sh --range "$prev" "$TAG" > "$RUNNER_TEMP/notes.md"
