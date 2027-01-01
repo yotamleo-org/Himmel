@@ -1,19 +1,4 @@
 #!/usr/bin/env python3
-"""Typed prior-finding intake for opted-in critic rounds (Python stdlib only; no network, no model).
-
-  critic-findings.py normalize --spec SPEC --kind spec|plan --round N --verdict VERDICT --out INDEX [--rebuild-stale]
-  critic-findings.py bundle --spec SPEC --previous-verdicts PREVIOUS.json --out BUNDLE
-  critic-findings.py validate-bundle BUNDLE --spec SPEC --previous-verdicts PREVIOUS.json
-
-Every handled command prints one JSON line. Success (exit 0) prints the INDEX or BUNDLE. A refusal prints
-{"schema":1,"kind":"critic-intake-refusal","state":"refused","operation":...,"reasons":[...]}:
-exit 2 = invalid, duplicate, noncanonical-location, index-conflict; exit 3 = missing, stale, incomplete,
-stale-index, busy, legacy-provenance-missing. An unexpected error exits 1 with no success output.
-
-The producer never edits, seals or deletes a saved verdict. It writes only the requested INDEX or BUNDLE (atomically,
-never over different bytes), the INDEX's `.previous.<sha256>.json` archive on an explicit --rebuild-stale, and the
-output-local `.lock` file. validate-bundle writes nothing.
-"""
 import argparse
 import errno
 import fcntl

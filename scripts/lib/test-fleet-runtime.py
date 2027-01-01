@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Offline integration checks for the public fleet writer and launch gates."""
 import ast
 import collections
 import ctypes
@@ -606,10 +605,6 @@ class Runtime(unittest.TestCase):
                     FLEET_CAP_OK='1', HIMMEL_API_LANE='on')
 
     def anchorless_tree(self, name='tree'):
-        """Symlinks to every entry of ENTRYPOINTS, except that scripts/, scripts/handover/, scripts/handover/chief-kit/ and scripts/lib/ are real
-        directories and the seam guard, the preflight and the runtime are copies. The guard resolves its root from its own directory, so a launch
-        run from this tree is not on a primary checkout, which is what a CI checkout is: there it refuses a Claude Code marker beside a seam,
-        and the worker exports a marker. The runtime accepts a stamp only from the preflight beside it, so the two are copied together."""
         tree = self.bucket / name
         if tree.exists():
             return tree
@@ -1781,8 +1776,6 @@ exit 1''')
         return path
 
     def batch_scenario(self):
-        """Docs in every state disposition tells apart: an anchored bucket (real attempts and receipts, then attempts written
-        straight into the anchor) and a directory with no anchor."""
         self.active()
         docs = {'pending': self.doc}
         self.rt('begin')
@@ -1927,7 +1920,6 @@ exit 1''')
         return p
 
     def forge(self, aid='one', **fields):
-        """Change the recorded identity of the attempt's owner and committer, as a reused pid or another boot would."""
         anchor = self.bucket / 'fleet-control.json'
         data = json.loads(anchor.read_text())
         for who in ('owner', 'committer'):
@@ -2180,7 +2172,6 @@ exit 1''')
         self.assertEqual(hints, [], 'the hint is text for the chief: no code reads it')
 
     def carrier(self, variable='WORKER_SESSION_ATTEMPT_ID', value='one', argument=None):
-        """A real child process of another name that carries the attempt id in its environment, or as an argument."""
         env = dict(self.env)
         if variable:
             env[variable] = value
@@ -2190,7 +2181,6 @@ exit 1''')
         return p
 
     def opaque(self, name):
-        """A process of this user whose environment cannot be read (not dumpable) and whose argument names `name`."""
         code = 'import ctypes,time; ctypes.CDLL(None).prctl(4,0,0,0,0); time.sleep(30)'
         p = subprocess.Popen([sys.executable, '-c', code, '-n', name], env=dict(self.env, WORKER_SESSION_ATTEMPT_ID='one'))
         self.addCleanup(lambda: (p.terminate(), p.wait(timeout=5)) if p.poll() is None else None)
@@ -3053,7 +3043,6 @@ exit 1''')
 
 
 class KeyHeld(unittest.TestCase):
-    """`fleet_runtime.py key-held <KEY> --bucket <dir>`: 0 and the holder for a live owner record of a worker doc of KEY, else 1."""
     KEY = 'TEST-7'
     OWNER = {'host': 'h', 'boot': 'b', 'pid': 4242, 'start': '1'}
 
@@ -3274,8 +3263,6 @@ class KeyHeld(unittest.TestCase):
 
 
 class PortableProcessQueries(unittest.TestCase):
-    """The process identity reads answer without /proc, as on macOS; PROC_QUERY_PORTABLE=1 forces that path on any host."""
-
     def setUp(self):
         patcher = mock.patch.dict(os.environ, {'PROC_QUERY_PORTABLE': '1'})
         patcher.start()
