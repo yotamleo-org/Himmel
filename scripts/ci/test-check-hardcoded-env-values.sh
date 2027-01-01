@@ -130,7 +130,6 @@ run_case "pages url in first-party site config" 1 site/astro.config.mjs "const u
 echo "== a carried folder: the makers' own line passes, a line of ours does not =="
 theirs='const sample = "/ho''me/user/my-project";'
 ours='const mine = "/ho''me/alice/work";'
-# maker_commit <repo> <line>...: commit src/a.ts with these lines, print the commit
 maker_commit() {
     local dir="$tmp/makers/$1"
     shift
@@ -159,7 +158,6 @@ printf 'first\n' > "$repo/carried/src/a.ts"
 git -C "$repo" add -A
 git -C "$repo" -c core.hooksPath=/dev/null commit -q -m "carried base" || { echo "FAIL: carried base commit failed"; exit 1; }
 cbase=$(git -C "$repo" rev-parse HEAD) || { echo "FAIL: carried base lookup failed"; exit 1; }
-# carried_case <name> <want rc> <makers' repo> <pin> <file> <line>...
 carried_case() {
     local name="$1" want="$2" maker="$3" at="$4" path="$5" rc out
     shift 5

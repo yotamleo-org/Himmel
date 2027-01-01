@@ -15,10 +15,6 @@
 # Skipped: paths matching an ERE in hardcoded-env-values-allow.txt (tests,
 # fixtures, docs, templates), comment-only lines, and a line carrying
 # `env-literal-ok: <reason>` (a marker with no reason does not count).
-# A line in a carried folder also passes when the makers' own file has that exact
-# line at the commit pinned in the folder's VENDORED.md; a line of ours does not.
-# The pin must lie in the history of the makers' default branch, so a commit of a
-# fork does not count. Without an answer from GitHub the line stays refused.
 # Values belong in ~/.himmel/config.json via scripts/lib/env-value.sh, or in
 # discovery (git origin, gh).
 #
@@ -70,7 +66,6 @@ tree=0
 copies=""
 trap '[ -z "$copies" ] || rm -rf "$copies"' EXIT
 
-# makers_git <git args>: git without the repo settings a hook exports
 makers_git() {
     (
         for v in $(git rev-parse --local-env-vars); do unset "$v"; done
@@ -78,15 +73,13 @@ makers_git() {
     )
 }
 
-# carried_line <file> <line text>: is this line in the makers' file at the pinned commit?
-# The makers' repo must already be named on the base, so one change cannot bring its own.
-# --tree has no earlier commit to compare with; the range scan of the pull request did that.
 carried_line() {
     local file="$1" body="$2" dir="$1" record upstream pin known copy theirs
     while :; do
         case "$dir" in */*) dir="${dir%/*}" ;; *) return 1 ;; esac
-        record=$(git show "$tip:$dir/VENDORED.md" 2>/dev/null) && break
+        git cat-file -e "$tip:$dir/VENDORED.md" 2>/dev/null && break
     done
+    record=$(git show "$tip:$dir/VENDORED.md") || return 1
     upstream=$(awk '$1 == "upstream_repo:" { print $2; exit }' <<< "$record")
     pin=$(awk '$1 == "pinned_commit:" { print $2; exit }' <<< "$record")
     [[ "$upstream" =~ ^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || return 1
@@ -94,7 +87,10 @@ carried_line() {
     known=$(git show "$base:$dir/VENDORED.md" 2>/dev/null) || return 1
     known=$(awk '$1 == "upstream_repo:" { print $2; exit }' <<< "$known")
     [ "$known" = "$upstream" ] || return 1
-    [ -n "$copies" ] || copies=$(mktemp -d) || return 1
+    if [ -z "$copies" ]; then
+        # shellcheck source=scripts/lib/prim.sh
+        . "$here/../lib/prim.sh" && copies=$(tmpdir) || return 1
+    fi
     copy="$copies/${upstream#https://github.com/}"
     [ -d "$copy" ] || makers_git clone -q --bare --single-branch --filter=blob:none "$upstream" "$copy" || return 1
     makers_git -C "$copy" merge-base --is-ancestor "$pin" HEAD || return 1
