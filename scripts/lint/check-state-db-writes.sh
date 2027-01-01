@@ -200,7 +200,6 @@ done <<EOF
 $matching
 EOF
 
-# The merge gate must not depend on usage figures.
 for gate in scripts/handover/chief-kit/ready-check.sh scripts/handover/chief-kit/go.sh \
     scripts/lib/go-gate.sh scripts/handover/merge-on-green.sh; do
     [ -f "$root/$gate" ] || continue
