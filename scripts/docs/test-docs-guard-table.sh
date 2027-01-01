@@ -15,16 +15,15 @@ bad() { fail=$((fail + 1)); printf 'FAIL %s\n       %s\n' "$1" "$2"; }
 
 commands() {
   local list
-  for list in "$@"; do jq -r '.. | objects | .command // empty' "$ROOT/$list" || return 1; done
+  for list in "$@"; do jq -r '.. | objects | .command // empty' "$ROOT/$list" | sed "s|[$]{CLAUDE_PLUGIN_ROOT}|${list%/hooks/hooks.json}|g" || return 1; done
 }
 code() { grep -vE '^[[:space:]]*#' "$ROOT/$1"; }
 starts() {
-  local path root
+  local path
   while IFS= read -r path; do
-    for root in "$ROOT" "$ROOT/scripts/hooks" "$ROOT/marketplace/plugins/himmel-ops" "$ROOT/marketplace/plugins/himmel-guard"; do
-      [ ! -f "$root/$path" ] || return 0
-    done
-  done < <(tr ' \t"+\\=,;()' '\n' <<<"$2" | tr "'" '\n' | grep -E "(^|/)$1\.sh$" | sed -E 's|^\$[{]?[A-Z_]+[}]?/||' | sort -u)
+    case "$path" in */*) ;; *) path="scripts/hooks/$path" ;; esac
+    [ ! -f "$ROOT/$path" ] || return 0
+  done < <(tr ' \t"+\\=,;()' '\n' <<<"$2" | tr "'" '\n' | grep -E "(^|/)$1\.sh$" | sed -E 's#^[$](CLAUDE_PROJECT_DIR|PRIMARY_ROOT|HIMMEL_PATH)/##' | sort -u)
   return 1
 }
 
@@ -33,7 +32,7 @@ if ! {
   by_plugin="$(commands $PLUGINS)" \
   && listed="$(commands .claude/settings.json .codex/hooks.json .agents/hooks.json && code scripts/hooks/antigravity-hook-adapter.sh | grep -vE 'emit_deny|echo ')" \
   && installed="$(grep '"script":' "$ROOT/scripts/lib/wire-pretooluse-hooks.sh")" \
-  && gate="$(sed -n 's/^WIRE_MERGE_GATE_NAME=//p' "$ROOT/scripts/lib/wire-pretooluse-hooks.sh" | tr -d "\"'")" && [ -n "$gate" ] \
+  && gate="$(sed -n 's/^WIRE_MERGE_GATE_NAME=//p' "$ROOT/scripts/lib/wire-pretooluse-hooks.sh" | tr -d "\"'")" && [ -n "$gate" ] && grep '^ *writes .* wire_merge_gate ' "$ROOT/scripts/adopt.sh" >/dev/null \
   && mac="$(code scripts/machine-setup/macos.sh)"
 }; then
   echo "FAIL a hook list could not be read" >&2
@@ -46,7 +45,7 @@ wrong_rows() {
     for name in $(grep -oE '`[a-z][a-z0-9-]+`' <<<"$cell" | tr -d '`'); do
       case "$cell" in *'*(plugin)*'*) starts "$name" "$by_plugin" || echo "$name:no-plugin-starts-it"; continue ;; esac
       starts "$name" "$listed$by_plugin" && continue
-      if [ "$name" = "$gate" ] && [[ $cell == *"your user"* ]]; then
+      if [ "$name" = "$gate" ] && [[ $cell != *"(only where the installer added it, to your project)"* ]]; then
         echo "$name:only-a-project-gets-it"
       elif starts "$name" "$installed"; then
         case "$cell" in *"only where the installer added it"*) ;; *) echo "$name:does-not-say-installer" ;; esac
