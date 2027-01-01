@@ -34,7 +34,7 @@ if [ ! -d "$SESS" ]; then
     exit 0
 fi
 
-tmp_rows="$(mktemp)"; repos="$(mktemp)"; allmd="$(mktemp)"; archived="$(mktemp)"
+tmp_rows="$(mktemp)" || exit 1; repos="$(mktemp)" || exit 1; allmd="$(mktemp)" || exit 1; archived="$(mktemp)" || exit 1
 trap 'rm -f "$tmp_rows" "$repos" "$allmd" "$archived"' EXIT
 
 find "$VAULT" -type f -name '*.md' -not -path '*/.git/*' -not -path '*/.worktrees/*' 2>/dev/null \

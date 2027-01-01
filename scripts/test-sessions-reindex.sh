@@ -81,6 +81,23 @@ bash "$SCRIPT" --vault "$VAULT" >/dev/null 2>&1
 grep -q 'CURATED PROSE KEEP ME' "$VAULT/sessions/himmel.md" && pass "idempotent: hub still intact" || fail "second run clobbered hub" # leak-allow: hostname idempotency assertion on the same fixture hub file
 grep -q '^count: 5' "$IDX" && pass "idempotent: count stable" || fail "second run changed count"
 
+real_mktemp="$(command -v mktemp)"
+mkdir "$VAULT/bin"
+cat > "$VAULT/bin/mktemp" <<EOF
+#!/usr/bin/env bash
+echo >> "$VAULT/bin/calls"
+[ "\$(wc -l < "$VAULT/bin/calls")" -ne "\$FAIL_AT" ] || exit 1
+exec "$real_mktemp" "\$@"
+EOF
+chmod +x "$VAULT/bin/mktemp"
+for at in 1 2 3 4; do
+    bash "$SCRIPT" --vault "$VAULT" >/dev/null 2>&1
+    before="$(cksum "$VAULT/sessions/himmel.md" "$IDX")" # leak-allow: hostname same pre-existing hub fixture
+    : > "$VAULT/bin/calls"
+    FAIL_AT=$at PATH="$VAULT/bin:$PATH" bash "$SCRIPT" --vault "$VAULT" >/dev/null 2>&1 && fail "temporary file $at missing: the run says it worked" || pass "temporary file $at missing: the run fails"
+    [ "$(cksum "$VAULT/sessions/himmel.md" "$IDX")" = "$before" ] && pass "temporary file $at missing: hub note and index stay" || fail "temporary file $at missing: hub note or index was overwritten" # leak-allow: hostname same pre-existing hub fixture
+done
+
 ARC="$VAULT/sessions/_archive/_index.md"
 [ -e "$ARC" ] && fail "an archive index without archived notes" || pass "no archive, no archive index"
 mkdir -p "$VAULT/sessions/_archive/2026-04"
