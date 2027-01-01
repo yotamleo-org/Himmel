@@ -1868,7 +1868,6 @@ write_ledger "$tmp" "$(avail_ok "${sha:0:8}")"
 stub_gh "$tmp" ""; stub_check_ci "$tmp" 0
 SHARED_BRANCH_LOCK_NS=himmel-cr-marker bash "$tmp/scripts/lib/shared-branch-lock.sh" \
     acquire "$tmp" feat/x pre-push-writer >/dev/null 2>&1 || fail "L3b: the fixture did not acquire the marker lock"
-# L3 tests the real polling. Here record the selected default, then probe the held lock once.
 lock_fixture="$tmp/scripts/lib/shared-branch-lock.sh"
 mv "$lock_fixture" "$lock_fixture.real" || exit 1
 cat > "$lock_fixture" <<'STUB' || exit 1
