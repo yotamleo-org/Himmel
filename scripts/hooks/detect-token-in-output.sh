@@ -4,7 +4,7 @@
 
 IFS= read -r -d '' input 2>/dev/null || :
 
-tok_re='(ghs_[0-9A-Za-z_.-]{100,}|gh[opusr]_[0-9A-Za-z]{36}|github_pat_[0-9A-Za-z_]{82}|AIzaSy[A-Za-z0-9_-]{33}|ya29\.[A-Za-z0-9._-]+)'
+tok_re='(ghs_[0-9A-Za-z_.-]{99,}[0-9A-Za-z_-]|gh[opusr]_[0-9A-Za-z]{36}|github_pat_[0-9A-Za-z_]{82}|AIzaSy[A-Za-z0-9_-]{33}|ya29\.[A-Za-z0-9._-]+)'
 [[ $input =~ $tok_re ]] || exit 0
 
 b62="0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
@@ -54,7 +54,7 @@ is_live_token() {
 
 tokens=()
 fakes=()
-for scan_re in 'ghs_[0-9A-Za-z_.-]{100,}|gh[opusr]_[0-9A-Za-z]{36}|github_pat_[0-9A-Za-z_]{82}' 'AIzaSy[A-Za-z0-9_-]{33}' 'ya29\.[A-Za-z0-9._-]+'; do
+for scan_re in 'ghs_[0-9A-Za-z_.-]{99,}[0-9A-Za-z_-]|gh[opusr]_[0-9A-Za-z]{36}|github_pat_[0-9A-Za-z_]{82}' 'AIzaSy[A-Za-z0-9_-]{33}' 'ya29\.[A-Za-z0-9._-]+'; do
 rest=$input
 while [[ $rest =~ $scan_re ]]; do
     m="${BASH_REMATCH[0]}"
@@ -63,7 +63,7 @@ while [[ $rest =~ $scan_re ]]; do
     if [[ $m == ya29.* ]]; then
         seg="${m:5}"; cut=$seg
         if [[ $seg =~ (ya29\.([A-Za-z0-9_-]\.)?[A-Za-z0-9_-]{20}|AIzaSy[A-Za-z0-9_-]{33}) ]]; then cut="${seg%%"${BASH_REMATCH[1]}"*}"; fi
-        if [[ ${seg:20} =~ (ghs_[0-9A-Za-z_.-]{100,}|gh[opusr]_[0-9A-Za-z]{36}|github_pat_[0-9A-Za-z_]{82}) ]]; then
+        if [[ ${seg:20} =~ (ghs_[0-9A-Za-z_.-]{99,}[0-9A-Za-z_-]|gh[opusr]_[0-9A-Za-z]{36}|github_pat_[0-9A-Za-z_]{82}) ]]; then
             g="${seg:20}"; g="${seg:0:20}${g%%"${BASH_REMATCH[1]}"*}"
             if [ "${#g}" -lt "${#cut}" ]; then cut=$g; fi
         fi
