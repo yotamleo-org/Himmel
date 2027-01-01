@@ -3400,6 +3400,15 @@ def go($st):
             elif ($x | test("^[-+][A-Za-z0-9_-]+$")) then cbody($j + 1; $v + ($x | ovals))
             elif $v > 0 and ($x | test("^[A-Za-z][A-Za-z0-9_]*$")) then cbody($j + 1; $v - 1)
             else $rest[$j] end end;
+        def sh_opts($j; $i; $v):
+          if $j >= $i then true
+          else ($t[$j]) as $x
+          | if $rest[$j].k != "lit" or $x == "-" or $x == "--" then false
+            elif $x == "--rcfile" or $x == "--init-file" then sh_opts($j + 2; $i; $v)
+            elif ($x | test("^[-+]")) then sh_opts($j + 1; $i; $v + ($x | ovals))
+            elif $v > 0 then sh_opts($j + 1; $i; $v - 1)
+            else false end end;
+        def sh_before($i): any(range(0; $i) as $k | select(any(shells[]; . == ($t[$k] | sub("^.*/"; "")))) | $k; sh_opts(. + 1; $i; 0));
         # $more run under the new root $ro: every absolute path it names is
         # checked as itself and mapped into the root (`root` records set the
         # guard's _bwimc_chroot), and its cwd is the root's `/`
@@ -3520,7 +3529,7 @@ def go($st):
         elif $n == "su" or $n == "runuser" or $n == "script" or $n == "flock" then
           (first(range(0; $rest | length) as $i
              | ($t[$i]) as $x
-             | if ($x | test("^-[a-zA-Z]*c$")) or $x == "--command" then [$rest[$i + 1], cbody($i + 1; ($x | ovals))]
+             | if ($x | test("^-[a-zA-Z]*c$")) or $x == "--command" then [$rest[$i + 1], (if sh_before($i) then cbody($i + 1; ($x | ovals)) else null end)]
                elif ($x | startswith("--command=")) then [$rest[$i] | tail_op(10)]
                else empty end) // [] | map(select(. != null)) | unique) as $b
           | if ($b | length) > 0 then keep([$b[] | op_body(.; $st)[]])
@@ -3814,7 +3823,7 @@ _bwimc_ib_lib_fn() {
 }
 
 _bwimc_check_interp_body() {
-    local kind="$2" toks=() t t2 n i j0 cidx body="" _bwimc_ibody_clause="" _bwimc_ib_text="" _bwimc_ib_texts=() \
+    local kind="$2" toks=() t t2 n i j0 cidx in_sh vals body="" _bwimc_ibody_clause="" _bwimc_ib_text="" _bwimc_ib_texts=() \
         _bwimc_ibody_clause_sp="" _bwimc_ibc_toks=() _bwimc_ibc_n=0 _bwimc_m="" _bwimc_ib_cw=0 _bwimc_ib_ro=0 _bwimc_ib_forlist=0 _bwimc_ib_fwords="" _bwimc_ib_fw="" _bwimc_ib_fchk=0 \
         _bwimc_ibody_saved_ecwd="" _bwimc_ibody_saved_unres=""
     toks=()
@@ -3869,9 +3878,27 @@ _bwimc_check_interp_body() {
         done
     else
         cidx=-1
-        i=$j0
+        i=$((j0-1)); in_sh=0; vals=""
         while [ "$i" -lt "$n" ]; do
-            _bwimc_is_shc_cflag "$(_bwimc_unq "${toks[$i]}")" && { cidx=$(_bwimc_shc_body_idx "$i" "${toks[@]}"); break; }
+            _bwimc_unqv "${toks[$i]}"; t=$_BWIMC_UNQ
+            if [ "$i" -ge "$j0" ] && _bwimc_is_shc_cflag "$t"; then
+                cidx=$((i+1))
+                [ "$in_sh" = 0 ] || cidx=$(_bwimc_shc_body_idx "$i" "${toks[@]}")
+                break
+            fi
+            if [ "$in_sh" = 1 ]; then
+                case "$t" in
+                    - | --) in_sh=0 ;;
+                    --rcfile | --init-file) vals="${vals}o" ;;
+                    --*) ;;
+                    [-+]*) vals="$vals${t//[!oO]/}" ;;
+                    *) if _bwimc_redirect_op_of "${toks[$i]}"; then i=$(_bwimc_skip_redirect_at "$i"); continue
+                       elif [ -n "$vals" ]; then vals="${vals#?}"
+                       else in_sh=0; fi ;;
+                esac
+            fi
+            _tolower_ascii "${t##*/}"
+            case "${_TOLOWER_OUT%.exe}" in bash|sh|zsh|dash|ksh) [ "$in_sh" = 1 ] || { in_sh=1; vals=""; } ;; esac
             i=$((i+1))
         done
         if [ "$cidx" -ge 0 ] && [ "$cidx" -lt "$n" ]; then

@@ -59,6 +59,8 @@ if [ "$BWIMC_ENGINE" = ast ]; then
     _ast_row "ast36 bash -ceo pipefail BODY reads the word after the option's value" block "bash -ceo pipefail 'touch $_PR/ast36.txt'"
     _ast_row "ast37 bash -c -e with a worktree write allows" allow "bash -c -e 'touch $_WR/ast37.txt'"
     _ast_row "ast38 flock bash -c -e BODY reads the word after the option" block "flock $_WR/l bash -c -e 'touch $_PR/ast38.txt'"
+    _ast_row "ast41 flock with a program that has a -c of its own allows" allow "flock -s $_WR/l grep -c -e 'touch $_PR/ast41.txt' README.md"
+    _ast_row "ast42 flock bash -euo pipefail -c -e BODY reads the word after the options" block "flock $_WR/l bash -euo pipefail -c -e 'touch $_PR/ast42.txt'"
     _ast_row "ast39 bash -euo pipefail -c BODY skips the option's value" block "bash -euo pipefail -c 'touch $_PR/ast39.txt'"
     _ast_row "ast40 both shapes with a worktree write allow" allow "flock $_WR/l bash -c -e 'touch $_WR/ast40.txt' && bash -euo pipefail -c 'touch $_WR/ast40.txt'"
     _ast_row "ast14 arm (g) still runs: git -C primary checkout" block "git -C $_PR checkout -b x"
