@@ -667,7 +667,7 @@ for rc19_p in enforce shadow; do
     rc19_run "$rc19_a"
     contains "RC19-1 $rc19_p: an unreadable call library fails item 19" "$OUT" "[FAIL] 19. interaction: gate-unavailable"
 done
-rc19_a=$(rc19_anchor nolib-nonharness enforce); rm -f "$rc19_a/scripts/lib/interaction-call.sh" "$rc19_a/scripts/handover/chief-kit/go.sh"
+rc19_a=$(rc19_anchor nolib-nonharness enforce); rm -r "$rc19_a/scripts/lib/interaction-call.sh" "$rc19_a/scripts/handover/chief-kit"
 rc19_run "$rc19_a"
 notcontains "RC19-1n: a non-harness anchor without the library prints no item-19 line" "$OUT" "19. interaction"
 contains "RC19-1n: and ready-check still reaches its verdict" "$OUT" "READY-CHECK "
