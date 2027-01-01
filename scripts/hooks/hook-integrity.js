@@ -194,13 +194,16 @@ function takeRecordLock(recordPath, deadline) {
         fs.writeFileSync(
           path.join(lockDir, 'owner'),
           `pid=${process.pid}\npid_namespace=${lockNamespace()}\nstart_time=${processStartToken(process.pid)}\n`,
+          { flag: 'wx' },
         );
         return lockDir;
-      } catch (_e) {
-        try {
-          fs.rmSync(lockDir, { recursive: true, force: true });
-        } catch (_e2) { }
-        return null;
+      } catch (e) {
+        if (!e || (e.code !== 'EEXIST' && e.code !== 'ENOENT')) {
+          try {
+            fs.rmSync(lockDir, { recursive: true, force: true });
+          } catch (_e2) { }
+          return null;
+        }
       }
     }
     if (Date.now() >= deadline) return null;

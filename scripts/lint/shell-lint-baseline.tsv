@@ -841,7 +841,7 @@ scripts/hooks/antigravity-hook-adapter.sh	mkdir-claim	1	pre-existing directory c
 scripts/hooks/end-session-wiki.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/hooks/guard-judge-write-scope.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/hooks/guard-retask-channel.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
-scripts/hooks/hook-integrity-lock.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
+scripts/hooks/hook-integrity-lock.sh	mkdir-claim	1	the lock is decided by its owner file, created with noclobber
 scripts/hooks/inject-initiative.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/hooks/qmd-staleness-notice.sh	mkdir-claim	2	pre-existing directory creation flagged when adding the lock-claim check
 scripts/judge-dir.sh	mkdir-claim	4	existing shell command lists and continuations counted by the expanded lock-claim check
