@@ -571,10 +571,15 @@ def text_for(row):
             "If nothing is open, end your turn with your last result unchanged.")
 
 
-def send(recipient, keys, message):
+def switched_off(options):
+    return options.off is not None and os.path.exists(options.off)
+
+
+def send(recipient, keys, message, options):
     key = "lost-runs:" + hashlib.sha256("\n".join(keys).encode()).hexdigest()
     try:
-        done = subprocess.run(["bash", HERE + "/t3-send.sh", "--idempotency-key", key, "--refuse-settled", recipient, "-"],
+        halt = ["--halt-if-exists", options.off] if options.off else []
+        done = subprocess.run(["bash", HERE + "/t3-send.sh", "--idempotency-key", key, *halt, "--exact-id", "--refuse-settled", recipient, "-"],
                               input=message, capture_output=True, text=True, timeout=SEND_SECONDS)
     except subprocess.TimeoutExpired:
         print(f"lost-runs: the message to {recipient} took longer than {SEND_SECONDS} seconds", file=sys.stderr)
@@ -584,7 +589,7 @@ def send(recipient, keys, message):
     print(f"lost-runs: no message to {recipient}: the send ended with {done.returncode}", file=sys.stderr)
     said = any(line.startswith("t3-send: ") and "WARNING" not in line for line in done.stderr.splitlines())
     never_tried = done.returncode == 1 and said and "WRITE_STATE" not in done.stderr
-    if done.returncode in (2, 3, 4, 5, 6, 96) or never_tried or "WRITE_STATE: none" in done.stderr:
+    if done.returncode in (2, 3, 4, 5, 6, 9, 96) or never_tried or "WRITE_STATE: none" in done.stderr:
         return "not-sent"
     return "unknown"
 
@@ -627,9 +632,11 @@ def wake(t3, recipient, rows, memory, options, seen):
         message = text_for(included[0])
     for row in ready:
         row["verdict"] = "next-time"
+    if switched_off(options):
+        return
     keys = sorted(key for row in included for key in row["keys"])
     options.ledger.write("claimed", keys)
-    result = send(recipient, keys, message)
+    result = send(recipient, keys, message, options)
     if result != "unknown":
         options.ledger.write(result, keys)
     for row in seen:
@@ -643,7 +650,7 @@ def nobody_hears(row):
 
 def still_unheard(t3, row, memory, options, now):
     thread, tried = t3.thread(row["thread"]), row["verdict"] in ("could-not-wake", "unknown-if-woken")
-    return thread is not None and any(r["kind"] == row["kind"] and set(r["names"]) & set(row["names"]) and (tried or nobody_hears(r))
+    return thread is not None and any(r["kind"] == row["kind"] and set(r["names"]) & set(row["names"]) and (nobody_hears(r) or tried and r["verdict"] in ("wake", "wait"))
                                       for r in judge(t3, thread, remember(t3, thread, memory[row["thread"]], now), options, now))
 
 
@@ -662,14 +669,14 @@ def tell_chief(t3, rows, memory, options):
             return None
         now = time.time()
         due = {key: (row, fresh) for key, (row, fresh) in due.items() if still_unheard(t3, row, memory, options, now)}
-    if not due:
+    if not due or switched_off(options):
         return None
     picked = [due[key] for key in sorted(due)[:MAX_WAKES]]
     keys = sorted(key for _, fresh in picked for key in fresh)
     message = "Automatic note: these threads stand still and need a look.\n" + "\n".join(
         f"{row['thread']}: {row['kind']} ({row['verdict']}) since {row['since']}" for row, _ in picked)
     options.ledger.write("claimed", keys)
-    result = send(chief, keys, message)
+    result = send(chief, keys, message, options)
     if result != "unknown":
         options.ledger.write(result, keys)
     return result
@@ -686,10 +693,6 @@ def save(path, data):
         out.flush()
         os.fsync(out.fileno())
     os.replace(draft, path)
-
-
-def switched_off(options):
-    return options.off is not None and os.path.exists(options.off)
 
 
 def look(options, home, t3):
@@ -733,15 +736,13 @@ def look(options, home, t3):
             else:
                 due.setdefault(row["to"], []).append(row)
     for recipient, group in due.items():
-        if switched_off(options):
-            break
         try:
             wake(t3, recipient, group, memory, options, rows)
         except BROKEN as err:
             failure = err
             break
     told = None
-    if options.wake and options.chief and failure is None and not switched_off(options) and options.chief not in due and len(due) < MAX_WAKES:
+    if options.wake and options.chief and failure is None and options.chief not in due and len(due) < MAX_WAKES:
         try:
             told = tell_chief(t3, rows, memory, options)
         except BROKEN as err:

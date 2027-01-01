@@ -17,6 +17,7 @@ box="$(cd "$(dirname "$0")/../../../box" && pwd)"
 n="$(find "$box" -name 'message.*' | wc -l | tr -d ' ')"
 cat > "$box/message.$n"
 printf '%s\n' "$*" >> "$box/calls"
+recipient="${@: -2:1}"
 [ ! -f "$box/act" ] || . "$box/act"
 exit 0
 SH
@@ -1406,6 +1407,17 @@ def _(w):
     check("and the parent does at the next run", "parent", w.calls()[-1].split()[-2])
 
 
+@case("the chief's word: T3 takes over after a send that failed")
+def _(w):
+    w.thread("boss")
+    w.turn("boss")
+    w.cut("one", "two")
+    takes = "INSERT OR IGNORE INTO orchestration_v2_effect_outbox (effect_id, status) VALUES ('effect:restart-continuation:run-one-1', 'pending')"
+    (box / "act").write_text(f"case $recipient in boss) ;; *) sqlite3 '{w.path}' \"{takes}\"; echo 'WRITE_STATE: none' >&2; exit 1 ;; esac\n")
+    w.look("--wake", "--chief-thread", "boss")
+    check("the chief hears of the one that nobody has, not of the one T3 has", (True, False), ("two: cut-off" in w.messages()[-1], "one: cut-off" in w.messages()[-1]))
+
+
 @case("the off file made during a run")
 def _(w):
     w.thread("boss")
@@ -1413,9 +1425,14 @@ def _(w):
     w.cut("one", "two")
     w.lost(awaited=False)
     off = w.home / "off"
+    off.touch()
+    w.look("--wake", "--off-file", str(off), "--chief-thread", "boss")
+    check("a file that is there right before a send stops it, whatever was due", [], w.calls())
+    off.unlink()
     (box / "act").write_text(f"touch '{off}'\n")
     w.look("--wake", "--off-file", str(off), "--chief-thread", "boss")
     check("no further message is begun, to nobody", 1, len(w.calls()))
+    check("the sender gets the file too, for the time until it sends, and takes the id only as an id", True, f" --halt-if-exists {off} --exact-id " in w.calls()[0])
     off.unlink()
     (box / "act").unlink()
     w.look("--wake", "--off-file", str(off), "--chief-thread", "boss")
