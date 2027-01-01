@@ -6,7 +6,11 @@ import (
 	"math/rand/v2"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
+
+	"himmel/core/internal/guards"
 )
 
 var glue = []string{" ", " ", " ", " ", "", "  ", "\t", "\n", "; ", " && ", " | ", " \\\n", "'", "\"", " $(", ") ", "`", "=", "/", "${x}", "$'\\x2d", "' ", " << 'E'\n", "\nE\n", " é", "\u00a0"}
@@ -72,7 +76,13 @@ func Fuzz(f *testing.F, s Suite, tools ...string) {
 
 func Random(t *testing.T, s Suite, count int, seed uint64, tools ...string) {
 	t.Helper()
-	cases := Load(t, s.Data+"/cases.jsonl")
+	made := Mix(Load(t, s.Data+"/cases.jsonl"), count, seed, tools...)
+	w := NewWorld(t, s)
+	forEach(made, func(i int) { w.same(t, made[i]) })
+}
+
+// Mix makes count commands out of the words and pieces of the given ones.
+func Mix(cases []Case, count int, seed uint64, tools ...string) []Case {
 	words := vocabulary(cases)
 	short := slices.DeleteFunc(slices.Clone(cases), func(c Case) bool { return c.Command == nil || len(*c.Command) > 300 })
 	random := rand.New(rand.NewPCG(seed, 1))
@@ -96,6 +106,29 @@ func Random(t *testing.T, s Suite, count int, seed uint64, tools ...string) {
 		c.Name, c.Tool, c.Command = fmt.Sprintf("random-%d-%d", seed, i), tools[random.IntN(len(tools))], &text
 		made[i] = c
 	}
+	return made
+}
+
+// AnsweredAlike compares every case with the script, for a check that leaves
+// some calls to it. It returns how many Go answered and how many it refused.
+func AnsweredAlike(t *testing.T, s Suite, cases []Case) (answered, refused int) {
+	t.Helper()
 	w := NewWorld(t, s)
-	forEach(made, func(i int) { w.same(t, made[i]) })
+	var answers, refusals atomic.Int64
+	forEach(cases, func(i int) {
+		c := cases[i]
+		got := w.Go(c)
+		if strings.Contains(got.Message, guards.ErrNoAnswer.Error()) {
+			return
+		}
+		answers.Add(1)
+		script := w.Shell(t, c, time.Minute)
+		if got != script {
+			t.Errorf("%s: answers differ\n input  %s\n env    %v\n script %+v\n go     %+v", c.Name, c.Payload(), c.Env, script, got)
+		}
+		if script.Refuse {
+			refusals.Add(1)
+		}
+	})
+	return int(answers.Load()), int(refusals.Load())
 }

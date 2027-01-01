@@ -22,11 +22,11 @@ func TestSameMarkAsScript(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	marked := 0
-	for _, call := range []struct {
+	type call struct {
 		tool string
 		args map[string]string
-	}{
+	}
+	calls := []call{
 		{"Read", map[string]string{"file_path": "open/a.txt"}},
 		{"Read", map[string]string{"file_path": "private/b.txt"}},
 		{"Read", map[string]string{"file_path": "through/c.txt"}},
@@ -40,12 +40,38 @@ func TestSameMarkAsScript(t *testing.T) {
 		{"Bash", map[string]string{"command": "echo $'x'"}},
 		{"Bash", map[string]string{"command": "rm -f open/a.txt"}},
 		{"Edit", map[string]string{"file_path": "private/b.txt"}},
-	} {
+		{"Read", map[string]string{"file_path": "../spaced/d.txt"}},
+		{"Read", map[string]string{"file_path": "private/../open/a.txt"}},
+		{"Read", map[string]string{"file_path": "gone/a.txt"}},
+		{"Read", nil},
+		{"NotebookRead", map[string]string{"notebook_path": "private/n.ipynb"}},
+		{"Grep", map[string]string{"pattern": "x", "path": "through"}},
+		{"Glob", map[string]string{"pattern": scripttest.RootMark + "/spaced/*.txt", "path": "open"}},
+		{"Glob", map[string]string{"pattern": scripttest.RootMark + "/listed/**/x", "path": "open"}},
+		{"Monitor", map[string]string{"command": "tail -f private/b.txt"}},
+		{"Bash", map[string]string{"command": "cat " + scripttest.RootMark + "/spaced/d.txt"}},
+		{"Bash", map[string]string{"command": "cat --in=" + scripttest.RootMark + "/listed/c.txt"}},
+		{"Bash", map[string]string{"command": "cat pri\\\nvate/b.txt"}},
+		{"Bash", map[string]string{"command": "cat \"private\"/b.txt"}},
+		{"Bash", map[string]string{"command": "echo don\\'t; cat private/b.txt"}},
+		{"Bash", map[string]string{"command": "echo \"$(cat private/b.txt)\""}},
+		{"Bash", map[string]string{"command": "cat ~/.config/himmel/phi/phi-roots"}},
+		{"Bash", map[string]string{"command": "mv open/a.txt open/z.txt"}},
+		{"Bash", map[string]string{"command": "rm -rf " + scripttest.RootMark + "/listed"}},
+		{"Bash", map[string]string{"command": "cat private/*.txt"}},
+		{"Bash", map[string]string{"command": "caf\u00e9 \u2003private/b.txt"}},
+		{"Bash", map[string]string{"command": "git status && echo done"}},
+		{"Bash", map[string]string{"command": ""}},
+	}
+	marked, answered := 0, 0
+	languages := []map[string]string{{"LANG": ""}, {"LANG": "", "LC_CTYPE": "C.UTF-8"}, {"LANG": "C.UTF-8"}}
+	for i := range len(calls) * len(languages) {
+		call, env := calls[i/len(languages)], languages[i%len(languages)]
 		raw, err := json.Marshal(map[string]any{"tool_name": call.tool, "session_id": "s-1", "tool_input": call.args})
 		if err != nil {
 			t.Fatal(err)
 		}
-		c := scripttest.Case{Input: string(raw)}
+		c := scripttest.Case{Input: string(raw), Env: env}
 		handed := false
 		inGo := scripttest.NewWorld(t, scripttest.Suite{Script: script, Data: "testdata", Check: func(in guards.Input) (guards.Decision, error) {
 			d, err := Check(in)
@@ -59,6 +85,7 @@ func TestSameMarkAsScript(t *testing.T) {
 		if handed {
 			continue
 		}
+		answered++
 		bash := scripttest.NewWorld(t, scripttest.Suite{Script: script, Data: "testdata"})
 		want := bash.Shell(t, c, time.Minute)
 		if bash.Marked("house/.himmel/phi-taint/s-1") {
@@ -67,11 +94,12 @@ func TestSameMarkAsScript(t *testing.T) {
 		}
 		want.Silent, got.Silent = false, false
 		if want != got {
-			t.Errorf("%s %v: answers differ\n script %+v\n go     %+v", call.tool, call.args, want, got)
+			t.Errorf("%s %v %v: answers differ\n script %+v\n go     %+v", call.tool, call.args, env, want, got)
 		}
 	}
-	if marked == 0 {
-		t.Error("no case was marked")
+	t.Logf("%d calls: %d answered in Go, %d marked", len(calls)*len(languages), answered, marked)
+	if marked < 30 || answered-marked < 10 {
+		t.Errorf("%d calls answered in Go, %d marked", answered, marked)
 	}
 }
 

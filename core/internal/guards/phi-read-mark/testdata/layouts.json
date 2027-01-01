@@ -4,7 +4,9 @@
     "work/private/.salus": "",
     "work/private/b.txt": "x\n",
     "listed/c.txt": "x\n",
-    "house/.config/himmel/phi/phi-roots": "# list\n@ROOT@/listed\n"
+    "spaced/d.txt": "x\n",
+    "house/.jq": "def type: \"none\";\n",
+    "house/.config/himmel/phi/phi-roots": "# list\n@ROOT@/listed\n  @ROOT@/spaced\u2003\n"
   },
   "links": {"work/through": "@ROOT@/listed"}
 }}
