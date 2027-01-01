@@ -296,26 +296,48 @@ new_trial() {
   git -C "$1" config commit.gpgsign false
   git -C "$1" commit -q --allow-empty -m "chore: initial commit"
 }
-for mode in first unborn only; do
+for mode in first unborn only overtaken; do
   tl="$work/trial-late-$mode"; new_trial "$tl" "git-$mode"
   if [ "$mode" = unborn ]; then git -C "$tl" update-ref -d HEAD; fi
   if [ "$mode" = only ]; then
     HOME="$base_home" bash "$adopt" --profile core --scope project --target "$tl" --commit-install >/dev/null 2>&1 || fail "fixture: the first install failed"
     git -C "$tl" rm -q .worktreeinclude; git -C "$tl" commit -q --no-verify -m "chore: drop it"
   fi
+  if [ "$mode" = first ]; then
+    cat > "$tl/.git/hooks/prepare-commit-msg" <<'HOOK'
+#!/bin/sh
+echo >> "$1"
+echo "Kept: yes" >> "$1"
+HOOK
+    chmod +x "$tl/.git/hooks/prepare-commit-msg"
+  fi
   before=$(git -C "$tl" rev-parse -q --verify HEAD || true)
   cat > "$work/late-git-$mode/git" <<STUB
 #!/usr/bin/env bash
-case " \$* " in *" commit "*"chore: add himmel"*) echo late-notes.txt >> "$tl/.worktreeinclude" ;; esac
+case " \$* " in *" commit "*"chore: add himmel"*)
+  echo late-notes.txt >> "$tl/.worktreeinclude"
+  if [ "$mode" = overtaken ]; then
+    "$real_git" "\$@" || exit 1
+    unset GIT_INDEX_FILE
+    exec "$real_git" -C "$tl" commit -q --no-verify --allow-empty -m "chore: theirs"
+  fi ;;
+esac
 exec "$real_git" "\$@"
 STUB
   chmod +x "$work/late-git-$mode/git"
   out_tl=$(PATH="$work/late-git-$mode:$PATH" HOME="$base_home" bash "$adopt" --profile core --scope project --target "$tl" --commit-install 2>&1) || fail "the install failed (late, $mode): $out_tl"
   grep -qx late-notes.txt "$tl/.worktreeinclude" || fail "fixture: the edit right before the commit did not happen ($mode): $out_tl"
+  if [ "$mode" = overtaken ]; then
+    [ "$(git -C "$tl" log -2 --format=%s | tr '\n' '|')" = "chore: theirs|chore: add himmel|" ] || fail "a commit made right after the install commit is gone: $(git -C "$tl" log --oneline)"
+    grepq "$out_tl" "the install commit holds the installer's version of: .worktreeinclude" || fail "the output does not name the file when another commit followed: $out_tl"
+    continue
+  fi
   if git -C "$tl" cat-file -e HEAD:.worktreeinclude 2>/dev/null; then fail "a file edited while git commit runs is in the install commit ($mode)"; fi
   git -C "$tl" cat-file -e HEAD:scripts/guardrails/lib.sh || fail "the install commit lacks an untouched installed file ($mode): $out_tl"
   case "$mode" in
-    first) [ "$(git -C "$tl" rev-parse HEAD^)" = "$before" ] || fail "the install is not one commit on top of the user's" ;;
+    first)
+      [ "$(git -C "$tl" rev-parse HEAD^)" = "$before" ] || fail "the install is not one commit on top of the user's"
+      grepq "$(git -C "$tl" log -1 --format=%B)" -x "Kept: yes" || fail "the remade commit lost the line the project's hook added" ;;
     unborn) [ "$(git -C "$tl" rev-list --count HEAD)" -eq 1 ] || fail "the install is not the one first commit" ;;
     only) [ "$(git -C "$tl" rev-parse HEAD)" = "$before" ] || fail "an install with nothing left to commit leaves a commit" ;;
   esac

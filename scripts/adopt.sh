@@ -939,24 +939,30 @@ commit_in_own_index() {
   echo "  committed the install on $branch ($msg)"
 }
 
+say_overtaken() {
+  echo "  changed while the install was being committed, and another commit followed at once, so the install commit holds the installer's version of: $*"
+  echo "  Your own version is still in the folder; commit it yourself."
+}
+
 take_out_late_edits() {
-  local made new tree base_tree f
+  local made new tree f
   local -a late sign=() kept
   made="$(git -C "$TARGET" rev-parse HEAD)" || return 1
-  if [[ -n "$base" ]]; then base_tree="$(git -C "$TARGET" rev-parse "$base^{tree}")"; else base_tree="$(git -C "$TARGET" mktree </dev/null)"; fi || return 1
+  if [[ "$(git -C "$TARGET" log -1 --format='%P %T' "$made")" != "$base $(git -C "$TARGET" write-tree)" ]]; then made=""; fi
   [[ "$(git -C "$TARGET" config --type=bool commit.gpgsign)" != true ]] || sign=(-S)
   while [[ ${#ours[@]} -gt 0 ]]; do
     late=(); kept=()
     while IFS= read -r f; do late+=("$f"); done < <(git -C "$TARGET" diff --name-only -- "${ours[@]}")
     [[ ${#late[@]} -gt 0 ]] || return 0
+    if [[ -z "$made" ]]; then say_overtaken "${late[@]}"; return 0; fi
     if [[ -n "$base" ]]; then git -C "$TARGET" reset -q "$base" -- "${late[@]}"; else git -C "$TARGET" update-index --force-remove -- "${late[@]}"; fi || return 1
     tree="$(git -C "$TARGET" write-tree)" || return 1
-    if [[ "$tree" == "$base_tree" ]]; then
+    if [[ -n "$base" && "$tree" == "$(git -C "$TARGET" rev-parse "$base^{tree}")" ]]; then
       new="$base"
     else
-      new="$(git -C "$TARGET" commit-tree ${base:+-p "$base"} ${sign[@]+"${sign[@]}"} -m "$msg" "$tree")" || return 1
+      new="$(git -C "$TARGET" log -1 --format=%B "$made" | git -C "$TARGET" commit-tree ${base:+-p "$base"} ${sign[@]+"${sign[@]}"} -F - "$tree")" || return 1
     fi
-    if [[ -n "$new" ]]; then git -C "$TARGET" update-ref -m "commit (amend): $msg" HEAD "$new" "$made"; else git -C "$TARGET" update-ref -d HEAD "$made"; fi || return 1
+    if ! git -C "$TARGET" update-ref -m "commit (amend): $msg" HEAD "$new" "$made"; then say_overtaken "${late[@]}"; return 0; fi
     for f in "${late[@]}"; do note_others_edit "$f"; done
     for f in "${ours[@]}"; do edited_by_others "$f" || kept+=("$f"); done
     ours=(${kept[@]+"${kept[@]}"})
