@@ -335,7 +335,7 @@ if [ -n "$reason_code" ] && { [ "$kind" != finding ] || [ -n "$batch_file" ]; };
   exit 2
 fi
 
-valid_ticket() { printf '%s' "$1" | grep -qE '^[A-Z][A-Z0-9]*-[0-9]+$'; }
+valid_ticket() { grep -qE '^[A-Z][A-Z0-9]*-[0-9]+$' <<<"$1"; }
 if [ -n "$deferred_to" ] && ! valid_ticket "$deferred_to"; then
   echo "ledger-append.sh: --deferred-to must be a ticket key like PROJ-123 (got '$deferred_to')" >&2
   exit 2
@@ -489,7 +489,7 @@ if [ "$kind" = "amend" ]; then
           *) echo "ledger-append.sh: --set verdict= must be agreed|disproved|pushback|conflict|unaddressed|deferred|fixed (got '${_pair#verdict=}')" >&2; exit 2;;
         esac ;;
       head=*)
-        if ! printf '%s' "${_pair#head=}" | grep -qE '^[0-9a-fA-F]{7,64}$'; then
+        if ! grep -qE '^[0-9a-fA-F]{7,64}$' <<<"${_pair#head=}"; then
           echo "ledger-append.sh: --set head= must be a 7-64 char hex sha (got '${_pair#head=}') — anything else is not recognised as a head by the gate, so the finding would silently vanish from it" >&2
           exit 2
         fi ;;

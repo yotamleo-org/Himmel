@@ -21,7 +21,7 @@ scripts/cr/clear-review-marker.sh	true-after-read	27
 scripts/cr/cr-pending-audit.sh	cmdsub-devnull	3
 scripts/cr/cr-pending-audit.sh	true-after-read	2
 scripts/cr/cr-reset.sh	cmdsub-devnull	3
-scripts/cr/critic-first-pass.sh	cmdsub-devnull	7
+scripts/cr/critic-first-pass.sh	cmdsub-devnull	6
 scripts/cr/critic-first-pass.sh	true-after-read	3
 scripts/cr/critic-panel.sh	cmdsub-devnull	21
 scripts/cr/critic-panel.sh	default-zero	2
