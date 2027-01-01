@@ -172,7 +172,7 @@ for name in claude-only codex-station; do
   reviewed "$name" reader gpt-6.2-sol
   expect U2 0 "$name"
   says U2 '(missing: judge)'
-  reviewed "$name" judge claude-opus-5-6
+  reviewed "$name" judge 'claude-opus-5-6[1m]'
   expect U3 0 "$name"
   ! grepq "$out" -F "$NOTE" || fail "U3 ($name): a finished /pr-check is called missing: $out"
   echo "ok: U1-U3 $name: an older record holds no merge, and a missing review is a note"

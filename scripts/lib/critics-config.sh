@@ -153,7 +153,7 @@ const note = (slug, r, file) => {
     for (const k of Object.keys(r)) m[k] = file;
     setBy.set(slug, m);
 };
-const seeded = (r) => local._generated !== undefined && ((r.slug === "codex" && r.mode === "best-effort") || (r.slug === "claude" && r.mode === "hard" && r.required !== true));
+const seeded = (r) => String(local._generated).startsWith("adopt.sh found no codex CLI") && ((r.slug === "codex" && r.mode === "best-effort") || (r.slug === "claude" && r.mode === "hard" && r.required !== true));
 const users = new Set(lp.filter((r) => r && !seeded(r) && (r.mode !== undefined || r.required !== undefined || !bp.some((b) => b && b.slug === r.slug))).map((r) => r.slug));
 const out = [], idx = new Map();
 for (const r of bp) {

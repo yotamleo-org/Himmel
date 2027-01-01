@@ -179,7 +179,9 @@ for (const l of lines) {
     }
     recs.push(o);
 }
+const ofPrCheck = (slug) => slug === "reader" || slug === "judge";
 if (e.RG_WRITER_BRANCH) {
+    const rows = recs.filter((o) => !ofPrCheck(String(o.model || "").trim()));
     if (malformed > 0) {
         process.stdout.write("degraded\t" + malformed + " malformed critic ledger line(s)\n");
         process.exit(0);
@@ -189,16 +191,16 @@ if (e.RG_WRITER_BRANCH) {
         const x = String(o.head || "");
         return x === h || (/^[0-9a-f]{7,40}$/.test(x) && h.startsWith(x) && resolve(x) === h);
     };
-    const atTip = recs.filter((o) => (o.kind === "finding" || o.kind === "avail") && at(o, e.RG_HEAD));
+    const atTip = rows.filter((o) => (o.kind === "finding" || o.kind === "avail") && at(o, e.RG_HEAD));
     const row = atTip.map((o) => String(o.detail || "").match(CARRIED)).find(Boolean);
     const own = atTip.some((o) => !CARRIED.test(String(o.detail || "")));
     const carry = row && e.RG_OWN_GO ? row[1] : (own ? "" : e.RG_CARRY);
     const heads = [e.RG_HEAD].concat(carry ? [resolve(carry) || carry] : []);
     const avail = [];
-    for (const head of [...heads].reverse()) for (const o of recs) if (o.kind === "avail" && at(o, head)) avail.push(o);
+    for (const head of [...heads].reverse()) for (const o of rows) if (o.kind === "avail" && at(o, head)) avail.push(o);
     let w;
     try {
-        w = require(e.RG_MF).writerReview({ rows: recs, branch: e.RG_WRITER_BRANCH, head: e.RG_HEAD,
+        w = require(e.RG_MF).writerReview({ rows, branch: e.RG_WRITER_BRANCH, head: e.RG_HEAD,
             recordFile: e.RG_WRITER_RECORD, avail, floorRead: e.RG_FLOOR_READ === "1",
             fallback: e.RG_FALLBACK === "claude-only", requireCross: e.RG_REQUIRE_CROSS !== "0",
             emptyPanel: e.RG_EMPTY_PANEL === "1" });
@@ -229,7 +231,6 @@ const avail = (slug, head) => recs.filter((o) => o.kind === "avail" && model(o) 
 const own = (rows) => rows.filter((o) => !CARRY.test(String(o.detail || "")));
 const rowCarry = recs.filter((o) => o.kind === "avail" && atHead(o, e.RG_HEAD))
     .map((o) => String(o.detail || "").match(CARRY)).find(Boolean);
-const ofPrCheck = (slug) => slug === "reader" || slug === "judge";
 const ownRound = recs.some((o) => !ofPrCheck(model(o)) && (o.kind === "finding" || (o.kind === "avail" && !CARRY.test(String(o.detail || "")))) && atHead(o, e.RG_HEAD));
 const realGo = (o) => o.kind === "judge-go" && o.status === "ok" && o.head === e.RG_HEAD && str(o.branch) && str(o.source) && !str(o.source).includes("/delta-noop-");
 const carry = rowCarry && e.RG_OWN_GO ? rowCarry[1] : (ownRound ? "" : e.RG_CARRY);
@@ -641,6 +642,7 @@ _crg_own_review_slugs() {
     [ -z "${_CRG_FAM:-}" ] || return 0
     common=$(git rev-parse --path-format=absolute --git-common-dir) || return 0
     [ ! -d "$(dirname "$common")/scripts/handover/chief-kit" ] || return 0
+    if git cat-file -e HEAD:scripts/handover/chief-kit 2>/dev/null; then return 0; fi
     printf '%s' "$1" | jq -r '[.panel[] | select(.mode == "hard" and (.slug == "codex" or .slug == "claude")) | .slug + (if .shipped then "" else " " + .slug + "!" end)] | join(" ")' 2>/dev/null
 }
 

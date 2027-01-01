@@ -13,7 +13,8 @@ usage() {
 role="$1" branch="$2" commit="$3" model="$4"
 case "$role" in reader|judge) ;; *) usage ;; esac
 [[ "$commit" =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]] || usage
-[[ "$model" =~ ^[A-Za-z0-9][A-Za-z0-9._/:-]*$ ]] || usage
+model_id='^[A-Za-z0-9][A-Za-z0-9._/:-]*(\[[A-Za-z0-9]+\])?$'
+[[ "$model" =~ $model_id ]] || usage
 case "$branch" in *'"'*) usage ;; esac
 git check-ref-format "refs/heads/$branch" || usage
 common=$(git rev-parse --path-format=absolute --git-common-dir) || exit 2
