@@ -799,7 +799,7 @@ function writeLocked(p, mutator, script) {
 
 function update(mutator, { reason = 'himmelctl luna-config', file = configPath() } = {}) {
   const p = file;
-  fs.mkdirSync(path.dirname(p), { recursive: true });
+  fs.mkdirSync(path.dirname(p), { recursive: true, mode: 0o700 });
   try {
     configAudit().lock(p);
   } catch (err) {
