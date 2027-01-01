@@ -454,7 +454,7 @@ if [ "$rc" = 0 ] && grep -q 'TOKEN-IN-OUTPUT LIVE: a GitHub token' "$TMP/out" &&
     pass "a long ghs_ token without a checksum pages as LIVE with its prefix and last four only"
 else fail "long ghs_ token (rc=$rc, count=$(sent_count), before=$before): $(head -c 300 "$TMP/out")"; fi
 mark=HIMMELFIXTURE
-marked=("ghs""_${mark}_$app_body" "github""_pat_$mark${pat_body:0:69}" "AIza""Sy$mark${pat_body:0:20}" "ya29"".$mark${pat_body:0:40}")
+marked=("ghs""_${mark}_1234567_$(rep k 60)-$(rep m. 30)end" "github""_pat_$mark${pat_body:0:69}" "AIza""Sy$mark${pat_body:0:20}" "ya29"".$mark${pat_body:0:15}")
 for pre in gho ghu ghs ghr; do marked+=("$(mk_tok "${pre}_" "$mark${pat_body:0:17}")"); done
 n=0
 for fx in "${marked[@]}"; do
@@ -471,6 +471,25 @@ for fx in "${marked[@]}"; do
         else fail "marked fixture $n hid a real token of ${#real} characters (count=$(sent_count), before=$before)"; fi
     done
 done
+n=0
+for pre in "ghp""_" "gho""_" "ghu""_" "ghs""_" "ghr""_" "github""_pat_" "AIza""Sy" "ya29""." app; do
+    case "$pre" in
+        app) pre="ghs""_"; real=${app_body%.} ;;
+        github*) real=$pat_body ;;
+        AIza*) real=${pat_body:0:33} ;;
+        ya29*) real=${pat_body:0:40} ;;
+        *) real=$(mk_tok "$pre" "${pat_body:0:30}"); real=${real:4} ;;
+    esac
+    for carried in "$pre$mark$real" "$pre${mark}_$real" "$pre$mark$pre$mark$real" "$pre$mark$mark$real" "$pre${real:0:15}$mark${real:15}" "$pre$real$mark" "$mark$pre$real"; do
+        n=$((n + 1)); before=$(sent_count)
+        run_hook "$(j_post Bash "s55-$n" "T=$carried")"
+        if [ "$rc" = 0 ] && grep -q 'TOKEN-IN-OUTPUT LIVE' "$TMP/out" && no_value "$TMP/out" "${real:15}" && [ "$(sent_count)" = "$((before + 1))" ]; then
+            pass "a real $pre token that carries the mark still pages, $n"
+        else fail "a real $pre token of ${#real} characters hid behind the mark it carries, $n (rc=$rc, count=$(sent_count), before=$before)"; fi
+    done
+done
+run_hook "$(j_post Bash s56 "start a made-up token with ghp_$mark, or ghp_${mark}_abc")"
+if [ "$rc" = 0 ] && [ ! -s "$TMP/out" ]; then pass "control: the mark alone in a sentence is silent"; else fail "the mark alone in a sentence fired (rc=$rc)"; fi
 if command -v timeout >/dev/null 2>&1; then
     many=""
     for pre in "ghs""_" "AIza""Sy" "ya29""."; do

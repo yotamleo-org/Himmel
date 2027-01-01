@@ -5,7 +5,9 @@
 IFS= read -r -d '' input 2>/dev/null || :
 
 tok_re='(ghs_[0-9A-Za-z_.-]{100,}|gh[opusr]_[0-9A-Za-z]{36}|github_pat_[0-9A-Za-z_]{82}|AIzaSy[A-Za-z0-9_-]{33}|ya29\.[A-Za-z0-9._-]+)'
-[[ $input =~ $tok_re ]] || exit 0
+shaped=1
+[[ $input =~ $tok_re ]] || shaped=0
+[ "$shaped" = 1 ] || [[ $input == *HIMMELFIXTURE* ]] || exit 0
 
 b62="0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
 is_live_token() {
@@ -29,7 +31,7 @@ is_live_token() {
         [ "$k" -lt 62 ] || prev=-1
     done
     case "$t" in github_pat_*|AIzaSy*|ya29.*) [ "$n" -ge 20 ] && [ "${#seen}" -ge 8 ]; return ;; esac
-    if [ "$n" -ne 36 ] || [ "${2:-0}" = 1 ]; then [ "${#seen}" -ge 8 ]; return; fi
+    if [ "$n" -ne 36 ] || [ "${2:-0}" = 1 ]; then [ "${#seen}" -ge "${3:-8}" ]; return; fi
     body="${t:4:30}"
     c=4294967295
     for ((i = 0; i < 30; i++)); do
@@ -50,11 +52,15 @@ is_live_token() {
 tokens=()
 fakes=()
 unmarked=$input
+bare=$input
 for p in ghp_ gho_ ghu_ ghs_ ghr_ github_pat_ AIzaSy ya29.; do
-    case "$input" in *"$p"HIMMELFIXTURE*) fakes+=("${p}HIMMELFIXTURE"); unmarked="${unmarked//"$p"HIMMELFIXTURE/ }" ;; esac
+    case "$input" in *"$p"HIMMELFIXTURE*) fakes+=("${p}HIMMELFIXTURE"); unmarked="${unmarked//"$p"HIMMELFIXTURE/ }"; bare="${bare//"$p"HIMMELFIXTURE[_.-]/ $p}"; bare="${bare//"$p"HIMMELFIXTURE/ $p}" ;; esac
 done
+texts=("$unmarked")
+[ "$bare" = "$input" ] || texts+=("$bare")
+for text in "${texts[@]}"; do
 for scan_re in 'ghs_[0-9A-Za-z_.-]{100,}|gh[opusr]_[0-9A-Za-z]{36}|github_pat_[0-9A-Za-z_]{82}' 'AIzaSy[A-Za-z0-9_-]{33}' 'ya29\.[A-Za-z0-9._-]+'; do
-rest=$unmarked
+rest=$text
 while [[ $rest =~ $scan_re ]]; do
     m="${BASH_REMATCH[0]}"
     t=$m
@@ -78,13 +84,16 @@ while [[ $rest =~ $scan_re ]]; do
     case "$m" in ghr_*) if [ "$long" = 1 ] && [[ $rest =~ ^[0-9A-Za-z]{1,40} ]]; then t="$t${BASH_REMATCH[0]}"; fi ;; esac
     case " ${tokens[*]-} " in
         *" $t "*) ;;
-        *) if is_live_token "$t" "$long"; then
+        *) least=8
+           if [ "$text" != "$unmarked" ] && [[ $t == ghs_* && ${#t} -ge 104 ]]; then least=25; fi
+           if is_live_token "$t" "$long" "$least"; then
                tokens+=("$t")
-           else
+           elif [ "$text" = "$unmarked" ]; then
                case " ${fakes[*]-} " in *" $t "*) ;; *) fakes+=("$t") ;; esac
            fi ;;
     esac
     case "$m" in AIzaSy*) rest="${m#AIzaSy}$rest" ;; esac
+done
 done
 done
 
@@ -123,6 +132,7 @@ if [[ $tool =~ $tok_re ]]; then tool="unknown"; fi
 if [[ $session =~ $tok_re ]]; then session=""; fi
 
 if [ "${#tokens[@]}" -eq 0 ]; then
+    [ "$shaped" = 1 ] || exit 0
     what="a token-shaped value"
     if [ "${#fakes[@]}" -gt 1 ]; then what="${#fakes[@]} token-shaped values"; fi
     pmsg="TOKEN-IN-OUTPUT PLACEHOLDER: ${what} ($(describe "${fakes[@]}")) in a ${tool} tool call or result${session:+ in session ${session}} is a test fixture (the fixture prefix, no GitHub checksum, or a short, repeated or sequential body), not a credential. Nothing to rotate; the operator was not paged."

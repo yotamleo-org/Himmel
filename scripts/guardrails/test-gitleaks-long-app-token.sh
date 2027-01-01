@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # scripts/guardrails/test-gitleaks-long-app-token.sh: every gitleaks config Himmel ships stops the long form of a
 # GitHub App token (ghs_ and 100 or more characters) and leaves the prefix alone in a sentence.
+# Promise: without this, a long GitHub App token could be committed here, in an adopted project or in a vault unseen.
 set -uo pipefail
 
 REPO_ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)" || exit 2
