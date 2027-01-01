@@ -30,7 +30,7 @@ classes_of() {
     scripts/eval/friction/friction.py|scripts/himmelctl/lib/graph-choices.js|scripts/himmelctl/lib/secrets-manifest.json|scripts/hooks/block-edit-live-settings.sh|scripts/hooks/check-hookspath.sh|scripts/hooks/guardrail-skip-in-himmel.js|scripts/hooks/inject-initiative.sh|scripts/lib/chokepoint-seam-guard.sh|scripts/machine-setup/full-plugin-enable.json|scripts/install/manifest.json|scripts/install/manifest-lint.mjs|scripts/remote-setup/remote-setup.sh|marketplace/plugins/obsidian-triage/tools/vendor/hermes-guard/tools/skills_guard.py) echo text-only ;;
   esac
   case "$f" in
-    scripts/uninstall.sh|scripts/machine-setup/uninstall-plugins.sh|scripts/cleanup/retire-map-program.mjs|scripts/lib/provenance.sh|scripts/lib/cadence-format.sh|scripts/lib/unwire-*.sh|scripts/himmelctl/lib/migrate-scopes.js|scripts/himmelctl/lib/install-engine.js) echo removal-and-record ;;
+    scripts/uninstall.sh|scripts/machine-setup/uninstall-plugins.sh|scripts/machine-setup/remove-retired-plugin.sh|scripts/cleanup/retire-map-program.mjs|scripts/lib/provenance.sh|scripts/lib/cadence-format.sh|scripts/lib/unwire-*.sh|scripts/himmelctl/lib/migrate-scopes.js|scripts/himmelctl/lib/install-engine.js) echo removal-and-record ;;
   esac
   case "$f" in
     scripts/himmel-update.sh|scripts/machine-setup/plugin-profile.sh|scripts/machine-setup/reconcile-enabled-plugins.sh|scripts/machine-setup/install-plugins.sh) echo a29-retargeted ;;

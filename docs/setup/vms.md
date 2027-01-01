@@ -226,14 +226,14 @@ reserve of it, so a refill cannot raise what the pool may spend; without it the
 pool refuses unless the service reads automatic top-up as off. The upload check
 still needs Boat's CLI and hours left, also when InstaBox stands alone.
 
-Sign in to the InstaBox CLI separately. The pool rents only while prepaid money
-is left, with a small reserve kept back; a figure it cannot read refuses. Paid
+Sign in to the InstaBox CLI separately. The pool rents only while the plan's
+allowance or prepaid money is left, with a small reserve kept back; a figure it cannot read refuses. Paid
 starts the service has not yet rated count as spent. It asks for no paid start:
 whether extra starts are on or off, the next start must be free and each start
 window must have an included start left, so the included hour and day numbers
-are a limit, and `startsPerDay` can only lower the day. With extra starts off it also wants what is left of the
-allowance plus the credits above the reserve, and no overage; with them on, the
-prepaid credit above the reserve. It does not read the spending cap. It counts the whole
+are a limit, and `startsPerDay` can only lower the day. It also wants what is left of the
+allowance plus the credits above the reserve, and no overage; with extra starts on,
+prepaid credit above the reserve is enough by itself. It does not read the spending cap. It counts the whole
 workspace. Two computers that start at the same moment can both pass that count,
 and with extra starts on the service may then charge for the second start.
 It never changes these settings. Of each output stream of a run it brings back at

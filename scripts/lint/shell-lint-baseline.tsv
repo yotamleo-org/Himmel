@@ -815,8 +815,6 @@ scripts/cr/pr-check-offbox.guest.sh	mkdir-claim	4	existing shell command lists a
 scripts/cr/pr-check-offbox.sh	mkdir-claim	5	existing shell command lists and continuations counted by the expanded lock-claim check
 scripts/eval/lane-quality/stage.sh	mkdir-claim	2	pre-existing directory creation flagged when adding the lock-claim check
 scripts/eval/review-panel/run.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
-scripts/eval/routing/run.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
-scripts/eval/stability-scorecard.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/evidence/prove.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/evidence/publish.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/evidence/record-on-boat.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
@@ -838,7 +836,6 @@ scripts/handover/chief-kit/worker-pretrust.sh	mkdir-claim	1	pre-existing directo
 scripts/handover/write-verdict.sh	mkdir-claim	2	pre-existing directory creation flagged when adding the lock-claim check
 scripts/handover/chief/chief.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/handover/queue-lock.sh	mkdir-claim	3	pre-existing directory creation flagged when adding the lock-claim check
-scripts/handover/register-state.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/himmel/phase-entry.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/himmel/phase-program.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/history/prune-history-copy.sh	mkdir-claim	2	pre-existing directory creation flagged when adding the lock-claim check
@@ -863,13 +860,11 @@ scripts/lib/suite-semaphore.sh	mkdir-claim	8	pre-existing directory creation fla
 scripts/lib/usage-preflight.sh	mkdir-claim	8	pre-existing directory creation flagged when adding the lock-claim check
 scripts/luna/post-merge-refresh.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/luna/qmd-embed-model.sh	mkdir-claim	3	existing shell command lists and continuations counted by the expanded lock-claim check
-scripts/observability/tool-call-census.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/roadmap/plan-index.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/setup/remove-user-scope-wide-rules.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/state/observe.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/t3/antigravity-profiles.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/uninstall.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
-scripts/usage/ci-minutes.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/usage/usage-compute.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/usage/usage-read.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/verify/t1.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
