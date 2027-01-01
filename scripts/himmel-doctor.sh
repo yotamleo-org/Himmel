@@ -1346,6 +1346,8 @@ _c24_dead_cron_paths() {
         retired=""
         via_shell=0
         for w in ${words[@]+"${words[@]}"}; do
+            w="${w%"${w##*[!;&|]}"}"
+            case "$w" in *[\"\'\\]*) ;; *) w="${w%%[;&|]*}" ;; esac
             _c24_word_path "$w" || break
             case "$_c24_p" in *=*) continue ;; esac
             if [ "$via_shell" -eq 1 ]; then

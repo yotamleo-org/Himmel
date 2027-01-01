@@ -1669,10 +1669,14 @@ fake_cron_lines "$t/probe" \
     "15 06 * * * $t/missing-custom-runner.sh # HIMMEL-GraphMap-Custom" \
     "20 06 * * * $t/opt/other/graphmap-luna.sh # HIMMEL-GraphMap-Luna" \
     "25 06 * * * $t/home/.claude/graphmap-cadence/graphmap-himmel.sh ; $t/opt/backup.sh # HIMMEL-GraphMap-Himmel" \
-    "30 06 * * * /bin/sh $t/home/.claude/graphmap-cadence/graphmap-ast-luna.sh ; $t/opt/second.sh # HIMMEL-GraphMapAst-Luna"
+    "30 06 * * * /bin/sh $t/home/.claude/graphmap-cadence/graphmap-ast-luna.sh ; $t/opt/second.sh # HIMMEL-GraphMapAst-Luna" \
+    "35 06 * * * $t/home/.claude/graphmap-cadence/graphmap-ast-himmel.sh; $t/opt/third.sh # HIMMEL-GraphMapAst-Himmel" \
+    "40 06 * * * \"$t/home/.claude/graphmap-cadence/graphmap-semantic-luna.sh\"; $t/opt/fourth.sh # HIMMEL-GraphSemantic-Luna" \
+    "45 06 * * * $t/home/.claude/graphmap-cadence/graphmap-publish-himmel.sh;$t/opt/fifth.sh # HIMMEL-GraphPublish-Himmel"
 out="$(GRAPHMAP_BAT_DIR="" GRAPH_CHOICES_BAT_DIR="" c24_run "$t")"
 if grepq "$out" 'WARN C24-cadence-registry' && grepq "$out" -F 'HIMMEL-Qmd-Reindex' && ! grepq "$out" -F 'graphmap-cadence/' \
     && grepq "$out" -F 'opt/backup.sh' && grepq "$out" -F 'opt/second.sh' \
+    && grepq "$out" -F 'opt/third.sh' && grepq "$out" -F 'opt/fourth.sh' && grepq "$out" -F 'opt/fifth.sh' \
     && grepq "$out" 'FAIL C24-cadence-registry' && grepq "$out" -F 'HIMMEL-GraphMap-Custom' && grepq "$out" -F 'opt/other/graphmap-luna.sh'; then
     pass "C24 -> WARN names only the absent live task and FAIL still catches custom runners and a second program on a retired line"
 else
