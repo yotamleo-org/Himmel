@@ -1698,7 +1698,7 @@ _go_pr_hold() (
             jira=(env JIRA_PROJECT_KEY="${JIRA_PROJECT_KEY:-HIMMEL}" node "$(dirname "$common")/scripts/jira/dist/index.js")
         fi
         if ! out=$("${jira[@]}" get "$key" --json 2>/dev/null); then held "cannot read $key from Jira"; fi
-        if ! labels=$(printf '%s\n' "$out" | jq -nr --arg k "$key" 'input | if .key == $k then .fields.labels[] else error("key") end' 2>/dev/null); then
+        if ! labels=$(printf '%s\n' "$out" | jq -nr --arg k "$key" 'input | if .key == $k and (.fields.labels | type == "array" and all(type == "string")) then .fields.labels[] else error("data") end' 2>/dev/null); then
             held "Jira's answer for $key is not the ticket's data"
         fi
         for label in $labels; do
