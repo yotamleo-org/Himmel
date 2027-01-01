@@ -71,7 +71,7 @@ fi
 HERE="$(cd "$(dirname "$0")" && pwd)"
 HASH='#'
 # shellcheck source=scripts/handover/residual-lines.sh
-. "$HERE/../residual-lines.sh"
+. "$HERE/../residual-lines.sh" || { echo "worker-event: cannot load $HERE/../residual-lines.sh" >&2; exit 1; }
 # shellcheck source=scripts/lib/worker-identity.sh
 . "$HERE/../../lib/worker-identity.sh"
 if [ -n "${LE_WRAP:-}" ]; then WRAP=("$LE_WRAP"); else WRAP=(bash "$HERE/wrap-merged.sh"); fi
