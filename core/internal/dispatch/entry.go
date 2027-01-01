@@ -337,7 +337,6 @@ func (r *run) runCheck(m *member, chained bool) (chain.Result, error) {
 	if text := readinessRefusal(m.base, out); chained && text != "" {
 		return chain.Result{Kind: chain.Deny, Reason: chain.Trim(text), Stderr: text, Elapsed: out.Elapsed}, nil
 	}
-	// Today's runner writes the refusal of a lone check anew in this case.
 	if !chained && chain.IsDeny(out.Answer) && out.Unread() {
 		return out, fmt.Errorf("%s: its refusal is in a form the harness does not read", m.base)
 	}
