@@ -3678,7 +3678,7 @@ for (const [mode, mk] of MONITOR_MODES) {
     expect(await waitFor(cursorAtEnd)).toBe(true);
     expect(sent).toEqual(controls);
     const again = opSink();
-    await flushOutboxes(r, again.send);
+    for (const _pass of ["cleanup", "after the cleanup"]) await flushOutboxes(r, again.send);
     expect(again.sent).toEqual([]);
   });
 }
