@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: the router picks GPT-6.3 Astra for a codex-t3 implement call with no preference, and GPT-6.2 Sol once models.gpt names it
+# evidence: the router picks GPT-6.2 Sol for a codex-t3 implement call with no preference, and GPT-6.3 Astra once models.gpt names it
 # not-shown: a live Codex T3 launch, the claude-codex launcher default and the max or persistent efforts
 set -u
 
@@ -12,8 +12,8 @@ export HOME="$w" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_LANE_POLICY_PATH="$w/no-lan
 
 route="scripts/lanes/route.mjs"
 [ -f "$route" ] || fail "router missing from the checkout"
-mkdir -p "$w/none" "$w/sol" || fail "fixture folders"
-printf '{"models":{"gpt":"gpt-6.2-sol"}}\n' > "$w/sol/config.json" || fail "fixture config"
+mkdir -p "$w/none" "$w/astra" || fail "fixture folders"
+printf '{"models":{"gpt":"gpt-6.3-astra"}}\n' > "$w/astra/config.json" || fail "fixture config"
 
 pick() {
     HIMMEL_CONFIG_DIR="$1" node "$route" ask --kind implement --lane codex-t3 --no-lanes \
@@ -23,11 +23,11 @@ pick() {
 echo "control: no models.gpt preference"
 m="$(pick "$w/none")" || fail "the router failed with no config"
 echo "picked: $m"
-[ "$m" = "gpt-6.3-astra" ] || fail "the default pick is $m, not gpt-6.3-astra"
+[ "$m" = "gpt-6.2-sol" ] || fail "the default pick is $m, not gpt-6.2-sol"
 
-echo "with models.gpt set to gpt-6.2-sol"
-m="$(pick "$w/sol")" || fail "the router failed with the preference set"
+echo "with models.gpt set to gpt-6.3-astra"
+m="$(pick "$w/astra")" || fail "the router failed with the preference set"
 echo "picked: $m"
-[ "$m" = "gpt-6.2-sol" ] || fail "the preference did not move the pick to gpt-6.2-sol (picked $m)"
+[ "$m" = "gpt-6.3-astra" ] || fail "the preference did not move the pick to gpt-6.3-astra (picked $m)"
 echo "EVIDENCE-CLAIM holds"
 exit 0
