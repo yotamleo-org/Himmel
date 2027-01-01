@@ -295,7 +295,7 @@ bash "$RUNNER" >"$TMP/fire-pb.out" 2>&1 & pb=$!
 wait "$pa" "$pb"
 check "two runners started together end with two different, valid note files and two messages" \
     '[ -s "$TMP/notes/2026-11-20.md" ] && [ -s "$TMP/notes/2026-11-20-2.md" ] && [ ! -s "$TMP/alerts.log" ] && [ "$(grep -c "^cadence:clip-relevance|" "$TMP/send.log")" = 2 ]'
-reset_run
+reset_run; rm -f "$TMP/runner"/last-run*.json
 CLIP_TURN=first bash "$RUNNER" >"$TMP/fire-pa.out" 2>&1 & pa=$!
 n=0; until [ -e "$TMP/turn.first-answered" ] || [ "$n" -ge 600 ]; do n=$((n + 1)); sleep 0.1; done
 CLIP_TURN=second bash "$RUNNER" >"$TMP/fire-pb.out" 2>&1 & pb=$!
