@@ -824,6 +824,20 @@ said=$(PATH="$td/nohash:$PATH" prov_read_drop_empty_if_ours "$S10" env 2>&1); rc
 check "6110: empty block: without a checksum tool the step fails" "$rcno" "1"
 check "6110: empty block: and says why" "$(printf '%s\n' "$said" | grep -c 'could not compute a checksum')" "1"
 check "6110: empty block: and the file stays as it was" "$(jq -c . "$S10")" '{"env":{}}'
+cp "$PROV_READ_FOLD" "$td/fold.orig"
+jq -c 'del(.eff_pre.sha)' "$td/fold.orig" > "$PROV_READ_FOLD"
+bk10=$(field "$(u_for --path "$S10")" '.eff_pre.backup')
+mv "$bk10" "$td/bk10.orig"
+for state in missing empty damaged; do
+    case "$state" in empty) : > "$bk10" ;; damaged) printf '{{{' > "$bk10" ;; esac
+    said=$(prov_read_drop_empty_if_ours "$S10" env 2>&1)
+    check "6110: old record without a checksum: a saved copy that is $state is named" "$(printf '%s\n' "$said" | grep -cF "missing or damaged, so it is not put back as it was: $bk10")" "1"
+    check "6110: old record without a checksum: $state: the file stays as it was" "$(jq -c . "$S10")" '{"env":{}}'
+done
+printf '{}' > "$bk10"
+check "6110 control: a saved copy that was an empty block is no fault" "$(prov_read_drop_empty_if_ours "$S10" env 2>&1)" ""
+mv -f "$td/bk10.orig" "$bk10"
+mv "$td/fold.orig" "$PROV_READ_FOLD"
 prov_read_drop_empty_if_ours "$S10" env
 check "6110 control: with a checksum tool the empty block is null again" "$(jq -c . "$S10")" '{"env":null}'
 prov_read_cleanup

@@ -651,7 +651,7 @@ prov_read_drop_empty_if_ours() {
     is_empty=$(jq -r --arg k "$key" '(.[$k] // null) as $e | ($e != null and ($e|type)=="object" and ($e|length)==0)' "$file" 2>/dev/null)
     is_absent=$(jq -r --arg k "$key" 'has($k) | not' "$file" 2>/dev/null)
     [ "$is_empty" = "true" ] || [ "$is_absent" = "true" ] || return 0
-    local cpath unit_row="" backup eff_sha null_sha
+    local cpath unit_row="" backup eff_sha null_sha was
     cpath=$(_prov_abs_path "$file" 2>/dev/null || printf '%s' "$file")
     if [ -n "${PROV_READ_FOLD:-}" ] && [ -f "$PROV_READ_FOLD" ]; then
         unit_row=$(jq -c --arg path "$cpath" --arg unit "/$key" \
@@ -671,7 +671,12 @@ prov_read_drop_empty_if_ours() {
         [ "$null_sha" = "$eff_sha" ] || return 0
     else
         backup=$(printf '%s' "$unit_row" | jq -r '.eff_pre.backup // empty')
-        [ -n "$backup" ] && [ -f "$backup" ] && [ "$(jq -c . "$backup" 2>/dev/null)" = "null" ] || return 0
+        [ -n "$backup" ] || return 0
+        if [ ! -f "$backup" ] || ! was=$(jq -c . "$backup" 2>/dev/null) || [ -z "$was" ]; then
+            _provread_err "the saved copy of /$key in $file is missing or damaged, so it is not put back as it was: $backup"
+            return 0
+        fi
+        [ "$was" = "null" ] || return 0
     fi
     if [ "$dry" = 1 ]; then printf 'DRY: would restore /%s to null in %s\n' "$key" "$file"; return 0; fi
     jq --arg k "$key" '.[$k] = null' "$file" | _provread_atomic_write "$file" || { _provread_err "cannot write $file"; return 1; }
