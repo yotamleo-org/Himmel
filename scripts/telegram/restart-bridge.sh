@@ -1,226 +1,58 @@
 #!/usr/bin/env bash
-# restart-bridge.sh. Launcher for the Telegram bun bridge.
-# Safely (re)starts the Telegram bun bridge on Linux/macOS.
-#
-# PARITY HONESTY (spec-mandated, do not silently overclaim, and equally: do
-# not keep disclaiming what we now have). This script ships happy-path
-# start/run/stop/status, the stale-lock recovery flock gives for free (see
-# below), AND a pidfile ledger consulted as an identity
-# source WITH a staleness refusal: a recorded pid whose process started after
-# the ledger was written is refused, the same class of guard as the PS1's
-# Test-LedgerPidValid. That much is no longer a parity gap.
-#
-# Still NOT implemented, and tracked as a known gap (not silently
-# dropped): the `-FromLedger` VERB itself (a ledger-driven dry-run/kill mode),
-# orphan `bun server.ts` detection, and the offset/heartbeat progress-proof
-# verify after launch, so this script still does not prove no-409/real
-# progress once the supervisor is up.
-#
-# Usage:
-#   restart-bridge.sh [start|stop|status|run] [--repo <path>]
-#   restart-bridge.sh --print-lock-path      # print the lock path, do nothing else
-#
-# `run` is `start` without the detach: it takes the same lock and does the same
-# instance-scoped stale sweep, then EXECs the supervisor in the foreground so a
-# process supervisor (systemd Type=simple) tracks the supervisor itself as the
-# unit's MAINPID and can restart it when it dies. `start` remains the detached
-# launcher an interactive operator wants.
-#
-# LOCK PATH FORMULA (pinned, a sibling TypeScript consumer, onboard.ts task
-# 10, cross-checks its own derivation against this exact formula):
-#   ${BRIDGE_LOCK_DIR:-<bridgeRoot>}/bridge-<first 16 hex chars of sha256(token)>.lock
-#   where <bridgeRoot> = ${BRIDGE_ROOT:-$HOME/.claude/handover/bridge}
-# The token is read from $TELEGRAM_BOT_TOKEN if set (test seam), else parsed
-# from $HOME/.claude/channels/telegram/.env. The lock is TOKEN-scoped, never
-# the raw token: only its hash appears on disk/in the path.
-#
-# STALE-LOCK RECOVERY: flock(2) ties a lock to the fd/process holding it. If
-# that process is killed (even SIGKILL), the kernel closes its fds and the
-# advisory lock is released immediately; the next start/stop's `flock 200`
-# acquires it right away. Nothing here proactively unlinks the lock FILE
-# (only the lock, not the file, matters), the leftover file is harmless
-# (empty, no content, re-opened/re-locked next time) and unlinking it would
-# open a create/flock race with a concurrent acquirer.
-#
-# flock ABSENCE (macOS ships none by default; also absent on this repo's
-# Windows Git Bash dev host): degrades LOUDLY (one WARNING to stderr naming
-# the limitation), never silently. Stale-proc kill and start/stop/status
-# still work. Only the concurrent-start serialization is lost.
-#
-# Stale-PROC kill (INSTANCE-SCOPED): `start`/`run` sweep, and
-# `stop` kills, ONLY processes belonging to THIS instance. Entrypoint-name
-# matching (`supervisor.ts` / `poller.ts`) narrows the CANDIDATE set; it is not
-# by itself an ownership test. Every himmel checkout on a machine runs the
-# same two entrypoint names, so name-matching alone made a sandboxed test
-# fixture's first `start` SIGKILL the operator's live production bridge (proven
-# 2026-09-05: test-restart-bridge.sh killed supervisor/poller and still
-# reported "17 passed, 0 failed"). A candidate is killed only when it is
-# also OURS, by either of two independent identity sources:
-#   1. the pidfile ledger <bridgeRoot>/supervisor.pid, which supervisor.ts
-#      writes as {"supervisor":<pid>,"poller":<pid|null>}, honoured only when
-#      the entry is not STALE (see ledger_entry_fresh);
-#   2. its working directory == this instance's $BRIDGE_DIR (start/run launch
-#      the supervisor with `cd "$BRIDGE_DIR"`, and the poller child inherits
-#      that cwd), which is what preserves stale-ORPHAN recovery, since an
-#      orphan predates the current pidfile but still carries the cwd.
-# A candidate whose cwd cannot be read and which is not in the pidfile is NOT
-# killed: it degrades LOUDLY (a named stderr WARNING), never silently, and
-# never fails open.
-#
-# WHAT THIS COSTS. Read it off the rule, not off an intuition about
-# "instances". A process is OURS iff its cwd is our $BRIDGE_DIR
-# (= <repo>/scripts/telegram), OR it is recorded in our pidfile ledger (under
-# bridgeRoot = ${BRIDGE_ROOT:-$HOME/.claude/handover/bridge}) and that entry is
-# not STALE. The process did not start after the pidfile was written. Three
-# consequences, all of them intended:
-#
-#   * Same CHECKOUT (any roots) => one instance to each other, via the cwd.
-#     They sweep each other; one-poller-per-token preserved.
-#   * Same ROOT (any checkouts) => one instance to each other, via a live,
-#     non-stale ledger entry. This is the ordinary local case: a git worktree
-#     and the primary checkout under one $HOME have DIFFERENT bridge dirs but
-#     ONE supervisor.pid. They sweep each other; one-poller-per-token
-#     preserved.
-#   * Only when the roots AND the checkouts BOTH differ are the two isolated.
-#     They can then run concurrently, and on the SAME TELEGRAM_BOT_TOKEN both
-#     will poll getUpdates and Telegram will return 409 Conflict to one of
-#     them. That is a real, narrow behaviour change, and it is deliberate: the
-#     only thing that previously "prevented" it was the indiscriminate
-#     machine-wide kill this ticket removes, silently killing a process we
-#     cannot attribute, to paper over an operator misconfiguration. Instead the
-#     mutating verbs print ONE non-destructive WARNING naming how many foreign
-#     bridge processes were left alone (see list_bridge_pids). The shared token
-#     itself cannot be detected: there is no portable way to read another
-#     process's environment.
-#
-# The STALENESS check is what makes both halves safe at once, and it is not
-# novel here: the original Windows launcher already refused any
-# ledger pid whose process was created after the ledger was written. Without
-# it, honouring the ledger across checkouts would license SIGKILLing another
-# checkout's supervisor that merely inherited a recycled pid; without honouring
-# the ledger at all, a worktree and the primary checkout stop seeing each other
-# and both poll one token. Staleness, not cwd, separates those two cases.
-#
-# LAUNCH HANDOFF. Why a marker file exists. The lock is
-# released before the process we just launched is VISIBLE to process discovery,
-# and closing that gap by holding the lock is not available: `run` execs into
-# the supervisor (fd 200 must be closed first or a later blocking `stop`
-# deadlocks, see run_verb), and `start`'s own lock dies with the script
-# process milliseconds after `nohup … &`. During that interval the future
-# supervisor is not yet a `bun supervisor.ts`, so list_bridge_pids, whose
-# candidate set is `ps`-derived, cannot see it, and a concurrent `start` finds
-# nothing to sweep and launches a DUPLICATE. Two pollers on one token means
-# Telegram returns 409 Conflict to one of them.
-#
-# So both verbs write <bridgeRoot>/supervisor.launching = "<pid> <epoch>" while
-# still under the lock, naming the pid that is ABOUT to become the supervisor
-# (`$$` for `run`, which execs and keeps its pid; the backgrounded child's pid
-# for `start`, which likewise keeps its pid through nohup's exec). A launcher
-# that takes the lock and finds an ACTIVE marker neither sweeps nor launches:
-# it reports the in-flight launch and exits rc=4.
-#
-# ACTIVE means all three, and each one is a way the marker refuses to wedge a
-# later start (a marker that outlives its launch must never be able to lock the
-# bridge out permanently):
-#   * the pid is still alive (`ps -p`). A crashed launcher's marker is dead on
-#     arrival;
-#   * its age can be COMPUTED and is younger than LAUNCH_MARKER_MAX_AGE_SEC,
-#     the backstop for a launcher that hangs before exec'ing, or a recycled
-#     pid. An age that CANNOT be computed (a non-numeric epoch, an
-#     unreadable clock, or a NEGATIVE age from a clock stepped backwards)
-#     retires the marker rather than extending it: it reads INACTIVE, exactly
-#     as if it had aged out, not active-forever (an
-#     earlier version of this bound SKIPPED the test instead when it could
-#     not be computed, which left the marker active for as long as its pid
-#     stayed alive and undiscovered; that is precisely the hang-before-exec
-#     case this bound exists to catch, since pid-liveness and the discovery
-#     check both hold for a hung launcher too). The direction (INACTIVE, not
-#     ACTIVE, when unboundable) is the same asymmetry this file has already
-#     decided twice elsewhere (list_bridge_pids' mtime-before-contents read
-#     order, the foreign-candidate refusal): a duplicate poller costs a
-#     recoverable, visible `409`; a marker that can never age out could wedge
-#     the bridge PERMANENTLY, which is worse and is not recoverable by
-#     retrying. Degrades LOUDLY when it fires (one named WARNING), matching
-#     write_launch_marker's own degrade below;
-#   * the pid is NOT already in the discovery set. The moment the supervisor
-#     is visible the marker has done its job and stops blocking, which is what
-#     keeps `start` twice in a row still meaning "sweep and relaunch".
-# An inactive marker is IGNORED and REMOVED by the next mutating verb. If the
-# marker cannot be WRITTEN at all (an unwritable bridge root, a full disk),
-# write_launch_marker degrades LOUDLY (one named WARNING) rather than
-# silently: the launch still proceeds (this file never aborts a launch for a
-# lost guard), but handoff protection is disabled for that one launch, so a
-# concurrent start during the window could create a duplicate bridge.
-#
-# ORDERING, not just pid-liveness, is what keeps a REFUSED or FAILED launch
-# from leaving an active marker sitting around for up to
-# LAUNCH_MARKER_MAX_AGE_SEC. Both verbs write the marker AFTER every early
-# `exit` they can still take (bun resolution, sweep_stale), so a launch that
-# fails before that point never writes a marker at all, but the two verbs
-# place the write differently, for a reason each one's own comment states:
-#   * `start_verb` writes it immediately after the `nohup … &` line that
-#     backgrounds the child, i.e. immediately AFTER the detach, with nothing
-#     failable in between, since the detach already happened by the time the
-#     write runs;
-#   * `run_verb` writes it immediately BEFORE the lock fd is closed, i.e.
-#     BEFORE, not adjacent to, its own `exec`, because that is the one point
-#     still under the lock (fd 200 still open), which is what makes the
-#     marker visible to a launcher that is *already blocked waiting* on that
-#     same lock the instant it acquires it. Writing it later, after the fd
-#     close, would release the lock BEFORE the marker exists, reopening
-#     exactly the race this ticket closes, and widening it past the closed
-#     `flock`'s own release, since a `run` that failed anywhere between the
-#     fd close and the final `exec` would leave no marker at all for a
-#     concurrent launcher already inside the (now unlocked) critical section.
-# Pid-liveness (the ACTIVE rule's first bullet) alone does NOT substitute for
-# either placement: a marker written before some in-between step that then
-# fails would name a pid that stays alive but was never going to become a
-# supervisor. Liveness alone would hold that marker ACTIVE, and therefore
-# block launches, for the full age window. The ordering rule is what prevents
-# such a marker from being written too early or too late; once a marker DOES
-# exist, pid-liveness is what retires it promptly if its process dies outright
-# (e.g. this shell dying between the marker write and the final `exec`, or a
-# launch that failed AFTER exec, such as a bad `bun supervisor.ts`
-# invocation), the two are complementary, not substitutes for each other.
-# refuse_if_launch_in_progress itself never writes a marker on its own
-# refusal path (only start_verb/run_verb do, around their own launch), so a
-# launcher refused with rc=4 cannot disturb the very marker that caused the
-# refusal.
-#
-# The marker is consulted by the VERBS, deliberately not folded into
-# list_bridge_pids' output: that output feeds kill_bridge_pids, so a marker pid
-# there would be a licence to SIGKILL a process we have not yet confirmed is a
-# bridge at all. Refusing to launch is fail-safe; killing is not.
-#
-# Marker scope is the bridge ROOT, exactly like supervisor.pid, so two
-# instances sharing a root serialise their handoffs, and two that share neither
-# root nor checkout do not, which is the same isolation (and the same accepted
-# 409) the ledger already documents above.
-#
-# Exit codes: 0 = ok · 1 = env/usage error · 2 = unknown argument ·
-# 3 = refused under HIMMEL_TEST_FIXTURE=1, for EITHER of two reasons: no
-#     BRIDGE_ROOT is set, or --repo points at a REAL checkout (any directory
-#     inside a git work tree, the launcher's own included), see the guard
-#     below. ·
-# 4 = refused because another launcher's handoff is still in flight (see
-#     LAUNCH HANDOFF above); nothing was swept and nothing was launched.
+# restart-bridge.sh — start, run, stop or check the Telegram bun bridge.
+# Exit: 0 ok; 1 env or usage error; 2 unknown argument; 3 test-fixture guard; 4 launch in flight.
 
 set -euo pipefail
 
 usage() {
   cat <<'EOF'
-Usage: restart-bridge.sh [start|stop|status|run] [--repo <path>]
-       restart-bridge.sh --print-lock-path
+restart-bridge.sh — start, run, stop or check the Telegram bun bridge.
 
-  start   kill this instance's stale bridge procs, then launch ONE detached supervisor
-  run     same, but exec the supervisor in the FOREGROUND (systemd Type=simple)
-  stop    kill this instance's bridge procs
-  status  report this instance's bridge procs; touches nothing
+WARNING: `start`, `run`, and `stop` SIGKILL bridge processes belonging to this
+instance (matched by cwd == <repo>/scripts/telegram or a non-stale
+<bridgeRoot>/supervisor.pid). Foreign bridge processes are left alone with a
+warning (do not run two instances on the same bot token). If `flock` is absent,
+concurrent-start serialization is lost and a warning is printed to stderr.
 
-Exit codes: 0 ok · 1 env/usage error · 2 unknown argument · 3 refused under
-HIMMEL_TEST_FIXTURE=1 (no BRIDGE_ROOT set, or --repo pointing at a real
-checkout — any directory inside a git work tree) · 4 refused: another
-launcher's handoff is in flight.
+Usage:
+  restart-bridge.sh [start|stop|status|run] [--repo <path>]
+  restart-bridge.sh --print-lock-path
+
+Verbs (default: start):
+  start              kill this instance's stale bridge procs, then launch ONE detached supervisor
+  run                same, but exec the supervisor in the foreground (systemd Type=simple)
+  stop               kill this instance's bridge procs
+  status             report this instance's bridge procs; touches nothing
+  --print-lock-path  print the token-scoped lock path and exit (touches nothing)
+                     (${BRIDGE_LOCK_DIR:-<bridgeRoot>}/bridge-<sha256(token)[0:16]>.lock)
+
+Options:
+  --repo <path>      himmel repo root (default: $HIMMEL_REPO or this script's repo)
+  -h, --help         show this help and exit 0
+
+Environment:
+  TELEGRAM_BOT_TOKEN   bot token (default: parsed from $HOME/.claude/channels/telegram/.env)
+  BRIDGE_ROOT          pidfile/marker root (default: $HOME/.claude/handover/bridge)
+  BRIDGE_LOCK_DIR      lock directory (default: $BRIDGE_ROOT)
+  HIMMEL_REPO          default repo path when --repo is omitted
+  HIMMEL_TEST_FIXTURE  when 1, refuses start/stop/run if BRIDGE_ROOT is unset or
+                       --repo points inside a git work tree (exit 3)
+
+Exit codes:
+  0  ok
+  1  env or usage error (missing token, sha256 tool, supervisor.ts, or bun)
+  2  unknown argument or missing flock.sh
+  3  refused under HIMMEL_TEST_FIXTURE=1 (unset BRIDGE_ROOT or real git checkout)
+  4  refused: another launcher's handoff is in flight (nothing swept or launched)
+
+Launch handoff:
+  The lock is released before the new supervisor shows up in `ps`, so start and
+  run also write <bridgeRoot>/supervisor.launching with its pid and the time.
+  While that marker is active, another start or run is refused with exit 4. It
+  stops counting once the pid is gone, the supervisor is visible, or it is older
+  than 30 seconds. A marker whose age cannot be computed counts as inactive: a duplicate
+  bridge shows up as a 409 from Telegram and can be repaired, a marker that
+  never ages out would block the bridge for good.
 EOF
 }
 
@@ -552,7 +384,7 @@ write_launch_marker() {
 
 _launch_marker_age_unbound_warn() {
   local marker="$1" reason="$2"
-  echo "[restart-bridge] WARNING: the launch marker ($marker) has an unboundable age ($reason) — treating it as INACTIVE rather than leaving it active indefinitely: handoff protection for the launch that wrote it is disabled, so a concurrent start could now launch a duplicate bridge during that (unmeasurable) window. See the header's LAUNCH HANDOFF section for why an unboundable age retires the marker rather than extending it." >&2
+  echo "[restart-bridge] WARNING: the launch marker ($marker) has an unboundable age ($reason) — treating it as INACTIVE rather than leaving it active indefinitely: handoff protection for the launch that wrote it is disabled, so a concurrent start could now launch a duplicate bridge during that (unmeasurable) window. See 'Launch handoff' in --help for why an unboundable age retires the marker rather than extending it." >&2
 }
 
 launch_marker_active() {
@@ -635,7 +467,7 @@ acquire_lock() {
     # prim-ok: the lock is held on fd 200 for the rest of the process (start/stop span many commands); with_lock releases when its one command returns
     himmel_flock 200
   else
-    echo "[restart-bridge] WARNING: 'flock' not found on this host — cannot serialize concurrent start/stop (documented Stage-1 limitation, see this script's header). Proceeding WITHOUT the lock." >&2
+    echo "[restart-bridge] WARNING: 'flock' not found on this host — cannot serialize concurrent start/stop (documented Stage-1 limitation, see --help). Proceeding WITHOUT the lock." >&2
   fi
   ACQUIRED_LOCK="$lock"
 }

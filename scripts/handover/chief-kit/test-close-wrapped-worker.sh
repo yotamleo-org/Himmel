@@ -473,6 +473,21 @@ mk9607 "" "- 10:00 WRAPPED - done"
 reset_calls
 rc=0; out=$(run "$DOC" 2>&1) || rc=$?
 check "9607 legacy doc: bullets written at the end of the file under an empty Results are refused -> rc 4" "$rc" "4"
+same_status() {
+    reset_calls
+    rc=0; out=$(run "$DOC" 2>&1) || rc=$?
+    check "9640 $1: the closer's rc" "$rc" "$3"
+    [ "$3" = 0 ] || contains "9640 $1: the closer reads $2" "$out" "'$2', not WRAPPED"
+    check "9640 $1: the tick's reader reads $2" "$(bash -c '. "$1"; worker_tail_status "$2"' _ "$HERE/../../lib/worker-tail-status.sh" "$DOC")" "$2"
+}
+mk9607 "- 10:00 BLOCKED - need a ruling" "- wait for the WRAPPED bullet before closing"
+same_status "RESUME-shaped doc with BLOCKED" BLOCKED 4
+mk9607 $'- 09:00 LIVE - go\n```\noutput\n- 10:00 BLOCKED - need a ruling' "- a trap"
+same_status "BLOCKED after an unclosed fence" BLOCKED 4
+mk9607 $'- 09:00 LIVE - go\n```\noutput\n- 10:00 WRAPPED - done' "- a trap"
+same_status "WRAPPED after an unclosed fence" WRAPPED 0
+mk9607 $'- 09:00 WRAPPED - first wrap\n```\n## Summary\n```\n- 10:00 BLOCKED - need a ruling' "- a trap"
+same_status "BLOCKED after a heading inside a closed fence" BLOCKED 4
 mk9607 "- 09:00 LIVE - resumed" "- 10:00 WRAPPED - done"
 reset_calls
 rc=0; out=$(run "$DOC" 2>&1) || rc=$?

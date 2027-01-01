@@ -76,7 +76,7 @@ try {
   check("counts", [open.counts.total, open.counts.done, open.counts.open, open.counts.dropped], [9, 1, 8, 1]);
   let typed = /export type StatusModel = \{([\s\S]*?)\n\};/.exec(readFileSync(join(repo, "scripts/config-ui/status-types.ts"), "utf8"))![1];
   while (/\{[^{}]*\}/.test(typed)) typed = typed.replace(/\{[^{}]*\}/g, "");
-  check("fields the type names and the answer lacks", [...typed.matchAll(/(\w+)\??:/g)].map((m) => m[1]).filter((f) => !(f in open)), []);
+  check("fields the type names and the answer lacks", [...typed.matchAll(/(\w+):/g)].map((m) => m[1]).filter((f) => !(f in open)), []);
   const files = ["app.js"], refused: string[] = [];
   for (const f of files) {
     const r = await fetch(site + f, { headers });
@@ -84,7 +84,7 @@ try {
     for (const m of (await r.text()).matchAll(/(?:from|import)\s*\(?\s*"\.?\/([\w-]+\.js)"/g)) if (!files.includes(m[1])) files.push(m[1]);
   }
   check("Status modules reached from app.js", files.filter((f) => f.startsWith("status")).map((f) => f.slice(0, -3)).sort(),
-    ["status", "status-breakdown", "status-dropped", "status-items", "status-live", "status-notes", "status-now", "status-page", "status-ticket", "status-waves", "status-workflow"]);
+    ["status", "status-alerts", "status-breakdown", "status-dropped", "status-items", "status-live", "status-notes", "status-now", "status-page", "status-ticket", "status-waves", "status-workflow"]);
   check("modules refused", refused, []);
 } finally {
   s.stop();

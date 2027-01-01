@@ -1,24 +1,7 @@
 #!/usr/bin/env bash
 # scripts/handover/chief-kit/test-worker-event.sh - suite for worker-event.sh, the
 # marker router that sends a worker's MERGED / WRAPPED message to wrap-merged.sh
-# and escalates everything else. Hermetic: wrap-merged.sh and the manifest
-# listing are stubs (the LE_WRAP / LE_LIST seams).
-#
-# Cases:
-#   1. usage: missing --doc / --fleet / message              -> rc 2
-#   2. MERGED #<pr> N<k>: wrap-merged gets --doc --fleet <worker doc> --pr <pr> -> HANDLED, rc 0
-#   3. WRAPPED N<k> with no PR: no --pr passed               -> HANDLED, rc 0
-#   4. READY / FINDING / unknown marker                      -> ESCALATE, rc 10, wrap-merged not run
-#   5. no worker label in the message                           -> ESCALATE, rc 10
-#   6. label not in the manifest                             -> ESCALATE, rc 10
-#   7. wrap-merged fails (rc 3)                              -> ESCALATE naming rc=3, rc 10
-#   8. message on stdin ("-") and a leading "- " bullet marker
-#   12. a WRAPPED message that mentions deferred / follow-up / residual with no key -> ESCALATE
-#   13. a WRAPPED worker whose doc has no PR: close-wrapped-worker.sh runs, HANDLED close-wrapped; a refused close -> ESCALATE
-#   14. a label already closed (wrap-merged's `<label> WRAPPED, window closed.` bullet in the chief doc) -> HANDLED noop
-#   15. READY with the auto_go flag on: auto-go.sh runs live; a sent GO -> HANDLED auto-go and an AUTO-GO bullet,
-#       an auto-go refusal -> passed on and an AUTO-GO-REFUSED bullet, GO written but not sent -> rc 11
-#
+# and escalates everything else.
 # Platform guard: Linux bash 3.2+.
 # shellcheck disable=SC2059
 set -uo pipefail
@@ -964,6 +947,10 @@ check "19f a HALTED bullet below a Chief Rulings section is the tail: one wake" 
 printf '# t\n\n## Results\n\n- 10:30 HALTED - fleet pause\n\n## Chief Rulings\n\n- 10:45 LIVE - resumed\n' > "$HDOC"
 LE_LIST="$W/list-halt" LE_LOCK="$W/lock-halt" run "HALTED N5555 fleet pause"
 check "19g a LIVE below the rulings section after the halt: not closable" "$out" "ESCALATE marker-HALTED"
+# shellcheck disable=SC2016  # a literal code fence
+printf '# t\n\n## Results\n\n- 10:30 HALTED - fleet pause\n```\n## Summary\n```\n- 10:45 LIVE - resumed\n' > "$HDOC"
+LE_LIST="$W/list-halt" LE_LOCK="$W/lock-halt" run "HALTED N5555 fleet pause"
+check "19h a LIVE after a heading inside a closed fence: not closable" "$out" "ESCALATE marker-HALTED"
 LE_LIST="$W/list-halt" LE_LOCK="$W/lock-halt" run "HALTED N9999 fleet pause"
 check "19e HALTED for a worker not in the manifest: the old escalation" "$out" "ESCALATE marker-HALTED"
 printf '%s\n' '- 10:00 N9999 WRAPPED, window closed.' > "$W/doc"

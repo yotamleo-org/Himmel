@@ -46,7 +46,8 @@ FAILED=""
 
 alert_fail() {
     echo "state-ledger: FAILED $1" >&2
-    CADENCE_ALERT_SEVERITY=CRITICAL bash "$ALERT" fail state-ledger "$1" "$LOG" || true
+    CADENCE_ALERT_SEVERITY=CRITICAL bash "$ALERT" fail state-ledger "$1" "$LOG" \
+        "the daily copy of the state database was not made" "read the log, then run state-ledger.sh run by hand" || true
 }
 
 cmd_run() {

@@ -1,23 +1,4 @@
 // sse.ts — stream a Claude Code session journal as AG-UI events over SSE.
-//
-// resolveJournal(home, run): <run> must be a lowercase session UUID; it names
-// exactly one projects/<slug>/<run>.jsonl under ~/.claude, or
-// a config root discovered by the live census. Its realpath stays under that
-// projects directory's realpath (a symlinked file or project directory that
-// leaves it does not count). A custom root's projects directory must also stay
-// inside the real config directory. The path is only ever joined from readdir
-// names and the validated UUID.
-// journalStream re-checks the opened fd against that realpath, so a swap after the check is not served.
-//
-// journalStream(path, ...): reads the file from the start through the journal
-// mapper, then polls for appends every pollMs. It also follows the session's
-// subagent transcripts (<session>/subagents/agent-<id>.jsonl),
-// merging their lines with the journal's in timestamp order, so the page can
-// show which agent did what. It ends when the client cancels, when no run is
-// open and no file has grown for idleMs, or at maxMs. A comment line every HEARTBEAT_MS keeps Bun's idleTimeout from
-// cutting a quiet stream. The wire format is hand-encoded and identical to
-// @ag-ui/encoder's EventEncoder (`data: <json>\n\n`); config-ui takes no
-// dependency for it.
 
 import { constants, existsSync, type Dirent } from "node:fs";
 import { open, readdir, realpath, stat, type FileHandle } from "node:fs/promises";

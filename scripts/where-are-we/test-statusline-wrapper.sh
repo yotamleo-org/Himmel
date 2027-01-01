@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # Test for scripts/where-are-we/statusline.sh (composition wrapper).
-# Hermetic: stub base + stub segment via env seams — never runs the live vendored
-# base (which reads live rate-limits) or a real node spawn.
-# Exit: 0 = all pass, 1 = at least one failed.
+# Exit: 0 all pass, 1 at least one failed.
 set -uo pipefail
 
 DIR="$(cd "$(dirname "$0")" && pwd)"

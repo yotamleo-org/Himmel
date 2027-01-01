@@ -1,9 +1,6 @@
 #!/usr/bin/env bash
 # Promise: the standing test-history table keeps every red CI event across collects, sorts each by what happened next, lists later fix PRs near a cut test, and lists suites that went red on a worker's machine.
 # Layer: single-script behaviour through the real CLI (scripts/measurements/standing-table.py) on recorded CI history; no stand-ins for the script itself.
-# Nearest: scripts/ci/test-suite-ledger.sh covers writing the local ledger rows; it does not read them back as pre-push reds, and nothing else reads CI history.
-# Seen failing: one rule broken at a time in standing-table.py, each turned a case red: the stickiness guard (S3), the failed-suites parser (S1, S2, S3, S6), the named-file match, the fix-title match and the after-the-cut date test (all S7).
-# Deterministic: no fixed wait, no network, no wall clock (--now and fixed timestamps), scratch dirs under the himmel temp root, same result from a worktree or the main checkout.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"

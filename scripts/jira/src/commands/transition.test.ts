@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Command } from 'commander';
@@ -10,10 +10,21 @@ vi.mock('../client.js', async () => {
 });
 vi.mock('../breadcrumb.js', () => ({ writeJiraBreadcrumb: vi.fn() }));
 const ghPrs: Array<{ number: number; url: string; title: string }> = [];
+const proof = vi.hoisted(() => ({ view: {} as object, git: '' as string | null, python: null as string | null, pythonArgs: [] as string[][] }));
 vi.mock('node:child_process', async (orig) => {
   const actual = await orig<typeof import('node:child_process')>();
-  const execFileSync = ((cmd: string, args?: readonly string[], opts?: object) =>
-    cmd === 'gh' ? JSON.stringify(ghPrs) : actual.execFileSync(cmd, args ?? [], opts ?? {})) as typeof actual.execFileSync;
+  const execFileSync = ((cmd: string, args?: readonly string[], opts?: object) => {
+    if (cmd === 'gh') return JSON.stringify(args?.[1] === 'view' ? proof.view : ghPrs);
+    if (cmd === 'git' && (args?.[0] === 'merge-base' || args?.[0] === 'cat-file')) {
+      if (proof.git === null) throw new Error('not on main');
+      return proof.git;
+    }
+    if (cmd === 'python3') {
+      proof.pythonArgs.push([...(args ?? [])]);
+      if (proof.python !== null) return proof.python;
+    }
+    return actual.execFileSync(cmd, args ?? [], opts ?? {});
+  }) as typeof actual.execFileSync;
   return { ...actual, execFileSync };
 });
 
@@ -993,6 +1004,86 @@ describe('keep record gate', () => {
   const kept = { comments: [note(CITES)] };
   const free = {};
 
+  const keepOp = { kind: 'decision', op: 'keep', keys: ['ACME-1'], from_v: 'v1.1.4', to_v: 'v1.1.4' };
+  const comments = () => mockRequest.mock.calls.filter((c) => c[0] === 'POST' && String(c[1]).endsWith('/comment'));
+
+  it('D1: a Done close of a ticket with a keep decision and no merged PR is refused and names the record', async () => {
+    const { appendOp } = keepFixture();
+    const id = appendOp(keepOp);
+    ghPrs.length = 0;
+    const r = await close(free, 'Done');
+    expect(r).toMatchObject({ code: 4, posts: 0 });
+    expect(r.err).toContain(`  keep record: ${id} (v1.1.3, `);
+    expect(r.err).toContain('--done-by');
+  });
+
+  it('D2: a merged PR naming the ticket in its title lets the Done close through', async () => {
+    const { appendOp } = keepFixture();
+    appendOp(keepOp);
+    ghPrs.splice(0, ghPrs.length, { number: 7, url: 'https://github.com/a/b/pull/7', title: 'fix(x): [ACME-1] done' });
+    const r = await close(free, 'Done');
+    ghPrs.length = 0;
+    expect(r).toMatchObject({ code: 0, posts: 1 });
+  });
+
+  it('D3: a ticket with no keep decision closes as Done as before', async () => {
+    const { appendOp } = keepFixture();
+    appendOp({ ...keepOp, op: 'add', from_v: null });
+    ghPrs.length = 0;
+    expect(await close(free, 'Done')).toMatchObject({ code: 0, posts: 1 });
+  });
+
+  it('D4: --done-by a newer ticket closes a kept ticket and writes the proof on it', async () => {
+    const { appendOp } = keepFixture();
+    appendOp(keepOp);
+    ghPrs.length = 0;
+    mockRequest.mockClear();
+    wireKeep(free);
+    const base = mockRequest.getMockImplementation()!;
+    mockRequest.mockImplementation(async (method: string, path: string, body?: unknown) =>
+      path.endsWith('?fields=created')
+        ? { fields: { created: path.includes('ACME-90') ? '2026-12-01T00:00:00.000Z' : '2026-11-01T00:00:00.000Z' } }
+        : base(method, path, body));
+    await run('ACME-1', 'Done', '--done-by', 'ACME-90');
+    expect(moves()).toHaveLength(1);
+    expect(JSON.stringify(comments()[0]![2])).toContain('newer ticket ACME-90');
+  });
+
+  it('D5: a --done-by that is no proof sends nothing', async () => {
+    keepFixture();
+    const r = await close(free, 'Done', '--done-by', '../outside');
+    expect(r).toMatchObject({ code: 4, posts: 0 });
+    expect(r.err).toContain('is no proof');
+  });
+
+  const merged = { state: 'MERGED', baseRefName: 'main', url: 'https://github.com/a/b/pull/7' };
+  it.each([
+    ['#7', merged, '', 0],
+    ['#7', { ...merged, state: 'OPEN' }, '', 4],
+    ['#7', { ...merged, baseRefName: 'dev' }, '', 4],
+    ['abcdef1', {}, '', 0],
+    ['abcdef1', {}, null, 4],
+    ['docs/a.md', {}, 'blob\n', 0],
+    ['docs', {}, 'tree\n', 4],
+    ['proof.md', {}, null, 0],
+    ['missing.md', {}, null, 4],
+    ['linked/proof.md', {}, null, 4],
+    ['ACME-2', {}, '', 4],
+  ])('D6: --done-by %s with %j and git answering %j exits %i', async (ref, view, git, code) => {
+    const { root, appendOp } = keepFixture();
+    appendOp(keepOp);
+    writeFileSync(join(root, 'proof.md'), 'x');
+    const outside = mkdtempSync(join(tmpdir(), 'outside-'));
+    roots.push(outside);
+    writeFileSync(join(outside, 'proof.md'), 'x');
+    symlinkSync(outside, join(root, 'linked'));
+    Object.assign(proof, { view, git });
+    ghPrs.length = 0;
+    const r = await close(free, 'Done', '--done-by', ref);
+    Object.assign(proof, { view: {}, git: '' });
+    expect(r).toMatchObject({ code, posts: code === 0 ? 1 : 0 });
+  });
+
   it('K2: a ruling that resolves lets the kept ticket close, and says what cleared it', async () => {
     keepFixture();
     const r = await close(kept, 'wont do', '--ruling', WONTDO);
@@ -1196,7 +1287,6 @@ describe('keep record gate', () => {
   const commentReads = () => mockRequest.mock.calls.filter((c) => String(c[1]).includes('/comment'));
 
   it.each([
-    ['To Do', 'Done'],
     ['To Do', 'In Progress'],
     ['Done', 'Closed'],
     ['Done', 'wont do'],
@@ -1533,5 +1623,27 @@ describe('I15: an unfulfilled close refuses while a deferral or proof still poin
     const r = await close('Done', '--rehome-to', 'ACME-70');
     expect(r.code).toBe(2);
     expect(r.posts).toBe(0);
+  });
+
+  it('--proof invokes scripts/handover/proof-validate.py directly instead of chief-kit/proof-validate.py', async () => {
+    const expected = fileURLToPath(new URL('../../../handover/proof-validate.py', import.meta.url));
+    const base = mockRequest.getMockImplementation()!;
+    mockRequest.mockImplementation(async (method: string, path: string, body?: unknown) => {
+      if (method === 'GET' && path.includes('/issue/ACME-1?fields=description,status')) {
+        return { key: 'ACME-1', fields: { summary: 'Proof path check', description: { type: 'doc', version: 1, content: [] }, status: { name: 'To Do', statusCategory: { key: 'new' } } } };
+      }
+      return base(method, path, body);
+    });
+    proof.pythonArgs = [];
+    proof.python = JSON.stringify({ closed: true });
+    try {
+      await run('ACME-1', 'Done', '--no-version', '--proof', 'o1', '--proof-bucket', emptyLedgerRoot, '--proof-decision', join(emptyLedgerRoot, 'decision.json'));
+      expect(proof.pythonArgs).toHaveLength(1);
+      expect(proof.pythonArgs[0][0]).toBe(expected);
+      expect(proof.pythonArgs[0][0]).not.toContain('chief-kit');
+    } finally {
+      proof.python = null;
+      proof.pythonArgs = [];
+    }
   });
 });

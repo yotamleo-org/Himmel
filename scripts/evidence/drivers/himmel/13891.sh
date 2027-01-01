@@ -18,15 +18,13 @@ echo "claude-pair names $pair, claude_floor names $floor"
 echo "2. every eval runner and smoke test default names its 5.6 model, and none names Opus or Sonnet 5.5"
 for row in \
     "opus 1 scripts/eval/docs-review/run.sh" \
-    "sonnet 1 scripts/eval/graphify-ab/run.sh" \
     "opus 1 scripts/eval/lib/disjoint-graders.sh" \
     "opus 2 scripts/eval/prose-ablation/measure/judge.py" \
     "sonnet 1 scripts/eval/prose-ablation/measure/run_one.py" \
     "sonnet 1 scripts/eval/prose-ablation/measure/run_rep.sh" \
     "sonnet 1 scripts/eval/relay-cost/run.sh" \
     "sonnet 2 scripts/eval/retrieval-eval/pilot/arms.json" \
-    "sonnet 1 scripts/eval/retrieval-eval/pilot/judge.py" \
-    "sonnet 2 scripts/handover/chief-kit/smoke-consult-sandbox.sh"; do
+    "sonnet 1 scripts/eval/retrieval-eval/pilot/judge.py"; do
     read -r family want file <<< "$row"
     have="$(grep -cE "claude-$family-5-6([^0-9A-Za-z-]|$)" "$file")"
     echo "$file: claude-$family-5-6 on $have line(s)"

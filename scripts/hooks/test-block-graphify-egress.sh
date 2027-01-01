@@ -31,6 +31,20 @@ fail=0
 ok()  { pass=$((pass + 1)); printf '  ok   %s\n' "$1"; }
 bad() { fail=$((fail + 1)); printf '  FAIL %s\n' "$1"; }
 
+lang_dir=$(mktemp -d "${TMPDIR:-$HOME}/lang.XXXXXX") || exit 1
+cat > "$lang_dir/lang-probe.sh" <<'PROBE'
+trap 'case $BASH_COMMAND in *LC_ALL:-*LANG:-*|"export LANG=C") ;; *) [ -s "$LANG_SEEN" ] || { printenv LANG || echo unset; } >"$LANG_SEEN" ;; esac' DEBUG
+PROBE
+lang_seen=''
+for lang_set in '' LANG=en_US.UTF-8 LC_ALL=C.UTF-8; do
+    : > "$lang_dir/lang-seen"
+    env -u LC_ALL -u LANG -u LC_CTYPE ${lang_set:+"$lang_set"} BASH_ENV="$lang_dir/lang-probe.sh" LANG_SEEN="$lang_dir/lang-seen" \
+        bash "$HOOK" >/dev/null 2>&1 </dev/null || :
+    lang_seen="$lang_seen$(cat "$lang_dir/lang-seen")|"
+done
+rm -rf "$lang_dir"
+if [ "$lang_seen" = 'C|en_US.UTF-8|unset|' ]; then ok "14008 every check starts with a language"; else bad "14008 every check starts with a language: got $lang_seen"; fi
+
 run_hook() {
     local cmd="$1"
     local payload
@@ -412,22 +426,11 @@ echo "graphify-fence: DENY fake reason" >&2
 exit 2
 FENCE_EOF
 out="$(run_hook "cd $T/luna && graphify query q" 2>&1)"; rc=$?
-if [ "$rc" -eq 2 ] && grep -q 'DENY fake reason' <<<"$out" && grep -qF 'bash scripts/graphify/worker-graph.sh query "<question>"' <<<"$out" \
-    && grep -qF 'bash scripts/graphify/worker-graph.sh explain "<symbol>"' <<<"$out" \
-    && grep -qF 'bash scripts/graphify/worker-graph.sh path "<A>" "<B>"' <<<"$out"; then
-    ok "a fence denial keeps its reason and names worker-graph.sh"
+if [ "$rc" -eq 2 ] && grep -qx 'graphify-fence: DENY fake reason' <<<"$out"; then
+    ok "a fence denial keeps its reason"
 else
-    bad "denial hint: rc=$rc out=$out"
+    bad "fence denial: rc=$rc out=$out"
 fi
-
-for verb in "query q journal.md" "explain journal.md"; do
-    out="$(run_hook "cd $T/luna && bash scripts/graphify/worker-graph.sh $verb" 2>&1)"; rc=$?
-    if [ "$rc" -eq 0 ]; then
-        ok "worker-graph.sh passes the hook after a cd ($verb)"
-    else
-        bad "wrapper ($verb): worker-graph rc=$rc out=$out"
-    fi
-done
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

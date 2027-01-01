@@ -1,12 +1,6 @@
 #!/usr/bin/env bash
 # test-launch-cloud.sh — Exercises launch-cloud.sh with konsole,
 # script(1) and claude stubbed on PATH: no real cloud session is ever launched.
-# bash 3.2-safe.
-#
-# LAUNCH_CLOUD overrides the script under test (the RED control: a missing
-# script fails every case).
-#
-# Run: bash scripts/handover/chief-kit/test-launch-cloud.sh
 KP=HIMMEL
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"

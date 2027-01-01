@@ -40,11 +40,11 @@ It names everything that is red in one go:
 1. the text: the title with its ticket, the user summary, a filled `## Proof` part
    for a change of code, a `## Release note` block when a user can notice the change, and a `Co-Authored-By:` line with the model in a commit or the text;
 2. the form of the commit messages;
-3. ShellCheck on the shell files you touched;
-4. the lints of GitHub's `lint` job for the changed lines (`scripts/ci/lint-changed.sh`), all
-   findings at once;
-5. the secret scan and the scan for private text, over the files, the messages, the title
+3. the secret scan and the scan for private text, over the files, the messages, the title
    and the text.
+
+ShellCheck and the lints of the changed lines are not run here: GitHub's `lint` job runs
+them on every pull request.
 
 Only when these are green it runs the tests of the touched piece on a rented machine.
 `scripts/ci/pick-tests.sh` chooses them. Without a free machine within a minute, and for a

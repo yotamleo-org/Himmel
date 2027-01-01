@@ -1,7 +1,4 @@
-// the Kanban's write path. A drop moves a ticket to another status column and a sector select sets its Sector,
-// both through the Jira CLI (never the REST API, never credentials in this process). The CLI resolves the name against the
-// live option list and refuses an unknown one, so no list is kept here. Validation is here and runs before any child; the
-// route in server.ts adds the token gate, the write lock and the audit.
+// the Kanban's write path.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ChildResult } from "./lock";

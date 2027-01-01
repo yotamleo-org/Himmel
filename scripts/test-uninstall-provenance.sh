@@ -1,10 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015
 # test-uninstall-provenance.sh -- the RED3-RED19 cases (ledger-driven excision basics, settings, trust keys).
-# One of seven files (test-uninstall-provenance.sh, -qmd, -qmd-ask, -qmd-again, -qmd-stays, -legacy, -tty-block) split from one 525 s
-# suite so no CI shard is bounded by it. The shared fixture is
-# scripts/lib/tests/testlib-uninstall-provenance.sh; each piece ends with its own real-ledger tripwire.
-# jq-only. Usage: bash scripts/test-uninstall-provenance.sh
 set -u
 here="$(cd "$(dirname "$0")" && pwd)"
 repo_root="$(cd "$here/.." && pwd)"
@@ -458,11 +454,11 @@ env23_state() { jq -c 'if has("env") then .env else "ABSENT" end' "$CASE_SETTING
 env23_case red17m
 rm -f "$(env23_backup)"
 run_uninstall --yes --keep-telegram-state --skip-tasks --skip-plugins --skip-hooks >/dev/null
-check "RED17: a missing /env backup leaves the empty env container untouched" "$(env23_state)" '"ABSENT"'
+check "RED17: with a missing /env backup the recorded sum still restores null" "$(env23_state)" 'null'
 env23_case red17b
 printf '{bad' > "$(env23_backup)"
 run_uninstall --yes --keep-telegram-state --skip-tasks --skip-plugins --skip-hooks >/dev/null
-check "RED17: a corrupt /env backup leaves the empty env container untouched" "$(env23_state)" '"ABSENT"'
+check "RED17: with a corrupt /env backup the recorded sum still restores null" "$(env23_state)" 'null'
 env23_case red17s
 env23_ledger 'if .unit=="/env" and .pre.backup != null then .pre.sha = "0000000000000000000000000000000000000000000000000000000000000000" else . end'
 run_uninstall --yes --keep-telegram-state --skip-tasks --skip-plugins --skip-hooks >/dev/null
@@ -652,6 +648,58 @@ run_local_uninstall >/dev/null
 check "local_user_content_survives: the user's own keys stay, himmel's go" \
   "$(jq -c . "$CASE_LOCAL" 2>/dev/null || echo GONE)" '{"permissions":{"allow":["Bash(ls:*)"]}}'
 
+echo "==== what the last lines say about a hook that stays ===="
+_args13381=(--yes --skip-tasks --skip-plugins --skip-hooks)
+_has13381() { printf '%s\n' "$1" | grep -c -F -- "$2"; }
+_seed13381() {
+  new_case "$1"
+  printf '{}\n' > "$CASE_SETTINGS"
+  bash "$repo_root/scripts/lib/wire-pretooluse-hooks.sh" "$CASE_SETTINGS" "$repo_root" >/dev/null
+}
+_edit13381() {
+  jq "$@" "$CASE_SETTINGS" > "$CASE_SETTINGS.new" && mv "$CASE_SETTINGS.new" "$CASE_SETTINGS"
+}
+
+_seed13381 edited13381
+_edit13381 '(.hooks.PreToolUse[].hooks[] | select(.command | test("block-read-secrets")) | .command) += " # mine"'
+out13381=$(run_uninstall "${_args13381[@]}"); rc13381=$?
+check "13381 edited hook: exit status" "$rc13381" "0"
+check "13381 edited hook: the hook stays" "$(jq '[.hooks.PreToolUse[].hooks[] | select(.command | endswith(" # mine"))] | length' "$CASE_SETTINGS")" "1"
+check "13381 edited hook: no verified line for the file" "$(_has13381 "$out13381" "verified: no himmel wiring left in $CASE_SETTINGS")" "0"
+check "13381 edited hook: named with the reason" \
+  "$(printf '%s\n' "$out13381" | grep -F 'kept (changed since install or already present)' | grep -c -F 'block-read-secrets.sh')" "1"
+
+_seed13381 own13381
+_edit13381 '.hooks.PreToolUse += [{matcher:"Bash",hooks:[{type:"command",command:"bash /opt/my-hooks/block-read-secrets.sh"}]}]'
+_own13381="$(jq -c '.hooks.PreToolUse[-1]' "$CASE_SETTINGS")"
+out13381=$(run_uninstall "${_args13381[@]}"); rc13381=$?
+check "13381 own hook: exit status" "$rc13381" "0"
+check "13381 own hook: kept as it was" "$(jq -c '.hooks.PreToolUse[-1]' "$CASE_SETTINGS")" "$_own13381"
+check "13381 own hook: the verified line is printed" "$(_has13381 "$out13381" "verified: no himmel wiring left in $CASE_SETTINGS")" "1"
+_seed13381 clean13381
+_project13381="$CASE_DIR/cwd/.claude/settings.json"
+mkdir -p "$CASE_DIR/cwd/.claude"
+bash "$repo_root/scripts/lib/wire-pretooluse-hooks.sh" "$_project13381" "$repo_root" >/dev/null
+out13381=$(run_uninstall "${_args13381[@]}")
+for _file13381 in "$CASE_SETTINGS" "$_project13381"; do
+  check "13381 clean: verified $_file13381" "$(_has13381 "$out13381" "verified: no himmel wiring left in $_file13381")" "1"
+done
+
+new_case session13381
+bash "$repo_root/scripts/lib/wire-pretooluse-hooks.sh" --sessionstart "$CASE_SETTINGS" "$repo_root" inject-initiative.sh >/dev/null
+_edit13381 '.hooks.SessionStart[0].hooks[0].command += " # mine"'
+out13381=$(run_uninstall "${_args13381[@]}"); rc13381=$?
+check "13381 edited session hook: exit status" "$rc13381" "0"
+check "13381 edited session hook: named as kept" "$(_has13381 "$out13381" "kept (changed since install or already present): hook SessionStart:")" "1"
+
+_seed13381 other13381
+_edit13381 '(.hooks.PreToolUse[].hooks[] | select(.command | test("block-read-secrets")) | .command) += " # mine"
+  | .hooks.Stop = [{hooks:[{type:"command",command:"bash /x/scripts/hooks/block-read-secrets.sh"}]}]'
+out13381=$(run_uninstall "${_args13381[@]}")
+check "13381 mixed events: protected command kept" "$(_has13381 "$out13381" "kept (changed since install or already present): hook PreToolUse:")" "1"
+check "13381 mixed events: unrelated event still wired" "$(_has13381 "$out13381" "STILL WIRED: hook Stop:")" "1"
+unset _project13381 _file13381 out13381 rc13381 _own13381 _args13381
+
 new_case locallink
 seed_local_wiring
 mv "$CASE_LOCAL" "$CASE_DIR/link-target.json"
@@ -668,5 +716,51 @@ cp "$CASE_LOCAL" "$CASE_DIR/noid.before"
 run_local_uninstall >/dev/null; rc_noid=$?
 check "local_unresolved_identity_refused: no shared file and an unresolved checkout leaves the local file as found" \
   "$([ "$rc_noid" -ne 0 ] && echo nonzero) $(cmp -s "$CASE_LOCAL" "$CASE_DIR/noid.before" && echo intact)" "nonzero intact"
+
+echo "==== a git hook, payload or launcher the user edited is kept ===="
+_seed13999() {
+  new_case "$1"
+  H13999="$CASE_DIR/cwd/.git/hooks"
+  P13999="$H13999/himmel-payload"
+  L13999="$CASE_DIR/.local/bin"
+  git init -q "$CASE_DIR/cwd"
+  mkdir -p "$H13999" "$L13999"
+  printf 'original hook\n' > "$H13999/pre-commit"
+  bash "$repo_root/scripts/adopt.sh" --profile core --scope project --target "$CASE_DIR/cwd" --only-hooks || exit 1
+  local f
+  for f in "$L13999/himmelctl" "$L13999/himmel"; do
+    printf '#!/usr/bin/env sh\n# generated by himmelctl\nexit 0\n' > "$f"
+    prov_record create shim "$f" --pre-absent --post-file "$f" --scope user --class code --writer himmelctl >/dev/null || exit 1
+  done
+}
+_gone13999() { [ -e "$1" ] || [ -L "$1" ] && echo there || echo gone; }
+_in13999() { grep -c -x 'my own line' "$1" 2>/dev/null || true; }
+_args13999=(--yes --skip-tasks --skip-plugins --skip-settings)
+
+_seed13999 edited13999
+for _f in "$H13999/pre-commit" "$P13999/packs/run.sh" "$L13999/himmelctl"; do printf 'my own line\n' >> "$_f"; done
+out13999=$(run_uninstall "${_args13999[@]}"); rc13999=$?
+check "13999 edited: exit status" "$rc13999" "0"
+for _a in "$H13999/pre-commit.himmel-edited" "$P13999.himmel-edited" "$L13999/himmelctl.himmel-edited"; do
+  _c="$_a"; [ ! -d "$_a" ] || _c="$_a/packs/run.sh"
+  check "13999 edited: the line is still on disk in $_a" "$(_in13999 "$_c")" "1"
+  check "13999 edited: $_a is named under NEEDS YOU" \
+    "$(printf '%s\n' "$out13999" | sed -n '/NEEDS YOU/,$p' | grep -c -F "    $_a  ")" "1"
+done
+check "13999 original hook restored" "$(cat "$H13999/pre-commit")" "original hook"
+for _f in "$P13999" "$L13999/himmelctl" "$H13999/commit-msg" "$L13999/himmel"; do
+  check "13999 edited run: $_f is gone" "$(_gone13999 "$_f")" "gone"
+done
+
+_seed13999 clean13999
+out13999=$(run_uninstall "${_args13999[@]}"); rc13999=$?
+check "13999 untouched: exit status" "$rc13999" "0"
+check "13999 original hook restored" "$(cat "$H13999/pre-commit")" "original hook"
+for _f in "$P13999" "$L13999/himmelctl"; do
+  check "13999 untouched: $_f is removed" "$(_gone13999 "$_f")" "gone"
+done
+check "13999 untouched: gate removed" "$(_gone13999 "$H13999/commit-msg")" "gone"
+check "13999 untouched: nothing is kept as edited" "$(printf '%s\n' "$out13999" | grep -c 'himmel-edited')" "0"
+unset out13999 rc13999 _f _a _c _args13999
 
 uninstall_prov_finish

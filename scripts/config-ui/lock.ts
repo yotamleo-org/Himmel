@@ -1,13 +1,4 @@
 // one write at a time, machine-wide for UI servers.
-// A lock file holding "<owner pid> <token> [<child pgid>]" (Bun has no flock,
-// macOS no flock(1)), created by link(2) from a temp file that already holds
-// it, so it is never visible empty. The lock is live while the owner pid OR
-// the action's process group exists: a crashed server's orphaned child keeps
-// it. A stale lock is replaced only by whoever holds the breaker file
-// (`<lock>.break`, also created by link(2)), so exactly one taker wins; a
-// breaker left by a dead taker fails closed with a remedy. Each child runs as
-// its own process-group leader, the whole group is killed on every finish, and
-// the result waits until the group is gone.
 import { spawn } from "node:child_process";
 import { linkSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";

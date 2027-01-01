@@ -2,10 +2,7 @@
 # test-hook-copy-reaper.sh — Hermetic tests for
 # hook-copy-reaper.sh: the process table is a PATH `ps` stub over a fixture and
 # the kill is a logging stub (HOOK_REAPER_KILL), so no live process is read or
-# signalled.
-#
-# PLATFORM GUARD: the reaper reads procps or macOS
-# `ps`; this Bash 3.2 suite exercises that platform-specific script.
+# signalled. PLATFORM GUARD: procps or macOS ps.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"

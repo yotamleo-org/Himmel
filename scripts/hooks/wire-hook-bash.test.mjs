@@ -1,14 +1,13 @@
 import { test as baseTest } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
-import { assertNoDuplicateInChain, assertNoRepeatedRun, assertOnlyHookCommandsChanged, assertPermissionsUnchanged, ENTRY_GATES, EXPECTED_SCRIPT_ORDER, readPhaseEntry } from './wire-hook-bash.mjs';
-import { ENTRY_GATES as PHASE_GATES, wrap } from '../himmel/go-phase.mjs';
+import { assertNoDuplicateInChain, assertNoRepeatedRun, assertOnlyHookCommandsChanged, assertPermissionsUnchanged, EXPECTED_SCRIPT_ORDER, readPhaseEntry } from './wire-hook-bash.mjs';
+import { wrap } from '../himmel/go-phase.mjs';
 import { makeTmpDir } from '../lib/test-tmpdir.mjs';
-import { resolveBash } from './run-hook-with-bash.js';
 
 const SANDBOX_HOME = makeTmpDir('wire-hook-bash-home-');
 Object.assign(process.env, { HOME: SANDBOX_HOME, XDG_CONFIG_HOME: join(SANDBOX_HOME, '.config'), HIMMEL_CONFIG_DIR: join(SANDBOX_HOME, '.himmel'), CLAUDE_CONFIG_DIR: join(SANDBOX_HOME, '.claude'), CLAUDE_USER_SETTINGS: join(SANDBOX_HOME, '.claude', 'settings.json'), GIT_CONFIG_GLOBAL: join(SANDBOX_HOME, '.gitconfig') });
@@ -39,15 +38,12 @@ const SETTINGS_SKIP = existsSync(SETTINGS)
   : '.claude/settings.json (PRIVATE_PATHS) is absent — public mirror / adopter checkout lacks the private fixture this suite is the spec for';
 const test = (name, fn) => baseTest(name, SETTINGS_SKIP ? { skip: SETTINGS_SKIP } : {}, fn);
 
-const ungate = (command) => Object.values(ENTRY_GATES).reduce((text, gate) => text.replace(gate, ''), command);
-
 function unwire(text) {
   const settings = JSON.parse(text);
   for (const groups of Object.values(settings.hooks)) {
     for (const group of groups) {
       group.hooks = group.hooks.flatMap((hook) => {
-        const whole = readPhaseEntry(hook.command)?.today ?? String(hook.command || '');
-        const command = ungate(whole);
+        const command = readPhaseEntry(hook.command)?.today ?? String(hook.command || '');
         if (!command.startsWith(WIRED_LAUNCHER)) return [hook];
         const scripts = [...new Set(
           [...command.matchAll(/scripts\/hooks\/([A-Za-z0-9._-]+\.sh)/g)].map((m) => m[1])
@@ -90,7 +86,7 @@ test('rewrites the known hook inventory through the Bash resolver', () => {
     assert.equal(result.status, 0, result.stderr);
     assert.match(result.stdout, REWROTE_RE);
 
-    const all = commands(after).map(ungate);
+    const all = commands(after);
     const wired = all.filter((c) => c.startsWith(WIRED_LAUNCHER));
     assert.equal(wired.length, SCRIPT_COUNT);
     for (const command of wired) {
@@ -274,41 +270,6 @@ test('installs a missing owned SessionStart entry back into place', () => {
     assert.ok(sessionHooks[idx].command.startsWith(`${WIRED_LAUNCHER} `));
     assert.match(sessionHooks[idx - 1].command, /inject-initiative\.sh/);
     assert.equal(sessionHooks[idx].timeout, 30, 'installed entry carries a bounded 30s timeout');
-  });
-});
-
-test('installs the bus delivery hooks into PostToolUse and SessionStart, dark and idempotent', () => {
-  withFixture((fixture) => {
-    const strip = JSON.parse(readFileSync(fixture, 'utf8'));
-    for (const event of ['PostToolUse', 'SessionStart']) {
-      for (const group of strip.hooks[event]) {
-        group.hooks = group.hooks.filter((h) => !/bus-deliver-(hook|sessionstart)\.sh/.test(h.command ?? ''));
-      }
-    }
-    writeFileSync(fixture, `${JSON.stringify(strip, null, 2)}\n`);
-
-    const result = invoke(fixture);
-    assert.equal(result.status, 0, result.stderr);
-    const after = JSON.parse(readFileSync(fixture, 'utf8'));
-    const find = (event, name) => {
-      for (const group of after.hooks[event]) {
-        const idx = group.hooks.findIndex((h) => (h.command ?? '').includes(name));
-        if (idx !== -1) return { hooks: group.hooks, idx };
-      }
-      return null;
-    };
-    const post = find('PostToolUse', 'bus-deliver-hook.sh');
-    assert.ok(post, 'bus-deliver-hook.sh installed under PostToolUse');
-    assert.equal(after.hooks.PostToolUse.find((g) => g.hooks === post.hooks).matcher, '*');
-    assert.equal(post.hooks[post.idx].timeout, 30);
-    const start = find('SessionStart', 'bus-deliver-sessionstart.sh');
-    assert.ok(start, 'bus-deliver-sessionstart.sh installed under SessionStart');
-    assert.match(start.hooks[start.idx - 1].command, /qmd-staleness-notice\.sh/);
-    assert.ok(!find('SessionStart', 'bus-deliver-hook.sh'), 'the PostToolUse script is not installed under SessionStart');
-
-    const again = invoke(fixture);
-    assert.equal(again.status, 0, again.stderr);
-    assert.match(again.stdout, /already wired; no change made/);
   });
 });
 
@@ -514,7 +475,7 @@ test('accepts a known hook script under a foreign event key (appended)', () => {
 
     const after = JSON.parse(readFileSync(fixture, 'utf8'));
     const wired = commands(after).filter((c) =>
-      ungate(c).startsWith(WIRED_LAUNCHER));
+      c.startsWith(WIRED_LAUNCHER));
     assert.equal(wired.length, SCRIPT_COUNT);
     const stopCommands = after.hooks.Stop.flatMap((g) => g.hooks).map((h) => h.command);
     assert.ok(stopCommands.includes(planted),
@@ -643,45 +604,4 @@ test('R5-N: a ceiling outside the one grammar is refused by --check', () => {
     assert.notEqual(result.status, 0, result.stdout);
     assert.match(result.stderr, /entry-timeout-s/);
   });
-});
-
-function entryStarts(command, env) {
-  const dir = makeTmpDir('entry-starts-');
-  try {
-    mkdirSync(join(dir, 'scripts', 'lib'), { recursive: true });
-    writeFileSync(join(dir, 'scripts', 'lib', 'run-node.sh'), 'printf "%s\\n" "$*" >> "$CLAUDE_PROJECT_DIR/started"\n');
-    const run = spawnSync('sh', ['-c', command], { encoding: 'utf8', input: '{}', env: { PATH: process.env.PATH, HOME: dir, CLAUDE_PROJECT_DIR: dir, ...env } });
-    assert.equal(run.status, 0, run.stderr);
-    return existsSync(join(dir, 'started')) ? readFileSync(join(dir, 'started'), 'utf8') : '';
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-}
-
-const postEntry = (settings, script) => settings.hooks.PostToolUse.flatMap((g) => g.hooks).find((h) => h.command.includes(`/${script}`));
-
-test('the bus check after a tool call starts nothing without a bus name, and starts with one', () => {
-  const { command } = postEntry(JSON.parse(readFileSync(SETTINGS, 'utf8')), 'bus-deliver-hook.sh');
-  assert.equal(entryStarts(command, {}), '');
-  assert.equal(entryStarts(command, { HIMMEL_BUS_NAME: '' }), '');
-  assert.match(entryStarts(command, { HIMMEL_BUS_NAME: 'peer' }), /bus-deliver-hook\.sh/);
-  const script = spawnSync(resolveBash(), [join(HERE, 'bus-deliver-hook.sh')], { encoding: 'utf8', input: '{}', env: { PATH: process.env.PATH, HOME: SANDBOX_HOME } });
-  assert.deepEqual([script.status, script.stdout, script.stderr], [0, '', '']);
-});
-
-test('the entry test is read only on the check it belongs to, the same by the wirer and the table maker', () => {
-  assert.deepEqual(Object.keys(ENTRY_GATES), Object.keys(PHASE_GATES).map((n) => `${n}.sh`));
-  assert.deepEqual(Object.values(ENTRY_GATES), Object.values(PHASE_GATES));
-  const settings = JSON.parse(readFileSync(SETTINGS, 'utf8'));
-  const other = postEntry(settings, 'detect-token-in-output.sh');
-  other.command = `${ENTRY_GATES['bus-deliver-hook.sh']}${other.command}`;
-  const dir = makeTmpDir('wire-hook-bash-gate-');
-  try {
-    const path = join(dir, 'settings.json');
-    writeFileSync(path, JSON.stringify(settings, null, 2));
-    const run = spawnSync('node', [WIRER, '--check', path], { encoding: 'utf8' });
-    assert.notEqual(run.status, 0, run.stdout);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
 });

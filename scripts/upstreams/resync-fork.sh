@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # scripts/upstreams/resync-fork.sh — mechanically audit (and, on request,
 # push) a rebase of a TRUE FORK's delta onto a newer upstream base.
-#
-# Seams: RESYNC_GIT_BASE (default https://github.com), RESYNC_WORK_DIR
 set -uo pipefail
 
 SELF_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)

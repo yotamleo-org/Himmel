@@ -163,6 +163,7 @@
 # Bypass: set READ_SECRETS_OK=1 in the shell that launched Claude Code
 # (Claude cannot inject env vars into hooks). Session-sticky; restart to
 # re-enable. Or comment the hook in .claude/settings.json.
+[ -n "${LC_ALL:-}${LANG:-}" ] || export LANG=C
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

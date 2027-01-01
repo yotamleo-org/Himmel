@@ -1,23 +1,6 @@
 #!/usr/bin/env bash
 # Credential-free Claude startup suite.
-#
-# Drives a REAL `claude` CLI through scripts/testing/fakekey-claude.sh: fake key,
-# scratch config dir, loopback-only network namespace, no model turn. Asserts
-# from the --debug log and on-disk artifacts, never from the exit code:
-#   S1 a profile's --mcp-config servers connect and expose tools (a FAKE local
-#      MCP server stands in for qmd, so CI needs no qmd)
-#   S2 a plugin's SessionStart hook runs (marker file) under a scrubbed env
-#   S3 a profile's resolved plugin map and gate rules reach the session
-#   S4 the first-turn network surface is sealed ([Bootstrap] never hits a host)
-# RED controls prove the checks can fail: R1 the sandbox is what blocks the real
-# host, R2 a broken MCP fixture fails S1's assertion, R3 a non-loopback base URL
-# is refused.
-#
-# Not in the per-PR shell-unit shards (it needs the pinned `claude` CLI): the
-# `claude-startup` CI job runs it, and run-shell-tests.sh SKIP_LISTs it.
-#
-# Usage: bash scripts/testing/test-fakekey-claude-startup.sh
-# Exit: 0 all passed (a skipped case is named), 1 a case failed, 77 no claude CLI.
+# Exit: 0 all passed, 1 a case failed, 77 no claude CLI.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+[ -n "${LC_ALL:-}${LANG:-}" ] || export LANG=C
 set -uo pipefail
 set -f
 

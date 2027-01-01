@@ -20,14 +20,6 @@ const WRAPPER = "command -p sh -c 'b=$(p=$CLAUDE_PROJECT_DIR; cd -P -- \"$p\" 2>
 
 export const CHAIN = new RegExp(`^if \\[ -f ${NODE_SH} \\]; then command -p sh ${NODE_SH} ${RUNNER}( --chain --entry-timeout-s=\\d+(?: "${DIR}/hooks/[\\w.-]+\\.sh")+); else node ${RUNNER}\\1; fi$`);
 export const CHAINS = {'PreToolUse Bash': 'shell-chain' };
-export const ENTRY_GATES = { 'bus-deliver-hook': '[ -n "${HIMMEL_BUS_NAME:-}" ] || exit 0; ' };
-export function ungated(command) {
-  for (const [name, gate] of Object.entries(ENTRY_GATES)) {
-    const rest = command.slice(gate.length);
-    if (command.startsWith(gate) && rest.match(SINGLE)?.[1] === name) return rest;
-  }
-  return command;
-}
 const literal = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const wrapped = () => new RegExp(`^(?:${literal(ENTRY_VERDICT)})?(?:${literal(WRAPPER)}|${literal(FIRST_WRAPPER)}) \\w+ ([\\w.-]+) (\\d+) '([\\s\\S]*)'(?:${literal(REFUSE_UNKNOWN_END)}| \\|\\| exit 2)?$`);
 export const ENTRY_VERDICT = 'HIMMEL_ENTRY_VERDICT=1 ';
@@ -95,7 +87,7 @@ export function build(source, registry, list, later = []) {
         const raw = JSON.stringify(hook.command);
         const at = text.indexOf(raw, cursor);
         if (at < 0) throw new Error(`go-phase: ${id} is not written the way JSON writes it, so it cannot be replaced byte for byte`);
-        const name = (ungated(hook.command).match(SINGLE) ?? [])[1] ?? (CHAIN.test(hook.command) ? CHAINS[`${event} ${entry.matcher}`] : undefined);
+        const name = (hook.command.match(SINGLE) ?? [])[1] ?? (CHAIN.test(hook.command) ? CHAINS[`${event} ${entry.matcher}`] : undefined);
         if (!name || !indexed.has(`${event} ${name}`)) {
           out += text.slice(cursor, at + raw.length);
           cursor = at + raw.length;

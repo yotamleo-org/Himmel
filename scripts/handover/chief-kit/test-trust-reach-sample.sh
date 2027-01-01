@@ -1,9 +1,5 @@
 #!/usr/bin/env bash
 # test-trust-reach-sample.sh - fixture suite for trust-reach-sample.sh (slice 2 of the 24-hour trust run, sampler 4).
-# The first rows are the plan's control: a route.log escalate line of a kind not in the table reports UNCLASSIFIED,
-# a monitor line reports nothing. Hermetic: route.log, inbound.jsonl and the chief docs are fixtures under
-# fixtures/trust-reach/; no bridge, Telegram or live doc is read.
-#
 # PLATFORM GUARD: the chief kit is Linux-only; this Bash 3.2 suite exercises that platform-specific script.
 set -uo pipefail
 

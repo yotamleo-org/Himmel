@@ -1,23 +1,4 @@
 // ADF → plain text renderer.
-//
-// Companion to adf.ts (which converts markdown → ADF for `create`/`edit`).
-// This module walks an ADF document tree and extracts plain text, used
-// by `get` to dump an issue's description body inline. No round-tripping,
-// no formatting preservation; the goal is "readable text" not "lossless
-// markdown".
-//
-// Defined with its own minimal node interface (rather than reusing the
-// builder's strict union types) so the renderer accepts ANY ADF tree
-// shape Jira returns, including node types adf.ts doesn't emit
-// (media, mentions, panels, etc.). Unknown node types are walked
-// through (their children's text still surfaces); only the type-tag
-// and per-type attrs (panel emoji, date attrs, etc.) are dropped.
-// Trade-off: forward-compatible with future ADF schema additions, at
-// the cost of losing type-specific metadata. Acceptable for the
-// "readable text" goal.
-//
-// Returns empty string for null/undefined input (Jira returns null
-// description on issues with no body). Never throws on malformed input.
 
 export interface ADFRenderNode {
   type: string;

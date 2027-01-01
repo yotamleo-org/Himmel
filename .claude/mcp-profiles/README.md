@@ -62,18 +62,15 @@ path of `secret-launch.mjs` in the copy.
 `minimal` resolves to **context7-remote** — it is a key in this generator's
 own `PLUGIN_SERVERS` map (above), so it resolves with no machine state, no
 registration, and no installer step, on a fresh clone with nothing installed.
-`graphify` is NOT a safe baseline pick: it resolves only from the on-demand
-registry (see below), which `setup.sh --with-graphify` / `adopt.sh
---with-graphify` populate, so it is listed only in the opt-in `graph` profile.
 (tokensave used to fill the `minimal` role; it was dropped and its installer
 provisioning removed — this table reflects that.)
 
 ## On-demand servers
 
 `~/.claude.json` `mcpServers` loads into **every** session, so a server kept
-there costs its tool schemas everywhere. `graphify` (10 tools) had 0 calls in
-14 days, so it lives in the on-demand registry instead: a profile launches it,
-no default session does. `setup.sh`/`adopt.sh` register it there.
+there costs its tool schemas everywhere. A server kept in the on-demand
+registry, `~/.config/himmel/mcp-on-demand.json`, loads only in a session whose
+profile lists it.
 
 ## Launch a lean session
 
@@ -88,7 +85,6 @@ Servers as currently listed in `profiles.json`:
 | `minimal` | context7-remote | Default coding / armed / overnight sessions |
 | `research` | context7 (remote HTTP) | Library-docs / API work |
 | `browser` | playwright, chrome-devtools | Browser automation / web debug |
-| `graph` | graphify | graph tools (`mcp__graphify__*`); the graphify CLI is the default path |
 | `secrets` | onepassword | Sessions that need 1Password |
 
 Edit `profiles.json` to add/rebalance a profile, then re-run the generator.

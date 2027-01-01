@@ -31,11 +31,9 @@ export const EXPECTED_SCRIPT_ORDER = Object.freeze([
   'block-read-secrets.sh',
   'mcp-policy.sh',
   'detect-token-in-output.sh',
-  'bus-deliver-hook.sh',
   'check-update-available.sh',
   'inject-initiative.sh',
   'qmd-staleness-notice.sh',
-  'bus-deliver-sessionstart.sh',
   'chief-compact-reinject.sh',
   'remarks-hook.sh',
   'detect-token-in-output.sh',
@@ -129,16 +127,6 @@ const LEGACY_WIRED_RE = new RegExp(
   + 'else node "\\$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash\\.js"\\1; fi$'
 );
 
-export const ENTRY_GATES = Object.freeze({ 'bus-deliver-hook.sh': '[ -n "${HIMMEL_BUS_NAME:-}" ] || exit 0; ' });
-
-function ungated(command) {
-  for (const [script, gate] of Object.entries(ENTRY_GATES)) {
-    const rest = command.slice(gate.length);
-    if (command.startsWith(gate) && rest === wrapWithFallback(` "$CLAUDE_PROJECT_DIR/scripts/hooks/${script}"`)) return rest;
-  }
-  return command;
-}
-
 const PHASE_DIR = join(HERE, '..', 'himmel', 'phase');
 const FIRST_PHASE_RE = /^command -p sh -c 'exec bash -p "\$0" "\$@"' "\$CLAUDE_PROJECT_DIR\/scripts\/himmel\/phase-entry\.sh" (\w+) ([\w.-]+) ([1-9][0-9]*) '([\s\S]*)'$/;
 const PHASE_WRAPPER = "command -p sh -c 'b=$(p=$CLAUDE_PROJECT_DIR; cd -P -- \"$p\" 2>/dev/null && p=$PWD; case $p in (\"\") p=/ ;; (//*) p=${p#/} ;; esac; case \"$HOME/\" in (\"$p\"/*) p=/ ;; esac; IFS=:; set -f; for d in $PATH /bin /usr/bin; do case $d in (/*) cd -P -- \"$d\" 2>/dev/null || continue ;; (*) continue ;; esac; d=$PWD; case $d in (//*) d=${d#/} ;; esac; case $d/ in (\"$p\"/*) continue ;; esac; [ -f \"$d/bash\" ] && [ -x \"$d/bash\" ] && { printf %s \"$d/bash\"; exit; }; done); [ -n \"$b\" ] || { echo \"himmel: found no bash outside the project, so the checks were not run\" >&2; exit 127; }; exec \"$b\" -p \"$0\" \"$@\"' \"$CLAUDE_PROJECT_DIR/scripts/himmel/phase-entry.sh\"";
@@ -183,7 +171,7 @@ export function readPhaseEntry(command) {
   const parts = body.split("'\\''");
   if (![...phaseLines('list'), ...phaseLines('chain')].includes(`${event} ${name}`) || parts.some((p) => p.includes("'"))) return null;
   const today = parts.join("'");
-  const wired = ungated(today).match(WIRED_RE);
+  const wired = today.match(WIRED_RE);
   const checks = phaseLines(`${key}.checks`).join();
   if (!wired || !checks || launcherSuffixScripts(wired[1].slice(1))?.scripts.join() !== checks) return null;
   const share = name === 'record-subagent-state' ? 1 : Math.max(1, Math.min(5, Math.floor(Number(limit) / 3)));
@@ -196,7 +184,6 @@ export function classifyCommand(command) {
   const phase = readPhaseEntry(command);
   if (phase) return { ...classifyCommand(phase.today), phase };
   if (command.includes('/scripts/himmel/phase-entry.sh')) return { kind: 'malformed-phase' };
-  if (ungated(command) !== command) return classifyCommand(ungated(command));
 
   let match = command.match(/^bash \$CLAUDE_PROJECT_DIR\/scripts\/hooks\/([A-Za-z0-9._-]+\.sh)$/);
   if (!match) {
@@ -234,8 +221,7 @@ export function classifyCommand(command) {
 }
 
 function wiredCommand(script) {
-  const gate = ENTRY_GATES[script] ?? '';
-  return `${gate}${wrapWithFallback(` "$CLAUDE_PROJECT_DIR/scripts/hooks/${script}"`)}`;
+  return wrapWithFallback(` "$CLAUDE_PROJECT_DIR/scripts/hooks/${script}"`);
 }
 
 function bareCommand(script) {
@@ -244,7 +230,6 @@ function bareCommand(script) {
 
 const INSTALL_EVENT = Object.freeze({
   'inject-search-tools-note.sh': 'PostToolUse',
-  'bus-deliver-hook.sh': 'PostToolUse',
   'record-read-clamp.sh': 'PostToolUse',
   'read-clamp-failure.sh': 'PostToolUseFailure',
   'permission-allow-gate-shapes.sh': 'PermissionRequest',
@@ -252,7 +237,6 @@ const INSTALL_EVENT = Object.freeze({
 });
 
 const INSTALL_MATCHER = Object.freeze({
-  'bus-deliver-hook.sh': '*',
   'inject-search-tools-note.sh': 'Bash',
   'record-read-clamp.sh': 'Read',
   'read-clamp-failure.sh': 'Read',

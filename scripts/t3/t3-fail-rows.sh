@@ -1,16 +1,5 @@
 #!/usr/bin/env bash
 # scripts/t3/t3-fail-rows.sh - the T3 worker failure rows.
-#
-# Usage: t3-fail-rows.sh --doc <chief doc>
-# Prints one tab row `<TICKET> <threadId> <runId> <class> <code> <reset_at>` per event, `-` for an empty field, ids and
-# enum values only (never a title or message text), for the unsettled worker threads named by <doc minus .md>.fleet.json:
-#   - a run with status error|failed: class and code from its last error item (a provider safety refusal is class
-#     safety_refusal), reset_at from a usage_limit reset;
-#   - a thread whose last run completed early (launch-preflight.sh early-exit --rows): class early_exit, code = item count.
-# The run id is r<ordinal>.
-# Reads statev2.sqlite read-only and leaves no -wal/-shm file. An unreadable or missing database prints no row.
-# rc: 0 rows printed or none; 2 usage or unreadable fleet manifest; 3 no database, unreadable database or early-exit failure.
-# Env seams: T3_CTX_DB (state database), T3CODE_HOME.
 # Platform: bash 3.2+, python3, jq.
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)" || exit 2
@@ -215,7 +204,12 @@ def early_exit_input(threads, runs, counts, commits):
 
 
 def main():
-    parser = Parser(prog="t3-fail-rows.sh", description="Read-only T3 failure rows for a chief.")
+    parser = Parser(prog="t3-fail-rows.sh", description=(
+        "Read-only T3 failure rows for a chief: ticket, threadId, runId (r and the run's number), class, code and "
+        "reset time, tab-separated, - for an empty field. Class early_exit is a thread that ended early, with its item "
+        "count as code. Environment: T3_CTX_DB (the T3 database, default userdata/statev2.sqlite in T3CODE_HOME, "
+        "default ~/.t3). Exit codes: 0 rows printed or none, 2 usage or unreadable fleet manifest, "
+        "3 no T3 database, unreadable database or a failed early-exit check."))
     parser.add_argument("--doc", type=Path, required=True, help="chief document")
     args = parser.parse_args(sys.argv[2:])
     if not args.doc.is_file():

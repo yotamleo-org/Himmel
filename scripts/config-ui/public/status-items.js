@@ -8,7 +8,7 @@ const isOpen = (t) => stageOf(t.step) !== "done";
  * One card for each ticket the list names, one for each row without a ticket, and one for each open ticket of the version. An
  * arrow comes from what a row or a ticket waits for. missing: rows a row waits for that are not on the list.
  */
-export function cardsOf(work, tickets, outside) {
+export function cardsOf(work, tickets, outside, allOpenPrs = null) {
   const rows = [...work.dropped, ...work.unstarted, ...work.running, ...work.waiting];
   const cards = new Map(), byRef = new Map(), owner = new Map(), missing = [], done = new Set(tickets.filter((t) => !isOpen(t)).map((t) => t.key));
   for (const [k, o] of Object.entries(outside)) if (o.done) done.add(k);
@@ -25,7 +25,7 @@ export function cardsOf(work, tickets, outside) {
     c.ticket = t;
     for (const p of t.prs ?? []) own(p.number, c);
   }
-  const open = work.offRows && new Set([...work.offRows, ...rows.flatMap((r) => r.prs)]);
+  const open = allOpenPrs ?? (work.offRows && new Set([...work.offRows, ...rows.flatMap((r) => r.prs)]));
   const tie = (c, id, key) => { if (id !== c.id) c.after.add(card(id, key).id); };
   for (const c of [...cards.values()]) {
     for (const b of c.ticket?.blockedBy ?? []) if (!done.has(b) && (cards.has(b) || outside[b])) tie(c, b, b);
@@ -46,9 +46,44 @@ export const READY = new Set(["todo/signed", "todo/ready", "todo/part", "todo/la
 
 const distinct = (list) => [...new Set(list)];
 const held = (r) => r.tags.length > 0 || (r.state === "waiting" && !r.wakes);
+const PR_ORDER = ["checks/unknown", "review/open", "review/conflict", "checks/running", "checks/failing", "checks/parked", "go/green", "go/signed", "go/queue"];
+const furthestPr = (prs) => prs.reduce((a, p) => (PR_ORDER.indexOf(p.step) > PR_ORDER.indexOf(a) ? p.step : a), prs[0].step ?? "review/open");
 const stepFor = (rows, prs, after) =>
-  prs.length ? "review/open" : rows.some((r) => r.state === "running") ? "agent/building" : after.size || rows.some(held) ? "todo/waits" : "todo/ready";
+  prs.length ? furthestPr(prs) : rows.some((r) => r.state === "running") ? "agent/building" : after.size || rows.some(held) ? "todo/waits" : "todo/ready";
 const noteOf = (rows) => rows.map((r) => [r.waits && `Waits for: ${r.waits}`, r.next && `Next: ${r.next}`].filter(Boolean).join(" · ")).filter(Boolean).join(" / ");
+
+export function partitionWork(model) {
+  const { work } = model;
+  if (!work) return { here: null, other: [] };
+  const ver = model.version?.name ?? null;
+  if (!ver) return { here: work, other: [] };
+  const fits = (r) => r.version == null || r.version === ver;
+  const keep = (rows) => rows.filter(fits);
+  const all = [...work.dropped, ...work.unstarted, ...work.running, ...work.waiting];
+  return {
+    here: { ...work, dropped: keep(work.dropped), unstarted: keep(work.unstarted), running: keep(work.running), waiting: keep(work.waiting) },
+    other: all.filter((r) => !fits(r)),
+  };
+}
+
+export function otherWorkEntry(model, r, otherByKey, openByNum, mergedNums, allOpenPrs = null, doneKeys = null) {
+  const t = r.key ? otherByKey.get(r.key) : undefined;
+  const open = distinct(r.prs ?? []).filter((n) => !mergedNums.has(n));
+  const prs = open.map((number) => openByNum.get(number) ?? { step: "review/open" });
+  const after = new Set((r.after ?? []).flatMap((a) => {
+    if ("key" in a) return doneKeys?.has(a.key) || model.outside?.[a.key]?.done ? [] : [a.key];
+    if ("pr" in a) return (allOpenPrs && !allOpenPrs.has(a.pr)) || mergedNums.has(a.pr) ? [] : [`#${a.pr}`];
+    return [a.ref];
+  }));
+  const step = t ? (prs.length ? furthestPr([...(t.prs ?? []), ...prs]) : t.step) : stepFor([r], prs, after);
+  return {
+    type: "", priority: "", area: "", labels: [], parent: null, jira: "", promise: 0, owed: 0,
+    ...(t ?? {}),
+    key: r.key ?? r.ref,
+    title: [r.ref, r.text, t?.title].filter(Boolean).join(" "),
+    step,
+  };
+}
 
 const made = new WeakMap();
 /**
@@ -56,10 +91,14 @@ const made = new WeakMap();
  * is an entry of its own. What an entry waits for and nobody has on the list is in outside.
  */
 export function withItems(model) {
-  const { work } = model;
+  const { here: work, other } = partitionWork(model);
   if (!work) return model;
   if (made.has(model)) return made.get(model);
-  const { cards, missing } = cardsOf(work, model.tickets, model.outside), outside = { ...model.outside };
+  const allOpenPrs = work.offRows && new Set([...work.offRows, ...[...work.dropped, ...work.unstarted, ...work.running, ...work.waiting, ...(work.faster ?? []), ...other].flatMap((r) => r.prs)]);
+  const { cards, missing } = cardsOf(work, model.tickets, model.outside, allOpenPrs), outside = { ...model.outside };
+  const isMergedPr = (p) => p.pullStep === "Merged" || p.step === "done/merged";
+  const mergedNums = new Set((model.openPullRequests ?? []).filter(isMergedPr).map((p) => p.number));
+  const openByNum = new Map((model.openPullRequests ?? []).filter((p) => !isMergedPr(p)).map((p) => [p.number, p]));
   const repo = model.prBase?.split("/").slice(-2).join("/") ?? "", tickets = model.tickets.filter((t) => !isOpen(t));
   for (const c of cards.values()) {
     const { id, key, rows, ticket } = c, refs = new Set(rows.map((r) => r.ref));
@@ -67,11 +106,12 @@ export function withItems(model) {
       outside[id] ??= { title: key ?? `Pull request ${id}`, type: "", version: null, jira: "", done: false, unlisted: true };
       continue;
     }
-    const known = new Set((ticket?.prs ?? []).map((p) => p.number)), open = distinct(rows.flatMap((r) => r.prs)).filter((n) => !known.has(n));
-    const prs = [...(ticket?.prs ?? []), ...open.map((number) => ({ repo, number, draft: work.prState?.[number] === "draft", step: "review/open", ci: "unknown", ticket: key }))];
+    const known = new Set((ticket?.prs ?? []).map((p) => p.number)), open = distinct(rows.flatMap((r) => r.prs)).filter((n) => !known.has(n) && !mergedNums.has(n));
+    const prs = [...(ticket?.prs ?? []), ...open.map((number) => openByNum.get(number) ?? { repo, number, draft: work.prState?.[number] === "draft", step: "review/open", ci: "unknown", ticket: key })];
     const blockedBy = distinct([...(ticket?.blockedBy ?? []), ...c.after, ...missing.filter(([ref]) => refs.has(ref)).map(([, b]) => b)]);
     if (ticket) {
-      tickets.push({ ...ticket, blockedBy, prs, ...(rows.length ? { rows, note: ticket.note || noteOf(rows) } : {}) });
+      const step = open.length ? furthestPr(prs) : ticket.step;
+      tickets.push({ ...ticket, step, blockedBy, prs, ...(rows.length ? { rows, note: ticket.note || noteOf(rows) } : {}) });
       continue;
     }
     const since = rows[0].since ?? "";

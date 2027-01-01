@@ -1,21 +1,19 @@
 #!/usr/bin/env bash
 # cleanup-batch.sh — batch a cleanup into PRs of one directory family, at most 20 files.
-#
-# Usage: cleanup-batch.sh plan [<paths-file>]   queue the paths (stdin without a file)
-#        cleanup-batch.sh check [<base>]        refuse a branch diff over the cap
-#
-# A directory family is the first two path components (scripts/hooks), or the
-# first one for a shallower path (docs/a.md -> docs, README.md -> .).
-# plan queues the largest family first and prints one
-# "batch <n> family=<f> files=<k>" header per batch with its
-# paths indented under it, then "next: batch 1 ..." and "batches: <n>".
-# check diffs <base>...HEAD (default origin/main) and exits 1 when the diff has
-# more than 20 files or spans more than one family.
 set -uo pipefail
 
 CAP=20
 
-usage() { sed -n '4,5p' "$0" | sed 's/^# //'; }
+usage() {
+  cat <<'USAGE'
+Usage: cleanup-batch.sh plan [<paths-file>]   queue the paths (stdin without a file)
+       cleanup-batch.sh check [<base>]        refuse a branch diff over the cap
+                                              or over several directory families
+
+The cap is 20 files. A family is the first two folders of a path. <base> defaults to origin/main.
+Exit: 0 ok, 1 check refused the diff or could not read it, or plan got no path, 2 usage.
+USAGE
+}
 
 family_of() { awk -F/ '{ if (NF >= 3) print $1 "/" $2; else if (NF == 2) print $1; else print "." }'; }
 

@@ -1,11 +1,6 @@
 #!/usr/bin/env bash
 # Coverage for scripts/lanes/stop-worker.sh -- the sanctioned STOP
 # chokepoint for in-flight lane workers.
-#
-# The suite is hermetic: it builds its own BRIDGE_ROOT session registry and its
-# own git worktrees under a temp dir, so it never touches the operator's real
-# lane sessions. The one case that signals a real process spawns its OWN
-# `sleep` and kills only that.
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

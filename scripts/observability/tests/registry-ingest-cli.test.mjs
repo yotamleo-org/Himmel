@@ -39,9 +39,8 @@ test('scheduled ingest on the default registry', async t => {
       n => ({ v: 1, ticket: `DEMO-${n}`, day: '2026-12-10', totals: {} })],
     'eval-runs': [env.HIMMEL_EVAL_RUNS_LEDGER,
       n => ({ eval: 'qmd-quality', run_id: `demo-${n}`, status: 'ok', ts: '2026-12-10T12:00:00Z', config: {} })],
-    'hook-runs': [env.RUN_HOOK_CHAIN_RUN_LOG,
-      n => ({ ts: '2026-12-10T12:00:00Z', event: 'PreToolUse', exit: 0, elapsed: n, members: [] })],
   };
+  writeFileSync(env.RUN_HOOK_CHAIN_RUN_LOG, JSON.stringify({ ts: '2026-12-10T12:00:00Z', event: 'PreToolUse', exit: 0, elapsed: 1, members: [] }) + '\n', { mode: 0o600 });
   const rows = n => Object.values(ledgers).map(([path, make]) => [path, JSON.stringify(make(n)) + '\n']);
   for (const [path, line] of rows(1)) writeFileSync(path, line, { mode: 0o600 });
 
@@ -59,6 +58,8 @@ test('scheduled ingest on the default registry', async t => {
   assert.equal(command[0], process.execPath);
   assert.deepEqual(argv('darwin'), command);
 
+  const refusedHookRuns = spawnSync(process.execPath, [compact, '--id', 'hook-runs', '--adopt'], { env, cwd: root, encoding: 'utf8' });
+  assert.notEqual(refusedHookRuns.status, 0);
   const adopted = Object.keys(ledgers).map(id =>
     [id, spawnSync(process.execPath, [compact, '--id', id, '--adopt'], { env, cwd: root, encoding: 'utf8' })]);
   const cursors = () => {
@@ -75,6 +76,7 @@ test('scheduled ingest on the default registry', async t => {
   };
   const assertAdvanced = (result, before) => {
     for (const id of Object.keys(ledgers)) assert.equal(result.ledgers[id].added, 1, `${id}: ${JSON.stringify(result.ledgers)}`);
+    assert.equal(result.ledgers['hook-runs'], 'skipped:not-eligible');
     const now = cursors();
     for (const [id, [path]] of Object.entries(ledgers)) {
       assert.equal(now[id].byte_offset, statSync(path).size, id);

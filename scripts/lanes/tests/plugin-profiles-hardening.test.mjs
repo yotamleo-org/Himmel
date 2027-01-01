@@ -75,7 +75,7 @@ test('input 3b: a known_marketplaces.json installLocation outside the plugins di
   assert.match(r.stderr, /installLocation/);
 });
 
-for (const name of ['himmel-bus', 'playwright']) {
+for (const name of ['playwright']) {
   for (const hostile of ['home', 'repo']) {
     test(`input 1: a ${hostile === 'home' ? '~/.claude.json' : 'cwd .mcp.json'} definition cannot override the catalog server ${name}`, () => {
       const dir = makeTmpDir('pp-harden-cat-');

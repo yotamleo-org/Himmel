@@ -1,15 +1,5 @@
 #!/usr/bin/env bash
 # choose-mode.sh -- ask for the tracker and forge, write git config.
-# Reads one answer per line on stdin: tracker, then forge.
-# An existing git config value is the default; Enter (or EOF) keeps it, so a
-# re-run never overwrites. An answer is written only after the resolver
-# (scripts/lib/project-mode.sh, the one owner) accepts it; a refusal prints the
-# resolver's message and keeps the old value. Keys: himmel.tracker,
-# himmel.forge (docs/configuration.md#tracker-and-forge).
-#
-# Source-safe: defines choose_mode on `source`; on direct invocation runs it
-# only when stdin is a terminal (setup.sh stays unattended-safe). Bash 3.2-safe.
-#   bash choose-mode.sh <repo-root>
 
 _CM_LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/project-mode.sh"
 
@@ -59,6 +49,19 @@ choose_mode() {
 }
 
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+    case "${1:-}" in
+        -h|--help)
+            cat <<'USAGE'
+choose-mode.sh - ask for the tracker and the forge and write them to git config.
+
+Usage: choose-mode.sh [repo-root]     (default: the current repository)
+An answer that scripts/lib/project-mode.sh refuses is not written. Enter keeps the
+current value; without a terminal nothing is asked or written.
+Keys: himmel.tracker, himmel.forge (docs/configuration.md#tracker-and-forge).
+Exit codes: 0 done or nothing changed, 1 git config could not be written.
+USAGE
+            exit 0 ;;
+    esac
     if [ -t 0 ]; then
         choose_mode "${1:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}"
     else

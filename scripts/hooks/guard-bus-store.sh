@@ -114,6 +114,7 @@
 # Exit codes: 0 allow (no output); 2 deny (JSON hookSpecificOutput with
 # permissionDecision "deny" on stdout, reason starting "bus store-deny: ", and
 # the same text on stderr — belt-and-braces idiom of guard-worker-wakeup.sh).
+[ -n "${LC_ALL:-}${LANG:-}" ] || export LANG=C
 set -uo pipefail
 
 [ "${BUS_STORE_GUARD_OK:-}" = "1" ] && exit 0

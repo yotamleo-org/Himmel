@@ -35,6 +35,9 @@ Usage:
   --qmd-bin <path>   absolute qmd (schedulers fire with a minimal PATH)
   --qmd-js <path>    script arg for --qmd-bin, when qmd is bun-served
 
+In a stale or incomplete index a search that finds nothing is not evidence that
+a fact is absent. Look into the files before you say so.
+
 Exit codes:
   0  index is fresh AND complete (and carries every required collection)
   1  usage / input error

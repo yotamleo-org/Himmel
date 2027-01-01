@@ -11,6 +11,7 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 SUT="$SCRIPT_DIR/install-plugins.sh"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
+export HIMMEL_PLUGIN_INSTALL_TEST=1
 export HIMMEL_PROVENANCE_DIR="$TMP/provenance"
 
 cat > "$TMP/template.json" <<'JSON'
@@ -95,6 +96,52 @@ summary1="${out1#*not present after install}"
 grepq "$summary1" "install output for foo@mp"   || fail "summary names no install output for the missing plugin"
 grepq "$summary1" "network unreachable"         || fail "summary lacks the failing plugin's install error"
 grepq "$summary1" "retry: claude plugin install foo@mp" || fail "a plugin that fails for another reason lost its retry line"
+
+cat > "$STUB_DIR/sleep" <<'STUB'
+#!/usr/bin/env bash
+exit 0
+STUB
+chmod +x "$STUB_DIR/sleep"
+
+mkdir "$TMP/once-bin"
+cat > "$TMP/once-bin/claude" <<'STUB'
+#!/usr/bin/env bash
+if [ "$1" = "--version" ]; then echo "2.1.295 (Claude Code)"; exit 0; fi
+case "$*" in
+  'plugin install '*)
+    echo "$*" >> "$STUB_CALLS"
+    [ "$(wc -l < "$STUB_CALLS")" -gt 1 ] || { echo "error: fetch failed once" >&2; exit "${STUB_FIRST_RC:-1}"; }
+    touch "$STUB_CALLS.installed"
+    mkdir -p "$CLAUDE_CONFIG_DIR/plugins"
+    echo '{"version":2,"plugins":{"foo@mp":[{"scope":"user"}]}}' > "$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json"
+    echo '{"mp":{"source":{"source":"github","repo":"x/y"}}}' > "$CLAUDE_CONFIG_DIR/plugins/known_marketplaces.json" ;;
+  'plugin list') [ ! -e "$STUB_CALLS.installed" ] || echo "  foo@mp" ;;
+esac
+exit 0
+STUB
+cp "$STUB_DIR/sleep" "$TMP/once-bin/sleep"
+chmod +x "$TMP/once-bin/claude"
+
+for first_rc in 1 0; do
+  : > "$TMP/once-calls"; rm -f "$TMP/once-calls.installed"; rc_once=0
+  out_once=$(PATH="$TMP/once-bin:$PATH" STUB_CALLS="$TMP/once-calls" STUB_FIRST_RC="$first_rc" HIMMEL_PROVENANCE_DIR="$TMP/prov-$first_rc" CLAUDE_CONFIG_DIR="$TMP/cfg-$first_rc" \
+             bash "$SUT" --scope user --template "$TMP/template.json" --settings "$SETTINGS" 2>&1) || rc_once=$?
+  [ "$rc_once" -eq 0 ] || fail "a plugin that fails once (exit $first_rc) should end installed (got $rc_once): $out_once"
+  [ "$(wc -l < "$TMP/once-calls")" -eq 2 ] || fail "a plugin that fails once (exit $first_rc) should be tried twice"
+  grepq "$out_once" "plugin install retry in 2 seconds: foo@mp" || fail "the retry is not named (exit $first_rc)"
+  records=$(grep -rh '"foo@mp"' "$TMP/prov-$first_rc" | grep -c '"register"' || true)
+  [ "$records" -eq $((2 - first_rc)) ] || fail "the retry's success is not recorded (exit $first_rc): $records record(s)"
+  grep -rh '"foo@mp"' "$TMP/prov-$first_rc" | grep '"register"' | tail -n 1 | grep -q 'identity_v' \
+    || fail "the retry's record carries no identity for uninstall (exit $first_rc)"
+done
+echo "ok: a plugin that fails once is installed by the retry, whatever its exit code"
+
+: > "$TMP/always-calls"
+PATH="$STUB_DIR:$PATH" STUB_INSTALL_FAIL=1 STUB_PRESENT="" STUB_CALLS="$TMP/always-calls" \
+  bash "$SUT" --scope user --template "$TMP/template.json" --settings "$SETTINGS" >/dev/null 2>&1 \
+  && fail "a plugin that fails every time must still end in an error"
+[ "$(grep -c '^plugin install ' "$TMP/always-calls")" -eq 2 ] || fail "a plugin that fails every time should be tried exactly twice"
+echo "ok: a plugin that fails every time is tried twice and ends in an error"
 
 set +e
 out1b=$(PATH="$STUB_DIR:$PATH" STUB_INSTALL_SOFTFAIL=1 STUB_PRESENT="" \

@@ -34,6 +34,20 @@ assert_rc() {
     fi
 }
 
+lang_dir=$(mktemp -d "${TMPDIR:-$HOME}/rs-lang.XXXXXX") || exit 1
+cat > "$lang_dir/lang-probe.sh" <<'PROBE'
+trap 'case $BASH_COMMAND in *LC_ALL:-*LANG:-*|"export LANG=C") ;; *) [ -s "$LANG_SEEN" ] || { printenv LANG || echo unset; } >"$LANG_SEEN" ;; esac' DEBUG
+PROBE
+lang_seen=''
+for lang_set in '' LANG=en_US.UTF-8 LC_ALL=C.UTF-8; do
+    : > "$lang_dir/lang-seen"
+    env -u LC_ALL -u LANG -u LC_CTYPE ${lang_set:+"$lang_set"} BASH_ENV="$lang_dir/lang-probe.sh" LANG_SEEN="$lang_dir/lang-seen" \
+        bash "$HOOK" >/dev/null 2>&1 </dev/null
+    lang_seen="$lang_seen$(cat "$lang_dir/lang-seen")|"
+done
+rm -rf "$lang_dir"
+if [ "$lang_seen" = 'C|en_US.UTF-8|unset|' ]; then echo "PASS 14008 every check starts with a language"; else echo "FAIL 14008 every check starts with a language: got $lang_seen"; FAILED=$((FAILED + 1)); fi
+
 j_bash()  { printf '{"tool_name":"Bash","tool_input":{"command":%s}}'  "$(printf '%s' "$1" | jq -Rs .)"; }
 j_pwsh()  { printf '{"tool_name":"PowerShell","tool_input":{"command":%s}}' "$(printf '%s' "$1" | jq -Rs .)"; }
 j_read()  { printf '{"tool_name":"Read","tool_input":{"file_path":%s}}' "$(printf '%s' "$1" | jq -Rs .)"; }
@@ -785,6 +799,7 @@ assert_rc "11550 control: find -exec cat {} (no name)"     0 "$(run_in_shiftdir 
 assert_rc "11550 control: cd empty && find -exec non-secret" 0 "$(run_in_shiftdir 'cd empty && find . -exec cat notes.txt \;')"
 assert_rc "11550 control: a secret name after the terminator" 0 "$(run_in_shiftdir 'find . -exec echo {} \; -name .env')"
 }
+assert_rc "13389 still allowed after a cd: fd -x grep" 0 "$(run_in_shiftdir 'cd empty && fd x -x grep foo {}')"
 rm -rf "$SHIFTDIR"
 nolib=$(mktemp -d "${TMPDIR:-/tmp}/guard-nolib.XXXXXX") || exit 1
 cp "$HOOK" "$nolib/block-read-secrets.sh"
@@ -2609,6 +2624,20 @@ for rs_pin in "RS_T_PY=os.system os.popen os.exec os.spawn subprocess pty.spawn 
     else
         assert_rc "9387 list pin ${rs_pin%%=*}" 0 1
     fi
+done
+
+for w in 'fd x -x @' 'fd x --exec-batch @' 'parallel @ ::: a' "parallel -j 2 '@' ::: a" 'flock f @' "flock -w 5 f -c '@'" 'taskset -c 0 @' \
+    'systemd-run --user -p A=b @' "script -qc '@' /dev/null" "ssh -o ProxyCommand='@' host" "rsync -a -e '@' a b:c" "rsync --rsync-path='@' a b:c" \
+    "tar -cf a.tar -I '@' d" "tar -xf a.tar --to-command='@'" "tar -cf a.tar --checkpoint-action=exec='@' d" \
+    "git -c alias.x='!@' x" "git -c core.pager='@' log" "git rebase -x '@' main" 'git bisect run @' "git submodule foreach '@'" \
+    "git fetch --upload-pack '@' origin" 'fd -Hx @' 'fd -HIx @' 'fd -HX @' 'fd x --exec=@' 'fd x --exec-batch=@'; do
+    assert_rc "13389 started: $w" 2 "$(run_case "$(j_bash "${w//@/cat .env}")")"
+done
+for w in 'find . -exec grep x {} +' 'xargs -n1 echo' 'fd x -x wc -l' 'parallel echo ::: a b' 'watch git status' 'flock f git fetch' 'taskset -c 0 ls' \
+    'systemd-run --user --scope ls' "script -qc 'ls' /dev/null" "su -c 'id' user" "rsync -a -e 'ssh -i k' a b:c" \
+    'tar -I zstd -cf a.tzst d' 'git -c core.pager=less log' "git -c alias.x='log -1' x" "git rebase -x 'git status' main" 'git bisect run ls' \
+    "git submodule foreach 'git status'" 'git fetch --upload-pack git-upload-pack origin' 'fd -ex main' 'fd -tx'; do
+    assert_rc "13389 still allowed: $w" 0 "$(run_case "$(j_bash "$w")")"
 done
 
 echo ""

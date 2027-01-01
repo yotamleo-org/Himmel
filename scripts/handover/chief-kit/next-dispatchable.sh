@@ -142,8 +142,7 @@
 # the other manifests of that chain in the same directory (same prefix and name, any letter) also own their live
 # workers' tickets, so a worker the other chief armed after `chief.sh next` copied the manifest is not offered
 # again. Ownership of the ticket only: affirmative shared terminal evidence clears it;
-# unknown or inactive-looking siblings remain protected. Where the
-# handover root has a queue-lock dir, a doc past its first hour also needs a lock on its ticket with a heartbeat inside QUEUE_LOCK_TTL_SECONDS.
+# unknown or inactive-looking siblings remain protected. A held queue lock on the doc owns the ticket whatever its age.
 #
 # Wrapped tickets: a To Do ticket whose worker record (--workers-dir, default
 # $TICKET_STATUS_STATE_DIR/workers or ~/.himmel/state/workers) is in state wrapped

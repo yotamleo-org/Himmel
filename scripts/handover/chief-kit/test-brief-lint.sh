@@ -1,10 +1,9 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash extended-analysis=false
-# shellcheck disable=SC2015,SC2016,SC2059  # A && B || C is intentional in the ok/bad reporting lines, as in test-headed-arm-worker.sh; section 15's hook commands are literal text
+# shellcheck disable=SC2015,SC2016,SC2059  # A && B || C is intentional in the ok/bad reporting lines; section 15's hook commands are literal text
 # scripts/handover/chief-kit/test-brief-lint.sh - suite for brief-lint.sh
-# the arming-time check that a worker or judge brief carries a
-# filled `> **Prior art:**` line, plus the headed-arm-worker.sh call site that
-# refuses an arming with a failing brief unless --no-prior-art-check is passed.
+# the check that a worker or judge brief carries a
+# filled `> **Prior art:**` line.
 #
 # Asserts:
 #   1. A brief with no Prior art line, an empty one, a bare `none` (any case or
@@ -12,16 +11,9 @@
 #      no query all FAIL (exit 1, reason on stderr).
 #   2. A filled line, `none found (<query>)`, and a multi-line filled field PASS.
 #   3. Usage errors exit 2 (no arg, unreadable file).
-#   4. headed-arm-worker.sh refuses a template-shaped brief (carries a `> **Contract:**`
-#      or `> **Completion condition:**` line) that fails the lint, naming
-#      --no-prior-art-check; the flag lets it through; a filled brief passes;
-#      a relay or consult launch is not gated; a brief with neither
-#      field is gated too (4e).
 #   5. a fresh brief with no front-matter `description:` (or the
 #      template placeholder) FAILS, naming the field; a doc whose Results already
-#      holds a bullet (a resume) passes without one. headed-arm-worker.sh refuses a
-#      fresh template-shaped launch with no description, --no-prior-art-check
-#      or not, and still resumes a doc that has run.
+#      holds a bullet (a resume) passes without one.
 #   14. a worker brief (a Contract line, not --judge, fresh or resumed) whose resume_cwd is inside a primary checkout
 #      (its .git a directory, no .single-writer) is refused, exit 3 in two lines, with and without --core-only; a
 #      classifier crash refuses too; worktrees, plain directories and .single-writer repos pass; the lint agrees with
@@ -35,7 +27,6 @@ unset CLAUDE_GLM_CONFIG_DIR
 unset WORKER_SESSION_CONTEXT
 HERE="$(cd "$(dirname "$0")" && pwd)"
 LINT="$HERE/brief-lint.sh"
-WORKER="$HERE/headed-arm-worker.sh"
 tmp_root="$(. "$HERE/../../lib/himmel-tmp.sh" && himmel_tmp_root)" || exit 1
 mkdir -p "$tmp_root"
 tmp="$(mktemp -d "$tmp_root/brief-lint.XXXXXX")" || exit 1; trap 'rm -rf "$tmp"' EXIT
@@ -57,7 +48,7 @@ mk_wt() {
         && git -C "$1.base" worktree add -q -b wt "$1" >/dev/null 2>&1
 }
 tmp_in_repo=0; git -C "$tmp" rev-parse --git-dir >/dev/null 2>&1 && tmp_in_repo=1
-CW_HIM="$tmp/cwd-himmel"; mk_wt "$CW_HIM" || exit 1; mkdir -p "$CW_HIM/scripts/handover/chief-kit"; : > "$CW_HIM/scripts/handover/chief-kit/headed-arm-worker.sh"
+CW_HIM="$tmp/cwd-himmel"; mk_wt "$CW_HIM" || exit 1; mkdir -p "$CW_HIM/scripts/handover/chief-kit"; : > "$CW_HIM/scripts/handover/chief-kit/gen-briefs.py"
 mk() {
     local n="$1"; shift
     mk_raw "$n" '---' 'description: Check the lint on a test brief' "resume_cwd: $CW_HIM" '---' "$@"
@@ -112,36 +103,11 @@ rc=0; bash "$LINT" >/dev/null 2>&1 || rc=$?
 rc=0; bash "$LINT" "$tmp/does-not-exist.md" >/dev/null 2>&1 || rc=$?
 [ "$rc" -eq 2 ] && ok "3b unreadable file exits 2" || bad "3b unreadable file exits 2 (rc=$rc)"
 
-printf '#!/usr/bin/env bash\necho PROCEED\n' > "$tmp/preflight.sh"; chmod +x "$tmp/preflight.sh"
 mk tmpl_bad '# brief' '> **Why:** x' '> **Contract:** y' '## Results'
 mk tmpl_bad_judge '# brief' '> **Completion condition:** z' '## Results'
 mk tmpl_ok '# brief' '> **Prior art:** none found (qmd -c jira-himmel "x")' "$DIR_LINE" '> **Contract:** y' '## Results'
 mk_raw fixture_plain '# fixture brief' '## Results'
 mk_raw fixture_plain_ok '---' 'description: a plain fixture brief' '---' '# fixture brief' '> **Prior art:** none found (qmd -c jira-himmel "x")' '## Results'
-run_worker() {
-    local doc="$1"; shift
-    HEADED_ARM_WORKER_PREFLIGHT="$tmp/preflight.sh" WORKER_SESSION_REPO="$tmp" \
-        bash "$WORKER" --dry-run "$@" "$KP-9999-x" "$doc" "$tmp/signal" 9999999999 "$tmp/log" claude-sonnet-5-6 2>&1
-}
-rc=0; out="$(run_worker "$tmp/tmpl_bad.md" --profile worker-impl)" || rc=$?
-{ [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -q -- '--no-prior-art-check'; } \
-    && ok "4a failing template brief is refused, flag named" || bad "4a failing template brief is refused (rc=$rc): $out"
-rc=0; out="$(run_worker "$tmp/tmpl_bad_judge.md" --judge)" || rc=$?
-{ [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -q -- '--no-prior-art-check'; } \
-    && ok "4b failing judge brief is refused" || bad "4b failing judge brief is refused (rc=$rc): $out"
-rc=0; out="$(run_worker "$tmp/tmpl_bad.md" --profile worker-impl --no-prior-art-check)" || rc=$?
-[ "$rc" -eq 0 ] && ok "4c --no-prior-art-check lets it through" || bad "4c --no-prior-art-check (rc=$rc): $out"
-rc=0; out="$(run_worker "$tmp/tmpl_ok.md" --profile worker-impl)" || rc=$?
-[ "$rc" -eq 0 ] && ok "4d filled template brief passes" || bad "4d filled template brief (rc=$rc): $out"
-rc=0; out="$(run_worker "$tmp/fixture_plain.md" --profile worker-impl)" || rc=$?
-{ [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -q -- '--no-prior-art-check'; } \
-    && ok "4e a brief with no Contract/Completion field and no Prior art is refused" || bad "4e field-less brief is refused (rc=$rc): $out"
-rc=0; out="$(run_worker "$tmp/fixture_plain.md" --profile worker-impl --no-prior-art-check)" || rc=$?
-[ "$rc" -eq 0 ] && ok "4e2 --no-prior-art-check lets a field-less brief through" || bad "4e2 field-less brief with the flag (rc=$rc): $out"
-rc=0; out="$(run_worker "$tmp/fixture_plain_ok.md" --profile worker-impl)" || rc=$?
-[ "$rc" -eq 0 ] && ok "4e3 a field-less brief with a Prior art line and description arms (control)" || bad "4e3 field-less brief with Prior art (rc=$rc): $out"
-rc=0; out="$(run_worker "$tmp/tmpl_bad.md" --relay)" || rc=$?
-{ [ "$rc" -eq 0 ] && ! printf '%s' "$out" | grep -q -- 'no-prior-art-check'; } && ok "4f relay launch is not gated" || bad "4f relay launch is not gated (rc=$rc): $out"
 
 PA='> **Prior art:** none found (qmd -c jira-himmel "x")'$'\n'"$DIR_LINE"
 mk_raw desc_none '# brief' "$PA" '> **Contract:** y' '## Results (newest at the bottom)'
@@ -153,16 +119,6 @@ grep -q 'description:' <<< "$err" && ok "5b the failure names the description: f
 grep -q 'first line' <<< "$err" && ok "5b2 the failure says the '---' must be the first line" || bad "5b2 the failure does not name the first-line rule: $err"
 expect_rc "5c placeholder description fails" 1 "$tmp/desc_ph.md"
 expect_rc "5d a resumed doc (Results bullet) passes without a description" 0 "$tmp/desc_resumed.md"
-rc=0; out="$(run_worker "$tmp/desc_none.md" --profile worker-impl)" || rc=$?
-{ [ "$rc" -eq 2 ] && grep -q 'description:' <<< "$out"; } \
-    && ok "5e launcher refuses a fresh brief with no description" || bad "5e launcher refuses a fresh brief with no description (rc=$rc): $out"
-rc=0; out="$(run_worker "$tmp/desc_none.md" --profile worker-impl --no-prior-art-check)" || rc=$?
-{ [ "$rc" -eq 2 ] && grep -q 'description:' <<< "$out"; } \
-    && ok "5f --no-prior-art-check does not bypass the description refusal" || bad "5f --no-prior-art-check bypassed the description refusal (rc=$rc): $out"
-rc=0; out="$(run_worker "$tmp/desc_resumed.md" --profile worker-impl)" || rc=$?
-[ "$rc" -eq 0 ] && ok "5g launcher resumes a doc that has run without a description" || bad "5g launcher resume of a pre-description doc (rc=$rc): $out"
-rc=0; out="$(run_worker "$tmp/desc_none.md" --relay)" || rc=$?
-[ "$rc" -eq 0 ] && ok "5h relay launch is not gated on a description" || bad "5h relay launch gated on a description (rc=$rc): $out"
 
 DOCS="$HERE/../../../docs/handover"
 fill_template() {
@@ -174,15 +130,6 @@ fill_template "$DOCS/judge-brief-template.md" "$tmp/filled_judge.md"
 grep -Eq '^> \*\*(Contract|Completion condition):\*\*' "$tmp/filled_worker.md" \
     && grep -Eq '^> \*\*(Contract|Completion condition):\*\*' "$tmp/filled_judge.md" \
     && ok "6a both filled templates are template-shaped (gated)" || bad "6a a filled template is not gate-shaped"
-mkdir -p "$tmp/b6"; cp "$tmp/filled_worker.md" "$tmp/b6/filled_worker.md"
-{ bash "$HERE/fleet-manifest.sh" control init "$tmp/b6/chief.fleet.json" --target 4 \
-    && bash "$HERE/fleet-manifest.sh" control set "$tmp/b6/chief.fleet.json" --mode active --expect-gen 1 \
-    && bash "$HERE/fleet-manifest.sh" add "$tmp/b6/chief.fleet.json" "$tmp/b6/filled_worker.md" --lane native --pending; } >/dev/null \
-    || bad "6b fixture: the chief manifest for the filled worker brief could not be built"
-rc=0; out="$(unset HIMMEL_CONSOLE_NAME; run_worker "$tmp/b6/filled_worker.md" --profile worker-impl --fleet "$tmp/b6/chief.fleet.json")" || rc=$?
-[ "$rc" -eq 0 ] && ok "6b a filled worker-brief-template launches from the chief's manifest" || bad "6b filled worker-brief-template refused (rc=$rc): $out"
-rc=0; out="$(run_worker "$tmp/filled_judge.md" --judge)" || rc=$?
-[ "$rc" -eq 0 ] && ok "6c a filled judge-brief-template launches" || bad "6c filled judge-brief-template refused (rc=$rc): $out"
 tmpl_desc_parsed() {
     grep -m1 '^description:' "$1" | sed -E 's/^(description: ")[^"]*(")$/\1a: b\2/' \
         | python3 -I -c 'import sys,yaml; print(yaml.safe_load(sys.stdin.read())["description"],end="")' 2>/dev/null || printf 'PARSE-ERROR'
@@ -219,8 +166,6 @@ mkdir -p "$tmp/outside"
 ln -s "$tmp/outside" "$tmp/state/link"
 mk writes_state_symlink "$PA" "> **Writes:** $tmp/state/link/spec.md"
 HANDOVER_DIR="$tmp/state" expect_rc "7r absolute state symlink escaping the root is refused" 1 "$tmp/writes_state_symlink.md"
-rc=0; out="$(HANDOVER_DIR="$tmp/state" run_worker "$tmp/writes_state.md" --profile worker-impl)" || rc=$?
-[ "$rc" -eq 0 ] && ok "7s launcher preserves the configured state root for absolute Writes" || bad "7s launcher lost the configured state root (rc=$rc): $out"
 mkdir -p "$tmp/dotenv-repo" || exit 1
 git init -q "$tmp/dotenv-repo" || exit 1
 printf 'HANDOVER_DIR=%s\n' "$tmp/state" > "$tmp/dotenv-repo/.env" || exit 1
@@ -235,8 +180,6 @@ for unsafe_state_path in "$tmp/state-other/specs/design.md" "$tmp/state/../outsi
 done
 err="$(bash "$LINT" "$tmp/writes_paren.md" 2>&1 >/dev/null)"
 grep -Fq '> **Writes note:**' <<< "$err" && ok "7g refusal names Writes note as the replacement" || bad "7g refusal lacks Writes note hint: $err"
-rc=0; out="$(run_worker "$tmp/writes_word.md" --profile worker-impl)" || rc=$?
-{ [ "$rc" -ne 0 ] && grep -Fq '> **Writes note:**' <<< "$out"; } && ok "7h launcher refuses prose Writes with the fix hint" || bad "7h launcher accepted prose Writes (rc=$rc): $out"
 
 mkdir -p "$tmp/cg-mirror" "$tmp/cg-stub" "$tmp/cg-signed" "$tmp/no-dist"
 printf '{"lastSync":"2026-11-01T00:00:00Z"}\n' > "$tmp/cg-mirror/.cursor.json"
@@ -488,35 +431,15 @@ mkdir -p "$tmp/unwritable"
 mk unwritable '# '"$KP"'-9414 — a bug fix' "$PA" '> **Contract:** y' "$CORE_W" '## Results (newest at the bottom)'
 cp "$tmp/unwritable.md" "$tmp/unwritable/unwritable.md"; mkdir -p "$tmp/unwritable/core-gate.jsonl"
 expect_rc "8p1 a bypass row that cannot be written is a refusal (rc 3)" 3 "$tmp/unwritable/unwritable.md"
-rc=0; out="$(run_worker "$tmp/unwritable/unwritable.md" --profile worker-impl)" || rc=$?
-{ [ "$rc" -eq 2 ] && grep -Fq 'not written' <<< "$out"; } && ok "8p2 the launcher refuses a bypass it cannot record" || bad "8p2 launcher unwritable log (rc=$rc): $out"
 mk byp_l '# '"$KP"'-9414 — a bug fix' "$PA" '> **Contract:** y' "$CORE_W" '## Results (newest at the bottom)'
-rc=0; out="$(run_worker "$tmp/byp_l.md" --profile worker-impl)" || rc=$?
-{ [ "$rc" -eq 0 ] && grep -Fq 'bypass=bug' <<< "$out"; } && ok "8p3 the launcher shows the bypass= line at rc 0" || bad "8p3 launcher bypass echo (rc=$rc): $out"
 mk byp '# '"$KP"'-9414 — a bug fix' "$PA" '> **Contract:** y' "$CORE_W" '## Results (newest at the bottom)'
 rm -f "$tmp/core-gate.jsonl"
 err="$(bash "$LINT" "$tmp/byp.md" 2>&1 >/dev/null)"; bash "$LINT" "$tmp/byp.md" >/dev/null 2>&1
 { grep -Fq 'bypass=bug' <<< "$err" && [ "$(grep -c '"outcome": "bypass"' "$tmp/core-gate.jsonl")" -eq 1 ] && grep -Fq '"key": "'"$KP"'-9414"' "$tmp/core-gate.jsonl"; } \
     && ok "8h13 a BYPASS prints bypass=<class> and logs one core-gate.jsonl row" || bad "8h13 bypass log: $err"
-rc=0; out="$(run_worker "$tmp/core_none.md" --profile worker-impl)" || rc=$?
-{ [ "$rc" -eq 2 ] && grep -Fq 'core brief '"$KP"'-9411 is core' <<< "$out" && ! grep -Fq 'no-prior-art-check' <<< "$out"; } \
-    && ok "8i the launcher refuses a core brief without suggesting --no-prior-art-check" || bad "8i launcher core refusal (rc=$rc): $out"
-rc=0; out="$(run_worker "$tmp/core_none.md" --profile worker-impl --no-prior-art-check)" || rc=$?
-{ [ "$rc" -eq 2 ] && grep -Fq 'core brief '"$KP"'-9411 is core' <<< "$out" && ! grep -Fq 'no-prior-art-check' <<< "$out"; } \
-    && ok "8i2 --no-prior-art-check does not skip the core gate" || bad "8i2 --no-prior-art-check skipped the core gate (rc=$rc): $out"
-rc=0; out="$(run_worker "$tmp/core_signed.md" --profile worker-impl --no-prior-art-check)" || rc=$?
-[ "$rc" -eq 0 ] && ok "8i3 --no-prior-art-check still launches a signed core brief" || bad "8i3 signed core brief with the flag (rc=$rc): $out"
 rc=0; bash "$LINT" --judge "$tmp/core_none.md" >/dev/null 2>&1 || rc=$?
 [ "$rc" -eq 0 ] && ok "8i6 brief-lint --judge skips the core rule" || bad "8i6 --judge on a core brief (rc=$rc)"
-rc=0; out="$(run_worker "$tmp/core_none.md" --judge)" || rc=$?
-{ [ "$rc" -eq 0 ] && ! grep -Fq 'is core' <<< "$out"; } \
-    && ok "8i7 the launcher's --judge launches a judge brief naming a core key" || bad "8i7 launcher --judge on a core key (rc=$rc): $out"
 mk core_emptywrites '# '"$KP"'-9417 — names no path' "$PA" '> **Contract:** y' '> **Writes:**' '## Results (newest at the bottom)'
-rc=0; out="$(run_worker "$tmp/core_emptywrites.md" --profile worker-impl)" || rc=$?
-{ [ "$rc" -eq 2 ] && grep -Fq 'Writes' <<< "$out" && ! grep -Fq 'no-prior-art-check' <<< "$out"; } \
-    && ok "8i4 an empty Writes line refusal does not offer --no-prior-art-check" || bad "8i4 empty Writes hint (rc=$rc): $out"
-rc=0; out="$(run_worker "$tmp/core_emptywrites.md" --profile worker-impl --no-prior-art-check)" || rc=$?
-[ "$rc" -eq 0 ] && ok "8i5 --no-prior-art-check launches a keyed brief whose ticket names no core path" || bad "8i5 empty Writes with the flag (rc=$rc): $out"
 export BRIEF_LINT_JIRA_CLI="$tmp/no-dist/index.js"
 expect_rc "8j an absent dist/ is CORE-CHECK-FAILED, not a pass" 3 "$tmp/core_none.md"
 err="$(bash "$LINT" "$tmp/core_none.md" 2>&1 >/dev/null)"
@@ -764,10 +687,7 @@ rl_argv "N10 a poisoned GIT_DIR still reads o/r" "$LN10" '-R o/r'
 LZ="$RL/z-log"
 rl_run "$RL_KIT" "$LZ" "$tmp/bug_ran.md"
 rl_check "Z a ran doc whose key is a plain BYPASS reads no gh" 0 0 "$LZ" '!relaunch-exempt'
-rl_doc "$RL/l/${KP}-9640-N1-x-2026-11-26.md" 1; LL="$RL/l/log"
-rc=0; out="$(BRIEF_LINT_GH="$RL_GH" STUB_LOG="$LL" STUB_MODE=ok STUB_JSON="$RL_OPEN" BRIEF_LINT_JIRA_CLI="$tmp/cg-stub/index.js" HEADED_ARM_WORKER_PREFLIGHT="$tmp/preflight.sh" WORKER_SESSION_REPO="$tmp" \
-    bash "$RL_KIT/scripts/handover/chief-kit/headed-arm-worker.sh" --dry-run --profile worker-impl "${KP}-9999-x" "$RL/l/${KP}-9640-N1-x-2026-11-26.md" "$tmp/signal" 9999999999 "$tmp/log" claude-sonnet-5-5 2>&1)" || rc=$?
-{ grep -Fq 'bypass=' <<< "$out" && grep -Fq 'relaunch-exempt' <<< "$out"; } && ok "L the launcher shows the relaunch-exempt line" || bad "L launcher output (rc=$rc): $out"
+rl_doc "$RL/l/${KP}-9640-N1-x-2026-11-26.md" 1
 rm -f "$NEEDS/${KP}-9640"; unset BRIEF_LINT_TEST_NEEDS BRIEF_LINT_TEST_GOLDEN BRIEF_LINT_TEST_SPECS
 SPECLINE="$tmp/cg-specline"; mkdir -p "$SPECLINE"
 cg_ticket "$KP"-9477 Task Medium
@@ -1218,15 +1138,6 @@ rc=0; bash "$LINT" --core-only "$tmp/s_salus_both.md" >/dev/null 2>&1 || rc=$?
 [ "$rc" = 3 ] && ok "10m2 --core-only still refuses a salus-marked brief that names a search" || bad "10m2 --core-only on a salus brief with the search rc=$rc"
 rc=0; PATH="$FAKEBIN:$PATH" bash "$LINT" --core-only "$tmp/s_kit_ok.md" >/dev/null 2>&1 || rc=$?
 [ "$rc" = 3 ] && ok "10m3 --core-only refuses when the classifier crashes" || bad "10m3 --core-only with a crashing classifier rc=$rc"
-rc=0; out="$(run_worker "$tmp/s_salus_both.md" --profile worker-impl)" || rc=$?
-{ [ "$rc" -eq 2 ] && grep -Fq 'salus-marked' <<< "$out" && ! grep -Fq 'no-prior-art-check' <<< "$out"; } \
-    && ok "10m4 the launcher refuses a salus-marked brief with a search and names no flag" || bad "10m4 launcher salus refusal (rc=$rc): $out"
-rc=0; out="$(run_worker "$tmp/s_salus_both.md" --profile worker-impl --no-prior-art-check)" || rc=$?
-{ [ "$rc" -eq 2 ] && grep -Fq 'salus-marked' <<< "$out" && ! grep -Fq 'no-prior-art-check' <<< "$out"; } \
-    && ok "10m5 --no-prior-art-check does not clear the salus refusal" || bad "10m5 launcher salus refusal with the flag (rc=$rc): $out"
-rc=0; out="$(PATH="$FAKEBIN:$PATH" run_worker "$tmp/s_kit_ok.md" --profile worker-impl --no-prior-art-check)" || rc=$?
-{ [ "$rc" -eq 2 ] && grep -Fq 'cannot classify' <<< "$out" && ! grep -Fq 'no-prior-art-check' <<< "$out"; } \
-    && ok "10m6 a crashing classifier is refused by the launcher with the flag, and names no flag" || bad "10m6 launcher with a crashing classifier (rc=$rc): $out"
 
 mkc s_rel_salus "." '# brief' "$VAGUE" "$DIR_LINE" '' '> **Contract:** y' "$RES"
 mkc s_rel_salus_nc "." '# brief' "$VAGUE" "$DIR_LINE" '' '> **Why:** x'
@@ -1234,31 +1145,9 @@ rc=0; (cd "$CW_SAL" && bash "$LINT" --core-only "$tmp/s_rel_salus.md") >/dev/nul
 [ "$rc" = 3 ] && ok "10m7 --core-only refuses a relative resume_cwd that resolves into a salus-marked directory" || bad "10m7 --core-only relative salus rc=$rc"
 rc=0; (cd "$CW_SAL" && bash "$LINT" --core-only "$tmp/s_rel_salus_nc.md") >/dev/null 2>&1 || rc=$?
 [ "$rc" = 3 ] && ok "10m8 the same for a doc with no Contract line" || bad "10m8 relative salus, no Contract line, rc=$rc"
-rc=0; out="$(cd "$CW_SAL" && run_worker "$tmp/s_rel_salus.md" --profile worker-impl --no-prior-art-check)" || rc=$?
-{ [ "$rc" -eq 2 ] && grep -Fq 'salus-marked' <<< "$out" && ! grep -Fq 'no-prior-art-check' <<< "$out"; } \
-    && ok "10m9 the launcher with the flag refuses a relative salus resume_cwd and names no flag" || bad "10m9 launcher, relative salus, flag (rc=$rc): $out"
-rc=0; out="$(cd "$CW_SAL" && run_worker "$tmp/s_rel_salus_nc.md" --profile worker-impl)" || rc=$?
-{ [ "$rc" -eq 2 ] && grep -Fq 'salus-marked' <<< "$out" && ! grep -Fq 'no-prior-art-check' <<< "$out"; } \
-    && ok "10m10 the launcher refuses a relative salus resume_cwd on a doc with no Contract line" || bad "10m10 launcher, relative salus, no Contract (rc=$rc): $out"
 rc=0; (cd "$CW_HIM" && bash "$LINT" --core-only "$tmp/s_rel_salus.md") >/dev/null 2>&1 || rc=$?
 [ "$rc" = 0 ] && ok "10m11 a relative resume_cwd that resolves outside any salus-marked directory still passes --core-only" || bad "10m11 relative non-salus --core-only rc=$rc"
 
-# shellcheck disable=SC2016  # the sed patterns match literal $ in the two scripts' text
-parse_block() {
-    case "$2" in
-        lint) sed -n '/^cwd="\$(awk/,/^case "\$cwd" in/p' "$1" ;;
-        launcher) sed -n '/^_worker_rcwd="\$(awk/,/^case "\$_worker_rcwd" in/p' "$1" | sed 's/_worker_rcwd/cwd/g; s/"\$DOC"/"$doc"/' ;;
-    esac
-}
-PB_LINT="$(parse_block "$LINT" lint)"; PB_LAUNCH="$(parse_block "$WORKER" launcher)"
-{ [ "$(wc -l <<< "$PB_LINT")" -ge 8 ] && [ "$PB_LINT" = "$PB_LAUNCH" ]; } \
-    && ok "10z the lint's resume_cwd parse is the launcher's, line for line" || bad "10z the two resume_cwd parses differ (lint $(wc -l <<< "$PB_LINT") lines, launcher $(wc -l <<< "$PB_LAUNCH")): $(diff <(echo "$PB_LINT") <(echo "$PB_LAUNCH") | head -5)"
-sed 's/fm == 1 \&\&/fm >= 1 \&\&/' "$WORKER" > "$tmp/worker-mut1.sh"
-sed 's/\\~|\\~\/\*/\\~/' "$WORKER" > "$tmp/worker-mut2.sh"
-sed 's/_worker_rcwd#\\"/_worker_rcwd#x/' "$WORKER" > "$tmp/worker-mut3.sh"
-for m in 1 2 3; do
-    [ "$(parse_block "$tmp/worker-mut$m.sh" launcher)" != "$PB_LINT" ] && ok "10z$m a changed launcher parse (mutation $m) no longer matches the lint's" || bad "10z$m mutation $m of the launcher parse went unnoticed"
-done
 
 H_C="$tmp/home-comment"; mkdir -p "$H_C/.config/claude-codex"; printf '# phi roots\nrelative/phi\n\n' > "$H_C/.config/claude-codex/phi-roots"
 rc=0; (cd "$CW_HIM" && env HOME="$H_C" python3 -I "$HERE/salus_marked.py" salus "$CW_HIM") || rc=$?
@@ -1432,16 +1321,6 @@ rc=0; out="$(PATH="$tmp/nopy:$PATH" bash "$LINT" "$tmp/fm_colon.md" 2>&1)" || rc
 mkdir -p "$tmp/unw/front-matter-refusals.jsonl"; cp "$tmp/fm_colon.md" "$tmp/unw/fm_colon.md"
 rc=0; t2="$(fm_tail "$tmp/unw/fm_colon.md")"; bash "$LINT" "$tmp/unw/fm_colon.md" >/dev/null 2>&1 || rc=$?
 { [ "$rc" -eq 3 ] && [ "$(sed -n 2p <<< "$t2")" = 'replace lines 3-3 with: description: "a: b"' ]; } && ok "12u an unwritable refusal count still refuses with the same two lines" || bad "12u unwritable count (rc=$rc): $t2"
-rc=0; out="$(run_worker "$tmp/fm_colon.md" --profile worker-impl)" || rc=$?
-{ [ "$rc" -eq 2 ] && grep -q 'replace lines 3-3' <<< "$out" && ! grep -q 'fill the Prior art line' <<< "$out"; } && ok "12v the launcher refuses a bad front matter without the Prior art advice" || bad "12v launcher refusal (rc=$rc): $out"
-rc=0; out="$(run_worker "$tmp/fm_colon.md" --profile worker-impl --no-prior-art-check)" || rc=$?
-{ [ "$rc" -eq 2 ] && grep -q 'replace lines 3-3' <<< "$out"; } && ok "12w --no-prior-art-check does not clear the front-matter refusal" || bad "12w launcher with the flag (rc=$rc): $out"
-rc=0; out="$(PATH="$tmp/nopy:$PATH" run_worker "$tmp/fm_colon.md" --profile worker-impl)" || rc=$?
-{ [ "$rc" -eq 0 ] && grep -q 'bypass=no-pyyaml' <<< "$out"; } && ok "12x bypass=no-pyyaml reaches the launcher's output" || bad "12x launcher without PyYAML (rc=$rc): $out"
-rc=0; out="$(run_worker "$tmp/fm_good.md" --profile worker-impl)" || rc=$?
-[ "$rc" -eq 0 ] && ok "12y a valid brief launches" || bad "12y valid brief (rc=$rc): $out"
-rc=0; out="$(run_worker "$tmp/fm_good.md" --profile worker-impl --no-prior-art-check)" || rc=$?
-[ "$rc" -eq 0 ] && ok "12z a valid brief launches with --no-prior-art-check" || bad "12z valid brief with the flag (rc=$rc): $out"
 
 # shellcheck disable=SC2016  # the backticks are literal brief text
 SHIP_Y='> 4. Ship: completes-ticket: yes; merge only on GO with `bash scripts/handover/merge-on-green.sh --jira-transition` (typed exactly so).'
@@ -1482,7 +1361,7 @@ mk_prim() {
         && git -C "$1" -c user.name=t -c user.email=t@example.com -c core.hooksPath=/dev/null -c commit.gpgsign=false commit -q -m base
 }
 CW_PRIM="$tmp/cwd-primary"; mk_prim "$CW_PRIM" || exit 1
-mkdir -p "$CW_PRIM/scripts/handover/chief-kit"; : > "$CW_PRIM/scripts/handover/chief-kit/headed-arm-worker.sh"
+mkdir -p "$CW_PRIM/scripts/handover/chief-kit"; : > "$CW_PRIM/scripts/handover/chief-kit/gen-briefs.py"
 CW_PRIM_P="$(cd -P "$CW_PRIM" && pwd -P)"
 CW_APRIM="$tmp/cwd-adopted-primary"; git init -q "$CW_APRIM"
 CW_SW="$tmp/cwd-single-writer"; mk_prim "$CW_SW" || exit 1; : > "$CW_SW/.single-writer"
@@ -1498,9 +1377,6 @@ lint_run "$tmp/p_prim.md"
     && ok "14a a worker brief whose resume_cwd is a primary checkout is refused, exit 3, in two lines" || bad "14a primary resume_cwd (rc=$lint_rc): $err"
 lint_run --core-only "$tmp/p_prim.md"
 { [ "$lint_rc" -eq 3 ] && grep -Fq "$PRIM_L1" <<< "$err"; } && ok "14b --core-only does not clear it" || bad "14b --core-only on a primary resume_cwd (rc=$lint_rc): $err"
-rc=0; out="$(run_worker "$tmp/p_prim.md" --profile worker-impl --no-prior-art-check)" || rc=$?
-{ [ "$rc" -eq 2 ] && grep -Fq 'primary checkout' <<< "$out" && ! grep -Fq 'no-prior-art-check' <<< "$out"; } \
-    && ok "14c the launcher with --no-prior-art-check refuses it and names no flag" || bad "14c launcher on a primary resume_cwd (rc=$rc): $out"
 mkc p_prim_sub "$CW_PRIM/scripts" '# brief' "$VAGUE" "$DIR_LINE" '' '> **Contract:** y' "$RES"
 lint_run "$tmp/p_prim_sub.md"
 { [ "$lint_rc" -eq 3 ] && grep -Fq "is inside the primary checkout $CW_PRIM_P (" <<< "$err"; } && ok "14d a subdirectory of a primary checkout is refused, naming the root" || bad "14d primary subdirectory (rc=$lint_rc): $err"
@@ -1588,7 +1464,7 @@ gw_settings() {
 mk_gw() {
     mk_wt "$1" || return 1
     mkdir -p "$1/.claude" "$1/scripts/hooks" "$1/scripts/lib" "$1/scripts/handover/chief-kit"
-    : > "$1/scripts/handover/chief-kit/headed-arm-worker.sh"
+    : > "$1/scripts/handover/chief-kit/gen-briefs.py"
     printf '. "$(dirname "$0")/../lib/g-lib.sh"\n' > "$1/scripts/hooks/guard-g.sh"
     printf '. "$(dirname "$0")/../lib/s-lib.sh"\n' > "$1/scripts/hooks/start-s.sh"
     local l; for l in g-lib s-lib other; do printf '# %s\n' "$l" > "$1/scripts/lib/$l.sh"; done
@@ -1640,7 +1516,7 @@ lint_g '' --judge "$tmp/g1.md"; g_skipped "G8 a judge brief is not held to it, a
 
 CW_REAL="$tmp/cwd-real"; mk_wt "$CW_REAL" || exit 1
 mkdir -p "$CW_REAL/.claude" "$CW_REAL/scripts/handover/chief-kit" "$CW_REAL/marketplace/plugins/himmel-ops"
-: > "$CW_REAL/scripts/handover/chief-kit/headed-arm-worker.sh"
+: > "$CW_REAL/scripts/handover/chief-kit/gen-briefs.py"
 cp "$KITROOT/.claude/settings.json" "$CW_REAL/.claude/settings.json"
 cp -R "$KITROOT/scripts/hooks" "$KITROOT/scripts/lib" "$KITROOT/scripts/guardrails" "$CW_REAL/scripts/"
 cp -R "$KITROOT/marketplace/plugins/himmel-ops/hooks" "$CW_REAL/marketplace/plugins/himmel-ops/hooks"
@@ -1681,11 +1557,6 @@ printf "require('fs').writeFileSync(%s, 'ran');\nmodule.exports = {PIN_DIRS: [],
 mk_g g11 'scripts/lib/g-lib.sh' "$CW_G11"; lint_g '' "$tmp/g11.md"; g_refused "G11 the refusal stands with a hostile worktree resolver" "$tmp/g11.md" 'scripts/lib/g-lib.sh'
 [ ! -e "$tmp/g11-ran" ] && ok "G11b the worktree's hook-integrity.js never ran" || bad "G11b the worktree's resolver ran"
 
-mkdir -p "$tmp/g12-root"
-rc=0; out="$(HIMMEL_HOOK_INTEGRITY_BYPASS_OK='' HANDOVER_DIR="$tmp/g12-root" run_worker "$tmp/g1.md" --profile worker-impl)" || rc=$?
-{ [ "$rc" -ne 0 ] && grep -Fq 'launch with HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1' <<< "$out"; } && ok "G12a the launcher refuses without the bypass" || bad "G12a (rc=$rc): $out"
-rc=0; out="$(HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 HANDOVER_DIR="$tmp/g12-root" run_worker "$tmp/g1.md" --profile worker-impl)" || rc=$?
-{ [ "$rc" -eq 0 ] && ! grep -Fq 'launch with HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1' <<< "$out"; } && ok "G12b and does not with it" || bad "G12b (rc=$rc): $out"
 
 mk_g g14a "$CW_G/scripts/lib/g-lib.sh"; lint_g '' "$tmp/g14a.md"; g_refused "G14a an absolute path under the worktree is refused" "$tmp/g14a.md" 'scripts/lib/g-lib.sh'
 ln -s "$CW_G" "$tmp/g-link"

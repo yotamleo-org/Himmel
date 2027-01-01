@@ -49,7 +49,10 @@ The chief carries these rules as its reply style (`docs/handover/chief-adhd-brie
    Each bare code and each fenced block goes as its own message. A link on its own line
    after a blank line (`http://` or `https://`) goes the same way, as its own message
    with no code fence so the phone makes it tappable.
-   Any other shape of code goes in a fenced block.
+   Any other shape of code goes in a fenced block. A fenced block below lines of prose
+   still belongs to the ask above it, up to the next `Needs you:`; the prose goes with the ask.
+   For a chief in T3 Code the hook puts the ask on the Needs you list
+   (`scripts/telegram/needs-you.ts`), which numbers it, sends it and shows it on the Status page.
    `chief-route.ts reply` splits a `Needs you:` text the same way when a chief sends it itself. Worker and judge replies post nothing. A post with no Telegram
    delivery receipt becomes an `owe.sh` step row in the chief's bucket, so the tick shows it.
    A numbered answer that comes from Telegram uses the phone's numbers: the chief matches
@@ -65,9 +68,9 @@ The chief carries these rules as its reply style (`docs/handover/chief-adhd-brie
    when done". A measured past duration ("took 50 min") is a fact. A deadline the
    system enforces (a code or request that expires) stays, stated plainly: "expires
    in 6 h". Operator: "stop the giving time estimations [...] they are wasting tokens
-   are are 99% wrong", and on deadlines, "keep deadlines" (decision 1238).
+   are are 99% wrong", and on deadlines, "keep deadlines".
    In a ticket the rule binds the plain top line; the agent sections keep their full
-   detail (decision 1235). `scripts/lint/check-operator-voice.sh` fails when an
+   detail. `scripts/lint/check-operator-voice.sh` fails when an
    operator-bound prompt, reply kind or bridge reply carries an estimate, and with
    `--ticket` when a ticket draft's top line does.
 9. **Never write "nothing needed from you", and keep his inbox at zero.** Operator:
@@ -75,7 +78,7 @@ The chief carries these rules as its reply style (`docs/handover/chief-adhd-brie
    action: none" or "nothing needed" while a decision, command, signature or proof
    waits on him: every open item for him is a numbered `Needs you:` item, urgent or
    not. Operator: "if anything is pending on me it needs me, we're leading zero
-   inbox" (decision 1256).
+   inbox".
 10. **A ticket opens with one plain line for him; the rest stays agent-facing in
     full.** Operator: "the rest of the ticket should be also agent facing with more
     items otherwise we might have one sentence specs [...] but sometimes the spec can
@@ -92,9 +95,6 @@ The chief carries these rules as its reply style (`docs/handover/chief-adhd-brie
     code or command alone is sent whole in monospace, byte-exact. Every other
     character is escaped, and if Telegram refuses the entities the plain text is
     resent once. Only chief replies are converted; every other send is unchanged.
-
-Rules 1 to 5, 7, 11 and 12 were refined with the operator on 2026-11-23 (decision
-1240), and rule 9 the same day (decision 1256).
 
 ## Samples the operator confirmed
 

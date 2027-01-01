@@ -91,7 +91,7 @@ has 'sdrift=unknown with no HEALTH row keeps the read-failure wording' "$out" 'W
 plant 40000 'sdrift=0:00000000
 '
 out="$(doctor)"
-has 'a file older than one focus refresh is WARN stale' "$out" "WARN C80-status-drift: file $HM is stale: older than one focus refresh"
+has 'an old list is INFO with its age' "$out" "INFO C80-status-drift: the last list is 11 hours old; for a new one use the check button on the Board page"
 
 rm -f "$HIMMEL_DOCTOR_FOCUS_DRIFT"
 out="$(doctor)"

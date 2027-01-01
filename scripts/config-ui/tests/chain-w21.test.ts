@@ -2,7 +2,7 @@
 import { test, expect } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import UI from "../public/ui-names.json";
+import UI from "../../lib/ui-names.json";
 
 const HERE = join(import.meta.dir, ".."), PUBLIC = join(HERE, "public");
 const chain = JSON.parse(readFileSync(join(PUBLIC, "chain-w21.json"), "utf8"));

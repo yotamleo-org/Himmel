@@ -1,14 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash extended-analysis=false
 # test-queue-lock.sh -- regression test for scripts/handover/queue-lock.sh
-#
-# Usage: bash scripts/handover/test-queue-lock.sh
-# Exit:  0 = all pass, 1 = one or more failures.
-#
-# Hermetic: points HANDOVER_DIR at a fresh mktemp -d for every test (never
-# touches the real handover root / HOME). Cleaned up with a trap on EXIT.
-# Invokes the script as a SUBPROCESS (bash queue-lock.sh <verb> ...) since
-# the contract under test is the CLI exit-code table.
+# Exit: 0 all pass, 1 one or more failures.
 
 set -uo pipefail
 KP=ACME
@@ -60,6 +53,10 @@ export HANDOVER_REGISTRY
 QUEUE_LOCK_SESSION_SCOPE="test-queue-lock-suite"
 export QUEUE_LOCK_SESSION_SCOPE
 unset QUEUE_LOCK_TAKEOVER QUEUE_LOCK_TTL_SECONDS
+sleep 0 & DEAD_PID=$!
+wait "$DEAD_PID" 2>/dev/null
+DEAD_HOST="$(hostname 2>/dev/null)"
+DEAD_TOKEN="$DEAD_HOST-pid$DEAD_PID"
 
 HO1="$HANDOVER_DIR/ACME-856-test/next-session-1.md"
 mkdir -p "$(dirname "$HO1")"
@@ -108,18 +105,20 @@ SH
     doc="$HANDOVER_DIR/release-t8273.md"; : > "$doc"
     lk="$HANDOVER_DIR/.locks/queue/release-t8273.lock"
     gate="$TMPDIR_ROOT/release-t8273-gate"; : > "$gate"
-    ( PATH="$bin:$PATH" RACE_LOCK="$lk" RACE_GATE="$gate" \
+    ( QUEUE_LOCK_TEST_PAUSE_AT=publish-ready QUEUE_LOCK_TEST_PAUSE_FILE="$gate" \
         bash "$LIB" acquire "$doc" fresh8273 > "$gate.out" 2>&1; echo $? > "$gate.rc" ) &
     pid=$!
-    t_release_wait "$gate" || fail "T8273: acquire did not reach its successful mkdir"
+    t_release_wait "$gate" || fail "T8273: acquire did not reach its publish step"
     out="$(bash "$LIB" release "$doc" old8273 2>&1)"; a_rc=$?
+    local seen=absent
+    [ ! -e "$lk" ] || seen=present
     rm -f "$gate"; wait "$pid"
     b_rc="$(cat "$gate.rc")"
-    if [ "$a_rc" -eq 2 ] && [ "$b_rc" -eq 0 ] \
+    if [ "$seen" = absent ] && [ "$a_rc" -eq 3 ] && [ "$b_rc" -eq 0 ] \
         && grep -q '"session":"fresh8273"' "$lk/owner.json" 2>/dev/null; then
-        pass "T8273: an old token refuses a fresh unbranded lock (rc=2); its acquire completes intact"
+        pass "T8273: an unfinished acquire shows no lock, an old token releases nothing (rc=3), and the acquire completes intact"
     else
-        fail "T8273: ownerless release=$a_rc acquire=$b_rc lock=$([ -d "$lk" ] && echo held || echo GONE) release=$out acquire=$(cat "$gate.out")"
+        fail "T8273: unfinished lock=$seen release=$a_rc acquire=$b_rc lock=$([ -d "$lk" ] && echo held || echo GONE) release=$out acquire=$(cat "$gate.out")"
     fi
     bash "$LIB" release "$doc" fresh8273 >/dev/null 2>&1
 
@@ -411,12 +410,12 @@ if [ "$rc" -eq 12 ] && grepq "$out" -i 'STALE'; then
 else
     fail "T9: status STALE under TTL=0 rc=12 (got rc=$rc out=$out)"
 fi
-err="$(QUEUE_LOCK_TTL_SECONDS=0 bash "$LIB" acquire "$HO1" "session-d" 2>&1 1>/dev/null)"
+err="$(QUEUE_LOCK_TTL_SECONDS=0 QUEUE_LOCK_TAKEOVER=1 bash "$LIB" acquire "$HO1" "session-d" 2>&1 1>/dev/null)"
 rc=$?
 if [ "$rc" -eq 0 ]; then
-    pass "T9: acquire over a STALE lock (TTL=0) rc=0 (auto-takeover)"
+    pass "T9: a forced takeover of a STALE lock (TTL=0) rc=0"
 else
-    fail "T9: acquire over a STALE lock rc=0 (got $rc: $err)"
+    fail "T9: a forced takeover of a STALE lock rc=0 (got $rc: $err)"
 fi
 if grep -q 'session-c' "$lockdir/takeovers.log" 2>/dev/null && grep -q 'session-d' "$lockdir/takeovers.log" 2>/dev/null; then
     pass "T9: takeovers.log records previous + new holder"
@@ -501,8 +500,8 @@ HO4="$HANDOVER_DIR/ACME-856-test/next-session-4.md"
 : > "$HO4"
 LOCKDIR4="$HANDOVER_DIR/.locks/queue/ACME-856-test__next-session-4.lock"
 mkdir -p "$LOCKDIR4"
-printf '{"session":"dead-session","host":"old-host","handover":"%s","started":"2020-01-01T00:00:00Z","heartbeat":"2020-01-01T00:00:00Z"}\n' \
-    "$HO4" > "$LOCKDIR4/owner.json"
+printf '{"session":"%s","host":"%s","handover":"%s","started":"2020-01-01T00:00:00Z","heartbeat":"2020-01-01T00:00:00Z"}\n' \
+    "$DEAD_TOKEN" "$DEAD_HOST" "$HO4" > "$LOCKDIR4/owner.json"
 T14_A_RC="$TMPDIR_ROOT/t14-a.rc"; T14_A_ERR="$TMPDIR_ROOT/t14-a.err"
 T14_B_RC="$TMPDIR_ROOT/t14-b.rc"; T14_B_ERR="$TMPDIR_ROOT/t14-b.err"
 ( bash "$LIB" acquire "$HO4" "taker-a" >/dev/null 2>"$T14_A_ERR"; echo $? > "$T14_A_RC" ) &
@@ -525,7 +524,7 @@ if grep -q "\"session\":\"$winner\"" "$LOCKDIR4/owner.json" 2>/dev/null; then
 else
     fail "T14: owner.json does not show the winner ($(cat "$LOCKDIR4/owner.json" 2>/dev/null || echo MISSING))"
 fi
-if grep -q 'dead-session' "$LOCKDIR4/takeovers.log" 2>/dev/null && grep -q "$winner" "$LOCKDIR4/takeovers.log" 2>/dev/null; then
+if grep -qF "$DEAD_TOKEN" "$LOCKDIR4/takeovers.log" 2>/dev/null && grep -q "$winner" "$LOCKDIR4/takeovers.log" 2>/dev/null; then
     pass "T14: takeovers.log carries old holder + winner"
 elif [ ! -f "$LOCKDIR4/takeovers.log" ] && grep -q "\"session\":\"$winner\"" "$LOCKDIR4/owner.json" 2>/dev/null; then
     pass "T14: fresh-path winner in the rm->mkdir gap (no trail required)"
@@ -822,8 +821,8 @@ HO24="$HANDOVER_DIR/ACME-856-test/next-session-24.md"
 : > "$HO24"
 LOCKDIR24="$HANDOVER_DIR/.locks/queue/ACME-856-test__next-session-24.lock"
 mkdir -p "$LOCKDIR24"
-printf '{"session":"dead-session","host":"old-host","handover":"%s","started":"2020-01-01T00:00:00Z","heartbeat":"2020-01-01T00:00:00Z"}\n' \
-    "$HO24" > "$LOCKDIR24/owner.json"
+printf '{"session":"%s","host":"%s","handover":"%s","started":"2020-01-01T00:00:00Z","heartbeat":"2020-01-01T00:00:00Z"}\n' \
+    "$DEAD_TOKEN" "$DEAD_HOST" "$HO24" > "$LOCKDIR24/owner.json"
 printf '{"host":"%s","handover":"%s","fire-at":"202601010000","task-name":"HIMMEL-Resume-t24-takeover"}\n' \
     "$THIS_HOST" "$HO24" > "$ARMS_REGISTRY"
 err="$(bash "$LIB" acquire "$HO24" "session-t24" 2>&1 1>/dev/null)"
@@ -841,8 +840,8 @@ fi
 bash "$LIB" release "$HO24" "session-t24" >/dev/null 2>&1
 
 mkdir -p "$LOCKDIR24"
-printf '{"session":"dead-session-2","host":"old-host","handover":"%s","started":"2020-01-01T00:00:00Z","heartbeat":"2020-01-01T00:00:00Z"}\n' \
-    "$HO24" > "$LOCKDIR24/owner.json"
+printf '{"session":"%s","host":"%s","handover":"%s","started":"2020-01-01T00:00:00Z","heartbeat":"2020-01-01T00:00:00Z"}\n' \
+    "$DEAD_TOKEN" "$DEAD_HOST" "$HO24" > "$LOCKDIR24/owner.json"
 t24b_out="$(bash "$LIB" acquire "$HO24" "session-t24b" 2>/dev/null)"
 # shellcheck disable=SC2016  # backticks are a literal part of the expected output, not command substitution
 if [ "$(printf '%s\n' "$t24b_out" | tail -1)" = 'release-token: `session-t24b`' ]; then
@@ -1100,8 +1099,8 @@ HO32="$HANDOVER_DIR/ACME-856-test/next-session-32.md"
 : > "$HO32"
 LOCKDIR32="$HANDOVER_DIR/.locks/queue/ACME-856-test__next-session-32.lock"
 mkdir -p "$LOCKDIR32"
-printf '{"session":"dead-session","host":"old-host","handover":"%s","started":"2020-01-01T00:00:00Z","heartbeat":"2020-01-01T00:00:00Z"}\n' \
-    "$HO32" > "$LOCKDIR32/owner.json"
+printf '{"session":"%s","host":"%s","handover":"%s","started":"2020-01-01T00:00:00Z","heartbeat":"2020-01-01T00:00:00Z"}\n' \
+    "$DEAD_TOKEN" "$DEAD_HOST" "$HO32" > "$LOCKDIR32/owner.json"
 t32_out=$(bash -c '
     . "$1"
     lockdir="$2"
@@ -1121,7 +1120,7 @@ t32_out=$(bash -c '
 ' _ "$LIB" "$LOCKDIR32" "$HO32" 2>&1)
 if grepq "$t32_out" '^RC=2$' \
     && grepq "$t32_out" '^CLAIM_OWNER=winner-claim$' \
-    && grepq "$t32_out" 'LOCK_OWNER=.*"session":"dead-session"'; then
+    && grepq "$t32_out" "LOCK_OWNER=.*\"session\":\"$DEAD_TOKEN\""; then
     pass "T32: claim-arbiter loser leaves winner claim + stale generation intact"
 else
     fail "T32: claim-arbiter loser damaged winner state (out=$t32_out)"
@@ -1132,35 +1131,31 @@ HO33="$HANDOVER_DIR/ACME-856-test/next-session-33.md"
 : > "$HO33"
 LOCKDIR33="$HANDOVER_DIR/.locks/queue/ACME-856-test__next-session-33.lock"
 mkdir -p "$LOCKDIR33"
-printf '{"session":"dead-session","host":"old-host","handover":"%s","started":"2020-01-01T00:00:00Z","heartbeat":"2020-01-01T00:00:00Z"}\n' \
-    "$HO33" > "$LOCKDIR33/owner.json"
+printf '{"session":"%s","host":"%s","handover":"%s","started":"2020-01-01T00:00:00Z","heartbeat":"2020-01-01T00:00:00Z"}\n' \
+    "$DEAD_TOKEN" "$DEAD_HOST" "$HO33" > "$LOCKDIR33/owner.json"
 t33_out=$(bash -c '
     . "$1"
     lockdir="$2"
     ho="$3"
-    lockdir_mkdir_count=0
-    mkdir() {
-        if [ "${1:-}" = "$lockdir" ]; then
-            lockdir_mkdir_count=$((lockdir_mkdir_count + 1))
-            if [ "$lockdir_mkdir_count" -eq 2 ]; then
-                command mkdir -p "$lockdir"
-                printf "%s" "winner-reacquire" > "$lockdir/owner"
-                printf "{\"session\":\"winner-reacquire\",\"host\":\"winner-host\",\"handover\":\"%s\",\"started\":\"2026-01-01T00:00:00Z\",\"heartbeat\":\"2026-01-01T00:00:00Z\"}\n" "$ho" > "$lockdir/owner.json"
-                return 0
-            fi
+    mv() {
+        if [ "${2:-}" = "$lockdir" ] && [ ! -e "$lockdir" ]; then
+            command mkdir -p "$lockdir"
+            printf "%s" "winner-reacquire" > "$lockdir/owner"
+            printf "{\"session\":\"winner-reacquire\",\"host\":\"winner-host\",\"handover\":\"%s\",\"started\":\"2026-01-01T00:00:00Z\",\"heartbeat\":\"2026-01-01T00:00:00Z\"}\n" "$ho" > "$lockdir/owner.json"
         fi
-        command mkdir "$@"
+        command mv "$@"
     }
     queue_lock_acquire "$ho" "loser-reacquire" >/dev/null 2>&1
     echo "RC=$?"
     echo "ARBITER=$(cat "$lockdir/owner" 2>/dev/null)"
     echo "LOCK_OWNER=$(cat "$lockdir/owner.json" 2>/dev/null)"
     [ -e "${lockdir}.claim" ] && echo "CLAIM_LEFT=yes" || echo "CLAIM_LEFT=no"
+    echo "LEFT=$(find "$lockdir"* -name "*.pub.*" | wc -l | tr -d " ")"
 ' _ "$LIB" "$LOCKDIR33" "$HO33" 2>&1)
 if grepq "$t33_out" '^RC=2$' \
     && grepq "$t33_out" '^ARBITER=winner-reacquire$' \
     && grepq "$t33_out" 'LOCK_OWNER=.*"session":"winner-reacquire"' \
-    && grepq "$t33_out" '^CLAIM_LEFT=no$'; then
+    && grepq "$t33_out" '^CLAIM_LEFT=no$' && grepq "$t33_out" '^LEFT=0$'; then
     pass "T33: post-rm arbiter loser leaves winner lock intact + drops own claim"
 else
     fail "T33: post-rm arbiter loser damaged winner state (out=$t33_out)"
@@ -2414,11 +2409,11 @@ F_DOC="$F_HO/fence-t83.md"; : > "$F_DOC"
 F_LK="$(f_lockdir fence-t83)"
 bash "$LIB" acquire "$F_DOC" fenceOld83 >/dev/null 2>&1
 F_P="$TMPDIR_ROOT/pause-t83"; : > "$F_P"
-( QUEUE_LOCK_TTL_SECONDS=0 QUEUE_LOCK_TEST_PAUSE_AT=takeover-verified QUEUE_LOCK_TEST_PAUSE_FILE="$F_P" \
+( QUEUE_LOCK_TAKEOVER=1 QUEUE_LOCK_TEST_PAUSE_AT=takeover-verified QUEUE_LOCK_TEST_PAUSE_FILE="$F_P" \
     bash "$LIB" acquire "$F_DOC" fenceA83 > "$F_P.out" 2>&1; echo $? > "$F_P.rc" ) &
 f_wait_reached "$F_P" || fail "T83: taker A never reached the pause point"
 _t_touch_at "$(( $(date -u +%s) - 300 ))" "$F_LK.claim"
-QUEUE_LOCK_TTL_SECONDS=0 bash "$LIB" acquire "$F_DOC" fenceB83 >/dev/null 2>&1; b_rc=$?
+QUEUE_LOCK_TAKEOVER=1 bash "$LIB" acquire "$F_DOC" fenceB83 >/dev/null 2>&1; b_rc=$?
 rm -f "$F_P"; wait
 a_rc="$(cat "$F_P.rc" 2>/dev/null)"
 if [ "$b_rc" -eq 0 ] && [ "$a_rc" = 2 ] && grepq "$(cat "$F_P.out")" -i 'taken over' \
@@ -2472,7 +2467,7 @@ if [ "$(id -u)" -ne 0 ]; then
     bash "$LIB" acquire "$F_DOC" fenceA86 >/dev/null 2>&1
     chmod 000 "$F_LK/gen"
     status_out="$(bash "$LIB" status "$F_DOC" 2>&1)"
-    takeover_out="$(QUEUE_LOCK_TTL_SECONDS=0 bash "$LIB" acquire "$F_DOC" fenceB86 2>&1)"; takeover_rc=$?
+    takeover_out="$(QUEUE_LOCK_TAKEOVER=1 bash "$LIB" acquire "$F_DOC" fenceB86 2>&1)"; takeover_rc=$?
     chmod 644 "$F_LK/gen" 2>/dev/null
     if grepq "$status_out" -i 'unreadable' && grepq "$status_out" -i 'QUEUE_LOCK_FORCE_RELEASE' \
         && [ "$takeover_rc" = 2 ] && grepq "$takeover_out" -i 'unreadable' \
@@ -3425,6 +3420,164 @@ if [ "$SL_RC2" -eq 1 ]; then
 else
     fail "S1.1b: slugs usage rc (got $SL_RC2)"
 fi
+
+L_DIR="$F_HO/lease-10367"; mkdir -p "$L_DIR"
+l_lock() {
+    L_DOC="$L_DIR/$1.md"; : > "$L_DOC"
+    L_LK="$F_HO/.locks/queue/lease-10367__$(printf '%s' "$1" | tr '.' '-').lock"
+    mkdir -p "$L_LK"
+    printf '%s' "$2" > "$L_LK/owner"
+    printf '{"session":"%s","host":"%s","handover":"%s","started":"%s","heartbeat":"%s"}\n' \
+        "$2" "$3" "$L_DOC" "$D_OLD_HB" "$D_OLD_HB" > "$L_LK/owner.json"
+}
+L_TR="$TMPDIR_ROOT/lease-10367.jsonl"; : > "$L_TR"
+_t_touch_at "$(( $(date -u +%s) - 30000 ))" "$L_TR"
+for l_name in N1-ordinary-worker readiness-v9.9.9; do
+    for l_host in "$DEAD_HOST" foreign-host; do
+        l_lock "$l_name" 0f1e2d3c-aaaa-bbbb-cccc-000000000001 "$l_host"
+        printf 'host=%s\ntranscript=%s\n' "$l_host" "$L_TR" > "$L_LK/liveness"
+        l_what="$l_name held from $([ "$l_host" = "$DEAD_HOST" ] && echo "this machine" || echo "another machine")"
+        out="$(bash "$LIB" acquire "$L_DOC" second 2>&1)"; rc=$?
+        if [ "$rc" -eq 2 ] && grepq "$out" 'never taken by age' && grep -q '"session":"0f1e2d3c-' "$L_LK/owner.json"; then
+            pass "T10367 age: $l_what is refused past the TTL (rc=2)"
+        else
+            fail "T10367 age: $l_what (rc=$rc out=$out)"
+        fi
+        QUEUE_LOCK_TAKEOVER=1 bash "$LIB" acquire "$L_DOC" second >/dev/null 2>&1; rc=$?
+        if [ "$rc" -eq 0 ] && grep -q 'session=0f1e2d3c-.*reason=forced' "$L_LK/takeovers.log" 2>/dev/null; then
+            pass "T10367 age: $l_what is taken explicitly and logged as forced"
+        else
+            fail "T10367 age: explicit takeover of $l_what (rc=$rc log=$(cat "$L_LK/takeovers.log" 2>/dev/null))"
+        fi
+        bash "$LIB" release "$L_DOC" second >/dev/null 2>&1
+    done
+done
+
+l_lock dead-owner "$DEAD_TOKEN" "$DEAD_HOST"
+out="$(L_LIB="$LIB" bash -c 'bash "$L_LIB" acquire "$1" second; exit "$?"' worker "$L_DOC" 2>&1)"; rc=$?
+if [ "$rc" -eq 0 ] && grep -q '"session":"second"' "$L_LK/owner.json"; then
+    pass "T10367 dead: a starter that names the doc itself still takes a provably dead owner's lock"
+else
+    fail "T10367 dead: the starter's own command line kept a dead owner's lock (rc=$rc out=$out)"
+fi
+bash "$LIB" release "$L_DOC" second >/dev/null 2>&1
+
+l_lock N1-ordinary-worker "$DEAD_TOKEN" "$DEAD_HOST"
+tail -f "$L_DOC" >/dev/null 2>&1 & l_pid=$!
+out="$(bash "$LIB" acquire "$L_DOC" second 2>&1)"; rc=$?
+kill "$l_pid" 2>/dev/null; wait "$l_pid" 2>/dev/null
+if [ "$rc" -eq 2 ] && grepq "$out" 'never taken by age' && grep -qF "$DEAD_TOKEN" "$L_LK/owner.json"; then
+    pass "T10367 age: a worker's own kind of token is refused past the TTL while a process names its doc"
+else
+    fail "T10367 age: a worker token with a live process (rc=$rc out=$out)"
+fi
+
+l_lock woke-up "$DEAD_TOKEN" "$DEAD_HOST"
+printf 'host=%s\ntranscript=%s\n' "$DEAD_HOST" "$L_TR.woke" > "$L_LK/liveness"
+L_P="$TMPDIR_ROOT/woke.gate"; : > "$L_P"
+( QUEUE_LOCK_TEST_PAUSE_AT=takeover-verified QUEUE_LOCK_TEST_PAUSE_FILE="$L_P" \
+    bash "$LIB" acquire "$L_DOC" second > "$TMPDIR_ROOT/woke.out" 2>&1 ) & l_pid=$!
+f_wait_reached "$L_P"
+: > "$L_TR.woke"
+rm -f "$L_P"
+wait "$l_pid"; rc=$?
+if [ "$rc" -eq 2 ] && grep -q 'sign of life' "$TMPDIR_ROOT/woke.out" && grep -qF "$DEAD_TOKEN" "$L_LK/owner.json"; then
+    pass "T10367 woke: an owner that shows life during the takeover keeps its lock"
+else
+    fail "T10367 woke: (rc=$rc out=$(cat "$TMPDIR_ROOT/woke.out"))"
+fi
+
+l_lock both-keys 0f1e2d3c-aaaa-bbbb-cccc-000000000001 foreign-host
+mv "$L_LK" "$F_HO/.locks/queue/both-legacy.lock"
+l_lock both-keys "$DEAD_TOKEN" "$DEAD_HOST"
+out="$(bash "$LIB" status "$L_DOC" 2>/dev/null)"; rc=$?
+if [ "$rc" -eq 12 ] && grepq "$out" 'foreign-host' && ! grepq "$out" 'STALE-DEAD'; then
+    pass "T10367 status: a held misplaced lock is reported over a dead owner's lock at the right place"
+else
+    fail "T10367 status: (rc=$rc out=$out)"
+fi
+
+l_lock two-legacy "$DEAD_TOKEN" "$DEAD_HOST"
+mv "$L_LK" "$F_HO/.locks/queue/a-legacy.lock"
+l_lock two-legacy 0f1e2d3c-aaaa-bbbb-cccc-000000000001 foreign-host
+mv "$L_LK" "$F_HO/.locks/queue/b-legacy.lock"
+out="$(bash "$LIB" status "$L_DOC" 2>/dev/null)"
+bash "$LIB" acquire "$L_DOC" second >/dev/null 2>&1; rc=$?
+if [ "$rc" -eq 2 ] && grepq "$out" 'foreign-host'; then
+    pass "T10367 two: a dead misplaced lock does not hide a held one"
+else
+    fail "T10367 two: (rc=$rc status=$out)"
+fi
+l_lock two-legacy 0f1e2d3c-aaaa-bbbb-cccc-000000000002 foreign-host
+mv "$L_LK" "$F_HO/.locks/queue/c-legacy.lock"
+QUEUE_LOCK_TAKEOVER=1 bash "$LIB" acquire "$L_DOC" second >/dev/null 2>&1; rc=$?
+if [ "$rc" -eq 0 ] && [ ! -e "$F_HO/.locks/queue/b-legacy.lock" ] && [ ! -e "$F_HO/.locks/queue/c-legacy.lock" ] \
+    && [ "$(grep -c '[bc]-legacy.lock reason=forced' "$F_HO/.locks/queue/takeovers.log" 2>/dev/null)" = 2 ]; then
+    pass "T10367 two: an explicit takeover removes and logs every held misplaced lock"
+else
+    fail "T10367 two: explicit takeover (rc=$rc left=$(ls -d "$F_HO"/.locks/queue/[bc]-legacy.lock 2>/dev/null))"
+fi
+bash "$LIB" release "$L_DOC" second >/dev/null 2>&1
+rm -rf "$F_HO/.locks/queue/a-legacy.lock"
+
+L_DOC="$L_DIR/empty.md"; : > "$L_DOC"
+L_LK="$F_HO/.locks/queue/lease-10367__empty.lock"; mkdir -p "$L_LK"
+out="$(bash "$LIB" acquire "$L_DOC" second 2>&1)"; rc=$?
+if [ "$rc" -eq 0 ] && grep -q '"session":"second"' "$L_LK/owner.json"; then
+    pass "T10367 empty: an empty lock folder blocks nobody"
+else
+    fail "T10367 empty: (rc=$rc out=$out)"
+fi
+bash "$LIB" release "$L_DOC" second >/dev/null 2>&1
+
+l_lock legacy-key 0f1e2d3c-aaaa-bbbb-cccc-000000000001 foreign-host
+mv "$L_LK" "$F_HO/.locks/queue/legacy-key.lock"
+out="$(bash "$LIB" acquire "$L_DOC" second 2>&1)"; rc=$?
+QUEUE_LOCK_TAKEOVER=1 bash "$LIB" acquire "$L_DOC" second >/dev/null 2>&1; l_forced=$?
+if [ "$rc" -eq 2 ] && [ "$l_forced" -eq 0 ] && [ ! -e "$F_HO/.locks/queue/legacy-key.lock" ] \
+    && grep -q 'session=0f1e2d3c-.*legacy-key.*reason=forced' "$F_HO/.locks/queue/takeovers.log" 2>/dev/null; then
+    pass "T10367 legacy: a stale lock under a non-canonical key is refused; an explicit takeover removes and logs it"
+else
+    fail "T10367 legacy: stale non-canonical lock (rc=$rc forced rc=$l_forced out=$out)"
+fi
+bash "$LIB" release "$L_DOC" second >/dev/null 2>&1
+rm -rf "$F_HO/.locks/queue/legacy-key.lock"
+
+L_DOC="$L_DIR/killed.md"; : > "$L_DOC"
+L_LK="$F_HO/.locks/queue/lease-10367__killed.lock"
+mkdir -p "$TMPDIR_ROOT/kill-bin"
+cat > "$TMPDIR_ROOT/kill-bin/mkdir" <<'SH'
+#!/usr/bin/env bash
+"$RACE_REAL_MKDIR" "$@" || exit "$?"
+case "$*" in "$KILL_AT"*) : > "$KILL_MARK"; kill -9 "$PPID" ;; esac
+SH
+chmod +x "$TMPDIR_ROOT/kill-bin/mkdir"
+( PATH="$TMPDIR_ROOT/kill-bin:$PATH" KILL_AT="$L_LK" KILL_MARK="$TMPDIR_ROOT/killed" bash "$LIB" acquire "$L_DOC" victim ) >/dev/null 2>&1
+out="$(bash "$LIB" acquire "$L_DOC" later 2>&1)"; rc=$?
+if [ -e "$TMPDIR_ROOT/killed" ] && [ "$rc" -eq 0 ] && grep -q '"session":"later"' "$L_LK/owner.json" 2>/dev/null; then
+    pass "T10367 killed: an acquire killed halfway leaves no ownerless lock; the next acquire succeeds"
+else
+    fail "T10367 killed: (killed=$([ -e "$TMPDIR_ROOT/killed" ] && echo yes || echo no) rc=$rc out=$out)"
+fi
+bash "$LIB" release "$L_DOC" later >/dev/null 2>&1
+
+L_DOC="$L_DIR/successor.md"; : > "$L_DOC"
+L_LK="$F_HO/.locks/queue/lease-10367__successor.lock"
+out="$(bash -c '. "$1"
+    export QUEUE_LOCK_ON_BEHALF=1
+    queue_lock_acquire "$2" old >/dev/null 2>&1
+    _ql_owner_matches "$3" old || echo "NOT-VERIFIED"
+    _ql_write_liveness "$3" "$4"
+    grep -qF "$4" "$3/liveness" || echo "OWN-WRITE-LOST"
+    queue_lock_release "$2" old >/dev/null 2>&1
+    queue_lock_acquire "$2" new >/dev/null 2>&1
+    _ql_write_liveness "$3" "$4"' _ "$LIB" "$L_DOC" "$L_LK" "$L_TR" 2>&1)"
+if [ -z "$out" ] && grep -q '"session":"new"' "$L_LK/owner.json" 2>/dev/null && [ -z "$(find "$L_LK" -name 'liveness*')" ]; then
+    pass "T10367 liveness: a late liveness write never lands in the next holder's lock"
+else
+    fail "T10367 liveness: out=$out marker=$(cat "$L_LK/liveness" 2>/dev/null || echo none) owner=$(cat "$L_LK/owner.json" 2>/dev/null)"
+fi
+bash "$LIB" release "$L_DOC" new >/dev/null 2>&1
 
 echo "---"
 echo "PASSED=$PASSED FAILED=$FAILED"

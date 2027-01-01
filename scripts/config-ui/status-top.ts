@@ -14,7 +14,11 @@ export function topOf(rows: DbRow[], history: OrderWrite[] | null, plain: (s: st
   const heading = rows.find((r) => r.type === "heading")?.body.text;
   return {
     heading: heading ? plain(String(heading)) : null,
-    front: at("front").map((r) => ({ title: title(r), ...(r.body.sentence ? { note: plain(String(r.body.sentence)) } : {}) })),
+    front: at("front").map((r) => ({
+      title: title(r),
+      ...(typeof r.body.runs === "string" && /^now\b/i.test(r.body.runs) ? { now: true as const } : {}),
+      ...(r.body.sentence ? { note: plain(String(r.body.sentence)) } : {}),
+    })),
     moved: history && at("behind").filter((r) => wasInFront.has(r.id)).map(title),
     parked: at("parked").map(title),
     changed: moved ? { at: moved.ts, why: plain(moved.why) } : null,
