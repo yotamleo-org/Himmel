@@ -21,7 +21,7 @@ headless_spawn_pattern() {
 headless_spawn_join() {
     local f="$1" hash_cmt
     case "${f##*/}" in
-        *.py|*.sh|*.bash|*.zsh|*.rb|*.yaml|*.yml|*.toml|*.pl|*.r|*.R|*.ps1) hash_cmt=1 ;;
+        *.py|*.sh|*.bash|*.zsh|*.rb|*.yaml|*.yml|*.toml|*.pl|*.r|*.R) hash_cmt=1 ;;
         *) hash_cmt=0 ;;
     esac
     HASH_CMT="$hash_cmt" SPAWN_RE="$2" SPAWN_WIN="$3" SPAWN_MARK="$4" awk '

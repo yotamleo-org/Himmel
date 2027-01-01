@@ -14,16 +14,16 @@ contributions; it exists so himmel controls the pin and can carry a small delta.
 ```
 fork_repo:            https://github.com/yotamleo/claude-hud   # public fork
 upstream_repo:        https://github.com/jarrodwatts/claude-hud
-pinned_commit:        83e98cf0806d137ea94133ea4945821ede9ee420  # v0.14.1, 6 commits past cf95a32
-pinned_upstream_tree: e5d6f038055d8a3fe05bbdc2ac3c3a4de0321907  # git tree of pinned_commit (provenance)
-vendored_tree_hash:   126da52de77bb6a3931ad5ccde05ad25c5140ba0b9a02c39dc0c664d33238596  # sha256 over VENDORED.manifest
-vendored_at:          2026-10-31
+pinned_commit:        932c5de9578b182f025b781665eb745c1b4cd6f0  # v0.23.1
+pinned_upstream_tree: 48c776d7916a37281b894c4bbfc9838332daf601  # git tree of pinned_commit (provenance)
+vendored_tree_hash:   86e1c711e326b081cb555fcb5cfe3f4611695aa825008f0d8c0f0124650aaa9d  # sha256 over VENDORED.manifest
+vendored_at:          2027-01-01
 ```
 
-`pinned_commit` points at the **current upstream** base `83e98cf` (v0.14.1); the vendored
-tree is that base **plus** himmel's delta (`customLineCommand`,
-session-token cache split, write-only context snapshot writer) **plus** any
-dependabot lockfile bumps landed since the vendor (see **Fork delta**
+`pinned_commit` points at the **current upstream** base `932c5de` (v0.23.1); the vendored
+tree is that base **without** upstream's GitHub bot **plus** himmel's delta
+(`customLineCommand`, session-token cache split, context snapshot writer, git
+answer cache) **plus** any dependabot lockfile bumps landed since the vendor (see **Fork delta**
 below), so `vendored_tree_hash` reflects those deltas — it is a
 self-consistency hash over the CURRENT tree, not a claim that the tree equals
 `pinned_upstream_tree`. `fork_repo`
@@ -48,9 +48,8 @@ from `vendored_tree_hash` without a pin bump.
 - `VENDORED.manifest` (machine-written by `--write`: the per-file hash list
   the aggregate is computed over; excluded because it cannot hash itself —
   never hand-edit)
-- `.gitignore` (upstream's file + an appended himmel block re-including
-  `dist/`; upstream's own `dist/` ignore would make `git add` silently skip
-  the committed runtime we wire)
+- `.gitignore` (upstream's file, unchanged since v0.23.1: upstream now commits the
+  one file in `dist/` itself)
 - `config/**` (himmel's `himmel-config.json`, added in Phase 3)
 
 Everything else here (incl. upstream `README.md`) is **upstream-derived** and
@@ -64,23 +63,67 @@ protected: editing it without bumping the pin trips the guard.
 
 ## Fork delta
 
-- **Coverage tool removed:** the `c8` dev dependency is
-  dropped and `test:coverage` uses Node's own `--experimental-test-coverage`.
-  `c8` pulled in `glob` and `minimatch` versions with open advisories
-  (GHSA-qxr8-q827-836c, GHSA-c859-jr93-m5j4); the fixed releases would have
-  added a new package to the tree. No shipped file changes. Drop this entry when
-  a re-vendor brings an upstream tree without those versions.
+This is the whole delta at the current pin. The dated entries further down are history and
+describe older layouts.
 
-- **Per-worktree `git status` cache:** `getGitStatus` in `src/git.ts` (built
-  to `dist/git.js`) keeps the whole parsed status (branch, ahead/behind, file counts, line
-  diffs) in `${XDG_CACHE_HOME:-~/.cache}/himmel/claude-hud-git-<hash of worktree path>.json`,
-  keyed on the `HEAD` file, the commit it names, the index's mtime and size, and
-  `packed-refs`, and dropped after 5 s (`refreshMs`, for untracked files and unstaged edits).
-  A hit starts no git program; any unreadable or corrupt file runs git as before. It is
-  skipped when `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_COMMON_DIR` or
-  `GIT_CEILING_DIRECTORIES` is set. Tests:
-  `tests/git-cache.test.js`. Its test repositories set `maintenance.auto=false`, so git
-  starts no background maintenance that could outlive a test's clean-up.
+- **Left out: upstream's GitHub bot.** `maintainer/`, `.github/workflows/maintain.yml`,
+  `verify/maintainer.check.mjs` and `verify/lib/fake-github.mjs` are not vendored. They run an
+  agent on GitHub's machines that holds tokens, changes users and firewall rules with `sudo`,
+  and posts and merges. The HUD does not use them and upstream does not ship them to users
+  either (`files` in `package.json`). `CLAUDE.md` and `ARCHITECTURE.md` still name them.
+- **Left out: upstream's end-to-end check.** `verify/e2e.check.mjs` with its two helpers
+  `verify/lib/claude-code.mjs` and `verify/lib/fake-api.mjs`. It downloads a Claude Code and
+  installs the plugin into it; himmel never runs it, and himmel's own rule lets only named files
+  run a plugin install. `verify/run.mjs` takes every check it finds, so it needs no change.
+- **`display.customLineCommand`:** a shell command from the user's own config whose output (up
+  to 10 lines of 200 characters, 3 s, 10 KB) becomes the HUD's last lines. It needs
+  `CLAUDE_HUD_ALLOW_EXTRA_CMD`. New file `custom-line-cmd.mjs` runs it; `collector.mjs` reads the
+  key and offers the `customLines` probe; `hud.mjs` passes it in; `src/extra-cmd.ts` cleans and
+  cuts the output; `src/main.ts`, `src/channel.ts`, `src/types.ts`, `src/render/expanded.ts` and
+  `src/render/compact.ts` carry and append it; `src/config.ts` and `src/schema.ts` know the key
+  (cut, never sanitized: the string is executed). `hud set` refuses it (`src/commands.ts`,
+  `CAPABILITY_KEYS`). Test: `tests/custom-line-cmd.test.js`.
+- **Context snapshot writer:** `context-cache.mjs`, called by `hud.mjs` once the input is read,
+  writes `<config>/plugins/claude-hud/context-cache/<sha256(resolved transcript path)>.json` for
+  `scripts/context-fill.sh`. Path, field names and types must stay as they are. It does not run
+  on a Node below 22.18, where the HUD prints only its upgrade line.
+  Test: `tests/context-cache.test.js`.
+- **Git answer cache:** `git-cache.mjs`, used by the git probes in `collector.mjs`, keeps git's
+  raw answers per worktree in
+  `${XDG_CACHE_HOME:-~/.cache}/himmel/claude-hud-git-<hash of worktree path>.json`, keyed on the
+  `HEAD` file, the commit it names, the index's time and size, and `packed-refs`, for 5 s. A
+  timeout is never kept. It is off when `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`,
+  `GIT_COMMON_DIR` or `GIT_CEILING_DIRECTORIES` is set. Test: `tests/git-cache.test.js`.
+- **Session-token cache split:** `cache-w` and `cache-r` instead of one `cache` figure
+  (`src/render/parts.ts`, `format.cacheWrite` / `format.cacheRead` in every `src/i18n/` file,
+  `tests/render.test.js`, `tests/golden/expected.txt`).
+- **Golden fixture home:** `home/user` instead of upstream's folder name in
+  `tests/golden.test.js` and `tests/golden/expected.txt`.
+- **Settings of the collector:** `userSettings` in `collector.mjs` lets a section that is no
+  object in `claude-hud.json` hide the one in `config.json`, as `mergeOverrides` in
+  `src/config.ts` does, so `"display": null` also stops `customLineCommand`. Test:
+  `tests/custom-line-cmd.test.js`.
+- **Old-Node line:** `hud.mjs` says "Update Node to see the status line." instead of naming
+  `/hud`, which himmel does not install (`verify/launcher.check.mjs` expects it, and copies
+  himmel's three own `.mjs` files too).
+- **No model in a help text:** the text for `display.showAgentEffort` in `src/schema.ts` says
+  "model name" in its example instead of naming one model. To offer upstream.
+- **Plugin versions:** `.claude-plugin/plugin.json` and `.claude-plugin/marketplace.json` keep
+  himmel's own `version`.
+
+- **Re-vendored to upstream v0.23.1 `932c5de` (2027-01-01):** upstream rebuilt the tool.
+  There is no build any more: Node 22.18 or newer runs the TypeScript in `src/` directly, in a
+  second process that Node's permission model and `fence.mjs` shut in (no programs, no network, writes only to
+  `<config>/plugins/claude-hud/data/`). `hud.mjs` starts it, `collector.mjs` is the only file
+  that runs git, `fence.mjs` limits imports, and `dist/index.js` is now a three-line stub, so the
+  wired command stays the same. `commands/` became the `/hud` skill (`skills/hud/`) and
+  `hud install` (`install.mjs`); himmel uses neither. New files beside the config: `data/`,
+  `stripped/` and `heartbeat.json` (the last render's input, mode 0600). Applied by copying
+  upstream's tree and porting the delta above by hand. Absorbed by upstream: the removal of the
+  `c8` coverage tool, and with it the `brace-expansion` and `cross-spawn` lockfile floors (none
+  of the three is in the lockfile now). The `display.customLineCommand` row in `README.md` went
+  with upstream's option table; `hud schema` describes the key. `tests/golden/expected.txt` was
+  edited by hand for the cache split.
 
 - **Display config:** `config/himmel-config.json` sets
   `display.showEffortLevel: true` and `display.contextValue: "both"` so the
@@ -438,10 +481,11 @@ protected: editing it without bumping the pin trips the guard.
   fire on any lockfile GitHub detects, config directory or not. So a security
   bump can land here WITHOUT a re-vendor, and the vendored tree then legitimately
   differs from `pinned_upstream_tree` by those hunks. Landed so far:
+  (all struck at v0.23.1, whose lockfile has neither package)
   `brace-expansion` 5.0.6 → 5.0.7 (dev-only transitive, PR #1374 /
   `a386a624`); `brace-expansion` 5.0.7 → 5.0.9
   (dev-only transitive via minimatch `^5.0.2`, dependabot alert #26)
-  — **still carried** (a later re-vendor resolves it to 5.0.12):
+  — carried until v0.23.1:
   upstream `939eb66`, `d46bbd7` (v0.9.0) and `33b51db` (v0.10.0)
   still pin `brace-expansion` 5.0.6, so the `ef5f1c8`, `939eb66` and `d46bbd7`
   re-vendors kept the 5.0.9 floor per the re-vendor rule below rather than taking upstream's

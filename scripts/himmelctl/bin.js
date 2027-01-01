@@ -3005,7 +3005,7 @@ async function printAdopterEpilogue(answers, derived, dryRun, pluginResult, vaul
     configLoadFailed: lr.configLoadFailed,
     gitHooks: dryRun ? null : gitGateHooksState(),
     userSlug: (dryRun || !answers.devOverlay) ? null : userSlugState(),
-    workspaceTrust: dryRun ? null : applyWorkspaceTrust(),
+    workspaceTrust: !which('claude') ? undefined : dryRun ? null : applyWorkspaceTrust(),
     sessionEndHook: dryRun ? null : sessionEndHookOnDisk(answers.scope),
     commitOnMain: commitOnMainState(answers, dryRun),
   });
@@ -5336,6 +5336,7 @@ function cmdConfigSetCommit(rest, value, args) {
       return 2;
     }
     if (cr.tracker === 'none') {
+      if (value === 'off') return writeConfigVar('TICKET_ID_REQUIRED', '0', args, [behaviourConfigLib.writeTarget('TICKET_ID_REQUIRED')]) ? 0 : 1;
       console.error("himmelctl: config set: commit.ticketIdRequired needs a tracker; set commit.tracker to 'jira' or 'local' first");
       return 2;
     }

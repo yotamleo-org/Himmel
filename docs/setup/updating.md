@@ -40,7 +40,7 @@ machine, and where it is wired.
 | A git checkout (`git clone`), no release channel recorded | `git pull --ff-only` on the checked-out branch, then the rest of the chain | [The update chain](#the-update-chain) |
 | A git checkout with `channel: stable` or `pre` (what `himmelctl install` records on a new station) | Detaches onto the newest matching release tag; never downgrades | [Release channels](#release-channels) |
 | A release tarball with the versioned layout (`~/.local/share/himmel/<version>/`, `current` symlink) | `himmelctl update` downloads, verifies and swaps `current` | [Installs without a git checkout](#installs-without-a-git-checkout) |
-| A native package (the Arch recipe installs to `/opt/himmel`) | Your package manager. The Arch package is not on the AUR yet: build and install the newer recipe from [`packaging/aur/`](../../packaging/aur/) with `makepkg -si` | [Installs without a git checkout](#installs-without-a-git-checkout) |
+| A native package (the Arch recipe installs to `/opt/himmel`) | Your package manager. The Arch package is not on the AUR yet: set the new version and its checksum in [`packaging/aur/PKGBUILD`](../../packaging/aur/PKGBUILD), then run `makepkg -si` there | [Installs without a git checkout](#installs-without-a-git-checkout) |
 
 **Where it is wired** (the installation scope you chose at install):
 
@@ -146,11 +146,13 @@ bash ~/himmel/scripts/adopt.sh --profile core --scope project --dry-run
    that file and the folder with a copy of it as it was
    (`~/.himmel/state/graphify-entries-backups/`); delete the copies once you
    are happy.
-5. **Project scope only:** from the project root, re-run the install without
-   `--dry-run`. Each copy it replaces is backed up under the install's
+5. **Your projects.** Each project has its own copies of himmel's hooks and scripts. At its
+   end the update names each project whose copies are older, with the line to run.
+   `bash ~/himmel/scripts/himmel-update.sh --projects` renews all of them that have
+   nothing uncommitted. Each copy it replaces is backed up under the install's
    provenance directory (`provenance-backups/`). Commit the result through a
    branch and PR, as you committed the install
-   ([install.md](install.md#persist-commit-it-before-you-branch)):
+   ([install.md](install.md#persist-commit-it-before-you-branch)). By hand, from the project root:
 
    ```bash
    bash ~/himmel/scripts/adopt.sh --profile core --scope project
@@ -210,7 +212,8 @@ release yet reads `n/a` and does not change the exit code. Then:
   change that value: make the two agree yourself.
 - **The pull refused a dirty tree.** If you changed nothing yourself and
   `git -C ~/himmel status --short` names only `scripts/jira/package-lock.json`, an
-  older installer changed it. Run
+  older installer changed it. A newer update puts that file back by itself; the one in
+  v1.1.2 and v1.1.3-pre.3 cannot. Run
   `git -C ~/himmel checkout -- scripts/jira/package-lock.json` and update again.
   Changes of your own: commit or stash, then re-run. To keep
   local tracked diffs on purpose, autostash them for one run:
@@ -555,6 +558,7 @@ the script directly for that:
 | `-v`, `-vv`, `-vvv`, `--verbose` | Print every step, as the script always did. |
 | `--no-color` | Never colour the output. |
 | `--no-sudo` | Never run `sudo`; print the exact command instead. |
+| `--projects` | Full update only: also renew himmel's copies in each recorded project that has nothing uncommitted. |
 
 Without `-vvv`, a full update and `--check` hide steps that had nothing to do
 (up to date, skipped, unchanged) and print only genuine changes, warnings and
@@ -837,7 +841,7 @@ release (a pre-release too, as long as no newer full version exists), verifies i
 logged in), extracts it into a new version directory and only then swaps
 `current`. A failed download or verify leaves `current` untouched. The previous
 version is kept, so `ln -sfn <previous-version> ~/.local/share/himmel/current`
-rolls back. For a native package, use the package manager (Arch: build the newer
+rolls back. For a native package, use the package manager (Arch: set the new version in the
 recipe, as in the table at the top). For any other tarball install, download the next release tarball from
 the [releases page](https://github.com/yotamleo-org/Himmel/releases), verify its
 sha256 checksum, and extract it into a fresh directory (or remove the old

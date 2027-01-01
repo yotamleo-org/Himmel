@@ -411,6 +411,8 @@ KF_G2_SUITES=(
   scripts/ci/test-impacted-selection.sh
   scripts/cr/test-blast-scope.sh
   scripts/cr/test-clear-cr-marker.sh
+  scripts/cr/test-clear-cr-marker-b.sh
+  scripts/cr/test-clear-cr-marker-c.sh
   scripts/cr/test-pr-check-env.sh
   scripts/handover/test-merge-on-green.sh
   scripts/ci/test-ship-gate-Judge-and-settle.sh
@@ -502,7 +504,7 @@ kf_group2() {
     if [ "$(cat "$logdir/$idx.rc" 2> /dev/null)" = 0 ]; then
       kf_ok "group 2 $suite"
     else
-      kf_bad "group 2 $suite (rc=$(cat "$logdir/$idx.rc" 2> /dev/null); last lines: $(tail -n 8 "$logdir/$idx.log" | tr '\n' '|'))"
+      kf_bad "group 2 $suite (rc=$(cat "$logdir/$idx.rc" 2> /dev/null); failures: $(grep -m 20 -E '^[[:space:]]*\[?(FAIL|FAILED|FATAL|not ok)([^[:alnum:]_]|$)' "$logdir/$idx.log" | cut -c1-300 | tr '\n' '|'); last lines: $(tail -n 8 "$logdir/$idx.log" | tr '\n' '|'))"
     fi
   done
 }

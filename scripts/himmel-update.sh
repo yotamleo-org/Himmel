@@ -49,6 +49,23 @@ is_dirty_tracked() {
     [ -n "$out" ]
 }
 
+JIRA_LOCK=scripts/jira/package-lock.json
+restore_own_lock_change() {
+    [ "$(git -C "$ROOT" status --porcelain --untracked-files=no)" = " M $JIRA_LOCK" ] || return 0
+    [ -z "$(git -C "$ROOT" diff --summary -- "$JIRA_LOCK")" ] || return 0
+    git -C "$ROOT" show "HEAD:$JIRA_LOCK" | jq --indent 2 --slurpfile mine "$ROOT/$JIRA_LOCK" '
+        .packages |= with_entries((($mine[0].packages[.key] // {}) | [has("libc"), has("peer")]) as $has
+        | if $has[0] then . else del(.value.libc) end | if $has[1] then . else del(.value.peer) end)' |
+        cmp -s - "$ROOT/$JIRA_LOCK" || return 0
+    git -C "$ROOT" restore -- "$JIRA_LOCK" || return 0
+    echo "update: put $JIRA_LOCK back. An earlier install or update of Himmel had changed it, and it held nothing of yours."
+}
+
+lock_change_hint() {
+    git -C "$ROOT" diff --quiet HEAD -- "$JIRA_LOCK" 2>/dev/null ||
+        printf ' If you did not change %s yourself, put it back with: git -C %q restore --staged --worktree -- %s' "$JIRA_LOCK" "$ROOT" "$JIRA_LOCK"
+}
+
 report_plugin_gap() {
     local market_json="${HIMMEL_MARKETPLACE_JSON:-$ROOT/marketplace/.claude-plugin/marketplace.json}"
     local installed_json="${HIMMEL_INSTALLED_PLUGINS_JSON:-$HOME/.claude/plugins/installed_plugins.json}"
@@ -1013,6 +1030,46 @@ _listed_projects() {
     node "$ROOT/scripts/himmelctl/lib/state.js" list-targets --json | jq -r '.[].path' | tr -d '\r'
 }
 
+report_projects_behind() {
+    local adopt="$ROOT/scripts/adopt.sh" dir out behind=() renew=() q
+    [ -f "$adopt" ] || return 0
+    while IFS= read -r dir; do
+        [ -n "$dir" ] && [ -f "$dir/scripts/hooks/check-commit-msg.sh" ] && [ ! "$dir" -ef "$ROOT" ] || continue
+        if ! out=$(cd "$dir" && bash "$adopt" --profile core --scope project --dry-run 2>&1 </dev/null); then
+            echo "    not checked: $dir (the preview of its copies failed)"
+            continue
+        fi
+        if grep -qE '^  would (replace|add) ' <<< "$out"; then behind+=("$dir"); fi
+    done <<EOF
+$(_listed_projects)
+EOF
+    [ "${#behind[@]}" -gt 0 ] || return 0
+    if [ -n "${UPD_PROJECTS:-}" ]; then
+        printf '\n==> your projects\n'
+        for dir in "${behind[@]}"; do
+            if ! out=$(git -C "$dir" status --porcelain 2>&1) || [ -n "$out" ]; then
+                renew+=("$dir")
+                echo "    left alone: $dir has changes that are not committed"
+            elif out=$(cd "$dir" && bash "$adopt" --profile core --scope project 2>&1 </dev/null); then
+                echo "    renewed: $dir (commit it through a branch, as you committed the install)"
+            else
+                renew+=("$dir")
+                echo "    failed: $dir"
+                printf '%s\n' "$out" | tail -5 | sed 's/^/        /'
+            fi
+        done
+    else
+        renew=("${behind[@]}")
+    fi
+    [ "${#renew[@]}" -gt 0 ] || return 0
+    printf '\n==> these projects still have the older copies of Himmel; to renew one, run its line and commit the result:\n'
+    for dir in "${renew[@]}"; do
+        printf -v q 'cd %q && bash %q --profile core --scope project' "$dir" "$adopt"
+        echo "    $q"
+    done
+    [ -n "${UPD_PROJECTS:-}" ] || echo "    or all that have nothing uncommitted: bash $(printf '%q' "$ROOT/scripts/himmel-update.sh") --projects"
+}
+
 rewire_statusline() {
     local settings="${CLAUDE_USER_SETTINGS:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json}"
     local dir
@@ -1871,6 +1928,11 @@ update_config_ui() {
     echo "==> config UI rebuild (scripts/config-ui/agui-web/dist)"
     bun=$(resolve_bun 2>/dev/null) || bun=""
     if [ -z "$bun" ]; then
+        if [ ! -d "$web/dist" ] && [ ! -e "${HIMMELCTL_SYSTEMD_USER_UNIT_DIR:-$HOME/.config/systemd/user}/$unit" ]; then
+            rm -f "$pending"
+            STATUS_config_ui="skipped"; DETAIL_config_ui="not set up here — to use it, install bun (https://bun.sh) and run: himmelctl ui"
+            return 0
+        fi
         mkdir -p "${pending%/*}" 2>/dev/null && : > "$pending" 2>/dev/null || true
         STATUS_config_ui="failed"; DETAIL_config_ui="bun not on PATH — the config UI was not rebuilt; $unit (if running) still serves the old build; install bun, the next update retries"
         return 1
@@ -1969,7 +2031,7 @@ update_cgroup_watch() {
     fi
     [ "$gitdir" = "$common" ] || return 0
     for name in warden sampler; do
-        unit="himmel-cgroup-$name.service"; files="cgroup-sampler.ts ../himmelctl/lib/cgroup.js ../config-ui/station-pressure.ts ../config-ui/token-file.ts"
+        unit="himmel-cgroup-$name.service"; files="cgroup-sampler.ts ../handover/chief-kit/redact.mjs ../himmelctl/lib/cgroup.js ../config-ui/station-pressure.ts ../config-ui/token-file.ts"
         [ "$name" != warden ] || files="cgroup-warden.ts ../config-ui/agui/fleet.ts $files"
         grep -Fxq "ExecStart=/usr/bin/env bun $dir/cgroup-$name.ts" "$units/$unit" 2>/dev/null || continue
         state=$(systemctl --user is-active "$unit" 2>/dev/null) || true
@@ -4236,7 +4298,7 @@ _channel_follow() {
         fi
         if is_dirty_tracked "$ROOT"; then
             STATUS_pull="failed"
-            DETAIL_pull="checkout has uncommitted changes — refusing to switch onto $tag with a dirty tree; commit or stash your changes, then re-run"
+            DETAIL_pull="checkout has uncommitted changes — refusing to switch onto $tag with a dirty tree; commit or stash your changes, then re-run.$(lock_change_hint)"
             return 1
         fi
         before="$describe"
@@ -4493,6 +4555,9 @@ Options (any position):
                       NO_COLOR is set)
   --no-sudo           never run sudo; print the exact command instead (afk-sudo
                       root helper refresh)
+  --projects          full update only: also renew Himmel's copies in each
+                      recorded project that has nothing uncommitted; you commit
+                      the result. Without it the update names those projects
   --refresh-external  retry every external item now (manual-tier marketplaces,
                       unversioned or project-only plugins, stale pins) instead of
                       waiting out HIMMEL_UPDATE_EXTERNAL_TTL_HOURS
@@ -4830,6 +4895,7 @@ for upd_a in "$@"; do
         --no-color) UPD_NO_COLOR=1 ;;
         --no-sudo) UPD_NO_SUDO=1 ;;
         --refresh-external) UPD_REFRESH_EXTERNAL=1 ;;
+        --projects) UPD_PROJECTS=1 ;;
         --skip) upd_skip_next=1; upd_skip_given="$upd_skip_given," ;;
         *) upd_args+=("$upd_a") ;;
     esac
@@ -4901,7 +4967,7 @@ if [ ! -e "$ROOT/.git" ] && { [ "${1:-}" != "--plugins-check" ] && [ "${1:-}" !=
     if [ -L "$(dirname "$ROOT")/current" ] && [ "$(dirname "$ROOT")/current" -ef "$ROOT" ]; then
         NONGIT_ROUTE="run \`himmelctl update\` — this is a versioned release-tarball install ($(dirname "$ROOT")/current), which it updates by download, sha256 verify, extract into a new version directory and an atomic swap of current"
     else
-        NONGIT_ROUTE="update through the package manager that installed it (Arch: pacman -Syu himmel), or download the next release tarball from the releases page, verify its sha256 checksum and extract it into a fresh directory (or remove $ROOT first) — extracting over the existing tree keeps files the new release deleted"
+        NONGIT_ROUTE="use the way it was installed: for an Arch package, set the new version and checksum in packaging/aur/PKGBUILD and run makepkg -si there (himmel is not on the AUR yet); for a release tarball, download the next release tarball from the releases page, verify its sha256 checksum and extract it into a fresh directory (or remove $ROOT first) — extracting over the existing tree keeps files the new release deleted"
     fi
     if [ "${1:-}" != "--check" ] && [ "${1:-}" != "--dry-run" ]; then
         echo "update: $ROOT is not a git checkout (no .git), so there is no upstream to pull — nothing was changed." >&2
@@ -4953,11 +5019,12 @@ if [ "${1:-}" = "--only" ]; then
     only_rc=0
     case "$only_item" in
         pull)
+            restore_own_lock_change
             if is_dirty_tracked "$ROOT"; then
                 if [ "${HIMMEL_UPDATE_AUTOSTASH:-}" = "1" ]; then
                     echo "update --only pull: dirty tree — HIMMEL_UPDATE_AUTOSTASH=1, autostashing local changes around the pull." >&2
                 else
-                    echo "update --only pull: checkout has uncommitted changes — refusing to pull into a dirty tree." >&2
+                    echo "update --only pull: checkout has uncommitted changes — refusing to pull into a dirty tree.$(lock_change_hint)" >&2
                     echo "        (or set HIMMEL_UPDATE_AUTOSTASH=1 to autostash them around the pull)." >&2
                     exit 1
                 fi
@@ -5132,6 +5199,7 @@ upd_print_parts() {
     echo "    - Codex hook approval check (report only)"
     echo "    - restart notice for running sessions (report only)"
     echo "    - station proof run (scripts/proof/run.sh)"
+    echo "    - projects with older copies of Himmel (named only; --projects renews them)"
 }
 
 if [ "${1:-}" = "--check" ] || [ "${1:-}" = "--dry-run" ]; then
@@ -5211,6 +5279,7 @@ fi
 
 branch=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "?")
 
+skipped pull || restore_own_lock_change
 if ! skipped pull && is_dirty_tracked "$ROOT"; then
     if [ "${HIMMEL_UPDATE_AUTOSTASH:-}" = "1" ]; then
         echo "" >&2
@@ -5218,7 +5287,7 @@ if ! skipped pull && is_dirty_tracked "$ROOT"; then
     else
         echo "" >&2
         echo "update: checkout has uncommitted changes — refusing to pull into a dirty tree." >&2
-        echo "        commit or stash your changes, then re-run." >&2
+        echo "        commit or stash your changes, then re-run.$(lock_change_hint)" >&2
         echo "        (or set HIMMEL_UPDATE_AUTOSTASH=1 to autostash them around the pull)." >&2
         exit 1
     fi
@@ -5420,4 +5489,5 @@ report_running_sessions || true
 report_session_restart_required
 [ ! -f "$ROOT/scripts/proof/run.sh" ] || bash "$ROOT/scripts/proof/run.sh" </dev/null || true
 report_codex_hook_trust
+report_projects_behind
 [ -z "$UPD_LEFT" ] || printf '\n==> attention: himmel update is NOT complete — skipped: %s\n' "$UPD_LEFT"

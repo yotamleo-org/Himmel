@@ -101,6 +101,24 @@ test("after a failed poll the next one asks for the body, not a 304 that leaves 
   expect(seen.data).toEqual([{ version: 1 }, { version: 1 }]);
 });
 
+test("13711: a poll that gets no answer ends after half a minute as an error, and the next one asks again", async () => {
+  const p = page(), real = p.env.fetch, timeout = AbortSignal.timeout, limits: number[] = [], stop = new AbortController();
+  AbortSignal.timeout = (ms) => { limits.push(ms); return stop.signal; };
+  p.env.fetch = (_url, init) => new Promise((_, no) => init.signal?.addEventListener("abort", () => no(init.signal!.reason)));
+  try {
+    const { seen } = watch(p);
+    await p.settle();
+    await p.advance(29_000);
+    expect([limits, seen.errors]).toEqual([[30_000], []]);
+    stop.abort(new Error("no answer"));
+    await p.settle();
+    expect(seen.errors).toEqual(["no answer"]);
+    p.env.fetch = real;
+    await p.advance(5_000);
+    expect(seen.data).toEqual([{ version: 1 }]);
+  } finally { AbortSignal.timeout = timeout; }
+});
+
 test("a 200 and a 304 both date the data by the page's own clock and the age the server says", async () => {
   const p = page();
   let age = 1_000;

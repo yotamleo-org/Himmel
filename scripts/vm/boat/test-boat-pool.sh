@@ -1550,8 +1550,9 @@ SH
     mkdir "$CASE/gitbin"
     cat >"$CASE/gitbin/git" <<SH
 #!/usr/bin/env bash
-case " \$* " in *" fetch "*) "$(command -v git)" config --get-regexp '^(http|credential)' >>"$CASE/logins"; echo fetch >>"$CASE/logins" ;; esac
-exec "$(command -v git)" "\${@/#https:\/\/github.com\/acme\/widgets.git/$CASE/public}"
+case " \$* " in *" fetch "*) "$(command -v git)" config --get-regexp '^(http|credential)' >>"$CASE/logins"; echo fetch >>"$CASE/logins"
+    exec "$(command -v git)" "\${@/#https:\/\/github.com\/acme\/widgets.git/$CASE/public}" ;; esac
+exec "$(command -v git)" "\$@"
 SH
     chmod +x "$CASE/gitbin/git"
     wrap_boat <<SH
@@ -1567,6 +1568,10 @@ SH
     check "a fresh sandbox: the fetch sees no login the machine holds" test "$(cat "$CASE/logins" 2>/dev/null)" = fetch
     check "a fresh sandbox: only the file that differs is sent" test "$(sent)" = a.txt
     seeded="$(tree_of bx_fake1)"
+    run -- git remote get-url origin
+    check "the copy names the public repository as its origin" printed https://github.com/acme/widgets.git
+    run -- git push origin HEAD:refs/heads/made-up
+    check "a push from the copy goes nowhere" said "'no-push' does not appear to be a git repository"
     jq '.sandboxes[].worktree = ""' "$CASE/pool/shared/pool.json" >"$CASE/pool.tmp" && mv "$CASE/pool.tmp" "$CASE/pool/shared/pool.json"
     rm "$CASE/public"
     : >"$F/pushed.log"
@@ -1581,6 +1586,8 @@ SH
     run -- cat a.txt
     check "an address with more than owner and name: the run passes" printed changed
     check "an address with more than owner and name: it is not sent to the machine" bash -c '! grep -qF made-up "$0"' "$F/calls.log"
+    run -- sh -c 'test -z "$(git remote)"'
+    check "an address with more than owner and name: the copy has no origin" rc_is 0
 
     two_trees "unlike-$1"
     run -- true
@@ -3234,13 +3241,13 @@ insta_may() {
 }
 POLICY
     jq -n --arg policy "$CASE/policy" '{kind:"instabox",atOnce:3,startsPerDay:7,org:"demo",snapshot:"clean",
-        repository:"https://github.com/example/project",policyDir:$policy}' >"$CASE/entry"
+        repository:"https://github.com/example/project",policyDir:$policy,maxCredit:50}' >"$CASE/entry"
     places() {
         jq -n --slurpfile e "$CASE/entry" '{vm:{places:[$ARGS.positional[]
             | if . == "instabox" then $e[0] else {kind:., atOnce:12, startsPerDay:60} end]}}' --args "$@" >"$CASE/home/.himmel/config.json"
     }
     places boat instabox
-    jq -n '{org:{id:"demo"}, machines:0, limits:{maxMachines:4}, cost:{autoTopUp:false, allowanceUSD:4, creditsUSD:6, costUSD:1, extraStartsUSD:0, overageUSD:0, starts:{enforced:true, extraMonthUSD:0, nextStartUSD:0, extraStarts:"fail",
+    jq -n '{org:{id:"demo"}, machines:0, limits:{maxMachines:4}, cost:{allowanceUSD:4, creditsUSD:6, creditsUsedUSD:0, costUSD:1, extraStartsUSD:0, overageUSD:0, starts:{enforced:true, extraMonthUSD:0, nextStartUSD:0, extraStarts:"fail",
         windows:[("day","hour","minute") | {window:., used:1, included:8}]}}}' >"$F/usage"
     echo '{"limits":{"spendCapUSD":9}}' >"$F/workspace"
     run -- bash scripts/t/test-ok.sh
@@ -3250,6 +3257,16 @@ POLICY
     check "second service: exact commit" said "commit=$head exit=0"
     check "second service: server expiry and neither kind of secret" grep -qE '^create .*--delete-after [0-9]+[ms] .*--no-vault --secrets none' "$F/second"
     check "second service: deleted" grep -q '^rm ' "$F/second"
+    copy_origin() {
+        check "second service, $1: the copy names the public repository as its origin" \
+            test "$(git -C "$2" config remote.origin.url)" = https://github.com/example/project
+        git -C "$2" push origin HEAD:refs/heads/made-up >"$CASE/push.out" 2>&1
+        check "second service, $1: a push from the copy goes nowhere" grep -q "'no-push' does not appear to be a git repository" "$CASE/push.out"
+    }
+    GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="url.$WT.insteadOf" GIT_CONFIG_VALUE_0=https://github.com/example/project \
+        sh "$F/copy" "$CASE/copy" https://github.com/example/project "$head" >/dev/null 2>&1
+    check "second service, public commit: the copy holds it" test "$(git -C "$CASE/copy" rev-parse HEAD)" = "$head"
+    copy_origin "public commit" "$CASE/copy"
     check "second service: Boat has no start" calls_are new 0
     cp "$F/limits.json" "$CASE/limits.kept"
     cp "$CASE/evidence/gates/oc1.json" "$CASE/oc1.kept"
@@ -3333,7 +3350,7 @@ POLICY
         jq "$why" "$F/free" >"$F/usage"
         run -- true
         check "no prepaid money: $why" rc_is 125
-        check "no prepaid money: reason" said "no prepaid money left"
+        check "no prepaid money: reason" said "no money left on the plan"
     done
     jq '.cost.costUSD = 7.5' "$F/free" >"$F/usage"
     cp "$F/second" "$CASE/second.kept"
@@ -3361,20 +3378,43 @@ POLICY
         run -- true
         check "used credit is counted once: $why" said "provider=instabox"
     done
-    for why in '.cost.autoTopUp = true' 'del(.cost.autoTopUp)' '.cost.autoTopUp = "false"'; do
+    jq '.cost.remainingUSD = null' "$F/free" >"$F/usage"
+    run -- true
+    check "no figure for the spend cap: runs" said "provider=instabox"
+    jq '.cost.remainingUSD = 2.5' "$F/free" >"$F/usage"
+    run -- true
+    check "the spend cap leaves enough: runs" said "provider=instabox"
+    for why in '.cost.remainingUSD = 2' '.cost.remainingUSD = "9"' '.cost.remainingUSD = false' '.cost.remainingUSD = 2.1 | .cost.extraStartsUSD = 0 | .cost.starts.extraMonthUSD = 0.15'; do
         jq "$why" "$F/free" >"$F/usage"
         run -- true
-        check "no maxCredit, top-up not off: $why" rc_is 125
-        check "no maxCredit, top-up not off: names the setting" said "set maxCredit"
+        check "the spend cap is near or unreadable: $why" rc_is 125
+        check "the spend cap is near or unreadable: reason" said "under the spend cap"
     done
-    cp "$CASE/entry" "$CASE/entry.plain"
+    jq 'del(.maxCredit)' "$CASE/entry" >"$CASE/entry.plain"
+    cp "$CASE/entry.plain" "$CASE/entry"
+    places boat instabox
+    for why in . '.cost.creditsUSD = 0' "$pay"; do
+        jq "$why" "$F/free" >"$F/usage"
+        run -- true
+        check "no maxCredit, the plan has room: runs: $why" said "provider=instabox"
+    done
+    for why in '.cost.costUSD = 2' '.cost.costUSD = 7.5' "$pay | .cost.costUSD = 6 | .cost.overageUSD = 2" '.cost.costUSD = 4 | .cost.remainingUSD = 9' \
+        '.cost.costUSD = 4 | .cost.creditsUSD = 0' '.cost.costUSD = 4 | .cost.remainingUSD = 1'; do
+        jq "$why" "$F/free" >"$F/usage"
+        run -- true
+        check "no maxCredit, the plan is used up, bought credit is there: $why" rc_is 125
+        check "no maxCredit, the plan is used up: names the setting" said "bought credit is used only when maxCredit is set"
+    done
+    jq 'del(.cost.costUSD)' "$F/free" >"$F/usage"
+    run -- true
+    check "no maxCredit, the cost cannot be read: refused" rc_is 125
     jq '.maxCredit = 10' "$CASE/entry.plain" >"$CASE/entry"
     places boat instabox
-    jq '.cost.autoTopUp = true | .cost.creditsUsedUSD = 7' "$F/free" >"$F/usage"
+    jq '.cost.creditsUsedUSD = 7' "$F/free" >"$F/usage"
     run -- true
     check "credit used under maxCredit: runs" said "provider=instabox"
     for why in '.cost.creditsUsedUSD = 8' 'del(.cost.creditsUsedUSD)' '.cost.creditsUsedUSD = "0"'; do
-        jq ".cost.autoTopUp = false | .cost.creditsUsedUSD = 0 | $why" "$F/free" >"$F/usage"
+        jq ".cost.creditsUsedUSD = 0 | $why" "$F/free" >"$F/usage"
         run -- true
         check "maxCredit reached or unreadable: $why" rc_is 125
         check "maxCredit reached or unreadable: reason" said "reaches maxCredit"
@@ -3388,7 +3428,7 @@ POLICY
     check "the next start would pass maxCredit: reason" said "reaches maxCredit"
     jq '.maxCredit = 50' "$CASE/entry.plain" >"$CASE/entry"
     places boat instabox
-    jq '.cost = {allowanceUSD: 100, costUSD: 0.9, creditRemainingUSD: 99.1, overageUSD: 0, creditsUSD: 0, creditsUsedUSD: 9.86, autoTopUp: true,
+    jq '.cost = {allowanceUSD: 100, costUSD: 0.9, creditRemainingUSD: 99.1, overageUSD: 0, creditsUSD: 0, creditsUsedUSD: 9.86, remainingUSD: 100.1,
         starts: (.cost.starts + {extraStarts: "pay", nextStartUSD: 0, extraStartUSD: 0.05, extraDayCapUSD: 15, extraMonthUSD: 0})}' "$F/free" >"$F/plan"
     cp "$F/plan" "$F/usage"
     run -- true
@@ -3398,7 +3438,7 @@ POLICY
         jq "$why" "$F/plan" >"$F/usage"
         run -- true
         check "on the plan: $why" rc_is 125
-        check "on the plan: reason" said "no prepaid money left"
+        check "on the plan: reason" said "no money left on the plan"
     done
     jq '.cost.starts.windows[1].used = 8' "$F/plan" >"$F/usage"
     run -- true
@@ -3883,6 +3923,9 @@ SH
     run --pool alone -- true
     check "InstaBox alone: an unpublished worktree head runs" said "commit=$unpublished exit=0"
     check "InstaBox alone: its committed tree was sent" grep -qx './a.txt' "$F/received"
+    sed "s|/data/home/pool-[a-z0-9-]*|$CASE/sent|g" "$F/copy" >"$CASE/copy.sh"
+    tar -C "$WT" --exclude=./.git -cf - . | sh "$CASE/copy.sh" >/dev/null 2>&1
+    copy_origin "sent commit" "$CASE/sent"
     check "InstaBox alone: two starts" test "$(grep -c '^create ' "$F/second")" = 2
     git -C "$WT" update-ref refs/remotes/origin/main HEAD
     : >"$CASE/policy/seen"
