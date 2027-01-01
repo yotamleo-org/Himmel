@@ -3,7 +3,7 @@
 Every PR carries a Jira ticket. Search first:
 
 ```bash
-node <repo-root>/scripts/jira/dist/index.js list --jql "project = HIMMEL AND summary ~ 'graphify' AND statusCategory != Done" --limit 10
+node <repo-root>/scripts/jira/dist/index.js list --jql "project = HIMMEL AND summary ~ 'bun' AND statusCategory != Done" --limit 10
 ```
 
 Reuse an open ticket for this exact bump if one exists; otherwise file one

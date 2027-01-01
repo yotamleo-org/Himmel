@@ -197,23 +197,6 @@ export function renderVm(vm, plain = false) {
     <button class="btn" data-act="vm-save">save</button>${msg}</div>`);
 }
 
-export function renderReports(rs, plain = false) {
-  const box = (inner) => machineBox(plain, "reports", "Reports and shifts", "Where the Morning report's day starts and how a shift is cut. A new day start applies from the next report on; past reports keep the window they were made with.",
-    "Where the Morning report's day starts and how a shift is cut (reports.* in the himmel config). A new day start applies from the next report on; past reports keep the window they were made with.", inner);
-  if (!rs || (!rs.data && !rs.error)) return box(`<div class="empty">loading…</div>`);
-  if (!rs.data) return box(`<div class="nodata">${esc(rs.error)}</div>`);
-  const d = rs.draft || { report_day: rs.data.report_day, idle: String(rs.data.shift_idle_min), cut1: rs.data.shift_cuts[0], cut2: rs.data.shift_cuts[1], minrun: String(rs.data.shift_min_run_h) };
-  const radio = (v, label) => `<label><input type="radio" name="report_day" data-rs="report_day" value="${v}"${d.report_day === v ? " checked" : ""}> ${label}</label>`;
-  const msg = rs.msg ? `<div class="${rs.msg.ok ? "ro" : "nodata"}" role="status">${esc(rs.msg.text)}</div>` : "";
-  const t = (words, tech) => (plain ? words : tech);
-  return box(`<div class="card">
-    <fieldset><legend>${t("Where the day starts", "report_day: where the day starts")}</legend>${radio("local", "local midnight on the station (default)")} ${radio("utc", "UTC midnight")}</fieldset>
-    <label>${t("Idle minutes that close a shift", "shift_idle_min")} <input data-rs="idle" value="${esc(d.idle)}" inputmode="numeric" aria-label="${t("idle minutes that close a shift", "shift_idle_min")}"> ${t("(default 60)", "minutes idle close a shift (default 60)")}</label>
-    <label>${t("Day and night cut", "shift_cuts")} <input data-rs="cut1" value="${esc(d.cut1)}" placeholder="08:00" aria-label="${t("day cut", "shift_cuts day cut")}"> <input data-rs="cut2" value="${esc(d.cut2)}" placeholder="20:00" aria-label="${t("night cut", "shift_cuts night cut")}"> ${t("as HH:MM (default 08:00 and 20:00)", "day and night cut, HH:MM (default 08:00 and 20:00)")}</label>
-    <label>${t("Hours a chief must run to count", "shift_min_run_h")} <input data-rs="minrun" value="${esc(d.minrun)}" inputmode="decimal" aria-label="${t("hours a chief must run to count", "shift_min_run_h")}"> ${t("(default 4)", "hours a chief must run to count (default 4)")}</label>
-    <button class="btn" data-act="reports-save">save</button>${msg}</div>`);
-}
-
 const WT_LIMIT_ROWS = [["ceiling", "HIMMEL_WORKTREE_CEILING", "worktree ceiling", "Launching a worktree is refused once this many are live."], ["alarm", "HIMMEL_WORKTREE_ALARM", "worktree alarm", "The sweep reports a CEILING line once this many are live."]];
 const WT_SOURCE = { "config.json": "set in the machine settings", env: "set in the launching shell; the machine settings win when they set it", default: "not set" };
 function worktreeLimitRows(wt, plain) {
@@ -483,6 +466,5 @@ ${renderSettings(feed, state)}
 ${renderFleetCap(state.fleetCap)}
 ${renderReviewGate(state.reviewGate)}
 ${renderVm(state.vm)}
-${renderReports(state.reports)}
 ${renderInventory(feed, state)}`;
 }

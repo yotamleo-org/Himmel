@@ -1,17 +1,19 @@
 import type { Command } from 'commander';
 import { stationJiraBaseUrl } from '../env-file.js';
-import { liveTestContext, resolveTestProject, testProjectConfigDir } from '../live-test-guard.js';
+import { liveTestContext, markSession, resolveTestProject, testProjectConfigDir } from '../live-test-guard.js';
 
 export function registerLiveTest(program: Command): void {
   program
     .command('live-test')
-    .description('Print the live-test context and the configured Jira test project (read only)')
+    .description('Print the live-test context and the configured Jira test project; --mark records this session first')
     .option('--json', 'Print JSON (the only output form)')
-    .option('--require', 'Exit 1 unless this session carries the live-test mark; a live test runs it first')
+    .option('--mark <own>', 'Mark this session as a live test, own=<KEY>[,<KEY>] or own=none; it cannot be taken back')
+    .option('--require', 'Exit 1 unless this session carries the live-test mark; a live test runs it before writing')
     .option('--candidate <key>', 'Validate this key as the test project instead of JIRA_TEST_PROJECT')
-    .action((options: { json?: boolean; candidate?: string; require?: boolean }) => {
+    .action((options: { json?: boolean; candidate?: string; require?: boolean; mark?: string }) => {
+      if (options.mark !== undefined) markSession(options.mark);
       const ctx = liveTestContext();
-      if (options.require && !ctx.set) {
+      if (options.require && (!ctx.set || !ctx.configDir)) {
         throw new Error('jira: live test refused: this session does not carry the live-test mark, so nothing may be written. Report it and stop.');
       }
       const dir = testProjectConfigDir();

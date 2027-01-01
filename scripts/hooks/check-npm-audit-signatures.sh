@@ -2,6 +2,7 @@
 # Pre-push hook: verify npm package signatures via `npm audit signatures`.
 # Catches tampered tarballs and registry-substitution attacks that plain
 # `npm audit` does not detect.
+[ -n "${LC_ALL:-}${LANG:-}" ] || export LANG=C
 set -euo pipefail
 
 # shellcheck source=scripts/lib/git-clean.sh
@@ -14,7 +15,7 @@ trap 'rm -f "$listing"' EXIT
 if ! {
     git ls-files -z ':(glob)**/package.json' ':(exclude,glob)**/node_modules/**' ':(exclude)scripts/lanes/bench/fixtures/*' &&
         { [ ! -d scripts ] || find scripts -maxdepth 3 -name package.json -not -path '*/node_modules/*' -print0; }
-} >"$listing" || ! LC_ALL=C sort -zu -o "$listing" "$listing"; then
+} >"$listing" || ! (export LC_ALL=C; sort -zu -o "$listing" "$listing"); then
     echo "ERROR: the package folders could not be listed — cannot enumerate packages to verify." >&2
     exit 1
 fi

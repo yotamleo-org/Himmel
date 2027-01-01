@@ -205,6 +205,16 @@ costing the family, same fail-soft contract as the tool census.
   `hook_chain_budget_events_recent` may be under-counting and the budget
   alerts cannot be trusted while it is set.
 
+The companion hook run log (`.claude/logs/hook-runs.jsonl`, override
+`RUN_HOOK_CHAIN_RUN_LOG`) is rotated by `scripts/observability/hook-log-rotate.mjs`
+from the hourly `himmel-update.sh --rebuild-stale` job and normal updates (covering
+the checkout, its worktrees and listed projects): once a day it renames the live
+file to `hook-runs.<first>_<cut>.<unique>.jsonl` without rewriting it, splits and
+packs pieces older than 8 days into 64 MB `.jsonl.gz` parts after verifying size
+and SHA-256, and deletes pieces older than 90 days. All readers through
+`scripts/eval/worker-digest/chain-incidents.mjs` read the live file plus plain or
+packed pieces overlapping the asked window.
+
 Lane quota gauges (`lane_quota_used_pct{lane,bank,window}`) read
 real bank sources via `scripts/observability/quota-sources.ts`: the claude
 bank from the statusline usage cache (5h + weekly windows), the codex bank

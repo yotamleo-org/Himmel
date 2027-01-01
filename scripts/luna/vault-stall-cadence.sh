@@ -296,7 +296,8 @@ alert() {
     reason="${reason:0:160}"
     if [ "$dry" -eq 1 ]; then echo "vault-stall: would alert: $reason"; return 0; fi
     echo "vault-stall: ALERT $reason"
-    CADENCE_ALERT_SEND_CMD="${CADENCE_ALERT_SEND_CMD:-$SCRIPT_DIR/vault-stall-chief.sh}" bash "$ALERT" fail "$WORKER" "$reason" "$STATE_DIR/last-run.log"
+    CADENCE_ALERT_SEND_CMD="${CADENCE_ALERT_SEND_CMD:-$SCRIPT_DIR/vault-stall-chief.sh}" bash "$ALERT" fail "$WORKER" "$reason" "$STATE_DIR/last-run.log" \
+        "new notes are not saved in git until this is settled" "settle what is named here in the vault"
 }
 
 plan_edits() {
