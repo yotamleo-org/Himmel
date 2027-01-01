@@ -188,12 +188,12 @@ kf_check() {
 
 kf_g1_router_banks() {
   kf_banks 100 10
-  kf_route verify --brief "$KF_T/brief.md" --kind build --model claude-sonnet-5-5 --effort high --provider anthropic --class himmel-code --reason "REASON: $REASON_TEXT"
+  kf_route verify --brief "$KF_T/brief.md" --kind build --model claude-sonnet-5-6 --effort high --provider anthropic --class himmel-code --reason "REASON: $REASON_TEXT"
   kf_check "K1 verify with a spent native bank and a REASON line answers bank-spent" 1 '.ok == false and .route.refusal == "bank-spent"'
-  kf_route ask --kind build --lane parent --caller-model claude-sonnet-5-5 --class himmel-code --reason "REASON: $REASON_TEXT"
+  kf_route ask --kind build --lane parent --caller-model claude-sonnet-5-6 --class himmel-code --reason "REASON: $REASON_TEXT"
   kf_check "K1b ask on the parent lane with a spent native bank answers bank-spent" 3 '.refusal == "bank-spent"'
   kf_banks 10 10
-  kf_route verify --brief "$KF_T/brief.md" --kind build --model claude-sonnet-5-5 --effort high --provider anthropic --class himmel-code --reason "REASON: $REASON_TEXT"
+  kf_route verify --brief "$KF_T/brief.md" --kind build --model claude-sonnet-5-6 --effort high --provider anthropic --class himmel-code --reason "REASON: $REASON_TEXT"
   kf_check "K1 GREEN verify with an open native bank passes" 0 '.ok == true and (.route.refusal // null) == null'
   kf_banks 10 100
   kf_route ask --kind build --provider openai-codex --class himmel-code --reason "REASON: $REASON_TEXT"
