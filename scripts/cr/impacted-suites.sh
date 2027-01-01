@@ -2534,6 +2534,12 @@ fl_claim_dir() {
     return "$rc"
 }
 
+fl_owns() {
+    local pid=''
+    { IFS= read -r pid < "$1/pid"; } 2>/dev/null || pid=''
+    [ "$pid" = "$$" ]
+}
+
 fl_clear_stale() (
     trap '' HUP INT TERM
     if fl_head_lock_stale "$1"; then rm -rf -- "$1"; fi
@@ -2554,7 +2560,10 @@ fl_head_lock_acquire() {
         esac
         if fl_head_lock_stale "$dir"; then
             if fl_claim_dir "$dir.reclaim"; then
-                fl_clear_stale "$dir" || { [ "$?" -le 128 ] || fl_clear_stale "$dir"; }
+                while :; do
+                    fl_clear_stale "$dir" && break
+                    if [ "$?" -le 128 ] || ! fl_owns "$dir.reclaim"; then break; fi
+                done
                 [ -e "$dir" ] || continue
             elif [ -n "$(find "$dir.reclaim" -maxdepth 0 -mmin +1)" ]; then
                 find "$dir.reclaim/pid" -mmin +1 -delete

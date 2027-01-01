@@ -4042,7 +4042,10 @@ printf() {
     builtin printf "$@"
 }
 trap() {
-    if [ "$what" = stop-clearing ] && [ -z "$1" ] && [ -s "$fl_lock_dir/$contested/pid" ] && [ ! -e "$fl_lock_dir/sent" ]; then : > "$fl_lock_dir/sent"; stop; fi
+    if [ "$what" = stop-clearing ] && [ -z "$1" ] && [ -s "$fl_lock_dir/$contested/pid" ] && [ ! -e "$fl_lock_dir/sent.2" ]; then
+        if [ -e "$fl_lock_dir/sent.1" ]; then : > "$fl_lock_dir/sent.2"; else : > "$fl_lock_dir/sent.1"; fi
+        stop
+    fi
     builtin trap "$@"
 }
 sleep() {
