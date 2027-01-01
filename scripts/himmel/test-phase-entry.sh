@@ -535,6 +535,8 @@ for program in present absent; do
     check "program $program, today's chain ends with 2: its stdout and its call pass" "$out $rc" "$PAYLOAD 2"
     ends PreToolUse 'exit 0'
     check "program $program, today's chain ends with 0: unchanged" "$rc" "0"
+    ends PreToolUse 'echo "$#"'
+    check "program $program, today's command gets no argument of ours" "$out" "0"
     FAKE=status ends PostToolUse 'echo after; exit 1'
     check "program $program, after a call the code and stdout are unchanged" "$out $rc" "after 1"
 done
