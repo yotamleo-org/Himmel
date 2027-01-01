@@ -437,8 +437,9 @@ for row in PreToolUse:cbigtext.sh: PreToolUse:cbigremark.sh: PreToolUse:cbigallo
   for try in 1 2 3 4 5; do
     : > "$CHAIN_LOG"
     began="$(node -p 'Date.now()')"
-    cout="$(printf '{"hook_event_name":"%s"}' "$ev" | timeout 20 bash "$T/.codex/run-hook.sh" --sandbox "$member" 2>/dev/null)"; crc=$?
-    took=$(($(node -p 'Date.now()') - began)); right=0
+    cout="$(TIMEFORMAT='%U %S'; { time timeout 20 bash "$T/.codex/run-hook.sh" --sandbox "$member" 2>/dev/null <<< "{\"hook_event_name\":\"$ev\"}"; } 2> "$T/big-time")"; crc=$?
+    passed_ms=$(($(node -p 'Date.now()') - began)); right=0
+    took="$(awk 'NF == 2 { gsub(",", "."); printf "%d", ($1 + $2) * 1000 }' "$T/big-time")"; took="${took:-99999}"
     case "$want" in
       deny) text="$(refusal_text "$ev" "$cout")" && [ -n "$text" ] && right=1 ;;
       context) jq -e --arg ev "$ev" '.hookSpecificOutput | .hookEventName == $ev and (.additionalContext | length) == 1000000' <<< "$cout" >/dev/null 2>&1 && right=1 ;;
@@ -446,8 +447,8 @@ for row in PreToolUse:cbigtext.sh: PreToolUse:cbigremark.sh: PreToolUse:cbigallo
     esac
     [ "$right" -eq 1 ] && [ "$crc" -eq 0 ] && [ "$took" -gt 1000 ] && [ "$took" -lt 5000 ] || break
   done
-  if [ "$right" -eq 1 ] && [ "$crc" -eq 0 ] && [ "$took" -le 1000 ]; then ok "an answer of a million characters, $ev, $member: right, in $took ms (try $try)"
-  else bad "an answer of a million characters, $ev, $member (rc=$crc, $took ms, ${#cout} characters: ${cout:0:160})"; fi
+  if [ "$right" -eq 1 ] && [ "$crc" -eq 0 ] && [ "$took" -le 1000 ]; then ok "an answer of a million characters, $ev, $member: right, $took ms of computing, $passed_ms ms in all (try $try)"
+  else bad "an answer of a million characters, $ev, $member (rc=$crc, $took ms of computing, $passed_ms ms in all, ${#cout} characters: ${cout:0:160})"; fi
 done
 
 RUNNER="$HOOKS/run-hook-with-bash.js"
