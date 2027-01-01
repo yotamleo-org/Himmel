@@ -879,7 +879,7 @@ tool (git/jq/python3, or a JS package manager) is auto-fetched via the platform
 package manager when possible, else the wizard fails loud and points you at
 the required-environment table.
 
-With `--ask-all`, or on a computer where the installer has run before, the wizard asks about the profile (`starter`, `luna`, `operator` or `custom`; it only
+With `--ask-all`, or on a computer where the installer has run before, the wizard asks, among others, about the profile (`starter`, `luna`, `operator` or `custom`; it only
 seeds the default answer at each later question), the scope
 (`project` or `user`, asked only on a computer that already has himmel for every project), the vault, the handover mode, lanes, always-on,
 the test VM (only when a scheduled job needs it), cadences, the PHI declaration, the Telegram bridge, the secrets walk and

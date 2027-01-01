@@ -37,6 +37,8 @@ instabox_has_image() {
 instabox_start() {
     local machine="$1" org="$2" snapshot="$3" why
     instabox_room "$org" "$4" || return 1
+    now
+    printf '%s\n' "$NOW" >"$SCRATCH/began"
     INSTA_CLI_SECS=60 instabox_cli create --name "$machine" --org "$org" --snapshot "$snapshot" --delete-after "$((TIMEOUT + 900))s" \
         --auto-suspend 0 --no-vault --secrets none --fail-fast --no-wait --json </dev/null >"$SCRATCH/created" || {
         if jq -e '.error.code == "rate_limited"' "$SCRATCH/created" >/dev/null 2>&1 &&

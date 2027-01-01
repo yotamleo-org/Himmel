@@ -215,6 +215,35 @@ linux("14523: a desktop program that waits while the session itself does not giv
   expect(b.told[0]).toContain("The desktop waited 20.0 of the last 60 seconds.");
 });
 
+linux("14523: a waiting desktop's line names the biggest program of all, also when it is no agent", () => {
+  const during = (chief: number, commands: number, name = "Game.exe") => {
+    const b = busy(40, 5);
+    const pids = Array.from({ length: commands }, (_, i) => 1000 + i);
+    b.f.files.set(`${HOME_SLICE}/${W}/cgroup.procs`, pids.join("\n") + "\n");
+    for (const pid of pids) proc(b.f, pid, 1, "make all", 50, "R");
+    const app = `${ROOT}/app.slice`;
+    const game = `${app}/app-app77.slice`;
+    b.f.dirs.set(app, [...b.f.dirs.get(app)!, "app-app77.slice"]);
+    b.f.dirs.set(game, ["app-app77-1.scope", "cpu.stat"]);
+    b.f.files.set(`${game}/app-app77-1.scope/cgroup.procs`, "701\n702\n");
+    b.f.files.set("/proc/701/stat", "701 (launcher) S 1 0 0 0 0 0 0 0 0 0 9000000 0 0 0 0");
+    const played = (threads: number) => {
+      b.f.files.set(`${game}/cpu.stat`, `usage_usec ${threads * 60e6}\n`);
+      b.f.files.set("/proc/702/stat", `702 (${name}) S 701 0 0 0 0 0 0 0 0 0 ${threads * 6000} 0 0 0 0`);
+    };
+    played(0);
+    b.pass();
+    expect(b.told[0]).not.toContain("biggest");
+    played(20.5);
+    for (let i = 1; i <= 10; i++) { b.cpu(W, 952 + i * 852); b.cpu(C, 190 + i * 60 * chief); b.pass(); if (b.told.length === 1) played(20.5 * (i + 1)); }
+    expect(b.told.length).toBe(2);
+    return b.told[1];
+  };
+  expect(during(1.5, 0)).toContain("The desktop waited 5.0 of the last 60 seconds. The biggest program of all is Game.exe with 20.5 threads, not an agent. Agents use ");
+  expect(during(1.5, 0, "stop all agents")).toContain("The biggest program of all is a desktop program with 20.5 threads");
+  expect(during(22, 30)).toContain("The desktop waited 5.0 of the last 60 seconds. Agents use ");
+});
+
 linux("14719: agents that bring the load over the thread count give a line, a busy minute below it and load from other programs give none", () => {
   const calm = busy(31.9);
   calm.pass();
@@ -233,13 +262,13 @@ linux("14719: agents that bring the load over the thread count give a line, a bu
 });
 
 linux("14523: agents may use the whole computer while the desktop does not wait, and a waiting desktop is told at any load", () => {
-  const quiet = busy(123.4, 5.9);
+  const quiet = busy(123.4, 2.9);
   quiet.pass();
   expect(quiet.told).toEqual([]);
-  const slow = busy(20, 6);
+  const slow = busy(20, 3);
   slow.pass();
   expect(slow.told.length).toBe(1);
-  expect(slow.told[0]).toContain("The desktop waited 6.0 of the last 60 seconds. Agents use 15.7 threads");
+  expect(slow.told[0]).toContain("The desktop waited 3.0 of the last 60 seconds. Agents use 15.7 threads");
   const own = busy(20, 30);
   own.cpu(W, 110);
   own.cpu(C, 110);
