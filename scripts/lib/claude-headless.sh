@@ -20,8 +20,6 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 . "$SCRIPT_DIR/kill-tree.sh" || { echo "claude-headless.sh: cannot source $SCRIPT_DIR/kill-tree.sh" >&2; exit 1; }
 # shellcheck source=scripts/lib/proc-tree.sh
 . "$SCRIPT_DIR/proc-tree.sh" || { echo "claude-headless.sh: cannot source $SCRIPT_DIR/proc-tree.sh" >&2; exit 1; }
-# shellcheck source=scripts/lib/prim.sh
-. "$SCRIPT_DIR/prim.sh" || { echo "claude-headless.sh: cannot source $SCRIPT_DIR/prim.sh" >&2; exit 1; }
 # shellcheck source=scripts/lib/dedupe-path.sh
 . "$SCRIPT_DIR/dedupe-path.sh" || { echo "claude-headless.sh: cannot source $SCRIPT_DIR/dedupe-path.sh" >&2; exit 1; }
 
@@ -253,13 +251,11 @@ seam() {
   fi
 }
 lock_claim() {
-  # prim-ok: the winner is the one who creates the pid file; the callers below hold the folder past one command, and with_lock scopes a lock to one command.
+  # prim-ok: the winner is the one who creates the pid file, in one step with its number (claim_file leaves it empty at first); the callers below hold the folder past one command, and with_lock scopes a lock to one command.
   mkdir "$1" 2>/dev/null || return 1
-  if ! claim_file "$1/pid" 2>/dev/null; then
-    rmdir "$1" 2>/dev/null
-    return 1
-  fi
-  printf '%s' "$$" > "$1/pid" 2>/dev/null || true
+  ( set -C; printf '%s' "$$" > "$1/pid" ) 2>/dev/null && return 0
+  rmdir "$1" 2>/dev/null
+  return 1
 }
 lock_is_stale() {
   local pid
@@ -317,11 +313,7 @@ steal_stale_reclaim_lock() {
     seam steal-restore
     # prim-ok: atomic create-if-absent that restores a displaced marker; this is the lock protocol itself, not a held critical section.
     if mkdir "$RECLAIM_LOCK" 2>/dev/null; then
-      if claim_file "$RECLAIM_LOCK/pid" 2>/dev/null; then
-        cp "$moved/pid" "$RECLAIM_LOCK/pid" 2>/dev/null || true
-      else
-        rmdir "$RECLAIM_LOCK" 2>/dev/null || true
-      fi
+      ( set -C; cat "$moved/pid" > "$RECLAIM_LOCK/pid" ) 2>/dev/null || rmdir "$RECLAIM_LOCK" 2>/dev/null || true
     fi
     rm -rf "$moved" 2>/dev/null || true
   fi

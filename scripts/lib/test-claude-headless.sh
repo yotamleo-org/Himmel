@@ -594,8 +594,6 @@ steal_run() {
       command mkdir "$1"; printf '%s' "$THIRD_PID" > "$1/pid"
       command mkdir -p "$1"
     }
-    # shellcheck source=scripts/lib/prim.sh
-    . "$REPO/scripts/lib/prim.sh"
     # shellcheck disable=SC1090
     . "${3:-$STEAL_FN}"
     steal_stale_reclaim_lock
@@ -823,6 +821,7 @@ for MODE45 in once late; do
     done
     : > "$SEAM/end"
     race_end "admission, $MODE45 mkdir, one place left" 1
+    check "45 admission, $MODE45 mkdir, one place left: the refused one says the place is taken" 1 "$(grep -l 'concurrency cap reached (1/1' "$SEAM"/?.log | wc -l | tr -d ' ')"
     check "45 admission, $MODE45 mkdir, one place left: one job starts" 1 "$(find "$SEAM" -name '*.started' | wc -l | tr -d ' ')"
   fi
   RACE_BIN="$FAKE_OK"; unset HIMMEL_DISPATCH_MAX_CONCURRENT
