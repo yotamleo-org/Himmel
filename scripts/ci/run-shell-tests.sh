@@ -2081,7 +2081,6 @@ shard_assigned=0
 rc127=0
 failed_suites=""
 flake=0
-flake_red=0
 flaked_suites=""
 quarantined=0
 SUITE_FLAKE_WINDOW_DAYS="${SUITE_FLAKE_WINDOW_DAYS:-7}"
@@ -3218,10 +3217,7 @@ _suite_account() {
   fi
   ran=$((ran + 1))
   _told_rc=$rc
-  _quar_flake=0
-  if [ "$rc" -eq 0 ] && [ "$_attempt" -eq 2 ]; then
-    if _suite_quarantined "$suite_key"; then _quar_flake=1; else _told_rc=$first_rc; fi
-  fi
+  if [ "$rc" -eq 0 ] && [ "$_attempt" -eq 2 ]; then _told_rc=$first_rc; fi
   suite_ledger_append "${suite_key#"$tier_repo_root"/}" "$_told_rc" "$dur"
   _quar=0
   if [ "$rc" -ne 0 ] && [ "$cases" != none ] && _suite_quarantined "$suite_key"; then
@@ -3283,11 +3279,8 @@ ${suite_key#"$manifest_root"/}
     flake=$((flake + 1))
     flaked_suites="${flaked_suites}  ${suite} (first run rc=${first_rc}, passed on retry)
 "
-    if [ "$_quar_flake" -eq 0 ]; then
-      flake_red=$((flake_red + 1))
-      failed_suites="${failed_suites}  ${suite} (FLAKE: first run rc=${first_rc}, passed on retry)
+    failed_suites="${failed_suites}  ${suite} (FLAKE: first run rc=${first_rc}, passed on retry)
 "
-    fi
     printf '[FLAKE] %s (first run rc=%s, passed on retry, %ss)\n' "$suite" "$first_rc" "$dur"
     grep -E '^[[:space:]]*(not ok|FAIL|\[FAIL\])' "$first_log" 2>/dev/null | head -n 10 | sed 's/^[[:space:]]*/    first attempt: /'
     _flake_record "$relpath" "$first_rc" "$first_log"
@@ -3819,7 +3812,7 @@ if [ "$SUITE_ROTATE" != "0" ]; then
   fi
 fi
 
-if [ "$fail" -gt 0 ] || [ "$flake_red" -gt 0 ]; then
+if [ "$fail" -gt 0 ] || [ "$flake" -gt 0 ]; then
   _failed_report
   printf 'Disposition order for a red suite:\n'
   printf '  1. CAP EXCEEDED  -> the runner'"'"'s watchdog killed it; re-run that suite alone\n'

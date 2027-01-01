@@ -212,16 +212,6 @@ if [ "$rc27" -eq 0 ] && grepq "$out27" '\[QUARANTINE\].*test-quar\.sh' && grepq 
 else
   fail "27c-all: rc=$rc27 (want 0 with a [QUARANTINE] line and a quarantined count): $out27"
 fi
-# shellcheck disable=SC2016
-printf '#!/usr/bin/env bash\n[ -e "$0.tried" ] && exit 0\n: > "$0.tried"\nexit 1\n' > "$sb27/scripts/test-quar.sh"
-out27=$(SUITE_TIER_MODE=all SUITE_MANIFEST="$sb27/m27q.txt" bash "$run27" --scan-repo-of-script 2>&1); rc27=$?
-if [ "$rc27" -eq 0 ] && grepq "$out27" '\[FLAKE\].*test-quar\.sh' && grep -q '^ran 0 .*test-quar\.sh$' "$sb27/m27q.txt"; then
-  pass "27c-flake: a quarantined suite that passes on its second try does not turn the run red"
-else
-  fail "27c-flake: rc=$rc27 (want 0 with a [FLAKE] line): $out27"
-fi
-rm -f "$sb27/scripts/test-quar.sh.tried" "$sb27/m27q.txt"
-mk27 test-quar.sh quar '# a quarantined flake' 1
 out27=$(SUITE_TIER_MODE=fast bash "$run27" --scan-repo-of-script 2>&1); rc27=$?
 if [ "$rc27" -eq 0 ] && grepq "$out27" '\[QUARANTINE\].*test-quar\.sh'; then
   pass "27c-fast: a failing quarantine suite is [QUARANTINE]d, rc 0, under SUITE_TIER_MODE=fast"
