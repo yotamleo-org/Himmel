@@ -96,7 +96,7 @@ scripts/ci/check-commit-range.sh	mktemp	1
 scripts/ci/check-host-file-read-sinks.sh	gnu-flag	1
 scripts/ci/fork-drift-issue.sh	mktemp	1
 scripts/ci/jira-cli-smoke.sh	errexit	1
-scripts/ci/orphan-census.sh	gnu-flag	8	The session and scope lines read Linux process data only when procfs is there, checked at scripts/ci/orphan-census.sh:256. The program path comes from procfs only when the link exists at scripts/ci/orphan-census.sh:334, otherwise from ps at scripts/ci/orphan-census.sh:337.
+scripts/ci/orphan-census.sh	gnu-flag	8	The session and scope lines read Linux process data only when procfs is there, checked at scripts/ci/orphan-census.sh:256. The program path comes from procfs on a host that has such links, checked at scripts/ci/orphan-census.sh:334, and from ps at scripts/ci/orphan-census.sh:337 on any other host.
 scripts/ci/orphan-census.sh	mktemp	1
 scripts/ci/run-shell-tests.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/ci/run-shell-tests.sh	mktemp	3
@@ -381,10 +381,10 @@ scripts/himmelctl/test/test-wizard-uninstall-converge.sh	mktemp	1
 scripts/himmelctl/test/test-wizard-uninstall.sh	errexit	1
 scripts/himmelctl/test/test-wizard-update.sh	errexit	1
 scripts/himmelctl/test/test-wizard-update.sh	mktemp	1
-scripts/hooks/antigravity-hook-adapter.sh	gnu-flag	1	GNU realpath resolves a path that may not exist. The call is its own check at scripts/hooks/antigravity-hook-adapter.sh:53; when it fails, python3 resolves the path at scripts/hooks/antigravity-hook-adapter.sh:58.
+scripts/hooks/antigravity-hook-adapter.sh	gnu-flag	1	GNU realpath resolves a path that may not exist. The line tries it on every host and uses the answer only when it succeeds, at scripts/hooks/antigravity-hook-adapter.sh:53. Otherwise python3 is asked when it is there, at scripts/hooks/antigravity-hook-adapter.sh:57; without an answer the callers refuse.
 scripts/hooks/auto-arm-on-cap.sh	errexit	1
 scripts/hooks/auto-arm-on-subagent-cap.sh	errexit	1
-scripts/hooks/block-antigravity-read-fence.sh	gnu-flag	1	GNU realpath resolves a path that may not exist. The call is its own check at scripts/hooks/block-antigravity-read-fence.sh:23; when it fails, python3 resolves the path at scripts/hooks/block-antigravity-read-fence.sh:28.
+scripts/hooks/block-antigravity-read-fence.sh	gnu-flag	1	GNU realpath resolves a path that may not exist. The line tries it on every host and uses the answer only when it succeeds, at scripts/hooks/block-antigravity-read-fence.sh:23. Otherwise python3 is asked when it is there, at scripts/hooks/block-antigravity-read-fence.sh:27; without an answer the callers refuse.
 scripts/hooks/block-backend-tier.sh	errexit	1
 scripts/hooks/block-bank-lift-writes.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/hooks/block-bare-qmd-query.sh	bash32	1
@@ -398,7 +398,7 @@ scripts/hooks/block-docker-privesc.sh	gnu-flag	1	pre-existing GNU-only shell usa
 scripts/hooks/block-edit-live-settings.sh	errexit	1
 scripts/hooks/block-edit-live-settings.sh	gnu-flag	3	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/hooks/block-edit-on-main.sh	errexit	1
-scripts/hooks/block-edit-on-main.sh	gnu-flag	2	GNU realpath is used only when a try on a missing path gives the right answer at scripts/hooks/block-edit-on-main.sh:85. Otherwise Python resolves the path, and without Python the guard refuses at scripts/hooks/block-edit-on-main.sh:92.
+scripts/hooks/block-edit-on-main.sh	gnu-flag	2	GNU realpath is tried once on every host with a missing path, and is used only when the answer is right at scripts/hooks/block-edit-on-main.sh:85. Otherwise Python resolves the path, and without Python the guard refuses at scripts/hooks/block-edit-on-main.sh:92.
 scripts/hooks/block-git-stash.sh	errexit	1
 scripts/hooks/block-himmel-config-writes.sh	bash32	1	pre-existing lint finding on main baselined after main merge regeneration
 scripts/hooks/block-pr-check-args.sh	errexit	1
@@ -420,7 +420,7 @@ scripts/hooks/check-doc-guard.sh	errexit	1
 scripts/hooks/check-fail-open-lint.sh	errexit	1
 scripts/hooks/check-graph-artifact-branch.sh	errexit	1
 scripts/hooks/check-guardrail-matrices.sh	errexit	1
-scripts/hooks/check-hookspath.sh	gnu-flag	2	GNU realpath is used only when a try on a missing path gives the right answer at scripts/hooks/check-hookspath.sh:119. Otherwise Python resolves the path, and without Python the check refuses at scripts/hooks/check-hookspath.sh:126.
+scripts/hooks/check-hookspath.sh	gnu-flag	2	GNU realpath is tried once on every host with a missing path, and is used only when the answer is right at scripts/hooks/check-hookspath.sh:119. Otherwise Python resolves the path, and without Python the check refuses at scripts/hooks/check-hookspath.sh:126.
 scripts/hooks/check-lanes-inventory.sh	errexit	1
 scripts/hooks/check-lockfile-integrity.sh	errexit	1
 scripts/hooks/check-npm-audit-signatures.sh	errexit	1
@@ -439,7 +439,7 @@ scripts/hooks/guard-judge-writes.sh	gnu-flag	2
 scripts/hooks/guard-pr-check-literal.sh	bash32	2	the guard matches the words mapfile and readarray in the command it judges; it runs neither
 scripts/hooks/guard-relay-writes.sh	bash32	2	the guard matches the words mapfile and readarray in the command it judges; it runs neither
 scripts/hooks/guard-relay-writes.sh	gnu-flag	5
-scripts/hooks/hook-integrity-lock.sh	gnu-flag	2	The lock owner is matched by its Linux start time, left empty when the process file is not readable at scripts/hooks/hook-integrity-lock.sh:102. A process counts as dead by procfs only when procfs is there, checked at scripts/hooks/hook-integrity-lock.sh:154.
+scripts/hooks/hook-integrity-lock.sh	gnu-flag	2	The lock owner is matched by its Linux start time, left empty when the process file is not readable at scripts/hooks/hook-integrity-lock.sh:102. A process that kill cannot find is dead; where procfs is there, its folder must be gone too, checked at scripts/hooks/hook-integrity-lock.sh:154.
 scripts/hooks/inject-doc-freshness.sh	errexit	1
 scripts/hooks/inject-initiative.sh	errexit	1
 scripts/hooks/inject-initiative.sh	gnu-flag	1
@@ -521,7 +521,7 @@ scripts/lib/flow-run-ledger.sh	gnu-flag	2	The ledger reads Linux NUL-separated p
 scripts/lib/go-gate.sh	gnu-flag	1	The caller is looked up in Linux process data when procfs is there, checked at scripts/lib/go-gate.sh:135. Other hosts ask ps at scripts/lib/go-gate.sh:138.
 scripts/lib/handover-path.sh	gnu-flag	1	GNU realpath resolves paths with missing components. If the command fails at scripts/lib/handover-path.sh:144, the next branch tries Python and the Bash walk at :150.
 scripts/lib/native-auth-pin.sh	gnu-flag	2	The local test server is allowed only when the Linux interface table shows no other network. The table must be readable at scripts/lib/native-auth-pin.sh:50; without it the setting is not kept.
-scripts/lib/own-test-run.sh	gnu-flag	1	The process list of a run is matched by its Linux control group only when the run sits in one, which needs the group controllers and systemd at scripts/lib/own-test-run.sh:238. Other runs are matched by process group.
+scripts/lib/own-test-run.sh	gnu-flag	1	The line checks that a process still belongs to the run before it is signalled. It runs only for a run that was started in a Linux control group, checked at scripts/lib/own-test-run.sh:114; other runs are matched by process group. A group that cannot be read counts as no match.
 scripts/lib/own-tree.sh	gnu-flag	4	The search for a process that still works in a file tree walks Linux processes. Only a btrfs tree, which exists on Linux alone, gets there: every other folder leaves at scripts/lib/own-tree.sh:99. What could not be read counts as busy.
 scripts/lib/proc-query.sh	gnu-flag	6	Procfs supplies Linux process fields and UUIDs. The capability check at scripts/lib/proc-query.sh:3 selects the ps and lsof fallbacks for process queries at :21, :31, :44, :53 and :63. UUID generation falls back to uuidgen at :71.
 scripts/lib/proc-tree.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
@@ -533,9 +533,9 @@ scripts/lib/session-name.sh	gnu-flag	4	Linux process arguments and start ticks s
 scripts/lib/set-env-var.sh	errexit	1
 scripts/lib/suite-bwrap.sh	gnu-flag	1	The Linux sandbox checks for submounts through mountinfo. It requires readable mountinfo at scripts/lib/suite-bwrap.sh:204 or excludes the candidate at :330.
 scripts/lib/suite-semaphore.sh	gnu-flag	2	The semaphore walks parent PIDs through readable Linux status files at scripts/lib/suite-semaphore.sh:97. If the file is unreadable, it queries ps at :105.
-scripts/lib/test-afk-sudo.sh	gnu-flag	6	The tests use Linux process files as paths that the tool must refuse. The suite is skipped on other hosts at scripts/lib/test-afk-sudo.sh:26.
+scripts/lib/test-afk-sudo.sh	gnu-flag	6	The tests use Linux process files as paths that the tool must refuse, watch how it opens its descriptors, and read the id of a child in a process folder of their own. The suite is skipped on other hosts at scripts/lib/test-afk-sudo.sh:26.
 scripts/lib/test-bank-attribution.sh	errexit	1
-scripts/lib/test-bank-preflight-fleet.sh	gnu-flag	2	The clock case reads the Linux process environment of its own fixture when it is readable at scripts/lib/test-bank-preflight-fleet.sh:751. The dead-owner cases need a Linux process namespace and are skipped without one at scripts/lib/test-bank-preflight-fleet.sh:789.
+scripts/lib/test-bank-preflight-fleet.sh	gnu-flag	2	The clock case needs the readable process data of its own parent. The fixture checks that for itself at scripts/lib/test-bank-preflight-fleet.sh:747, and the assertions run only after the check at scripts/lib/test-bank-preflight-fleet.sh:751. The line at scripts/lib/test-bank-preflight-fleet.sh:776 tries the process namespace on every host; the dead-owner cases are skipped without one at scripts/lib/test-bank-preflight-fleet.sh:789.
 scripts/lib/test-bank-preflight.sh	gnu-flag	1
 scripts/lib/test-bash-ast.sh	bash32	2	test rows that only name the word mapfile as the text of a command; nothing runs it
 scripts/lib/test-branch-shipped.sh	mktemp	1
@@ -573,7 +573,7 @@ scripts/lib/test-register-auto-arm-hook.sh	mktemp	2
 scripts/lib/test-resolve-hermes-py.sh	mktemp	6
 scripts/lib/test-resolve-node.sh	mktemp	8
 scripts/lib/test-run-bun.sh	mktemp	4
-scripts/lib/test-run-guard	gnu-flag	10	The guard runs on Linux only and ends on macOS at scripts/lib/test-run-guard:8. It resolves paths that may not exist with GNU realpath, and a failure counts as real state. It looks for a test runner among its Linux parent processes.
+scripts/lib/test-run-guard	gnu-flag	10	The guard does not run on macOS, where it ends at scripts/lib/test-run-guard:8. Elsewhere it uses GNU realpath for paths that may not exist and looks for a test runner among its parents in Linux process data. When realpath fails for a target path, that path counts as real state at scripts/lib/test-run-guard:49.
 scripts/lib/test-run-node.sh	echo-e	3
 scripts/lib/test-runtime-preflight.sh	mktemp	1
 scripts/lib/test-scheduler-backend.sh	mktemp	13
@@ -604,7 +604,7 @@ scripts/lib/unwire-pretooluse-hooks.sh	errexit	1
 scripts/lib/unwire-statusline.sh	errexit	1
 scripts/lib/unwire-user-claude-md.sh	errexit	1
 scripts/lib/usage-attribution.sh	errexit	1
-scripts/lib/usage-preflight.sh	gnu-flag	1	The owner of a lock is compared by its Linux process namespace. Where none can be read, only a host other than Linux goes on without it, checked at scripts/lib/usage-preflight.sh:441.
+scripts/lib/usage-preflight.sh	gnu-flag	1	The line tries to read the Linux process namespace on every host; it tells whether a lock owner can be looked up from here. When it cannot be read, only a host other than Linux goes on without it, checked at scripts/lib/usage-preflight.sh:441.
 scripts/lib/wire-handover-dir.sh	errexit	1
 scripts/lib/wire-himmel-repo.sh	errexit	1
 scripts/lib/wire-luna-vault.sh	errexit	1
