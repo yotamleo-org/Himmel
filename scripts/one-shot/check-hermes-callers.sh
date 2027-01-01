@@ -2,7 +2,7 @@
 set -u
 cd "$(dirname "${BASH_SOURCE[0]}")/../.." || exit 1
 name=hermes
-old="scripts/$name([^A-Za-z0-9_-]|\$)|resolve-$name-py|$name-runbook|$name-guardrail-parity|(^|[^A-Za-z0-9_.-])$name/(invoke|dispatch-trusted|egress-gate|install-himmel-profile|parity-measure|assets|fixtures|test-)|[^A-Za-z0-9_/-]${name}[^A-Za-z0-9_/-]+(invoke|dispatch-trusted|egress-gate|install-himmel-profile|parity-measure|assets|fixtures|test-)"
+old="HERMES[_]ENGINE|run-target[-]tests|scripts/$name([^A-Za-z0-9_-]|\$)|resolve-$name-py|$name-runbook|$name-guardrail-parity|(^|[^A-Za-z0-9_.-])$name/(invoke|dispatch-trusted|egress-gate|install-himmel-profile|parity-measure|assets|fixtures|test-)|[^A-Za-z0-9_/-]${name}[^A-Za-z0-9_/-]+(invoke|dispatch-trusted|egress-gate|install-himmel-profile|parity-measure|assets|fixtures|test-)"
 records='^(CHANGELOG\.md|docs/(decisions|release)/[^:]*|docs/migration/renamed-identifiers\.md|scripts/ci/fixtures/[^:]*|scripts/eval/prose-ablation/[^:]*|scripts/handover/chief-kit/fixtures/[^:]*|scripts/evidence/drivers/himmel/(12915|14425)\.sh|scripts/machine-setup/test-clear-retired-harness-entries\.sh):'
 rule_files='^(scripts/lib/approved-user-scope\.json|scripts/lib/user-scope-filter\.test\.mjs|scripts/setup/(test-)?remove-user-scope-wide-rules\.sh|scripts/test-claude-lane-user-scope\.sh):'
 rule="Bash\\(bash [^ ]*scripts/$name/dispatch-trusted\\.sh:\\*\\)"

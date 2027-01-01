@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # lane-classify — positive cheap-lane provenance classifier (WS7,
 # spec D1.1). A branch is a cheap lane IFF it carries a POSITIVE marker:
-#   codex/* → cheap-codex (hermes-Codex convention, adopted in harness-compat.md)
+#   codex/* → cheap-codex (adopted in harness-compat.md)
 # Everything else → claude. Absence is never cheap-lane: an unmarked branch is
 # indistinguishable from ordinary Claude work, so it takes the Claude chain
 # (D1.1). lane_classify_record <branch> [<lane>...] adds the launch record's

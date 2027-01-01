@@ -4,7 +4,7 @@
 set -uo pipefail
 
 for _agent_var in $(compgen -e | grep -E '^(CODEX_|T3_)'); do unset "$_agent_var"; done
-unset CLAUDECODE ANTIGRAVITY_AGENT HERMES_ENGINE ANTHROPIC_BASE_URL
+unset CLAUDECODE ANTIGRAVITY_AGENT ANTHROPIC_BASE_URL
 
 HOOKS="$(cd "$(dirname "$0")" && pwd)"
 SCRIPT="$HOOKS/check-commit-msg.sh"
@@ -551,7 +551,6 @@ mt_expect "MT4 ANTIGRAVITY_AGENT, Gemini trailer: accepted" 0 "$MTR" "chore: add
 Co-Authored-By: Gemini 4 <x>" ANTIGRAVITY_AGENT=1
 mt_expect "MT5 T3_THREAD_ID, no trailer: refused" 1 "$MTR" "chore: add feature" T3_THREAD_ID=x
 mt_expect "MT5 T3_ACP_MCP_NODE, no trailer: refused" 1 "$MTR" "chore: add feature" T3_ACP_MCP_NODE=x
-mt_expect "MT5 HERMES_ENGINE, no trailer: refused" 1 "$MTR" "chore: add feature" HERMES_ENGINE=x
 mt_expect "MT5 z.ai base URL, no trailer: refused" 1 "$MTR" "chore: add feature" ANTHROPIC_BASE_URL=https://api.z.ai/api/anthropic
 mt_expect "MT5 other base URL, no trailer: accepted" 0 "$MTR" "chore: add feature" ANTHROPIC_BASE_URL=https://example.invalid
 git -C "$MTR" rev-parse HEAD > "$MTR/.git/MERGE_HEAD"

@@ -10,9 +10,7 @@
 # origin/<default> anchor); codex has
 # NO classifier layer (ratified deterministic-guards-only for codex),
 # so this hook is the codex-lane classifier SUBSTITUTE for the terminal write
-# surface. It is the behavioural port of hermes's parity_guard.py
-# (terminal_external_write_reason + the terminal branch of _edit_on_main_reason)
-# into the Claude hook convention, wired ONLY in .codex/hooks.json.
+# surface, wired ONLY in .codex/hooks.json.
 #
 # Two classes, both scoped to a tool_input.command (Bash/PowerShell payloads):
 #

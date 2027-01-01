@@ -26,8 +26,8 @@ See the `semantics` block of `scripts/guardrails/egress-matrix.json`; reference 
 - `salus × * × *` stays **deny, hard**. Ahead of it sit only the conditional
   rows, the plain `allow` inference carve-outs and the one `allow+log` read cell
   listed under *Invariants*. The
-  Grok harness id is `grok-harness`, not `grok`, because hermes resolves
-  `--provider grok` to its xai provider; `xai-grokbot` is hard-denied except
+  Grok harness id is `grok-harness`, not `grok`, which names
+  the xAI API provider; `xai-grokbot` is hard-denied except
   for `luna-mcp-read` (decision 2209). These rows open the egress fence only.
 - **Provider policy — dedicated API and Colab routes (decision 1865,
   2026-12-01).** `google-gemini-api`, `google-gemini-batch`, `openai-api` and
@@ -396,7 +396,7 @@ For a change that a registered model covers, `scripts/cr/pr-check-offbox.sh` als
   Google trusted route, distinct from the hard-denied API-key `google-gemini`),
   Decisions 1246 & 1259; and, from decision 1375 R2,
   `salus × anthropic|cursor|grok-harness|copilot-cli × inference`, where
-  `grok-harness` is not `grok`, which hermes resolves to xai), the single
+  `grok-harness` is not `grok`, the xAI API provider), the single
   `allow+log` cell `salus × xai-grokbot × luna-mcp-read` (decision 2209, directly
   above the wildcard), the configurable
   non-hard `openrouter` row (default `deny`), `salus × local-ollama × *`, `salus × ollama-cloud × extraction`
@@ -411,7 +411,7 @@ For a change that a registered model covers, `scripts/cr/pr-check-offbox.sh` als
   `google-gemini-batch` and `google-colab`); `voice-audio` stays hard-denied for
   the other five T3 harnesses and every other non-local provider except
   `openrouter`, which keeps its own configurable non-hard `deny` row;
-  API-key/hermes `google-gemini` stays hard-denied everywhere (keys stay
+  API-key `google-gemini` stays hard-denied everywhere (keys stay
   unset); there are **zero `pending-operator` cells**; **DeepSeek, Alibaba and
   the GLM lane are de-listed** for vault/handover egress (explicit `deny`), and stay
   `allow` on `himmel-code` only; no bulk pipelines over handover-state for any

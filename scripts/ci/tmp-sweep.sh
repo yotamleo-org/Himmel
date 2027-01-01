@@ -154,7 +154,6 @@ fleet-doc-
 fleet-esc-
 fleet-events-
 fleet-glm-
-fleet-hermes-
 fleet-home-
 fleet-ledger-
 fleet-page-
@@ -175,7 +174,6 @@ lanes-bin-
 lanes-ctx-
 lanes-dormant-
 lanes-empty-
-lanes-hermes-
 lanes-malformed-
 lanes-profile-
 lanes-repo-

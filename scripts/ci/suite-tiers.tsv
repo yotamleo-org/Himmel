@@ -1101,7 +1101,6 @@ scripts/testing/test-flow-commit-push.sh	flow	flow:commit-push
 scripts/testing/test-mock-hook-live-turn.sh	local	new since the audit, behaviour suite
 scripts/testing/test-mock-hook-smoke.sh	local	new since the audit, behaviour suite
 scripts/testing/test-unwired-hooks.sh	pr	static-gate
-scripts/upstream/test-run-target-tests.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/upstreams/test-apply-drift-bump.sh	pr	static-gate
 scripts/upstreams/test-apply-tool-upgrade.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/upstreams/test-ci-tool-pins.sh	local	behaviour suite, 0 catches in the 400-PR audit window

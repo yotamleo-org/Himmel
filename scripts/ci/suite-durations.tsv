@@ -1122,7 +1122,6 @@ scripts/testing/test-check-added-unwired.sh	2
 scripts/testing/test-documented-commands.sh	117
 scripts/testing/test-flow-commit-push.sh	15
 scripts/testing/test-unwired-hooks.sh	1
-scripts/upstream/test-run-target-tests.sh	1
 scripts/upstreams/test-apply-drift-bump.sh	2
 scripts/upstreams/test-apply-tool-upgrade.sh	1
 scripts/upstreams/test-ci-tool-pins.sh	0
