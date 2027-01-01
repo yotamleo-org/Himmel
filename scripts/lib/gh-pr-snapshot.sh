@@ -43,25 +43,25 @@ dir="${GH_PR_SNAPSHOT_CACHE_DIR:-${HOME:-/tmp}/.himmel/state/pr-snapshot}"
 (umask 077; mkdir -p "$dir") || exit 1
 repository="${GH_HOST:-github.com}/$nwo"
 key=$(printf '%s' "$repository" | cksum | awk '{print $1}')
-lock="$dir/$key.lock"
+lock="$dir/$key.flock"
 lock_wait="${GH_PR_SNAPSHOT_LOCK_WAIT:-30}"
 case "$lock_wait" in ''|*[!0-9]*|????*) lock_wait=30 ;; esac
 lock_wait=$((10#$lock_wait))
-lock_tries=$((lock_wait * 5))
-# prim-ok: a bounded wait on a try-lock that fails closed; with_lock waits without bound
-until mkdir "$lock" 2>/dev/null; do
-    if [ "$lock_tries" -le 0 ]; then
-        holder='?'; IFS= read -r holder 2>/dev/null < "$lock/pid" || holder='?'
-        echo "gh-pr-snapshot: $lock still held by pid $holder after ${lock_wait} s" >&2
-        exit 1
-    fi
-    lock_tries=$((lock_tries - 1))
-    sleep 0.2
-done
-printf '%s\n' "$$" > "$lock/pid"
+# shellcheck source=scripts/lib/flock.sh
+# shellcheck disable=SC1091
+. "$(dirname "${BASH_SOURCE[0]}")/flock.sh" || exit 1
+[ -n "$HIMMEL_FLOCK_BIN" ] || { echo "gh-pr-snapshot: neither flock nor perl is installed" >&2; exit 1; }
+exec 9>>"$lock" || exit 1
+# prim-ok: a bounded wait that fails closed; with_lock waits without bound
+if ! himmel_flock -w "$lock_wait" 9; then
+    holder='?'; IFS= read -r holder 2>/dev/null < "$lock" || holder='?'
+    echo "gh-pr-snapshot: $lock still held by pid $holder after ${lock_wait} s" >&2
+    exit 1
+fi
+printf '%s\n' "$$" > "$lock"
 # prim-ok: the work dir sits in the cache dir beside the lock so a published snapshot is a same-filesystem mv; tmpdir would use TMPDIR
-work=$(mktemp -d "$dir/.snapshot.XXXXXX") || { rm -f "$lock/pid"; rmdir "$lock"; exit 1; }
-trap 'rm -rf "$work"; rm -f "$lock/pid"; rmdir "$lock" 2>/dev/null' EXIT
+work=$(mktemp -d "$dir/.snapshot.XXXXXX") || exit 1
+trap 'rm -rf "$work"' EXIT
 trap 'exit 1' HUP INT TERM
 now=$(date +%s)
 owner=${nwo%%/*}; repo=${nwo#*/}

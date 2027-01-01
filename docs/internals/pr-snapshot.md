@@ -21,7 +21,7 @@ Prints the pull request's file list for exactly that head, one JSON object per l
 - `GH_PR_SNAPSHOT_CACHE_DIR` defaults to `$HOME/.himmel/state/pr-snapshot`. `GH_CMD` selects the gh binary for offline tests; `GH_HOST` separates API hosts in the cache key.
 - Each entry is tagged with repository/host, PR number, observed head SHA and fetch time. Writes are private and atomic (temporary file then rename).
 - REST `pulls/<number>` head reads bracket every response, including cache hits. A changed or unreadable head refuses the old snapshot. A cache hit also requires valid data, the same head and age in `[0, TTL)`; future-dated entries are misses.
-- A repository-scoped atomic mkdir serializes fetches/cache writes. Contention waits up to `GH_PR_SNAPSHOT_LOCK_WAIT` seconds (default 30) for the holder, then fails closed rather than bypassing the lock; a waiter never steals it. Exit/signal traps clean it up. If a process is killed with SIGKILL, an operator must confirm the recorded PID is no longer running before removing the abandoned lock. No age-based lock stealing occurs.
+- One file lock per repository serializes fetches and cache writes. Contention waits up to `GH_PR_SNAPSHOT_LOCK_WAIT` seconds (default 30) for the holder, then fails closed rather than bypassing the lock; a waiter never steals it. The system gives the lock back when its run ends, also after SIGKILL, so nothing has to be cleared by hand. It needs `flock`, or `perl` where flock is absent (`scripts/lib/flock.sh`).
 - A TTL hit can contain earlier CI/review/body state **at the same head**, for at most the TTL. This is not a fresh approval or a merge authorization. `ready-check.sh` passes TTL 0, so it always reads the PR fresh.
 
 ## Query cost and pagination
