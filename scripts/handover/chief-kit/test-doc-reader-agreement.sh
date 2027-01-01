@@ -21,7 +21,10 @@ N_CHIEF=24
 N_WORKER=176
 JOBS="${DRA_JOBS:-8}"
 ABSENT=""
-for r in board.mjs fleet.mjs ../close-wrapped-worker.sh; do [ -f "$CK/$r" ] || ABSENT="$ABSENT $r"; done
+CLOSE="$CK/../close-wrapped-worker.sh"
+[ -z "$REPLAY" ] || [ -f "$CLOSE" ] || CLOSE="$CK/close-wrapped-worker.sh"
+for r in board.mjs fleet.mjs; do [ -f "$CK/$r" ] || ABSENT="$ABSENT $r"; done
+[ -f "$CLOSE" ] || ABSENT="$ABSENT close-wrapped-worker.sh"
 
 if [ "${1:-}" = --one ]; then
     kind="${2%%$'\t'*}"; doc="${2#*$'\t'}"; base="${doc##*/}"
@@ -55,7 +58,7 @@ if [ "${1:-}" = --one ]; then
         ;;
     close-worker)
         HANDOVER_DIR="${DRA_CLOSE_ROOT:-${HANDOVER_DIR:-}}" HANDOVER_REGISTRY="${DRA_CLOSE_REG:-${HANDOVER_REGISTRY:-}}" \
-            CLOSE_FACTS_GH="${DRA_CLOSE_GH:-${CLOSE_FACTS_GH:-}}" bash "$CK/../close-wrapped-worker.sh" --check "$doc" >/dev/null 2>&1
+            CLOSE_FACTS_GH="${DRA_CLOSE_GH:-${CLOSE_FACTS_GH:-}}" bash "$CLOSE" --check "$doc" >/dev/null 2>&1
         rc=$?
         case "$rc" in 4) v=unfinished ;; 0) v=finished ;; *) v="rc$rc" ;; esac
         printf 'close-tail\t%s\t%s\n' "$base" "$v"
@@ -222,7 +225,7 @@ for row in csv.reader(open(expect), delimiter="\t"):
             disagree(doc, "worker-tail-status", got, tail)
         got = read.get(("close-tail", doc), "<no output>")
         want = "finished" if tail in ("WRAPPED", "HALTED") else "unfinished"
-        if "../close-wrapped-worker.sh" not in absent and got != want:
+        if "close-wrapped-worker.sh" not in absent and got != want:
             disagree(doc, "close-wrapped-worker", got, want)
         if "board.mjs" in absent:
             pass
@@ -296,7 +299,7 @@ printf -- '---\nkey: ACME-901\ntype: Task\nstatus: In Progress\nstatusCategory: 
 printf 'v9.0.1\tfalse\t-\tfalse\nv9.0.2\tfalse\t-\tfalse\n' > "$M1A/mirror.versions.tsv"
 
 m1a_hf()   { bash "$CK/handoff-facts.sh" workers "$M1A/chief-$1.md" --repo "$READERS" 2>&1; }
-m1a_cw()   { bash "$CK/../close-wrapped-worker.sh" --check --sweep --fleet "$M1A/chief-$1.fleet.json" 2>&1; }
+m1a_cw()   { bash "$CLOSE" --check --sweep --fleet "$M1A/chief-$1.fleet.json" 2>&1; }
 m1a_ps()   { env PATH="$M1A/bin:$PATH" PR_STALL_NOW=2026-10-31T12:00:00Z bash "$CK/pr-stall.sh" --repo x/y --manifest "$M1A/chief-$1.fleet.json" 2>&1; }
 m1a_vsa()  { env VSA_GH_CMD="$M1A/bin/gh-empty" bash "$CK/version-status-audit.sh" --mirror "$M1A/mirror" --workers-from "$M1A/chief-$1.fleet.json" 2>&1; }
 m1a_row() {
