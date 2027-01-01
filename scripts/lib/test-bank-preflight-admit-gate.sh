@@ -544,8 +544,14 @@ command rm -rf "$admit" "$admit.reclaim"
 . "$REPO/scripts/lib/testlib-late-mkdir.sh"
 sed -n '/^  _fleet_reserve() {$/,/^  }$/p' "$SUT" > "$W/reserve.sh"
 check "(w) the reserve function was found" 1 "$(grep -c '^  _fleet_reserve() {$' "$W/reserve.sh")"
+# shellcheck disable=SC1091
+. "$W/reserve.sh"
+mkdir -p "$W/slots-w"
+PRINTF_FAIL=1; LANE=native WORKER=race _fleet_reserve "$W/slots-w/RACE-1"; w_rc=$?; PRINTF_FAIL=0
+check "(w) a reservation whose number cannot be written is an error, not a missing folder" "3 gone" "$w_rc $([ -e "$W/slots-w/RACE-1" ] && echo present || echo gone)"
 race_two() {
-  local name="$1" folder="$2" mode="$3" body="$4" pids="" _
+  local name="$1" folder="$2" mode="$3" body="$4" pids="" want=1 child bad=0 _
+  [ "$mode" = once ] || want=2
   RACE="$W/race-$name-$mode"; mkdir -p "$RACE/slots"
   late_mkdir "$RACE/bin" "$folder" "$mode" || { check "($name) $mode: stand-in mkdir" made missing; return 1; }
   cat > "$RACE/body.sh" <<RACER
@@ -553,6 +559,10 @@ D='$RACE' LANE=native WORKER=race
 . '$W/fns.sh'
 . '$W/reserve.sh'
 trap ': > "\$D/done"' EXIT
+mkdir() {
+  command mkdir "\$@" || return
+  [ "\${1##*/}" != '$folder' ] || echo yes >> "\$D/made"
+}
 hold() {
   echo in >> "\$D/in"
   for _ in \$(seq 300); do
@@ -565,9 +575,8 @@ RACER
   for _ in 1 2; do
     env -u FLEET_ADMIT_TEST_HOOK -u FLEET_LAUNCH_ATTEMPT PATH="$RACE/bin:$PATH" bash "$RACE/body.sh" >> "$RACE/log" 2>&1 & pids="$pids $!"
   done
-  # shellcheck disable=SC2086
-  wait $pids
-  check "($name) $mode mkdir: both callers met" 2 "$(count_glob "$RACE"/bin/looked.*)"
+  for child in $pids; do wait "$child" || bad=$((bad + 1)); done
+  check "($name) $mode mkdir: callers met, mkdir said yes, callers that broke" "2 $want 0" "$(count_glob "$RACE"/bin/looked.*) $(grep -c yes "$RACE/made") $bad"
   RACE_IN="$(grep -c in "$RACE/in" 2>/dev/null)" || RACE_IN=0
 }
 # shellcheck disable=SC2016
