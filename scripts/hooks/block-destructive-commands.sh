@@ -79,6 +79,13 @@ _rb_git() { env -i PATH="$PATH" HOME="$HOME" LC_ALL=C git -c core.fsmonitor=fals
 _rb_caches=' node_modules bower_components .next .nuxt .svelte-kit .turbo .parcel-cache .cache __pycache__ .pytest_cache .mypy_cache .ruff_cache .tox .nyc_output '
 _rb_outputs=' dist build target coverage htmlcov '
 _rb_locks=' package-lock.json npm-shrinkwrap.json yarn.lock pnpm-lock.yaml bun.lock bun.lockb '
+_rb_mounted() {
+    local rc=1
+    shopt -s nocasematch
+    case "$_rb_mounts" in *" $1"*) rc=0 ;; esac
+    shopt -u nocasematch
+    return "$rc"
+}
 _rb_target() {
     local p=$1 rel rest part at kind='' up found typed parts
     case "$p" in */\*) p=${p%/\*} ;; */) p=${p%/} ;; esac
@@ -99,13 +106,14 @@ _rb_target() {
         case "$1/" in */\*/|*//) return 1 ;; esac
         case "$_rb_locks" in *" ${typed##*/} "*) kind=lock ;; *) return 1 ;; esac
     fi
+    _rb_mounts=$(mount) || return 1
     at=$_rb_root up=$_rb_root rest=$rel/
     while [ -n "$rest" ]; do
         part=${rest%%/*} rest=${rest#*/}
         case "$part" in .[gG][iI][tT]) return 1 ;; esac
         [ ! -d "$at" ] || up=$at
         at=$at/$part
-        [ ! -L "$at" ] || return 1
+        [ ! -L "$at" ] && ! _rb_mounted "$at " || return 1
         if [ "$kind" = env ] && [ -e "$at" ]; then
             case "$part" in venv|.venv) [ -f "$at/pyvenv.cfg" ] || return 1 ;; esac
         fi
@@ -174,8 +182,8 @@ _find_python_only() {
     for part in "**/$name" "**/$name/**"; do
         found=$(_rb_git "$_rb_cwd" ls-files -- ":(icase,glob)$part") && [ -z "$found" ] || return 1
     done
-    found=$(mount) || return 1
-    case "$found" in *" $_rb_cwd/"*) return 1 ;; esac
+    _rb_mounts=$(mount) || return 1
+    ! _rb_mounted "$_rb_cwd/" || return 1
     found=$(cd -- "$_rb_cwd" && find . -path ./.git -prune -o '(' -iname .git -o -name HEAD -o "${bad[@]}" ')' -print) && [ -z "$found" ] || return 1
     if [ -d "$_rb_cwd/.git" ]; then
         found=$(find "$_rb_cwd/.git/" -name "$name" -print) && [ -z "$found" ] || return 1
@@ -186,9 +194,9 @@ _find_python_only() {
         [ -z "$part" ] || [ -f "$_rb_cwd/${part%?}" ] || return 1
     done <<<"$found"
 }
-_rb_root='' _rb_cwd=''
+_rb_root='' _rb_cwd='' _rb_cut=''
 while _rm_build_only "$cmd" || _find_python_only "$cmd"; do
-    cmd=$REPLY
+    cmd=$REPLY _rb_cut=1
     [ -n "$cmd" ] || exit 0
 done
 
