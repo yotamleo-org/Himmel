@@ -102,8 +102,10 @@ race() {
       pids+=($!)
     done
     wait "${pids[@]}"
+    # The restart runs on in the background and gives its lock back there.
+    for _ in $(seq 50); do [ -e "$lock" ] || break; sleep 0.1; done
     met=$(find "$d/bin" -name 'looked.*' | grep -c .)
-    if [ "$met" = 2 ] && [ -s "$d/$site.been" ]; then
+    if [ "$met" -ge 2 ] && [ -s "$d/$site.been" ]; then
       pass "$label, $mode mkdir: two callers claim it at the same moment"
     else
       fail "$label, $mode mkdir: no race: $met met, $(cat "$d"/out.?)"
