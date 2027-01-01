@@ -212,9 +212,9 @@ if [ "$self_rc" -eq 0 ]; then
 fi
 echo "ok: self-referential directory-sourced marketplace fails loud without hanging"
 
-write_marketplace "$tmp/mkt_winbase" '
+write_marketplace "$tmp/mkt_drive" '
     {"name": "a", "source": "./plugins/a"},
-    {"name": "win", "source": {"source": "directory", "path": "C:/nested/marketplace"}}
+    {"name": "drive", "source": {"source": "directory", "path": "C:/nested/marketplace"}}
 '
 cat > "$tmp/tmpl.json" <<JSON
 {
@@ -222,7 +222,7 @@ cat > "$tmp/tmpl.json" <<JSON
     "plannotator-effective-html@himmel": true
   },
   "extraKnownMarketplaces": {
-    "himmel": {"source": {"source": "directory", "path": "$tmp/mkt_winbase"}}
+    "himmel": {"source": {"source": "directory", "path": "$tmp/mkt_drive"}}
   }
 }
 JSON
@@ -231,13 +231,10 @@ if out="$(run_guard "$tmp/tmpl.json" 2>&1)"; then
   echo "FAIL: guard passed despite an unresolvable nested directory source"; exit 1
 fi
 case "$out" in
-  *"$tmp/mkt_winbase/C:"*)
-    echo "FAIL: Windows drive-letter path was prefixed with the outer marketplace dir (treated as relative)"; exit 1
-    ;;
-  *"C:/nested/marketplace/.claude-plugin/marketplace.json"*) ;;
-  *) echo "FAIL: guard output did not name the expected Windows absolute path at all"; exit 1 ;;
+  *"$tmp/mkt_drive/C:/nested/marketplace/.claude-plugin/marketplace.json"*) ;;
+  *) echo "FAIL: a path that starts with a drive letter was not looked up inside the marketplace folder"; exit 1 ;;
 esac
-echo "ok: Windows drive-letter absolute path resolved as absolute, not relative"
+echo "ok: a path that starts with a drive letter is an ordinary relative path"
 
 write_marketplace "$tmp/mkt_string_ssh" '
     {"name": "a", "source": "./plugins/a"},

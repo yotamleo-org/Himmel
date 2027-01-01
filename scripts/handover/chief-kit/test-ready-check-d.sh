@@ -41,7 +41,7 @@ out="$(cd "$REPO" && env -u TICKET_ID_PATTERN -u JIRA_PROJECT_KEY \
     bash "$own/scripts/handover/chief-kit/ready-check.sh" --observe "$PR" "$SHA")" || rc=$?
 OWN_C25="[FAIL] 25. proof: unread (no required.sh at $own/scripts/handover/chief-kit/../../evidence/required.sh)"
 OWN_C25E="[FAIL] 25e. unread keys"
-OWN_C23="[FAIL] 23. core: unread (no ticket-status.sh at $own/scripts/lib)
+OWN_C23="[FAIL] 23. ticket key: unread (no ticket-status.sh at $own/scripts/lib)
 $OWN_C25
 $OWN_C25E"
 check "own-checkout .env: only checks 23 and 25 fail" "$(printf '%s\n' "$out" | grep '^\[FAIL\]')" "$OWN_C23"

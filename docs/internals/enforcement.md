@@ -1668,19 +1668,10 @@ critic round (decisions 804 to 806).
   or `<path> is missing (<O-id>)`. When core-check has the mirror but no spec
   reader, it prints `no spec reader` and never `BYPASS`, so the gate fails
   closed.
-- **What refuses it.** `gen-briefs.py` writes no brief, `brief-lint.sh`
-  refuses the brief, and `next-dispatchable.sh` lists
-  the key as a `DESIGN` row. One exception: `brief-lint.sh` passes a relaunch
-  of a doc that has run (or of a `-RESUME.md` successor whose one predecessor
-  has run) when an open PR on its own GitHub origin names the key, and logs a
-  `relaunch-exempt` row; a read that fails refuses. Prepublish `check`,
-  `worker-pr-open.sh` (on create) and Check 23 of `ready-check.sh` refuse too:
-  the first two through `scripts/lib/core-spec-gate.sh`, Check 23 through
-  `scripts/lib/core-spec-lines.sh`. A direct `gh pr create` is not gated
-  there; Check 23 still refuses the merge. Prepublish and PR open read
-  the core list of the default branch, never the branch's own; Check 23 reads the
-  list of the checkout it runs from. The docs-only exception above does not apply
-  here, because these callers pass no docs-only flag.
+- **What refuses it.** `gen-briefs.py` writes no brief, and
+  `next-dispatchable.sh` lists the key as a `DESIGN` row. The start of a
+  worker, the pull request and `ready-check.sh` no longer ask. Check 23 of
+  `ready-check.sh` wants a ticket key in the title and nothing more.
 - **Recording a reviewed spec.** The chief runs
   `jira release operator spec-review <release> --keys <K> --spec <spec> --plan <plan> --verdict <critic file>`.
   A CLEAN round is recorded in the critic file and the row only, never in the
