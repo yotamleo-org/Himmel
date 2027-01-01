@@ -1,4 +1,5 @@
 // GET /api/status?part=history&t=<KEY>: the stage moves of one ticket, read through the Jira CLI (a stub here, nothing reaches Jira).
+// Promise: a ticket's stage history is never shown as empty when it could not be read, and it is read for that ticket's own project only.
 import { afterEach, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
