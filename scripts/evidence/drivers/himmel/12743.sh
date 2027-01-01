@@ -14,14 +14,14 @@ printf '{"version":1}\n' > "$cfg" || exit 2
 export HOME="$work" HIMMEL_CONFIG_DIR="$work/station" HIMMEL_CONFIG_AUDIT_DIR="$work/state" \
     HIMMEL_CONFIG_AUDIT_ENV_FILE="$work/no.env" "HIMMEL_""LUNA_CONFIG_PATH"="$cfg" CODEX_THREAD_ID=evidence
 
-line='himmelctl config set policy.guards.read-clamp off'
+line='himmelctl config set policy.guards.guard-worker-wakeup off'
 payload=$(jq -nc --arg c "$line" '{tool_name:"Bash",tool_input:{command:$c}}') || exit 2
 printf '%s' "$payload" | bash scripts/hooks/block-himmel-config-writes.sh >/dev/null 2>&1
 rc=$?
 echo "hook: $line -> exit $rc"
 [ "$rc" = 2 ] || fail "the command hook allowed the guard write"
 
-node scripts/himmelctl/bin.js config set policy.guards.read-clamp off >/dev/null 2>&1
+node scripts/himmelctl/bin.js config set policy.guards.guard-worker-wakeup off >/dev/null 2>&1
 rc=$?
 echo "writer: set the guard under an agent marker -> exit $rc"
 [ "$rc" = 3 ] || fail "the writer did not refuse the guard write as operator-only"

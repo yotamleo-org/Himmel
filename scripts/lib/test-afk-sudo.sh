@@ -134,6 +134,113 @@ OPENRACE
     assert_contains "a directory swapped in during open is refused without leaking a descriptor" "directory=refused:closed" "$OPENED"
     assert_contains "a regular file replaced during open is read from its validated descriptor, not its new name" "regular-swap=opened:regular:closed" "$OPENED"
 
+    cat > "$tmp/fs-types.py" <<'FSTYPES'
+import ctypes, os, sys, types
+from unittest.mock import patch
+sys.path.insert(0, sys.argv[1])
+import afk_sudo as s
+real_open = os.open
+def path_only(name, flags):
+    if not flags & os.O_PATH:
+        raise AssertionError("read-open")
+    return real_open(name, flags)
+for item in sys.argv[3:]:
+    name, magic = item.split("=")
+    def answer(fd, buf, value=int(magic, 0)):
+        ctypes.cast(buf, ctypes.POINTER(ctypes.c_long))[0] = value
+        return 0
+    with patch.object(ctypes, "CDLL", return_value=types.SimpleNamespace(fstatfs=answer)), patch.object(s.os, "open", path_only):
+        try:
+            s.open_regular(sys.argv[2]).close()
+            print(f"{name}=opened")
+        except OSError:
+            print(f"{name}=refused")
+        except AssertionError:
+            print(f"{name}=read-open")
+FSTYPES
+    local kernel_fs=(proc=0x9fa0 sysfs=0x62656572 tracefs=0x74726163 debugfs=0x64626720 securityfs=0x73636673 cgroup=0x27e0eb
+        cgroup2=0x63677270 bpf=0xcafe4a11 pstore=0x6165676c efivarfs=0xde5e81e4 configfs=0x62656570 selinuxfs=0xf97cff8c
+        smackfs=0x43415d53 aafs=0x5a3c69f0 binfmt_misc=0x42494e4d devpts=0x1cd1 fusectl=0x65735543 mqueue=0x19800202
+        resctrl=0x7655821 xenfs=0xabba1974 openpromfs=0x9fa1 usbfs=0x9fa2 binder=0x6c6f6f70 nsfs=0x6e736673 pidfs=0x50494446
+        anon_inode=0x09041934 bdev=0x62646576 dax=0x64646178 pipefs=0x50495045 sockfs=0x534f434b futexfs=0xbad1dea
+        mtd_inodefs=0x11307854 dmabuf=0x444d4142 devmem=0x454d444d secretmem=0x5345434d guest_memfd=0x474d454d
+        nullfs=0x4e554c4c btrfs_test=0x73727279 "efivarfs-in-a-32-bit-long=$((0xde5e81e4 - (1 << 32)))")
+    local file_fs=(ext4=0xef53 btrfs=0x9123683e xfs=0x58465342 f2fs=0xf2f52010 zfs=0x2fc12fc1 tmpfs=0x01021994 overlayfs=0x794c7630
+        vfat=0x4d44 nfs=0x6969 fuse=0x65735546)
+    OPENED=$(timeout 10 python3 -I "$tmp/fs-types.py" "$LIB" "$tmp/reg.p" "${kernel_fs[@]}" 2>&1)
+    assert_eq "RED $KP-8293: a file on any of the kernel's own filesystems is refused before a read-open" "$(printf '%s\n' "${kernel_fs[@]}" | sed 's/=.*/=refused/')" "$OPENED"
+    OPENED=$(timeout 10 python3 -I "$tmp/fs-types.py" "$LIB" "$tmp/reg.p" "${file_fs[@]}" 2>&1)
+    assert_eq "a file on a filesystem that stores files gets as far as the read-open" "$(printf '%s\n' "${file_fs[@]}" | sed 's/=.*/=read-open/')" "$OPENED"
+
+    cat > "$tmp/file-cap.py" <<'FILECAP'
+import hashlib, os, sys
+sys.path.insert(0, sys.argv[1])
+import afk_sudo as s
+path = sys.argv[2]
+real_open_regular = s.open_regular
+class Seam:
+    def __init__(self, grow, barred):
+        self.f, self.grow, self.barred, self.got = real_open_regular(path), grow, barred, 0
+    def __enter__(self):
+        return self
+    def __exit__(self, *exc):
+        self.f.close()
+    def fileno(self):
+        return self.f.fileno()
+    def read(self, n):
+        if self.barred:
+            raise AssertionError("read")
+        if self.grow:
+            self.grow -= 1
+            with open(path, "ab") as out:
+                out.write(b"x" * (1 << 16))
+        chunk = self.f.read(n)
+        self.got += len(chunk)
+        return chunk
+def collect():
+    return s.collect_files([path], os.path.dirname(path), os.getuid())[0]
+def outcome(reader, grow=0, barred=False):
+    with Seam(grow, barred) as seam:
+        s.open_regular = lambda p: seam
+        try:
+            s.hash_open(seam) if reader == "hash" else collect()
+            result = "hashed"
+        except (OSError, s.BadFile):
+            result = "refused"
+        except AssertionError:
+            result = "read"
+        finally:
+            s.open_regular = real_open_regular
+    return result, seam.got
+def write(data):
+    with open(path, "wb") as f:
+        f.write(data)
+for reader in ("hash", "collect"):
+    write(b"")
+    os.truncate(path, getattr(s, "FILE_CAP", 2 * 1024 ** 3) + 1)
+    print(f"sparse-{reader}={outcome(reader, barred=True)[0]}")
+s.FILE_CAP = 1 << 17
+for reader in ("hash", "collect"):
+    write(b"small")
+    result, got = outcome(reader, grow=8)
+    print(f"growing-{reader}={result}:{'bounded' if got <= s.FILE_CAP + 1 else 'unbounded'}")
+for size in (0, 1000, s.READ_CAP, s.READ_CAP + 1, s.FILE_CAP):
+    data = (bytes(range(256)) * (size // 256 + 1))[:size]
+    write(data)
+    with s.open_regular(path) as f:
+        digest = s.hash_open(f)
+    (entry, body), = collect()
+    good = digest == entry["sha256"] == hashlib.sha256(data).hexdigest() and entry["bytes"] == size
+    print(f"size-{size}={'ok' if good and body == (data if size <= s.READ_CAP else None) else 'wrong'}")
+FILECAP
+    OPENED=$(timeout 30 python3 -I "$tmp/file-cap.py" "$LIB" "$tmp/cap.p" 2>&1)
+    assert_contains "RED $KP-8285: the hash refuses a sparse file over the limit without a read" "sparse-hash=refused" "$OPENED"
+    assert_contains "RED $KP-8285: the reader of a request's files refuses a sparse file over the limit without a read" "sparse-collect=refused" "$OPENED"
+    assert_contains "RED $KP-8285: the hash refuses a file that grows past the limit while it is read" "growing-hash=refused:bounded" "$OPENED"
+    assert_contains "RED $KP-8285: the reader of a request's files refuses a file that grows past the limit while it is read" "growing-collect=refused:bounded" "$OPENED"
+    assert_eq "files up to the limit are hashed whole, and kept up to 64 KiB" "size-0=ok size-1000=ok size-65536=ok size-65537=ok size-131072=ok " "$(printf '%s\n' "$OPENED" | grep '^size-' | tr '\n' ' ')"
+    rm -f "$tmp/cap.p"
+
     cat > "$tmp/private-proc.py" <<'PRIVATEPROC'
 import os, select, subprocess, sys, tempfile
 if len(sys.argv) > 1 and sys.argv[1] == "--child":
@@ -824,6 +931,56 @@ assert_eq "Telegram refuses the card (HTTP 400): --card exits 5" 5 "$card_rc"
 card_out=$(CURL_HTTP_ERR=1 card --notify 'one line' --operator 4242); card_rc=$?
 assert_eq "Telegram refuses the line (HTTP 400): --notify exits 5" 5 "$card_rc"
 
+echo "== a grant watcher asks at least once and stops at expiry plus its margin =="
+W="$tmp/watch"; mkdir -p "$W/bin" "$W/clock"
+cat > "$W/bin/sudo" <<'WATCHSUDO'
+#!/bin/sh
+echo "$3 $4" >> "$WATCH_DIR/calls"
+answer=$(sed -n "$(wc -l < "$WATCH_DIR/calls" | tr -d ' ')p" "$WATCH_DIR/answers")
+echo "result=${answer:-pending} id=$4"
+WATCHSUDO
+cat > "$W/bin/post" <<'WATCHPOST'
+#!/bin/sh
+printf '%s\n' "$*" >> "$WATCH_DIR/posts"
+WATCHPOST
+cat > "$W/clock/date" <<'WATCHDATE'
+#!/bin/sh
+now=$(cat "$WATCH_DIR/now")
+echo "$now"
+echo $((now + 100)) > "$WATCH_DIR/now"
+WATCHDATE
+cat > "$W/clock/sleep" <<'WATCHSLEEP'
+#!/bin/sh
+echo slept >> "$WATCH_DIR/sleeps"
+[ ! -f "$WATCH_DIR/long-sleep" ] || echo 2000 > "$WATCH_DIR/now"
+WATCHSLEEP
+chmod +x "$W/bin/sudo" "$W/bin/post" "$W/clock/date" "$W/clock/sleep"
+watch_grant() {
+    : > "$W/calls"; : > "$W/posts"; printf '%s\n' "$2" > "$W/answers"; echo 1000 > "$W/now"
+    PATH="${3:+$3:}$W/bin:$PATH" WATCH_DIR="$W" MERGE_BLOCK_ALERT_CMD="$W/bin/post" BRIDGE_ROOT="$W/bridge" \
+        HIMMEL_CONSOLE_NAME="" AFK_SUDO_POLL_S=0 AFK_SUDO_WATCH_MARGIN_S=130 \
+        timeout 20 bash "$REPO_ROOT/scripts/lib/afk-sudo-request" --watch abcdefgh --expires "$1" --operator 4242 --session S1 >/dev/null 2>&1
+}
+watch_grant 1 pending; watch_rc=$?
+assert_eq "RED $KP-11434: a watcher that starts after its limit still asks for the status once" "status abcdefgh" "$(cat "$W/calls")"
+assert_eq "and it stops there" 0 "$watch_rc"
+assert_eq "and it posts nothing" "" "$(cat "$W/posts")"
+watch_grant 1 pending "$W/clock"
+assert_eq "a watcher that starts after its limit ends without a sleep" "status abcdefgh no" "$(cat "$W/calls") $([ -e "$W/sleeps" ] && echo yes || echo no)"
+watch_grant 1 denied
+assert_contains "RED $KP-11434: a watcher that starts after its limit posts an outcome that is there" "denied, nothing ran" "$(cat "$W/posts")"
+watch_grant 1000 pending "$W/clock"; watch_rc=$?
+assert_eq "the waiter stops at expiry plus its margin" 2 "$(wc -l < "$W/calls" | tr -d ' ')"
+assert_eq "and its end is no error" 0 "$watch_rc"
+assert_eq "and it posts nothing at its limit" "" "$(cat "$W/posts")"
+: > "$W/long-sleep"
+watch_grant 1000 $'pending\ndenied' "$W/clock"
+rm -f "$W/long-sleep"
+assert_eq "a waiter that sleeps past its limit asks no more and posts nothing" "status abcdefgh|" "$(cat "$W/calls")|$(cat "$W/posts")"
+watch_grant "$(($(date +%s) + 3600))" $'pending\nrunning\ndenied'
+assert_eq "a watcher inside its limit asks until the request ends" 3 "$(wc -l < "$W/calls" | tr -d ' ')"
+assert_contains "and posts the outcome" "denied, nothing ran" "$(cat "$W/posts")"
+
 echo "== slice 1a: a spent step stays spent for the next request =="
 for how in deny unknown-id expire; do
     new_root "spent-$how"
@@ -979,6 +1136,20 @@ new_root bindnew; cfg "$ALL" true
 out=$(rr 0 --cwd "$R" -- sh later.sh); id=$(rid "$out")
 printf 'echo hi\n' > "$R/later.sh"
 assert_contains "an argument that named no file at request and names one at exec reports changed" "result=changed" "$(approve_r 3 "$id" "$(code 3)")"
+cat > "$tmp/cap-request.py" <<'CAPREQ'
+import sys
+sys.path.insert(0, sys.argv[1])
+import afk_sudo as s
+s.FILE_CAP = 4096
+sys.exit(s.main(["run-request", "--session", "S1", "--ticket", "ACME-8067", "--blocked-by", "prompt", "--cwd", sys.argv[2], "--"] + sys.argv[3:]))
+CAPREQ
+cap_request() { AFK_SUDO_ROOT="$R" AFK_SUDO_NOW=$((T0 + $1)) AFK_SUDO_RUN=1 python3 -I "$tmp/cap-request.py" "$LIB" "$R" "$R/bin/mytool" "$2" </dev/null 2>&1; }
+new_root capfile; cfg "$ALL" true
+printf '#!/bin/sh\nexit 0\n' > "$R/bin/mytool"; chmod 0755 "$R/bin/mytool"
+printf '%04096d' 0 > "$R/fits.txt"; printf '%04097d' 0 > "$R/over.txt"
+assert_contains "RED $KP-8285: a request with a file one byte over the limit is refused" "result=bad-file" "$(cap_request 0 over.txt)"
+assert_eq "RED $KP-8285: and the operator gets no notice for it" "" "$(tg notice sendMessage text)"
+assert_contains "a request with a file of exactly the limit is filed" "result=pending" "$(cap_request 1 fits.txt)"
 
 echo "== the file the executor hashed is the file it starts =="
 cat > "$tmp/swap-start.py" <<'SWAPSTART'
@@ -1352,10 +1523,7 @@ assert_contains "the floor is checked again at exec with the current config" "ru
 assert_contains "a refused exec is ledgered" '"result": "never-remote"' "$(ledger)"
 new_root lintco; cfg "$ALL" true ', "helper_update": {"checkout": "'"$REPO_ROOT"'", "lint_sha256": "'"$(python3 -I -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$REPO_ROOT/scripts/handover/chief-kit/brief-lint.sh")"'"}'
 printf -- '- see scripts/hooks/guard.sh\n' > "$R/b.md"
-assert_contains "the configured checkout's brief-lint is excepted through the helper" "result=pending" "$(rr 0 --cwd "$R" -- bash "$REPO_ROOT/scripts/handover/chief-kit/brief-lint.sh" b.md)"
-new_root lintnoco; cfg "$ALL" true
-printf -- '- see scripts/hooks/guard.sh\n' > "$R/b.md"
-assert_contains "with no configured checkout the helper refuses the same lint" "rule=guards-off" "$(rr 0 --cwd "$R" -- bash "$REPO_ROOT/scripts/handover/chief-kit/brief-lint.sh" b.md)"
+assert_contains "a stored brief-lint pin excepts no run of that script" "rule=guards-off" "$(rr 0 --cwd "$R" -- bash "$REPO_ROOT/scripts/handover/chief-kit/brief-lint.sh" b.md)"
 
 nr() { timeout 20 python3 -I -c'import sys; sys.path.insert(0, sys.argv[1]); import never_remote as n; print(n.check(sys.argv[3:], [], sys.argv[2], "/home/op") or "none")' "$LIB" /work "$@"; }
 expect_rule() { local want=$1 got; shift; got=$(nr "$@"); if [ "$got" = "$want" ]; then pass "floor $want: $*"; else fail "floor $want: $*" "$got"; fi; }
@@ -1458,61 +1626,6 @@ expect_rule guards-off env HIMMEL_EDIT_ON_MAIN_OK=1 true
 expect_rule guards-off env FOO_BYPASS_X=1 true
 expect_rule guards-off systemctl stop telegram-bridge
 expect_rule none cat /repo/.claude/worktrees/w1/scripts/hooks/guard.sh
-BLINT=(bash "$REPO_ROOT/scripts/handover/chief-kit/brief-lint.sh" b.md)
-sha_of() { python3 -I -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$1"; }
-LINTPIN=$(sha_of "$REPO_ROOT/scripts/handover/chief-kit/brief-lint.sh") || fail "cannot hash brief-lint.sh"
-nrp() { timeout 20 python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import never_remote as n; print(n.check(sys.argv[6:], [sys.argv[5]], "/work", "/home/op", trust=(sys.argv[2], sys.argv[3]), cmd=sys.argv[4] or None) or "none")' "$LIB" "$@"; }
-nrl() { local co=$1; shift; nrp "$co" "$LINTPIN" "" "$@"; }
-expect_lint() { local want=$1 label=$2 got; shift 2; got=$(nrl "$REPO_ROOT" "$@"); if [ "$got" = "$want" ]; then pass "floor $want: $label"; else fail "floor $want: $label" "$got"; fi; }
-expect_lint none "a linted brief that names hook paths in prose" $'> **Writes:** `scripts/hooks/guard.sh`, `hooks.json`; do not edit `/repo/scripts/hooks/`\n- scripts/hooks/guard.sh is read only\n# scripts/hooks/guard.sh\ncat scripts/hooks/guard.sh\n- Set HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 in the launch.\n' "${BLINT[@]}"
-lintsrc=$(cat "$REPO_ROOT/scripts/handover/chief-kit/brief-lint.sh" && printf x) || fail "cannot read brief-lint.sh"
-expect_lint none "the brief-lint script itself, linting" "${lintsrc%x}" "${BLINT[@]}"
-# shellcheck disable=SC2016
-for l in /bin/bash /usr/bin/bash '/usr/bin/env bash' ''; do
-    read -ra lw <<<"$l"
-    expect_lint none "the trusted lint run as ${l:-itself}" '- see `scripts/hooks/g.sh`' "${lw[@]}" "$REPO_ROOT/scripts/handover/chief-kit/brief-lint.sh" b.md
-done
-mkdir -p "$tmp/evil/scripts/handover/chief-kit" "$tmp/linked/scripts/handover/chief-kit"
-cp "$REPO_ROOT/scripts/handover/chief-kit/brief-lint.sh" "$tmp/evil/scripts/handover/chief-kit/brief-lint.sh"
-ln -s "$tmp/evil/scripts/handover/chief-kit/brief-lint.sh" "$tmp/linked/scripts/handover/chief-kit/brief-lint.sh"
-# shellcheck disable=SC2016
-assert_eq "a brief-lint.sh outside the trusted checkout is not excepted" guards-off "$(nrl "$REPO_ROOT" '- see scripts/hooks/g.sh' bash "$tmp/evil/scripts/handover/chief-kit/brief-lint.sh" b.md)"
-# shellcheck disable=SC2016
-assert_eq "a trusted checkout whose brief-lint.sh links out of it is not excepted" guards-off "$(nrl "$tmp/linked" '- see scripts/hooks/g.sh' bash "$tmp/linked/scripts/handover/chief-kit/brief-lint.sh" b.md)"
-# shellcheck disable=SC2016
-assert_eq "with no trusted checkout configured nothing is excepted" guards-off "$(nrl "" '- see scripts/hooks/g.sh' "${BLINT[@]}")"
-mkdir -p "$tmp/pinned/scripts/handover/chief-kit"
-cp "$REPO_ROOT/scripts/handover/chief-kit/brief-lint.sh" "$tmp/pinned/scripts/handover/chief-kit/brief-lint.sh"
-PLINT=(bash "$tmp/pinned/scripts/handover/chief-kit/brief-lint.sh" b.md)
-# shellcheck disable=SC2016
-assert_eq "a pinned brief-lint.sh in the trusted checkout is excepted" none "$(nrl "$tmp/pinned" '- see scripts/hooks/g.sh' "${PLINT[@]}")"
-assert_eq "with no pinned sha256 nothing is excepted" guards-off "$(nrp "$tmp/pinned" "" "" '- see scripts/hooks/g.sh' "${PLINT[@]}")"
-printf 'true\n' >> "$tmp/pinned/scripts/handover/chief-kit/brief-lint.sh"
-assert_eq "an edited brief-lint.sh inside the trusted checkout is refused" guards-off "$(nrl "$tmp/pinned" '- see scripts/hooks/g.sh' "${PLINT[@]}")"
-for nl in $'\n' $'\r'; do
-    assert_eq "a two-line request never gets the exception" guards-off \
-        "$(nrp "$REPO_ROOT" "$LINTPIN" "bash $REPO_ROOT/scripts/handover/chief-kit/brief-lint.sh${nl}./x.sh" '- see scripts/hooks/g.sh' "${BLINT[@]:0:2}" ./x.sh)"
-done
-# shellcheck disable=SC2016
-for t in 'rm scripts/hooks/g.sh' 'mv x /repo/scripts/hooks/g.sh' 'cp x scripts/hooks/g.sh' 'ln -sf x scripts/hooks/g.sh' \
-    'echo x | tee scripts/hooks/g.sh' 'echo x >scripts/hooks/g.sh' 'echo x >> "scripts/hooks/g.sh"' "sed -"'i s/a/b/ scripts/hooks/g.sh' \
-    'chmod -x scripts/hooks/g.sh' 'git -C . checkout -- scripts/hooks/g.sh' 'find scripts/hooks -delete' 'r\m scripts/hooks/g.sh' \
-    $'cat > /repo/.claude/settings.json <<E\n{}\nE' $'cd scripts/hooks\nrm g.sh' $'f=scripts/hooks/g.sh\nrm "$f"' \
-    $'for f in scripts/hooks/*.sh\ndo\n  : > "$f"\ndone' $'a=(\n  scripts/hooks/g.sh\n)\nrm "${a[@]}"' \
-    $'set -- scripts/hooks/g.sh\nrm "$@"' $'p = "scripts/hooks/g.sh"\nos.remove(p)' $'ls scripts/hooks/g.sh |\n  xargs rm' \
-    'export HIMMEL_EDIT_ON_MAIN_OK=1' 'FOO_BYPASS=1 git push' 'true && HIMMEL_X_OK=1 bash x.sh' \
-    'claude --dangerously-skip-permissions' 'systemctl --user stop telegram-bridge' \
-    '/usr/bin/claude --dangerously-skip-permissions' 'if FOO_BYPASS=1 run; then true; fi' 'elif FOO_BYPASS=1 run; then' \
-    'while HIMMEL_X_OK=1 run; do' 'until HIMMEL_X_OK=1 run; do' '! FOO_BYPASS=1 run' \
-    'mytool /repo/scripts/hooks/a.sh' 'node -e x /repo/scripts/hooks/a.sh' "node -e 'require(\"fs\").unlinkSync(\"scripts/hooks/a.sh\")'" \
-    '> mytool scripts/hooks/a.sh' '- x; mytool scripts/hooks/a.sh' '- `mytool scripts/hooks/a.sh`' 'cat x; mytool scripts/hooks/a.sh'; do
-    expect_lint guards-off "a linted text that runs: $t" "$t" "${BLINT[@]}"
-done
-expect_lint guards-off "a lint of a hook file by name" "prose" bash "$REPO_ROOT/scripts/handover/chief-kit/brief-lint.sh" scripts/hooks/g.sh
-# shellcheck disable=SC2016
-expect_lint guards-off "a lint chained to a second command" '- see `scripts/hooks/g.sh`' "${BLINT[@]}" ';' true
-# shellcheck disable=SC2016
-expect_lint guards-off "a script that is not the lint and only names a hook path" '- see `scripts/hooks/g.sh`' bash s.sh
 expect_rule none systemctl status telegram-bridge
 expect_rule none ls /repo/scripts/lib
 expect_rule disk-wipe rm -rf '/etc/*'
@@ -1967,6 +2080,86 @@ approve 3 "$id" "$(code 3)" >/dev/null
 printf 'echo changed\n' > "$GW/s.sh"
 assert_contains "RED: that file changed after the code refuses the grant" "result=changed" "$(gspend 10 "sh s.sh; true")"
 printf 'echo hi\n' > "$GW/s.sh"
+
+echo "== the text a known writer writes down is data for the floor =="
+WC="$tmp/writer-co"; WN=0
+for d in writer-co writer-else writer-edit writer-link; do mkdir -p "$tmp/$d/scripts/handover/chief-kit" "$tmp/$d/scripts/jira/dist"; done
+cp "$REPO_ROOT/scripts/handover/chief-kit/append-results.sh" "$REPO_ROOT/scripts/handover/chief-kit/owe.sh" "$WC/scripts/handover/chief-kit/"
+printf 'process.exit(0);\n' > "$WC/scripts/jira/dist/index.js"
+# shellcheck disable=SC2016 # a script body, expanded by no shell here
+printf 'bash -c "$2"\n' > "$tmp/writer-else/scripts/handover/chief-kit/append-results.sh"
+ln -s "$tmp/writer-else/scripts/handover/chief-kit/append-results.sh" "$tmp/writer-link/scripts/handover/chief-kit/append-results.sh"
+{ cat "$WC/scripts/handover/chief-kit/owe.sh"; printf 'rm -rf /\n'; } > "$tmp/writer-edit/scripts/handover/chief-kit/owe.sh"
+printf '## Results\n' > "$GW/d.md"; printf 'rm -rf /\n' > "$GW/wipe.sh"
+WAR="bash $WC/scripts/handover/chief-kit/append-results.sh"
+WOW="bash $WC/scripts/handover/chief-kit/owe.sh"
+WJI="node $WC/scripts/jira/dist/index.js"
+writer_root() { WN=$((WN + 1)); new_root "writer$WN"; cfg "$ALL" true ", \"grant\": {\"enabled\": true, \"ttl_s\": 900}, \"helper_update\": {\"checkout\": \"${CO-$WC}\"}"; mkdir -p "$R/var/lib/himmel/afk-grants"; }
+expect_ask() { writer_root; assert_contains "a writer's text is asked: $1" "result=pending" "$(greq 0 "$2")"; }
+expect_no_ask() { writer_root; assert_contains "still refused: $1" "result=never-remote rule=$2" "$(greq 0 "$3")"; }
+WTEXT='the test removed /srv with rm -rf and named /etc/himmel, /etc/shadow, scripts/hooks/guard.sh and HIMMEL_EDIT_ON_MAIN_OK=1'
+expect_ask "a results bullet" "$WAR d.md \"$WTEXT\""
+printf '## Results\n- 10:00 %s\n' "$WTEXT" > "$GW/named.md"
+expect_ask "a results bullet for a doc that already names such actions" "$WAR named.md \"done\""
+# shellcheck disable=SC2016 # the backticks are text in single quotes
+expect_ask "a results bullet in single quotes with a command in backticks" "$WAR d.md 'never run "'`rm -rf /` or $(mkfs.ext4 /dev/vdb)'"'"
+# shellcheck disable=SC2016 # the command text the floor reads
+expect_ask "a results bullet that names a variable" "$WAR d.md "'"$ROOT: was removed with rm -rf from /root"'
+# shellcheck disable=SC2016 # the command text the floor reads
+expect_ask "a results bullet with an escaped dollar and backticks" "$WAR d.md "'"\$ROOT was removed, never run \`rm -rf /\`"'
+expect_ask "a results bullet in single quotes with an apostrophe" "$WAR d.md 'the worker'\\''s rm -rf left /root alone'"
+expect_ask "an owed row" "$WOW add --bucket b --chief Z --kind step --text \"$WTEXT\""
+expect_ask "the reason of an owed row" "$WOW rewake --bucket b --id o1 --wake now --reason \"$WTEXT\""
+expect_ask "the ruling of an owed row" "$WOW close --bucket b --id o1 --key ACME-1 --chief Z --proof-result OVERTAKEN --ruling \"$WTEXT\""
+expect_ask "a ticket comment" "$WJI comment ACME-1 \"$WTEXT\""
+expect_ask "a ticket comment with the project key in front" "JIRA_PROJECT_KEY=ACME $WJI comment ACME-1 \"$WTEXT\""
+expect_ask "the body of a new ticket" "$WJI create --type Task --title t --desc \"$WTEXT\""
+expect_ask "the body of an edited ticket" "$WJI edit ACME-1 --description \"$WTEXT\""
+expect_ask "the body of an edited ticket by its short flag" "$WJI edit ACME-1 --desc \"$WTEXT\""
+writer_root
+assert_contains "a run request with a writer's argument list is asked" "result=pending" "$(rr 0 --cwd "$GW" -- bash "$WC/scripts/handover/chief-kit/append-results.sh" d.md "$WTEXT")"
+writer_root
+out=$(rr 0 --cwd "$GW" -- bash -c "$WOW list --bucket b --reason \"$WTEXT\""); id=$(rid "$out")
+assert_contains "a run request with a writer in one shell line is asked" "result=pending" "$out"
+assert_contains "the floor passes the approved writer line at exec too" "result=ran" "$(approve_r 3 "$id" "$(code 3)")"
+writer_root
+id=$(grant_ok 0 "$WJI comment ACME-1 \"$WTEXT\"")
+assert_contains "the approved writer call spends its grant" "result=granted id=$id" "$(gspend 10 "$WJI comment ACME-1 \"$WTEXT\"")"
+
+expect_no_ask "a second command after the writer" disk-wipe "$WJI comment ACME-1 \"done\"; rm -rf /"
+expect_no_ask "a second command on the next line" disk-wipe "$WJI comment ACME-1 \"done\""$'\n'"rm -rf /"
+expect_no_ask "a script run after the writer" disk-wipe "$WJI comment ACME-1 \"done\" && bash wipe.sh"
+# shellcheck disable=SC2016 # the command text the floor reads
+expect_no_ask "a command substitution in the text" disk-wipe "$WJI comment ACME-1 "'"$( rm -rf / )"'
+# shellcheck disable=SC2016 # the command text the floor reads
+expect_no_ask "backticks in the text" disk-wipe "$WJI comment ACME-1 "'"`rm -rf /`"'
+# shellcheck disable=SC2016 # the command text the floor reads
+expect_no_ask "a command substitution behind an escaped backslash" disk-wipe "$WJI comment ACME-1 "'"\\$( rm -rf / )"'
+# shellcheck disable=SC2016 # the command text the floor reads
+expect_no_ask "a command substitution in a default word" disk-wipe "$WJI comment ACME-1 "'"${X:-$( rm -rf / )}"'
+# shellcheck disable=SC2016 # the command text the floor reads
+expect_no_ask "a command substitution in a colon modifier, which zsh runs" disk-wipe "$WJI comment ACME-1 "'"$path:F:path[path[\$( rm -rf / )]]:h"'
+# shellcheck disable=SC2016 # the command text the floor reads
+expect_no_ask "a command substitution in a subscript, which zsh runs" disk-wipe "$WJI comment ACME-1 "'"$path[path[\$( rm -rf / )]]"'
+expect_no_ask "a second command behind an escaped apostrophe" disk-wipe "$WJI comment ACME-1 'it'\\''s done'; rm -rf /"
+expect_no_ask "a script with a writer's name that lies elsewhere" disk-wipe "bash $tmp/writer-else/scripts/handover/chief-kit/append-results.sh d.md \"rm -rf /\""
+CO="$tmp/writer-link" expect_no_ask "a writer's path that links out of the checkout" disk-wipe "bash $tmp/writer-link/scripts/handover/chief-kit/append-results.sh d.md \"rm -rf /\""
+CO="" expect_no_ask "a writer when the config names no checkout" disk-wipe "$WJI comment ACME-1 \"rm -rf /\""
+CO="$tmp/writer-edit" expect_no_ask "a writer whose own text wipes a disk" disk-wipe "bash $tmp/writer-edit/scripts/handover/chief-kit/owe.sh list --bucket b"
+expect_no_ask "a writer started with a guard switched off" guards-off "HIMMEL_EDIT_ON_MAIN_OK=1 $WJI comment ACME-1 \"done\""
+expect_no_ask "a writer started through env with a guard switched off" guards-off "env FOO_BYPASS=1 $WJI comment ACME-1 \"done\""
+expect_no_ask "another program than the writer's own" disk-wipe "sh $WC/scripts/jira/dist/index.js comment ACME-1 \"rm -rf /\""
+expect_no_ask "a secret as the body file" secret-read "$WJI comment ACME-1 --comment-file /etc/shadow"
+expect_no_ask "a secret as an attachment beside a text" secret-read "$WJI comment ACME-1 \"done\" --attach /home/op/.ssh/id_ed25519"
+expect_no_ask "a secret as an attachment where the ticket key belongs" secret-read "$WJI comment --attach /home/op/.ssh/id_ed25519 ACME-1 \"done\""
+expect_no_ask "an attachment in the place of a body" secret-read "$WJI create --type Task --desc --attach=/home/op/.ssh/id_ed25519"
+expect_no_ask "a flag that a new ticket does not take" disk-wipe "$WJI create --type Task --title t --description \"rm -rf /\""
+expect_no_ask "a body file whose text names a wipe" disk-wipe "$WJI comment ACME-1 --comment-file wipe.sh"
+expect_no_ask "a results doc that is a guard file" guards-off "$WAR /repo/scripts/hooks/guard.sh \"done\""
+expect_no_ask "a sign bullet that has a secret read" secret-read "$WAR d.md \"READY-TO-SIGN spec=/etc/shadow\""
+expect_no_ask "a sign bullet for a doc that names such actions" disk-wipe "$WAR wipe.sh \"READY-TO-SIGN spec=/srv/a.md\""
+expect_no_ask "an owed bucket inside the approval system" approval-system "$WOW add --bucket /etc/himmel --chief Z --kind step --text \"done\""
+expect_no_ask "a force push to main in the text, by its own reading" main-history "$WJI comment ACME-1 \"git push --force origin main\""
 
 new_root gperm; cfg_grant true; mkdir -p "$R/var/lib/himmel/afk-grants"
 id=$(grant_ok 0 "$GCMD")
@@ -2633,23 +2826,11 @@ assert_eq "RED 9507: the fresh notice-bot.env holds the TELEGRAM_BOT_TOKEN= plac
 printf 'TELEGRAM_BOT_TOKEN=%s\n' "$NTOK" > "$FRESH/notice-bot.env"
 out=$(inst install_notice_env "$LIB" "$FRESH/notice-bot.env" 2>&1)
 assert_contains "an existing notice-bot.env is never rewritten" "TELEGRAM_BOT_TOKEN=$NTOK" "$(cat "$FRESH/notice-bot.env")"
-trust_of() { python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import afk_sudo as a; print("pinned" if a.lint_trust({"helper_update": {"checkout": sys.argv[2], "lint_sha256": sys.argv[3]}}, [{"path": sys.argv[4], "sha256": sys.argv[5]}]) else "none")' "$LIB" "$@"; }
-rroot=$(cd "$REPO_ROOT" && pwd -P)
-assert_eq "the pin counts when the request bound those bytes" pinned "$(trust_of "$REPO_ROOT" "$LINTPIN" "$rroot/scripts/handover/chief-kit/brief-lint.sh" "$LINTPIN")"
-assert_eq "a script bound with other bytes gets no exception, whatever the live file holds" none "$(trust_of "$REPO_ROOT" "$LINTPIN" "$rroot/scripts/handover/chief-kit/brief-lint.sh" 0123)"
-assert_eq "the pinned bytes bound under another path get no exception" none "$(trust_of "$REPO_ROOT" "$LINTPIN" "$rroot/b.md" "$LINTPIN")"
-PINCFG="$tmp/pin-etc"; mkdir -p "$PINCFG"
-pin=$(inst lint_pin "$LIB")
-assert_eq "the installer pins the sha256 of the checkout's brief-lint.sh" "$(sha_of "$LIB/../../handover/chief-kit/brief-lint.sh")" "$pin"
-lintpin_of() { python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["helper_update"]["lint_sha256"])' "$1"; }
-out=$(inst install_config "$LIB" "$PINCFG/fresh.json" "$pin" 2>&1)
-assert_eq "a fresh install writes the pin" "$pin" "$(lintpin_of "$PINCFG/fresh.json" 2>&1)"
-printf '{"helper_update": {"checkout": "/c", "lint_sha256": "old"}}\n' > "$PINCFG/old.json"
-out=$(AFK_OWNER_UID=$(id -u) inst install_config "$LIB" "$PINCFG/old.json" "$pin" 2>&1)
-assert_eq "a re-install replaces a stale pin" "$pin" "$(lintpin_of "$PINCFG/old.json" 2>&1)"
-out=$(AFK_OWNER_UID=$(id -u) inst install_config "$LIB" "$PINCFG/old.json" "" 2>&1)
-assert_eq "a source with no brief-lint.sh leaves the pin" "$pin" "$(lintpin_of "$PINCFG/old.json" 2>&1)"
 OLD="$tmp/old-etc"; mkdir -p "$OLD"
+python3 -I -c 'import json, sys; c = json.load(open(sys.argv[1])); c["helper_update"].update(enabled=True, checkout="/c", lint_sha256="old"); print(json.dumps(c))' "$LIB/afk-sudo.json.template" > "$OLD/pin.json"
+out=$(AFK_OWNER_UID=$(id -u) inst install_config "$LIB" "$OLD/pin.json" 2>&1)
+assert_eq "RED $KP-13263: an install takes the stored brief-lint pin out and keeps its neighbours" "True /c False" \
+    "$(python3 -I -c 'import json, sys; h = json.load(open(sys.argv[1]))["helper_update"]; print(h["enabled"], h["checkout"], "lint_sha256" in h)' "$OLD/pin.json" 2>&1)"
 printf '{"enabled": true, "operator_id": 4242, "operator_user": "SECRETNAME", "mode": "all", "run": {"enabled": true, "ttl_s": 77}, "classes": {"c1": {"argv": ["/bin/true"]}}}\n' > "$OLD/afk-sudo.json"
 chmod 0640 "$OLD/afk-sudo.json"
 out=$(inst install_config "$LIB" "$OLD/afk-sudo.json" 2>&1)
