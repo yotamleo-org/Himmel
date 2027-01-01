@@ -33,7 +33,7 @@ const RUN = 'node "${CLAUDE_PLUGIN_ROOT}/hooks/run-hook-with-bash.js"';
 const chain = (script: string) => `${RUN} --chain --entry-timeout-s=180 "/opt/himmel/scripts/hooks/${script}"`;
 const guard = (script: string) => `bash "\${CLAUDE_PLUGIN_ROOT}/hooks/translate-tool-call.sh" --himmel-skip "\${CLAUDE_PLUGIN_ROOT}/hooks/${script}"`;
 const alone = (script: string) => `${RUN} "\${CLAUDE_PLUGIN_ROOT}/hooks/${script}"`;
-const optional = (...scripts: string[]) => `${RUN} --chain --each ${scripts.map((s) => `--himmel-scope --optional "$CLAUDE_PROJECT_DIR/scripts/hooks/${s}"`).join(" ")}`;
+const optional = (...scripts: string[]) => `${RUN} --chain --entry-timeout-s=400 --each ${scripts.map((s) => `--himmel-scope --optional "$CLAUDE_PROJECT_DIR/scripts/hooks/${s}"`).join(" ")}`;
 const hook = (script: string) => JSON.stringify(starts(chain(script)));
 
 test("in a project without Himmel every check is off with its reason, and nothing is counted", async () => {

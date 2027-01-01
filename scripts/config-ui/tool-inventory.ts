@@ -47,7 +47,7 @@ function wirings(hooks: unknown) {
     for (const g of groups) for (const h of isObj(g) && Array.isArray(g.hooks) ? g.hooks : []) {
       if (!isObj(h) || typeof h.command !== "string") continue;
       const scripts = [...new Set(h.command.split(/[\s"'`;|&()]+/).map((t: string) => basename(t)).filter((b: string) => SCRIPT.test(b) && !RUNNERS.has(b)))] as string[];
-      out.push({ event, matcher: typeof g.matcher === "string" && g.matcher ? g.matcher : "*", scripts, skips: SKIPS.test(h.command), recorded: /\s--chain\s(?!.*\s--each\s)/.test(h.command),
+      out.push({ event, matcher: typeof g.matcher === "string" && g.matcher ? g.matcher : "*", scripts, skips: SKIPS.test(h.command), recorded: /\s--chain\s/.test(h.command) && !/\s--each\s/.test(h.command),
         needs: new Map([...h.command.matchAll(/--optional\s+["']?\$\{?CLAUDE_PROJECT_DIR\}?\/([^\s"']+)/g)].map((m) => [basename(m[1]!), m[1]!])) });
     }
   }
