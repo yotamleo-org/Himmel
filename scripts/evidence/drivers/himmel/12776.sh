@@ -28,6 +28,7 @@ kit=scripts/handover/chief-kit
 cp -R scripts/{lib,lanes,cr,guardrails,hooks,chokepoints.json,judge-dir.sh} "$w/réview/himmel/scripts/"
 cp scripts/api-lane/{judge-call.sh,judge-result.mjs} "$w/réview/himmel/scripts/api-lane/"
 cp "$kit"/{go.sh,write-verdict.sh,residual-lines.sh} "$w/réview/himmel/$kit/"
+cp scripts/handover/{write-verdict.sh,residual-lines.sh} "$w/réview/himmel/scripts/handover/"
 cat > "$w/réview/himmel/$kit/ready-check.sh" <<'STUB'
 SELF_DIR=$(dirname "$0")
 PR=7 SHA=$REVIEW_HEAD
@@ -90,8 +91,8 @@ judge() {
     bash scripts/api-lane/judge-call.sh --branch feat/review --qid "$1" --head "$h" --route-id "$2" --lane-rubric \
         --question-file "$w/q" --model claude-opus-5-6 --effort "${EFFORT:-high}" --max-budget-usd 0.10 "${@:3}"
 }
-bind_trust() { bash "$kit/write-verdict.sh" good GO "$h" --bind --pr 7; }
-bind_lane() { bash "$kit/write-verdict.sh" lane-pr7 GO "$h" --lane --bind --source-qid good --pr 7; }
+bind_trust() { bash "$kit/../write-verdict.sh" good GO "$h" --bind --pr 7; }
+bind_lane() { bash "$kit/../write-verdict.sh" lane-pr7 GO "$h" --lane --bind --source-qid good --pr 7; }
 ready() { bash "$kit/ready-check.sh"; }
 trust() { bash "$kit/go.sh" --trust-reviewed good --no-deliver 7 "$h"; }
 art=$(judge good "$r") || { [ ! -f "$art" ] || cat "$art"; fail "branch review refused"; }
@@ -210,7 +211,7 @@ echo 'class: shell-parsing' > "$history/old"
 printf 'R1: one\nR2: two\nR3: three\nR4: four\n' >> "$history/old"
 old=$(git rev-parse main)
 lane_write() {
-    bash "$kit/write-verdict.sh" history "$1" "$2" --lane --branch feat/history --base main --model claude-opus-5-6 --effort high --evidence-file "$history/old"
+    bash "$kit/../write-verdict.sh" history "$1" "$2" --lane --branch feat/history --base main --model claude-opus-5-6 --effort high --evidence-file "$history/old"
 }
 lane_write NO-GO "$old" >/dev/null || fail "earlier lane rejection"
 corrected=$(lane_write GO "$h") || fail "corrected lane verdict"
