@@ -504,12 +504,11 @@ async function checkEditVersionGate(
   key: string,
   options: EditOptions & { gate?: string; chiefOverride?: string; decision?: string; words?: string },
 ) {
-  const project = projectFromKey(key);
   if (options.fixVersion !== undefined) {
-    await assertVersionExists(project, options.fixVersion);
+    await assertVersionExists(projectFromKey(key), options.fixVersion);
   }
   if (options.addFixVersion !== undefined) {
-    await assertVersionExists(project, options.addFixVersion);
+    await assertVersionExists(projectFromKey(key), options.addFixVersion);
   }
   const target = options.fixVersion ?? options.addFixVersion;
   const decision = editDecision(key, options);
@@ -523,7 +522,7 @@ async function checkEditVersionGate(
   const admission =
     target === undefined
       ? undefined
-      : await checkIntakeGate(project, [{ name: target }], {
+      : await checkIntakeGate(projectFromKey(key), [{ name: target }], {
           gate: options.gate,
           override: overrideReason !== undefined,
         });

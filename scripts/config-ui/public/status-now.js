@@ -394,7 +394,7 @@ function workAuditMerge(r, linked) {
     waits: r.waits || primary?.waits || "",
     next: r.next || primary?.next || "",
     worth: primary?.worth ?? null,
-    audit: primary?.audit || "",
+    audit: primary?.audit ?? "",
   };
 }
 
