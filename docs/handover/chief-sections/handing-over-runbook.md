@@ -74,7 +74,8 @@ relay quote the current token and the fresh one, and a native worker owed a fres
 that `SENDMESSAGE` rather than a bus record (a bus record is token-free). A claudex worker's
 bus record is sent right after its inbox relay. `FRESH-UNUSED <label>` means no relayed
 worker carries that label: relay it by hand. It prints `RELAYED <n> of <m>` last. The count
-includes successful bus relays, `SENT-INBOX` deliveries and `SENDMESSAGE` lines: send the
+includes successful bus relays, `SENT-INBOX` deliveries and `SENDMESSAGE` lines. A `SENT-INBOX` worker changes
+no chief by it: its document stays its channel, whoever reads it. Send the
 `SENDMESSAGE` relays first, then that line to the successor,
 naming every worker still unrelayed (n alone does not say which). A batch that fails or
 times out (`WAKE relay-on-live ... relay-failed rc=<n>`) prints its partial output and no
