@@ -36,7 +36,8 @@ if [ "${1:-}" = -l ]; then
     case "$READ" in
         path) echo "crontab: cannot read /srv/no crontab/spool: Permission denied" >&2 ;;
         rows) cat "$TAB"; echo "crontab: no crontab for tester" >&2 ;;
-        none) echo "crontab: no crontab for tester" >&2 ;;
+        linux) echo "no crontab for tester" >&2 ;;
+        macos) echo "crontab: no crontab for tester" >&2 ;;
     esac
     exit 1
 fi
@@ -55,7 +56,7 @@ arm() {
     mkdir -p "$home/.claude" "$home/ho"
     env HOME="$home" PATH="$W/bin:$PATH" READ="$read" "$seam=$W/crontab" HIMMEL_CRONTAB_LOCK="$W/lock" \
         JIRA_PROJECT_KEY=TEST HANDOVER_DIR="$home/ho" USER_SLUG=tester OBSIDIAN_VAULT_PATH="$W/vault" AUTOUPD_PLATFORM=cron \
-        bash "scripts/$script" arm "$@" > "$W/out" 2>&1 < /dev/null
+        "$BASH" "scripts/$script" arm "$@" > "$W/out" 2>&1 < /dev/null
 }
 while read -r seam script args; do
     args="${args//@W/$W}"
@@ -68,13 +69,15 @@ while read -r seam script args; do
             fail "$script, $read: exit $rc, $(grep -c keepme "$TAB") of 1 other job left: $(tail -n 3 "$W/out")"
         fi
     done
-    # shellcheck disable=SC2086
-    arm none "$seam" "$script" $args; rc=$?
-    if [ "$rc" -eq 0 ] && grep -qE '^[^#]+ # HIMMEL-' "$TAB"; then
-        pass "$script, no schedule yet: armed"
-    else
-        fail "$script, no schedule yet: exit $rc: $(tail -n 3 "$W/out")"
-    fi
+    for read in linux macos; do
+        # shellcheck disable=SC2086
+        arm "$read" "$seam" "$script" $args; rc=$?
+        if [ "$rc" -eq 0 ] && grep -qE '^[^#]+ # HIMMEL-' "$TAB"; then
+            pass "$script, no schedule yet, $read wording: armed"
+        else
+            fail "$script, no schedule yet, $read wording: exit $rc: $(tail -n 3 "$W/out")"
+        fi
+    done
 done <<'JOBS'
 STEERING_CULL_CRONTAB cleanup/steering-cull-cadence.sh --chief test-chief --proposal-dir @W/verdicts
 CACHE_HEALTH_CRONTAB eval/cache-health-cadence.sh

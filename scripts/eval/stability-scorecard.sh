@@ -9,6 +9,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="${SCORECARD_REPO:-yotamleo/Himmel}"
 VERSION="${SCORECARD_VERSION:-v1.1.3}"
 read -ra CRONTAB_CMD <<< "${SCORECARD_CRONTAB:-crontab}"
+[ "${#CRONTAB_CMD[@]}" -gt 0 ] || { echo "ERR scorecard: SCORECARD_CRONTAB names no command" >&2; exit 1; }
 RUNNER_DIR="${SCORECARD_RUNNER_DIR:-${HOME:-}/.claude/stability-scorecard-cadence}"
 
 # shellcheck source=../lib/gh-read.sh

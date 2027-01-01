@@ -158,6 +158,7 @@ check "two-word crontab command: the entry is removed" "$(grep -c 'HIMMEL-Stabil
 check "two-word crontab command: the other job is kept" "$(grep -c 'other-job' "$td/tab")" 1
 
 cp "$td/tab" "$td/tab.before"
+SCORECARD_CRONTAB=" " bash "$tool" status 2>&1 | grep -q "names no command" && ok "a blank crontab setting is named" || bad "a blank crontab setting is named"
 SCORECARD_CRONTAB="$td/cront*" HANDOVER_DIR="$td/ho" USER_SLUG=tester bash "$tool" arm >/dev/null 2>&1
 cmp -s "$td/tab" "$td/tab.before" && ok "a crontab name with a wildcard is taken literally and writes nothing" || bad "a crontab name with a wildcard is taken literally and writes nothing"
 

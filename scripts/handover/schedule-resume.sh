@@ -115,15 +115,11 @@ EOF
             cat <<EOF
 # WARNING: 'at' is not installed; falling back to crontab. crontab entries
 # are RECURRING - this fires daily at $RESUME_TIME until you remove it.
-# Before each step, look at your crontab. It must list your jobs or say "no crontab for <you>".
-# On any other error stop: the step would replace your crontab and lose your jobs.
-crontab -l
-
 # Step 1 - add a one-line entry to your crontab:
-(crontab -l 2>/dev/null; printf '%s\n' "$mm $hh * * * claude --settings \"$SR_SETTINGS_CRON\"$SR_MCP_CRON \"$SR_PROMPT_CRON\"") | crontab -
+t=\$(crontab -l 2>/dev/null) || case "\$(export LC_ALL=C; crontab -l 2>&1)" in "no crontab for \$(id -un)"|"crontab: no crontab for \$(id -un)") t= ;; *) echo "cannot read the crontab, nothing changed"; false ;; esac && printf '%s\n' \${t:+"\$t"} "$mm $hh * * * claude --settings \"$SR_SETTINGS_CRON\"$SR_MCP_CRON \"$SR_PROMPT_CRON\"" | crontab -
 
 # Step 2 - REMOVE the entry after it has fired once:
-crontab -l | grep -v 'HIMMEL-Resume' | crontab -
+t=\$(crontab -l) && printf '%s\n' "\$t" | grep -v 'HIMMEL-Resume' | crontab -
 
 # To install 'at' for one-shot scheduling instead:
 #   Debian/Ubuntu:  sudo apt install at && sudo systemctl enable --now atd

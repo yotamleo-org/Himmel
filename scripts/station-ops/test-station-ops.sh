@@ -69,6 +69,7 @@ f="$HIMMEL_OPS_ROOT/cron.$user"
 echo "$@" >> "$HIMMEL_OPS_ROOT/crontab.calls"
 case "$3" in
     -l) [ -e "$HIMMEL_OPS_ROOT/cron.warn" ] && echo "crontab: warning from the lister" >&2
+        [ ! -e "$HIMMEL_OPS_ROOT/cron.fail" ] || { cat "$HIMMEL_OPS_ROOT/cron.fail" >&2; exit 1; }
         [ -f "$f" ] && cat "$f" || { echo "no crontab for $user" >&2; exit 1; } ;;
     -) cat > "$f" ;;
 esac
@@ -131,6 +132,14 @@ assert_contains "set succeeds with a lister warning" "result=changed" "$out"
 assert_absent "RED: the lister warning is not in the table" "warning from the lister" "$(table)"
 out=$(op cron-entry --action set --tag bad --schedule "0 5 * * *" --command "/home/x/evil")
 assert_contains "the script itself refuses a command outside the opener dirs" "result=bad-param name=command" "$out"
+
+echo "== RED: cron-entry keeps the crontab after a failed read =="
+new_root failread
+echo "0 3 * * * keepme" > "$R/cron.$(id -un)"
+echo "crontab: cannot read /srv/no crontab for x/spool: Permission denied" > "$R/cron.fail"
+out=$(op cron-entry --action set --tag ping --schedule "0 5 * * *" --command "$R$CMD")
+assert_contains "RED: a failed read is an error" "result=failed" "$out"
+assert_eq "RED: the crontab stays as it was" "0 3 * * * keepme" "$(table)"
 
 echo "== RED: cron-entry command is one root-owned executable path, no arguments =="
 new_root cmd

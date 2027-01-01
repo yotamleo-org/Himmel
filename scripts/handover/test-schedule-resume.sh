@@ -63,7 +63,6 @@ assert_contains "T1 chief with at uses at heredoc" "at 07:22 <<'CMD'" "$out"
 out=$(PATH="$TMP/no-at" bash "$SR" 07:22 "$TMP/chief-doc.md" 2>&1)
 rc=$?
 assert_rc "T2 chief without at (crontab fallback) rc=0" 0 "$rc"
-assert_contains "the crontab fallback says to stop after a failed read" "On any other error stop" "$out"
 assert_contains "T2 chief crontab passes --settings" "/chief.json\\\"" "$out"
 assert_contains "T2 chief crontab passes --mcp-config and --strict-mcp-config" "/chief.mcp.json\\\" --strict-mcp-config" "$out"
 assert_contains "T2 chief crontab uses crontab" "crontab -" "$out"
@@ -135,6 +134,34 @@ else
     echo "FAIL T6b crontab branch expanded MCP path: got [$got_cron_mcp], want [$expected_mcp]"
     FAILED=$((FAILED + 1))
 fi
+
+remove_line=$(printf '%s\n' "$out_cron" | grep 'crontab -$' | tail -n 1)
+mkdir -p "$TMP/read-bin" || exit 1
+cat > "$TMP/read-bin/crontab" <<'SH'
+#!/bin/sh
+if [ "$1" = "-l" ]; then
+    case "$READ" in
+        ok) cat "$CRON_OUT"; exit 0 ;;
+        none) echo "no crontab for $(id -un)" >&2 ;;
+        path) echo "crontab: cannot read /srv/no crontab for x/spool: Permission denied" >&2 ;;
+    esac
+    exit 1
+fi
+cat > "$CRON_OUT"
+SH
+chmod +x "$TMP/read-bin/crontab"
+printed() {
+    printf '0 3 * * * keepme\n9 9 * * * old HIMMEL-Resume-x\n' > "$TMP/t7-cron"
+    READ="$1" CRON_OUT="$TMP/t7-cron" PATH="$TMP/read-bin:$PATH" sh -c "$2" >/dev/null 2>&1
+    printf '%s %s %s' "$(grep -c keepme "$TMP/t7-cron")" "$(grep -c HIMMEL-Resume-x "$TMP/t7-cron")" "$(grep -c 'claude --settings' "$TMP/t7-cron")"
+}
+for read in path silent; do
+    assert_rc "T7 printed install after a failed read ($read) changes nothing" "1 1 0" "$(printed "$read" "$cron_line")"
+    assert_rc "T7 printed removal after a failed read ($read) changes nothing" "1 1 0" "$(printed "$read" "$remove_line")"
+done
+assert_rc "T7 printed install keeps the other jobs" "1 1 1" "$(printed ok "$cron_line")"
+assert_rc "T7 printed install works without a crontab" "0 0 1" "$(printed none "$cron_line")"
+assert_rc "T7 printed removal keeps the other jobs" "1 0 0" "$(printed ok "$remove_line")"
 
 pct_prof="$TMP/100%/profiles"
 mkdir -p "$pct_prof" || exit 1

@@ -81,7 +81,8 @@ cur=$(crontab -u "$user" -l 2>/dev/null)
 status=$?
 if [ "$status" -ne 0 ]; then
     err=$(crontab -u "$user" -l 2>&1 >/dev/null)
-    case $err in *"no crontab for"*) cur= ;; *) die "cannot read the crontab of $user: $err" ;; esac
+    re_none='^([^[:space:]]*crontab: )?no crontab for [^[:space:]]+$'
+    [ "$status" -eq 1 ] && [ -z "$cur" ] && [[ $err =~ $re_none ]] || die "cannot read the crontab of $user: $err"
 fi
 
 orig='' new='' found=0
