@@ -312,7 +312,7 @@ for pg in "$GS" "$INST" "$PAGE"; do
   else
     bad "$name never shows uninstall --yes (a bare uninstall aborts without a terminal)"
   fi
-  if tr '\n' ' ' <"$pg" | grep -q -E 'ticket only after you chose a ticket +system'; then
+  if grep -q -E 'ticket only after you chose a ticket +system' <<<"$(tr '\n' ' ' <"$pg")"; then
     ok "$name says when the commit gate asks for a ticket"
   else
     bad "$name never says that a commit needs a ticket only after a ticket system was chosen"
