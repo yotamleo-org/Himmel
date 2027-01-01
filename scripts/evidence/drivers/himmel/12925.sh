@@ -29,7 +29,7 @@ def rows(unread):
     return out
 for name, unread in (('twelve', 12), ('thirteen', 13)):
     judge = [dict(r, replay=None, flagged=False) for r in rows(unread)]
-    doc = {'corpus_sha': 'x', 'verify_blob': blob('scripts/evidence/verify.py'), 'rubric_blob': blob('scripts/cr/perspectives/evidence-claim.md'), 'arms': {'option-c': {'rows': rows(unread), 'paid': 0}, 'judge-only': {'rows': judge, 'paid': 0}}}
+    doc = {'corpus_sha': 'x', 'verify_blob': blob('scripts/evidence/verify.py'), 'rubric_blob': blob('scripts/handover/perspectives/evidence-claim.md'), 'arms': {'option-c': {'rows': rows(unread), 'paid': 0}, 'judge-only': {'rows': judge, 'paid': 0}}}
     json.dump(doc, open('%s/%s.json' % (work, name), 'w'))
 PY
 

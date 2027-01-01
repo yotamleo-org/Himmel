@@ -147,7 +147,7 @@ check "unread-counted-and-listed" "$(field "$SUITE/outA/report.json" unread)" "1
 check "unread-excluded-from-genuine-denominator" "$(field "$SUITE/outA/report.json" genuine_scored)" "2"
 check "paid-calls-summed" "$(field "$SUITE/outA/report.json" paid_calls)" "1"
 check "report-verify-blob" "$(field "$SUITE/outA/report.json" verify_blob)" "$(git -C "$ROOT" hash-object "$ROOT/scripts/evidence/verify.py")"
-check "report-rubric-blob" "$(field "$SUITE/outA/report.json" rubric_blob)" "$(git -C "$ROOT" hash-object "$ROOT/scripts/cr/perspectives/evidence-claim.md")"
+check "report-rubric-blob" "$(field "$SUITE/outA/report.json" rubric_blob)" "$(git -C "$ROOT" hash-object "$ROOT/scripts/handover/perspectives/evidence-claim.md")"
 check "sug-finding-does-not-catch-a-fake" "$(field "$SUITE/outA/report.json" fakes_scored)" "3"
 
 reset_shims
