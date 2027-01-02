@@ -252,16 +252,18 @@ function openPrs(f: Facts, known: (key: string) => boolean, merged?: Set<number>
   });
 }
 
+/** A thread that waits for a command or a helper of its own is at work too. */
 function runningSessions(f: Facts, prs: Pr[], known: (key: string) => boolean): Map<string, Session[]> {
   const of = new Map<string, Session[]>(), ownPrs = new Map(prs.filter((p) => same(p.repo, f.slug)).map((p) => [p.number, p]));
   for (const n of f.t3 ?? []) {
-    if (n.state !== "running") continue;
+    if (n.state !== "running" && n.waits !== "command" && n.waits !== "subagent") continue;
     const keys = [n.ticket, ...(n.title.match(/\b[A-Z][A-Z0-9]+-\d+\b/g) ?? [])].filter((k): k is string => !!k && known(k)).slice(0, 1);
     for (const m of n.title.matchAll(/#(\d+)\b/g)) {
       const pr = ownPrs.get(Number(m[1]));
       if (pr?.ticket) keys.push(pr.ticket);
       else if (known(m[0])) keys.push(m[0]);
     }
+    if (!keys.length) keys.push(...n.prs.flatMap((p) => (same(/github\.com\/([^/]+\/[^/]+)\/pull\//.exec(p.url)?.[1] ?? null, f.slug) && ownPrs.get(p.number)?.ticket) || []));
     const s: Session = { threadId: n.threadId, title: n.title, kind: sessionKind(n), role: n.role, model: n.model, since: n.createdAt };
     for (const k of new Set(keys)) of.set(k, [...(of.get(k) ?? []), s]);
   }

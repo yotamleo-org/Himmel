@@ -307,7 +307,7 @@ export function readMainCi(
             runId: Number.isSafeInteger(lastRun?.id) ? Number(lastRun!.id) : null,
             workflow: String(lastRun?.wf ?? "ci.yml"),
             commit: String(ep.first ?? "").slice(0, 9),
-            checks: rawChecks.map(plain),
+            checks: rawChecks.map((c) => plain(c.replace(/^[\w./-]*\/([\w.-]+)$/, "$1"))),
           });
         }
       }

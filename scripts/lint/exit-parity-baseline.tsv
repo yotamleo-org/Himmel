@@ -8,7 +8,6 @@ scripts/ci/run-shell-tests.sh	125	undocumented
 scripts/ci/run-shell-tests.sh	96	undocumented
 scripts/ci/test-check-run-timelines.sh	64	undocumented
 scripts/ci/test-check-vacuous-path-assert.sh	2	undocumented
-scripts/config-ui/workers.sh	1	undocumented
 scripts/cr/critic-first-pass.sh	12	undocumented
 scripts/cr/critic-first-pass.sh	124	undocumented
 scripts/cr/pr-check-offbox-keeper.sh	1	undocumented
