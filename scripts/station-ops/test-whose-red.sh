@@ -51,10 +51,10 @@ for n in 1 2 3 4 5; do merge "$n"; done
 : > "$GH_DIR/pr.yml"
 : > "$GH_DIR/ci.yml"
 version() { git -C "$ORIGIN" rev-parse -q --verify "refs/heads/v$1"; }
-make() { # <change> [<change below it>]
-    local new
-    new="$(g commit-tree "${sha[1]}^{tree}" -p "${2:-${sha[1]}}" -m "change $1")"
-    g push -q origin "$new:refs/heads/v$1" "$new:refs/pull/$1/head"
+make() {
+    local change="$1" below="${2:-${sha[1]}}" new
+    new="$(g commit-tree "${sha[1]}^{tree}" -p "$below" -m "change $change")"
+    g push -q origin "$new:refs/heads/v$change" "$new:refs/pull/$change/head"
 }
 view() { jq -n --arg h "$2" --arg other "$1" '{state: "OPEN", headRefOid: $h, baseRefName: "main", mergeable: "MERGEABLE", statusCheckRollup: [{name: "tests 1_2", conclusion: "FAILURE"}, {name: "tests", conclusion: "FAILURE"}, {name: "docs", conclusion: $other}, {name: "docs", conclusion: "SUCCESS"}]}' > "$GH_DIR/view"; }
 run() {
@@ -64,7 +64,7 @@ run() {
     { echo "From x refs/pull/$change/merge"; echo "HEAD is now at 1234567 Merge $head into $base"; printf '%s\n' "$log"; [ "$conclusion" = success ] || echo "home-canary: FAIL runner exited rc=1"; } | sed 's/^/2027-01-02T00:00:00.0000000Z /' > "$T/log"
     python3 -c 'import sys, zipfile
 with zipfile.ZipFile(sys.argv[1], "w") as z: z.write(sys.argv[2], "0_tests 1_2.txt")' "$GH_DIR/logs/$id.zip" "$T/log"
-    jq -n --arg i "S$id" --arg c "$(tr a-z A-Z <<< "$conclusion")" '{id: $i, checkRuns: {nodes: [{name: "tests 1_2", conclusion: $c}, {name: "tests", conclusion: $c}]}}' > "$GH_DIR/logs/$id.jobs"
+    jq -n --arg i "S$id" --arg c "$(tr '[:lower:]' '[:upper:]' <<< "$conclusion")" '{id: $i, checkRuns: {nodes: [{name: "tests 1_2", conclusion: $c}, {name: "tests", conclusion: $c}]}}' > "$GH_DIR/logs/$id.jobs"
 }
 red() { printf '[FAIL] %s (rc=1, 3s)\n----- last 100 lines -----\n    ok 1\n    FAIL row %s\n           in %s\n    1 FAILED\n--------------------------' "$1" "$2" "$3"; }
 green() { printf '[PASS] %s (3s)' "$1"; }
