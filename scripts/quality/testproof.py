@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """testproof.py: do the new and changed tests of a change show anything, and did an older test get weaker?
 
-Usage: testproof.py run   --base <commit> --head <commit> --test '<command>' [--setup '<command>'] [--seconds <n>] [--json <file>]
+Usage: testproof.py run   --base <commit> --head <commit> --test '<command>' [--setup '<command>'] [--seconds <n>] [--jobs <n>] [--json <file>]
        testproof.py lines --base <commit> --head <commit> [--json <file>]
 
 run    Each new or changed test must be green on the new code and red on the code from before. The older version of each
@@ -33,6 +33,7 @@ import time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Lock
 
 for name in ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
              "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_PREFIX", "GIT_CONFIG", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT"):
@@ -179,17 +180,18 @@ def unit_tests(change):
 class Runs:
     """Copies of the project, and the tests in them."""
 
-    def __init__(self, change, command, setup, seconds):
+    def __init__(self, change, command, setup, seconds, jobs):
         self.change, self.command, self.setup = change, command, setup
         self.end = time.monotonic() + seconds
         self.room = Path(tempfile.mkdtemp(prefix="testproof-")).resolve()
-        self.trees, self.running = [], set()
+        self.trees, self.running, self.jobs, self.making = [], set(), jobs, Lock()
 
     def tree(self, name, commit, back=(), away=()):
         """A copy at <commit>, with the files <back> as they were at the base and the files <away> taken out."""
         where = self.room / name
         self.trees.append(where)
-        git("worktree", "add", "-q", "--detach", str(where), commit)
+        with self.making:
+            git("worktree", "add", "-q", "--detach", str(where), commit)
         listed = ("--pathspec-from-file=-", "--pathspec-file-nul")
         if away:
             git("--literal-pathspecs", "rm", "-q", "-f", *listed, cwd=where, feed="\0".join(away))
@@ -230,7 +232,14 @@ class Runs:
         command = self.command.replace("{base}", self.change.base)
         if "{files}" not in command:
             return dict.fromkeys(files, (self.shell(command, where, log), tail(log)))
-        return {f: (self.shell(command.replace("{files}", shlex.quote(f)), where, log), tail(log)) for f in files}
+
+        def one(numbered):
+            number, f = numbered
+            own = log.with_suffix(f".{number}.log")
+            return f, (self.shell(command.replace("{files}", shlex.quote(f)), where, own), tail(own))
+
+        with ThreadPoolExecutor(self.jobs) as pool:
+            return dict(pool.map(one, enumerate(files)))
 
     def close(self):
         self.end = 0
@@ -322,7 +331,7 @@ def answer_old(now, before, gone, removed):
 def run(change, args):
     fresh, older, gone = change.new_tests(), change.old_tests(), gone_lines(change)
     began = time.monotonic()
-    runs = Runs(change, args.test, args.setup, args.seconds)
+    runs = Runs(change, args.test, args.setup, args.seconds, args.jobs)
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(2))
     try:
         with ThreadPoolExecutor(3) as pool:
@@ -375,6 +384,7 @@ def main():
     parser.add_argument("--setup")
     parser.add_argument("--json")
     parser.add_argument("--seconds", type=int, default=170)
+    parser.add_argument("--jobs", type=int, default=1, help="tests at once in each copy")
     args = parser.parse_args()
     if args.what == "run" and not args.test:
         stop("run needs --test with the command that runs the tests")

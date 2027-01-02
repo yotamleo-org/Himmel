@@ -37,7 +37,7 @@ jobs:
       - name: Do the tests of this change show anything (only reports)
         continue-on-error: true
         run: |
-          python3 scripts/quality/testproof.py run --base HEAD^1 --head HEAD \
+          python3 scripts/quality/testproof.py run --base HEAD^1 --head HEAD --jobs 2 \
             --test "bash '$GITHUB_WORKSPACE/scripts/ci/run-one-test.sh' {files}" | tee "$RUNNER_TEMP/said"
           { echo '```text'; head -c 900000 "$RUNNER_TEMP/said"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           echo "::notice title=test proof::$(tail -n 1 "$RUNNER_TEMP/said")"

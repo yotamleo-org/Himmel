@@ -69,7 +69,7 @@ check moved moved
 S
 commit change
 
-proof run --base HEAD~1 --head HEAD --test 'bash {files}' --seconds 100 --json "$t/all.json"
+proof run --base HEAD~1 --head HEAD --test 'bash {files}' --seconds 100 --jobs 3 --json "$t/all.json"
 says "a test of the repaired line is shown, with what it said before" "shown: test-add.sh: red before, green after; before it said: expected 4"
 says "a test that cannot fail is not shown" "not shown: test-empty.sh: it also passes on the code from before"
 says "red only because a new file is missing is not shown" "not shown: test-fresh.sh: it is red before only when the files that the change adds are missing"
