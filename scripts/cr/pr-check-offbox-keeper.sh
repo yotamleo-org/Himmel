@@ -114,6 +114,7 @@ clean_up() {
     if [ -z "$test_home" ]; then
         ! no_user || return 0
         test_home=$(getent passwd "$user" | cut -d: -f6)
+        [ -n "$test_home" ] || return 1
     fi
     for _ in 1 2 3 4 5 6 7 8 9 10; do
         sudo -n pkill -KILL -u "$uid" >/dev/null 2>&1
