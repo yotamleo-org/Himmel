@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: for a READY worker off the native lane chief-duty-sweep.sh prints the readiness and the go-ahead command with the answer of the worker document, asks for a comparison with the PR text before a yes, and with no answer there it names finding it as the next step
 # verify: fix
-# mutate: scripts/handover/chief-kit/chief-duty-sweep.sh::    elif ct=$(doc_contract "$ldoc")
+# mutate: scripts/handover/chief-kit/chief-duty-sweep.sh::qkit=$(q "$kit") ct=$(doc_contract "$ldoc")
 # not-shown: ready-check.sh and go.sh accepting the printed line, which need a real pull request (https://docs.github.com/en/rest/pulls/pulls)
 set -u
 export HIMMEL_SECRETS_KEYRING=off
