@@ -357,6 +357,7 @@ KF_G2_SUITES=(
   scripts/cr/test-clear-cr-marker-c.sh
   scripts/cr/test-pr-check-env.sh
   scripts/handover/test-merge-on-green.sh
+  scripts/handover/test-merge-on-green-c.sh
   scripts/ci/test-ship-gate-Judge-and-settle.sh
 )
 
