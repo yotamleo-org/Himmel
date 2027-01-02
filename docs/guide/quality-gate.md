@@ -23,7 +23,9 @@ an agent proposes them.
    The commands run once more on your main branch. The green ones are listed, and after your yes they are kept in
    `.himmel/project.conf`. Commit that file, so that everybody in the project has them.
 
-An agent can propose commands, but only you keep or change them. Without a choice nothing changes for your project.
+An agent can propose commands. The program keeps them only after your yes in your own terminal.
+They stand in a file of your project, so a later change to them shows in the diff like any other. Without a
+choice nothing changes for your project.
 
 The commands run as you, with your rights, like any script of your project. Read them before you say yes.
 
