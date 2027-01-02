@@ -208,7 +208,7 @@ new_repo
 printf 'a\0\377\376\n\303#!/bin/sh \377\376\n' > scripts/x/picture.bin
 commit
 for utf8 in C.UTF-8 en_US.UTF-8; do
-  OUT="$(LC_ALL=$utf8 bash "$CHECK" --range HEAD~1 2>&1)"; RC=$?
+  OUT="$(env LC_ALL=$utf8 bash "$CHECK" --range HEAD~1 2>&1)"; RC=$?
   expect "27 a binary file with bytes that are no letters passes in $utf8" 0
   case "$OUT" in *multibyte*) bad "27b it is read in silence in $utf8: $OUT" ;; *) ok "27b it is read in silence in $utf8" ;; esac
 done
