@@ -743,7 +743,7 @@ own hooks keep their entries.
 - **Updates.** Claude Code runs the plugin from the checkout, so its running sessions keep their paths.
   Codex runs a copy and deletes the old one; `install-himmel-codex.sh` puts it back while a Codex process runs,
   so that the turn in progress goes on. From its next message on, a running thread refuses every shell command,
-  and so does a new one, until a person approves the new version with `/hooks`. The running thread then goes on without a restart.
+  and so does a new one, until a person approves the new version with `/hooks`. Then start every open Codex again and resume its thread: a running one keeps the old state.
 - **A member that failed allows nothing.** With an exit code that is no refusal the
   next guard runs, and the failure is shown as a system message. An `allow` with such a code is
   dropped; an `ask` and a context stay.
