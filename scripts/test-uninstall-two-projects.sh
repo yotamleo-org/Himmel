@@ -13,6 +13,7 @@ case "$PART" in
   b) cases='d e h' ;;
   c) cases='f g i' ;;
 esac
+set --
 # shellcheck source=tests/testlib-adopt-sequences.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/tests/testlib-adopt-sequences.sh"
 
