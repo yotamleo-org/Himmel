@@ -99,7 +99,7 @@ def read_log(text):
     lines = plain(text)
     at_end = any(x.startswith("red: ") or x.endswith("test files or packages, all green") for x in lines)
     passed, failed, part, name = set(), {}, {}, ""
-    chance, inside, listed = set(), {}, False
+    chance, twice, inside, listed = set(), set(), {}, False
     for i, line in enumerate(lines):
         listed = line == "Failed suites:" or (listed and bool(SUITE.match(line)))
         if listed and (m := SUITE.match(line)):
@@ -110,8 +110,7 @@ def read_log(text):
             if m[1] == "PASS":
                 passed.add(m[2])
                 continue
-            if m[1] == "FLAKE":
-                chance.add(m[2])
+            (chance if m[1] == "FLAKE" else twice).add(m[2])
             end = next((j for j in range(i + 1, len(lines)) if not lines[j].startswith(("    ", "----- ", "[RED-SKIP]"))), len(lines))
             failed.setdefault(m[2], set()).update(failing(lines[i + 1:end]) if m[1] == "FAIL" else ())
         elif m := PART.match(line):
@@ -141,6 +140,8 @@ def read_log(text):
                 failed[check] = failing(rows[1:])
         elif at_end and check and not check.startswith(("check ", "go")) and check not in failed:
             passed.add(check)
+    chance -= twice
+    failed |= {name: set() for name in chance}
     return passed - failed.keys(), failed, chance, inside
 
 
@@ -155,11 +156,12 @@ def read_run(row, jobs):
     """One ended try of a run, as evidence: which main it was tested with, what passed, what failed. A log that does not name its change or main is none."""
     with zipfile.ZipFile(io.BytesIO(api(f"actions/runs/{row['id']}/attempts/{row['try']}/logs", raw=True))) as z:
         logs = {m[1]: z.read(n).decode(errors="replace") for n in z.namelist() if (m := re.fullmatch(r"-?\d+_(.*)\.txt", n))}
-    passed, failed, chance, inside, red = set(), {}, set(), {}, []
+    passed, failed, chance, twice, inside, red = set(), {}, set(), set(), {}, []
     for text in logs.values():
         good, bad, lucky, within = read_log(text)
         passed |= good
         chance |= lucky
+        twice |= bad.keys() - lucky
         inside |= within
         for name, lines in bad.items():
             failed.setdefault(name, set()).update(lines)
@@ -179,7 +181,7 @@ def read_run(row, jobs):
             return {**row, "base": "", "change": 0, "passed": [], "failed": {}, "jobs": red}
         base, change = base[1], int(pull[1])
     return {**row, "base": base, "change": change, "passed": sorted(passed - failed.keys()), "failed": {k: sorted(v) for k, v in failed.items()},
-            "chance": sorted(chance), "inside": inside, "jobs": red}
+            "chance": sorted(chance - twice), "inside": inside, "jobs": red}
 
 
 def new_runs():
@@ -284,11 +286,15 @@ def add_other_reds(answers):
         one = now.get(f"p{pr}")
         rollup = one and one["commits"]["nodes"][0]["commit"]["statusCheckRollup"]
         if one and one["headRefOid"] != a["head"]:
+            a["moved"] = True
             continue
         if not rollup or rollup["contexts"]["pageInfo"]["hasNextPage"]:
             own = ["its other checks, which could not be read"]
         else:
             ends = [(c.get("name") or c.get("context"), c.get("conclusion") or c.get("state")) for c in rollup["contexts"]["nodes"]]
+            if a.get("unread") and any(end in OPEN for _, end in ends):
+                del answers[pr]
+                continue
             own = sorted({f"check {n}" for n, end in ends if end not in GOOD | OPEN and n not in SUMMARY | set(a["jobs"])})
         if own:
             a |= {"own": own, "ended": False}
@@ -305,7 +311,9 @@ def suspects(b):
 def words(pr, a):
     rows = []
     chance = a.get("chance", [])
-    if not a["own"] and not a["breaks"]:
+    if a.get("moved") and a.get("unread"):
+        rows.append(f"#{pr} at {a['head'][:12]}: has a newer version by now. Hand that one in")
+    elif not a["own"] and not a["breaks"]:
         rows.append(f"#{pr} at {a['head'][:12]}: its checks are no longer red. Hand it in again")
     elif repair := [n for n in a["own"] if n not in chance]:
         rows.append(f"#{pr} at {a['head'][:12]}: yours to repair: {', '.join(repair)}")
@@ -392,11 +400,12 @@ def look():
         try:
             save(pair[1], json.dumps(read_run(pair[0], jobs)))
         except (RuntimeError, zipfile.BadZipFile, subprocess.TimeoutExpired) as e:
-            return f"run {pair[0]['id']} not read: {e}"
+            print(f"run {pair[0]['id']} not read: {e}", file=sys.stderr)
+            return pair[0]["head"]
+        return None
 
     with ThreadPoolExecutor(6) as pool:
-        for trouble in filter(None, pool.map(take, rows)):
-            print(trouble, file=sys.stderr)
+        later |= set(filter(None, pool.map(take, rows)))
     runs, main = load(), Main()
     main.learn(runs)
     newest = {}
@@ -406,12 +415,15 @@ def look():
     answers = {pr: answer(run, runs, main) for pr, run in newest.items() if pr and run["conclusion"] != "success" and pr not in main.merged}
     for pr, head in back.items():
         if pr not in answers and head not in later:
-            answers[pr] = {"head": head, "jobs": [], "own": [], "breaks": [], "ended": False}
+            answers[pr] = {"head": head, "jobs": [], "own": [], "breaks": [], "ended": False, "unread": True}
     add_other_reds(answers)
     for path in (STATE / "answers").glob("*.json"):
         if int(path.stem) not in answers:
             path.unlink()
     for pr, a in answers.items():
+        old = kept(pr)
+        if a["ended"] and old and old["head"] == a["head"] and old.get("left"):
+            a["left"] = old["left"]
         keep(pr, a)
     breaks = open_breaks(runs, main)
     can = reversible(sorted({c for b in breaks for c in b["suspects"] if isinstance(c, int)}), main)
@@ -477,7 +489,7 @@ def join():
 def one_round():
     """Nothing is asked of GitHub while no handed-back change waits for an answer or for main. It ends after four minutes, so it holds up no merge for longer."""
     signal.alarm(240)
-    asks = [a for pr, text in handed_back().items() if not (a := kept(pr)) or a["head"] != text[0] or (a["breaks"] and not a["own"] and not a["ended"])]
+    asks = [a for pr, text in handed_back().items() if not (a := kept(pr)) or a["head"] != text[0] or (a["waits"] and not a["ended"])]
     mark = STATE / "last-look"
     if asks and not (mark.exists() and time.time() - mark.stat().st_mtime < PAUSE):
         save(mark, "")

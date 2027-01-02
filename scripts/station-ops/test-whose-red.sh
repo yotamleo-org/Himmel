@@ -145,6 +145,21 @@ look
 has "failed once, passed on the second try: said so" "$(says 71)" "red by chance"
 has "with its name" "$(says 71)" "failed once and passed on the second try: scripts/test-g.sh"
 
+run 45 77 4 failure "[FLAKE] scripts/n - these passed on the single retry, others failed twice:
+    first attempt: FAIL row N1
+[FAIL] scripts/n - failed both attempts"
+run 46 78 4 failure "== scripts/o
+FAIL row O1
+[FLAKE] scripts/o - passed on the single retry
+red: bun:scripts/o"
+run 47 79 4 failure "== scripts/o
+FAIL row O1
+[FLAKE] scripts/o - passed on the single retry
+red: bun:scripts/o"
+look
+has "one row passed on the second try, another failed twice: its own" "$(says 77)" "yours to repair: scripts/n"
+has "two changes with the same lucky test: by chance, not main's" "$(says 79)" "red by chance"
+
 scan() { printf 'FAIL 98 s: bash scans\n%s\nFailed suites:\n  %s (rc=1)\n##[error]%s (rc=1)\nPASS 0 s: other' "$2" "$1" "$1"; }
 run 39 72 2 failure "$(scan scripts/test-h.sh "$(red scripts/test-h.sh H1 w)")"
 run 40 73 2 failure "$(scan scripts/test-h.sh "$(red scripts/test-h.sh H1 w)")"
@@ -207,6 +222,9 @@ view FAILURE "$head"
 join
 has "another red check: not joined" "$out" "has other open or red checks: docs"
 has "and its builder is told why" "$(says 52)" "By itself it was not joined: it has other open or red checks: docs"
+view SUCCESS "$head"
+look
+has "a later look keeps the reason" "$(says 52)" "By itself it was not joined: it has other open or red checks: docs"
 is "and not handed in" "$(cat "$GH_DIR/added")" ""
 view SUCCESS "$head"
 touch "$STATE/merge-green/github-queue"
@@ -261,6 +279,28 @@ sed -i.old 's,refs/pull/52/head,refs/pull/93/head,' "$GH_DIR/update"
 view SUCCESS "$head"
 round
 is "main is repaired: the same round joins it and hands it in" "$(cat "$GH_DIR/added")" "add 93 $(cat "$GH_DIR/new-head") m1 m2"
+
+run 96 96 7 failure "$(red scripts/test-m.sh M1 v)"
+view SUCCESS "$(version 96)"
+note 96 "1 checks are red"
+mv "$GH_DIR/logs/96.zip" "$T/kept.zip"
+later
+round
+has "its log could not be read: no answer, so no blame" "$(says 96)" "no red run of it has been read"
+mv "$T/kept.zip" "$GH_DIR/logs/96.zip"
+later
+round
+has "the next look reads it" "$(says 96)" "yours to repair: scripts/test-m.sh"
+make 97
+note 97 "1 checks are red"
+view "" "$(version 97)"
+later
+round
+has "its checks still run: no answer yet" "$(says 97)" "no red run of it has been read"
+view SUCCESS "$(version 96)"
+later
+round
+has "a newer version came: said so" "$(says 97)" "has a newer version by now"
 
 [ "$fails" = 0 ] || { echo "$fails FAILED"; exit 1; }
 echo "all good"

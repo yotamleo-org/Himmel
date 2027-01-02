@@ -271,7 +271,7 @@ wait_for() {
     [[ $1 =~ ^[1-9][0-9]*$ ]] || die "wait needs the number"
     local answer="$HOME/.himmel/state/whose-red/answers/$1.json" why head looks=0
     while :; do
-        while [ -e "$Q/$1" ]; do sleep "${MERGE_GREEN_LOOK:-20}"; done
+        while [ -e "$Q/$1" ]; do looks=0; sleep "${MERGE_GREEN_LOOK:-20}"; done
         [ -e "$Q/back/$1" ] || break
         why="$(tail -n 1 "$Q/back/$1")" head="$(head -n 1 "$Q/back/$1")"
         if [[ $why =~ ^back:\ [0-9]+\ checks\ are\ red$ ]] && [ "$looks" -lt 60 ]; then
