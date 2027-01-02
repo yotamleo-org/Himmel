@@ -28,6 +28,13 @@ set -u 2>/dev/null || true
 
 umask 077
 
+IFS= read -r -d '' PAYLOAD || true
+while [ "${PAYLOAD%$'\n'}" != "$PAYLOAD" ]; do PAYLOAD="${PAYLOAD%$'\n'}"; done
+if [ -n "${CLAUDE_PROJECT_DIR:-}" ] && [[ "$PAYLOAD" == *SessionEnd* ]] && command -v node >/dev/null 2>&1; then
+    node "${BASH_SOURCE[0]%/*}/end-session-look.mjs" <<< "$PAYLOAD"
+    [ "$?" -ne 10 ] || exit 0
+fi
+
 PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(pwd)}"
 CONFIG_PATH="${PROJECT_DIR}/.claude/end-session-wiki.json"
 PROJECT_SLUG="$(printf '%s' "$PROJECT_DIR" | sed 's/[\/\\:]/-/g')"
@@ -298,7 +305,6 @@ if [ "$CFG_ENABLED" = "false" ]; then
     exit 0
 fi
 
-PAYLOAD="$(cat)"
 if [ -z "$PAYLOAD" ]; then
     log_msg "ERROR: empty stdin payload"
     HOOK_OK=1
