@@ -1,6 +1,5 @@
 scripts/evidence/drivers/himmel/10033.sh	handover
 scripts/evidence/drivers/himmel/10056.sh	settings
-scripts/evidence/drivers/himmel/10113.sh	review
 scripts/evidence/drivers/himmel/10311.sh	handover
 scripts/evidence/drivers/himmel/10345.sh	jira
 scripts/evidence/drivers/himmel/10370.sh	handover
@@ -107,7 +106,6 @@ scripts/evidence/drivers/himmel/12773.sh	docs
 scripts/evidence/drivers/himmel/12776.sh	handover
 scripts/evidence/drivers/himmel/12777.sh	shell-lib
 scripts/evidence/drivers/himmel/12778.sh	shell-lib
-scripts/evidence/drivers/himmel/12779.sh	review
 scripts/evidence/drivers/himmel/12789.sh	review
 scripts/evidence/drivers/himmel/12791.sh	lanes
 scripts/evidence/drivers/himmel/12793.sh	t3
