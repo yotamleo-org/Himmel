@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # evidence: the judge desk and its request queue are gone with their tests and fixtures, no live list, page, skill or program names them, and a session that is still registered as a judge desk is refused when it tries to write a verdict
 # verify: fix
-# mutate: docs/handover/chief-sections/judge.md::  the spec around it. The generator paragraph below is what it runs.
-# mutate-with:   the spec around it. Otherwise start judge-desk.sh, which the paragraph below explains.
+# mutate: scripts/handover/chief-kit/gen-judge-brief.py::--no-persist (with --dispatch-json only) drops the persist step: the prompt
+# mutate-with: --no-persist (for judge-desk.sh) drops the persist step: the prompt
 # not-shown: a judge at work in Claude Code (https://code.claude.com/docs/en/sub-agents); the registered session and the handover folder are made up
 set -u
 
