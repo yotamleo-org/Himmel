@@ -42,6 +42,11 @@ var entryEvents = map[string]bool{
 // start. It stays below the 10 seconds after which the caller ends the program.
 const ownTime = 9500 * time.Millisecond
 
+// endsEntry says that no later check runs after this outcome.
+func endsEntry(err error, kind chain.Kind, fault error) bool {
+	return err != nil && (kind == chain.Timeout || (fault == nil && errors.Is(err, ErrHandedBack)))
+}
+
 // grantCheck spends a grant that can be used once and never refuses. After a
 // fault the grant is left for the chain that runs next.
 const grantCheck = "approval-grant-check.sh"
@@ -109,7 +114,7 @@ func RunEntry(o Options, payload []byte) (Entry, error) {
 			e.Ran = append(e.Ran, Ran{Name: m.base, Fault: err != nil})
 		}
 		switch {
-		case err != nil && out.Kind == chain.Timeout:
+		case endsEntry(err, out.Kind, fault):
 			return Entry{}, err
 		case err != nil:
 			if fault == nil {
@@ -324,6 +329,9 @@ func (r *run) runCheck(m *member, chained bool) (chain.Result, error) {
 	stop := time.Now().Add(bound)
 	out, compared, answered := r.answerInGo(m, bound)
 	files = append(files, compared...)
+	if !answered && m.index.GoOnly {
+		return chain.Result{}, fmt.Errorf("%s: %w", m.base, ErrHandedBack)
+	}
 	if !answered {
 		if changed, ok := integrity.Unchanged(files); !ok {
 			return chain.Result{}, fmt.Errorf("%s: %s changed before its file ran", m.base, changed)

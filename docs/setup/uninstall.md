@@ -1,6 +1,7 @@
 # Take himmel out
 
-This page removes himmel from your whole computer. It is for an install from a `git clone` in
+This page removes himmel from your whole computer; for a single project, go to
+[Only one project](#only-one-project). It is for an install from a `git clone` in
 `~/himmel`. Run the commands in your own terminal, not through an agent: the uninstall asks for
 confirmation.
 
@@ -54,10 +55,18 @@ The full list of what the uninstall touches is in
 
 ## Only one project
 
-No command removes himmel completely from a single project. `himmelctl projects remove <path>`
-takes himmel's checks and status line out of Claude Code's settings there. The plugins listed in
-the project's `.claude/settings.json`, the Git hooks, the copied files and the checks of Codex
-stay. Do not run it before a full uninstall: the uninstall then stops before its last step.
+Run this in the project's main folder, not in a worktree of it:
+
+```bash
+cd ~/your-project
+# look first: changes nothing
+node ~/himmel/scripts/himmelctl/bin.js uninstall --scope project --dry-run
+node ~/himmel/scripts/himmelctl/bin.js uninstall --scope project
+```
+
+It takes himmel's Git hooks, settings and copied files out of this project, and your own Git
+hooks come back. Your other projects, the `himmelctl` command and everything else on the computer
+stay. At the end it names the projects that still have himmel. Commit the result.
 
 ## If the uninstall stops
 

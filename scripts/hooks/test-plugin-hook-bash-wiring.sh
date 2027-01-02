@@ -112,6 +112,12 @@ for peer_hook in peer-taint-gate.sh peer-taint-mark.sh peer-taint-resume.sh phi-
     fi
 done
 
+if cmp -s "$HOOKS_DIR/../himmel/phase-entry.sh" "$PLUGIN_ROOT/hooks/phase-entry.sh"; then
+    ok "plugin phase-entry.sh is byte-identical to scripts/himmel/phase-entry.sh"
+else
+    bad "plugin phase-entry.sh drifted from scripts/himmel/phase-entry.sh"
+fi
+
 # shellcheck disable=SC2016 # $1 is the inner shell's argument
 lib_fns() { env -i bash -c '. "$1" >/dev/null 2>&1 && declare -f' lib-fns "$1"; }
 canon_fns="$(lib_fns "$REPO_ROOT/scripts/guardrails/phi-egress-lib.sh")"
@@ -148,6 +154,7 @@ while IFS= read -r command; do
         base="$(basename "$sh_path")"
         case "$base" in
             run-node.sh | resolve-node.sh) continue ;;
+            ask-program.sh) cp "$PLUGIN_ROOT/hooks/$base" "$T/plugin/hooks/$base"; continue ;;
         esac
         # shellcheck disable=SC2016 # deliberately literal: $sh_path holds the
         case "$sh_path" in
@@ -180,7 +187,7 @@ fired=0
 if [ -f "$FIRED" ]; then
     fired="$(wc -l < "$FIRED" | tr -d '[:space:]')"
 fi
-scripts="$(jq '[.hooks | to_entries[] | .value[] | .hooks[] | select(.type == "command") | .command | split(" --each ") | .[-1] | [scan("/[A-Za-z0-9_.-]+\\.sh\"")] - ["/run-node.sh\"", "/himmel-scope.sh\""] | length] | add' "$HOOKS_JSON")"
+scripts="$(jq '[.hooks | to_entries[] | .value[] | .hooks[] | select(.type == "command") | .command | split(" --each ") | .[-1] | [scan("/[A-Za-z0-9_.-]+\\.sh\"")] - ["/ask-program.sh\"", "/run-node.sh\"", "/himmel-scope.sh\""] | length] | add' "$HOOKS_JSON")"
 if [ "$executed" = "$count" ] && [ "$fired" = "$scripts" ]; then
     ok "all $count plugin-delivered commands executed and forwarded the PreToolUse payload to $scripts scripts"
 else

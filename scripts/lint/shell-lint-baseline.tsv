@@ -787,7 +787,6 @@ scripts/handover/chief-kit/worker-jira-status.sh	mkdir-claim	3	pre-existing dire
 scripts/handover/write-verdict.sh	mkdir-claim	2	pre-existing directory creation flagged when adding the lock-claim check
 scripts/handover/chief/chief.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/handover/queue-lock.sh	mkdir-claim	3	pre-existing directory creation flagged when adding the lock-claim check
-scripts/himmel/phase-entry.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/himmel/phase-program.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/history/prune-history-copy.sh	mkdir-claim	2	pre-existing directory creation flagged when adding the lock-claim check
 scripts/hooks/antigravity-hook-adapter.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
