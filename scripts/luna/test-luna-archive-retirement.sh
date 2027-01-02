@@ -83,7 +83,7 @@ assert_eq "exact admitted set of the actual files" "$(printf '%s\n' "${positive[
 GATE_SRC="$REPO/scripts/qmd/qmd-jina-gate.mjs"
 S="$W/scratch/scripts"; mkdir -p "$S/qmd" "$S/guardrails" "$S/lib"
 cp "$GATE_SRC" "$S/qmd/"
-cp "$REPO/scripts/lib/salus-model-blocklist.mjs" "$REPO/scripts/lib/salus-blocklist-entry.cjs" "$S/lib/"
+cp "$REPO/scripts/lib/salus-model-blocklist.mjs" "$REPO/scripts/lib/salus-blocklist-entry.cjs" "$HELPER" "$S/lib/"
 cp "$REPO/scripts/guardrails/egress-matrix-eval.mjs" "$REPO/scripts/guardrails/egress-matrix.json" "$S/guardrails/"
 corpus() {
     python3 -I -c '
