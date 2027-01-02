@@ -292,8 +292,8 @@ commit of the pull request. It refuses while CI is not green or a review comment
 is open, and it refuses a change to the files that guard your project: that one
 you merge yourself, at your Git host or in your own terminal. A missing `/pr-check`
 of the last commit is only a note, unless your own settings
-([reviewer modes](configuration.md#reviewer-modes)) ask for that review. If a chief started
-the session, the gate also asks for the chief's go-ahead. Every check in order:
+([reviewer modes](configuration.md#reviewer-modes)) ask for that review. A session that
+a chief started merges nothing itself; it reports to its chief. Every check in order:
 [How a change ships](guide/how-a-change-ships.html).
 
 The worktree is now stale.

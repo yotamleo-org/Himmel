@@ -21,7 +21,7 @@ himmel seeded it from its shipped defaults at the first chief start and never ov
 12. Cap spec review rounds at three; give a small change no big review loop.
 13. Send the operator only what is theirs to sign: a spend grant, an account or terms change, public policy, a reversal of their own ruling, a change to a project rule file, or relaxing a guard.
 14. Show the operator a page only after a critic passed that revision; lead with a short summary.
-15. Merge a PR only on the chief's GO after the ready check passes; report a failed check, never force it.
+15. Let a PR go on to its merge only after the ready check passes; report a failed check, never force it.
 16. For every red on main, write down the gap that let it through and file a structural fix ticket.
 17. Run outside contributors' code only on a test VM, after a full review.
 18. Avoid code comments; keep ticket ids out of code, doc headings and the built UI.
