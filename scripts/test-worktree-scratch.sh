@@ -180,6 +180,9 @@ for how in git-stop git-fail; do
         echo new > "$S/$how/wt/late.txt"
         as "$ME" "done" "$how"; expect "a file written into it afterwards keeps it" refused "$S/$how/wt/late.txt" "has uncommitted work"
         rm "$S/$how/wt/late.txt"
+        echo own.env >> "$T/main/.git/info/exclude"; echo new > "$S/$how/wt/own.env"
+        as "$ME" "done" "$how"; expect "an ignored file written into it afterwards keeps it" refused "$S/$how/wt/own.env" "first: own.env"
+        rm "$S/$how/wt/own.env"
     fi
     as "$ME" "done" "$how"; expect "the same command finishes it ($how)" removed "$S/$how"
 done

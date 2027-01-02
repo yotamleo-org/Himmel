@@ -339,6 +339,7 @@ def remove_tree(fd, tree, folder, begun):
     if '\n' in name:
         raise Refused('the name of the worktree %r cannot be put on record' % tree)
     add_to_record(fd, 'tree %s %s\n' % (git(tree, 'rev-parse', '--verify', 'HEAD').strip(), name))
+    folder.begun = True
     git(main, 'worktree', 'remove', *force, tree)
 
 
@@ -352,6 +353,7 @@ def check_tree(tree, top, begun):
         if theirs not in ('unknown', me, '%s %s' % (kind, me)):
             raise Refused('another session made the worktree %s' % tree)
     if half_removed(tree, top, begun):
+        check_thread('worktree_keep_reason', tree)
         return
     check_clean(tree)
     check_pushed(tree, top, {git(tree, 'rev-parse', '--verify', 'HEAD').strip()})
@@ -489,7 +491,6 @@ def done(folder, dry):
         return 0
     try:
         for tree in sorted(seen.trees, reverse=True):
-            folder.begun = True
             remove_tree(fd, tree, folder, rows['begun'])
         set_aside(fd, folder, made)
     except (Refused, OSError) as e:
