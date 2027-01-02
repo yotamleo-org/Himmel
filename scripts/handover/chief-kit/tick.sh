@@ -787,7 +787,7 @@ names a ticket key of the mirror's project or `PR <n>`: when every named blocker
 or its PR merged or closed the line is stale, `?` marks an unreadable target (never stale), and
 the waiter wakes once per newly stale key. The PR states come from the prs map of the doc's holds file
 (pool-holds-<stem>.json, the --pool-holds step below; missing or over 30 min old: every PR target and every
-wake= line reads `?`); --pool-stale makes no gh call. A line whose holds row is unchanged is also stale when
+wake= line reads `?`); --pool-stale asks GitHub only for pool-changed=, below. A line whose holds row is unchanged is also stale when
 its pr: or done: wake fired (`wake=<event>=fired`; a date never fires) or it waits on an outside PR with no watch
 row (`outside-PR=unwatched`). A holds file whose mirror_fresh is false makes every key target read `?`.
 An issue number or a number GitHub cannot resolve reads `?`. Another KEY-shaped token (a wave label such as ZA-1) is text. Before
@@ -798,7 +798,7 @@ ruled at: more than TICK_POOL_MAX_MERGES (30) commits behind origin/main (else H
 whatever its blockers say, and an unknown sha prints `?`. The line is never rewritten.
 pool-changed=<n>:<KEY>,... (doc order) names each line that is not stale whose open project-key target
 merged since the line's anchor: a first-parent commit of origin/main (else HEAD) whose subject carries
-`[<target>]`, committed after the later of the line's @sha commit time and its newest
+`[<target>]`, that reached main (scripts/lib/landed-at.sh, which asks GitHub where the commit's own time is too early to tell, and keeps the answer) after the later of the line's @sha commit time and its newest
 `(<LL>[-n] <MM-DD>[ <HH:MM>Z]` stamp. A timed stamp is that UTC minute, a date-only stamp local midnight;
 its year is the reference date's (the first YYYY-MM-DD of the doc's file name, else the doc's mtime, else
 today, as UTC dates), one less when the stamp's month is after the reference month. A line with neither
@@ -1631,7 +1631,7 @@ PY
 pool_stale() {
     python3 -I - "$@" <<'PY'
 import datetime, glob, hashlib, json, os, re, subprocess, sys, time
-doc, mirror, repo, prior, stale_file, mirror_real, holds, project = sys.argv[1:9]
+doc, mirror, repo, prior, stale_file, mirror_real, holds, project, landed_at = sys.argv[1:10]
 if stale_file:
     print("# mirror=" + mirror_real)
     print("# stale-file=" + stale_file)
@@ -1803,6 +1803,12 @@ def committed(sha):
     out = git_out("log", "-1", "--format=%ct", sha, "--")
     return int(out) if out and out.strip().isdigit() else None
 
+def landed(commit, limit):
+    try:
+        return int(subprocess.run(["bash", landed_at, repo, commit, str(int(limit))], capture_output=True, text=True, timeout=30).stdout)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return 0
+
 def merges(since):
     for ref_name in ("origin/main", "HEAD"):
         out = git_out("log", "--first-parent", "--since=" + datetime.datetime.fromtimestamp(since, datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%S +0000"),
@@ -1831,15 +1837,17 @@ for key, refs, prs, sha, h in lines:
             anchor = max(x for x in (t, st) if x is not None)
     judged.append((key, refs, prs, sha, h, open_keys, tried, anchor))
 anchors = [a for *_, a in judged if a is not None]
-log = merges(min(anchors)) if anchors else None
+log = merges(min(anchors) - 86400) if anchors else None
 
 changed, cunread, cdetails = [], False, []
 for key, refs, prs, sha, h, open_keys, tried, anchor in judged:
     done = anchor is not None and log is not None
-    hits = []
+    hits, settled = [], False
     for t, c, subject in (log if done else []):
         k = next((k for k in open_keys if "[%s]" % k in subject), None)
-        if t > anchor and k:
+        if k and t <= anchor:
+            settled = settled or landed(c, anchor) <= anchor
+        if k and (t > anchor or not settled):
             hits.append((c, subject, k))
     if hits:
         changed.append(key)
@@ -2003,7 +2011,7 @@ if [ "$stale_mode" -eq 1 ]; then
         ps_self="$(pool_stale_file "$DOC" "$ps_mirror")"
         ps_mirror_real="$(realpath_m "$ps_mirror")"  # prim-ok: the mirror need not exist, which canon_path refuses; gnu-ok: chief kit is Linux-only
     fi
-    pool_stale "$DOC" "$ps_mirror" "$REPO" "$ps_prior" "$ps_self" "$ps_mirror_real" "${DOC:+$(pool_holds_file "$DOC")}" "$(jira_project_key)"
+    pool_stale "$DOC" "$ps_mirror" "$REPO" "$ps_prior" "$ps_self" "$ps_mirror_real" "${DOC:+$(pool_holds_file "$DOC")}" "$(jira_project_key)" "$HERE/../../lib/landed-at.sh"
     exit $?
 fi
 
@@ -4750,21 +4758,6 @@ if [ -n "$crfirst_rows" ] && [ -z "${pr_read_failed:-}" ] && [ "$pr_repo" = "$RE
     case "$cf_val" in "") ;; '?') crfirst_tail=" crfirst=?" ;; *[!0-9A-Za-z:,._#-]*) crfirst_tail=" crfirst=?" ;; *) crfirst_tail=" crfirst=$cf_val" ;; esac
     crfirst_alerts="$(printf '%s\n' "$cf_out" | sed -n 's/^ALERT //p')"
 fi
-wakerstate_tail=""
-bus_waker_dir="${TICK_BUS_WAKER_DIR:-${XDG_STATE_HOME:-${HOME:-/nonexistent}/.local/state}/himmel/bus-waker}"
-if [ -d "$bus_waker_dir" ]; then
-    wakerstate_val=""
-    while IFS=$'\t' read -r ws_label ws_lock ws_cands; do
-        [ -n "$ws_label" ] || continue
-        case "$ws_lock" in FRESH|STALE) ;; *) continue ;; esac
-        for ws_cand in ${ws_cands//,/ }; do
-            [ -f "$bus_waker_dir/$ws_cand" ] || continue
-            ws_state="$(head -n 1 "$bus_waker_dir/$ws_cand" 2>/dev/null)" # swallow-ok: an unreadable state file reads as none
-            case "$ws_state" in rc3|rc4|capped) wakerstate_val="$(csv_add "$wakerstate_val" "$ws_label:$ws_state")"; break ;; esac
-        done
-    done <<< "$leg_candmap"
-    [ -z "$wakerstate_val" ] || wakerstate_tail=" wakerstate=$wakerstate_val"
-fi
 deadwin_tail=""; dw_closed=""
 dw_grace="${TICK_DEADWIN_GRACE:-30}"
 case "$dw_grace" in ""|*[!0-9]*) dw_grace=30 ;; esac
@@ -4887,16 +4880,11 @@ if [ -n "$root" ] && [ -d "$root/inbox" ]; then
         inbox_name="${inbox_file##*/}"
         inbox_name="${inbox_name%.md}"
         case "$inbox_size" in ''|*[!0-9]*) continue ;; esac
-        if [ -f "$root/inbox/.cursor/$inbox_name" ]; then
-            tick_read_text cursor "$root/inbox/.cursor/$inbox_name" || cursor=0
-            case "$cursor" in ''|*[!0-9]*|????????????????*) cursor=0 ;; esac
-        else
-            tick_read_text cursor "$inbox_file.cursor" || cursor=0
-            case "$cursor" in ''|*[!0-9]*|0?*|????????????????*) cursor=0 ;; esac
-            [ "$cursor" -le "$inbox_size" ] || cursor=0
-        fi
-        [ "$inbox_size" -gt "$((10#$cursor))" ] || continue
-        inbox_unread="$(tail -c +$((10#$cursor + 1)) "$inbox_file" 2>/dev/null; printf x)"  # swallow-ok: unreadable inboxes are not proven unread and are omitted
+        tick_read_text cursor "$inbox_file.cursor" || cursor=0
+        case "$cursor" in ''|*[!0-9]*|0?*|????????????????*) cursor=0 ;; esac
+        [ "$cursor" -le "$inbox_size" ] || cursor=0
+        [ "$inbox_size" -gt "$cursor" ] || continue
+        inbox_unread="$(tail -c +$((cursor + 1)) "$inbox_file" 2>/dev/null; printf x)"  # swallow-ok: unreadable inboxes are not proven unread and are omitted
         case "$inbox_unread" in *$'\n'*) ;; *) continue ;; esac
         inbox_label="$(worker_label "$inbox_name")"
         inbox_summary="${inbox_summary:+$inbox_summary,}$inbox_label:$inbox_size/$cursor"
@@ -5464,7 +5452,6 @@ if [ "$verbose" -eq 1 ]; then
     [ -z "$closable_tail" ] || printf 'closable windows: %s\n' "${closable_tail# closable=}"
     [ -z "$deadwin_tail" ] || printf 'dead windows: %s\n' "${deadwin_tail# deadwin=}"
     [ -z "$unclosed_tail" ] || printf 'unclosed windows: %s\n' "${unclosed_tail# unclosed=}"
-    [ -z "$wakerstate_tail" ] || printf 'bus wakers: %s\n' "${wakerstate_tail# wakerstate=}"
     printf 'vault: %s\n' "$vault_summary"
     printf 'orphans-wip: %s%s\n' "$orphans_wip" "${orphans_wip_age:+ (read $orphans_wip_age ago)}"
     printf 'pool: %s\n' "$pool_summary"
@@ -5621,7 +5608,7 @@ else
     compact_field vms "$vms_summary"
     compact_field vmorphan "$vmorphan_summary"
     parked_tail="$parked_tail$holdrel_tail"
-    printf '%s\n' "$flakes_tail$ready_tail$parked_tail$closable_tail$wrapped_open_tail$deadwin_tail$unclosed_tail$holdout_tail$wakerstate_tail$stall_tail$doctor_tail$crfirst_tail$station_tail$mon_tail$alertfail_tail$armref_tail$slotage_tail$tmp_tail$spare_tail$drift_tail"
+    printf '%s\n' "$flakes_tail$ready_tail$parked_tail$closable_tail$wrapped_open_tail$deadwin_tail$unclosed_tail$holdout_tail$stall_tail$doctor_tail$crfirst_tail$station_tail$mon_tail$alertfail_tail$armref_tail$slotage_tail$tmp_tail$spare_tail$drift_tail"
     [ -z "$api_credit_lines" ] || printf '%s\n' "$api_credit_lines"
     if [ -n "$drift_wake" ]; then
         drift_dir="${TICK_STATE_DIR:-${HOME:-/tmp}/.himmel/state}"

@@ -197,10 +197,6 @@ function statusReport({ manifest, scope, targetPath, answers, itemIds, namedByUs
         severity = 'n/a';
         detail = `${probe.detail} — opt-in (Jira integration: set JIRA_BASE_URL, JIRA_EMAIL, JIRA_PROJECT_KEY in ~/.himmel/himmel.conf (himmelctl install or the Setup page writes it) and JIRA_API_TOKEN in the keyring or <himmel>/.env to use the Jira CLI)`;
       }
-      if (item.id === 'bitbucket-cli-build') {
-        severity = 'n/a';
-        detail = `${probe.detail} — not needed (Himmel no longer works with Bitbucket)`;
-      }
       if (item.id === 'handover-wiring' && probe.cleanAbsence
           && answers && typeof answers === 'object' && answers.handover && answers.handover.mode === 'inline') {
         severity = 'n/a';
