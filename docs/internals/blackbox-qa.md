@@ -221,7 +221,7 @@ node scripts/qa/qa-test-record.mjs build                    # path, kind, featur
 node scripts/qa/qa-test-record.mjs report                   # files per feature and kind, helpers, stale rows
 node scripts/qa/qa-test-record.mjs lint                     # the three feature files and the helper list
 node scripts/qa/qa-test-record.mjs check --branch           # what the pre-push entry runs
-node scripts/qa/qa-test-record.mjs check --diff A..B        # what CI runs on a pull request
+node scripts/qa/qa-test-record.mjs check --diff A..B        # the same for a named range
 ```
 
 ### Giving a test a feature
