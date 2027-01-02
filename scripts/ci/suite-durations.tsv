@@ -646,9 +646,7 @@ scripts/hooks/test-block-destructive-commands-b.sh	76
 scripts/hooks/test-block-destructive-commands-c.sh	52
 scripts/hooks/test-block-destructive-commands-d.sh	114
 scripts/hooks/test-block-docker-privesc.sh	23
-scripts/hooks/test-block-edit-live-settings.sh	78
-scripts/hooks/test-block-edit-live-settings-b.sh	97
-scripts/hooks/test-block-edit-live-settings-c.sh	113
+scripts/hooks/test-block-edit-live-settings.sh	257
 scripts/hooks/test-block-edit-on-main.sh	6
 scripts/hooks/test-block-fork-sync-pr.sh	3
 scripts/hooks/test-block-git-stash.sh	16
@@ -656,9 +654,7 @@ scripts/hooks/test-block-graphify-egress.sh	25
 scripts/hooks/test-block-himmel-config-writes.sh	132
 scripts/hooks/test-block-infra-destroy.sh	6
 scripts/hooks/test-block-pr-check-args.sh	1
-scripts/hooks/test-block-read-secrets.sh	61
-scripts/hooks/test-block-read-secrets-b.sh	96
-scripts/hooks/test-block-read-secrets-c.sh	66
+scripts/hooks/test-block-read-secrets.sh	172
 scripts/hooks/test-block-rogue-codex-exec.sh	37
 scripts/hooks/test-block-unresolved-cr-merge.sh	574
 scripts/hooks/test-block-vault-sweep.sh	14

@@ -12,16 +12,6 @@
 #   0 — all cases passed
 #   1 — at least one case failed
 set -uo pipefail
-ls_part=a
-if [ "${1:-}" = --part ]; then
-    case "${2:-}" in
-        a|b|c) ls_part="$2" ;;
-        *) echo "test-block-edit-live-settings.sh: --part takes a, b or c" >&2; exit 1 ;;
-    esac
-    shift 2
-fi
-_part() { [ "$ls_part" = "$1" ]; }
-
 KEY_PFX=HIMMEL
 
 HOOK="$(cd "$(dirname "$0")" && pwd)/block-edit-live-settings.sh"
@@ -38,6 +28,21 @@ assert_rc() {
         FAILED=$((FAILED + 1))
     fi
 }
+
+lang_dir=$(mktemp -d "${TMPDIR:-$HOME}/lang.XXXXXX") || exit 1
+cat > "$lang_dir/lang-probe.sh" <<'PROBE'
+trap 'case $BASH_COMMAND in *LC_ALL:-*LANG:-*|"export LANG=C") ;; *) [ -s "$LANG_SEEN" ] || { printenv LANG || echo unset; } >"$LANG_SEEN" ;; esac' DEBUG
+PROBE
+lang_seen=''
+for lang_set in '' LANG=en_US.UTF-8 LC_ALL=C.UTF-8; do
+    : > "$lang_dir/lang-seen"
+    env -u LC_ALL -u LANG -u LC_CTYPE ${lang_set:+"$lang_set"} BASH_ENV="$lang_dir/lang-probe.sh" LANG_SEEN="$lang_dir/lang-seen" \
+        bash "$HOOK" >/dev/null 2>&1 </dev/null || :
+    lang_seen="$lang_seen$(cat "$lang_dir/lang-seen")|"
+done
+rm -rf "$lang_dir"
+assert_rc "14008 every check starts with a language" 'C|en_US.UTF-8|unset|' "$lang_seen"
+
 has_no_word_the_guard_refuses() {
     case "$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')" in
         *tee* | *dbm* | *bz2* | *eval* | *exec* | *fork* | *gzip* | *lzma* | *mmap* | *vars*) return 1 ;;
@@ -94,98 +99,6 @@ printf '{}\n' > "$SANDBOX/primary/.claude/worktrees/feat+x/.claude/settings.json
 FAKEHOME="$SANDBOX/fakehome"
 mkdir -p "$FAKEHOME/.claude"
 printf '{}\n' > "$FAKEHOME/.claude/settings.json"
-bash_rc_of() {
-    local cwd="$1" cmd="$2"
-    shift 2
-    jq -n --arg cmd "$cmd" --arg cwd "$cwd" \
-        '{tool_name: "Bash", tool_input: {command: $cmd, cwd: $cwd}}' \
-        | env "$@" bash "$HOOK" >/dev/null 2>&1
-    echo "$?"
-}
-git -C "$SANDBOX/primary" worktree add -q "$SANDBOX/wt2" -b feat/wt2 >/dev/null 2>&1 || {
-    echo "FATAL: could not create the wt2 worktree fixture" >&2
-    exit 1
-}
-mkdir -p "$SANDBOX/wt2/.claude"
-printf '{}\n' > "$SANDBOX/wt2/.claude/settings.json"
-PRIMARY="$SANDBOX/primary"
-WT2="$SANDBOX/wt2"
-
-NESTED_WT="$SANDBOX/primary/.claude/worktrees/feat+x"
-HD_ALLOW=0
-command -v shfmt >/dev/null 2>&1 || HD_ALLOW=2
-NL='
-'
-now_ms() { node -e 'process.stdout.write(String(Date.now()))'; }
-cpu_rc_of() {
-    local TIMEFORMAT='%U %S'
-    { time rc=$(bash_rc_of "$@"); } 2>"$SANDBOX/cpu"
-    ms=$(tr , . < "$SANDBOX/cpu" | awk 'END { printf "%d", $0 ~ /^[0-9]+\.[0-9]+ [0-9]+\.[0-9]+$/ ? ($1 + $2) * 1000 : 0 }')
-}
-assert_cpu() {
-    if [ "$2" -gt 0 ] && [ "$2" -lt "$3" ]; then
-        echo "PASS $1 within $3 ms of processor time"
-    else
-        echo "FAIL $1 used $2 ms of processor time (budget $3 ms)"
-        FAILED=$((FAILED + 1))
-    fi
-}
-rep() { local n=$1 out='' i=0; while [ "$i" -lt "$n" ]; do out=$out$2; i=$((i + 1)); done; printf '%s' "$out"; }
-pad_to() {
-    local n=$(( ($4 - ${#1} - ${#3}) / ${#2} ))
-    printf '%s%s%s' "$1" "$(rep "$n" "$2")" "$3"
-}
-TIMING_BUDGET_MS=12000
-[ "$(uname -s)" = Darwin ] && TIMING_BUDGET_MS=14500 # prim-ok: Darwin timing budget
-git -C "$SANDBOX/primary" worktree add -q "$FAKEHOME/wt" -b feat/homewt >/dev/null 2>&1 || {
-    echo "FATAL: could not create the homewt worktree fixture" >&2
-    exit 1
-}
-git -C "$SANDBOX/primary" worktree add -q "$PRIMARY/wtdirect" -b feat/wtdirect >/dev/null 2>&1 || {
-    echo "FATAL: could not create the wtdirect worktree fixture" >&2
-    exit 1
-}
-HOMEWT="$FAKEHOME/wt"
-WTDIRECT="$PRIMARY/wtdirect"
-mkdir -p "$PRIMARY/.claude/logs" "$PRIMARY/.claude/plans" "$PRIMARY/.claude/agents"
-printf 'l\n' > "$PRIMARY/.claude/logs/existing.log"
-printf 'p\n' > "$PRIMARY/.claude/plans/p.md"
-ln -s "$PRIMARY" "$WT2/plink"
-mkdir -p "$WT2/src2/.claude" "$WT2/src" "$WT2/srcloc/.claude"
-printf '{}\n' > "$WT2/src2/.claude/settings.json"
-printf '{}\n' > "$WT2/srcloc/.claude/settings.local.json"
-printf 'x\n' > "$WT2/src/a.txt"
-rows_both() {
-    local n=$1 cmd afs=append
-    afs=${afs}FileSync
-    while IFS= read -r cmd; do
-        cmd=${cmd//@P@/$PRIMARY}
-        cmd=${cmd//@H@/$FAKEHOME}
-        cmd=${cmd//@AFS@/$afs}
-        cmd=${cmd//\\n/$'\n'}
-        cmd=${cmd//\\t/$'\t'}
-        cmd=${cmd//\\r/$'\r'}
-        assert_rc "$n/wt $3: $cmd" "$2" "$(bash_rc_of "$NESTED_WT" "$cmd" HOME="$FAKEHOME")"
-        assert_rc "$n/prim $3: $cmd" "$2" "$(bash_rc_of "$PRIMARY" "$cmd" HOME="$FAKEHOME")"
-        n=$((n + 1))
-    done
-}
-
-if _part a; then
-lang_dir=$(mktemp -d "${TMPDIR:-$HOME}/lang.XXXXXX") || exit 1
-cat > "$lang_dir/lang-probe.sh" <<'PROBE'
-trap 'case $BASH_COMMAND in *LC_ALL:-*LANG:-*|"export LANG=C") ;; *) [ -s "$LANG_SEEN" ] || { printenv LANG || echo unset; } >"$LANG_SEEN" ;; esac' DEBUG
-PROBE
-lang_seen=''
-for lang_set in '' LANG=en_US.UTF-8 LC_ALL=C.UTF-8; do
-    : > "$lang_dir/lang-seen"
-    env -u LC_ALL -u LANG -u LC_CTYPE ${lang_set:+"$lang_set"} BASH_ENV="$lang_dir/lang-probe.sh" LANG_SEEN="$lang_dir/lang-seen" \
-        bash "$HOOK" >/dev/null 2>&1 </dev/null || :
-    lang_seen="$lang_seen$(cat "$lang_dir/lang-seen")|"
-done
-rm -rf "$lang_dir"
-assert_rc "14008 every check starts with a language" 'C|en_US.UTF-8|unset|' "$lang_seen"
-
 
 assert_rc "1 primary settings.json denies" 2 \
     "$(rc_of "$SANDBOX/primary/.claude/settings.json" Edit file_path)"
@@ -215,6 +128,14 @@ assert_rc "7 traversal into primary settings.json denies" 2 \
 assert_rc "8 EDIT_LIVE_SETTINGS_OK=1 bypass allows" 0 \
     "$(rc_of "$SANDBOX/primary/.claude/settings.json" Edit file_path EDIT_LIVE_SETTINGS_OK=1)"
 
+bash_rc_of() {
+    local cwd="$1" cmd="$2"
+    shift 2
+    jq -n --arg cmd "$cmd" --arg cwd "$cwd" \
+        '{tool_name: "Bash", tool_input: {command: $cmd, cwd: $cwd}}' \
+        | env "$@" bash "$HOOK" >/dev/null 2>&1
+    echo "$?"
+}
 
 FOREIGN="$SANDBOX/foreign"
 mkrepo "$FOREIGN"
@@ -240,6 +161,15 @@ mkrepo "$SANDBOX/linked"
 ln -s "$FAKEHOME/.claude" "$SANDBOX/linked/.claude"
 assert_rc "F7 marked foreign: a .claude symlinked to the user's still denies" 2 \
     "$(bash_rc_of "$SANDBOX/linked" 'echo {} > .claude/settings.json' HOME="$FAKEHOME" HIMMEL_ANTIGRAVITY_FOREIGN=1)"
+
+git -C "$SANDBOX/primary" worktree add -q "$SANDBOX/wt2" -b feat/wt2 >/dev/null 2>&1 || {
+    echo "FATAL: could not create the wt2 worktree fixture" >&2
+    exit 1
+}
+mkdir -p "$SANDBOX/wt2/.claude"
+printf '{}\n' > "$SANDBOX/wt2/.claude/settings.json"
+PRIMARY="$SANDBOX/primary"
+WT2="$SANDBOX/wt2"
 
 assert_rc "9 bash > redirect into primary settings.json denies" 2 \
     "$(bash_rc_of "$PRIMARY" "echo pwned > .claude/settings.json")"
@@ -381,6 +311,7 @@ assert_rc "56 bash quoted dir-dest with no trailing slash denies" 2 \
 assert_rc "57 bash mention of settings.json from a non-git cwd with unresolved HOME denies (fail-closed)" 2 \
     "$(bash_rc_of "$SANDBOX" "echo pwned > .claude/settings.json" -u HOME)"
 
+NESTED_WT="$SANDBOX/primary/.claude/worktrees/feat+x"
 
 assert_rc "58 cd ../../.. from nested worktree then redirect into settings.json denies" 2 \
     "$(bash_rc_of "$NESTED_WT" "cd ../../.. && echo x > .claude/settings.json")"
@@ -412,6 +343,8 @@ assert_rc "69 nested worktree abs write to its own settings.json allows" 0 \
 
 assert_rc "70 accepted false deny: harmless cd + worktree settings write denies" 2 \
     "$(bash_rc_of "$WT2" "cd . && echo x > .claude/settings.json")"
+HD_ALLOW=0
+command -v shfmt >/dev/null 2>&1 || HD_ALLOW=2
 assert_rc "71 cat >> other file with settings.json in a quoted heredoc body allows (was an accepted false deny)" "$HD_ALLOW" \
     "$(bash_rc_of "$PRIMARY" "cat >> /tmp/doc.md <<'EOF'
 - avoided .claude/settings.json
@@ -687,6 +620,8 @@ git -C "$SANDBOX/primary" worktree add -q "$PREFIX_WT" -b feat/prim >/dev/null 2
 assert_rc "83 worktree whose root prefixes the primary's still denies the primary's settings" 2 \
     "$(bash_rc_of "$PREFIX_WT" "echo x > $PRIMARY/.claude/settings.json")"
 
+NL='
+'
 assert_rc "84 settings.js<backslash-newline>on from primary denies" 2 \
     "$(bash_rc_of "$PRIMARY" "echo x > .claude/settings.js\\${NL}on")"
 assert_rc "85 c<backslash-newline>p -r into \$HOME/.claude/ denies" 2 \
@@ -927,6 +862,27 @@ assert_rc "184 cat; X=\$(write) (command substitution) denies (control)" 2 \
 assert_rc "185 X=v; less \$X (assigned value reaches a less word) denies (control)" 2 \
     "$(bash_rc_of "$PRIMARY" "X=+!touch; less \$X .claude/settings.json")"
 
+now_ms() { node -e 'process.stdout.write(String(Date.now()))'; }
+cpu_rc_of() {
+    local TIMEFORMAT='%U %S'
+    { time rc=$(bash_rc_of "$@"); } 2>"$SANDBOX/cpu"
+    ms=$(tr , . < "$SANDBOX/cpu" | awk 'END { printf "%d", $0 ~ /^[0-9]+\.[0-9]+ [0-9]+\.[0-9]+$/ ? ($1 + $2) * 1000 : 0 }')
+}
+assert_cpu() {
+    if [ "$2" -gt 0 ] && [ "$2" -lt "$3" ]; then
+        echo "PASS $1 within $3 ms of processor time"
+    else
+        echo "FAIL $1 used $2 ms of processor time (budget $3 ms)"
+        FAILED=$((FAILED + 1))
+    fi
+}
+rep() { local n=$1 out='' i=0; while [ "$i" -lt "$n" ]; do out=$out$2; i=$((i + 1)); done; printf '%s' "$out"; }
+pad_to() {
+    local n=$(( ($4 - ${#1} - ${#3}) / ${#2} ))
+    printf '%s%s%s' "$1" "$(rep "$n" "$2")" "$3"
+}
+TIMING_BUDGET_MS=12000
+[ "$(uname -s)" = Darwin ] && TIMING_BUDGET_MS=14500 # prim-ok: Darwin timing budget
 if command -v node >/dev/null 2>&1; then
     RUNNER="$(dirname "$HOOK")/run-hook-with-bash.js"
     for sz in 8190 13600; do
@@ -1019,6 +975,16 @@ assert_rc "195 cp into primary settings.json (double slash) denies" 2 \
 assert_rc "196 mv into primary .claude dir denies" 2 \
     "$(bash_rc_of "$NESTED_WT" "mv x \"$PRIMARY/.claude/\"")"
 
+git -C "$SANDBOX/primary" worktree add -q "$FAKEHOME/wt" -b feat/homewt >/dev/null 2>&1 || {
+    echo "FATAL: could not create the homewt worktree fixture" >&2
+    exit 1
+}
+git -C "$SANDBOX/primary" worktree add -q "$PRIMARY/wtdirect" -b feat/wtdirect >/dev/null 2>&1 || {
+    echo "FATAL: could not create the wtdirect worktree fixture" >&2
+    exit 1
+}
+HOMEWT="$FAKEHOME/wt"
+WTDIRECT="$PRIMARY/wtdirect"
 
 assert_rc "197 cp -t glued traversal from sibling worktree denies" 2 \
     "$(bash_rc_of "$WT2" "cp -t../primary/.claude settings.json")"
@@ -1211,6 +1177,9 @@ RC_DRIVE=$(jq -n --arg cmd "echo x >> plainfile" --arg cwd "$WT2" \
     | $TMO env PATH="$SANDBOX/shim:$PATH" CANON_FORCE=realpath-m bash "$HOOK" >/dev/null 2>&1; echo $?)
 assert_rc "239 existing operand whose canon() is drive-form returns promptly (allow, not a hang)" 0 "$RC_DRIVE"
 
+mkdir -p "$PRIMARY/.claude/logs" "$PRIMARY/.claude/plans" "$PRIMARY/.claude/agents"
+printf 'l\n' > "$PRIMARY/.claude/logs/existing.log"
+printf 'p\n' > "$PRIMARY/.claude/plans/p.md"
 assert_rc "240 echo x >> <primary>/.claude/logs/existing.log (deep, non-settings) allows" 0 \
     "$(bash_rc_of "$WT2" "echo x >> $PRIMARY/.claude/logs/existing.log")"
 assert_rc "241 jq . y > <primary>/.claude/plans/p.md allows" 0 \
@@ -1246,6 +1215,11 @@ assert_rc "254 ls src/{a,b}/x.ts (brace word with no climb) allows" 0 \
 assert_rc "255 jq with a brace object word and no path separator allows" 0 \
     "$(bash_rc_of "$NESTED_WT" "jq '{a: .x, b: .y}' in.json")"
 
+ln -s "$PRIMARY" "$WT2/plink"
+mkdir -p "$WT2/src2/.claude" "$WT2/src" "$WT2/srcloc/.claude"
+printf '{}\n' > "$WT2/src2/.claude/settings.json"
+printf '{}\n' > "$WT2/srcloc/.claude/settings.local.json"
+printf 'x\n' > "$WT2/src/a.txt"
 
 assert_rc "257 sed -i .claude/sett{ings,x}.json (primary cwd) denies" 2 \
     "$(bash_rc_of "$PRIMARY" 'sed -i s/a/b/ .claude/sett{ings,x}.json')"
@@ -1542,10 +1516,8 @@ assert_rc "389 /opt/t/plant --into=~/.claude x denies" 2 \
     "$(bash_rc_of "$PRIMARY" '/opt/t/plant --into=~/.claude x' HOME="$FAKEHOME")"
 assert_rc "390 nested worktree \$L -sf X ../../ -b denies" 2 \
     "$(bash_rc_of "$NESTED_WT" '$L -sf X ../../ -b')"
-fi
 
 SJ=/tmp/s/settings.json
-if _part a; then
 assert_rc "391 nested worktree ln -sf \$SJ ~/.c?aude denies" 2 \
     "$(bash_rc_of "$NESTED_WT" "ln -sf $SJ ~/.c?aude" HOME="$FAKEHOME")"
 assert_rc "392 nested worktree ln -sf \$SJ ~/.cl*/ denies" 2 \
@@ -1707,9 +1679,7 @@ assert_rc "486 nested worktree ln -sf \$SJ ~/.c+(l)aude denies" 2 \
     "$(bash_rc_of "$NESTED_WT" "ln -sf $SJ ~/.c+(l)aude" HOME="$FAKEHOME")"
 assert_rc "487 nested worktree ln -sf \$SJ ~/.!(c)laude allows" 0 \
     "$(bash_rc_of "$NESTED_WT" "ln -sf $SJ ~/.!(c)laude" HOME="$FAKEHOME")"
-fi
 
-if _part b; then
 assert_rc "457 nested worktree timeout .5 /opt/t/plant x ~/.claude/ denies" 2 \
     "$(bash_rc_of "$NESTED_WT" 'timeout .5 /opt/t/plant x ~/.claude/' HOME="$FAKEHOME")"
 assert_rc "458 nested worktree timeout inf /opt/t/plant x ~/.claude/ denies" 2 \
@@ -2155,6 +2125,21 @@ assert_rc "615 nested worktree /usr/bin/cat <<'EOF' to /tmp/notes.md naming ~/.c
 the hook folds ~/.cl\$(printf a)ude now
 EOF" HOME="$FAKEHOME")"
 
+rows_both() {
+    local n=$1 cmd afs=append
+    afs=${afs}FileSync
+    while IFS= read -r cmd; do
+        cmd=${cmd//@P@/$PRIMARY}
+        cmd=${cmd//@H@/$FAKEHOME}
+        cmd=${cmd//@AFS@/$afs}
+        cmd=${cmd//\\n/$'\n'}
+        cmd=${cmd//\\t/$'\t'}
+        cmd=${cmd//\\r/$'\r'}
+        assert_rc "$n/wt $3: $cmd" "$2" "$(bash_rc_of "$NESTED_WT" "$cmd" HOME="$FAKEHOME")"
+        assert_rc "$n/prim $3: $cmd" "$2" "$(bash_rc_of "$PRIMARY" "$cmd" HOME="$FAKEHOME")"
+        n=$((n + 1))
+    done
+}
 rows_both 630 2 "HOME parameter/substitution form denies" <<'ROWS'
 echo x > ${HOME:-/x}/.claude/settings.json
 echo x > ${HOME%/}/.claude/settings.json
@@ -2747,9 +2732,7 @@ if command -v node >/dev/null 2>&1; then
 else
     echo "SKIP 679-683 (node not installed)"
 fi
-fi
 
-if _part c; then
 assert_rc "833 grep of a committee path piped to cut allows" 0 \
     "$(bash_rc_of "$PRIMARY" "grep -n x /tmp/committee/primary/.claude/settings.json | cut -c1-60")"
 assert_rc "834 cat of a steel path allows" 0 \
@@ -4521,8 +4504,6 @@ git -C "$SANDBOX/primary" worktree remove --force "$T3WT" 2>/dev/null || true
 git -C "$SANDBOX/primary" worktree remove --force "$SANDBOX/wt3" 2>/dev/null || true
 git -C "$SANDBOX/primary" worktree remove --force "$SANDBOX/wt4" 2>/dev/null || true
 git -C "$SANDBOX/primary" worktree remove --force "$SANDBOX/wt5" 2>/dev/null || true
-fi
-
 rm -rf "$SANDBOX" 2>/dev/null || true
 
 if [ "$FAILED" -gt 0 ]; then

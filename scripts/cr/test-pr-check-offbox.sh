@@ -3457,7 +3457,8 @@ case_real_boat_program() {
 STATION_CASES="off-is-silent batch-named-second env-does-not-enable symlinked-config-is-off test-variable-refused result-argument-refused raw-key-named login-in-origin start-refused
 branch-row-ignored fenced-quoted-name recorded-session diff-fails rows-are-sound shipped-rows-are-sent
 place account-setting broken-logs suite-missing code-against-log stopped-early-signs js-logs commands-end log-too-large skips second-try fast-record limit-cut order listed list-broken change-over late-loss raw-kept raw-kept-patched all-busy
-boat-not-measured boat-hours left-out-setting tests-here left-out-boat-only left-out-no-start left-out-answers nothing-leaves foreign-code deny-list real-account-setting replay-job"
+boat-not-measured boat-hours left-out-setting tests-here left-out-boat-only left-out-no-start left-out-answers nothing-leaves foreign-code deny-list replay-job"
+STATION_ALONE_CASES="real-account-setting"
 GUEST_CASES="unlisted-stays edited-suite-stays warm-other-worktree cached-tool-changed root-guest-refused left-repository audit-line interrupted
 google-run red-jobs lint-job own-lines programs-apart programs-modes programs-copy programs-way programs-links setup-git timed-jobs daily-batch all-skipped stopped-early guest-limit machine-refused unclean-machine vanishing-folder mounted-places next-machine js-setup js-setup-fails js-writes js-claim js-one-lane js-again-limit js-restore-limit js-wave-limit js-clean-limit js-wave-cut old-runner-cut shell-look-limit shell-stop js-setup-limit plugin-packages plugin-packages-fail plugin-packages-limit plugin-packages-output plugin-packages-guest boat-run install-guest install-fails machine-tools shell-isolation
 replay-machine replay-box replay-own-box"
@@ -3465,14 +3466,17 @@ ACCOUNT_CASES="real-machine-list real-boat-program real-home-kept"
 run_cases() {
     local c
     for c in "$@"; do
-        case " $STATION_CASES $GUEST_CASES $ACCOUNT_CASES " in *[[:space:]]"$c"[[:space:]]*) ;; *) echo "unknown case $c" >&2; exit 2 ;; esac
+        case " $STATION_CASES $STATION_ALONE_CASES $GUEST_CASES $ACCOUNT_CASES " in *[[:space:]]"$c"[[:space:]]*) ;; *) echo "unknown case $c" >&2; exit 2 ;; esac
         new_case "$c$SUFFIX"
+        local began=$SECONDS
         "case_${c//-/_}"
+        echo "SKIP TIME $c $((SECONDS - began))"
         rm -rf "$CASE"
     done
 }
 run_lanes() {
     local lane c n log
+    rm -f "$WORK"/lane[0-3].finished
     for lane in 0 1 2 3; do
         (
             n=0
@@ -3529,13 +3533,17 @@ elif [ "$#" -gt 0 ]; then
     run_cases "$@"
 else
     # shellcheck disable=SC2086
-    run_cases $STATION_CASES
+    run_lanes $STATION_CASES
+    # shellcheck disable=SC2086
+    run_cases $STATION_ALONE_CASES
     # shellcheck disable=SC2086
     guest_only run_cases $ACCOUNT_CASES
     if [ -x /bin/bash ] && [ "$(/bin/bash -c 'echo "${BASH_VERSINFO[0]}"')" = 3 ]; then
         CLIENT_BASH=/bin/bash SUFFIX=-bash3
         # shellcheck disable=SC2086
-        run_cases $STATION_CASES
+        run_lanes $STATION_CASES
+        # shellcheck disable=SC2086
+        run_cases $STATION_ALONE_CASES
     fi
 fi
 printf '%s' "$FAILED_ROWS"

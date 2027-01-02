@@ -7,16 +7,6 @@
 #   0 — all cases passed
 #   1 — at least one case failed
 set -uo pipefail
-rs_part=a
-if [ "${1:-}" = --part ]; then
-    case "${2:-}" in
-        a|b|c) rs_part="$2" ;;
-        *) echo "test-block-read-secrets.sh: --part takes a, b or c" >&2; exit 1 ;;
-    esac
-    shift 2
-fi
-_part() { [ "$rs_part" = "$1" ]; }
-
 
 HOOK="$(cd "$(dirname "$0")" && pwd)/block-read-secrets.sh"
 [ -x "$HOOK" ] || chmod +x "$HOOK"
@@ -43,19 +33,7 @@ assert_rc() {
         FAILED=$((FAILED + 1))
     fi
 }
-j_bash()  { printf '{"tool_name":"Bash","tool_input":{"command":%s}}'  "$(printf '%s' "$1" | jq -Rs .)"; }
-j_read()  { printf '{"tool_name":"Read","tool_input":{"file_path":%s}}' "$(printf '%s' "$1" | jq -Rs .)"; }
-j_grep()  { printf '{"tool_name":"Grep","tool_input":{"path":%s}}'      "$(printf '%s' "$1" | jq -Rs .)"; }
-now_ms() {
-    local n
-    n=$(date +%s%N)
-    case "$n" in
-        *N) echo $(( $(date +%s) * 1000 )) ;;
-        *)  echo $(( n / 1000000 )) ;;
-    esac
-}
 
-if _part a; then
 lang_dir=$(mktemp -d "${TMPDIR:-$HOME}/rs-lang.XXXXXX") || exit 1
 cat > "$lang_dir/lang-probe.sh" <<'PROBE'
 trap 'case $BASH_COMMAND in *LC_ALL:-*LANG:-*|"export LANG=C") ;; *) [ -s "$LANG_SEEN" ] || { printenv LANG || echo unset; } >"$LANG_SEEN" ;; esac' DEBUG
@@ -70,6 +48,9 @@ done
 rm -rf "$lang_dir"
 if [ "$lang_seen" = 'C|en_US.UTF-8|unset|' ]; then echo "PASS 14008 every check starts with a language"; else echo "FAIL 14008 every check starts with a language: got $lang_seen"; FAILED=$((FAILED + 1)); fi
 
+j_bash()  { printf '{"tool_name":"Bash","tool_input":{"command":%s}}'  "$(printf '%s' "$1" | jq -Rs .)"; }
+j_read()  { printf '{"tool_name":"Read","tool_input":{"file_path":%s}}' "$(printf '%s' "$1" | jq -Rs .)"; }
+j_grep()  { printf '{"tool_name":"Grep","tool_input":{"path":%s}}'      "$(printf '%s' "$1" | jq -Rs .)"; }
 
 assert_rc "env -S split at a form feed" 2 "$(run_case "$(j_bash $'env -S "cat\f.env"')")"
 assert_rc "Bash cat .env"                  2 "$(run_case "$(j_bash 'cat .env')")"
@@ -573,6 +554,14 @@ LONGDFLT='${A:-x} ${B:-x} ${C:-x} ${D:-x} ${E:-x}'
 LONGCMD="cd /tmp/x && echo $LONGDFLT && cat > notes.md <<'EOF'
 ${LONGBODY}EOF
 wc -l notes.md"
+now_ms() {
+    local n
+    n=$(date +%s%N)
+    case "$n" in
+        *N) echo $(( $(date +%s) * 1000 )) ;;
+        *)  echo $(( n / 1000000 )) ;;
+    esac
+}
 BASECMD="cd /tmp/x && echo x && cat > notes.md <<'EOF'
 ${LONGBODY}EOF
 wc -l notes.md"
@@ -1138,9 +1127,7 @@ assert_rc "7366 ctl git grep pager option runs python" 2 "$(run_case "$(j_bash "
 assert_rc "7366 ctl git grep abbreviated pager option" 2 "$(run_case "$(j_bash "git grep --open='python3 -c \"import os; print(os.environ)\"' x; python3 -c 1")")"
 assert_rc "7366 ctl git grep glued -O in a cluster"    2 "$(run_case "$(j_bash "git grep -nO'python3 -c \"import os; print(os.environ)\"' x; python3 -c 1")")"
 assert_rc "7366 ctl git grep with an expanded option"  2 "$(run_case "$(j_bash "git grep \$P'import os; print(os.environ)' x; python3 -c 1")")"
-fi
 
-if _part b; then
 assert_rc "5484 bash -x script"                 2 "$(run_case "$(j_bash 'bash -x scripts/hooks/block-bank-lift-writes.sh < payload.json')")"
 assert_rc "5484 bash -xe script"                2 "$(run_case "$(j_bash 'bash -xe script.sh')")"
 assert_rc "5484 bash -ex script"                2 "$(run_case "$(j_bash 'bash -ex script.sh')")"
@@ -2138,9 +2125,7 @@ assert_rc "8319 ctl # right after a process substitution, the cat runs"         
 assert_rc "8319 ctl substitution inside an unmodelled expansion reads an ssh key"    2 "$(run_case "$(j_bash 'echo ${V:-$(cat ~/.ssh/id_ecdsa)}')")"
 # shellcheck disable=SC2016
 assert_rc "8319 ctl same, assigned, reads a file under the secrets directory"        2 "$(run_case "$(j_bash 'X=${X:-$(cat ~/.himmel/secrets/x)}')")"
-fi
 
-if _part c; then
 pb_home="$(mktemp -d "${TMPDIR:-/tmp}/brs-peer.XXXXXX")" || { echo "FAIL: mktemp"; exit 1; }
 mkdir -p "$pb_home/.config/himmel/peer-bridge" "$pb_home/.himmel/peer-bridge/goomal" "$pb_home/work"
 : > "$pb_home/.config/himmel/peer-bridge/env"
@@ -3095,8 +3080,6 @@ done
 assert_rc "14675 refused: Read in a Codex home with another name" 2 "$(in_rc . "$(j_read box/agent/auth.json)" '')"
 assert_rc "14675 allowed: Read of an auth.json that is no Codex home's" 0 "$(in_rc . "$(j_read box/web/auth.json)" '')"
 rm -rf "$nf_dir"
-fi
-
 
 echo ""
 if [ "$FAILED" -eq 0 ]; then
