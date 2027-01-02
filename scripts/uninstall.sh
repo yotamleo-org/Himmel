@@ -3937,9 +3937,9 @@ else
     fi
     _update_log="$(m_path "$_ix_update_log")"
     _update_log="${_update_log%/*}"
-    if class_removes "$_ix_update_log" && [ ! -L "$_update_log" ] && [ -d "$_update_log" ]; then
+    if class_removes "$_ix_update_log" && [ ! -L "${_update_log%/*}" ] && [ ! -L "$_update_log" ] && [ -d "$_update_log" ]; then
       for _own in "$_update_log"/himmel-update-*.log; do
-        [[ ${_own##*/} =~ ^himmel-update-(latest|[0-9]{8}-[0-9]{6}(-[0-9]+)?)\.log$ ]] || continue
+        [[ ${_own##*/} =~ ^himmel-update-(latest|[0-9]{8}-[0-9]{6}(-[0-9]+)?)\.log$ ]] && [ -f "$_own" ] && [ ! -L "$_own" ] || continue
         remove_own_file "$_own"
       done
       remove_if_empty "$_update_log"

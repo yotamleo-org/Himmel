@@ -325,6 +325,7 @@ update_logs() {
 update_logs_and_mine() {
   update_logs
   : > "$HOME/.himmel/logs/himmel-update-my-notes.log"
+  ln -s himmel-update-my-notes.log "$HOME/.himmel/logs/himmel-update-20270102-081501.log"
 }
 new_case
 if install_and_uninstall update_logs; then
@@ -340,6 +341,7 @@ new_case
 if install_and_uninstall update_logs_and_mine; then
   gone "g: --purge-state removes the update's log beside the user's file" "$HOME/.himmel/logs/himmel-update-20270102-081500-4242.log"
   there "g: the user's file beside it stays" "$HOME/.himmel/logs/himmel-update-my-notes.log"
+  there "g: a link named like a log stays" "$HOME/.himmel/logs/himmel-update-20270102-081501.log"
 fi
 UN_FLAG=""
 
