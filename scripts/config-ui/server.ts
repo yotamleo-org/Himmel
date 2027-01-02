@@ -43,6 +43,7 @@ import { keptStatus } from "./status-kept";
 import { createStatusReader, noPaths, operatorViewOn } from "./status-reader";
 import { readStartCauses } from "./start-causes";
 import { readStart } from "./status-start";
+import { readFollow } from "./status-follow";
 import type { StatusModel } from "./status-types";
 import { toolHealthRunner } from "./tool-health-runner";
 import { readReviewers } from "./reviewers";
@@ -124,6 +125,8 @@ const STATIC: Record<string, [string, string]> = {
   "/status-live.js": ["status-live.js", "application/javascript; charset=utf-8"],
   "/status-waves.js": ["status-waves.js", "application/javascript; charset=utf-8"],
   "/status-workflow.js": ["status-workflow.js", "application/javascript; charset=utf-8"],
+  "/status-chart.js": ["status-chart.js", "application/javascript; charset=utf-8"],
+  "/status-follow.js": ["status-follow.js", "application/javascript; charset=utf-8"],
   "/status-gates.js": ["status-gates.js", "application/javascript; charset=utf-8"],
   "/status-flow-list.js": ["status-flow-list.js", "application/javascript; charset=utf-8"],
   "/status.css": ["status.css", "text/css; charset=utf-8"],
@@ -993,6 +996,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     const url = new URL(req.url), part = url.searchParams.get("part"), version = url.searchParams.get("version") ?? undefined;
     try {
       if (part === "needs") return json(redactOut(await status.needs()));
+      if (part === "follow") return json(redactOut(readFollow(env, url.searchParams.get("pr") ?? "")));
       if (part === "start") return json(redactOut(await readStart(env, projectsNow(), await status.read(), (s) => noPaths(String(redactOut(s))))));
       if (part === "ticket") {
         const more = await status.ticket(url.searchParams.get("t") ?? "");
