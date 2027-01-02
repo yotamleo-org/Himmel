@@ -231,26 +231,11 @@ template_version: 3
 >    run `worker-burn.sh` by hand. **`completes-ticket: yes|no`** — does this PR finish the
 >    cited ticket? The answer is required: gen-briefs.py refuses a worker entry that
 >    states none, except a kind: proof entry (always no) and an rm entry (no merge).
->    `yes` → the worker merges with `--jira-transition`; `no` (the
+>    `yes` → the ticket closes after the merge; `no` (the
 >    ticket spans further PRs, sibling slices, or work owed outside any PR) →
->    it omits the flag. The merge is typed exactly
->    `bash <anchor>/scripts/handover/merge-on-green.sh [--jira-transition]`, with
->    `<anchor>` the primary checkout's absolute path (the spelling the worker's
->    rendered allow rule matches; the relative one is retired) (on an adapter
->    repo not confirmed PRIVATE the worker stops at READY and the chief merges with
->    `merge-fork-pr.sh`) as one bare command from the directory the worker is in, never after `cd` or joined with `&&`, run with `run_in_background` and then wait for its completion notification (a foreground run holds the turn for minutes and misses messages; it prints at most 15 lines and the path of its full log), followed by `--go <GO file>`: the chief's `GO` message
->    names the file (`<handover root>/.locks/go/<pr>.<head>`), a chief-launched worker's
->    merge is refused (exit 17) without it or with the file of another PR or
->    head, and the verified GO evidence is printed so the merge command shows
->    the review it relies on. Even on a branch behind main: the `$HIMMEL_REPO` spelling's
->    rule carries an expansion the matcher does not resolve and the absolute
->    spelling matches no rule, so both are left to the auto-mode classifier,
->    which allows and denies them run to run. **A worker on a non-native lane
->    never runs that merge:** `gen-briefs.py` ends its
->    Ship step at `READY <pr> <head> GREEN`. The chief merges
->    (`chief-sections/merges.md`) and sends `MERGED #<pr> → <sha>`; the worker
->    then `cd`s out and wraps. `completes-ticket:` still decides the chief's
->    `--jira-transition`. A hand-written non-native-lane brief says the same.
+>    it stays In Progress. **A worker never merges:** `gen-briefs.py` ends its
+>    Ship step at `READY <pr> <head> GREEN`. GitHub merges, the chief sends
+>    `MERGED #<pr> → <sha>`, and the worker then `cd`s out and wraps.
 >    **A PR that fixes a Bug carries one bug-origin line** in its body, at
 >    column one and outside any code fence, saying how the bug got in:
 >    `bug-origin: <#pr|sha|unknown> <class> — <reason>`
@@ -447,8 +432,8 @@ Edit both together.
 | `description:` line (required) | A worker is named everywhere by its label and ticket (`N1452`, `PROJ-123`), which says nothing about what it is doing, least of all with no tracker or forge to fetch a title from. The front-matter line is the one plain-language description a surface shows NEXT TO the label (never instead: tooling keys on the label); `worker_description` in `scripts/lib/worker-identity.sh` is its only reader. `brief-lint.sh` fails a fresh brief with no line or the `<placeholder>`. Keep the `description:` line double-quoted, on one line: an unquoted colon or quote breaks the YAML, and the lint refuses it. A doc whose `## Results` already holds a bullet has run, so it resumes without one. |
 | Prior art line (required) | Without a line that asks for retrieval, hardly any worker searches first, so work is re-derived or duplicated. The chief runs the retrieval once at dispatch and every worker inherits it. `brief-lint.sh` fails a missing, empty, placeholder or bare `none` line (`none found (<query>)` passes). |
 | Exemplar line (optional) | A worker told only to "add a gate" copies the nearest older gate, which may be the stale shape. Naming the one file that shows the paved path (e.g. `scripts/hooks/check-unchecked-mktemp.sh`, `scripts/handover/chief-kit/test-ready-check.sh`) makes the worker imitate that. Instructional only, no validator: judge it by drift before anyone gates it. |
-| The standing preface | Every rule the brief no longer repeats — reporting, RETASK asymmetry, RED-first, trailers in the first commit, GO-gated merge, the fill ceiling. A worker whose first message does not name it runs without those rules. |
-| `completes-ticket:` line | `merge-on-green.sh` closes the ticket only on `--jira-transition` (opt-in, because a default closes multi-PR tickets early). Without the line every worker guesses whether its PR finishes the ticket: in one shift six bare merges did not close their tickets and five were closed by hand. It is a per-brief decision, never a default. |
+| The standing preface | Every rule the brief no longer repeats — reporting, RETASK asymmetry, RED-first, trailers in the first commit, the fill ceiling. A worker whose first message does not name it runs without those rules. |
+| `completes-ticket:` line | Without the line every worker guesses whether its PR finishes the ticket: in one shift six merges did not close their tickets and five were closed by hand. It is a per-brief decision, never a default. |
 | Proof leg section (`kind: proof`) | A hand-written proof brief keeps the PR Contract and overrides it in prose ("no commit, no PR"), so the worker reconciles two contracts: it opens a PR, or edits a repo file the brief never allowed, and a CLOSE rests on an exit code. The generated brief replaces the Contract and the Scope block as a unit, refuses a Writes that is not a bucket `specs/audits/*.md` file, and ends in three empty reads that show no repo write. |
 | Pre-granted follow-ups block (optional) | A mid-flight ruling that widens scope reads to an auto-mode classifier as instruction poisoning: workers refused five token-quoting expansions on 2026-10-02. A ruling that only selects scope the dispatch already wrote down widens nothing, so the worker can verify it against its own system prompt. |
 | Guard escape tests block (guard/hook tickets) | A worker hand-writing bypass-shaped rows was stopped by a safety classifier and parked (N1308); without the block the next guard worker improvises instances again, or retries a stop by rephrasing it. |

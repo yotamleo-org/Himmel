@@ -3090,7 +3090,7 @@ _c84_release_state() {
     local rel="$1" cli json="" rc=0 pk node_bin out
     command -v jq >/dev/null 2>&1 || return 0
     if [ -n "${HIMMEL_DOCTOR_RM_STATE_PROBE:-}" ]; then
-        json="$(bash "$HIMMEL_DOCTOR_RM_STATE_PROBE" "$rel" --json 2>/dev/null)" || rc=$?  # swallow-ok: rc is read below
+        json="$(bash "$HIMMEL_DOCTOR_RM_STATE_PROBE" "$rel" --json 2>/dev/null)" || rc=$?
     else
         load_dotenv --root "$REPO_ROOT" JIRA_PROJECT_KEY >/dev/null 2>&1 || true
         pk="${JIRA_PROJECT_KEY:-}"
@@ -3098,7 +3098,7 @@ _c84_release_state() {
         [ -f "$cli" ] || cli="$STATION_ROOT/scripts/jira/dist/index.js"
         node_bin="$(resolve_node 2>/dev/null)" || return 0
         { [ -n "$pk" ] && [ -f "$cli" ]; } || return 0
-        json="$(JIRA_PROJECT_KEY="$pk" ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 20} "$node_bin" "$cli" release state "$rel" --json 2>/dev/null)" || rc=$?  # swallow-ok: rc is read below
+        json="$(JIRA_PROJECT_KEY="$pk" ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 20} "$node_bin" "$cli" release state "$rel" --json 2>/dev/null)" || rc=$?
     fi
     if [ "$rc" -ne 0 ] && [ "$rc" -ne 3 ]; then
         printf 'UNREADABLE\tjira release state exited %s\n' "$rc"
@@ -3220,11 +3220,11 @@ check_c127_pin_check() {
             if [ ! -f "$keydir/$rel.key" ]; then skip="$skip${skip:+, }$rel (no release key)"; continue; fi
             rc=0
             if [ -n "${HIMMEL_DOCTOR_PIN_CHECK_PROBE:-}" ]; then
-                out="$(${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" "${HIMMEL_DOCTOR_PIN_CHECK_DEADLINE:-20}"} bash "$HIMMEL_DOCTOR_PIN_CHECK_PROBE" "$rel" 2>&1)" || rc=$?  # swallow-ok: rc is read below
+                out="$(${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" "${HIMMEL_DOCTOR_PIN_CHECK_DEADLINE:-20}"} bash "$HIMMEL_DOCTOR_PIN_CHECK_PROBE" "$rel" 2>&1)" || rc=$?
             elif [ -z "$pk" ] || [ ! -f "$cli" ] || [ -z "$node_bin" ]; then
                 skip="$skip${skip:+, }$rel (needs JIRA_PROJECT_KEY, the built jira CLI and node)"; continue
             else
-                out="$(JIRA_PROJECT_KEY="$pk" ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" "${HIMMEL_DOCTOR_PIN_CHECK_DEADLINE:-20}"} "$node_bin" "$cli" release operator pin-check "$rel" 2>&1)" || rc=$?  # swallow-ok: rc is read below
+                out="$(JIRA_PROJECT_KEY="$pk" ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" "${HIMMEL_DOCTOR_PIN_CHECK_DEADLINE:-20}"} "$node_bin" "$cli" release operator pin-check "$rel" 2>&1)" || rc=$?
             fi
             ran=$((ran + 1))
             first="$(printf '%s\n' "$out" | grep -v ' ok ' | head -n 2 | tr '\n' ' ')"
@@ -3914,7 +3914,7 @@ check_c96_jira_test_project() {
         return 0
     fi
     if [ -n "${HIMMEL_DOCTOR_LIVE_TEST_PROBE:-}" ]; then
-        json="$(bash "$HIMMEL_DOCTOR_LIVE_TEST_PROBE" --json 2>/dev/null)" || rc=$?  # swallow-ok: rc is read below
+        json="$(bash "$HIMMEL_DOCTOR_LIVE_TEST_PROBE" --json 2>/dev/null)" || rc=$?
     else
         cli="$REPO_ROOT/scripts/jira/dist/index.js"
         [ -f "$cli" ] || cli="$STATION_ROOT/scripts/jira/dist/index.js"
@@ -3924,7 +3924,7 @@ check_c96_jira_test_project() {
             return 0
         fi
         node_bin="$(resolve_node 2>/dev/null)" || { emit INFO C96-jira-test-project "node not found -- the Jira test project was not checked"; return 0; }
-        json="$(${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 20} "$node_bin" "$cli" live-test --json 2>/dev/null)" || rc=$?  # swallow-ok: rc is read below
+        json="$(${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 20} "$node_bin" "$cli" live-test --json 2>/dev/null)" || rc=$?
     fi
     tp="$(jq -r 'if type == "object" and has("test_project") then (.test_project // "") else error end' <<< "$json" 2>/dev/null)" || json=""
     if [ "$rc" -ne 0 ] || [ -z "$json" ]; then

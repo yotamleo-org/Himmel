@@ -377,7 +377,7 @@ bsd_patch_case "apply_patch project file without readlink -m -> block" block "**
 { mkdir -p "$T/w/a" && ln -s "$T/w/a" "$T/w/abs" && ln -s ../a "$T/w/a/rel" && ln -s "$T/w/none/deep" "$T/w/dangle"; } || { echo "FAIL: cannot build the walk fixtures" >&2; exit 1; }
 # shellcheck source=lib/resolve-path.sh
 . "$HOOKS/lib/resolve-path.sh"
-if [ "$(readlink -m -- / 2>/dev/null)" = "/" ]; then # swallow-ok: a readlink without -m reads empty and skips the GNU comparison
+if [ "$(readlink -m -- / 2>/dev/null)" = "/" ]; then
     for wp in "$T/w/abs/x" "$T/w/a/rel/f/../g" "$T/w/dangle/z" "$T/w/missing/../a/q" "$T//w///a/./"; do
         if [ "$(_hrp_walk "$wp")" = "$(readlink -m -- "$wp")" ]; then ok "7120 walk equals readlink -m: $wp"; else bad "7120 walk differs from readlink -m: $wp"; fi
     done
@@ -775,6 +775,9 @@ file_case "Write to a project file -> block" block Write "$PROJ"
 file_case "Edit of a project file -> block" block Edit "$PROJ"
 file_case "relative .himmel/project.conf -> block" block Edit ".himmel/project.conf"
 file_case "symlinked dir resolving to a project file -> block" block Write "$T/projlink/project.conf"
+file_case "Write to one person's file of a project -> block" block Write "$PROJ.local"
+file_case "the same through a symlinked dir -> block" block Write "$T/projlink/project.conf.local"
+patch_case "apply_patch on one person's file of a project -> block" block "*** Begin Patch${NL}*** Update File: $PROJ.local${NL}@@${NL}-a${NL}+b${NL}*** End Patch"
 file_case "a project.conf outside .himmel -> allow" allow Write "$T/repo/project.conf"
 patch_case "apply_patch Update File on a project file -> block" block "*** Begin Patch${NL}*** Update File: $PROJ${NL}@@${NL}-a${NL}+b${NL}*** End Patch"
 patch_case "apply_patch symlinked dir to a project file -> block" block "*** Begin Patch${NL}*** Update File: $T/projlink/project.conf${NL}@@${NL}*** End Patch"

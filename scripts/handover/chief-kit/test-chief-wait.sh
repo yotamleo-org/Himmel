@@ -137,7 +137,7 @@ tl_line() {
     CHIEF_WAIT_INTERVAL=3600 start "$inbox" "$WORK/tl.out" "$@"
     while [ $((SECONDS - t0)) -lt "$HANG_SEC" ] && ! grep -q . "$inbox.wait.ticklog" 2>/dev/null; do sleep 0.1; done
     stop_waiter "$WPID"
-    head -n 1 "$inbox.wait.ticklog" 2>/dev/null || true  # swallow-ok: no log file is the RED reading, shown by the row's check
+    head -n 1 "$inbox.wait.ticklog" 2>/dev/null || true
 }
 TL_RE='^start=[0-9]+ wall=[0-9]+\.[0-9]+ cpu=[0-9]+\.[0-9]+ rc=%s timedout=%s$'
 tl_match() {

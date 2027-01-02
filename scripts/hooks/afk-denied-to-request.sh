@@ -44,8 +44,8 @@ trap 'exit 0' EXIT
 [ "${AFK_DENIED_TO_REQUEST_OFF:-}" = 1 ] && exit 0
 command -v jq >/dev/null 2>&1 || exit 0
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || exit 0
-{ [ -r "$here/../lib/git-clean.sh" ] && . "$here/../lib/git-clean.sh"; } 2>/dev/null || exit 0  # swallow-ok: fail-open hook, no request on error
-{ [ -r "$here/../lib/redact.sh" ] && . "$here/../lib/redact.sh"; } 2>/dev/null || exit 0  # swallow-ok: no secret check, no request
+{ [ -r "$here/../lib/git-clean.sh" ] && . "$here/../lib/git-clean.sh"; } 2>/dev/null || exit 0
+{ [ -r "$here/../lib/redact.sh" ] && . "$here/../lib/redact.sh"; } 2>/dev/null || exit 0
 input=""
 IFS= read -r -d '' input 2>/dev/null || true  # swallow-ok: read -d '' ends at EOF with rc 1
 [ -n "$input" ] || exit 0
