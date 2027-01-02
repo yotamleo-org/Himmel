@@ -302,9 +302,7 @@ m_applies() {
   return 0
 }
 m_what() {
-  local _w="${M_WHAT[$1]}"
-  _w="${_w// + the HimmelTelegramBridge logon task/}"
-  printf '%s\n' "$_w"
+  printf '%s\n' "${M_WHAT[$1]}"
 }
 
 load_manifest || exit 2
@@ -1624,10 +1622,21 @@ EOF
   [ "$_unverified" -gt 0 ] && echo "  ($_unverified removed without identity verification — legacy record)"
 }
 
+_SAVED_LIVE=$'\n'
+save_live_next() {
+  local n=2
+  _side="$1.himmel-uninstall-backup"
+  case "$_SAVED_LIVE" in *$'\n'"$1"$'\n'*)
+    while [ -e "$_side" ] || [ -L "$_side" ]; do _side="$1.$n.himmel-uninstall-backup"; n=$((n + 1)); done ;;
+  esac
+  save_live_copy "$1" "$_side" || return 1
+  _SAVED_LIVE="$_SAVED_LIVE$1"$'\n'
+}
+
 save_live_copy() {
-  local live="$1" side="$2" tmp
+  local live="$1" side="$2" half="$1.himmel-uninstall-backup.tmp" tmp
   [ -n "$live" ] && [ -f "$live" ] && [ ! -L "$side" ] || return 1
-  for tmp in "$side".tmp.*; do
+  for tmp in "$half".*; do
     case "${tmp##*.}" in *[!0-9]*) continue ;; esac
     kill -0 "${tmp##*.}" 2>/dev/null || guarded run rm -f -- "$tmp"
   done
@@ -1635,7 +1644,7 @@ save_live_copy() {
     [ ! -L "$live" ] && [ -f "$side" ] && [ ! "$side" -ef "$live" ] && cmp -s -- "$live" "$side"
     return
   fi
-  tmp="$side.tmp.$$"
+  tmp="$half.$$"
   guarded run rm -f -- "$tmp" || return 1
   cp -p -- "$live" "$tmp" 2>/dev/null && cmp -s -- "$live" "$tmp" && guarded run mv -n -- "$tmp" "$side"
   guarded run rm -f -- "$tmp"
@@ -1643,7 +1652,7 @@ save_live_copy() {
 }
 
 ledger_apply_unit() {
-  local u="$1" _step="${2:-[6/8]}" verdict action reason unit backup _ans _apply_args
+  local u="$1" _step="${2:-[6/8]}" verdict action reason unit backup _ans _apply_args _live _side
   if ! verdict=$(prov_read_verdict "$u"); then
     if prov_sha_text probe >/dev/null; then fail_step "$_step ledger verdict: could not read current state for a unit"
     else fail_step "$_step ledger verdict: the checksum program of this computer does not work (sha256sum, or shasum where that is missing), so your files cannot be compared with the install record"; fi
@@ -1700,8 +1709,7 @@ $unit"
             case "$_ans" in
               [rR]*)
                 _live=$(printf '%s' "$u" | jq -r '.path // empty')
-                _side="$_live.himmel-uninstall-backup"
-                if save_live_copy "$_live" "$_side"; then
+                if save_live_next "$_live"; then
                   echo "  saved your current $unit to $_side"
                   if prov_read_apply "$u" restore; then
                     echo "  restored $unit (from $backup)"
@@ -1726,10 +1734,9 @@ $unit"
             case "$_ans" in
               [dD]*)
                 _live=$(printf '%s' "$u" | jq -r '.path // empty')
-                _side="$_live.himmel-uninstall-backup"
-                if save_live_copy "$_live" "$_side"; then
+                if save_live_next "$_live"; then
                   echo "  saved your current $unit to $_side"
-                  if prov_read_apply "$u" remove; then
+                  if prov_read_apply "$u" remove --link; then
                     echo "  removed $unit"
                     prov_read_outcome removed "$u" "user-modified" "$backup"
                   else
@@ -3552,6 +3559,17 @@ else
       [[ ${_own##*/} =~ ^\.new\.[a-zA-Z0-9]{6}(\.placed|\.live)?$ ]] || continue
       remove_own_file "$_own"
     done
+    for _own in "$_phase"/.call.*; do
+      [[ ${_own##*/} =~ ^\.call\.([0-9]+)\.[0-9]+(\.late)?$ ]] || continue
+      ! kill -0 "${BASH_REMATCH[1]}" 2>/dev/null || continue
+      if [ -L "$_own" ] || [ ! -d "$_own" ]; then remove_own_file "$_own"; continue; fi
+      ! keep_for_index "$_own" || continue
+      if guarded run rm -rf -- "$_own"; then
+        [ "$DRY_RUN" -eq 1 ] || echo "  removed: $_own"
+      else
+        fail_step "[8/8] leftovers: $_own could not be removed"
+      fi
+    done
     remove_if_empty "$_phase/.lock"
     remove_if_empty "$_phase"
   fi
@@ -3564,7 +3582,7 @@ else
   _phase_log="$(m_path "$_ix_phase_log")"
   _phase_log="${_phase_log%/*}"
   if [ ! -L "$_phase_log" ] && [ -d "$_phase_log" ]; then
-    for _own in answered fallback today; do remove_own_file "$_phase_log/$_own.log"; done
+    for _own in answered.log fallback.log today.log composed-profiles.jsonl; do remove_own_file "$_phase_log/$_own"; done
     remove_if_empty "$_phase_log"
   fi
 

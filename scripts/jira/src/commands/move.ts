@@ -141,6 +141,62 @@ export function findTransitionByName(
   return transitions.find((t) => t.name.toLowerCase() === targetName.toLowerCase());
 }
 
+async function checkTargetCreate(
+  src: JiraIssueDetailed,
+  srcType: string,
+  target: CreateOptions,
+  decision: string | undefined,
+  backlog: boolean | undefined,
+): Promise<void> {
+  try {
+    const assertSource = (): void => assertBacklogDecision({ type: src.fields.issuetype.name, decision,
+      priority: src.fields.priority?.name, labels: src.fields.labels?.join(',') || undefined });
+    if (backlog) assertSource();
+    const checked = await runCreate(target, { check: true });
+    if (checked.disposition === 'checked' && checked.backlog) {
+      assertSource();
+      assertBacklogDecision({ type: srcType, decision, priority: target.priority, labels: target.labels });
+    }
+  } catch (e) {
+    console.error(`jira move: the target create was refused, nothing was written: ${(e as Error).message}`);
+    process.exit(1);
+  }
+}
+
+async function checkSourceKeep(srcKey: string, targetStatus: string, ruling: string | undefined): Promise<JiraTransition | undefined> {
+  const listed = await request<{ transitions?: JiraTransition[] }>('GET', `/issue/${srcKey}/transitions`);
+  const closing = findTransition(listed?.transitions ?? [], targetStatus);
+  const drop = closing && isDropClose(closing) ? closing : undefined;
+  if (ruling !== undefined && !drop) {
+    console.error(DROP_ONLY);
+    process.exit(2);
+  }
+  if (drop) {
+    const issue = await request<{ key?: string; fields?: { status?: { name?: string; statusCategory?: { key?: string } } } }>(
+      'GET', `/issue/${srcKey}?fields=status`);
+    const now = issue.fields?.status;
+    if (now?.statusCategory?.key !== 'done') {
+      try {
+        await keepCheck(issue.key ?? srcKey, drop, { ruling, req: request, env: process.env });
+      } catch (e) {
+        if (e instanceof KeepRecordRefused) {
+          console.error(`jira move: ${srcKey} carries an operator keep record, nothing was written:\n${e.message}`);
+          process.exit(4);
+        }
+        if (e instanceof KeepUsage) {
+          console.error(e.message);
+          process.exit(2);
+        }
+        throw e;
+      }
+    } else if (ruling !== undefined) {
+      console.error(openOnly(srcKey, now.name));
+      process.exit(2);
+    }
+  }
+  return closing;
+}
+
 export function registerMove(program: Command): void {
   program
     .command('move <key>')
@@ -241,51 +297,10 @@ export function registerMove(program: Command): void {
             decision: options.decision, words: options.words, gate: options.gate,
           };
           stepLabel = 'CHECK target create';
-          try {
-            const assertSource = (): void => assertBacklogDecision({ type: src.fields.issuetype.name, decision: options.decision,
-              priority: src.fields.priority?.name, labels: src.fields.labels?.join(',') || undefined });
-            if (options.backlog) assertSource();
-            const checked = await runCreate(target, { check: true });
-            if (checked.disposition === 'checked' && checked.backlog) {
-              assertSource();
-              assertBacklogDecision({ type: srcType, decision: options.decision, priority: target.priority, labels: options.labels });
-            }
-          } catch (e) {
-            console.error(`jira move: the target create was refused, nothing was written: ${(e as Error).message}`);
-            process.exit(1);
-          }
+          await checkTargetCreate(src, srcType, target, options.decision, options.backlog);
 
           stepLabel = 'CHECK keep record';
-          const listed = await request<{ transitions?: JiraTransition[] }>('GET', `/issue/${srcKey}/transitions`);
-          const closing = findTransition(listed?.transitions ?? [], options.targetStatus);
-          const drop = closing && isDropClose(closing) ? closing : undefined;
-          if (options.ruling !== undefined && !drop) {
-            console.error(DROP_ONLY);
-            process.exit(2);
-          }
-          if (drop) {
-            const issue = await request<{ key?: string; fields?: { status?: { name?: string; statusCategory?: { key?: string } } } }>(
-              'GET', `/issue/${srcKey}?fields=status`);
-            const now = issue.fields?.status;
-            if (now?.statusCategory?.key !== 'done') {
-              try {
-                await keepCheck(issue.key ?? srcKey, drop,{ ruling: options.ruling, req: request, env: process.env });
-              } catch (e) {
-                if (e instanceof KeepRecordRefused) {
-                  console.error(`jira move: ${srcKey} carries an operator keep record, nothing was written:\n${e.message}`);
-                  process.exit(4);
-                }
-                if (e instanceof KeepUsage) {
-                  console.error(e.message);
-                  process.exit(2);
-                }
-                throw e;
-              }
-            } else if (options.ruling !== undefined) {
-              console.error(openOnly(srcKey, now.name));
-              process.exit(2);
-            }
-          }
+          const closing = await checkSourceKeep(srcKey, options.targetStatus, options.ruling);
 
           checkCloseGuard(srcKey, closing, options.operatorWaive);
 

@@ -11,25 +11,36 @@ t=$(tmpdir) || exit 2
 trap 'rm -rf "$t"' EXIT
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR SKIP_CR
 export GIT_CONFIG_GLOBAL="$t/gitconfig" GIT_CONFIG_NOSYSTEM=1 HOME="$t/home" GIT_TERMINAL_PROMPT=0
-mkdir -p "$HOME" "$t/himmel/scripts/cr" "$t/himmel/scripts/ci"
+mkdir -p "$HOME" "$t/himmel/scripts/cr"
 ln -s "$root/.github" "$t/himmel/" || exit 2
 git config --global user.name tester && git config --global user.email tester@example.com && git config --global init.defaultBranch main || exit 2
 
-for f in "$root"/scripts/*; do case "${f##*/}" in cr | ci) ;; *) ln -s "$f" "$t/himmel/scripts/" ;; esac; done
-for f in "$root"/scripts/ci/*; do [ "${f##*/}" = lint-changed.sh ] || ln -s "$f" "$t/himmel/scripts/ci/"; done
-cat > "$t/himmel/scripts/ci/lint-changed.sh" <<'FAKE'
+for f in "$root"/scripts/*; do case "${f##*/}" in cr) ;; *) ln -s "$f" "$t/himmel/scripts/" ;; esac; done
+cat > "$t/himmel/scripts/cr/pinned-shellcheck.sh" <<'FAKE'
 #!/usr/bin/env bash
-echo ran > "$(cd "$(dirname "$0")/../../.." && pwd)/lint.ran"
+if [ "${PWD##*/}" = alonebad ]; then echo 'no pip here' >&2; exit 1; fi
+mkdir -p "$PWD.pinned" && echo "$PWD.pinned"
 FAKE
-for f in "$root"/scripts/cr/*; do [ "${f##*/}" = pr-check-offbox.sh ] || ln -s "$f" "$t/himmel/scripts/cr/"; done
+for f in "$root"/scripts/cr/*; do case "${f##*/}" in pr-check-offbox.sh | shellcheck-away.sh | pinned-shellcheck.sh) ;; *) ln -s "$f" "$t/himmel/scripts/cr/" ;; esac; done
+cat > "$t/himmel/scripts/cr/shellcheck-away.sh" <<'FAKE'
+#!/usr/bin/env bash
+echo "$1" >> "$t/$CASE.away"
+[ "$1" = open ] || exit 0
+case "$CASE" in
+    lint*) echo 'the mac gives no ShellCheck' >&2; exit 1 ;;
+    alone*) exit 3 ;;
+esac
+mkdir -p "$2" && echo 2 > "$2/places" && echo "$3" > "$t/$CASE.worktree" && echo mac
+FAKE
 cat > "$t/himmel/scripts/cr/pr-check-offbox.sh" <<'FAKE'
 #!/usr/bin/env bash
 state=$(cd "$(dirname "$0")/../../.." && pwd)
 work=${PWD##*/}
+if [ "$1" = left-out ]; then [ "$work" != clean ] || echo boat; exit; fi
 echo asked > "$state/$work.asked"
 while [ "$#" -gt 0 ]; do case "$1" in --out) out=$2 ;; --jobs-file) jobs=$2 ;; --main) echo "$2" > "$state/$work.main" ;; --at-github) cp "$2" "$state/$work.at-github" ;; esac; shift; done
 case "$work" in
-    nomachine | busynotests) echo 'OFFBOX none: no machine' >&2; exit 75 ;;
+    nomachine | alone*) echo 'OFFBOX none: no machine' >&2; exit 75 ;;
     busy) exec sleep 300 ;;
     starting) echo 'boat-pool: starting fake' >&2; /bin/sleep 3 ;;
     silent)
@@ -53,16 +64,17 @@ while IFS=$'\t' read -r kind name; do
             lintclash) code=2; echo 'the change cannot be merged with main at 0123' ;;
             *) code=0; echo 'PASS one' ;;
         esac > "$out/logs/$name.log"
-        if [ "$work" = lintcut ] || [ "$work" = redcut ]; then printf '%s\tcut\t-\t-\tnot finished before the limit\n' "$name"
+        if [ "$work" = lintcut ]; then printf '%s\tcut\t-\t-\tnot finished before the limit\n' "$name"
         elif [ "$code" = 0 ]; then printf '%s\tpass\t0\t-\t\n' "$name"
         else printf '%s\tred\t%s\t-\t\n' "$name" "$code"; fi
     elif [ "$work" = hang ]; then nocopy "$name"; printf '%s\tred\t124\t1\t\n' "$name"
     elif [ "$work" = nocopy ] || [ "$work" = nocopynorun ]; then nocopy "$name"; printf '%s\tred\t1\t1\t\n' "$name"
     elif [ "$work" = othercopy ]; then nocopy scripts/x/test-other.sh; printf '%s\tred\t1\t1\t\n' "$name"
     elif [ "$work" = dirty ]; then printf '%s\tred\t125\t1\tthe checkout there was not the head'"'"'s tree: x\n' "$name"
-    elif [ "$work" = red ] || [ "$work" = redcut ]; then
+    elif [ "$work" = red ]; then
         printf '%s\tred\t1\t1\t\n' "$name"
         printf '    | %s (x.log)\n    | expected 2, got 3\n' "$name" > "$out/logs/batch.log"
+        seq -f 'ok %g of another test' 50 > "$out/logs/later.log"
     else printf '%s\tpass\t0\t1\t\n' "$name"; fi
 done < "$jobs" > "$out/verdicts"
 FAKE
@@ -79,6 +91,18 @@ mkdir "$t/seed" && cd "$t/seed" && git init -q && mkdir -p scripts/ci scripts/cr
 [ "$*" = "--list ." ] && [ "$SUITE_TIER_MODE" = impacted ] && [ -n "$SUITE_CHANGED_SINCE" ] && [ "$SUITE_IMPACTED_FROM_BASE" = "$SUITE_CHANGED_SINCE" ] || exit 2
 if [ "${PWD##*/}" = nocopynorun ]; then echo '[SKIP] scripts/x/test-foo.sh -- tier: local'; else echo '[RUN ] scripts/x/test-foo.sh'; fi
 FAKE
+    cat > scripts/ci/lint-changed.sh <<'FAKE' &&
+#!/usr/bin/env bash
+echo "${SHELL_LINT_SKIP_SHELLCHECK:-0}:${4:-all}:${PATH%%:*}" >> "$t/$CASE.lints"
+git rev-parse HEAD^1 HEAD^2 > "$t/$CASE.joined"
+case "$CASE:${4:-all}" in
+    light:all) printf 'PASS one\nFAIL two (exit 1):\n    foo.sh:2: a finding\nPASS three\n'; exit 1 ;;
+    tool:all) printf 'FAIL ruff (exit 2):\n    ruff is missing\n'; exit 1 ;;
+    heavy:shell-lint | alonered:shell-lint) printf 'FAIL shell-lint (exit 1):\n    foo.sh:3: a shell finding\n'; exit 1 ;;
+    alonebroke:shell-lint) printf 'FAIL shell-lint (exit 2):\n    cut off\n'; exit 1 ;;
+esac
+echo PASS
+FAKE
     echo old > scripts/cr/pr-check-prepublish.sh && git add -f -A && git commit -qm "chore(x): $id start" &&
     git clone -q --bare . "$t/origin.git" || { echo "cannot make the fixture"; exit 2; }
 
@@ -93,7 +117,8 @@ make() {
     printf '#!/usr/bin/env bash\nbash "%s/foo.sh" | grep 2\n' "\$(dirname \"\$0\")" > scripts/x/test-foo.sh
     git add -A && git commit -qm "fix(x): $id the count is right" -m "${3-$model}" || exit 2
 }
-run() { cd "$t/$1" && bash "$check" check --title-file "${2:-$t/title}" --body-file "${3:-$t/body}" > "$t/$1.out" 2>&1; echo "$?" > "$t/$1.rc"; }
+export t SHELL_LINT_SKIP_SHELLCHECK=1
+run() { cd "$t/$1" && CASE=$1 bash "$check" check --title-file "${2:-$t/title}" --body-file "${3:-$t/body}" > "$t/$1.out" 2>&1; echo "$?" > "$t/$1.rc"; }
 bad=0
 say() { if [ "$1" = 0 ]; then echo "PASS $2"; else echo "FAIL $2"; [ -z "${3:-}" ] || sed 's/^/    /' "$t/$3.out"; bad=1; fi; }
 ended() { [ "$(cat "$t/$1.rc")" = "$2" ]; }
@@ -107,12 +132,9 @@ make private "cat /home/$(printf 'somebody')/notes.md"
 make lint 'cd nowhere'
 make lintlate
 make lintkilled
-for w in lintbroke lintclash lintcut lintslow lintother; do make "$w"; done
-for w in notests busynotests; do
-    git clone -q "$t/origin.git" "$t/$w" && cd "$t/$w" && git checkout -q -b fix/count && echo more > notes.md && git add -A && git commit -qm "docs(x): $id more notes" -m "$model" || exit 2
-done
+for w in lintbroke lintclash lintcut lintslow lintother light tool heavy alone alonebad alonebroke alonered; do make "$w"; done
+git clone -q "$t/origin.git" "$t/notests" && cd "$t/notests" && git checkout -q -b fix/count && echo more > notes.md && git add -A && git commit -qm "docs(x): $id more notes" -m "$model" || exit 2
 make red
-make redcut
 make hang
 make dirty
 make nocopy
@@ -126,7 +148,7 @@ mkdir "$t/quick" && printf '#!/bin/sh\nexec /bin/sleep 0.01\n' > "$t/quick/sleep
 make long
 echo 'echo 2' | tee -a scripts/vm/boat/boat-run.sh >> scripts/x/bar.sh && git commit -qam "fix(x): $id the other count" -m "$model" || exit 2
 newer=$(git -C "$t/origin.git" commit-tree "main^{tree}" -p main -m newer) && git -C "$t/origin.git" update-ref refs/heads/main "$newer" || exit 2
-runs="long clean secret private lint lintlate lintkilled lintbroke lintclash lintcut lintslow lintother notests busynotests red redcut hang dirty nocopy nocopynorun othercopy nomachine"
+runs="long clean secret private lint lintlate lintkilled lintbroke lintclash lintcut lintslow lintother light tool heavy alone alonebad alonebroke alonered notests red hang dirty nocopy nocopynorun othercopy nomachine"
 [ "$#" != 0 ] || { make busy; runs="$runs busy"; }
 for w in $runs; do run "$w" & done
 run text "$t/badtitle" "$t/badbody" &
@@ -144,15 +166,21 @@ for w in lintlate lintkilled; do
     ended "$w" 1 && told "$w" 'FAIL lint: GitHub will refuse' && told "$w" 'foo.sh:2: a finding' && ! told "$w" ALLOWED; say $? "a finding counts also when a later lint hangs ($w)" "$w"
 done
 for w in lintbroke lintclash lintcut lintslow lintother; do
-    ended "$w" 0 && told "$w" 'NOTE lint: NOT RUN' && told "$w" 'UPLOAD ALLOWED, LINT NOT RUN:' && told "$w" '1 green on a rented machine' && ! told "$w" GREEN; say $? "a lint without an answer is named in the last line ($w)" "$w"
+    ended "$w" 1 && told "$w" 'ShellCheck has NOT RUN, and the upload waits for it: the mac gives no ShellCheck; ' && ! told "$w" ALLOWED && ! told "$w" GREEN; say $? "without an answer of ShellCheck there is no upload ($w)" "$w"
 done
+ended light 1 && told light 'foo.sh:2: a finding' && ! told light 'PASS one' && [ ! -e "$t/light.asked" ] && [ ! -e "$t/light.away" ]; say $? "a light lint that is red stops the check before any machine is asked" light
+ended tool 1 && told tool 'ruff is missing' && [ ! -e "$t/tool.asked" ]; say $? "a missing tool stops it too and is named" tool
+ended heavy 1 && told heavy 'foo.sh:3: a shell finding' && [ ! -e "$t/heavy.asked" ]; say $? "a finding of ShellCheck on the other machine stops it before a machine is rented" heavy
+[ "$(cut -d: -f1,2 "$t/clean.lints" | paste -sd ' ' -)" = '1:all 0:shell-lint' ] && grep -q '/away$' "$t/clean.lints" && [ "$(paste -sd ' ' "$t/clean.away")" = 'open close' ] && [ "$(sed 's#.*/##' "$t/clean.worktree")" = clean ]; say $? "the light lints run here, ShellCheck on the other machine, which is told the worktree, and its copy is removed"
+[ "$(cat "$t/heavy.worktree")" = "" ] && told heavy FAIL; say $? "without the permission to rent the worktree is not offered" heavy
+ended alone 0 && told alone 'PASS lint' && grep -q '^0:shell-lint:.*/alone\.pinned$' "$t/alone.lints"; say $? "without another machine ShellCheck runs here, in the pinned version" alone
+ended alonered 1 && told alonered 'foo.sh:3: a shell finding' && [ ! -e "$t/alonered.asked" ]; say $? "a finding of it stops the check before a machine is rented" alonered
+ended alonebad 1 && told alonebad 'the upload waits for it' && told alonebad 'no pip here'; say $? "and without that version there is no upload" alonebad
+ended alonebroke 1 && told alonebroke 'ShellCheck broke off (here)' && told alonebroke 'cut off'; say $? "a ShellCheck that breaks off is no pass" alonebroke
 told lintclash 'the change cannot be merged with main at 0123'; say $? "the reason is shown" lintclash
-ended notests 0 && told notests 'none for a rented machine' && told notests 'PASS lint' && told notests GREEN; say $? "a change without tests is linted too" notests
-ended busynotests 0 && told busynotests 'UPLOAD ALLOWED, LINT NOT RUN:' && ! told busynotests 'TESTS NOT RUN'; say $? "without a machine only the missing lint is named for it" busynotests
-[ "$(cat "$t/clean.main")" = "$newer" ]; say $? "the lint gets the newest main, also when the branch is older"
-[ ! -e "$t/lint.ran" ]; say $? "the lint never starts on this computer"
-ended red 1 && told red 'scripts/x/test-foo.sh is red (exit 1)' && told red 'expected 2, got 3'; say $? "a red test is refused and its output shown" red
-ended redcut 1 && told redcut 'RED, LINT NOT RUN:' && ! told red 'LINT NOT RUN'; say $? "a red last line names the missing lint too" redcut
+ended notests 0 && told notests 'none for a rented machine' && told notests 'PASS lint' && told notests GREEN && [ ! -e "$t/notests.asked" ]; say $? "a change without tests is linted too, and rents no machine" notests
+[ "$(cat "$t/clean.main")" = "$newer" ] && [ "$(paste -sd ' ' "$t/clean.joined")" = "$newer $(git -C "$t/clean" rev-parse HEAD)" ]; say $? "the lint gets the newest main, also when the branch is older, here and on the rented machine"
+ended red 1 && told red 'scripts/x/test-foo.sh is red (exit 1)' && told red 'expected 2, got 3' && ! told red 'of another test'; say $? "a red test is refused and its own output shown, not another test's" red
 ended hang 1 && told hang 'is red (exit 124)'; say $? "a test that hangs is refused" hang
 ended dirty 1 && told dirty 'is red (the checkout'; say $? "a test that writes into the checkout is refused" dirty
 ended nocopy 0 && told nocopy 'NOT RUN, the rented machine cannot give a writable git copy: scripts/x/test-foo.sh' && told nocopy 'UPLOAD ALLOWED, TESTS NOT RUN' && ! told nocopy GREEN && ! told nocopy 'green on'
@@ -161,7 +189,7 @@ ended nocopynorun 1 && told nocopynorun 'scripts/x/test-foo.sh is red (exit 1)';
 ended othercopy 1 && told othercopy 'scripts/x/test-foo.sh is red (exit 1)'; say $? "a red test stays red when only another test lacked the git copy" othercopy
 ended text 1 && told text 'the title is not' && told text 'User summary' && told text 'the body shows no proof' && told text 'FAIL model-line' && [ ! -e "$t/text.asked" ]
 say $? "everything missing in the text is named at once, before a machine is asked" text
-ended nomachine 0 && told nomachine 'GitHub runs them on the pull request' && told nomachine 'UPLOAD ALLOWED, TESTS NOT RUN, LINT NOT RUN:' && ! told nomachine GREEN; say $? "without a machine the tests go to GitHub" nomachine
+ended nomachine 0 && told nomachine 'GitHub runs them on the pull request' && told nomachine 'UPLOAD ALLOWED, TESTS NOT RUN:' && ! told nomachine GREEN; say $? "without a machine the tests go to GitHub" nomachine
 [ "$#" != 0 ] || { ended silent 0 && told silent 'the rented machine gave no answer within ten minutes' && told silent 'TESTS NOT RUN'; say $? "a machine that never answers does not hold the upload" silent; }
 [ "$#" != 0 ] || { ended busy 0 && told busy 'no machine was free within a minute' && told busy 'TESTS NOT RUN'; say $? "the check waits a minute at most for a machine" busy; }
 [ "$#" != 0 ] || { ended starting 0 && told starting '1 green on a rented machine'; say $? "a machine that is being started may take longer than that" starting; }
@@ -174,6 +202,8 @@ cd "$t/clean" || exit 2
 tip=$(git rev-parse HEAD)
 bash "$check" verify --branch fix/count --tip "$tip" --title-file "$t/title" --body-file "$t/body" > /dev/null; say $? "the record holds for the checked text"
 ! bash "$check" verify --branch fix/count --tip "$tip" --title-file "$t/title" --body-file "$t/badbody" > /dev/null; say $? "a text changed after the check is refused"
+sed '1s/2/1/' .git/cr-prepublish/fix/count > "$t/old" && cp "$t/old" .git/cr-prepublish/fix/count
+! bash "$check" verify --branch fix/count --tip "$tip" > /dev/null; say $? "a record from before the lint was needed does not hold"
 echo more >> scripts/x/more.txt && git add -A && git commit -qm "fix(x): $id more" -m "$model"
 ! push clean; say $? "the push hook refuses a newer version" clean
 exit "$bad"
