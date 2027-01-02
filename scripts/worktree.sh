@@ -2204,7 +2204,7 @@ look_ahead() {
 kept_ahead() {
     local wt="$1" br="$2"
     case "$3" in
-        outside | unpushed) keep_class "$wt" "$3" ;;
+        outside) keep_class "$wt" outside ;;
         quiet) [ "$4" = open ] || keep_class "$wt" live ;;
         t3)
             [ "$4" = open ] || keep_class "$wt" live

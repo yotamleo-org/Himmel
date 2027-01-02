@@ -2,7 +2,7 @@
 
 usage: worktree-lookahead.py <primary worktree> <owner/repo> <main ref or empty> <orphan secs> <superseded secs> <merged idle hours or empty> <scratch root or empty> <T3 worktree folder>...
 stdin: the pull request rows (repo, branch, state, head), a line with a single dot, then per worktree: number, path, branch, head, locked (tab separated).
-stdout: number, why it stays (outside, fresh, quiet, unpushed, t3), state of its pull request. A worktree without a line needs the closer look.
+stdout: number, why it stays (outside, fresh, quiet, t3), state of its pull request. A worktree without a line needs the closer look.
 """
 import os
 import subprocess
@@ -72,8 +72,6 @@ def verdict(path, branch, head, state, exact):
     if path.startswith(primary + '/.claude/worktrees/'):
         if not branch:
             return None
-        if state != 'open' and not saved:
-            return 'unpushed'
         idle, head_age = ages(path)
         return 'quiet' if state == 'open' or (idle < orphan_secs and head_age < superseded_secs) else None
     if merged_secs is not None and scratch and under(real, scratch) and saved and ages(path)[0] >= max(DAY, merged_secs):
