@@ -40,7 +40,7 @@ if [ "${1:-}" = dispose ]; then
     shift
     [ "$#" -ge 3 ] || usage
     key="$1"; verb="$2"; shift 2
-    printf '%s\n' "$key" | grep -Eq '^[A-Z]+-[0-9]+$' || usage
+    grep -Eq '^[A-Z]+-[0-9]+$' <<< "$key" || usage
     case "$verb" in RESUME | BLOCKED-BY | OPERATOR | PARKED) ;; *) usage ;; esac
     if [ -z "${STUCK_SCAN_JIRA_CMD:-}" ]; then
         primary="$(dirname "$(git -C "$HERE" rev-parse --path-format=absolute --git-common-dir)")"

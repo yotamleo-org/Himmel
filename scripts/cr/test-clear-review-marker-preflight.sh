@@ -50,9 +50,9 @@ build_repo_template() {
     mkdir -p "$REPO_TEMPLATE/scripts/cr" "$REPO_TEMPLATE/scripts/lib" "$REPO_TEMPLATE/scripts/lint" "$REPO_TEMPLATE/bin" \
         || { rm -rf "$REPO_TEMPLATE"; return 1; }
     mkdir -p "$REPO_TEMPLATE/scripts/handover"
-    cp "$SCRIPT_DIR/../handover/blast-scope.cjs" "$REPO_TEMPLATE/scripts/handover/" || return 1
+    cp "$SCRIPT_DIR/../handover/blast-scope.cjs" "$SCRIPT_DIR/../handover/claude-floor.mjs" "$REPO_TEMPLATE/scripts/handover/" || return 1
     local f
-    for f in clear-review-marker.sh ledger-append.sh anchor-handoff.sh review-round.sh ledger-amend-auth.js claude-floor.mjs; do
+    for f in clear-review-marker.sh ledger-append.sh anchor-handoff.sh review-round.sh ledger-amend-auth.js; do
         cp "$SCRIPT_DIR/$f" "$REPO_TEMPLATE/scripts/cr/$f" \
             || { echo "FAIL: cp $f into template failed" >&2; rm -rf "$REPO_TEMPLATE"; return 1; }
     done

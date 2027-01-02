@@ -162,7 +162,7 @@ def batches_for(files, deps):
 
 def is_shell(path):
     with path.open("rb") as source:
-        return path.suffix == ".sh" or bool(re.match(rb"^#![^\n]*sh", source.readline(8192)))
+        return path.suffix in (".sh", ".bash") or bool(re.match(rb"^#![^\n]*sh", source.readline(8192)))
 
 
 def dependents(root, changed):
@@ -274,7 +274,7 @@ def reusable_files(root, files):
             return set()
         config = load_config(".pre-commit-config.yaml")
         hook, = (h for h in all_hooks(config, Store()) if h.id == "shellcheck")
-        if not hook.pass_filenames or hook.entry != "shellcheck" or hook.args or "pre-commit" not in hook.stages:
+        if not hook.pass_filenames or hook.entry != "shellcheck" or hook.args or "manual" not in hook.stages:
             return set()
         names = [str(path.relative_to(root)) for path in files]
         classifier = Classifier.from_config((name for name in names if name in selected), config["files"], config["exclude"])
