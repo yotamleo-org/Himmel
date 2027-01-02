@@ -28,7 +28,11 @@ pass() { echo "PASS $1"; PASSED=$((PASSED + 1)); }
 fail() { echo "FAIL $1"; FAILED=$((FAILED + 1)); }
 
 ROOT_TMP="$(fixture_mktemp_dir)" || exit 1
-trap 'rm -rf "$ROOT_TMP"' EXIT
+DISK=""
+trap 'rm -rf "$ROOT_TMP" ${DISK:+"$DISK"}' EXIT
+# shellcheck source=../lib/himmel-tmp.sh
+# shellcheck disable=SC1091
+DISK="$(. "$HOOK_DIR/../lib/himmel-tmp.sh" && himmel_tmp_mkdir telegram-end-test)" || { echo "FAIL no disk folder for the temp folder row"; exit 1; }
 
 STUB_DIR="$ROOT_TMP/stubs"
 mkdir -p "$STUB_DIR"
@@ -148,6 +152,19 @@ if [ -n "$_TIMEOUT_BIN" ]; then
 else
     echo "SKIP slow-child-fast-parent (no GNU coreutils timeout on this runner)"
 fi
+
+build_case "himmel"
+printf '%s' "$CASE_PAYLOAD" | env -u TMPDIR -u HIMMEL_DETACH_INLINE PATH="$STUB_DIR:$PATH" \
+    HIMMEL_TMP_ROOT="$DISK/root" HIMMEL_STOP_QUEUE_OFF=1 \
+    HIMMEL_SESSION_STATUS=0 TELEGRAM_SESSION_END_TEST_DELAY=5 \
+    bash "$HOOK" >/dev/null 2>&1
+parked="$(ls -A "$DISK/root" 2>/dev/null)"
+case "$parked" in
+    telegram-session-end-payload.*) pass "no TMPDIR: the payload file is in the disk temp folder" ;;
+    *) fail "no TMPDIR: the payload file is in the disk temp folder (found: $parked)" ;;
+esac
+w=0; while [ -n "$(ls -A "$DISK/root" 2>/dev/null)" ] && [ "$w" -lt 60 ]; do sleep 1; w=$((w + 1)); done
+if [ -n "$parked" ] && [ -z "$(ls -A "$DISK/root")" ]; then pass "no TMPDIR: the payload file is gone after the child ran"; else fail "no TMPDIR: the payload file is gone after the child ran"; fi
 
 echo "---"
 echo "PASSED=$PASSED FAILED=$FAILED"
