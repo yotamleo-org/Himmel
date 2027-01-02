@@ -1090,7 +1090,7 @@ remove_review_settings() {
   [ -e "$HOOKS_REPO_ROOT/.git" ] || return 0
   f="$(git -C "$HOOKS_REPO_ROOT" rev-parse --git-path config)" || return 1
   case "$f" in /*) ;; *) f="$HOOKS_REPO_ROOT/$f" ;; esac
-  for key in himmel.codeReview himmel.codeReviewJudge himmel.coderabbit himmel.coderabbitRequired; do
+  for key in himmel.codeReview himmel.codeReviewJudge himmel.reviewerFile himmel.reviewerModel himmel.reviewerFor himmel.coderabbit himmel.coderabbitRequired; do
     rc=0
     git config --file "$f" --get-all "$key" >/dev/null || rc=$?
     [ "$rc" -ne 1 ] || continue
