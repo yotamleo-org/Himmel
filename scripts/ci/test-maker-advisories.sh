@@ -24,7 +24,7 @@ if [ "$1" = api ]; then
     maker="${maker%%/security-advisories*}"
     file="$STAND/answers/${maker//\//_}"
     if [ -e "$file" ]; then cat "$file"; else echo '[[]]'; fi
-    [ ! -e "$file.fails" ]
+    [ ! -e "$file.fails" ] || { echo "gh: private words (HTTP 403)" >&2; exit 1; }
   elif [[ "$words" = *"/commits/$OLD_COMMIT"* ]]; then echo '[{"commit": {"committer": {"date": "2026-07-01T00:00:00Z"}}}]'
   elif [[ "$words" = *"/commits/"* ]]; then echo '[{"commit": {"committer": {"date": "2026-12-20T00:00:00Z"}}}]'
   else exit 1; fi
@@ -40,7 +40,7 @@ echo >> "$STAND/writes"
 SH
 cat > "$W/bin/curl" <<'SH'
 #!/usr/bin/env bash
-[[ "$*" = *"https://api.github.com/repos/jarrodwatts/claude-hud/security-advisories?state=published"* ]] && [ -e "$STAND/open-answer" ] && cat "$STAND/open-answer"
+[[ "$*" = --disable*"https://api.github.com/repos/jarrodwatts/claude-hud/security-advisories?state=published"* ]] && [ -e "$STAND/open-answer" ] && cat "$STAND/open-answer"
 SH
 chmod +x "$W/bin/gh" "$W/bin/curl"
 export STAND="$W" OLD_COMMIT="$OLD" PATH="$W/bin:$PATH"
@@ -125,7 +125,7 @@ yes "a failed answer reads not checked and closes nothing" '[ "$rc" = 1 ] && gre
 jq -c '.[0]' "$W/answers/jarrodwatts_claude-hud" > "$W/open-answer"
 none_open
 ask
-yes "a maker that refuses the token is asked without one" '[ "$rc" = 0 ] && grep -q "without a token" "$W/out" && [ "$(grep -c "^FAULT" "$W/out")" = 2 ] && [ "$(writes create)" = 1 ]'
+yes "a maker that refuses the token is asked without one" '[ "$rc" = 0 ] && grep -q "without a token.*: HTTP 403$" "$W/out" && ! grep -q private "$W/out" && [ "$(grep -c "^FAULT" "$W/out")" = 2 ] && [ "$(writes create)" = 1 ]'
 rm "$W/open-answer"
 still_open
 echo '[{"message": "no"}]' > "$W/answers/jarrodwatts_claude-hud"

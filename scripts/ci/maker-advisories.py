@@ -115,9 +115,10 @@ def ask(path):
         answer = gh("api", "--paginate", "--slurp", path)
         if answer.returncode == 0:
             return json.loads(answer.stdout)
-    print(f"maker-advisories: asking again without a token, {path}: {plain(answer.stderr)}", file=sys.stderr)
+    status = re.search(r"HTTP \d{3}", answer.stderr)
+    print(f"maker-advisories: asking again without a token, {path}: {status[0] if status else 'no status'}", file=sys.stderr)
     answer = subprocess.run(
-        ["curl", "-sS", "--fail", "--max-time", "30", f"https://api.github.com/{path}"],
+        ["curl", "--disable", "-sS", "--fail", "--max-time", "30", f"https://api.github.com/{path}"],
         capture_output=True, text=True, check=False,
     )
     page = json.loads(answer.stdout) if answer.returncode == 0 else None
