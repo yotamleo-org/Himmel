@@ -22,7 +22,6 @@ atomic_settings_write() {
 }
 
 atomic_settings_commit() {
-  # prim-ok: the staged file sits beside its target and already carries the mode, so the rename is atomic
   mv -f -- "$1" "$2" || { rm -f -- "$1"; echo "settings-write: $2 could not be written; the file is unchanged" >&2; return 1; }
 }
 
@@ -51,7 +50,6 @@ atomic_settings_stage() {
   else
     mode="$(printf '%03o' "$((0666 & ~$(umask)))")"
   fi
-  # prim-ok: the mode is set on the staged file before the rename, which atomic_write cannot do
   tmp="$(mktemp "$(dirname "$target")/.settings-write.XXXXXX")" || return 1
   if ! { { [ ! -f "$target" ] ||{ cp -p -- "$target" "$tmp" && chmod u+w "$tmp"; }; } && printf '%s\n' "$content" >|"$tmp" && chmod "$mode" "$tmp"; }; then
     rm -f -- "$tmp"

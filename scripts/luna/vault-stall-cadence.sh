@@ -661,12 +661,10 @@ cmd_run() {
         mkdir -p "$STATE_DIR" || return 2
         command -v himmel_flock >/dev/null 2>&1 || { echo "ERR vault-stall: flock not on PATH (needed to serialize runs)" >&2; return 2; }
         exec 9>"$STATE_DIR/run.lock"
-        # prim-ok: busy runs must skip immediately with exit 0; with_lock waits instead.
         himmel_flock -n 9 || lock_rc=$?
         [ "$lock_rc" -ne 1 ] || { echo "vault-stall: busy (another run holds $STATE_DIR/run.lock)"; return 0; }
         [ "$lock_rc" -eq 0 ] || { echo "ERR vault-stall: cannot take $STATE_DIR/run.lock (lock call exit $lock_rc)" >&2; return 2; }
         exec 8>"$gitdir/vault-writer.lock" || return 2
-        # prim-ok: busy runs must skip immediately with exit 0; with_lock waits instead.
         himmel_flock -n 8 || lock_rc=$?
         [ "$lock_rc" -ne 1 ] || { echo "vault-stall: busy (the vault sweeper holds vault-writer.lock)"; return 0; }
         [ "$lock_rc" -eq 0 ] || { echo "ERR vault-stall: cannot take $gitdir/vault-writer.lock (lock call exit $lock_rc)" >&2; return 2; }

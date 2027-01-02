@@ -161,7 +161,7 @@
     "code-ui": {
       "antigravity": {
         "state": "generate",
-        "resolve": "addon"
+        "resolve": "addon", "t3Entry": false, "replacedBy": "worker"
       },
       "codex": {
         "state": "generate",
@@ -191,7 +191,7 @@
     "worker-eval": {
       "antigravity": {
         "state": "generate",
-        "resolve": "role", "t3Entry": false, "replacedBy": "worker-bus"
+        "resolve": "role", "t3Entry": false, "replacedBy": "worker"
       },
       "codex": {
         "state": "generate",
@@ -201,7 +201,7 @@
     "worker-docs": {
       "antigravity": {
         "state": "generate",
-        "resolve": "role", "t3Entry": false, "replacedBy": "worker-bus"
+        "resolve": "role", "t3Entry": false, "replacedBy": "worker"
       },
       "codex": {
         "state": "generate",
@@ -211,7 +211,7 @@
     "worker-bus": {
       "antigravity": {
         "state": "generate",
-        "resolve": "role"
+        "resolve": "role", "t3Entry": false, "replacedBy": "worker"
       },
       "codex": {
         "state": "generate",
@@ -221,7 +221,7 @@
     "worker-vm": {
       "antigravity": {
         "state": "generate",
-        "resolve": "role", "t3Entry": false, "replacedBy": "worker-bus"
+        "resolve": "role", "t3Entry": false, "replacedBy": "worker"
       },
       "codex": {
         "state": "generate",
@@ -231,7 +231,7 @@
     "worker-gcp": {
       "antigravity": {
         "state": "generate",
-        "resolve": "role", "t3Entry": false, "replacedBy": "worker-bus"
+        "resolve": "role", "t3Entry": false, "replacedBy": "worker"
       },
       "codex": {
         "state": "generate",
@@ -241,7 +241,7 @@
     "worker-e2e": {
       "antigravity": {
         "state": "generate",
-        "resolve": "role"
+        "resolve": "role", "t3Entry": false, "replacedBy": "worker"
       },
       "codex": {
         "state": "generate",

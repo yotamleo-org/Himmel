@@ -596,6 +596,21 @@ export function t3TicketRuns(opts: { script: string; env: Record<string, string 
   return { runs: new Map(bound.flatMap((r) => (r.run ? [[r.id, r.run] as const] : []))), since: ends.length ? Math.max(...ends) : null };
 }
 
+export type T3Result = { id: string; title: string; started: number; ended: number; result: string };
+/** What delegated threads of this project answered that last changed in this time: the start and the end of each answer. */
+export function t3Results(opts: { script: string; env: Record<string, string | undefined> }, from: string, to: string): T3Result[] | null {
+  if (!t3StoreOf(opts)) return null;
+  const db = stores.get(t3StoreFile(opts.env))!.db, scope = projectScope(db, projectOf(opts));
+  if (!scope) return null;
+  const rows = db.query(`SELECT s.subagent_id AS id, t.title AS title, s.started_at AS started, s.completed_at AS ended, json_extract(s.payload_json, '$.result') AS result
+    FROM orchestration_v2_projection_threads t JOIN orchestration_v2_projection_subagents s ON s.child_thread_id = t.thread_id
+    WHERE t.project_id IN (SELECT value FROM json_each(?)) AND t.updated_at > ? AND t.updated_at <= ? AND s.status = 'completed'`).all(scope, from, to) as { id: string; title: string | null; started: string; ended: string; result: string | null }[];
+  return rows.flatMap((r) => {
+    const started = timeOf(r.started), ended = timeOf(r.ended);
+    return started === null || ended === null || !r.result ? [] : [{ id: r.id, title: r.title ?? "", started, ended, result: r.result.length > 900 ? `${r.result.slice(0, 600)}\n${r.result.slice(-300)}` : r.result }];
+  });
+}
+
 export async function t3Owners(opts: { script: string; env: Record<string, string | undefined> } & OwnedSeams, redact: (s: string) => string): Promise<Pick<Fleet, "t3Tree" | "t3Threads">> {
   const store = t3StoreOf(opts);
   const tree = store ? t3TreeOf(store, opts.env, redact) : null;

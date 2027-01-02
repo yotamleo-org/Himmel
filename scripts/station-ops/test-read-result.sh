@@ -3,7 +3,7 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
-T="$(cd "$(mktemp -d "${TMPDIR:?}/read-result.XXXXXX")" && pwd -P)" || exit 1
+T="$(mktemp -d "${TMPDIR:?}/read-result.XXXXXX")" && T="$(cd "$T" && pwd -P)" || exit 1
 trap 'rm -rf "$T"' EXIT
 fails=0
 ok() { echo "ok - $1"; }

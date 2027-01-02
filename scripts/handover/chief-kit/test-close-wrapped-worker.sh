@@ -1004,16 +1004,16 @@ PAUSE="$W/sweep.pause"; : > "$PAUSE"; rm -f "$PAUSE.blocked"
 reset_calls; : > "$CALLS.digest"
 (
     exec 9> "$W/caller.lock" 7> "$W/caller7.lock"
-    flock 9 # prim-ok: the suite plays the waiter, which holds its lock on fd 9 across the close
-    flock 7 # prim-ok: and a second lock on another inherited descriptor
+    flock 9
+    flock 7
     CWL_SWEEP_BIN="" CLOSE_SWEEP_TEST_PAUSE_FILE="$PAUSE" CLOSE_SWEEP_PID_WAIT=0 WORKTREE_SH_BIN="$WTSH_STUB" \
         WORKER_SESSION_DIGEST_STEP_BIN="$W/bin/digest-logs.sh" CWL_KILL_REMOVES_PROC=1 run "$DOC" > /dev/null 2>&1
 )
 wait_file "$PAUSE.blocked"
 check "caller's flock: the real sweep is running, blocked on the pause file" "$([ -e "$PAUSE.blocked" ] && echo blocked)" "blocked"
-rc=0; flock -n "$W/caller.lock" true || rc=$? # prim-ok: a second process retakes the caller's lock
+rc=0; flock -n "$W/caller.lock" true || rc=$?
 check "caller's flock is free when the close returns" "$rc" "0"
-rc=0; flock -n "$W/caller7.lock" true || rc=$? # prim-ok: a second process retakes the caller's other lock
+rc=0; flock -n "$W/caller7.lock" true || rc=$?
 check "caller's flock on fd 7 is free when the close returns" "$rc" "0"
 rm -f "$PAUSE"
 wait_file "$SWEEP_STATE/last"
