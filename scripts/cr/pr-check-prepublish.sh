@@ -282,7 +282,7 @@ record_answers() {
     if [ "$tests_red" = 1 ]; then proof=no; fi
     set -- "small:$small:$SECONDS"
     if [ "$tests_at" != none ]; then set -- "$@" "proof:$proof:$((SECONDS - before_tests))"; fi
-    timeout 20 node --no-warnings "$anchor/state/gates.mjs" "$branch" "$tip" "$(git remote get-url origin)" "$@" > /dev/null 2>&1 || true
+    timeout 20 node --no-warnings "$anchor/state/gates.mjs" "$branch" "$tip" "$(git remote get-url origin)" "$@" > /dev/null 2>&1
 }
 
 if [ ! -f "$title" ] || [ ! -f "$body" ]; then die "supply --title-file and --body-file"; fi
