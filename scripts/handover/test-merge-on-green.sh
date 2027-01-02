@@ -948,6 +948,15 @@ no_merge_call() {
 }
 [ -z "${MOG_LIB_ONLY:-}" ] || return 0
 
+PART=a
+if [ "${1:-}" = --part ]; then
+    case "${2:-}" in
+        a|c) PART="$2" ;;
+        *) echo "test-merge-on-green.sh: --part takes a or c" >&2; exit 1 ;;
+    esac
+fi
+_part() { [ "$PART" = "$1" ]; }
+
 echo "== merge-on-green.sh tests =="
 
 if [ "${HIMMEL_1495_SELF:-0}" = "1" ]; then
@@ -969,6 +978,7 @@ if [ "${HIMMEL_6079_SELF:-0}" = "1" ]; then
     [ "$FAIL" = "$_probe_fail_before" ] && exit 0 || exit 1
 fi
 
+if _part a; then
 unset ARMAUTOMERGE
 run_mog 10 "no ARMAUTOMERGE → exit 10"
 export ARMAUTOMERGE=1
@@ -2538,7 +2548,10 @@ else
     echo "SKIP 11za: this host has neither timeout nor gtimeout, so the bounded recorder is not run"
 fi
 rm -rf "$cf_root"
+fi
 
+if _part c; then
+export ARMAUTOMERGE=1
 ARMAUTOMERGE=yes run_mog 0 "ARMAUTOMERGE=yes also enables"
 
 mkdir -p "$HOME/.himmel"
@@ -3551,6 +3564,7 @@ else
 fi
 vk_unset=$(PATH="$vk_dir/bin:$PATH" VK_TABLE="$vk_dir/table" MOG_SUITE_PID="" MOG_VICTIM_START=720 bash "$MOG_VICTIM_SH")
 if [ -z "$vk_unset" ]; then pass; else fail "kill-stub bound: with no suite pid the walk must pick nothing, got '$vk_unset'"; fi
+fi
 
 echo
 echo "merge-on-green: $PASS passed, $FAIL failed"
