@@ -47,11 +47,13 @@ GitHub lets an entry read only the saved ShellCheck results of main, never those
 | `pr.yml` go | `queue-touched.yml` core and controlplane. Not there: staticcheck and a change to the Go linters alone (`scripts/lint/staticcheck/`, `scripts/lint/gohygiene/`). Only a pull request runs these, and main does not repeat them after a merge either |
 | `pr.yml` whole-lint | `ci.yml` lint over the whole tree. A pull request runs it only when it raises a lint program or changes its rules |
 | `pr.yml` arch-package, program, model-run, models | `queue-touched.yml` arch-package, program, models |
+| `pr.yml` started-results | Not run: it writes the results of the checks that the robot started for its own proposal as commit statuses, because the merge rule does not count a run started with `workflow_dispatch` |
 | `core.yml` plan, race, test, packages, build | `queue-touched.yml` core |
 | `controlplane.yml` controlplane-test | `queue-touched.yml` controlplane |
 | `config-ui-e2e.yml` part, e2e | `queue-touched.yml` config-ui-e2e |
 | `codeowner-review-gate.yml` gate | Skipped, counts as passed: a review belongs to the pull request |
 | `lockfile-release-age.yml` lockfile-release-age | Skipped, counts as passed: it reads only the packages the change itself adds |
+| `lockfile-release-age.yml` started-results | Not run: see `pr.yml` started-results |
 | `socket-scan.yml` scan | Not run: it reads only the packages the change itself adds, and every scan costs quota |
 | `test-record.yml` record, missing | Not run: a pull request runs them only to try the nightly recording after an edit to it |
 | `main-tree-checks.yml` tree-checks | `ci.yml`: its tests are part of the full run |

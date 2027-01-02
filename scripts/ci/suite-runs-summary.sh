@@ -29,7 +29,7 @@ if [ ! -r "$ledger" ]; then
   exit 0
 fi
 
-if ! cutoff=$(date -u -d "$days days ago" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null); then # swallow-ok: GNU date probe, BSD date below
+if ! cutoff=$(date -u -d "$days days ago" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null); then
   cutoff=$(date -u -v-"$days"d +%Y-%m-%dT%H:%M:%SZ)
 fi
 

@@ -34,7 +34,7 @@
 set -uo pipefail
 
 input=""
-IFS= read -r -d '' input 2>/dev/null  # swallow-ok: read -d '' returns 1 at end of input
+IFS= read -r -d '' input 2>/dev/null
 if [ -z "$input" ]; then
     echo "guard-chief-ctl-role: DENIED - the hook input is empty, so the command cannot be inspected (fail closed)" >&2
     exit 2

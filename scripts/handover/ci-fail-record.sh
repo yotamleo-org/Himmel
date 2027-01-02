@@ -36,13 +36,13 @@ js_art='js-suite-manifest-*'
 js_file='manifest-js-*.txt'
 _TIMEOUT_BIN=""
 # shellcheck source=../lib/timeout-bin.sh
-. "$here/../lib/timeout-bin.sh" 2>/dev/null || _TIMEOUT_BIN=""  # swallow-ok: an empty _TIMEOUT_BIN skips the advisory write below
+. "$here/../lib/timeout-bin.sh" 2>/dev/null || _TIMEOUT_BIN=""
 if [ -z "$_TIMEOUT_BIN" ]; then
     echo "ci-fail-record: no timeout binary, so no read here can be bounded; no ledger row written"
     exit 0
 fi
 if [ -n "${TMPDIR:-}" ]; then
-    d=$(mktemp -d "${TMPDIR%/}/ci-fail-record.XXXXXX") || exit 0  # swallow-ok: advisory  # prim-ok: this script sources no prim.sh (same as ready-check item 19); a failed mktemp writes no row
+    d=$(mktemp -d "${TMPDIR%/}/ci-fail-record.XXXXXX") || exit 0  # prim-ok: this script sources no prim.sh (same as ready-check item 19); a failed mktemp writes no row
 elif [ -r "$here/../lib/himmel-tmp.sh" ]; then
     # shellcheck source=../lib/himmel-tmp.sh
     . "$here/../lib/himmel-tmp.sh" || exit 0
@@ -64,10 +64,10 @@ n=0
 if [ $# -gt 0 ]; then
     selected=0
     if [ -n "${CI_FAIL_RECORD_IMPACTED:-}" ]; then
-        sort -u "$CI_FAIL_RECORD_IMPACTED" > "$d/imp" 2>/dev/null && selected=1  # swallow-ok: an unreadable list records no row
+        sort -u "$CI_FAIL_RECORD_IMPACTED" > "$d/imp" 2>/dev/null && selected=1
     else
         "$_TIMEOUT_BIN" -k 5 30 bash "$here/../cr/impacted-suites.sh" "refs/remotes/origin/main..$head" < /dev/null > "$d/raw" 2>/dev/null &&
-            sed '/^$/d' "$d/raw" | sort -u > "$d/imp" && selected=1  # swallow-ok: an unreadable list records no row
+            sed '/^$/d' "$d/raw" | sort -u > "$d/imp" && selected=1
     fi
     [ "$selected" = 1 ] || : > "$d/imp"
     common=$(git rev-parse --git-common-dir 2>/dev/null) || common=""  # swallow-ok: advisory; no record means nothing is named
@@ -75,28 +75,28 @@ if [ $# -gt 0 ]; then
     has_final_receipt=0
     if [ -n "$common" ]; then
         {
-            find "$common/cr-prepublish" -type f -path '*.suites' -exec awk -v h="$head" '$1 == h && NF >= 2 {print $2}' {} + 2>/dev/null  # swallow-ok: advisory
-            find "$common/cr-prepublish-google" -type f -exec awk -v h="$head" '$1 == h && NF >= 2 {print $2}' {} + 2>/dev/null  # swallow-ok: advisory
+            find "$common/cr-prepublish" -type f -path '*.suites' -exec awk -v h="$head" '$1 == h && NF >= 2 {print $2}' {} + 2>/dev/null
+            find "$common/cr-prepublish-google" -type f -exec awk -v h="$head" '$1 == h && NF >= 2 {print $2}' {} + 2>/dev/null
         } >> "$d/ran"
         [ ! -s "$d/ran" ] || has_final_receipt=1
-        awk -F '\t' 'NF == 6 && ($2 == "pass" || $2 == "fail") {print $1}' "$common/fast-local/$head.tsv" >> "$d/ran" 2>/dev/null  # swallow-ok: advisory
+        awk -F '\t' 'NF == 6 && ($2 == "pass" || $2 == "fail") {print $1}' "$common/fast-local/$head.tsv" >> "$d/ran" 2>/dev/null
     fi
-    git show "$head:scripts/ci/final-check-scans.txt" > "$d/list" 2>/dev/null || cp "$here/../ci/final-check-scans.txt" "$d/list" 2>/dev/null || : > "$d/list"  # swallow-ok: advisory; an empty list names the suite
+    git show "$head:scripts/ci/final-check-scans.txt" > "$d/list" 2>/dev/null || cp "$here/../ci/final-check-scans.txt" "$d/list" 2>/dev/null || : > "$d/list"
     for run in "$@"; do
         rd 15 api "repos/$nwo/actions/runs/$run" --jq .head_sha > "$d/hs" 2>/dev/null || continue
         [ "$(tr -d '[:space:]' < "$d/hs")" = "$head" ] || continue
         rm -rf "$d/m" "$d/j"
         : > "$d/man"
         if mkdir "$d/m" && rd 30 run download "$run" -R "$nwo" -p 'shell-unit-manifest-ubuntu-latest-shard*' -D "$d/m" > /dev/null 2>&1; then
-            find "$d/m" -type f -name 'manifest-shard*.txt' -exec cat {} + >> "$d/man" 2>/dev/null  # swallow-ok: advisory
+            find "$d/m" -type f -name 'manifest-shard*.txt' -exec cat {} + >> "$d/man" 2>/dev/null
         fi
         if mkdir "$d/j" && rd 30 run download "$run" -R "$nwo" -p "$js_art" -D "$d/j" > /dev/null 2>&1; then
-            find "$d/j" -type f -name "$js_file" -exec cat {} + >> "$d/man" 2>/dev/null  # swallow-ok: advisory
+            find "$d/j" -type f -name "$js_file" -exec cat {} + >> "$d/man" 2>/dev/null
         fi
         tr -d '\r' < "$d/man" \
-            | awk '$1 == "ran" && $2 ~ /^[0-9]+$/ && $2 != "0" && NF == 3 { print $2, $3 }' > "$d/red" || continue  # swallow-ok: advisory
+            | awk '$1 == "ran" && $2 ~ /^[0-9]+$/ && $2 != "0" && NF == 3 { print $2, $3 }' > "$d/red" || continue
         : > "$d/log"
-        if [ -s "$d/red" ]; then rd 60 run view "$run" -R "$nwo" --log-failed > "$d/log" 2>/dev/null || : > "$d/log"; fi  # swallow-ok: no log gives no seconds
+        if [ -s "$d/red" ]; then rd 60 run view "$run" -R "$nwo" --log-failed > "$d/log" 2>/dev/null || : > "$d/log"; fi
         while read -r rc s; do
             kind=fail
             if ! grep -Fxq -- "$s" "$d/imp"; then
@@ -113,7 +113,7 @@ if [ $# -gt 0 ]; then
             case "$s" in
                 *.sh)
                     if [ "$left" = true ] && [ "$secs" != null ] && [ "$secs" -lt 20 ] &&
-                        ! awk -F '\t' -v s="$s" '$1 == s && $2 == "run" {found = 1} END {exit !found}' "$d/list" 2>/dev/null; then  # swallow-ok: an unreadable list names the suite
+                        ! awk -F '\t' -v s="$s" '$1 == s && $2 == "run" {found = 1} END {exit !found}' "$d/list" 2>/dev/null; then
                         printf '%s\n' "$s" >> "$d/add"
                     fi ;;
             esac
@@ -134,7 +134,7 @@ if [ -r "$ledger" ]; then
         [inputs | fromjson? | select(type == "object" and .repo == $r and .pr == $p)] as $rows
         | ($rows | map(select(.kind == "round") | .head)) as $done
         | $rows | map(select((.kind == "fail" or .kind == "unselected") and .head != $h) | .head) | unique[]
-        | select(. as $x | $done | index($x) | not)' "$ledger" 2>/dev/null | while IFS= read -r old; do  # swallow-ok: an unreadable ledger records no round
+        | select(. as $x | $done | index($x) | not)' "$ledger" 2>/dev/null | while IFS= read -r old; do
         add "$(jq -nc --arg r "$nwo" --argjson p "$pr" --arg h "$old" --arg n "$head" --arg t "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             '{kind: "round", ts: $t, repo: $r, pr: $p, head: $h, next: $n}')"
     done
