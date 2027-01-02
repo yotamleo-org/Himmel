@@ -257,14 +257,13 @@ boat_granted() {
         | map(select(.id != $id and $now - .at < 900))' "$file" 2>/dev/null
 }
 boat_grant() {
-    local kind="$1" limits="$2" longest="$3" id="$4" seen="${5-[]}" reason money account caps wallet extra open field at end=""
+    local kind="$1" limits="$2" longest="$3" id="$4" seen="${5-[]}" reason pair again money account lacks caps wallet extra open field at end=""
     jq -e 'type == "object"' <<<"$limits" >/dev/null 2>&1 || { echo limits-unreadable; return 4; }
-    money="$(boat_oc6)"
-    account="$(boat_oc1 paid100)"
+    if ! pair="$(boat_money_pair)" || ! { read -r money && read -r account && read -r lacks; } <<<"$pair"; then echo "gate oc6 is not yes"; return 5; fi
     if reason="$(boat_start_gates_missing paid100)"; then echo "gate $reason is not yes"; return 5; fi
-    [ "$(boat_oc6)" = "$money" ] || { echo "gate oc6 changed during the grant"; return 5; }
-    [ "$(boat_oc1 paid100)" = "$account" ] || { echo "gate oc1 changed during the grant"; return 5; }
-    if reason="$(boat_paid100_pair_missing "$money" "$account")"; then echo "gate $reason is not yes"; return 5; fi
+    again="$(boat_money_pair)" && [ "${again%%$'\n'*}" = "$money" ] || { echo "gate oc6 changed during the grant"; return 5; }
+    [ "$again" = "$pair" ] || { echo "gate oc1 changed during the grant"; return 5; }
+    [ "$lacks" = none ] || { echo "gate $lacks is not yes"; return 5; }
     reason="$(boat_plan_fits paid100 "$limits" price "$money")" || { echo "$reason"; return 4; }
     caps="$(boat_plan_limits paid100 "$(jq -r .plan_key <<<"$money")" 2>/dev/null)" || { echo "$caps"; return 4; }
     wallet="$(jq -e .wallet_dollars <<<"$account")" || { echo missing-counter; return 4; }

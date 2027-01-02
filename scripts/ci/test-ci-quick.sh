@@ -8,8 +8,8 @@ fails=0
 ok()  { echo "ok - $1"; }
 bad() { echo "FAIL - $1" >&2; fails=$((fails + 1)); }
 
-GROUPS_FOLDED="secret-scan bwk-awk-mktemp-gate unchecked-mktemp-range commit-lint jira-cli-smoke claude-startup guardrail-matrices doc-invariants"
-NAMED="secret-scan unchecked-mktemp-range commit-lint claude-startup guardrail-matrices doc-invariants"
+GROUPS_FOLDED="secret-scan bwk-awk-mktemp-gate commit-lint jira-cli-smoke claude-startup guardrail-matrices doc-invariants"
+NAMED="secret-scan commit-lint claude-startup guardrail-matrices doc-invariants"
 SHARED="checkout setup-node"
 STRICT="checkout"
 

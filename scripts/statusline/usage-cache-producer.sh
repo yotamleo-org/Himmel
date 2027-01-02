@@ -432,7 +432,9 @@ new_cache=$(jq -n --argjson prev "$prev" --argjson f "$fetched" --argjson ts "$n
   ($prev // {}) as $p |
   (($p.account // "") != $acct and $acct != "") as $mismatch |
   (if $mismatch then {} else $p end) as $carry |
-  ($f // {}) as $ff |
+  def exact: if type == "object" and .utilization == 100 and (.utilization_precise | type) == "number"
+    and .utilization_precise > 99 and .utilization_precise < 100 then .utilization = 99 else . end;
+  (($f // {}) | .five_hour |= exact | .seven_day |= exact) as $ff |
   (if (($ff.five_hour.utilization | type) == "number") then $ff.five_hour else null end) as $fh |
   (if (($ff.seven_day.utilization | type) == "number") then $ff.seven_day else null end) as $sd |
   def okpct: type == "number" and . >= 0 and . <= 100;
