@@ -317,7 +317,7 @@ mux_reset() { [ -z "$MUXO" ] || ssh $MUXO -O exit "$GUEST_USER@127.0.0.1" >/dev/
 # shellcheck disable=SC2086,SC2029
 vmux() {
     if [ "$BE" = macos-tart ]; then
-        ssh -i "${HIMMEL_TART_SSH_KEY:-$HOME/.ssh/id_ed25519}" -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR "admin@$TART_IP" "$1"
+        ssh -i "${HIMMEL_TART_SSH_KEY:-$HOME/.ssh/id_ed25519}" -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=15 "admin@$TART_IP" "$1"
     else
         ssh $MUXO "$GUEST_USER@127.0.0.1" "$1"
     fi
@@ -387,6 +387,15 @@ tt_up() {
     TART_RUN=$!
     ip="$(tart_bin ip --wait 180 "$1")" || return 4
     TART_IP="$ip"
+    tt_wait_login
+}
+
+tt_wait_login() {
+    local end=$((SECONDS + ${HIMMEL_TART_BOOT_TIMEOUT:-300}))
+    until vmux true </dev/null 2>/dev/null; do
+        [ "$SECONDS" -lt "$end" ] || { say "$VM has an address but lets nobody log in"; return 4; }
+        sleep 2
+    done
 }
 
 tt_down() {

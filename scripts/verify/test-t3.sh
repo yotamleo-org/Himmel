@@ -146,6 +146,18 @@ check "a failed adopter seed is a setup failure, not a verdict" inlib '
     run_path fresh abc abc x y >/dev/null 2>&1; [ $? -eq 4 ]' "$TMP/setup"
 check "a macOS artifact never overwrites t3.json" test "$(inlib 'BE=macos-tart; art_suffix')" = -macos-tart
 check "mac leftovers scan runs under bash, not the guest zsh" inlib 'vmux() { case "$1" in "bash -c "*) return 0;; *) return 1;; esac; }; mac_leftovers'
+mac_restart() {
+    inlib '
+        BE=macos-tart; VM=mac; N="$1"; LOGINS="$2"; : >"$N"
+        tart_guard() { :; }; sleep() { :; }
+        tart_bin() { if [ "$1" = ip ]; then echo 192.0.2.7; fi; }
+        vmux() { echo try >>"$N"; [ "$(wc -l <"$N")" -ge "$LOGINS" ]; }
+        checkpoint t3-run-x installed' "$TMP/logins" "$1" 2>"$TMP/login.err"
+}
+check "a Mac checkpoint goes on only after the machine lets us log in" mac_restart 3
+check "it asked until the login worked" test "$(wc -l <"$TMP/logins")" -eq 3
+check "a Mac that never lets us log in fails the checkpoint" refuses env HIMMEL_TART_BOOT_TIMEOUT=0 bash -c "$(declare -f inlib mac_restart); LIFE=$(printf %q "$LIFE") TMP=$(printf %q "$TMP"); mac_restart 999"
+check "and says why" grep -q 'lets nobody log in' "$TMP/login.err"
 if command -v jq >/dev/null 2>&1; then
     adopter() { HOME="$TMP/adopter" inlib '
         vexec() { bash -c "$1"; }
