@@ -247,6 +247,13 @@ reaches the transcript is invisible to the probe.
   prior read (a late edit in a long history) reads as `kept`; the probe can rule
   out a full-prefix rewrite, not a partial one. A `MEMORY.md` change sits in the
   first message, so a real invalidation of it would drop the read far below half.
+- A request that forked sessions copied counts once over all files given. A
+  fork's file holds its parent's rows, marked `forkedFrom`; the probe uses them
+  only to know what came before the fork's own first request. Measured on 2
+  January 2027 over 25,818 transcripts changed since 1 November 2026: 254,144 of
+  1,583,318 message ids stand in more than one file, and 254,138 of them have
+  exactly one unmarked row. The runs above are older than this rule and counted
+  every copy they held.
 - `read-ratio:` is cache_read over all input tokens for every counted turn of
   every file given, in every mode; in `first-turn` it is not the first turn's
   ratio (the `warm=`/`cold=` counts are).
