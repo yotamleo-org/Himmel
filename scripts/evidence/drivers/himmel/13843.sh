@@ -40,6 +40,7 @@ command -v bun >/dev/null 2>&1 && fail "the short PATH still finds a bun"
     REPO="$repo" KIND_SAFE=eval
     redact() { printf '%s' "$1"; }
     llm_backend_api_account_ok() { return 1; }
+    eval "$(grep '^ALERT_DIR=' "$repo/scripts/api-lane/claude-api.sh")"
     eval "$(sed -n '/^send_alert() {/,/^}/p' "$repo/scripts/api-lane/claude-api.sh")"
     send_alert refused 2 "stand-in reason" "not run"
 ) 2>"$w/err"

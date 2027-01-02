@@ -81,7 +81,9 @@ esac
 assert_contains "row caps each run at 5000 dirs" "tmp-reap.sh --apply --max-reap 5000 #" "$ROW"
 assert_contains "row takes the non-blocking lock through this script" "tmp-reap-cadence.sh lock -- " "$ROW"
 assert_contains "row runs at idle I/O and lowest CPU priority on Linux" "$STUBS/ionice -c3 $STUBS/nice -n 19 " "$ROW"
+assert_contains "the Linux row searches the same folders as before" ":/usr/bin:/bin $(command -v bash) " "$ROW"
 TMP_REAP_CADENCE_UNAME=Darwin run arm --dry-run
+assert_contains "the macOS row finds lsof and mount" ":/usr/bin:/bin:/usr/sbin:/sbin $(command -v bash) " "$OUT"
 assert_contains "the macOS row uses taskpolicy -b" "$STUBS/taskpolicy -b $STUBS/nice -n 19 " "$OUT"
 case "$OUT" in *ionice*) fail "the macOS row has no ionice" "$OUT" ;; *) pass "the macOS row has no ionice" ;; esac
 assert_contains "other cron rows survive" "# HIMMEL-Other" "$(cat "$CSTATE/crontab")"

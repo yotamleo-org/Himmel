@@ -11,7 +11,8 @@ w="$(mktemp -d "${TMPDIR:?}/ev-12730.XXXXXX")" || fail "no scratch directory" # 
 trap 'rm -rf "$w"' EXIT
 mkdir -p "$w/home" || fail "no scratch home"
 
-run() { env -i PATH=/usr/bin:/bin HOME="$w/home" "$@" 2>&1; }
+node_dir="$(dirname "$(command -v node)")" || fail "no node"
+run() { env -i PATH="$node_dir:/usr/bin:/bin" HOME="$w/home" "$@" 2>&1; }
 run node --version >/dev/null || fail "node does not start on the restricted PATH"
 sm() { (cd "$src" && run node scripts/lib/supported-models.cjs "$@") | head -n 1; }
 
