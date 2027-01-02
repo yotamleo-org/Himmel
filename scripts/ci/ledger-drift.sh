@@ -131,8 +131,8 @@ if [ -z "$logs" ]; then
   mkdir -p "$logs"
   repo_args=()
   [ -n "${GITHUB_REPOSITORY:-}" ] && repo_args=(-R "$GITHUB_REPOSITORY")
-  ids=$(gh run list ${repo_args[@]+"${repo_args[@]}"} --workflow ci.yml --branch main --status success \
-    --limit "$((runs + 50))" --json databaseId,event --jq '.[] | select(.event != "pull_request") | .databaseId' | sed -n "1,${runs}p") || { echo "ledger-drift: gh run list failed" >&2; exit 2; }
+  ids=$(gh run list ${repo_args[@]+"${repo_args[@]}"} --workflow ci.yml --status success \
+    --limit "$((runs + 50))" --json databaseId,event,headBranch --jq '.[] | select(.event == "merge_group" or (.headBranch == "main" and .event != "pull_request")) | .databaseId' | sed -n "1,${runs}p") || { echo "ledger-drift: gh run list failed" >&2; exit 2; }
   [ -z "$renew" ] || [ "$(grep -c . <<<"$ids")" -eq "$runs" ] || { echo "ledger-drift: fewer than $runs green main runs that are not pull requests" >&2; exit 2; }
   # shellcheck source=../lib/run-log.sh
   # shellcheck disable=SC1091
