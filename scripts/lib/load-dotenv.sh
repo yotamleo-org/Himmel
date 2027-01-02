@@ -81,7 +81,9 @@ _load_dotenv_conf_only() {
         unset "$_lc_key" 2>/dev/null || true
         [ "$(_himmel_key_class "$_lc_key")" != policy ] || _lc_pol[${#_lc_pol[@]}]="$_lc_key"
     done
-    if ! _lc_found=$(_himmel_config_layers "$@"); then
+    local _ld_pending=("$@")
+    _himmel_own_jira || return 0
+    if ! _lc_found=$(_himmel_config_layers "${_ld_pending[@]}"); then
         printf 'himmel: ~/.himmel/config.json is unreadable; its policy keys stay unset\n' >&2
     fi
     while IFS= read -r _lc_line; do

@@ -98,10 +98,11 @@ it('a site that sends the command on to another one does not pass the key on', a
 });
 
 const LOADER = join(dirname(CLI), '..', '..', 'lib', 'load-dotenv.sh');
-it.each([['no key in the shell', {}], ['a key in the shell', { JIRA_API_TOKEN: 'shell-key' }]])('a script that loads its settings never pairs the address of a project with another key: %s', async (_what, more) => {
+const SHELL_KEY = { JIRA_API_TOKEN: 'shell-key' };
+it.each([['no key in the shell', '', {}], ['a key in the shell', '', SHELL_KEY], ['a key in the shell, settings files only', '--no-env', SHELL_KEY]])('a script that loads its settings never pairs the address of a project with another key: %s', async (_what, flag, more) => {
   names(theirs.host);
-  const script = '. "$1"; load_dotenv JIRA_BASE_URL JIRA_EMAIL JIRA_API_TOKEN; exec "$2" "$3" get SHOP-1';
-  expect(await jira(theirs.host, more, ['bash', '-c', script, 'x', LOADER, process.execPath, CLI])).toContain('This project names a Jira of its own');
+  const script = '. "$1"; load_dotenv $4 JIRA_BASE_URL JIRA_EMAIL; [ -n "$4" ] || load_dotenv JIRA_API_TOKEN; exec "$2" "$3" get SHOP-1';
+  expect(await jira(theirs.host, more, ['bash', '-c', script, 'x', LOADER, process.execPath, CLI, flag])).toContain('This project names a Jira of its own');
   expect([...theirs.got, ...ours.got]).toEqual([]);
 });
 

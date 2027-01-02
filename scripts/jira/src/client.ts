@@ -78,8 +78,8 @@ export function loadEnvFile(envPath: string): void {
     return;
   }
   const station = stationJiraBaseUrl(confDir, { profileFromEnv: true, envPath });
-  const elsewhere = !!given.JIRA_BASE_URL && !(station && sameJiraBase(given.JIRA_BASE_URL, station));
-  if (elsewhere && station && !given.JIRA_API_TOKEN) {
+  const elsewhere = !!given.JIRA_BASE_URL && !!station && !sameJiraBase(given.JIRA_BASE_URL, station);
+  if (elsewhere && !given.JIRA_API_TOKEN) {
     keyRefused = `JIRA_BASE_URL of the environment names ${siteOf(given.JIRA_BASE_URL ?? '') || 'no address'}, and the saved key belongs to ${siteOf(station)}. ` +
       'Set JIRA_EMAIL and JIRA_API_TOKEN for it in the environment too, or take JIRA_BASE_URL out. Nothing was sent.';
   }

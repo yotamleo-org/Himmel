@@ -61,7 +61,7 @@ import { telegramGroupWrite } from "./telegram-groups";
 import * as operatorGate from "../himmelctl/lib/operator-gate.js";
 import * as secretStore from "../himmelctl/lib/secret-store.js";
 import * as behaviourConfig from "../himmelctl/lib/behaviour-config.js";
-import { projectJira, siteOf } from "../jira/src/project-jira";
+import { keptKey, projectJira, siteOf } from "../jira/src/project-jira";
 import { accountCreate, projectKeyName, remoteSetup, secretWrite, keyWrite, setupState, verifyDoctor, type SecretResult } from "./setup";
 import { clearedCookie, createAuth, sessionCookie, writeLogin } from "./login";
 
@@ -466,7 +466,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     const stored = (names: string[], at = "/", flags: string[] = []) => resolveSecretsAsync(at, names.filter(projectKeyName), { ...env, CREDENTIALS_DIRECTORY: "", ...Object.fromEntries(names.filter(projectKeyName).map((n) => [n, ""])) }, notRead, flags);
     const [served, own] = await Promise.all([resolveSecretsAsync(root, SECRET_NAMES, env, notRead), keyringNames(root, env, notRead).then((names) => stored(names))]);
     const ofProjects = await Promise.all((await keyringProjects(env, notRead)).map(async (path) => stored(await keyringNames("/", env, notRead, ["--kept-for", path]), "/", ["--kept-for", path])));
-    absorb([own, ...ofProjects].flatMap((m) => Object.values(m)).flatMap((v) => [v, keychainText(v)]).filter(Boolean));
+    absorb([own, ...ofProjects].flatMap((m) => Object.values(m)).flatMap((v) => [v, keptKey(v).key, keychainText(v)]).filter(Boolean));
     const decoded = Object.fromEntries(Object.entries(served).map(([k, v]) => [k, keychainText(v)]));
     for (const values of [served, decoded]) {
       absorb(envValues("", parseDotEnv, values));
