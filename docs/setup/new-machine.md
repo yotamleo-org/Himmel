@@ -460,12 +460,10 @@ node scripts/himmelctl/bin.js status
 You should see `state = running` in the first output. In the second, the `bridge-persistence` row is
 green and says the LaunchAgent is loaded.
 
-**Known issue.** On a Mac, the `bridge-health` row can show red while the bridge is running.
-If `launchctl print` says `state = running`, the service is up, but that does not prove the bridge
-works. Read the text of the red row first. If it names the token (`getMe`), `access.json` or a
-`poller-count` other than 1, fix that cause: a revoked token, a missing file or a second poller
-all break the bridge while the service stays up. If it names none of these, send your bot a
-message to check that it answers.
+In the first 20 seconds after a start or a login the `bridge-health` row can show red, because the
+bridge is still starting. If it stays red, read the text of the row and fix the cause it names: a
+revoked token (`getMe`), a missing `access.json`, or a second poller (`poller-count` other than 1).
+Each of these breaks the bridge while `launchctl print` still says `state = running`.
 
 **To stop the bridge**, run:
 
@@ -909,8 +907,8 @@ adopter should know about the answers:
   medical vault path, himmelctl adds it to the list of protected folders that §4d
   names and, when you confirm and the folder exists, creates a `.salus` file in it.
 - **Telegram bridge** (vault is not `none`, default `off`): see [§8.6](#86-telegram-bridge-onboarding).
-  The persistence question is asked only on Linux, where it installs a systemd `--user`
-  unit plus linger; elsewhere himmelctl prints a notice to enable persistence by hand.
+  The persistence question installs a systemd `--user` unit plus linger on Linux, and a
+  LaunchAgent on a Mac.
 - **Disarm cadence** is asked only when you declined a cadence; `yes` runs each declined
   unit's own `disarm`, `no` leaves it armed and the summary says so.
 

@@ -15,7 +15,7 @@ import { parseDotEnv } from "../himmelctl/lib/probes.js";
 import { resolveSecretsAsync } from "../lib/resolve-secrets.mjs";
 import secretsManifest from "../himmelctl/lib/secrets-manifest.json";
 import { STEPS, createSteps, type Step } from "./steps";
-import { SettingsError, readChanges, reasonOf, rowsOf, type Saved } from "./settings";
+import { SettingsError, historyOf, readChanges, reasonOf, rowsOf, type Saved } from "./settings";
 import { ActionError, buildTable, loadRegistries, resolveAction, type Resolved } from "./actions";
 // @ts-ignore plain browser ES module, no types
 import { shellLine } from "./public/render.js";
@@ -510,7 +510,8 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     return literalsMemo;
   };
   const redactOut = <T>(v: T): T => redactDeep(v, { literals: secretLiterals() });
-  const stationEnv = env.HIMMELCTL_REPO_ROOT ? env : { ...env, HIMMELCTL_REPO_ROOT: stationRoot(root) };
+  process.env.HIMMEL_SETTINGS_SOURCE = "page";
+  const stationEnv: Env = { ...env, HIMMELCTL_REPO_ROOT: env.HIMMELCTL_REPO_ROOT || stationRoot(root), HIMMEL_SETTINGS_SOURCE: "page" };
   const capEnvFile = () => envFileOf(env.HIMMELCTL_REPO_ROOT || stationRoot(root));
   const childOpts = (p: Resolved, lock: Lock) => ({ cwd: p.cwd, env: p.action.startsWith("config.") ? stationEnv : env, timeoutMs: opts.actionTimeoutMs ?? p.timeoutMs, onSpawn: lock.setGroup });
 
@@ -572,6 +573,11 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
 
   const settingsChild = (argv: string[], cwd: string, lock?: Lock) => runChild(argv, { cwd, env: stationEnv, timeoutMs: opts.actionTimeoutMs ?? SETTINGS_TIMEOUT_MS, onSpawn: lock?.setGroup });
   const settingsRows = async (cwd: string) => rowsOf(await settingsChild(["node", himmelctl, "config", "list", "--json"], cwd));
+  async function settingsHistory(): Promise<Response> {
+    try { return json(redactOut({ rows: historyOf(await settingsChild(["node", himmelctl, "config", "history", "--json"], projectRoot)) })); }
+    catch (e) { if (e instanceof SettingsError) return json(redactOut({ error: e.message }), 400); throw e; }
+  }
+  const settingsGet = (path: string, project: string | null, session: boolean) => (path === "/api/settings/history" ? settingsHistory() : settingsRoute(project, null, session));
   async function settingsRoute(name: unknown, b: Record<string, unknown> | null, session: boolean): Promise<Response> {
     const { current, list } = projectsNow();
     const project = list.find((p) => p.name === (name ?? current));
@@ -1211,7 +1217,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         return remoting.then((b) => json(b), () => json({ unavailable: { kind: "spawn" } }));
       }
       if (path === "/api/step" && req.method === "GET") { const r = steps.read(new URL(req.url).searchParams.get("run")); return json(redactOut(r.body), r.status); }
-      if (path === "/api/settings" && req.method === "GET") return settingsRoute(new URL(req.url).searchParams.get("project"), null, session);
+      if (/^\/api\/settings(\/history)?$/.test(path) && req.method === "GET") return settingsGet(path, new URL(req.url).searchParams.get("project"), session);
       if (path === "/api/vm" && req.method === "GET") { const v = readVm(); return json(redactOut(v.body), v.status); }
       if (path === "/api/review-gate" && req.method === "GET") { const g = readGate(env); return json(redactOut(g.body), g.status); }
       if (path === "/api/fleet-cap" && req.method === "GET") { const c = readCap(capEnvFile(), env); return json(redactOut(c.body), c.status); }

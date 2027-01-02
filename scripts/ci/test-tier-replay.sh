@@ -3,6 +3,15 @@
 # scripts/ci/test-tier-replay.sh — suite for scripts/ci/tier-replay.sh.
 set -uo pipefail
 
+PART=a
+if [ "${1:-}" = --part ]; then
+  case "${2:-}" in
+    a|b|c) PART="$2" ;;
+    *) echo "test-tier-replay.sh: --part takes a, b or c" >&2; exit 1 ;;
+  esac
+fi
+_part() { [ "$PART" = "$1" ]; }
+
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 REPLAY="$REPO_ROOT/scripts/ci/tier-replay.sh"
 
@@ -29,18 +38,20 @@ row() {
   fi
 }
 
-echo "== tier-replay.sh"
-row "TR1: the repo tier file selects every catch and trust-owned suite" 0 "tier-replay: PASS"
 floor() { sed -n 's/.*tier floor \([0-9]*\) of.*/\1/p' "$1"; }
+
+echo "== tier-replay.sh"
+if _part a; then
+row "TR1: the repo tier file selects every catch and trust-owned suite" 0 "tier-replay: PASS"
 
 demote scripts/parity/test-ws5-invariants.sh "$tmp/catch.tsv"
 row "TR2: a demoted catch suite is a miss" 1 \
   "catch suite not selected: scripts/parity/test-ws5-invariants.sh" --tiers "$tmp/catch.tsv"
 
-demote scripts/ci/test-run-shell-tests.sh "$tmp/trust.tsv"
-
 row "TR4: an unknown argument is a usage error" 2 "usage:" --bogus
+fi
 
+if _part b; then
 awk -F'\t' -v OFS='\t' '$1 == "scripts/testing/test-mock-hook-smoke.sh" { $2 = "pr"; $3 = "guard" } { print }' \
   "$REPO_ROOT/scripts/ci/suite-tiers.tsv" > "$tmp/promoted.tsv"
 bash "$REPLAY" --tiers "$tmp/promoted.tsv" > "$tmp/out" 2>&1
@@ -54,6 +65,7 @@ else
   fail "TR5b: tier floor $floor1 to '$floor5', want one fewer"
 fi
 
+demote scripts/ci/test-run-shell-tests.sh "$tmp/trust.tsv"
 (cd "$tmp" && bash "$REPLAY" --tiers trust.tsv) > "$tmp/out" 2>&1
 rc=$?
 if [ "$rc" -eq 1 ] && grep -qF "trust-owned suite not selected: scripts/ci/test-run-shell-tests.sh" "$tmp/out"; then
@@ -62,9 +74,12 @@ else
   fail "TR6: relative --tiers gave rc=$rc, want 1 naming the demoted suite"
   tail -n 15 "$tmp/out"
 fi
+fi
 
+if _part c; then
 row "TR7: historical shard catches are all selected under impacted + tree-invariant-suites.txt" 0 \
   "tier-replay --impacted-catches: PASS" --impacted-catches
+fi
 
 echo
 if [ "$failures" -gt 0 ]; then

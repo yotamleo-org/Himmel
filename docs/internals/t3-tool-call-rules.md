@@ -178,16 +178,6 @@ There is no `pull_request_get`, `pull_request_checks` or `pull_request_status` t
 `scripts/lint/check-t3-pr-tool-rules.sh` fails when this section is missing, names a PR tool outside the list of
 live T3 tools, or when the three missing names appear anywhere else in the docs or skills.
 
-## The steer hook
-
-`marketplace/plugins/himmel-ops/hooks/steer-t3-tool-calls.sh` (PreToolUse, plugin lane) refuses `t3_background_wait` when a `taskIds` entry is an Agent id (`a`
-plus at least sixteen hex digits), contains `placeholder` in any case, is blank, or is not a string. Any other form
-passes, since only these are known to fail. The deny names the right call: wait for the subagent's result message, or
-start the command with `run_in_background` and pass its id.
-
-It is a workflow nudge, so it fails **open**: no `jq` or input it cannot parse allows the call. It cannot see a
-finished task (rule 1). Bypass for one session: `T3_STEER_BYPASS=1` in the launching shell.
-
 ## Escalation policy
 
 `scripts/lanes/escalation-policy.json` classifies a request to widen a T3 thread (a mode or model step, or a
