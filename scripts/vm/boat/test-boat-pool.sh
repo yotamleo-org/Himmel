@@ -4166,12 +4166,30 @@ SH
         check "unpublished guard file, word '$why': refused" rc_is 125
         check "unpublished guard file, word '$why': reason" said "unpublished change to guard or trust files"
     done
+    : >"$F/second"
+    pool lint-machine --billed --worktree "$WT"
+    check "unpublished guard file: no machine for ShellCheck" test "$rc:$(cat "$F/second")" = 125:
     git -C "$WT" reset -q --hard "$head"
     echo probe >"$WT/probe.txt"
     git -C "$WT" add -A && git -C "$WT" -c user.name=t -c user.email=t@localhost commit -qm probe || exit 1
     EXTRA_ENV="GUARD_CHANGE=open" run --pool word -- true
     check "an ordinary unpublished change still runs there" said "provider=instabox"
     check "the caller's word reaches the policy" grep -qx open "$CASE/policy/word"
+    : >"$F/second"
+    pool lint-machine --billed --worktree "$WT"
+    check "a machine for ShellCheck: started and named, with the commit that may go there" test "$rc:$(cat "$CASE/out")" = "0:i_demo $(git -C "$WT" rev-parse HEAD)"
+    check "a machine for ShellCheck: it ends by itself" grep -qE '^create .*--delete-after 12m .*--no-vault --secrets none' "$F/second"
+    check "a machine for ShellCheck: it is left running" test "$(grep -c '^rm ' "$F/second")" = 0
+    echo i_demo >"$F/there"
+    : >"$F/second"
+    pool lint-machine --billed --worktree "$WT"
+    check "the next one for ShellCheck: the same machine, and no start" test "$rc:$(cat "$CASE/out"):$(grep -c '^create ' "$F/second")" = "0:i_demo $(git -C "$WT" rev-parse HEAD):0"
+    rm "$F/there"
+    : >"$F/starting"
+    : >"$F/second"
+    pool lint-machine --billed --worktree "$WT"
+    check "a machine for ShellCheck that does not come up: refused and deleted" test "$rc:$(grep -c '^rm shellcheck-' "$F/second")" = 125:1
+    rm "$F/starting"
     git -C "$WT" reset -q --hard "$head"
     mkdir -p "$WT/scripts/ci" && echo '^listed/' >"$WT/scripts/ci/ci-trust-paths.txt"
     git -C "$WT" add -A && git -C "$WT" -c user.name=t -c user.email=t@localhost commit -qm list || exit 1
