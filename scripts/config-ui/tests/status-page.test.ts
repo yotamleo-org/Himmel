@@ -1329,11 +1329,10 @@ test("Workflow load, state clicks and drill-downs add zero extra /api/status rea
   };
 
   const breakdownUrls = await callsFor("#/status?view=breakdown&v=v0.9.1", () => {});
-  const workflowUrls = await callsFor("#/status?view=workflow&v=v0.9.1&q=zzz&prio=Highest&type=Bug&blocked=1&owed=1", (host) => {
-    const checksStage = host.find((e) => e.tag === "g" && e.dataset.stage === "checks")[0];
-    checksStage.onclick!();
+  const workflowUrls = await callsFor("#/status?view=workflow&wm=all&wn=red-check&v=v0.9.1&q=zzz&prio=Highest&type=Bug&blocked=1&owed=1", (host) => {
+    host.find((e) => e.tag === "button" && e.textContent === "Open in Breakdown")[0].onclick!();
     expect(host.dataset.view).toBe("breakdown");
-    expect(host.find((e) => e.className.includes("w21-pr-row"))).toHaveLength(2);
+    expect(host.find((e) => e.className.includes("w21-pr-row"))).toHaveLength(1);
     expect(host.textContent).not.toContain("Jira priority");
   });
   expect(workflowUrls.filter((u) => u.includes("/api/status"))).toEqual(breakdownUrls.filter((u) => u.includes("/api/status")));

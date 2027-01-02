@@ -345,7 +345,8 @@ test("a source that cannot be read shows a dash and why, never a zero, and the s
   const dash = (root: El, ids: string[]) => { for (const id of ids) expect([id, sayOf(root, id), !!(numberOf(root, id) as any)?.title]).toEqual([id, "–", true]); };
   const broken = (id: string) => ({ sources: { ...fixture.model.sources, [id]: { state: "error", stale: false } } });
   const reading = draw({ openPullRequests: null, sources: { ...fixture.model.sources, github: { state: "reading", stale: false } } });
-  dash(reading, ["upload", "checks", "red-check", "conflict", "queue", "operator", "hold", "draft"]);
+  dash(reading, ["upload", "checks", "red-check", "conflict", "passed", "operator", "hold", "draft"]);
+  expect(numberOf(reading, "queue")).toBeUndefined();
   expect(reading.textContent).toContain("The open pull requests are still being read.");
   expect(cardOf(reading, "checks").textContent).not.toMatch(/–|run now|runs now/);
   expect(cardOf(reading, "checks").textContent).toContain("Red or a clash: back to the worker");
@@ -592,12 +593,12 @@ test("a ticket whose only pull request is a parked draft stays in On hold and in
   expect(holdBd.byClass("w21-pr-row")).toHaveLength(0);
 });
 
-const gateRow = (root: El, id: string) => root.all().find((e) => e.dataset.gate === id)!;
+const gateRow = (root: El, id: string) => root.byClass("w21-gates")[0].all().find((e) => e.dataset.gate === id)!;
 const gateCells = (root: El, id: string) => gateRow(root, id).byClass("w21-gv").map((e) => e.textContent.replace(/\s+/g, " ").trim());
 
 test("the seven quality gates stand above the chart, and a number nobody measures is not made up", () => {
   const root = draw();
-  expect(root.all().filter((e) => e.dataset.gate).map((e) => e.querySelector("button")!.textContent)).toEqual([
+  expect(root.byClass("w21-gates")[0].all().filter((e) => e.dataset.gate).map((e) => e.querySelector("button")!.textContent)).toEqual([
     "Lint and secret scan", "Proof", "Code review", "Judge", "Security review", "GitHub checks", "Merge",
   ]);
   for (const id of ["small", "proof", "checks", "review", "judge", "security", "merge"]) {
@@ -635,10 +636,17 @@ test("a gate that writes its answers shows its time and how often it failed, and
   expect(gateCells(root, "judge").slice(1, 3)).toEqual(["How long no number yet", "Failed no number yet"]);
 });
 
-test("a gate opens its box in the chart, and the box is brought into view", () => {
+test("a gate opens its step in the chart and brings it into view once, and so does a number with what it opens", () => {
   const went: any[] = [];
-  gateRow(draw({}, {}, (p) => went.push(p)), "checks").querySelector("button")!.click();
-  expect(went).toEqual([{ wn: "checks", ws: "", wa: "" }]);
+  gateRow(draw({}, { wm: "" }, (p) => went.push(p)), "checks").querySelector("button")!.click();
+  expect(went).toEqual([{ wx: "checks", wn: "", wa: "" }]);
+  const shown = () => {
+    rafQueue = [];
+    const root = draw({}, { wm: "", wx: "checks" });
+    for (const fn of rafQueue) fn();
+    return stepsOf(root).filter((e) => e.scrolled).map((e) => e.dataset.step);
+  };
+  expect([shown(), shown()]).toEqual([["checks"], []]);
   g.getComputedStyle = () => ({ position: "absolute" });
   const scrolled = () => {
     rafQueue = [];
@@ -648,6 +656,4 @@ test("a gate opens its box in the chart, and the box is brought into view", () =
     return Boolean(pop.scrolled);
   };
   expect([scrolled(), scrolled()]).toEqual([true, false]);
-  gateRow(draw({}, { wn: "review" }), "judge").querySelector("button")!.click();
-  expect(scrolled()).toBe(true);
 });
