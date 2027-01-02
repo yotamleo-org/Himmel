@@ -264,7 +264,7 @@ test("the bar counts from what it was given, and keeps the last good list over a
 });
 
 test("no number stands beside the Status tab or the Shift link", () => {
-  const html = railMarkup({ token: "ab", current: "status", layers: { chief: true, maintainer: true }, waiting: 4, needs: 4 });
+  const html = railMarkup({ current: "status", layers: { chief: true, maintainer: true }, waiting: 4, needs: 4 });
   expect(html).not.toContain("sh-badge");
 });
 

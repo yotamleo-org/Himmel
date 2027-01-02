@@ -312,7 +312,8 @@ export async function tick(o: Options): Promise<void> {
 
 function readJournal(since: number): Oom[] | null {
   const r = spawnSync("journalctl", ["--user", "--identifier=systemd", `--since=@${Math.floor(since / 1000)}`, "--output=json", "--no-pager"], { encoding: "utf8", timeout: 4_000, maxBuffer: 8 * M });
-  if (r.status !== 0) return null;
+  if ((r.error as NodeJS.ErrnoException | undefined)?.code === "ENOBUFS") console.error("cgroup-warden: the system log's answer is too large; kills after its first part are not recorded");
+  else if (r.status !== 0) return null;
   return r.stdout.split("\n").flatMap((line) => {
     try {
       const j = JSON.parse(line);

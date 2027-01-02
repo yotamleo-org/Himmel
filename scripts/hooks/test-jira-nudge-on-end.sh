@@ -24,7 +24,11 @@ pass() { echo "PASS $1"; PASSED=$((PASSED + 1)); }
 fail() { echo "FAIL $1"; FAILED=$((FAILED + 1)); }
 
 ROOT_TMP="$(fixture_mktemp_dir)" || exit 1
-trap 'rm -rf "$ROOT_TMP"' EXIT
+DISK=""
+trap 'rm -rf "$ROOT_TMP" ${DISK:+"$DISK"}' EXIT
+# shellcheck source=../lib/himmel-tmp.sh
+# shellcheck disable=SC1091
+DISK="$(. "$HOOK_DIR/../lib/himmel-tmp.sh" && himmel_tmp_mkdir jira-nudge-test)" || { echo "FAIL no disk folder for the temp folder row"; exit 1; }
 
 STUB_DIR="$ROOT_TMP/stubs"
 mkdir -p "$STUB_DIR"
@@ -252,6 +256,21 @@ if [ -z "$(ls -A "$EMPTY_TMPDIR" 2>/dev/null)" ]; then
 else
     fail "empty-payload parent parks no temp file (found: $(ls -A "$EMPTY_TMPDIR"))"
 fi
+
+build_case "$PAST" "feat/ACME-123" "did work" 1 0 || exit 1
+printf '%s' "$CASE_PAYLOAD" | env -u TMPDIR -u JIRA_PROJECT_KEY \
+    -u HIMMEL_INITIATIVE -u HIMMEL_INITIATIVE_AFK -u HIMMEL_AFK -u HIMMEL_DETACH_INLINE \
+    HOME="$CASE_HOME" USERPROFILE="$CASE_HOME" PATH="$STUB_DIR:$PATH" \
+    HIMMEL_TMP_ROOT="$DISK/root" HIMMEL_STOP_QUEUE_OFF=1 \
+    HIMMEL_JIRA_NUDGE=0 JIRA_NUDGE_TEST_DELAY=5 \
+    bash "$HOOK" >/dev/null 2>&1
+parked="$(ls -A "$DISK/root" 2>/dev/null)"
+case "$parked" in
+    jira-nudge-payload.*) pass "no TMPDIR: the payload file is in the disk temp folder" ;;
+    *) fail "no TMPDIR: the payload file is in the disk temp folder (found: $parked)" ;;
+esac
+w=0; while [ -n "$(ls -A "$DISK/root" 2>/dev/null)" ] && [ "$w" -lt 60 ]; do sleep 1; w=$((w + 1)); done
+if [ -n "$parked" ] && [ -z "$(ls -A "$DISK/root")" ]; then pass "no TMPDIR: the payload file is gone after the child ran"; else fail "no TMPDIR: the payload file is gone after the child ran"; fi
 
 if [ -f "$TRIPWIRE" ]; then fail "jira CLI never invoked"; else pass "jira CLI never invoked"; fi
 
