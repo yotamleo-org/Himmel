@@ -48,7 +48,7 @@ Show me what it leaves. Move it to ~/himmel-leftovers only after I agree, and de
 2. Ask me about my projects. Each is a git repository with at least one commit.
 a) Which projects get Himmel?
 b) Only if I have Claude Code, for each one: should a short note of every Claude Code session of a minute or more go into a notes vault (an Obsidian folder)? Which folder, or none? Two projects can have two vaults. Do not guess one.
-c) Only if I named a notes vault in b), once: do I want a local search for words in my notes? It downloads about 3 GB and keeps a small server running on this computer. If I say yes, add --with-search to the install command in step 5, and after the install run ~/.local/bin/qmd collection add <the vault> --name <name> once for each vault, with a name of its own, such as notes. New notes are found after ~/.local/bin/qmd update.
+c) Only if I named a vault in b), once: do I want a local search for words in my notes? It downloads about 3 GB and keeps a small server running on this computer. If I say yes, add --with-search to the install command in step 5, and after the install run ~/.local/bin/qmd collection add <the vault> --name <name> once for each vault, each with its own name. New notes appear after ~/.local/bin/qmd update.
 Show me the answers as a table and let me confirm them.
 
 3. Get the tools that are missing: node, jq, python3, gitleaks, shfmt. On a Mac, with Homebrew (if it is missing, show me how to install it from https://brew.sh first):
@@ -65,7 +65,7 @@ If git has no user.name or user.email yet, ask me for both and set them.
     cd <your-project>
 Preview, and tell me in two sentences what it will change:
     node ~/himmel/scripts/himmelctl/bin.js install --scope project --dry-run
-After my yes, install. It takes about half a minute, with --with-search much longer: then run it in the background.
+After my yes, install. It takes about half a minute; --with-search takes much longer: run that in the background.
     node ~/himmel/scripts/himmelctl/bin.js install --scope project
 Only if this project has a vault:
     bash ~/himmel/scripts/lib/wire-luna-vault.sh "$PWD/.claude/settings.local.json" <your-vault>
@@ -79,7 +79,7 @@ No remote: finish with the next two lines. With a remote: push the branch and op
 
 6. Check each project and show me every line that is red:
     node ~/himmel/scripts/himmelctl/bin.js status
-Then tell me how to see it work. With Claude Code: I start it in a project and ask it to change a tracked file there with its Edit tool. It must refuse and name a worktree. With Codex: I open codex there, type /hooks and approve the checks, so that its tool calls are checked too. With every agent git checks my commits: I ask it to commit something on main or master, and git must refuse. If the project's main branch has another name, tell me that this protection does not cover it. In a project with its own .pre-commit-config.yaml git runs only that list, unless the installer said "falling back to native gates": tell me that, and that this page names the Himmel hooks to add.
+Then tell me how to see it work. With Claude Code: I start it in a project and ask it to change a tracked file with its Edit tool. It must refuse and name a worktree. With Codex: I open it there, type /hooks and approve the checks. With every agent git checks my commits: I ask it to commit something on main or master, and git must refuse. If the project's main branch has another name, tell me that this protection does not cover it. In a project with its own .pre-commit-config.yaml git runs only that list, unless the installer said "falling back to native gates": tell me that, and that this page names the Himmel hooks to add.
 End with a short table: project, vault or none, committed or waiting for my merge, anything red.
 ```
 
