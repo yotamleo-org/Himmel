@@ -68,11 +68,19 @@ function readFile(dir, name) {
   }
 }
 
-function registry() {
-  return JSON.parse(readFile(join(lib, '../guardrails'), 'guards.json'));
+let held;
+
+function once(name, read) {
+  if (!held) return read();
+  if (!held.has(name)) held.set(name, read());
+  return held.get(name);
 }
 
-function config() {
+const registry = () => once('registry', () => JSON.parse(readFile(join(lib, '../guardrails'), 'guards.json')));
+
+const config = () => once('config', readConfig);
+
+function readConfig() {
   const file = policyConfigPath();
   const raw = readFile(dirname(file), basename(file));
   const doc = raw === undefined ? {} : JSON.parse(raw);
@@ -81,7 +89,9 @@ function config() {
   return doc;
 }
 
-function projectConfig() {
+const projectConfig = () => once('project', readProjectConfig);
+
+function readProjectConfig() {
   const git = spawnSync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], {
     env: { PATH: process.env.PATH, LC_ALL: 'C' }, encoding: 'utf8',
   });
@@ -172,7 +182,7 @@ export function policyLimit(name) {
 }
 
 function operatorRow(name) {
-  const rows = readFile(lib, 'flags.tsv')?.split('\n') ?? [];
+  const rows = once('flags', () => readFile(lib, 'flags.tsv')?.split('\n') ?? []);
   return rows.map(row => row.split('\t')).find(cols => cols.length === 6 && cols[0] === name && cols[4] === 'operator');
 }
 
@@ -215,6 +225,15 @@ export function explain(kind, key, legacyEnabled = false) {
     case 'limit': return limitLayered(key);
     case 'feature': return featureLayered(key);
     default: throw new Error('expected guard, limit or feature');
+  }
+}
+
+export function explainAll(entries) {
+  held = new Map();
+  try {
+    return entries.map(({ kind, name }) => explain(kind, name));
+  } finally {
+    held = undefined;
   }
 }
 
