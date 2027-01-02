@@ -32,7 +32,7 @@ From then on `put`, `restore` and removing a key change the vault first and then
 vault refuses, nothing changes. `himmel-secrets sync` takes what was changed in the vault. A key
 that was deleted in the vault stays in the copy until it is removed here.
 
-The token stays in the keyring, and no verb hands it out. The page's password, the sudo password
+The token stays in the keyring, and no verb hands it out. Saving it and `connect` are refused in an agent's session. The page's password, the sudo password
 and keys saved with `--project` belong to this computer and never go to the vault.
 
 A further vault is one folder `scripts/lib/key-stores/<name>/` with its `package.json`, lockfile and a

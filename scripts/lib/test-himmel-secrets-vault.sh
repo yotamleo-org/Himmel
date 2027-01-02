@@ -16,8 +16,13 @@ REAL_NODE=$(command -v node)
 # shellcheck source=fixtures/keyring-stub.sh
 . "$SRC/lib/fixtures/keyring-stub.sh"
 export HIMMEL_CONFIG_DIR="$TMP/conf" HIMMEL_LUNA_CONFIG_PATH="$TMP/conf/config.json" REAL_NODE NODE_LOG="$TMP/node.log" VAULT="$TMP/vault.json"
-REPO="$TMP/repo"; mkdir -p "$REPO" "$HIMMEL_CONFIG_DIR" "$TMP/tree"; git -C "$REPO" init --quiet
+REPO="$TMP/repo"; mkdir -p "$REPO" "$HIMMEL_CONFIG_DIR" "$TMP/tree/himmelctl"; git -C "$REPO" init --quiet
 cp -R "$SRC/lib" "$TMP/tree/lib"
+cp -R "$SRC/himmelctl/lib" "$TMP/tree/himmelctl/lib"
+cp -R "$SRC/himmelctl/test/fixtures/operator-proc-clean" "$TMP/operator"
+cp -R "$TMP/operator" "$TMP/agent"
+printf '{"CLAUDECODE":"1"}\n' >"$TMP/agent/environ.json"
+export HIMMELCTL_OPERATOR_PROC="$TMP/operator"
 STORES="$TMP/tree/lib/key-stores"
 cat >"$KBIN/node" <<'STUB'
 #!/usr/bin/env bash
@@ -102,7 +107,11 @@ for s in 1password bitwarden; do
     choose "$s"
     got=$(put TEST_HV_A a-9; echo "rc=$?")
     assert_eq "$s: without a token nothing is stored" "rc=2|a-1" "${got##*$'\n'}|$(val TEST_HV_A)"
+    got=$(HIMMELCTL_OPERATOR_PROC="$TMP/agent" put HIMMEL_VAULT_TOKEN tok-good; echo "rc=$?")
+    assert_eq "$s: an agent cannot save a vault's token" "rc=2|0" "${got##*$'\n'}|$(grep -c HIMMEL_VAULT_TOKEN "$KSTUB_STORE")"
     put HIMMEL_VAULT_TOKEN tok-good >/dev/null
+    got=$(HIMMELCTL_OPERATOR_PROC="$TMP/agent" hs connect --yes </dev/null; echo "rc=$?")
+    assert_eq "$s: an agent cannot connect a vault" "rc=2|$start|" "${got##*$'\n'}|$(vault)|$(val TEST_HV_B)"
     got=$(hs connect </dev/null; echo "rc=$?")
     assert_eq "$s: connect moves nothing without a yes" "rc=2|$start|" "${got##*$'\n'}|$(vault)|$(val TEST_HV_B)"
     got=$(hs connect --yes </dev/null; echo "rc=$?")

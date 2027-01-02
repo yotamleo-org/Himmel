@@ -1,9 +1,11 @@
-// node run.mjs choice | pull | put NAME | remove NAME, for himmel-secrets alone. Standard input: the vault's token on the first line, then the value.
+// node run.mjs choice | operator | pull | put NAME | remove NAME, for himmel-secrets alone. Standard input: the vault's token on the first line, then the value.
 import { existsSync, readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import policyHome from '../policy-home.cjs';
 
 const [verb, name] = process.argv.slice(2);
-const settings = JSON.parse(readFileSync(process.env.HIMMEL_LUNA_CONFIG_PATH || policyHome.policyConfigPath(), 'utf8')).keys || {};
+const config = process.env.HIMMEL_LUNA_CONFIG_PATH || policyHome.policyConfigPath();
+const settings = (existsSync(config) && JSON.parse(readFileSync(config, 'utf8')).keys) || {};
 const store = settings.store || 'keyring';
 const vaultUrl = new URL(`./${store}/store.mjs`, import.meta.url);
 let hidden = [];
@@ -17,6 +19,11 @@ function stop(message) {
 async function main() {
   if (store !== 'keyring' && !(/^[a-z0-9]+$/.test(store) && existsSync(vaultUrl))) stop('there is no such key store');
   if (verb === 'choice') return console.log(store);
+  if (verb === 'operator') {
+    const gate = createRequire(import.meta.url)('../../himmelctl/lib/operator-gate.js').check({ requireTty: false });
+    if (!gate.ok) stop(`only you connect a vault, in your own terminal: ${gate.reasons.join('; ')}`);
+    return;
+  }
   const input = readFileSync(0, 'utf8');
   const cut = input.indexOf('\n');
   const token = input.slice(0, cut), value = input.slice(cut + 1);
