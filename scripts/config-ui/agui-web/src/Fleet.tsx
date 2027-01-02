@@ -146,7 +146,7 @@ export function FleetPage({ token, state, console: selected = null }: { token: s
           {counts.orphaned > 0 ? <Jump to="orphans" className="fleet-orphan-count">{`${counts.orphaned} orphaned`}</Jump> : "0 orphaned"}
           {" · "}<Jump to="finished">{`${counts.finished} finished`}</Jump>
           {filtering(filters) && ` · showing ${counts.shown} of ${counts.total} (filters on)`}
-          {` · updated ${ago(now - readAt)}`}
+          {` · updated ${ago(now - readAt)}${heard && !error ? ` · the server answered ${ago(now - heard)}` : ""}`}
         </span>}
       </header>
       <main className="fleet" aria-label="Fleet">

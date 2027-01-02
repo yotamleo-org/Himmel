@@ -47,7 +47,7 @@ var args = []string{
 	"'$HOME'", `"$X"`, `a\ b`, "*", "'*'", "'a *'", "a?", "[x]", "'[x] y'", "{a,b}", "<", "<.env", "(x)", "'(x) y'",
 	"'[DEMO-1] y'", "#x", "-exec", "-ok", "sh", "/bin/bash", "bash.exe", "xtrace", "x_trace", "XTRACE", "-o", "-c",
 	"-e", "-f", "--regexp", "é", "a\tb", "a\rb", "~", "~/link", "../work/link", "HEAD:.env", "@hidden", "!!", "a b",
-	"-x", "set", "printenv", "declare", "GREP_OPTIONS", "system", "getline", "ssh", "python3", "awk",
+	"-x", "set", "printenv", "declare", "GREP_OPTIONS", "system", "getline", "ssh", "python3", "awk", "/etc/shadow",
 }
 
 var tails = []string{

@@ -8,13 +8,15 @@ import { READY, partitionWork, weigh, withItems } from "./status-items.js";
 import { nowView, orderChanged, totalLine, writtenLine } from "./status-now.js";
 import { dropsFor, listsDropped } from "./status-dropped.js";
 import { alertBlock } from "./status-alerts.js";
+import { machineFigures } from "./status-machines.js";
 import { STALE_LINK } from "./nav.js";
 import { startView } from "./status-start.js";
 import { waves } from "./status-waves.js";
 import { workflow } from "./status-workflow.js";
 
 const VIEWS = { now: nowView, breakdown, live, waves, workflow };
-const TICK_MS = 10_000, AGAIN_MS = 2_000, READ_LIMIT_MS = 30_000, START_MS = 60_000;
+const SILENT = "The server does not answer.";
+const TICK_MS = 10_000, AGAIN_MS = 2_000, READ_LIMIT_MS = 30_000, PAUSE_MS = 15_000, START_MS = 60_000;
 const today = () => Math.floor(Date.now() / 86_400_000);
 const KEPT = ["v", "view", "t", "sub", "by", "health", "all", "place", "who", "nb", "nf", "np", "nq", "ds", "dq", "dw", "da", ...Object.keys(CLEAR)];
 const LEVEL = ["v", "view", "by", "promise", "group"];
@@ -78,7 +80,7 @@ function recall(host, was, moved) {
  */
 export function statusPage(page) {
   let ui = { ...CLEAR, v: "", view: "", t: "", sub: "", by: "promise", health: "", all: "", place: "", nf: "", np: "", nq: "" };
-  let host = null, answer = null, etag = "", closed = null, at = {}, failed = "", unknown = "", chain = null, more = {}, shownModel = null, start = null, startAt = 0;
+  let host = null, answer = null, etag = "", closed = null, at = {}, failed = "", unknown = "", chain = null, more = {}, moves = {}, movesFor = "", shownModel = null, start = null, startAt = 0;
   let running = null, reads = 0, left = null, again = null, drawnOn = null;
   const asked = { chain: false, more: new Set() };
 
@@ -92,7 +94,7 @@ export function statusPage(page) {
     if (now) ui = { ...ui, ...now };
     land();
   };
-  const compose = () => { shownModel = answer && { ...answer, closed: closed?.tickets ?? null, chain, more }; };
+  const compose = () => { shownModel = answer && { ...answer, closed: closed?.tickets ?? null, chain, more, moves }; };
 
   function crumbsOf(m) {
     const home = [m.version ? versionName(m.version) : "All tickets", () => go({ ...CLEAR, t: "", sub: "", view: "breakdown" })];
@@ -300,6 +302,7 @@ export function statusPage(page) {
     const expanded = [...(ui.showPrs && m.openPullRequests ? [prList(m)] : []), ...(other ? [other] : [])];
     return [pageHead({ ui: seen, go, trail: crumbs, title, sub: [...sub, ...prCount(m), ...notStarted(m), ...(choice ? [choice] : [])], tail: [...expanded, progress(m, count, go), ages, ...health()] }), ...(m.alerts && !m.work ? [alertBlock(m.alerts, seen, go, Date.now())] : []), make("div", "w21-hint w21-changed", `Last change ${new Date(m.changedAt ?? m.generatedAt).toTimeString().slice(0, 5)}`),...(m.order && ui.view === "breakdown" && !depth(ui) ? [orderBox(m.order, dropsFor(m.order.rows, m.work?.audit?.pieces ?? [], m.version?.name ?? null, listsDropped(m, ui)))] : []), VIEWS[ui.view](m, seen, go)];
   }
+  const machines = machineFigures(() => page.token, () => draw());
   const needsOf = (own = false) => {
     let owed = failed ? { state: "failed", reason: failed } : answer?.owed ?? { state: "ok" };
     if (own && !failed && answer?.work?.lists?.needs && owed.reading?.includes("questions")) {
@@ -314,8 +317,9 @@ export function statusPage(page) {
   }
   function health() {
     const needs = needsOf();
-    if (needs.owed.state === "absent" && !needs.notes.length && !needs.notReady.length) return [];
-    const box = fleetHealth(needs);
+    const rented = machines.lines();
+    if (needs.owed.state === "absent" && !needs.notes.length && !needs.notReady.length && !rented) return [];
+    const box = fleetHealth(needs, rented);
     box.open = ui.health === "1";
     box.ontoggle = () => {
       const open = box.open ? "1" : "";
@@ -399,6 +403,7 @@ export function statusPage(page) {
     };
     if (ui.view === "breakdown" || has(ui.t)) once("chain", () => fetch("/chain-w21.json"), (v) => { chain = v; });
     if (has(ui.t) && answer && !asked.more.has(ui.t)) readTicket(ui.t);
+    readMoves(has(ui.t) && answer && !answer.tracker && !ui.t.includes("#") ? ui.t : "");
     readStart();
   }
   /** The start view asks for its own part, at most once a minute. */
@@ -430,6 +435,22 @@ export function statusPage(page) {
     if (ui.t === key) draw();
   }
 
+  /** The stage moves of a ticket, asked from Jira each time its page is opened. */
+  async function readMoves(key) {
+    if (key === movesFor) return;
+    movesFor = key;
+    if (!key) return;
+    let got = "failed";
+    try {
+      const r = await ask(queryOf("", { part: "history", t: key }));
+      if (r.ok) got = (await r.json()).events;
+    } catch (_) { got = "failed"; }
+    if (got === "failed" && moves[key]) return;
+    moves = { ...moves, [key]: got };
+    compose();
+    if (ui.t === key) draw();
+  }
+
   async function readClosed(v, gen) {
     try {
       const r = await ask(queryOf(v, { part: "closed" }));
@@ -441,13 +462,24 @@ export function statusPage(page) {
   const refused = (status) => (status === 401 ? (page.token ? `${STALE_LINK}.` : "This tab is not signed in. Open the address that himmelctl ui printed, or log in at /login.")
     : `The status could not be read: the server answered ${status}.`);
 
+  /** A read failed or has no answer yet: what the page shows stays, and it says so. */
+  function lost(why) {
+    const was = failed;
+    failed = why;
+    if (failed === was) redrawAges();
+    else draw();
+    page.onNeeds?.(needsOf());
+  }
+  /** The 30 seconds run from the last answer. After a pause, such as a hidden tab, the read has all of them. */
   async function read(v, gen) {
     let r, next = null;
-    const known = answer && versionOf(answer) === v;
+    const known = answer && versionOf(answer) === v, gap = Date.now() - Date.parse(at.heard ?? "");
+    const silent = gap < PAUSE_MS ? setTimeout(() => { if (gen === reads && host) lost(SILENT); }, READ_LIMIT_MS - gap) : 0;
     try {
       r = await ask(queryOf(v), known && etag ? { "If-None-Match": etag } : {});
       if (r.ok) next = await r.json();
     } catch (_) { r = null; }
+    clearTimeout(silent);
     if (gen !== reads) return;
     if (r?.status === 400 && !known) {
       unknown = `There is no version ${v}. `;
@@ -457,12 +489,7 @@ export function statusPage(page) {
       return;
     }
     const was = failed;
-    if (!r || (!r.ok && r.status !== 304)) {
-      failed = r ? refused(r.status) : "The server does not answer.";
-      if (failed === was) redrawAges();
-      else draw();
-      return page.onNeeds?.(needsOf());
-    }
+    if (!r || (!r.ok && r.status !== 304)) return lost(r ? refused(r.status) : SILENT);
     times(r);
     failed = unknown = "";
     if (r.status === 304) {
@@ -509,6 +536,7 @@ export function statusPage(page) {
   }
   function load() {
     adopt();
+    machines.read();
     const v = ui.v, token = page.token;
     if (running?.v === v && running.token === token) return running.promise;
     if (answer && v && versionOf(answer) !== v) {
