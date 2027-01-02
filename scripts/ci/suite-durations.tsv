@@ -982,7 +982,9 @@ scripts/setup/test-choose-mode.sh	0
 scripts/setup/test-ensure-tools.sh	1
 scripts/setup/test-fill-env.sh	1
 scripts/setup/test-migrate-env-config.sh	1
-scripts/setup/test-migrate-env.sh	374
+scripts/setup/test-migrate-env.sh	125
+scripts/setup/test-migrate-env-b.sh	125
+scripts/setup/test-migrate-env-c.sh	120
 scripts/setup/test-onboard-telegram.sh	0
 scripts/setup/test-setup-preflight.sh	0
 scripts/skill-index/test-ensure-skill-index.sh	10
