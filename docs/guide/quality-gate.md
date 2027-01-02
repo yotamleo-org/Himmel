@@ -20,7 +20,7 @@ an agent proposes them.
    python3 scripts/quality/gate.py accept <the file it names>
    ```
 
-   The commands run once more on your main branch. The green ones are listed, and after your yes they are kept in
+   It lists the commands. After your yes they run once more on your main branch, and the green ones are kept in
    `.himmel/project.conf`. Commit that file, so that everybody in the project has them.
 
 An agent can propose commands. The program keeps them only after your yes in your own terminal.
@@ -57,7 +57,7 @@ The secret scan needs `gitleaks` on your computer. It uses your project's `.gitl
 | `HIMMEL_GATE_TESTS` | all tests |
 | `HIMMEL_GATE_CHANGE_TESTS` | the smaller set for one change, in place of all tests. `{files}` stands for the changed files, `{base}` for the commit where the branch left the main branch |
 
-Change one in your own terminal, in the folder of the project, or on the Configuration page:
+Change one in your own terminal, in the folder of the project:
 
 ```bash
 himmelctl config set HIMMEL_GATE_LINT "npm run lint" --layer project

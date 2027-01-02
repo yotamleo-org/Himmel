@@ -3,7 +3,7 @@
 
 Usage: gate.py settings          the commands of this project, one JSON line
        gate.py try <file>        runs the commands a QA agent proposes once on the main branch, and says which are green there
-       gate.py accept <file>     the same, then asks you and keeps the green ones; only in your own terminal
+       gate.py accept <file>     shows them and asks you, then the same, and keeps the green ones; only in your own terminal
        gate.py run               secret scan, lint and tests for the last commit, and a note of the result for exactly this commit
        gate.py check [<commit>]  reads that note
 
@@ -13,6 +13,7 @@ Exit: 0 green; 1 red, or no green note; 2 not possible, the reason is printed; 3
 """
 import json
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -21,9 +22,10 @@ import tempfile
 import time
 from pathlib import Path
 
-for name in ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
-             "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_PREFIX", "GIT_CONFIG", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT"):
-    os.environ.pop(name, None)
+STEERING = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+            "GIT_PREFIX", "BASH_ENV", "ENV", "SHELLOPTS", "BASHOPTS", "CDPATH")
+for name in [n for n in os.environ if n in STEERING or n.startswith(("GIT_CONFIG", "BASH_FUNC_"))]:
+    os.environ.pop(name)
 
 HERE = Path(__file__).resolve().parent
 KEYS = {"setup": "HIMMEL_GATE_SETUP", "lint": "HIMMEL_GATE_LINT", "tests": "HIMMEL_GATE_TESTS", "change_tests": "HIMMEL_GATE_CHANGE_TESTS"}
@@ -38,7 +40,7 @@ def git(*args, ok=(0,), cwd=None):
     done = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, errors="replace", check=False)
     if done.returncode not in ok:
         stop(f"git {args[0]} failed: {done.stderr.strip()[-200:]}")
-    return done.stdout.strip()
+    return done.stdout.strip() if "-z" not in args else done.stdout
 
 
 def notes():
@@ -69,7 +71,7 @@ def proposal(name):
         stop(f"{name} cannot be read as JSON ({type(e).__name__})")
     wanted = {part: found.get(part) for part in KEYS} if isinstance(found, dict) else {}
     for part, command in wanted.items():
-        if command is not None and (not isinstance(command, str) or not command.strip() or "\n" in command):
+        if command is not None and (not isinstance(command, str) or not command.strip() or re.search(r"[\x00-\x1f\x7f]", command.strip())):
             stop(f'"{part}" in {name} is neither one line of text nor null')
     wanted = {part: command.strip() for part, command in wanted.items() if command}
     for part, command in wanted.items():
@@ -96,7 +98,8 @@ def for_change(command, base, where):
     files = [f for f in files if f]
     if "{files}" in command and not files:
         return None
-    return command.replace("{files}", " ".join(shlex.quote(f) for f in files)).replace("{base}", base)
+    values = {"{files}": " ".join(shlex.quote(f) for f in files), "{base}": base}
+    return re.sub(r"\{files\}|\{base\}", lambda found: values[found.group()], command)
 
 
 def tests_of(chosen, base, where):
@@ -140,14 +143,14 @@ def accept(name):
         stop(f"only the user keeps these commands, in their own terminal, in the folder of the project: python3 scripts/quality/gate.py accept {shlex.quote(name)}", 3)
     if not shutil.which("himmelctl"):
         stop("the command himmelctl was not found; run the himmel install again")
+    print("These commands run now on your main branch, with your rights. The green ones are kept and run from then on before a change is called ready:")
+    for part, command in wanted.items():
+        print(f"  {part}: {command}")
+    if input("Run them, and keep the green ones for this project? [y/N] ").strip().lower() not in ("y", "yes"):
+        stop("nothing ran and nothing was kept", 1)
     good = try_it(wanted)
     if not good:
         stop("none of the commands is green on the main branch, so nothing was kept", 1)
-    print("\nThese are green on your main branch and run from now on before a change is called ready:")
-    for part, command in good.items():
-        print(f"  {part}: {command}")
-    if input("Keep them for this project? [y/N] ").strip().lower() not in ("y", "yes"):
-        stop("nothing was kept", 1)
     for part, command in good.items():
         done = subprocess.run(["himmelctl", "config", "set", KEYS[part], command, "--layer", "project"], check=False)
         if done.returncode:
