@@ -141,6 +141,7 @@ const WORDED = "made-up-listed-value";
 for (const [where, place] of [
   ["the .env", (b: ReturnType<typeof boot>) => { writeFileSync(join(dir, "root", ".env"), `BITBUCKET_EMAIL=${WORDED}\n`); }],
   ["the keyring", (b: ReturnType<typeof boot>) => { b.k.put("BITBUCKET_EMAIL", WORDED); }],
+  ["the keyring, under a name of the user's own", (b: ReturnType<typeof boot>) => { b.k.put("SHOP_STATS_KEY", WORDED); }],
   ["the Telegram bridge's .env", () => { mkdirSync(join(dir, "home", ".claude", "channels", "telegram"), { recursive: true }); writeFileSync(join(dir, "home", ".claude", "channels", "telegram", ".env"), `TELEGRAM_BOT_TOKEN=${WORDED}\n`); }],
   ["the MCP secret folder", () => { mkdirSync(join(dir, "home", ".config", "himmel", "mcp-secrets", "made-up"), { recursive: true }); writeFileSync(join(dir, "home", ".config", "himmel", "mcp-secrets", "made-up", "BITBUCKET_EMAIL"), `${WORDED}\n`); }],
   ["himmel.conf", () => { mkdirSync(join(dir, "home", ".himmel"), { recursive: true }); writeFileSync(join(dir, "home", ".himmel", "himmel.conf"), `TELEGRAM_CHAT_ID=${WORDED}\n`); }],

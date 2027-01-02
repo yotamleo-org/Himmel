@@ -61,7 +61,7 @@ import { telegramGroupWrite } from "./telegram-groups";
 import * as operatorGate from "../himmelctl/lib/operator-gate.js";
 import * as secretStore from "../himmelctl/lib/secret-store.js";
 import * as behaviourConfig from "../himmelctl/lib/behaviour-config.js";
-import { accountCreate, remoteSetup, secretWrite, keyWrite, setupState, verifyDoctor, type SecretResult } from "./setup";
+import { accountCreate, ownName, remoteSetup, secretWrite, keyWrite, setupState, verifyDoctor, type SecretResult } from "./setup";
 import { clearedCookie, createAuth, sessionCookie, writeLogin } from "./login";
 
 const LOOPBACK = "127.0.0.1";
@@ -461,7 +461,9 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     }
     for (const file of held(() => behaviourConfig.configFiles(setupOpts, "JIRA_BASE_URL"), [])) text(file);
     absorb(listed(readConfLayers(env)));
-    const served = await resolveSecretsAsync(root, SECRET_NAMES, env, (status: number) => { if (status === 4) unread = true; else failed = true; });
+    const notRead = (status: number): void => { if (status === 4) unread = true; else failed = true; };
+    const [served, own] = await Promise.all([resolveSecretsAsync(root, SECRET_NAMES, env, notRead), keyringNames(root, env, notRead).then((names) => resolveSecretsAsync(root, names.filter(ownName), env, notRead))]);
+    absorb(Object.values(own).flatMap((v) => [v, keychainText(v)]).filter(Boolean));
     const decoded = Object.fromEntries(Object.entries(served).map(([k, v]) => [k, keychainText(v)]));
     for (const values of [served, decoded]) {
       absorb(envValues("", parseDotEnv, values));

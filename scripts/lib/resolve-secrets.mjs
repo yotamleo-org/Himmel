@@ -106,9 +106,10 @@ export async function keyLayers(root, names, env) {
   return { state, layers };
 }
 
-/** The names, never the values, of every key in the keyring; none while it is locked. */
-export async function keyringNames(root, env) {
-  const { stdout } = await runAsync(['status', '--root', root], env);
+/** The names, never the values, of every key in the keyring; none while it is locked. onFail as in resolveSecretsAsync. */
+export async function keyringNames(root, env, onFail) {
+  const { status, stdout } = await runAsync(['status', '--root', root], env);
+  if (status !== 0 || stdout.includes('listing failed')) onFail?.(status);
   return [...stdout.matchAll(/^keyring item: (\w+)$/gm)].map(([, name]) => name);
 }
 
