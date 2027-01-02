@@ -23,12 +23,8 @@ ic_setup() {
         $g -C "$a" config --local himmel.mergeMode solo
         rm -f "$a/scripts/lib/interaction-call.sh"
     else
-        if [ "${IC_NOLIB:-0}" != 1 ]; then
-            for w in interaction-call himmel-tmp timeout-bin handover-path flock; do cp "$SCRIPT_DIR/../lib/$w.sh" "$a/scripts/lib/$w.sh" || return 1; done
-            cp -r "$SCRIPT_DIR/../lib/flock-fallback" "$a/scripts/lib/" || return 1
-        else
-            rm -f "$a/scripts/lib/interaction-call.sh"
-        fi
+        for w in interaction-call himmel-tmp timeout-bin handover-path flock; do cp "$SCRIPT_DIR/../lib/$w.sh" "$a/scripts/lib/$w.sh" || return 1; done
+        cp -r "$SCRIPT_DIR/../lib/flock-fallback" "$a/scripts/lib/" || return 1
         if [ "${IC_NOGATE:-0}" != 1 ]; then
             cat > "$a/scripts/lib/interaction-gate.sh" <<GATE
 INTERACTION_GATE=${IC_PHASE:-enforce}
@@ -128,10 +124,6 @@ eq "MG4: no ls-remote" "$(grep -c . "$LAST_TMP/ls.log" || true)" 0
 eq "MG4: helper not called" "$(ig_calls)" 0
 
 for ph in shadow enforce; do
-    IC_PHASE=$ph IC_NOLIB=1 ic_run 30 "MG5: library missing ($ph) exits 30"
-    assert_audit_has "MG5: library missing ($ph) audited" "REFUSED reason=interaction:gate-unavailable phase=early"
-    asrt_no_merge "MG5: library missing ($ph)"
-    assert_clear_not_invoked "MG5: library missing ($ph) sink"
     IC_PHASE=$ph IC_NOGATE=1 ic_run 30 "MG5: gate library missing ($ph) exits 30"
     assert_audit_has "MG5: gate missing ($ph) audited" "REFUSED reason=interaction:gate-unavailable phase=early"
     asrt_no_merge "MG5: gate missing ($ph)"

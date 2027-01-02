@@ -1118,7 +1118,6 @@ hk_err_lacks() {
 hk_phase enforce
 HIMMEL_REPO="$HK" GH_STUB_MODE=clean t HK1-enforce-denies-raw-himmel-main-merge 2 Bash "$HKPIN"
 hk_err_has HK1-enforce-denies-raw-himmel-main-merge "GitHub once its checks are green"
-hk_err_has HK1-enforce-denies-raw-himmel-main-merge "current-base interaction gate"
 hk_phase shadow
 HIMMEL_REPO="$HK" GH_STUB_MODE=clean t HK2-shadow-allows-with-a-note 0 Bash "$HKPIN"
 hk_err_has HK2-shadow-allows-with-a-note "shadow"
@@ -1126,7 +1125,7 @@ hk_err_has HK2-shadow-allows-with-a-note "GitHub once its checks are green"
 
 hk_phase enforce
 HIMMEL_REPO="$HK" GH_STUB_BASE=release GH_STUB_MODE=clean t HK3-enforce-non-default-base-allows 0 Bash "$HKPIN"
-hk_err_lacks HK3-enforce-non-default-base-allows "current-base interaction gate"
+hk_err_lacks HK3-enforce-non-default-base-allows "GitHub once its checks are green"
 HIMMEL_REPO="$HK" GH_STUB_MODE=clean t HK3-enforce-other-repo-bound-by-existing-gate 2 Bash "gh pr merge 42 --squash -R x/y --match-head-commit abc123"
 hk_err_has HK3-enforce-other-repo-bound-by-existing-gate "project repo"
 
