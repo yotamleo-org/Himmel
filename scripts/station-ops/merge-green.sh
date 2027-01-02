@@ -61,7 +61,7 @@ queue_put() {
 
 queue_leave() {
     local id in
-    [ -e "$Q/queued/$1" ] || return 0
+    [ -e "$Q/queued/$1" ] || queue_on || return 0
     read -r id in _ <<< "$(queue_look "$1")"
     case "$in" in
         true) gh api graphql -f i="$id" -f query="mutation(\$i:ID!){dequeuePullRequest(input:{id:\$i}){clientMutationId}}" > /dev/null || return 1 ;;
@@ -131,7 +131,7 @@ checks_of() {
 }
 
 one() {
-    local pr="$1" note="$Q/$1" head who line state now merge base review counts red open good lint list files out text rc=0
+    local pr="$1" note="$Q/$1" head who line state now merge base review counts red open good lint list files points out text rc=0
     text="$(cat "$note")" || return 0
     head="$(head -n 1 <<< "$text" | tr -d '[:space:]')"
     [[ $head =~ ^[0-9a-f]{40}$ ]] || { back "$pr" - "the note does not start with a full version"; return; }
@@ -171,10 +171,17 @@ one() {
         protected "$list" <<< "${files#*$'\n'}" || rc=$?
         case "$rc" in
             0) back "$pr" "$head" "changes the protected file $HIT, the line 'guard reader <model>: none' is missing"; return ;;
-            1) ;;
+            1) rc=0 ;;
             *) unread=1; say "$pr waits: main's list of protected paths cannot be used"; return ;;
         esac
     fi
+
+    points="$(node "$HERE/../cr/coderabbit-green.mjs" open "$pr" "$head")" || rc=$?
+    case "$rc:${points:+some}" in
+        0:) ;;
+        1:some) back "$pr" "$head" "CodeRabbit's points are neither repaired nor answered: $(tr '\t' ' ' <<< "${points//$'\n'/; }" | cut -c1-400)"; return ;;
+        *) unread=1; say "$pr waits: CodeRabbit's points could not be read"; return ;;
+    esac
 
     if held "$pr"; then back "$pr" "$head" "stands on the hold list"; return; fi
     if queue_on; then queue_put "$pr" "$head"; return; fi
@@ -222,17 +229,18 @@ ended() {
 }
 
 worse_sums() {
-    local sum blob file
+    local sums sum blob file
+    sums="$(g show "$1:$PORTED")" || return 1
     while read -r sum blob file; do
         [ "$(g rev-parse -q --verify "$1:$file")" = "$blob" ] && [ "$(g show "$1:$file" | sha256sum | cut -d' ' -f1)" = "$sum" ] \
             || printf '%s\n' "$file"
-    done < <(g show "$1:$PORTED" | awk 'NF == 3')
+    done < <(awk 'NF == 3' <<< "$sums")
 }
 
 looked() { awk -F'\t' -v who="$2" '$1 == who { name = $2 } END { print name }' "$REVIEWS/$1"; }
 
 add() {
-    local pr="$1" head="$2" now tree new ours theirs rc=0 not="$1 not handed in:"
+    local pr="$1" head="$2" now tree new ours theirs worse rc=0 not="$1 not handed in:"
     [[ $pr =~ ^[1-9][0-9]*$ && $head =~ ^[0-9a-f]{40}$ ]] || die "add needs the number and the full version"
     if [ $# = 2 ]; then
         [ -r "$REVIEWS/$head" ] || die "$not there is no record of its reviewers"
@@ -244,8 +252,9 @@ add() {
     [ "$now" = "$head" ] || die "$not its version is $now"
     g diff --stat "origin/main...$head" | tail -n 14
     tree="$(g merge-tree --write-tree origin/main "$head")" || die "$not it clashes with main"
-    ours="$(worse_sums origin/main)" theirs="$(worse_sums "$tree")"
-    [ "$(grep -c . <<< "$theirs")" -le "$(grep -c . <<< "$ours")" ] || die "$not the sums of the Go program's checks are worse than main's: ${theirs//$'\n'/ }"
+    ours="$(worse_sums origin/main)" && theirs="$(worse_sums "$tree")" || die "$not $PORTED cannot be read"
+    worse="$(grep -vxF "$ours" <<< "$theirs")"
+    [ -z "$worse" ] || die "$not the sums of the Go program's checks are worse than main's: ${worse//$'\n'/ }"
     if [ -z "${5:-}" ]; then
         protected "$(g show "origin/main:$TRUST")" < <(g -c core.quotePath=false diff --no-renames --name-only "origin/main...$head") || rc=$?
         [ "$rc" != 0 ] || die "$not the protected file $HIT needs a guard reader"

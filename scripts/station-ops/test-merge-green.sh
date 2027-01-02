@@ -49,6 +49,12 @@ cat > "$T/bin/systemctl" <<'CTL'
 #!/usr/bin/env bash
 echo "systemctl $*" >> "$GH_DIR/calls"
 CTL
+cat > "$T/bin/node" <<'NODE'
+#!/usr/bin/env bash
+echo "$*" > "$GH_DIR/asked-points"
+cat "$GH_DIR/points" 2>/dev/null
+exit "$(cat "$GH_DIR/points-rc" 2>/dev/null || echo 0)"
+NODE
 cat > "$T/bin/loginctl" <<'CTL'
 #!/usr/bin/env bash
 cat "$GH_DIR/linger"
@@ -74,6 +80,7 @@ GREEN='[{"name":"tests","bucket":"pass"},{"name":"lint","bucket":"pass"},{"name"
 view() { printf '{"state":"%s","headRefOid":"%s","mergeable":"%s","baseRefName":"%s","reviewDecision":"%s"}\n' "${1:-OPEN}" "${2:-$H}" "${3:-MERGEABLE}" "${4:-main}" "${5:-}" > "$T/gh/view.7"; }
 fresh() {
     rm -rf "$Q" "$INBOX" "$T/gh/merged" "$T/gh/no.7" "$T/gh/during" "$T/gh/line" "$T/gh/line-no" "$T/gh/stuck" "$T/gh/runs" "$HOME/.himmel/state/cp/off.pr-7"
+    rm -f "$T/gh/points" "$T/gh/points-rc"
     mkdir -p "$Q"; : > "$Q/holds"; : > "$T/gh/merged"
     printf '%s\n%s\n' "$H" "$LINES" > "$Q/7"
     echo '{"data":{"repository":{"mergeQueue":null}}}' > "$T/gh/queue"
@@ -101,6 +108,10 @@ fresh; merges "green"
 stays "green, until GitHub says merged"
 has "the checks are read by the noted version itself, all pages" "$(cat "$T/gh/asked")" "--paginate -f o=o -f r=r -f h=$H "
 has "the changed files too" "$(cat "$T/gh/asked-files")" "compare/main...$H "
+is "CodeRabbit's points are asked for at the noted version" "$(cat "$T/gh/asked-points")" "$W/scripts/station-ops/../cr/coderabbit-green.mjs open 7 $H"
+fresh; echo 1 > "$T/gh/points-rc"; printf 'point 2 (minor)\tread p.md\ncomment https://x/1\n' > "$T/gh/points"; comes_back "an open point of CodeRabbit" "neither repaired nor answered: point 2 (minor) read p.md; comment https://x/1"
+fresh; echo 1 > "$T/gh/points-rc"; waits "CodeRabbit's program broke" 75
+fresh; echo 2 > "$T/gh/points-rc"; waits "CodeRabbit's points cannot be read" 75
 run_of() { printf '{"name":"tests","status":"COMPLETED","conclusion":"%s","startedAt":"2027-01-02T10:0%s:00Z","checkSuite":{"workflowRun":{"event":"%s","workflow":{"name":"CI"}}}}' "$1" "$2" "${3:-push}"; }
 LINT='{"name":"lint","bucket":"pass"}'
 fresh; echo "[$(run_of SUCCESS 5),$(run_of FAILURE 1),$LINT]" > "$T/gh/checks.7"; merges "red once, green when it ran again"
@@ -182,6 +193,10 @@ inline; echo 7 > "$Q/holds"; comes_back "a hold in the queue" "hold list"; is "a
 inline; echo 7 > "$Q/holds"; : > "$T/gh/stuck"; round; stays "a hold that could not take it out"; is "a hold that could not take it out: the round's code" "$rc" 75
 fresh; : > "$Q/github-queue"; look false; echo '[{"name":"tests","bucket":"pass"}]' > "$T/gh/checks.7"; round; has "no lint job: the queue runs it, no join" "$(line)" "-f i=PR_7"
 fresh; : > "$Q/github-queue"; look false; echo 'GraphQL: no rights' > "$T/gh/line-no"; comes_back "refused by the queue" "queue refused: GraphQL: no rights"
+fresh; : > "$Q/github-queue"; look true; mv "$T/gh/look" "$T/gh/later"; look false; echo 'connection reset' > "$T/gh/line-no"; during "api graphql -f i=PR_7 -f h=$H" <<< "mv '$T/gh/later' '$T/gh/look'"
+comes_back "put in, but the answer was lost" "queue refused: connection reset"; is "put in, but the answer was lost: taken out" "$(tail -n 1 "$T/gh/line")" "out"
+fresh; : > "$Q/github-queue"; look true; round; is "in the queue by another hand: not put in again" "$(line)" ""; stays "in the queue by another hand"
+echo 7 > "$Q/holds"; comes_back "a hold, in the queue by another hand" "hold list"; is "a hold, in the queue by another hand: taken out" "$(line)" "out"
 fresh; : > "$Q/github-queue"; look false; echo 'Pull request is not mergeable' > "$T/gh/line-no"; round; stays "not mergeable yet, with the queue"
 fresh; : > "$Q/github-queue"; look false; echo 'API rate limit exceeded' > "$T/gh/line-no"; round; stays "GitHub's rate limit, with the queue"
 fresh; : > "$Q/github-queue"; rm "$T/gh/look"; waits "the queue does not answer" 75
@@ -222,6 +237,15 @@ add 21 "$H" m1 m2; has "add, another version: the reason" "$out" "its version is
 change 22 hooks/a.sh two sums; add 22 "$V" m1 m2; refused "protected file" "hooks/a.sh needs a guard reader" 22
 add 22 "$V" m1 m2 m3; has "add, with a guard reader: the line" "$(cat "$Q/22")" "guard reader m3: none"
 change 23 hooks/a.sh three; add 23 "$V" m1 m2 m3; refused "worse sums" "worse than main's: hooks/a.sh" 23
+g checkout -q main; echo old > "$W/hooks/b.sh"; echo new > "$W/hooks/c.sh"
+sum_of() { printf '%s %s %s\n' "$(sha256sum < "$W/$1" | cut -d' ' -f1)" "$(g hash-object "$W/$1")" "$1"; }
+{ sum_of hooks/a.sh; sum_of hooks/b.sh; sum_of hooks/c.sh; } > "$W/core/internal/guards/ported.sha256"
+echo older > "$W/hooks/b.sh"; g add -A; g commit -qm "b.sh is wrong on main"; g push -q origin main
+change 25 app.txt five; add 25 "$V" m1 m2 m3; is "add, a file that is wrong on main too: taken" "$rc" 0
+g checkout -qB pr26 main; echo old > "$W/hooks/b.sh"; echo newer > "$W/hooks/c.sh"; g commit -qam pr26; g push -qf origin "HEAD:refs/pull/26/head"; V="$(g rev-parse HEAD)"; g checkout -q main
+add 26 "$V" m1 m2 m3; refused "one sum repaired and another one broken" "worse than main's: hooks/c.sh" 26
+g checkout -qB pr27 main; g rm -q core/internal/guards/ported.sha256; g commit -qm pr27; g push -qf origin "HEAD:refs/pull/27/head"; V="$(g rev-parse HEAD)"; g checkout -q main
+add 27 "$V" m1 m2 m3; refused "no list of sums" "ported.sha256 cannot be read" 27
 change 24 app.txt four; echo five > "$W/app.txt"; g commit -qam later; g push -q origin main
 add 24 "$V" m1 m2; refused "a clash" "clashes with main" 24
 

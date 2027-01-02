@@ -2262,6 +2262,24 @@ if grepq "$out" 'OK   C77-bridge-stale' && ! grepq "$out" -F 'started by station
 else
     fail "C77 hand restart -> $(printf '%s' "$out" | grep -A1 C77)"
 fi
+rm -f "$t/home/.himmel/state/bridge-restart.sha"
+printf 'z\n' >> "$t/repo/scripts/lib/a.sh"
+GIT_COMMITTER_DATE='@1793300000 +0000' git -C "$t/repo" -c user.name=t -c user.email=t@t commit -q -am 'fix: queued lib change (#77)'
+fake_systemctl "$t/probe" enabled 424242 0 '@1793300600'
+echo 'echo 1793301200' > "$t/landed-gh"
+out="$(LANDED_AT_GH="$t/landed-gh" c77_run)"
+if grepq "$out" 'WARN C77-bridge-stale' && grepq "$out" -F 'fix: queued lib change'; then
+    pass "C77 -> WARN (poller started after the commit was built and before it was merged)"
+else
+    fail "C77 started between build and merge -> $(printf '%s' "$out" | grep -A1 C77)"
+fi
+echo 'echo 1793300300' > "$t/landed-gh"
+out="$(LANDED_AT_GH="$t/landed-gh" c77_run)"
+if grepq "$out" 'OK   C77-bridge-stale' && ! grepq "$out" 'WARN C77-bridge-stale'; then
+    pass "C77 -> OK (poller started after the merge)"
+else
+    fail "C77 started after the merge -> $(printf '%s' "$out" | grep -A1 C77)"
+fi
 fake_systemctl "$t/probe" notfound
 out="$(HIMMEL_DOCTOR_SYSTEMCTL="$t/probe/systemctl" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color --only C77 --root "$t/repo" 2>&1)"
 if ! grepq "$out" 'WARN C77-bridge-stale' && ! grepq "$out" 'FAIL C77-bridge-stale'; then
