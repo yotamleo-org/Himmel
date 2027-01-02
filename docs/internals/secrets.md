@@ -13,6 +13,36 @@ A variable in the environment wins over the keyring. A terminal opened before a 
 changed or moved can therefore still use the old value: the health check (`C75-secrets`) names
 each secret whose value in the environment differs from the one in the keyring, never a value.
 
+## A password vault as the home of your keys
+
+`keys.store` in `~/.himmel/config.json` names one store for all keys: `keyring` (the default)
+or `1password`. With a vault, the vault is the home and this computer's keyring holds
+a copy. Programs read only the copy, so nothing waits for a network or meets a request limit.
+
+1. In 1Password make a vault named `Himmel` (small letters do as well) and a service account that reaches only that vault,
+   with read and write.
+2. Choose it: `himmelctl config set keys.store 1password`.
+3. `himmel-secrets connect` installs the maker's own package for that vault, asks for the token of
+   the access, names the keys that are not in the vault yet, those with another value there and those
+   that only the vault has, and asks for a yes. Then the missing ones are copied, each way, and where
+   the values differ the vault's is taken; the other one is kept for 7 days.
+
+This was tried once from start to end with a real 1Password account (January 2027, on Linux).
+
+From then on `put`, `restore` and removing a key change the vault first and then the copy; when the
+vault refuses, nothing changes. `himmel-secrets sync` takes what was changed in the vault. A key
+that was deleted in the vault stays in the copy until it is removed here.
+
+The token stays in the keyring, and no verb hands it out. Saving it, removing it, `connect` and `sync` are refused in an agent's session. The page's password, the sudo password
+and keys saved with `--project` belong to this computer and never go to the vault.
+`himmel-secrets projects` names the folders that have such keys, and `get` and `status` read them with
+`--kept-for <folder>`, also when the folder is gone; `put --remove --kept-for <folder>` removes one.
+After a project's folder was moved, its keys have to be saved again for the new folder.
+
+A further vault is one folder `scripts/lib/key-stores/<name>/` with its `package.json`, lockfile and a
+`store.mjs` whose `open(token, settings)` gives `all()`, `put(name, value)` and `remove(name)`, and
+its name in the list of `keys.store` in `scripts/himmelctl/lib/luna-config.js`.
+
 ## Slot names
 
 A slot name is letters, digits and `_` only. A name containing `/`, `\`, `..` or a NUL

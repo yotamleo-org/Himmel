@@ -36,8 +36,13 @@ conventions below keep that working at any team size.
 
 ## Commit checks
 
-Three checks run at the commit, all wired in `.pre-commit-config.yaml`: `gitleaks` (secrets),
-`leak-classes` (home paths, addresses, host names) and `artifact-leakage` (generated files).
+Four checks run at the commit, all wired in `.pre-commit-config.yaml`: `gitleaks` (secrets),
+`leak-classes` (home paths, addresses, host names), `artifact-leakage` (generated files) and
+`recorded-sessions` (the record of an agent's session). The last one looks again at every commit of a push,
+and at the changed files of a pull request.
+
+Does a test need a new made-up session? Add one line to `scripts/hooks/recorded-sessions-allowed.tsv`:
+the path, a tab, the reason. Made-up sessions that are on main already may change without a line.
 
 ShellCheck (shell scripts) does not run at the commit, but before an upload and on GitHub.
 

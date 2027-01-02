@@ -1938,6 +1938,25 @@ test('an active provider-health cooldown skips the provider and an expired one a
   assert.equal(expired.r.lane, 'opus');
 });
 
+test('a cooldown that names an account ends at the switch to another one', () => {
+  const file = join(makeTmpDir('cooldown-account-'), '.claude.json');
+  const before = process.env.CLAUDE_ACCOUNT_CONFIG;
+  process.env.CLAUDE_ACCOUNT_CONFIG = file;
+  const cools = (row) => activeCooldowns({ [row.provider ?? 'anthropic']: { ...COOLING.anthropic, ...row } }, at('2026-12-08T12:00:00Z')).size === 1;
+  try {
+    assert.equal(cools({ account: '0123456789abcdef' }), true, 'no sign-in to compare with');
+    writeFileSync(file, JSON.stringify({ oauthAccount: { accountUuid: 'uuid-cooldown' } }));
+    const mine = createHash('sha256').update('uuid-cooldown').digest('hex').slice(0, 16);
+    assert.equal(cools({ account: mine }), true, 'the same account');
+    assert.equal(cools({ account: '0123456789abcdef' }), false, 'another account');
+    assert.equal(cools({}), true, 'no account named');
+    assert.equal(cools({ provider: 'openai-codex', account: '0123456789abcdef' }), true, 'another provider');
+  } finally {
+    if (before === undefined) delete process.env.CLAUDE_ACCOUNT_CONFIG;
+    else process.env.CLAUDE_ACCOUNT_CONFIG = before;
+  }
+});
+
 test('a missing, unreadable or malformed provider-health.json reads as healthy', () => {
   const dir = makeTmpDir('provider-health-');
   assert.deepEqual(readProviderHealth(join(dir, 'absent.json')), {});

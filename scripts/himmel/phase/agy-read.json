@@ -1,0 +1,33 @@
+{
+  "format": 1,
+  "groups": [
+    {
+      "id": "agy-read",
+      "event": "PreToolUse",
+      "matcher": "Read",
+      "harnesses": [
+        "antigravity"
+      ],
+      "members": [
+        {
+          "script": "scripts/hooks/block-antigravity-read-fence.sh",
+          "guard": "block-antigravity-read-fence",
+          "order": 0,
+          "timeout_ms": 9500
+        },
+        {
+          "script": "scripts/hooks/block-read-secrets.sh",
+          "guard": "block-read-secrets",
+          "order": 1,
+          "timeout_ms": 9500
+        },
+        {
+          "script": "scripts/hooks/peer-taint-gate.sh",
+          "guard": "peer-taint-gate",
+          "order": 2,
+          "timeout_ms": 9500
+        }
+      ]
+    }
+  ]
+}
