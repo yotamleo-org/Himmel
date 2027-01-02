@@ -68,7 +68,8 @@ The worker follows `.claude/commands/drift-fix.md` and brings one PR per row, on
 
 | Row | How it goes |
 |---|---|
-| Skill or copied-in part | one skill per PR; the worker reads what changed, because our agents obey that text |
+| Skill | GitHub opens one PR per skill at night (`update-proposals.yml`); the worker reads what changed, because our agents obey that text, then closes and reopens the PR to start its checks |
+| Copied-in part | one part per PR; the worker reads what changed, for the same reason |
 | Our fork | one fork per PR; a conflict is rebased there, never deferred; only a fork the operator holds stays behind |
 | Pinned tool, CI image | one tool per PR |
 | Station tool | proven on a test VM before its pin lands |
