@@ -15,7 +15,9 @@ HLS playlists settle (X_MEDIA_SETTLE_MS, default 8000).
 
 A video is a direct https://video.twimg.com/...mp4 when the page carries one;
 a streamed (blob:) video resolves to its HLS master playlist from the captured
-network URLs, matched by the media id in its poster (hls: true).
+network URLs, matched by the media id in its poster (hls: true). A poster that
+is a picture of its own names no id: such a video gets the one playlist no
+poster names, and only when it is the page's only such video.
 
 Exit: 0 ok, 3 scrapling not installed, 4 login_wall/no_media, 5 removed,
 6 fetch error. Runs under the scrapling venv python (requirements-scrapling.txt);
@@ -43,6 +45,7 @@ ATTR = re.compile(r'\b(src|poster)="([^"]*)"')
 SOURCE_SRC = re.compile(r'<source\b[^>]*\bsrc="([^"]*)"')
 IMAGE_RE = re.compile(r"^https://pbs\.twimg\.com/media/([A-Za-z0-9_-]+)(?:\.(?:jpe?g|png|webp))?(?:\?(.*))?$")
 POSTER_ID = re.compile(r"/(?:amplify_video_thumb|ext_tw_video_thumb)/(\d+)/")
+MASTER_RE = re.compile(r"^https://video\.twimg\.com/(?:amplify_video|ext_tw_video)/(\d+)/(?:pu/)?pl/[A-Za-z0-9_-]+\.m3u8(?:\?.*)?$")
 
 
 def _https_host(u, host):
@@ -90,11 +93,35 @@ def _image(src):
 
 
 def _hls_master(media_id, net_urls):
-    pat = re.compile(rf"^https://video\.twimg\.com/(?:amplify_video|ext_tw_video)/{media_id}/pl/[A-Za-z0-9_-]+\.m3u8(?:\?.*)?$")
     for u in net_urls:
-        if pat.match(u):
+        m = MASTER_RE.match(u)
+        if m and m.group(1) == media_id:
             return u
     return None
+
+
+def _attrs(tag):
+    return {k: htmllib.unescape(v) for k, v in ATTR.findall(tag.split(">", 1)[0])}
+
+
+def _mp4(tag, attrs):
+    src = attrs.get("src") or ""
+    if not src:
+        s = SOURCE_SRC.search(tag)
+        src = htmllib.unescape(s.group(1)) if s else ""
+    return src if _https_host(src, VIDEO_HOST) and urlparse(src).path.endswith(".mp4") else None
+
+
+def _unnamed_id(page_html, net_urls):
+    """The media id of the page's only streamed video whose poster names none
+    (a cover picture of its own): the one loaded playlist no poster names.
+    None when the page leaves a choice."""
+    tags = [t for t in MEDIA_TAG.findall(page_html) if t.startswith("<video")]
+    unnamed = [t for t in tags
+               if not _mp4(t, _attrs(t)) and not POSTER_ID.search(_attrs(t).get("poster", ""))]
+    loaded = {m.group(1) for m in map(MASTER_RE.match, net_urls) if m}
+    left = loaded - set(POSTER_ID.findall(page_html))
+    return left.pop() if len(unnamed) == 1 and len(left) == 1 else None
 
 
 def extract_media(page_html, status_id, net_urls):
@@ -104,21 +131,19 @@ def extract_media(page_html, status_id, net_urls):
     items = []
     for tag in MEDIA_TAG.finditer(region):
         t = tag.group(0)
-        attrs = {k: htmllib.unescape(v) for k, v in ATTR.findall(t.split(">", 1)[0])}
+        attrs = _attrs(t)
         if t.startswith("<img"):
             u = _image(attrs.get("src", ""))
             if u:
                 items.append({"kind": "image", "url": u, "hls": False})
             continue
-        src = attrs.get("src") or ""
-        if not src:
-            s = SOURCE_SRC.search(t)
-            src = htmllib.unescape(s.group(1)) if s else ""
-        if _https_host(src, VIDEO_HOST) and urlparse(src).path.endswith(".mp4"):
+        src = _mp4(t, attrs)
+        if src:
             items.append({"kind": "video", "url": src, "hls": False})
             continue
         pid = POSTER_ID.search(attrs.get("poster", ""))
-        master = _hls_master(pid.group(1), net_urls) if pid else None
+        media_id = pid.group(1) if pid else _unnamed_id(page_html, net_urls)
+        master = _hls_master(media_id, net_urls) if media_id else None
         if not master:
             return {"status": "error", "detail": "video without a direct mp4 or a captured HLS playlist"}
         items.append({"kind": "video", "url": master, "hls": True})

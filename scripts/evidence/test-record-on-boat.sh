@@ -91,18 +91,24 @@ cat > "$SUITE/bin/boat" <<'SH'
 #!/usr/bin/env bash
 mode="$(cat "$SUITE/mode")"
 verb="$1"; shift
+ended() {
+    if [ "$limit" -le 600 ]; then jq -cn --argjson rc "$1" --arg e "${2:-}" '{exitCode: $rc, stderr: $e}'; return; fi
+    jq -cn --argjson rc "$1" --arg e "${2:-}" '{processId: 5, type: "attached"}, ($e | scan("(?s).{1,20}") | {type: "stderr", data: .}), {exitCode: $rc, status: "exited", type: "exit"}'
+}
 case "$verb" in
     push) echo push >> "$SUITE/calls" ;;
     exec)
+        limit="$4"
         for a; do last="$a"; done
         case "$last" in
             *': himmel-record '*)
                 echo run >> "$SUITE/calls"
+                echo "$limit" > "$SUITE/limit"
                 printf '%s' "$last" > "$SUITE/command"
                 q="'\\''"
                 : > "$SUITE/stored"
                 [ "$#" != 8 ] || [ "$6 $7" != "bash -c" ] || printf "bash -c '%s'" "${last//\'/$q}" > "$SUITE/stored"
-                [ "$mode" != tool ] || { printf '{"exitCode":2,"stderr":"noise\\nEVIDENCE-REFUSED tool-checksum bun\\n"}\n'; exit 1; }
+                [ "$mode" != tool ] || { ended 2 $'noise\nEVIDENCE-REFUSED tool-checksum bun\n'; exit 1; }
                 if [ "$mode" = stop ]; then kill -TERM "$PPID"; exit 1; fi
                 rm -rf "$SUITE/remote"
                 : > "$SUITE/out"
@@ -118,9 +124,9 @@ case "$verb" in
                 [ "$mode" != sum ] || printf 'x\n' >> "$SUITE/remote/after/side.json"
                 [ "$mode" != media ] || printf 'x\n' >> "$SUITE/remote/after/recording.mp4"
                 [ "$mode" != nomutant ] || rm -rf "$SUITE/remote/mutant"
-                [ "$mode" != rc ] || { printf '{"exitCode":1}\n'; exit 1; }
-                [ "$mode" != claim ] || { printf '{"exitCode":1,"stderr":"EVIDENCE-RECORDED side=before claim=fails\\nEVIDENCE-REFUSED claim-mismatch side=after exit=1\\nrecord: claim line read: fixture\\u001b last line\\nnoise\\n"}\n'; exit 1; }
-                printf '{"exitCode":0}\n' ;;
+                [ "$mode" != rc ] || { ended 1; exit 1; }
+                [ "$mode" != claim ] || { ended 1 $'EVIDENCE-RECORDED side=before claim=fails\nEVIDENCE-REFUSED claim-mismatch side=after exit=1\nrecord: claim line read: fixture\e last line\nnoise\n'; exit 1; }
+                ended 0 ;;
             *) echo setup >> "$SUITE/calls"; printf '%s' "$last" > "$SUITE/setup";printf '{"exitCode":0}\n' ;;
         esac ;;
     info) echo ask >> "$SUITE/calls"; printf '{"sandbox":{"id":"bx_t1","state":"idle"}}\n' ;;
@@ -130,7 +136,8 @@ case "$verb" in
         rc=0; [ "$mode" != rc ] || rc=1
         case "${2:-}" in
             cmd_*) jq -cn --rawfile d "$SUITE/out" '{commandId: "cmd_t1", data: $d, done: true, offset: 0, nextOffset: ($d | length), size: ($d | length), stream: "stdout"}' ;;
-            *) jq -cn --rawfile c "$SUITE/stored" --argjson rc "$rc" '{commands: [{commandId: "cmd_t1", sandboxId: "bx_t1", status: "exited", startedAt: "2026-12-25T10:00:00Z", finishedAt: "2026-12-25T10:01:00Z", exitCode: $rc,outputTruncated: false, command: $c}]}' ;;
+            *) jq -cn --rawfile c "$SUITE/stored" --argjson rc "$rc" '{commands: [{commandId: "cmd_t1", sandboxId: "bx_t1", status: "exited", startedAt: "2026-12-25T10:00:00Z", finishedAt: "2026-12-25T10:01:00Z", exitCode: $rc,outputTruncated: false, command: $c}]}' |
+                if [ "$mode" = late ] && [ "$(grep -c '^ask' "$SUITE/calls")" -lt 5 ] || [ "$mode" = never ]; then jq -c '.commands[0] |= (.status = "running" | .exitCode = null | .finishedAt = null)'; else cat; fi ;;
         esac ;;
     scp)
         echo fetch >> "$SUITE/calls"
@@ -164,7 +171,8 @@ case "$verb" in
     rm) echo drain >> "$SUITE/calls" ;;
 esac
 SH
-chmod +x "$SUITE/bin/gh" "$SUITE/bin/boat" "$SUITE/bin/instabox"
+printf '#!/bin/sh\n' > "$SUITE/bin/sleep"
+chmod +x "$SUITE/bin/gh" "$SUITE/bin/boat" "$SUITE/bin/instabox" "$SUITE/bin/sleep"
 export PATH="$SUITE/bin:$PATH"
 
 limit() { jq -cn --argjson m "$1" '{kind: "instabox", org: "demo"} + if $m then {maxCredit: $m} else {} end' > "$SUITE/entry"; }
@@ -206,6 +214,13 @@ grep -qF 'releases/download/v9.9.9/gitleaks_9.9.9_linux_x64.tar.gz' "$SUITE/setu
 grep -qF 'releases/download/v6.6.6/shfmt_v6.6.6_linux_amd64' "$SUITE/setup" && grep -qF "echo '$SF_SHA  himmel-rec/tool/shfmt' | sha256sum -c --quiet" "$SUITE/setup" \
     && grep -qF 'sudo install -m 0755 himmel-rec/tool/shfmt /usr/local/bin/shfmt' "$SUITE/setup" \
     && pass "14391 the sandbox gets the pinned shfmt, checked by its sum" || bad "14391 shfmt"
+[ "$(cat "$SUITE/limit")" = 1200 ] && pass "13851 three sides of five minutes fit into the run on Boat" || bad "13851 limit ($(cat "$SUITE/limit"))"
+reset late; run
+[ "$RC" -eq 0 ] && [ "$(jq -r '.history.commands[0].status' "$SUITE/rec/boat.json")" = exited ] \
+    && pass "13851 Boat's own record comes late: it is asked again until it has the end" || bad "13851 late record (rc=$RC; got: $(head3))"
+reset never; run
+[ "$RC" -ne 0 ] && grep -q '^EVIDENCE-REFUSED boat-unproven' <<<"$OUT" \
+    && pass "13851 Boat's own record never gets the end: refused" || bad "13851 record without an end (rc=$RC; got: $(head3))"
 cp "$FIX/.github/ci-image/Dockerfile" "$SUITE/Dockerfile.keep"
 printf 'ARG SHFMT_VERSION=6.6.6\n' > "$FIX/.github/ci-image/Dockerfile"
 reset; run
