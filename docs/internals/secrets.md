@@ -37,6 +37,8 @@ that was deleted in the vault stays in the copy until it is removed here.
 
 The token stays in the keyring, and no verb hands it out. Saving it, removing it, `connect` and `sync` are refused in an agent's session. The page's password, the sudo password
 and keys saved with `--project` belong to this computer and never go to the vault.
+`himmel-secrets projects` names the folders that have such keys, and `get` and `status` read them with
+`--kept-for <folder>`, also when the folder is gone.
 
 A further vault is one folder `scripts/lib/key-stores/<name>/` with its `package.json`, lockfile and a
 `store.mjs` whose `open(token, settings)` gives `all()`, `put(name, value)` and `remove(name)`, and

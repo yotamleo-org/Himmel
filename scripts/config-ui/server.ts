@@ -462,8 +462,9 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     for (const file of held(() => behaviourConfig.configFiles(setupOpts, "JIRA_BASE_URL"), [])) text(file);
     absorb(listed(readConfLayers(env)));
     const notRead = (status: number): void => { if (status === 4) unread = true; else failed = true; };
-    const [served, own] = await Promise.all([resolveSecretsAsync(root, SECRET_NAMES, env, notRead), keyringNames(root, env, notRead).then((names) => resolveSecretsAsync(root, names.filter(ownName), env, notRead))]);
-    const ofProjects = await Promise.all((await keyringProjects(env, notRead)).map(async (path) => resolveSecretsAsync(path, (await keyringNames(path, env, notRead, ["--project"])).filter(ownName), env, notRead)));
+    const stored = (names: string[], at = "/", flags: string[] = []) => resolveSecretsAsync(at, names.filter(ownName), { ...env, CREDENTIALS_DIRECTORY: "", ...Object.fromEntries(names.filter(ownName).map((n) => [n, ""])) }, notRead, flags);
+    const [served, own] = await Promise.all([resolveSecretsAsync(root, SECRET_NAMES, env, notRead), keyringNames(root, env, notRead).then((names) => stored(names))]);
+    const ofProjects = await Promise.all((await keyringProjects(env, notRead)).map(async (path) => stored(await keyringNames("/", env, notRead, ["--kept-for", path]), "/", ["--kept-for", path])));
     absorb([own, ...ofProjects].flatMap((m) => Object.values(m)).flatMap((v) => [v, keychainText(v)]).filter(Boolean));
     const decoded = Object.fromEntries(Object.entries(served).map(([k, v]) => [k, keychainText(v)]));
     for (const values of [served, decoded]) {
@@ -633,6 +634,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
 
   const here = stationRoot(projectRoot);
   const projectsNow = () => readProjects(env, here);
+  const isItself = (path: string): boolean => { try { return realpathSync(path) === path; } catch { return false; } };
   type FeedRun = {
     startedAt: number; done: boolean; body?: string; error?: string; at: number; promise: Promise<void>;
     epoch: number; progress: Progress | null; waiters: (() => void)[];
@@ -1166,6 +1168,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       if (path === "/api/keys" && req.method === "GET") {
         const asked = new URL(req.url).searchParams.get("project"), project = projectsNow().list.find((p) => p.name === asked);
         if (asked !== null && !project) return json({ error: "unknown project" }, 400);
+        if (project && !isItself(project.path)) return json({ error: "the folder of this project is gone or leads to another place; set the project up again" }, 409);
         return json(redactOut(await keyList(keyOpts, project)));
       }
       if (path === "/api/vm" && req.method === "GET") { const v = readVm(); return json(redactOut(v.body), v.status); }
@@ -1197,6 +1200,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         if (path === "/api/config/key") {
           const asked = (b as Record<string, unknown>).project, project = projectsNow().list.find((p) => p.name === asked);
           if (asked !== undefined && !project) return json({ error: "unknown project" }, 400);
+          if (project && !isItself(project.path)) return json({ error: "the folder of this project is gone or leads to another place; set the project up again" }, 409);
           const held = project ? await keyringNames(project.path, setupOpts.env, undefined, ["--project"]) : await keyringNames(setupOpts.himmelRoot, setupOpts.env);
           return setupWriteRoute(() => {
             const r = keyWrite(b as Record<string, unknown>, setupOpts, held, project);

@@ -1,6 +1,5 @@
 import { test, expect, afterEach } from "bun:test";
-import { execFileSync } from "node:child_process";
-import { appendFileSync, chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startServer } from "../server";
@@ -143,20 +142,14 @@ for (const [where, place] of [
   ["the .env", (b: ReturnType<typeof boot>) => { writeFileSync(join(dir, "root", ".env"), `BITBUCKET_EMAIL=${WORDED}\n`); }],
   ["the keyring", (b: ReturnType<typeof boot>) => { b.k.put("BITBUCKET_EMAIL", WORDED); }],
   ["the keyring, under a name of the user's own", (b: ReturnType<typeof boot>) => { b.k.put("SHOP_STATS_KEY", WORDED); }],
-  ["the keyring, for one project", (b: ReturnType<typeof boot>) => {
-    const shop = join(realpathSync(dir), "shop"), cache = join(dir, "home", ".claude", "himmel");
-    execFileSync("git", ["init", "-q", shop]);
-    mkdirSync(cache, { recursive: true });
-    writeFileSync(join(cache, "state.json"), JSON.stringify({ targets: {}, given: { [shop]: {} } }));
-    b.k.putProject("SHOP_STATS_KEY", WORDED, shop);
-  }],
+  ["the keyring, for one project whose folder is gone", (b: ReturnType<typeof boot>) => { b.k.putProject("SHOP_STATS_KEY", WORDED, join(dir, "shop")); }],
   ["the Telegram bridge's .env", () => { mkdirSync(join(dir, "home", ".claude", "channels", "telegram"), { recursive: true }); writeFileSync(join(dir, "home", ".claude", "channels", "telegram", ".env"), `TELEGRAM_BOT_TOKEN=${WORDED}\n`); }],
   ["the MCP secret folder", () => { mkdirSync(join(dir, "home", ".config", "himmel", "mcp-secrets", "made-up"), { recursive: true }); writeFileSync(join(dir, "home", ".config", "himmel", "mcp-secrets", "made-up", "BITBUCKET_EMAIL"), `${WORDED}\n`); }],
   ["himmel.conf", () => { mkdirSync(join(dir, "home", ".himmel"), { recursive: true }); writeFileSync(join(dir, "home", ".himmel", "himmel.conf"), `TELEGRAM_CHAT_ID=${WORDED}\n`); }],
 ] as const) {
   test(`a listed secret is masked whatever its name or store: ${where}`, async () => {
     let t = Date.now();
-    const b = boot(() => t, { STUB_LEAK: WORDED, BITBUCKET_EMAIL: "" });
+    const b = boot(() => t, { STUB_LEAK: WORDED, BITBUCKET_EMAIL: "", SHOP_STATS_KEY: "another-value" });
     expect(await (await b.preview()).text()).toContain(WORDED);
     place(b);
     t += 6_000;

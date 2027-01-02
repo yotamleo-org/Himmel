@@ -1,7 +1,7 @@
 // Promise: a key under a name of the user's own, for the computer or for one project, is saved only with the page's password, stands in the list without its value, reaches a script that asks for it by name, and no name of Himmel's own is taken.
 import { test, expect, beforeEach, afterEach, setDefaultTimeout } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startServer } from "../server";
@@ -89,12 +89,15 @@ test("a key of one project goes before the one for all, and no other project get
   const start = ring();
   for (const [name, project] of [["SHOP_STATS_KEY", "nowhere"], ["SHOP_STATS_KEY", shop], ["OPENAI_API_KEY", "shop"], ["HIMMEL_VAULT_TOKEN", "shop"]]) expect([name, (await save(name, "shop-value", password, project)).status]).toEqual([name, 400]);
   expect((await save("SHOP_STATS_KEY", "shop-value", "guess", "shop")).status).toBe(401);
+  renameSync(shop, `${shop}-old`);
+  symlinkSync(blog, shop);
+  expect((await save("SHOP_STATS_KEY", "shop-value", password, "shop")).status).toBe(409);
   expect(ring()).toBe(start);
 });
 
 test("a name that Himmel uses, or that does not read like a key, is refused", async () => {
   const start = ring();
-  for (const name of ["HIMMEL_UI_LOGIN", "HIMMELCTL_SUDO_PASSWORD", "HIMMEL_OTHER_TOKEN", "TELEGRAM_BRIDGE_BOT_TOKEN", "XAI_API_KEY", "ANTHROPIC_AUTH_TOKEN", "GH_TOKEN", "NODE_OPTIONS", "PATH", "ARMAUTOMERGE", "shop_key", "SHOP_KEY=1", ""]) {
+  for (const name of ["HIMMEL_UI_LOGIN", "HIMMELCTL_SUDO_PASSWORD", "HIMMEL_OTHER_TOKEN", "TELEGRAM_BRIDGE_BOT_TOKEN", "XAI_API_KEY", "ANTHROPIC_AUTH_TOKEN", "GH_TOKEN", "NPM_TOKEN", "NODE_OPTIONS", "PATH", "ARMAUTOMERGE", "shop_key", "SHOP_KEY=1", ""]) {
     expect([name, (await save(name, "shop-value")).status]).toEqual([name, 400]);
   }
   expect((await save("SHOP_STATS_KEY", "two words")).status).toBe(400);

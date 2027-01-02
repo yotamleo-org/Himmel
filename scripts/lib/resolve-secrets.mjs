@@ -66,9 +66,9 @@ export function resolveSecrets(root, names, env) {
 }
 
 /** resolveSecrets off the event loop: a wedged Secret Service holds the promise, never the process. Never rejects; a timeout or failure gives what was served so far and calls onFail (exit 1 only says no name is held; exit 3, asked for here, that a value could not be read, exit 4 that the key store is locked or its check failed). */
-export async function resolveSecretsAsync(root, names, env, onFail) {
+export async function resolveSecretsAsync(root, names, env, onFail, flags = []) {
   if (names.length === 0) return {};
-  const { status, stdout } = await runAsync(getArgs(root, ['--tell-unanswered', '--null', ...names]), env);
+  const { status, stdout } = await runAsync(getArgs(root, ['--tell-unanswered', '--null', ...flags, ...names]), env);
   if (status !== 0 && status !== 1) onFail?.(status);
   return parseServed(stdout, names, '\0');
 }
@@ -106,7 +106,7 @@ export async function keyLayers(root, names, env) {
   return { state, layers };
 }
 
-/** The names, never the values, of every key in the keyring, or with --project in flags of every key that belongs to the project at root; none while it is locked. onFail as in resolveSecretsAsync. */
+/** The names, never the values, of every key in the keyring, or with --project in flags of every key that belongs to the project at root, with --kept-for <folder> of every key kept for that folder, whatever stands there now; none while it is locked. onFail as in resolveSecretsAsync. */
 export async function keyringNames(root, env, onFail, flags = []) {
   const { status, stdout } = await runAsync(['status', '--root', root, ...flags], env);
   if (status !== 0 || stdout.includes('listing failed')) onFail?.(status);
@@ -117,7 +117,7 @@ export async function keyringNames(root, env, onFail, flags = []) {
 export async function keyringProjects(env, onFail) {
   const { status, stdout } = await runAsync(['projects'], env);
   if (status !== 0) onFail?.(status);
-  return stdout.split('\n').filter((path) => path && existsSync(path));
+  return stdout.split('\n').filter(Boolean);
 }
 
 /** Store one value in the keyring through `put --stdin`; true on success. Call only when unlocked. */
