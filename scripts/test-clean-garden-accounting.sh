@@ -34,7 +34,7 @@ TMP_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/himmel-clean-accounting.XXXXXX")
 . "$SCRIPT_DIR/lib/testlib-fixture-root-guard.sh"
 CANON_ROOT=$(canon_path "$TMP_ROOT") || { echo "setup: canon_path failed for the fixture root" >&2; exit 1; }
 TMP_ROOT="$CANON_ROOT"
-export HOME="$TMP_ROOT/home" TMPDIR="$TMP_ROOT/tmp" HIMMEL_WORKTREE_LOG_DIR="$TMP_ROOT/worktree-logs"
+export HOME="$TMP_ROOT/home" TMPDIR="$TMP_ROOT/tmp" HIMMEL_WORKTREE_LOG_DIR="$TMP_ROOT/worktree-logs" HIMMEL_TMP_ROOT="$TMP_ROOT/scratch"
 mkdir -p "$HOME" "$TMPDIR" || { echo "setup: cannot make the fixture home" >&2; exit 1; }
 unset T3CODE_HOME T3_USERDATA CLAUDE_CONFIG_DIR HIMMEL_INSTALLED_PLUGINS_JSON
 TMP_ROOT_UNIX="$TMP_ROOT"

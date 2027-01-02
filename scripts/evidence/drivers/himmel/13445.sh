@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # verify: fix
-# mutate: scripts/config-ui/status-reader.ts::      null,
+# mutate: scripts/config-ui/status-reader.ts::      ...(first ? [] : [null]),
 # tools: bun
 # evidence: GET /api/status, served by the real config UI server (Bun, https://bun.com/docs/api/http), answers within one second while GitHub and the open-questions program are still being read, says which of the two, and a failing GitHub still ends as failed
 # not-shown: the page drawn in a browser (the Playwright journey in scripts/config-ui/tests/e2e/status.e2e.ts, https://playwright.dev), a live GitHub and the time of the first look on a station
@@ -40,7 +40,7 @@ async function server(name: string, fails: boolean) {
   const writer = spawn("sh", ["-c", `while [ ! -e '${gate}' ]; do [ -p '${doc}' ] || exit; sleep 0.1; done; while [ -p '${doc}' ]; do printf '## Live state\\n' > '${doc}'; sleep 0.2; done`], { detached: true, stdio: "ignore" });
   appendFileSync(join(root, "writers"), `${writer.pid}\n`);
   writer.unref();
-  const env = { PATH: process.env.PATH, HANDOVER_DIR: join(dir, "handover"), CONFIG_UI_IDLE_MS: "60000", CONFIG_UI_HIMMELCTL: resolve("scripts/config-ui/tests/stub-himmelctl.js"),
+  const env = { PATH: process.env.PATH, HANDOVER_DIR: join(dir, "handover"), CONFIG_UI_IDLE_MS: "60000", HIMMEL_STATUS_OPERATOR_VIEW: "on", CONFIG_UI_HIMMELCTL: resolve("scripts/config-ui/tests/stub-himmelctl.js"),
     NODE_ENV: "test", HOME: dir, HIMMEL_CONFIG_DIR: join(dir, "conf"), HIMMEL_FLEET_T3_DB_TTL_MS: "0", ...db.env, ...src.env, GH_CMD: gh, HIMMEL_CHIEF_DOC: doc };
   const s = startServer({ onIdle: () => {}, port: 0, token: "e".repeat(64), env });
   const get = async (ms: number) => {
