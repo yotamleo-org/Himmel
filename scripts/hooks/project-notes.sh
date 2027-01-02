@@ -7,7 +7,9 @@ set -uo pipefail
 [ -t 0 ] || cat >/dev/null
 folder="${LUNA_VAULT_PATH:-}"
 [ -n "$folder" ] && [ -f "$folder/.himmel" ] || exit 0
-unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_PREFIX
+lib="${BASH_SOURCE[0]%/*}/../lib"
+# shellcheck source=scripts/lib/git-clean.sh
+{ [ -r "$lib/git-clean.sh" ] && . "$lib/git-clean.sh" && git_env_scrub; } || exit 0
 
 value() { git config --file "$1" --get "$2"; }
 
@@ -26,9 +28,8 @@ vault=$(value "$settings" from.vault)
 
 late=""
 if [ "$(value "$settings" from.pull)" = true ]; then
-  lib="${BASH_SOURCE[0]%/*}/../lib/portable-timeout.sh"
   # shellcheck source=scripts/lib/portable-timeout.sh
-  if ! { [ -r "$lib" ] && . "$lib"; } ||
+  if ! { [ -r "$lib/portable-timeout.sh" ] && . "$lib/portable-timeout.sh"; } ||
     ! GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND="${GIT_SSH_COMMAND:-ssh -oBatchMode=yes}" timeout 15 git -C "$vault" pull --ff-only --quiet </dev/null >/dev/null 2>&1; then
     late="The team's newest notes could not be fetched without a merge or a sign-in, so these may be older. Tell the user once: git -C \"$vault\" pull shows why."
   fi
