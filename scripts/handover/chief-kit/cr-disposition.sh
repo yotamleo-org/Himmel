@@ -322,7 +322,7 @@ judge_ruled() {
             printf '%s\n' "$text" | awk '/^## / { if (!seen && /^## Verdict[[:space:]]*$/) { p = 1; seen = 1; next } p = 0 } p' | grep -xF -e "$2" -e "- $2" > /dev/null && return 0
             continue
         fi
-        ! grep -qx 'delta: no-op' <<< "$text" || continue
+        ! printf '%s\n' "$text" | grep -x 'delta: no-op' > /dev/null || continue
         keys="$keys$(printf '%s\n' "$text" | D1_PRE="$2 follow-up:" D1_SUF=" attest:$ATTEST_ALL" awk '
             /^## / { if (!seen && /^## Verdict[[:space:]]*$/) { p = 1; seen = 1; next } p = 0 }
             !p { next }
