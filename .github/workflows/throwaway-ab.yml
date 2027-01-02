@@ -27,6 +27,12 @@ jobs:
           - {side: after, suite: 'scripts/handover/chief-kit/test-line-board.sh', name: 'test-line-board'}
           - {side: after, suite: 'scripts/test-worktree-orphans.sh', name: 'test-worktree-orphans'}
           - {side: after, suite: 'scripts/hooks/test-block-unresolved-cr-merge.sh', name: 'test-block-unresolved-cr-merge'}
+          - {side: after, suite: 'scripts/cr/test-pr-check-context.sh', name: 'test-pr-check-context'}
+          - {side: after, suite: 'scripts/hooks/test-block-himmel-config-writes.sh', name: 'test-block-himmel-config-writes'}
+          - {side: after, suite: 'scripts/cr/test-review-round-b.sh', name: 'test-review-round-b'}
+          - {side: after, suite: 'scripts/test-uninstall-provenance-qmd-ask.sh', name: 'test-uninstall-provenance-qmd-ask'}
+          - {side: after, suite: 'scripts/t3/test-provider-instances.sh', name: 'test-provider-instances'}
+          - {side: after, suite: 'scripts/cr/test-pr-check-offbox-c.sh', name: 'test-pr-check-offbox-c'}
     runs-on: ubuntu-24.04
     container:
       image: ${{ format('ghcr.io/{0}/himmel-ci@sha256:9afdaacda9c8c72b0f422a10a19fe1be4954ec0fcb8d007c01783fc56f082d43', github.repository_owner) }}
@@ -41,7 +47,7 @@ jobs:
       SUITE: ${{ matrix.suite }}
       SIDE: ${{ matrix.side }}
       NAME: ${{ matrix.name }}
-      BEFORE: 8ce7b8d6ad473c27e1025e99503948fe5935a4ef
+      BEFORE: 4cb89dde4b9729cbbae05b1c5dc79c7e520c5e4a
     defaults:
       run:
         shell: bash {0}

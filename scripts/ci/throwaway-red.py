@@ -1,7 +1,6 @@
-"""Throwaway: the chooser of main, with the new cases."""
-p = "scripts/ci/pick-tests.sh"
+"""Throwaway: the state check forgets the new part again."""
+p = "scripts/handover/chief-kit/test-tick-state-db.sh"
 s = open(p).read()
-i = s.index("starts=$(git"); j = s.index("picked=$picked${parts:+"); j = s.index("\n", j); j = s.index("\n", j + 1) + 1 if s[j-1] == "'" else j + 1
-t = s[:i] + s[j:]
-assert "starts" not in t and "parts" not in t, t[i-100:i+200]
-open(p, "w").write(t)
+a = r" -e '^scripts/handover/test-merge-on-green-c\.sh$'"
+assert s.count(a) == 1
+open(p, "w").write(s.replace(a, ""))

@@ -2120,7 +2120,31 @@ class TestInstallPlugin(unittest.TestCase):
         self.assertIsNone(result)
 
 
+def _stub_openrouter(case):
+    for name, value in (("_openrouter_key", b"key-for-the-test"), ("_openrouter_model", "anthropic/claude-haiku-5.5")):
+        p = mock.patch.object(vmsdk, name, return_value=value)
+        p.start()
+        case.addCleanup(p.stop)
+
+
 class TestDriveClaude(unittest.TestCase):
+    def setUp(self):
+        _stub_openrouter(self)
+
+    def test_the_key_is_only_on_the_input_of_the_session(self):
+        vm = self._vm()
+        with mock.patch.object(vm, "run", return_value=(0, "/usr/bin/claude\n")) as run:
+            vm.drive_claude("hello", cwd="/srv")
+        self.assertEqual(run.call_args.kwargs, {"stdin": b"key-for-the-test\n"})
+        self.assertNotIn("key-for-the-test", " ".join(c.args[0] for c in run.call_args_list))
+
+    def test_a_computer_without_the_key_never_touches_the_guest(self):
+        vm = self._vm()
+        with mock.patch.object(vmsdk, "_openrouter_key", side_effect=vmsdk.VMError("no key")), \
+                mock.patch.object(vm, "run") as run, self.assertRaises(vmsdk.VMError):
+            vm.drive_claude("hello", cwd="/srv")
+        run.assert_not_called()
+
     def _vm(self):
         with mock.patch.dict(os.environ,
                              {"ubuntu_vm_user": "osboxes", "ubuntu_vm_pass": "pw"}, clear=False):
@@ -2383,6 +2407,14 @@ class TestTriggerClaude(unittest.TestCase):
         self.addCleanup(lambda: __import__("shutil").rmtree(self.tmp, ignore_errors=True))
         self.local = Path(self.tmp) / "next-session-1.md"
         self.local.write_text("# handover\n")
+        _stub_openrouter(self)
+
+    def test_a_computer_without_the_key_copies_nothing_to_the_guest(self):
+        vm = self._vm()
+        with mock.patch.object(vmsdk, "_openrouter_key", side_effect=vmsdk.VMError("no key")), \
+                mock.patch.object(vm, "push_file") as push, self.assertRaises(vmsdk.VMError):
+            vm.trigger_claude(str(self.local))
+        push.assert_not_called()
 
     def _vm(self):
         with mock.patch.dict(os.environ,
@@ -3401,6 +3433,7 @@ class TestDriveClaudeMacGuest(unittest.TestCase):
         self.vm = vmsdk.TartVM("mac_tahoe", {"os": "macos", "image": "golden"})
         self.bin = Path(self.tmp) / "bin"
         self.bin.mkdir()
+        _stub_openrouter(self)
 
     def _exe(self, path, body):
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -3425,7 +3458,20 @@ class TestDriveClaudeMacGuest(unittest.TestCase):
 
     def _sh(self, cmd):
         env = {"HOME": self.tmp, "PATH": f"{self.bin}{os.pathsep}/usr/bin{os.pathsep}/bin"}
-        return subprocess.run(["sh", "-c", cmd], env=env, capture_output=True, text=True, timeout=30)
+        return subprocess.run(["sh", "-c", cmd], env=env, input="key-for-the-test\n", capture_output=True, text=True, timeout=30)
+
+    def test_the_session_runs_on_openrouter_and_not_beside_a_stored_login(self):
+        self._exe(self.bin / "zsh", 'exec /bin/sh -c "$2"')
+        claude = self._exe(Path(self.tmp) / "claude", 'echo "$ANTHROPIC_BASE_URL $ANTHROPIC_AUTH_TOKEN $ANTHROPIC_MODEL"')
+        launch = self._drive(str(claude), self.tmp)[-1]
+        r = self._sh(launch)
+        self.assertEqual((r.returncode, r.stdout.strip()),
+                         (0, "https://openrouter.ai/api key-for-the-test anthropic/claude-haiku-5.5"))
+        (Path(self.tmp) / ".claude").mkdir()
+        (Path(self.tmp) / ".claude/.credentials.json").write_text("{}")
+        r = self._sh(launch)
+        self.assertEqual((r.returncode, r.stdout), (4, ""))
+        self.assertIn("claude auth logout", r.stderr)
 
     def test_probes_with_the_zsh_login_shell_and_never_bash(self):
         calls = self._drive("/opt/homebrew/bin/claude", self.tmp)
