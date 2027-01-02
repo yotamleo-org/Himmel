@@ -88,7 +88,6 @@
     {"glob":"scripts/lib/fleet-reservation-key.sh","audience":"adopter","why":"v1 PORTABLE_FILES (adopt.sh), non-guard"},
     {"glob":"scripts/lib/flock-fallback/flock","audience":"adopter","why":"v1 PORTABLE_FILES (adopt.sh), non-guard"},
     {"glob":"scripts/lib/flock.sh","audience":"adopter","why":"v1 PORTABLE_FILES (adopt.sh), non-guard"},
-    {"glob":"scripts/lib/forge-bitbucket.sh","audience":"adopter","why":"v1 PORTABLE_FILES (adopt.sh), non-guard"},
     {"glob":"scripts/lib/forge-github.sh","audience":"adopter","why":"v1 PORTABLE_FILES (adopt.sh), non-guard"},
     {"glob":"scripts/lib/forge-localgit.sh","audience":"adopter","why":"v1 PORTABLE_FILES (adopt.sh), non-guard"},
     {"glob":"scripts/lib/forge-none.sh","audience":"adopter","why":"v1 PORTABLE_FILES (adopt.sh), non-guard"},

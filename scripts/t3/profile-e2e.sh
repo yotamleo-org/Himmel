@@ -25,6 +25,10 @@ esac
 command -v jq >/dev/null 2>&1 || { echo "profile-e2e: jq is required" >&2; exit 2; }
 command -v node >/dev/null 2>&1 || { echo "profile-e2e: node is required" >&2; exit 2; }
 
+. "$REPO_ROOT/scripts/lib/prim.sh" || { echo "profile-e2e: cannot load prim.sh" >&2; exit 2; }
+T="$(tmpdir)" || { echo "profile-e2e: cannot create a scratch folder" >&2; exit 2; }
+trap 'rm -rf "$T"' EXIT
+
 n_pass=0; n_fail=0
 pass() { n_pass=$((n_pass+1)); [ "$QUIET" = 1 ] || echo "PASS $1"; }
 fail() { n_fail=$((n_fail+1)); echo "FAIL $1: $2"; }
@@ -46,21 +50,28 @@ done <<< "$out"
 names=""; rc=0
 if chosen antigravity; then names="$(bash "$AGY" --list 2>&1)"; rc=$?; fi
 if [ "$rc" != 0 ]; then fail antigravity_list "rc=$rc $(first_line "$names")"; names=""; fi
+if [ -n "$names" ]; then bash "$AGY" --resolve --each "$T" >/dev/null 2>"$T/all.err"; whole=$?; fi
 for p in $names; do
-    out="$(bash "$AGY" --resolve --profile "$p" 2>&1 >/dev/null)"; rc=$?
-    if [ "$rc" = 0 ]; then pass "antigravity_$p"; else fail "antigravity_$p" "rc=$rc $(first_line "$out")"; fi
+    rc="$whole"; err="$T/all.err"
+    if [ -f "$T/$p.rc" ]; then read -r rc < "$T/$p.rc"; err="$T/$p.err"
+    elif [ "$rc" = 0 ]; then rc=none; fi
+    if [ "$rc" = 0 ]; then pass "antigravity_$p"; else fail "antigravity_$p" "rc=$rc $(first_line "$(cat "$err")")"; fi
 done
 
 names=""; rc=0
 if chosen codex; then names="$(bash "$CODEX" --list 2>&1)"; rc=$?; fi
 if [ "$rc" != 0 ]; then fail codex_list "rc=$rc $(first_line "$names")"; names=""; fi
+if [ -n "$names" ]; then
+    out="$(bash "$CODEX" --dry-run 2>&1 >/dev/null)"; rc=$?
+    commands="$(jq -r '.profiles | to_entries[] | .key as $p | [(.value.mcpServers // {})[] | .command // empty] | unique[] | "\($p) \(.)"' "$CODEX_REGISTRY")" || { fail codex_registry "cannot read $CODEX_REGISTRY"; names=""; }
+fi
 for p in $names; do
-    out="$(bash "$CODEX" --dry-run --profile "$p" 2>&1 >/dev/null)"; rc=$?
     if [ "$rc" = 0 ]; then pass "codex_$p"; else fail "codex_$p" "rc=$rc $(first_line "$out")"; continue; fi
     missing=""
-    for c in $(jq -r --arg p "$p" '(.profiles[$p].mcpServers // {}) | .[] | .command // empty' "$CODEX_REGISTRY" 2>/dev/null | sort -u); do
+    while read -r owner c; do
+        [ "$owner" = "$p" ] || continue
         command -v "$c" >/dev/null 2>&1 || missing="$missing $c"
-    done
+    done <<< "$commands"
     if [ -z "$missing" ]; then pass "codex_${p}_mcp"; else fail "codex_${p}_mcp" "MCP command not on PATH:$missing"; fi
 done
 
