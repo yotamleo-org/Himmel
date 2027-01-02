@@ -366,7 +366,7 @@ steps_sum="$(grep -oE 'step_run [a-z_]+ [0-9]+' "$SCRIPT" | sort -u | awk '{ if 
 # shellcheck disable=SC2016
 to_sum="$(grep -oE '"\$TO" [0-9]+' "$SCRIPT" | awk '{ s += $2 } END { print s + 0 }')"
 unit_to="$(sed -n 's/^TimeoutStartSec=//p' "$REPO_ROOT/scripts/station-ops/units/himmel-station-pulse.service")"
-check "15 the budgets the script spends sum to the worst case of 4200 s" "$((steps_sum + to_sum))" 4200
+check "15 the budgets the script spends sum to the worst case of 4110 s" "$((steps_sum + to_sum))" 4110
 check "15 the service timeout covers the summed step budgets, heal and sync both" "$([ "${unit_to:-0}" -ge "$((steps_sum + to_sum))" ] && echo yes || echo no)" yes
 
 rm -f "$SC_DOWN" "$SC_ENABLED"; bash "$SCRIPT" arm >/dev/null 2>&1; : > "$SC_FAIL_DISABLE"
