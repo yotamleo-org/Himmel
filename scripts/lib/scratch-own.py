@@ -34,6 +34,10 @@ class Refused(Exception):
     pass
 
 
+class Partly(Refused):
+    pass
+
+
 class Stopped(BaseException):
     pass
 
@@ -109,10 +113,20 @@ def read_record(fd):
     with open(at, encoding='utf-8', errors='surrogateescape') as f:
         if not stat.S_ISREG(os.fstat(at).st_mode):
             raise Refused('its record is no plain file')
-        rows = dict(line.split(' ', 1) for line in f.read(8192).splitlines() if ' ' in line)
+        lines = [line.split(' ', 1) for line in f.read().splitlines() if ' ' in line]
+    rows = dict(lines)
+    rows['begun'] = {tree: head for head, _, tree in (row[1].partition(' ') for row in lines if row[0] == 'tree')}
     if not rows.get('made', '').isdigit() or 'path' not in rows or 'owner' not in rows:
         raise Refused('its record cannot be read')
     return rows
+
+
+def add_to_record(fd, text):
+    at = os.open(RECORD, os.O_WRONLY | os.O_APPEND | os.O_NOFOLLOW, dir_fd=fd)
+    try:
+        os.write(at, os.fsencode(text))
+    finally:
+        os.close(at)
 
 
 def own_record(fd, path):
@@ -127,7 +141,8 @@ def own_record(fd, path):
 class Seen:
     """What one walk found. Two equal prints mean that nothing in the folder changed between them."""
 
-    def __init__(self):
+    def __init__(self, path, begun):
+        self.path, self.begun = path, begun
         self.files = self.folders = self.size = self.newest = 0
         self.trees, self.clones = [], []
 
@@ -146,6 +161,8 @@ def note_repository(seen, top, subs, files):
         with open(dot, errors='surrogateescape') as f:
             admin = os.path.join(top, f.readline().strip().replace('gitdir: ', '', 1))
         if not os.path.isdir(admin):
+            if os.path.relpath(top, seen.path) in seen.begun:
+                return
             raise Refused('the repository of %s cannot be found' % top)
         (seen.trees if os.path.isfile(os.path.join(admin, 'commondir')) else seen.clones).append(top)
     elif '.git' in subs:
@@ -164,10 +181,10 @@ def nested_owner(top, files, me):
             os.close(fd)
 
 
-def walk(path):
+def walk(path, begun):
     def stop(e):
         raise Refused('%s cannot be read' % e.filename)
-    seen, me, device = Seen(), caller(), os.lstat(path).st_dev
+    seen, me, device = Seen(path, begun), caller(), os.lstat(path).st_dev
     for top, subs, files in os.walk(path, onerror=stop):
         for name in subs + files:
             st = os.lstat(os.path.join(top, name))
@@ -306,7 +323,26 @@ def check_clean(repo):
     check_thread('worktree_keep_reason', repo)
 
 
-def check_tree(tree, top):
+def half_removed(tree, top, begun):
+    """An earlier removal of this worktree, checked at this commit, was stopped: only files that git deleted are missing."""
+    if begun.get(os.path.relpath(tree, top)) != git(tree, 'rev-parse', '--verify', 'HEAD').strip():
+        return False
+    rows = git(tree, 'status', '--porcelain', '--untracked-files=all').splitlines()
+    return bool(rows) and all(row.startswith(' D ') for row in rows)
+
+
+def remove_tree(fd, tree, folder, begun):
+    check_tree(tree, folder.path, begun)
+    main = git(tree, 'rev-parse', '--path-format=absolute', '--git-common-dir').strip()
+    force = ['--force'] if half_removed(tree, folder.path, begun) else []
+    name = os.path.relpath(tree, folder.path)
+    if '\n' in name:
+        raise Refused('the name of the worktree %r cannot be put on record' % tree)
+    add_to_record(fd, 'tree %s %s\n' % (git(tree, 'rev-parse', '--verify', 'HEAD').strip(), name))
+    git(main, 'worktree', 'remove', *force, tree)
+
+
+def check_tree(tree, top, begun):
     maker = os.path.join(git(tree, 'rev-parse', '--absolute-git-dir').strip(), 'himmel-owner')
     if os.path.isfile(maker):
         with open(maker, errors='surrogateescape') as f:
@@ -315,6 +351,8 @@ def check_tree(tree, top):
         theirs = rows.get('thread', 'unknown') if kind == 'thread' else rows.get('session', 'unknown')
         if theirs not in ('unknown', me, '%s %s' % (kind, me)):
             raise Refused('another session made the worktree %s' % tree)
+    if half_removed(tree, top, begun):
+        return
     check_clean(tree)
     check_pushed(tree, top, {git(tree, 'rev-parse', '--verify', 'HEAD').strip()})
 
@@ -363,6 +401,7 @@ class Folder:
         self.path = os.path.join(root, *parts)
         self.places = [os.path.join(place, *parts) + end for place in {alias, root} for end in ('', ASIDE)]
         self.parent = open_parent(root, parts)
+        self.begun = False
 
     def open(self, name):
         st = look(name, self.parent)
@@ -422,12 +461,12 @@ def finish(folder, dry):
     return 0 if dry else folder.remove(fd)
 
 
-def check_all(folder, made):
-    seen = walk(folder.path)
+def check_all(folder, made, begun):
+    seen = walk(folder.path, begun)
     check_free(folder.places, made)
     check_thread('worktree_owner_keeps', folder.path)
     for tree in seen.trees:
-        check_tree(tree, folder.path)
+        check_tree(tree, folder.path, begun)
     for clone in seen.clones:
         check_clone(clone, folder.path)
     return seen
@@ -439,31 +478,37 @@ def done(folder, dry):
         if code is not None:
             return code
     fd = folder.open(folder.name)
-    made = int(own_record(fd, folder.path)['made'])
-    seen = check_all(folder, made)
+    rows = own_record(fd, folder.path)
+    made = int(rows['made'])
+    seen = check_all(folder, made, rows['begun'])
     print('%s %s: %s' % ('WOULD REMOVE' if dry else 'REMOVING', folder.path, seen.text()), flush=True)
     for kind, found in (('worktree', seen.trees), ('clone', seen.clones)):
         for path in found:
             print('  with the %s %s' % (kind, path), flush=True)
     if dry:
         return 0
-    for tree in sorted(seen.trees, reverse=True):
-        check_tree(tree, folder.path)
-        main = git(tree, 'rev-parse', '--path-format=absolute', '--git-common-dir').strip()
-        git(main, 'worktree', 'remove', tree)
-    before = check_all(folder, made).print()
+    try:
+        for tree in sorted(seen.trees, reverse=True):
+            folder.begun = True
+            remove_tree(fd, tree, folder, rows['begun'])
+        set_aside(fd, folder, made)
+    except (Refused, OSError) as e:
+        raise Partly(e) if folder.begun else e
+    return folder.remove(fd)
+
+
+def set_aside(fd, folder, made):
+    begun = own_record(fd, folder.path)['begun']
+    before = check_all(folder, made, begun).print()
     folder.move(fd, folder.name, folder.aside)
     try:
-        if walk(folder.path + ASIDE).print() != before:
+        if walk(folder.path + ASIDE, begun).print() != before:
             raise Refused('it changed during the check')
         check_free(folder.places, made)
-        at = os.open(RECORD, os.O_WRONLY | os.O_APPEND | os.O_NOFOLLOW, dir_fd=fd)
-        os.write(at, b'deleting %d\n' % time.time())
-        os.close(at)
+        add_to_record(fd, 'deleting %d\n' % time.time())
     except BaseException:
         folder.move(fd, folder.aside, folder.name)
         raise
-    return folder.remove(fd)
 
 
 def new(folder):
@@ -503,13 +548,18 @@ def main(args):
             os.makedirs(alias, mode=0o700, exist_ok=True)
         folder = Folder(alias, os.path.realpath(alias), rest[0])
         return new(folder) if verb == 'new' else done(folder, dry)
+    except Partly as e:
+        print('LEFT %s: %s' % (folder.path, e), file=sys.stderr)
+        print('Its worktrees are removed in part or in full. Run the same command again when the cause is gone.', file=sys.stderr)
+        return 1
     except (Refused, OSError) as e:
         print('REFUSED %s: %s' % (rest[0], e), file=sys.stderr)
         return 2
     except Stopped as e:
-        whole = folder is None or look(folder.aside, folder.parent) is None
-        print('STOPPED %s by signal %s: %s' % (rest[0], e, 'it stands where it was' if whole else
-              'what is left stands in %s%s; run the same command again' % (folder.path, ASIDE)), file=sys.stderr)
+        where = '' if folder is None else folder.path + (ASIDE if look(folder.aside, folder.parent) else '')
+        begun = folder is not None and (folder.begun or where.endswith(ASIDE))
+        print('STOPPED %s by signal %s: %s' % (rest[0], e, 'what is left stands in %s; run the same command again' % where if begun else
+              'nothing was removed'), file=sys.stderr)
         return 1
 
 

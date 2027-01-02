@@ -79,6 +79,7 @@ until [ "$(ps -o comm= -p "$HOLDER" | sed 's|.*/||')" = sleep ]; do sleep 0.1; d
 as "$ME" "done" mine; expect "a program works in it" refused "$S/mine" "uses it"
 kill "$HOLDER"; wait "$HOLDER" 2>/dev/null
 sleep 300 3> "$S/mine/open.log" & HOLDER=$!
+until [ -e "$S/mine/open.log" ]; do sleep 0.1; done
 as "$ME" "done" mine; expect "a program holds a file in it" refused "$S/mine" "uses it"
 kill "$HOLDER"; wait "$HOLDER" 2>/dev/null; HOLDER=""
 OUT="$(cd "$S/mine" && T3CODE_THREAD_ID="$ME" bash "$SCRIPT_DIR/worktree.sh" scratch "done" mine 2>&1)"; RC=$?
@@ -115,6 +116,7 @@ rm "$HOME/gh-writes" "$HOME/merged"
 cat > "$T/fault.py" <<'PY'
 import importlib.util
 import os
+import shutil
 import sys
 spec = importlib.util.spec_from_file_location('own', sys.argv[1])
 own = importlib.util.module_from_spec(spec)
@@ -135,7 +137,24 @@ def swap(self, fd, old, new):
     move(self, fd, old, new)
 
 
-if fault in ('stop', 'fail'):
+real_git = own.git
+
+
+def cut_git(where, *args):
+    if args[:2] != ('worktree', 'remove'):
+        return real_git(where, *args)
+    tree = args[-1]
+    os.unlink(os.path.join(tree, 'code.txt'))
+    if fault == 'git-stop':
+        raise own.Stopped(15)
+    with open(os.path.join(tree, '.git')) as f:
+        shutil.rmtree(f.readline().strip()[8:])
+    raise own.Refused('git worktree failed')
+
+
+if fault.startswith('git-'):
+    own.git = cut_git
+elif fault in ('stop', 'fail'):
     os.unlink = fail_unlink
 elif fault == 'swap':
     own.Folder.move = swap
@@ -152,6 +171,37 @@ done
 as "$ME" new cut; expect "no new folder while a removal is unfinished" test "$RC" = 2 -a ! -e "$S/cut"
 as thread:test:other-02 "done" cut; expect "another session cannot finish it" refused "$S/cut.going/z-last" "another session made it"
 as "$ME" "done" cut; expect "the same command finishes it" removed "$S/cut"
+for how in git-stop git-fail; do
+    new "$how"
+    git -C "$T/main" worktree add -q --detach "$S/$how/wt" main 2>/dev/null || die "worktree $how"
+    fault "$how" "$how"
+    expect "a worktree half removed ($how) is said to be left" test "$RC" = 1 -a -e "$S/$how/.himmel-owner" -a ! -e "$S/$how/wt/code.txt" -a "${OUT#*un the same command again}" != "$OUT"
+    if [ "$how" = git-stop ]; then
+        echo new > "$S/$how/wt/late.txt"
+        as "$ME" "done" "$how"; expect "a file written into it afterwards keeps it" refused "$S/$how/wt/late.txt" "has uncommitted work"
+        rm "$S/$how/wt/late.txt"
+    fi
+    as "$ME" "done" "$how"; expect "the same command finishes it ($how)" removed "$S/$how"
+done
+
+new thread
+threads() {
+    mkdir -p "$HOME/.t3/userdata"
+    python3 -I - "$HOME/.t3/userdata/statev2.sqlite" "$S/thread" "$1" <<'PY'
+import json
+import sqlite3
+import sys
+con = sqlite3.connect(sys.argv[1])
+con.execute('CREATE TABLE IF NOT EXISTS orchestration_v2_projection_threads (thread_id, payload_json, deleted_at, archived_at)')
+con.execute('DELETE FROM orchestration_v2_projection_threads')
+con.execute('INSERT INTO orchestration_v2_projection_threads VALUES (?, ?, NULL, NULL)', ('t-idle', json.dumps({'worktreePath': sys.argv[2], 'settledOverride': sys.argv[3]})))
+con.commit()
+PY
+}
+threads active
+as "$ME" "done" thread; expect "an open T3 thread without a program works in it" refused "$S/thread" "owned by T3 thread t-idle"
+threads settled
+as "$ME" "done" thread; expect "the thread has finished" removed "$S/thread"
 new swapped
 fault swap swapped; expect "a folder exchanged after the check" test "$RC" = 2 -a -e "$S/swapped" -a -e "$S/swapped-mine/note.txt"
 new blind
