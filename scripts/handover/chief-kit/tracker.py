@@ -103,6 +103,8 @@ def read_tsv(path):
     for l in lines[1:]:
         f = l.split('\t')
         nf.append(len(f))
+        if len(f) != len(head):
+            raise SystemExit('tracker: %s row %d has %d columns, not %d' % (path, len(nf), len(f), len(head)))
         rows.append(dict(zip(head, f)))
     return head, rows, nf
 
@@ -768,6 +770,8 @@ def priority_groups(path):
     segs = [x for x in line.split('|')]
     if len(segs) < 3:
         return []
+    if len(segs) - 2 > len(GROUP_NAMES):
+        raise SystemExit('tracker: %s has %d priority groups, and only %d have a name' % (path, len(segs) - 2, len(GROUP_NAMES)))
     names = GROUP_NAMES[:len(segs) - 2] + ['rest of version'] + ['bottom']
     return [(n, [int(k) for k in PRIO_KEY_RE.findall(sg)]) for n, sg in zip(names, segs)]
 
