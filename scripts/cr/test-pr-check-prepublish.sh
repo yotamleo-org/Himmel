@@ -183,7 +183,12 @@ cp scripts/x/test-foo.sh scripts/x/test-two.sh && git add -A && git commit -qm "
 make silent
 make starting
 mkdir "$t/quick" && printf '#!/bin/sh\nexec /bin/sleep 0.01\n' > "$t/quick/sleep" && chmod +x "$t/quick/sleep" || exit 2
-mkdir "$t/late" && printf '#!/bin/sh\nn=0\nwhile [ ! -e "%s" ] && [ "$n" -lt 600 ]; do /bin/sleep 0.05; n=$((n + 1)); done\nexec /bin/sleep 0.01\n' "$t/stagedlate.said" > "$t/late/sleep" && chmod +x "$t/late/sleep" || exit 2
+mkdir "$t/late" && cat > "$t/late/sleep" <<LATE && chmod +x "$t/late/sleep" || exit 2
+#!/bin/sh
+n=0
+while [ ! -e "$t/stagedlate.said" ] && [ "\$n" -lt 600 ]; do /bin/sleep 0.05; n=\$((n + 1)); done
+exec /bin/sleep 0.01
+LATE
 make locked
 make held
 for w in locked held; do mkdir -p "$t/$w/.git/refs/remotes/origin" && : > "$t/$w/.git/refs/remotes/origin/main.lock" || exit 2; done
