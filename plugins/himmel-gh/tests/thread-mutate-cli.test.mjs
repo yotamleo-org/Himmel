@@ -100,115 +100,7 @@ describe('thread-reply-cli / thread-resolve-action-cli — no-cache', () => {
   });
 });
 
-describe('thread mutate CLIs — bitbucket forge route', () => {
-  let stub;
-  function writeBbStub(body) {
-    stub = join(dir, 'bb-stub.mjs');
-    writeFileSync(stub, body);
-  }
-  function envBb() {
-    return cacheEnv({ FORGE: 'bitbucket', BITBUCKET_CLI: JSON.stringify([process.execPath, stub]) });
-  }
-
-  it('reply routes `pr reply <n> <id> --body` and prints reply: ok', () => {
-    const [prefix] = seedCache('ws', 'repo', 4, [{ id: '10', path: 'a', line: 1, isResolved: false }]);
-    writeBbStub(
-      `const a = process.argv.slice(2);
-       if (a[0]==='pr'&&a[1]==='reply'&&a[2]==='4'&&a[3]==='10'&&a[4]==='--body'&&a[5]==='fixed it') {
-         process.stdout.write('{"id":99}'); process.exit(0);
-       }
-       process.stderr.write('bad args: '+a.join('|')); process.exit(9);`,
-    );
-    const res = spawnSync(
-      process.execPath,
-      [REPLY_CLI, '--owner', 'ws', '--repo', 'repo', '--number', '4', '--prefix', prefix, '--body', 'fixed it'],
-      { env: envBb(), cwd: dir, encoding: 'utf8' },
-    );
-    expect(res.status).toBe(0);
-    expect(res.stdout).toMatch(/reply: ok/);
-  });
-
-  it('resolve replies with the reason, then routes `pr resolve <n> <id>` and prints resolved: ok', () => {
-    const [prefix] = seedCache('ws', 'repo', 4, [{ id: '20', path: 'a', line: 1, isResolved: false }]);
-    writeBbStub(
-      `const a = process.argv.slice(2);
-       if (a[0]==='pr'&&a[1]==='reply'&&a[2]==='4'&&a[3]==='20'&&a[4]==='--body'&&a[5]==='Fixed at abc1234.') { process.stdout.write('{"id":1}'); process.exit(0); }
-       if (a[0]==='pr'&&a[1]==='resolve'&&a[2]==='4'&&a[3]==='20') { process.stdout.write('{"resolved":true}'); process.exit(0); }
-       process.stderr.write('bad args: '+a.join('|')); process.exit(9);`,
-    );
-    const res = spawnSync(
-      process.execPath,
-      [RESOLVE_CLI, '--owner', 'ws', '--repo', 'repo', '--number', '4', '--prefix', prefix, '--reason', 'fixed abc1234'],
-      { env: envBb(), cwd: dir, encoding: 'utf8' },
-    );
-    expect(res.status).toBe(0);
-    expect(res.stdout).toMatch(/resolved: ok/);
-  });
-
-  function writeLoggingBbStub({ failReply = false } = {}) {
-    const log = join(dir, 'bb.log');
-    writeBbStub(
-      `import { appendFileSync } from 'node:fs';
-       const a = process.argv.slice(2);
-       appendFileSync(${JSON.stringify(log)}, a.join('|') + '\\n');
-       if (a[1]==='reply' && ${failReply}) { process.stderr.write('reply refused\\n'); process.exit(1); }
-       process.stdout.write('{}'); process.exit(0);`,
-    );
-    return () => {
-      try {
-        return readFileSync(log, 'utf8').trim().split('\n').filter(Boolean);
-      } catch {
-        return [];
-      }
-    };
-  }
-  function runResolveBb(threadArgs) {
-    return spawnSync(
-      process.execPath,
-      [RESOLVE_CLI, '--owner', 'ws', '--repo', 'repo', '--number', '4', ...threadArgs, '--reason', 'fixed abc1234'],
-      { env: envBb(), cwd: dir, encoding: 'utf8' },
-    );
-  }
-
-  it('resolve posts the reply before the resolve', () => {
-    const [prefix] = seedCache('ws', 'repo', 4, [{ id: '30', path: 'a', line: 1, isResolved: false }]);
-    const calls = writeLoggingBbStub();
-    const res = runResolveBb(['--prefix', prefix]);
-    expect(res.status).toBe(0);
-    expect(calls()).toEqual(['pr|reply|4|30|--body|Fixed at abc1234.', 'pr|resolve|4|30']);
-  });
-
-  it('a failed reply leaves the thread unresolved: no resolve call', () => {
-    const [prefix] = seedCache('ws', 'repo', 4, [{ id: '31', path: 'a', line: 1, isResolved: false }]);
-    const calls = writeLoggingBbStub({ failReply: true });
-    const res = runResolveBb(['--prefix', prefix]);
-    expect(res.status).toBe(1);
-    expect(res.stderr).toMatch(/reply refused/);
-    expect(calls()).toEqual(['pr|reply|4|31|--body|Fixed at abc1234.']);
-  });
-
-  it('refuses --thread-id on the bitbucket route: exit 2, no CLI call', () => {
-    const calls = writeLoggingBbStub();
-    const res = runResolveBb(['--thread-id', '32']);
-    expect(res.status).toBe(2);
-    expect(res.stderr).toMatch(/--thread-id is not checked against the PR on Bitbucket/);
-    expect(calls()).toEqual([]);
-  });
-
-  it('reply propagates a bitbucket CLI failure as exit 1', () => {
-    const [prefix] = seedCache('ws', 'repo', 4, [{ id: '10', path: 'a', line: 1, isResolved: false }]);
-    writeBbStub(`process.stderr.write('comment gone\\n'); process.exit(1);`);
-    const res = spawnSync(
-      process.execPath,
-      [REPLY_CLI, '--owner', 'ws', '--repo', 'repo', '--number', '4', '--prefix', prefix, '--body', 'x'],
-      { env: envBb(), cwd: dir, encoding: 'utf8' },
-    );
-    expect(res.status).toBe(1);
-    expect(res.stderr).toMatch(/comment gone/);
-  });
-});
-
-describe('thread-resolve-action-cli — mandatory reason (github route)', () => {
+describe('thread-resolve-action-cli — mandatory reason', () => {
   let log;
   function writeFakeGh({ failReply = false, prNumber = 9, prOwner = 'o', prRepo = 'r' } = {}) {
     const bin = join(dir, 'bin');
@@ -221,7 +113,7 @@ describe('thread-resolve-action-cli — mandatory reason (github route)', () => 
       `#!/bin/sh\nprintf '%s\\n' "$*" >> '${log}'\ncase "$*" in *thread-pr.gql*) echo '${pr}' ;; *reply-thread.gql*) ${onReply} ;; *) echo '{}' ;; esac\n`,
       { mode: 0o755 },
     );
-    return cacheEnv({ PATH: `${bin}:${process.env.PATH}`, FORGE: 'github' });
+    return cacheEnv({ PATH: `${bin}:${process.env.PATH}` });
   }
   function calls() {
     try {

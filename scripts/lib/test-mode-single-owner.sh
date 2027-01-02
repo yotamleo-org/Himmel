@@ -8,7 +8,6 @@ scripts/setup/check-jira-key.sh
 scripts/himmelctl/lib/status-report.js
 scripts/hooks/check-commit-msg.sh
 scripts/handover/merge-on-green.sh
-plugins/himmel-gh/lib/forge/detect.mjs
 "
 ALLOW="
 scripts/handover/merge-on-green.sh

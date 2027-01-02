@@ -95,9 +95,10 @@ export function railMarkup({ here = "console", current, layers, run, dots = {}, 
   const worst = (area) => links.filter((l) => l.area === area && dots[l.id]).map((l) => dots[l.id]).sort((x, y) => WORST_FIRST.indexOf(x.cls) - WORST_FIRST.indexOf(y.cls))[0];
   const button = ({ id, label }) => `<button type="button" class="w21-area" data-open-area="${id}"${id === open ? ' aria-current="true"' : ""}>${label}${id === open ? "" : dot(worst(id))}</button>`;
   const alone = (l) => l.area && links.filter((x) => x.area === l.area).length === 1;
+  const docs = links.filter((l) => l.external);
   const a = (l) => `<a href="${l.href}" data-page="${l.id}"${l.area ? ` data-area="${l.area}"` : ""}${l.current ? ' aria-current="page"' : ""}${l.external ? ' target="_blank" rel="noopener noreferrer"' : ""}${l.area && (l.area !== open || alone(l)) ? " hidden" : ""}>${l.label}${dot(dots[l.id])}</a>`;
   return `<div class="w21-areas" role="group" aria-label="Areas">${AREAS.map(button).join("")}</div>`
-    + `<div class="w21-links">${links.map(a).join("")}<button type="button" class="theme-toggle" data-theme-toggle aria-pressed="${theme === "light"}">Light theme</button></div>`;
+    + `<div class="w21-links">${links.filter((l) => !l.external).map(a).join("")}</div><div class="w21-meta">${docs.map(a).join("")}<button type="button" class="theme-toggle" data-theme-toggle aria-pressed="${theme === "light"}">Light theme</button></div>`;
 }
 
 export function openArea(target) {
@@ -120,10 +121,11 @@ const ICONS = `
 
 export const drawIcons = (svg) => { svg.innerHTML = ICONS; };
 
-export function barTools({ open, asks, panel = null, here = "console" }) {
+/** off: this is not the operator's view, so nothing here waits for one. */
+export function barTools({ open, asks, off = false, panel = null, here = "console" }) {
   const n = (count) => (count == null ? "" : ` <b>${count === "?" ? "?" : Number(count)}</b>`);
   const button = (id, inner) => `<button type="button" class="w21-btn" id="${id}" aria-expanded="${panel === id}" aria-controls="w21-pop">${inner}</button>`;
-  return button("w21-bell", `<svg class="w21-ic" aria-hidden="true"><use href="#bell"/></svg><span class="w21-sr">Notifications</span>${n(open || null)}`)
+  return off ? button("w21-view", "View settings") : button("w21-bell", `<svg class="w21-ic" aria-hidden="true"><use href="#bell"/></svg><span class="w21-sr">Notifications</span>${n(open || null)}`)
     + `<a class="w21-btn${asks ? " w21-ask" : ""}" id="w21-needs" href="${pageHref({ here, id: "status", view: "needs" })}">Needs you${n(asks)}</a>`
     + button("w21-view", "View settings");
 }
@@ -135,6 +137,7 @@ export function barControls({ icons, tools, pop, storage, here = "console", toke
   let needs = null, panel = null, drawn = null, shownOn = null, stopped = false;
   const counts = () => {
     if (!needs || needs.owed.state === "absent") return { open: null, asks: null };
+    if (needs.owed.state === "off") return { off: true };
     if (needs.owed.state === "failed") return { open: "?", asks: "?" };
     return { open: notes.newAsks(needs.asks, storage).length, asks: needs.asks.filter((a) => a.now !== false).length };
   };

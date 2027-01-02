@@ -27,7 +27,7 @@ _ticket_from_branch() {
 }
 
 _valid_ticket() {
-    printf '%s' "$1" | grep -Eq '^[A-Za-z][A-Za-z0-9_]*-[0-9]+$'
+    grep -Eq '^[A-Za-z][A-Za-z0-9_]*-[0-9]+$' <<< "$1"
 }
 
 [ $# -ge 1 ] || { usage >&2; exit 1; }

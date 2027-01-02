@@ -30,10 +30,10 @@ Read on demand from the chief doc's `## On demand`, once the hand-over threshold
 4. **Re-brief every live worker before you release, never by hand.**
    `ListAgents` finds the successor; `WAKE relay-on-live` (set by `next` unless
    `--no-relay-on-live`) is the waiter's batch, else run
-   `relay-batch.sh <this doc> --successor <it>` once: a bus record relays each native
-   worker, an inbox relay plus a bus notice each claudex one. A failed or absent
-   record prints `SENDMESSAGE` (successor, worker's token) for a Live-state
-   worker, `NOT-IN-LIVE-STATE` for one not in it: relay each **yourself**.
+   `relay-batch.sh <this doc> --successor <it>` once: it prints a
+   `SENDMESSAGE` line (successor, worker's token) for each native Live-state
+   worker, `NOT-IN-LIVE-STATE` for one not in it: relay each **yourself**. A
+   claudex worker gets an inbox relay from the run itself.
    `FAILED-INBOX` and `UNRESOLVED` too; on `relay-failed`, any undelivered.
    Quote only the token its row prints. Never re-run it (it resends). It carries
    no fresh token: native and claudex workers are not rotated; `--fresh` hands one. Then send the successor
@@ -55,4 +55,4 @@ Read on demand from the chief doc's `## On demand`, once the hand-over threshold
 5. **Wrap at once**, then stop: **one** command (writes `WRAPPED`, releases the lock):
    `bash scripts/handover/chief/chief.sh wrap "<your doc>" <release-token> '<one line>'`.
    Exit 4 means a subagent of yours runs: persist its verdict with
-   `write-verdict.sh` once it returns, then re-run. A worker's later bus record goes to your successor once it is live.
+   `write-verdict.sh` once it returns, then re-run.
