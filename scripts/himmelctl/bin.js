@@ -3654,7 +3654,7 @@ async function cmdUninstallProject(args) {
   const afterRun = (rc) => {
     if (rc !== 0) return;
     const left = stateLib.forgetProject(dir);
-    if (left.length === 0) spawnSync(resolveBash(), [path.join(repoRoot(), 'scripts', 'luna', 't3-notes-cadence.sh'), 'disarm'], { stdio: 'inherit' });
+    if (left.length === 0) spawnSync(resolveBash(), [cadenceScriptPath('t3-notes'), 'disarm'], { stdio: 'inherit' });
     console.log(left.length > 0
       ? `himmelctl: himmel is out of ${dir}. It is still in: ${left.join(', ')}`
       : `himmelctl: himmel is out of ${dir}, and no other project is on its list. To take it off this computer too: himmelctl uninstall`);
