@@ -45,7 +45,7 @@ function valuesNamedInRefusal(path) {
   const said = /(?:must be|takes|refused: not) (.+?)(?: \(got '\?'.*\))?$/.exec(answer('?'));
   if (!said) fail(`himmelctl config set ${path} does not say which values it takes`);
   const folder = answer('/nonexistent/folder').endsWith('is not a directory') ? '; the folder must exist' : '';
-  return cell(said[1].replace(/'([a-z]+)'/g, '`$1`').replace(/\((\^.+\$)\)/, '(`$1`)') + folder);
+  return cell(said[1].replace(/'([a-z-]+)'/g, '`$1`').replace(/\((\^.+\$)\)/, '(`$1`)') + folder);
 }
 
 const NAMES = { initiative: () => ctl.INITIATIVE_WORKERS, lanes: ctl.knownLaneIds, 'hooks.plugin': ctl.hookPluginNames };
