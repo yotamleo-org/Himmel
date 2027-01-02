@@ -219,6 +219,7 @@ test("J7. Project settings: a choice is listed before the click, Save writes it,
   await open(page, "TICKET_ID_REQUIRED=1\n", "project");
   const off = page.locator('input[data-setting="commit.conventional"][value="off"]');
   const box = page.locator(".save");
+  await page.locator(".set-list a", { hasText: "Commit titles" }).click();
   await expect(box).toContainText("Nothing to save.");
   await off.check();
   await expect(box).toContainText("1 change, not saved yet");
@@ -231,6 +232,8 @@ test("J7. Project settings: a choice is listed before the click, Save writes it,
   if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/project-settings-saved.png`, fullPage: true });
   await page.setViewportSize({ width: 390, height: 800 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.locator(".set-back").click();
+  await expect(page.locator(".set-list")).toBeVisible();
   await page.locator(".set-list a").first().click();
   await expect(page.locator(".set-back")).toBeVisible();
   if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/project-settings-phone.png`, fullPage: true });
@@ -241,6 +244,7 @@ test("J7. Project settings: a choice is listed before the click, Save writes it,
 
 test("J7. Project settings: Discard drops the choice and nothing is written", async ({ page }) => {
   await open(page, "TICKET_ID_REQUIRED=1\n", "project");
+  await page.locator(".set-list a", { hasText: "Commit titles" }).click();
   await page.locator('input[data-setting="commit.conventional"][value="off"]').check();
   await page.locator('.save button[data-act="settings-discard"]').click();
   await expect(page.locator(".save")).toContainText("Nothing to save.");

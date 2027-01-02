@@ -55,12 +55,14 @@ function question(row, ui) {
   return `<section class="q">${head}<div role="radiogroup" aria-labelledby="${id}"${p.options.length === 2 ? ' class="yn"' : ""}>${options}</div></section>`;
 }
 
-export const idOf = (section) => section.toLowerCase().replace(/[^a-z0-9]+/g, "-");
-const first = (rows, section) => rows.find((r) => r.page.section === section);
+export const idOf = (item) => item.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+const GROUPS = ["Luna", "Tickets and commits", "Telegram and links", "Keys and passwords", "Code review"];
+const place = (group) => GROUPS.indexOf(group) >>> 0;
+const first = (rows, item) => rows.find((r) => r.page.item === item);
 const chosen = (row) => (row.page.options || []).find((o) => o.value === holds(row));
-const signOf = (rows, section) => logo(chosen(first(rows, section))?.logo);
-const nowOf = (rows, section) => labelOf(first(rows, section), holds(first(rows, section)));
-const markOf = (changes, section) => (changes.some((c) => c.row.page.section === section) ? '<span class="st" data-s="unsaved">Not saved</span>' : "");
+const signOf = (rows, item) => logo(chosen(first(rows, item))?.logo);
+const nowOf = (rows, item) => labelOf(first(rows, item), holds(first(rows, item)));
+const markOf = (changes, item) => (changes.some((c) => c.row.page.item === item) ? '<span class="st" data-s="unsaved">Not saved</span>' : "");
 
 export const newUi = () => ({ project: null, section: null, draft: {}, results: null, error: null, undo: null, saving: false, open: false });
 
@@ -69,13 +71,16 @@ export function renderSettings(model, ui) {
   if (model.error) return `<div class="nodata" role="alert">${esc(model.error)}</div>`;
   const picker = `<label class="proj">Project <select class="w21-pick" data-settings-project>${model.projects.map((p) => `<option${p === model.project ? " selected" : ""}>${esc(p)}</option>`).join("")}</select></label>`;
   const changes = changesOf(model.rows, ui.draft);
-  const sections = [...new Set(model.rows.map((r) => r.page.section))];
-  const open = sections.find((name) => idOf(name) === ui.section) ?? sections[0];
-  const list = sections.map((name) => `<li><a href="#/config?tile=project&amp;set=${idOf(name)}"${name === open ? ' aria-current="true"' : ""}>${signOf(model.rows, name)}<b>${esc(name)}</b>${markOf(changes, name)}<small>${esc(nowOf(model.rows, name))}</small></a></li>`).join("");
+  const groups = [...new Set(model.rows.map((r) => r.page.section))].sort((a, b) => place(a) - place(b));
+  const itemsOf = (group) => [...new Set(model.rows.filter((r) => r.page.section === group).map((r) => r.page.item))];
+  const items = groups.flatMap(itemsOf);
+  const open = items.find((name) => idOf(name) === ui.section) ?? items[0];
+  const entry = (name) => `<li><a href="#/config?tile=project&amp;set=${idOf(name)}"${name === open ? ' aria-current="true"' : ""}>${signOf(model.rows, name)}<b>${esc(name)}</b>${markOf(changes, name)}<small>${esc(nowOf(model.rows, name))}</small></a></li>`;
+  const list = groups.map((g) => `<h2>${esc(g)}</h2><ul>${itemsOf(g).map(entry).join("")}</ul>`).join("");
   return `<div class="w21-setup"><div class="w21-status">${picker}<div class="set" data-view="${ui.section ? "detail" : "list"}">
-    <nav class="set-list" aria-label="Settings"><div><ul>${list}</ul></div></nav>
+    <nav class="set-list" aria-label="Settings"><div>${list}</div></nav>
     <section class="set-detail" aria-labelledby="set-name"><a class="set-back" href="#/config?tile=project">‹ All settings</a><h2 id="set-name" tabindex="-1">${esc(open)}${markOf(changes, open)}</h2>
-      ${model.rows.filter((r) => r.page.section === open).map((r) => question(r, ui)).join("")}${saveBox(ui, changes)}</section></div></div></div>`;
+      ${model.rows.filter((r) => r.page.item === open).map((r) => question(r, ui)).join("")}${saveBox(ui, changes)}</section></div></div></div>`;
 }
 
 /** Saves settings of one project: {path: value}, null goes back to unset. `yes` names the paths whose question was answered. */
@@ -88,4 +93,25 @@ export async function saveSettings(post, project, set, yes = []) {
 export async function saveKey(post, name, value) {
   const { ok, j } = await post("/api/setup/secret", { name, op: "set", value });
   return ok ? { ok: true, status: j.status } : { ok: false, error: j.error || "the key could not be saved" };
+}
+
+const pause = (ms) => new Promise((done) => setTimeout(done, ms));
+
+/** What a step would change: {previewId, plan}, or {error}. */
+export async function previewStep(post, project, step, args = {}) {
+  const { ok, j } = await post("/api/step/preview", { project, step, args });
+  return ok ? j : { error: j.error || "the preview did not come" };
+}
+
+/** Runs a previewed step to its end. `onLines` gets its last lines while it runs. Ends with {ok, result, error}. */
+export async function runStep(post, get, project, previewId, onLines = () => {}, every = 700) {
+  const begun = await post("/api/step/run", { project, previewId });
+  if (!begun.ok) return { ok: false, result: null, error: begun.j.error || "the step did not start" };
+  for (;;) {
+    const { ok, j } = await get(`/api/step?run=${begun.j.runId}`);
+    if (!ok) return { ok: false, result: null, error: j.error || "the step gives no answer" };
+    if (j.state !== "running") return { ok: j.state === "done", result: j.result, error: j.error };
+    onLines(j.lines);
+    await pause(every);
+  }
 }

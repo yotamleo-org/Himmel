@@ -83,8 +83,8 @@ test("a page that runs as a service saves only after the login", async () => {
   expect(h.conf()).toBe("");
 });
 
-const big: Page = { path: "a.b", section: "S", title: "Search?", line: "l", options: [{ value: "off", label: "Off" }, { value: "local", label: "Here", ask: "Downloads about 3 GB." }] };
-const folder: Page = { path: "a.c", section: "S", title: "Folder", line: "l", input: "folder" };
+const big: Page = { path: "a.b", section: "S", item: "I", title: "Search?", line: "l", options: [{ value: "off", label: "Off" }, { value: "local", label: "Here", ask: "Downloads about 3 GB." }] };
+const folder: Page = { path: "a.c", section: "S", item: "I", title: "Folder", line: "l", input: "folder" };
 
 test("a choice with a question is saved only after the answer, a folder only as a whole path", () => {
   expect(() => readChanges({ set: { "a.b": "local" } }, "ctl", [big])).toThrow("Downloads about 3 GB.");

@@ -5,7 +5,7 @@ import { confPathOk } from "../himmelctl/lib/behaviour-config.js";
 import type { ChildResult } from "./lock";
 
 type Option = { value: string; label: string; help?: string; logo?: string; ask?: string; blocked?: string };
-export type Page = { path: string; section: string; title: string; line: string; help?: string; options?: Option[]; input?: "folder" | "text"; default?: string; effect?: string };
+export type Page = { path: string; section: string; item: string; title: string; line: string; help?: string; options?: Option[]; input?: "folder" | "text"; default?: string; effect?: string };
 export type Row = { path: string; layer: string; protected: boolean; choice: string | null; page: Page };
 export type Change = { path: string; value: string | null; argv: string[] };
 export type Saved = { path: string; ok: boolean; error?: string };

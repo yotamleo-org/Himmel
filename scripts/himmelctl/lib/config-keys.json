@@ -19,6 +19,7 @@
       "page": {
         "path": "commit.tracker",
         "section": "Tickets and commits",
+        "item": "Tickets",
         "title": "Where are the tickets of this project?",
         "line": "Where the tickets are: jira, github (the GitHub issues of this project), local (a local list) or none.",
         "options": [
@@ -51,6 +52,7 @@
       "page": {
         "path": "commit.ticketIdRequired",
         "section": "Tickets and commits",
+        "item": "Tickets",
         "title": "Must a commit name a ticket?",
         "line": "on (1): a commit must name a ticket. off (0): it may leave it out.",
         "options": [
@@ -74,6 +76,7 @@
       "page": {
         "path": "commit.conventional",
         "section": "Tickets and commits",
+        "item": "Commit titles",
         "title": "Conventional Commits",
         "help": "Commits and pull request titles start with what kind of change it is, like “fix:” or “feat:”. It is the common standard: the history stays clear, and release notes can be made from it.",
         "line": "on (1): commit and pull request titles start with words like fix: or feat: (Conventional Commits). off (0): any title is fine. Unset means on, unless the project has a commit rule of its own.",
