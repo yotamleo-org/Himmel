@@ -247,7 +247,7 @@ icebox project included, for RETASK plaintext token), the recorded disposition
 of the panel finding that raised it (`deferred`, not `disproved` — the finding
 is correct).
 
-**Where a worker's current token lives.** For a worker whose brief `gen-briefs.py` or `drift-brief.py`
+**Where a worker's current token lives.** For a worker whose brief `gen-briefs.py`
 wrote, `chief-kit/worker-token.sh` is the one owner. Its record (`worker-tokens.jsonl` in the worker
 doc's bucket) holds generations only, never a token or a digest of one: each token is derived from the
 chief's GO key per worker doc and generation, so the GO key is the secret to guard. A `v:2` generation
