@@ -1212,7 +1212,6 @@ chmod +x "$W12/bin/curl" "$W12/bin/gh"
 cat > "$W12/state/npm" <<'NPM'
 stale-pkg=1.4.0
 fresh-pkg=2.0.0
-oxlint=2.0.0
 NPM
 cat > "$W12/state/rel" <<'REL'
 owner/hookrepo=v1.3.0
@@ -1264,7 +1263,6 @@ jobs:
           curl -sSfL "https://github.com/mvdan/sh/releases/download/v${ver}/shfmt_v${ver}_linux_amd64" -o "$RUNNER_TEMP/shfmt-bin/shfmt"
 YML
 printf 'gitleaks/gitleaks=v8.30.1\n' >> "$W12/state/rel"
-printf '#!/usr/bin/env bash\nOXLINT_VERSION=1.0.0\n' > "$W12/root/scripts/hooks/h.sh"
 mkdir -p "$W12/root/vend"; printf 'vend-pkg=9.0.0\n' >> "$W12/state/npm"
 printf '{"name":"v","devDependencies":{"vend-pkg":"^1.0.0"}}\n' > "$W12/root/vend/package.json"
 printf '{"lockfileVersion":3,"packages":{"":{},"node_modules/vend-pkg":{"version":"1.0.0"}}}\n' > "$W12/root/vend/package-lock.json"
@@ -1284,7 +1282,6 @@ if grepq "$pin_sec" 'pinned tools and packages'; then ok "pin-scan section prese
 if grepq "$pin_sec" '^  npm:stale-pkg 1\.0\.0 (pkgA): BEHIND'; then ok "pin-scan: stale npm pin -> BEHIND (lockfile version, not the range)"; else bad "stale-pkg not BEHIND; $(printf '%s' "$pin_sec" | grep stale-pkg)"; fi
 if grepq "$pin_sec" '^  npm:fresh-pkg 2\.0\.0 (pkgA): CURRENT'; then ok "pin-scan: current npm pin -> CURRENT"; else bad "fresh-pkg not CURRENT"; fi
 if grepq "$pin_sec" '^  npm:unreach-pkg .*UNCHECKED'; then ok "pin-scan: unreachable registry -> UNCHECKED (never CURRENT)"; else bad "unreach-pkg not UNCHECKED"; fi
-if grepq "$pin_sec" '^  npm:oxlint 1\.0\.0 (scripts/hooks/h\.sh): BEHIND'; then ok "pin-scan: OXLINT_VERSION= literal watched -> BEHIND"; else bad "oxlint literal not BEHIND; $(printf '%s' "$pin_sec" | grep oxlint)"; fi
 if grepq "$pin_sec" '^  gh:owner/hookrepo v1\.0\.0 (\.pre-commit-config\.yaml): BEHIND'; then ok "pin-scan: stale pre-commit rev -> BEHIND"; else bad "hookrepo not BEHIND"; fi
 if grepq "$pin_sec" '^  gh:owner/heldrepo v1\.0\.0 .*: HELD'; then ok "pin-scan: recorded hold -> HELD, not drift"; else bad "heldrepo not HELD"; fi
 if grepq "$pin_sec" 'owner/act'; then bad "pin-scan reported a workflow uses: pin; Dependabot owns those; $(printf '%s' "$pin_sec" | grep owner/act)"; else ok "pin-scan skips workflow uses: pins (Dependabot github-actions owns them)"; fi
@@ -1320,7 +1317,7 @@ while IFS= read -r pj; do
   grepq "$cov_out" -F "$d" || cov_missing="$cov_missing $d"
 done < <(git -C "$ROOT" ls-files '*package.json' | grep -v -e '^node_modules/' -e '/fixtures/')
 if [ -z "$cov_missing" ]; then ok "pin-scan discovers every tracked package.json directory with dependency pins"; else bad "pin-scan missed:$cov_missing"; fi
-if grepq "$cov_out" -F 'scripts/hooks/check-oxlint-complexity.sh' && grepq "$cov_out" -F 'scripts/hooks/check-oxlint-hardening.sh'; then ok "pin-scan discovers both oxlint hook pins"; else bad "oxlint hook pins not discovered"; fi
+if grepq "$cov_out" -E '^  npm:oxlint [0-9.]+ \([^)]*scripts/lint/landmines'; then ok "pin-scan finds oxlint in the package folder both hooks read it from"; else bad "oxlint not found in scripts/lint/landmines; $(printf '%s' "$cov_out" | grep oxlint)"; fi
 if grepq "$cov_out" -E '^  gh:gitleaks/gitleaks v[0-9.]+ \([^)]*\.github/workflows/ci\.yml[^)]*\.pre-commit-config\.yaml'; then ok "pin-scan reads the ci.yml gitleaks literal into the same row as the hook rev"; else bad "ci.yml gitleaks pin not discovered with the hook rev; $(printf '%s' "$cov_out" | grep gitleaks)"; fi
 lit_missing=""
 for lit in 'scripts/machine-setup/installer-pins.sh NVM_TAG gh:nvm-sh/nvm' \
