@@ -54,12 +54,14 @@ const USER_GUARD = /^if \[ -x "([^"$`\\\r\n]+)" \] && \[ -f "([^"$`\\\r\n]+\/gua
 
 const isProgram = (file, name) => (path.basename(file) === name && SYSTEM_BIN.has(path.dirname(file))) || (name === "node" && file === process.execPath.split(path.sep).join("/"));
 
+const isApprovedScript = (file, roots) => path.isAbsolute(file) && !file.split("/").includes("..") && roots.some((r) => file.startsWith(r + "/")) && LIST.hookScripts.includes(path.basename(file));
+
 function invokesApproved(command, repoRoot) {
   const wrapped = USER_GUARD.exec(command);
   if (wrapped) {
     const [, node, skip, bash, , plain] = wrapped;
     return isProgram(node, "node") && isProgram(bash, "bash") && INSTALLER_GUARD.test(plain)
-      && invokesApproved('node "' + skip + '"', repoRoot) && invokesApproved(plain, repoRoot);
+      && isApprovedScript(skip, checkoutRoots(repoRoot)) && invokesApproved(plain, repoRoot);
   }
   const guarded = INSTALLER_GUARD.exec(command);
   if (!guarded && /[;&|<>`\n\r]|\$\(/.test(command)) return false;
@@ -74,8 +76,7 @@ function invokesApproved(command, repoRoot) {
     }
     if (/^[A-Za-z_]\w*=/.test(w)) continue;
     if (INTERPRETERS.has(path.basename(w)) && (!w.includes("/") || SYSTEM_BIN.has(path.dirname(w)))) continue;
-    const underRoot = path.isAbsolute(w) && !w.split("/").includes("..") && roots.some((r) => w.startsWith(r + "/"));
-    if (!underRoot || !LIST.hookScripts.includes(path.basename(w))) return false;
+    if (!isApprovedScript(w, roots)) return false;
     scripts++;
   }
   return scripts > 0;

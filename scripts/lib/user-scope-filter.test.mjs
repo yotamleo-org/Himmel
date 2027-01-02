@@ -235,7 +235,9 @@ test('the command an install for the whole user writes is approved, and a change
 test('the installer guard is approved when the checkout path holds a shell metacharacter inside its quotes', () => {
   const root = '/work/R&D;x/himmel';
   const hook = path.join(root, 'scripts/hooks/block-edit-on-main.sh');
-  const findings = filter.findings({ hooks: { PreToolUse: [{ hooks: [{ type: 'command', command: guard(hook) }] }] } }, root).filter((f) => f[0] === 'hook');
+  const skip = path.join(root, 'scripts/hooks/guardrail-skip-in-himmel.js');
+  const user = `if [ -x "/usr/bin/node" ] && [ -f "${skip}" ]; then GUARDRAIL_BASH="/usr/bin/bash" "/usr/bin/node" "${skip}" "${hook}"; el${guard(hook)}`;
+  const findings = filter.findings({ hooks: { PreToolUse: [{ hooks: [{ type: 'command', command: guard(hook) }, { type: 'command', command: user }] }] } }, root).filter((f) => f[0] === 'hook');
   assert.deepEqual(findings, []);
 });
 
