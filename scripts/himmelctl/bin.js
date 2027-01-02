@@ -151,6 +151,10 @@ commands:
                           path (default: here). Stage 1 static + OSV by default;
                           --stage2 adds the AI review via an API key only.
                           exit 0 clean, 1 findings, 2 not scanned, 4 blocked
+  ticket new|get|status|comment|list
+                          the tickets of the project you stand in, the same for
+                          Jira, GitHub issues and the local list; 'ticket' alone
+                          explains each
   t3-compact vacuum       Linux: compact the T3 database through T3's own offline
                           doctor, after a holder probe and a cold backup
   t3-compact plan         write a plan of long-settled childless threads, print its sha
@@ -6269,6 +6273,9 @@ async function main() {
   if (argv[0] === 't3-update-compare') {
     const script = path.join(repoRoot(), 'scripts', 't3', 't3-update-compare.sh');
     return runSpawn({ argv: [resolveBash(), script, ...argv.slice(1)] });
+  }
+  if (argv[0] === 'ticket') {
+    return runSpawn({ argv: [resolveBash(), path.join(repoRoot(), 'scripts', 'ticket.sh'), ...argv.slice(1)] });
   }
   if (argv[0] === 't3-compact') {
     return require('./lib/t3-compact.js').run(argv.slice(1));

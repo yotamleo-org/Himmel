@@ -99,6 +99,8 @@ eq "no second label was made" 'bug,Status: Doing,Needs review' "$(state 's.label
 eq "the list names both" "$(printf '#1\tDone\tWater the roses\n#2\tIn Review\tCut the grass')" "$(ticket list)"
 eq "the list of one status" "$(printf '#2\tIn Review\tCut the grass')" "$(ticket list 'status=In Review')"
 
+eq "himmelctl ticket is the same command" "$(ticket list)" "$(node "$ROOT/scripts/himmelctl/bin.js" ticket list)"
+
 state 's.issues.push({number:3,pull:true,title:"a change",body:"",state:"OPEN",labels:[],comments:[]}),""'
 out=$(ticket comment '#3' "$T/body.md" 2>&1); rc=$?
 eq "a pull request is no ticket: exit" 3 "$rc"
@@ -132,6 +134,7 @@ cd "$T/shed" || exit 1
 export TRACKER_STORE="$T/list"
 eq "the other project keeps its local list" 'LOCAL-1' "$(ticket new 'Mend the door')"
 eq "and GitHub heard nothing of it" 3 "$(state 'String(s.issues.length)')"
+eq "himmelctl ticket reads it too" "$(printf 'LOCAL-1\tTo Do\tMend the door')" "$(node "$ROOT/scripts/himmelctl/bin.js" ticket list)"
 out=$(TRACKER=none ticket list 2>&1); rc=$?
 eq "no tickets: exit" 4 "$rc"
 
