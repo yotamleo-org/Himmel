@@ -148,8 +148,8 @@ test("the tile is a read: GET works under --read-only, and a POST to it is refus
   expect(anon.status).toBeGreaterThanOrEqual(400);
 });
 
-test("the Configure page lists Remote setup as the fifth tile", () => {
-  expect(TILES).toEqual(["secrets", "review", "tracker", "scope", "remote"]);
+test("the Configure page lists Remote setup as the last tile", () => {
+  expect(TILES).toEqual(["project", "secrets", "review", "tracker", "scope", "remote"]);
   const html: string = renderConfigure(null, { tile: null, setup: null, state: {}, msgs: {}, verify: null, remote: null });
   expect(html).toMatch(/data-tile="remote"/);
   expect(html).toContain("Remote setup");
