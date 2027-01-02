@@ -168,20 +168,34 @@ mocked_lines() {
   esac
 }
 
+stub_files() {
+  git -c core.quotePath=false grep --full-name -anF -e '#!/' "$1" -- | awk -v rev="$1:" '
+    { s = substr($0, length(rev) + 1); if (match(s, /:[0-9]+:/) && !(substr(s, RSTART + 1, 2) == "1:" && substr(s, RSTART + RLENGTH) ~ /^#!/)) print substr(s, 1, RSTART - 1) }' | sort -u
+}
+stubs_old="$(stub_files "$OLD")" || { echo "check-test-ratchet: cannot search $OLD (fail-closed)" >&2; exit 2; }
+stubs_new="$(stub_files HEAD)" || { echo "check-test-ratchet: cannot search HEAD (fail-closed)" >&2; exit 2; }
+
 mocked_at() {
+  local rev="$1" stubs="$stubs_new"
+  mocked=0
+  [ "$rev" = HEAD ] || stubs="$stubs_old"
   case "$2" in
-    scripts/hooks/test-*) echo 0 ;;
-    *) if is_test "$2"; then git show "$1:$2" | mocked_lines "$2"; else echo 0; fi ;;
+    scripts/hooks/test-*) return ;;
+  esac
+  is_test "$2" || return 0
+  case $'\n'"$stubs"$'\n' in
+    *$'\n'"$2"$'\n'*) mocked="$(git show "$rev:$2" | mocked_lines "$2")" ;;
   esac
 }
 
 net_mocked=0
 while IFS="$(printf '\t')" read -r st p1 p2; do
   case "$st" in
-    A) net_mocked=$((net_mocked + $(mocked_at HEAD "$p1"))) ;;
-    D) net_mocked=$((net_mocked - $(mocked_at "$OLD" "$p1"))) ;;
-    M*|T*) net_mocked=$((net_mocked + $(mocked_at HEAD "$p1") - $(mocked_at "$OLD" "$p1"))) ;;
-    R*|C*) net_mocked=$((net_mocked + $(mocked_at HEAD "$p2") - $(mocked_at "$OLD" "$p1"))) ;;
+    A | M* | T*) mocked_at HEAD "$p1"; net_mocked=$((net_mocked + mocked)) ;;
+    R* | C*) mocked_at HEAD "$p2"; net_mocked=$((net_mocked + mocked)) ;;
+  esac
+  case "$st" in
+    D | M* | T* | R* | C*) mocked_at "$OLD" "$p1"; net_mocked=$((net_mocked - mocked)) ;;
   esac
 done <<EOF
 $status

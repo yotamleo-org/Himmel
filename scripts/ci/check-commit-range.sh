@@ -60,19 +60,28 @@ if ticket_id_author_is_external "${TICKET_ID_TRUSTED_AUTHOR:-}"; then
   ticket_args=(--ticket-optional)
 fi
 
+# shellcheck source=scripts/lib/load-dotenv.sh
+. "$SCRIPT_DIR/../lib/load-dotenv.sh" && load_dotenv TICKET_ID_REQUIRED TICKET_ID_PATTERN TICKET_ID_EXEMPT_AUTHORS JIRA_PROJECT_KEY TRACKER
+# shellcheck source=scripts/lib/project-mode.sh
+. "$SCRIPT_DIR/../lib/project-mode.sh" && COMMIT_GATE_MODE=$(project_mode_env 2>/dev/null) || COMMIT_GATE_MODE=""
+
 fails=0
-tmp="$(mktemp)"
-trap 'rm -f "$tmp"' EXIT
-for sha in $commits; do
-  subject="$(git log -1 --format='%s' "$sha")"
-  author="$(git log -1 --format='%an' "$sha")"
-  git log -1 --format='%B' "$sha" > "$tmp"
-  if ! TICKET_ID_AUTHOR="$author" TICKET_ID_TRUSTED_AUTHOR="${TICKET_ID_TRUSTED_AUTHOR:-}" \
-      bash "$CHECK_MSG" ${ticket_args[@]+"${ticket_args[@]}"} "$tmp" >/dev/null 2>&1; then
-    echo "FAIL ${sha} commit-message gate: ${subject}"
+tmp="$(mktemp -d)" || { echo "ERR commit-range: no scratch folder" >&2; exit 2; }
+trap 'rm -rf "$tmp"' EXIT
+git log -z --no-merges --format='%H%n%an%n%B' "$BASE..HEAD" > "$tmp/log" || { echo "ERR commit-range: cannot read the messages of $BASE..HEAD" >&2; exit 2; }
+while IFS= read -r -d '' entry || [ -n "$entry" ]; do
+  sha="${entry%%$'\n'*}"; entry="${entry#*$'\n'}"
+  printf '%s\n' "${entry#*$'\n'}" > "$tmp/msg"
+  if ! (
+    set +u +o pipefail
+    export TICKET_ID_AUTHOR="${entry%%$'\n'*}" TICKET_ID_TRUSTED_AUTHOR="${TICKET_ID_TRUSTED_AUTHOR:-}"
+    # shellcheck source=scripts/hooks/check-commit-msg.sh
+    . "$CHECK_MSG" ${ticket_args[@]+"${ticket_args[@]}"} "$tmp/msg"
+  ) > /dev/null 2>&1 < /dev/null; then
+    echo "FAIL ${sha} commit-message gate: $(git log -1 --format='%s' "$sha")"
     fails=$((fails + 1))
   fi
-done
+done < "$tmp/log"
 
 if [ "$fails" -gt 0 ]; then
   echo "commit-range: ${fails} commit(s) failed the gate (base=${BASE})" >&2

@@ -666,9 +666,10 @@ scan_js_file() {
 }
 
 is_trust_path() {
-    local m
-    m=$(printf '%s' "$1" | grep -E '^scripts/handover/|^scripts/lanes/|^scripts/hooks/|^scripts/cr/|^scripts/lib/go-gate\.sh$') || true
-    [ -n "$m" ]
+    case "$1" in
+        scripts/handover/* | scripts/lanes/* | scripts/hooks/* | scripts/cr/* | scripts/lib/go-gate.sh) return 0 ;;
+    esac
+    return 1
 }
 
 scan_one() {
@@ -696,6 +697,7 @@ if [ "$MODE" = staged ]; then
     done < "$tmp_list"
 else
     if [ "$FILES_MODE" -eq 1 ]; then
+        trusted=()
         for p in ${TREE_PATHS[@]+"${TREE_PATHS[@]}"}; do
             scannable "$p" || continue
             is_trust_path "$p" || continue
@@ -703,12 +705,17 @@ else
                 echo "check-git-env-scrub: --files path does not exist: $p" >&2
                 exit 2
             fi
-            if ! git ls-files --error-unmatch -- ":(literal)$p" > /dev/null 2>&1; then
-                echo "check-git-env-scrub: --files path is not tracked: $p" >&2
-                exit 2
-            fi
-            scan_one "$p" "$p"
+            trusted+=("$p")
         done
+        if [ "${#trusted[@]}" -gt 0 ] && ! git --literal-pathspecs ls-files --error-unmatch -- "${trusted[@]}" > /dev/null 2>&1; then
+            for p in "${trusted[@]}"; do
+                if ! git --literal-pathspecs ls-files --error-unmatch -- "$p" > /dev/null 2>&1; then
+                    echo "check-git-env-scrub: --files path is not tracked: $p" >&2
+                    exit 2
+                fi
+            done
+        fi
+        for p in ${trusted[@]+"${trusted[@]}"}; do scan_one "$p" "$p"; done
     elif [ "${#TREE_PATHS[@]}" -gt 0 ]; then
         for p in "${TREE_PATHS[@]}"; do
             if [ -f "$p" ]; then
