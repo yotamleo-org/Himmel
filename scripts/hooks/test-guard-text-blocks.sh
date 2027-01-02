@@ -58,6 +58,7 @@ both 2 'started by a pattern in a loop' $'cat > r.sh <<\'E\'\nLINE\nE\nfor f in 
 both 2 'started by a pattern' $'cat > d/r.sh <<\'E\'\nLINE\nE\ncd d && ./*.sh'
 both 2 'started by a name' $'F=r.sh\ncat > r.sh <<\'E\'\nLINE\nE\nbash -o pipefail $F'
 both 2 'read by a shell from a name' $'cat > d/r.sh <<\'E\'\nLINE\nE\nbash < $F'
+both 2 'read by a shell from a name without a blank' $'cat > d/r.sh <<\'E\'\nLINE\nE\nbash<$F'
 both 2 'started by find' $'cat > d/r.sh <<\'E\'\nLINE\nE\nfind d -type f -exec bash {} +'
 both 2 'started by xargs' $'cat > d/r.sh <<\'E\'\nLINE\nE\nls d/* | xargs -n1 bash'
 both 2 'copied by a pattern and started' $'cat > d/r.sh <<\'E\'\nLINE\nE\ncp d/* q.sh; bash q.sh'
@@ -83,6 +84,8 @@ row 2 block-destructive-commands 'the shell has an option of two words' $'python
 row 2 block-destructive-commands 'the two-word option stands in a group' $'python3 - <<\'E\'\nopen("r.sh", "w").write("git tag -d v1")\nE\nbash -euo pipefail r.sh'
 both 2 'a grouped option before a name' $'F=r.sh\ncat > r.sh <<\'E\'\nLINE\nE\nbash -euo pipefail $F'
 row 2 block-destructive-commands 'what Python prints goes into a script that is started' $'cat > ed.py <<\'E\'\nprint("git tag -d v1")\nE\npython3 ed.py > r.sh && bash r.sh'
+row 2 block-destructive-commands 'what Python prints is added to a script that is started' $'cat > ed.py <<\'E\'\nprint("git tag -d v1")\nE\npython3 ed.py >> r.sh && bash r.sh'
+row 2 block-destructive-commands 'a shell reads what Python writes, without a blank' $'python3 - <<\'E\'\nopen("run", "w").write("git tag -d v1")\nE\nbash<run'
 row 2 block-destructive-commands 'a second block starts what Python writes' $'python3 - <<\'E\'\nopen("r.sh", "w").write("git tag -d v1")\nE\nbash <<\'F\'\nbash r.sh\nF'
 row 0 block-destructive-commands 'another script runs after the Python program' $'cd /srv/open && python3 - <<\'E\'\ns = open("a").read().replace("git tag -d v1", "x")\nE\nbash tools/check.sh'
 

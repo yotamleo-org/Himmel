@@ -464,7 +464,7 @@ function note_targets(s,    m, w, piece, hit) {
   m = split(s, piece, "\n")
   for (w = 1; w <= m; w++) {
     s = piece[w]
-    while (match(s, />[|&]?[ \t]*["]?[^ \t;&|"]+|(^|[;&|({ \t])(tee|cp|mv|ln|install|rsync)[ \t][^;&|]*/)) {
+    while (match(s, />>?[|&]?[ \t]*["]?[^ \t;&|"]+|(^|[;&|({ \t])(tee|cp|mv|ln|install|rsync)[ \t][^;&|]*/)) {
       hit = substr(s, RSTART, RLENGTH); s = substr(s, RSTART + RLENGTH); note_words(hit)
     }
   }
@@ -476,7 +476,7 @@ function starts_a_file(s, text,    m, w, piece, h, t, f, named, shell) {
   m = split(s, piece, /[\n;&|]/); split("", known)
   for (w = 1; w <= m; w++) {
     t = piece[w]; h = "\n"
-    shell = t ~ /(^|[^A-Za-z0-9_.-])((ba|z|da|k|a|fi|c|tc)?sh|source|node|bun|perl|ruby)[ \t]/
+    shell = t ~ /(^|[^A-Za-z0-9_.-])((ba|z|da|k|a|fi|c|tc)?sh|source|node|bun|perl|ruby)[ \t<]/
     if (!shell && t !~ /[.~\/]/) continue
     while (match(t, /[A-Za-z0-9_.-]+/)) {
       h = h substr(t, 1, RSTART - 1); f = substr(t, RSTART, RLENGTH); t = substr(t, RSTART + RLENGTH)
@@ -496,7 +496,7 @@ function runs_unknown(t,    at, last, opt) {
   gsub(/(ba|z)?sh[ \t]+-n[ \t]+[^-+ \t\n][^ \t\n;&|]*/, "", t)
   gsub(/node[ \t]+--check[ \t]+[^- \t\n][^ \t\n;&|]*/, "", t)
   at = at_start()
-  opt = "([ \t]+[-+][A-Za-z]*[oO][ \t]+[^ \t\n]+|[ \t]+[-+][^ \t\n]*)*[ \t]+(<[ \t]*)?"
+  opt = "([ \t]+[-+][A-Za-z]*[oO][ \t]+[^ \t\n]+|[ \t]+[-+][^ \t\n<]*)*([ \t]+|[ \t]*<[ \t]*)"
   last = "[\"]?[^ \t\n;&|\"]*[$*?\140[{][^ \t\n;&|\"/]*([ \t\n;&|)\"]|$)"
   return t ~ ("(^|[^A-Za-z0-9_.-])(ba|z|da|k|a|fi|c|tc)?sh" opt last) ||
     t ~ ("(^|[;&|({/ \t\n])([.]|source|python[0-9.]*|node|bun|perl|ruby)" opt last) ||
