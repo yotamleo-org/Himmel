@@ -18,7 +18,8 @@ Usage: thread-list.sh [one of]
   --record <threadId>          the record of one thread
   --working <userdata folder>  how many sessions a change of T3's settings would cut off, per instance
   --guard <userdata folder>    --working, but all 0 when the folder has no database
-  --open <userdata folder>     the threads that are not settled, per instance
+  --open <userdata folder>     the threads that are not settled or still work, per instance, also the
+                               one a live run started on
 
 A thread's state is running, waiting, blocked or settled; waitingOn is thread or reply while it waits, else null.
 A process belongs to a thread by its folder, T3's process registry or its session id; otherwise thread is null.
@@ -743,12 +744,9 @@ def record(con, tid):
 
 def open_threads(con):
     out = {}
-    for tid, title, _, _, payload in con.execute(
-            THREADS + "WHERE deleted_at IS NULL AND archived_at IS NULL AND " + UNSETTLED + " ORDER BY updated_at DESC, thread_id"):
-        thread = json.loads(payload)
-        selection = thread.get("modelSelection") or {}
-        for name in {thread.get("providerInstanceId"), selection.get("instanceId") or selection.get("provider")} - {None, ""}:
-            out.setdefault(name, []).append("%s (%s)" % (title, tid))
+    for t in census(con, every_thread(con)):
+        for name in sorted({used for used, session in t["usedInstances"] if session == t["threadId"]}):
+            out.setdefault(name, []).append("%s (%s)" % (t["title"], t["threadId"]))
     return {"instances": out}
 
 
