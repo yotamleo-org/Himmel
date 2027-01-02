@@ -2,7 +2,7 @@
 // writes each change with `himmelctl config set` or `reset` there. Only names and values from a `page` block are taken.
 import { existsSync, realpathSync } from "node:fs";
 import configKeys from "../himmelctl/lib/config-keys.json";
-import { confPathOk, projectConfPath, sets } from "../himmelctl/lib/behaviour-config.js";
+import { confPathOk, ownConfProblem, projectConfPath, sets } from "../himmelctl/lib/behaviour-config.js";
 import type { ChildResult } from "./lock";
 
 type Option = { value: string; label: string; help?: string; logo?: string; ask?: string; blocked?: string };
@@ -80,7 +80,10 @@ export function ownFile(path: string, clone: string): boolean {
 /** The settings a project has a value of its own for. */
 export function ownOf(path: string): string[] {
   const file = projectConfPath(path);
-  return file ? PER_PROJECT.filter((k) => sets(file, k.name)).map((k) => k.path) : [];
+  if (!file) return [];
+  const person = `${file}.local`;
+  const files = existsSync(person) && !ownConfProblem(person) ? [file, person] : [file];
+  return PER_PROJECT.filter((k) => files.some((f) => sets(f, k.name))).map((k) => k.path);
 }
 
 /** What the command said was wrong, without its own name in front. */
