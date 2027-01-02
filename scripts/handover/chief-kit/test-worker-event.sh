@@ -512,16 +512,16 @@ check "15a6 two labels: no dry run" "$calls" ""
 export HIMMEL_FLAG_AUTO_GO=1
 printf '# chief\n\n## Results\n' > "$W/doc"
 lastb() { tail -n 1 "$W/doc" | sed 's/^- [0-9][0-9]:[0-9][0-9] //'; }
-LE_AUTOGO_OUT="GO-SENT 2553 $H40 to N2088 bus=#7 qid=q1" run "READY 2553 $H40 GREEN N2088"
-check "15b a sent GO is handled: rc" "$rc" 0
-check "15b a sent GO is handled" "$out" "HANDLED auto-go N2088"
+LE_AUTOGO_OUT="GO-WRITTEN 2553 $H40 qid=q1" run "READY 2553 $H40 GREEN N2088"
+check "15b a written GO wakes the chief: rc" "$rc" 11
+check "15b a written GO wakes the chief" "$out" "GO-WRITTEN 2553 $H40 qid=q1"
 check "15b auto-go runs live (no --dry-run) for the worker" "$calls" "autogo --doc $W/doc --fleet $W/fleet.json --worker N2088 2553 $H40"
 check "15b the chief doc carries the AUTO-GO bullet" "$(lastb)" "AUTO-GO #2553 0780b95d qid=q1 to N2088"
 
 { sed '$d' "$W/autogo"; printf '%s\n' "head -c 300000 /dev/zero | tr '\\0' 'x' | fold -w 99"; } > "$W/autogo-long"
 chmod +x "$W/autogo-long"
-LE_AUTOGO="$W/autogo-long" LE_AUTOGO_OUT="GO-SENT 2553 $H40 to N2088 bus=#7 qid=q1" run "READY 2553 $H40 GREEN N2088"
-check "15 a long auto-go answer keeps its first line: rc" "$rc" 0
+LE_AUTOGO="$W/autogo-long" LE_AUTOGO_OUT="GO-WRITTEN 2553 $H40 qid=q1" run "READY 2553 $H40 GREEN N2088"
+check "15 a long auto-go answer keeps its first line: rc" "$rc" 11
 LE_AUTOGO_RC=10 LE_AUTOGO_OUT="ESCALATE auto-go 3 ready-go did not print READY-GO PASS" run "READY 2553 $H40 GREEN N2088"
 check "15c an auto-go escalation is passed on: rc" "$rc" 10
 check "15c an auto-go escalation is passed on" "$out" "ESCALATE auto-go 3 ready-go did not print READY-GO PASS"
@@ -531,36 +531,34 @@ LE_AUTOGO_RC=3 LE_AUTOGO_OUT="auto-go: refusing - chief relay" run "READY 2553 $
 check "15d another auto-go exit: rc" "$rc" 10
 contains "15d another auto-go exit is an error, never a retryable -failed" "$out" "ESCALATE auto-go-error rc=3 auto-go: refusing"
 
-LE_AUTOGO_OUT="GO-SENT 2553 $H40 to N2088 bus=#7 qid=none" run "N2088 READY 2553 $H40 GREEN"
-check "15e a label-first READY routes the same" "$out" "HANDLED auto-go N2088"
+LE_AUTOGO_OUT="GO-WRITTEN 2553 $H40 qid=none" run "N2088 READY 2553 $H40 GREEN"
+check "15e a label-first READY routes the same" "$out" "GO-WRITTEN 2553 $H40 qid=none"
 check "15e qid none in the bullet" "$(lastb)" "AUTO-GO #2553 0780b95d qid=none to N2088"
 
-LE_AUTOGO_RC=11 LE_AUTOGO_OUT="GO-WRITTEN 2553 $H40 qid=q1 bus-failed: no live session
+LE_AUTOGO_OUT="GO-WRITTEN 2553 $H40 qid=q1 no-session: 0 live session(s) match the worker
 SENDMESSAGE to=${KP}-2-N2088-bar-2026-10-14 :: GO 2553 $H40 - merge with: bash m.sh --go f" run "READY 2553 $H40 GREEN N2088"
-check "15g GO written, bus not delivered: rc 11" "$rc" 11
+check "15g GO written, no live session: rc 11" "$rc" 11
 contains "15g the message for the chief to send is passed on" "$out" "SENDMESSAGE to=${KP}-2-N2088-bar-2026-10-14 :: GO 2553"
-check "15g the chief doc carries the AUTO-GO bullet, bus failed" "$(lastb)" "AUTO-GO #2553 0780b95d qid=q1 to N2088 bus-failed"
+check "15g the chief doc carries the AUTO-GO bullet" "$(lastb)" "AUTO-GO #2553 0780b95d qid=q1 to N2088"
 
 LE_AUTOGO_OUT="WOULD-GO 2553 $H40" run "READY 2553 $H40 GREEN N2088"
 contains "15h a WOULD-GO from a live run is an error" "$out" "ESCALATE auto-go-error rc=0 WOULD-GO"
-LE_AUTOGO_OUT="GO-SENT 2554 $H40 to N2088 bus=#7 qid=q1" run "READY 2553 $H40 GREEN N2088"
-contains "15h a GO-SENT for another PR is an error" "$out" "ESCALATE auto-go-error rc=0 GO-SENT 2554"
+LE_AUTOGO_OUT="GO-WRITTEN 2554 $H40 qid=q1" run "READY 2553 $H40 GREEN N2088"
+contains "15h a GO-WRITTEN for another PR is an error" "$out" "ESCALATE auto-go-error rc=0 GO-WRITTEN 2554"
 
 WARN="auto-go: warning - the audit row could not be written to /x"
-LE_AUTOGO_ERR="$WARN" LE_AUTOGO_OUT="GO-SENT 2553 $H40 to N2088 bus=#7 qid=q1" run "READY 2553 $H40 GREEN N2088"
-check "15j a sent GO behind a stderr warning is handled" "$out" "HANDLED auto-go N2088"
-LE_AUTOGO_ERR="$WARN" LE_AUTOGO_RC=11 LE_AUTOGO_OUT="GO-WRITTEN 2553 $H40 qid=q1 bus-failed: no live session
+LE_AUTOGO_ERR="$WARN" LE_AUTOGO_OUT="GO-WRITTEN 2553 $H40 qid=q1
 SENDMESSAGE to=${KP}-2-N2088-bar-2026-10-14 :: GO 2553" run "READY 2553 $H40 GREEN N2088"
 check "15j a GO-WRITTEN behind a stderr warning: rc 11" "$rc" 11
-check "15j a GO-WRITTEN behind a stderr warning: its answer line comes first" "$(printf '%s\n' "$out" | head -n 1)" "GO-WRITTEN 2553 $H40 qid=q1 bus-failed: no live session"
+check "15j a GO-WRITTEN behind a stderr warning: its answer line comes first" "$(printf '%s\n' "$out" | head -n 1)" "GO-WRITTEN 2553 $H40 qid=q1"
 contains "15j a GO-WRITTEN behind a stderr warning: the warning is still passed on" "$out" "$WARN"
 LE_AUTOGO_ERR="$WARN" LE_AUTOGO_RC=10 LE_AUTOGO_OUT="ESCALATE auto-go 3 not ready" run "READY 2553 $H40 GREEN N2088"
 check "15j a refusal behind a stderr warning is passed on" "$out" "ESCALATE auto-go 3 not ready"
 
 printf '# chief\n' > "$W/doc"
-LE_AUTOGO_OUT="GO-SENT 2553 $H40 to N2088 bus=#7 qid=q1" run "READY 2553 $H40 GREEN N2088"
-check "15i a bullet that cannot be written leaves the GO handled: rc" "$rc" 0
-contains "15i a bullet that cannot be written is reported" "$out" "HANDLED auto-go N2088 doc-bullet=failed"
+LE_AUTOGO_OUT="GO-WRITTEN 2553 $H40 qid=q1" run "READY 2553 $H40 GREEN N2088"
+check "15i a bullet that cannot be written keeps the GO: rc" "$rc" 11
+contains "15i a bullet that cannot be written is reported" "$out" "doc-bullet=failed"
 : > "$W/doc"
 
 run "READY 2553 abc N2088"
@@ -611,11 +609,10 @@ contains "16.4 a non-series WRAPPED still reaches wrap-merged" "$calls" "wrap --
 check "16.4 it finishes: rc" "$rc" 0
 check "16.4 it finishes: HANDLED" "$out" "HANDLED wrap-merged N2078"
 
-LE_AUTOGO_OUT="GO-SENT 2553 $H40 to N9 bus=#7 qid=q1" runf "$W/s-ok/fleet.json" "READY 2553 $H40 GREEN N8"
-check "16.2 a READY from the passes-from doc N8: rc" "$rc" 0
-check "16.2 the GO addressee is the writer" "$out" "HANDLED auto-go N9"
+LE_AUTOGO_OUT="GO-WRITTEN 2553 $H40 qid=q1" runf "$W/s-ok/fleet.json" "READY 2553 $H40 GREEN N8"
+check "16.2 a READY from the passes-from doc N8: rc" "$rc" 11
 check "16.2 auto-go is called with the writer's label" "$calls" "autogo --doc $W/doc --fleet $W/s-ok/fleet.json --worker N9 2553 $H40"
-LE_AUTOGO_OUT="GO-SENT 2553 $H40 to N9 bus=#7 qid=q1" runf "$W/s-ok/fleet.json" "READY 2553 $H40 GREEN N9"
+LE_AUTOGO_OUT="GO-WRITTEN 2553 $H40 qid=q1" runf "$W/s-ok/fleet.json" "READY 2553 $H40 GREEN N9"
 check "16.2b a READY from the writer itself keeps its own label" "$calls" "autogo --doc $W/doc --fleet $W/s-ok/fleet.json --worker N9 2553 $H40"
 
 mkser "$W/s-zero" "$ROW8"
@@ -630,15 +627,15 @@ check "16.3 writer doc in two manifest entries escalates" "$out" "ESCALATE serie
 check "16.3 no auto-go call (two entries)" "$calls" ""
 
 mkser "$W/s sp" "$ROW8,$ROW9"
-LE_AUTOGO_OUT="GO-SENT 2553 $H40 to N9 bus=#7 qid=q1" runf "$W/s sp/fleet.json" "READY 2553 $H40 GREEN N8"
+LE_AUTOGO_OUT="GO-WRITTEN 2553 $H40 qid=q1" runf "$W/s sp/fleet.json" "READY 2553 $H40 GREEN N8"
 contains "16.2c a space in the bucket path does not shift the role and label fields" "$calls" "--worker N9 2553 $H40"
 LE_CLOSE_RC=0 runf "$W/s sp/fleet.json" "WRAPPED N8. Lock released."
 check "16.1d a space in the bucket path: a passes-from WRAPPED is still closed" "$out" "HANDLED close-wrapped N8"
 
-HIMMEL_FLAG_STACKED_SERIES=0 LE_AUTOGO_OUT="GO-SENT 2553 $H40 to N8 bus=#7 qid=q1" runf "$W/s-ok/fleet.json" "READY 2553 $H40 GREEN N8"
+HIMMEL_FLAG_STACKED_SERIES=0 LE_AUTOGO_OUT="GO-WRITTEN 2553 $H40 qid=q1" runf "$W/s-ok/fleet.json" "READY 2553 $H40 GREEN N8"
 contains "16.5 stacked_series off: a READY keeps its own label" "$calls" "--worker N8 2553"
 
-HIMMEL_FLAG_STACKED_SERIES=bogus LE_AUTOGO_OUT="GO-SENT 2553 $H40 to N8 bus=#7 qid=q1" runf "$W/s-ok/fleet.json" "READY 2553 $H40 GREEN N8"
+HIMMEL_FLAG_STACKED_SERIES=bogus LE_AUTOGO_OUT="GO-WRITTEN 2553 $H40 qid=q1" runf "$W/s-ok/fleet.json" "READY 2553 $H40 GREEN N8"
 check "16.7 a stacked_series flag that cannot be read: rc" "$rc" 10
 contains "16.7 it escalates, never reads as off" "$out" "ESCALATE series-flag-unreadable rc=2"
 check "16.7 no auto-go call" "$calls" ""
@@ -697,9 +694,9 @@ EOF18
 kpsub "$W/list18"
 chmod +x "$W/list18"
 export HIMMEL_FLAGS_TSV="$W/flags.tsv" HIMMEL_CONFIG_DIR="$W/no-conf" LE_AUTOGO="$W/autogo" HIMMEL_FLAG_AUTO_GO=1
-GOOUT="GO-SENT 2553 $H40 to N5653b bus=#7 qid=q1"
+GOOUT="GO-WRITTEN 2553 $H40 qid=q1"
 LE_LIST="$W/list18" LE_AUTOGO_OUT="$GOOUT" run "READY 2553 $H40 GREEN N5653b"
-check "18a a READY naming N5653b: HANDLED under that label" "$out" "HANDLED auto-go N5653b"
+contains "18a a READY naming N5653b: the GO is written" "$out" "GO-WRITTEN 2553 $H40 qid=q1"
 check "18a a READY naming N5653b: auto-go gets the suffixed label" "$calls" "autogo --doc $W/doc --fleet $W/fleet.json --worker N5653b 2553 $H40"
 LE_LIST="$W/list18" LE_AUTOGO_OUT="$GOOUT" run "READY 2553 $H40 GREEN ${KP}-9564-N5765f-resumed-2026-11-10-RESUME"
 check "18b a READY naming only the session name: auto-go gets the stem's label N5765f" "$calls" "autogo --doc $W/doc --fleet $W/fleet.json --worker N5765f 2553 $H40"

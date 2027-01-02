@@ -41,6 +41,15 @@ that cannot hold hard links is left untouched and named. The
   (the fast path for public tweets). Browser-free + auth-free; hits `api.fxtwitter.com`. Handles
   plain tweets, long tweets (`is_note_tweet`), X Articles (Draft.js
   blocks → markdown), and quote-tweet context. Use this for X clips.
+- **X's own interface** (`lib/x-api.mjs`) — not open yet: Himmel's list of who may
+  receive what has no line for it, so it refuses. With that line, a user picks it with
+  `himmelctl config set egress.x_api_posts_per_month <number>` in an own terminal; the
+  number is the most posts that may be paid for in a month, and without it the FxTwitter
+  path stays. It needs the user's own key `X_API_BEARER_TOKEN`, sends only the number of
+  the post, and never reads for a health vault. Each request is one line in
+  `~/.himmel/state/x-api-ledger.jsonl`. Nothing is asked of FxTwitter then, so a clip has
+  no thread, no quoted post, no comments and no article text, and `enrichment_left_out` in the note
+  says so. An installed copy of the plugin finds Himmel's list through `HIMMEL_REPO`. Tests: `tests/test-x-api.sh`.
 - **Instagram embed enricher** (`ig-embed-enrich.mjs`) — **no-login Instagram
   path**. Browser-free + auth-free; fetches the public
   `/embed/captioned/` endpoint. Handles `p`, `reel`/`reels`, and `tv` URLs.

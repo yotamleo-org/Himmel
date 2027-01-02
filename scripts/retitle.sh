@@ -7,7 +7,7 @@ set -uo pipefail
 _validate_key() {
     local k
     k=$(printf '%s' "$1" | tr '[:lower:]' '[:upper:]')
-    if printf '%s' "$k" | grep -qE '^[A-Z][A-Z0-9]*-[0-9]+$'; then
+    if grep -qE '^[A-Z][A-Z0-9]*-[0-9]+$' <<< "$k"; then
         printf '%s' "$k"
     fi
 }

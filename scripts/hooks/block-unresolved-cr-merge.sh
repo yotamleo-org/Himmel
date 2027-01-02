@@ -85,7 +85,7 @@ fires=0
 printf '%s' "$cmd_old" | grep -E "$merge_re" >/dev/null && fires=1
 cmd_norm=$(_norm "$cmd")
 cmd_sq=$(_norm "$(printf '%s' "$cmd" | sed -e 's/\$[{(][^})]*[})]//g')")
-printf '%s' "$cmd_norm" | tr '[:upper:]' '[:lower:]' | grep -q 'mergepullrequest' && fires=1
+grep -q 'mergepullrequest' < <(printf '%s' "$cmd_norm" | tr '[:upper:]' '[:lower:]') && fires=1
 for _n in "$cmd_norm" "$cmd_sq"; do
     # shellcheck disable=SC2020 # four separators each map to a newline, by design
     printf '%s' "$_n" | tr ';&|(' '\n\n\n\n' | awk '{ g = 0; pr = 0; skip = 0; api = 0; al = 0

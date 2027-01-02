@@ -855,10 +855,27 @@ p1_is_new "(8030) the copy with packages is renewed"
 if [ ! -e "$p1c/tools/node_modules" ]; then assert_pass "(8030) the packages of the old list are gone"; else assert_fail "(8030) the packages of the old list are still there"; fi
 if [ -e "$p1c/other/node_modules/x/index.js" ]; then assert_pass "(8030) other packages stay"; else assert_fail "(8030) other packages are gone"; fi
 
+echo "Test: (8030) old packages that cannot be removed are tried again in the next run"
+drift_new stuck
+drift_put "$p1t/tools/package.json" '{"v":2}'; drift_put "$p1c/tools/package.json" '{"v":1}'
+drift_put "$p1c/tools/node_modules/x/index.js" x
+mkdir -p "$TMP/stuck-bin"
+cat > "$TMP/stuck-bin/rm" <<EOF
+#!/bin/sh
+case "\$*" in *node_modules*) exit 1 ;; esac
+exec "$(command -v rm)" "\$@"
+EOF
+chmod +x "$TMP/stuck-bin/rm"
+drift_run PATH="$TMP/stuck-bin:$PATH"
+if [ "$rc_d" -ne 0 ] && [ "$(cat "$p1c/tools/package.json")" = '{"v":1}' ]; then assert_pass "(8030) the run fails and the old package list stays"; else assert_fail "(8030) rc=$rc_d, or the list is new beside old packages — out: $out_d"; fi
+drift_run
+p1_is_new "(8030) the next run renews the copy"
+if [ ! -e "$p1c/tools/node_modules" ]; then assert_pass "(8030) and removes the old packages"; else assert_fail "(8030) the old packages are still there"; fi
+
 echo "Test: (8030) a file that became a folder, and a folder that became a file"
 drift_new shape
 drift_put "$p1t/a/b" new; drift_put "$p1c/a" old
-drift_put "$p1t/c" new; drift_put "$p1c/c/d" old
+drift_put "$p1t/c" new; drift_put "$p1c/c/d" old; drift_put "$p1c/c/sub/deep/e" old
 drift_run
 p1_is_new "(8030) the copy with both is renewed"
 if [ -f "$p1c/a/b" ] && [ -f "$p1c/c" ]; then assert_pass "(8030) both have the new shape"; else assert_fail "(8030) old shape left — out: $out_d"; fi
