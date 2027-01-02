@@ -1216,8 +1216,8 @@ assert "a sibling config under ~/.config/qmd (XDG set elsewhere) changed between
 rm -f "$gh_home/.config/qmd/sib2.yml"
 : >"$cnt"
 ( cd "$gh_home/proj" && env -u QMD_CONFIG_DIR -u XDG_CONFIG_HOME -u INDEX_PATH HOME="$gh_home" PATH="$stubc:$gh_home/bin:$PATH" QMD_OPENAI_API_KEY=k \
-    bash -c '. "'"$SCRIPT_DIR"'/qmd-bin.sh"; qmd_cmd query x; export JINA_API_KEY=j; qmd_cmd query y' >/dev/null 2>&1 )
-assert "JINA_API_KEY changed between calls re-runs the gate" test "$(wc -l <"$cnt" | tr -d ' ')" -eq 2
+    bash -c '. "'"$SCRIPT_DIR"'/qmd-bin.sh"; qmd_cmd query x; export QMD_OPENAI_API_KEY=j; qmd_cmd query y' >/dev/null 2>&1 )
+assert "QMD_OPENAI_API_KEY changed between calls re-runs the gate" test "$(wc -l <"$cnt" | tr -d ' ')" -eq 2
 # shellcheck disable=SC2016  # the inner shell expands _QMDBIN_GATE_KEY
 keyout="$(cd "$gh_home/proj" && env -u QMD_CONFIG_DIR -u XDG_CONFIG_HOME -u INDEX_PATH HOME="$gh_home" PATH="$stubc:$gh_home/bin:$PATH" QMD_OPENAI_API_KEY=sekrit-key-value \
     bash -c '. "'"$SCRIPT_DIR"'/qmd-bin.sh"; qmd_cmd query x >/dev/null 2>&1; printf "[%s]" "$_QMDBIN_GATE_KEY"' 2>/dev/null)"

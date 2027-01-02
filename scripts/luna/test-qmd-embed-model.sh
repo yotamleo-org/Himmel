@@ -474,7 +474,7 @@ sqlite3 "$copy_salus" "CREATE TABLE documents(collection TEXT, active INTEGER); 
 sqlite3 "$copy_salus" 'PRAGMA journal_mode=WAL;' >/dev/null
 sqlite3 "$copy_salus" "PRAGMA wal_checkpoint(TRUNCATE);" >/dev/null
 rm -f "$copy_salus-wal" "$copy_salus-shm"
-printf 'collections:\n  luna:\n    path: /x\nmodels:\n  embed: %s\n  rerank: openai:jina-reranker-v2-base-multilingual\n  openai_base_url: https://api.jina.ai/v1\n' "$QWEN" >"$(CFG)"
+printf 'collections:\n  luna:\n    path: /x\nmodels:\n  embed: %s\n  rerank: openai:cohere/rerank-4-fast\n  openai_base_url: https://openrouter.ai/api/v1\n' "$QWEN" >"$(CFG)"
 rc=0; out=$(run env PATH="$H/bin:$STUBS:$PATH" REAL_SQLITE="$(command -v sqlite3)" \
     bash "$SCRIPT" swap --copy "$copy_salus" 2>&1) || rc=$?
 assert_rc "swap egress gate refuses a DB-only salus collection in a cleanly closed WAL copy" 2 "$rc"
@@ -520,7 +520,7 @@ if [ ! -s "$H/sqlite-called.log" ] && [ -s "$target_live-wal" ]; then pass "syml
 
 new_home '11d'
 make_index "$(IDX)" 768 "$QWEN"
-printf 'collections:\n  luna:\n    path: /x\nmodels:\n  embed: %s\n  rerank: openai:jina-reranker-v2-base-multilingual\n  openai_base_url: https://api.jina.ai/v1\n' "$QWEN" >"$(CFG)"
+printf 'collections:\n  luna:\n    path: /x\nmodels:\n  embed: %s\n  rerank: openai:cohere/rerank-4-fast\n  openai_base_url: https://openrouter.ai/api/v1\n' "$QWEN" >"$(CFG)"
 copy_rel="$H/.cache/qmd/index.reembed-gemma.sqlite"
 make_index "$copy_rel" 768 "$GEMMA" "$GEMMA"
 sqlite3 "$copy_rel" "CREATE TABLE documents(collection TEXT, active INTEGER); INSERT INTO documents VALUES('luna',1);"
@@ -575,26 +575,26 @@ assert_rc "swap recovers a stale lock" 0 "$rc"
 if [ ! -e "$LOCK.reclaim" ]; then pass "the reclaim guard is released"; else fail "the reclaim guard is released"; fi
 if [ ! -e "$LOCK" ]; then pass "the recovered lock is released again"; else fail "the recovered lock is released again"; fi
 
-echo "== jina gate on config writes"
+echo "== egress gate on config writes"
 new_home 6
-printf 'collections:\n  luna:\n    path: /x\n  salus:\n    path: /s\nmodels:\n  embed: %s\n  rerank: openai:jina-reranker-v2-base-multilingual\n  openai_base_url: https://api.jina.ai/v1\n' "$GEMMA" >"$(CFG)"
+printf 'collections:\n  luna:\n    path: /x\n  salus:\n    path: /s\nmodels:\n  embed: %s\n  rerank: openai:cohere/rerank-4-fast\n  openai_base_url: https://openrouter.ai/api/v1\n' "$GEMMA" >"$(CFG)"
 before=$(cat "$(CFG)")
 rc=0; out=$(run env FAKE_VRAM=24564 bash "$SCRIPT" set qwen --force 2>&1) || rc=$?
-assert_rc "set refuses a Jina index that holds salus" 2 "$rc"
+assert_rc "set refuses a remote index that holds salus" 2 "$rc"
 if [ "$(cat "$(CFG)")" = "$before" ]; then pass "the refused write leaves the config untouched"; else fail "the refused write leaves the config untouched"; fi
 if ls "$H"/.config/qmd/index.yml.tmp.* >/dev/null 2>&1; then fail "no temp file is left behind"; else pass "no temp file is left behind"; fi
 
 new_home 7
-printf 'collections:\n  luna:\n    path: /x\nmodels:\n  embed: %s\n  rerank: openai:jina-reranker-v2-base-multilingual\n  openai_base_url: https://api.jina.ai/v1\n' "$GEMMA" >"$(CFG)"
+printf 'collections:\n  luna:\n    path: /x\nmodels:\n  embed: %s\n  rerank: openai:cohere/rerank-4-fast\n  openai_base_url: https://openrouter.ai/api/v1\n' "$GEMMA" >"$(CFG)"
 rc=0; out=$(run env FAKE_VRAM=24564 bash "$SCRIPT" set qwen --force 2>&1) || rc=$?
-assert_rc "set writes a Jina index with no salus collection" 0 "$rc"
+assert_rc "set writes a remote index with no salus collection" 0 "$rc"
 assert_contains "the new model is written" "embed: $QWEN" "$(cat "$(CFG)")"
 
 new_home 8
 make_index "$(IDX)" 768 "$GEMMA"
 make_index "$H/.cache/qmd/index.reembed-qwen.sqlite" 1024 "$QWEN"
 sqlite3 "$H/.cache/qmd/index.reembed-qwen.sqlite" "CREATE TABLE documents(collection TEXT, active INTEGER); INSERT INTO documents VALUES('himmel',1),('salus',1);"
-printf 'collections:\n  himmel:\n    path: /x\nmodels:\n  embed: %s\n  rerank: openai:jina-reranker-v2-base-multilingual\n  openai_base_url: https://api.jina.ai/v1\n' "$GEMMA" >"$(CFG)"
+printf 'collections:\n  himmel:\n    path: /x\nmodels:\n  embed: %s\n  rerank: openai:cohere/rerank-4-fast\n  openai_base_url: https://openrouter.ai/api/v1\n' "$GEMMA" >"$(CFG)"
 before=$(cat "$(CFG)")
 rc=0; out=$(run bash "$SCRIPT" swap --copy "$H/.cache/qmd/index.reembed-qwen.sqlite" 2>&1) || rc=$?
 assert_rc "swap refuses a copy holding active salus documents under a remote model" 2 "$rc"
@@ -605,7 +605,7 @@ if [ "$(cat "$(CFG)")" = "$before" ]; then pass "the refused swap leaves the con
 new_home 14
 make_index "$(IDX)" 768 "$GEMMA"
 make_index "$H/.cache/qmd/index.reembed-qwen.sqlite" 1024 "$QWEN"
-printf 'models:\n  embed: %s\n  rerank: openai:jina-reranker-v2-base-multilingual\n  openai_base_url: https://api.jina.ai/v1\n' "$GEMMA" >"$(CFG)"
+printf 'models:\n  embed: %s\n  rerank: openai:cohere/rerank-4-fast\n  openai_base_url: https://openrouter.ai/api/v1\n' "$GEMMA" >"$(CFG)"
 REAL_CP="$(command -v cp)"
 mkdir -p "$TMP_ROOT/cpfail"
 printf '#!/bin/sh\ncase "$*" in *qmd-swap-gate*) exit 1 ;; esac\nexec %s "$@"\n' "$REAL_CP" >"$TMP_ROOT/cpfail/cp"

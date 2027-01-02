@@ -94,11 +94,11 @@ for name in drop:
     data["collections"].pop(name, None)
 json.dump(data, open(dst, "w"))' "$REPO/scripts/qmd/qmd-collection-corpus.json" "$S/qmd/qmd-collection-corpus.json" "$@"
 }
-JINA='openai:jina-embeddings-v3'
+REMOTE='openai:qwen/qwen3-embedding-8b'
 gate_cfg() {
     local f="$1"; shift
     { echo "collections:"; local c; for c in "$@"; do printf '  %s:\n    path: /nonexistent/%s\n    pattern: "**/*.md"\n' "$c" "$c"; done
-      printf 'models:\n  embed: %s\n  openai_base_url: https://api.jina.ai/v1\n' "$JINA"; } >"$f"
+      printf 'models:\n  embed: %s\n  openai_base_url: https://openrouter.ai/api/v1\n' "$REMOTE"; } >"$f"
 }
 DB="$W/phase.sqlite"
 gate() { env -u QMD_EMBED_MODEL -u QMD_RERANK_MODEL -u QMD_GENERATE_MODEL node "$S/qmd/qmd-jina-gate.mjs" "$1" "$DB" 2>"$W/gate.err"; }

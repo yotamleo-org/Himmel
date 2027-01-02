@@ -937,19 +937,19 @@ else
     pass "model precheck skipped: sqlite3 not installed"
 fi
 
-echo "TEST: a Jina index that still holds active salus documents exits 10 BEFORE qmd update"
+echo "TEST: a remote index that still holds active salus documents exits 10 BEFORE qmd update"
 if command -v sqlite3 >/dev/null 2>&1 && command -v node >/dev/null 2>&1; then
     reset_state
     rm -rf "$HOME/.cache/qmd" "$HOME/.config/qmd" 2>/dev/null || true
     mkdir -p "$HOME/.cache/qmd" "$HOME/.config/qmd"
     sqlite3 "$HOME/.cache/qmd/index.sqlite" "CREATE TABLE content_vectors(hash TEXT, seq INT, model TEXT); CREATE TABLE documents(collection TEXT, active INTEGER); INSERT INTO documents VALUES('himmel',1),('salus',1);"
-    printf 'collections:\n  himmel:\n    path: /x\nmodels:\n  embed: openai:jina-embeddings-v3\n  openai_base_url: https://api.jina.ai/v1\n' > "$HOME/.config/qmd/index.yml"
+    printf 'collections:\n  himmel:\n    path: /x\nmodels:\n  embed: openai:qwen/qwen3-embedding-8b\n  openai_base_url: https://openrouter.ai/api/v1\n' > "$HOME/.config/qmd/index.yml"
     rc=0; out=$(bash "$SCRIPT" --qmd-bin "$FAKE_QMD" 2>&1) || rc=$?
-    assert_rc "salus in a Jina index rc 10" 10 "$rc"
+    assert_rc "salus in a remote index rc 10" 10 "$rc"
     assert_contains "names the denied collection" "salus" "$out"
     assert_not_contains "never runs qmd update or embed" "update" "$(calls)"
 
-    echo "TEST: the same Jina index without salus passes the gate"
+    echo "TEST: the same remote index without salus passes the gate"
     reset_state
     sqlite3 "$HOME/.cache/qmd/index.sqlite" "DELETE FROM documents WHERE collection='salus';"
     rc=0; out=$(bash "$SCRIPT" --qmd-bin "$FAKE_QMD" 2>&1) || rc=$?
@@ -960,7 +960,7 @@ if command -v sqlite3 >/dev/null 2>&1 && command -v node >/dev/null 2>&1; then
     reset_state
     mkdir -p "$HOME/.config/qmd" "$HOME/xdgcache/qmd"
     sqlite3 "$HOME/xdgcache/qmd/index.sqlite" "CREATE TABLE content_vectors(hash TEXT, seq INT, model TEXT); CREATE TABLE documents(collection TEXT, active INTEGER); INSERT INTO documents VALUES('himmel',1),('salus',1);"
-    printf 'collections:\n  himmel:\n    path: /x\nmodels:\n  embed: openai:jina-embeddings-v3\n  openai_base_url: https://api.jina.ai/v1\n' > "$HOME/.config/qmd/index.yml"
+    printf 'collections:\n  himmel:\n    path: /x\nmodels:\n  embed: openai:qwen/qwen3-embedding-8b\n  openai_base_url: https://openrouter.ai/api/v1\n' > "$HOME/.config/qmd/index.yml"
     rc=0; out=$(XDG_CACHE_HOME="$HOME/xdgcache" bash "$SCRIPT" --qmd-bin "$FAKE_QMD" 2>&1) || rc=$?
     assert_rc "salus in the XDG database rc 10" 10 "$rc"
     assert_not_contains "never runs qmd update or embed" "update" "$(calls)"
@@ -1012,7 +1012,7 @@ if command -v node >/dev/null 2>&1; then
 
     echo "TEST: a non-OpenRouter remote config takes the daemon env file key too"
     reset_state
-    printf 'collections:\n  himmel:\n    path: /x\nmodels:\n  embed: openai:text-embedding-3-small\n  openai_base_url: https://api.jina.ai/v1\n' > "$HOME/.config/qmd/index.yml"
+    printf 'collections:\n  himmel:\n    path: /x\nmodels:\n  embed: openai:text-embedding-3-small\n  openai_base_url: http://127.0.0.1:9/v1\n' > "$HOME/.config/qmd/index.yml"
     rc=0; out=$(bash "$SCRIPT" --qmd-bin "$FAKE_QMD" 2>&1) || rc=$?
     assert_rc "non-OpenRouter remote rc 0" 0 "$rc"
     assert_not_contains "every embed call carried a key" "nokey" "$(cat "$STATE/embed-key" 2>/dev/null)"
@@ -1145,14 +1145,14 @@ CURL
     assert_contains "key is on curl's stdin" "Bearer sk-test-fixture" "$(cat "$STATE/curl-stdin" 2>/dev/null)"
 
     echo "TEST: the key goes to OpenRouter only when the effective base URL is OpenRouter"
-    JINA_CFG='collections:\n  himmel:\n    path: /x\n# was https://openrouter.ai/api/v1\nmodels:\n  embed: openai:text-embedding-3-small\n  openai_base_url: https://api.jina.ai/v1\n'
-    printf '%b' "$JINA_CFG" > "$HOME/.config/qmd/index.yml"
+    OTHER_CFG='collections:\n  himmel:\n    path: /x\n# was https://openrouter.ai/api/v1\nmodels:\n  embed: openai:text-embedding-3-small\n  openai_base_url: http://127.0.0.1:9/v1\n'
+    printf '%b' "$OTHER_CFG" > "$HOME/.config/qmd/index.yml"
     reset_state
     rm -f "$HOME/.himmel/state/qmd-embed-usage.jsonl"
     rc=0; out=$( (unset QMD_REINDEX_KEY_USAGE_CMD; PATH="$FAKEBIN:$PATH" bash "$SCRIPT" --qmd-bin "$FAKE_QMD") 2>&1) || rc=$?
-    assert_rc "jina config naming openrouter in a comment rc 0" 0 "$rc"
-    assert_rc "no curl call for a jina base URL" "" "$(cat "$STATE/curl-argv" 2>/dev/null)"
-    assert_rc "usage unknown for a jina base URL" unknown "$(usage_field 1 usage_before)"
+    assert_rc "another service's config naming openrouter in a comment rc 0" 0 "$rc"
+    assert_rc "no curl call for another base URL" "" "$(cat "$STATE/curl-argv" 2>/dev/null)"
+    assert_rc "usage unknown for another base URL" unknown "$(usage_field 1 usage_before)"
 
     usage_curl_run() {
         printf '%b' "$1" > "$HOME/.config/qmd/index.yml"
@@ -1164,18 +1164,18 @@ CURL
     CFG_MODELS='models:\n  embed: openai:qwen/qwen3-embedding-8b\n'
 
     echo "TEST: an openai_base_url outside models: sends no curl call"
-    usage_curl_run "${CFG_HEAD}other:\n  openai_base_url: https://openrouter.ai/api/v1\n${CFG_MODELS}  openai_base_url: https://api.jina.ai/v1\n"
+    usage_curl_run "${CFG_HEAD}other:\n  openai_base_url: https://openrouter.ai/api/v1\n${CFG_MODELS}  openai_base_url: http://127.0.0.1:9/v1\n"
     assert_rc "outside-models openrouter URL rc 0" 0 "$rc"
-    assert_rc "no curl call when the models: URL is jina" "" "$(cat "$STATE/curl-argv" 2>/dev/null)"
-    assert_rc "usage unknown when the models: URL is jina" unknown "$(usage_field 1 usage_before)"
+    assert_rc "no curl call when the models: URL is another" "" "$(cat "$STATE/curl-argv" 2>/dev/null)"
+    assert_rc "usage unknown when the models: URL is another" unknown "$(usage_field 1 usage_before)"
 
     echo "TEST: the last openai_base_url under models: wins, as the gate reads it"
-    usage_curl_run "${CFG_HEAD}${CFG_MODELS}  openai_base_url: https://openrouter.ai/api/v1\n  openai_base_url: https://api.jina.ai/v1\n"
-    assert_rc "a later jina URL rc 0" 0 "$rc"
-    assert_rc "no curl call when the last URL is jina" "" "$(cat "$STATE/curl-argv" 2>/dev/null)"
+    usage_curl_run "${CFG_HEAD}${CFG_MODELS}  openai_base_url: https://openrouter.ai/api/v1\n  openai_base_url: http://127.0.0.1:9/v1\n"
+    assert_rc "a later other URL rc 0" 0 "$rc"
+    assert_rc "no curl call when the last URL is another" "" "$(cat "$STATE/curl-argv" 2>/dev/null)"
 
     echo "TEST: a quoted key under models: is read as the gate reads it"
-    usage_curl_run "${CFG_HEAD}${CFG_MODELS}  openai_base_url: https://api.jina.ai/v1\n  \"openai_base_url\": \"https://openrouter.ai/api/v1\"\n"
+    usage_curl_run "${CFG_HEAD}${CFG_MODELS}  openai_base_url: http://127.0.0.1:9/v1\n  \"openai_base_url\": \"https://openrouter.ai/api/v1\"\n"
     assert_rc "a later quoted openrouter URL rc 0" 0 "$rc"
     assert_rc "usage read when the last (quoted) URL is openrouter" 1.5 "$(usage_field 1 usage_before)"
 
@@ -1197,18 +1197,18 @@ CURL
     assert_rc "trailing-dot host rc 10" 10 "$rc"
     assert_rc "no curl call for a trailing-dot host" "" "$(cat "$STATE/curl-argv" 2>/dev/null)"
 
-    echo "TEST: a form-feed line inside models: does not end the section (the gate reads the later jina URL)"
-    usage_curl_run "${CFG_HEAD}${CFG_MODELS}  openai_base_url: https://openrouter.ai/api/v1\n\f\n  openai_base_url: https://api.jina.ai/v1\n"
+    echo "TEST: a form-feed line inside models: does not end the section (the gate reads the later URL)"
+    usage_curl_run "${CFG_HEAD}${CFG_MODELS}  openai_base_url: https://openrouter.ai/api/v1\n\f\n  openai_base_url: http://127.0.0.1:9/v1\n"
     assert_rc "form-feed config rc 0" 0 "$rc"
-    assert_rc "no curl call when the gate resolves jina" "" "$(cat "$STATE/curl-argv" 2>/dev/null)"
+    assert_rc "no curl call when the gate resolves another" "" "$(cat "$STATE/curl-argv" 2>/dev/null)"
 
-    echo "TEST: a BOM before models: is stripped, so an inherited openrouter URL does not override the config's jina URL"
-    printf '\xef\xbb\xbfmodels:\n  embed: openai:qwen/qwen3-embedding-8b\n  openai_base_url: https://api.jina.ai/v1\ncollections:\n  himmel:\n    path: /x\n' > "$HOME/.config/qmd/index.yml"
+    echo "TEST: a BOM before models: is stripped, so an inherited openrouter URL does not override the config's URL"
+    printf '\xef\xbb\xbfmodels:\n  embed: openai:qwen/qwen3-embedding-8b\n  openai_base_url: http://127.0.0.1:9/v1\ncollections:\n  himmel:\n    path: /x\n' > "$HOME/.config/qmd/index.yml"
     reset_state
     rm -f "$HOME/.himmel/state/qmd-embed-usage.jsonl"
     rc=0; out=$( (unset QMD_REINDEX_KEY_USAGE_CMD; QMD_OPENAI_BASE_URL=https://openrouter.ai/api/v1 PATH="$FAKEBIN:$PATH" bash "$SCRIPT" --qmd-bin "$FAKE_QMD") 2>&1) || rc=$?
     assert_rc "BOM config rc 0" 0 "$rc"
-    assert_rc "no curl call when the gate resolves jina" "" "$(cat "$STATE/curl-argv" 2>/dev/null)"
+    assert_rc "no curl call when the gate resolves another" "" "$(cat "$STATE/curl-argv" 2>/dev/null)"
 
     echo "TEST: a local-model run writes no usage row"
     rm -rf "$HOME/.cache/qmd" "$HOME/.config/qmd" "$HOME/.himmel" 2>/dev/null || true
@@ -1309,7 +1309,7 @@ assert_eq_empty "switched off: qmd never invoked" "$(calls)"
 echo "TEST: a remote model in the env is refused rc 10 for gmail and salus before any qmd call"
 for ix in gmail salus; do
     reset_state
-    rc=0; out=$(QMD_EMBED_MODEL='OpenAI:jina-embeddings-v3' bash "$SCRIPT" --qmd-bin "$FAKE_QMD" --index "$ix" 2>&1) || rc=$?
+    rc=0; out=$(QMD_EMBED_MODEL='OpenAI:qwen/qwen3-embedding-8b' bash "$SCRIPT" --qmd-bin "$FAKE_QMD" --index "$ix" 2>&1) || rc=$?
     assert_rc "$ix remote env model rc 10" 10 "$rc"
     assert_eq_empty "$ix remote env model: qmd never invoked" "$(calls)"
 done

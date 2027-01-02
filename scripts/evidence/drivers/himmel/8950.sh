@@ -2,7 +2,7 @@
 # evidence: with the folder above the PHI root list locked, the qmd gate, the headless claude lane and the chief-kit classifier refuse a listed root, the qmd gate also refuses a config folder that is a dangling link, and a truly absent list is still a miss.
 # verify: fix
 # mutate: scripts/qmd/qmd-jina-gate.mjs::if (!dirProvable(cfgDir)) throw
-# not-shown: a real outbound request to Jina or OpenRouter; only the local refusal is run (https://jina.ai/embeddings, https://openrouter.ai/docs)
+# not-shown: a real outbound request to OpenRouter; only the local refusal is run (https://openrouter.ai/docs)
 # billed-exempt: runs only local refusal checks; the claude lane line calls the egress check, never a model
 set -u
 
@@ -15,7 +15,7 @@ trap 'chmod -R u+rwX "$w" 2>/dev/null; rm -rf "$w"' EXIT
 
 mkdir -p "$w/root" "$w/hand" "$w/qmdcfg" "$w/absent/.config" "$w/locked/.config/claude-glm"
 printf '%s\n' "$w/root" >"$w/locked/.config/claude-glm/phi-roots"
-printf 'collections:\n  himmel:\n    path: %s\n    pattern: "**/*.md"\nmodels:\n  embed: openai:jina-embeddings-v3\n  openai_base_url: https://api.jina.ai/v1\n' "$w/root" >"$w/index.yml"
+printf 'collections:\n  himmel:\n    path: %s\n    pattern: "**/*.md"\nmodels:\n  embed: openai:qwen/qwen3-embedding-8b\n  openai_base_url: https://openrouter.ai/api/v1\n' "$w/root" >"$w/index.yml"
 chmod 000 "$w/locked/.config"
 mkdir -p "$w/dangling/.config"
 ln -s "$w/nowhere" "$w/dangling/.config/claude-glm"

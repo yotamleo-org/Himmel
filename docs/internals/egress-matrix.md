@@ -413,17 +413,6 @@ For a change that a registered model covers, `scripts/cr/pr-check-offbox.sh` als
   the GLM lane are de-listed** for vault/handover egress (explicit `deny`), and stay
   `allow` on `himmel-code` only; no bulk pipelines over handover-state for any
   provider outside the six T3 harnesses above.
-- `jina` (EU, Berlin; Elastic-owned) is allowed for `embedding` and `rerank`
-  only, on `luna-personal`, `luna-clippings` and `himmel-code`, via explicit
-  rows (operator ruling; Jina legal 10.4: no training
-  on customer request data), and, since the qmd per-collection egress enforcement, on every other qmd corpus
-  except salus: `operator-repos` (ggs-local, ggs-bridge, agent-command-chain,
-  station-ops, nvidia-steam-shader-cache), `jira-mirror`, `roadmap-plan` and
-  `skill-index`. Every other purpose and corpus stays
-  denied (default-deny, plus an explicit `himmel-code × jina × *` deny ahead
-  of the himmel-code wildcard allow), and `salus × jina` is refused by the hard salus wildcard (the
-  test pins that it resolves through that row). This only permits: the live qmd
-  use stays off until the fork backend is installed.
 - `openrouter` (US) is the remote qmd embedder and reranker (operator
   ruling 2026-10-15, blind A/B winner `qwen3-embedding-8b`
   plus `cohere/rerank-4-fast`): `embedding` and `rerank` only, via explicit
@@ -470,7 +459,7 @@ For a change that a registered model covers, `scripts/cr/pr-check-offbox.sh` als
   every corpus and `salus` on its hard row stay denied for it, and the service
   accepts a literal row only. `himmel-code × <provider> × *` is an explicit
   deny placed right after that provider's `luna-mcp-read` allow and ahead of the
-  `himmel-code × * × *` wildcard allow, the same shape as the `jina` rows, so the
+  `himmel-code × * × *` wildcard allow, so the
   wildcard cannot open `inference`, `extraction` or any other purpose for them.
   A later `himmel-code × <provider> × pa-*` allow row goes ahead of these two
   provider-wide denies or it is shadowed. Every other corpus stays default-deny
@@ -529,7 +518,7 @@ For a change that a registered model covers, `scripts/cr/pr-check-offbox.sh` als
   means `qmd collection remove salus` and a zero count from
   `SELECT count(*) FROM documents WHERE collection='salus' AND active=1` before
   any model change. A new qmd collection must be added to the map, and to the
-  matrix if it needs a corpus, before it can join a Jina index.
+  matrix if it needs a corpus, before it can join a remote index.
 - Run: `node scripts/guardrails/test-egress-matrix.mjs`.
 
 ## Changing the matrix

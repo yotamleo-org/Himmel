@@ -23,7 +23,7 @@ if ! command -v node >/dev/null 2>&1; then
 fi
 
 export HOME="$W/home" XDG_CACHE_HOME="$W/cache" XDG_CONFIG_HOME="$W/config"
-unset QMD_REFRESH_STAMP QMD_REINDEX_STATE INDEX_PATH QMD_CONFIG_DIR QMD_MAINTENANCE_MARKER QMD_INDEX_BINARIES_FILE QMD_EMBED_MODEL QMD_RERANK_MODEL QMD_GENERATE_MODEL QMD_OPENAI_BASE_URL QMD_GATE_REQUIRE_KEY QMD_OPENAI_API_KEY JINA_API_KEY JINA_API
+unset QMD_REFRESH_STAMP QMD_REINDEX_STATE INDEX_PATH QMD_CONFIG_DIR QMD_MAINTENANCE_MARKER QMD_INDEX_BINARIES_FILE QMD_EMBED_MODEL QMD_RERANK_MODEL QMD_GENERATE_MODEL QMD_OPENAI_BASE_URL QMD_GATE_REQUIRE_KEY QMD_OPENAI_API_KEY
 export BUN_INSTALL="$W/bun-none" QMD_REINDEX_KEY_USAGE_CMD=/bin/false
 CACHE="$XDG_CACHE_HOME/qmd"; CFG="$XDG_CONFIG_HOME/qmd"
 mkdir -p "$HOME" "$CACHE" "$CFG" "$W/bin"
@@ -56,7 +56,7 @@ LOCAL_R='hf:ggml-org/Qwen3-Reranker-0.6B-Q8_0-GGUF/qwen3-reranker-0.6b-q8_0.gguf
 LOCAL_G='hf:tobil/qmd-query-expansion-1.7B-gguf/qmd-query-expansion-1.7B-q4_k_m.gguf'
 write_cfg() {
     local name="$1" embed="$2" rerank="$3" gen="$4"
-    printf 'collections:\n  %s:\n    path: %s/%s-notes\n    pattern: "**/*.md"\nmodels:\n  embed: %s\n  rerank: %s\n  generate: %s\n  openai_base_url: https://api.jina.ai/v1\n' \
+    printf 'collections:\n  %s:\n    path: %s/%s-notes\n    pattern: "**/*.md"\nmodels:\n  embed: %s\n  rerank: %s\n  generate: %s\n  openai_base_url: https://openrouter.ai/api/v1\n' \
         "$name" "$W" "$name" "$embed" "$rerank" "$gen" >"$CFG/$name.yml"
 }
 reset() { : >"$CALLS"; rm -f "$NET" "$MODE"; rm -f "$CACHE"/gmail.* "$CACHE"/salus.* "$CACHE"/.maintenance.* "$CACHE"/refresh-stamp "$CACHE"/reindex-state; }
@@ -127,9 +127,9 @@ for ix in gmail salus; do
         reset
         write_cfg "$ix" "$LOCAL_E" "$LOCAL_R" "$LOCAL_G"
         case "$role" in
-            embed) write_cfg "$ix" 'openai:jina-embeddings-v3' "$LOCAL_R" "$LOCAL_G" ;;
-            rerank) write_cfg "$ix" "$LOCAL_E" 'openai:jina-reranker-v2-base-multilingual' "$LOCAL_G" ;;
-            generate) write_cfg "$ix" "$LOCAL_E" "$LOCAL_R" 'openai:jina-generate' ;;
+            embed) write_cfg "$ix" 'openai:qwen/qwen3-embedding-8b' "$LOCAL_R" "$LOCAL_G" ;;
+            rerank) write_cfg "$ix" "$LOCAL_E" 'openai:cohere/rerank-4-fast' "$LOCAL_G" ;;
+            generate) write_cfg "$ix" "$LOCAL_E" "$LOCAL_R" 'openai:google/gemini-2.5-flash-lite' ;;
         esac
         rc=0; node "$GATE" "$CFG/$ix.yml" "$CACHE/$ix.sqlite" >/dev/null 2>&1 || rc=$?
         assert_rc "$ix $role in the config: gate rc 3" 3 "$rc"
@@ -141,9 +141,9 @@ for ix in gmail salus; do
     write_cfg "$ix" "$LOCAL_E" "$LOCAL_R" "$LOCAL_G"
     for var in QMD_EMBED_MODEL QMD_RERANK_MODEL QMD_GENERATE_MODEL; do
         reset
-        rc=0; env "$var=openai:jina-model" QMD_OPENAI_BASE_URL=https://api.jina.ai/v1 node "$GATE" "$CFG/$ix.yml" "$CACHE/$ix.sqlite" >/dev/null 2>&1 || rc=$?
+        rc=0; env "$var=openai:qwen/qwen3-embedding-8b" QMD_OPENAI_BASE_URL=https://openrouter.ai/api/v1 node "$GATE" "$CFG/$ix.yml" "$CACHE/$ix.sqlite" >/dev/null 2>&1 || rc=$?
         assert_rc "$ix $var: gate rc 3" 3 "$rc"
-        rc=0; env "$var=openai:jina-model" QMD_OPENAI_BASE_URL=https://api.jina.ai/v1 bash "$REINDEX" --index "$ix" >/dev/null 2>&1 || rc=$?
+        rc=0; env "$var=openai:qwen/qwen3-embedding-8b" QMD_OPENAI_BASE_URL=https://openrouter.ai/api/v1 bash "$REINDEX" --index "$ix" >/dev/null 2>&1 || rc=$?
         assert_rc "$ix $var: runner rc 10" 10 "$rc"
         assert_eq "$ix $var: no qmd call" "" "$(calls)"
         assert_eq "$ix $var: no provider call" "" "$(net)"

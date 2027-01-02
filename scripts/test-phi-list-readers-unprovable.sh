@@ -23,7 +23,7 @@ printf '#!/bin/sh\nexit 0\n' > "$W/bin/claude"; cp "$W/bin/claude" "$W/bin/curl"
 chmod +x "$W/bin/claude" "$W/bin/curl"
 {
   printf 'collections:\n  himmel:\n    path: %s\n    pattern: "**/*.md"\n' "$R"
-  printf 'models:\n  embed: openai:jina-embeddings-v3\n  openai_base_url: https://api.jina.ai/v1\n'
+  printf 'models:\n  embed: openai:qwen/qwen3-embedding-8b\n  openai_base_url: https://openrouter.ai/api/v1\n'
 } > "$W/index.yml"
 
 cat > "$W/py.py" <<'PY'

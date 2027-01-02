@@ -305,48 +305,12 @@ for (const c of ["luna-personal", "luna-clippings", "salus"]) {
     assert(evaluate(c, p, "inference").effective === "deny", `${c} x ${p} x inference must stay deny (only codex was ruled in)`);
 }
 
-assert(m.providers.jina && m.providers.jina.region.startsWith("EU"),
-  "jina must be declared as a provider with an EU region");
-for (const c of ["luna-personal", "luna-clippings", "himmel-code"]) {
-  for (const u of ["embedding", "rerank"]) {
-    const { effective, rule } = evaluate(c, "jina", u);
-    assert(effective === "allow" && rule && rule.corpus === c && rule.provider === "jina" && rule.purpose === u &&
-      rule.hard === undefined,
-      `${c} x jina x ${u} must be allow via its OWN row, got ${effective}`);
-  }
-}
-for (const c of ["luna-personal", "luna-clippings", "himmel-code"])
-  for (const u of purposes.filter(x => x !== "embedding" && x !== "rerank"))
-    assert(evaluate(c, "jina", u).effective === "deny", `${c} x jina x ${u} must stay deny (embedding and rerank only; himmel-code needs its own jina deny ahead of the wildcard allow)`);
-for (const c of ["handover-state", "voice-audio", "worker-failure-metadata", "mcp-tool-catalog"])
-  for (const u of ["embedding", "rerank"])
-    assert(evaluate(c, "jina", u).effective === "deny", `${c} x jina x ${u} must stay deny (not ruled in)`);
-for (const u of purposes) {
-  const { effective, rule } = evaluate("salus", "jina", u);
-  assert(effective === "deny" && rule && rule.corpus === "salus" && rule.provider === "*" && rule.hard === true,
-    `salus x jina x ${u} must deny via the HARD salus wildcard, got ${effective}`);
-}
-
-const qmdJinaCorpora = ["operator-repos", "jira-mirror", "roadmap-plan", "skill-index"];
-for (const c of qmdJinaCorpora) {
-  assert(m.corpora[c], `corpus ${c} must be declared (qmd collection mapping)`);
-  for (const u of ["embedding", "rerank"]) {
-    const { effective, rule } = evaluate(c, "jina", u);
-    assert(effective === "allow" && rule && rule.corpus === c && rule.provider === "jina" && rule.purpose === u &&
-      rule.hard === undefined,
-      `${c} x jina x ${u} must be allow via its OWN row, got ${effective}`);
-  }
-  for (const u of purposes.filter(x => x !== "embedding" && x !== "rerank"))
-    assert(evaluate(c, "jina", u).effective === "deny", `${c} x jina x ${u} must stay deny (embedding and rerank only)`);
-}
-for (const u of purposes)
-  assert(evaluate("salus", "jina", u).effective === "deny" && evaluate("salus", "jina", u).rule?.hard === true,
-    `salus x jina x ${u} must stay HARD deny after the jina qmd-corpus rows`);
+assert(!m.providers.jina && !m.rules.some(r => r.provider === "jina"), "Jina is no provider and has no rule");
+const qmdOtherCorpora = ["operator-repos", "jira-mirror", "roadmap-plan", "skill-index"];
+for (const c of qmdOtherCorpora) assert(m.corpora[c], `corpus ${c} must be declared (qmd collection mapping)`);
 const firstSalusHard = m.rules.findIndex(r => r.corpus === "salus" && r.provider === "*" && r.purpose === "*" && r.hard === true);
-const firstJinaAllow = m.rules.findIndex(r => r.provider === "jina" && r.verdict === "allow");
-assert(firstSalusHard >= 0 && firstSalusHard < firstJinaAllow, "the salus hard wildcard must precede every jina allow row");
 
-const qmdOpenRouterCorpora = ["himmel-code", "luna-personal", "luna-clippings", ...qmdJinaCorpora];
+const qmdOpenRouterCorpora = ["himmel-code", "luna-personal", "luna-clippings", ...qmdOtherCorpora];
 for (const c of qmdOpenRouterCorpora)
   for (const u of ["embedding", "rerank"]) {
     const { effective, rule } = evaluate(c, "openrouter", u);
