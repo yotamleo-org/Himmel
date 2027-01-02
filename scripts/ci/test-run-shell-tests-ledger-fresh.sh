@@ -113,7 +113,7 @@ scripts/handover/chief-kit/test-close-wrapped-worker.sh	101
 scripts/handover/chief-kit/test-cr-disposition.sh	234
 scripts/handover/chief-kit/test-doc-reader-agreement.sh	111
 scripts/handover/chief-kit/test-fleet.sh	18
-scripts/handover/chief-kit/test-gen-briefs.sh	100
+scripts/handover/chief-kit/test-gen-briefs.sh	125
 scripts/handover/chief-kit/test-gen-briefs-b.sh	105
 scripts/handover/chief-kit/test-gen-briefs-c.sh	100
 scripts/handover/chief-kit/test-gen-briefs-d.sh	85
@@ -175,7 +175,8 @@ scripts/handover/test-merge-fork-pr.sh	24
 scripts/handover/test-merge-forward-check.sh	14
 scripts/handover/test-merge-on-green-jira-end-state.sh	26
 scripts/handover/test-merge-on-green-static-recheck.sh	77
-scripts/handover/test-merge-on-green.sh	359
+scripts/handover/test-merge-on-green.sh	165
+scripts/handover/test-merge-on-green-c.sh	150
 scripts/handover/test-pr-merge.sh	73
 scripts/handover/test-queue-lock.sh	86
 scripts/handover/test-register-state.sh	11
