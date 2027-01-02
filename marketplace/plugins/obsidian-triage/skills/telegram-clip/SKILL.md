@@ -68,7 +68,8 @@ the operator supplies.
 3. **Report verbatim.** Surface the CLI's single status line:
    - `✓ telegram-clip: wrote Clippings/<file> (type=<t>, source=<url|none>)`
    - `⊘ telegram-clip: skipped (already-filed): telegram_msg_id=<id> → <path>` (idempotent re-run)
-   - On a non-zero exit, surface stderr verbatim and stop — do not retry via a
+   - On exit 3, say that it was not saved and why: stdout names what the user switched off.
+   - On any other non-zero exit, surface stderr verbatim and stop — do not retry via a
      different path.
 4. **Clean up** the temp file (`rm -f "$tf"`).
 
@@ -77,6 +78,7 @@ the operator supplies.
 - `0` — clip written, or skipped as already-filed, or `--dry-run` printed it.
 - `1` — bad usage (missing `--msg-id` / `--text`).
 - `2` — env unusable (vault missing / not a Luna vault, no `--sender`, a path-safety violation, or a write/read failure).
+- `3` — not saved: the user switched this source off in `<vault>/.clip-settings.json`.
 
 ## Scope (MVP)
 

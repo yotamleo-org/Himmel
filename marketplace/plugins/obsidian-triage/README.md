@@ -587,6 +587,25 @@ This plugin ships as part of himmel's marketplace. With the himmel marketplace r
 /synthesize-clips --dry-run
 ```
 
+## Switch a source of clips off
+
+Put a file `.clip-settings.json` at the top of the vault and name what you do not want:
+
+```json
+{ "sources": { "x": false, "reddit": false } }
+```
+
+| Name | What it stops |
+|---|---|
+| `all` | All clips, also the ones from blogs |
+| `browser` | Himmel leaves clips from the browser as they are. The browser still saves them |
+| `telegram` | Links sent to the bot |
+| `x` | Posts on X |
+| `reddit` | Reddit |
+| `repos` | GitHub and Bitbucket |
+
+What is off is neither saved nor fetched, and the bot's answer and the nightly run name it. Notes that exist stay as they are. A name you leave out is on. If the file cannot be read or holds an unknown name, nothing is saved or fetched until it is repaired. `tests/test-clip-source-off.sh` covers this.
+
 ## Vault-first link reading
 
 When a link (X post, article, repo URL) is handed to the agent, read it from

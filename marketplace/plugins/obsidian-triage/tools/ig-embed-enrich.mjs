@@ -45,6 +45,7 @@ import { join, relative, sep } from "node:path";
 import { createHash } from "node:crypto";
 import { acquire as igAcquire, record as igRecord } from "./lib/ig-throttle.mjs";
 import { trackClipWrite, undoClipWrite } from "./lib/clip-queue.mjs";
+import { loadSources, noteOff } from "./lib/clip-settings.mjs";
 
 const TODAY = new Date().toISOString().slice(0, 10);
 const FETCH_TIMEOUT_MS = 15000;
@@ -351,6 +352,8 @@ async function processClip(clipPath, vault, dryRun) {
   if (alreadyEnriched(fmRaw)) return { glyph: "o", message: `${rel} -- skipped (already enriched)` };
   const sourceVal = fm.source || "";
   if (!isIgSource(sourceVal)) return { glyph: "o", message: `${rel} -- skipped (not instagram source)` };
+  const off = noteOff(vault, fm);
+  if (off) return { glyph: "o", message: `${rel} -- skipped (source off): ${off}` };
 
   const parsed = parseIgUrl(sourceVal);
   if (!parsed) return { glyph: "x", message: `${rel} -- failed (parse ig url): ${sourceVal}` };
@@ -479,6 +482,12 @@ async function main() {
   const args = parseArgs(process.argv);
   if (!existsSync(args.vault)) {
     console.error(`ig-embed-enrich: vault not found: ${args.vault}`);
+    process.exit(1);
+  }
+  try {
+    loadSources(args.vault);
+  } catch (e) {
+    console.error(`ig-embed-enrich: ${e.message}`);
     process.exit(1);
   }
   const clips = findClips(args.vault);

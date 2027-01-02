@@ -83,6 +83,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
 import clip_queue  # noqa: E402
+import clip_settings  # noqa: E402
 
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -2396,6 +2397,15 @@ def main():
     if args.apply and not args.backfill_articles:
         print("x-media-fetch: --apply needs --backfill-articles", file=sys.stderr)
         sys.exit(1)
+    try:
+        sources = clip_settings.load_sources(args.vault)
+    except ValueError as e:
+        print(f"x-media-fetch: {e}", file=sys.stderr)
+        sys.exit(1)
+    off = clip_settings.off_reason(sources, {"source": "https://x.com/", "clipped_via": "any"})
+    if off:
+        print(f"x-media-fetch: {off}: nothing to do")
+        sys.exit(0)
     global RUN_DEADLINE
     recover_rc = 0
     shared_budget = False
@@ -2423,6 +2433,8 @@ def main():
             continue
         fm, fm_raw, body, present = parse_frontmatter(text)
         if not present or (args.backfill_articles and not _is_article(fm)):
+            continue
+        if clip_settings.off_reason(sources, fm):
             continue
         if args.limit > 0 and _held(fm):
             continue

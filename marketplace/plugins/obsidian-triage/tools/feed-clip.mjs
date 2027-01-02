@@ -50,6 +50,7 @@ import https from "node:https";
 import { BlockList, isIP } from "node:net";
 import { classifyMessage, slugify } from "./lib/telegram-clip.mjs";
 import { queueClipNote } from "./lib/clip-queue.mjs";
+import { loadSources, offReason } from "./lib/clip-settings.mjs";
 
 const TODAY = process.env.FEED_CLIP_TODAY || new Date().toISOString().slice(0, 10);
 const TIMEOUT_MS = Number(process.env.FEED_CLIP_TIMEOUT_MS) || 20000;
@@ -433,6 +434,18 @@ async function main() {
   const listPath = args.feeds ? resolve(args.feeds) : join(vault, FEEDS_FILE);
   const seenPath = join(vault, SEEN_FILE);
 
+  let sources;
+  try {
+    sources = loadSources(vault);
+  } catch (e) {
+    die(2, e.message);
+  }
+  const isOff = (link) => offReason(sources, { source: link, via: "feed" });
+  if (isOff("")) {
+    process.stdout.write(`⊘ feed-clip: ${isOff("")}: nothing to do\n`);
+    process.exit(0);
+  }
+
   let listText;
   try {
     listText = readFileSync(listPath, "utf8");
@@ -462,9 +475,11 @@ async function main() {
     }
     label = feed.label || parsed.channel || feed.url;
 
-    const kept = feed.skip ? parsed.entries.filter((e) => !feed.skip.test(e.title || e.link)) : parsed.entries;
-    const skippedByFilter = parsed.entries.length - kept.length;
-    const filterNote = skippedByFilter ? `, ${skippedByFilter} skipped by filter` : "";
+    const wanted = feed.skip ? parsed.entries.filter((e) => !feed.skip.test(e.title || e.link)) : parsed.entries;
+    const kept = wanted.filter((e) => !isOff(e.link));
+    const skippedByFilter = parsed.entries.length - wanted.length;
+    const switchedOff = wanted.length - kept.length;
+    const filterNote = `${skippedByFilter ? `, ${skippedByFilter} skipped by filter` : ""}${switchedOff ? `, ${switchedOff} switched off` : ""}`;
     const ids = new Set();
     const fresh = kept
       .filter((e) => !seen.has(seenKey(feed.url, e.id)) && !ids.has(e.id) && ids.add(e.id))

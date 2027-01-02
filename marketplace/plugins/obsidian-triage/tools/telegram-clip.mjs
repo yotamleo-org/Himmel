@@ -20,7 +20,8 @@
  *       or --dry-run printed the clip
  *   1 — bad usage / missing required arg (--msg-id, --text/--text-file)
  *   2 — env unusable (vault missing / missing .obsidian/ marker, no --sender,
- *       path-safety violation)
+ *       path-safety violation, unreadable .clip-settings.json)
+ *   3 — not written: the user switched this source off (.clip-settings.json)
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync, readdirSync, statSync } from "node:fs";
 import { resolve, relative, join } from "node:path";
@@ -29,6 +30,7 @@ import { classifyMessage, buildClip, clipFilename, deriveTitle } from "./lib/tel
 import { unquote } from "./lib/url-canonical.mjs";
 import { clipUrlKeys, matchesUrl } from "./lib/clip-lookup.mjs";
 import { queueClipNote } from "./lib/clip-queue.mjs";
+import { loadSources, offReason } from "./lib/clip-settings.mjs";
 
 const TODAY = process.env.TELEGRAM_CLIP_TODAY || new Date().toISOString().slice(0, 10);
 
@@ -217,6 +219,16 @@ async function main() {
   const clippings = join(vault, "Clippings");
 
   const { type, source } = classifyMessage({ text });
+  let off;
+  try {
+    off = offReason(loadSources(vault), { source, via: "telegram" });
+  } catch (e) {
+    die(2, e.message);
+  }
+  if (off) {
+    process.stdout.write(`${off}\n`);
+    process.exit(3);
+  }
   const title = deriveTitle({ text, type, source });
   const clip = buildClip({
     sender: args.sender, ts: args.ts || "", msgId: args.msgId, chatId: args.chatId || "",

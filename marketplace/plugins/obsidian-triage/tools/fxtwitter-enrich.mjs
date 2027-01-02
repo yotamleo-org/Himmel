@@ -49,6 +49,7 @@ import { createHash } from "node:crypto";
 import { listClipFiles } from "./lib/clip-lookup.mjs";
 import { fmScalar, frontmatterBounds } from "./lib/frontmatter.mjs";
 import { replaceIfUnchanged, trackClipWrite, undoClipWrite } from "./lib/clip-queue.mjs";
+import { loadSources, noteOff } from "./lib/clip-settings.mjs";
 
 const TODAY = new Date().toISOString().slice(0, 10);
 const RATE_LIMIT_MS = 1000;
@@ -788,6 +789,8 @@ async function followOne(clipPath, vault, apply, opts) {
   const canon = canonicalXUrl(fm.harvest_url_canonical || fm.source) || canonicalXUrl(fm.source);
   if (!canon) return { kind: "skip", chars: 0, message: `${rel} -- no canonical X url` };
   const wantLinks = !!opts.links;
+  const off = noteOff(vault, fm);
+  if (off) return { kind: "skip", chars: 0, message: `${rel} -- source off: ${off}` };
   const haveParents = IN_REPLY_SECTION_RE.test(body);
   const haveLinks = LINKED_SECTION_RE.test(body);
   if (haveParents && (!wantLinks || haveLinks)) return { kind: "no-new-text", chars: 0, message: `${rel} -- already followed` };
@@ -1340,6 +1343,8 @@ async function enrichClip(clipPath, vault, dryRun, opts) {
   const baselineSha = sha256(text);
   const { fm, fmRaw, body, present } = parseFrontmatter(text);
   if (!present) return { glyph: "o", message: `${rel} -- skipped (no closing ---)` };
+  const off = isXSource(fm.source || "") && noteOff(vault, fm);
+  if (off) return { glyph: "o", message: `${rel} -- skipped (source off): ${off}` };
 
   if (opts.reflag) {
     const src = fm.source || "";
@@ -1619,6 +1624,8 @@ async function rethreadOne(clipPath, vault, apply, opts) {
   if (!present || !isXSource(fm.source || "")) return { kind: "skip", chars: 0, message: `${rel} -- not an X clip` };
   const canon = canonicalXUrl(fm.harvest_url_canonical || fm.source) || canonicalXUrl(fm.source);
   if (!canon) return { kind: "skip", chars: 0, message: `${rel} -- no canonical X url` };
+  const off = noteOff(vault, fm);
+  if (off) return { kind: "skip", chars: 0, message: `${rel} -- source off: ${off}` };
 
   const res = await fetchThreadAny(canon, rel, opts);
   const failed = async (why, answered, shown = false) => {
@@ -1733,6 +1740,8 @@ async function recoverOne(clipPath, vault, opts) {
   const { fm, fmRaw, body, present } = parseFrontmatter(text);
   const marker = present && isXSource(fm.source || "") ? body.match(LEGACY_ARTICLE_RE) : null;
   if (!marker) return { glyph: "o", message: `${rel} -- skipped (recover: no pre-fix article section)` };
+  const off = noteOff(vault, fm);
+  if (off) return { glyph: "o", message: `${rel} -- skipped (source off): ${off}` };
   const canon = canonicalXUrl(fm.harvest_url_canonical || fm.source) || canonicalXUrl(fm.source);
   const fxtUrl = canon && fxtUrlFor(canon);
   if (!fxtUrl) return { glyph: "x", message: `${rel} -- failed (recover canonicalize)` };
@@ -1810,6 +1819,12 @@ async function main() {
   const args = parseArgs(process.argv);
   if (!existsSync(args.vault)) {
     console.error(`fxt-enrich: vault not found: ${args.vault}`);
+    process.exit(1);
+  }
+  try {
+    loadSources(args.vault);
+  } catch (e) {
+    console.error(`fxt-enrich: ${e.message}`);
     process.exit(1);
   }
   if (args.recoverArticles) process.exit(await recoverArticles(args));
