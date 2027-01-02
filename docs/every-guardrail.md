@@ -21,11 +21,11 @@ plugin `himmel-guard` comes from Himmel's marketplace:
 
 | Guardrail | Claude | Codex | Gemini | Grok |
 |---|---|---|---|---|
-| [Secrets are not read](#secrets-are-not-read) | yes | yes | no | no |
+| [Secrets are not read](#secrets-are-not-read) | yes | yes | yes | no |
 | [No key in a web search](#no-key-in-a-web-search) | if switched on | no | no | no |
 | [No secret in a commit](#no-secret-in-a-commit) | yes | yes | yes | yes |
 | [Nothing is destroyed](#nothing-is-destroyed) | if switched on | no | no | no |
-| [No edit on main](#no-edit-on-main) | yes | yes | no | with full access |
+| [No edit on main](#no-edit-on-main) | yes | yes | yes | with full access |
 | [Main is safe](#main-is-safe) | yes | yes | yes | yes |
 | [No merge with open findings](#no-merge-with-open-findings) | yes | yes | no | no |
 | [No half-finished merge](#no-half-finished-merge) | yes | yes | yes | yes |
@@ -48,7 +48,7 @@ An agent cannot open or print the files that usually hold passwords and keys.
 - **Without it:** An agent can copy your keys into a chat, a log or a file without noticing.
 - **Not covered:** It knows the files by their name and place, for example .env. A password inside an ordinary note is not noticed.
 - **Runs:** before a tool call
-- **Agents:** Claude yes, Codex yes, Gemini no, Grok no
+- **Agents:** Claude yes, Codex yes, Gemini yes, Grok no
 - **For a new user:** on. Start the agent with `READ_SECRETS_OK=1` to switch it off for that session.
 
 ### No edit on main
@@ -60,7 +60,7 @@ An agent does not edit files while your project is on its main version.
 - **Without it:** Unfinished work of an agent can land in your main version.
 - **Not covered:** It looks at the tools that edit files, not at a command that writes one. Files that git ignores can still be changed.
 - **Runs:** before a tool call
-- **Agents:** Claude yes, Codex yes, Gemini no, Grok with full access
+- **Agents:** Claude yes, Codex yes, Gemini yes, Grok with full access
 - **For a new user:** on. Start the agent with `EDIT_ON_MAIN_OK=1` to switch it off for that session.
 
 ### Private folders stay here
