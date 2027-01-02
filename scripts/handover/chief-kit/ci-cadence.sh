@@ -43,7 +43,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 GH_CMD="${CI_CADENCE_GH:-$SCRIPT_DIR/../../lib/gh-read.sh}"
 STATE_FILE="${CI_CADENCE_STATE:-${TICK_STATE_DIR:-${HOME:-/tmp}/.himmel/state}/ci-cadence.cache}"
 WORKFLOWS="$(awk '$1 == "-" && $2 == "cron:" && !seen[FILENAME]++ {
-    file = FILENAME; sub(/.*\//, "", file); gsub(/\047/, ""); print file ":" ($7 == "*" ? 24 : 168)
+    file = FILENAME; sub(/.*\//, "", file); gsub(/["\047]/, ""); print file ":" ($7 == "*" ? 24 : 168)
 }' "$SCRIPT_DIR"/../../../.github/workflows/*.yml)"
 _CI_CADENCE_TMP=""
 

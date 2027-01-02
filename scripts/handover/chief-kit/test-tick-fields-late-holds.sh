@@ -416,7 +416,7 @@ cg_watched="$(tail -n +2 "$cg9247/cache" | cut -f1 | sort | paste -sd, -)"
 same 'ci-cadence.sh watches every scheduled workflow in .github/workflows' "$cg_watched" "$cg_sched"
 contains 'a failure run reads RED with its run id' "$cg_line" 'snyk-weekly:failure:3d:107:RED'
 contains 'a green run carries no flag' "$cg_line" 'main-full:success:3h:101,'
-contains 'verbose labels the field' "$(cg_tick --verbose)" 'ci cadence: ci-image:'
+contains 'verbose labels the field' "$(cg_tick --verbose | grep '^ *ci cadence: ')" 'main-full:success'
 cg_n="$(wc -l < "$cg9247/calls" | tr -d ' ')"
 cg_tick >/dev/null
 same 'a second tick inside the interval makes no gh call' "$(wc -l < "$cg9247/calls" | tr -d ' ')" "$cg_n"
