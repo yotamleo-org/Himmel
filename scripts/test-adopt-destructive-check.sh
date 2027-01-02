@@ -21,7 +21,6 @@ ln -s "$REALNODE" "$X/bin/node" || exit 1
 for tool in npm codex; do printf '#!/bin/sh\nexit 0\n' > "$X/bin/$tool" && chmod 755 "$X/bin/$tool" || exit 1; done
 fixture_env
 
-# times <hook list> <command>: how many of its entries for a Bash call refuse the command.
 times() {
   local cmd rc n=0 payload
   payload="$(jq -nc --arg c "$2" --arg d "$P" '{hook_event_name: "PreToolUse", session_id: "s1", cwd: $d, tool_name: "Bash", tool_input: {command: $c}}')"
