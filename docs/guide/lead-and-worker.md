@@ -31,6 +31,10 @@ texts, which you can read and change: `builder`, `reader`, `judge`, `helper` and
 A worker is a thread of its own in the list of T3 Code, and you can write to it. To
 look something up the chief uses a helper inside its own thread, which you can only read.
 
+In our tries a Claude chief made such a thread for every worker. A Codex chief used the
+helpers of T3 Code instead, each with a branch of its own: then the last line of this
+table holds. Choose Claude as the chief when the limits matter to you.
+
 How firmly the tools are limited depends on the agent of the worker:
 
 | Worker | What is missing for it | What is only asked of it |
