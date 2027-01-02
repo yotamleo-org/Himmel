@@ -173,7 +173,7 @@ if ! bash "$REPO_ROOT/scripts/hooks/install-main-ref-transaction.sh"; then
 fi
 bash "$REPO_ROOT/scripts/hooks/install-worktree-owner-hook.sh" || echo "  WARNING: worktree owner hook not installed. Setup continues without owner records." >&2
 
-echo "[3/9] Installing Jira + Bitbucket CLIs..."
+echo "[3/9] Installing the Jira CLI..."
 if command -v node &>/dev/null; then
   if [ -d "$REPO_ROOT/scripts/jira/node_modules" ] && [ -f "$REPO_ROOT/scripts/jira/dist/index.js" ]; then
     echo "  jira CLI already built (node_modules + dist present) -- skipping install + build"
@@ -190,14 +190,10 @@ else
   echo "  cd scripts/jira && npm ci && npm run build && NPM_CONFIG_PREFIX=\"\$HOME/.local\" npm link"
 fi
 
-if command -v node &>/dev/null && [ -f "$REPO_ROOT/scripts/bitbucket/package.json" ]; then
-  if [ -d "$REPO_ROOT/scripts/bitbucket/node_modules" ] && [ -f "$REPO_ROOT/scripts/bitbucket/dist/index.js" ]; then
-    echo "  Bitbucket CLI already built (node_modules + dist present) -- skipping."
-  elif (cd "$REPO_ROOT/scripts/bitbucket" && npm ci --silent && npm run build --silent); then
-    echo "  Bitbucket CLI built (used only when the repo origin is a Bitbucket Cloud remote)."
-  else
-    echo "  WARNING: Bitbucket CLI build failed -- continuing (only needed for a Bitbucket forge)." >&2
-  fi
+# git leaves the ignored build of the removed Bitbucket CLI behind.
+if [ ! -e "$REPO_ROOT/scripts/bitbucket/package.json" ]; then
+  rm -rf "$REPO_ROOT/scripts/bitbucket/dist" "$REPO_ROOT/scripts/bitbucket/node_modules" "$REPO_ROOT/scripts/bitbucket/bun.lock"
+  rmdir "$REPO_ROOT/scripts/bitbucket" 2>/dev/null || true
 fi
 
 echo "[4/9] Registering qmd collection 'himmel'..."

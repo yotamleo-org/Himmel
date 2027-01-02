@@ -338,7 +338,7 @@ options:
                           added to --scope (not to --from-profile)
   --contribute           install: layer the contributor-dev setup.sh
                           primitive on top of the install (pre-commit gates,
-                          .himmel-dev marker, doc-guard wiring, Jira/Bitbucket CLI
+                          .himmel-dev marker, doc-guard wiring, Jira CLI
                           builds, shell-test toolchain probes). Never a question —
                           set only via this flag. Requires a himmel checkout.
   --lanes <csv>          install: v1 accepts only 'none'

@@ -64,18 +64,6 @@
       "provenance": { "kinds": ["file"] }
     },
     {
-      "id": "bitbucket-cli-build",
-      "kind": "dep",
-      "scopes": ["project"],
-      "contributorScopes": ["user"],
-      "profiles": ["core", "all"],
-      "deps": [],
-      "probe": { "type": "file-exists", "path": "scripts/bitbucket/dist/index.js" },
-      "install": { "type": "build", "target": "bitbucket-cli" },
-      "removable": "full-offboard-only",
-      "provenance": { "kinds": ["file"] }
-    },
-    {
       "id": "qmd-binary",
       "kind": "dep",
       "scopes": ["project", "user"],
@@ -542,7 +530,7 @@
       "scopes": ["user"],
       "profiles": ["luna", "all"],
       "deps": ["luna-vault-scaffold"],
-      "probe": { "type": "luna-sources", "script": "scripts/luna/fetch-health.py", "sources": ["reddit", "x-fxtwitter", "instagram-embed", "firecrawl", "bitbucket"] },
+      "probe": { "type": "luna-sources", "script": "scripts/luna/fetch-health.py", "sources": ["reddit", "x-fxtwitter", "instagram-embed", "firecrawl"] },
       "removable": "full-offboard-only",
       "offboard": "advise"
     },

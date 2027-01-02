@@ -171,7 +171,6 @@ scripts/luna/qmd-reindex.sh scripts/cr/test-cr-guarded-closure.sh
 scripts/jira/src/client.ts scripts/handover/chief-kit/test-proof-transition.py
 scripts/jira/src/commands/transition.ts scripts/ci/test-pr-plan.sh
 scripts/jira/src/commands/release.test.ts scripts/ci/test-pr-plan.sh
-scripts/bitbucket/src/client.ts scripts/ci/test-pr-plan.sh
 scripts/himmel-run/src/gc.ts scripts/ci/test-pr-plan.sh
 plugins/himmel-gh/lib/repo-context-cli.mjs scripts/ci/test-pr-plan.sh
 plugins/himmel-jira/lib/check-env.mjs scripts/ci/test-pr-plan.sh

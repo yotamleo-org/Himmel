@@ -2293,7 +2293,7 @@ case "$source_name" in
     exit 0
     ;;
   ghost-source)
-    echo "fetch-health.py: error: unknown probe source: 'ghost-source' (valid sources: bitbucket, firecrawl, github, reddit, ...)" >&2
+    echo "fetch-health.py: error: unknown probe source: 'ghost-source' (valid sources: firecrawl, github, reddit, ...)" >&2
     exit 2
     ;;
   bad-flag-source)
@@ -4259,11 +4259,10 @@ echo "ok: family invariant — the shipped default budget is pinned at 60s"
 echo "ok: family invariant — no probe hardcodes a timeout figure; every message reports the budget actually applied"
 
 purity_root="$work/purity-repo"
-mkdir -p "$purity_root/scripts/jira/dist" "$purity_root/scripts/bitbucket/dist" \
+mkdir -p "$purity_root/scripts/jira/dist" \
   "$purity_root/scripts/guardrails" "$purity_root/scripts/lanes" "$purity_root/scripts/telegram" \
   "$purity_root/scripts/lib" "$purity_root/handovers" "$purity_root/.claude"
 : > "$purity_root/scripts/jira/dist/index.js"
-: > "$purity_root/scripts/bitbucket/dist/index.js"
 : > "$purity_root/scripts/guardrails/lib.sh"
 : > "$purity_root/scripts/lanes/lanes.json"
 : > "$purity_root/scripts/telegram/telegram-api.ts"

@@ -323,9 +323,6 @@ runner_for() {
         plugins/himmel-jira/tests/*.test.mjs)
             rel="${path#plugins/himmel-jira/}"
             printf 'cd plugins/himmel-jira && node_modules/.bin/vitest run %q\n' "$rel" ;;
-        scripts/bitbucket/*.test.ts)
-            rel="${path#scripts/bitbucket/}"
-            printf 'cd scripts/bitbucket && node_modules/.bin/vitest run %q\n' "$rel" ;;
         scripts/himmel-run/*.test.ts)
             rel="${path#scripts/himmel-run/}"
             printf 'cd scripts/himmel-run && node_modules/.bin/vitest run %q\n' "$rel" ;;

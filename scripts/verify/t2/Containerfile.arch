@@ -5,11 +5,8 @@ RUN pacman -Syu --noconfirm --needed bash git jq curl nodejs npm python python-p
 RUN npm install -g --allow-scripts=bun bun && bun --version
 RUN mkdir /work && useradd -m -u 1000 -d /work/home -s /bin/bash tester && chown tester:tester /work
 COPY --chown=tester:tester jira/ /work/home/seed/jira/
-COPY --chown=tester:tester bitbucket/ /work/home/seed/bitbucket/
 USER tester
 ENV HOME=/work/home
-RUN for d in jira bitbucket; do \
-      (cd /work/home/seed/$d && npm ci --ignore-scripts --no-audit --no-fund) || exit 1; \
-    done \
+RUN (cd /work/home/seed/jira && npm ci --ignore-scripts --no-audit --no-fund) \
     && rm -rf /work/home/seed
 WORKDIR /work/home

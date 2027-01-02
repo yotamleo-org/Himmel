@@ -131,7 +131,7 @@ test("the rail names the page Configure and keeps its #/config route", () => {
 const sec = (name: string, collect = "file", status = "not-set") => ({ name, feature: "feature", required: "", collect, example: "", status });
 const setupData = {
   account: { status: "set", user: "me", setLogin: "himmelctl ui set-login" },
-  secrets: [sec("TELEGRAM_BOT_TOKEN"), sec("BITBUCKET_API_TOKEN"), sec("BITBUCKET_EMAIL"),
+  secrets: [sec("TELEGRAM_BOT_TOKEN"), sec("TELEGRAM_MONITOR_BOT_TOKEN"), sec("TELEGRAM_MONITOR_CHAT_ID"),
     sec("JIRA_BASE_URL"), sec("JIRA_EMAIL"), sec("JIRA_API_TOKEN"), sec("JIRA_PROJECT_KEY"),
     ...["FIRECRAWL_API_KEY", "FIRECRAWL_BASE_URL", "WHISPER_MODEL", "GEMINI_API_KEY"].map((n) => sec(n, "probe"))],
   commit: { tracker: "jira", ticketIdRequired: true },
@@ -210,7 +210,7 @@ test("the Secrets tile says in plain grey that Telegram is not connected, and wh
 test("the Secrets tile has the account, 7 saveable entries (Jira last) and the terminal-only ones read-only, and no 0600 anywhere", () => {
   const html = cfg("secrets"), p = panel(html);
   expect(p).toContain("me");
-  expect([...p.matchAll(/data-setup-form data-name="([A-Z_]+)"/g)].map((m) => m[1])).toEqual(["TELEGRAM_BOT_TOKEN", "BITBUCKET_API_TOKEN", "BITBUCKET_EMAIL", "JIRA_BASE_URL", "JIRA_EMAIL", "JIRA_API_TOKEN", "JIRA_PROJECT_KEY"]);
+  expect([...p.matchAll(/data-setup-form data-name="([A-Z_]+)"/g)].map((m) => m[1])).toEqual(["TELEGRAM_BOT_TOKEN", "TELEGRAM_MONITOR_BOT_TOKEN", "TELEGRAM_MONITOR_CHAT_ID", "JIRA_BASE_URL", "JIRA_EMAIL", "JIRA_API_TOKEN", "JIRA_PROJECT_KEY"]);
   for (const n of ["FIRECRAWL_API_KEY", "FIRECRAWL_BASE_URL", "WHISPER_MODEL", "GEMINI_API_KEY"]) expect(p).toContain(n);
   expect(html).not.toContain("0600");
 });
@@ -273,7 +273,7 @@ test("Configure leaves Triage and Inventory out, and shows the loading note, not
 });
 
 test("the Secrets tile lists the required entry first, whatever order the server sent", () => {
-  const secrets = setupData.secrets.map((s) => (s.name === "TELEGRAM_BOT_TOKEN" ? { ...s, required: "required" } : s.name.startsWith("BITBUCKET") ? { ...s, required: "optional" } : s));
+  const secrets = setupData.secrets.map((s) => (s.name === "TELEGRAM_BOT_TOKEN" ? { ...s, required: "required" } : s.name.startsWith("TELEGRAM_MONITOR") ? { ...s, required: "optional" } : s));
   const p = panel(cfg("secrets", { setup: { ...setupData, secrets: [...secrets.filter((s) => s.name !== "TELEGRAM_BOT_TOKEN"), secrets.find((s) => s.name === "TELEGRAM_BOT_TOKEN")!] } }));
   expect([...p.matchAll(/data-setup-form data-name="([A-Z_]+)"/g)].map((m) => m[1])[0]).toBe("TELEGRAM_BOT_TOKEN");
 });
