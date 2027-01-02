@@ -23,8 +23,8 @@ function run(program, args) {
   if (status !== 0) process.exit(1);
 }
 
-function scanWholeFiles() {
-  run('gitleaks', ['dir', '--no-banner', '--redact', '--log-level', 'error', folder]);
+function scanWholeFiles(copies) {
+  run('gitleaks', ['dir', '--no-banner', '--redact', '--log-level', 'error', copies]);
 }
 
 function namedBySide(copies) {
@@ -40,9 +40,10 @@ run('before-after', ['attach', '--pr', pr, '--out', folder]);
 if (!['on', '1', 'true'].includes(envOrConf('JIRA_ATTACH_PROOF').trim().toLowerCase())) {
   console.log(`${ticket} gets no copy: jira.attachProof is off.`);
 } else {
-  scanWholeFiles();
   const copies = mkdtempSync(join(tmpdir(), 'attach-'));
   process.on('exit', () => rmSync(copies, { recursive: true, force: true }));
+  const files = namedBySide(copies);
+  scanWholeFiles(copies);
   const jira = process.env.HIMMELCTL_JIRA_CLI || join(import.meta.dirname, '../jira/dist/index.js');
-  run(process.execPath, [jira, 'attach', ticket, ...namedBySide(copies)]);
+  run(process.execPath, [jira, 'attach', ticket, ...files]);
 }

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: himmelctl config sets, reads back and resets status.operatorView in a scratch config folder, unset reads off, and a value other than on or off is refused with nothing written.
 # verify: fix
-# mutate: scripts/himmelctl/bin.js::if (pathParts.join('.') === 'status.operatorView') return writeConfigVar(
+# mutate: scripts/himmelctl/bin.js::if (switchKey) return writeConfigVar(
 # not-shown: the Status page, which does not read the setting yet (https://github.com/yotamleo-org/Himmel/blob/main/docs/configuration.md), a station's own settings file, and macOS
 set -uo pipefail
 
