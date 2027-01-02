@@ -23,7 +23,13 @@ const PROJECT_KEYS = new Set(require('./config-keys.json').keys.filter((k) => k.
 const PERSON_KEYS = new Set(require('./config-keys.json').keys.filter((k) => k.project || k.person).map((k) => k.name));
 const LAYERS = ['computer', 'local', 'project', 'project-local'];
 
+const projectConfPaths = new Map();
 function projectConfPath(cwd = process.cwd()) {
+  if (!projectConfPaths.has(cwd)) projectConfPaths.set(cwd, findProjectConf(cwd));
+  return projectConfPaths.get(cwd);
+}
+
+function findProjectConf(cwd) {
   const r = spawnSync('git', ['rev-parse', '--git-common-dir'], { cwd, encoding: 'utf8' });
   const common = r.status === 0 ? r.stdout.replace(/\n$/, '') : '';
   return common ? path.join(path.resolve(cwd, common), '..', '.himmel', 'project.conf') : null;
