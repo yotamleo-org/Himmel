@@ -564,14 +564,17 @@ async function loadSetup() {
 }
 async function loadSettings() {
   const gen = ++settingsGen;
-  let data;
+  let data, again = false;
   try {
     const r = await fetch("/api/settings" + (settingsUi.project ? "?project=" + encodeURIComponent(settingsUi.project) : ""), { headers: { "X-Himmel-Token": token }, cache: "no-store" });
     data = await r.json().catch(() => ({ error: `the settings could not be read (${r.status})` }));
+    again = r.status === 503;
+    if (r.ok) $("#not-ready")?.remove();
   } catch (_) { data = { error: "server unreachable" }; }
   if (gen !== settingsGen) return;
   settings = data;
   if (currentPage.id === "config") paint();
+  if (again) setTimeout(() => { if (gen === settingsGen && currentPage.id === "config") loadSettings(); }, 2_000);
 }
 async function writeSettings(set, undoing) {
   const before = settings.rows, rows = before.filter((r) => Object.hasOwn(set, r.path));

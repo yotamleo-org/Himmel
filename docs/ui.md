@@ -94,6 +94,8 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
 |---|---|---|
 | Log in / log out (always-on service) | `/api/login`, `/api/logout` | `loginRoute` in `scripts/config-ui/server.ts` |
 | Dry-run a switch, then run it after confirm | `/api/preview`, `/api/run` | `previewRoute` and `runRoute` in `scripts/config-ui/server.ts` |
+| Save or undo the choices under **Project settings** | `/api/settings` | `settingsRoute` in `scripts/config-ui/server.ts` |
+| Show what a step of the setup would do, then start it after the click | `/api/step/preview`, `/api/step/run` | `createSteps` in `scripts/config-ui/steps.ts` |
 | Save or remove a file-stored secret | `/api/setup/secret` | `secretWrite` in `scripts/config-ui/setup.ts` |
 | Create the UI login once (Account step) | `/api/setup/account` | `accountCreate` in `scripts/config-ui/setup.ts` |
 | Select **run the checks** under **Check this install** | `/api/setup/verify` | `verifyDoctor` in `scripts/config-ui/setup.ts` |
