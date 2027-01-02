@@ -17,8 +17,6 @@ import {
   launch, DEAD, alive, readyOrExit, HUNG_MS,
 } from './testlib-claude-api.mjs';
 
-const SELECTOR_INPUTS = ['supported-models.json'];
-
 test('managed API pause precedes credit, fallback and cap overrides', PROC, () => {
   const f = fixture();
   const managed = managedFixture(f);

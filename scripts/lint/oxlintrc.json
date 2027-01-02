@@ -6,7 +6,7 @@
   "rules": {
     "complexity": ["warn", { "max": 30 }],
     "no-undef": "error",
-    "no-unused-vars": ["warn", { "args": "none", "caughtErrors": "none", "ignoreRestSiblings": true, "varsIgnorePattern": "^_" }],
+    "no-unused-vars": ["error", { "args": "none", "caughtErrors": "none", "ignoreRestSiblings": true, "varsIgnorePattern": "^_" }],
     "accessor-pairs": "warn",
     "array-callback-return": "warn",
     "no-constructor-return": "warn",
