@@ -156,11 +156,14 @@ function makeStructure(vault) {
   makeOnce(path.join(vault, 'README.md'), START);
 }
 
-function projectFolder(home, project) {
+function identity(project) {
   const first = git('-C', project, 'rev-list', '--max-parents=0', 'HEAD');
-  const id = first.stdout.trim().split('\n').pop();
   const common = git('-C', project, 'rev-parse', '--path-format=absolute', '--git-common-dir').stdout.trim();
-  const name = path.basename(common.endsWith(`${path.sep}.git`) ? path.dirname(common) : project);
+  return { id: first.stdout.trim().split('\n').pop(), name: path.basename(common.endsWith(`${path.sep}.git`) ? path.dirname(common) : project) };
+}
+
+function projectFolder(home, project) {
+  const { id, name } = identity(project);
   for (let n = 1; ; n += 1) {
     const folder = path.join(projectsOf(home), n === 1 ? name : `${name}-${n}`);
     const marker = path.join(folder, MARKER);
@@ -238,6 +241,33 @@ function connection(project) {
   };
 }
 
+function projectsIn(home, without) {
+  const at = projectsOf(home);
+  if (!isDir(at)) return [];
+  return fs.readdirSync(at).filter((d) => fs.existsSync(path.join(at, d, MARKER)) && setting(path.join(at, d, MARKER), 'notes.project') !== without);
+}
+
+function survey(project, extra) {
+  const at = extra && path.resolve(extra);
+  if (at && !isDir(at)) return { error: `there is no folder ${at}` };
+  const { id, name } = identity(project);
+  const connected = connection(project);
+  const notes = notesBase();
+  const used = isDir(notes) && fs.readdirSync(notes).length > 0;
+  const paths = new Set([...knownVaults().map((v) => v.path), used && notes, connected && connected.vault, at].filter(Boolean));
+  const vaults = [...paths].filter(isDir).map((vault) => {
+    const is = { name: path.basename(vault), path: vault };
+    if (isStampedLunaVault(vault)) return { ...is, template: true, shared: false, home: vault, made: false, taken: false, projects: [] };
+    const shared = hasRemote(vault);
+    const base = shared || vault === notes ? notes : vault;
+    const held = connected && connected.vault === vault && settingsOf(connected.folder);
+    const home = held ? setting(held, 'from.home') : fs.existsSync(path.join(base, MARKER)) ? base : path.join(base, FOLDER);
+    const taken = home !== base && ownFolder(base, path.basename(home)).state === 'taken';
+    return { ...is, template: false, shared, home, made: projectsOf(home).endsWith('10-Projects'), taken, projects: projectsIn(home, id) };
+  });
+  return { project: name, connected, vaults: vaults.sort((a, b) => Boolean(b.projects.length) - Boolean(a.projects.length)) };
+}
+
 function preview(project, p, search) {
   const now = connection(project);
   const next = { vault: p.vault, read: p.read, also: p.also || [], team: Boolean(p.team), pull: Boolean(p.pull), sessions: p.sessions, weekly: Boolean(p.weekly), search };
@@ -294,4 +324,4 @@ function settingsOf(folder) {
     .find((f) => id && fs.existsSync(f) && setting(f, 'notes.project') === id && folder.startsWith(setting(f, 'from.vault') + path.sep)) || null;
 }
 
-module.exports = { isStampedLunaVault, knownVaults, plan, connect, disconnect, connectedFolder, connection, preview, searchName, addToSearch };
+module.exports = { isStampedLunaVault, knownVaults, plan, connect, disconnect, connectedFolder, connection, survey, preview, searchName, addToSearch };

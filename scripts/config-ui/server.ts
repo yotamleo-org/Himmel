@@ -46,7 +46,7 @@ import { answeredInventory } from "./tool-inventory";
 import { scanAgentSetup } from "./agent-setup-scan";
 import { findDoc, readBoardFile, readSectionsFile, scrub, validName } from "./agui/board";
 import { sectionsPathOf } from "../handover/chief-kit/board-section.mjs";
-import { listFolders } from "./folders";
+import { listFolders, withFolders } from "./folders";
 import { readOrCreateToken, readPrivateFile } from "./token-file";
 import { jiraCopy, mergedSettings, settingsEnv } from "./tracker-sources";
 import { trackerKind } from "./status-tracker";
@@ -1157,6 +1157,18 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
         const found = listFolders(env, new URL(req.url).searchParams.get("at"));
         return json(found, "error" in found ? 400 : 200);
+      }
+      if (path === "/api/vault") {
+        if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
+        const ask = new URL(req.url).searchParams, { current, list } = projectsNow(), at = ask.get("at");
+        const project = list.find((p) => p.name === (ask.get("project") ?? current));
+        if (!project) return json({ error: "no such project" }, 404);
+        const typed = at ? listFolders(env, at) : null;
+        if (typed && "error" in typed) return json(typed, 400);
+        const r = await runChild(["node", himmelctl, "vault", "list", ...(typed ? [typed.at] : []), "--json"], { cwd: project.path, env, timeoutMs: reprobeMs });
+        if (r.rc !== 0) return json({ error: "The vaults on this computer could not be read." }, 503);
+        const found = JSON.parse(r.stdout);
+        return json({ ...found, home: env.HOME, vaults: withFolders(found.vaults) });
       }
       if (path === "/api/vm" && req.method === "GET") { const v = readVm(); return json(redactOut(v.body), v.status); }
       if (path === "/api/review-gate" && req.method === "GET") { const g = readGate(env); return json(redactOut(g.body), g.status); }

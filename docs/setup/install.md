@@ -301,7 +301,7 @@ for the listed paths).
 With a vault, each Claude Code session in the project leaves a short note in it when it ends. Use the
 Obsidian vault you already have, or leave `<your-vault>` out: then Himmel makes `~/Notes` with folders for your
 inbox, projects, areas, resources, archive, journal, maps and templates. Run this from the project. `himmelctl vault list` shows
-the vaults Obsidian knows.
+the vaults on this computer.
 
 ```bash
 node ~/himmel/scripts/himmelctl/bin.js vault connect "<your-vault>"

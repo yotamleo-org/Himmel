@@ -170,7 +170,9 @@ commands:
                           time; --guard adds launch-guard's verdict
   projects remove <path>  operator-only: unwire a given project's station items,
                           strip its local files, drop it from the list
-  vault list [--json]     the notes vaults Obsidian knows on this computer
+  vault list [<folder>] [--json]
+                          the notes vaults on this computer: what Obsidian knows,
+                          ~/Notes, the connected one, and <folder>
   vault connect [<vault>] [--read <folder>]... [--no-sessions] [--team] [--pull]
                 [--also <project>]... [--weekly-check] [--with-search]
                 [--name <folder> | --bare] [--dry-run] [--json]
@@ -880,7 +882,7 @@ function parseArgs(argv) {
         }
         if (args.subcommand === 'vault' && !a.startsWith('-')) {
           if (args.vaultVerb === null) { args.vaultVerb = a; break; }
-          if (args.vaultVerb === 'connect' && args.vaultPath === null) { args.vaultPath = a; break; }
+          if ((args.vaultVerb === 'connect' || args.vaultVerb === 'list') && args.vaultPath === null) { args.vaultPath = a; break; }
         }
         console.error(`himmelctl: unknown argument: ${a}`);
         console.error("Run 'himmelctl --help' for usage.");
@@ -4124,11 +4126,14 @@ function cmdVault(args) {
     return rc;
   };
   if (args.vaultVerb === 'list') {
-    const vaults = vaultsLib.knownVaults();
-    if (args.json) console.log(JSON.stringify(vaults, null, 2));
-    else if (vaults.length > 0) for (const v of vaults) console.log(`${v.name}  ${v.path}`);
-    else console.log('Obsidian knows no vault on this computer. Name the folder yourself: himmelctl vault connect <folder>');
-    return 0;
+    const found = vaultsLib.survey(project, args.vaultPath && expandHome(args.vaultPath));
+    if (found.error) {
+      console.error(`himmelctl: ${found.error}.`);
+      return tell(1, found);
+    }
+    if (!args.json) for (const v of found.vaults) console.log(`${v.name}  ${v.path}`);
+    if (!args.json && found.vaults.length === 0) console.log('No vault was found on this computer. Name the folder yourself: himmelctl vault connect <folder>');
+    return tell(0, found);
   }
   if (args.vaultVerb === 'disconnect') {
     if (args.dryRun) {
@@ -4142,7 +4147,7 @@ function cmdVault(args) {
     return r.error ? tell(1, { error: r.error }) : tell(0, { connected: null });
   }
   if (args.vaultVerb !== 'connect') {
-    console.error('himmelctl: usage: himmelctl vault list | connect [<vault>] [--read <folder>]... [--no-sessions] [--team] [--pull] [--also <project>]... [--weekly-check] [--with-search] [--name <folder> | --bare] | disconnect');
+    console.error('himmelctl: usage: himmelctl vault list [<folder>] | connect [<vault>] [--read <folder>]... [--no-sessions] [--team] [--pull] [--also <project>]... [--weekly-check] [--with-search] [--name <folder> | --bare] | disconnect');
     return 2;
   }
   if (stateLib.listTargets({ forDir: project }).length === 0) {

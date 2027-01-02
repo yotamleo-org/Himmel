@@ -282,4 +282,15 @@ hint "$work/two/game" p
 grep -q website "$work/out" && fail "p: the game's agent is told of the website without being asked to"
 ok "p: a new vault has our structure, two projects keep apart in it, and one reads the other only when chosen"
 
+json_of() { node -e 'const d = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8").trim().split("\n").pop()); console.log(process.argv[2].split(".").reduce((v, k) => v[k], d).toString())' "$work/out" "$1"; }
+in_project "$work/two/website" vault list --json || fail "q: the vaults were not listed"
+[ "$(json_of project) $(json_of vaults.0.path) $(json_of vaults.0.made) $(json_of vaults.0.projects)" = "website $HOME/Notes true game" ] || { cat "$work/out" >&2; fail "q: the page is not told where the other project is"; }
+[ "$(json_of connected.also)" = game ] || fail "q: the page is not told what is chosen now"
+mkdir -p "$work/Plain/Himmel" "$work/Plain/Work"
+in_project "$work/two/website" vault list "$work/Plain" --json || fail "q: a folder of the user's own was not looked at"
+[ "$(json_of vaults.1.path) $(json_of vaults.1.taken) $(json_of vaults.1.home)" = "$work/Plain true $work/Plain/Himmel" ] || { cat "$work/out" >&2; fail "q: the page is not told that the name is taken"; }
+[ -z "$(ls -A "$work/Plain/Himmel")" ] || fail "q: looking wrote something"
+in_project "$work/two/website" vault list "$work/nothing" --json && fail "q: a folder that is not there was listed"
+ok "q: the page is told the vaults, their projects and a name that is taken, and looking writes nothing"
+
 ok "m: a new notes folder, and looking up without writing"

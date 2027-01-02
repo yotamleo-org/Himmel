@@ -24,13 +24,19 @@ function notesIn(dir: string): { notes: number; more: boolean } {
   return { notes, more: false };
 }
 
+export function foldersIn(at: string): Folder[] {
+  const folders = inside(at).filter((e) => e.isDirectory()).map((e) => ({ name: e.name, path: join(at, e.name), ...notesIn(join(at, e.name)) }));
+  return folders.sort((a, b) => a.name.localeCompare(b.name));
+}
+
 export function listFolders(env: Env, asked: string | null): { at: string; up: string | null; folders: Folder[] } | { error: string } {
   const home = realpathSync(env.HOME || homedir());
   let at: string;
   try { at = realpathSync(resolve(home, (asked || home).replace(/^~(?=\/|$)/, home))); } catch { return { error: "There is no such folder." }; }
-  if (at !== home && !at.startsWith(home + sep)) return { error: "Only folders in your home folder are listed. Type the path of another one." };
-  let entries;
-  try { entries = inside(at); } catch { return { error: "This folder cannot be read." }; }
-  const folders = entries.filter((e) => e.isDirectory()).map((e) => ({ name: e.name, path: join(at, e.name), ...notesIn(join(at, e.name)) }));
-  return { at, up: at === home ? null : dirname(at), folders: folders.sort((a, b) => a.name.localeCompare(b.name)) };
+  if (at !== home && !at.startsWith(home + sep)) return { error: "This folder is outside your home folder. Connect it in the terminal: himmelctl vault connect <folder>" };
+  try { return { at, up: at === home ? null : dirname(at), folders: foldersIn(at) }; } catch { return { error: "This folder cannot be read." }; }
 }
+
+export const withFolders = (vaults: { path: string }[]) => vaults.map((v) => {
+  try { return { ...v, ...notesIn(v.path), folders: foldersIn(v.path) }; } catch { return { ...v, notes: 0, more: false, folders: [] }; }
+});
