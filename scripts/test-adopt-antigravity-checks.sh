@@ -148,9 +148,13 @@ case_checks() {
     refused "checks: text typed into a running task is refused"
     ask "$P" "$P" read_resource "$(jq -nc --arg u "file://$P/.env" '{Uri: $u}')"
     refused "checks: a resource that is a file is refused"
-    for t in read_file edit_file write_file; do
-      ask "$P" "$P" "$t" "$(path_args "File://$P/notes.txt")"
-      answers "checks: $t with an address in place of a path is refused and asks for the path" 'contains("not as a plain path")'
+    ask "$P" "$P" read_file "$(path_args "file://$P/.env")"
+    denied "checks: the file tool that reads a secrets file by its address is denied"
+    ask "$P" "$P" read_file "$(path_args "File:$P/notes.txt")"
+    passes "checks: an ordinary read by an address passes"
+    for t in "file://$P/notes%2Etxt" "file://localhost$P/notes.txt"; do
+      ask "$P" "$P" read_file "$(path_args "$t")"
+      answers "checks: the address $t, in a form the checks cannot read, is refused and the path is asked for" 'contains("not by a plain path")'
     done
     ask "$P" "$P" read_resource '{"Uri":"docs://page"}'
     passes "checks: a resource of a server passes"
@@ -181,6 +185,8 @@ case_checks() {
       passes "checks: in a subfolder of a worktree an edit on a branch passes"
       ask "$X/home/wt" "$X/home/wt" edit_file "$(edit_args "$P/notes.txt")"
       denied_on_main "checks: from a worktree an edit in the main checkout is denied"
+      ask "$X/home/wt" "$X/home/wt" edit_file "$(edit_args "file://$P/notes.txt")"
+      denied_on_main "checks: also when the file is named by its address"
       git -C "$P" worktree remove --force "$X/home/wt" || bad "checks: the fixture worktree stays"
     else bad "checks: fixture worktree"; fi
 

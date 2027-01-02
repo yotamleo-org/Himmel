@@ -23,6 +23,7 @@ tools="$root/scripts/harnesses/antigravity.json"
 # shellcheck disable=SC2016  # a jq program
 plan="$(jq -rs --slurpfile harness "$tools" --arg home "${HOME:-}" '
   def text: type == "string" and length > 0;
+  def plain: if test("^file:(//)?/(?!/)[^%?#]*\\z"; "i") then sub("^file:(//)?"; ""; "i") else . end;
   def no($why): "refuse", "himmel: \($why), so the call was refused.";
   (if length == 1 then .[0] else error("not one call") end)
   | .cwd as $cwd | .toolCall.name as $name | (.toolCall.args // {}) as $args
@@ -31,14 +32,15 @@ plan="$(jq -rs --slurpfile harness "$tools" --arg home "${HOME:-}" '
       no("this call names no tool, arguments or folder that the checks can read")
     elif $tools | has($name) then
       ($tools[$name].keys // {}) as $keys
-      | if any($keys | to_entries[]; .value == "file_path" and ($args[.key] | text and test("^file:"; "i"))) then
-          no("\($name) names its file as an address, not as a plain path")
+      | if any($keys | to_entries[]; .value == "file_path" and ($args[.key] | text and (plain | test("^file:"; "i")))) then
+          no("\($name) names its file by an address that the checks cannot read, not by a plain path")
         elif all($keys | keys[]; $args[.] | text) then
           $tools[$name].claude,
           ({hook_event_name: "PreToolUse", session_id: (.conversationId // ""), tool_use_id: (.toolCall.id // ""),
             cwd: $cwd, tool_name: $tools[$name].claude,
             tool_input: (reduce ($keys | to_entries[]) as $k ($args;
               .[$k.value] = ($args[$k.key]
+                | if $k.value != "file_path" then . else plain end
                 | if $k.value != "file_path" or startswith("/") then .
                   elif startswith("~/") then $home + .[1:]
                   else $cwd + "/" + . end)))} | tojson)
