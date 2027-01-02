@@ -165,7 +165,7 @@ red event 11
 yes "suites come from the shard log, a shard without one is named itself, gate and result jobs are left out" 'says "Failing: bun-suites (1), lint, scripts/x/test-a.sh, shell-unit-shard (ubuntu-latest, 3)."'
 run 33 docs-result docs-lint
 red event 33
-yes "a result job with no child job of its own stays" 'says "docs-lint, docs-result"'
+yes "a result job with no child job of its own stays" 'says "docs-lint (run 33), docs-result (run 33)"'
 run 44
 printf '{"jobs":[{"conclusion":"cancelled","name":"shell-unit-shard (ubuntu-latest, 1)","id":441},{"conclusion":"cancelled","name":"shell-unit (ubuntu-latest)","id":442}]}\n' > "$W/gh/actions_runs_44_attempts_1_jobs_per_page_30"
 red event 44
