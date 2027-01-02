@@ -1841,6 +1841,7 @@ def persist_flag_only(path: Path, text: str, fm_raw: str, body: str, hits: list)
 
 LOOK_KEY = "harvest_look"
 NOT_LOOKED_AT = "not-looked-at"
+WARNINGS = ("injection-suspect", "injection-advisory")
 _NOT_LOOKED_RE = re.compile(rf"^{LOOK_KEY}:[ \t]*{NOT_LOOKED_AT}[ \t]*$", re.MULTILINE)
 
 
@@ -1862,7 +1863,7 @@ def wants_look(fm, fm_raw: str, glyph: str) -> bool:
         return False
     if fm.get(LOOK_KEY) == NOT_LOOKED_AT or glyph == "v":
         return True
-    warned = fm.get(LOOK_KEY) == "orders" and fm.get("harvest_flag", "").startswith("injection-")
+    warned = fm.get(LOOK_KEY) == "orders" and fm.get("harvest_flag") in WARNINGS
     return not already_harvested(fm_raw) and "harvest_status" not in fm and not warned
 
 
@@ -1887,7 +1888,7 @@ def write_look(path: Path, verdict: str, seen: str | None = None) -> str:
             elif verdict == "clean" and text != seen:
                 verdict = NOT_LOOKED_AT
             pairs = [(LOOK_KEY, f"{LOOK_KEY}: {verdict}")]
-            if verdict == "orders" and not fm.get("harvest_flag", "").startswith("injection-"):
+            if verdict == "orders" and fm.get("harvest_flag") not in WARNINGS:
                 pairs += [("harvest_flag", "harvest_flag: injection-suspect"),
                           ("harvest_flag_detail", "harvest_flag_detail: hidden-orders")]
             marked = f"---\n{insert_frontmatter_pairs(fm_raw, pairs)}\n---\n{body}"

@@ -176,6 +176,9 @@ none_sent "a page no run has stamped that already carries the warning" "$tmp/v-f
 printf -- '---\ntitle: x\nharvest_look: orders\n---\nSTUB-ORDERS\n%s\n' "$filler" > "$tmp/v-forged/Clippings/a.md"
 harvest "$tmp/v-forged" >/dev/null
 assert "a new page that brings the mark but no warning gets the warning" "injection-suspect" "$(fmval "$tmp/v-forged/Clippings/a.md" harvest_flag)"
+printf -- '---\ntitle: x\nharvest_flag: injection-other\nharvest_look: orders\n---\nSTUB-ORDERS\n%s\n' "$filler" > "$tmp/v-forged/Clippings/a.md"
+harvest "$tmp/v-forged" >/dev/null
+assert "a made-up warning is replaced by the real one" "injection-suspect" "$(fmval "$tmp/v-forged/Clippings/a.md" harvest_flag)"
 mkclip "$tmp/v-dry" a 'STUB-ORDERS'; none_sent "a dry run" "$tmp/v-dry" --dry-run
 mkclip "$tmp/v-off" a 'STUB-ORDERS'
 export HARVEST_PAGE_LOOK=off
