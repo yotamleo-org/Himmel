@@ -57,6 +57,10 @@ jobs:
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      issues: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -91,6 +95,11 @@ jobs:
             proofs-all.tsv
             proofs-failing.tsv
           retention-days: 90
+      - name: Open an issue for the proofs that newly fail
+        if: ${{ github.ref == 'refs/heads/main' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/evidence/proofs-new.sh proofs-failing.tsv
 
   guard-corpus-full:
     runs-on: ubuntu-24.04

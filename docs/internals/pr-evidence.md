@@ -190,7 +190,7 @@ The proof stands in the PR body under `## Proof`: before and after, or one sente
 
 A pull request is judged by the drivers it adds or changes and by the safety drivers. A driver is a safety driver when the file its `# mutate:` line names is on `scripts/ci/ci-trust-paths.txt` or in a hook or guardrail folder, when it names none, or when the merge base's rules say so (`scripts/evidence/driver-class.py`). `test-mutate-targets.sh` defers only unchanged ordinary drivers directly under `scripts/evidence/drivers/himmel/` with a regular file, a simple ASCII name and an `# evidence:` line.
 
-The workflow `proofs-nightly` scans that directory once a night and writes one list into the run summary and the `proofs-list` artifact. It counts skipped files separately. It files nothing. himmel-doctor's C150 shows the age of its last successful run and warns after 30 hours. To switch it off: `gh workflow disable proofs-nightly.yml`.
+The workflow `proofs-nightly` scans that directory once a night and writes one list into the run summary and the `proofs-list` artifact. It counts skipped files separately. On main it compares that list with the one of the last good run (`scripts/evidence/proofs-new.sh`): proofs that newly fail get one GitHub issue that names them, which reaches a running chief as one line. Known failures open nothing. An issue closes when none of its proofs fails any more. himmel-doctor's C150 shows the age of its last successful run and warns after 30 hours. To switch it off: `gh workflow disable proofs-nightly.yml`.
 
 ```bash
 bash scripts/evidence/rerun-drivers.sh [--dir <path>] [--driver <path>] [--limit <N>] [--timeout <sec>] [--report <file>] [--report-only] [--shard <i>/<n>]
