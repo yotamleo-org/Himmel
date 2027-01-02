@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { transcribe, realExec, type ExecFn, type ExecResult } from "./transcribe";
@@ -157,6 +157,13 @@ test("the speech model: the process environment, then himmel.conf, then the one 
     expect(model({})).toBe("/whisper/ggml-small.bin");
     writeFileSync(conf, "WHISPER_MODEL=/models/from-conf.bin\n");
     expect(model({})).toBe("/models/from-conf.bin");
+    writeFileSync(conf, 'WHISPER_MODEL="/models/with a space.bin"\n');
+    expect(model({})).toBe("/models/with a space.bin");
+    writeFileSync(`${conf}.local`, "WHISPER_MODEL=/models/from-local.bin\n");
+    expect(model({})).toBe("/models/from-local.bin");
     expect(model({ WHISPER_MODEL: "/models/from-process.bin" })).toBe("/models/from-process.bin");
+    rmSync(`${conf}.local`);
+    mkdirSync(`${conf}.local`);
+    expect(model({})).toBe("/whisper/ggml-small.bin");
   } finally { rmSync(home, { recursive: true, force: true }); }
 });

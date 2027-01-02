@@ -1,11 +1,24 @@
 import { unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { homedir } from "node:os";
-import { envOrConf } from "../himmelctl/lib/behaviour-config.js";
+import { profileFilePath, readEnvFile } from "../jira/src/env-file.ts";
+
+function modelFromConf(): string | undefined {
+  const dir = process.env.HIMMEL_CONFIG_DIR || join(homedir(), ".himmel");
+  const found: { WHISPER_MODEL?: string } = {};
+  try {
+    for (const file of [join(dir, "himmel.conf.local"), profileFilePath(dir, process.env.HIMMEL_PROFILE), join(dir, "himmel.conf")]) {
+      if (file) readEnvFile(file, new Set(["WHISPER_MODEL"]), found);
+    }
+  } catch (e) {
+    console.error(`[transcribe] himmel.conf not read: ${e instanceof Error ? e.message : e}`);
+  }
+  return found.WHISPER_MODEL?.replace(/^(["'])(.*)\1$/, "$2");
+}
 
 const WHISPER_DIR = process.env.WHISPER_DIR ?? join(homedir(), ".himmel", "whisper");
 const WHISPER_CLI = process.env.WHISPER_CLI ?? Bun.which("whisper-cli") ?? join(WHISPER_DIR, "whisper-cli");
-const WHISPER_MODEL = envOrConf("WHISPER_MODEL") || join(WHISPER_DIR, "ggml-small.bin");
+const WHISPER_MODEL = process.env.WHISPER_MODEL || modelFromConf() || join(WHISPER_DIR, "ggml-small.bin");
 const FFMPEG = process.env.FFMPEG_BIN ?? "ffmpeg";
 const RAW_TIMEOUT_MS = Number(process.env.TRANSCRIBE_TIMEOUT_MS ?? 120_000);
 const STEP_TIMEOUT_MS = Number.isFinite(RAW_TIMEOUT_MS) && RAW_TIMEOUT_MS > 0 ? RAW_TIMEOUT_MS : 120_000;
