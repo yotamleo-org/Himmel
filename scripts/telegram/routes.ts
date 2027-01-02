@@ -6,6 +6,7 @@ import { spawnSync } from "node:child_process";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { Access } from "./gate";
+import { readSeen, seenRows, seenText } from "./seen";
 
 export const ROUTE_GROUPS = ["needs-you", "errors", "go-grants", "sign-in", "spec-copy"] as const;
 export type RouteGroup = (typeof ROUTE_GROUPS)[number];
@@ -217,6 +218,9 @@ if (import.meta.main) {
   if (verb === "show" && (args.length === 0 || (args.length === 1 && args[0] === "--json"))) {
     const rows = routeRows(access, routes, dm);
     console.log(args.length ? JSON.stringify(rows) : showText(rows, routes));
+  } else if (verb === "seen" && (args.length === 0 || (args.length === 1 && args[0] === "--json"))) {
+    const rows = seenRows(readSeen(defaultRoot()), access);
+    console.log(args.length ? JSON.stringify(rows) : seenText(rows));
   } else if (verb === "discover" && args.length === 0) {
     const journal = spawnSync("journalctl", ["--user", "-o", "cat", "--no-pager", "-n", "100000"], { encoding: "utf8", maxBuffer: 1 << 28 }).stdout ?? "";
     let names: string[] = [];
@@ -232,7 +236,7 @@ if (import.meta.main) {
     try { for (const l of await ping(defaultRoot(), access, routes, dm)) console.log(l); }
     catch (e) { console.error(`routes: ${e instanceof Error ? e.message : e}`); process.exit(1); }
   } else {
-    console.error("usage: bun scripts/telegram/routes.ts show [--json] | discover | ping");
+    console.error("usage: bun scripts/telegram/routes.ts show [--json] | discover | seen [--json] | ping");
     process.exit(2);
   }
 }

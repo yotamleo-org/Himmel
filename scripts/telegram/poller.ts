@@ -7,6 +7,7 @@ import { currentNs, hostNsFile } from "../jira/src/release/fence-ancestry";
 import { appendLine, appendOutboxLine, atomicWrite, bridgeRoot, chatSession, ensureSession, openChat, settleModes, readMeta, writeMeta, sessionDir, readNewLines, peekNewLines, commitCursorPos, repairCursorBeyondEof, truncateFullyConsumed, rotateConsumedLedger, type Meta, type OnCursorReset } from "./bus";
 import { classify, isTicketKey, type Route } from "./router";
 import { ROUTE_GROUPS, groupChat } from "./routes";
+import { rememberSeen } from "./seen";
 import { routeToConsole, routeApprove, staleConsoleCommand, consoleReplyTarget, consoleInboxPath, rememberSent, indexOwedReceipt, sentSince, owedSendReceipt, owedReceiptSnapshot, withOwedOutboxLock, makeChiefTap, sendWaiting, noteLockdown, kindChat, readRoutes, loadClassTable, resolveKind, spoolMonitor, type OwedReceipt, type ConsoleRouteGate, type ConsoleReplyFn } from "./chief-route";
 import { dispatchReplyChat, dispatchChiefInbox, dispatchClip, refuseProfile, replyGroupOf, spawnClip, toDefaultChief, type ClipRun, type ReplyChatDeps } from "./reply-chat";
 import { archiveOldContext, capNote, contextBlock, forwardPath, loadProfiles, profileFor, recordTurns, takeForwards, UNPROFILED_TURNS, type Profile, type Turn } from "./profiles";
@@ -235,6 +236,7 @@ export async function ingestUpdates(root: string, updates: any[], allow: AllowFn
   const pendingMedia: PendingMedia[] = [];
   const fresh = updates.filter((u) => typeof u.update_id === "number" && u.update_id >= offset);
   if (mark) for (const u of fresh) mark(u.message ?? u.channel_post);
+  try { await rememberSeen(root, fresh); } catch (e) { logRedacted(`[poller] the list of who wrote was not saved: ${e}`); }
   for (const u of fresh) {
     maxId = Math.max(maxId, u.update_id);
     const c = acceptMessage(u, allow);
