@@ -2,8 +2,7 @@
 # relay-batch.sh — The outgoing chief's succession relay to every
 # inherited worker in ONE command instead of one hand-written message per worker.
 #
-#   relay-batch.sh <chief doc> --successor <session> [--claudex <label>[,<label>...]]
-#                  [--fresh <label>]...
+#   relay-batch.sh <chief doc> --successor <session> [--fresh <label>]...
 #
 # Reads the chief doc's `## Live state` `workers:` entries (`<label>:<nonce>:<lock>:<pid>`)
 # and its fleet manifest plus the rows `chief.sh next` moved out of it (<chief doc stem>.fleet.moved.json)
@@ -19,8 +18,6 @@
 # `rc=- cannot write <file>` when worker-token's stderr cannot be captured, so it never ran.
 # Both send nothing. A worker left to a hand relay (no live session, or not in Live state)
 # has its line end `, quoting `<token>`` when the record (or a usable span) gives one.
-#   claudex workers (--claudex): delivered now through inbox-send.sh --token, the
-#     chief's existing authorised channel (it refuses outside a chief).
 #   native workers: the SendMessage payload is
 #     PRINTED, one `SENDMESSAGE to=<worker> :: <text>` line per worker, for the
 #     chief to send. A SendMessage cannot be issued from a script; the chief's
@@ -29,7 +26,7 @@
 #   and only for a resolved worker, `worker-token.sh rotate <doc> --to <successor>` makes
 #   it; a refused rotation prints `FRESH-REFUSED <label> (<reason>)` and the worker is
 #   relayed as with no --fresh. It is quoted next to the current one in the native
-#   SENDMESSAGE line and the claudex inbox relay. A label no relayed worker carries prints `FRESH-UNUSED <label>`. Without --fresh a relay keeps the
+#   SENDMESSAGE line. A label no relayed worker carries prints `FRESH-UNUSED <label>`. Without --fresh a relay keeps the
 #   worker's token (valid and complete). Handing over a fresh token writes `worker-token.sh sent` (else `SENT-UNMARKED <label>`).
 #   A rotation already pending to this successor is offered again the same way, with or
 #   without the flag, for a worker in Live state or only in the manifest.
@@ -54,23 +51,22 @@
 # ` t3-waiting=<TICKET>@<threadId>[,<TICKET>@<threadId>...]`: a snapshot at the hand-over with no idle floor, and
 # n and m never count threads. A failed or timed-out read prints `T3-WAITING-UNREAD rc=<n>` before the last line.
 #
-# Seams (tests): INBOX_SEND replaces inbox-send.sh; RELAY_BATCH_CENSUS is a script
+# Seams (tests): RELAY_BATCH_CENSUS is a script
 # printing claude_sessions-format census lines.
 # The waiting-threads read: RELAY_BATCH_T3_WAITING replaces the helper, RELAY_BATCH_T3_TIMEOUT bounds it (default 15 s)
 # and RELAY_BATCH_T3_BUDGET (default 55) minus the seconds already spent caps that bound; under 2 s it is skipped as rc 124.
-# Exit: 0 ok (skips are not errors); 1 a claudex delivery failed; 2 usage.
+# Exit: 0 ok (skips are not errors); 1 setup failed, nothing sent; 2 usage.
 # PLATFORM GUARD: Linux-only kit, bash 3.2-safe; needs jq.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-usage() { echo "usage: relay-batch.sh <chief doc> --successor <session> [--claudex <label>[,<label>...]] [--fresh <label>]..." >&2; exit 2; }
+usage() { echo "usage: relay-batch.sh <chief doc> --successor <session> [--fresh <label>]..." >&2; exit 2; }
 [ "$#" -ge 3 ] || usage
 doc="$1"; shift
-successor=""; claudex=""; fresh=""; fresh_used=","
+successor=""; fresh=""; fresh_used=","
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --successor) [ "$#" -ge 2 ] || usage; successor="$2"; shift 2 ;;
-        --claudex) [ "$#" -ge 2 ] || usage; claudex=",$2,"; shift 2 ;;
         --fresh) [ "$#" -ge 2 ] || usage
             case "$2" in
                 *=*) echo "relay-batch: the --fresh <label>=<token> form is gone: pass --fresh <label>; the token comes from worker-token.sh rotate" >&2; exit 2 ;;
@@ -86,7 +82,6 @@ case "$successor" in */*|*.md) successor="$(basename "$successor" .md)" ;; esac
 sender="$(basename "$doc" .md)"
 rol="${BRIDGE_ROOT:-$HOME/.claude/handover/bridge}/consoles/${sender}.md.relay-on-live"
 [ "$(sed -n 1p "$rol" 2>/dev/null)" = "$successor" ] && rm -f "$rol"  # swallow-ok: no marker, nothing to disarm
-send="${INBOX_SEND:-$HERE/inbox-send.sh}"
 # shellcheck source=go-deliver.sh
 . "$HERE/go-deliver.sh" || { echo "relay-batch: cannot load go-deliver.sh" >&2; exit 1; }
 JQ_W='def W: .workers;'
@@ -176,17 +171,8 @@ mark_sent() {
 unreadable() { echo "UNRESOLVED $1 (token record unreadable: $wt_why) — relay by hand"; }
 no_token() { echo "UNRESOLVED $1 (no usable token) — relay by hand"; }
 quoted_send() {
-    if [ "$2" = claudex ]; then
-        if bash "$send" "$3" "$(relay_text "$qtok" "$ftok")" --token "$qtok" --doc "$4" >/dev/null; then
-            echo "SENT-INBOX $1 ($3)"; sent=$((sent + 1))
-            mark_sent "$1" "$4"
-        else
-            echo "FAILED-INBOX $1 ($3)"; rc=1
-        fi
-    else
-        printf 'SENDMESSAGE to=%s :: %s\n' "$3" "$(relay_text "$qtok" "$ftok")"; sent=$((sent + 1))
-        mark_sent "$1" "$4"
-    fi
+    printf 'SENDMESSAGE to=%s :: %s\n' "$2" "$(relay_text "$qtok" "$ftok")"; sent=$((sent + 1))
+    mark_sent "$1" "$3"
 }
 relay_text() {
     local tok=" Your current token \`$1\`."
@@ -221,21 +207,7 @@ if [ -z "$entries" ]; then
     if [ -f "$manifest" ] && jq -e "$JQ_W"'W | length > 0' "$manifest" >/dev/null 2>&1; then :; else exit 0; fi
 fi
 
-if [ -n "$claudex" ]; then
-    live_labels="$(printf '%s\n' "$entries" | cut -d: -f1)"
-    mclaudex=""
-    if [ -f "$manifest" ]; then
-        mclaudex="$(jq -r "$JQ_W"'W[] | select(.lane == "claudex" and (.lockless == true | not)) | .label' "$manifest" 2>/dev/null \
-            | grep -Fx -f <(printf '%s\n' "$live_labels") | sort -u | tr '\n' ',')"
-    fi
-    given="$(printf '%s\n' "${claudex//,/$'\n'}" | awk 'NF' | sort -u | tr '\n' ',')"
-    if [ "$given" != "$mclaudex" ]; then
-        echo "relay-batch: --claudex (${given%,}) disagrees with the fleet manifest's claudex workers (${mclaudex%,}); nothing sent" >&2
-        exit 1
-    fi
-fi
-
-rc=0; sent=0
+sent=0
 while IFS=: read -r label nonce _lock _pid; do
     [ -n "$label" ] || continue
     ldoc=""; lane=unknown
@@ -257,19 +229,15 @@ EOR
     if [ -z "$ldoc" ]; then echo "SKIPPED $label (no manifest row)"; continue; fi
     if wrapped "$ldoc"; then continue; fi
     case "$lane" in
-        native|claudex) ;;
+        native) ;;
         unknown)
             echo "UNRESOLVED-LANE $label (manifest lane unknown, nothing sent) — fleet-manifest.sh remove it, then add it with --lane, or relay by hand"
             continue ;;
         *)
-            echo "UNRESOLVED-LANE $label (lane $lane has no relay path, nothing sent) — relay by hand"
+            echo "UNRESOLVED-LANE $label (lane $lane has no relay path, nothing sent) — no relay needed: it gets no message and reports in its document"
             continue ;;
     esac
-    if [ "$lane" = claudex ]; then
-        lstem="$(basename "$ldoc" .md)"; hits=1; lsession="$lstem"
-    else
-        resolve_session "$ldoc"
-    fi
+    resolve_session "$ldoc"
     if [ "$hits" -ne 1 ]; then
         echo "UNRESOLVED $label (candidates: ${cands#,}; $hits live match(es), nothing sent) — relay by hand$(hand_quote "$ldoc" "$nonce")"
         continue
@@ -287,7 +255,7 @@ EOR
     if [ -z "$qtok" ]; then
         no_token "$label"
     else
-        quoted_send "$label" "$lane" "$lsession" "$ldoc"
+        quoted_send "$label" "$lsession" "$ldoc"
     fi
 done <<EOF
 $entries
@@ -303,12 +271,12 @@ if [ -f "$manifest" ]; then
         if ! grep -Fxq -- "$mlabel" < <(printf '%s\n' "$entries" | cut -d: -f1); then
             pending=1; wanted=0
             case "$mlane" in
-                native|claudex)
+                native)
                     pending=0; record_pending "$mdoc" || pending=$?
                     if fresh_wanted "$mlabel"; then wanted=1; fi ;;
             esac
             if [ "$pending" -eq 0 ] || { [ "$pending" -eq 1 ] && { [ "$wanted" -eq 1 ] || { [ "$mlane" = native ] && held_unknown "$mdoc"; }; }; }; then
-                if [ "$mlane" = claudex ]; then lsession="$(basename "$mdoc" .md)"; hits=1; else resolve_session "$mdoc"; fi
+                resolve_session "$mdoc"
                 if [ "$hits" -ne 1 ]; then not_in_live "$mlabel" "$mdoc"; continue; fi
                 unk=0; if held_unknown "$mdoc"; then unk=1; fi
                 offer_fresh "$mlabel" "$mdoc"
@@ -317,7 +285,7 @@ if [ -f "$manifest" ]; then
                     else
                         if [ "$unk" -eq 1 ]; then qtok="$held"; fi
                         if [ -z "$qtok" ]; then no_token "$mlabel"
-                        else quoted_send "$mlabel" "$mlane" "$lsession" "$mdoc"; fi
+                        else quoted_send "$mlabel" "$lsession" "$mdoc"; fi
                     fi
                     continue
                 fi
@@ -370,4 +338,4 @@ if [ -n "$t3w_suffix" ]; then
 else
     echo "RELAYED $sent of $total"
 fi
-exit "$rc"
+exit 0

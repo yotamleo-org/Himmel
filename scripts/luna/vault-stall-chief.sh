@@ -12,21 +12,9 @@ if [ -z "$msg" ]; then
 fi
 
 tell_chief() {
-    local chief guard_rc=0 t3_rc=3
     case "${HIMMEL_ALERT_KIND:-cadence:vault-stall}" in cadence:vault-stall | cadence:vault-stall-repair | cadence:for-you) ;; *) return 1 ;; esac
     # shellcheck source=../lib/merge-block-alert.sh
-    if . "$_here/../lib/merge-block-alert.sh"; then
-        t3_rc=0
-        chief_alert_t3 "$msg" || t3_rc=$?
-    fi
-    case "$t3_rc" in 0) return 0 ;; 1) return 1 ;; esac
-    if [ -z "${FAILURE_ROUTE_INBOX_SEND:-}" ]; then
-        bash "$_here/../lib/test-run-guard" check --real vault-stall-chief || guard_rc=$?
-        [ "$guard_rc" -ne 77 ] || return 1
-    fi
-    chief="$(bash "$_here/../eval/worker-digest/failure-route-notify.sh" live-chief 2>/dev/null)" || return 1
-    [ -n "$chief" ] || return 1
-    bash "${FAILURE_ROUTE_INBOX_SEND:-$_here/../handover/inbox-send.sh}" "$chief" "$msg" >/dev/null
+    . "$_here/../lib/merge-block-alert.sh" && chief_alert_t3 "$msg"
 }
 
 if tell_chief; then

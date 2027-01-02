@@ -245,10 +245,10 @@ absent still loud-skips on the tool, even in `extended` mode — tier only
 decides whether a suite is *offered* to the later filters, not whether it
 ultimately runs.
 
-The production table currently carries one `extended` entry
-(`SUITE_TIER_DEFAULT` in `run-shell-tests.sh`, reason in `suite-reasons.tsv`),
-assigned from measured per-suite cost under the >300s rule:
-`scripts/test-check-ci.sh` (559s). Env-overridable
+The production table currently carries three `extended` entries
+(`SUITE_TIER_DEFAULT` in `run-shell-tests.sh`, reasons in `suite-reasons.tsv`),
+assigned from measured cost under the >300s rule: `scripts/test-check-ci.sh`
+and its parts `-b` and `-c` (together 442s). Env-overridable
 (`SUITE_TIER`), the same seam `SUITE_REQUIRE_TOOL` exposes, so the runner
 self-test can drive fast/extended deterministically without touching the
 production table.
