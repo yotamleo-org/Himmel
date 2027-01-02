@@ -414,8 +414,8 @@ function at_start() {
 }
 function starts_next(h, f, named) {
   if (named && f ~ /\.[A-Za-z]+$/ && h ~ /(^|[;&|({ \t\n])[.~\/][^ \t\n;&|]*$/) return 1
-  return h ~ /(^|[^A-Za-z0-9_.-])((ba|z|da|k|a|fi|c|tc)?sh|source|node|bun|perl|ruby)(([ \t]+([-+][A-Za-z]*[oO]|--(rcfile|init-file)))?[ \t]+[^ \t\n;&|<"\047][^ \t\n;&|]*)*[ \t]*<[ \t]*["]?[^ \t\n;&|]*$/ ||
-    h ~ /(^|[^A-Za-z0-9_.-])((ba|z|da|k|a|fi|c|tc)?sh|source|node|bun|perl|ruby)([ \t]+([-+][A-Za-z]*[oO]|--(rcfile|init-file))[ \t]+[^ \t\n;&|]+|[ \t]+[-+][^ \t\n;&|]*)*[ \t]+["]?[^- \t\n;&|][^ \t\n;&|]*$|(^|[^A-Za-z0-9_.-])((ba|z|da|k|a|fi|c|tc)?sh|source|node|bun|perl|ruby)([ \t]+([-+][A-Za-z]*[oO]|--(rcfile|init-file))[ \t]+[^ \t\n;&|]+|[ \t]+[-+][^ \t\n;&|]*)*[ \t]+["]?$/ ||
+  return h ~ /(^|[^A-Za-z0-9_.-])((ba|z|da|k|mk|a|ya|po|fi|c|tc)?sh|source|node|bun|perl|ruby)(([ \t]+([-+][A-Za-z]*[oO]|--(rcfile|init-file)))?[ \t]+[^ \t\n;&|<"\047][^ \t\n;&|]*)*[ \t]*<[ \t]*["]?[^ \t\n;&|]*$/ ||
+    h ~ /(^|[^A-Za-z0-9_.-])((ba|z|da|k|mk|a|ya|po|fi|c|tc)?sh|source|node|bun|perl|ruby)([ \t]+([-+][A-Za-z]*[oO]|--(rcfile|init-file))[ \t]+[^ \t\n;&|]+|[ \t]+[-+][^ \t\n;&|]*)*[ \t]+["]?[^- \t\n;&|][^ \t\n;&|]*$|(^|[^A-Za-z0-9_.-])((ba|z|da|k|mk|a|ya|po|fi|c|tc)?sh|source|node|bun|perl|ruby)([ \t]+([-+][A-Za-z]*[oO]|--(rcfile|init-file))[ \t]+[^ \t\n;&|]+|[ \t]+[-+][^ \t\n;&|]*)*[ \t]+["]?$/ ||
     h ~ (at_start() "[.][ \t]+[\"]?[^ \t\n;&|]*$") || h ~ (at_start() "[\"]?[.~\/][^ \t\n;&|]*$")
 }
 function note_targets(s,    m, w, piece, hit) {
@@ -435,17 +435,17 @@ function starts_a_file(s, text,    m, w, piece, h, t, f, named, shell, short) {
   m = split(s, piece, /[\n;&|]/); split("", known)
   for (w = 1; w <= m; w++) {
     t = piece[w]; h = "\n"; short = 0
-    shell = t ~ /(^|[^A-Za-z0-9_.-])((ba|z|da|k|a|fi|c|tc)?sh|source|node|bun|perl|ruby)[ \t<]/
+    shell = t ~ /(^|[^A-Za-z0-9_.-])((ba|z|da|k|mk|a|ya|po|fi|c|tc)?sh|source|node|bun|perl|ruby)[ \t<]/
     if (!shell && t !~ /[.~\/]/) continue
     while (match(t, /[A-Za-z0-9_.-]+/)) {
       h = h substr(t, 1, RSTART - 1); f = substr(t, RSTART, RLENGTH); t = substr(t, RSTART + RLENGTH)
       if (length(h) > 2000 && shell) return 1
       if (length(h) > 600 && !shell) { h = substr(h, length(h) - 300); short = 1 }
-      if (f ~ /^[^-]*[A-Za-z0-9]/ && f !~ /\.py$/ && t !~ /^\//) {
+      if (f ~ /^[^-]*[A-Za-z0-9]/ && t !~ /^\//) {
         if (!(f in known)) known[f] = index(text, f) > 0
         named = known[f]
         if ((named || f in target) && h !~ /([$]|[$][{]|>[ \t]*["]?[^ \t\n;&|]*)$/ &&
-          (short && (h ~ /(^|[ \t])["]?[.~\/][^ \t]*$/ || h !~ /[ \t]/) || starts_next(h, f, named))) return 1
+          (short && (h ~ /(^|[ \t])["]?[.~\/][^ \t]*$/ || h !~ /[ \t]/) || starts_next(h, f, named && f !~ /\.py$/))) return 1
       }
       h = h f
     }
@@ -458,13 +458,13 @@ function runs_unknown(t,    at, last, opt) {
   at = at_start()
   opt = "([ \t]+[-+][A-Za-z]*[oO][ \t]+[^ \t\n]+|[ \t]+[-+][^ \t\n<]*)*([ \t]+|[ \t]*<[ \t]*)"
   last = "[\"]?[^ \t\n;&|\"]*[$*?\140[{][^ \t\n;&|\"/]*([ \t\n;&|)\"]|$)"
-  return t ~ ("(^|[^A-Za-z0-9_.-])(ba|z|da|k|a|fi|c|tc)?sh" opt last) ||
+  return t ~ ("(^|[^A-Za-z0-9_.-])(ba|z|da|k|mk|a|ya|po|fi|c|tc)?sh" opt last) ||
     t ~ ("(^|[;&|({/ \t\n])([.]|source|python[0-9.]*|node|bun|perl|ruby)" opt last) ||
     t ~ (at last) || t ~ (at "[\"]?[$\140]") ||
     t ~ (at "([^ \t\n;&|]*/)?(eval|xargs|parallel|make|just|run-parts)([^A-Za-z0-9_.-]|$)") ||
     t ~ (at "(mv|cp|ln|cat|install|rsync)[ \t][^\n;&|]*[*?[]") ||
     t ~ /[ \t]-(exec|ok)(dir)?[ \t]/ ||
-    t ~ /[|]&?[ \t]*((sudo|env|command|exec|nohup|time|ssh)[ \t][^|;&\n]*)?([^ \t|;&]*[\/])?((ba|z|da|k|a|fi|c|tc)?sh|python[0-9.]*|node|perl|ruby)[ \t]*([-<>;&|)}"\n]|[\/]dev|$)/
+    t ~ /[|]&?[ \t]*((sudo|env|command|exec|nohup|time|ssh)[ \t][^|;&\n]*)?([^ \t|;&]*[\/])?((ba|z|da|k|mk|a|ya|po|fi|c|tc)?sh|python[0-9.]*|node|perl|ruby)[ \t]*([-<>;&|)}"\n]|[\/]dev|$)/
 }
 function loaded_by_name(f, t) {
   if (!sub(/[.](py|js|mjs|cjs|ts)$/, "", f)) return 0

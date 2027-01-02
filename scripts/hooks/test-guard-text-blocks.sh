@@ -15,7 +15,11 @@ ROWS=0
 row() {
     local want=$1 guard=$2 label=$3 cmd=$4 rc
     ROWS=$((ROWS + 1))
-    jq -cn --arg c "$cmd" '{tool_name:"Bash",tool_input:{command:$c}}' >"$SCRATCH/call.json"
+    if ! jq -cn --arg c "$cmd" '{tool_name:"Bash",tool_input:{command:$c}}' >"$SCRATCH/call.json"; then
+        echo "FAIL $guard: $label - the call could not be written"
+        FAILED=$((FAILED + 1))
+        return
+    fi
     (cd "$SCRATCH" && bash "$HERE/$guard.sh" <"$SCRATCH/call.json" >/dev/null 2>"$SCRATCH/err")
     rc=$?
     if [ "$rc" = "$want" ]; then
@@ -88,6 +92,13 @@ row 2 block-destructive-commands 'what Python prints is added to a script that i
 row 2 block-destructive-commands 'a shell reads what Python writes, without a blank' $'python3 - <<\'E\'\nopen("run", "w").write("git tag -d v1")\nE\nbash<run'
 row 2 block-destructive-commands 'a long value stands before the started program' $'python3 - <<\'E\'\nopen("run", "w").write("git tag -d v1")\nE\n'"LABEL=$(printf 'a%.0s' {1..700}) ./run"
 row 2 block-destructive-commands 'a second block starts what Python writes' $'python3 - <<\'E\'\nopen("r.sh", "w").write("git tag -d v1")\nE\nbash <<\'F\'\nbash r.sh\nF'
+row 2 block-destructive-commands 'a shell starts a file that ends like a Python program' $'python3 - <<\'E\'\nopen("r.py", "w").write("git tag -d v1")\nE\nbash r.py'
+row 2 block-destructive-commands 'a shell sources a file that ends like a Python program' $'python3 - <<\'E\'\nopen("r.py", "w").write("git tag -d v1")\nE\n. ./r.py'
+row 0 block-destructive-commands 'Python starts the file that Python wrote' $'python3 - <<\'E\'\nopen("r.py", "w").write("git tag -d v1")\nE\npython3 ./r.py'
+row 2 block-destructive-commands 'mksh starts what Python writes' $'python3 - <<\'E\'\nopen("r.sh", "w").write("git tag -d v1")\nE\nmksh r.sh'
+row 2 block-destructive-commands 'yash starts what Python writes' $'python3 - <<\'E\'\nopen("r.sh", "w").write("git tag -d v1")\nE\nyash r.sh'
+row 2 block-destructive-commands 'posh starts what Python writes' $'python3 - <<\'E\'\nopen("r.sh", "w").write("git tag -d v1")\nE\nposh r.sh'
+both 2 'mksh starts a file by a name' $'cat > d/r.sh <<\'E\'\nLINE\nE\nmksh $F'
 row 0 block-destructive-commands 'another script runs after the Python program' $'cd /srv/open && python3 - <<\'E\'\ns = open("a").read().replace("git tag -d v1", "x")\nE\nbash tools/check.sh'
 
 ROWS=$((ROWS + 1))
