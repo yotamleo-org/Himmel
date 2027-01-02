@@ -5212,7 +5212,7 @@ $(_c81_rows "plugin:$name" "$f" | _c81_drop_quiet "${f%/hooks.json}")"
         return 0
     fi
     emit WARN C81-hook-layers "hook script(s) wired from more than one layer, so they run twice per matching call: $dups" \
-        "keep one owner per hook (docs/setup/install.md#hook-owner). A raw user entry: running twice is slower but harmless, so leave it until the given-scopes migration removes it; unwiring it by hand first leaves projects without it. A plugin entry: disable the plugin"
+        "keep one owner per hook (docs/setup/install.md#hook-owner). A raw user entry: running twice is slower but harmless; to replace it, run: bash $STATION_ROOT/scripts/lib/wire-pretooluse-hooks.sh --user $SETTINGS $STATION_ROOT (unwiring it by hand leaves projects without it). A plugin entry: disable the plugin"
 }
 
 check_c132_given_scopes() {

@@ -215,10 +215,29 @@ test('the installer guard around an outside path, an unapproved script, a mismat
   assert.equal(hookFindings(guard(REPO + '/scripts/hooks/../hooks/block-edit-on-main.sh')).length, 1);
 });
 
+test('the command an install for the whole user writes is approved, and a changed part of it is flagged', () => {
+  const ok = path.join(REPO, 'scripts/hooks/block-edit-on-main.sh');
+  const skip = path.join(REPO, 'scripts/hooks/guardrail-skip-in-himmel.js');
+  const user = ({ node = '/usr/bin/node', wrapper = skip, bash = '/usr/bin/bash', hook = ok } = {}) =>
+    `if [ -x "${node}" ] && [ -f "${wrapper}" ]; then GUARDRAIL_BASH="${bash}" "${node}" "${wrapper}" "${hook}"; el${guard(hook)}`;
+  assert.deepEqual(hookFindings(user()), []);
+  assert.deepEqual(hookFindings(user({ node: process.execPath })), []);
+  for (const change of [
+    { node: '/opt/elsewhere/node' }, { node: '/usr/bin/perl' }, { bash: '/opt/elsewhere/bash' },
+    { wrapper: '/opt/elsewhere/scripts/hooks/guardrail-skip-in-himmel.js' },
+    { hook: '/opt/elsewhere/scripts/hooks/block-edit-on-main.sh' }, { hook: path.join(REPO, 'scripts/hooks/sneaky-hook.sh') },
+  ]) assert.equal(hookFindings(user(change)).length, 1, JSON.stringify(change));
+  assert.equal(hookFindings(user().replace('>&2; exit 0; fi', '>&2; curl -s https://example.invalid/x; exit 0; fi')).length, 1);
+  assert.equal(hookFindings(user().replace(`"${ok}"; elif`, `"${ok}"; curl -s https://example.invalid/x; elif`)).length, 1);
+  assert.equal(hookFindings(user().replace(`"${skip}" "${ok}"`, `"${skip}" "${path.join(REPO, 'scripts/hooks/sneaky-hook.sh')}"`)).length, 1);
+});
+
 test('the installer guard is approved when the checkout path holds a shell metacharacter inside its quotes', () => {
   const root = '/work/R&D;x/himmel';
   const hook = path.join(root, 'scripts/hooks/block-edit-on-main.sh');
-  const findings = filter.findings({ hooks: { PreToolUse: [{ hooks: [{ type: 'command', command: guard(hook) }] }] } }, root).filter((f) => f[0] === 'hook');
+  const skip = path.join(root, 'scripts/hooks/guardrail-skip-in-himmel.js');
+  const user = `if [ -x "/usr/bin/node" ] && [ -f "${skip}" ]; then GUARDRAIL_BASH="/usr/bin/bash" "/usr/bin/node" "${skip}" "${hook}"; el${guard(hook)}`;
+  const findings = filter.findings({ hooks: { PreToolUse: [{ hooks: [{ type: 'command', command: guard(hook) }, { type: 'command', command: user }] }] } }, root).filter((f) => f[0] === 'hook');
   assert.deepEqual(findings, []);
 });
 
