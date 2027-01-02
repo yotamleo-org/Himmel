@@ -119,7 +119,7 @@ show_log() {
 { : > "$LOG" && mkfifo "$SANDBOX/ended" && exec 7<>"$SANDBOX/ended"; } || { echo "home-canary: cannot follow the runner's output" >&2; exit 2; }
 show_log &
 shower=$!
-timeout -k 30 "$TIMEOUT_S" env -u USERPROFILE HOME="$FAKE_HOME" HIMMEL_CANARY_HOME="$FAKE_HOME" ${USER_BASE:+PYTHONUSERBASE="$USER_BASE"} bash "$RUNNER" "$@" > "$LOG" 2>&1 7>&-
+timeout -k 30 "$TIMEOUT_S" env HOME="$FAKE_HOME" HIMMEL_CANARY_HOME="$FAKE_HOME" ${USER_BASE:+PYTHONUSERBASE="$USER_BASE"} bash "$RUNNER" "$@" > "$LOG" 2>&1 7>&-
 rc=$?
 : > "$SANDBOX/over"
 echo >&7
@@ -181,7 +181,7 @@ elif [ "$rc" -ne 0 ]; then
 fi
 if [ -n "$cap_alerts" ] && [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
   # shellcheck disable=SC2016 # the summary's backticks are literal markdown
-  printf '### CAP-ALERT\n\n```\n%s\n```\n' "$cap_alerts" >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true # swallow-ok: an unwritable summary must not turn an alert into a red
+  printf '### CAP-ALERT\n\n```\n%s\n```\n' "$cap_alerts" >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
 fi
 
 if [ "${HOME_CANARY_STATUS_FILE+x}" = x ]; then

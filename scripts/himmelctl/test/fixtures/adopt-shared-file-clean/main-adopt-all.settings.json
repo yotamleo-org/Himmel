@@ -107,9 +107,6 @@
     "frontend-slides@himmel": false,
     "design-dna@himmel": false,
     "anydesign@himmel": false,
-    "popular-web-designs@himmel": false,
-    "design-md@himmel": false,
-    "hermes-artifact-design@himmel": false,
     "anthropic-design-skills@himmel": false,
     "hallmark@himmel": false,
     "unslop-ui@himmel": false,
@@ -143,7 +140,6 @@
     "luna-correlate@himmel": false,
     "obsidian-triage@himmel": false,
     "telegram-himmel@himmel": false,
-    "himmel-bus@himmel": false,
     "himmel-guard@himmel": true,
     "humanizer@himmel": false,
     "domain-modeling@himmel": false

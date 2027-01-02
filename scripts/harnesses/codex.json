@@ -34,7 +34,6 @@
     "superpowers": "native @ 7.0.2",
     "domain-modeling": "unavailable",
     "writing-for-agents": "himmel copy",
-    "test-audit": "himmel copy",
     "claude-hud": "unavailable",
     "telegram-himmel": "unavailable",
     "qmd": "himmel copy",
@@ -66,9 +65,6 @@
     "anydesign": "unavailable",
     "frontend-slides": "unavailable",
     "motion-lexicon": "unavailable",
-    "ai-image-prompts": "unavailable",
-    "popular-web-designs": "unavailable",
-    "design-md": "unavailable",
-    "hermes-artifact-design": "unavailable"
+    "ai-image-prompts": "unavailable"
   }
 }

@@ -17,7 +17,7 @@ jobs:
     name: secret-scan
     runs-on: ubuntu-24.04
     container:
-      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:9afdaacda9c8c72b0f422a10a19fe1be4954ec0fcb8d007c01783fc56f082d43') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
+      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:9afdaacda9c8c72b0f422a10a19fe1be4954ec0fcb8d007c01783fc56f082d43') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -125,7 +125,7 @@ jobs:
     name: security-scan
     runs-on: ubuntu-24.04
     container:
-      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:9afdaacda9c8c72b0f422a10a19fe1be4954ec0fcb8d007c01783fc56f082d43') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
+      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:9afdaacda9c8c72b0f422a10a19fe1be4954ec0fcb8d007c01783fc56f082d43') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -227,7 +227,7 @@ jobs:
     name: lint
     runs-on: ubuntu-24.04
     container:
-      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:9afdaacda9c8c72b0f422a10a19fe1be4954ec0fcb8d007c01783fc56f082d43') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
+      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:9afdaacda9c8c72b0f422a10a19fe1be4954ec0fcb8d007c01783fc56f082d43') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -266,8 +266,10 @@ jobs:
           go-version-file: core/go.mod
           cache: false
       - name: pinned shellcheck for shell-lint
-        if: ${{ !job.container.id }}
         run: |
+          pin="$(sed -n 's/^shellcheck-py==\([0-9.]*\).*/\1/p' .github/ci-image/requirements-shellcheck.txt)"
+          have="$(shellcheck --version)" || have=""
+          if grep -qxF "version: ${pin%.*}" <<< "$have"; then exit 0; fi
           python -m pip install --disable-pip-version-check --require-hashes --only-binary=:all: --target "$RUNNER_TEMP/shellcheck-pinned" -r .github/ci-image/requirements-shellcheck.txt
           echo "$RUNNER_TEMP/shellcheck-pinned/bin" >> "$GITHUB_PATH"
       - name: pinned ruff for the Python lint
@@ -344,6 +346,7 @@ jobs:
       go: ${{ steps.pick.outputs.go }}
       arch: ${{ steps.pick.outputs.arch }}
       program: ${{ steps.pick.outputs.program }}
+      lint-tools: ${{ steps.pick.outputs.lint-tools }}
       models: ${{ steps.models.outputs.models }}
     defaults:
       run:
@@ -364,7 +367,7 @@ jobs:
           CI_MAX_SHARDS: ${{ vars.CI_MAX_SHARDS }}
         run: |
           git diff --name-only -z --no-renames HEAD^1 HEAD > "$RUNNER_TEMP/changed-z"
-          bash scripts/ci/touched.sh HEAD^1 arch >> "$GITHUB_OUTPUT"
+          bash scripts/ci/touched.sh HEAD^1 arch lint-tools >> "$GITHUB_OUTPUT"
           rc=0; bash scripts/ci/check-phase-program.sh needed HEAD^1 || rc=$?
           if [ "$rc" = 1 ] && [ "${GITHUB_BASE_REF:-main}" != main ]; then rc=0; fi
           [ "${GITHUB_BASE_REF:-main}" = main ] || bash scripts/ci/check-phase-program.sh same HEAD^2
@@ -416,7 +419,7 @@ jobs:
         part: ${{ fromJSON(needs.pick.outputs.parts) }}
     runs-on: ubuntu-24.04
     container:
-      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:9afdaacda9c8c72b0f422a10a19fe1be4954ec0fcb8d007c01783fc56f082d43') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
+      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:9afdaacda9c8c72b0f422a10a19fe1be4954ec0fcb8d007c01783fc56f082d43') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -549,6 +552,15 @@ jobs:
           fi
           echo "$(wc -l < "$picked") test files or packages, all green"
 
+  whole-lint:
+    name: whole lint
+    needs: pick
+    if: ${{ needs.pick.outputs.lint-tools == 'true' }}
+    permissions:
+      contents: read
+      packages: read
+    uses: ./.github/workflows/lint-results.yml
+
   arch-package:
     name: arch-package
     needs: pick
@@ -655,7 +667,7 @@ jobs:
 
   tests:
     name: tests
-    needs: [pick, part, go, arch-package, program]
+    needs: [pick, part, go, whole-lint, arch-package, program]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     permissions: {}
@@ -668,14 +680,36 @@ jobs:
           PARTS: ${{ needs.pick.outputs.parts }}
           GO: ${{ needs.go.result }}
           MODULES: ${{ needs.pick.outputs.go }}
+          LINT: ${{ needs.whole-lint.result }}
+          LINT_TOOLS: ${{ needs.pick.outputs.lint-tools }}
           ARCH: ${{ needs.arch-package.result }}
           PACKAGE: ${{ needs.pick.outputs.arch }}
           PROGRAM: ${{ needs.program.result }}
           DIGESTS: ${{ needs.pick.outputs.program }}
         run: |
-          echo "pick: $PICK, parts: $PART $PARTS, go: $GO $MODULES, arch package: $ARCH $PACKAGE, program: $PROGRAM $DIGESTS"
+          echo "pick: $PICK, parts: $PART $PARTS, go: $GO $MODULES, whole lint: $LINT $LINT_TOOLS, arch package: $ARCH $PACKAGE, program: $PROGRAM $DIGESTS"
           [ "$PICK" = success ]
           [ "$PART" = success ] || [ "$PART $PARTS" = 'skipped []' ]
           [ "$GO" = success ] || [ "$GO $MODULES" = 'skipped ' ]
+          [ "$LINT" = success ] || [ "$LINT $LINT_TOOLS" = 'skipped ' ]
           [ "$ARCH" = success ] || [ "$ARCH $PACKAGE" = 'skipped ' ]
           [ "$PROGRAM" = success ] || [ "$PROGRAM $DIGESTS" = 'skipped ' ]
+
+  started-results:
+    name: results of a started run
+    needs: [secret-scan, leak-classes, security-scan, lint, tests]
+    if: ${{ always() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/chore/phase-program' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      statuses: write
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Write them where the merge rule counts them
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULTS: ${{ toJSON(needs) }}
+        run: bash scripts/ci/report-started-checks.sh

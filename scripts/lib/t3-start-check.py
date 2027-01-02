@@ -168,8 +168,8 @@ def read_state(db, session, same):
             return bool(own), workers_of(con, threads, own)
         finally:
             con.close()
-    except (OSError, sqlite3.Error, ValueError, TypeError, AttributeError):
-        raise Fault("T3's database can't be read: %s" % db)
+    except (OSError, sqlite3.Error, ValueError, TypeError, AttributeError) as err:
+        raise Fault("T3's database can't be read: %s" % db) from err
 
 
 def latest(workers):
@@ -236,7 +236,7 @@ def spelling_on(worktree):
         if os.path.samefile(os.path.join(worktree, '.git'), os.path.join(worktree, '.GIT')):
             return lambda path: unicodedata.normalize('NFC', unicodedata.normalize('NFC', path).casefold())
     except OSError:
-        pass  # swallow-ok: no .git under a second spelling means that the disk keeps case apart
+        pass
     return str
 
 

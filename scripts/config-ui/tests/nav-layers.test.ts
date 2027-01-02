@@ -57,22 +57,20 @@ function machine(maintainer: boolean, extra?: (dir: string, env: Record<string, 
 }
 
 describe("test-nav-layers", () => {
-  test("an adopter machine (every maintainer source absent): no Chief or Maintainer entry, no Soaks", async () => {
+  test("an adopter machine (every maintainer source absent): no Chief or Maintainer entry", async () => {
     const layers = await machine(false)();
     expect(layers).toEqual(ABSENT);
     const html = n.railMarkup({ current: "config", layers });
     expect(areasOf(html)).toEqual(AREA_IDS);
     expect(idsOf(html)).toEqual(["status", "config", "health", "checks", "judges", "agentsetup", "docs"]);
-    expect(idsOf(html)).not.toContain("soaks");
   });
 
-  test("a maintainer machine (the sources present): every entry, still no Soaks", async () => {
+  test("a maintainer machine (the sources present): every entry", async () => {
     const layers = await machine(true)();
     expect(layers).toEqual(PRESENT);
     const html = n.railMarkup({ current: "config", layers });
     expect(areasOf(html)).toEqual(AREA_IDS);
     expect(idsOf(html)).toEqual(["status", "config", "fleet", "toolhealth", "cost", "health", "checks", "judges", "agentsetup", "docs"]);
-    expect(idsOf(html)).not.toContain("soaks");
   });
 
   test("an entry shows only when present, and no area goes with it", () => {
@@ -158,8 +156,9 @@ const APP_IMPORT_STUBS: Record<string, unknown> = {
   renderHealth: () => "", verdict: () => ({ cls: "off", word: "No data" }), parseView: () => ({ mode: "project", project: null, tab: "broken", row: null }), projectVerdict: () => ({ word: "All clear" }), chiefLiveFor: () => undefined,
   renderToolHealth: () => "", toolHealthLoader: () => ({ state: { data: null, loading: false, error: null }, load: () => {} }), toolHealthHref: () => "",
   boardAddress: () => "",
-  renderCost: () => "", renderChecks: () => "", renderSoaks: () => "", statusPage: () => ({ render: () => "", mount: () => () => {}, load: async () => {} }), newAsks: () => [], loadNeeds: async () => null, bellPanel: () => null, settingsPanel: () => null, sizeBars: () => {}, barControls: () => ({ set() {}, read() {}, stop() {} }), openArea: () => {}, shareKey: () => {}, scrollLinks: () => {}, renderAgentSetup: () => "",
+  renderCost: () => "", renderChecks: () => "", statusPage: () => ({ render: () => "", mount: () => () => {}, load: async () => {} }), newAsks: () => [], loadNeeds: async () => null, bellPanel: () => null, settingsPanel: () => null, sizeBars: () => {}, barControls: () => ({ set() {}, read() {}, stop() {} }), openArea: () => {}, shareKey: () => {}, scrollLinks: () => {}, renderAgentSetup: () => "",
   apiRolesDraft: () => null, render: () => "",
+  newUi: () => ({ project: null, section: null, draft: {} }), changesOf: () => ({}), undoOf: () => ({}), saveSettings: async () => ({}),
   fleetDot: () => ({ cls: "off", title: "" }), healthDot: () => ({ cls: "off", title: "" }), navLinks: () => [], parseLanding: n.parseLanding, railMarkup: () => "",
   applyTheme: () => "dark", storedTheme: () => "dark", themeStorage: () => null, toggleTheme: () => "dark", landingPage: n.landingPage,
 };

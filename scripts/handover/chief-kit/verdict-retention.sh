@@ -44,7 +44,6 @@ load_dotenv --root "$(_load_dotenv_primary_for "$HERE/../../.." 2>/dev/null)" HA
 
 iso_epoch() {
     local e
-    # swallow-ok: GNU date rejects BSD syntax and vice versa; both failing returns 1, never a value
     e=$(date -u -d "$1" +%s 2>/dev/null) || e=$(date -u -j -f '%Y-%m-%dT%H:%M:%SZ' "$1" +%s 2>/dev/null) || return 1
     printf '%s' "$e"
 }
@@ -122,7 +121,6 @@ head_in_repo() {
     if [ -n "$hit" ]; then
         res="${hit#*|"$1"|}"
     else
-        # swallow-ok: a head that cannot be confirmed is memoized as `no` and keeps the dir in place
         if head_check_raw "$1" >/dev/null 2>&1; then res=yes; else res=no; fi
         hmemo="$hmemo|$1|$res"$'\n'
     fi

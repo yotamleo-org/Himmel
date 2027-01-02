@@ -43,6 +43,7 @@ var removedChecks = map[string]bool{
 	"block-bank-lift-writes.sh":       true,
 	"block-bare-qmd-query.sh":         true,
 	"block-chokepoint-env-prefix.sh":  true,
+	"block-edit-live-settings.sh":     true,
 	"block-leg-askuserquestion.sh":    true,
 	"block-rogue-claude-schedule.sh":  true,
 	"block-tail-pipe-on-gates.sh":     true,
@@ -52,6 +53,7 @@ var removedChecks = map[string]bool{
 	"claudex-inbox-sessionstart.sh":   true,
 	"console-compact-reinject.sh":     true,
 	"console-precompact-snapshot.sh":  true,
+	"guard-bus-store.sh":              true,
 	"guard-identical-denied-retry.sh": true,
 	"guard-leg-context-handoff.sh":    true,
 	"guard-leg-wakeup.sh":             true,
@@ -70,7 +72,7 @@ var mustRunMembers = map[string]bool{
 	"block-read-secrets.sh": true, "block-destructive-commands.sh": true, "block-git-stash.sh": true,
 	"block-jira-compound-write.sh":    true,
 	"check-cr-marker-on-pr-create.sh": true,
-	"guard-chief-ctl-role.sh":         true, "guard-outside-issue-create.sh": true, "block-edit-live-settings.sh": true,
+	"guard-chief-ctl-role.sh":         true, "guard-outside-issue-create.sh": true,
 	"block-write-into-main-checkout.sh": true, "guard-relay-writes.sh": true, "block-edit-on-main.sh": true,
 	"block-himmel-config-writes.sh": true, "block-subagent-release-operator.sh": true, "guard-judge-write-scope.sh": true,
 	"guard-decision-number.sh": true, "block-agy-salus-egress.sh": true, "block-unexpanded-file-path.sh": true,
@@ -381,9 +383,16 @@ func (r *run) failClosed(reason string) Decision {
 func (r *run) integrityFailure(path string, v integrity.Verdict) Decision {
 	msg := integrity.Message(path, v)
 	if IsBlocking(r.event) {
-		return r.refuse(msg)
+		return r.refuse(msg + r.closingLine(v))
 	}
-	return Decision{Stderr: msg + "\n" + r.recordFailure(msg) + "\n"}
+	return Decision{Stderr: msg + "\n" + r.recordFailure(msg+integrity.ClosingLine(v, integrity.EveryCall)) + "\n"}
+}
+
+func (r *run) closingLine(v integrity.Verdict) string {
+	if r.event != "PreToolUse" {
+		return ""
+	}
+	return integrity.ClosingLine(v, r.call.Tool)
 }
 
 func (r *run) recordFailure(msg string) string {
@@ -858,9 +867,10 @@ func (r *run) memberIntegrityFailure(m member, v integrity.Verdict, res *groupRe
 		if text != "" {
 			res.stderr = append(res.stderr, text)
 		}
-		return res.fail(true, msg)
+		return res.fail(true, msg+r.closingLine(v))
 	}
-	res.warnings = append(res.warnings, fmt.Sprintf("himmel: %s was NOT run on %s (%s). %s", m.base, r.event, v.Reason, r.recordFailure(msg)))
+	recorded := r.recordFailure(msg + integrity.ClosingLine(v, integrity.EveryCall))
+	res.warnings = append(res.warnings, fmt.Sprintf("himmel: %s was NOT run on %s (%s). %s", m.base, r.event, v.Reason, recorded))
 	return false
 }
 

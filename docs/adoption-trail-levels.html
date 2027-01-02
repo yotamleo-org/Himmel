@@ -35,6 +35,7 @@
   --fs-xs:12px; --fs-sm:13.5px; --fs-base:15px; --fs-md:17px; --fs-lg:21px; --fs-xl:27px; --fs-2xl:35px;
   --s1:4px; --s2:8px; --s3:12px; --s4:16px; --s5:24px; --s6:32px; --s7:48px; --s8:64px;
   --radius:6px;
+  --logo:#FFFFFF; --logo-firecrawl:#FA5D19;
   color-scheme: dark;
 }
 :root[data-theme="light"] {
@@ -43,7 +44,7 @@
   --camp:var(--l-camp); --camp-soft:var(--l-camp-soft); --ship:var(--l-ship); --ship-soft:var(--l-ship-soft); --beta:var(--l-beta); --beta-soft:var(--l-beta-soft);
   --road:var(--l-road); --road-soft:var(--l-road-soft); --alpha:var(--l-alpha); --alpha-soft:var(--l-alpha-soft); --note:var(--l-note); --note-soft:var(--l-note-soft); --code:var(--l-code); --contour:var(--l-contour); --crit:var(--l-crit); --crit-soft:var(--l-crit-soft);
   --step-todo:var(--l-step-todo); --step-agent:var(--l-step-agent); --step-built:var(--l-step-built); --step-review:var(--l-step-review); --step-checks:var(--l-step-checks); --step-go:var(--l-step-go); --step-done:var(--l-step-done);
-
+  --logo:#000000;
   color-scheme: light;
 }
 *, *::before, *::after { box-sizing: border-box; }
@@ -750,12 +751,13 @@ Open a PR from a worktree branch instead.</code></pre></div>
 <div class="cd"><p>Recurring jobs on your system's scheduler (cron). You see a row only when its condition holds, and anything you decline is recorded as declined.</p>
 <div class="tblwrap">
 <table class="cadtbl">
-<caption>Scheduled jobs: pick from 4</caption>
+<caption>Scheduled jobs: pick from 5</caption>
 <thead><tr><th>Job</th><th>What it does</th><th>Offered when</th></tr></thead>
 <tbody>
 <tr><td><code>pipeline</code></td><td>Daily: pulls in what you clipped and writes summaries into the vault. Uses your Claude usage.</td><td>a vault exists</td></tr>
 <tr><td><code>qmd</code></td><td>Daily: re-indexes the vault for search. No model usage.</td><td>a vault exists</td></tr>
 <tr><td><code>vault-stall</code></td><td>Every 15 minutes: notices when the vault stops saving itself to git, clears a few known harmless causes, and alerts you.</td><td>a vault exists</td></tr>
+<tr><td><code>t3-notes</code></td><td>Every 5 minutes: writes a session note into the vault for each T3 Code thread that finished a turn.</td><td>a vault exists</td></tr>
 <tr><td><code>doctor</code></td><td>Daily health check of your install; reports, fixes nothing.</td><td>always</td></tr>
 </tbody>
 </table>
@@ -859,15 +861,15 @@ Open a PR from a worktree branch instead.</code></pre></div>
 </footer>
 <script>
 (function () {
-  var KEY = 'himmel-trail-level';
+  var LAST_LEVEL = 'himmel-trail-level';
   var reduce = window.matchMedia('(prefers-reduced-motion: reduce)');
   var wide = window.matchMedia('(min-width: 1100px)');
   var mods = Array.prototype.slice.call(document.querySelectorAll('details.lvl'));
   var links = Array.prototype.slice.call(document.querySelectorAll('.rail a[href^="#m-"]'));
   var chips = Array.prototype.slice.call(document.querySelectorAll('.stepper a[href^="#t-"]'));
 
-  function store(id) { try { localStorage.setItem(KEY, id); } catch (e) { } }
-  function stored() { try { return localStorage.getItem(KEY); } catch (e) { return null; } }
+  function store(id) { try { localStorage.setItem(LAST_LEVEL, id); } catch (e) { } }
+  function stored() { try { return localStorage.getItem(LAST_LEVEL); } catch (e) { return null; } }
 
   function card(id) {
     var el = document.getElementById(id);

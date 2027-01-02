@@ -20,4 +20,3 @@ t3	T3 Code integration
 vms	test machines and VMs
 controlplane	control plane
 housekeeping	housekeeping (clean, scratch reaper)
-bus	message bus (himmel-bus)

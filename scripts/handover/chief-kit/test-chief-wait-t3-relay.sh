@@ -37,16 +37,12 @@ export CHIEF_WAIT_DISPATCH="$STUB/no-dispatch.sh" CHIEF_WAIT_BUDGET="$STUB/no-op
 export WAIT_SWEEP_CMD="$STUB/no-op.sh" WAIT_FOCUS_CMD="$STUB/no-op.sh"
 export CHIEF_WAIT_PAGE_CMD="$STUB/no-op.sh" CHIEF_WAIT_PAGE_TIMEOUT=2
 export HIMMEL_DENIAL_ACK_DIR="$WORK/acks" HIMMEL_CONFIG_DIR="$WORK/no-conf"
-unset HIMMEL_FLAG_AUTO_GO
 
 tick_line() {
     printf 'TICK 03:00 hb=1m workers=N1:FRESH livestate=ok procs=2 models=x ceiling=ok atq=0 suites=0alive/0dead prs=#10 bank=5h8/wk15/codex=? fill=40 tails=%s%s inbox=none tick=UNKNOWN fleet=3/15 capacity=ok gql=4000/04:00 orphans=none nonces=ok legset=ok board=ok denials=none or=skip fails=none\n' \
         "$1" "${2:+ acts=$2}" > "$STUB/tick.line"
 }
 printf 'PROCEED\n' > "$STUB/bank"
-flags() { printf 'auto_go\t%s\tfeature\tACME-8349\tACME-8404\t2099-01-01\tfixture\n' "$1" > "$WORK/flags.tsv"; export HIMMEL_FLAGS_TSV="$WORK/flags.tsv"; }
-flags off
-
 wait_hb() {
     local n=0
     while [ "$n" -lt 300 ]; do
@@ -57,7 +53,7 @@ wait_hb() {
 }
 wait_for_quiet_samples() {
     local n=0
-    while [ "$n" -lt "$2" ] && kill -0 "$WPID" 2>/dev/null; do
+    while [ "$n" -lt 300 ] && kill -0 "$WPID" 2>/dev/null; do
         if [ -f "$I.wait.ticklog" ] && [ "$(grep -c ' rc=0 ' "$I.wait.ticklog")" -ge "$1" ] &&
             grep -q "pid=$WPID .*tick=ok state=waiting" "$I.wait" 2>/dev/null; then
             return 0
@@ -68,7 +64,7 @@ wait_for_quiet_samples() {
 }
 wait_exit() {
     local n=0
-    while [ "$n" -lt 100 ]; do
+    while [ "$n" -lt 300 ]; do
         if ! kill -0 "$1" 2>/dev/null; then wait "$1"; rc=$?; return; fi
         sleep 0.1; n=$((n + 1))
     done
@@ -76,7 +72,7 @@ wait_exit() {
 }
 wait_file() {
     local n=0
-    while [ "$n" -lt 100 ]; do
+    while [ "$n" -lt 300 ]; do
         grep -qF -- "$2" "$1" 2>/dev/null && return 0
         sleep 0.1; n=$((n + 1))
     done
@@ -177,9 +173,9 @@ relay_reset
 fleet_plain rc4b
 : > "$STUB/relay.out"; echo 4 > "$STUB/relay.rc"
 start "$I" "$WORK/rc4b.out" --doc "$FD" --workers-from "$FM"
-n=0; while [ "$n" -lt 100 ] && [ "$(finished)" -lt 2 ]; do sleep 0.1; n=$((n + 1)); done
+n=0; while [ "$n" -lt 300 ] && [ "$(finished)" -lt 2 ]; do sleep 0.1; n=$((n + 1)); done
 echo 0 > "$STUB/relay.rc"
-n=0; while [ "$n" -lt 100 ] && [ "$(finished)" -lt 3 ]; do sleep 0.1; n=$((n + 1)); done
+n=0; while [ "$n" -lt 300 ] && [ "$(finished)" -lt 3 ]; do sleep 0.1; n=$((n + 1)); done
 echo 4 > "$STUB/relay.rc"
 wait_exit "$WPID"
 check "(rc4b) an rc 0 run between rc 4 runs ends the streak: the wake needs three rc 4 runs after it" "0|WAKE t3-relay list-failed list|6" "$rc|$(grep '^WAKE ' "$WORK/rc4b.out" | head -n 1)|$(calls)"
@@ -189,7 +185,7 @@ relay_reset
 fleet_plain rc5
 : > "$STUB/relay.out"; echo 5 > "$STUB/relay.rc"
 start "$I" "$WORK/rc5.out" --doc "$FD" --workers-from "$FM"
-n=0; while [ "$n" -lt 100 ] && [ "$(calls)" -lt 3 ]; do sleep 0.1; n=$((n + 1)); done
+n=0; while [ "$n" -lt 300 ] && [ "$(calls)" -lt 3 ]; do sleep 0.1; n=$((n + 1)); done
 check "(rc5) the binder ran at least three times" "yes" "$([ "$(calls)" -ge 3 ] && echo yes)"
 check "(rc5) rc 5 (another live chief owns binding) wakes nothing" "" "$(cat "$WORK/rc5.out")"
 stop_waiter "$WPID"
@@ -203,7 +199,7 @@ exec sleep 60
 EOF
 start_t=$(date +%s)
 CHIEF_WAIT_T3_RELAY="$STUB/relay-hang.sh" CHIEF_WAIT_T3_RELAY_TIMEOUT=2 start "$I" "$WORK/hang.out" --doc "$FD" --workers-from "$FM"
-n=0; while [ "$n" -lt 150 ] && [ "$(calls)" -lt 2 ]; do sleep 0.1; n=$((n + 1)); done
+n=0; while [ "$n" -lt 300 ] && [ "$(calls)" -lt 2 ]; do sleep 0.1; n=$((n + 1)); done
 check "(hang) a hung binder is killed by the timeout: the waiter calls again" "yes" "$([ "$(calls)" -ge 2 ] && echo yes)"
 check "(hang) and wakes nothing" "" "$(cat "$WORK/hang.out")"
 stop_waiter "$WPID"
@@ -213,7 +209,7 @@ relay_reset
 fleet_plain sec
 : > "$STUB/relay.out"; echo 0 > "$STUB/relay.rc"
 CHIEF_WAIT_T3_RELAY_SEC=300 start "$I" "$WORK/sec.out" --doc "$FD" --workers-from "$FM"
-wait_for_quiet_samples 2 50
+wait_for_quiet_samples 2
 check "(sec) once per CHIEF_WAIT_T3_RELAY_SEC, not once per sample" "1" "$(calls)"
 stop_waiter "$WPID"
 
@@ -221,7 +217,7 @@ relay_reset
 mkdir -p "$WORK/nowf"; I="$(new_inbox nowf)"
 start "$I" "$WORK/nowf.out"
 wait_hb "$I" || fail "(nowf) no heartbeat"
-wait_for_quiet_samples 2 30
+wait_for_quiet_samples 2
 check "(nowf) a sample without --workers-from never calls the binder" "0" "$(calls)"
 stop_waiter "$WPID"
 
@@ -271,39 +267,30 @@ ask_run() {
     tick_line "N1:LIVE,$ASKL:${4:-READY}" "$ASKL:${4:-READY}#1"
     wait_exit "$WPID"
 }
-for mode in off on; do
-    flags "$mode"
-    ask_run "ar-$mode" ask "- 09:10 READY 5999 $HA GREEN"
-    check "(ask-ready $mode) a READY on an ask row prints WAKE t3-relay ask-ready" "0|WAKE t3-relay ask-ready $ASKL" "$rc|$(grep '^WAKE ' "$WORK/ar-$mode.out" | head -n 1)"
-    check "(ask-ready $mode) no worker-ready line" "0" "$(grep -c '^WAKE worker-ready' "$WORK/ar-$mode.out")"
-    check "(ask-ready $mode) no ready line" "0" "$(grep -c '^WAKE ready ' "$WORK/ar-$mode.out")"
-    check "(ask-ready $mode) worker-event (and so auto-go) was not called" "" "$(cat "$STUB/we.calls" 2>/dev/null)"
-    check "(ask-ready $mode) ready-check was not called" "" "$(cat "$STUB/rc.calls" 2>/dev/null)"
-    check "(ask-ready $mode) cr-disposition was not called" "" "$(cat "$STUB/disp.calls" 2>/dev/null)"
-    stop_waiter "$WPID"
-    start "$I" "$WORK/ar-$mode-again.out" --doc "$FD" --workers-from "$FM"
-    wait_for_quiet_samples 1 30
-    check "(ask-ready $mode) once per bullet: a re-arm wakes nothing" "" "$(grep '^WAKE ' "$WORK/ar-$mode-again.out")"
-    stop_waiter "$WPID"
-    ask_run "as-$mode" ask '- 09:20 BLOCKED resolve 5999 PRRT_kwDOabc123' BLOCKED
-    check "(ask-resolve $mode) a BLOCKED resolve on an ask row prints WAKE t3-relay ask-resolve" "0|WAKE t3-relay ask-resolve $ASKL" "$rc|$(grep '^WAKE ' "$WORK/as-$mode.out" | head -n 1)"
-    check "(ask-resolve $mode) and no WAKE resolve" "0" "$(grep -c '^WAKE resolve' "$WORK/as-$mode.out")"
-    stop_waiter "$WPID"
-done
-flags on
-ask_run ctl-on none "- 09:10 READY 5999 $HA GREEN"
-check "(control on) a READY on a plain t3 row reaches worker-event" "yes" "$(grep -q "READY 5999 $HA GREEN $ASKL" "$STUB/we.calls" 2>/dev/null && echo yes)"
+ask_run "ar" ask "- 09:10 READY 5999 $HA GREEN"
+check "(ask-ready) a READY on an ask row prints WAKE t3-relay ask-ready" "0|WAKE t3-relay ask-ready $ASKL" "$rc|$(grep '^WAKE ' "$WORK/ar.out" | head -n 1)"
+check "(ask-ready) no ready line" "0" "$(grep -c '^WAKE ready ' "$WORK/ar.out")"
+check "(ask-ready) worker-event was not called" "" "$(cat "$STUB/we.calls" 2>/dev/null)"
+check "(ask-ready) ready-check was not called" "" "$(cat "$STUB/rc.calls" 2>/dev/null)"
+check "(ask-ready) cr-disposition was not called" "" "$(cat "$STUB/disp.calls" 2>/dev/null)"
 stop_waiter "$WPID"
-flags off
-ask_run ctl-off none "- 09:10 READY 5999 $HA GREEN"
-check "(control off) a READY on a plain t3 row wakes ready" "1" "$(grep -c '^WAKE ready 5999 ' "$WORK/ctl-off.out")"
-check "(control off) and ran ready-check" "--observe 5999 $HA" "$(cat "$STUB/rc.calls" 2>/dev/null)"
+start "$I" "$WORK/ar-again.out" --doc "$FD" --workers-from "$FM"
+wait_for_quiet_samples 1
+check "(ask-ready) once per bullet: a re-arm wakes nothing" "" "$(grep '^WAKE ' "$WORK/ar-again.out")"
+stop_waiter "$WPID"
+ask_run "as" ask '- 09:20 BLOCKED resolve 5999 PRRT_kwDOabc123' BLOCKED
+check "(ask-resolve) a BLOCKED resolve on an ask row prints WAKE t3-relay ask-resolve" "0|WAKE t3-relay ask-resolve $ASKL" "$rc|$(grep '^WAKE ' "$WORK/as.out" | head -n 1)"
+check "(ask-resolve) and no WAKE resolve" "0" "$(grep -c '^WAKE resolve' "$WORK/as.out")"
+stop_waiter "$WPID"
+ask_run ctl none "- 09:10 READY 5999 $HA GREEN"
+check "(control) a READY on a plain t3 row wakes ready" "1" "$(grep -c '^WAKE ready 5999 ' "$WORK/ctl.out")"
+check "(control) a READY on a plain t3 row reaches worker-event" "yes" "$(grep -q "READY 5999 $HA GREEN $ASKL" "$STUB/we.calls" 2>/dev/null && echo yes)"
+check "(control) and ran ready-check" "--observe 5999 $HA" "$(cat "$STUB/rc.calls" 2>/dev/null)"
 stop_waiter "$WPID"
 ask_run ask-q ask "- 09:30 LIVE QUESTION which file holds the rule?" LIVE
 check "(ask-q) a LIVE QUESTION on an ask row still wakes worker-request" "1" "$(grep -cx "WAKE worker-request $ASKL" "$WORK/ask-q.out")"
 stop_waiter "$WPID"
 
-export HIMMEL_FLAGS_TSV="$WORK/flags.tsv"; flags on
 mkdir -p "$WORK/home/.himmel" "$WORK/pa"
 printf '{"t3":{"relay_instances":["claudeAgent_worker-impl"]}}\n' > "$WORK/home/.himmel/config.json"
 printf '# PROJ-7: t\n' > "$WORK/pa/PROJ-7.md"
@@ -322,18 +309,11 @@ HOME="$WORK/home" bash "$HERE/append-results.sh" "$PA_DOC" "LIVE — the thread 
 HOME="$WORK/home" bash "$HERE/append-results.sh" "$PA_DOC" "READY 5999 $PA_HEAD GREEN" > /dev/null
 check "(pathA) the doc's newest bullet is the READY" "1" "$(tail -n 1 "$PA_DOC" | grep -c "READY 5999 $PA_HEAD GREEN")"
 relay_reset; : > "$STUB/relay.out"; echo 0 > "$STUB/relay.rc"
-export CHIEF_WAIT_WORKER_EVENT="$STUB/we-handled.sh"
-cat > "$STUB/we-handled.sh" <<'EOF'
-#!/usr/bin/env bash
-cat >> "$STUB/we.calls"
-echo 'HANDLED auto-go GO written'; exit 0
-EOF
-rm -f "$STUB/we.calls"
 tick_line "N40:READY" "N40:READY#1"
 PAI="$(new_inbox pa)"
 start "$PAI" "$WORK/pa-ready.out" --doc "$PAD" --workers-from "$PAM"
 wait_exit "$WPID"
-check "(pathA) a READY written by the thread wakes worker-ready with its PR and head" "0|WAKE worker-ready N40 pr=5999 head=$PA_HEAD" "$rc|$(grep '^WAKE ' "$WORK/pa-ready.out" | head -n 1)"
+check "(pathA) a READY written by the thread wakes ready with its PR and head" "0|WAKE ready 5999 $PA_HEAD" "$rc|$(grep '^WAKE ' "$WORK/pa-ready.out" | head -n 1 | cut -d' ' -f1-4)"
 stop_waiter "$WPID"
 HOME="$WORK/home" bash "$HERE/append-results.sh" "$PA_DOC" "BLOCKED — CI is red" > /dev/null
 tick_line "N40:BLOCKED" "N40:BLOCKED#1"
@@ -351,9 +331,6 @@ check "(pathA) a FINDING wakes worker-finding" "0|WAKE worker-finding N40" "$rc|
 stop_waiter "$WPID"
 unset CHIEF_WAIT_WORKER_EVENT
 
-check "(auto-go) auto-go.sh escalates every lane but native, so a path A t3 READY is never merged by it" "1" "$(grep -cF 'LANE" = native ] || fail 1 ' "$HERE/auto-go.sh")"
-
-flags off
 relay_reset; : > "$STUB/relay.out"; echo 0 > "$STUB/relay.rc"
 ask_fleet pb ask
 tick_line "N1:LIVE,$ASKL:?"

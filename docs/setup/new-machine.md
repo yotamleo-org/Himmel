@@ -13,6 +13,8 @@ Complete checklist for getting a new machine to full working state.
 | **Beta** | macOS (Apple Silicon) | himmel installs and runs on a Mac with Apple Silicon: see [macOS clean install](#macos-clean-install-end-to-end). Intel Macs are not supported. The test suites are run on a Mac by hand, not on every PR. Some suites need Linux-only tools (`flock`, `/proc`, GNU `sed`) and do not pass on macOS. The README support matrix uses the same tiers. |
 | **Not supported** | Windows | Windows is not supported. |
 
+**Git host:** himmel works with GitHub, with plain local git, or with no Git host.
+
 **Install channels:** release tarball (`himmel-<version>-linux.tar.gz` + `.sha256`, Linux): **supported**, download from the [releases page](https://github.com/yotamleo-org/Himmel/releases), updating in [updating.md](updating.md); `git clone` + `himmelctl install`: supported; plugin marketplace (`marketplace/plugins/*`): supported, through the Claude Code plugin marketplace (`claude plugin install/update/uninstall`), not `himmelctl`; Arch: a recipe to build the package yourself, in [`packaging/aur/`](../../packaging/aur/), **not on the AUR yet**; brew: not supported, reopens only if a shared macOS/Linux tap becomes worthwhile; nix / deb / rpm: not supported, reopen on user-driven demand.
 
 See [`docs/internals/harness-compat.md`](../internals/harness-compat.md) for the
@@ -42,8 +44,8 @@ The tool floors are the table in [§1](#1-required-environment); `scripts/instal
 | `node` | 18+ to build · **20.17+ to push** · **22.18+ for the status line** | Jira plugin build + plugin-install workflow, status line. On an older node the status line shows only a line that asks for 22.18. The pre-push signature gate needs npm 11, whose own engine floor is `^20.17.0 \|\| >=22.9.0`, so a node-18 box can build and commit but cannot push. |
 | `npm` | 11+ (needs node `^20.17.0 \|\| >=22.9.0`) | Lockfile audit hooks + plugin install. NOT bundled on Debian/Ubuntu, and apt's own `npm` is 9.2 — old enough that its expired registry key fails `npm audit signatures` on every push. See the Linux table. |
 | `bun` | 1.0+ | Runs the handover armed-resume resolver, the qmd search index, the Telegram bridge, and the obsidian-triage tools. Install: `curl -fsSL https://bun.sh/install \| bash` |
-| `python3` | 3.10+ | `realpath -m` fallback (macOS) + JSON helpers. PEP 668 (Ubuntu 24.04+) blocks system pip — use `uv` or `pipx` for pre-commit. |
-| `python3` (scrapling venv) | 3.11.5+ | The optional `~/.himmel/scrapling-venv` (`requirements-scrapling.txt`, the `local-headless` scrape backend) needs a higher floor than the 3.10+ above: its hashed lock does not install on 3.10 (`cssselect` 1.6.0 needs 3.11+, `soupsieve` 4.0 needs 3.11.5). Build that venv with a 3.11.5+ python (e.g. `python3.12 -m venv --clear ~/.himmel/scrapling-venv`; `--clear` matters over an old 3.10 venv, whose `bin/python` would otherwise keep pointing at 3.10); on a 3.10 box the backend falls through to jina. |
+| `python3` | 3.9+ | `realpath -m` fallback (macOS) + JSON helpers. PEP 668 (Ubuntu 24.04+) blocks system pip — use `uv` or `pipx` for pre-commit. |
+| `python3` (scrapling venv) | 3.11.5+ | The optional `~/.himmel/scrapling-venv` (`requirements-scrapling.txt`, the `local-headless` scrape backend) needs a higher floor than the 3.9+ above: its hashed lock does not install on 3.10 (`cssselect` 1.6.0 needs 3.11+, `soupsieve` 4.0 needs 3.11.5). Build that venv with a 3.11.5+ python (e.g. `python3.12 -m venv --clear ~/.himmel/scrapling-venv`; `--clear` matters over an old 3.10 venv, whose `bin/python` would otherwise keep pointing at 3.10); on an older python the harvest cannot read a thin article and says so in its run line. |
 | `jq` | 1.6+ | Hook input parsing (all Claude PreToolUse hooks) |
 | `gh` | 2.x | Issue + PR + CR workflows |
 | `mktemp` | BSD or GNU (both fine) | Safe temp files |
@@ -57,7 +59,7 @@ The tool floors are the table in [§1](#1-required-environment); `scripts/instal
 | Tool | How |
 |---|---|
 | `realpath -m` (coreutils) | Default on most distros. |
-| `shellcheck`, `gitleaks` | `sudo apt-get install -y shellcheck gitleaks`. Both are real apt packages on Ubuntu — the tarball is only needed on distros that do not package gitleaks. Used by pre-commit. |
+| `shellcheck`, `gitleaks` | `sudo apt-get install -y shellcheck gitleaks`. Both are real apt packages on Ubuntu — the tarball is only needed on distros that do not package gitleaks. `gitleaks` runs at a commit, `shellcheck` before an upload. |
 | `shfmt` | `sudo apt-get install -y shfmt` (macOS `brew install shfmt`, Arch `sudo pacman -S shfmt`). Needed: `setup.sh` stops without it, and the Bash guards that parse commands with it deny what they cannot read without it, among them a command that names a stash, ref-plumbing or graphify verb. CI pins 3.15.0. |
 | `timeout` or `gtimeout` (coreutils) | Default on most Linux distros (`sudo apt-get install -y coreutils`, Arch `sudo pacman -S coreutils`); macOS `brew install coreutils`. Either name is enough. Needed: `setup.sh` stops without one. Himmel's own stand-in takes over where it can, and other checks and jobs run without a time limit or are skipped. |
 | `ffmpeg`, `rg`, `fd` | `sudo apt-get install -y ffmpeg ripgrep fd-find` (Arch `sudo pacman -S ffmpeg ripgrep fd`). `setup.sh` goes on without them and prints this command; the doctor warns (`C155`). Notes from videos need `ffmpeg`. On Ubuntu `fd` is called `fdfind`; either name is enough. |
@@ -237,11 +239,8 @@ and `himmelctl status` goes green on them.
 lists rows for opt-in capabilities that were never selected. Reds for
 `rtk` and `telegram-bridge` simply mean those
 optional pieces are not set up; none of them blocks the core loop. A clean
-starter install's optional Jira (`jira-env-keys`) and Bitbucket
-(`bitbucket-cli-build`, unless the repo's `origin` is on Bitbucket Cloud or
-`FORGE=bitbucket`, where an unbuilt CLI stays red) rows, and a not-yet-created
-inline `handovers/` dir
-(`handover-wiring`), read `n/a`, not red; the
+starter install's optional Jira row (`jira-env-keys`) and a not-yet-created
+inline `handovers/` dir (`handover-wiring`) read `n/a`, not red; the
 `himmelctl status` count line says how many `n/a` rows were wanted but not set
 up.
 
@@ -720,7 +719,7 @@ pin, checked (advisory, never a hard fail) by `/himmel-doctor`.
 | macOS | `launchctl setenv OLLAMA_NO_CLOUD 1` (current login session) — also add `export OLLAMA_NO_CLOUD=1` to your shell profile so it survives reboots |
 | Linux | Add `export OLLAMA_NO_CLOUD=1` to your shell profile, or if `ollama` runs as a systemd user service, a drop-in: `systemctl --user edit ollama.service` → `Environment=OLLAMA_NO_CLOUD=1` |
 
-For the full inventory (optional Bitbucket, Confluence and VM keys,
+For the full inventory (optional Confluence and VM keys,
 the automated review / `pr-check` critic profile (`CR_PROFILE`), handover/AFK (unattended) mode tuning,
 Telegram bridge flags, and the SESSION-ONLY guardrail-bypass list), read the
 annotated [`.env.example`](../../.env.example); it is the single source of
@@ -1009,17 +1008,16 @@ himmel for every project it also installs the plugins and wires the statusline,
 (user scope; see §4b); on a new computer it sets only the session history period in your user settings.
 
 > **Build artifacts are gitignored: build them after cloning.**
-> `scripts/jira/dist/index.js` and `scripts/bitbucket/dist/index.js` are TypeScript
-> build outputs, NOT tracked. A fresh clone has no `dist/`, so a direct
+> `scripts/jira/dist/index.js` is a TypeScript
+> build output, NOT tracked. A fresh clone has no `dist/`, so a direct
 > `node scripts/jira/dist/index.js list` dies with `MODULE_NOT_FOUND`. `bash scripts/setup.sh`
-> builds them (step `[3/9]`, Jira + Bitbucket CLIs). If you skip setup, build by hand:
+> builds it (step `[3/9]`). If you skip setup, build by hand:
 > ```bash
 > cd ~/himmel
 > # with bun instead of npm: bun install && bun run build
 > cd scripts/jira && npm ci && npm run build && cd ../..
 > # verify
 > node scripts/jira/dist/index.js list
-> # same shape for the Bitbucket CLI: cd scripts/bitbucket && npm ci && npm run build
 > ```
 > (Needs Node 18+ with npm, OR bun; see [§1](#1-required-environment).)
 

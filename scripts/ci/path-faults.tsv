@@ -41,8 +41,7 @@ ticket-to-merge	scripts/handover/test-workflow-chain-e2e.sh	scripts/handover/chi
 ticket-to-merge	scripts/handover/test-workflow-chain-e2e.sh	scripts/handover/chief-kit/ready-check.sh::echo "[FAIL] 25e. $c25e_why"::+1	FAIL - d: ready-check.sh fails a proof that names an unregistered browser journey	-
 ticket-to-merge	scripts/handover/test-workflow-chain-e2e.sh	scripts/handover/chief-kit/ready-check.sh::mergeStateStatus=$mss (want CLEAN)"::+2	FAIL - f: go.sh refuses a head that is not clean (exit 4)	scripts/handover/chief-kit/test-ready-check-k.sh#11356-head-moved: exit 1
 ticket-to-merge	scripts/handover/test-workflow-chain-e2e.sh	scripts/handover/chief-kit/ready-check.sh::ready-check: --target is given once	FAIL - target: the refusal says why	-
-ticket-to-merge	scripts/handover/test-workflow-chain-e2e.sh	scripts/handover/merge-on-green.sh::audit "REFUSED reason=policy-refused phase=chief-go-flag::+1	FAIL - e: merge-on-green.sh refuses a worker with no --go	scripts/handover/test-merge-on-green.sh#7165-a: chief worker without --go (valid GO on disk)
-ticket-to-merge	scripts/handover/test-workflow-chain-e2e.sh	scripts/handover/merge-on-green.sh::gate=check-ci:0 prune=	FAIL - happy: MERGED is audited	scripts/handover/test-merge-on-green.sh#2380-1: MERGED line carries the CR state
+ticket-to-merge	scripts/handover/test-workflow-chain-e2e.sh	scripts/handover/merge-on-green.sh::audit "REFUSED reason=policy-refused phase=chief-worker::+1	FAIL - e: merge-on-green.sh refuses a worker	scripts/handover/test-merge-on-green.sh#2919-a: a chief-spawned worker
 ticket-to-merge	scripts/handover/test-workflow-chain-e2e.sh	scripts/lib/go-gate.sh::if ! go_verdict_mac_ok_text "$snap" "$scope" "$qid" "$name"; then::+2	FAIL - b: go-gate refuses a record edited after signing	-
 # not caught on 2026-12-25, reported
 worker-round-trip	scripts/handover/chief-kit/test-chief-kit-e2e.sh	scripts/handover/chief-kit/append-results.sh::echo "append-results: $verdict - refusing::+1	-	scripts/handover/chief-kit/test-append-results.sh#10: a secret-shaped bullet is refused rc 7
@@ -55,7 +54,7 @@ worker-round-trip	scripts/handover/chief-kit/test-chief-kit-e2e.sh	scripts/hando
 # not caught on 2026-12-25, reported
 worker-round-trip	scripts/handover/chief-kit/test-chief-kit-e2e.sh	scripts/handover/chief-kit/chief-wait.sh::FINDING*) m=FINDING ;;	-	scripts/handover/chief-kit/test-chief-wait-t3-relay.sh#(pathA) a FINDING wakes worker-finding
 # not caught on 2026-12-25, reported
-worker-round-trip	scripts/handover/chief-kit/test-chief-kit-e2e.sh	scripts/handover/chief-kit/chief-wait.sh::WAKE worker-ready %s pr=%s head=%s	-	scripts/handover/chief-kit/test-chief-wait-t3-relay.sh#(pathA) a READY written by the thread wakes worker-ready
+worker-round-trip	scripts/handover/chief-kit/test-chief-kit-e2e.sh	scripts/handover/chief-kit/chief-wait.sh::WAKE ready %s %s ready-check=%s ci=%s	-	scripts/handover/chief-kit/test-chief-wait-t3-relay.sh#(pathA) a READY written by the thread wakes ready with its PR and head
 # not caught on 2026-12-25, reported
 worker-round-trip	scripts/handover/chief-kit/test-chief-kit-e2e.sh	scripts/handover/close-wrapped-worker.sh::has live subagents (above); retry once they finish::+7	-	scripts/handover/chief-kit/test-close-wrapped-worker.sh#subagents: worker with a live child -> rc 7
 # not caught on 2026-12-25, reported
@@ -76,7 +75,7 @@ worker-round-trip	scripts/handover/chief-kit/test-chief-kit-e2e.sh	scripts/hando
 # not caught on 2026-12-25, reported
 worker-round-trip	scripts/handover/chief-kit/test-chief-kit-e2e.sh	scripts/handover/chief-kit/tick.sh::holds_summary="$(csv_add "$holds_summary" "$label:${hold_age}m")"	-	scripts/handover/chief-kit/test-tick-holds.sh#a BLOCKED worker past 20 min and an awaiting FINDING read holds=
 # not caught on 2026-12-25, reported
-worker-round-trip	scripts/handover/chief-kit/test-chief-kit-e2e.sh	scripts/handover/chief-kit/tick.sh::tail_status="READY!stale"	-	scripts/handover/chief-kit/test-tick-b.sh#a READY older than 30 minutes with no GO file reads READY!stale
+worker-round-trip	scripts/handover/chief-kit/test-chief-kit-e2e.sh	scripts/handover/chief-kit/tick.sh::tail_status="READY!stale"	-	scripts/handover/chief-kit/test-tick-b-b.sh#a READY older than 30 minutes with no GO file reads READY!stale
 # not caught on 2026-12-25, reported
 worker-round-trip	scripts/handover/chief-kit/test-chief-kit-e2e.sh	scripts/handover/queue-lock.sh::echo "Work is owned elsewhere. Pick a different queue, or override with QUEUE_LOCK_TAKEOVER=1."::+2	-	scripts/handover/test-queue-lock.sh#T2: second acquire while FRESH rc=2
 # not caught on 2026-12-25, reported

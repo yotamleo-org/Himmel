@@ -377,7 +377,6 @@ const MUST_RUN_CHAIN_MEMBERS = new Set([
   'check-cr-marker-on-pr-create.sh',
   'guard-chief-ctl-role.sh',
   'guard-outside-issue-create.sh',
-  'block-edit-live-settings.sh',
   'block-write-into-main-checkout.sh',
   'guard-relay-writes.sh',
   'block-edit-on-main.sh',
@@ -400,6 +399,7 @@ const REMOVED_CHECKS = new Set([
   'block-bank-lift-writes.sh',
   'block-bare-qmd-query.sh',
   'block-chokepoint-env-prefix.sh',
+  'block-edit-live-settings.sh',
   'block-leg-askuserquestion.sh',
   'block-rogue-claude-schedule.sh',
   'block-tail-pipe-on-gates.sh',
@@ -409,6 +409,7 @@ const REMOVED_CHECKS = new Set([
   'claudex-inbox-sessionstart.sh',
   'console-compact-reinject.sh',
   'console-precompact-snapshot.sh',
+  'guard-bus-store.sh',
   'guard-identical-denied-retry.sh',
   'guard-leg-context-handoff.sh',
   'guard-leg-wakeup.sh',
@@ -1840,11 +1841,6 @@ function pluginLocalCopy(base) {
     if (fs.existsSync(candidate)) return candidate;
   }
   return null;
-}
-
-function isUnderDir(dir, root) {
-  const rel = path.relative(root, dir);
-  return rel === '' || (rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel));
 }
 
 function himmelScopeLib() {
