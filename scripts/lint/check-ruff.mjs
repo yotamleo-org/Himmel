@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { check, program } from './brought.mjs';
 
 const config = join(dirname(fileURLToPath(import.meta.url)), 'ruff.toml');
-const onlyNew = ['C901', 'B905'];
+const onlyNew = ['C901'];
 const pin = '.github/ci-image/requirements-ruff.txt';
 
 function lint(cwd, files) {
