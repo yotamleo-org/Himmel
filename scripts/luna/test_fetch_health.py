@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import atexit
-import base64
 import importlib.util
 import io
 import json
@@ -93,6 +92,7 @@ assert SPEC and SPEC.loader
 fetch_health = importlib.util.module_from_spec(SPEC)
 sys.modules[SPEC.name] = fetch_health
 SPEC.loader.exec_module(fetch_health)
+fetch_health.clip_settings._egress = dict
 _REAL_PRIMARY_REPO_ROOT = fetch_health.primary_repo_root
 fetch_health.primary_repo_root = lambda: _HOME
 
@@ -143,14 +143,11 @@ class FetchHealthTests(RedactedCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / ".env").write_text(
-                "BITBUCKET_EMAIL=fixture@example.invalid\n"
-                "BITBUCKET_API_TOKEN=dummy\nFIRECRAWL_API_KEY=dummy-firecrawl\n"
+                "FIRECRAWL_API_KEY=dummy-firecrawl\n"
                 "FETCH_HEALTH_REDDIT_URL=https://fixture.invalid\n"
                 "TEST_ANTHROPIC_API_KEY=dummy-unrelated\nUNRELATED_API_KEY=dummy-other\n"
             )
             loaded = fetch_health.load_repo_env({}, root)
-            self.assertEqual(loaded["BITBUCKET_EMAIL"], "fixture@example.invalid")
-            self.assertEqual(loaded["BITBUCKET_API_TOKEN"], "dummy")
             self.assertEqual(loaded["FIRECRAWL_API_KEY"], "dummy-firecrawl")
             self.assertEqual(loaded["FETCH_HEALTH_REDDIT_URL"], "https://fixture.invalid")
             self.assertNotIn("TEST_ANTHROPIC_API_KEY", loaded)
@@ -180,7 +177,6 @@ class FetchHealthTests(RedactedCase):
         with tempfile.TemporaryDirectory() as tmp:
             env = {"HOME": tmp, "PATH": ""}
             forbidden_http = lambda *args, **kwargs: self.fail("network should not run")
-            self.assertEqual(fetch_health.probe_bitbucket(env, forbidden_http).status, "auth-or-cookie-expired")
             self.assertEqual(fetch_health.probe_firecrawl(env, forbidden_http).status, "auth-or-cookie-expired")
 
     def test_reddit_is_probed_cookieless_and_validates_listing(self):
@@ -271,21 +267,6 @@ class FetchHealthTests(RedactedCase):
             with patch.object(fetch_health.subprocess, "run", return_value=completed):
                 self.assertEqual(_REAL_PRIMARY_REPO_ROOT(), root)
 
-    def test_bitbucket_loads_primary_repo_env_shape_and_sends_basic_auth(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            (root / ".env").write_text("BITBUCKET_EMAIL=u@example.com\nBITBUCKET_API_TOKEN=token\n", encoding="utf-8")
-            seen = {}
-
-            def http(url, **kwargs):
-                seen.update(kwargs)
-                return fetch_health.HttpResult(200, b'{"uuid":"{abc}"}')
-
-            result = fetch_health.probe_bitbucket(fetch_health.load_repo_env({}, root), http)
-            self.assertEqual(result.status, "ok")
-            self.assertTrue(seen["headers"]["Authorization"].startswith("Basic "))
-            self.assertNotIn("token", seen["headers"]["Authorization"])
-
     def test_load_repo_env_strips_quotes_and_inline_comments(self):
         clean = fetch_health._clean_dotenv_value
         self.assertEqual(clean('"secret"'), "secret")
@@ -298,13 +279,13 @@ class FetchHealthTests(RedactedCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / ".env").write_text(
-                'BITBUCKET_API_TOKEN="quoted-secret"  # operator-injected\n'
-                "BITBUCKET_EMAIL=ops@example.com # noqa\n",
+                'FIRECRAWL_API_KEY="quoted-secret"  # operator-injected\n'
+                "FETCH_HEALTH_REDDIT_URL=https://fixture.invalid # noqa\n",
                 encoding="utf-8",
             )
             loaded = fetch_health.load_repo_env({}, root)
-            self.assertEqual(loaded["BITBUCKET_API_TOKEN"], "quoted-secret")
-            self.assertEqual(loaded["BITBUCKET_EMAIL"], "ops@example.com")
+            self.assertEqual(loaded["FIRECRAWL_API_KEY"], "quoted-secret")
+            self.assertEqual(loaded["FETCH_HEALTH_REDDIT_URL"], "https://fixture.invalid")
 
     def test_firecrawl_probes_free_credit_usage_not_scrape(self):
         seen = {}
@@ -373,13 +354,6 @@ class FetchHealthTests(RedactedCase):
             results = fetch_health.run_probes(env, http=http, command=forbidden, repo_root=Path(tmp))
         self.assertEqual(set(results), {"reddit", "x-fxtwitter", "instagram-embed", "harvest-article-fetch"})
 
-    def test_half_configured_bitbucket_is_still_probed(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            env = {"HOME": tmp, "PATH": "", "HIMMEL_SECRETS_KEYRING": "off", "BITBUCKET_EMAIL": "a@example.invalid"}
-            results = fetch_health.run_probes(env, http=lambda url, **kw: fetch_health.HttpResult(200, b""),
-                                              command=None, repo_root=Path(tmp))
-        self.assertEqual(results["bitbucket"].status, "auth-or-cookie-expired")
-
     def test_configured_full_run_calls_no_billable_or_scrape_endpoint(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -396,16 +370,14 @@ class FetchHealthTests(RedactedCase):
                 argvs.append(args)
                 return subprocess.CompletedProcess(args, 0, "4999\n", "")
 
-            env = {"HOME": tmp, "PATH": "/bin", "HIMMEL_SECRETS_KEYRING": "off", "FIRECRAWL_API_KEY": "k",
-                   "BITBUCKET_EMAIL": "a@example.invalid", "BITBUCKET_API_TOKEN": "t"}
+            env = {"HOME": tmp, "PATH": "/bin", "HIMMEL_SECRETS_KEYRING": "off", "FIRECRAWL_API_KEY": "k"}
             with patch.object(fetch_health.shutil, "which", lambda name, path=None: f"/bin/{name}"):
                 results = fetch_health.run_probes(env, http=http, command=command, repo_root=root)
-        self.assertEqual(len(results), 10)
+        self.assertEqual(len(results), 9)
         self.assertEqual(sorted(urls), sorted([
             ("GET", fetch_health.DEFAULT_URLS["reddit"].rstrip("/") + ".json?raw_json=1"),
             ("GET", fetch_health.DEFAULT_URLS["x-fxtwitter"]),
             ("GET", fetch_health.DEFAULT_URLS["instagram-embed"]),
-            ("GET", "https://api.bitbucket.org/2.0/user"),
             ("GET", "https://api.firecrawl.dev/v2/team/credit-usage"),
         ]))
         self.assertEqual(sorted(a[1:3] for a in argvs),
@@ -735,27 +707,13 @@ class FetchHealthTests(RedactedCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / ".env").write_text(
-                "FIRECRAWL_API_KEY=first\nFIRECRAWL_API_KEY=second\nBITBUCKET_EMAIL=from-file\n",
+                "FIRECRAWL_API_KEY=first\nFIRECRAWL_API_KEY=second\nFIRECRAWL_BASE_URL=from-file\nHIMMEL_IG_PROBE_TTL_S=7\n",
                 encoding="utf-8",
             )
-            loaded = fetch_health.load_repo_env({"BITBUCKET_EMAIL": "", "BITBUCKET_API_TOKEN": "live"}, root)
+            loaded = fetch_health.load_repo_env({"FIRECRAWL_BASE_URL": "", "HIMMEL_IG_PROBE_TTL_S": "live"}, root)
             self.assertEqual(loaded["FIRECRAWL_API_KEY"], "first")
-            self.assertEqual(loaded["BITBUCKET_EMAIL"], "from-file")
-            self.assertEqual(loaded["BITBUCKET_API_TOKEN"], "live")
-
-    def test_load_repo_env_asks_the_keyring_for_the_bitbucket_email(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            asked = []
-
-            def resolve(_root, names):
-                asked.extend(names)
-                return {k: "from-keyring" for k in names if k.startswith("BITBUCKET_")}
-
-            with patch("vmsdk.resolve_secrets", side_effect=resolve):
-                loaded = fetch_health.load_repo_env({}, root)
-            self.assertIn("BITBUCKET_EMAIL", asked)
-            self.assertEqual(loaded["BITBUCKET_EMAIL"], "from-keyring")
+            self.assertEqual(loaded["FIRECRAWL_BASE_URL"], "from-file")
+            self.assertEqual(loaded["HIMMEL_IG_PROBE_TTL_S"], "live")
 
     def test_load_repo_env_treats_a_whitespace_only_process_value_as_present(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -799,17 +757,17 @@ class KeyringReaderTests(RedactedCase):
         env = patch.dict(os.environ)
         env.start()
         self.addCleanup(env.stop)
-        for k in ("BITBUCKET_API_TOKEN", "FIRECRAWL_API_KEY"):
+        for k in ("FIRECRAWL_API_KEY",):
             os.environ.pop(k, None)
 
-    def test_s0_r6_keyring_only_bitbucket_token(self):
-        _kput("BITBUCKET_API_TOKEN", "dummy-bb-s0")
+    def test_s0_r6_keyring_only_token(self):
+        _kput("FIRECRAWL_API_KEY", "dummy-fc-s0")
         loaded = fetch_health.load_repo_env({}, self.root)
-        self.assertEqual(loaded["BITBUCKET_API_TOKEN"], "dummy-bb-s0")
+        self.assertEqual(loaded["FIRECRAWL_API_KEY"], "dummy-fc-s0")
         log = Path(_KSTUB_LOG).read_text()
         kernel = subprocess.run(["uname", "-s"], capture_output=True, text=True, check=True).stdout.strip()
         self.assertIn("security find-generic-password" if kernel == "Darwin" else "secret-tool lookup", log)
-        self.assertNotIn("dummy-bb-s0", log)
+        self.assertNotIn("dummy-fc-s0", log)
 
     def test_s0_r2_keyring_wins_over_dotenv(self):
         _kput("FIRECRAWL_API_KEY", "dummy-from-keyring")
@@ -818,14 +776,14 @@ class KeyringReaderTests(RedactedCase):
         self.assertEqual(loaded["FIRECRAWL_API_KEY"], "dummy-from-keyring")
 
     def test_a_live_process_value_still_wins(self):
-        _kput("BITBUCKET_API_TOKEN", "dummy-from-keyring")
-        loaded = fetch_health.load_repo_env({"BITBUCKET_API_TOKEN": "dummy-live"}, self.root)
-        self.assertEqual(loaded["BITBUCKET_API_TOKEN"], "dummy-live")
+        _kput("FIRECRAWL_API_KEY", "dummy-from-keyring")
+        loaded = fetch_health.load_repo_env({"FIRECRAWL_API_KEY": "dummy-live"}, self.root)
+        self.assertEqual(loaded["FIRECRAWL_API_KEY"], "dummy-live")
 
     def test_dotenv_stays_the_last_fallback(self):
-        (self.root / ".env").write_text("BITBUCKET_API_TOKEN=dummy-from-dotenv\n")
+        (self.root / ".env").write_text("FIRECRAWL_API_KEY=dummy-from-dotenv\n")
         loaded = fetch_health.load_repo_env({}, self.root)
-        self.assertEqual(loaded["BITBUCKET_API_TOKEN"], "dummy-from-dotenv")
+        self.assertEqual(loaded["FIRECRAWL_API_KEY"], "dummy-from-dotenv")
 
 
 class ScraplingProbeTests(RedactedCase):
@@ -1015,7 +973,7 @@ class StationIsolationTests(RedactedCase):
 
     SENTINEL = "fc-SENTINEL-LEAK-TEST-9999"
     SUITES = ("FetchHealthTests", "KeyringReaderTests", "ScraplingProbeTests", "InstagramGuardTests")
-    CREDENTIALS = ("FIRECRAWL_API_KEY", "BITBUCKET_EMAIL", "BITBUCKET_API_TOKEN", "JIRA_API_TOKEN",
+    CREDENTIALS = ("FIRECRAWL_API_KEY", "JIRA_API_TOKEN",
                    "ATLASSIAN_API_TOKEN", "OPENROUTER_API_KEY", "ANTHROPIC_API_KEY", "OPENAI_API_KEY",
                    "GH_TOKEN", "GITHUB_TOKEN", "GEMINI_API_KEY", "GOOGLE_API_KEY", "BRAVE_API_KEY",
                    "TAVILY_API_KEY", "EXA_API_KEY", "PERPLEXITY_API_KEY")
@@ -1096,19 +1054,17 @@ class StationIsolationTests(RedactedCase):
         state, ledger = self.tmp / "state.json", self.tmp / "ledger.jsonl"
         ledger.touch()
         env = {"HOME": str(self.tmp), "PATH": "", "HIMMEL_FIRECRAWL_LEDGER": str(ledger),
-               "FIRECRAWL_API_KEY": self.SENTINEL, "BITBUCKET_EMAIL": "a@example.invalid",
-               "BITBUCKET_API_TOKEN": self.SENTINEL}
-        basic_auth = base64.b64encode(f"a@example.invalid:{self.SENTINEL}".encode()).decode()
+               "FIRECRAWL_API_KEY": self.SENTINEL}
         for label, open_ in openers.items():
             opener = type("Opener", (), {"open": staticmethod(open_)})
-            for argv in ([], ["--json"], ["--probe", "firecrawl"], ["--probe", "bitbucket"]):
+            for argv in ([], ["--json"], ["--probe", "firecrawl"]):
                 out = io.StringIO()
                 with self.subTest(label, argv=argv), patch.dict(os.environ, env, clear=True), \
                         patch.object(fetch_health.urllib.request, "build_opener", lambda *a, opener=opener: opener), \
                         redirect_stdout(out), redirect_stderr(out):
                     self.assertEqual(fetch_health.main([*argv, "--state", str(state)]), 1)
                     written = out.getvalue() + state.read_text() + ledger.read_text()
-                    self.assertFalse(self.SENTINEL in written or basic_auth in written, "the probe wrote the key")
+                    self.assertFalse(self.SENTINEL in written, "the probe wrote the key")
 
 
 if __name__ == "__main__":

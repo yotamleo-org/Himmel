@@ -785,6 +785,17 @@ out="$(rewake --id o2 --wake now --reason r --fix-sha "$FIX_SHA" 2>"$WORK/rw.err
 check "12495-rewake-new-fix (control): a newer commit on main passes" "$rc" "0"
 check "12495-rewake-new-fix (control): prints the successor" "$out" "o4"
 
+GIT_AUTHOR_DATE="@$((NOW2 - 600))" GIT_COMMITTER_DATE="@$((NOW2 - 600))" git -C "$MR" commit -q --allow-empty -m 'fix [ACME-9101] built before the FAIL (#77)'
+QUEUED_SHA="$(git -C "$MR" rev-parse HEAD)"
+newb; proofstep >/dev/null; proofstep >/dev/null
+failclose o1 ACME-9101 >/dev/null 2>&1
+echo "echo $((NOW2 - 300))" > "$WORK/landed-gh"
+LANDED_AT_GH="$WORK/landed-gh" rewake --id o2 --wake now --reason r --fix-sha "$QUEUED_SHA" >/dev/null 2>&1; rc=$?
+check "14876-rewake-merged-before: a fix merged before the FAIL exits 2" "$rc" "2"
+echo "echo $((NOW2 + 600))" > "$WORK/landed-gh"
+LANDED_AT_GH="$WORK/landed-gh" rewake --id o2 --wake now --reason r --fix-sha "$QUEUED_SHA" >/dev/null 2>&1; rc=$?
+check "14876-rewake-merged-after: a fix built before the FAIL and merged after it passes" "$rc" "0"
+
 mirror ACME-9101 "In Progress"
 newb; proofstep >/dev/null; proofstep >/dev/null
 failclose o1 ACME-9101 >/dev/null 2>&1; rc=$?

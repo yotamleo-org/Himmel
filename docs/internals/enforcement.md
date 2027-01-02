@@ -5101,6 +5101,8 @@ The map is now a 4-column TSV (`strength / trigger / path-regex /
   - `block / add / ^\.claude/commands/ / docs/commands-catalog.md`
   - `block / add / ^marketplace/plugins/[^/]+/(commands|skills)/ / docs/commands-catalog.md`
   - `block / add / ^marketplace/plugins/[^/]+/\.claude-plugin/plugin\.json / llms.txt` — adding a plugin manifest requires a `llms.txt` update.
+  - `block / modify / ... / llms.txt` (two rows) — a change to the README, the install, update, uninstall, footprint, lead-and-worker, Luna, cost or "what holds for your agent" page,
+    the list of checks, the list of installed files or the project skills requires a look at `llms.txt`: a change in it, or the line `llms.txt: still true` in a commit message. Judged over the whole range, by the pull request check on GitHub.
 - **`advise` rows** — consumed exclusively by `scripts/lib/doc-freshness.sh`:
   `scripts/hooks/` and `scripts/jira/` name their internals page; the installer, the
   uninstaller, the update, the list of checks, the session notes and the code review

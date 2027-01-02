@@ -65,7 +65,7 @@
           { "kind": "out", "label": "You see", "text": "⛔ block-read-secrets: refusing Read of secret file: ~/your-project/.env" },
           { "kind": "cmd", "label": "Run", "text": "$ git push origin main" },
           { "kind": "out", "label": "You see", "text": "ERROR: Direct push to 'main' is not allowed.\nOpen a PR from a worktree branch instead." },
-          { "kind": "say", "label": "Ask Claude to run rm -rf build" },
+          { "kind": "say", "label": "Ask Claude to run rm -rf src" },
           { "kind": "out", "label": "You see", "text": "block-destructive-commands: destructive command refused (recursive rm); bypass: DESTRUCTIVE_OK=1 in the launching shell (per run)" },
           { "kind": "p", "html": "Each of Claude's refusals names a one-session bypass, which you set when you start Claude (for example <code>READ_SECRETS_OK=1 claude</code>), never per command. The push-to-main gate has no bypass: changes reach main through a pull request." }
         ]

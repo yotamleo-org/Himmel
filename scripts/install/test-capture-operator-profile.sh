@@ -797,6 +797,12 @@ check_telegram_env "$dollarHome" \~/bridge.conf "tilde expansion keeps a literal
 
 WHISPER_TEST_MODEL="$work/whisper/ggml-large-v3-turbo.bin"
 touch "$WHISPER_TEST_MODEL"
+mkdir -p "$work/whisper-conf"
+printf 'WHISPER_MODEL=%s\n' "$WHISPER_TEST_MODEL" > "$work/whisper-conf/himmel.conf"
+case "$(HIMMEL_CONFIG_DIR="$work/whisper-conf" WHISPER_MODEL='' run_json)" in
+  *'"whisperModelFound": true'* | *'"whisperModelFound":true'*) pass "case gg: a model named in himmel.conf is found too" ;;
+  *) fail "case gg: whisper model in himmel.conf" "not found" ;;
+esac
 ggOut=$(WHISPER_MODEL="$WHISPER_TEST_MODEL" run_json)
 ggCheck=$("$node_bin" -e "
 const j = JSON.parse(require('fs').readFileSync(0, 'utf8'));
