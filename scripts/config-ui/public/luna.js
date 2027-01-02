@@ -1,6 +1,5 @@
 import { logo } from "./logos.js";
 
-// The group "Luna" of the setup pages. data: the answer of /api/vault. c: what is picked and not saved yet.
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const count = (f) => (f.notes || f.more ? `${f.more ? "more than " : ""}${f.notes.toLocaleString("en")} notes` : "no notes");
 const STRUCTURE = [

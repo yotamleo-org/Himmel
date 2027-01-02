@@ -7,6 +7,8 @@ import { startServer } from "../server";
 import { VAULT_STEPS } from "../vault-steps";
 // @ts-ignore plain browser ES module, no types
 import { lunaArgs, lunaChanges, lunaChoice, lunaGroup, lunaInput } from "../public/luna.js";
+// @ts-ignore plain browser ES module, no types
+import { lunaPage } from "../public/luna-page.js";
 
 const TOKEN = "t".repeat(64);
 const cleanups: (() => void)[] = [];
@@ -98,4 +100,64 @@ test("the team sees session notes only when that is chosen, and names from the d
   expect(body(data, c, "luna-sessions")).toContain("~/Notes/Himmel/projects/game/sessions/");
   expect(argv(data, lunaInput({ name: "luna-team", value: "on" }, c))).toContain("--team");
   for (const i of lunaGroup(data, c).items) expect(i.body).not.toContain("<img");
+});
+
+const settled = () => new Promise((done) => setTimeout(done, 30));
+function open(answers: { error?: string } = {}) {
+  let connected: object | null = null;
+  const sent: [string, unknown][] = [], painted: string[] = [];
+  const at = (path: string) => new URL(path, "http://x").searchParams.get("at");
+  const get = async (path: string) => {
+    if (path.startsWith("/api/step")) return { ok: true, j: { state: answers.error ? "failed" : "done", result: null, error: answers.error ?? null, lines: [] } };
+    if (at(path) === `${HOME}/gone`) return { ok: false, j: { error: "There is no such folder." } };
+    return { ok: true, j: page([vault(`${HOME}/Notebook`), ...(at(path) ? [vault(at(path)!)] : [])], "game", connected) };
+  };
+  const post = async (path: string, b: { args?: { vault: string } }) => {
+    sent.push([path, b]);
+    if (path.endsWith("/run") && !answers.error) connected = { vault: `${HOME}/Notebook`, folder: "", read: [], also: [], team: false, pull: false, sessions: true, weekly: false, search: false };
+    return { ok: true, j: path.endsWith("/run") ? { runId: "r" } : { previewId: "p", plan: {} } };
+  };
+  const ui = lunaPage({ get, post, paint: () => painted.push(ui.group()?.items[0].body ?? ""), every: 1 });
+  return { ui, sent, last: () => painted.at(-1)!, press: (dataset: object) => ui.click({ dataset }) };
+}
+
+test("one click on Save previews and runs the step, and the page then shows what is connected", async () => {
+  const { ui, sent, last, press } = open();
+  await ui.load("game");
+  expect(last()).toContain("not saved yet");
+  expect(press({ luna: "save" })).toBe(true);
+  expect(press({ luna: "save" })).toBe(false);
+  await settled();
+  expect(sent.map(([path]) => path)).toEqual(["/api/step/preview", "/api/step/run"]);
+  expect(sent[0][1]).toMatchObject({ project: "game", step: "vault.connect", args: { vault: `${HOME}/Notebook` } });
+  expect(last()).toContain("<b>Saved.</b>");
+  ui.change({ name: "luna-place", value: "none" });
+  press({ luna: "save" });
+  await settled();
+  expect(sent[2][1]).toMatchObject({ step: "vault.disconnect", args: {} });
+});
+
+test("a step that fails says why and keeps what was picked", async () => {
+  const { ui, last, press } = open({ error: "the folder is full" });
+  await ui.load("game");
+  ui.change({ name: "luna-weekly", value: "on" });
+  press({ luna: "save" });
+  await settled();
+  expect(last()).toContain("Nothing was saved.");
+  expect(last()).toContain("the folder is full");
+  ui.change({ name: "luna-sessions", value: "on" });
+  expect(last()).toContain("Weekly check");
+});
+
+test("a typed or chosen folder is looked at before it can be saved", async () => {
+  const { ui, last, press } = open();
+  await ui.load("game");
+  ui.change({ name: "luna-place", value: "folder" });
+  ui.change({ name: "", id: "luna-dir", value: `${HOME}/gone` });
+  await settled();
+  expect(last()).toContain("There is no such folder.");
+  expect(last()).toContain("Nothing to save.");
+  press({ lunaDir: `${HOME}/Other` });
+  await settled();
+  expect(last()).toContain("Only in ~/Other/Himmel");
 });
