@@ -2,7 +2,7 @@
 # evidence: a pull request body that lists its open work under a "## Remaining" heading is read as unfinished work, and a body with nothing left still reads as finished.
 # verify: fix
 # mutate: scripts/lib/pr_remainder.py::units, remaining = listed
-# not-shown: a real automatic go-ahead or merge (https://github.com/yotamleo-org/Himmel); the suite scripts/handover/chief-kit/test-auto-go.sh runs auto-go.sh on both kinds of body.
+# not-shown: a real automatic go-ahead or merge (https://github.com/yotamleo-org/Himmel); the suite scripts/handover/test-merge-on-green-b.sh runs a caller.
 set -u
 
 ROOT="${EVIDENCE_REPO:-$PWD}"

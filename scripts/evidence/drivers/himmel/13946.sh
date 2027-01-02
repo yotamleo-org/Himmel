@@ -151,6 +151,7 @@ out=$(PATH="$with" FS=btrfs BTLOG="$work/btlog" HIMMEL_TMP_ROOT="$work/late" HIM
     . "$1/lib/himmel-tmp.sh" || exit 9
     himmel_tmp_ram() { return 1; }
     sleep() { :; }
+    env() { if [ "$1 $2" = "LC_ALL=C find" ]; then shift 2; LC_ALL=C find "$@"; return; fi; command env "$@"; }
     set -o pipefail
     root=$2
     d=$(himmel_tmp_mkdir run tree) || exit 9
@@ -196,6 +197,7 @@ out=$(PATH="$with" FS=btrfs BTLOG="$work/btlog" HIMMEL_TMP_ROOT="$work/doubt/rea
     . "$1/lib/himmel-tmp.sh" || exit 9
     himmel_tmp_ram() { return 1; }
     sleep() { :; }
+    env() { if [ "$1 $2" = "LC_ALL=C find" ]; then shift 2; LC_ALL=C find "$@"; return; fi; command env "$@"; }
     root=$2
     eval "real_$(declare -f own_tree_copy_out)"
     for case in no-stat no-ls no-program silent-search log-search link-root late-write; do
@@ -233,6 +235,7 @@ out=$(PATH="$with" FS=btrfs BTLOG="$work/btlog" HIMMEL_TMP_ROOT="$work/born" HIM
     "$(command -v -p sleep)" 60 >/dev/null 2>&1 &
     younger=$!
     sleep() { :; }
+    env() { if [ "$1 $2" = "LC_ALL=C find" ]; then shift 2; LC_ALL=C find "$@"; return; fi; command env "$@"; }
     pgrep() { return 1; }
     for case in older younger; do
         who=$3

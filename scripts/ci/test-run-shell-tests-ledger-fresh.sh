@@ -95,11 +95,6 @@ scripts/guardrails/test-graphify-fence.sh	43
 scripts/guardrails/test-hook-probe.sh	12
 scripts/guardrails/test-lesson-write-fence.sh	131
 scripts/handover/chief-kit/test-append-results.sh	43
-scripts/handover/chief-kit/test-auto-go-b.sh	261
-scripts/handover/chief-kit/test-auto-go-c.sh	188
-scripts/handover/chief-kit/test-auto-go-d.sh	153
-scripts/handover/chief-kit/test-auto-go-e.sh	211
-scripts/handover/chief-kit/test-auto-go.sh	406
 scripts/handover/chief-kit/test-board.sh	106
 scripts/handover/chief-kit/test-brief-lint.sh	280
 scripts/handover/chief-kit/test-chief-kit-e2e.sh	35
@@ -130,7 +125,6 @@ scripts/handover/chief-kit/test-ready-check-i.sh	361
 scripts/handover/chief-kit/test-ready-check-j.sh	271
 scripts/handover/chief-kit/test-ready-check-k.sh	320
 scripts/handover/chief-kit/test-ready-check.sh	347
-scripts/handover/chief-kit/test-ready-go.sh	133
 scripts/handover/chief-kit/test-relay-batch.sh	112
 scripts/handover/chief-kit/test-series-next.sh	21
 scripts/handover/chief-kit/test-series-publish.sh	48
@@ -190,9 +184,6 @@ scripts/hooks/test-block-destructive-commands-b.sh	61
 scripts/hooks/test-block-destructive-commands-c.sh	47
 scripts/hooks/test-block-destructive-commands-d.sh	115
 scripts/hooks/test-block-docker-privesc.sh	24
-scripts/hooks/test-block-edit-live-settings.sh	78
-scripts/hooks/test-block-edit-live-settings-b.sh	97
-scripts/hooks/test-block-edit-live-settings-c.sh	113
 scripts/hooks/test-block-git-stash.sh	13
 scripts/hooks/test-block-graphify-egress.sh	20
 scripts/hooks/test-block-himmel-config-writes.sh	132

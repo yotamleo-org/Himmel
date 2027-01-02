@@ -2,6 +2,7 @@
 # fleet-fill.sh --doc <chief doc> --workers-from <fleet manifest> [--parent <station doc>] [--plan-only]
 # fleet-fill.sh slots --doc <station doc> --workers-from <fleet manifest>
 set -u
+case "$OSTYPE" in linux*) ;; *) echo "fleet-fill: runs on Linux only" >&2; exit 2 ;; esac
 KIT="$(cd "${BASH_SOURCE[0]%/*}" && pwd -P)"
 # shellcheck source=../../lib/git-clean.sh
 . "$KIT/../../lib/git-clean.sh"

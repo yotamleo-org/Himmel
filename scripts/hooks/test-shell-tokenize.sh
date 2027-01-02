@@ -1,100 +1,20 @@
 #!/usr/bin/env bash
 # Usage:
 #   bash scripts/quiet-run.sh suite -- bash scripts/hooks/test-shell-tokenize.sh
-#       run the suite; add --sync to rewrite the inlined copy from the lib
 #
 # Exit codes:
-#   0 - all cases passed (or --sync rewrote the copy)
+#   0 - all cases passed
 #   1 - at least one case failed
 # shellcheck disable=SC2016 # the unit cases feed literal command text
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 LIB="$HERE/lib/shell-tokenize.sh"
-HOOKS=("$HERE/block-edit-live-settings.sh")
-code_of() {
-    awk '/^# shellcheck / || !/^[[:space:]]*#/' "$1"
-}
-
-lib_block() {
-    code_of "$LIB" | awk '
-        /^st_tokenize\(\) \{/ { started = 1 }
-        !started { next }
-        /^st_expand\(\) \{/ { exit }
-        NF || n { L[++n] = $0 }
-        END {
-            while (n && (L[n] == "" || L[n] ~ /^# shellcheck /)) n--
-            for (i = 1; i <= n; i++) print L[i]
-        }'
-}
-
-in_sync() {
-    local lib hook
-    lib=$(lib_block; echo x)
-    hook=$(code_of "$1"; echo x)
-    lib=${lib%x}
-    hook=${hook%x}
-    [ -n "$lib" ] || return 1
-    case "$hook" in *"$lib"*) return 0 ;; *) return 1 ;; esac
-}
-
-sync_into() {
-    local tmp blk
-    blk=$(mktemp "${TMPDIR:-/tmp}/st-blk.XXXXXX") && tmp=$(mktemp "${TMPDIR:-/tmp}/st-hook.XXXXXX") || return 1
-    lib_block > "$blk"
-    awk -v f="$blk" '
-        BEGIN { while ((getline l < f) > 0) B[++n] = l }
-        { H[++m] = $0 }
-        END {
-            for (i = 1; i <= m && H[i] != B[1]; i++) ;
-            if (i > m) exit 3
-            s = i
-            for (j = m; j >= s + 2; j--)
-                if (H[j] == B[n] && H[j - 1] == B[n - 1] && H[j - 2] == B[n - 2]) { e = j; break }
-            if (!e) exit 4
-            for (i = 1; i < s; i++) print H[i]
-            for (i = 1; i <= n; i++) print B[i]
-            for (i = e + 1; i <= m; i++) print H[i]
-        }' "$1" > "$tmp" || { echo "sync: $1 does not hold the tokenizer block" >&2; rm -f "$tmp" "$blk"; return 1; }
-    cat "$tmp" > "$1"
-    rm -f "$tmp" "$blk"
-}
-
-if [ "${1:-}" = --sync ]; then
-    for h in "${HOOKS[@]}"; do sync_into "$h" || exit 1; done
-    echo "synced shell-tokenize into: ${HOOKS[*]##*/}"
-    exit 0
-fi
 
 FAILED=0
 pass() { echo "PASS $1"; }
 fail() { echo "FAIL $1"; FAILED=$((FAILED + 1)); }
 check() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 - expected [$3], got [$2]"; fi; }
-
-if [ -n "$(lib_block)" ]; then pass "lib carries the tokenizer block"; else fail "lib carries the tokenizer block"; fi
-for h in "${HOOKS[@]}"; do
-    if in_sync "$h"; then pass "${h##*/} inlined block matches the lib"
-    else fail "${h##*/} inlined block differs from the lib (edit the lib, then run --sync)"; fi
-done
-for h in "${HOOKS[@]}"; do
-    if grep -nE '^[^#]*(\.|source)[[:space:]].*shell-tokenize' "$h" >/dev/null; then
-        fail "${h##*/} sources shell-tokenize at runtime"
-    else pass "${h##*/} does not source shell-tokenize"; fi
-done
-
-SCRATCH=$(mktemp -d "${TMPDIR:-/tmp}/st-test.XXXXXX") || exit 1
-trap 'rm -rf "$SCRATCH"' EXIT
-FIRST_LINE=$(lib_block | sed -n 1p)
-awk -v b="$FIRST_LINE" '{print} !d && $0 == b {print ": drift"; d = 1}' "${HOOKS[0]}" > "$SCRATCH/hook.sh"
-if in_sync "$SCRATCH/hook.sh"; then fail "control: a mutated copy is reported in sync"
-else pass "control: a mutated copy is reported as drift"; fi
-sync_into "$SCRATCH/hook.sh"
-if in_sync "$SCRATCH/hook.sh" && [ "$(code_of "$SCRATCH/hook.sh"; echo x)" = "$(code_of "${HOOKS[0]}"; echo x)" ]; then
-    pass "control: sync restores the mutated copy"
-else fail "control: sync did not restore the mutated copy"; fi
-awk -v b="$FIRST_LINE" '$0 != b {print}' "${HOOKS[0]}" > "$SCRATCH/nobegin.sh"
-if in_sync "$SCRATCH/nobegin.sh"; then fail "control: a copy missing the first block line is reported in sync"
-else pass "control: a copy missing the first block line is reported as drift"; fi
 
 # shellcheck source=lib/shell-tokenize.sh
 . "$LIB"
