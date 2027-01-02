@@ -60,7 +60,7 @@ case "$work" in
     unpushed) echo 'OFFBOX none: no result from a test machine (boat: admission refused: wallet-empty; instabox: unpublished change to guard or trust files; use the Mac, or ask again after the push)' >&2; exit 75 ;;
     staged | stagedlate)
         echo 'OFFBOX none: the himmel copy in use has changed or staged files: A  amp -> in /x run git restore --staged . (it deletes no file), then git stash if a file is still changed' >&2
-        [ "$work" = staged ] || exec /bin/sleep 300
+        [ "$work" = staged ] || { : > "$state/$work.said"; exec /bin/sleep 300; }
         exit 75 ;;
     nomachine | alone*) echo 'OFFBOX none: no machine' >&2; exit 75 ;;
     busy) exec sleep 300 ;;
@@ -183,6 +183,7 @@ cp scripts/x/test-foo.sh scripts/x/test-two.sh && git add -A && git commit -qm "
 make silent
 make starting
 mkdir "$t/quick" && printf '#!/bin/sh\nexec /bin/sleep 0.01\n' > "$t/quick/sleep" && chmod +x "$t/quick/sleep" || exit 2
+mkdir "$t/late" && printf '#!/bin/sh\nn=0\nwhile [ ! -e "%s" ] && [ "$n" -lt 600 ]; do /bin/sleep 0.05; n=$((n + 1)); done\nexec /bin/sleep 0.01\n' "$t/stagedlate.said" > "$t/late/sleep" && chmod +x "$t/late/sleep" || exit 2
 make locked
 make held
 for w in locked held; do mkdir -p "$t/$w/.git/refs/remotes/origin" && : > "$t/$w/.git/refs/remotes/origin/main.lock" || exit 2; done
@@ -196,7 +197,7 @@ for w in $runs; do run "$w" & done
 run text "$t/badtitle" "$t/badbody" &
 PATH="$t/unlock:$PATH" run locked &
 PATH="$t/quick:$PATH" run held &
-PATH="$t/quick:$PATH" run stagedlate &
+PATH="$t/late:$PATH" run stagedlate &
 if [ "$#" = 0 ]; then PATH="$t/quick:$PATH" run silent & PATH="$t/quick:$PATH" run starting & fi
 wait
 
