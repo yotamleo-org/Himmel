@@ -116,6 +116,8 @@
         ],
         "effect": "the next ticket that starts"
       } },
+    { "name": "HIMMEL_MINERVA_QUESTIONS", "class": "config", "project": true, "explanation": "Minerva: changes to the questions before the first line of code, as name=what or name=what: words, separated by semicolons.", "effect": "Switches a question off, changes its words or what a yes does, or adds one of your own." },
+    { "name": "HIMMEL_MINERVA_LINES", "class": "config", "project": true, "explanation": "Minerva: two numbers of new lines, from which a ticket is large and from which a risky one needs a plan (default 200 50).", "effect": "Higher numbers let more tickets start at once." },
     { "name": "HIMMEL_TRACKER_TEAM_MODE", "class": "config", "explanation": "Team mode for the tracker board: on or off (default off).", "effect": "Off: any real status-drift row is a doctor warning. On: fresh, readable real status-drift rows are shown as information; unknown, stale, or unreadable drift data remains a doctor warning." },
     { "name": "HIMMEL_STATUS_OPERATOR_VIEW", "class": "config", "explanation": "Operator view of the Status page: on or off (default off).", "effect": "Marks this install as the operator's own, for the Status page view; not set means off." },
     { "name": "JIRA_EMAIL", "class": "config", "project": true, "explanation": "Atlassian account email paired with your Jira token.", "effect": "Jira requests authenticate as this account; the token stays in the secret store. A project that sets it needs its own address and its own key too." },

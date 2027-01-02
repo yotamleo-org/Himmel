@@ -737,7 +737,7 @@ sites are changed here.
 | Handover tools, graphify fence, overnight report, config-ui fleet/workers, statusline, lane-cost rows | `HANDOVER_DIR`; hop and worker-timeline additionally `USER_SLUG`; chief additionally `JIRA_PROJECT_KEY` |
 | GO gate, user-slug setup probe | `USER_SLUG` (GO gate separately reads `HANDOVER_DIR`) |
 | Chief ready-check | `TICKET_ID_PATTERN`, `JIRA_PROJECT_KEY` |
-| What a ticket needs first (`scripts/minerva/minerva.sh`) | `HIMMEL_MINERVA_GATE`, `TRACKER`, `JIRA_PROJECT_KEY` |
+| What a ticket needs first (`scripts/minerva/minerva.sh`) | `HIMMEL_MINERVA_GATE`, `HIMMEL_MINERVA_QUESTIONS`, `HIMMEL_MINERVA_LINES`, `TRACKER`, `JIRA_PROJECT_KEY` |
 | Commit-message hook | `TICKET_ID_REQUIRED`, `TICKET_ID_PATTERN`, `TICKET_ID_EXEMPT_AUTHORS`, `JIRA_PROJECT_KEY`, `TRACKER`, `CONVENTIONAL_COMMITS` |
 | Session injection hooks | Initiative: `HIMMEL_INITIATIVE`, `HIMMEL_AFK`, `HIMMEL_INITIATIVE_AFK`; freshness: `HIMMEL_DOC_FRESHNESS`; position: `HIMMEL_WHERE_ARE_WE`, `HIMMEL_WHERE_ARE_WE_STALE_HOURS`; worktree nudge: `HIMMEL_WORKTREE_NUDGE` |
 | Bank preflight | `HIMMEL_FLEET_CAP` (default 4): gate policy, set by hand in `~/.himmel/config.json` `.policy.HIMMEL_FLEET_CAP`. An exported or launcher-line value is ignored; a legacy `.env` line still applies, with a `DEPRECATED` notice. The config UI shows it read-only |
@@ -829,41 +829,81 @@ merge.
 #### Minerva: before the first line of code
 
 Before the first line of code an agent tells Himmel which files it will change and
-about how many new lines, and answers four questions: do two programs write the same
-record, does putting the old version back undo it, how does it know that the plan is
-right (seen, read or a guess), is it something that does not exist yet? It also writes
-down the check: how one sees, from end to end, that the change does what the ticket
-asks, and what that check shows today. A fault is made to happen first, and
-nothing starts on a guess. Himmel answers with a level:
+about how many new lines, and answers five questions:
+
+| Question | Name | What a yes does |
+|---|---|---|
+| Can two things touch the same data at the same time, or must they come in a certain order? Two tabs save the same form and one overwrites the other. | `same-time` | `level3` |
+| If this goes wrong and you put the old version back, does something stay wrong? A message is out; a column is deleted. | `stays` | `level2` |
+| Does it change what people get who change nothing themselves? Another start value; a check that now refuses. | `others` | `level2` |
+| What is the idea of the cause, or of the way to build it, based on: seen, read or assumed? | `basis` | `stop` when it is only assumed |
+| Does it add something that stands on its own and has never run here before? A new screen; a background job. | `new` | `try` |
+
+Four more are asked only when they fit. A program decides that from the files named at the
+start, and once more from the finished change in `minerva check`. They are answered in words:
+
+| Question | Name | Asked when |
+|---|---|---|
+| How often does this run, and what does it start each time? Each piece is fine, together they slow the computer down. | `often` | a timer or a service is new; where the folders are named as in Himmel, also a hook or a scheduled job |
+| What does nearly the same today, and why is that one not extended? | `nearest` | a timer, a service or the first table of a store is new; where the folders are named as in Himmel, also a hook or a scheduled job |
+| What goes away because of this, when, and who does it? | `leaves` | the same |
+| Who switches it on, and when? If nobody does, when is it deleted? | `switched-on` | the same |
+
+Each answer says in the same field what it rests on: seen or read, with the place. A guess
+does not start: the agent looks it up or tries it, then answers again. In a plan every
+claim under "What this rests on" needs the same.
+
+It also writes down the check: how one sees, from end to end, that the change does
+what the ticket asks, and what that check shows today. A fault is made to happen
+first. And it names the page for users that changes with it, or says why none does.
+Himmel answers with a level:
 
 | Level | When | What happens |
 |---|---|---|
 | 1 | everything else | the agent goes on at once |
-| 2 | 200 new lines or more; or 50 when it touches installing, setting up or updating, or when two programs write the same record | a plan of at most a page, read once by another model |
-| 3 | 200 new lines or more, and also ten files in three folders, 300 lines of a page that users see, or something that putting the old version back does not undo | the same, after a small try when it is something new |
+| 2 | 200 new lines or more; or 50 when it touches installing, setting up or updating, or when a question with `level2` or `level3` is a yes | a plan of at most a page, read once by another model |
+| 3 | 200 new lines or more, and also ten files in three folders, 300 lines of a page that users see, or a question with `level3` is a yes | the same, after a small try when it is something new |
 
-When two programs write the same record or one waits for the other, the plan also has
-a small TLA+ model of it, or the bad orders walked through by hand where no checker
-is there. The plan also says what could stop the ticket later: a place to test, a sign-in, a
-decision that only you can take, another open change on the same files. The agent asks
-for those before it builds, not at the end.
+Tests and docs do not count as program code. When two things can meet, the plan also
+has a small TLA+ model of it, or the bad orders walked through by hand where no checker
+is there. The plan also says what could stop the ticket later: a place to test, a
+sign-in, a decision that only you can take, another open change on the same files. The
+agent asks for those before it builds, not at the end.
 
 ```bash
 himmelctl minerva                     # what to answer
-himmelctl minerva start 12 --lines 40 --two-writers no --undo yes --sure seen --new no \
-  --check "walk over the gap: the player jumps" --today "the player falls" src/player.js
+himmelctl minerva start 12 --lines 40 --basis "seen: the player falls at level 2" \
+  --same-time "no, read: src/player.js:40" --stays "no, read: src/player.js" \
+  --others "no, read: src/player.js" --new "no, read: src/player.js:12" --check "walk over the gap: the player jumps" --today "the player falls" \
+  --docs "none, the page already says it" src/player.js
 himmelctl minerva check 12            # has the change become larger than you said?
 himmelctl minerva show 12             # level, answers and the check, as JSON
 ```
 
 `minerva start` writes the level, the check, the plan and the answer of the other model on the
 ticket and sets it to `In Progress`. Without it `himmelctl ticket status 12 "In Progress"`
-says what is missing. Tests and docs do not count as program code. When your project has
+says what is missing. When your project has
 the checks for it, the start also names what the upload will ask for, by the files you
 name: a before and after, a release note, a second look at a guard file. It is on by
 default. Switch it off on the Configuration page, or with
 `himmelctl config set minerva.gate off`: in the folder of a project for that project
 only, elsewhere for the whole computer.
+
+You can change the questions and the numbers of lines. Write it into
+`.himmel/project.conf` for one project or into `~/.himmel/himmel.conf` for all, without
+quotes around it:
+
+```text
+HIMMEL_MINERVA_QUESTIONS=stays=off; others=level3; shop=stop: Does it touch the checkout?
+HIMMEL_MINERVA_LINES=300 80
+```
+
+Each entry is `name=what`, or `name=what: words` for other words or a question of your
+own. `what` is one of `off`, `nothing` (the answer is only kept), `level2`, `level3`, `try`
+(a small try first) and `stop` (it does not start until that is settled). The two numbers
+say from how many new lines a ticket is large, and from how many a risky one needs a
+plan. What is not written there stays as Himmel starts with it. An entry that Himmel
+cannot read is named and left out.
 
 #### Conventional Commits
 

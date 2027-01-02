@@ -24,6 +24,8 @@
 
 # Minerva, before the first line of code (on unless switched off)
 # HIMMEL_MINERVA_GATE=off
+# HIMMEL_MINERVA_QUESTIONS=stays=off; shop=stop: Does it touch the checkout?
+# HIMMEL_MINERVA_LINES=200 50
 
 # Status page
 # HIMMEL_STATUS_OPERATOR_VIEW=off
