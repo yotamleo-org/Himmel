@@ -2395,6 +2395,7 @@ if [ "$LEDGER_OK" -eq 1 ] && [ "$HALTED" -eq 0 ] && [ "$SKIP_PLUGINS" -eq 0 ] &&
   if _ledger_owned=$(mktemp "${TMPDIR:-/tmp}/himmel-uninstall-ledger-owned.XXXXXX"); then
     trap 'prov_read_cleanup; rm -f "${_ledger_owned:-}"' EXIT
     prov_read_owned "$_ledger_owned"
+    prov_read_units --kind marketplace | jq -r 'select(.unit == "himmel" and .ours == false) | "marketplace-before\t" + .unit' | sort -u >> "$_ledger_owned"
   else
     _ledger_owned=""
     fail_step "[4/8] Claude plugins: could not create the ledger-owned handoff file"

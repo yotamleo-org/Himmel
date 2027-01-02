@@ -7,7 +7,7 @@ const path = require('path');
 const readline = require('readline');
 const { spawnSync } = require('child_process');
 const { withProfileLock } = require('./lib/profile-lock.js');
-const { himmelIdentity, cacheDir, profileForVault, optInFlags, which, displayPath, shellQuote, nodeScriptCmd, resolveBash, primaryCheckoutRoot, inClaudeSession } = require('./lib/helpers.js');
+const { himmelIdentity, cacheDir, profileForVault, optInFlags, which, onlyMacStandIns, displayPath, shellQuote, nodeScriptCmd, resolveBash, primaryCheckoutRoot, inClaudeSession } = require('./lib/helpers.js');
 const launcherLib = require('./lib/launcher.js');
 const uninstallWrapperLib = require('./lib/uninstall-wrapper.js');
 const standaloneBundleLib = require('./lib/standalone-bundle.js');
@@ -88,6 +88,7 @@ function provBefore(p, spec) {
     '--scope', spec.scope, '--class', spec.cls, ...(spec.row ? ['--row', spec.row] : [])]);
 }
 
+const GIT_SOURCE = process.platform === 'darwin' ? 'xcode-select --install' : 'https://git-scm.com/downloads';
 const HARD_GATE_TOOLS = ['bash', 'git', 'jq', 'python3'];
 const NEW_INSTALL_TOOLS = ['jq', 'python3', 'gitleaks', 'shfmt'];
 
@@ -3485,6 +3486,10 @@ function t3CodeThere() {
     .filter((dir) => fs.existsSync(dir)).some((dir) => fs.readdirSync(dir).some((name) => /^T3 Code.*\.app$/.test(name)));
 }
 
+function stopsHere(args) {
+  return !args.dryRun || onlyMacStandIns();
+}
+
 async function cmdInstall(args) {
   if (args.withSearch && args.withoutSearch) {
     console.error('himmelctl: --with-search and --without-search exclude each other');
@@ -3497,7 +3502,7 @@ async function cmdInstall(args) {
   if (!installedBefore) {
     const absent = [
       [t3CodeThere(), 'T3 Code (https://t3.codes)'],
-      [which('git'), 'git (https://git-scm.com/downloads)'],
+      [which('git'), `git (${GIT_SOURCE})`],
       [['claude', 'codex', 'agy', 'gemini', 'grok'].some((bin) => which(bin)), 'an agent: Claude Code (https://claude.com/claude-code), Codex (https://developers.openai.com/codex/cli), Gemini (https://antigravity.google/product/antigravity-cli) or Grok (https://docs.x.ai/build/overview)'],
     ].filter(([there]) => !there).map(([, name]) => name);
     const tools = NEW_INSTALL_TOOLS.filter((t) => !which(t));
@@ -3505,7 +3510,7 @@ async function cmdInstall(args) {
     if (tools.length > 0) absent.push(missingWithLine(tools));
     if (absent.length > 0) {
       console.error(`himmelctl: Himmel needs T3 Code, git, at least one agent and a few programs. Nothing was installed. Install ${absent.join(', and ')}; then open a new terminal and run the same command again.`);
-      if (!args.dryRun) return 1;
+      if (stopsHere(args)) return 1;
     }
   }
   let profileAnswers = null;
@@ -3538,7 +3543,7 @@ async function cmdInstall(args) {
   if (missing.length > 0) {
     console.error(`ERROR: missing required tools: ${missingWithLine(missing)}`);
     printRemediation();
-    if (!args.dryRun) return 1;
+    if (stopsHere(args)) return 1;
   } else {
     console.log('preflight OK');
   }

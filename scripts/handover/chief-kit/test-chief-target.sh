@@ -68,9 +68,8 @@ threads '[{"threadId":"thr-a","state":"running"},{"threadId":"thr-b","state":"wa
 
 expect 0 "t3 register ok" register --chief t1 --nwo acme/app --mode t3 --thread thr-a --doc /d/t1.md --manifest /d/t1.fleet.json --primary
 [ "$(field '.chiefs.t1.state')" = active ] && [ "$(field '.chiefs.t1.epoch')" = 1 ] && [ "$(field '.chiefs.t1.threadId')" = thr-a ] && ok "t3 entry active, epoch 1, threadId stored" || bad "t3 entry shape"
-[ "$(field '.chiefs.t1.press')" = chief ] && ok "press=chief while merge-runner.enabled is absent" || bad "press stamp (absent)"
 [ "$(field '.chiefs.t1.primary')" = true ] && [ "$(field '.chiefs.t1.manifest')" = /d/t1.fleet.json ] && ok "primary and manifest stored" || bad "primary/manifest"
-grep -q 'registered t1 epoch=1 mode=t3 state=active press=chief' "$T/out" && ok "register prints the registered line" || bad "registered line: $(cat "$T/out")"
+grep -q 'registered t1 epoch=1 mode=t3 state=active' "$T/out" && ok "register prints the registered line" || bad "registered line: $(cat "$T/out")"
 
 cp "$F" "$T/before.json"
 expect 1 "a new chief with an existing id never rotates it" register --chief t1 --nwo acme/app --mode t3 --thread thr-b
@@ -78,11 +77,8 @@ cmp -s "$F" "$T/before.json" && ok "file byte-unchanged after the refused rotati
 expect 1 "a second chief on an already-registered thread refuses" register --chief t9 --nwo acme/app --mode t3 --thread thr-a
 expect 1 "--primary does not displace another active primary" register --chief t2 --nwo acme/app --mode t3 --thread thr-b --primary
 cmp -s "$F" "$T/before.json" && ok "file byte-unchanged after the refused displacement" || bad "file changed (primary)"
-: > "$CP_STATE_DIR/merge-runner.enabled"
 expect 0 "operator bypass displaces the primary" env CHIEF_CTL_ROLE_OK=1 bash "$CT" register --chief t2 --nwo acme/app --mode t3 --thread thr-b --primary
-[ "$(field '.chiefs.t2.press')" = runner ] && ok "press=runner once merge-runner.enabled exists" || bad "press stamp (present): $(field '.chiefs.t2.press')"
 [ "$(field '.chiefs.t1.primary')" = false ] && [ "$(field '.chiefs.t2.primary')" = true ] && ok "displaced primary flag moves" || bad "primary move"
-rm -f "$CP_STATE_DIR/merge-runner.enabled"
 
 expect 0 "native register ok (no waiter running)" register --chief n1 --nwo acme/app --mode native-waiter --inbox "$INB1" --doc /d/n1.md --manifest /d/n1.fleet.json
 TOK1="$(sed -n 's/^token_file=//p' "$T/out")"
@@ -141,7 +137,7 @@ expect 1 "retire with an unreadable thread list refuses" retire --chief t1
 cmp -s "$F" "$T/before.json" && ok "unreadable list leaves the file byte-unchanged" || bad "file changed on unreadable list"
 threads '[{"threadId":"thr-a","state":"settled"},{"threadId":"thr-b","state":"waiting"}]'
 expect 0 "retire of a settled t3 entry removes it" retire --chief t1
-grep -q 'retired t1 epoch=1 press=chief reason=settled' "$T/out" && ok "retire prints its one line" || bad "retire line: $(cat "$T/out")"
+grep -q 'retired t1 epoch=1 reason=settled' "$T/out" && ok "retire prints its one line" || bad "retire line: $(cat "$T/out")"
 [ "$(field '.chiefs | has("t1")')" = false ] && ok "t1 is gone" || bad "t1 still present"
 threads '[{"threadId":"thr-b","state":"waiting"}]'
 expect 1 "retire of an unknown chief refuses" retire --chief t1
@@ -534,7 +530,7 @@ CP_STATE_DIR="$T/cp-kitless" HIMMEL_STATE_DIR="$T/state-kitless" HANDOVER_DIR="$
     CHIEF_TARGET_THREAD_LIST="sh $T/tl.sh" \
     bash "$KITLESS/scripts/handover/chief-target.sh" register --chief kl1 --nwo acme/app --mode t3 --thread thr-kl1 --doc "$KDOC" --primary >"$T/out" 2>"$T/err" || rc=$?
 if [ ! -e "$KITLESS/scripts/handover/chief-kit" ] && [ "$rc" = 0 ] \
-    && grep -q '^registered kl1 epoch=1 mode=t3 state=active ' "$T/out" \
+    && grep -q '^registered kl1 epoch=1 mode=t3 state=active$' "$T/out" \
     && grep -q '^  - feat/demo-1-unowned$' "$T/out" \
     && [ -f "${KDOC%.md}-BRANCHES.tsv" ] && grep -q 'feat/demo-1-unowned' "${KDOC%.md}-BRANCHES.tsv" \
     && [ ! -s "$T/err" ]; then
