@@ -8,6 +8,9 @@ import { limitsOf, questionsOf } from './questions.mjs';
 
 const STOPS = 'What could stop it later';
 const PARTS = ['What and where', 'Who else writes or reads it', 'What is already there, and a stop half way', 'What we accept as not solved', 'The chart', STOPS];
+const RESTS = 'What this rests on';
+const GROUND = /^(seen|read)\b[\s:,]*(\S.*)$/is;
+const GUESS = /^(assum|guess)/i;
 const TRIED = 'What the try showed';
 const MODEL = 'The model of the two that meet';
 const NEEDS_PLAN = 3;
@@ -44,9 +47,14 @@ function options(names) {
   return o;
 }
 
+// "no, read: src/save.js:12" -> the answer and what it rests on; of --basis the ground is the answer
 function answerTo(q, o) {
-  if (!q.answers.includes(o[q.name])) throw new Wrong(`--${q.name} needs ${q.answers.join(' or ')}: ${q.words}`);
-  return o[q.name];
+  const given = o[q.name]?.trim() ?? '';
+  const word = /^[a-z]+/i.exec(given)?.[0].toLowerCase();
+  if (!q.answers.includes(word)) throw new Wrong(`--${q.name} needs ${q.answers.join(' or ')}: ${q.words}`);
+  const ground = q.answers.includes('assumed') ? given : given.slice(word.length).replace(/^[\s,;:.-]+/, '');
+  if (!GROUND.test(ground) && !GUESS.test(ground)) throw new Wrong(`--${q.name}: say in the same field what "${word}" rests on, with the place, like "${q.answers.includes('assumed') ? '' : `${word}, `}read: src/save.js:12" or "${q.answers.includes('assumed') ? '' : `${word}, `}seen: npm test, 2 red"`);
+  return { word, ground };
 }
 
 function said(o, name, what) {
@@ -104,7 +112,9 @@ function missingOf(o, level, extra) {
   if (level === 1) return { missing: [], page: '', reading: '' };
   const page = o.page ? readFileSync(o.page, 'utf8') : '';
   const reading = o.reading ? readFileSync(o.reading, 'utf8').trim() : '';
-  const missing = [...extra, ...PARTS].filter((t) => !part(page, t)).map((t) => `the part "${t}" of the plan`);
+  const missing = [...extra, ...PARTS, RESTS].filter((t) => !part(page, t)).map((t) => `the part "${t}" of the plan`);
+  const claims = part(page, RESTS).split('\n').filter((l) => l.trim());
+  for (const l of claims) if (!/\b(seen|read): *\S/i.test(l)) missing.push(`under "${RESTS}", look it up or try it, then write "seen: <what>" or "read: <place>": ${l.trim()}`);
   const open = openChangesOn(o.files);
   if (!open) console.log('GitHub gave no list of the open changes: look yourself whether one touches the same files.');
   for (const c of open ?? []) {
@@ -126,7 +136,9 @@ function start() {
   const here = read('git', 'rev-parse', '--show-prefix').trim();
   o.files = o.files.map((f) => posix.join(here, f));
   if (!/^\d+$/.test(o.lines ?? '')) throw new Wrong('--lines needs a rough number of new lines');
-  const answers = Object.fromEntries(questions.map((q) => [q.name, answerTo(q, o)]));
+  const given = questions.map((q) => [q, answerTo(q, o)]);
+  const answers = Object.fromEntries(given.map(([q, a]) => [q.name, a.word]));
+  const grounds = Object.fromEntries(given.map(([q, a]) => [q.name, a.ground]));
   const shown = {
     check: said(o, 'check', 'how one sees, from end to end, that it does what the ticket asks'),
     today: said(o, 'today', 'what that check shows now, before the change'),
@@ -138,14 +150,16 @@ function start() {
   if (open.length) throw new Wrong(`this ticket adds something that runs again and again or stands on its own, so answer these too, in words:\n${needed(open)}`);
   const alarms = (does) => questions.filter((q) => q.does === does && answers[q.name] === q.alarm);
   const stops = alarms('stop');
-  if (stops.length) {
+  const guessed = questions.filter((q) => GUESS.test(grounds[q.name]) && !stops.includes(q));
+  if (stops.length || guessed.length) {
     for (const q of stops) console.error(`Do not build yet: "${q.words}" is answered with "${q.alarm}".`);
+    for (const q of guessed) console.error(`Do not build yet: the answer to "${q.words}" is a guess.`);
     console.error('Settle that first: read the code, or try the smallest version that runs in a scratch folder. Then run this again.');
     return NEEDS_PLAN;
   }
   const found = chiefsWord(o, workLevel({ files: o.files.map((f) => [f, 0]), lines: Number(o.lines), raised: raisedBy(answers), limits }), before);
   const { missing, page, reading } = missingOf(o, found.level, [...(alarms('try').length ? [TRIED] : []), ...(answers['same-time'] === 'yes' ? [MODEL] : [])]);
-  const record = { ticket, level: found.level, programSaid: found.programSaid, raisedTo: found.raisedTo, why: found.why, lines: Number(o.lines), answers, inWords, ...shown, reader: o.reader, late: before && !before.missing ? before.late : Math.max(before?.late ?? 0, alreadyChanged()) };
+  const record = { ticket, level: found.level, programSaid: found.programSaid, raisedTo: found.raisedTo, why: found.why, lines: Number(o.lines), answers, grounds, inWords, ...shown, reader: o.reader, late: before && !before.missing ? before.late : Math.max(before?.late ?? 0, alreadyChanged()) };
   mkdirSync(dir, { recursive: true });
   console.log(`Level ${found.level}: ${found.why}.`);
   if (missing.length) {
@@ -154,7 +168,7 @@ function start() {
     return NEEDS_PLAN;
   }
   const plan = page ? `\n${page.trim()}\n\n## Read once by ${o.reader}\n\n${reading}\n` : '';
-  writeFileSync(out, `Level ${found.level}: ${found.why}.\n\nThe check: ${shown.check}\nToday it shows: ${shown.today}\nDocs: ${shown.docs}\n${onlyWhen.filter((q) => inWords[q.name]).map((q) => `${q.words} ${inWords[q.name]}\n`).join('')}${record.late ? `${lateLine(record)}\n` : ''}${plan}`);
+  writeFileSync(out, `Level ${found.level}: ${found.why}.\n\nThe check: ${shown.check}\nToday it shows: ${shown.today}\nDocs: ${shown.docs}\n${questions.map((q) => `${q.words} ${q.answers.includes('assumed') ? '' : `${answers[q.name]}, `}${grounds[q.name]}\n`).join('')}${onlyWhen.filter((q) => inWords[q.name]).map((q) => `${q.words} ${inWords[q.name]}\n`).join('')}${record.late ? `${lateLine(record)}\n` : ''}${plan}`);
   save({ ...record, missing: ['the note on the ticket'] });
   return 0;
 }
@@ -200,8 +214,8 @@ function started() {
 }
 
 function ask() {
-  const list = questions.map((q) => `  --${q.name} ${q.answers.join('|')}\n      ${q.words}${q.help ? `\n      (${q.help})` : ''}`);
-  console.log(`The questions, each answered with one word:\n${list.join('\n')}`);
+  const list = questions.map((q) => `  --${q.name} "${q.answers.includes('assumed') ? '<seen or read>: <place>' : `${q.answers.join('|')}, <seen or read>: <place>`}"\n      ${q.words}${q.help ? `\n      (${q.help})` : ''}`);
+  console.log(`The questions. Each answer says what it rests on: a file with its line, a command and what it showed, a page. A guess does not start; look it up or try it first:\n${list.join('\n')}`);
   if (onlyWhen.length) console.log(`Asked only when it fits, answered in words (a program decides it from the files and the finished change):\n${needed(onlyWhen)}`);
   return 0;
 }

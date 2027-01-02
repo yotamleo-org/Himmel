@@ -849,6 +849,20 @@ about how many new lines, and answers five questions:
 | What is the idea of the cause, or of the way to build it, based on: seen, read or assumed? | `basis` | `stop` when it is only assumed |
 | Does it add something that stands on its own and has never run here before? A new screen; a background job. | `new` | `try` |
 
+Four more are asked only when they fit. A program decides that from the files named at the
+start, and once more from the finished change in `minerva check`. They are answered in words:
+
+| Question | Name | Asked when |
+|---|---|---|
+| How often does this run, and what does it start each time? Each piece is fine, together they slow the computer down. | `often` | a hook, timer, watcher or server is new, or one that is there starts more programs |
+| What does nearly the same today, and why is that one not extended? | `nearest` | a hook, a timer, a service or the first table of a store is new |
+| What goes away because of this, when, and who does it? | `leaves` | the same |
+| Who switches it on, and when? If nobody does, when is it deleted? | `switched-on` | the same |
+
+Each answer says in the same field what it rests on: seen or read, with the place. A guess
+does not start: the agent looks it up or tries it, then answers again. In a plan every
+claim under "What this rests on" needs the same.
+
 It also writes down the check: how one sees, from end to end, that the change does
 what the ticket asks, and what that check shows today. A fault is made to happen
 first. And it names the page for users that changes with it, or says why none does.
@@ -868,8 +882,9 @@ agent asks for those before it builds, not at the end.
 
 ```bash
 himmelctl minerva                     # what to answer
-himmelctl minerva start 12 --lines 40 --same-time no --stays no --others no --basis seen \
-  --new no --check "walk over the gap: the player jumps" --today "the player falls" \
+himmelctl minerva start 12 --lines 40 --basis "seen: the player falls at level 2" \
+  --same-time "no, read: src/player.js:40" --stays "no, read: src/player.js" \
+  --others "no, read: src/player.js" --new "no, read: src/player.js:12" --check "walk over the gap: the player jumps" --today "the player falls" \
   --docs "none, the page already says it" src/player.js
 himmelctl minerva check 12            # has the change become larger than you said?
 himmelctl minerva show 12             # level, answers and the check, as JSON
