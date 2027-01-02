@@ -82,8 +82,8 @@ if [ -n "$OWNER" ]; then
 fi
 if [ -n "$UNTIL" ]; then
     [[ "$UNTIL" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || usage
-    e=$(date -u -d "$UNTIL" +%s 2>/dev/null || date -u -j -f %Y-%m-%d "$UNTIL" +%s 2>/dev/null) || usage # swallow-ok: the BSD form follows
-    [ "$(date -u -d "@$e" +%Y-%m-%d 2>/dev/null || date -u -r "$e" +%Y-%m-%d 2>/dev/null)" = "$UNTIL" ] || usage # swallow-ok: the BSD form follows
+    e=$(date -u -d "$UNTIL" +%s 2>/dev/null || date -u -j -f %Y-%m-%d "$UNTIL" +%s 2>/dev/null) || usage
+    [ "$(date -u -d "@$e" +%Y-%m-%d 2>/dev/null || date -u -r "$e" +%Y-%m-%d 2>/dev/null)" = "$UNTIL" ] || usage
 fi
 command -v jq >/dev/null 2>&1 || { echo "ticket-hold: jq not found" >&2; exit 1; }
 
@@ -118,7 +118,7 @@ chain_log() {
 
 t3_thread_state() {
     local out
-    # gnu-ok: chief kit is Linux-only; swallow-ok: an unreadable list reads as unreadable, which the caller treats as running
+    # gnu-ok: chief kit is Linux-only
     out=$(timeout -k 2 "${TICKET_HOLD_T3_TIMEOUT:-20}" bash "${TICKET_HOLD_T3_LIST:-${STATUS_DRIFT_T3_LIST:-$HERE/../../t3/thread-list.sh}}" --no-procs 2>/dev/null) || { echo unreadable; return 0; }
     jq -r --arg t "$1" '.threads | if type == "array" then ([.[] | select(.threadId == $t) | .state] | first // "absent") else "unreadable" end' <<<"$out" 2>/dev/null || echo unreadable
 }
@@ -206,14 +206,12 @@ if ! ts_jira edit "$KEY" "$FLAG" held >/dev/null 2>&1; then
     exit 1
 fi
 
-# swallow-ok: an unreadable ticket fails the read-back below as result=miss
 json=$(ts_jira get "$KEY" --json 2>/dev/null) || json=""
 if [ "$RELEASE" -eq 1 ]; then
     jqf='(.fields.labels | type == "array") and (.fields.labels | index("held") == null)'
 else
     jqf='(.fields.labels | type == "array") and (.fields.labels | index("held") != null)'
 fi
-# swallow-ok: anything but a literal true is the miss branch
 if [ "$(jq -r "$jqf" <<<"$json" 2>/dev/null)" != true ]; then
     row result=miss stage=readback
     echo "ticket-hold: $KEY: the held label did not read back" >&2
@@ -222,10 +220,8 @@ fi
 
 FROMST="" MOVEFAIL=0
 if [ "$RELEASE" -eq 0 ]; then
-    # swallow-ok: an unreadable status is not In Progress, so the ticket is left as it is
     st=$(jq -r '.fields.status.name // ""' <<<"$json" 2>/dev/null)
     if [ "$st" = "In Progress" ]; then
-        # swallow-ok: an unreadable status after the move is no proof it moved
         if ts_jira transition "$KEY" "To Do" >/dev/null 2>&1 && [ "$(ts_jira get "$KEY" --json 2>/dev/null | jq -r '.fields.status.name // ""' 2>/dev/null)" = "To Do" ]; then FROMST=$st; else MOVEFAIL=1; fi
     fi
 fi

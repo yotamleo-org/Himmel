@@ -38,7 +38,7 @@ while [ "$#" -gt 0 ]; do
         *) echo "usage: red-main-postmortem.sh [--repo DIR]" >&2; exit 2 ;;
     esac
 done
-[ -n "$repo" ] || repo="$(git -C "$HERE" rev-parse --show-toplevel 2>/dev/null)" || exit 0  # swallow-ok: no checkout, nothing to postmortem
+[ -n "$repo" ] || repo="$(git -C "$HERE" rev-parse --show-toplevel 2>/dev/null)" || exit 0
 gh_bin="${RED_MAIN_GH:-}"
 if [ -z "$gh_bin" ]; then
     gh_bin="$HERE/../../lib/gh-read.sh"

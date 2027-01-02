@@ -92,9 +92,9 @@ uk() { CLASS=UNKNOWN; REASON="$1"; return 1; }
 
 scratch_fetch() {
     local url def alt pr="$1"
-    url=$(ag config --local remote.origin.url 2>/dev/null) || url=""  # swallow-ok: no origin url fails the later nwo check
+    url=$(ag config --local remote.origin.url 2>/dev/null) || url=""
     [ -n "$url" ] || return 1
-    def=$(ag symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null) || def=""  # swallow-ok: no origin HEAD falls back to main
+    def=$(ag symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null) || def=""
     def="${def#origin/}"
     [ -n "$def" ] || def=main
     : "$def"
@@ -234,7 +234,7 @@ judge_adds() {
     : > "$W/f5"
     [ -n "$qid" ] || return 0
     go_trust_verdict "$(handover_root)" "$qid" "$H" "$ANCHOR" "$PR" > /dev/null 2>&1 || return 0
-    scope=$(go_verdict_scope "$ANCHOR" 2>/dev/null) || return 0  # swallow-ok: no verdict scope means no judge additions
+    scope=$(go_verdict_scope "$ANCHOR" 2>/dev/null) || return 0
     for f in "$(handover_root)/$scope/verdicts/$qid"/*.md; do
         [ -f "$f" ] || continue
         grep -qF "$H" "$f" || continue
@@ -246,12 +246,12 @@ judge_adds() {
 provable_reason() {
     local p="$1" row tier cov
     is_js_suite "$p" && { printf 'js-suite'; return; }
-    cov=$(bash "$ANCHOR/scripts/handover/suite-coverage.sh" --runner "$ANCHOR/scripts/ci/run-shell-tests.sh" --root "$ANCHOR" "$p" 2>/dev/null) || cov=""  # swallow-ok: no coverage line is not-in-pr-ci, the structural side
+    cov=$(bash "$ANCHOR/scripts/handover/suite-coverage.sh" --runner "$ANCHOR/scripts/ci/run-shell-tests.sh" --root "$ANCHOR" "$p" 2>/dev/null) || cov=""
     case "$cov" in *"runs in PR CI (cap "[0-9]*"s)") ;; *) printf 'not-in-pr-ci'; return ;; esac
-    row=$(sg show refs/b:scripts/ci/suite-durations.tsv 2>/dev/null | awk -F'\t' -v s="$p" '$1 == s { print $2; exit }')  # swallow-ok: a missing row means no row
-    [ -n "$row" ] || row=$(sg show refs/h:scripts/ci/suite-durations.tsv 2>/dev/null | awk -F'\t' -v s="$p" '$1 == s { print $2; exit }')  # swallow-ok: a missing row means no row
+    row=$(sg show refs/b:scripts/ci/suite-durations.tsv 2>/dev/null | awk -F'\t' -v s="$p" '$1 == s { print $2; exit }')
+    [ -n "$row" ] || row=$(sg show refs/h:scripts/ci/suite-durations.tsv 2>/dev/null | awk -F'\t' -v s="$p" '$1 == s { print $2; exit }')
     case "$row" in ''|*[!0-9]*) ;; *) [ "$row" -le "$INTERACTION_FLOOR_MAX_SECS" ] || { printf 'duration'; return; } ;; esac
-    tier=$(sg show refs/b:scripts/ci/suite-tiers.tsv 2>/dev/null | awk -F'\t' -v s="$p" '$1 == s { print $2; exit }')  # swallow-ok: a missing row means no tier
+    tier=$(sg show refs/b:scripts/ci/suite-tiers.tsv 2>/dev/null | awk -F'\t' -v s="$p" '$1 == s { print $2; exit }')
     [ "$tier" != quarantine ] || { printf 'quarantine'; return; }
     return 0
 }
@@ -482,7 +482,7 @@ classify_core() {
     DEADLINE=$((SECONDS + CLASSIFY_LIMIT))
     sg cat-file -e "$B0^{commit}" 2>/dev/null || { uk missing-object; return 1; }
     if [ "$B" = "$B0" ] || sg diff --quiet "$B0" "$B" 2>/dev/null; then CLASS=NONE; return 0; fi
-    T=$(sg merge-tree --write-tree --no-messages refs/b refs/h 2>/dev/null)  # swallow-ok: the exit code is branched on below
+    T=$(sg merge-tree --write-tree --no-messages refs/b refs/h 2>/dev/null)
     case $? in
         0) ;;
         1) CLASS=CONFLICT; return 0 ;;
@@ -599,7 +599,7 @@ run_classify() {
     scratch_init || { CLASS=UNKNOWN; REASON=fetch; return 1; }
     if ! scratch_fetch "$PR"; then CLASS=UNKNOWN REASON=fetch; return 1; fi
     if [ -n "$since" ] && [ "$since" != ci ] && [ "$since" != merge-base ] && ! sg cat-file -e "$since^{commit}" 2>/dev/null; then
-        GIT_TERMINAL_PROMPT=0 ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 120} env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE git -C "$S/repo" -c core.hooksPath=/dev/null fetch -q --no-tags "$(ag config --local remote.origin.url)" "$since" > /dev/null 2>&1 || true  # swallow-ok: a failed top-up fetch surfaces as a missing object later
+        GIT_TERMINAL_PROMPT=0 ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 120} env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE git -C "$S/repo" -c core.hooksPath=/dev/null fetch -q --no-tags "$(ag config --local remote.origin.url)" "$since" > /dev/null 2>&1 || true
     fi
     [ "$ST_ACTIVE" -ne 1 ] || st_pre_classify
     CLASSIFIED=1 ST_PRIMARY=1
@@ -725,7 +725,7 @@ inv_overall() {
 suite_state() {
     local dir="$1" s="$2" esc mline mrc skipped
     esc=$(printf '%s' "$s" | sed 's/[.[\*^$+?(){}|]/\\&/g')
-    mline=$(grep -E "^(ran [0-9]+|skip|unrun|notfound) ${esc}\$" "$dir/manifest" 2>/dev/null | head -n 1)  # swallow-ok: no manifest line is the unrun branch
+    mline=$(grep -E "^(ran [0-9]+|skip|unrun|notfound) ${esc}\$" "$dir/manifest" 2>/dev/null | head -n 1)
     mrc=$(printf '%s\n' "$mline" | sed -n 's/^ran \([0-9]*\) .*/\1/p')
     if grep -qE "^CAP-ALERT (\./)?${esc}( |\$)" "$dir/log" || grep -qE "(^|[^A-Za-z0-9_/.-])(\./)?${esc}( |\$)" "$dir/fail/cap-alerts.txt" 2>/dev/null \
         || grep -qE "^\[NO-RETRY\] (\./)?${esc} .*exceeded its [0-9]+s cap" "$dir/log" || grep -qE "^CAP-FAIL (\./)?${esc}( |\$)" "$dir/log" \
@@ -774,7 +774,7 @@ FLOOR_CAP_SECS=120
 
 floor_over_budget() {
     local s
-    FLOOR_N=$(grep -c . "$W/floor" 2>/dev/null) || FLOOR_N=0  # swallow-ok: an unreadable floor counts zero and is judged empty above
+    FLOOR_N=$(grep -c . "$W/floor" 2>/dev/null) || FLOOR_N=0
     FLOOR_EST=0
     while IFS= read -r s; do
         [ -n "$s" ] || continue
@@ -912,11 +912,11 @@ cmd_prove() {
     rcs=$(awk '{ for (i = 1; i <= NF; i++) if (index($i, "rc=") == 1) printf "%s%s", (n++ ? "," : ""), substr($i, 4) }' "$W/suites.out")
     n=$(wc -l < "$W/suites.out" | tr -d ' ')
     body=$(printf 'schema=himmel-interaction-proof-v3\nb0=%s\nb0_source=%s\nci_run=%s\npr=%s\nhead_sha=%s\nbase_sha=%s\nmerge_base=%s\ncombined_tree_sha=%s\ncombined_commit_sha=%s\nclass=INTERACTION\nedges=%s\nfloor=%s\nfloor_sha256=%s\njudge_qid=%s\n%s\nsuites_run=%s\nexit_codes=%s\nresult=%s\nkind=%s\nreason=%s\nclassifier_id=%s\nrunner=current-base-interaction.sh@%s\nsigner=chief\nfamily=%s\nat=%s' \
-        "$B0" "$B0_SOURCE" "$CI_RUN" "$PR" "$H" "$B" "$A" "$T" "$TP" "$EDGES" "$FLOOR" "$fsha" "${judge:--}" "$lines" "$n" "$rcs" "$res" "$kind" "$reason" "$cid" "$(ag rev-parse HEAD 2>/dev/null)" "${HIMMEL_VERDICT_MODEL:-unknown}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)")  # swallow-ok: the record head is advisory
+        "$B0" "$B0_SOURCE" "$CI_RUN" "$PR" "$H" "$B" "$A" "$T" "$TP" "$EDGES" "$FLOOR" "$fsha" "${judge:--}" "$lines" "$n" "$rcs" "$res" "$kind" "$reason" "$cid" "$(ag rev-parse HEAD 2>/dev/null)" "${HIMMEL_VERDICT_MODEL:-unknown}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)")
     record_write "$rec" "$body" || { echo "current-base-interaction: cannot write the proof record $rec" >&2; exit 2; }
     printf 'result=%s\nkind=%s\nreason=%s\nrecord=%s\nbase=%s\n' "$res" "$kind" "$reason" "$rec" "$B"
     printf '%s\n' "$lines"
-    find "$(rec_dir)/logs" -mindepth 2 -maxdepth 2 -type d -mtime +14 -exec rm -rf {} + 2>/dev/null || true  # swallow-ok: log pruning is best effort
+    find "$(rec_dir)/logs" -mindepth 2 -maxdepth 2 -type d -mtime +14 -exec rm -rf {} + 2>/dev/null || true
     case "$res:$kind" in
         PASS:*) exit 0 ;;
         FAIL:*) exit 1 ;;
@@ -1119,7 +1119,7 @@ cmd_status() {
             case "$proof" in
                 proof:*)
                     f="$(rec_dir)/$PR.$H.$b0"
-                    psha=$(sha256_stdin < "$f" 2>/dev/null) || psha=""  # swallow-ok: an unreadable file is an unmatched proof
+                    psha=$(sha256_stdin < "$f" 2>/dev/null) || psha=""
                     if [ "$psha" != "${proof#proof:}" ] || ! rec_explicit "$f" "$b0" "${judge:--}"; then DISP="unproven:proof-mismatch"; status_refuse "proof" "$prove_cmd" 1; fi
                     st_done 0 compatible "$psha" - -
                     printf 'INTERACTION-DISPOSITION compatible\n'
@@ -1185,8 +1185,8 @@ cmd_classify() {
 
 dur_secs() {
     local p="$1" row
-    row=$(sg show refs/b:scripts/ci/suite-durations.tsv 2>/dev/null | awk -F'\t' -v s="$p" '$1 == s { print $2; exit }')  # swallow-ok: a missing row means no row
-    [ -n "$row" ] || row=$(sg show refs/h:scripts/ci/suite-durations.tsv 2>/dev/null | awk -F'\t' -v s="$p" '$1 == s { print $2; exit }')  # swallow-ok: a missing row means no row
+    row=$(sg show refs/b:scripts/ci/suite-durations.tsv 2>/dev/null | awk -F'\t' -v s="$p" '$1 == s { print $2; exit }')
+    [ -n "$row" ] || row=$(sg show refs/h:scripts/ci/suite-durations.tsv 2>/dev/null | awk -F'\t' -v s="$p" '$1 == s { print $2; exit }')
     case "$row" in ''|*[!0-9]*) row=$(suite_secs "$LOGDIR/tprime" "$p") ;; esac
     case "$row" in ''|*[!0-9]*) row=0 ;; esac
     printf '%s' "$row"
@@ -1246,10 +1246,10 @@ replay_witness() {
     WIT_ROW=$(replay_row witness "$b")
     [ "$R_CLASS" = INTERACTION ] || { ok=0; why="class=$R_CLASS"; }
     case ",$R_FLOOR," in *",$wsuite,"*) ;; *) ok=0; why="$why floor-lacks-suite" ;; esac
-    [ "$PROVABLE" = yes ] || [ "$R_FKIND" = budget ] || { ok=0; why="$why not-eligible:$PROVABLE floor=$R_FLOOR x2=$(head -n 8 "$S/x2.wit" 2>/dev/null | tr "\t\n" ">;")"; }  # swallow-ok: the diagnostic only decorates a miss line
+    [ "$PROVABLE" = yes ] || [ "$R_FKIND" = budget ] || { ok=0; why="$why not-eligible:$PROVABLE floor=$R_FLOOR x2=$(head -n 8 "$S/x2.wit" 2>/dev/null | tr "\t\n" ">;")"; }
     if [ "$R_FKIND" = budget ]; then budgeted=1; else [ "$R_FRES" = FAIL ] || { ok=0; why="$why result=$R_FRES"; }; fi
     classify_core "$inc" "" || true
-    case "$CLASS" in NONE|DISJOINT) ;; *) ok=0; why="$why increment=$CLASS($EDGES) $(head -n 6 "$W/x2.pairs" 2>/dev/null | tr "\t\n" ">;")" ;; esac  # swallow-ok: the diagnostic only decorates a miss line
+    case "$CLASS" in NONE|DISJOINT) ;; *) ok=0; why="$why increment=$CLASS($EDGES) $(head -n 6 "$W/x2.pairs" 2>/dev/null | tr "\t\n" ">;")" ;; esac
     if [ "$ok" -eq 1 ] && [ "$budgeted" -eq 1 ]; then printf 'T1 witness PASS (INTERACTION, %s in the floor, floor %s suites %ss is over budget so it falls back to a merge of main that runs it, increment DISJOINT)\n' "$wsuite" "$(printf '%s' "$R_FLOOR" | tr ',' '\n' | grep -c .)" "$R_FSECS"; return 0; fi
     if [ "$ok" -eq 1 ]; then printf 'T1 witness PASS (INTERACTION, %s in the floor, eligible, FAIL control-confirmed, increment DISJOINT, floor %s suites %ss within budget)\n' "$wsuite" "$(printf '%s' "$R_FLOOR" | tr ',' '\n' | grep -c .)" "$R_FSECS"; return 0; fi
     printf 'T1 witness MISS (%s)\n' "$why"
@@ -1338,9 +1338,9 @@ cmd_replay() {
     caller_refused && { echo "current-base-interaction: replay executes suites and is chief-only" >&2; exit 3; }
     REPLAY_PROVED=0 REPLAY_CAP=40 INTERACTION_REPLAY=1
     scratch_init || { echo "current-base-interaction: no scratch" >&2; exit 2; }
-    url=$(ag config --local remote.origin.url 2>/dev/null) || url=""  # swallow-ok: no origin url stops the replay below
+    url=$(ag config --local remote.origin.url 2>/dev/null) || url=""
     [ -n "$url" ] || { echo "current-base-interaction: no origin url" >&2; exit 2; }
-    def=$(ag symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null) || def=""  # swallow-ok: no origin HEAD falls back to main
+    def=$(ag symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null) || def=""
     def="${def#origin/}"; [ -n "$def" ] || def=main
     nwo="${url%.git}"; nwo="${nwo#*github.com[:/]}"
     mkdir -p "$S/repo/.git/objects/info" || exit 2
@@ -1356,14 +1356,14 @@ cmd_replay() {
     for chunk in "$S"/fetch.chunk.*; do
         [ -f "$chunk" ] || continue
         # shellcheck disable=SC2046
-        sgt fetch -q --no-tags "$url" $(cat "$chunk") > /dev/null 2>&1 || true  # swallow-ok: a head that cannot be fetched is skipped as unreplayable
+        sgt fetch -q --no-tags "$url" $(cat "$chunk") > /dev/null 2>&1 || true
     done
     : > "$S/rows.tsv"; : > "$S/pairmeta.tsv"
     while IFS=$'\t' read -r n p b; do
         [ "$rows" -lt "$limit" ] || break
         [ -n "$b" ] || continue
         h=$(sg rev-parse --verify -q "refs/replay/$n") || continue
-        a=$(sg merge-base "$b" "$h" 2>/dev/null) || continue  # swallow-ok: no merge base is an unreplayable pair
+        a=$(sg merge-base "$b" "$h" 2>/dev/null) || continue
         [ "$a" != "$b" ] || continue
         replay_one "$n" "$h" "$b" "$p" || continue
         replay_row "$n" "$b" >> "$S/rows.tsv"

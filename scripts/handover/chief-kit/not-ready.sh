@@ -51,8 +51,8 @@ if [ -z "$specs" ]; then
     # shellcheck source=../../lib/user-slug.sh
     . "$LIB/user-slug.sh"
     load_dotenv HANDOVER_DIR 2>/dev/null || true
-    root="$(handover_root 2>/dev/null)" || root=""  # swallow-ok: no root leaves specs empty and the round read is blind
-    slug="$(cd "$HERE/../../.." && user_slug 2>/dev/null)" || slug=""  # swallow-ok: no slug leaves specs empty and the round read is blind
+    root="$(handover_root 2>/dev/null)" || root=""
+    slug="$(cd "$HERE/../../.." && user_slug 2>/dev/null)" || slug=""
     if [ -n "$root" ] && [ -n "$slug" ]; then specs="$root/$slug/himmel/specs"; fi
 fi
 
@@ -66,7 +66,7 @@ fi
 if [ -z "$primary" ]; then
     # shellcheck source=../../lib/git-clean.sh
     . "$LIB/git-clean.sh"
-    common="$(git_clean -C "$HERE" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || common=""  # swallow-ok: no repository falls back to this checkout
+    common="$(git_clean -C "$HERE" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || common=""
     [ -n "$common" ] || common="$HERE/../../../.git"
     primary="$(dirname "$common")"
 fi

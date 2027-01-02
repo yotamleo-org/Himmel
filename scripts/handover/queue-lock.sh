@@ -736,7 +736,7 @@ EOF
 _ql_halted_marker() {
     local doc="$1" session="$2" how="$3" tail=""
     [ -n "$doc" ] && [ -f "$doc" ] || return 0
-    tail=$( . "$_QL_SCRIPT_DIR/../lib/worker-tail-status.sh" 2>/dev/null && worker_tail_status "$doc" ) || tail=""  # swallow-ok: an unreadable tail reads as no marker, so no HALTED is written
+    tail=$( . "$_QL_SCRIPT_DIR/../lib/worker-tail-status.sh" 2>/dev/null && worker_tail_status "$doc" ) || tail=""
     case "$tail" in ''|WRAPPED|HALTED) return 0 ;; esac
     local tmo="${QUEUE_LOCK_HALTED_TIMEOUT_SECS:-10}"
     case "$tmo" in ''|*[!0-9]*) tmo=10 ;; esac
@@ -1109,7 +1109,6 @@ _ql_claim_take() {
     local claim="${lockdir}.claim" created=0
     if [ -n "$now_epoch" ] && [ -d "$claim" ]; then
         local claim_mtime claim_owner
-        # swallow-ok: an unreadable brand is release-unverified, so expiry refuses rather than deleting an unknown claim
         claim_owner=$(cat "$claim/owner" 2>/dev/null) || claim_owner="release-unverified"
         case "$claim_owner" in
             ''|release-*)
@@ -1691,11 +1690,11 @@ queue_lock_release() {
         case "$f_ttl" in ''|*[!0-9]*) f_ttl=21600 ;; esac
         if _ql_owner_provably_dead "$lockdir" "$f_ttl"; then
             f_doc=$(_ql_json_field "$lockdir/owner.json" handover)
-            f_raw=$(cat "$lockdir/owner.json" 2>/dev/null) || f_raw=""  # swallow-ok: an unreadable owner.json leaves f_raw empty, so the re-check below writes no HALTED
+            f_raw=$(cat "$lockdir/owner.json" 2>/dev/null) || f_raw=""
         fi
         _ql_test_pause forced-proved
         [ -z "$_QL_FORCE_ABORT" ] || return "$_QL_FORCE_ABORT"
-        [ "$(cat "$lockdir/owner.json" 2>/dev/null)" = "$f_raw" ] || f_doc=""  # swallow-ok: an unreadable owner.json differs from f_raw, so no HALTED is written
+        [ "$(cat "$lockdir/owner.json" 2>/dev/null)" = "$f_raw" ] || f_doc=""
         _ql_halted_marker "$f_doc" "$f_session" "a forced release (QUEUE_LOCK_FORCE_RELEASE=1)"
         [ -z "$_QL_FORCE_ABORT" ] || return "$_QL_FORCE_ABORT"
         _ql_release_remove "$lockdir" "" "" 1 "$f_claim_token" || f_rc=$?

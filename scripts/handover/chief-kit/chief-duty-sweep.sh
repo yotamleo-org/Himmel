@@ -43,7 +43,7 @@ pr_read_bin="${CHIEF_DUTY_SWEEP_GH:-$GH_READ_BIN}"
 delta_bin="${CHIEF_DUTY_SWEEP_DELTA:-$HERE/delta-class.sh}"
 owe_bin="${CHIEF_DUTY_SWEEP_OWE:-$HERE/owe.sh}"
 kit="$HERE"
-anchor="$(git -C "$REPO" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" && anchor="${anchor%/.git}" || anchor="$REPO"  # swallow-ok: no repo means this checkout stands in for the anchor in the printed commands
+anchor="$(git -C "$REPO" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" && anchor="${anchor%/.git}" || anchor="$REPO"
 
 silent_owed_rows() {
     local label text
@@ -78,7 +78,7 @@ unread() { add "DUTY? $1 unread"; }
 short() { printf '%s' "${1:0:7}"; }
 
 fleet_ok=1
-fleet_rows=$(jq -r '(.workers // [])[]? | [(.label // ""), (.doc // ""), (.lane // "unknown")] | @tsv' "$from" 2>/dev/null) || fleet_rows=""  # swallow-ok: an unreadable manifest reads as no workers, named below
+fleet_rows=$(jq -r '(.workers // [])[]? | [(.label // ""), (.doc // ""), (.lane // "unknown")] | @tsv' "$from" 2>/dev/null) || fleet_rows=""
 if ! jq -e '.workers | type == "array" and all(.[]; type == "object" and all((.label, .doc, .lane); . == null or type == "string"))' "$from" >/dev/null 2>&1; then
     unread "fleet"
     fleet_rows=""
@@ -88,8 +88,8 @@ fi
 ticket_key() { printf '%s' "$1" | grep -oiE '[a-z]+-[0-9]+' | head -n 1 | tr '[:lower:]' '[:upper:]'; }
 last_bullet() {
     local body
-    body=$(sed -n '/^## Results/,$p' "$1" 2>/dev/null)  # swallow-ok: an unreadable doc reads as no bullet
-    [ -n "$body" ] || body=$(sed -n 'p' "$1" 2>/dev/null)  # swallow-ok: a doc with no Results heading is scanned whole
+    body=$(sed -n '/^## Results/,$p' "$1" 2>/dev/null)
+    [ -n "$body" ] || body=$(sed -n 'p' "$1" 2>/dev/null)
     printf '%s\n' "$body" | sed -nE '/^- /p' | tail -n 1 | tr '\t' ' '
 }
 bullet_marker() {
@@ -116,12 +116,12 @@ any_owner() {
 proj_repo="$REPO"
 if [ -f "$doc" ]; then
     # shellcheck disable=SC2016
-    doc_project="$(sed -n 's/.*The project this console is FOR is \*\*`\([^`]*\)`\*\*.*/\1/p' "$doc" 2>/dev/null | head -n 1)"  # swallow-ok: an unreadable doc names no project, so this checkout stands in
+    doc_project="$(sed -n 's/.*The project this console is FOR is \*\*`\([^`]*\)`\*\*.*/\1/p' "$doc" 2>/dev/null | head -n 1)"
     case "$doc_project" in /*) proj_repo="$doc_project" ;; esac
 fi
 origin_slug() {
     local s
-    s=$(git -C "$1" remote get-url origin 2>/dev/null | sed -nE '/^(git@github\.com:|https?:\/\/([^@\/]+@)?github\.com\/|ssh:\/\/([^@\/]+@)?github\.com\/)/{s#^(git@github\.com:|https?://([^@/]+@)?github\.com/|ssh://([^@/]+@)?github\.com/)(.*)$#\4#;s#\.git$##;p;}')  # swallow-ok: no origin means no slug, so the rerun is held
+    s=$(git -C "$1" remote get-url origin 2>/dev/null | sed -nE '/^(git@github\.com:|https?:\/\/([^@\/]+@)?github\.com\/|ssh:\/\/([^@\/]+@)?github\.com\/)/{s#^(git@github\.com:|https?://([^@/]+@)?github\.com/|ssh://([^@/]+@)?github\.com/)(.*)$#\4#;s#\.git$##;p;}')
     case "$s" in ''|*[!A-Za-z0-9_./-]*|/*|*/|*/*/*) return 0 ;; */*) printf '%s' "$s" ;; esac
 }
 pr_pin=$(origin_slug "$proj_repo")
@@ -136,8 +136,8 @@ read_prs() {
     else
         [ -n "$pr_pin" ] || return 1
         if [ -s "$cache" ]; then
-            age=$(( $(date +%s) - $(stat -c %Y "$cache" 2>/dev/null || stat -f %m "$cache" 2>/dev/null || echo 0) ))  # gnu-ok: Linux-only kit; swallow-ok: an unreadable cache reads as old, so the list is read live
-            [ "$age" -lt 300 ] && raw=$(cat "$cache" 2>/dev/null)  # swallow-ok: a failed cache read falls through to a live read
+            age=$(( $(date +%s) - $(stat -c %Y "$cache" 2>/dev/null || stat -f %m "$cache" 2>/dev/null || echo 0) ))  # gnu-ok: Linux-only kit
+            [ "$age" -lt 300 ] && raw=$(cat "$cache" 2>/dev/null)
         fi
         if [ -z "$raw" ]; then
             raw=$(cd "$proj_repo" && GH_HOST=github.com GH_REPO="$pr_pin" timeout -k 2 30 "$pr_read_bin" pr list --limit 200 --json number,headRefName,headRefOid,isDraft,isCrossRepository,baseRefName 2>/dev/null) || return 1
@@ -242,7 +242,7 @@ emit_items() {
 }
 if [ "$resume_only" = 1 ]; then
     if [ "$fleet_ok" = 1 ] && [ "$prs_ok" = 1 ]; then
-        notes=$(cat "$notes_file" 2>/dev/null) || notes=""  # swallow-ok: an unreadable notes file fails the trailer check below
+        notes=$(cat "$notes_file" 2>/dev/null) || notes=""
         if ! notes_complete "$notes"; then unread "resume-notes"
         elif rows=$(resume_unowned_rows "$notes"); then add "$rows"
         else unread "chief-doc"; fi
@@ -270,7 +270,7 @@ verdict_heads() {
         q="${f#"$bucket"/verdicts/}"; q="${q%%/*}"
         case "$q" in go-pr-*|dsk[0-9]*) continue ;; esac
 # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
-        h=$(sed -nE 's/.*for head `([0-9a-f]{40})`.*/\1/p' "$f" 2>/dev/null | head -n 1)  # swallow-ok: a record that names no head is skipped
+        h=$(sed -nE 's/.*for head `([0-9a-f]{40})`.*/\1/p' "$f" 2>/dev/null | head -n 1)
         [ -n "$h" ] && printf '%s %s %s\n' "$q" "$h" "$f"
     done
 }
@@ -298,7 +298,7 @@ while IFS=$'\t' read -r label ldoc lane; do
     gofile="$go_root/.locks/go/$pr.$head"
     if [ -n "$go_root" ] && [ -e "$gofile" ]; then
         [ "$lane" != native ] || continue
-        gm=$(stat -c %Y "$gofile" 2>/dev/null || stat -f %m "$gofile" 2>/dev/null) || continue  # gnu-ok: Linux-only kit; swallow-ok: an unreadable GO file reads as not there
+        gm=$(stat -c %Y "$gofile" 2>/dev/null || stat -f %m "$gofile" 2>/dev/null) || continue  # gnu-ok: Linux-only kit
         age=$(( now - gm )); [ "$age" -ge 0 ] || age=0
         [ "$age" -ge 600 ] || continue
         ct=$(sed -n 's/^contract=//p' "$gofile" | head -n 1)
@@ -339,9 +339,9 @@ while IFS=$'\t' read -r label ldoc lane; do
     fi
     vh=$(verdict_heads "$pr")
     if [ -n "$vh" ] && ! printf '%s\n' "$vh" | awk -v h="$head" '$2 == h { f = 1 } END { exit !f }'; then
-        newest=$(printf '%s\n' "$vh" | while read -r q h f; do printf '%s %s %s %s\n' "$(stat -c %Y "$f" 2>/dev/null || stat -f %m "$f" 2>/dev/null || echo 0)" "$q" "$h" "$f"; done | sort -rn | head -n 1)  # gnu-ok: Linux-only kit; swallow-ok: an unreadable record sorts last
+        newest=$(printf '%s\n' "$vh" | while read -r q h f; do printf '%s %s %s %s\n' "$(stat -c %Y "$f" 2>/dev/null || stat -f %m "$f" 2>/dev/null || echo 0)" "$q" "$h" "$f"; done | sort -rn | head -n 1)  # gnu-ok: Linux-only kit
         jq_q=$(printf '%s' "$newest" | cut -d' ' -f2); jh=$(printf '%s' "$newest" | cut -d' ' -f3); jf=$(printf '%s' "$newest" | cut -d' ' -f4-)
-        dj=$(sed -nE 's/^delta-judged: ([0-9a-f]{40})\r?$/\1/p' "$jf" 2>/dev/null | head -n 1)  # swallow-ok: a record with no delta-judged line is a real record
+        dj=$(sed -nE 's/^delta-judged: ([0-9a-f]{40})\r?$/\1/p' "$jf" 2>/dev/null | head -n 1)
         noop_open=0
         if [ -n "$dj" ]; then
             real=$(printf '%s\n' "$vh" | awk -v d="$dj" '$2 == d { print; exit }')
@@ -356,7 +356,7 @@ while IFS=$'\t' read -r label ldoc lane; do
         elif [ -z "${CHIEF_DUTY_SWEEP_DELTA:-}" ] && ! { git -C "$REPO" cat-file -e "$jh^{commit}" && git -C "$REPO" cat-file -e "$head^{commit}"; } 2>/dev/null; then
             cls="?"
         else
-            cls=$(cd "$REPO" && timeout -k 1 5 "$delta_bin" --verdict-file "$jf" "$jh" "$head" 2>/dev/null | head -n 1) || cls=""  # swallow-ok: a failed call fails closed to trust below
+            cls=$(cd "$REPO" && timeout -k 1 5 "$delta_bin" --verdict-file "$jf" "$jh" "$head" 2>/dev/null | head -n 1) || cls=""
             case "$cls" in none|finding|trust) ;; *) cls=trust ;; esac
         fi
         case "$cls" in
@@ -434,7 +434,7 @@ runs_file="${CHIEF_DUTY_SWEEP_RUNS:-$state/tick-ciguard-runs.json}"
 runs_ok=0
 if [ -f "$runs_file" ] && jq -e 'type == "array"' "$runs_file" >/dev/null 2>&1; then
     runs_ok=1
-    if [ -z "${CHIEF_DUTY_SWEEP_RUNS:-}" ] && [ $(( $(date +%s) - $(stat -c %Y "$runs_file" 2>/dev/null || stat -f %m "$runs_file" 2>/dev/null || echo 0) )) -gt 1800 ]; then runs_ok=0; fi  # gnu-ok: Linux-only kit; swallow-ok: an unreadable cache reads as old, which is reported as unread
+    if [ -z "${CHIEF_DUTY_SWEEP_RUNS:-}" ] && [ $(( $(date +%s) - $(stat -c %Y "$runs_file" 2>/dev/null || stat -f %m "$runs_file" 2>/dev/null || echo 0) )) -gt 1800 ]; then runs_ok=0; fi  # gnu-ok: Linux-only kit
 fi
 if [ -z "${CHIEF_DUTY_SWEEP_RUNS:-}" ] && [ "$pr_pin" != "$(origin_slug "$REPO")" ]; then runs_ok=0; fi
 if [ "$runs_ok" = 0 ]; then unread "ciguard"; fi
@@ -465,7 +465,7 @@ if [ "$prs_ok" = 1 ] && [ "$runs_ok" = 1 ]; then
             add "$(printf 'DUTY ci-masked %s :: CI run %s cancelled x%s at this head after a green run :: next: gh run view %s --attempt %s; who cancelled: the cancel-runs pace file' "$id" "$rid" "$att" "$rid" "$att")"
             continue
         fi
-        rc_line=$(awk -v r="$rid" '$1 == "result" && $2 == r { print $3 }' "$reruns" 2>/dev/null | tail -n 1)  # swallow-ok: no reruns file is no rerun
+        rc_line=$(awk -v r="$rid" '$1 == "result" && $2 == r { print $3 }' "$reruns" 2>/dev/null | tail -n 1)
         if grep -qs "^reserve [0-9]* $pr $head $rid\$" "$reruns"; then
             if [ -z "$rc_line" ]; then
                 add "$(printf 'DUTY ci-masked %s :: CI run %s cancelled at this head after a green run; a rerun is reserved with no result yet, outcome unknown :: next: gh run view %s, then gh run rerun %s -R %s if no rerun started' "$id" "$rid" "$rid" "$rid" "$slug")"
@@ -477,7 +477,7 @@ if [ "$prs_ok" = 1 ] && [ "$runs_ok" = 1 ]; then
             continue
         fi
         hold=""
-        pace="${CANCEL_RUNS_PACE_STATE:-$(git -C "$proj_repo" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)/cancel-runs-pace}"  # swallow-ok: no git dir means no pace file, so nothing is held back for a drain
+        pace="${CANCEL_RUNS_PACE_STATE:-$(git -C "$proj_repo" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)/cancel-runs-pace}"
         if [ -z "$hold" ] && [ -r "$pace" ]; then
             newest=$(awk '/^[0-9]+$/ && $1 > m { m = $1 } END { print m + 0 }' "$pace" 2>/dev/null)  # swallow-ok: an unreadable pace file holds nothing back
             if [ "${newest:-0}" -gt 0 ] && [ $(( now - newest )) -lt 3600 ]; then hold="drain $(( (now - newest) / 60 ))m ago"; fi
@@ -488,7 +488,7 @@ if [ "$prs_ok" = 1 ] && [ "$runs_ok" = 1 ]; then
         if [ -z "$hold" ]; then
             ( himmel_flock -w 5 9 || exit 3  # prim-ok: Linux-only kit, flock serialises the reserve row
               ! grep -qs "^reserve [0-9]* $pr $head $rid\$" "$reruns" || exit 6
-              hour=$(awk -v n="$now" '$1 == "reserve" && $2 > n - 3600 { c++ } END { print c + 0 }' "$reruns" 2>/dev/null)  # swallow-ok: no reruns file counts zero reruns
+              hour=$(awk -v n="$now" '$1 == "reserve" && $2 > n - 3600 { c++ } END { print c + 0 }' "$reruns" 2>/dev/null)
               [ "${hour:-0}" -lt 10 ] || exit 4
               printf 'reserve %s %s %s %s\n' "$now" "$pr" "$head" "$rid" >> "$reruns" || exit 5
             ) 9> "$state/chief-duty-sweep.lock" 2>/dev/null
@@ -523,36 +523,36 @@ dispo_path="${CHIEF_DUTY_SWEEP_DISPOSITIONS:-}"
 if [ -z "$dispo_path" ]; then
     cache_key=$(printf '%s\n%s\n' "$doc" "$from" | cksum | cut -d' ' -f1)
     cache="$state/chief-duty-sweep-dispositions-$cache_key.txt"
-    if [ ! -s "$cache" ] || [ $(( $(date +%s) - $(stat -c %Y "$cache" 2>/dev/null || stat -f %m "$cache" 2>/dev/null || echo 0) )) -gt 1800 ]; then  # gnu-ok: Linux-only kit; swallow-ok: an unreadable cache reads as old, so it is refreshed
+    if [ ! -s "$cache" ] || [ $(( $(date +%s) - $(stat -c %Y "$cache" 2>/dev/null || stat -f %m "$cache" 2>/dev/null || echo 0) )) -gt 1800 ]; then  # gnu-ok: Linux-only kit
         if mkdir "$state/chief-duty-sweep-pool-$cache_key.lock" 2>/dev/null; then  # prim-ok: Linux-only kit; one background refresh at a time, a dead one is dropped after 10 min below
             ( timeout -k 5 300 bash "$HERE/next-dispatchable.sh" --dispositions --doc "$doc" --workers-from "$from" > "$cache.tmp" 2>/dev/null && mv "$cache.tmp" "$cache"; rmdir "$state/chief-duty-sweep-pool-$cache_key.lock" 2>/dev/null ) </dev/null >/dev/null 2>&1 &
             disown 2>/dev/null || true
         else
-            [ -z "$(find "$state/chief-duty-sweep-pool-$cache_key.lock" -maxdepth 0 -mmin +10 2>/dev/null)" ] || rmdir "$state/chief-duty-sweep-pool-$cache_key.lock" 2>/dev/null  # swallow-ok: losing the race to another sweep is fine
+            [ -z "$(find "$state/chief-duty-sweep-pool-$cache_key.lock" -maxdepth 0 -mmin +10 2>/dev/null)" ] || rmdir "$state/chief-duty-sweep-pool-$cache_key.lock" 2>/dev/null
         fi
     fi
     dispo_path="$cache"
 fi
-dispo=$(cat "$dispo_path" 2>/dev/null) || dispo=""  # swallow-ok: an unreadable copy reads as unread below
+dispo=$(cat "$dispo_path" 2>/dev/null) || dispo=""
 if [ -n "$dispo" ]; then
-    dispo_age=$(( $(date +%s) - $(stat -c %Y "$dispo_path" 2>/dev/null || stat -f %m "$dispo_path" 2>/dev/null || echo 0) ))  # gnu-ok: Linux-only kit; swallow-ok: an unreadable copy reads as old, which is unread below
+    dispo_age=$(( $(date +%s) - $(stat -c %Y "$dispo_path" 2>/dev/null || stat -f %m "$dispo_path" 2>/dev/null || echo 0) ))  # gnu-ok: Linux-only kit
     if [ "$dispo_age" -gt 1800 ] || printf '%s\n' "$dispo" | grep -qE 'open PRs unknown|core-check failed'; then dispo=""; fi
 fi
 [ -n "$dispo" ] || unread "pool"
 if [ -n "$dispo" ]; then
     mirror="${CHIEF_DUTY_SWEEP_MIRROR:-}"
     if [ -z "$mirror" ]; then
-        mirror=$( . "$REPO/scripts/lib/jira-project.sh" 2>/dev/null && jira_mirror_dir 2>/dev/null ) || mirror=""  # swallow-ok: no mirror dir reads as unread below
+        mirror=$( . "$REPO/scripts/lib/jira-project.sh" 2>/dev/null && jira_mirror_dir 2>/dev/null ) || mirror=""
     fi
     if [ ! -d "$mirror" ]; then
         unread "mirror"
     else
         t3_live=" "
         t3_rows=""
-        [ "$fleet_ok" = 1 ] && t3_rows=$(jq -r '(.workers // [])[] | select(.lane == "t3" and (.t3_thread | type == "string") and .t3_thread != "pending" and (.doc | type == "string")) | [.t3_thread, .doc] | @tsv' "$from" 2>/dev/null)  # swallow-ok: unreadable rows name no T3 owner, so the tickets stay listed
+        [ "$fleet_ok" = 1 ] && t3_rows=$(jq -r '(.workers // [])[] | select(.lane == "t3" and (.t3_thread | type == "string") and .t3_thread != "pending" and (.doc | type == "string")) | [.t3_thread, .doc] | @tsv' "$from" 2>/dev/null)
         if [ -n "$t3_rows" ]; then
             t3_json=$(timeout -k 2 20 bash "${CHIEF_DUTY_SWEEP_T3_LIST:-$REPO/scripts/t3/thread-list.sh}" --no-procs 2>/dev/null) || t3_json=""  # gnu-ok: Linux-only kit, GNU timeout; swallow-ok: an unreadable thread list proves no owner live
-            t3_ids=$(jq -er '(.threads | arrays)[] | select(.state | IN("running", "waiting", "blocked")) | .threadId | strings' <<<"$t3_json" 2>/dev/null) || t3_ids=""  # swallow-ok: an unreadable list proves no owner live
+            t3_ids=$(jq -er '(.threads | arrays)[] | select(.state | IN("running", "waiting", "blocked")) | .threadId | strings' <<<"$t3_json" 2>/dev/null) || t3_ids=""
             while IFS=$'\t' read -r t3_id t3_doc; do
                 [ -n "$t3_id" ] || continue
                 printf '%s\n' "$t3_ids" | grep -qxF -- "$t3_id" || continue
@@ -573,14 +573,14 @@ if [ -n "$dispo" ]; then
 fi
 
 unst_rc=0
-unst_json=$(timeout -k 2 "${CHIEF_DUTY_SWEEP_T3_TIMEOUT:-15}" bash "${CHIEF_DUTY_SWEEP_T3_LIST:-$REPO/scripts/t3/thread-list.sh}" 2>/dev/null) || { unst_rc=$?; unst_json=""; }  # gnu-ok: Linux-only kit, GNU timeout; swallow-ok: an unreadable thread list adds no item
+unst_json=$(timeout -k 2 "${CHIEF_DUTY_SWEEP_T3_TIMEOUT:-15}" bash "${CHIEF_DUTY_SWEEP_T3_LIST:-$REPO/scripts/t3/thread-list.sh}" 2>/dev/null) || { unst_rc=$?; unst_json=""; }  # gnu-ok: Linux-only kit, GNU timeout
 case "$unst_rc" in 124|137) add "DUTY unstamped ? :: the thread list timed out or was killed, so no thread was checked :: next: bash scripts/t3/impl-family-sweep.sh" ;; esac
-unst_rows=$(jq -r '(.threads | arrays)[] | select(.state != "settled" and (.worktreePath | strings | length > 0)) | [.threadId, .worktreePath] | @tsv' <<<"$unst_json" 2>/dev/null) || unst_rows=""  # swallow-ok: an unparseable list adds no item
+unst_rows=$(jq -r '(.threads | arrays)[] | select(.state != "settled" and (.worktreePath | strings | length > 0)) | [.threadId, .worktreePath] | @tsv' <<<"$unst_json" 2>/dev/null) || unst_rows=""
 while IFS=$'\t' read -r unst_id unst_wt; do
     [ -n "$unst_id" ] || continue
-    unst_gd=$(git -C "$unst_wt" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || continue  # swallow-ok: a pruned worktree cannot be stamped; impl-family-sweep.sh names it STALE-WORKTREE
-    unst_br=$(git -C "$unst_wt" symbolic-ref --quiet --short HEAD 2>/dev/null) || continue  # swallow-ok: a detached HEAD cannot be stamped
-    unst_def=$( . "$REPO/scripts/guardrails/lib.sh" 2>/dev/null && default_branch "$unst_wt" 2>/dev/null ) || continue  # swallow-ok: no default branch means no verdict on this worktree
+    unst_gd=$(git -C "$unst_wt" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || continue
+    unst_br=$(git -C "$unst_wt" symbolic-ref --quiet --short HEAD 2>/dev/null) || continue
+    unst_def=$( . "$REPO/scripts/guardrails/lib.sh" 2>/dev/null && default_branch "$unst_wt" 2>/dev/null ) || continue
     [ "$unst_br" != "$unst_def" ] || continue
     unst_state=$(CR_LEDGER="$unst_gd/cr-critic-scores.jsonl" node "$REPO/scripts/lib/model-family.cjs" source-state "$unst_br" 2>/dev/null </dev/null) || continue  # swallow-ok: an unreadable ledger adds no item
     jq -e --arg s "t3:$unst_id" 'has($s)' <<<"$unst_state" >/dev/null 2>&1 && continue
@@ -598,8 +598,8 @@ if [ -n "$sc_handoff" ]; then
     if [ "$unst_rc" != 0 ] || [ -z "$unst_json" ]; then
         [ "$unst_rc" = 124 ] || [ "$unst_rc" = 137 ] || unread "subchief-threads"
     else
-        sc_since=$(stat -c %Y "$sc_handoff" 2>/dev/null || stat -f %m "$sc_handoff" 2>/dev/null) || sc_since=9999999999  # gnu-ok: Linux-only kit; swallow-ok: an unreadable handoff predates no thread, so only a SUBCHIEF-STARTED bullet clears the duty
-        sc_live=$(jq -r --arg re "${CHIEF_DUTY_SWEEP_SUBCHIEF_TITLE:-sub-?chief|lane-chief}" --argjson since "$sc_since" '[(.threads | arrays)[] | select(.state != "settled" and ((.title | strings) | test($re; "i")) and ((.createdAt | strings | sub("\\.[0-9]+"; "") | fromdateiso8601) > $since))] | length' <<<"$unst_json" 2>/dev/null) || sc_live=""  # swallow-ok: an unparseable list is named unread below
+        sc_since=$(stat -c %Y "$sc_handoff" 2>/dev/null || stat -f %m "$sc_handoff" 2>/dev/null) || sc_since=9999999999  # gnu-ok: Linux-only kit
+        sc_live=$(jq -r --arg re "${CHIEF_DUTY_SWEEP_SUBCHIEF_TITLE:-sub-?chief|lane-chief}" --argjson since "$sc_since" '[(.threads | arrays)[] | select(.state != "settled" and ((.title | strings) | test($re; "i")) and ((.createdAt | strings | sub("\\.[0-9]+"; "") | fromdateiso8601) > $since))] | length' <<<"$unst_json" 2>/dev/null) || sc_live=""
         case "$sc_live" in
             0) add "$(printf 'DUTY subchief-successor-owed subchief :: the sub-chief retired (handoff=%s) and no running thread with a sub-chief title was created since :: next: launch the successor from that handoff (docs/handover/t3-lane-chief-brief-template.md), then bash %s/append-results.sh %s "SUBCHIEF-STARTED <thread id>"' "$sc_handoff" "$(q "$kit")" "$(q "$doc")")" ;;
             ''|*[!0-9]*) unread "subchief-threads" ;;
@@ -629,8 +629,8 @@ while IFS=$'\t' read -r sh_id sh_ret sh_att sh_hand sh_pend; do
             [ "$unst_rc" = 124 ] || [ "$unst_rc" = 137 ] || unread "shard-$sh_id-threads"
         else
             sh_longer=$(jq -Rnc --arg id "$sh_id" '[inputs | select(length > ($id | length) and (ascii_downcase | contains($id | ascii_downcase)))]' <<<"$shard_ids")
-            sh_since=$(stat -c %Y "$sh_hand" 2>/dev/null || stat -f %m "$sh_hand" 2>/dev/null) || sh_since=9999999999  # gnu-ok: Linux-only kit; swallow-ok: a missing checkpoint predates no thread, so only a STARTED bullet clears the duty
-            sh_live=$(jq -r --arg re "${CHIEF_DUTY_SWEEP_SUBCHIEF_TITLE:-sub-?chief|lane-chief}" --arg id "$sh_id" --argjson longer "$sh_longer" --argjson since "$sh_since" '[(.threads | arrays)[] | select(.state != "settled" and ((.title | strings) | test($re; "i")) and (.title | test("(^|[^a-z0-9])" + ($id | gsub("[^A-Za-z0-9]"; ".")) + "([^a-z0-9]|$)"; "i")) and (.title as $t | [$longer[] | . as $l | select($t | test("(^|[^a-z0-9])" + ($l | gsub("[^A-Za-z0-9]"; ".")) + "([^a-z0-9]|$)"; "i"))] | length == 0) and ((.createdAt | strings | sub("\\.[0-9]+"; "") | fromdateiso8601) > $since))] | length' <<<"$unst_json" 2>/dev/null) || sh_live=""  # swallow-ok: an unparseable list adds no row
+            sh_since=$(stat -c %Y "$sh_hand" 2>/dev/null || stat -f %m "$sh_hand" 2>/dev/null) || sh_since=9999999999  # gnu-ok: Linux-only kit
+            sh_live=$(jq -r --arg re "${CHIEF_DUTY_SWEEP_SUBCHIEF_TITLE:-sub-?chief|lane-chief}" --arg id "$sh_id" --argjson longer "$sh_longer" --argjson since "$sh_since" '[(.threads | arrays)[] | select(.state != "settled" and ((.title | strings) | test($re; "i")) and (.title | test("(^|[^a-z0-9])" + ($id | gsub("[^A-Za-z0-9]"; ".")) + "([^a-z0-9]|$)"; "i")) and (.title as $t | [$longer[] | . as $l | select($t | test("(^|[^a-z0-9])" + ($l | gsub("[^A-Za-z0-9]"; ".")) + "([^a-z0-9]|$)"; "i"))] | length == 0) and ((.createdAt | strings | sub("\\.[0-9]+"; "") | fromdateiso8601) > $since))] | length' <<<"$unst_json" 2>/dev/null) || sh_live=""
         fi
         if [ "$sh_live" = 0 ]; then
             if [ ! -f "$sh_hand" ] || [ "$sh_att" -ge 3 ]; then
@@ -656,18 +656,18 @@ done <<< "$shard_rows"
 notes_path="${CHIEF_DUTY_SWEEP_RESUME_NOTES:-}"
 if [ -z "$notes_path" ]; then
     notes_path="$state/chief-duty-sweep-notes-$(printf '%s\n' "$bucket" | cksum | cut -d' ' -f1).txt"
-    if [ ! -s "$notes_path" ] || [ $(( $(date +%s) - $(stat -c %Y "$notes_path" 2>/dev/null || stat -f %m "$notes_path" 2>/dev/null || echo 0) )) -gt 600 ]; then  # gnu-ok: Linux-only kit; swallow-ok: an unreadable copy reads as old, so it is refreshed
+    if [ ! -s "$notes_path" ] || [ $(( $(date +%s) - $(stat -c %Y "$notes_path" 2>/dev/null || stat -f %m "$notes_path" 2>/dev/null || echo 0) )) -gt 600 ]; then  # gnu-ok: Linux-only kit
         if mkdir "$notes_path.lock" 2>/dev/null; then  # prim-ok: Linux-only kit
             ( timeout -k 5 120 bash "$HERE/open-resume-notes.sh" --bucket "$bucket" > "$notes_path.tmp" 2>/dev/null && mv "$notes_path.tmp" "$notes_path"; rmdir "$notes_path.lock" 2>/dev/null ) </dev/null >/dev/null 2>&1 &  # gnu-ok: Linux-only kit, GNU timeout
             disown 2>/dev/null || true
         else
-            [ -z "$(find "$notes_path.lock" -maxdepth 0 -mmin +10 2>/dev/null)" ] || rmdir "$notes_path.lock" 2>/dev/null  # gnu-ok: Linux-only kit; swallow-ok: losing the race to another sweep is fine
+            [ -z "$(find "$notes_path.lock" -maxdepth 0 -mmin +10 2>/dev/null)" ] || rmdir "$notes_path.lock" 2>/dev/null  # gnu-ok: Linux-only kit
         fi
     fi
 fi
 if [ "$fleet_ok" = 1 ] && [ "$prs_ok" = 1 ]; then
-    notes=$(cat "$notes_path" 2>/dev/null) || notes=""  # swallow-ok: an unreadable copy is unread below
-    if [ -n "$notes" ] && [ $(( $(date +%s) - $(stat -c %Y "$notes_path" 2>/dev/null || stat -f %m "$notes_path" 2>/dev/null || echo 0) )) -le 1800 ] && notes_complete "$notes"; then  # gnu-ok: Linux-only kit; swallow-ok: an unreadable copy reads as old, which is unread
+    notes=$(cat "$notes_path" 2>/dev/null) || notes=""
+    if [ -n "$notes" ] && [ $(( $(date +%s) - $(stat -c %Y "$notes_path" 2>/dev/null || stat -f %m "$notes_path" 2>/dev/null || echo 0) )) -le 1800 ] && notes_complete "$notes"; then  # gnu-ok: Linux-only kit
         if rows=$(resume_unowned_rows "$notes"); then add "$rows"; else unread "chief-doc"; fi
     else
         unread "resume-notes"
@@ -696,7 +696,7 @@ if [ "$prs_ok" = 1 ] && [ "$fleet_ok" = 1 ]; then
             if [ -n "$orow" ]; then omark=$(printf '%s' "$orow" | cut -f4); label=$(printf '%s' "$orow" | cut -f2); odoc=$(printf '%s' "$orow" | cut -f3); lb=$(printf '%s' "$orow" | cut -f5-); fi
         fi
         sum=$(printf '%s %s' "$label" "$lb" | cksum | cut -d' ' -f1)
-        since=$(awk -F'\t' -v p="$pr" -v h="$head" -v s="$sum" '$1 == p && $2 == h && $3 == s { print $4; exit }' "$stall_file" 2>/dev/null)  # swallow-ok: no stall file means nothing was seen before
+        since=$(awk -F'\t' -v p="$pr" -v h="$head" -v s="$sum" '$1 == p && $2 == h && $3 == s { print $4; exit }' "$stall_file" 2>/dev/null)
         case "$since" in ''|*[!0-9]*) since="$now" ;; esac
         stall_new="$stall_new$(printf '%s\t%s\t%s\t%s' "$pr" "$head" "$sum" "$since")"$'\n'
         age=$(( now - since ))
@@ -709,7 +709,7 @@ if [ "$prs_ok" = 1 ] && [ "$fleet_ok" = 1 ]; then
             ask=$(printf '%s\n' "$st" | sed -n 's/^ask //p')
             rd=$(printf '%s\n' "$st" | sed -n 's/^ready //p')
             nx="read $(q "$odoc"), then reply or relaunch $label"
-            cirow=$([ "$runs_ok" = 1 ] && jq -r --arg h "$head" '[ .[] | select(.name == "CI" and .event == "pull_request" and .head_sha == $h) ] | sort_by(.created_at) | if length == 0 then empty else (.[-1] | [.status, (.conclusion // "")] | @tsv) end' "$runs_file" 2>/dev/null)  # swallow-ok: an unreadable runs cache names no CI blocker
+            cirow=$([ "$runs_ok" = 1 ] && jq -r --arg h "$head" '[ .[] | select(.name == "CI" and .event == "pull_request" and .head_sha == $h) ] | sort_by(.created_at) | if length == 0 then empty else (.[-1] | [.status, (.conclusion // "")] | @tsv) end' "$runs_file" 2>/dev/null)
             if [ -n "$ask" ]; then blocker="a ruling owed (open $ask)"
             elif [ -n "$rd" ] && [ "${rd#* }" = "$head" ]; then
                 if [ -n "$go_root" ] && [ -e "$go_root/.locks/go/$pr.$head" ]; then blocker="the merge (GO given at this head)"
@@ -794,7 +794,7 @@ refusal_stamps="$state/chief-duty-sweep-refusals.tsv"
 refusal_woken=""
 refusal_file="${HIMMEL_GUARD_REFUSALS_LOG:-}"
 if [ -z "$refusal_file" ]; then
-    refusal_file=$(jq -er '.ledgers[] | select(.id == "guard-refusals") | .default_path' "${HIMMEL_LEDGERS_JSON:-$REPO/scripts/observability/ledgers.json}" 2>/dev/null) || refusal_file=""  # swallow-ok: an unreadable registry is named unread below
+    refusal_file=$(jq -er '.ledgers[] | select(.id == "guard-refusals") | .default_path' "${HIMMEL_LEDGERS_JSON:-$REPO/scripts/observability/ledgers.json}" 2>/dev/null) || refusal_file=""
     case "$refusal_file" in \~/*) refusal_file="${HOME:-}/${refusal_file#\~/}" ;; esac
 fi
 if [ -z "$refusal_file" ]; then
@@ -811,7 +811,7 @@ elif [ -e "$refusal_file" ]; then
             [ -n "$rguard" ] || continue
             rsum=$(printf '%s' "$rkey" | git hash-object --stdin) || rsum=""
             rwoke=""
-            [ -z "$rsum" ] || rwoke=$(awk -F'\t' -v k="$rsum" '$1 == k { print $2; exit }' "$refusal_stamps" 2>/dev/null)  # swallow-ok: no stamp file means no class was woken
+            [ -z "$rsum" ] || rwoke=$(awk -F'\t' -v k="$rsum" '$1 == k { print $2; exit }' "$refusal_stamps" 2>/dev/null)
             case "$rwoke" in ''|*[!0-9]*) ;; *) [ "${rlast%.*}" -ge $(( rwoke + 86400 )) ] || continue ;; esac
             [ -z "$rsum" ] || refusal_woken="$refusal_woken$(printf '%s\t%s' "$rsum" "$now")"$'\n'
             add "DUTY guard-refusal guard=$rguard rule=$rrule instance=$rinst :: a new guard refusal class :: next: find the open ticket that owns this guard and rule, or file one"

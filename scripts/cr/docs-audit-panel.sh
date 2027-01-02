@@ -156,14 +156,14 @@ else
     # shellcheck disable=SC1091
     . "$HIMMEL_ROOT/scripts/cr/base-resolver.sh"
     # shellcheck disable=SC1091
-    db=$(. "$HIMMEL_ROOT/scripts/guardrails/lib.sh" 2>/dev/null && default_branch || echo main) # swallow-ok: main is the documented default
-    review_root=$(git rev-parse --show-toplevel 2>/dev/null) || review_root="" # swallow-ok: the empty value aborts just below
+    db=$(. "$HIMMEL_ROOT/scripts/guardrails/lib.sh" 2>/dev/null && default_branch || echo main)
+    review_root=$(git rev-parse --show-toplevel 2>/dev/null) || review_root=""
     if [ -z "$review_root" ] || ! cr_fetch_base "$review_root" "$db"; then
         echo "docs-audit-panel ABORT - could not fetch origin/$db, so the current diff base cannot be pinned safely. Nothing was reviewed and nothing was recorded. Re-run /pr-check from step 1." >&2
         exit 7
     fi
     base_ref=$(cr_resolve_base_ref "$review_root" "$db")
-    db_sha=$(git -C "$review_root" rev-parse --verify --quiet "$base_ref^{commit}" 2>/dev/null) || db_sha="" # swallow-ok: the empty value aborts just below
+    db_sha=$(git -C "$review_root" rev-parse --verify --quiet "$base_ref^{commit}" 2>/dev/null) || db_sha=""
     if [ -z "$db_sha" ]; then
         echo "docs-audit-panel ABORT - diff base $base_ref does not resolve to a commit. Nothing was reviewed and nothing was recorded. Re-run /pr-check from step 1." >&2
         exit 7
@@ -252,7 +252,7 @@ PINABORT
             give_back 7
         fi
         if [ "$panel_rc" -eq 1 ] && command -v rtk >/dev/null 2>&1; then
-            retry_diff=$(rtk proxy git diff "$diff_range" 2>/dev/null) || retry_diff="" # swallow-ok: an empty retry diff skips the retry
+            retry_diff=$(rtk proxy git diff "$diff_range" 2>/dev/null) || retry_diff=""
             if [ -n "$retry_diff" ]; then
                 retry_tmp=$(mktemp "${TMPDIR:-/tmp}/cr-docs-audit-panel-avail.XXXXXX") || no_panel_tmp
                 docs_audit_panel_findings=$(printf '%s' "$retry_diff" | CR_USAGE_LOG=1 CR_REVIEW_ROUND="$review_round" bash "$HIMMEL_ROOT/scripts/cr/critic-panel.sh" --head "$docs_audit_head" --branch "$branch" --base "$db" --base-sha "$db_sha" ${ctx_tmp:+--context-file "$ctx_tmp"} 2>"$retry_tmp")

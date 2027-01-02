@@ -189,7 +189,7 @@ do_register() {
         tok_hash="$(file_hash "$token_path")" || die 1 "cannot hash the role token; nothing written"
     fi
     ts_epoch="$(now)"
-    ts_iso="$(date -u -d "@$ts_epoch" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -r "$ts_epoch" +%Y-%m-%dT%H:%M:%SZ)"  # swallow-ok: the BSD date form is the fallback
+    ts_iso="$(date -u -d "@$ts_epoch" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -r "$ts_epoch" +%Y-%m-%dT%H:%M:%SZ)"
     newjson="$(printf '%s' "$json" | jq -c \
         --arg c "$chief" --arg nwo "$nwo" --arg mode "$mode" --arg thread "$thread" --arg inbox "$inbox" \
         --arg doc "$doc" --arg manifest "$manifest" --arg state "$state" --arg press "$press" --arg th "$tok_hash" \
@@ -227,7 +227,7 @@ do_confirm() {
     entry="$(printf '%s' "$json" | jq -c --arg c "$id" '.chiefs[$c]')"
     have="${HIMMEL_CP_TOKEN_FILE:-}"
     [ -n "$have" ] || die 1 "no HIMMEL_CP_TOKEN_FILE; nothing written"
-    [ "$(file_hash "$have" 2>/dev/null)" = "$(printf '%s' "$entry" | jq -r '.token_sha256')" ] || die 1 "token does not match the entry for $id; nothing written"  # swallow-ok: an unreadable token file fails the comparison below
+    [ "$(file_hash "$have" 2>/dev/null)" = "$(printf '%s' "$entry" | jq -r '.token_sha256')" ] || die 1 "token does not match the entry for $id; nothing written"
     wait_lock_held "$inbox" || rc=$?
     [ "$rc" -eq 0 ] || die 1 "the waiter lock for $inbox is not held; nothing written"
     if [ "$(printf '%s' "$entry" | jq -r '.state')" = active ]; then printf 'confirmed %s epoch=%s (already active)\n' "$id" "$(printf '%s' "$entry" | jq -r '.epoch')"; return 0; fi
@@ -277,7 +277,7 @@ do_retire() {
         fi
         stale="${CHIEF_TARGET_RETIRE_STALE_SEC:-1800}"
         case "$stale" in ''|*[!0-9]*) stale=1800 ;; esac
-        hb="$(sed -n '1s/^hb=\([0-9][0-9]*\) .*/\1/p' "$inbox.wait" 2>/dev/null)"  # swallow-ok: no heartbeat file reads as never armed
+        hb="$(sed -n '1s/^hb=\([0-9][0-9]*\) .*/\1/p' "$inbox.wait" 2>/dev/null)"
         reg="$(printf '%s' "$entry" | jq -r '.registered_epoch // 0')"
         newest="${reg:-0}"
         case "$hb" in ''|*[!0-9]*) ;; *) [ "$hb" -le "$newest" ] || newest="$hb" ;; esac
@@ -340,7 +340,7 @@ do_pass-on() {
         *) die 1 "T3's record of thread $thread cannot be read; nothing written" ;;
     esac
     local old_project
-    old_project="$(timeout -k 5 "$limit" "${reader[@]}" --record "$old_thread" </dev/null | jq -r --arg o "$old_thread" '[.threads[] | select(.threadId == $o)] | .[0].projectId // empty' 2>/dev/null)" || old_project=""  # swallow-ok: an unknown project refuses the operator-opened thread below
+    old_project="$(timeout -k 5 "$limit" "${reader[@]}" --record "$old_thread" </dev/null | jq -r --arg o "$old_thread" '[.threads[] | select(.threadId == $o)] | .[0].projectId // empty' 2>/dev/null)" || old_project=""
     verdict="$(printf '%s' "$record" | jq -r --arg t "$thread" --arg o "$old_thread" --arg p "$old_project" '
         if (.threads | type) != "array" then "T3 gave no readable record of thread \($t)"
         else ([.threads[] | select(.threadId == $t)] | .[0]) as $r

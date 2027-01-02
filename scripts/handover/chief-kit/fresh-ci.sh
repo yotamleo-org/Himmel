@@ -78,9 +78,8 @@ tested_base() {
     job=$("$GH_READ_BIN" api "repos/$repo/actions/runs/$1/jobs?per_page=100" \
         --jq '[.jobs[] | select(.status == "completed" and (.name == "plan" or .name == "leak-classes")) | .id] | first // empty' 2>/dev/null) || return 0
     [ -n "$job" ] || return 0
-    # swallow-ok: an older gh has no such flag and the next line reads without it; an empty log means "not known yet"
     log=$("$GH_READ_BIN" api --allow-escape-sequences "repos/$repo/actions/jobs/$job/logs" 2>/dev/null) ||
-        log=$("$GH_READ_BIN" api "repos/$repo/actions/jobs/$job/logs" 2>/dev/null) || return 0 # swallow-ok: an unreadable log means "not known yet", which the callers report
+        log=$("$GH_READ_BIN" api "repos/$repo/actions/jobs/$job/logs" 2>/dev/null) || return 0
     printf '%s\n' "$log" | LC_ALL=C sed -n "s/.*HEAD is now at [0-9a-f]* Merge $head into \([0-9a-f]\{40\}\).*/\1/p" | sed -n 1p
 }
 

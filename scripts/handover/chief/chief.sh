@@ -441,7 +441,6 @@ judges_owed_now() {
         || { echo "JUDGE-OWED: unavailable (cannot resolve the verdicts directory for $repo)"; return 0; }
     for meta in "${parent%.jsonl}"/subagents/agent-*.meta.json; do
         [ -f "$meta" ] || continue
-        # swallow-ok: a failed read prints the unavailable line below, never a value
         fields="$(jq -r '[.agentType // "", .description // ""] | @tsv' "$meta" 2>/dev/null)" \
             || { echo "JUDGE-OWED: unavailable (unreadable registry entry $meta)"; return 0; }
         IFS="$(printf '\t')" read -r atype desc <<EOF_META
@@ -465,7 +464,7 @@ EOF_META
 repoint_resume_rows() {
     local m="$1" doc sib cur docs moved=""
     cur="$(cat "$m")" || return 0
-    docs="$(jq -r "$JQ_W"'W[]? | objects | .doc // empty' "$m" 2>/dev/null)" || return 0  # swallow-ok: an unreadable manifest has no row to re-point; the copy stays as it was
+    docs="$(jq -r "$JQ_W"'W[]? | objects | .doc // empty' "$m" 2>/dev/null)" || return 0
     while IFS= read -r doc; do
         case "$doc" in *-RESUME.md) ;; *) continue ;; esac
         sib="${doc%-RESUME.md}.md"
@@ -726,7 +725,7 @@ enforce_project_launch_guard() {
             *) _lg_reason="launch-guard-check failed (rc $_lg_rc)" ;;
         esac
         _lg_name="$(basename "$pdir")"
-        _lg_phys="$(cd -P -- "$pdir" 2>/dev/null && pwd -P)" || _lg_phys="$pdir"  # swallow-ok: an unresolvable folder is named raw in the message
+        _lg_phys="$(cd -P -- "$pdir" 2>/dev/null && pwd -P)" || _lg_phys="$pdir"
         if [ "${UNGUARDED_LAUNCH_OK:-}" = "1" ]; then
             echo "WARN unguarded launch of $_lg_name in $_lg_phys ($_lg_reason; UNGUARDED_LAUNCH_OK=1)" >&2
         else
@@ -1372,7 +1371,7 @@ check_workers_listed() {
     # shellcheck disable=SC2016  # the backticks in the span pattern are literal
     printf '%s\n' "$value" | awk '/`[A-Za-z0-9_.-]+:[^` \t:]+:[^` \t:]+:[^` \t:]+`/ { f = 1 } END { exit f }' || return 0
     [ -f "${doc%.md}.fleet.json" ] || return 0
-    rows="$(jq -r "$JQ_W"'W[] | select(.lockless != true) | [.label // "", .doc // ""] | @tsv' "${doc%.md}.fleet.json" 2>/dev/null)" || return 0  # swallow-ok: an unreadable manifest leaves the open set unknown, as open_legs_block does
+    rows="$(jq -r "$JQ_W"'W[] | select(.lockless != true) | [.label // "", .doc // ""] | @tsv' "${doc%.md}.fleet.json" 2>/dev/null)" || return 0
     while IFS=$'\t' read -r label ldoc; do
         [ -n "$label" ] && [ -n "$ldoc" ] || continue
         rc=0
@@ -1418,7 +1417,7 @@ branch_list_section() {
 
 check_silent_workers_acted() {
     local rows
-    rows="$(bash "$kit/chief-duty-sweep.sh" --silent-only --doc "$1" 2>/dev/null)" || { err "warning: the silent-worker check could not run on $1: handover not gated on it"; return 0; }  # swallow-ok: said on stderr, and an unreadable check never refuses
+    rows="$(bash "$kit/chief-duty-sweep.sh" --silent-only --doc "$1" 2>/dev/null)" || { err "warning: the silent-worker check could not run on $1: handover not gated on it"; return 0; }
     rows="$(printf '%s\n' "$rows" | awk '/^DUTY silent-owed /')"
     [ -n "$rows" ] || return 0
     err "refusing to hand over: a live silent worker has no act recorded in $1:"
@@ -1430,7 +1429,7 @@ check_silent_workers_acted() {
 check_resume_docs_woken() {
     local rows
     open_notes_read "$(dirname "$1")" "$(must_mirror)"
-    rows="$(printf '%s\n' "$OPEN_NOTES_OUT" | bash "$kit/chief-duty-sweep.sh" --resume-only --doc "$1" --workers-from "${1%.md}.fleet.json" --notes /dev/stdin 2>/dev/null)" || { err "warning: the resume-doc check could not run on $1: handover not gated on it"; return 0; }  # swallow-ok: said on stderr, and an unreadable check never refuses
+    rows="$(printf '%s\n' "$OPEN_NOTES_OUT" | bash "$kit/chief-duty-sweep.sh" --resume-only --doc "$1" --workers-from "${1%.md}.fleet.json" --notes /dev/stdin 2>/dev/null)" || { err "warning: the resume-doc check could not run on $1: handover not gated on it"; return 0; }
     if grep -q '^DUTY? ' <<< "$rows"; then
         err "warning: the resume-doc check read only part of its inputs ($(printf '%s\n' "$rows" | sed -n 's/^DUTY? //p' | tr '\n' ' ')): handover not gated on them"
     fi
@@ -1447,7 +1446,7 @@ check_owed_ledger() {
     shift_secs="${OWED_SHIFT_SECS:-$default_shift_secs}"
     case "$shift_secs" in ''|*[!0-9]*) shift_secs=$default_shift_secs ;; esac
     shift_secs=$((10#$shift_secs))
-    rows="$(bash "$kit/owe.sh" list --bucket "$1" 2>/dev/null)" || { err "warning: the owed ledger $1/owed.jsonl is unreadable: handover not gated on it"; return 0; }  # swallow-ok: said on stderr, and an unreadable ledger never refuses
+    rows="$(bash "$kit/owe.sh" list --bucket "$1" 2>/dev/null)" || { err "warning: the owed ledger $1/owed.jsonl is unreadable: handover not gated on it"; return 0; }
     named="$(printf '%s\n' "$rows" | awk -F'\t' -v now="$(date +%s)" -v lim="$shift_secs" '$2 == "ticket" && $4 == "" && now - $3 > lim { printf "  %s (chief %s, %d h): %s\n", $1, $5, (now - $3) / 3600, $6 }')"
     [ -n "$named" ] || return 0
     err "refusing to hand over: a ticket you owe has no key after $(( shift_secs / 3600 )) h:"
@@ -1467,14 +1466,14 @@ owed_section() {
     [ -n "$rows" ] || { printf 'Every row of %s/owed.jsonl is closed.\n' "$1"; return 0; }
     printf 'Open rows of %s/owed.jsonl; close each with a key, sha or decision id (chief-sections/owed.md):\n\n' "$1"
     while IFS=$'\037' read -r id kind epoch key chief text; do
-        printf -- '- %s %s, owed since %s by %s%s: %s\n' "$id" "$kind" "$(date -u -d "@$epoch" +%Y-%m-%dT%H:%MZ 2>/dev/null || printf '%s' "$epoch")" "$chief" "${key:+ (key $key)}" "$text"  # gnu-ok: the chief kit is Linux-only; swallow-ok: an epoch date cannot format prints the epoch itself
+        printf -- '- %s %s, owed since %s by %s%s: %s\n' "$id" "$kind" "$(date -u -d "@$epoch" +%Y-%m-%dT%H:%MZ 2>/dev/null || printf '%s' "$epoch")" "$chief" "${key:+ (key $key)}" "$text"  # gnu-ok: the chief kit is Linux-only
     done < <(printf '%s\n' "$rows" | awk -F'\t' -v OFS=$'\037' '{ $1 = $1; print }')
 }
 
 untracked_section() {
     local manifest="${1%.md}.fleet.json" scan="${CHIEF_ORPHAN_SCAN:-$kit/orphan-scan.sh}" out lines rc=0
     [ -f "$manifest" ] && [ -f "$scan" ] || return 0
-    out="$(timeout -k 2 "${CHIEF_ORPHAN_SCAN_TIMEOUT:-60}" bash "$scan" --fleet "$manifest" --self "$2" --repo "${project_dir:-$repo}" </dev/null 2>/dev/null)" || rc=$?  # swallow-ok: the rc is kept and a nonzero one is written into the section; gnu-ok: Linux-only kit
+    out="$(timeout -k 2 "${CHIEF_ORPHAN_SCAN_TIMEOUT:-60}" bash "$scan" --fleet "$manifest" --self "$2" --repo "${project_dir:-$repo}" </dev/null 2>/dev/null)" || rc=$?  # gnu-ok: Linux-only kit
     lines="$(printf '%s\n' "$out" | grep '^# orphan ')" || lines=""
     [ -n "$lines" ] || [ "$rc" -eq 0 ] || { printf '## Untracked sessions and PRs\n\nThe orphan scan did not complete (exit %s) and found nothing: run orphan-scan.sh --fleet %s yourself.\n' "$rc" "$manifest"; return 0; }
     [ -n "$lines" ] || return 0
@@ -1500,7 +1499,7 @@ verbatim_rulings() {
 check_rulings_recorded() {
     local outgoing="$1" live="$2" line hay q absent=""
     line="$(printf '%s\n' "$live" | sed -n 's/^decisions:[[:space:]]*//p' | head -n 1)"
-    hay="$line"$'\n'"$(decisions_files_text "$line" "$(dirname "$outgoing")" 2>/dev/null)" || true  # swallow-ok: no readable decisions file leaves the line itself as the only record
+    hay="$line"$'\n'"$(decisions_files_text "$line" "$(dirname "$outgoing")" 2>/dev/null)" || true
     while IFS= read -r q; do
         [ -n "$q" ] || continue
         case "$hay" in *"$q"*) ;; *) absent="$absent  $q"$'\n' ;; esac
@@ -1531,7 +1530,7 @@ cap_lines() {
 report_handoff_placeholders() {
     local left
     # shellcheck disable=SC2016  # the backticks are literal markdown code spans
-    left="$(grep -n '`<[^`]*>`' "$1" 2>/dev/null)" || return 0  # swallow-ok: no match (or no file) means no placeholder to report
+    left="$(grep -n '`<[^`]*>`' "$1" 2>/dev/null)" || return 0
     err "warning: HANDOFF still has template placeholders ($1):"
     printf '%s\n' "$left" | sed 's/^/  /' >&2
 }
@@ -1918,12 +1917,10 @@ live_worker_rows() {
     pdir="$(_arm_realpath "$2")"
     for lockdir in "$root"/.locks/queue/*.lock; do
         [ -f "$lockdir/owner.json" ] || continue
-        # swallow-ok: an unreadable owner file lists no session, the worker is still listed with unknown-lock
         row="$(jq -r '[.handover // "", .session // ""] | @tsv' "$lockdir/owner.json" 2>/dev/null)" || row=""
         sessions="$sessions$row$NL"
     done
     if [ -f "$manifest" ]; then
-        # swallow-ok: an unreadable manifest lists no manifest row; the lock sweep still names the held workers
         cand="$(jq -r "$JQ_W"'W[]? | objects | select(.lockless != true) | [.label // "-", .doc // ""] | @tsv' "$manifest" 2>/dev/null)" || cand=""
     fi
     while IFS=$'\t' read -r ldoc sess; do
@@ -2094,7 +2091,6 @@ wait_launches_settled() {
 dead_manifest_rows() {
     local label ldoc rows st
     [ -f "$1" ] || return 0
-    # swallow-ok: an unreadable manifest retires nothing
     rows="$(jq -r "$JQ_W"'W[]? | objects | select(.lockless != true and .registration != "pending" and (.attempt == null)) | [.label // "-", .doc // ""] | @tsv' "$1" 2>/dev/null)" || return 0
     while IFS=$'\t' read -r label ldoc; do
         [ -n "$ldoc" ] || continue
@@ -2188,7 +2184,7 @@ restore_manifest_rows() (
 
 open_notes_age_text() {
     local at="$1" t now secs
-    t="$(date -u -d "$at" +%s 2>/dev/null)" || t="$(date -u -j -f '%Y-%m-%dT%H:%M:%SZ' "$at" +%s 2>/dev/null)" || t=""  # swallow-ok: an unparseable date reads as an unknown age, said below
+    t="$(date -u -d "$at" +%s 2>/dev/null)" || t="$(date -u -j -f '%Y-%m-%dT%H:%M:%SZ' "$at" +%s 2>/dev/null)" || t=""
     [ -n "$t" ] || { printf 'age unknown'; return 0; }
     now="$(date +%s)"; secs=$((now - t)); [ "$secs" -ge 0 ] || secs=0
     if [ "$secs" -lt 3600 ]; then printf '%s min' "$((secs / 60))"
@@ -2198,7 +2194,7 @@ open_notes_age_text() {
 
 must_mirror() {
     local mirror="${NEXT_DISPATCH_MIRROR:-}"
-    [ -n "$mirror" ] || mirror="$(JIRA_PROJECT_KEY="${JIRA_PROJECT_KEY:-HIMMEL}" bash -c '. "$1" && jira_mirror_dir' _ "$HERE/../../lib/jira-project.sh" 2>/dev/null)" || mirror=""  # swallow-ok: no mirror lists no operator-directed row
+    [ -n "$mirror" ] || mirror="$(JIRA_PROJECT_KEY="${JIRA_PROJECT_KEY:-HIMMEL}" bash -c '. "$1" && jira_mirror_dir' _ "$HERE/../../lib/jira-project.sh" 2>/dev/null)" || mirror=""
     printf '%s' "$mirror"
 }
 
@@ -2207,10 +2203,10 @@ open_notes_read() {
     local tb
     [ "$OPEN_NOTES_KEY" != "$1|$2" ] || return 0
     if [ "${HIMMEL_TEST_FIXTURE:-}" = 1 ] && [ -n "${CHIEF_OPEN_NOTES:-}" ]; then
-        OPEN_NOTES_OUT="$(bash "$CHIEF_OPEN_NOTES" 2>/dev/null)" || :  # swallow-ok: a failed read is judged by its trailer
+        OPEN_NOTES_OUT="$(bash "$CHIEF_OPEN_NOTES" 2>/dev/null)" || :
     else
-        tb="$(bash -c '. "$1" >/dev/null 2>&1; printf %s "$_TIMEOUT_BIN"' _ "$HERE/../../lib/timeout-bin.sh" 2>/dev/null)" || tb=""  # swallow-ok: no timeout binary = an unbounded run
-        OPEN_NOTES_OUT="$(${tb:+"$tb" -k 3 90} bash "$kit/open-resume-notes.sh" --bucket "$1" --mirror "$2" 2>/dev/null)" || :  # swallow-ok: a failed read is judged by its trailer
+        tb="$(bash -c '. "$1" >/dev/null 2>&1; printf %s "$_TIMEOUT_BIN"' _ "$HERE/../../lib/timeout-bin.sh" 2>/dev/null)" || tb=""
+        OPEN_NOTES_OUT="$(${tb:+"$tb" -k 3 90} bash "$kit/open-resume-notes.sh" --bucket "$1" --mirror "$2" 2>/dev/null)" || :
     fi
     OPEN_NOTES_KEY="$1|$2"
 }
@@ -2274,7 +2270,7 @@ must_disposition_section() {
     # shellcheck disable=SC2016  # the backticks are literal markdown code spans
     {
         must_open_notes_rows "$pdir" "$mirror" "$cap"
-        prs="$(bash "$HERE/../chief-kit/handoff-facts.sh" prs "$pdoc" --repo "$repo" 2>/dev/null)" || prs=""  # swallow-ok: an unreadable PR list names no row; the orphan-PR gate already ran
+        prs="$(bash "$HERE/../chief-kit/handoff-facts.sh" prs "$pdoc" --repo "$repo" 2>/dev/null)" || prs=""
         while IFS= read -r line; do
             [[ "$line" =~ ^#([0-9]+)[[:space:]] ]] || continue
             n="${BASH_REMATCH[1]}"
@@ -2298,9 +2294,9 @@ EOF_PRS
         [ "$npr" -le "$cap" ] || printf -- '- +%s more open PRs with no live worker: list them with gh pr list\n' "$((npr - cap))"
         resume_rc=0
         if [ -n "${CHIEF_MUST_RESUME_ROWS:-}" ]; then
-            rows="$(bash "$CHIEF_MUST_RESUME_ROWS" 2>/dev/null)" || resume_rc=$?  # swallow-ok: the failure becomes a Must disposition row below
+            rows="$(bash "$CHIEF_MUST_RESUME_ROWS" 2>/dev/null)" || resume_rc=$?
         else
-            rows="$(timeout -k 2 90 bash "$kit/next-dispatchable.sh" --resume-only ${rmanifest:+--workers-from "$rmanifest"} 2>/dev/null)" || resume_rc=$?  # swallow-ok: the failure becomes a Must disposition row below
+            rows="$(timeout -k 2 90 bash "$kit/next-dispatchable.sh" --resume-only ${rmanifest:+--workers-from "$rmanifest"} 2>/dev/null)" || resume_rc=$?
         fi
         if [ "$resume_rc" -ne 0 ]; then
             printf -- '- RESUME rows unavailable: next-dispatchable.sh --resume-only exited %s (124 is a timeout), so the In Progress tickets with no worker are not listed; re-run: bash %s --resume-only --workers-from %s\n' "$resume_rc" "$kit/next-dispatchable.sh" "$smanifest"
@@ -2320,7 +2316,7 @@ EOF_ROWS
     fv="$(awk '$0 == "## Live state" { s = 1; next } s && /^## / { exit } s && index($0, "focus-version:") == 1 { sub(/^[^:]*:[[:space:]]*/, ""); print; exit }' "$pdoc" | sed -n 's/^\(v[0-9][0-9.]*\).*/\1/p')"
     fresh=""
     if [ -n "$mirror" ] && [ -d "$mirror" ]; then
-        fresh="$(find "$mirror" -maxdepth 1 -name .cursor.json -mmin "-${CHIEF_MUST_MIRROR_MIN:-1440}" -print -quit 2>/dev/null)" || fresh=""  # swallow-ok: an unreadable mirror reads as unavailable, said below
+        fresh="$(find "$mirror" -maxdepth 1 -name .cursor.json -mmin "-${CHIEF_MUST_MIRROR_MIN:-1440}" -print -quit 2>/dev/null)" || fresh=""
     fi
     if [ -z "$fresh" ]; then
         printf -- '- operator-directed tickets unavailable: the Jira mirror (%s) has no sync stamp (.cursor.json) newer than %s minutes, so no To Do ticket is listed; refresh the mirror, then list the operator-directed To Do tickets of the focus version by hand\n' "${mirror:-no path}" "${CHIEF_MUST_MIRROR_MIN:-1440}"
@@ -2685,7 +2681,7 @@ seed_live_fields() {
         fi
     fi
     local gone
-    if [ -n "${4:-}" ] && gone="$(bash "$HERE/../orphan-pr-check.sh" --gone-held --doc "$4" --repo "${project_dir:-$repo}" 2>/dev/null)" && [ -n "$gone" ]; then  # swallow-ok: an unreadable PR list or doc drops nothing, the queue: line seeds as read
+    if [ -n "${4:-}" ] && gone="$(bash "$HERE/../orphan-pr-check.sh" --gone-held --doc "$4" --repo "${project_dir:-$repo}" 2>/dev/null)" && [ -n "$gone" ]; then
         queue="$(SL_gone="$gone" awk '
             BEGIN { n = split(ENVIRON["SL_gone"], g, "\n"); for (i = 1; i <= n; i++) drop[g[i]] = 1 }
             {
@@ -2714,7 +2710,7 @@ seed_live_fields() {
 precompute_action_zero() {
     local doc="$1" az="${ACTION_ZERO_SCRIPT:-$kit/action-zero.sh}" out arc=0 tb jall jline jn jitems full_note="" sumf
     sumf="${doc%.md}.action-zero.txt"
-    tb="$(bash -c '. "$1" >/dev/null 2>&1; printf %s "$_TIMEOUT_BIN"' _ "$HERE/../../lib/timeout-bin.sh" 2>/dev/null)" # swallow-ok: no timeout binary = an unbounded run
+    tb="$(bash -c '. "$1" >/dev/null 2>&1; printf %s "$_TIMEOUT_BIN"' _ "$HERE/../../lib/timeout-bin.sh" 2>/dev/null)"
     jall="$(judges_owed_now)"
     jline="$jall"
     if [ "${CHIEF_AZ_SUMMARY:-1}" = 0 ]; then
@@ -2731,11 +2727,11 @@ precompute_action_zero() {
         else
             printf '%s\n' "$out" > "$sumf"
         fi
-        out="$(printf '%s\n' "$out" | grep -v -e '^c29:' -e '^doc:' -e '^full output: ' || :)"  # swallow-ok: an empty result is the unavailable line below
+        out="$(printf '%s\n' "$out" | grep -v -e '^c29:' -e '^doc:' -e '^full output: ' || :)"
         { printf '\n== JUDGES OWED\n'; printf '%s\n' "$jall"; } >> "$sumf" 2>/dev/null || err "warning: could not append the judges owed to $sumf"
         case "$jall" in
             "JUDGE-OWED: "*) ;;
-            *) jn="$(printf '%s\n' "$jall" | grep -c '^JUDGE-OWED ' || :)"  # swallow-ok: grep -c exits 1 on a count of 0
+            *) jn="$(printf '%s\n' "$jall" | grep -c '^JUDGE-OWED ' || :)"
                jitems="$(printf '%s\n' "$jall" | awk -F' — ' '/^JUDGE-OWED / { q = $1; sub(/^JUDGE-OWED /, "", q); sub(/ .*/, "", q); k = $2; sub(/.* on /, "", k); if (q == "unknown") k = ""; printf "%s%s%s", (n++ ? ", " : ""), q, (k == "" ? "" : " " k) }')"
                jline="judges owed: $jn | $jitems" ;;
         esac
@@ -3034,7 +3030,7 @@ cmd_next() {
     local seed_manifest="" read_manifest="$successor_manifest"
     if [ -f "$staged_manifest" ]; then seed_manifest="$staged_manifest"; read_manifest="$predecessor_manifest"; fi
     seed_live_fields "$doc" "$predecessor_live_state" "$predecessor_stem" "$predecessor_doc" "$seed_manifest" "$successor_letter"
-    bash "$kit/queue-prune.sh" --doc "$doc" --apply >/dev/null 2>"$doc.qp" || err "warning: queue-prune.sh did not run ($(head -n 1 "$doc.qp" 2>/dev/null)); dead queue segments stay"  # swallow-ok: a failed prune is named on stderr and leaves the line as seeded
+    bash "$kit/queue-prune.sh" --doc "$doc" --apply >/dev/null 2>"$doc.qp" || err "warning: queue-prune.sh did not run ($(head -n 1 "$doc.qp" 2>/dev/null)); dead queue segments stay"
     rm -f "$doc.qp"
     cap_queue_line "$doc" "$predecessor_stem"
     check_workers_carried "$doc" "$LIVE_WORKER_ROWS" || exit 1
@@ -3263,7 +3259,6 @@ cmd_next() {
 
 update_release_token_in_doc() {
     local target="$1" tok="$2" tmp="$1.tok.tmp" orig_mode="" arc=0
-    # swallow-ok: GNU stat -c falls back to BSD stat -f, then safe 600 if stat is unavailable
     orig_mode="$(stat -c %a "$target" 2>/dev/null || stat -f %Lp "$target" 2>/dev/null || echo 600)"
     ( umask 077 && TOK_VAL="$tok" awk '
         BEGIN { state = 0; replaced = 0 }

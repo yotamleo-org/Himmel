@@ -3090,7 +3090,7 @@ _c84_release_state() {
     local rel="$1" cli json="" rc=0 pk node_bin out
     command -v jq >/dev/null 2>&1 || return 0
     if [ -n "${HIMMEL_DOCTOR_RM_STATE_PROBE:-}" ]; then
-        json="$(bash "$HIMMEL_DOCTOR_RM_STATE_PROBE" "$rel" --json 2>/dev/null)" || rc=$?  # swallow-ok: rc is read below
+        json="$(bash "$HIMMEL_DOCTOR_RM_STATE_PROBE" "$rel" --json 2>/dev/null)" || rc=$?
     else
         load_dotenv --root "$REPO_ROOT" JIRA_PROJECT_KEY >/dev/null 2>&1 || true
         pk="${JIRA_PROJECT_KEY:-}"
@@ -3098,20 +3098,20 @@ _c84_release_state() {
         [ -f "$cli" ] || cli="$STATION_ROOT/scripts/jira/dist/index.js"
         node_bin="$(resolve_node 2>/dev/null)" || return 0
         { [ -n "$pk" ] && [ -f "$cli" ]; } || return 0
-        json="$(JIRA_PROJECT_KEY="$pk" ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 20} "$node_bin" "$cli" release state "$rel" --json 2>/dev/null)" || rc=$?  # swallow-ok: rc is read below
+        json="$(JIRA_PROJECT_KEY="$pk" ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 20} "$node_bin" "$cli" release state "$rel" --json 2>/dev/null)" || rc=$?
     fi
     if [ "$rc" -ne 0 ] && [ "$rc" -ne 3 ]; then
         printf 'UNREADABLE\tjira release state exited %s\n' "$rc"
         return 0
     fi
-    out="$(jq -r '"\(.status // "UNKNOWN")\t\((.integrity // [])[0] // "")"' <<< "$json" 2>/dev/null)" || out=""  # swallow-ok: an empty result reads as UNREADABLE below
+    out="$(jq -r '"\(.status // "UNKNOWN")\t\((.integrity // [])[0] // "")"' <<< "$json" 2>/dev/null)" || out=""
     if [ -n "$out" ]; then printf '%s\n' "$out"; else printf 'UNREADABLE\tjira release state printed no readable JSON\n'; fi
 }
 
 _c84_unplaced() {
     local rel="$1" json="" rc=0 pk node_bin cli sf out
     if [ -n "${HIMMEL_DOCTOR_RM_STATE_PROBE:-}" ]; then
-        json="$(bash "$HIMMEL_DOCTOR_RM_STATE_PROBE" "$rel" --json 2>/dev/null)" || rc=$?  # swallow-ok: a failed read leaves the count unknown, and nothing is warned
+        json="$(bash "$HIMMEL_DOCTOR_RM_STATE_PROBE" "$rel" --json 2>/dev/null)" || rc=$?
     else
         load_dotenv --root "$REPO_ROOT" JIRA_PROJECT_KEY >/dev/null 2>&1 || true
         pk="${JIRA_PROJECT_KEY:-}"
@@ -3119,12 +3119,12 @@ _c84_unplaced() {
         [ -f "$cli" ] || cli="$STATION_ROOT/scripts/jira/dist/index.js"
         node_bin="$(resolve_node 2>/dev/null)" || return 0
         { [ -n "$pk" ] && [ -f "$cli" ]; } || return 0
-        json="$(JIRA_PROJECT_KEY="$pk" ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 20} "$node_bin" "$cli" release state "$rel" --json 2>/dev/null)" || rc=$?  # swallow-ok: a failed read leaves the count unknown, and nothing is warned
+        json="$(JIRA_PROJECT_KEY="$pk" ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 20} "$node_bin" "$cli" release state "$rel" --json 2>/dev/null)" || rc=$?
     fi
     { [ "$rc" -eq 0 ] || [ "$rc" -eq 3 ]; } && [ -n "$json" ] || return 0
-    sf="$(mktemp "${TMPDIR:-/tmp}/doctor-unplaced.XXXXXX" 2>/dev/null)" || return 0  # swallow-ok: no file leaves the count unknown
+    sf="$(mktemp "${TMPDIR:-/tmp}/doctor-unplaced.XXXXXX" 2>/dev/null)" || return 0
     printf '%s' "$json" > "$sf"
-    out="$(JIRA_PROJECT_KEY="${JIRA_PROJECT_KEY:-}" bash "$SELF_DIR/handover/chief-kit/intake-backfill.sh" --unplaced --state "$sf" --since-door 2>/dev/null)" || out=""  # swallow-ok: an unreadable mirror leaves the count unknown
+    out="$(JIRA_PROJECT_KEY="${JIRA_PROJECT_KEY:-}" bash "$SELF_DIR/handover/chief-kit/intake-backfill.sh" --unplaced --state "$sf" --since-door 2>/dev/null)" || out=""
     rm -f "$sf"
     out="${out%%$'\n'*}"
     case "$out" in '' | *[!0-9]*) return 0 ;; esac
@@ -3143,7 +3143,7 @@ check_c84_release_queue() {
     else
         load_dotenv --root "$REPO_ROOT" HANDOVER_DIR >/dev/null 2>&1 || true
         hroot="$(doctor_handover_root)" || hroot=""
-        [ -z "$hroot" ] || roots="$(ls -d "$hroot"/*/himmel/release 2>/dev/null)"  # swallow-ok: no release dir means no declaration to judge
+        [ -z "$hroot" ] || roots="$(ls -d "$hroot"/*/himmel/release 2>/dev/null)"
     fi
     while IFS= read -r root; do
         [ -n "$root" ] || continue
@@ -3162,7 +3162,7 @@ check_c84_release_queue() {
             bad="$bad$sep""release $declared is declared but there is no chief doc beside $root"; sep="; "
             continue
         fi
-        rel="$(sed -n 's/^release:[[:space:]]*//p' "$doc" 2>/dev/null | head -n 1 | sed 's/[[:space:]]*$//')"  # swallow-ok: an unreadable doc reads as no release: line
+        rel="$(sed -n 's/^release:[[:space:]]*//p' "$doc" 2>/dev/null | head -n 1 | sed 's/[[:space:]]*$//')"
         case "$rel" in
             '') bad="$bad$sep${doc##*/} has no release: line for declared release $declared, so the tick shows rm-queue=off"; sep="; " ;;
             none) none=1 ;;
@@ -3204,7 +3204,7 @@ check_c127_pin_check() {
     else
         load_dotenv --root "$REPO_ROOT" HANDOVER_DIR USER_SLUG >/dev/null 2>&1 || true
         hroot="$(doctor_handover_root)" || hroot=""
-        [ -z "$hroot" ] || roots="$(ls -d "$hroot"/*/himmel/release 2>/dev/null)"  # swallow-ok: no release dir means nothing to check
+        [ -z "$hroot" ] || roots="$(ls -d "$hroot"/*/himmel/release 2>/dev/null)"
     fi
     keydir="${HIMMEL_RELEASE_KEY_DIR:-${HOME:-}/.config/himmel/release}"
     load_dotenv --root "$REPO_ROOT" JIRA_PROJECT_KEY >/dev/null 2>&1 || true
@@ -3251,7 +3251,7 @@ check_c127_pin_check() {
 check_c128_agent_faults() {
     local rf="$REPO_ROOT/scripts/handover/report-fault.sh" out line k n summary="" total=0 hooks=0
     [ -f "$rf" ] || return 0
-    out="$(${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 10} bash "$rf" --count 2>/dev/null)" || out=""  # swallow-ok: an unreadable count reads as INFO below
+    out="$(${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 10} bash "$rf" --count 2>/dev/null)" || out=""
     while IFS= read -r line; do
         k="${line%%=*}"; n="${line#*=}"
         case "$n" in ''|*[!0-9]*) continue ;; esac
@@ -3914,7 +3914,7 @@ check_c96_jira_test_project() {
         return 0
     fi
     if [ -n "${HIMMEL_DOCTOR_LIVE_TEST_PROBE:-}" ]; then
-        json="$(bash "$HIMMEL_DOCTOR_LIVE_TEST_PROBE" --json 2>/dev/null)" || rc=$?  # swallow-ok: rc is read below
+        json="$(bash "$HIMMEL_DOCTOR_LIVE_TEST_PROBE" --json 2>/dev/null)" || rc=$?
     else
         cli="$REPO_ROOT/scripts/jira/dist/index.js"
         [ -f "$cli" ] || cli="$STATION_ROOT/scripts/jira/dist/index.js"
@@ -3924,7 +3924,7 @@ check_c96_jira_test_project() {
             return 0
         fi
         node_bin="$(resolve_node 2>/dev/null)" || { emit INFO C96-jira-test-project "node not found -- the Jira test project was not checked"; return 0; }
-        json="$(${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 20} "$node_bin" "$cli" live-test --json 2>/dev/null)" || rc=$?  # swallow-ok: rc is read below
+        json="$(${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 20} "$node_bin" "$cli" live-test --json 2>/dev/null)" || rc=$?
     fi
     tp="$(jq -r 'if type == "object" and has("test_project") then (.test_project // "") else error end' <<< "$json" 2>/dev/null)" || json=""
     if [ "$rc" -ne 0 ] || [ -z "$json" ]; then
@@ -4810,7 +4810,7 @@ check_c77_bridge_stale() {
     started="$("$systemctl_bin" --user show "$unit" -p ActiveEnterTimestamp --value 2>/dev/null)" || return 0
     [ -n "$started" ] || return 0
     local fix_owed="" rec="" rec_mono="" mono rc
-    case "$(cat "$HOME/.himmel/state/station-sync.state" 2>/dev/null)" in # swallow-ok: no state means nothing is known to be owed
+    case "$(cat "$HOME/.himmel/state/station-sync.state" 2>/dev/null)" in
         *bridge_restart-*) fix_owed="a restart is owed (station-sync: bridge_restart marker) and the next station sync retries it; " ;;
     esac
     { IFS= read -r rec; IFS= read -r rec_mono; } 2>/dev/null < "$HOME/.himmel/state/bridge-restart.sha"
@@ -5872,12 +5872,12 @@ check_c143_agent_store_sizes() {
 check_c146_cronie_compat() {
     local systemctl_bin="${HIMMEL_DOCTOR_SYSTEMCTL:-systemctl}" show load mdwe ptmp pproc why="" dir=/etc/systemd/system/cronie.service.d fix
     if [ -n "${HIMMEL_DOCTOR_CRONIE_FIXTURE:-}" ]; then
-        show="$(cat "$HIMMEL_DOCTOR_CRONIE_FIXTURE" 2>/dev/null)" || show=""  # swallow-ok: an unreadable fixture reads as INFO below; read-sink-ok: operator-set test fixture, only four unit properties are parsed from it and it is never executed
+        show="$(cat "$HIMMEL_DOCTOR_CRONIE_FIXTURE" 2>/dev/null)" || show=""  # read-sink-ok: operator-set test fixture, only four unit properties are parsed from it and it is never executed
     elif [ "$(uname -s 2>/dev/null)" != Linux ] || ! command -v "$systemctl_bin" >/dev/null 2>&1; then
         emit OK C146-cronie-compat "no systemd on this host, so no cronie.service to check"
         return 0
     else
-        show="$(${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 1 10} "$systemctl_bin" show cronie.service -p LoadState -p MemoryDenyWriteExecute -p PrivateTmp -p ProtectProc 2>/dev/null </dev/null)" || show=""  # swallow-ok: an unreadable unit reads as INFO below
+        show="$(${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 1 10} "$systemctl_bin" show cronie.service -p LoadState -p MemoryDenyWriteExecute -p PrivateTmp -p ProtectProc 2>/dev/null </dev/null)" || show=""
     fi
     load="$(sed -n 's/^LoadState=//p' <<< "$show")"
     mdwe="$(sed -n 's/^MemoryDenyWriteExecute=//p' <<< "$show")"
@@ -5983,7 +5983,7 @@ check_c118_sudo_chat() {
 _c119_no_spec() {
     local out="" rc=0 pk cli node_bin mirror k
     if [ -n "${HIMMEL_DOCTOR_SPEC_CHECK_PROBE:-}" ]; then
-        out="$(bash "$HIMMEL_DOCTOR_SPEC_CHECK_PROBE" "$@" 2>/dev/null)" || rc=$?  # swallow-ok: a failed read prints UNREAD below, never a clean answer
+        out="$(bash "$HIMMEL_DOCTOR_SPEC_CHECK_PROBE" "$@" 2>/dev/null)" || rc=$?
     else
         load_dotenv --root "$REPO_ROOT" JIRA_PROJECT_KEY >/dev/null 2>&1 || true
         pk="${JIRA_PROJECT_KEY:-}"
@@ -5991,8 +5991,8 @@ _c119_no_spec() {
         [ -f "$cli" ] || cli="$STATION_ROOT/scripts/jira/dist/index.js"
         node_bin="$(resolve_node 2>/dev/null)" || { echo "UNREAD node was not found"; return 1; }
         { [ -n "$pk" ] && [ -f "$cli" ]; } || { echo "UNREAD needs JIRA_PROJECT_KEY and the built jira CLI"; return 1; }
-        mirror="$(. "$SELF_DIR/lib/jira-project.sh" 2>/dev/null && jira_mirror_dir 2>/dev/null)" || mirror=""  # swallow-ok: no mirror path leaves the CLI's own default
-        out="$(JIRA_PROJECT_KEY="$pk" ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 30} "$node_bin" "$cli" release spec-check ${mirror:+--mirror "$mirror"} "$@" 2>/dev/null)" || rc=$?  # swallow-ok: a failed read prints UNREAD below, never a clean answer
+        mirror="$(. "$SELF_DIR/lib/jira-project.sh" 2>/dev/null && jira_mirror_dir 2>/dev/null)" || mirror=""
+        out="$(JIRA_PROJECT_KEY="$pk" ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 30} "$node_bin" "$cli" release spec-check ${mirror:+--mirror "$mirror"} "$@" 2>/dev/null)" || rc=$?
     fi
     if [ "$rc" -ne 0 ] && [ "$rc" -ne 1 ]; then echo "UNREAD spec-check exited $rc"; return 1; fi
     for k in "$@"; do
@@ -6017,7 +6017,7 @@ check_c119_unsigned_ready() {
     else
         load_dotenv --root "$REPO_ROOT" HANDOVER_DIR >/dev/null 2>&1 || true
         root="$(doctor_handover_root 2>/dev/null)" || root=""
-        [ -z "$root" ] || buckets="$(ls -d "$root"/*/himmel 2>/dev/null)"  # swallow-ok: no bucket reads as nothing to judge
+        [ -z "$root" ] || buckets="$(ls -d "$root"/*/himmel 2>/dev/null)"
     fi
     if [ -z "$buckets" ]; then
         emit INFO C119-unsigned-ready "no handover bucket resolved -- READY-TO-SIGN bullets not checked"
@@ -6074,7 +6074,7 @@ check_c119_unsigned_ready() {
 
 check_c120_build_unsigned() {
     local mirror f labels cat key pairs="" allkeys res rc nospec="" k
-    mirror="$(. "$SELF_DIR/lib/jira-project.sh" 2>/dev/null && jira_mirror_dir 2>/dev/null)" || mirror=""  # swallow-ok: no mirror path reads as no mirror below
+    mirror="$(. "$SELF_DIR/lib/jira-project.sh" 2>/dev/null && jira_mirror_dir 2>/dev/null)" || mirror=""
     if [ -z "$mirror" ] || [ ! -d "$mirror" ] || ! compgen -G "$mirror/*.md" >/dev/null; then
         emit INFO C120-build-unsigned "no Jira mirror to read phase:build tickets from -- not judged" \
             "build the mirror (docs/internals/jira-plugin.md), then re-run"
@@ -6122,7 +6122,7 @@ check_c121_reviewer_effort() {
         reg="$(cat "$HIMMEL_DOCTOR_CRITICS_JSON" 2>/dev/null)" || reg=""  # read-sink-ok: operator-set override of the registry path; the file is only parsed by jq and never executed
     else
         reg="$( . "$SELF_DIR/lib/critics-config.sh" 2>/dev/null && critics_config_resolve "$REPO_ROOT/scripts/cr" 2>/dev/null )" || reg=""
-        [ -n "$reg" ] || reg="$(cat "$REPO_ROOT/scripts/handover/critics.json" 2>/dev/null)" || reg=""  # swallow-ok: an empty list is reported as "not checked" below
+        [ -n "$reg" ] || reg="$(cat "$REPO_ROOT/scripts/handover/critics.json" 2>/dev/null)" || reg=""
     fi
     rows="$(printf '%s' "$reg" | jq -r '.panel[]? | select(type == "object" and ((.drop // false) | not) and ((.provider // "") | test("^(github-app|claude|api$|subscription$)") | not)) | [(.slug // "-"), (.model | if type == "string" and . != "" then . else "-" end), (if has("effort") then (.effort | if type == "string" then . else "?" end) else "-" end)] | @tsv' 2>/dev/null)" || rows=""
     if [ -z "$rows" ]; then

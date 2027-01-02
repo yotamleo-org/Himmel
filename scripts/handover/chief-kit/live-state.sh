@@ -198,11 +198,11 @@ link_after_pairs() {
     while read -r on key; do
         pair="$on blocks $key"
         grep -qxF "$pair" "$seen" && continue
-        links="$(jira links "$key" 2>/dev/null)" || { echo "live-state: cannot read $key's Jira links: $pair not written" >&2; continue; }  # swallow-ok: an unread link list writes no link and says so; the pair is tried again next render
+        links="$(jira links "$key" 2>/dev/null)" || { echo "live-state: cannot read $key's Jira links: $pair not written" >&2; continue; }
         if ! awk -F'\t' -v i="inward=$on" -v o="outward=$key" '$2 == "Blocks" && $3 == i && $4 == o { f = 1 } END { exit !f }' <<< "$links"; then
             open=yes
             for k in "$on" "$key"; do
-                st="$(jira get "$k" 2>/dev/null | awk -F'\t' 'NR == 1 { print $3 }')"  # swallow-ok: an unread status is empty, which writes no link and is read again next render
+                st="$(jira get "$k" 2>/dev/null | awk -F'\t' 'NR == 1 { print $3 }')"
                 if [ -z "$st" ]; then open=unread; break; fi
                 if [[ "$st" =~ $DONE_RE ]]; then open="$k is $st"; break; fi
             done

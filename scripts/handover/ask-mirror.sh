@@ -15,7 +15,7 @@ payload=""
 IFS= read -r -t 5 -d '' payload
 [ -n "$payload" ] || exit 0
 if ! { [ -r "${BASH_SOURCE[0]%/*}/../hooks/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/../hooks/lib/hook-jq.sh"; } 2>/dev/null; then echo "ask-mirror.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
-fields="$(printf '%s' "$payload" | jq -r '[(.session_id // ""), (.transcript_path // "")] | @tsv' 2>/dev/null)" || exit 0  # swallow-ok: junk payload posts nothing
+fields="$(printf '%s' "$payload" | jq -r '[(.session_id // ""), (.transcript_path // "")] | @tsv' 2>/dev/null)" || exit 0
 IFS='	' read -r session_id transcript <<EOF
 $fields
 EOF
@@ -59,7 +59,7 @@ else
     chief="${chief_doc##*/}"; chief="${chief%.md}"
 fi
 
-reply="$(printf '%s' "$payload" | jq -r '.last_assistant_message // empty' 2>/dev/null)"  # swallow-ok: no reply field falls back to the transcript
+reply="$(printf '%s' "$payload" | jq -r '.last_assistant_message // empty' 2>/dev/null)"
 if [ -z "$reply" ] && [ -n "$transcript" ] && [ -r "$transcript" ]; then
     reply="$(jq -R -s -r '
         [split("\n")[] | fromjson? // empty | select(.type == "user" or .type == "assistant")] as $e
@@ -77,7 +77,7 @@ budget=$((10#$budget))
 if [ -n "$own" ]; then
     # shellcheck source=../lib/git-clean.sh
     . "$REPO/scripts/lib/git-clean.sh" && git_env_scrub
-    common="$(git -C "$REPO" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || common="$REPO/.git"  # swallow-ok: no git, this checkout is the primary
+    common="$(git -C "$REPO" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || common="$REPO/.git"
     primary="${common%/*}"
     project="$(printf '%s' "${primary##*/}" | tr '[:upper:]' '[:lower:]')"
     pointer="${BRIDGE_ROOT:-$HOME/.claude/handover/bridge}/consoles/live-chief.json"

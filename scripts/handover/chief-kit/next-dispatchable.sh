@@ -310,14 +310,14 @@ ledger="${HIMMEL_ADMISSIONS_LEDGER:-}"
 # shellcheck disable=SC1091
 if [ -z "$ledger" ] && . "$REPO/scripts/lib/load-dotenv.sh" 2>/dev/null; then load_dotenv HANDOVER_DIR 2>/dev/null || true; fi
 if [ -z "$ledger" ] && . "$REPO/scripts/lib/handover-path.sh" 2>/dev/null; then
-    root="$(handover_root 2>/dev/null)" && ledger="$root/admissions-ledger.jsonl"  # swallow-ok: no handover root means no ledger, so no residual is admitted by it
+    root="$(handover_root 2>/dev/null)" && ledger="$root/admissions-ledger.jsonl"
 fi
 nd_fo_default=""; nd_fo_none=0
 if [ -z "$fill_order" ]; then
     # shellcheck source=scripts/lib/load-dotenv.sh
     # shellcheck disable=SC1091
     if . "$REPO/scripts/lib/load-dotenv.sh" 2>/dev/null; then load_dotenv USER_SLUG 2>/dev/null || true; fi
-    nd_fo_default="$(GH_CMD=false BITBUCKET_CMD=false bash "$HERE/priority.sh" path 2>/dev/null)" || nd_fo_default=""  # swallow-ok: no path prints `# fill-order absent none`
+    nd_fo_default="$(GH_CMD=false BITBUCKET_CMD=false bash "$HERE/priority.sh" path 2>/dev/null)" || nd_fo_default=""
     [ -n "$nd_fo_default" ] || nd_fo_none=1
 fi
 export ND_FO_DEFAULT="$nd_fo_default" ND_FO_NONE="$nd_fo_none"

@@ -56,7 +56,7 @@ rd() { "$_TIMEOUT_BIN" -k 5 "$1" bash "$here/../lib/gh-read.sh" "${@:2}" < /dev/
 add() {
     local row
     row=$(printf '%s' "$1" | jq -c --arg h "${HOSTNAME:-$(uname -n)}" '{v: 1} + . + {host: $h, source: "check-ci"}') || { echo "ci-fail-record: CI failure ledger row not built"; return 0; }
-    mkdir -p "$(dirname "$ledger")" 2>/dev/null && chmod 700 "$(dirname "$ledger")" 2>/dev/null  # swallow-ok: an unwritable ledger only loses the advisory row
+    mkdir -p "$(dirname "$ledger")" 2>/dev/null && chmod 700 "$(dirname "$ledger")" 2>/dev/null
     ( umask 077; printf '%s\n' "$row" >> "$ledger" ) 2>/dev/null || echo "ci-fail-record: CI failure ledger not written ($ledger)"
 }
 
@@ -70,7 +70,7 @@ if [ $# -gt 0 ]; then
             sed '/^$/d' "$d/raw" | sort -u > "$d/imp" && selected=1
     fi
     [ "$selected" = 1 ] || : > "$d/imp"
-    common=$(git rev-parse --git-common-dir 2>/dev/null) || common=""  # swallow-ok: advisory; no record means nothing is named
+    common=$(git rev-parse --git-common-dir 2>/dev/null) || common=""
     : > "$d/ran" && : > "$d/add" || exit 0
     has_final_receipt=0
     if [ -n "$common" ]; then
