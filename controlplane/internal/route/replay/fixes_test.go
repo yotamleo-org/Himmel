@@ -206,6 +206,45 @@ func TestLostCoverageIsRedWithoutEligibleRows(t *testing.T) {
 	}
 }
 
+func TestReplayRouteBranches(t *testing.T) {
+	fx, err := LoadFixtures("testdata")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ReplayRoute([]byte("{"), fx); err == nil || !strings.Contains(err.Error(), "route ledger:") {
+		t.Fatalf("malformed route ledger: %v", err)
+	}
+	empty, err := ReplayRoute(nil, &Fixtures{Route: &RouteFixtures{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if empty.Status != "FAIL" || !strings.Contains(strings.Join(empty.Failures, "\n"), "route: zero eligible rows and no no_eligible_history disposition") {
+		t.Fatalf("zero eligible without disposition: %+v", empty)
+	}
+	excused, err := ReplayRoute(nil, &Fixtures{Route: &RouteFixtures{}, Disp: Dispositions{RouteNoEligible: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if excused.Status != "no_eligible_history" || len(excused.Failures) != 0 {
+		t.Fatalf("zero eligible with disposition: %+v", excused)
+	}
+	liveMismatch, err := ReplayRoute([]byte(`{"event":"ask","route_id":"r1","rule":"L1","table_version":"2026-11-28.1","model":"claude-opus-5-5","asked":{"kind":"judge"},"class":"judge"}`), fx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if liveMismatch.IncompleteBy["live_lane_rule"] != 1 || !strings.Contains(strings.Join(liveMismatch.Failures, "\n"), "route line 1: live rule L1 does not cover judge") {
+		t.Fatalf("live rule kind mismatch: %+v", liveMismatch)
+	}
+	delete(fx.Route.Models["2026-11-28.1"], "judge")
+	noModel, err := ReplayRoute([]byte(`{"event":"ask","route_id":"r1","rule":"F-J1","table_version":"2026-11-28.1","model":"claude-opus-5-5","asked":{"kind":"judge"},"class":"judge"}`), fx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if noModel.Incomplete != 1 || noModel.IncompleteBy["no_model_for_class"] != 1 {
+		t.Fatalf("missing class model: %+v", noModel)
+	}
+}
+
 func TestClassLabelNeedsItsContent(t *testing.T) {
 	for _, tc := range []struct{ file, from, to, want string }{
 		{"goonly/cases.jsonl", `"fact":"control_state_unverified"},"expect":"LOCKED"`, `"fact":"store_write_lock_timeout"},"expect":"BUSY"`, "goonly:LOCKED"},

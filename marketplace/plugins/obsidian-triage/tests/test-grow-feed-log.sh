@@ -637,6 +637,29 @@ rc=$?
 assert "all neutralizeHeadings unit cases hold + f(f(x)) === f(x)" 0 "$rc"
 if [ "$rc" -ne 0 ]; then printf '%s\n' "$out" | sed 's/^/         /'; fi
 
+echo "Test 34: unreadable input files and missing ## Products section"
+out="$(node "$SCRIPT" --vault "$VAULT" --mode feed --msg-id 6200 --sender alice --date 2026-09-12 --vessel x --note-file "$tmpdir/no-such-note.txt" 2>&1)"
+rc=$?
+assert "missing --note-file exits 1" 1 "$rc"
+case "$out" in *"--note-file unreadable:"*) a=ok ;; *) a=no ;; esac
+assert "missing --note-file names the unreadable flag" ok "$a"
+
+out="$(node "$SCRIPT" --vault "$VAULT" --mode product --msg-id 6201 --sender alice --product "Unreadable Body Prod" --body-file "$tmpdir/no-such-body.txt" 2>&1)"
+rc=$?
+assert "missing --body-file exits 1" 1 "$rc"
+case "$out" in *"--body-file unreadable:"*) a=ok ;; *) a=no ;; esac
+assert "missing --body-file names the unreadable flag" ok "$a"
+
+NOPRODUCTS="$tmpdir/noproducts"
+mkdir -p "$NOPRODUCTS/.obsidian" "$NOPRODUCTS/20-Areas/Grow"
+printf '# no products section here\n' > "$NOPRODUCTS/20-Areas/Grow/Grow-Feeding-Log.md"
+printf 'Product notes.\n' > "$tmpdir/t34-body.txt"
+out="$(node "$SCRIPT" --vault "$NOPRODUCTS" --mode product --msg-id 6202 --sender alice --product "Orphan Prod" --body-file "$tmpdir/t34-body.txt" 2>&1)"
+rc=$?
+assert "target file without ## Products exits 2 in product mode" 2 "$rc"
+case "$out" in *"no ## Products section found in 20-Areas/Grow/Grow-Feeding-Log.md"*) a=ok ;; *) a=no ;; esac
+assert "missing ## Products error names target path" ok "$a"
+
 echo ""
 echo "grow-feed-log tests: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

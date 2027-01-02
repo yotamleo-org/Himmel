@@ -40,7 +40,7 @@ python3 -m pip install --break-system-packages --ignore-installed --disable-pip-
 id runner >/dev/null 2>&1 || useradd --create-home --shell /bin/bash runner
 BUN_VERSION=1.5.0
 BUN_SHA256=a88270d43012c3dd0bf41f1977af753851c383b179c889ae1dba822c43533b8e
-bun_dir="$(mktemp -d -t bun.XXXXXX)" || exit 1  # prim-ok: the VM startup script runs at boot before any checkout exists, so scripts/lib/prim.sh is absent
+bun_dir="$(mktemp -d -t bun.XXXXXX)" || exit 1
 bun_zip="$bun_dir/bun-linux-x64.zip"
 curl -fsSL -o "$bun_zip" "https://github.com/oven-sh/bun/releases/download/bun-v${BUN_VERSION}/bun-linux-x64.zip" || exit 1
 echo "${BUN_SHA256}  ${bun_zip}" | sha256sum -c - || exit 1

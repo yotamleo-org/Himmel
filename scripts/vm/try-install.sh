@@ -81,7 +81,7 @@ script="$(cat "$HERE/try-install-guest.sh")" || die "cannot read try-install-gue
 
 started=$SECONDS
 before="$(worktree_print "$WT")" || die "cannot read the worktree" 3
-bash "$POOL" run ${CONSENT[@]+"${CONSENT[@]}"} --type default --wait-secs 600 --worktree "$WT" -- bash -c "$script" try-install ${CASES[@]+"${CASES[@]}"} \
+bash "$POOL" run ${CONSENT[@]+"${CONSENT[@]}"} --type default --wait-secs 600 --worktree "$WT" --again -- bash -c "$script" try-install ${CASES[@]+"${CASES[@]}"} \
     | jq --unbuffered -Rrj '. as $line | ((fromjson? | objects) // {stdout: ($line + "\n")})
         | if .type == "stdout" or .type == "stderr" then .data elif has("stdout") then .stdout, (.stderr // "") else empty end'
 rc=${PIPESTATUS[0]}

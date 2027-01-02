@@ -96,7 +96,7 @@ EOF
 # shellcheck source=../lib/worker-tail-status.sh
 . "$ROOT/scripts/lib/worker-tail-status.sh" || die 2 "cannot load worker-tail-status.sh"
 command -v jq >/dev/null 2>&1 || die 2 "jq is required"
-command -v himmel_flock >/dev/null 2>&1 || die 2 "flock is required (the chief kit is Linux-only)"   # prim-ok: only checks that flock exists; the lock below is a 5 s bounded flock
+command -v himmel_flock >/dev/null 2>&1 || die 2 "flock is required (the chief kit is Linux-only)"
 
 run_clean() (
     local d f n
@@ -214,7 +214,7 @@ if [ "$verb" = attach ]; then
     [ -n "$doc" ] || usage
     fm list "$manifest" >/dev/null 2>&1 || die 2 "not a readable fleet manifest: $manifest"
     exec 8>>"$mdir/t3-relay.owner.lock" || die 2 "cannot open the owner lock"
-    himmel_flock -w 5 8 || die 2 "the t3 relay owner lock is held (waited 5 s)"   # prim-ok: the same 5 s bounded flock on fd 8 that scan holds for its pass; with_lock waits without limit
+    himmel_flock -w 5 8 || die 2 "the t3 relay owner lock is held (waited 5 s)"
     for f in "$mdir"/*.fleet.json; do
         [ -e "$f" ] || continue
         jq -e --arg id "$thread" --arg d "$doc" --arg own "$([ "$f" = "$manifest" ] && echo yes)" \
@@ -269,7 +269,7 @@ room() { [ $((SECONDS + $1)) -le "$DEADLINE" ]; }
 row_label() { jq -r --arg d "$1" '[.workers[] | select(.doc == $d) | .label][0] // ""' "$manifest"; }
 
 exec 8>>"$mdir/t3-relay.owner.lock" || die 2 "cannot open the owner lock"
-himmel_flock -w 5 8 || die 2 "the t3 relay owner lock is held (waited 5 s)"   # prim-ok: a 5 s bounded flock on fd 8 held for the whole pass; with_lock waits without limit
+himmel_flock -w 5 8 || die 2 "the t3 relay owner lock is held (waited 5 s)"
 
 stem_of_doc_line() { sed -n '1s/^# .* successor to \([A-Za-z0-9._-][A-Za-z0-9._-]*\).*$/\1/p' "$1" 2>/dev/null; }
 descends_from() {

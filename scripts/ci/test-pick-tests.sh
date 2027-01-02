@@ -57,6 +57,16 @@ is "a name on the list of non-tests is never picked" "" scripts/a/fixtures/test-
 is "not beside a changed script either" "scripts/a/tests/test-run-extra.sh " scripts/a/run.sh
 tree=$(git -C "$fx" write-tree)
 if got=$(cd "$fx" && PICK_TREE="$tree" PICK_TABLE="$fx/table.tsv" bash "$pick" scripts/a/fixtures/test-made-up.mjs 2>/dev/null) && [ -z "$got" ]; then pass "nor in a named tree"; else fail "a named tree picked '$got'"; fi
+mk scripts/p/data.txt; mk scripts/p/test-long.sh; mk scripts/p/test-other.sh
+printf "exec bash \"\$(dirname \"\$0\")/test-long.sh\" --part b\n" | tee "$fx/scripts/p/test-long-b.sh" > "$fx/scripts/a/test-long-b.sh"
+printf "exec bash \"\$(dirname \"\$0\")/test-other.sh\" --part b\n" > "$fx/scripts/p/test-other-b.sh"
+printf '^scripts/p/data\\.txt$\tscripts/p/test-long.sh\n' >> "$fx/table.tsv"
+git -C "$fx" add -A
+is "a picked test brings its own parts alone" "scripts/p/test-long-b.sh scripts/p/test-long.sh " scripts/p/data.txt
+is "a part that is picked already comes once" "scripts/p/test-long-b.sh scripts/p/test-long.sh " scripts/p/data.txt scripts/p/test-long-b.sh
+is "a part alone does not bring the others" "scripts/p/test-long-b.sh " scripts/p/test-long-b.sh
+tree=$(git -C "$fx" write-tree)
+if got=$(cd "$fx" && PICK_TREE="$tree" PICK_TABLE="$fx/table.tsv" bash "$pick" scripts/p/data.txt 2>/dev/null | cut -f1 | tr '\n' ' ') && [ "$got" = "scripts/p/test-long.sh scripts/p/test-long-b.sh " ]; then pass "a named tree brings them too"; else fail "a named tree picked '$got'"; fi
 
 printf '^scripts/.*\\.sh$\tscripts/h/test-shared-user.sh\twide\n^scripts/pkg$\tno-test-command\n' > "$fx/table.tsv"
 is "a wide row still adds its suite" "scripts/h/test-shared-user.sh " scripts/lib/shared.sh

@@ -1,5 +1,5 @@
 # suite	seconds — the shell-unit shard bin-pack ledger.
-#   Renewed 2027-01-01 by ledger-drift.sh --renew: a row off by more than 25% and 15 s carries the median of runs 53197743015 53200980570 53206852882 53208868078.
+#   Renewed 2027-01-02 by ledger-drift.sh --renew: a row off by more than 25% and 15 s carries the median of runs 53185288711 53213946704 53228877922 53240138891.
 scripts/security/test-security-audit-cadence.sh	8
 #
 # source: per-suite timings from the green Linux main CI runs 41156832397 (head
@@ -321,6 +321,7 @@ scripts/cr/test-pr-check-collect.sh	1
 scripts/cr/test-pr-check-context.sh	316
 scripts/cr/test-pr-check-env.sh	1
 scripts/cr/test-pr-check-finish.sh	1
+scripts/cr/test-pr-check-lint-away.sh	8
 scripts/cr/test-pr-check-outside.sh	5
 scripts/cr/test-pr-check-pair.sh	2
 scripts/cr/test-pr-check-prepublish.sh	117
@@ -454,7 +455,7 @@ scripts/handover/chief-kit/test-delta-class.sh	6
 scripts/handover/chief-kit/test-fleet-manifest.sh	17
 scripts/handover/chief-kit/test-fleet.sh	18
 scripts/handover/chief-kit/test-focus-refresh-chains.sh	54
-scripts/handover/chief-kit/test-gen-briefs.sh	100
+scripts/handover/chief-kit/test-gen-briefs.sh	125
 scripts/handover/chief-kit/test-gen-briefs-b.sh	105
 scripts/handover/chief-kit/test-gen-briefs-c.sh	100
 scripts/handover/chief-kit/test-gen-briefs-d.sh	85
@@ -469,9 +470,7 @@ scripts/handover/chief-kit/test-grant-round.sh	62
 scripts/handover/chief-kit/test-handoff-facts.sh	1
 scripts/handover/chief-kit/test-himmel-gate.sh	1
 scripts/handover/chief-kit/test-hook-copy-reaper.sh	0
-scripts/handover/chief-kit/test-inbox-audit.sh	0
 scripts/handover/chief-kit/test-inbox-follow.sh	1
-scripts/handover/chief-kit/test-inbox-send.sh	1
 scripts/handover/chief-kit/test-json-writers-final-newline.sh	1
 scripts/handover/chief-kit/test-judge-ladder.sh	18
 scripts/handover/chief-kit/test-worker-budget.sh	2
@@ -568,11 +567,9 @@ scripts/handover/test-librarian-cadence.sh	1
 scripts/handover/test-librarian.sh	96
 scripts/handover/test-merge-fork-pr.sh	15
 scripts/handover/test-merge-forward-check.sh	12
-scripts/handover/test-merge-on-green-b.sh	200
-scripts/handover/test-merge-on-green-d.sh	170
+scripts/handover/test-merge-on-green-b.sh	450
 scripts/handover/test-merge-on-green-static-recheck.sh	77
-scripts/handover/test-merge-on-green.sh	165
-scripts/handover/test-merge-on-green-c.sh	150
+scripts/handover/test-merge-on-green.sh	359
 scripts/handover/test-move-renamed-dirs.sh	0
 scripts/handover/test-pr-merge.sh	73
 scripts/handover/test-pr-open.sh	1
@@ -1431,7 +1428,6 @@ scripts/handover/chief-kit/test-ready-check-ledger-differential.sh	52
 scripts/handover/chief-kit/test-ready-check-live.sh	67
 scripts/handover/chief-kit/test-ready-check-fetch.sh	23
 scripts/handover/chief-kit/test-red-main-postmortem.sh	11
-scripts/handover/chief-kit/test-sign-launch.sh	14
 scripts/handover/chief-kit/test-silent-worker-act.sh	13
 scripts/handover/chief-kit/test-stop-worker-processes.sh	10
 scripts/handover/chief-kit/test-tick-cpu-caches.sh	74
@@ -1446,7 +1442,6 @@ scripts/handover/chief-kit/test-worker-token.sh	92
 scripts/handover/chief-kit/test-write-verdict-t3.sh	11
 scripts/handover/test-compact-restore.sh	21
 scripts/handover/test-merge-on-green-interaction.sh	107
-scripts/handover/test-pr-merge-bitbucket.sh	15
 scripts/handover/test-workflow-chain-e2e.sh	23
 scripts/himmelctl/test/test-adopt-guard-optin.sh	292
 scripts/himmelctl/test/test-adopt-shared-file-clean.sh	105

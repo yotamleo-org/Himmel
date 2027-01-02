@@ -1,6 +1,8 @@
-"""Throwaway: the merge step forgets its line on a merge and answers a missing check with another exit code."""
-p = "scripts/handover/merge-on-green.sh"
+"""Throwaway: the chooser of main, with the new cases."""
+import subprocess
+p = "scripts/ci/pick-tests.sh"
 s = open(p).read()
-assert s.count('audit "MERGED repo=') == 2 and s.count("    exit 18\n") == 3
-s = s.replace('audit "MERGED repo=', 'audit "MARGED repo=').replace("    exit 18\n", "    exit 17\n")
-open(p, "w").write(s)
+i = s.index("starts=$(git"); j = s.index("picked=$picked${parts:+"); j = s.index("\n", j); j = s.index("\n", j + 1) + 1 if s[j-1] == "'" else j + 1
+t = s[:i] + s[j:]
+assert "starts" not in t and "parts" not in t, t[i-100:i+200]
+open(p, "w").write(t)

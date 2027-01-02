@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// gates.mjs <branch> <head> <origin address> <gate>:<yes|no|none>:<seconds>...: one closed row of type 'gate' for each answer that a quality gate gave.
+// gates.mjs <branch> <head> <origin address> <gate>:<yes|no|none>:<seconds>[:<cause>]...: one closed row of type 'gate' for each answer that a quality gate gave.
 // Without a state database that holds rows it writes nothing and exits 0.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -7,8 +7,8 @@ import { fileURLToPath } from 'node:url';
 import * as D from './db.mjs';
 import * as L from './ledger.mjs';
 
-const ANSWER = /^(small|proof):(yes|no|none):(\d{1,6})$/;
-const usage = () => new D.StateDbError('usage', 'gates.mjs <branch> <head> <origin address> <small|proof>:<yes|no|none>:<seconds>...');
+const ANSWER = /^(small|proof):(yes|no|none):(\d{1,6})(?::(text|lint|secret))?$/;
+const usage = () => new D.StateDbError('usage', 'gates.mjs <branch> <head> <origin address> <small|proof>:<yes|no|none>:<seconds>[:<text|lint|secret>]...');
 
 export function gateEvents({ gate, said, ...data }, next) {
   const id = `g-${next}`, who = { actor: 'gates', actor_role: 'worker', trust: 'claim', source: 'row', subject: id };
@@ -30,7 +30,7 @@ export function addAnswers([branch, head, address, ...answers], scan = L.leakChe
     if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='meta'").get()) return 0;
     const meta = Object.fromEntries(db.prepare('SELECT key, value FROM meta').all().map((m) => [m.key, m.value]));
     if (meta.enabled !== '1' || Number(meta.schema_version) < 2) return 0;
-    const rows = read.map(([, gate, said, seconds]) => ({ gate, said, seconds: Number(seconds), repo, branch, head }));
+    const rows = read.map(([, gate, said, seconds, cause]) => ({ gate, said, seconds: Number(seconds), ...(cause ? { cause } : {}), repo, branch, head }));
     D.transact(db, (tx) => L.appendScannedRows(R, tx, rows, gateEvents, scan), { rows: true });
     return rows.length;
   } finally { db.close(); }

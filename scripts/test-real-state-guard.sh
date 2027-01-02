@@ -49,7 +49,7 @@ export HOME="$TMP/home"
 mkdir -p "$HOME"
 export HIMMEL_ROUTE_LEDGER="$TMP/route-ledger.jsonl"
 FAKE_REAL="$TMP/real"
-mkdir -p "$FAKE_REAL/handovers" "$TMP/hermetic-handovers"
+mkdir -p "$FAKE_REAL/handovers"
 export HANDOVER_DIR="$FAKE_REAL/handovers" USER_SLUG=tester JIRA_PROJECT_KEY=HIMMEL
 export HIMMEL_RELEASE_STATE_DIR="$FAKE_REAL/queue" HIMMEL_RELEASE_KEY_DIR="$TMP/keys"
 export BRIDGE_ROOT=""
@@ -57,7 +57,7 @@ export CADENCE_ALERT_FILE="$TMP/alerts.log" CADENCE_ALERT_DEDUPE_DIR="$TMP/alert
   CADENCE_ALERT_SEND_CMD="$BIN/qmd" CADENCE_ALERT_SEND_FAILED_MARK="$TMP/alert-failed"
 export TELEGRAM_ACCESS_PATH="$TMP/no-access.json"
 unset HIMMEL_CONSOLE_LEG HIMMEL_RELEASE_MANAGER HIMMEL_TEST_FIXTURE NODE_ENV HIMMEL_SECRETS_KEYRING CREDENTIALS_DIRECTORY KSTUB_STORE KSTUB_LOG \
-  FAILURE_ROUTE_INBOX_SEND FAILURE_ROUTE_JIRA FAILURE_ROUTE_SWEEP_CMD ROADMAP_QMD_BIN
+  FAILURE_ROUTE_JIRA ROADMAP_QMD_BIN
 
 for tool in secret-tool busctl bun qmd node; do
   [ "$(command -v "$tool")" = "$BIN/$tool" ] || { echo "FAIL - suite guard: $tool does not resolve to the recorder"; exit 1; }
@@ -366,39 +366,28 @@ else
   echo "SKIP - KT8 the two test switches: on a station test-run-guard answers first"
 fi
 
-echo "== inbox door"
-SEND="$root/scripts/handover/inbox-send.sh"
-INBOX="$HANDOVER_DIR/inbox/ACME-1-chief.md"
-rc=0; bash "$SEND" ACME-1-chief "from a test" >"$TMP/i.out" 2>&1 || rc=$?
-eq "I1 a test's send to a real inbox exits 77" "$rc" 77
-if [ -e "$INBOX" ]; then fail "I1 a test's send wrote the real inbox"; else pass "I1 a test's send wrote nothing"; fi
-has "I1 the refusal names the VM command" "$TMP/i.out" "scripts/vm/"
-as_session bash "$SEND" ACME-1-chief "from a session" >/dev/null 2>&1
-if grep -q 'from a session' "$INBOX" 2>/dev/null; then pass "I2 a real session's send arrives"; else fail "I2 a real session's send arrives"; fi
-HANDOVER_DIR="$TMP/hermetic-handovers" bash "$SEND" ACME-1-chief "hermetic" >/dev/null 2>&1
-if grep -q hermetic "$TMP/hermetic-handovers/inbox/ACME-1-chief.md" 2>/dev/null; then pass "I3 a send to a temp root stays local"; else fail "I3 a send to a temp root stays local"; fi
-
 echo "== notifier door"
 NOTIFY="$root/scripts/eval/worker-digest/failure-route-notify.sh"
-SWEEP="$TMP/sweep"
-printf '#!/usr/bin/env bash\nprintf "slug=ACME-2-chief age=5s status=OK\\n"\n' >"$SWEEP"
-chmod +x "$SWEEP"
-INBOX2="$HANDOVER_DIR/inbox/ACME-2-chief.md"
 reset
-rc=0; FAILURE_ROUTE_SWEEP_CMD="$SWEEP" bash "$NOTIFY" chief "from a test" >"$TMP/n.out" 2>&1 || rc=$?
+rc=0; bash "$NOTIFY" chief "from a test" >"$TMP/n.out" 2>&1 || rc=$?
 eq "R1 the notifier's chief line from a test exits 77" "$rc" 77
-if [ -e "$INBOX2" ]; then fail "R1 the notifier wrote a real inbox"; else pass "R1 the notifier wrote nothing"; fi
 eq "R1 the refusal raises no alert" "$(calls qmd)" 0
+reset
+rc=0; BRIDGE_ROOT="$FAKE_REAL/bridge" bash "$NOTIFY" chief "from a test" >"$TMP/n.out" 2>&1 || rc=$?
+eq "R1b the chief line of a test that names the real bridge exits 77" "$rc" 77
+eq "R1b the refusal raises no alert" "$(calls qmd)" 0
+mkdir -p "$TMP/r1c-bin" "$TMP/r1c-bridge/consoles"
+printf '#!/usr/bin/env bash\nexit 77\n' >"$TMP/r1c-bin/bun"
+chmod +x "$TMP/r1c-bin/bun"
+printf '{}\n' >"$TMP/r1c-bridge/consoles/live-chief.json"
+reset
+rc=0; PATH="$TMP/r1c-bin:$PATH" BRIDGE_ROOT="$TMP/r1c-bridge" bash "$NOTIFY" chief "from a test" >"$TMP/n.out" 2>&1 || rc=$?
+eq "R1c a refused thread send keeps its 77" "$rc" 77
+eq "R1c the refusal raises no alert" "$(calls qmd)" 0
 reset
 rc=0; bash "$NOTIFY" intake K-1 "from a test" >"$TMP/n.out" 2>&1 || rc=$?
 eq "R2 the notifier's intake from a test exits 77" "$rc" 77
 eq "R2 the intake reaches no Jira CLI" "$(calls node)" 0
-reset
-# shellcheck disable=SC2016
-printf '#!/usr/bin/env bash\nprintf "seam %%s\\n" "$*" >>"$REC"\n' >"$TMP/send-stub"
-chmod +x "$TMP/send-stub"
-FAILURE_ROUTE_SWEEP_CMD="$SWEEP" FAILURE_ROUTE_INBOX_SEND="$TMP/send-stub" bash "$NOTIFY" chief "seam" >/dev/null 2>&1
-eq "R3 a stubbed send keeps working for a hermetic test" "$(calls seam)" 1
 reset
 FAILURE_ROUTE_JIRA="$BIN/node" bash "$NOTIFY" intake K-1 "seam" >/dev/null 2>&1
 if [ "$(calls node)" -ge 1 ]; then pass "R4 a stubbed Jira keeps working for a hermetic test"; else fail "R4 a stubbed Jira keeps working for a hermetic test"; fi
@@ -615,6 +604,9 @@ alert_env "$CLAUDE_STUB" bash "$TMP/alert-run.sh" "$MBA"
 eq "M2 a real alert reaches the sender" "$(calls bun)" 1
 has "M2 the sender is told the operator and the alert" "$REC" "reply --kind merge-blocked 555 MERGE-BLOCKED o/r#1 @abc123def"
 reset
+# shellcheck disable=SC2016
+printf '#!/usr/bin/env bash\nprintf "seam %%s\\n" "$*" >>"$REC"\n' >"$TMP/send-stub"
+chmod +x "$TMP/send-stub"
 alert_env MERGE_BLOCK_ALERT_CMD="$TMP/send-stub" bash "$TMP/alert-run.sh" "$MBA"
 eq "M3 a stub sender keeps working for a hermetic test" "$(calls seam)" 1
 mkdir -p "$TMP/mba-noguard" "$TMP/mba-crash"
@@ -729,19 +721,6 @@ sc_env bash "$SC" run --repo "$TMP/sc-repo" --proposal-dir "$TMP/sc-prop" --chie
 eq "C3 a test's steering-cull proposal sends nothing to a real chief" "$(wc -c <"$SC_SENT" | tr -d ' ')" 0
 sc_env "$CLAUDE_STUB" bash "$SC" run --repo "$TMP/sc-repo" --proposal-dir "$TMP/sc-prop" --chief chiefs
 has "C4 a real tick's steering-cull proposal is sent" "$SC_SENT" "steering-cull: proposal"
-
-echo "== doc mirror door"
-DOC="$FAKE_REAL/handovers/doc-d1.md"
-printf '# doc\n\n## Chief Rulings (newest at the bottom)\n' >"$DOC"
-rc=0; HIMMEL_CONSOLE_RUNDIR="$TMP/rundir" HANDOVER_DIR="$TMP/hermetic-handovers" bash "$SEND" ACME-1-chief "mirror from a test" --doc "$DOC" >"$TMP/d.out" 2>&1 || rc=$?
-eq "D1 a test's send with a real doc mirror exits 77" "$rc" 77
-if grep -q 'mirror from a test' "$DOC"; then fail "D1 a test wrote the real doc mirror"; else pass "D1 a test wrote nothing to the real doc"; fi
-HIMMEL_CONSOLE_RUNDIR="$TMP/rundir" HANDOVER_DIR="$TMP/hermetic-handovers" as_session bash "$SEND" ACME-1-chief "mirror from a session" --doc "$DOC" >/dev/null 2>&1
-has "D2 a real session's doc mirror is written" "$DOC" "mirror from a session"
-TDOC="$TMP/hermetic-handovers/doc-d3.md"
-printf '# doc\n\n## Chief Rulings (newest at the bottom)\n' >"$TDOC"
-HIMMEL_CONSOLE_RUNDIR="$TMP/rundir" HANDOVER_DIR="$TMP/hermetic-handovers" bash "$SEND" ACME-1-chief "mirror hermetic" --doc "$TDOC" >/dev/null 2>&1
-has "D3 a send with a temp doc stays local" "$TDOC" "mirror hermetic"
 
 echo "== scheduler, config-audit sender and Jira post doors"
 unset CRON_LIST

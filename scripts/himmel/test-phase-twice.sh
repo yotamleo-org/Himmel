@@ -114,6 +114,10 @@ while read -r name _; do
 done < "$HERE/phase/speaks-once"
 if [ -s "$HERE/phase/speaks-once" ] && [ -z "$once" ]; then ok "no check that speaks once is on the live list"; else bad "a check that speaks once is on the live list:$once"; fi
 
+starts=$(cat "$HERE"/phase/*.json | jq -r --rawfile once "$HERE/phase/speaks-once" '($once | split("\n") | map(select(length > 0 and (startswith("#") | not)) | split(" ")[0])) as $names
+  | .groups[].members[] | (.script | split("/") | last | rtrimstr(".sh")) as $n | select(($names | index($n)) and .go_only != true) | $n')
+if [ -z "$starts" ]; then ok "the program never starts the file of a check that speaks once"; else bad "the program may start the file of a check that speaks once: $starts"; fi
+
 if [ "$fails" -eq 0 ]; then
   echo "PASS - test-phase-twice.sh"
 else

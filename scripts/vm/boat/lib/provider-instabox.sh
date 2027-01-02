@@ -155,7 +155,7 @@ instabox_run() {
     local dest="$1" job answer rc cut truncated=false
     shift
     job=$(instabox_cli exec "$INSTA_ID" --background --json --cwd "$dest" -- sh -c \
-        'exec "$@" >../stdout 2>../stderr' sh "$@" </dev/null | jq -er '.jobId | strings | select(test("^[A-Za-z0-9_-]+$"))') || return 125
+        'mkdir -p ../scratch && TMPDIR="$(cd ../scratch && pwd)" && export TMPDIR && exec "$@" >../stdout 2>../stderr || exit 125' sh "$@" </dev/null | jq -er '.jobId | strings | select(test("^[A-Za-z0-9_-]+$"))') || return 125
     answer=$(INSTA_LONG_SECS=$((TIMEOUT + 60)) instabox_cli jobs wait "$INSTA_ID" "$job" --timeout "${TIMEOUT}s" --json </dev/null)
     rc=$?
     [ "$rc" != 124 ] || jq -e --arg job "$job" '.jobId == $job and .exitCode == 124' <<<"$answer" >/dev/null || return 124
@@ -166,7 +166,7 @@ cd "$1/.." && for f in stdout stderr; do
 done
 CUT
     ) || return 125
-    [[ "$cut" != *cut:* ]] || { truncated=true; log "output cut to the last 16 MiB"; }
+    [[ "$cut" != *cut:* ]] || { truncated=true; : >"$SCRATCH/cut"; log "output cut to the last 16 MiB"; }
     instabox_cli pull "$INSTA_ID" "$dest/../stdout" "$SCRATCH/stdout" </dev/null >/dev/null &&
         instabox_cli pull "$INSTA_ID" "$dest/../stderr" "$SCRATCH/stderr" </dev/null >/dev/null || return 125
     if [ -n "$PAYLOAD" ]; then
