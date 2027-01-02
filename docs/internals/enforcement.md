@@ -256,7 +256,7 @@ runs it; the check before the upload does not.
 
 The working-tree caveat above is sharper at **pre-push** time, because the
 pusher's working tree and the pushed content are routinely different trees.
-pre-commit's pre-push hooks (shellcheck, gitleaks, the attestation gates) lint
+pre-commit's pre-push hooks (gitleaks, the attestation gates) lint
 the tree at the pusher's cwd, never the commits on the wire — so pushing a
 worktree branch from the primary checkout, which sits on `main` by design for
 the whole lane workflow, lints **main's** copy of every file the branch touched.
@@ -1274,7 +1274,7 @@ panel carries the gate. `scripts/cr/test-pr-check-pair.sh` check (iii) pins the
 predicate and its call site.
 
 **Host scope: GitHub only.** `clear-review-marker.sh`'s post-PR gate requires `gh`
-and treats an unreadable PR state as fail-closed, so on a Bitbucket/GitLab/
+and treats an unreadable PR state as fail-closed, so on a GitLab or
 self-hosted origin gates 1–4 pass and the marker can **never** clear — worse
 than no gate. The installer warns (never refuses) on a non-`github.com` origin
 so an adopter learns at install time, not at their first blocked PR. Widening
@@ -3268,7 +3268,7 @@ the operator's "never merge over unresolved CodeRabbit remarks" rule
 matches `coderabbit`, covering both `coderabbitai` and `coderabbitai[bot]`
 login forms) and reads CodeRabbit's commit **status** on the head SHA via
 `scripts/lib/coderabbit-signal.sh`. The same predicate is
-called from `scripts/handover/pr-merge.sh` (the GitHub forge; Bitbucket below) before its
+called from `scripts/handover/pr-merge.sh` (the GitHub forge) before its
 mergeability poll, so machines without the plugin hook still get the gate on
 that path (a block there exits `pr-merge.sh` with code 5, distinct from a
 real `gh pr merge` failure's code 4).
@@ -3278,8 +3278,6 @@ The hook also asks for a valid chief GO at the head of a himmel pull request, in
 Every GitHub read the hook makes goes through its shadow `gh` function (`scripts/hooks/block-unresolved-cr-merge.sh`), which calls `gh_read` (`scripts/lib/gh-read.sh`): bounded 10 s inside a 45 s hook budget, a timeout kills the process tree and refuses the merge.
 
 **Your own forks.** The hook refuses a merge into any repository other than the project's own. `HIMMEL_MERGE_OWN_FORKS` lists the exceptions as `owner/name` entries, separated by commas, under `"policy"` in `~/.himmel/config.json`. It is empty by default, so every other repository stays refused. A missing key, a wildcard, a JSON array or a file that cannot be read counts as an empty list. A listed fork passes this one check only. Its pull request still needs green CI, no review that requests changes, and a command that pins the head with `--match-head-commit`. A worker still needs its chief's GO, and a change to a CI trust path still needs a trust-reviewed GO. Do not count on the hook for the code review of a fork: read the open review threads and the critics' results yourself before you merge. `block-himmel-config-writes.sh` refuses an agent's write to that file: you add the entry yourself.
-
-**On Bitbucket Cloud** `pr-merge.sh` runs `bb_forge_cr_gate` (`scripts/lib/forge-bitbucket.sh`: unresolved threads, then `cr_reviewer_gate` at the locally resolved head) instead. It fails **closed** (exit 5; the GitHub gate fails open) and does not read CodeRabbit status or outside-diff body findings (GitHub-App reads). Bypass: `CR_MERGE_GATE_OK=1` or `CR_PROFILE=none`; a direct `bitbucket pr merge` is denied by `block-unresolved-cr-merge.sh` unless `CR_MERGE_GATE_OK=1` and `CI_MERGE_GATE_OK=1` are set in the launching shell.
 
 <!-- mem:9d6b22f2b7eb -->
 **CodeRabbit posts a STATUS, not a check-run.** This gate used to
@@ -3880,18 +3878,6 @@ adversarially-hardened selector extraction; a block prints
 `scripts/handover/pr-merge.sh` before its mergeability poll (a block there
 exits `pr-merge.sh` with code **6**, distinct from the CR gate's 5 and a real
 merge failure's 4).
-
-**On Bitbucket Cloud** `pr-merge.sh` runs `bb_forge_ci_gate` instead: every build status
-on the PR head (the CLI's `pr statuses`, which carries Pipelines and external CI alike)
-must be `SUCCESSFUL`. A failed, stopped, running or unrecognised status blocks (exit 6),
-and so does an unreadable or truncated list: this gate fails **closed**, unlike the
-GitHub gate. A head with no statuses at all is allowed with a note, as a checkless
-GitHub PR is. Bypass: `CI_MERGE_GATE_OK=1`. The gates read the head `pr-merge.sh` pinned
-first; `bb_forge_pr_merge` re-reads it just before the merge and refuses (exit 4) if it
-moved or cannot be read. Bitbucket's merge API has no server-side head pin, so a push
-landing between that re-read and the merge request is the one window left open. The
-pinned value is the abbreviated hash `pr get` returns, not a 40-hex SHA. Reading
-Pipelines runs themselves and a live Bitbucket end-to-end proof are not built yet.
 
 **Fail-OPEN posture:** deny ONLY on positive red/pending evidence. `gh`/`jq`
 missing, an API/parse error on a list's first page, and a genuinely **checkless PR** (zero check-runs AND
@@ -4715,8 +4701,8 @@ MCP prefix registered in the registry). Routing is driven by
 `scripts/backends.json` — a JSON registry with one entry per service,
 each carrying `enabled`, `mcp_prefix`, `cli`, and `chain` fields.
 
-**Default chain: `[cli, api, mcp]`** — the three registered services
-(jira, bitbucket, github) all use this default. When a service's chain
+**Default chain: `[cli, api, mcp]`** — the registered services
+(such as jira and github) all use this default. When a service's chain
 ranks `cli` above `mcp`, the hook hard-blocks MCP calls that have a
 known CLI equivalent (autogenerated blocked-set: the hook introspects
 the CLI's `--list-commands` output and blocks iff the mapped verb is
@@ -5940,7 +5926,7 @@ The map is now a 4-column TSV (`strength / trigger / path-regex /
   - `block / add / ^marketplace/plugins/[^/]+/\.claude-plugin/plugin\.json / llms.txt` — adding a plugin manifest requires a `llms.txt` update.
 - **`advise` rows** — consumed exclusively by `scripts/lib/doc-freshness.sh`:
   - `advise / modify / ^scripts/hooks/ / docs/internals/enforcement.md`
-  - `advise / modify / ^scripts/(jira|bitbucket)/ / docs/internals/jira-plugin.md`
+  - `advise / modify`, for `scripts/jira/`: `docs/internals/jira-plugin.md`
 
 **`scripts/lib/doc-freshness.sh` — the warn-only detector.** Reads only
 `advise` rows; double-filtered for near-zero false positives:

@@ -62,7 +62,7 @@ noticed() {
     noticed 'a new step' scripts/himmelctl/bin.js \
         "const INITIATIVE_WORKERS = [" "const INITIATIVE_WORKERS = ['samplestep', " '`initiative.<name>`: `samplestep`'
     noticed 'another value of a setting in himmel.conf' scripts/himmelctl/bin.js \
-        "commit.tracker must be 'jira', " "commit.tracker must be 'sample', 'jira', " '`sample`, `jira`, `local` or `none`'
+        "commit.tracker must be 'jira', " "commit.tracker must be 'sample', 'jira', " '`sample`, `jira`, `github`, `local` or `none`'
     noticed 'another description' scripts/himmelctl/lib/config-keys.json \
         'Jira custom field that holds the sector.' 'A sample sentence.' '| `jira.sectorField` | A sample sentence. |'
     noticed 'another exit code in the help' scripts/himmelctl/bin.js \
