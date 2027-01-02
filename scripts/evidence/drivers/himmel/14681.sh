@@ -102,7 +102,7 @@ case " $order " in *" $KP-9101 "*) ;; *) grep "$KP-9101" "$D/rows"; fail "an old
 kit='scripts/handover/chief-kit'
 JIRA_DONE="$KP-9101" NEXT_DISPATCH_JIRA_CMD="$PWD/$kit/fixtures/jira-from-mirror.sh" \
     bash "$kit/next-dispatchable.sh" --top 5 --why --doc "$D/bucket/chief.md" --owners "$KP-9103" > "$D/rows" 2> "$D/err" || { cat "$D/err"; fail "the dispatcher did not run with live reads"; }
-cut -f1,2 "$D/rows" | grep "$KP-910[12]" | grep -v '^# disposition' | sed 's/^/live look: /'
+cut -f1,2 "$D/rows" | grep "$KP-910[12]" | grep -E '^(LOCAL|# drop)' | sed 's/^/live look: /'
 [ "$(grep -c "^LOCAL	$KP-9102	" "$D/rows")" = 1 ] || fail "a ticket that is still To Do is not listed after the live look"
 grep -q "^# drop $KP-9101 live status Done" "$D/rows" || fail "a ticket that is Done is not dropped after the live look"
 bash "$kit/next-dispatchable.sh" --classify > "$D/refused" 2>&1
