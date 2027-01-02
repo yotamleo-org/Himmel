@@ -88,6 +88,10 @@ is "a main that git cannot read gives no answer either" "$(model opus)" ""
 rm -f "$T/.git/refs/heads/main" "$T/.git/logs/refs/heads/main"
 git_t update-ref refs/heads/main/topic change || exit 1
 is "a branch below main is no main, the checkout's list answers" "$(model opus)" claude-opus-9-9
+mkdir "$tmp/bin" || exit 1
+printf '#!/usr/bin/env bash\necho refs/heads/main/topic\necho "warning: ignoring broken ref refs/heads/main" >&2\n' > "$tmp/bin/git"
+chmod +x "$tmp/bin/git"
+is "a warning about main after a branch below it still gives no answer" "$(PATH="$tmp/bin:$PATH" model opus)" ""
 
 printf '%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
