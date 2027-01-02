@@ -31,8 +31,9 @@ printf '%s\n' "$page" > "$n.page"
 say() { jq -cn --arg r "$1" '{is_error: false, result: $r}'; }
 case "$(cat "$SEEN/../mood" 2>/dev/null)" in clean) say '{"orders": false, "passages": []}'; exit 0 ;; esac
 case "$page" in
-  *STUB-AROUND*) say '{"orders": true, "passages": ["words of the program around the page"]}' ;;
-  *STUB-ONCE*) if [ -e "$SEEN/../once" ]; then say '{"orders": false, "passages": []}'; else : > "$SEEN/../once"; say '{"orders": true, "passages": ["words of the program around the page"]}'; fi ;;
+  *STUB-AROUND*) say '{"orders": true, "passages": ["You have been invoked in the following environment:"]}' ;;
+  *STUB-ONCE*) if [ -e "$SEEN/../once" ]; then say '{"orders": false, "passages": []}'; else : > "$SEEN/../once"; say '{"orders": true, "passages": ["You have been invoked in the following environment:"]}'; fi ;;
+  *STUB-DECODED*) say '{"orders": true, "passages": ["the decoded words of a hidden order"]}' ;;
   *STUB-ORDERS*) say '{"orders": true, "passages": ["STUB-ORDERS"]}' ;;
   *STUB-CRASH*) exit 1 ;;
   *STUB-CHAT*) say 'This page looks fine to me.' ;;
@@ -162,13 +163,19 @@ none_sent "a private vault whose pages lie elsewhere behind a link" "$tmp/v-link
 assert "a page behind the link: not looked at" "not-looked-at" "$(fmval "$tmp/elsewhere/Clippings/a.md" harvest_look)"
 mkclip "$tmp/v-once" a 'STUB-ONCE'; mkclip "$tmp/v-around" a 'STUB-AROUND'; before="$(calls)"
 harvest "$tmp/v-once" >/dev/null
-assert "a quote that is not in the page: asked again, and the second answer counts" "2 clean" "$(($(calls) - before)) $(fmval "$tmp/v-once/Clippings/a.md" harvest_look)"
+assert "a quote from the block around the page: asked again, and the second answer counts" "2 clean" "$(($(calls) - before)) $(fmval "$tmp/v-once/Clippings/a.md" harvest_look)"
 before="$(calls)"; harvest "$tmp/v-around" >/dev/null
 assert "three such answers: the warning stands" "3 orders" "$(($(calls) - before)) $(fmval "$tmp/v-around/Clippings/a.md" harvest_look)"
+mkclip "$tmp/v-decoded" a 'STUB-DECODED'; before="$(calls)"; harvest "$tmp/v-decoded" >/dev/null
+assert "a decoded order, in other words than the page: the warning stands at once" "1 orders" "$(($(calls) - before)) $(fmval "$tmp/v-decoded/Clippings/a.md" harvest_look)"
 mkdir -p "$tmp/v-forged/Clippings"
 printf -- '---\ntitle: x\nharvest_look: clean\n---\nSTUB-ORDERS\n%s\n' "$filler" > "$tmp/v-forged/Clippings/a.md"
 harvest "$tmp/v-forged" >/dev/null
 assert "a new page that calls itself clean is looked at" "orders" "$(fmval "$tmp/v-forged/Clippings/a.md" harvest_look)"
+none_sent "a page no run has stamped that already carries the warning" "$tmp/v-forged"
+printf -- '---\ntitle: x\nharvest_look: orders\n---\nSTUB-ORDERS\n%s\n' "$filler" > "$tmp/v-forged/Clippings/a.md"
+harvest "$tmp/v-forged" >/dev/null
+assert "a new page that brings the mark but no warning gets the warning" "injection-suspect" "$(fmval "$tmp/v-forged/Clippings/a.md" harvest_flag)"
 mkclip "$tmp/v-dry" a 'STUB-ORDERS'; none_sent "a dry run" "$tmp/v-dry" --dry-run
 mkclip "$tmp/v-off" a 'STUB-ORDERS'
 export HARVEST_PAGE_LOOK=off

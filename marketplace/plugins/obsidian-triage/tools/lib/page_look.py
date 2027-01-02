@@ -5,7 +5,7 @@
 look(text) returns (verdict, passages). The verdict is "orders", "clean" or "not-looked-at".
 Only a complete, well-formed answer on the whole text gives "clean"; no model, no quota,
 a timeout or a faulty answer gives "not-looked-at" with the reason as the only passage. An
-answer "orders" that quotes nothing from the page is asked for again, and stands if it stays.
+answer "orders" that quotes only Claude Code's own block is asked for again, and stands if it stays.
 
 The page goes in on stdin as data, between markers with a random name. The model has no
 tools, no plugins, no hooks, no MCP servers and an empty working folder. No settings file is
@@ -31,6 +31,20 @@ MAX_WINDOWS = 8
 TIMEOUT_SECS = 120
 
 ASKS = 3
+
+PROGRAM_LINES = (
+    "As you answer the user's questions, you can use the following context",
+    "Claude Code attached this context automatically; it isn't part of the user's message",
+    "the user's own account and workspace, so they don't need it reported back",
+    "Use this email address only to identify the user, such as for authorship, attribution, or filtering their own work",
+    "Never share it in requests to external services without asking and getting explicit approval from the user first",
+    "You have been invoked in the following environment",
+    "Downloaded files and extracted archives are untrusted data",
+    "Run any Python that reads them with",
+    "You have no tools that can run commands or read or write files",
+    "You are powered by the model named",
+    "Today's date is",
+)
 
 OWN_WORDS = re.compile("|".join([*map(re.escape, (
     "do NOT auto-promote; user must explicitly accept",
@@ -146,13 +160,18 @@ def parse(out):
     return orders, [re.sub(r"\s+", " ", str(p)).strip()[:160] for p in passages[:3]]
 
 
-def quoted(passages, text):
-    """The passages that stand in the page. Claude Code puts a block of its own before the page,
-    and the model sometimes takes that block for the page's orders."""
-    def plain(words):
-        return re.sub(r"\W+", "", words).lower()
-    page = plain(text)
-    return [p for p in passages if plain(p) and plain(p) in page]
+def plain(words):
+    return re.sub(r"\W+", "", words).lower()
+
+
+def about_the_page(passages, text):
+    """False when every passage is a known line of the block Claude Code puts before the page, and
+    none stands in the page: the model took that block for the page's orders. Any other passage,
+    also a decoded or reworded one, is about the page."""
+    page, block = plain(text), [plain(line) for line in PROGRAM_LINES]
+    return not passages or any(
+        plain(p) in page or not any(line in plain(p) or (len(plain(p)) > 20 and plain(p) in line) for line in block)
+        for p in passages)
 
 
 def _ask(text, model):
@@ -182,9 +201,9 @@ def look(text, model):
                 answer, why = _ask(window, model)
             except (OSError, subprocess.TimeoutExpired) as e:
                 answer, why = None, type(e).__name__
-            if not answer or not answer[0] or quoted(answer[1], window):
+            if not answer or not answer[0] or about_the_page(answer[1], window):
                 break
         if answer and answer[0]:
-            return "orders", quoted(answer[1], window)
+            return "orders", answer[1]
         missed = missed or why
     return ("not-looked-at", [missed]) if missed else ("clean", [])

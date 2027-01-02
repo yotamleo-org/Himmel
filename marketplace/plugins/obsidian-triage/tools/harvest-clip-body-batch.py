@@ -1855,12 +1855,15 @@ def frontmatter_now(path: Path) -> tuple:
 
 def wants_look(fm, fm_raw: str, glyph: str) -> bool:
     """`fm` is the note before this run: a page no run has seen yet, a page that gets its text
-    now, or one an earlier run could not look at. Never an old page that only stands there."""
+    now, or one an earlier run could not look at. Never an old page that only stands there. A page
+    that no run has stamped is looked at again while it waits in the inbox, also when it says
+    `clean`: it may have brought that word along."""
     if fm is None:
         return False
     if fm.get(LOOK_KEY) == NOT_LOOKED_AT or glyph == "v":
         return True
-    return not already_harvested(fm_raw) and "harvest_status" not in fm
+    warned = fm.get(LOOK_KEY) == "orders" and fm.get("harvest_flag", "").startswith("injection-")
+    return not already_harvested(fm_raw) and "harvest_status" not in fm and not warned
 
 
 def unlooked(clippings: Path) -> list:
@@ -1901,8 +1904,8 @@ def write_look(path: Path, verdict: str, seen: str | None = None) -> str:
 
 
 def private_address(fm: dict, rules) -> bool:
-    """True for a page whose address the harvest would not hand to a scraper either: refused before,
-    on the vault's private list, in a private network, with a login in it, or not readable as one."""
+    """True for a page whose address was refused before, is on the vault's private list, is or
+    resolves to a private network, has a login in it, or cannot be read as an address."""
     source = fm.get("source", "").strip().strip("\"'")
     if rules.error or fm.get("harvest_status") == "refused_sensitivity":
         return True
