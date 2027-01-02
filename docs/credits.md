@@ -108,6 +108,8 @@ grants no permission to copy, and nothing was copied.
 | Keep the credit when taking over a PR, generated brief text (tstack modernize, takeover) | https://github.com/t3dotgg/tstack/tree/7de017b3fc9d50c03cf3ecb98fb71e0ca65a78bd | Theo Browne | MIT | inspired by | scripts/handover/chief-kit/gen-briefs.py |
 | Log-normal estimate model | https://erikbern.com/2019/04/15/why-software-projects-take-longer-than-you-think-a-statistical-model.html | Erik Bernhardsson | Not established | inspired by | marketplace/plugins/himmel-ops/skills/effort-assess/SKILL.md |
 | Review grading by the intended case and declining what the goal does not need (tstack sol-loop, babysit-pr) | https://github.com/t3dotgg/tstack/tree/7de017b3fc9d50c03cf3ecb98fb71e0ca65a78bd | Theo Browne | MIT | inspired by | .claude/commands/pr-check.md |
+| Spare status line (claude-statusline), with himmel's additions | https://github.com/nilbuild/claude-statusline | Kamran Ahmed | MIT | vendored | scripts/statusline/VENDORED.md |
+| Status line renderer (claude-hud), with himmel's additions | https://github.com/jarrodwatts/claude-hud | Jarrod Watts | MIT | vendored | marketplace/plugins/claude-hud/VENDORED.md |
 | The /read-link command's UX, from /x-read in obsidian-second-brain | https://github.com/eugeniughelbur/obsidian-second-brain | Eugeniu Ghelbur | MIT | inspired by | marketplace/plugins/obsidian-triage/commands/read-link.md |
 
 ## Licences and regeneration

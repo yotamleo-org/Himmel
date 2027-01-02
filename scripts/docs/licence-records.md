@@ -373,4 +373,7 @@ Regenerate and check with `node scripts/docs/generate-credits.mjs` and
 | Callout format and comment style for agent-authored PR comments (tstack leaving-pr-comments) | https://github.com/t3dotgg/tstack/tree/7de017b3fc9d50c03cf3ecb98fb71e0ca65a78bd | Theo Browne | MIT | inspired by | docs/handover/worker-sections/shell-and-tests.md |
 | AI-first vault rule hook, ported with two added lines (obsidian-second-brain validate-ai-first.sh, v0.18.1) | https://github.com/eugeniughelbur/obsidian-second-brain | Eugeniu Ghelbur | MIT | vendored | marketplace/plugins/obsidian-triage/hooks/validate-ai-first.sh |
 | The /read-link command's UX, from /x-read in obsidian-second-brain | https://github.com/eugeniughelbur/obsidian-second-brain | Eugeniu Ghelbur | MIT | inspired by | marketplace/plugins/obsidian-triage/commands/read-link.md |
+| Status line renderer (claude-hud), with himmel's additions | https://github.com/jarrodwatts/claude-hud | Jarrod Watts | MIT | vendored | marketplace/plugins/claude-hud/VENDORED.md |
+| Spare status line (claude-statusline), with himmel's additions | https://github.com/nilbuild/claude-statusline | Kamran Ahmed | MIT | vendored | scripts/statusline/VENDORED.md |
+
 <!-- credits-passages:end -->
