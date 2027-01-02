@@ -41,14 +41,14 @@ test("the Fleet header ages the rows from the server's time, and from the build 
     const render = (state) => renderToStaticMarkup(createElement(FleetPage, { token: "fixture", state }));
     const fleet = (generatedAt) => ({ census: "ok", generatedAt, sessions: [] });
     console.log(JSON.stringify([
-      render({ fleet: fleet(0), asOf: old, error: null }),
+      render({ fleet: fleet(0), asOf: old, error: null, heard: at - 3_000 }),
       render({ fleet: fleet(0), asOf: old, error: "gone" }),
       render({ fleet: fleet(old), error: null }),
     ]));
   `], { cwd: join(import.meta.dir, "../agui-web") });
   expect(r.exitCode, r.stderr.toString()).toBe(0);
   const [served, stopped, headerless] = JSON.parse(r.stdout.toString());
-  expect(served).toContain("updated 40s ago");
+  expect(served).toContain("updated 40s ago · the server answered 3s ago");
   expect(stopped).toContain("Showing the snapshot from 40s ago.");
   expect(headerless).toContain("updated 40s ago");
 });

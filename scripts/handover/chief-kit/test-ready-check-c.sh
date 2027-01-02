@@ -9,10 +9,10 @@ WF_REPO_ROOT="$(cd "$HERE/../../.." && pwd)"
 WFDIR="$tmp/wf"; RUNDIR="$tmp/runs"
 mkdir -p "$WFDIR" "$RUNDIR"
 git -C "$WF_REPO_ROOT" show HEAD:.github/workflows/ci.yml > "$WFDIR/ci.yml"
-git -C "$WF_REPO_ROOT" show HEAD:.github/workflows/pr.yml > "$WFDIR/pr.yml"
+git -C "$WF_REPO_ROOT" show HEAD:.github/workflows/codeowner-review-gate.yml > "$WFDIR/codeowner-review-gate.yml"
 git -C "$WF_REPO_ROOT" show HEAD:.github/workflows/ci-image.yml > "$WFDIR/ci-image.yml"
 cat "$HERE/fixtures/former-macos-cadence.yml" > "$WFDIR/macos-cadence.yml"
-cp "$WFDIR/pr.yml" "$WFDIR/new-thing.yml"
+cp "$WFDIR/codeowner-review-gate.yml" "$WFDIR/new-thing.yml"
 real_run() {
     printf '[{"conclusion":"%s","databaseId":38329960360,"event":"workflow_dispatch","headSha":"%s","status":"%s","workflowName":"CI"}]' "$2" "$3" "$1"
 }
@@ -760,7 +760,7 @@ check "workflow with no workflow_dispatch trigger: exit 1" "$rc" "1"
 contains "workflow with no workflow_dispatch trigger: check 10 fails" "$out" "[FAIL] 10."
 contains "workflow with no workflow_dispatch trigger: names the missing trigger" "$out" "no workflow_dispatch trigger"
 
-wf_run ".github/workflows/pr.yml"
+wf_run ".github/workflows/codeowner-review-gate.yml"
 check "exempted workflow without a trigger: exit 0" "$rc" "0"
 contains "exempted workflow without a trigger: check 10 passes" "$out" "[PASS] 10."
 
