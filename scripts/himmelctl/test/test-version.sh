@@ -7,14 +7,14 @@ root="$(git rev-parse --show-toplevel)"
 [ -f "$root/VERSION" ] || { echo "FAIL - no VERSION file at $root/VERSION"; exit 1; }
 
 v=$(tr -d ' \n\r' < "$root/VERSION")
-printf '%s' "$v" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' \
+grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' <<< "$v" \
   || { echo "FAIL - VERSION is not semver: [$v]"; exit 1; }
 
 out=$(HIMMELCTL_REPO_ROOT="$root" node "$root/scripts/himmelctl/bin.js" --version 2>&1)
 rc=$?
 [ "$rc" -eq 0 ] \
   || { echo "FAIL - himmelctl --version exited $rc (it must never throw; got: $out)"; exit 1; }
-printf '%s' "$out" | grep -Fq "$v" \
+grep -Fq "$v" <<< "$out" \
   || { echo "FAIL - himmelctl --version does not report $v (got: $out)"; exit 1; }
 
 help_out=$(HIMMELCTL_REPO_ROOT="$root" node "$root/scripts/himmelctl/bin.js" --help 2>&1)

@@ -1,17 +1,13 @@
-// Runs the two models with TLC, then drives the path of every planted fault on the real code. Started by check.sh.
+// The two models of the state database, and how their paths are driven on the real code. Started by check.sh, run by scripts/qa/path-check.mjs.
 import fs from 'node:fs';
 import path from 'node:path';
 import assert from 'node:assert/strict';
-import os from 'node:os';
-import { spawn } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { TMP, cfgOf, pathCheck, run } from '../../qa/path-check.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const TMP = process.env.HIMMEL_TMP_ROOT;
 const BASE = Date.parse('2026-12-01T00:00:00Z');
 const CLAIM_MS = 20 * 60 * 1000;
-const LET_THROUGH = 3;
-const ANSWERED = /No error has been found|is violated/;
 const HELD = '      if (held) refuse(`held by ${cur.owner} until ${cur.claim_until}`);\n';
 
 const MODELS = {
@@ -30,131 +26,16 @@ const MODELS = {
   } },
 };
 
-if (process.argv[2] === 'drive') {
-  const [name, state, file] = process.argv.slice(3);
-  process.exit(await MODELS[name].drive(state, JSON.parse(fs.readFileSync(file, 'utf8'))) ? 0 : LET_THROUGH);
-}
+await pathCheck({ here: HERE, code: path.dirname(HERE), copied: ['.'], models: MODELS, more: [chart] });
 
-const jobs = Object.keys(MODELS).flatMap((name) => [keeps(name), ...Object.keys(MODELS[name].faults).map((fault) => breaks(name, fault))]);
-jobs.push(chart);
-let bad = 0;
-let unchecked = 0;
-await Promise.all(Array.from({ length: Math.max(1, Math.min(4, os.availableParallelism() - 1)) }, async () => {
-  for (let job = jobs.shift(); job; job = jobs.shift()) {
-    const lines = [];
-    await job((ok, text, detail) => {
-      if (!ok) bad++;
-      lines.push(`${ok ? 'ok' : 'FAIL'} - ${text}`, ...(ok ? [] : [detail]));
-      return ok;
-    }, lines);
-    console.log(lines.join('\n'));
-  }
-}));
-process.exit(bad ? 1 : unchecked ? 3 : 0);
-
-function noAnswer(lines, text, out) {
-  unchecked++;
-  lines.push(`NO ANSWER - ${text}`, out.slice(-4000));
-}
-
-function keeps(name) {
-  return async (say, lines) => {
-    const out = await tlc(name, MODELS[name].good);
-    if (!ANSWERED.test(out)) return noAnswer(lines, `${name}: TLC ended without a result`, out);
-    say(/No error has been found/.test(out), `${name}: the model of the code as it is keeps every rule (${out.match(/\d+ distinct states found/g)?.at(-1) ?? 'no count'})`, out.slice(-4000));
-  };
-}
-
-function breaks(name, fault) {
-  return async (say, lines) => {
-    const { file: source, faults: { [fault]: [rule, ...edits] } } = MODELS[name];
-    const out = await tlc(name, fault);
-    if (!ANSWERED.test(out)) return noAnswer(lines, `${name}, fault "${fault}": TLC ended without a result`, out);
-    if (!say(out.includes(`Invariant ${rule} is violated`), `${name}, fault "${fault}": the model breaks ${rule}`, out.slice(-4000))) return;
-    const steps = trace(out);
-    lines.push(`     path: ${steps.slice(1).map((s) => s.action).join(', ')}`);
-    const file = path.join(TMP, `${name}-${fault}.json`);
-    fs.writeFileSync(file, JSON.stringify(steps));
-    const real = await drive(name, path.dirname(HERE), file);
-    say(real.code === 0, `${name}, fault "${fault}": the real code stops that path`, real.out);
-    let copy;
-    try { copy = plant(name, fault, source, edits); } catch (e) {
-      if (e.code !== 'ERR_ASSERTION') throw e;
-      unchecked++;
-      lines.push(`OLD - ${name}, fault "${fault}": ${e.message}`);
-      return;
-    }
-    const planted = await drive(name, copy, file);
-    say(planted.code === LET_THROUGH, `${name}, fault "${fault}": planted in the real code, it lets the path through`, planted.out);
-  };
-}
-
-function run(cmd, args, cwd) {
-  return new Promise((done) => {
-    const p = spawn(cmd, args, { cwd, stdio: ['ignore', 'pipe', 'pipe'], timeout: 300000 });
-    let out = '';
-    for (const s of [p.stdout, p.stderr]) s.on('data', (d) => { out += d; });
-    p.on('error', (e) => done({ code: null, out: String(e) }));
-    p.on('close', (code) => done({ code, out }));
-  });
-}
-
-function cfgOf(name, value) {
-  const { constant, good } = MODELS[name];
-  const text = fs.readFileSync(path.join(HERE, `${name}.cfg`), 'utf8');
-  const set = `${constant} = "${good}"`;
-  assert.equal(text.split(set).length, 2, `${name}.cfg must hold ${set} once`);
-  return text.replace(set, `${constant} = "${value}"`);
-}
-
-async function tlc(name, value) {
-  const dir = fs.mkdtempSync(path.join(TMP, 'tlc.'));
-  fs.copyFileSync(path.join(HERE, `${name}.tla`), path.join(dir, `${name}.tla`));
-  fs.writeFileSync(path.join(dir, `${name}.cfg`), cfgOf(name, value));
-  const tmp = path.join(dir, 'tmp');
-  fs.mkdirSync(tmp);
-  const args = [`-Djava.io.tmpdir=${tmp}`, '-XX:+UseParallelGC', '-XX:ActiveProcessorCount=2', '-Xmx768m', '-cp', process.env.TLA2TOOLS, 'tlc2.TLC', '-workers', '1', '-metadir', path.join(dir, 'states'), `${name}.tla`];
-  return (await run(process.env.JAVA, args, dir)).out;
-}
-
-function trace(out) {
-  return out.split(/^State \d+: </m).slice(1).map((part) => {
-    const [head, ...lines] = part.split('\n');
-    const text = lines.slice(0, lines.findIndex((l) => l.trim() === '')).join(' ');
-    const vars = {};
-    for (const one of text.split(/(?:^|\s)\/\\ (?=\w+ = )/).filter((s) => s.trim())) {
-      const at = one.indexOf(' = ');
-      vars[one.slice(0, at)] = JSON.parse(one.slice(at + 3).replace(/[[\]{}]/g, (c) => ({ '[': '{', ']': '}', '{': '[', '}': ']' })[c])
-        .replace(/(\w+) \|->/g, '"$1":').replace(/\bTRUE\b/g, 'true').replace(/\bFALSE\b/g, 'false'));
-    }
-    return { action: head.match(/^\w+/)[0], vars };
-  });
-}
-
-function drive(name, state, file) {
-  return run(process.execPath, [fileURLToPath(import.meta.url), 'drive', name, state, file]);
-}
-
-function plant(name, fault, file, edits) {
-  const copy = path.join(TMP, `planted-${name}-${fault}`);
-  fs.cpSync(path.dirname(HERE), copy, { recursive: true });
-  let text = fs.readFileSync(path.join(copy, file), 'utf8');
-  for (const [from, to, times] of edits) {
-    assert.equal(text.split(from).length - 1, times, `${file} no longer holds ${JSON.stringify(from)} ${times} time(s): read the model against the code again`);
-    text = text.replaceAll(from, to);
-  }
-  fs.writeFileSync(path.join(copy, file), text);
-  return copy;
-}
-
-async function chart(say, lines) {
+async function chart({ say, noAnswer }) {
   const dir = fs.mkdtempSync(path.join(TMP, 'chart.'));
   fs.copyFileSync(path.join(HERE, 'WorkList.tla'), path.join(dir, 'WorkList.tla'));
-  fs.writeFileSync(path.join(dir, 'WorkList.cfg'), `${cfgOf('WorkList', 'none')}VIEW ChartView\n`);
+  fs.writeFileSync(path.join(dir, 'WorkList.cfg'), `${cfgOf(HERE, 'WorkList', MODELS.WorkList, 'none')}VIEW ChartView\n`);
   const tool = path.join(HERE, '../../../marketplace/plugins/pstack/skills/statechart/scripts/statechart');
   const { out } = await run(tool, [path.join(dir, 'WorkList.tla'), '--view', path.join(HERE, 'WorkList.view.mjs'), '--out', path.join(dir, 'out')]);
   const drawn = path.join(dir, 'out/chart.mmd');
-  if (!fs.existsSync(drawn)) return noAnswer(lines, 'the statechart is not drawn', out);
+  if (!fs.existsSync(drawn)) return noAnswer('the statechart is not drawn', out);
   const text = fs.readFileSync(drawn, 'utf8');
   const kept = path.join(HERE, 'WorkList.mmd');
   say(fs.existsSync(kept) && fs.readFileSync(kept, 'utf8') === text, 'WorkList.mmd is the drawing of this model', `the new WorkList.mmd:\n${text}`);

@@ -12,8 +12,6 @@ setup/install.md
 setup/new-machine.md
 handover/afk-mode.md
 handover/running-a-chief.md
-internals/enforcement.md
-internals/harness-compat.md
 internals/lane-calibration.md
 evals/review-panel.md
 '
