@@ -289,6 +289,8 @@ function oldPartRepo(): string {
     'mv "$stamp.new" "$stamp"',
   ].join("\n") + "\n");
   for (const args of [["init", "-q"], ["add", "."], ["-c", "user.name=e2e", "-c", "user.email=e2e@example.invalid", "commit", "-qm", "fixture"]]) execFileSync("git", ["-C", repo, ...args]);
+  mkdirSync(join(repo, "scripts/jira/dist"));
+  writeFileSync(join(repo, "scripts/jira/dist/index.js"), "old\n");
   return repo;
 }
 

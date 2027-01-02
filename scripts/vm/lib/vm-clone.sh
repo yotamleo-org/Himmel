@@ -109,7 +109,6 @@ vm_slot_acquire() {
             { exec 201>"$lockfile"; } 2>/dev/null || _vm_fail "cannot open lock file $lockfile"
             [ -z "$old" ] || { exec 202>"$old"; } 2>/dev/null || _vm_fail "cannot open lock file $old"
             held="$lockfile"
-            # prim-ok: nonblocking multi-slot probe retains the winning fds in the caller; with_lock blocks inside a subshell.
             if flock -n 201 && { [ -z "$old" ] || { held="$old"; flock -n 202; }; }; then
                 CLONE_IDX=$i
                 CLONE_FD=201

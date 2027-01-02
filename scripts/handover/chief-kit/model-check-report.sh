@@ -154,7 +154,6 @@ bucket="$root/$slug/himmel/model-check"
 p="$bucket"
 while [ "$p" != / ]; do [ ! -L "$p" ] || error "symlink output component: $p"; p="$(dirname "$p")"; done
 mkdir -p "$bucket" || error 'cannot create report bucket'
-# prim-ok: durable evidence needs a PR/head-prefixed name in its bucket, not a generic scratch tmpdir.
 run="$(mktemp -d "$bucket/pr-$pr-$head-$target.XXXXXX")" || error 'cannot create report directory'
 mkdir "$run/inputs" || error 'cannot create input directory'
 cp "$spec" "$run/inputs/$(basename "$spec")" || error 'cannot snapshot model'

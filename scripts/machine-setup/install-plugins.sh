@@ -130,7 +130,6 @@ settings_release() {
 
 settings_lock() {
   local lock="$1.lock" owner="" tries=0 blank=0
-  # prim-ok: this is the pid-file protocol of scripts/lib/settings-lock.mjs; with_lock takes flock where it exists and leaves an empty file, which those writers do not see as held
   until ( set -C; printf '%s\n' "$$" > "$lock" ) 2>/dev/null; do
     tries=$((tries + 1))
     if [[ $tries -gt 50 ]]; then
@@ -184,7 +183,6 @@ settings_patch_locked() {
     fi
     # The claude CLI takes no lock and rename() cannot compare first, so only a save between these two calls goes unseen: https://pubs.opengroup.org/onlinepubs/9799919799/functions/rename.html
     cmp -s "$file" "$SETTINGS_SNAP" || { why="kept changing while it was patched"; echo "  $file changed while it was patched ($tag)" >&2; continue; }
-    # prim-ok: the temp is a cp -p copy of the target, so the replace keeps its mode; atomic_write would reset it to 0600
     if mv -f "$SETTINGS_NEW" "$file"; then return 0; fi
     echo "  ERROR: $tag rename failed — $file left unchanged" >&2
     return 1

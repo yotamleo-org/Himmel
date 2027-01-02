@@ -132,7 +132,7 @@ EOF
 compare
 rc=$?
 
-own="$(mktemp -t go-ports-list.XXXXXX)" || exit 1 # prim-ok: a single file, removed below
+own="$(mktemp -t go-ports-list.XXXXXX)" || exit 1
 trap 'rm -f "$own" "$own.code" "$own.code.was"' EXIT
 sed 's|^[0-9a-f]\{64\}\( [0-9a-f]\{40\} scripts/hooks/block-read-secrets\.sh\)$|0000000000000000000000000000000000000000000000000000000000000000\1|' \
     "$root/core/internal/guards/ported.sha256" > "$own" || exit 1

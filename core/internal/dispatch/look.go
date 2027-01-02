@@ -15,7 +15,7 @@ import (
 // A check that spends or says something once would lose that in the run of
 // today's command after a fall-back, so the program does not start it then.
 var onceAfterCall = map[string]bool{
-	grantCheck: true, "auto-arm-on-subagent-cap.sh": true, "detect-dirty-primary.sh": true,
+	grantCheck: true, "detect-dirty-primary.sh": true,
 	"inject-search-tools-note.sh": true, "detect-token-in-output.sh": true,
 	"peer-taint-mark.sh": true,
 }

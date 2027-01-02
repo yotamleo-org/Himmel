@@ -369,7 +369,7 @@ pmr_keyword() {
     if command -v flock >/dev/null 2>&1; then
         exec 8>"$PMR_STATE/qmd.flock"
         rc=0
-        flock -n 8 || rc=$? # prim-ok: probes a lock held for the whole run; with_lock cannot hold it across the run
+        flock -n 8 || rc=$?
         if [ "$rc" -ne 0 ]; then
             exec 8>&-
             if [ "$rc" -ne 1 ]; then

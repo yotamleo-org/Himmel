@@ -50,16 +50,8 @@ function unwire(text) {
       commandHook.command = 'bash "${CLAUDE_PLUGIN_ROOT}/hooks/block-agent-native-egress.sh"';
       continue;
     }
-    if (command.includes('/hooks/guard-judge-writes.sh')) {
-      commandHook.command = 'bash "${CLAUDE_PLUGIN_ROOT}/hooks/guard-judge-writes.sh"';
-      continue;
-    }
     if (command.includes('/hooks/guard-rm-writes.sh')) {
       commandHook.command = 'bash "${CLAUDE_PLUGIN_ROOT}/hooks/guard-rm-writes.sh"';
-      continue;
-    }
-    if (command.includes('/hooks/block-busy-loop.sh')) {
-      commandHook.command = 'bash "${CLAUDE_PLUGIN_ROOT}/hooks/block-busy-loop.sh"';
       continue;
     }
     if (command.includes('/hooks/block-vault-sweep.sh')) {
@@ -88,14 +80,12 @@ function unwire(text) {
     const script = match[1];
     if (script === 'block-lesson-enforcement-writes.sh') {
       commandHook.command = 'bash -c \'h="$CLAUDE_PROJECT_DIR/scripts/hooks/block-lesson-enforcement-writes.sh"; if [ -f "$h" ]; then exec bash "$h"; elif [ "${HIMMEL_LESSON_LOOP:-0}" = "1" ]; then echo "block-lesson-enforcement-writes: hook script missing while HIMMEL_LESSON_LOOP=1 (stale checkout?) - failing closed" >&2; exit 2; fi\'';
-    } else if (script === 'block-worker-write-fence.sh') {
-      commandHook.command = 'bash -c \'h="$CLAUDE_PROJECT_DIR/scripts/hooks/block-worker-write-fence.sh"; if [ -f "$h" ]; then exec bash "$h"; elif [ "${HIMMEL_WORKER:-0}" = "1" ]; then echo "block-worker-write-fence: hook script missing while HIMMEL_WORKER=1 (stale checkout?) - failing closed" >&2; exit 2; fi\'';
     } else if (script === 'guard-readiness-tools.sh' || script === 'readiness-session.sh') {
       const hookName = script.replace(/\.sh$/, '');
       const verb = command.match(/"\s+(startup|cleanup)$/)?.[1];
       const tail = verb ? ` ${verb}` : '';
       commandHook.command = `bash -c 'h="$CLAUDE_PROJECT_DIR/scripts/hooks/${script}"; if [ -f "$h" ]; then exec bash "$h"${tail}; elif [ "\${HIMMEL_READINESS:-0}" = "1" ]; then echo "${hookName}: hook script missing while HIMMEL_READINESS=1 (stale checkout?) - failing closed" >&2; exit 2; fi'`;
-    } else if (script === 'guard-chief-dispatch.sh' || script === 'guard-chief-foreground.sh' || script === 'guard-chief-kill.sh') {
+    } else if (script === 'guard-chief-dispatch.sh' || script === 'guard-chief-kill.sh') {
       const hookName = script.replace(/\.sh$/, '');
       commandHook.command = `bash -c 'h="$CLAUDE_PROJECT_DIR/scripts/hooks/${script}"; if [ -f "$h" ]; then exec bash "$h"; elif [ "\${HIMMEL_CONSOLE:-0}" = "1" ]; then echo "${hookName}: hook script missing while HIMMEL_CONSOLE=1 (stale checkout?) - failing closed" >&2; exit 2; fi'`;
     } else {
@@ -308,10 +298,10 @@ test('W4b: a pre-gate wired entry (today\'s form) is rewritable, so --check fail
 });
 
 test('wiredCommand emits the slice A interface shape for a himmelScope row with failClosedWhen', () => {
-  const row = { event: 'PreToolUse', script: 'guard-chief-foreground.sh', failClosedWhen: 'HIMMEL_CONSOLE=1', himmelScope: true };
+  const row = { event: 'PreToolUse', script: 'guard-chief-kill.sh', failClosedWhen: 'HIMMEL_CONSOLE=1', himmelScope: true };
   assert.equal(
     wirer.wiredCommand(row),
-    `if command -p sh "\${CLAUDE_PLUGIN_ROOT}/hooks/lib/himmel-scope.sh" skip HIMMEL_CONSOLE=1; then exit 0; fi; ${WIRED_PREFIX}--himmel-scope --optional --fail-closed-when "HIMMEL_CONSOLE=1" "$CLAUDE_PROJECT_DIR/scripts/hooks/guard-chief-foreground.sh"`,
+    `if command -p sh "\${CLAUDE_PLUGIN_ROOT}/hooks/lib/himmel-scope.sh" skip HIMMEL_CONSOLE=1; then exit 0; fi; ${WIRED_PREFIX}--himmel-scope --optional --fail-closed-when "HIMMEL_CONSOLE=1" "$CLAUDE_PROJECT_DIR/scripts/hooks/guard-chief-kill.sh"`,
   );
   assert.equal(
     wirer.wiredCommand({ event: 'PreToolUse', script: 'block-vault-sweep.sh', source: 'plugin', himmelScope: true }),
@@ -322,8 +312,8 @@ test('wiredCommand emits the slice A interface shape for a himmelScope row with 
     `${gate('HIMMEL_READINESS=1')}${SCOPED_PREFIX}--optional --fail-closed-when "HIMMEL_READINESS=1" "$CLAUDE_PROJECT_DIR/scripts/hooks/readiness-session.sh" startup`,
   );
   assert.equal(
-    wirer.wiredCommand({ event: 'PreToolUse', script: 'block-busy-loop.sh', source: 'plugin', himmelScope: false }),
-    `${WIRED_PREFIX}"\${CLAUDE_PLUGIN_ROOT}/hooks/block-busy-loop.sh"`,
+    wirer.wiredCommand({ event: 'PreToolUse', script: 'guard-rm-writes.sh', source: 'plugin', himmelScope: false }),
+    `${WIRED_PREFIX}"\${CLAUDE_PLUGIN_ROOT}/hooks/guard-rm-writes.sh"`,
   );
 });
 

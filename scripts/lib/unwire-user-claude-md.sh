@@ -64,9 +64,9 @@ _ucm_move() {
   local how="$1" from="$2" to="$3" inside="$3/${2##*/}"
   [ ! -d "$to" ] || return 1
   if [ "$how" = -n ] && { [ -e "$to" ] || [ -L "$to" ]; }; then return 1; fi
-  mv "$how" -- "$from" "$to" || true # prim-ok: same folder; whether it worked is read from the result below
+  mv "$how" -- "$from" "$to" || true
   if [ -d "$to" ]; then
-    [ ! -e "$inside" ] || mv -n -- "$inside" "$from" || true # prim-ok: takes this run's own file out of a folder that appeared meanwhile
+    [ ! -e "$inside" ] || mv -n -- "$inside" "$from" || true
     return 1
   fi
   [ ! -e "$from" ]
@@ -75,7 +75,7 @@ _ucm_move() {
 _ucm_take_aside() {
   trap '' HUP INT TERM
   aside=$(mktemp "$target.himmel-removing.XXXXXX") || return 1
-  mv -f -- "$target" "$aside" || { rm -f -- "$aside"; return 1; } # prim-ok: a rename in the same folder onto this run's own empty file, so an edit that comes late moves along
+  mv -f -- "$target" "$aside" || { rm -f -- "$aside"; return 1; }
   if _ucm_still_as_read "$aside"; then return 0; fi
   _ucm_move -n "$aside" "$target" || echo "unwire-user-claude-md: $target was written anew meanwhile; the version before it is at $aside" >&2
   return 1
@@ -104,7 +104,7 @@ unwire_user_claude_md() (
   fi
   if [ "$line_end_added" = after-cr ]; then line_end_added=yes; cr_is_users=yes; fi
   backup="$target.himmel-uninstall-backup"
-  work=$(mktemp -d -t unwire-ucm.XXXXXX) || return 1 # prim-ok: the uninstall bundle ships without prim.sh
+  work=$(mktemp -d -t unwire-ucm.XXXXXX) || return 1
   trap 'rm -rf "$work"' EXIT
   as_read="$work/as-read"; tmp="$work/stripped"
   if ! { cat < "$target" > "$as_read" && scan=$(_ucm_scan "$as_read"); } 2>/dev/null; then
@@ -143,7 +143,7 @@ unwire_user_claude_md() (
   { { [ "$start" -le 1 ] || head -n $((start - 1)) "$as_read"; } && tail -n +$((le + 1)) "$as_read"; } > "$tmp" || return 1
   if [ "$line_end_added" = yes ] && [ "$le" -eq "$total" ] && [ -s "$tmp" ] \
       && { [ "$cr_is_users" = yes ] || [ "$(tail -c 2 "$tmp" | env LC_ALL=C tr -d '\n\000')" != $'\r' ]; }; then
-    head -c "$(($(wc -c < "$tmp") - 1))" "$tmp" > "$work/no-line-end" && mv -f "$work/no-line-end" "$tmp" || return 1 # prim-ok: both in this run's own folder
+    head -c "$(($(wc -c < "$tmp") - 1))" "$tmp" > "$work/no-line-end" && mv -f "$work/no-line-end" "$tmp" || return 1
   fi
   _ucm_delete_empty=0
   if [ ! -s "$tmp" ] && [ ! -L "$target" ]; then
