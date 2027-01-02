@@ -42,6 +42,7 @@
 ^(\.claude|(marketplace/)?plugins/[^/]+)/((commands|agents)/[^/]+|skills/[^/]+/SKILL)\.md$|^(marketplace/)?plugins/[^/]+/\.claude-plugin/plugin\.json$|^scripts/eval/routing/.*\.jsonl?$	scripts/eval/routing/test-score.sh	wide
 (^|/)test[-_][^/]*\.sh$|\.(test|spec)\.(mjs|cjs|js|ts|tsx)$|(^|/)package\.json$	scripts/ci/test-check-double-start.sh	wide
 ^scripts/config-ui/public/nav\.js$|^docs/ui\.md$	scripts/docs/test-check-llms-links.sh
+^site/src/(styles/tokens\.css|trail/[^/]+)$|^docs/assets/flows\.svg$	scripts/docs/test-adoption-trail.sh
 ^scripts/ci/(suite-durations\.tsv|run-shell-tests\.sh)$	scripts/ci/test-ledger-drift.sh
 ^scripts/cr/[^/]*\.sh$	scripts/cr/test-pr-check-run.sh	wide
 ^scripts/handover/(cr-scores|cr-tune|standards-cadence|install-cr-gate|set-impl-family|single-family|known-findings)\.sh$	scripts/cr/test-pr-check-run.sh	wide
