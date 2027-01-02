@@ -28,6 +28,7 @@ dry-run first, then, once confirmed, runs the `himmelctl` command printed under 
 | Auto-ship steps | `HIMMEL_INITIATIVE` in `~/.himmel/himmel.conf` (or `himmel.conf.local` when that file sets the key), through `himmelctl config set initiative.<step>` | the next Claude Code or Codex session |
 | Scheduled jobs | the job's crontab entry, through its `*-cadence.sh arm` or `disarm` | at the next scheduled run |
 | Tickets and commits (Configure, Project settings tile) | `.himmel/project.conf` of the chosen project, or the setting for all projects, through `himmelctl config set` or `reset` in its folder; only names and values from the settings list are taken | your next commit |
+| Luna (Configure, Project settings tile) | the connection of the chosen project to its notes vault, through `himmelctl vault connect` or `disconnect` in its folder; in a vault you already have, only in the folder `Himmel` | the next session in that project |
 | Folders: handover notes and the luna vault (Configure, Project scope tile) | `HANDOVER_DIR` and `LUNA_VAULT_PATH` in `~/.himmel/himmel.conf`, through `himmelctl config set handover.root` or `luna.vaultPath`; an absolute path with no `.` or `..` part, quote, `#`, `$`, backslash or control character | the next command or session that reads it |
 | Worker limit (Configure, Project scope tile) | The row is read-only. It shows the current and default limits. To change the limit, edit `~/.himmel/config.json` `.policy.HIMMEL_FLEET_CAP`; a legacy `.env` line still applies until that key is set, and a value exported in the shell that launches a worker is ignored | the next worker launch |
 | VM mode (Configure, Project scope tile) | the `vm` section of the himmel config file in `~/.himmel`: `local`, `remote` (ssh target, port, identity) or `none`; validated before the write | the next VM proof run |
@@ -50,6 +51,8 @@ value. **Same as all projects again** takes that own value away. Nothing is writ
 lists every change with its old and new value, and each can be discarded. Leaving with changes asks first. **History** shows what was
 saved, in the browser or by a command, and **Put back** brings an old value back as a new change. **All other settings** leads back to
 the tiles. The list comes from `himmelctl config list`, so a new setting shows up there by itself.
+**Luna** stands on top of that list: which notes vault the project uses, what agents may read in it, and whether session notes,
+the search, team notes and the weekly check are on. Each project is connected on its own, so pick the project first.
 Enter your Jira details on the Secrets tile under **Jira · where tickets live**.
 
 The Secrets tile starts with an Account step. On a fresh install it creates the login the always-on UI asks

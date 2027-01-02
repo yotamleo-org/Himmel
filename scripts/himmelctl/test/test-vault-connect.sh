@@ -35,7 +35,9 @@ unset HIMMEL_REPO HANDOVER_DIR HIMMELCTL_REPO_ROOT LUNA_VAULT_PATH HIMMEL_CONFIG
 core_bin="$work/core-bin"
 mkdir -p "$core_bin" || fail "cannot create $core_bin"
 ln -s "$node_bin" "$core_bin/node" || fail "cannot link node"
-ln -s "$(command -v gitleaks)" "$core_bin/gitleaks" || fail "cannot link gitleaks"
+build_hermetic_bin "$core_bin" git gitleaks jq python3 grep sed awk cat cp mv rm ln ls mkdir rmdir mktemp chmod touch diff cmp wc tr cut head tail \
+  sort uniq find xargs tee env uname dirname basename readlink realpath date stat sleep id ps timeout paste comm od seq \
+  "$(command -v sha256sum >/dev/null 2>&1 && echo sha256sum || echo shasum)" || fail "cannot link the basic tools"
 cat > "$core_bin/claude" <<'STUB' || fail "cannot write the claude stub"
 #!/usr/bin/env bash
 case "$*" in
