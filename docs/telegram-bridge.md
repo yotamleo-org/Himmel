@@ -96,8 +96,8 @@ One bot already serves many groups and projects. A second one is for a second pe
 private apart. Each further bot has a name, a key, a list of people, chats and messages of its own. Give it a
 name of small letters and digits; here it is `family`.
 
-Whoever may write to a bot can have it read the files on this computer. Switch on only bots whose people you
-trust.
+Whoever may write to a bot can have it read the files on this computer, except the messages and the key file of
+your other bots. Switch on only bots whose people you trust.
 
 1. Make the bot with **@BotFather** and store its key. The command asks for it and shows nothing:
    `bash scripts/lib/himmel-secrets put TELEGRAM_BOT_TOKEN_FAMILY`
@@ -119,7 +119,7 @@ Good to know:
 - Commands that steer Himmel (`/chief`, `/restart`, approvals) and all warnings stay with your first bot. It also
   tells you when a further bot does not start.
 - `/lockdown` in your first bot stops every bot.
-- Two bots cannot share one key: the second one does not start, and the log says why.
+- Two bots cannot share one key: a further bot whose key another one uses does not start, and the log says why.
 
 <a id="messaging-a-running-chief"></a>
 

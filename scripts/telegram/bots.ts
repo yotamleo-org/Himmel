@@ -38,7 +38,7 @@ export function botEnv(name: string): Record<string, string | undefined> {
 
 const above = (path: string): string => dirname(dirname(path));
 export const firstRoot = (root = bridgeRoot()): string => botName() ? above(root) : root;
-const firstAccessPath = (path = defaultAccessPath()): string => botName() ? join(above(dirname(path)), basename(path)) : path;
+export const firstAccessPath = (path = defaultAccessPath()): string => botName() ? join(above(dirname(path)), basename(path)) : path;
 
 /** Warnings of every bot go through the first one, to its first person. */
 export async function warnFirstBot(text: string): Promise<void> {

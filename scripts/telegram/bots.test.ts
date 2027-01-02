@@ -5,9 +5,9 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { botEnv, readBots, warnFirstBot } from "./bots";
 import { lockdownEnabled } from "./lockdown";
-import { loadBotEnv } from "./poller";
+import { loadBotEnv, makeRunFn } from "./poller";
 import { readBotProject, readRoutes } from "./routes";
-import { isLegacyBridgeChat } from "./run";
+import { bridgeEnvelope, isLegacyBridgeChat } from "./run";
 import { makeBots, parsePidfile, MAX_FAILS, type BotProc } from "./supervisor";
 
 const KEYS = ["TELEGRAM_BOT", "BRIDGE_ROOT", "TELEGRAM_ACCESS_PATH", "TELEGRAM_ENV", "HIMMEL_CONFIG_DIR"];
@@ -63,6 +63,40 @@ test("a further bot's warning goes to the first bot's first person", async () =>
   expect(existsSync(join(home, "bridge", "bots", "family", "sessions"))).toBe(false);
 });
 
+test("a further bot's people cannot have the other bots' messages or the key file read to them", () => {
+  const first = join(home, "bridge"), own = join(first, "bots", "family"), work = join(first, "bots", "work");
+  for (const d of [join(first, "sessions"), work, join(own, "sessions", "__chat__"), join(home, "primary"), join(home, "project"), join(home, "handovers")]) mkdirSync(d, { recursive: true });
+  const rights = () => JSON.parse(bridgeEnvelope({ cwd: join(home, "project"), spawn: { session: "__chat__", chat: 42, routed: true, releaseWrite: false },
+    seams: { home, configDir: join(home, ".claude"), managedSettings: join(home, "none.json"), himmelDir: home, primary: join(home, "primary"), handoverRoot: join(home, "handovers"), releaseRoot: join(home, "none"), hostNs: join(home, "host-ns"), jiraHost: null } }));
+  become("family");
+  const closed = [join(first, "sessions"), work, join(home, "channel")];
+  const { sandbox, permissions } = rights();
+  expect(sandbox.filesystem.denyRead).toEqual(closed);
+  for (const p of closed) expect(permissions.deny).toContain(`Read(/${p}/**)`);
+  expect(permissions.deny.filter((r: string) => r.startsWith(`Read(/${own}`))).toEqual([]);
+  delete process.env.TELEGRAM_BOT;
+  mkdirSync(join(first, "sessions", "__chat__"));
+  process.env.BRIDGE_ROOT = first;
+  expect(rights().sandbox.filesystem.denyRead).toBeUndefined();
+});
+
+test("the first person of a further bot gets no right to write tickets", async () => {
+  const access = { dmPolicy: "allowlist", allowFrom: ["42"], groups: {} };
+  const right = async (root: string): Promise<unknown> => {
+    const dir = join(root, "sessions", "__chat__");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "meta.json"), JSON.stringify({ chat_id: 42, status: "idle", last_run_pid: null, last_run_at: null, task_name: null, retry_at: null }));
+    writeFileSync(join(dir, "inbox.jsonl"), '{"text":"file it","operator":true}\n');
+    let given: unknown;
+    const run = (async (...args: unknown[]) => { given = (args.at(-1) as { releaseWrite: boolean }).releaseWrite; return { code: 0, capped: false, pid: 0, tail: "" }; }) as Parameters<typeof makeRunFn>[2];
+    await makeRunFn(root, home, run, undefined, undefined, undefined, undefined, undefined, undefined, undefined, access as Parameters<typeof makeRunFn>[10])("__chat__");
+    return given;
+  };
+  expect(await right(join(home, "bridge"))).toBe(true);
+  become("family");
+  expect(await right(process.env.BRIDGE_ROOT!)).toBe(false);
+});
+
 test("a bot without a key, or with the key of another bot, does not start", async () => {
   config({ bots: { family: { on: true }, work: { on: true } } });
   writeFileSync(process.env.TELEGRAM_ENV!, "TELEGRAM_BOT_TOKEN=1:first\n");
@@ -72,6 +106,8 @@ test("a bot without a key, or with the key of another bot, does not start", asyn
   expect(loadBotEnv("work", held({}))).rejects.toThrow("has no key");
   expect(loadBotEnv("work", held({ TELEGRAM_BOT_TOKEN_WORK: "1:first" }))).rejects.toThrow("the same key as your first bot");
   expect(loadBotEnv("work", held({ TELEGRAM_BOT_TOKEN_WORK: "2:family", TELEGRAM_BOT_TOKEN_FAMILY: "2:family" }))).rejects.toThrow("the same key as family");
+  become("family");
+  expect(loadBotEnv("family", held({ TELEGRAM_BOT_TOKEN_WORK: "2:family", TELEGRAM_BOT_TOKEN_FAMILY: "2:family" }))).rejects.toThrow("the same key as work");
 });
 
 test("a bot that keeps failing is tried again and warned about once, and the other one is not touched", async () => {

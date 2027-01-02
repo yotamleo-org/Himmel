@@ -1383,7 +1383,7 @@ export function makeRunFn(root: string, repoCwd: string, runImpl: (prompt: strin
       if (lockedNow(root)) { lockedAtSpawn = true; return Promise.resolve({ code: 0, capped: false, pid: 0, tail: "locked, reset at the station" }); }
       const held = await profileRunGate(pr, profileRun);
       if (held) return held;
-      const releaseWrite = chat !== null && chat === operatorChatId(access) && await pendingAllOperator(sd);
+      const releaseWrite = !botName() && chat !== null && chat === operatorChatId(access) && await pendingAllOperator(sd);
       if (lockedNow(root)) { lockedAtSpawn = true; return { code: 0, capped: false, pid: 0, tail: "locked, reset at the station" }; }
       const bridgeSpawn: BridgeSpawn = { session, chat, routed: !!routedCwd, releaseWrite, legacy, profile: pr.profile ?? undefined };
       return withDeadline(runImpl(buildPrompt(session, paths, filingVault, !!routedCwd, parked?.chat_id, pr.ctx, project.problem), sessionCwd, spawnMode, undefined, modelOverride, settings, { cancelReason }, { ...(extraEnv ?? {}), HIMMEL_BRIDGE_CHAT: String(chat ?? ""), ...(legacy ? { HIMMEL_BRIDGE_LEGACY: "1" } : {}) }, mcpConfig, bridgeSpawn), deadlineMs);
@@ -1623,14 +1623,14 @@ export type LoadedBridgeEnv = Partial<Record<BridgeEnvKey, string>> & {
 
 const firstEnvPath = (): string => process.env.TELEGRAM_ENV ?? join(homedir(), ".claude", "channels", "telegram", ".env");
 
-/** The key of a further bot, from the key store. A key that an earlier bot already uses is refused: Telegram gives each message to one reader only. */
+/** The key of a further bot, from the key store. A key that another bot uses is refused: Telegram gives each message to one reader only. */
 export async function loadBotEnv(bot: string, resolve: (root: string, names: string[]) => Promise<Record<string, string>> = resolveSecretsAsync): Promise<LoadedBridgeEnv> {
-  const on = readBots() ?? [], earlier = on.slice(0, Math.max(0, on.indexOf(bot)));
-  const keys = await resolve(REPO_ROOT, [bot, ...earlier].map(botKey));
+  const others = (readBots() ?? []).filter((name) => name !== bot);
+  const keys = await resolve(REPO_ROOT, [bot, ...others].map(botKey));
   const token = keys[botKey(bot)];
   if (!token) throw new Error(`the bot ${bot} has no key that can be read; store it with: bash scripts/lib/himmel-secrets put ${botKey(bot)}`);
   const first = await readFile(firstEnvPath(), "utf8").then((t) => parseBridgeEnv(t).TELEGRAM_BOT_TOKEN, () => undefined);
-  const same = token === first ? "your first bot" : earlier.find((name) => keys[botKey(name)] === token);
+  const same = token === first ? "your first bot" : others.find((name) => keys[botKey(name)] === token);
   if (same) throw new Error(`the bot ${bot} has the same key as ${same}; each bot needs a key of its own`);
   return { TELEGRAM_BOT_TOKEN: token, path: "the key store", source: {} };
 }
