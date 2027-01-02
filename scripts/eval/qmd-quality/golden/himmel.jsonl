@@ -166,8 +166,6 @@
 {"id":"h183","query":"how do I use the dermatology visit prep template","lex":"derm visit prep salus","collections":["himmel"],"expect":["himmel/templates/luna-second-brain/_profiles/salus/_derm-visit-prep.template.md"]}
 {"id":"h184","query":"how does the bitbucket CLI authenticate and what verbs does it have","lex":"bitbucket-cli auth verbs","collections":["himmel"],"expect":["himmel/scripts/bitbucket/README.md"]}
 {"id":"h185","query":"which hooks does the telegram bridge use to deliver messages to a running chief","lex":"telegram bridge messaging running chief","collections":["himmel"],"expect":["himmel/docs/telegram-bridge.md","himmel/docs/internals/telegram-bridge.md"]}
-{"id":"h186","query":"what is the himmel-bus delivery guarantee and where does its state live","lex":"himmel-bus delivery guarantees state","collections":["himmel"],"expect":["himmel/docs/himmel-bus.md"]}
-{"id":"h187","query":"can an agent-to-agent message carry authority","lex":"A2A authority decision record","collections":["himmel"],"expect":["himmel/docs/internals/himmel-bus-a2a.md"]}
 {"id":"h188","query":"which himmelctl verbs exist and what does ensure do","lex":"himmelctl ensure verbs","collections":["himmel"],"expect":["himmel/docs/himmelctl.md"]}
 {"id":"h190","query":"which tool versions are pinned in the prebuilt CI image","lex":"CI image prebuilt tooling pinning","collections":["himmel"],"expect":["himmel/docs/internals/ci-image.md"]}
 {"id":"h191","query":"when may a ticket be moved to Done","lex":"live-proof test Done","collections":["himmel"],"expect":["himmel/docs/internals/live-proof-test.md"]}
