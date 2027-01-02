@@ -2,6 +2,7 @@
 import { esc } from "./render.js";
 import { logo } from "./logos.js";
 import { side } from "./settings-faces.js";
+import { FOLDER } from "./settings-page.js";
 
 const count = (f) => (f.notes || f.more ? `${f.more ? "more than " : ""}${f.notes.toLocaleString("en")} note${f.notes === 1 && !f.more ? "" : "s"}` : "no notes");
 const STRUCTURE = {
@@ -90,7 +91,7 @@ const NO_MODEL = "None, no model is used", TO_PROVIDER = "Only what your agent o
 
 function chooser(w, c) {
   const p = c.pick;
-  const folder = (f) => `<div class="opt thing">${logo("Luna")}<b>${esc(f.name)}</b>${button("Open", `at=${f.path}`)}<small>${esc(count(f))}</small></div>`;
+  const folder = (f) => `<div class="opt thing">${FOLDER}<b>${esc(f.name)}</b>${button("Open", `at=${f.path}`)}<small>${esc(count(f))}</small></div>`;
   const inside = p ? `<div class="dirs"><header><b>${esc(w.short(p.at))}</b>${p.up ? button("Up", `at=${p.up}`) : ""}${button("Take this folder", `take=${p.at}`)}</header>${p.folders.length ? rows("Folders", p.folders.map(folder), "group") : "<p>No folders in here.</p>"}</div>` : "";
   return `${field("dir", "Folder", c.dir, button("Choose folder", "pick"))}${c.error ? `<p class="none" role="alert">${esc(c.error)}</p>` : ""}${inside}`;
 }

@@ -13,7 +13,7 @@ const SIGN = {
 const WORD = { on: "On", off: "Off", unsaved: "Not saved", own: "Only here", soon: "Coming soon", needs: "Needs a vault" };
 const stroke = (path, cls = "") => `<svg${cls && ` class="${cls}"`} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
 const BOXES = stroke('<path d="M3.5 6.5h6l2 2.5h9v10.5h-17z"/>');
-const FOLDER = stroke('<path d="M3.5 6.5h6l2 2.5h9v10.5h-17z"/>', "logo");
+export const FOLDER = stroke('<path d="M3.5 6.5h6l2 2.5h9v10.5h-17z"/>', "logo");
 const CLOCK = stroke('<path d="M4 12a8 8 0 1 0 2.6-5.9M4 4.5v4h4M12 8v4.3l3 1.7"/>', "logo");
 const DIALS = stroke('<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.5"/><circle cx="8" cy="17" r="2.5"/>', "logo");
 const UPDOWN = stroke('<path d="m8 15 4 4 4-4M8 9l4-4 4 4"/>');
@@ -170,8 +170,8 @@ export function settingsPage({ get, post, paint, open, login, luna }) {
     const mine = ++gen, [now, past] = await Promise.all([read(`/api/settings?project=${encodeURIComponent(ui.view ?? "*")}`, "the settings could not be read"), read("/api/settings/history", "the history could not be read")]);
     if (mine !== gen) return;
     model = now; history = past;
-    draw();
     if (!now.error) luna.load(now.project, now.projects);
+    draw();
     if (now.wait || past.wait) setTimeout(() => { if (mine === gen && open()) load(); }, 2_000);
   }
   async function save(changes) {
