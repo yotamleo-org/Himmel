@@ -624,6 +624,10 @@ row('locked: a new bot token goes into the file', () => {
   const ctx = bridgeCtx(bot(1));
   withKeyring({ locked: true }, () => { store.write('TELEGRAM_BOT_TOKEN', bot(2), ctx); eq(held('TELEGRAM_BRIDGE_BOT_TOKEN').length, 0); });
   ok(fs.readFileSync(bridgeFile(ctx), 'utf8').includes('TELEGRAM_BOT_TOKEN=' + bot(2)), 'the file holds it');
+  let msg = '';
+  withKeyring({ locked: true, items: item('TELEGRAM_BRIDGE_BOT_TOKEN', bot(1)) }, () => { try { store.remove('TELEGRAM_BOT_TOKEN', ctx); } catch (e) { msg = e.message; } });
+  ok(msg.includes('keyring is locked'), 'a removal says that the keyring is locked: ' + msg);
+  ok(fs.readFileSync(bridgeFile(ctx), 'utf8').includes('TELEGRAM_BOT_TOKEN=' + bot(2)), 'and the file still holds it');
 });
 
 row('S0-R8 removing a token the keyring does not hold still removes the .env line', () => {

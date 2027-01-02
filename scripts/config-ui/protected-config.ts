@@ -1,5 +1,6 @@
 // POST /api/config/protected: one protected setting of ~/.himmel/config.json, after the page's password.
 import { isDeepStrictEqual } from "node:util";
+import { check as operatorCheck } from "../himmelctl/lib/operator-gate.js";
 import { dig, dropLeaf, inspectFull, isProtectedPath, preview, sections, setLeaf, update } from "../himmelctl/lib/luna-config.js";
 
 type Row = { path: string; value: unknown; protected?: boolean };
@@ -10,6 +11,8 @@ const refused = (status: number, error: string, more: Record<string, unknown> = 
 export async function writeProtected(b: Record<string, unknown>, list: () => Promise<Row[]>): Promise<Result> {
   const path = b.path;
   if (typeof path !== "string" || b.value === undefined || b.seen === undefined) return refused(400, "path, value and seen are needed");
+  const gate = operatorCheck({ requireTty: false });
+  if (!gate.ok) return refused(403, `a protected setting is operator-only: ${gate.reasons.join("; ")}`);
   const keys = path.split(".");
   const shown = async () => (await list()).find((r) => r.path === path && r.protected && isProtectedPath(path));
   try {
@@ -25,7 +28,7 @@ export async function writeProtected(b: Record<string, unknown>, list: () => Pro
     };
     if (b.value !== null && b.confirmed !== true) {
       const touched: string[] = preview(change).changed;
-      const confirm = (sections() as Section[]).filter((s) => s.confirm && touched.includes(s.path)).map(({ path: p, explanation }) => ({ path: p, explanation }));
+      const confirm = (sections() as Section[]).filter((s) => s.confirm && touched.some((t) => t === s.path || t.startsWith(`${s.path}.`))).map(({ path: p, explanation }) => ({ path: p, explanation }));
       if (confirm.length > 0) return refused(428, `${path} is saved only after your yes`, { confirm });
     }
     const result = update(change, { reason: "config-ui protected setting" });
