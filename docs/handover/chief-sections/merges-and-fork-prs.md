@@ -88,7 +88,7 @@ reader and a judge that both answered "none" at the head that merges. Then:
    (chief only; a bare `gh pr merge --repo <fork>` stays refused; pass `--jira-transition` when the brief says `completes-ticket: yes`, and send the worker its `jira-transition=` line).
 
 It refuses (exit 8) when a line is missing, says anything but "none" or names another
-head, (exit 6) when the repo is not allowlisted, and (exit 7) unless the PR is open on
+head, or while a judge's written NO-GO stands at that head, (exit 6) when the repo is not allowlisted, and (exit 7) unless the PR is open on
 the adapter branch at that head, GitHub's `mergeStateStatus` is CLEAN (every check at the
 head passed, no conflict, up to date) and no review thread is unresolved. A push after the
 answers needs new ones.

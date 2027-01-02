@@ -12,7 +12,7 @@ tmp="$(mktemp -d "${TMPDIR:-/tmp}/merge-fork-pr-test.XXXXXX")" || { echo "FAIL: 
 trap 'rm -rf "$tmp"' EXIT
 tmp="$(cd "$tmp" && pwd)"
 export HOME="$tmp/home"; mkdir -p "$HOME"
-export USER_SLUG=u
+export USER_SLUG=u HANDOVER_DIR="$tmp/records"; mkdir -p "$HANDOVER_DIR"
 
 SHA=0123456789abcdef0123456789abcdef01234567
 OLD=89abcdef0123456789abcdef0123456789abcdef
@@ -125,6 +125,21 @@ refused() {
   merge "$FORK" 18 "$SHA" >/dev/null 2>&1 || rc=$?
   check "merge lines: $1 -> exit 8" "$rc" 8
 }
+VD="$HANDOVER_DIR/u/$(printf '%s' "${FORK/\//--}" | tr '[:upper:]' '[:lower:]')/verdicts/q1"
+mkdir -p "$VD"
+# shellcheck disable=SC2016  # the backticks are the verdict line's literal text
+nogo() { printf '## Verdict\n\n**%s** for head `%s`.\n\npr: 18\n' "$1" "$2" > "$VD/judge.md"; }
+good_lines
+nogo NO-GO "$SHA"; refused "good lines beside a judge's NO-GO at this head"
+nogo maybe "$SHA"; refused "good lines beside a record that cannot be read"
+nogo NO-GO "$OLD"
+rc=0; merge "$FORK" 18 "$SHA" >/dev/null 2>&1 || rc=$?
+check "a NO-GO at an older head does not stop it -> exit 0" "$rc:$(merged)" "0:1"
+rm -r "$VD"; : > "$STUB_LOG"; prview
+VD="${VD%/*}"
+if [ "$(id -u)" -ne 0 ]; then chmod 000 "$VD"; refused "a folder of records that cannot be listed"; chmod 755 "$VD"; fi
+rmdir "$VD"; : > "$VD"; refused "a file where the folder of records belongs"
+rm "$VD"; : > "$STUB_LOG"
 : > "$LINES"; refused "an empty file"
 lines "$FORK 18 $SHA"; refused "no reader and no judge"
 lines "$FORK 18 $SHA" "$R"; refused "no judge"

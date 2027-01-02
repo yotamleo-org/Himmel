@@ -80,15 +80,15 @@ echo "another project: merges as before"
 k="$w/ready"
 mkdir -p "$k"
 head=1111111111111111111111111111111111111111
-printf '# worker\n- READY 7 %s GREEN\n' "$head" > "$k/$KP-1-N1-work-2027-01-01.md"
+printf '# worker\n- READY 77 %s GREEN\n' "$head" > "$k/$KP-1-N1-work-2027-01-01.md"
 printf '# chief\n' > "$k/chief.md"
 printf '{}\n' > "$k/fleet.json"
-printf 'READY 7 %s GREEN N1\n' "$head" > "$k/msg"
+printf 'READY 77 %s GREEN N1\n' "$head" > "$k/msg"
 printf '#!/bin/sh\necho "%s"\n' "$k/$KP-1-N1-work-2027-01-01.md" > "$w/bin/list"
 cat > "$w/bin/approve" <<'APPROVE'
 #!/bin/sh
 echo asked >> "$APPROVED"
-echo "GO-SENT 7 1111111111111111111111111111111111111111 to N1 bus=#1 qid=go-pr-7"
+echo "GO-SENT 77 1111111111111111111111111111111111111111 to N1 bus=#1 qid=go-pr-77"
 APPROVE
 chmod +x "$w/bin/list" "$w/bin/approve"
 : > "$w/approved"
@@ -104,10 +104,10 @@ h=$(git -C "$a" rev-parse HEAD)
 d="$w/duty"
 mkdir -p "$d/bucket/verdicts" "$d/go" "$d/state" "$d/mirror"
 doc="$d/bucket/$KP-1-N1-work-2027-01-01.md"
-printf '# %s-1 worker N1\n\n> **Completes ticket:** no\n\n## Results (newest at the bottom)\n- 10:05 READY 7 %s GREEN\n' "$KP" "$h" > "$doc"
+printf '# %s-1 worker N1\n\n> **Completes ticket:** no\n\n## Results (newest at the bottom)\n- 10:05 READY 77 %s GREEN\n' "$KP" "$h" > "$doc"
 printf '# chief\n' > "$d/bucket/chief.md"
 printf '{"schema":1,"workers":[{"doc":"%s","label":"N1","lane":"native"}]}\n' "$doc" > "$d/fleet.json"
-printf '[{"number":7,"headRefName":"feat/work","headRefOid":"%s","isDraft":false,"isCrossRepository":false,"baseRefName":"main"}]\n' "$h" > "$d/prs.json"
+printf '[{"number":77,"headRefName":"feat/work","headRefOid":"%s","isDraft":false,"isCrossRepository":false,"baseRefName":"main"}]\n' "$h" > "$d/prs.json"
 printf '[]\n' > "$d/runs.json"
 printf '# source mirror_age_min=1\n' > "$d/dispositions.txt"
 printf '# open-notes: complete n=0 unverified=0 merge_hidden=0 mirror_cursor_age_min=0\n' > "$d/notes.txt"
@@ -120,9 +120,9 @@ HOME="$w/home" USER_SLUG=u HIMMEL_GUARD_REFUSALS_LOG="$d/refusals.jsonl" CHIEF_D
     CHIEF_DUTY_SWEEP_RESUME_NOTES="$d/notes.txt" CHIEF_DUTY_SWEEP_GH="$w/bin/none" CHIEF_DUTY_SWEEP_DELTA="$w/bin/none" \
     CHIEF_DUTY_SWEEP_T3_LIST="$w/bin/t3-list" T3_SEND_BIN="$w/bin/none" TICK_STATE_DIR="$d/state" CANCEL_RUNS_PACE_STATE="$d/pace" \
     bash scripts/handover/chief-kit/chief-duty-sweep.sh --doc "$d/bucket/chief.md" --workers-from "$d/fleet.json" --bucket "$d/bucket" > "$w/out" 2>&1 || rc=$?
-owed=$(awk '/^DUTY go-owed 7@/' "$w/out")
+owed=$(awk '/^DUTY go-owed 77@/' "$w/out")
 case "$owed" in
-    *"/ready-check.sh --contract no 7 $h, then the judge"*) ;;
+    *"/ready-check.sh --contract no 77 $h, then the judge"*) ;;
     *) fail "the duty list does not send the chief to the ready check with the answer of the worker's page (exit $rc)" ;;
 esac
 echo "the chief's duty list: the ready check and the judge come next"
@@ -153,7 +153,7 @@ fork_merge() {
     printf '%s\n' "$@" > "$w/lines"
     : > "$w/merges"
     rc=0
-    (cd "$f" && PATH="$w/forkbin:$PATH" HOME="$w/home" HIMMEL_CONFIG_DIR="$w/none" GH_READ_ENV_ROOT="$w/none" MERGES="$w/merges" \
+    (cd "$f" && PATH="$w/forkbin:$PATH" HOME="$w/home" HIMMEL_CONFIG_DIR="$w/none" GH_READ_ENV_ROOT="$w/none" MERGES="$w/merges" HANDOVER_DIR="$w/none" USER_SLUG=u \
         bash "$f/scripts/handover/merge-fork-pr.sh" --lines "$w/lines" acme/fork 7 "$head") > "$w/out" 2>&1 || rc=$?
 }
 fork_refused() {
