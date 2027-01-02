@@ -943,7 +943,7 @@ PRIM_BAD="$TMP_ROOT/prim_bad.sh"
 cat > "$PRIM_BAD" <<'PRIMEOF'
 #!/usr/bin/env bash
 set -uo pipefail
-t=$(mktemp -d --suffix=.d "${TMPDIR:-/tmp}/x.XXXXXX")
+t=$(mktemp -d --suffix=.d "$TMPDIR/x.XXXXXX")
 mkdir "$LOCKDIR" || exit 1
 flock -x 9
 mv -f "$tmpfile" "$dest"
@@ -967,7 +967,7 @@ printf 'x\n' | atomic_write "$t/out"
 here=$(canon_path "$0")
 mkdir -p "$t/locks"
 # prim-ok: the scratch dir is the fixture under test
-d=$(mktemp -d --suffix=.d "${TMPDIR:-/tmp}/y.XXXXXX")
+d=$(mktemp -d --suffix=.d "$TMPDIR/y.XXXXXX")
 PRIMEOF
 OUT15Q="$(bash "$LINT" "$PRIM_OK" 2>&1)"
 if grepq "$OUT15Q" -F '[prim-'; then fail "15p lib calls and a prim-ok line must be clean" "$OUT15Q"; else pass "15p lib calls, mkdir -p and prim-ok are clean"; fi
@@ -990,7 +990,7 @@ printf '%s\tprim-tmpdir\t1\n%s\tprim-lock\t2\n%s\tprim-atomic\t2\n%s\tprim-canon
 OUT15T="$(bash "$LINT" --baseline "$PRIM_BASE" "$PRIM_BAD" 2>&1)"
 if grepq "$OUT15T" -F '[prim-'; then fail "15p baselined findings must be accepted" "$OUT15T"; else pass "15p baselined findings are accepted"; fi
 cat >> "$PRIM_BAD" <<'PRIMEOF'
-d2=$(mktemp -d --suffix=.d "${TMPDIR:-/tmp}/z.XXXXXX")
+d2=$(mktemp -d --suffix=.d "$TMPDIR/z.XXXXXX")
 PRIMEOF
 OUT15U="$(bash "$LINT" --baseline "$PRIM_BASE" "$PRIM_BAD" 2>&1)"
 if grepq "$OUT15U" -F '[prim-tmpdir]'; then pass "15p one new ad-hoc tmpdir over the baseline is refused"; else fail "15p a new finding over the baseline must be refused" "$OUT15U"; fi
@@ -1029,7 +1029,7 @@ PRIM_PLAIN="$TMP_ROOT/prim_plain.sh"
 cat > "$PRIM_PLAIN" <<'PRIMEOF'
 #!/usr/bin/env bash
 set -uo pipefail
-t=$(mktemp -d "${TMPDIR:-/tmp}/x.XXXXXX") || exit 1
+t=$(mktemp -d "${TMPDIR:?}/x.XXXXXX") || exit 1
 t="$(mktemp -d "$(dirname "$dir")/.seed.XXXXXX")" || exit 1
 t=$(mktemp -d -t x.XXXXXX 2>/dev/null) || exit 1
 t=$(mktemp -dq "$TMPDIR"/x.XXXXXXXX) || exit 1
