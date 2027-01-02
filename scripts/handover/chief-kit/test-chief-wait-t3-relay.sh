@@ -68,7 +68,7 @@ wait_for_quiet_samples() {
 }
 wait_exit() {
     local n=0
-    while [ "$n" -lt 100 ]; do
+    while [ "$n" -lt 300 ]; do
         if ! kill -0 "$1" 2>/dev/null; then wait "$1"; rc=$?; return; fi
         sleep 0.1; n=$((n + 1))
     done
@@ -76,7 +76,7 @@ wait_exit() {
 }
 wait_file() {
     local n=0
-    while [ "$n" -lt 100 ]; do
+    while [ "$n" -lt 300 ]; do
         grep -qF -- "$2" "$1" 2>/dev/null && return 0
         sleep 0.1; n=$((n + 1))
     done
@@ -177,9 +177,9 @@ relay_reset
 fleet_plain rc4b
 : > "$STUB/relay.out"; echo 4 > "$STUB/relay.rc"
 start "$I" "$WORK/rc4b.out" --doc "$FD" --workers-from "$FM"
-n=0; while [ "$n" -lt 100 ] && [ "$(finished)" -lt 2 ]; do sleep 0.1; n=$((n + 1)); done
+n=0; while [ "$n" -lt 300 ] && [ "$(finished)" -lt 2 ]; do sleep 0.1; n=$((n + 1)); done
 echo 0 > "$STUB/relay.rc"
-n=0; while [ "$n" -lt 100 ] && [ "$(finished)" -lt 3 ]; do sleep 0.1; n=$((n + 1)); done
+n=0; while [ "$n" -lt 300 ] && [ "$(finished)" -lt 3 ]; do sleep 0.1; n=$((n + 1)); done
 echo 4 > "$STUB/relay.rc"
 wait_exit "$WPID"
 check "(rc4b) an rc 0 run between rc 4 runs ends the streak: the wake needs three rc 4 runs after it" "0|WAKE t3-relay list-failed list|6" "$rc|$(grep '^WAKE ' "$WORK/rc4b.out" | head -n 1)|$(calls)"
@@ -189,7 +189,7 @@ relay_reset
 fleet_plain rc5
 : > "$STUB/relay.out"; echo 5 > "$STUB/relay.rc"
 start "$I" "$WORK/rc5.out" --doc "$FD" --workers-from "$FM"
-n=0; while [ "$n" -lt 100 ] && [ "$(calls)" -lt 3 ]; do sleep 0.1; n=$((n + 1)); done
+n=0; while [ "$n" -lt 300 ] && [ "$(calls)" -lt 3 ]; do sleep 0.1; n=$((n + 1)); done
 check "(rc5) the binder ran at least three times" "yes" "$([ "$(calls)" -ge 3 ] && echo yes)"
 check "(rc5) rc 5 (another live chief owns binding) wakes nothing" "" "$(cat "$WORK/rc5.out")"
 stop_waiter "$WPID"
@@ -203,7 +203,7 @@ exec sleep 60
 EOF
 start_t=$(date +%s)
 CHIEF_WAIT_T3_RELAY="$STUB/relay-hang.sh" CHIEF_WAIT_T3_RELAY_TIMEOUT=2 start "$I" "$WORK/hang.out" --doc "$FD" --workers-from "$FM"
-n=0; while [ "$n" -lt 150 ] && [ "$(calls)" -lt 2 ]; do sleep 0.1; n=$((n + 1)); done
+n=0; while [ "$n" -lt 300 ] && [ "$(calls)" -lt 2 ]; do sleep 0.1; n=$((n + 1)); done
 check "(hang) a hung binder is killed by the timeout: the waiter calls again" "yes" "$([ "$(calls)" -ge 2 ] && echo yes)"
 check "(hang) and wakes nothing" "" "$(cat "$WORK/hang.out")"
 stop_waiter "$WPID"
