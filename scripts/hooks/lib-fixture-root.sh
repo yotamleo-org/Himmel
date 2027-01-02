@@ -25,9 +25,9 @@ _fixture_root_disk_tmp() {
 
 fixture_root() {
     local root="${HOME:-}" user pw=""
-    user="$(id -un 2>/dev/null)" || user=""  # swallow-ok: empty user reaches the fail-closed abort below
-    [ -n "$user" ] && pw="$(getent passwd "$user" 2>/dev/null | cut -d: -f6)"  # swallow-ok: empty root falls through to the abort
-    [ -z "$pw" ] && [ -n "$user" ] && pw="$(dscl . -read "/Users/$user" NFSHomeDirectory 2>/dev/null | sed 's/^NFSHomeDirectory: //')"  # swallow-ok: empty root falls through to the abort
+    user="$(id -un 2>/dev/null)" || user=""
+    [ -n "$user" ] && pw="$(getent passwd "$user" 2>/dev/null | cut -d: -f6)"
+    [ -z "$pw" ] && [ -n "$user" ] && pw="$(dscl . -read "/Users/$user" NFSHomeDirectory 2>/dev/null | sed 's/^NFSHomeDirectory: //')"
     if [ -z "$root" ] || _fixture_root_temp_shaped "$root" || _fixture_root_disk_tmp "$root" "$pw"; then
         root="$pw"
     fi

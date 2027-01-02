@@ -66,9 +66,9 @@ gd_brief_token() {
 gd_worker_token() {
     local t rc=0
     if [ -n "${4:-}" ]; then
-        t=$(HANDOVER_DIR="$4" bash "$_GD_HERE/worker-token.sh" current "$3" 2>/dev/null) || rc=$?  # swallow-ok: every exit is handled below
+        t=$(HANDOVER_DIR="$4" bash "$_GD_HERE/worker-token.sh" current "$3" 2>/dev/null) || rc=$?
     else
-        t=$(bash "$_GD_HERE/worker-token.sh" current "$3" 2>/dev/null) || rc=$?  # swallow-ok: every exit is handled below
+        t=$(bash "$_GD_HERE/worker-token.sh" current "$3" 2>/dev/null) || rc=$?
     fi
     case "$rc" in
         0) printf '%s\n' "$t"; return 0 ;;
@@ -104,7 +104,7 @@ gd_brief_merge_chief() { grep -qE '^> \*\*Merge:\*\* chief([^A-Za-z0-9_-]|$)' "$
 gd_census() {
     local out
     if [ -n "${1:-}" ]; then
-        out=$(${_GD_TIMEOUT:+"$_GD_TIMEOUT" -k 2 10} bash "$1" 2>/dev/null) || out=""  # swallow-ok: a failed, cut or incomplete census reads as no live session, so a second match is never ruled out on partial rows
+        out=$(${_GD_TIMEOUT:+"$_GD_TIMEOUT" -k 2 10} bash "$1" 2>/dev/null) || out=""
     else
         # shellcheck disable=SC2016  # $1 is the child shell's argument
         out=$(${_GD_TIMEOUT:+"$_GD_TIMEOUT" -k 2 10} bash -c '. "$1" 2>/dev/null || exit 1; claude_sessions' _ "$_GD_CENSUS_LIB" 2>/dev/null) || out=""  # swallow-ok: as above

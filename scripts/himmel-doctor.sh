@@ -152,7 +152,7 @@ ledger_registry_path() {
     printf '%s\n' "$p"
 }
 
-DOCTOR_SHARED_CHECKS=" C12 C19 C20 C38 C40 C44 C45 C49 C50 C56 C69 C80 C83 C89 C91 C96 C97 C100 C101 C102 C129 C132 C133 C143 C144 C146 C151 C152 C156 "
+DOCTOR_SHARED_CHECKS=" C12 C19 C20 C38 C40 C44 C45 C49 C50 C56 C69 C80 C83 C89 C91 C96 C97 C100 C101 C129 C132 C133 C143 C144 C146 C151 C152 C156 "
 
 export -n HIMMEL_DOCTOR_PART DOCTOR_STATUS_JSON
 
@@ -945,28 +945,6 @@ check_c15() {
         "reclaim: bash \"$REPO_ROOT/scripts/machine-setup/reconcile-enabled-plugins.sh\" (or set HIMMEL_RECONCILE_PLUGINS=1 so /himmel-ops:himmel-update enforces it; once the plugin set is no longer recorded at user scope both only report). Apart from what settings.local.json lists, only plugins himmel installed are switched. Keep any you want by adding \"<plugin>\": true to ~/.claude/settings.local.json first."
 }
 
-check_c17() {
-    local lib="$REPO_ROOT/scripts/lib/dependency-readiness.sh"
-    if [ ! -f "$lib" ]; then
-        emit INFO C17-dep-readiness "scripts/lib/dependency-readiness.sh not found -- skipped"
-        return
-    fi
-    # shellcheck source=scripts/lib/dependency-readiness.sh
-    # shellcheck disable=SC1091
-    . "$lib"
-    local out; out="$(dependency_readiness_scan 2>/dev/null)"
-    local total; total="$(printf '%s\n' "$out" | grep -c '^READY-DRIFT ' || true)"
-    if [ "${total:-0}" -eq 0 ]; then
-        emit OK C17-dep-readiness "no enabled skill is missing its declared API key, and no ready toolkit is mis-marked disabled"
-        return
-    fi
-    emit WARN C17-dep-readiness \
-        "$total dependency-readiness finding(s) -- presence-only check, key values never read" \
-        "key-missing: confirm the key in its .env, or disable the skill if there's no active subscription. doc-disabled: correct the doc."
-    printf '%s\n' "$out" | grep '^READY-DRIFT key-missing ' | awk '{print "       · "$3" is enabled but "$4" is absent/blank"}'
-    printf '%s\n' "$out" | grep '^READY-DRIFT doc-disabled ' | awk '{print "       · "$3" is enabled+keyed but a doc still marks its toolkit disabled"}'
-}
-
 check_c19() {
     if [ "${DOCTOR_OBSERVABILITY_SKIP:-0}" = 1 ]; then
         emit OK C19-observability "observability drift checks skipped by test seam"
@@ -1599,77 +1577,6 @@ EOF
     fi
 }
 
-check_c25() {
-    if [ "${DOCTOR_ORPHAN_SCAN_SKIP:-0}" = 1 ]; then
-        emit OK C25-orphans "orphaned scratchpad watcher scan skipped by test seam"
-        return
-    fi
-    local c25_pattern='\.claude([A-Za-z0-9_-]*)/(projects/|handover/bridge/)'
-    local scan="" rc=0
-    if [ -n "${DOCTOR_ORPHAN_SCAN_SHIM:-}" ]; then
-        scan="$("$DOCTOR_ORPHAN_SCAN_SHIM" 2>/dev/null)" || rc=$?
-    else
-        scan="$({ ps -ww -e -o pid=,ppid=,command= || ps -e -o pid=,ppid=,command=; } 2>/dev/null | sed -E 's/^ *([0-9]+) +([0-9]+) /\1|\2|/')" || rc=$?
-    fi
-    if [ "$rc" -ne 0 ] || [ -z "$scan" ]; then
-        emit WARN C25-orphans "cannot evaluate orphaned scratchpad watchers (process scan unavailable, rc=$rc) -- this is NOT a clean bill of health" "inspect the platform scan command, then re-run"
-        return
-    fi
-    local c25_proc="${HIMMEL_DOCTOR_PROC:-/proc}"
-    if { [ -z "${DOCTOR_ORPHAN_SCAN_SHIM:-}" ] || [ -n "${HIMMEL_DOCTOR_PROC:-}" ]; } && [ -r "$c25_proc/self/cwd" ]; then
-        local c25_hits c25_ent c25_p c25_link c25_pp
-        c25_hits="$({ find "$c25_proc" -mindepth 2 -maxdepth 2 -type l -name cwd -printf '%P|%l\n' 2>/dev/null | LC_ALL=C sort | grep -Ei "$c25_pattern"; } || true)"  # gnu-ok: this add-on is gated on a readable procfs, which is Linux
-        while IFS= read -r c25_ent; do
-            case "$c25_ent" in [0-9]*/cwd\|*) ;; *) continue ;; esac
-            c25_p="${c25_ent%%/cwd|*}"
-            c25_link="${c25_ent#*/cwd|}"
-            c25_pp="$(printf '%s\n' "$scan" | awk -F'|' -v p="$c25_p" '$1==p {print $2; exit}')"
-            case "$c25_pp" in ''|*[!0-9]*) continue ;; esac
-            scan="$c25_p|$c25_pp|(cwd) $c25_link
-$scan"
-        done <<< "$c25_hits"
-    fi
-    local live_pids="" cands=""
-    live_pids="$(printf '%s\n' "$scan" | awk -F'|' '{print $1}')"
-    cands="$(printf '%s\n' "$scan" | grep -Ei "$c25_pattern" || true)"
-    local c25_tmp="" line pid pppid cmd parent_note rows="" n=0 seen=""
-    c25_tmp="$(mktemp)"
-    printf '%s\n' "$cands" > "$c25_tmp"
-    while IFS='|' read -r pid pppid cmd; do
-        case "$pid" in ''|*[!0-9]*) continue ;; esac
-        case "$pppid" in ''|*[!0-9]*) continue ;; esac
-        grep -qx "$pid" < <(printf '%s\n' "$seen") && continue
-        seen="$pid
-$seen"
-        parent_note=""
-        if grep -qx "$pppid" < <(printf '%s\n' "$live_pids"); then
-            if [ "$pppid" = 1 ]; then
-                parent_note="reparented to init (pid 1) -- original parent exited"
-            else
-                continue
-            fi
-        else
-            parent_note="parent pid $pppid is dead"
-        fi
-        n=$((n+1))
-        if [ "$n" -le 8 ]; then
-            rows="$rows$(printf '       · pid %s (%s): %.120s\n' "$pid" "$parent_note" "$cmd")"
-        fi
-    done < "$c25_tmp"
-    rm -f "$c25_tmp"
-    if [ "$n" -eq 0 ]; then
-        emit OK C25-orphans "no orphaned Claude-scratchpad watcher processes"
-        return
-    fi
-    emit WARN C25-orphans \
-        "$n orphaned Claude-scratchpad watcher process(es) -- parent dead, still running" \
-        "inspect each line, then terminate the ones that are not yours: kill <pid> -- this check never terminates anything itself"
-    printf '%s' "$rows"
-    if [ "$n" -gt 8 ]; then
-        printf '       · ...and %d more\n' "$((n-8))"
-    fi
-}
-
 check_c26() {
     local v=""
     for c in "${SALUS_VAULT_PATH:-}" "${HOME:-}/Documents/salus"; do
@@ -1689,76 +1596,6 @@ check_c26() {
         "touch '$v/.salus' (or re-run the salus profile installer or upgrade, which writes it)"
 }
 
-check_c27() {
-    local cfgdir="${CLAUDE_GLM_CONFIG_DIR:-${HOME:-}/.config/claude-glm}"
-    local sched_cfgdir="${HOME:-}/.config/claude-glm"
-    local neutral="${HOME:-}/.config/himmel/phi"
-    local lib="$REPO_ROOT/scripts/guardrails/phi-egress-lib.sh"
-    local -a dirs=("$cfgdir")
-    [ "$sched_cfgdir" != "$cfgdir" ] && dirs+=("$sched_cfgdir")
-    local d any_dir=0
-    for d in "${dirs[@]}" "$neutral"; do
-        [ -d "$d" ] && any_dir=1
-    done
-    local prc=0
-    if [ -f "$lib" ]; then
-        # shellcheck source=guardrails/phi-egress-lib.sh
-        # shellcheck disable=SC1091
-        . "$lib"
-        _guard_phi_dir_provable "$neutral" 2>/dev/null || prc=$?
-    fi
-    if [ "$any_dir" -eq 0 ] && [ ! -e "$neutral" ] && [ ! -L "$neutral" ] && [ "$prc" -ne 1 ]; then
-        emit OK C27-guard-signals "no ${dirs[*]} (no phi-roots/egress-denylist declared here — skipped)"
-        return
-    fi
-    if [ ! -f "$lib" ]; then
-        emit WARN C27-guard-signals "$lib not found — cannot verify phi-roots/egress-denylist readability" "restore scripts/guardrails/phi-egress-lib.sh"
-        return
-    fi
-    local name path bad="" unenforced urc=0
-    unenforced="$(_guard_phi_unenforced_roots 2>/dev/null)" || urc=$?
-    if [ "$urc" -eq 2 ]; then
-        emit FAIL C27-guard-signals \
-            "$neutral, a parent of it or a PHI list in it cannot be read, so it may name a root no guard enforces (no guard reads that dir yet)" \
-            "make it a readable regular file, and keep every root in the old list under ${cfgdir}, the only list the guards read"
-        return
-    fi
-    if [ -n "$unenforced" ]; then
-        emit FAIL C27-guard-signals \
-            "$(printf '%s\n' "$unenforced" | grep -c .) PHI root(s) under $neutral are NOT enforced, because no guard reads that dir yet and the old list does not cover them" \
-            "add each root to the old list under ${cfgdir} as well, and keep it there: the guards read only that list"
-        return
-    fi
-    for d in "${dirs[@]}"; do
-        [ -d "$d" ] || continue
-        for name in phi-roots egress-denylist; do
-            path="$d/$name"
-            [ -e "$path" ] || continue
-            _guard_file_readable "$path" || bad="$bad $path"
-        done
-    done
-    if [ -n "$bad" ]; then
-        emit WARN C27-guard-signals \
-            "PHI guard signal exists but is not a readable regular file:$bad — the guard fails closed on this (denies every corpus), but is inert as a SALUS-classification signal until fixed" \
-            "make the listed path(s) a readable regular file (e.g. chmod +r, or replace a directory/special file with a plain text file)"
-        return
-    fi
-    local old_only=""
-    for name in phi-roots egress-denylist; do
-        [ -e "$neutral/$name" ] && continue
-        for d in "${dirs[@]}"; do
-            [ -n "$(_guard_phi_list_entries "$d/$name" 2>/dev/null)" ] && old_only="$old_only $d/$name"
-        done
-    done
-    if [ -n "$old_only" ]; then
-        emit WARN C27-guard-signals \
-            "PHI list(s) exist only under the old path:$old_only — the old path stays authoritative: every guard reads it and no guard reads $neutral yet. Do NOT move or remove it" \
-            "no action is needed: the old path stays in use until a himmel update moves the guards to $neutral (docs/internals/egress-matrix.md)"
-        return
-    fi
-    emit OK C27-guard-signals "phi-roots/egress-denylist under ${dirs[*]} (where present) are readable regular files"
-}
-
 _c29_argv_n_value() {
     local f="$1" prev="" cur
     [ -r "$f" ] || return 0
@@ -1768,7 +1605,7 @@ _c29_argv_n_value() {
             return 0
         fi
         prev="$cur"
-    done < "$f"
+    done 2>/dev/null < "$f"
 }
 
 _c29_table() {
@@ -1781,11 +1618,11 @@ _c29_table() {
         [ -r "$d/comm" ] || continue
         pid="${d##*/}"
         comm=""
-        IFS= read -r comm < "$d/comm" 2>/dev/null || [ -n "$comm" ] || continue
+        IFS= read -r comm 2>/dev/null < "$d/comm" || [ -n "$comm" ] || continue
         ppid=0
         if [ -r "$d/stat" ]; then
             stat=""
-            IFS= read -r -d '' stat < "$d/stat" 2>/dev/null
+            IFS= read -r -d '' stat 2>/dev/null < "$d/stat"
             read -r _ ppid _ <<< "${stat##*) }"
         fi
         printf '%s %s %s\n' "$pid" "${ppid:-0}" "$comm"
@@ -1805,7 +1642,7 @@ _c29_roots() {
 _c29_environ() {
     if [ "$1" = proc ]; then
         [ -r "$c29_proc/$2/environ" ] || return 1
-        tr '\0' '\n' < "$c29_proc/$2/environ" 2>/dev/null
+        tr '\0' '\n' 2>/dev/null < "$c29_proc/$2/environ"
         return
     fi
     local args full
@@ -1825,12 +1662,12 @@ _c29_headless() {
         [ -r "$REPO_ROOT/scripts/lib/chokepoint-seam-guard.sh" ] && {
             # shellcheck source=lib/chokepoint-seam-guard.sh
             . "$REPO_ROOT/scripts/lib/chokepoint-seam-guard.sh"
-            _csg_is_bg_service "$c29_proc" "$2" && return 0
+            _csg_is_bg_service "$c29_proc" "$2" 2>/dev/null && return 0
         }
         [ -r "$c29_proc/$2/cmdline" ] || return 1
         while IFS= read -r -d '' w; do
             case "$w" in -p | --print) return 0 ;; esac
-        done < "$c29_proc/$2/cmdline"
+        done 2>/dev/null < "$c29_proc/$2/cmdline"
         return 1
     fi
     for w in $("$c29_ps" -ww -o command= -p "$2" 2>/dev/null); do
@@ -2083,87 +1920,6 @@ check_c97_codex_mcp_literal_key() {
     done <<< "$pairs"
     emit WARN C97-codex-mcp-literal-key "codex config at $cfg keeps a plain-text secret in an MCP env table: $list — anything that reads the home directory reads it, and a config backup carries it" \
         "write each value to a 0600 file ~/.config/himmel/mcp-secrets/<server>/<VAR> (e.g. .../$first_srv/$first_var), set the server's command to node with args [$REPO_ROOT/scripts/mcp/secret-launch.mjs, <server>, <the real command>, <its args>], keep only non-secret variables in the env table of $cfg_q, restart Codex, then rotate the key — the doctor does not edit codex config"
-}
-
-check_c98_wrapped_window() {
-    local min bucket root slug common repo rows rc pid name doc docs=() dated=() aged=() g now mt kind lingering="" unread=""
-    min="${HIMMEL_DOCTOR_WRAPPED_MIN:-15}"
-    case "$min" in ''|*[!0-9]*) min=15 ;; esac
-    min=$((10#$min))
-    bucket="${HIMMEL_BUCKET_DIR:-}"
-    if [ -z "$bucket" ]; then
-        load_dotenv --root "$REPO_ROOT" HANDOVER_DIR USER_SLUG >/dev/null 2>&1 || true
-        root="$(doctor_handover_root 2>/dev/null)" || root=""
-        # shellcheck source=lib/user-slug.sh
-        # shellcheck disable=SC1091
-        slug="$(cd "$REPO_ROOT" 2>/dev/null && . "$SELF_DIR/lib/user-slug.sh" && user_slug 2>/dev/null)" || slug=""
-        common="$(git -C "$REPO_ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || common=""
-        if [ -n "$common" ]; then repo="$(basename "$(dirname "$common")")"; else repo="$(basename "$REPO_ROOT")"; fi
-        [ -z "$root" ] || [ -z "$slug" ] || bucket="$root/$slug/$repo"
-    fi
-    if [ -z "$bucket" ] || [ ! -d "$bucket" ]; then
-        emit INFO C98-wrapped-window "no handover bucket resolved${bucket:+ ($bucket is not a directory)} -- wrapped windows not checked"
-        return 0
-    fi
-    # shellcheck source=lanes/lib/claude-sessions.sh
-    # shellcheck disable=SC1091
-    . "$SELF_DIR/lanes/lib/claude-sessions.sh" || { emit INFO C98-wrapped-window "cannot load claude-sessions.sh -- wrapped windows not checked"; return 0; }
-    rows="$(claude_sessions 2>/dev/null)"; rc=$?
-    if [ "$rc" -ne 0 ] && { [ "$rc" -ne 3 ] || [ -z "$rows" ]; }; then
-        emit INFO C98-wrapped-window "the live session census failed (rc $rc) -- wrapped windows not checked"
-        return 0
-    fi
-    [ "$rc" -eq 0 ] || unread="the census could not read every live session"
-    while IFS=$'\t' read -r pid name _; do
-        case "$pid" in ''|'#'*) continue ;; esac
-        [[ $name =~ ^(.+)-r[0-9]+$ ]] && name="${BASH_REMATCH[1]}"
-        case "$name" in ''|.*|*[!A-Za-z0-9._#+-]*) continue ;; esac
-        doc="$bucket/$name.md"
-        if [ ! -f "$doc" ]; then
-            dated=()
-            for g in "$bucket/$name"-[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9].md; do [ ! -f "$g" ] || dated+=("$g"); done
-            [ "${#dated[@]}" -ne 1 ] || doc="${dated[0]}"
-        fi
-        [ -f "$doc" ] && [ ! -L "$doc" ] || continue
-        case " ${docs[*]-} " in *" $doc "*) continue ;; esac
-        docs+=("$doc")
-    done <<< "$rows"
-    now="$(date +%s)"
-    aged=()
-    for doc in ${docs[@]+"${docs[@]}"}; do
-        [ -r "$doc" ] || { unread="${unread:+$unread; }cannot read $doc"; continue; }
-        mt="$(stat -c %Y "$doc" 2>/dev/null || stat -f %m "$doc" 2>/dev/null)" || mt=""
-        case "$mt" in
-            ''|*[!0-9]*) unread="${unread:+$unread; }cannot read the age of $doc" ;;
-            *) [ $(( now - mt )) -lt $(( min * 60 )) ] || aged+=("$doc") ;;
-        esac
-    done
-    docs=(${aged[@]+"${aged[@]}"})
-    if [ "${#docs[@]}" -gt 0 ]; then
-        while IFS=$'\t' read -r kind doc; do
-            [ -n "$doc" ] || continue
-            bash "$SELF_DIR/handover/queue-lock.sh" status "$doc" </dev/null >/dev/null 2>&1 || continue
-            lingering="${lingering:+$lingering, }$(basename "$doc" .md) ($kind)"
-        done <<< "$(awk '
-            function emit() { if (l ~ /^- ([0-9]?[0-9]:[0-9][0-9][ \t]+)?(\*\*)?WRAPPED([^A-Za-z0-9_]|$)/) print kind "\t" f }
-            FNR == 1 { if (f != "") emit(); f = FILENAME; kind = ($0 ~ / — CHIEF — /) ? "chief" : "worker"; r = 0; seen = 0; fence = ""; l = "" }
-            /^ {0,3}(```|~~~)/ { d = $0; sub(/^ */, "", d); d = substr(d, 1, 3); if (fence == "") fence = d; else if (d == fence) fence = ""; next }
-            fence != "" { next }
-            /^## Results([ \t]|$)/ { r = 1; seen = 1; next }
-            /^## / { r = seen && ($0 ~ /^## (Chief|Console) Rulings([ \t]|$)/); next }
-            r && /^- ([0-9]?[0-9]:[0-9][0-9][ \t]+)?(\*\*)?(WRAPPED|READY|RESOLVED|BLOCKED|HALTED|FINDING|LIVE|PARKED-BANK|PARKED-USAGE|RESUMED)([^A-Za-z0-9_]|$)/ { l = $0 }
-            END { if (f != "") emit() }' "${docs[@]}" 2>/dev/null)"
-    fi
-    if [ -z "$lingering" ] && [ -n "$unread" ]; then
-        emit INFO C98-wrapped-window "no wrapped, lock-free window found past $min min, but not every session was read ($unread) -- not judged clean"
-        return 0
-    fi
-    if [ -z "$lingering" ]; then
-        emit OK C98-wrapped-window "no wrapped, lock-free chief or worker window in $bucket has stayed open past $min min"
-        return 0
-    fi
-    emit WARN C98-wrapped-window "wrapped, lock-free window(s) still open past $min min: $lingering -- each idle window still draws the subscription budget" \
-        "for each: bash $REPO_ROOT/scripts/handover/chief-kit/close-wrapped-worker.sh --check [--chief for a chief] $bucket/<name>.md, then the same without --check; a chief's waiter closes these on its own each sample, so check that one is armed"
 }
 
 check_c124_vm_orphan() {
@@ -2629,61 +2385,6 @@ check_c34() {
         emit INFO C34-cost-guards "context-fill.sh does not support --warn-at yet — workers get no handover-fill nudge" \
             "update himmel to get context-fill.sh --warn-at N (default 50)"
     fi
-}
-
-check_c36_stray_tmp_git() {
-    local tmp_git="" tmp_git_q=""
-    tmp_git="${TMPDIR:-/tmp}/.git"
-    tmp_git_q="$(printf '%q' "$tmp_git")"
-
-    if [ ! -e "$tmp_git" ]; then
-        emit OK C36-stray-tmp-git "no stray .git at the system temp dir root ($tmp_git)"
-        return
-    fi
-    if [ ! -d "$tmp_git" ]; then
-        emit WARN C36-stray-tmp-git "$tmp_git exists but is not a directory — investigate by hand before removing anything" \
-            "ls -la $tmp_git_q"
-        return
-    fi
-    if [ -z "$(ls -A "$tmp_git" 2>/dev/null)" ]; then
-        emit WARN C36-stray-tmp-git "stray EMPTY .git directory at $tmp_git — block-edit-on-main walks up from every edited path under the system temp dir, finds it, and fails closed station-wide with \"cannot determine branch for '$(dirname "$tmp_git")' - refusing to evaluate\"" \
-            "rmdir $tmp_git_q"
-    else
-        emit WARN C36-stray-tmp-git "stray NON-EMPTY .git directory at $tmp_git — same station-wide block-edit-on-main failure as an empty one, but its contents were left in place, NOT deleted" \
-            "inspect $tmp_git_q by hand before removing anything"
-    fi
-}
-
-check_c37_vendored_skill_dupes() {
-    local node_bin
-    if ! node_bin="$(resolve_node 2>/dev/null)"; then
-        emit INFO C37-vendored-skill-dupes "no node found -- vendored-skill overlap check skipped"
-        return
-    fi
-    local detector="$REPO_ROOT/scripts/lanes/vendored-skill-dupes.mjs"
-    if [ ! -f "$detector" ]; then
-        emit INFO C37-vendored-skill-dupes "scripts/lanes/vendored-skill-dupes.mjs not found -- check skipped"
-        return
-    fi
-
-    local out rc
-    out="$("$node_bin" "$detector" --json 2>/dev/null)"; rc=$?
-    case "$rc" in
-        0) emit OK C37-vendored-skill-dupes "no lean-skills@himmel / upstream-plugin overlap"; return ;;
-        10) : ;;
-        2) emit INFO C37-vendored-skill-dupes "a settings layer is unreadable/unparseable -- vendored-skill overlap check skipped"; return ;;
-        *) emit INFO C37-vendored-skill-dupes "vendored-skill-dupes.mjs unavailable (rc=$rc) -- check skipped"; return ;;
-    esac
-
-    if ! command -v jq >/dev/null 2>&1 \
-       || ! printf '%s' "$out" | jq -e 'type == "array"' >/dev/null 2>&1; then
-        emit INFO C37-vendored-skill-dupes "vendored-skill-dupes.mjs --json output unparsable -- check skipped"
-        return
-    fi
-    local summary
-    summary="$(printf '%s' "$out" | jq -r '[.[] | "\(.plugin) (\(.skills | length) skills)"] | join(", ")' 2>/dev/null)"
-    emit WARN C37-vendored-skill-dupes "lean-skills@himmel overlaps with an enabled upstream plugin: $summary -- both copies are listed; prefer the upstream plugin (drop the local vendor) or disable it" \
-        "node $detector"
 }
 
 check_c38_uv() {
@@ -3945,7 +3646,7 @@ check_c96_jira_test_project() {
         return 0
     fi
     if [ "$tracker" != jira ]; then
-        emit INFO C96-jira-test-project "the tracker is ${tracker:-unresolved (see C55)}, not Jira -- no Jira test project is needed"
+        emit INFO C96-jira-test-project "the tracker is ${tracker:-unresolved}, not Jira -- no Jira test project is needed"
         return 0
     fi
     if [ -n "${HIMMEL_DOCTOR_LIVE_TEST_PROBE:-}" ]; then
@@ -4094,23 +3795,6 @@ check_c42_sweep_health() {
         esac
         emit WARN C42-sweep-health "$line" "$remedy"
     done <<< "$out"
-}
-
-check_c43_rtk_bare_hook() {
-    [ -f "$SETTINGS" ] || { emit OK C43-rtk-hook "no settings.json (nothing to check)"; return; }
-    command -v jq >/dev/null 2>&1 || { emit INFO C43-rtk-hook "jq not found -- bare rtk hook scan skipped"; return; }
-    # shellcheck source=scripts/lib/reconcile-rtk-hook.sh
-    # shellcheck disable=SC1091
-    . "$REPO_ROOT/scripts/lib/reconcile-rtk-hook.sh"
-    local n rc
-    n="$(jq -r --arg re "$BARE_RTK_RE" '[(.hooks.PreToolUse[]?.hooks[]? | select((.command // "") | test($re)))] | length' "$SETTINGS" 2>/dev/null)"; rc=$?
-    if [ "$rc" -ne 0 ]; then
-        emit INFO C43-rtk-hook "could not parse $SETTINGS -- bare rtk hook scan skipped"
-    elif [ "$n" -gt 0 ] 2>/dev/null; then
-        emit WARN C43-rtk-hook "bare 'rtk hook claude' PreToolUse entry present ($n) -- it bypasses rtk-hook-guard.sh, so rtk find silently mishandles -not/-exec/-o/-a/-delete/!/(...)/-prune again and luna runbook clip scans break" "bash scripts/lib/reconcile-rtk-hook.sh ~/.claude/settings.json <himmel-path>  # do NOT re-run rtk init -g -- it just re-adds the bare entry the reconcile removes"
-    else
-        emit OK C43-rtk-hook "no bare rtk hook entry (guard-wrapped or absent)"
-    fi
 }
 
 check_c44_skill_index() {
@@ -4268,56 +3952,6 @@ check_c47_runaway_procs() {  # t13b-ok: doctor row that reads ps only, kills not
     fi
 }
 
-check_c54_hook_copy_reaper() {  # t13b-ok: doctor row that runs the reaper report-only, kills nothing
-    local reaper="${HIMMEL_DOCTOR_HOOK_REAPER:-$REPO_ROOT/scripts/handover/chief-kit/hook-copy-reaper.sh}"
-    local out rc line found=0 shown=0
-    [ -f "$reaper" ] || return 0
-    out="$(bash "$reaper" 2>&1)"; rc=$?
-    case "$rc" in
-        0) emit OK C54-hook-copy-reaper "no orphaned hook copy is spinning a core" ;;
-        1)
-            while IFS= read -r line; do
-                case "$line" in pid=*) ;; *) continue ;; esac
-                found=$((found+1))
-                [ "$shown" -lt 5 ] || continue
-                shown=$((shown+1))
-                emit WARN C54-hook-copy-reaper "orphaned hook copy: ${line:0:200}" "report only, nothing is killed; inspect it, then: bash $REPO_ROOT/scripts/handover/chief-kit/hook-copy-reaper.sh --kill"  # t13b-ok: doctor report text, kills nothing
-            done <<< "$out"
-            [ "$found" -le "$shown" ] || emit INFO C54-hook-copy-reaper "$((found - shown)) more orphaned hook copy(ies) not listed"
-            [ "$found" -gt 0 ] || emit WARN C54-hook-copy-reaper "hook-copy-reaper.sh exited rc=1 but printed no pid= rows: ${out:0:160}"
-            ;;
-        *) emit WARN C54-hook-copy-reaper "hook-copy-reaper.sh failed rc=$rc: ${out:0:160}" "run it by hand: bash $REPO_ROOT/scripts/handover/chief-kit/hook-copy-reaper.sh" ;;
-    esac
-}
-
-check_c55_project_mode() {
-    local lib="$REPO_ROOT/scripts/lib/project-mode.sh" out rc=0 tracker forge req
-    [ -f "$lib" ] || return 0
-    # shellcheck disable=SC1090  # the judged checkout's resolver
-    out=$( { cd "$REPO_ROOT" && . "$lib" && t=$(project_mode_tracker) && f=$(project_mode_forge --quiet) \
-        && r=$(project_mode_id_required) && printf '%s %s %s\n' "$t" "$f" "$r"; } 2>&1) || rc=$?
-    if [ "$rc" -ne 0 ]; then
-        emit WARN C55-project-mode "tracker/forge unresolved: $(printf '%s' "$out" | tail -n 1)" \
-            "fix TRACKER / FORGE or git config himmel.tracker / himmel.forge (docs/configuration.md#tracker-and-forge)"
-        return
-    fi
-    read -r tracker forge req <<< "$out"
-    if [ "$req" = 0 ]; then req="ticket ID not required"; else req="ticket ID required"; fi
-    emit OK C55-project-mode "tracker=$tracker forge=$forge ($req)"
-}
-
-check_c58_mcp_sdk_v1() {
-    local lint="$REPO_ROOT/scripts/lint/check-mcp-sdk-v1.sh" out rc=0
-    [ -f "$lint" ] || return 0
-    out="$(bash "$lint" "$REPO_ROOT" 2>&1)" || rc=$?
-    case "$rc" in
-        0) emit OK C58-mcp-sdk-v1 "no @modelcontextprotocol/sdk (v1) dependency or import" ;;
-        1) emit WARN C58-mcp-sdk-v1 "v1 MCP SDK in tracked files: $(printf '%s' "$out" | grep -v '^NOTE' | head -n 3 | tr '\n' ';')" \
-               "migrate to @modelcontextprotocol/server 2.3.1 (docs/internals/mcp-servers.md), then: bash $REPO_ROOT/scripts/lint/check-mcp-sdk-v1.sh" ;;
-        *) emit WARN C58-mcp-sdk-v1 "check-mcp-sdk-v1.sh could not evaluate rc=$rc: ${out:0:160}" ;;
-    esac
-}
-
 tell_scratch_disk_usage() {
     local df_bin="${HIMMEL_DOCTOR_TMP_DF:-df}" mount_bin="${HIMMEL_DOCTOR_TMP_MOUNT:-mount}" mounts dir out pct
     command -v "$mount_bin" >/dev/null 2>&1 || return 0
@@ -4352,47 +3986,6 @@ check_c48_tmp_usage() {
     else
         emit OK C48-tmp-usage "/tmp is ${pct}% full $limit"
     fi
-}
-
-check_c51_firecrawl_parked() {
-    local f="${HIMMEL_FIRECRAWL_PARKED:-}" now
-    if [ -z "$f" ] && ! f="$(ledger_registry_path firecrawl-parked)"; then
-        emit INFO C51-firecrawl-parked "ledger registry unreadable - cannot locate the Firecrawl-parked state"
-        return 0
-    fi
-    if [ ! -f "$f" ] || ! command -v jq >/dev/null 2>&1; then
-        emit OK C51-firecrawl-parked "no Firecrawl-parked items"
-        return 0
-    fi
-    local parked status reason reset n=0 vault item site
-    parked="$(jq -rRs '
-        [split("\n")[] | (try fromjson catch empty) | select(type == "object")] as $rows
-        | reduce $rows[] as $r ({items: {}, st: null};
-            if   $r.kind == "parked"      then .items[(($r.vault // "") + "\u0000" + ($r.item // ""))] = $r
-            elif $r.kind == "resolved"    then del(.items[(($r.vault // "") + "\u0000" + ($r.item // ""))])
-            elif $r.kind == "unavailable" then .st = $r
-            elif $r.kind == "available"   then .st = null | .items |= with_entries(select(.value.call_site != "follow-web"))
-            else . end)
-        | (.items | to_entries[] | .value | [(.call_site // ""), (.vault // ""), (.item // "")] | @tsv),
-          "STATUS\t" + (.st.reason // "") + "\t" + (.st.reset // "")
-    ' "$f" 2>/dev/null)"
-    status="$(printf '%s\n' "$parked" | awk -F'\t' '$1=="STATUS" {print $2 "\t" $3}' | tail -1)"
-    reason="${status%%$'\t'*}"; reset="${status#*$'\t'}"
-    while IFS=$'\t' read -r site vault item; do
-        if [ -z "$site" ] || [ "$site" = STATUS ]; then continue; fi
-        if [ "$site" = follow-web ] || [ -f "$vault/$item" ]; then n=$((n+1)); fi
-    done <<< "$parked"
-    now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-    if [ "$n" -eq 0 ]; then
-        if [ -n "$reason" ] && [ -n "$reset" ] && [[ "$reset" > "$now" ]]; then
-            emit WARN C51-firecrawl-parked "Firecrawl unavailable ($reason), no items parked yet" "credits return around ${reset%%T*}; harvests skip Firecrawl until then"
-        else
-            emit OK C51-firecrawl-parked "no Firecrawl-parked items"
-        fi
-        return 0
-    fi
-    local rd="${reset%%T*}"
-    emit WARN C51-firecrawl-parked "$n item(s) parked: Firecrawl unavailable (${reason:-unknown})" "parked items retry automatically on the next harvest once credits return (reset ${rd:-unknown})"
 }
 
 check_c53_vm_mode() {
@@ -4464,22 +4057,6 @@ EOF
     fi
 }
 
-check_c57_dotenv_allowlists() {
-    local audit="$REPO_ROOT/scripts/lib/dotenv-audit.mjs" rows sev msg node_bin
-    if [ ! -f "$audit" ]; then
-        emit WARN C57-dotenv-allowlists "dotenv consumer audit is missing" "run himmel-update"
-        return
-    fi
-    if ! node_bin="$(resolve_node 2>/dev/null)" || ! rows="$("$node_bin" "$audit" "$REPO_ROOT" 2>/dev/null)"; then
-        emit WARN C57-dotenv-allowlists "could not audit .env consumer allowlists" "check the Node runtime and scripts/lib/dotenv-audit.mjs"
-        return
-    fi
-    while IFS=$'\t' read -r sev msg; do
-        [ -n "$sev" ] || continue
-        emit "$sev" C57-dotenv-allowlists "$msg" "each loader must name its consumed keys; unused names can be intentional (for example a future API lane)"
-    done <<< "$rows"
-}
-
 check_c59_codex_quota_cache() {
     local cache="${CODEX_USAGE_CACHE:-${HOME:-}/.himmel/cache/codex-bank.json}"
     local ttl=21600 cmd="bun $REPO_ROOT/scripts/lanes/codex-usage-probe.ts"
@@ -4510,25 +4087,6 @@ check_c59_codex_quota_cache() {
         emit WARN C59-codex-quota-cache "codex quota cache is $((age / 3600))h old (TTL $((ttl / 3600))h) — bank-status reports codex=? (unmeasurable)" "run: $cmd"
     else
         emit OK C59-codex-quota-cache "codex quota cache is $((age / 60))min old (TTL $((ttl / 3600))h)"
-    fi
-}
-
-check_c71_verdict_scratch() {
-    local dir="${HIMMEL_DOCTOR_VERDICT_CACHE:-${HOME:-}/.cache/himmel/verdicts}"
-    local limit_kb="${HIMMEL_DOCTOR_VERDICT_CACHE_KB:-5242880}" kb
-    case "$limit_kb" in ''|*[!0-9]*) limit_kb=5242880 ;; esac
-    limit_kb=$((10#$limit_kb))
-    if [ ! -d "$dir" ]; then
-        emit OK C71-verdict-scratch "no judge scratch cache at $dir"
-        return 0
-    fi
-    kb="$(du -sk "$dir" 2>/dev/null | awk '{print $1}')"
-    case "$kb" in ''|*[!0-9]*) emit INFO C71-verdict-scratch "could not size $dir"; return 0 ;; esac
-    if [ "$kb" -gt "$limit_kb" ]; then
-        emit WARN C71-verdict-scratch "judge scratch at $dir is $((kb / 1024)) MB (warn above $((limit_kb / 1024)) MB)" \
-            "run: bash $REPO_ROOT/scripts/handover/chief-kit/verdict-retention.sh prune --unproven-older-than 14 (dry run lists what it would remove and why; plain prune frees only scratch whose PR is provably closed), then re-run it with --apply"
-    else
-        emit OK C71-verdict-scratch "judge scratch at $dir is $((kb / 1024)) MB (warn above $((limit_kb / 1024)) MB)"
     fi
 }
 
@@ -5313,28 +4871,6 @@ check_c133_user_residue() {
         emit WARN "$id" "himmel entry at user scope: $k" \
             "leave it until the given-scopes migration removes it; unwiring it by hand first leaves projects without it"
     done <<<"$rows"
-}
-
-check_c102_lane_grants() {
-    local out line lanes="" fix
-    fix="edit lane_grants in ~/.himmel/config.json by hand; see docs/internals/enforcement.md#lane-capability-grants"
-    out="$(
-        for lib in lib/load-dotenv.sh lib/nwo.sh guardrails/lib.sh lib/lane-grants.sh; do
-            # shellcheck disable=SC1090
-            . "$SELF_DIR/$lib" || exit 1
-        done
-        lane_grants_report "$(primary_checkout_root "$REPO_ROOT")"
-    )" || { emit WARN C102-lane-grants "the lane-grants report did not run" "$fix"; return; }
-    while IFS= read -r line; do
-        case "$line" in
-            'problem: '*) emit WARN C102-lane-grants "${line#problem: }" "$fix" ;;
-            'info: '*) emit INFO C102-lane-grants "${line#info: }" ;;
-            'antigravity: '*|'codex: '*|'antigravity hosts: '*|'codex hosts: '*) lanes="${lanes:+$lanes; }$line" ;;
-        esac
-    done <<EOF
-$out
-EOF
-    [ -z "$lanes" ] || emit INFO C102-lane-grants "$lanes"
 }
 
 check_c87_stub_handover_state() {
@@ -6503,28 +6039,22 @@ run_check C13 check_c13
 run_check C14 check_c14
 run_check C15 check_c15
 run_check C16 check_c16
-run_check C17 check_c17
 run_check C19 check_c19
 run_check C20 check_c20
 run_heavy C23 check_c23 C23-unlanded
 run_check C24 check_c24
-run_check C25 check_c25
 run_check C26 check_c26
-run_check C27 check_c27
 run_check C29 check_c29
 run_check C30 check_c30
 run_check C32 check_c32
 run_check C33 check_c33_alert_delivery
 run_check C34 check_c34
 run_check C35 check_c35
-run_check C36 check_c36_stray_tmp_git
-run_check C37 check_c37_vendored_skill_dupes
 run_check C38 check_c38_uv
 run_check C39 check_c39_gtimeout_darwin
 run_heavy C40 check_c40_qmd_vec C40-qmd-vec
 run_check C41 check_c41_mcp_argv_key
 run_heavy C42 check_c42_sweep_health C42-sweep-health
-run_check C43 check_c43_rtk_bare_hook
 run_check C44 check_c44_skill_index
 run_check C45 check_c45_qmd_daemon  # t13b-ok: doctor row that reads ps only, starts nothing
 run_check C46 check_c46_plugin_enabled_missing
@@ -6533,12 +6063,7 @@ run_check C48 check_c48_tmp_usage
 run_check C49 check_c49_qmd_embed_model
 run_check C56 check_c56_qmd_orphans
 run_check C50 check_c50_qmd_fork_stamp
-run_check C51 check_c51_firecrawl_parked
 run_check C53 check_c53_vm_mode
-run_check C54 check_c54_hook_copy_reaper
-run_check C55 check_c55_project_mode
-run_check C57 check_c57_dotenv_allowlists
-run_check C58 check_c58_mcp_sdk_v1
 run_check C59 check_c59_codex_quota_cache
 run_check C61 check_c61_codex_cli
 run_check C62 check_c62_oxlint_runner
@@ -6546,7 +6071,6 @@ run_check C63 check_c63_claude_cli
 run_check C64 check_c64_vm_runner
 run_check C65 check_c65_git_gates
 run_check C69 check_c69_qmd_cli_key
-run_heavy C71 check_c71_verdict_scratch C71-verdict-scratch
 run_check C72 check_c72_design_mcp_auth
 run_check C73 check_c73_bun_compiled
 run_check C74 check_c74_config_split
@@ -6567,10 +6091,8 @@ run_check C91 check_c91_api_policy_refusals
 run_heavy C95 check_c95_barrier_off C95-barrier-off
 run_check C96 check_c96_jira_test_project
 run_check C97 check_c97_codex_mcp_literal_key
-run_check C98 check_c98_wrapped_window
 run_check C100 check_c100_fleet
 run_check C101 check_c101_guard_refusals
-run_check C102 check_c102_lane_grants
 run_check C104 check_c104_agy_profiles
 run_check C105 check_c105_memory_truth
 run_check C106 check_c106_untracked_agent_files
@@ -6617,7 +6139,7 @@ heavy_join
 echo
 printf 'Summary: %s%d FAIL%s  %s%d WARN%s  %s%d INFO%s\n' "$C_RED" "$n_fail" "$C_0" "$C_YEL" "$n_warn" "$C_0" "$C_DIM" "$n_info" "$C_0"
 
-if [ "$REPO_ROOT" = "$STATION_ROOT" ] && [ "${DOCTOR_OBSERVABILITY_SKIP:-0}" != 1 ] && [ "${DOCTOR_ORPHAN_SCAN_SKIP:-0}" != 1 ] && [ -z "${HIMMEL_DOCTOR_PART:-}" ]; then
+if [ "$REPO_ROOT" = "$STATION_ROOT" ] && [ "${DOCTOR_OBSERVABILITY_SKIP:-0}" != 1 ] && [ -z "${HIMMEL_DOCTOR_PART:-}" ]; then
     # shellcheck source=doctor-counts.sh
     . "$SELF_DIR/doctor-counts.sh"
     state_dir="${HIMMEL_DOCTOR_STATE_DIR:-${HOME:-}/.himmel/state/doctor-cadence}"

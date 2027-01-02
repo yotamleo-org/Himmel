@@ -116,7 +116,7 @@ write_hb() {
 
 run_guard() {
     local payload="$1"; shift
-    printf '%s' "$payload" | env "$@" bash "$HOOK"
+    printf '%s' "$payload" | env "$@" node "$HOOKS/session-entry.mjs" "$HOOK"
 }
 
 run_guard_hook() {

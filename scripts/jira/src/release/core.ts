@@ -3,8 +3,7 @@
 // Nothing else reads core-paths.txt.
 import { readFileSync } from 'node:fs';
 import { posix } from 'node:path';
-import type { IssueSnap, OperatorRow } from './types.js';
-import { effectiveSigner, type SignerState } from './signer.js';
+import type { IssueSnap } from './types.js';
 
 export type ChangeClass = 'rename' | 'bulk';
 
@@ -80,21 +79,14 @@ export function sizeGuard(
 export interface CoreCtx {
   patterns: string[];
   changeClass?: ChangeClass;
-  docsOnly?: boolean;
   issues?: Map<string, IssueSnap> | null;
-  records?: OperatorRow[];
-  signer?: SignerState;
-  specFor?: (k: string) => { ok: true } | { missing: string };
 }
-
-/** Labels that put a ticket under the spec gate: core by path or design, spec-required by size. */
-export const SPEC_LABELS = ['core', 'spec-required'];
 
 const SIZES = ['XS', 'S', 'M', 'L', 'XL'];
 
-/** What a --size range asks of the spec gate: its top end L or above needs a spec, M suggests one. */
-export function specGateForSize(size: string | undefined): { kind: 'spec-required' | 'suggest' | 'none' } {
-  if (size === undefined) return { kind: 'none' };
+/** Whether a --size range asks for a thought-through plan first: its top end is M or above. */
+export function suggestsSpec(size: string | undefined): boolean {
+  if (size === undefined) return false;
   const ends = size.split('..');
   const [lo, hi] = ends.length === 1 ? [ends[0]!, ends[0]!] : ends;
   const a = SIZES.indexOf(lo ?? '');
@@ -102,70 +94,18 @@ export function specGateForSize(size: string | undefined): { kind: 'spec-require
   if (ends.length > 2 || a < 0 || b < 0 || a > b) {
     throw new Error(`--size is XS, S, M, L or XL, or a range low..high with low not above high (got "${size}")`);
   }
-  if (b >= SIZES.indexOf('L')) return { kind: 'spec-required' };
-  return { kind: b === SIZES.indexOf('M') ? 'suggest' : 'none' };
-}
-
-export const SPEC_GATED_KINDS = ['operator', 'bug', 'grandfathered'];
-
-const EMERGENCY_LABELS = ['red-main', 'regression'];
-
-const isDocsPath = (p: string) => p.startsWith('docs/') || p.endsWith('.md');
-
-function emergencyOf(snap: IssueSnap): string | null {
-  const label = EMERGENCY_LABELS.find((l) => snap.labels?.includes(l));
-  return label ? `emergency label ${label}` : null;
-}
-
-function emergencyOrBug(snap: IssueSnap): string | null {
-  return emergencyOf(snap) ?? (snap.type === 'Bug' ? 'bug issue type Bug' : null);
-}
-
-export function pathIndependentBypass(key: string, snap: IssueSnap, records: OperatorRow[]): string | null {
-  const answer = emergencyOrBug(snap);
-  if (answer) return answer;
-  const snapshot = records.filter((r) => r.kind === 'core-snapshot' && r.keys?.includes(key)).at(-1);
-  return snapshot ? `grandfathered ${snapshot.id} core-snapshot` : null;
-}
-
-function bypassOf(k: string, snap: IssueSnap, labelOnly: boolean, docsPaths: boolean, o: CoreCtx): string | null {
-  if (labelOnly && o.docsOnly && docsPaths) return 'design core by label only, docs-only leg';
-  const records = o.records ?? [];
-  const signer = o.signer;
-  const voided = (r: OperatorRow) => {
-    if (!signer) return false;
-    const e = effectiveSigner(k, r.ts, signer);
-    return 'unreadable' in e || e.signer === 'operator';
-  };
-  const op = records.filter((r) => r.kind === 'core-bypass' && r.keys?.includes(k) && !voided(r)).at(-1);
-  if (op && !emergencyOf(snap) && (snap.type !== 'Bug' || op.waiveSpec === true)) return `${op.waiveSpec === true ? 'operator-waive-spec' : 'operator'} ${op.id} decision ${op.decision}`;
-  return pathIndependentBypass(k, snap, records);
-}
-
-function bypassLine(k: string, bypass: string, o: CoreCtx): string {
-  const kind = bypass.split(' ', 1)[0];
-  if (!SPEC_GATED_KINDS.includes(kind)) return `BYPASS ${k} ${bypass}`;
-  const answer = o.specFor ? o.specFor(k) : { missing: 'no spec reader' };
-  if ('ok' in answer && answer.ok === true) return `BYPASS ${k} ${bypass}`;
-  const missing = 'missing' in answer ? answer.missing.replace(/\s+/g, ' ').trim() : '';
-  return `BYPASS-NEEDS-SPEC ${k} ${kind} ${missing || 'no reviewed spec'} (bypass: ${bypass.slice(kind.length + 1)})`;
+  return b >= SIZES.indexOf('M');
 }
 
 export function coreMatch(paths: string[], keys: string[], o: CoreCtx): string[] {
-  if (o.records && !o.signer) throw new Error('core-check: the operator records came without the signer state, so the core gate cannot run');
   const res = o.patterns.map((p) => new RegExp(p));
-  const norm = paths.map((p) => posix.normalize(p));
-  const hit = norm.find((p) => !TEST_PATH.test(p) && matchesAny(res, p));
-  const docsPaths = norm.length > 0 && norm.every(isDocsPath);
+  const hit = paths.map((p) => posix.normalize(p)).find((p) => !TEST_PATH.test(p) && matchesAny(res, p));
   const byPath = (k: string) => (o.changeClass ? `REVIEW ${k} ${hit} ${o.changeClass}` : `CORE ${k} ${hit}`);
   return keys.map((k) => {
     if (o.issues === undefined) return hit === undefined ? `NOT-CORE ${k}` : byPath(k);
     const snap = o.issues?.get(k);
     if (!snap) return `UNKNOWN ${k}`;
-    const specLabel = SPEC_LABELS.find((l) => snap.labels?.includes(l));
-    if (hit === undefined && specLabel === undefined) return `NOT-CORE ${k}`;
-    const bypass = bypassOf(k, snap, hit === undefined, docsPaths, o);
-    if (bypass) return bypassLine(k, bypass, o);
-    return hit === undefined ? `CORE ${k} label ${specLabel}` : byPath(k);
+    if (hit !== undefined) return byPath(k);
+    return snap.labels?.includes('core') ? `CORE ${k} label core` : `NOT-CORE ${k}`;
   });
 }

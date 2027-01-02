@@ -174,7 +174,7 @@ def covered($p; $uses; $res):
 
 gate_deny() {
     local reason
-    reason=$(printf '%s' "$1" | HOME=/dev/null jq -Rs . 2>/dev/null) || reason='"worker restore gate: read both restore files first"' # swallow-ok: the deny still lands, with a fixed reason
+    reason=$(printf '%s' "$1" | HOME=/dev/null jq -Rs . 2>/dev/null) || reason='"worker restore gate: read both restore files first"'
     printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":%s}}\n' "$reason"
     printf '%s\n' "$1" >&2
     exit 2
@@ -182,7 +182,7 @@ gate_deny() {
 
 restore_gate() {
     local tr offs o off row filter filter2 gate_out state l1 c k p n why append_abs bypass head_note
-    tr=$(printf '%s' "$input" | HOME=/dev/null jq -r '.transcript_path // empty' 2>/dev/null) # swallow-ok: no path is the logged fail-open just below
+    tr=$(printf '%s' "$input" | HOME=/dev/null jq -r '.transcript_path // empty' 2>/dev/null)
     if [ -z "$tr" ] || [ ! -f "$tr" ] || [ ! -r "$tr" ]; then
         printf 'guard-worker-context-handoff: restore gate passing - no readable transcript_path (fail-open)\n' >&2
         gate_log "no readable transcript_path"
@@ -203,7 +203,7 @@ restore_gate() {
         ''|*'"'*|*\\*|*[[:cntrl:]]*) ;;
         *) filter="${HIMMEL_WORKER_RESTORE_DIR}/" filter2="${HIMMEL_WORKER_RESTORE_DIR}/" ;;
     esac
-    gate_out=$(tail -c +"$((off + 1))" "$tr" | tail -n +2 | grep -F -e 'HIMMEL-RESTORE v1 n=' -e "$filter" -e "$filter2" | HOME=/dev/null jq -nRr "$GATE_JQ" 2>/dev/null) # swallow-ok: an empty answer is read as shut
+    gate_out=$(tail -c +"$((off + 1))" "$tr" | tail -n +2 | grep -F -e 'HIMMEL-RESTORE v1 n=' -e "$filter" -e "$filter2" | HOME=/dev/null jq -nRr "$GATE_JQ" 2>/dev/null)
     IFS=$'\037' read -r state l1 c k <<EOF
 $gate_out
 EOF
@@ -222,7 +222,7 @@ EOF
     case "$state" in
         none)
             transcript=$tr; find_doc
-            append_abs="$(cd "$HERE/../handover/chief-kit" 2>/dev/null && pwd)/append-results.sh" # swallow-ok: only the deny text's path is affected, the deny still lands
+            append_abs="$(cd "$HERE/../handover/chief-kit" 2>/dev/null && pwd)/append-results.sh"
             gate_deny "worker restore gate: this session was compacted, and no HIMMEL-RESTORE header follows the compaction (the restore hook did not run, or it timed out), so your brief and your rulings were not restored. Every call but the hand-off calls stays denied. Do exactly this: 1) bash '${append_abs}' '${doc:-<your handover doc>}' 'BLOCKED — restore after compaction did not run' 2) SendMessage your chief that your restore did not run, and stop. Still allowed meanwhile: ${allowed}. ${bypass}"
             ;;
         refused)

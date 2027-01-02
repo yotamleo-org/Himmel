@@ -4,8 +4,8 @@
 portable_mtime() {
     local out=""
     case "$(uname -s)" in
-        Darwin|*BSD*) out="$(stat -f %m -- "$1" 2>/dev/null)" || out="" ;;  # swallow-ok: an unreadable file reads as epoch 0 (oldest)
-        *) out="$(stat -c %Y -- "$1" 2>/dev/null)" || out="" ;;  # gnu-ok: GNU -c, BSD -f in the arm above  # swallow-ok: an unreadable file reads as epoch 0 (oldest)
+        Darwin|*BSD*) out="$(stat -f %m -- "$1" 2>/dev/null)" || out="" ;;
+        *) out="$(stat -c %Y -- "$1" 2>/dev/null)" || out="" ;;  # gnu-ok: GNU -c, BSD -f in the arm above
     esac
     case "$out" in ''|*[!0-9]*) echo 0 ;; *) echo "$out" ;; esac
 }
