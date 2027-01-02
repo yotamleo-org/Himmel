@@ -49,13 +49,15 @@ function ownConfProblem(file) {
 function keepOwnConfOut(file) {
   const root = path.dirname(path.dirname(file));
   const opts = { cwd: root, encoding: 'utf8', env: gitEnv() };
-  if (spawnSync('git', ['check-ignore', '-q', '.himmel/project.conf.local'], opts).status === 0) return;
+  const keptOut = () => spawnSync('git', ['check-ignore', '-q', '.himmel/project.conf.local'], opts).status === 0;
+  if (keptOut()) return;
   const r = spawnSync('git', ['rev-parse', '--git-path', 'info/exclude'], opts);
   if (r.status !== 0) throw new Error(`git names no exclude file: ${r.stderr.trim()}`);
   const exclude = path.resolve(root, r.stdout.trim());
   fs.mkdirSync(path.dirname(exclude), { recursive: true });
   const old = fs.existsSync(exclude) ? fs.readFileSync(exclude, 'utf8') : '';
   fs.appendFileSync(exclude, `${old && !old.endsWith('\n') ? '\n' : ''}/.himmel/project.conf.local\n`);
+  if (!keptOut()) throw new Error('a rule in a .gitignore of this project lets git share this file; take the rule out first');
 }
 
 function layerFile(layer, options) {
