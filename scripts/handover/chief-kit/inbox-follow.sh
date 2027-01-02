@@ -1,9 +1,7 @@
 #!/usr/bin/env bash
 # inbox-follow.sh — Gap-free follow of a chief's Telegram inbox.
 #
-#   inbox-follow.sh [--wake] [--once|--peek] <inbox-file>
-#
-# --wake emits a fixed JSON wake envelope per complete line, never inbox text
+#   inbox-follow.sh [--once|--peek] <inbox-file>
 #
 # The chief armed `tail -n0 -F <inbox>` under a 30-min Monitor and re-armed it
 # on expiry, so a line the bridge appended between the expiry and the re-arm was
@@ -36,14 +34,13 @@ set -u
 LC_ALL=C
 export LC_ALL
 
-once=0; peek=0; wake=0
-if [ "${1:-}" = "--wake" ]; then wake=1; shift; fi
+once=0; peek=0
 case "${1:-}" in
     --once) once=1; shift ;;
     --peek) peek=1; shift ;;
 esac
 if [ "$#" -ne 1 ] || [ -z "$1" ]; then
-    echo "usage: inbox-follow.sh [--wake] [--once|--peek] <inbox-file>" >&2
+    echo "usage: inbox-follow.sh [--once|--peek] <inbox-file>" >&2
     exit 2
 fi
 inbox="$1"
@@ -80,17 +77,10 @@ drain() {
     set -o pipefail
     at=$cur
     tail -c +$((at + 1)) "$inbox" | while IFS= read -r line; do
-        if [ "$wake" = 1 ]; then
-            printf '%s\n' '{"event":"inbox-wake"}' || exit 1
-            case "$line" in
-                *'[telegram '*) bash "$HERE/reply-readback.sh" scan "$inbox" "$at" "$line" > /dev/null || exit 1 ;;
-            esac
-        else
-            printf '%s\n' "$line" || exit 1
-            case "$line" in
-                *'[telegram '*) bash "$HERE/reply-readback.sh" scan "$inbox" "$at" "$line" || exit 1 ;;
-            esac
-        fi
+        printf '%s\n' "$line" || exit 1
+        case "$line" in
+            *'[telegram '*) bash "$HERE/reply-readback.sh" scan "$inbox" "$at" "$line" || exit 1 ;;
+        esac
         at=$((at + ${#line} + 1))
         save_cursor "$at" || exit 1
     done || { echo "inbox-follow: cannot drain $inbox" >&2; return 1; }

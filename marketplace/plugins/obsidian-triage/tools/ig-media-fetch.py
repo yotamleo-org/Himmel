@@ -907,6 +907,7 @@ def write_crawled(path: Path, text: str, fm_raw: str, body: str, section: str,
         markers["media_enriched_at"] = TODAY
     if backend:
         markers["ig_media_backend"] = backend
+    fm_raw = re.sub(r"(?m)^harvest_look:[ \t]*clean[ \t]*$", "harvest_look: not-looked-at", fm_raw)
     new_fm_raw = upsert_media_markers(fm_raw, markers)
     if enriched:
         new_fm_raw = drop_ig_media_pending(new_fm_raw)
