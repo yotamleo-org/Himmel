@@ -61,13 +61,12 @@ const page = (vaults: object[], project = "game", connected: object | null = nul
 const body = (data: object, c: object, id: string) => lunaGroup(data, c).items.find((i: { id: string }) => i.id === id).body as string;
 const argv = (data: object, c: object) => VAULT_STEPS[0].argv(lunaArgs(data, c));
 
-test("without a vault nothing is picked, and a new one shows its structure and two projects before Save", () => {
-  const data = page([]), none = lunaChoice(data);
-  expect(none.place).toBe("none");
-  expect(lunaChanges(data, none)).toEqual([]);
-  expect(body(data, none, "luna")).toContain("No vault was found");
-  const c = lunaPower(data, none, "luna", true);
+test("without a vault the page suggests one, shows its structure and two projects, and has one button that makes it", () => {
+  const data = page([]), c = lunaChoice(data), items = lunaGroup(data, c).items;
   expect(c.place).toBe("new");
+  expect(body(data, c, "luna")).toContain("Make the vault and switch Luna on");
+  expect(body(data, c, "luna")).toContain("Nothing is made before you click.");
+  expect(items.filter((i: { state: string }) => i.state !== "soon").map((i: { state: string }) => i.state)).toEqual(["off", "vault", "vault", "vault", "vault"]);
   for (const folder of ["00-Inbox", "10-Projects", "30-Resources", "_Templates"]) expect(body(data, c, "luna")).toContain(folder);
   for (const one of ["game/", "website/"]) expect(body(data, c, "luna-projects")).toContain(one);
   expect(argv(data, c)).toEqual(["vault", "connect"]);
@@ -126,7 +125,7 @@ function open(answers: { error?: string } = {}) {
 test("one click on Save previews and runs the step, and the page then shows what is connected", async () => {
   const { ui, sent, last, press } = open();
   await ui.load("game");
-  expect(last()).toContain("not saved yet");
+  expect(last()).toContain("Connect Notebook and switch Luna on");
   expect(press({ luna: "save" })).toBe(true);
   expect(press({ luna: "save" })).toBe(false);
   await settled();
@@ -159,17 +158,18 @@ test("a typed or chosen folder is looked at before it can be saved", async () =>
   ui.change({ name: "", id: "luna-dir", value: `${HOME}/gone` });
   await settled();
   expect(last()).toContain("There is no such folder.");
-  expect(last()).toContain("Nothing to save.");
+  expect(last()).toContain("Choose the folder first.");
   press({ lunaDir: `${HOME}/Other` });
   await settled();
   expect(last()).toContain("Only in ~/Other/Himmel");
 });
 
 test("what is switched off keeps what was picked, and every topic that can be set shows an example", () => {
-  const data = page([vault(`${HOME}/Team`, { shared: true, home: `${HOME}/Notes/Himmel` })]), c = { ...lunaChoice(data), read: ["Work"], weekly: true };
+  const now = { vault: `${HOME}/Team`, folder: "", read: [], also: [], team: false, pull: true, sessions: true, weekly: false, search: false };
+  const data = page([vault(`${HOME}/Team`, { shared: true, home: `${HOME}/Notes/Himmel` })], "game", now), c = { ...lunaChoice(data), read: ["Work"], weekly: true };
   const off = lunaPower(data, c, "luna", false);
   expect(off.place).toBe("none");
-  expect(lunaChanges(data, off)).toEqual([]);
+  expect(lunaChanges(data, off)).toEqual([["Vault", "~/Team", "none"]]);
   expect(lunaPower(data, off, "luna", true)).toEqual(c);
   const items = lunaGroup(data, c).items.filter((i: { state: string }) => i.state !== "soon");
   expect(items.map((i: { name: string; power?: string }) => [i.name, i.power])).toEqual([["Vault", "on"], ["Projects", undefined], ["Session notes", "on"], ["Search", undefined], ["Team notes", "on"], ["Weekly check", "on"]]);

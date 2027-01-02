@@ -18,8 +18,8 @@ const join = (list) => list.join(", ").replace(/, ([^,]*)$/, " and $1");
 
 export function lunaChoice(data) {
   const now = data.connected, first = data.vaults[0];
-  const none = { address: "", dir: "", name: "", was: "", read: [], also: [], sessions: true, team: false, pull: Boolean(first?.shared), weekly: false, search: false, pick: null, error: "" };
-  return now ? { ...none, ...now, place: now.vault } : { ...none, place: first ? first.path : "none" };
+  const none = { address: "", dir: "", name: "", was: "", on: false, read: [], also: [], sessions: true, team: false, pull: Boolean(first?.shared), weekly: false, search: false, pick: null, error: "" };
+  return now ? { ...none, ...now, place: now.vault } : { ...none, place: first ? first.path : "new" };
 }
 
 function where(data, c) {
@@ -70,10 +70,16 @@ export function lunaGroup(data, c, status = {}) {
   const tree = (lines) => `<div class="term"><pre>${lines.map(([t, fresh, note]) => (fresh ? `<span class="new">${esc(t)}</span>` : esc(t)) + (note ? `   ${esc(note)}` : "")).join("\n")}</pre></div>`;
   const button = (id, text, main, off) => `<button class="w21-btn${main ? " pri" : ""}" type="button" data-luna="${id}"${off ? " disabled" : ""}>${text}</button>`;
   const part = (state, body, go) => `<div class="save" data-state="${state}"${state === "saving" ? ' aria-busy="true"' : ""}>${body}<div class="go">${go}</div></div>`;
+  const start = () => {
+    const what = { new: "Make the vault and switch Luna on", address: "Get the vault and switch Luna on", folder: "Connect the folder and switch Luna on" }[c.place] ?? `Connect ${esc(last(c.place))} and switch Luna on`;
+    return part("changed", w.ready ? `<details><summary><b>Nothing is made before you click.</b> What the click does</summary><ul>${list()}</ul></details>` : "", button("save", what, true, !w.ready) + (w.ready ? "" : `<p role="status">${c.place === "address" ? "Write the address first." : "Choose the folder first."}</p>`));
+  };
+  const list = () => changes.map(([n, from, to]) => `<li><span>${n}</span><div><s>${esc(from)}</s> → ${esc(to)}</div></li>`).join("") + (w.known || w.template ? "" : `<li><span>New folder</span><div>${esc(w.home)}</div></li>`);
   const save = () => {
     if (status.state === "saving") return part("saving", `<p role="status"><b>Saving…</b> ${esc(status.text ?? "")}</p>`, button("save", "Saving…", true, true));
     if (status.state === "failed") return part("failed", `<p role="status"><b>${now ? "Not everything was saved." : "Nothing was saved."}</b> ${esc(status.text)}</p>`, button("save", "Save again", true) + button("discard", "Discard"));
-    if (changes.length > 0) return part("changed", `<details><summary><b>${changes.length} change${changes.length > 1 ? "s" : ""}, not saved yet:</b> ${changes.map(([n]) => n).join(", ")}</summary><ul>${changes.map(([n, from, to]) => `<li><span>${n}</span><div><s>${esc(from)}</s> → ${esc(to)}</div></li>`).join("")}${w.known || w.template ? "" : `<li><span>New folder</span><div>${esc(w.home)}</div></li>`}</ul></details>`, button("save", "Save", true) + button("discard", "Discard"));
+    if (!now && status.state !== "saved") return start();
+    if (changes.length > 0) return part("changed", `<details><summary><b>${changes.length} change${changes.length > 1 ? "s" : ""}, not saved yet:</b> ${changes.map(([n]) => n).join(", ")}</summary><ul>${list()}</ul></details>`, button("save", "Save", true) + button("discard", "Discard"));
     if (status.state === "saved") return part("saved", `<p role="status"><b>Saved.</b> New sessions in ${esc(data.project)} use it. Sessions that are open now keep the old settings.</p>`, "");
     return part("clean", "", `${button("save", "Save", true, true)}<p role="status">Nothing to save.</p>`);
   };
@@ -81,7 +87,7 @@ export function lunaGroup(data, c, status = {}) {
   const off = (why = "It is off. What you picked here is kept for when you switch it on again.") => `<section class="q"><p class="set-off">${why}</p></section>`;
   const inner = (made) => (w.ready && !w.template ? made() : off(w.template ? "Nothing to set here. This vault was made with Himmel’s template and keeps its own layout." : "This works once the project has a vault."));
   const changed = (...names) => names.some((n) => changes.some(([name]) => name.startsWith(n)));
-  const state = (on, ...names) => (changed(...names) ? "unsaved" : on ? "on" : "off");
+  const state = (on, ...names) => (!now || c.place === "none" ? "vault" : changed(...names) ? "unsaved" : on ? "on" : "off");
 
   const wrong = c.error ? `<p role="alert">${esc(c.error)}</p>` : "";
   const chooser = () => {
@@ -89,8 +95,8 @@ export function lunaGroup(data, c, status = {}) {
     return `<div class="fld"><label for="luna-dir">Folder</label><div class="path"><input id="luna-dir" value="${esc(c.dir)}" spellcheck="false">${button("pick", "Choose folder")}</div>${wrong}${p ? `<div class="dirs"><header>${esc(w.short(p.at))}${p.up ? `<button class="w21-btn" type="button" data-luna-at="${esc(p.up)}">Up</button>` : ""}<button class="w21-btn" type="button" data-luna-dir="${esc(p.at)}">Take this folder</button></header><ul>${p.folders.map((f) => `<li><button type="button" data-luna-at="${esc(f.path)}">${esc(f.name)}<span>${count(f)}</span></button></li>`).join("") || "<li>No folders in here.</li>"}</ul></div>` : ""}</div>`;
   };
   const address = () => `<div class="fld"><label for="luna-address">Address</label><input id="luna-address" value="${esc(c.address)}" placeholder="github.com/our-team/notes" spellcheck="false">Himmel puts it in ~/Notes, with your own git sign-in. If git may not read it, nothing is made.</div>`;
-  const places = data.vaults.map((v, i) => opt("place", v.path, c.place === v.path, esc(v.name), `${esc(w.short(v.path))}, ${count(v)}${v.shared ? ". A git repository with a remote, so others read it too." : ""}`, { tag: !now && i === 0 ? "picked for you" : "" })).join("")
-    + (data.vaults.some((v) => w.short(v.path) === NOTES) ? "" : opt("place", "new", c.place === "new", "Make a vault", "A new folder, ~/Notes, with a structure for several projects."))
+  const places = data.vaults.map((v, i) => opt("place", v.path, c.place === v.path, esc(v.name), `${esc(w.short(v.path))}, ${count(v)}${v.shared ? ". A git repository with a remote, so others read it too." : ""}`, { tag: !now && i === 0 ? "suggested" : "" })).join("")
+    + (data.vaults.some((v) => w.short(v.path) === NOTES) ? "" : opt("place", "new", c.place === "new", "Make a vault", "A new folder, ~/Notes, with a structure for several projects.", { tag: !now && !data.vaults.length ? "suggested" : "" }))
     + opt("place", "folder", c.place === "folder", data.vaults.length ? "Another folder" : "A folder on this computer", "An Obsidian vault or any folder with Markdown files.") + (c.place === "folder" ? chooser() : "")
     + opt("place", "address", c.place === "address", `${logo("GitHub")}GitHub repository, not on this computer yet`, "") + (c.place === "address" ? address() : "");
   const inside = c.place === "new"
@@ -109,8 +115,8 @@ export function lunaGroup(data, c, status = {}) {
   const undo = (what) => ["To undo it", `Switch it off. ${what}`];
   const flip = (on) => (on ? "on" : "off");
   const items = [
-    { id: "luna", sign: logo("Luna"), name: "Vault", power: flip(c.place !== "none"), state: state(now, "Vault", "Folders"), now: w.ready ? esc(w.vault) : c.place === "none" ? "No vault" : "Not picked yet", lead: "Your agents forget a session when it ends. With Luna, their second brain, the next one can look up what was done and why.",
-      body: body(c.place === "none" ? off(now || c.was ? undefined : "No vault was found on this computer. Switch it on to make one or to take a folder you have.") : ask("Where is your vault?", places) + inside,
+    { id: "luna", sign: logo("Luna"), name: "Vault", power: flip(now ? c.place !== "none" : c.on), state: now ? (changed("Vault", "Folders") ? "unsaved" : "on") : c.on ? "unsaved" : "off", now: !now ? "No vault yet" : w.ready ? esc(w.vault) : c.place === "none" ? "No vault" : "Not picked yet", lead: "Your agents forget a session when it ends. With Luna, their second brain, the next one can look up what was done and why.",
+      body: body(c.place === "none" ? off() : ask("Where is your vault?", places) + inside,
         [[["You, in a new session", "Can we use the physics engine for the jump?", "me"], ["Your agent, after reading the note of 3 December", "You tried that a month ago. The player slid off moving platforms, so you went back to computing it by hand."]], `When a session ends, Himmel writes a note into your vault${w.ready ? `, here ${w.own}/sessions/` : ""}. The next session can look there and knows what you tried.`],
         [["Himmel writes", w.ready ? `Only in ${esc(w.template ? `${w.vault}/sessions` : w.shared && c.team ? `${w.home} and ${w.vault}/Himmel` : w.made && w.known ? `${w.home}/${w.folder}` : w.home)}` : "Nothing"], ...(same.length ? [["Stays yours", `${esc(join(same))}. Himmel puts nothing in there.`]] : []), ["Leaves this computer", "Only what your agent opens, to its provider"], undo("All notes stay.")]) },
     { id: "luna-projects", sign: logo("Luna"), name: "Projects", state: state(w.held, "Vault", "Other projects"), now: w.projects.length ? `${mine} and ${w.projects.length} more` : mine, lead: "One vault holds all your projects. What belongs to one lies in its folder, what belongs to you lies there once.",
@@ -148,7 +154,9 @@ const SWITCH = { "luna-sessions": "sessions", "luna-team": "pull", "luna-check":
 
 export function lunaPower(data, c, id, on) {
   if (SWITCH[id]) return { ...c, [SWITCH[id]]: on };
-  if (id !== "luna" || on === (c.place !== "none")) return null;
+  if (id !== "luna") return null;
+  if (!data.connected) return { ...c, on };
+  if (on === (c.place !== "none")) return null;
   return on ? { ...c, place: c.was || data.vaults[0]?.path || "new", was: "" } : { ...c, place: "none", was: c.place };
 }
 
