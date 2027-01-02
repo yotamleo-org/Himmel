@@ -566,9 +566,11 @@ scripts/handover/test-librarian-cadence.sh	1
 scripts/handover/test-librarian.sh	96
 scripts/handover/test-merge-fork-pr.sh	15
 scripts/handover/test-merge-forward-check.sh	12
-scripts/handover/test-merge-on-green-b.sh	450
+scripts/handover/test-merge-on-green-b.sh	200
+scripts/handover/test-merge-on-green-d.sh	170
 scripts/handover/test-merge-on-green-static-recheck.sh	77
-scripts/handover/test-merge-on-green.sh	359
+scripts/handover/test-merge-on-green.sh	165
+scripts/handover/test-merge-on-green-c.sh	150
 scripts/handover/test-move-renamed-dirs.sh	0
 scripts/handover/test-pr-merge.sh	73
 scripts/handover/test-pr-open.sh	1
