@@ -42,7 +42,7 @@ const base = { ...fixture.model, sources: { ...fixture.model.sources, jira }, as
 const cases = [["quiet", "needs", {}], ["quiet", "breakdown", {}], ["ready", "needs", { asks: [ready] }], ["unread", "needs", { owed: { state: "failed" } }], ["partly", "needs", { owed: { state: "ok", outsideMissing: true } }]];
 for (const [name, view, change] of cases) {
   globalThis.location = { hash: `#/status?view=${view}`, pathname: "/", search: "" };
-  globalThis.fetch = async (url) => Response.json(String(url).includes("part=closed") ? fixture.closed : { ...base, ...change });
+  globalThis.fetch = async (url) => Response.json(String(url) === "/api/machines" ? { listed: true, machines: [] } : String(url).includes("part=closed") ? fixture.closed : { ...base, ...change });
   const status = statusPage({ token: "t", onNeeds() {} }), unmount = status.mount();
   await status.load();
   const text = host.textContent, says = (words) => (text.includes(words) ? "yes" : "no");
