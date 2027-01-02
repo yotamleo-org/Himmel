@@ -36,7 +36,9 @@ refuses a row with no tier or an unknown tier, and checks the `CORE` set.
 Roles: a runtime dependency is installed or loaded by himmel; an upstream
 contribution keeps the upstream PR flow (no upstream PRs where there are no
 external contributors); a vendored source is copied into himmel; a dormant fork
-is listed and marked, never deleted. Every fork is registered, archived or
+is listed and marked. A fork nothing uses any more loses its row first and is
+then deleted by the operator; a row whose repository is gone reads `GONE` in the
+drift check. Every other fork is registered, archived or
 not; only a fork himmel carries a delta on and merges into, or a first-party repo, has `merge_allowed`
 true, so an archived or contribution-only fork stays false. A first-party repo
 is a `yotamleo-org` repo that is not a fork (for example `himmel-voice`): it
