@@ -379,7 +379,7 @@ try {
       for (const group of hooks[event]) {
         for (const hook of group.hooks || []) {
           n += 1;
-          const command = String(hook.command || '');
+          const command = String(hook.command || '').replace(/^command -p sh "\$\{CLAUDE_PLUGIN_ROOT\}\/hooks\/ask-program\.sh" [^']*'([^']*)'$/, '$1');
           const found = /run-hook-with-bash\.js["']?/g;
           while (found.exec(command)) {
             readSegmentAsParseHookArgs(command.slice(found.lastIndex).split(/;|&&|\|\|/)[0], `${shown} ${event} #${n}`);

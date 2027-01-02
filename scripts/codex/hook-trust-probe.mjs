@@ -11,7 +11,7 @@ import { expandCommand, listBeside } from './hook-chains.mjs';
 
 const APPROVED = new Set(['trusted', 'managed']);
 const NOT_APPROVED = new Set(['modified', 'untrusted']);
-const WRAPPERS = new Set(['run-hook.sh', 'himmel-scope.sh', 'run-node.sh', 'run-hook-with-bash.js']);
+const WRAPPERS = new Set(['run-hook.sh', 'himmel-scope.sh', 'run-node.sh', 'ask-program.sh', 'run-hook-with-bash.js']);
 
 const root = resolve(process.argv[2] || '.');
 const bin = process.env.HIMMEL_CODEX_BIN || 'codex';

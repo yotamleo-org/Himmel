@@ -64,6 +64,7 @@ marketplace/plugins/himmel-ops/hooks/lib/himmel-scope.sh	pending	-	-
 marketplace/plugins/himmel-ops/hooks/peer-taint-gate.sh	pre-bash	peer	-
 marketplace/plugins/himmel-ops/hooks/peer-taint-mark.sh	post-bash-bad-id	peer	-
 marketplace/plugins/himmel-ops/hooks/peer-taint-resume.sh	session-resume-bad-id	peer	-
+marketplace/plugins/himmel-ops/hooks/phase-entry.sh	pending	-	-
 marketplace/plugins/himmel-ops/hooks/phi-read-mark.sh	post-bash-bad-id	-	-
 marketplace/plugins/himmel-ops/hooks/redirect-webfetch-walled-hosts.sh	reach:pre-webfetch	-	-
 marketplace/plugins/himmel-ops/hooks/steer-t3-tool-calls.sh	reach:pre-bash-stash	-	-

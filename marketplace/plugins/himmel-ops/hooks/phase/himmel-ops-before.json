@@ -1,0 +1,47 @@
+{
+  "format": 1,
+  "groups": [
+    {
+      "id": "himmel-ops:PreToolUse:0",
+      "event": "PreToolUse",
+      "matcher": "Bash",
+      "harnesses": [
+        "claude"
+      ],
+      "members": [
+        {
+          "script": "scripts/hooks/block-docker-privesc.sh",
+          "guard": "block-docker-privesc",
+          "order": 0,
+          "timeout_ms": 9500
+        },
+        {
+          "script": "scripts/hooks/block-infra-destroy.sh",
+          "guard": "block-infra-destroy",
+          "order": 1,
+          "timeout_ms": 9500
+        },
+        {
+          "script": "scripts/hooks/block-graphify-egress.sh",
+          "guard": "block-graphify-egress",
+          "order": 2,
+          "timeout_ms": 9500
+        },
+        {
+          "script": "scripts/hooks/block-agent-native-egress.sh",
+          "guard": "block-agent-native-egress",
+          "order": 3,
+          "timeout_ms": 9500,
+          "go_only": true
+        },
+        {
+          "script": "scripts/hooks/peer-taint-gate.sh",
+          "guard": "peer-taint-gate",
+          "order": 4,
+          "timeout_ms": 9500,
+          "go_only": true
+        }
+      ]
+    }
+  ]
+}

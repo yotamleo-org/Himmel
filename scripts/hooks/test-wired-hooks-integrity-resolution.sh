@@ -200,7 +200,7 @@ if [ -z "$SCRIPTS" ]; then bad "no wired hook scripts found in settings.json / h
 while IFS= read -r rel; do
   [ -n "$rel" ] || continue
   case "$rel" in
-    scripts/lib/run-node.sh|scripts/himmel/phase-entry.sh|marketplace/plugins/*/hooks/run-node.sh) continue ;;
+    scripts/lib/run-node.sh|scripts/himmel/phase-entry.sh|marketplace/plugins/*/hooks/run-node.sh|marketplace/plugins/*/hooks/ask-program.sh) continue ;;
     *.sh) ;;
     *) continue ;;
   esac
@@ -223,7 +223,7 @@ printf '#!/bin/sh\nexit 1\n' > "$FX/nogit/git"
 chmod +x "$FX/nogit/git"
 printf '{"session_id":"head"}' | CLAUDE_PROJECT_DIR="$ROOT" HIMMEL_HOOK_INTEGRITY_DIR="$FX/record" bash "$ROOT/scripts/hooks/record-hook-integrity.sh"
 # shellcheck disable=SC2016  # node source, not shell
-printf '%s\n' "$SCRIPTS" | grep -v '/run-node\.sh$' | PATH="$FX/nogit:$PATH" CLAUDE_PROJECT_DIR="$ROOT" HIMMEL_HOOK_INTEGRITY_DIR="$FX/record" HIMMEL_HOOK_INTEGRITY_BYPASS_OK='' node -e '
+printf '%s\n' "$SCRIPTS" | grep -vE '/(run-node|ask-program)\.sh$' | PATH="$FX/nogit:$PATH" CLAUDE_PROJECT_DIR="$ROOT" HIMMEL_HOOK_INTEGRITY_DIR="$FX/record" HIMMEL_HOOK_INTEGRITY_BYPASS_OK='' node -e '
   const fs = require("fs"), path = require("path");
   const root = process.argv[1], records = process.env.HIMMEL_HOOK_INTEGRITY_DIR;
   const m = require(path.join(root, "scripts/hooks/hook-integrity.js"));

@@ -73,6 +73,7 @@ case "${FAKE:-allow}" in
     fault_in_allow) ran 'fault a.sh' 'ran b.sh' allow; exit 0 ;;
     fault_refuser) ran 'ran a.sh' 'fault b.sh' 'deny b.sh'; echo '{"decision":"block"}'; echo no >&2; exit 42 ;;
     gone) rm -f "${report%/*}/in"; exit 44 ;;
+    hand_back) exit 45 ;;
     why) printf '%s\n' a-check.sh 'the reason' > "$HIMMEL_ENTRY_WHY"; exit 44 ;;
 esac
 FAKE
@@ -510,6 +511,51 @@ else
     echo "SKIP the clock rows: this bash has no EPOCHREALTIME to time them"
 fi
 
+after_entry() {
+    rm -f "$CALLS" "$SEEN" "$ARGS" "$LOG" "$LIVE" "$HOME/.himmel/log/answered.log"
+    out=$(printf '%s' "$PAYLOAD" | FAKE=$1 bash -p "$WRAP" PostToolUse after-calls 30 "$TODAY" 2>"$tmp/err"); rc=$?
+    err=$(cat "$tmp/err")
+}
+cp "$CLAUDE_PROJECT_DIR/scripts/himmel/phase/shell-chain.checks" "$CLAUDE_PROJECT_DIR/scripts/himmel/phase/after-calls.checks"
+install_fake
+after_entry allow
+today_ran "an entry after a call without a line in the pin file"
+check "an entry after a call without a line in the pin file: the program is not asked" "$([ -e "$ARGS" ] && echo yes || echo no)" "no"
+write_pin "$(entry_line after-calls)" "$(entry_line shell-chain)"
+for turn in first second; do
+    after_entry allow
+    today_not_run "an entry after a call with its line, $turn call"
+    check "an entry after a call with its line, $turn call: the program answered and was told its time" "$rc $(grep -cx 'entry=after-calls' "$HOME/.himmel/log/answered.log" 2>/dev/null) $(grep -c ' --left-ms [0-9]' "$ARGS")" "0 1 1"
+done
+after_entry hand_back
+today_ran "the program hands an entry after a call back"
+check "the program hands an entry after a call back: that is no fault" "$([ -e "$LOG" ] && echo logged || echo quiet)" "quiet"
+after_entry killed
+today_ran "a crash in an entry after a call"
+echo >> "$BIN"
+after_entry allow
+today_ran "an entry after a call, the program is not the pinned one"
+check "an entry after a call, the program is not the pinned one: it is not asked" "$([ -e "$ARGS" ] && echo yes || echo no) $(grep -c ' entry=after-calls .* cause=pin-changed ' "$LOG" 2>/dev/null)" "no 1"
+install_fake
+write_pin "$(entry_line after-calls)" "$(entry_line shell-chain)"
+echo '{}' > "$RECORDS/s-1.json"
+after_entry allow
+today_ran "an entry after a call, no record vouches for the pin file"
+check "an entry after a call, no record vouches for the pin file: the program is not asked" "$([ -e "$ARGS" ] && echo yes || echo no)" "no"
+install_fake
+run hand_back PreToolUse
+today_ran "the program hands a call back before it runs"
+
+mkdir -p "$tmp/plugin/phase"
+cp "$WRAP" "$HERE/../lib/resolve-node.sh" "$tmp/plugin/"
+printf 'a.sh\nb.sh\n' > "$tmp/plugin/phase/himmel-ops-before.checks"
+printf 'other.sh\n' > "$CLAUDE_PROJECT_DIR/scripts/himmel/phase/himmel-ops-before.checks"
+write_pin "$(entry_line himmel-ops-before)" "$(entry_line shell-chain)"
+rm -f "$CALLS" "$ARGS"
+printf '%s' "$PAYLOAD" | FAKE=allow bash -p "$tmp/plugin/phase-entry.sh" PreToolUse himmel-ops-before 30 "$TODAY" > /dev/null 2>&1; rc=$?
+check "a project with a plugin list of its own: the program gets the plugin's list" "$rc $(times_run) $(sed 's/ --report .*//' "$ARGS" 2>/dev/null)" "0 0 hook --harness claude --event PreToolUse --index $tmp/plugin/phase/himmel-ops-before.json"
+install_fake
+
 chmod 644 "$BIN"
 run allow PostToolUse
 today_ran "program that cannot be run"
@@ -573,7 +619,7 @@ faulty both "head -c 250000 | \"$real_tee\" \"\$@\"; exit 1" 'head -c 250000; ex
 out=$(trap '' XFSZ; ulimit -f 200; command cat "$tmp/long" | PATH="$tmp/both:$PATH" bash -p "$WRAP" PostToolUse shell-chain 9 "$cksum_today" 2>/dev/null); rc=$?
 refused "a failed write together with a read error"
 mkdir -p "$tmp/no-cat"
-for tool in bash sh mkdir rm cksum date stat awk sleep tee tr; do ln -s "$(command -v "$tool")" "$tmp/no-cat/$tool"; done
+for tool in bash sh mkdir mktemp rm cksum date stat awk sleep tee tr; do ln -s "$(command -v "$tool")" "$tmp/no-cat/$tool"; done
 out=$(command cat "$tmp/nul" | PATH="$tmp/no-cat" bash -p "$WRAP" PostToolUse shell-chain 9 'cksum' 2>/dev/null)
 check "no cat on the search path: today's command gets the call byte for byte" "$out" "$(cksum < "$tmp/nul")"
 install_fake
@@ -868,7 +914,7 @@ if bash -c '[ "${BASH_VERSINFO[0]}" -ge 4 ]'; then
 fi
 if bash -c '[ "${BASH_VERSINFO[0]}" -ge 4 ]' && [ "$(uname -s)" = Linux ]; then
     mkdir -p "$tmp/counted"
-    for tool in git jq sha256sum awk sleep cat stat cmp mkdir rm mv date; do
+    for tool in git jq sha256sum awk sleep cat stat cmp mkdir mktemp rm mv date; do
         printf '#!/bin/sh\necho %s >> "%s"\nexec "%s" "$@"\n' "$tool" "$tmp/count" "$(command -v "$tool")" > "$tmp/counted/$tool"
         chmod 755 "$tmp/counted/$tool"
     done
@@ -936,7 +982,7 @@ cp "$HERE/../../.claude/settings.json" "$whole/.claude/"
 git -C "$whole" init -q
 git -C "$whole" add -A
 git -C "$whole" -c user.name=t -c user.email=t@example.invalid commit -qm t
-for tool in bash sh cat jq mkdir rm sed awk stat sleep date grep tr head tail dirname basename uname kill mv cmp env ls cut wc; do ln -s "$(command -v "$tool")" "$tmp/no-node/$tool"; done
+for tool in bash sh cat jq mkdir mktemp rm sed awk stat sleep date grep tr head tail dirname basename uname kill mv cmp env ls cut wc; do ln -s "$(command -v "$tool")" "$tmp/no-node/$tool"; done
 wired=$(jq -r '.hooks.PreToolUse[].hooks[].command // empty | select(contains("PreToolUse shell-chain "))' "$whole/.claude/settings.json")
 wired_call() {
     printf '{"session_id":"s-9","hook_event_name":"PreToolUse","tool_name":"%s","cwd":"%s","tool_use_id":"t1","tool_input":{"%s":"%s"}}' "${kind:-Bash}" "$whole" "${field:-command}" "$1" |

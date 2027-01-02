@@ -17,6 +17,7 @@ import (
 var onceAfterCall = map[string]bool{
 	grantCheck: true, "auto-arm-on-subagent-cap.sh": true, "detect-dirty-primary.sh": true,
 	"inject-search-tools-note.sh": true, "detect-token-in-output.sh": true,
+	"peer-taint-mark.sh": true,
 }
 
 const (
@@ -32,7 +33,7 @@ func (r *run) onceRules(members []member) error {
 	afterCall := r.event == "PostToolUse" || r.event == "PostToolUseFailure"
 	for _, m := range members {
 		switch {
-		case afterCall && onceAfterCall[m.base]:
+		case afterCall && onceAfterCall[m.base] && !m.index.GoOnly:
 			return fmt.Errorf("%s does something once, so it does not run after a call here", m.base)
 		case m.base == grantCheck && !m.index.LookForApproval:
 			return fmt.Errorf("the index names %s without look_for_approval", m.base)
