@@ -526,7 +526,7 @@
       "class": "audit",
       "bound": "max_bytes:524288",
       "default_path": "~/.himmel/state/settings-history.jsonl",
-      "override_env": "HIMMEL_CONFIG_DIR",
+      "override_env": "",
       "writer": "scripts/himmelctl/lib/settings-history.js",
       "readers": [
         "scripts/himmelctl/lib/settings-history.js"
