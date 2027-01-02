@@ -26,6 +26,7 @@ import math
 import os
 import random
 import re
+import socket
 import sqlite3
 import subprocess
 import sys
@@ -146,14 +147,14 @@ def looks(db, since):
                 if run not in answer:
                     runs.append(run)
                     answer[run] = {"asked": asked}
-                answer[run].update(at=at, text=text or "")
+                answer[run].update(ts=at, text=text or "")
         for number, run in enumerate(runs, 1):
-            yield {"thread": thread, "run": run, "builder": parent, "role": role, "model": model, "look": number, **answer[run]}
+            yield {"v": 1, "host": socket.gethostname(), "source": "t3-code", "kind": "review-look", "thread": thread, "run": run, "builder": parent, "role": role, "model": model, "look": number, **answer[run]}
 
 
 def read_next(r, rows, commits):
     """The next commit that was read after this look, rows of one builder in order of time."""
-    later = [o for o in rows if o["at"] > r["at"] and o["commit"] and o["commit"] != r["commit"]]
+    later = [o for o in rows if o["ts"] > r["ts"] and o["commit"] and o["commit"] != r["commit"]]
     for o in later:
         if o["thread"] == r["thread"]:
             return o["commit"]
@@ -235,7 +236,7 @@ def update(since):
         return
     kept = {(r["thread"], r["run"]): r for r in load()}
     if not since:
-        last = max((r["at"] for r in kept.values()), default=START)[:10]
+        last = max((r["ts"] for r in kept.values()), default=START)[:10]
         since = str(date.fromisoformat(last) - timedelta(days=2))
     db = sqlite3.connect(f"file:{store}?mode=ro", uri=True, timeout=20)
     rows = list(looks(db, since))
@@ -246,7 +247,7 @@ def update(since):
     for r in rows:
         r["commit"] = commits.read(r["text"], r.pop("asked"))
         was = kept.get((r["thread"], r["run"]))
-        if was and (was["at"], was["commit"]) == (r["at"], r["commit"]):
+        if was and (was["ts"], was["commit"]) == (r["ts"], r["commit"]):
             continue
         found = findings(r.pop("text"))
         r["answer"] = "unreadable" if found is None else "findings" if found else "none"
@@ -254,7 +255,7 @@ def update(since):
         kept[r["thread"], r["run"]] = r
         fresh += 1
     builders = {r["builder"]: [] for r in rows}
-    for r in sorted(kept.values(), key=lambda r: r["at"]):
+    for r in sorted(kept.values(), key=lambda r: r["ts"]):
         if r["builder"] in builders:
             builders[r["builder"]].append(r)
     commits.connect({r["commit"] for mine in builders.values() for r in mine if r["commit"]})
@@ -282,7 +283,7 @@ def load():
 def save(rows):
     RECORD.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=RECORD.parent, delete=False) as f:
-        f.writelines(json.dumps(r, sort_keys=True) + "\n" for r in sorted(rows, key=lambda r: (r["at"], r["run"])))
+        f.writelines(json.dumps(r, sort_keys=True) + "\n" for r in sorted(rows, key=lambda r: (r["ts"], r["run"])))
     os.replace(f.name, RECORD)
 
 
@@ -297,7 +298,7 @@ def share(k, n):
 def show(since):
     groups = collections.defaultdict(collections.Counter)
     for r in load():
-        if r["at"] >= since:
+        if r["ts"] >= since:
             c = groups[r["role"], r["model"] or "unknown"]
             c["looks"] += 1
             c[r["answer"]] += 1
