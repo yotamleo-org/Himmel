@@ -38,10 +38,9 @@ test("orphans name released console, dead process and absent edge causes", () =>
 });
 
 test("chief deep link selects only its page; menu and fleet use identical run drill-in hashes", () => {
-  const hash = (stream as any).consoleHash?.("token", "project-chief");
-  expect(hash).toBe("#t=token&console=project-chief");
+  const hash = (stream as any).consoleHash?.("project-chief");
+  expect(hash).toBe("#console=project-chief");
   expect((stream as any).consoleFromHash?.(hash)).toBe("project-chief");
-  expect(stream.fleetToken(hash ?? "")).toBe("token");
-  expect((page as any).rowHref?.("token", rows[2])).toBe("#t=token&run=run-native-worker");
-  expect((page as any).rowHref?.("token", rows[0])).toBe("#t=token&run=run-roadmap-chief");
+  expect((page as any).rowHref?.(rows[2])).toBe("#run=run-native-worker");
+  expect((page as any).rowHref?.(rows[0])).toBe("#run=run-roadmap-chief");
 });

@@ -17,9 +17,13 @@ upgrade-rtk.sh - upgrade the installed rtk binary (rtk-ai/rtk) to the latest
 GitHub release (drift-fix cadence; the "upgrade.command" on the
 "rtk" entry in scripts/upstreams.json points here).
 
-WHY this exists: rtk is tracked kind=tag_release/mode=probe — there is no
-in-repo version pin, only `rtk --version` on whatever machine has it
-installed. "Repairing" rtk drift therefore means upgrading the actual
+A release is taken only once it is 72 hours old. Before that the script
+names the time it becomes eligible, changes nothing and exits 5.
+
+WHY this exists: a fresh machine gets the version pinned in
+scripts/machine-setup/installer-pins.sh, but rtk drift is measured with
+`rtk --version` on the machine that has it installed (kind=tag_release/
+mode=probe). "Repairing" rtk drift therefore means upgrading the actual
 installed binary, not editing a file, and there is no `rtk self-update`
 verb. himmel installs rtk only as a side effect of full machine
 provisioning (scripts/machine-setup/ubuntu.sh, "Install RTK"
@@ -59,7 +63,10 @@ Test seams (env vars; all unset in production — see test-upgrade-rtk.sh):
   RTK_BIN               command name resolved via `command -v` for
                         --version / the functional probe (default: rtk).
   RTK_LATEST_TAG         skip the GitHub releases/latest API call and use
-                        this tag directly (e.g. v0.44.0).
+                        this tag directly (e.g. v0.44.0), without the 72 hour
+                        wait unless RTK_LATEST_PUBLISHED_AT is set too.
+  RTK_LATEST_PUBLISHED_AT  the release time that goes with RTK_LATEST_TAG
+                        (e.g. 2027-01-01T00:00:00Z).
   RTK_INSTALL_DIR        scratch dir for the downloaded .deb (or tarball +
                         checksums.txt) + the pre-upgrade backup (default: a
                         fresh temporary directory).
@@ -79,15 +86,17 @@ Test seams (env vars; all unset in production — see test-upgrade-rtk.sh):
                         consulted on the "other" RTK_BIN_OWNER branch).
 
 Exit codes:
-  0  upgraded, or already current (both are a clean no-op on re-run)
+  0  upgraded or already current
   2  environment unusable — no rtk installed, unsupported platform, no
      curl/jq/tar/sha256sum, an unsupported CPU arch for the tarball
-     branch, or the release tag is malformed / asset could not be resolved
+     branch, or the release tag is malformed / the release has no readable
+     date / asset could not be resolved
   3  another upgrade already holds the concurrency lock — refused, never
      queued (a stacked nightly cadence run must fail fast, not wait)
   4  the downloaded file failed its checksum (the live binary was never
      touched), or the upgrade was attempted and FAILED and the pre-upgrade
      backup was restored (announced explicitly)
+  5  the release is under 72 hours old -- nothing changed
 USAGE
       exit 0
       ;;
@@ -198,10 +207,13 @@ fi
 
 if [ -n "${RTK_LATEST_TAG:-}" ]; then
   TARGET_TAG="$RTK_LATEST_TAG"
+  PUBLISHED_AT="${RTK_LATEST_PUBLISHED_AT:-}"
 else
   command -v curl >/dev/null 2>&1 || { echo "upgrade-rtk: curl required to resolve the latest rtk release" >&2; exit 2; }
   command -v jq >/dev/null 2>&1 || { echo "upgrade-rtk: jq required to resolve the latest rtk release" >&2; exit 2; }
-  TARGET_TAG="$(curl -s --max-time 30 https://api.github.com/repos/rtk-ai/rtk/releases/latest | jq -r .tag_name)"
+  RELEASE_JSON="$(curl -s --max-time 30 https://api.github.com/repos/rtk-ai/rtk/releases/latest)"
+  TARGET_TAG="$(jq -r .tag_name <<< "$RELEASE_JSON")"
+  PUBLISHED_AT="$(jq -r .published_at <<< "$RELEASE_JSON")"
   if [ -z "$TARGET_TAG" ] || [ "$TARGET_TAG" = "null" ]; then
     echo "upgrade-rtk: could not resolve the latest rtk release tag from the GitHub API" >&2
     exit 2
@@ -218,10 +230,18 @@ if ! is_newer "$TARGET_VERSION" "$CURRENT_VERSION"; then
   exit 0
 fi
 
+if [ -z "${RTK_LATEST_TAG:-}" ] || [ -n "$PUBLISHED_AT" ]; then
+  ELIGIBLE_AT="$(jq -rn --arg at "$PUBLISHED_AT" '($at | fromdateiso8601) + 72 * 3600 | if . > now then todateiso8601 else "" end')" || { echo "upgrade-rtk: release $TARGET_TAG has no readable release date, so its age is unknown -- refusing to upgrade." >&2; exit 2; }
+  if [ -n "$ELIGIBLE_AT" ]; then
+    echo "upgrade-rtk: release $TARGET_TAG is under 72 hours old -- eligible at $ELIGIBLE_AT, nothing changed."
+    exit 5
+  fi
+fi
+
 if [ "$DRY_RUN" -eq 1 ]; then
   echo "DRY upgrade-rtk: $RTK_BIN_PATH  $CURRENT_VERSION -> $TARGET_VERSION (tag $TARGET_TAG)"
   if [ "$BIN_OWNER" = "dpkg" ]; then
-    echo "DRY would back up $RTK_BIN_PATH, install the new rtk_amd64.deb, smoke-test, and roll back on any failure."
+    echo "DRY would back up $RTK_BIN_PATH, install rtk_${TARGET_VERSION}-1_amd64.deb, smoke-test, and roll back on any failure."
   else
     echo "DRY would back up $RTK_BIN_PATH, download+verify $TARBALL_ASSET against checksums.txt, replace it in place, smoke-test, and roll back on any failure."
   fi
@@ -267,21 +287,22 @@ if [ -n "${RTK_DOWNLOAD_CMD:-}" ]; then
     exit 4
   fi
 elif [ "$BIN_OWNER" = "dpkg" ]; then
-  command -v sha256sum >/dev/null 2>&1 || { echo "upgrade-rtk: sha256sum required to verify rtk_amd64.deb" >&2; exit 2; }
-  DEB="$INSTALL_DIR/rtk_amd64.deb"
+  DEB_ASSET="rtk_${TARGET_VERSION}-1_amd64.deb"
+  command -v sha256sum >/dev/null 2>&1 || { echo "upgrade-rtk: sha256sum required to verify $DEB_ASSET" >&2; exit 2; }
+  DEB="$INSTALL_DIR/$DEB_ASSET"
   CHECKSUMS_FILE="$INSTALL_DIR/checksums.txt"
   if ! curl -fL --max-time 60 "https://github.com/rtk-ai/rtk/releases/download/${TARGET_TAG}/checksums.txt" -o "$CHECKSUMS_FILE"; then
     echo "upgrade-rtk: download of checksums.txt ($TARGET_TAG) failed -- $RTK_BIN_PATH was never touched." >&2
     exit 2
   fi
-  if ! curl -fL --max-time 120 "https://github.com/rtk-ai/rtk/releases/download/${TARGET_TAG}/rtk_amd64.deb" -o "$DEB"; then
-    echo "upgrade-rtk: download of rtk_amd64.deb ($TARGET_TAG) failed -- $RTK_BIN_PATH was never touched." >&2
+  if ! curl -fL --max-time 120 "https://github.com/rtk-ai/rtk/releases/download/${TARGET_TAG}/${DEB_ASSET}" -o "$DEB"; then
+    echo "upgrade-rtk: download of $DEB_ASSET ($TARGET_TAG) failed -- $RTK_BIN_PATH was never touched." >&2
     exit 2
   fi
-  EXPECTED_SUM="$(awk '$2=="rtk_amd64.deb"{print $1; exit}' "$CHECKSUMS_FILE" 2>/dev/null)"
+  EXPECTED_SUM="$(awk -v f="$DEB_ASSET" '$2==f{print $1; exit}' "$CHECKSUMS_FILE")"
   ACTUAL_SUM="$(sha256sum "$DEB" 2>/dev/null | awk '{print $1}')"
   if [ -z "$EXPECTED_SUM" ] || [ "$ACTUAL_SUM" != "$EXPECTED_SUM" ]; then
-    echo "upgrade-rtk: rtk_amd64.deb does not match checksums.txt ($TARGET_TAG) -- expected ${EXPECTED_SUM:-<no entry>}, got ${ACTUAL_SUM:-<none>}. Refusing to install; $RTK_BIN_PATH was never touched." >&2
+    echo "upgrade-rtk: $DEB_ASSET does not match checksums.txt ($TARGET_TAG) -- expected ${EXPECTED_SUM:-<no entry>}, got ${ACTUAL_SUM:-<none>}. Refusing to install; $RTK_BIN_PATH was never touched." >&2
     exit 4
   fi
   if ! (sudo -n apt install -y "$DEB"; exit "$?"); then

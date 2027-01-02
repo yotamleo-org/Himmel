@@ -22,8 +22,7 @@
 # the default — see below), ACTION_ZERO_SCRIPT (the
 # action-zero.sh that `next` pre-computes into the successor doc),
 # ACTION_ZERO_SECS (its bound, default 300).
-# Each CHIEF_* env seam above, and CHIEF_CONTEXT and CHIEF_BUS_*, still reads
-# its old name, CONSOLE_*.
+# Each CHIEF_* env seam above, and CHIEF_CONTEXT, still reads its old name, CONSOLE_*.
 # Flag seams: --name (both commands; on next it selects which chief
 # succession to continue) --dry-run --model --bucket --prefix --project
 # --doc
@@ -280,19 +279,6 @@ console_metadata() {
     bun "$repo/scripts/telegram/chief-route.ts" register "$1" "$bucket" "${project_dir:-$repo}" >/dev/null 2>&1 || true
 }
 
-CHIEF_BUS_PREDECESSOR=""
-
-bus_probe_out=""
-console_bus_opted_in() {
-    local bus_names
-    bus_probe_out=""
-    bus_names="$(node "${CHIEF_BUS_PROFILES_MJS:-$HERE/../../lanes/plugin-profiles.mjs}" chief --mcp-servers 2>&1)" || { bus_probe_out="$bus_names"; return 2; }
-    case "$bus_names" in
-        *'"himmel-bus"'*) return 0 ;;
-    esac
-    return 1
-}
-
 wrap_subtree_gate() {
     local sub src=0 plan kills blocks pid subs sp cmd now
     sub=$(bash "${WRAP_SUBTREE_CHECK_BIN:-$HERE/../wrap-subtree-check.sh}" 2>&1) || src=$?
@@ -329,7 +315,7 @@ wrap_subtree_gate() {
         exit 5
     fi
     for pid in $kills; do
-        if { ps -ww -o args= -p "$pid" 2>/dev/null || ps -o args= -p "$pid" 2>/dev/null; } | grep -Eq '^([^ ]*/)?(bash|sh|zsh) ([^ ]*/)?chief-wait\.sh( |$)'; then
+        if grep -Eq '^([^ ]*/)?(bash|sh|zsh) ([^ ]*/)?chief-wait\.sh( |$)' < <(ps -ww -o args= -p "$pid" 2>/dev/null || ps -o args= -p "$pid" 2>/dev/null); then
             while read -r _ sp cmd; do
                 now=$(ps -ww -o args= -p "$sp" 2>/dev/null || ps -o args= -p "$sp" 2>/dev/null) || now=""
                 [ -n "$now" ] || continue
@@ -949,15 +935,6 @@ launch_cmd() {
     # launch-guard-ok: printed hint, not an exec
     claude_cmd="$(printf '%s claude --settings %q --model %q %s--append-system-prompt-file %q --autocompact %s -n %s "load %s and continue"' \
         "$CHIEF_LAUNCH_ENV" "$console_settings" "$launch_model" "$mcp_flags" "$chief_brief" "$console_autocompact" "$1" "$2")"
-    local bus_opt=0
-    console_bus_opted_in || bus_opt=$?
-    [ "$bus_opt" -ne 2 ] || err "WARN the console bus profile probe failed ($bus_probe_out); the printed console line runs claude unbound"
-    if [ "$bus_opt" -eq 0 ]; then
-        local bus_exec
-        bus_exec="$(printf 'bash %q %q ' "$HERE/chief-bus-exec.sh" "$1")"
-        [ -z "$CHIEF_BUS_PREDECESSOR" ] || bus_exec+="$(printf -- '--predecessor %q ' "$CHIEF_BUS_PREDECESSOR")"
-        claude_cmd="$(printf 'if [ -f %q ]; then %s-- %s; else %s; fi' "$HERE/chief-bus-exec.sh" "$bus_exec" "$claude_cmd" "$claude_cmd")"
-    fi
     printf 'cd %q && { bash %q %s %s %s %s; %s; }' \
         "$repo" "$HERE/record-launch.sh" "$1" "$CHIEF_CONTEXT_RESOLVED_MODE" "$(chief_context_source_label "$CONTEXT_GIVEN")" "$console_autocompact" \
         "$claude_cmd"
@@ -2894,7 +2871,6 @@ cmd_next() {
     [ -n "$predecessor_tracker" ] || predecessor_tracker="none"
     predecessor_base="$(basename "$predecessor_doc")"
     predecessor_stem="${predecessor_base%.md}"
-    CHIEF_BUS_PREDECESSOR="$predecessor_stem"
     if [[ "$predecessor_stem" =~ ^[A-Z0-9]+-nextleg-[0-9]{4}-[0-9]{2}-[0-9]{2}([A-Z]{1,2})-(.+)$ ]]; then
         predecessor_letter="${BASH_REMATCH[1]}"
         [ "${BASH_REMATCH[2]}" = "$name" ] || CHAIN_RENAMED=1
@@ -3408,21 +3384,6 @@ cmd_start() {
         exit 1
     fi
 
-    local start_pred=""
-    start_pred="$(sed -n '1s/^# .*successor to \([^[:space:]]*\)\.md\([[:space:]].*\)\{0,1\}$/\1/p' "$doc_abs")"
-    [ -z "$start_pred" ] || CHIEF_BUS_PREDECESSOR="$start_pred"
-
-    local bus_opt=0 bus_cli bus_st
-    console_bus_opted_in || bus_opt=$?
-    if [ "$bus_opt" -eq 0 ]; then
-        bus_cli="${CHIEF_BUS_CLI:-$HERE/../../../marketplace/plugins/himmel-bus/bin/bus}"
-        # swallow-ok: bus status is checked only on exit 0; stderr noise on an uninitialized bus is ignored
-        if [ -x "$bus_cli" ] && bus_st="$("$bus_cli" status "$session" 2>/dev/null)" && [ "$bus_st" != "unbound" ]; then
-            err "refusing to start $doc_abs — bus session '$session' was already bound ($bus_st); run 'chief.sh recover \"$doc_abs\"' to create the next handover page"
-            exit 1
-        fi
-    fi
-
     local launch_line
     launch_line=$(launch_cmd "$session" "$doc_abs") || exit $?
 
@@ -3496,15 +3457,6 @@ cmd_recover() {
     fi
     recover_pred_lock_ok "$pred_abs" || exit 1
 
-    local rec_bus_cli="${CHIEF_BUS_CLI:-$HERE/../../../marketplace/plugins/himmel-bus/bin/bus}" rec_bus_st=""
-    if [ -x "$rec_bus_cli" ] && { [ -n "${CHIEF_BUS_CLI:-}" ] || [ -f "${XDG_STATE_HOME:-$HOME/.local/state}/himmel/bus/peers/${pred_stem}.json" ]; }; then
-        # swallow-ok: bus status is checked only on exit 0; stderr noise on an uninitialized bus is ignored
-        if rec_bus_st="$("$rec_bus_cli" status "$pred_stem" 2>/dev/null)" && [ "$rec_bus_st" = "live" ]; then
-            err "refusing to recover $pred_abs — bus session '$pred_stem' is still live; wait for it to exit or use 'chief.sh next'"
-            exit 1
-        fi
-    fi
-
     if [ "$BUCKET_GIVEN" -eq 1 ] || [ "$PROJECT_GIVEN" -eq 1 ]; then
         target_dir="$state_dir"
     else
@@ -3528,8 +3480,6 @@ cmd_recover() {
             start_letter="$(next_letter "${BASH_REMATCH[3]}")" || { err "predecessor '$pred_base' is already at letter ZZ — no successor letter available (past ZZ)"; exit 1; }
         fi
     fi
-
-    CHIEF_BUS_PREDECESSOR="$pred_stem"
 
     local pred_live pred_dir_block pred_board pred_tracker carried_extra field fline
     local rec_workers rec_lockless rec_queue rec_go rec_acked rec_pools

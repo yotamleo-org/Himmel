@@ -530,7 +530,7 @@ default; two ops have no v2 equivalent and stay on **v1**
 (`/wiki/rest/api`): **CQL search** and **attachment upload**.
 
 **Auth:** a *scoped* Jira API token returns `401` against
-Confluence (`/wiki`) — same gotcha as the bitbucket CLI. The confluence CLI
+Confluence (`/wiki`). The confluence CLI
 uses `CONFLUENCE_EMAIL` / `CONFLUENCE_API_TOKEN` when **both** are set
 (point them at a Confluence-capable, i.e. scopeless/full-account, Atlassian
 token); otherwise it falls back to `JIRA_EMAIL` / `JIRA_API_TOKEN` (which
