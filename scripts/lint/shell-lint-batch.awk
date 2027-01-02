@@ -140,13 +140,24 @@ function note_temps(s,   name, value, flags) {
             if (flags ~ /t/ || value !~ /^["']?[^[:space:]"'0-9<>|&;)]/) temp[name] = "far"
             sub(/^["']/, "", value)
             if (value ~ /^(\/var)?\/tmp\// || temp[leading_var(value)] == "far") temp[name] = "far"
-        } else if (temp[leading_var(value)] ~ /far|own/) temp[name] = temp[leading_var(value)]
+        } else if (value ~ /^["']?(\/var)?\/tmp\//) temp[name] = "far"
+        else if (temp[leading_var(value)] ~ /far|own/) temp[name] = temp[leading_var(value)]
         else {
             sub(/[[:space:];"'|&)].*/, "", value)
-            if (value ~ /[$][$]|[$][(]|PID|RANDOM/) temp[name] = "own"
-            else if (value ~ /[$].*[.](tmp|temp|new|part)$/) temp[name] = "fixed"
+            if (value ~ /[$][$]|[$][(]|PID|RANDOM|NONCE/ || names_own(value)) temp[name] = "own"
+            else if (value ~ /[$].*[\/.]/) temp[name] = "fixed"
         }
     }
+}
+
+function names_own(s,   name) {
+    while (match(s, /[$][{]?[A-Za-z_][A-Za-z0-9_]*/)) {
+        name = substr(s, RSTART, RLENGTH)
+        sub(/^[$][{]?/, "", name)
+        if (temp[name] == "own") return 1
+        s = substr(s, RSTART + RLENGTH)
+    }
+    return 0
 }
 
 function leading_var(s) {
@@ -169,16 +180,16 @@ function torn_replace(s,   name, to) {
 }
 
 function handled(before, after) {
-    return before ~ /(^|[^[:alnum:]_-])(if|elif|while|until)[[:space:]][^;]*$/ || after ~ /[|][|]|&&/
+    sub(/;.*/, "", after)
+    return before ~ /(^|[^[:alnum:]_-])(if|elif|while|until)[[:space:]][^;]*$/ || after ~ /[|][|]|&&/ && after !~ /[|][|][[:space:]]*(true|:)([[:space:];)"]|$)/
 }
 
-function lone_path(s,   before, hit) {
+function lone_path(s,   before) {
     while (match(s, /(^|[^[:alnum:]_.\/-])(readlink[[:space:]]+-f|realpath)[[:space:]]/)) {
         before = substr(s, 1, RSTART)
         s = substr(s, RSTART + RLENGTH)
-        hit = handled(before, s)
-        if (hit && s ~ /^(-[A-Za-z]+[[:space:]]+)*\/nonexist/) path_known = 1
-        if (!hit && !path_known) return 1
+        if (s ~ /^(-[A-Za-z]+[[:space:]]+)*\/nonexist/) path_known = 1
+        if (!path_known && !handled(before, s)) return 1
     }
     return 0
 }
@@ -2291,11 +2302,11 @@ FNR == 1 {
     if (primitives) {
         code = strip_unquoted_comment(code)
         note_temps(code)
-        if (code ~ /(uname|OSTYPE).*([Ll]inux|[Dd]arwin)/) linux_known = 1
-        if ($0 ~ /(command[[:space:]]+-v|type[[:space:]]+(-[pPt][[:space:]]+)?|which)[[:space:]]*flock/) flock_known = 1
+        if (code ~ /(uname|OSTYPE).*([^!]=[[:space:]]*["']?[Ll]inux[*"']*[[:space:]]*\]+[[:space:]]*[|][|]|!=[[:space:]]*["']?[Ll]inux)|(uname|OSTYPE)[^|]*[[:space:](][Ll]inux[*]?\)[[:space:]]*;;[[:space:]]*[*]\)/) linux_known = 1
+        if (strip_unquoted_comment($0) ~ /(command[[:space:]]+-v|type[[:space:]]+(-[pPt][[:space:]]+)?|which)[[:space:]]*flock/) flock_known = 1
         if (FILENAME !~ /\/evidence\/drivers\// && broken_tmpdir(code)) finding("prim-tmpdir", FNR, $0)
         if (!flock_known && code ~ /(^|[^[:alnum:]_.\/-])flock[[:space:]]+(-|[0-9]|["']?[$\/])/) hold_finding("prim-lock", FNR, $0)
-        if (torn_replace(code) || code ~ /(^|[^[:alnum:]_-])sed[[:space:]]+-i(''|"")/) finding("prim-atomic", FNR, $0)
+        if (torn_replace(code) || code ~ /(^|[^[:alnum:]_-])sed[[:space:]]+-i[[:space:]]*(''|"")/) finding("prim-atomic", FNR, $0)
         if (lone_path(code)) hold_finding("prim-canon", FNR, $0)
     }
     octal_arith()

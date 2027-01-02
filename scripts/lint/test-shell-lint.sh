@@ -909,13 +909,20 @@ for _f in \
     'prim-atomic|tmp="$(mktemp -t x.XXXXXX)" || exit 1; mv "$tmp" "$dest"' \
     'prim-atomic|tmp="$(mktemp "${TMPDIR:-$HOME}/x.XXXXXX")" || exit 1; mv -- "$tmp" "$dest"' \
     'prim-atomic|tmp="$TMPDIR/x.$$"; mv "$tmp" "$dest"' \
+    'prim-atomic|tmp=/var/tmp/x.$$; mv "$tmp" "$dest"' \
     'prim-atomic|d=$(mktemp -d -t x.XXXXXX); tmp="$d/out"; mv "$tmp" "$dest"' \
     'prim-atomic|tmp="$dest.tmp"; work > "$tmp" && mv "$tmp" "$dest"' \
+    'prim-lock|[ "$(uname -s)" = Darwin ] && opt=-x; flock -x 9' \
+    'prim-lock|flock -x 9 # command -v flock' \
+    'prim-atomic|tmp="${1%/*}/.staged"; work > "$tmp" && mv -f "$tmp" "$1"' \
     'prim-atomic|sed -i"" "s/a/b/" "$dest"' \
+    'prim-atomic|sed -i "" "s/a/b/" "$dest" # gnu-ok: BSD spelling' \
     'gnu-flag|sed -i "s/a/b/" "$dest"' \
     'prim-canon|here=$(readlink -f "$0")' \
     'prim-canon|there=$(realpath "$1")' \
     'prim-canon|there=$(realpath -m "$1")' \
+    'prim-canon|there=$(realpath "$1" || true)' \
+    'prim-canon|there=$(realpath -m "$1"); [ -n "$there" ] && echo ok' \
     'prim-canon|key=$(realpath -- "$1" | cksum)'; do
     _t="${_f%%|*}"; _form="${_f#*|}"
     PRIM_ONE="$TMP_ROOT/prim_one.sh"
@@ -942,6 +949,7 @@ for _form in \
     'tmp=$(mktemp "$dest.XXXXXX") || exit 1; mv -f "$tmp" "$dest"' \
     'tmp="$(mktemp "${dest%/*}/.x.XXXXXX")" || exit 1; mv -f "$tmp" "$dest"' \
     'tmp="$dest.$$.tmp"; mv -f "$tmp" "$dest"' \
+    'name="$(date +%s)-$$"; tmp="$dir/.tmp/$name"; mv -f "$tmp" "$dir/$name"' \
     'd=$(mktemp -d -t x.XXXXXX); tmp="$d/a"; mv "$tmp" "$d/b"' \
     'sed -i.bak "s/a/b/" "$dest"' \
     'here=$(canon_path "$0")' \
