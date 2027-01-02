@@ -4627,8 +4627,10 @@ programs come on top, so the limit of 5 is for Linux only. Spec:
 `end-session-wiki.sh` asks it first, at a `SessionEnd` only. It answers in one program whether the script would
 write no note, and then the script ends there. It knows three such cases: the session is already captured, the
 input names no folder, the session is shorter than `min_duration_seconds` of the project's own settings (it leaves
-5 seconds of room, because the script reads the clock later). The log gets the same line as before. Everything
-else, and everything it cannot read, goes on to the script, which decides itself. Measured on Linux: 2 programs and
+5 seconds of room, because the script reads the clock later). The log gets the line the script has for that
+case, also where the script would have stopped earlier for another reason (notes switched off, project not selected,
+folder marked to stay out of the notes); that reason is then neither logged nor said. Everything else, such as an
+empty session or one the T3 Code job covers, and everything it cannot read, goes on to the script, which decides itself. Measured on Linux: 2 programs and
 2 processes instead of 27 to 59 programs and 78 to 148 processes; an end that writes a note starts as much as before.
 Spec: `scripts/hooks/test-session-entry.sh`.
 

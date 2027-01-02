@@ -22,8 +22,11 @@ function posixCksum(bytes) {
 
 function ownLeastSeconds() {
   const own = join(project, ".claude/end-session-wiki.json");
-  const least = existsSync(own) ? JSON.parse(readFileSync(own, "utf8")).min_duration_seconds : 0;
-  return Number.isInteger(least) ? least : 0;
+  if (!existsSync(own)) return 0;
+  const text = readFileSync(own, "utf8");
+  const least = JSON.parse(text).min_duration_seconds;
+  const plainNumber = text.match(/"min_duration_seconds"\s*:\s*(\d+)\s*[,}]/)?.[1];
+  return plainNumber === String(least) ? least : 0;
 }
 
 function firstTime(file) {
@@ -40,7 +43,7 @@ function firstTime(file) {
     try { row = JSON.parse(line); } catch { continue; }
     if (row === null || typeof row !== "object" || Array.isArray(row)) continue;
     if (row.type === "session_meta" || row.type === "t3_thread" || "step_index" in row) return NaN;
-    if (row.timestamp) return Date.parse(row.timestamp);
+    if (row.timestamp) return String(row.timestamp).endsWith("Z") ? Date.parse(row.timestamp) : NaN;
   }
   return NaN;
 }
