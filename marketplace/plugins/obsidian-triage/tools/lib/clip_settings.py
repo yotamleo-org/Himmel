@@ -1,7 +1,10 @@
 """Python side of lib/clip-settings.mjs: what the user switched off for clips in
 this vault (<vault>/.clip-settings.json). The file and its rules are described
 there."""
+import functools
 import json
+import subprocess
+import sys
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -69,6 +72,23 @@ def off_reason(sources, fm):
     via = str(fm.get("clipped_via") or "").strip().strip("\"'")
     origin = ("telegram" if via == "telegram" else None) if via else "browser"
     return _first_off(sources, ("all", origin, _site_of(fm.get("source"))))
+
+
+@functools.cache
+def x_api_chosen():
+    """True when the user chose X's own interface (lib/x-api.mjs): then nothing
+    asks FxTwitter. Also True when that cannot be read."""
+    try:
+        home = Path(__file__).resolve().parents[5] / "scripts" / "lib" / "policy-home.cjs"
+        path = Path.home() / ".himmel" / "config.json"
+        if home.exists():
+            path = Path(subprocess.run(["node", str(home), "path"], capture_output=True, text=True, check=True, timeout=20).stdout.strip())
+        if not path.exists():
+            return False
+        return "x_api_posts_per_month" in (json.loads(path.read_text(encoding="utf-8")).get("egress") or {})
+    except (OSError, ValueError, AttributeError, subprocess.SubprocessError) as e:
+        print(f"who reads posts on X cannot be read ({type(e).__name__}); FxTwitter is not asked", file=sys.stderr)
+        return True
 
 
 def repos_off(sources):

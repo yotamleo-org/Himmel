@@ -396,9 +396,16 @@ func (r *run) failClosed(reason string) Decision {
 func (r *run) integrityFailure(path string, v integrity.Verdict) Decision {
 	msg := integrity.Message(path, v)
 	if IsBlocking(r.event) {
-		return r.refuse(msg)
+		return r.refuse(msg + r.closingLine(v))
 	}
-	return Decision{Stderr: msg + "\n" + r.recordFailure(msg) + "\n"}
+	return Decision{Stderr: msg + "\n" + r.recordFailure(msg+integrity.ClosingLine(v, integrity.EveryCall)) + "\n"}
+}
+
+func (r *run) closingLine(v integrity.Verdict) string {
+	if r.event != "PreToolUse" {
+		return ""
+	}
+	return integrity.ClosingLine(v, r.call.Tool)
 }
 
 func (r *run) recordFailure(msg string) string {
@@ -873,9 +880,10 @@ func (r *run) memberIntegrityFailure(m member, v integrity.Verdict, res *groupRe
 		if text != "" {
 			res.stderr = append(res.stderr, text)
 		}
-		return res.fail(true, msg)
+		return res.fail(true, msg+r.closingLine(v))
 	}
-	res.warnings = append(res.warnings, fmt.Sprintf("himmel: %s was NOT run on %s (%s). %s", m.base, r.event, v.Reason, r.recordFailure(msg)))
+	recorded := r.recordFailure(msg + integrity.ClosingLine(v, integrity.EveryCall))
+	res.warnings = append(res.warnings, fmt.Sprintf("himmel: %s was NOT run on %s (%s). %s", m.base, r.event, v.Reason, recorded))
 	return false
 }
 

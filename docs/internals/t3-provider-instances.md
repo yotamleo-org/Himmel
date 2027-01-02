@@ -286,7 +286,7 @@ beside `.t3.instance_narrow`:
 - Off by default: an absent field, `[]` or no config file generates nothing. The file is
   read only from `$HOME/.himmel/config.json`; no env variable moves it.
 - An id that names no instance warns and is skipped (rc 0). The bypass-flag refusal
-  (rc 3) covers the copies. The printed narrow-list block lists the `_relay` ids; adding
+  (rc 3) covers the copies. The printed narrow-list block names missing `_relay` ids; adding
   them to `.t3.instance_narrow` is the operator's.
 - `codex` is a built-in with no entry. A driver-only `codex_relay` is written only with
   `T3_PI_BUILTIN_RELAY=1`; the default is off, with a warning, until a read-only
@@ -363,8 +363,9 @@ bash scripts/t3/provider-instances.sh --settings-file ~/.t3/userdata/settings.js
 bash scripts/t3/provider-instances.sh --apply --settings-file ~/.t3/userdata/settings.json
 ```
 
-The default `--dry-run` prints a diff and the ids to add to
-`.t3.instance_narrow` in `~/.himmel/config.json`: each `claudeAgent_<profile>` the settings carry,
+The default `--dry-run` prints a diff. If `~/.himmel/config.json` has a
+`.t3.instance_narrow` list, both modes also print the ids missing from it; without that
+list they say nothing about it. The ids looked at are each `claudeAgent_<profile>` the settings carry,
 each `_relay` copy, and every other enabled non-`claudeAgent` instance in the proposed
 settings. It also names the built-ins `codex` and `claudeAgent`, once each, with or
 without an entry: T3 enables exactly those two when unconfigured

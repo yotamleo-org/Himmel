@@ -423,8 +423,8 @@ off; a follow-up ticket removes it at publish, and it expires 2026-12-10). Turn 
 - Off: one line, `Antigravity profiles: skipped (flag agy_design_profile is off)`; nothing is written.
   A bad flag value is a `failed` row, not a silent off.
 - On: `antigravity-profiles.sh --apply` for every registry profile (so each home passes `--check` before
-  `t3_providers` adds its instance), then the `.t3.instance_narrow` lines to paste into
-  `~/.himmel/config.json`, for the profiles whose `--check` passes. The step never writes T3's settings
+  `t3_providers` adds its instance), then, only if `~/.himmel/config.json` has a
+  `.t3.instance_narrow` list, the lines missing from it, for the profiles whose `--check` passes. The step never writes T3's settings
   or `~/.himmel/config.json`; skipped without T3's settings file or `jq`. A failed apply is a `failed` row.
 - The flag is read through `antigravity-profiles.sh --flag-on`, because a gate script reaches
   `himmel-update.sh` by path and a flag never wraps a gate (`scripts/ci/check-flags.sh`).
