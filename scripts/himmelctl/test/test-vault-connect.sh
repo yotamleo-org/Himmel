@@ -375,9 +375,9 @@ in_project "$p4" config set commit.tracker local || { cat "$work/out" >&2; fail 
 case "$(store "$p4")" in "$HOME/Notes/"*/p4/tickets) ;; *) fail "s: tickets beside a shared vault go to $(store "$p4")" ;; esac
 mkdir -p "$HOME/.himmel"
 printf 'TRACKER=local\n' > "$HOME/.himmel/himmel.conf"
-mkdir -p "$work/elsewhere" && git config --global himmel.trackerStore "$work/elsewhere"
+mkdir -p "$work/stranger" && git config --global himmel.trackerStore "$work/stranger"
 ( cd "$work/two/alone" && TRACKER=local USER_SLUG=kim bash "$repo_root/scripts/ticket.sh" new "Not elsewhere" ) > "$work/out" 2>&1 || { cat "$work/out" >&2; fail "s: no ticket was made without a vault"; }
-[ -z "$(ls -A "$work/elsewhere")" ] || fail "s: a folder from outside the project was taken"
+[ -z "$(ls -A "$work/stranger")" ] || fail "s: a folder from outside the project was taken"
 git config --global --unset himmel.trackerStore
 new_repo "$work/two/planned"
 jq --arg p "$work/Made" '.vault = {mode: "default-template", path: $p} | .commitRules = {tracker: "local", ticketIdRequired: true}' \
