@@ -500,7 +500,7 @@ export function statusPage(page) {
     }
     const was = failed;
     if (!r || (!r.ok && r.status !== 304)) return lost(r ? refused(r.status) : SILENT);
-    const before = !!at.kept;
+    const before = !!(answer && at.kept);
     /** The last known state is whole, so it stays until the fresh one is. */
     if (before && reading(next)) return;
     times(r);

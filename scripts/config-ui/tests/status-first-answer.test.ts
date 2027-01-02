@@ -328,14 +328,17 @@ test("14990 the page shows the last known state with its age, reads again at onc
   expect(host.cls("w21-prog").length).toBe(1);
 });
 
-test("14990 a last known answer that the page cannot draw leaves the page waiting for the fresh one", async () => {
+test("14990 a last known answer that the page cannot draw is not shown, and the first fresh one is, also while a part of it is still being read", async () => {
   const host = tab("#/status?view=breakdown");
-  let asked = 0;
+  let asked = 0, answer: (r: Response) => void = () => {};
   g.fetch = async (url: string) => {
     if (!/^\/api\/status(\?version=[^&]*)?$/.test(url)) return new Response("", { status: 404 });
-    return ++asked === 1 ? Response.json({ version: { name: "v0.9.1" } }, { headers: { "x-himmel-last-known": new Date().toISOString() } }) : new Promise<Response>(() => {});
+    return ++asked === 1 ? Response.json({ version: { name: "v0.9.1" } }, { headers: { "x-himmel-last-known": new Date().toISOString() } }) : new Promise<Response>((r) => { answer = r; });
   };
   undo.push(statusPage({ token: TOKEN, onNeeds: () => {} }).mount());
   for (const end = performance.now() + 2000; asked < 2 && performance.now() < end;) await Bun.sleep(5);
   expect([asked, host.textContent.includes("Reading the status…")]).toEqual([2, true]);
+  answer(Response.json({ ...fixture.model, owed: { state: "ok", reading: ["github"] } }, { headers: { "x-himmel-sources-at": "{}" } }));
+  for (const end = performance.now() + 2000; !host.cls("w21-prog").length && performance.now() < end;) await Bun.sleep(5);
+  expect(host.cls("w21-prog").length).toBe(1);
 });
