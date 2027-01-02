@@ -234,8 +234,6 @@ def measure(file, expect):
             pr = None
             if w.group(2) == "ready":
                 pr = re.match(r"\s*(\d+)\b", w.group(3))
-            elif w.group(2) == "worker-ready":
-                pr = re.search(r"\bpr=(\d+)\b", w.group(3))
             if pr:
                 ready.setdefault(int(pr.group(1)), t)
         for g in MERGED_LINE.finditer(text):
