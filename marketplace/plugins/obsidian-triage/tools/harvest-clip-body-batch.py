@@ -35,7 +35,7 @@ Usage:
     python harvest-clip-body-batch.py <vault-path> --firecrawl-thin [--firecrawl-budget N] [--dry-run]
         Opt-in escalation: the same, plus the paid firecrawl rung after the
         free ones, via firecrawl's /v2/scrape API. Needs FIRECRAWL_API_KEY (and
-        optionally FIRECRAWL_BASE_URL for self-hosted). Credit-conscious:
+        optionally egress.firecrawl_base_url or FIRECRAWL_BASE_URL for self-hosted). Credit-conscious:
         skips X/github/youtube (owned by cheaper paths) and caps scrape
         calls at --firecrawl-budget (default 20) per run. Default runs
         never touch firecrawl.
@@ -1208,7 +1208,7 @@ class LocalHeadlessClient:
 class FirecrawlClient:
     """Thin firecrawl /v2/scrape client (stdlib urllib — no new deps).
     Injectable for tests: override `scrape`. `base_url` defaults to the
-    hosted API but honors FIRECRAWL_BASE_URL so self-hosted firecrawl
+    hosted API but honors clip_settings.firecrawl_base_url so self-hosted firecrawl
     instances (open source, AGPL) work for operators with more budget."""
 
     name = "firecrawl"
@@ -1238,7 +1238,12 @@ class FirecrawlClient:
         api_key = (env.get("FIRECRAWL_API_KEY") or "").strip()
         if not api_key:
             return None
-        return cls(api_key, base_url=(env.get("FIRECRAWL_BASE_URL") or "").strip() or None, budget=budget,
+        try:
+            base_url = clip_settings.firecrawl_base_url(env)
+        except ValueError as e:
+            print(f"Firecrawl is not asked: {e}", file=sys.stderr)
+            return None
+        return cls(api_key, base_url=base_url, budget=budget,
                    max_credits=_env_int(env, "HARVEST_FIRECRAWL_MAX_CREDITS", FIRECRAWL_DEFAULT_MAX_CREDITS),
                    stealth=(env.get("HARVEST_FIRECRAWL_STEALTH") or "").strip() == "1")
 

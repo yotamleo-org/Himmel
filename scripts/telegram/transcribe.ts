@@ -1,10 +1,11 @@
 import { unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { homedir } from "node:os";
+import { envOrConf } from "../himmelctl/lib/behaviour-config.js";
 
 const WHISPER_DIR = process.env.WHISPER_DIR ?? join(homedir(), ".himmel", "whisper");
 const WHISPER_CLI = process.env.WHISPER_CLI ?? Bun.which("whisper-cli") ?? join(WHISPER_DIR, "whisper-cli");
-const WHISPER_MODEL = process.env.WHISPER_MODEL ?? join(WHISPER_DIR, "ggml-small.bin");
+const WHISPER_MODEL = envOrConf("WHISPER_MODEL") || join(WHISPER_DIR, "ggml-small.bin");
 const FFMPEG = process.env.FFMPEG_BIN ?? "ffmpeg";
 const RAW_TIMEOUT_MS = Number(process.env.TRANSCRIBE_TIMEOUT_MS ?? 120_000);
 const STEP_TIMEOUT_MS = Number.isFinite(RAW_TIMEOUT_MS) && RAW_TIMEOUT_MS > 0 ? RAW_TIMEOUT_MS : 120_000;

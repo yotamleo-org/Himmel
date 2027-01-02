@@ -600,8 +600,6 @@ install it starts leaves out the commit rules and names the command for you.
 | `jira.sectorField` | no | `scripts/jira/src/commands/sector.ts` | Jira custom field that holds the sector. |
 | `jira.sectorAreas` | yes | `scripts/jira/src/commands/sector-areas.ts` | Your own list of areas, once you change the recommended ones. |
 | `reports` | no | `scripts/himmelctl/lib/config-keys.json` | Report day zone and shift cut rule. |
-| `overlays.lanes` | no | `scripts/lanes/resolve.mjs` | Account-level lane overrides. |
-| `overlays.critics` | yes | `scripts/cr/critics-config.sh` | Account-level review critic overrides. |
 | `policy` | yes | `scripts/lib/load-dotenv.sh` | Gate policy scalars. |
 | `policy.FUNDED_MAX_PCT_CODEX` | yes | `scripts/lanes/funded-max-pct.mjs` | Used percent at which the Codex bank counts as spent, 1 to 100. |
 | `policy.guards` | yes | `scripts/lib/policy.mjs` | Mode of each registered guard. |
@@ -1088,7 +1086,7 @@ change; token and access config live *outside* the repo):
 | `TELEGRAM_AUTO_ACTIONS` | OFF | bridge .env *or* process env (process wins) | enables privileged bridge ops one by one, e.g. `/arm` (`arm-resume`, which sends the handover to the T3 chief thread), `/restart` (`restart`), `/mergepub` (`merge-public`) and the break-glass ops; the full op list is in the [bridge guide](telegram-bridge.md#emergency-lockdown) and [`scripts/telegram/README.md`](../scripts/telegram/README.md#break-glass-ops). The whole-value aliases `1`/`all`/`on`/`yes`/`true` enable only `arm-resume` + `restart`; every other op, `merge-public` included, must be named explicitly. An unrecognized token parses to nothing (the poller warns at startup, naming the dropped tokens) |
 | `TELEGRAM_CLAUDE_MODEL` | `route.mjs`, kind `telegram-run` | own .env | model pin for bounded bridge runs (never inherits your default) |
 | `TELEGRAM_MAX_CONCURRENT_RUNS` / `TELEGRAM_RETRY_MS` / `TELEGRAM_MAX_RETRIES` / `RUN_TIMEOUT_MS` | 2 / 15min / 3 / 30min | own .env | run concurrency/retry/deadline |
-| `WHISPER_MODEL` (+ `WHISPER_DIR`, `WHISPER_CLI`, `FFMPEG_BIN`, `TRANSCRIBE_TIMEOUT_MS`) | `ggml-small.bin` inside `WHISPER_DIR` (default `~/.himmel/whisper`) | environment of the bridge process (its `.env` file does not set it) | local voice transcription (whisper.cpp — audio never leaves the machine) |
+| `WHISPER_MODEL` (+ `WHISPER_DIR`, `WHISPER_CLI`, `FFMPEG_BIN`, `TRANSCRIBE_TIMEOUT_MS`) | `ggml-small.bin` inside `WHISPER_DIR` (default `~/.himmel/whisper`) | environment of the bridge process (its `.env` file does not set it); `WHISPER_MODEL` also in `himmel.conf` | local voice transcription (whisper.cpp — audio never leaves the machine) |
 | `TELEGRAM_ATTACHMENT_RETENTION_MS` | 7 days | own .env | attachment GC age |
 | `BRIDGE_ROOT` | `~/.claude/handover/bridge` | env | bridge session-state root |
 | `CR_PUBLIC_REPO` | `yotamleo-org/Himmel` | env | the pinned public repo `/mergepub` may merge into |

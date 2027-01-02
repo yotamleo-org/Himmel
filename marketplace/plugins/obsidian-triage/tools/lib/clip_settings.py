@@ -3,6 +3,9 @@ this vault (<vault>/.clip-settings.json). The file and its rules are described
 there."""
 import functools
 import json
+import os
+import pwd
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -74,18 +77,38 @@ def off_reason(sources, fm):
     return _first_off(sources, ("all", origin, _site_of(fm.get("source"))))
 
 
+def _egress():
+    """The egress part of config.json, {} without one. Raises when it cannot be read."""
+    home = Path(__file__).resolve().parents[5] / "scripts" / "lib" / "policy-home.cjs"
+    path = Path(pwd.getpwuid(os.getuid()).pw_dir) / ".himmel" / "config.json"
+    if home.exists() and shutil.which("node"):
+        path = Path(subprocess.run(["node", str(home), "path"], capture_output=True, text=True, check=True, timeout=20).stdout.strip())
+    if not path.exists():
+        return {}
+    return json.loads(path.read_text(encoding="utf-8")).get("egress") or {}
+
+
+def firecrawl_base_url(env):
+    """The Firecrawl server: egress.firecrawl_base_url, else FIRECRAWL_BASE_URL, else None
+    (the hosted one). Raises ValueError when the setting cannot be read, so the key never
+    goes to another server than the one that was set."""
+    try:
+        url = _egress().get("firecrawl_base_url")
+    except (OSError, ValueError, AttributeError, subprocess.SubprocessError) as e:
+        raise ValueError(f"config.json cannot be read ({type(e).__name__})") from e
+    if url is None:
+        return (env.get("FIRECRAWL_BASE_URL") or "").strip() or None
+    if not isinstance(url, str) or not url.startswith("https://"):
+        raise ValueError("egress.firecrawl_base_url in config.json must be an https address")
+    return url
+
+
 @functools.cache
 def x_api_chosen():
     """True when the user chose X's own interface (lib/x-api.mjs): then nothing
     asks FxTwitter. Also True when that cannot be read."""
     try:
-        home = Path(__file__).resolve().parents[5] / "scripts" / "lib" / "policy-home.cjs"
-        path = Path.home() / ".himmel" / "config.json"
-        if home.exists():
-            path = Path(subprocess.run(["node", str(home), "path"], capture_output=True, text=True, check=True, timeout=20).stdout.strip())
-        if not path.exists():
-            return False
-        return "x_api_posts_per_month" in (json.loads(path.read_text(encoding="utf-8")).get("egress") or {})
+        return "x_api_posts_per_month" in _egress()
     except (OSError, ValueError, AttributeError, subprocess.SubprocessError) as e:
         print(f"who reads posts on X cannot be read ({type(e).__name__}); FxTwitter is not asked", file=sys.stderr)
         return True

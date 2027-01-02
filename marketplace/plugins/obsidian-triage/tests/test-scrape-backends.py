@@ -30,6 +30,7 @@ SCRATCH = Path(tempfile.mkdtemp(dir=os.environ.get("HIMMEL_TEST_TMP") or None))
 HOME = SCRATCH / "home"
 HOME.mkdir()
 os.environ["HOME"] = str(HOME)
+os.environ["HIMMEL_POLICY_FOLLOWS_HOME"] = "1"
 LEDGER = SCRATCH / "ledger.jsonl"
 os.environ["HIMMEL_FIRECRAWL_LEDGER"] = str(LEDGER)
 

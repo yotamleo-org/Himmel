@@ -4009,6 +4009,12 @@ echo "$out_bu" | jq -e '.actual == "present" and (.detail | endswith("ggml-small
 out_bu=$(run_bu "$bu_whisper_item" "$bu_whisper/in-process-env.bin")
 echo "$out_bu" | jq -e '.actual == "present" and (.detail | endswith("in-process-env.bin"))' >/dev/null \
   || fail "status names the model set in the process environment (got: $out_bu)"
+printf 'stub-model' > "$bu_whisper/in-conf.bin"
+printf 'WHISPER_MODEL=%s\n' "$bu_whisper/in-conf.bin" > "$bu_home/.himmel/himmel.conf"
+out_bu=$(HIMMEL_CONFIG_DIR='' run_bu "$bu_whisper_item" '')
+echo "$out_bu" | jq -e '.actual == "present" and (.detail | endswith("in-conf.bin"))' >/dev/null \
+  || fail "status names the model set in himmel.conf (got: $out_bu)"
+rm "$bu_home/.himmel/himmel.conf"
 out_bu=$(run_bu "manifest.items.find((i) => i.id === 'telegram-bridge')" '')
 echo "$out_bu" | jq -e '.actual == "present" and (.detail | contains("channels/telegram/.env"))' >/dev/null \
   || fail "status reads and names the bridge's own .env file, not the one in config.json (got: $out_bu)"
