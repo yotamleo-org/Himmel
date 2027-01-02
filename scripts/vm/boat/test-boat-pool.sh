@@ -3135,6 +3135,16 @@ cut_rows() {
     check "a command that ends with 141: its code" rc_is 141
     check "a command that ends with 141: nothing is read again" not_said "connection"
 
+    new_case time-is-up
+    wrap_boat <<SH
+#!/usr/bin/env bash
+if [[ "\$1 \$*" == "exec "*" too-slow" ]]; then echo '{"exitCode":143,"timedOut":true,"stdout":"part","stderr":""}'; exit 143; fi
+exec "$CASE/bin/boat.real" "\$@"
+SH
+    run --timeout 60 -- too-slow
+    check "a command stopped at its time limit: exit 124" rc_is 124
+    check "a command stopped at its time limit: its output so far" printed part
+
     new_case cut-payload
     mkdir "$CASE/payload" && echo one >"$CASE/payload/one.txt"
     : >"$F/frames"

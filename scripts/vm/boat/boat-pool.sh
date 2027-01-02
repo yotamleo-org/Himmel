@@ -1051,7 +1051,7 @@ send_payload() {
 prepare() { if [ -n "$PAYLOAD" ]; then send_payload "$1"; else sync_tree "$1" "$WT" "$LEASE_WT"; fi; }
 run_end() {
     tail -n 1 "$1" | jq -Rr 'fromjson? | objects | select(.type == "exit" or (has("type") | not) and has("exitCode"))
-        | [.status // "exited", .exitCode // ""] | map(tostring) | join(" ")'
+        | [if .timedOut == true then "timed-out" else .status // "exited" end, .exitCode // ""] | map(tostring) | join(" ")'
 }
 run_says() { jq -rj --arg k "$2" 'if .type == $k then .data elif has($k) then .[$k] else empty end' "$1" 2>/dev/null; }
 remote() {
@@ -1077,6 +1077,7 @@ remote() {
             log "the run on $id gave no result (exit $rc); the machine is not used again"
             : >"$SCRATCH/dead.$id"
             [ "$rc" = 124 ] || rc=125 ;;
+        timed-out*) rc=124 ;;
         *) [[ ! "${end##* }" =~ ^[0-9]+$ ]] || rc="${end##* }" ;;
     esac
     if [ -n "$PAYLOAD" ]; then cat "$frames"; else
