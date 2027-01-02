@@ -259,7 +259,7 @@ check "arm --force says which values it kept" 'grep -qx "state-feed: kept from t
 bash "$CAD" arm --force --dry-run >"$TMP/keptdry.out" 2>&1
 check "arm --force --dry-run says what it would keep, not that it kept it" 'grep -qx "DRY state-feed: would keep from the runner before: GCP_WORKER_PROJECT STATE_FEED_ALARM_AFTER" "$TMP/keptdry.out" && ! grep -q "kept from" "$TMP/keptdry.out"'
 cp "$TMP/tab" "$TMP/tab.unpaused"
-sed -i '/# HIMMEL-StateChores/s/^/#2520# /' "$TMP/tab"
+sed '/# HIMMEL-StateChores/s/^/#2520# /' "$TMP/tab.unpaused" >"$TMP/tab"
 GCP_WORKER_PROJECT='' bash "$CAD" arm --force >/dev/null 2>&1
 bash "$CAD" arm --force >/dev/null 2>&1
 check "the runner of a paused job gives no value back" 'grep -q "^GCP_WORKER_PROJECT=" "$TMP/runner/state-chores-cadence.sh" && ! grep -q "^GCP_WORKER_PROJECT=" "$TMP/runner/state-feed-cadence.sh" "$TMP/runner/state-checks-cadence.sh"'
