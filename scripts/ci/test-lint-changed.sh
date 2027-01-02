@@ -65,7 +65,7 @@ git_env_scrub
 git status
 EOF
 git add -A && git commit -qm clean || exit 2
-lints main && [ "$(grep -c '^PASS ' "$t/out")" = 21 ]; say $? "a clean change passes the 21 lints"
+lints main && [ "$(grep -c '^PASS ' "$t/out")" = 20 ]; say $? "a clean change passes the 20 lints"
 
 git checkout -q -b faults main || exit 2
 key=HIMMEL
@@ -143,7 +143,7 @@ git checkout -q -b weaker main && printf 'new.%s\n' exe > scripts/x/list.txt && 
     printf '#!/usr/bin/env bash\nexit 0\n' > scripts/guardrails/check-git-env-scrub.sh && printf '#!/usr/bin/env bash\ngit status\n' > scripts/handover/unscrubbed.sh &&
     printf '#!/usr/bin/env bash\nexit 0\n' > scripts/ci/lint-changed.sh && git add -A && git commit -qm weaker && git checkout -q main && git merge -q --no-ff -m merge weaker || exit 2
 awk '/^      - name: lints of the changed lines/ { f = 1; next } f && /run: \|/ { g = 1; next } g && NF && !/^          / { exit } g { sub(/^          /, ""); print }' "$root/.github/workflows/pr.yml" > "$t/step.sh"
-mkdir -p "$t/bin" "$t/runner" && printf '#!/bin/sh\necho "version: 0.11.0"\n' > "$t/bin/shellcheck" && chmod +x "$t/bin/shellcheck" || exit 2
+mkdir -p "$t/bin" "$t/runner" && printf '#!/bin/sh\necho "version: 0.12.0"\n' > "$t/bin/shellcheck" && chmod +x "$t/bin/shellcheck" || exit 2
 step() { PATH="$t/bin:$PATH" RUNNER_TEMP="$t/runner" bash -e "$t/step.sh" > "$t/out" 2>&1; }
 ! step && red platform-dropped && red git-env-scrub; say $? "GitHub judges with the main copy, also when the change weakens the lint and this program"
 git checkout -q -b pr-clean main~1 && git merge -q --no-ff -m merge clean || exit 2

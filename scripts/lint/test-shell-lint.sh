@@ -2162,6 +2162,26 @@ for _v in 0.9.0 0.12.0; do
     fi
 done
 
+STEP22I="$TMP_ROOT/step22i.sh"
+awk '/- name: pinned shellcheck for shell-lint/ {f=1; next} f && /^      - / {exit} f' <<< "$LINT_JOB" > "$TMP_ROOT/step22i.yml"
+assert_not_contains "22i the step also runs in the CI image, which can be older than the pin" " if:" "$(cat "$TMP_ROOT/step22i.yml")"
+sed -n 's/^          //p' "$TMP_ROOT/step22i.yml" > "$STEP22I"
+mkdir -p "$STUB22H/.github/ci-image" && cp "$REPO_ROOT/.github/ci-image/requirements-shellcheck.txt" "$STUB22H/.github/ci-image/"
+cat > "$STUB22H/bin/python" <<'EOF'
+#!/bin/sh
+echo "$*" >> "$RUNNER_TEMP/pip"
+EOF
+chmod +x "$STUB22H/bin/python"
+for _v in 0.11.0 0.12.0; do
+    mkdir -p "$TMP_ROOT/run22i-$_v" && : > "$TMP_ROOT/run22i-$_v/path"
+    printf '#!/bin/sh\necho "version: %s"\n' "$_v" > "$STUB22H/bin/shellcheck"
+    OUT22I="$(cd "$STUB22H" && PATH="$STUB22H/bin:$PATH" RUNNER_TEMP="$TMP_ROOT/run22i-$_v" GITHUB_PATH="$TMP_ROOT/run22i-$_v/path" bash -e "$STEP22I" 2>&1)"; EC22I=$?
+    if [ "$EC22I" -eq 0 ]; then pass "22i the step ends well with shellcheck $_v on PATH"; else fail "22i the step ended with $EC22I" "$OUT22I"; fi
+done
+assert_contains "22i an older shellcheck is replaced from the hashed file" "--require-hashes" "$(cat "$TMP_ROOT/run22i-0.11.0/pip" 2>&1)"
+assert_contains "22i the new one comes first on PATH" "$TMP_ROOT/run22i-0.11.0/shellcheck-pinned/bin" "$(cat "$TMP_ROOT/run22i-0.11.0/path")"
+if [ ! -e "$TMP_ROOT/run22i-0.12.0/pip" ] && [ ! -s "$TMP_ROOT/run22i-0.12.0/path" ]; then pass "22i the pinned one stays as it is"; else fail "22i the pinned shellcheck was installed again" "$OUT22I"; fi
+
 if [ "$HAVE_SHELLCHECK" -eq 1 ] && python3 -I -c 'import pre_commit, identify' 2>/dev/null; then
     REUSE_DIR="$TMP_ROOT/reuse-repo"
     mkdir -p "$REUSE_DIR/z-excluded" "$TMP_ROOT/reuse-bin" "$TMP_ROOT/reuse-home" "$TMP_ROOT/reuse-pre-commit"
