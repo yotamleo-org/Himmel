@@ -2943,7 +2943,7 @@ sweep_wake() {
     printf '%s\n' "$now" > "$sweep_file" 2>/dev/null
     out="$(TICKET_STATUS_SWEEP_BUDGET=50 TICKET_STATUS_SWEEP_GRACE=5 timeout -k 2 "$sweep_timeout" bash "$sweep_cmd" 2>/dev/null 9>&-)" || src=$?  # gnu-ok: Linux-only kit
     case "$src" in
-        0) case "$out" in *'status-sweep: busy '*) ;; *) rm -f "$sweep_file.failed" ;; esac ;;
+        0) case "$out" in *'status-sweep: keys='*) rm -f "$sweep_file.failed" ;; esac ;;
         124|137) out="" ;;
         *)  out=""
             if [ ! -e "$sweep_file.failed" ]; then
