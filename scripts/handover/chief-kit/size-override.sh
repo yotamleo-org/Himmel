@@ -70,8 +70,8 @@ while [ "$#" -gt 0 ]; do
 done
 
 if [ "$VERB" != pending ]; then
-    printf '%s' "$KEY" | grep -qE '^[A-Z][A-Z0-9]*-[0-9]+$' || { echo "size-override: <KEY> must be a Jira key like PROJ-1 (got '$KEY')" >&2; exit 2; }
-    printf '%s' "$LABEL" | grep -qE '^[A-Za-z0-9._-]+$' || { echo "size-override: <label> must be a worker label like N921 (got '$LABEL')" >&2; exit 2; }
+    grep -qE '^[A-Z][A-Z0-9]*-[0-9]+$' <<< "$KEY" || { echo "size-override: <KEY> must be a Jira key like PROJ-1 (got '$KEY')" >&2; exit 2; }
+    grep -qE '^[A-Za-z0-9._-]+$' <<< "$LABEL" || { echo "size-override: <label> must be a worker label like N921 (got '$LABEL')" >&2; exit 2; }
     case "$FILES" in ''|*[!0123456789]*) echo "size-override: --files needs a whole number" >&2; exit 2 ;; esac
     case "$LINES" in ''|*[!0123456789]*) echo "size-override: --lines needs a whole number" >&2; exit 2 ;; esac
     if [ "$VERB" = note ]; then
