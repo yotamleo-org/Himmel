@@ -499,6 +499,7 @@ out=$(RACE_PATH="$COUNT_BIN" WORKTREE_ORPHAN_HOURS=6 run_wt prune --dry-run --no
 looked=$(grep -cx 7 "$TMP_ROOT/pauses")
 trees=$(git -C "$REPO" worktree list | wc -l)
 expect "10c: --pause waits before the closer looks, not before the 16 folders that plainly stay ($looked of $trees)" "$out" test "$looked" -gt 0 -a "$looked" -le $((trees - 17))
+expect "10c: a project that gets the clean-up gets its look ahead too" "" grep -qx "  scripts/lib/worktree-lookahead.py" "$SCRIPT_DIR/adopt.sh"
 out=$(run_wt prune --pause soon)
 expect "10c: --pause wants a number" "$out" grepq "$out" -F -- "--pause: needs whole seconds"
 for n in 1 2 3 4; do

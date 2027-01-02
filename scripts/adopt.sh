@@ -285,6 +285,7 @@ PORTABLE_FILES=(
   scripts/guardrails/guards.json
   scripts/lib/flags.tsv
   scripts/lib/worktree-ceiling.sh
+  scripts/lib/worktree-lookahead.py
   scripts/handover/resume.sh
   scripts/handover/resume-context.sh
   scripts/handover/bug.sh
