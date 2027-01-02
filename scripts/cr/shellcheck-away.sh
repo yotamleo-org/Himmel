@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Usage: shellcheck-away.sh open <new folder> [<worktree>] | close <folder>, from the top of a checkout; exit 3: no other machine is named, 1: none gave an answer.
 set -uo pipefail
+if type -P jq >/dev/null 2>&1; then jq() { HOME=/dev/null command jq "$@"; }; fi
 verb=${1:-} folder=${2:-} worktree=${3:-}
 case "$verb:$folder" in
     open:/* | close:/*) ;;
@@ -89,7 +90,7 @@ $(declare -f there)
 for try in 1 2; do
     said=\$(for one; do printf '%s\\0' "\${one#"\$root"/}"; done | there "bash '\$copy/$far' run '\$copy' \$places")
     rc=\$?
-    if [ "\$rc" -le 1 ] && jq -ce --arg root "\$root/" --argjson rc "\$rc" 'if type == "array" and (length > 0) == (\$rc == 1) then map(.file = \$root + .file) else error("the result and the exit do not agree") end' <<< "\$said"; then
+    if [ "\$rc" -le 1 ] && HOME=/dev/null jq -ce --arg root "\$root/" --argjson rc "\$rc" 'if type == "array" and (length > 0) == (\$rc == 1) then map(.file = \$root + .file) else error("the result and the exit do not agree") end' <<< "\$said"; then
         exit "\$rc"
     fi
     sleep "\$try"
