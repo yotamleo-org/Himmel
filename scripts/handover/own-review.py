@@ -32,7 +32,8 @@ def stop(why, code=2):
 
 
 def git(*args, ok=(0,), cwd=None):
-    done = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, errors="replace", check=False)
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    done = subprocess.run(["git", *args], cwd=cwd, env=env, capture_output=True, text=True, errors="replace", check=False)
     if done.returncode not in ok:
         stop(f"git {args[0]} failed: {done.stderr.strip()[-200:]}")
     return done.stdout.strip()
