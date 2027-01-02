@@ -1291,6 +1291,7 @@
         "pr.yml:program",
         "pr.yml:model-run",
         "pr.yml:models",
+        "pr.yml:queue-touched",
         "pr.yml:tests",
         "pr.yml:started-results",
         "test-record.yml:record",
