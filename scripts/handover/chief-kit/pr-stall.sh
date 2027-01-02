@@ -84,7 +84,7 @@ worker_for() {
     rows="$(jq -r "$JQ_W"'W[]? | [.doc, (.label // "-")] | @tsv' "$manifest" 2>/dev/null)"
     while IFS="$TAB" read -r doc label; do
         [ -r "$doc" ] || continue
-        if grep -oE '[A-Za-z0-9._/+-]+' "$doc" 2>/dev/null | grep -qxF -- "$2" || grep -Eq -- "(PR |pull/)#?$1([^0-9]|$)" "$doc" 2>/dev/null; then
+        if grep -qxF -- "$2" < <(grep -oE '[A-Za-z0-9._/+-]+' "$doc" 2>/dev/null) || grep -Eq -- "(PR |pull/)#?$1([^0-9]|$)" "$doc" 2>/dev/null; then
             printf '%s\t%s\n' "$label" "$(worker_identity "$doc" | cut -f2 | cut -d, -f1)"
             return 0
         fi
