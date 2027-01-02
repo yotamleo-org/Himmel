@@ -101,8 +101,8 @@ _rs_ql_bound() {
     local bound lib
     case "${CLAUDE_PROJECT_DIR:-}" in /*) ;; *) return 1 ;; esac
     [ -f "$RS_QL_LIB" ] || return 1
-    bound="$(cd -P "$(dirname "$RS_QL")" 2>/dev/null && pwd -P)" || return 1  # swallow-ok: a directory that cannot be entered fails this assignment and refuses
-    lib="$(cd -P "$(dirname "$RS_QL_LIB")" 2>/dev/null && pwd -P)" || return 1  # swallow-ok: a directory that cannot be entered fails this assignment and refuses
+    bound="$(cd -P "$(dirname "$RS_QL")" 2>/dev/null && pwd -P)" || return 1
+    lib="$(cd -P "$(dirname "$RS_QL_LIB")" 2>/dev/null && pwd -P)" || return 1
     [ -n "$bound" ] && [ "$bound" = "$lib" ] && [ "${RS_QL##*/}" = "${RS_QL_LIB##*/}" ]
 }
 
@@ -147,7 +147,7 @@ _rs_registration_ok() {
         . "$RS_QL_LIB" >/dev/null 2>&1 || exit 1
         _ql_enter "$RS_DOC" x >/dev/null 2>&1 || exit 1
         lock="$_QL_LOCKDIR"; doc="$_QL_DOC"
-        tok="$(_ql_token_recall "$doc" 2>/dev/null)" || exit 1  # swallow-ok: the recall note names the token file; a failed recall exits 1
+        tok="$(_ql_token_recall "$doc" 2>/dev/null)" || exit 1
         [ -n "$tok" ] || exit 1
         _ql_owner_matches "$lock" "$tok" || exit 1
         tf="$(_ql_token_file "$doc" "$tok")" || exit 1
@@ -187,7 +187,7 @@ _rs_release() {
         # shellcheck source=/dev/null
         . "$RS_QL_LIB" >/dev/null 2>&1 || exit 1
         tok="${1:-}"
-        [ -n "$tok" ] || tok="$(_ql_token_recall "$RS_DOC" 2>/dev/null)" || exit 1  # swallow-ok: the recall note names the token file; a failed recall exits 1
+        [ -n "$tok" ] || tok="$(_ql_token_recall "$RS_DOC" 2>/dev/null)" || exit 1
         [ -n "$tok" ] || exit 1
         queue_lock_release "$RS_DOC" "$tok" >/dev/null 2>&1
     ) >/dev/null 2>&1
@@ -329,7 +329,7 @@ _rs_cleanup_supervise() {
             0) why="refused: $(printf '%s' "$err" | tr '\n' ' ' | head -c 200)" ;;
             *) why="exited $rc: $(printf '%s' "$err" | tr '\n' ' ' | head -c 200)" ;;
         esac
-        printf '%s cleanup %s; the lease and this directory remain (queue-lock.sh status --sweep)\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$why" > "$dir/cleanup-failed" 2>/dev/null  # swallow-ok: the marker is a courtesy; the lease and the directory themselves are the record
+        printf '%s cleanup %s; the lease and this directory remain (queue-lock.sh status --sweep)\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$why" > "$dir/cleanup-failed" 2>/dev/null
     fi
     exit 0
 }
