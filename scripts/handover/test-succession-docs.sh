@@ -342,7 +342,7 @@ contains 'successor-start: a predecessor already gone leaves the token chain to 
 # shellcheck disable=SC2016  # literal backticks in the needle, nothing to expand
 contains 'Handing over step 4: the RELAYED message names each worker still unrelayed' "$(flat "$step4")" '`RELAYED <n> of <m>` naming any still unrelayed'
 # shellcheck disable=SC2016  # literal backticks in the needle, nothing to expand
-contains 'Handing over step 4: on relay-failed each undelivered worker gets a hand relay' "$(flat "$step4")" 'on `relay-failed`, any undelivered'
+contains 'Handing over step 4: on relay-failed each undelivered worker gets a hand relay' "$(flat "$step4")" 'on `relay-failed`, any other undelivered'
 # shellcheck disable=SC2016  # literal backticks in the needle, nothing to expand
 contains 'waiter section: on relay-failed every worker with no delivery line gets a hand relay' "$(flat "$waiter_doc")" 'On `relay-failed`, relay by hand every worker a message can reach that has no `SENDMESSAGE` line'
 # shellcheck disable=SC2016  # literal backticks in the needle, nothing to expand
