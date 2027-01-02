@@ -61,7 +61,8 @@ echo "session tracking: gone from the chief's tools"
 KP=HIMMEL
 D="$(tmpdir)" || fail "no scratch folder"
 trap 'rm -rf "$D"' EXIT
-export HOME="$D/home" HIMMEL_SECRETS_KEYRING=off HANDOVER_DIR="$D/ho" USER_SLUG=tester
+export HIMMEL_SECRETS_KEYRING=off
+export HOME="$D/home" HANDOVER_DIR="$D/ho" USER_SLUG=tester
 export NEXT_DISPATCH_GIT_DIR="$D/main" NEXT_DISPATCH_MIRROR="$D/mirror/HIMMEL" TICKET_STATUS_STATE_DIR="$D/state"
 export HIMMEL_ADMISSIONS_LEDGER="$D/none.jsonl" NEXT_DISPATCH_GH_CMD="$D/gh" NEXT_DISPATCH_JIRA_CLI="$D/core.js"
 mkdir -p "$HOME" "$HANDOVER_DIR" "$NEXT_DISPATCH_MIRROR" "$TICKET_STATUS_STATE_DIR" "$D/bucket" "$D/config/sessions" || fail "no fixture folders"
@@ -98,7 +99,7 @@ echo "dispatcher offers: $order"
 case " $order " in *" $KP-9101 "*) ;; *) grep "$KP-9101" "$D/rows"; fail "an old cloud session row still holds a ticket back" ;; esac
 [ "$order" = "$KP-9101 $KP-9102" ] || fail "the priority line no longer decides the order"
 
-kit=scripts/handover/chief-kit
+kit='scripts/handover/chief-kit'
 JIRA_DONE="$KP-9101" NEXT_DISPATCH_JIRA_CMD="$PWD/$kit/fixtures/jira-from-mirror.sh" \
     bash "$kit/next-dispatchable.sh" --top 5 --why --doc "$D/bucket/chief.md" --owners "$KP-9103" > "$D/rows" 2> "$D/err" || { cat "$D/err"; fail "the dispatcher did not run with live reads"; }
 cut -f1,2 "$D/rows" | grep "$KP-910[12]" | grep -v '^# disposition' | sed 's/^/live look: /'
@@ -130,7 +131,7 @@ chmodSync(gh, 0o755);
 const token = "e".repeat(64);
 const s = startServer({
   onIdle: () => {}, port: 0, token,
-  env: { PATH: process.env.PATH, HIMMEL_SECRETS_KEYRING: "off", CONFIG_UI_HIMMELCTL: resolve("scripts/config-ui/tests/stub-himmelctl.js"), CONFIG_UI_IDLE_MS: "60000", ...fx.env, CONFIG_UI_GH: gh },
+  env: { ...process.env, CONFIG_UI_HIMMELCTL: resolve("scripts/config-ui/tests/stub-himmelctl.js"), CONFIG_UI_IDLE_MS: "60000", ...fx.env, CONFIG_UI_GH: gh },
 });
 const body = await (await fetch(`http://127.0.0.1:${s.port}/api/agui/fleet`, { headers: { "X-Himmel-Token": token } })).json();
 for (const r of body.sessions) console.log(`${r.role} ${r.name} under ${r.parent ?? "nobody"}`);
@@ -144,7 +145,8 @@ sed 's/^/fleet page: /' "$D/page"
 [ "$(tail -1 "$D/page")" = "github asked: no" ] || fail "the fleet page still asks GitHub about cloud sessions"
 [ "$(grep -c '^worker ACME-90' "$D/page")" = 2 ] || fail "the fleet page no longer lists the local workers"
 grep -qE '^worker ACME-901-.* under HIMMEL-nextleg-.*-chief$' "$D/page" || fail "a worker on an old cloud ticket no longer hangs under its chief"
-grep -qx 'const LANES = \["native", "t3"\];' scripts/config-ui/agui-web/src/FleetMenu.tsx || fail "the fleet page still offers a cloud filter"
+web='scripts/config-ui/agui-web'
+grep -qx 'const LANES = \["native", "t3"\];' "$web/src/FleetMenu.tsx" || fail "the fleet page still offers a cloud filter"
 echo "fleet page: local sessions only"
 echo "EVIDENCE-CLAIM holds"
 exit 0
