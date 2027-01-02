@@ -34,15 +34,15 @@ supported way to return rtk to operator-triggered — expect an rc 3 SKIP then.
 | 0 | upgraded — prints `UPGRADE <name> <old> -> <new>` | continue |
 | 1 | already current | continue |
 | 2 | usage / registry / **tool not installed** | report, continue with the others — this script upgrades, it never bootstraps |
-| 3 | SKIP — no `upgrade` block, or operator-triggered only | report it in the run summary with the version gap so the operator can decide; do NOT re-run without `--unattended` |
+| 3 | SKIP — no `upgrade` block, operator-triggered only, or the release is still too young (the last line names the time it becomes eligible; the next run takes it, nobody has to act) | report it in the run summary with the version gap so the operator can decide; do NOT re-run without `--unattended` |
 | 4 | ran but the version did NOT advance | **report loudly** — the toolchain is now suspect; name the tool and the version it is stuck on |
 
-An rc 3 is not a failure — it means the entry is gated to the operator. Surface
+An rc 3 is not a failure. Without an `eligible at` line it means the entry is gated to the operator. Surface
 it as a line they can act on:
 `<tool> <old> -> <new> available; operator-triggered: bash scripts/upstreams/apply-tool-upgrade.sh <tool>`
 
 No entry is gated today (rtk is `unattended: true`), so rc 3
-should not appear from the cadence — if it does, someone gated an entry
+without an `eligible at` line should not appear from the cadence — if it does, someone gated an entry
 deliberately and the run summary is how they learn it fired.
 
 Never edit `scripts/upstreams.json` to flip an entry's `unattended` flag to get

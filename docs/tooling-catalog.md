@@ -1330,8 +1330,8 @@ repair runs locally, not in CI.
   that day, overriding its Tier B default (the entry's note records the
   reservation and the revert path). Exit codes: `0` upgraded,
   `1` already current, `2` usage/registry/**tool not installed** (it upgrades,
-  it never bootstraps), `3` SKIP (no `upgrade` block, or operator-triggered
-  only), `4` ran but the version did not advance. Hermetic test:
+  it never bootstraps), `3` SKIP (no `upgrade` block, operator-triggered
+  only, or the upgrade command exited `5`: the release is still too young), `4` ran but the version did not advance. Hermetic test:
   `test-apply-tool-upgrade.sh`.
 - `scripts/upstreams/resync-fork.sh <name> [--target <ref>] [--dry-run] [--push]`
   — the FORK counterpart, and the only honest repair for that class. When

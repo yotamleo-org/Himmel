@@ -18,7 +18,7 @@ GitHub release (drift-fix cadence; the "upgrade.command" on the
 "rtk" entry in scripts/upstreams.json points here).
 
 A release is taken only once it is 72 hours old. Before that the script
-names the time it becomes eligible and changes nothing.
+names the time it becomes eligible, changes nothing and exits 5.
 
 WHY this exists: a fresh machine gets the version pinned in
 scripts/machine-setup/installer-pins.sh, but rtk drift is measured with
@@ -233,7 +233,7 @@ if [ -z "${RTK_LATEST_TAG:-}" ] || [ -n "$PUBLISHED_AT" ]; then
   ELIGIBLE_AT="$(jq -rn --arg at "$PUBLISHED_AT" '($at | fromdateiso8601) + 72 * 3600 | if . > now then todateiso8601 else "" end')" || { echo "upgrade-rtk: release $TARGET_TAG has no readable release date, so its age is unknown -- refusing to upgrade." >&2; exit 2; }
   if [ -n "$ELIGIBLE_AT" ]; then
     echo "upgrade-rtk: release $TARGET_TAG is under 72 hours old -- eligible at $ELIGIBLE_AT, nothing changed."
-    exit 0
+    exit 5
   fi
 fi
 
