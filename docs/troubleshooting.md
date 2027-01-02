@@ -121,7 +121,7 @@ through these in order:
 4. Some sessions get no note: one that lasted less than a minute, one of a sub-agent, and one
    that ended before you switched the job on.
 
-The last line that `status` prints names what the job could not do.
+Still none? `status` names the run log. The lines in it say what the job could not do.
 
 ## Still stuck
 
