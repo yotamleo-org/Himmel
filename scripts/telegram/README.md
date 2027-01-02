@@ -253,6 +253,15 @@ so it never wedges a later `start`, see
 `docs/internals/telegram-bridge.md`'s "Launch handoff" section for the full
 three-part rule.
 
+### More than one bot
+
+The supervisor runs one `poller.ts` for the first bot and one for each name under `telegram.bots` in
+`~/.himmel/config.json` with `"on": true`. It reads that list every 5 seconds, starts and stops single bots, and
+keeps trying one that fails. `bots.ts` gives a further bot its environment: `TELEGRAM_BOT=<name>`, the bridge root
+`<bridgeRoot>/bots/<name>`, the access file `bots/<name>/access.json` beside the first one, and the key
+`TELEGRAM_BOT_TOKEN_<NAME>` from the key store. Auto-actions, approvals, chief lines, heartbeats and warnings run in
+the first bot only. User guide: [More than one bot](../../docs/telegram-bridge.md#more-than-one-bot).
+
 ### Stop the bridge
 
 ```sh

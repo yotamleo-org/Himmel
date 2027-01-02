@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Promise: --run cuts a large suite log but keeps its failure line, exit code and full log; --uncut prints all.
+# Promise: --run cuts a large suite log but keeps its failure line, exit code and full log; --uncut prints all; test-*.mjs runs with node.
 # selector: names impacted-suites.sh
 # Platform guard: POSIX bash 3.2+, coreutils and git.
 set -uo pipefail
@@ -52,6 +52,19 @@ if [ "$rc" -eq 7 ] && [ "$out" = "$full" ]; then pass "QUIET_RUN_UNCUT=1 prints 
 
 out="$(run bash "$IS" --run test-small.sh)"; rc=$?
 if [ "$rc" -eq 3 ] && [ "$out" = "small ok" ]; then pass "a small log prints unchanged"; else fail "small log: rc=$rc out='$out'"; fi
+
+printf '// a comment bash cannot read\nconsole.log("node ok");\nprocess.exit(4);\n' > "$work/fx/test-plain.mjs"
+out="$(run bash "$IS" --run test-plain.mjs)"; rc=$?
+if [ "$rc" -eq 4 ] && [ "$out" = "node ok" ]; then pass "a test named test-*.mjs runs with node"; else fail "test-plain.mjs: rc=$rc out='$out'"; fi
+
+mkdir -p "$work/fx/--check"
+cp "$work/fx/test-plain.mjs" "$work/fx/--check/test-plain.mjs"
+out="$(run bash "$IS" --run ./--check/test-plain.mjs)"; rc=$?
+if [ "$rc" -eq 4 ] && [ "$out" = "node ok" ]; then pass "a folder that looks like an option is a path"; else fail "--check/test-plain.mjs: rc=$rc out='$out'"; fi
+
+printf 'import { test } from "node:test";\ntest("one", () => {});\n' > "$work/fx/test-cases.mjs"
+out="$(run bash "$IS" --run test-cases.mjs)"; rc=$?
+if [ "$rc" -eq 0 ] && has "$out" "pass 1"; then pass "a test-*.mjs with node:test cases runs with node --test"; else fail "test-cases.mjs: rc=$rc out='$out'"; fi
 
 for cap in abc 999 0128; do
     run QUIET_RUN_MAX_BYTES="$cap" bash "$IS" --run test-small.sh >/dev/null; rc=$?

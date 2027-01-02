@@ -2054,7 +2054,20 @@ function posixVerifiedPgrepMatches(matchPattern, procRoot, env, anchor, checkout
 
 const POLLER_SWEEP_PATTERN = 'poller.ts';
 
-function posixPollerVerdict(n, source) {
+function botsSwitchedOn(ctx) {
+  let telegram;
+  try { ({ telegram } = scopeConfigPathToCtx(ctx, () => lunaConfig.load())); } catch (_e) { return 0; }
+  const bots = telegram && telegram.bots;
+  return bots && typeof bots === 'object' ? Object.entries(bots).filter(([name, b]) => /^[a-z][a-z0-9]{0,19}$/.test(name) && b && b.on === true).length : 0;
+}
+
+function posixPollerVerdict(n, source, ctx) {
+  const more = botsSwitchedOn(ctx);
+  if (more > 0 && n > 0) {
+    const want = more + 1;
+    return n === want ? { actual: 'present', detail: `${n} poller.ts processes running for this checkout, one for each bot that is switched on (${source})` }
+      : { actual: 'degraded', detail: `${n} poller.ts process(es) running for this checkout (${source}; expected ${want}, one for each bot that is switched on)` };
+  }
   if (n === 1) return { actual: 'present', detail: `1 poller.ts process running for this checkout (${source}; a supervisor parent, if any, is not counted)` };
   if (n === 0) return { actual: 'absent', detail: `0 poller.ts process(es) running for this checkout (${source}; expected exactly 1)` };
   return { actual: 'degraded', detail: `${n} poller.ts processes running for this checkout (${source}; expected exactly 1 — duplicate pollers)` };
@@ -2129,7 +2142,7 @@ function probeBridgePollerCountPosix(ctx) {
         const source = treeExcludedNotes.length > 0
           ? `via systemd MainPID process tree + system-wide sweep; excluded: ${treeExcludedNotes.join('; ')}`
           : 'via systemd MainPID process tree + system-wide sweep';
-        return posixPollerVerdict(verifiedPids.size, source);
+        return posixPollerVerdict(verifiedPids.size, source, ctx);
       }
     }
   }
@@ -2152,7 +2165,7 @@ function probeBridgePollerCountPosix(ctx) {
   const fallbackSource = fallback.excludedNotes && fallback.excludedNotes.length > 0
     ? `via pgrep -f, no systemd unit found; excluded: ${fallback.excludedNotes.join('; ')}`
     : 'via pgrep -f, no systemd unit found';
-  return posixPollerVerdict(fallback.pids.length, fallbackSource);
+  return posixPollerVerdict(fallback.pids.length, fallbackSource, ctx);
 }
 
 function probeBridgePollerCount(ctx) {
