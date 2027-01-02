@@ -192,6 +192,8 @@ has "R1b a dependency on a skipped id links nothing and is noted" "$(body S3)" '
 has "R1b a dependency on a FILED id resolves to its key" "$(body S3)" ''"$KP"'-77 blocks S3 (hard)'
 
 sed 's/10314/10315/g' "$F/base.md" > "$F/other-parent.md"
+sed -i.orig "s/^Depends on: none\./Depends on: none. $P lands first./" "$F/other-parent.md"; rm -f "$F/other-parent.md.orig"
+has "R1c the plan of another ticket mentions the parent in a slice" "$(cat "$F/other-parent.md")" "$P lands first."
 row r1c; run "$F/other-parent.md" --parent "$P" --apply
 check "R1c the plan of another ticket exits 1" 1 "$RC"; has "R1c names the parent" "$OUT" "the plan does not name its parent $P"
 check "R1c no write verb" 0 "$(writes)"

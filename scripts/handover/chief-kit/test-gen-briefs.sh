@@ -1397,6 +1397,8 @@ cgrun() {
 cg_brief() { ls "$CG/b-$1"/*-N941-cg-2026-10-08.md 2>/dev/null; }
 cg_workers nomirror "$KP-9498" scripts/x/a.sh ''; o="$(cgrun nomirror)"; rc=$?
 { [ "$rc" = 1 ] && [ -z "$(cg_brief nomirror)" ]; } && has "a key that the Jira mirror lacks gets no brief" "$o" "$KP-9498 is not in the Jira mirror" || fail "a key that the Jira mirror lacks: rc=$rc $o"
+cg_mirror "$KP"-9496 Task Medium '[]'; sed '/^key:/d' "$CG/mirror/$KP-9496.md" > "$CG/mirror/$KP-9495.md"; cg_workers nokey "$KP-9495" scripts/x/a.sh ''; o="$(cgrun nokey)"; rc=$?
+{ [ "$rc" = 1 ] && [ -z "$(cg_brief nokey)" ]; } && has "a mirror file that does not carry its key gets no brief" "$o" "$KP-9495 is not in the Jira mirror" || fail "a mirror file that does not carry its key: rc=$rc $o"
 cg_mirror "$KP"-9497 Task Medium '[]'; cg_workers outside "$KP-9497" scripts/../../other/a.sh ''; o="$(cgrun outside)"; rc=$?
 { [ "$rc" = 1 ] && [ -z "$(cg_brief outside)" ]; } && has "a write path outside the repository gets no brief" "$o" "which is outside the repository" || fail "a write path outside the repository: rc=$rc $o"
 

@@ -1039,7 +1039,14 @@ def mirror_gate(l):
     sp = l.get('series_plan')
     for k in [item[0] for item in sp['items']] if sp else l['keys']:
         root = mirror_dir(k)
-        if os.path.isfile(os.path.join(root, '.cursor.json')) and not os.path.isfile(os.path.join(root, k + '.md')):
+        if not os.path.isfile(os.path.join(root, '.cursor.json')):
+            continue
+        try:
+            with open(os.path.join(root, k + '.md'), encoding='utf-8', errors='replace') as fh:
+                front = re.match(r'---\n(.*?)\n---\n', fh.read(), re.S)
+        except OSError:
+            front = None
+        if not front or not re.search(r'^key: *"?%s"? *$' % re.escape(k), front.group(1), re.M):
             die('worker %s: %s is not in the Jira mirror (%s); check the ticket key, refresh the mirror (jira mirror), then re-run' % (l['label'], k, root))
 
 
