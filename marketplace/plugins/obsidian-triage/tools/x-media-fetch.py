@@ -1618,7 +1618,7 @@ def is_probe_candidate(fm: dict, fm_raw: str, body: str):
                     and str(fm.get("x_media_pending", "")).strip().lower() == "true")
     if fm.get("media_probe_at") and not left_pending:
         return None
-    return x
+    return None if clip_settings.x_api_chosen() else x
 
 
 def write_probe(path: Path, text: str, fm_raw: str, body: str, has_crlf: bool,
@@ -1720,7 +1720,7 @@ def reprobe_no_video(args) -> int:
         if args.backfill_articles and (not _is_article(fm) or _probe_current(fm)):
             continue
         x = is_x_source(fm.get("source", ""))
-        if x and not already_media_enriched(fm_raw):
+        if x and not already_media_enriched(fm_raw) and not clip_settings.x_api_chosen():
             todo.append((p, x))
     capped = todo[: args.limit] if args.limit > 0 else todo
     if args.dry_run or not args.live:
