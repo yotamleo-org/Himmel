@@ -28,8 +28,8 @@ if [ "$mode" = run ]; then
     else echo "vm-maintain: OK $vm updated (claude 1) and snapshotted as maint-20261107-1432; newest good recorded"; fi
 else
     if [ "${CRASH_PROBE_VM:-}" = "$vm" ]; then echo "bash: line 1: $0: No such file or directory"; echo "vmm end $*" >> "$LOG"; exit 127; fi
-    if [ "${EXPIRED_VM:-}" = "$vm" ]; then
-        echo "vm-maintain: $vm claude login EXPIRED (refresh token past its expiry) - operator: on $vm run: claude auth login  (then re-run vm-maintain.sh run $vm)"; rc=1
+    if [ "${STORED_VM:-}" = "$vm" ]; then
+        echo "vm-maintain: $vm claude login STORED (a test machine uses OpenRouter and keeps no Claude login) - operator: on $vm run: claude auth logout  (then re-run vm-maintain.sh run $vm)"; rc=1
     fi
 fi
 echo "vmm end $*" >> "$LOG"
@@ -120,11 +120,11 @@ check "C4 a VM another worker holds is skipped with a line, not failed: the next
 check "C4b the skipped VM is not probed, the next VM is run" bash -c 'grep -qF "vmm begin run vmB" "$1" && ! grep -qF "vmm begin probe vmA" "$1"' _ "$LOG"
 
 echo "== login report =="
-fresh; out=$(cadence EXPIRED_VM=vmA run --vms vmA 2>&1); rc=$?
-check "L1 an expired login is reported once with its exact command" count_in_out "claude auth login" 1
-check "L1b an expired login does not fail the pass or stop the station update" bash -c '[ "$1" -eq 0 ] && grep -qF update "$2"' _ "$rc" "$LOG"
+fresh; out=$(cadence STORED_VM=vmA run --vms vmA 2>&1); rc=$?
+check "L1 a stored login is reported once with its exact command" count_in_out "claude auth logout" 1
+check "L1b a stored login does not fail the pass or stop the station update" bash -c '[ "$1" -eq 0 ] && grep -qF update "$2"' _ "$rc" "$LOG"
 fresh; out=$(cadence run --vms vmA 2>&1); rc=$?
-check "L2 live logins are silent: no EXPIRED line" out_lacks "EXPIRED"
+check "L2 no stored login is silent: no STORED line" out_lacks "STORED"
 fresh; out=$(cadence CRASH_PROBE_VM=vmA run --vms vmA 2>&1); rc=$?
 check "L3 a probe that crashes (rc 127, no FAILED line) is a named failure, never read as an expired login" bash -c '[ "$1" -eq 1 ] && grep -qF "CADENCE FAILED vm-maintain vmA" <<<"$2" && ! grep -qF update "$3"' _ "$rc" "$out" "$LOG"
 

@@ -28,7 +28,7 @@ import { readQuota } from "./quota-sources";
 import { givenPaths, isProtected, loadFeed, readProjects, saveFeed, summarize, wholeFeed } from "./projects";
 import { appendAudit } from "./audit";
 import { journalStream, resolveJournal, resolveJournals } from "./agui/sse";
-import { procRootOf, readFleet, t3StoreFile, type Fleet } from "./agui/fleet";
+import { procRootOf, readChiefs, readFleet, t3StoreFile, type Chiefs, type Fleet } from "./agui/fleet";
 import { sessionFiles } from "./agui/journal-merge";
 import { readRollupWithJob } from "./rollup";
 import { readCostAsync } from "./cost";
@@ -842,12 +842,13 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     if (run.body !== undefined) return feedBody(run.body);
     return json({ state: "error", reason: run.error }, 502);
   }
+  const fleetScript = opts.fleetScript ?? join(CHECKOUT, "scripts/config-ui/fleet.sh");
   let fleetRun: ReturnType<typeof readFleet> | null = null;
   const warmSecretLiterals = (): void => { void freshLiterals(); };
   function fleetOnce(): ReturnType<typeof readFleet> {
     if (fleetRun) return fleetRun;
     fleetRun = readFleet({
-      script: opts.fleetScript ?? join(CHECKOUT, "scripts/config-ui/fleet.sh"), env, home: env.HOME || homedir(), now: now(),
+      script: fleetScript, env, home: env.HOME || homedir(), now: now(),
       redact: (v) => String(redactOut(v)),
     }).finally(() => { fleetRun = null; });
     warmSecretLiterals();
@@ -944,6 +945,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   const fleetServed = new Map<string, Served>();
   async function fleetRoute(req: Request): Promise<Response> {
     const url = new URL(req.url);
+    if (url.searchParams.get("part") === "chiefs") return json(redactOut(await chiefsOnce()));
     const { fleet, asOf } = await (fleetSnapRun ??= readSnapshot().finally(() => { fleetSnapRun = null; }));
     const key = url.search;
     let hit = fleetServed.get(key);
@@ -955,6 +957,15 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     const res = cached(req, etag, () => body);
     res.headers.set("x-himmel-age-ms", String(now() - asOf));
     return res;
+  }
+  let chiefsHeld: { at: number; read: Promise<Chiefs> } | null = null;
+  function chiefsOnce(): Promise<Chiefs> {
+    const t = performance.now();
+    if (chiefsHeld && t - chiefsHeld.at < FLEET_MAX_AGE_MS) return chiefsHeld.read;
+    const held = { at: t, read: readChiefs({ script: fleetScript, env }) };
+    chiefsHeld = held;
+    void held.read.then((c) => { if (c.census === "unavailable" && chiefsHeld === held) chiefsHeld = null; });
+    return held.read;
   }
   const boardServed = new Map<string, Served & { stamp: string }>();
   async function boardRoute(req: Request, doc: string): Promise<Response> {

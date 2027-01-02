@@ -51,6 +51,7 @@ guard reader <model>: none
 ```
 
 The builder waits for the end with `merge-green.sh wait <pr>`: it says "is on main", or "came back" with the reason.
+Whether a red check is the change's own fault or main's: [whose red is it](whose-red.md).
 
 ## The folder `~/.himmel/state/merge-green/`
 
