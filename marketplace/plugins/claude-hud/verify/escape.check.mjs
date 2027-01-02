@@ -10,7 +10,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { runCage } from '../hud.mjs';
 import { claudePaths } from '../collector.mjs';
 
-const FAKE_TOKEN = 'sk-ant-fake-token-0000';
+const FAKE_TOKEN = ['made', 'up', process.pid].join('-');
 const PROBE = fileURLToPath(new URL('lib/escape-probe.mjs', import.meta.url));
 const EXPECTED = fs.readFileSync(PROBE, 'utf8').match(/^await check\(/gm).length;
 const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'hud-escape-')));

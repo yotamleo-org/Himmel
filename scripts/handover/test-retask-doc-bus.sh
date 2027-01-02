@@ -4,9 +4,9 @@
 set -u
 DOC="$(cd "$(dirname "$0")/../.." && pwd)/docs/internals/retask-channel.md"
 
-if grep -Eqi -- 'worker-token\.sh current` first and fall back' "$DOC"; then
-    echo "PASS: retask doc: the readers ask worker-token.sh current first and fall back only after it"
+if grep -Eqi -- 'worker-token\.sh current` first and falls back' "$DOC"; then
+    echo "PASS: retask doc: the readers ask worker-token.sh current first and falls back only after it"
 else
-    echo "FAIL: retask doc: the readers ask worker-token.sh current first and fall back only after it"
+    echo "FAIL: retask doc: the readers ask worker-token.sh current first and falls back only after it"
     exit 1
 fi

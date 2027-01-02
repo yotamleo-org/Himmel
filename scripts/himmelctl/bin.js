@@ -7,7 +7,7 @@ const path = require('path');
 const readline = require('readline');
 const { spawnSync } = require('child_process');
 const { withProfileLock } = require('./lib/profile-lock.js');
-const { himmelIdentity, cacheDir, profileForVault, optInFlags, which, displayPath, shellQuote, nodeScriptCmd, resolveBash, primaryCheckoutRoot, inClaudeSession } = require('./lib/helpers.js');
+const { himmelIdentity, cacheDir, profileForVault, optInFlags, which, onlyMacStandIns, displayPath, shellQuote, nodeScriptCmd, resolveBash, primaryCheckoutRoot, inClaudeSession } = require('./lib/helpers.js');
 const launcherLib = require('./lib/launcher.js');
 const uninstallWrapperLib = require('./lib/uninstall-wrapper.js');
 const standaloneBundleLib = require('./lib/standalone-bundle.js');
@@ -86,6 +86,7 @@ function provBefore(p, spec) {
     '--scope', spec.scope, '--class', spec.cls, ...(spec.row ? ['--row', spec.row] : [])]);
 }
 
+const GIT_SOURCE = process.platform === 'darwin' ? 'xcode-select --install' : 'https://git-scm.com/downloads';
 const HARD_GATE_TOOLS = ['bash', 'git', 'jq', 'python3'];
 const NEW_INSTALL_TOOLS = ['jq', 'python3', 'gitleaks', 'shfmt'];
 
@@ -922,8 +923,8 @@ function missingWithLine(missing) {
 
 const PROFILE_PRESETS = {
   starter: { vaultMode: 'none', handoverMode: 'inline', alwaysOn: 'no', cadenceIds: [], bridge: 'off' },
-  luna: { vaultMode: 'default-template', handoverMode: 'inline', alwaysOn: 'no', cadenceIds: [], bridge: 'off' },
-  operator: { vaultMode: 'existing', handoverMode: 'external', alwaysOn: 'yes', cadenceIds: ['pipeline', 'qmd'], bridge: 'on' },
+  luna: { vaultMode: 'default-template', handoverMode: 'inline', alwaysOn: 'no', cadenceIds: ['t3-notes'], bridge: 'off' },
+  operator: { vaultMode: 'existing', handoverMode: 'external', alwaysOn: 'yes', cadenceIds: ['pipeline', 'qmd', 't3-notes'], bridge: 'on' },
   custom: { vaultMode: 'none', handoverMode: 'inline', alwaysOn: 'no', cadenceIds: [], bridge: 'off' },
 };
 
@@ -1447,7 +1448,7 @@ async function askQuestions(defaultScope, laneOpts, devOverlay, dryRun, short) {
       try { existingDoc = lunaConfigLib.inspect().doc; } catch (_e) { existingDoc = undefined; }
       vm = await askVm(other, existingDoc && existingDoc.vm);
     }
-    cadences = await askCadences(other, vaultMode, preset.cadenceIds, vm, existingDoc, hideCadenceIds);
+    cadences = await askCadences(other, vaultMode, preset.cadenceIds.filter((id) => id !== 't3-notes' || which('crontab')), vm, existingDoc, hideCadenceIds);
     const declinedIds = Object.keys(cadences).filter((id) => cadences[id] === 'off');
     if (declinedIds.length > 0) {
       const disarmAns = await askEnum(other, `? disarm any existing cadence jobs now for: ${declinedIds.join(', ')} (each unit's own disarm subcommand; consented, --dry-run shows it) [yes|no] (default: no)\n> `, ['yes', 'no'], 'no');
@@ -3362,6 +3363,10 @@ function t3CodeThere() {
     .filter((dir) => fs.existsSync(dir)).some((dir) => fs.readdirSync(dir).some((name) => /^T3 Code.*\.app$/.test(name)));
 }
 
+function stopsHere(args) {
+  return !args.dryRun || onlyMacStandIns();
+}
+
 async function cmdInstall(args) {
   if (args.withSearch && args.withoutSearch) {
     console.error('himmelctl: --with-search and --without-search exclude each other');
@@ -3374,7 +3379,7 @@ async function cmdInstall(args) {
   if (!installedBefore) {
     const absent = [
       [t3CodeThere(), 'T3 Code (https://t3.codes)'],
-      [which('git'), 'git (https://git-scm.com/downloads)'],
+      [which('git'), `git (${GIT_SOURCE})`],
       [['claude', 'codex', 'agy', 'gemini', 'grok'].some((bin) => which(bin)), 'an agent: Claude Code (https://claude.com/claude-code), Codex (https://developers.openai.com/codex/cli), Gemini (https://antigravity.google/product/antigravity-cli) or Grok (https://docs.x.ai/build/overview)'],
     ].filter(([there]) => !there).map(([, name]) => name);
     const tools = NEW_INSTALL_TOOLS.filter((t) => !which(t));
@@ -3382,7 +3387,7 @@ async function cmdInstall(args) {
     if (tools.length > 0) absent.push(missingWithLine(tools));
     if (absent.length > 0) {
       console.error(`himmelctl: Himmel needs T3 Code, git, at least one agent and a few programs. Nothing was installed. Install ${absent.join(', and ')}; then open a new terminal and run the same command again.`);
-      if (!args.dryRun) return 1;
+      if (stopsHere(args)) return 1;
     }
   }
   let profileAnswers = null;
@@ -3415,7 +3420,7 @@ async function cmdInstall(args) {
   if (missing.length > 0) {
     console.error(`ERROR: missing required tools: ${missingWithLine(missing)}`);
     printRemediation();
-    if (!args.dryRun) return 1;
+    if (stopsHere(args)) return 1;
   } else {
     console.log('preflight OK');
   }
@@ -3660,6 +3665,7 @@ async function cmdUninstallProject(args) {
   const afterRun = (rc) => {
     if (rc !== 0) return;
     const left = stateLib.forgetProject(dir);
+    if (left.length === 0) spawnSync(resolveBash(), [cadenceScriptPath('t3-notes'), 'disarm'], { stdio: 'inherit' });
     console.log(left.length > 0
       ? `himmelctl: himmel is out of ${dir}. It is still in: ${left.join(', ')}`
       : `himmelctl: himmel is out of ${dir}, and no other project is on its list. To take it off this computer too: himmelctl uninstall`);
