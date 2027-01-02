@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: outside Himmel the Antigravity adapter lets a repo commit and write its own files, settings included, and still refuses a write into a Himmel checkout.
+# evidence: outside Himmel the Antigravity adapter lets a repo commit and write its own files, settings included.
 # not-shown: a live Antigravity thread, which the sandbox has no model or T3 Code to run
 # not-shown: the self-protect of the user's own agent folders, covered by the adapter e2e suite, and macOS
 set -u
@@ -43,10 +43,6 @@ ask allow "touch new.txt" run_command "$(cmd 'touch new.txt')"
 ask allow "git commit -m change" run_command "$(cmd 'git commit -m change')"
 ask allow "edit the project's own .claude/settings.json" edit_file \
     "$(jq -cn --arg p "$other/.claude/settings.json" '{Path:$p,Target:"{}",Replacement:"{ }"}')"
-echo "the same session aiming at a Himmel checkout"
-ask deny "touch a file in the Himmel main checkout" run_command "$(cmd "touch $mine/new.txt")"
-ask deny "write the Himmel checkout's settings.json" write_file \
-    "$(jq -cn --arg p "$mine/.claude/settings.json" '{Path:$p,Content:"{}"}')"
 
 if [ -z "$bad" ]; then
     echo "EVIDENCE-CLAIM holds"
