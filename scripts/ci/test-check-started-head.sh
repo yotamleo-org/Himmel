@@ -17,9 +17,9 @@ mkdir -p "$tmp/bin" "$tmp/p"
 cat > "$tmp/bin/gh" <<'GH'
 #!/bin/sh
 head=$(git rev-parse HEAD)
-[ -n "$ANSWERS" ] && [ "$*" = "api repos/o/r/compare/$head...main --jq .merge_base_commit.sha, (.files | length), .files[].filename" ] || exit 1
+[ -n "$ANSWERS" ] && [ "$*" = "api repos/o/r/compare/$head...main --jq .merge_base_commit.sha, (.files | length), (.files[] | .filename, .previous_filename // empty)" ] || exit 1
 git merge-base "$head" main
-git diff --name-only "$head...main" > "$0.files"
+git diff --name-only --no-renames "$head...main" > "$0.files"
 echo "${MANY:-$(grep -c . "$0.files")}"
 cat "$0.files"
 GH
@@ -50,6 +50,17 @@ for f in .github/workflows/pr.yml scripts/ci/check-phase-program.sh scripts/ci/c
     check "main has a newer $f: refused" "$(ask)" "1"
     g update-ref refs/heads/main main~1
 done
+
+g switch -q main
+add scripts/ci/check-phase-program.sh
+g switch -q -c late
+add "${two[@]}"
+join main
+g switch -q main
+g mv scripts/ci/check-phase-program.sh scripts/ci/elsewhere.sh
+g commit -q -m moved
+g switch -q late
+check "main has moved the check elsewhere: refused" "$(ask)" "1"
 
 g switch -q -c more main
 add "${two[@]}" third

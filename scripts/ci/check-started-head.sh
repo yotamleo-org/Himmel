@@ -8,7 +8,7 @@ die() { echo "started checks: $*" >&2; exit 1; }
 git rev-parse --verify --quiet 'HEAD^2^{commit}' > /dev/null || die "the head is no merge commit, so its last commit could hide the others"
 base=$(git rev-parse --verify --quiet 'HEAD^1^{commit}') || die "the first parent of the head is missing"
 head=$(git rev-parse HEAD) || die "no head"
-answer=$(gh api "repos/$GITHUB_REPOSITORY/compare/$head...main" --jq '.merge_base_commit.sha, (.files | length), .files[].filename') || die "cannot ask where $head left main"
+answer=$(gh api "repos/$GITHUB_REPOSITORY/compare/$head...main" --jq '.merge_base_commit.sha, (.files | length), (.files[] | .filename, .previous_filename // empty)') || die "cannot ask where $head left main"
 { read -r left; read -r many; newer=$(cat); } <<< "$answer"
 [ "$left" = "$base" ] || die "the head left main at $left, not at its first parent $base"
 [ "$many" -lt 300 ] || die "main is too far ahead of $base to see what changed"
