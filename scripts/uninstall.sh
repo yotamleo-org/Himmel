@@ -82,6 +82,7 @@ Removes ONLY the fixed target set listed in scripts/install/uninstall-manifest.t
   $HOME/.claude/himmel             (or $HIMMELCTL_CACHE_DIR)         [code]
   $HOME/.himmel/observability.json (or $HIMMEL_OBSERVABILITY_CONFIG) [code]
   $HOME/.himmel/{himmel.conf,himmel.conf.local,config.json}          [state]
+  $HOME/.himmel/state/settings-history.jsonl                         [state]
   plus the other manifest-listed cadence dirs, shims, caches, leftovers,
   himmel-matching qmd boot unit, qmd fork (if confirmed), provenance
   ledger/backups, and standalone uninstaller.
@@ -276,7 +277,7 @@ load_manifest() {
       workspace-trust)  _want="file path 6" ;;
       marketplaces)     _want="marketplaces - 7" ;;
       himmelctl-cache)  _want="dir path 8" ;;
-      himmel-conf|himmel-conf-local|himmel-config-json|project-conf) _want="file path 8" ;;
+      himmel-conf|himmel-conf-local|himmel-config-json|settings-history|project-conf) _want="file path 8" ;;
       *)              _want="" ;;
     esac
     if [ -n "$_want" ]; then
@@ -376,6 +377,7 @@ _ix_qmdunit=$(m_index qmd-boot-unit) || exit 2
 _ix_conf=$(m_index himmel-conf) || exit 2
 _ix_conf_local=$(m_index himmel-conf-local) || exit 2
 _ix_conf_json=$(m_index himmel-config-json) || exit 2
+_ix_history=$(m_index settings-history) || exit 2
 _ix_pconf=$(m_index project-conf) || exit 2
 _ix_ca_backups=$(m_index config-audit-backups) || exit 2
 _ix_agy=$(m_index agy-skills-cache) || exit 2
@@ -3693,6 +3695,11 @@ else
     _stamps="$(m_path "$_ix_stamps")"
     for _stamp in marketplace jira_cli config-ui; do remove_own_file "${_stamps%/*}/$_stamp-built-tree"; done
     for _ext in "${_stamps%/*}"/external-refresh*; do [[ ${_ext##*/} =~ ^external-refresh(-[0-9]+)?\.tsv(\.[0-9]+)?$ ]] || continue; remove_own_file "$_ext"; done
+    _history="$(m_path "$_ix_history")"
+    if class_removes "$_ix_history"; then
+      remove_own_file "$_history"
+      remove_own_file "$_history.1"
+    fi
     remove_if_empty "$(m_path "$_ix_calocks")"
     _reap="$(m_path "$_ix_reap")"
     _htmp="$(m_path "$_ix_htmp")"
@@ -4447,7 +4454,7 @@ fi
 if [ "$DRY_RUN" -eq 0 ]; then
   for _mi in "${!M_ID[@]}"; do
     case "${M_KIND[$_mi]}:${M_ID[$_mi]}" in
-      dir:*|file:himmel-conf|file:himmel-conf-local|file:himmel-config-json) ;;
+      dir:*|file:himmel-conf|file:himmel-conf-local|file:himmel-config-json|file:settings-history) ;;
       *) continue ;;
     esac
     class_removes "$_mi" || continue
