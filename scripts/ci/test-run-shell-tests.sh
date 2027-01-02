@@ -898,10 +898,10 @@ fi
 
 out14j=$(env -u SUITE_TIER SUITE_TIER_MODE=fast bash "$RUNNER" --list scripts 2>&1); rc14j=$?
 n14j=$(printf '%s\n' "$out14j" | grep -c 'tier: extended (SUITE_TIER_MODE=fast)')
-if [ "$rc14j" -eq 0 ] && [ "$n14j" -eq 1 ]; then
-  pass "14j: production SUITE_TIER table classifies 1 suite in a full scan"
+if [ "$rc14j" -eq 0 ] && [ "$n14j" -eq 3 ]; then
+  pass "14j: production SUITE_TIER table classifies the 3 parts of test-check-ci.sh in a full scan"
 else
-  fail "14j: expected 1 tier skip; rc=$rc14j got $n14j"
+  fail "14j: expected 3 tier skips; rc=$rc14j got $n14j"
 fi
 
 echo "== Case 15: docs-only fast lane (--changed-since) =="
