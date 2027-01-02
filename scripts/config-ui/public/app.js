@@ -145,9 +145,10 @@ function route() {
   const old = Object.hasOwn(OLD_ROUTES, m[1]);
   const id = old ? "config" : m[1];
   currentPage = PAGES.find((p) => p.id === id) || PAGES[0];
-  const asked = old ? OLD_ROUTES[m[1]] : new URLSearchParams(m[3] || "").get("tile");
+  const query = new URLSearchParams(m[3] || "");
+  const asked = old ? OLD_ROUTES[m[1]] : query.get("tile");
   state.tile = currentPage.id === "config" && TILE_IDS.includes(asked) ? asked : null;
-  settingsUi.section = new URLSearchParams(m[3] || "").get("set");
+  settingsUi.section = query.get("set");
   if (currentPage.id === "toolhealth") {
     const q = new URLSearchParams(m[3] || ""), was = thUi.tool;
     thUi.tab = TH_TABS.includes(m[2]) ? m[2] : "overview";
@@ -274,10 +275,15 @@ async function loadFleet() {
   if (currentPage.id === "health" && (feed || otherFeed)) paint();
 }
 
+function settingsFocus() {
+  const had = document.activeElement?.closest?.(".set-list");
+  return () => { if (had) $(".set-list a[aria-current]")?.focus(); };
+}
+
 function paint() {
   const buildOpen = $("#top details")?.open;
   const focusBuild = document.activeElement === $("#top summary");
-  const focusSet = !!document.activeElement?.closest?.(".set-list");
+  const focusSettings = settingsFocus();
   const keep = document.activeElement && document.activeElement.id === "q" ? document.activeElement.selectionStart : null;
   const focusK = document.activeElement && document.activeElement.matches && document.activeElement.matches(".row-head") ? document.activeElement.dataset.k : null;
   const focusB = document.activeElement && document.activeElement.matches && document.activeElement.matches(".bhead") ? document.activeElement.dataset.b : null;
@@ -298,7 +304,7 @@ function paint() {
   const buildDetails = $("#top details");
   if (buildOpen && buildDetails) buildDetails.open = true;
   if (focusBuild) $("#top summary")?.focus();
-  if (focusSet) $(".set-list a[aria-current]")?.focus();
+  focusSettings();
   renderPages();
   $("#where").textContent = `${location.host} · ${feed && feed.target ? feed.target.scope : "?"} scope`;
   if (focusK !== null) { for (const h of document.querySelectorAll(".row-head")) if (h.dataset.k === focusK) { h.focus(); break; } }
@@ -960,6 +966,13 @@ for (const type of ["click", "auxclick"]) document.addEventListener(type, (e) =>
   });
 });
 
+const ACTS = {
+  logout, "setup-verify": runVerify,
+  "settings-save": () => writeSettings(Object.fromEntries(changesOf(settings.rows, settingsUi.draft).map((c) => [c.row.path, c.value]))),
+  "settings-undo": () => writeSettings(settingsUi.undo, true),
+  "settings-discard": () => { settingsUi = { ...newUi(), project: settingsUi.project, section: settingsUi.section }; paint(); },
+};
+const TILE_LOADS = { remote: loadRemote, project: loadSettings };
 document.addEventListener("click", (e) => {
   const b = e.target.closest("[data-act],[data-f]");
   if (!b) return;
@@ -987,8 +1000,7 @@ document.addEventListener("click", (e) => {
     if (field) field.value = "";
     return void saveSecret(b.dataset.name, "remove", null);
   }
-  if (b.dataset.act === "logout") return void logout();
-  if (b.dataset.act === "setup-verify") return void runVerify();
+  if (Object.hasOwn(ACTS, b.dataset.act)) return void ACTS[b.dataset.act]();
   if (b.dataset.act === "rebuild-stale") {
     b.disabled = true;
     return void post("/api/rebuild-stale", {}).then((r) => {
@@ -997,9 +1009,6 @@ document.addEventListener("click", (e) => {
       else b.disabled = readOnly;
     });
   }
-  if (b.dataset.act === "settings-save") return void writeSettings(Object.fromEntries(changesOf(settings.rows, settingsUi.draft).map((c) => [c.row.path, c.value])));
-  if (b.dataset.act === "settings-undo") return void writeSettings(settingsUi.undo, true);
-  if (b.dataset.act === "settings-discard") { settingsUi = { ...newUi(), project: settingsUi.project, section: settingsUi.section }; return paint(); }
   if (b.dataset.act === "remote-refresh") { remote = null; paint(); return void loadRemote(); }
   if (b.dataset.act === "refresh-health") { loadHealth(); loadFleet(); return void loadFeed(true); }
   if (b.dataset.act === "open-config") return void (location.hash = "#/health?row=" + encodeURIComponent(b.dataset.id));
@@ -1012,8 +1021,7 @@ document.addEventListener("click", (e) => {
   }
   if (b.dataset.act === "tile") {
     state.tile = state.tile === b.dataset.tile ? null : b.dataset.tile;
-    if (state.tile === "remote") loadRemote();
-    if (state.tile === "project") loadSettings();
+    TILE_LOADS[state.tile]?.();
     history.replaceState(null, "", location.pathname + location.search + "#/config" + (state.tile ? "?tile=" + state.tile : ""));
     return paint();
   }
