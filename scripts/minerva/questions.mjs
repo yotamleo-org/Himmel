@@ -18,7 +18,7 @@ const ONLY_WHEN = [
 ];
 
 const OWN_NAME = /^[a-z][a-z0-9-]{1,30}$/;
-const TAKEN = ['lines', 'check', 'today', 'docs', 'level', 'because', 'page', 'reading', 'reader', 'base'];
+const TAKEN = ['files', 'constructor', 'lines', 'check', 'today', 'docs', 'level', 'because', 'page', 'reading', 'reader', 'base'];
 
 export function questionsOf(setting) {
   const wrong = [];

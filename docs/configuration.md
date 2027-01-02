@@ -854,8 +854,8 @@ start, and once more from the finished change in `minerva check`. They are answe
 
 | Question | Name | Asked when |
 |---|---|---|
-| How often does this run, and what does it start each time? Each piece is fine, together they slow the computer down. | `often` | a timer or a service is new; in Himmel itself also a hook or a scheduled job |
-| What does nearly the same today, and why is that one not extended? | `nearest` | a timer, a service or the first table of a store is new; in Himmel itself also a hook or a scheduled job |
+| How often does this run, and what does it start each time? Each piece is fine, together they slow the computer down. | `often` | a timer or a service is new; where the folders are named as in Himmel, also a hook or a scheduled job |
+| What does nearly the same today, and why is that one not extended? | `nearest` | a timer, a service or the first table of a store is new; where the folders are named as in Himmel, also a hook or a scheduled job |
 | What goes away because of this, when, and who does it? | `leaves` | the same |
 | Who switches it on, and when? If nobody does, when is it deleted? | `switched-on` | the same |
 

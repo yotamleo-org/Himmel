@@ -51,7 +51,11 @@ ctl ticket status "$a" 'In Review' > /dev/null
 eq "sent back from review: not asked twice" 0 "$(rc_of ctl ticket status "$a" 'In Progress')"
 
 eq "an answer without what it rests on is an error" 2 "$(minerva start "$(new 'Bare')" "${small[@]}" --stays no)"
+eq "nor does the word alone count" 2 "$(minerva start "$(new 'Word alone')" "${small[@]}" --stays 'no, read:')"
+eq "nor a word that only begins with it" 2 "$(minerva start "$(new 'Read-only')" "${small[@]}" --stays 'no, read-only')"
 has "and it shows the form" 'like "no, read: src/save.js:12"' "$(cat "$T/out")"
+git init -q -b main "$T/fresh" && cp -R .himmel "$T/fresh/"
+eq "a project without a first commit: it starts" 0 "$(cd "$T/fresh" && minerva start "$(new 'The first page')" "${small[@]}")"
 eq "a guessed answer does not start" 3 "$(minerva start "$(new 'Guessed')" "${small[@]}" --stays 'no, assumed')"
 has "and it names the question" 'does something stay wrong?" is a guess' "$(cat "$T/out")"
 b=$(new 'Two players can save')
@@ -100,6 +104,10 @@ eq "raised by hand: with a reason it goes" 0 "$(minerva start "$e" "${small[@]}"
 eq "raised by hand: the program comes to the same level" 3 "$(minerva start "$e" "${small[@]}" --level 2)"
 eq "raised by hand: the same by itself" 3 "$(minerva start "$e" "${small[@]}" --lines 250)"
 eq "raised by hand: still raised when it is small again" 3 "$(minerva start "$e" "${small[@]}")"
+r=$(new 'The doors are heavy')
+minerva start "$r" "${small[@]}" --level 3 > /dev/null
+minerva start "$r" "${small[@]}" --level 2 --because 'two doors, not ten' > /dev/null
+eq "raised by hand, then lowered by one: the plan is still asked" 3 "$(minerva start "$r" "${small[@]}")"
 eq "others get something else: a plan from 50 lines on" 3 "$(minerva start "$(new 'Another start value')" "${small[@]}" --others "yes, read: src/a.js:1" --lines 60)"
 
 c=$(new 'A large change')
@@ -159,10 +167,11 @@ eq "check: a new part that nobody named is asked" 3 "$(minerva check "$l" --base
 eq "and all four questions" 4 "$(grep -c '^- --' "$T/out")"
 git checkout -qb moved
 git mv scripts/hooks/after-save.sh scripts/after-save.sh
+git commit -qm moved
+mkdir -p scripts/hooks; git mv scripts/after-save.sh scripts/hooks/after-save.sh
 echo 'save();' > src/hooks/use-save.js
-git add -A; git commit -qm moved
-mkdir -p scripts/hooks; git mv scripts/after-save.sh scripts/hooks/after-save.sh; git commit -qm back
-eq "check: a moved file and a folder of another kind ask nothing" 0 "$(minerva check "$l" --base part)"
+git add -A; git commit -qm back
+eq "check: a moved file and a folder of another kind ask nothing" 0 "$(minerva check "$l" --base HEAD~1)"
 git checkout -q work
 
 conf() { printf 'TRACKER=local\n%s\n' "$1" > .himmel/project.conf; }

@@ -9,7 +9,7 @@ import { limitsOf, questionsOf } from './questions.mjs';
 const STOPS = 'What could stop it later';
 const PARTS = ['What and where', 'Who else writes or reads it', 'What is already there, and a stop half way', 'What we accept as not solved', 'The chart', STOPS];
 const RESTS = 'What this rests on';
-const GROUND = /^(seen|read)\b[\s:,]*(\S.*)$/is;
+const GROUND = /^(seen|read)(\s*[:,]|\s)\s*.*[\p{L}\p{N}]/isu;
 const GUESS = /^(assum|guess)/i;
 const TRIED = 'What the try showed';
 const MODEL = 'The model of the two that meet';
@@ -89,7 +89,7 @@ function chiefsWord(o, found, before) {
   if (![1, 2, 3].includes(level)) throw new Wrong('--level needs 1, 2 or 3');
   if (level < floor && !o.because?.trim()) throw new Wrong(`${raised > found.level ? 'somebody set' : 'the program says'} level ${floor}; to go lower, say why with --because`);
   const byHand = level === found.level ? undefined : level;
-  const raisedTo = level < floor ? undefined : level > found.level ? level : raised || undefined;
+  const raisedTo = level > found.level ? level : level < floor ? undefined : raised || undefined;
   return { ...found, level, programSaid: found.level, raisedTo, why: `${found.why}${byHand ? `; set to ${level} by hand` : ''}${o.because ? `: ${o.because.trim()}` : ''}` };
 }
 
@@ -110,7 +110,7 @@ function missingOf(o, level, extra) {
 }
 
 const stillOpen = (kind, inWords) => (kind ? onlyWhen.filter((q) => (q.only ?? kind) === kind && !inWords?.[q.name]) : []);
-const needed = (list) => list.map((q) => `- --${q.name} "...": ${q.words} (${q.help})`).join('\n');
+const needed = (list) => list.map((q) => `- --${q.name} "...": ${q.words}${q.help && ` (${q.help})`}`).join('\n');
 
 function raisedBy(answers) {
   return questions.filter((q) => answers[q.name] === q.alarm && q.does.startsWith('level')).map((q) => [Number(q.does.slice(5)), q.words]);
