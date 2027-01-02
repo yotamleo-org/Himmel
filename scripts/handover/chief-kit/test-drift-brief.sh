@@ -40,7 +40,7 @@ export TICK_DRIFT_GH="$W/drift-gh" DRIFT_BODY_FILE="$W/body.md" DRIFT_EXPECT_REP
 HEAD_ROWS='| Name | Kind | Current pin | Target | Action |
 |---|---|---|---|---|'
 ROW_TASTE='| taste-skill-core | upstream pin | f6b7657 | 6c0b5c7 | bump the marketplace.json sha pin to 6c0b5c7 |'
-HELD_LINE='  npm:oxlint 1.93.0 (scripts/hooks/check-oxlint-complexity.sh): HELD     (latest 1.94.0 reviewed and held back: 72 h buffer)'
+HELD_LINE='  npm:oxlint 1.93.0 (scripts/lint/landmines): HELD     (latest 1.94.0 reviewed and held back: 72 h buffer)'
 
 mk_body() {
     {
@@ -125,7 +125,7 @@ grep -qxE 'D-D1-[0-9a-f]{8}' <<< "$drift_tok" && pass 'DB1c: the token keeps the
 contains 'the brief names a Needs-update row' "$(cat "$brief" 2>/dev/null)" 'taste-skill-core'
 contains 'the brief names a buffer-cleared hold row' "$(cat "$brief" 2>/dev/null)" 'oxlint'
 contains 'the brief reads the issue body, not only its metadata' "$(cat "$brief" 2>/dev/null)" '--json body'
-contains 'the brief lets an oxlint row edit its hook pin files' "$(grep '^> \*\*Writes:\*\*' "$brief" 2>/dev/null)" 'scripts/hooks/check-oxlint-hardening.sh'
+contains 'the brief lets an oxlint row edit the one file with its version' "$(grep '^> \*\*Writes:\*\*' "$brief" 2>/dev/null)" 'scripts/lint/landmines/'
 build_model="$(HOME="$W" HIMMEL_POLICY_FOLLOWS_HOME=1 node "$HERE/../../lanes/route.mjs" ask --kind build --no-lanes | jq -r '.model // empty')"
 same 'the brief names the model the router gives a build worker, and no other' "$(grep -oE 'claude-(opus|sonnet|haiku|fable)-[0-9-]+[0-9]' "$brief" | sort -u)" "${build_model:-none-from-the-router}"
 brief_before="$(cat "$brief" 2>/dev/null)"
