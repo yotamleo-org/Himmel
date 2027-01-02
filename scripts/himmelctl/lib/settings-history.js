@@ -74,8 +74,8 @@ function confPlace(link) {
   return base === 'himmel.conf.local' ? { layer: 'local', dir } : { layer: 'other' };
 }
 
-function recordConf(link, before, after, names) {
-  const { dir, ...place } = confPlace(link);
+function recordConf(link, before, after, names, station) {
+  const { dir = station, ...place } = confPlace(link);
   const changed = names.map((name) => ({ name, from: before[name] || null, to: after[name] || null })).filter(({ from, to }) => from !== to);
   record(changed.map((c) => ({ ...c, ...(CONFIG_NAMES.has(c.name) ? {} : { secret: wordFor(c) }), ...place })), dir);
 }
