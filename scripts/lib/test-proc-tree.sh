@@ -96,6 +96,7 @@ unset -f ps
 check "T14b group_members: nothing on stderr" "$(proc_tree_group_members 4242 2>&1 >/dev/null)" ""
 rc=0; proc_tree_group_alive 2147483647 || rc=$?
 check "T14 group_alive: a group without a process is gone" "$rc" "1"
+check "T14 group_members: nothing is printed on stderr" "$(proc_tree_group_members "$$" 2>&1 >/dev/null)" ""
 
 said=$(env LC_ALL=xx_NONE bash -s -- "$HERE/proc-tree.sh" 2>&1 <<'SH'
 . "$1"
