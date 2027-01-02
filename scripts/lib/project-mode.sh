@@ -144,7 +144,7 @@ project_mode_id_pattern() {
 }
 
 project_mode_id_required() {
-    local t
+    local t chosen key value
     if [ -n "${TICKET_ID_REQUIRED:-}" ]; then
         case "$TICKET_ID_REQUIRED" in
             *"
@@ -157,7 +157,14 @@ project_mode_id_required() {
         return 0
     fi
     t=$(project_mode_tracker) || return 2
-    if [ "$t" = none ]; then printf '0\n'; else printf '1\n'; fi
+    if [ "$t" = none ]; then printf '0\n'; return 0; fi
+    chosen="${TRACKER:-}${JIRA_PROJECT_KEY:-}${TICKET_ID_PATTERN:-}"
+    for key in himmel.tracker himmel.trackerPrefix; do
+        value=$(git config --get "$key") || [ $? -eq 1 ] || { echo "project-mode: git config $key cannot be read" >&2; return 2; }
+        chosen="$chosen$value"
+    done
+    if [ -z "$chosen" ]; then printf '0\n'; return 0; fi
+    printf '1\n'
 }
 
 project_mode_phases() {

@@ -5,6 +5,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildEditFields } from './edit.js';
+import { resetSectorCache } from './sector.js';
 import { request } from '../client.js';
 import { leaveCheck, type Leave } from '../release/leave.js';
 import { mechanismOf, requestedSet } from '../release/version-writes.js';
@@ -596,6 +597,29 @@ describe('edit read-back of every field it sends', () => {
     const gets = mockRequest.mock.calls.filter((c) => c[0] === 'GET' && !isSnapshot(c) && !String(c[1]).endsWith(',status'));
     expect(gets).toHaveLength(1);
     expect(gets[0][1]).toBe('/issue/ACME-1?fields=priority,summary,labels');
+  });
+
+  it('sector: fails naming the field when the read-back does not match', async () => {
+    vi.stubEnv('JIRA_SECTOR_FIELD', 'customfield_10212');
+    resetSectorCache();
+    mockImpl(async (method: string, path: string) => {
+      if (method !== 'GET') return {};
+      if (path.split('?')[0].endsWith('/context')) return { values: [{ id: '1' }] };
+      if (path.includes('/option')) return { values: [{ value: 'Lanes' }, { value: 'Docs' }] };
+      return { fields: { issuetype: { name: 'Task' }, labels: [], status: { name: 'To Do' }, customfield_10212: { value: 'Docs' } } };
+    });
+    await expect(runEdit(['--sector', 'Lanes'])).rejects.toThrow(/sector was not changed.*Lanes.*Docs/s);
+    vi.unstubAllEnvs();
+  });
+
+  it('a key without a number reaches Jira when no version is asked for', async () => {
+    readBack({ summary: 'New title' });
+    const { registerEdit } = await import('./edit.js');
+    const p = new Command();
+    p.exitOverride();
+    registerEdit(p);
+    await p.parseAsync(['node', 'jira', 'edit', '10001', '--title', 'New title']);
+    expect(mockRequest.mock.calls.some((c) => c[0] === 'PUT' && c[1] === '/issue/10001')).toBe(true);
   });
 
   it('treats a missing field in the read-back as a mismatch', async () => {
