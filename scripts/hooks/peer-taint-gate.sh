@@ -125,7 +125,7 @@ project_key() {
         -u GIT_OBJECT_DIRECTORY -u GIT_ALTERNATE_OBJECT_DIRECTORIES -u GIT_PREFIX \
         -u GIT_IMPLICIT_WORK_TREE -u GIT_GRAFT_FILE \
         -u GIT_REPLACE_REF_BASE -u GIT_SHALLOW_FILE -u GIT_CONFIG \
-        -u GIT_CONFIG_PARAMETERS -u GIT_CONFIG_COUNT git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || g="" # swallow-ok: outside a checkout the dir is its own project; a checkout git cannot read returns 1
+        -u GIT_CONFIG_PARAMETERS -u GIT_CONFIG_COUNT git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || g=""
     if [ -n "$g" ]; then canon_dir "$g"; return 0; fi
     d=$(canon_dir "$1")
     while [ -n "$d" ]; do
@@ -144,7 +144,7 @@ in_scope() {
             | (.policy // {}) | if has("peer_taint_scope") then .peer_taint_scope else ["himmel"] end
             | if . == "off" or . == "all" then .
               elif type == "array" and all(.[]; type == "string" and (. == "himmel" or startswith("/"))) then .
-              else error("bad scope") end' "$cfg" 2>/dev/null) || return 0 # swallow-ok: an unreadable scope binds every session, the deny side
+              else error("bad scope") end' "$cfg" 2>/dev/null) || return 0
     fi
     case "$sc" in '"off"') return 1 ;; '['*) ;; *) return 0 ;; esac
     if [ "$agy" = true ]; then pd="$pcwd"; else pd="${CLAUDE_PROJECT_DIR:-$pcwd}"; fi

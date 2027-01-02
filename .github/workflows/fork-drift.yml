@@ -3,8 +3,8 @@ name: fork-drift
 # Nightly upstream-drift watch. Runs the existing drift guard
 # (scripts/check-plugin-drift.sh + scripts/upstreams.json) — which
 # also covers the SHA-pinned lib fork qmd, and
-# scans every npm/bun dependency, pre-commit rev, workflow `uses:` and the
-# OXLINT_VERSION= literal via scripts/upstreams/pin-scan.py (npm registry + gh
+# scans every npm/bun dependency, pre-commit rev and workflow `uses:`
+# via scripts/upstreams/pin-scan.py (npm registry + gh
 # releases; holds in scripts/upstreams/pin-holds.json) — and, on real
 # DRIFT (guard exit 2), opens or refreshes ONE consolidated tracking issue
 # (himmel /himmel-doctor convention: never a new issue per run). exit 3
@@ -78,6 +78,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           DRY_RUN: ${{ inputs.dry_run && '1' || '0' }}
         run: bash scripts/ci/bun-audit-issues.sh
+
+      - name: One issue for the faults that makers published in what we carry
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRY_RUN: ${{ inputs.dry_run && '1' || '0' }}
+        run: python3 scripts/ci/maker-advisories.py
 
       - name: Job summary
         if: always()

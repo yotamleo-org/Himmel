@@ -83,6 +83,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
 import clip_queue  # noqa: E402
+import clip_settings  # noqa: E402
 
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -1562,12 +1563,21 @@ def write_crawled(path: Path, text: str, fm_raw: str, body: str, section: str,
         return False
     return True
 
+def _still_pending(path: Path) -> bool:
+    try:
+        fm = parse_frontmatter(read_clip(path)[0])[0]
+    except (OSError, UnicodeError):
+        return False
+    return fm is not None and _value(fm, "x_media_pending").lower() == "true"
+
+
 def find_clips(vault: Path, include_evidence: bool, include_done: bool = False):
     """Discover selectable clips. --include-evidence and --include-done are
     ORTHOGONAL pool switches (each opens exactly one gated pool, neither implies
     the other): the default inbox scan excludes _synthesis / _rejected /
     _deferred / _done / _evidence; --include-evidence adds _evidence (never its
-    _rejected subfolder); --include-done adds the graduated _done pool. A full
+    _rejected subfolder); --include-done adds the graduated _done pool, of which
+    a clip that still waits for its media is always taken. A full
     historical backfill therefore passes BOTH flags."""
     root = vault / "Clippings"
     if not root.is_dir():
@@ -1577,7 +1587,7 @@ def find_clips(vault: Path, include_evidence: bool, include_done: bool = False):
         parts = p.parts
         if "_synthesis" in parts or p.name == "_deferred.md" or p.name.endswith(".transcript.md"):
             continue
-        if "_done" in parts and not include_done:
+        if "_done" in parts and not include_done and not _still_pending(p):
             continue
         if "_evidence" in parts:
             if not include_evidence:
@@ -1617,7 +1627,7 @@ def is_probe_candidate(fm: dict, fm_raw: str, body: str):
                     and str(fm.get("x_media_pending", "")).strip().lower() == "true")
     if fm.get("media_probe_at") and not left_pending:
         return None
-    return x
+    return None if clip_settings.x_api_chosen() else x
 
 
 def write_probe(path: Path, text: str, fm_raw: str, body: str, has_crlf: bool,
@@ -1705,6 +1715,7 @@ def _probe_current(fm: dict) -> bool:
 
 def reprobe_no_video(args) -> int:
     todo = []
+    sources = clip_settings.load_sources(args.vault)
     for p in find_clips(args.vault, args.include_evidence, args.include_done):
         try:
             text, _crlf = read_clip(p)
@@ -1713,10 +1724,12 @@ def reprobe_no_video(args) -> int:
         fm, fm_raw, _body, present = parse_frontmatter(text)
         if not present or fm.get("media_probe_result") != "no-video":
             continue
+        if clip_settings.off_reason(sources, fm):
+            continue
         if args.backfill_articles and (not _is_article(fm) or _probe_current(fm)):
             continue
         x = is_x_source(fm.get("source", ""))
-        if x and not already_media_enriched(fm_raw):
+        if x and not already_media_enriched(fm_raw) and not clip_settings.x_api_chosen():
             todo.append((p, x))
     capped = todo[: args.limit] if args.limit > 0 else todo
     if args.dry_run or not args.live:
@@ -2396,6 +2409,15 @@ def main():
     if args.apply and not args.backfill_articles:
         print("x-media-fetch: --apply needs --backfill-articles", file=sys.stderr)
         sys.exit(1)
+    try:
+        sources = clip_settings.load_sources(args.vault)
+    except ValueError as e:
+        print(f"x-media-fetch: {e}", file=sys.stderr)
+        sys.exit(1)
+    off = clip_settings.off_reason(sources, {"source": "https://x.com/", "clipped_via": "any"})
+    if off:
+        print(f"x-media-fetch: {off}: nothing to do")
+        sys.exit(0)
     global RUN_DEADLINE
     recover_rc = 0
     shared_budget = False
@@ -2423,6 +2445,8 @@ def main():
             continue
         fm, fm_raw, body, present = parse_frontmatter(text)
         if not present or (args.backfill_articles and not _is_article(fm)):
+            continue
+        if clip_settings.off_reason(sources, fm):
             continue
         if args.limit > 0 and _held(fm):
             continue

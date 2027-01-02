@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: after the real installers write the himmelctl and qmd shims and a pinned qmd fork checkout, the real scripts/uninstall.sh --purge-state leaves no himmel shim in the bin dir and no qmd-daemon.service boot unit or enable link, keeps the fork and names it, and a foreign qmd, himmel, himmelctl.js and qmd-daemon.service in another home all survive.
+# evidence: after the real installers write the himmelctl and qmd shims and a pinned qmd fork checkout, the real scripts/uninstall.sh --purge-state removes the himmelctl shims and the qmd-daemon.service boot unit and enable link, keeps the fork and the qmd command with it and names both, and a foreign qmd, himmel, himmelctl.js and qmd-daemon.service in another home all survive.
 # not-shown: a full himmelctl install (bun, network and plugins are not run here; the T3 lifecycle run on a clean-room VM covers it) and macOS
 # not-shown: the qmd index and the runtime state in the home state dir, which uninstall still leaves, and a real systemd user manager (a stub systemctl stands in)
 set -u
@@ -120,9 +120,11 @@ printf "%s\n" "$out" | grep -E "ERROR|refus|halt|incomplete|local/bin|qmd" | sed
 echo "   bin dir after uninstall:"
 list_bin "$bin"
 echo "   qmd fork after uninstall: $([ -d "$fork" ] && echo present || echo absent)"
-for n in himmel himmelctl himmelctl.js qmd; do
+for n in himmel himmelctl himmelctl.js; do
     [ ! -e "$bin/$n" ] && [ ! -L "$bin/$n" ] || bad="$bad shim-$n-left-behind"
 done
+[ -f "$bin/qmd" ] || bad="$bad shim-qmd-removed"
+grep -q -F "kept: $bin/qmd — the command of the search tool, which is still there" <<<"$out" || bad="$bad shim-qmd-not-named"
 [ -d "$fork" ] || bad="$bad fork-removed"
 grep -q -F "$hm/qmd-fork (not confirmed)" <<<"$out" || bad="$bad fork-not-named"
 echo "   boot unit after uninstall: $([ -e "$unit" ] || [ -L "$unit" ] && echo present || echo absent), enable link: $([ -e "$wants" ] || [ -L "$wants" ] && echo present || echo absent)"

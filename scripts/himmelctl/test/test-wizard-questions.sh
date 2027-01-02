@@ -71,8 +71,8 @@ rc=$?
 set -e
 [ "$rc" -eq 0 ] || fail "case1: starter-profile run should succeed (got rc=$rc)"
 qs=$(count_questions "$out")
-[ "$qs" -eq 9 ] \
-  || fail "case1: starter profile + vault=none should ask 6 main questions (pluginSet is no longer asked) + cadences + disarm-consent + himmel-guard = 9 (got $qs): $out"
+[ "$qs" -eq 10 ] \
+  || fail "case1: starter profile + vault=none should ask 6 main questions (pluginSet is no longer asked) + cadences + disarm-consent + commit rules + himmel-guard = 10 (got $qs): $out"
 grepq "$out" '"schemaVersion": 2' \
   || fail "case1: cache/summary should carry schemaVersion 2 (got: $out)"
 grepq "$out" '"profile": "starter"' \
@@ -146,7 +146,7 @@ grepq "$outOp" -F '? handover [inline|external] (default: external)' \
   || fail "case2(operator): should seed handover default=external (got: $outOp)"
 grepq "$outOp" -F '(default: yes)' \
   || fail "case2(operator): should seed alwaysOn default=yes (got: $outOp)"
-grepq "$outOp" -F '? cadences — recurring scheduled jobs to arm now [pipeline,qmd,drift-fix,upstream-watch,security-audit,doctor,rollup,vault-stall,state-pulse,himmel-update|none] (default: pipeline,qmd)' \
+grepq "$outOp" -F '? cadences — recurring scheduled jobs to arm now [pipeline,qmd,drift-fix,upstream-watch,security-audit,doctor,rollup,vault-stall,t3-notes,state-pulse,himmel-update|none] (default: pipeline,qmd,t3-notes)' \
   || fail "case2(operator): should seed cadences default=pipeline,qmd, offering the requires:'none' rows too (got: $outOp)"
 grepq "$outOp" -F '? configure the telegram bridge (voice/text ingestion)? [off|on] (default: on)' \
   || fail "case2(operator): should seed bridge default=on (got: $outOp)"
@@ -454,8 +454,8 @@ rc=$?
 set -e
 [ "$rc" -eq 0 ] || fail "case7: --contribute run should succeed (got rc=$rc): $out"
 qs=$(count_questions "$out")
-[ "$qs" -eq 9 ] \
-  || fail "case7: --contribute must not change the question count (baseline 9, pluginSet no longer asked, got $qs): $out"
+[ "$qs" -eq 10 ] \
+  || fail "case7: --contribute must not change the question count (baseline 10, pluginSet no longer asked, got $qs): $out"
 grepq "$out" '"devOverlay": true' \
   || fail "case7: --contribute should record devOverlay=true (got: $out)"
 grepq "$out" -iE '\? .*contribut' \

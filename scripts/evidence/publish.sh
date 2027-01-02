@@ -674,7 +674,7 @@ install_side "$run/final/gate.json" gate.json || reject "install-failed"
 install_side "$run/final/published.json" published.json || reject "install-failed"
 ticket="$(nj field "$m" ticket)"
 # shellcheck source=scripts/lib/go-step-record.sh
-if . "$HERE/../lib/go-step-record.sh" 2>/dev/null; then  # swallow-ok: recording a step is advisory and never fails a published recording
+if . "$HERE/../lib/go-step-record.sh" 2>/dev/null; then
     go_step_record "$ticket" "$pr" "$head" recorded
 fi
 printf 'EVIDENCE-PUBLISHED %s\n' "$url"

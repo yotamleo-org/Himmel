@@ -1,6 +1,7 @@
 package integrity
 
 import (
+	"errors"
 	"maps"
 )
 
@@ -13,7 +14,10 @@ func (c *Checker) onAnchorLine(r *Record, tip, rel, blob string) (bool, error) {
 		return true, nil
 	}
 	hit, ok, err := c.inRecorded(r, "log", "--full-history", "--find-object="+blob, "--format=%H", "-n", "1", tip, "--", ":(top)"+rel)
-	return ok && hit != "", err
+	if err == nil && !ok {
+		err = errors.New("git could not read the history of the file")
+	}
+	return err == nil && hit != "", err
 }
 
 // releaseHasBytes is the release-channel rule: the newest local release tag on
@@ -94,13 +98,15 @@ func (c *Checker) resolveMismatch(r *Record, rel, actual string) Verdict {
 		return deny(rel, err.Error())
 	}
 	if atTip != actual && !c.releaseHasBytes(cur, tip, rel, actual) {
-		return deny(rel, "not the anchor tip")
+		return deny(rel, offAnchorTip)
 	}
 	if _, ok, err := c.inRecorded(cur, "merge-base", "--is-ancestor", cur.Anchor, tip); err != nil || !ok {
 		return deny(rel, "anchor rewind")
 	}
-	if on, err := c.onAnchorLine(cur, tip, rel, pinnedBlob); err != nil || !on {
-		return deny(rel, "pinned blob is not on the anchor line")
+	if on, err := c.onAnchorLine(cur, tip, rel, pinnedBlob); err != nil {
+		return deny(rel, err.Error())
+	} else if !on {
+		return deny(rel, pinOffLine)
 	}
 	next := *cur
 	next.Pins = maps.Clone(cur.Pins)

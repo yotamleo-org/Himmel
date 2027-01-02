@@ -587,7 +587,7 @@ def load_json(path, what):
         with open(path, encoding="utf-8") as fh:
             data = json.load(fh)
     except (OSError, ValueError) as e:
-        raise ValueError("unreadable %s %s: %s" % (what, path, e))
+        raise ValueError("unreadable %s %s: %s" % (what, path, e)) from e
     if not isinstance(data, list) or not all(isinstance(r, dict) for r in data):
         raise ValueError("%s %s is not a JSON list of objects" % (what, path))
     return data

@@ -606,8 +606,7 @@ const DESIGN_ADDONS = {
   'design-a11y': ['platform-design-skills@himmel'],
   'design-diagram': ['diagram-design@himmel', 'archify@himmel', 'builder-visual@himmel'],
   'design-slides': ['frontend-slides@himmel'],
-  'design-reference': ['taste-skill-core@himmel', 'design-dna@himmel', 'anydesign@himmel', 'anthropic-design-skills@himmel',
-    'popular-web-designs@himmel', 'design-md@himmel', 'hermes-artifact-design@himmel'],
+  'design-reference': ['taste-skill-core@himmel', 'design-dna@himmel', 'anydesign@himmel', 'anthropic-design-skills@himmel'],
   'design-trial': ['hallmark@himmel'],
 };
 
@@ -2105,7 +2104,6 @@ const CAPABILITIES = ['go', 'merge', 'ship', 'fleet', 'release', 'infra', 'house
 const CHIEF_RULES = {
   'Bash(bash scripts/handover/chief-kit/go.sh:*)': 'go',
   'Bash(bash scripts/handover/chief-kit/ready-check.sh:*)': 'go',
-  'Bash(bash scripts/handover/chief-kit/ready-go.sh:*)': 'go',
   'Bash(bash scripts/handover/merge-on-green.sh:*)': 'merge',
   'Bash(bash scripts/handover/merge-fork-pr.sh:*)': 'merge',
 };
@@ -2145,7 +2143,7 @@ test('the chief profile renders chiefAllow', () => {
 
 for (const [shape, rule] of [
   ['a directory glob', 'Bash(bash scripts/handover/chief-kit/*)'],
-  ['a different chief-kit script', 'Bash(bash scripts/handover/chief-kit/auto-go.sh:*)'],
+  ['a different chief-kit script', 'Bash(bash scripts/handover/chief-kit/relay-batch.sh:*)'],
   ['an absolute go path', 'Bash(bash /home/u/himmel/scripts/handover/chief-kit/go.sh:*)'],
   ['the anchor variable form', 'Bash(bash "$HIMMEL_REPO/scripts/handover/chief-kit/go.sh":*)'],
   ['a timeout wrapper', 'Bash(timeout 90 bash scripts/handover/chief-kit/ready-check.sh:*)'],

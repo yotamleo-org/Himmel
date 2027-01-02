@@ -83,8 +83,8 @@ elif case == "class":
             print(f"{r} (state): Uninstall cell does not say --purge-state removes it: {cell}")
         elif c == "keep" and not re.match(r"(Kept|Never touched)", cell):
             print(f"{r} (keep): Uninstall cell does not start with Kept or Never touched: {cell}")
-        elif c == "code" and re.match(r"(Kept|Never)", cell):
-            print(f"{r} (code): Uninstall cell says it stays: {cell}")
+        elif c == "code" and not re.match(r"(Removed?|Unloaded and removed|Restored|Strip(ped)?)\b", cell):
+            print(f"{r} (code): Uninstall cell does not start with what uninstall does to it: {cell}")
 elif case == "undo":
     if "updating.md#undo" not in text:
         print("the page does not link to updating.md#undo")
@@ -125,6 +125,9 @@ if [ -f "$PAGE" ]; then
 
   sed "s/${tick}--purge-state${tick} removes /${tick}--purge-state${tick} removes nothing, not /g" "$PAGE" >"$TMP/page-nothing.md"
   if [ -n "$(check class "$TMP/page-nothing.md" "$MANIFEST")" ]; then ok "5e CONTROL: a state row saying --purge-state removes nothing fails case 3"; else bad "5e CONTROL: a state row saying --purge-state removes nothing passed case 3"; fi
+
+  sed "/${tick}himmelctl-cache${tick}/s/| Removed |/| Not removed yet |/" "$PAGE" >"$TMP/page-notyet.md"
+  if [ -n "$(check class "$TMP/page-notyet.md" "$MANIFEST")" ]; then ok "5f CONTROL: a code row that says it is not removed fails case 3"; else bad "5f CONTROL: a code row that says it is not removed passed case 3"; fi
 else
   bad "5b/5c CONTROL: page missing: $PAGE"
 fi

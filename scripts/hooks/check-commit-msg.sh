@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Validates commit message format.
-# Required: conventional commit  type[(scope)]: message
+# Required: conventional commit  type[(scope)]: message, when project_mode_conventional says so
 # Skips: merge commits and revert commits. fixup/squash skip only the shape check.
 
 # Resolve the message file, and FAIL CLOSED when there is not one.
@@ -20,12 +20,15 @@
 # attestation-trailer WARNING below into a refusal. Only himmel's own
 # .pre-commit-config.yaml sets it; adopter hooks and CI's commit-range replay
 # (scripts/ci/check-commit-range.sh) run without it and only warn.
+[ "${BASH_SOURCE[0]}" != "$0" ] || COMMIT_GATE_MODE=""
 TICKET_OPTIONAL=0
 ATTEST_REFUSE=0
+TITLE_OF=commit
 while [ $# -gt 0 ]; do
   case "$1" in
     --ticket-optional) TICKET_OPTIONAL=1; shift ;;
     --attest-refuse) ATTEST_REFUSE=1; shift ;;
+    --pull-request) TITLE_OF=pull-request; shift ;;
     *) break ;;
   esac
 done
@@ -42,17 +45,21 @@ if [ -z "${COMMIT_MSG_FILE}" ] || [ ! -f "${COMMIT_MSG_FILE}" ] || [ ! -r "${COM
   echo "  made it certify every commit." >&2
   exit 1
 fi
-if ! COMMIT_MSG=$(cat "${COMMIT_MSG_FILE}" 2>/dev/null); then
+if ! COMMIT_MSG=$(< "${COMMIT_MSG_FILE}") 2>/dev/null; then
   echo "COMMIT REJECTED: could not read the commit-message file '${COMMIT_MSG_FILE}'." >&2
   echo "  This is a HOOK WIRING fault, not a bad message (see above)." >&2
   exit 1
 fi
-SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+case "${BASH_SOURCE[0]}" in
+  */*) SCRIPT_DIR="${BASH_SOURCE[0]%/*}" ;;
+  *) SCRIPT_DIR=. ;;
+esac
+SCRIPT_DIR="$(CDPATH='' cd -- "${SCRIPT_DIR:-/}" && pwd)"
 
 # shellcheck source=../lib/load-dotenv.sh
 # shellcheck disable=SC1091
-if . "$SCRIPT_DIR/../lib/load-dotenv.sh" 2>/dev/null; then
-  load_dotenv TICKET_ID_REQUIRED TICKET_ID_PATTERN TICKET_ID_EXEMPT_AUTHORS JIRA_PROJECT_KEY TRACKER || true
+if [ -z "${COMMIT_GATE_MODE:-}" ] && . "$SCRIPT_DIR/../lib/load-dotenv.sh" 2>/dev/null; then
+  load_dotenv TICKET_ID_REQUIRED TICKET_ID_PATTERN TICKET_ID_EXEMPT_AUTHORS JIRA_PROJECT_KEY TRACKER CONVENTIONAL_COMMITS || true
 fi
 
 warn_negative_existence_claims() {
@@ -60,6 +67,7 @@ warn_negative_existence_claims() {
   local neg_re="we don't have|doesn't exist|isn't implemented|no [A-Za-z0-9_./-]+( [A-Za-z0-9_./-]+){0,3} found"
   # shellcheck disable=SC2016 # single-quoted on purpose — the backtick is a literal regex char, not an expansion
   local evidence_re='`[^`]+`|(^|[^A-Za-z0-9_.-])[A-Za-z0-9_.-]+/[A-Za-z0-9_./-]*\.[A-Za-z0-9]+|(^|[^A-Za-z0-9_])(scripts|docs|src|lib|test|tests|marketplace|templates)/|rg |grep |JQL|gh '
+  grep -Eiq "$neg_re" <<< "$msg" || return 0
   local lines=()
   local line
   while IFS= read -r line; do
@@ -94,6 +102,8 @@ ATTEST_SEC_FIRED=0
 ATTEST_PLAT_FIRED=0
 warn_nonconforming_attestation_trailers() {
   local msg="$1"
+  grep -Eiq '^[[:space:]]*(Security reviewed|Platforms tested):' <<< "$msg"
+  [ $? -ne 1 ] || return 0
 
   local sec_skip_re='^[[:space:]]*\[skip security-review\]'
   local sec_token_re='(manual|claude-code-security-review|pr-review-toolkit|ad-hoc)([[:space:]]|$|[.,;])'
@@ -110,7 +120,7 @@ warn_nonconforming_attestation_trailers() {
   fi
 
   local plat_skip_re='^[[:space:]]*\[skip platforms-check\]'
-  local plat_token_re='(linux|windows|macos|ubuntu|debian|fedora|arch|mac|darwin|wsl|posix|gitbash|git-bash|powershell|pwsh)'
+  local plat_token_re='(linux|macos|ubuntu|debian|fedora|arch|mac|darwin|posix)'
   local plat_trailer_re='^[[:space:]]*Platforms tested:'
   local plat_attest_re="${plat_trailer_re}[[:space:]]*${plat_token_re}([^[:alnum:]]|$)"
   local plat_trailer_hit plat_skip_hit plat_attest_hit
@@ -125,7 +135,7 @@ warn_nonconforming_attestation_trailers() {
 }
 warn_nonconforming_attestation_trailers "${COMMIT_MSG}" || true
 
-if git rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1; then
+if [ "$TITLE_OF" = commit ] && git rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1; then
   exit 0
 fi
 
@@ -141,9 +151,10 @@ if [ "$ATTEST_REFUSE" -eq 1 ] && { [ "$ATTEST_SEC_FIRED" -eq 1 ] || [ "$ATTEST_P
   exit 1
 fi
 
-FIRST_LINE=$(printf '%s\n' "${COMMIT_MSG}" | head -1)
+FIRST_LINE="${COMMIT_MSG%%$'\n'*}"
+REVERT_RE='^Revert ".+"$'
 
-if printf '%s\n' "${FIRST_LINE}" | grep -Eq '^Revert ".+"$'; then
+if [[ "${FIRST_LINE}" =~ ${REVERT_RE} ]]; then
   REVERT_LINE=$(printf '%s\n' "${COMMIT_MSG}" | grep -E '^This reverts commit ([0-9a-fA-F]{40}|[0-9a-fA-F]{64})(\.|, reversing)$' | head -1)
   if [ -n "${REVERT_LINE}" ]; then
     REVERTED_HASH="${REVERT_LINE#This reverts commit }"
@@ -153,13 +164,13 @@ if printf '%s\n' "${FIRST_LINE}" | grep -Eq '^Revert ".+"$'; then
     fi
   fi
 fi
-case "${FIRST_LINE}" in
-  fixup!*|squash!*) SKIP_CONVENTIONAL=1 ;;
+case "${TITLE_OF}:${FIRST_LINE}" in
+  commit:fixup!*|commit:squash!*) SKIP_CONVENTIONAL=1 ;;
   *) SKIP_CONVENTIONAL=0 ;;
 esac
 
-STRIPPED=$(printf '%s\n' "${COMMIT_MSG}" | sed '/^#/d' | sed '/^[[:space:]]*$/d')
-if [ -z "${STRIPPED}" ]; then
+grep -Eqv '^#|^[[:space:]]*$' <<< "${COMMIT_MSG}"
+if [ $? -eq 1 ] && [ "$TITLE_OF" = commit ]; then
   exit 0
 fi
 
@@ -176,9 +187,9 @@ agent_session() {
 
 if [ "${SKIP_CONVENTIONAL}" -eq 0 ]; then
   if agent_session; then
-    MODEL_TRAILER_RE='^[[:space:]]*Co-Authored-By:.*(claude|opus|sonnet|haiku|fable|gpt|codex|gemini|glm)'
-    MODEL_TRAILER_HIT=$(printf '%s\n' "${COMMIT_MSG}" | sed 's/<[^>]*>//g' | grep -Ei "${MODEL_TRAILER_RE}")
-    if [ -z "${MODEL_TRAILER_HIT}" ]; then
+    if ! awk '{ gsub(/<[^>]*>/, ""); $0 = tolower($0) }
+        /^[[:space:]]*co-authored-by:.*(claude|opus|sonnet|haiku|fable|gpt|codex|gemini|glm)/ { hit = 1 }
+        END { exit !hit }' <<< "${COMMIT_MSG}"; then
       if [ "$ATTEST_REFUSE" -eq 1 ]; then
         echo "COMMIT REJECTED: this commit comes from an agent session and its message has no 'Co-Authored-By:' trailer naming a model." >&2
         echo "  Fix: Co-Authored-By: <model name> <noreply@anthropic.com>" >&2
@@ -189,9 +200,18 @@ if [ "${SKIP_CONVENTIONAL}" -eq 0 ]; then
   fi
 fi
 
+PROJECT_MODE_LIB="$SCRIPT_DIR/../lib/project-mode.sh"
+# shellcheck source=../lib/project-mode.sh
+# shellcheck disable=SC1091
+if ! { [ -r "$PROJECT_MODE_LIB" ] && . "$PROJECT_MODE_LIB"; } 2>/dev/null; then
+  echo "COMMIT REJECTED: the ticket gate's resolver is missing: ${PROJECT_MODE_LIB}" >&2
+  echo "  Re-run himmel's scripts/adopt.sh on this repo to install it beside this hook." >&2
+  exit 1
+fi
+
 CONVENTIONAL_RE='^(feat|fix|chore|docs|refactor|test|style|perf|ci|build|revert)(\([^)]+\))?!?:[[:space:]]+[^[:space:]].+'
 
-if [ "${SKIP_CONVENTIONAL}" -eq 0 ] && ! printf '%s\n' "${FIRST_LINE}" | grep -Eq "${CONVENTIONAL_RE}"; then
+if [ "${SKIP_CONVENTIONAL}" -eq 0 ] && project_mode_conventional "$TITLE_OF" && [[ ! "${FIRST_LINE}" =~ ${CONVENTIONAL_RE} ]]; then
   echo ""
   echo "COMMIT REJECTED: message does not match conventional commit format."
   echo ""
@@ -199,6 +219,11 @@ if [ "${SKIP_CONVENTIONAL}" -eq 0 ] && ! printf '%s\n' "${FIRST_LINE}" | grep -E
   echo "  Ticket:    required once you chose a ticket system; TICKET_ID_REQUIRED=0 opts out"
   echo ""
   echo "  Types: feat fix chore docs refactor test style perf ci build revert"
+  echo "  This is Conventional Commits, the common standard: the history stays clear"
+  echo "  and release notes can be made from it. Switch it off for this project:"
+  echo "    himmelctl config set commit.conventional off"
+  echo "  or keep it for pull requests only:"
+  echo "    himmelctl config set commit.conventional pull-requests"
   echo ""
   echo "  Examples:"
   echo "    feat(auth): [#12] add JWT validation"
@@ -210,15 +235,7 @@ if [ "${SKIP_CONVENTIONAL}" -eq 0 ] && ! printf '%s\n' "${FIRST_LINE}" | grep -E
   exit 1
 fi
 
-PROJECT_MODE_LIB="$SCRIPT_DIR/../lib/project-mode.sh"
-# shellcheck source=../lib/project-mode.sh
-# shellcheck disable=SC1091
-if ! { [ -r "$PROJECT_MODE_LIB" ] && . "$PROJECT_MODE_LIB"; } 2>/dev/null; then
-  echo "COMMIT REJECTED: the ticket gate's resolver is missing: ${PROJECT_MODE_LIB}" >&2
-  echo "  Re-run himmel's scripts/adopt.sh on this repo to install it beside this hook." >&2
-  exit 1
-fi
-if ! PROJECT_MODE=$(project_mode_env); then
+if ! PROJECT_MODE=${COMMIT_GATE_MODE:-$(project_mode_env)}; then
   echo "COMMIT REJECTED: the project mode is invalid (message above, from scripts/lib/project-mode.sh)." >&2
   exit 1
 fi
@@ -233,10 +250,9 @@ if [ "${TICKET_OPTIONAL}" = 1 ]; then
   exit 0
 fi
 TICKET_REQUIRED_RAW="${PM_REQUIRED}"
-TICKET_REQUIRED=$(printf '%s' "${TICKET_REQUIRED_RAW}" | tr '[:upper:]' '[:lower:]')
-case "${TICKET_REQUIRED}" in
-  0|false|off|no) exit 0 ;;
-  1|true|on|yes) ;;
+case "${TICKET_REQUIRED_RAW}" in
+  0|[Ff][Aa][Ll][Ss][Ee]|[Oo][Ff][Ff]|[Nn][Oo]) exit 0 ;;
+  1|[Tt][Rr][Uu][Ee]|[Oo][Nn]|[Yy][Ee][Ss]) ;;
   *)
     echo "COMMIT REJECTED: invalid TICKET_ID_REQUIRED='${TICKET_REQUIRED_RAW}'. Use 1/true/on/yes or 0/false/off/no." >&2
     exit 1
@@ -257,17 +273,27 @@ if [ -z "${AUTHOR_NAME}" ]; then
   AUTHOR_NAME=${AUTHOR_IDENT%% <*}
 fi
 EXEMPT_AUTHORS="${TICKET_ID_EXEMPT_AUTHORS:-dependabot[bot],dependabot}"
+lower() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
+same_name() {
+  local r=1
+  [ -n "$1" ] && [ -n "$2" ] || return 1
+  shopt -s nocasematch
+  [[ "$1" == "$2" ]] && r=0
+  shopt -u nocasematch
+  [ "$r" -eq 0 ] && [ "$(lower "$1")" = "$(lower "$2")" ]
+}
 AUTHOR_EXEMPT=0
 TRUSTED_AUTHOR_EXEMPT=0
 OLD_IFS=$IFS
 IFS=','
 set -f
 for EXEMPT_AUTHOR in $EXEMPT_AUTHORS; do
-  EXEMPT_AUTHOR=$(printf '%s' "$EXEMPT_AUTHOR" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
-  if [ -n "$EXEMPT_AUTHOR" ] && [ "$(printf '%s' "$AUTHOR_NAME" | tr '[:upper:]' '[:lower:]')" = "$(printf '%s' "$EXEMPT_AUTHOR" | tr '[:upper:]' '[:lower:]')" ]; then
+  EXEMPT_AUTHOR="${EXEMPT_AUTHOR#"${EXEMPT_AUTHOR%%[![:space:]]*}"}"
+  EXEMPT_AUTHOR="${EXEMPT_AUTHOR%"${EXEMPT_AUTHOR##*[![:space:]]}"}"
+  if same_name "$AUTHOR_NAME" "$EXEMPT_AUTHOR"; then
     AUTHOR_EXEMPT=1
   fi
-  if [ -n "$EXEMPT_AUTHOR" ] && [ -n "${TICKET_ID_TRUSTED_AUTHOR:-}" ] && [ "$(printf '%s' "$TICKET_ID_TRUSTED_AUTHOR" | tr '[:upper:]' '[:lower:]')" = "$(printf '%s' "$EXEMPT_AUTHOR" | tr '[:upper:]' '[:lower:]')" ]; then
+  if same_name "${TICKET_ID_TRUSTED_AUTHOR:-}" "$EXEMPT_AUTHOR"; then
     TRUSTED_AUTHOR_EXEMPT=1
   fi
 done
@@ -279,11 +305,17 @@ fi
 
 TICKET_PATTERN="${PM_PATTERN}"
 
-printf '%s\n' "${COMMIT_MSG}" | grep -Eq "${TICKET_PATTERN}"
+grep -Eq "${TICKET_PATTERN}" <<< "${COMMIT_MSG}"
 rc=$?
 if [ "$rc" -ne 0 ]; then
   if [ "$rc" -eq 2 ]; then
     echo "COMMIT REJECTED: invalid TICKET_ID_PATTERN regex: ${TICKET_PATTERN}" >&2
+  elif [ "${PM_TRACKER}" = github ] && [ "${TICKET_PATTERN}" = "$(TICKET_ID_PATTERN='' TRACKER=github project_mode_id_pattern)" ]; then
+    echo "Commit refused: it names no ticket." >&2
+    echo "Your tickets are the GitHub issues of this project. Name one, like this:" >&2
+    echo "  fix: the player no longer falls through the floor (#12)" >&2
+    echo "No ticket yet? Ask your agent to make one." >&2
+    ! agent_session || echo 'For the agent: "gh issue list" shows the open tickets, "gh issue create" makes a new one.' >&2
   else
     echo "COMMIT REJECTED: no ticket reference matched: ${TICKET_PATTERN}" >&2
     echo "  That is the only pattern in force. It is chosen in this order:" >&2

@@ -240,6 +240,7 @@ pidfile_pids() {
   pol=$(printf '%s\n' "$content" | sed -n 's/.*"poller"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p') || pol=""
   if [ -n "$sup" ]; then printf '%s\n' "$sup"; fi
   if [ -n "$pol" ]; then printf '%s\n' "$pol"; fi
+  printf '%s\n' "$content" | sed -n 's/.*"bots"[[:space:]]*:[[:space:]]*\[\([0-9,]*\)\].*/\1/p' | tr ',' '\n'
   return 0
 }
 

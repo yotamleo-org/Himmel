@@ -63,9 +63,8 @@ chief's GO stays the merge trust. Panel findings stay
 ADVISORY blocking-candidates (junior models advise, Claude adjudicates; the
 gate stays Claude-only). The chief re-checks the PR at the exact reviewed head
 and writes a GO file with `chief-kit/go.sh` on the operator's authority. The
-operator can tell the chief to hold any PR. A native worker then runs
-`merge-on-green.sh --go <GO file>` (exit 17 without it). The chief merges a
-non-native-lane worker's PR with `merge-on-green.sh`. An adapter-repo worker stops at
+operator can tell the chief to hold any PR. GitHub merges a
+himmel change once its checks are green; `merge-on-green.sh` merges none (exit 17). An adapter-repo worker stops at
 `READY`; the chief merges its PR with `merge-fork-pr.sh`.
 
 **PASS/FAIL semantics:** fail-closed on the verdict-presence axis. A judge's GO at
@@ -80,7 +79,7 @@ exact head with `write-verdict.sh lane-pr<n> GO|NO-GO <head> --lane --pr <n>
 --evidence-file <file> --model <id> --effort <level>`, a signed record at
 `<go root>/lane/<user>/<bucket>/verdicts/lane-pr<n>/lane.md` carrying the header
 line `lane-rubric: R1-R4`. It is not merge trust: no merge-trust reader (go.sh
-`--trust-reviewed`, go-batch, auto-go, cr-disposition) reads under
+`--trust-reviewed`, cr-disposition) reads under
 `<go root>/lane/`. The trust-tier count (§5) reads these records + git history
 (NOT the CR ledger, which carries critic findings, not lane verdicts).
 
@@ -104,9 +103,9 @@ mechanic invoked is a shipped instrument.
 
 | Artifact class | Chain (shipped instruments only) | Posture (panel avail. / verdict presence) | Human checkpoint |
 |---|---|---|---|
-| Code diff (Claude lane) | pre-push deterministic gates → `/pr-check` full lane → chief GO at the reviewed head → `merge-on-green.sh` | panel fail-open; verdict/marker fail-closed | chief's GO (on the operator's authority) |
-| Code diff (Codex lane) | lane gate = full lane + lane rubric, validating session adjudicates and records the lane verdict, checked by ready-check item 22 → chief GO at the reviewed head → `merge-on-green.sh` | panel fail-open; verdict/marker fail-closed (verdict-presence axis — §3) | chief's GO (on the operator's authority) |
-| Docs-only diff | docs-audit lane (never-zero-CR) → chief GO at the reviewed head → `merge-on-green.sh` | verdict/marker fail-closed | chief's GO (on the operator's authority) |
+| Code diff (Claude lane) | pre-push deterministic gates → `/pr-check` full lane → chief GO at the reviewed head → GitHub merges | panel fail-open; verdict/marker fail-closed | chief's GO (on the operator's authority) |
+| Code diff (Codex lane) | lane gate = full lane + lane rubric, validating session adjudicates and records the lane verdict, checked by ready-check item 22 → chief GO at the reviewed head → GitHub merges | panel fail-open; verdict/marker fail-closed (verdict-presence axis — §3) | chief's GO (on the operator's authority) |
+| Docs-only diff | docs-audit lane (never-zero-CR) → chief GO at the reviewed head → GitHub merges | verdict/marker fail-closed | chief's GO (on the operator's authority) |
 | Spec/plan artifacts (minerva) | Stage-2/4 adversarial critics (same-family today — known blind spot; a cross-model artifact critic is not built yet) | critics advisory; orchestrator gates advance (fail-closed on a missing critic round) | operator ratifies open design choices |
 | Handover state | exempt — no gate | exempt — no gate | none |
 
@@ -304,7 +303,7 @@ a new head starts over:
 | 16d | no changed path (either side of a rename) starts with a line of `scripts/ci/outside-lint-surface.txt` |
 | 16e | zero unresolved threads, each resolved by a maintainer, and `check-ci.sh --threads-only` exits 0 within 20 s |
 | 16f | the newest `impacted` row at the head reads exit 0 with no SKIP |
-| 16g | a diff touching the blast scope (`scripts/cr/blast-scope.cjs`) has a `blast` row with status `ran` |
+| 16g | a diff touching the blast scope (`scripts/handover/blast-scope.cjs`) has a `blast` row with status `ran` |
 | 16h | no CodeRabbit commit status of `failure` or `error` at the head, read within 20 s; a running, missing, skipped, rate-limited, paged or unreadable status passes with a note |
 | 16i | a passed (or flagged) `security-audit` row for this PR and head whose report hash and perspective hash still match |
 
@@ -379,9 +378,7 @@ default branch is not a target and prints nothing. The gate ships as `INTERACTIO
 so the sub-step never fails item 19 for now; only a flip to enforce, a separate later change,
 turns a refusal (rc 30) into `[FAIL]`. `--observe` never fails on it. A carried record
 (`current-base-interaction.sh prove` wrote it, MAC'd, for this head, base tip and floor) makes
-the line a PASS; a stale base or an unproven floor reads as the reason. `ready-go.sh` prints
-`ADVICE: interaction with main (<why>) - no step before the merge; optional: <command>` ahead
-of the go.sh line. The floor is the machine's: a judge adds a suite with `interaction-add: <suite path>`
+the line a PASS; a stale base or an unproven floor reads as the reason. The floor is the machine's: a judge adds a suite with `interaction-add: <suite path>`
 and cannot remove one.
 
 Merge paths reach the gate through `scripts/lib/interaction-call.sh`, which wraps it with a
@@ -535,12 +532,11 @@ refuses unless every one carries a supersedable cause; it renders each as `--sup
 judge's `write-verdict.sh` line. The writer refuses the GO if a named record's bytes changed since the brief, if its
 cause is not supersedable, if the qid holds another NO-GO at the head that the GO does not name, or if the GO's
 evidence does not name the qid; otherwise it signs one `supersedes:` header line per record. `go.sh --trust-reviewed`,
-the no-op carry (`go_noop_carry`, which auto-go runs too), the plain-GO and merge-time NO-GO read (`go_head_nogo`, after `go_earlier_nogo` for the PR's other heads) and
+the no-op carry (`go_noop_carry`), the plain-GO and merge-time NO-GO read (`go_head_nogo`, after `go_earlier_nogo` for the PR's other heads) and
 `cr-disposition.sh` skip a same-head NO-GO only when a newest real signed GO at that head names it, its bytes and
 cause still match and it is strictly older than that GO; `go.sh` prints `go: NO-GO of <qid> (<name>) at <head8>
 superseded by <qid> (written <t>)`. No GO supersedes a NO-GO it does not name, and a GO written later is not one that
-saw the NO-GO. auto-go escalates a named NO-GO at the PR's current head and carries past one at an earlier root of a
-no-op chain, as `go.sh` does.
+saw the NO-GO.
 
 The supersede is safe for a `ci` NO-GO only because merge-on-green's CI gate still blocks a red head, and a red caused
 by a defect in the diff stays red at that head. A NO-GO's stamp is unsigned only on an unsigned NO-GO, which is never

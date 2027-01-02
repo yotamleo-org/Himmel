@@ -148,7 +148,7 @@ test("three areas hold every page, and each opens its first one", async ({ page 
     for (const id of ["status", "fleet"]) await expect(page.locator(`#pages a[data-page="${id}"]`)).toHaveCount(1);
     const pages = await pagesByArea(page);
     expect(pages.status).toEqual(["status"]);
-    expect(pages.configuration).toEqual(["config", "agentsetup"]);
+    expect(pages.configuration).toEqual(["config", "checks", "agentsetup"]);
     expect(pages.telemetry).toEqual(expect.arrayContaining(["fleet", "health", "judges"]));
     const every = await page.locator("#pages a[data-page]").evaluateAll((as) => as.map((a) => a.getAttribute("data-page")));
     expect(Object.values(pages).flat().sort()).toEqual(every.filter((id) => id !== "docs").sort());
@@ -261,5 +261,26 @@ test("the built AG-UI page loads its fonts with no policy violation", async ({ p
     const css = readFileSync(join(dist, sheet), "utf8");
     expect(css, sheet).toContain("/fonts/");
     expect(css, sheet).not.toMatch(/url\(\s*["']?data:/i);
+  }
+});
+
+test("the bar stands on the lines of the page, and a second row is there only for an area with more than one page", async ({ page }) => {
+  h = await bootAgui("", { fleet: true });
+  const home = h.url.replace("/agui/", "/").replace(/&.*$/, "");
+  const left = (selector: string) => page.locator(selector).first().evaluate((el) => { const r = document.createRange(); r.selectNodeContents(el); return Math.round(r.getBoundingClientRect().left); });
+  for (const [width, edge, second] of [[1440, 32, 384], [1920, 48, 496]]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("about:blank");
+    await page.goto(`${home}&page=status`);
+    await expect(page.locator("#w21-status")).toHaveAttribute("data-ready", "true");
+    await expect.poll(() => left("#w21-status h1"), `${width}: the page begins at the edge`).toBe(edge);
+    await expect.poll(() => left(".w21-area"), `${width}: the areas begin at the second column`).toBe(second);
+    await expect(page.locator(".w21-links"), `${width}: Status has one page`).toBeHidden();
+    await openPage(page, "health");
+    await expect(page.locator(".w21-links"), `${width}: Telemetry has more`).toBeVisible();
+    await expect.poll(() => left("main h1:visible"), `${width}: Health begins at the edge too`).toBe(edge);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+    await openPage(page, "fleet");
+    for (const part of ["header.top:not(.w21-top)", "main.fleet"]) await expect.poll(() => left(part), `${width}: Fleet, ${part} begins at the edge too`).toBe(edge);
   }
 });

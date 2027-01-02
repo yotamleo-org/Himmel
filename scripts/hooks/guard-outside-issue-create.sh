@@ -17,7 +17,7 @@ if ! command -v jq >/dev/null 2>&1; then
     echo "guard-outside-issue-create: jq missing, cannot read the call; allowing" >&2
     exit 0 # fail-open-ok: the payload cannot be read, so no create can be recognised
 fi
-if ! cmd=$(jq -er '.tool_input.command // empty' <<<"$payload" 2>/dev/null); then # swallow-ok: an unreadable payload is a documented fail-open, exited below
+if ! cmd=$(jq -er '.tool_input.command // empty' <<<"$payload" 2>/dev/null); then
     echo "guard-outside-issue-create: unreadable payload; allowing" >&2
     exit 0 # fail-open-ok: a malformed payload is not a create the guard can know
 fi

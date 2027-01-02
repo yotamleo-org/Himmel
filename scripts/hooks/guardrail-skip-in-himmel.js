@@ -9,26 +9,16 @@
 // This wrapper removes the duplicate WORK where the project layer already covers the
 // guardrail, while keeping it live everywhere else.
 //
-//   PROJECT ALREADY DECLARES IT  -> exit 0 immediately (cost: one cheap node
-//                                   spawn instead of a second bash spawn).
-//   ELSEWHERE                    -> run the real bash guardrail, forwarding
-//                                   stdin and propagating stdout/stderr + code.
-//
 // "Project already declares it" is decided by READING the tool call's own
 // project settings (self-describing) — so it is correct in the himmel repo root
 // AND in any git worktree (.claude/worktrees/<b> or elsewhere), which is where
 // parallel himmel work actually runs. A stale exact-root check would miss
 // worktrees and re-introduce the double-fire in exactly the parallel case.
 //
-// Fail-closed: if the bash guardrail cannot be spawned, exit 2 (block). Two of
-// the three wrapped hooks are security hooks that MUST fail closed; this path is
-// reached ONLY when the project layer does not already cover the guardrail.
-//
 // Usage (from a user-level hook `command`):
 //   <node> guardrail-skip-in-himmel.js <abs-path-to-guardrail.sh>
 //   env GUARDRAIL_BASH=<abs-bash> selects the bash used for the real guardrail
-//   (the installer bakes the resolved git-bash; bare `bash` is a last resort so
-//   a WSL System32 stub on PATH cannot fail the guardrail closed machine-wide).
+//   (the installer bakes the resolved bash; bare `bash` is a last resort).
 'use strict';
 
 const fs = require('node:fs');
@@ -59,12 +49,13 @@ function projectDeclaresGuardrail() {
   return text.includes(guardrailName);
 }
 
-if (projectDeclaresGuardrail()) {
-  process.exit(0);
+function isCursorCall(text) {
+  try {
+    return Boolean(JSON.parse(text)?.cursor_version);
+  } catch (_e) {
+    return false;
+  }
 }
-
-const { execFileSync } = require('node:child_process');
-const bash = process.env.GUARDRAIL_BASH || 'bash';
 
 let input = '';
 try {
@@ -72,6 +63,13 @@ try {
 } catch (_e) {
   input = '';
 }
+
+if (projectDeclaresGuardrail() && !isCursorCall(input)) {
+  process.exit(0);
+}
+
+const { execFileSync } = require('node:child_process');
+const bash = process.env.GUARDRAIL_BASH || 'bash';
 
 let translated;
 try {

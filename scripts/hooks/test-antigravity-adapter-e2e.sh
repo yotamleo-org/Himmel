@@ -229,6 +229,24 @@ assert_pass "READ_SECRETS_OK=1 lets a read of .env through" \
 assert_deny "READ_SECRETS_OK=1 opens no write to the hook list" "self-protect" \
     "$(make_pre write_file "$(jq -cn --arg p "$WT_REPO/.agents/hooks.json" '{Path:$p,Content:"{}"}')")" READ_SECRETS_OK=1
 
+mkdir -p "$TMP/count-bin"
+cnt_progs=(realpath python3 jq)
+# shellcheck disable=SC2016
+[ "$(bash -c 'echo "${BASH_VERSINFO[0]}"')" -lt 4 ] || cnt_progs+=(tr)
+for cnt_p in "${cnt_progs[@]}"; do
+    cnt_real="$(type -P "$cnt_p")" || continue
+    printf '#!/bin/sh\necho %s >> "%s"\nexec "%s" "$@"\n' "$cnt_p" "$TMP/count" "$cnt_real" > "$TMP/count-bin/$cnt_p"
+    chmod +x "$TMP/count-bin/$cnt_p"
+done
+cnt_words() {
+    : > "$TMP/count"
+    run_adapter "$(make_pre run_command "$(jq -cn --arg c "echo $1 lnk-gemini/hooks.json" '{CommandLine: $c}')" "$WT_REPO")" PATH="$TMP/count-bin:$PATH" > "$TMP/last.out"
+    grep -q 'self-protect' "$TMP/last.out" || printf 'not refused '
+    grep -c . "$TMP/count"
+}
+cnt_few="$(cnt_words 'a b')"; cnt_many="$(cnt_words "$(printf 'w%s ' {1..60})")"
+if [ "$cnt_few" = "$cnt_many" ] && [[ "$cnt_few" =~ ^[0-9]+$ ]]; then ok "a command of 60 words starts as many programs as one of 2, and a protected last word is refused"; else bad "a command of 2 words started $cnt_few programs, one of 60 words $cnt_many"; fi
+
 echo "== 5. Both-home and .agents/** self-protect =="
 assert_deny "edit_file on worktree .agents/hooks.json denied" "self-protect" \
     "$(make_pre edit_file "$(jq -cn --arg p "$WT_REPO/.agents/hooks.json" '{Path:$p,Target:"a",Replacement:"b"}')")"
@@ -496,6 +514,15 @@ if [ "$dd_total" -eq 2 ]; then ok "a distinct toolCall.id still runs the chain";
 run_adapter "$(dd_post call_dd_same)" HOME="$DD_HOME" >"$TMP/last.out"
 if [ "$(cat "$TMP/last.out")" = "{}" ]; then ok "the repeat still answers {}"; else bad "the repeat answered <$(cat "$TMP/last.out")>"; fi
 
+dd_old="$DD_HOME/.himmel/state/agy-call-dedupe/conv.call_dd_old"
+mkdir "$dd_old"
+touch -t 202001010000 "$dd_old"
+run_adapter "$(dd_post call_dd_third)" HOME="$DD_HOME" >"$TMP/last.out"
+if [ -d "$dd_old" ]; then ok "a tool call does not clean up old call marks"; else bad "a tool call searched the call marks and removed an old one"; fi
+run_adapter "$(jq --arg c "$WT_REPO" '.cwd = $c' "$FIX/session-start.json")" HOME="$DD_HOME" >"$TMP/last.out"
+dd_left="$(find "$DD_HOME/.himmel/state/agy-call-dedupe" -name '*call_dd_*' | grep -c .)"
+if [ ! -d "$dd_old" ] && [ "$dd_left" -eq 3 ] && [ ! -s "$TMP/last.out" ]; then ok "a session's start removes the old call marks and keeps the new ones"; else bad "after a session's start $dd_left call marks are left, wanted the 3 new ones"; fi
+
 DD_BAD="$TMP/dd-bad-home"
 mkdir -p "$DD_BAD/.himmel/peer-bridge" "$DD_BAD/.config/himmel/peer-bridge"
 printf 'k\n' > "$DD_BAD/.config/himmel/peer-bridge/hmac.key"
@@ -537,6 +564,9 @@ for _dd_i in 1 2; do
     [ ! -s "$TMP/last.out" ] || dd_pre_rc=1
 done
 if [ "$dd_pre_rc" -eq 0 ]; then ok "a repeated PreToolUse is not deduped and still passes"; else bad "a repeated PreToolUse changed"; fi
+
+run_adapter "$(dd_post call_dd_odd | jq -c '.toolCall.name = 5')" HOME="$DD_HOME" >"$TMP/last.out"
+if [ "$(dd_count)" -eq 1 ]; then ok "a Post payload whose tool name is a number still writes the taint mark"; else bad "a Post payload whose tool name is a number wrote no taint mark"; fi
 
 run_adapter "$(cat "$FIX/stop.json")" >"$TMP/last.out"; rc_stop=$?
 if [ "$rc_stop" -eq 0 ] && [ ! -s "$TMP/last.out" ]; then ok "Stop exits 0 cleanly"; else bad "Stop (rc=$rc_stop out=<$(cat "$TMP/last.out")>)"; fi
@@ -955,26 +985,17 @@ jq '.profiles.bare2 = {}' "$TMP/fr-registry.saved" > "$FR_REG"
 assert_pass "T-7 control: a profile with no MCP keys keeps graphify" "$(make_lazy graphify graph_stats)" "$FRE"
 assert_pass "T-7 control: a profile with no MCP keys keeps design context7" "$(make_lazy context7 query-docs)" "$FRE"
 cp "$TMP/fr-registry.saved" "$FR_REG"
-jq '.profiles.design.catalogMcpServers = "himmel-bus"' "$TMP/fr-registry.saved" > "$FR_REG"; t7_deny "catalogMcpServers a string"
+jq '.profiles.design.catalogMcpServers = "undeclared-server"' "$TMP/fr-registry.saved" > "$FR_REG"; t7_deny "catalogMcpServers a string"
 jq '.profiles.design.catalogMcpServers = ["a b"]' "$TMP/fr-registry.saved" > "$FR_REG"; t7_deny "catalogMcpServers name with a space"
-echo "== 10b. himmel-bus outside every profile, and block-unresolved-cr-merge on the run_command chain =="
+echo "== 10b. a server outside every profile =="
 CHIEF_ART="$(art_for chief conv-1)"; mkdir -p "$CHIEF_ART"
 WORKER_ART="$(art_for worker conv-1)"; mkdir -p "$WORKER_ART"
 ARTIFACT_DIR="$CHIEF_ART"
 for art in "$CHIEF_ART" "$DESIGN_ART" "$WORKER_ART" "$BARE_ART"; do
     ARTIFACT_DIR="$art"
-    both_deny "himmel-bus send (artifact=<$art>)" "does not declare" himmel-bus send
+    both_deny "undeclared-server send (artifact=<$art>)" "does not declare" undeclared-server send
 done
 ARTIFACT_DIR="$CHIEF_ART"
-BUS_BIN="$REPO/marketplace/plugins/himmel-bus/bin/bus"
-assert_pass "run_command bus agy-chief passes the full chain" \
-    "$(make_pre run_command "$(jq -cn --arg c "node $BUS_BIN agy-chief neon-2" '{CommandLine:$c}')")"
-bus_out="$(run_adapter "$(make_pre run_command "$(jq -cn --arg c "node $BUS_BIN agy-chief neon-binder" '{CommandLine:$c}')")")"; bus_rc=$?
-if [ "$bus_rc" -eq 0 ] && { [ -z "$bus_out" ] || [ "$(printf '%s' "$bus_out" | jq -r '.decision // empty')" = deny ]; } && [ ! -e "$HOME/.himmel/bus" ]; then
-    ok "run_command bus agy-chief with a bind in the name registers nothing"
-else
-    bad "run_command bus agy-chief with a bind in the name (rc=$bus_rc out=<$bus_out>)"
-fi
 ARTIFACT_DIR="$DESIGN_ART"
 cp "$TMP/fr-registry.saved" "$FR_REG"
 t8_profiles="$(jq -r '.profiles | to_entries[] | select((((.value.mcpServers // {}) | length) + ((.value.optionalMcpServers // []) | length)) > 0) | .key' "$REG")"

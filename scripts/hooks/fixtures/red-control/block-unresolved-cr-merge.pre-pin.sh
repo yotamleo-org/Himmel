@@ -77,7 +77,7 @@ cmd_stripped=$(printf '%s' "$cmd" | sed -e "s/'[^']*'/Q/g" -e 's/"[^"]*"/Q/g')
 # Command-position anchor (POSIX classes - BSD grep lacks \s/\b; coderabbit
 # app round). `merge` must be followed by whitespace or end-of-string.
 # shellcheck disable=SC2016  # literal backtick/$( in the class - intentional
-if ! printf '%s' "$cmd_stripped" | grep -qE '(^|[;&|`$(][[:space:]]*)gh[[:space:]]+pr[[:space:]]+merge([[:space:]]|$)'; then
+if ! grep -qE '(^|[;&|`$(][[:space:]]*)gh[[:space:]]+pr[[:space:]]+merge([[:space:]]|$)' <<< "$cmd_stripped"; then
     exit 0
 fi
 
@@ -93,7 +93,7 @@ normalised=${normalised//||/$'\n'}
 normalised=${normalised//;/$'\n'}
 while IFS= read -r segment || [ -n "$segment" ]; do
     # shellcheck disable=SC2016  # literal backtick/$( in the class - intentional
-    if printf '%s' "$segment" | grep -qE '(^|[`$(])[[:space:]]*gh[[:space:]]+pr[[:space:]]+merge([[:space:]]|$)'; then
+    if grep -qE '(^|[`$(])[[:space:]]*gh[[:space:]]+pr[[:space:]]+merge([[:space:]]|$)' <<< "$segment"; then
         merge_segment="$segment"
         break
     fi

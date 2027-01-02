@@ -5,8 +5,7 @@ its latest STABLE release. Called by scripts/check-plugin-drift.sh.
 Discovery is by scanning, not by a hand-kept list, so a new package, hook rev
 or action is watched from the day it lands:
   npm     every package.json dependency, at the version its lockfile resolves
-          (package-lock.json or bun.lock); the OXLINT_VERSION= literal in
-          scripts/hooks/*.sh is also an npm pin (oxlint)
+          (package-lock.json or bun.lock)
   gh      every pre-commit `repo:`/`rev:` pair and the gitleaks `ver=` literal
           a workflow downloads (workflow `uses:` is Dependabot's, not scanned)
   pypi    every `pip install <pkg>==<ver>` literal in a workflow
@@ -119,9 +118,6 @@ def discover(root):
                 r"^[ \t]*ver=(\d+\.\d+\.\d+)[ \t]*\n(?:(?![ \t]*ver=).*\n)*?.*gitleaks/gitleaks/releases/download", text, re.M
             ):
                 add("gh", "gitleaks/gitleaks", "v" + m.group(1), r)
-        elif r.startswith("scripts/hooks/") and name.endswith(".sh"):
-            for m in re.finditer(r"^OXLINT_VERSION=(\d+\.\d+\.\d+)\s*$", open(p).read(), re.M):
-                add("npm", "oxlint", m.group(1), r)
     for lit in literal_pins(root):
         add(lit["eco"], lit["key"], literal_value(root, lit), lit["file"])
     return pins, vendored
