@@ -13,7 +13,7 @@ export const STEPS = [
     read: [["scripts/config-ui/status-model.ts", "todo/ready"]] },
   { id: "build", c: "agent", t: "Build and prove", s: "First a test that fails. Then the change that makes it pass.", go: "the proof is there",
     who: "One worker, until it is on main", where: "Its own copy of the code", out: "The test passes and it was shown to work", long: "Half are uploaded 18 minutes after the first saved version",
-    ins: [{ n: [["test", "Write a test that fails", "it shows what is wrong or missing"]] }, { n: [["change", "Change the code until it passes"]] }, { n: [["run", "Run the tests of that piece", "once, on a test machine"]] }, { n: [["show", "Show that it works", "a recording from before and after"]] }],
+    ins: [{ n: [["test", "Write a test that fails", "it shows what is wrong or missing"]] }, { n: [["change", "Change the code until it passes"]] }, { n: [["small", "Lint and secret scan", "on the changed lines"]] }, { n: [["run", "Run the tests of that piece", "once, on a test machine"]] }, { n: [["show", "Show that it works", "a recording from before and after"]] }],
     read: [["AGENTS.md", "Change it together with a test"]] },
   { id: "upload", c: "review", t: "Upload", s: "A last look for secrets and private words. Then it goes to GitHub.", go: "everybody can see it",
     who: "The worker", where: "This computer, then GitHub", out: "The pull request is open", long: "The check takes half a minute",
@@ -23,13 +23,13 @@ export const STEPS = [
     who: "GitHub", where: "GitHub’s machines", out: "All seven are green", long: "Half are green in 6 minutes, nine of ten in 12",
     ins: [{ par: 1, n: [["secret-scan", "Secret scan"], ["leak-classes", "Leak check"], ["security-scan", "Security scan"], ["lint", "Lint"], ["lockfile-release-age", "Age of packages"], ["codeowner-review-gate", "Your approval", "outside or robot only"]], lane: [["pick", "Pick the tests of this change"], ["part", "Run them in parts"], ["tests", "Every part is green"]] }, { n: [["green", "All seven green", "another check that runs must be green too"]] }],
     read: [[".github/workflows/pr.yml", "name: tests"], [".github/workflows/codeowner-review-gate.yml", "name: codeowner-review-gate"], [".github/workflows/lockfile-release-age.yml", "lockfile-release-age:"]] },
-  { id: "read", c: "built", t: "Reader and judge", s: "One looks for faults. One asks: is this what was wanted?", go: "both found nothing",
+  { id: "read", c: "built", t: "Code review and judge", s: "One reviews the diff for bugs. One checks it against the ticket.", go: "both found nothing",
     who: "Two others, never the worker", where: "On the finished version, read only", out: "Each says “none”",
-    ins: [{ par: 1, n: [["reader", "Reader", "looks for faults"], ["judge", "Judge", "is it what was asked?"], ["guard", "Guard reader", "double-checks the guards"], ["second", "Second opinion", "when asked, stops nothing"]] }, { n: [["none", "Each says “none”"]] }],
+    ins: [{ par: 1, n: [["reader", "Code review", "reviews the diff for bugs"], ["judge", "Judge", "does it do what the ticket asks?"], ["guard", "Security review", "for hooks, guards and merge checks"], ["second", "Second opinion", "when asked, stops nothing"]] }, { n: [["none", "Each says “none”"]] }],
     read: [[".claude/agents/reader.md", "none"], [".claude/agents/judge.md", "none"], ["scripts/ci/ci-trust-paths.txt", "scripts/guardrails/"]] },
-  { id: "merge", c: "go", t: "Merge", s: "A small program puts it on main, once it is read and green.", go: "on main", fix: 1,
+  { id: "merge", c: "go", t: "Merge", s: "A small program puts it on main, once it is reviewed and green.", go: "on main", fix: 1,
     who: "The chief, then the merge service", where: "The chief’s computer", out: "It is on main", long: "Once handed in: half in 4 minutes, nine of ten in 15",
-    ins: [{ n: [["wait", "Waits for the chief", "green and read"]] }, { n: [["hand", "Handed in", "looked at every 4 minutes"]] }, { par: 1, n: [["q1", "Read?", "“none” for this version"], ["q2", "Free?", "not on the hold list"], ["q3", "Unchanged?", "no clash with main"], ["q4", "Green?", "nothing red or running"], ["q5", "Guard read?", "for protected files"]] }, { n: [["main", "On main", "part of Himmel now"]] }],
+    ins: [{ n: [["wait", "Waits for the chief", "green and reviewed"]] }, { n: [["hand", "Handed in", "looked at every 4 minutes"]] }, { par: 1, n: [["q1", "Reviewed?", "“none” for this version"], ["q2", "Free?", "not on the hold list"], ["q3", "Unchanged?", "no clash with main"], ["q4", "Green?", "nothing red or running"], ["q5", "Security reviewed?", "for protected files"]] }, { n: [["main", "On main", "part of Himmel now"]] }],
     read: [] },
   { id: "full", c: "done", t: "Full test", s: "After each merge, one run at a time, and once a night: every test there is.", go: "every test passed",
     who: "GitHub", where: "GitHub’s machines", out: "Everything passed", long: "16 to 39 minutes",
@@ -41,14 +41,28 @@ export const STEPS = [
     read: [[".github/workflows/release.yml", "tags: ['v*']"], ["scripts/himmel-update.sh", "_channel_follow"]] },
 ];
 
+/**
+ * The gates between the code and main, in the order a change meets them. rows: where each stands in the steps above. state: the box of the chart it opens.
+ * waits: [the box whose number waits here, what that number counts]; a text alone when another gate counts it.
+ */
+export const GATES = [
+  { id: "small", rows: ["build.small", "upload.pre"], state: "build", t: "Lint and secret scan", d: "Linters, secret scan and private words on the changed lines.", who: "A script on the author’s machine, and again on GitHub" },
+  { id: "proof", rows: ["build.run", "build.show"], state: "build", t: "Proof", d: "The test fails before the change and passes after it. A recording shows it end to end.", who: "The author, on a test machine", waits: ["build", "in progress or being proven"] },
+  { id: "checks", rows: ["checks.green"], state: "checks", t: "GitHub checks", d: "Affected tests, lint, secret and security scan, age of dependencies.", who: "GitHub Actions, seven required checks in parallel", waits: ["checks", "running"] },
+  { id: "review", rows: ["read.reader"], state: "review", t: "Code review", d: "Reviews the diff for bugs. Cross-family: a different model family than the author.", who: "A reviewer agent, read-only", waits: ["passed", "green and not handed in. Which of them are reviewed is not recorded."] },
+  { id: "judge", rows: ["read.judge"], state: "review", t: "Judge", d: "Does the diff do what the ticket asks, and does the proof show it?", who: "A second agent, read-only", waits: "counted with the code review" },
+  { id: "security", rows: ["read.guard"], state: "review", t: "Security review", d: "Only for hooks, guards and merge checks: is the protection still as strong as before?", who: "A third agent, read-only", waits: "counted with the code review" },
+  { id: "merge", rows: ["merge.q1", "merge.q2", "merge.q3", "merge.q4", "merge.q5"], state: "queue", t: "Merge", d: "Is this exact head reviewed and green, not on hold, and free of conflicts?", who: "The merge service", waits: ["queue", "handed in"] },
+];
+
 /** What can go wrong. at and row: where it happens. to and toRow: where it comes back in. lab: on the line out. ret: on the way back. foot: the short form. more: only where everything is shown. */
 export const WRONG = [
   { id: "hold", at: "ready", row: 1, to: "ready", lab: "blocked", t: "On hold", d: "Waits for another ticket, a file or a decision.", ret: "when it is free again", foot: "waits until it is free" },
-  { id: "still", at: "build", row: 2, to: "build", toRow: 1, lab: "still red", t: "Not there yet", d: "The worker changes the code again.", ret: "back to the change", foot: "the worker tries again" },
+  { id: "still", at: "build", row: 3, to: "build", toRow: 1, lab: "still red", t: "Not there yet", d: "The worker changes the code again.", ret: "back to the change", foot: "the worker tries again" },
   { id: "refused", at: "upload", row: 0, to: "upload", lab: "refused", t: "Upload refused", d: "Nothing has left the computer. The worker repairs it.", ret: "checked again", foot: "nothing leaves the computer, the worker repairs it" },
   { id: "draft", at: "upload", row: 2, to: "upload", lab: "not ready", t: "Draft", d: "Others can see it, but it is not meant for main yet.", ret: "when the worker says it is ready", fix: 1, more: 1 },
   { id: "new-version", at: "checks", row: 0, to: "checks", lab: "newer one", t: "New version", d: "The worker sends a better version. The old run stops. It happens most often.", ret: "the checks start again" },
-  { id: "red", at: "checks", row: 0, to: "build", lab: "red", bad: 1, t: "A check is red", d: "The worker repairs only that, half within 6 minutes. Who has read it looks only at the repair.", ret: "back to the worker, short re-check", foot: "the worker repairs it, then a short re-check" },
+  { id: "red", at: "checks", row: 0, to: "build", lab: "red", bad: 1, t: "A check is red", d: "The worker repairs only that, half within 6 minutes. The reviewer looks only at the repair.", ret: "back to the worker, short re-check", foot: "the worker repairs it, then a short re-check" },
   { id: "approval", at: "checks", row: 0, to: "checks", lab: "needs you", t: "Waits for you", d: "Only a change from outside or from a robot.", ret: "approved, the check runs again", more: 1 },
   { id: "clash", at: "checks", row: 1, to: "build", lab: "same lines", bad: 1, t: "Clash with main", d: "Main changed the same lines. The worker joins both. A plain join needs no new look.", ret: "back to the worker", fix: 1, foot: "the worker joins both" },
   { id: "finding", at: "read", row: 0, to: "build", lab: "found something", t: "Finding", d: "The worker repairs it. The checks run again, then only the one who found it looks again.", ret: "back to the worker, short re-check", foot: "the worker repairs it, the finder looks again" },
@@ -68,12 +82,12 @@ export const ENDS = [
 
 /** Every workflow file: the step it belongs to with what starts it and its jobs ("job<the jobs it waits for"; none named: every test there is), or why it stands beside the way. */
 export const WORKFLOWS = {
-  "pr.yml": { at: "checks", starts: "pull_request", jobs: "secret-scan leak-classes security-scan lint pick go<pick part<pick arch-package<pick program<pick tests<pick,part,go,arch-package,program" },
+  "pr.yml": { at: "checks", starts: "pull_request workflow_dispatch", jobs: "secret-scan leak-classes security-scan lint pick go<pick part<pick arch-package<pick program<pick model-run<pick models<model-run tests<pick,part,go,arch-package,program" },
   "codeowner-review-gate.yml": { at: "checks", starts: "pull_request pull_request_review", jobs: "gate" },
   "lockfile-release-age.yml": { at: "checks", starts: "pull_request workflow_dispatch", jobs: "lockfile-release-age" },
-  "config-ui-e2e.yml": { at: "checks", starts: "pull_request workflow_dispatch schedule", jobs: "e2e" },
+  "config-ui-e2e.yml": { at: "checks", starts: "pull_request workflow_dispatch schedule", jobs: "part e2e<part" },
   "socket-scan.yml": { at: "checks", starts: "pull_request workflow_dispatch", jobs: "scan" },
-  "core.yml": { at: "checks", starts: "pull_request push:core/v* workflow_dispatch schedule", jobs: "plan race<plan test<plan,race build<race,test release<build" },
+  "core.yml": { at: "checks", starts: "pull_request push:core/v* workflow_dispatch schedule", jobs: "plan race<plan test<plan packages<plan,race build release<race,test,packages,build" },
   "controlplane.yml": { at: "checks", starts: "pull_request workflow_dispatch schedule", jobs: "controlplane-test" },
   "main-full.yml": { at: "full", starts: "push:main schedule", jobs: "count" },
   "ci.yml": { at: "full", starts: "workflow_dispatch" },

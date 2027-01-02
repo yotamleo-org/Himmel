@@ -3,12 +3,13 @@ name: Pull request
 on:
   pull_request:
     types: [opened, synchronize, reopened]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: pr-${{ github.event.pull_request.number }}
+  group: pr-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -36,6 +37,11 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 2
+      - name: A started run shows the whole change
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/check-started-head.sh
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: ${{ !job.container.id }}
         with:
@@ -88,6 +94,11 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 2
+      - name: A started run shows the whole change
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/check-started-head.sh
       - name: leak-classes (PR changed files)
         run: |
           scope=all
@@ -133,6 +144,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
+      - name: A started run shows the whole change
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/check-started-head.sh
       - name: What this change touches
         id: scope
         run: bash scripts/ci/scan-scope.sh "$RUNNER_TEMP/scope" | tee -a "$GITHUB_OUTPUT"
@@ -231,6 +247,11 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: A started run shows the whole change
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/check-started-head.sh
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: ${{ !job.container.id }}
         with:
@@ -309,6 +330,7 @@ jobs:
       go: ${{ steps.pick.outputs.go }}
       arch: ${{ steps.pick.outputs.arch }}
       program: ${{ steps.pick.outputs.program }}
+      models: ${{ steps.models.outputs.models }}
     defaults:
       run:
         shell: bash -eo pipefail {0}
@@ -317,6 +339,11 @@ jobs:
         with:
           fetch-depth: 2
           persist-credentials: false
+      - name: A started run shows the whole change
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/check-started-head.sh
       - name: Choose the tests of the changed files
         id: pick
         env:
@@ -331,6 +358,9 @@ jobs:
           git -c core.quotePath=false diff --name-only --no-renames HEAD^1 HEAD > "$RUNNER_TEMP/changed"
           PICK_WIDE=45 PICK_BASE=HEAD^1 bash scripts/ci/pick-tests.sh < "$RUNNER_TEMP/changed" | tee /dev/stderr | cut -f1 > "$RUNNER_TEMP/picked"
           bash scripts/ci/pick-parts.sh "$RUNNER_TEMP/picked" >> "$GITHUB_OUTPUT"
+      - name: Does it touch code that a formal model describes
+        id: models
+        run: node scripts/qa/qa-pr-models.mjs pick --base HEAD^1 --head HEAD
 
   go:
     name: tests go
@@ -348,6 +378,14 @@ jobs:
         with:
           go-version-file: core/go.mod
           cache-dependency-path: '*/go.sum'
+      - name: staticcheck of the changed modules (bugs and unused code)
+        env:
+          MODULES: ${{ needs.pick.outputs.go }}
+        run: |
+          (cd scripts/lint/staticcheck && go build -o "$RUNNER_TEMP/staticcheck" honnef.co/go/tools/cmd/staticcheck)
+          red=0
+          for module in $MODULES scripts/lint/gohygiene; do (cd "$module" && "$RUNNER_TEMP/staticcheck" -checks 'SA*,U1000' ./...) || red=1; done
+          exit "$red"
       - name: Go tests of the changed modules
         env:
           MODULES: ${{ needs.pick.outputs.go }}
@@ -540,6 +578,66 @@ jobs:
           cache: false
       - name: The digests of the himmel program come from the named commit
         run: bash scripts/ci/check-phase-program.sh build origin/main
+
+  model-run:
+    name: "formal models started, answer: see formal models"
+    needs: pick
+    if: ${{ needs.pick.outputs.models == 'true' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    timeout-minutes: 45
+    outputs:
+      said: ${{ steps.run.outputs.said }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: A started run shows the whole change
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/check-started-head.sh
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26.15.1'
+      - name: bubblewrap
+        continue-on-error: true
+        run: bash .github/scripts/apt-install.sh bubblewrap
+      - name: Allow unprivileged user namespaces (bwrap sandbox)
+        continue-on-error: true
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          bwrap --die-with-parent --unshare-pid --unshare-net --ro-bind / / --dev /dev --proc /proc true || { echo "::error::the sandbox can't be opened (bwrap)"; exit 1; }
+      - name: Pinned TLA+ checker on Java 21
+        continue-on-error: true
+        run: |
+          v=$(sed -n 's/^TLA2TOOLS_VERSION="\([^"]*\)"$/\1/p' scripts/machine-setup/installer-pins.sh)
+          sum=$(sed -n 's/^TLA2TOOLS_SHA256="\([^"]*\)"$/\1/p' scripts/machine-setup/installer-pins.sh)
+          jar="$RUNNER_TEMP/tla2tools.jar"
+          curl -fsSL --retry 3 --retry-all-errors -o "$jar" "https://github.com/tlaplus/tlaplus/releases/download/v$v/tla2tools.jar"
+          echo "$sum  $jar" | sha256sum -c -
+          echo "TLA2TOOLS=$jar" >> "$GITHUB_ENV"
+          echo "JAVA=$JAVA_HOME_21_X64/bin/java" >> "$GITHUB_ENV"
+      - name: Run the models and follow them on the real code
+        id: run
+        run: node scripts/qa/qa-pr-models.mjs run --base HEAD^1 --head HEAD --require-box
+
+  models:
+    name: formal models
+    needs: model-run
+    if: ${{ needs.model-run.outputs.said == 'clear' || needs.model-run.outputs.said == 'broken' }}
+    runs-on: ubuntu-24.04
+    permissions: {}
+    timeout-minutes: 5
+    steps:
+      - name: The code follows its formal models
+        env:
+          SAID: ${{ needs.model-run.outputs.said }}
+        run: |
+          echo "formal models: $SAID"
+          [ "$SAID" = clear ]
 
   tests:
     name: tests

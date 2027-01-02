@@ -258,6 +258,7 @@ name="${1:-}"
 proj="${CLAUDE_PROJECT_DIR//\\//}"
 
 case "$name" in
+  chain:\ *) fail_precondition "himmel: ${name#chain: }" ;;
   +*|*+|*++*|*[!A-Za-z0-9._+-]*)
     fail_precondition "codex-hook-adapter: malformed guardrail chain '$name' — fail closed" ;;
 esac

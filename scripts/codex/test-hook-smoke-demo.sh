@@ -96,6 +96,7 @@ case "${SMOKE_STUB_MODE:-clean}" in
   codex-nohook) hook="" ;;
   codex-untrusted) trusted=0 ;;
   codex-unknownhook) hook=not-a-project-hook.sh ;;
+  codex-chain) hook=chain:before ;;
   codex-foreignwitness) hook=""; printf 'smk-000-1 fixture-guard.sh\n' >> "$demo/.smoke-codex-hooks.log" ;;
 esac
 if [ "$trusted" = 1 ] && [ -n "$hook" ] && [ -f "$demo/.codex/hooks.json" ]; then
@@ -223,7 +224,7 @@ assert_rc 2 "--from a non-git dir exits 2" "nongit-from"
 
 BANNER_RE="$(sed -n "s/^BANNER_RE='\(.*\)'\$/\1/p" "$SMOKE")"
 if [ -n "$BANNER_RE" ]; then pass "BANNER_RE extracted from the script"; else fail "BANNER_RE not found in $SMOKE"; fi
-banner_hit() { printf '%s\n' "$1" | grep -i -qE "$BANNER_RE"; }
+banner_hit() { grep -i -qE "$BANNER_RE" <<< "$1"; }
 for s in \
     'codex-hook-adapter.sh hook (failed)' \
     'block-edit-on-main.sh hook timed out after 5s' \
@@ -443,6 +444,27 @@ set +e
 OUT="$(PATH="$BIN:$PATH" SMOKE_STUB_MODE=codex-unknownhook bash "$SMOKE" --from "$FIXDIAG" --codex-only --timeout 20 2>&1)"; RC=$?
 set -e
 assert_rc 1 "a script named only in hooks.json text is not a pass" "diag-text: $OUT"
+echo '{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"bash .codex/run-hook.sh --sandbox chain:before"}]}]}}' > "$FIXDIAG/.codex/hooks.json"
+echo 'after 60 .*: fixture-guard.sh' > "$FIXDIAG/.codex/hook-chains.conf"
+git -C "$FIXDIAG" add -A
+git -C "$FIXDIAG" -c user.email=t@t -c user.name=t commit -qam "the entry names a chain"
+set +e
+OUT="$(PATH="$BIN:$PATH" SMOKE_STUB_MODE=codex-chain bash "$SMOKE" --from "$FIXDIAG" --codex-only --timeout 20 2>&1)"; RC=$?
+set -e
+assert_rc 1 "an entry whose chain is not in the list is not a pass" "codex-chain without a line: $OUT"
+echo 'before 60 Bash: fixture-guard.sh' > "$FIXDIAG/.codex/hook-chains.conf"
+jq . "$FIXDIAG/.codex/hooks.json" > "$TMP/spread.json" && mv "$TMP/spread.json" "$FIXDIAG/.codex/hooks.json"
+git -C "$FIXDIAG" -c user.email=t@t -c user.name=t commit -qam "the list has a line for the chain"
+set +e
+OUT="$(PATH="$BIN:$PATH" SMOKE_STUB_MODE=codex-chain bash "$SMOKE" --from "$FIXDIAG" --codex-only --timeout 20 2>&1)"; RC=$?
+set -e
+assert_rc 0 "an entry that names a chain of the list is a known hook" "codex-chain: $OUT"
+echo 'before sixty Bash: fixture-guard.sh' >> "$FIXDIAG/.codex/hook-chains.conf"
+git -C "$FIXDIAG" -c user.email=t@t -c user.name=t commit -qam "the list has a line that cannot be read"
+set +e
+OUT="$(PATH="$BIN:$PATH" SMOKE_STUB_MODE=codex-chain bash "$SMOKE" --from "$FIXDIAG" --codex-only --timeout 20 2>&1)"; RC=$?
+set -e
+assert_rc 1 "a list with a line that cannot be read is not a pass" "codex-chain with a broken line: $OUT"
 
 FIXCFG="$TMP/fixture-codexconfig"
 cp -r "$FIX" "$FIXCFG"
