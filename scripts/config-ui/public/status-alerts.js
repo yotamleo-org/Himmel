@@ -1,4 +1,5 @@
-// The Alerts block of Now: every cause once, with how often, since when and who has it. The ones that ended within a day are folded.
+// The Alerts block of Now: every cause that needs the operator once, with how often and since when. The ones that ended within a day are folded.
+// What the chief has is one line for each kind in Fleet health, with its list behind it.
 import { fmt, make } from "./status.js";
 import { ageWords, block, more } from "./status-now.js";
 
@@ -18,7 +19,17 @@ function rowOf(a, now) {
   return li;
 }
 
-export function alertBlock(alerts, ui, go, now) {
+const forChief = (a) => a.who !== "you";
+/** What the chief has, for Fleet health: [id, one line, the rows behind it]. */
+export function chiefAlerts(alerts, now) {
+  const open = (alerts ?? []).filter((a) => !a.over && forChief(a)), doctor = open.filter((a) => a.worker === "himmel-doctor"), others = open.filter((a) => a.worker !== "himmel-doctor");
+  return [["doctor", doctor, doctor.length === 1 ? "finding of the doctor" : "findings of the doctor"], ["alerts", others, others.length === 1 ? "alert of another check" : "alerts of other checks"]]
+    .filter(([, of]) => of.length).map(([id, of, name]) => [id, `${fmt(of.length)} ${name}`, of.map((a) => rowOf(a, now))]);
+}
+
+/** `mine`: this reader has Fleet health, so only what needs them stands here. */
+export function alertBlock(alerts, ui, go, now, mine = false) {
+  if (mine) alerts = alerts.filter((a) => !forChief(a));
   const open = alerts.filter((a) => !a.over), over = alerts.filter((a) => a.over);
   const you = open.filter((a) => a.who === "you").length;
   const box = block({ id: "alerts", title: "Alerts", count: open.length, lead: !open.length ? "Nothing is open." : you ? `${fmt(you)} of them ${you === 1 ? "needs" : "need"} you.` : "None of them needs you.",

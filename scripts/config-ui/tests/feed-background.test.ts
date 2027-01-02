@@ -1,7 +1,7 @@
 // the feed's probe progress, background loading and stale-while-revalidate, over the real server
 // with the stub reports (stub-himmelctl.js for the feed, stub-recorder.js + stub-cadence.sh for an action).
 import { test, expect, afterEach } from "bun:test";
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startServer, type ServerOpts } from "../server";
@@ -21,10 +21,11 @@ function boot(env: Record<string, string>, x: Partial<ServerOpts> & Record<strin
   mkdirSync(join(dir, "home"), { recursive: true });
   const count = join(dir, "count");
   stubKeychain(join(dir, "home"));
-  const s = startServer({ onIdle: () => {}, port: 0, token: TOKEN, env: { PATH: process.env.PATH, CONFIG_UI_IDLE_MS: "60000", CONFIG_UI_HIMMELCTL: STUB, STUB_FEED_COUNT: count, ...env, HOME: join(dir, "home") }, ...x } as never);
+  const own = { PATH: process.env.PATH!, CONFIG_UI_IDLE_MS: "60000", CONFIG_UI_HIMMELCTL: STUB, STUB_FEED_COUNT: count, ...env, HOME: join(dir, "home") };
+  const s = startServer({ onIdle: () => {}, port: 0, token: TOKEN, env: { ...own }, ...x } as never);
   stops.push(() => s.stop());
   const runs = () => { try { return readFileSync(count, "utf8").split("\n").filter(Boolean).length; } catch { return 0; } };
-  return { port: s.port, runs, home: join(dir, "home") };
+  return { port: s.port, runs, home: join(dir, "home"), env: own };
 }
 const feed = (port: number) => fetch(`http://127.0.0.1:${port}/api/feed`, { headers: H });
 async function timed(port: number) {
@@ -80,6 +81,39 @@ test("stale-while-revalidate: an expired cache answers the last report at once w
   await sleep(1600);
   expect((await timed(port)).j.stubRun).toBe(2);
 }, 20_000);
+
+/** A second server on the same home, as another copy of the page. */
+function beside(first: ReturnType<typeof boot>, x: Partial<ServerOpts> & Record<string, unknown> = {}) {
+  const s = startServer({ onIdle: () => {}, port: 0, token: TOKEN, env: { ...first.env }, ...x } as never);
+  stops.push(() => s.stop());
+  return s.port;
+}
+
+test("two servers that are asked at once start one doctor run, and both show its report", async () => {
+  const one = boot({ STUB_FEED_SLEEP: "1500" }), two = beside(one);
+  const [a, b] = await Promise.all([untilFeed(one.port), untilFeed(two)]);
+  expect([a.r.status, b.r.status, a.j.stubRun, b.j.stubRun, one.runs()]).toEqual([200, 200, 1, 1, 1]);
+});
+
+test("a server that starts later shows the saved report at once and starts no run while it is recent", async () => {
+  const one = boot({});
+  await untilFeed(one.port);
+  const got = await timed(beside(one));
+  expect([got.r.status, got.j.stubRun, one.runs()]).toEqual([200, 1, 1]);
+});
+
+test("a read-only copy starts no doctor run: without a report it says so, with one it shows it, however old", async () => {
+  const one = boot({}), port = beside(one, { readOnly: true });
+  const none = await timed(port);
+  expect([none.r.status, none.j.state, none.j.reason.includes("read-only"), one.runs()]).toEqual([502, "read-only", true, 0]);
+  await untilFeed(one.port);
+  /** A run takes the lock before the server answers, so a missing lock right after the answer means that none began. */
+  const began = () => existsSync(join(one.home, ".himmel/state/config-ui/doctor.lock"));
+  const later = beside(one, { readOnly: true, now: () => Date.now() + 3_600_000 });
+  for (const p of [port, later]) expect([(await timed(p)).j.stubRun, began()]).toEqual([1, false]);
+  const again = await fetch(`http://127.0.0.1:${later}/api/feed?refresh=1`, { headers: H });
+  expect([again.status, (await again.json()).stubRun, began(), one.runs()]).toEqual([200, 1, false, 1]);
+});
 
 test("14316: twenty asks within fifteen minutes start one report, a refresh starts the next at once", async () => {
   let t = 1_000_000;

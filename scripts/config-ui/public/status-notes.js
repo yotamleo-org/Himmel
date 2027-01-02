@@ -300,7 +300,8 @@ const linkOf = (ref) => {
 };
 const refList = (refs) => [...refs.slice(0, SHOWN).flatMap((ref, i) => (i ? [", ", linkOf(ref)] : [linkOf(ref)])), ...(refs.length > SHOWN ? [` and ${refs.length - SHOWN} more`] : [])];
 
-export function fleetHealth(needs, rented = null) {
+/** alerts: [id, one line, the rows behind it] of what the chief has. */
+export function fleetHealth(needs, rented = null, alerts = []) {
   const box = make("details"), summary = make("summary"), rows = make("ul");
   box.dataset.health = "1";
   const { notes, notReady, owed } = needs;
@@ -314,6 +315,12 @@ export function fleetHealth(needs, rented = null) {
     rows.append(li);
   };
   for (const n of notes) line(n.id, n.tone, n.text, refList(n.refs));
+  for (const [id, text, behind] of alerts) {
+    const list = make("details"), ul = make("ul");
+    ul.append(...behind);
+    list.append(make("summary", "", "Show them"), ul);
+    line(id, "warn", text, [list]);
+  }
   if (notReady.length) {
     const why = new Map();
     for (const item of notReady) {

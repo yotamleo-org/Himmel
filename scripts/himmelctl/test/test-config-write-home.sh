@@ -5,7 +5,7 @@ set -u
 repo="$(CDPATH='' cd -- "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd -P)"
 # shellcheck source=_hermetic-home.sh
 . "$repo/scripts/himmelctl/test/_hermetic-home.sh"
-tmp="$(mktemp -d "$_HPROV_BASE/cfg-home.XXXXXX")" || exit 1 # prim-ok: a suite runs under its own TMPDIR
+tmp="$(mktemp -d "$_HPROV_BASE/cfg-home.XXXXXX")" || exit 1
 trap 'rm -rf "$tmp"' EXIT
 account="$tmp/account"
 own="$tmp/own"

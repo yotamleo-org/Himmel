@@ -93,7 +93,6 @@ git_test_env_pin_perf() {
   git_test_env_append core.fsync none
   git_test_env_append core.fsyncMethod batch
   local _tmpl_dir _pid
-  # prim-ok: this sourced lib never installs a trap or sources a lib, and the himmel-git-empty-template. prefix is a scripts/tmp-reap.sh FAMILIES entry that tmpdir's prim. prefix would leave unreaped
   if _tmpl_dir=$(mktemp -d "${TMPDIR:-/tmp}/himmel-git-empty-template.XXXXXX" 2>/dev/null); then
     _pid=${BASHPID:-}
     [ -n "$_pid" ] || _pid=$(exec sh -c 'printf "%s" "$PPID"')
