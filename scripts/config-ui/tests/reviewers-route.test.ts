@@ -33,7 +33,7 @@ function boot(page?: string) {
   mkdirSync(home); mkdirSync(root);
   const file = join(dir, "review-page.md");
   if (page !== undefined) writeFileSync(file, page);
-  const s = startServer({ onIdle: () => {}, port: 0, token: TOKEN, env: { PATH: process.env.PATH, CONFIG_UI_HIMMELCTL: STUB, CONFIG_UI_IDLE_MS: "60000", HOME: home, HANDOVER_DIR: root, REVIEW_PAGE_FILE: file } });
+  const s = startServer({ onIdle: () => {}, port: 0, token: TOKEN, env: { PATH: process.env.PATH, CONFIG_UI_HIMMELCTL: STUB, CONFIG_UI_IDLE_MS: "60000", HOME: home, HANDOVER_DIR: root, REVIEW_PAGE_FILE: file, HIMMEL_STATUS_OPERATOR_VIEW: "on" } });
   cleanups.push(() => { s.stop(); rmSync(dir, { recursive: true, force: true }); });
   return s;
 }
@@ -121,7 +121,7 @@ function bootReport(extra: Record<string, string>) {
   const dir = mkdtempSync(join(tmpdir(), "reviewers-route-"));
   const home = join(dir, "home"), root = join(dir, "root");
   mkdirSync(home); mkdirSync(root);
-  const s = startServer({ onIdle: () => {}, port: 0, token: TOKEN, now: () => NOW, env: { PATH: process.env.PATH, CONFIG_UI_HIMMELCTL: STUB, CONFIG_UI_IDLE_MS: "60000", HOME: home, HANDOVER_DIR: root, ...extra } });
+  const s = startServer({ onIdle: () => {}, port: 0, token: TOKEN, now: () => NOW, env: { PATH: process.env.PATH, CONFIG_UI_HIMMELCTL: STUB, CONFIG_UI_IDLE_MS: "60000", HOME: home, HANDOVER_DIR: root, HIMMEL_STATUS_OPERATOR_VIEW: "on", ...extra } });
   cleanups.push(() => { s.stop(); rmSync(dir, { recursive: true, force: true }); });
   return s;
 }
@@ -130,6 +130,17 @@ const tabOf = async (reviewers: any) => {
   const { renderToolHealth } = await import("../public/tool-health.js");
   return renderToolHealth({ data: { state: "absent", selected: { days: 7 } }, reviewers }, { tab: "reviewers" }) as string;
 };
+
+test("without the operator's view there is no report, and Tool health has no Reviewers tab", async () => {
+  for (const view of ["off", ""]) {
+    const r = await (await get(bootReport(reportEnv(ledgers(), { HIMMEL_STATUS_OPERATOR_VIEW: view })).port)).json();
+    expect(r).toEqual({ state: "off" });
+    const html = await tabOf(r);
+    expect(html).not.toContain("Reviewers</a>");
+    expect(html).toContain('aria-selected="true" href="#/toolhealth"');
+  }
+  expect(await tabOf({ state: "absent", mode: "report", reason: "no ledger" })).toContain("Reviewers</a>");
+});
 
 test("ledger_present_page_missing: with no page file the route serves the typed report from the ledgers", async () => {
   const s = bootReport(reportEnv(ledgers()));

@@ -16,7 +16,7 @@ import { mkdirSync } from "node:fs";
 const [root, dir] = process.argv.slice(2);
 mkdirSync(dir + "/userdata", { recursive: true });
 const db = new Database(dir + "/userdata/statev2.sqlite");
-db.exec(`CREATE TABLE orchestration_v2_projection_provider_turns (thread_id TEXT, provider_thread_id TEXT, run_attempt_id TEXT, completed_at TEXT, payload_json TEXT);
+db.exec(`CREATE TABLE orchestration_v2_projection_provider_turns (provider_turn_id TEXT PRIMARY KEY, thread_id TEXT, provider_thread_id TEXT, run_attempt_id TEXT, completed_at TEXT, payload_json TEXT);
   CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT, title TEXT);
   CREATE TABLE orchestration_v2_projection_provider_threads (provider_thread_id TEXT, provider_session_id TEXT, payload_json TEXT);
   CREATE TABLE orchestration_v2_projection_provider_sessions (provider_session_id TEXT, model TEXT);
@@ -24,7 +24,7 @@ db.exec(`CREATE TABLE orchestration_v2_projection_provider_turns (thread_id TEXT
   CREATE TABLE orchestration_v2_projection_runs (run_id TEXT, payload_json TEXT);`);
 const turn = (pt, driver, model, status, native) => {
   db.run("INSERT INTO orchestration_v2_projection_provider_threads VALUES (?,?,?)", [pt, null, JSON.stringify(native ? { nativeThreadRef: { nativeId: native } } : {})]);
-  db.run("INSERT INTO orchestration_v2_projection_provider_turns VALUES (?,?,?,?,?)", [pt, pt, null, "2026-11-24T12:00:00.000Z",
+  db.run("INSERT INTO orchestration_v2_projection_provider_turns VALUES (?,?,?,?,?,?)", [pt, pt, pt, null, "2026-11-24T12:00:00.000Z",
     JSON.stringify({ model, nativeTurnRef: { driver }, turnTokenUsage: { usageStatus: status, inputTokens: 100000, cachedInputTokens: 0, cacheCreationTokens: 0, outputTokens: 10000 } })]);
 };
 turn("whole", "codex", "gpt-6.1-sol", "complete");
