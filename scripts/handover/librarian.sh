@@ -84,7 +84,7 @@ for f in "$BUCKET"/*.md; do
 done > "$TAILS"
 
 python3 -I - "$ROOT" "$BUCKET" "$SESSIONS" "$MIRROR" "$APPLY" "$SDAYS" "$ADAYS" "$TAILS" "$CITED" <<'PY'
-import calendar, errno, fcntl, json, os, re, string, subprocess, sys, tempfile, time
+import errno, fcntl, json, os, re, string, subprocess, sys, tempfile, time
 from urllib.parse import quote, unquote
 
 root, bucket, sessions, mirror, apply, sdays, adays, tails_file, cited_dir = sys.argv[1:10]
@@ -100,7 +100,7 @@ hook = (E.get("LIBRARIAN_PRE_MOVE_HOOK") if test_mode else None) or ""
 busy_wait = int((E.get("LIBRARIAN_BUSY_WAIT") if test_mode else None) or 60)
 fixed_now = float(E["LIBRARIAN_NOW"]) if test_mode and E.get("LIBRARIAN_NOW") else None
 
-GRACE, CHIEF_GRACE, CHIEF_MARGIN, ARM_WINDOW, LEDGER_WINDOW, ROUTE_WINDOW = 1800, 21600, 86400, 86400, 7 * 86400, 7 * 86400
+GRACE, CHIEF_GRACE, CHIEF_MARGIN, ARM_WINDOW, LEDGER_WINDOW = 1800, 21600, 86400, 86400, 7 * 86400
 WORKER = re.compile(r"^[A-Z][A-Z0-9]*-[0-9]+-")
 MONTH = re.compile(r"^\d{4}-\d{2}$")
 UPPER, LOWER = string.ascii_uppercase, string.ascii_lowercase
@@ -306,30 +306,6 @@ class Procs:
         return path.endswith(".md") and os.path.basename(path)[:-3] in self.named
 
 
-def load_routes(at):
-    p = os.path.join(bucket, "cloud-route.jsonl")
-    names = set()
-    if not os.path.lexists(p):
-        return names
-    try:
-        with open(p, encoding="utf-8") as fh:
-            lines = fh.read().split("\n")
-    except (OSError, UnicodeDecodeError):
-        raise Unreadable("K12")
-    for ln in lines:
-        if not ln.strip():
-            continue
-        try:
-            row = json.loads(ln)
-            t = calendar.timegm(time.strptime(row["time"][:19], "%Y-%m-%dT%H:%M:%S"))
-            brief = os.path.basename(row["brief"])
-        except (ValueError, KeyError, TypeError, AttributeError, OverflowError):
-            raise Unreadable("K12")
-        if t > at - ROUTE_WINDOW:
-            names.add(brief)
-    return names
-
-
 class F:
     __slots__ = ("path", "name", "rel", "mtime", "tracked")
 
@@ -505,7 +481,6 @@ class Ctx:
 slugs = {}
 k8_names, k8_unreadable = set(), False
 k11_text, k11_tokens, k11_unreadable = "", set(), False
-route_names, route_unreadable = set(), False
 live_stems, k4_paths = set(), {}
 kept_chiefs = set()
 
@@ -600,8 +575,6 @@ def own_pins(path, ctx, hold):
             pins.add("K11")
     if name.endswith((".jsonl", ".tsv", ".state")) and ctx.now - mtime < LEDGER_WINDOW:
         pins.add("K9")
-    if name.startswith("cloud-brief-") and name.endswith(".md") and (route_unreadable or name in route_names):
-        pins.add("K12")
     if name.endswith(".lock"):
         try:
             fd = os.open(path, os.O_RDONLY)
@@ -730,11 +703,6 @@ if bucket_pass:
             k8_names = set(r.stdout.split("\n"))
     except Unreadable as u:
         k8_unreadable = True
-        say_unreadable(u.check)
-    try:
-        route_names = load_routes(plan_ctx.now)
-    except Unreadable as u:
-        route_unreadable = True
         say_unreadable(u.check)
     if bad_manifests:
         say_unreadable("K4")

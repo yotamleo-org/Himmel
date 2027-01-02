@@ -1240,9 +1240,9 @@ signalled it. The runner and the scheduler are two scripts.
   files (a chief doc with its manifest, sidecars and lock files; a worker doc with its
   `-RESUME*`, `-HANDOFF*`, `-judge-*`, `<stem>.*` siblings and label-joined launcher; or
   one file) moves into `<bucket>/archive/YYYY-MM/` with one `_index.md` line each when no
-  member is pinned (K1 to K12: a held queue lock, a pending arm, a live process, a live
+  member is pinned (K1 to K11: a held queue lock, a pending arm, a live process, a live
   chief's manifest, an open T3 binding, a 30 minute grace, a fixed-path reader in himmel,
-  a ledger in use, a held flock, a doc a live session names, a recent cloud route). The
+  a ledger in use, a held flock, a doc a live session names). The
   dry run prints `KEEP <pins> <file>` or `MOVE <file> -> <dir>/` per file and the
   `top-level: now= projected=` counts. Relative links are rewritten in a moved doc, never
   in one that stays. The `specs/` tree and other folders are never read. Sessions older than 30 days go to

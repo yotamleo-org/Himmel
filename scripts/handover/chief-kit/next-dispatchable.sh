@@ -6,7 +6,7 @@
 # spare-capacity suggestion it replaced.
 #
 #   next-dispatchable.sh [--top N] [--mirror DIR] [--workers-from MANIFEST]
-#                        [--held FILE] [--classify|--no-classify] [--doc CHIEF_DOC] [--fill-order PATH]
+#                        [--held FILE] [--no-classify] [--doc CHIEF_DOC] [--fill-order PATH]
 #                        [--priority-pool-only] [--workers-dir DIR] [--why] [--dispositions] [--queue]
 #
 # The fill-order record: with --fill-order PATH, or a `fill-order: <path> r<N>` line in --doc's `## Live state`
@@ -38,7 +38,7 @@
 # listed series: a join takes no slot).
 #
 # --top and the RESUME rows: the worker-less In Progress / In Review / IN CI rows (RESUME and MERGED-NOT-CLOSED) go
-# first, but at most half of --top (rounded up); the fresh rows (LOCAL, CLOUD, LOCAL?, DESIGN) follow while slots are
+# first, but at most half of --top (rounded up); the fresh rows (LOCAL, LOCAL?, DESIGN) follow while slots are
 # left; the RESUME rows the cap skipped (the backfill) fill what the fresh rows leave, so a listing keeps its row
 # count. The band does not move these build RESUME rows past fresh rows. A proof row (a RESUME row that writes nothing
 # and whose only open item is a dated proof) takes none of those slots: proof rows print after them, in rank order, up
@@ -178,7 +178,7 @@
 #
 # Drops: every To Do ticket of the earliest unreleased version that is not listed
 # is counted by reason on a `# dropped from <version>:` line (owned,
-# blocker, type, label, platform, residual-depth, classification, below --top ...; a shared file is no reason);
+# blocker, type, label, platform, residual-depth, live status, below --top ...; a shared file is no reason);
 # --why adds one `# drop <KEY> <reason>` line each, and one `# why <KEY> listed <lane> tier <n>` line each for the listed ones; --why with no
 # --top lists up to 50 rows (the fleet cap), the whole list the waiter counts against. --dispositions adds `# disposition <KEY> <class> <holder, blocker or question>`
 # for EVERY open ticket of that version (To Do or in work), listed ones too (`listed LOCAL`,
@@ -188,24 +188,22 @@
 # live once, bounded, in every run except --no-classify, --resume-only and the stale pass. A blocker the mirror shows open but live Done no longer drops the ticket;
 # one live open is named `blocker KEY (<status>, live)`, or `blocker KEY (reopened live)` when
 # the mirror says Done. NEXT_DISPATCH_JIRA_CMD keeps the blocker read on
-# whatever the flags, and NEXT_DISPATCH_CLASSIFY_CMD without it turns it off. A read that fails or times out (a blocker with no mirror file
+# whatever the flags. A read that fails or times out (a blocker with no mirror file
 # too) drops the ticket as `blocker-unknown KEY`, never clears it. With the live read off the
 # mirror is the only word. The output opens with `# source mirror_age_min=<n>` (minutes since
-# the mirror's newest file changed). A classifier
-# BLOCKED is never lifted: the drop carries its reason.
+# the mirror's newest file changed).
 #
-# Classification: none in a plain run; a ticket about to print as a fresh row is read live once: not To Do it drops as
+# The live row read: a ticket about to print as a fresh row is read live once: not To Do it drops as
 # `live status <status>` (the next candidate takes the slot), To Do prints LOCAL, unreadable LOCAL? (read it in Jira before you launch it); `# source row_reads=<n>` counts these reads. Files under scripts/hooks/
-# give the row or its series `hook` (the worker needs the hook-integrity bypass launch). --classify runs scripts/lanes/cloud-route.mjs
-# --classify-only instead (the gates of /cloud-route): CLOUD-OK prints CLOUD, LOCAL-NATIVE LOCAL, HOOK-BYPASS LOCAL with `hook`,
-# BLOCKED drops. --no-classify reads nothing live and prints LOCAL?. A row that writes nothing ends in `proof` and never carries `hook`.
+# give the row or its series `hook` (the worker needs the hook-integrity bypass launch).
+# --no-classify reads nothing live and prints LOCAL?. A row that writes nothing ends in `proof` and never carries `hook`.
 # When its proof needs a step only the operator or the chief can stage (scripts/handover/chief-kit/proof_staging.py: a credential,
 # a token, a read-secrets relaunch, a bypass launch, a go code, a throwaway repo, a GO file) the last field is `proof-staging=<needs>`
 # instead of `proof`, and an `OWED` line with a chief-owed step ends ` proof-staging=<needs>`; --why prints
 # `# staging <KEY> <need> (<who>): "<words>"`. An input it cannot read is the need `unknown`.
 #
 # Output, one line per ticket, tab-separated:
-#   <LOCAL|CLOUD> <KEY> <priority> <fixVersion|-> <title> files=<a,b|->  [hook|proof|proof-staging=<needs>]
+#   <LOCAL|LOCAL?> <KEY> <priority> <fixVersion|-> <title> files=<a,b|->  [hook|proof|proof-staging=<needs>]
 #
 # The ranked queue (--queue, opt-in; refused with --resume-only and --why-ticket): after the listing's last line, when an
 # unreleased version exists, one head and one line per open ticket of the earliest unreleased version (Epics and
@@ -221,18 +219,17 @@
 # main on a rate limit.
 #
 # GitHub out: a preflight (scripts/lib/gh-quota.sh ghq_scan_gate, GraphQL and core, on the token the reads ride:
-# ghq_scan_token; --classify's searches ride main, so with it on main's GraphQL is gated too) that finds a
-# bucket under the floor or a probe timed out, or a gh read during the run that names a rate limit or times out (the
-# classifier's stderr or a classifier timeout too), makes line 1 of stdout `# quota-pause QUOTA-PAUSE …` or
+# ghq_scan_token) that finds a
+# bucket under the floor or a probe timed out, or a gh read during the run that names a rate limit or times out, makes line 1 of stdout `# quota-pause QUOTA-PAUSE …` or
 # `# gh-stall GH-STALL …`, exit 0, and throws the GitHub pass's own output away, since its unread rows are unknown, not
-# empty. After the first refused or stalled read every later gh read fails at once and classification is skipped.
+# empty. After the first refused or stalled read every later gh read fails at once.
 # NEXT_DISPATCH_DEADLINE (seconds, default 400, under the waiter's 420; 0 = none) bounds the whole run, preflight
 # included, and a cut prints `# gh-stall`. NEXT_DISPATCH_GH_TIMEOUT (seconds) replaces every gh read's own bound (60 or
-# 120) and the classifier's 300.
+# 120).
 #
 # The stale pass: after any pause (not under --resume-only, which stays one line; --why-ticket never pauses) the same
-# program runs once more reading no GitHub, no classifier and no live blocker. Line 2 is then
-# `# stale-gh rows=<n> skipped=open-prs,merged-prs,merge-rows,classify,resume,live-blockers prs=snapshot:<age>s|none`,
+# program runs once more reading no GitHub and no live blocker. Line 2 is then
+# `# stale-gh rows=<n> skipped=open-prs,merged-prs,merge-rows,resume,live-blockers prs=snapshot:<age>s|none`,
 # followed by the To Do and DESIGN rows the mirror can judge, each ending in a `stale-gh` field. It prints no RESUME,
 # IN CI, OWED, chief-note, series or count line and no POOL-EMPTY. A To Do ticket with a pre-merge status row nothing
 # confirmed is withheld. NEXT_DISPATCH_STALE_BUDGET (seconds, default 40, 0 = no stale pass) is its time: the budget
@@ -248,8 +245,7 @@
 #
 # Env (tests): NEXT_DISPATCH_MIRROR, NEXT_DISPATCH_GH_CMD (replaces `gh`, the quota probes' too; with no HIMMEL_QUOTA_DIR
 # its readings go to a temp quota dir removed at exit, never the station's quota.tsv),
-# NEXT_DISPATCH_CLASSIFY_CMD (replaces cloud-route.mjs; called with the keys),
-# NEXT_DISPATCH_JIRA_CMD (replaces the jira CLI for the live blocker read; called `get KEY`),
+# NEXT_DISPATCH_JIRA_CMD (replaces the jira CLI for the live blocker and row reads; called `get KEY`),
 # NEXT_DISPATCH_EXCLUDE_LABELS (comma list, replaces the default),
 # NEXT_DISPATCH_READER (replaces scripts/lib/pr_remainder.py, run as `python3 -I <file> --full-units <KEY>` by the listing and
 # `--units <KEY>` by --why-ticket on a breadcrumb; NO_WRITE_RE, the supersede rule and the answer vocabulary are always loaded
@@ -265,10 +261,10 @@ REPO="$(cd "$HERE/../../.." && pwd)"
 # shellcheck source=../../lib/jira-project.sh
 . "$REPO/scripts/lib/jira-project.sh"
 top=8; top_set=0; mirror="${NEXT_DISPATCH_MIRROR:-$(jira_mirror_dir)}"
-workers_from="${WORKERS_FROM:-}"; held=""; classify=0; live=1; resume_only=0; owners=""; owners_set=0; doc=""; pool_only=0; why=0; dispo=0; fill_order=""; queue=0
+workers_from="${WORKERS_FROM:-}"; held=""; live=1; resume_only=0; owners=""; owners_set=0; doc=""; pool_only=0; why=0; dispo=0; fill_order=""; queue=0
 why_ticket=""; body_file=""; nd_list_flags=0
 nd_usage() {
-    echo 'usage: next-dispatchable.sh --why-ticket KEY [--body-file FILE] [--mirror DIR] [--doc CHIEF_DOC] [--fill-order PATH] [--workers-dir DIR] [--classify|--no-classify]; or listing flags --top --why --dispositions --queue --priority-pool-only --resume-only --owners --workers-from --held (--queue never with --resume-only)' >&2
+    echo 'usage: next-dispatchable.sh --why-ticket KEY [--body-file FILE] [--mirror DIR] [--doc CHIEF_DOC] [--fill-order PATH] [--workers-dir DIR] [--no-classify]; or listing flags --top --why --dispositions --queue --priority-pool-only --resume-only --owners --workers-from --held (--queue never with --resume-only)' >&2
     exit 2
 }
 workers="${TICKET_STATUS_STATE_DIR:-${HOME:-/tmp}/.himmel/state}/workers"
@@ -284,19 +280,18 @@ while [ "$#" -gt 0 ]; do
         --mirror) mirror="${2:-}"; shift 2 || exit 2 ;;
         --workers-from) workers_from="${2:-}"; shift 2 || exit 2 ;;
         --held) held="${2:-}"; shift 2 || exit 2 ;;
-        --classify) classify=1; live=1; shift ;;
-        --no-classify) classify=0; live=0; shift ;;
+        --no-classify) live=0; shift ;;
         --doc) doc="${2:-}"; shift 2 || exit 2 ;;
         --fill-order) fill_order="${2:-}"; shift 2 || exit 2 ;;
         --priority-pool-only) pool_only=1; shift ;;
         --why) why=1; shift ;;
         --dispositions) dispo=1; shift ;;
         --queue) queue=1; shift ;;
-        *) echo "usage: next-dispatchable.sh [--top N] [--mirror DIR] [--workers-from MANIFEST] [--held FILE] [--classify|--no-classify] [--doc CHIEF_DOC] [--fill-order PATH] [--priority-pool-only] [--resume-only] [--owners \"KEY ...\"] [--workers-dir DIR] [--why] [--dispositions] [--queue]" >&2; exit 2 ;;
+        *) echo "usage: next-dispatchable.sh [--top N] [--mirror DIR] [--workers-from MANIFEST] [--held FILE] [--no-classify] [--doc CHIEF_DOC] [--fill-order PATH] [--priority-pool-only] [--resume-only] [--owners \"KEY ...\"] [--workers-dir DIR] [--why] [--dispositions] [--queue]" >&2; exit 2 ;;
     esac
 done
 [ "$queue" = 0 ] || [ "$resume_only" = 0 ] || nd_usage
-[ "$resume_only" = 0 ] || { classify=0; live=0; }
+[ "$resume_only" = 0 ] || live=0
 if [ -n "$why_ticket" ]; then
     [[ "$why_ticket" =~ ^[A-Z]+-[0-9]+$ ]] || nd_usage
     [ "$nd_list_flags" = 0 ] || nd_usage
@@ -329,7 +324,7 @@ if . "$REPO/scripts/lib/flags.sh" 2>/dev/null && himmel_flag stacked_series 2>/d
 export ND_STACKED="$stacked"
 export ND_GIT_DIR="${NEXT_DISPATCH_GIT_DIR:-$REPO}" ND_MAIN_REF="${NEXT_DISPATCH_MAIN_REF:-origin/main}"
 export ND_FILL_ORDER="$fill_order" ND_QUEUE="$queue" ND_OWNERS_SET="$owners_set"
-export ND_TOP="$top" ND_MIRROR="$mirror" ND_WORKERS_FROM="$workers_from" ND_HELD="$held" ND_CLASSIFY="$classify" ND_LIVE="$live" ND_REPO="$REPO" ND_RESUME_ONLY="$resume_only" ND_OWNERS="$owners" ND_DOC="$doc" ND_POOL_ONLY="$pool_only" ND_WORKERS="$workers" ND_WHY="$why" ND_DISPO="$dispo" ND_LEDGER="$ledger" ND_HOLDS="${ND_HOLDS:-$HERE/holds.py}"
+export ND_TOP="$top" ND_MIRROR="$mirror" ND_WORKERS_FROM="$workers_from" ND_HELD="$held" ND_LIVE="$live" ND_REPO="$REPO" ND_RESUME_ONLY="$resume_only" ND_OWNERS="$owners" ND_DOC="$doc" ND_POOL_ONLY="$pool_only" ND_WORKERS="$workers" ND_WHY="$why" ND_DISPO="$dispo" ND_LEDGER="$ledger" ND_HOLDS="${ND_HOLDS:-$HERE/holds.py}"
 export ND_STAGING="${ND_STAGING:-$HERE/proof_staging.py}" ND_TICKET_POLICY_CLI="${ND_TICKET_POLICY_CLI:-$REPO/marketplace/plugins/himmel-ops/scripts/ticket-policy-cli.mjs}"
 export ND_OWE="$HERE/owe.sh" ND_READINESS="$HERE/readiness.sh"
 
@@ -372,9 +367,6 @@ done
 if [ -z "$nd_pre" ] && [ "$nd_tok" = read ] && ! { ghq_row_ok read graphql && ghq_row_ok read core; }; then
     nd_tok=main
     unset ND_GH_READ
-fi
-if [ -z "$nd_pre" ] && [ "$nd_tok" = read ] && [ "$classify" = 1 ] && [ -z "${NEXT_DISPATCH_CLASSIFY_CMD:-}" ]; then
-    nd_line=$(ghq_scan_gate main graphql next-dispatchable) || { [ $? -ne 75 ] || nd_pre="$nd_line"; }
 fi
 else
     unset ND_GH_READ
@@ -1305,7 +1297,7 @@ def partial_resume(key):
 
 # The mirror lags both ways, so a candidate's blockers are all read live once, bounded (20 s a key,
 # 8 in parallel, every key read: no cap), through NEXT_DISPATCH_JIRA_CMD (`<cmd> get KEY` prints a tab line KEY, type, status, title) or the real
-# jira CLI of the primary checkout. The real read runs only where the classifier is real too; an unreadable key
+# jira CLI of the primary checkout. An unreadable key
 # is UNREADABLE (the candidate drops as blocker-unknown).
 DONE_RE = re.compile(r"^(?:done|closed|resolved|in public|won['’]?t (?:do|fix))$", re.I)
 # Done = the Jira statusCategory is Done (catches 'wont do', 'wont fix', ...); the status names stay as a fallback
@@ -1534,7 +1526,7 @@ def fill_order_header():
                                                    (' ' + fo.warn) if fo.state == 'stale' else ''))
 # a live read carries only the status name, so its Done-category names are listed here
 jira_cmd = os.environ.get('NEXT_DISPATCH_JIRA_CMD')
-live_on = not gh_stale and (bool(jira_cmd) or (os.environ.get('ND_LIVE') == '1' and not os.environ.get('NEXT_DISPATCH_CLASSIFY_CMD')))
+live_on = not gh_stale and (bool(jira_cmd) or os.environ.get('ND_LIVE') == '1')
 if why_key and os.environ.get('ND_LIVE') != '1':
     live_on = False
 live_cache = {}
@@ -3026,35 +3018,11 @@ for i in cands:
         stack = stackable_on(i)
         if stack:
             stackable_rows.append((i, 'STACKABLE %s %s' % (i['key'], printable(stack[2])), 'stackable on %s (%d/%d)' % (stack[0], stack[1], SERIES_CAP)))
-            continue  # judged in emit_stackable once it is classified: a ticket that would be BLOCKED is not offered
+            continue  # judged in emit_stackable: a ticket that is no longer To Do is not offered
     if pr_unknown and not gh_stale:
         drop(i, 'open PRs unknown (gh failed): ownership cannot be checked')
         continue
     free.append(i)
-
-reasons = {}  # the classifier's stated reason per key
-
-def classify(batch):
-    cls = {}
-    cmd = os.environ.get('NEXT_DISPATCH_CLASSIFY_CMD')
-    argv = [cmd] if cmd else ['node', os.path.join(repo, 'scripts/lanes/cloud-route.mjs'), '--classify-only']
-    if rate_limited or timed_out:
-        return cls
-    try:
-        r = subprocess.run(argv + [i['key'] for i in batch], capture_output=True, text=True, timeout=gh_t(300))
-        hit = next((l for l in r.stderr.splitlines() if RATE_LIMIT_RE.search(l)), None)
-        if hit:
-            note_flag('rate-limit', 'graphql' if re.search(r'graphql', hit, re.I) else 'core', hit.strip()[:200], 'main')
-        for line in r.stdout.splitlines():
-            p = line.split('\t')
-            if len(p) >= 2 and re.match(r'^[A-Z]+-\d+$', p[0]):
-                cls[p[0]] = p[1]
-                reasons[p[0]] = p[2].strip() if len(p) > 2 else ''
-    except subprocess.TimeoutExpired:
-        note_flag('stall', 'graphql', gh_t(300), 'main')
-    except (OSError, subprocess.SubprocessError):
-        pass
-    return cls
 
 if not gh_stale:
     print('# next-dispatchable: %d To Do candidate(s), %d collision-free%s' % (len(cands), len(free), ', open PRs unknown (gh failed)' if pr_unknown else '') + (', %d RESUME (in work, no worker, no open PR)' % len(resume) if resume else '') + (', live workers unknown (manifest or worker doc unreadable, or a worker names no write scope)' if workers_unknown else '') + (', merged PRs unknown (gh failed)' if merged_unknown else ''))
@@ -3262,10 +3230,10 @@ def series_text(h):
         return s['row']
     return '\t'.join(['SERIES', 'LOCAL?' if s['lane'] == 'LOCAL?' else 'LOCAL', ','.join(s['keys']), s['prio'], s['ver'], 'files=' + (','.join(s['files']) or '-')] + (['hook'] if s['hook'] else []))
 
-def hook_mark(i, c):
-    return not i.get('nowrite') and (c == 'HOOK-BYPASS' or any(canon(f).startswith('scripts/hooks/') for f in i['files']))
+def hook_mark(i):
+    return not i.get('nowrite') and any(canon(f).startswith('scripts/hooks/') for f in i['files'])
 
-def list_free(i, lane, c, row):
+def list_free(i, lane, row):
     # a collision-free row is listed; with stacked_series it is also the head of a series others may join
     picked.extend((f, i['key']) for f in i['files'])
     emitted.append(i)
@@ -3273,7 +3241,7 @@ def list_free(i, lane, c, row):
     if not stacked:
         print(row)
         return
-    series[i['key']] = {'keys': [i['key']], 'files': list(i['files']), 'hook': hook_mark(i, c), 'row': row,
+    series[i['key']] = {'keys': [i['key']], 'files': list(i['files']), 'hook': hook_mark(i), 'row': row,
                         'prio': i['prio'] or '-', 'ver': ','.join(i['ver']) or '-', 'lane': lane}
     series_of[i['key']] = i['key']
     out_buf.append(lambda h=i['key']: series_text(h))
@@ -3288,15 +3256,15 @@ def join_head(i):
         return None
     return h
 
-def join_series(i, lane, c):
+def join_series(i, lane):
     h = join_head(i)
     if h is None:
         return False
     s = series[h]
     s['keys'].append(i['key'])
     s['files'] += [f for f in i['files'] if f not in s['files']]
-    s['hook'] = s['hook'] or hook_mark(i, c)
-    s['lane'] = 'LOCAL?' if 'LOCAL?' in (lane, s['lane']) else 'LOCAL'  # a series is native-only: a CLOUD member makes it LOCAL
+    s['hook'] = s['hook'] or hook_mark(i)
+    s['lane'] = 'LOCAL?' if 'LOCAL?' in (lane, s['lane']) else 'LOCAL'
     picked.extend((f, i['key']) for f in i['files'])
     emitted.append(i)
     series_of[i['key']] = h
@@ -3425,7 +3393,7 @@ def row_reads_line():
 
 def stale_tail():
     if gh_stale:
-        print('# stale-gh rows=%d skipped=open-prs,merged-prs,merge-rows,classify,resume,live-blockers prs=%s' % (len(emitted), snap_note))
+        print('# stale-gh rows=%d skipped=open-prs,merged-prs,merge-rows,resume,live-blockers prs=%s' % (len(emitted), snap_note))
 
 def held_back_hit(i):
     return any(blocks(f, h, False) for f in i['files'] for r in held_back for h in r['files'])
@@ -3474,74 +3442,37 @@ def emit_proof(built_rows):
             say('# proof-cut %s past the proof budget %d' % (i['key'], budget))
     return len(shown)
 
-classified = os.environ.get('ND_CLASSIFY') == '1'
-cls_cache = {}
-asked = set()
-
-def classify_new(batch):
-    fresh = [i for i in batch if i['key'] not in asked]
-    asked.update(i['key'] for i in fresh)
-    if fresh:
-        cls_cache.update(classify(fresh))
-
-fresh_budget = top - min(len(resume), half_up(top))
-if classified and fresh_budget > 0:
-    from concurrent.futures import ThreadPoolExecutor
-    ok_rows = []
-    for i in free:
-        if len(ok_rows) >= fresh_budget * 2:
-            break
-        if i['key'] in design:  # a DESIGN row is not classified
-            continue
-        if not proof_refuse(i):
-            ok_rows.append(i)
-    halves = [ok_rows[:fresh_budget], ok_rows[fresh_budget:]]
-    halves = [h for h in halves if h]
-    for h in halves:
-        asked.update(i['key'] for i in h)
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        for part in pool.map(classify, halves):
-            cls_cache.update(part)
-
 seen = set()  # keys emit_free has already judged
 
-live_rows = live_on and not classified and os.environ.get('ND_LIVE') == '1'
+live_rows = live_on and os.environ.get('ND_LIVE') == '1'
 
-def row_class(i):
-    # (lane, class) of a row, or None after dropping a BLOCKED, unclassified or no longer To Do one
-    c = cls_cache.get(i['key'])
-    if classified:
-        if c is None or c == 'BLOCKED':
-            drop(i, 'classification ' + (('BLOCKED: ' + reasons.get(i['key'], '')[:160]).rstrip(': ') if c else 'none (cloud-route gave no verdict)'))
-            return None
-        return ('CLOUD' if c == 'CLOUD-OK' else 'LOCAL'), c
+def row_lane(i):
+    # the lane of a row, or None after dropping one that is no longer To Do
     if live_rows:
         live_fetch([i['key']])
         st = (live_cache[i['key']] or '').strip()
         if st.lower() == 'to do':
-            return 'LOCAL', ''
+            return 'LOCAL'
         if st:
             drop(i, 'live status ' + st)
             return None
-    return 'LOCAL?', ''
+    return 'LOCAL?'
 
 def emit_stackable():
-    # STACKABLE rows for the candidates that could join a live series worker, after the same proof and classification
+    # STACKABLE rows for the candidates that could join a live series worker, after the same proof and live
     # gates a dispatch row passes; one that fails them drops for that reason instead
     ok = [t for t in stackable_rows if not proof_refuse(t[0])]
-    if classified:
-        classify_new([t[0] for t in ok])
-    elif live_rows:
+    if live_rows:
         live_fetch([t[0]['key'] for t in ok])
     for i, row, reason in ok:
-        rc = row_class(i)
-        if rc is None:
+        lane = row_lane(i)
+        if lane is None:
             continue
         drop(i, reason)
-        print(row + (' LOCAL?' if live_rows and rc[0] == 'LOCAL?' else ''))
+        print(row + (' LOCAL?' if live_rows and lane == 'LOCAL?' else ''))
 
 def emit_free(rows):
-    # Classify only the slots still open, then walk on in further batches so BLOCKED rows
+    # Read live only the slots still open, then walk on in further batches so dropped rows
     # in an early batch do not leave the list short while later candidates are dispatchable.
     global n
     start = 0
@@ -3549,14 +3480,12 @@ def emit_free(rows):
         batch = rows[start:start + top - n]
         start += len(batch)
         batch = [i for i in batch if not proof_refuse(i)]
-        if classified:
-            classify_new([i for i in batch if i['key'] not in design])
-        elif live_rows:
+        if live_rows:
             live_fetch([i['key'] for i in batch])
         for i in batch:
             seen.add(i['key'])
             if i['key'] in design:  # the design dispatch: no lane, and it holds no files against the rest of the list
-                if not classified and row_class(i) is None:
+                if row_lane(i) is None:
                     continue
                 emitted.append(i)
                 lane_of[i['key']] = 'DESIGN'
@@ -3565,14 +3494,13 @@ def emit_free(rows):
                 if n >= top:
                     break
                 continue
-            rc = row_class(i)
-            if rc is None:
+            lane = row_lane(i)
+            if lane is None:
                 continue
-            lane, c = rc
-            if picked_hit(i) and stacked and not held_back_hit(i) and join_series(i, lane, c):
+            if picked_hit(i) and stacked and not held_back_hit(i) and join_series(i, lane):
                 continue
             say_overlaps(i)
-            list_free(i, lane, c, '\t'.join([lane, i['key'], i['prio'] or '-', ','.join(i['ver']) or '-', i['title'], files_col(i)] + (['hook'] if hook_mark(i, c) else []) + ([proof_field(i)] if i.get('nowrite') else []) + stale_field()))
+            list_free(i, lane, '\t'.join([lane, i['key'], i['prio'] or '-', ','.join(i['ver']) or '-', i['title'], files_col(i)] + (['hook'] if hook_mark(i) else []) + ([proof_field(i)] if i.get('nowrite') else []) + stale_field()))
             n += 1
             if n >= top:
                 break
@@ -3582,14 +3510,12 @@ def emit_free(rows):
         # the list is full, but a ticket that joins a listed series takes no slot: still offer it the join. A join widens the
         # series' files, so scan again until a pass joins nobody
         late = [i for i in rows if i['key'] not in seen and i['key'] not in why and i['key'] not in design and picked_hit(i) and not proof_refuse(i)]
-        if classified:
-            classify_new(late)
         joined = False
         for i in late:
-            if not classified and join_head(i) is None:
+            if join_head(i) is None:
                 continue
-            rc = row_class(i)
-            if rc is not None and join_series(i, *rc):  # a ticket that cannot join stays below --top, as before
+            lane = row_lane(i)
+            if lane is not None and join_series(i, lane):  # a ticket that cannot join stays below --top, as before
                 seen.add(i['key'])
                 joined = True
         if not joined:
@@ -3651,9 +3577,9 @@ if pool_only:
         print(pool_budget_line())
         print('# pool=%d/%d%s' % (n, top, (',INTAKE:%d' % len(intake)) if intake else (',LOW' if n < top else '')))
         print_intake(intake)
-    if n == 0 and not proofs and not resume_only and not gh_stale:  # nothing in the pool, or every pool ticket was classified BLOCKED or collided
+    if n == 0 and not proofs and not resume_only and not gh_stale:  # nothing in the pool, or every pool ticket was dropped
         print('POOL-EMPTY')
-        # the next tier, in rank order and unclassified: for the chief to read, never to dispatch
+        # the next tier, in rank order and not read live: for the chief to read, never to dispatch
         for i in [i for i in next_tier if i['key'] not in worker_keys and i['key'] not in pr_keys and not named_unknown][:top]:
             print('\t'.join(['NEXT-TIER', i['key'], i['prio'] or '-', ','.join(i['ver']) or '-', i['title'], files_col(i)]))
     warn_missing()
@@ -3700,7 +3626,7 @@ nd_stale() {
         secs="$nd_budget"; [ "$secs" -le "$left" ] || secs="$left"
     fi
     [ -z "$secs" ] || [ -z "$_TIMEOUT_BIN" ] || pre=("$_TIMEOUT_BIN" -k 2 "$secs")
-    ND_STALE=1 ND_CLASSIFY=0 ND_LIVE=0 ND_DISPO=0 ND_QUEUE=0 nd_scan ${pre[@]+"${pre[@]}"} > "$nd_out" &
+    ND_STALE=1 ND_LIVE=0 ND_DISPO=0 ND_QUEUE=0 nd_scan ${pre[@]+"${pre[@]}"} > "$nd_out" &
     nd_pid=$!
     wait "$nd_pid" || { nd_pid=""; return 1; }
     nd_pid=""

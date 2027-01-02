@@ -107,7 +107,6 @@ MARKERS = {
     'core-check-failed': ('dispatcher', 'core-check failed', ("'core-check failed (",)),
     'core-unknown': ('dispatcher', 'core-unknown', ("'core-unknown (",)),
     'spec-signer-unknown': ('dispatcher', 'spec-signer-unknown', ("'spec-signer-unknown ' + u",)),
-    'classification-none': ('dispatcher', 'classification none', ("'classification ' + (", "else 'none (cloud-route gave no verdict)'")),
     'below-top': ('dispatcher', 'below --top', ("r = 'below --top %d' % top",)),
     'unknown-reason': ('dispatcher', 'unknown (', ("d = 'unknown (no drop reason recorded)'",)),
     'owned-by': ('dispatcher', 'owned by ', ("drop(i, 'owned by ' + owner.get(i['key'], 'a live worker'))",)),
@@ -123,15 +122,13 @@ MARKERS = {
     'type': ('dispatcher', 'type ', ("'type ' + i['type']",)),
     'platform': ('dispatcher', 'platform (', ("'platform (dropped-platform title)'",)),
     'residual-depth': ('dispatcher', 'residual-depth ', ("'residual-depth %d (",)),
-    'classification-blocked': ('dispatcher', 'classification BLOCKED', ("'classification ' + (", "('BLOCKED: ' + ")),
     'live-status': ('dispatcher', 'live status ', ("drop(i, 'live status ' + st)",)),
     'owed-step': ('dispatcher', 'owned next step: ', ("'owned next step: ' + i['owed_wait']['actor']",)),
     'stackable': ('dispatcher', 'stackable on ', ("'stackable on %s (%d/%d)'",)),
     'unowned': ('dispatcher', 'unowned ', ("d = 'unowned %s (",)),
     'spec-needs-operator': ('dispatcher', 'spec-needs-operator ', ("'spec-needs-operator ' + t[-1]",)),
     'listed': ('dispatcher', 'listed ', ("d = 'listed ' + lane_of[k]",)),
-    'lane-local': ('dispatcher', 'LOCAL', ("return ('CLOUD' if c == 'CLOUD-OK' else 'LOCAL'), c", "return 'LOCAL?', ''")),
-    'lane-cloud': ('dispatcher', 'CLOUD', ("return ('CLOUD' if c == 'CLOUD-OK' else 'LOCAL'), c",)),
+    'lane-local': ('dispatcher', 'LOCAL', ("return 'LOCAL'", "return 'LOCAL?'")),
     'lane-resume': ('dispatcher', 'RESUME', ("lane_of[i['key']] = 'RESUME'",)),
     'lane-series': ('dispatcher', 'SERIES ', ("lane_of[k] = 'SERIES ' + h",)),
     'lane-design': ('dispatcher', 'DESIGN', ("lane_of[i['key']] = 'DESIGN'",)),
@@ -267,8 +264,7 @@ KEY = r'[A-Z][A-Z0-9_]*-[0-9]+'
 DISPATCH = (('blocker', 'blocker'), ('partial-merge', 'partial-merge'), ('resume-brief', 'resume-brief'),
             ('proof-missing', 'proof'), ('label', 'label'), ('type', 'type'),
             ('platform', 'platform'), ('residual-depth', 'residual-depth'),
-            ('classification-blocked', 'classifier'), ('live-status', 'live-status'),
-            ('owed-step', 'owed'), ('stackable', 'stackable'),
+            ('live-status', 'live-status'), ('owed-step', 'owed'), ('stackable', 'stackable'),
             ('unowned', 'unowned'))
 
 
@@ -314,7 +310,7 @@ def by_disposition(p, key):
         refusal = ('unsigned-design', "needs the operator's signature (%s)" % text.split()[-1])
     if refusal is None and text.startswith(M('listed')):
         lane = text[len(M('listed')):]
-        listed = lane in (M('lane-local'), M('lane-cloud'), M('lane-resume')) \
+        listed = lane in (M('lane-local'), M('lane-resume')) \
             or re.match(re.escape(M('lane-series')) + KEY + '$', lane) is not None \
             or (lane == M('lane-design') and key in p.design)
     if refusal is None and not listed:

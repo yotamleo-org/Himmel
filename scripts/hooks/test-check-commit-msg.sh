@@ -44,13 +44,20 @@ expect_rc() {
   fi
 }
 
-expect_rc "default ON rejects a ticketless message (adopter defaults)" 1 "chore: no ticket id here"
-expect_rc "default ON accepts #N" 0 "chore: [#12] wire the thing"
-expect_rc "default ON rejects #N inside a longer token (CSS colour)" 1 \
-  "chore: use #123abc for the border"
-expect_rc "default ON accepts a bracketed #N" 0 "chore: [#12] wire the thing"
-expect_rc "default ON accepts a trailing-colon #N" 0 "chore: #12: wire the thing"
-expect_rc "default ON accepts a bare #N at end of subject" 0 "chore: wire the thing #12"
+expect_rc "nothing chosen: a message without a ticket passes" 0 "chore: no ticket id here"
+expect_rc "nothing chosen: the shape is still checked" 1 "no type here"
+expect_rc "the local list rejects a message without a ticket" 1 "chore: no ticket id here" TRACKER=local
+expect_rc "a Jira key rejects a message without a ticket" 1 "chore: no ticket id here" JIRA_PROJECT_KEY=ACME
+expect_rc "an own pattern rejects a message without a ticket" 1 "chore: no ticket id here" 'TICKET_ID_PATTERN=X-[0-9]+'
+git -C "$R" config himmel.tracker local
+expect_rc "the local list in the project's git config rejects a message without a ticket" 1 "chore: no ticket id here"
+git -C "$R" config --unset himmel.tracker
+expect_rc "the local list accepts #N" 0 "chore: [#12] wire the thing" TRACKER=local
+expect_rc "the local list rejects #N inside a longer token (CSS colour)" 1 \
+  "chore: use #123abc for the border" TRACKER=local
+expect_rc "the local list accepts a bracketed #N" 0 "chore: [#12] wire the thing" TRACKER=local
+expect_rc "the local list accepts a trailing-colon #N" 0 "chore: #12: wire the thing" TRACKER=local
+expect_rc "the local list accepts a bare #N at end of subject" 0 "chore: wire the thing #12" TRACKER=local
 expect_rc "Jira posture does not accept bare #N" 1 "chore: [#12] wire the thing" \
   JIRA_PROJECT_KEY=ACME
 expect_rc "Jira posture accepts PROJECT-N without TICKET_ID_REQUIRED" 0 \
@@ -67,7 +74,7 @@ expect_rc "malformed conventional commit still rejects" 1 "not conventional"
 expect_rc "garbage rejected under explicit opt-out" 1 "not conventional" TICKET_ID_REQUIRED=0
 expect_rc "garbage rejected under Jira posture" 1 "not conventional" \
   TICKET_ID_REQUIRED=1 JIRA_PROJECT_KEY=ACME
-optout_out=$(run_gate "chore: no ticket id here" 2>&1)
+optout_out=$(run_gate "chore: no ticket id here" TRACKER=local 2>&1)
 case "$optout_out" in
   *"Opt out entirely with TICKET_ID_REQUIRED=0 in ~/.himmel/himmel.conf"*)
     printf '  PASS  %s\n' "ticket opt-out hint names ~/.himmel/himmel.conf" ;;
@@ -163,7 +170,7 @@ printf 'TICKET_ID_REQUIRED=1\nJIRA_PROJECT_KEY=CONFKEY\n' > "$CFG/himmel.conf"
 expect_rc "redirected himmel.conf is the config the hook reads (accepts its key)" 0 "docs: CONFKEY-9 update docs"
 expect_rc "redirected himmel.conf is the config the hook reads (rejects another key)" 1 "docs: ACME-9 update docs"
 rm -f "$CFG/himmel.conf"
-expect_rc "without a himmel.conf the default #N posture applies" 0 "docs: [#9] update docs"
+expect_rc "without a himmel.conf nothing is chosen and no ticket is asked" 0 "docs: update docs"
 
 expect_warn() {
   local name="$1" want_rc="$2" want_warn="$3" message="$4"
@@ -350,8 +357,8 @@ expect_mode_rc "TRACKER=none + TICKET_ID_REQUIRED=0 still passes" 0 "" \
   "$R" "chore: no ticket id here" TRACKER=none TICKET_ID_REQUIRED=0
 expect_mode_rc "TRACKER=none + required + an explicit TICKET_ID_PATTERN still gates on it" 1 \
   "no ticket reference matched: A-[0-9]+" "$R" "chore: no ticket id here" TRACKER=none TICKET_ID_REQUIRED=1 "TICKET_ID_PATTERN=A-[0-9]+"
-expect_mode_rc "tracker local accepts the LOCAL-N prefix" 0 "" "$R" "chore: LOCAL-7 wire the thing"
-expect_mode_rc "tracker local rejects a prefix glued to a word (NOTLOCAL-7)" 1 "" "$R" "chore: NOTLOCAL-7 wire the thing"
+expect_mode_rc "tracker local accepts the LOCAL-N prefix" 0 "" "$R" "chore: LOCAL-7 wire the thing" TRACKER=local
+expect_mode_rc "tracker local rejects a prefix glued to a word (NOTLOCAL-7)" 1 "" "$R" "chore: NOTLOCAL-7 wire the thing" TRACKER=local
 expect_mode_rc "a multi-line TICKET_ID_PATTERN is refused, never cut to its first line" 1 "multi-line" \
   "$R" "chore: A-1 wire the thing" "TICKET_ID_PATTERN=A-[0-9]+"$'\n'"B-[0-9]+"
 expect_mode_rc "a multi-line TICKET_ID_REQUIRED fails closed, never drops the pattern" 1 "TICKET_ID_REQUIRED" \
@@ -389,8 +396,10 @@ expect_rel() {
   printf '  FAIL  %s (rc=%s, want %s, output: %s)\n' "$name" "$rc" "$want" "$out"
   failures=$((failures + 1))
 }
+git -C "$R" config himmel.tracker local
 expect_rel "relative call, CDPATH exported, a ticketed message passes" 0 "chore: [#12] wire the thing"
 expect_rel "relative call, CDPATH exported, a ticketless message is refused for the ticket" 1 "chore: no ticket id here" "no ticket reference matched"
+git -C "$R" config --unset himmel.tracker
 
 expect_flag_rc() {
   local name="$1" want="$2" message="$3"
