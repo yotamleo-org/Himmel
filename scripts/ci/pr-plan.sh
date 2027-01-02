@@ -91,7 +91,7 @@ while IFS= read -r path; do
     re=${line#"$grp"}
     re=${re#"${re%%[![:space:]]*}"}
     [ -n "$re" ] || continue
-    printf '%s\n' "$path" | grep -qE -- "$re"  # pipefail-ok: one path line, far under PIPE_BUF
+    grep -qE -- "$re" <<< "$path"
     rc=$?
     [ "$rc" -le 1 ] || full_plan "bad-regex: $grp"
     if [ "$rc" -eq 0 ]; then

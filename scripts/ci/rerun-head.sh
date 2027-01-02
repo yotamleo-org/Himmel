@@ -38,7 +38,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ -n "$MODE" ] || usage
-[ "$MODE" = fleet ] || printf '%s' "$ARG" | grep -Eq '^[0-9]+$' || usage
+[ "$MODE" = fleet ] || grep -Eq '^[0-9]+$' <<< "$ARG" || usage
 
 die() { echo "rerun-head: $*; nothing rerun" >&2; exit 1; }
 
@@ -47,7 +47,7 @@ if [ -z "$REPO" ]; then
   url="$(git -C "$(dirname "$0")" remote get-url origin)" || die "GH_REPO unset and no origin remote"
   REPO="$(printf '%s' "$url" | sed -E 's#^.*github\.com[:/]##; s#\.git$##; s#/$##')"
 fi
-printf '%s' "$REPO" | grep -Eq '^[^/[:space:]]+/[^/[:space:]]+$' || die "cannot read an owner/repo slug from '${GH_REPO:-origin}'"
+grep -Eq '^[^/[:space:]]+/[^/[:space:]]+$' <<< "$REPO" || die "cannot read an owner/repo slug from '${GH_REPO:-origin}'"
 export GH_REPO="$REPO"
 
 read_prs() {

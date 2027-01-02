@@ -15,7 +15,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ -n "$root" ] && [ -n "$branch" ] && [ -n "$default" ] || usage
-printf '%s' "$head" | grep -qE '^[0-9a-f]{40}$' || usage
+grep -qE '^[0-9a-f]{40}$' <<< "$head" || usage
 git check-ref-format "refs/heads/$default" >/dev/null 2>&1 || usage
 
 say() { printf '%s\n' "$*"; exit 0; }

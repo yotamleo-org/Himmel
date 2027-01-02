@@ -138,7 +138,7 @@ else
                 raw_cd_remainder=$(printf '%s' "$raw_cd_remainder" | sed 's/[[:space:]]*$//')
                 if [ -z "$raw_cd_remainder" ]; then
                     dir_unknown=1
-                elif printf '%s' "$raw_cd_remainder" | grep -q '[[:space:]]'; then
+                elif grep -q '[[:space:]]' <<< "$raw_cd_remainder"; then
                     dir_unknown=1
                 elif _is_literal "$raw_cd_remainder"; then
                     current_dir=$(_resolve_path "$current_dir" "$raw_cd_remainder")

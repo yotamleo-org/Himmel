@@ -923,7 +923,7 @@ hu_root() {
     printf '# older\n' >> "$R/gh/$HU_OLD/scripts/station-ops/size-approval.sh"
     printf '# older still\n' >> "$R/gh/$HU_OLDER/scripts/lib/afk-sudo/approval_broker.py"
     printf '# older still\n' >> "$R/gh/$HU_OLDER/scripts/station-ops/cron-entry.sh"
-    mkdir -p "$R/checkout"; cp -rp "$R/gh/$HU_MAIN/scripts" "$R/checkout/scripts"
+    mkdir -p "$R/checkout"; cp -Rp "$R/gh/$HU_MAIN/scripts" "$R/checkout/scripts"
     mkdir -p "$R/checkout/scripts/lib/afk-sudo/__pycache__"; echo x > "$R/checkout/scripts/lib/afk-sudo/__pycache__/x.pyc"
     printf 'Defaults env_reset\n' > "$R/etc/sudoers"; chmod 0440 "$R/etc/sudoers"
     printf '# other\n' > "$R/etc/sudoers.d/90-other"; chmod 0440 "$R/etc/sudoers.d/90-other"

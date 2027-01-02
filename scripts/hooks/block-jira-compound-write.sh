@@ -838,7 +838,7 @@ if [ -z "$jira_cli" ]; then
     case "${DETECTED_SCRIPT:-}" in
         /*|[A-Za-z]:[/\\]*) jira_cli="$DETECTED_SCRIPT" ;;
         scripts/jira/dist/index.js|./scripts/jira/dist/index.js)
-            printf '%s' "$MASKED" | grep -Eq '(^|[[:space:]();&|{}])cd([[:space:]]|$)' && exit 0 ;;
+            grep -Eq '(^|[[:space:]();&|{}])cd([[:space:]]|$)' <<< "$MASKED" && exit 0 ;;
         *) exit 0 ;;
     esac
 fi

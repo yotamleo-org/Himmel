@@ -456,7 +456,7 @@ chmod +x "$GLS/gitleaks"
 REAL_GL="$(command -v gitleaks)"
 GL_KEEP="$SUITE/gl-keep"
 shim_gate() {
-    mkdir -p "$GL_KEEP"; rm -f "$GL_KEEP"/*; : > "$SUITE/gl.log"
+    mkdir -p "$GL_KEEP"; rm -f "${GL_KEEP:?}"/*; : > "$SUITE/gl.log"
     OUT="$(PATH="$GLS:$PATH" REAL_GL="$REAL_GL" GL_MODE="$1" GL_LOG="$SUITE/gl.log" GL_KEEP="$GL_KEEP" bash "$GATE" "$2" 2>&1)"; RC=$?
 }
 gl_lines() { grep '^EVIDENCE-GATE FINDING gitleaks:' <<< "$OUT"; }

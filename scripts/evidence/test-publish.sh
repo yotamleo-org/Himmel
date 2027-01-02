@@ -592,7 +592,7 @@ refused "(i) an empty host refuses with host-empty" 1 host-empty
 
 reset; mkgh j1; mt_ok j1
 tgh
-[ "$RC" -eq 0 ] && [ "$(opcount release_create)" -eq 1 ] && grep '"op":"release_create"' "$GH/calls.jsonl" | grep -q '"prerelease":true' && pass "(j) a missing release gives one release_create with prerelease true" || bad "(j) create (rc=$RC; $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"
+[ "$RC" -eq 0 ] && [ "$(opcount release_create)" -eq 1 ] && grep -q '"prerelease":true' < <(grep '"op":"release_create"' "$GH/calls.jsonl") && pass "(j) a missing release gives one release_create with prerelease true" || bad "(j) create (rc=$RC; $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"
 original="$B"
 B="$STATE/replacement"
 printf '[]\n' > "$GH/comments.json"
@@ -640,7 +640,7 @@ names="$(find "$rel" -maxdepth 1 -type f ! -name release.json -printf '%f\n' | L
 [ "$(sha256sum "$rel/before-transcript.txt" | cut -d' ' -f1)" = "$SOURCE_TR" ] && [ "$(sha256sum "$rel/manifest.json" | cut -d' ' -f1)" = "$ORIG_SHA" ] && pass "(k) mutating the caller bundle during the first gate changed no staged byte" || bad "(k) staged bytes changed"
 cb="$(fxj comment-body "$GH" 1001)"
 case "$cb" in *MUTATED*) bad "(k) the posted comment carries a mutated byte" ;; *"<!-- himmel:evidence-$HEAD40 -->"*) pass "(k) the posted comment is the snapshot's EVIDENCE.final.md" ;; *) bad "(k) comment body" ;; esac
-grep '"op":"release_upload"' "$GH/calls.jsonl" | grep -q '"clobber":false' && pass "(k) upload passes the staged paths with no clobber" || bad "(k) clobber"
+grep -q '"clobber":false' < <(grep '"op":"release_upload"' "$GH/calls.jsonl") && pass "(k) upload passes the staged paths with no clobber" || bad "(k) clobber"
 OUT2="$(fxj check-published "$B" "$HEAD40" "$SLUG" "$HOST" "$TAG" "$ORIG_SHA" 2>&1)" && pass "(k) published.json matches the exact D8.10 schema" || bad "(k) published.json ($OUT2)"
 clean "(k) full publish, run dir"
 UUID_RE='https://github.com/user-attachments/assets/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
@@ -767,7 +767,7 @@ cat > "$GH/comments.json" <<JSON
  {"id":1005,"body":"newer own\n<!-- himmel:evidence-cccc -->","user":{"login":"station-user"},"author_association":"MEMBER","html_url":"u3"}]
 JSON
 tgh
-if [ "$RC" -eq 0 ] && [ "$(opcount comment_patch)" -eq 1 ] && [ "$(opcount comment_post)" -eq 0 ] && grep '"op":"comment_patch"' "$GH/calls.jsonl" | grep -q '"id":1005'; then pass "(l) the newest own-login evidence comment is PATCHed"; else bad "(l) patch (rc=$RC; $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"; fi
+if [ "$RC" -eq 0 ] && [ "$(opcount comment_patch)" -eq 1 ] && [ "$(opcount comment_post)" -eq 0 ] && grep -q '"id":1005' < <(grep '"op":"comment_patch"' "$GH/calls.jsonl"); then pass "(l) the newest own-login evidence comment is PATCHed"; else bad "(l) patch (rc=$RC; $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"; fi
 awk -F'\t' '$1=="1005" && $3=="evidence-publish" && $4=="12" {ok=1} END {exit !ok}' "$LEDGER" 2>/dev/null && pass "(l-ledger) a PATCHed evidence comment id is recorded in the own-comment ledger" || bad "(l-ledger) patch id missing; ledger='$(cat "$LEDGER" 2>/dev/null)'"
 [ "$(fxj comment-body "$GH" 1002)" = $'theirs\n<!-- himmel:evidence-bbbb -->' ] && [ "$(fxj comment-body "$GH" 1001)" = $'old\n<!-- himmel:evidence-aaaa -->' ] && pass "(l) another login's comment and an older own comment are untouched" || bad "(l) other comments changed"
 reset; mkgh l2; mt_ok l2
@@ -776,7 +776,7 @@ cat > "$GH/comments.json" <<JSON
 JSON
 tgh
 [ "$RC" -eq 0 ] && [ "$(opcount comment_post)" -eq 1 ] && [ "$(opcount comment_patch)" -eq 0 ] && pass "(l) with no own comment a POST happens" || bad "(l) post (rc=$RC; $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"
-if grep '"op":"comment_post"' "$GH/calls.jsonl" | grep -q '"input":"comment.json"' && ! grep '"op":"comment_post"' "$GH/calls.jsonl" | grep -q 'MEMBER\|Evidence\|body'; then pass "(m) the comment goes in by --input file, never inline in argv"; else bad "(m) input file"; fi
+if grep -q '"input":"comment.json"' < <(grep '"op":"comment_post"' "$GH/calls.jsonl") && ! grep -q 'MEMBER\|Evidence\|body' < <(grep '"op":"comment_post"' "$GH/calls.jsonl"); then pass "(m) the comment goes in by --input file, never inline in argv"; else bad "(m) input file"; fi
 [ "$(fxj comment-body "$GH" 1003)" = "$(cat "$B/EVIDENCE.final.md")" ] && pass "(m) the posted body equals the installed EVIDENCE.final.md bytes" || bad "(m) body differs from EVIDENCE.final.md"
 [ -f "$B/gate.json" ] && [ -f "$B/published.json" ] && ! grep -q stray <<< "$OUT" && pass "(m) the sidecars are installed in the bundle" || bad "(m) sidecars"
 awk -F'\t' '$1=="1003" && $3=="evidence-publish" && $4=="12" {ok=1} END {exit !ok}' "$LEDGER" 2>/dev/null && pass "(l-ledger) a POSTed evidence comment id is recorded in the own-comment ledger" || bad "(l-ledger) post id missing; ledger='$(cat "$LEDGER" 2>/dev/null)'"

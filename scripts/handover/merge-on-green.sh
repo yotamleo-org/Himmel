@@ -2836,7 +2836,7 @@ _bucket_line() {
     bk_timed_out=0
     case "$bk_rc" in 124|137) bk_timed_out=1 ;; esac
     [ "$bk_timed_out" -eq 0 ] || bk_out=""
-    bk_line=$(printf '%s\n' "$bk_out" | grep -m 1 -E "^(IN|NONE|APPROVED|OUTSIDE|DONE|FAILED) $key( |\$)") || bk_line=""
+    bk_line=$(grep -m 1 -E "^(IN|NONE|APPROVED|OUTSIDE|DONE|FAILED) $key( |\$)" <<< "$bk_out") || bk_line=""
     bk_verdict=${bk_line%% *}
     case "$bk_verdict" in
         IN|NONE|APPROVED|OUTSIDE|DONE) BUCKET_RESULT="$bk_verdict" ;;

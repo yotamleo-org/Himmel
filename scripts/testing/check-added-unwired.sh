@@ -108,9 +108,7 @@ pkg_runs() {
   local pd="$1" f="$2" ts rel tok tok0 prev="" pre reach have=0 hit=0 pj="package.json"
   [ -z "$pd" ] || pj="$pd/package.json"
   ts=$(show "$pj" | jq -r '.scripts.test // empty' 2>/dev/null)
-  printf '%s\n' "$ts" | sed -E 's/&&|;|\|\|?/\n/g' \
-    | sed -E 's/^[[:space:]]*([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]+[[:space:]]+)*((npx|bunx|pnpm exec|yarn)[[:space:]]+)?//' \
-    | grep -qE "^(bun test|node( +$node_flag)* +--test|vitest|jest)([[:space:]]|\$)" || return 1
+  grep -qE "^(bun test|node( +$node_flag)* +--test|vitest|jest)([[:space:]]|\$)" < <(printf '%s\n' "$ts" | sed -E 's/&&|;|\|\|?/\n/g' | sed -E 's/^[[:space:]]*([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]+[[:space:]]+)*((npx|bunx|pnpm exec|yarn)[[:space:]]+)?//') || return 1
   case "$ts" in
     *"bun test"*|*vitest*|*jest*) ;;
     *) case "${f##*/}" in *.js|*.mjs|*.cjs) ;; *) case "$ts" in *strip-types*|*tsx*|*--import*|*--loader*) ;; *) return 1 ;; esac ;; esac ;;
@@ -154,7 +152,7 @@ kind_of() {
       case "$b" in *.sh|*.js|*.mjs) printf hook; return ;; esac ;;
     scripts/*)
       case "$b" in *.sh|*.mjs|*.js|*.ts|*.py) printf script; return ;; esac
-      git ls-tree "$ref" -- "$p" | grep -q '^100755' && { printf script; return; } ;;
+      grep -q '^100755' < <(git ls-tree "$ref" -- "$p") && { printf script; return; } ;;
   esac
   printf none
 }
@@ -259,7 +257,7 @@ judge() {
         case "$(kind_of "$r")" in
           hook) grep -qE -- "$(bn_re "$rb")" <<<"$wiring_text" && return 0
                 grep -qxF -- "$rb" < <(printf '%s\n' "$hook_allow") && return 0 ;;
-          suite) printf '%s\n' "$p" | grep -qE "$TEST_HELPER_RE" && { is_pending "$r" || return 0; } ;;
+          suite) grep -qE "$TEST_HELPER_RE" <<< "$p" && { is_pending "$r" || return 0; } ;;
           *) is_pending "$r" || return 0 ;;
         esac
       done < "$tmp/refs"
@@ -277,7 +275,7 @@ judge() {
         echo "not under .claude/skills, .agents/skills or a plugin with .claude-plugin/plugin.json"
       else
         case "$plug" in marketplace/plugins/*)
-          show marketplace/.claude-plugin/marketplace.json | grep -qF "\"./plugins/${plug##*/}\"" \
+          grep -qF "\"./plugins/${plug##*/}\"" < <(show marketplace/.claude-plugin/marketplace.json) \
             || echo "plugin ${plug##*/} is not listed in marketplace/.claude-plugin/marketplace.json" ;;
         esac
       fi ;;
@@ -327,7 +325,7 @@ done
 for f in "$@"; do
   k=$(kind_of "$f")
   [ "$k" = none ] && continue
-  printf '%s\n' "$f" | grep -qE "$ALLOW_PATH_RE" && continue
+  grep -qE "$ALLOW_PATH_RE" <<< "$f" && continue
   printf '%s|%s\n' "$k" "$f" >> "$tmp/pending"
 done
 
