@@ -936,6 +936,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   const fleetServed = new Map<string, Served>();
   async function fleetRoute(req: Request): Promise<Response> {
     const url = new URL(req.url);
+    if (url.searchParams.get("part") === "chiefs") return json(redactOut(await chiefsOnce()));
     const { fleet, asOf } = await (fleetSnapRun ??= readSnapshot().finally(() => { fleetSnapRun = null; }));
     const key = url.search;
     let hit = fleetServed.get(key);
@@ -951,8 +952,11 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   let chiefsHeld: { at: number; read: Promise<Chiefs> } | null = null;
   function chiefsOnce(): Promise<Chiefs> {
     const t = performance.now();
-    if (!chiefsHeld || t - chiefsHeld.at >= FLEET_MAX_AGE_MS) chiefsHeld = { at: t, read: readChiefs({ script: fleetScript, env }) };
-    return chiefsHeld.read;
+    if (chiefsHeld && t - chiefsHeld.at < FLEET_MAX_AGE_MS) return chiefsHeld.read;
+    const held = { at: t, read: readChiefs({ script: fleetScript, env }) };
+    chiefsHeld = held;
+    void held.read.then((c) => { if (c.census === "unavailable" && chiefsHeld === held) chiefsHeld = null; });
+    return held.read;
   }
   const boardServed = new Map<string, Served & { stamp: string }>();
   async function boardRoute(req: Request, doc: string): Promise<Response> {
@@ -1270,7 +1274,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       }
       if (path === "/api/agui/fleet") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
-        return new URL(req.url).searchParams.get("part") === "chiefs" ? json(redactOut(await chiefsOnce())) : fleetRoute(req);
+        return fleetRoute(req);
       }
       if (path === "/api/agui/board" || path === "/api/agui/brief") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });

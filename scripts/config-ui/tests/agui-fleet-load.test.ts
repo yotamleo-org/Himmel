@@ -99,7 +99,10 @@ test("the navigation's answer names the running chief and reads no log; the flee
   const s = startServer({ onIdle: () => {}, port: 0, token: TOKEN, fleetScript: t.script, env: { PATH: process.env.PATH, HOME: t.dir, CLAUDE_SESSIONS_PROC: join(t.dir, "proc"), CONFIG_UI_IDLE_MS: "60000" } });
   cleanups.push(() => s.stop());
   const get = async (query: string) => (await fetch("http://127.0.0.1:" + s.port + "/api/agui/fleet" + query, { headers: { "X-Himmel-Token": TOKEN } })).json();
-  const before = foldStats.bytes;
+  const before = foldStats.bytes, census = readFileSync(t.script, "utf8");
+  writeFileSync(t.script, "#!/bin/sh\nexit 1\n");
+  expect(await get("?part=chiefs")).toEqual({ census: "unavailable", sessions: [] });
+  writeFileSync(t.script, census);
   expect(await get("?part=chiefs")).toEqual({ census: "ok", sessions: [{ name: "HIMMEL-1-chief", role: "console", live: true, lock: "held" }, { name: "OTHER-1-chief", role: "console", live: false, lock: "released" }] });
   expect(foldStats.bytes).toBe(before);
   await get("");
