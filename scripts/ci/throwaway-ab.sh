@@ -9,6 +9,14 @@ fi
 rm -f .github/workflows/throwaway-ab.yml
 start=$SECONDS
 case "$SUITE" in
+  canary/*)
+    git ls-files "scripts/*/${SUITE#canary/}" > "$w/list"; cat "$w/list"
+    SUITE_LIVE_EXEMPT=/dev/null SUITE_TIER_MODE=all bash scripts/ci/home-canary.sh --only-list "$w/list" . > "$w/out" 2>&1; rc=$?
+    echo "AB|$SIDE|$NAME|rc $rc|seconds $((SECONDS - start))|good $(grep -c '^\[PASS\]' "$w/out")|bad $(grep -c '^\[FAIL\]' "$w/out")|live $(grep -c '^\[LIVE-STATE\]' "$w/out")"
+    grep -E '^\[(PASS|FAIL|LIVE-STATE)\]|^live-witness|^home-canary' "$w/out"
+    exit "$rc" ;;
+esac
+case "$SUITE" in
   *.mjs) node --test "$SUITE" > "$w/out" 2>&1; rc=$?; tail -n 12 "$w/out"; exit "$rc" ;;
   *.ts) bun test "./$SUITE" > "$w/out" 2>&1; rc=$?; tail -n 8 "$w/out"; exit "$rc" ;;
 esac

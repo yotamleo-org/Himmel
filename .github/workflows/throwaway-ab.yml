@@ -12,14 +12,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {side: after, suite: scripts/lint/test-check-state-db-writes.sh, name: test-check-state-db-writes}
-          - {side: after, suite: scripts/cr/test-impacted-suites.sh, name: test-impacted-suites}
-          - {side: after, suite: scripts/cr/test-impacted-suites-b.sh, name: test-impacted-suites-b}
-          - {side: after, suite: scripts/ci/test-impacted-selection.sh, name: test-impacted-selection}
-          - {side: after, suite: scripts/handover/chief-kit/test-tick-state-db.sh, name: test-tick-state-db}
-          - {side: after, suite: scripts/handover/chief-kit/test-tick-state-db-b.sh, name: test-tick-state-db-b}
-          - {side: after, suite: scripts/ci/test-daily-suites.sh, name: test-daily-suites}
-          - {side: after, suite: scripts/ci/test-run-shell-tests-ledger-fresh.sh, name: test-run-shell-tests-ledger-fresh}
+          - {side: after, suite: 'canary/test-chief-[bc]*.sh', name: 'test-chief-[bc]*'}
+          - {side: after, suite: 'canary/test-tick-*-[bc].sh', name: 'test-tick-*-[bc]'}
     runs-on: ubuntu-24.04
     container:
       image: ${{ format('ghcr.io/{0}/himmel-ci@sha256:9afdaacda9c8c72b0f422a10a19fe1be4954ec0fcb8d007c01783fc56f082d43', github.repository_owner) }}
