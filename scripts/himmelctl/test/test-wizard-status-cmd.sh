@@ -38,10 +38,9 @@ snapshot_dir() {
 
 fixtureRepo="$work/repo"
 mkdir -p "$fixtureRepo/scripts/install" "$fixtureRepo/scripts/jira/dist" \
-  "$fixtureRepo/scripts/bitbucket/dist" "$fixtureRepo/scripts/lib"
+  "$fixtureRepo/scripts/lib"
 cp "$manifest_path" "$fixtureRepo/scripts/install/manifest.json"
 : > "$fixtureRepo/scripts/jira/dist/index.js"
-: > "$fixtureRepo/scripts/bitbucket/dist/index.js"
 : > "$fixtureRepo/scripts/lib/doc-guard-map.sh"
 cat > "$fixtureRepo/.env" <<'ENV'
 JIRA_BASE_URL=https://example.atlassian.net
@@ -181,9 +180,9 @@ redH1=$(echo "$outH1" | jq -c '[.items[] | select(.severity=="red") | .id]')
 grepq "$(cat "$cacheH/install-profile.json")" -F '"scope":"project"' || fail "case h1: the recorded profile file must be left untouched"
 echo "ok: case h1 — legacy project record on himmel's own checkout reads as user scope"
 outH3=$(cd "$fixtureRepo" && HIMMELCTL_REPO_ROOT="$fixtureRepo" HIMMELCTL_CACHE_DIR="$cacheH" HIMMEL_LUNA_CONFIG_PATH="$cacheH-luna-config.json" HOME="$homeH" \
-  "$node_bin" "$wizard" status --json --items jira-cli-dist-build,bitbucket-cli-build)
+  "$node_bin" "$wizard" status --json --items jira-cli-dist-build)
 greenH3=$(echo "$outH3" | jq -c '[.items[] | select(.severity=="green") | .id] | sort')
-[ "$greenH3" = '["bitbucket-cli-build","jira-cli-dist-build"]' ] || fail "case h3: project-scope items must stay green under a legacy project record on himmel's own checkout (got: $outH3)"
+[ "$greenH3" = '["jira-cli-dist-build"]' ] || fail "case h3: project-scope items must stay green under a legacy project record on himmel's own checkout (got: $outH3)"
 echo "ok: case h3 — project-scope items stay checked against the checkout (green, not n/a)"
 
 outR=$(runStatusBE --json --items hermes-checkout,hermes-lanes); rcR=$?

@@ -65,9 +65,10 @@ printf '#!/usr/bin/env bash\nexit 1\n' > "$w/stub/vmlease"
 printf '#!/usr/bin/env bash\ncase "$*" in *--project=example-project*) echo %s ;; *) echo "[]" ;; esac\n' \
     "'[{\"name\":\"worker-1\",\"zone\":\"z/us-central1-a\",\"lastStartTimestamp\":\"2020-01-01T00:00:00Z\"}]'" > "$w/stub/gcloud"
 printf '#!/usr/bin/env bash\necho "nothing new"\n' > "$w/stub/postmortem"
+printf '#!/usr/bin/env bash\n' > "$w/stub/systemctl"
 chmod +x "$w"/stub/*
 : > "$w/delivered"
-export STATION_CHECK_STATE_DIR="$w/checks" STATION_CHECK_GH="$w/stub/runs" STATION_CHECK_STALL="$w/stub/stall" STATION_CHECK_VMLEASE="$w/stub/vmlease" \
+export STATION_CHECK_STATE_DIR="$w/checks" STATION_CHECK_GH="$w/stub/runs" STATION_CHECK_STALL="$w/stub/stall" STATION_CHECK_VMLEASE="$w/stub/vmlease" STATION_CHECK_SYSTEMCTL="$w/stub/systemctl" \
     STATION_CHECK_POSTMORTEM="$w/stub/postmortem" STATION_CHECK_SEND="$w/stub/send" STATION_CHECK_CHIEFS="$w/chiefs.json" GCLOUD="$w/stub/gcloud" GCP_WORKER_PROJECT="example-project" GCP_RUNNERS_PROJECT="example-runners"
 
 STUB_ALERT_RC=1 bash "$checks" run --repo "$w" >"$w/c0.out" 2>&1 || fail "the checks exited non-zero"

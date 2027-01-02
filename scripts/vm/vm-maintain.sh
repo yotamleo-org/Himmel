@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# vm-maintain.sh - keep one himmel test VM current, snapshot it, report a dead login, put its codex on an OpenRouter key (run <vm> [--no-secret-scan] | probe <vm> | openrouter <vm> [--model ID] [--key-name NAME]).
-# Exit: 0 ok / all live; 1 FAILED step or an expired login; 2 usage or lock refused. HIMMEL_VM_LOCK_WAIT=<seconds> waits behind other workers.
+# vm-maintain.sh - keep one himmel test VM current, snapshot it, report a stored Claude login or a dead Codex one, put its codex on an OpenRouter key (run <vm> [--no-secret-scan] | probe <vm> | openrouter <vm> [--model ID] [--key-name NAME]).
+# Exit: 0 ok / all live; 1 FAILED step or a login to act on; 2 usage or lock refused. HIMMEL_VM_LOCK_WAIT=<seconds> waits behind other workers.
 # Platform guard (linux-only): VirtualBox on the Linux station.
 # shellcheck disable=SC2016  # the guest commands are single-quoted on purpose: $HOME expands in the guest
 set -uo pipefail
@@ -164,8 +164,7 @@ prune() {
 }
 
 PROBE_PY='
-import glob, json, os, time, tomllib
-now = time.time()
+import json, os, tomllib
 def load(p):
     try:
         with open(os.path.expanduser(p)) as f:
@@ -173,14 +172,8 @@ def load(p):
     except Exception:
         return None
 def claude():
-    o = (load("~/.claude/.credentials.json") or {}).get("claudeAiOauth")
-    if not o:
-        return "expired", "no Claude login file"
-    rexp = o.get("refreshTokenExpiresAt")
-    if rexp and rexp / 1000 < now:
-        return "expired", "refresh token past its expiry"
-    if not o.get("refreshToken") and o.get("expiresAt", 0) / 1000 < now:
-        return "expired", "access token expired and no refresh token"
+    if os.path.exists(os.path.expanduser("~/.claude/.credentials.json")):
+        return "stored", "a test machine uses OpenRouter and keeps no Claude login"
     return "live", ""
 def codex():
     auth = load("~/.codex/auth.json") or {}
@@ -207,7 +200,7 @@ for name, fn in (("claude", claude), ("codex", codex)):
 
 remedy() {
     case "$1" in
-        claude) echo "on $VM run: claude auth login" ;;
+        claude) echo "on $VM run: claude auth logout" ;;
         codex) echo "on the station run: bash scripts/vm/vm-maintain.sh openrouter $VM" ;;
     esac
 }
@@ -219,7 +212,7 @@ probe_guest() {
     [ "$rc" -eq 0 ] || fail probe "guest command rc=$rc: $(printf '%s' "$out" | tail -n 3 | tr '\n' ' ')"
     mkdir -p "$STATE_DIR"; logf="$STATE_DIR/probe-$VM.log"
     printf '%s\n' "$out" > "$logf"
-    n="$(printf '%s\n' "$out" | grep -cE '^PROBE (claude|codex) (live|expired)')"
+    n="$(printf '%s\n' "$out" | grep -cE '^PROBE (claude|codex) (live|expired|stored)')"
     [ "$n" -eq 2 ] || fail probe "expected one result for each of claude and codex, got $n: $(printf '%s' "$out" | tail -n 3 | tr '\n' ' ')"
     while read -r line; do
         case "$line" in "PROBE "*) ;; *) continue ;; esac
@@ -227,8 +220,8 @@ probe_guest() {
         worker="vm-maintain-login-$VM-$cli"
         if [ "$state" = live ]; then bash "$ALERT" clear "$worker"; continue; fi
         bad=1
-        say "$VM $cli login EXPIRED ($why) - operator: $(remedy "$cli")  (then re-run vm-maintain.sh run $VM)"
-        bash "$ALERT" fail "$worker" "$cli login on $VM expired" "$logf" "$why" "$(remedy "$cli")"
+        say "$VM $cli login $(tr '[:lower:]' '[:upper:]' <<<"$state") ($why) - operator: $(remedy "$cli")  (then re-run vm-maintain.sh run $VM)"
+        bash "$ALERT" fail "$worker" "$cli login on $VM: $state" "$logf" "$why" "$(remedy "$cli")"
     done <<<"$out"
     PROBE_OUT="$out"
     [ "$bad" -eq 0 ]

@@ -192,7 +192,7 @@ test('CE6 no value from .env, himmel.conf or config.json is in an event, an aler
   ok(s.ca('watch'));
   ok(s.luna('utc'));
   ok(s.upsert('JIRA_EMAIL', planted));
-  fs.appendFileSync(s.envFile, `BITBUCKET_API_TOKEN=${planted}\n${planted}Y=\n`);
+  fs.appendFileSync(s.envFile, `TELEGRAM_BOT_TOKEN=${planted}\n${planted}Y=\n`);
   fs.writeFileSync(s.json, JSON.stringify({ policy: { HIMMEL_FLEET_CAP: planted } }));
   ok(s.ca('watch'));
   const doctor = s.doctor().filter((l) => /C74-config-(missing|drift|watch)/.test(l)).join('\n');
@@ -200,7 +200,7 @@ test('CE6 no value from .env, himmel.conf or config.json is in an event, an aler
   fs.rmSync(s.envFile);
   ok(s.ca('watch'));
   const bodies = s.rows("SELECT subject || ' ' || body AS b FROM events").map((r) => r.b).join('\n');
-  assert.match(bodies, /BITBUCKET_API_TOKEN/);
+  assert.match(bodies, /TELEGRAM_BOT_TOKEN/);
   assert.match(bodies, /JIRA_EMAIL/);
   assert.match(bodies, /policy\.HIMMEL_FLEET_CAP/);
   for (const text of [bodies, doctor]) assert.equal(text.toLowerCase().includes(planted.toLowerCase()), false);
@@ -317,9 +317,9 @@ test('CE8 export and rebuild reproduce config_files with no difference, also on 
       assert.match(ok(s.state('rebuild', old)).stdout, /zero differences/);
     }
     ok(s.luna('utc'));
-    fs.writeFileSync(s.envFile, 'JIRA_API_TOKEN=a1\nBITBUCKET_API_TOKEN=b2\nTELEGRAM_BOT_TOKEN=c3\nHANDOVER_DIR=/x\nOPENAI_API_KEY=d4\n');
+    fs.writeFileSync(s.envFile, 'JIRA_API_TOKEN=a1\nTELEGRAM_BOT_TOKEN=c3\nHANDOVER_DIR=/x\nOPENAI_API_KEY=d4\n');
     ok(s.ca('watch'));
-    fs.writeFileSync(s.envFile, 'JIRA_API_TOKEN=a2\nBITBUCKET_API_TOKEN=b3\nTELEGRAM_BOT_TOKEN=c4\nHANDOVER_DIR_LONG_NAME_7=/x\nOPENAI_API_KEY=d5\n');
+    fs.writeFileSync(s.envFile, 'JIRA_API_TOKEN=a2\nTELEGRAM_BOT_TOKEN=c4\nHANDOVER_DIR_LONG_NAME_7=/x\nOPENAI_API_KEY=d5\n');
     ok(s.ca('watch'));
     fs.rmSync(s.json);
     ok(s.ca('watch'));
