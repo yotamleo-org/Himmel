@@ -24,7 +24,7 @@ after() {
   (cd "$T" && "$@") || { echo "FAIL - $what: no change was made" >&2; fails=$((fails + 1)); return; }
   g add -A && g commit -qm change
   # shellcheck disable=SC2086
-  got="$(bash "$T/scripts/ci/touched.sh" HEAD^1 $all | tr '\n' ' ')"
+  got="$(cd "$T" && bash scripts/ci/touched.sh HEAD^1 $all | tr '\n' ' ')"
   is "$what" "$want" "${got% }"
   g checkout -q --detach "$start"
 }
@@ -38,7 +38,7 @@ after 'the config page' 'config-ui-e2e=true' add scripts/config-ui/public/app.js
 after 'the Arch package' 'arch=true' add packaging/aur/PKGBUILD
 after 'the digests of the built program' 'program=true' sh -c 'echo "export PHASE_PIN_PROGRAM=2" > scripts/hooks/lib/phase-pin.sh'
 
-refused() { local rc=0; bash "$T/scripts/ci/touched.sh" "${@:2}" > /dev/null 2>&1 || rc=$?; is "$1" 2 "$rc"; }
+refused() { local rc=0; (cd "$T" && bash scripts/ci/touched.sh "${@:2}") > /dev/null 2>&1 || rc=$?; is "$1" 2 "$rc"; }
 refused 'an unknown base is no answer' nix core
 refused 'an unknown check is no answer' HEAD nix
 sed -i.bak '/^    paths:/,/^  workflow_call:/{/^      - /d;}' "$T/.github/workflows/core.yml"
