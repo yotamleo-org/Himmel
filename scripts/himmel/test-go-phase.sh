@@ -45,7 +45,7 @@ if gen "$TABLE" "$LIST"; then
   if cmp -s "$TMP/out/table.json" "$TABLE"; then bad "no entry was wrapped"; else ok "the listed entries are wrapped"; fi
   if said="$(node "$ROOT/scripts/hooks/wire-hook-bash.mjs" --check "$TMP/out/table.json" 2>&1)" && grep -q 'already wired' <<< "$said"; then ok "the wirer reads the wrapped table as today's"; else bad "the wirer does not read the wrapped table as today's"; fi
   if cmp -s "$TMP/out/hooks.json" "$STORED"; then ok "the stored table is what the generator makes"; else bad "the stored table is stale: run go-phase.mjs"; fi
-  if diff -r -x list -x later -x live -x speaks-once -x chain -x plugin -x 'shell-chain.*' -x 'read-checks.*' -x 'himmel-ops-*' "$TMP/out/idx" "$HERE/phase" > "$TMP/diff" 2>&1; then ok "the stored indexes are what the generator makes"; else bad "stored indexes differ: $(head -5 "$TMP/diff")"; fi
+  if diff -r -x list -x later -x live -x speaks-once -x chain -x plugin -x codex -x 'shell-chain.*' -x 'read-checks.*' -x 'himmel-ops-*' -x 'codex-*' "$TMP/out/idx" "$HERE/phase" > "$TMP/diff" 2>&1; then ok "the stored indexes are what the generator makes"; else bad "stored indexes differ: $(head -5 "$TMP/diff")"; fi
 else
   bad "the generator failed on the project table"
 fi
@@ -94,7 +94,7 @@ $idx as $idx | rows(.) as $was | rows($new[0]) as $now | ($list | split("\n") | 
 
 indexes() {
   local f
-  for f in "$1"/*.json; do case "${f##*/}" in shell-chain.json|read-checks.json|himmel-ops-*) continue ;; esac; jq -c --arg n "$(basename "$f" .json)" '{($n): .}' "$f"; done | jq -cs 'add'
+  for f in "$1"/*.json; do case "${f##*/}" in shell-chain.json|read-checks.json|himmel-ops-*|codex-*) continue ;; esac; jq -c --arg n "$(basename "$f" .json)" '{($n): .}' "$f"; done | jq -cs 'add'
 }
 compare() { jq -r --slurpfile new "$2" --argjson idx "$(indexes "$3")" --rawfile list "$4" --rawfile later "$LATER" "$COMPARE" "$1" 2>&1; }
 red() {
@@ -140,6 +140,15 @@ plugin_refused() {
 plugin_refused "a plugin entry that names another event" 's/ask-program.sh\\" PreToolUse /ask-program.sh\\" PostToolUse /'
 plugin_refused "a plugin entry that is not on the list" 's/ himmel-ops-before 400 / himmel-ops-other 400 /'
 plugin_refused "a check taken out of today's command in the plugin" 's/block-infra-destroy/block-nothing/g'
+
+CODEX="$ROOT/.codex/hook-chains.conf"
+from_codex() { rm -rf "$TMP/p" && node "$HERE/go-phase.mjs" --registry "$REG" --codex "$1" --index-dir "$TMP/p" --with-chain --hooks-out "$TMP/p.json" 2> "$TMP/p.err"; }
+stale=""
+from_codex "$CODEX" || stale=" $(head -3 "$TMP/p.err")"
+for f in codex-before.json codex-before.checks codex-after.json codex-after.checks; do cmp -s "$HERE/phase/$f" "$TMP/p/$f" || stale="$stale $f"; done
+if [ -z "$stale" ]; then ok "the stored indexes of Codex are what the generator makes"; else bad "stored indexes of Codex are stale:$stale"; fi
+{ cat "$CODEX"; echo 'after 15 Bash: mcp-policy.sh'; } > "$TMP/codex.conf"
+if from_codex "$TMP/codex.conf"; then bad "a line of Codex for some tools only: accepted"; else ok "a line of Codex for some tools only: refused"; fi
 
 if ! grep -Eq 'trigger-cr-on-|PostToolUseFailure' "$LIST"; then ok "the list holds no outward trigger"; else bad "the list holds an entry that sends outward"; fi
 

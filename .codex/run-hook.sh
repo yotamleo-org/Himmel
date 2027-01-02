@@ -17,8 +17,10 @@ HIMMEL_CODEX_HOOK_LIFECYCLE=""
 export HIMMEL_CODEX_HOOK_LIFECYCLE
 HIMMEL_CODEX_HOOK_EVENT=""
 export HIMMEL_CODEX_HOOK_EVENT
+asked=""
 while :; do
   case "${1:-}" in
+    --asked) asked=1; shift ;;
     --lifecycle) HIMMEL_CODEX_HOOK_LIFECYCLE=1; shift ;;
     --permission-request) HIMMEL_CODEX_HOOK_EVENT=PermissionRequest; shift ;;
     --sandbox|--no-sandbox) shift ;;
@@ -52,8 +54,8 @@ fi
 input="$(cat)"
 stop_with() { bash "$adapter" "chain: $1" <<< "$input"; exit; }
 tool=""
-case " ${patterns[*]} " in *[!-.*\ ]*)
-  tool="$(jq -r '.tool_name | strings' 2>/dev/null <<< "$input")"
+case "$moment ${patterns[*]} " in after*|*\ *[!-.*\ ]*)
+  tool="$(jq -r '.tool_name | strings | select(test("[[:cntrl:]]") | not)' 2>/dev/null <<< "$input")"
   case "$tool" in *$'\n'*) tool="" ;; esac ;;
 esac
 applies() {
@@ -101,6 +103,29 @@ for i in "${!chains[@]}"; do
 done
 [ "${#fitting[@]}" -gt 0 ] || stop_with "no line of .codex/hook-chains.conf covers the tool ${tool:0:80}"
 
+phase="$CLAUDE_PROJECT_DIR/scripts/himmel/phase/codex-$moment.checks"
+entry="${phase%/*}-entry.sh"
+pin="$CLAUDE_PROJECT_DIR/scripts/hooks/lib/phase-pin.sh"
+if [ -n "$tool" ] && [ -z "$asked$HIMMEL_CODEX_HOOK_EVENT" ] && [ -e "${HOME:-}/.himmel/phase/himmel" ] && [ -f "$phase" ] && [ -f "$entry" ] && [ -f "$pin" ]; then
+  listed=""
+  for i in "${fitting[@]}"; do listed="$listed${listed:++}${chains[i]}"; done
+  if [ "${listed//+/$'\n'}" != "$(<"$phase")" ] || [[ "$(<"$pin")" != *"export PHASE_PIN_ENTRY='codex-$moment "* ]]; then :
+  elif [ "$moment" = after ]; then
+    said="$(HIMMEL_ENTRY_VERDICT=1 bash -p "$entry" PostToolUse codex-after 90 'exit 75' <<< "$input")"
+    if [ "$?" = 90 ] && [ -z "$said" ]; then exit 0; fi
+  else
+    exec 4>&1
+    said="$(HIMMEL_ENTRY_VERDICT=1 bash -p "$entry" PreToolUse codex-before 60 'exec bash "$CLAUDE_PROJECT_DIR/.codex/run-hook.sh" --asked chain:before >&4' <<< "$input" 2>&1 >/dev/null)"
+    case $? in
+      90) [ -z "$said" ] || printf '%s\n' "$said" >&2; exit 0 ;;
+      2)
+        [ "${#said}" -le 8000 ] || said="${said:0:8000} [shortened]"
+        HOME=/dev/null jq -Rsc '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:rtrimstr("\n")}}' <<< "$said" || stop_with "$said"
+        exit 0 ;;
+    esac
+    exec 4>&-
+  fi
+fi
 answers="$(ask_chains "${fitting[@]}")"
 said=""; unfinished=""
 for i in "${fitting[@]}"; do

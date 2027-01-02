@@ -1,0 +1,9 @@
+auto-approve-safe-bash.sh
+block-read-secrets.sh
+block-destructive-commands.sh
+block-git-stash.sh
+block-docker-privesc.sh
+block-infra-destroy.sh
+block-whole-disk-search.sh
+block-graphify-egress.sh
+peer-taint-gate.sh

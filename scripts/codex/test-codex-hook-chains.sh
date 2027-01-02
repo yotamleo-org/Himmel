@@ -145,6 +145,58 @@ starts "at the end of a turn all three checks run" Stop "" "refresh-where-are-we
 starts "at the end of a session its check runs" SessionEnd "" "telegram-session-end.sh"
 starts "at the start of a session its checks run" SessionStart "" "record-hook-integrity.sh check-update-available.sh inject-initiative.sh inject-where-are-we.sh inject-doc-freshness.sh record-primary-baseline.sh peer-taint-resume.sh"
 
+echo "== after a call the program is asked first =="
+AFTER="detect-token-in-output.sh peer-taint-mark.sh phi-read-mark.sh"
+mkdir -p "$FX/scripts/himmel/phase" "$FX/scripts/hooks/lib" "$TMP_ROOT/home/.himmel/phase"
+pins() { printf "export PHASE_PIN_ENTRY='%s 0 0'\n" "$@" > "$FX/scripts/hooks/lib/phase-pin.sh"; }
+pins shell-chain codex-after
+program="$TMP_ROOT/home/.himmel/phase/himmel"
+tr ' ' '\n' <<< "$AFTER" > "$FX/scripts/himmel/phase/codex-after.checks"
+program_says() { printf '#!/usr/bin/env bash\ncat >/dev/null\nprintf "asked %%s\\n" "$*" >> "$CHAIN_LOG"\n%s\n' "$1" > "$FX/scripts/himmel/phase-entry.sh"; }
+program_says 'exit 90'
+starts "no program is placed: the three checks run" PostToolUse Bash "$AFTER"
+: > "$program"
+pins shell-chain codex-before
+starts "the program is from before this list: the three checks run" PostToolUse Bash "$AFTER"
+pins shell-chain codex-after codex-before
+starts "the program has nothing to say: no check runs" PostToolUse Bash "asked PostToolUse codex-after 90 exit 75"
+for answer in 'exit 75' 'exit 2' 'exit 0' 'echo "{}"; exit 90'; do
+  program_says "$answer"
+  starts "the program ends with '$answer': the three checks run" PostToolUse Bash "asked PostToolUse codex-after 90 exit 75 $AFTER"
+done
+program_says 'exit 90'
+starts "a tool name with a line break at its end: the three checks run" PostToolUse $'Read\n' "$AFTER"
+echo 'after 20 .*: one.sh' >> "$CONF"
+starts "a check added to the list only: every check runs" PostToolUse Bash "$AFTER one.sh"
+cp "$OLD" "$CONF"
+
+echo "== before a shell command the program is asked first =="
+tr ' ' '\n' <<< "$SHELL_CHECKS peer-taint-gate.sh" > "$FX/scripts/himmel/phase/codex-before.checks"
+asked='asked PreToolUse codex-before 60 exec bash "$CLAUDE_PROJECT_DIR/.codex/run-hook.sh" --asked chain:before >&4'
+program_says 'echo "{}"; exit 90'
+pins shell-chain codex-after
+starts "the program is from before the list for a command: every check runs" PreToolUse Bash "$SHELL_CHECKS peer-taint-gate.sh"
+pins shell-chain codex-after codex-before
+starts "the program allows: no check runs" PreToolUse Bash "$asked"
+starts "another tool than the shell: the program is not asked" PreToolUse apply_patch "peer-taint-gate.sh"
+starts "a tool name with a line break at its end: every check runs" PreToolUse $'Bash\n' "$SHELL_CHECKS block-read-secrets.sh mcp-policy.sh mcp-policy.sh peer-taint-gate.sh"
+run_in "$FX" "$(payload PermissionRequest Bash)" bash "$FX/.codex/run-hook.sh" --permission-request chain:before
+if [ "$RC" -eq 0 ] && [ -z "$OUT" ] && [ "$(words "$RAN")" = "$(words "$SHELL_CHECKS peer-taint-gate.sh")" ]; then ok "a question for a permission: the program is not asked"
+else bad "a question for a permission (rc=$RC out=$OUT err=$ERR ran=$RAN)"; fi
+for answer in 'exit 0' 'exit 1' 'sh -c "$4" <<< "{\"tool_name\":\"Bash\"}"; exit 90'; do
+  program_says "$answer"
+  starts "the program ends with '$answer': every check runs" PreToolUse Bash "$asked $SHELL_CHECKS peer-taint-gate.sh"
+done
+program_says 'echo "{}"; echo "why not" >&2; exit 2'
+ask PreToolUse Bash
+if [ "$RC" -eq 0 ] && [ "$(words "$RAN")" = "$(words "$asked")" ] && [ "$(jq -r '.hookSpecificOutput | .hookEventName + " " + .permissionDecision + " " + .permissionDecisionReason' <<< "$OUT")" = "PreToolUse deny why not" ]; then ok "a refusal of the program reaches Codex with its reason, and no check runs"
+else bad "a refusal of the program (rc=$RC out=$OUT ran=$RAN)"; fi
+program_says 'exit 90'
+echo 'before 20 Bash: one.sh' >> "$CONF"
+starts "a check added to the list only: every check runs before a command" PreToolUse Bash "$SHELL_CHECKS peer-taint-gate.sh one.sh"
+cp "$OLD" "$CONF"
+rm "$program"
+
 echo "== a changed list changes no entry =="
 { cat "$OLD"; echo 'before 20 NewTool|Other: one.sh two.sh three.sh'; } > "$CONF"
 starts "a line added for another tool runs" PreToolUse NewTool "one.sh two.sh three.sh peer-taint-gate.sh"

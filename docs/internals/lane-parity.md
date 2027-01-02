@@ -303,7 +303,7 @@ record never taints them.
 | `guard:block-whole-disk-search.sh` | has | has | has |
 | `guard:mcp-policy.sh` | has | has | has |
 | `guard:peer-taint-gate.sh` | has | has | has |
-| `guard:phase-entry.sh` | has | gap-ticketed: .codex/hooks.json: not a guard of its own but the entry in front of the shell chain that asks the himmel program; this lane has no entry and runs its chain as scripts | gap-ticketed: scripts/hooks/antigravity-hook-adapter.sh: not a guard of its own but the entry in front of the shell chain that asks the himmel program; this lane has no entry and runs its chain as scripts |
+| `guard:phase-entry.sh` | has | structural: not a guard of its own but the entry that asks the himmel program; .codex/run-hook.sh asks it for the whole chain, so no hook entry names it | gap-ticketed: scripts/hooks/antigravity-hook-adapter.sh: not a guard of its own but the entry in front of the shell chain that asks the himmel program; this lane has no entry and runs its chain as scripts |
 
 <!-- END cli-lane-parity -->
 

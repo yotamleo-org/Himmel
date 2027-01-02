@@ -10,6 +10,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BEFORE_CALL, declaredSeconds, shareSeconds } from './phase-share.mjs';
+import { readChains } from '../codex/hook-chains.mjs';
 import { effective, loadRegistry, REGISTRY } from './registry-effective.mjs';
 
 export { declaredSeconds };
@@ -159,6 +160,24 @@ export function buildPlugin(table, registry, list, speaksOnce = new Set()) {
   return indexes;
 }
 
+export function buildCodex(rows, registry, list) {
+  return Object.fromEntries(list.map(([event, name, limit, tool]) => {
+    const moment = name.replace(/^codex-/, '');
+    const scripts = rows.filter((row) => row.moment === moment).flatMap((row) => {
+      if (!tool && row.matcher !== '.*') throw new Error(`go-phase: ${name} holds a line for some tools only, which its index does not tell apart`);
+      const fits = !tool || row.matcher === '.*' || (/^[\w|]+$/.test(row.matcher) ? row.matcher.split('|').includes(tool) : new RegExp(row.matcher).test(tool));
+      return fits ? row.members.split('+') : [];
+    });
+    if (!scripts.length) throw new Error(`go-phase: ${name} has no line in the list of Codex`);
+    const members = scripts.map((script, order) => {
+      const guard = registry.guards.find((g) => g.script === script);
+      if (!guard) throw new Error(`go-phase: ${name} starts ${script}, which the registry does not hold`);
+      return { script: `scripts/hooks/${script}`, guard: guard.id, order, timeout_ms: checkTimeMs(event, name, Number(limit)), ...(BEFORE_CALL.has(event) ? {} : { go_only: true }) };
+    });
+    return [name, { format: 1, groups: [{ id: name, event, ...(tool ? { matcher: tool } : {}), harnesses: ['codex'], members }] }];
+  }));
+}
+
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const here = dirname(fileURLToPath(import.meta.url));
   const args = {
@@ -167,14 +186,15 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     list: join(here, 'phase', 'list'),
     later: join(here, 'phase', 'later'),
     plugin: join(here, '..', '..', 'marketplace', 'plugins', 'himmel-ops', 'hooks', 'hooks.json'),
+    codex: join(here, '..', '..', '.codex', 'hook-chains.conf'),
     indexDir: join(here, 'phase'),
     pluginDir: null,
     hooks: null,
     table: null,
   };
-  const keys = { '--settings': 'settings', '--registry': 'registry', '--list': 'list', '--later': 'later','--index-dir': 'indexDir', '--hooks-out': 'hooks', '--table-out': 'table', '--pin-out': 'pin', '--program-sha256': 'program', '--wrapper': 'wrapper', '--plugin': 'plugin', '--plugin-dir': 'pluginDir', '--live': 'live', '--live-out': 'liveOut', '--single-from': 'singleFrom' };
+  const keys = { '--settings': 'settings', '--registry': 'registry', '--list': 'list', '--later': 'later','--index-dir': 'indexDir', '--hooks-out': 'hooks', '--table-out': 'table', '--pin-out': 'pin', '--program-sha256': 'program', '--wrapper': 'wrapper', '--plugin': 'plugin', '--plugin-dir': 'pluginDir', '--codex': 'codex', '--live': 'live', '--live-out': 'liveOut', '--single-from': 'singleFrom' };
   const usage = () => {
-    process.stderr.write('usage: go-phase.mjs [--settings <table.json>] [--registry <guards.json>] [--list <file>] [--plugin <hooks.json> [--plugin-dir <dir>]] [--index-dir <dir>] [--hooks-out <file>] [--table-out <file>] [--with-chain] [--program-sha256 <64 hex> [--pin-out <file> [--wrapper <file>] [--single-from <40 hex program head>] [--program-line <system>_<machine>=<64 hex>]...] [--live-out <file> [--live <file>]]]\n');
+    process.stderr.write('usage: go-phase.mjs [--settings <table.json>] [--registry <guards.json>] [--list <file>] [--plugin <hooks.json> [--plugin-dir <dir>]] [--codex <hook-chains.conf>] [--index-dir <dir>] [--hooks-out <file>] [--table-out <file>] [--with-chain] [--program-sha256 <64 hex> [--pin-out <file> [--wrapper <file>] [--single-from <40 hex program head>] [--program-line <system>_<machine>=<64 hex>]...] [--live-out <file> [--live <file>]]]\n');
     process.exit(64);
   };
   const withChain = process.argv.includes('--with-chain');
@@ -206,7 +226,8 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const list = parseList(readFileSync(args.list, 'utf8')).concat(withChain ? parseList(readFileSync(join(here, 'phase', 'chain'), 'utf8')) : []);
   const out = build(readFileSync(args.settings, 'utf8'), loadRegistry(args.registry), list, parseList(readFileSync(args.later, 'utf8')), once);
   const plugin = withChain ? buildPlugin(readFileSync(args.plugin, 'utf8'), loadRegistry(args.registry), parseList(readFileSync(join(here, 'phase', 'plugin'), 'utf8')), once) : {};
-  Object.assign(out.indexes, plugin);
+  const codex = withChain ? buildCodex(readChains(args.codex), loadRegistry(args.registry), parseList(readFileSync(join(here, 'phase', 'codex'), 'utf8'))) : {};
+  Object.assign(out.indexes, plugin, codex);
   mkdirSync(args.indexDir, { recursive: true });
   if (args.pluginDir) mkdirSync(args.pluginDir, { recursive: true });
   for (const [name, index] of Object.entries(out.indexes)) {
@@ -227,7 +248,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
       `${event} ${name} ${args.program} ${sha(join(args.indexDir, `${entryKey(event, name)}.json`))} ${blob(join(here, '..', 'hooks', `${name}.sh`))}\n`).join(''));
   }
   if (args.pin) {
-    const entries = Object.entries(out.indexes).filter(([name, index]) => Object.hasOwn(plugin, name) || (BEFORE_CALL.has(index.groups[0].event) && (args.singleFrom || name === 'shell-chain'))).map(([name]) => name).sort()
+    const entries = Object.entries(out.indexes).filter(([name, index]) => Object.hasOwn(plugin, name) || Object.hasOwn(codex, name) || (BEFORE_CALL.has(index.groups[0].event) && (args.singleFrom || name === 'shell-chain'))).map(([name]) => name).sort()
       .map((name) => `export PHASE_PIN_ENTRY='${name} ${sha(join(args.indexDir, `${name}.json`))} ${sha(join(args.indexDir, `${name}.checks`))}'\n`);
     const computers = perComputer.map((m) => `export PHASE_PIN_PROGRAM_${m[1]}=${m[2]}\n`).sort().join('');
     writeFileSync(args.pin, `# shellcheck shell=bash\nexport PHASE_PIN_PROGRAM=${args.program}\n${computers}export PHASE_PIN_WRAPPER=${sha(args.wrapper)}\n${entries.join('')}`);

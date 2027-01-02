@@ -61,7 +61,7 @@ if (!ports.size) red.set(LIST, 'lists no check');
 const live = new Set();
 // The value is one quoted string with one entry per line.
 const pinned = [...read('scripts/hooks/lib/phase-pin.sh').toString().matchAll(/^export PHASE_PIN_ENTRY='([^']*)'/gm)].map((m) => m[1]).join('\n');
-const asked = `${read('scripts/himmel/phase/live')}\n${read('scripts/himmel/phase/plugin')}\n${pinned.split('\n').map((l) => `pin ${l}`).join('\n')}`;
+const asked = `${read('scripts/himmel/phase/live')}\n${read('scripts/himmel/phase/plugin')}\n${read('scripts/himmel/phase/codex')}\n${pinned.split('\n').map((l) => `pin ${l}`).join('\n')}`;
 for (const line of asked.split('\n')) {
   const [event, name] = line.trim().split(/\s+/);
   if (!name || event.startsWith('#')) continue;

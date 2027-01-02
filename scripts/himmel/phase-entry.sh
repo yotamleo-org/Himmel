@@ -32,7 +32,7 @@ case "$name" in himmel-ops-*) entry=${0%/*}/phase/$name ;; esac
 job='' dog='' status=''
 
 pinned() { case " $pinned_events " in *" $event "*) return 0 ;; esac; return 1; }
-chain() { case "$name" in shell-chain|himmel-ops-before) ;; *) return 1 ;; esac; }
+chain() { case "$name" in shell-chain|himmel-ops-before|codex-before) ;; *) return 1 ;; esac; }
 has_pin=''
 find_pin() {
     local line=''
@@ -41,7 +41,7 @@ find_pin() {
     done 2>/dev/null < "${CLAUDE_PROJECT_DIR:-}/scripts/hooks/lib/phase-pin.sh"
 }
 by_pin() { pinned || [ -n "$has_pin" ]; }
-SHARES='record-subagent-state=1-1 shell-chain=2-10 read-checks=2-10 himmel-ops-before=2-10 +before=1-5 +other=2-10'
+SHARES='record-subagent-state=1-1 shell-chain=2-10 read-checks=2-10 himmel-ops-before=2-10 codex-before=2-10 +before=1-5 +other=2-10'
 single() { ! chain && case "$event" in PreToolUse|PermissionRequest) ;; *) return 1 ;; esac; }
 
 answered() {

@@ -608,6 +608,16 @@ Today `.codex/hooks.json` has five entries, one per moment, and
   never read as one. `scripts/codex/test-codex-hook-chains.sh` pins the text of
   every entry, and programs read the members through
   `scripts/codex/hook-chains.mjs`.
+- **After a call the Go program is asked first.** Where the himmel program is
+  placed and the pin file names the list, `run-hook.sh` asks it once for all checks of the `after` lines, and
+  silence ends the call. Every other answer, a missing program and a list that
+  differs from `scripts/himmel/phase/codex-after.checks` start the lines as
+  before.
+- **Before a shell command the Go program answers too.** It runs every check
+  that fits the shell tool, in one start. An allow ends the call, a refusal
+  reaches Codex with the same reason. Without the program, after a fault of it,
+  and with a list that differs from `scripts/himmel/phase/codex-before.checks`,
+  the lines start as before. Other tools never ask it.
 - **The separator is `+`, never `,`.** A chain cut at a comma would run only
   its first guardrail, with nothing downstream able to detect it, so
   `test-codex-hook-parity.sh` refuses a comma outright.

@@ -1,0 +1,69 @@
+{
+  "format": 1,
+  "groups": [
+    {
+      "id": "codex-before",
+      "event": "PreToolUse",
+      "matcher": "Bash",
+      "harnesses": [
+        "codex"
+      ],
+      "members": [
+        {
+          "script": "scripts/hooks/auto-approve-safe-bash.sh",
+          "guard": "auto-approve-safe-bash",
+          "order": 0,
+          "timeout_ms": 9500
+        },
+        {
+          "script": "scripts/hooks/block-read-secrets.sh",
+          "guard": "block-read-secrets",
+          "order": 1,
+          "timeout_ms": 9500
+        },
+        {
+          "script": "scripts/hooks/block-destructive-commands.sh",
+          "guard": "block-destructive-commands",
+          "order": 2,
+          "timeout_ms": 9500
+        },
+        {
+          "script": "scripts/hooks/block-git-stash.sh",
+          "guard": "block-git-stash",
+          "order": 3,
+          "timeout_ms": 9500
+        },
+        {
+          "script": "scripts/hooks/block-docker-privesc.sh",
+          "guard": "block-docker-privesc",
+          "order": 4,
+          "timeout_ms": 9500
+        },
+        {
+          "script": "scripts/hooks/block-infra-destroy.sh",
+          "guard": "block-infra-destroy",
+          "order": 5,
+          "timeout_ms": 9500
+        },
+        {
+          "script": "scripts/hooks/block-whole-disk-search.sh",
+          "guard": "block-whole-disk-search",
+          "order": 6,
+          "timeout_ms": 9500
+        },
+        {
+          "script": "scripts/hooks/block-graphify-egress.sh",
+          "guard": "block-graphify-egress",
+          "order": 7,
+          "timeout_ms": 9500
+        },
+        {
+          "script": "scripts/hooks/peer-taint-gate.sh",
+          "guard": "peer-taint-gate",
+          "order": 8,
+          "timeout_ms": 9500
+        }
+      ]
+    }
+  ]
+}
