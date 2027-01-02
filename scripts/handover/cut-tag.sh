@@ -241,8 +241,7 @@ if ! last=$(git -c versionsort.suffix=- tag --list 'v*' --sort=-version:refname)
 fi
 last="${last%%$'\n'*}"
 if [ -n "$last" ] && ! owed=$(bash "$HERE/../release/plugin-versions.sh" check "$last" "$SHA" 2>&1); then
-    printf '%s\n' "$owed" >&2
-    echo "cut-tag: refusing - a plugin changed since $last without a new number, or a number cannot be read; land the result of: bash scripts/release/plugin-versions.sh raise $last" >&2
+    echo "cut-tag: refusing - ${owed//$'\n'/; } - land the result of: bash scripts/release/plugin-versions.sh raise $last" >&2
     exit 8
 fi
 

@@ -160,7 +160,7 @@ contains "ancestor: names the reason" "$out" "not an ancestor"
 reset_calls
 rc=0; out=$(CT_SERIES_TAGS="$CT_SERIES_TAGS_DEFAULT" CT_LAST_TAGS=$'v0.3.0-pre.8\nv0.3.0-pre.7' CT_PLUGIN_NUMBER=0.1.9 run "$CLEAN_VERSION" "$SHA" 2>&1) || rc=$?
 check "plugin with its old number: rc 8" "$rc" "8"
-contains "plugin with its old number: named" "$out" "demo changed since v0.3.0-pre.8 and is still 0.1.9"
+contains "plugin with its old number: the last line names it" "$(tail -n 1 <<< "$out")" "demo changed since v0.3.0-pre.8 and is still 0.1.9"
 contains "plugin with its old number: names the command" "$(tail -n 1 <<< "$out")" "bash scripts/release/plugin-versions.sh raise v0.3.0-pre.8"
 not_contains "plugin with its old number: no tag" "$(cat "$CALLS")" "git/refs -f"
 
