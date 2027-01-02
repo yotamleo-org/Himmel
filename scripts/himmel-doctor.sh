@@ -4809,19 +4809,19 @@ check_c65_git_gates() {
 }
 
 check_c158_project_main() {
-    local id=C158-project-main out path notice unread ok waits=0 rest=0
-    command -v jq >/dev/null 2>&1 || { emit INFO "$id" "not checked: jq is missing"; return; }
+    local out path notice unread ok waits=0 rest=0
+    command -v jq >/dev/null 2>&1 || { emit INFO C158-project-main "not checked: jq is missing"; return; }
     if ! out="$(node "$REPO_ROOT/scripts/himmelctl/lib/main-branch.js" 2>&1)" || ! out="$(jq -r '.[] | [.path, .notice // "-", .unread // "-", .ok // false] | @tsv' <<< "$out" 2>&1)"; then
-        emit INFO "$id" "not checked: $(head -n 1 <<< "$out" | cut -c1-160)"; return
+        emit INFO C158-project-main "not checked: $(head -n 1 <<< "$out" | cut -c1-160)"; return
     fi
     while IFS=$'\t' read -r path notice unread ok; do
         [ -n "$path" ] || continue
-        if [ "$notice" != - ]; then rest=$((rest+1)); emit INFO "$id" "${path##*/}: $notice"
-        elif [ "$unread" != - ]; then rest=$((rest+1)); emit INFO "$id" "${path##*/}: GitHub could not be asked about the main branch: $unread" "gh auth status"
+        if [ "$notice" != - ]; then rest=$((rest+1)); emit INFO C158-project-main "${path##*/}: $notice"
+        elif [ "$unread" != - ]; then rest=$((rest+1)); emit INFO C158-project-main "${path##*/}: GitHub could not be asked about the main branch: $unread" "gh auth status"
         elif [ "$ok" = true ]; then waits=$((waits+1)); fi
     done <<< "$out"
-    if [ "$waits" -gt 0 ]; then emit OK "$id" "in $waits of your projects GitHub waits for a check before a merge into the main branch"
-    elif [ "$rest" -eq 0 ]; then emit OK "$id" "none of your projects is on GitHub"; fi
+    if [ "$waits" -gt 0 ]; then emit OK C158-project-main "in $waits of your projects GitHub waits for a check before a merge into the main branch"
+    elif [ "$rest" -eq 0 ]; then emit OK C158-project-main "none of your projects is on GitHub"; fi
 }
 
 _c77_fmt() {
