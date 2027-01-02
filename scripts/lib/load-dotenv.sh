@@ -374,7 +374,7 @@ _himmel_project_conf_own() {
     local _po_file="$1" _po_root _po_git
     [ -n "$_po_file" ] && [ -f "$_po_file.local" ] || return 0
     _po_root="${_po_file%/.himmel/project.conf}"
-    if ! _po_git=$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE git -C "$_po_root" ls-files -- ':(icase).himmel' 2>/dev/null); then
+    if ! _po_git=$(env -i PATH="$PATH" HOME="$HOME" git -C "$_po_root" ls-files -- ':(icase).himmel' 2>/dev/null); then
         printf 'himmel: ignoring %s: git cannot say whether it is shared\n' "$_po_file.local" >&2
         return 0
     fi

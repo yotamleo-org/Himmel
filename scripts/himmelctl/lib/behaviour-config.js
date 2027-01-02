@@ -31,7 +31,7 @@ function projectConfPath(cwd = process.cwd()) {
 
 const layersOf = (key) => LAYERS.filter((layer) => (layer === 'project' ? PROJECT_KEYS : layer === 'project-local' ? PERSON_KEYS : CONF_CLASS_KEYS).has(key));
 
-const gitEnv = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => !['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE'].includes(k)));
+const gitEnv = () => ({ PATH: process.env.PATH, HOME: process.env.HOME });
 
 function ownConfProblem(file) {
   const root = path.dirname(path.dirname(file));
