@@ -1452,6 +1452,10 @@ differences() {
     check "an answer in the envelope of the real CLI: exit 0" rc_is 0
     check "an answer in the envelope of the real CLI: no full copy" not_said "copying the whole checkout"
 
+    two_trees "scratch-$1"
+    run -- sh -c '[ "$TMPDIR" = "$(cd ../scratch && pwd)" ] && [ -w "$TMPDIR" ]'
+    check "the command gets a scratch folder of the machine" rc_is 0
+
     two_trees "linked-root-$1"
     run -- sh -c 'cd .. && mv himmel-wt moved && ln -s moved himmel-wt'
     other -- sh -c 'test ! -L ../himmel-wt && cat a.txt'
@@ -3394,6 +3398,7 @@ POLICY
     check "second service: one result" printed ok-suite
     check "second service: exact head and machine" said "provider=instabox machine=pool-"
     check "second service: exact commit" said "commit=$head exit=0"
+    check "second service: the command gets a scratch folder" grep -q 'export TMPDIR && exec .* bash scripts/t/test-ok.sh$' "$F/second"
     uses="$CASE/pool/uses.jsonl"
     used_by() {
         jq -se --arg head "$head" --arg service "$1" --argjson exit "$2" 'last | .service == $service and .pool == "shared"

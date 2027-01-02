@@ -92,7 +92,6 @@ list_window "$FROM_E" "$TO_E"
 
 mkdir -p "$STORE" || die "cannot create store $STORE"
 LOCK="$STORE/.ci-minutes.lock"; n=0
-# prim-ok: one short writer per store; a bounded mkdir wait beats with_lock's blocking file protocol here.
 until mkdir "$LOCK" 2>/dev/null && claim_file "$LOCK/owner"; do
   if [ "$?" -eq 2 ]; then
     rmdir "$LOCK" 2>/dev/null || true

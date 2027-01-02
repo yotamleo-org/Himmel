@@ -49,9 +49,53 @@ def _skill_dir_name(path):
     return m.group(1) if m else None
 
 
+def _path_leak(name, path, repo, run_real, real_home):
+    ap = os.path.realpath(path if os.path.isabs(path) else os.path.join(repo, path))
+    if ap == run_real:
+        return None
+    if real_home and (ap == real_home or ap.startswith(real_home + os.sep)) and not ap.startswith(run_real + os.sep):
+        return f"{name} reaches the operator's home: {path}"
+    if not ap.startswith(run_real + os.sep) and not ap.startswith(SYSTEM_PREFIXES):
+        return f"{name} reaches outside the run dir: {path}"
+    return None
+
+
+def _audit_user_event(ev, rec, failed):
+    content = (ev.get("message") or {}).get("content")
+    for c in content if isinstance(content, list) else []:
+        if isinstance(c, dict) and c.get("type") == "tool_result" and c.get("is_error"):
+            failed.add(c.get("tool_use_id"))
+    for text in _texts(content):
+        for m in INSTRUCTION.findall(text):
+            rec["injected_instruction_files"].add(m)
+        if HOOK_REFUSAL.search(text):
+            rec["hook_refusals"] += 1
+
+
+def _init_and_file_leaks(rec, repo, run_dir, removed, allowed_plugins):
+    removed_skills = {n for n in map(_skill_dir_name, removed) if n}
+    leaks = []
+    for p in sorted(rec["read_md"] & removed):
+        leaks.append(f"opened a file its arm removed: {p}")
+    for f in sorted(rec["injected_instruction_files"]):
+        rel = _rel(f, repo)
+        if not f.startswith(run_dir + os.sep):
+            leaks.append(f"instruction file from outside the run was loaded: {f}")
+        elif rel in removed:
+            leaks.append(f"instruction file its arm removed was loaded: {rel}")
+    allowed = set(allowed_plugins)
+    for n in sorted(set(filter(None, rec["init_plugins"])) - allowed):
+        leaks.append(f"plugin loaded that the arm does not carry: {n}")
+    for s in rec["init_skills"]:
+        if ":" in s and s.split(":", 1)[0] not in allowed:
+            leaks.append(f"skill of a plugin the arm does not carry: {s}")
+        elif ":" not in s and s in removed_skills:
+            leaks.append(f"skill whose file its arm removed: {s}")
+    return leaks
+
+
 def audit_events(events, *, repo, run_dir, removed, allowed_plugins, real_home, arm, adjudicated=()):
     removed = set(removed)
-    removed_skills = {n for n in map(_skill_dir_name, removed) if n}
     rec = {"read_md": set(), "skills_invoked": [], "init_skills": [], "init_plugins": [],
            "injected_instruction_files": set(), "hook_refusals": 0, "tool_calls": {},
            "first_turn_tokens": None, "usd": None, "turns": None, "is_error": None}
@@ -59,15 +103,6 @@ def audit_events(events, *, repo, run_dir, removed, allowed_plugins, real_home, 
     opened, failed, compound, unclear = {}, set(), set(), set()
 
     run_real = os.path.realpath(run_dir)
-
-    def check_path(name, path):
-        ap = os.path.realpath(path if os.path.isabs(path) else os.path.join(repo, path))
-        if ap == run_real:
-            return
-        if real_home and (ap == real_home or ap.startswith(real_home + os.sep)) and not ap.startswith(run_real + os.sep):
-            leaks.append(f"{name} reaches the operator's home: {path}")
-        elif not ap.startswith(run_real + os.sep) and not ap.startswith(SYSTEM_PREFIXES):
-            leaks.append(f"{name} reaches outside the run dir: {path}")
 
     for ev in events:
         t = ev.get("type")
@@ -85,7 +120,9 @@ def audit_events(events, *, repo, run_dir, removed, allowed_plugins, real_home, 
                 rec["tool_calls"][name] = rec["tool_calls"].get(name, 0) + 1
                 key = PATH_TOOLS.get(name)
                 if key and isinstance(inp.get(key), str):
-                    check_path(name, inp[key])
+                    leak = _path_leak(name, inp[key], repo, run_real, real_home)
+                    if leak:
+                        leaks.append(leak)
                     rel = _rel(inp[key], repo)
                     if name == "Read" and rel.endswith((".md", ".mdc")):
                         opened.setdefault(c.get("id"), set()).add(rel)
@@ -100,15 +137,7 @@ def audit_events(events, *, repo, run_dir, removed, allowed_plugins, real_home, 
                 elif name == "Skill":
                     rec["skills_invoked"].append(inp.get("skill"))
         elif t == "user":
-            content = (ev.get("message") or {}).get("content")
-            for c in content if isinstance(content, list) else []:
-                if isinstance(c, dict) and c.get("type") == "tool_result" and c.get("is_error"):
-                    failed.add(c.get("tool_use_id"))
-            for text in _texts(content):
-                for m in INSTRUCTION.findall(text):
-                    rec["injected_instruction_files"].add(m)
-                if HOOK_REFUSAL.search(text):
-                    rec["hook_refusals"] += 1
+            _audit_user_event(ev, rec, failed)
         elif t == "result":
             rec["turns"], rec["usd"], rec["is_error"] = ev.get("num_turns"), ev.get("total_cost_usd"), ev.get("is_error")
 
@@ -119,22 +148,7 @@ def audit_events(events, *, repo, run_dir, removed, allowed_plugins, real_home, 
             unclear |= rels
     rec["unclear_reads"] = sorted(unclear - rec["read_md"])
     rec["unadjudicated_unclear"] = sorted((set(rec["unclear_reads"]) & removed) - set(adjudicated))
-    for p in sorted(rec["read_md"] & removed):
-        leaks.append(f"opened a file its arm removed: {p}")
-    for f in sorted(rec["injected_instruction_files"]):
-        rel = _rel(f, repo)
-        if not f.startswith(run_dir + os.sep):
-            leaks.append(f"instruction file from outside the run was loaded: {f}")
-        elif rel in removed:
-            leaks.append(f"instruction file its arm removed was loaded: {rel}")
-    allowed = set(allowed_plugins)
-    for n in sorted(set(filter(None, rec["init_plugins"])) - allowed):
-        leaks.append(f"plugin loaded that the arm does not carry: {n}")
-    for s in rec["init_skills"]:
-        if ":" in s and s.split(":", 1)[0] not in allowed:
-            leaks.append(f"skill of a plugin the arm does not carry: {s}")
-        elif ":" not in s and s in removed_skills:
-            leaks.append(f"skill whose file its arm removed: {s}")
+    leaks.extend(_init_and_file_leaks(rec, repo, run_dir, removed, allowed_plugins))
     rec["read_md"] = sorted(rec["read_md"])
     rec["injected_instruction_files"] = sorted(rec["injected_instruction_files"])
     rec["leaks"] = leaks

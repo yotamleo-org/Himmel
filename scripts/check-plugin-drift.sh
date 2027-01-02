@@ -1139,6 +1139,7 @@ from urllib.parse import quote
 status = 0
 metadata = {}
 excluded = {}
+gone = set()
 registered = set()
 facts = {}
 open_prs = None
@@ -1150,7 +1151,7 @@ today = (datetime.datetime.strptime(sys.argv[5], '%Y-%m-%dT%H:%MZ') if sys.argv[
 def gh(*args):
     prefix = ['bash', os.environ['DRIFT_GH_READ']] if os.environ.get('DRIFT_GH_READ') else ['gh']
     result = subprocess.run([*prefix, *args], check=True, stdout=subprocess.PIPE,
-                            stderr=subprocess.DEVNULL, text=True, timeout=60)
+                            stderr=subprocess.PIPE, text=True, timeout=60)
     return json.loads(result.stdout)
 
 def repo_name(value):
@@ -1167,6 +1168,23 @@ def info(repo):
     if repo not in metadata:
         metadata[repo] = gh('api', 'repos/' + repo)
     return metadata[repo]
+
+def vanished(repo):
+    # True only when GitHub says 404; any other failure is left to the caller's own check.
+    global status
+    if repo in gone:
+        return True
+    try:
+        info(repo)
+    except subprocess.CalledProcessError as error:
+        if 'HTTP 404' in (error.stderr or ''):
+            gone.add(repo)
+            print(f'  {repo}: GONE     (GitHub has no such repository; drop its rows from scripts/upstreams.json and himmel-adapters.json)')
+            status |= 1
+            return True
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+    return False
 
 def unchecked(name, reason):
     global status
@@ -1215,6 +1233,8 @@ try:
         if config.get('upstream-pr'):
             fact.setdefault('upstream-prs', set()).add(config['upstream-pr'])
         if repo in excluded:
+            continue
+        if not config.get('branch') and vanished(repo):
             continue
         branch = config.get('branch') or info(repo)['default_branch']
         if not isinstance(branch, str) or re.search(r'[\s|()]', branch):
@@ -1355,6 +1375,8 @@ def expired(repo, branch):
 
 for (repo, branch), reason in sorted(targets.items()):
     name = f'{repo}@{branch}'
+    if vanished(repo):
+        continue
     try:
         if info(repo).get('archived') is True:
             print(f'  {name}: ARCHIVED (read-only fork, not synced; unarchive to resume checks)')

@@ -64,7 +64,7 @@ if grepq "$LAST_ERR" -F "resync-fork.sh --sync"; then pass "deny names the repla
 if grepq "$LAST_ERR" -F "FORK_SYNC_PR_OK=1"; then pass "deny names the bypass"; else fail "deny must name the bypass"; fi
 
 run_hook "graphify#19 shape is refused" 2 "gh pr create --repo yotamleo-org/graphify --base himmel-main --head Graphify-Labs:v8 --title x --body y"
-run_hook "home-assistant.io#1 shape (= and short flags) is refused" 2 "gh pr create -R=yotamleo-org/home-assistant.io -B current -H home-assistant:current -t x -b y"
+run_hook "= and short flags are refused" 2 "gh pr create -R=yotamleo-org/core -B dev -H home-assistant:dev -t x -b y"
 run_hook "owner/repo:branch head spelling is refused" 2 "gh pr create --repo=yotamleo-org/core --head home-assistant/core:dev -t x -b y"
 run_hook "a later segment of a compound command is checked" 2 "cd /tmp && gh pr create --repo yotamleo-org/core --head home-assistant:dev -t x -b y"
 

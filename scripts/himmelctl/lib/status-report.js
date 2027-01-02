@@ -42,10 +42,6 @@ function projectMode(targetPath, fn, env) {
   return r.status === 0 ? String(r.stdout || '').trim() : null;
 }
 
-function targetUsesBitbucket(targetPath) {
-  return projectMode(targetPath, 'forge') === 'bitbucket';
-}
-
 function trackerIsExplicitlyNotJira(targetPath) {
   const t = projectMode(targetPath, 'tracker', { ...process.env, JIRA_PROJECT_KEY: 'X' });
   return t === 'local' || t === 'none';
@@ -201,9 +197,9 @@ function statusReport({ manifest, scope, targetPath, answers, itemIds, namedByUs
         severity = 'n/a';
         detail = `${probe.detail} — opt-in (Jira integration: set JIRA_BASE_URL, JIRA_EMAIL, JIRA_PROJECT_KEY in ~/.himmel/himmel.conf (himmelctl install or the Setup page writes it) and JIRA_API_TOKEN in the keyring or <himmel>/.env to use the Jira CLI)`;
       }
-      if (item.id === 'bitbucket-cli-build' && !targetUsesBitbucket(targetPath)) {
+      if (item.id === 'bitbucket-cli-build') {
         severity = 'n/a';
-        detail = `${probe.detail} — opt-in (Bitbucket CLI: needed only when the repo origin is a Bitbucket Cloud remote; build with: cd scripts/bitbucket && npm ci && npm run build)`;
+        detail = `${probe.detail} — not needed (Himmel no longer works with Bitbucket)`;
       }
       if (item.id === 'handover-wiring' && probe.cleanAbsence
           && answers && typeof answers === 'object' && answers.handover && answers.handover.mode === 'inline') {
