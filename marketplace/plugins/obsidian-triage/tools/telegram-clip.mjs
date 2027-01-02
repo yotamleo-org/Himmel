@@ -281,7 +281,7 @@ async function main() {
     complete = false;
     try {
       const { processClip } = await import("./fxtwitter-enrich.mjs");
-      const res = await processClip(dest, vault, false, { skipRateLimit: true });
+      const res = await processClip(dest, vault, false, { skipRateLimit: true, justSaved: true });
       complete = res?.glyph === "v" && !/^needs_thread:\s*true\s*$/m.test(frontmatterOf(readFileSync(dest, "utf8")));
       if (res && (res.glyph === "x" || res.glyph === "~")) {
         process.stderr.write(`telegram-clip: WARN inline enrich incomplete (clip kept as stub): ${res.message}\n`);

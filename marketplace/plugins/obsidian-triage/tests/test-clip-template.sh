@@ -102,6 +102,9 @@ send 12 'Twelve https://x.com/paylane/status/112'
 text="$(body "$note")"
 assert "the text of a post is only what was read, whatever Himmel's form holds" "yes no no" "$(has "Signed webhooks arrive in March" "$text") $(has "A first line by Himmel" "$text") $(has Twelve "$text")"
 assert "the preview has text only where a note has it" "yes no" "$(has "Here stands the text" "$(form show x --vault "$V")") $(has "Here stands the text" "$(form show reddit --vault "$V")")"
+vault words
+send 13 'Thirteen https://x.com/paylane/status/113'
+assert "a post sent with words of your own is read too" "yes yes" "$(has Thirteen "$(body "$note")") $(has "Signed webhooks arrive in March" "$(body "$note")")"
 send 11 'Eleven https://example.com/eleven'
 assert "Himmel's own file is the one the note is made from" "$(printf '\nchanged by Himmel: Eleven\n\n## Source\nhttps://example.com/eleven')" "$(body "$note")"
 assert "and the one the preview shows" yes "$(has "changed by Himmel: Worth a look" "$(form show page --vault "$V")")"
