@@ -656,7 +656,7 @@ test("the seven quality gates stand above the chart, and a number nobody measure
 
 test("the GitHub checks show their measured time and how many pushes failed", () => {
   const root = draw({ prChecks: { pushes: 40, failed: 10, minutes: 7, within: 12 } });
-  expect(gateCells(root, "checks").slice(1, 3)).toEqual(["How long 7 min nine of ten within 12", "Failed 25 of 100 10 of the last 40 pushes"]);
+  expect(gateCells(root, "checks").slice(1, 3)).toEqual(["How long 7 min nine of ten within 12 min", "Failed 25 of 100 10 of the last 40 pushes"]);
   expect(gateRow(root, "checks").byClass("w21-gbar")[0].querySelector("i")!.styles.width).toBe("25%");
   expect(gateCells(root, "merge")[2]).toBe("Failed no number yet");
 });
@@ -671,6 +671,13 @@ test("what waits at a gate is what stands in the chart, and an unread source is 
   expect(gateCells(root, "merge")[3]).toBe("Waiting now 1 handed in");
   const unread = draw({ openPullRequests: null, sources: { ...fixture.model.sources, github: { state: "reading", at: null, stale: false } } });
   for (const id of ["checks", "review", "merge"]) expect(gateCells(unread, id)[3]).toBe("Waiting now – The open pull requests are still being read.");
+});
+
+test("a gate that writes its answers shows its time and how often it failed, and one without an answer shows no number", () => {
+  const root = draw({ gateRuns: { small: { runs: 20, failed: 5, middle: 45, within: 130 }, proof: { runs: 1, failed: 0, middle: 240, within: 240 } } });
+  expect(gateCells(root, "small").slice(1, 3)).toEqual(["How long 45 s nine of ten within 2 min", "Failed 25 of 100 5 of 20 runs in 7 days"]);
+  expect(gateCells(root, "proof").slice(1, 3)).toEqual(["How long 4 min nine of ten within 4 min", "Failed 0 of 100 0 of 1 run in 7 days"]);
+  expect(gateCells(root, "judge").slice(1, 3)).toEqual(["How long no number yet", "Failed no number yet"]);
 });
 
 test("a gate opens its box in the chart, and the box is brought into view", () => {
