@@ -242,11 +242,11 @@ func (s *SessionRecord) VerifyCheck(script string) ([]Identity, error) {
 	}
 	seen := map[string]bool{member.Path: true}
 	add := func(path string) (*reading, error) {
-		resolved, err := realPath(path)
-		if err != nil || seen[resolved] {
-			return nil, err
+		path = filepath.Clean(path)
+		if seen[path] {
+			return nil, nil
 		}
-		seen[resolved] = true
+		seen[path] = true
 		if len(seen) > maxClosureFiles {
 			return nil, fmt.Errorf("%s reaches more than %d files", script, maxClosureFiles)
 		}

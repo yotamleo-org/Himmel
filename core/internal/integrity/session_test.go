@@ -45,6 +45,12 @@ func TestSessionRecordVerdictAsTheRunner(t *testing.T) {
 		{"deleted data", false, func(dir, _ string, _ map[string]any) { _ = os.Remove(filepath.Join(dir, data)) }},
 		{"member without a pin", true, func(_, _ string, pins map[string]any) { delete(pins, member) }},
 		{"emptied helper that the check starts", false, func(dir, _ string, _ map[string]any) { put(t, filepath.Join(dir, helper), "") }},
+		{"helper that became a link to a compared file", false, func(dir, _ string, _ map[string]any) {
+			_ = os.Remove(filepath.Join(dir, helper))
+			if err := os.Symlink(filepath.Join(dir, lib), filepath.Join(dir, helper)); err != nil {
+				t.Fatal(err)
+			}
+		}},
 		{"deleted helper", false, func(dir, _ string, _ map[string]any) { _ = os.Remove(filepath.Join(dir, helper)) }},
 		{"helper without a pin", false, func(_, _ string, pins map[string]any) { delete(pins, helper) }},
 		{"changed helper of the helper", false, func(dir, _ string, _ map[string]any) { put(t, filepath.Join(dir, deeper), "exit 0\n") }},
