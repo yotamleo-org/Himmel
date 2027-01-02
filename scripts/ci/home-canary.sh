@@ -90,7 +90,7 @@ env_atime_before=0
 
 USER_BASE="${PYTHONUSERBASE:-}"
 if [ -z "$USER_BASE" ] && command -v python3 >/dev/null 2>&1; then
-  USER_BASE="$(python3 -m site --user-base 2>/dev/null)" || USER_BASE="" # swallow-ok: empty leaves PYTHONUSERBASE unset, the pre-fix behaviour
+  USER_BASE="$(python3 -m site --user-base 2>/dev/null)" || USER_BASE=""
 fi
 
 REQUIRE_WITNESS=0
@@ -153,7 +153,7 @@ elif [ "$(atime_of "$FAKE_HOME/.env")" != "$env_atime_before" ]; then
   fail=1
   echo "home-canary: FAIL honeytoken .env was read (access time moved) -- a suite opened \$HOME/.env" >&2
 fi
-cap_alerts="$(grep -E '^CAP-ALERT ' "$LOG" || true)" # swallow-ok: no alert line is the common case
+cap_alerts="$(grep -E '^CAP-ALERT ' "$LOG" || true)"
 if { [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; } && grep -qx '== Summary ==' "$LOG" && grep -qx ' FAIL: 0' "$LOG" \
    && ! grep -qE '^(ERROR|STOPPED): .*these suites never ran:$' "$LOG" && [ -z "$of_a_pr" ]; then
   timeout_alert="CAP-ALERT home-canary: the runner was stopped by HOME_CANARY_TIMEOUT=${TIMEOUT_S}s (rc=$rc) after its Summary printed FAIL: 0; every suite ran, no FAIL row; not failing the run"

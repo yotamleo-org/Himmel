@@ -432,7 +432,7 @@ say_agent_checks() {
     *) echo "$none, because a step failed (see above). Run this install again." ;;
   esac
   case "$ANTIGRAVITY_STATE" in
-    ready) echo "Antigravity: checks are in place, except the one before a merge." ;;
+    ready) echo "Antigravity: checks are in place." ;;
     unreadable) echo "Antigravity: this install set up no checks, because $ANTIGRAVITY_HOOKS is a link or not a valid hook file. It was left as it is; fix it and run this install again." ;;
     *) echo "Antigravity: this install set up no checks, because a step failed (see above). Run this install again." ;;
   esac

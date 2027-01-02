@@ -170,7 +170,7 @@ if [ -n "$PR" ]; then
         echo "panel-first-pass ABORT - critic-panel.sh does not honour --pin-ref (a ref that cannot exist was not refused with exit 7), so the panel cannot be pinned to refs/himmel/outside/$PR instead of the live checkout. A --pr review is refused rather than run unpinned: nothing was reviewed, nothing was recorded, no round was spent." >&2
         exit 7
     fi
-    pr_ref_sha="$(git rev-parse --verify --quiet "refs/himmel/outside/$PR^{commit}" 2>/dev/null)" || pr_ref_sha=""   # swallow-ok: an empty ref fails the equality check on the next line (exit 7)
+    pr_ref_sha="$(git rev-parse --verify --quiet "refs/himmel/outside/$PR^{commit}" 2>/dev/null)" || pr_ref_sha=""
     if [ "$pr_ref_sha" != "$HEAD_SHA" ]; then
         echo "panel-first-pass ABORT - refs/himmel/outside/$PR is at '${pr_ref_sha:-nothing}', not at --head $HEAD_SHA. Fetch the PR head first (pr-check-outside.sh --pr). Nothing was reviewed and nothing was recorded." >&2
         exit 7
@@ -185,11 +185,11 @@ else
     # shellcheck disable=SC1091
     . "$SCRIPT_DIR/pr-check-step0-head.sh" 2>/dev/null || { echo "panel-first-pass: cannot load scripts/cr/pr-check-step0-head.sh - nothing was reviewed" >&2; exit 2; }
     review_root="$(step0_toplevel)" || review_root=""
-    live_head="$(git rev-parse --verify --quiet HEAD 2>/dev/null)" || live_head=""   # swallow-ok: an empty live HEAD matches no record head, so the record compare below exits 7
+    live_head="$(git rev-parse --verify --quiet HEAD 2>/dev/null)" || live_head=""
     rec_path="$(step0_head_path "$BRANCH")" || rec_path=""
     typed_head="$HEAD_SHA"
     typed_full=""
-    [ -z "$typed_head" ] || typed_full="$(git rev-parse --verify --quiet "$typed_head^{commit}" 2>/dev/null)" || typed_full=""   # swallow-ok: an unresolvable --head stays empty and is refused below (exit 7)
+    [ -z "$typed_head" ] || typed_full="$(git rev-parse --verify --quiet "$typed_head^{commit}" 2>/dev/null)" || typed_full=""
     nothing_done="Nothing was reviewed and nothing was recorded."
     rec_rc=0
     rec="$(step0_head_read "$BRANCH")" || rec_rc=$?
@@ -251,7 +251,7 @@ if [ -n "$PR" ]; then
     [ ! -f "$HIMMEL_ROOT/scripts/lib/gh-read.sh" ] || pr_gh=(bash "$HIMMEL_ROOT/scripts/lib/gh-read.sh")
     db=""; pr_head_name=""; pr_names=""
     if [ -n "${_TIMEOUT_BIN:-}" ]; then
-        pr_names="$("$_TIMEOUT_BIN" -k 5 20 "${pr_gh[@]}" pr view "$PR" --json baseRefName,headRefName --jq '.baseRefName, .headRefName' 2>/dev/null)" || pr_names=""   # swallow-ok: empty names are refused below (exit 7)
+        pr_names="$("$_TIMEOUT_BIN" -k 5 20 "${pr_gh[@]}" pr view "$PR" --json baseRefName,headRefName --jq '.baseRefName, .headRefName' 2>/dev/null)" || pr_names=""
     fi
     case "$pr_names" in
         *$'\n'*) db="${pr_names%%$'\n'*}"; pr_head_name="${pr_names#*$'\n'}" ;;
@@ -323,7 +323,7 @@ ceilings_header() {
         echo "CEILINGS: not read (HIMMEL_REPO unset)" >&2
         return 0
     fi
-    ch_out=$(bash "$HIMMEL_REPO/scripts/ledger/ceiling-lookup.sh" --range "$db_sha...$HEAD_SHA" </dev/null 2>/dev/null) || ch_rc=$?  # swallow-ok: a failed lookup prints a not-read header naming its rc below
+    ch_out=$(bash "$HIMMEL_REPO/scripts/ledger/ceiling-lookup.sh" --range "$db_sha...$HEAD_SHA" </dev/null 2>/dev/null) || ch_rc=$?
     case "$ch_out" in
         CEILINGS:*) printf '%s\n' "$ch_out" >&2 ;;
         *) echo "CEILINGS: not read (the anchor's ceiling-lookup.sh failed, rc=$ch_rc)" >&2 ;;
@@ -332,7 +332,7 @@ ceilings_header() {
 }
 
 known_findings_preflight() {
-    pf_ledger="$(git rev-parse --git-common-dir 2>/dev/null)/cr-critic-scores.jsonl" # swallow-ok: a failed rev-parse names no ledger, so the preflight runs and ledger-append refuses (exit 9)
+    pf_ledger="$(git rev-parse --git-common-dir 2>/dev/null)/cr-critic-scores.jsonl"
     pf_found=0
     if [ -n "$PR" ]; then
         { [ -f "$pf_ledger" ] && awk -v b="\"branch\":\"$BRANCH\"" -v h="$HEAD_SHA" 'index($0, "\"kind\":\"preflight\"") && index($0, b) && index($0, "\"head\":\"" h "\"") { f = 1 } END { exit !f }' "$pf_ledger"; } && pf_found=1
@@ -386,7 +386,7 @@ elif [ "$sf_mode" = declared ] && [ "$sf_family" = claude ]; then
         fi
     fi
     known_findings_preflight
-    if [ -n "$PR" ] && [ "$(git config --local --bool --get himmel.coderabbit 2>/dev/null)" = true ]; then   # swallow-ok: an unset key means CodeRabbit is not armed
+    if [ -n "$PR" ] && [ "$(git config --local --bool --get himmel.coderabbit 2>/dev/null)" = true ]; then
         cr_rec_rc=0
         cr_rec_out=$(CR_LEDGER="$pf_ledger" bash "$HIMMEL_ROOT/scripts/cr/cr-thread-recorder.sh" --open --pr "$PR" 2>&1) || cr_rec_rc=$?
         [ "$cr_rec_rc" -eq 0 ] || echo "NOTE: CodeRabbit threads not recorded (recorder exit $cr_rec_rc: $(printf '%s' "$cr_rec_out" | tail -n 1))" >&2
@@ -737,7 +737,7 @@ case "${scope_kind:-}" in
     *) case "${review_round:-}" in 2|3) tag_round=1 ;; esac ;;
 esac
 if [ "$tag_round" -eq 1 ] && [ -n "$panel_findings" ]; then
-    tag_head="$(git rev-parse -q --verify "$HEAD_SHA^{commit}" 2>/dev/null)" || tag_head=""   # swallow-ok: an empty --head makes the tagger tag nothing, and an untagged Important keeps blocking
+    tag_head="$(git rev-parse -q --verify "$HEAD_SHA^{commit}" 2>/dev/null)" || tag_head=""
     if tagged="$(printf '%s\n' "$panel_findings" | python3 -I "$HIMMEL_ROOT/scripts/cr/critic-pre-existing-tag.py" \
         --increment --head "$tag_head" --db-sha "$db_sha" --branch "$BRANCH" ${scoped_from:+--from "$scoped_from"})"; then
         panel_findings="$tagged"

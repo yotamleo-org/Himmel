@@ -1,6 +1,7 @@
 // Promise: a slow view that was read before shows its last known answer at once, also after a restart of the page's server, and then the fresh one.
 import { afterEach, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { toolHealthLoader } from "../public/tool-health.js";
@@ -84,6 +85,73 @@ test("Tool health shows the last known answer as being refreshed and then the fr
   const then = Date.parse("2026-01-02T03:04:05.000Z");
   expect(asked).toEqual([true, false]);
   expect(seen).toEqual([[null, true, null], [1, true, then], [1, true, then], [2, false, 5]]);
+});
+
+function fleetHome() {
+  const dir = mkdtempSync(join(tmpdir(), "last-fleet-")), script = join(dir, "fleet.sh"), rows = join(dir, "rows.json"), wait = join(dir, "wait"), count = join(dir, "count"), past = join(dir, "past"), none = join(dir, "none");
+  cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+  const started = () => readFileSync(count, "utf8").length, ended = () => readFile(past, "utf8").then((t) => t.length);
+  const runs = (name: string) => writeFileSync(rows, JSON.stringify({ census: "ok", sessions: [{ pid: "4101", name, model: "opus", doc: "", status: "" }] }));
+  writeFileSync(script, `#!/bin/sh\nprintf x >> '${count}'\nwhile [ -e '${wait}' ]; do sleep 0.02; done\nprintf x >> '${past}'\ncat '${rows}'\n`);
+  chmodSync(script, 0o755);
+  let clock = Date.parse("2026-01-02T03:00:00Z");
+  const start = () => {
+    const s = startServer({ onIdle: () => {}, port: 0, token: TOKEN, root: dir, projectRoot: dir, now: () => clock, fleetScript: script, fleetTtlMs: 0, fleetMaxAgeMs: 0, env: { PATH: process.env.PATH, HOME: dir, HANDOVER_DIR: none, T3CODE_HOME: none, HIMMEL_JIRA_MIRROR: none, CONFIG_UI_IDLE_MS: "60000", HIMMEL_SECRETS_KEYRING: "off", CONFIG_UI_HIMMELCTL: join(import.meta.dir, "stub-himmelctl.js") } });
+    cleanups.push(() => s.stop());
+    return async () => {
+      const r = await fetch(`http://127.0.0.1:${s.port}/api/agui/fleet`, { headers: { "x-himmel-token": TOKEN } });
+      return { age: Number(r.headers.get("x-himmel-age-ms")), names: ((await r.json()) as { sessions: { name: string }[] }).sessions.map((x) => x.name) };
+    };
+  };
+  return { dir, runs, started, ended, start, hold: () => writeFileSync(wait, ""), go: () => rmSync(wait, { force: true }), pass: (ms: number) => { clock += ms; } };
+}
+
+test("after a restart Fleet shows the last known sessions with their age while the logs are read, and then the running ones", async () => {
+  const h = fleetHome();
+  h.runs("harbour");
+  expect(await h.start()()).toEqual({ age: 0, names: ["harbour"] });
+  expect(statSync(join(h.dir, ".himmel/state/ui-fleet-last")).mode & 0o777).toBe(0o600);
+  h.runs("lantern");
+  h.hold();
+  h.pass(3_600_000);
+  const ask = h.start();
+  expect(await ask()).toEqual({ age: 3_600_000, names: ["harbour"] });
+  h.go();
+  while ((await ask()).age);
+  expect(await ask()).toEqual({ age: 0, names: ["lantern"] });
+});
+
+/** What a server answers while its second reading is held and nobody waited for the end of its first one; null if the question still met the first one. */
+async function secondReading() {
+  const h = fleetHome(), other = fleetHome();
+  h.runs("harbour");
+  await h.start()();
+  h.runs("lantern");
+  h.hold();
+  const again = h.start();
+  expect((await again()).names).toEqual(["harbour"]);
+  h.go();
+  while (await h.ended() < h.started());
+  /** A whole reading of another home, begun after the script of the first one ended: by now the first one is through as well. */
+  other.runs("meadow");
+  await other.start()();
+  const before = h.started();
+  h.hold();
+  const held = again();
+  /** One just started is held too. Once it gives the last known sessions, the other would have given them as well. */
+  const plain = h.start();
+  await plain();
+  const second = h.started() === before + 2;
+  h.go();
+  const seen = await held;
+  await plain();
+  return second ? seen : null;
+}
+
+test("once the logs were read, a slow reading no longer brings the last known sessions back, also when nobody waited for the first one", async () => {
+  let seen = null;
+  while (!seen) seen = await secondReading();
+  expect(seen).toEqual({ age: 0, names: ["lantern"] });
 });
 
 test("when the fresh answer failed, Tool health keeps the last known one marked as such", async () => {

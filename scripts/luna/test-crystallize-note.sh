@@ -214,8 +214,9 @@ if [ -s "$SB/seen.jsonl" ] && ! grep -Eq "nameone|nametwo" "$SB/seen.jsonl" && g
 else
     fail "the model reads a line that names a left-out folder"
 fi
-if grep -q '^crystallized: true$' "$NOTE" && ! grep -Fq nameone "$NOTE"; then
-    pass "a left-out folder named by the model does not reach the note"
+if grep -q '^crystallized: true$' "$NOTE" && ! grep -Fq nameone "$NOTE" &&
+    [ "$(grep -Fxc 'This session also worked in a private folder. Its name is left out here on purpose.' "$NOTE")" = 1 ]; then
+    pass "a left-out folder named by the model does not reach the note, and the note says so once"
 else
     fail "a left-out folder named by the model reached the note"
 fi

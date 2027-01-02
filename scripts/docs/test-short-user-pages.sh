@@ -8,7 +8,7 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 # shellcheck source=../lib/prim.sh
 . "$ROOT/scripts/lib/prim.sh" || exit 1
-PAGES="docs/setup/update.md docs/setup/uninstall.md"
+PAGES="docs/setup/update.md docs/setup/uninstall.md docs/guide/settings.md"
 CTL="$ROOT/scripts/himmelctl/bin.js"
 
 fail=0
@@ -34,7 +34,7 @@ missing_commands() {
     if [ "$program" = himmelctl ]; then
       program="$CTL"
       read -r word rest <<<"$rest"
-      [ -z "$word" ] || grep -qE "^      case '$word':" "$CTL" || echo "himmelctl $word"
+      [ -z "$word" ] || grep -qE "^      case '$word':|^  if \(argv\[(0|ci)\] === '$word'\)|^const SCRIPT_VERBS = .*[{ ]$word: " "$CTL" || echo "himmelctl $word"
     fi
     for word in $rest; do
       case "$word" in --*) grep -qE "^[^#]*(^|[ '|])${word}['|)]" "$program" || echo "${program##*/} $word" ;; esac
@@ -53,8 +53,9 @@ none() {
 }
 
 for page in $PAGES; do
-  if [ -z "$(commands "$ROOT/$page" 2>/dev/null)" ] || [ -z "$(messages "$ROOT/$page")" ]; then bad "$page has commands and messages" "no page, or nothing to compare"; continue; fi
+  if [ -z "$(commands "$ROOT/$page" 2>/dev/null)" ]; then bad "$page has commands" "no page, or nothing to compare"; continue; fi
   none "$page: every program, command and flag exists" "$(missing_commands "$ROOT/$page")"
+  [ "$page" = docs/guide/settings.md ] || [ -n "$(messages "$ROOT/$page")" ] || bad "$page has messages" "nothing to compare"
   none "$page: every quoted message stands in the code" "$(missing_messages "$ROOT/$page")"
 done
 

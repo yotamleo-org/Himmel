@@ -4,7 +4,6 @@ Map of the main pages under `docs/`. New here? Start at **[getting-started.md](g
 
 ## Start here
 
-- [why-himmel.md](why-himmel.md) — the case for the harness: the five failure modes it exists for, the evidence, and what it costs you.
 - [adoption-trail.html](adoption-trail.html) — the adoption trail's main page, opened in a browser: what himmel is, what it installs and where, and how to undo it. [adoption-trail-levels.html](adoption-trail-levels.html) is the trail itself, a practice climb and then each level with what it turns on, what it changes and how to turn it off; [adoption-trail-questions.html](adoption-trail-questions.html) holds the questions and the words it uses. Public URL: https://yotamleo-org.github.io/Himmel/adoption-trail.html ([how the site is published](#publishing-these-docs-github-pages))
 - [system-design.md](system-design.md) — the narrative design document: goals, the parts, one ticket's flow from file to merge, the trust and safety model, and the trade-offs behind the key decisions.
 - [architecture.md](architecture.md) — the whole of himmel in one picture, then five diagrams: the enforcement layers, the handover system, the chief and its workers, how the Jira CLI plugs in, the metrics pipeline.
@@ -19,6 +18,7 @@ Map of the main pages under `docs/`. New here? Start at **[getting-started.md](g
 - [guide/how-a-change-ships.html](guide/how-a-change-ships.html) — how a change moves from plan to merge, and the checks at each step.
 - [guide/installer-journey.html](guide/installer-journey.html) — every installer question, what you see, and what each answer changes.
 - [guide/loops-and-graphs.html](guide/loops-and-graphs.html) — how himmel's loops run, what its graphs show, and what each setting changes.
+- [guide/settings.md](guide/settings.md) — connect your tickets, tests and reviewer, the settings people change most, and several projects.
 - [guide/lead-and-worker.md](guide/lead-and-worker.md) — one agent leads, others work: how to start, with any agent in T3 Code.
 - [guide/second-model-review.md](guide/second-model-review.md) — what reviews a change, what a finding can stop, and how to answer one.
 
@@ -53,7 +53,6 @@ Map of the main pages under `docs/`. New here? Start at **[getting-started.md](g
 - [troubleshooting.md](troubleshooting.md) — something is wrong: three steps, then the messages himmel can show, why they appear, and what to do.
 - [cadences.md](cadences.md) — every recurring job you can schedule: what it does, when the wizard offers it, how to schedule it, read its status and remove it.
 - [launchers.md](launchers.md) — the `claude-openrouter` and `claude-deepseek` launchers, their gates and exit codes.
-- [jarvis-subsystems.md](jarvis-subsystems.md) — adopter usage map of the optional agentic-OS subsystems (the web pages, a chief with its workers, the usage gauge, the status line).
 - [operator-conventions.md](operator-conventions.md) — durable operator working-habits.
 - [contributing.md](contributing.md) — the contribution workflow.
 - [token-economy.md](token-economy.md) — per-boundary token-optimizer policy: who owns which token cost and where it's paid.

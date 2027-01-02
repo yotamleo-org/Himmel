@@ -310,7 +310,7 @@ elif ! enabled="$("$SC" --user is-enabled "$BRIDGE_UNIT" 2>/dev/null)"; then
     echo "SKIP bridge_restart unit-not-enabled"
     [ -n "$enabled" ] || bridge_owed="$owed_before"
 else
-    head="$(git -C "$PRIMARY" rev-parse -q --verify 'HEAD^{commit}' 2>/dev/null)" || head="" # swallow-ok: an empty head holds the restart as git-unanswered
+    head="$(git -C "$PRIMARY" rev-parse -q --verify 'HEAD^{commit}' 2>/dev/null)" || head=""
     rec=""; mono=""; awaited=""; wait_head=""
     { IFS= read -r rec; IFS= read -r mono; IFS= read -r awaited; IFS= read -r wait_head; } 2>/dev/null < "$BRIDGE_REC"
     case "$rec" in ''|*[!0-9a-f]*) rec="" ;; esac
@@ -353,7 +353,7 @@ else
         if [ -n "$rec" ]; then echo "SKIP bridge_restart no-bridge-change"; else echo "SKIP bridge_restart no-bridge-path"; fi
     else
         now="$(date +%s)"
-        last="$(cat "$BRIDGE_STAMP" 2>/dev/null)"  # swallow-ok: no stamp yet means never restarted; the case below reads empty as 0
+        last="$(cat "$BRIDGE_STAMP" 2>/dev/null)"
         case "$last" in ''|*[!0-9]*) last=0 ;; esac
         if [ $((now - 10#$last)) -lt 600 ]; then echo "SKIP bridge_restart debounce"; bridge_owed="bridge_restart-waiting"
         else
@@ -361,7 +361,7 @@ else
             echo "STEP bridge_restart rc=$rc"
             if [ "$rc" -eq 0 ]; then
                 echo "$now" > "$BRIDGE_STAMP" 2>/dev/null
-                mono="$("$SC" --user show "$BRIDGE_UNIT" -p ActiveEnterTimestampMonotonic --value 2>/dev/null)" || mono="" # swallow-ok: without it the doctor judges by time
+                mono="$("$SC" --user show "$BRIDGE_UNIT" -p ActiveEnterTimestampMonotonic --value 2>/dev/null)" || mono=""
                 [ "$awaited" != unnamed ] || awaited=""
                 bridge_upstream "$head" "$head" || bridge_owed="bridge_restart-waiting"
                 [ -z "$awaited" ] || bridge_owed="bridge_restart-waiting"

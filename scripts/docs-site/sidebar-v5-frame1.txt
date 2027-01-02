@@ -2,10 +2,10 @@
 # A group label starts the line; each of its entries follows, indented two spaces, in order.
 # [pending] marks an entry whose page has not landed: the page's PR adds the page and its nav entry and drops the marker.
 Start
-  What himmel is
   First steps
   Install on your project
   What holds for your agent
+  Settings
   Update
   Take himmel out
   Something is wrong
@@ -31,7 +31,6 @@ Second brain
   Google Health connector
   PR-lane guard
   Handover notes
-  Telegram bridge
 Look things up
   Slash commands
   The himmelctl command
@@ -40,6 +39,7 @@ Look things up
   Jira integration
   What changes on your machine
   Install profiles
+  Profiles for a session
   Updating, or undoing the install
   Moving from an older install
   What data leaves your machine

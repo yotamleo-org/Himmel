@@ -116,3 +116,5 @@ stay. `CR_REQUIRE_CROSS_MODEL` on this computer still counts and means
   project say so.
 - Which checks stop an agent before it acts differs from agent to agent: see
   [Install](../setup/install.md).
+- A session that needs other plugins and tools, for example for design or for
+  reading only, starts with a [profile](../profiles.md).

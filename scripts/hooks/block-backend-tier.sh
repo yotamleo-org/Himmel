@@ -234,8 +234,8 @@ deny_wrapped() {
 
 comment_edit_replacement() {
     local cli_prefix="$1" edit_id edit_key
-    edit_id=$(printf '%s' "$input" | jq -r '.tool_input.commentId // empty | tostring' 2>/dev/null) || edit_id=""  # swallow-ok: no readable id keeps the add hint
-    edit_key=$(printf '%s' "$input" | jq -r '.tool_input.issueIdOrKey // empty | tostring' 2>/dev/null) || edit_key=""  # swallow-ok: no readable key falls back to HIMMEL-N
+    edit_id=$(printf '%s' "$input" | jq -r '.tool_input.commentId // empty | tostring' 2>/dev/null) || edit_id=""
+    edit_key=$(printf '%s' "$input" | jq -r '.tool_input.issueIdOrKey // empty | tostring' 2>/dev/null) || edit_key=""
     case "$edit_id$edit_key" in
         *[!A-Za-z0-9_-]*) edit_id="" ;;
     esac
