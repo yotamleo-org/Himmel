@@ -68,7 +68,8 @@ that cannot hold hard links is left untouched and named. The
   below the comment it answers) and the 15 most liked of the others, from one plain
   Scrapling fetch of the public page: no cookie, no browser. The page carries about 25
   comments; a last line says how many are missing. The harvest's `local-headless` rung
-  uses it for every address of a Reddit post; `redd.it` and `/s/` links are not resolved.
+  uses it for every address of a Reddit post and for the app's share links (`/s/`);
+  `redd.it` links are not resolved.
   Tests: `tests/test-reddit-scrapling.sh`.
 - **Dedup sweep** (`dedup-sweep.mjs`) — URL-canonical +
   content-hash dupe detection across a luna-style vault. Mutates

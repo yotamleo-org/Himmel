@@ -44,6 +44,7 @@ class Page(HTMLParser):
         self.inside = None
         self.depth = 0
         self.href = None
+        self.pre = 0
 
     def handle_starttag(self, tag, attrs):
         a = dict(attrs)
@@ -60,6 +61,8 @@ class Page(HTMLParser):
         out = self.text[self.inside]
         if tag not in VOID:
             self.depth += 1
+        if tag == "pre":
+            self.pre += 1
         if tag == "br":
             out.append("\n")
         elif tag == "li":
@@ -79,17 +82,26 @@ class Page(HTMLParser):
             if self.href.startswith("http") and self.href not in "".join(out[-3:]):
                 out.append(f" ({self.href})")
             self.href = None
+        elif tag == "pre":
+            self.pre -= 1
         self.depth -= 1
         if self.depth == 0:
-            self.inside = None
+            self.inside, self.pre = None, 0
 
     def handle_data(self, data):
-        if self.inside is not None:
-            self.text[self.inside].append(re.sub(r"\s+", " ", data))
+        if self.inside is None:
+            return
+        out = self.text[self.inside]
+        if not self.pre:
+            data = re.sub(r"\s+", " ", data)
+            if not out or out[-1][-1].isspace():
+                data = data.lstrip()
+        if data:
+            out.append(data)
 
     def body(self, thing_id):
-        t = re.sub(r"[ \t]*\n[ \t]*", "\n", "".join(self.text.get(thing_id, [])))
-        return re.sub(r"\n{3,}", "\n\n", t).replace("\n- \n\n", "\n- ").strip()
+        t = re.sub(r"(?<!-)[ \t]+\n", "\n", "".join(self.text.get(thing_id, [])))
+        return re.sub(r"\n{3,}", "\n\n", t).replace("\n- \n\n", "\n- ").strip("\n").rstrip()
 
 
 def number(value):
@@ -118,11 +130,11 @@ def read_page(html):
     if page.post is None or not page.post.get("post-title"):
         return {"status": "no_post", "detail": "the page holds no post (gone, private, or the address is not one of a post)"}
     post = page.post
-    author = post.get("author") or ""
+    author = (post.get("author") or "").replace("[deleted]", "")
     body = page.body(post.get("id") or "")
     link = post.get("content-href") or ""
-    lines = [quote(body) if body else "_(the post has no text of its own)_"]
-    if link.startswith("http") and "/comments/" not in link:
+    lines = [quote(" ".join(post["post-title"].split())), quote(body) if body else "_(the post has no text of its own)_"]
+    if re.fullmatch(r"https?://[^\s<>]+", link) and "/comments/" not in link:
         lines.append(f"Link of the post: {link}")
 
     texts = {c.get("thingid"): page.body(c.get("thingid") or "") for c in page.comments}

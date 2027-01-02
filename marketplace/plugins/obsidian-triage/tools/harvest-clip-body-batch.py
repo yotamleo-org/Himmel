@@ -1103,7 +1103,7 @@ def _block_private_requests(page, state):
     state["armed"] = True
 
 
-REDDIT_POST_RE = re.compile(r"^https://www\.reddit\.com/(?:r/\w+/|user/[\w-]+/)?comments/\w+")
+REDDIT_POST_RE = re.compile(r"^https://www\.reddit\.com/(?:(?:r/\w+/|user/[\w-]+/)?comments|r/\w+/s)/\w+")
 
 
 def _load_reddit_reader():
@@ -1113,6 +1113,13 @@ def _load_reddit_reader():
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
+
+
+def as_spelled(source: str, canonical: str) -> str:
+    """The same Reddit address in the clip's own spelling: lowercased, a share
+    link (/r/<sub>/s/<id>) leads to the group instead of the post."""
+    spelled = "https://www.reddit.com" + urlparse(source).path.rstrip("/")
+    return spelled if spelled.lower() == canonical.lower() else canonical
 
 
 def read_reddit_post(url: str) -> str:
@@ -2001,7 +2008,7 @@ def process_clip(path: Path, dry_run: bool, chain=None, url_rules=None, park=Non
         if chain.remaining <= 0:
             return waiting_partial("partial (thin-body): scrape budget exhausted this run; re-run to retry")
         try:
-            md = chain.scrape(canonical)
+            md = chain.scrape(as_spelled(source, canonical))
             reason = unusable_fetch_reason(md)
             if reason:
                 raise RuntimeError(reason)
