@@ -143,7 +143,7 @@ P="$WORK/predicate"; mkdir -p "$P/mirror" "$P/state/workers" "$P/bucket" "$P/bin
 P_MAIN_KEY="HIMMEL-$((11000 + 1))"
 M="$P/mirror"
 printf 'v1.0.1\tfalse\t\nv1.0.2\tfalse\t\nv1.0.0\ttrue\t2026-01-01\n' > "$P/mirror.versions.tsv"
-printf '# chief\n\n## Live state\npriority: '"$KP"'-11001\n' > "$P/bucket/chief.md"
+printf '# chief\n\n## Live state\npriority: %s-11001\n' "$KP" > "$P/bucket/chief.md"
 cat > "$P/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$P_GH_LOG"

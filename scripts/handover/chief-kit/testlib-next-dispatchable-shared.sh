@@ -85,11 +85,11 @@ EOF
 export CG
 newmir cg
 for n in 901 902 903 904 905 906; do mk "HIMMEL-$n" "To Do" High '[]' '["v1.0.1"]' '[]' "cg $n" "Edit scripts/lib/cg$n.sh please."; done
-printf 'CORE '"$KP"'-901 label core\n' > "$CG/core/$KP-901"; printf 'NO-SPEC '"$KP"'-901\n' > "$CG/spec/$KP-901"
-printf 'CORE '"$KP"'-902 label core\n' > "$CG/core/$KP-902"; printf 'SPEC-STALE '"$KP"'-902 core paths changed since the spec\n' > "$CG/spec/$KP-902"
-printf 'CORE '"$KP"'-903 label core\n' > "$CG/core/$KP-903"; printf 'SPEC ok '"$KP"'-903 specs/designs/x.md abc123\n' > "$CG/spec/$KP-903"
-printf 'BYPASS '"$KP"'-904 bug a Bug is not gated\n' > "$CG/core/$KP-904"
-printf 'UNKNOWN '"$KP"'-906\n' > "$CG/core/$KP-906"
+printf 'CORE %s-901 label core\n' "$KP" > "$CG/core/$KP-901"; printf 'NO-SPEC %s-901\n' "$KP" > "$CG/spec/$KP-901"
+printf 'CORE %s-902 label core\n' "$KP" > "$CG/core/$KP-902"; printf 'SPEC-STALE %s-902 core paths changed since the spec\n' "$KP" > "$CG/spec/$KP-902"
+printf 'CORE %s-903 label core\n' "$KP" > "$CG/core/$KP-903"; printf 'SPEC ok %s-903 specs/designs/x.md abc123\n' "$KP" > "$CG/spec/$KP-903"
+printf 'BYPASS %s-904 bug a Bug is not gated\n' "$KP" > "$CG/core/$KP-904"
+printf 'UNKNOWN %s-906\n' "$KP" > "$CG/core/$KP-906"
 CGM="$M"
 M="$PART_M"
 
