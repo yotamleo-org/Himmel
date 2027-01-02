@@ -434,7 +434,7 @@ function remotePanel({ remote }) {
     <p class="foot"><b>Read from</b> <code>${REMOTE_STATUS_CMD} --json</code> · each part's own command in your Terminal sets it up</p>`;
 }
 
-const PANELS = { secrets: secretsPanel, review: reviewPanel, tracker: trackerPanel, scope: scopePanel, remote: remotePanel };
+const PANELS = { project: projectPanel, secrets: secretsPanel, review: reviewPanel, tracker: trackerPanel, scope: scopePanel, remote: remotePanel };
 
 export function renderConfigure(feed, config) {
   const c = { ...config, feed };
@@ -444,7 +444,7 @@ export function renderConfigure(feed, config) {
   return pg(`<h2 id="h-configure">Configure</h2><p class="sub">Change what himmel does, any time.</p>
     <div class="tiles">${tiles}</div>
     ${panel ? "" : checkStrip(c.verify)}
-    ${panel ? `<div class="cpanel" id="tile-${c.tile}" role="region" aria-label="${TILE_NAME[c.tile]}">${panel(c)}</div>` : ""}
+    ${panel ? `<div${c.tile === "project" ? "" : ' class="cpanel"'} id="tile-${c.tile}" role="region" aria-label="${TILE_NAME[c.tile]}">${panel(c)}</div>` : ""}
     <p class="not"><b>Not here, on purpose:</b> the safety hooks. They can't be changed on this page. <b>Moved to Health:</b> Triage and Inventory (<a href="#/health">open Health</a>).</p>`);
 }
 
