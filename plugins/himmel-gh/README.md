@@ -1,8 +1,6 @@
 # himmel-gh
 
 Thin Claude Code plugin wrapping the `gh` CLI through `scripts/himmel-run/`.
-Forge-aware: commands route to `gh` on GitHub repos and to the himmel `bitbucket`
-CLI on Bitbucket Cloud repos, chosen per-repo from the `origin` remote.
 
 ## Install
 
@@ -32,7 +30,7 @@ One slash command per file in [`commands/`](commands/); the frontmatter of each 
 
 `/gh-pr-reply` and `/gh-pr-resolve` take a 6-char thread prefix, expanded against the cache `/gh-pr-comments <N>` writes. The cache is keyed by `(owner, repo, PR-N)`, so if no PR is in session context the command asks for the PR number first. `/gh-pr-resolve` requires a reason (`fixed <sha>`, `followup <KEY-n>` or `rejected <why>`) and posts it as a thread reply before the resolve.
 
-The three thread commands are **forge-aware**: on a `github.com` repo they use GitHub GraphQL; on a `bitbucket.org` repo they route through the `bitbucket` CLI's `pr comments|reply|resolve` REST verbs (Bitbucket Cloud has no GraphQL, so its flat comment+`parent` model is mapped into the same thread abstraction). The prefix cache is identical across forges. The resolve CLI's `--thread-id` (a full id, no cache) is GitHub-only: there it is checked against the named PR first, and on Bitbucket it is refused.
+The resolve CLI's `--thread-id` takes a full id and needs no cache; it is checked against the named PR first.
 
 Each command except `/gh-pr-merge` has a matching skill in [`skills/`](skills/) that triggers on PR or GitHub intent. Jira keys (`HIMMEL-N`) go to the himmel-jira plugin.
 

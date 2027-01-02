@@ -71,7 +71,7 @@ fleet() {
     WM="$WORK/$1/chief.fleet.json"; printf '{"schema":1,"workers":[{"doc":"%s","label":"N1"}]}\n' "$WL" > "$WM"
     rm -f "$STUB/pages"
 }
-capped_tick() { tick_line "N1:FRESH" ok; sed -i 's/ denials=none/ busedge=MISSING:N1 wakerstate=N1:capped denials=none/' "$STUB/tick.line"; }  # gnu-ok: Linux-only kit
+capped_tick() { tick_line "N1:FRESH" ok; sed -i 's/ denials=none/ wakerstate=N1:capped denials=none/' "$STUB/tick.line"; }  # gnu-ok: Linux-only kit
 outbox_n() { local n; n="$(grep -c . "$BR/sessions/__chat__/outbox.jsonl" 2>/dev/null)"; echo "${n:-0}"; }
 page_kinds() { cut -d'|' -f1 "$STUB/pages" 2>/dev/null | tr '\n' ','; }
 

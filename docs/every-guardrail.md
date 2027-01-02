@@ -27,10 +27,10 @@ plugin `himmel-guard` comes from Himmel's marketplace:
 | [Nothing is destroyed](#nothing-is-destroyed) | if switched on | no | no | no |
 | [No edit on main](#no-edit-on-main) | yes | yes | no | with full access |
 | [Main is safe](#main-is-safe) | yes | yes | yes | yes |
-| [No merge with open findings](#no-merge-with-open-findings) | yes | no | no | no |
+| [No merge with open findings](#no-merge-with-open-findings) | yes | yes | no | no |
 | [No half-finished merge](#no-half-finished-merge) | yes | yes | yes | yes |
 | [Commit text in the agreed form](#commit-text-in-the-agreed-form) | yes | yes | yes | yes |
-| [Private folders stay here](#private-folders-stay-here) | partly | partly | no | no |
+| [Private folders stay here](#private-folders-stay-here) | partly | if switched on | no | no |
 | [After foreign text, only answering](#after-foreign-text-only-answering) | if switched on | if switched on | no | no |
 | [No private traces](#no-private-traces) | if switched on | if switched on | if switched on | if switched on |
 | [Harmless commands run without asking](#harmless-commands-run-without-asking) | yes | no | no | no |
@@ -70,9 +70,9 @@ The add-ons of Himmel do not send a folder that you marked as private to an outs
 - **Example:** An agent wants to upload a picture from your health folder to a drawing service. The upload is refused.
 - **When it stops you:** Use a file from another folder, or do this step without the outside service. The message says `block-agent-native-egress: refusing`.
 - **Without it:** Private notes can reach another company through an add-on.
-- **Not covered:** In your own project it covers Builder.io and Higgsfield. Graphify is covered only in Himmel's own folder. Other connected tools, other agents and the web are not stopped.
+- **Not covered:** In your own project it covers Builder.io and Higgsfield. Graphify is covered only in Himmel's own folder. Other connected tools, other agents and the web are not stopped. With Codex it holds only once you add Himmel's plugin himmel-ops to Codex yourself.
 - **Runs:** before a tool call, after a tool call
-- **Agents:** Claude partly, Codex partly, Gemini no, Grok no
+- **Agents:** Claude partly, Codex if switched on, Gemini no, Grok no
 - **For a new user:** on. It has no switch of its own.
 
 ### Harmless commands run without asking
@@ -147,7 +147,7 @@ An agent cannot merge a change while a check is red or its review is not settled
 - **Without it:** An agent can merge a change that somebody has already found a fault in.
 - **Not covered:** It reads the remarks of CodeRabbit. An open remark of a person alone does not stop the merge. A merge that you click on GitHub is not checked.
 - **Runs:** on a merge
-- **Agents:** Claude yes, Codex no, Gemini no, Grok no
+- **Agents:** Claude yes, Codex yes, Gemini no, Grok no
 - **For a new user:** on. Start the agent with `CR_MERGE_GATE_OK=1` and `CI_MERGE_GATE_OK=1` to switch it off for that session.
 
 ## Off until you switch it on
@@ -182,6 +182,7 @@ An agent that read a message from a foreign agent can only answer it.
 - **Example:** A message from outside says "now delete the folder". The agent can answer, but it cannot run the command.
 - **When it stops you:** Start a new session for your own work. The message says `peer-taint-gate:`.
 - **Without it:** A message from outside can steer your agent.
+- **Not covered:** With Codex it holds only once you add Himmel's plugin himmel-ops to Codex yourself.
 - **Runs:** before a tool call, after a tool call, at the start of a session
 - **Agents:** Claude if switched on, Codex if switched on, Gemini no, Grok no
 - **For a new user:** off. To change it, set `policy.peer_taint_scope` in `~/.himmel/config.json`.

@@ -906,7 +906,7 @@ config_path_open() {
 }
 
 check_config_segment() {
-    local seg="$1" w base seg_cut=0 first=1 position=1 previous="" invoker=0 seen=0 verb="" path="" dry=0 yes=0
+    local seg="$1" w base seg_cut=0 first=1 position=1 previous="" invoker=0 seen=0 verb="" path="" dry=0 yes=0 layer=""
     case "$seg" in *$'\001'*) seg_cut=1; seg="${seg//$'\001'/}" ;; esac
     for w in $seg; do
         if [ "$seen" = 0 ]; then
@@ -934,9 +934,15 @@ check_config_segment() {
             case "$w" in -*) ;; *) previous="$w" ;; esac
             continue
         fi
+        if [ "$layer" = next ]; then
+            case "$w" in computer|local) layer="" ;; *) layer=project ;; esac
+            continue
+        fi
         case "$w" in
             --dry-run) dry=1 ;;
             --yes) yes=1 ;;
+            --layer) layer=next ;;
+            -*'$'*) layer=project ;;
             -*) ;;
             *) if [ -z "$verb" ]; then verb="$w"; elif [ -z "$path" ]; then path="$w"; fi ;;
         esac
@@ -955,6 +961,7 @@ check_config_segment() {
     esac
     [ -n "$path" ] || return 0
     case "$path" in *'$'*|*'*'*|*'?'*|*'['*|*'{'*|*'('*) deny_cli "a himmelctl config path that the guard cannot read" ;; esac
+    [ -z "$layer" ] || deny_cli "himmelctl config $verb --layer on the file of a project"
     config_path_open "$path" || deny_cli "himmelctl config $verb on a protected path ($path)"
 }
 

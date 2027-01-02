@@ -45,7 +45,7 @@ fail() { echo "  FAIL: $1" >&2; FAIL=$((FAIL+1)); }
 command -v pre-commit >/dev/null 2>&1 || { echo "SKIP: pre-commit not installed"; exit 0; }
 command -v git >/dev/null 2>&1 || { echo "SKIP: git not installed"; exit 0; }
 
-if command -v cygpath >/dev/null 2>&1; then TMP_ROOT=$(cygpath -m "$(mktemp -d)"); else TMP_ROOT=$(mktemp -d); fi
+TMP_ROOT=$(mktemp -d)
 ZERO=0000000000000000000000000000000000000000
 
 marker_path() {
