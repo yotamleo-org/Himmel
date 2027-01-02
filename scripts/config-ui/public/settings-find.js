@@ -174,7 +174,8 @@ const LOUPE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke
 export const findField = (find) => `<div class="find">${LOUPE}<input class="input" type="search" id="find" aria-label="Search all settings" placeholder="Search" autocomplete="off" spellcheck="false" value="${esc(find.q)}"${find.pattern ? " data-pattern" : ""}><button type="button" id="find-pattern" class="pat" data-do="pattern" aria-pressed="${find.pattern}" aria-label="Search with a regular expression" title="Regular expression">.*</button>${find.q ? '<button type="button" data-do="unfind" aria-label="Clear the search">✕</button>' : "<kbd>/</kbd>"}</div>`;
 export const findButton = `<button type="button" class="find-go" data-do="find" aria-label="Search all settings">${LOUPE}</button>`;
 
-const FIRST = 4;
+/** So many things of a page are shown at first. */
+export const FIRST = 4;
 function row(t, k, address, group = false) {
   const put = (where, long) => marked(t[where], t.fits?.[where] ?? spots(t[where], t.marks), long);
   const way = [group && t.page.group, t.page.name, t.part !== t.title && t.part].filter(Boolean);

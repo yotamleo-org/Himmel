@@ -418,6 +418,15 @@ test("J7. Settings: the search is used by keyboard, opens the page and marks wha
   await shot(page, "find-nothing");
   await page.keyboard.press("Escape");
   await seen(page.locator("#set-name")).toHaveText("Tickets");
+  await page.locator('.set-list a[href*="set=history"]').click();
+  await page.locator(".set-list summary").first().click();
+  await seen(page.locator(".set-list details[open]")).toHaveCount(0);
+  await seek(page, "commit");
+  await page.locator('[data-do^="more:"]').first().press("Enter");
+  await seen(hits(page).nth(4)).toBeFocused();
+  await page.keyboard.press("Escape");
+  await seen(page.locator("#set-name")).toHaveText("History");
+  await seen(page.locator(".set-list details[open]")).toHaveCount(0);
   await seen(page.locator("#find")).toHaveValue("");
 });
 
@@ -456,7 +465,17 @@ test("J7. Settings: the search works on a phone, from the list and from a page",
   await seen(page.locator("#set-name")).toHaveText("Commit titles");
   await seen(page.locator(".set-list")).toBeHidden();
   await page.locator(".find-go").click();
-  await seek(page, "jira");
+  await seen(page.locator("#find")).toBeFocused();
+  await page.locator('.set-list a[href*="set=tickets"]').click();
+  await page.locator(".set-back").click();
+  await seen(page.locator('.set-list a[href*="set=tickets"]')).toBeFocused();
+  await page.locator("#find").focus();
+  const keyboard = await page.context().newCDPSession(page);
+  await keyboard.send("Input.imeSetComposition", { text: "jira", selectionStart: 4, selectionEnd: 4 });
+  await seen(hits(page).first()).toContainText("Jira");
+  await seen(page.locator("#find")).toHaveValue("jira");
+  await keyboard.send("Input.insertText", { text: "jira" });
+  await seen(page.locator("#find")).toHaveValue("jira");
   await hits(page).first().click();
   await seen(page.locator("#set-name")).toHaveText("Tickets");
   await seen(page.locator(".set .here")).toBeInViewport();

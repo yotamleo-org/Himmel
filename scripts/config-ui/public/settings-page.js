@@ -3,7 +3,7 @@
 import { esc } from "./render.js";
 import { logo } from "./logos.js";
 import { FACES } from "./settings-faces.js";
-import { findButton, findField, findings, indexed, newFind, placeOf, thingsIn } from "./settings-find.js";
+import { FIRST, findButton, findField, findings, indexed, newFind, placeOf, thingsIn } from "./settings-find.js";
 import { AS_ALL, choose, labelOf, putBack, saveChanges, shown } from "./settings.js";
 
 const HERE = "#/config?tile=project";
@@ -168,7 +168,7 @@ export function renderSettings(model, ui, { history = null, login = "", unfolded
 const heldBy = (el) => {
   if (!el?.closest?.(".w21-setup")) return null;
   const d = el.dataset;
-  return el.id ? `#${el.id}` : d.power ? `[data-power="${d.power}"]` : d.setting ? `[data-setting="${d.setting}"][value="${el.value}"]` : d.do ? `[data-do="${d.do}"]` : el.matches("a[href]") ? `a[href="${el.getAttribute("href")}"]` : el.matches("summary") ? `details[data-group="${el.parentElement.dataset.group}"]>summary` : null;
+  return el.id ? `#${el.id}` : d.power ? `[data-power="${d.power}"]` : d.setting ? `[data-setting="${d.setting}"][value="${el.value}"]` : d.do ? `[data-do="${d.do}"]` : d.hit ? `[data-hit="${d.hit}"]` : el.matches("a[href]") ? `a[href="${el.getAttribute("href")}"]` : el.matches("summary") ? `details[data-group="${el.parentElement.dataset.group}"]>summary` : null;
 };
 
 const MARKED_MS = 2_600;
@@ -176,8 +176,22 @@ const TYPES = "input:not([type=radio], [type=checkbox]), textarea, select";
 
 /** The page at work. get(path) and post(path, body) answer {ok, j}; paint() draws the page that is open; open() says whether that is this one. */
 export function settingsPage({ get, post, paint, open, login }) {
-  let ui = newUi(), model = null, history = null, gen = 0, held = null, scrolled = 0, went = null, caret = -1, hit = null, back = null;
-  const find = newFind(() => everything(model, ui, history), () => { if (open()) paint(); });
+  let ui = newUi(), model = null, history = null, gen = 0, held = null, scrolled = 0, went = null, caret = -1, hit = null, back = null, composing = false, unfolded = [], cutDrawn = false;
+  const find = newFind(() => everything(model, ui, history), () => { if (open()) (composing ? paintAround : paint)(); });
+  const view = () => {
+    if (!cutDrawn) unfolded = [...document.querySelectorAll(".set-list details[open]")].map((el) => el.dataset.group);
+    cutDrawn = find.cut();
+    return renderSettings(model, ui, { history, login: login(), unfolded, find });
+  };
+  /** Draws all but the search field, which a phone's keyboard holds while a word is not finished. */
+  function paintAround() {
+    const made = document.createElement("template"), set = document.querySelector(".set");
+    made.innerHTML = view();
+    const fresh = made.content.querySelector(".set"), swap = (from, to, stays) => { for (const el of [...from.children]) if (!el.matches(stays)) el.remove(); from.append(...[...to.children].filter((el) => !el.matches(stays))); };
+    set.dataset.view = fresh.dataset.view;
+    swap(set.querySelector(".set-list"), fresh.querySelector(".set-list"), ".find");
+    swap(set, fresh, ".set-list");
+  }
   const redraw = () => (find.on ? find.ask() : paint());
   const read = async (path, lost) => { const { ok, status, j } = await get(path); return ok && !j.error ? j : { error: j.error || lost, wait: status === 503 }; };
   const draw = () => {
@@ -256,9 +270,13 @@ export function settingsPage({ get, post, paint, open, login }) {
     find: toFind,
     unfind: () => { find.close(true); held = "#find"; paint(); },
     pattern: () => { find.pattern = !find.pattern; held = "#find"; find.ask(); if (find.busy) paint(); },
-    more: (id) => { find.more.add(id); paint(); },
+    more: (id) => { find.more.add(id); held = `[data-hit="${find.hits.flatMap((t, k) => (t.page.id === id ? [k] : []))[FIRST]}"]`; paint(); },
   });
-  const typed = (e) => { if (open() && e.target.id === "find" && !e.isComposing) { find.ask(e.target.value); scrollTo(0, 0); } };
+  const typed = (e) => {
+    if (!open() || e.target.id !== "find") return;
+    composing = e.type === "input" && e.isComposing;
+    find.ask(e.target.value); scrollTo(0, 0);
+  };
   document.addEventListener("input", typed);
   document.addEventListener("compositionend", typed);
   /** The keys of the search; true when one was meant for it. */
@@ -309,6 +327,7 @@ export function settingsPage({ get, post, paint, open, login }) {
     route(query) {
       const view = query.get("for"), section = query.get("set"), moved = section !== ui.section, other = view !== ui.view;
       if (moved) { find.close(); hit = hit?.until ? null : hit; }
+      if (section) back = null;
       if (moved) held = back && !section ? "#find" : section ? "#set-name" : `.set-list a[href="${addressOf(ui.section, view)}"]`;
       Object.assign(ui, { view, section, leave: null });
       if (["saved", "undone"].includes(ui.state)) ui.state = "";
@@ -318,8 +337,7 @@ export function settingsPage({ get, post, paint, open, login }) {
       held ??= heldBy(document.activeElement);
       caret = inFind() ? document.activeElement.selectionStart : -1;
       scrolled = document.querySelector(".set-list")?.scrollTop ?? 0;
-      const unfolded = [...document.querySelectorAll(".set-list details[open]")].map((d) => d.dataset.group);
-      return renderSettings(model, ui, { history, login: login(), unfolded, find });
+      return view();
     },
     drawn() {
       const side = document.querySelector(".set-list");
