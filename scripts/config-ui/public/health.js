@@ -1,7 +1,7 @@
 // the Health page. Pure rendering, no DOM: renderHealth(feed, health, view) → HTML.
-// feed = the doctor feed (null until it lands); health = GET /api/health ({bank, workers, monitoring, mode}),
+// feed = the doctor feed (null until it lands); health = GET /api/health ({bank, monitoring, mode}),
 // null while loading. Every value shown comes from its owner (I1): the feed's rows, the bank ledger
-// row, workers.sh, Prometheus. The one verdict lives here (I6) and only counts what those sources say.
+// row, Prometheus. The one verdict lives here (I6) and only counts what those sources say.
 import { esc } from "./render.js";
 import { docsHref } from "./nav.js";
 

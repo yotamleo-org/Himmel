@@ -456,8 +456,8 @@ printf 'JIRA_BASE_URL=https://fake.example.invalid\nTELEGRAM_CHAT_ID=fake-t\nTEL
 out=$(cd "$REPO" && "$HS" import-env "$TMP/in-conf.env" 2>&1)
 assert_eq "S5c import-env stores none of the 5 config keys" "0" "$(grep -c 'key=\(JIRA_BASE_URL\|TELEGRAM_CHAT_ID\|TELEGRAM_GROUP_CHAT_ID\|FIRECRAWL_BASE_URL\|WHISPER_MODEL\) ' "$KSTUB_STORE")"
 assert_eq "S5c import-env names each config key it leaves" "5" "$(printf '%s' "$out" | grep -c '^skipped \(JIRA_BASE_URL\|TELEGRAM_CHAT_ID\|TELEGRAM_GROUP_CHAT_ID\|FIRECRAWL_BASE_URL\|WHISPER_MODEL\) (config key')"
-assert_eq "S5c import-env says an env-only key stays in .env" "2" "$(printf '%s' "$out" | grep -c '^skipped \(FIRECRAWL_BASE_URL\|WHISPER_MODEL\) (config key; it stays in \.env)$')"
-assert_eq "S5c import-env says Jira URL and chat ids belong in ~/.himmel" "3" "$(printf '%s' "$out" | grep -c '^skipped \(JIRA_BASE_URL\|TELEGRAM_CHAT_ID\|TELEGRAM_GROUP_CHAT_ID\) (config key; it belongs in ~/\.himmel)$')"
+assert_eq "S5c import-env says an env-only key stays in .env" "1" "$(printf '%s' "$out" | grep -c '^skipped FIRECRAWL_BASE_URL (config key; it stays in \.env)$')"
+assert_eq "S5c import-env says Jira URL, chat ids and speech model belong in ~/.himmel" "4" "$(printf '%s' "$out" | grep -c '^skipped \(JIRA_BASE_URL\|TELEGRAM_CHAT_ID\|TELEGRAM_GROUP_CHAT_ID\|WHISPER_MODEL\) (config key; it belongs in ~/\.himmel)$')"
 assert_eq "S5c import-env still stores the real secret" "1" "$(grep -c '^service=himmel key=ZAI_API_KEY scope=user' "$KSTUB_STORE")"
 
 mkdir -p "$TMP/s5d-conf"
@@ -480,10 +480,10 @@ assert_eq "S5d a profile serves JIRA_BASE_URL" "[https://planted-profile.example
 
 printf 'FIRECRAWL_BASE_URL=https://planted-fc.example.invalid\nWHISPER_MODEL=/planted/model.bin\n' >"$TMP/s5d-conf/himmel.conf"
 got=$(cd "$REPO" && rm -f .env && unset FIRECRAWL_BASE_URL WHISPER_MODEL && export HIMMEL_CONFIG_DIR="$TMP/s5d-conf" HIMMEL_SECRETS_KEYRING=off && . "$(dirname "$HS")/load-dotenv.sh" && load_dotenv --root "$REPO" FIRECRAWL_BASE_URL WHISPER_MODEL 2>/dev/null; printf '[%s|%s]' "${FIRECRAWL_BASE_URL-}" "${WHISPER_MODEL-}")
-assert_eq "S5d himmel.conf never sets FIRECRAWL_BASE_URL or WHISPER_MODEL" "[|]" "$got"
-printf 'FIRECRAWL_BASE_URL=https://from-env-fc.example.invalid\nWHISPER_MODEL=/from/env/model.bin\n' >"$REPO/.env"
+assert_eq "S5d himmel.conf sets WHISPER_MODEL, never FIRECRAWL_BASE_URL" "[|/planted/model.bin]" "$got"
+printf 'FIRECRAWL_BASE_URL=https://from-env-fc.example.invalid\n' >"$REPO/.env"
 got=$(cd "$REPO" && unset FIRECRAWL_BASE_URL WHISPER_MODEL && export HIMMEL_CONFIG_DIR="$TMP/s5d-conf" HIMMEL_SECRETS_KEYRING=off && . "$(dirname "$HS")/load-dotenv.sh" && load_dotenv --root "$REPO" FIRECRAWL_BASE_URL WHISPER_MODEL 2>"$TMP/s5d.err"; printf '[%s|%s]' "${FIRECRAWL_BASE_URL-}" "${WHISPER_MODEL-}")
-assert_eq "S5d .env still serves FIRECRAWL_BASE_URL and WHISPER_MODEL" "[https://from-env-fc.example.invalid|/from/env/model.bin]" "$got"
+assert_eq "S5d .env still serves FIRECRAWL_BASE_URL" "[https://from-env-fc.example.invalid|/planted/model.bin]" "$got"
 assert_eq "S5d an env-only key in .env gets no DEPRECATED advice" "0" "$(grep -c DEPRECATED "$TMP/s5d.err")"
 rm -f "$REPO/.env"
 

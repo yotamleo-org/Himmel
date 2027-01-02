@@ -8,6 +8,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -468,7 +469,7 @@ class SelectTasksTest(Tmp):
             write(self.repo, rel, n if isinstance(n, str) else "".join(f"line {self.n}-{i}\n" for i in range(n)))
             self.n += 1
         self.git("add", "-A")
-        d = subprocess.run(["date", "-u", "-d", f"{days_ago} days ago", "+%Y-%m-%dT%H:%M:%SZ"], capture_output=True, text=True).stdout.strip()
+        d = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - days_ago * 86400))
         self.git("commit", "-q", "-m", subject + ("\n\n" + body if body else ""), date=d)
         return self.git("rev-parse", "HEAD")
 

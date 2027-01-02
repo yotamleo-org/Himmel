@@ -15,6 +15,7 @@ TMP=$(himmel_tmp_mkdir test-himmel-secrets-op) || exit 1
 trap 'rm -rf "$TMP"' EXIT
 # shellcheck source=fixtures/keyring-stub.sh
 . "$(dirname "$0")/fixtures/keyring-stub.sh"
+printf '#!/bin/sh\necho Linux\n' >"$KBIN/uname" && chmod +x "$KBIN/uname" || exit 1
 export HIMMEL_CONFIG_DIR="$TMP/conf"
 REPO="$TMP/repo"; mkdir -p "$REPO"; git -C "$REPO" init --quiet
 

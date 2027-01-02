@@ -254,6 +254,11 @@ printf '{"schema":1,"workers":[{"doc":"%s","label":"N38","lane":"native","added"
 printf '{"schema":1,"carried_from":"%s","carried_at":"2026-11-25T04:26:00Z","workers":[{"doc":"%s","label":"N38","lane":"native"}]}\n' "${NPRED%.md}.fleet.json" "$ROOT/DEMO-38-N38-worker.md" > "${NSUCC%.md}.fleet.json"
 bash "$AZ" --doc "$NSUCC" --root "$ROOT" --acquire --lock-only >/dev/null 2>&1
 check "a pending row the successor already lists stops being pending" "0" "$(jq -r '.workers | length' "${NPRED%.md}.fleet.moved.json.pending" 2>/dev/null)"
+BSUCC="$ROOT/DEMO-nextleg-2026-11-25K-chief.md"
+printf '# chief\n\n## Live state\nworkers: none\n' > "$BSUCC"
+printf 'not json\n' > "${BSUCC%.md}.fleet.json"
+bout="$(bash "$AZ" --doc "$BSUCC" --root "$ROOT" --acquire --lock-only 2>&1)"
+check "an unreadable manifest on --acquire warns that CARRY was skipped" "1" "$(grep -c '^warning: could not read .*\.fleet\.json; CARRY skipped$' <<< "$bout")"
 
 az_norm() {
     sed -E -e "s#$WORK#<WORK>#g" -e 's/age=[0-9]+s/age=<N>s/g' -e 's/host=[^ ]+/host=<H>/g' \

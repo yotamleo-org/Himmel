@@ -3,6 +3,7 @@
 # not-shown: the fxtwitter, instagram, youtube, x-media, ig-media, feed and visual-digest writers (they need a network or media stubs; their own suites cover them)
 # not-shown: the Tier-1 run that drains the queue (the queue's own evidence covers it) and the live luna vault
 set -u
+export HARVEST_PAGE_LOOK=off
 
 tools="marketplace/plugins/obsidian-triage/tools"
 w="$(mktemp -d "${TMPDIR:?}/ev-12706.XXXXXX")" || { echo "EVIDENCE-CLAIM fails: no scratch directory"; exit 1; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
@@ -42,7 +43,7 @@ echo "   queue entries: $(queued "$tg")"
 echo "3. the harvest writer marks a captured article"
 art="$clips/article.md"
 printf -- '---\ntitle: Wombat\nsource: https://example.com/wombat\ntype: article\n---\n\n# Wombat\n\n## Key Points\n\nThe wombat paragraph holds real captured text about a burrowing marsupial.\nIt digs long tunnels, sleeps through the day and grazes on grasses after dusk.\n' > "$art"
-python3 "$tools/harvest-clip-body-batch.py" "$w/vault" --no-second-opinion >/dev/null 2>&1
+python3 "$tools/harvest-clip-body-batch.py" "$w/vault" >/dev/null 2>&1
 echo "   harvested_at: $(sed -n 's/^harvested_at: //p' "$art")"
 show "$art"
 grep -q '^harvested_at: ' "$art" || bad="$bad harvest-did-not-run"
