@@ -11,10 +11,10 @@ trap 'rm -rf "$tmp"' EXIT
 fail=0
 ok() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 (want '$3', got '$2')"; fail=1; fi; }
 
-repo="$tmp/home/repo"
+repo="$tmp/home/my repo"
 mkdir -p "$repo/scripts/himmel" "$repo/scripts/audits" "$repo/scripts/lib" "$tmp/bin"
 cp "$here/phase-watch.sh" "$repo/scripts/himmel/" || exit 1
-cp "$here/../lib/prim.sh" "$repo/scripts/lib/" || exit 1
+cp "$here/../lib/prim.sh" "$here/../lib/portable-timeout.sh" "$repo/scripts/lib/" || exit 1
 cat > "$repo/scripts/himmel/phase-program.sh" <<'STUB'
 [ "$1" = due ] && [ -s "$DUE" ] || exit 3
 [ "$(cat "$DUE")" != unreadable ] || exit 1
@@ -33,10 +33,20 @@ STUB
 cat > "$tmp/bin/ssh" <<'STUB'
 #!/usr/bin/env bash
 [ ! -e "$OTHER.down" ] || exit 255
+while [ "$1" = -o ]; do shift 2; done
 echo "$*" > "$OTHER.asked"
-cd "$OTHER" && HOME="$OTHER" DUE="$OTHER/due" exec bash repo/scripts/himmel/phase-watch.sh facts
+[ "$1" != hangs ] || { touch "$OTHER.no-limit"; exit 1; }
+shift
+cd "$OTHER" && HOME="$OTHER" DUE="$OTHER/due" exec bash -c "$*"
 STUB
-chmod +x "$tmp/bin/date" "$tmp/bin/ssh"
+cat > "$tmp/bin/timeout" <<'STUB'
+#!/usr/bin/env bash
+[ "$1" != --version ] || exit 0
+shift
+case " $* " in *" hangs "*) exit 124 ;; esac
+exec "$@"
+STUB
+chmod +x "$tmp/bin/date" "$tmp/bin/ssh" "$tmp/bin/timeout"
 export HOME="$tmp/home" DUE="$tmp/due" SENT="$tmp/sent" OTHER="$tmp/other" PATH="$tmp/bin:$PATH"
 
 at() { perl -e 'utime $ARGV[0], $ARGV[0], $ARGV[1] or exit 1' "$1" "$2"; }
@@ -115,13 +125,21 @@ ok "a line that could not be sent goes with the next look" "$(sent)" 1
 
 fresh
 placed "$OTHER"
-mkdir -p "$HOME/.himmel/state" && ln -s "$repo" "$OTHER/repo" && echo abc > "$OTHER/due"
-printf second > "$HOME/.himmel/state/phase-watch.hosts"
+mkdir -p "$HOME/.himmel/state" && ln -s "$repo" "$OTHER/my repo" && echo abc > "$OTHER/due"
+printf 'hangs\nsecond' > "$HOME/.himmel/state/phase-watch.hosts"
 for m in 0 5 10 15; do look $((t + m * 60)) $((t + m * 60)) $((t + m * 60)); done
 ok "the second computer alone is behind: one line, with its name" "$(sent) $(grep -c 'on second:' "$SENT")" "1 1"
-ok "it is asked by its path in the home folder" "$(sed 's/.* second/second/' "$OTHER.asked")" "second bash repo/scripts/himmel/phase-watch.sh facts"
+ok "it is asked by its path in the home folder" "$(cat "$OTHER.asked")" 'second bash my\ repo/scripts/himmel/phase-watch.sh facts'
+ok "a computer before it that never replies is asked under a time limit" "$([ -e "$OTHER.no-limit" ] && echo none)" ""
 touch "$OTHER.down"
 : > "$tmp/err"
 look $((t + 1200)) $((t + 1200)) $((t + 1200))
 ok "a second computer that gives no answer: silent for the chief, said in the log" "$? $(sent) $(grep -c 'no answer from second' "$tmp/err")" "1 1 1"
+
+rm "$OTHER.down"
+fresh
+mkdir -p "$HOME/.himmel/state"
+echo here > "$HOME/.himmel/state/phase-watch.hosts"
+for m in 0 5 10 15; do look $((t + m * 60)) $((t + m * 60)) $((t + m * 60)); done
+ok "a second computer with the name here keeps its own times" "$(sent) $(grep -c 'on here:' "$SENT")" "1 1"
 exit "$fail"

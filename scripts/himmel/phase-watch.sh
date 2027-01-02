@@ -28,14 +28,14 @@ look_at() {
     local host="$1" said now asked answered behind=0 silent=0 since_behind=0 since_silent=0 told=no why="" todo file
     case "$host" in -*|*[!A-Za-z0-9._-]*) echo "phase-watch: not a host name: $host" >&2; return 1 ;; esac
     if [ -z "$host" ]; then said="$(facts)"
-    else said="$(ssh -o BatchMode=yes -o ConnectTimeout=3 "$host" bash "${root#"$HOME"/}/scripts/himmel/phase-watch.sh" facts < /dev/null)"; fi
+    else said="$(timeout 6 ssh -o BatchMode=yes -o ConnectTimeout=3 "$host" "bash $(printf %q "${root#"$HOME"/}/scripts/himmel/phase-watch.sh") facts" < /dev/null)"; fi
     [[ "$said" =~ ^(behind)?\ now=([0-9]+)\ asked=([0-9]+)\ answered=([0-9]+)$ ]] ||
         { echo "phase-watch: no answer from ${host:-this computer}" >&2; return 1; }
     now=${BASH_REMATCH[2]} asked=${BASH_REMATCH[3]} answered=${BASH_REMATCH[4]}
     [ -z "${BASH_REMATCH[1]}" ] || behind=1
     [ "$((now - asked))" -ge "$lasts" ] || [ "$((asked - answered))" -lt 60 ] || silent=1
 
-    file="$HOME/.himmel/state/phase-watch/${host:-here}"
+    file="$HOME/.himmel/state/phase-watch/${host:+host-}${host:-here}"
     [ ! -f "$file" ] || read -r since_behind since_silent told < "$file"
     if [ "$behind" = 0 ]; then since_behind=0; elif [ "$since_behind" = 0 ]; then since_behind=$now; fi
     if [ "$silent" = 0 ]; then since_silent=0; elif [ "$since_silent" = 0 ]; then since_silent=$now; fi
@@ -57,7 +57,7 @@ look_at() {
 
 look() {
     local host rc=0
-    . "$root/scripts/lib/prim.sh" && mkdir -p "$HOME/.himmel/state/phase-watch" || return 1
+    . "$root/scripts/lib/prim.sh" && . "$root/scripts/lib/portable-timeout.sh" && mkdir -p "$HOME/.himmel/state/phase-watch" || return 1
     look_at "" || rc=1
     [ ! -f "$HOME/.himmel/state/phase-watch.hosts" ] || while read -r host || [ -n "$host" ]; do
         [ -z "$host" ] || look_at "$host" || rc=1
