@@ -943,7 +943,7 @@ PRIM_BAD="$TMP_ROOT/prim_bad.sh"
 cat > "$PRIM_BAD" <<'PRIMEOF'
 #!/usr/bin/env bash
 set -uo pipefail
-t=$(mktemp -d "${TMPDIR:-/tmp}/x.XXXXXX")
+t=$(mktemp -d --suffix=.d "$TMPDIR/x.XXXXXX")
 mkdir "$LOCKDIR" || exit 1
 flock -x 9
 mv -f "$tmpfile" "$dest"
@@ -967,7 +967,7 @@ printf 'x\n' | atomic_write "$t/out"
 here=$(canon_path "$0")
 mkdir -p "$t/locks"
 # prim-ok: the scratch dir is the fixture under test
-d=$(mktemp -d "${TMPDIR:-/tmp}/y.XXXXXX")
+d=$(mktemp -d --suffix=.d "$TMPDIR/y.XXXXXX")
 PRIMEOF
 OUT15Q="$(bash "$LINT" "$PRIM_OK" 2>&1)"
 if grepq "$OUT15Q" -F '[prim-'; then fail "15p lib calls and a prim-ok line must be clean" "$OUT15Q"; else pass "15p lib calls, mkdir -p and prim-ok are clean"; fi
@@ -990,13 +990,29 @@ printf '%s\tprim-tmpdir\t1\n%s\tprim-lock\t2\n%s\tprim-atomic\t2\n%s\tprim-canon
 OUT15T="$(bash "$LINT" --baseline "$PRIM_BASE" "$PRIM_BAD" 2>&1)"
 if grepq "$OUT15T" -F '[prim-'; then fail "15p baselined findings must be accepted" "$OUT15T"; else pass "15p baselined findings are accepted"; fi
 cat >> "$PRIM_BAD" <<'PRIMEOF'
-d2=$(mktemp -d "${TMPDIR:-/tmp}/z.XXXXXX")
+d2=$(mktemp -d --suffix=.d "$TMPDIR/z.XXXXXX")
 PRIMEOF
 OUT15U="$(bash "$LINT" --baseline "$PRIM_BASE" "$PRIM_BAD" 2>&1)"
 if grepq "$OUT15U" -F '[prim-tmpdir]'; then pass "15p one new ad-hoc tmpdir over the baseline is refused"; else fail "15p a new finding over the baseline must be refused" "$OUT15U"; fi
 # shellcheck disable=SC2016  # the forms are fixture text, not expansions
 for _f in \
-    'prim-tmpdir|t=$(mktemp -d "${TMPDIR:-/tmp}/x.XXXXXX")' \
+    'prim-tmpdir|t=$(mktemp -d --suffix=.d "$TMPDIR/x.XXXXXX")' \
+    'prim-tmpdir|t=$(mktemp -d --tmpdir x.XXXXXX)' \
+    'prim-tmpdir|t=$(mktemp -d -p "$TMPDIR" x.XXXXXX)' \
+    'prim-tmpdir|t=$(mktemp -d -u "$TMPDIR/x.XXXXXX")' \
+    'prim-tmpdir|t=$(mktemp -d "$TMPDIR/x.XXXXXX.d")' \
+    'prim-tmpdir|t=$(mktemp -d "$TMPDIR/x.XXXXXX"".d")' \
+    'prim-tmpdir|t=$(mktemp -d "$TMPDIR"/x.XXXXXX"$ext")' \
+    'prim-tmpdir|t=$(mktemp -d "$TMPDIR/x.XXXXXX" 2>/dev/null --suffix=.d)' \
+    'prim-tmpdir|t=$(mktemp -d $TMPDIR/x.XXXXXX`date +%s`)' \
+    'prim-tmpdir|t=$(mktemp -d --tmpdir="$TMPDIR"/x.XXXXXX)' \
+    'prim-tmpdir|t=$(mktemp -d -p"$TMPDIR"/x.XXXXXX)' \
+    'prim-tmpdir|t=$(mktemp -d "$TMPDIR/x.XX")' \
+    'prim-tmpdir|t=$(mktemp -d "$TMPDIR/x")' \
+    'prim-tmpdir|t=$(mktemp -d -t x)' \
+    'prim-tmpdir|t=$(mktemp -d -t "$TMPDIR/x.XXXXXX")' \
+    'prim-tmpdir|t=$(mktemp -d "$TMPDIR/x.XXXXXX" "$TMPDIR/y.XXXXXX")' \
+    'prim-tmpdir|t=$(mktemp -d "$TMPDIR/x.XXXXXX"); u=$(mktemp -d -t y)' \
     'prim-lock|mkdir "$LOCKDIR" || exit 1' \
     'prim-lock|flock -x 9' \
     'prim-atomic|mv -f "$tmpfile" "$dest"' \
@@ -1009,6 +1025,20 @@ for _f in \
     OUT15O="$(bash "$LINT" "$PRIM_ONE" 2>&1)"
     if grepq "$OUT15O" -F "[$_t] line 3:"; then pass "15p alone, '$_form' is flagged as $_t"; else fail "15p alone, '$_form' must be flagged as $_t" "$OUT15O"; fi
 done
+PRIM_PLAIN="$TMP_ROOT/prim_plain.sh"
+cat > "$PRIM_PLAIN" <<'PRIMEOF'
+#!/usr/bin/env bash
+set -uo pipefail
+t=$(mktemp -d "${TMPDIR:?}/x.XXXXXX") || exit 1
+t="$(mktemp -d "$(dirname "$dir")/.seed.XXXXXX")" || exit 1
+t=$(mktemp -d -t x.XXXXXX 2>/dev/null) || exit 1
+t=$(mktemp -dq "$TMPDIR"/x.XXXXXXXX) || exit 1
+t=`mktemp -d '/var/x.XXXXXX'`; u=$(mktemp -d "$t/y.XXXXXX") || exit 1
+mktemp -d "$TMPDIR/x.XXXXXX"
+f=$(mktemp -t x.XXXXXX 2>/dev/null) || exit 1
+PRIMEOF
+OUT15X="$(bash "$LINT" "$PRIM_PLAIN" 2>&1)"
+if grepq "$OUT15X" -F '[prim-'; then fail "15p a plain temporary folder with a name pattern is no finding" "$OUT15X"; else pass "15p a plain temporary folder with a name pattern is no finding"; fi
 PRIM_PROBE_F="$TMP_ROOT/prim_probe.sh"
 cat > "$PRIM_PROBE_F" <<'PRIMEOF'
 #!/usr/bin/env bash
@@ -2151,16 +2181,36 @@ cat > "$STUB22H/bin/git" <<'EOF'
 EOF
 chmod +x "$STUB22H/bin/git"
 cp "$PC_YAML" "$STUB22H/" && echo 'exit 0' > "$STUB22H/scripts/ci/lint-changed.sh"
-for _v in 0.9.0 0.11.0; do
+for _v in 0.9.0 0.12.0; do
     printf '#!/bin/sh\nprintf "ShellCheck - shell script analysis tool\\nversion: %s\\nlicense: GNU GPL, version 3\\n"\n' "$_v" > "$STUB22H/bin/shellcheck"
     chmod +x "$STUB22H/bin/shellcheck"
     OUT22H="$(cd "$STUB22H" && PATH="$STUB22H/bin:$PATH" bash "$STEP22H" 2>&1)"; EC22H=$?
     if [ "$_v" = 0.9.0 ]; then
-        if [ "$EC22H" -ne 0 ]; then pass "22h step fails when shellcheck $_v is not the pinned 0.11.0.1"; else fail "22h step passed with the wrong shellcheck" "$OUT22H"; fi
+        if [ "$EC22H" -ne 0 ]; then pass "22h step fails when shellcheck $_v is not the pinned 0.12.0.1"; else fail "22h step passed with the wrong shellcheck" "$OUT22H"; fi
     else
-        if [ "$EC22H" -eq 0 ]; then pass "22h step passes when shellcheck $_v is the pinned 0.11.0.1"; else fail "22h step failed with the pinned shellcheck" "$OUT22H"; fi
+        if [ "$EC22H" -eq 0 ]; then pass "22h step passes when shellcheck $_v is the pinned 0.12.0.1"; else fail "22h step failed with the pinned shellcheck" "$OUT22H"; fi
     fi
 done
+
+STEP22I="$TMP_ROOT/step22i.sh"
+awk '/- name: pinned shellcheck for shell-lint/ {f=1; next} f && /^      - / {exit} f' <<< "$LINT_JOB" > "$TMP_ROOT/step22i.yml"
+assert_not_contains "22i the step also runs in the CI image, which can be older than the pin" " if:" "$(cat "$TMP_ROOT/step22i.yml")"
+sed -n 's/^          //p' "$TMP_ROOT/step22i.yml" > "$STEP22I"
+mkdir -p "$STUB22H/.github/ci-image" && cp "$REPO_ROOT/.github/ci-image/requirements-shellcheck.txt" "$STUB22H/.github/ci-image/"
+cat > "$STUB22H/bin/python" <<'EOF'
+#!/bin/sh
+echo "$*" >> "$RUNNER_TEMP/pip"
+EOF
+chmod +x "$STUB22H/bin/python"
+for _v in 0.11.0 0.12.0; do
+    mkdir -p "$TMP_ROOT/run22i-$_v" && : > "$TMP_ROOT/run22i-$_v/path"
+    printf '#!/bin/sh\necho "version: %s"\n' "$_v" > "$STUB22H/bin/shellcheck"
+    OUT22I="$(cd "$STUB22H" && PATH="$STUB22H/bin:$PATH" RUNNER_TEMP="$TMP_ROOT/run22i-$_v" GITHUB_PATH="$TMP_ROOT/run22i-$_v/path" bash -e "$STEP22I" 2>&1)"; EC22I=$?
+    if [ "$EC22I" -eq 0 ]; then pass "22i the step ends well with shellcheck $_v on PATH"; else fail "22i the step ended with $EC22I" "$OUT22I"; fi
+done
+assert_contains "22i an older shellcheck is replaced from the hashed file" "--require-hashes" "$(cat "$TMP_ROOT/run22i-0.11.0/pip" 2>&1)"
+assert_contains "22i the new one comes first on PATH" "$TMP_ROOT/run22i-0.11.0/shellcheck-pinned/bin" "$(cat "$TMP_ROOT/run22i-0.11.0/path")"
+if [ ! -e "$TMP_ROOT/run22i-0.12.0/pip" ] && [ ! -s "$TMP_ROOT/run22i-0.12.0/path" ]; then pass "22i the pinned one stays as it is"; else fail "22i the pinned shellcheck was installed again" "$OUT22I"; fi
 
 if [ "$HAVE_SHELLCHECK" -eq 1 ] && python3 -I -c 'import pre_commit, identify' 2>/dev/null; then
     REUSE_DIR="$TMP_ROOT/reuse-repo"

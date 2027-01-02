@@ -19,6 +19,28 @@ finished changes. To give one job to one agent, write instead:
 
 > You are a worker in this project. Your task: (say what you want done)
 
+## While you are away
+
+The lead also works through your tickets when you are not there. Write before you go, in
+the same way to every agent:
+
+> Work through my open tickets while I am away.
+
+It shows you once which tickets it takes and asks what it can foresee. After
+your yes it needs nothing more from you. Each ticket gets its own worker, its own
+branch and a second agent that reads the change. A ticket that needs your
+decision is put aside and the others go on. At the end there is one report, with
+the decisions that wait for you at the top.
+
+- It works with Jira, GitHub issues and the local ticket list, whichever your
+  project uses.
+- It merges only when you said so or the rules of your project do. Otherwise
+  each finished change waits for you as a pull request or a branch.
+- Choose a strong model for it. In our tries Claude Sonnet 5.6 and GPT-6.2 Sol
+  waited for the yes; the smaller GPT-6.1 Terra started without it.
+- Your computer has to stay on and T3 Code has to keep running.
+- Say "stop" in the thread, and it starts no new ticket.
+
 ## What the install puts into your project
 
 | Skill | What it is for |
@@ -45,7 +67,7 @@ reviewing agent. You configure it per project with `git config --local`:
 |---|---|---|
 | `himmel.codeReview` | `cross-family` (default) | another family if one is installed and has quota, otherwise the same family, and the report says so |
 | | `cross-family-only` | no fallback: if no other family can review, the agent says so at once and does not merge |
-| | a model name | this model first, then the default order |
+| | a measured model | this model first, then the default order. `code-review.sh models` lists them; another name is refused |
 | | `off` | no code review |
 | `himmel.codeReviewJudge` | `auto` (default) | for a large or risky change a second agent also checks the change against the request |
 | | `always`, `never` | for every change, or for none |
@@ -55,6 +77,22 @@ reviewing agent. You configure it per project with `git config --local`:
 ```bash
 git config --local himmel.codeReview cross-family-only
 ```
+
+**A reviewer of your own.** Any other model works through a file of yours: an agent file of
+Claude Code (`.md`), one of Codex (`.toml`) or a skill (`SKILL.md`).
+
+```bash
+bash scripts/handover/code-review.sh own .claude/agents/strict.md claude-opus-5-6 reader
+bash scripts/handover/code-review.sh own off
+```
+
+Put `-` in place of the model to take the one in the file, and `judge` in place of `reader` to
+have it check the change against the request. Himmel uses only the text and the model of the
+file, not its tools, servers, hooks or rights, and never changes or copies it. The reviewer
+works in a folder of its own. Its answer counts only when a program can read it and the commit
+and the files are as before. A change that edits the reviewer's own file goes to the next model
+of the list, and so does one when the file is gone. Is it of the same family as the writer, the
+report says so; under `cross-family-only` it does not count.
 
 A merge by an agent without a recorded review goes on, with a note that names what is
 missing. Only `cross-family-only` makes it wait for the review.

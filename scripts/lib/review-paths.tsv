@@ -20,6 +20,7 @@ scripts/lanes/lib/model-prices.tsv
 scripts/eval/cr-ledger/cr_ledger_eval.py
 scripts/eval/lib/eval_runs.py
 scripts/handover/code-review.sh
+scripts/handover/own-review.py
 scripts/handover/record-review.sh
 scripts/handover/cr-scores.sh
 scripts/handover/cr-tune.sh
@@ -122,6 +123,7 @@ scripts/telegram/gate.ts
 scripts/telegram/afk-sudo-route.ts
 scripts/telegram/run.ts
 scripts/telegram/routes.ts
+scripts/telegram/bots.ts
 scripts/telegram/seen.ts
 scripts/telegram/reply-chat.ts
 scripts/telegram/profiles.ts

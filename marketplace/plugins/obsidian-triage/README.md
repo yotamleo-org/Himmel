@@ -37,7 +37,7 @@ leave room for later projects. To dismiss a project manually, run
 plugin directory. A GitHub 404 is reported each time it is encountered until
 access is restored or the project is dismissed.
 
-### Cookie-backed media paths removed
+### No cookies, no logins
 
 The Instagram, X, YouTube and Reddit cookie paths are gone, along with the
 `HIMMEL_MEDIA_COOKIES` switch that gated them: `gallery-dl --cookies`,
@@ -46,8 +46,12 @@ the cookie-backed X thread enricher, `reddit-enrich.mjs`, `playwright-auth-save.
 `youtube-state-from-chrome.py` and `lib/cookie-jar.mjs`. Every media fetch is
 Scrapling (plus yt-dlp subtitles) and no cookie is sent anywhere. A Scrapling miss is
 recorded as deferred with the error `scrapling:<reason>`; with no Scrapling venv
-the preflight exits 2 naming `scrapling-venv`. Cookie and storage-state files
-from earlier setups are no longer read; delete them by hand if present.
+the preflight exits 2 naming `scrapling-venv`.
+
+The article harvest sends no cookie either: the folder `~/.luna/cookies` and the
+setting `HARVEST_COOKIE_DIR` are not used any more. Cookie and storage-state files
+from earlier setups are never read and never deleted; delete them by hand if
+present. A page that needs a login is marked `harvest_status: needs_login`.
 
 ### Daily fetch health
 
@@ -607,7 +611,21 @@ What is off is neither saved nor fetched, and the bot's answer and the nightly r
 
 ## Your own form for a note
 
-Put a file `.clip-template.md` at the top of the vault, and each link you send to the bot is saved in that form. A message without a link, and a post on X that could not be read whole at once, keep the usual form, so nothing is lost:
+Himmel has one form for each kind of link: `page`, `x`, `reddit` and `repos` (GitHub). They are the files in `tools/clip-templates/`, and every note the bot saves is made from them. To use your own, copy one and change it:
+
+```bash
+node tools/clip-form.mjs copy page --vault <vault>   # for this vault
+node tools/clip-form.mjs copy page                  # for all vaults
+node tools/clip-form.mjs show page --vault <vault>   # a made-up note in the form that counts
+```
+
+| Your form | Counts for |
+|---|---|
+| `<vault>/.clip-templates/<kind>.md` | This kind, in this vault |
+| `<vault>/.clip-template.md` | Each kind, in this vault |
+| `~/.himmel/clip-templates/<kind>.md` | This kind, in all vaults |
+
+The first one that exists is used. Delete it, and the next one counts, in the end Himmel's. Each link you send to the bot is then saved in that form. A message without a link, and a post on X that could not be read whole at once, keep the usual form, so nothing is lost. An example:
 
 ```markdown
 # {{title}}
@@ -623,6 +641,7 @@ Put a file `.clip-template.md` at the top of the vault, and each link you send t
 |---|---|
 | `{{title}}` `{{link}}` `{{date}}` | Title, address and day |
 | `{{why}}` | The words you sent with the link |
+| `{{sent}}` | Your whole message, with the link |
 | `{{text}}` | The text of the post, for posts on X. Empty for other pages |
 
 The block at the top of a note, between the two `---`, always stays: Himmel finds the clip by it. A note in your own form is finished, so the nightly run adds nothing to it. Notes that exist stay as they are, and the browser's Web Clipper has templates of its own. With an unknown word in the file nothing is saved, and the bot says which one. `tests/test-clip-template.sh` covers this.

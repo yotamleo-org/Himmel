@@ -27,7 +27,7 @@ dry-run first, then, once confirmed, runs the `himmelctl` command printed under 
 | Models and tools for handed-out work | the local lane overlay `lanes.local.json`, through `himmelctl config set lanes.<id>` | next time work is handed to a lane |
 | Auto-ship steps | `HIMMEL_INITIATIVE` in `~/.himmel/himmel.conf` (or `himmel.conf.local` when that file sets the key), through `himmelctl config set initiative.<step>` | the next Claude Code or Codex session |
 | Scheduled jobs | the job's crontab entry, through its `*-cadence.sh arm` or `disarm` | at the next scheduled run |
-| **Tracker** and **Every commit names a ticket** (Configure, Tracker tile) | `TRACKER` and `TICKET_ID_REQUIRED` in `~/.himmel/himmel.conf`, through `himmelctl config set commit.<key>` | your next commit |
+| Tickets and commits (Configure, Project settings tile) | `.himmel/project.conf` of the chosen project, through `himmelctl config set` or `reset` in its folder; only names and values from the settings list are taken | your next commit |
 | Folders: handover notes and the luna vault (Configure, Project scope tile) | `HANDOVER_DIR` and `LUNA_VAULT_PATH` in `~/.himmel/himmel.conf`, through `himmelctl config set handover.root` or `luna.vaultPath`; an absolute path with no `.` or `..` part, quote, `#`, `$`, backslash or control character | the next command or session that reads it |
 | Worker limit (Configure, Project scope tile) | The row is read-only. It shows the current and default limits. To change the limit, edit `~/.himmel/config.json` `.policy.HIMMEL_FLEET_CAP`; a legacy `.env` line still applies until that key is set, and a value exported in the shell that launches a worker is ignored | the next worker launch |
 | VM mode (Configure, Project scope tile) | the `vm` section of the himmel config file in `~/.himmel`: `local`, `remote` (ssh target, port, identity) or `none`; validated before the write | the next VM proof run |
@@ -40,18 +40,19 @@ note and the gate continues, it never waits; a reviewer set to `hard` holds the 
 `CR_FLOOR_FALLBACK`) appear under **Timeouts and tiers**. Each row gives the current value,
 the default and where to change it.
 
-Configure is one page with five group tiles: Secrets, Review, Tracker, Project scope and Remote setup. Remote setup is a read-only checklist of the main bot, away launches with their end date and the sudo approval bot: each row shows its live state and the command to run next, and no token or secret is ever shown. One tile is open at a time and
+Configure is one page with six group tiles: Project settings, Secrets, Review, Tracker, Project scope and Remote setup. Remote setup is a read-only checklist of the main bot, away launches with their end date and the sudo approval bot: each row shows its live state and the command to run next, and no token or secret is ever shown. One tile is open at a time and
 the open one rides the address (`#/config?tile=tracker`). Under the tile row, a Check this install strip runs the doctor
 (see below); it hides while a tile is open and shows again when the tile closes. The old Settings and Setup pages are gone: `#/setup` lands here with the Secrets
 tile open, and the install hand-off link below still works. Triage and the inventory moved to the Health page (What is broken, Every item checked).
-On the Tracker tile, **Connection · where tickets live** lets you choose the tracker.
-**Commit rules · what a commit carries** includes the **Every commit names a ticket** switch.
-Both use the same dry-run box. Enter your Jira details on the Secrets tile under **Jira · where tickets live**.
+**Project settings** holds the choices a project was set up with, such as its ticket system. Pick the project, change what you want
+and press **Save**: the page lists old and new values before the click, says per setting whether it was saved, and **Undo** takes the
+last save back. The list comes from `himmelctl config list`, so a new setting shows up there by itself.
+Enter your Jira details on the Secrets tile under **Jira · where tickets live**.
 
 The Secrets tile starts with an Account step. On a fresh install it creates the login the always-on UI asks
 for: a user name and a password of at least 8 characters, kept only as a hash. It does this once, from an
 ad-hoc `himmelctl ui` or the UI `himmelctl install` starts. The always-on service cannot create it, and a
-login that is already set changes only with `--set-login` in your own terminal. A login file the page
+login that is already set changes only with `--set-login` in your own terminal, T3 Code's included. A login file the page
 cannot read (a symlink, not mode 600, or malformed) is left as it is, and the page sends you to
 `--set-login` too.
 
@@ -93,6 +94,8 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
 |---|---|---|
 | Log in / log out (always-on service) | `/api/login`, `/api/logout` | `loginRoute` in `scripts/config-ui/server.ts` |
 | Dry-run a switch, then run it after confirm | `/api/preview`, `/api/run` | `previewRoute` and `runRoute` in `scripts/config-ui/server.ts` |
+| Save or undo the choices under **Project settings** | `/api/settings` | `settingsRoute` in `scripts/config-ui/server.ts` |
+| Show what a step of the setup would do, then start it after the click | `/api/step/preview`, `/api/step/run` | `createSteps` in `scripts/config-ui/steps.ts` |
 | Save or remove a file-stored secret | `/api/setup/secret` | `secretWrite` in `scripts/config-ui/setup.ts` |
 | Create the UI login once (Account step) | `/api/setup/account` | `accountCreate` in `scripts/config-ui/setup.ts` |
 | Select **run the checks** under **Check this install** | `/api/setup/verify` | `verifyDoctor` in `scripts/config-ui/setup.ts` |
@@ -147,14 +150,14 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
   the Status page, the bell counts those you have not marked as seen, and **View settings**
   holds the display choices of the Status page. A count reads `?` when the owed ledger cannot be
   read, never zero. The counts are read again every minute while the tab is visible.
-- **Pages**: `#/config` (Configure: five group tiles, Secrets, Review,
+- **Pages**: `#/config` (Configure: six group tiles, Project settings, Secrets, Review,
   Tracker, Project scope and Remote setup, one open at a time. Close the open tile to see **Check this install**.
   Review keeps its six read-only settings under **Timeouts and tiers**. Secrets starts with Account,
   which creates the UI login once on a fresh install. The tile shows
   which secrets are set, never their values; a file-stored secret can be saved or
   removed here; the always-on service saves one only after you log in at `/login`
   (set the login with `bun scripts/config-ui/server.ts --set-login <user>`), an ad-hoc `himmelctl ui` needs no login.
-  Tracker includes **Every commit names a ticket**. In Project scope, use **preview** to see a dry run
+  Whether a commit must name a ticket stands under Project settings. In Project scope, use **preview** to see a dry run
   before changing **Handover root** or **luna vault path**. The old
   `#/setup` route lands on `#/config`, old `#/shift`
   links redirect to `#/status?view=live`, and old `#/report` links redirect to `#/status?view=now`), `#/health` (one verdict:

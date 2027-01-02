@@ -1,6 +1,6 @@
 ---
 name: lead
-description: Be the lead agent of this project. Use when the user says you are the lead, or wants several agents on one job.
+description: Work through the project's open tickets, or lead several agents on one job. Use it before anything else when the user wants tickets worked through, such as "work through my tickets while I am away", "do my tickets overnight", or says you are the lead agent of this project.
 ---
 <!-- placed by the Himmel install; a new install replaces this file -->
 
@@ -33,11 +33,23 @@ A model of another family than the one that wrote a change reviews its diff once
 
 - `off`: the user wants no code review. Look at the change yourself and go on.
 - A model and `other family` or `same family`: start the reader with exactly this model. It is missing here, refuses or has no quota left: ask again and add every model you tried at the end of the line.
+- `own`, a model and the family: the user has a reviewer of their own. Write the request into a file outside the project, then `python3 scripts/handover/own-review.py start <branch> <full commit> <that file> <exact model that wrote the change>`. It prints a number, a model, `other family` or `same family`, and a task file. Start one agent with exactly this model and the task "Read <task file> and do what it says." Its thread has answered: `python3 scripts/handover/own-review.py answer <number> <thread>`. That program reads the answer and notes a `none` itself, so leave out `record`. It says the reviewer is still working: run it again later. The agent cannot be started or ends without an answer: `python3 scripts/handover/own-review.py drop <number>`, and go on as when there is no review. It says the answer cannot be read: send the same agent the sentence it prints, then run it again. It says there is no review: tell the user why, run `drop` with its number (an answer that there is no such open review is fine), then ask `next` again with the word `own` at the end.
 - `same family`: say in your report "reviewed by a model of the same family, because no other one could". The review does not stop for that.
 - No model is left: tell the user at once what the answer says is missing. Do not wait and do not change the setting yourself.
 - The reader answers `none`: `bash scripts/handover/code-review.sh record <branch> <full commit> <exact model that reviewed it> <exact model that wrote it>`. Never before, and never for a later commit: after a repair the reader looks at the repair, and you record the new commit.
 
-Before you decide about a judge, run `bash scripts/handover/code-review.sh settings` and follow its `judge`: `never` is no judge, `always` is one for every change, `auto` is one for a large or risky change. The judge takes the same model as the reader. Large or risky is a change that changes or deletes stored data, touches sign-in, rights, money or secrets, changes how the project is tested or released, or reaches into more than one part of the project.
+Before you decide about a judge, run `bash scripts/handover/code-review.sh settings` and follow its `judge`: `never` is no judge, `always` is one for every change, `auto` is one for a large or risky change. The judge takes the same model as the reader. When `settings` shows `own` with `for` `judge`, the user's own file is the judge: run it with `own-review.py` as above, and say it in your report when it is of the same family. Large or risky is a change that changes or deletes stored data, touches sign-in, rights, money or secrets, changes how the project is tested or released, or reaches into more than one part of the project.
+
+## While the user is away
+
+The user wants the open tickets done without being there: overnight, over a weekend, "while I am away".
+
+1. Read the tickets: `himmelctl ticket list` in the folder of the project. It works the same for Jira, GitHub issues and the local list. Take the ones the user named, otherwise the first five that are open and say clearly what is wanted.
+2. Show the plan once, while the user is still there, and change nothing before the yes: which tickets, in which order, which you leave out and why, and whether you merge. Ask there everything you can foresee. End your turn with the plan.
+3. One ticket, one worker, as above. Set it to `In Progress` with `himmelctl ticket status <ticket> "In Progress"` when its worker starts, to `In Review` when its change is ready and to `Done` only after the merge.
+4. A ticket needs a decision of the user, or something blocks it: write the question down, put it aside and go on with the next. One ticket never stops the others.
+5. Decide nothing that belongs to the user: what the product should do, money, accounts, deleting data, what becomes public. Every check of the project counts as if the user were there. Merge only when the user said so in the plan or the project's rules say it. Otherwise a finished change waits as a pull request, or as a branch when there is no Git host.
+6. End with one report, as your last message: first **Your decisions**, each with what you would do, then one line for each ticket: done, waits or not started, with the branch or the pull request, how it was shown and who read it. Every ticket of the plan is in it.
 
 ## A long job
 

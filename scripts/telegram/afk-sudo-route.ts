@@ -153,7 +153,6 @@ function opRequest(deps: AfkSudoDeps, msg: AfkSudoMsg, rest: string): true {
 const CODE_REPLY = /^\s*([0-9A-Za-z]{4})\s*(\d{3})[\s-]?(\d{3})\s*$/;
 const DENY_REPLY = /^\s*([0-9A-Za-z]{4})\s*(?:(\d{3})[\s-]?(\d{3}))?\s*$/;
 const denyInput = (m: RegExpExecArray): string => (m[2] ? `${m[1]} ${m[2]}${m[3]}` : m[1]);
-const BARE_CODE = /^\s*\d{6}\s*$/;
 const NONCE_HINT = "4-character nonce from the notice bot's message";
 const holdsId = (text: string, id: string): boolean => text.toLowerCase().split(/[^0-9a-z]+/).includes(id);
 const idThenCode = (rest: string, id: string): boolean => new RegExp(`${id}\\d{6}$`, "i").test(rest);

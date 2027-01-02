@@ -238,8 +238,7 @@ Installed via `extraKnownMarketplaces` in `settings.json`.
 > demand or arm it like `pipeline-cadence`. It also scans
 > every third-party pin in the repo (`scripts/upstreams/pin-scan.py`): npm/bun
 > dependencies at their lockfile version, pre-commit revs, the gitleaks `ver=`
-> literal, workflow `pip install pkg==ver` pins and `OXLINT_VERSION=` in
-> `scripts/hooks`. Discovery is by scanning, so a new pin is watched with no
+> literal and workflow `pip install pkg==ver` pins. Discovery is by scanning, so a new pin is watched with no
 > registry edit; a bump held back on purpose goes in
 > `scripts/upstreams/pin-holds.json` (reads `HELD` until upstream ships
 > something newer than the release reviewed).
@@ -1117,14 +1116,14 @@ on demand; nothing here runs automatically.
   (`GRAPHIFY_LEDGER`); `deepseek`/`codex` use OpenAI chat/completions, `claude` uses the Anthropic Messages API. DeepSeek off-peak advisory. `--dry-run` first.
 - `scripts/luna/fetch-health.py` — Daily no-LLM health probes for luna
   clip-source fetch integrations. The registry (`build_probe_registry`) carries
-  **eleven** source ids, several per platform, none cookie-backed: `reddit`
+  **ten** source ids, several per platform, none cookie-backed: `reddit`
   (plain `.json` GET), `x-fxtwitter`, `x-scrapling`, `instagram-embed`,
   `instagram-scrapling` (the Scrapling path, run with the scrapling venv),
   `youtube-scrapling` (metadata via Scrapling and the transcript via yt-dlp
   subtitles),
   `github`, `bitbucket`, `firecrawl` (probes the free
   `/v2/team/credit-usage`, spends no credit, and ledgers credits 0 to
-  `firecrawl-ledger.jsonl`), `jina-reader` (keyless), and
+  `firecrawl-ledger.jsonl`), and
   `harvest-article-fetch` (not a route: it reads the vault and fails when a thin
   article clip has sat `partial` and untried for over two days, i.e. the routes
   are healthy but the harvest is not calling them; an `_evidence/` partial the
