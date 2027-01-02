@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # evidence: a project still set to Bitbucket gets one plain sentence and is then found as if nothing were set, in the shell program and the JavaScript one, and the handover merge says it once; Himmel's GitHub plugin asks gh alone, also in a project whose address is on bitbucket.org, and names no Bitbucket key; Luna keeps a bitbucket.org link as an ordinary page, calls that source GitHub, still refuses a GitHub link when it is switched off, no text or program of the two plugins names Bitbucket; the installer and the settings offer no Bitbucket tool or key, and the set-up removes the build the old tool left behind
 # verify: fix
-# mutate: scripts/lib/project-mode.sh::''|bitbucket) _project_mode_detect_forge $quiet; return 0 ;;
-# mutate-with: '') _project_mode_detect_forge $quiet; return 0 ;;
+# mutate: scripts/setup.sh::rm -rf "$tool/dist" "$tool/node_modules" "$tool/bun.lock"
+# mutate-with: rm -rf "$tool/dist" "$tool/bun.lock"
 # not-shown: a real sign-in with gh, a reply or resolve on a real pull request, and a whole nightly run over saved links
 set -u
 
