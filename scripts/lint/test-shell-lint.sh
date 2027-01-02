@@ -2151,14 +2151,14 @@ cat > "$STUB22H/bin/git" <<'EOF'
 EOF
 chmod +x "$STUB22H/bin/git"
 cp "$PC_YAML" "$STUB22H/" && echo 'exit 0' > "$STUB22H/scripts/ci/lint-changed.sh"
-for _v in 0.9.0 0.11.0; do
+for _v in 0.9.0 0.12.0; do
     printf '#!/bin/sh\nprintf "ShellCheck - shell script analysis tool\\nversion: %s\\nlicense: GNU GPL, version 3\\n"\n' "$_v" > "$STUB22H/bin/shellcheck"
     chmod +x "$STUB22H/bin/shellcheck"
     OUT22H="$(cd "$STUB22H" && PATH="$STUB22H/bin:$PATH" bash "$STEP22H" 2>&1)"; EC22H=$?
     if [ "$_v" = 0.9.0 ]; then
-        if [ "$EC22H" -ne 0 ]; then pass "22h step fails when shellcheck $_v is not the pinned 0.11.0.1"; else fail "22h step passed with the wrong shellcheck" "$OUT22H"; fi
+        if [ "$EC22H" -ne 0 ]; then pass "22h step fails when shellcheck $_v is not the pinned 0.12.0.1"; else fail "22h step passed with the wrong shellcheck" "$OUT22H"; fi
     else
-        if [ "$EC22H" -eq 0 ]; then pass "22h step passes when shellcheck $_v is the pinned 0.11.0.1"; else fail "22h step failed with the pinned shellcheck" "$OUT22H"; fi
+        if [ "$EC22H" -eq 0 ]; then pass "22h step passes when shellcheck $_v is the pinned 0.12.0.1"; else fail "22h step failed with the pinned shellcheck" "$OUT22H"; fi
     fi
 done
 

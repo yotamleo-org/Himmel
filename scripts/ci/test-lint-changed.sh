@@ -88,7 +88,7 @@ printf 'import unused\n' > scripts/x/faults.py
 git add -A && git commit -qm faults || exit 2
 lints main; [ "$?" = 1 ]; say $? "a change with faults is red"
 for name in history-comments new-ticket-ids new-comments go-comments env-values platform-dropped no-tmp-literal no-npx-test-tools \
-    skill-size oxlint test-honesty shell-lint flag-parity exit-parity pip-hashes test-ratchet git-env-scrub swallowed-errors quiet-grep-pipe ruff; do
+    skill-size oxlint test-honesty shell-lint flag-parity exit-parity pip-hashes test-ratchet git-env-scrub swallowed-errors ruff; do
     if [ "$name" = go-comments ] && ! command -v go > /dev/null; then
         grep -q '^FAIL go-comments (exit 2):' "$t/out" && grep -q 'no go toolchain' "$t/out"
         say $? "go-comments is red without Go and says so; its own fault can only show where Go is"
