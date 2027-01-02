@@ -160,7 +160,7 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
   Whether a commit must name a ticket stands under Project settings. In Project scope, use **preview** to see a dry run
   before changing **Handover root** or **luna vault path**. The old
   `#/setup` route lands on `#/config`, old `#/shift`
-  links redirect to `#/status?view=live`, and old `#/report` links redirect to `#/status?view=now`), `#/health` (one verdict:
+  links redirect to `#/status?view=live`, old `#/report` links to `#/status?view=now`, and old `#/soaks` links to `#/health`), `#/health` (one verdict:
   All clear / Needs a look / Act now, under four tiles, Checks, Usage, Scheduled jobs and Search; a tile
   opens its panel, one at a time, and Checks opens by itself only when something is wrong. The Checks panel holds
   What is broken and Every item checked as two tabs, the checks grouped by bundle; each failing row and each firing
@@ -191,16 +191,7 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
   counts, so the Claude line shows tokens only, marked "in the phase table", and its dollars are not
   added a second time. A second line gives the full T3 total, which includes those Claude dollars, so
   don't add it to the phase table. With no T3 Code store the card is absent. The page only reads:
-  `GET /api/cost`; with no usage records it says "no data yet"), `#/soaks` (Soaks & Rollouts: every
-  soak and shadow-to-primary rollout with its target, how long it has been clean, its errors and
-  differences, its state (`running`, `errored`, `ready-to-flip` or `promoted`) and the exact next step.
-  It starts with the himmel-state shadow rollout, read through the state CLI's `status` and
-  `shadow-status` verbs, never the database, and adds the soaks listed in `~/.himmel/state/soaks.json`
-  (`HIMMEL_SOAKS_FILE` points elsewhere), each with an `id`, an optional `name`, `startedAt`,
-  `targetHours`, `errors`, `diffs`, `promoted` and `flipAction`. `HIMMEL_SOAK_TARGET_HOURS`
-  (default 24) sets the target a soak without its own uses, and the shadow rollout's target is never
-  under 24h, since himmel-state counts clean time in whole days. The feed's `summary` carries
-  `erroredCount` and `readyToFlipCount`. The page only reads: `GET /api/soaks`), `#/checks` (Checks: what each check
+  `GET /api/cost`; with no usage records it says "no data yet"), `#/checks` (Checks: what each check
   of Himmel gives you, whether it is on in the project the page was started in, an example, what to do when it stops you, what it
   does not do, how to switch it off, and how often it stopped something where that is recorded. The words come from `scripts/guardrails/checks.json`; the page only reads:
   `GET /api/checks`), `#/judges` (Judges: for each pull request, or ticket where no pull request is known, the judge's newest

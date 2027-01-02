@@ -33,7 +33,6 @@ import { readRollupWithJob } from "./rollup";
 import { readCostAsync } from "./cost";
 import { chiefPresent, layersOf } from "./layers";
 import { readChecks } from "./checks";
-import { readSoaks, spawnStateCli } from "./soaks";
 import { machinesReader } from "./machines";
 import { Database } from "bun:sqlite";
 import { judgesFilesStamp, judgesT3Stamp, readFaults, readJudgePaper, readJudges, spawnJudges, type JudgesRead } from "./judges";
@@ -99,7 +98,6 @@ const STATIC: Record<string, [string, string]> = {
   "/agent-setup.js": ["agent-setup.js", "application/javascript; charset=utf-8"],
   "/cost.js": ["cost.js", "application/javascript; charset=utf-8"],
   "/checks.js": ["checks.js", "application/javascript; charset=utf-8"],
-  "/soaks.js": ["soaks.js", "application/javascript; charset=utf-8"],
   "/judges.js": ["judges.js", "application/javascript; charset=utf-8"],
   "/status.js": ["status.js", "application/javascript; charset=utf-8"],
   "/status-page.js": ["status-page.js", "application/javascript; charset=utf-8"],
@@ -1133,11 +1131,6 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       if (path === "/api/checks") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
         return json(redactOut(await readChecks(env, statusRepo, now())));
-      }
-      if (path === "/api/soaks") {
-        if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
-        const cli = env.CONFIG_UI_STATE_CLI || join(env.HIMMEL_REPO || stationRoot(root), "scripts", "state", "himmel-state.mjs");
-        return json(redactOut(await readSoaks(env, spawnStateCli(cli, env), now())));
       }
       if (path === "/api/judges" || path === "/api/judges/paper") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
