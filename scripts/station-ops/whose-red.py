@@ -184,6 +184,7 @@ def find_break(name, lines, run, runs, main):
     Main itself or a change that shares no commit with this one failed with the same lines, and the test did not pass on a main between the two.
     One pass between them is allowed: the change that repairs main passes before it is merged. On the very same main only
     main's own pass counts: several changes can carry the repair.
+    For a break that is main's, the search for its start and end leaves out such passes at both ends too.
     """
     here = main.place.get(run["base"])
     if here is None or not lines:
@@ -195,13 +196,16 @@ def find_break(name, lines, run, runs, main):
         who = {change for at, change in good if low <= at <= high}
         return 0 in who or len(who) > 1
 
-    def between(one, two):
-        low, high = sorted((one, two))
-        return passed(low + 1, high - 1) or any(change == 0 and at in (low, high) for at, change in good)
+    def same(healthy):
+        return [(at, r["change"], r["head"]) for at, r in others if r is not run and set(lines) <= set(r["failed"].get(name, ())) and not healthy(*sorted((at, here)))]
 
-    seen = [(at, r["change"], r["head"]) for at, r in others if r is not run and set(lines) <= set(r["failed"].get(name, ())) and not between(at, here)]
+    def main_passed(at):
+        return any(place == at and not change for place, change in good)
+
+    seen = same(lambda low, high: main_passed(low) if low == high else passed(low, high))
     if run["change"] and not any(c == 0 for _, c, _ in seen) and all(stacked(run["head"], head, main) for _, _, head in seen):
         return None
+    seen = same(lambda low, high: main_passed(low) or main_passed(high) or passed(low + 1, high - 1))
     first, last = min([here, *(at for at, _, _ in seen)]), max([here, *(at for at, _, _ in seen)])
     before = max((at for at, _ in good if at < first), default=None)
     repaired = [main.merged[c] for at, c in good if at >= first and main.merged.get(c, -1) > last]

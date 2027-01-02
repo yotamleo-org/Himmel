@@ -126,6 +126,13 @@ run 27 64 2 failure "$(red scripts/test-e.sh S1 z)"
 look
 has "two changes that stand on each other share the fault: their own" "$(says 63)" "yours to repair: scripts/test-e.sh"
 
+F=scripts/test-f.sh
+run 35 69 4 failure "$(red $F F1 q)"
+run 36 70 4 failure "$(red $F F1 q)"
+run 37 0 4 success "$(green $F)"
+look
+has "main itself passed on the very same main: each its own" "$(says 70)" "yours to repair: $F"
+
 U=scripts/u.test.ts
 run 30 0 3 failure "== $U
 ✗ u1 z
