@@ -2,6 +2,31 @@
 
 A behaviour PR shows what it changes with a Before | After recording of one committed driver, and the recording is tied to the proof the ticket owes. The Before side runs the driver at the PR base, the After side at the PR head. Both sides run the same driver bytes. A merged PR can be re-recorded at its merge commit to close the owed proof.
 
+## A change of a page
+
+A page is shown with the separate tool `before-after`, not with the recorder below, which shows terminal text only. The tool runs one command on the old and on the new version and puts the two results side by side. What counts as proof, and who judges it, stays here: [the table of proofs](../handover/worker-sections/shell-and-tests.md#tests).
+
+Commit first, then record. For the web pages a ready command takes pictures of the pages you name, wide and on a phone, with made-up data:
+
+```bash
+before-after run --on instabox --with scripts/config-ui/tests/e2e -- \
+  "bash scripts/config-ui/tests/e2e/record-pages.sh config 'status?view=workflow'"
+```
+
+A change that shows only after a click needs a script of its own; the tool's own example is a start. Look at the pictures before you send them: they must show the change.
+
+After the pull request is open, one command attaches them, from the main checkout:
+
+```bash
+node <primary checkout>/scripts/before-after/attach.mjs <pull request number> <ticket> [folder]
+```
+
+- The pictures go into the text of the pull request. A new commit needs a new recording.
+- They go on the Jira ticket too when `himmelctl config set jira.attachProof on` was said. It is off by default, and then nothing is sent to Jira.
+- `--on instabox` sends the committed code to a rented machine. An unpublished change to a guard or a trust file (`scripts/ci/ci-trust-paths.txt`) never goes there: record it after the push, or on a computer of your own with `--on local`.
+- No scan finds a key inside a picture. Record made-up data only, never a page of your own installation.
+- No picture makes sense? The pull request says so in one line: `Before/after: not needed, because <reason>`.
+
 ## Invocation
 
 Run every entry point from the primary checkout, so the toolchain is the reviewed one from `main`:

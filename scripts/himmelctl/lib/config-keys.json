@@ -26,6 +26,7 @@
     { "name": "JIRA_PROJECTS", "class": "config", "project": true, "explanation": "Jira projects this installation works with.", "effect": "Scopes multi-project Jira operations, and names the projects whose keys brief-lint reads from a brief title." },
     { "name": "JIRA_PROJECT_KEY", "class": "config", "project": true, "explanation": "Default Jira project prefix, such as ABC.", "effect": "Selects the default project for Jira commands." },
     { "name": "JIRA_TEST_PROJECT", "class": "config", "explanation": "The one Jira project the live tests may write to, such as HTEST.", "effect": "Live Jira tests create and delete issues only in this project; a work project is refused." },
+    { "name": "JIRA_ATTACH_PROOF", "class": "config", "explanation": "Put the recording of a change, before and after, on its Jira ticket too: on or off (default off).", "effect": "On: the files an agent attaches to the pull request go to your Jira ticket as well. Off: nothing of them is sent there." },
     { "name": "JIRA_CLOUD_ID", "class": "config", "explanation": "Atlassian cloud site identifier.", "effect": "Selects the Jira Cloud site for scoped-token API requests." },
     { "name": "GCP_CI_PROJECT_ID", "class": "config", "explanation": "Google Cloud project used for CI.", "effect": "Identifies the project for CI cloud resources." },
     { "name": "SNYK_ORG_ID", "class": "config", "explanation": "Snyk organization identifier.", "effect": "Selects the organization for security scans." },
@@ -106,6 +107,7 @@
     { "path": "himmel.repo", "protected": false, "owner": "scripts/himmelctl/bin.js", "kind": "behaviour", "explanation": "Absolute path of the himmel checkout." },
     { "path": "tracker.teamMode", "protected": false, "owner": "scripts/himmelctl/bin.js", "kind": "behaviour", "explanation": "Team mode for the tracker board." },
     { "path": "status.operatorView", "protected": false, "owner": "scripts/himmelctl/bin.js", "kind": "behaviour", "explanation": "Operator view of the Status page." },
-    { "path": "jira.testProject", "protected": false, "owner": "scripts/himmelctl/bin.js", "kind": "behaviour", "explanation": "Jira project the live tests may write to." }
+    { "path": "jira.testProject", "protected": false, "owner": "scripts/himmelctl/bin.js", "kind": "behaviour", "explanation": "Jira project the live tests may write to." },
+    { "path": "jira.attachProof", "protected": false, "owner": "scripts/himmelctl/bin.js", "kind": "behaviour", "explanation": "Recording of a change on its Jira ticket too." }
   ]
 }

@@ -5386,13 +5386,9 @@ function cmdConfigGet(pathParts) {
     }
     return cmdConfigGetLane(rest[0]);
   }
-  if (pathParts.join('.') === 'tracker.teamMode') {
-    const v = readConfigVar(TEAM_MODE_KEY).value.trim().toLowerCase();
-    console.log(['on', '1', 'true'].includes(v) ? 'on' : 'off');
-    return 0;
-  }
-  if (pathParts.join('.') === 'status.operatorView') {
-    const v = readConfigVar(OPERATOR_VIEW_KEY).value.trim().toLowerCase();
+  const switchKey = SWITCH_KEYS[pathParts.join('.')];
+  if (switchKey) {
+    const v = readConfigVar(switchKey).value.trim().toLowerCase();
     console.log(['on', '1', 'true'].includes(v) ? 'on' : 'off');
     return 0;
   }
@@ -5497,8 +5493,11 @@ function cmdConfigSetPath(name, value, args) {
   return writeConfigVar(key, value, args, confTargets(key, args)) ? 0 : 1;
 }
 
-const TEAM_MODE_KEY = 'HIMMEL_TRACKER_TEAM_MODE';
-const OPERATOR_VIEW_KEY = 'HIMMEL_STATUS_OPERATOR_VIEW';
+const SWITCH_KEYS = {
+  'tracker.teamMode': 'HIMMEL_TRACKER_TEAM_MODE',
+  'status.operatorView': 'HIMMEL_STATUS_OPERATOR_VIEW',
+  'jira.attachProof': 'JIRA_ATTACH_PROOF',
+};
 
 const TEST_PROJECT_KEY = 'JIRA_TEST_PROJECT';
 function jiraLiveTest(candidate) {
@@ -5546,8 +5545,8 @@ function cmdConfigSet(pathParts, value, args) {
     return 2;
   }
   const [ns, ...rest] = pathParts;
-  if (pathParts.join('.') === 'tracker.teamMode') return writeConfigVar(TEAM_MODE_KEY, value, args, confTargets(TEAM_MODE_KEY, args)) ? 0 : 1;
-  if (pathParts.join('.') === 'status.operatorView') return writeConfigVar(OPERATOR_VIEW_KEY, value, args, confTargets(OPERATOR_VIEW_KEY, args)) ? 0 : 1;
+  const switchKey = SWITCH_KEYS[pathParts.join('.')];
+  if (switchKey) return writeConfigVar(switchKey, value, args, confTargets(switchKey, args)) ? 0 : 1;
   if (ns === 'initiative' && rest.length === 1) return cmdConfigSetInitiative(rest[0], value, args);
   if (ns === 'lanes' && rest.length === 1) return cmdConfigSetLane(rest[0], value, args);
   if (ns === 'hooks' && rest.length >= 1) return cmdConfigSetHook(rest, value, args);
@@ -5557,7 +5556,7 @@ function cmdConfigSet(pathParts, value, args) {
 
 const COMMIT_KEYS = ['TRACKER', 'TICKET_ID_REQUIRED', 'CONVENTIONAL_COMMITS'];
 const CONF_GET_KEYS = { ...CONFIG_PATH_KEYS, 'jira.testProject': 'JIRA_TEST_PROJECT', 'commit.tracker': 'TRACKER', 'commit.ticketIdRequired': 'TICKET_ID_REQUIRED', 'commit.conventional': 'CONVENTIONAL_COMMITS' };
-const RESET_KEYS = { ...CONF_GET_KEYS, 'tracker.teamMode': 'HIMMEL_TRACKER_TEAM_MODE', 'status.operatorView': 'HIMMEL_STATUS_OPERATOR_VIEW', initiative: 'HIMMEL_INITIATIVE' };
+const RESET_KEYS = { ...CONF_GET_KEYS, ...SWITCH_KEYS, initiative: 'HIMMEL_INITIATIVE' };
 const CONF_KEYS = new Map(require('./lib/config-keys.json').keys.filter((k) => k.class === 'config' && !k.envOnly).map((k) => [k.name, k]));
 const PLAIN_KEYS = new Map([...CONF_KEYS].filter(([name]) => !Object.values(RESET_KEYS).includes(name)));
 const confFacts = (key) => ({ key, explanation: CONF_KEYS.get(key).explanation, layers: behaviourConfigLib.layersOf(key) });
@@ -5604,7 +5603,7 @@ function isBehaviourPath(keys) {
   const dotted = keys.join('.');
   return ['initiative', 'lanes', 'commit', 'hooks'].includes(keys[0])
     || Object.prototype.hasOwnProperty.call(CONFIG_PATH_KEYS, dotted)
-    || dotted === 'tracker.teamMode' || dotted === 'status.operatorView' || dotted === 'jira.testProject';
+    || Object.prototype.hasOwnProperty.call(SWITCH_KEYS, dotted) || dotted === 'jira.testProject';
 }
 
 const PATH_OF = new Map(Object.entries(RESET_KEYS).map(([name, key]) => [key, name]));

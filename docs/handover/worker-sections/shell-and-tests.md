@@ -130,7 +130,7 @@ asks for it again.
 
 | Kind of change | The proof |
 |---|---|
-| A screen or flow a user sees | the journey through the real page, with a picture before and after |
+| A screen or flow a user sees | the journey through the real page, with pictures or a video before and after, [attached to the pull request](../../internals/pr-evidence.md#a-change-of-a-page) |
 | A command or program | the real command on a scratch install, its output before and after |
 | A repair | the fault shown happening, then the same run passing. A test that failed before stays as its regression test |
 | A removal | the flow that used the removed thing, working without it. Never a lasting test that it is gone |

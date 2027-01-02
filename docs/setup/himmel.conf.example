@@ -49,6 +49,8 @@
 # The Jira project live tests and audits write to; never a work project. Set it with
 # himmelctl config set jira.testProject <KEY> (the doctor's C96 row warns while it is unset).
 # JIRA_TEST_PROJECT=HTEST
+# The recording of a change, before and after, goes on its ticket too, not only on the pull request.
+# JIRA_ATTACH_PROOF=off
 # JIRA_CLOUD_ID=dummy-cloud-id
 # FLEET_ASSIGNEES=dummy-account-id
 # GCP_CI_PROJECT_ID=dummy-project

@@ -662,6 +662,12 @@ grep -qE '^HIMMEL_STATUS_OPERATOR_VIEW=off$' "$_hQ6/.himmel/himmel.conf" || fail
 run_cfg_q6 reset status.operatorView
 [ "$CFG_RC" -eq 0 ] || fail "caseQ7: reset status.operatorView should exit 0 (got rc=$CFG_RC): $CFG_OUT"
 lacks_line "$_hQ6/.himmel/himmel.conf" 'HIMMEL_STATUS_OPERATOR_VIEW' "caseQ7: reset takes the key out of himmel.conf"
+run_cfg_q6 get jira.attachProof
+[ "$CFG_RC" -eq 0 ] && [ "$CFG_OUT" = off ] || fail "caseQ7: an unset jira.attachProof reads off (got rc=$CFG_RC: $CFG_OUT)"
+run_cfg_q6 set jira.attachProof on
+grep -qE '^JIRA_ATTACH_PROOF=on$' "$_hQ6/.himmel/himmel.conf" || fail "caseQ7: himmel.conf should carry JIRA_ATTACH_PROOF=on"
+run_cfg_q6 get jira.attachProof
+[ "$CFG_OUT" = on ] || fail "caseQ7: jira.attachProof reads back on (got: $CFG_OUT)"
 echo "ok: caseQ7 status.operatorView set/get/reset round-trips HIMMEL_STATUS_OPERATOR_VIEW and refuses other values"
 
 fxQ8="$work/fixtureQ8"; build_fixture "$fxQ8"

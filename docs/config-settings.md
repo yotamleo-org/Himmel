@@ -88,6 +88,7 @@ except a single step, a lane or a plugin: there, set `on` or `off`.
 | `tracker.teamMode` | Team mode for the tracker board: on or off (default off). | `on` or `off` | `HIMMEL_TRACKER_TEAM_MODE` | no |
 | `status.operatorView` | Operator view of the Status page: on or off (default off). | `on` or `off` | `HIMMEL_STATUS_OPERATOR_VIEW` | no |
 | `jira.testProject` | The one Jira project the live tests may write to, such as HTEST. | a Jira project key (`^[A-Z][A-Z0-9]+$`) | `JIRA_TEST_PROJECT` | no |
+| `jira.attachProof` | Put the recording of a change, before and after, on its Jira ticket too: on or off (default off). | `on` or `off` | `JIRA_ATTACH_PROOF` | no |
 
 The names:
 
