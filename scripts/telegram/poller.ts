@@ -25,6 +25,7 @@ import { makeAfkSudoGate, makeAfkSudoCallback, makeAfkSudoPrompts, dispatchAfkCa
 import { makeConfigRestoreGate, configRestoreEnrolled, spawnConfigRestore, runConfigWatch } from "./config-restore-route";
 import { checkStaleHeartbeats, censusSessionAlive, DEFAULT_STALE_MS, type AlertedState, type AlertFn } from "./chief-heartbeat-watch";
 import { scanSkillCosts } from "../lanes/skill-cost.mjs";
+import { bridgeKeysAsync } from "../lib/resolve-secrets.mjs";
 
 export const lockedNow = (root: string): boolean => lockdownEnabled(root);
 
@@ -1649,11 +1650,24 @@ export function parseBridgeEnv(txt: string): Partial<Record<BridgeEnvKey, string
 
 const PROCESS_OVERRIDABLE: ReadonlySet<BridgeEnvKey> = new Set<BridgeEnvKey>(["TELEGRAM_AUTO_ACTIONS"]);
 
-export type BridgeEnvSource = "process env" | "file";
+export type BridgeEnvSource = "process env" | "file" | "keyring";
 export type LoadedBridgeEnv = Partial<Record<BridgeEnvKey, string>> & {
   path: string;
   source: Partial<Record<BridgeEnvKey, BridgeEnvSource>>;
 };
+
+async function keyringBridgeKeys(hasToken: boolean, wait: boolean, retryMs: number): Promise<Partial<Record<BridgeEnvKey, string>>> {
+  if (process.env.TELEGRAM_ENV) return {};
+  for (let said = false; ; said = true) {
+    let failed = false;
+    const held: Partial<Record<BridgeEnvKey, string>> = await bridgeKeysAsync(["TELEGRAM_BOT_TOKEN", "TELEGRAM_MONITOR_BOT_TOKEN"], process.env, () => { failed = true; });
+    if (held.TELEGRAM_BOT_TOKEN || hasToken || !failed) return held;
+    const why = "the keyring is locked or does not answer, so the bot's key cannot be read";
+    if (!wait) throw new Error(`${why}; unlock it, then try again`);
+    if (!said) console.error(`[poller] ${why}; unlock it, the bridge waits for it`);
+    await new Promise((r) => setTimeout(r, retryMs));
+  }
+}
 
 /** The key of a further bot, from the key store. A key that another bot uses is refused: Telegram gives each message to one reader only. */
 export async function loadBotEnv(bot: string, resolve: (root: string, names: string[]) => Promise<Record<string, string>> = resolveSecretsAsync): Promise<LoadedBridgeEnv> {
@@ -1661,20 +1675,23 @@ export async function loadBotEnv(bot: string, resolve: (root: string, names: str
   const keys = await resolve(REPO_ROOT, [bot, ...others].map(botKey));
   const token = keys[botKey(bot)];
   if (!token) throw new Error(`the bot ${bot} has no key that can be read; store it with: bash scripts/lib/himmel-secrets put ${botKey(bot)}`);
-  const first = await readFile(firstEnvPath(), "utf8").then((t) => parseBridgeEnv(t).TELEGRAM_BOT_TOKEN, () => undefined);
+  const held: Partial<Record<BridgeEnvKey, string>> = process.env.TELEGRAM_ENV ? {} : await bridgeKeysAsync(["TELEGRAM_BOT_TOKEN"], process.env);
+  const first = held.TELEGRAM_BOT_TOKEN ?? await readFile(firstEnvPath(), "utf8").then((t) => parseBridgeEnv(t).TELEGRAM_BOT_TOKEN, () => undefined);
   const same = token === first ? "your first bot" : others.find((name) => keys[botKey(name)] === token);
   if (same) throw new Error(`the bot ${bot} has the same key as ${same}; each bot needs a key of its own`);
   return { TELEGRAM_BOT_TOKEN: token, path: "the key store", source: {} };
 }
 
-export async function loadBridgeEnv(): Promise<LoadedBridgeEnv> {
+export async function loadBridgeEnv({ wait = false, retryMs = 15_000 } = {}): Promise<LoadedBridgeEnv> {
   const bot = botName();
   if (bot) return loadBotEnv(bot);
   const envPath = firstEnvPath();
-  const fromFile = parseBridgeEnv(await readFile(envPath, "utf8"));
-  const merged: Partial<Record<BridgeEnvKey, string>> = { ...fromFile };
+  const text = await readFile(envPath, "utf8").catch((e: NodeJS.ErrnoException) => { if (e.code === "ENOENT") return ""; throw e; });
+  const fromFile = parseBridgeEnv(text);
+  const held = await keyringBridgeKeys(!!fromFile.TELEGRAM_BOT_TOKEN, wait, retryMs);
+  const merged: Partial<Record<BridgeEnvKey, string>> = { ...fromFile, ...held };
   const source: Partial<Record<BridgeEnvKey, BridgeEnvSource>> = {};
-  for (const key of BRIDGE_ENV_KEYS) if (fromFile[key] !== undefined) source[key] = "file";
+  for (const key of BRIDGE_ENV_KEYS) if (merged[key] !== undefined) source[key] = held[key] === undefined ? "file" : "keyring";
   for (const key of BRIDGE_ENV_KEYS) {
     if (!PROCESS_OVERRIDABLE.has(key)) continue;
     const live = process.env[key];
@@ -1682,11 +1699,12 @@ export async function loadBridgeEnv(): Promise<LoadedBridgeEnv> {
     merged[key] = live;
     source[key] = "process env";
   }
-  if (!merged.TELEGRAM_BOT_TOKEN) throw new Error("TELEGRAM_BOT_TOKEN not found in " + envPath);
+  if (!merged.TELEGRAM_BOT_TOKEN) throw new Error("TELEGRAM_BOT_TOKEN not found in the keyring or in " + envPath);
   return { ...merged, path: envPath, source };
 }
 
 export function bridgeEnvOrigin(env: LoadedBridgeEnv, key: BridgeEnvKey): string {
+  if (env.source[key] === "keyring") return "the keyring";
   return env.source[key] === "process env" ? "the poller's process env" : env.path;
 }
 
@@ -1915,7 +1933,7 @@ export async function main(): Promise<void> {
   await writePollerEpoch(root).catch((e) => console.error(`[poller] could not write or clear poller-epoch: ${e}; fix the bridge root and restart`));
   const repoCwd = process.env.HIMMEL_REPO ?? process.cwd();
   const bot = botName();
-  const bridgeEnv = await loadBridgeEnv();
+  const bridgeEnv = await loadBridgeEnv({ wait: true });
   const token = bridgeEnv.TELEGRAM_BOT_TOKEN!;
   const access = await loadAccess();
   const owner = operatorChatId(bot ? await loadAccess(firstAccessPath()) : access);

@@ -32,11 +32,11 @@ trap 'rm -rf "$TMP"' EXIT
 git -C "$REPO" ls-tree -r --name-only "$REF" > "$TMP/tree" 2>/dev/null && [ -s "$TMP/tree" ] \
     || { printf 'memory-truth: cannot list %s in %s\n' "$REF" "$REPO" >&2; exit 2; }
 
+. "$HERE/../lib/memory-sensitive-name.sh" || exit 2
 notes=(); skipped=0
 for f in "$MEMDIR"/*.md; do
     [ ! -L "$f" ] && [ -f "$f" ] || continue
-    b="$(basename "$f" | tr '[:upper:]' '[:lower:]')"
-    if grep -Eq 'secret|token|credential|password|passwd|keyring|private|(^|[-_.])(keys?|env)([-_.]|$)' <<< "$b"; then
+    if secret_named "${f##*/}"; then
         skipped=$((skipped + 1)); continue
     fi
     notes+=("$f")

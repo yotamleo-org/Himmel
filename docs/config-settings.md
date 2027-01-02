@@ -124,7 +124,7 @@ code 3.
 | `CR_CLAUDE_AGENTS` | Claude reviewer agents for the review panel. | yes |
 | `TICKET_ID_PATTERN` | Regular expression matching a ticket ID. | yes |
 | `TICKET_ID_EXEMPT_AUTHORS` | Authors exempt from the ticket-ID check. | yes |
-| `JIRA_EMAIL` | Atlassian account email paired with your Jira token. | no |
+| `JIRA_EMAIL` | Atlassian account email paired with your Jira token. | yes |
 | `JIRA_PROJECTS` | Jira projects this installation works with. | yes |
 | `JIRA_PROJECT_KEY` | Default Jira project prefix, such as ABC. | yes |
 | `JIRA_CLOUD_ID` | Atlassian cloud site identifier. | no |
@@ -146,7 +146,7 @@ code 3.
 | `CR_PUBLIC_REPO` | Public repository used by review tooling. | no |
 | `CLAUDE_END_SESSION_WIKI` | End-of-session wiki switch. | no |
 | `SKILL_INDEX_DIR` | Directory holding the skill index. | no |
-| `JIRA_BASE_URL` | Your Atlassian site URL. | no |
+| `JIRA_BASE_URL` | Your Atlassian site URL. | yes |
 | `TELEGRAM_CHAT_ID` | Telegram chat that receives notifications. | no |
 | `TELEGRAM_GROUP_CHAT_ID` | Telegram group that receives group notifications. | no |
 | `TELEGRAM_ALERTS_CHAT_ID` | Telegram group for security and station alerts: a negative Telegram group id; anything else goes to your DM. | no |
@@ -245,6 +245,7 @@ T3 Code that you open and type in yourself counts as your own.
 | `telegram.bots` | Further Telegram bots beside your first one. Each has a name, a key and a list of people of its own. Whoever may write to a bot can have it read the files on this computer, so switch on only bots whose people you trust. A bot answers only you, the owner of this computer's subscription, until you set telegram.bots.&lt;name>.othersMayAsk to true. The providers' terms mostly allow only you to use your own subscription, and a key from the provider does not settle that by itself. This is not legal advice. | text; `config set` asks you first | not set |
 | `telegram.othersMayAsk` | Let others than you, the owner of this computer's subscription, get answers from your first Telegram bot. Off unless you set it to true. The providers' terms mostly allow only you to use your own subscription, and a key from the provider does not settle that by itself. This is not legal advice. | text; `config set` asks you first | not set |
 | `telegram.project` | The one project your private chat with the Telegram bot reads, as a full path. The bot itself only reads. Commands this project starts by itself in Claude Code (hooks) run here too, and its environment settings count, without a further question. Pick only a project you trust. | text; `config set` asks you first | not set |
+| `keys.store` | Where your keys live: keyring (this computer, the default) or 1password. With a vault, this computer's keyring keeps a copy that programs read. | `keyring`, `1password` | not set |
 | `api_lane` | Station owner's API spend grants. | an object with `--json` | see its parts |
 | `api_lane.judge_subscription_fallback_ok` | Part of `api_lane`. | `on` or `off` | not set |
 | `models` | Preferred model per family. | an object with `--json` | see its parts |
