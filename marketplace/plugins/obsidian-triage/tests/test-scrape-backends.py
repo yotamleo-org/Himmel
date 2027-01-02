@@ -26,6 +26,9 @@ spec.loader.exec_module(mod)
 mod.TODAY = "2026-10-04"
 
 SCRATCH = Path(tempfile.mkdtemp(dir=os.environ.get("HIMMEL_TEST_TMP") or None))
+HOME = SCRATCH / "home"
+HOME.mkdir()
+os.environ["HOME"] = str(HOME)
 LEDGER = SCRATCH / "ledger.jsonl"
 os.environ["HIMMEL_FIRECRAWL_LEDGER"] = str(LEDGER)
 
@@ -1313,6 +1316,9 @@ mod.process_clip(p, False, mod.ScrapeChain([mod.LocalHeadlessClient(cookie_dir=C
 check("render data: the local headless route stores the text only", clip_text(p).endswith(stored(ARTICLE)))
 uninstall_local()
 
+NOTICE = "## Harvested content\n<!-- harvest-clips 2026-10-01 via jina (https://example.com/post) -->\n\nAccess denied\n"
+check("a notice that Jina Reader stored earlier is still fetched again",
+      mod.junk_fetch_section({"harvest_skill": "jina", "harvest_status": "ok"}, NOTICE) is not None)
 p, glyph, msg, hits = harvest(TAIL + "\n")
 check("render data: a page that is only such data is a retryable partial with a reason",
       glyph == "~" and "fetched text is mostly page rendering data" in msg and "harvested_at" not in clip_text(p)
