@@ -83,9 +83,11 @@ def _egress():
     path = Path(pwd.getpwuid(os.getuid()).pw_dir) / ".himmel" / "config.json"
     if home.exists() and shutil.which("node"):
         path = Path(subprocess.run(["node", str(home), "path"], capture_output=True, text=True, check=True, timeout=20).stdout.strip())
-    if not path.exists():
+    try:
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
         return {}
-    return json.loads(path.read_text(encoding="utf-8")).get("egress") or {}
+    return json.loads(text).get("egress") or {}
 
 
 def firecrawl_base_url(env):

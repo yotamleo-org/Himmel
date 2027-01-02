@@ -79,6 +79,18 @@ config '{"version": 1, "egress": {"firecrawl_base_url": "http://fc.example.inval
 all_ask "a setting without https: nobody is asked" https://other.example.invalid none
 config '{"version": 1, "egress": '
 all_ask "a broken settings file: nobody is asked" https://other.example.invalid none
+rm "$HOME/.himmel/config.json"; ln -s config.json "$HOME/.himmel/config.json"
+all_ask "a settings file that cannot be opened: nobody is asked" https://other.example.invalid none
+
+mkdir -p "$tmp/copy/a/b/c/d/e"
+cp "$TOOLS/lib/himmel-config.mjs" "$tmp/copy/a/b/c/d/e/"
+want="$(python3 -c 'import os, pwd; print(pwd.getpwuid(os.getuid()).pw_dir)')/.himmel/config.json"
+got="$(env -u HIMMEL_REPO node --input-type=module -e 'console.log((await import(process.argv[1])).configFile())' "file://$tmp/copy/a/b/c/d/e/himmel-config.mjs")"
+if [ "$got" = "$want" ]; then
+  echo "  PASS  an installed copy without Himmel's folder: a changed HOME does not move the settings file"; pass=$((pass+1))
+else
+  echo "  FAIL  an installed copy without Himmel's folder: expected $want, actual $got"; fail=$((fail+1))
+fi
 
 echo "passed: $pass, failed: $fail"
 [ "$fail" -eq 0 ]
