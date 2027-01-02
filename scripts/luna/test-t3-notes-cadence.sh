@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # test-t3-notes-cadence.sh — every T3 Code thread that finished a turn leaves one note in the vault, whichever agent did the work.
-# Promise: a turn of any agent in T3 Code leaves one scanned note, and a private folder, a sub-agent or an unconnected project leaves none.
+# Promise: a turn of any agent, in T3 Code or in a terminal, leaves one scanned note however short it was, and a private folder, a sub-agent or an unconnected project leaves none.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -109,8 +109,13 @@ ago() { jq -rn --argjson s "$1" 'now - $s | floor | todate | sub("Z"; ".000Z")';
 ago 400 > "$STATE/since"
 STARTED="$(ago 300)" UPDATED="$(ago 290)" thread game t-short run-1 completed codex "Ten seconds of work."
 STARTED="$(ago 300)" UPDATED="$(ago 200)" thread game t-long run-1 completed codex "A hundred seconds of work."
-run; [ -z "$(note_with "Ten seconds of work.")" ] && [ -n "$(note_with "A hundred seconds of work.")" ] \
+run; [ -n "$(note_with "Ten seconds of work.")" ]; check "d: ten seconds of work leave a note"
+[ -n "$(note_with "A hundred seconds of work.")" ] \
     && grep -q '^duration_minutes: 2$' "$(note_with "A hundred seconds of work.")"; check "d: the length of a session ends with its last turn, not when the job runs"
+echo '{"min_duration_seconds":60}' > "$TMP/game/.claude/end-session-wiki.json"
+STARTED="$(ago 300)" UPDATED="$(ago 290)" thread game t-short-2 run-1 completed codex "Ten more seconds of work."
+run; [ -z "$(note_with "Ten more seconds of work.")" ]; check "d: a shortest length that the project sets still counts"
+rm "$TMP/game/.claude/end-session-wiki.json"
 
 cp "$TMP/game/.claude/settings.local.json" "$TMP/given.json"
 jq '.env.CLAUDE_END_SESSION_WIKI = "0"' "$TMP/given.json" > "$TMP/game/.claude/settings.local.json"
@@ -139,6 +144,61 @@ CLAUDE_CODE_ENTRYPOINT=cli hook by-hand '{}'; [ -n "$(note_with "own hook by-han
 : > "$TMP/closed"
 run; [ "$RC" -eq 0 ] && grep -qxF "$TMP/game" "$STATE/covered"; check "g: with T3 Code closed the run is quiet and keeps what it knew"
 rm "$TMP/closed"
+
+says() { jq -nc --arg t "$1" --arg at "$(ago "$2")" '{timestamp:$at,type:"response_item",payload:{type:"message",role:"assistant",content:[{type:"output_text",text:$t}]}}'; }
+codex_session() {
+    mkdir -p "$HOME/.codex/sessions/2027/01/02"
+    { jq -nc --arg id "$1" --arg cwd "$2" --arg at "$(ago 20)" --argjson more "$4" '{timestamp:$at,type:"session_meta",payload:({id:$id,cwd:$cwd,originator:"codex-tui",source:"cli",thread_source:"user"} + $more)}'; says "$3" 10; } \
+        > "$HOME/.codex/sessions/2027/01/02/rollout-$1.jsonl"
+}
+gemini_session() {
+    local home="$HOME/.gemini/antigravity-cli"
+    mkdir -p "$home/brain/$1/.system_generated/logs"
+    jq -nc --arg t "$3" --arg at "$(ago 10)" '{step_index:0,type:"USER_INPUT",source:"USER_EXPLICIT",created_at:$at,content:"please do it"}, {step_index:1,type:"PLANNER_RESPONSE",source:"MODEL",status:"DONE",created_at:$at,content:$t}' > "$home/brain/$1/.system_generated/logs/transcript.jsonl"
+    python3 -I - "$home/conversation_summaries.db" "$1" "file://$2" "$4" <<'E'
+import json, sqlite3, sys
+with sqlite3.connect(sys.argv[1]) as known:
+    known.execute("CREATE TABLE IF NOT EXISTS conversation_summaries (conversation_id, workspace_uris, parent_conversation_id)")
+    known.execute("INSERT INTO conversation_summaries VALUES (?, ?, ?)", (sys.argv[2], json.dumps([sys.argv[3].replace(" ", "%20")]), sys.argv[4]))
+E
+}
+grok_session() {
+    local home="$HOME/.grok/sessions/folder/$1"
+    mkdir -p "$home"
+    jq -n --arg id "$1" --arg cwd "$2" --arg from "$(ago 20)" --arg to "$(ago 10)" --argjson more "$4" '{info:{id:$id,cwd:$cwd},created_at:$from,updated_at:$to} + $more' > "$home/summary.json"
+    jq -nc --arg t "$3" '{type:"system",content:"rules"}, {type:"user",synthetic_reason:"x",content:[{type:"text",text:"made by the program"}]}, {type:"user",content:[{type:"text",text:"please do it"}]}, {type:"assistant",content:$t}' > "$home/chat_history.jsonl"
+}
+project "a game" "$V"; set_up "a game"
+mkdir -p "$TMP/game/part"
+codex_session c-hand "$TMP/game" "Codex by hand." '{}'
+codex_session c-t3 "$TMP/game" "Codex from T3 Code." '{"originator":"T3 Code"}'
+codex_session c-script "$TMP/game" "Codex in a script." '{"source":"exec"}'
+codex_session c-sub "$TMP/game" "Codex as a helper." '{"source":{"subagent":"x"},"thread_source":"subagent"}'
+codex_session c-secret "$TMP/secret" "Codex in a private folder." '{}'
+codex_session c-plain "$TMP/plain" "Codex without a vault." '{}'
+codex_session c-else "$TMP/outer" "Codex in a folder without Himmel." '{}'
+codex_session c-side "$TMP/side" "Codex in a worktree." '{}'
+gemini_session g-hand "$TMP/a game" "Gemini by hand." ""
+gemini_session g-sub "$TMP/game" "Gemini as a helper." g-hand
+grok_session k-hand "$TMP/game/part" "Grok by hand." '{"request_id":"1b2c"}'
+grok_session k-t3 "$TMP/game" "Grok from T3 Code." '{"request_id":"t3-xai-prompt-1"}'
+grok_session k-script "$TMP/game" "Grok in a script." '{"session_kind":"headless"}'
+codex_session c-old "$TMP/game" "Codex from before the job." '{}'
+touch -t 202001010000 "$HOME/.codex/sessions/2027/01/02/rollout-c-old.jsonl"
+: > "$TMP/closed"
+run; [ "$RC" -eq 0 ]; check "i: terminal sessions are read without T3 Code${OUT:+ ($OUT)}"
+for who in "Codex by hand." "Codex in a worktree." "Gemini by hand." "Grok by hand."; do
+    [ "$(note_with "$who" | wc -l)" -eq 1 ]; check "i: one note: $who"
+done
+for who in "Codex from T3 Code." "Codex in a script." "Codex as a helper." "Codex in a private folder." "Codex without a vault." "Codex in a folder without Himmel." \
+    "Codex from before the job." "Gemini as a helper." "Grok from T3 Code." "Grok in a script." "made by the program"; do
+    [ -z "$(note_with "$who")" ]; check "i: no note: $who"
+done
+says "Codex goes on." 5 >> "$HOME/.codex/sessions/2027/01/02/rollout-c-hand.jsonl"
+echo broken > "$HOME/.codex/sessions/2027/01/02/rollout-broken.jsonl"
+run; [ "$(grep -rl '^session_id: c-hand$' "$V/sessions" | wc -l)" -eq 1 ] && [ -n "$(note_with "Codex goes on.")" ]; check "i: the next turn updates the same note"
+[ "$RC" -eq 1 ] && case "$OUT" in *rollout-broken.jsonl*) true ;; *) false ;; esac; check "i: a file that cannot be read is named and stops no other"
+rm "$TMP/closed" "$HOME/.codex/sessions/2027/01/02/rollout-broken.jsonl"
 
 bash "$SUT" disarm >/dev/null && ! grep -q HIMMEL-T3Notes "$TMP/cron.tab"; check "h: switched off"
 CLAUDE_CODE_ENTRYPOINT=t3-code hook after-off '{}'; [ -n "$(note_with "own hook after-off")" ]; check "h: then the agent's own hook writes again"

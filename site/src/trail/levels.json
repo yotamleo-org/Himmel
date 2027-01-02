@@ -297,7 +297,7 @@
       { "id": "pipeline", "what": "Daily: pulls in what you clipped and writes summaries into the vault. Uses your Claude usage.", "offered_when": "a vault exists" },
       { "id": "qmd", "what": "Daily: re-indexes the vault for search. No model usage.", "offered_when": "a vault exists" },
       { "id": "vault-stall", "what": "Every 15 minutes: notices when the vault stops saving itself to git, clears a few known harmless causes, and alerts you.", "offered_when": "a vault exists" },
-      { "id": "t3-notes", "what": "Every 5 minutes: writes a session note into the vault for each T3 Code thread that finished a turn.", "offered_when": "a vault exists" },
+      { "id": "t3-notes", "what": "Every 5 minutes: writes a session note into the vault for each session of every agent, in T3 Code or in a terminal.", "offered_when": "a vault exists" },
       { "id": "doctor", "what": "Daily health check of your install; reports, fixes nothing.", "offered_when": "always" }
     ],
     "left_out": [
