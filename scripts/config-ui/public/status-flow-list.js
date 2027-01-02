@@ -46,7 +46,7 @@ export const STEPS = [
  * waits: [the box whose number waits here, what that number counts]; a text alone when another gate counts it.
  */
 export const GATES = [
-  { id: "small", rows: ["build.small", "upload.pre"], state: "build", t: "Lint and secret scan", d: "Linters, secret scan and private words on the changed lines.", who: "A script on the author’s machine, and again on GitHub" },
+  { id: "small", rows: ["build.small", "upload.pre"], state: "build", t: "Lint and secret scan", d: "Linters, secret scan and private words on the changed lines.", who: "A script on the author’s machine, and again on GitHub", waits: "counted with the proof" },
   { id: "proof", rows: ["build.run", "build.show"], state: "build", t: "Proof", d: "The test fails before the change and passes after it. A recording shows it end to end.", who: "The author, on a test machine", waits: ["build", "in progress or being proven"] },
   { id: "review", rows: ["read.reader"], state: "review", t: "Code review", d: "Reviews the diff for bugs. Cross-family: a different model family than the author.", who: "A reviewer agent, read-only", waits: ["review", "being reviewed"] },
   { id: "judge", rows: ["read.judge"], state: "review", t: "Judge", d: "Does the diff do what the ticket asks, and does the proof show it?", who: "A second agent, read-only", waits: "counted with the code review" },

@@ -30,7 +30,7 @@ check() {
 }
 changed_by_a_fresh_look() {
     local own objects
-    objects=$(g rev-parse --path-format=absolute --git-path objects) && own=$(mktemp -d -t checkout-look.XXXXXX) || return 1  # prim-ok: runs alone, without scripts/lib
+    objects=$(g rev-parse --path-format=absolute --git-path objects) && own=$(mktemp -d -t checkout-look.XXXXXX) || return 1
     (
         trap 'rm -rf "$own"' EXIT
         git init -q "$own/look" && cd "$dir" || exit 1

@@ -156,7 +156,6 @@ while :; do
         address=${machine#* } machine=${machine% *}
         case "$tried" in *" $machine "*) continue ;; esac
         exec 7>>"$leases/$machine.lease" || die 125 "cannot open a lease of Google's machines"
-        # prim-ok: a try-lock held on fd 7 for the whole run; with_lock would wait for a busy machine instead of asking the next one
         if ! flock -n 7; then
             busy=1
             continue

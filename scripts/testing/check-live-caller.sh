@@ -224,7 +224,6 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
   git rev-parse --show-toplevel >/dev/null 2>&1 || exit 2
   git cat-file -e "$ref^{commit}" 2>/dev/null || { echo "check-live-caller: cannot read $ref" >&2; exit 2; }
   lc_load_test_row || exit 2
-  # prim-ok: private tmpdir; fixture trees carry no scripts/lib to source prim.sh from
   tmp=$(if [ -n "${TMPDIR:-}" ]; then mktemp -d "$TMPDIR/live-caller.XXXXXX"; else mktemp -d -t live-caller.XXXXXX; fi) || exit 2
   trap 'rm -rf "$tmp"' EXIT
   : > "$tmp/wired"; : > "$tmp/pending"

@@ -385,6 +385,10 @@ scripts/handover/chief-kit/test-doc-reader-agreement.sh	local	behaviour suite, n
 scripts/handover/chief-kit/test-fleet-manifest.sh	pr	static-gate
 scripts/handover/chief-kit/test-fleet.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/chief-kit/test-gen-briefs.sh	pr	catch:2887
+scripts/handover/chief-kit/test-gen-briefs-b.sh	pr	catch:2887
+scripts/handover/chief-kit/test-gen-briefs-c.sh	pr	catch:2887
+scripts/handover/chief-kit/test-gen-briefs-d.sh	pr	catch:2887
+scripts/handover/chief-kit/test-gen-briefs-e.sh	pr	catch:2887
 scripts/handover/chief-kit/test-gen-judge-brief.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/chief-kit/test-gh-read.sh	pr	trust-path
 scripts/handover/chief-kit/test-go.sh	pr	trust-path
@@ -498,9 +502,11 @@ scripts/handover/test-librarian.sh	local	behaviour suite, new
 scripts/handover/test-merge-fork-pr.sh	pr	trust-path
 scripts/handover/test-merge-forward-check.sh	pr	trust-path
 scripts/handover/test-merge-on-green-b.sh	pr	guard
+scripts/handover/test-merge-on-green-d.sh	pr	guard
 scripts/handover/test-merge-on-green-jira-end-state.sh	pr	guard
 scripts/handover/test-merge-on-green-static-recheck.sh	pr	guard
 scripts/handover/test-merge-on-green.sh	pr	guard
+scripts/handover/test-merge-on-green-c.sh	pr	guard
 scripts/handover/test-move-renamed-dirs.sh	local	behaviour suite for a one-slice move tool
 scripts/handover/test-pr-merge.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/test-pr-open.sh	local	behaviour suite, 0 catches in the 400-PR audit window
@@ -934,6 +940,8 @@ scripts/setup/test-ensure-tools.sh	local	behaviour suite, 0 catches in the 400-P
 scripts/setup/test-fill-env.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/setup/test-migrate-env-config.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/setup/test-migrate-env.sh	local	behaviour suite, new in the v1.1.3 env migration
+scripts/setup/test-migrate-env-b.sh	local	behaviour suite, new in the v1.1.3 env migration
+scripts/setup/test-migrate-env-c.sh	local	behaviour suite, new in the v1.1.3 env migration
 scripts/setup/test-onboard-telegram.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/setup/test-setup-preflight.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/skill-index/test-ensure-skill-index.sh	local	behaviour suite, 0 catches in the 400-PR audit window

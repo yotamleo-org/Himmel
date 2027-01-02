@@ -200,7 +200,7 @@ done
 [ -n "$DOC" ] || printf 'judge-request-prep: no JUDGE-REQUEST %s %s in a worker document of the fleet manifests under %s; judging the live head\n' "$PR" "$HEAD_SHA" "$BUCKET" >&2
 
 mkdir -p "$OUT" || die "cannot create $OUT"
-RUN="$(mktemp -d "$OUT/$QID-${HEAD_SHA:0:7}.XXXXXX")" || die "cannot create a run directory under $OUT"  # prim-ok: the template is under --out-dir, not the system temp dir
+RUN="$(mktemp -d "$OUT/$QID-${HEAD_SHA:0:7}.XXXXXX")" || die "cannot create a run directory under $OUT"
 SUP_JSON="$(printf '%s\n' "${SUPERSEDES[@]+"${SUPERSEDES[@]}"}" | jq -R . | jq -s 'map(select(length>0))')"
 jq -n --arg q "$QID" --arg t "$KEY" --argjson pr "$PR" --arg h "$HEAD_SHA" --arg ad "$DOC" \
     --argjson sup "$SUP_JSON" --arg ruling "$RULING" --arg dc "$DELTA_CLASS" --arg rj "$REJUDGE" \

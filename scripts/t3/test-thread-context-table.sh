@@ -177,6 +177,7 @@ INSERT INTO orchestration_v2_projection_turn_items (turn_item_id, run_id, type, 
   ('i3', 'run:t3:5', 'error', '{"failure":{"class":"provider_error","code":"x"}}', '2026-12-02T03:00:00Z'),
   ('i4', 'run:t5:1', 'error', '{"failure":{"class":"bad class\ttab","code":"ok-1","resetAt":"soon"}}', '2026-12-02T04:00:00Z'),
   ('i5', 'run%3A:t7:2', 'error', '{"failure":{"class":"transport_error","code":-32603}}', '2026-12-02T05:00:00Z');
+UPDATE orchestration_v2_projection_turn_items SET thread_id = (SELECT r.thread_id FROM orchestration_v2_projection_runs r WHERE r.run_id = orchestration_v2_projection_turn_items.run_id);
 SQL
 printf '%s\n' '{"workers":[{"t3_thread":"t2"},{"t3_thread":"t3"},{"t3_thread":"t5"},{"t3_thread":"t7"},{"t3_thread":"foreign-1"}]}' > "$T3_SEND_PROJECT/chief.fleet.json" || exit 1
 rows=$(bash "$HERE/thread-context-table.sh" --doc "$T3_SEND_PROJECT/chief.md" --failed) || rows=""
@@ -239,6 +240,11 @@ CREATE TABLE {P}turn_items (turn_item_id TEXT PRIMARY KEY, thread_id TEXT, run_i
   ordinal INTEGER, type TEXT, status TEXT, updated_at TEXT, payload_json TEXT);
 CREATE TABLE orchestration_events (sequence INTEGER PRIMARY KEY, aggregate_kind TEXT, stream_id TEXT,
   application_event_version INTEGER, event_type TEXT);
+CREATE INDEX {P}turn_items_thread_type_idx ON {P}turn_items(thread_id, type, status);
+CREATE INDEX {P}runs_thread_status_idx ON {P}runs(thread_id, status);
+CREATE INDEX idx_orchestration_events_application_sequence ON orchestration_events(application_event_version, sequence);
+CREATE INDEX idx_orchestration_events_agent_stream_sequence ON orchestration_events(stream_id, sequence)
+  WHERE application_event_version = 2 AND aggregate_kind = 'thread';
 """
 db = sqlite3.connect(path)
 db.executescript(SCHEMA)
@@ -514,6 +520,22 @@ while IFS=$'\t' read -r pth comp ex; do
     want=$(sqlite3 "$work/ext.db" "SELECT (SELECT COUNT(*) FROM orchestration_v2_projection_turn_items i LEFT JOIN orchestration_v2_projection_runs r ON r.run_id = i.run_id WHERE i.provider_thread_id = '$pth' AND i.type = 'compaction' AND i.status = 'completed' AND COALESCE(r.status, '') <> 'rolled_back'), (SELECT COUNT(*) FROM orchestration_v2_projection_runs WHERE provider_thread_id = '$pth' AND status <> 'queued' AND payload_json ->> '\$.startedAt' IS NOT NULL)")
     [[ "$want" == "$comp|$ex" ]] || { printf 'FAIL: keys for %s are %s|%s, direct %s\n' "$pth" "$comp" "$ex" "$want" >&2; fails=$((fails + 1)); }
 done < <(jq -r '.[] | select(.provider_thread_id != null) | [.provider_thread_id, .compactions, .executed_runs] | @tsv' "$work/ext.json")
+
+cat > "$work/sqlite-plan.sh" <<WRAP
+#!/usr/bin/env bash
+sqlite3 -readonly "$work/ext.db" "EXPLAIN QUERY PLAN \${@: -1}" >> "$work/plans"
+exec sqlite3 "\$@"
+WRAP
+chmod +x "$work/sqlite-plan.sh"
+for how in --failed --json; do
+    args=(--json)
+    [ "$how" = --json ] || args=(--failed --doc "$T3_SEND_PROJECT/chief.md" --manifest "$fx/ext.fleet.json")
+    : > "$work/plans"
+    check "TC13-answers$how" env T3_CTX_SQLITE3="$work/sqlite-plan.sh" T3_CTX_DB="$work/ext.db" T3_CTX_CACHE="$work/plan$how.json" bash "$HERE/thread-context-table.sh" "${args[@]}"
+    check "TC13-items$how" grep -qE 'SEARCH .*turn_items_thread_type_idx \(thread_id=\? AND type=\?' "$work/plans"
+    check "TC13-no-search-of-the-whole-store$how" bash -c '! grep -E "SCAN .*\\bi\\b|application_sequence" "$1"' _ "$work/plans"
+done
+check TC13-events grep -qE 'SEARCH .*agent_stream_sequence \(stream_id=\?' "$work/plans"
 
 sqlite3 "$work/ext.db" "UPDATE orchestration_v2_projection_threads SET title = COALESCE(title, '') || ' SECRET-TITLE-MARKER'" || exit 1
 { on ext --json; on ext --table; } > "$work/titles.out" 2>&1

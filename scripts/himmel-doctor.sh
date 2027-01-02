@@ -266,10 +266,8 @@ check_c4() {
     # shellcheck source=scripts/lib/forge.sh
     # shellcheck disable=SC1091
     . "$REPO_ROOT/scripts/lib/forge.sh"
-    local forge; forge="$(unset FORGE; forge_detect 2>/dev/null)" || forge=""
-    if [ "$forge" = bitbucket ]; then
-        emit INFO C4-forge "this repo's origin is Bitbucket — /commit-push-pr hardcodes 'gh pr create' and will not open a PR here" "use the handover forge seam (scripts/handover/pr-open.sh → scripts/bitbucket/ CLI)"
-    fi
+    local dropped; dropped="$(project_mode_dropped)"
+    [ -z "$dropped" ] || emit INFO C4-forge "$dropped" "remove FORGE=bitbucket, or git config --unset himmel.forge"
 }
 
 check_c5() {
@@ -3354,8 +3352,14 @@ check_c72_design_mcp_auth() {
     fi
 }
 
+_c73_newest_release_of_maker() {
+    case "${1##*/}" in
+        coderabbit|cr) curl -fsS --max-time 10 https://cli.coderabbit.ai/releases/latest/VERSION 2>/dev/null | tr -d '[:space:]' ;;
+    esac
+}
+
 check_c73_bun_compiled() {
-    local vfile="${HIMMEL_DOCTOR_BUN_VERSION_FILE:-$REPO_ROOT/.bun-version}" pin dirs d f emb scanned=0 stale=0 snoozed=0
+    local vfile="${HIMMEL_DOCTOR_BUN_VERSION_FILE:-$REPO_ROOT/.bun-version}" pin dirs d f emb have newest scanned=0 stale=0 snoozed=0
     local min_kb="${HIMMEL_DOCTOR_BUN_MIN_KB:-10240}" home="${HOME:-}"
     local ack_file="${HIMMEL_DOCTOR_ACK_FILE:-${HOME:-}/.claude/himmel/doctor-ack.txt}"
     local -a dirlist=()
@@ -3374,6 +3378,12 @@ check_c73_bun_compiled() {
             if [ "$emb" != "$pin" ] && [ "$(printf '%s\n%s\n' "$emb" "$pin" | sort -V | head -1)" = "$emb" ]; then
                 if [ -f "$ack_file" ] && grep -qxF "C73-bun-compiled $f $emb" "$ack_file" 2>/dev/null; then
                     emit INFO C73-bun-compiled "$f embeds Bun $emb, older than .bun-version $pin -- snoozed by the operator in $ack_file until a build embeds a different Bun"
+                    snoozed=$((snoozed+1))
+                    continue
+                fi
+                newest="$(_c73_newest_release_of_maker "$f")" || newest=""
+                if [ -n "$newest" ] && have="$("$f" --version 2>/dev/null </dev/null)" && [ "$have" = "$newest" ]; then
+                    emit INFO C73-bun-compiled "$f embeds Bun $emb, older than .bun-version $pin; $have is the newest release its maker offers, so there is nothing to update yet"
                     snoozed=$((snoozed+1))
                     continue
                 fi
@@ -5224,7 +5234,7 @@ check_c132_given_scopes() {
 }
 
 check_c133_user_residue() {
-    local id=C133-user-residue node_bin rows keys k
+    local id=C133-user-residue node_bin rows keys k gone="" scope market="$REPO_ROOT/marketplace/.claude-plugin/marketplace.json"
     command -v jq >/dev/null 2>&1 || { emit INFO "$id" "jq not on PATH -- user residue scan skipped"; return 0; }
     node_bin="$(resolve_node 2>/dev/null)" || { emit INFO "$id" "no node -- user residue scan skipped"; return 0; }
     [ -r "$SETTINGS" ] || { emit OK "$id" "no user settings file"; return 0; }
@@ -5239,8 +5249,25 @@ check_c133_user_residue() {
         k="$(printf '%s' "$keys" | sed 's/^ARMAUTOMERGE$/ARMAUTOMERGE (live: merge-on-green reads it)/' | tr '\n' ',' | sed 's/,$//; s/,/, /g')"
         emit INFO "$id" "operator-set keys in the user env, which himmel never moves: $k"
     fi
+    scope="$(install_answer '.scope // empty')"
+    if [ "$scope" = user ]; then
+        gone="$(jq -r --slurpfile m "$market" '($m[0].plugins | map(.name + "@himmel")) as $now
+            | (.enabledPlugins // {}) | to_entries[] | select(.value == true) | .key | select(endswith("@himmel")) | select(. as $k | $now | index($k) | not)' "$SETTINGS" 2>/dev/null)" \
+            || { emit WARN "$id" "could not compare the plugins in $SETTINGS with the ones himmel ships ($market)" "look whether both files are there and hold valid JSON"; return 0; }
+        if [ -n "$gone" ]; then
+            while IFS= read -r k; do
+                emit WARN "$id" "himmel no longer ships the plugin $k, and it is still switched on for this user" \
+                    "claude plugin uninstall $k --scope user"
+            done <<<"$gone"
+            return 0
+        fi
+    fi
     if [ -z "$rows" ]; then
         emit OK "$id" "no himmel entry in the user settings file"
+        return 0
+    fi
+    if [ "$scope" = user ]; then
+        emit OK "$id" "himmel is installed for the whole user here, so its entries in the user settings file belong to it"
         return 0
     fi
     while IFS= read -r k; do
@@ -5363,7 +5390,7 @@ plugin-authoring [runtime: built-in cc-plugin-plugin-authoring plugin of the Cla
 
 check_c101_guard_refusals() {
     command -v jq >/dev/null 2>&1 || { emit INFO C101-guard-refusals "jq not on PATH -- guard refusal rows not read"; return 0; }
-    local file="${HIMMEL_GUARD_REFUSALS_LOG:-}" rows classes mirror guard rule inst count found unowned=0 total=0
+    local file="${HIMMEL_GUARD_REFUSALS_LOG:-}" rows classes mirror guard rule inst count found unowned=0 total=0 old="" n
     [ -n "$file" ] || file="$(ledger_registry_path guard-refusals)" \
         || { emit INFO C101-guard-refusals "ledger registry unreadable -- guard-refusals path unknown"; return 0; }
     if [ ! -e "$file" ]; then
@@ -5374,12 +5401,19 @@ check_c101_guard_refusals() {
         def token: if type != "string" then "non-token" elif . == "" then "-" elif test("\\A[A-Za-z0-9_.,:-]{1,120}\\z") then . else "non-token" end;
         fromjson? | objects | select(.kind == "refusal" and has("guard") and has("rule"))
         | .rule |= (if type == "string" then sub(" \\((env|session-db)\\)\\z"; "") else . end)
-        | [(.guard | token), (.rule | token), (.instance // "" | token)] | @tsv' "$file" 2>/dev/null)"; then
+        | [(.guard | token), (.rule | token), (.instance // "" | token), (if ((.ts | fromdateiso8601?) // now) < (now - 604800) then "old" else "new" end)] | @tsv' "$file" 2>/dev/null)"; then
         emit INFO C101-guard-refusals "$file could not be read -- not judged"
         return 0
     fi
     if [ -z "$rows" ]; then
         emit OK C101-guard-refusals "no guard refusal rows in $file"
+        return 0
+    fi
+    n="$(printf '%s\n' "$rows" | awk -F'\t' '{ k = $1 FS $2 FS $3; all[k]; if ($4 == "new") new[k] } END { for (k in all) if (!(k in new)) n++; print n + 0 }')"
+    [ "$n" -eq 0 ] || old=" ($n older kind(s), last seen more than 7 days ago, not judged)"
+    rows="$(printf '%s\n' "$rows" | awk -F'\t' '$4 == "new" { print $1 FS $2 FS $3 }')"
+    if [ -z "$rows" ]; then
+        emit OK C101-guard-refusals "no guard refusal in the last 7 days$old"
         return 0
     fi
     mirror="$(. "$SELF_DIR/lib/jira-project.sh" 2>/dev/null && jira_mirror_dir 2>/dev/null)" || mirror=""
@@ -5398,10 +5432,10 @@ check_c101_guard_refusals() {
         fi
         [ "$found" = 0 ] && continue
         unowned=$((unowned + 1))
-        emit WARN C101-guard-refusals "guard refusal class with no owning open ticket: guard=$guard rule=$rule instance=$inst count=$count" \
+        emit WARN C101-guard-refusals "guard refusal class with no owning open ticket: guard=$guard rule=$rule instance=$inst count=$count in the last 7 days$old" \
             "find the open ticket that owns it and name this guard and rule in its text, or file one"
     done <<< "$classes"
-    [ "$unowned" -gt 0 ] || emit OK C101-guard-refusals "every guard refusal class ($total) is named by an open ticket"
+    [ "$unowned" -gt 0 ] || emit OK C101-guard-refusals "every guard refusal class of the last 7 days ($total) is named by an open ticket$old"
 }
 
 _c101_word() {
@@ -5426,20 +5460,35 @@ _c101_owned() {
     return 1
 }
 
+profile_answer() {
+    PROFILE_RC="$3" PROFILE_OUT="" PROFILE_ERR=""
+    if [ -f "$1/$2.rc" ]; then
+        read -r PROFILE_RC < "$1/$2.rc"
+        IFS= read -r PROFILE_OUT < "$1/$2.out"
+        IFS= read -r PROFILE_ERR < "$1/$2.err"
+    else
+        IFS= read -r PROFILE_ERR < "$1/err"
+        [ "$PROFILE_RC" != 0 ] || PROFILE_RC="none (no answer was written)"
+    fi
+}
+
 check_c104_agy_profiles() {
     local prog="${HIMMEL_DOCTOR_AGY_PROFILES:-$REPO_ROOT/scripts/t3/antigravity-profiles.sh}"
-    local err names rc p out first reason
+    local each err names rc whole p out first reason
     [ -f "$prog" ] || return 0
-    err="$(mktemp "${TMPDIR:-/tmp}/c104.XXXXXX" 2>/dev/null)" || { emit WARN C104-agy-profiles "mktemp failed -- the Antigravity profiles were not read"; return 0; }
+    # shellcheck source=lib/prim.sh
+    . "$SELF_DIR/lib/prim.sh"
+    each="$(tmpdir)" || { emit WARN C104-agy-profiles "no scratch folder -- the Antigravity profiles were not read"; return 0; }
+    err="$each/err"
     names="$(bash "$prog" --list 2>"$err")"; rc=$?
     if [ "$rc" -ne 0 ]; then
         emit WARN C104-agy-profiles "antigravity-profiles.sh --list failed rc=$rc: $(head -n 1 "$err")" "run it to see why: bash $prog --list"
-        rm -f "$err"
+        rm -rf "${each:?}"
         return 0
     fi
+    bash "$prog" --check --each "$each" >/dev/null 2>"$err"; whole=$?
     for p in $names; do
-        out="$(bash "$prog" --check --profile "$p" 2>"$err")"; rc=$?
-        first="${out%%$'\n'*}"
+        profile_answer "$each" "$p" "$whole"; rc="$PROFILE_RC"; first="$PROFILE_OUT"
         case "$rc" in
             0) emit OK C104-agy-profiles "antigravity_$p: profile home current" ;;
             1)
@@ -5450,17 +5499,18 @@ check_c104_agy_profiles() {
                     emit WARN C104-agy-profiles "$first" "bash scripts/t3/antigravity-profiles.sh --apply --profile $p (operator) or /himmel-ops:himmel-update"
                 fi
                 ;;
-            *) emit WARN C104-agy-profiles "antigravity_$p: --check exited rc=$rc: $(head -n 1 "$err")" "run: bash $prog --check --profile $p" ;;
+            *) emit WARN C104-agy-profiles "antigravity_$p: --check exited rc=$rc: $PROFILE_ERR" "run: bash $prog --check --profile $p" ;;
         esac
     done
-    rm -f "$err"
+    rm -rf "${each:?}"
 }
 
 check_c107_codex_profiles() {
     local prog="${HIMMEL_DOCTOR_CODEX_PROFILES:-$REPO_ROOT/scripts/codex/codex-profiles.sh}"
     local root="${HIMMEL_CODEX_PROFILE_ROOT:-$HOME/.himmel/codex-profiles}"
     local base="${CODEX_HOME:-$HOME/.codex}" settings="${T3CODE_HOME:-$HOME/.t3}/userdata/settings.json"
-    local names entries rc p out first shared=no
+    local names entries states rc whole p each first shared=no
+    local -a asked=()
     [ -f "$prog" ] || return 0
     if [ -e "$base/skills/himmel-roles" ] || [ -L "$base/skills/himmel-roles" ] ||
         { [ -f "$base/config.toml" ] && [ ! -L "$base/config.toml" ] &&
@@ -5483,25 +5533,36 @@ check_c107_codex_profiles() {
         emit WARN C107-codex-profiles "codex-profiles.sh --list failed rc=$rc: ${names%%$'\n'*}" "run it to see why: bash $prog --list"
         return 0
     fi
+    states="$(jq -r 'to_entries[] | "\(.key)=\(.value)"' <<< "$entries")"
+    # shellcheck source=lib/prim.sh
+    . "$SELF_DIR/lib/prim.sh"
+    each="$(tmpdir)" || { emit WARN C107-codex-profiles "no scratch folder -- the Codex profiles were not read"; return 0; }
     for p in $names; do
-        case "$(jq -r --arg id "codex_$p" '.[$id]' <<< "$entries")" in
-            true) emit INFO C107-codex-profiles "codex_$p uses the old form with its own Codex home"; continue ;;
-            false) ;;
+        case $'\n'"$states"$'\n' in
+            *$'\n'"codex_$p=true"$'\n'*) emit INFO C107-codex-profiles "codex_$p uses the old form with its own Codex home"; continue ;;
+            *$'\n'"codex_$p=false"$'\n'*) ;;
             *)
                 if [ -d "$root/$p" ]; then
                     emit INFO C107-codex-profiles "codex_$p has an old profile home at $root/$p"
                 fi
                 [ "$shared" = yes ] || continue ;;
         esac
-        out="$(bash "$prog" --check --profile "$p" 2>&1)"; rc=$?
-        first="$(awk '/^NOT OK codex_/ { print; exit }' <<<"$out")"
-        first="${first:-${out%%$'\n'*}}"
+        asked+=(--profile "$p")
+    done
+    whole=0
+    [ "${#asked[@]}" -eq 0 ] || { bash "$prog" --check --each "$each" "${asked[@]}" >/dev/null 2>"$each/err"; whole=$?; }
+    for p in ${asked[@]+"${asked[@]}"}; do
+        [ "$p" != --profile ] || continue
+        profile_answer "$each" "$p" "$whole"; rc="$PROFILE_RC"
+        first="$PROFILE_OUT"
+        case "$first" in "NOT OK "*) ;; *) first="${PROFILE_ERR:-$first}" ;; esac
         case "$rc" in
             0) emit OK C107-codex-profiles "codex_$p: shared role skills current" ;;
             1) emit WARN C107-codex-profiles "$first" "bash scripts/codex/codex-profiles.sh --apply (operator) or /himmel-ops:himmel-update" ;;
             *) emit WARN C107-codex-profiles "codex_$p: --check exited rc=$rc: $first" "run: bash $prog --check --profile $p" ;;
         esac
     done
+    rm -rf "${each:?}"
 }
 
 check_c154_t3_entries() {
@@ -5980,141 +6041,6 @@ check_c118_sudo_chat() {
     fi
 }
 
-_c119_no_spec() {
-    local out="" rc=0 pk cli node_bin mirror k
-    if [ -n "${HIMMEL_DOCTOR_SPEC_CHECK_PROBE:-}" ]; then
-        out="$(bash "$HIMMEL_DOCTOR_SPEC_CHECK_PROBE" "$@" 2>/dev/null)" || rc=$?  # swallow-ok: a failed read prints UNREAD below, never a clean answer
-    else
-        load_dotenv --root "$REPO_ROOT" JIRA_PROJECT_KEY >/dev/null 2>&1 || true
-        pk="${JIRA_PROJECT_KEY:-}"
-        cli="$REPO_ROOT/scripts/jira/dist/index.js"
-        [ -f "$cli" ] || cli="$STATION_ROOT/scripts/jira/dist/index.js"
-        node_bin="$(resolve_node 2>/dev/null)" || { echo "UNREAD node was not found"; return 1; }
-        { [ -n "$pk" ] && [ -f "$cli" ]; } || { echo "UNREAD needs JIRA_PROJECT_KEY and the built jira CLI"; return 1; }
-        mirror="$(. "$SELF_DIR/lib/jira-project.sh" 2>/dev/null && jira_mirror_dir 2>/dev/null)" || mirror=""  # swallow-ok: no mirror path leaves the CLI's own default
-        out="$(JIRA_PROJECT_KEY="$pk" ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 30} "$node_bin" "$cli" release spec-check ${mirror:+--mirror "$mirror"} "$@" 2>/dev/null)" || rc=$?  # swallow-ok: a failed read prints UNREAD below, never a clean answer
-    fi
-    if [ "$rc" -ne 0 ] && [ "$rc" -ne 1 ]; then echo "UNREAD spec-check exited $rc"; return 1; fi
-    for k in "$@"; do
-        grep -qE "^(SPEC ok|SPEC-STALE|NO-SPEC|SPEC-NEEDS-OPERATOR|SPEC-SIGNER-UNKNOWN) $k( |\$)" <<< "$out" \
-            || { echo "UNREAD spec-check printed no line for $k"; return 1; }
-    done
-    printf '%s\n' "$out" | sed -n 's/^NO-SPEC \([A-Z][A-Z0-9]*-[0-9][0-9]*\)\( .*\)\{0,1\}$/\1/p'
-}
-
-_c119_report() {
-    local id="$1" what="$2" pairs="$3" remedy="$4" n list
-    n="$(printf '%s\n' "$pairs" | grep -c .)"
-    list="$(printf '%s\n' "$pairs" | head -20 | awk -F'\t' '{ printf "%s%s (%s)", (NR > 1 ? "; " : ""), $1, $2 }')"
-    [ "$n" -le 20 ] || list="$list; +$((n - 20)) more"
-    emit WARN "$id" "$n $what: $list" "$remedy"
-}
-
-check_c119_unsigned_ready() {
-    local root buckets="" b rows="" out rc pairs="" nokey=0 unread=0 line stem k any=0 f sl="$SELF_DIR/handover/sign-launch.sh"
-    if [ -n "${HIMMEL_BUCKET_DIR:-}" ]; then
-        buckets="$HIMMEL_BUCKET_DIR"
-    else
-        load_dotenv --root "$REPO_ROOT" HANDOVER_DIR >/dev/null 2>&1 || true
-        root="$(doctor_handover_root 2>/dev/null)" || root=""
-        [ -z "$root" ] || buckets="$(ls -d "$root"/*/himmel 2>/dev/null)"  # swallow-ok: no bucket reads as nothing to judge
-    fi
-    if [ -z "$buckets" ]; then
-        emit INFO C119-unsigned-ready "no handover bucket resolved -- READY-TO-SIGN bullets not checked"
-        return 0
-    fi
-    while IFS= read -r b; do
-        [ -d "$b" ] || continue
-        for f in "$b"/*.md; do
-            case "${f##*/}" in *-chief.md | *.triage.md) continue ;; esac
-            ! grep -qs 'READY-TO-SIGN' "$f" || any=1
-        done
-        out="$(bash "$sl" list --bucket "$b" 2>&1)"; rc=$?
-        if [ "$rc" -ne 0 ]; then
-            emit INFO C119-unsigned-ready "READY-TO-SIGN bullets found but not judged: ${out#*UNREAD }"
-            return 0
-        fi
-        [ -z "$out" ] || rows="$rows$out"$'\n'
-    done <<< "$buckets"
-    while IFS= read -r line; do
-        [ -n "$line" ] || continue
-        case "$line" in
-            NOKEY\ *) nokey=$((nokey + 1)) ;;
-            UNREAD\ *) unread=$((unread + 1)) ;;
-            CONFLICT\ *)
-                k="${line#* }"; stem="${k#* }"; stem="${stem%% *}"; stem="${stem##*/}"; stem="${stem%.md}"
-                pairs="$pairs${k%% *}"$'\t'"its documents disagree ($stem and another)"$'\n' ;;
-            STALE\ *) pairs="$pairs${line#STALE }"$'\t'"its sign record is stale"$'\n' ;;
-            REVIEW\ * | NOFILES\ *)
-                k="${line#* }"; stem="${k#* }"; stem="${stem##*/}"; stem="${stem%.md}"
-                pairs="$pairs${k%% *}"$'\t'"$stem"$'\n' ;;
-            MULTI\ *)
-                k="${line#* }"; stem="${k#* }"; stem="${stem##*/}"; stem="${stem%.md}"
-                for k in $(printf '%s' "${k%% *}" | tr ',' ' '); do pairs="$pairs$k"$'\t'"$stem"$'\n'; done ;;
-            *)
-                k="${line%%$'\t'*}"; stem="${line#*$'\t'}"; stem="${stem%%$'\t'*}"; stem="${stem##*/}"; stem="${stem%.md}"
-                pairs="$pairs$k"$'\t'"$stem"$'\n' ;;
-        esac
-    done <<< "$rows"
-    pairs="$(printf '%s' "$pairs" | LC_ALL=C sort -u)"
-    [ "$nokey" -eq 0 ] || emit INFO C119-unsigned-ready "$nokey READY-TO-SIGN bullet(s) name no valid ticket key (in a keys= field or the document name) -- not judged"
-    [ "$unread" -eq 0 ] || emit INFO C119-unsigned-ready "$unread worker document(s) could not be read -- not judged"
-    if [ -z "$pairs" ]; then
-        [ "$nokey" -gt 0 ] || [ "$unread" -gt 0 ] && return 0
-        if [ "$any" = 1 ]; then
-            emit OK C119-unsigned-ready "every design marked READY-TO-SIGN has a sign record"
-        else
-            emit OK C119-unsigned-ready "no worker document holds a READY-TO-SIGN bullet"
-        fi
-        return 0
-    fi
-    _c119_report C119-unsigned-ready "design(s) marked READY-TO-SIGN have no sign record (spec-check NO-SPEC)" "$pairs" \
-        "sign them, or have a signing helper in a T3 thread sign them; bash scripts/handover/sign-launch.sh list names their documents"
-}
-
-check_c120_build_unsigned() {
-    local mirror f labels cat key pairs="" allkeys res rc nospec="" k
-    mirror="$(. "$SELF_DIR/lib/jira-project.sh" 2>/dev/null && jira_mirror_dir 2>/dev/null)" || mirror=""  # swallow-ok: no mirror path reads as no mirror below
-    if [ -z "$mirror" ] || [ ! -d "$mirror" ] || ! compgen -G "$mirror/*.md" >/dev/null; then
-        emit INFO C120-build-unsigned "no Jira mirror to read phase:build tickets from -- not judged" \
-            "build the mirror (docs/internals/jira-plugin.md), then re-run"
-        return 0
-    fi
-    while IFS= read -r f; do
-        [ -n "$f" ] || continue
-        labels="$(sed -n '2,/^---[[:space:]]*$/p' "$f" | sed -n 's/^labels:[[:space:]]*//p' | head -n 1)"
-        cat="$(sed -n '2,/^---[[:space:]]*$/p' "$f" | sed -n 's/^statusCategory:[[:space:]]*"\(.*\)"[[:space:]]*$/\1/p' | head -n 1)"
-        case "$labels" in *'"phase:build"'*'"core"'* | *'"core"'*'"phase:build"'*) ;; *) continue ;; esac
-        [ "$cat" != Done ] || continue
-        key="$(sed -n '2,/^---[[:space:]]*$/p' "$f" | sed -n 's/^key:[[:space:]]*"\(.*\)"[[:space:]]*$/\1/p' | head -n 1)"
-        [[ $key =~ ^[A-Z][A-Z0-9]*-[0-9]+$ ]] || continue
-        pairs="$pairs$key"$'\n'
-    done < <(grep -rlE --include='*.md' '^labels: \[.*"phase:build"' "$mirror" 2>/dev/null)
-    pairs="$(printf '%s' "$pairs" | LC_ALL=C sort -u)"
-    if [ -z "$pairs" ]; then
-        emit OK C120-build-unsigned "no open core ticket is in phase:build"
-        return 0
-    fi
-    allkeys="$(printf '%s\n' "$pairs" | tr '\n' ' ')"
-    # shellcheck disable=SC2086  # the keys are validated words
-    res="$(_c119_no_spec $allkeys)"; rc=$?
-    if [ "$rc" -ne 0 ]; then
-        emit INFO C120-build-unsigned "core phase:build tickets found but not judged: ${res#UNREAD }"
-        return 0
-    fi
-    while IFS= read -r k; do
-        [ -n "$k" ] || continue
-        nospec="$nospec$k"$'\t'"phase:build, core"$'\n'
-    done <<< "$res"
-    nospec="${nospec%$'\n'}"
-    if [ -z "$nospec" ]; then
-        emit OK C120-build-unsigned "every open core ticket in phase:build has a sign record"
-        return 0
-    fi
-    _c119_report C120-build-unsigned "core ticket(s) in phase:build have no sign record (spec-check NO-SPEC), so the build may rest on a claim nobody signed" "$nospec" \
-        "read each ticket's sign claim, then get the design signed (SIGN-REQUEST to the live signing chief, else the main chief) or move the ticket back to phase:design"
-}
-
 check_c121_reviewer_effort() {
     command -v jq >/dev/null 2>&1 || { emit INFO C121-reviewer-effort "jq not on PATH -- reviewer effort not checked"; return 0; }
     local reg ledger common rows slug model effort last seen bad="" good=""
@@ -6412,17 +6338,20 @@ run_heavy() {
 }
 
 heavy_join() {
-    local pid id label rows rc row n
+    local pid id label rows rc n sev key msg remedy parsed us rs=$'\036' nl=$'\n'
+    us="$(printf '\037')"
     while IFS='|' read -r pid id label rows; do
         [ -n "$pid" ] || continue
         wait "$pid"; rc=$?
         n=0
-        while IFS= read -r row; do
-            [ -n "$row" ] || continue
+        parsed="$(jq -rR 'fromjson? | [.sev, .id, .msg, .remedy] | map(tostring | gsub("\n"; "\u001e")) | join("\u001f")' "$rows")" || HEAVY_INCOMPLETE=1
+        while IFS="$us" read -r sev key msg remedy; do
+            [ -n "$sev" ] || continue
             n=$((n+1))
-            case "$row" in *"not judged healthy: looked at "*|*"SWEEP-ERROR (sweep) partial"*) HEAVY_INCOMPLETE=1 ;; esac
-            emit "$(jq -r '.sev' <<< "$row")" "$(jq -r '.id' <<< "$row")" "$(jq -r '.msg' <<< "$row")" "$(jq -r '.remedy' <<< "$row")"
-        done < "$rows"
+            case "$msg$remedy" in *"not judged healthy: looked at "*|*"SWEEP-ERROR (sweep) partial"*) HEAVY_INCOMPLETE=1 ;; esac
+            msg="${msg//$rs/$nl}" remedy="${remedy//$rs/$nl}"
+            emit "$sev" "$key" "$msg" "$remedy"
+        done <<< "$parsed"
         if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
             HEAVY_INCOMPLETE=1; emit WARN "$label" "TIMEOUT: check $id hung past its ${HEAVY_T}s bound -- skipped, not judged healthy" \
                 "bash scripts/himmel-doctor.sh --only $id   # run it alone; HIMMEL_DOCTOR_HEAVY_TIMEOUT=<secs> raises the bound"
@@ -6615,8 +6544,6 @@ run_check C106 check_c106_untracked_agent_files
 run_check C107 check_c107_codex_profiles
 run_check C117 check_c117_telegram_old_keys
 run_check C118 check_c118_sudo_chat
-run_check C119 check_c119_unsigned_ready
-run_check C120 check_c120_build_unsigned
 run_check C121 check_c121_reviewer_effort
 run_check C122 check_c122_user_scope
 run_check C123 check_c123_harness_sources

@@ -27,7 +27,7 @@ dry-run first, then, once confirmed, runs the `himmelctl` command printed under 
 | Models and tools for handed-out work | the local lane overlay `lanes.local.json`, through `himmelctl config set lanes.<id>` | next time work is handed to a lane |
 | Auto-ship steps | `HIMMEL_INITIATIVE` in `~/.himmel/himmel.conf` (or `himmel.conf.local` when that file sets the key), through `himmelctl config set initiative.<step>` | the next Claude Code or Codex session |
 | Scheduled jobs | the job's crontab entry, through its `*-cadence.sh arm` or `disarm` | at the next scheduled run |
-| Tickets and commits (Configure, Project settings tile) | `.himmel/project.conf` of the chosen project, through `himmelctl config set` or `reset` in its folder; only names and values from the settings list are taken | your next commit |
+| Tickets and commits (Configure, Project settings tile) | `.himmel/project.conf` of the chosen project, or the setting for all projects, through `himmelctl config set` or `reset` in its folder; only names and values from the settings list are taken | your next commit |
 | Folders: handover notes and the luna vault (Configure, Project scope tile) | `HANDOVER_DIR` and `LUNA_VAULT_PATH` in `~/.himmel/himmel.conf`, through `himmelctl config set handover.root` or `luna.vaultPath`; an absolute path with no `.` or `..` part, quote, `#`, `$`, backslash or control character | the next command or session that reads it |
 | Worker limit (Configure, Project scope tile) | The row is read-only. It shows the current and default limits. To change the limit, edit `~/.himmel/config.json` `.policy.HIMMEL_FLEET_CAP`; a legacy `.env` line still applies until that key is set, and a value exported in the shell that launches a worker is ignored | the next worker launch |
 | VM mode (Configure, Project scope tile) | the `vm` section of the himmel config file in `~/.himmel`: `local`, `remote` (ssh target, port, identity) or `none`; validated before the write | the next VM proof run |
@@ -44,9 +44,12 @@ Configure is one page with six group tiles: Project settings, Secrets, Review, T
 the open one rides the address (`#/config?tile=tracker`). Under the tile row, a Check this install strip runs the doctor
 (see below); it hides while a tile is open and shows again when the tile closes. The old Settings and Setup pages are gone: `#/setup` lands here with the Secrets
 tile open, and the install hand-off link below still works. Triage and the inventory moved to the Health page (What is broken, Every item checked).
-**Project settings** holds the choices a project was set up with, such as its ticket system. Pick the project, change what you want
-and press **Save**: the page lists old and new values before the click, says per setting whether it was saved, and **Undo** takes the
-last save back. The list comes from `himmelctl config list`, so a new setting shows up there by itself.
+**Project settings** opens a page of its own: the settings in a list at the left, one of them at the right, with an example that
+follows what you choose. At the head of the list you pick whom a change is for: **All projects**, or one project that gets its own
+value. **Same as all projects again** takes that own value away. Nothing is written until you press **Save**; the button beside it
+lists every change with its old and new value, and each can be discarded. Leaving with changes asks first. **History** shows what was
+saved, in the browser or by a command, and **Put back** brings an old value back as a new change. **All other settings** leads back to
+the tiles. The list comes from `himmelctl config list`, so a new setting shows up there by itself.
 Enter your Jira details on the Secrets tile under **Jira · where tickets live**.
 
 The Secrets tile starts with an Account step. On a fresh install it creates the login the always-on UI asks
@@ -147,7 +150,7 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
   reaches the page within about 5 s; with no such file the route answers HTTP 503 (no board file for this chief).
 - **Top bar**: the same on every page and on the AG-UI run view. A click on an area opens its first
   page; the second row lists only the pages of the open area. Docs and the light theme switch are
-  always there. On the right, **Needs you** counts the items that are ready for you and opens them on
+  on every page. On the right, **Needs you** counts the items that are ready for you and opens them on
   the Status page, the bell counts those you have not marked as seen, and **View settings**
   holds the display choices of the Status page. A count reads `?` when the owed ledger cannot be
   read, never zero. The counts are read again every minute while the tab is visible.
@@ -259,8 +262,8 @@ Fleet say so 30 seconds after the last answer of a server that is silent, with t
 pause, such as a hidden tab, the 30 seconds run from the first question.
 
 Where the state database holds work rows, the page opens on **Now**: how much is done, runs, waits or has nobody, and what
-needs you. Under that stand the alerts of the scheduled jobs, one row per cause with how often and since when, those that
-need you first; what ended within a day is folded ([how alerts are told](cadences.md#when-a-cadence-fails)).
+needs you. Under that stand the alerts of the scheduled jobs that need you, one row per cause with how often and since when;
+what ended within a day is folded. The alerts the chief has stand in Fleet health; a page without Fleet health lists them here too ([how alerts are told](cadences.md#when-a-cadence-fails)).
 
 Then comes the open work **By phase**. On the left is what is stuck, by what holds it: a red check, a clash with main, a
 hold, your approval, an answer or another change, or nobody has it. On the right is what is under way, by the phase it is

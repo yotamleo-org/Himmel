@@ -74,7 +74,6 @@ elif [ ! -w "$CANON_DIR" ]; then
   FILE="$SNAP"
 else
   LOCK="$CANON_DIR/.lock"; n=0
-  # prim-ok: share usage-compute's directory lock and PID claim; preserve the 60-second deadline.
   until mkdir "$LOCK" 2>/dev/null && ( set -C; : > "$LOCK/pid" ) 2>/dev/null; do
     n=$((n + 1)); [ "$n" -lt 120 ] || { echo "usage-read: store locked: $LOCK (remove it if no run is active)" >&2; exit 1; }
     sleep 0.5

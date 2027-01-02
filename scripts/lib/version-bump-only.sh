@@ -39,7 +39,7 @@ semver_gt() {
 }
 
 version_bump_only() {
-    _vb_tmp="$(mktemp -d -t version-bump-only.XXXXXX)" || return 1  # prim-ok: callers may be fixture copies with no scripts/lib/prim.sh
+    _vb_tmp="$(mktemp -d -t version-bump-only.XXXXXX)" || return 1
     _vb_ok=1
     for _vb_side in "$1:old" "$2:new"; do
         _vb_c="${_vb_side%:*}"; _vb_n="${_vb_side##*:}"
@@ -65,7 +65,7 @@ version_only_resolution() {
     _vr_mb="$(git merge-base --all "$_vr_main" "$_vr_br" 2>/dev/null)" || return 1
     case "$_vr_mb" in ''|*"
 "*) return 1 ;; esac
-    _vr_tmp="$(mktemp -d -t version-bump-only.XXXXXX)" || return 1  # prim-ok: callers may be fixture copies with no scripts/lib/prim.sh
+    _vr_tmp="$(mktemp -d -t version-bump-only.XXXXXX)" || return 1
     _vr_ok=1
     for _vr_side in "$_vr_mb:base" "$_vr_main:main" "$_vr_br:branch" "$_vr_c:new"; do
         _vr_s="${_vr_side%:*}" _vr_n="${_vr_side##*:}"

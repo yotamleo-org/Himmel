@@ -1,7 +1,7 @@
-// Promise: the Workflow view shows today's state chart with main line and side ways, live counts, clickable details and nothing of the old way.
+// Promise: the Workflow view shows the short version, the gates, one change to follow and the full chart, all from the one list of steps, with live counts that open what stands behind them.
 import { test, expect, beforeAll, afterAll } from "bun:test";
-import { WRONG } from "../public/status-flow-list.js";
-import { STATES, workflow } from "../public/status-workflow.js";
+import { ENDS, GATES, STEPS, WRONG } from "../public/status-flow-list.js";
+import { INTRO, STATES, workflow } from "../public/status-workflow.js";
 import { CLEAR, breakdown } from "../public/status-breakdown.js";
 import { prBucket } from "../public/status.js";
 import fixture from "./fixtures/status-model.json";
@@ -96,66 +96,128 @@ const makeModel = (over: object = {}) => ({
   shipped: null,
   ...over,
 });
-const draw = (over: object = {}, ui: Record<string, any> = {}, go = (_p: any) => {}): El => workflow(makeModel(over) as any, ui as any, go as any) as any;
-const svgNodes = (root: El) => root.byClass("pele-node");
-const nodeById = (root: El, id: string) => svgNodes(root).find((e) => e.dataset.id === id);
+const ALL = { wm: "all" };
+const draw = (over: object = {}, ui: Record<string, any> = ALL, go = (_p: any) => {}): El => workflow(makeModel(over) as any, { ...ALL, ...ui } as any, go as any) as any;
+const numberOf = (root: El, id: string) => root.byClass("w21-way-n").find((e) => e.dataset.id === id);
+const sayOf = (root: El, id: string) => numberOf(root, id)?.textContent ?? "";
+const stepsOf = (root: El) => root.byClass("w21-way-step");
+const cardOf = (root: El, id: string) => root.byClass("w21-way-card").find((e) => e.dataset.jump === id)!;
+const buttons = (root: El, text: string) => root.all().filter((e) => e.tag === "button" && e.textContent.trim() === text);
 
-test("the one chart draws today's 10 main-line states and 6 side ways, and nothing of the old way", () => {
-  const root = draw();
-  const ids = svgNodes(root).map((e) => e.dataset.id);
-  expect(ids).toEqual([
-    "backlog", "ready", "build", "review", "upload", "checks", "passed", "queue", "merged", "full-ci",
-    "hold", "finding", "operator", "red-check", "conflict", "red-main",
-  ]);
-  expect(root.all().filter((e) => e.tag === "svg")).toHaveLength(1);
+test("the short version and the full chart show every step of the list in its order, and nothing of the old way", () => {
+  const root = draw(), ids = STEPS.map((s) => s.id);
+  expect(root.byClass("w21-way-card").map((e) => e.dataset.jump)).toEqual(ids);
+  expect(stepsOf(root).map((e) => e.dataset.step)).toEqual(ids);
+  for (const gone of ["Every state", "Who does what", "Who does it", "Where it runs", "Main line"]) expect(root.textContent).not.toContain(gone);
   expect(root.textContent).not.toMatch(/\bsignature|signed|go signed|waiting for go|checklist|review limit|limit reached|desk|verdict|paper|critic|merge queue|auto-merge/i);
-  expect(nodeById(root, "passed")!.textContent).toContain("Green, not handed in");
-  expect(nodeById(root, "queue")!.textContent).toContain("Handed in");
+  expect(INTRO).toBe("From a ticket to your next update in eight steps, with seven gates on the way.");
 });
 
-test("13213: only the operator is told to answer what is under Needs you", () => {
-  expect(draw().textContent).toContain("Answer what is under Needs you");
-  const plain = draw({ userView: true }).textContent;
-  expect(plain).not.toContain("Answer what is under Needs you");
-  expect(plain).toContain("Approve pull requests from outside authors or robot accounts");
+test("a card of the short version names its way back to the worker and its gates, and a gate that comes twice says again", () => {
+  const root = draw({ openPullRequests: [pr(1, { ci: "red", step: "checks/failing" }), pr(2, { step: "review/conflict" }), pr(3, { step: "review/conflict" })] });
+  const backs = STEPS.map((s) => [s.id, cardOf(root, s.id).byClass("w21-way-back")[0]?.textContent]).filter(([, t]) => t);
+  expect(backs).toEqual([["read", "A finding: back to the worker"], ["upload", "Refused: back to the worker"], ["checks", "1 red, 2 clash: back to the worker"], ["full", "Main is red: back to a worker"]]);
+  for (const [id, at] of [["finding", "read"], ["refused", "upload"], ["red", "checks"], ["clash", "checks"], ["redmain", "full"]]) expect([id, WRONG.find((w) => w.id === id)?.at]).toEqual([id, at]);
+  const gates = (id: string) => cardOf(root, id).byClass("w21-way-gates")[0]?.textContent;
+  expect(gates("build")).toBe("Gates lint and secret scan, proof");
+  expect(gates("upload")).toBe("Gate lint and secret scan again");
+  expect(gates("checks")).toBe("Gate GitHub checks");
+  expect(gates("ready")).toBeUndefined();
 });
 
-test("there is no second row of tabs: the seven short steps stand on the chart, and a state says who does it and where it runs", () => {
-  const root = draw({}, { wn: "build", wv: "built" });
-  expect(svgNodes(root)).toHaveLength(16);
-  expect(root.all().filter((e) => e.tag === "button").map((e) => e.textContent.trim()).filter((t) => /^(Whole chain|Main line|By short step|How built)$/.test(t))).toEqual([]);
-  const chart = root.all().find((e) => e.tag === "svg")!;
-  expect(chart.byClass("w21-st").map((e) => e.dataset.stage)).toEqual(["todo", "agent", "built", "review", "checks", "go", "done"]);
-  expect(root.byClass("w21-st")).toHaveLength(7);
-  const detail = root.byClass("w21-spop")[0].textContent;
-  expect(detail).toContain("Who does it: Worker");
-  expect(detail).toContain("Where it runs: Worktree, Test host");
-  expect(detail).toContain("Not there yet: The worker changes the code again.");
-  const back = draw({}, { wn: "conflict" }).byClass("w21-spop")[0].textContent;
-  expect(back).toContain("To “Build and prove”: back to the worker");
-  expect(back).toContain("This step is being repaired.");
+test("Major steps only keeps every step shut, Everything opens all, and one click turns a single step", () => {
+  const shut = draw({}, { wm: "" }), open = draw();
+  expect(stepsOf(shut).map((e) => e.byClass("w21-way-facts").length)).toEqual(STEPS.map(() => 0));
+  expect(stepsOf(open).map((e) => e.byClass("w21-way-facts").length)).toEqual(STEPS.map(() => 1));
+  const patches: any[] = [], root = draw({}, { wm: "" }, (p) => patches.push(p));
+  buttons(root, "Checks").find((e) => e.className === "w21-way-tog")!.click();
+  expect(patches.at(-1)).toEqual({ wx: "checks" });
+  const one = draw({}, { wm: "", ...patches.at(-1) }, (p) => patches.push(p));
+  expect(stepsOf(one).filter((e) => e.byClass("w21-way-facts").length).map((e) => e.dataset.step)).toEqual(["checks"]);
+  expect(one.byClass("w21-way-tog").filter((e) => e.getAttribute("aria-expanded") === "true").map((e) => e.textContent)).toEqual(["Checks"]);
+  buttons(one, "Checks").find((e) => e.className === "w21-way-tog")!.click();
+  expect(patches.at(-1)).toEqual({ wx: "" });
+  buttons(root, "Everything")[0].click();
+  expect(patches.at(-1)).toMatchObject({ wm: "all", wx: "" });
 });
 
-test("the arrow to a side way leaves the box of the step that the list names for it", () => {
-  const root = draw(), side = STATES.filter((s) => s.col === 1);
-  const top = (id: string) => Number(/,([\d.]+)\)/.exec(nodeById(root, id)!.attrs.get("transform")!)![1]);
-  const height = Number(nodeById(root, "checks")!.all().find((e) => e.tag === "rect")!.attrs.get("height"));
-  expect(side.map((s) => s.id)).toEqual(["hold", "finding", "operator", "red-check", "conflict", "red-main"]);
-  for (const s of side) {
-    const path = root.all().find((e) => e.dataset.way === s.id)!.all().find((e) => e.tag === "path")!, y = Number(/^M[\d.]+,([\d.]+)/.exec(path.attrs.get("d")!)![1]);
-    const from = STATES.filter((m) => m.col === 0).find((m) => y >= top(m.id) && y <= top(m.id) + height);
-    expect([s.id, from?.step]).toEqual([s.id, WRONG.find((w) => w.id === s.at)!.at]);
+test("an open step says who, where, how long and when it goes on, and shows each box and each thing that can go wrong of the list", () => {
+  const root = draw({ shipped: { minutes: 25, changes: 12 }, prChecks: { pushes: 40, failed: 10, minutes: 7, within: 12 } });
+  for (const s of STEPS) {
+    const sec = stepsOf(root).find((e) => e.dataset.step === s.id)!, facts = sec.byClass("w21-way-facts")[0].textContent;
+    for (const text of [s.who, s.where, s.out]) expect([s.id, facts.includes(text)]).toEqual([s.id, true]);
+    expect(sec.byClass("w21-way-box")).toHaveLength(s.ins.flatMap((r: any) => [...r.n, ...(r.lane ?? [])]).length);
+    expect(sec.byClass("w21-way-wrong").map((e) => e.dataset.wrong).sort()).toEqual(WRONG.filter((w) => w.at === s.id).map((w) => w.id).sort());
   }
-});
-
-test("each thing that can go wrong says in every step window that it is being repaired, and only when the list says so", () => {
-  for (const [wn, step] of [["upload", "upload"], ["checks", "checks"], ["queue", "merge"], ["full-ci", "full"]]) {
-    const detail = draw({}, { wn }).byClass("w21-spop")[0].textContent;
-    for (const w of WRONG.filter((x) => x.at === step)) expect([w.id, detail.includes(`${w.t}: ${w.d}`), detail.includes(`${w.d} This is being repaired.`)]).toEqual([w.id, true, w.fix === 1]);
+  const factsOf = (id: string) => stepsOf(root).find((e) => e.dataset.step === id)!.byClass("w21-way-facts")[0].textContent;
+  expect(factsOf("merge")).toContain("From the upload to main: half in 25 minutes, over 12 changes in 24 hours");
+  expect(factsOf("checks")).toContain("Half are done in 7 minutes, nine of ten in 12");
+  expect(factsOf("build")).toContain("(measured on 1 January)");
+  for (const w of WRONG) {
+    const el = root.byClass("w21-way-wrong").find((e) => e.dataset.wrong === w.id)!;
+    expect([w.id, el.textContent.includes(w.d), el.textContent.includes(w.ret), el.textContent.includes("being repaired"), el.dataset.bad === "1"]).toEqual([w.id, true, true, w.fix === 1, w.bad === 1]);
   }
+  for (const e of ENDS) expect(root.textContent).toContain(e.d);
 });
 
-test("all 16 states show real numeric live counts including a finding, the full test, a red main, what is handed in and Ready without design tickets", () => {
+test("exactly the rows of a gate have thick sides", () => {
+  const root = draw(), marked = stepsOf(root).flatMap((s) => s.byClass("w21-way-box").filter((b) => b.dataset.gate === "1").map((b) => b.children[0] as El).map((b) => b.textContent));
+  const names = GATES.flatMap((g) => g.rows).map((r) => { const [step, row] = r.split("."); return STEPS.find((s) => s.id === step)!.ins.flatMap((x: any) => x.n).find((n: string[]) => n[0] === row)[1]; });
+  expect(marked.sort()).toEqual(names.sort());
+});
+
+test("a card and a gate open their step in the chart", () => {
+  const patches: any[] = [], root = draw({}, { wm: "" }, (p) => patches.push(p));
+  cardOf(root, "upload").click();
+  expect(patches.at(-1)).toMatchObject({ wx: "upload" });
+  root.byClass("w21-gates")[0].all().find((e) => e.tag === "button" && e.textContent.trim() === "Judge")!.click();
+  expect(patches.at(-1)).toMatchObject({ wx: "read" });
+});
+
+const followed = { ref: "example/repo#2", model: (over: object = {}) => ({ openPullRequests: [pr(2, { ci: "red", step: "checks/failing", title: "fix(x): [PROJ-11] one time zone" })], ...over }) };
+test("a followed change marks where it stands, what it went through and what comes next", () => {
+  const events = [
+    { at: "2026-01-15T10:00:00.000Z", step: "upload", text: "Uploaded, the pull request is open" },
+    { at: "2026-01-15T10:09:00.000Z", step: "checks", text: "A check is red", bad: true, went: "red" },
+  ];
+  const root = draw(followed.model({ follow: { events } }), { wf: followed.ref });
+  const marks = (els: El[]) => els.map((e) => e.dataset.mark);
+  expect(marks(stepsOf(root))).toEqual(["past", "past", "past", "past", "stuck", "next", "later", "later"]);
+  expect(marks(root.byClass("w21-way-card"))).toEqual(marks(stepsOf(root)));
+  expect(cardOf(root, "read").byClass("w21-way-mark")[0].textContent).toBe("not recorded");
+  expect(cardOf(root, "upload").byClass("w21-way-mark")[0].textContent).toBe("✓ done");
+  expect(root.byClass("w21-way-wrong").filter((e) => e.dataset.went).map((e) => e.dataset.wrong)).toEqual(["red"]);
+  const bar = root.byClass("w21-way-follow")[0];
+  expect(bar.textContent).toContain("Stuck. A check is red, the worker has to repair it.");
+  expect(bar.all().filter((e) => e.tag === "li").map((e) => e.children.at(-1))).toEqual([...events.map((e) => e.text), "A repair, then the checks again."]);
+});
+
+test("a change that is held or handed in before its checks are green does not say that they are done", () => {
+  const checks = (over: object) => cardOf(draw({ openPullRequests: [pr(2, over)] }, { wf: followed.ref }), "checks").byClass("w21-way-mark")[0].textContent;
+  expect([checks({ step: "checks/parked", ci: "red" }), checks({ step: "checks/parked", ci: "none", draft: true }), checks({ step: "go/queue", ci: "running" })]).toEqual(["not recorded", "not recorded", "not recorded"]);
+  expect([checks({ step: "checks/parked", ci: "green" }), checks({ step: "go/queue", ci: "green" })]).toEqual(["✓ done", "✓ done"]);
+});
+
+test("a change whose way was not read says so, and one that is not known is not followed", () => {
+  const bar = (over: object, wf = followed.ref) => draw(followed.model(over), { wf }).byClass("w21-way-follow")[0];
+  expect(bar({ follow: null }).textContent).toContain("Reading what it went through…");
+  expect(bar({ follow: { events: null } }).textContent).toContain("What it went through could not be read here.");
+  expect(bar({}, "example/repo#99").all().filter((e) => e.tag === "li")).toHaveLength(0);
+  const patches: any[] = [], root = draw(followed.model(), {}, (p) => patches.push(p)), select = root.byClass("w21-way-follow")[0].all().find((e) => e.tag === "select")!;
+  select.value = followed.ref;
+  (select as any).onchange();
+  expect(patches.at(-1)).toEqual({ wf: followed.ref });
+  expect(root.all().filter((e) => e.dataset.mark)).toEqual([]);
+});
+
+test("one can follow the five newest changes on main, and they stand at the full test", () => {
+  const merged = [1, 2, 3, 4, 5, 6, 7].map((number) => ({ number, title: `t ${number}` }));
+  const root = draw({ work: { merged } }, { wf: "example/repo#7" });
+  expect(root.byClass("w21-way-follow")[0].all().filter((e) => e.tag === "option").map((e) => e.value)).toEqual(["", ...[7, 6, 5, 4, 3].map((n) => `example/repo#${n}`)]);
+  expect(stepsOf(root).find((e) => e.dataset.mark === "here")!.dataset.step).toBe("full");
+});
+
+test("the numbers count a finding, the full test, a red main, what is handed in and Ready without design tickets", () => {
   const openPullRequests = [
     pr(1, { ci: "running", step: "checks/running", ticket: "PROJ-10", scope: "here" }),
     pr(2, { ci: "red", step: "checks/failing", ticket: "PROJ-11", scope: "here" }),
@@ -176,38 +238,21 @@ test("all 16 states show real numeric live counts including a finding, the full 
       red: [{ id: "e3", runId: 500, workflow: "ci.yml", commit: "abcdef123", checks: ["unit-shard"] }],
     },
   });
-  expect(nodeById(root, "backlog")!.textContent).toContain("1 ticket");
-  expect(nodeById(root, "ready")!.textContent).toContain("4 tickets");
-  expect(nodeById(root, "build")!.textContent).toContain("1 ticket");
-  expect(nodeById(root, "review")!.textContent).toContain("1 ticket");
-  expect(nodeById(root, "finding")!.textContent).toContain("1 finding");
-  expect(nodeById(root, "hold")!.textContent).toContain("2 items");
-  expect(nodeById(root, "upload")!.textContent).toContain("1 pull request");
-  expect(nodeById(root, "checks")!.textContent).toContain("2 pull requests");
-  expect(nodeById(root, "red-check")!.textContent).toContain("1 pull request");
-  expect(nodeById(root, "conflict")!.textContent).toContain("1 pull request");
-  expect(nodeById(root, "passed")!.textContent).toContain("1 pull request");
-  expect(nodeById(root, "queue")!.textContent).toContain("2 pull requests");
-  expect(nodeById(root, "operator")!.textContent).toContain("1 pull request");
-  expect(nodeById(root, "merged")!.textContent).toContain("1 ticket");
-  expect(nodeById(root, "full-ci")!.textContent).toContain("1 run");
-  expect(nodeById(root, "red-main")!.textContent).toContain("1 run");
-  for (const id of ["red-check", "conflict", "red-main"]) {
-    expect(nodeById(root, id)!.dataset.bad).toBe("1");
-  }
-
-  const zero = draw();
-  expect(nodeById(zero, "finding")!.textContent).toContain("0 findings");
-  expect(nodeById(zero, "full-ci")!.textContent).toContain("0 runs");
-  expect(nodeById(zero, "red-main")!.textContent).toContain("0 runs");
-  expect(nodeById(zero, "operator")!.textContent).toContain("0 pull requests");
+  expect(Object.fromEntries(STATES.map((s) => [s.id, sayOf(root, s.id)]))).toEqual({
+    backlog: "1 now", ready: "4 tickets", build: "1 ticket", review: "1 being reviewed", upload: "1 not checked yet", checks: "2 run now",
+    passed: "1 green, not handed in", queue: "2 handed in", merged: "1 ticket", "full-ci": "1 runs now", hold: "2 now", finding: "1 now",
+    draft: "1 now", operator: "1 now", "red-check": "1 now", conflict: "1 now", "red-main": "1 now",
+  });
+  const zero = draw({ closed: [] });
+  for (const id of ["finding", "red-main", "operator", "draft", "conflict", "merged"]) expect([id, numberOf(zero, id)]).toEqual([id, undefined]);
+  expect([sayOf(zero, "full-ci"), sayOf(zero, "checks")]).toEqual(["0 run now", "0 run now"]);
 });
 
 test("Ready to start excludes in-design tickets such as PROJ-2 and matches its Breakdown drill-down", () => {
   const patches: any[] = [];
   const model = makeModel();
-  const root = workflow(model as any, { wn: "ready" } as any, ((p: any) => patches.push(p)) as any) as unknown as El;
-  expect(nodeById(root, "ready")!.textContent).toContain("4 tickets");
+  const root = workflow(model as any, { ...ALL, wn: "ready" } as any, ((p: any) => patches.push(p)) as any) as unknown as El;
+  expect(sayOf(root, "ready")).toBe("4 tickets");
   const pop = root.byClass("w21-spop")[0];
   expect(pop.byClass("w21-pop-item")).toHaveLength(4);
   expect(pop.textContent).not.toContain("PROJ-2");
@@ -224,10 +269,10 @@ test("Waits for you separates approval-blocked PRs from a red check and ignores 
     pr(22, { ci: "green", step: "go/green", awaitingApproval: true, ticket: "PROJ-101", scope: "elsewhere" }),
   ];
   const model = makeModel({ openPullRequests });
-  const root = workflow(model as any, { wn: "operator" } as any, () => {}) as unknown as El;
-  expect(nodeById(root, "red-check")!.textContent).toContain("1 pull request");
-  expect(nodeById(root, "operator")!.textContent).toContain("2 pull requests");
-  expect(nodeById(root, "passed")!.textContent).toContain("0 pull requests");
+  const root = workflow(model as any, { ...ALL, wn: "operator" } as any, () => {}) as unknown as El;
+  expect(sayOf(root, "red-check")).toBe("1 now");
+  expect(sayOf(root, "operator")).toBe("2 now");
+  expect(sayOf(root, "passed")).toBe("0 green, not handed in");
   const pop = root.byClass("w21-spop")[0];
   expect(pop.byClass("w21-pop-item")).toHaveLength(2);
   expect(pop.textContent).toContain("PR #21");
@@ -247,10 +292,10 @@ test("Handed in counts queued PRs across check states independently of what is o
     pr(13, { ci: "running", step: "checks/running" }),
   ];
   const root = draw({ openPullRequests }, { wn: "queue" });
-  expect(nodeById(root, "passed")!.textContent).toContain("1 pull request");
-  expect(nodeById(root, "queue")!.textContent).toContain("4 pull requests");
-  expect(nodeById(root, "upload")!.textContent).toContain("1 pull request");
-  expect(nodeById(root, "checks")!.textContent).toContain("1 pull request");
+  expect(sayOf(root, "passed")).toBe("1 green, not handed in");
+  expect(sayOf(root, "queue")).toBe("4 handed in");
+  expect(sayOf(root, "upload")).toBe("1 not checked yet");
+  expect(sayOf(root, "checks")).toBe("1 runs now");
   const pop = root.byClass("w21-spop")[0];
   expect(pop.byClass("w21-pop-item")).toHaveLength(4);
   for (const n of [8, 9, 10, 11]) expect(pop.textContent).toContain(`PR #${n}`);
@@ -287,93 +332,37 @@ test("every short-step count equals the exact number of rows opened when clicked
     },
   });
 
-  const stageCounts = (root: El) => Object.fromEntries(
-    root.byClass("w21-st").map((e) => [e.dataset.stage, parseInt(e.querySelector(".w21-mk")!.textContent.replaceAll(",", ""), 10)]),
-  );
-  const root = workflow(model as any, {} as any, () => {}) as unknown as El;
-  const counts = stageCounts(root);
-  expect(counts).toEqual({ todo: 8, agent: 1, built: 2, review: 2, checks: 3, go: 3, done: 3 });
-
-  for (const stageId of ["todo", "agent", "built", "review", "checks", "go", "done"]) {
-    const patches: any[] = [];
-    const w = workflow(model as any, {} as any, ((p: any) => patches.push(p)) as any) as unknown as El;
-    w.byClass("w21-st").find((e) => e.dataset.stage === stageId)!.click();
-    const patch = patches.at(-1);
-    if (patch.view === "breakdown") {
-      const bd = breakdown(model as any, patch, () => {}) as unknown as El;
-      const ticketRows = bd.all().filter((e) => e.className.split(" ").includes("w21-cols"));
-      const prRows = bd.all().filter((e) => e.className.split(" ").includes("w21-pr-row"));
-      expect(ticketRows.length + prRows.length).toBe(counts[stageId]);
-      if (stageId === "review") expect(prRows.map((r) => r.dataset.pr)).toEqual(["example/repo#201", "example/repo#202"]);
-      if (stageId === "checks") expect(prRows.map((r) => r.dataset.pr)).toEqual(["example/repo#203", "example/repo#204", "example/repo#205"]);
-      if (stageId === "go") expect(prRows.map((r) => r.dataset.pr)).toEqual(["example/repo#206", "example/repo#207", "example/repo#208"]);
-      if (stageId === "todo") {
-        expect(ticketRows.map((r) => r.dataset.ticket)).toContain("PROJ-88");
-        expect(ticketRows.map((r) => r.dataset.ticket)).not.toContain("PROJ-2");
-        expect(prRows.map((r) => r.dataset.pr)).toEqual(["example/repo#209"]);
-      }
-    } else {
-      const reopened = workflow(model as any, patch as any, () => {}) as unknown as El;
-      const pop = reopened.byClass("w21-spop")[0];
-      expect(pop.byClass("w21-pop-item")).toHaveLength(counts[stageId]);
-    }
+  const counts: Record<string, number> = { backlog: 1, ready: 4, build: 1, review: 1, upload: 1, checks: 1, passed: 1, queue: 1, merged: 1, "full-ci": 1, hold: 3, finding: 1, draft: 1, operator: 1, "red-check": 2, conflict: 1, "red-main": 1 };
+  for (const s of STATES) {
+    const patches: any[] = [], root = workflow(model as any, { ...ALL, wn: s.id } as any, ((p: any) => patches.push(p)) as any) as unknown as El;
+    expect([s.id, parseInt(sayOf(root, s.id), 10)]).toEqual([s.id, counts[s.id]]);
+    const pop = root.byClass("w21-spop")[0];
+    expect([s.id, pop.byClass("w21-pop-item").length]).toEqual([s.id, counts[s.id]]);
+    const open = buttons(pop, "Open in Breakdown")[0];
+    expect([s.id, !!open]).toEqual([s.id, s.steps.length > 0]);
+    if (!open) continue;
+    open.click();
+    const bd = breakdown(model as any, patches.at(-1), () => {}) as unknown as El;
+    expect([s.id, bd.byClass("w21-cols").length + bd.byClass("w21-pr-row").length]).toEqual([s.id, counts[s.id]]);
   }
-
-  const quietDoneModel = makeModel({ openPullRequests });
-  const quietPatches: any[] = [];
-  const quietRoot = workflow(quietDoneModel as any, {} as any, ((p: any) => quietPatches.push(p)) as any) as unknown as El;
-  expect(stageCounts(quietRoot).done).toBe(1);
-  quietRoot.byClass("w21-st").find((e) => e.dataset.stage === "done")!.click();
-  const quietBd = breakdown(quietDoneModel as any, quietPatches.at(-1), () => {}) as unknown as El;
-  expect(quietBd.all().filter((e) => e.className.split(" ").includes("w21-cols"))).toHaveLength(1);
 });
 
-test("unread sources show dashes on affected states and stage sums", () => {
-  const readingGh = draw({
-    openPullRequests: null,
-    sources: { ...fixture.model.sources, github: { state: "reading", stale: false } },
-  });
-  for (const id of ["upload", "checks", "red-check", "conflict", "passed", "queue", "operator", "hold"]) {
-    expect(nodeById(readingGh, id)!.textContent).toContain("–");
-    expect(nodeById(readingGh, id)!.textContent).not.toContain("0 ");
-  }
-  const stripOf = (root: El, stageId: string) => root.byClass("w21-st").find((e) => e.dataset.stage === stageId)!.textContent;
-  expect(stripOf(readingGh, "todo")).toContain("–");
-  expect(stripOf(readingGh, "go")).toContain("–");
-  expect(readingGh.textContent).toContain("The open pull requests are still being read.");
-
-  const t3Err = draw({
-    sources: { ...fixture.model.sources, t3: { state: "error", stale: false } },
-  });
-  expect(nodeById(t3Err, "review")!.textContent).toContain("–");
-  expect(stripOf(t3Err, "built")).toContain("–");
-
-  const dbErr = draw({
-    reviewFindings: null,
-    sources: { ...fixture.model.sources, db: { state: "error", stale: false } },
-  });
-  expect(nodeById(dbErr, "finding")!.textContent).toContain("–");
-  expect(stripOf(dbErr, "built")).toContain("–");
-
-  const mainCiErr = draw({ mainCi: null });
-  expect(nodeById(mainCiErr, "full-ci")!.textContent).toContain("–");
-  expect(nodeById(mainCiErr, "red-main")!.textContent).toContain("–");
-  expect(stripOf(mainCiErr, "done")).toContain("–");
-
-  const closedReading = draw({ closed: null });
-  expect(nodeById(closedReading, "merged")!.textContent).toContain("–");
-  expect(stripOf(closedReading, "done")).toContain("–");
-
-  const noTicketSources = draw({
-    tickets: [],
-    closed: [],
-    sources: { ...fixture.model.sources, jira: { state: "error", stale: false }, db: { state: "error", stale: false } },
-  });
-  for (const id of ["backlog", "ready", "build", "merged"]) {
-    expect(nodeById(noTicketSources, id)!.textContent).toContain("–");
-    expect(nodeById(noTicketSources, id)!.textContent).not.toContain("0 ");
-  }
-  expect(stripOf(noTicketSources, "done")).toContain("–");
+test("a source that cannot be read shows a dash and why, never a zero, in the chart and in the short version", () => {
+  const dash = (root: El, ids: string[]) => { for (const id of ids) expect([id, sayOf(root, id), !!(numberOf(root, id) as any)?.title]).toEqual([id, "–", true]); };
+  const broken = (id: string) => ({ sources: { ...fixture.model.sources, [id]: { state: "error", stale: false } } });
+  const reading = draw({ openPullRequests: null, sources: { ...fixture.model.sources, github: { state: "reading", stale: false } } });
+  dash(reading, ["upload", "checks", "red-check", "conflict", "passed", "operator", "hold", "draft"]);
+  expect(numberOf(reading, "queue")).toBeUndefined();
+  expect(reading.textContent).toContain("The open pull requests are still being read.");
+  const onCard = (root: El, id: string) => cardOf(root, id).children.filter((e): e is El => e instanceof El && e.tag === "i").map((e) => [e.textContent, (e as any).title]);
+  for (const id of ["upload", "checks", "merge"]) expect([id, onCard(reading, id)]).toEqual([id, [["–", "The open pull requests are still being read."]]]);
+  expect(onCard(draw(broken("t3")), "read")).toEqual([["–", "Live sessions cannot be read here."]]);
+  expect(cardOf(reading, "checks").textContent).toContain("Red or a clash: back to the worker");
+  dash(draw(broken("t3")), ["review"]);
+  dash(draw({ reviewFindings: null, ...broken("db") }), ["finding", "hold"]);
+  dash(draw({ mainCi: null }), ["full-ci", "red-main"]);
+  dash(draw({ closed: null }), ["merged"]);
+  dash(draw({ tickets: [], closed: [], sources: { ...broken("jira").sources, ...{ db: broken("db").sources.db } } }), ["backlog", "ready", "build", "merged"]);
 });
 
 test("details expand beyond 12 pull requests when Show all is clicked", () => {
@@ -435,31 +424,14 @@ test("on a phone layout opening a state scrolls and focuses the details panel", 
   expect(pop.focused).toBe(true);
 });
 
-test("single-argument workflow(model) opens details in place", () => {
-  const root = workflow(makeModel({ openPullRequests: [pr(42, { ci: "red", step: "checks/failing" })] }) as any) as unknown as El;
-  expect(svgNodes(root)).toHaveLength(16);
-  nodeById(root, "red-check")!.click();
-  expect(root.byClass("w21-spop")).toHaveLength(1);
-  expect(root.byClass("w21-spop")[0].textContent).toContain("PR #42");
-});
-
-test("filters dim states that do not match who or where", () => {
-  const byWho = draw({}, { ww: "GitHub" });
-  expect(nodeById(byWho, "checks")!.classList.contains("w21-dim")).toBe(false);
-  expect(nodeById(byWho, "full-ci")!.classList.contains("w21-dim")).toBe(false);
-  expect(nodeById(byWho, "build")!.classList.contains("w21-dim")).toBe(true);
-
-  const byWhere = draw({}, { wp: "host" });
-  expect(nodeById(byWhere, "build")!.classList.contains("w21-dim")).toBe(false);
-  expect(nodeById(byWhere, "checks")!.classList.contains("w21-dim")).toBe(true);
-});
-
-test("measured ship time appears only when model.shipped is set", () => {
-  expect(draw().byClass("w21-took")).toHaveLength(0);
-  const measured = draw({ shipped: { minutes: 25, changes: 12 } });
-  expect(measured.byClass("w21-took").map((e) => e.textContent.trim())).toEqual([
-    "From upload to merged: typically 25 minutes, over 12 changes merged in the last 24 hours.",
-  ]);
+test("a second click on a number closes what it opened", () => {
+  const patches: any[] = [], over = { openPullRequests: [pr(42, { ci: "red", step: "checks/failing" })] };
+  numberOf(draw(over, {}, (p) => patches.push(p)), "red-check")!.click();
+  expect(patches.at(-1)).toEqual({ wn: "red-check", wa: "" });
+  const open = draw(over, patches.at(-1), (p) => patches.push(p));
+  expect(open.byClass("w21-spop")[0].textContent).toContain("PR #42");
+  numberOf(open, "red-check")!.click();
+  expect(patches.at(-1)).toEqual({ wn: "", wa: "" });
 });
 
 test("PR drill-down hides ticket-only filters and keeps PR search working", () => {
@@ -496,8 +468,8 @@ test("PR drill-down hides ticket-only filters and keeps PR search working", () =
     ],
   });
   const holdPatches: any[] = [];
-  const holdWf = workflow(heldModel as any, { wn: "hold" } as any, ((p: any) => holdPatches.push(p)) as any) as unknown as El;
-  expect(nodeById(holdWf, "hold")!.textContent).toContain("3 items");
+  const holdWf = workflow(heldModel as any, { ...ALL, wn: "hold" } as any, ((p: any) => holdPatches.push(p)) as any) as unknown as El;
+  expect(sayOf(holdWf, "hold")).toBe("3 now");
   holdWf.byClass("w21-spop")[0].all().find((e) => e.tag === "button" && e.textContent.includes("Open in Breakdown"))!.click();
   const heldUnfiltered = breakdown(heldModel as any, holdPatches.at(-1), () => {}) as unknown as El;
   expect(heldUnfiltered.all().filter((e) => e.className.split(" ").includes("w21-cols")).map((e) => e.dataset.ticket)).toEqual(["PROJ-5"]);
@@ -529,17 +501,8 @@ test("drilling down from Workflow clears prior search and ticket filters so Brea
     dropped: "1",
     hide: "todo,checks",
   };
-  for (const [stageId, expectedCount] of [["todo", 6], ["checks", 2], ["done", 1]] as const) {
-    const patches: any[] = [];
-    const w = workflow(model as any, dirtyUi as any, ((p: any) => patches.push(p)) as any) as unknown as El;
-    w.byClass("w21-st").find((e) => e.dataset.stage === stageId)!.click();
-    const merged = { ...dirtyUi, ...patches.at(-1) };
-    const bd = breakdown(model as any, merged, () => {}) as unknown as El;
-    const count = bd.all().filter((e) => e.className.split(" ").includes("w21-cols")).length + bd.byClass("w21-pr-row").length;
-    expect(count).toBe(expectedCount);
-  }
   const detailPatches: any[] = [];
-  const detailRoot = workflow(model as any, { ...dirtyUi, wn: "ready" } as any, ((p: any) => detailPatches.push(p)) as any) as unknown as El;
+  const detailRoot = workflow(model as any, { ...dirtyUi, ...ALL, wn: "ready" } as any, ((p: any) => detailPatches.push(p)) as any) as unknown as El;
   detailRoot.byClass("w21-spop")[0].all().find((e) => e.tag === "button" && e.textContent.includes("Open in Breakdown"))!.click();
   const detailBd = breakdown(model as any, { ...dirtyUi, ...detailPatches.at(-1) }, () => {}) as unknown as El;
   expect(detailBd.all().filter((e) => e.className.split(" ").includes("w21-cols"))).toHaveLength(4);
@@ -550,7 +513,7 @@ test("outside text stays plain text and never parses as HTML", () => {
   const m = makeModel();
   m.tickets[7].title = evil;
   m.reviewFindings = [{ pr: null, repo: "example/repo", ticket: "PROJ-8", cause: evil }];
-  const root = workflow(m as any, { wn: "finding" } as any, () => {}) as unknown as El;
+  const root = workflow(m as any, { ...ALL, wn: "finding" } as any, () => {}) as unknown as El;
   expect(root.textContent).toContain(evil);
   expect(root.all().filter((e) => e.tag === "img")).toEqual([]);
 });
@@ -566,10 +529,9 @@ test("merged pull requests are excluded from active Workflow buckets and Breakdo
   expect(prBucket(mergedDoneQueued)).toBeNull();
 
   const model = makeModel({ openPullRequests: [active, mergedPullStep, mergedStep, mergedDoneQueued] });
-  const root = workflow(model as any, {} as any, () => {}) as unknown as El;
-  expect(nodeById(root, "passed")!.textContent).toContain("1 pull request");
-  expect(nodeById(root, "queue")!.textContent).toContain("0 pull requests");
-  expect(root.textContent).toContain("1 open pull request stands in the chart now.");
+  const root = workflow(model as any, ALL as any, () => {}) as unknown as El;
+  expect(sayOf(root, "passed")).toBe("1 green, not handed in");
+  expect(sayOf(root, "queue")).toBe("0 handed in");
 
   const bd = breakdown(model as any, { step: "wf/passed,wf/queue" } as any, () => {}) as unknown as El;
   expect(bd.byClass("w21-pr-row").map((e) => e.dataset.pr)).toEqual(["example/repo#301"]);
@@ -591,9 +553,9 @@ test("Waiting for you and awaitingApproval precede checks/parked while genuinely
   const model = makeModel({ tickets, openPullRequests: [prWait, prHeld, prApprovalParked] });
 
   const opPatches: any[] = [];
-  const opRoot = workflow(model as any, { wn: "operator" } as any, ((p: any) => opPatches.push(p)) as any) as unknown as El;
-  expect(nodeById(opRoot, "operator")!.textContent).toContain("2 pull requests");
-  expect(nodeById(opRoot, "hold")!.textContent).toContain("2 tickets");
+  const opRoot = workflow(model as any, { ...ALL, wn: "operator" } as any, ((p: any) => opPatches.push(p)) as any) as unknown as El;
+  expect(sayOf(opRoot, "operator")).toBe("2 now");
+  expect(sayOf(opRoot, "hold")).toBe("2 now");
   const opPop = opRoot.byClass("w21-spop")[0];
   expect(opPop.textContent).toContain("PR #311");
   expect(opPop.textContent).toContain("PR #313");
@@ -603,7 +565,7 @@ test("Waiting for you and awaitingApproval precede checks/parked while genuinely
   expect(opBd.byClass("w21-pr-row").map((e) => e.dataset.pr)).toEqual(["example/repo#311", "example/repo#313"]);
 
   const holdPatches: any[] = [];
-  const holdRoot = workflow(model as any, { wn: "hold" } as any, ((p: any) => holdPatches.push(p)) as any) as unknown as El;
+  const holdRoot = workflow(model as any, { ...ALL, wn: "hold" } as any, ((p: any) => holdPatches.push(p)) as any) as unknown as El;
   const holdPop = holdRoot.byClass("w21-spop")[0];
   expect(holdPop.textContent).toContain("PROJ-5");
   expect(holdPop.textContent).toContain("PROJ-11");
@@ -628,9 +590,9 @@ test("a ticket whose only pull request is a parked draft stays in On hold and in
   const tickets = structuredClone(fixture.model.tickets).map((t) => (t.key === "PROJ-11" ? { ...t, step: "checks/parked", prs: [draftParked] } : t));
   const model = makeModel({ tickets, openPullRequests: [draftParked] });
   const holdPatches: any[] = [];
-  const holdRoot = workflow(model as any, { wn: "hold" } as any, ((p: any) => holdPatches.push(p)) as any) as unknown as El;
-  expect(nodeById(holdRoot, "hold")!.textContent).toContain("2 tickets");
-  expect(nodeById(holdRoot, "upload")!.textContent).toContain("0 pull requests");
+  const holdRoot = workflow(model as any, { ...ALL, wn: "hold" } as any, ((p: any) => holdPatches.push(p)) as any) as unknown as El;
+  expect(sayOf(holdRoot, "hold")).toBe("2 now");
+  expect(sayOf(holdRoot, "upload")).toBe("0 not checked yet");
   const holdPop = holdRoot.byClass("w21-spop")[0];
   expect(holdPop.textContent).toContain("PROJ-11");
   holdPop.all().find((e) => e.tag === "button" && e.textContent.includes("Open in Breakdown"))!.click();
@@ -639,18 +601,20 @@ test("a ticket whose only pull request is a parked draft stays in On hold and in
   expect(holdBd.byClass("w21-pr-row")).toHaveLength(0);
 });
 
-const gateRow = (root: El, id: string) => root.all().find((e) => e.dataset.gate === id)!;
+const gateRow = (root: El, id: string) => root.byClass("w21-gates")[0].all().find((e) => e.dataset.gate === id)!;
 const gateCells = (root: El, id: string) => gateRow(root, id).byClass("w21-gv").map((e) => e.textContent.replace(/\s+/g, " ").trim());
 
-test("the seven quality gates stand above the chart, and a number nobody measures is not made up", () => {
+test("the seven quality gates stand above the chart, and a gate without a run says so for the chosen span", () => {
   const root = draw();
-  expect(root.all().filter((e) => e.dataset.gate).map((e) => e.querySelector("button")!.textContent)).toEqual([
+  expect(root.byClass("w21-gates")[0].all().filter((e) => e.dataset.gate).map((e) => e.querySelector("button")!.textContent)).toEqual([
     "Lint and secret scan", "Proof", "Code review", "Judge", "Security review", "GitHub checks", "Merge",
   ]);
   for (const id of ["small", "proof", "checks", "review", "judge", "security", "merge"]) {
-    expect([id, ...gateCells(root, id).slice(1, 3)]).toEqual([id, "How long no number yet", "Failed no number yet"]);
+    const none = id === "checks" ? "the newest pushes are not read" : "no run in 24 hours";
+    expect([id, ...gateCells(root, id).slice(1, 3)]).toEqual([id, `How long ${none}`, `Failed ${none}`]);
   }
-  expect(gateCells(root, "small")[3]).toBe("Waiting now no number yet");
+  expect(gateCells(draw({ gateRuns: { reading: true, day: {}, week: {} } }), "judge")[2]).toBe("Failed still being counted");
+  expect(gateCells(root, "small")[3]).toBe("Waiting now counted with the proof");
   expect(gateCells(root, "judge")[3]).toBe("Waiting now counted with the code review");
 });
 
@@ -658,7 +622,7 @@ test("the GitHub checks show their measured time and how many pushes failed", ()
   const root = draw({ prChecks: { pushes: 40, failed: 10, minutes: 7, within: 12 } });
   expect(gateCells(root, "checks").slice(1, 3)).toEqual(["How long 7 min nine of ten within 12 min", "Failed 25 of 100 10 of the last 40 pushes"]);
   expect(gateRow(root, "checks").byClass("w21-gbar")[0].querySelector("i")!.styles.width).toBe("25%");
-  expect(gateCells(root, "merge")[2]).toBe("Failed no number yet");
+  expect(gateCells(root, "merge")[2]).toBe("Failed no run in 24 hours");
 });
 
 test("what waits at a gate is what stands in the chart, and an unread source is a dash with its reason", () => {
@@ -675,17 +639,40 @@ test("what waits at a gate is what stands in the chart, and an unread source is 
   expect(gateCells(noSessions, "review")[3]).toBe("Waiting now – Live sessions cannot be read here.");
 });
 
-test("a gate that writes its answers shows its time and how often it failed, and one without an answer shows no number", () => {
-  const root = draw({ gateRuns: { small: { runs: 20, failed: 5, middle: 45, within: 130 }, proof: { runs: 1, failed: 0, middle: 240, within: 240 } } });
-  expect(gateCells(root, "small").slice(1, 3)).toEqual(["How long 45 s nine of ten within 2 min", "Failed 25 of 100 5 of 20 runs in 7 days"]);
-  expect(gateCells(root, "proof").slice(1, 3)).toEqual(["How long 4 min nine of ten within 4 min", "Failed 0 of 100 0 of 1 run in 7 days"]);
-  expect(gateCells(root, "judge").slice(1, 3)).toEqual(["How long no number yet", "Failed no number yet"]);
+test("14992: the gates show the last 24 hours with the causes, and the week is one click away and stays chosen", () => {
+  const since = new Date(new Date().setHours(0, 0, 0, 0)).toISOString();
+  const gateRuns = {
+    day: { small: { runs: 20, failed: 5, middle: 45, within: 130, causes: { text: 3, secret: 1 } }, judge: { runs: 1, failed: 0, middle: 240, within: 240, since }, merge: { runs: 10, failed: 4, middle: 90, within: 300, causes: { version: 3, conflict: 1 } } },
+    week: { small: { runs: 40, failed: 4, middle: 30, within: 50 }, proof: { runs: 2, failed: 2, middle: null, within: null, since: "2026-01-14T13:05:00" } },
+  };
+  const root = draw({ gateRuns });
+  expect(gateCells(root, "small").slice(1, 3)).toEqual(["How long 45 s nine of ten within 2 min", "Failed 25 of 100 5 of 20 runs in 24 hours 3 pull request text, 1 secret or private words, 1 without a written cause"]);
+  expect(gateCells(root, "proof").slice(1, 3)).toEqual(["How long no run in 24 hours", "Failed no run in 24 hours"]);
+  expect(gateCells(root, "judge")[2]).toBe("Failed 0 of 100 0 of 1 run since 00:00 today");
+  expect(gateCells(root, "merge").slice(1, 3)).toEqual(["How long 2 min nine of ten within 5 min", "Came back 40 of 100 4 of 10 ready changes came back in 24 hours 3 new version, 1 conflict with main"]);
+  const choice = (el: El) => el.byClass("w21-gspan")[0].querySelectorAll("button"), pressed = (el: El) => choice(el).map((b) => b.getAttribute("aria-pressed"));
+  expect([choice(root).map((b) => b.textContent), pressed(root)]).toEqual([["Last 24 hours", "Last 7 days"], ["true", "false"]]);
+  choice(root)[1].click();
+  expect(pressed(root)).toEqual(["false", "true"]);
+  expect(gateCells(root, "small")[2]).toBe("Failed 10 of 100 4 of 40 runs in 7 days 4 without a written cause");
+  expect(gateCells(root, "proof").slice(1, 3)).toEqual(["How long no time known", "Failed 100 of 100 2 of 2 runs since 14 January, 13:05"]);
+  const again = draw({ gateRuns });
+  expect(pressed(again)).toEqual(["false", "true"]);
+  choice(again)[0].click();
+  expect(gateCells(again, "small")[2]).toContain("in 24 hours");
 });
 
-test("a gate opens its box in the chart, and the box is brought into view", () => {
+test("a gate opens its step in the chart and brings it into view once, and so does a number with what it opens", () => {
   const went: any[] = [];
-  gateRow(draw({}, {}, (p) => went.push(p)), "checks").querySelector("button")!.click();
-  expect(went).toEqual([{ wn: "checks", ws: "", wa: "" }]);
+  gateRow(draw({}, { wm: "" }, (p) => went.push(p)), "checks").querySelector("button")!.click();
+  expect(went).toEqual([{ wx: "checks", wn: "", wa: "" }]);
+  const shown = () => {
+    rafQueue = [];
+    const root = draw({}, { wm: "", wx: "checks" });
+    for (const fn of rafQueue) fn();
+    return stepsOf(root).filter((e) => e.scrolled).map((e) => e.dataset.step);
+  };
+  expect([shown(), shown()]).toEqual([["checks"], []]);
   g.getComputedStyle = () => ({ position: "absolute" });
   const scrolled = () => {
     rafQueue = [];
@@ -695,6 +682,4 @@ test("a gate opens its box in the chart, and the box is brought into view", () =
     return Boolean(pop.scrolled);
   };
   expect([scrolled(), scrolled()]).toEqual([true, false]);
-  gateRow(draw({}, { wn: "review" }), "judge").querySelector("button")!.click();
-  expect(scrolled()).toBe(true);
 });

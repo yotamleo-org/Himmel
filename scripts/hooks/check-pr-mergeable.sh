@@ -33,10 +33,7 @@
 #
 # Bypass: SKIP_PR_MERGEABLE=1 git push ... (logs WARNING).
 #
-# routes through the forge seam (scripts/lib/forge.sh), so it gates
-# GitHub and Bitbucket Cloud. On Bitbucket forge_pr_mergeable always returns
-# UNKNOWN (no pre-merge mergeable signal — spec §5.1), so this hook never blocks
-# a Bitbucket push; the conflict surfaces at merge time instead.
+# routes through the forge seam (scripts/lib/forge.sh), so it gates GitHub.
 set -uo pipefail
 if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "check-pr-mergeable.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 
@@ -58,7 +55,7 @@ if [ -z "$branch" ] || [ "$branch" = "main" ] || [ "$branch" = "master" ]; then
 fi
 
 if ! forge_detect >/dev/null 2>&1; then
-    echo "→ pr-mergeable: cannot determine forge (no github/bitbucket origin) — skipping (best-effort)" >&2
+    echo "→ pr-mergeable: cannot determine forge (no github origin) — skipping (best-effort)" >&2
     exit 0
 fi
 

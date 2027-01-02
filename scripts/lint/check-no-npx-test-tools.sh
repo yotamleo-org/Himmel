@@ -43,7 +43,7 @@ cd "$top" || die "cannot enter $top"
 git rev-parse -q --verify "$base^{commit}" >/dev/null || die "cannot read the base $base"
 git rev-parse -q --verify "$tip^{commit}" >/dev/null || die "cannot read the tip $tip"
 
-W="$(mktemp -d "${TMPDIR:-.}/check-no-npx-test-tools.XXXXXX")" || die "mktemp failed"  # prim-ok: runs alone, without scripts/lib
+W="$(mktemp -d "${TMPDIR:-.}/check-no-npx-test-tools.XXXXXX")" || die "mktemp failed"
 trap 'rm -rf "$W"' EXIT
 
 git -c core.quotePath=false diff "$base" "$tip" --name-only --diff-filter=ACMRT -- scripts docs > "$W/names" || die "git diff failed"

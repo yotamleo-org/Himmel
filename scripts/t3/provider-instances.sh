@@ -366,7 +366,6 @@ fi
 
 if [ -n "$TMP_BASE" ] && WORK="$(himmel_tmp_mkdir t3pi)"; then :
 else
-    # prim-ok: no usable disk temp root, so the scratch dir falls back to the system default
     WORK="$(mktemp -d -t t3pi.XXXXXX)" || die 2 "mktemp failed"
 fi
 trap 'rm -rf "$WORK"' EXIT
@@ -1078,7 +1077,6 @@ if [ "$MODE" = apply ] && [ "$WRITE" = 1 ]; then
     BAK="$FILE.bak.$STAMP"
     cp -p "$FILE" "$BAK" || die 2 "cannot write backup $BAK"
     TMP="$FILE.tmp.$$"
-    # prim-ok: temp lives beside the target and is renamed over it (same-filesystem atomic replace)
     if ! printf '%s' "$NEW" | jq '.' > "$TMP" || ! mv -f "$TMP" "$FILE"; then
         rm -f "$TMP"
         die 2 "cannot replace $FILE (backup kept at $BAK)"
