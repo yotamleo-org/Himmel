@@ -1,18 +1,22 @@
 #!/usr/bin/env bash
 # A plugin that changed since the last release needs a higher number, or an installed copy never gets the change.
-# Usage: plugin-versions.sh check <last release> <commit>   names each changed plugin that still has the old number
-#        plugin-versions.sh raise <last release>            raises those in this checkout, by one in the last place
-# exit: 0 every changed plugin has a new number; 1 one has not; 2 usage, or something could not be read
 set -uo pipefail
 
 dir=marketplace/plugins
+usage() {
+    cat <<'USAGE'
+usage: plugin-versions.sh check <last release> <commit>   names each changed plugin that still has the old number
+       plugin-versions.sh raise <last release>            raises those in this checkout, by one in the last place
+exit: 0 every changed plugin has a new number; 1 one has not; 2 usage, or something could not be read
+USAGE
+}
 die() { echo "plugin-versions: $*" >&2; exit 2; }
 number() { jq -er '.version | select(type == "string" and test("^[0-9]+[.][0-9]+[.][0-9]+$"))'; }
 
 mode=${1:-} last=${2:-} commit=${3:-HEAD}
 case "$mode $#" in
     "check 3" | "raise 2") ;;
-    *) sed -n '3,5p' "$0" >&2; exit 2 ;;
+    *) usage >&2; exit 2 ;;
 esac
 cd "$(git rev-parse --show-toplevel)" || exit 2
 
