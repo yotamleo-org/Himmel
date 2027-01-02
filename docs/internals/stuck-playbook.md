@@ -38,7 +38,6 @@ writes still asks, the question is right: leave the answer to the operator.
 Each of these has an allow rule in `.claude/settings.json`, and the rule compares text:
 
 - `bash scripts/handover/queue-lock.sh …`, also right after a merge
-- `bash scripts/handover/chief-kit/inbox-send.sh …`
 - `bash scripts/handover/chief-kit/vm-runner.sh on|off|status`, and `on --vms 1` or `on --vms 2`
 - `bash scripts/lanes/worker-pr-open.sh …` and `bash scripts/lanes/worker-burn.sh …`
 - `bash scripts/git/restore-to-head.sh …`
@@ -77,7 +76,7 @@ if it ran. A very long text inside a command can be refused too, because the che
 out of time. In both cases nothing ran.
 
 **What to do:** write the text to a file with the Write tool and pass the path:
-`inbox-send.sh <session> --file <path>`, `gh pr create --body-file <path>`,
+`gh pr create --body-file <path>`,
 `python3 -I <file>`. Use absolute paths; a relative path after `cd … &&` may be read from
 the wrong checkout.
 

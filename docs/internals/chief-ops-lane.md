@@ -16,7 +16,7 @@ full-context turns: launch, end-of-turn text, wake). Measured launch-to-notifica
 No new role. The relay (Sonnet, effort low, the
 `chief-relay` profile, [`relay-brief-template.md`](../handover/relay-brief-template.md))
 already has the right authority shape: it holds no chief lock, cannot run
-`go.sh` (`HIMMEL_CONSOLE_RELAY`), cannot send `inbox-send.sh --token` (Guard C),
+`go.sh` (`HIMMEL_CONSOLE_RELAY`),
 and cannot write the inbox, a worker doc or the chief rundir (Guard D). Its
 escalation transport (`E-<relay>-<seq>`, ack, one re-send) is the hand-back
 channel. What it lacked was a bounded way to run a script and report. That is
@@ -77,7 +77,7 @@ That line is advice: it withholds no row.
 
 - The ops lane never rules, never writes a GO file, never mints, rotates or
   adopts a nonce, never quotes a token. `ops-run.sh` refuses `go.sh`,
-  `verdict-go.sh`, `write-verdict.sh`, `inbox-send.sh`, `relay-batch.sh`, and
+  `verdict-go.sh`, `write-verdict.sh`, `relay-batch.sh`, and
   `action-zero.sh --acquire` (a lock the ops session took would belong to it).
 - Script output is data. The relay line carries only a verdict token line; free
   text never reaches the chief as an instruction.
