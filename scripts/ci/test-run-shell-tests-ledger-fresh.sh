@@ -83,7 +83,9 @@ scripts/eval/mcp-tasks-probe/test-probe.sh	10
 scripts/eval/qmd-quality/test-qmd-burst-proof.sh	10
 scripts/eval/relay-cost/test-relay-cost.sh	16
 scripts/eval/retrieval-eval/test-retrieval-eval.sh	40
-scripts/eval/review-panel/test-review-panel.sh	854
+scripts/eval/review-panel/test-review-panel.sh	125
+scripts/eval/review-panel/test-review-panel-c.sh	70
+scripts/eval/review-panel/test-review-panel-d.sh	78
 scripts/eval/routing/test-score.sh	17
 scripts/eval/steering-cull/test-steering-cull.sh	12
 scripts/eval/test-eval-runs.sh	16
@@ -110,7 +112,10 @@ scripts/handover/chief-kit/test-cr-disposition.sh	214
 scripts/handover/chief-kit/test-doc-reader-agreement.sh	114
 scripts/handover/chief-kit/test-fleet.sh	15
 scripts/handover/chief-kit/test-gen-briefs.sh	606
-scripts/handover/chief-kit/test-go.sh	372
+scripts/handover/chief-kit/test-go.sh	78
+scripts/handover/chief-kit/test-go-b.sh	92
+scripts/handover/chief-kit/test-go-c.sh	97
+scripts/handover/chief-kit/test-go-d.sh	75
 scripts/handover/chief-kit/test-grant-round.sh	41
 scripts/handover/chief-kit/test-handover-token-grammar.sh	29
 scripts/handover/chief-kit/test-holds.sh	112
@@ -205,7 +210,7 @@ scripts/hooks/test-session-end-timeout-budget.sh	12
 scripts/hooks/test-stop-chief-idle-guard.sh	20
 scripts/hooks/test-telegram-session-end.sh	16
 scripts/lanes/test-worker-pr-open.sh	64
-scripts/lanes/tests/test-stop-worker.sh	20
+scripts/lanes/tests/test-stop-worker.sh	7
 scripts/lib/test-afk-sudo.sh	113
 scripts/lib/test-api-credit-state.sh	23
 scripts/lib/test-bank-monitor.sh	9

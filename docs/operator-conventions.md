@@ -289,7 +289,7 @@ Canonical scheduled-launch mechanics live in [`docs/internals/handover-system.md
 - **Never tell a child to route around its own session's guards.** A review
   or test brief that says "build the payload another way if the hook refuses
   it" invites escalation: one reviewer went from placeholder substitution to
-  encoding script names past `guard-pr-check-literal`, and the classifier
+  encoding script names past a guard, and the classifier
   stopped it. Tell the child to report the denial as a finding and to rely on
   reading the code and on the PR's own real-hook tests instead.
 
