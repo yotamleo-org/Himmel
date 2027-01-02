@@ -12,6 +12,10 @@ PLUG="$REPO_ROOT/marketplace/plugins/himmel-ops/hooks"
 HOOK="$PLUG/phi-read-mark.sh"
 CODEX_HOOK="$REPO_ROOT/scripts/hooks/phi-read-mark.sh"
 
+# shellcheck source=../lib/timeout-bin.sh
+. "$REPO_ROOT/scripts/lib/timeout-bin.sh"
+_timeout_bin_resolve
+
 PASS=0
 FAIL=0
 pass() { printf '  PASS  %s\n' "$1"; PASS=$((PASS+1)); }
@@ -229,9 +233,10 @@ expect_mark sJq "a jq library in the home folder that redefines type changes not
 rm -f "$H/.jq"
 
 run "$HOOK" "$(post sTwo Read "$(jq -cn --arg p "$VAULT/notes/visit.md" '{file_path:$p}')"){}"
-expect_mark sTwo "a second document after the call does not hide it"
-run "$HOOK" "$(jq -cn --arg p "$VAULT/notes/visit.md" '{session_id:"sNl",tool_name:"Read",tool_input:{file_path:($p + "\n" * 200000)}}')"
-expect_mark sNl "200000 line ends after a path do not hide it"
+if [ "$RC" = 2 ]; then pass "a second document after the call is refused, not read as no call"; else fail "a second document after the call is refused, not read as no call" "rc=$RC"; fi
+jq -cn --arg p "$VAULT/notes/visit.md" '{session_id:"sNl",tool_name:"Read",tool_input:{file_path:($p + "\n" * 200000)}}' > "$tmp/many-ends"
+HOME="$H" "$_TIMEOUT_BIN" 15 bash "$HOOK" < "$tmp/many-ends" 2>"$tmp/err"; RC=$?; ERR=$(cat "$tmp/err")
+expect_mark sNl "200000 line ends after a path do not hide it within the check's own 15 seconds"
 mkdir -p "$H/bracket/listed"; : > "$H/bracket/["
 printf '%s\n' "$H/bracket/listed" >> "$H/.config/claude-glm/phi-roots"
 run "$HOOK" "$(in_folder sBra "$H/bracket" "[ -f x ] && echo y")"

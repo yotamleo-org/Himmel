@@ -31,7 +31,7 @@
 if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "phi-read-mark.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 tool='' sid='' cwd='' file='' book='' path='' pattern='' cmd=''
 fields=$(jq -nr 'def s: if type == "string" then . else "" end;
-    first(inputs) | (.tool_input | if type == "object" then . else {} end) as $i
+    [inputs] | if length > 1 then error("more than one call") else .[] end | (.tool_input | if type == "object" then . else {} end) as $i
     | @sh "tool=\(.tool_name | s) sid=\(.session_id | s) cwd=\(.cwd | s) file=\($i.file_path | s) book=\($i.notebook_path | s) path=\($i.path | s) pattern=\($i.pattern | s) cmd=\($i.command | s)"' 2>/dev/null) \
     || { echo "phi-read-mark: unreadable hook input" >&2; exit 2; }
 eval "$fields"
