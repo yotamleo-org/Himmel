@@ -1179,7 +1179,7 @@ if grepq "$(printf '%s' "$bad_out" | grep 'bad-src')" "unknown latest_source"; t
 if grepq "$bad_out" -E '^  bad-src: (CURRENT|BEHIND)'; then bad "unknown latest_source fell through to a tag-mode verdict"; else ok "unknown latest_source never produced a CURRENT/BEHIND verdict"; fi
 rm -rf "$W11"
 
-W12="$(mktemp -d "${TMPDIR:-/tmp}/pdrift-w12.XXXXXX")" || { echo "mktemp -d failed" >&2; exit 1; }; mkdir -p "$W12/bin" "$W12/state" "$W12/root/pkgA" "$W12/root/.github/workflows"
+W12="$(mktemp -d "${TMPDIR:-/tmp}/pdrift-w12.XXXXXX")" || { echo "mktemp -d failed" >&2; exit 1; }; mkdir -p "$W12/bin" "$W12/state" "$W12/root/pkgA" "$W12/root/.github/workflows" "$W12/root/scripts/hooks"
 cat > "$W12/bin/curl" <<'CURL'
 #!/usr/bin/env bash
 for last; do :; done
