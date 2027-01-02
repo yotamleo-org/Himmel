@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# phase-watch.sh look | facts - tell the chief once when, for ten minutes, the placed safety program is not the one main
+# names, or checks are asked and it answers none. `look` asks this computer, and over ssh each host named in
+# ~/.himmel/state/phase-watch.hosts (one a line); `facts` prints what one computer knows.
+# standalone-cli: chief - the state feed runs `look` every five minutes.
+set -uo pipefail
+here="$(cd "$(dirname "$0")" && pwd -P)" || exit 1
+root="$(cd "$here/../.." && pwd -P)" || exit 1
+lasts=600
+
+changed_at() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null || echo 0; }
+
+facts() {
+    local phase="$HOME/.himmel/phase" due=""
+    due="$(bash "$here/phase-program.sh" due 2>/dev/null)" || due=""
+    if [ -f "$phase/himmel" ]; then
+        echo "${due:+behind} now=$(date +%s) asked=$(changed_at "$phase") answered=$(changed_at "$HOME/.himmel/log/answered.log")"
+    else
+        echo "${due:+behind} now=$(date +%s) asked=0 answered=0"
+    fi
+}
+
+look_at() {
+    local host="$1" said now asked answered behind=0 silent=0 since_behind=0 since_silent=0 told=no why="" file
+    case "$host" in -*|*[!A-Za-z0-9._-]*) echo "phase-watch: not a host name: $host" >&2; return 1 ;; esac
+    if [ -z "$host" ]; then said="$(facts)"
+    else said="$(ssh -o BatchMode=yes -o ConnectTimeout=3 "$host" bash "${root#"$HOME"/}/scripts/himmel/phase-watch.sh" facts < /dev/null)"; fi
+    [[ "$said" =~ ^(behind)?\ now=([0-9]+)\ asked=([0-9]+)\ answered=([0-9]+)$ ]] ||
+        { echo "phase-watch: no answer from ${host:-this computer}" >&2; return 1; }
+    now=${BASH_REMATCH[2]} asked=${BASH_REMATCH[3]} answered=${BASH_REMATCH[4]}
+    [ -z "${BASH_REMATCH[1]}" ] || behind=1
+    [ "$((now - asked))" -ge "$lasts" ] || [ "$((asked - answered))" -lt 60 ] || silent=1
+
+    file="$HOME/.himmel/state/phase-watch/${host:-here}"
+    [ ! -f "$file" ] || read -r since_behind since_silent told < "$file"
+    if [ "$behind" = 0 ]; then since_behind=0; elif [ "$since_behind" = 0 ]; then since_behind=$now; fi
+    if [ "$silent" = 0 ]; then since_silent=0; elif [ "$since_silent" = 0 ]; then since_silent=$now; fi
+    [ "$((behind + silent))" != 0 ] || told=no
+    if [ "$silent" = 1 ] && [ "$((now - since_silent))" -ge "$lasts" ]; then
+        why="it answered no check for $(((now - answered) / 60)) minutes although commands run"
+    fi
+    if [ "$behind" = 1 ] && [ "$((now - since_behind))" -ge "$lasts" ]; then
+        why="${why:+$why, and }the placed one is not the one main names"
+    fi
+    if [ -n "$why" ] && [ "$told" != yes ]; then
+        if bash "$root/scripts/audits/chief-alert.sh" "The built safety program is not at work on ${host:-this computer}: $why. Commands are still checked, but slowly, with very many processes. Run himmel-update there; it places the right program." < /dev/null; then told=yes
+        else echo "phase-watch: not sent, the next look tries again" >&2; fi
+    fi
+    echo "$since_behind $since_silent $told" | atomic_write "$file"
+}
+
+look() {
+    local host rc=0
+    . "$root/scripts/lib/prim.sh" && mkdir -p "$HOME/.himmel/state/phase-watch" || return 1
+    look_at "" || rc=1
+    [ ! -f "$HOME/.himmel/state/phase-watch.hosts" ] || while read -r host; do
+        [ -z "$host" ] || look_at "$host" || rc=1
+    done < "$HOME/.himmel/state/phase-watch.hosts"
+    return "$rc"
+}
+
+case "${1:-}:$#" in
+    facts:1|look:1) "$1" ;;
+    *) echo "usage: phase-watch.sh look | facts" >&2; exit 2 ;;
+esac
