@@ -312,7 +312,7 @@ jobs:
             local from=$SECONDS verdict=PASS
             "$@" > "$RUNNER_TEMP/check.log" 2>&1 || { verdict=FAIL; red=1; }
             echo "$verdict $((SECONDS - from)) s: $*"
-            [ "$verdict" = PASS ] || tail -n 400 "$RUNNER_TEMP/check.log"
+            [ "$verdict" = PASS ] || sed '/^\[SKIP\] /d' "$RUNNER_TEMP/check.log" | tail -n 400
           }
           git ls-files scripts > "$RUNNER_TEMP/scripts"
           [ -s "$RUNNER_TEMP/scripts" ]
