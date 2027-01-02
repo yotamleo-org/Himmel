@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { breakerTrips, nextBackoff, nextFailCount, resolveMaxFails, formatPidfile, parsePidfile, killBridge, IMMEDIATE_MS, MAX_FAILS } from "./supervisor";
+import { breakerTrips, nextBackoff, nextFailCount, resolveMaxFails, formatPidfile, parsePidfile, killBridge, IMMEDIATE_MS } from "./supervisor";
 test("breaker trips after N immediate crashes; resets implied by caller", () => {
   expect(breakerTrips(3, 3)).toBe(true);
   expect(breakerTrips(2, 3)).toBe(false);
