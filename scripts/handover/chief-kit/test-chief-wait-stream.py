@@ -293,7 +293,7 @@ class StreamFixture(unittest.TestCase):
         p, out = self.start(env=dict(env, CHIEF_WAIT_STREAM_TEST_CLOCK=str(clock)))
         self.until(entered.exists, seconds=20)
         before()
-        set_clock(max(time.monotonic(), begun + float(env['CHIEF_WAIT_STREAM_HARD_SEC'])))
+        set_clock(max(time.monotonic(), begun + float(env['CHIEF_WAIT_STREAM_HARD_SEC']) + .1))
         self.assertEqual(p.wait(timeout=30 * load_scale()), 0)
         self.assertIn('child=busy', out.read_text())
         return p, out
