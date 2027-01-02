@@ -59,11 +59,14 @@ Without an answer of ShellCheck there is no upload, and the check says what it w
 
 Then it asks for a rented machine for the tests of the touched piece.
 `scripts/ci/pick-tests.sh` chooses them. Without a free machine within a minute, and for a
-suite that takes longer than 90 seconds, it says so and leaves the tests to GitHub, where
+suite that takes longer than 60 seconds and is not itself changed, it says so and leaves the tests to GitHub, where
 they run on the pull request.
 
 The last line says `GREEN` when every chosen test ran and passed, and `UPLOAD
 ALLOWED, TESTS NOT RUN` or `SOME TESTS NOT RUN` when GitHub has to run them.
+A rented machine may take a change of guard or trust files only after the push. Then the last line
+says `UPLOAD ALLOWED FOR THE BRANCH ALONE`: push the branch, open no pull request (a branch alone
+starts no checks), and run the check again.
 
 A green check writes a record for this exact commit. The push hook asks for it, and
 opening the pull request also needs the same title and text. After a new commit, run the

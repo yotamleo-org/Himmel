@@ -78,7 +78,7 @@ verify() {
 if [ "$verb" = verify ]; then verify; fi
 [ "$verb" = check ] || die "expected active, check or verify"
 
-failed=0 tests_at=none tested=0 linted=0 lint_why="" machine_pid=""
+failed=0 tests_at=none tested=0 linted=0 lint_why="" machine_pid="" push_first=""
 fail() { printf 'FAIL %s: %s\n' "$1" "$2"; failed=1; }
 pass() { printf 'PASS %s\n' "$1"; }
 tmp=$(tmpdir) || die "no scratch directory"
@@ -158,7 +158,7 @@ choose_tests() {
         function stem(p) { sub(/.*\//, "", p); sub(/\.(test|spec)\..*/, "", p); sub(/\.[^.]*$/, "", p); return p }
         function job(name) { if (!done[name]++) print (name ~ /\.sh$/ ? "shell" : "js") "\t" name > jobs }
         FILENAME == ARGV[1] { named[stem($0)]; changed[$0]; next }
-        FILENAME == ARGV[2] { if (($2 > 90 || $1 == long_when_rented) && !($1 in changed)) long[$1]; next }
+        FILENAME == ARGV[2] { if (($2 > 60 || $1 == long_when_rented) && !($1 in changed)) long[$1]; next }
         FILENAME == ARGV[3] {
             if ($1 in long) print $1 " (long)" > rest
             else if ($1 ~ /^package:/) package[substr($1, 9) "/"]
@@ -266,7 +266,11 @@ run_tests() {
     : > "$tmp/jobs" && : > "$tmp/rest" && : > "$tmp/open" && : > "$tmp/nocopy" && choose_tests || { fail tests "the tests of this change cannot be chosen"; return; }
     [ ! -s "$tmp/untested" ] || printf 'NOTE tests: %s changed files have no test of their own\n' "$(awk 'END { print NR }' "$tmp/untested")"
     [ ! -s "$tmp/rest" ] || left_to_github "not on a rented machine: $(paste -sd ' ' "$tmp/rest")"
-    if [ -s "$tmp/jobs" ]; then tests_at=github; else pass "tests (none for a rented machine)"; fi
+    if [ -s "$tmp/jobs" ]; then
+        tests_at=github
+        printf 'NOTE tests: this change starts %s\n' "$(cut -f2 "$tmp/jobs" | paste -sd ' ' -)"
+    else pass "tests (none for a rented machine)"
+    fi
     sed -n 's/^\([^ ]*[.]sh\) (long)$/\1/p' "$tmp/rest" > "$tmp/at-github" || { fail tests "cannot list what is left to GitHub"; return; }
     if [ "$linted" = 0 ]; then printf 'lint\tchanged-lines\n' >> "$tmp/jobs" || { fail lint "cannot ask for it"; return; }; fi
     [ -s "$tmp/jobs" ] || return 0
@@ -288,6 +292,7 @@ run_tests() {
     machine_pid=""
     if [ "$rc" = 2 ]; then fail tests "the program that asks for a machine did not run: $(tail -n 1 "$tmp/machine")"; return; fi
     if [ "$rc" != 0 ]; then
+        [ "$tests_at" != github ] || ! grep -qF 'ask again after the push' "$tmp/machine" || push_first=1
         no_answer "no result from a rented machine ($(tail -n 1 "$tmp/machine" | cut -c1-300))"
         return
     fi
@@ -338,6 +343,7 @@ if [ "$failed" = 0 ]; then
         word="UPLOAD ALLOWED, TESTS NOT RUN:"
         [ "$tested" = 0 ] || word="UPLOAD ALLOWED, SOME TESTS NOT RUN:"
     fi
+    [ -z "$push_first" ] || word="UPLOAD ALLOWED FOR THE BRANCH ALONE, TESTS NOT RUN: push it, open no pull request, and run this check again, then a rented machine takes the tests:"
     echo "$word $branch at ${tip:0:12} in ${SECONDS}s"
 else
     echo "RED $branch at ${tip:0:12} in ${SECONDS}s"
