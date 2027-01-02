@@ -50,13 +50,14 @@ judge_update() {
     if git merge-base --is-ancestor "$remote_sha" "$local_sha" 2>/dev/null; then
         return 0
     fi
-    if is_main_ref "$remote_ref"; then
+    if is_protected_ref "$remote_ref"; then
+        local name="${remote_ref#refs/heads/}" msg="ERROR: Force-push to 'main' is not allowed."
         cat >&2 <<EOF
-ERROR: Force-push to 'main' is not allowed.
+${msg/main/$name}
        Local SHA: $local_sha
        Remote SHA: $remote_sha (would be overwritten)
 
-       No bypass available for main. Resolve via PR + merge instead.
+       No bypass available for $name. Resolve via PR + merge instead.
 EOF
         saw_force_main=1
     else
@@ -111,7 +112,7 @@ elif [ "${PRE_COMMIT:-}" = "1" ]; then
             ;;
         2) ;;
         *)
-            if is_main_ref "$pc_remote_ref" && [ "$saw_force_main" -eq 0 ]; then
+            if is_protected_ref "$pc_remote_ref" && [ "$saw_force_main" -eq 0 ]; then
                 echo "ERROR: no-force-push: could not read the remote tip of '$pc_remote_ref' — refusing the push (cannot tell whether it rewrites history)." >&2
                 exit 1
             fi

@@ -6013,6 +6013,8 @@ all three call sites at once.
 
 - `is_on_main [DIR]` — current branch is `main`.
 - `is_main_ref REF` — ref is `refs/heads/main` (for pre-push stdin contract).
+- `is_on_protected [DIR]`, `is_protected_ref REF` — the same for `main`, `master` and every
+  branch the project names under `protectedBranches` (`scripts/precommit-packs/README.md`).
 - `is_dirty [DIR]` — worktree has any staged/unstaged/untracked changes.
 - `is_merged_into_main [DIR]` — branch is merged via direct OR squash
   (cherry-pick equivalence via patch-id).

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Pre-commit hook: refuse commits on `main` from the primary worktree.
+# Pre-commit hook: refuse commits on main, master and the branches named under protectedBranches.
 # Predicate sourced from scripts/guardrails/lib.sh so behavior stays in sync
 # with the Claude PreToolUse hook block-edit-on-main.sh.
 set -uo pipefail
@@ -9,11 +9,12 @@ SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/../guardrails/lib.sh"
 
-is_on_main
+is_on_protected
 rc=$?
 case "$rc" in
     0)
-        echo "ERROR: Committing directly on 'main' is not allowed."
+        msg="ERROR: Committing directly on 'main' is not allowed."
+        echo "${msg/main/$_BRANCH_OUT}"
         echo "       Create a worktree branch with 'git worktree add', then cd into it (skill himmel-ops:stuck-playbook, or https://yotamleo-org.github.io/Himmel/internals/stuck-playbook/)."  # env-literal-ok: the docs-site page an adopted project can open
         exit 1
         ;;
@@ -21,7 +22,7 @@ case "$rc" in
         exit 0
         ;;
     *)
-        echo "ERROR: worktree-isolation could not determine current branch (is_on_main rc=$rc)." >&2
+        echo "ERROR: worktree-isolation could not determine current branch (is_on_protected rc=$rc)." >&2
         echo "       Refusing to allow commit. Fix the repository state and retry." >&2
         exit 1
         ;;

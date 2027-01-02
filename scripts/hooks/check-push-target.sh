@@ -27,7 +27,8 @@ SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 git_env_scrub
 
 block_main() {
-    echo "ERROR: Direct push to 'main' is not allowed." >&2
+    local msg="ERROR: Direct push to 'main' is not allowed."
+    echo "${msg/main/${1#refs/heads/}}" >&2
     echo "       Open a PR from a worktree branch instead." >&2
     exit 1
 }
@@ -67,7 +68,7 @@ fi
 if [ -n "$push_ref_lines" ]; then
     while IFS=' ' read -r _local_ref local_sha remote_ref remote_sha; do
         [ -z "$remote_ref" ] && continue
-        is_main_ref "$remote_ref" && block_main
+        is_protected_ref "$remote_ref" && block_main "$remote_ref"
         if is_zero_oid "$remote_sha" && ! is_zero_oid "$local_sha"; then
             check_new_branch_name "$remote_ref"
         fi
@@ -79,7 +80,7 @@ fi
 
 if [ "${PRE_COMMIT:-}" = "1" ]; then
     if [ -n "${PRE_COMMIT_REMOTE_BRANCH:-}" ]; then
-        is_main_ref "$PRE_COMMIT_REMOTE_BRANCH" && block_main
+        is_protected_ref "$PRE_COMMIT_REMOTE_BRANCH" && block_main "$PRE_COMMIT_REMOTE_BRANCH"
         case "$PRE_COMMIT_REMOTE_BRANCH" in
             refs/heads/*)
                 _short="${PRE_COMMIT_REMOTE_BRANCH#refs/heads/}"

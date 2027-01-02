@@ -96,6 +96,54 @@ is_main_ref() {
     [ "${1:-}" = "refs/heads/main" ] || [ "${1:-}" = "refs/heads/master" ]
 }
 
+_protected_setting() {
+    local rest="" v=""
+    if [ -f "$1/.himmel/config.json" ]; then
+        rest=$(tr '\n\r' '  ' < "$1/.himmel/config.json" | sed -n -E 's/.*"protectedBranches"[[:space:]]*:[[:space:]]*(.*)/\1/p')
+        case "$rest" in
+            \[*) v=$(printf '%s' "$rest" | sed -n -E 's/^\[([^]"]*("[^"]*"[^]"]*)*)\].*/\1/p' | tr -d '"') ;;
+            \"*) v=$(printf '%s' "$rest" | sed -n -E 's/^"([^"]*)".*/\1/p') ;;
+        esac
+    fi
+    if [ -z "$v" ] && [ -f "$1/.himmel/packs.conf" ]; then
+        v=$(sed -n 's/^[[:space:]]*protectedBranches[[:space:]]*=[[:space:]]*//p' "$1/.himmel/packs.conf" | tail -n 1)
+    fi
+    printf '%s' "$v"
+}
+
+is_protected_branch() {
+    local branch="${1:-}" dir="${2:-.}" raw top common pat
+    local -a pats=()
+    case "$branch" in "") return 1 ;; main|master) return 0 ;; esac
+    raw="${HIMMEL_PROTECTED_BRANCHES:-}"
+    if [ -z "$raw" ]; then
+        top=$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null) || return 1
+        common=$(git -C "$dir" rev-parse --git-common-dir 2>/dev/null) || return 1
+        raw=$(_protected_setting "$top")
+        case "$common" in
+            /*/.git|[A-Za-z]:*/.git)
+                [ "${common%/.git}" = "$top" ] || raw="$raw $(_protected_setting "${common%/.git}")" ;;
+        esac
+    fi
+    IFS=$', \t' read -r -a pats <<< "${raw//[$'\r\n']/ }"
+    for pat in ${pats[@]+"${pats[@]}"}; do
+        # shellcheck disable=SC2254
+        case "$branch" in $pat) return 0 ;; esac
+    done
+    return 1
+}
+
+is_on_protected() {
+    local rc=0
+    _branch_set "${1:-.}" || rc=$?
+    if [ "$rc" -eq 2 ]; then return 2; fi
+    is_protected_branch "$_BRANCH_OUT" "${1:-.}"
+}
+
+is_protected_ref() {
+    case "${1:-}" in refs/heads/?*) is_protected_branch "${1#refs/heads/}" ;; *) return 1 ;; esac
+}
+
 is_dirty() {
     local dir="${1:-.}"
     local out
@@ -592,7 +640,7 @@ main_checkout_verdict_set() {
     fi
 
     local branch_rc=0
-    is_on_main "$repo_real" || branch_rc=$?
+    is_on_protected "$repo_real" || branch_rc=$?
 
     local block_reason=""
     if [ "$branch_rc" -eq 1 ]; then
