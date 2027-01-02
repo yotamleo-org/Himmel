@@ -1113,10 +1113,6 @@ if [ -s "$P_PROOF_DRAFT" ]; then
     [ ! -e "${draft%/*}" ] && pass 'review F3 proof draft removed on timeout' || fail 'review F3 leaked proof draft directory'
 else fail 'review F3 proof checker never reached'; fi
 
-fi
-
-if [ "$PART" = e ]; then
-sf1="$(runs "$S1FAM" 1 --workers-from "$WORK/fleet-s10.json" --why)"
 U8="$WORK/u8"; mkdir -p "$U8"
 u8_root="$(cd "$(dirname "$SUT")/../../.." && pwd)"
 U8T="$U8/tree"; mkdir -p "$U8T/scripts/handover"
@@ -1379,6 +1375,10 @@ lacks "(U8) two docs with one basename keep their own states: the live one holds
 has "(U8) two docs with one basename: a ticket no worker holds is still offered" "$u8_same" "${TAB}HIMMEL-120${TAB}"
 u8_eq "(U8) two docs with one basename are each evaluated once" "$(awk -F'\t' '$1 == "worker_state" { c[$2]++ } END { n = 0; for (d in c) n++; print n }' "$U8/count.samebase")" 2
 
+fi
+
+if [ "$PART" = e ]; then
+sf1="$(runs "$S1FAM" 1 --workers-from "$WORK/fleet-s10.json" --why)"
 OW="$WORK/ow9335"; mkdir -p "$OW"
 ow_mirror() {
     OW_M="$OW/$1/HIMMEL"; mkdir -p "$OW_M"
