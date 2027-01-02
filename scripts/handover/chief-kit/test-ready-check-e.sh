@@ -15,7 +15,7 @@ mkdir -p "$OUT_ANCHOR/scripts/handover/chief-kit" "$OUT_ANCHOR/scripts/cr" "$OUT
 cp "$SCRIPT" "$OUT_SCRIPT"
 cp -R "$HERE/../../lib" "$HERE/../../ci" "$HERE/../../testing" "$OUT_ANCHOR/scripts/"
 cp "$HERE/../../cr/blast-scope.cjs" "$OUT_ANCHOR/scripts/cr/"
-cp "$HERE/../blast-scope.cjs" "$OUT_ANCHOR/scripts/handover/"
+cp "$HERE/../blast-scope.cjs" "$HERE/../claude-floor.mjs" "$OUT_ANCHOR/scripts/handover/"
 cp "$HERE/../../cr/clear-review-marker.sh" "$HERE/../../cr/anchor-handoff.sh" "$HERE/../../cr/ledger-amend-auth.js" "$HERE/../../cr/review-round.sh" "$OUT_ANCHOR/scripts/cr/"
 cp "$HERE/../../cr/claude-floor.mjs" "$OUT_ANCHOR/scripts/cr/"
 mkdir -p "$OUT_ANCHOR/scripts/lib"
