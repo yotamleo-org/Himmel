@@ -23,8 +23,8 @@ merge queue. Then the service puts a finished change into that queue instead of 
 - **Merged** by the queue: done.
 - **Put out by red checks:** handed back with the names of the red jobs and the address of the run.
 - **Put out by a clash:** handed back with the request to join main. Nothing else asks for a join.
-- **A hold, a new version or another reason to hand it back:** it leaves the queue first. When that fails, the next
-  round tries again.
+- **A hold, a new version or another reason to hand it back:** it leaves the queue first, also when somebody else put
+  it in. When that fails, the next round tries again.
 - **A check of the change turns red while it waits in the queue:** it leaves the queue and comes back.
 
 Without the file, a change to a main that has a merge queue comes back with that reason, and nothing is put in.
@@ -74,9 +74,14 @@ All of this at exactly the noted version: the change is open and goes to main, n
 path, or 300 changed files and more (GitHub lists no more), the guard reader line too. The checks and the changed files
 are read by the version itself, not by the number of the pull request.
 
-- **Handed back**, with one line in `~/.himmel/state/chief-inbox.tsv`: a missing line, a red check, a new version,
-  a hold, a clash, another base, a refusal from GitHub.
+Right before the merge, or before the change goes into GitHub's queue, the service asks once for open points of
+CodeRabbit (`scripts/cr/coderabbit-green.mjs open`). A point that is neither repaired nor answered hands the change
+back with its address. Points that come later are not waited for.
+
+- **Handed back**, with one line in `~/.himmel/state/chief-inbox.tsv` that wakes nobody (the builder waits with
+  `wait`): a missing line, a red check, a new version, an open point of CodeRabbit, a hold, a clash, another base, a
+  refusal from GitHub.
 - **Tried again in the next round:** a check still runs, GitHub does not answer, or GitHub says "not mergeable" or
   "rate limit".
-- **Said once, until a round ends well again:** a round that failed or took over 10 minutes, and a GitHub that did
-  not answer fully for 15 minutes.
+- **Said once, in a line that wakes the chief, until a round ends well again:** a round that failed or took over
+  10 minutes, and a GitHub that did not answer fully for 15 minutes.

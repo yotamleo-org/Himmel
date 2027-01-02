@@ -22,7 +22,6 @@
   "vm": { "mode": "remote", "remote": { "ssh": "user@host", "port": 22, "identity": "/fixture/id" } },
   "jira": { "sectorField": "customfield_00000" },
   "reports": { "report_day": "local", "shift_idle_min": 60, "shift_cuts": ["08:00", "20:00"], "shift_min_run_h": 4 },
-  "overlays": { "lanes": {}, "critics": {} },
   "policy": {
     "HIMMEL_FLEET_CAP": "4",
     "peer_taint_scope": ["himmel"],

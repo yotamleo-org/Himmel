@@ -209,7 +209,7 @@ commands:
                             shared); the last two take a few settings only.
                             Without it: where the value stands on this
                             computer now, else computer; never a project's file
-                          config.json paths (policy.*, features.*, overlays.*,
+                          config.json paths (policy.*, features.*,
                             reports.*, ...) are listed by config list; a
                             protected one is set only from your own terminal,
                             T3 Code's included.
@@ -2348,7 +2348,7 @@ async function collectSecrets(ask, answers) {
 
 function scopeSecretsByFeature(answers) {
   const configNames = new Set(require(path.join(__dirname, 'lib', SECRETS_MANIFEST.configKeys)).keys.filter(r => r.class === 'config' && !r.envOnly).map(r => r.name));
-  const secrets = SECRETS_MANIFEST.secrets.filter(entry => !configNames.has(entry.name));
+  const secrets = SECRETS_MANIFEST.secrets.filter(entry => entry.store === 'model-file' || !configNames.has(entry.name));
   const activeFeatures = adopterProfileLib.resolveActiveFeatures(answers);
   if (activeFeatures === null) {
     return { scoped: secrets, skipped: [] };
@@ -5625,8 +5625,7 @@ function isBehaviourPath(keys) {
 const PATH_OF = new Map(Object.entries(RESET_KEYS).map(([name, key]) => [key, name]));
 
 function configKeys(text) {
-  const keys = (PATH_OF.get(text) || text).split('.');
-  return keys[0] === 'critics' ? ['overlays', 'critics', ...keys.slice(1)] : keys;
+  return (PATH_OF.get(text) || text).split('.');
 }
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);

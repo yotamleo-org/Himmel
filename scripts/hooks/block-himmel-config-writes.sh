@@ -910,7 +910,6 @@ open_paths_load() {
 }
 config_path_open() {
     local path="$1" entry
-    case "$path" in critics|critics.*) path="overlays.$path" ;; esac
     for entry in $OPEN_PATHS; do
         case "$path" in "$entry"|"$entry".*) return 0 ;; esac
     done

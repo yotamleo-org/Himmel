@@ -787,7 +787,7 @@ names a ticket key of the mirror's project or `PR <n>`: when every named blocker
 or its PR merged or closed the line is stale, `?` marks an unreadable target (never stale), and
 the waiter wakes once per newly stale key. The PR states come from the prs map of the doc's holds file
 (pool-holds-<stem>.json, the --pool-holds step below; missing or over 30 min old: every PR target and every
-wake= line reads `?`); --pool-stale makes no gh call. A line whose holds row is unchanged is also stale when
+wake= line reads `?`); --pool-stale asks GitHub only for pool-changed=, below. A line whose holds row is unchanged is also stale when
 its pr: or done: wake fired (`wake=<event>=fired`; a date never fires) or it waits on an outside PR with no watch
 row (`outside-PR=unwatched`). A holds file whose mirror_fresh is false makes every key target read `?`.
 An issue number or a number GitHub cannot resolve reads `?`. Another KEY-shaped token (a wave label such as ZA-1) is text. Before
@@ -798,7 +798,7 @@ ruled at: more than TICK_POOL_MAX_MERGES (30) commits behind origin/main (else H
 whatever its blockers say, and an unknown sha prints `?`. The line is never rewritten.
 pool-changed=<n>:<KEY>,... (doc order) names each line that is not stale whose open project-key target
 merged since the line's anchor: a first-parent commit of origin/main (else HEAD) whose subject carries
-`[<target>]`, committed after the later of the line's @sha commit time and its newest
+`[<target>]`, that reached main (scripts/lib/landed-at.sh, which asks GitHub where the commit's own time is too early to tell, and keeps the answer) after the later of the line's @sha commit time and its newest
 `(<LL>[-n] <MM-DD>[ <HH:MM>Z]` stamp. A timed stamp is that UTC minute, a date-only stamp local midnight;
 its year is the reference date's (the first YYYY-MM-DD of the doc's file name, else the doc's mtime, else
 today, as UTC dates), one less when the stamp's month is after the reference month. A line with neither
@@ -1631,7 +1631,7 @@ PY
 pool_stale() {
     python3 -I - "$@" <<'PY'
 import datetime, glob, hashlib, json, os, re, subprocess, sys, time
-doc, mirror, repo, prior, stale_file, mirror_real, holds, project = sys.argv[1:9]
+doc, mirror, repo, prior, stale_file, mirror_real, holds, project, landed_at = sys.argv[1:10]
 if stale_file:
     print("# mirror=" + mirror_real)
     print("# stale-file=" + stale_file)
@@ -1803,6 +1803,12 @@ def committed(sha):
     out = git_out("log", "-1", "--format=%ct", sha, "--")
     return int(out) if out and out.strip().isdigit() else None
 
+def landed(commit, limit):
+    try:
+        return int(subprocess.run(["bash", landed_at, repo, commit, str(int(limit))], capture_output=True, text=True, timeout=30).stdout)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return 0
+
 def merges(since):
     for ref_name in ("origin/main", "HEAD"):
         out = git_out("log", "--first-parent", "--since=" + datetime.datetime.fromtimestamp(since, datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%S +0000"),
@@ -1831,15 +1837,17 @@ for key, refs, prs, sha, h in lines:
             anchor = max(x for x in (t, st) if x is not None)
     judged.append((key, refs, prs, sha, h, open_keys, tried, anchor))
 anchors = [a for *_, a in judged if a is not None]
-log = merges(min(anchors)) if anchors else None
+log = merges(min(anchors) - 86400) if anchors else None
 
 changed, cunread, cdetails = [], False, []
 for key, refs, prs, sha, h, open_keys, tried, anchor in judged:
     done = anchor is not None and log is not None
-    hits = []
+    hits, settled = [], False
     for t, c, subject in (log if done else []):
         k = next((k for k in open_keys if "[%s]" % k in subject), None)
-        if t > anchor and k:
+        if k and t <= anchor:
+            settled = settled or landed(c, anchor) <= anchor
+        if k and (t > anchor or not settled):
             hits.append((c, subject, k))
     if hits:
         changed.append(key)
@@ -2003,7 +2011,7 @@ if [ "$stale_mode" -eq 1 ]; then
         ps_self="$(pool_stale_file "$DOC" "$ps_mirror")"
         ps_mirror_real="$(realpath_m "$ps_mirror")"  # prim-ok: the mirror need not exist, which canon_path refuses; gnu-ok: chief kit is Linux-only
     fi
-    pool_stale "$DOC" "$ps_mirror" "$REPO" "$ps_prior" "$ps_self" "$ps_mirror_real" "${DOC:+$(pool_holds_file "$DOC")}" "$(jira_project_key)"
+    pool_stale "$DOC" "$ps_mirror" "$REPO" "$ps_prior" "$ps_self" "$ps_mirror_real" "${DOC:+$(pool_holds_file "$DOC")}" "$(jira_project_key)" "$HERE/../../lib/landed-at.sh"
     exit $?
 fi
 
