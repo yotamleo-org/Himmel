@@ -53,6 +53,7 @@ AUTHOR='{"__typename":"Bot","databaseId":999}' expect 3 'unrelated bot' '1 unres
 AUTHOR=null expect 3 'unknown author' '1 unresolved review thread' --coderabbit-advisory
 DECISION=CHANGES_REQUESTED expect 3 'requested changes' 'a review requests changes' --coderabbit-advisory
 
+cd "$root" || exit 1
 patterns=$(grep -Ev '^(#|$)' "$root/scripts/ci/ci-trust-paths.txt") || exit 1
 entries=$(git grep -h 'scripts/ci/' -- '.github/workflows/*.yml' '.github/workflows/*.yaml' |
     sed '/^[[:space:]]*#/d' | grep -oE 'scripts/ci/[[:alnum:]_./-]*[[:alnum:]_-]' | sort -u) || exit 1
