@@ -383,7 +383,7 @@ scripts/eval/qmd-quality/test-qmd-quality-cadence.sh	1
 scripts/eval/qmd-quality/test-qmd-quality.sh	1
 scripts/eval/retrieval-eval/test-answer-ab.sh	26
 scripts/eval/retrieval-eval/test-retrieval-eval.sh	40
-scripts/eval/review-panel/test-review-panel-b.sh	285
+scripts/eval/review-panel/test-review-panel-b.sh	140
 scripts/eval/review-panel/test-review-panel.sh	125
 scripts/eval/review-panel/test-review-panel-c.sh	70
 scripts/eval/review-panel/test-review-panel-d.sh	78
@@ -1329,7 +1329,8 @@ scripts/test-worktree-resume.sh	14
 scripts/handover/chief-kit/test-file-slices.sh	31
 scripts/test-fixture-root-guard.sh	3
 scripts/eval/deps/test-deps.sh	5
-scripts/evidence/test-gate.sh	251
+scripts/evidence/test-gate.sh	145
+scripts/evidence/test-gate-b.sh	100
 scripts/evidence/test-mutate-targets.sh	10
 scripts/evidence/test-parity.sh	3
 scripts/evidence/test-publish.sh	190
