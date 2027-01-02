@@ -48,6 +48,7 @@ import { answeredInventory } from "./tool-inventory";
 import { scanAgentSetup } from "./agent-setup-scan";
 import { findDoc, readBoardFile, readSectionsFile, scrub, validName } from "./agui/board";
 import { sectionsPathOf } from "../handover/chief-kit/board-section.mjs";
+import { listFolders, withFolders } from "./folders";
 import { readOrCreateToken, readPrivateFile } from "./token-file";
 import { jiraCopy, mergedSettings, settingsEnv } from "./tracker-sources";
 import { trackerKind } from "./status-tracker";
@@ -130,6 +131,9 @@ const STATIC: Record<string, [string, string]> = {
   "/setup.js": ["setup.js", "application/javascript; charset=utf-8"],
   "/logos.js": ["logos.js", "application/javascript; charset=utf-8"],
   "/settings.js": ["settings.js", "application/javascript; charset=utf-8"],
+  "/example.js": ["example.js", "application/javascript; charset=utf-8"],
+  "/luna.js": ["luna.js", "application/javascript; charset=utf-8"],
+  "/luna-page.js": ["luna-page.js", "application/javascript; charset=utf-8"],
   "/setup.css": ["setup.css", "text/css; charset=utf-8"],
   "/login": ["login.html", "text/html; charset=utf-8"],
   "/login.js": ["login.js", "application/javascript; charset=utf-8"],
@@ -1211,6 +1215,23 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       if (path === "/api/step" && req.method === "GET") { const r = steps.read(new URL(req.url).searchParams.get("run")); return json(redactOut(r.body), r.status); }
       if (path === "/api/settings" && req.method === "GET") return settingsRoute(new URL(req.url).searchParams.get("project"), null, session);
       if (path === "/api/settings/history" && req.method === "GET") return settingsHistory();
+      if (path === "/api/folders") {
+        if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
+        const found = listFolders(env, new URL(req.url).searchParams.get("at"));
+        return json(found, "error" in found ? 400 : 200);
+      }
+      if (path === "/api/vault") {
+        if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
+        const ask = new URL(req.url).searchParams, { current, list } = projectsNow(), at = ask.get("at");
+        const project = list.find((p) => p.name === (ask.get("project") ?? current));
+        if (!project) return json({ error: "no such project" }, 404);
+        const typed = at ? listFolders(env, at) : null;
+        if (typed && "error" in typed) return json(typed, 400);
+        const r = await runChild(["node", himmelctl, "vault", "list", ...(typed ? [typed.at] : []), "--json"], { cwd: project.path, env, timeoutMs: reprobeMs });
+        if (r.rc !== 0) return json({ error: "The vaults on this computer could not be read." }, 503);
+        const found = JSON.parse(r.stdout);
+        return json({ ...found, home: env.HOME, vaults: withFolders(found.vaults) });
+      }
       if (path === "/api/vm" && req.method === "GET") { const v = readVm(); return json(redactOut(v.body), v.status); }
       if (path === "/api/review-gate" && req.method === "GET") { const g = readGate(env); return json(redactOut(g.body), g.status); }
       if (path === "/api/fleet-cap" && req.method === "GET") { const c = readCap(capEnvFile(), env); return json(redactOut(c.body), c.status); }

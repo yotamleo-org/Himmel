@@ -45,6 +45,12 @@ read_local() {
   printf '%s' "$c" | jq -ce 'select(type == "object")' 2>/dev/null || die "$1 is not a JSON object -- left as it is"
 }
 
+without_own_vault() {
+  local own
+  own=$(printf '%s' "$2" | jq -r '.env.LUNA_VAULT_PATH? // empty') || return 1
+  if [ -n "$own" ] && [ -f "$own/.himmel" ]; then printf '%s' "$1" | jq -c 'del(.LUNA_VAULT_PATH)'; else printf '%s' "$1"; fi
+}
+
 case "${1:-}" in
   keys)
     [ "$#" -eq 1 ] || die "usage: keys"
@@ -65,6 +71,7 @@ case "${1:-}" in
     except=$(project_excepts "$except" "$f") || die "cannot read the --except keys"
     vals=$(conf_values) || exit 2
     cur=$(read_local "$f") || exit 2
+    vals=$(without_own_vault "$vals" "$cur") || die "cannot read $f"
     out=$(jq -n --argjson c "$cur" --argjson v "$vals" --argjson e "$except" '
       ($v | with_entries(select(.key as $k | $e | index($k) | not))) as $w
       | $c | if (.env | type) == "object" or ($w != {}) then
@@ -89,6 +96,7 @@ case "${1:-}" in
     except=$(project_excepts '[]' "$2") || die "cannot read the project's own .env"
     vals=$(conf_values) || exit 2
     cur=$(read_local "$2") || exit 2
+    vals=$(without_own_vault "$vals" "$cur") || die "cannot read $2"
     shadow=$(jq -nr --argjson c "$cur" --argjson e "$except" '[$e[] | select(($c.env[.]? // null) != null)] | first // empty') \
       || die "cannot read $2"
     [ -z "$shadow" ] || { echo "$shadow shadows the project's own choice: re-run adopt" >&2; exit 1; }

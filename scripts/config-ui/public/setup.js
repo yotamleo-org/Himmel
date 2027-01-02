@@ -150,7 +150,7 @@ const savedHere = (setup) => setup.secrets.filter((s) => s.collect === "file" &&
 const TRACKER_NAME = Object.fromEntries(TRACKERS);
 const REVIEWER_NAME = { codex: "GPT", claude: "Claude", coderabbit: "CodeRabbit" };
 
-const projectPanel = ({ settings, settingsUi }) => renderSettings(settings, settingsUi);
+const projectPanel = ({ settings, settingsUi, guests }) => renderSettings(settings, settingsUi, guests);
 
 function tileValue(id, { setup, state, remote, settings }) {
   if (id === "project") {

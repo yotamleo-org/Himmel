@@ -843,9 +843,10 @@ function summarizeVaultAndChoices(answers, o, actions, skipped, manual) {
       `luna vault — would upgrade in place -> ${vaultPath}; would wire the session end hook`,
     ));
   } else {
-    skipped.push('luna vault — you answered vault=none');
+    if (o.connectedVault) actions.push(`notes vault connected -> ${o.connectedVault}; ${hookClause}`);
+    else skipped.push('luna vault — none made from the himmel template');
   }
-  if (hookUnwired && (vaultMode === 'default-template' || vaultMode === 'existing')) {
+  if (hookUnwired && (vaultMode === 'default-template' || vaultMode === 'existing' || o.connectedVault)) {
     manual.push(sessionEndManualStep(o.sessionEndHook, answers.scope));
   }
 

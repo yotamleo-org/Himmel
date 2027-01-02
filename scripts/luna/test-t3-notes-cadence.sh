@@ -45,7 +45,7 @@ chmod +x "$TMP/bin/crontab" "$TMP/bin/t3"
 
 project() {
     mkdir -p "$TMP/$1/.claude" && git init -q -b main "$TMP/$1" && git -C "$TMP/$1" commit -q --allow-empty -m "chore: start"
-    [ -z "$2" ] || jq -n --arg v "$2" '{env:{LUNA_VAULT_PATH:$v}}' > "$TMP/$1/.claude/settings.local.json"
+    [ -z "$2" ] || jq -n --arg v "$2" '{env:{LUNA_VAULT_PATH:$v},hooks:{SessionEnd:[{hooks:[{type:"command",command:"bash end-session-wiki.sh"}]}]}}' > "$TMP/$1/.claude/settings.local.json"
 }
 thread() {
     local list now
@@ -116,6 +116,9 @@ cp "$TMP/game/.claude/settings.local.json" "$TMP/given.json"
 jq '.env.CLAUDE_END_SESSION_WIKI = "0"' "$TMP/given.json" > "$TMP/game/.claude/settings.local.json"
 thread game t-off run-1 completed codex "Notes are switched off in this project."
 run; [ "$RC" -eq 0 ] && [ -z "$(note_with "Notes are switched off in this project.")" ]; check "d: no note when the project's settings switch notes off"
+jq 'del(.hooks)' "$TMP/given.json" > "$TMP/game/.claude/settings.local.json"
+thread game t-unwired r1 completed codex "This vault is connected without session notes."
+run; [ "$RC" -eq 0 ] && [ -z "$(note_with "This vault is connected without session notes.")" ]; check "d: no note for a vault connected without session notes"
 cp "$TMP/given.json" "$TMP/game/.claude/settings.local.json"
 CLAUDE_END_SESSION_WIKI=opt-in bash "$SUT" arm --force >/dev/null && grep -q '^export CLAUDE_END_SESSION_WIKI=opt-in$' "$HOME/.claude/t3-notes-cadence/t3-notes-cadence.sh"; check "d: the job keeps the switch of the shell it was armed in"
 bash "$SUT" arm --force >/dev/null

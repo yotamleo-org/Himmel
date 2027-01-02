@@ -35,10 +35,26 @@ def t3(*args):
     return json.loads(run.stdout)
 
 
+def settings_files(project):
+    return (os.path.join(project, ".claude", "settings.local.json"), os.path.join(project, ".claude", "settings.json"),
+            os.path.expanduser("~/.claude/settings.json"))
+
+
+def notes_wanted(project):
+    """True where the note writer is wired; connecting a vault without session notes leaves it out."""
+    for name in settings_files(project):
+        try:
+            with open(name, encoding="utf-8-sig") as file:
+                if "end-session-wiki.sh" in json.dumps(json.load(file)["hooks"]["SessionEnd"]):
+                    return True
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+    return False
+
+
 def setting_of(project, key):
     """The value Claude Code would hand to the hook from the env block of its settings; None without one."""
-    for name in (os.path.join(project, ".claude", "settings.local.json"), os.path.join(project, ".claude", "settings.json"),
-                 os.path.expanduser("~/.claude/settings.json")):
+    for name in settings_files(project):
         try:
             with open(name, encoding="utf-8-sig") as file:
                 value = json.load(file).get("env", {}).get(key)
@@ -91,7 +107,7 @@ def write_note(project, vault, thread, folder):
 def one_project(project, state, since, before, problems):
     """Writes what is due. True when this project's threads are read here, so the agents' own hooks leave them."""
     vault = setting_of(project, "LUNA_VAULT_PATH")
-    if not vault or not os.path.isdir(project) or private(project):
+    if not vault or not notes_wanted(project) or not os.path.isdir(project) or private(project):
         return False
     rows = t3("list", "--project", project)
     if rows and project not in before and not own_project(project, rows):

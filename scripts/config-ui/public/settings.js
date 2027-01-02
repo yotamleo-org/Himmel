@@ -1,6 +1,7 @@
 // settings.js — the settings a project was set up with, and the one way every setup page saves them.
 // The page knows no single setting: names, words and choices come from the server, which reads `himmelctl config list`.
 import { esc } from "./render.js";
+import { power } from "./example.js";
 import { logo } from "./logos.js";
 
 const button = (act, label, cls = "", off = false) => `<button class="w21-btn ${cls}" type="button" data-act="${act}"${off ? " disabled" : ""}>${label}</button>`;
@@ -67,7 +68,10 @@ const markOf = (changes, item) => (changes.some((c) => c.row.page.item === item)
 
 export const newUi = () => ({ project: null, section: null, draft: {}, results: null, error: null, undo: null, saving: false, open: false });
 
-export function renderSettings(model, ui) {
+const MARK = { on: "On", off: "Off", soon: "Coming soon", unsaved: "Not saved", vault: "Needs a vault" };
+const stateOf = (item) => `<span class="st" data-s="${item.state}">${MARK[item.state]}</span>`;
+
+export function renderSettings(model, ui, guests = []) {
   if (!model) return '<p class="sub" role="status">loading your settings…</p>';
   if (model.error) return `<div class="nodata" role="alert">${esc(model.error)}</div>`;
   const picker = `<label class="proj">Project <select class="w21-pick" data-settings-project>${model.projects.map((p) => `<option${p === model.project ? " selected" : ""}>${esc(p)}</option>`).join("")}</select></label>`;
@@ -75,13 +79,17 @@ export function renderSettings(model, ui) {
   const groups = [...new Set(model.rows.map((r) => r.page.section))].sort((a, b) => place(a) - place(b));
   const itemsOf = (group) => [...new Set(model.rows.filter((r) => r.page.section === group).map((r) => r.page.item))];
   const items = groups.flatMap(itemsOf);
-  const open = items.find((name) => idOf(name) === ui.section) ?? items[0];
+  const asked = items.find((name) => idOf(name) === ui.section);
+  const visitors = guests.flatMap((g) => g.items), guest = asked ? null : visitors.find((i) => i.id === ui.section) ?? visitors[0];
+  const open = guest ? null : asked ?? items[0];
   const entry = (name) => `<li><a href="#/config?tile=project&amp;set=${idOf(name)}"${name === open ? ' aria-current="true"' : ""}>${signOf(model.rows, name)}<b>${esc(name)}</b>${markOf(changes, name)}<small>${esc(nowOf(model.rows, name))}</small></a></li>`;
-  const list = groups.map((g) => `<h2>${esc(g)}</h2><ul>${itemsOf(g).map(entry).join("")}</ul>`).join("");
+  const visitor = (i) => `<li><a href="#/config?tile=project&amp;set=${i.id}"${i === guest ? ' aria-current="true"' : ""}>${i.sign}<b>${i.name}</b>${stateOf(i)}<small>${i.now}</small></a></li>`;
+  const list = guests.map((g) => `<h2>${g.name}</h2><ul>${g.items.map(visitor).join("")}</ul>`).join("") + groups.map((g) => `<h2>${esc(g)}</h2><ul>${itemsOf(g).map(entry).join("")}</ul>`).join("");
   return `<div class="w21-setup"><div class="w21-status">${picker}<div class="set" data-view="${ui.section ? "detail" : "list"}">
     <nav class="set-list" aria-label="Settings"><div>${list}</div></nav>
-    <section class="set-detail" aria-labelledby="set-name"><a class="set-back" href="#/config?tile=project">‹ All settings</a><h2 id="set-name" tabindex="-1">${esc(open)}${markOf(changes, open)}</h2>
-      ${model.rows.filter((r) => r.page.item === open).map((r) => question(r, ui)).join("")}${saveBox(ui, changes)}</section></div></div></div>`;
+    <section class="set-detail" aria-labelledby="set-name"><a class="set-back" href="#/config?tile=project">‹ All settings</a>${guest ? `<div class="set-head"><h2 id="set-name" tabindex="-1">${guest.sign}<span>${guest.name}</span>${guest.power && ["on", "off"].includes(guest.state) ? "" : stateOf(guest)}</h2>${guest.power ? power(guest.name, guest.power) : ""}</div><p class="lead">${guest.lead}</p>${guest.body}`
+    : `<h2 id="set-name" tabindex="-1">${esc(open)}${markOf(changes, open)}</h2>
+      ${model.rows.filter((r) => r.page.item === open).map((r) => question(r, ui)).join("")}${saveBox(ui, changes)}`}</section></div></div></div>`;
 }
 
 /** Saves settings of one project: {path: value}, null goes back to unset. `yes` names the paths whose question was answered. */

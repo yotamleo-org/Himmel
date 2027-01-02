@@ -33,7 +33,7 @@ Rules for the whole job:
 - Ask me one question at a time and wait for my answer.
 - Install only for the projects I name, never with --scope user. Do not edit my agent's settings in my home folder yourself.
 - The installer also puts a few things in my home folder: its own state and a command in ~/.local/bin, and Bun with the local search only if I ask for the search. With Claude Code there, it adds its plugin to it. It may then also write Claude Code's own setting for session history (180 days) in ~/.claude/settings.json. That is expected: tell me, and do not stop for it.
-- Change nothing inside a notes vault. Never print a password, key or token, and never open a .env file.
+- Change nothing inside a notes vault yourself: Himmel adds one folder of its own there, and only after I picked that vault. Never print a password, key or token, and never open a .env file.
 - When a command needs my password, give me the line to run in my own terminal and wait.
 - When a command fails or shows something you did not expect, stop, show me the exact output and wait.
 - Himmel needs T3 Code, git and at least one agent on this computer, and installs none of them. You are the agent. If git cannot be started from the command line, or T3 Code is not there (no ~/.t3 folder, no t3 command and, on a Mac, no T3 Code app in the Applications folder), tell me what to install and where (https://git-scm.com/downloads, https://t3.codes), and stop.
@@ -47,8 +47,8 @@ Show me what it leaves. Move it to ~/himmel-leftovers only after I agree, and de
 
 2. Ask me about my projects. Each is a git repository with at least one commit.
 a) Which projects get Himmel?
-b) For each one: should a short note of every session of a minute or more, with any agent in T3 Code, go into a notes vault (an Obsidian folder)? Which folder, or none? Two projects can have two vaults. Do not guess one.
-c) Only if I named a vault in b), once: do I want a local search for words in my notes? It downloads about 3 GB and keeps a small server running on this computer. If I say yes, add --with-search to the install command in step 5, and after the install run ~/.local/bin/qmd collection add <the vault> --name <name> once for each vault, each with its own name. New notes appear after ~/.local/bin/qmd update.
+b) For each one: should a short note of every session of a minute or more, with any agent in T3 Code, go into a notes vault I already have? Show me the vaults Obsidian knows, with name and folder: they stand in ~/Library/Application Support/obsidian/obsidian.json on a Mac and in ~/.config/obsidian/obsidian.json on Linux. I can also name another folder, or none. Two projects can have two vaults. Before I answer, tell me: Himmel adds one folder named Himmel to the vault, the session notes go in there, and my own notes stay as they are. If the vault already has a folder of that name that is mine, ask me for another name. Then ask which folders of the vault my agents may look into; none is fine.
+c) Only if I picked a vault in b), once: do I want a local search that can find things in my notes? It downloads about 3 GB and keeps a small server running on this computer. It only reads the folders I picked and the session notes. If I say yes, add --with-search to the install command in step 5, and to the command there that connects the vault. If I pick no vault, leave the search out and tell me that --with-search adds it later.
 d) Once, for all projects: do I want the cross-family code review? Tell me this first, in these words: "Before a merge, a model from a different family than the author reviews the diff, for example Codex reviews what Claude wrote. Models of one family tend to miss the same bugs. It runs once per change; after that only the fixes are reviewed again. If you have only one family, or the other one has used up its allowance, a model of the same family reviews instead." If I have no preference, leave it on.
 Show me the answers as a table and let me confirm them.
 
@@ -71,10 +71,8 @@ After my yes, install. It takes about half a minute; --with-search takes much lo
 Only if I said no to the code review in d):
     bash ~/himmel/scripts/handover/code-review.sh set review off
 Only if this project has a vault:
-    bash ~/himmel/scripts/lib/wire-luna-vault.sh "$PWD/.claude/settings.local.json" <your-vault>
-    bash ~/himmel/scripts/luna/t3-notes-cadence.sh arm --force
-The second line adds a job to my crontab that writes the notes of T3 Code sessions every five minutes, for all projects with a vault. If there is no crontab command, leave that line out and tell me.
-Commit it. Use the real name of the main branch, and look at the file list first: nothing private in it.
+    node ~/himmel/scripts/himmelctl/bin.js vault connect "<your-vault>"
+Add --read "<folder>" to that line for each folder my agents may look into. It also adds a job to my crontab that writes the notes of T3 Code sessions every five minutes, once for all projects. Commit it. Use the real name of the main branch, and look at the file list first: nothing private in it.
     git switch -c chore/install-himmel
     git add -A
     git commit -m "chore: install himmel"
@@ -316,19 +314,34 @@ The other choices are in [Lead and worker](../guide/lead-and-worker.md#cross-fam
 ## A notes vault for this project (optional)
 
 With a vault, each session in the project leaves a short note in it: in T3 Code with every agent, outside of it
-with Claude Code. Run this from the project, with the full path of the vault:
+with Claude Code. Use the
+Obsidian vault you already have, or leave `<your-vault>` out: then Himmel makes `~/Notes` with folders for your
+inbox, projects, areas, resources, archive, journal, maps and templates. Run this from the project. `himmelctl vault list` shows
+the vaults on this computer.
 
 ```bash
-bash ~/himmel/scripts/lib/wire-luna-vault.sh "$PWD/.claude/settings.local.json" <your-vault>
-bash ~/himmel/scripts/luna/t3-notes-cadence.sh arm --force
+node ~/himmel/scripts/himmelctl/bin.js vault connect "<your-vault>"
 ```
 
-The second line switches on the job that writes the notes of T3 Code sessions, once for all projects
-([more](../luna/end-session-wiki.md#sessions-in-t3-code)).
+Himmel adds one folder to the vault, `Himmel`, and the session notes go in there. It moves, renames, changes
+and deletes nothing else. If you already have a folder of that name, nothing is written until you choose
+another one with `--name <folder>`. Each project has its own folder in there, so one
+vault holds several projects; with `--also <project>` the agents of one may read the notes of another.
+With `--read <folder>` you name the folders in it that your
+agents may look into. With `--with-search`, they search these folders and the session notes by meaning; that
+needs the local search from `install --with-search`. With
+`--weekly-check`, Himmel writes a report of links that lead nowhere and notes nothing links to, once a week when
+a session starts.
 
-The first line writes two entries into `settings.local.json` in the project's `.claude/` folder, which stays out
-of your commits. A worktree made with `scripts/worktree.sh` gets both. Every project can have a vault
-of its own; a project without these entries writes no notes. The other ways to choose a vault are in
+It also switches on the job that writes the notes of T3 Code sessions, once for all projects
+([more](../luna/end-session-wiki.md#sessions-in-t3-code)). With `--no-sessions`, no notes are written.
+
+To undo it, run `himmelctl vault disconnect` in the project. The vault stays as it is, with the notes
+written so far. An uninstall leaves it alone too.
+
+The connection stands in `settings.local.json` in the project's `.claude/` folder, which stays out
+of your commits. A worktree made with `scripts/worktree.sh` gets it too. Every project can have a vault
+of its own; a project without one writes no notes. The other ways to choose a vault are in
 [End-session notes](../luna/end-session-wiki.md#choosing-the-target-vault).
 
 ## Verify

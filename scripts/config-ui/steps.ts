@@ -3,12 +3,14 @@
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 
+import { VAULT_STEPS } from "./vault-steps";
+
 export type Step = { id: string; argv: (args: Record<string, unknown>) => string[] | { error: string } };
 export type StepRun = { state: "running" | "done" | "failed"; lines: string[]; result: unknown; error: string | null };
 type Plan = { argv: string[]; cwd: string; expires: number };
 type Answer = { status: number; body: Record<string, unknown> };
 
-export const STEPS: Step[] = [];
+export const STEPS: Step[] = [...VAULT_STEPS];
 
 const PLAN_TTL_MS = 5 * 60_000;
 const LINES_KEPT = 20;

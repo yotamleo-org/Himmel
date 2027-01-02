@@ -11,6 +11,7 @@ import { bellPanel, loadNeeds, newAsks, settingsPanel } from "/status-notes.js";
 import { renderAgentSetup } from "/agent-setup.js";
 import { apiRolesDraft, renderConfigure as render } from "/setup.js";
 import { changesOf, newUi, saveSettings, undoOf } from "/settings.js";
+import { lunaPage } from "/luna-page.js";
 import { STALE_LINK, applyTheme, barControls, boardAddress, fleetDot, healthDot, landingPage, navLinks, openArea, parseLanding, railMarkup, scrollLinks, shareKey, storedTheme, themeStorage, toggleTheme } from "/nav.js";
 
 const $ = (s) => document.querySelector(s);
@@ -99,13 +100,14 @@ let checksModel = null, checksErr = false, checksGen = 0;
 const checksOpen = new Set();
 let soaksModel = null, soaksErr = false, soaksGen = 0;
 let settings = null, settingsUi = newUi(), settingsGen = 0, inSetList = false;
+const luna = lunaPage({ get: (path) => read(path), post: (path, body) => post(path, body), paint: () => { if (currentPage.id === "config") paint(); } });
 let judgesModel = null, judgesGen = 0, judgesEtag = "", judgesReading = false;
 const JUDGES_REFRESH_MS = 10_000;
 const JUDGES_STEP = 10;
 const judgesView = { err: false, open: new Set(), texts: new Map(), shown: { no: 5, yes: 5 }, focused: null };
 let statusPageOf = null, linksOf = null;
 const PAGES = [
-  { id: "config", label: "Configure", needsFeed: false, refreshFeed: true, render: (f) => { inSetList = !!document.activeElement?.closest?.(".set-list"); return withLoginButton(render(f, { tile: state.tile, setup, state, msgs: setupMsgs, verify, remote, settings, settingsUi })); }, afterPaint: () => { if (inSetList) $(".set-list a[aria-current]")?.focus(); }, onVisit: () => { if (state.tile === "remote") loadRemote(); if (state.tile === "project") loadSettings(); if (!state.vm || !state.vm.data) loadVm(); if (!state.reviewGate || !state.reviewGate.data) loadReviewGate(); if (!state.apiRoles || !state.apiRoles.data) loadApiRoles(); if (!state.fleetCap || !state.fleetCap.data) loadFleetCap(); loadSetup(); } },
+  { id: "config", label: "Configure", needsFeed: false, refreshFeed: true, render: (f) => { inSetList = !!document.activeElement?.closest?.(".set-list"); return withLoginButton(render(f, { tile: state.tile, setup, state, msgs: setupMsgs, verify, remote, settings, settingsUi, guests: [luna.group()].filter(Boolean) })); }, afterPaint: () => { if (inSetList) $(".set-list a[aria-current]")?.focus(); }, onVisit: () => { if (state.tile === "remote") loadRemote(); if (state.tile === "project") { loadSettings(); luna.visit(settingsUi.project); } if (!state.vm || !state.vm.data) loadVm(); if (!state.reviewGate || !state.reviewGate.data) loadReviewGate(); if (!state.apiRoles || !state.apiRoles.data) loadApiRoles(); if (!state.fleetCap || !state.fleetCap.data) loadFleetCap(); loadSetup(); } },
   { id: "health", label: "Health", needsFeed: false, refreshFeed: true, render: (f) => pageBar() + healthPage(f), onVisit: () => { if (!health) loadHealth(); loadProjects(); } },
   { id: "toolhealth", label: "Tool health", needsFeed: false, render: () => toolHealthPage(), onVisit: () => loadToolHealth(), afterPaint: () => thFocusBack() },
   { id: "agentsetup", label: "Agent setup", needsFeed: false, render: () => (agentSetupErr && !agentSetup ? renderAgentSetup({ state: "error", rows: [], sources: [] }) : (agentSetupErr ? `<p class="sub">The scan could not be read just now; this is the last good read.</p>` : "") + renderAgentSetup(agentSetup)), onVisit: () => loadAgentSetup() },
@@ -321,7 +323,7 @@ function toast(t) {
 let readOnly = false;
 const WRITE_CONTROLS = [
   '[data-act="plan"]', '[data-act="run"]', '[data-act="consent"]', '[data-act="vm-save"]', '[data-act="review-gate-save"]', '[data-act="role-toggle"]', '[data-act="roles-save"]',
-  '[data-act="settings-save"]', '[data-act="settings-undo"]', '[data-setting]',
+  '[data-luna="save"]', '[name^="luna-"]', '[data-power]', '[data-act="settings-save"]', '[data-act="settings-undo"]', '[data-setting]',
   '[data-act="setup-remove"]', '[data-act="setup-verify"]', '[data-act="rebuild-stale"]',
   '[data-vm]', '[data-fc]', '[data-rg]',
   'form[data-setup-form] :is(input,button)', 'form[data-path-form] :is(input,button)', 'form[data-account-form] :is(input,button)', 'form[data-tg-form] :is(input,button)',
@@ -368,6 +370,11 @@ async function logout() {
   loadMode();
 }
 function withLoginButton(html) { return [NEEDS_LOGIN, NEEDS_LOGIN_REMOVE].reduce((h, m) => h.split(`role="status">${m}</span>`).join(`role="status">${m} <a class="btn primary" href="${loginHref()}" target="_blank" rel="noopener">Log in</a></span>`), html); }
+
+async function read(path) {
+  try { const r = await fetch(path, { headers: { "X-Himmel-Token": token }, cache: "no-store" }); return { ok: r.ok, j: await r.json() }; }
+  catch (_) { return { ok: false, j: { error: "the server gave no answer" } }; }
+}
 
 async function post(path, body) {
   if (readOnly) return { ok: false, status: 403, j: { error: "read-only: this config UI was started with --read-only" } };
@@ -858,7 +865,12 @@ document.addEventListener("change", (e) => {
   }
   if (e.target.matches("[data-settings-project]")) {
     settingsUi = { ...newUi(), project: e.target.value, section: settingsUi.section };
+    luna.load(settingsUi.project);
     return void loadSettings();
+  }
+  if (luna.change(e.target)) {
+    const { id, name, value } = e.target;
+    return void document.querySelector(id ? `#${id}` : `input[name="${name}"][value="${CSS.escape(value)}"]`)?.focus({ preventScroll: true });
   }
   if (e.target.dataset.setting) {
     settingsUi.open = !!document.querySelector(".save details[open]");
@@ -970,8 +982,10 @@ const ACTS = {
 };
 const TILE_LOADS = { remote: loadRemote, project: loadSettings };
 document.addEventListener("click", (e) => {
-  const b = e.target.closest("[data-act],[data-f]");
+  const b = e.target.closest("[data-act],[data-f],[data-luna],[data-luna-at],[data-luna-dir],[data-power]");
   if (!b) return;
+  if (b.dataset.power && luna.flip(settingsUi.section ?? "luna", b.dataset.power)) return void document.querySelector(`[data-power="${b.dataset.power}"]`)?.focus();
+  if (luna.click(b)) return;
   if (b.dataset.act === "refresh-toolhealth") return void loadToolHealth(true);
   if (b.dataset.act && b.dataset.act.startsWith("th-")) return void toolHealthClick(b);
   if (b.dataset.act === "vm-save") return void saveVm();
