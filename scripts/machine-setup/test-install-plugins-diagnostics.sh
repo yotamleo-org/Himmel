@@ -131,7 +131,7 @@ for first_rc in 1 0; do
   grepq "$out_once" "plugin install retry in 2 seconds: foo@mp" || fail "the retry is not named (exit $first_rc)"
   records=$(grep -rh '"foo@mp"' "$TMP/prov-$first_rc" | grep -c '"register"' || true)
   [ "$records" -eq $((2 - first_rc)) ] || fail "the retry's success is not recorded (exit $first_rc): $records record(s)"
-  grep -rh '"foo@mp"' "$TMP/prov-$first_rc" | grep '"register"' | tail -n 1 | grep -q 'identity_v' \
+  grep -q 'identity_v' < <(grep -rh '"foo@mp"' "$TMP/prov-$first_rc" | grep '"register"' | tail -n 1) \
     || fail "the retry's record carries no identity for uninstall (exit $first_rc)"
 done
 echo "ok: a plugin that fails once is installed by the retry, whatever its exit code"

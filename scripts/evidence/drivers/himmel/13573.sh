@@ -23,9 +23,9 @@ tar --exclude=node_modules -cf - scripts | tar -xf - -C "$w/tree" || { echo "set
 cat > "$w/t3/make.js" <<'JS'
 const { Database } = require("bun:sqlite");
 const db = new Database(process.argv.at(-1));
-for (const t of ["provider_turns (thread_id, provider_thread_id, run_attempt_id, completed_at, payload_json)", "threads (thread_id, title)", "provider_threads (provider_thread_id, provider_session_id, payload_json)",
+for (const t of ["provider_turns (provider_turn_id, thread_id, provider_thread_id, run_attempt_id, completed_at, payload_json)", "threads (thread_id, title)", "provider_threads (provider_thread_id, provider_session_id, payload_json)",
   "provider_sessions (provider_session_id, model)", "run_attempts (attempt_id, run_id)", "runs (run_id, payload_json)"]) db.run(`CREATE TABLE orchestration_v2_projection_${t}`);
-db.run("INSERT INTO orchestration_v2_projection_provider_turns VALUES (?,?,?,?,?)", ["t", "p", null, "2026-12-23T10:00:00Z", JSON.stringify({ nativeTurnRef: { driver: "claudeAgent" } })]);
+db.run("INSERT INTO orchestration_v2_projection_provider_turns VALUES (?,?,?,?,?,?)", ["u", "t", "p", null, "2026-12-23T10:00:00Z", JSON.stringify({ nativeTurnRef: { driver: "claudeAgent" } })]);
 JS
 bun "$w/t3/make.js" "$w/t3/userdata/statev2.sqlite" || { echo "setup: no fixture T3 database"; exit 2; }
 for d in "2026-12-22 20.5" "2026-12-23 9000"; do

@@ -85,7 +85,7 @@ fires=0
 printf '%s' "$cmd_old" | grep -E "$merge_re" >/dev/null && fires=1
 cmd_norm=$(_norm "$cmd")
 cmd_sq=$(_norm "$(printf '%s' "$cmd" | sed -e 's/\$[{(][^})]*[})]//g')")
-printf '%s' "$cmd_norm" | tr '[:upper:]' '[:lower:]' | grep -q 'mergepullrequest' && fires=1
+grep -q 'mergepullrequest' < <(printf '%s' "$cmd_norm" | tr '[:upper:]' '[:lower:]') && fires=1
 for _n in "$cmd_norm" "$cmd_sq"; do
     # shellcheck disable=SC2020 # four separators each map to a newline, by design
     printf '%s' "$_n" | tr ';&|(' '\n\n\n\n' | awk '{ g = 0; pr = 0; skip = 0; api = 0; al = 0
@@ -246,9 +246,9 @@ _go_view() {
     go_meta=""
     [ -n "$go_tmp" ] || return 1
     if [ -n "${2:-}" ]; then
-        _gate4_bounded "$(_budget_left 10)" "$go_tmp" gh pr view "$1" --repo "$2" --json number,headRefOid,url,reviewDecision,baseRefName || return 1
+        _gate4_bounded "$(_budget_left 10)" "$go_tmp" gh pr view "$1" --repo "$2" --json number,headRefOid,url,reviewDecision,baseRefName,title || return 1
     else
-        _gate4_bounded "$(_budget_left 10)" "$go_tmp" gh pr view "$1" --json number,headRefOid,url,reviewDecision,baseRefName || return 1
+        _gate4_bounded "$(_budget_left 10)" "$go_tmp" gh pr view "$1" --json number,headRefOid,url,reviewDecision,baseRefName,title || return 1
     fi
     go_meta=$(cat "$go_tmp" 2>/dev/null) || go_meta=""
 }
@@ -486,6 +486,17 @@ if [ -n "$pr_dir" ] && pr_common=$(git -C "$pr_dir" rev-parse --path-format=abso
     pr_repo_root=$(dirname "$pr_common")
 fi
 
+if [ -n "$pr_repo_root" ] && [ "$own_fork" != "1" ]; then
+    pr_title=$(printf '%s' "$go_meta" | jq -r '.title // empty') || pr_title=""
+    if ! title_why=$(cd "$pr_dir" && TICKET_ID_REQUIRED=0 bash "$SCRIPT_DIR/../lib/check-pr-title.sh" "$pr_title" 2>&1); then
+        case "$title_why" in
+            *"does not match conventional commit format"*)
+                _deny "the title of PR #$go_num needs the form this project chose, like 'fix: the player no longer falls through the floor'; change it with: gh pr edit $go_num --title '<new title>'" ;;
+        esac
+        _deny "the title of PR #$go_num could not be checked: $title_why"
+    fi
+fi
+
 if [ "$is_worker" -eq 1 ] || for_himmel; then
     go_root=""
     # shellcheck source=scripts/lib/handover-path.sh
@@ -506,7 +517,7 @@ if [ "$is_worker" -eq 1 ] || for_himmel; then
             go_reason="go_gate for PR #$go_num at $go_sha returned an unexpected exit code ($go_rc) — this is a chief-spawned worker; send READY to your chief and wait for GO"
         fi
         if [ "$is_worker" -eq 0 ]; then
-            go_reason="${go_reason/ — this is a chief-spawned worker; send READY to your chief and wait for GO/} PR #$go_num is a himmel change, and it merges only on a GO. Run go.sh --contract yes|no $go_num $go_sha, then merge-on-green.sh $go_num --go <GO file>."
+            go_reason="${go_reason/ — this is a chief-spawned worker; send READY to your chief and wait for GO/} PR #$go_num is a himmel change: GitHub merges it once its checks are green (AGENTS.md, step 6)."
         fi
         echo "block-unresolved-cr-merge: $go_reason" >&2
         exit 2
@@ -585,7 +596,7 @@ fi
 
 ic_anchor=$(gate_anchor) || ic_anchor=""
 ic_base=$(printf '%s' "$go_meta" | jq -r '.baseRefName // empty' 2>/dev/null || true)  # swallow-ok: an empty base reads as unknown in the gate
-ic_msg="a himmel main merge goes through scripts/handover/merge-on-green.sh (current-base interaction gate); a raw gh pr merge is refused (For help run: gh help pr merge)"
+ic_msg="a himmel change is merged by GitHub once its checks are green (AGENTS.md, step 6); a raw gh pr merge is refused (For help run: gh help pr merge)"
 ic_loaded=0
 # shellcheck disable=SC1091
 if [ -n "$ic_anchor" ] && { [ -r "$SCRIPT_DIR/../lib/interaction-call.sh" ] && . "$SCRIPT_DIR/../lib/interaction-call.sh"; } 2>/dev/null \

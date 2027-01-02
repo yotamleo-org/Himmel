@@ -145,11 +145,14 @@ function stateLine(st, ui) {
   return `<div class="filters" role="status">${parts.join(" ")}<button class="btn" data-act="refresh-toolhealth"${st.loading ? " disabled" : ""}>Refresh</button> <a class="btn quiet" data-act="th-reset" href="${esc(toolHealthHref({ filters: {} }, { tab: ui.tab }))}">Reset filters</a></div>`;
 }
 const TABS = [["overview", "Tools & guards"], ["station", "Station"], ["map", "Tool map"], ["hooks", "Hook wiring"], ["reviewers", "Reviewers"]];
-const tabs = (ui) => `<nav class="tabs" role="tablist" aria-label="Tool health">${TABS.map(([id, label]) => `<a class="tab" role="tab" aria-selected="${ui.tab === id && !ui.tool && !ui.guard}" href="${esc(toolHealthHref(ui, { tab: id }))}">${esc(label)}</a>`).join("")}</nav>`;
+/** reviewers: whether the server offers that tab here; null while its answer is out. */
+const tabs = (ui, reviewers) => `<nav class="tabs" role="tablist" aria-label="Tool health">${TABS.filter(([id]) => id !== "reviewers" || (reviewers ?? ui.tab === id)).map(([id, label]) => `<a class="tab" role="tab" aria-selected="${ui.tab === id && !ui.tool && !ui.guard}" href="${esc(toolHealthHref(ui, { tab: id }))}">${esc(label)}</a>`).join("")}</nav>`;
 
 export function renderToolHealth(st, ui = {}) {
   st = st || {};
   ui = { tab: "overview", sort: "failed", ...ui, filters: { ...(ui.filters || {}) } };
+  const reviewers = st.reviewers ? st.reviewers.state !== "off" : null;
+  if (reviewers === false && ui.tab === "reviewers") ui.tab = "overview";
   const data = st.data && st.data.state !== "error" ? st.data : null;
   const head = `<header class="ph"><h1>Tool health</h1><p>Is anything failing more than usual, and where? Recorded call attempts and outcomes · read-only.</p></header>`;
   const controls = ui.tab === "reviewers" && !ui.tool && !ui.guard ? "" : filterBar(data || st.data, ui);
@@ -157,7 +160,7 @@ export function renderToolHealth(st, ui = {}) {
   if (ui.tool) body = toolDrill(data, st.inventory, ui);
   else if (ui.guard) body = guardDrill(data, ui);
   else body = ({ station: () => stationTab(data, st.inventory, ui), map: () => mapTab(data, st.inventory, ui), hooks: () => hooksTab(data, st.inventory, ui), reviewers: () => reviewersTab(st.reviewers) }[ui.tab] || (() => overview(data, st, ui)))();
-  return pg(`${head}${tabs(ui)}${controls}${stateLine(st, ui)}${body}`);
+  return pg(`${head}${tabs(ui, reviewers)}${controls}${stateLine(st, ui)}${body}`);
 }
 
 function kpis(data) {

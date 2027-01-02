@@ -742,7 +742,7 @@ sspec s3 '["bad/qid"]'; srefused "a malformed qid is refused" s3
 sspec s4 '["js301"]'; srefused "the spec's own qid is refused" s4
 sspec s5 '"jk301"'; srefused "a supersedes that is not a list is refused" s5
 sspec s6 '["jk301"]' -; srefused "supersedes without pr and head is refused" s6
-srefused "supersedes with --no-persist (the judge desk) is refused" s1 --no-persist
+srefused "supersedes with --no-persist is refused" s1 --no-persist
 python3 "$SUT" "$WORK/s1.json" --chief "$CHIEF" --bucket "$WORK/sbucket" --date 2026-10-13 --handover-root "$WORK/handovers" --scratch-root "$WORK/sverdicts" >/dev/null 2>"$WORK/s.err"; rc=$?
 if [ "$rc" = 1 ] && [ ! -e "$WORK/sbucket" ] && grep -q 'supersedes' "$WORK/s.err" && ! grep -q 'unknown spec key' "$WORK/s.err"; then pass "supersedes: the headed RESUME brief refuses the key and writes nothing"; else fail "supersedes headed rc=$rc: $(cat "$WORK/s.err")"; fi
 sspec s7 '["je301"]'; srefused "a qid holding no NO-GO for this head and PR is refused" s7
@@ -928,7 +928,7 @@ lacks "branch: a NO-GO is the reply, not a write line" "$bp" "NO-GO> $NDOC"
 has "branch: a NO-GO is the reply" "$bp" "If you rule NO-GO, write nothing"
 has "branch: the judge dir is keyed by the head" "$bp" "judge-dir.sh $((16#${NDOC:0:8})) --head $NDOC\`"
 has "branch: the evidence item names the branch at its head" "$bp" "Branch \`brx\` at head \`$NDOC\`"
-[ ! -e "$GPEND" ] && pass "branch: no judge-pending marker is written (auto-go gates PR heads only)" || fail "branch marker: $(ls -A "$GPEND" 2>&1)"
+[ ! -e "$GPEND" ] && pass "branch: no judge-pending marker is written (only PR heads wait for one)" || fail "branch marker: $(ls -A "$GPEND" 2>&1)"
 [ "$(jf effort)" = "medium" ] && has "branch: a docs-only branch runs at medium and the line names it" "$bp" "--effort medium" || fail "branch effort docs: $(jf effort)"
 bspec b2 brt "$NCI" jb2;  brun b2
 [ "$dj_rc" = 0 ] && [ "$(jf effort)" = "high" ] && has "branch: a trust-path branch keeps high" "$(jf prompt)" "--effort high" || fail "branch effort trust rc=$dj_rc: $(jf effort) $(cat "$WORK/dj.err")"

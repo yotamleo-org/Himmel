@@ -91,7 +91,7 @@ docs/internals/script-runtime-practices.md	## 2. What it costs — MSYS spawn ec
 docs/internals/script-runtime-practices.md	> Historical: measured on the Windows MSYS host, which is no longer supported.
 docs/internals/worker-spawn-matrix.md	- `scripts/telegram/phi-egress-guard.ts` (renamed from `glm-guard.ts`)
 docs/internals/lane-calibration.md	| `glm` — GLM lane | impl | — | — | — | removed: dropped, registry row and dispatcher deleted |
-docs/setup/footprint.md	| The personal or medical vault you declare, so local guards keep it away from cloud backends | `~/.config/claude-glm/phi-roots` | user | himmel | Not removed yet: uninstall leaves these lines in place | `phi-roots` |
+docs/setup/footprint.md	| The personal or medical vault you declare, so local guards keep it away from cloud backends | `~/.config/claude-glm/phi-roots` | user | himmel | Removed: only the line setup added, and the file when himmel made it and nothing else is in it; a line you wrote stays | `phi-roots` |
 docs/setup/install.md	> **Windows is not supported**. himmel runs on Linux and macOS.
 docs/setup/new-machine.md	| **Not supported** | Windows | Windows is not supported. |
 docs/setup/new-machine.md	in `~/.config/claude-glm/phi-roots` (the harness-wide PHI config directory; the
@@ -450,6 +450,13 @@ if grep -q 'PARKED-BANK' "$ROOT/docs/handover/worker-preface.md"; then bad "the 
 else ok "the worker preface teaches PARKED-USAGE"; fi
 if grep '^| \*\*Status marker\*\*' "$ROOT/docs/glossary.md" | grep -q 'PARKED-BANK'; then bad "the glossary Status marker row lists PARKED-BANK"
 else ok "the glossary Status marker row lists PARKED-USAGE"; fi
+cleared_with_their_makers=(':!docs/assets/flows.svg' ':!docs/assets/safety-layers.svg' ':!docs/adoption-trail.html'
+  ':!docs/tooling-catalog.md' ':!docs/commands-catalog.md')
+host_hits=$(git -C "$ROOT" grep -n -I -i bitbucket -- docs site llms.txt \
+  ':!docs/decisions' ':!docs/migration' ':!docs/release' "${cleared_with_their_makers[@]}" 2>&1)
+if [ $? -gt 1 ]; then printf '%s\n' "$host_hits"; bad "the Git host scan could not run"
+elif [ -n "$host_hits" ]; then printf '%s\n' "$host_hits"; bad "a docs page names Bitbucket, which himmel no longer works with (listed above)"
+else ok "no docs page names Bitbucket"; fi
 update_hits=$(cd "$ROOT" && grep -n -i -H 'ponytail' \
   marketplace/plugins/himmel-ops/commands/himmel-update.md marketplace/plugins/himmel-ops/commands/himmel-update-all.md 2>&1)
 if [ -n "$update_hits" ]; then printf '%s\n' "$update_hits"; bad "the himmel-update command pages name the retired ponytail marker or a page is missing (listed above)"

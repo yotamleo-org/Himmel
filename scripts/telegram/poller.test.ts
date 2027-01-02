@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { readNewLines, readMeta, writeMeta, ensureSession, appendLine, sessionDir } from "./bus";
 import { NO_MODEL, type BridgeSpawn, type PermissionMode } from "./run";
 import { stubKeyring } from "../config-ui/tests/keyring-stub";
-import { mayReceive, ingestUpdates, repairThenIngest, loadOffset, handleInbound, handleAutoCommand, replyViaOutbox, sendFileViaOutbox, runAndSettle, reconcile, flushOutboxes, isRetryDue, peekPending, commitPending, makeRunFn, makeAllow, makeDispatcher, makeFetchVoice, sweepStuckRunning, signalTyping, guarded, deliverAllPending, sweepAttachments, resolveRetentionMs, noticeText, parseBridgeEnv, loadBridgeEnv, bridgeEnvOrigin, makeRestart, makeBurstCoalescer, intervalEnvMs, windowEnvMs, handleBatch, ingestBatch, getUpdatesBackoffMs, shouldAlertOutage, OUTAGE_ALERT_AFTER_MS, parseModelTag, hasReadOnlyFloor, mentionsBot, loadPluginProfilesModule, removePluginProfilesTempDirs, inboundToDelivered, flushMonitor, startFlushTimers, startMonitoringCheck, monitorDownAfterMs, makeMonitorSend, checkMonitoring, makeMark, makeDrain, SEEN_REACTION, SEEN_NOTE, UNSUPPORTED_NOTE, type FetchImageFn } from "./poller";
+import { mayReceive, ingestUpdates, repairThenIngest, loadOffset, handleInbound, handleAutoCommand, replyViaOutbox, sendFileViaOutbox, runAndSettle, reconcile, flushOutboxes, isRetryDue, peekPending, commitPending, makeRunFn, makeAllow, makeDispatcher, makeFetchVoice, sweepStuckRunning, signalTyping, guarded, deliverAllPending, sweepAttachments, resolveRetentionMs, noticeText, parseBridgeEnv, loadBotEnv, loadBridgeEnv, bridgeEnvOrigin, makeRestart, makeBurstCoalescer, intervalEnvMs, windowEnvMs, handleBatch, ingestBatch, getUpdatesBackoffMs, shouldAlertOutage, OUTAGE_ALERT_AFTER_MS, parseModelTag, hasReadOnlyFloor, mentionsBot, loadPluginProfilesModule, removePluginProfilesTempDirs, inboundToDelivered, flushMonitor, startFlushTimers, startMonitoringCheck, monitorDownAfterMs, makeMonitorSend, checkMonitoring, makeMark, makeDrain, SEEN_REACTION, SEEN_NOTE, UNSUPPORTED_NOTE, type FetchImageFn } from "./poller";
 import { readFile, writeFile, mkdir, utimes } from "node:fs/promises";
 import { GROUP_ANONYMOUS_BOT_ID, cwdForChat, isAllowed, isOperatorIdentity, requireMentionForChat, vaultForChat } from "./gate";
 import { describeEnabledOps, KNOWN_OPS } from "./auto-action";
@@ -1781,12 +1781,11 @@ test("mixed batch — photo and text in same batch both land in inbox; offset ad
 
 test("consumer contract — image_path in inbox entry points to a file that exists at write time", async () => {
   const r = root();
-  const written: Array<{ image_path?: string; resolvedBefore: boolean }> = [];
-  let downloadResolved = false;
+  let entryBeforeDownload: boolean | undefined;
 
   const fetchImage: FetchImageFn = async (_file_id, _uid) => {
     await new Promise<void>((res) => setTimeout(res, 5));
-    downloadResolved = true;
+    entryBeforeDownload = existsSync(join(r, "inbound.jsonl")) && readFileSync(join(r, "inbound.jsonl"), "utf8") !== "";
     return "/tmp/att/200.jpg";
   };
 
@@ -1796,7 +1795,7 @@ test("consumer contract — image_path in inbox entry points to a file that exis
   const lines = await readNewLines(join(r, "inbound.jsonl"), join(r, "inbound.jsonl.cursor"));
   expect(lines.length).toBe(1);
   expect(lines[0].image_path).toBe("/tmp/att/200.jpg");
-  expect(downloadResolved).toBe(true);
+  expect(entryBeforeDownload).toBe(false);
 });
 
 test("a batch of N photos does not delay getUpdates by N × file-fetch timeout (concurrent downloads)", async () => {
@@ -2302,6 +2301,7 @@ test("loadBridgeEnv takes the bot's key from the keyring, needs no file, and wai
     const loaded = await loadBridgeEnv();
     expect(loaded.TELEGRAM_BOT_TOKEN).toBe("1:keyring");
     expect(bridgeEnvOrigin(loaded, "TELEGRAM_BOT_TOKEN")).toBe("the keyring");
+    await expect(loadBotEnv("work", async () => ({ TELEGRAM_BOT_TOKEN_WORK: "1:keyring" }))).rejects.toThrow("the same key as your first bot");
     k.lock();
     await expect(loadBridgeEnv()).rejects.toThrow("keyring is locked");
     setTimeout(k.unlock, 300);

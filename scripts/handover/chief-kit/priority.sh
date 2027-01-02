@@ -19,8 +19,8 @@ usage() {
 record_path() {
     local root slug
     if [ -n "${HIMMEL_FILL_ORDER:-}" ]; then printf '%s\n' "$HIMMEL_FILL_ORDER"; return 0; fi
-    root=$(handover_root 2>/dev/null) || { echo 'priority: no handover root, so no record path' >&2; return 1; }  # swallow-ok: the message names it
-    slug=$(cd "$REPO" && user_slug 2>/dev/null) || { echo 'priority: no user slug, so no record path' >&2; return 1; }  # swallow-ok: the message names it
+    root=$(handover_root 2>/dev/null) || { echo 'priority: no handover root, so no record path' >&2; return 1; }
+    slug=$(cd "$REPO" && user_slug 2>/dev/null) || { echo 'priority: no user slug, so no record path' >&2; return 1; }
     printf '%s/%s/himmel/specs/priority/fill-order.jsonl\n' "$root" "$slug"
 }
 

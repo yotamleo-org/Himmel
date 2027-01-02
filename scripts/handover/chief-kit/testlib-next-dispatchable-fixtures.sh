@@ -1,4 +1,5 @@
 # shellcheck shell=bash
+# shellcheck disable=SC2015  # A && B || C is intentional in the pass/fail reporting lines
 
 # shellcheck source=scripts/lib/result.sh
 . "$HERE/../../lib/result.sh" || return 1
@@ -6,6 +7,7 @@
 . "$HERE/tests/next-dispatchable-mirror.sh" || return 1
 # shellcheck source=scripts/handover/chief-kit/testlib-kp-fixtures.sh
 . "$HERE/testlib-kp-fixtures.sh" || return 1
+MIRROR_JIRA="$HERE/fixtures/jira-from-mirror.sh"
 
 grep_matches() {
     local rc=0
@@ -62,7 +64,7 @@ os.utime(sys.argv[1], (t, t))' "$1" "$2" || fail "could not backdate $1"
 
 runs() {
     local mir="$1" flag="$2"; shift 2
-    HIMMEL_FLAG_STACKED_SERIES="$flag" NEXT_DISPATCH_MIRROR="$mir" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify-s" bash "$SUT" --classify "$@" 2>/dev/null
+    HIMMEL_FLAG_STACKED_SERIES="$flag" NEXT_DISPATCH_MIRROR="$mir" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_JIRA_CMD="${NEXT_DISPATCH_JIRA_CMD:-$MIRROR_JIRA}" bash "$SUT" "$@" 2>/dev/null
 }
 
 mkdoc() {
@@ -90,5 +92,14 @@ runcg() {
 
 runcg_with_cli() {
     local cli="$1" mir="$2"; shift 2
-    NEXT_DISPATCH_JIRA_CLI="$cli" NEXT_DISPATCH_MIRROR="$mir" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify-s" bash "$SUT" --classify "$@" 2>/dev/null
+    NEXT_DISPATCH_JIRA_CLI="$cli" NEXT_DISPATCH_MIRROR="$mir" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_JIRA_CMD="${NEXT_DISPATCH_JIRA_CMD:-$MIRROR_JIRA}" bash "$SUT" "$@" 2>/dev/null
+}
+
+finish() {
+    require_ok real_hits hold_file_count "$REAL_HOME/.himmel/state/holds" "$WORK" || exit 1
+    real_hits=$RESULT_OUT
+    [ "$real_hits" = 0 ] && pass "no row of this run reached the real ~/.himmel/state/holds" || fail "$real_hits file(s) of the real ~/.himmel/state/holds name this run's temp path"
+
+    printf '\n%d failure(s)\n' "$fails"
+    [ "$fails" -eq 0 ]
 }
