@@ -205,7 +205,7 @@ Retained wake rows/blocks still govern replay and `GAP` reconciliation.
     send each SENDMESSAGE line first (n counts them), then the `RELAYED` line to
     the successor, naming every worker still unrelayed. A batch that fails or
     times out wakes `relay-failed rc=<n>` with its partial output and no
-    `RELAYED` line, and is never re-run. On `relay-failed`, relay by hand every worker with no `SENDMESSAGE` or `SENT-INBOX` line,
+    `RELAYED` line, and is never re-run. On `relay-failed`, relay by hand every worker with no `SENDMESSAGE` line,
     then send `RELAYED <n> of <m>` yourself (n the delivered lines). If relay-batch printed a `RELAYED` line, copy its ` t3-waiting=…` suffix
     onto the hand-sent line: the suffix is a snapshot at the hand-over, so a named thread wakes the successor only if it is still eligible once past the idle floor.
     If it printed none, the successor's own wake names the threads. A `T3-WAITING-UNREAD rc=<n>` line is sent with `RELAYED` as it stands: the successor's own wake covers the threads.
@@ -463,7 +463,7 @@ Retained wake rows/blocks still govern replay and `GAP` reconciliation.
     "<absolute worker doc>" --lane <lane>` (`--lane` is required: the lane
     the worker was launched on:
     native, claudex, openrouter or deepseek; `relay-batch.sh` relays only native
-    and claudex rows); on each wrap, `… remove "<manifest>" <N-label>`.
+    rows); on each wrap, `… remove "<manifest>" <N-label>`.
     The tick re-reads the manifest every sample and the waiter takes a silent
     baseline when its worker set changes, so neither needs a re-start; the
     `workerset=`/`unwatched=` checks above then compare against the manifest.

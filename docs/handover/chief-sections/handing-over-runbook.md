@@ -37,15 +37,13 @@ you relay each worker to it from your own session, never by hand: `next` leaves 
 --successor <it>` once. Either run removes the marker, so the waiter never runs the batch a
 second time. That run starts no model call. It prints one `SENDMESSAGE` line per native worker in Live
 state, naming the successor and quoting the worker's token: send it from your own session, in the
-worker's T3 thread or, without one, with SendMessage. It sends each claudex worker its inbox relay
-itself. A worker in the fleet manifest but missing from Live state prints `NOT-IN-LIVE-STATE`
+worker's T3 thread or, without one, with SendMessage. A worker in the fleet manifest but missing from Live state prints `NOT-IN-LIVE-STATE`
 unless a fresh token is owed to it: relay it by hand if it is live. `SKIPPED`, `UNRESOLVED` and
-`UNRESOLVED-LANE` lines sent nothing: each needs a relay by hand. So does a `FAILED-INBOX` line (its claudex inbox send
-failed). The
+`UNRESOLVED-LANE` lines sent nothing: each needs a relay by hand. A claudex worker prints `UNRESOLVED-LANE`. The
 successor's `WAKE succession partial` is the backstop for one that never quotes back. The worker
 session's quote-back is the `SUCCESSION accepted` Results bullet in its own doc (the successor's
 waiter tallies it); it sends a `SendMessage` only on a timeout or a decline. That run is the
-relay: never re-run it (a retry resends the claudex inbox relays). Unless you pass
+relay: never re-run it (a retry resends it). Unless you pass
 `--fresh <label>`, it never carries a fresh token, and a relay with none is
 complete (the worker keeps its own): native and claudex workers are not rotated on a
 succession, and `WAKE relay-on-live` passes no `--fresh`. A successor that wants fresh
@@ -61,16 +59,13 @@ the send, and a rotation already pending to the successor is offered again witho
 fresh token over, the run records the delivery (`worker-token.sh sent <doc> --to <successor>`); if that
 record fails it prints `SENT-UNMARKED <label> (<reason>)`, the worker still has the token, and the
 rotation stays pending until you run that `sent` line yourself. With a fresh
-token, the `SENDMESSAGE` line and the claudex inbox
-relay quote the current token and the fresh one. `FRESH-UNUSED <label>` means no relayed
+token, the `SENDMESSAGE` line quotes the current token and the fresh one. `FRESH-UNUSED <label>` means no relayed
 worker carries that label: relay it by hand. It prints `RELAYED <n> of <m>` last. The count
-includes `SENT-INBOX` deliveries and `SENDMESSAGE` lines. A `SENT-INBOX` worker changes
-no chief by it and needs no relay: its document stays its channel, whoever reads it, so it counts as done. It acts
-on no token either, so for it a fresh token marked as sent changes nothing. Send the
+includes `SENDMESSAGE` lines. Send the
 `SENDMESSAGE` relays first, then that line to the successor,
 naming every worker still unrelayed (n alone does not say which). A batch that fails or
 times out (`WAKE relay-on-live ... relay-failed rc=<n>`) prints its partial output and no
-`RELAYED` line. On `relay-failed`, relay by hand every worker with no `SENDMESSAGE` or `SENT-INBOX` line,
+`RELAYED` line. On `relay-failed`, relay by hand every worker with no `SENDMESSAGE` line,
 then send `RELAYED <n> of <m>` yourself, n the delivered lines. When the batch lists idle T3 threads
 that no manifest watches, its `RELAYED` line ends ` t3-waiting=<TICKET>@<threadId>[,…]`, a snapshot at the hand-over
 (n and m never count threads); copy that suffix onto a hand-sent line. A `T3-WAITING-UNREAD rc=<n>` line is sent with `RELAYED` as it stands:
