@@ -70,6 +70,7 @@ scripts/cr/review-round.sh	pending	-	-
 scripts/guardrails/lesson-write-fence.sh	pending	-	-
 scripts/handover/ask-mirror.sh	reach:pre-bash-stash	-	-
 scripts/handover/chief-kit/delta-class.sh	pending	-	-
+scripts/himmel/phase-entry.sh	pending	-	-
 scripts/hooks/afk-denied-to-request.sh	reach:pre-bash-stash	-	-
 scripts/hooks/afk-prompt-to-request.sh	reach:pre-bash-stash	-	-
 scripts/hooks/antigravity-hook-adapter.sh	pre-bash-stash	-	-
@@ -197,6 +198,7 @@ scripts/check-ci.sh	text	scripts/hooks/guard-worker-wakeup.sh:39
 scripts/where-are-we/statusline-rollup.sh	run	scripts/hooks/refresh-statusline-caches-periodic.sh:98
 scripts/handover/ask-mirror.sh	run	scripts/hooks/stop-chief-ask-mirror.sh:24
 scripts/lib/wire-pretooluse-hooks.sh	run	scripts/lib/go-gate.sh:725
+scripts/himmel/phase-entry.sh	run	scripts/hooks/antigravity-hook-adapter.sh:199
 scripts/handover/chief-kit/delta-class.sh	run	scripts/lib/go-gate.sh:907
 scripts/cr/review-round.sh	run	scripts/lib/go-gate.sh:1368
 scripts/himmel-doctor.sh	text	scripts/hooks/check-update-available.sh:84
