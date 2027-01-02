@@ -979,7 +979,7 @@ check "project: and its list is read from this checkout" "$(cd "$HERE/../../.." 
 check "project: and its rerun names this checkout's remote" "run rerun 12 --failed -R $want_slug" "$(sed -n 1p "$STUB/gh-calls")"
 
 sx_chief() { printf '# chief\n\n## Results (newest at the bottom)\n%s\n' "$1" > "$CHIEF"; }
-SX_LIVE='- 10:10 SILENT-ACT N1 live-silent (pid 4, never ended) owed=o3 last="the hook table is stale; run bash fix.sh" silent=95m signal=capped-waker'
+SX_LIVE='- 10:10 SILENT-ACT N1 live-silent (pid 4, never ended) owed=o3 last="the hook table is stale; run bash fix.sh" silent=95m signal=succession-partial'
 world; sx_chief "$SX_LIVE"
 sweep
 has "silent-owed: a live-silent worker with no act recorded is listed" "DUTY silent-owed N1 :: " "$OUT"
@@ -1014,15 +1014,15 @@ sweep
 has "silent-owed: an act recorded BEFORE the live-silent sighting does not clear it" "DUTY silent-owed N1 :: " "$OUT"
 sx_chief "$SX_LIVE
 - 10:30 SILENT-ACTED N1 unblocked: first time
-- 11:40 SILENT-ACT N1 live-silent (pid 4, never ended) owed=o4 last=\"stuck again\" silent=95m signal=capped-waker"
+- 11:40 SILENT-ACT N1 live-silent (pid 4, never ended) owed=o4 last=\"stuck again\" silent=95m signal=succession-partial"
 sweep
 has "silent-owed: a second live-silent sighting after the act lists it again" "stuck again" "$OUT"
-sx_chief "- 10:10 SILENT-ACT N1 nudged owed=o3 silent=50m signal=capped-waker
-- 10:11 SILENT-ACT N1 relaunched silent=95m signal=capped-waker
-- 10:12 SILENT-ACT N1 relaunch=failed owed=o5 silent=95m signal=capped-waker"
+sx_chief "- 10:10 SILENT-ACT N1 nudged owed=o3 silent=50m signal=succession-partial
+- 10:11 SILENT-ACT N1 relaunched silent=95m signal=succession-partial
+- 10:12 SILENT-ACT N1 relaunch=failed owed=o5 silent=95m signal=succession-partial"
 sweep
 hasnt "silent-owed: a nudge, a relaunch or a failed relaunch is not a live-silent duty" "silent-owed" "$OUT"
-sx_chief "- 10:10 SILENT-ACT N1 nudge=failed (bus send: the worker was live-silent last hour) owed=o3 silent=50m signal=capped-waker"
+sx_chief "- 10:10 SILENT-ACT N1 nudge=failed (bus send: the worker was live-silent last hour) owed=o3 silent=50m signal=succession-partial"
 sweep
 hasnt "silent-owed: a failure detail that says live-silent in prose is not a live-silent duty" "silent-owed" "$OUT"
 sx_chief "$SX_LIVE
