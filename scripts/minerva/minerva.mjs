@@ -3,15 +3,18 @@ import { execFileSync } from 'node:child_process';
 import { appendFileSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join, posix } from 'node:path';
 import { diffFiles, workLevel } from './level.mjs';
+import { limitsOf, questionsOf } from './questions.mjs';
 
 const STOPS = 'What could stop it later';
 const PARTS = ['What and where', 'Who else writes or reads it', 'What is already there, and a stop half way', 'What we accept as not solved', 'The chart', STOPS];
 const TRIED = 'What the try showed';
-const MODEL = 'The model of the two writers';
+const MODEL = 'The model of the two that meet';
 const NEEDS_PLAN = 3;
 
 const [verb, dir, ticket, out, ...args] = process.argv.slice(2);
-const file = join(dir, `${encodeURIComponent(ticket)}.json`);
+const { questions, wrong: wrongQuestions } = questionsOf(process.env.HIMMEL_MINERVA_QUESTIONS);
+const { limits, wrong: wrongLines } = limitsOf(process.env.HIMMEL_MINERVA_LINES);
+const file = join(dir ?? '', `${encodeURIComponent(ticket)}.json`);
 
 class Wrong extends Error {}
 
@@ -27,7 +30,7 @@ function readRecord() {
 function save(record) {
   writeFileSync(`${file}.${process.pid}`, `${JSON.stringify(record, null, 1)}\n`);
   renameSync(`${file}.${process.pid}`, file);
-  appendFileSync(join(dir, 'log.jsonl'), `${JSON.stringify({ at: new Date().toISOString(), verb, ticket, level: record.level, why: record.why, twoWriters: record.twoWriters, stays: record.stays, sure: record.sure, missing: record.missing?.length ?? 0, reader: record.reader ?? null })}\n`);
+  appendFileSync(join(dir, 'log.jsonl'), `${JSON.stringify({ at: new Date().toISOString(), verb, ticket, level: record.level, why: record.why, answers: record.answers, missing: record.missing?.length ?? 0, reader: record.reader ?? null })}\n`);
 }
 
 function options(names) {
@@ -40,12 +43,10 @@ function options(names) {
   return o;
 }
 
-function oneOf(o, name, ...words) {
-  if (!words.includes(o[name])) throw new Wrong(`--${name} needs ${words.join(' or ')}`);
-  return o[name];
+function answerTo(q, o) {
+  if (!q.answers.includes(o[q.name])) throw new Wrong(`--${q.name} needs ${q.answers.join(' or ')}: ${q.words}`);
+  return o[q.name];
 }
-
-const yesNo = (o, name) => oneOf(o, name, 'yes', 'no') === 'yes';
 
 function said(o, name, what) {
   if (!o[name]?.trim()) throw new Wrong(`--${name} needs ${what}`);
@@ -74,13 +75,14 @@ function part(page, title) {
 }
 
 function chiefsWord(o, found, before) {
-  const raised = before?.byHand > before?.programSaid ? before.byHand : 0;
+  const raised = before?.raisedTo ?? 0;
   const floor = Math.max(found.level, raised);
   const level = o.level ? Number(o.level) : floor;
   if (![1, 2, 3].includes(level)) throw new Wrong('--level needs 1, 2 or 3');
   if (level < floor && !o.because?.trim()) throw new Wrong(`${raised > found.level ? 'somebody set' : 'the program says'} level ${floor}; to go lower, say why with --because`);
   const byHand = level === found.level ? undefined : level;
-  return { ...found, level, programSaid: found.level, byHand, why: `${found.why}${byHand ? `; set to ${level} by hand` : ''}${o.because ? `: ${o.because.trim()}` : ''}` };
+  const raisedTo = level < floor ? undefined : level > found.level ? level : raised || undefined;
+  return { ...found, level, programSaid: found.level, raisedTo, why: `${found.why}${byHand ? `; set to ${level} by hand` : ''}${o.because ? `: ${o.because.trim()}` : ''}` };
 }
 
 function missingOf(o, level, extra) {
@@ -97,26 +99,32 @@ function missingOf(o, level, extra) {
   return { missing, page, reading };
 }
 
+function raisedBy(answers) {
+  return questions.filter((q) => answers[q.name] === q.alarm && q.does.startsWith('level')).map((q) => [Number(q.does.slice(5)), q.words]);
+}
+
 function start() {
-  const o = options(['lines', 'two-writers', 'undo', 'sure', 'new', 'check', 'today', 'level', 'because', 'page', 'reading', 'reader']);
+  const o = options(['lines', ...questions.map((q) => q.name), 'check', 'today', 'docs', 'level', 'because', 'page', 'reading', 'reader']);
   if (!o.files.length) throw new Wrong('name the files you will change');
   const here = read('git', 'rev-parse', '--show-prefix').trim();
   o.files = o.files.map((f) => posix.join(here, f));
   if (!/^\d+$/.test(o.lines ?? '')) throw new Wrong('--lines needs a rough number of new lines');
-  const answers = { twoWriters: yesNo(o, 'two-writers'), stays: !yesNo(o, 'undo') };
-  const sure = oneOf(o, 'sure', 'seen', 'read', 'guess');
-  const isNew = yesNo(o, 'new');
+  const answers = Object.fromEntries(questions.map((q) => [q.name, answerTo(q, o)]));
   const shown = {
     check: said(o, 'check', 'how one sees, from end to end, that it does what the ticket asks'),
     today: said(o, 'today', 'what that check shows now, before the change'),
+    docs: said(o, 'docs', 'the page for users that changes with it, or half a sentence why none does'),
   };
-  if (sure === 'guess') {
-    console.error('Do not build on a guess. Read the code, or try the smallest version that runs in a scratch folder, then run this again with --sure read or --sure seen.');
+  const alarms = (does) => questions.filter((q) => q.does === does && answers[q.name] === q.alarm);
+  const stops = alarms('stop');
+  if (stops.length) {
+    for (const q of stops) console.error(`Do not build yet: "${q.words}" is answered with "${q.alarm}".`);
+    console.error('Settle that first: read the code, or try the smallest version that runs in a scratch folder. Then run this again.');
     return NEEDS_PLAN;
   }
-  const found = chiefsWord(o, workLevel({ files: o.files.map((f) => [f, 0]), lines: Number(o.lines), ...answers }), readRecord());
-  const { missing, page, reading } = missingOf(o, found.level, [...(isNew ? [TRIED] : []), ...(answers.twoWriters ? [MODEL] : [])]);
-  const record = { ticket, level: found.level, programSaid: found.programSaid, byHand: found.byHand, why: found.why, lines: Number(o.lines), ...answers, sure, isNew, ...shown, reader: o.reader };
+  const found = chiefsWord(o, workLevel({ files: o.files.map((f) => [f, 0]), lines: Number(o.lines), raised: raisedBy(answers), limits }), readRecord());
+  const { missing, page, reading } = missingOf(o, found.level, [...(alarms('try').length ? [TRIED] : []), ...(answers['same-time'] === 'yes' ? [MODEL] : [])]);
+  const record = { ticket, level: found.level, programSaid: found.programSaid, raisedTo: found.raisedTo, why: found.why, lines: Number(o.lines), answers, ...shown, reader: o.reader };
   mkdirSync(dir, { recursive: true });
   console.log(`Level ${found.level}: ${found.why}.`);
   if (missing.length) {
@@ -125,7 +133,7 @@ function start() {
     return NEEDS_PLAN;
   }
   const plan = page ? `\n${page.trim()}\n\n## Read once by ${o.reader}\n\n${reading}\n` : '';
-  writeFileSync(out, `Level ${found.level}: ${found.why}.\n\nThe check: ${shown.check}\nToday it shows: ${shown.today}\n${plan}`);
+  writeFileSync(out, `Level ${found.level}: ${found.why}.\n\nThe check: ${shown.check}\nToday it shows: ${shown.today}\nDocs: ${shown.docs}\n${plan}`);
   save({ ...record, missing: ['the note on the ticket'] });
   return 0;
 }
@@ -146,7 +154,7 @@ function check() {
   } catch {
     throw new Wrong(`git does not know ${o.base ?? 'origin/HEAD'} here; name the main branch with --base`);
   }
-  const real = workLevel({ files, twoWriters: record?.twoWriters, stays: record?.stays });
+  const real = workLevel({ files, raised: raisedBy(record?.answers ?? {}), limits });
   console.log(`The change is level ${real.level}: ${real.why}.`);
   if (record && !record.missing && real.level <= Math.max(record.level, record.programSaid)) return 0;
   if (!record && real.level === 1) return 0;
@@ -161,13 +169,21 @@ function started() {
   return NEEDS_PLAN;
 }
 
+function ask() {
+  const list = questions.map((q) => `  --${q.name} ${q.answers.join('|')}\n      ${q.words}${q.help ? `\n      (${q.help})` : ''}`);
+  console.log(`The questions, each answered with one word:\n${list.join('\n')}`);
+  return 0;
+}
+
 function show() {
   console.log(JSON.stringify(readRecord()));
   return 0;
 }
 
 try {
-  process.exitCode = { start, written, check, started, show }[verb]();
+  for (const w of wrongQuestions) console.error(`minerva: HIMMEL_MINERVA_QUESTIONS: ${w}. It is left out.`);
+  for (const w of wrongLines) console.error(`minerva: HIMMEL_MINERVA_LINES: ${w}. The numbers Himmel starts with count.`);
+  process.exitCode = { ask, start, written, check, started, show }[verb]();
 } catch (e) {
   console.error(`minerva: ${e.message}`);
   process.exitCode = e instanceof Wrong ? 2 : 1;

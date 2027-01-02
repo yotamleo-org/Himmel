@@ -12,7 +12,7 @@ FAILED=0
 eq() { if [ "$2" = "$3" ]; then echo "PASS: $1"; else echo "FAIL: $1: want [$2] got [$3]"; FAILED=1; fi; }
 has() { case "$3" in *"$2"*) echo "PASS: $1" ;; *) echo "FAIL: $1: [$2] not in [$3]"; FAILED=1 ;; esac; }
 
-unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR TRACKER FORGE TICKET_ID_PATTERN TICKET_ID_REQUIRED JIRA_PROJECT_KEY HIMMEL_PROFILE HANDOVER_DIR USER_SLUG HIMMEL_MINERVA_GATE
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR TRACKER FORGE TICKET_ID_PATTERN TICKET_ID_REQUIRED JIRA_PROJECT_KEY HIMMEL_PROFILE HANDOVER_DIR USER_SLUG HIMMEL_MINERVA_GATE HIMMEL_MINERVA_QUESTIONS HIMMEL_MINERVA_LINES
 mkdir "$T/home" "$T/config"
 printf '#!/bin/sh\ncat "%s/open.json"\n' "$T" > "$T/gh"
 chmod +x "$T/gh"
@@ -31,37 +31,38 @@ new() { ctl ticket new "$1"; }
 status() { ctl ticket get "$1" | node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(0,"utf8")).status)'; }
 comments() { cat "$T/store/$1.md"; }
 minerva() { rc_of ctl minerva "$@"; }
-said=(--check 'start the game and walk over the gap' --today 'the player falls')
-small=(--lines 20 --two-writers no --undo yes --sure seen --new no "${said[@]}" src/player.js)
+said=(--check 'start the game and walk over the gap' --today 'the player falls' --docs 'none, it does what the page says')
+small=(--lines 20 --same-time no --stays no --others no --basis seen --new no "${said[@]}" src/player.js)
 
 a=$(new 'The player falls through the floor')
 eq "begun without a level: refused" 3 "$(rc_of ctl ticket status "$a" 'In Progress')"
 has "and it names the command" "himmelctl minerva start $a" "$(cat "$T/out")"
 eq "and the ticket did not move" 'To Do' "$(status "$a")"
-eq "a question left out is an error" 2 "$(minerva start "$a" --lines 20 --two-writers no --undo yes --sure seen "${said[@]}" src/player.js)"
-eq "a fault that nobody made happen is an error" 2 "$(minerva start "$a" --lines 20 --two-writers no --undo yes --sure seen --new no --check 'walk over the gap' src/player.js)"
+eq "a question left out is an error" 2 "$(minerva start "$a" --lines 20 --same-time no --stays no --others no --basis seen "${said[@]}" src/player.js)"
+eq "a fault that nobody made happen is an error" 2 "$(minerva start "$a" --lines 20 --same-time no --stays no --others no --basis seen --new no --check 'walk over the gap' src/player.js)"
 eq "small: goes on" 0 "$(minerva start "$a" "${small[@]}")"
 has "small: says so" 'Level 1' "$(cat "$T/out")"
 has "small: the check written down first is on the ticket" 'walk over the gap' "$(comments "$a")"
+has "the docs answer is on the ticket" 'it does what the page says' "$(comments "$a")"
 has "and a program can read it" '"today":"the player falls"' "$(ctl minerva show "$a")"
 eq "small: the ticket is in progress" 'In Progress' "$(status "$a")"
 ctl ticket status "$a" 'In Review' > /dev/null
 eq "sent back from review: not asked twice" 0 "$(rc_of ctl ticket status "$a" 'In Progress')"
 
 b=$(new 'Two players can save')
-eq "two writers in a few lines: goes on" 0 "$(minerva start "$(new 'A word')" --lines 20 --two-writers yes --undo no --sure read --new no "${said[@]}" src/save.js)"
-eq "a guess does not start" 3 "$(minerva start "$b" --lines 5 --two-writers no --undo yes --sure guess --new no "${said[@]}" src/save.js)"
-has "it is told to look first" 'Read the code, or try' "$(cat "$T/out")"
-risky=(--lines 60 --two-writers yes --undo yes --sure seen --new yes "${said[@]}" src/save.js)
+eq "two writers in a few lines: goes on" 0 "$(minerva start "$(new 'A word')" --lines 20 --same-time yes --stays yes --others no --basis read --new no "${said[@]}" src/save.js)"
+eq "what is only assumed does not start" 3 "$(minerva start "$b" --lines 5 --same-time no --stays no --others no --basis assumed --new no "${said[@]}" src/save.js)"
+has "it is told to look first" 'read the code, or try' "$(cat "$T/out")"
+risky=(--lines 60 --same-time yes --stays no --others no --basis seen --new yes "${said[@]}" src/save.js)
 eq "two writers, no plan: stopped" 3 "$(minerva start "$b" "${risky[@]}")"
-has "level 2" 'Level 2: two programs write the same record' "$(cat "$T/out")"
+has "level 2" 'Level 2: yes to "Can two things touch the same data' "$(cat "$T/out")"
 has "it names a missing part" 'the part "Who else writes or reads it"' "$(cat "$T/out")"
 has "something new: it asks for the try" 'the part "What the try showed"' "$(cat "$T/out")"
-has "two writers: it asks for the model" 'the part "The model of the two writers"' "$(cat "$T/out")"
+has "two writers: it asks for the model" 'the part "The model of the two that meet"' "$(cat "$T/out")"
 has "it asks for the reading" 'another model that read the plan once' "$(cat "$T/out")"
 eq "and the ticket did not move" 'To Do' "$(status "$b")"
 {
-    for part in 'What the try showed' 'The model of the two writers' 'What and where' 'Who else writes or reads it' 'What is already there, and a stop half way' 'What we accept as not solved' 'The chart'; do
+    for part in 'What the try showed' 'The model of the two that meet' 'What and where' 'Who else writes or reads it' 'What is already there, and a stop half way' 'What we accept as not solved' 'The chart'; do
         printf '## %s\n\nThe text of this part.\n\n' "$part"
     done
     printf '## What could stop it later\n'
@@ -88,10 +89,14 @@ eq "raised by hand: stays raised without the word" 3 "$(minerva start "$e" "${sm
 eq "raised by hand: not begun" 3 "$(rc_of ctl ticket status "$e" 'In Progress')"
 eq "raised by hand: lower needs a reason" 2 "$(minerva start "$e" "${small[@]}" --level 1)"
 eq "raised by hand: with a reason it goes" 0 "$(minerva start "$e" "${small[@]}" --level 1 --because 'it was the wrong ticket')"
+eq "raised by hand: the program comes to the same level" 3 "$(minerva start "$e" "${small[@]}" --level 2)"
+eq "raised by hand: the same by itself" 3 "$(minerva start "$e" "${small[@]}" --lines 250)"
+eq "raised by hand: still raised when it is small again" 3 "$(minerva start "$e" "${small[@]}")"
+eq "others get something else: a plan from 50 lines on" 3 "$(minerva start "$(new 'Another start value')" "${small[@]}" --others yes --lines 60)"
 
 c=$(new 'A large change')
-large=(--lines 400 --two-writers no --undo no --sure read --new no "${said[@]}" src/store.js)
-eq "large and it cannot be undone, no plan: stopped" 3 "$(minerva start "$c" "${large[@]}")"
+large=(--lines 400 --same-time yes --stays yes --others no --basis read --new no "${said[@]}" src/store.js)
+eq "large, and two can meet, no plan: stopped" 3 "$(minerva start "$c" "${large[@]}")"
 has "level 3" 'Level 3' "$(cat "$T/out")"
 rm "$T/open.json"
 minerva start "$c" "${large[@]}" > /dev/null
@@ -100,7 +105,7 @@ eq "lower without a reason: refused" 2 "$(minerva start "$c" "${large[@]}" --lev
 eq "lower with a reason: goes on" 0 "$(minerva start "$c" "${large[@]}" --level 1 --because 'the lines are a moved table')"
 has "the reason is on the ticket" 'the lines are a moved table' "$(comments "$c")"
 
-eq "a large ticket of tests and docs only: goes on" 0 "$(minerva start "$(new 'More tests')" --lines 400 --two-writers no --undo yes --sure read --new no "${said[@]}" tests/a.test.js docs/a.md)"
+eq "a large ticket of tests and docs only: goes on" 0 "$(minerva start "$(new 'More tests')" --lines 400 --same-time no --stays no --others no --basis read --new no "${said[@]}" tests/a.test.js docs/a.md)"
 eq "a ticket that is not there: fails" 1 "$(minerva start LOCAL-99 "${small[@]}")"
 eq "and it is not taken for begun" 3 "$(rc_of ctl ticket status LOCAL-99 'In Progress')"
 
@@ -122,6 +127,26 @@ eq "check: larger than planned is stopped" 3 "$(minerva check "$a" --base main)"
 has "check: it says what was planned" 'planned as level 1' "$(cat "$T/out")"
 eq "check: lowered by hand with a reason stays" 0 "$(minerva check "$c" --base main)"
 eq "check: without a main branch it asks for it" 2 "$(minerva check "$a")"
+
+conf() { printf 'TRACKER=local\n%s\n' "$1" > .himmel/project.conf; }
+mid=(--lines 60 --same-time no --stays no --others yes --basis read --new no "${said[@]}" src/shop.js)
+g=$(new 'The questions of this project')
+conf 'HIMMEL_MINERVA_QUESTIONS="others=off; shop=stop: Does it touch the checkout?"'
+eq "a question switched off is not taken" 2 "$(minerva start "$g" "${mid[@]}" --shop no)"
+mid=(--lines 60 --same-time no --stays no --basis read --new no "${said[@]}" src/shop.js)
+eq "a question of its own has to be answered" 2 "$(minerva start "$g" "${mid[@]}")"
+has "and its words are shown" 'Does it touch the checkout?' "$(cat "$T/out")"
+eq "its yes stops" 3 "$(minerva start "$g" "${mid[@]}" --shop yes)"
+eq "its no goes on" 0 "$(minerva start "$g" "${mid[@]}" --shop no)"
+conf 'HIMMEL_MINERVA_LINES="40 20"'
+eq "own numbers of lines: 60 is large here" 3 "$(minerva start "$g" "${mid[@]}" --others no)"
+conf 'HIMMEL_MINERVA_LINES="20 40"'
+eq "numbers the wrong way round: the start values count" 0 "$(minerva start "$g" "${mid[@]}" --others no)"
+has "and it is said" 'HIMMEL_MINERVA_LINES: "20 40" is not two numbers' "$(cat "$T/out")"
+conf 'HIMMEL_MINERVA_QUESTIONS="stays=maybe; new=off"'
+eq "a wrong entry is left out, the others count" 0 "$(minerva start "$g" --lines 9 --same-time no --stays no --others no --basis read "${said[@]}" src/shop.js)"
+has "and it is named" '"stays=maybe": "maybe" is none of' "$(cat "$T/out")"
+conf ''
 
 d=$(new 'With the switch off')
 eq "the switch is on by itself" on "$(ctl config list minerva.gate --json | grep "^{" | node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(0,"utf8")).rows[0].page.default)')"

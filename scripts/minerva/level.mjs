@@ -5,8 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-const LARGE = 200;
-const LARGE_IF_RISKY = 50;
+const LINES = { large: 200, risky: 50 };
 const SPREAD_FILES = 10;
 const SPREAD_FOLDERS = 3;
 const LARGE_PAGE = 300;
@@ -18,15 +17,16 @@ const PAGE = /\.(html|css|scss|tsx|jsx|vue|svelte)$|(^|\/)(public|site|web|[^/]*
 
 export const isProgram = (path) => !TEST.test(path) && !NO_PROGRAM.test(path);
 
-export function workLevel({ files, lines, twoWriters = false, stays = false }) {
+// raised: the questions answered with yes, each as [the level it can reach, its words]
+export function workLevel({ files, lines, raised = [], limits = LINES }) {
   const program = files.filter(([path]) => isProgram(path));
   const added = program.length && lines !== undefined ? lines : program.reduce((sum, [, n]) => sum + n, 0);
   const folders = new Set(program.map(([path]) => path.split('/').slice(0, -1).slice(0, 2).join('/'))).size;
   const pageLines = lines === undefined
     ? program.filter(([path]) => PAGE.test(path)).reduce((sum, [, n]) => sum + n, 0)
     : program.filter(([path]) => PAGE.test(path)).length * 2 >= program.length ? lines : 0;
-  const large = added >= LARGE;
-  const risky = added >= LARGE_IF_RISKY;
+  const large = added >= limits.large;
+  const risky = added >= limits.risky;
   const why = [];
   if (large) why.push(`${added} new lines of program code`);
   const spread = program.length >= SPREAD_FILES && folders >= SPREAD_FOLDERS;
@@ -34,9 +34,8 @@ export function workLevel({ files, lines, twoWriters = false, stays = false }) {
   if (large && pageLines >= LARGE_PAGE) why.push('most of it in a page that users see');
   const setup = risky && program.some(([path]) => SETUP.test(path));
   if (setup && !large) why.push(`${added} new lines, and it touches installing, setting up or updating`);
-  if (risky && twoWriters) why.push('two programs write the same record, or one waits for the other');
-  if (large && stays) why.push('putting the old version back does not undo it');
-  const level = large && (spread || pageLines >= LARGE_PAGE || stays) ? 3 : why.length ? 2 : 1;
+  if (risky) why.push(...raised.map(([, words]) => `yes to "${words}"`));
+  const level = large && (spread || pageLines >= LARGE_PAGE || raised.some(([reach]) => reach === 3)) ? 3 : why.length ? 2 : 1;
   return { level, why: why.join('; ') || 'small, and nothing risky in it', lines: added, files: program.length };
 }
 

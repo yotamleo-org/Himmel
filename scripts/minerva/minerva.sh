@@ -5,21 +5,13 @@ set -uo pipefail
 usage() {
     cat <<'TXT'
 usage: himmelctl minerva <command>     (run it inside the project)
-  start <ticket> --lines <n> --two-writers yes|no --undo yes|no
-        --sure seen|read|guess --new yes|no --check <text> --today <text> <file>...
+  start <ticket> --lines <n> <answers> --check <text> --today <text> --docs <text> <file>...
         before the first line of code: the files you will change, about how many new
-        lines, and
-          --two-writers  do two programs, or two runs, write the same record, or does
-                         one wait for the other?
-          --undo         does putting the old version back undo it? no: something that
-                         was written, deleted or sent stays wrong
-          --sure         how do you know that the plan is right? seen: a run or a number
-                         shows it. read: you read it in the code. guess: neither;
-                         then look or try first, it does not start on a guess
-          --new          is it a page, program or service that does not exist yet?
+        lines, one answer to each question below, and
           --check        how one sees, from end to end, that it does what the ticket
                          asks. It stays as you write it here; do not weaken it later
           --today        what that check shows now. Make a fault happen first
+          --docs         the page for users that changes with it, or why none does
         Prints the level; at 1 you go on at once. Level 2 and 3 also need:
           --page <file>      the plan, at most a page, with the headings it names
           --reading <file>   what another model answered that read the plan once
@@ -31,6 +23,8 @@ usage: himmelctl minerva <command>     (run it inside the project)
   show <ticket>              the record as JSON
 The user can switch it off on the Configuration page or with:
   himmelctl config set minerva.gate off
+The questions and the numbers of lines can be changed in himmel.conf, see "Minerva"
+in docs/configuration.md.
 Exit: 0 go on, 1 it failed, 2 wrong use, 3 the plan is missing.
 TXT
 }
@@ -40,10 +34,11 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/../lib/load-dotenv.sh" || exit 1
 # shellcheck source=scripts/lib/tracker.sh
 . "$HERE/../lib/tracker.sh" || exit 1
-load_dotenv TRACKER JIRA_PROJECT_KEY HIMMEL_MINERVA_GATE
+load_dotenv TRACKER JIRA_PROJECT_KEY HIMMEL_MINERVA_GATE HIMMEL_MINERVA_QUESTIONS HIMMEL_MINERVA_LINES
+export HIMMEL_MINERVA_QUESTIONS HIMMEL_MINERVA_LINES
 
 case "${1:-}" in
-    ''|--help) usage; exit 0 ;;
+    ''|--help) usage; echo; node "$HERE/minerva.mjs" ask; exit $? ;;
     start|check|started|show) ;;
     *) usage >&2; exit 2 ;;
 esac

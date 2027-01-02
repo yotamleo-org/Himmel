@@ -121,6 +121,8 @@ code 3.
 | `CR_CLAUDE_AGENTS` | Claude reviewer agents for the review panel. | yes |
 | `TICKET_ID_PATTERN` | Regular expression matching a ticket ID. | yes |
 | `TICKET_ID_EXEMPT_AUTHORS` | Authors exempt from the ticket-ID check. | yes |
+| `HIMMEL_MINERVA_QUESTIONS` | Minerva: changes to the questions before the first line of code, as name=what or name=what: words, separated by semicolons. | yes |
+| `HIMMEL_MINERVA_LINES` | Minerva: two numbers of new lines, from which a ticket is large and from which a risky one needs a plan (default 200 50). | yes |
 | `JIRA_EMAIL` | Atlassian account email paired with your Jira token. | no |
 | `JIRA_PROJECTS` | Jira projects this installation works with. | yes |
 | `JIRA_PROJECT_KEY` | Default Jira project prefix, such as ABC. | yes |
