@@ -63,6 +63,7 @@
 #
 # Platform guard: POSIX bash 3.2+, no GNU-only flags.
 set -u
+if ! { [ -r "${BASH_SOURCE[0]%/*}/../../hooks/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/../../hooks/lib/hook-jq.sh"; } 2>/dev/null; then echo "append-results: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 
 if [ "$#" -ne 2 ]; then
     echo "usage: append-results.sh <doc> <text>" >&2
@@ -279,10 +280,19 @@ verdict="$(bash "$(dirname "${BASH_SOURCE[0]}")/bucket-gitleaks.sh" "$scan")"
 vrc=$?
 rm -f "$scan"
 rmdir "$scan_dir"
+results_end() {
+    awk '
+    /^## (Results|Chief Rulings|Console Rulings)([ \t]|$)/ { tgt = 1; last = NR; closed = 0; next }
+    tgt && !closed { if (/^## /) closed = 1; else if ($0 !~ /^[ \t]*$/) last = NR }
+    END { print (tgt && closed) ? last : 0 }' "$DOC"
+}
 if [ "$vrc" -eq 1 ]; then
-    echo "append-results: $verdict - refusing; reword the bullet (break the key=value shape, drop the secret-like value) and re-run" >&2
+    at="$(results_end)"
+    [ "$at" != 0 ] || at="$(awk 'END { print NR }' "$DOC")"
+    echo "append-results: $DOC line $((at + 1)) (this bullet): $verdict - refusing; reword the bullet (write \"nonce\", not \"token\", in front of a RETASK value; break the key=value shape, drop the secret-like value) and re-run" >&2
     exit 7
 fi
+[ "$vrc" -eq 0 ] || echo "append-results: $verdict - the bullet is written WITHOUT a secret scan; the vault save may refuse it" >&2
 
 proof_re='^(LIVE-)?PROOF ([A-Za-z][A-Za-z0-9]*-[0-9]+) (o[1-9][0-9]*) (PASS|FAIL) ([0-9]{4}-[0-9]{2}-[0-9]{2}) ([A-Za-z0-9._/:#@=+,%~-]+)( .*)?$'
 case "$lead" in
@@ -307,10 +317,7 @@ locked=0
 doc_lock "$DOC" append-results && locked=1
 
 scanned_sum="$(cksum < "$DOC")"
-insert_after="$(awk '
-    /^## (Results|Chief Rulings|Console Rulings)([ \t]|$)/ { tgt = 1; last = NR; closed = 0; next }
-    tgt && !closed { if (/^## /) closed = 1; else if ($0 !~ /^[ \t]*$/) last = NR }
-    END { print (tgt && closed) ? last : 0 }' "$DOC")" || insert_after=0  # swallow-ok: an unreadable scan appends at EOF, as before
+insert_after="$(results_end)" || insert_after=0  # swallow-ok: an unreadable scan appends at EOF, as before
 case "$insert_after" in ''|*[!0-9]*) insert_after=0 ;; esac
 inserted=0
 if [ "$insert_after" -gt 0 ]; then

@@ -60,6 +60,7 @@ SCRATCH="$d" TIMEOUT=60
 PATH="$d/bin:$PATH"
 HERE="$tree/scripts/vm/boat"
 log() { echo "  $*"; }
+now() { NOW=$(date +%s); }
 cp "$tree"/scripts/vm/boat/lib/provider-instabox.sh "$d/pool.sh" || broken copy
 . "$d/pool.sh" || broken "no pool code"
 bad=""

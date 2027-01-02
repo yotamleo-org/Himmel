@@ -9,7 +9,6 @@
     "reason": "historical qmd eval golden query (fixture)",
     "lines": [
       "{\"id\":\"h087\",\"query\":\"wsl.exe from Git Bash mangles mnt path arguments\",\"lex\":\"wsl.exe Git Bash mangles /mnt\",\"collections\":[\"himmel\"],\"expect\":[\"himmel/docs/internals/environment-gotchas.md\"]}",
-      "{\"id\":\"h099\",\"query\":\"traps of the Windows hook runner that uses pwsh -Command\",\"lex\":\"pwsh Command Windows hook runner\",\"collections\":[\"himmel\"],\"expect\":[\"himmel/docs/internals/harness-compat.md\"]}",
       "{\"id\":\"h141\",\"query\":\"how expensive is spawning processes on Windows and how do we reduce it\",\"lex\":\"MSYS spawn economics defork\",\"collections\":[\"himmel\"],\"expect\":[\"himmel/docs/internals/script-runtime-practices.md\"]}"
     ]
   },
@@ -24,12 +23,6 @@
     "lines": [
       "#   parity, mismatched, plainhome, whoever, msysuser, fixture, runner, other,",
       "ALLOW_HOME_NAMES=' you user <user> $user ${user} me <me> example <you> %username% $env:username %s leaktestuser leaker testop testuser test osboxes nulleak name <name> yourname wineonlyuser shouldnotleak realop quarantoken priorleak posixuser profileonlyuser unixonlyuser fakeuser myvault op ops otheruser fakeop runneradmin fake-sensitive-scriptpath-marker ... parity mismatched plainhome whoever msysuser fixture runner other current-user '"
-    ]
-  },
-  "scripts/guardrails/lesson-write-fence.sh": {
-    "reason": "guard detector: matches a Windows spelling (.exe / pwsh / PowerShell tool) so the guard stays closed",
-    "lines": [
-      "        git|git.exe|*/git|*/git.exe) : ;;"
     ]
   },
   "scripts/handover/chief-kit/ready-check.sh": {
@@ -65,177 +58,10 @@
       "(?<!\\bcontext )(?<!\\btime )(?<!\\btoken )(?<!\\brate )(?<!\\bsliding )(?<!\\busage )(?-i:\\b(?:Windows|WINDOWS)\\b)|\\bwsl2?\\b|\\bpowershell\\b|\\bpwsh\\b|\\.ps1\\b|\\bgit[ -]bash\\b|\\bmsys2?\\b|\\bmingw(?:32|64)?\\b|\\bwin32\\b|\\bcmd\\.exe\\b|\\.exe\\b|\\bcygwin(?:_nt)?\\b|\\bMSYS_NO_PATHCONV\\b|\\bMSYS2_ARG_CONV_EXCL\\b"
     ]
   },
-  "scripts/hooks/auto-approve-safe-bash.sh": {
-    "reason": "guard detector: matches a Windows spelling (.exe / pwsh / PowerShell tool) so the guard stays closed",
-    "lines": [
-      "        find|find.exe|*/find|*/find.exe) ;;",
-      "        find|find.exe)    sw_find_walks_unproven_cwd; return ;;"
-    ]
-  },
-  "scripts/hooks/block-bare-qmd-query.sh": {
-    "reason": "guard detector: matches a Windows spelling (.exe / pwsh / PowerShell tool) so the guard stays closed",
-    "lines": [
-      "RUNTIME='((bun|node|bunx|npx|deno)(\\.exe)?[\"'\\'']?'\"$OPTV\"'[[:space:]]+((run|x)[[:space:]]+)?'\"$EXEPFX\"')?'",
-      "    case \"${1%.exe}\" in",
-      "        case \"${t%.exe}\" in",
-      "    b=${b%.exe}"
-    ]
-  },
-  "scripts/hooks/block-chokepoint-env-prefix.sh": {
-    "reason": "guard detector: matches a Windows spelling (.exe / pwsh / PowerShell tool) so the guard stays closed",
-    "lines": [
-      "            bash|sh|*/bash|*/sh|bash.exe|*/bash.exe|sh.exe|*/sh.exe|.|source)"
-    ]
-  },
-  "scripts/hooks/block-destructive-commands.sh": {
-    "reason": "guard detector: matches a Windows spelling (.exe / pwsh / PowerShell tool) so the guard stays closed",
-    "lines": [
-      "    if contains '(^|[^[:alnum:]_.-])(ssh|scp|sftp)(\\.exe)?[[:space:]][^;&|]*(-[[:alnum:]]*p[[:space:]]*|-o[[:space:]]*[\"'\"'\"']?port[=[:space:]]+|(ssh|scp|sftp)://[^[:space:]/]*:)'\"$_vp\"; then",
-      "_xwrap='(busybox(\\.exe)?|command(\\.exe)?([[:space:]]+-[-[:alnum:]]*)*|eval(\\.exe)?|xargs\\.exe([[:space:]]+(-[adeilnps]'\"${CMDVAL}\"'|--[admp][a-z-]*'\"${CMDVAL}\"'|'\"${CMDFLG}\"'))*|((ba|da|k|mk|z|a)?sh|fish)(\\.exe)?([[:space:]]+'\"${CMDFLG}\"'('\"${CMDVAL}\"')?)*[[:space:]]+-[[:alnum:]]*c[[:alnum:]]*)[[:space:]]+'",
-      "FIND_VERB_PAT=\"${MASS_CMDPOS}\"'find(\\.exe)?[[:space:]]'",
-      "FIND_RM_PAT='[[:space:]]-(exec|execdir|ok|okdir|x|-exec|-exec-batch)[[:space:]]+'\"${MASS_PFX}\"'rm(\\.exe)?([^[:alnum:]_.-]|$)'",
-      "XARGS_RM_PAT=\"${MASS_CMDPOS}\"'xargs(\\.exe)?([[:space:]]+(-[adeilnps]'\"${CMDVAL}\"'|--[admp][a-z-]*'\"${CMDVAL}\"'|'\"${CMDFLG}\"'))*[[:space:]]+'\"${MASS_PFX}\"'rm(\\.exe)?([^[:alnum:]_.-]|$)'",
-      "RM_R_PAT=\"${RMPOS}\"'rm(\\.exe)?([^[:alnum:]_.-][^|;&]*)?([[:space:]]|\\$\\{ifs\\})['\\''\"]?-[[:alnum:]_]*r'",
-      "RM_RECURSIVE_PAT=\"${RMPOS}\"'rm(\\.exe)?([^[:alnum:]_.-]|$).*--r[a-z-]*([^[:alnum:]_-]|$)'",
-      "RM_ANSIC_ESC_PAT=\"(^|[^[:alnum:]_.-])rm(\\\\.exe)?([^|;&]*)\\\\\\$${_sq}[^${_sq}]*\\\\\\\\\"",
-      "RM_OPT_DOLLAR_PAT=\"${RMPOS}\"'rm(\\.exe)?([^[:alnum:]_.-][^|;&]*)?([[:space:]]|\\$\\{ifs\\})-[^[:space:]|;&]*\\$'",
-      "RM_CONT_PAT=\"${RMPOS}\"'rm(\\.exe)?[[:space:]]*\\\\[[:space:]]*;+[[:space:]]*-[[:alnum:]_]*r'",
-      "if contains '(^|[^[:alnum:]_.-])(del|erase|rd|rmdir)(\\.exe)?([^[:alnum:]_.-]|$)[^|;&]*/s([^[:alnum:]_.-]|$)'; then",
-      "if contains \"${CMDPOS}\"'((format|diskpart|bcdedit)(\\.exe)?([^[:alnum:]_.-]|$)|mkfs)'; then",
-      "if contains '(^|[^[:alnum:]_.-])cipher(\\.exe)?[[:space:]]+/w'; then",
-      "if contains \"${CMDPOS}\"'schtasks(\\.exe)?[[:space:]]+(/create|/change|/delete|/end|/run|/config)([^[:alnum:]_.-]|$)'; then",
-      "if contains '(^|[^[:alnum:]_.-])kill(\\.exe)?[[:space:]]+-9'; then",
-      "if contains \"${CMDPOS}\"'(shutdown|reboot|logoff)(\\.exe)?([^[:alnum:]_.-]|$)'; then",
-      "if contains '(^|[^[:alnum:]_.-])reg(\\.exe)?[[:space:]]+(add|delete)([[:space:]]|$)'; then",
-      "if contains \"${CMDPOS}\"'(icacls|takeown)(\\.exe)?([^[:alnum:]_.-]|$)'; then",
-      "_gp_re_text='(^|[^a-z0-9_.-])(git|gh)(\\.exe)?([^a-z0-9_-]|$)'",
-      "                git|git.exe) _gp_inv $((i + 1)) \"$sa\" 0 ;;",
-      "                gh|gh.exe) _gh_inv $((i + 1)) ;;",
-      "                rm|rm.exe) _rm_inv $((i + 1)) ;;",
-      "    local l=$1 g='(^|[^[:alnum:]_.-])git(\\.exe)?[[:space:]]+'",
-      "_gg='git(\\.exe)?[[:space:]]+([^;&|]*[[:space:]])?'",
-      "_re_shell='(ba|z|da|k|c|tc)?sh(\\.exe)?([^[:alnum:]_.-]|$)'",
-      "_re_bare='(python[0-9.]*|nodejs|node|perl|ruby|php|deno|bun)(\\.exe)?([[:space:]]+-[a-z]?)*[[:space:]]*($|[;&|)<>]|[0-9]+>)'",
-      "_re_dl='(^|[^[:alnum:]_.-])(curl|wget)(\\.exe)?'",
-      "if contains '(^|[^[:alnum:]_.-])(source|\\.|eval|(ba|z|da|k)?sh|python[0-9.]*|nodejs|node|perl|ruby)(\\.exe)?[[:space:]][^;&|]*(<\\(|\\$\\(|`)[[:space:]]*(curl|wget)(\\.exe)?([^[:alnum:]_.-]|$)'; then",
-      "            run1='(^|[^[:alnum:]_.-])(source|\\.|(ba|z|da|k)?sh|python[0-9.]*|nodejs|node|perl|ruby)(\\.exe)?[[:space:]]+(-[^[:space:]]+[[:space:]]+)*'\"$q\"'(\\./)?'\"$xr\"'([^[:alnum:]_./~-]|$)'"
-    ]
-  },
-  "scripts/hooks/block-git-stash.sh": {
-    "reason": "guard detector: matches a Windows spelling (.exe / pwsh / PowerShell tool) so the guard stays closed",
-    "lines": [
-      "GITSTASH=\"${CMDPOS}\"'git(\\.exe)?'\"${GITOPTS}${SEP}\"'stash'",
-      "GITREFVERB=\"${CMDPOS}\"'git(\\.exe)?'\"${GITOPTS}${SEP}\"'(update-ref|symbolic-ref)'",
-      "GITUPDATEREF_STDIN=\"${CMDPOS}\"'git(\\.exe)?'\"${GITOPTS}${SEP}\"'update-ref[^|;&`]*'\"${STDIN_LIT}\"'([^[:alnum:]_-]|$)'",
-      "def base: lcs | sub(\"^.*[/\\\\\\\\]\"; \"\") | sub(\"\\\\.exe$\"; \"\");"
-    ]
-  },
-  "scripts/hooks/block-graphify-egress.sh": {
-    "reason": "guard detector: matches a Windows spelling (.exe / pwsh / PowerShell tool) so the guard stays closed",
-    "lines": [
-      "QUIETRUN_TAIL='quiet-run\\.sh.*[^[:alnum:]_.-]graphify(\\.exe)?([^[:alnum:]_.-]|$)'",
-      "cmdpos_hit=$(printf '%s\\n%s' \"$cmd_lc\" \"$cmd_nq\" | grep -E \"${CMDPOS}graphify(\\.exe)?([^[:alnum:]_.-]|\\$)\")",
-      "def base: lcs | sub(\"^.*[/\\\\\\\\]\"; \"\") | sub(\"\\\\.exe$\"; \"\");"
-    ]
-  },
-  "scripts/hooks/block-infra-destroy.sh": {
-    "reason": "guard detector: matches a Windows spelling (.exe / pwsh / PowerShell tool) so the guard stays closed",
-    "lines": [
-      "        bin=$(printf '%s' \"${1##*[/\\\\]}\" | tr '[:upper:]' '[:lower:]'); bin=${bin%.exe}; bin=${bin%.cmd}",
-      "            bin=$(printf '%s' \"${1##*[/\\\\]}\" | tr '[:upper:]' '[:lower:]'); bin=${bin%.exe}; bin=${bin%.cmd}",
-      "        _b=${_b%.exe}"
-    ]
-  },
-  "scripts/hooks/block-jira-compound-write.sh": {
-    "reason": "guard detector: matches a Windows spelling (.exe / pwsh / PowerShell tool) so the guard stays closed",
-    "lines": [
-      "        node|node.exe|*/node|*/node.exe) ;;"
-    ]
-  },
   "scripts/hooks/block-pr-check-args.sh": {
     "reason": "comment that is still true (history or detector scope)",
     "lines": [
       "# (claude.exe 2.1.251 — the published hook docs disagree with the binary on two"
-    ]
-  },
-  "scripts/hooks/block-read-secrets.sh": {
-    "reason": "guard detector: matches a Windows spelling (.exe / pwsh / PowerShell tool) so the guard stays closed",
-    "lines": [
-      "            cmd=\"${d##*/}\"; cmd=\"${cmd%.exe}\""
-    ]
-  },
-  "scripts/hooks/block-rogue-claude-schedule.sh": {
-    "reason": "guard detector: matches a Windows spelling (.exe / pwsh / PowerShell tool) so the guard stays closed",
-    "lines": [
-      "# where the .bat was just `\"claude.exe\" \"load <handover> overnight mode\"` — no"
-    ]
-  },
-  "scripts/hooks/block-rogue-codex-exec.sh": {
-    "reason": "guard detector: matches a Windows spelling (.exe / pwsh / PowerShell tool) so the guard stays closed",
-    "lines": [
-      "#      codex/codex.exe in COMMAND POSITION + an `exec` verb -> exit 2.",
-      "_CODEX_BASE='([^[:space:]|;&()`]*[/\\\\])?(codex|codex\\.exe)'"
-    ]
-  },
-  "scripts/hooks/block-terminal-write-fence.sh": {
-    "reason": "guard detector: matches a Windows spelling (.exe / pwsh / PowerShell tool) so the guard stays closed",
-    "lines": [
-      "# `.exe` suffix on the Windows lane (`git.exe push`, `curl.exe`) IS handled.",
-      "    gp_shape='git(\\.exe)?([[:space:]]+-[^[:space:];&|]+([[:space:]]+[^[:space:];&|]+)?)*[[:space:]]+push([[:space:]]|$)'",
-      "    gu_shape='(git(\\.exe)?([[:space:]]+-[^[:space:];&|]+([[:space:]]+[^[:space:];&|]+)?)*[[:space:]]+remote[[:space:]]+set-url|git(\\.exe)?([[:space:]]+-[^[:space:];&|]+([[:space:]]+[^[:space:];&|]+)?)*[[:space:]]+config([[:space:]]+-[^[:space:];&|]+([[:space:]]+[^[:space:];&|]+)?)*([[:space:]]+(set|add|replace-all))?([[:space:]]+-[^[:space:];&|]+([[:space:]]+[^[:space:];&|]+)?)*[[:space:]]+[^[:space:];&|]*(url|insteadof)[[:space:]]+[^[:space:];&|]|git(\\.exe)?[[:space:]]+([^;&|]*[[:space:]])?(-c|--config-env)[=[:space:]]*[^[:space:];&|]*insteadof=)'",
-      "    gh_shape='gh(\\.exe)?([[:space:]]|$)'",
-      "    gh_allow='gh(\\.exe)?[[:space:]]+(issue([[:space:]]|$)|pr[[:space:]]+(view|diff|checks|status|list)([[:space:]]|$)|run[[:space:]]+(view|list|watch)([[:space:]]|$))'"
-    ]
-  },
-  "scripts/hooks/block-write-into-main-checkout.sh": {
-    "reason": "guard detector: matches a Windows spelling (.exe / pwsh / PowerShell tool) so the guard stays closed",
-    "lines": [
-      "_BWIMC_ARMVERB_RE='^([^[:space:]]*/)?(sed|eval|bash|sh|zsh|dash|ksh|install|rsync|dd|cp|mv|rm|touch|truncate|tar|gtar|bsdtar|ln|git)(\\.exe)?$'",
-      "        _tolower_ascii \"${_BWIMC_SPU##*/}\"; wl=\"${_TOLOWER_OUT%.exe}\"",
-      "      else ($p.v | base_of | ascii_downcase | sub(\"\\\\.exe$\"; \"\")) as $n",
-      "            _tolower_ascii \"$t\"; t=\"${_TOLOWER_OUT%.exe}\"",
-      "        if _bwimc_m=$(printf '%s' \"$_bwimc_ibody_clause_sp\" | tr '[:upper:]' '[:lower:]' | grep -E '^[[:space:]]*git(\\.exe)?([[:space:]]+-[^[:space:]]+([[:space:]]+[^[:space:]]+)?)*[[:space:]]+commit([[:space:]]|$)') && [ -n \"$_bwimc_m\" ]; then",
-      "_BWIMC_WRAP_RE='(^|[[:space:]/])(bash|sh|zsh|dash|ksh|su|runuser|flock|eval)(\\.exe)?([[:space:]]|$)'",
-      "_BWIMC_XTRACT_RE='(^|[^[:alnum:]_.-])(tar|bsdtar|gtar|star|cpio|bsdcpio|pax|unzip|funzip|bsdunzip|7z|7za|7zr|ar|unar|atool|jar|busybox|toybox|python[0-9.]*|perl|ruby|node|php|xargs|bash|sh|zsh|dash|ksh|fish|eval|source|exec|ln|link|cp|mv|rsync|install)(\\.exe)?([^[:alnum:]_-]|$)'",
-      "    _bwimc_unqv \"${xt[0]}\"; t=$_BWIMC_UNQ; t=\"${t##*/}\"; _tolower_ascii \"$t\"; wl=\"${_TOLOWER_OUT%.exe}\"",
-      "                if [ \"${_TOLOWER_OUT%.exe}\" = git ]; then xi=$k; break; fi",
-      "        git|git.exe|GIT|GIT.EXE|Git.exe) ;;",
-      "    if _bwimc_gm '^[[:space:]]*sed(\\.exe)?[[:space:]]+'; then",
-      "    elif _bwimc_gm '^[[:space:]]*([^[:space:]]*/)?(bash|sh|zsh|dash|ksh)(\\.exe)?([[:space:]]+[^[:space:]]+)*[[:space:]]+-[a-z]*c[a-z]*([[:space:]]|$)'; then",
-      "    elif _bwimc_gm '^[[:space:]]*(install|rsync)(\\.exe)?[[:space:]]+'; then",
-      "    elif _bwimc_gm '^[[:space:]]*dd(\\.exe)?([[:space:]]|$)'; then",
-      "    elif _bwimc_gm '^[[:space:]]*(cp|mv)(\\.exe)?[[:space:]]+'; then",
-      "    elif _bwimc_gm '^[[:space:]]*(rm|touch|truncate)(\\.exe)?[[:space:]]+'; then",
-      "    elif _bwimc_gm '^[[:space:]]*([^[:space:]]*/)?(tar|gtar|bsdtar)(\\.exe)?[[:space:]]+'; then",
-      "    elif _bwimc_gm '^[[:space:]]*([^[:space:]]*/)?tee(\\.exe)?[[:space:]]+'; then",
-      "    elif _bwimc_gm '^[[:space:]]*ln(\\.exe)?[[:space:]]+'; then",
-      "    elif _bwimc_gm '^[[:space:]]*git(\\.exe)?([[:space:]]+-[^[:space:]]+([[:space:]]+[^[:space:]]+)?)*[[:space:]]+commit([[:space:]]|$)'; then"
-    ]
-  },
-  "scripts/hooks/cadence-approve-engines.sh": {
-    "reason": "guard detector: matches a Windows spelling (.exe / pwsh / PowerShell tool) so the guard stays closed",
-    "lines": [
-      "#                                    no .exe — a `$cmd`/absolute interpreter"
-    ]
-  },
-  "scripts/hooks/check-commit-msg.sh": {
-    "reason": "classifier vocabulary (platform names the Platforms tested trailer accepts, a pinned copy of scripts/lib/attest-trailers.sh), not a Windows code path",
-    "lines": [
-      "  local plat_token_re='(linux|windows|macos|ubuntu|debian|fedora|arch|mac|darwin|wsl|posix|gitbash|git-bash|powershell|pwsh)'"
-    ]
-  },
-  "scripts/hooks/check-no-headless-gemini.sh": {
-    "reason": "guard detector: matches a Windows spelling (.exe / pwsh / PowerShell tool) so the guard stays closed",
-    "lines": [
-      "PATTERN='(^|[^A-Za-z0-9_-])(gemini|agy)(\\.exe|\\.cmd)?[[:space:]]+(-p|--prompt|--bg)($|[^A-Za-z0-9_-])'",
-      "SPAWN_PATTERN=$(headless_spawn_pattern '(gemini|agy)(\\.exe|\\.cmd)?')"
-    ]
-  },
-  "scripts/hooks/check-platforms-tested.sh": {
-    "reason": "classifier vocabulary (platform names / extension list), not a Windows code path",
-    "lines": [
-      "#   *.sh, *.bash, *.zsh, *.ps1, *.psm1, *.psd1, *.cmd, *.bat",
-      "        darwin, wsl, posix, gitbash, git-bash, powershell, pwsh"
     ]
   },
   "scripts/hooks/check-settings-portability.sh": {
@@ -249,46 +75,6 @@
       "    echo \"  - no .exe/.EXE in a hook command\""
     ]
   },
-  "scripts/hooks/end-session-wiki.sh": {
-    "reason": "uname branch that refuses Windows (\"Windows is parked\"/not supported)",
-    "lines": [
-      "# Windows shell (msys/cygwin/Windows_NT).",
-      "    msys*|cygwin*|*Windows_NT*) exit 0 ;;"
-    ]
-  },
-  "scripts/hooks/guard-pr-check-literal.sh": {
-    "reason": "guard detector: matches a Windows spelling (.exe / pwsh / PowerShell tool) so the guard stays closed",
-    "lines": [
-      "                case \"${x%.exe}\" in",
-      "| (\"(?:^|[\\\\s;&|(\\\"'=])(?:[^\\\\s;&|(\\\"'=]*/)?(?:(?:\" + ($SHELLS | join(\"|\")) + \")(?:\\\\.exe)?|source|\\\\.|exec|eval)\\\\s+(?:-\\\\S+\\\\s+)*\\\\S*(?:\" + $names_re + \")\\\\.sh\") as $RUNGATE",
-      "  def pname: bname | sub(\"\\\\A=+\"; \"\") as $b | ($b | ascii_downcase | sub(\"\\\\.exe\\\\z\"; \"\")) as $c | if $c | isin($SHELLS) then $c else $b end;"
-    ]
-  },
-  "scripts/hooks/infra-destroy-verbs.json": {
-    "reason": "guard detector: matches a Windows spelling (.exe / pwsh / PowerShell tool) so the guard stays closed",
-    "lines": [
-      "    { \"id\": \"dropdb\", \"bins\": [\"dropdb\", \"dropuser\", \"dropdb.exe\"], \"always\": true, \"note\": \"dropdb\" },"
-    ]
-  },
-  "scripts/hooks/lib/bash-ast-bwimc.jq": {
-    "reason": "guard detector: matches a Windows spelling (.exe / pwsh / PowerShell tool) so the guard stays closed",
-    "lines": [
-      "      else ($p.v | base_of | ascii_downcase | sub(\"\\\\.exe$\"; \"\")) as $n"
-    ]
-  },
-  "scripts/hooks/lib/guard-unwrap.sh": {
-    "reason": "guard detector: matches a Windows spelling (.exe / pwsh / PowerShell tool) so the guard stays closed",
-    "lines": [
-      "        b=${b%.exe}",
-      "    local re_nest='(^|[^A-Za-z0-9_.-])(ba|z|da|k|mk|a|ya|po)?sh(\\.exe)?[\"'\"'\"']?[[:space:]]+([-+][A-Za-z]*[[:space:]]+)*[\"'\"'\"']?[-+][A-Za-z]*c'"
-    ]
-  },
-  "scripts/hooks/lib/headless-spawn-join.sh": {
-    "reason": "guard detector: matches a Windows spelling (.exe / pwsh / PowerShell tool) so the guard stays closed",
-    "lines": [
-      "# Prints the SPAWN_PATTERN for one program (e.g. `claude(\\.exe)?`). Deny-leaning"
-    ]
-  },
   "scripts/hooks/record-subagent-state.sh": {
     "reason": "Linux claude --bg sessions run as a process named claude.exe (probe f), not a Windows reference",
     "lines": [
@@ -300,12 +86,6 @@
     "lines": [
       "    /^TOOL:PowerShell/  { bash++; next }",
       "    printf '| Bash/PowerShell   | %d |\\n' \"$TOOL_BASH\""
-    ]
-  },
-  "scripts/lib/attest-trailers.sh": {
-    "reason": "classifier vocabulary (platform names the Platforms tested trailer accepts), not a Windows code path",
-    "lines": [
-      "ATTEST_PLATFORM_RE='(linux|windows|macos|ubuntu|debian|fedora|arch|mac|darwin|wsl|posix|gitbash|git-bash|powershell|pwsh)'"
     ]
   },
   "scripts/lib/session-transcript.sh": {

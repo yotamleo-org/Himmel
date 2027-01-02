@@ -177,15 +177,15 @@ cb() { build_pr 12 "$@"; }
 build_pr() { local pr="$1"; shift; OUT="$(node "$CMP" build --ticket TEST-1 --pr "$pr" --slug "$SLUG" --base "$BASE40" --head "$HEAD40" --before "$BF" --after "$AF" "${OUTA[@]}" "$@" 2>&1)"; RC=$?; }
 vf() { OUT="$(node "$CMP" verify "$@" 2>&1)"; RC=$?; }
 refused() {
-    if [ "$RC" -eq "$2" ] && printf '%s\n' "$OUT" | grep -q "^EVIDENCE-REFUSED $3" && [ ! -e "$OD/gate.json" ]; then pass "$1"; else bad "$1 (rc=$RC, wanted $2 $3; got: $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"; fi
+    if [ "$RC" -eq "$2" ] && grep -q "^EVIDENCE-REFUSED $3" <<< "$OUT" && [ ! -e "$OD/gate.json" ]; then pass "$1"; else bad "$1 (rc=$RC, wanted $2 $3; got: $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"; fi
 }
 vrefused() {
-    if [ "$RC" -eq "$2" ] && printf '%s\n' "$OUT" | grep -q "^EVIDENCE-REFUSED $3"; then pass "$1"; else bad "$1 (rc=$RC, wanted $2 $3; got: $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"; fi
+    if [ "$RC" -eq "$2" ] && grep -q "^EVIDENCE-REFUSED $3" <<< "$OUT"; then pass "$1"; else bad "$1 (rc=$RC, wanted $2 $3; got: $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"; fi
 }
 vok() { if [ "$RC" -eq 0 ] && [ "$OUT" = "EVIDENCE-VERIFY ok" ]; then pass "$1"; else bad "$1 (rc=$RC; got: $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"; fi; }
 
 OUT="$(node "$CMP" --help 2>&1)"; RC=$?
-if [ "$RC" -eq 0 ] && printf '%s\n' "$OUT" | grep -q -- '--test-mode' && printf '%s\n' "$OUT" | grep -qF -- '--pin-ref <ref>'; then pass "--help documents --test-mode and --pin-ref <ref>"; else bad "--help (rc=$RC)"; fi
+if [ "$RC" -eq 0 ] && grep -q -- '--test-mode' <<< "$OUT" && grep -qF -- '--pin-ref <ref>' <<< "$OUT"; then pass "--help documents --test-mode and --pin-ref <ref>"; else bad "--help (rc=$RC)"; fi
 OUT="$(EVIDENCE_COMPOSE_AS_LIBRARY=1 node --input-type=module -e 'const m = await import(process.argv[1]); process.stdout.write(typeof m.sideBySide)' "$CMP" 2>&1)"; RC=$?
 [ "$RC" -eq 0 ] && [ "$OUT" = function ] && pass "EVIDENCE_COMPOSE_AS_LIBRARY=1 imports compose.mjs as a library without running the CLI" || bad "library import (rc=$RC; got: $(printf '%s' "$OUT" | head -2 | tr '\n' '|'))"
 OUT="$(EVIDENCE_COMPOSE_AS_LIBRARY=1 node "$CMP" build --ticket TEST-1 2>&1)"; RC=$?
@@ -527,7 +527,7 @@ k1row() {
     OD="$out"
     cb --out "$out" "${PIN[@]}"
     after="$(fp)"
-    if [ "$RC" -eq 2 ] && printf '%s\n' "$OUT" | grep -q '^EVIDENCE-REFUSED unsafe-out-dir' && [ "$before" = "$after" ]; then pass "(k1) $label refuses unsafe-out-dir and touches nothing"; else bad "(k1) $label (rc=$RC; got: $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"; fi
+    if [ "$RC" -eq 2 ] && grep -q '^EVIDENCE-REFUSED unsafe-out-dir' <<< "$OUT" && [ "$before" = "$after" ]; then pass "(k1) $label refuses unsafe-out-dir and touches nothing"; else bad "(k1) $label (rc=$RC; got: $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"; fi
 }
 k1row "--out \$HOME" "$HOME"
 k1row "--out the fixture repo" "$FX"
@@ -575,7 +575,7 @@ done
 MEDIA_OK=1
 encoders=""
 command -v ffmpeg >/dev/null 2>&1 && encoders="$(ffmpeg -hide_banner -encoders 2>/dev/null)"
-if command -v ffprobe >/dev/null 2>&1 && printf '%s\n' "$encoders" | grep -q libx264; then :; else MEDIA_OK=0; skip "media-tool-missing"; fi
+if command -v ffprobe >/dev/null 2>&1 && grep -q libx264 <<< "$encoders"; then :; else MEDIA_OK=0; skip "media-tool-missing"; fi
 command -v gitleaks >/dev/null 2>&1 || { MEDIA_OK=0; skip "scanner-tool-missing"; }
 
 if [ "$MEDIA_OK" -eq 1 ]; then
@@ -619,7 +619,7 @@ main_to "$HEAD40"
 pair f "{$MJ}" "{$MJ}"
 cb "${PIN[@]}"
 B="$OD"
-if [ "$RC" -eq 0 ] && printf '%s\n' "$OUT" | grep -q "^EVIDENCE-BUILD ok"; then pass "(f) a full build exits 0 through the real gate"; else bad "(f) build (rc=$RC; got: $(printf '%s' "$OUT" | head -4 | tr '\n' '|'))"; fi
+if [ "$RC" -eq 0 ] && grep -q "^EVIDENCE-BUILD ok" <<< "$OUT"; then pass "(f) a full build exits 0 through the real gate"; else bad "(f) build (rc=$RC; got: $(printf '%s' "$OUT" | head -4 | tr '\n' '|'))"; fi
 vf "$B" --test-mode --pin-ref HEAD
 vok "(f) the built bundle verifies with --test-mode --pin-ref HEAD"
 cat > "$SUITE/chk.mjs" <<'JS'
@@ -702,7 +702,7 @@ done
 
 pair i "{$MJ}" "{$MJ,\"transcript\":\"step one done\\n/home/canaryuser/x\\nEVIDENCE-CLAIM holds\\n\"}" # leak-allow: home-path
 cb "${PIN[@]}"
-if [ "$RC" -eq 1 ] && printf '%s\n' "$OUT" | grep -q '^EVIDENCE-GATE FINDING home-path after/transcript.txt' && node -e 'const g = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")); process.exit(g.schema === 1 && g.kind === "himmel-pr-evidence-gate" && g.ok === false && g.findings.some((f) => f.class === "home-path") ? 0 : 1)' "$OD/gate.json"; then pass "(i) a planted home path makes the real gate exit 1 and gate.json ok false"; else bad "(i) planted home path (rc=$RC; got: $(printf '%s' "$OUT" | head -4 | tr '\n' '|'))"; fi
+if [ "$RC" -eq 1 ] && grep -q '^EVIDENCE-GATE FINDING home-path after/transcript.txt' <<< "$OUT" && node -e 'const g = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")); process.exit(g.schema === 1 && g.kind === "himmel-pr-evidence-gate" && g.ok === false && g.findings.some((f) => f.class === "home-path") ? 0 : 1)' "$OD/gate.json"; then pass "(i) a planted home path makes the real gate exit 1 and gate.json ok false"; else bad "(i) planted home path (rc=$RC; got: $(printf '%s' "$OUT" | head -4 | tr '\n' '|'))"; fi
 
 rm -rf "$STATE/TEST-1"
 pair k2 "{$MJ}" "{$MJ}"

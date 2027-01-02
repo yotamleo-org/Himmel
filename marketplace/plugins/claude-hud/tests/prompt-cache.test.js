@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { promptCacheLine } from '../dist/render/lines.js';
-import { setLanguage } from '../dist/i18n/index.js';
+import { promptCacheLine } from '../src/render/lines.ts';
+import { setLanguage } from '../src/i18n/index.ts';
 
 const NOW = Date.UTC(2026, 9, 1, 12, 0, 0);
 const strip = (s) => s?.replace(/\x1b\[[0-9;]*m/g, '');
@@ -33,6 +33,15 @@ test('the prompt cache line shows the expiry time and warns near the end of the 
   assert.equal(strip(warning), `Cache ⏱ until ${clock(30)}`);
   assert.notEqual(active, warning, 'the last fifth of the TTL is coloured as a warning');
   assert.equal(strip(promptCacheLine(ctx(warm(600, '1h'), { showClockSeconds: true }))), `Cache ⏱ until ${clock(600, true)}`);
+});
+
+test('promptCacheFormat relative shows the time left, in seconds in the last minute', () => {
+  const relative = { promptCacheFormat: 'relative' };
+  assert.equal(strip(promptCacheLine(ctx(warm(240), relative))), 'Cache ⏱ 4m');
+  assert.equal(strip(promptCacheLine(ctx(warm(3900, '1h'), relative))), 'Cache ⏱ 1h 5m');
+  assert.equal(strip(promptCacheLine(ctx(warm(35), relative))), 'Cache ⏱ 35s');
+  assert.equal(strip(promptCacheLine(ctx(warm(60), relative))), 'Cache ⏱ 1m');
+  assert.equal(strip(promptCacheLine(ctx(warm(-1), relative))), 'Cache ⏱ expired');
 });
 
 test('the prompt cache line reads expired once cold or past expires_at', () => {

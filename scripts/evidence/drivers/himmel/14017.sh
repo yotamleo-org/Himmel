@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: the two shipped review critics that run on Claude, claude-pair and claude_floor, name claude-opus-5-6 when read through the panel's own registry reader.
+# evidence: the two shipped review critics that run on Claude, claude-pair and claude_floor, name the current Opus when read through the panel's own registry reader.
 # verify: fix
 # not-shown: a paid review run on Opus 5.6 (https://platform.claude.com/docs/en/about-claude/models/overview; the changed values are model names handed to paid calls, which need a sign-in and a network)
 # mutate: scripts/handover/critics.json::"claude_floor": { "slug": "claude"
@@ -21,6 +21,6 @@ console.log(((pair && pair.model) || "none") + " " + ((reg.claude_floor && reg.c
 ')" || fail "the registry reader did not answer"
 read -r pair floor <<< "$rows"
 echo "claude-pair names $pair, claude_floor names $floor, as the reader answers"
-[ "$pair $floor" = "claude-opus-5-6 claude-opus-5-6" ] || fail "the critics name $pair and $floor, not Opus 5.6"
+[ "$pair $floor" = "opus opus" ] || fail "the critics name $pair and $floor, not the current Opus"
 
 echo "EVIDENCE-CLAIM holds"

@@ -703,9 +703,18 @@ ch_env bash "$CH" notify "from a test"
 eq "C1 a test's cache-health notice appends nothing to a real bridge inbox" "$(wc -c <"$CH_INBOX" | tr -d ' ')" 0
 ch_env "$CLAUDE_STUB" bash "$CH" notify "from a session"
 has "C2 a real tick's cache-health notice appends" "$CH_INBOX" "[cache-health] from a session"
-SC="$root/scripts/cleanup/steering-cull-cadence.sh"
-SC_INBOX="$BR/consoles/chiefs.md"
-: >"$SC_INBOX"
+SC_SENT="$TMP/sc-sent"
+: >"$SC_SENT"
+mkdir -p "$TMP/sc-tree/scripts/cleanup" "$TMP/sc-tree/scripts/t3" "$FAKE_REAL/cp"
+ln -s "$root/scripts/lib" "$root/scripts/luna" "$root/scripts/lanes" "$root/scripts/cadence-cron.sh" "$TMP/sc-tree/scripts/"
+cp "$root/scripts/cleanup/steering-cull-cadence.sh" "$TMP/sc-tree/scripts/cleanup/"
+cp "$root/scripts/t3/chief-thread.sh" "$TMP/sc-tree/scripts/t3/"
+cat >"$TMP/sc-tree/scripts/t3/t3-send.sh" <<'EOF'
+#!/usr/bin/env bash
+cat >>"$SC_SENT"
+EOF
+printf '{"chiefs":{"chiefs":{"mode":"t3","state":"active","threadId":"thread-s"}}}\n' >"$FAKE_REAL/cp/chief-target.json"
+SC="$TMP/sc-tree/scripts/cleanup/steering-cull-cadence.sh"
 mkdir -p "$TMP/sc-repo"
 printf 'rule\n' >"$TMP/sc-repo/CLAUDE.md"
 cat >"$TMP/sc-claude" <<'EOF'
@@ -715,11 +724,11 @@ EOF
 printf '#!/usr/bin/env bash\necho PROCEED\n' >"$TMP/sc-pre"
 chmod +x "$TMP/sc-claude" "$TMP/sc-pre"
 sc_env() { env STEERING_CULL_CLAUDE="$TMP/sc-claude" STEERING_CULL_PREFLIGHT_CMD="$TMP/sc-pre" STEERING_CULL_BACKEND=claude-cli \
-  STEERING_CULL_STATE_DIR="$TMP/sc-state" STEERING_CULL_DATE=2026-01-01 BRIDGE_ROOT="$BR" PATH="$NODEPATH" "$@" >/dev/null 2>&1; }
+  STEERING_CULL_STATE_DIR="$TMP/sc-state" STEERING_CULL_DATE=2026-01-01 CP_STATE_DIR="$FAKE_REAL/cp" SC_SENT="$SC_SENT" PATH="$NODEPATH" "$@" >/dev/null 2>&1; }
 sc_env bash "$SC" run --repo "$TMP/sc-repo" --proposal-dir "$TMP/sc-prop" --chief chiefs
-eq "C3 a test's steering-cull proposal appends nothing to a real bridge inbox" "$(wc -c <"$SC_INBOX" | tr -d ' ')" 0
+eq "C3 a test's steering-cull proposal sends nothing to a real chief" "$(wc -c <"$SC_SENT" | tr -d ' ')" 0
 sc_env "$CLAUDE_STUB" bash "$SC" run --repo "$TMP/sc-repo" --proposal-dir "$TMP/sc-prop" --chief chiefs
-has "C4 a real tick's steering-cull proposal appends" "$SC_INBOX" "[steering-cull] proposal"
+has "C4 a real tick's steering-cull proposal is sent" "$SC_SENT" "steering-cull: proposal"
 
 echo "== doc mirror door"
 DOC="$FAKE_REAL/handovers/doc-d1.md"

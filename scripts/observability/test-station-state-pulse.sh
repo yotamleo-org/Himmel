@@ -38,7 +38,7 @@ stub() {
     printf '#!/usr/bin/env bash\necho "%s $*" >> "$PULSE_CALLS"\n[ -z "${%s:-}" ] || exit "$%s"\nexit 0\n' "$1" "$2" "$2" > "$W/$1"
     chmod +x "$W/$1"
 }
-stub sync SYNC_RC; stub owed OWED_RC; stub sweep SWEEP_RC; stub usage USAGE_RC; stub chiefload CL_RC; stub board BOARD_RC; stub branches BRANCHES_RC
+stub sync SYNC_RC; stub owed OWED_RC; stub sweep SWEEP_RC; stub usage USAGE_RC; stub chiefload CL_RC; stub board BOARD_RC; stub branches BRANCHES_RC; stub coderabbit CODERABBIT_RC
 cat > "$W/jira" <<'EOF'
 #!/usr/bin/env bash
 echo "jira $JIRA_PROJECT_KEY $*" >> "$PULSE_CALLS"
@@ -66,7 +66,7 @@ esac
 exit 0
 EOF
 chmod +x "$W/alert" "$W/git"
-export PULSE_SYNC="$W/sync" PULSE_OWED="$W/owed" PULSE_SWEEP="$W/sweep" PULSE_USAGE="$W/usage" PULSE_CHIEF_LOAD="$W/chiefload" PULSE_JIRA="$W/jira" PULSE_BOARD="$W/board" PULSE_BRANCHES="$W/branches" PULSE_ALERT="$W/alert" PULSE_GIT="$W/git"
+export PULSE_SYNC="$W/sync" PULSE_OWED="$W/owed" PULSE_SWEEP="$W/sweep" PULSE_USAGE="$W/usage" PULSE_CHIEF_LOAD="$W/chiefload" PULSE_JIRA="$W/jira" PULSE_BOARD="$W/board" PULSE_BRANCHES="$W/branches" PULSE_CODERABBIT="$W/coderabbit" PULSE_ALERT="$W/alert" PULSE_GIT="$W/git"
 export PULSE_HEAD_FILE="$W/head" PULSE_DIFF_FILE="$W/difflist"
 cat > "$W/doctor" <<'EOS'
 #!/usr/bin/env bash
@@ -381,7 +381,7 @@ steps_sum="$(grep -oE 'step_run [a-z_]+ [0-9]+' "$SCRIPT" | sort -u | awk '{ if 
 # shellcheck disable=SC2016
 to_sum="$(grep -oE '"\$TO" [0-9]+' "$SCRIPT" | awk '{ s += $2 } END { print s + 0 }')"
 unit_to="$(sed -n 's/^TimeoutStartSec=//p' "$REPO_ROOT/scripts/station-ops/units/himmel-station-pulse.service")"
-check "15 the budgets the script spends sum to the worst case of 2940 s" "$((steps_sum + to_sum))" 2940
+check "15 the budgets the script spends sum to the worst case of 4200 s" "$((steps_sum + to_sum))" 4200
 check "15 the service timeout covers the summed step budgets, heal and sync both" "$([ "${unit_to:-0}" -ge "$((steps_sum + to_sum))" ] && echo yes || echo no)" yes
 
 rm -f "$SC_DOWN" "$SC_ENABLED"; bash "$SCRIPT" arm >/dev/null 2>&1; : > "$SC_FAIL_DISABLE"
@@ -1053,5 +1053,15 @@ rm -f "$PULSE_STATE_DIR/unsigned-told.json"; : > "$W/a.md"; touch -t 20260101000
 check "42 with no origin a chief of a named repository is told nothing" "$sends" 0
 
 cp "$W/ct.good" "$PULSE_STATE_DIR/cp/chief-target.json"
+
+fresh; run_pulse
+check "57 CodeRabbit gets one pass in a run" "$(printf '%s\n' "$calls" | grep -c '^coderabbit ')" 1
+contains "57 a good pass ends the row" "$calls" "alert clear coderabbit-look"
+fresh; export CODERABBIT_RC=3; run_pulse
+contains "58 no look for a day is told" "$calls" "alert fail coderabbit-look no look for a day"
+check "58 and does not fail the pulse" "$rc" 0
+fresh; CODERABBIT_RC=1; run_pulse
+contains "59 a pass that broke is told" "$calls" "alert fail coderabbit-look the run failed"
+unset CODERABBIT_RC
 
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi

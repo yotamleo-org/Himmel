@@ -53,7 +53,11 @@ export const liveJira: JiraPort & { addLabels(key: string, labels: string[]): Pr
     const got = await request<{ fields?: { fixVersions?: Array<{ name?: string }> } }>('GET', `/issue/${key}?fields=fixVersions`);
     return (got.fields?.fixVersions ?? []).map((v) => v.name ?? '');
   },
-  newestFixVersionEntry: (key) => newestFixVersionEntry(<T>(path: string) => request<T>('GET', path), key),
+  async newestFixVersionEntry(key) {
+    const newest = await newestFixVersionEntry((path) => request('GET', path), key);
+    if (!/^[\dT:.Z+-]*$/.test(newest.ts)) throw new Error(`${key}: the time of the newest Fix Version entry is not a time`);
+    return newest;
+  },
   async setFixVersion(key, op, version, leave, bound) {
     await setFixVersion(key, op, version, bound ? boundWriter('rm-apply', bound) : 'rm-apply', leave);
     writeJiraBreadcrumb(key);

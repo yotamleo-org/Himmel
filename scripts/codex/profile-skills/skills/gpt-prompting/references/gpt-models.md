@@ -12,7 +12,7 @@ OpenAI's pages were read on 2026-12-27:
 
 | Model | Put in the brief | Source |
 |---|---|---|
-| `gpt-6.3-astra` (default) | For unattended work: how to verify the result, room to try another approach, and ask before delivering a different result than asked. | 6.3 guide |
+| `gpt-6.3-astra` | For unattended work: how to verify the result, room to try another approach, and ask before delivering a different result than asked. | 6.3 guide |
 | `gpt-6.2-astra` | It may propose a next step and wait: say what it may assume and that it must not end with the task incomplete. It is terse by default, so name what the report contains instead of "be concise". For UI, name the imagery and typography. | 6.2 guide |
 | `gpt-6.2-sol` | The same as 6.2 Astra. | 6.2 guide |
 | `gpt-6.1-terra` (UI and browser) | The screens and states, the screenshot that proves them, and how much testing the change needs. | GPT-6 guide; the screenshot is himmel's own rule |

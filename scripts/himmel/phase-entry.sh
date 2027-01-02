@@ -199,19 +199,33 @@ program_stat() {
 }
 
 pin_program() {
-    LC_ALL=C awk -v name="$name" '
+    local system_name=''
+    case "${2-$(command -p uname -sm)}" in
+        'Linux x86_64') system_name=linux_amd64 ;;
+        'Linux aarch64') system_name=linux_arm64 ;;
+        'Darwin arm64') system_name=darwin_arm64 ;;
+        'Darwin x86_64') system_name=darwin_amd64 ;;
+    esac
+    LC_ALL=C awk -v name="$name" -v system_name="$system_name" '
         function no() { bad = 1; exit 1 }
         function hex(s) { return length(s) == 64 && s !~ /[^0-9a-f]/ }
         NR == 1 { if ($0 != "# shellcheck shell=bash") no(); next }
         NR == 2 { program = substr($0, 26); if (index($0, "export PHASE_PIN_PROGRAM=") != 1 || !hex(program)) no(); next }
-        NR == 3 { if (index($0, "export PHASE_PIN_WRAPPER=") != 1 || !hex(substr($0, 26))) no(); next }
+        !wrapped && index($0, "export PHASE_PIN_PROGRAM_") == 1 {
+          if (split(substr($0, 26), pair, "=") != 2 || pair[1] !~ /^(darwin|linux)_(amd64|arm64)$/ || !hex(pair[2]) || pair[1] "" <= system_last "") no()
+          if (system_last == "") program = ""
+          system_last = pair[1]
+          if (pair[1] == system_name) program = pair[2]
+          next
+        }
+        !wrapped { if (index($0, "export PHASE_PIN_WRAPPER=") != 1 || !hex(substr($0, 26))) no(); wrapped = 1; next }
         { if (index($0, "export PHASE_PIN_ENTRY=\047") != 1 || substr($0, length($0)) != "\047") no()
           value = substr($0, 25, length($0) - 25)
           if (split(value, part, " ") != 3 || value != part[1] " " part[2] " " part[3]) no()
           if (part[1] !~ /^[A-Za-z0-9-]+([.][A-Za-z0-9-]+)?$/ || !hex(part[2]) || !hex(part[3]) || part[1] "" <= last "") no()
           last = part[1]
           if (last == name) { found = 1; index_sha = part[2] } }
-        END { if (bad || NR < 3 || !found) exit 1; print program, index_sha }
+        END { if (bad || !wrapped || !found || program == "") exit 1; print program, index_sha }
     ' "$1"
 }
 
@@ -239,7 +253,7 @@ one_check() {
 }
 
 record_sum() {
-    jq -r '.pins["scripts/hooks/lib/phase-pin.sh"] // empty' < "$1" # read-sink-ok: the session record; the caller has checked the session id's characters
+    HOME=/dev/null jq -r '.pins["scripts/hooks/lib/phase-pin.sh"] // empty' < "$1" # read-sink-ok: the session record; the caller has checked the session id's characters
 }
 
 renew_sum() (
@@ -249,7 +263,7 @@ renew_sum() (
 )
 
 noted() {
-    local head='' session='' dir pin note first='' kept='' body='' now
+    local head='' session='' dir pin note first='' kept='' body='' now system
     chain || return 1
     IFS= read -r -n 4096 head 2>/dev/null < "$work/in" || [ -n "$head" ] || return 1
     [[ $head =~ ^\{\"session_id\":\"([A-Za-z0-9_-]{1,128})\" ]] || return 1
@@ -262,14 +276,14 @@ noted() {
     { IFS= read -r first; IFS= read -r -d '' kept; } 2>/dev/null < "$note"
     [ -n "$body" ] && [ "$kept" = "$body" ] || return 1
     now=$(program_stat) || return 1
-    [ "${first#* }" = "$now" ]
+    system=$(command -p uname -sm) && [ -n "$system" ] && [ "${first#* * }" = "$system $now" ]
 }
 
 pinned_ok() {
-    local session dir pin blob now want got note index held kept=''
+    local session dir pin blob now want got note index said held kept='' system
     ! noted || return 0
     [ "${BASH_VERSINFO[0]}" -lt 4 ] || [ -e "$tick" ] || mkfifo -m 600 "$tick" 2>/dev/null
-    session=$(jq -r '.session_id // empty' < "$work/in")
+    session=$(HOME=/dev/null jq -r '.session_id // empty' < "$work/in")
     case "$session" in ''|*[!A-Za-z0-9_-]*) return 7 ;; esac
     dir=${HIMMEL_HOOK_INTEGRITY_DIR:-${HOME:-}/.claude/himmel/hook-integrity}
     pin=${CLAUDE_PROJECT_DIR:-}/scripts/hooks/lib/phase-pin.sh
@@ -278,23 +292,26 @@ pinned_ok() {
     held=$(record_sum "$dir/$session.json")
     [ -n "$held" ] || return 7
     [ "$held" = "$blob" ] || { renew_sum "$pin" "$session" && [ "$(record_sum "$dir/$session.json")" = "$blob" ]; } || return 7
-    want=$(pin_program "$work/pin") || return 7
+    ! IFS= read -r -d '' kept 2>/dev/null < "$work/pin" || return 7
+    case "$kept" in *$'\n') ;; *) return 7 ;; esac
+    system=$(command -p uname -sm) && [ -n "$system" ] || return 7
+    want=$(pin_program "$work/pin" "$system") || return 7
     index=${want#* } want=${want% *}
     ! single || one_check || return 11
     [ -z "$listed" ] || { check_sums "$index" && [ "$listed" = "$want $index ${sums#* }" ]; } || return 12
     now=$(program_stat) || return 10
     note=$dir/$session.phase-pin
+    said="$blob $want $system"
     held=''
     [ ! -e "$note" ] || IFS= read -r held 2>/dev/null < "$note"
     case "$held" in
-        "$blob "*) [ "$held" = "$blob $now" ] || return 10 ;;
+        "$said "*) [ "$held" = "$said $now" ] || return 10 ;;
         *)
             got=$(sha_of "$bin")
             [ "$got" = "$want" ] || return 10
             [ "$(program_stat)" = "$now" ] || return 10 ;;
     esac
-    IFS= read -r -d '' kept 2>/dev/null < "$work/pin"
-    printf '%s\n%s' "$blob $now" "$kept" > "$work/note" && mv -f "$work/note" "$note" || return 10 # prim-ok: the entry runs on machines with no shared lib loaded
+    printf '%s\n%s' "$said $now" "$kept" > "$work/note" && mv -f "$work/note" "$note" || return 10 # prim-ok: the entry runs on machines with no shared lib loaded
 }
 
 placed_ok() {
@@ -319,7 +336,7 @@ listed_after_a_call() {
 }
 
 one_object() {
-    if command -v jq >/dev/null 2>&1; then jq -es 'length == 1 and (.[0] | type == "object")' < "$1" >/dev/null 2>&1 # read-sink-ok: $1 is this script's own scratch file
+    if command -v jq >/dev/null 2>&1; then HOME=/dev/null jq -es 'length == 1 and (.[0] | type == "object")' < "$1" >/dev/null 2>&1 # read-sink-ok: $1 is this script's own scratch file
     elif command -v node >/dev/null 2>&1; then node -e 'const o = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); process.exit(o && typeof o === "object" && !Array.isArray(o) ? 0 : 1)' "$1" >/dev/null 2>&1
     else
         return 1
@@ -381,7 +398,7 @@ ask() {
         42)
             [ ! -s "$work/out" ] || one_object "$work/out" || return 3
             if ! single && ! grep -q '[^[:space:]]' "$work/err"; then
-                reason=$(jq -r '.hookSpecificOutput.permissionDecisionReason // .reason // empty' < "$work/out" 2>/dev/null)
+                reason=$(HOME=/dev/null jq -r '.hookSpecificOutput.permissionDecisionReason // .reason // empty' < "$work/out" 2> "$work/unread")
                 [ -n "$reason" ] || return 3
                 printf '%s\n' "$reason" > "$work/err"
             fi

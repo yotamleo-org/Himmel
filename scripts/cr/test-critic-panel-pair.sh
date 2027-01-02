@@ -36,6 +36,7 @@ for f in "$HERE"/../lib/*.sh "$HERE"/../lib/*.cjs "$HERE"/../lib/*.mjs; do
     [ -f "$f" ] && cp "$f" "$T/scripts/lib/"
 done
 cp "$HERE/../guardrails/lib.sh" "$T/scripts/guardrails/lib.sh"
+cp -R "$HERE/../models" "$T/scripts/models"
 cp "$PANEL_SRC" "$T/scripts/cr/critic-panel.sh"
 REAL_DATE="$(command -v date)"
 cat > "$W/bin/date" <<EOS
@@ -258,6 +259,8 @@ check "QC7: a codex timeout certifies nothing" "$(qj '[pair.result, pair.reason]
 has "QC7: the timeout run says incomplete" "$(cat "$W/err-s4")" "k=2 pair incomplete"
 shipped s5 scope gpt-6.2-sol "FM_BEHAV=gemini-api=longq"
 check "QC8: an openai author with Gemini out: claude-pair reviews alone, recorded degraded" "$(pr)|$rc" '["degraded","members-failed","claude-pair",""]|0'
+OPUS="$(bash "$T/scripts/cr/critic-model.sh" opus)"
+check "QC8: the shipped claude-pair row starts and records the exact Opus" "$(awk -F '\t' '$1 == "claude-pair" { print $2 }' "$W/cap-s5")|$(qj 'pair.first.responding_model')" "$OPUS|$OPUS"
 shipped s6 docs gpt-6.2-sol "FM_BEHAV=gemini-api=longq"
 check "QC8: the same outage on a docs head still holds (exit 9)" "$rc|$(capcount s6 claude-pair)" "9|0"
 

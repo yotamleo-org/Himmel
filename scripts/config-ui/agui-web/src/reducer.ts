@@ -120,37 +120,82 @@ export function reduce(prev: View, e: Ev): View {
   return a ? { ...v, agents: { ...v.agents, [a.id]: { ...a, last: v.elapsed } } } : v;
 }
 
+function foldRunStarted(v: View, e: Ev, at: number): View {
+  if (e.agent?.id && e.agent.id !== "main") return withAgent({ ...v, status: "running", runId: e.runId, sideRun: true }, e).v;
+  const n = v.entries.filter((en) => en.kind === "turn").length + 1;
+  return { ...v, status: "running", runId: e.runId, sideRun: false, entries: add(v.entries, { kind: "turn", id: String(e.runId ?? n), n, at }) };
+}
+
+function foldRunFinished(v: View, e: Ev, at: number): View {
+  if (v.sideRun) return { ...v, status: "finished", sideRun: false };
+  const cut = e.outcome?.type === "cancelled";
+  for (const t of Object.values(v.tools)) if (t.status === "running" && t.agent === "main")
+    v = finish(v, t.id, at, cut ? { status: "interrupted", outcome: "interrupted" } : { status: "no_result", outcome: "unknown" });
+  return { ...closeTexts(v), status: "finished" };
+}
+
+function foldRunError(v: View, e: Ev, at: number): View {
+  for (const t of Object.values(v.tools)) if (t.status === "running") v = finish(v, t.id, at, { status: "error", failure: "error", outcome: "unknown" });
+  return { ...closeTexts(v), status: "error", error: e.message };
+}
+
+function foldTextStart(v: View, e: Ev): View {
+  if (v.texts[e.messageId]) return v;
+  const { v: w, id: agent } = withAgent(v, e);
+  const failure = failureOf(e);
+  const text: Text = {
+    id: e.messageId, text: "", open: true, agent,
+    ...(e.role === "user" || e.role === "assistant" ? { role: e.role } : {}), ...(failure ? { failure } : {}),
+  };
+  const out = { ...w, entries: add(w.entries, { kind: "text" as const, id: e.messageId }), texts: put(w.texts, e.messageId, text) };
+  return failure ? addFailure(out, { kind: "text", id: e.messageId }, agent) : out;
+}
+
+function foldToolStart(v: View, e: Ev, at: number): View {
+  if (v.tools[e.toolCallId]) return v;
+  const { v: w, id: agent } = withAgent(v, e);
+  const ends = (w.laneEnds[agent] ?? []).slice();
+  const lane = freeLane(ends, at);
+  ends[lane] = null;
+  const tool: Tool = {
+    id: e.toolCallId, name: e.toolCallName ?? "tool", args: "", status: "running",
+    parentMessageId: e.parentMessageId, start: at, lane, agent,
+  };
+  const last = w.entries[w.entries.length - 1];
+  const entries = last?.kind === "tools" && w.tools[last.ids[0]].agent === agent && last.ids.some((id) => w.tools[id].status === "running")
+    ? inPlace ? (last.ids.push(tool.id), w.entries) : [...w.entries.slice(0, -1), { kind: "tools" as const, ids: [...last.ids, tool.id] }]
+    : add(w.entries, { kind: "tools" as const, ids: [tool.id] });
+  const a = w.agents[agent];
+  const grown = Math.max(a.lanes, lane + 1);
+  return {
+    ...w, entries, laneEnds: { ...w.laneEnds, [agent]: ends }, lanes: w.lanes + grown - a.lanes,
+    agents: { ...w.agents, [agent]: { ...a, calls: a.calls + 1, lanes: grown } }, tools: put(w.tools, tool.id, tool),
+  };
+}
+
+function foldToolResult(v: View, e: Ev, at: number): View {
+  const t = v.tools[e.toolCallId];
+  if (!t) return v;
+  if (e.subagent?.id) v = withAgent(v, { agent: e.subagent } as Ev).v;
+  const failure = failureOf(e), outcome = outcomeOf(e);
+  const status: ToolStatus = outcome === "no_verdict" ? "not_run" : outcome === "interrupted" ? "interrupted"
+    : outcome === "unknown" ? "no_result" : outcome === "error" || outcome === "denied" ? "error" : "done";
+  return finish(v, t.id, at, { status, outcome, result: String(e.content ?? ""), ...(failure ? { failure } : {}) });
+}
+
+function foldStateDelta(v: View, e: Ev): View {
+  try { return { ...v, state: applyPatch(v.state, e.delta ?? []) }; }
+  catch { return v; }
+}
+
 function fold(prev: View, e: Ev): View {
   const { t0, at } = clock(prev, e);
-  let v: View = { ...prev, t0, elapsed: at, eventCount: prev.eventCount + 1 };
+  const v: View = { ...prev, t0, elapsed: at, eventCount: prev.eventCount + 1 };
   switch (e.type) {
-    case "RUN_STARTED": {
-      if (e.agent?.id && e.agent.id !== "main") return withAgent({ ...v, status: "running", runId: e.runId, sideRun: true }, e).v;
-      const n = v.entries.filter((en) => en.kind === "turn").length + 1;
-      return { ...v, status: "running", runId: e.runId, sideRun: false, entries: add(v.entries, { kind: "turn", id: String(e.runId ?? n), n, at }) };
-    }
-    case "RUN_FINISHED": {
-      if (v.sideRun) return { ...v, status: "finished", sideRun: false };
-      const cut = e.outcome?.type === "cancelled";
-      for (const t of Object.values(v.tools)) if (t.status === "running" && t.agent === "main")
-        v = finish(v, t.id, at, cut ? { status: "interrupted", outcome: "interrupted" } : { status: "no_result", outcome: "unknown" });
-      return { ...closeTexts(v), status: "finished" };
-    }
-    case "RUN_ERROR": {
-      for (const t of Object.values(v.tools)) if (t.status === "running") v = finish(v, t.id, at, { status: "error", failure: "error", outcome: "unknown" });
-      return { ...closeTexts(v), status: "error", error: e.message };
-    }
-    case "TEXT_MESSAGE_START": {
-      if (v.texts[e.messageId]) return v;
-      const { v: w, id: agent } = withAgent(v, e);
-      const failure = failureOf(e);
-      const text: Text = {
-        id: e.messageId, text: "", open: true, agent,
-        ...(e.role === "user" || e.role === "assistant" ? { role: e.role } : {}), ...(failure ? { failure } : {}),
-      };
-      const out = { ...w, entries: add(w.entries, { kind: "text" as const, id: e.messageId }), texts: put(w.texts, e.messageId, text) };
-      return failure ? addFailure(out, { kind: "text", id: e.messageId }, agent) : out;
-    }
+    case "RUN_STARTED": return foldRunStarted(v, e, at);
+    case "RUN_FINISHED": return foldRunFinished(v, e, at);
+    case "RUN_ERROR": return foldRunError(v, e, at);
+    case "TEXT_MESSAGE_START": return foldTextStart(v, e);
     case "TEXT_MESSAGE_CONTENT": {
       const m = v.texts[e.messageId];
       return m ? { ...v, texts: put(v.texts, m.id, { ...m, text: m.text + (e.delta ?? "") }) } : v;
@@ -159,47 +204,15 @@ function fold(prev: View, e: Ev): View {
       const m = v.texts[e.messageId];
       return m ? { ...v, texts: put(v.texts, m.id, { ...m, open: false }) } : v;
     }
-    case "TOOL_CALL_START": {
-      if (v.tools[e.toolCallId]) return v;
-      const { v: w, id: agent } = withAgent(v, e);
-      const ends = (w.laneEnds[agent] ?? []).slice();
-      const lane = freeLane(ends, at);
-      ends[lane] = null;
-      const tool: Tool = {
-        id: e.toolCallId, name: e.toolCallName ?? "tool", args: "", status: "running",
-        parentMessageId: e.parentMessageId, start: at, lane, agent,
-      };
-      const last = w.entries[w.entries.length - 1];
-      const entries = last?.kind === "tools" && w.tools[last.ids[0]].agent === agent && last.ids.some((id) => w.tools[id].status === "running")
-        ? inPlace ? (last.ids.push(tool.id), w.entries) : [...w.entries.slice(0, -1), { kind: "tools" as const, ids: [...last.ids, tool.id] }]
-        : add(w.entries, { kind: "tools" as const, ids: [tool.id] });
-      const a = w.agents[agent];
-      const grown = Math.max(a.lanes, lane + 1);
-      return {
-        ...w, entries, laneEnds: { ...w.laneEnds, [agent]: ends }, lanes: w.lanes + grown - a.lanes,
-        agents: { ...w.agents, [agent]: { ...a, calls: a.calls + 1, lanes: grown } }, tools: put(w.tools, tool.id, tool),
-      };
-    }
+    case "TOOL_CALL_START": return foldToolStart(v, e, at);
     case "TOOL_CALL_ARGS": {
       const t = v.tools[e.toolCallId];
       return t ? { ...v, tools: put(v.tools, t.id, { ...t, args: t.args + (e.delta ?? "") }) } : v;
     }
-    case "TOOL_CALL_RESULT": {
-      const t = v.tools[e.toolCallId];
-      if (!t) return v;
-      if (e.subagent?.id) v = withAgent(v, { agent: e.subagent } as Ev).v;
-      const failure = failureOf(e), outcome = outcomeOf(e);
-      const status: ToolStatus = outcome === "no_verdict" ? "not_run" : outcome === "interrupted" ? "interrupted"
-        : outcome === "unknown" ? "no_result" : outcome === "error" || outcome === "denied" ? "error" : "done";
-      return finish(v, t.id, at, { status, outcome, result: String(e.content ?? ""), ...(failure ? { failure } : {}) });
-    }
-    case "STATE_SNAPSHOT":
-      return { ...v, state: e.snapshot };
-    case "STATE_DELTA":
-      try { return { ...v, state: applyPatch(v.state, e.delta ?? []) }; }
-      catch { return v; }
-    default:
-      return v;
+    case "TOOL_CALL_RESULT": return foldToolResult(v, e, at);
+    case "STATE_SNAPSHOT": return { ...v, state: e.snapshot };
+    case "STATE_DELTA": return foldStateDelta(v, e);
+    default: return v;
   }
 }
 

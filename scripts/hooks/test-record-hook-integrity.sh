@@ -14,11 +14,9 @@
 # straight over $dest with no regard for any `$dest.lock` directory, so row 9
 # and row 11 (expecting the record to be left UNTOUCHED while a lock is held)
 # would fail against it — it would clobber the record every time regardless.
-# Row 7/8 (staging + atomic-publish mechanics)
-# exercise code paths whose failure mode is platform-specific (row 8 does
-# not actually fail against the old recorder ON LINUX, since POSIX rename()
-# is not gated by the target file's own permission bits — only Windows needs
-# the pre-chmod; kept anyway as a regression guard for the new step).
+# Row 7/8 cover staging + atomic publish (row 8 does
+# not actually fail against the old recorder, since POSIX rename()
+# is not gated by the target file's own permission bits).
 #
 # Rows 15-21 came out of the review panel on this branch and each one fails
 # against the FIRST cut of the v2 recorder, not just against the legacy recorder:
@@ -362,7 +360,7 @@ LOCK11="$REC11.lock"
 mkdir "$LOCK11"
 {
   printf 'pid=%s\n' "999999"
-  printf 'pid_namespace=win32\n'
+  printf 'pid_namespace=other\n'
   printf 'start_time=\n'
 } > "$LOCK11/owner"
 before11="$(cat "$REC11")"
@@ -370,7 +368,7 @@ HIL_LOCK_WAIT_MS=50 HIL_LOCK_POLL_MS=10 run_recorder "$P11" "$OUT11" "sess-11"
 rc11=$?
 after11="$(cat "$REC11")"
 if [ "$rc11" -eq 0 ] && [ "$after11" = "$before11" ] && [ -d "$LOCK11" ]; then
-  ok "row11: lock held by a foreign namespace (win32) -> not reclaimed, record untouched"
+  ok "row11: lock held by a foreign namespace -> not reclaimed, record untouched"
 else
   bad "row11: rc=$rc11 before='$before11' after='$after11' lockdir=$([ -d "$LOCK11" ] && echo present || echo gone)"
 fi

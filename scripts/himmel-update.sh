@@ -301,17 +301,39 @@ clear_retired_harness_entries() {
     return 0
 }
 
+_project_install_only() {
+    local rc=0
+    [ -f "$ROOT/scripts/lib/user-scope-install.sh" ] || return 1
+    bash "$ROOT/scripts/lib/user-scope-install.sh" || rc=$?
+    [ "$rc" -eq 1 ]
+}
+
+_t3_left_alone() {
+    local file="$1" roles="" registry
+    [ -z "${only_item:-}" ] && _project_install_only || return 1
+    for registry in "$ROOT/scripts/codex/codex-profiles.json" "$ROOT/scripts/t3/antigravity-profiles.json"; do
+        [ ! -f "$registry" ] || roles="$roles $(jq -r '.profiles | keys | join(" ")' "$registry") "
+    done
+    ! jq -e --arg dir "$HOME/.himmel/launch-profiles/" --arg roles "$roles" '[(.providerInstances // {}) | to_entries[]
+        | select(.key != "claudeAgent")
+        | select((.value.config.launchArgs? | strings | contains($dir))
+            // (.key | test("^(codex|antigravity)_") and (sub("^[a-z]+_"; "") as $role | $roles | contains(" " + $role + " "))))]
+        | length > 0' "$file" >/dev/null 2>&1
+}
+
 update_codex() {
     local mode="$1"
     echo ""
     echo "==> codex plugin re-sync + hooks.json sanitize"
     local cache="${CODEX_HOME:-$HOME/.codex}/plugins/cache"
-    local set_file="$ROOT/scripts/codex/himmel-plugin-set.conf" market="" defaults="" dir name have want v
+    local set_file="$ROOT/scripts/codex/himmel-plugin-set.conf" market="" defaults="" dir name have want v ours=0
     if [ -r "$set_file" ]; then
         market=$(tr -d '\r' < "$set_file" | sed -n 's/^marketplace: *//p')
         defaults=" $(tr -d '\r' < "$set_file" | sed -n 's/^default: *//p') "
     fi
     if [ -n "$market" ]; then
+        ! grep -Eq "^[[:space:]]*\[(marketplaces\.[\"']?${market}[\"']?|plugins\.[\"'][^\"']+@${market}[\"'])\]" "${CODEX_HOME:-$HOME/.codex}/config.toml" 2>/dev/null || ours=1
+        for dir in "$cache/$market"/*/*/; do [ ! -d "$dir" ] || ours=1; done
         for dir in "$cache/$market"/*/; do
             name="${dir%/}"; name="${name##*/}"
             case "$defaults" in *" $name "*) continue ;; esac
@@ -339,6 +361,10 @@ update_codex() {
     fi
     if [ ! -d "$cache" ]; then
         echo "    skip: no codex plugin cache ($cache) — run scripts/codex/install-himmel-codex.sh first."
+        return 0
+    fi
+    if [ -n "$market" ] && [ "$ours" -eq 0 ] && _project_install_only; then
+        echo "    skip: Himmel is installed in projects only, so Codex's own settings stay as they are. To switch Himmel's plugins and search on in Codex for every project: bash scripts/codex/install-himmel-codex.sh"
         return 0
     fi
     local installer="$ROOT/scripts/codex/install-himmel-codex.sh"
@@ -1030,6 +1056,46 @@ _listed_projects() {
     node "$ROOT/scripts/himmelctl/lib/state.js" list-targets --json | jq -r '.[].path' | tr -d '\r'
 }
 
+report_projects_behind() {
+    local adopt="$ROOT/scripts/adopt.sh" dir out behind=() renew=() q
+    [ -f "$adopt" ] || return 0
+    while IFS= read -r dir; do
+        [ -n "$dir" ] && [ -f "$dir/scripts/hooks/check-commit-msg.sh" ] && [ ! "$dir" -ef "$ROOT" ] || continue
+        if ! out=$(cd "$dir" && bash "$adopt" --profile core --scope project --dry-run 2>&1 </dev/null); then
+            echo "    not checked: $dir (the preview of its copies failed)"
+            continue
+        fi
+        if grep -qE '^  would (replace|add) ' <<< "$out"; then behind+=("$dir"); fi
+    done <<EOF
+$(_listed_projects)
+EOF
+    [ "${#behind[@]}" -gt 0 ] || return 0
+    if [ -n "${UPD_PROJECTS:-}" ]; then
+        printf '\n==> your projects\n'
+        for dir in "${behind[@]}"; do
+            if ! out=$(git -C "$dir" status --porcelain 2>&1) || [ -n "$out" ]; then
+                renew+=("$dir")
+                echo "    left alone: $dir has changes that are not committed"
+            elif out=$(cd "$dir" && bash "$adopt" --profile core --scope project 2>&1 </dev/null); then
+                echo "    renewed: $dir (commit it through a branch, as you committed the install)"
+            else
+                renew+=("$dir")
+                echo "    failed: $dir"
+                printf '%s\n' "$out" | tail -5 | sed 's/^/        /'
+            fi
+        done
+    else
+        renew=("${behind[@]}")
+    fi
+    [ "${#renew[@]}" -gt 0 ] || return 0
+    printf '\n==> these projects still have the older copies of Himmel; to renew one, run its line and commit the result:\n'
+    for dir in "${renew[@]}"; do
+        printf -v q 'cd %q && bash %q --profile core --scope project' "$dir" "$adopt"
+        echo "    $q"
+    done
+    [ -n "${UPD_PROJECTS:-}" ] || echo "    or all that have nothing uncommitted: bash $(printf '%q' "$ROOT/scripts/himmel-update.sh") --projects"
+}
+
 rewire_statusline() {
     local settings="${CLAUDE_USER_SETTINGS:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json}"
     local dir
@@ -1386,6 +1452,11 @@ sync_t3_providers() {
         STATUS_t3_providers="skipped"; DETAIL_t3_providers="jq missing"
         return 0
     fi
+    if _t3_left_alone "$file"; then
+        echo "==> T3 provider instances: skipped (Himmel is installed in projects only, so T3 Code's menu stays as it is. To add Himmel's entries: bash scripts/himmel-update.sh --only t3_providers)"
+        STATUS_t3_providers="skipped"; DETAIL_t3_providers="project install; add them with --only t3_providers"
+        return 0
+    fi
     echo ""
     echo "==> T3 provider instances"
     out=$(env -u T3_PI_RESOLVER -u T3_PI_PROFILES -u T3_PI_EMPTY_OK bash "$ROOT/scripts/t3/provider-instances.sh" --apply --settings-file "$file" 2>&1) || rc=$?
@@ -1424,6 +1495,12 @@ sync_harness_links() {
     if ! command -v jq >/dev/null 2>&1; then
         echo "==> Harness skill links: skipped (jq is not on PATH)"
         STATUS_harness_links="skipped"; DETAIL_harness_links="jq missing"
+        return 0
+    fi
+    if _t3_left_alone "${T3CODE_HOME:-$HOME/.t3}/userdata/settings.json" \
+        && ! grep -Eq '^UNCHANGED [^:]+: .* -> |^WOULD-REMOVE |WOULD-REMOVE own link|: dangling skills link ' <<< "$(bash "$script" --dry-run 2>&1)"; then
+        echo "==> Harness skill links: skipped (Himmel is installed in projects only, so the other agents' skill folders stay as they are. To link your own skills into them: bash scripts/himmel-update.sh --only harness_links)"
+        STATUS_harness_links="skipped"; DETAIL_harness_links="project install; link them with --only harness_links"
         return 0
     fi
     echo ""
@@ -1570,6 +1647,8 @@ STATUS_statechart="";                 DETAIL_statechart=""
 STATUS_luna_mcp="";                   DETAIL_luna_mcp=""
 STATUS_codex_setup="";                DETAIL_codex_setup=""
 STATUS_cgroup_watch="";               DETAIL_cgroup_watch=""
+STATUS_fast_checks="";                DETAIL_fast_checks=""
+UPD_INCOMING=""
 STATUS_telegram="";                  DETAIL_telegram=""
 STATUS_afk_helper="";                DETAIL_afk_helper=""
 PROBE_TOOL_ROWS=""
@@ -1888,6 +1967,11 @@ update_config_ui() {
     echo "==> config UI rebuild (scripts/config-ui/agui-web/dist)"
     bun=$(resolve_bun 2>/dev/null) || bun=""
     if [ -z "$bun" ]; then
+        if [ ! -d "$web/dist" ] && [ ! -e "${HIMMELCTL_SYSTEMD_USER_UNIT_DIR:-$HOME/.config/systemd/user}/$unit" ]; then
+            rm -f "$pending"
+            STATUS_config_ui="skipped"; DETAIL_config_ui="not set up here — to use it, install bun (https://bun.sh) and run: himmelctl ui"
+            return 0
+        fi
         mkdir -p "${pending%/*}" 2>/dev/null && : > "$pending" 2>/dev/null || true
         STATUS_config_ui="failed"; DETAIL_config_ui="bun not on PATH — the config UI was not rebuilt; $unit (if running) still serves the old build; install bun, the next update retries"
         return 1
@@ -1973,6 +2057,22 @@ update_luna_mcp() {
     return 1
 }
 
+update_fast_checks() {
+    local said rc=0 program="$ROOT/scripts/himmel/phase-program.sh" verb=fetch incoming=''
+    [ -d "$ROOT/.git" ] || return 0
+    [ "$1" != check ] || { verb=due; incoming=$UPD_INCOMING; }
+    said=$(bash -p "$program" "$verb" ${incoming:+"$incoming"} 2>&1) || rc=$?
+    [ "$rc" != 3 ] || return 0
+    echo ""; echo "==> fast program for the safety checks"
+    case "$verb$rc" in
+        due0)   STATUS_fast_checks="skipped"; DETAIL_fast_checks="check mode — would place the program the new version names" ;;
+        fetch0) STATUS_fast_checks="updated"; DETAIL_fast_checks="placed the program this version names" ;;
+        *)      STATUS_fast_checks="failed"; DETAIL_fast_checks="${said##*$'\n'} — the checks go on, as scripts" ;;
+    esac
+    echo "    $DETAIL_fast_checks"
+    [ "$STATUS_fast_checks" != failed ]
+}
+
 update_cgroup_watch() {
     local mode="$1" name unit dir="$ROOT/scripts/station-ops" files file at started changed state would="" restarted="" bad=""
     local units="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user" gitdir common command_line delay="${HIMMEL_CGROUP_CONFIRM_SECS:-3}"
@@ -1986,7 +2086,7 @@ update_cgroup_watch() {
     fi
     [ "$gitdir" = "$common" ] || return 0
     for name in warden sampler; do
-        unit="himmel-cgroup-$name.service"; files="cgroup-sampler.ts ../himmelctl/lib/cgroup.js ../config-ui/station-pressure.ts ../config-ui/token-file.ts"
+        unit="himmel-cgroup-$name.service"; files="cgroup-sampler.ts ../handover/chief-kit/redact.mjs ../himmelctl/lib/cgroup.js ../config-ui/station-pressure.ts ../config-ui/token-file.ts"
         [ "$name" != warden ] || files="cgroup-warden.ts ../config-ui/agui/fleet.ts $files"
         grep -Fxq "ExecStart=/usr/bin/env bun $dir/cgroup-$name.ts" "$units/$unit" 2>/dev/null || continue
         state=$(systemctl --user is-active "$unit" 2>/dev/null) || true
@@ -2463,6 +2563,9 @@ EOF
     if [ -n "$STATUS_cgroup_watch" ]; then
         printf '    %-14s %-14s %s\n' "cgroup_watch" "$STATUS_cgroup_watch" "$DETAIL_cgroup_watch"
     fi
+    if [ -n "$STATUS_fast_checks" ]; then
+        printf '    %-14s %-14s %s\n' "fast_checks" "$STATUS_fast_checks" "$DETAIL_fast_checks"
+    fi
     if [ -n "$STATUS_telegram" ]; then
         printf '    %-14s %-14s %s\n' "telegram" "$STATUS_telegram" "$DETAIL_telegram"
     fi
@@ -2630,6 +2733,7 @@ check_pull() {
         _ver_row himmel "$(_ver_describe)" "$(_ver_describe "$upstream")" current "$ahead_note"
     elif [ "$behind" != "?" ]; then
         echo "status:   $behind commit(s) behind — run /himmel-ops:himmel-update (or bash scripts/himmel-update.sh) to pull."
+        [ "$ahead" != 0 ] || UPD_INCOMING=$upstream
         STATUS_pull="skipped"; DETAIL_pull="$behind commit(s) behind — run without --check to pull"
         _ver_row himmel "$(_ver_describe)" "$(_ver_describe "$upstream")" behind "$behind commit(s) behind $upstream"
     else
@@ -4247,6 +4351,7 @@ _channel_follow() {
     if git merge-base --is-ancestor "$head_commit" "$tag_commit" 2>/dev/null; then
         if [ "$mode" = "check" ]; then
             echo "behind $channel $tag (at $describe)"
+            UPD_INCOMING=$tag_commit
             STATUS_pull="skipped"; DETAIL_pull="behind $channel $tag (at $describe) — run without --check to switch"
             _ver_row himmel "$(_ver_describe)" "$tag" behind "$channel channel"
             return 0
@@ -4475,7 +4580,7 @@ Modes:
                       alone; a running review panel or Config UI action defers
                       the whole run. What the auto-update cadence runs.
 USAGE
-    printf '%s\n' '  --only <item>       run ONE step: pull marketplace jira_cli config_ui statechart telegram afk_helper qmd_fork cgroup_watch'
+    printf '%s\n' '  --only <item>       run ONE step: pull marketplace jira_cli config_ui statechart telegram afk_helper qmd_fork cgroup_watch fast_checks'
     cat <<'USAGE'
                       luna_template marketplaces toolchain tools
                       drift drift-check (installer-drift pass; -check is read-only)
@@ -4510,6 +4615,9 @@ Options (any position):
                       NO_COLOR is set)
   --no-sudo           never run sudo; print the exact command instead (afk-sudo
                       root helper refresh)
+  --projects          full update only: also renew Himmel's copies in each
+                      recorded project that has nothing uncommitted; you commit
+                      the result. Without it the update names those projects
   --refresh-external  retry every external item now (manual-tier marketplaces,
                       unversioned or project-only plugins, stale pins) instead of
                       waiting out HIMMEL_UPDATE_EXTERNAL_TTL_HOURS
@@ -4847,6 +4955,7 @@ for upd_a in "$@"; do
         --no-color) UPD_NO_COLOR=1 ;;
         --no-sudo) UPD_NO_SUDO=1 ;;
         --refresh-external) UPD_REFRESH_EXTERNAL=1 ;;
+        --projects) UPD_PROJECTS=1 ;;
         --skip) upd_skip_next=1; upd_skip_given="$upd_skip_given," ;;
         *) upd_args+=("$upd_a") ;;
     esac
@@ -4865,7 +4974,7 @@ case "${1:-}" in
         exit 2 ;;
 esac
 
-UPD_ITEMS="pull marketplace jira_cli config_ui statechart cgroup_watch telegram afk_helper qmd_fork luna_template marketplaces toolchain clis plugins plugin-refresh tools drift drift-check env_migration t3_providers agy_profiles harness_links tmp_reap"
+UPD_ITEMS="pull marketplace jira_cli config_ui statechart cgroup_watch fast_checks telegram afk_helper qmd_fork luna_template marketplaces toolchain clis plugins plugin-refresh tools drift drift-check env_migration t3_providers agy_profiles harness_links tmp_reap"
 UPD_SKIP_MORE="codex luna_mcp graphify"
 
 if [ -n "$upd_skip_given" ]; then
@@ -4987,6 +5096,7 @@ if [ "${1:-}" = "--only" ]; then
         config_ui)     update_config_ui force   || only_rc=1 ;;
         statechart)    update_statechart_renderer apply || only_rc=1 ;;
         cgroup_watch)  update_cgroup_watch apply || only_rc=1 ;;
+        fast_checks)   update_fast_checks apply || only_rc=1 ;;
         telegram)      update_telegram_bridge force || only_rc=1 ;;
         afk_helper)    update_afk_helper apply ;;
         qmd_fork)      update_qmd_fork apply    || only_rc=1 ;;
@@ -5089,6 +5199,7 @@ UPD_TAIL=(
     "soft|luna_mcp|update_luna_mcp|luna-mcp rebuild and restart|luna MCP"
     "soft|-|remove_bypass_service|removal of the old start service"
     "chain|cgroup_watch|update_cgroup_watch apply|memory watcher|cgroup watch"
+    "soft|fast_checks|update_fast_checks apply|fast program for the safety checks|fast checks"
     "soft|telegram|update_telegram_bridge apply|telegram bridge restart|telegram bridge"
     "hard|marketplaces|sync_marketplaces|installed marketplaces catch-up|marketplaces"
     "hard|-|plugin_prune apply|prune of stale himmel plugin entries"
@@ -5150,11 +5261,12 @@ upd_print_parts() {
     echo "    - Codex hook approval check (report only)"
     echo "    - restart notice for running sessions (report only)"
     echo "    - station proof run (scripts/proof/run.sh)"
+    echo "    - projects with older copies of Himmel (named only; --projects renews them)"
 }
 
 if [ "${1:-}" = "--check" ] || [ "${1:-}" = "--dry-run" ]; then
     report_required_tools
-    UPD_STEPS=24
+    UPD_STEPS=25
     check_pull_rc=0
     upd_step "checkout"
     step pull check_pull || check_pull_rc=$?
@@ -5182,6 +5294,8 @@ if [ "${1:-}" = "--check" ] || [ "${1:-}" = "--dry-run" ]; then
     step statechart update_statechart_renderer check || true
     upd_step "cgroup watch"
     step cgroup_watch update_cgroup_watch check || true
+    upd_step "fast checks"
+    step fast_checks update_fast_checks check || true
     upd_step "telegram bridge"
     step telegram update_telegram_bridge check || true
     upd_step "qmd"
@@ -5297,7 +5411,7 @@ report_running_sessions() {
 
 chain_rc=0
 SESSION_TABLE="$(_session_table | LC_ALL=C sort)" || SESSION_TABLE=""
-UPD_STEPS=25
+UPD_STEPS=26
 
 upd_step "checkout"
 PULL_HEAD_BEFORE=$(git rev-parse HEAD 2>/dev/null || echo "")
@@ -5439,4 +5553,5 @@ report_running_sessions || true
 report_session_restart_required
 [ ! -f "$ROOT/scripts/proof/run.sh" ] || bash "$ROOT/scripts/proof/run.sh" </dev/null || true
 report_codex_hook_trust
+report_projects_behind
 [ -z "$UPD_LEFT" ] || printf '\n==> attention: himmel update is NOT complete — skipped: %s\n' "$UPD_LEFT"

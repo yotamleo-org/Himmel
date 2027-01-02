@@ -36,17 +36,6 @@ func (g *guard) chars(s string, n int) string {
 	return s[:i]
 }
 
-func (g *guard) lastCh(s string) string {
-	if s == "" {
-		return ""
-	}
-	if s[len(s)-1] < utf8.RuneSelf || !g.loc.UTF8 {
-		return s[len(s)-1:]
-	}
-	_, n := utf8.DecodeLastRuneInString(s)
-	return s[len(s)-n:]
-}
-
 func at(s string, i int) byte {
 	if i < 0 || i >= len(s) {
 		return 0

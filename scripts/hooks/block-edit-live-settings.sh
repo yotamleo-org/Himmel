@@ -3935,27 +3935,14 @@ _exp_home() {
 
 _SLC=''
 _settings_leaf_candidates() {
-    local leaf="$1" glob="$2" a pat pre rest nc=0 n
+    local leaf="$1" glob="$2" pat pre rest nc=0 n
     _SLC=''
     case "$leaf" in
-        *[*?[]*|*'{'*|*'~'*|*:*|*.|*' '|*'('*|*')'*) : ;;
+        *[*?[]*|*'{'*|*'('*|*')'*) : ;;
         *) return 0 ;;
     esac
-    a=${leaf%%:*}
-    while :; do
-        case "$a" in *.|*' ') a=${a%?} ;; *) break ;; esac
-    done
     shopt -q nocasematch && nc=1
     shopt -s nocasematch
-    if [ "$a" != "$leaf" ]; then
-        case "$a" in
-            settings.json) _SLC='settings.json' ;;
-            settings.local.json) _SLC='settings.local.json' ;;
-            settin~[0-9]*.jso) _SLC='settings.json settings.local.json' ;;
-        esac
-    elif [[ "$leaf" == settin~[0-9]*.jso ]]; then
-        _SLC='settings.json settings.local.json'
-    fi
     if [ "$glob" = 1 ]; then
         pat=$leaf
         while :; do

@@ -108,7 +108,7 @@ verdict() {
   fi
   local f
   for f in "$@"; do
-    printf '%s\n' "$out" | grep -Fxq -- "$f" || { bad "$name: $want list lacks $f"; return; }
+    grep -Fxq -- "$f" <<< "$out" || { bad "$name: $want list lacks $f"; return; }
   done
   ok "$name -> $want"
 }
@@ -331,7 +331,7 @@ verdict dyn_nodir FILES scripts/zzy.sh
 absent() {
   local out
   out=$(bash "$SPR" --dry-run "$BASE" 2>/dev/null) || { bad "$1: dry-run failed"; return; }
-  if printf '%s\n' "$out" | grep -Fxq -- "$2"; then bad "$1: list wrongly carries $2"; else ok "$1: list omits $2"; fi
+  if grep -Fxq -- "$2" <<< "$out"; then bad "$1: list wrongly carries $2"; else ok "$1: list omits $2"; fi
 }
 
 reset; w docs/zzrunbook.md 'reload PATH:
@@ -476,7 +476,7 @@ greps=$(grep -c ' grep ' "$T/git.log")
 [ "$greps" -le 2 ] && ok "one_pass: $greps git grep call(s) for a 4-deep closure" || bad "one_pass: $greps git grep calls, want at most 2"
 
 out=$(bash "$SPR" --dry-run "$CBASE" 2>&1 >/dev/null)
-printf '%s' "$out" | grep -q 'selection took' && ok "timings: selection time is printed" || bad "timings: no selection time in: $out"
+grep -q 'selection took' <<< "$out" && ok "timings: selection time is printed" || bad "timings: no selection time in: $out"
 
 mkdir -p "$T/bin"
 cat > "$T/bin/pre-commit" <<'STUB'
@@ -1029,8 +1029,13 @@ want_linted cache_indented_config "${ALLSH[@]}"
 grep -q 'no shellcheck-py hook block' "$T/sweep.err" && ok "cache_indented_config: an unreadable hook block turns the cache off" || bad "cache_indented_config: no report: $(head -3 "$T/sweep.err" | tr '\n' '|')"
 
 cache_fixture; csweep
-cp "$SPR" "$T/spr-copy.sh"; printf 'true\n' >> "$T/spr-copy.sh"
-CSPR="$T/spr-copy.sh" csweep
+mkdir -p "$T/spr-copy/ci"; ln -s "$ROOT/scripts/lib" "$T/spr-copy/lib"
+cp "$SPR" "$T/spr-copy/ci/spr.sh"; printf 'true\n' >> "$T/spr-copy/ci/spr.sh"
+CSPR="$T/spr-copy/ci/spr.sh" csweep
+want_skipped cache_script_edit_elsewhere "${ALLSH[@]}"
+sed 's/^sweep_lint() {$/&\n  : edited/' "$SPR" > "$T/spr-copy/ci/spr.sh"
+cmp -s "$SPR" "$T/spr-copy/ci/spr.sh" && bad "cache_script_edit: sweep_lint was not edited"
+CSPR="$T/spr-copy/ci/spr.sh" csweep
 want_linted cache_script_edit "${ALLSH[@]}"
 
 cache_fixture; w scripts/zzc/f.sh '#!/usr/bin/env bash
@@ -1098,7 +1103,7 @@ L=2
 '; commit_case scope_edit_lib
 dry() { bash "$SPR" --dry-run "$@" 2> /dev/null; }
 out=$(dry "$CB")
-printf '%s\n' "$out" | grep -Fxq scripts/zzc/lib/l.sh && printf '%s\n' "$out" | grep -Fxq scripts/zzc/c.sh \
+grep -Fxq scripts/zzc/lib/l.sh <<< "$out" && grep -Fxq scripts/zzc/c.sh <<< "$out" \
   && ok "scope_closure: the closure scope lints the changed lib and its consumer" || bad "scope_closure: want l.sh and c.sh, got: $(printf '%s' "$out" | tr '\n' '|')"
 
 cache_fixture; CB=$(git rev-parse HEAD)
@@ -1159,6 +1164,22 @@ c_four=$(SHELLCHECK_RANGE_JOBS=4 STUB_LOG="$T/stub.log" PATH="$T/n4:$T/bin:$PATH
 [ "$c_default" -eq 2 ] && [ "$c_four" -gt 2 ] && [ "$p_default" = 1 ] && [ "$p_one" = 1 ] && [ "$p_junk" = 1 ] && [ "$p_ci" = 2 ] \
   && ok "jobs_cap: two bins run one at a time locally and together under CI; SHELLCHECK_RANGE_JOBS raises the bin cap" || bad "jobs_cap: bins default=$c_default four=$c_four peak default=$p_default one=$p_one junk=$p_junk ci=$p_ci"
 export SHELLCHECK_RANGE_JOBS=2
+
+HL="$T/hl"
+mkdir -p "$HL"
+HIMMEL_SUITE_SEMAPHORE_DIR="$HL" HIMMEL_HEAVY_LINT_SLOTS=1 bash -c '. "$1"; suite_sem_heavy_acquire heavy-lint hint && : > "$2/up"; while [ ! -e "$2/stop" ]; do sleep 0.1; done' _ "$ROOT/scripts/lib/suite-semaphore.sh" "$HL" >/dev/null 2>&1 &
+for _ in $(seq 100); do [ ! -e "$HL/up" ] || break; sleep 0.1; done
+hl_out=$(STUB_LOG="$T/stub-hl.log" PATH="$T/n4:$T/bin:$PATH" HIMMEL_SUITE_SEMAPHORE_DIR="$HL" HIMMEL_HEAVY_LINT_SLOTS=1 HIMMEL_HEAVY_LINT_WAIT=1 bash "$SPR" --sweep "$T/clist" 2>&1)
+hl_rc=$?
+: > "$HL/stop"
+wait
+[ -e "$HL/up" ] && [ "$hl_rc" -eq 75 ] && [ ! -e "$T/stub-hl.log" ] && grep -q 'NOT RUN, no heavy-lint slot' <<< "$hl_out" && grep -qF -- "retry: bash scripts/ci/shellcheck-pr-range.sh --sweep $T/clist" <<< "$hl_out" \
+  && ok "no_slot: a lint without a slot runs nothing and says so" || bad "no_slot: rc=$hl_rc (want 75), output: $hl_out"
+
+mkdir "$T/alone"; cp "$SPR" "$T/alone/spr.sh"
+hl_out=$(STUB_LOG="$T/stub-hl.log" PATH="$T/n4:$T/bin:$PATH" bash "$T/alone/spr.sh" --sweep "$T/clist" 2>&1)
+hl_rc=$?
+[ "$hl_rc" -eq 75 ] && [ ! -e "$T/stub-hl.log" ] && ok "no_slot: nor does a copy without the slot helper" || bad "no_slot: alone rc=$hl_rc (want 75), output: $hl_out"
 
 [ "$fails" -eq 0 ] && { echo "all passed"; exit 0; }
 echo "$fails failed" >&2

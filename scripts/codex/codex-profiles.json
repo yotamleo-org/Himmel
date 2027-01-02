@@ -761,22 +761,13 @@
       "sandbox": "read-only",
       "t3Entry": false,
       "expectedSkills": [
-        "brainstorming",
         "effort-assess",
-        "executing-plans",
-        "grilling",
         "handover",
         "minerva",
         "pr-check",
         "qmd",
-        "receiving-code-review",
-        "requesting-code-review",
         "stuck-playbook",
-        "systematic-debugging",
-        "test-driven-development",
-        "ticket-standard",
-        "verification-before-completion",
-        "writing-plans"
+        "ticket-standard"
       ]
     },
     "auditor": {

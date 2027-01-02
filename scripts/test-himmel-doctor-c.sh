@@ -1414,16 +1414,18 @@ mkdir -p "$c75_t/bin" "$c75_t/home" "$c75_t/claude"
 cat > "$c75_t/bin/secret-tool" <<'STUB'
 #!/usr/bin/env bash
 printf 'secret-tool %s\n' "$*" >>"$C75_LOG"
-[ "$1" = lookup ] || exit 1
-shift
+verb="$1"; shift
+case "$verb" in lookup) ;; search) [ "$1" = --all ] || exit 1; shift ;; *) exit 1 ;; esac
 q=""
 while [ "$#" -ge 2 ]; do q="$q $1=$2"; shift 2; done
 while IFS="$(printf '\t')" read -r attrs val; do
     m=1
     for p in $q; do case " $attrs " in *" $p "*) ;; *) m=0 ;; esac; done
-    if [ "$m" = 1 ]; then printf '%s' "$val"; exit 0; fi
+    [ "$m" = 1 ] || continue
+    if [ "$verb" = lookup ]; then printf '%s' "$val"; exit 0; fi
+    for p in $attrs; do printf 'attribute.%s = %s\n' "${p%%=*}" "${p#*=}" >&2; done
 done <"$C75_STORE"
-exit 1
+[ "$verb" = search ]
 STUB
 cat > "$c75_t/bin/busctl" <<'STUB'
 #!/usr/bin/env bash
@@ -1449,6 +1451,19 @@ c75_reset
 printf 'service=himmel key=JIRA_API_TOKEN scope=user\tplanted-keyring-value\n' > "$c75_t/store"
 out="$(c75_run)"
 if grepq "$out" -F 'OK   C75-keyring' && grepq "$out" -F 'OK   C75-secrets' && grepq "$out" -F '1 from the keyring' && ! grepq "$out" -F 'planted'; then pass "C75 keyring-served station -> two OK rows"; else fail "C75 keyring -> $(printf '%s' "$out" | head -4)"; fi
+echo "== C75-secrets: a shell that still holds the old value -> WARN naming the key; the same value -> no WARN =="
+c75_reset
+printf 'service=himmel key=JIRA_API_TOKEN scope=user\tplanted-keyring-value\n' > "$c75_t/store"
+c75_shell() { env -u JIRA_BASE_URL -u TELEGRAM_BOT_TOKEN -u CREDENTIALS_DIRECTORY JIRA_API_TOKEN="$1" PATH="$c75_t/bin:$FAKEBIN:$PATH" CLAUDE_DIR="$c75_t/claude" HOME="$c75_t/home" \
+    HIMMEL_DOCTOR_ENV_FILE="$c75_t/env" C75_STORE="$c75_t/store" C75_LOG="$c75_t/log" DBUS_SESSION_BUS_ADDRESS="unix:path=$c75_t/bus" \
+    HIMMEL_CONFIG_DIR="" HIMMEL_SECRETS_KEYRING="" bash "$DOC" --root "$REPO_ROOT" --no-color --only C75 2>&1; }
+out="$(c75_shell planted-old-value)"
+if grepq "$out" -F 'WARN C75-secrets: this shell holds another value than the OS keyring' && grepq "$out" -F 'the one used: JIRA_API_TOKEN' && ! grepq "$out" -F 'planted'; then pass "C75 old value in the shell -> WARN naming JIRA_API_TOKEN, no values"; else fail "C75 old shell value -> $(printf '%s' "$out" | head -5)"; fi
+out="$(c75_shell planted-keyring-value)"
+if grepq "$out" -F 'OK   C75-secrets' && ! grepq "$out" -F 'WARN C75-secrets' && ! grepq "$out" -F 'planted'; then pass "C75 the same value in the shell -> no WARN"; else fail "C75 same shell value -> $(printf '%s' "$out" | head -5)"; fi
+: > "$c75_t/store"
+out="$(c75_shell planted-old-value)"
+if grepq "$out" -F 'OK   C75-secrets' && ! grepq "$out" -F 'WARN C75-secrets'; then pass "C75 a secret only in the shell -> no WARN"; else fail "C75 shell only -> $(printf '%s' "$out" | head -5)"; fi
 echo "== C75-config-keys: a served credential whose paired setting resolves nowhere -> WARN naming the setting =="
 c75_reset
 printf 'service=himmel key=JIRA_API_TOKEN scope=user\tplanted-keyring-value\n' > "$c75_t/store"
@@ -3270,6 +3285,101 @@ if grepq "$out" 'OK   C63-claude-cli: Claude Code 999.0.0'; then
 else
     fail "C63 login dir -> $(printf '%s' "$out" | grep -A1 C63)"
 fi
+rm -rf "$t"
+
+echo "== a checkout that was only downloaded shows no failure, one that somebody works in keeps every severity =="
+t="$(mktemp -d -t doctor-download.XXXXXX)" || { echo "FAIL: mktemp -d failed"; exit 1; }
+t="$(cd "$t" && pwd -P)"
+dl="$t/himmel"
+dl_git() { git -c user.name=t -c user.email=t@example.invalid -c core.hooksPath=/dev/null "$@"; }
+mkdir -p "$t/up/.claude" "$t/project" "$t/home/.claude/himmel" "$t/bin" "$t/few" "$t/site"
+git init -q -b main "$t/up"
+printf '{"enabledPlugins":{"own@himmel":true}}\n' > "$t/up/.claude/settings.json"
+dl_git -C "$t/up" add .claude/settings.json
+dl_git -C "$t/up" commit -q -m one
+git -C "$t/up" tag v1.0.0
+dl_git -C "$t/up" commit -q --allow-empty -m two
+ln -s "$(command -v jq)" "$t/few/jq"
+printf '#!/bin/sh\necho v18.19.1\n' > "$t/bin/node"
+printf '#!/bin/sh\necho "[]"\n' > "$t/bin/claude"
+printf '#!/bin/sh\necho "SWEEP-ERROR (forge) PR listing unavailable"\nexit 1\n' > "$t/bin/sweep"
+chmod +x "$t/bin/node" "$t/bin/claude" "$t/bin/sweep"
+printf '{\n  "devDependencies": {\n    "pele": "1.13.0"\n  }\n}\n' > "$t/site/package.json"
+printf '26\n' > "$t/nvmrc"
+dl_answers() { cp "$REPO_ROOT/docs/setup/profiles/adopter-project.install-profile.json" "$t/home/.claude/himmel/install-profile.json"; }
+dl_record() { HIMMEL_PROVENANCE_DIR="$t/prov" node "$REPO_ROOT/scripts/himmelctl/lib/provenance.js" begin --writer himmelctl --target "$1" --root "$dl" -- install "${@:2}" >/dev/null; }
+dl_fresh() {
+    rm -rf "$dl" "$t/prov" "$t/extra"
+    mkdir -p "$t/prov"
+    git clone -q "$t/up" "$dl"
+    git -C "$dl" remote set-url origin https://github.com/example/Repo.git
+    ln -s "$REPO_ROOT/scripts" "$dl/scripts"
+    dl_answers
+    dl_record "$t/project" --scope project
+}
+dl_run() {
+    local only="$1"; shift
+    env -u CI -u GITHUB_ACTIONS -u DOCTOR_C65_SKIP -u MEMDIR -u CLAUDE_CONFIG_DIR NODE_MAJOR_DRIFT_OK=0 \
+        PATH="$t/bin:$PATH" HOME="$t/home" CLAUDE_DIR="$t/home/.claude" HIMMEL_PROVENANCE_DIR="$t/prov" DOCTOR_UNAME=Linux \
+        DOCTOR_NVMRC="$t/nvmrc" HIMMEL_DOCTOR_UV="$t/none" HIMMEL_DOCTOR_SHFMT="$t/none" HIMMEL_DOCTOR_GH="$t/none" \
+        HIMMEL_DOCTOR_CLAUDE_BIN="$t/bin/claude" DOCTOR_SWEEP_HEALTH_SCRIPT="$t/bin/sweep" HIMMEL_SITE_DIR="$t/site" \
+        HIMMEL_DOCTOR_PROGRAM_PATH="$t/few" "$@" bash "$DOC" --no-color --root "$dl" --only "$only" 2>&1
+}
+dl_all=C20,C32,C38,C42,C46,C65,C78,C139,C147,C152,C155
+dl_rows="FAIL:C20-node WARN:C32-main-ref-guard WARN:C38-uv WARN:C42-sweep-health WARN:C46-plugin-enabled-missing FAIL:C65-git-hooks WARN:C65-branch-protection WARN:C139-memory-structure WARN:C147-statechart-renderer WARN:C152-tmp-reap WARN:C155-programs"
+dl_expect() {
+    local name="$1" out="$2" mode="$3" row bad=""
+    for row in $dl_rows; do
+        case "$mode" in info) grepq "$out" "^INFO ${row#*:}:" ;; *) grepq "$out" "^${row%%:*} ${row#*:}:" ;; esac || bad="$bad ${row#*:}"
+    done
+    if [ -z "$bad" ]; then pass "$name"; else fail "$name: wrong severity for$bad -> $out"; fi
+}
+dl_works() {
+    local out
+    out="$(dl_run C20,C65)"
+    if grepq "$out" '^FAIL C20-node' && grepq "$out" '^FAIL C65-git-hooks'; then pass "$1 -> FAIL C20 and FAIL C65 stay"; else fail "$1 -> $out"; fi
+}
+
+dl_fresh
+out="$(dl_run "$dl_all")"
+dl_expect "download only: every row about work on Himmel is INFO" "$out" info
+if grepq "$out" '^WARN C155-himmel-secrets'; then pass "download only: a missing part of the install itself still warns"; else fail "download only: C155-himmel-secrets -> $out"; fi
+if grepq "$out" '^WARN C78-shfmt'; then pass "download only: a missing shfmt still warns, the guards in every project need it"; else fail "download only: C78 -> $out"; fi
+git -C "$dl" checkout -q v1.0.0
+dl_expect "download only on a release tag, as the update leaves it: INFO" "$(dl_run "$dl_all")" info
+
+write_guardrail_settings "$t/home/.claude" "$t/gone/node"
+out="$(dl_run C1,C20 PATH="$PATH")"; rc=$?
+if [ "$rc" -eq 1 ] && grepq "$out" '^FAIL C1-guardrail'; then pass "download only with a broken install -> still FAIL"; else fail "download only, broken install -> rc=$rc $out"; fi
+printf '{"enabledPlugins":{"mine@himmel":true}}\n' > "$t/home/.claude/settings.json"
+out="$(dl_run C46)"
+if grepq "$out" '^WARN C46-plugin-enabled-missing' && grepq "$out" -F 'mine@himmel'; then pass "download only: a plugin missing from the user's own settings still warns"; else fail "download only, own plugin -> $out"; fi
+rm -f "$t/home/.claude/settings.json"
+
+dl_fresh; git -C "$dl" branch feat/mine
+dl_expect "the same checkout with an own branch: today's severities" "$(dl_run "$dl_all")" today
+dl_fresh; git -C "$dl" worktree add -q --detach "$t/extra"
+dl_works "an extra worktree"
+dl_fresh; dl_git -C "$dl" commit -q --allow-empty -m mine
+dl_works "an own commit on main"
+dl_fresh; printf '{}\n' > "$dl/.claude/settings.json"
+dl_works "an uncommitted edit"
+dl_fresh; git -C "$t/up" tag -d v1.0.0 >/dev/null; git -C "$dl" tag -d v1.0.0 >/dev/null; git -C "$dl" checkout -q --detach HEAD~1
+dl_works "a detached HEAD on no tag"
+dl_fresh; mkdir -p "$dl/.git/hooks"; printf '#!/bin/sh\nexit 0\n' > "$dl/.git/hooks/reference-transaction"
+dl_works "a git hook already set up"
+dl_fresh; dl_record "$dl" --scope user
+dl_works "an install recorded with the checkout as its target"
+dl_fresh; rm -rf "$t/prov"
+dl_works "no install record"
+dl_fresh; printf 'broken\n' >> "$t/prov/provenance.jsonl"
+dl_works "an unreadable install record"
+dl_fresh; rm -f "$t/home/.claude/himmel/install-profile.json"
+dl_works "no install answers"
+dl_fresh; printf 'broken\n' > "$t/home/.claude/himmel/install-profile.json"
+dl_works "unreadable install answers"
+dl_fresh; jq '.devOverlay = true' "$REPO_ROOT/docs/setup/profiles/adopter-project.install-profile.json" > "$t/home/.claude/himmel/install-profile.json"
+dl_works "answers that chose to work on Himmel"
 rm -rf "$t"
 
 if [ "$failures" -eq 0 ]; then echo "ALL PASS"; exit 0; else echo "$failures FAILURE(S)"; exit 1; fi

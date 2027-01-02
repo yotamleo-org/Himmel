@@ -43,7 +43,8 @@ exit 91
 STUB
 cat > "$tmp/bin/jira" <<'STUB'
 #!/usr/bin/env bash
-[ "$1" = get ] && case "$2" in @@KP@@-6352|@@KP@@-1) printf '%s\tBug\tTo Do\tt\n' "$2"; exit 0 ;; esac
+[ "$1" = get ] && case "$2" in @@KP@@-6352|@@KP@@-1) case " $* " in *" --json "*) printf '{"key":"%s","fields":{"labels":[]}}\n' "$2"; exit 0 ;; esac
+    printf '%s\tBug\tTo Do\tt\n' "$2"; exit 0 ;; esac
 echo "Issue does not exist" >&2; exit 1
 STUB
 sed -i.kpbak "s/@@KP@@/$KP/g" "$tmp/bin/jira"; rm -f "$tmp/bin/jira".kpbak  # prim-ok: test fixture placeholder fill

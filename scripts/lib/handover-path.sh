@@ -183,7 +183,7 @@ _arm_cache_dir_gc() {
             [ -e "$_entry" ] || continue
             if [ -f "$_entry" ]; then
                 case "${_entry##*/}" in
-                    identity|cygpath-avail) ;;
+                    identity) ;;
                     *) _looks_ours=0 ;;
                 esac
             else

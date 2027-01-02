@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -uo pipefail
+if type -P jq >/dev/null 2>&1; then jq() { HOME=/dev/null command jq "$@"; }; fi
 
 root=$(git rev-parse --show-toplevel) || exit 2
 cd "$root" || exit 2
@@ -13,6 +14,11 @@ if [ "${1:-}" = --base ]; then
     git rev-parse -q --verify "$from^{commit}" > /dev/null || { echo "check-ruff: cannot read $from" >&2; exit 2; }
 fi
 
+command -v "${RUFF_BIN:-ruff}" > /dev/null || {
+    pin=.github/ci-image/requirements-ruff.txt
+    echo "check-ruff: ruff is missing; install the pinned version: uv tool install $(grep -oE '^ruff==[0-9.]+' "$pin") (the pin is in $pin)" >&2
+    exit 2
+}
 json=$(git ls-files -z -- '*.py' '*.pyi' |
     xargs -0 "${RUFF_BIN:-ruff}" check --config "$here/ruff.toml" --no-cache --exit-zero --output-format=json) || {
     echo "check-ruff: ruff did not run" >&2

@@ -530,8 +530,8 @@ admission)
     adm "$w"; ok "wallet: a free start" rc_is 0
     adm "$w | .wallet.balanceDollars = 0"; ok "wallet: a free start with an empty wallet" rc_is 0
     adm "$w | .nextStartDollars = 0.5 | .starts.day.used = 75"; ok "wallet: a paid start past the day of the plan" rc_is 0
-    refuses "$w | .nextStartDollars = 0.5 | .wallet.balanceDollars = 0" wallet-empty
-    refuses "$w | .nextStartDollars = 6" wallet-empty
+    refuses "$w | .nextStartDollars = 0.5 | .wallet.balanceDollars = 0" "starts-used-up: the included starts are used, and the wallet does not cover a paid start"
+    refuses "$w | .nextStartDollars = 6" "starts-used-up: the included starts are used, and the wallet does not cover a paid start"
     refuses "$w | .wallet.balanceDollars = 9" wallet-changed
     refuses "$w | .keepGoing.enabled = true" extra-starts-not-wallet
     refuses "$w | del(.wallet)" missing-counter
@@ -1789,7 +1789,7 @@ paid100-b7-wallet)
         good_limits
     done <<'ROWS'
 extra-starts-not-wallet|.keepGoing.enabled = true
-wallet-empty|.wallet.balanceDollars = 0
+starts-used-up: the included starts are used, and the wallet does not cover a paid start|.wallet.balanceDollars = 0
 wallet-changed|.wallet.balanceDollars = 9
 missing-counter|del(.startLimitsWithWallet)
 ROWS

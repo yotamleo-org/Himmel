@@ -29,6 +29,7 @@
     {"glob":".claude/commands/cr-scores.md","audience":"adopter","why":"v1 PORTABLE_FILES (adopt.sh), non-guard"},
     {"glob":".claude/commands/cr-tune.md","audience":"adopter","why":"v1 PORTABLE_FILES (adopt.sh), non-guard"},
     {"glob":".claude/commands/handover-resume.md","audience":"adopter","why":"v1 PORTABLE_FILES (adopt.sh), non-guard"},
+    {"glob":"templates/project-skills/**","audience":"adopter","why":"project skills the install places (adopt.sh)"},
     {"glob":".claude/commands/stop.md","audience":"adopter","why":"v1 PORTABLE_FILES (adopt.sh), non-guard"},
     {"glob":"scripts/afk/build-plan.sh","audience":"adopter","why":"v1 PORTABLE_FILES (adopt.sh), non-guard"},
     {"glob":"scripts/afk/morning-report.default.tmpl","audience":"adopter","why":"v1 PORTABLE_FILES (adopt.sh), non-guard"},

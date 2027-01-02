@@ -696,7 +696,7 @@ def percentile(sorted_vals, pct):
     return round(float(sorted_vals[idx]), 3)
 
 
-def main(argv=None):
+def _parse_args(argv):
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--input-jsonl", default=None, help="Input findings JSONL file (or - for stdin).")
     ap.add_argument("--panel-markdown", default=None, help="Parse findings from critic-panel Markdown file.")
@@ -731,7 +731,78 @@ def main(argv=None):
         default=None,
         help="Optional JSONL of prior disproved findings for re-raise tagging.",
     )
-    args = ap.parse_args(argv)
+    return ap.parse_args(argv)
+
+
+def _load_input_rows(args, exp_mod):
+    if args.panel_markdown:
+        rows = parse_panel_markdown(args.panel_markdown)
+    elif args.input_jsonl == "-":
+        rows = [json.loads(ln) for ln in sys.stdin if ln.strip()]
+    else:
+        with open(args.input_jsonl, encoding="utf-8") as fh:
+            rows = [json.loads(ln) for ln in fh if ln.strip()]
+
+    if args.repo and args.head:
+        enrich_rows_from_git(rows, args.repo, args.head, exp_mod)
+    return rows
+
+
+def _load_prior_disproved(args, exp_mod):
+    prior_disproved = set()
+    for raw_pair in args.prior_disproved_claim:
+        if "|" in raw_pair:
+            fp, cl = raw_pair.split("|", 1)
+            prior_disproved.add(normalize_claim_pair_key(fp, cl, exp_mod))
+    if args.prior_disproved_jsonl and os.path.isfile(args.prior_disproved_jsonl):
+        with open(args.prior_disproved_jsonl, encoding="utf-8") as fh:
+            for ln in fh:
+                if ln.strip():
+                    pr = json.loads(ln)
+                    if pr.get("verdict") == "disproved" or pr.get("label") == 0:
+                        prior_disproved.add(
+                            normalize_claim_pair_key(
+                                pr.get("file_path") or pr.get("file"),
+                                pr.get("claim_text") or pr.get("text"),
+                                exp_mod,
+                            )
+                        )
+    return prior_disproved
+
+
+def _open_backend(args, model_dir, onnx_file, tok_file):
+    if args.backend == "stub":
+        return StubBackend(model_dir, threshold_override=args.threshold), "active_stub", 0
+    if args.backend in ("auto", "onnx"):
+        if os.path.isfile(onnx_file) and os.path.isfile(tok_file):
+            if (
+                importlib.util.find_spec("onnxruntime") is not None
+                and importlib.util.find_spec("tokenizers") is not None
+            ):
+                return OnnxCrossEncoderBackend(model_dir, threshold_override=args.threshold), "active_onnx_int8_cpu", 0
+            if args.backend == "onnx":
+                sys.stderr.write("prefilter-rerank: onnxruntime/tokenizers unavailable\n")
+                return None, None, 2
+            return None, "noop_missing_runtime", 0
+        if args.backend == "onnx":
+            sys.stderr.write(f"prefilter-rerank: missing model_int8.onnx or tokenizer.json in {model_dir}\n")
+            return None, None, 2
+    return None, "noop_missing_weights", 0
+
+
+def _load_scope_head(model_dir):
+    scope_cfg = os.path.join(model_dir, "scope_creep.json")
+    if not os.path.isfile(scope_cfg):
+        return None
+    try:
+        return ScopeCreepHead(scope_cfg)
+    except (OSError, ValueError, TypeError, AttributeError):
+        sys.stderr.write("prefilter-rerank: scope_creep.json unreadable; shadow_scope_creep stays null\n")
+        return None
+
+
+def main(argv=None):
+    args = _parse_args(argv)
     mode = os.environ.get(MODE_ENV, "active")
     if mode not in ("active", "shadow"):
         sys.stderr.write("prefilter-rerank: unknown " + MODE_ENV + " (want active or shadow); using shadow mode\n")
@@ -759,67 +830,12 @@ def main(argv=None):
 
     block_outbound_network()
     exp_mod = load_exporter_helpers()
-
-    if args.panel_markdown:
-        rows = parse_panel_markdown(args.panel_markdown)
-    elif args.input_jsonl == "-":
-        rows = [json.loads(ln) for ln in sys.stdin if ln.strip()]
-    else:
-        with open(args.input_jsonl, encoding="utf-8") as fh:
-            rows = [json.loads(ln) for ln in fh if ln.strip()]
-
-    if args.repo and args.head:
-        enrich_rows_from_git(rows, args.repo, args.head, exp_mod)
-
-    prior_disproved = set()
-    for raw_pair in args.prior_disproved_claim:
-        if "|" in raw_pair:
-            fp, cl = raw_pair.split("|", 1)
-            prior_disproved.add(normalize_claim_pair_key(fp, cl, exp_mod))
-    if args.prior_disproved_jsonl and os.path.isfile(args.prior_disproved_jsonl):
-        with open(args.prior_disproved_jsonl, encoding="utf-8") as fh:
-            for ln in fh:
-                if ln.strip():
-                    pr = json.loads(ln)
-                    if pr.get("verdict") == "disproved" or pr.get("label") == 0:
-                        prior_disproved.add(
-                            normalize_claim_pair_key(
-                                pr.get("file_path") or pr.get("file"),
-                                pr.get("claim_text") or pr.get("text"),
-                                exp_mod,
-                            )
-                        )
-
-    backend = None
-    backend_status = "noop_missing_weights"
-
-    if args.backend == "stub":
-        backend = StubBackend(model_dir, threshold_override=args.threshold)
-        backend_status = "active_stub"
-    elif args.backend in ("auto", "onnx"):
-        if os.path.isfile(onnx_file) and os.path.isfile(tok_file):
-            if (
-                importlib.util.find_spec("onnxruntime") is not None
-                and importlib.util.find_spec("tokenizers") is not None
-            ):
-                backend = OnnxCrossEncoderBackend(model_dir, threshold_override=args.threshold)
-                backend_status = "active_onnx_int8_cpu"
-            elif args.backend == "onnx":
-                sys.stderr.write("prefilter-rerank: onnxruntime/tokenizers unavailable\n")
-                return 2
-            else:
-                backend_status = "noop_missing_runtime"
-        elif args.backend == "onnx":
-            sys.stderr.write(f"prefilter-rerank: missing model_int8.onnx or tokenizer.json in {model_dir}\n")
-            return 2
-
-    scope_cfg = os.path.join(model_dir, "scope_creep.json")
-    scope_head = None
-    if os.path.isfile(scope_cfg):
-        try:
-            scope_head = ScopeCreepHead(scope_cfg)
-        except (OSError, ValueError, TypeError, AttributeError):
-            sys.stderr.write("prefilter-rerank: scope_creep.json unreadable; shadow_scope_creep stays null\n")
+    rows = _load_input_rows(args, exp_mod)
+    prior_disproved = _load_prior_disproved(args, exp_mod)
+    backend, backend_status, backend_rc = _open_backend(args, model_dir, onnx_file, tok_file)
+    if backend_rc:
+        return backend_rc
+    scope_head = _load_scope_head(model_dir)
 
     backend_calibration = backend.calibration_status if backend is not None else "not_scored"
     latencies_ms = []

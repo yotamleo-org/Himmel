@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# test-wizard-bootstrap.sh: hermetic tests for scripts/himmelctl/bootstrap.sh (darwin brew / linux apt) against a throwaway repo-root fixture.
+# test-wizard-bootstrap.sh: hermetic tests for scripts/himmelctl/bootstrap.sh against a throwaway repo-root fixture.
 
 set -euo pipefail
 
@@ -55,47 +55,16 @@ fs.appendFileSync(
 STUB
 }
 
-build_sudo_stub() {
-  local _dir="$1" _restore="$2"
-  cat > "$_dir/sudo" <<STUB
-#!/usr/bin/env bash
-printf 'sudo: %s\n' "\$*" >> "$_dir/install-calls.log"
-STUB
-  if [ "$_restore" = "1" ]; then
-    cat >> "$_dir/sudo" <<STUB
-ln -sf "$node_bin" "$_dir/node" 2>/dev/null || cp "$node_bin" "$_dir/node"
-chmod +x "$_dir/node" 2>/dev/null || true
-STUB
-  fi
-  echo 'exit 0' >> "$_dir/sudo"
-  chmod +x "$_dir/sudo"
-  build_brew_stub "$_dir" "$_restore" 0
+build_installer_stubs() {
+  local _t
+  for _t in "$@"; do
+    printf '#!/usr/bin/env bash\nprintf "%s: %%s\\n" "$*" >> "%s/install-calls.log"\n' "$_t" "$stub" > "$stub/$_t"
+    chmod +x "$stub/$_t"
+  done
 }
 
-build_brew_stub() {
-  local _dir="$1" _restore="$2" _rc="$3"
-  cat > "$_dir/brew" <<STUB
-#!/usr/bin/env bash
-printf 'brew: %s\n' "\$*" >> "$_dir/install-calls.log"
-STUB
-  if [ "$_restore" = "1" ]; then
-    cat >> "$_dir/brew" <<STUB
-ln -sf "$node_bin" "$_dir/node" 2>/dev/null || cp "$node_bin" "$_dir/node"
-chmod +x "$_dir/node" 2>/dev/null || true
-STUB
-  fi
-  echo "exit $_rc" >> "$_dir/brew"
-  chmod +x "$_dir/brew"
-}
-
-build_aptget_stub() {
-  local _dir="$1"
-  cat > "$_dir/apt-get" <<'STUB'
-#!/usr/bin/env bash
-exit 0
-STUB
-  chmod +x "$_dir/apt-get"
-}
+needs="$work/needs"; mkdir -p "$needs"
+for t in t3 git codex jq python3 gitleaks shfmt; do printf '#!/bin/sh\nexit 0\n' > "$needs/$t"; chmod +x "$needs/$t"; done
 
 stubA="$work/shA"; mkdir -p "$stubA"
 cA=$(build_path "$stubA" uname node -- )
@@ -115,134 +84,57 @@ grep -q '^bin.js: install --default-scope user$' "$fixtureA/scripts/himmelctl/bi
   && fail "caseA(sh): node-present short-circuit must NOT invoke the platform installer"
 echo "ok: caseA(sh) node present -> short-circuits straight to hand-off, installer never invoked"
 
-stubB="$work/shB"; mkdir -p "$stubB"
-build_sudo_stub "$stubB" 0
-cB=$(build_path "$stubB" uname dirname bash ln cp -- node)
-fixtureB="$work/shB-fixture"; build_bin_js_fixture "$fixtureB"
-set +e
-out=$(PATH="$cB" HIMMELCTL_REPO_ROOT="$fixtureB" \
-      "$bash_bin" "$bootstrap_sh" --dry-run 2>&1); rc=$?
-set -e
-[ "$rc" -eq 0 ] || fail "caseB(sh): --dry-run should exit 0 (got rc=$rc): $out"
-grepq "$out" 'install plan' \
-  || fail "caseB(sh): expected the install-plan line (got: $out)"
-grepq "$out" 'hand-off after install' \
-  || fail "caseB(sh): expected the hand-off line (got: $out)"
-[ -f "$stubB/install-calls.log" ] \
-  && fail "caseB(sh): --dry-run must NOT invoke the installer"
-[ -f "$fixtureB/scripts/himmelctl/bin-js-calls.log" ] \
-  && fail "caseB(sh): --dry-run must NOT invoke bin.js"
-echo "ok: caseB(sh) --dry-run node-absent -> plan+hand-off printed, nothing mutated"
 
-stubC="$work/shC"; mkdir -p "$stubC"
-build_sudo_stub "$stubC" 0
-build_aptget_stub "$stubC"
-cC=$(build_path "$stubC" uname dirname bash ln cp -- node)
-fixtureC="$work/shC-fixture"; build_bin_js_fixture "$fixtureC"
 set +e
-out=$(PATH="$cC" HIMMELCTL_REPO_ROOT="$fixtureC" \
-      "$bash_bin" "$bootstrap_sh" 2>&1); rc=$?
+out=$(PATH="$cA" HIMMELCTL_REPO_ROOT="$fixtureA" "$bash_bin" "$bootstrap_sh" --dry-run 2>&1); rc=$?
 set -e
-[ "$rc" -ne 0 ] || fail "caseC(sh): node-still-absent-after-install should exit nonzero (got rc=$rc): $out"
-[ -f "$stubC/install-calls.log" ] \
-  || fail "caseC(sh): expected the installer to have been invoked (out: $out)"
-reruns=$(printf '%s' "$out" | grep -c 're-run')
-[ "$reruns" -eq 1 ] \
-  || fail "caseC(sh): expected exactly ONE re-run line, got $reruns (out: $out)"
-[ -f "$fixtureC/scripts/himmelctl/bin-js-calls.log" ] \
-  && fail "caseC(sh): must NOT chain to bin.js when node is still unresolvable"
-echo "ok: caseC(sh) node absent, install doesn't refresh PATH -> single re-run line, no blind chain"
+[ "$rc" -eq 0 ] || fail "caseA2: a preview with node should exit 0 (got rc=$rc): $out"
+grep -q '^bin.js: install --dry-run$' "$fixtureA/scripts/himmelctl/bin-js-calls.log" \
+  || fail "caseA2: the preview must be the installer's own preview"
+echo "ok: caseA2 node present, --dry-run -> the installer's own preview"
 
-stubD="$work/shD"; mkdir -p "$stubD"
-build_sudo_stub "$stubD" 1
-build_aptget_stub "$stubD"
-cD=$(build_path "$stubD" uname dirname bash ln cp -- node)
-fixtureD="$work/shD-fixture"; build_bin_js_fixture "$fixtureD"
-set +e
-out=$(PATH="$cD" HIMMELCTL_REPO_ROOT="$fixtureD" \
-      "$bash_bin" "$bootstrap_sh" 2>&1); rc=$?
-set -e
-[ "$rc" -eq 0 ] || fail "caseD(sh): should exit 0 once node becomes resolvable (got rc=$rc): $out"
-[ -f "$stubD/install-calls.log" ] \
-  || fail "caseD(sh): expected the installer to have been invoked (out: $out)"
-[ -f "$fixtureD/scripts/himmelctl/bin-js-calls.log" ] \
-  || fail "caseD(sh): expected bin.js to be chained to once node is resolvable (out: $out)"
-grep -q 'install' "$fixtureD/scripts/himmelctl/bin-js-calls.log" \
-  || fail "caseD(sh): expected bin.js invoked with the 'install' arg"
-echo "ok: caseD(sh) node absent, install refreshes PATH -> chains to bin.js"
+without_node() {
+  local _path="$1"; shift
+  set +e
+  out=$(unset T3CODE_HOME; PATH="$_path" HOME="$work/empty-home" HIMMELCTL_REPO_ROOT="$fixture" "$bash_bin" "$bootstrap_sh" "$@" 2>&1); rc=$?
+  set -e
+  [ ! -e "$stub/install-calls.log" ] || fail "$label: something was installed: $(cat "$stub/install-calls.log")"
+  [ ! -e "$fixture/scripts/himmelctl/bin-js-calls.log" ] || fail "$label: the installer was started without node"
+  [ -z "$(find "$work/empty-home" -type f)" ] || fail "$label: a file was written in the home folder"
+}
+stub="$work/shB"; fixture="$work/shB-fixture"; mkdir -p "$stub" "$work/empty-home"; build_bin_js_fixture "$fixture"
+build_installer_stubs sudo brew apt-get
+no_node=$(build_path "$stub" uname dirname bash -- node t3 git claude codex agy gemini grok jq python3 gitleaks shfmt)
+if [ "$(uname -s)" = Darwin ]; then node_part='node (brew install node)'; all_part='node jq python3 gitleaks shfmt (brew install node jq python3 gitleaks shfmt)'
+else node_part='nodejs npm (sudo apt-get install -y nodejs npm)'; all_part='nodejs npm jq python3 gitleaks shfmt (sudo apt-get install -y nodejs npm jq python3 gitleaks shfmt)'; fi
+begin='bootstrap: Himmel needs T3 Code, git, at least one agent and a few programs. Nothing was installed. Install '
+end='; then open a new terminal and run the same command again.'
 
-stubF="$work/shF"; mkdir -p "$stubF"
-build_sudo_stub "$stubF" 0
-cF=$(build_path "$stubF" uname dirname bash ln cp -- node)
-fixtureF="$work/shF-fixture"; build_bin_js_fixture "$fixtureF"
-set +e
-out=$(PATH="$cF" HIMMELCTL_REPO_ROOT="$fixtureF" \
-      "$bash_bin" "$bootstrap_sh" --dry-run 2>&1); rc=$?
-set -e
-[ "$rc" -eq 0 ] || fail "caseF(sh): --dry-run should exit 0 (got rc=$rc): $out"
-case "$(uname -s)" in
-  Darwin)
-    grepq "$out" -E 'install plan: brew install node bun' \
-      || fail "caseF(sh,darwin): expected 'brew install node bun' in the plan (got: $out)"
-    ;;
-  *)
-    grepq "$out" -E 'install plan: sudo apt-get install -y nodejs npm$' \
-      || fail "caseF(sh,non-darwin): expected 'sudo apt-get install -y nodejs npm' in the plan (got: $out)"
-    grepq "$out" -i 'bun' \
-      && fail "caseF(sh,non-darwin): the apt plan/dry-run preview must NOT mention bun (got: $out)"
-    ;;
-esac
-echo "ok: caseF(sh) install plan no longer asks apt for a nonexistent bun package"
+label="caseB only node missing"; without_node "$needs:$no_node"
+if [ "$rc" -ne 1 ] || [ "$out" != "$begin$node_part$end" ]; then fail "$label: got rc=$rc: $out"; fi
+echo "ok: $label -> named with its line, nothing installed"
 
-stubG="$work/shG"; mkdir -p "$stubG"
-build_aptget_stub "$stubG"
-cat > "$stubG/sudo" <<STUB
-#!/usr/bin/env bash
-printf 'sudo: %s\n' "\$*" >> "$stubG/install-calls.log"
-exit 1
-STUB
-chmod +x "$stubG/sudo"
-build_brew_stub "$stubG" 0 1
-cG=$(build_path "$stubG" uname dirname bash ln cp -- node)
-fixtureG="$work/shG-fixture"; build_bin_js_fixture "$fixtureG"
-set +e
-out=$(PATH="$cG" HIMMELCTL_REPO_ROOT="$fixtureG" \
-      "$bash_bin" "$bootstrap_sh" 2>&1); rc=$?
-set -e
-[ "$rc" -ne 0 ] || fail "caseG(sh): a genuinely failed install should exit non-zero (got rc=$rc): $out"
-[ -f "$stubG/install-calls.log" ] \
-  || fail "caseG(sh): expected the installer to have been invoked (out: $out)"
-grepq "$out" 'node install failed' \
-  || fail "caseG(sh): expected the 'node install failed' message (got: $out)"
-grepq "$out" 're-run' \
-  && fail "caseG(sh): a genuine install failure must abort BEFORE the re-run/PATH-refresh message (got: $out)"
-[ -f "$fixtureG/scripts/himmelctl/bin-js-calls.log" ] \
-  && fail "caseG(sh): a genuine install failure must NOT chain to bin.js"
-echo "ok: caseG(sh) a genuinely failed apt/brew install -> 'node install failed' printed, aborts immediately, no chain"
+label="caseC a preview without node"; without_node "$needs:$no_node" --dry-run
+if [ "$rc" -ne 0 ] || [ "$out" != "$begin$node_part$end" ]; then fail "$label: got rc=$rc: $out"; fi
+echo "ok: $label -> the same sentence"
 
-stubH="$work/shH"; mkdir -p "$stubH"
-build_sudo_stub "$stubH" 0
-cH=$(build_path "$stubH" dirname bash -- node apt-get)
-cat > "$stubH/uname" <<STUB
-#!/usr/bin/env bash
-[ "\$1" = "-s" ] && { echo "Linux"; exit 0; }
-[ "\$1" = "-r" ] && { echo "99.0-fake"; exit 0; }
-exec /usr/bin/uname "\$@"
-STUB
-chmod +x "$stubH/uname"
-fixtureH="$work/shH-fixture"; build_bin_js_fixture "$fixtureH"
+mkdir -p "$work/empty-home/.claude/himmel"
+label="caseD everything missing"; without_node "$no_node"
+if [ "$rc" -ne 1 ] || ! grepq "$out" -F "$all_part$end"; then fail "$label: got rc=$rc: $out"; fi
+said=$(sed -n 's/^bootstrap: \(Himmel needs.*overview)\).*/\1/p' <<<"$out")
+[ -n "$said" ] || fail "$label: no agent named: $out"
+mkdir -p "$work/shD-project"
 set +e
-out=$(PATH="$cH" HIMMELCTL_REPO_ROOT="$fixtureH" \
-      "$bash_bin" "$bootstrap_sh" 2>&1); rc=$?
+ctl=$(unset T3CODE_HOME; cd "$work/shD-project" && PATH="$no_node" HOME="$work/empty-home" HIMMELCTL_CACHE_DIR="$work/shD-cache" HIMMEL_LUNA_CONFIG_PATH="$work/shD-cache/luna-config.json" HIMMEL_USER_SCOPE_INSTALL=0 "$node_bin" "$repo_root/scripts/himmelctl/bin.js" install --scope project </dev/null 2>&1)
 set -e
-[ "$rc" -ne 0 ] || fail "caseH(sh): a non-Darwin host without apt-get should fail closed (got rc=$rc): $out"
-grepq "$out" -i 'install Node.js' \
-  || fail "caseH(sh): expected the 'install Node.js >=18 manually' pointer (got: $out)"
-grepq "$out" -i 'Linux' \
-  || fail "caseH(sh): expected the detected platform named in the message (got: $out)"
-[ -f "$stubH/install-calls.log" ] \
-  && fail "caseH(sh): the installer (sudo apt-get) must NOT be invoked when apt-get is absent (got: $out)"
-echo "ok: caseH(sh) non-Darwin host without apt-get -> fail-closed manual-install pointer, no sudo apt-get"
+[ "$(sed -n 's/^himmelctl: \(Himmel needs.*overview)\).*/\1/p' <<<"$ctl")" = "$said" ] || fail "$label: the installer and the bootstrap must say the same (got: $ctl)"
+echo "ok: $label -> one sentence, the installer's own, nothing installed"
+
+rm "$stub/apt-get" "$stub/brew"
+label="caseE no package manager that we know"; without_node "$needs:$(scrub_path "$no_node" apt-get brew)"
+if [ "$(uname -s)" = Darwin ]; then want='(Homebrew from https://brew.sh, then brew install node)'; else want='nodejs npm (with the package manager of your computer)'; fi
+if [ "$rc" -ne 1 ] || ! grepq "$out" -F "$want"; then fail "$label: got rc=$rc: $out"; fi
+echo "ok: $label -> says so"
 
 dirW="$(mktemp -d)" || exit 1
 preloadW="$dirW/force-platform.js"

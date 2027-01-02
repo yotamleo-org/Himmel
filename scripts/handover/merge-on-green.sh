@@ -13,13 +13,10 @@
 # `bash <anchor>/scripts/handover/merge-on-green.sh`: it matches the generated
 # `Bash(bash <anchor>/scripts/handover/merge-on-green.sh:*)` rule as plain text.
 # The relative spelling `bash scripts/handover/merge-on-green.sh` from a
-# worktree root is admitted by guard-pr-check-literal.sh when this copy equals
-# the anchor's or, on a branch behind main that never touched it, its
-# merge-base's, and it hands off to the anchor's own copy on a relative entry.
+# worktree root hands off to the anchor's own copy.
 # The spelling that goes through the HIMMEL_REPO variable carries a shell
 # expansion, so no allow rule can match it and the auto-mode classifier decides
-# it run to run; guard-pr-check-literal.sh refuses that spelling in himmel
-# sessions and prints the literal — never a raw
+# it run to run. Never a raw
 # `gh pr merge` (still classifier-blocked) and never a permission widening.
 # It merges ONLY on: opt-in (ARMAUTOMERGE=1) AND a PRIVATE github repo
 # — or, the ONE configured public origin, live-verified under
@@ -90,7 +87,7 @@
 # on the PR's head branch — plain `git worktree remove`, never
 # --force; a dirty, locked, tip-moved or own-cwd tree is reported and kept, and
 # an IN-USE tree (a live process holding it) is now detected up
-# front and skipped rather than let git's non-atomic-on-Windows remove gut it —
+# front and skipped rather than let git's remove gut it —
 # a remove that still fails part-way through is reported as `gutted`, never as
 # "kept". The outcome rides the MERGED audit line as
 # `prune=<outcome> branch=<outcome>` and NEVER changes the exit code.
@@ -178,7 +175,7 @@
 #       verdict cannot be read, also read again before the retry of a merge refused while a required check restarted;
 #       (3) solo mode (git config himmel.mergeMode) is set to a value other than 'solo', or to 'solo' under
 #       HIMMEL_CONSOLE_LEG or in the himmel clone (the PR's repo carries
-#       chief-kit/go.sh, or the anchor does and its origin does not name
+#       the chief kit, or the anchor does and its origin does not name
 #       another github.com repo) — checked after check-ci, before any merge
 #       call, on --dry-run too (see the solo-mode and chief-GO gates below); (4) the verified GO's contract=
 #       cannot be read, is contract=no while --jira-transition is passed, or is absent (a legacy GO) from
@@ -1222,10 +1219,17 @@ if ! declare -F agy_lane_role >/dev/null 2>&1; then
     exit 17
 fi
 
+holds_chief_kit() {
+    local f
+    for f in go.sh chief-wait.sh ready-check.sh worker-token.sh; do
+        [ ! -e "$1/scripts/handover/chief-kit/$f" ] || return 0
+    done
+    return 1
+}
 for_himmel() {
     local origin
-    [ ! -e "$pr_repo_root/scripts/handover/chief-kit/go.sh" ] || return 0
-    [ -e "$himmel_repo/scripts/handover/chief-kit/go.sh" ] || return 1
+    ! holds_chief_kit "$pr_repo_root" || return 0
+    holds_chief_kit "$himmel_repo" || return 1
     origin=$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR git -C "$himmel_repo" config --local --get remote.origin.url) || origin=""
     origin=${origin%/}; origin=${origin%.git}
     case "$origin" in
@@ -1262,7 +1266,7 @@ if [ "$solo_set" = 1 ]; then
             || solo_refuse solo-chief-worker "the chief-worker marker cannot be read"
         ! chief_worker || solo_refuse solo-chief-worker "a chief worker merges only on its chief's GO"
     fi
-    ! for_himmel || solo_refuse solo-himmel-clone "this checkout carries chief-kit/go.sh, or the anchor does and its origin does not name a github.com repo other than $nwo, so this is the himmel clone, which merges only on a GO"
+    ! for_himmel || solo_refuse solo-himmel-clone "this checkout carries the chief kit, or the anchor does and its origin does not name a github.com repo other than $nwo, so this is the himmel clone, which merges only on a GO"
     SOLO_TAG=" mode=solo"
 fi
 
@@ -2009,7 +2013,7 @@ if [ -r "$himmel_repo/scripts/lib/interaction-call.sh" ] && . "$himmel_repo/scri
     ic_loaded=1
 fi
 if [ "$ic_loaded" -eq 0 ]; then
-    if [ -e "$himmel_repo/scripts/handover/chief-kit/go.sh" ] && ! sr_other_repo; then
+    if holds_chief_kit "$himmel_repo" && ! sr_other_repo; then
         echo "merge-on-green: the interaction library cannot be loaded from $himmel_repo — refusing." >&2
         audit "REFUSED reason=interaction:gate-unavailable phase=early repo=$nwo pr=#$pr_num sha=$sha"
         exit 30

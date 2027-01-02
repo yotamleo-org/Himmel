@@ -1,18 +1,19 @@
-import type { FirstLineSegment, PathLevels } from '../config.js';
-import { DEFAULT_CONFIG } from '../config.js';
-import { formatAuthSegment } from '../auth.js';
-import { formatEffort } from '../effort.js';
-import { formatUsd } from '../cost.js';
-import { formatModelName, getProviderLabel, resolveModelName } from '../stdin.js';
-import { t } from '../i18n/index.js';
-import { formatTokens } from '../utils/format.js';
-import { getFileHref, safeHyperlink } from '../utils/hyperlinks.js';
-import { displayLabel, sanitizeDisplayText } from '../utils/sanitize.js';
-import { truncateString } from '../utils/truncate.js';
-import type { Frame, Layout } from './frame.js';
-import { custom, dim, label, model as modelColor, project as projectColor } from './colors.js';
-import { claudeCodeVersion, effort, sessionCostUsd, sessionDuration, sessionName } from './derive.js';
-import { vcsPart } from './vcs.js';
+import type { FirstLineSegment, PathLevels } from '../config.ts';
+import { DEFAULT_CONFIG } from '../config.ts';
+import { formatAuthSegment } from '../auth.ts';
+import { formatEffort } from '../effort.ts';
+import { formatUsd } from '../cost.ts';
+import { formatModelName, getProviderLabel, resolveModelName } from '../stdin.ts';
+import { t } from '../i18n/index.ts';
+import { formatTokens } from '../utils/format.ts';
+import { getFileHref, safeHyperlink } from '../utils/hyperlinks.ts';
+import { displayLabel, sanitizeDisplayText } from '../utils/sanitize.ts';
+import { truncateString } from '../utils/truncate.ts';
+import type { SessionTokenUsage } from '../types.ts';
+import type { Frame, Layout } from './frame.ts';
+import { custom, dim, label, model as modelColor, project as projectColor } from './colors.ts';
+import { claudeCodeVersion, effort, sessionCostUsd, sessionDuration, sessionName } from './derive.ts';
+import { vcsPart } from './vcs.ts';
 
 /** A first-line part; `key` lets projectLineOrder move it, null keeps its slot. */
 export interface Part {
@@ -157,7 +158,7 @@ export function versionPart(f: Frame): string | null {
 
 export function durationPart(f: Frame): string | null {
   const duration = f.config?.display?.showDuration === true ? sessionDuration(f) : '';
-  return labeled(f, duration && `⏱️  ${duration}`);
+  return labeled(f, duration && `⏱ ${duration}`);
 }
 
 export function extraPart(f: Frame): string | null {
@@ -205,17 +206,47 @@ export function configCountParts(f: Frame, mcpSuffix = ''): string[] {
   ].filter((part): part is string => part !== null);
 }
 
-/** `Tokens 262k (in: 6k, out: 2k, cache: 254k)` from the transcript's session totals. */
+const totalTokens = (tokens: SessionTokenUsage): number =>
+  tokens.inputTokens + tokens.outputTokens + tokens.cacheCreationTokens + tokens.cacheReadTokens;
+
+/**
+ * `Tokens 262k (in: 6k, out: 2k, cache-w: 27k, cache-r: 227k)` from the transcript's session totals, then
+ * `Last turn 48k` for the latest turn, each when its flag is on.
+ */
 export function sessionTokensSummary(f: Frame, prefix: string): string | null {
+  const display = f.config?.display;
+  const segments: string[] = [];
   const tokens = f.transcript.sessionTokens;
-  if (!tokens) return null;
-  const total = tokens.inputTokens + tokens.outputTokens + tokens.cacheCreationTokens + tokens.cacheReadTokens;
-  if (total === 0) return null;
-  const parts = [`${t('format.in')}: ${formatTokens(tokens.inputTokens)}`, `${t('format.out')}: ${formatTokens(tokens.outputTokens)}`];
-  // himmel delta: cache write and read shown as separate figures.
-  if (tokens.cacheCreationTokens > 0) parts.push(`${t('format.cacheWrite')}: ${formatTokens(tokens.cacheCreationTokens)}`);
-  if (tokens.cacheReadTokens > 0) parts.push(`${t('format.cacheRead')}: ${formatTokens(tokens.cacheReadTokens)}`);
-  return label(`${prefix} ${formatTokens(total)} (${parts.join(', ')})`, f.config?.colors);
+  if (display?.showSessionTokens && tokens && totalTokens(tokens) > 0) {
+    const parts = [`${t('format.in')}: ${formatTokens(tokens.inputTokens)}`, `${t('format.out')}: ${formatTokens(tokens.outputTokens)}`];
+    // himmel delta: cache write and read shown as separate figures.
+    if (tokens.cacheCreationTokens > 0) parts.push(`${t('format.cacheWrite')}: ${formatTokens(tokens.cacheCreationTokens)}`);
+    if (tokens.cacheReadTokens > 0) parts.push(`${t('format.cacheRead')}: ${formatTokens(tokens.cacheReadTokens)}`);
+    segments.push(`${prefix} ${formatTokens(totalTokens(tokens))} (${parts.join(', ')})`);
+  }
+  const turn = f.transcript.lastTurnTokens;
+  if (display?.showLastTurnTokens && turn && totalTokens(turn) > 0) {
+    segments.push(`${t('label.lastTurn')} ${formatTokens(totalTokens(turn))}`);
+  }
+  return segments.length > 0 ? segments.map((segment) => label(segment, f.config?.colors)).join(` ${label('│', f.config?.colors)} `) : null;
+}
+
+// A task open this long lost its completion (a crashed or killed session), so it no longer counts.
+const OPEN_TASK_STALE_MS = 12 * 60 * 60 * 1000;
+
+function runningCount(f: Frame, kind: 'agent' | 'workflow'): number {
+  return (f.transcript.openTasks ?? [])
+    .filter((task) => task.kind === kind && f.now - task.startTime.getTime() <= OPEN_TASK_STALE_MS).length;
+}
+
+/** `Agents: 2`: this session's subagents still running, shown at zero too. */
+export function agentCountPart(f: Frame): string | null {
+  return f.config?.display?.showAgentCount === true ? labeled(f, `${t('label.agents')}: ${runningCount(f, 'agent')}`) : null;
+}
+
+/** `Workflows: 1`: this session's workflows still running, shown at zero too. */
+export function workflowCountPart(f: Frame): string | null {
+  return f.config?.display?.showWorkflowCount === true ? labeled(f, `${t('label.workflows')}: ${runningCount(f, 'workflow')}`) : null;
 }
 
 export function compactionsPart(f: Frame): string | null {

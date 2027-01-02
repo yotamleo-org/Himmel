@@ -657,27 +657,8 @@ func pasteLines(a, b string) string {
 }
 
 func (g *guard) settingsNames(leaf string, globs bool) []string {
-	if !anyOf(leaf, "*?[{~:()") && !strings.HasSuffix(leaf, ".") && !strings.HasSuffix(leaf, " ") {
+	if !globs || !anyOf(leaf, "*?[{()") {
 		return nil
-	}
-	const file, local = "settings.json", "settings.local.json"
-	short := func(s string) bool {
-		s = g.fold(s)
-		return len(s) > 7 && strings.HasPrefix(s, "settin~") && isDigit(s[7:8]) && strings.HasSuffix(s[8:], ".jso")
-	}
-	var out []string
-	plain := strings.TrimRight(before(leaf, ":"), ". ")
-	switch {
-	case plain == leaf && short(leaf) || plain != leaf && short(plain):
-		out = []string{file, local}
-	case plain == leaf:
-	case g.fold(plain) == file:
-		out = []string{file}
-	case g.fold(plain) == local:
-		out = []string{local}
-	}
-	if !globs {
-		return out
 	}
 	pat := leaf
 	for {
@@ -700,10 +681,11 @@ func (g *guard) settingsNames(leaf string, globs bool) []string {
 	}
 	pat = strings.ReplaceAll(pat, "}", "*")
 	if strings.Trim(pat, "*") == "" && !hasExtendedGroup(leaf) || !anyOf(pat, "*?[") {
-		return out
+		return nil
 	}
-	for _, name := range []string{file, local} {
-		if (globber{fold: true, extended: runtime.GOOS != "darwin"}).match(pat, name) && !slices.Contains(out, name) {
+	var out []string
+	for _, name := range []string{"settings.json", "settings.local.json"} {
+		if (globber{fold: true, extended: runtime.GOOS != "darwin"}).match(pat, name) {
 			out = append(out, name)
 		}
 	}

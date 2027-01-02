@@ -269,7 +269,7 @@ printf 'T=$(mktemp.sh -d)\n' > "$f"
 assert_eq "T30f mktemp.sh is not mktemp -> ok (N333 item 3, codex-1)" "0" "$(scan_lines "$f")"
 
 f="$TMPDIR_ROOT/t31.sh"
-printf 'tmp="$(mktemp -d)"\nout="$(foo)"\nif [ "$out" = "$tmp/bin/node.exe" ]; then true; fi\n' > "$f"
+printf 'tmp="$(mktemp -d)"\nout="$(foo)"\nif [ "$out" = "$tmp/bin/node" ]; then true; fi\n' > "$f"
 assert_eq "T31 rule (c) mention-only (\$tmp embedded in a compared string) does not guard -> offending" "1" "$(scan_lines "$f")"
 
 f="$TMPDIR_ROOT/t31b.sh"
@@ -281,7 +281,7 @@ printf 'T=$(mktemp -d)\n[ "$T" ] || exit 1\n' > "$f"
 assert_eq "T31c control: bare [ \"\$T\" ] truthiness test still guards -> ok" "0" "$(scan_lines "$f")"
 
 f="$TMPDIR_ROOT/t31d.sh"
-printf 'tmp="$(mktemp -d)"\nout="$(resolve)"\nif [ "$rc" -eq 0 ] && { [ "$out" = "$tmp/bin/node.exe" ] || [ "$out" = "$tmp/bin/node" ]; }; then true; fi\n' > "$f"
+printf 'tmp="$(mktemp -d)"\nout="$(resolve)"\nif [ "$rc" -eq 0 ] && { [ "$out" = "$tmp/bin/node" ] || [ "$out" = "$tmp/node" ]; }; then true; fi\n' > "$f"
 assert_eq "T31d regression lock: test-resolve-node.sh:73 shape -> offending" "1" "$(scan_lines "$f")"
 
 f="$TMPDIR_ROOT/t31e.sh"

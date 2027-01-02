@@ -58,8 +58,8 @@ for name in $NAMES; do
   olds+=("$(list resolve --model "$name")")
   news+=("claude-$name-9-9")
 done
-olds+=("$(list list --current --family gpt | grep -- '-astra$')")
-news+=(gpt-9.9-astra)
+olds+=("$(list list --current --family gpt | grep -- '-sol$')")
+news+=(gpt-9.9-sol)
 NEW_OPUS=claude-opus-9-9
 NEW_HAIKU=claude-haiku-9-9
 before="$(picks)" || bad "the router gave no picks before the change"

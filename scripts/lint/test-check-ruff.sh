@@ -56,6 +56,8 @@ run "a line with no finding is a warning that names the refresh" 0 "WARN stale a
 findings b.py:B006 > "$tmp/findings.json"
 run "a new finding beside a stale line is red" 1 "NEW  b.py B006"
 STUB_RC=2 run "a ruff that fails is not a pass" 2 "did not run"
+mkdir -p "$repo/.github/ci-image" && printf 'ruff==1.2.3 \\\n    --hash=sha256:0\n' > "$repo/.github/ci-image/requirements-ruff.txt" || exit 1
+stub=$tmp/absent run "a missing ruff names the command that installs the pinned one" 2 "uv tool install ruff==1.2.3 (the pin is in .github/ci-image/requirements-ruff.txt)"
 
 commit() { git -C "$repo" -c user.name=t -c user.email=t@invalid commit -q --no-verify -m "$1"; }
 commit base || exit 1

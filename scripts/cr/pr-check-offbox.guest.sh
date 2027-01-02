@@ -100,14 +100,16 @@ before=$(tree_on_disk before) || die "cannot hash the checkout before the suites
 if [ "$mode" = setup ]; then
     install -m 755 "$root/dl/jq" "$run/bin/jq" && tar -xzf "$root/dl/gitleaks" --no-same-owner -C "$run/bin" gitleaks && ln -s "$(command -v python3)" "$run/bin/python" || die "cannot unpack the tools"
     env="$run/bin/pre-commit-env"
-    cat >"$run/bin/pre-commit" <<'LAUNCH' && chmod 755 "$run/bin/pre-commit" || die "cannot set up pre-commit"
+    cat <<'LAUNCH' >"$run/bin/pre-commit-python" &&
 #!/bin/sh
-exec "${0%/*}/pre-commit-env/bin/python" -I -B -m pre_commit "$@"
+exec "${0%/*}/pre-commit-env/bin/python" -I -B "$@"
 LAUNCH
+        printf '%s\n' '#!/usr/bin/env pre-commit-python' 'import runpy' 'runpy.run_module("pre_commit", run_name="__main__", alter_sys=True)' >"$run/bin/pre-commit" &&
+        chmod 755 "$run/bin/pre-commit-python" "$run/bin/pre-commit" || die "cannot set up pre-commit"
     python3 -I -m venv --without-pip --system-site-packages "$env" && site=$("$env/bin/python" -I -B -c 'import sysconfig; print(sysconfig.get_path("purelib"))') &&
         for wheel in precommit cfgv identify distlib virtualenv nodeenv filelock platformdirs pythondiscovery packaging; do unzip -oq "$root/dl/$wheel" -d "$site" || die "cannot unpack $wheel"; done &&
         rm -f "$env"/bin/[Aa]ctivate* && grep -v '^command = ' "$env/pyvenv.cfg" >"$env/pyvenv.new" && mv "$env/pyvenv.new" "$env/pyvenv.cfg" &&
-        "$run/bin/pre-commit" --version >/dev/null && "$env/bin/python" -I -B -c 'import virtualenv, nodeenv' || die "cannot set up pre-commit"
+        PATH="$run/bin:$PATH" "$run/bin/pre-commit" --version >/dev/null && "$env/bin/python" -I -B -c 'import virtualenv, nodeenv' || die "cannot set up pre-commit"
     for public in "$anchor" "$main"; do
         git -C "$mirror" cat-file -e "$public^{commit}" 2>/dev/null || git -C "$mirror" fetch -q "$url" '+refs/heads/*:refs/heads/*' || die "cannot fetch from the public repository"
         git -C "$mirror" cat-file -e "$public^{commit}" 2>/dev/null || die "the station's main commit is not public"
@@ -122,8 +124,9 @@ LAUNCH
     exit 0
 fi
 
+{ echo 'mode impacted'; sed 's/^/suite /' "$payload/list"; } >"$run/bin/keep-floor-list" || die "cannot write the list of the suites that run together"
 suite_env=(env -i PATH="$run/bin:$run/node/bin:$PATH" HOME="$run/home" TMPDIR="$run/tmp" USER="$(id -un)" LANG=C.UTF-8
-    SUITE_TIER_MODE=all SUITE_MANIFEST="$result/manifest" FAIL_LOG_DIR="$result/fail-logs"
+    SUITE_TIER_MODE=all KEEP_FLOOR_GROUP2=names KEEP_FLOOR_MANIFEST="$run/bin/keep-floor-list" SUITE_MANIFEST="$result/manifest" FAIL_LOG_DIR="$result/fail-logs"
     SUITE_LOCK_WAIT=60 SUITE_LOCK_DIR="$locks/scan" SUITE_HOST_LOCK="$locks/host" HIMMEL_SUITE_SEMAPHORE_DIR="$locks/slots"
     HIMMEL_TMP_ROOT="$run/tmp" HIMMEL_REQUIRE_SHFMT=1 GOMODCACHE="$run/bin/gomod" GOTOOLCHAIN=local ${caps[@]+"${caps[@]}"})
 [ "$("${suite_env[@]}" bash -c '. scripts/lib/suite-bwrap.sh && suite_bwrap_decide /dev/null/offbox')" = bwrap ] || jobs=1

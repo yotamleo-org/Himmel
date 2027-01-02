@@ -121,7 +121,6 @@ cmd_arm() {
         [ "$days" -gt 1 ] && dom="*/$days"
         cron_min=23; cron_hour=4; interval=$((days * 86400)); every="every $days day(s) at 04:23"
     fi
-    case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) echo "ERR librarian-cadence: cron only; Windows is parked" >&2; return 2 ;; esac
     command -v "$CRONTAB_BIN" >/dev/null 2>&1 || { echo "ERR librarian-cadence: '$CRONTAB_BIN' not on PATH" >&2; return 2; }
     cron_read || return 4
     if [ -n "$(cron_entry)" ] && [ "$force" -eq 0 ]; then

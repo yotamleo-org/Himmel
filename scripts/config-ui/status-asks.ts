@@ -38,12 +38,13 @@ const isDate = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d{
 export function liveRows(rows: LedgerRow[], closed: (key: string) => boolean): { rows: LedgerRow[]; noCause: string[] } {
   const names = new Map(rows.flatMap((r) => [r.id, ...(r.was ?? [])].map((id) => [id, r] as const)));
   const answered = new Set(rows.filter((r) => { const k = keyOf(r.key); return k !== null && !closed(k); }).map((r) => names.get(String(r.answers))?.id));
+  const answerersOf = Map.groupBy(rows, (r) => names.get(String(r.answers))?.id);
   const noCause: string[] = [];
   const live = rows.filter((r) => {
     if (r.actor !== "operator") return true;
     const source = typeof r.source_id === "string" ? r.source_id : null;
     const causes = [keyOf(r.key), keyOf(source), keyOf(names.get(source ?? "")?.key)].filter((k) => k !== null);
-    const answerers = rows.filter((a) => names.get(String(a.answers))?.id === r.id).map((a) => keyOf(a.key)).filter((k) => k !== null);
+    const answerers = (answerersOf.get(r.id) ?? []).map((a) => keyOf(a.key)).filter((k) => k !== null);
     if (causes.some(closed) || (!causes.length && answerers.length > 0 && answerers.every(closed))) return false;
     if (causes.length || source !== null || r.answers != null || answered.has(r.id)) return true;
     noCause.push(r.id);

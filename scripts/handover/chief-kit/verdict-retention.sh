@@ -277,7 +277,7 @@ for d in "$vdir"/*/; do
         name="${f##*/}"
         ap="$rel/$name"
         sha=$(sha256_of "$f") || { echo "FAILED $q: cannot hash $name" >&2; rc=1; continue 2; }
-        if [ -f "$ledger" ] && grep -F "\"sha256\":\"$sha\"" "$ledger" | grep -qF "\"archive_path\":\"$ap\""; then continue; fi
+        if [ -f "$ledger" ] && grep -qF "\"archive_path\":\"$ap\"" < <(grep -F "\"sha256\":\"$sha\"" "$ledger"); then continue; fi
         line=$(tr -d '\r' < "$f" | awk '/^## Verdict[[:space:]]*$/ { p = 1; next } p && NF { print; exit }')
         row=$(jq -cn \
             --arg qid "$q" \

@@ -1939,12 +1939,24 @@ HWAIT=0
 wait_file "$SCRATCH/heavy-a.up" || HWAIT=1
 wait_file "$SCRATCH/heavy-b.up" || HWAIT=1
 env -u HIMMEL_SUITE_SLOT_HELD -u HIMMEL_HEAVY_LINT_HELD HIMMEL_SUITE_SEMAPHORE_DIR="$SEM" HIMMEL_HEAVY_LINT_SLOTS=2 HIMMEL_HEAVY_LINT_WAIT=1 \
-    bash -c ". '$SEM_LIB'; suite_sem_heavy_acquire heavy-lint hint" >/dev/null 2>&1
+    bash -c ". '$SEM_LIB'; suite_sem_heavy_acquire heavy-lint hint" >/dev/null 2>"$SCRATCH/heavy-note"
 HRC=$?
+env -u HIMMEL_SUITE_SLOT_HELD -u HIMMEL_HEAVY_LINT_HELD -u HIMMEL_HEAVY_LINT_WAIT HIMMEL_SUITE_SEMAPHORE_DIR="$SEM" HIMMEL_HEAVY_LINT_SLOTS=2 \
+    bash -c "date() { echo \$((SECONDS * 2000)); }; . '$SEM_LIB'; suite_sem_heavy_acquire heavy-lint hint && : > '$SCRATCH/heavy-long.up'" >/dev/null 2>"$SCRATCH/heavy-long.err" &
+LONG=$!
+BG_PIDS="$BG_PIDS $LONG"
+sleep 3
+LONG_STATE=gone
+if kill -0 "$LONG" 2>/dev/null && [ ! -e "$SCRATCH/heavy-long.up" ]; then LONG_STATE=waits; fi
 env -u HIMMEL_SUITE_SLOT_HELD HIMMEL_SUITE_SEMAPHORE_DIR="$SEM" HIMMEL_SUITE_SLOTS=1 SUITE_LOCK_WAIT=0 \
     bash -c ". '$SEM_LIB'; suite_sem_acquire suite hint" >/dev/null 2>&1
 FRC=$?
 : > "$SCRATCH/heavy-stop"
+if [ "$LONG_STATE" = waits ] && wait_file "$SCRATCH/heavy-long.up" && [ "$(grep -c 'busy; waiting' "$SCRATCH/heavy-long.err")" -ge 2 ] && grep -q 'busy; waiting (0s so far)' "$SCRATCH/heavy-note"; then
+    pass "heavy-lint: a run that waited over an hour still waits, says so again, and starts when a slot is free"
+else
+    fail "heavy-lint long wait: state=$LONG_STATE (want waits), notes: $(cat "$SCRATCH/heavy-long.err")"
+fi
 if [ "$HWAIT" = 0 ] && [ "$HRC" = 75 ] && [ "$FRC" = 0 ]; then
     pass "heavy-lint: HIMMEL_HEAVY_LINT_SLOTS=2 refuses a third heavy run while a normal fast suite still gets a slot"
 else

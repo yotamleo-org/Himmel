@@ -528,8 +528,8 @@ exit 1
 EOF
 cat > "$STUB/jira.sh" <<'EOF'
 #!/usr/bin/env bash
-printf '%s\tOpen\tx\n' "$2"
-[ ! -f "$STUB/labels-$2" ] || printf 'Labels: %s\n' "$(cat "$STUB/labels-$2")"
+l=""; [ ! -f "$STUB/labels-$2" ] || l=$(cat "$STUB/labels-$2")
+jq -n --arg k "$2" --arg l "$l" '{key: $k, fields: {labels: ($l | split(", "))}}'
 [ ! -f "$STUB/jira.hook" ] || bash "$STUB/jira.hook"
 EOF
 cat > "$STUB/bin/gh" <<'EOF'

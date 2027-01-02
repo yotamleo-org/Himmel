@@ -473,8 +473,8 @@ Bounds are the backstop for everything the seam does not cover:
   expired suite is reported `rc=124` and counted under `TIMED OUT`. At its cap,
   and every 30 seconds after it (half the cap, if that is shorter), a suite is
   looked at: it goes on while its log
-  grew since the last look, or while the processor time of its processes changed
-  and its last line is less than one cap old. Otherwise a `[LOOK]` line says
+  grew since the last look, or while its last line is less than one cap old and
+  the processor time of its processes changed or one of them is running. Otherwise a `[LOOK]` line says
   what was seen (log, processor time, processes) before it is stopped. Past its
   cap it goes on at most until the run budget is used up. `scripts/lib/look-timeout.sh`
   gives any other command the same look; the bun tests, the nightly proof drivers

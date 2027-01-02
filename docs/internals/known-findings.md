@@ -207,7 +207,7 @@ It is lean-invoke, not a hook, and changes nothing but that file. Tests:
   half of them legitimate). What still re-raises: stale docs prose (21),
   GNU-vs-BSD portability (20), test-coverage gaps (16), fail-open/closed on
   hooks (10), markdownlint MD040/MD051 (~8), bare `mktemp -d` in new tests (6),
-  shell/PowerShell twin drift (5). Those became the `fix` / `checklist` detectors; the
+  twin drift between two shells (5). Those became the `fix` / `checklist` detectors; the
   high-usage learnings became `rebuttal` prompt classes.
 - Our ledger (12,522 rows, 3,667 unique findings): 62 % agreed / 21 % disproved /
   14 % deferred of the adjudicated; 38 % of unique findings carry no verdict,
@@ -245,8 +245,8 @@ It is lean-invoke, not a hook, and changes nothing but that file. Tests:
   boolean-ish-field form ships instead, at 5 repo-wide hits. A detector that fires
   on every PR buries the checklist it is meant to sharpen.
 - **Declined, with the reason recorded so the next refresh does not re-litigate:**
-  the `<gate> | tail` return-code loss is already structurally enforced by the
-  registered PreToolUse hook `block-tail-pipe-on-gates.sh`, so it is
+  the `<gate> | tail` return-code loss was covered by a
+  hook at that time (since removed), so it was
   coverage, not a class; the ledger's `--set reason=` vs `--reason` trap is a
   CLI-workflow shape, not something a critic raises on a diff; `command -v` as a
   runnability probe had no App or ledger evidence in the window.

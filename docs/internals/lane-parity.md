@@ -49,7 +49,6 @@ git-hook gates):
 - `block-read-secrets`
 - `block-backend-tier`
 - `block-docker-privesc`
-- `block-rogue-claude-schedule`
 - `block-merged-pr-commit`
 - the pre-commit / pre-push git gates (harness-independent -- git runs them on
   every lane that commits): `agents-md-fresh`, `agents-skills-fresh`,
@@ -151,7 +150,6 @@ also tested.
 | block-read-secrets | `tested:scripts/hooks/test-codex-run-hook.sh` `tested:scripts/hooks/test-block-read-secrets.sh` `tested:scripts/hooks/test-codex-adapter-e2e.sh` | `tested:scripts/hooks/test-antigravity-adapter-e2e.sh` `tested:scripts/hooks/test-block-read-secrets.sh` |
 | block-backend-tier | `n/a` | `n/a` |
 | block-docker-privesc | `tested:scripts/hooks/test-codex-run-hook.sh` `tested:scripts/hooks/test-block-docker-privesc.sh` | `tested:scripts/hooks/test-antigravity-adapter-e2e.sh` `tested:scripts/hooks/test-block-docker-privesc.sh` |
-| block-rogue-claude-schedule | `n/a` | `n/a` |
 | block-merged-pr-commit | `n/a` | `n/a` |
 | write-authority / external-write-fence (cross-lane dimension, NOT a CC PreToolUse hook) | `n/a` | `n/a` |
 
@@ -308,8 +306,8 @@ record never taints them.
 
 Reading the gaps:
 
-- **Codex.** Most `gap-ticketed` Codex cells name the chain in `.codex/hooks.json`
-  to add the guard to. The exceptions are the salus egress floor, which
+- **Codex.** Most `gap-ticketed` Codex cells name the tool
+  whose line in `.codex/hook-chains.conf` the guard joins. The exceptions are the salus egress floor, which
   the Codex lane's salus work owns, and the capability rows (role profile,
   Minerva), which need launcher or skill work rather than a hook edit.
 - **Codex role profiles in T3.** The `codex_<profile>` instances carry a role or add-on skill set through a

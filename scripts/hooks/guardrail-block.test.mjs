@@ -289,7 +289,7 @@ test('status --json with a dead baked bash path reports bashResolves=false on ev
   const ctx = work();
   writeJson(ctx.settings, {});
   writeHookStubs(ctx);
-  const deadBash = join(ctx.dir, 'nonexistent-bash.exe');
+  const deadBash = join(ctx.dir, 'nonexistent-bash');
 
   writeJson(ctx.settings, installStatusData({}, { nodePath: NODE, bashPath: deadBash, himmelRepo: ctx.repo }));
   const out = JSON.parse(run(['status', '--json'], ctx));

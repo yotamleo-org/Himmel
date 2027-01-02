@@ -97,11 +97,16 @@ adopt_project() {
 }
 
 gate_run() {
-  local name="$1" target="$work/$1" home="$work/$1-home" hook_cmd
+  local name="$1"
   shift
+  printf '%s\n' "$@" > "$work/$name/.git/cr-critic-scores.jsonl"
+  gate_hook "$name"
+}
+
+gate_hook() {
+  local name="$1" target="$work/$1" home="$work/$1-home" hook_cmd
   hook_cmd=$(jq -r '[.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[] | select(.command | contains("block-unresolved-cr-merge.sh")) | .command] | if length == 1 then .[0] else empty end' "$target/.claude/settings.json")
   [ -n "$hook_cmd" ] || fail "$name: no merge gate wired"
-  printf '%s\n' "$@" > "$target/.git/cr-critic-scores.jsonl"
   jq --arg cwd "$target" '.cwd = $cwd' "$work/payload.json" > "$work/payload-$name.json"
   (
     cd "$target" || exit 1
@@ -121,8 +126,8 @@ rc=0; out=$(gate_run claude-only "$claude_ok" 2>&1) || rc=$?
 echo "ok: C1 a Claude-only adopter merges after its Claude review"
 
 rc=0; out=$(gate_run claude-only 2>&1) || rc=$?
-[ "$rc" -eq 2 ] || fail "C2: a Claude-only adopter with no review at the head must hold (rc=$rc): $out"
-echo "ok: C2 a Claude-only adopter with no review at the head still holds"
+{ [ "$rc" -eq 0 ] && grepq "$out" -F 'no finished /pr-check'; } || fail "C2: a Claude-only adopter with no review at the head gets a note (rc=$rc): $out"
+echo "ok: C2 a Claude-only adopter with no review at the head gets a note"
 
 overlay="$work/claude-only/scripts/cr/critics.local.json"
 [ -f "$overlay" ] || fail "C3: no Claude-only overlay seeded"
@@ -137,11 +142,103 @@ echo "ok: C3 the seeded overlay relaxes codex and makes claude the hard reviewer
 adopt_project codex-station "$work/codex-bin:$hermetic_path" || fail "N1: adopting the codex project failed"
 [ ! -e "$work/codex-station/scripts/cr/critics.local.json" ] || fail "N1: an overlay was seeded on a station that has codex"
 rc=0; out=$(gate_run codex-station "$claude_ok" 2>&1) || rc=$?
-[ "$rc" -eq 2 ] || fail "N1: a Codex-enabled adopter with no codex pass at the head must hold (rc=$rc): $out"
-grepq "$out" 'codex' || fail "N1: the hold does not name codex: $out"
+{ [ "$rc" -eq 0 ] && grepq "$out" -F 'no finished /pr-check'; } || fail "N1: a Codex-enabled adopter with no /pr-check at the head gets a note (rc=$rc): $out"
 rc=0; out=$(gate_run codex-station "$codex_ok" 2>&1) || rc=$?
 [ "$rc" -eq 0 ] || fail "N1: a Codex-enabled adopter with a codex pass must merge (rc=$rc): $out"
 echo "ok: N1 a Codex-enabled adopter keeps codex hard and required"
+
+reviewed() {
+  local target="$work/$1" role="$2" model="$3"
+  ( cd "$target" && unset HIMMEL_REPO && PATH="$saved_path" HOME="$work/$1-home" \
+      bash "$repo_root/scripts/handover/record-review.sh" "$role" feat/x "$HEAD40" "$model" >/dev/null ) \
+    || fail "recording the $role answer in $1 failed"
+}
+older() {
+  printf '{"kind":"avail","head":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","model":"codex","status":"ok"}\n' > "$work/$1/.git/cr-critic-scores.jsonl"
+}
+expect() {
+  local row="$1" want="$2" name="$3" rc=0
+  out=$(gate_hook "$name" 2>&1) || rc=$?
+  [ "$rc" -eq "$want" ] || fail "$row ($name): want exit $want, got $rc: $out"
+}
+says() { grepq "$out" -F -- "$2" || fail "$1: the answer does not say '$2': $out"; }
+
+NOTE='no finished /pr-check is recorded for commit'
+for name in claude-only codex-station; do
+  older "$name"
+  expect U1 0 "$name"
+  says U1 "$NOTE $HEAD40"
+  says U1 'run /pr-check on this branch'
+  reviewed "$name" reader gpt-6.2-sol
+  expect U2 0 "$name"
+  says U2 '(missing: judge)'
+  reviewed "$name" judge 'claude-opus-5-6[1m]'
+  expect U3 0 "$name"
+  ! grepq "$out" -F "$NOTE" || fail "U3 ($name): a finished /pr-check is called missing: $out"
+  echo "ok: U1-U3 $name: an older record holds no merge, and a missing review is a note"
+
+  rm -f "$work/$name/.git/cr-critic-scores.jsonl"
+  expect U4 0 "$name"
+  says U4 "$NOTE $HEAD40"
+  git -C "$work/$name" config --local himmel.coderabbit false
+  expect U5 0 "$name"
+  git -C "$work/$name" config --local himmel.coderabbit true
+  echo "ok: U4-U5 $name: a project without any record merges, armed for CodeRabbit or not"
+
+  printf '{"kind":"finding","head":"%s","finding_id":"f-1","model":"%s","severity":"imp","verdict":"open"}\n' "$HEAD40" "$([ "$name" = claude-only ] && echo claude || echo codex)" > "$work/$name/.git/cr-critic-scores.jsonl"
+  expect U6 2 "$name"
+  says U6 'has open finding(s)'
+  echo "ok: U6 $name: an open finding still holds"
+done
+
+older codex-station
+reviewed codex-station reader claude-sonnet-5-6
+reviewed codex-station judge claude-opus-5-6
+mkdir -p "$work/codex-station-home/.himmel"
+printf '{"policy":{"CR_REQUIRE_CROSS_MODEL":"1"}}\n' > "$work/codex-station-home/.himmel/config.json"
+export HIMMEL_POLICY_FOLLOWS_HOME=1
+expect U7 2 codex-station
+says U7 'CR_REQUIRE_CROSS_MODEL'
+older codex-station
+reviewed codex-station reader some-unknown-model
+reviewed codex-station judge claude-opus-5-6
+expect U7 2 codex-station
+says U7 'a model that is not Claude'
+older codex-station
+expect U7 2 codex-station
+says U7 '(missing: reader and judge)'
+says U7 'CR_MERGE_GATE_OK=1'
+rm -f "$work/codex-station/.git/cr-critic-scores.jsonl"
+git -C "$work/codex-station" config --local himmel.coderabbit false
+expect U7 2 codex-station
+says U7 '(missing: reader and judge)'
+rm -f "$work/codex-station-home/.himmel/config.json"
+expect U7 0 codex-station
+unset HIMMEL_POLICY_FOLLOWS_HOME
+echo "ok: U7 a user who asks for a model that is not Claude still gets one"
+
+printf '{"panel":[{"slug":"codex","mode":"hard"}]}\n' > "$work/codex-station/scripts/cr/critics.local.json"
+expect U8 2 codex-station
+says U8 '(missing: reader and judge)'
+git -C "$work/codex-station" config --local himmel.coderabbit true
+reviewed codex-station reader claude-sonnet-5-6
+reviewed codex-station judge claude-opus-5-6
+expect U8 2 codex-station
+says U8 'a reading by codex, which your own reviewer list requires'
+older codex-station
+reviewed codex-station reader gpt-6.2-sol
+reviewed codex-station judge claude-opus-5-6
+expect U8 0 codex-station
+rm -f "$work/codex-station/scripts/cr/critics.local.json"
+mkdir -p "$work/codex-station/scripts/handover/chief-kit"
+expect U8 2 codex-station
+says U8 'codex (hard) is not-yet-run'
+rmdir "$work/codex-station/scripts/handover/chief-kit"
+echo "ok: U8 a reviewer that the user requires, and the rule of himmel itself, stay as they are"
+printf 'not a record\n' > "$work/codex-station/.git/cr-critic-scores.jsonl"
+expect U9 2 codex-station
+says U9 'cannot be read'
+echo "ok: U9 a damaged record still holds an armed project"
 
 mkdir -p "$work/owned/scripts/cr"
 printf '{"panel":[{"slug":"coderabbit","mode":"hard"}]}\n' > "$work/owned/scripts/cr/critics.local.json"
@@ -154,6 +251,46 @@ cp "$overlay" "$work/overlay-before.json"
 HOME="$work/claude-only-home" PATH="$hermetic_path" bash "$adopt" --profile core --scope project --target "$work/claude-only" >/dev/null || fail "N3: re-adopt failed"
 cmp -s "$overlay" "$work/overlay-before.json" || fail "N3: re-adopt changed the seeded overlay"
 echo "ok: N3 re-adopting leaves the seeded overlay as it was"
+
+later() { HOME="$work/$1-home" PATH="$work/codex-bin:$hermetic_path" bash "$adopt" --profile core --scope project --target "$work/$1" 2>&1; }
+adopt_project later-codex "$hermetic_path" || fail "L1: adopting without codex failed"
+chmod 600 "$work/later-codex/scripts/cr/critics.local.json"
+out=$(later later-codex) || fail "L1: the install with codex failed: $out"
+grepq "$out" 'codex is here now' || fail "L1: the install does not say that codex reviews again"
+rc=0; out=$(gate_run later-codex "$claude_ok" 2>&1) || rc=$?
+{ [ "$rc" -eq 0 ] && grepq "$out" -F 'codex hard review-note' && grepq "$out" -F 'no finished /pr-check'; } || fail "L1: a project that got codex later gets a note without a review (rc=$rc): $out"
+rc=0; out=$(gate_run later-codex "$codex_ok" 2>&1) || rc=$?
+[ "$rc" -eq 0 ] || fail "L1: a project that got codex later is held after a codex pass (rc=$rc): $out"
+[ -n "$(find "$work/later-codex/scripts/cr/critics.local.json" -perm 600)" ] || fail "L1: a private reviewer list became readable for others"
+cp "$work/later-codex/scripts/cr/critics.local.json" "$work/relaxed.json"
+out=$(later later-codex) || fail "L1: the third install failed: $out"
+cmp -s "$work/later-codex/scripts/cr/critics.local.json" "$work/relaxed.json" || fail "L1: a third install changed the reviewer list again"
+echo "ok: L1 a project that gets codex later asks for the codex review after the next install"
+
+cp -R "$work/later-codex" "$work/later-clone" || fail "L3: fixture"
+git -C "$work/later-codex" status >/dev/null 2>&1 || fail "L3: fixture"
+out=$(HOME="$work/later-codex-home" PATH="$hermetic_path" bash "$adopt" --profile core --scope project --target "$work/later-codex" 2>&1) || fail "L3: the install after codex left failed: $out"
+grepq "$out" 'no codex CLI found any more' || fail "L3: the install does not say that Claude reviews alone again: $out"
+rc=0; out=$(gate_run later-codex "$claude_ok" 2>&1) || rc=$?
+[ "$rc" -eq 0 ] || fail "L3: a project that lost codex is held after the Claude review (rc=$rc): $out"
+out=$(HOME="$work/later-codex-home" PATH="$hermetic_path" bash "$adopt" --profile core --scope project --target "$work/later-clone" 2>&1) || fail "L3: the install in a copy failed: $out"
+grepq "$out" 'there is no codex CLI here' || fail "L3: the install in a copy does not name the list it kept: $out"
+cmp -s "$work/later-clone/scripts/cr/critics.local.json" "$work/relaxed.json" || fail "L3: a list that another install wrote was replaced"
+echo "ok: L3 a project that loses codex again reviews with Claude alone after the next install"
+
+adopt_project later-changed "$hermetic_path" || fail "L2: adopting without codex failed"
+changed="$work/later-changed/scripts/cr/critics.local.json"
+jq '.panel[1].effort = "high"' "$changed" > "$work/changed.json" || fail "L2: fixture"
+cp "$work/changed.json" "$changed" || fail "L2: fixture"
+out=$(later later-changed) || fail "L2: the install with codex failed: $out"
+cmp -s "$changed" "$work/changed.json" || fail "L2: a reviewer list that the user changed was replaced"
+grepq "$out" 'kept scripts/cr/critics.local.json' || fail "L2: the install does not name the list it kept: $out"
+jq 'del(._generated)' "$work/changed.json" > "$changed" || fail "L2: fixture"
+cp "$changed" "$work/changed.json" || fail "L2: fixture"
+out=$(later later-changed) || fail "L2: the second install with codex failed: $out"
+cmp -s "$changed" "$work/changed.json" || fail "L2: a reviewer list without our note was replaced"
+grepq "$out" 'kept scripts/cr/critics.local.json' || fail "L2: the install is silent about a changed list without our note: $out"
+echo "ok: L2 a generated reviewer list that the user changed is kept, and the install says so"
 
 old_list="$work/claude-only/scripts/cr/critics.json"
 new_list="$work/claude-only/scripts/handover/critics.json"

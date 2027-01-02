@@ -222,13 +222,20 @@ boat_wallet_record() {
 }
 # shellcheck disable=SC2016
 BOAT_WALLET_JQ='
+    def starts_used_up($l):
+        (($l.startWindowFull | objects) // {}) as $w
+        | {day: "24 hours", hour: "hour", minute: "minute"}[($w.window | strings) // ""] as $span
+        | "starts-used-up: "
+            + (if $span and ($w.limit | type == "number" and . >= 0 and . == floor) then "all \($w.limit) included starts of the last \($span) are used" else "the included starts are used" end)
+            + (($w.freesAt | strings | select(test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]+)?Z$")) | ", the next one frees at \(.[0:10]) \(.[11:19]) UTC") // "")
+            + ", and the wallet does not cover a paid start";
     def wallet_refusal($l; $wallet; $sends):
         if $l.keepGoing.mode != "wallet" or $l.keepGoing.enabled != false then "extra-starts-not-wallet"
         elif ($l.wallet.balanceDollars | type) != "number" or $l.wallet.balanceDollars < 0 then "missing-counter"
         elif $l.wallet.balanceDollars > $wallet then "wallet-changed"
         elif ($sends | not) then empty
         elif ($l.nextStartDollars | type) != "number" or $l.nextStartDollars < 0 then "next-start-paid"
-        elif $l.nextStartDollars > $l.wallet.balanceDollars then "wallet-empty"
+        elif $l.nextStartDollars > $l.wallet.balanceDollars then starts_used_up($l)
         else empty end;
     def start_limit($l; $k; $wallet):
         if $wallet != null and $l.nextStartDollars > 0

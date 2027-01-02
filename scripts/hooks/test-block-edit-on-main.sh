@@ -7,7 +7,7 @@
 # the file's own ancestors for a `.git`, NOT from CLAUDE_PROJECT_DIR. So the
 # cases below build real throwaway repos under a sandbox and assert the hook
 # reads the FILE's repo branch (not the launch dir's). Because repo_real is a
-# literal prefix of the canonicalised file path, no GIT_CEILING/cygpath
+# literal prefix of the canonicalised file path, no GIT_CEILING
 # normalisation is needed (the resolution never calls `git -C <dir>
 # --show-toplevel`, so there is no path-form mismatch to bridge). The only
 # environmental assumption is that the runner's TMPDIR is not itself inside a

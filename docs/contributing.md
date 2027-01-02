@@ -26,7 +26,8 @@ conventions below keep that working at any team size.
    when a model helped. Claude Code writes that line itself; the `attribution` key in your user-scope
    `~/.claude/settings.json` turns it off.
 
-4. **Check it once:** run the proof of your change and the tests of the piece you touched.
+4. **Check it once:** run the proof of your change and the tests of the piece you touched. Before that, look up your
+   kind of change in [You change this, so look there too](internals/change-playbook.md).
 
 5. **Open the PR** with what the root [`AGENTS.md`](../AGENTS.md) lists under "What you hand in".
 
@@ -35,8 +36,12 @@ conventions below keep that working at any team size.
 
 ## Commit checks
 
-Three checks run at the commit, all wired in `.pre-commit-config.yaml`: `gitleaks` (secrets), `leak-classes`
-(home paths, addresses, host names) and `artifact-leakage` (generated files).
+Four checks run at the commit, all wired in `.pre-commit-config.yaml`: `gitleaks` (secrets), `shellcheck`
+(shell scripts), `leak-classes` (home paths, addresses, host names) and `artifact-leakage` (generated files).
+
+The lint of a change (`scripts/ci/lint-changed.sh`) also checks the Python files and needs `ruff` for that:
+`uv tool install ruff==<version>`, with the version pinned in `.github/ci-image/requirements-ruff.txt`.
+Only people who work on Himmel itself need it.
 
 ## Cross-platform conventions
 

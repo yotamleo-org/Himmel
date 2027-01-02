@@ -59,6 +59,18 @@ test('records missing a required field are skipped by fold', () => {
   assert.equal(s.items['BAD'], undefined);
 });
 
+test('a key or source named __proto__ is an entry of its own and changes no other object', () => {
+  const s = fold([
+    R({ ts: '1', source: 'handover', key: '__proto__', kind: 'ticket', next_action: 'x' }),
+    R({ ts: '2', source: '__proto__', key: 'c', kind: 'collection' }),
+  ]);
+  const leaked = ['key', 'kind', 'next_action'].filter((f) => f in {});
+  for (const f of leaked) delete Object.prototype[f];
+  assert.deepEqual(leaked, []);
+  assert.deepEqual(Object.keys(s.items), ['__proto__']);
+  assert.deepEqual(Object.keys(s.sources), ['__proto__']);
+});
+
 test('terminal status excluded from in-flight, retained in items', () => {
   const s = fold([R({ ts: '1', source: 'jira', key: 'K', kind: 'ticket', status: 'done' })]);
   assert.ok(s.items['K']);

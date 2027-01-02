@@ -4,8 +4,11 @@ import { chmod, mkdir, mkdtemp, readdir, readFile, rm, symlink, utimes, writeFil
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
-import { getGitStatus } from '../dist/git.js';
+import { createProbes } from '../collector.mjs';
+import { getGitStatus as statusFromProbes } from '../src/git.ts';
+
+// One redraw: the git runs collector.mjs makes or keeps, and logic's parsing of their output.
+const getGitStatus = (cwd, options) => statusFromProbes(createProbes({ cwd, argv: [] }), options);
 
 const posix = process.platform !== 'win32';
 const skip = posix ? false : 'needs a POSIX git wrapper';
@@ -13,7 +16,10 @@ const REAL_GIT = posix ? execFileSync('sh', ['-c', 'command -v git'], { encoding
 const BASH_BIN = posix ? execFileSync('sh', ['-c', 'command -v bash'], { encoding: 'utf8' }).trim() : 'bash';
 const IDENTITY = ['-c', 'user.name=Test', '-c', 'user.email=test@test.com', '-c', 'commit.gpgsign=false', '-c', 'tag.gpgsign=false'];
 const INHERITED_GIT_ENV = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_CEILING_DIRECTORIES'];
-const DIST_GIT =fileURLToPath(new URL('../dist/git.js', import.meta.url));
+const MODULES = ['../collector.mjs', '../src/git.ts'].map((file) => new URL(file, import.meta.url).href);
+const redrawScript = (dir, options) => `import { createProbes } from ${JSON.stringify(MODULES[0])};
+import { getGitStatus } from ${JSON.stringify(MODULES[1])};
+await getGitStatus(createProbes({ cwd: ${JSON.stringify(dir)}, argv: [] }), ${JSON.stringify(options)});`;
 
 function gitIn(cwd) {
   return (...args) => execFileSync(REAL_GIT, [...IDENTITY, ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
@@ -107,7 +113,7 @@ test('line diffs are never served from a cache that was written without them', {
       assert.equal((await getGitStatus(dir))?.lineDiff, undefined);
       assert.deepEqual((await getGitStatus(dir, { lineDiffs: true }))?.lineDiff, { added: 1, deleted: 0 });
       assert.deepEqual((await getGitStatus(dir, { lineDiffs: true }))?.lineDiff, { added: 1, deleted: 0 });
-      assert.equal(await starts(), 2);
+      assert.equal(await starts(), 1, 'the status itself is the same with and without line diffs');
       assert.equal(await diffIndexStarts(), 1, 'the line diff is cached with the status');
     });
   });
@@ -150,13 +156,20 @@ test('a staged change shows on the next redraw', { skip }, async () => {
 });
 
 test('an untracked file shows within the refresh time', { skip }, async () => {
-  await withCountedGit(async ({ starts }) => {
+  await withCountedGit(async ({ cache, starts }) => {
     await withRepo(async ({ dir, write }) => {
-      const options = { refreshMs: 300 };
-      assert.equal((await getGitStatus(dir, options))?.isDirty, false);
+      assert.equal((await getGitStatus(dir))?.isDirty, false);
       await write('new.txt', 'x\n');
-      await new Promise((resolve) => setTimeout(resolve, 400));
-      const status = await getGitStatus(dir, options);
+      const [name] = await readdir(path.join(cache, 'himmel'));
+      const file = path.join(cache, 'himmel', name);
+      const age = async (ms) => {
+        const entry = JSON.parse(await readFile(file, 'utf8'));
+        await writeFile(file, JSON.stringify({ ...entry, at: Date.now() - ms }));
+      };
+      await age(1000);
+      assert.equal((await getGitStatus(dir))?.isDirty, false, 'kept inside the refresh time');
+      await age(5000);
+      const status = await getGitStatus(dir);
       assert.equal(status?.fileStats?.untracked, 1);
       assert.equal(await starts(), 2);
     });
@@ -209,7 +222,7 @@ test('a named pipe where HEAD should be never hangs the redraw', { skip }, async
     await withRepo(async ({ dir }) => {
       await rm(path.join(dir, '.git', 'HEAD'));
       execFileSync('mkfifo', [path.join(dir, '.git', 'HEAD')]);
-      const script = `import { getGitStatus } from ${JSON.stringify(DIST_GIT)}; await getGitStatus(${JSON.stringify(dir)});`;
+      const script = redrawScript(dir, {});
       const run = spawnSync(process.execPath, ['--input-type=module', '-e', script], { timeout: 8000, killSignal: 'SIGKILL', encoding: 'utf8' });
       assert.equal(run.error, undefined, 'the redraw returned instead of waiting on the pipe');
       assert.equal(run.status, 0);
@@ -238,7 +251,7 @@ test('a missing, corrupt, empty, or wrongly shaped cache file falls back to git 
       const file = path.join(cache, 'himmel', entries[0]);
       const original = await readFile(file, 'utf8');
 
-      for (const damaged of ['', '{"v":1,"key":', 'not json', '[]', 'null', '{"v":1,"key":"x","at":1,"status":{"branch":7}}', original.slice(0, original.length >> 1)]) {
+      for (const damaged of ['', '{"v":2,"key":', 'not json', '[]', 'null', JSON.stringify({ ...JSON.parse(original), answers: { 'git.status': { stdout: 7 } } }), original.slice(0, original.length >> 1)]) {
         await writeFile(file, damaged);
         await reset();
         assert.deepEqual(await getGitStatus(dir), expected);
@@ -298,7 +311,7 @@ test('CPU time of one redraw on a 7,000-file worktree, cold and warm (informatio
       await writeFile(path.join(dir, 'd0', 'f0.txt'), 'changed\n');
 
       const redraw = (call) => {
-        const script = `${call ? `import { getGitStatus } from ${JSON.stringify(DIST_GIT)}; await getGitStatus(${JSON.stringify(dir)}, { lineDiffs: true });` : ''}`;
+        const script = call ? redrawScript(dir, { lineDiffs: true }) : '';
         const run = spawnSync(BASH_BIN, ['-c', 'TIMEFORMAT="%U %S"; time node --input-type=module -e "$0"', script], {
           encoding: 'utf8',
           env: { ...process.env, LC_ALL: 'C', PATH: process.env.PATH.split(path.delimiter).slice(1).join(path.delimiter), XDG_CACHE_HOME: cache },

@@ -437,7 +437,6 @@
 {"name":"ast-own-59","lay":"r9","in":"{\"tool_name\": \"Bash\", \"tool_input\": {\"command\": \"rsync -a src.txt host:/x\", \"cwd\": \"{ROOT}/wt\"}}","env":{"BWIMC_ENGINE":"ast"},"modes":"d","want":{"d":"0"}}
 {"name":"ast-own-60","lay":"r9","in":"{\"tool_name\": \"Bash\", \"tool_input\": {\"command\": \"rsync -a src.txt rsync://host/x\", \"cwd\": \"{ROOT}/wt\"}}","env":{"BWIMC_ENGINE":"ast"},"modes":"d","want":{"d":"0"}}
 {"name":"ast-own-61","lay":"r9","in":"{\"tool_name\": \"Bash\", \"tool_input\": {\"command\": \"rsync a \\\"\\\"\", \"cwd\": \"{ROOT}/wt\"}}","env":{"BWIMC_ENGINE":"ast"},"modes":"d","want":{"d":"2 ae1ca555ddc0"}}
-{"name":"ast-own-62","lay":"r9","in":"{\"tool_name\": \"Bash\", \"tool_input\": {\"command\": \"rsync a C:/x\", \"cwd\": \"{ROOT}/wt\"}}","env":{"BWIMC_ENGINE":"ast"},"modes":"d","want":{"d":"0"}}
 {"name":"ast-own-63","lay":"r9","in":"{\"tool_name\": \"Bash\", \"tool_input\": {\"command\": \"dd of=$X\", \"cwd\": \"{ROOT}/wt\"}}","env":{"BWIMC_ENGINE":"ast"},"modes":"d","want":{"d":"0"}}
 {"name":"ast-own-64","lay":"r9","in":"{\"tool_name\": \"Bash\", \"tool_input\": {\"command\": \"dd \\\"of={ROOT}/primary/$X\\\"\", \"cwd\": \"{ROOT}/wt\"}}","env":{"BWIMC_ENGINE":"ast"},"modes":"d","want":{"d":"2 c7ed72d269f6"}}
 {"name":"ast-own-65","lay":"r9","in":"{\"tool_name\": \"Bash\", \"tool_input\": {\"command\": \"tar xf a.tar -C {ROOT}/primary\", \"cwd\": \"{ROOT}/wt\"}}","env":{"BWIMC_ENGINE":"ast"},"modes":"d","want":{"d":"2 0da6bf94e164"}}
@@ -501,7 +500,6 @@
 {"name":"ast-own-123","lay":"r9","in":"{\"tool_name\": \"Bash\", \"tool_input\": {\"command\": \"bash -c 'bash -c \\\"bash -c \\\\\\\"touch f\\\\\\\"\\\"'\", \"cwd\": \"{ROOT}/wt\"}}","env":{"BWIMC_ENGINE":"ast"},"modes":"d","want":{"d":"0"}}
 {"name":"ast-own-124","lay":"r9","in":"{\"tool_name\": \"Bash\", \"tool_input\": {\"command\": \"echo \\\"unclosed\", \"cwd\": \"{ROOT}/wt\"}}","env":{"BWIMC_ENGINE":"ast"},"modes":"d","want":{"d":"2 7961c9a53dc6"}}
 {"name":"ast-own-125","lay":"r9","in":"{\"tool_name\": \"Bash\", \"tool_input\": {\"command\": \"if true; then\", \"cwd\": \"{ROOT}/wt\"}}","env":{"BWIMC_ENGINE":"ast"},"modes":"d","want":{"d":"2 765196293afe"}}
-{"name":"ast-own-126","lay":"r9","in":"{\"tool_name\": \"Bash\", \"tool_input\": {\"command\": \"touch.exe {ROOT}/primary/f\", \"cwd\": \"{ROOT}/wt\"}}","env":{"BWIMC_ENGINE":"ast"},"modes":"d","want":{"d":"2 7074efa64ca0"}}
 {"name":"ast-own-127","lay":"r9","in":"{\"tool_name\": \"Bash\", \"tool_input\": {\"command\": \"PWD=/x; touch $PWD/f\", \"cwd\": \"{ROOT}/wt\"}}","env":{"BWIMC_ENGINE":"ast"},"modes":"d","want":{"d":"2 fc3ebc0cc44f"}}
 {"name":"text-1","lay":"r9","in":"{\"tool_name\": \"Bash\", \"tool_input\": {\"command\": \"\", \"cwd\": \"{ROOT}/wt\"}}","modes":"ds","want":{"d":"2 92e89f5a1264","s":"0"}}
 {"name":"text-2","lay":"r9","in":"{\"tool_name\": \"Bash\", \"tool_input\": {\"command\": \" \", \"cwd\": \"{ROOT}/wt\"}}","modes":"d","want":{"d":"0"}}
@@ -619,7 +617,6 @@
 {"name":"text-114","lay":"r9","in":"{\"tool_name\": \"Bash\", \"tool_input\": {\"command\": \"\\\"touch\\\" {ROOT}/primary/f\", \"cwd\": \"{ROOT}/wt\"}}","modes":"d","want":{"d":"0"}}
 {"name":"text-115","lay":"r9","in":"{\"tool_name\": \"Bash\", \"tool_input\": {\"command\": \"t'ou'ch {ROOT}/primary/f\", \"cwd\": \"{ROOT}/wt\"}}","modes":"d","want":{"d":"0"}}
 {"name":"text-116","lay":"r9","in":"{\"tool_name\": \"Bash\", \"tool_input\": {\"command\": \"TOUCH {ROOT}/primary/f\", \"cwd\": \"{ROOT}/wt\"}}","modes":"d","want":{"d":"2 6626b85c738d"}}
-{"name":"text-117","lay":"r9","in":"{\"tool_name\": \"Bash\", \"tool_input\": {\"command\": \"touch.exe {ROOT}/primary/f\", \"cwd\": \"{ROOT}/wt\"}}","modes":"ds","want":{"d":"2 7074efa64ca0","s":"2 7074efa64ca0"}}
 {"name":"text-118","lay":"r9","in":"{\"tool_name\": \"Bash\", \"tool_input\": {\"command\": \"bash -c 'cd {ROOT}/primary && touch f'\", \"cwd\": \"{ROOT}/wt\"}}","modes":"d","want":{"d":"2 82600eccd000"}}
 {"name":"text-119","lay":"r9","in":"{\"tool_name\": \"Bash\", \"tool_input\": {\"command\": \"bash -c 'echo x' > {ROOT}/primary/f\", \"cwd\": \"{ROOT}/wt\"}}","modes":"d","want":{"d":"2 a7b3d3343108"}}
 {"name":"text-120","lay":"r9","in":"{\"tool_name\": \"Bash\", \"tool_input\": {\"command\": \"bash -lc \\\"touch {ROOT}/primary/f\\\"\", \"cwd\": \"{ROOT}/wt\"}}","modes":"d","want":{"d":"2 4b2ed8243a71"}}
@@ -1134,7 +1131,6 @@
 {"name":"more-git-shared-93","lay":"r9","in":"{\"tool_name\": \"Bash\", \"tool_input\": {\"command\": \"git push -- {ROOT}/primary\", \"cwd\": \"{ROOT}/wt\"}}","modes":"d","want":{"d":"2 ca48bee4f277"}}
 {"name":"more-git-shared-94","lay":"r9","in":"{\"tool_name\": \"Bash\", \"tool_input\": {\"command\": \"git push origin x\", \"cwd\": \"{ROOT}/wt\"}}","modes":"d","want":{"d":"0"}}
 {"name":"more-git-shared-95","lay":"r9","in":"{\"tool_name\": \"Bash\", \"tool_input\": {\"command\": \"cd $X; git push ../primary x\", \"cwd\": \"{ROOT}/wt\"}}","modes":"d","want":{"d":"2 5a4f4ec6f3a7"}}
-{"name":"more-git-shared-96","lay":"r9","in":"{\"tool_name\": \"Bash\", \"tool_input\": {\"command\": \"git push C:/x y\", \"cwd\": \"{ROOT}/wt\"}}","modes":"d","want":{"d":"0"}}
 {"name":"more-git-shared-97","lay":"r9","in":"{\"tool_name\": \"Bash\", \"tool_input\": {\"command\": \"git push \\\"\\\" x\", \"cwd\": \"{ROOT}/wt\"}}","modes":"d","want":{"d":"0"}}
 {"name":"more-git-main-1","lay":"r9","in":"{\"tool_name\": \"Bash\", \"tool_input\": {\"command\": \"git log --ext-diff\", \"cwd\": \"{ROOT}/primary\"}}","modes":"d","want":{"d":"2 a87a0841bfea"}}
 {"name":"more-git-main-2","lay":"r9","in":"{\"tool_name\": \"Bash\", \"tool_input\": {\"command\": \"git show --textconv\", \"cwd\": \"{ROOT}/primary\"}}","modes":"d","want":{"d":"2 bf93a7d32f58"}}
@@ -1350,7 +1346,6 @@
 {"name":"more-git-main-212","lay":"r9","in":"{\"tool_name\": \"Bash\", \"tool_input\": {\"command\": \"sudo git add .\", \"cwd\": \"{ROOT}/primary\"}}","modes":"d","want":{"d":"2 8e431378255b"}}
 {"name":"more-git-main-213","lay":"r9","in":"{\"tool_name\": \"Bash\", \"tool_input\": {\"command\": \"sudo -u x git log\", \"cwd\": \"{ROOT}/primary\"}}","modes":"d","want":{"d":"0"}}
 {"name":"more-git-main-214","lay":"r9","in":"{\"tool_name\": \"Bash\", \"tool_input\": {\"command\": \"/usr/bin/git add .\", \"cwd\": \"{ROOT}/primary\"}}","modes":"d","want":{"d":"2 e19a7d7840ee"}}
-{"name":"more-git-main-215","lay":"r9","in":"{\"tool_name\": \"Bash\", \"tool_input\": {\"command\": \"git.exe add .\", \"cwd\": \"{ROOT}/primary\"}}","modes":"d","want":{"d":"2 3eb755c6db4d"}}
 {"name":"more-git-main-216","lay":"r9","in":"{\"tool_name\": \"Bash\", \"tool_input\": {\"command\": \"\\\\git add .\", \"cwd\": \"{ROOT}/primary\"}}","modes":"d","want":{"d":"2 b6c5653fecaa"}}
 {"name":"more-git-main-217","lay":"r9","in":"{\"tool_name\": \"Bash\", \"tool_input\": {\"command\": \"\\\"git\\\" add .\", \"cwd\": \"{ROOT}/primary\"}}","modes":"d","want":{"d":"2 07f6f7273d9e"}}
 {"name":"more-git-main-218","lay":"r9","in":"{\"tool_name\": \"Bash\", \"tool_input\": {\"command\": \"g$X add .\", \"cwd\": \"{ROOT}/primary\"}}","modes":"d","want":{"d":"0"}}
@@ -1511,7 +1506,6 @@
 {"name":"more-verb-41","lay":"r9","in":"{\"tool_name\": \"Bash\", \"tool_input\": {\"command\": \"rsync a $X\", \"cwd\": \"{ROOT}/wt\"}}","modes":"d","want":{"d":"0"}}
 {"name":"more-verb-42","lay":"r9","in":"{\"tool_name\": \"Bash\", \"tool_input\": {\"command\": \"rsync --log-file {ROOT}/primary/l a b\", \"cwd\": \"{ROOT}/wt\"}}","modes":"d","want":{"d":"0"}}
 {"name":"more-verb-43","lay":"r9","in":"{\"tool_name\": \"Bash\", \"tool_input\": {\"command\": \"rsync --backup-dir={ROOT}/primary a b\", \"cwd\": \"{ROOT}/wt\"}}","modes":"d","want":{"d":"0"}}
-{"name":"more-verb-44","lay":"r9","in":"{\"tool_name\": \"Bash\", \"tool_input\": {\"command\": \"rsync -a a C:/x\", \"cwd\": \"{ROOT}/wt\"}}","modes":"d","want":{"d":"0"}}
 {"name":"more-verb-45","lay":"r9","in":"{\"tool_name\": \"Bash\", \"tool_input\": {\"command\": \"cp -- a {ROOT}/primary/f\", \"cwd\": \"{ROOT}/wt\"}}","modes":"d","want":{"d":"2 06d14f4edc9c"}}
 {"name":"more-verb-46","lay":"r9","in":"{\"tool_name\": \"Bash\", \"tool_input\": {\"command\": \"cp -rft {ROOT}/primary a\", \"cwd\": \"{ROOT}/wt\"}}","modes":"d","want":{"d":"2 758678b8f24d"}}
 {"name":"more-verb-47","lay":"r9","in":"{\"tool_name\": \"Bash\", \"tool_input\": {\"command\": \"cp -rt{ROOT}/primary a\", \"cwd\": \"{ROOT}/wt\"}}","modes":"d","want":{"d":"2 0f1b1a86ad46"}}
@@ -1671,7 +1665,6 @@
 {"name":"more-verb-ast-41","lay":"r9","in":"{\"tool_name\": \"Bash\", \"tool_input\": {\"command\": \"rsync a $X\", \"cwd\": \"{ROOT}/wt\"}}","env":{"BWIMC_ENGINE":"ast"},"modes":"d","want":{"d":"0"}}
 {"name":"more-verb-ast-42","lay":"r9","in":"{\"tool_name\": \"Bash\", \"tool_input\": {\"command\": \"rsync --log-file {ROOT}/primary/l a b\", \"cwd\": \"{ROOT}/wt\"}}","env":{"BWIMC_ENGINE":"ast"},"modes":"d","want":{"d":"0"}}
 {"name":"more-verb-ast-43","lay":"r9","in":"{\"tool_name\": \"Bash\", \"tool_input\": {\"command\": \"rsync --backup-dir={ROOT}/primary a b\", \"cwd\": \"{ROOT}/wt\"}}","env":{"BWIMC_ENGINE":"ast"},"modes":"d","want":{"d":"0"}}
-{"name":"more-verb-ast-44","lay":"r9","in":"{\"tool_name\": \"Bash\", \"tool_input\": {\"command\": \"rsync -a a C:/x\", \"cwd\": \"{ROOT}/wt\"}}","env":{"BWIMC_ENGINE":"ast"},"modes":"d","want":{"d":"0"}}
 {"name":"more-verb-ast-45","lay":"r9","in":"{\"tool_name\": \"Bash\", \"tool_input\": {\"command\": \"cp -- a {ROOT}/primary/f\", \"cwd\": \"{ROOT}/wt\"}}","env":{"BWIMC_ENGINE":"ast"},"modes":"d","want":{"d":"2 06d14f4edc9c"}}
 {"name":"more-verb-ast-46","lay":"r9","in":"{\"tool_name\": \"Bash\", \"tool_input\": {\"command\": \"cp -rft {ROOT}/primary a\", \"cwd\": \"{ROOT}/wt\"}}","env":{"BWIMC_ENGINE":"ast"},"modes":"d","want":{"d":"2 758678b8f24d"}}
 {"name":"more-verb-ast-47","lay":"r9","in":"{\"tool_name\": \"Bash\", \"tool_input\": {\"command\": \"cp -rt{ROOT}/primary a\", \"cwd\": \"{ROOT}/wt\"}}","env":{"BWIMC_ENGINE":"ast"},"modes":"d","want":{"d":"2 0f1b1a86ad46"}}

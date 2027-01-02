@@ -111,8 +111,8 @@ Restated as a lookup table because a defork touches exactly this boundary:
 Nesting, largest to smallest: **entry 60s > chain 50s > member 15s > floor
 500ms**, for a chain that declares no entry ceiling. Must-run members fail
 **closed** on starvation rather than being silently skipped. A chain that
-declares its ceiling (`--entry-timeout-s=<n>`) stretches a must-run window 4×
-on a slow host, capped inside that ceiling. Every deny path stays. Detail:
+declares its ceiling (`--entry-timeout-s=<n>`) gives a must-run member 60s,
+capped inside that ceiling. Every deny path stays. Detail:
 [enforcement.md](enforcement.md), "A chain can declare its entry ceiling".
 
 ## 4. Measurement discipline

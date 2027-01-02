@@ -7,10 +7,11 @@ full compat matrix.
 
 ## Files
 - **`hooks.json`** — the project hook config (Codex recognises a project
-  `.codex/hooks.json` layer). Every tracked entry runs
-  `run-hook.sh --sandbox <script.sh>` found from the git root of the session's
-  folder (`sh -c` around `git rev-parse --show-toplevel`, so any shell Codex
-  picks can run it), because Codex runs a hook command in the folder the
+  `.codex/hooks.json` layer). It has one entry per
+  moment (before and after a tool call, session start, end of a turn, end of a
+  session), and each runs `run-hook.sh --sandbox chain:<moment>` from the top
+  folder of the checkout (`sh -c`, so any shell Codex picks can run it; git is
+  asked only when the session's folder is not that top folder), because Codex runs a hook command in the folder the
   session started in, which can be a subfolder or a linked worktree (read in
   the codex-cli 0.172.0 source, `hooks/src/engine/command_runner.rs`). When git
   finds no checkout with the launcher (not a checkout, git missing, a
@@ -33,12 +34,31 @@ full compat matrix.
   `hookSpecificOutput.additionalContext` JSON channel (raw stdout is not a
   reliable Codex context channel). The wrap is gated on the **event**, not the
   exit code (any exit code → additionalContext; these events have no deny path).
-  Adding hooks re-trust-hashes `.codex/hooks.json` on the next Codex session.
+  Codex approves an entry by a hash over its command text and time limit, so a
+  changed or new entry costs every user a new approval. Adding or removing a
+  check, its tools or its time limit does not: it changes only
+  `hook-chains.conf`. So the approval covers how the checks start, not which
+  checks run; who may change the list is what guards that.
+  `scripts/codex/test-codex-hook-chains.sh` pins the text of every entry.
+- **`hook-chains.conf`** — the checks, one chain per line:
+  `<moment> <seconds> <tools>: <check> <check>`. `<tools>` is a tool pattern as
+  in `hooks.json`. All lines of the moment that fit the tool run side by side;
+  the checks of one line run in order, and a refusal of any line wins. A check is
+  a file in `scripts/hooks`. `run-hook.sh` reads the list for every call; programs
+  that need the checks read it through `scripts/codex/hook-chains.mjs`, which
+  shows each line as an entry of its own. A missing list, a line or a tool pattern
+  that cannot be read, a tool that no line covers and a line that does not finish
+  in its seconds each refuse a tool call before it runs; on a lifecycle entry they
+  report a hook failure. `timeout` keeps the seconds, or `perl` where that
+  is missing (plain macOS); with neither, no check runs and the call is refused. Keep the seconds of every line below
+  the limit of its entry. `himmel-doctor` (C148) warns when a file in this folder
+  was changed in the checkout and is not the one of main.
 - **`run-hook.sh`** — the shell wrapper every entry invokes. Codex injects no
   `CLAUDE_PROJECT_DIR` for project hooks (plugin hooks get
   `CLAUDE_PLUGIN_ROOT`), so the wrapper derives the repo root from its **own**
   location (`.codex/..`) and exports `CLAUDE_PROJECT_DIR` for the guardrail
-  scripts. It owns the `--lifecycle` contract, takes `--permission-request` from
+  scripts. It starts the lines of `hook-chains.conf` that fit `chain:<moment>` and the tool
+  (file names, `a.sh+b.sh`, work in place of a chain as well), owns the `--lifecycle` contract, takes `--permission-request` from
   an entry for permission requests (no entry has it today), and delegates to
   `codex-hook-adapter.sh` (below), because Codex blocks a tool call on a JSON
   decision on stdout (`permissionDecision:"deny"`, or the older

@@ -3,6 +3,7 @@
 # settings.json idempotently (HIMMEL install/uninstall symmetry). The
 # PreToolUse hooks are wired, each as its own matcher stanza.
 set -euo pipefail
+if ! { [ -r "${BASH_SOURCE[0]%/*}/../hooks/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/../hooks/lib/hook-jq.sh"; } 2>/dev/null; then echo "wire-pretooluse-hooks.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 
 # shellcheck disable=SC2016  # a jq program: $p/$pfx/$rel are jq bindings, not shell expansions
 WIRE_HOOK_CMD_JQ='
@@ -64,12 +65,12 @@ WIRE_CODEX_SPECS_JQ='
     + "bash \"$r/.codex/run-hook.sh\" \"$@\" || printf \"%s\\n\" \"{\\\"decision\\\":\\\"block\\\",\\\"reason\\\":\\\"himmel: the checks of this project could not run here, so the call was refused. Run the himmel install for this project again.\\\"}\"\u0027"
     + " run-hook.sh --sandbox " + $script;
   def literal: gsub("(?<c>[^A-Za-z0-9 ])"; "\\" + .c);
-  [ $set[] | select(.name != $gate) as $e
+  [ $set[] as $e
     | codexcmd($e.script | sub("^.*/"; "")) as $cmd
     | { name: $e.name,
         pat: ("\\A" + (codexcmd("") | literal) + "(" + ([$e.name, $e.aliases[]] | join("|")) + ")[.]sh\\z"),
         cmd: $cmd,
-        stanza: { matcher: codexmatcher($e.matcher), hooks: [ { type: "command", command: $cmd, timeout: 60 } ] } } ]
+        stanza: { matcher: codexmatcher($e.matcher), hooks: [ { type: "command", command: $cmd, timeout: (if $e.name == $gate then 120 else 60 end) } ] } } ]
 '
 
 wire_chain_specs() {

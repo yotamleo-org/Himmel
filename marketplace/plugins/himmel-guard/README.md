@@ -6,11 +6,32 @@ before it runs.
 
 | Guard | Refuses |
 |---|---|
-| `block-destructive-commands` | `rm -rf`, force pushes, hard resets and similar |
+| `block-destructive-commands` | `rm -rf`, force pushes, hard resets and similar. Build and cache folders of a git project may go, see below |
 | `block-docker-privesc` | containers that give root-equivalent access to the host |
 | `block-infra-destroy` | infrastructure teardown such as `terraform destroy` |
 | `block-busy-loop` | sleepless busy loops and CPU load tools (`stress`, `taskset`, `numactl`) |
 | `block-token-shaped-web-query` | a web search or fetch that holds an access token |
+
+`block-destructive-commands` lets a plain `rm -rf` through for a short list of
+folders inside the git project you work in, when git tracks nothing in them:
+
+- caches such as `node_modules`, `.next`, `.cache`, `__pycache__` and `.pytest_cache`
+- `dist`, `build`, `target`, `coverage` and `htmlcov`, when they also hold no file
+  that git neither tracks nor ignores
+- `venv` and `.venv`, when they hold a `pyvenv.cfg`
+
+A lock file such as `package-lock.json` passes too, alone or beside such a
+folder, tracked or not: `rm -f` may remove it anyway, and the next install writes it again.
+
+Two `find` lines pass too, from the folder you are in:
+`find . -name __pycache__ -type d -exec rm -rf {} +` and
+`find . -name '*.pyc' -delete`. The two conditions of the first may be
+swapped; it may also say `-prune` after them and end in `\;`. The second may also
+say `-type f`, before or after the name, and `*.pyo`. They pass only when git
+tracks none of these files, no other repository lies below, and Python can make every file again.
+
+The path must be written out. A link, a repository or worktree inside the folder,
+a variable, `..` or a wider glob is refused as before.
 
 Inside a himmel checkout or an adopted repo with `himmel-ops@himmel` installed
 and enabled, a guard stays quiet where himmel already runs it: the docker and

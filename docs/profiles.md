@@ -147,7 +147,8 @@ In T3 Code each profile is one entry in the provider list, for example "Claude (
 when you start a thread. Only `maintainer-hooks` has no entry. Codex and Antigravity profiles exist only here: a plain `codex` or
 Antigravity session in a terminal has no profile.
 
-If the entries are missing, set them up once, from the Himmel folder:
+If you installed Himmel into single projects, its entries are not in T3 Code: an update leaves the menu as it is until
+you ask for them. If the entries are missing, set them up once, from the Himmel folder:
 
 1. For Antigravity, before the Codex step. Sign in to the plain Antigravity entry in T3 Code first, because
    the profiles share its sign-in: `bash scripts/t3/antigravity-profiles.sh --apply`

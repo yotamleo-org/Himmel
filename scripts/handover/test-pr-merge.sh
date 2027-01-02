@@ -680,10 +680,10 @@ pm_phase enforce
 mv "$PMA/scripts/lib/interaction-call.sh" "$PMA/scripts/lib/interaction-call.sh.off"
 pm_run 10 "PM3: library missing on a harness anchor exits 10"
 assert_log_lacks "pr merge" "PM3: no merge call"
-mv "$PMA/scripts/handover/chief-kit/go.sh" "$PMA/scripts/handover/chief-kit/go.sh.off"
+mv "$PMA/scripts/handover/chief-kit" "$PMA/scripts/handover/kit.off"
 pm_run 0 "PM3: library missing on a non-harness anchor is unchanged"
 assert_log_has "pr merge 42 --squash" "PM3: non-harness anchor merges"
-mv "$PMA/scripts/handover/chief-kit/go.sh.off" "$PMA/scripts/handover/chief-kit/go.sh"
+mv "$PMA/scripts/handover/kit.off" "$PMA/scripts/handover/chief-kit"
 mv "$PMA/scripts/lib/interaction-call.sh.off" "$PMA/scripts/lib/interaction-call.sh"
 
 git -C "$PMA" remote set-url origin https://github.com/other/anchor.git
@@ -805,12 +805,12 @@ for b in release main; do
     pm_eq "PM15: unchanged base $b: one admin merge call" "$(grep -c '^pr merge .*--admin' "$LAST_GH_LOG")" 1
     pm_eq "PM15: unchanged base $b: the base read is the last gh call before --admin" "$(before_admin | grep -c -- '--json baseRefName --jq')" 1
 done
-mv "$PMA/scripts/handover/chief-kit/go.sh" "$PMA/scripts/handover/chief-kit/go.sh.off"
+mv "$PMA/scripts/handover/chief-kit" "$PMA/scripts/handover/kit.off"
 STUB_BASE=release STUB_BASE_RETRY=main GH_ADMIN_MERGE_OK=1 STUB_PLAIN_FAIL=1 STUB_RS_SEQ=OPEN \
     pm_run 0 "PM16: non-harness anchor: the admin attempt runs although the base changed"
 assert_log_has "--admin" "PM16: non-harness anchor: admin merge call"
 pm_eq "PM16: non-harness anchor: no added base read" "$(base_reads)" 1
-mv "$PMA/scripts/handover/chief-kit/go.sh.off" "$PMA/scripts/handover/chief-kit/go.sh"
+mv "$PMA/scripts/handover/kit.off" "$PMA/scripts/handover/chief-kit"
 git -C "$PMA" remote set-url origin https://github.com/other/anchor.git
 STUB_BASE=release STUB_BASE_RETRY=main GH_ADMIN_MERGE_OK=1 STUB_PLAIN_FAIL=1 STUB_RS_SEQ=OPEN \
     pm_run 0 "PM16: another repository: the admin attempt runs although the base changed"

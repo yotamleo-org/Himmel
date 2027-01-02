@@ -180,7 +180,6 @@ test('labelFor reduces a wrapped hook command to the script it runs', () => {
     labelFor('node "$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js" --chain --entry-timeout-s=61 --each --himmel-scope --fail-closed-when "A=1" "$CLAUDE_PROJECT_DIR/scripts/hooks/a.sh" --window-s=10 "$CLAUDE_PROJECT_DIR/scripts/hooks/b.sh"'),
     'chain(a.sh+b.sh)',
   );
-  assert.equal(labelFor('C:/Users/x/.local/bin/graphify.EXE hook-guard search'), 'graphify.EXE');
   assert.equal(labelFor('/usr/bin/somehook --flag value'), 'somehook');
 });
 
