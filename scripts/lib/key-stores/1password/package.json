@@ -1,0 +1,9 @@
+{
+  "private": true,
+  "scripts": {
+    "test": "bash ../../test-himmel-secrets-vault.sh"
+  },
+  "dependencies": {
+    "@1password/sdk": "0.6.0"
+  }
+}

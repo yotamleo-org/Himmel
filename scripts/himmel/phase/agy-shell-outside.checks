@@ -1,0 +1,7 @@
+block-antigravity-read-fence.sh
+block-read-secrets.sh
+block-agy-salus-egress.sh
+block-destructive-commands.sh
+block-docker-privesc.sh
+block-infra-destroy.sh
+peer-taint-gate.sh
