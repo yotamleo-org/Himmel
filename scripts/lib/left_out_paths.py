@@ -17,8 +17,7 @@ from urllib.parse import unquote
 GONE = '(folder left out)'
 SAID = 'This session also worked in a private folder. Its name is left out here on purpose.'
 PREFIX = re.compile(r'(?:> |- )*(?:(?:date|repo|branch|worktree|session_id|source): )?')
-# Lines every note has. They are the same for everybody, so they give nothing away.
-FRAME = {'## ' + t for t in ('Summary', 'Decisions', 'Files Touched', 'Commands', 'Follow-ups', 'Raw Conversation')} | {
+IN_EVERY_NOTE = {'## ' + t for t in ('Summary', 'Decisions', 'Files Touched', 'Commands', 'Follow-ups', 'Raw Conversation')} | {
     '_None._', 'type: session', 'tags:', '  - session', '  - autocapture', '```bash', '> [!note]- Raw conversation',
     '> _Transcript unavailable._'}
 HOME = os.path.expanduser('~')
@@ -196,7 +195,7 @@ def main():
     last = ''
     lines = []
     for line in sys.stdin:
-        if line.rstrip('\r\n') not in FRAME | {SAID} and folders.in_line(line):
+        if line.rstrip('\r\n') not in IN_EVERY_NOTE | {SAID} and folders.in_line(line):
             if drop:
                 continue
             line = PREFIX.match(line)[0] + GONE + '\n'
