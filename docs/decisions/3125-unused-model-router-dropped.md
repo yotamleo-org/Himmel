@@ -24,7 +24,7 @@ It can come back. Commit `943687f18d80715fb26147b9ed25a62c7b989f78` of main has 
 | `route` | the rules for a job: which model, which next one, admit, hand over, started, refused, give up; no model reviews its own work |
 | `route/replay` | replay old decisions against the scripts of today and list the differences; the command `route-replay` |
 | `auth`, `provider`, `keyring` | one sign-in for each provider plus API keys, their state, and the keys in the key store of Linux and macOS |
-| `ledger` | a log in lines of JSON, and a reader of the daily usage |
+| `ledger` | write a log in lines of JSON, read its end, refuse a wrong line, and start a new file when it is full |
 | `memory` | read, check and print memory notes and find the ones that should become a check; the command `memcore` |
 | `memory/guardprompt` | write a prompt for such a check and hold it back when it holds a secret. Known fault: a real token with a certain test word in front passes |
 | `ticket` | file at most one ticket for each such prompt |

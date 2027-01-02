@@ -8,7 +8,7 @@ set -u
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 name=controlplane
-hits="$(git grep -lF "$name" -- . ':!docs/decisions' ':!docs/releases' ':!docs/migration' ':!*CHANGELOG*' ':!scripts/evidence/drivers')"
+hits="$(git grep -lF -e "$name" -e "Control plane" -- . ':!docs/decisions' ':!docs/releases' ':!docs/migration' ':!*CHANGELOG*' ':!scripts/evidence/drivers')"
 case $? in
     1) echo "live files that name it: none" ;;
     0) echo "live files that name it: $(printf '%s\n' "$hits" | wc -l | tr -d ' ')"; fail "the program, or a list that names it, is still there" ;;
@@ -26,7 +26,9 @@ box="$(tmpdir)" || fail "no scratch folder"
 trap 'rm -rf "$box"' EXIT
 git clone -q --shared . "$box/repo" || fail "no copy of the repository"
 g() { git -C "$box/repo" -c user.name=ev -c user.email=ev -c commit.gpgsign=false "$@"; }
-echo new > "$box/repo/core/new.go" && g add -A && g commit -q --no-verify -m change || fail "no made-up change"
+echo new > "$box/repo/core/new.go"
+g add -A
+g commit -q --no-verify -m change || fail "no made-up change"
 read -ra checks <<< "$(sed -n 's/.*touched\.sh "[$]BASE" \(.*\) > .*/\1/p' .github/workflows/queue-touched.yml)"
 [ "${#checks[@]}" -gt 0 ] || fail "the queue asks for no checks"
 touched="$(cd "$box/repo" && bash scripts/ci/touched.sh HEAD^1 "${checks[@]}" 2>&1)" || { echo "$touched"; fail "the queue gets no answer"; }
