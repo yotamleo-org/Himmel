@@ -171,7 +171,7 @@ grep -q 'failed (yaml parse' "$tmpdir/bad.err" && bad_msg=yes || bad_msg=no
 assert "--dry-run bad-YAML clip reports yaml parse failure" "yes" "$bad_msg"
 assert "--dry-run bad-YAML clip left byte-identical" "$bad_before" "$bad_after"
 
-mkdir -p "$tmpdir/noyaml"
+mkdir -p "$tmpdir/noyaml/node_modules/js-yaml"
 cp "$SCRIPT" "$tmpdir/noyaml/fxtwitter-enrich.mjs"
 cp -R "$TOOLS_DIR/lib" "$tmpdir/noyaml/"
 node "$tmpdir/noyaml/fxtwitter-enrich.mjs" --vault "$fake_vault" --limit 1 --dry-run >/dev/null 2>"$tmpdir/ny.err"
