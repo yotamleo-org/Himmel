@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prints the shell tests that read or copy a changed file without naming it by its path from the root.
+"""Prints the tests that read or copy a changed file without naming it by its path from the root.
 
 Usage: linked-tests.py <base or ""> <tree or ""> < changed paths   (in the repository; without <tree>: the index)
        linked-tests.py --unclear <tree or "">   the places where a test names a file behind a variable that
@@ -15,6 +15,9 @@ test it starts
 - copies the folder of the file; a folder that MANY tests copy counts only for a file that a program
   the test names loads, directly or through others,
 - names a program that reads a file which the range from <base> deletes or moves.
+
+A JavaScript or TypeScript test outside a package counts when it, or a module it reaches by relative imports, imports the
+file or names it beside itself or from the root; a file that more than MANY tests reach so counts for none of them.
 """
 import fnmatch
 import posixpath
@@ -49,6 +52,11 @@ FILE_NAME = re.compile(r"[\w.@-]+")
 FIRST_WORD = re.compile(r'(?:"[^"]*"|[^\s"])*')
 SCRATCH = re.compile(r"mktemp|tmp_mkdir|tmpdir")
 VARIABLE = re.compile(r"\$\{?([A-Za-z_]\w*)")
+SCRIPT = re.compile(r"\.(mjs|cjs|js|ts|tsx)$")
+SCRIPT_TEST = re.compile(r"(^|/)test[-_][^/]*\.(mjs|js)$|\.(test|spec)\.(mjs|js|ts|tsx)$")
+NEXT_TO = re.compile(r"""['"](\.{1,2}/[^'"\n]+)['"]""")
+IMPORT = re.compile(r"(?:from|import|require)\s*\(?\s*$")
+NAMES = re.compile(r"""['"]((?:\.{1,2}/)*[\w.@-]+(?:/[\w.@-]+)*\.\w+)['"]""")
 COPIES = re.compile(r"(^|[\s;&|{(])cp\s")
 COPIES_FOLDER = re.compile(r"(^|[\s;&|{(])cp\s+-[a-zA-Z]*[rRa]")
 
@@ -77,15 +85,20 @@ for path in blobs:
         folders.add(path)
 
 shell = [p for p in blobs if p.endswith(".sh") and not ASIDE.search(p)]
-text = {}
-raw = git("cat-file", "--batch", send="".join(blobs[p] + "\n" for p in shell).encode())
-at = 0
-for path in shell:
-    end = raw.index(b"\n", at)
-    size = int(raw[at:end].split()[2])
-    text[path] = raw[end + 1:end + 1 + size].decode(errors="replace")
-    at = end + 2 + size
 
+
+def contents(paths):
+    raw = git("cat-file", "--batch", send="".join(blobs[p] + "\n" for p in paths).encode())
+    found, at = {}, 0
+    for path in paths:
+        end = raw.index(b"\n", at)
+        size = int(raw[at:end].split()[2])
+        found[path] = raw[end + 1:end + 1 + size].decode(errors="replace")
+        at = end + 2 + size
+    return found
+
+
+text = contents(shell)
 same_name = defaultdict(list)
 for path in blobs:
     same_name[posixpath.basename(path)].append(path)
@@ -192,7 +205,8 @@ def variables(path):
     return known, {name for name in lost if not known.get(name)}
 
 
-changed = set() if unclear else {p for p in sys.stdin.read().splitlines() if p and not ANY_TEST.search(p) and not ASIDE.search(p)}
+changed_any = set() if unclear else {p for p in sys.stdin.read().splitlines() if p and not ASIDE.search(p)}
+changed = {p for p in changed_any if not ANY_TEST.search(p)}
 readers = {}
 if base and not unclear:
     gone = [p for p in lines("diff", "--name-only", "--no-renames", "--diff-filter=D", base, *([tree] if tree else ["--cached"]))
@@ -282,6 +296,28 @@ for test in tests:
         if close:
             by_name.add(test)
             break
+
+PICKS = "scripts/ci/pick-tests.tsv"
+rows = [row.split("\t") for row in git("cat-file", "blob", blobs[PICKS]).decode().splitlines()] if PICKS in blobs else []
+no_command = [re.compile(row[0]) for row in rows if row[1:2] == ["no-test-command"]]
+folders_of_packages = {posixpath.dirname(p) for p in blobs if posixpath.basename(p) == "package.json"} - {""}
+folders_of_packages = {f for f in folders_of_packages if not any(row.search(f) for row in no_command)}
+names_changed = {posixpath.basename(p) for p in changed_any}
+scripts = contents([p for p in blobs if SCRIPT.search(p) and not ASIDE.search(p) and "/dist/" not in p]) if changed_any else {}
+imports, beside_it = defaultdict(set), defaultdict(set)
+for path, content in scripts.items():
+    here = posixpath.dirname(path)
+    for name in (m.group(1) for m in NEXT_TO.finditer(content) if IMPORT.search(content, max(0, m.start() - 12), m.start())):
+        target = posixpath.normpath(posixpath.join(here, name))
+        imports[path] |= {p for p in (target, target + ".ts", target + ".js", target + ".mjs", re.sub(r"\.js$", ".ts", target)) if p in blobs or p in changed_any}
+    for name in NAMES.findall(content) if any(name in content for name in names_changed) else ():
+        beside_it[path] |= {p for p in (posixpath.normpath(posixpath.join(here, name)), name) if p in changed_any and p != path}
+reached = {t: {p for part in closure([t], imports) for p in {part} | beside_it[part]} & changed_any - {t} for t in scripts
+           if SCRIPT_TEST.search(t) and t not in no_test and not any(t.startswith(f + "/") for f in folders_of_packages)}
+reached_by = Counter(path for paths in reached.values() for path in paths)
+for test, paths in reached.items():
+    for path in sorted(p for p in paths if reached_by[p] <= MANY)[:1]:
+        why[test] = "reaches " + path + " through its imports"
 
 seconds = {}
 for line in git("cat-file", "blob", blobs["scripts/ci/suite-durations.tsv"]).decode().splitlines() if "scripts/ci/suite-durations.tsv" in blobs else []:

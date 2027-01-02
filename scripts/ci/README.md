@@ -55,7 +55,8 @@ or its `test/` or `tests/` folder. This local rule also applies to files at the 
 - the `long` scans of `final-check-scans.txt` that take no longer than those seconds; the `run` rows run in the `lint` job.
 
 `linked-tests.py --unclear ""` lists the places where a test builds a path from its own folder in a way this cannot follow.
-`test-pick-tests.sh` is red when there is one. It covers shell tests. It does not see an ending that several files
+`test-pick-tests.sh` is red when there is one. It covers shell tests. A JavaScript test outside a package starts when the changed file is
+reached through its relative imports, unless more than 20 tests reach that file. `--unclear` does not see an ending that several files
 share, a variable that a function or program fills without naming the test's own folder, or a test that takes all files of a
 folder with more than 30 of them.
 
