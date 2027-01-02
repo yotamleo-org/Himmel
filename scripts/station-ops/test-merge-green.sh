@@ -223,7 +223,11 @@ echo "{\"head\": \"$H\", \"waits\": false}" > "$A"
 has "red and its own: the builder's wait says whose" "$(waited)" "whose say 7"
 echo "{\"head\": \"$H\", \"waits\": true}" > "$A"
 mkdir -p "$T/slow"
-printf '#!/usr/bin/env bash\necho x >> "$GH_DIR/slept"\nexec /bin/sleep 0.05\n' > "$T/slow/sleep"
+cat > "$T/slow/sleep" <<'NAP'
+#!/usr/bin/env bash
+echo x >> "$GH_DIR/slept"
+exec /bin/sleep 0.05
+NAP
 chmod +x "$T/slow/sleep"
 waiting() { : > "$T/waited"; : > "$T/gh/slept"; PATH="$T/slow:$PATH" bash "$S" wait 7 > "$T/waited" & }
 looked() { local upto=$(($(grep -c . "$T/gh/slept") + $1)); until [ "$(grep -c . "$T/gh/slept")" -ge "$upto" ] || [ -s "$T/waited" ]; do sleep 0.1; done; }
