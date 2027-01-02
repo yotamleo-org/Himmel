@@ -230,6 +230,12 @@ test("two projects with one folder name each keep their own pick", async () => {
   expect(ui.changes().map((c: { project: string }) => c.project)).toEqual(["game"]);
 });
 
+test("a list of Obsidian that could not be read does not look like no vaults", () => {
+  const none = page([]);
+  expect(text(none, lunaChoice(none), "vault")).not.toContain("could not be read");
+  expect(text({ ...none, unread: true }, lunaChoice(none), "vault")).toContain("Obsidian's list of vaults could not be read, so some may be missing here.");
+});
+
 test("settings that come from the vault are named, and Connect again makes them the user's own", () => {
   const now = { vault: `${HOME}/Team`, folder: "", read: [], also: [], team: true, pull: true, sessions: true, weekly: false, search: false };
   const data = (more: object) => page([vault(`${HOME}/Team`, { shared: true, pulls: true })], "game", { ...now, ...more });

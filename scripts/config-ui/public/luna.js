@@ -109,7 +109,8 @@ function vaultMain(data, c, w) {
     opt("place", "address", c.place === "address", "GitHub repository, not on this computer yet", "Himmel puts it in ~/Notes, with your own git sign-in. If git may not read it, nothing is made.", { sign: "GitHub" })];
   const more = c.place === "folder" ? chooser(w, c) : c.place === "address" ? field("address", "Address, like github.com/our-team/notes", c.address) : "";
   const lent = data.connected?.borrowed && !c.again ? `<section class="ask"><p class="none" role="status">These settings come from the vault, your own record is missing. Connect again to make them yours.</p>${button("Connect again", "again")}</section>` : "";
-  return lent + ask("Where is your vault?", rows("Where is your vault?", places) + more) + (invites(data, c) ? ask("Ready?", `<p>${button("Switch Luna on", "on", "primary")}</p>`, "Nothing is made or changed before you click Save.") : "") + vaultInside(c, w);
+  const unread = data.unread ? `<p class="none" role="status">Obsidian's list of vaults could not be read, so some may be missing here. Choose the folder yourself.</p>` : "";
+  return lent + ask("Where is your vault?", unread + rows("Where is your vault?", places) + more) + (invites(data, c) ? ask("Ready?", `<p>${button("Switch Luna on", "on", "primary")}</p>`, "Nothing is made or changed before you click Save.") : "") + vaultInside(c, w);
 }
 
 function vaultInside(c, w) {

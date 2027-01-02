@@ -26,9 +26,8 @@ function knownVaults({ home = os.homedir(), platform = process.platform, env = p
   let vaults;
   try {
     vaults = Object.values(JSON.parse(fs.readFileSync(list, 'utf8')).vaults || {});
-  } catch (e) {
-    console.error(`himmelctl: WARN: Obsidian's list of vaults could not be read, so none of them is offered (${list}): ${e.message}`);
-    return [];
+  } catch {
+    return null;
   }
   return vaults
     .filter((v) => v && typeof v.path === 'string' && isDir(v.path))
@@ -289,7 +288,8 @@ function survey(project, extra) {
   const connected = connection(project);
   const notes = notesBase();
   const used = isDir(notes) && fs.readdirSync(notes).length > 0;
-  const paths = new Set([...knownVaults().map((v) => v.path), used && notes, connected && connected.vault, at].filter(Boolean));
+  const known = knownVaults();
+  const paths = new Set([...(known || []).map((v) => v.path), used && notes, connected && connected.vault, at].filter(Boolean));
   const vaults = [...paths].filter(isDir).map((vault) => {
     const is = { name: path.basename(vault), path: vault };
     if (isStampedLunaVault(vault)) return { ...is, template: true, shared: false, home: vault, made: false, taken: false, projects: [] };
@@ -301,7 +301,7 @@ function survey(project, extra) {
     const taken = home !== base && ownFolder(base, path.basename(home)).state === 'taken';
     return { ...is, template: false, shared, pulls, home, made: projectsOf(home).endsWith('10-Projects'), taken, projects: projectsIn(home, id, connected && connected.folder) };
   });
-  return { project: name, connected, vaults: vaults.sort((a, b) => Boolean(b.projects.length) - Boolean(a.projects.length)) };
+  return { project: name, connected, ...(known ? {} : { unread: true }), vaults: vaults.sort((a, b) => Boolean(b.projects.length) - Boolean(a.projects.length)) };
 }
 
 function preview(project, p, search) {
