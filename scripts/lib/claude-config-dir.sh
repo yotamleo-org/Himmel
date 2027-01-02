@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # claude-config-dir.sh — the Claude Code config dir, resolved the way the HUD's
-# own getClaudeConfigDir() does (marketplace/plugins/claude-hud/src/claude-config-dir.ts).
+# own claudePaths() does (marketplace/plugins/claude-hud/collector.mjs).
 claude_config_dir() {
   local d="${CLAUDE_CONFIG_DIR:-}"
   d="${d#"${d%%[![:space:]]*}"}"

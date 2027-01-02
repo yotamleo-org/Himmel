@@ -118,7 +118,7 @@ finding blocks, else 14), writing no ledger row; the floors refuse at once (--pr
      row at a commit this branch added. The docs-audit lane and a branch whose
      first such row predates the gate are exempt (reason=missing-preflight).
   4f. A lane=full marker whose diff changes a non-test guard or gate file
-     (scripts/hooks/, scripts/ci/check-*, clear-review-marker.sh, scripts/cr/critics.json,
+     (scripts/hooks/, scripts/ci/check-*, clear-review-marker.sh, scripts/handover/critics.json,
      scripts/testing/check-*, chief-kit
      ready-check.sh) needs a `blast` row stamped with this branch at any
      head: the blast-radius pass ran, or an `off` row with a reason (audited
@@ -593,7 +593,7 @@ elif [ "$check_findings" -eq 0 ] && [ -z "$check_sweeps" ] && [ ! -e "$_rr_head_
         audit "JUDGE-GO branch=$branch sha=$tip reviewed_head=$review_head source=judge:$_jg_hit"
     fi
 fi
-panel_empty=$(CRITICS="$SCRIPT_DIR/critics.json" node -e '
+panel_empty=$(CRITICS="$SCRIPT_DIR/../handover/critics.json" node -e '
   try { const p = JSON.parse(require("fs").readFileSync(process.env.CRITICS, "utf8")).panel;
         console.log(String(Array.isArray(p) && p.length === 0 ? 1 : 0)); } catch (_) { console.log("0"); }' 2>/dev/null)
 impl_family=""
@@ -689,7 +689,7 @@ verdict=$(JG_FIXED_OK="$jg_fixed_ok" IMPL_FAMILY="$impl_family" LEDGER="$ledger"
       // every head that survives it, so an AMBIGUOUS prefix still resolves to
       // null and still matches nothing. Load-bearing because the ledger is
       // append-only and global: ~16k rows / ~3.7k unique historical heads, each
-      // costing a ~100-300ms git spawn on Windows, made every gate run take
+      // costing a git spawn, made every gate run take
       // 8-12 MINUTES. After the filter at most one head per length (7..64) can
       // reach resolve(), so the spawn count is bounded by the sha-length range
       // - not by ledger size - and a full pass is seconds.
@@ -1528,7 +1528,7 @@ pair_refused() {
     exit 14
 }
 pair_check() {
-    local anchor="" line="" root origin families slot_f ctx_f got
+    local anchor="" line="" root origin families pair_js slot_f ctx_f got
     local scrub=(-u CRITICS_JSON -u CRITICS_BASE_JSON -u CRITICS_LOCAL_JSON -u HIMMELCTL_CACHE_DIR -u BASH_ENV)
     if [ -n "${HIMMEL_REPO:-}" ]; then
         case "$HIMMEL_REPO" in /*) [ -r "$HIMMEL_REPO/scripts/lib/pair-scope.sh" ] && anchor="$HIMMEL_REPO" ;; esac
@@ -1564,14 +1564,16 @@ pair_check() {
     families="$family_author_families"
     [ "$families" != none ] || families=""
     origin=$(git config --get remote.origin.url 2>/dev/null) || origin=""
+    pair_js="$anchor/scripts/handover/critic-pair.cjs"
+    [ -f "$pair_js" ] || pair_js="$anchor/scripts/cr/critic-pair.cjs"
     slot_f=$(mktemp 2>/dev/null) || slot_f=""
     ctx_f=$(mktemp 2>/dev/null) || ctx_f=""
     if [ -z "$slot_f" ] || [ -z "$ctx_f" ]; then pair_refused incomplete config-error; fi
     got=""
     if env "${scrub[@]}" bash -c ". \"\$1/scripts/lib/critics-config.sh\" && critics_config_resolve \"\$1/scripts/cr\"" _ "$anchor" > "$slot_f" 2>/dev/null \
-        && env "${scrub[@]}" node "$anchor/scripts/cr/critic-pair.cjs" context --root "$root" --branch "$branch" --head "$tip" \
+        && env "${scrub[@]}" node "$pair_js" context --root "$root" --branch "$branch" --head "$tip" \
             --slot-json "$slot_f" --families "$families" --origin "$origin" --anchor "$anchor" > "$ctx_f" 2>/dev/null; then
-        got=$(env "${scrub[@]}" CR_LEDGER="$ledger" node "$anchor/scripts/cr/critic-pair.cjs" state --context "$ctx_f" --scope "$line" --carry "$carry" --carry-scope "$carry_scope" --carry-judged "$jg_fixed_ok" 2>/dev/null |
+        got=$(env "${scrub[@]}" CR_LEDGER="$ledger" node "$pair_js" state --context "$ctx_f" --scope "$line" --carry "$carry" --carry-scope "$carry_scope" --carry-judged "$jg_fixed_ok" 2>/dev/null |
             node -e 'const j = JSON.parse(require("fs").readFileSync(0, "utf8"));
               const fam = (m) => (m && m.family) || "-";
               process.stdout.write([j.state, j.why || "-", j.reason || "-", [fam(j.first), fam(j.second)].sort().join(",")].join(" "));' 2>/dev/null) || got=""
@@ -1782,7 +1784,7 @@ if [ "$marker_lane" = "full" ]; then
     blast_verdict="error"
     _blastdiff="$(mktemp "${TMPDIR:-/tmp}/blast-diff.XXXXXX" 2>/dev/null || true)" # swallow-ok: an empty path keeps blast_verdict=error and gate 4f refuses (fail-closed)
     if [ -n "$_blastdiff" ] && git diff --no-renames --name-only -z --end-of-options "$marker_base...$tip" > "$_blastdiff" 2>/dev/null; then
-        blast_verdict=$(LEDGER="$ledger" BRANCH="$branch" DIFF="$_blastdiff" MARKER_TS="$review_marker_ts" BLAST_GATE_SINCE="2026-10-26T00:00:00Z" BLAST_SCOPE="$SCRIPT_DIR/blast-scope.cjs" node -e '
+        blast_verdict=$(LEDGER="$ledger" BRANCH="$branch" DIFF="$_blastdiff" MARKER_TS="$review_marker_ts" BLAST_GATE_SINCE="2026-10-26T00:00:00Z" BLAST_SCOPE="$SCRIPT_DIR/../handover/blast-scope.cjs" node -e '
           const fs = require("fs"), e = process.env;
           // A missing or broken scope module throws, so the verdict is "error" and the gate refuses closed.
           const { inScope } = require(e.BLAST_SCOPE);

@@ -39,7 +39,7 @@ grep -F 'non-echo statement' <<<"$out"
 { [ "$rc" = 1 ] && grep -qF 'FAIL  install hooks carry a non-echo statement' <<<"$out"; } || fail "a non-echo install hook statement was not refused"
 
 echo "3. files copied to adopters"
-residual=' scripts/cr/critics.json scripts/hooks/check-worktree-isolation.sh scripts/lib/coderabbit-trigger-ledger.sh scripts/handover/merge-on-green.sh '
+residual=' scripts/handover/critics.json scripts/hooks/check-worktree-isolation.sh scripts/lib/coderabbit-trigger-ledger.sh scripts/handover/merge-on-green.sh '
 operator_literals() {
   local f n=0
   while read -r f _; do

@@ -25,6 +25,7 @@ WIRING=(
   marketplace/plugins/lean-skills/hooks/hooks.json
   marketplace/plugins/qmd/hooks/hooks.json
   .codex/hooks.json
+  .codex/hook-chains.conf
   .agents/hooks.json
   scripts/hooks/antigravity-hook-adapter.sh
   .pre-commit-config.yaml

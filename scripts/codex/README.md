@@ -4,7 +4,8 @@ User-global install for the **Codex** side of himmel:
 `scripts/codex/install-himmel-codex.sh` manages himmel plugin enablement in
 `~/.codex/config.toml`. That file is user-global and not repo-tracked, so, like
 the Claude `~/.claude/settings.json` wiring in `setup.sh`, it needs an installer
-rather than a hand edit. This is that installer.
+rather than a hand edit. This is that installer. It switches himmel's plugins and search on for every project, so
+`himmel-update` runs it after a project install only when those plugins are in Codex already.
 
 ## Roles in T3 Code
 
@@ -184,7 +185,7 @@ bash scripts/codex/dispatch-codex-exec.sh --worktree <worktree-path> [--reasonin
 
 The wrapper enforces these invariants:
 
-1. **Model follows the codex critic in `scripts/cr/critics.json`.**
+1. **Model follows the codex critic in `scripts/handover/critics.json`.**
    The registry is read with Node.js; only an unreadable file uses the named
    fallback (`gpt-6.2-sol`). Readable but invalid data refuses the dispatch.
    `CODEX_CRITICS_FILE` overrides the registry path for tests. A caller-named

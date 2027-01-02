@@ -78,6 +78,23 @@ if [ -f "$PAGE" ]; then
   else bad "DRIFT: every row's message exists in the code" "not found: $(printf '%s' "$gone" | tr '\n' ';')"; fi
 fi
 
+absent=""
+while IFS= read -r want; do
+  grep -qF -e "$want" "$PAGE" 2>/dev/null || absent="$absent$want;"
+done <<'WANTED'
+run `himmelctl status`
+`himmelctl ensure` repairs
+| `ERROR: Committing directly on 'main' is not allowed.`
+| `ERROR: Direct push to 'main' is not allowed.`
+| `COMMIT REJECTED: no ticket reference matched:`
+| `COMMIT REJECTED: message does not match conventional commit format.`
+| `gitleaks not found on PATH`
+| `block-edit-on-main: refusing to edit`
+| `block-read-secrets: refusing`
+WANTED
+if [ -z "$absent" ]; then ok "FIRST: the page has the repair steps and the refusals a new user meets first"
+else bad "FIRST: the page has the repair steps and the refusals a new user meets first" "not on the page: $absent"; fi
+
 GPAGE=$(guardrail_page)
 if [ -z "$GPAGE" ] || [ ! -f "$GPAGE" ]; then
   bad "NOREPEAT: the guardrail page resolves from site/astro.config.mjs" "got: '${GPAGE}'"

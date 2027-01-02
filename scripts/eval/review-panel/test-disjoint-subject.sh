@@ -19,7 +19,7 @@ for slug, model, provider in (("claude", "claude-opus-5-5", "claude-api"), ("ope
     if provider == "gemini-api": r["max_budget_usd"] = 1
     rows.append(r)
 reg["panel"] = rows
-json.dump(reg, open(sys.argv[2], "w"))' "$HERE/../../cr/critics.json" "$TMP/base-all.json" || { echo "test-disjoint-subject: cannot build the registry" >&2; exit 1; }
+json.dump(reg, open(sys.argv[2], "w"))' "$HERE/../../handover/critics.json" "$TMP/base-all.json" || { echo "test-disjoint-subject: cannot build the registry" >&2; exit 1; }
 
 cat > "$TMP/stub-panel.sh" <<'EOF'
 #!/usr/bin/env bash

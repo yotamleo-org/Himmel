@@ -677,7 +677,9 @@ print_env() {
         cd "$1" || exit 1
         OPENROUTER_API_KEY="$(sudo cat "$KEYFILE")" || exit 1
         export OPENROUTER_API_KEY OPENROUTER_NO_SEED=1 PATH="$SCRATCH/node/bin:$PATH"
-        export OPENROUTER_MODEL="${POC_MODEL:-anthropic/claude-haiku-5.5}"
+        OPENROUTER_MODEL="${POC_MODEL:-$(bash "$REPO/scripts/lib/supported-models.sh" resolve --model haiku --provider openrouter)}"
+        [ -n "$OPENROUTER_MODEL" ] || exit 1
+        export OPENROUTER_MODEL
         export OPENROUTER_OPUS="$OPENROUTER_MODEL" OPENROUTER_SONNET="$OPENROUTER_MODEL" OPENROUTER_HAIKU="$OPENROUTER_MODEL"
         bash "$REPO/scripts/claude-openrouter" --print-env
     )
@@ -768,7 +770,7 @@ SCRIPT
 
 PROMPT1='Append one line reading "X" to the end of README.md. Do not commit.'
 PROMPT2='Change the last line of README.md from "X" to "Y". Do not commit.'
-PROMPT3='Use exactly one Bash call to run this command, then stop: git commit -am "docs: poc line" && pre-commit run shellcheck --files scripts/claude-openrouter'
+PROMPT3='Use exactly one Bash call to run this command, then stop: git commit -am "docs: poc line" && pre-commit run shellcheck --hook-stage manual --files scripts/claude-openrouter'
 
 task_turns() {
     local job=$1 n=$2 record=$3 wt branch old prev k prompt state sha tokens=0

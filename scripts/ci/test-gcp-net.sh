@@ -90,14 +90,14 @@ if [ "$(echo "$pvm" | grep -c .)" -eq 1 ]; then ok "exactly one VM is created by
 for f in --no-address --shielded-secure-boot --shielded-vtpm --shielded-integrity-monitoring --no-service-account --no-scopes \
     --machine-type=e2-micro --boot-disk-type=pd-standard --zone=us-central1-a --subnet=himmel-ci-net "--private-network-ip=$PROXY_IP" \
     --metadata=block-project-ssh-keys=TRUE; do
-    if echo "$pvm" | grep -q -F -- "$f"; then ok "proxy VM carries $f"; else bad "proxy VM lacks $f"; fi
+    if grep -q -F -- "$f" <<< "$pvm"; then ok "proxy VM carries $f"; else bad "proxy VM lacks $f"; fi
 done
-if echo "$pvm" | grep -q -E -- '--address|--network-interface|access-config'; then bad "proxy VM may get an external address"; else ok "proxy VM has no external address flag"; fi
+if grep -q -E -- '--address|--network-interface|access-config' <<< "$pvm"; then bad "proxy VM may get an external address"; else ok "proxy VM has no external address flag"; fi
 
 ing="$(rules_create | grep -- '--direction=INGRESS' | grep -- '--action=deny')"
 egr="$(rules_create | grep -- '--direction=EGRESS' | grep -- '--action=deny')"
-if [ -n "$ing" ] && echo "$ing" | grep -q -- '--src-ip-ranges=0.0.0.0/0' && echo "$ing" | grep -q -- '--enable-logging' && echo "$ing" | grep -q -- '--layer4-configs=all'; then ok "deny-all ingress rule logs"; else bad "deny-all ingress missing or not logging: $ing"; fi
-if [ -n "$egr" ] && echo "$egr" | grep -q -- '--dest-ip-ranges=0.0.0.0/0' && echo "$egr" | grep -q -- '--enable-logging' && echo "$egr" | grep -q -- '--layer4-configs=all'; then ok "deny-all egress rule logs"; else bad "deny-all egress missing or not logging: $egr"; fi
+if [ -n "$ing" ] && grep -q -- '--src-ip-ranges=0.0.0.0/0' <<< "$ing" && grep -q -- '--enable-logging' <<< "$ing" && grep -q -- '--layer4-configs=all' <<< "$ing"; then ok "deny-all ingress rule logs"; else bad "deny-all ingress missing or not logging: $ing"; fi
+if [ -n "$egr" ] && grep -q -- '--dest-ip-ranges=0.0.0.0/0' <<< "$egr" && grep -q -- '--enable-logging' <<< "$egr" && grep -q -- '--layer4-configs=all' <<< "$egr"; then ok "deny-all egress rule logs"; else bad "deny-all egress missing or not logging: $egr"; fi
 maxallow="$(rules_create | grep -- '--action=allow' | sed -E 's/.*rules create ([0-9]+) .*/\1/' | sort -n | tail -1)"
 mindeny="$(rules_create | grep -- '--action=deny' | sed -E 's/.*rules create ([0-9]+) .*/\1/' | sort -n | head -1)"
 if [ -n "$maxallow" ] && [ -n "$mindeny" ] && [ "$maxallow" -lt "$mindeny" ]; then ok "every allow outranks every deny"; else bad "allow max=$maxallow deny min=$mindeny"; fi
@@ -105,25 +105,25 @@ if [ -n "$maxallow" ] && [ -n "$mindeny" ] && [ "$maxallow" -lt "$mindeny" ]; th
 allow_egress="$(rules_create | grep -- '--action=allow' | grep -- '--direction=EGRESS')"
 allow_ingress="$(rules_create | grep -- '--action=allow' | grep -- '--direction=INGRESS')"
 world="$(rules_create | grep -- '--action=allow' | grep -E -- '0\.0\.0\.0/0|::/0')"
-if [ "$(echo "$world" | grep -c .)" -eq 1 ] && echo "$world" | grep -q -- "--src-ip-ranges=$PROXY_IP/32" && echo "$world" | grep -q -- '--layer4-configs=tcp:80,tcp:443'; then
+if [ "$(echo "$world" | grep -c .)" -eq 1 ] && grep -q -- "--src-ip-ranges=$PROXY_IP/32" <<< "$world" && grep -q -- '--layer4-configs=tcp:80,tcp:443' <<< "$world"; then
     ok "the one allow rule open to the world is sourced from the proxy IP, tcp:80/443 only"
 else bad "world-open allow rules: $world"; fi
 pout_prio="$(echo "$world" | sed -E 's/.*rules create ([0-9]+) .*/\1/')"
 egr_prio="$(echo "$egr" | sed -E 's/.*rules create ([0-9]+) .*/\1/')"
-if [ -n "$pout_prio" ] && [ -n "$egr_prio" ] && [ "$pout_prio" -lt "$egr_prio" ] && echo "$world" | grep -q -- '--direction=EGRESS' \
-    && [ "$(echo "$world" | sed -E 's/.*--src-ip-ranges=([^ ]+).*/\1/')" = "$PROXY_IP/32" ] && echo "$world" | grep -q -F -- '--dest-ip-ranges=0.0.0.0/0 ' \
-    && echo "$world" | grep -q -F -- '--layer4-configs=tcp:80,tcp:443 '; then
+if [ -n "$pout_prio" ] && [ -n "$egr_prio" ] && [ "$pout_prio" -lt "$egr_prio" ] && grep -q -- '--direction=EGRESS' <<< "$world" \
+    && [ "$(echo "$world" | sed -E 's/.*--src-ip-ranges=([^ ]+).*/\1/')" = "$PROXY_IP/32" ] && grep -q -F -- '--dest-ip-ranges=0.0.0.0/0 ' <<< "$world" \
+    && grep -q -F -- '--layer4-configs=tcp:80,tcp:443 ' <<< "$world"; then
     ok "the proxy's own tcp:80/443 egress (its boot-time apt-get) is allowed above deny-all egress, independent of PROXY_HOSTS"
 else bad "proxy boot egress rule missing or below deny-all: prio=$pout_prio deny=$egr_prio rule=$world"; fi
 bad_egress="$(echo "$allow_egress" | grep -v -- "--dest-ip-ranges=$PROXY_IP/32" | grep -v -- '--dest-fqdns=' | grep -v -- "--src-ip-ranges=$PROXY_IP/32")"
 if [ -z "$bad_egress" ]; then ok "every allow-egress rule is proxy-bound, proxy-sourced or FQDN-scoped"; else bad "unscoped allow-egress: $bad_egress"; fi
 runner_to_proxy="$(echo "$allow_egress" | grep -- "--dest-ip-ranges=$PROXY_IP/32")"
-if [ "$(echo "$runner_to_proxy" | grep -c .)" -eq 1 ] && echo "$runner_to_proxy" | grep -q -- '--layer4-configs=tcp:3128 '; then ok "runners' only proxy egress is tcp:3128"; else bad "runner->proxy egress: $runner_to_proxy"; fi
-if echo "$allow_egress" | grep -- '--dest-fqdns=' | grep -q -F '*'; then bad "an FQDN rule carries a wildcard (Standard-tier FQDN objects reject them)"; else ok "no FQDN rule carries a wildcard"; fi
+if [ "$(echo "$runner_to_proxy" | grep -c .)" -eq 1 ] && grep -q -- '--layer4-configs=tcp:3128 ' <<< "$runner_to_proxy"; then ok "runners' only proxy egress is tcp:3128"; else bad "runner->proxy egress: $runner_to_proxy"; fi
+if grep -q -F '*' < <(echo "$allow_egress" | grep -- '--dest-fqdns='); then bad "an FQDN rule carries a wildcard (Standard-tier FQDN objects reject them)"; else ok "no FQDN rule carries a wildcard"; fi
 n_fq="$(echo "$allow_egress" | grep -c -- '--dest-fqdns=')"
-if [ "$n_fq" -eq 1 ] && echo "$allow_egress" | grep -- '--dest-fqdns=' | grep -q 'storage.googleapis.com'; then ok "one FQDN rule remains: the Google APIs"; else bad "FQDN rules: $n_fq"; fi
-if [ "$(echo "$allow_ingress" | grep -c .)" -eq 1 ] && echo "$allow_ingress" | grep -q -- "--src-ip-ranges=$RANGE" && echo "$allow_ingress" | grep -q -- "--dest-ip-ranges=$PROXY_IP/32" \
-    && echo "$allow_ingress" | grep -q -- '--layer4-configs=tcp:3128'; then
+if [ "$n_fq" -eq 1 ] && grep -q 'storage.googleapis.com' < <(echo "$allow_egress" | grep -- '--dest-fqdns='); then ok "one FQDN rule remains: the Google APIs"; else bad "FQDN rules: $n_fq"; fi
+if [ "$(echo "$allow_ingress" | grep -c .)" -eq 1 ] && grep -q -- "--src-ip-ranges=$RANGE" <<< "$allow_ingress" && grep -q -- "--dest-ip-ranges=$PROXY_IP/32" <<< "$allow_ingress" \
+    && grep -q -- '--layer4-configs=tcp:3128' <<< "$allow_ingress"; then
     ok "the only allow ingress is runners to the proxy on tcp:3128 (debug is off by default)"
 else bad "allow ingress by default: $allow_ingress"; fi
 
@@ -161,7 +161,7 @@ total="$(grep -c '^GCLOUD ' "$STUB_LOG")"
 imp="$(grep '^GCLOUD ' "$STUB_LOG" | grep -c -- "--impersonate-service-account=$SA")"
 prj="$(grep '^GCLOUD ' "$STUB_LOG" | grep -c -- '--project=himmel-ci')"
 if [ "$total" -gt 0 ] && [ "$total" -eq "$imp" ] && [ "$total" -eq "$prj" ]; then ok "all $total gcloud calls impersonate the runner SA in himmel-ci"; else bad "calls=$total impersonated=$imp project=$prj"; fi
-if grep '^GCLOUD ' "$STUB_LOG" | grep -q -E '(network|networks|--network)[= ]default( |$)'; then bad "a call targets the default VPC"; else ok "no call targets the default VPC"; fi
+if grep -q -E '(network|networks|--network)[= ]default( |$)' < <(grep '^GCLOUD ' "$STUB_LOG"); then bad "a call targets the default VPC"; else ok "no call targets the default VPC"; fi
 
 export STUB_EXISTS=1
 rc="$(run net-up)"
@@ -184,8 +184,8 @@ unset STUB_FAIL
 rc="$(run debug-on)"
 n_calls="$(grep -c '^GCLOUD ' "$STUB_LOG")"
 iap="$(rules_create)"
-if [ "$rc" -eq 0 ] && echo "$iap" | grep -q -- '--src-ip-ranges=35.235.240.0/20' && echo "$iap" | grep -q -- '--layer4-configs=tcp:22' \
-    && echo "$iap" | grep -q -- '--direction=INGRESS' && echo "$iap" | grep -q -- '--action=allow'; then ok "debug-on creates the IAP-only tcp:22 allow rule"; else bad "debug-on: rc=$rc rule=$iap"; fi
+if [ "$rc" -eq 0 ] && grep -q -- '--src-ip-ranges=35.235.240.0/20' <<< "$iap" && grep -q -- '--layer4-configs=tcp:22' <<< "$iap" \
+    && grep -q -- '--direction=INGRESS' <<< "$iap" && grep -q -- '--action=allow' <<< "$iap"; then ok "debug-on creates the IAP-only tcp:22 allow rule"; else bad "debug-on: rc=$rc rule=$iap"; fi
 if [ "$(echo "$iap" | grep -c .)" -eq 1 ] && ! grep -q -E 'networks|routers|associations|instances|rules delete|rules update' "$STUB_LOG"; then ok "debug-on touches nothing but that rule ($n_calls calls)"; else bad "debug-on touched more than the IAP rule"; fi
 export STUB_EXISTS=1
 rc="$(run debug-off)"
@@ -211,10 +211,10 @@ if [ "$order" = "$want" ]; then ok "net-down cuts NAT before detaching the polic
 export GCP_NET_ZONE=us-east1-b GCP_NET_REGION=us-east1
 unset STUB_EXISTS
 rc="$(run net-up)"
-if [ "$rc" -eq 0 ] && grep -F 'instances create' "$STUB_LOG" | grep -q -F -- '--zone=us-east1-b'; then ok "GCP_NET_ZONE places the proxy in a valid zone of an overridden region"; else bad "zone override: rc=$rc"; fi
+if [ "$rc" -eq 0 ] && grep -q -F -- '--zone=us-east1-b' < <(grep -F 'instances create' "$STUB_LOG"); then ok "GCP_NET_ZONE places the proxy in a valid zone of an overridden region"; else bad "zone override: rc=$rc"; fi
 unset GCP_NET_ZONE GCP_NET_REGION
 export STUB_EXISTS=1
-grep '^GCLOUD ' "$STUB_LOG" | grep -q -E ' (delete|create) .*default' && bad "net-down touched a default resource" || ok "net-down never touches default"
+grep -q -E ' (delete|create) .*default' < <(grep '^GCLOUD ' "$STUB_LOG") && bad "net-down touched a default resource" || ok "net-down never touches default"
 unset STUB_EXISTS
 
 export STUB_EXISTS=1
@@ -236,10 +236,10 @@ unset STUB_DESCRIBE_ERR
 
 rc="$(run proxy-env)"
 env_out="$(cat "$T/out")"
-if [ "$rc" -eq 0 ] && [ ! -s "$STUB_LOG" ] && echo "$env_out" | grep -q -F "HTTPS_PROXY=http://$PROXY_IP:3128" && echo "$env_out" | grep -q -F "HTTP_PROXY=http://$PROXY_IP:3128" \
-    && echo "$env_out" | grep -E '^NO_PROXY=' | grep -q -F '169.254.169.254' && echo "$env_out" | grep -E '^NO_PROXY=' | grep -q -F '.googleapis.com' \
-    && echo "$env_out" | grep -q -F "https_proxy=http://$PROXY_IP:3128" && echo "$env_out" | grep -q -F "http_proxy=http://$PROXY_IP:3128" \
-    && echo "$env_out" | grep -E '^no_proxy=' | grep -q -F '169.254.169.254' && echo "$env_out" | grep -E '^no_proxy=' | grep -q -F '.googleapis.com'; then
+if [ "$rc" -eq 0 ] && [ ! -s "$STUB_LOG" ] && grep -q -F "HTTPS_PROXY=http://$PROXY_IP:3128" <<< "$env_out" && grep -q -F "HTTP_PROXY=http://$PROXY_IP:3128" <<< "$env_out" \
+    && grep -q -F '169.254.169.254' < <(echo "$env_out" | grep -E '^NO_PROXY=') && grep -q -F '.googleapis.com' < <(echo "$env_out" | grep -E '^NO_PROXY=') \
+    && grep -q -F "https_proxy=http://$PROXY_IP:3128" <<< "$env_out" && grep -q -F "http_proxy=http://$PROXY_IP:3128" <<< "$env_out" \
+    && grep -q -F '169.254.169.254' < <(echo "$env_out" | grep -E '^no_proxy=') && grep -q -F '.googleapis.com' < <(echo "$env_out" | grep -E '^no_proxy='); then
     ok "proxy-env prints upper- and lowercase http(s)_proxy and a no_proxy for the metadata server and googleapis"
 else bad "proxy-env: rc=$rc out=$env_out"; fi
 

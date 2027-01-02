@@ -1901,7 +1901,7 @@ no_merge_call "5208-b: no merge call"
 solo_cfg_setup() { git -C "$1" config --local himmel.mergeMode "${SOLO_CFG-solo}"; }
 solo_clone_setup() {
     solo_cfg_setup "$1" && mkdir -p "$1/scripts/handover/chief-kit" \
-        && : > "$1/scripts/handover/chief-kit/go.sh"
+        && : > "$1/scripts/handover/chief-kit/chief-wait.sh"
 }
 
 MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=solo_cfg_setup STUB_SHA="solo7001a" \
@@ -1941,6 +1941,12 @@ MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=solo_clone_setup STUB_SHA="solo7001d" \
     run_mog 17 "7001-d: solo config in the himmel clone → exit 17"
 assert_audit_has "7001-d: audited as a solo refusal" "phase=solo-himmel-clone"
 no_merge_call "7001-d: no merge call"
+for solo_sign in go.sh chief-wait.sh ready-check.sh worker-token.sh; do
+    solo_one_setup() { solo_cfg_setup "$1" && : > "$1/scripts/handover/chief-kit/$solo_sign"; }
+    MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=solo_one_setup STUB_SHA="solo7001m" \
+        run_mog 17 "7001-d2: a himmel clone with only $solo_sign left of the kit is still one → exit 17"
+    no_merge_call "7001-d2: no merge call with only $solo_sign"
+done
 
 SOLO_CFG=team MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=solo_cfg_setup STUB_SHA="solo7001e" \
     run_mog 17 "7001-e: himmel.mergeMode=team → exit 17"
@@ -1965,7 +1971,7 @@ if ! git init -q "$SOLO_ADOPTED" || ! git -C "$SOLO_ADOPTED" config --local himm
     echo "FAIL: cannot build the adopted-repo fixture" >&2; exit 1
 fi
 himmel_clone_setup() {
-    mkdir -p "$1/scripts/handover/chief-kit" && : > "$1/scripts/handover/chief-kit/go.sh"
+    mkdir -p "$1/scripts/handover/chief-kit" && : > "$1/scripts/handover/chief-kit/chief-wait.sh"
 }
 SOLO_HANDOVER=$(mktemp -d "${TMPDIR:-/tmp}/mog-solo-ho.XXXXXX") || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
 SOLO_HIMMEL_URL=https://github.com/himmel-org/himmel.git

@@ -20,7 +20,7 @@
 # platform surface before push, which is what catches the bugs early.
 #
 # Sensitive paths (basename or glob):
-#   *.sh, *.bash, *.zsh, *.ps1, *.psm1, *.psd1, *.cmd, *.bat
+#   *.sh, *.bash, *.zsh
 #   scripts/**, **/bin/*
 #
 # Skip if changed-file set is empty after filtering.
@@ -37,6 +37,7 @@
 #       can't read the current branch, or no diff base resolves on the online
 #       path)
 set -euo pipefail
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "check-platforms-tested.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../guardrails/lib.sh
@@ -142,8 +143,7 @@ $(printf '%s\n' "$sensitive" | sed 's/^/     /')
           Platforms tested: linux
    Never \`git commit --amend\`.
    The line must name at least one recognised platform token:
-        linux, windows, macos, ubuntu, debian, fedora, arch, mac,
-        darwin, wsl, posix, gitbash, git-bash, powershell, pwsh
+        linux, macos, ubuntu, debian, fedora, arch, mac, darwin, posix
    An empty value (\`Platforms tested:\`) or an unrecognised value
    (\`Platforms tested: yes\`) does NOT count.
 

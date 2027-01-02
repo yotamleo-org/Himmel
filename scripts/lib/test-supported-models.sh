@@ -86,12 +86,12 @@ expect_rc "whitespace-only model exits 0" 0
 expect_silent "whitespace-only model silent"
 
 echo "== normalization, aliases, and provider slugs =="
-for m in opus sonnet haiku fable OPUS "opus[1m]" "claude-opus-5-6[1m]" "CLAUDE-SONNET-5-5" "CLAUDE-SONNET-5-6" "anthropic/claude-sonnet-5.6" "anthropic/claude-opus-5.6" "anthropic/claude-haiku-5.5"; do
+for m in opus sonnet haiku fable OPUS "opus[1m]" "claude-opus-5-6[1m]" "CLAUDE-SONNET-5-6" "anthropic/claude-sonnet-5.6" "anthropic/claude-opus-5.6" "anthropic/claude-haiku-5.5"; do
   run_sh check --model "$m"
   expect_rc "normalized $m passes" 0
   expect_silent "normalized $m silent"
 done
-run_sh resolve --model "anthropic/claude-sonnet-5.5"
+run_sh resolve --lane openrouter --model "anthropic/claude-sonnet-5.5"
 expect_rc "resolve openrouter slug exits 0" 0
 expect_eq "resolve openrouter slug returns canonical id" "claude-sonnet-5-5"
 run_sh resolve --model "anthropic/claude-sonnet-5.6"
@@ -134,8 +134,8 @@ for pair in \
   "gpt-5.6-luna=gpt-6-luna" \
   "gemini-2.5-flash-lite=gemini-3.8-flash" \
   "gemini-2.5-pro=gemini-4-neon" \
-  "gpt-4o=gpt-6.3-astra" \
-  "gpt-5.5=gpt-6.3-astra" \
+  "gpt-4o=gpt-6.2-sol" \
+  "gpt-5.5=gpt-6.2-sol" \
   "deepseek-v4=deepseek-flash"; do
   given="${pair%%=*}"
   want="${pair#*=}"

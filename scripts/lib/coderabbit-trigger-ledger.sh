@@ -79,6 +79,7 @@
 # estimate costs an attempt AND pushes the real reset further out. Read the
 # refusal itself when one is available; do not precompute it.
 
+if type -P jq >/dev/null 2>&1; then jq() { HOME=/dev/null command jq "$@"; }; fi
 cr_trigger_ledger_path() {
     if [ -n "${CR_TRIGGER_LEDGER_PATH:-}" ]; then
         printf '%s\n' "$CR_TRIGGER_LEDGER_PATH"

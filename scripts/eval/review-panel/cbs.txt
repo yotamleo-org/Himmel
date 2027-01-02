@@ -12,6 +12,7 @@ scripts/cr/perspectives/
 scripts/handover/perspectives/evidence-claim.md
 scripts/handover/perspectives/outside-security.md
 scripts/cr/critics.json
+scripts/handover/critics.json
 scripts/lib/critics-config.sh
 # The tags below are comment lines (score.py ignores them); each names a path above that the eval sweep never runs.
 # unexecuted: scripts/cr/panel-first-pass.sh

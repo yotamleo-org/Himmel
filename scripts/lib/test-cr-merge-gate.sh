@@ -224,6 +224,7 @@ mkdir -p "$TMP/repo"
 git -C "$TMP/repo" init --quiet >/dev/null 2>&1
 git -C "$TMP/repo" remote add origin https://github.com/o/r.git
 git -C "$TMP/repo" config --local himmel.coderabbit true
+mkdir -p "$TMP/repo/scripts/handover/chief-kit"
 cd "$TMP/repo" || { echo "FATAL: cannot cd to the test repo"; exit 1; }
 
 cat > "$TMP/critics.json" <<'JSON'
@@ -602,7 +603,7 @@ led "$(av abc123 codex ok)" '{"kind":"finding","head":"abc123","model":"claude",
 CRITICS_JSON="$TMP/m10.json" GH_STUB_MODE=clean rg M10-finding-without-avail-row-holds 1
 led "$CRIT_OK" '{"kind":"finding","head":"abc123","model":"claude","finding_id":"claude-advisory-critical","severity":"crit","verdict":""}'
 GH_STUB_MODE=clean t advisory-hard-claude-control-blocks 2
-has_no_claude_row="$(jq '[.panel[] | select(.slug == "claude")] | length' "$SCRIPT_DIR/../cr/critics.json")"
+has_no_claude_row="$(jq '[.panel[] | select(.slug == "claude")] | length' "$SCRIPT_DIR/../handover/critics.json")"
 if [ "$has_no_claude_row" = 0 ]; then pass=$((pass+1)); echo "ok   the shipped critics.json has no claude panel row"
 else fail=$((fail+1)); echo "FAIL the shipped critics.json has no claude panel row (got $has_no_claude_row)"; fi
 cfg "$TMP/advisory-old-shipped.json" '{"advisory_precision_floor":0.60,"coderabbit_outside_precision":0.55,"panel":[{"slug":"codex","provider":"openai-codex","route_provider":"openai-codex","tier":"paid","mode":"hard","required":true},{"slug":"claude","provider":"claude-api","route_provider":"claude-api","tier":"paid","mode":"advisory","precision":0.482,"required":false},{"slug":"coderabbit","provider":"github-app","mode":"best-effort"}]}'
@@ -623,12 +624,12 @@ for precision in 0.60 0.75; do
 done
 led "$CRIT_OK" '{"kind":"finding","head":"abc123","model":"codex","finding_id":"codex-advisory-control","severity":"imp","verdict":""}'
 GH_STUB_MODE=clean t advisory-codex-before-blocks 2
-CRITICS_JSON="$SCRIPT_DIR/../cr/critics.json" GH_STUB_MODE=clean t advisory-codex-after-blocks 2
+CRITICS_JSON="$SCRIPT_DIR/../handover/critics.json" GH_STUB_MODE=clean t advisory-codex-after-blocks 2
 CRITICS_JSON="$TMP/advisory.json" GH_STUB_MODE=clean t advisory-config-codex-still-blocks 2
 has "$TMP/out-advisory-codex-after-blocks" '^BLOCK: .*codex.*codex-advisory-control' "codex finding still blocks with shipped config"
 led "$CRIT_OK"
 export GH_STUB_BODY_FILE="$FIXD/pr-777-outside-diff-blockquote.body.txt"
-CRITICS_JSON="$SCRIPT_DIR/../cr/critics.json" GH_STUB_MODE=body-file t advisory-shipped-outside-finding-note 0
+CRITICS_JSON="$SCRIPT_DIR/../handover/critics.json" GH_STUB_MODE=body-file t advisory-shipped-outside-finding-note 0
 has "$TMP/err-advisory-shipped-outside-finding-note" '^NOTE: .*coderabbit-outside.*outside-diff' "outside-diff advisory NOTE is visible on stderr"
 CRITICS_JSON="$TMP/advisory.json" GH_STUB_MODE=body-file t advisory-outside-finding-note 0
 CRITICS_JSON="$TMP/advisory.json" GH_STUB_MODE=body-a2-file t advisory-prior-outside-finding-note 0
@@ -711,7 +712,7 @@ led "$CRIT_OK"
 mkdir -p "$TMP/nopath"
 nd=$(command -v node)
 off_rc=0
-PATH="$TMP/nopath" RESOLVE_NODE_PROBE_DIRS="${nd%/*}" RESOLVE_NODE_NVM4W_DIR="" RESOLVE_NODE_NVM_ROOT="$TMP/nopath" \
+PATH="$TMP/nopath" RESOLVE_NODE_PROBE_DIRS="${nd%/*}" RESOLVE_NODE_NVM_ROOT="$TMP/nopath" \
     CRITICS_JSON="$TMP/critics.json" critics_config_resolve >"$TMP/out-node-off-path" 2>&1 || off_rc=$?
 if [ "$off_rc" = 0 ]; then pass=$((pass+1)); echo "ok   node-off-path-resolves"
 else fail=$((fail+1)); echo "FAIL node-off-path-resolves (rc=$off_rc)"; sed 's/^/  out: /' "$TMP/out-node-off-path"; fi
@@ -1117,9 +1118,10 @@ g_case google gemini-4-neon "$(g_ok codex gpt-6.2-sol)" "$(g_find codex)"
 rg G8-accepted-codex-open-finding-holds 1
 has "$TMP/out-G8-accepted-codex-open-finding-holds" '^HOLD: codex has open finding.*codex-1' "G8 codex's open finding holds"
 hasnt "$TMP/out-G8-accepted-codex-open-finding-holds" 'no cross-family reviewer passed' "G8 an accepted answer is not reported as no cross-family reviewer"
-mkdir -p "$TMP/g9/lib" "$TMP/g9/cr" "$TMP/g9/guardrails"
+mkdir -p "$TMP/g9/lib" "$TMP/g9/cr" "$TMP/g9/handover" "$TMP/g9/guardrails"
 cp "$SCRIPT_DIR"/*.sh "$SCRIPT_DIR"/*.cjs "$TMP/g9/lib/"
-cp "$SCRIPT_DIR/../cr/critics.json" "$SCRIPT_DIR/../cr/ledger-amend-auth.js" "$TMP/g9/cr/"
+cp "$SCRIPT_DIR/../handover/critics.json" "$TMP/g9/handover/"
+cp "$SCRIPT_DIR/../cr/ledger-amend-auth.js" "$TMP/g9/cr/"
 printf '%s\n' '_load_dotenv_primary_for() { printf .; }' > "$TMP/g9/lib/load-dotenv.sh"
 g9_rc=0
 ( . "$TMP/g9/lib/review-merge-gate.sh" && GH_STUB_LOG="$TMP/calls-G9.log" cr_reviewer_gate 42 abc123 o/r ) >"$TMP/out-G9" 2>"$TMP/err-G9" || g9_rc=$?
@@ -1274,7 +1276,7 @@ unset GH_STUB_BASE
 GH_STUB_HEAD=$MF_R
 export CR_FLOOR_KEY_DIR="$TMP/floor-keys"
 printf '{"allowFrom":["12345"]}\n' > "$TMP/access.json"; export TELEGRAM_ACCESS_PATH="$TMP/access.json"
-node "$SCRIPT_DIR/../cr/claude-floor.mjs" init-key >/dev/null 2>&1 || { fail=$((fail+1)); echo "FAIL floor key init"; }
+node "$SCRIPT_DIR/../handover/claude-floor.mjs" init-key >/dev/null 2>&1 || { fail=$((fail+1)); echo "FAIL floor key init"; }
 git -C "$TMP/repo" update-ref refs/remotes/origin/main "$MF_B"
 w_base=$(git -C "$TMP/repo" merge-base "$MF_B" "$MF_R")
 w_hash=$(git -C "$TMP/repo" -c core.abbrev=10 diff --no-color --no-ext-diff "$w_base...$MF_R" | git -C "$TMP/repo" hash-object --stdin)
@@ -1283,7 +1285,7 @@ w_art="$TMP/repo/.git/cr-floor/$MF_R.json"
 printf '{"schema":2,"head":"%s","base":"%s","diff_hash":"%s","session_id":"00000000-0000-4000-8000-000000000001","dispatch_id":"00000000-0000-4000-8000-0000000000d1","model":"claude-floor","family":"claude","same_model":true,"context_free":true,"findings":[]}\n' \
   "$MF_R" "$w_base" "$w_hash" > "$w_art"
 printf '{"id":"00000000-0000-4000-8000-0000000000d1","status":"completed","outcome":{"is_error":false,"session_id":"00000000-0000-4000-8000-000000000001"}}\n' > "$TMP/floor-row.json"
-if (cd "$TMP/repo" && node "$SCRIPT_DIR/../cr/claude-floor.mjs" sign "$w_art" "$TMP/floor-row.json" > "$w_art.signed"); then
+if (cd "$TMP/repo" && node "$SCRIPT_DIR/../handover/claude-floor.mjs" sign "$w_art" "$TMP/floor-row.json" > "$w_art.signed"); then
   mv "$w_art.signed" "$w_art"
 else
   fail=$((fail+1)); echo "FAIL floor artifact sign"
@@ -1322,7 +1324,7 @@ w_tbase=$(git -C "$TMP/repo" merge-base "$MF_B" "$MF_T")
 w_thash=$(git -C "$TMP/repo" -c core.abbrev=10 diff --no-color --no-ext-diff "$w_tbase...$MF_T" | git -C "$TMP/repo" hash-object --stdin)
 printf '{"schema":2,"head":"%s","base":"%s","diff_hash":"%s","session_id":"00000000-0000-4000-8000-000000000001","dispatch_id":"00000000-0000-4000-8000-0000000000d1","model":"claude-floor","family":"claude","same_model":true,"context_free":true,"findings":[]}\n' \
   "$MF_T" "$w_tbase" "$w_thash" > "$w_tip"
-if (cd "$TMP/repo" && node "$SCRIPT_DIR/../cr/claude-floor.mjs" sign "$w_tip" "$TMP/floor-row.json" > "$w_tip.signed"); then
+if (cd "$TMP/repo" && node "$SCRIPT_DIR/../handover/claude-floor.mjs" sign "$w_tip" "$TMP/floor-row.json" > "$w_tip.signed"); then
   mv "$w_tip.signed" "$w_tip"
 else
   fail=$((fail+1)); echo "FAIL tip floor artifact sign"
@@ -1421,7 +1423,7 @@ qm_case() {
   shift; [ "$#" -eq 0 ] || shift; [ "$#" -eq 0 ] || shift
   [ "$#" -gt 0 ] || set -- anthropic
   if ! { critics_config_resolve "$SCRIPT_DIR/../cr" > "$TMP/qm-slot.json" 2>/dev/null \
-    && node "$SCRIPT_DIR/../cr/critic-pair.cjs" context --root "$QMR" --branch feat/x --head "$head" \
+    && node "$SCRIPT_DIR/../handover/critic-pair.cjs" context --root "$QMR" --branch feat/x --head "$head" \
       --slot-json "$TMP/qm-slot.json" --families "$(IFS=,; echo "$*")" --origin https://github.com/o/r.git --anchor "$SCRIPT_DIR/../.." > "$TMP/qm-ctx.json" \
     && node "$TMP/qm-forge.js" "$TMP/qm-ctx.json" "$LEDGER" "$variant" "$head" "$base"; }; then
     fail=$((fail+1)); echo "FAIL qm_case $variant did not build"; return 1

@@ -21,7 +21,7 @@
 #   1 — headless call(s) found without opt-in marker
 set -uo pipefail
 
-PATTERN='(^|[^A-Za-z0-9_-])(gemini|agy)(\.exe|\.cmd)?[[:space:]]+(-p|--prompt|--bg)($|[^A-Za-z0-9_-])'
+PATTERN='(^|[^A-Za-z0-9_-])(gemini|agy)[[:space:]]+(-p|--prompt|--bg)($|[^A-Za-z0-9_-])'
 
 _join_lib="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/headless-spawn-join.sh"
 # shellcheck source=lib/headless-spawn-join.sh
@@ -29,7 +29,7 @@ if ! { [ -r "$_join_lib" ] && . "$_join_lib"; } 2>/dev/null; then
     echo "check-no-headless-gemini: cannot load $_join_lib — refusing" >&2
     exit 1
 fi
-SPAWN_PATTERN=$(headless_spawn_pattern '(gemini|agy)(\.exe|\.cmd)?')
+SPAWN_PATTERN=$(headless_spawn_pattern '(gemini|agy)')
 SPAWN_WINDOW=8
 
 if ! printf 'gemini -p "test"\n' | grep -E "$PATTERN" >/dev/null 2>&1; then
@@ -59,11 +59,11 @@ is_exempt() {
 # match line (`# headless-gemini-ok: <reason>`). Both forms allow a
 has_optin_marker() {
     local file="$1" line_no="$2"
-    if sed -n "${line_no}p" 2>/dev/null <"$file" | grep -q 'headless-gemini-ok'; then
+    if grep -q 'headless-gemini-ok' < <(sed -n "${line_no}p" <"$file"); then
         return 0
     fi
     if [ "$line_no" -gt 1 ]; then
-        if sed -n "$((line_no - 1))p" 2>/dev/null <"$file" | grep -q 'headless-gemini-ok'; then
+        if grep -q 'headless-gemini-ok' < <(sed -n "$((line_no - 1))p" <"$file"); then
             return 0
         fi
     fi
@@ -107,7 +107,7 @@ if [ "${#violations[@]}" -gt 0 ]; then
         echo "For agy, prefer the guarded Antigravity T3 thread lane."
         echo "  gemini \"\$prompt\""
         echo "is the preferred form — prefer that when launching from"
-        echo "cron/at/schtasks or any script."
+        echo "cron/at or any script."
         echo ""
         echo "If this call is intentional (billing/quota accepted, or you"
         echo "need stdout for the response), add an opt-in marker on the same"

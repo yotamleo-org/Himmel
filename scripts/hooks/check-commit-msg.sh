@@ -1,11 +1,6 @@
 #!/usr/bin/env bash
 # Validates commit message format.
-# Required: conventional commit  type[(scope)]: message
-# A ticket reference is required by DEFAULT; TICKET_ID_REQUIRED=0
-# opts out. The pattern comes from TICKET_ID_PATTERN, else JIRA_PROJECT_KEY
-# (PROJECT-N), else himmel's own `#N` enumeration — the no-Jira ticket system
-# the handover skill's new-epic/new-task allocates, not a relaxed fallback.
-# scripts/lib/project-mode.sh resolves all of it.
+# Required: conventional commit  type[(scope)]: message, when project_mode_conventional says so
 # Skips: merge commits and revert commits. fixup/squash skip only the shape check.
 
 # Resolve the message file, and FAIL CLOSED when there is not one.
@@ -57,7 +52,7 @@ SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../lib/load-dotenv.sh
 # shellcheck disable=SC1091
 if . "$SCRIPT_DIR/../lib/load-dotenv.sh" 2>/dev/null; then
-  load_dotenv TICKET_ID_REQUIRED TICKET_ID_PATTERN TICKET_ID_EXEMPT_AUTHORS JIRA_PROJECT_KEY TRACKER || true
+  load_dotenv TICKET_ID_REQUIRED TICKET_ID_PATTERN TICKET_ID_EXEMPT_AUTHORS JIRA_PROJECT_KEY TRACKER CONVENTIONAL_COMMITS || true
 fi
 
 warn_negative_existence_claims() {
@@ -115,7 +110,7 @@ warn_nonconforming_attestation_trailers() {
   fi
 
   local plat_skip_re='^[[:space:]]*\[skip platforms-check\]'
-  local plat_token_re='(linux|windows|macos|ubuntu|debian|fedora|arch|mac|darwin|wsl|posix|gitbash|git-bash|powershell|pwsh)'
+  local plat_token_re='(linux|macos|ubuntu|debian|fedora|arch|mac|darwin|posix)'
   local plat_trailer_re='^[[:space:]]*Platforms tested:'
   local plat_attest_re="${plat_trailer_re}[[:space:]]*${plat_token_re}([^[:alnum:]]|$)"
   local plat_trailer_hit plat_skip_hit plat_attest_hit
@@ -194,16 +189,28 @@ if [ "${SKIP_CONVENTIONAL}" -eq 0 ]; then
   fi
 fi
 
+PROJECT_MODE_LIB="$SCRIPT_DIR/../lib/project-mode.sh"
+# shellcheck source=../lib/project-mode.sh
+# shellcheck disable=SC1091
+if ! { [ -r "$PROJECT_MODE_LIB" ] && . "$PROJECT_MODE_LIB"; } 2>/dev/null; then
+  echo "COMMIT REJECTED: the ticket gate's resolver is missing: ${PROJECT_MODE_LIB}" >&2
+  echo "  Re-run himmel's scripts/adopt.sh on this repo to install it beside this hook." >&2
+  exit 1
+fi
+
 CONVENTIONAL_RE='^(feat|fix|chore|docs|refactor|test|style|perf|ci|build|revert)(\([^)]+\))?!?:[[:space:]]+[^[:space:]].+'
 
-if [ "${SKIP_CONVENTIONAL}" -eq 0 ] && ! printf '%s\n' "${FIRST_LINE}" | grep -Eq "${CONVENTIONAL_RE}"; then
+if [ "${SKIP_CONVENTIONAL}" -eq 0 ] && project_mode_conventional && ! printf '%s\n' "${FIRST_LINE}" | grep -Eq "${CONVENTIONAL_RE}"; then
   echo ""
   echo "COMMIT REJECTED: message does not match conventional commit format."
   echo ""
   echo "  Required:  type(scope): message"
-  echo "  Ticket:    required by default; TICKET_ID_REQUIRED=0 opts out"
+  echo "  Ticket:    required once you chose a ticket system; TICKET_ID_REQUIRED=0 opts out"
   echo ""
   echo "  Types: feat fix chore docs refactor test style perf ci build revert"
+  echo "  This is Conventional Commits, the common standard: the history stays clear"
+  echo "  and release notes can be made from it. Switch it off for this project:"
+  echo "    himmelctl config set commit.conventional off"
   echo ""
   echo "  Examples:"
   echo "    feat(auth): [#12] add JWT validation"
@@ -215,14 +222,6 @@ if [ "${SKIP_CONVENTIONAL}" -eq 0 ] && ! printf '%s\n' "${FIRST_LINE}" | grep -E
   exit 1
 fi
 
-PROJECT_MODE_LIB="$SCRIPT_DIR/../lib/project-mode.sh"
-# shellcheck source=../lib/project-mode.sh
-# shellcheck disable=SC1091
-if ! { [ -r "$PROJECT_MODE_LIB" ] && . "$PROJECT_MODE_LIB"; } 2>/dev/null; then
-  echo "COMMIT REJECTED: the ticket gate's resolver is missing: ${PROJECT_MODE_LIB}" >&2
-  echo "  Re-run himmel's scripts/adopt.sh on this repo to install it beside this hook." >&2
-  exit 1
-fi
 if ! PROJECT_MODE=$(project_mode_env); then
   echo "COMMIT REJECTED: the project mode is invalid (message above, from scripts/lib/project-mode.sh)." >&2
   exit 1
@@ -289,6 +288,12 @@ rc=$?
 if [ "$rc" -ne 0 ]; then
   if [ "$rc" -eq 2 ]; then
     echo "COMMIT REJECTED: invalid TICKET_ID_PATTERN regex: ${TICKET_PATTERN}" >&2
+  elif [ "${PM_TRACKER}" = github ] && [ "${TICKET_PATTERN}" = "$(TICKET_ID_PATTERN='' TRACKER=github project_mode_id_pattern)" ]; then
+    echo "Commit refused: it names no ticket." >&2
+    echo "Your tickets are the GitHub issues of this project. Name one, like this:" >&2
+    echo "  fix: the player no longer falls through the floor (#12)" >&2
+    echo "No ticket yet? Ask your agent to make one." >&2
+    ! agent_session || echo 'For the agent: "gh issue list" shows the open tickets, "gh issue create" makes a new one.' >&2
   else
     echo "COMMIT REJECTED: no ticket reference matched: ${TICKET_PATTERN}" >&2
     echo "  That is the only pattern in force. It is chosen in this order:" >&2

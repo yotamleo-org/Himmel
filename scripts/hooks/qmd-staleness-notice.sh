@@ -239,7 +239,7 @@ case "$rc" in
         printf '</system-reminder>\n'
         exit 0 ;;
     6)   unverified "'qmd status' could not be parsed, so nothing about the index was established" ;;
-    3|4|5|8) ;;
+    3|4|5|8|9) ;;
     *)   unverified "the staleness guard exited with an unrecognised code ($rc)" ;;
 esac
 

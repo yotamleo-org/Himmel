@@ -860,7 +860,7 @@ assert_gh_lacks() {
     if grep -qF -- "$2" "$LAST_GH_LOG"; then fail "$1 (gh log unexpectedly has '$2')"; else pass; fi
 }
 assert_audit_has() {
-    if grep -qF -- "$2" "$LAST_AUDIT" 2>/dev/null; then pass; else fail "$1 (audit log lacks '$2')"; fi
+    if grep -qF -- "$2" "$LAST_AUDIT" 2>/dev/null; then pass; else fail "$1 (audit log lacks '$2', it ends with: $(tail -n 1 "$LAST_AUDIT" 2>/dev/null | cut -c1-300))"; fi
 }
 assert_audit_lacks() {
     if grep -qF -- "$2" "$LAST_AUDIT" 2>/dev/null; then fail "$1 (audit log unexpectedly has '$2')"; else pass; fi
@@ -1843,57 +1843,6 @@ else
 fi
 
 case "$(uname -s)" in
-    MINGW*|MSYS*|CYGWIN*)
-        PWSH=$(command -v pwsh || command -v powershell || true)
-        if [ -z "$PWSH" ]; then
-            echo "  SKIP: no pwsh/powershell on PATH — ACME-2227 in-use-worktree case needs a native Windows holder"
-        else
-            read -r P_REPO P_WT P_SHA <<< "$(mk_prune_fixture)"
-            ready="$P_WT.mog-test-ready"
-            ready_win=$(cygpath -m "$ready" 2>/dev/null || printf '%s' "$ready")
-            rm -f "$ready"
-            ( cd "$P_WT" && "$PWSH" -NoProfile -Command "New-Item -ItemType File '$ready_win' | Out-Null; Start-Sleep 30" ) &
-            HOLDER=$!
-            tries=0
-            while [ ! -f "$ready" ] && [ "$tries" -lt 100 ]; do
-                sleep 0.1
-                tries=$((tries + 1))
-            done
-            if [ ! -f "$ready" ]; then
-                fail "11k2: the pwsh holder never signaled ready — cannot exercise the in-use case"
-            else
-                MOG_CWD="$P_REPO" STUB_SHA="$P_SHA" STUB_HEAD_BRANCH="feat/mog-prune" \
-                    run_mog 0 "merged + in-use worktree -> skipped, exit 0"
-                if [ -d "$P_WT" ]; then pass; else fail "11k2: in-use worktree directory is gone"; fi
-                if [ -e "$P_WT/.git" ]; then pass; else fail "11k2: in-use worktree's .git is gone (gutted)"; fi
-                if [ -f "$P_WT/work.txt" ] && grep -qF "feat/mog-prune" "$P_WT/work.txt"; then
-                    pass
-                else
-                    fail "11k2: in-use worktree's work.txt did not survive (the pre-fix wreck)"
-                fi
-                if wt_list_has "$P_REPO" "$P_WT"; then
-                    pass
-                else
-                    fail "11k2: in-use worktree's 'git worktree list' row is gone"
-                fi
-                if prune_branch_gone "$P_REPO"; then fail "11k2: branch deleted despite an in-use worktree"; else pass; fi
-                assert_audit_has "11k2: audit records the in-use skip" "prune=in-use-skipped"
-                if [ -e "$P_WT.worktree-inuse-probe" ]; then
-                    fail "11k2: a stranded .worktree-inuse-probe directory was left behind"
-                else
-                    pass
-                fi
-            fi
-            kill "$HOLDER" 2>/dev/null
-            wait "$HOLDER" 2>/dev/null
-        fi
-        ;;
-    *)
-        echo "  SKIP: not Windows — a live process's cwd blocks neither rename nor rmdir on POSIX, so the in-use case is not constructible here"
-        ;;
-esac
-
-case "$(uname -s)" in
     Linux*)
         SUITE_HOLDER_DIR=$(mktemp -d "${TMPDIR:-/tmp}/mog-2517-holder.XXXXXX")
         if [ -z "$SUITE_HOLDER_DIR" ] || [ ! -d "$SUITE_HOLDER_DIR" ]; then
@@ -2717,6 +2666,14 @@ else
     pass
 fi
 
+mutant_home() {
+    local top e
+    top="$(mktemp -d)" && git init -q "$top/himmel" && mkdir -p "$top/himmel/scripts/handover" || return 1
+    for e in "$SCRIPT_DIR"/../*; do [ "${e##*/}" = handover ] || ln -s "$(dirname "$SCRIPT_DIR")/${e##*/}" "$top/himmel/scripts/${e##*/}" || return 1; done
+    for e in "$SCRIPT_DIR"/*; do ln -s "$e" "$top/himmel/scripts/handover/${e##*/}" || return 1; done
+    printf '%s\n' "$top"
+}
+
 if [ "${HIMMEL_1495_SELF:-0}" != "1" ]; then
     _armed_log="$(mktemp "${TMPDIR:-/tmp}/mog-armed.XXXXXX")" || exit 1
     if CR_MERGE_GATE_OK=1 ARMAUTOMERGE=1 HIMMEL_1495_SELF=1 bash "$SCRIPT_DIR/test-merge-on-green.sh" >"$_armed_log" 2>&1; then
@@ -2727,7 +2684,8 @@ if [ "${HIMMEL_1495_SELF:-0}" != "1" ]; then
     rm -f "$_armed_log"
 
     rc2_unset_line='unset ARMAUTOMERGE CR_MERGE_GATE_OK'
-    rc2_mutant="$SCRIPT_DIR/.test-merge-on-green.rc2-mutant.$$.sh"
+    rc2_home="$(mutant_home)" || { echo "FAIL: no folder for the RC-2 mutant" >&2; exit 1; }
+    rc2_mutant="$rc2_home/himmel/scripts/handover/rc2-mutant.sh"
     awk -v line="$rc2_unset_line" '$0 != line' "$SCRIPT_DIR/test-merge-on-green.sh" > "$rc2_mutant"
     rc2_pre=$(grep -Fxc -- "$rc2_unset_line" "$SCRIPT_DIR/test-merge-on-green.sh")
     rc2_post=$(grep -Fxc -- "$rc2_unset_line" "$rc2_mutant")
@@ -2751,7 +2709,7 @@ if [ "${HIMMEL_1495_SELF:-0}" != "1" ]; then
     else
         fail "RC-2 setup: mutation of the startup unset line was not reproduced cleanly (pre=$rc2_pre post=$rc2_post diff_lines=$rc2_diff)"
     fi
-    rm -f "$rc2_mutant"
+    rm -rf "$rc2_home"
 fi
 
 if [ "${HIMMEL_1495_SELF:-0}" != "1" ] && [ "${HIMMEL_6079_SELF:-0}" != "1" ]; then
@@ -2760,14 +2718,15 @@ if [ "${HIMMEL_1495_SELF:-0}" != "1" ] && [ "${HIMMEL_6079_SELF:-0}" != "1" ]; t
     cp "$_cd_dir/sentinel.md" "$_cd_dir/sentinel.orig"
     _cd_out="$(HIMMEL_CONSOLE_DOC="$_cd_dir/sentinel.md" HIMMEL_CONSOLE_NAME="live-chief" HIMMEL_6079_SELF=1 bash "$SCRIPT_DIR/test-merge-on-green.sh" 2>&1)"; _cd_rc=$?
     if [ "$_cd_rc" -eq 0 ] && cmp -s "$_cd_dir/sentinel.md" "$_cd_dir/sentinel.orig" \
-        && printf '%s\n' "$_cd_out" | grep -qF 'chief-doc-partial=unset'; then
+        && grep -qF 'chief-doc-partial=unset' <<< "$_cd_out"; then
         pass; echo "  chief-doc hermetic (sentinel byte-identical after a bare merge)"
     else
         fail "bare merge touched the caller's HIMMEL_CONSOLE_DOC (rc=$_cd_rc): $(cat "$_cd_dir/sentinel.md")"
     fi
 
     cd_unset_line='unset HIMMEL_CONSOLE_DOC HIMMEL_CONSOLE_NAME'
-    cd_mutant="$SCRIPT_DIR/.test-merge-on-green.cd-mutant.$$.sh"
+    cd_home="$(mutant_home)" || { echo "FAIL: no folder for the RC-6079 mutant" >&2; exit 1; }
+    cd_mutant="$cd_home/himmel/scripts/handover/cd-mutant.sh"
     awk -v line="$cd_unset_line" '$0 != line' "$SCRIPT_DIR/test-merge-on-green.sh" > "$cd_mutant"
     cd_pre=$(grep -Fxc -- "$cd_unset_line" "$SCRIPT_DIR/test-merge-on-green.sh")
     cd_post=$(grep -Fxc -- "$cd_unset_line" "$cd_mutant")
@@ -2791,8 +2750,7 @@ if [ "${HIMMEL_1495_SELF:-0}" != "1" ] && [ "${HIMMEL_6079_SELF:-0}" != "1" ]; t
     else
         fail "RC-6079 setup: mutation of the chief-doc unset line was not reproduced cleanly (pre=$cd_pre post=$cd_post diff_lines=$cd_diff)"
     fi
-    rm -f "$cd_mutant"
-    rm -rf "$_cd_dir"
+    rm -rf "$cd_home" "$_cd_dir"
 fi
 
 # shellcheck disable=SC2016  # literal match/replacement against

@@ -46,9 +46,6 @@ pass() { echo "  PASS: $1"; PASS=$((PASS+1)); }
 fail() { echo "  FAIL: $1"; if [ $# -ge 2 ]; then printf '    %s\n' "$2"; fi; FAIL=$((FAIL+1)); }
 
 TMP_ROOT=$(fixture_mktemp_dir) || exit 1
-if command -v cygpath >/dev/null 2>&1; then
-    TMP_ROOT=$(cygpath -m "$TMP_ROOT")
-fi
 SLUG="dpz$$"
 REPO="$TMP_ROOT/repo"
 mkdir -p "$REPO" || exit 1
@@ -2299,7 +2296,8 @@ test "$1 $2" = "pr list"
 EOS
 chmod +x "$FL_HOME/bin/gh"
 mkdir -p "$FL_REPO/scripts/hooks" "$FL_REPO/scripts/guardrails"
-cp "$SCRIPT_DIR/../cr/"{clear-review-marker.sh,review-round.sh,ledger-amend-auth.js,blast-scope.cjs} "$FL_REPO/scripts/cr/"
+cp "$SCRIPT_DIR/../cr/"{clear-review-marker.sh,review-round.sh,ledger-amend-auth.js} "$FL_REPO/scripts/cr/"
+mkdir -p "$FL_REPO/scripts/handover" && cp "$SCRIPT_DIR/../handover/blast-scope.cjs" "$FL_REPO/scripts/handover/"
 cp "$SCRIPT_DIR/../lib/"{pr-head-reviewed.sh,chokepoint-seam-guard.sh,shared-branch-lock.sh,timeout-bin.sh,attest-trailers.sh,check-pr-title.sh,ticket-id-internal.sh,project-mode.sh} "$FL_REPO/scripts/lib/"
 cp "$SCRIPT_DIR/../guardrails/lib.sh" "$FL_REPO/scripts/guardrails/"
 cp "$SCRIPT_DIR/"{check-cr-before-push.sh,check-commit-msg.sh} "$FL_REPO/scripts/hooks/"
@@ -2342,7 +2340,7 @@ active_push() {
     if [ "$rc" = "$1" ] && [[ "$out" == *"$3"* ]] && [ ! -e "$REPO/.git/cr-pending/topic" ] &&
         [ ! -e "$REPO/.git/forbidden" ] && [ $((SECONDS-start)) -lt 10 ]; then pass "active push ${4:-$3}"; else fail "active push ${4:-$3} rc=$rc" "$out"; fi
 }
-stamp() { printf '%s\n' 'short 1' 'branch topic' "head $tip" "inputs $tip $tip" 'tests boat 1' > "$certificate"; }
+stamp() { printf '%s\n' 'short 2' 'branch topic' "head $tip" "inputs $tip $tip" 'tests boat 1' > "$certificate"; }
 stamp
 active_push 0 "$Z40" "certified topic"
 active_push 0 "$tip" "certified topic"

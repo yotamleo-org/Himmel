@@ -74,7 +74,7 @@ function declared() {
   const vf = join(root, 'verbatim.txt');
   writeFileSync(vf, 'R1 = v1.1.3\n');
   const c = ctxFor('R1');
-  declare(c, { project: 'ACME', versions: [V, 'v1.1.4'], decision: '214', verbatim: 'R1 = v1.1.3', mode: 'observe' });
+  declare(c, { project: 'ACME', versions: [V, 'v1.1.4'], decision: '214', verbatim: 'R1 = v1.1.3' });
 }
 
 beforeEach(() => {

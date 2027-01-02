@@ -13,8 +13,8 @@ async function launch() {
   const reader = p.stdout.getReader();
   const line = new TextDecoder().decode((await reader.read()).value);
   const url = line.trim();
-  expect(url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/(?:agui\/)?#t=[0-9a-f]{64}$/);
-  const [base, frag] = url.split(/\/(?:agui\/)?#t=/);
+  expect(url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/#t=[0-9a-f]{64}&page=(?:status|config)$/);
+  const [base, frag] = url.split(/\/#t=|&page=/);
   return { p, base, token: frag, started: Date.now() };
 }
 const exitedBy = (p: ReturnType<typeof Bun.spawn>, started: number, at: number) =>

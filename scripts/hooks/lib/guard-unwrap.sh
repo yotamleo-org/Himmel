@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # guard-unwrap.sh — re-scan the forms a must-run guard's text matcher cannot
-# see. Sourced by block-read-secrets, block-destructive-commands,
-# block-tail-pipe-on-gates, require-quiet-run and block-infra-destroy.
+# see. Sourced by block-read-secrets, block-destructive-commands
+# and block-infra-destroy.
 #
 # Each of those hooks matches the command TEXT. The shell runs a different
 # text whenever it removes quotes (`g'i't stash`), drops a wrapper
@@ -447,32 +447,6 @@ guard_drop_rtk() {
     done
     # shellcheck disable=SC2034 # the caller reads it
     GU_NO_RTK=$s
-}
-
-_GU_BLANKS=$'s/[\v\f]/ /g;s/\xc2[\x85\xa0]/ /g;s/\xe1\x9a\x80/ /g;s/\xe2\x80[\x80-\x8a\xa8\xa9\xaf]/ /g;s/\xe2\x81\x9f/ /g;s/\xe3\x80\x80/ /g'
-has_special_blank() {
-    local LC_ALL=C
-    case "$1" in
-        *[$'\v\f']* | *$'\xc2'[$'\x85\xa0']* | *$'\xe1\x9a\x80'* | *$'\xe2\x80'[$'\x80'-$'\x8a\xa8\xa9\xaf']* | *$'\xe2\x81\x9f'* | *$'\xe3\x80\x80'*) return 0 ;;
-    esac
-    return 1
-}
-guard_plain_blanks() {
-    local hook=$1 tool=$2 cmd=$3 plain child err
-    has_special_blank "$cmd" || return 0
-    if ! plain=$(printf '%s' "$cmd" | LC_ALL=C command sed "$_GU_BLANKS"); then
-        echo "guard-unwrap: cannot read the blanks of this command - failing closed" >&2
-        return 2
-    fi
-    [ "$plain" != "$cmd" ] || return 0
-    if ! child=$(printf '%s' "$plain" | jq -Rsc --arg t "$tool" '{tool_name:$t,tool_input:{command:.}}'); then
-        echo "guard-unwrap: cannot build the call with plain blanks - failing closed" >&2
-        return 2
-    fi
-    ! err=$("${BASH:-bash}" "$hook" <<<"$child" 2>&1 >/dev/null) || return 0
-    [ -z "$err" ] || printf '%s\n' "$err" >&2
-    echo "    (denied with its special blanks read as ordinary spaces)" >&2
-    return 2
 }
 
 guard_unwrap() {

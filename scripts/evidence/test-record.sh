@@ -99,7 +99,7 @@ rec() {
     ROUT="$(bash "$FIX/scripts/evidence/record.sh" --mode pr --ticket TEST-1 --side "$side" --ref "$r" --driver-ref "$HEAD_SHA" --pr 7 --slug fixture-org/fixture-repo --out "$OUTD" --pin-ref HEAD --test-gh "$GHF" "$@" 2>&1)"; RC=$?
 }
 refused() {
-    if [ "$RC" -ne 0 ] && printf '%s\n' "$ROUT" | grep -q "EVIDENCE-REFUSED $2"; then pass "$1"; else bad "$1 (rc=$RC; got: $(printf '%s' "$ROUT" | head -3 | tr '\n' '|'))"; fi
+    if [ "$RC" -ne 0 ] && grep -q "EVIDENCE-REFUSED $2" <<< "$ROUT"; then pass "$1"; else bad "$1 (rc=$RC; got: $(printf '%s' "$ROUT" | head -3 | tr '\n' '|'))"; fi
 }
 ok_run() { if [ "$RC" -eq 0 ]; then pass "$1"; else bad "$1 (rc=$RC; got: $(printf '%s' "$ROUT" | head -3 | tr '\n' '|'))"; fi; }
 no_run_dirs() { [ -z "$(find "$EVIDENCE_RUN_DIR" -maxdepth 1 -name 'himmel-evidence.*' 2>/dev/null)" ]; }
@@ -352,13 +352,13 @@ e4_variant() {
     outd e4; rec after --no-media
 }
 e4_variant ""
-if [ -e "$FIX/bwrap.called" ] && [ "$RC" -eq 2 ] && no_out && ! printf '%s\n' "$ROUT" | grep -q 'E4-PAST-PROBE'; then
+if [ -e "$FIX/bwrap.called" ] && [ "$RC" -eq 2 ] && no_out && ! grep -q 'E4-PAST-PROBE' <<< "$ROUT"; then
     refused "(E4) an unusable bwrap refuses before any side is recorded" no-sandbox-available
 else
     bad "(E4) rc=$RC called=$([ -e "$FIX/bwrap.called" ] && echo yes || echo no) out=$ROUT"
 fi
 e4_variant ";s|^    need_sandbox\$|    echo E4-PAST-PROBE >\&2; exit 97|"
-if [ "$RC" -eq 97 ] && [ ! -e "$FIX/bwrap.called" ] && printf '%s\n' "$ROUT" | grep -q 'E4-PAST-PROBE'; then
+if [ "$RC" -eq 97 ] && [ ! -e "$FIX/bwrap.called" ] && grep -q 'E4-PAST-PROBE' <<< "$ROUT"; then
     pass "(E4) control: the same run reaches the probe point"
 else
     bad "(E4) control rc=$RC out=$ROUT"
@@ -417,7 +417,7 @@ $BOTH"
     set_driver 'printf "sk-%s-%s%s%s%s\n" proj a1B2c3 D4e5F6 g7H8i9 J0k1L2'
     outd g; rec after --no-media
     if refused "(g) a fake provider key gives secret-in-raw-output provider-key" 'secret-in-raw-output provider-key:' && [ "$RC" -eq 1 ] && no_out && no_run_dirs; then :; else bad "(g) leftovers (rc=$RC)"; fi
-    if ! printf '%s' "$ROUT" | grep -qF -e 'a1B2c3D4e5F6g7H8i9J0k1L2' -e 'sk-proj-a1B2'; then pass "(u) the refusal output holds no byte of the key"; else bad "(u) key echoed"; fi
+    if ! grep -qF -e 'a1B2c3D4e5F6g7H8i9J0k1L2' -e 'sk-proj-a1B2' <<< "$ROUT"; then pass "(u) the refusal output holds no byte of the key"; else bad "(u) key echoed"; fi
     if ! grep -q 'claim line read' <<<"$ROUT"; then pass "14558 (u) the secrets scan refuses before any claim line is shown"; else bad "14558 (u) a line was shown"; fi
 
     set_driver 'printf "shpat_%s%s%s%s\n" 0a1b2c3d 0a1b2c3d 0a1b2c3d 0a1b2c3d'
@@ -528,7 +528,7 @@ fh_dir() {
 fh_dir
 mkdir -p "$HOME/.config/gh"; printf 'canary-hosts\n' > "$HOME/.config/gh/hosts.yml"
 outd h1; GH_TOKEN=canary GH_CONFIG_DIR="$SUITE/poison-gh" HTTPS_PROXY=http://127.0.0.1:1 rec after --no-media
-if printf '%s\n' "$ROUT" | grep -q 'EVIDENCE-REFUSED fork-pr' && [ "$(wc -l < "$GHF/calls.jsonl")" -eq 1 ] && grep -q pr_view "$GHF/calls.jsonl" && [ ! -e "$SUITE/poison-gh" ]; then pass "(h) a nested plain-directory fixture passes validation, logs one pr_view and gives fork-pr"; else bad "(h) positive nested fixture (rc=$RC; got: $ROUT)"; fi
+if grep -q 'EVIDENCE-REFUSED fork-pr' <<< "$ROUT" && [ "$(wc -l < "$GHF/calls.jsonl")" -eq 1 ] && grep -q pr_view "$GHF/calls.jsonl" && [ ! -e "$SUITE/poison-gh" ]; then pass "(h) a nested plain-directory fixture passes validation, logs one pr_view and gives fork-pr"; else bad "(h) positive nested fixture (rc=$RC; got: $ROUT)"; fi
 rm -f "$GHF/calls.jsonl"
 outd h2
 ROUT="$(bash "$FIX/scripts/evidence/record.sh" --mode proof --ticket TEST-1 --side after --ref "$HEAD_SHA" --driver-ref "$HEAD_SHA" --pr 7 --slug fixture-org/fixture-repo --out "$OUTD" --pin-ref HEAD --test-gh "$GHF" --no-media 2>&1)"; RC=$?
@@ -539,7 +539,7 @@ try_gh() {
     local label="$1"; shift
     outd hx
     ROUT="$(env "$@" bash "$FIX/scripts/evidence/record.sh" --mode pr --ticket TEST-1 --side after --ref "$HEAD_SHA" --driver-ref "$HEAD_SHA" --pr 7 --slug fixture-org/fixture-repo --out "$OUTD" --pin-ref HEAD --test-gh "$TRY_DIR" --no-media 2>&1)"; RC=$?
-    if [ "$RC" -eq 2 ] && printf '%s\n' "$ROUT" | grep -q 'EVIDENCE-REFUSED invalid-test-gh' && [ ! -s "$TRY_DIR/calls.jsonl" ] && no_run_dirs; then pass "(h) $label is refused invalid-test-gh"; else bad "(h) $label (rc=$RC; got: $ROUT)"; fi
+    if [ "$RC" -eq 2 ] && grep -q 'EVIDENCE-REFUSED invalid-test-gh' <<< "$ROUT" && [ ! -s "$TRY_DIR/calls.jsonl" ] && no_run_dirs; then pass "(h) $label is refused invalid-test-gh"; else bad "(h) $label (rc=$RC; got: $ROUT)"; fi
 }
 mk_try() { TRY_DIR="$1"; rm -rf "$TRY_DIR"; mkdir -p "$TRY_DIR"; printf '{}\n' > "$TRY_DIR/pr.json"; chmod 0644 "$TRY_DIR/pr.json"; }
 mk_try "$OUTSIDE/gh"; try_gh "a dir outside TMPDIR and EVIDENCE_RUN_DIR" "TMPDIR=$TMPDIR"
@@ -569,14 +569,14 @@ $BOTH"
 : > "$SUITE/spy.log"
 mk_leak_driver 'printf "shpat_%s%s%s%s %s%s\n" 0a1b2c3d 0a1b2c3d 0a1b2c3d 0a1b2c3d "$m1" "$m2"'
 outd l3a; rec after --no-sandbox --no-media
-if refused "(l3) a gitleaks-only key with an allow marker is refused before gitleaks" 'secret-in-raw-output allow-marker:' && [ "$RC" -eq 1 ] && no_out && no_run_dirs && [ ! -s "$SUITE/spy.log" ] && ! printf '%s' "$ROUT" | grep -qF -e 'gitleaks:allow' -e '0a1b2c3d'; then :; else bad "(l3) leftovers or echo"; fi
+if refused "(l3) a gitleaks-only key with an allow marker is refused before gitleaks" 'secret-in-raw-output allow-marker:' && [ "$RC" -eq 1 ] && no_out && no_run_dirs && [ ! -s "$SUITE/spy.log" ] && ! grep -qF -e 'gitleaks:allow' -e '0a1b2c3d' <<< "$ROUT"; then :; else bad "(l3) leftovers or echo"; fi
 mk_leak_driver 'printf "shpat_%s%s%s%s # git\033[0mleaks:allow\n" 0a1b2c3d 0a1b2c3d 0a1b2c3d 0a1b2c3d'
 outd l3b; rec after --no-sandbox --no-media
 if refused "(l3) an SGR-interleaved allow marker is refused too" 'secret-in-raw-output allow-marker:' && no_out && [ ! -s "$SUITE/spy.log" ]; then :; else bad "(l3) SGR marker"; fi
 mkdir -p "$SUITE/glshim"; printf '#!/usr/bin/env bash\nexit 2\n' > "$SUITE/glshim/gitleaks"; chmod +x "$SUITE/glshim/gitleaks"
 set_driver "$BOTH"
 outd l3c; PATH="$SUITE/glshim:$PATH" rec after --no-sandbox --no-media
-if [ "$RC" -eq 2 ] && printf '%s\n' "$ROUT" | grep -q 'EVIDENCE-REFUSED scanner-error' && no_out && no_run_dirs; then pass "(l3) a gitleaks shim exiting 2 refuses scanner-error and keeps no output"; else bad "(l3) scanner error (rc=$RC; got: $ROUT)"; fi
+if [ "$RC" -eq 2 ] && grep -q 'EVIDENCE-REFUSED scanner-error' <<< "$ROUT" && no_out && no_run_dirs; then pass "(l3) a gitleaks shim exiting 2 refuses scanner-error and keeps no output"; else bad "(l3) scanner error (rc=$RC; got: $ROUT)"; fi
 
 set_driver "touch '$SUITE/ran-unsandboxed'
 $BOTH"
@@ -609,7 +609,7 @@ const ok = s.schema === 1 && s.mode === "pr" && s.side === "before" && s.exit ==
   && frames.every((f) => s.text_hashes.frames[f] === h(`frames/${f}`)) && s.files["transcript.txt"] === h("transcript.txt")
   && s.files["screenshot.png"] === null && s.files["recording.mp4"] === null && !fs.readFileSync(`${o}/transcript.txt`, "utf8").includes("Script started");
 process.exit(ok ? 0 : 1);' "$OUTD"; then pass "(o) a Before claim that fails writes a side.json matching the D2.10 schema"; else bad "(o) side.json (rc=$RC; got: $ROUT)"; fi
-if grep -qx 'canary-raw-line' "$OUTD/transcript.txt" && ! printf '%s' "$ROUT" | grep -q 'canary-raw-line'; then pass "(u) a successful run never echoes the raw driver output"; else bad "(u) raw line echoed or missing"; fi
+if grep -qx 'canary-raw-line' "$OUTD/transcript.txt" && ! grep -q 'canary-raw-line' <<< "$ROUT"; then pass "(u) a successful run never echoes the raw driver output"; else bad "(u) raw line echoed or missing"; fi
 printf 'stale\n' > "$OUTD/frames/99999.txt"
 rec before --no-sandbox --no-media
 if [ "$RC" -eq 0 ] && [ ! -e "$OUTD/frames/99999.txt" ] && [ -f "$OUTD/side.json" ]; then pass "(o2) a re-record into a used out dir drops the earlier frames first"; else bad "(o2) stale frame kept (rc=$RC; got: $ROUT)"; fi
@@ -721,7 +721,7 @@ if [ -n "$NEG" ]; then
     printf '%s\n' "$NEG" >> "$LR/scripts/evidence/record.sh"
     git -C "$LR" add -A && git -C "$LR" -c user.name=t -c user.email=t@t.invalid commit -q -m two
     LOUT="$(cd "$LR" && bash scripts/lint/check-no-tmp-literal.sh --range HEAD~1 2>&1)"; LRC=$?
-    if [ "$LRC" -eq 1 ] && printf '%s\n' "$LOUT" | grep -q 'scripts/evidence/record.sh'; then pass "(x) a literal RAM path appended to record.sh is refused by the lint"; else bad "(x) negative control (rc=$LRC; got: $LOUT)"; fi
+    if [ "$LRC" -eq 1 ] && grep -q 'scripts/evidence/record.sh' <<< "$LOUT"; then pass "(x) a literal RAM path appended to record.sh is refused by the lint"; else bad "(x) negative control (rc=$LRC; got: $LOUT)"; fi
 else
     bad "(x) could not extract the negative-control vector"
 fi
@@ -743,9 +743,9 @@ rec_path() {
     ROUT="$(PATH="$1" "$BASH_BIN" "$FIX/scripts/evidence/record.sh" --mode pr --ticket TEST-1 --side after --ref "$HEAD_SHA" --driver-ref "$HEAD_SHA" --pr 7 --slug fixture-org/fixture-repo --out "$OUTD" --pin-ref HEAD --test-gh "$GHF" "${@:2}" 2>&1)"; RC=$?
 }
 rec_path "$SUITE/path-nonode" --no-media
-{ [ "$RC" -eq 2 ] && printf '%s\n' "$ROUT" | grep -q 'EVIDENCE-REFUSED tool-missing node'; } && pass "(w1) a PATH without node gives tool-missing node" || bad "(w1) node (rc=$RC; got: $ROUT)"
+{ [ "$RC" -eq 2 ] && grep -q 'EVIDENCE-REFUSED tool-missing node' <<< "$ROUT"; } && pass "(w1) a PATH without node gives tool-missing node" || bad "(w1) node (rc=$RC; got: $ROUT)"
 rec_path "$SUITE/path-nogl" --no-media
-{ [ "$RC" -eq 2 ] && printf '%s\n' "$ROUT" | grep -q 'EVIDENCE-REFUSED tool-missing gitleaks'; } && pass "(w1) a PATH without gitleaks gives tool-missing gitleaks" || bad "(w1) gitleaks (rc=$RC; got: $ROUT)"
+{ [ "$RC" -eq 2 ] && grep -q 'EVIDENCE-REFUSED tool-missing gitleaks' <<< "$ROUT"; } && pass "(w1) a PATH without gitleaks gives tool-missing gitleaks" || bad "(w1) gitleaks (rc=$RC; got: $ROUT)"
 
 printf '#!/bin/sh\nexit 0\n' > "$SUITE/path-nogl/gitleaks"; chmod +x "$SUITE/path-nogl/gitleaks"
 mkdir -p "$SUITE/path-noffmpeg" "$SUITE/path-noffprobe"
@@ -757,9 +757,9 @@ chmod +x "$SUITE/path-noffmpeg/ffprobe" "$SUITE/path-noffprobe/ffmpeg"
 if [ "$cap_ok" -eq 1 ] && [ "$gl_ok" -eq 1 ]; then
     unset EVIDENCE_FFMPEG
     rec_path "$SUITE/path-noffmpeg" --no-sandbox
-    { [ "$RC" -eq 2 ] && printf '%s\n' "$ROUT" | grep -q 'EVIDENCE-REFUSED tool-missing ffmpeg'; } && pass "(w2) a PATH without ffmpeg gives tool-missing ffmpeg" || bad "(w2) ffmpeg (rc=$RC; got: $ROUT)"
+    { [ "$RC" -eq 2 ] && grep -q 'EVIDENCE-REFUSED tool-missing ffmpeg' <<< "$ROUT"; } && pass "(w2) a PATH without ffmpeg gives tool-missing ffmpeg" || bad "(w2) ffmpeg (rc=$RC; got: $ROUT)"
     rec_path "$SUITE/path-noffprobe" --no-sandbox
-    { [ "$RC" -eq 2 ] && printf '%s\n' "$ROUT" | grep -q 'EVIDENCE-REFUSED tool-missing ffprobe'; } && pass "(w2) a PATH without ffprobe gives tool-missing ffprobe" || bad "(w2) ffprobe (rc=$RC; got: $ROUT)"
+    { [ "$RC" -eq 2 ] && grep -q 'EVIDENCE-REFUSED tool-missing ffprobe' <<< "$ROUT"; } && pass "(w2) a PATH without ffprobe gives tool-missing ffprobe" || bad "(w2) ffprobe (rc=$RC; got: $ROUT)"
     export EVIDENCE_FFMPEG="$BIN/ffmpeg"
 else
     skip "(w2) capture-tool-missing or scanner-tool-missing"
@@ -769,19 +769,19 @@ build_fixture
 set_driver "$BOTH"
 printf 'x\n' >> "$FIX/scripts/evidence/secret-scan.mjs"
 outd v1a; rec after --no-sandbox --no-media
-if [ "$RC" -eq 2 ] && printf '%s\n' "$ROUT" | grep -q 'EVIDENCE-REFUSED toolchain-not-main scripts/evidence/secret-scan.mjs' && no_run_dirs; then pass "(v1) a changed secret-scan.mjs gives toolchain-not-main before any run"; else bad "(v1) scanner (rc=$RC; got: $ROUT)"; fi
+if [ "$RC" -eq 2 ] && grep -q 'EVIDENCE-REFUSED toolchain-not-main scripts/evidence/secret-scan.mjs' <<< "$ROUT" && no_run_dirs; then pass "(v1) a changed secret-scan.mjs gives toolchain-not-main before any run"; else bad "(v1) scanner (rc=$RC; got: $ROUT)"; fi
 fg checkout -q -- scripts/evidence/secret-scan.mjs
 printf '# x\n' >> "$FIX/.gitleaks.toml"
 outd v1b; rec after --no-sandbox --no-media
-if [ "$RC" -eq 2 ] && printf '%s\n' "$ROUT" | grep -q 'EVIDENCE-REFUSED toolchain-not-main .gitleaks.toml'; then pass "(v1) a changed .gitleaks.toml gives toolchain-not-main"; else bad "(v1) gitleaks config (rc=$RC; got: $ROUT)"; fi
+if [ "$RC" -eq 2 ] && grep -q 'EVIDENCE-REFUSED toolchain-not-main .gitleaks.toml' <<< "$ROUT"; then pass "(v1) a changed .gitleaks.toml gives toolchain-not-main"; else bad "(v1) gitleaks config (rc=$RC; got: $ROUT)"; fi
 fg checkout -q -- .gitleaks.toml
 printf '# x\n' >> "$FIX/scripts/evidence/mutate-resolve.awk"
 outd v1c; rec after --no-sandbox --no-media
-if [ "$RC" -eq 2 ] && printf '%s\n' "$ROUT" | grep -q 'EVIDENCE-REFUSED toolchain-not-main scripts/evidence/mutate-resolve.awk'; then pass "(v1) a changed mutate-resolve.awk gives toolchain-not-main"; else bad "(v1) resolver (rc=$RC; got: $ROUT)"; fi
+if [ "$RC" -eq 2 ] && grep -q 'EVIDENCE-REFUSED toolchain-not-main scripts/evidence/mutate-resolve.awk' <<< "$ROUT"; then pass "(v1) a changed mutate-resolve.awk gives toolchain-not-main"; else bad "(v1) resolver (rc=$RC; got: $ROUT)"; fi
 fg checkout -q -- scripts/evidence/mutate-resolve.awk
 outd v1c
 ROUT="$(bash "$FIX/scripts/evidence/record.sh" --mode pr --ticket TEST-1 --side after --ref "$HEAD_SHA" --driver-ref "$HEAD_SHA" --pr 7 --slug fixture-org/fixture-repo --out "$OUTD" --test-gh "$GHF" --no-sandbox --no-media 2>&1)"; RC=$?
-{ [ "$RC" -eq 2 ] && printf '%s\n' "$ROUT" | grep -q 'EVIDENCE-REFUSED toolchain-not-main'; } && pass "(v1) no --pin-ref and no origin/main exits 2" || bad "(v1) no pin (rc=$RC; got: $ROUT)"
+{ [ "$RC" -eq 2 ] && grep -q 'EVIDENCE-REFUSED toolchain-not-main' <<< "$ROUT"; } && pass "(v1) no --pin-ref and no origin/main exits 2" || bad "(v1) no pin (rc=$RC; got: $ROUT)"
 
 rec_main() {
     outd "$1"
@@ -799,7 +799,7 @@ if [ "$RC" -eq 0 ] && grep -q "\"toolchain\": \"main@$HEAD_SHA\"" "$OUTD/side.js
 rec_main v1s "$STRAY_SHA"
 refused "(v1) --main-commit off main refuses toolchain-not-main" toolchain-not-main
 rec_main v1e ""
-if [ "$RC" -eq 2 ] && printf '%s\n' "$ROUT" | grep -q '^usage: record.sh'; then pass "(v1) an empty --main-commit is a usage error"; else bad "(v1) empty main commit (rc=$RC; got: $ROUT)"; fi
+if [ "$RC" -eq 2 ] && grep -q '^usage: record.sh' <<< "$ROUT"; then pass "(v1) an empty --main-commit is a usage error"; else bad "(v1) empty main commit (rc=$RC; got: $ROUT)"; fi
 fg update-ref refs/remotes/origin/main "$BACK_SHA"
 rec_main v1o "$OLD_SHA"
 refused "(v1) --main-commit with other recorder files refuses toolchain-not-main" toolchain-not-main
@@ -1277,7 +1277,7 @@ dfix() {
     mkdata
 }
 reason() {
-    if [ "$RC" -eq 2 ] && printf '%s\n' "$ROUT" | grep -qx "EVIDENCE-REFUSED $2" && no_out; then pass "$1"; else bad "$1 (rc=$RC, wanted $2; got: $(printf '%s' "$ROUT" | head -3 | tr '\n' '|'))"; fi
+    if [ "$RC" -eq 2 ] && grep -qx "EVIDENCE-REFUSED $2" <<< "$ROUT" && no_out; then pass "$1"; else bad "$1 (rc=$RC, wanted $2; got: $(printf '%s' "$ROUT" | head -3 | tr '\n' '|'))"; fi
 }
 usage_row() {
     if [ "$RC" -eq 2 ] && grep -qi '^usage' <<<"$ROUT" && no_out; then pass "$1"; else bad "$1 (rc=$RC, wanted a usage error; got: $(printf '%s' "$ROUT" | head -3 | tr '\n' '|'))"; fi
@@ -1390,7 +1390,7 @@ if [ "${EVIDENCE_LIVE:-}" = 1 ]; then
     probe="$(ffprobe -v error -show_entries stream=codec_name,width,height -show_entries format_tags:stream_tags -of default=nw=1 "$OUTD/recording.mp4" 2>/dev/null)"
     tags_ok=1
     for k in $(printf '%s\n' "$probe" | grep '^TAG:' | cut -d: -f2 | cut -d= -f1); do case "$k" in major_brand|minor_version|compatible_brands|language|handler_name|vendor_id) ;; *) tags_ok=0 ;; esac; done
-    if [ "$RC" -eq 0 ] && [ "$chunks" = "IHDR IDAT IEND 1920x1080" ] && printf '%s\n' "$probe" | grep -q 'codec_name=h264' && printf '%s\n' "$probe" | grep -q 'width=1920' && [ "$tags_ok" -eq 1 ]; then pass "(y) live: a sandboxed run gives a 1920x1080 PNG and an h264 MP4 whose tags pass gate check (k)"; else bad "(y) live (rc=$RC chunks=$chunks tags_ok=$tags_ok; got: $ROUT)"; fi
+    if [ "$RC" -eq 0 ] && [ "$chunks" = "IHDR IDAT IEND 1920x1080" ] && grep -q 'codec_name=h264' <<< "$probe" && grep -q 'width=1920' <<< "$probe" && [ "$tags_ok" -eq 1 ]; then pass "(y) live: a sandboxed run gives a 1920x1080 PNG and an h264 MP4 whose tags pass gate check (k)"; else bad "(y) live (rc=$RC chunks=$chunks tags_ok=$tags_ok; got: $ROUT)"; fi
 else
     skip "(y) live (EVIDENCE_LIVE unset)"
 fi

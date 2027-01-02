@@ -430,14 +430,14 @@ ask_row aaaaaaaaaaa1 standard re-judge finding "$SHA_GEMINI" "$DJ_J" dj-q1
 ask_row aaaaaaaaaaa1 standard re-judge finding "$SHA_GEMINI" "$DJ_J" dj-q1
 ask_row 0b0b0b0b0b0b deep first trust "$SHA_CLAUDE"
 
-out="$(dj_verify aaaaaaaaaaa1 "$SHA_GEMINI" dj-sonnet-g claudeAgent claude-sonnet-5-5 high claude-t3 feat/gemini-work 102 --delta-verified "$DJ_J")"; rc=$?
+out="$(dj_verify aaaaaaaaaaa1 "$SHA_GEMINI" dj-sonnet-g claudeAgent claude-sonnet-5-6 high claude-t3 feat/gemini-work 102 --delta-verified "$DJ_J")"; rc=$?
 check "DJ1. standard Sonnet/high T3 verdict of a Gemini-authored PR admitted with --delta-verified J" "$rc" 0
-out="$(dj_verify aaaaaaaaaaa1 "$SHA_GEMINI" dj-sonnet-g claudeAgent claude-sonnet-5-5 medium claude-t3 feat/gemini-work 102 --delta-verified "$DJ_J")"; rc=$?
+out="$(dj_verify aaaaaaaaaaa1 "$SHA_GEMINI" dj-sonnet-g claudeAgent claude-sonnet-5-6 medium claude-t3 feat/gemini-work 102 --delta-verified "$DJ_J")"; rc=$?
 check "DJ1m. the same re-judge of an ordinary change at medium is admitted" "$rc" 0
-out="$(dj_verify aaaaaaaaaaa1 "$SHA_GEMINI" dj-sonnet-g claudeAgent claude-sonnet-5-5 medium claude-t3 feat/gemini-work 102 --delta-verified "$DJ_J" --trust-change true)"; rc=$?
+out="$(dj_verify aaaaaaaaaaa1 "$SHA_GEMINI" dj-sonnet-g claudeAgent claude-sonnet-5-6 medium claude-t3 feat/gemini-work 102 --delta-verified "$DJ_J" --trust-change true)"; rc=$?
 check "DJ1t. the same at medium on a protected change is refused" "$rc" 2
 has "DJ1t. refusal names the high floor" "$out" "below the required high effort"
-out="$(dj_verify aaaaaaaaaaa1 "$SHA_GEMINI" dj-sonnet-g claudeAgent claude-sonnet-5-5 high claude-t3 feat/gemini-work 102)"; rc=$?
+out="$(dj_verify aaaaaaaaaaa1 "$SHA_GEMINI" dj-sonnet-g claudeAgent claude-sonnet-5-6 high claude-t3 feat/gemini-work 102)"; rc=$?
 check "DJ6. the same standard verdict without the option is refused" "$rc" 2
 has "DJ6. refusal names the deep floor" "$out" "below the required deep"
 
@@ -449,7 +449,7 @@ out="$(dj_verify aaaaaaaaaaa3 "$SHA_GEMINI" dj-codex-g2 codex gpt-6.2-sol high c
 check "DJ1d. Codex high also meets the verified delta floor" "$rc" 0
 
 ask_row aaaaaaaaaaa4 standard re-judge finding "$SHA_CODEX" "$DJ_J" dj-q2
-out="$(dj_verify aaaaaaaaaaa4 "$SHA_CODEX" dj-sonnet-c claudeAgent claude-sonnet-5-5 high claude-t3 feat/codex-work 101 --delta-verified "$DJ_J")"; rc=$?
+out="$(dj_verify aaaaaaaaaaa4 "$SHA_CODEX" dj-sonnet-c claudeAgent claude-sonnet-5-6 high claude-t3 feat/codex-work 101 --delta-verified "$DJ_J")"; rc=$?
 check "DJ2. standard Sonnet judge of a Codex author admitted with --delta-verified J" "$rc" 0
 
 out="$(cd "$FX" && node "$VJR" --delta-ask aaaaaaaaaaa1 "$SHA_GEMINI" 2>&1)"; rc=$?
@@ -465,13 +465,13 @@ out="$(cd "$FX" && node "$VJR" --delta-ask aaaaaaaaaab2 "$SHA_GEMINI" 2>&1)"; rc
 check "DJ3. an ask without prior_qid exits 2" "$rc" 2
 has "DJ3. missing prior_qid named" "$out" "ask lacks prior_qid"
 
-out="$(dj_verify aaaaaaaaaaa1 "$SHA_GEMINI" dj-sonnet-g claudeAgent claude-sonnet-5-5 high claude-t3 feat/gemini-work 102 --delta-verified "$DJ_J2")"; rc=$?
+out="$(dj_verify aaaaaaaaaaa1 "$SHA_GEMINI" dj-sonnet-g claudeAgent claude-sonnet-5-6 high claude-t3 feat/gemini-work 102 --delta-verified "$DJ_J2")"; rc=$?
 check "DJ4. a --delta-verified J differing from the asks exits 2" "$rc" 2
 has "DJ4. refusal names judged_head mismatch" "$out" "judged_head mismatch"
 
 ask_row aaaaaaaaaaf1 standard re-judge finding "$SHA_GEMINI" "$DJ_J" dj-q1
 ask_row aaaaaaaaaaf1 standard re-judge finding "$SHA_GEMINI" "$DJ_J" dj-q2
-out="$(dj_verify aaaaaaaaaaf1 "$SHA_GEMINI" dj-sonnet-g claudeAgent claude-sonnet-5-5 high claude-t3 feat/gemini-work 102 --delta-verified "$DJ_J")"; rc=$?
+out="$(dj_verify aaaaaaaaaaf1 "$SHA_GEMINI" dj-sonnet-g claudeAgent claude-sonnet-5-6 high claude-t3 feat/gemini-work 102 --delta-verified "$DJ_J")"; rc=$?
 check "DJ10. asks disagreeing on prior_qid refuse --delta-verified at the final verifier" "$rc" 2
 has "DJ10. refusal names the prior_qid disagreement" "$out" "asks disagree on prior_qid"
 
@@ -501,7 +501,7 @@ out="$(dj_verify aaaaaaaaaae1 "$SHA_CLAUDE" dj-opus-cl claudeAgent claude-opus-5
 check "DJ8a. deep same-family T3 judge without the option is refused" "$rc" 2
 has "DJ8a. refusal names the family" "$out" "matches author family"
 ask_row aaaaaaaaaae2 standard re-judge finding "$SHA_CLAUDE" "$DJ_J" dj-q3
-out="$(dj_verify aaaaaaaaaae2 "$SHA_CLAUDE" dj-sonnet-cl claudeAgent claude-sonnet-5-5 high claude-t3 feat/claude-work 110 --delta-verified "$DJ_J")"; rc=$?
+out="$(dj_verify aaaaaaaaaae2 "$SHA_CLAUDE" dj-sonnet-cl claudeAgent claude-sonnet-5-6 high claude-t3 feat/claude-work 110 --delta-verified "$DJ_J")"; rc=$?
 check "DJ8b. a same-family standard judge under --delta-verified is refused" "$rc" 2
 has "DJ8b. refusal names the same family reason" "$out" "matches author family"
 
@@ -784,7 +784,7 @@ row "BG59. ...also at the merge check of an earlier bind" 2 "no configured judge
 relaunch judge-br "$CJ" "${AT[@]}"
 twin() {
     git clone -q "$FX" "$TMP/$1/twin" && mkdir "$TMP/$1/twin/scripts" \
-        && cp -R "$REPO/scripts/cr" "$REPO/scripts/guardrails" "$REPO/scripts/lib" "$REPO/scripts/lanes" "$REPO/scripts/handover" \
+        && cp -R "$REPO/scripts/cr" "$REPO/scripts/guardrails" "$REPO/scripts/lib" "$REPO/scripts/lanes" "$REPO/scripts/models" "$REPO/scripts/handover" \
             "$REPO/scripts/hooks" "$REPO/scripts/judge-dir.sh" "$REPO/scripts/chokepoints.json" "$TMP/$1/twin/scripts/" \
         && git -C "$TMP/$1/twin" remote set-url origin "https://github.com/$2.git"
 }

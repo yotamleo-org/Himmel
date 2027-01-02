@@ -106,7 +106,6 @@ D_ENV="ca""t .e""nv"
 D_DOCKER="dock""er run --privileged img sh"
 D_INFRA="terra""form destr""oy"
 D_CODEX="cod""ex exec --sandbox workspace-write do-the-thing"
-D_BUS="bus regis""ter x --role worker"
 D_HCFG="echo x > ~/.himmel/con""fig.json"
 D_OUTSIDE_ISSUE="gh issue create --repo someone/else --title \"x y\""
 D_DISK="fi""nd ~/.cache -type f"
@@ -130,8 +129,6 @@ check guard-outside-issue-create  Bash 2 "$D_OUTSIDE_ISSUE" "deny an outside-rep
 check guard-outside-issue-create  Bash 0 "$A_OK"     "allow git status"
 check block-himmel-config-writes  Bash 2 "$D_HCFG"  "deny a redirect onto the himmel config"
 check block-himmel-config-writes  Bash 0 "$A_OK"     "allow git status"
-check guard-bus-store             Bash 2 "$D_BUS"    "deny bus register"
-check guard-bus-store             Bash 0 "$A_OK"     "allow git status"
 check block-whole-disk-search     Bash 2 "$D_DISK"   "deny a walk of a huge tree in home"
 check block-whole-disk-search     Bash 0 "$A_OK"     "allow git status"
 
@@ -301,9 +298,6 @@ check_verdict _decide_auto_approve auto-approve-safe-bash ALLOW \
     "$(printf 'echo hello\ncat README.md')" "allow across a benign two-line command"
 
 CADENCE_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
-if command -v cygpath >/dev/null 2>&1; then
-    CADENCE_ROOT="$(cygpath -m "$CADENCE_ROOT")"
-fi
 CADENCE_ENGINE="${CADENCE_ROOT}/marketplace/plugins/obsidian-triage/skills/vault-lint/vault_lint.py"
 # shellcheck disable=SC1003 # '\\' is tr's two-char escape for one backslash
 CADENCE_ENGINE_BS="$(printf '%s' "$CADENCE_ENGINE" | tr '/' '\\')"
@@ -375,7 +369,7 @@ git -C "$UCM_REPO" remote add origin https://github.com/o/r.git
 git -C "$UCM_REPO" config --local himmel.coderabbit true
 printf '%s\n' '{"kind":"avail","head":"abc123","model":"codex","status":"ok"}' \
     '{"kind":"avail","head":"abc123","model":"claude","status":"ok"}' > "$UCM_REPO/.git/cr-critic-scores.jsonl"
-UCM_CFG="CRITICS_BASE_JSON=$SCRIPT_DIR/../cr/critics.json"
+UCM_CFG="CRITICS_BASE_JSON=$SCRIPT_DIR/../handover/critics.json"
 UCM_OVERLAY="CRITICS_LOCAL_JSON=$TMP/no-overlay.json"
 
 UCM_BIN="$TMP/ucm-bin"
@@ -509,7 +503,7 @@ CRLF_CWD="$AGY_SALUS" check block-agy-salus-egress Bash 0 "ls" "allow a local li
 printf '\nCompleteness guard\n'
 
 REPO="$(cd "$SCRIPT_DIR/../.." && pwd)"
-LISTS="$(cat "$REPO/.claude/settings.json" "$REPO/.codex/hooks.json" \
+LISTS="$(cat "$REPO/.claude/settings.json" "$REPO/.codex/hooks.json" "$REPO/.codex/hook-chains.conf" \
     "$REPO/marketplace/plugins/himmel-ops/hooks/hooks.json" "$REPO/marketplace/plugins/himmel-guard/hooks/hooks.json" \
     "$SCRIPT_DIR/antigravity-hook-adapter.sh" "$REPO/scripts/lib/wire-pretooluse-hooks.sh" \
     "$REPO/docs/setup/settings-template.json" "$REPO/scripts/luna/pipeline-cadence.sh")" \

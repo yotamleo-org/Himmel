@@ -72,6 +72,7 @@ from urllib.parse import urlparse, urlunparse, parse_qsl, urlencode, unquote, qu
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
 import clip_queue  # noqa: E402
+import clip_settings  # noqa: E402
 from render_data import fetched_span, strip_render_data  # noqa: E402
 
 if hasattr(sys.stdout, "reconfigure"):
@@ -226,7 +227,7 @@ def canonicalize(url: str):
         new_path = ("/" + "/".join(parts)) if parts else ""
         return urlunparse(("https", "www.reddit.com", new_path.rstrip("/"), "", "", ""))
 
-    if host.endswith("medium.com"):
+    if host == "medium.com" or host.endswith(".medium.com"):
         params = [(k, v) for (k, v) in parse_qsl(query) if k != "source"]
         return urlunparse((p.scheme, host, path, "", urlencode(params), ""))
 
@@ -794,7 +795,7 @@ def youtube_scrapling(video_id: str, vault):
     py = yt_scrapling_python()
     if py is None:
         return None, "scrapling venv missing"
-    cmd = [py, str(YT_HELPER), "--video-id", video_id]
+    cmd = [py, str(YT_HELPER), f"--video-id={video_id}"]
     if vault is not None:
         cmd += ["--vault", str(vault)]
     try:
@@ -1758,6 +1759,7 @@ def bump_defer(path: Path) -> int | None:
     the daily G-5 state rotation) and set harvest_needs_attention at the
     threshold. Frontmatter-only, G-3 body identity; None when the write was
     reverted."""
+    import datetime
     text = path.read_text(encoding="utf-8")
     fm, fm_raw, body, ok = parse_frontmatter(text)
     if not ok:
@@ -1927,6 +1929,21 @@ def _stamp_refused(path: Path, text: str, fm_raw: str, body: str, canonical: str
     except (TimeoutError, ClipChanged):
         return " [status-write skipped: the clip changed or is locked; left untouched]"
     return " [harvest_status: refused_sensitivity written]"
+
+
+def switched_off(clips, sources) -> dict:
+    """{clip: words} for the unharvested clips that are left alone: the source is off, or the
+    note has the user's own form."""
+    off = {}
+    for clip in sorted(clips):
+        try:
+            fm, fm_raw, body, present = parse_frontmatter(clip.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError):
+            continue
+        why = clip_settings.off_reason(sources, fm) if present and reharvest_due(fm_raw, fm, body) else None
+        if why:
+            off[clip] = why
+    return off
 
 
 def process_clip(path: Path, dry_run: bool, chain=None, url_rules=None, park=None) -> tuple[str, str, list]:
@@ -2388,23 +2405,19 @@ def _replace_keeping(clip: Path, expect: bytes, new_text: str, keep: Path) -> Pa
         _atomic_write(staged, new_text)
         os.chmod(staged, stat.S_IMODE(clip.stat().st_mode))
         os.replace(clip, aside)
-    except BaseException:
-        if aside is not None and clip.exists():
-            aside.unlink(missing_ok=True)
-        staged.unlink(missing_ok=True)
-        raise
-    try:
         taken = aside.read_bytes()
         os.link(staged if taken == expect else aside, clip)
-    except FileExistsError:
-        raise ClipKept(f"the note was saved while it was written; the earlier text is kept in {_put_by(aside, keep)}")
-    except BaseException:
-        try:
-            os.link(aside, clip)
-            if clip.samefile(aside):
-                aside.unlink()
-        except OSError:
-            print(f"the note is kept in {aside}", file=sys.stderr)
+    except BaseException as e:
+        moved = aside is not None and aside.stat().st_size > 0
+        if moved and isinstance(e, FileExistsError):
+            raise ClipKept(f"the note was saved while it was written; the earlier text is kept in {_put_by(aside, keep)}")
+        if moved:
+            try:
+                os.link(aside, clip)
+            except OSError:
+                print(f"the note is kept in {aside}", file=sys.stderr)
+        if aside is not None and clip.exists() and (not moved or clip.samefile(aside)):
+            aside.unlink()
         raise
     finally:
         staged.unlink(missing_ok=True)
@@ -2433,7 +2446,8 @@ def run_strip_render_data(folder: Path, apply: bool, limit: int = 0) -> int:
             print(f"FAIL {rel} -- failed (read): {e}", file=sys.stderr)
             failed += 1
             continue
-        _fm, _fm_raw, body, fm_present = parse_frontmatter(text.replace("\r\n", "\n"))
+        plain = text.replace("\r\n", "\n")
+        _fm, _fm_raw, body, fm_present = parse_frontmatter(plain)
         span = fetched_span(body, (_fm.get("source") or "").strip().strip('"')) if fm_present else None
         if span is None:
             continue
@@ -2442,8 +2456,9 @@ def run_strip_render_data(folder: Path, apply: bool, limit: int = 0) -> int:
         if kept == fetched:
             continue
         why = span[2]
-        if not why and "\r" in text:
-            why = "CRLF line ends"
+        crlf = "\r" not in plain and text == plain.replace("\n", "\r\n")
+        if not why and "\r" in text and not crlf:
+            why = "mixed line ends"
         if not why and not kept.strip():
             why = "nothing but rendering data, fetch it again"
         if not why and strip_render_data(kept) != kept:
@@ -2459,10 +2474,12 @@ def run_strip_render_data(folder: Path, apply: bool, limit: int = 0) -> int:
         if not apply:
             print(f"DATA {rel} -- {note} [dry-run]")
             continue
-        at = len(text) - len(body) + span[0]
-        new_text = text[:at] + kept + text[at + len(fetched):]
+        at = len(plain) - len(body) + span[0]
+        new_text = plain[:at] + kept + plain[at + len(fetched):]
+        if crlf:
+            new_text = new_text.replace("\n", "\r\n")
         try:
-            with clip_queue.tracked(clip, enqueue_only=True), _clip_lock(clip, text):
+            with clip_queue.tracked(clip, enqueue_only=True), _clip_lock(clip, plain):
                 if run_dir is None:
                     root = _clip_backup_root()
                     root.mkdir(parents=True, exist_ok=True)
@@ -2515,10 +2532,22 @@ def run_restore_render_data(run_dir: Path, vault: Path, dry_run: bool = False) -
         print(f"harvest-clip-body-batch --restore: that run repaired {manifest.get('folder')}, not {clippings}; nothing written", file=sys.stderr)
         return 2
 
-    def settled(note):
-        """"done" is absent from a note only while its file may be missing."""
-        note["done"] = True
-        _atomic_write(run_dir / "manifest.json", json.dumps(manifest, indent=1))
+    warned = False
+
+    def mark(note, done):
+        """"done" is absent from a note only while its file may be missing. A
+        folder that takes no mark does not stop the notes from going back."""
+        nonlocal warned
+        if done:
+            note["done"] = True
+        else:
+            note.pop("done", None)
+        try:
+            _atomic_write(run_dir / "manifest.json", json.dumps(manifest, indent=1))
+        except OSError as e:
+            if not warned:
+                print(f"NOTE {run_dir} cannot be written ({e}); the notes go back, the run keeps no mark of it", file=sys.stderr)
+            warned = True
 
     for note in manifest["notes"]:
         clip = clippings / note["path"]
@@ -2544,14 +2573,14 @@ def run_restore_render_data(run_dir: Path, vault: Path, dry_run: bool = False) -
                     os.link(staged, clip)
                 finally:
                     staged.unlink(missing_ok=True)
-                settled(note)
+                mark(note, True)
                 restored += 1
                 print(f"BACK {note['path']} (it was missing)")
                 continue
             current = clip.read_bytes()
             if current == original:
                 if not dry_run:
-                    settled(note)
+                    mark(note, True)
                 continue
             if _sha(current) != note["after"] or _sha(original) != note["before"]:
                 print(f"SKIP {note['path']} -- changed since that run; left untouched")
@@ -2560,17 +2589,16 @@ def run_restore_render_data(run_dir: Path, vault: Path, dry_run: bool = False) -
             if dry_run:
                 print(f"WOULD BACK {note['path']}")
                 continue
-            with clip_queue.tracked(clip, enqueue_only=True), _clip_lock(clip, current.decode("utf-8")):
-                note.pop("done", None)
-                _atomic_write(run_dir / "manifest.json", json.dumps(manifest, indent=1))
+            with clip_queue.tracked(clip, enqueue_only=True), _clip_lock(clip, current.decode("utf-8").replace("\r\n", "\n")):
+                mark(note, False)
                 held = _replace_keeping(clip, current, original.decode("utf-8"),
                                         run_dir / "replaced-by-restore" / f"{note['path']}.{time.time_ns()}")
-                settled(note)
+                mark(note, True)
                 if held.parent == clip.parent:
                     print(f"NOTE {note['path']} -- the replaced file stays beside the note as {held.name}")
         except (ClipChanged, ClipKept, TimeoutError, OSError) as e:
             if not dry_run and clip.exists():
-                settled(note)
+                mark(note, True)
             print(f"FAIL {note['path']} -- {e}", file=sys.stderr)
             left += 1
             continue
@@ -2690,6 +2718,11 @@ def main():
         sys.exit(run_reflag_silent_partials(args.vault, args.dry_run, args.limit))
     if args.rescan_flags:
         sys.exit(run_rescan_flags(clips, args.vault, args.dry_run))
+    try:
+        sources = clip_settings.load_sources(args.vault)
+    except ValueError as e:
+        print(f"harvest-clip-body-batch: {e}", file=sys.stderr)
+        sys.exit(2)
     if args.extract_body_repos:
         _tools_dir = str(Path(__file__).resolve().parent)
         if _tools_dir not in sys.path:
@@ -2706,7 +2739,7 @@ def main():
         rep = extract_and_rank_clip_body_repos(
             args.vault,
             extract_clips,
-            resolve=args.resolve_redirects,
+            resolve=args.resolve_redirects and not clip_settings.repos_off(sources),
             api_budget=args.api_budget,
             limit=args.limit if args.limit > 0 else 25,
             stamp_limit=args.stamp_limit,
@@ -2750,6 +2783,8 @@ def main():
     ev_retry, ev_partials = evidence_clips(clippings)
     in_scan = set(clips)
     clips = clips + [p for p in ev_retry if p not in in_scan]
+    off_clips = switched_off(clips, sources)
+    clips = [p for p in clips if p not in off_clips]
     clips = sorted(clips, key=retry_order)
     scanned = set(clips)
     report_extra = [p for p in ev_partials if p not in scanned]
@@ -2792,7 +2827,10 @@ def main():
             newly_parked.append(it)
 
     newly_parked = []
-    ok = partial = failed = skipped = 0
+    ok = partial = failed = 0
+    for clip, why in off_clips.items():
+        print(f"SKIP {clip.relative_to(args.vault).as_posix()} -- skipped (left alone): {why}")
+    skipped = len(off_clips)
     processed_count = 0
     flagged = []
     advisory = []

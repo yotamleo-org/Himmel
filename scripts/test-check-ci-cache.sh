@@ -206,7 +206,7 @@ new_case
 echo 1000000090 > "$CASE_DIR/rl_reset"; echo 100 > "$CASE_DIR/rl_gql"
 cic_init "" ; cic_get 60 2>"$CASE_DIR/err"; rc=$?
 if [ "$rc" -eq 1 ] && [ ! -s "$CASE_DIR/sleeps.log" ]; then pass '4c low GraphQL plus unreadable REST fails closed without sleep'; else fail '4c budget rotation' "rc=$rc sleeps=$(sleeps)"; fi
-if printf '%s' "$CIC_ERR" | grep -q 'alternate API budget unavailable'; then pass '4d unavailable alternate budget is named'; else fail '4d diagnostic' "$CIC_ERR"; fi
+if grep -q 'alternate API budget unavailable' <<< "$CIC_ERR"; then pass '4d unavailable alternate budget is named'; else fail '4d diagnostic' "$CIC_ERR"; fi
 new_case
 echo 300 > "$CASE_DIR/rl_gql"
 cic_init "" ; cic_get 60 2>/dev/null
@@ -344,7 +344,7 @@ else
     new_case
     echo 1000000090 > "$CASE_DIR/rl_reset"; echo 4321 > "$CASE_DIR/rl_core"
     out=$(bash "$BUDGET" 2>&1); rc=$?
-    if [ "$rc" -eq 0 ] && printf '%s' "$out" | grep -Eq '^gh-api: remaining=4321/5000 reset=[0-9]{2}:[0-9]{2}Z'; then pass "9 prints gh-api: remaining=R/5000 reset=HH:MMZ ($out)"; else fail "9 line" "rc=$rc out=$out"; fi
+    if [ "$rc" -eq 0 ] && grep -Eq '^gh-api: remaining=4321/5000 reset=[0-9]{2}:[0-9]{2}Z' <<< "$out"; then pass "9 prints gh-api: remaining=R/5000 reset=HH:MMZ ($out)"; else fail "9 line" "rc=$rc out=$out"; fi
     if [ "$(grep -vc 'rate_limit' "$CASE_DIR/calls.log")" -eq 0 ]; then pass "9b read-only: only the free rate_limit endpoint is called"; else fail "9b calls" "$(cat "$CASE_DIR/calls.log")"; fi
 fi
 
@@ -575,7 +575,7 @@ setclock 1000000090
 if [ "$rc" -eq 0 ] && [ "$(sleeps)" = "30 " ] && [ "$(fetches)" -eq 2 ]; then pass "17 default poll TTL 120: a read at age 90 is a hit, the next wake fetches"; else fail "17 default TTL" "rc=$rc sleeps=[$(sleeps)] fetches=$(fetches)"; fi
 if grep -q 'CHECK_CI_CACHE_TTL:-120' "$CHECK_CI" && grep -q 'CHECK_CI_CACHE_TTL:-120' "$HELPER"; then pass "17b check-ci.sh and the watch helper agree on the 120 s default"; else fail "17b defaults" "one of them still names another default"; fi
 
-if grep -A1 "CHECK_CI_CACHE_TTL='\$CACHE_TTL' is not a positive integer" "$CHECK_CI" | grep -q 'CACHE_TTL=120 ;;'; then pass "18 a malformed CHECK_CI_CACHE_TTL falls back to the 120 s the message names"; else fail "18 TTL fallback" "the fallback assignment is not the 120 in the message"; fi
+if grep -q 'CACHE_TTL=120 ;;' < <(grep -A1 "CHECK_CI_CACHE_TTL='\$CACHE_TTL' is not a positive integer" "$CHECK_CI"); then pass "18 a malformed CHECK_CI_CACHE_TTL falls back to the 120 s the message names"; else fail "18 TTL fallback" "the fallback assignment is not the 120 in the message"; fi
 
 echo
 echo "check-ci-cache: $PASS passed, $FAIL failed"

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # test-wizard-noinstall-guard.sh: the "no new install logic" guard; statically asserts bin.js's only side effects.
+# Who may add a script to the allow-set below: the operator or the chief, each with the reason in the pull request. A builder asks the chief first.
 
 set -euo pipefail
 
@@ -38,6 +39,7 @@ set-lane-override.mjs
 wire-trust-hooks.mjs
 remove-retired-plugin.sh
 plugin-profile.sh
+phase-program.sh
 ensure-workspace-trust.sh
 release-check.sh
 vm-mode.sh
@@ -50,6 +52,8 @@ seed-worktree-local.sh
 policy.mjs
 t3-update-compare.sh
 hook-log-rotate.mjs
+project-mode.mjs
+ticket.sh
 NAMES
 
 extract_script_targets() {
@@ -119,5 +123,16 @@ url"
 [ "$required" = "$allow_modules" ] \
   || fail "caseD: bin.js requires modules beyond the node-builtin allow-set -- got: $required"
 echo "ok: caseD bin.js requires only node builtins (fs/os/path/readline/child_process/url) -- zero npm deps"
+
+started() { grep -hoF "$1" "${script_exec_files[@]}" | grep -c .; }
+if [ "$(started ticket.sh)" -ne 1 ] || ! grep -qF "'ticket.sh'), 'list'], {" "$wizard"; then
+  fail "caseE: bin.js may name ticket.sh once, and only to start it with 'list'"
+fi
+asked=$(grep -hoE 'projectMode\([^,)]*' "${script_exec_files[@]}" | sed 's/.*(//' | LC_ALL=C sort -u | tr '\n' ' ')
+[ "$asked" = "'commit-rule' 'forge' 'pattern' verb " ] \
+  || fail "caseE: project-mode.mjs may only be asked commit-rule, forge and pattern -- got: $asked"
+[ "$(started project-mode.mjs)" -eq 1 ] \
+  || fail "caseE: bin.js may start project-mode.mjs only through projectMode()"
+echo "ok: caseE both are started only to read: 'ticket.sh list' shows whether the local list already holds tickets, project-mode.mjs says whether the project is on GitHub, which ticket numbers fit and whether it has its own commit rule"
 
 echo "PASS"

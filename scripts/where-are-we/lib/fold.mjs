@@ -26,8 +26,8 @@ function authoritative(field, source, kind) {
 }
 
 export function fold(records) {
-  const items = {};
-  const sources = {};
+  const items = Object.create(null);
+  const sources = Object.create(null);
   const sorted = [...records].sort((a, b) => (a.ts < b.ts ? -1 : a.ts > b.ts ? 1 : 0));
   for (const r of sorted) {
     if (!validateRecord(r).ok) continue;
@@ -57,7 +57,7 @@ export function fold(records) {
   const locks = Object.values(items)
     .filter((it) => it.lock != null)
     .map((it) => ({ key: it.key, lock: it.lock }));
-  return { items, awaiting_operator, locks, ...(Object.keys(sources).length ? { sources } : {}) };
+  return { items: { ...items }, awaiting_operator, locks, ...(Object.keys(sources).length ? { sources: { ...sources } } : {}) };
 }
 
 export function inFlight(state) {

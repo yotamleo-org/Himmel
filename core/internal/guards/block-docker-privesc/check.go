@@ -18,7 +18,7 @@ func Check(input guards.Input) (d guards.Decision, err error) {
 	if !ok {
 		return guards.Decision{}, guards.ErrNoAnswer
 	}
-	if call.Tool != "Bash" && call.Tool != "PowerShell" {
+	if call.Tool != "Bash" {
 		return guards.Decision{}, nil
 	}
 	args := call.Doc.Fields["tool_input"]

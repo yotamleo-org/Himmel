@@ -27,7 +27,7 @@ const decided = (i: number): OperatorRow => ({ id: `O-${i}`, kind: 'decision', t
 
 const ledger = (decisions: number, extra: RulingRow[] = [], rows = ids): Loaded => ({
   k: Buffer.alloc(0),
-  decl: { project: 'X', release: V, versions: [V], current: V, mode: 'live', decision: 'd', ts },
+  decl: { project: 'X', release: V, versions: [V], current: V, decision: 'd', ts },
   baselines: [], base_history: [],
   rulings: chain([...rows.map((i) => ruling(i, 'receipted')), ...extra]),
   operator: chain(ids.slice(0, decisions).map(decided)),

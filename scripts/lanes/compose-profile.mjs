@@ -27,6 +27,7 @@ export function rightsOf({ settings, servers }) {
     if (LISTING_ONLY.has(key)) continue;
     if (key === 'enabledPlugins') for (const [id, on] of Object.entries(value)) (on ? has : keeps).push(`${on ? 'plugin' : 'plugin off'} ${id}`);
     else if (key === 'disableWorkflows' && value === true) keeps.push('disableWorkflows');
+    else if (key === 'syncClaudeAiSkills' && value === false) keeps.push("the account's skills off");
     else if (key === 'permissions' && Object.keys(value).every((k) => k === 'allow' || k === 'deny')) {
       has.push(...(value.allow ?? []).map((r) => `allow ${r}`));
       keeps.push(...(value.deny ?? []).map((r) => `deny ${r}`));

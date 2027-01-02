@@ -57,6 +57,11 @@ check "$(run "$wt" "$anchor" "$wt/scripts/cr/clear-review-marker.sh" | tr '\n' '
 check "$(run "$wt" - scripts/cr/clear-review-marker.sh | tr '\n' ' ')" "rc=2 " "T4 unset HIMMEL_REPO exits 2"
 check "$(run "$wt" "" scripts/cr/clear-review-marker.sh | tr '\n' ' ')" "rc=2 " "T5 empty HIMMEL_REPO exits 2"
 check "$(run "$wt" "$bare" scripts/cr/clear-review-marker.sh | tr '\n' ' ')" "rc=2 " "T6 anchor lacks writer exits 2"
+ln -s "$anchor" "$wt/C:"; check "$([ -f "$wt/C:/scripts/cr/clear-review-marker.sh" ] && echo yes)" yes "T6b the folder C: leads to the anchor"
+check "$(run "$wt" "C:/" scripts/cr/clear-review-marker.sh | tr '\n' ' ')" "rc=2 " "T6b a drive name is a relative anchor: exits 2"
+err=$(cd "$wt" && env -u CR_ANCHOR_HANDED_OFF HIMMEL_REPO="C:/" bash scripts/cr/clear-review-marker.sh 2>&1 >/dev/null)
+case "$err" in *"is not an absolute path"*) pass=$((pass + 1)) ;; *) echo "FAIL: T6b refuses for another reason: $err"; fail=1 ;; esac
+rm -f "$wt/C:"
 out=$(cd "$wt" && CR_ANCHOR_HANDED_OFF=1 HIMMEL_REPO="$anchor" bash scripts/cr/clear-review-marker.sh 2>/dev/null; echo "rc=$?")
 check "$out" "rc=2" "T7 second hop refuses"
 err=$(cd "$anchor" && env -u CR_ANCHOR_HANDED_OFF HIMMEL_REPO="$anchor" bash scripts/cr/clear-review-marker.sh 2>&1 >/dev/null)

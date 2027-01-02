@@ -96,8 +96,6 @@ func allows(in guards.Input) bool {
 	case "Bash":
 		cmd := strings.TrimRight(c.command, "\n")
 		return p.command(cmd, unwrap.Settings{QuoteArgs: true})
-	case "PowerShell":
-		return c.command == ""
 	}
 	return true
 }

@@ -308,7 +308,7 @@ _pm_url_nwo() {
 }
 _pm_in_scope() {
     local aurl anwo
-    [ -e "$_pm_anchor/scripts/handover/chief-kit/go.sh" ] || return 1
+    [ -d "$_pm_anchor/scripts/handover/chief-kit" ] || return 1
     aurl=$(git -C "$_pm_anchor" config --local --get remote.origin.url 2>/dev/null) || aurl=""  # swallow-ok: an unreadable origin means not positively another repo
     anwo=$(_pm_url_nwo "$aurl") || anwo=""
     [ -z "$anwo" ] || [ -z "$PM_NWO" ] || [ "$(printf '%s' "$anwo" | tr '[:upper:]' '[:lower:]')" = "$(printf '%s' "$PM_NWO" | tr '[:upper:]' '[:lower:]')" ]

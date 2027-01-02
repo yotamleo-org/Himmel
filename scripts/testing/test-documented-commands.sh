@@ -13,7 +13,6 @@ SETTINGS="$SRC/.claude/settings.json"
 ROW_TIMEOUT="${DOCCMD_ROW_TIMEOUT:-120}"
 ROW_MEMBER_TIMEOUT_MS="${DOCCMD_MEMBER_TIMEOUT_MS:-45000}"
 MEMBER_TIMEOUT_MS=$ROW_MEMBER_TIMEOUT_MS
-SLOW_LOAD_RATIO=''
 
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY
 
@@ -105,7 +104,7 @@ chain_verdict() {
         '{hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: {command: $c}, cwd: $cwd, session_id: "documented-commands"}' > "$SB/payload.json"
     ( cd "$cwd" && env -i PATH="$PATH" HOME="$SB/home" TMPDIR="$SB" XDG_RUNTIME_DIR="$SB/run" \
         LANG=C.UTF-8 LC_ALL=C.UTF-8 CLAUDE_PROJECT_DIR="$WT" HIMMEL_REPO="$ANCHOR" HIMMEL_CONSOLE_LEG=1 \
-        RUN_HOOK_CHAIN_MEMBER_TIMEOUT_MS="$MEMBER_TIMEOUT_MS" RUN_HOOK_CHAIN_SLOW_LOAD_RATIO="$SLOW_LOAD_RATIO" \
+        RUN_HOOK_CHAIN_MEMBER_TIMEOUT_MS="$MEMBER_TIMEOUT_MS" \
         ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" "$ROW_TIMEOUT"} sh -c "$CHAIN_CMD" \
         < "$SB/payload.json" > "$SB/out" 2> "$SB/err" )
     rc=$?
@@ -234,14 +233,12 @@ if grep -q '^F08	' "$MANIFEST"; then
     # shellcheck disable=SC2016
     CHAIN_CMD=$(sed -E -e 's#block-read-secrets\.sh"#block-write-into-main-checkout.keep"#g' \
         -e 's# "\$CLAUDE_PROJECT_DIR/scripts/hooks/[A-Za-z0-9_-]+\.sh"##g' \
-        -e 's#\.keep"#.sh"#g' <<< "$all_cmd")
+        -e 's#\.keep"#.sh"#g' -e 's#--entry-timeout-s=180 ##g' <<< "$all_cmd")
     left=$(grep -o -E 'scripts/hooks/[A-Za-z0-9_-]+\.sh' <<< "$CHAIN_CMD" | sort -u | wc -l)
     [ "$left" -eq 1 ] || { echo "FAIL slow chain: the cut hook command holds $((left)) guards, expected exactly one; the wording of the settings line changed"; exit 1; }
     MEMBER_TIMEOUT_MS=1
-    SLOW_LOAD_RATIO=1000
     got=$(chain_verdict "$f08_cwd" "$f08_cmd")
     MEMBER_TIMEOUT_MS=$ROW_MEMBER_TIMEOUT_MS
-    SLOW_LOAD_RATIO=''
     CHAIN_CMD=$all_cmd
     if [ "$got" = DENY ] && grep -qF 'block-write-into-main-checkout.sh (budget=500ms' "$SB/reason"; then
         pass "slow chain: a must-run member over its window still fails closed"

@@ -1,4 +1,4 @@
-import type { Messages } from "./types.js";
+import type { Messages } from "./types.ts";
 
 export const zhHans: Messages = {
   // Labels
@@ -14,10 +14,13 @@ export const zhHans: Messages = {
   "label.today": "今日",
   "label.week": "本周",
   "label.tokens": "词元",
+  "label.lastTurn": "上一轮",
   "label.sessionStarted": "开始",
   "label.lastReply": "上次回复",
   "label.advisor": "顾问",
   "label.compactions": "压缩次数",
+  "label.agents": "代理",
+  "label.workflows": "工作流",
 
   // Status
   "status.limitReached": "已达上限",

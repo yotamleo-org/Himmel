@@ -75,7 +75,7 @@ test('every model the codex and Antigravity lanes name has a price row, except t
   const registry = JSON.parse(readFileSync(fileURLToPath(new URL('../lanes.json', import.meta.url)), 'utf8'));
   const named = registry.lanes.filter((l) => ['openai-codex', 'google-antigravity'].includes(l.provider)).flatMap((l) => (l.models ?? []).map((m) => m.id));
   assert.ok(named.length >= 15, `only ${named.length} models named`);
-  const noPublishedPrice = new Set(['gemini-pro-orchestrator', 'gemini-pro-orchestrator-neon', 'gemini-pro-orchestrator-argon']);
+  const noPublishedPrice = new Set(['gemini-pro-orchestrator', 'gemini-pro-orchestrator-neon']);
   assert.deepEqual(named.filter((id) => !noPublishedPrice.has(id) && !priceFor(id, rows)), []);
 });
 
@@ -1064,7 +1064,7 @@ test('a longer, more specific model id wins over its shorter prefix', () => {
 });
 
 test('an Antigravity orchestrator pair has no list price and stays unpriced', () => {
-  for (const id of ['gemini-pro-orchestrator', 'gemini-pro-orchestrator-neon', 'gemini-pro-orchestrator-argon']) {
+  for (const id of ['gemini-pro-orchestrator', 'gemini-pro-orchestrator-neon']) {
     assert.ok(!priceFor(id, rows), `${id} is priced`);
   }
 });

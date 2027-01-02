@@ -37,7 +37,7 @@ if [ -z "$REGISTRY" ]; then
   elif [ -f "$REPO_ROOT/scripts/cr/critics.local.json" ]; then
     REGISTRY="$REPO_ROOT/scripts/cr/critics.local.json"
   else
-    REGISTRY="$REPO_ROOT/scripts/cr/critics.json"
+    REGISTRY="$REPO_ROOT/scripts/handover/critics.json"
   fi
 fi
 [ -f "$REGISTRY" ] || { echo "free-watch: registry not found: $REGISTRY" >&2; exit 1; }

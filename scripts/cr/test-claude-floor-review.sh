@@ -26,7 +26,7 @@ printf '{"account":"%s","five_hour":{"utilization":10},"seven_day":{"utilization
 export CADENCE_USAGE_CACHE="$W/bank.json" CADENCE_USAGE_SKIP_REFRESH=1 CADENCE_USAGE_LEDGER="$W/bank-ledger.jsonl"
 printf '%s\n' '#!/usr/bin/env bash' 'true' > "$W/no-fleet.sh"; chmod +x "$W/no-fleet.sh"
 export FLEET_PS_CMD="$W/no-fleet.sh" HIMMEL_REGISTRY_DIR="$W/registry"
-FLOOR_MJS="$REPO/scripts/cr/claude-floor.mjs"
+FLOOR_MJS="$REPO/scripts/handover/claude-floor.mjs"
 node "$FLOOR_MJS" init-key > "$W/init.out" 2>&1 || { echo "FAIL - floor key init failed: $(cat "$W/init.out")" >&2; exit 1; }
 
 FAKE="$W/fake-claude.sh"
@@ -111,7 +111,7 @@ jq -n '{version: 1, surfaces: [{file: "scripts/cr/floor-reviewer.md", targets: {
 PROMPT_TARGETS_FILE="$W/targets.json" run_sut
 check "target: with a fixture record that targets a newer Opus, the review is refused" 3 "$RC"
 check "target: nothing is spent" no "$([ -e "$REC/argv" ] && echo yes || echo no)"
-has "target: the refusal names both versions" "scripts/cr/floor-reviewer.md is written for Opus 9 and this launch runs $(jq -r .alias.opus "$REPO/scripts/lanes/routing-table.json") (" "$W/out"
+has "target: the refusal names both versions" "scripts/cr/floor-reviewer.md is written for Opus 9 and this launch runs $(node "$REPO/scripts/lib/supported-models.cjs" resolve --model opus) (" "$W/out"
 has "target: not eligible" "not eligible" "$W/out"
 PROMPT_TARGETS_FILE="$W/absent.json" run_sut
 check "target: a record that cannot be read refuses the review" 3 "$RC"

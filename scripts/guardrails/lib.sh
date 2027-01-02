@@ -232,7 +232,7 @@ guard_cmdpos_grammar() {
     CMDVAL='[[:space:]]+('"$seg1$seg"'*\$*|'"$qa"'|"[^"]*"|[^-[:space:]][^[:space:]]*)'
     CMDFLG='-('"$seg"'+\$*|[^[:space:]]+)'
     local val="$CMDVAL" flg="$CMDFLG"
-    local wrap='sudo([[:space:]]+'"$flg"'('"$val"')?)*|env([[:space:]]+('"$flg"'('"$val"')?|'"$ASSIGN"'))*|exec([[:space:]]+(-a'"$val"'|'"$flg"'))*|timeout([[:space:]]+'"$flg"'('"$val"')?)*'"$val"'|nohup([[:space:]]+--)?|nice([[:space:]]+(-n'"$val"'|--a[a-z-]*'"$val"'|'"$flg"'))*|time([[:space:]]+(-[of]'"$val"'|--[of][a-z-]*'"$val"'|'"$flg"'))*|xargs([[:space:]]+(-[adeilnps]'"$val"'|--[admp][a-z-]*'"$val"'|'"$flg"'))*|cmd(\.exe)?([[:space:]]+/[[:alnum:]]+(:[[:alnum:]]+)?)*[[:space:]]+/c|(powershell|pwsh)(\.exe)?([[:space:]]+-[^[:space:]]+)*[[:space:]]+-c[[:alnum:]]*'
+    local wrap='sudo([[:space:]]+'"$flg"'('"$val"')?)*|env([[:space:]]+('"$flg"'('"$val"')?|'"$ASSIGN"'))*|exec([[:space:]]+(-a'"$val"'|'"$flg"'))*|timeout([[:space:]]+'"$flg"'('"$val"')?)*'"$val"'|nohup([[:space:]]+--)?|nice([[:space:]]+(-n'"$val"'|--a[a-z-]*'"$val"'|'"$flg"'))*|time([[:space:]]+(-[of]'"$val"'|--[of][a-z-]*'"$val"'|'"$flg"'))*|xargs([[:space:]]+(-[adeilnps]'"$val"'|--[admp][a-z-]*'"$val"'|'"$flg"'))*|cmd([[:space:]]+/[[:alnum:]]+(:[[:alnum:]]+)?)*[[:space:]]+/c'
     CMDPOS_PFX='(('"$ASSIGN"'|'"$kw"'|'"$EXEPFX"'('"$wrap"'))[[:space:]]+)*'"$EXEPFX"
     # shellcheck disable=SC2034 # consumed by the CALLER after sourcing
     CMDPOS_PFX_X='(('"$ASSIGN"'|'"$kw"'|'"$EXEPFX_X"'('"$wrap"'))[[:space:]]+)*'"$EXEPFX_X"

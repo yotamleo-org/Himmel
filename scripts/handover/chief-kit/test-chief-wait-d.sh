@@ -229,66 +229,6 @@ stop_waiter "$WPID"
 }
 side d_x5
 
-cloud_line() { sed "s#  *denials=none# cloud=$1 denials=none#" "$STUB/tick.line" > "$STUB/tick.line.tmp" && mv "$STUB/tick.line.tmp" "$STUB/tick.line"; }
-d_y() {
-reset_stub
-cloud_line ok
-I="$(new_inbox y)"
-start "$I" "$WORK/y.out" --workers "N1.md"
-wait_hb "$I" || fail "(y) no baseline heartbeat"
-tick_line "N1:FRESH" "ok"
-cloud_line STALL:ACME-5077,ACME-4655,ACME-4686
-wait_exit "$WPID"
-check "(y) a cloud move to STALL ends the wait" "0" "$rc"
-check "(y) the wake names cloud" "WAKE tick changed=cloud usage=PROCEED" "$(head -n1 "$WORK/y.out")"
-}
-side d_y
-
-d_y2() {
-reset_stub
-tick_line "N1:FRESH" "ok"
-cloud_line STALL:ACME-5077,ACME-4655,ACME-4686
-I="$(new_inbox y2)"
-start "$I" "$WORK/y2.out" --workers "N1.md"
-wait_hb "$I" || fail "(y2) no baseline heartbeat"
-tick_line "N1:FRESH" "ok"
-cloud_line STALL:ACME-4686
-wait_quiet "$WPID"
-check "(y2) a STALL ticket-list change alone does not wake" "running" "$rc"
-tick_line "N1:FRESH" "ok"
-cloud_line ok
-wait_quiet "$WPID"
-check "(y2) a cloud move back to ok alone does not wake" "running" "$rc"
-check "(y2) the saved key still moved to cloud=ok" "yes" "$(grep -q 'cloud=ok' "$I.wait.state" && echo yes)"
-stop_waiter "$WPID"
-}
-side d_y2
-
-d_y3() {
-reset_stub
-cloud_line ok
-I="$(new_inbox y3)"
-start "$I" "$WORK/y3.out" --workers "N1.md"
-wait_hb "$I" || fail "(y3) no baseline heartbeat"
-tick_line "N1:FRESH" "ok"
-cloud_line skip
-wait_quiet "$WPID"
-check "(y3) a cloud move to skip does not wake" "running" "$rc"
-stop_waiter "$WPID"
-}
-side d_y3
-
-d_y4() {
-reset_stub
-I="$(new_inbox y4)"
-start "$I" "$WORK/y4.out" --workers "N1.md"
-wait_hb "$I" || fail "(y4) no baseline heartbeat"
-wait_quiet "$WPID"
-check "(y4) a tick line with no cloud= field is still a valid sample" "running" "$rc"
-stop_waiter "$WPID"
-}
-side d_y4
-
 d_sec() {
 reset_stub
 mkdir -p "$WORK/sec/.himmel" "$WORK/sec/consoles"

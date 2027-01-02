@@ -143,12 +143,20 @@ The Status page's "Needs you" view reads one list, the `needs` file that
 - `bun scripts/telegram/needs-you.ts add "<text>"` numbers the point, adds it to
   the first section and sends `Needs you <number>: <text>` to Telegram through
   `chief-route.ts` (kind `chief-ask`).
+  First it compares the opening sentence with the answers under `## Done` and
+  with the rulings in force (`specs/decisions/rulings-in-force.jsonl`), by the
+  words that are rare there. On a likely match it adds and sends nothing, prints
+  up to three old answers with their dates and ends with code 3. Ask anyway with
+  `--new-since "<what changed since that answer>"`; those words go into the
+  question.
 - `bun scripts/telegram/needs-you.ts close <number> "<answer>"` moves the point
   under `## Done` with the answer. The view follows at the next state feed run.
 - `check` reads a reply on stdin. `scripts/hooks/stop-chief-telegram-reply.sh`
   runs it for a registered T3 chief and stops the turn once when a question or a
   `Needs you` line names no point that stands on the list. A `Needs you: <text>` line of the
-  live T3 chief passes: `ask-mirror.sh` puts it on the list after the turn.
+  live T3 chief passes: `ask-mirror.sh` puts it on the list after the turn. When
+  that question was answered before, `check` shows the old answers and
+  `ask-mirror.sh` does not send it and tells the chief's thread instead.
 
 ## Human, quick commands (Linux, macOS)
 

@@ -323,9 +323,9 @@ func sourcedClosure(raw []byte, file, root string, isFile func(string) bool) Clo
 // break. Each of the three below is false only for a line on which its
 // expression can't match; it looks at the whole line.
 
-// commentLine has a literal #.
-func mayBeComment(line string) bool {
-	return strings.Contains(line, "#")
+// isComment is commentLine without the expression.
+func isComment(line string) bool {
+	return strings.HasPrefix(strings.TrimLeftFunc(line, jsSpace), "#")
 }
 
 // assign has a varName and then a literal =, so a letter, a digit or _ stands before a =.
@@ -376,7 +376,7 @@ var breaksSource = js(`(?:^|[^A-Za-z0-9_./-])(?:\.|source)(?:\s+(?:"[^"\\]*|'[^'
 func continuedSources(raw []string) []string {
 	var out []string
 	for i := 0; i < len(raw); i++ {
-		if commentLine.MatchString(raw[i]) || !breaksSource.MatchString(raw[i]) {
+		if !strings.HasSuffix(raw[i], `\`) || isComment(raw[i]) || !breaksSource.MatchString(raw[i]) {
 			continue
 		}
 		var line strings.Builder
@@ -398,11 +398,15 @@ func continuedSources(raw []string) []string {
 func scanSources(raw []byte, file, root string, isFile func(string) bool, every bool) Closure {
 	var lines []string
 	for l := range strings.SplitSeq(string(raw), "\n") {
-		if !(every || mayBeComment(l)) || !commentLine.MatchString(l) {
+		if every && !commentLine.MatchString(l) || !every && !isComment(l) {
 			lines = append(lines, l)
 		}
 	}
 	s := &closureScan{isFile: isFile, fileDir: filepath.Dir(file), root: root, assigns: map[string][]string{}}
+	read := slices.Concat(lines, continuedSources(strings.Split(string(raw), "\n")))
+	if !every && !slices.ContainsFunc(read, maySource) {
+		return Closure{}
+	}
 	for _, l := range lines {
 		if !every && !mayAssign(l) {
 			continue
@@ -424,7 +428,7 @@ func scanSources(raw []byte, file, root string, isFile func(string) bool, every 
 			}
 		}
 	}
-	for _, l := range slices.Concat(lines, continuedSources(strings.Split(string(raw), "\n"))) {
+	for _, l := range read {
 		if !every && !maySource(l) {
 			continue
 		}
@@ -494,6 +498,22 @@ var siblingPath = regexp.MustCompile(
 		`(?:` + sourceDir + `|\$\(dirname\s+"?(?:\$0|\$\{BASH_SOURCE\[0\]\})"?\)|\$\{?(` + varName + `)\}?)/` +
 		`([[:alnum:]_./-]+\.(?:sh|[cm]?js|py)|test-run-guard)\b`)
 
+// mayStart is false only for a line on which siblingPath can't match: that has
+// a $, and a / before the name of a program.
+func mayStart(line string) bool {
+	if !strings.Contains(line, "$") || !strings.Contains(line, "/") {
+		return false
+	}
+	return strings.Contains(line, ".sh") || strings.Contains(line, "js") || strings.Contains(line, ".py") || strings.Contains(line, "test-run-guard")
+}
+
+func assignments(line string) [][]int {
+	if !mayAssign(line) {
+		return nil
+	}
+	return assign.FindAllStringSubmatchIndex(line, -1)
+}
+
 // siblingHelpers lists the helpers body starts. It holds, per variable, the
 // folders its assignments name: the check's own, and those set from a variable
 // already held. A variable set from itself is not followed, as it would grow
@@ -509,10 +529,10 @@ func siblingHelpers(body []byte, file, root string, pins map[string]string) []st
 	}
 	var helpers []string
 	for line := range strings.SplitSeq(string(body), "\n") {
-		if commentLine.MatchString(line) {
+		if isComment(line) {
 			continue
 		}
-		for _, m := range assign.FindAllStringSubmatchIndex(line, -1) {
+		for _, m := range assignments(line) {
 			name := line[m[2]:m[3]]
 			value := unquoteWord(firstShellWord(line[m[1]:]))
 			value = sourceDirRef.ReplaceAllLiteralString(value, "$0")
@@ -530,6 +550,9 @@ func siblingHelpers(body []byte, file, root string, pins map[string]string) []st
 					hold(name, form.of(filepath.Join(dir, ref[2])))
 				}
 			}
+		}
+		if !mayStart(line) {
+			continue
 		}
 		for _, m := range siblingPath.FindAllStringSubmatch(line, -1) {
 			bases := []string{scan.fileDir}

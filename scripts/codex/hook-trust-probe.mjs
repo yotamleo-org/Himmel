@@ -7,6 +7,8 @@ import { existsSync } from 'node:fs';
 import { constants } from 'node:os';
 import { join, resolve } from 'node:path';
 
+import { expandCommand, listBeside } from './hook-chains.mjs';
+
 const APPROVED = new Set(['trusted', 'managed']);
 const NOT_APPROVED = new Set(['modified', 'untrusted']);
 const WRAPPERS = new Set(['run-hook.sh', 'himmel-scope.sh', 'run-node.sh', 'run-hook-with-bash.js']);
@@ -19,7 +21,13 @@ const field = (v) => String(v ?? '').replace(/[\t\r\n]+/g, ' ') || '-';
 const row = (...cells) => process.stdout.write(`${cells.map(field).join('\t')}\n`);
 
 function guards(hook) {
-  const names = String(hook.command ?? '').match(/[A-Za-z0-9_.-]+\.(?:sh|mjs|js|py)\b/g) ?? [];
+  let command = String(hook.command ?? '');
+  try {
+    command = expandCommand(command, listBeside(join(root, '.codex', 'hooks.json')));
+  } catch {
+    return command.split(' ').at(-1);
+  }
+  const names = command.match(/[A-Za-z0-9_.-]+\.(?:sh|mjs|js|py)\b/g) ?? [];
   const own = [...new Set(names)].filter((n) => !WRAPPERS.has(n));
   return own.join(' ') || hook.handlerType;
 }

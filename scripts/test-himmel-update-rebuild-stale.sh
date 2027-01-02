@@ -24,11 +24,13 @@ cat > "$RS_BIN/logged-tool" <<'STUB'
 #!/bin/sh
 printf '%s|%s|%s\n' "$(basename "$0")" "$(pwd)" "$*" >> "$RS_CALLS"
 case "$(basename "$0") $*" in
-    "npm install --silent"|"npm run build --silent"|"bun install --frozen-lockfile"|"bun run build"|"claude plugin marketplace update himmel") ;;
+    "npm ci --silent"|"npm install --silent"|"npm run build --silent"|"bun install --frozen-lockfile"|"bun run build"|"claude plugin marketplace update himmel") ;;
     "systemctl --user is-active himmel-ui.service"|"systemctl --user reset-failed himmel-ui.service"|"systemctl --user restart himmel-ui.service") ;;
     "curl "*) ;;
     *) echo "stub: unexpected call: $(basename "$0") $*" >&2; exit 64 ;;
 esac
+[ "$(basename "$0") $1" != "npm install" ] || printf '{"rewritten":true}\n' > package-lock.json
+[ "$(basename "$0") ${RS_NPM_FAIL:-}" != "npm 1" ] || exit 1
 [ "$(basename "$0")" != bun ] || { [ "$1 $2" = "run build" ] && [ "${RS_BUN_FAIL:-}" = "1" ] && { echo "error: build exploded" >&2; exit 1; }; }
 [ -z "${RS_MOVE_HEAD:-}" ] || [ "$(basename "$0") $1 $2" != "npm run build" ] || {
     printf 'jira v3\n' > "$RS_MOVE_HEAD/scripts/jira/src/index.ts"
@@ -68,6 +70,7 @@ make_rs_repo() {
     printf '{}\n' > "$CHECKOUT_DIR/scripts/config-ui/agui-web/package.json"
     printf 'server v1\n' > "$CHECKOUT_DIR/scripts/config-ui/server.ts"
     printf '{}\n' > "$CHECKOUT_DIR/scripts/jira/package.json"
+    printf '{}\n' > "$CHECKOUT_DIR/scripts/jira/package-lock.json"
     printf 'jira v1\n' > "$CHECKOUT_DIR/scripts/jira/src/index.ts"
     printf '{}\n' > "$CHECKOUT_DIR/marketplace/plugin.json"
     mkdir -p "$CHECKOUT_DIR/scripts/himmelctl/lib" "$CHECKOUT_DIR/scripts/hooks"
@@ -186,6 +189,11 @@ assert_contains "bun build fails: config_ui row says failed" "config_ui  *failed
 assert_contains "bun build fails: jira still rebuilt" "npm|.*scripts/jira|run build" "$rs_log"
 if none_called 'restart himmel-ui.service'; then assert_pass "bun build fails: the service is not restarted onto a broken build"; else assert_fail "bun build fails: restarted anyway"; fi
 assert_eq "bun build fails: retry marker left for the next run" "yes" "$([ -f "$RS_HOME/.himmel/state/config-ui-rebuild-pending" ] && echo yes || echo no)"
+
+echo "Test 6b: a failing jira build names a command that leaves the lock file alone"
+make_rs_repo
+run_rs RS_NPM_FAIL=1
+assert_contains "npm build fails: the command by hand is npm ci" "cd scripts/jira && npm ci && npm run build" "$rs_out"
 
 echo "Test 7: a dirty jira source is never built from or stamped"
 make_rs_repo

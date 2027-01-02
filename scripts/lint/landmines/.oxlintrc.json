@@ -10,10 +10,8 @@
           "scripts/api-lane/bulk-call.test.mjs": 7,
           "scripts/api-lane/claude-api.test.mjs": 5,
           "scripts/config-ui/tests/actions.test.ts": 4,
-          "scripts/config-ui/tests/agui-fleet-graph.test.ts": 1,
           "scripts/config-ui/tests/agui-fleet.test.ts": 1,
           "scripts/config-ui/tests/bank-route.test.ts": 1,
-          "scripts/config-ui/tests/board.test.ts": 1,
           "scripts/config-ui/tests/lock.test.ts": 1,
           "scripts/config-ui/tests/read-only.test.ts": 1,
           "scripts/config-ui/tests/ui-verb.test.ts": 1,
@@ -64,8 +62,7 @@
       "error",
       {
         "allow": {
-          "scripts/config-ui/tests/e2e/agui.e2e.ts": 2,
-          "scripts/config-ui/tests/e2e/board.e2e.ts": 8
+          "scripts/config-ui/tests/e2e/agui.e2e.ts": 2
         }
       }
     ]

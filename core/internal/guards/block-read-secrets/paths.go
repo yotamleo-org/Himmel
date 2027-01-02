@@ -19,14 +19,14 @@ var marks = []string{
 	"env", "id_rsa", "id_ed25519", "credential", "secret", ".pem", ".key", ".p12", ".pfx", "adc.json",
 	"application_default", "access_tokens", "netrc", "npmrc", "pgpass", "pypirc", "tfstate", ".ssh", ".aws", ".kube",
 	".gnupg", "config", "hosts.yml", "oauth", "token", "auth.json", "gcloud", "api-credit", "userdata", ".codex",
-	".gemini", "peer-bridge", "cr-floor",
+	".gemini", "peer-bridge", "cr-floor", "etc/shadow", "etc/gshadow",
 }
 
 // places are the folders the script looks for where a path really lies.
 var places = []string{
 	"/.himmel/secrets", "/.himmel/peer-bridge", "/.himmel/cr-floor-key", "/.config/himmel/peer-bridge", "config-audit",
 	"/.codex/auth.json", "/.gemini/", "userdata/providers/", "/.config/gcloud", "legacy_credentials", "api-credit",
-	"/.ssh/",
+	"/.ssh/", "/etc/shadow", "/etc/gshadow",
 }
 
 // folders are the places in which the script judges a command once more when it

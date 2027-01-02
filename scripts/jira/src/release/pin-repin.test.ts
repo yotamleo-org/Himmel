@@ -27,7 +27,7 @@ beforeEach(() => {
   mkdirSync(decisions, { recursive: true });
   live = join(decisions, 'verbatim-decision-7-go.txt');
   writeFileSync(live, ORIGINAL);
-  declare(ctx, { project: 'HIMMEL', versions: ['v1'], decision: '106', verbatim: 'R = v1', mode: 'observe' });
+  declare(ctx, { project: 'HIMMEL', versions: ['v1'], decision: '106', verbatim: 'R = v1' });
   operatorDecision(ctx, {
     decision: '7', keys: ['K-1'], op: 'none', from_v: null, to_v: null, verbatim: 'the operator said go', ...decisionWords(ctx, '7', 'the operator said go'),
   });

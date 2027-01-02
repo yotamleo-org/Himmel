@@ -93,7 +93,7 @@ fi
 echo "ok: node-without-npm + bun present -> soft warn, adopt proceeds (rc=0)"
 
 bjbin="$work/bjbin"; mkdir -p "$bjbin"
-printf '#!/usr/bin/env bash\nexit 0\n' > "$bjbin/npm"; chmod +x "$bjbin/npm"
+printf '#!/usr/bin/env bash\necho "$*" >> "%s"\n' "$work/npm-calls" > "$bjbin/npm"; chmod +x "$bjbin/npm"
 bjhome="$work/bjhome"; mkdir -p "$bjhome"
 set +e
 out=$(PATH="$bjbin:$work/bin:$qmd_free_path" HOME="$bjhome" bash "$adopt" \
@@ -106,6 +106,9 @@ if grepq "$out" 'jira CLI build failed'; then
   fail "build_jira_cli: success path must not print a build-failed warning"
 fi
 echo "ok: build_jira_cli success path (stub npm) reports built, adopt exits 0"
+grep -q '^ci ' "$work/npm-calls" || fail "build_jira_cli: the build must use npm ci (got: $(cat "$work/npm-calls"))"
+if grep -q '^install' "$work/npm-calls"; then fail "build_jira_cli: npm install rewrites the lock file, and the next update then refuses"; fi
+echo "ok: build_jira_cli uses npm ci, which leaves the lock file alone"
 
 bfbin="$work/bfbin"; mkdir -p "$bfbin"
 printf '#!/usr/bin/env bash\nexit 1\n' > "$bfbin/npm"; chmod +x "$bfbin/npm"
@@ -116,7 +119,7 @@ out=$(PATH="$bfbin:$work/bin:$qmd_free_path" HOME="$bfhome" bash "$adopt" \
 set -e
 [ "$rc" -eq 0 ] || fail "build_jira_cli WARN-not-fail: adopt must exit 0 on a build failure (got $rc)"
 grepq "$out" -E 'WARNING.*jira CLI build failed' || fail "build_jira_cli: missing build-failed WARNING"
-grepq "$out" 'npm install && npm run build'     || fail "build_jira_cli: missing manual command in WARNING"
+grepq "$out" 'npm ci && npm run build'     || fail "build_jira_cli: missing manual command in WARNING"
 echo "ok: build_jira_cli failure WARNs with manual command, adopt continues (rc=0)"
 
 skhome="$work/skhome"; mkdir -p "$skhome"

@@ -102,6 +102,7 @@ handovers/overnight-recovery-*.md
 # ignored. (AGENTS.md itself is tracked separately.)
 .codex/*
 !.codex/hooks.json
+!.codex/hook-chains.conf
 !.codex/run-hook.sh
 !.codex/codex-hook-adapter.sh
 !.codex/verify-hooks.js

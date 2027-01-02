@@ -3,7 +3,7 @@
 # pre-commit never passes a deleted file to a hook, so a `files:` filter alone would let a commit on main delete a lane file unchecked.
 set -uo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 lane='^(_Templates/|_?CLAUDE\.md$|docs/|\.gitignore$|\.obsidian/)'
 churn='^\.obsidian/(plugins/[^/]+/data\.json|app\.json|appearance\.json|workspace(-mobile)?\.json)$'
 

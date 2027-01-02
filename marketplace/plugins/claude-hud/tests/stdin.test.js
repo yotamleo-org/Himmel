@@ -8,11 +8,11 @@ import {
   getProviderLabel,
   getUsageFromStdin,
   isContextUnreported,
-  readStdin,
   resolveModelName,
   stdinText,
-} from '../dist/stdin.js';
-import { formatUsd, getNativeCostUsd } from '../dist/cost.js';
+} from '../src/stdin.ts';
+import { readStdin } from '../hud.mjs';
+import { formatUsd, getNativeCostUsd } from '../src/cost.ts';
 
 const usage = (input, cacheWrite = 0, cacheRead = 0) => ({
   input_tokens: input,
@@ -72,6 +72,13 @@ test('getContextUsage uses the transcript size only when stdin reports nothing',
   const live = { context_window: { context_window_size: 200_000, current_usage: usage(10_000) } };
   assert.equal(isContextUnreported(live), false);
   assert.equal(getContextUsage(live, null, 50_000).percent, 5);
+});
+
+test('getContextUsage flags a used_percentage measured against a smaller window', () => {
+  const window = { context_window_size: 1_000_000, current_usage: usage(86_000) };
+  assert.deepEqual(getContextUsage({ context_window: { ...window, used_percentage: 18 } }), { percent: 18, tokens: 86_000, size: 1_000_000, otherWindow: true });
+  // A rounded 1% early in a session is not evidence of another window.
+  assert.equal(getContextUsage({ context_window: { ...window, current_usage: usage(5_000), used_percentage: 1 } }).otherWindow, undefined);
 });
 
 test('getContextUsage measures against autoCompactWindow when set', () => {

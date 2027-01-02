@@ -43,32 +43,32 @@ dir="${GH_PR_SNAPSHOT_CACHE_DIR:-${HOME:-/tmp}/.himmel/state/pr-snapshot}"
 (umask 077; mkdir -p "$dir") || exit 1
 repository="${GH_HOST:-github.com}/$nwo"
 key=$(printf '%s' "$repository" | cksum | awk '{print $1}')
-lock="$dir/$key.lock"
+lock="$dir/$key.flock"
 lock_wait="${GH_PR_SNAPSHOT_LOCK_WAIT:-30}"
 case "$lock_wait" in ''|*[!0-9]*|????*) lock_wait=30 ;; esac
 lock_wait=$((10#$lock_wait))
-lock_tries=$((lock_wait * 5))
-# prim-ok: a bounded wait on a try-lock that fails closed; with_lock waits without bound
-until mkdir "$lock" 2>/dev/null; do
-    if [ "$lock_tries" -le 0 ]; then
-        holder='?'; IFS= read -r holder 2>/dev/null < "$lock/pid" || holder='?'
-        echo "gh-pr-snapshot: $lock still held by pid $holder after ${lock_wait} s" >&2
-        exit 1
-    fi
-    lock_tries=$((lock_tries - 1))
-    sleep 0.2
-done
-printf '%s\n' "$$" > "$lock/pid"
+# shellcheck source=scripts/lib/flock.sh
+# shellcheck disable=SC1091
+. "$(dirname "${BASH_SOURCE[0]}")/flock.sh" || exit 1
+[ -n "$HIMMEL_FLOCK_BIN" ] || { echo "gh-pr-snapshot: neither flock nor perl is installed" >&2; exit 1; }
+exec 9>>"$lock" || exit 1
+# prim-ok: a bounded wait that fails closed; with_lock waits without bound
+if ! himmel_flock -w "$lock_wait" 9; then
+    holder='?'; IFS= read -r holder 2>/dev/null < "$lock" || holder='?'
+    echo "gh-pr-snapshot: $lock still held by pid $holder after ${lock_wait} s" >&2
+    exit 1
+fi
+printf '%s\n' "$$" > "$lock"
 # prim-ok: the work dir sits in the cache dir beside the lock so a published snapshot is a same-filesystem mv; tmpdir would use TMPDIR
-work=$(mktemp -d "$dir/.snapshot.XXXXXX") || { rm -f "$lock/pid"; rmdir "$lock"; exit 1; }
-trap 'rm -rf "$work"; rm -f "$lock/pid"; rmdir "$lock" 2>/dev/null' EXIT
+work=$(mktemp -d "$dir/.snapshot.XXXXXX") || exit 1
+trap 'rm -rf "$work"' EXIT
 trap 'exit 1' HUP INT TERM
 now=$(date +%s)
 owner=${nwo%%/*}; repo=${nwo#*/}
 # shellcheck disable=SC2016  # GraphQL variables, not shell expansions.
 query='query($o:String!,$r:String!){repository(owner:$o,name:$r){'
 misses=""
-head_now() { "$GH" api "repos/$nwo/pulls/$1" --jq '.head.sha' 2>/dev/null; }
+head_now() { exec 9>&-; "$GH" api "repos/$nwo/pulls/$1" --jq '.head.sha' 2>/dev/null; }
 valid_head() { [ "${#1}" -eq 40 ] && case "$1" in *[!0-9a-f]*) return 1 ;; esac; }
 validation='def valid:
     (.mergeStateStatus | type == "string") and (.body | type == "string") and
@@ -86,7 +86,8 @@ for pr in "$@"; do
     head=$(head_now "$pr") || exit 1
     valid_head "$head" || exit 1
     printf '%s\n' "$head" > "$work/$pr.head"
-    file="$dir/$key-$pr.json"
+    file="$work/$pr.stored"
+    cp "$dir/$key-$pr.json" "$file" 2>/dev/null
     if jq -e --arg repository "$repository" --arg h "$head" --argjson n "$pr" --argjson now "$now" --argjson ttl "$ttl" "$validation"'
         .repository == $repository and .head == $h and .value.headRefOid == $h and .value.number == $n and (.value | valid) and
         (.at | type == "number") and ($now - .at >= 0 and $now - .at < $ttl)
@@ -99,7 +100,7 @@ for pr in "$@"; do
 done
 query="$query }}"
 if [ -n "$misses" ]; then
-    "$GH" api graphql -f "query=$query" -f o="$owner" -f r="$repo" > "$work/reply" 2>/dev/null || exit 1
+    "$GH" api graphql -f "query=$query" -f o="$owner" -f r="$repo" > "$work/reply" 2>/dev/null 9>&- || exit 1
     jq -e '(.errors // [] | length) == 0 and (.data.repository | type == "object")' "$work/reply" >/dev/null 2>&1 || exit 1
     for pr in $misses; do
         jq -e ".data.repository.p$pr" "$work/reply" > "$work/$pr.raw" || exit 1
@@ -135,7 +136,7 @@ if [ -n "$misses" ]; then
                 chunk="$connection(first:100,after:\$c){$selection pageInfo{hasNextPage endCursor}}"
                 [ "$field" != statusCheckRollup ] || chunk="statusCheckRollup{$chunk}"
                 q="query(\$o:String!,\$r:String!,\$n:Int!,\$c:String!){repository(owner:\$o,name:\$r){pullRequest(number:\$n){headRefOid $chunk}}}"
-                "$GH" api graphql -f "query=$q" -f o="$owner" -f r="$repo" -F n="$pr" -f c="$cursor" > "$work/page" 2>/dev/null || exit 1
+                "$GH" api graphql -f "query=$q" -f o="$owner" -f r="$repo" -F n="$pr" -f c="$cursor" > "$work/page" 2>/dev/null 9>&- || exit 1
                 jq -e --arg h "$head" '(.errors // [] | length) == 0 and .data.repository.pullRequest.headRefOid == $h' "$work/page" >/dev/null 2>&1 || exit 1
                 jq --slurpfile page "$work/page" "$path as \$old | (\$page[0].data.repository.pullRequest $path) as \$new | if (\$new.nodes | type) != \"array\" then error(\"unreadable page\") else $path = {nodes:(\$old.nodes + \$new.nodes),pageInfo:\$new.pageInfo} end" "$work/$pr.raw" > "$work/next" || exit 1
                 mv "$work/next" "$work/$pr.raw" || exit 1

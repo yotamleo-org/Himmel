@@ -95,7 +95,7 @@ never the project file. Outside a git repo there is no project file.
 
 - **Behaviour keys**: the project file serves project-scope keys only:
   `CR_PROFILE`, `CR_CLAUDE_AGENTS`, `TICKET_ID_REQUIRED`, `TICKET_ID_PATTERN`,
-  `TICKET_ID_EXEMPT_AUTHORS`, `TRACKER`, `JIRA_PROJECT_KEY`, `JIRA_PROJECTS`
+  `TICKET_ID_EXEMPT_AUTHORS`, `TRACKER`, `CONVENTIONAL_COMMITS`, `JIRA_PROJECT_KEY`, `JIRA_PROJECTS`
   and `HIMMEL_DOC_FRESHNESS`. They beat `himmel.conf.local` and
   `himmel.conf`; the process environment still beats the project file.
   Station-scope keys (`HANDOVER_DIR`, `LUNA_VAULT_PATH`, `USER_SLUG`,
@@ -130,7 +130,8 @@ never the project file. Outside a git repo there is no project file.
   and `apply_patch` on any `.himmel/project.conf`, in any repo or worktree, and
   a Bash command that names one, except a plain read. A session therefore
   cannot change its own repo's settings; the maintainers change the file by
-  hand, and through review like any other tracked file.
+  hand or with `himmelctl config set <path> <value> --layer project`, which
+  refuses an agent session, and through review like any other tracked file.
 
 ### Station profiles
 
@@ -407,14 +408,14 @@ Behaviour config (`himmel.conf`): `HANDOVER_DIR`, `USER_SLUG`,
 `HIMMEL_WHERE_ARE_WE_STALE_HOURS`, `HIMMEL_WORKTREE_NUDGE`,
 `HIMMEL_UPDATE_AUTOSTASH`, `CR_PROFILE`, `CR_CLAUDE_AGENTS`,
 `TICKET_ID_REQUIRED`, `TICKET_ID_PATTERN`, `TICKET_ID_EXEMPT_AUTHORS`,
-`TRACKER`, and the plain settings `HIMMEL_REPO`,
+`TRACKER`, `CONVENTIONAL_COMMITS`, and the plain settings `HIMMEL_REPO`,
 `CLAUDE_HUD_ALLOW_EXTRA_CMD`, `HIMMEL_WHERE_ARE_WE_ROLLUP_TTL`,
 `HIMMEL_WHERE_ARE_WE_SEG_TIMEOUT`, `HIMMEL_JIRA_NUDGE`, `CR_APP`,
-`CR_PUBLIC_REPO`, `CLAUDE_END_SESSION_WIKI`, `SKILL_INDEX_DIR` and the four
-`ALIBABA_*_BASE_URL` endpoints.
+`CR_PUBLIC_REPO`, `CLAUDE_END_SESSION_WIKI` and `SKILL_INDEX_DIR`.
 
 Non-secret Jira and service identifiers also belong in `himmel.conf`:
 `JIRA_EMAIL`, `JIRA_PROJECTS`, `JIRA_PROJECT_KEY`, `JIRA_CLOUD_ID`,
+`FLEET_ASSIGNEES`,
 `GCP_CI_PROJECT_ID`, `SNYK_ORG_ID`,
 `SNYK_ORG_SLUG`, `VERCEL_TEAM_ID`, `VERCEL_USER_ID`, `ANTHROPIC_API_ORG_ID_A`,
 `ANTHROPIC_API_ORG_ID_B`, `ANTHROPIC_API_ORG_ID_C`, `ANTHROPIC_API_ORG_ID_D`. Their meanings and defaults are unchanged;
@@ -451,8 +452,7 @@ The worktree limits are not gate policy and read the process environment:
 variable of the same name, then the default. `scripts/lib/worktree-ceiling.sh`
 is the one reader and counts the repo's live worktrees under both
 `.claude/worktrees` and `~/.t3/worktrees`. Every local worktree creator
-(`_new-worktree.sh`, `dispatch-lane.sh`, `series-next.sh`,
-`shepherd.sh`) refuses through it, and the sweep's `CEILING` line uses the same
+(`_new-worktree.sh`, `dispatch-lane.sh`, `series-next.sh`) refuses through it, and the sweep's `CEILING` line uses the same
 count. So do the launch tools: `guard-t3-route.sh` refuses a T3 launch with
 `workspaceStrategy` `worktree`, and a `delegate_task` or native `Agent` call with
 `isolation` `worktree`, at the same ceiling and count, and `ROUTE_GUARD_OK` does
@@ -508,12 +508,9 @@ overrides the station config directory. Project config cannot choose this URL.
 Migration and the setup wizard move it into config; after verifying that Jira
 works, remove its legacy `.env` line to clear C74's warning.
 
-Agent writes to `himmel.conf`, `.local`, and station profiles are guarded by
-`block-himmel-config-writes.sh`: direct file tools, patches and
-Bash mutations naming these paths are refused. Plain reads and supported
-`himmelctl config set` operations remain allowed. This is a soft block, not a
-sandbox: Bash path assembly and symlink aliases retain the guard's documented
-text-matching ceiling. Only trust operator-controlled station config.
+No hook list starts a guard for agent writes to `himmel.conf`, `.local` and
+station profiles today; `block-himmel-config-writes.sh` stays in the repository
+for that. Only trust operator-controlled station config.
 `FIRECRAWL_BASE_URL` and `WHISPER_MODEL` remain env-only: their readers do not
 serve them from config, so migration and the wizard keep them in `.env`.
 
@@ -651,9 +648,10 @@ cannot be overridden from the environment.
   it is a link into the vault, so it is tracked and reviewable (option 1's
   benefit). Without luna it is a plain file, so adopters lose nothing (option
   2's reach). Env still wins for these keys, as it always has.
-- Gate-policy keys use `~/.himmel/config.json`, which a hook already keeps
-  agents from writing, and their reader ignores the environment. This removes
-  the env > config conflict for exactly the keys where it matters.
+- Gate-policy keys use `~/.himmel/config.json`, and their reader ignores the
+  environment. This removes the env > config conflict for exactly the keys where
+  it matters. No hook list starts the guard against agent writes to that file
+  today.
 - Nothing that works today stops working: every key still found only in
   `.env` keeps its value until you migrate it.
 

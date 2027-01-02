@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# PreToolUse hook for Bash/PowerShell.
+# PreToolUse hook for Bash.
 #
 # `git stash` is a CROSS-WORKTREE hazard. Every worktree of this
 # checkout (~50 of them) shares ONE `refs/stash`, so a stash created in one
@@ -54,24 +54,11 @@ tool="${result%%$'\n'*}"
 tool="${tool%$'\r'}"
 cmd="${result#*$'\n'}"
 case "$tool" in
-    Bash|PowerShell|"") ;;
+    Bash|"") ;;
     *) exit 0 ;;
 esac
 
 [ -z "$cmd" ] && exit 0
-has_special_blank() {
-    local LC_ALL=C
-    case "$1" in
-        *[$'\v\f']* | *$'\xc2'[$'\x85\xa0']* | *$'\xe1\x9a\x80'* | *$'\xe2\x80'[$'\x80'-$'\x8a\xa8\xa9\xaf']* | *$'\xe2\x81\x9f'* | *$'\xe3\x80\x80'*) return 0 ;;
-    esac
-    return 1
-}
-if has_special_blank "$cmd"; then
-    case "${BASH_SOURCE[0]}" in */*) _gu_lib=${BASH_SOURCE[0]%/*}/lib/guard-unwrap.sh ;; *) _gu_lib=lib/guard-unwrap.sh ;; esac
-    # shellcheck source=lib/guard-unwrap.sh
-    if ! { [ -r "$_gu_lib" ] && . "$_gu_lib"; } 2>/dev/null; then echo "block-git-stash: cannot load $_gu_lib - failing closed" >&2; exit 2; fi
-    guard_plain_blanks "${BASH_SOURCE[0]}" "$tool" "$cmd" || exit 2
-fi
 
 if [[ ( $tool == Bash || -z $tool ) && $cmd == *rtk* ]]; then
     # shellcheck source=lib/guard-unwrap.sh
@@ -89,7 +76,7 @@ contains() {
 
 EXEPFX='["'\'']?([a-z]:)?([^[:space:]|;&(`"'\'']*[/\\])?'
 ASSIGN='[[:alnum:]_]+=('\''[^'\'']*'\''|"[^"]*"|[^[:space:]|;&]*)'
-CMDPOS='(^|[|;&(`])[[:space:]]*(('"$ASSIGN"'|'"$EXEPFX"'(sudo([[:space:]]+-[^[:space:]]+([[:space:]]+[^-[:space:]][^[:space:]]*)?)*|env([[:space:]]+(-[^[:space:]]+([[:space:]]+[^-[:space:]][^[:space:]]*)?|'"$ASSIGN"'))*|cmd(\.exe)?([[:space:]]+/[[:alnum:]]+(:[[:alnum:]]+)?)*[[:space:]]+/c|(powershell|pwsh)(\.exe)?([[:space:]]+-[^[:space:]]+)*[[:space:]]+-c[[:alnum:]]*))[[:space:]]+)*'"$EXEPFX"
+CMDPOS='(^|[|;&(`])[[:space:]]*(('"$ASSIGN"'|'"$EXEPFX"'(sudo([[:space:]]+-[^[:space:]]+([[:space:]]+[^-[:space:]][^[:space:]]*)?)*|env([[:space:]]+(-[^[:space:]]+([[:space:]]+[^-[:space:]][^[:space:]]*)?|'"$ASSIGN"'))*|cmd([[:space:]]+/[[:alnum:]]+(:[[:alnum:]]+)?)*[[:space:]]+/c))[[:space:]]+)*'"$EXEPFX"
 
 SEP='([[:space:]]|\\[[:space:]]*;+)+[[:space:]]*'
 GITOPTVAL='('\''[^'\'']*'\''|"[^"]*"|[^-[:space:]][^[:space:]]*)'
@@ -155,9 +142,9 @@ def split_words:
   [.[] | if .t == "lit" then (.v | split(" ") | map(select(length > 0) | {t: "lit", v: ., raw: .})) else [.] end] | add // [];
 def gitwords:
   .argv as $a0
-  | (if (.prog | IN("cmd", "cmd.exe", "powershell", "pwsh", "powershell.exe", "pwsh.exe")) then ($a0 | split_words) else $a0 end) as $a
+  | (if (.prog == "cmd") then ($a0 | split_words) else $a0 end) as $a
   | if (.prog | base) == "git" then $a[1:]
-    elif (.opaque != null) or (.prog | IN("cmd", "cmd.exe", "powershell", "pwsh", "powershell.exe", "pwsh.exe")) then
+    elif (.opaque != null) or (.prog == "cmd") then
       ([range(0; $a | length) | select($a[.] | isgit)] | first) as $g
       | if $g == null then empty else $a[$g + 1:] end
     else empty end;
@@ -189,33 +176,31 @@ case "$cmd_nq" in
     *) exit 0 ;;
 esac
 
-if [ "$tool" != PowerShell ]; then
-    lib=${BASH_SOURCE[0]%/*}/../lib/bash-ast.sh
-    # shellcheck source=../lib/bash-ast.sh
-    if ! { [ -r "$lib" ] && . "$lib"; } 2>/dev/null; then
-        echo "block-git-stash: cannot load $lib - refusing to evaluate" >&2
-        exit 2
-    fi
-    ast_rc=0
-    pos=$(bash_ast_positions "$cmd" 2>/dev/null) || ast_rc=$? # swallow-ok: the rc is read next
-    case "$ast_rc" in
-        0)
-            # swallow-ok: a jq failure falls through to the legacy regex verdict, never weaker
-            if verdict=$(printf '%s' "$pos" | jq -r "$GS_JQ" 2>/dev/null); then
-                [ "$verdict" = deny ] && deny_stash
-                [ "$verdict" = allow ] && exit 0
-            fi
-            ;;
-        2)
-            echo "block-git-stash: shfmt not on PATH, so this command that names a git stash verb cannot be read; refusing. $BASH_AST_SHFMT_INSTALL Or bypass with GIT_STASH_OK=1." >&2
-            exit 2
-            ;;
-        5)
-            echo "block-git-stash: the command model timed out, so this command that names a git stash verb cannot be read; refusing. Split the command, or bypass with GIT_STASH_OK=1." >&2
-            exit 2
-            ;;
-    esac
+lib=${BASH_SOURCE[0]%/*}/../lib/bash-ast.sh
+# shellcheck source=../lib/bash-ast.sh
+if ! { [ -r "$lib" ] && . "$lib"; } 2>/dev/null; then
+    echo "block-git-stash: cannot load $lib - refusing to evaluate" >&2
+    exit 2
 fi
+ast_rc=0
+pos=$(bash_ast_positions "$cmd" 2>/dev/null) || ast_rc=$? # swallow-ok: the rc is read next
+case "$ast_rc" in
+    0)
+        # swallow-ok: a jq failure falls through to the legacy regex verdict, never weaker
+        if verdict=$(printf '%s' "$pos" | jq -r "$GS_JQ" 2>/dev/null); then
+            [ "$verdict" = deny ] && deny_stash
+            [ "$verdict" = allow ] && exit 0
+        fi
+        ;;
+    2)
+        echo "block-git-stash: shfmt not on PATH, so this command that names a git stash verb cannot be read; refusing. $BASH_AST_SHFMT_INSTALL Or bypass with GIT_STASH_OK=1." >&2
+        exit 2
+        ;;
+    5)
+        echo "block-git-stash: the command model timed out, so this command that names a git stash verb cannot be read; refusing. Split the command, or bypass with GIT_STASH_OK=1." >&2
+        exit 2
+        ;;
+esac
 
 legacy_denied && deny_stash
 cmd_lc=$cmd_nq

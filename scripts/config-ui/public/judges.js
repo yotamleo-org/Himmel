@@ -61,7 +61,7 @@ const point = (x) => `<li><strong>${esc(LABEL[x.kind] || x.kind)}:</strong> ${es
 
 function linksHtml(ticket, jiraBase) {
   if (!ticket) return "";
-  const board = `<a class="jp-link" data-jp-board href="#/status?t=${encodeURIComponent(ticket)}">${esc(ticket)} · Board</a>`;
+  const board = `<a class="jp-link" data-jp-board href="#/status?t=${encodeURIComponent(ticket)}">${esc(ticket)} · Status</a>`;
   const jira = jiraBase ? `<a class="jp-link" data-jp-jira href="${esc(`${jiraBase}/browse/${encodeURIComponent(ticket)}`)}" target="_blank" rel="noopener noreferrer">Jira ↗</a>` : "";
   return `<div class="jp-links">${board}${jira}</div>`;
 }
@@ -252,7 +252,7 @@ function column(kind, label, list, limit, view, jiraBase) {
 export function renderJudges(model, view) {
   const head = `<section class="jp-page"><div class="jp-head"><h2>Judges</h2><span class="ro" data-jp-status>${view.err ? "Last good read · retrying" : "Auto-refreshes"}</span></div>`;
   if (!model) return `${head}<p class="sub">${view.err ? "The papers could not be read just now." : "loading…"}</p></section>`;
-  if (model.state === "absent") return `${head}<p class="sub">The database has no paper table yet.</p></section>`;
+  if (model.state === "absent") return `${head}<p class="sub">No judge has handed in an answer on this computer yet. The first one shows here.</p></section>`;
   if (model.state === "error") return `${head}<p class="sub">The papers could not be read: ${esc(model.reason)}.</p></section>`;
   const sorted = [...model.papers].sort((a, b) => stampOf(b) - stampOf(a));
   const noList = sorted.filter((p) => p.verdict !== "GO");

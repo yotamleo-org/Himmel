@@ -1,7 +1,7 @@
 # Critic panel: compliance and operator rulings
 
 This page holds the operator's rulings on the reviewer panel that
-`scripts/cr/critics.json` follows. They used to sit in that file's `_compliance`
+`scripts/handover/critics.json` follows. They used to sit in that file's `_compliance`
 field. `critics.json` is copied into every adopter's repository, so the rulings
 live here instead.
 

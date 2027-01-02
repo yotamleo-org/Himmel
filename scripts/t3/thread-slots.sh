@@ -3,6 +3,7 @@
 # Usage: thread-slots.sh --bucket <dir>. Row: <class>\t<manifest|->\t<doc|->\t<threadId|->\t<key|->\t<why>. Or one line: none no-t3-cli | none off-project ... (rc 0), unreadable <why> (rc 2).
 # Env seams: THREAD_SLOTS_LIST (a command printing thread-list JSON, as WAITING_THREADS_LIST), JIRA_PROJECT_KEY, HIMMEL_T3_CHIEF_TITLES. Platform: bash 3.2+, jq, python3.
 set -u
+if type -P jq >/dev/null 2>&1; then jq() { HOME=/dev/null command jq "$@"; }; fi
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 die() { echo "unreadable $1"; exit 2; }
 

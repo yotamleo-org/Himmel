@@ -4,14 +4,18 @@ import * as path from 'node:path';
 import * as os from 'node:os';
 import { mkdtemp, mkdir, rm, symlink, writeFile } from 'node:fs/promises';
 import {
-  loadConfig,
-  getConfigPath,
-  getConfigOverridePath,
+  loadConfig as load,
   mergeConfig,
   DEFAULT_CONFIG,
   DEFAULT_ELEMENT_ORDER,
   DEFAULT_MERGE_GROUPS,
-} from '../dist/config.js';
+} from '../src/config.ts';
+import { claudePaths, logicPaths } from '../collector.mjs';
+
+// collector.mjs names the config files; these tests set CLAUDE_CONFIG_DIR, then load.
+const getConfigPath = () => claudePaths(process.env).configPath;
+const getConfigOverridePath = () => claudePaths(process.env).overridePath;
+const loadConfig = () => load(logicPaths(claudePaths(process.env), null));
 
 function withPath(keyPath, value) {
   const keys = keyPath.split('.');
@@ -35,14 +39,12 @@ function booleanPaths(node, prefix = '') {
 }
 
 async function withConfigDir(fn) {
-  const original = process.env.CLAUDE_CONFIG_DIR;
   const dir = await mkdtemp(path.join(os.tmpdir(), 'claude-hud-config-'));
   process.env.CLAUDE_CONFIG_DIR = dir;
   try {
     return await fn(dir);
   } finally {
-    if (original === undefined) delete process.env.CLAUDE_CONFIG_DIR;
-    else process.env.CLAUDE_CONFIG_DIR = original;
+    delete process.env.CLAUDE_CONFIG_DIR;
     await rm(dir, { recursive: true, force: true });
   }
 }
@@ -88,12 +90,13 @@ test('boolean options accept only booleans', () => {
 
 test('enum options accept only their listed values', () => {
   const enums = {
-    language: ['en', 'zh', 'zh-Hans', 'zh-Hant', 'zh-TW'],
+    language: ['en', 'zh', 'zh-Hans', 'zh-Hant', 'zh-TW', 'pt-BR'],
     lineLayout: ['compact', 'expanded'],
     pathLevels: [1, 2, 3, 'full'],
     'gitStatus.branchOverflow': ['truncate', 'wrap'],
     'display.addedDirsLayout': ['inline', 'line'],
     'display.contextValue': ['percent', 'tokens', 'remaining', 'both'],
+    'display.weeklyCostPeriod': ['quota', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'],
     'display.usageValue': ['percent', 'remaining'],
     'display.effortFormat': ['full', 'symbol', 'text'],
     'display.modelFormat': ['full', 'compact', 'short'],
@@ -101,6 +104,7 @@ test('enum options accept only their listed values', () => {
     'display.customLinePosition': ['first', 'last'],
     'display.timeFormat': ['relative', 'absolute', 'both', 'elapsed', 'elapsedAndAbsolute'],
     'display.hourCycle': ['auto', 'h11', 'h12', 'h23', 'h24'],
+    'display.promptCacheFormat': ['absolute', 'relative'],
   };
   for (const [keyPath, allowed] of Object.entries(enums)) {
     for (const value of allowed) assert.equal(getPath(mergeConfig(withPath(keyPath, value)), keyPath), value, keyPath);
@@ -124,6 +128,10 @@ test('numeric options clamp, floor, or reject per key', () => {
     ['display.contextCriticalThreshold', -5, 0],
     ['display.usageThreshold', 42.5, 42.5],
     ['display.sevenDayThreshold', NaN, 80],
+    ['display.usageWarningThreshold', 150, 100],
+    ['display.usageWarningThreshold', 'x', 75],
+    ['display.usageCriticalThreshold', -5, 0],
+    ['display.usageCriticalThreshold', NaN, 90],
     ['display.environmentThreshold', '50', 0],
     ['display.toolsMaxVisible', 0, 0],
     ['display.toolsMaxVisible', 2.5, 4],
@@ -162,20 +170,15 @@ test('display text options are sanitized and capped', () => {
   assert.equal(mergeConfig({ display: { modelOverride: 123 } }).display.modelOverride, '');
 });
 
-test('external usage paths trim, expand ~ and ${VAR} once, and leave unset variables', () => {
+test('external usage paths stay as written, trimmed; collector.mjs expands and resolves them', () => {
   process.env.CLAUDE_HUD_TEST_A = '/opt/claude-hud';
   process.env.CLAUDE_HUD_TEST_B = '${CLAUDE_HUD_TEST_A}';
-  delete process.env.CLAUDE_HUD_TEST_MISSING;
   try {
     const { display } = mergeConfig({
       display: { externalUsagePath: ' ~/usage.json ', externalUsageWritePath: '${CLAUDE_HUD_TEST_A}/${CLAUDE_HUD_TEST_B}' },
     });
-    assert.equal(display.externalUsagePath, path.join(os.homedir(), 'usage.json'));
-    assert.equal(display.externalUsageWritePath, '/opt/claude-hud/${CLAUDE_HUD_TEST_A}');
-    assert.equal(
-      mergeConfig({ display: { externalUsagePath: '${CLAUDE_HUD_TEST_MISSING}/u.json' } }).display.externalUsagePath,
-      '${CLAUDE_HUD_TEST_MISSING}/u.json',
-    );
+    assert.equal(display.externalUsagePath, '~/usage.json');
+    assert.equal(display.externalUsageWritePath, '${CLAUDE_HUD_TEST_A}/${CLAUDE_HUD_TEST_B}');
     assert.equal(mergeConfig({ display: { externalUsagePath: 123 } }).display.externalUsagePath, '');
   } finally {
     delete process.env.CLAUDE_HUD_TEST_A;
@@ -198,6 +201,13 @@ test('element lists keep known names once, in order', () => {
   }
   assert.deepEqual(mergeConfig({ projectLineOrder: ['bogus'] }).projectLineOrder, []);
   assert.deepEqual(mergeConfig({ display: { rightAlign: 'context' } }).display.rightAlign, []);
+});
+
+test('protectedBranches keeps trimmed, sanitized names once each (#902)', () => {
+  const branches = (value) => mergeConfig({ gitStatus: { protectedBranches: value } }).gitStatus.protectedBranches;
+  assert.deepEqual(branches([' main ', 'master', 'main', '', 7, 'evil\x1b[31m']), ['main', 'master', 'evil']);
+  assert.deepEqual(branches('main'), []);
+  assert.deepEqual(DEFAULT_CONFIG.gitStatus.protectedBranches, []);
 });
 
 test('mergeGroups need two known elements and never reuse an element', () => {
@@ -261,14 +271,8 @@ test('config paths follow CLAUDE_CONFIG_DIR, with the override outside plugins/'
     assert.equal(getConfigPath(), path.join(dir, 'plugins', 'claude-hud', 'config.json'));
     assert.equal(getConfigOverridePath(), path.join(dir, 'claude-hud.json'));
   });
-  const original = process.env.CLAUDE_CONFIG_DIR;
-  delete process.env.CLAUDE_CONFIG_DIR;
-  try {
-    assert.equal(getConfigPath(), path.join(os.homedir(), '.claude', 'plugins', 'claude-hud', 'config.json'));
-    assert.equal(getConfigOverridePath(), path.join(os.homedir(), '.claude', 'claude-hud.json'));
-  } finally {
-    if (original !== undefined) process.env.CLAUDE_CONFIG_DIR = original;
-  }
+  assert.equal(getConfigPath(), path.join(os.homedir(), '.claude', 'plugins', 'claude-hud', 'config.json'));
+  assert.equal(getConfigOverridePath(), path.join(os.homedir(), '.claude', 'claude-hud.json'));
 });
 
 test('loadConfig layers claude-hud.json over the shared config', async () => {
@@ -324,7 +328,6 @@ test('loadConfig ignores malformed, unsafe, oversized, and symlinked files', asy
 });
 
 test('loadConfig keeps overrides isolated when config directories share plugins/', async (t) => {
-  const original = process.env.CLAUDE_CONFIG_DIR;
   const root = await mkdtemp(path.join(os.tmpdir(), 'claude-hud-shared-plugins-'));
   try {
     const sharedPlugins = path.join(root, 'shared', 'plugins');
@@ -343,8 +346,7 @@ test('loadConfig keeps overrides isolated when config directories share plugins/
     assert.equal(configs.personal.display.customLine, 'personal');
     assert.equal(configs.personal.lineLayout, 'compact');
   } finally {
-    if (original === undefined) delete process.env.CLAUDE_CONFIG_DIR;
-    else process.env.CLAUDE_CONFIG_DIR = original;
+    delete process.env.CLAUDE_CONFIG_DIR;
     await rm(root, { recursive: true, force: true });
   }
 });

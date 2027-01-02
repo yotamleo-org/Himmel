@@ -63,7 +63,7 @@ preflight_check_jira_dist() {
     gap="scripts/jira/dist/index.js not built"
   fi
   if [ -n "$gap" ]; then
-    preflight_warn "$gap (gitignored build artifact) — the Jira CLI won't run until it is. Build it: (cd scripts/jira && npm install && npm run build)   [adopt.sh builds this automatically via build_jira_cli]"
+    preflight_warn "$gap (gitignored build artifact) — the Jira CLI won't run until it is. Build it: (cd scripts/jira && npm ci && npm run build)   [adopt.sh builds this automatically via build_jira_cli]"
     return 1
   fi
   return 0

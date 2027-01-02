@@ -132,14 +132,8 @@ g checkout -q -B tpl "$BASE"
 printf '# edit\n' >> "$SB/templates/luna-second-brain/scripts/setup.sh"
 g commit -q -am "edit a template script"
 H_TPL=$(g rev-parse HEAD)
-g checkout -q -B lcps "$BASE"
-UN_A=HIMMEL; UN_B=_UNINSTALL_; UN_C=REAL_HOME
-UN_LOWER=$(printf '%s%s%s' "$UN_A" "$UN_B" "$UN_C" | tr '[:upper:]' '[:lower:]')
-# shellcheck disable=SC2016  # the planted text keeps a literal $env:
-printf '$env:%s = 1\n' "$UN_LOWER" > "$SB/scripts/tools/caller.ps1"
-g add -A; g commit -q -m "lowercase ps1 caller"
-H_LCPS=$(g rev-parse HEAD)
 g checkout -q -B qsplit "$BASE"
+UN_A=HIMMEL; UN_B=_UNINSTALL_; UN_C=REAL_HOME
 printf 'export %s""%s%s=1\n' "$UN_A" "$UN_B" "$UN_C" > "$SB/scripts/tools/split.sh"
 g add -A; g commit -q -m "quote-split caller"
 H_QSPLIT=$(g rev-parse HEAD)
@@ -270,7 +264,7 @@ if [ "$rc" -eq 0 ] && grepq "$out" -x 'mode impacted' \
   pass "IS17: a template script edit selects test-vault-git.sh"
 else fail "IS17: rc=$rc out: $out"; fi
 
-for pair in "lowercase .ps1 caller:$H_LCPS" "quote-split name:$H_QSPLIT" "continuation-split name:$H_CONT"; do
+for pair in "quote-split name:$H_QSPLIT" "continuation-split name:$H_CONT"; do
   out=$(sel "$BASE" "${pair##*:}"); rc=$?
   if [ "$rc" -eq 0 ] && grepq "$out" -x 'suite scripts/test-uninstall-real-home-callers.sh'; then
     pass "IS20: a ${pair%%:*} selects the uninstall callers suite"

@@ -8,6 +8,11 @@ Version history for the luna-second-brain vault template (published as
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.4.181] — 2027-01-01
+
+### Fixed
+- The setup, the upgrade and the three commit checks (main branch, and the two for structural paths) find their own folder whatever folder search path (CDPATH) the shell exports. Before, the checks could refuse a commit on a branch, and the setup of a new vault could stop.
+
 ## [0.4.180] — 2026-12-31
 
 ### Removed

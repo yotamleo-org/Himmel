@@ -92,7 +92,7 @@ of `scripts/upstreams.json`; it needs no GitHub login and files nothing. The ful
 includes it, but checks nothing at all when `gh` is not signed in. It prints one finding, with every site of the family,
 for each of these:
 
-- a model id in `lanes.json`, `critics.json`, `routing-table.json` or
+- a model id in `lanes.json`, `critics.json`, `supported-models.json` or
   `model-prices.tsv` that `known_ids` does not hold;
 - a tracked guide or model-list page whose sha256 changed, or that is gone or moved.
 
@@ -135,7 +135,7 @@ A version is `<major>` or `<major>.<minor>`. A family with no entry makes no cla
 4. a row's `tuned_for` is not the newest guide the sites in that file and its copies
    cite for the family, a row's family has no such site, or a guide-cited site is in a scanned
    file that has no row for its family;
-5. the alias table has no id for a row's Claude family or an id older than its `tuned_for`, or a copy's
+5. the model list has no default for a row's Claude family or an id older than its `tuned_for`, or a copy's
    `model:` line is not a family of its row;
 6. a `sent_by` script is gone or does not name `prompt-target.sh`.
 

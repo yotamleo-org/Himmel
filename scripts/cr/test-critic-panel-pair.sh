@@ -24,8 +24,8 @@ policy_on() { printf '{"policy":{"CR_IMPL_FAMILY_SINCE":"2020-01-01"}}\n' > "$HO
 policy_on
 
 T="$W/tree"
-mkdir -p "$T/scripts/cr" "$T/scripts/lib" "$T/scripts/guardrails" "$T/scripts/handover"
-cp "$HERE/../handover/single-family.sh" "$HERE/../handover/known-findings.json" "$T/scripts/handover/"
+mkdir -p "$T/scripts/cr" "$T/scripts/handover" "$T/scripts/lib" "$T/scripts/guardrails"
+cp "$HERE"/../handover/{blast-scope.cjs,critic-pair.cjs,single-family.sh,known-findings.json} "$T/scripts/handover/"
 for f in "$HERE"/*.sh "$HERE"/*.js "$HERE"/*.cjs "$HERE"/*.json; do
     case "$f" in */test-*) continue ;; esac
     [ -f "$f" ] && cp "$f" "$T/scripts/cr/"
@@ -36,6 +36,7 @@ for f in "$HERE"/../lib/*.sh "$HERE"/../lib/*.cjs "$HERE"/../lib/*.mjs; do
     [ -f "$f" ] && cp "$f" "$T/scripts/lib/"
 done
 cp "$HERE/../guardrails/lib.sh" "$T/scripts/guardrails/lib.sh"
+cp -R "$HERE/../models" "$T/scripts/models"
 cp "$PANEL_SRC" "$T/scripts/cr/critic-panel.sh"
 REAL_DATE="$(command -v date)"
 cat > "$W/bin/date" <<EOS
@@ -215,11 +216,11 @@ capcount() { if [ -s "$W/cap-$1" ]; then awk -F '\t' -v s="$2" '$1 == s' "$W/cap
 ctx_for() {
     ( export CRITICS_BASE_JSON="$W/reg-$1.json" CRITICS_LOCAL_JSON="$W/no-overlay.json"
       bash -c '. "$1" && critics_config_resolve "$2"' _ "$T/scripts/lib/critics-config.sh" "$T/scripts/cr" > "$W/slot-$1.json"
-      node "$T/scripts/cr/critic-pair.cjs" context --root "$R" --branch feat/x --head "$H" --slot-json "$W/slot-$1.json" --families "$2" \
+      node "$T/scripts/handover/critic-pair.cjs" context --root "$R" --branch feat/x --head "$H" --slot-json "$W/slot-$1.json" --families "$2" \
           --origin https://github.com/yotamleo-org/himmel.git --anchor "$T" > "$W/ctx-$1.json" )
 }
 state_of() {
-    CR_LEDGER="$LEDGER" node "$T/scripts/cr/critic-pair.cjs" state --context "$W/ctx-$1.json" --scope "pair blast base=$B scripts/hooks/guard.sh" \
+    CR_LEDGER="$LEDGER" node "$T/scripts/handover/critic-pair.cjs" state --context "$W/ctx-$1.json" --scope "pair blast base=$B scripts/hooks/guard.sh" \
         | node -e 'const j = JSON.parse(require("fs").readFileSync(0, "utf8")); process.stdout.write(j.state + (j.why ? ":" + j.why : ""))'
 }
 review_file() { printf '# %s First-Pass Review\n\n%s\n' "$1" "$2" > "$W/out/$1.txt"; }
@@ -239,7 +240,7 @@ IMP60='## Critical Issues (0 found)
 
 ## Suggestions (0 found)'
 
-cp "$HERE/critics.json" "$W/reg-shipped.json"
+cp "$HERE/../handover/critics.json" "$W/reg-shipped.json"
 shipped() {
     local name="$1" shape="$2" author="$3"; shift 3
     new_repo "$shape"; stamp "$author"
@@ -258,6 +259,8 @@ check "QC7: a codex timeout certifies nothing" "$(qj '[pair.result, pair.reason]
 has "QC7: the timeout run says incomplete" "$(cat "$W/err-s4")" "k=2 pair incomplete"
 shipped s5 scope gpt-6.2-sol "FM_BEHAV=gemini-api=longq"
 check "QC8: an openai author with Gemini out: claude-pair reviews alone, recorded degraded" "$(pr)|$rc" '["degraded","members-failed","claude-pair",""]|0'
+OPUS="$(bash "$T/scripts/cr/critic-model.sh" opus)"
+check "QC8: the shipped claude-pair row starts and records the exact Opus" "$(awk -F '\t' '$1 == "claude-pair" { print $2 }' "$W/cap-s5")|$(qj 'pair.first.responding_model')" "$OPUS|$OPUS"
 shipped s6 docs gpt-6.2-sol "FM_BEHAV=gemini-api=longq"
 check "QC8: the same outage on a docs head still holds (exit 9)" "$rc|$(capcount s6 claude-pair)" "9|0"
 

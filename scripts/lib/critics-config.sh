@@ -16,7 +16,7 @@
 #
 # Inputs, in order:
 #   CRITICS_JSON          wins outright: read as the whole config, no overlay.
-#   CRITICS_BASE_JSON     the base. Default: scripts/cr/critics.json at `main`
+#   CRITICS_BASE_JSON     the base. Default: scripts/handover/critics.json at `main`
 #                         in the PRIMARY checkout (`git rev-parse
 #                         --git-common-dir` from this file's own directory),
 #                         so a branch's own critics.json never decides its own
@@ -113,8 +113,12 @@ critics_config_resolve() {
         local_path=$(_ccfg_local_path "$crdir")
         [ -f "$local_path" ] || local_path=""
     fi
-    CCFG_BASE="$base" CCFG_BASE_FROM_MAIN="$from_main" CCFG_BASE_TEXT="$base_text" \
-    CCFG_LOCAL="$local_path" CCFG_PROFILE="${CR_PROFILE:-}" "$node" -e '
+    local cr_required=""
+    if git rev-parse --git-dir >/dev/null 2>&1; then
+        cr_required="$(git config --local --bool --get himmel.coderabbitRequired)" || [ "$?" -eq 1 ] || return 2
+    fi
+    CCFG_CR_REQUIRED="$cr_required" CCFG_BASE="$base" CCFG_BASE_FROM_MAIN="$from_main" CCFG_BASE_TEXT="$base_text" \
+    CCFG_LOCAL="$local_path" CCFG_OWN_LIST="${CRITICS_JSON:-}${CRITICS_BASE_JSON:-}" CCFG_PROFILE="${CR_PROFILE:-}" "$node" -e '
 const fs = require("fs"), e = process.env;
 const fail = (file, why) => { process.stderr.write(file + ": " + why + "\n"); process.exit(2); };
 const read = (p) => {
@@ -153,6 +157,8 @@ const note = (slug, r, file) => {
     for (const k of Object.keys(r)) m[k] = file;
     setBy.set(slug, m);
 };
+const seeded = (r) => String(local._generated).startsWith("adopt.sh found no codex CLI") && ((r.slug === "codex" && r.mode === "best-effort") || (r.slug === "claude" && r.mode === "hard" && r.required !== true));
+const users = new Set(lp.filter((r) => r && !seeded(r) && (r.mode !== undefined || r.required !== undefined || !bp.some((b) => b && b.slug === r.slug))).map((r) => r.slug));
 const out = [], idx = new Map();
 for (const r of bp) {
     if (!r || typeof r !== "object" || typeof r.slug !== "string") continue;
@@ -176,6 +182,7 @@ return out.filter(Boolean).map((r) => {
     else if (r.mode !== "hard" && r.mode !== "best-effort" && r.mode !== "advisory")
         fail(from("mode"), "row " + r.slug + " has mode " + JSON.stringify(r.mode) + " (want hard, best-effort or advisory)");
     r.configured_mode = r.mode;
+    r.shipped = !e.CCFG_OWN_LIST && (r.slug === "codex" || r.slug === "claude") && !users.has(r.slug);
     if (r.precision !== undefined) fraction(r.precision, from("precision"), "row " + r.slug + " precision");
     if (r.mode === "advisory" && r.precision !== undefined && r.precision >= advisory_precision_floor)
         r.mode = "hard";
@@ -186,6 +193,7 @@ return out.filter(Boolean).map((r) => {
 });
 }
 const panel = mergeRows("panel");
+if (e.CCFG_CR_REQUIRED === "true") for (const r of panel) if (r.slug === "coderabbit") r.mode = r.configured_mode = "hard";
 const standby = mergeRows("standby");
 let review = null, reviewFile = e.CCFG_BASE;
 if (local && Object.prototype.hasOwnProperty.call(local, "review")) { review = local.review; reviewFile = e.CCFG_LOCAL; }

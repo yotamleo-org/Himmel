@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # hermetic lane bank gate, no key or real HTTP request.
-# PLATFORM GUARD: bank-preflight is a POSIX shell path; no PowerShell twin.
+# PLATFORM GUARD: bank-preflight is a POSIX shell path.
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 W="$(mktemp -d "${TMPDIR:-/tmp}/bank-openrouter.XXXXXX")" || exit 1

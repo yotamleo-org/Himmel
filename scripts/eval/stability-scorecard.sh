@@ -94,7 +94,7 @@ cmd_run() {
     date_arg="${date_arg:-${ts%%T*}}"
     if [ -f "$tsv" ]; then
         [ "$(head -n 1 "$tsv")" = "$HEADER" ] || [ "$(head -n 1 "$tsv")" = "$LEGACY_HEADER" ] || { echo "ERR scorecard: $tsv has a foreign header, refusing to append" >&2; return 1; }
-        if cut -f1 "$tsv" | grep -qx "$date_arg"; then echo "scorecard: $date_arg already recorded"; return 0; fi
+        if grep -qx "$date_arg" < <(cut -f1 "$tsv"); then echo "scorecard: $date_arg already recorded"; return 0; fi
     fi
     since="$(date -u -d '24 hours ago' +%FT%TZ 2>/dev/null || date -u -v-24H +%FT%TZ 2>/dev/null)" \
         || { echo "ERR scorecard: cannot compute the 24h window start" >&2; return 1; }
@@ -170,7 +170,7 @@ cmd_run() {
         sleep 1
     done
     [ "$locked" -eq 1 ] || { echo "ERR scorecard: cannot take $tsv.lock" >&2; return 1; }
-    if [ -f "$tsv" ] && cut -f1 "$tsv" | grep -qx "$date_arg"; then
+    if [ -f "$tsv" ] && grep -qx "$date_arg" < <(cut -f1 "$tsv"); then
         scorecard_unlock "$tsv.lock"; echo "scorecard: $date_arg already recorded"; return 0
     fi
     if [ -f "$tsv" ] && [ "$(head -n 1 "$tsv")" = "$LEGACY_HEADER" ]; then

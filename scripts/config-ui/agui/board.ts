@@ -1,5 +1,5 @@
 // board.ts — the chief board for the Fleet page
-import { readdir, readFile, realpath, stat } from "node:fs/promises";
+import { lstat, readdir, readFile, realpath, stat } from "node:fs/promises";
 import { join, sep } from "node:path";
 import { readSections } from "../../handover/chief-kit/board-section.mjs";
 import { redact } from "../../handover/chief-kit/redact.mjs";
@@ -29,7 +29,7 @@ const fileCache = new Map<string, { mtimeMs: number; size: number; body: unknown
 export async function readBoardFile(doc: string): Promise<{ body: unknown } | null> {
   const p = doc.replace(/\.md$/, "") + ".board.json";
   try {
-    const st = await stat(p);
+    const st = await lstat(p);
     if (!st.isFile()) return null;
     const hit = fileCache.get(p);
     if (hit && hit.mtimeMs === st.mtimeMs && hit.size === st.size) return { body: hit.body };

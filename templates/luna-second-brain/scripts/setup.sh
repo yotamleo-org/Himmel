@@ -38,7 +38,7 @@ if git rev-parse --show-toplevel >/dev/null 2>&1; then
     echo "[0/6] Local-only vault: created .single-writer (commits/pushes go to main by design)."
   fi
 else
-  REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+  REPO_ROOT="$(CDPATH='' cd -- "$(dirname "$0")/.." && pwd)"
   cd "$REPO_ROOT"
   git init -b main >/dev/null 2>&1 || { git init >/dev/null 2>&1 && git symbolic-ref HEAD refs/heads/main; }
   seed_template_base
