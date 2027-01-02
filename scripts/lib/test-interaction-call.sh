@@ -13,6 +13,7 @@ if [ "${1:-}" = --part ]; then
   esac
 fi
 _part() { [ "$PART" = "$1" ]; }
+case "$PART" in a) NAP=31 ;; b) NAP=32 ;; c) NAP=33 ;; d) NAP=34 ;; esac; export NAP
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SRC="$(cd "$HERE/../.." && pwd)"
@@ -257,20 +258,20 @@ for a in "$@"; do
     ls-remote)
       echo x >> "$LSLOG"
       case "$(cat "$MODE_LS" 2> /dev/null)" in
-        hang) sleep 31.3; exit 1 ;;
-        hangtrap) trap '' TERM; sleep 31.4; exit 1 ;;
+        hang) sleep "$NAP.3"; exit 1 ;;
+        hangtrap) trap '' TERM; sleep "$NAP.4"; exit 1 ;;
         fail) exit 1 ;;
         ok) cat "$LSOUT"; exit 0 ;;
       esac ;;
     config|symbolic-ref)
       case "$(cat "$MODE_CFG" 2> /dev/null)" in
-        hang) sleep 31.5; exit 1 ;;
+        hang) sleep "$NAP.5"; exit 1 ;;
         evfail) if [ "$a" = config ] && [ -n "${INTERACTION_EVIDENCE_FD:-}" ]; then exit 1; fi ;;
         slow) sleep 1 ;;
       esac ;;
     fetch)
       case "$(cat "$MODE_FETCH" 2> /dev/null)" in
-        hangtrap) trap '' TERM; sleep 31.6; exit 1 ;;
+        hangtrap) trap '' TERM; sleep "$NAP.6"; exit 1 ;;
         fail) exit 1 ;;
       esac ;;
   esac
@@ -422,7 +423,7 @@ mode "$MODE_LS" hang
 tc final "$L40" 10
 check "IC12 hanging ls-remote refuses" "$IC_REASON" blocked-retry:tip-unreadable
 le "IC12 hanging ls-remote bound 10 within 22" "$EL" 22
-check "IC12 hanging process gone" "$(gone_proc 'sleep 31.3' && echo yes)" yes
+check "IC12 hanging process gone" "$(gone_proc "sleep $NAP.3" && echo yes)" yes
 tc late-tip "$L40" 3
 check "IC12 hanging late tip moved" "$IC_RESULT" moved
 le "IC12 bound 3 within 15" "$EL" 15
@@ -610,7 +611,7 @@ mode "$MODE_CFG" ""
 check "IC8e reason" "$IC_REASON" blocked-retry:target-unknown
 check "IC8e rc" "$RC" 30
 le "IC8e within 2 + 15" "$EL" 17
-check "IC8e sleeping git gone" "$(gone_proc 'sleep 31.5' && echo yes)" yes
+check "IC8e sleeping git gone" "$(gone_proc "sleep $NAP.5" && echo yes)" yes
 mkfifo "$TOP/fifo.gate"; cp "$A/scripts/lib/interaction-gate.sh" "$TOP/gate.keep"; rm -f "$A/scripts/lib/interaction-gate.sh"; ln -s "$TOP/fifo.gate" "$A/scripts/lib/interaction-gate.sh"
 cl8 2
 check "IC8f reason" "$IC_REASON" gate-unavailable
@@ -686,14 +687,14 @@ check "IC8c f19" "$(gl 19)" partial
 check "IC8c f18 one completed sid" "$(printf '%s' "$SIDC" | grep -cE '^[0-9.]+\.[0-9a-f]{8}/DISJOINT/-$')" 1
 check "IC8c f15-17" "$(gl 15)$(gl 16)$(gl 17)" ---
 le "IC8c within 12 + 15" "$EL" 27
-check "IC8c nested sleeper gone" "$(gone_proc 'sleep 31.3' && echo yes)" yes
+check "IC8c nested sleeper gone" "$(gone_proc "sleep $NAP.3" && echo yes)" yes
 mode "$MODE_LS" hangtrap
 PRN=1 HEADV="$HR" cl call 12
 mode "$MODE_LS" ""
 check "IC8c2 ls-remote ignoring TERM reason" "$IC_REASON" blocked-retry:gate-timeout
 check "IC8c2 f18 one completed sid" "$(printf '%s' "$(gl 18)" | grep -cE '^[0-9.]+\.[0-9a-f]{8}/DISJOINT/-$')" 1
 le "IC8c2 within 12 + 15" "$EL" 27
-check "IC8c2 sleeper gone" "$(gone_proc 'sleep 31.4' && echo yes)" yes
+check "IC8c2 sleeper gone" "$(gone_proc "sleep $NAP.4" && echo yes)" yes
 rm -rf "$HANDOVER_DIR/.locks"
 mode "$MODE_FETCH" hangtrap
 PRN=1 HEADV="$HR" cl call 4
@@ -701,7 +702,7 @@ mode "$MODE_FETCH" ""
 check "IC8c2 fetch ignoring TERM reason" "$IC_REASON" blocked-retry:gate-timeout
 check "IC8c2 fetch started-only sid" "$(gl 18 | grep -c '^!')" 1
 le "IC8c2 fetch within 4 + 15" "$EL" 19
-check "IC8c2 fetch sleeper gone" "$(gone_proc 'sleep 31.6' && echo yes)" yes
+check "IC8c2 fetch sleeper gone" "$(gone_proc "sleep $NAP.6" && echo yes)" yes
 
 real_interaction; use_real enforce
 slog_has() { if [ -f "$SLOG" ]; then grep -c "$1" "$SLOG"; else echo 0; fi; }
@@ -1059,7 +1060,7 @@ line=$(sed -n "${n}p" "$GH_ANS"); [ -n "$line" ] || line=$(tail -n 1 "$GH_ANS")
 case "$line" in
   FAIL) echo "HTTP 502" >&2; exit 1 ;;
   HANG) sleep 31.2; exit 1 ;;
-  BG*) echo "${line#BG }"; sleep 31.3 & exit 0 ;;
+  BG*) echo "${line#BG }"; sleep "$NAP.3" & exit 0 ;;
   *) echo "$line"; exit 0 ;;
 esac
 EOS
@@ -1092,7 +1093,7 @@ conf "uncertain@1" FAIL FAIL FAIL; want16 "every read failing" "unconfirmed stat
 PATH="$NOTIMEOUT"; conf "uncertain@1" FAIL FAIL FAIL; PATH="$SHIM:$PATH0"; want16 "every read failing without a tool" "unconfirmed state-unreadable"
 conf "uncertain@1" "BG $MERGED"; want16 "stub leaving a child holding stdout" "merged -"
 le "IC16 lingering stub child returns at once" "$CONF_EL" 5
-check "IC16 lingering stub child gone" "$(gone_proc 'sleep 31.3' && echo yes)" yes
+check "IC16 lingering stub child gone" "$(gone_proc "sleep $NAP.3" && echo yes)" yes
 CONF_REASON=restart-red conf "rejected@1" "$OPEN" "$OPEN" "$OPEN"; want16 "reason on rejected and OPEN" "not-merged restart-red"
 CONF_REASON=interaction-refused conf "rejected@1,rejected@2" "$OPEN" "$OPEN" "$OPEN"; want16 "reason on two rejected" "not-merged interaction-refused"
 CONF_REASON=restart-red conf "uncertain@1" "$OPEN" "$OPEN" "$OPEN"; want16 "reason does not change uncertain OPEN" "unconfirmed open"
