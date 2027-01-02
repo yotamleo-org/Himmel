@@ -322,7 +322,7 @@ health_sh=$(cat "$CRON_DIR/pipeline-health.sh" 2>/dev/null || echo MISSING)
 FMT="$CADENCE_RUNNER_FORMAT_VERSION"
 assert_contains "harvest runner writes the ok status through job-status.sh" "job-status.sh write pipeline-harvest 0 ok" "$harvest_sh"
 assert_contains "harvest runner writes the failed status with its error code" "write pipeline-harvest \"\$_jrc\" failed \"\$_fail\"" "$harvest_sh"
-assert_contains "harvest runner records why it was skipped" 'write pipeline-harvest 0 skipped "$_why"' "$harvest_sh"
+assert_contains "harvest runner records why it was skipped" "write pipeline-harvest 0 skipped \"\$_why\"" "$harvest_sh"
 assert_contains "synth runner records a no-new-input skip" "write pipeline-synthesize 0 skipped no-new-input" "$synth_sh"
 assert_contains "fetch-health runner stamps the format version" "# himmel-cadence-runner-format: $FMT" "$fetch_health_sh"
 assert_contains "fetch-health runner invokes the plain probe script" "fetch-health.py" "$fetch_health_sh"
@@ -621,7 +621,7 @@ for _worker in harvest:pipeline-harvest synth:pipeline-synthesize health:pipelin
     _body=$(eval "printf '%s' \"\$${_name}_sh\"")
     assert_contains "$_name runner calls bank-preflight" "usage-preflight.sh" "$_body"
     assert_contains "$_name runner sets CADENCE_USAGE_WORKER=$_flow" "CADENCE_USAGE_WORKER=$_flow" "$_body"
-    assert_contains "$_name runner starts only on PROCEED" '[ "$_bank" != PROCEED ]' "$_body"
+    assert_contains "$_name runner starts only on PROCEED" "[ \"\$_bank\" != PROCEED ]" "$_body"
     assert_contains "$_name runner pins --permission-mode" "--permission-mode" "$_body"
     assert_not_contains "$_name runner never bypasses permissions" "bypassPermissions" "$_body"
 done
