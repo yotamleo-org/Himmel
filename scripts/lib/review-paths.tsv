@@ -53,7 +53,7 @@ scripts/hooks/hook-integrity-lock.sh
 scripts/hooks/lib/harness-tool-translate.js
 scripts/hooks/record-hook-integrity.sh
 scripts/hooks/run-hook-with-bash.js
-scripts/lanes/cloud-route.mjs
+scripts/lib/trust-paths.mjs
 scripts/lanes/git-clean.mjs
 scripts/lanes/route.mjs
 scripts/models/model-data.mjs
@@ -122,6 +122,8 @@ scripts/telegram/gate.ts
 scripts/telegram/afk-sudo-route.ts
 scripts/telegram/run.ts
 scripts/telegram/routes.ts
+scripts/telegram/bots.ts
+scripts/telegram/seen.ts
 scripts/telegram/reply-chat.ts
 scripts/telegram/profiles.ts
 scripts/telegram/profiles.json

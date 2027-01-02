@@ -5,7 +5,7 @@ Batch tooling for the obsidian-triage plugin. Several flavors:
 - **Pure-Python harvest** (`harvest-clip-body-batch.py`) — marks clip-body harvest
   frontmatter and fetches the page text of a thin **article/web** clip (X/github/
   youtube/instagram excluded — owned by their own paths) with no flag: the free
-  rungs of the scrape chain (local headless, then Jina), written as a
+  rung of the scrape chain (local headless), written as a
   `## Harvested content` section (`harvest_skill` names the rung). Bounded:
   `--fetch-budget N` / `HARVEST_FETCH_BUDGET` (default 20) caps the clips fetched per run,
   one unit per clip however many rungs of the chain it tries, failures included; a failed, empty or capped fetch stays a retryable partial. A
@@ -41,6 +41,15 @@ that cannot hold hard links is left untouched and named. The
   (the fast path for public tweets). Browser-free + auth-free; hits `api.fxtwitter.com`. Handles
   plain tweets, long tweets (`is_note_tweet`), X Articles (Draft.js
   blocks → markdown), and quote-tweet context. Use this for X clips.
+- **X's own interface** (`lib/x-api.mjs`) — not open yet: Himmel's list of who may
+  receive what has no line for it, so it refuses. With that line, a user picks it with
+  `himmelctl config set egress.x_api_posts_per_month <number>` in an own terminal; the
+  number is the most posts that may be paid for in a month, and without it the FxTwitter
+  path stays. It needs the user's own key `X_API_BEARER_TOKEN`, sends only the number of
+  the post, and never reads for a health vault. Each request is one line in
+  `~/.himmel/state/x-api-ledger.jsonl`. Nothing is asked of FxTwitter then, so a clip has
+  no thread, no quoted post, no comments and no article text, and `enrichment_left_out` in the note
+  says so. An installed copy of the plugin finds Himmel's list through `HIMMEL_REPO`. Tests: `tests/test-x-api.sh`.
 - **Instagram embed enricher** (`ig-embed-enrich.mjs`) — **no-login Instagram
   path**. Browser-free + auth-free; fetches the public
   `/embed/captioned/` endpoint. Handles `p`, `reel`/`reels`, and `tv` URLs.
@@ -171,14 +180,13 @@ through as text.
 
 ### Known limitations
 
-- **Threads are kept, replies mostly are not**. For a tweet with
+- **Threads**. For a tweet with
   `replies > 0` the enricher reads the keyless `/2/thread/<id>` answer (one
   extra request, at the 1 s rate) and writes a `## Thread` section: EVERY post
   by the clipped author in that thread, in order (not only a run from post 1),
   plus up to `THREAD_MAX_LINKED_REPLIES` (5) replies by other authors that carry
   a URL. Each post is labelled `**@handle**` (`author` or `reply with link`) and
-  blockquoted, so author and non-author text never mix. Other replies are not
-  kept. If the endpoint errors, Scrapling reads the public status page
+  blockquoted, so author and non-author text never mix. If the endpoint errors, Scrapling reads the public status page
   (keyless; a logged-out page shows only some posts), except on the inline
   Telegram call, which never launches it and leaves the clip partial for the
   backfill. A thread that could not
@@ -188,6 +196,18 @@ through as text.
   captured continuation clears the flag; a flag from the text heuristic (`1/5`,
   `🧵`) stays when no author continuation was found, and so does a Scrapling
   answer without one (a logged-out page proves nothing about what is missing).
+- **Quoted posts** (`## Crawled content`) come with their whole thread and, for an
+  X Article, its full text, from `/2/thread/<id>` of the quoted post. Posts quoted
+  by the author's own thread count too. A quote inside the quote is read one level
+  further (`QUOTE_MAX_LEVELS` 2: 95 % of 125 measured clips end there), at most
+  `QUOTE_MAX_REQUESTS` (6) requests, 96 KB a quoted post and 192 KB together (the
+  longest of 66 measured articles has 85 KB, half have under 15). Where it stops, a
+  line in the clip names the next post; a thread that could not be read is named the same way.
+- **Comments** come from the keyless `/2/conversation/<id>` (one request, first page,
+  up to about 50). `## Author's comments` holds the author's answers, each below the
+  comment it answers; `## Best comments` the `COMMENTS_MAX_OTHERS` (15) most liked of
+  the others. A last line says how many of all comments stand in the clip, or why they
+  could not be read; that never fails the clip. Clips that exist are not changed.
 - **No video/STT/keyframes** — same as playwright path.
 - **Rate-limit is 1s per call** — fxtwitter is forgiving but be polite.
   145 clips ≈ 2-3 minutes wall-clock.
