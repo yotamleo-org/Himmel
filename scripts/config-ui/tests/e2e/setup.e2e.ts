@@ -224,6 +224,8 @@ const seen = expect.configure({ timeout: 20_000 });
 const power = (page: Page) => page.locator('[data-power="commit.conventional"]');
 const does = (page: Page, act: string) => page.locator(`.w21-setup [data-do="${act}"]`).first();
 
+const unfold = (page: Page, group: string) => page.locator(`.set-list details[data-group="${group}"]:not([open]) > summary`).click();
+
 /** The setup page with one given project, "payments". */
 async function openList(page: Page) {
   test.slow();
@@ -234,6 +236,7 @@ async function openList(page: Page) {
   writeFileSync(join(h.home, ".claude", "himmel", "state.json"), JSON.stringify({ targets: {}, given: { [project]: {} } }));
   await page.goto(h.url);
   await page.evaluate(() => { location.hash = "#/config?tile=project"; });
+  await unfold(page, "Tickets and commits");
   await page.locator('.set-list a[href*="set=commit-titles"]').click();
   await seen(page.locator("#set-name")).toBeFocused();
   return project;
@@ -277,6 +280,7 @@ test("J7. Settings: a form typed into its field waits for Save, is written into 
   mkdirSync(join(h.home, ".himmel"), { recursive: true });
   writeFileSync(join(h.home, ".himmel", "himmel.conf"), `LUNA_VAULT_PATH=${vault}\n`);
   await page.reload();
+  await unfold(page, "Links and clips");
   await page.locator('.set-list a[href*="set=form-of-a-note"]').click();
   await seen(field).toHaveValue(/\{\{sent\}\}/);
   const himmels = await field.inputValue();
