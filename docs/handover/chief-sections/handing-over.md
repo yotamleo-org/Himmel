@@ -33,7 +33,7 @@ Read on demand from the chief doc's `## On demand`, once the hand-over threshold
    `relay-batch.sh <this doc> --successor <it>` once: it prints a
    `SENDMESSAGE` line (successor, worker's token) for each native Live-state
    worker, `NOT-IN-LIVE-STATE` for one not in it: relay each **yourself**.
-   `UNRESOLVED` and `UNRESOLVED-LANE` (lane unknown) too, a claudex worker needs none; on `relay-failed`, any undelivered.
+   `UNRESOLVED` and `UNRESOLVED-LANE` (lane unknown) too, a claudex worker needs none; on `relay-failed`, any other undelivered.
    Quote only the token its row prints. Never re-run it (it resends). It carries
    no fresh token: native and claudex workers are not rotated; `--fresh` hands one. Then send the successor
    `RELAYED <n> of <m>` naming any still unrelayed: your last relay (the

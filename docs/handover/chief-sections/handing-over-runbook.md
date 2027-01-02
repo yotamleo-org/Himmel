@@ -66,7 +66,7 @@ includes `SENDMESSAGE` lines. Send the
 `SENDMESSAGE` relays first, then that line to the successor,
 naming every worker still unrelayed (n alone does not say which). A batch that fails or
 times out (`WAKE relay-on-live ... relay-failed rc=<n>`) prints its partial output and no
-`RELAYED` line. On `relay-failed`, relay by hand every worker with no `SENDMESSAGE` line,
+`RELAYED` line. On `relay-failed`, relay by hand every worker a message can reach that has no `SENDMESSAGE` line,
 then send `RELAYED <n> of <m>` yourself, n the delivered lines. When the batch lists idle T3 threads
 that no manifest watches, its `RELAYED` line ends ` t3-waiting=<TICKET>@<threadId>[,…]`, a snapshot at the hand-over
 (n and m never count threads); copy that suffix onto a hand-sent line. A `T3-WAITING-UNREAD rc=<n>` line is sent with `RELAYED` as it stands:

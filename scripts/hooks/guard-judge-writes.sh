@@ -19,7 +19,7 @@
 #   Bash (a command word matches bare or as a path's last component, so
 #     /usr/bin/git is git) — the command text names HIMMEL_CONSOLE_JUDGE (an
 #     override or unset of the marker); or names worker-pr-open, merge-on-green, chief-kit/go.sh,
-#     or worker-jira-status; or has the word "git" and a mutating git
+#     inbox-send or worker-jira-status; or has the word "git" and a mutating git
 #     verb (push, commit, merge, rebase, reset, cherry-pick, revert); or the
 #     word "gh" and a write verb (create, comment, review, merge, edit, close,
 #     reopen, ready, delete, lock, unlock, transfer); or "gh api" with a
@@ -193,6 +193,7 @@ case "$tool" in
             *worker-pr-open*) deny "pr-open" "worker-pr-open" ;;
             *merge-on-green* | *gh\ pr\ merge*) deny "merge" "merge-on-green or gh pr merge" ;;
             *chief-kit/go.sh*) deny "go" "chief-kit/go.sh" ;;
+            *inbox-send*) deny "inbox-send" "inbox-send" ;;
             *worker-jira-status*) deny "jira-write" "worker-jira-status" ;;
         esac
 

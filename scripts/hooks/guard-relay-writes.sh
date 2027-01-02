@@ -33,7 +33,7 @@
 #     HIMMEL_CONSOLE_LEG, SESSION_NAME_CMDLINE_FILE, CLAUDE_PID or
 #     CHIEF_SESSION_NAME; or a variable name, command word, sh/bash -c string or env -S body is built
 #     at run time (unset, read, printf -v, declare/export/env operands, ${!...}, eval, source, wait -p,
-#     coproc, arithmetic), or env -i/-u or exec -c drops the environment; or contains a
+#     coproc, arithmetic), or env -i/-u or exec -c drops the environment; or contains "inbox-send" AND "--token"; or contains a
 #     write-shaped verb (">", or the command WORD "tee", "cp", "cpio", "mv",
 #     "rm", "rmdir", "rsync", "dd", "ddrescue", "truncate", "sed", "install",
 #     "chmod", "chown" —
@@ -678,6 +678,14 @@ case "$tool" in
                 *"$needle"*) deny "env-override" "$needle" ;;
             esac
         done
+
+        case "$words" in
+            *inbox-send*)
+                case "$words" in
+                    *--token*) deny "inbox-send-token" "$cmd" ;;
+                esac
+                ;;
+        esac
 
         write_verb_re='(^|[^[:alnum:]_])(tee|cp|cpio|mv|rm|rmdir|rsync|dd|ddrescue|truncate|sed|install|chmod|chown)([^[:alnum:]_]|$)'
         write_shaped=0
