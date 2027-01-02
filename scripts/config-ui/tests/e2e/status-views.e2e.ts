@@ -39,7 +39,7 @@ async function open(page: Page, view: "Live" | "Waves" | "Workflow", data = mode
   const { origin } = new URL(h.url);
   await page.route((url) => url.pathname === "/api/status", (route) => {
     const q = new URL(route.request().url()).searchParams, part = q.get("part");
-    return route.fulfill({ json: part === "closed" ? closed : part === "ticket" ? more[q.get("t") ?? ""] : part === "needs" ? { notes: model.notes, notReady: model.notReady, asks: model.asks, owed: model.owed } : data });
+    return route.fulfill({ json: part === "closed" ? closed : part === "follow" ? { events: [{ at: "2026-01-15T10:09:00.000Z", step: "checks", text: "A check is red", bad: true, went: "red" }] } : part === "ticket" ? more[q.get("t") ?? ""] : part === "needs" ? { notes: model.notes, notReady: model.notReady, asks: model.asks, owed: model.owed } : data });
   });
   if (HOST) {
     const policy = (await page.request.get(`${origin}/`)).headers()["content-security-policy"];
@@ -131,7 +131,6 @@ test("Workflow draws the short version with its bridges and the full chart, and 
     { repo: "o/n", number: 9, draft: false, step: "go/queue", ci: "green", ticket: null, scope: "unlinked" },
     { repo: "o/n", number: 10, draft: false, step: "checks/failing", ci: "red", awaitingApproval: true, ticket: null, scope: "unlinked" },
   ];
-  await page.route((url) => url.pathname === "/api/status-follow", (route) => route.fulfill({ json: { events: [{ at: "2026-01-15T10:09:00.000Z", step: "checks", text: "A check is red", bad: true, went: "red" }] } }));
   await open(page, "Workflow", {
     ...model, prBase: "https://github.com/o/n", openPullRequests,
     reviewFindings: [{ pr: 8, repo: "o/n", ticket: "PROJ-11", cause: "proof missing" }],

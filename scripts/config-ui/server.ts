@@ -913,6 +913,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     const url = new URL(req.url), part = url.searchParams.get("part"), version = url.searchParams.get("version") ?? undefined;
     try {
       if (part === "needs") return json(redactOut(await status.needs()));
+      if (part === "follow") return json(redactOut(readFollow(env, url.searchParams.get("pr") ?? "")));
       if (part === "start") return json(redactOut(await readStart(env, projectsNow(), await status.read(), (s) => noPaths(String(redactOut(s))))));
       if (part === "ticket") {
         const more = await status.ticket(url.searchParams.get("t") ?? "");
@@ -1149,10 +1150,6 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       if (path === "/api/status") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
         return statusRoute(req);
-      }
-      if (path === "/api/status-follow") {
-        if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
-        return json(redactOut(readFollow(env, new URL(req.url).searchParams.get("pr") ?? "")));
       }
       if (path === "/api/cost") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });

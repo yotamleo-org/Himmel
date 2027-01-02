@@ -50,26 +50,18 @@ function countFromStages(model, ids) {
   return sum;
 }
 
-function readData(model) {
-  const openTickets = model.tickets ?? [];
-  const closedTickets = model.closed;
-  const prs = collectOpenPrs(model);
-  const prsByBucket = { upload: [], checks: [], "red-check": [], conflict: [], passed: [], queue: [], operator: [], hold: [] };
-  if (prs) {
-    for (const p of prs) {
-      const bucket = prBucket(p);
-      if (bucket && prsByBucket[bucket]) prsByBucket[bucket].push(p);
-    }
-  }
-  const byStep = (set) => openTickets.filter((t) => set.has(t.step));
-  const noTickets = srcBad(model, "jira") && srcBad(model, "db");
-  const reviewBad = srcBad(model, "t3");
-  const reviewTickets = openTickets.filter((t) => (t.sessions ?? []).some((s) => s.kind === "review"));
-  const holdTickets = openTickets.filter(isHoldTicket);
+function byBucket(prs) {
+  const groups = { upload: [], checks: [], "red-check": [], conflict: [], passed: [], queue: [], operator: [], hold: [] };
+  for (const p of prs) groups[prBucket(p)]?.push(p);
+  return groups;
+}
+
+/** A held pull request stands under its held ticket; without one it counts by itself. */
+function heldPrs(held, holdTickets) {
   const holdTicketKeys = new Set(holdTickets.map((t) => t.key));
   const holdPrsByTicket = new Map();
   const extraHoldPrs = [];
-  for (const p of prsByBucket.hold) {
+  for (const p of held) {
     if (p.ticket && holdTicketKeys.has(p.ticket)) {
       const list = holdPrsByTicket.get(p.ticket) ?? [];
       list.push(p);
@@ -78,7 +70,11 @@ function readData(model) {
       extraHoldPrs.push(p);
     }
   }
-  const holdUnread = prs === null || srcBad(model, "db");
+  return { holdPrsByTicket, extraHoldPrs };
+}
+
+function mergedOf(model, noTickets) {
+  const closedTickets = model.closed;
   const mergedTickets = Array.isArray(closedTickets) ? closedTickets.filter((t) => t.step === "done/merged") : [];
   const mergedCount = closedTickets === null || noTickets
     ? null
@@ -86,6 +82,20 @@ function readData(model) {
       ? mergedTickets.length
       : (model.counts?.done ?? countFromStages(model, ["done/merged"]));
 
+  return { mergedTickets, mergedCount };
+}
+
+function readData(model) {
+  const openTickets = model.tickets ?? [];
+  const prs = collectOpenPrs(model), prsByBucket = byBucket(prs ?? []);
+  const byStep = (set) => openTickets.filter((t) => set.has(t.step));
+  const noTickets = srcBad(model, "jira") && srcBad(model, "db");
+  const reviewBad = srcBad(model, "t3");
+  const reviewTickets = openTickets.filter((t) => (t.sessions ?? []).some((s) => s.kind === "review"));
+  const holdTickets = openTickets.filter(isHoldTicket);
+  const { holdPrsByTicket, extraHoldPrs } = heldPrs(prsByBucket.hold, holdTickets);
+  const holdUnread = prs === null || srcBad(model, "db");
+  const { mergedTickets, mergedCount } = mergedOf(model, noTickets);
   const findingUnread = model.reviewFindings === null || srcBad(model, "db");
   const rawFindings = Array.isArray(model.reviewFindings) ? model.reviewFindings : [];
   const findingTicketsSeen = new Set(rawFindings.map((f) => f.ticket).filter(Boolean));

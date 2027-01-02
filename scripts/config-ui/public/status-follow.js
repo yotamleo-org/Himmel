@@ -88,7 +88,7 @@ export function followReader(token, changed) {
     if (ref && Date.now() >= next) {
       next = Date.now() + AGAIN_MS;
       const mine = ref;
-      fetch(`/api/status-follow?${new URLSearchParams({ pr: mine })}`, { headers: { "X-Himmel-Token": token() }, cache: "no-store", signal: AbortSignal.timeout(READ_LIMIT_MS) })
+      fetch(`/api/status?${new URLSearchParams({ part: "follow", pr: mine })}`, { headers: { "X-Himmel-Token": token() }, cache: "no-store", signal: AbortSignal.timeout(READ_LIMIT_MS) })
         .then((r) => (r.ok ? r.json() : { events: null }), () => ({ events: null }))
         .then((answer) => {
           if (mine !== ref || JSON.stringify(answer) === JSON.stringify(got)) return;

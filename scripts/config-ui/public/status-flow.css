@@ -221,7 +221,6 @@
   .w21-fv .w21-gv small{position:static;display:block;width:auto;height:auto;clip-path:none;color:var(--muted);font-size:12.5px}
 }
 
-/* The short version, one real change, and the full chart. */
 .w21-fv .w21-gh+.w21-gsub{max-width:none;margin-top:2px}
 .w21-fv.w21-workflow>.w21-gh+.w21-gsub{margin-top:-8px}
 .w21-fv .w21-way-bar{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:10px 20px;margin:26px 0 8px}
