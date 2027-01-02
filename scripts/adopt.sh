@@ -190,7 +190,6 @@ PORTABLE_FILES=(
   scripts/lib/py-armor.sh
   scripts/lib/forge.sh
   scripts/lib/forge-github.sh
-  scripts/lib/forge-bitbucket.sh
   scripts/lib/coderabbit-trigger-ledger.sh
   scripts/lib/coderabbit-available.sh
   scripts/lib/branch-shipped.sh

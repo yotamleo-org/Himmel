@@ -266,10 +266,8 @@ check_c4() {
     # shellcheck source=scripts/lib/forge.sh
     # shellcheck disable=SC1091
     . "$REPO_ROOT/scripts/lib/forge.sh"
-    local forge; forge="$(unset FORGE; forge_detect 2>/dev/null)" || forge=""
-    if [ "$forge" = bitbucket ]; then
-        emit INFO C4-forge "this repo's origin is Bitbucket — /commit-push-pr hardcodes 'gh pr create' and will not open a PR here" "use the handover forge seam (scripts/handover/pr-open.sh → scripts/bitbucket/ CLI)"
-    fi
+    local dropped; dropped="$(unset FORGE; project_mode_dropped)"
+    [ -z "$dropped" ] || emit INFO C4-forge "$dropped" "git config --unset himmel.forge"
 }
 
 check_c5() {

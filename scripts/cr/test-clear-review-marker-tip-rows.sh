@@ -355,7 +355,7 @@ jg_record() {
 jg_case() {
     local f
     make_repo || exit 1
-    for f in station-id.cjs policy-home.cjs go-gate.sh handover-path.sh user-slug.sh forge.sh forge-github.sh forge-bitbucket.sh git-clean.sh gate-repo-resolver.sh load-dotenv.sh open-review-threads.sh; do
+    for f in station-id.cjs policy-home.cjs go-gate.sh handover-path.sh user-slug.sh forge.sh forge-github.sh git-clean.sh gate-repo-resolver.sh load-dotenv.sh open-review-threads.sh; do
         cp "$LIB_DIR/$f" "$tmp/scripts/lib/$f" || { echo "FAIL: cp $f into the judge-go case failed" >&2; exit 1; }
     done
     git -C "$tmp" add scripts/lib

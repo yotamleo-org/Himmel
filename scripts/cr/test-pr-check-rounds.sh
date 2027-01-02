@@ -2342,7 +2342,7 @@ fi
 mkdir -p "$fx/scripts/handover/chief-kit"
 cp "$HERE/../handover/write-verdict.sh" "$fx/scripts/handover/write-verdict.sh"
 cp "$HERE/../handover/chief-kit/delta-class.sh" "$fx/scripts/handover/chief-kit/delta-class.sh"
-for lib in go-gate.sh handover-path.sh user-slug.sh forge.sh forge-github.sh forge-bitbucket.sh git-clean.sh gate-repo-resolver.sh; do
+for lib in go-gate.sh handover-path.sh user-slug.sh forge.sh forge-github.sh git-clean.sh gate-repo-resolver.sh; do
     cp "$HERE/../lib/$lib" "$fx/scripts/lib/$lib"
 done
 git -C "$fx" -c init.defaultBranch=main init -q

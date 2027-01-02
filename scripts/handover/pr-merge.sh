@@ -111,6 +111,7 @@ case "$current_branch" in
         ;;
 esac
 
+project_mode_dropped >&2
 if ! forge=$(forge_detect); then
     exit 2
 fi
@@ -164,27 +165,6 @@ if [ "$forge" = "github" ]; then
     if [ "$_PM_GATE_VERDICT" = "refuse" ]; then
         echo "pr-merge: CI gate: $_PM_GATE_REASON" >&2
         _pm_alert "CI gate blocks the merge: $_PM_GATE_REASON"
-        exit 6
-    fi
-elif [ "$forge" = "bitbucket" ]; then
-    vetted_head=$(forge_change_view "$pr_num" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{process.stdout.write(String(JSON.parse(s).head||""))})') || vetted_head=""
-    if [ -z "$vetted_head" ]; then
-        echo "ERR pr-merge: cannot read the head of PR #$pr_num — refusing to merge unbound." >&2
-        exit 7
-    fi
-    _gate_reason=""
-    _gate_rc=0
-    _gate_reason=$(bb_forge_cr_gate "$pr_num" "$vetted_head") || _gate_rc=$?
-    if [ "$_gate_rc" = "2" ]; then
-        echo "pr-merge: CR gate: $_gate_reason" >&2
-        exit 5
-    fi
-    _ci_reason=""
-    _ci_rc=0
-    _ci_reason=$(bb_forge_ci_gate "$pr_num") || _ci_rc=$?
-    if [ "$_ci_rc" = "2" ]; then
-        echo "pr-merge: CI gate: $_ci_reason" >&2
-        _pm_alert "CI gate blocks the merge: $_ci_reason"
         exit 6
     fi
 fi
@@ -410,8 +390,7 @@ cat >&2 <<'EOF'
 pr-merge: merge refused. Do NOT retry via another command path — the auto-mode
 classifier flags that as evasion. On GitHub this is usually a branch-protection
 / approval gate: set GH_ADMIN_MERGE_OK=1 in the LAUNCHING shell only if real
-branch protection is in play, else defer the merge to the operator. On Bitbucket
-a conflict (CLI exit 2) means rebase-and-retry. See
+branch protection is in play, else defer the merge to the operator. See
 docs/internals/stuck-playbook.md § "a PR merge was blocked".
 EOF
 exit "$merge_rc"

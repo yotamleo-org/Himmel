@@ -132,7 +132,7 @@ interaction_cmd_verdict() {
  }
 STUBIC
     cp "${GO_GATE_SRC:-$SCRIPT_DIR/../lib/go-gate.sh}" "$tmp/scripts/lib/go-gate.sh" || return 1
-    for _mog_lib in go-head-nogo.sh git-clean.sh load-dotenv.sh user-slug.sh forge.sh forge-github.sh forge-bitbucket.sh project-mode.sh coderabbit-trigger-ledger.sh coderabbit-available.sh; do
+    for _mog_lib in go-head-nogo.sh git-clean.sh load-dotenv.sh user-slug.sh forge.sh forge-github.sh project-mode.sh coderabbit-trigger-ledger.sh coderabbit-available.sh; do
         cp "$SCRIPT_DIR/../lib/$_mog_lib" "$tmp/scripts/lib/$_mog_lib" || return 1
     done
     cp "${MBA_LIB_SRC:-$SCRIPT_DIR/../lib/merge-block-alert.sh}" "$tmp/scripts/lib/merge-block-alert.sh" || return 1
