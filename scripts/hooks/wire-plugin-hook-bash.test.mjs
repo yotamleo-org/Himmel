@@ -17,7 +17,8 @@ const SCOPE_LIB = '${CLAUDE_PLUGIN_ROOT}/hooks/lib/himmel-scope.sh';
 const gate = (flag) => `if command -p sh "${SCOPE_LIB}" skip${flag ? ` ${flag}` : ''}; then exit 0; fi; `;
 const SCOPED_PREFIX = `${WIRED_PREFIX}--himmel-scope `;
 const PEER_GATE = '[ -d "${HOME:-}/.himmel/peer-bridge" ] || exit 0; ';
-const stripGate = (command) => command.replace(PEER_GATE, '').replace(/^if command -p sh "[^"]*himmel-scope\.sh" skip[^;]*; then exit 0; fi; /, '');
+const asked = (command) => command.match(/^command -p sh "[^"]*\/ask-program\.sh" \S+ \S+ \d+ '([^']*)'$/)?.[1] ?? command;
+const stripGate = (command) => asked(command).replace(PEER_GATE, '').replace(/^if command -p sh "[^"]*himmel-scope\.sh" skip[^;]*; then exit 0; fi; /, '');
 
 const LEGACY_LAUNCHER_TOKENS = ['.', 'sh'];
 function legacyPrefix(token) {
@@ -69,7 +70,7 @@ function unwire(text) {
       commandHook.command = 'bash "${CLAUDE_PLUGIN_ROOT}/hooks/block-token-shaped-web-query.sh"';
       continue;
     }
-    const peer = command.match(/\/hooks\/(peer-taint-(?:gate|mark|resume)\.sh|phi-read-mark\.sh|suggest-missing-path\.sh)"$/);
+    const peer = command.match(/\/hooks\/(peer-taint-(?:gate|mark|resume)\.sh|phi-read-mark\.sh|suggest-missing-path\.sh)"'?$/);
     if (peer) {
       commandHook.command = `bash "\${CLAUDE_PLUGIN_ROOT}/hooks/${peer[1]}"`;
       continue;

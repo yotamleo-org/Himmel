@@ -298,16 +298,17 @@ while IFS=$'\t' read -r _c4_want _c4_url; do
     # shellcheck disable=SC2016  # $1 expands in the child shell
     _c4_fd="$(cd "$_c4_repo" && env -u FORGE bash -c '. "$1/scripts/lib/forge.sh"; forge_detect 2>/dev/null' _ "$REPO_ROOT")" || true
     [ -n "$_c4_fd" ] || _c4_fd=none
-    if [ "$_c4_want" = bitbucket ]; then _c4_exp="INFO C4-forge"; else _c4_exp=""; fi
-    if [ "$_c4_got" = "$_c4_exp" ]; then pass "C4 '$_c4_url' ($_c4_want) -> '${_c4_got:-nothing}'"; else fail "C4 '$_c4_url' ($_c4_want) -> expected '${_c4_exp:-nothing}', got '$_c4_got'"; fi
+    if [ -z "$_c4_got" ]; then pass "C4 '$_c4_url' ($_c4_want) -> nothing"; else fail "C4 '$_c4_url' ($_c4_want) -> expected nothing, got '$_c4_got'"; fi
     if [ "$_c4_fd" != "$_c4_want" ]; then fail "C4 '$_c4_url': forge_detect says '$_c4_fd', fixture says '$_c4_want'"; fi
     _c4_n=$((_c4_n+1))
 done < "$_c4_tsv"
 if [ "$_c4_n" -ge 30 ]; then pass "C4 origin table was read ($_c4_n cases)"; else fail "C4 origin table was read: only $_c4_n cases from $_c4_tsv"; fi
+git -C "$_c4_repo" config himmel.forge bitbucket
 _c4_got="$(c4_run 'https://bitbucket.org/t/r.git' github)"
-if [ "$_c4_got" = "INFO C4-forge" ]; then pass "C4 ignores an inherited FORGE (bitbucket origin still reported)"; else fail "C4 ignores an inherited FORGE -> '$_c4_got'"; fi
+git -C "$_c4_repo" config --unset himmel.forge
+if [ "$_c4_got" = "INFO C4-forge" ]; then pass "C4 names a project that is still set to Bitbucket"; else fail "C4 names a project that is still set to Bitbucket -> '$_c4_got'"; fi
 _c4_got="$(c4_run 'https://github.com/o/r.git' bitbucket)"
-if [ -z "$_c4_got" ]; then pass "C4 ignores an inherited FORGE (github origin stays quiet)"; else fail "C4 ignores an inherited FORGE (github origin) -> '$_c4_got'"; fi
+if [ "$_c4_got" = "INFO C4-forge" ]; then pass "C4 names a leftover FORGE=bitbucket"; else fail "C4 names a leftover FORGE=bitbucket -> '$_c4_got'"; fi
 rm -rf "$_c4_repo"
 
 echo "== issue repo: resolve_issue_repo decides on the origin's HOST, not a URL substring =="
