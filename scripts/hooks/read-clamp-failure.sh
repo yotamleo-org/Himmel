@@ -65,7 +65,7 @@ start=1
 if [ "$lim" != "-" ]; then
     tried=$lim
 else
-    total=$( { [ -f "$fp" ] && wc -l < "$fp"; } 2>/dev/null | tr -d ' ')
+    total=$( { [ -f "$fp" ] && wc -l < "$fp"; } 2>/dev/null | tr -d ' ')  # fail-open-ok: guidance only, never a decision
     case "$total" in ''|*[!0-9]*) tried=2000 ;; *) tried=$((total - start + 1)); [ "$tried" -le 2000 ] || tried=2000 ;; esac
 fi
 [ "$tried" -ge 1 ] || tried=1

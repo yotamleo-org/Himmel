@@ -583,7 +583,7 @@ fi
 
 RESULT=0
 mark_fail() { RESULT=1; }
-PRF_DIR=$(mktemp -d "${TMPDIR:?}/ready-check-files.XXXXXX" 2>/dev/null) || PRF_DIR=""
+PRF_DIR=$(mktemp -d "${TMPDIR:?}/ready-check-files.XXXXXX" 2>/dev/null) || PRF_DIR=""  # prim-ok: ready-check sources no prim.sh
 kept_files() {
     [ -n "$PRF_DIR" ] || return 1
     if [ ! -e "$PRF_DIR/rc" ]; then
@@ -596,7 +596,7 @@ kept_files() {
 }
 rc_opt_reads=""
 opt_reads_start() {
-    [ -n "$rc_opt_reads" ] || rc_opt_reads=$(mktemp -t ready-check-opt.XXXXXX 2>/dev/null) || rc_opt_reads=""
+    [ -n "$rc_opt_reads" ] || rc_opt_reads=$(mktemp -t ready-check-opt.XXXXXX 2>/dev/null) || rc_opt_reads=""  # prim-ok: ready-check sources no prim.sh
     [ -z "$rc_opt_reads" ] || : > "$rc_opt_reads"
 }
 opt_reads_count() {
@@ -2149,7 +2149,7 @@ check_cr_rate_limited() {
     # shellcheck disable=SC2016  # the body expands in the child shell
     cr_out=$(env -u GH_READ_REFUSED_FILE GH_CMD="$GH" "$_TIMEOUT_BIN" -k 5 20 bash -c '
         . "$1" 2>/dev/null || exit 0  # read-sink-ok: $1 is the own lib path built from dirname of this script, never user input
-        [ "$(cr_signal_state "$2" "$3" "$4" 2>/dev/null)" = skipped ] || exit 0
+        [ "$(cr_signal_state "$2" "$3" "$4" 2>/dev/null)" = skipped ] || exit 0  # swallow-ok: advisory, an unreadable status prints nothing
         d=$(cr_signal_description "$2" "$3" "$4" 2>/dev/null) || exit 0  # swallow-ok: advisory, an unreadable status prints nothing
         ! grep -qiE "rate.?limit" <<< "$d" || echo rl' _ "$cr_lib" "$owner" "$repo" "$SHA") || cr_out=""
     if [ "$cr_out" = rl ]; then
