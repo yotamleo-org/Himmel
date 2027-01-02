@@ -45,7 +45,6 @@ _DEFAULTS="jira|true|mcp__plugin_atlassian_atlassian__|scripts/jira/dist/index.j
 jira|true|mcp__claude_ai_Atlassian_MCP__|scripts/jira/dist/index.js|cli
 confluence|true|mcp__plugin_atlassian_atlassian__|scripts/jira/dist/confluence.js|cli:api:mcp
 confluence|true|mcp__claude_ai_Atlassian_MCP__|scripts/jira/dist/confluence.js|cli:api:mcp
-bitbucket|true||scripts/bitbucket/dist/index.js|cli:api:mcp
 github|true||gh|cli:api:mcp"
 
 _JIRA_VERB_METHOD_MAP=$(printf '%s\n' \
@@ -381,9 +380,8 @@ evaluate_service() {
     bypass_var="MCP_${svc_upper}_OK"
     bypass_val=""
     case "$bypass_var" in
-        MCP_JIRA_OK)      bypass_val="${MCP_JIRA_OK:-0}" ;;
-        MCP_BITBUCKET_OK) bypass_val="${MCP_BITBUCKET_OK:-0}" ;;
-        MCP_GITHUB_OK)    bypass_val="${MCP_GITHUB_OK:-0}" ;;
+        MCP_JIRA_OK)   bypass_val="${MCP_JIRA_OK:-0}" ;;
+        MCP_GITHUB_OK) bypass_val="${MCP_GITHUB_OK:-0}" ;;
         *)
             case "$svc_upper" in
                 *[!A-Z0-9_]*) ;;
