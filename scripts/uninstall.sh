@@ -2896,6 +2896,28 @@ $(prov_read_units --kind marketplace | jq -c 'select(.ours == true)')
 EOF
 }
 
+drop_sources_of_removed_project() {
+  local f="$1" ours out
+  case "$f" in */.claude/settings.local.json) ;; *) return 0 ;; esac
+  [ -f "$f" ] && [ ! -L "$f" ] && [ ! -L "$(dirname -- "$f")" ] || return 0
+  ours=$(prov_read_units --kind marketplace | jq -sc '[.[] | select(.ours == true and .scope == "project") | .unit] | unique') || return 1
+  jq -e --argjson ours "$ours" '(.extraKnownMarketplaces | type == "object" and (has("himmel") | not)) and ($ours | index("himmel")) != null' "$f" >/dev/null 2>&1 || return 0
+  out=$(jq --arg f "$f" --argjson ours "$ours" --argjson kept "$_kept_settings" --arg here "$REPO_ROOT" --arg real "$(canon_path_native "$REPO_ROOT")" --slurpfile template "$REPO_ROOT/docs/setup/settings-template.json" "$_OWN_SOURCE_JQ"'
+    def unaddressed: del(.source.source, .source.repo, .source.url, .source.path);
+    . as $file | reduce ($ours[] | select(. as $n | $file.extraKnownMarketplaces | has($n))) as $n (.;
+      if himmels($file; $n) and ($file.extraKnownMarketplaces[$n] | unaddressed) == ($template[0].extraKnownMarketplaces[$n] | unaddressed) and (any($kept[]; .path == $f and .group == "extraKnownMarketplaces" and .key == $n) | not)
+      then del(.extraKnownMarketplaces[$n]) else . end)
+    | if . == $file then empty else . end' "$f") || return 1
+  [ -n "$out" ] || return 0
+  if [ "$DRY_RUN" -eq 1 ]; then
+    echo "DRY: would remove the plugin sources himmel added from $f"
+  elif printf '%s\n' "$out" | _provread_atomic_write "$f"; then
+    echo "  removed the plugin sources himmel added from $f"
+  else
+    return 1
+  fi
+}
+
 drop_created_local_settings() {
   local u path
   while IFS= read -r u; do
@@ -3418,6 +3440,9 @@ if [ "$HALTED" -eq 0 ] && [ "$LEDGER_OK" -eq 1 ]; then
   while IFS= read -r _mp; do
     [ -n "$_mp" ] || continue
     if rh_helper_ok "ledger /extraKnownMarketplaces drop" "$_mp"; then
+      if [ "$SKIP_PLUGINS" -eq 0 ] && [ "$ONLY_PROJECT" -eq 0 ] && class_removes "$_ix_mkt"; then
+        drop_sources_of_removed_project "$_mp" || { fail_step "[7/8] Claude marketplaces: could not remove himmel's plugin sources from $_mp"; break; }
+      fi
       drop_empty_block "[7/8]" "$_mp" extraKnownMarketplaces ${_drop_args[@]+"${_drop_args[@]}"}
     fi
   done <<EOF
