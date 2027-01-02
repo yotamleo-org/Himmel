@@ -87,8 +87,16 @@ edit_pinned_copy_like_tick() {
         -e '2804,2811d' -e '3075,3080d' -e '3784s/leg_owner_keys/owner_keys/' -e '5175d' -e '5255d' -e 's/; `drift-brief.py [a-z]*` writes the worker brief for those rows//' "$1"
 }
 edit_locks_like_tick() {
-    sed -n -e '/^# shellcheck source=.*flock.sh$/,/^\. /p' "$SUT" > "$SCR/tk8-flock-source"
-    sed -n '/^realpath_m() {$/,/^$/p' "$SUT" > "$SCR/tk8-realpath"
+    cat > "$SCR/tk8-flock-source" <<'LOCK'
+# shellcheck source=../../lib/flock.sh
+. "$HERE/../../lib/flock.sh"
+LOCK
+    cat > "$SCR/tk8-realpath" <<'LOCK'
+realpath_m() {
+    realpath -m -- "$1" 2>/dev/null || python3 -I -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$1"  # gnu-ok: python3 is the fallback where realpath has no -m
+}
+
+LOCK
     sed -e "/^HERE=/r $SCR/tk8-flock-source" \
         -e 's/realpath -m "/realpath_m "/g' -e 's/ && flock -w / \&\& himmel_flock -w /' \
         -e 's/^\(    if \[ "$dbot_age" -ge "$dbot_gap" \]\) /\1 \&\& type -P flock setsid >\/dev\/null /' \
