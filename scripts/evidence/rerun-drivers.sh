@@ -110,11 +110,19 @@ for drv in "${drivers[@]}"; do
     wd="$scratch/run.$n"
     mkdir -p "$wd/tmp" "$wd/home"
     out="$wd/out"
+    plain=0
+    if [ "$have_git" -eq 1 ] && grep -qF '! -e .git ]] || exit 2' "$drv_abs"; then
+        mv "$clone/.git" "$scratch/git" || { echo "rerun-drivers: cannot set .git aside" >&2; exit 2; }
+        plain=1
+    fi
     (cd "$clone" && exec > "$out" 2>&1 < /dev/null && env -u EVIDENCE_SIDE -u HIMMEL_LUNA_CONFIG_PATH -u HIMMEL_LANE_POLICY_PATH TMPDIR="$wd/tmp" HOME="$wd/home" HIMMEL_POLICY_FOLLOWS_HOME=1 EVIDENCE_REPO="$clone" \
         GIT_CONFIG_GLOBAL="$wd/home/.gitconfig" GIT_AUTHOR_NAME=rerun GIT_AUTHOR_EMAIL=rerun@invalid GIT_COMMITTER_NAME=rerun GIT_COMMITTER_EMAIL=rerun@invalid \
         bash "$HERE/../lib/look-timeout.sh" --name "$name" --log "$out" --report "$wd/look" --limit "$tmo" --most $((tmo * 5)) --grace 5 -- bash "$drv_abs")
     rc=$?
     cat "$wd/look" >&2
+    if [ "$plain" -eq 1 ]; then
+        { rm -rf "$clone/.git" && mv "$scratch/git" "$clone/.git"; } || { echo "rerun-drivers: cannot put .git back" >&2; exit 2; }
+    fi
     if [ "$have_git" -eq 1 ]; then
         git -C "$clone" checkout -q -f --detach "$head_sha" 2>/dev/null
         git -C "$clone" clean -fdxq 2>/dev/null
@@ -126,6 +134,7 @@ for drv in "${drivers[@]}"; do
     else
         detail="$(grep -m1 '^EVIDENCE-CLAIM' "$out" | cut -c1-160)"
         emit "$name" broken "rc $rc ${detail:-no claim line}"; c_broken=$((c_broken + 1))
+        { echo "--- $name, the end of its output:"; tail -n 20 "$out"; } >&2
     fi
 done
 
