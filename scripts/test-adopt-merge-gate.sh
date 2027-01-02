@@ -219,8 +219,12 @@ STUB
     echo "ok: $f hits; an older list refuses it with the row to add"
   done <<'ROWS'
 scripts/handover/critics.json|^scripts/handover/critics[.]json$
-scripts/harnesses/claude.json|^scripts/harnesses/
+scripts/harnesses/claude.json|^scripts/harnesses/([^/]+[.](json|jq)|antigravity-checks[.]sh)$
 ROWS
+  grep -Ev '^(#|$)' "$repo_root/scripts/ci/ci-trust-paths-core.txt" > "$work/core-pats" && grep -Ev '^(#|$)' "$repo_root/scripts/ci/ci-trust-paths.txt" > "$work/own-pats" || exit 1
+  out=$(git -C "$repo_root" ls-files | grep -E -f "$work/core-pats" | grep -Ev -f "$work/own-pats")
+  [ -z "$out" ] || fail "a core row names files the list of himmel itself leaves out, so a change to only these is refused there: $out"
+  echo "ok: the core rows name no file that the list of himmel itself leaves out"
   grep -vxF '^[.]claude/settings[.]json$' "$trust" > "$work/core-trimmed" && cp "$work/core-trimmed" "$trust" || exit 1
   HOME="$home" git -C "$target" add scripts/ci/ci-trust-paths.txt || exit 1
   HOME="$home" git -C "$target" -c commit.gpgsign=false commit -q -m 'chore: trim the trust list' || exit 1
