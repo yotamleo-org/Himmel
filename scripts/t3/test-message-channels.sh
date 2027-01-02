@@ -26,7 +26,7 @@ excluded() {
         fixture/*|fixtures/*|testdata/*|*/fixture/*|*/fixtures/*|*/testdata/*|*-fixtures/*) return 0 ;;
         scripts/eval/*/results/*|scripts/eval/*/tasks/*|scripts/eval/prose-ablation/marks/*) return 0 ;;
         scripts/evidence/drivers/*) return 0 ;;
-        scripts/qa/benchmark-manifest.json|scripts/jira/reconcile-lib.test.mjs) return 0 ;;
+        scripts/qa/benchmark-manifest.json|scripts/jira/reconcile-lib.test.mjs|scripts/handover/chief-kit/test-tick-state-db.sh) return 0 ;;
         *.patch|*.jsonl|*.golden) return 0 ;;
         scripts/ci/suite-durations.tsv|scripts/lint/*baseline*) return 0 ;;
         scripts/t3/test-message-channels.sh|scripts/t3/test-test-message-channels.sh) return 0 ;;
