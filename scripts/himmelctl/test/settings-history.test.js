@@ -65,9 +65,14 @@ test('a key is in the history only as saved, replaced or removed', () => {
   const own = (value) => s.script("const b = require(process.argv[1] + '/behaviour-config.js'); b.upsertConfEntries(b.confPath(), [['SOMEBODYS_OWN_NAME', process.argv[2]]]);", value);
   own(key);
   own(`${key}0`);
-  s.key('TELEGRAM_BOT_TOKEN', 'removed');
+  s.script(`const store = require(process.argv[1] + '/secret-store.js');
+    const ctx = { home: process.env.HOME, himmelRoot: process.env.HOME, projectRoot: process.env.HOME, env: process.env };
+    store.write('TELEGRAM_BOT_TOKEN', '12345:' + process.argv[2].padEnd(35, 'x'), ctx);
+    store.remove('TELEGRAM_BOT_TOKEN', ctx);
+    store.remove('TELEGRAM_BOT_TOKEN', ctx);`, key);
+  s.key('HIMMEL_VAULT_TOKEN', 'saved');
   for (const wrong of [['TELEGRAM_BOT_TOKEN', key], [`12345:${key}`.padEnd(70, 'x'), 'saved'], ['TELEGRAM_BOT_TOKEN']]) assert.throws(() => s.key(...wrong));
-  assert.deepEqual(s.rows().map((r) => [r.path, r.secret, r.canPutBack]), [['TELEGRAM_BOT_TOKEN', 'removed', false], ['SOMEBODYS_OWN_NAME', 'replaced', false], ['SOMEBODYS_OWN_NAME', 'saved', false]]);
+  assert.deepEqual(s.rows().map((r) => [r.path, r.secret, r.canPutBack]), [['HIMMEL_VAULT_TOKEN', 'saved', false], ['TELEGRAM_BOT_TOKEN', 'removed', false], ['TELEGRAM_BOT_TOKEN', 'replaced', false], ['SOMEBODYS_OWN_NAME', 'replaced', false], ['SOMEBODYS_OWN_NAME', 'saved', false]]);
   assert.ok(!fs.readFileSync(s.file, 'utf8').includes(key));
   assert.match(s.ctl(['put-back', s.rows()[1].id]).stderr, /never written down/);
 });
