@@ -686,7 +686,7 @@ scan_naming_git() {
     listed=$(LC_ALL=C grep -alF git -- "$@") || rc=$?
     [ "$rc" -le 1 ] || { echo "check-git-env-scrub: a file cannot be read" >&2; exit 2; }
     while IFS= read -r f; do
-        [ -z "$f" ] || scan_one "$f" "$f"
+        if [ -n "$f" ]; then scan_one "$f" "$f"; fi
     done <<<"$listed"
 }
 
@@ -724,7 +724,7 @@ else
                 fi
             done
         fi
-        [ "${#trusted[@]}" -eq 0 ] || scan_naming_git "${trusted[@]}"
+        if [ "${#trusted[@]}" -gt 0 ]; then scan_naming_git "${trusted[@]}"; fi
     elif [ "${#TREE_PATHS[@]}" -gt 0 ]; then
         for p in "${TREE_PATHS[@]}"; do
             if [ -f "$p" ]; then
