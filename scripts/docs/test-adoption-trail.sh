@@ -160,7 +160,7 @@ if [ "$have_data" = 1 ]; then
 
   n_shown="$(printf '%s\n' "$shown_ids" | grep -c .)"
   table="$(sed -n '/<table class="cadtbl">/,/<\/table>/p' "$LEVELS" 2>/dev/null)"
-  rows="$(printf '%s\n' "$table" | grep -o -E '<tr><td><code>[a-z-]+</code></td>' | sed -E 's/.*<code>([a-z-]+)<\/code>.*/\1/' | sort)"
+  rows="$(printf '%s\n' "$table" | grep -o -E '<tr><td><code>[a-z0-9-]+</code></td>' | sed -E 's/.*<code>([a-z0-9-]+)<\/code>.*/\1/' | sort)"
   if [ "$rows" = "$shown_ids" ]; then ok "the page's cadence table lists exactly the $n_shown shown cadences"; else bad "the page's cadence table rows differ from levels.json's shown cadences" "page: $(printf '%s' "$rows" | tr '\n' ' ')"; fi
   if grep -q -F "Scheduled jobs: pick from $n_shown<" "$LEVELS" 2>/dev/null; then ok "the cadence count on the page ($n_shown) = shown cadences"; else bad "the page must say 'Scheduled jobs: pick from $n_shown'"; fi
 

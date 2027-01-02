@@ -1,0 +1,3 @@
+ARMED      HIMMEL-T3Notes (*/5 * * * *)
+  run log    ~/.claude/t3-notes-cadence/t3-notes-cadence.log (last write: 2027-01-02 02:15)
+             last line: [exit rc=0]

@@ -38,7 +38,7 @@ Object.assign(globalThis, {
   renderToolHealth: none, toolHealthLoader: () => ({}), toolHealthHref: none,
   boardRefreshDue: () => false, driftSince: () => null, placeRows: () => () => {}, renderBoard: none, pinsFromSearch: () => [], searchWithPins: none, togglePin: () => ({ pins: [], msg: "" }),
   renderWorkflow: none, parseWorkflowRoute: () => null, renderCost: none, renderSoaks: none, renderAgentSetup: none,
-  apiRolesDraft: () => null, render: none,
+  newUi: () => ({ project: null, section: null, draft: {} }), changesOf: () => [], undoOf: () => ({}), saveSettings: async () => ({}), apiRolesDraft: () => null, render: none,
   statusPage: () => ({ render: none, mount: () => () => {}, load: async () => {} }), openNotes: () => [], newAsks: () => [], loadNeeds: async () => null, bellPanel: () => null, settingsPanel: () => null,
   sizeBars: () => {}, barControls: () => ({ set() {}, read() {}, stop() {} }), openArea: () => {}, shareKey: () => {}, scrollLinks: () => {},
   fleetDot: () => ({ cls: "off", title: "" }), healthDot: () => ({ cls: "off", title: "" }),
