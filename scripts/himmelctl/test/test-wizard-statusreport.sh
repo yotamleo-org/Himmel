@@ -760,9 +760,9 @@ echo "$outK" | jq -e '.items[0].severity == "n/a"' >/dev/null \
 echo "ok: case k — the recordedDesired() additive overlay honors the explicit scope argument, not answers.scope"
 
 manifestM="$work/manifestM.json"
-jq '{schemaVersion, harness, items: [.items[] | select(.id | IN("jira-env-keys","bitbucket-cli-build","handover-wiring"))]}' \
+jq '{schemaVersion, harness, items: [.items[] | select(.id | IN("jira-env-keys","handover-wiring"))]}' \
   "$repo_root/scripts/install/manifest.json" > "$manifestM"
-[ "$(jq '.items | length' "$manifestM")" = 3 ] || fail "case m: fixture manifest must carry the 3 real items (got: $(cat "$manifestM"))"
+[ "$(jq '.items | length' "$manifestM")" = 2 ] || fail "case m: fixture manifest must carry the 2 real items (got: $(cat "$manifestM"))"
 MANIFEST_M_PATH="$manifestM"
 export MANIFEST_M_PATH
 homeM="$work/homeM"; mkdir -p "$homeM"
@@ -789,22 +789,20 @@ sev_m() { echo "$1" | jq -r --arg id "$2" '.items[] | select(.id==$id) | .severi
 
 repoM1=$(new_repoM 1)
 outM1=$(run_m "$repoM1" "$answersM_inline")
-echo "$outM1" | jq -e '.summary.red == 0 and .summary.na == 3' >/dev/null \
-  || fail "case m1: a clean starter (no .env, no bitbucket build, no handovers/ yet) must read 0 red / 3 n/a (got: $(echo "$outM1" | jq -c '.summary + {items: [.items[] | {id, severity}]}'))"
+echo "$outM1" | jq -e '.summary.red == 0 and .summary.na == 2' >/dev/null \
+  || fail "case m1: a clean starter (no .env, no handovers/ yet) must read 0 red / 2 n/a (got: $(echo "$outM1" | jq -c '.summary + {items: [.items[] | {id, severity}]}'))"
 echo "$outM1" | jq -e '.items[] | select(.id=="jira-env-keys") | .detail | test("opt-in.*Jira"; "i")' >/dev/null \
   || fail "case m1: jira-env-keys n/a detail must name it opt-in Jira (got: $outM1)"
-echo "$outM1" | jq -e '.items[] | select(.id=="bitbucket-cli-build") | .detail | test("no longer works with Bitbucket"; "i")' >/dev/null \
-  || fail "case m1: bitbucket-cli-build n/a detail must say that Bitbucket is no longer used (got: $outM1)"
 echo "$outM1" | jq -e '.items[] | select(.id=="handover-wiring") | .detail | test("not initialized yet"; "i")' >/dev/null \
   || fail "case m1: handover-wiring n/a detail must say the inline dir is not initialized yet (got: $outM1)"
-echo "ok: case m1 — clean starter: jira-env-keys, bitbucket-cli-build, handover-wiring all read n/a (0 red)"
+echo "ok: case m1 — clean starter: jira-env-keys and handover-wiring both read n/a (0 red)"
 
 doctor_bad_m() { echo "$1" | jq -r '.items[]? | select(.desired == true and (.severity == "red" or .severity == "degraded")) | "\(.severity)/\(.id)"'; }
-echo "$outM1" | jq -e '[.items[] | select(.severity == "n/a") | {id, desired}] | sort_by(.id) == [{id:"bitbucket-cli-build",desired:true},{id:"handover-wiring",desired:true},{id:"jira-env-keys",desired:true}]' >/dev/null \
-  || fail "case m1 --json: the three rows must be desired:true + severity n/a (got: $(echo "$outM1" | jq -c '[.items[] | {id, desired, severity}]'))"
+echo "$outM1" | jq -e '[.items[] | select(.severity == "n/a") | {id, desired}] | sort_by(.id) == [{id:"handover-wiring",desired:true},{id:"jira-env-keys",desired:true}]' >/dev/null \
+  || fail "case m1 --json: the two rows must be desired:true + severity n/a (got: $(echo "$outM1" | jq -c '[.items[] | {id, desired, severity}]'))"
 [ -z "$(doctor_bad_m "$outM1")" ] \
   || fail "case m1 --json: himmel-doctor C16's selector must find no red/degraded desired item on a clean starter (got: $(doctor_bad_m "$outM1"))"
-echo "ok: case m1 --json — desired:true + n/a for all three; the doctor's C16 selector reports nothing"
+echo "ok: case m1 --json — desired:true + n/a for both; the doctor's C16 selector reports nothing"
 
 repoM2=$(new_repoM 2)
 printf 'JIRA_BASE_URL=http://127.0.0.1:1\nJIRA_EMAIL=me@example.com\nJIRA_PROJECT_KEY=HIMMEL\n' > "$repoM2/.env"
@@ -820,21 +818,6 @@ outM2d=$(run_m "$repoM2d" "$answersM_inline")
 [ "$(doctor_bad_m "$outM2")" = "red/jira-env-keys" ] \
   || fail "case m2 --json: the doctor's C16 selector must still surface a half-filled .env (got: $(doctor_bad_m "$outM2"))"
 echo "ok: case m2 — half-filled and unreadable .env stay red (and stay visible to the doctor's C16); a complete .env that cannot be verified is degraded"
-
-repoM3=$(new_repoM 3); mkdir -p "$repoM3/scripts/bitbucket/dist"; : > "$repoM3/scripts/bitbucket/dist/index.js"
-outM3=$(run_m "$repoM3" "$answersM_inline")
-[ "$(sev_m "$outM3" bitbucket-cli-build)" = green ] || fail "case m3: a built bitbucket CLI must read green (got: $outM3)"
-echo "ok: case m3 — a built bitbucket CLI reads green"
-
-repoM3b=$(new_repoM 3b)
-git -C "$targetM" remote add origin https://github.com/acme/widgets.git
-outM3g=$(run_m "$repoM3b" "$answersM_inline")
-[ "$(sev_m "$outM3g" bitbucket-cli-build)" = n/a ] || fail "case m3b: an unbuilt bitbucket CLI on a GitHub origin must read n/a (got: $outM3g)"
-git -C "$targetM" remote set-url origin git@bitbucket.org:acme/widgets.git
-outM3b=$(run_m "$repoM3b" "$answersM_inline")
-[ "$(sev_m "$outM3b" bitbucket-cli-build)" = n/a ] || fail "case m3b: an unbuilt bitbucket CLI on a bitbucket.org origin must read n/a (got: $outM3b)"
-git -C "$targetM" remote remove origin
-echo "ok: case m3b — an unbuilt bitbucket CLI is n/a for every origin"
 
 repoM3t=$(new_repoM 3t)
 printf 'JIRA_BASE_URL=http://127.0.0.1:1\nJIRA_PROJECT_KEY=HIMMEL\n' > "$repoM3t/.env"

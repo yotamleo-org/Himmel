@@ -86,28 +86,12 @@ test("bank: a row that starts exactly at the 64 KiB tail boundary is kept", asyn
   expect((await body(s.port)).bank.row.seven_day).toBe("3.0");
 });
 
-test("workers: absent with no manifest, ok with one (real fleet-manifest.sh and worker_tail_status)", async () => {
-  const s = boot();
-  expect((await body(s.port)).workers.state).toBe("absent");
-  const doc = join(s.root, "ACME-1-N1-x-RESUME.md");
-  writeFileSync(doc, "---\ndescription: Show the worker descriptions\n---\n## Results\n- 03:00 LIVE — x\n");
-  writeFileSync(join(s.root, "c.fleet.json"), JSON.stringify({ schema: 1, workers: [{ doc }] }));
-  const l = (await body(s.port)).workers;
-  expect(l.state).toBe("ok");
-  expect(l.workers).toEqual([{ doc, status: "LIVE", description: "Show the worker descriptions" }]);
-});
-
 test("brief: the worker name arrives as ?worker=, and a missing name is refused", async () => {
   const { port } = boot();
   const brief = async (q: string) => (await fetch(`http://127.0.0.1:${port}/api/agui/brief${q}`, { headers: { "X-Himmel-Token": TOKEN } })).status;
   expect(await brief("")).toBe(400);
   expect(await brief("?worker=..%2F..%2Fetc%2Fpasswd")).toBe(400);
   expect(await brief("?worker=ACME-0-N1-none")).toBe(404);
-});
-
-test("workers: a HANDOVER_DIR that is not a directory is absent, not an error page", async () => {
-  const s = boot({ HANDOVER_DIR: "/nonexistent/health-route-root" });
-  expect((await body(s.port)).workers.state).toBe("absent");
 });
 
 test("monitoring: absent when nothing answers; ok with Prometheus alerts (firing only) and the exporter", async () => {
@@ -165,16 +149,13 @@ test("I7: a non-loopback HIMMEL_PROMETHEUS_URL is refused and never fetched", as
 });
 
 test("hanging sources answer within the slowest budget, not the sum (parallel)", async () => {
-  const slow = join(tmpdir(), `health-route-slow-${process.pid}.sh`);
-  writeFileSync(slow, "#!/usr/bin/env bash\nsleep 30\n");
-  cleanups.push(() => rmSync(slow, { force: true }));
   const prom = hold(), exp = hold();
   cleanups.push(() => { prom.stop(true); exp.stop(true); });
-  const s = boot({ HIMMEL_PROMETHEUS_URL: `http://127.0.0.1:${prom.port}`, HIMMEL_FLOW_EXPORTER_PORT: String(exp.port) }, { legsScript: slow, legsTimeoutMs: 2500 });
+  const s = boot({ HIMMEL_PROMETHEUS_URL: `http://127.0.0.1:${prom.port}`, HIMMEL_FLOW_EXPORTER_PORT: String(exp.port) });
   const t0 = Date.now();
   const j = await body(s.port);
   const took = Date.now() - t0;
-  expect(j.workers.state).toBe("error");
+  expect(j).not.toHaveProperty("workers");
   expect(j.monitoring.prometheus.state).toBe("error");
   expect(j.monitoring.exporter.state).toBe("error");
   expect(took).toBeLessThan(4500);

@@ -171,7 +171,8 @@ if grep -qxF 'JIRA_BASE_URL=https://dummy.example' "$HOME/.himmel/himmel.conf"; 
 else
     fail "migration did not copy the Jira site URL assignment"
 fi
-for key in JIRA_API_TOKEN FIRECRAWL_BASE_URL WHISPER_MODEL; do
+has "the speech model is copied" "WHISPER_MODEL=/dummy/model.bin" "$conf"
+for key in JIRA_API_TOKEN FIRECRAWL_BASE_URL; do
     lacks "dry run excludes $key" "$key" "$preview"
     lacks "identifier migration leaves $key behind" "$key" "$conf"
 done

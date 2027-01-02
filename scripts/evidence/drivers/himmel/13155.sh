@@ -21,7 +21,7 @@ def at(path):
 # Left out: the vendored lean-skills bodies and the luna template _CLAUDE.md.
 roots = ["docs/internals/claude-md-detail.md"]
 roots += [os.path.join(d, "CLAUDE.md") for d in ("", "marketplace/plugins", "marketplace/plugins/claude-hud",
-           "scripts/bitbucket", "scripts/handover", "scripts/hooks", "scripts/jira", "templates/luna-second-brain")]
+           "scripts/handover", "scripts/hooks", "scripts/jira", "templates/luna-second-brain")]
 roots += sorted(glob.glob(".claude/commands/*.md"))
 for skills in (".agents/skills/*", ".claude/skills/*", "plugins/*/skills/*", "marketplace/plugins/*/skills/*"):
     roots += sorted(p for p in glob.glob(os.path.join(skills, "SKILL.md")) if "/lean-skills/" not in p)
