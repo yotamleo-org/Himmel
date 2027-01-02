@@ -1463,6 +1463,24 @@ OUT19R="$(bash "$CHECKER19" "$FALSEPOS19R" 2>&1)"; EC19R=$?
 if [ "$EC19R" -eq 0 ]; then pass "19r exits 0 on a concatenated operand past a program-syntax # (not a comment)"; else fail "19r expected exit 0, got $EC19R" "$OUT19R"; fi
 assert_not_contains "19r no [quote-break] past a program-syntax # mistaken for a comment (codex-3 round 3)" "[quote-break]" "$OUT19R"
 
+printf '\nCase 19s: a cd straight into a fresh scratch folder\n'
+CT="$TMP_ROOT/cd_temp.sh"
+cat > "$CT" <<'EOF'
+T="$(cd "$(mktemp -d "${TMPDIR:?}/x.XXXXXX")" && pwd -P)" || exit 1
+t=$(cd "$(tmpdir)" && pwd -P) || exit 2
+cd -P -- `mktemp -d -t x.XXXXXX` || exit 1
+cd "$(TMPDIR=. /usr/bin/mktemp -d ./x.XXXXXX)" || exit 1
+t=$(mktemp -d ./x.XXXXXX) && t=$(cd "$t" && pwd -P) || exit 1
+here=$(cd "$(dirname "$0")" && pwd)
+cat <<'TEXT'
+cd "$(mktemp -d ./x.XXXXXX)"
+TEXT
+EOF
+OUT19S="$(bash "$LINT" "$CT" 2>&1)"
+for n in 1 2 3 4; do assert_contains "19s line $n is refused" "[cd-temp] line $n:" "$OUT19S"; done
+for n in 5 6 8; do assert_not_contains "19s line $n is fine" "[cd-temp] line $n:" "$OUT19S"; done
+assert_contains "19s the reason is named" "the cleanup then removes that" "$OUT19S"
+
 printf '\nCase 20: octal-arith detection\n'
 OA_BAD="$TMP_ROOT/oa_bad.sh"
 cat > "$OA_BAD" <<'EOF'

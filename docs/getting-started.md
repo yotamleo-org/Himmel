@@ -45,8 +45,8 @@ The agent asks you:
 - **Which projects get himmel?** Each is a git repository with at least one
   commit.
 - **Do you want a short note of each session in a notes folder?** You choose the
-  folder for each project, or none. It asks this only if you have Claude Code,
-  because only Claude Code writes these notes.
+  folder for each project, or none. Every agent's sessions get a note, in T3 Code
+  and in a terminal.
 - **Do you want the local search?** It asks this only if you named a notes
   folder. The search downloads about 3 GB and keeps a small server running. You
   can add it later with `--with-search`.
@@ -128,7 +128,7 @@ You should see one of these two messages:
 
 | Message | What happened |
 |---|---|
-| `block-edit-on-main: refusing to edit` | himmel stopped the agent before it changed the file. This is for Claude Code, and for Codex once you approved the checks. |
+| `block-edit-on-main: refusing to edit` | himmel stopped the agent before it changed the file. This works for Claude Code and Gemini, for Codex once you approved the checks, and for Grok in a thread with full access. |
 | `Committing directly on 'main' is not allowed.` | The file was written, and git refused the commit. Git runs this check itself, whichever agent asks for the commit. |
 
 The refusal is the check doing its work, not a fault. If `hello.txt` was written,
@@ -164,9 +164,10 @@ Two rules to know for your own changes:
   [ticket only after you chose a ticket system](troubleshooting.md#committing).
 
 **Now the cross-family code review.** A model of another family than the author's
-reads the diff, so it is not the author grading its own work. You start it; it does
-not run by itself. The install put two skills for it into the project, `reader` and
-`judge`, for Claude, Codex and Grok Build.
+reads the diff, so it is not the author grading its own work. Here you
+start it yourself; a [lead agent](guide/lead-and-worker.md#cross-family-code-review)
+starts it before it merges a change. The install put two skills for it into the
+project, `reader` and `judge`, for Claude, Codex, Gemini and Grok.
 
 Open a new thread in the project folder with an agent of another model family. If
 you have only one family, use a new thread of the same agent: still a code review,
