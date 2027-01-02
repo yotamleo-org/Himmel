@@ -5,6 +5,8 @@ set -uo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 # shellcheck source=scripts/lib/himmel-tmp.sh
 . "$root/scripts/lib/himmel-tmp.sh"
+# shellcheck source=scripts/himmelctl/test/_hermetic-home.sh
+. "$root/scripts/himmelctl/test/_hermetic-home.sh"
 work="$(himmel_tmp_mkdir test-main-rule)" || { echo "FAIL - mktemp"; exit 1; }
 trap 'rm -rf "$work"' EXIT
 
@@ -29,12 +31,14 @@ case "$*" in
   *"-X DELETE"*"/rulesets/7") jq -c 'map(select(.id != 7))' "$at/rulesets" > "$at/new" && mv "$at/new" "$at/rulesets" ;;
   *"/rulesets?includes_parents=false"*) cat "$at/rulesets" ;;
   *"/pulls?"*) cat "$at/pulls" ;;
-  *"/check-runs"*) sha="${*#*commits/}"; cat "$at/runs-${sha%%/*}" ;;
+  *"/check-runs"*) all="$*"; sha="${all#*commits/}"; cat "$at/runs-${sha%%/*}" ;;
   *"/status") echo '{"statuses":[]}' ;;
   *) echo "gh: not in the stand-in: $*" >&2; exit 9 ;;
 esac
 S
-chmod 755 "$work/bin/gh"
+printf '#!/bin/sh\necho "2.1.400 (Claude Code)"\n' > "$work/bin/claude"
+for tool in t3 gitleaks shfmt; do printf '#!/bin/sh\nexit 0\n' > "$work/bin/$tool"; done
+chmod 755 "$work/bin/"*
 export PATH="$work/bin:$PATH" GITHUB_STANDIN="$work/github"
 
 fresh() {
