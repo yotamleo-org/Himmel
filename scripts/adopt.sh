@@ -358,7 +358,11 @@ retire_project_skill() {
     if blob="$(git -C "$TARGET" rev-parse -q --verify "HEAD:$f" 2>/dev/null)" && himmel_had_skill_text "$f" "$blob"; then RETIRED_GONE+=("$f"); fi
   elif skill_as_himmel_wrote_it "$f"; then
     run rm -f "$TARGET/$f" || return 1
-    if [[ $DRY_RUN -eq 0 ]]; then rmdir "$dir" 2>/dev/null || true; fi
+    if [[ $DRY_RUN -eq 1 ]]; then
+      echo "  would take out $f: the skill chief has its text now"
+      return 0
+    fi
+    rmdir "$dir" 2>/dev/null || true
     RETIRED_GONE+=("$f")
     echo "  took out $f: the skill chief has its text now"
   elif [[ -n "$(recorded_sha "$TARGET/$f")" ]]; then
