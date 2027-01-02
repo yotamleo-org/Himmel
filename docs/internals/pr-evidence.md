@@ -18,7 +18,7 @@ before-after run --on instabox --with scripts/config-ui/tests/e2e -- \
 before-after attach --pr <number>
 ```
 
-A change that shows only after a click needs a script of its own; the tool's example is a start. Look at the pictures before you attach them: they must show the change.
+`fleet` and `'fleet?tab=trends'` name the Fleet page, and `plain:` before a name (`plain:health`) shows the page as an install without the operator's view sees it. A change that shows only after a click needs a script of its own; the tool's example is a start. Look at the pictures before you attach them: they must show the change.
 
 **Code.** The command is the one test that fails before the change and passes after it. `--with` lays the new test over the old version, `--git` gives the copy a repository:
 
