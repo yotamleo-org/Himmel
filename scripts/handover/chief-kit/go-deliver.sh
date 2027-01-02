@@ -2,7 +2,7 @@
 # scripts/handover/chief-kit/go-deliver.sh - SOURCED, never run. The one owner of every fact a GO
 # delivery computes: the worker's token, the PR's worker, the worker's live session, the GO
 # message's wording and the line the chief sends it with.
-# go.sh words its GO message through it; go-batch.sh, auto-go.sh and relay-batch.sh call it too.
+# go.sh words its GO message through it; relay-batch.sh calls it too.
 #
 #   gd_token_usable <token>                       dash-joined parts, never NONCE-UNKNOWN
 #   gd_live_token <chief doc> <label>             the token of the one `## Live state` workers: span

@@ -26,6 +26,8 @@ chokepoint_seam_guard scripts/handover/chief-kit/tick.sh || exit 96
 { read -r himmel_state_mono0 _ </proc/uptime; } 2>/dev/null || himmel_state_mono0=
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=../../lib/flock.sh
+. "$HERE/../../lib/flock.sh"
 GH_READ_BIN="$HERE/../../lib/gh-read.sh"
 [ -f "$GH_READ_BIN" ] || GH_READ_BIN=gh
 
@@ -107,8 +109,6 @@ tick_section_refresh() {
     mkdir -p "${base%/*}" 2>/dev/null || return 0
     # shellcheck source=../../lib/portable-time.sh
     . "$HERE/../../lib/portable-time.sh"
-    # shellcheck source=../../lib/flock.sh
-    . "$HERE/../../lib/flock.sh"
     tried="$(portable_mtime "$base.tried")"
     [ $(( $(date +%s) - ${tried:-0} )) -ge "$gap" ] || return 0
     touch "$base.tried"
@@ -597,7 +597,7 @@ label the reviewer gate has not released, with the hold reason, plus `#<pr>:manu
 a head labelled by hand. The tick calls scripts/lib/cr-first-release.sh once per unreleased head
 from the same `gh pr list` read as prs= (no second list); a head that passes is released right
 there. CI_GO_GATE should stay off (ci.yml starts every job with the push): absent when the CI_GO_GATE repository variable is off or unset, or nothing is held; crfirst=?
-when the sweep outran its bound (the rest of TICK_DEADLINE_SEC, never under TICK_CRFIRST_FLOOR_SEC,
+when a pull request could not be read or the sweep outran its bound (the rest of TICK_DEADLINE_SEC, never under TICK_CRFIRST_FLOOR_SEC,
 default 20 s). A hard reviewer outage also prints one `ACTION cr-first ...` line per outage. Himmel's own repo
 only. chief-wait.sh does not wake on it.
 
@@ -953,16 +953,20 @@ holds_gh_paused() {
     printf '%s\n' "$line" >&2
 }
 
+realpath_m() {
+    realpath -m -- "$1" 2>/dev/null || python3 -I -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$1"  # gnu-ok: python3 is the fallback where realpath has no -m
+}
+
 pool_stale_file() {
     local doc="$1" mirror="$2"
     printf '%s/tick-pool-stale-%s.out\n' "${TICK_STATE_DIR:-${HOME:-/tmp}/.himmel/state}" \
-        "$(printf '%s\n%s' "$(realpath -m "$doc")" "$(realpath -m "$mirror")" | cksum | cut -d' ' -f1)"  # prim-ok: the doc and the mirror need not exist, which canon_path refuses; gnu-ok: chief kit is Linux-only
+        "$(printf '%s\n%s' "$(realpath_m "$doc")" "$(realpath_m "$mirror")" | cksum | cut -d' ' -f1)"  # prim-ok: the doc and the mirror need not exist, which canon_path refuses; gnu-ok: chief kit is Linux-only
 }
 
 pool_stale_serialized() {
     local doc="$1" repo="$2" file="$3" out="" holds=""
     shift 3
-    if mkdir -p "${file%/*}" 2>/dev/null && { exec 7>>"$file.lock"; } 2>/dev/null && flock -w "$(tick_bound 20)" 7; then  # prim-ok: a per-stale-file lock held for one producer run and its save; gnu-ok: chief kit is Linux-only
+    if mkdir -p "${file%/*}" 2>/dev/null && { exec 7>>"$file.lock"; } 2>/dev/null && himmel_flock -w "$(tick_bound 20)" 7; then  # prim-ok: a per-stale-file lock held for one producer run and its save; gnu-ok: chief kit is Linux-only
         [ "$#" -eq 0 ] || holds="$(timeout -k 2 "$(tick_bound 40)" bash "$HERE/tick.sh" "$@" 7>&- 2>/dev/null | sed -n 's/^pool-holds=/&/p')"  # gnu-ok: chief kit is Linux-only; swallow-ok: a failed step leaves no holds file, which pool_dispositions reads as unchecked
         case "$holds" in '' | 'pool-holds=?') [ "$#" -eq 0 ] || rm -f "$(pool_holds_file "$doc")" ;; esac
         out="$(timeout -k 2 "$(tick_bound 40)" bash "$HERE/tick.sh" --pool-stale --doc "$doc" --repo "$repo" --prior "$file" 7>&- 2>/dev/null)" || out=""  # gnu-ok: chief kit is Linux-only; swallow-ok: a failed read reads skip
@@ -981,7 +985,7 @@ pool_dispositions() {
     if [ -n "$1" ]; then
         psm="${NEXT_DISPATCH_MIRROR:-$tick_mirror_default}"
         psf="$(pool_stale_file "$1" "$psm")"
-        psm="$(realpath -m "$psm")"  # prim-ok: the mirror need not exist, which canon_path refuses; gnu-ok: chief kit is Linux-only
+        psm="$(realpath_m "$psm")"  # prim-ok: the mirror need not exist, which canon_path refuses; gnu-ok: chief kit is Linux-only
         ledger="$(holds_ledger "$1")"
         holds="$(pool_holds_file "$1")"
     fi
@@ -2005,7 +2009,7 @@ if [ "$stale_mode" -eq 1 ]; then
     ps_self=""; ps_mirror_real=""
     if [ -n "$DOC" ]; then
         ps_self="$(pool_stale_file "$DOC" "$ps_mirror")"
-        ps_mirror_real="$(realpath -m "$ps_mirror")"  # prim-ok: the mirror need not exist, which canon_path refuses; gnu-ok: chief kit is Linux-only
+        ps_mirror_real="$(realpath_m "$ps_mirror")"  # prim-ok: the mirror need not exist, which canon_path refuses; gnu-ok: chief kit is Linux-only
     fi
     pool_stale "$DOC" "$ps_mirror" "$REPO" "$ps_prior" "$ps_self" "$ps_mirror_real" "${DOC:+$(pool_holds_file "$DOC")}" "$(jira_project_key)"
     exit $?
@@ -3813,7 +3817,7 @@ if [ "${DEPENDABOT_AUTOLAND:-off}" = on ] && [ -f "$REPO/scripts/cr/dependabot-g
         dbot_m="$(stat -c %Y "$dbot_base.stamp" 2>/dev/null)" || dbot_m=""  # gnu-ok: console kit is Linux-only; swallow-ok: an unreadable stamp reads old
         case "$dbot_m" in '' | *[!0-9]*) ;; *) dbot_age=$(( $(date +%s) - dbot_m )) ;; esac
     fi
-    if [ "$dbot_age" -ge "$dbot_gap" ] && mkdir -p "$dbot_dir" 2>/dev/null && touch "$dbot_base.stamp" 2>/dev/null; then
+    if [ "$dbot_age" -ge "$dbot_gap" ] && type -P flock setsid >/dev/null && mkdir -p "$dbot_dir" 2>/dev/null && touch "$dbot_base.stamp" 2>/dev/null; then
         dbot_tmp="$dbot_base.log.$$"
         # shellcheck disable=SC2016  # $1..$3 expand in the inner shell, not here
         tick_detach bash -c 'cd "$1" || exit 0; setsid nohup flock -n -E 75 "$2.lock" bash "$1/scripts/cr/dependabot-go.sh" --sweep >"$3" 2>&1; case $? in 0) mv -f "$3" "$2.log" ;; 75) rm -f "$3" ;; *) mv -f "$3" "$2.err" ;; esac' _ "$REPO" "$dbot_base" "$dbot_tmp" >/dev/null  # prim-ok: Linux-only nonblocking lock; a per-pid tmp log, and only the tick reads the log
@@ -3952,7 +3956,7 @@ if [ -n "$console_doc" ] && [ -f "$console_doc" ] && [ -d "$nd_mirror" ]; then
         && read -r pd_fp_old < "$pd_base.fp" && [ "$pd_fp_old" = "$pd_fp" ] && touch "$pd_base.rows" 2>/dev/null; then
         pd_age=0
     fi
-    if [ "$pd_age" -ge "$pd_gap" ] && [ "${TICK_NO_SCAN:-0}" != 1 ] && mkdir -p "$pd_dir" 2>/dev/null; then
+    if [ "$pd_age" -ge "$pd_gap" ] && [ "${TICK_NO_SCAN:-0}" != 1 ] && type -P flock setsid >/dev/null && mkdir -p "$pd_dir" 2>/dev/null; then
         pd_args=(--dispositions --top 1000 --doc "$console_doc" --owners "$owner_keys" --queue)
         [ -z "$WORKERS_FROM" ] || pd_args+=(--workers-from "$WORKERS_FROM")
         # shellcheck disable=SC2016  # the inner script expands its own positional arguments
@@ -4054,7 +4058,7 @@ if [ -n "$console_doc" ] && [ -f "$console_doc" ]; then
         fi
     fi
     if [ "${TICK_BOARD_RENDER:-0}" = 1 ] && [ "$board_summary" != ok ] && [ "$emit_fp" = 0 ] && [ "$tick_fast" != 1 ] \
-        && command -v node >/dev/null 2>&1 && [ -f "$HERE/board.mjs" ]; then
+        && command -v node >/dev/null 2>&1 && type -P flock setsid >/dev/null && [ -f "$HERE/board.mjs" ]; then
         board_lock="${console_doc%.md}.board.lock"
         board_ran="$(stat -c %Y "$board_lock" 2>/dev/null)" || board_ran=0  # gnu-ok: chief kit is Linux-only; swallow-ok: never rendered reads old
         case "$board_ran" in '' | *[!0-9]*) board_ran=0 ;; esac
@@ -4775,7 +4779,7 @@ if [ -n "$crfirst_rows" ] && [ -z "${pr_read_failed:-}" ] && [ "$pr_repo" = "$RE
         *) cf_out="" ;;
     esac
     cf_val="$(printf '%s\n' "$cf_out" | sed -n 's/^crfirst=//p' | head -n 1)"
-    case "$cf_val" in "") ;; '?') crfirst_tail=" crfirst=?" ;; *[!0-9A-Za-z:,._#-]*) ;; *) crfirst_tail=" crfirst=$cf_val" ;; esac
+    case "$cf_val" in "") ;; '?') crfirst_tail=" crfirst=?" ;; *[!0-9A-Za-z:,._#-]*) crfirst_tail=" crfirst=?" ;; *) crfirst_tail=" crfirst=$cf_val" ;; esac
     crfirst_alerts="$(printf '%s\n' "$cf_out" | sed -n 's/^ALERT //p')"
 fi
 wakerstate_tail=""
@@ -5288,7 +5292,7 @@ ciguard_rc=1
 if [ -n "$ciguard_base" ]; then
     (
         exec 9>>"$ciguard_base.lock" || exit 73
-        flock -n 9 || exit $?  # prim-ok: a held lock only delays the queue a tick; gnu-ok: chief kit is Linux-only
+        himmel_flock -n 9 || exit $?  # prim-ok: a held lock only delays the queue a tick; gnu-ok: chief kit is Linux-only
         mv -f "$ciguard_base.alerts" "$ciguard_base.alerts.$$" || exit 1  # swallow-ok: no queue or failed move, retry next tick
     ) 2>/dev/null
     ciguard_rc=$?
