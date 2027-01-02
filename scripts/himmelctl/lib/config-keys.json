@@ -317,7 +317,7 @@
           "item": "Form of a clip",
           "title": "What a note from the bot looks like",
           "line": "Your own form for a note the Telegram bot saves. Unset means Himmel's own form.",
-          "help": "Write the note as you want it. Himmel fills in {{title}}, {{link}}, {{date}}, {{why}} (the words you sent with the link) and {{text}} (the text of a post on X). Empty the field to get Himmel's own form back. The form belongs to the vault, so it also counts for other projects that use the same one.",
+          "help": "Write the note as you want it. Himmel fills in {{title}}, {{link}}, {{date}}, {{why}} (the words you sent with the link) and {{text}} (the text of a post on X). Coming soon: a summary, tags and pictures. Empty the field to get Himmel's own form back. The form belongs to the vault, so it also counts for other projects that use the same one.",
           "input": "lines",
           "effect": "your next clip"
         }
