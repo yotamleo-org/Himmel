@@ -1,5 +1,5 @@
 // Promise: two bots on one computer each answer only their own people, one switched off leaves the other running, and a further bot gets none of the first one's rights, chats or key.
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -83,12 +83,13 @@ test("a bot that keeps failing is tried again and warned about once, and the oth
     let end: (code: number) => void;
     return { pid: 2, exited: new Promise<number>((r) => { end = r; }), kill: () => { killed.push(name); end(0); } };
   };
-  let rounds = 0;
+  let rounds = 0, tried = () => {};
+  const enough = new Promise<void>((r) => { tried = r; });
   const bots = makeBots({ on: () => on, start, changed: () => {}, warn: (n) => warned.push(n), now: () => 0,
-    wait: () => ++rounds < MAX_FAILS + 3 ? Promise.resolve() : new Promise(() => {}) });
+    wait: () => { if (++rounds < MAX_FAILS + 3) return Promise.resolve(); tried(); return new Promise(() => {}); } });
   bots.sync();
   bots.sync();
-  await Bun.sleep(20);
+  await enough;
   expect(started.filter((n) => n === "bad").length).toBe(MAX_FAILS + 3);
   expect([warned, started.filter((n) => n === "good").length, bots.pids()]).toEqual([["bad"], 1, [2]]);
   on = null;
@@ -109,7 +110,10 @@ out=$(printf '%s' "$last" | grep -o '/[^ ]*outbox\\.jsonl' | head -n 1)
 printf '{"text":"answer of %s"}\\n' "\${TELEGRAM_BOT:-first}" >> "$out"
 `;
 
-test("two bots run side by side, each for its own people; one switched off, the other goes on", async () => {
+describe("two bots at the same time", () => {
+  let home: string, side: { first: string[]; family: string[]; further: number | undefined }, off: { asked: number[]; family: number; first: number };
+  beforeAll(async () => {
+  home = realpathSync(mkdtempSync(join(tmpdir(), "two-bots-")));
   const sent: { key: string; chat: number; text: string }[] = [], asked: Record<string, number> = {};
   const queue: Record<string, { update_id: number }[]> = { "1:first": [], "2:family": [] };
   const server = Bun.serve({ port: 0, hostname: "127.0.0.1", idleTimeout: 60, fetch: async (req) => {
@@ -149,19 +153,18 @@ test("two bots run side by side, each for its own people; one switched off, the 
   settings(true);
   write("1:first", 41); write("2:family", 42); write("2:family", 41);
   const bridge = Bun.spawn([process.execPath, "supervisor.ts"], { cwd: import.meta.dir, stdin: "ignore", stdout: "ignore", stderr: Bun.file(join(home, "log")),
-    env: { PATH: `${bin}:${dirname(process.execPath)}:${process.env.PATH}`, HOME: home, LANG: "C.UTF-8", TMPDIR: process.env.TMPDIR ?? "/tmp", HANDOVER_DIR: join(home, "handovers"), HIMMEL_POLICY_FOLLOWS_HOME: "1",
+    env: { PATH: `${bin}:${dirname(process.execPath)}:${process.env.PATH}`, HOME: home, LANG: "C.UTF-8", TMPDIR: tmpdir(), HANDOVER_DIR: join(home, "handovers"), HIMMEL_POLICY_FOLLOWS_HOME: "1",
       HIMMEL_SECRETS_KEYRING: "off", TELEGRAM_BOT_TOKEN_FAMILY: "2:family", TELEGRAM_CLAUDE_MODEL: "haiku", MADE_UP_TELEGRAM: `http://127.0.0.1:${server.port}` } });
   const pidfile = join(home, ".claude", "handover", "bridge", "supervisor.pid");
   try {
     await until("both answers", () => answers("1:first").length > 0 && answers("2:family").length > 0);
-    expect([answers("1:first"), answers("2:family")]).toEqual([["41: answer of first"], ["42: answer of family"]]);
-    expect(parsePidfile(readFileSync(pidfile, "utf8"))?.bots?.length).toBe(1);
+    side = { first: answers("1:first"), family: answers("2:family"), further: parsePidfile(readFileSync(pidfile, "utf8"))?.bots?.length };
     settings(false);
     await until("the further bot to stop", () => parsePidfile(readFileSync(pidfile, "utf8"))?.bots === undefined);
     const before = asked["2:family"];
     write("2:family", 42); write("1:first", 41);
     await until("the second answer of the first bot", () => answers("1:first").length > 1);
-    expect([asked["2:family"], answers("2:family").length]).toEqual([before, 1]);
+    off = { asked: [before, asked["2:family"]], family: answers("2:family").length, first: answers("1:first").length };
     console.log(`two bots: ${answers("1:first").concat(answers("2:family")).join(" | ")}; the further bot was switched off, the first one went on`);
   } finally {
     const rec = existsSync(pidfile) ? parsePidfile(readFileSync(pidfile, "utf8")) : null;
@@ -169,5 +172,13 @@ test("two bots run side by side, each for its own people; one switched off, the 
     for (const pid of [rec?.poller, ...(rec?.bots ?? [])]) if (pid) { try { process.kill(pid, "SIGKILL"); } catch {} }
     await bridge.exited;
     server.stop(true);
+    rmSync(home, { recursive: true, force: true });
   }
-}, 120_000);
+  }, 120_000);
+  test("each answers only its own people", () => {
+    expect(side).toEqual({ first: ["41: answer of first"], family: ["42: answer of family"], further: 1 });
+  });
+  test("one switched off reads nothing more, and the other goes on", () => {
+    expect(off).toEqual({ asked: [off.asked[0], off.asked[0]], family: 1, first: 2 });
+  });
+});
