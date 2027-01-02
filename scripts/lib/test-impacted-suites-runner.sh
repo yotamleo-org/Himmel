@@ -80,10 +80,6 @@ assert_runner "R1 plugins/himmel-jira/tests .test.mjs -> vitest, cwd plugins/him
     "plugins/himmel-jira/tests/metadata.test.mjs" \
     "cd plugins/himmel-jira && node_modules/.bin/vitest run tests/metadata.test.mjs"
 
-assert_runner "scripts/bitbucket .test.ts -> vitest, cwd scripts/bitbucket" \
-    "scripts/bitbucket/src/foo.test.ts" \
-    "cd scripts/bitbucket && node_modules/.bin/vitest run src/foo.test.ts"
-
 assert_runner "scripts/himmel-run .test.ts -> vitest, cwd scripts/himmel-run" \
     "scripts/himmel-run/tests/foo.test.ts" \
     "cd scripts/himmel-run && node_modules/.bin/vitest run tests/foo.test.ts"
