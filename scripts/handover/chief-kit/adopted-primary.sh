@@ -36,11 +36,11 @@ dir="${1:-}"
 command -v node >/dev/null 2>&1 || exit 1
 
 abs="$(cd -P "$dir" 2>/dev/null && pwd -P)" || exit 1
-top="$(git -C "$abs" rev-parse --show-toplevel 2>/dev/null)" || top="" # swallow-ok: empty top fails the match
-top="$(cd -P "$top" 2>/dev/null && pwd -P)" || top="" # swallow-ok: same, an unresolvable top is never matched
-harness_common="$(git -C "$(dirname "$0")" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || harness_common="" # swallow-ok: no harness root, no registry, no match
-harness_root="$(cd -P "$harness_common/.." 2>/dev/null && pwd -P)" || harness_root="" # swallow-ok: same
-origin_url="$(git -C "$abs" remote get-url origin 2>/dev/null)" || origin_url="" # swallow-ok: no origin is no adopter match
+top="$(git -C "$abs" rev-parse --show-toplevel 2>/dev/null)" || top=""
+top="$(cd -P "$top" 2>/dev/null && pwd -P)" || top=""
+harness_common="$(git -C "$(dirname "$0")" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || harness_common=""
+harness_root="$(cd -P "$harness_common/.." 2>/dev/null && pwd -P)" || harness_root=""
+origin_url="$(git -C "$abs" remote get-url origin 2>/dev/null)" || origin_url=""
 
 [ -n "$top" ] && [ "$top" = "$abs" ] && [ -n "$harness_root" ] && [ "$abs" != "$harness_root" ] || exit 1
 WT_URL="$origin_url" WT_REG="$harness_root/scripts/guardrails/himmel-adapters.json" node -e '

@@ -3010,6 +3010,31 @@ exit 1''')
         self.assertIn('one', self.anchor_attempts())
         self.assertEqual(self.ended_rows(), [])
 
+    def archive_manifest(self):
+        other = self.bucket / 'other.fleet.json'
+        shutil.copy(self.m, other)
+        archive = self.bucket / 'archive' / '2026-11'
+        archive.mkdir(parents=True)
+        shutil.move(self.m, archive / self.m.name)
+        return other
+
+    def test_an_attempt_whose_own_manifest_was_archived_is_ended_with_another_one_of_the_family(self):
+        self.active()
+        self.launched()
+        other = self.archive_manifest()
+        p = self.call('attempt', 'end', other, '--attempt-id', 'one', '--reason', 'archived')
+        self.assertEqual(json.loads(p.stdout), {'phase': 'refused', 'cause': 'ended-by-id'})
+        self.assertNotIn('one', self.anchor_attempts())
+        self.assertEqual(len(self.ended_rows()), 1)
+
+    def test_a_living_worker_whose_manifest_was_archived_is_still_refused(self):
+        self.active()
+        self.launched(dead=False)
+        p = self.call('attempt', 'end', self.archive_manifest(), '--attempt-id', 'one', '--reason', 'archived', ok=False)
+        self.assertIn('owner is not proven dead', p.stderr)
+        self.assertIn('one', self.anchor_attempts())
+        self.assertEqual(self.ended_rows(), [])
+
     def test_a_second_end_of_the_same_id_is_refused_and_writes_no_second_row(self):
         self.active()
         self.launched()
