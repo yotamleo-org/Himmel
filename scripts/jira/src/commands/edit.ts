@@ -160,101 +160,134 @@ function adfText(node: unknown): string {
   return walk(node).replace(/\s+/g, ' ').trim();
 }
 
-function verifyReadBack(
+function formatMismatch(key: string, label: string, requested: string, actual: string | undefined): string {
+  return (
+    `Edit ${key}: ${label} was not changed — requested '${requested}' but the issue ` +
+    `still reads '${actual || 'none'}' after the PUT.`
+  );
+}
+
+function sameIgnoreCase(a: string | undefined, b: string): boolean {
+  return a?.toLowerCase() === b.toLowerCase();
+}
+
+function verifyFieldReadBack(
   key: string,
   o: EditOptions,
   sent: Record<string, unknown>,
   got: Record<string, unknown>,
 ): string[] {
   const out: string[] = [];
-  const bad = (label: string, requested: string, actual: string | undefined): void => {
-    out.push(
-      `Edit ${key}: ${label} was not changed — requested '${requested}' but the issue ` +
-        `still reads '${actual || 'none'}' after the PUT.`,
-    );
-  };
-  const same = (a: string | undefined, b: string): boolean => a?.toLowerCase() === b.toLowerCase();
-  const labels = Array.isArray(got['labels']) ? (got['labels'] as string[]) : [];
-  const versions = Array.isArray(got['fixVersions'])
-    ? (got['fixVersions'] as Array<{ name?: string }>).map((v) => v.name ?? '')
-    : [];
-
   if (o.priority) {
     const actual = (got['priority'] as { name?: string } | null | undefined)?.name;
-    if (!same(actual, o.priority)) bad('priority', o.priority, actual);
+    if (!sameIgnoreCase(actual, o.priority)) out.push(formatMismatch(key, 'priority', o.priority, actual));
   }
   const sev = severityField();
   if (o.severity && sev) {
     const actual = (got[sev] as { value?: string } | null | undefined)?.value;
-    if (!same(actual, o.severity)) bad('severity', o.severity, actual);
+    if (!sameIgnoreCase(actual, o.severity)) out.push(formatMismatch(key, 'severity', o.severity, actual));
   }
   if (o.sector !== undefined) {
     const want = (sent[requireSectorField()] as { value: string }).value;
     const actual = sectorOf(got);
-    if (actual !== want) bad('sector', want, actual);
+    if (actual !== want) out.push(formatMismatch(key, 'sector', want, actual));
   }
   if (o.title !== undefined) {
     const actual = got['summary'] as string | undefined;
-    if (actual?.trim() !== o.title.trim()) bad('title', o.title, actual);
+    if (actual?.trim() !== o.title.trim()) out.push(formatMismatch(key, 'title', o.title, actual));
   }
   if (writesBody(o)) {
     const want = adfText(sent['description']);
     const actual = adfText(got['description']);
-    if (actual !== want) bad('description', want, actual);
+    if (actual !== want) out.push(formatMismatch(key, 'description', want, actual));
   }
-  if (proofFlags(o)) {
-    const read = readProofMeta(got['description']);
-    const invalid = (name: string): string => read.invalid.filter((l) => l.startsWith(name)).join('; ');
-    if (o.needsModelCall !== undefined && (read.needs_model_call !== o.needsModelCall || invalid('needs_model_call'))) {
-      bad('needs_model_call', o.needsModelCall ? 'yes' : 'no', invalid('needs_model_call') || (read.needs_model_call === null ? undefined : read.needs_model_call ? 'yes' : 'no'));
-    }
-    const named = namesProofTarget(got['description']);
-    if (o.proofTarget !== undefined && (read.proof_target !== o.proofTarget || invalid('proof_target') || !named)) {
-      bad('proof_target', o.proofTarget, invalid('proof_target') || (named ? read.proof_target : undefined));
-    }
+  return out;
+}
+
+function verifyProofReadBack(key: string, o: EditOptions, got: Record<string, unknown>): string[] {
+  if (!proofFlags(o)) return [];
+  const out: string[] = [];
+  const read = readProofMeta(got['description']);
+  const invalid = (name: string): string => read.invalid.filter((l) => l.startsWith(name)).join('; ');
+  if (o.needsModelCall !== undefined && (read.needs_model_call !== o.needsModelCall || invalid('needs_model_call'))) {
+    out.push(formatMismatch(
+      key,
+      'needs_model_call',
+      o.needsModelCall ? 'yes' : 'no',
+      invalid('needs_model_call') || (read.needs_model_call === null ? undefined : read.needs_model_call ? 'yes' : 'no'),
+    ));
   }
-  if (o.parent) {
-    const actual = (got['parent'] as { key?: string } | null | undefined)?.key;
-    if (!same(actual, o.parent)) bad('parent', o.parent, actual);
+  const named = namesProofTarget(got['description']);
+  if (o.proofTarget !== undefined && (read.proof_target !== o.proofTarget || invalid('proof_target') || !named)) {
+    out.push(formatMismatch(key, 'proof_target', o.proofTarget, invalid('proof_target') || (named ? read.proof_target : undefined)));
   }
+  return out;
+}
+
+function verifyLabelReadBack(key: string, o: EditOptions, got: Record<string, unknown>): string[] {
+  const out: string[] = [];
+  const labels = Array.isArray(got['labels']) ? (got['labels'] as string[]) : [];
   if (o.labels !== undefined) {
     const want = parseLabels(o.labels);
     if (new Set(want).size !== new Set(labels).size || !want.every((l) => labels.includes(l))) {
-      bad('labels', want.join(', '), labels.join(', '));
+      out.push(formatMismatch(key, 'labels', want.join(', '), labels.join(', ')));
     }
   }
   if (o.addLabels !== undefined) {
     const want = parseLabels(o.addLabels);
-    if (!want.every((l) => labels.includes(l))) bad('add-labels', want.join(', '), labels.join(', '));
+    if (!want.every((l) => labels.includes(l))) out.push(formatMismatch(key, 'add-labels', want.join(', '), labels.join(', ')));
   }
   if (o.removeLabels !== undefined) {
     const want = parseLabels(o.removeLabels);
-    if (!Array.isArray(got['labels'])) bad('remove-labels', `without ${want.join(', ')}`, 'labels not returned');
-    else if (want.some((l) => labels.includes(l))) bad('remove-labels', `without ${want.join(', ')}`, labels.join(', '));
+    if (!Array.isArray(got['labels'])) out.push(formatMismatch(key, 'remove-labels', `without ${want.join(', ')}`, 'labels not returned'));
+    else if (want.some((l) => labels.includes(l))) out.push(formatMismatch(key, 'remove-labels', `without ${want.join(', ')}`, labels.join(', ')));
   }
   if (o.phase !== undefined) {
     const want = o.phase === 'none' ? [] : [`phase:${o.phase}`];
     const phases = labels.filter(isPhaseLabel);
     if (!Array.isArray(got['labels']) || phases.length !== want.length || !want.every((l) => phases.includes(l))) {
-      bad('phase', want[0] ?? 'no phase label', Array.isArray(got['labels']) ? phases.join(', ') : 'labels not returned');
+      out.push(formatMismatch(key, 'phase', want[0] ?? 'no phase label', Array.isArray(got['labels']) ? phases.join(', ') : 'labels not returned'));
     }
   }
+  return out;
+}
+
+function verifyVersionReadBack(key: string, o: EditOptions, got: Record<string, unknown>): string[] {
+  const out: string[] = [];
+  const versions = Array.isArray(got['fixVersions'])
+    ? (got['fixVersions'] as Array<{ name?: string }>).map((v) => v.name ?? '')
+    : [];
   if (o.fixVersion !== undefined) {
     if (versions.length !== 1 || versions[0] !== o.fixVersion) {
-      bad('fix-version', o.fixVersion, versions.join(', '));
+      out.push(formatMismatch(key, 'fix-version', o.fixVersion, versions.join(', ')));
     }
   }
   if (o.addFixVersion !== undefined && !versions.includes(o.addFixVersion)) {
-    bad('add-fix-version', o.addFixVersion, versions.join(', '));
+    out.push(formatMismatch(key, 'add-fix-version', o.addFixVersion, versions.join(', ')));
   }
   if (o.affectsVersion !== undefined) {
     const affects = Array.isArray(got['versions'])
       ? (got['versions'] as Array<{ name?: string }>).map((v) => v.name ?? '')
       : [];
     if (affects.length !== 1 || affects[0] !== o.affectsVersion) {
-      bad('affects-version', o.affectsVersion, affects.join(', '));
+      out.push(formatMismatch(key, 'affects-version', o.affectsVersion, affects.join(', ')));
     }
   }
+  return out;
+}
+
+function verifyReadBack(
+  key: string,
+  o: EditOptions,
+  sent: Record<string, unknown>,
+  got: Record<string, unknown>,
+): string[] {
+  const out = [...verifyFieldReadBack(key, o, sent, got), ...verifyProofReadBack(key, o, got)];
+  if (o.parent) {
+    const actual = (got['parent'] as { key?: string } | null | undefined)?.key;
+    if (!sameIgnoreCase(actual, o.parent)) out.push(formatMismatch(key, 'parent', o.parent, actual));
+  }
+  out.push(...verifyLabelReadBack(key, o, got), ...verifyVersionReadBack(key, o, got));
   return out;
 }
 
@@ -455,6 +488,113 @@ async function fetchEditReadBack(
   return got;
 }
 
+function checkEditSessionGuards(options: EditOptions): void {
+  const bridge = process.env['HIMMEL_BRIDGE_SESSION'] === '1' && ancestorValue('HIMMEL_BRIDGE_SESSION') === '1';
+  const agent = agentSession();
+  const selfTag = operatorDirectedRefusal(options.labels, bridge, 'edit', agent) ?? operatorDirectedRefusal(options.addLabels, bridge, 'edit', agent);
+  if (selfTag !== undefined) throw new Error(`jira edit: ${selfTag}`);
+  const phaseRefusal = phaseUsage(options);
+  if (phaseRefusal !== undefined) {
+    console.error(phaseRefusal);
+    process.exit(2);
+  }
+}
+
+async function checkEditVersionGate(
+  key: string,
+  options: EditOptions & { gate?: string; chiefOverride?: string; decision?: string; words?: string },
+) {
+  if (options.fixVersion !== undefined) {
+    await assertVersionExists(projectFromKey(key), options.fixVersion);
+  }
+  if (options.addFixVersion !== undefined) {
+    await assertVersionExists(projectFromKey(key), options.addFixVersion);
+  }
+  const target = options.fixVersion ?? options.addFixVersion;
+  const decision = editDecision(key, options);
+  if (options.gate !== undefined) assertIntakeGate(options.gate);
+  let overrideReason: string | undefined;
+  const override = chiefOverrideOf(options);
+  if (override !== undefined) {
+    overrideReason = checkConsoleOverride(override);
+    if (target === undefined) throw new Error('--chief-override needs the --fix-version or --add-fix-version to admit into');
+  }
+  const admission =
+    target === undefined
+      ? undefined
+      : await checkIntakeGate(projectFromKey(key), [{ name: target }], {
+          gate: options.gate,
+          override: overrideReason !== undefined,
+        });
+  return { target, decision, overrideReason, admission };
+}
+
+async function buildEditPutBody(
+  key: string,
+  options: EditOptions,
+  fields: Record<string, unknown>,
+  dropFixVersions: string[],
+  appended: Appended | undefined,
+): Promise<{ fields?: Record<string, unknown>; update?: Record<string, unknown> }> {
+  const body: { fields?: Record<string, unknown>; update?: Record<string, unknown> } = {};
+  if (Object.keys(fields).length > 0) body.fields = fields;
+  const update: Record<string, unknown> = {};
+  const labelOps = [
+    ...(options.removeLabels !== undefined ? buildRemoveLabelsUpdate(options.removeLabels).labels : []),
+    ...(options.addLabels !== undefined ? buildAddLabelsUpdate(options.addLabels).labels : []),
+  ];
+  if (labelOps.length > 0) update['labels'] = labelOps;
+  if (options.addFixVersion !== undefined) {
+    Object.assign(update, buildFixVersionBody('add', options.addFixVersion).update);
+  }
+  if (dropFixVersions.length > 0) {
+    update['fixVersions'] = dropFixVersions.map((name) => ({ remove: { name } }));
+  }
+  const current = touchesContract(options) ? await checkEditContract(key, options, appended) : [];
+  if (options.phase !== undefined) {
+    const nextOps = [...((update['labels'] as unknown[] | undefined) ?? []), ...phaseSwap(current, options.phase as Phase | 'none').labels];
+    if (nextOps.length > 0) update['labels'] = nextOps;
+  }
+  if (Object.keys(update).length > 0) body.update = update;
+  return body;
+}
+
+function droppedVersionMismatches(key: string, dropFixVersions: string[], readBackVersions: unknown): string[] {
+  if (dropFixVersions.length === 0) return [];
+  if (!Array.isArray(readBackVersions)) {
+    return [
+      `Edit ${key}: fix-version was not changed — requested removal of '${dropFixVersions.join(', ')}' but the read-back carried no fixVersions list, so the removal is unproven.`,
+    ];
+  }
+  const stillThere = dropFixVersions.filter((name) => (readBackVersions as Array<{ name?: string }>).some((v) => v.name === name));
+  if (stillThere.length === 0) return [];
+  return [
+    `Edit ${key}: fix-version was not changed — requested removal of '${stillThere.join(', ')}' but the issue still carries it after the PUT.`,
+  ];
+}
+
+async function recordEditLanding(
+  key: string,
+  target: string,
+  gate: string | undefined,
+  overrideReason: string | undefined,
+  admission: Awaited<ReturnType<typeof checkIntakeGate>>,
+): Promise<void> {
+  try {
+    if (overrideReason !== undefined) appendAdmission({ version: target, key, kind: 'override', reason: overrideReason });
+    if (admission) appendAdmission({ ...admission, key });
+  } catch (e) {
+    console.error(`Edited ${key} but writing the admissions ledger row failed: ${(e as Error).message}`);
+    process.exit(1);
+  }
+  for (const l of fileArrival(key, [target], {
+    mechanism: mechanismOf(undefined),
+    ...(gate !== undefined ? { gate } : {}),
+    ...(overrideReason !== undefined ? { evidence: { chief_override: overrideReason } } : {}),
+  })) console.error(l.startsWith('ARRIVAL-UNFILED') ? `WARN: ${l}` : l);
+  await placeBacklog(key, 'To Do');
+}
+
 export function registerEdit(program: Command): void {
   program
     .command('edit <key>')
@@ -536,15 +676,7 @@ export function registerEdit(program: Command): void {
     .option('--words <text>', 'The operator\'s exact words in that decision file')
     .option('--by <O-id>', 'The operator record a version change carries out; an edit that takes the ticket out of an open declared version needs it')
     .action(async (key: string, options: EditOptions & { desc?: string; descFile?: string; gate?: string; chiefOverride?: string; residualOf?: string; by?: string; decision?: string; words?: string }) => {
-      const bridge = process.env['HIMMEL_BRIDGE_SESSION'] === '1' && ancestorValue('HIMMEL_BRIDGE_SESSION') === '1';
-      const agent = agentSession();
-      const selfTag = operatorDirectedRefusal(options.labels, bridge, 'edit', agent) ?? operatorDirectedRefusal(options.addLabels, bridge, 'edit', agent);
-      if (selfTag !== undefined) throw new Error(`jira edit: ${selfTag}`);
-      const phaseRefusal = phaseUsage(options);
-      if (phaseRefusal !== undefined) {
-        console.error(phaseRefusal);
-        process.exit(2);
-      }
+      checkEditSessionGuards(options);
       readBodies(options);
       const dropFixVersions = options.residualOf === undefined ? [] : await stampResidual(key, options);
       if (options.affectsVersion !== undefined) {
@@ -553,48 +685,8 @@ export function registerEdit(program: Command): void {
       const fields = buildEditFields(options, options.sector !== undefined ? await sectorOptions() : []);
       const appended = options.appendSection === undefined ? undefined : await appendToDescription(key, options.appendSection, fields);
       if (proofFlags(options)) await setProofMeta(key, options, fields);
-      if (options.fixVersion !== undefined) {
-        await assertVersionExists(projectFromKey(key), options.fixVersion);
-      }
-      if (options.addFixVersion !== undefined) {
-        await assertVersionExists(projectFromKey(key), options.addFixVersion);
-      }
-      const target = options.fixVersion ?? options.addFixVersion;
-      const decision = editDecision(key, options);
-      if (options.gate !== undefined) assertIntakeGate(options.gate);
-      let overrideReason: string | undefined;
-      const override = chiefOverrideOf(options);
-      if (override !== undefined) {
-        overrideReason = checkConsoleOverride(override);
-        if (target === undefined) throw new Error('--chief-override needs the --fix-version or --add-fix-version to admit into');
-      }
-      const admission =
-        target === undefined
-          ? undefined
-          : await checkIntakeGate(projectFromKey(key), [{ name: target }], {
-              gate: options.gate,
-              override: overrideReason !== undefined,
-            });
-      const body: { fields?: Record<string, unknown>; update?: Record<string, unknown> } = {};
-      if (Object.keys(fields).length > 0) body.fields = fields;
-      const update: Record<string, unknown> = {};
-      const labelOps = [
-        ...(options.removeLabels !== undefined ? buildRemoveLabelsUpdate(options.removeLabels).labels : []),
-        ...(options.addLabels !== undefined ? buildAddLabelsUpdate(options.addLabels).labels : []),
-      ];
-      if (labelOps.length > 0) update['labels'] = labelOps;
-      if (options.addFixVersion !== undefined) {
-        Object.assign(update, buildFixVersionBody('add', options.addFixVersion).update);
-      }
-      if (dropFixVersions.length > 0) {
-        update['fixVersions'] = dropFixVersions.map((name) => ({ remove: { name } }));
-      }
-      const current = touchesContract(options) ? await checkEditContract(key, options, appended) : [];
-      if (options.phase !== undefined) {
-        const labelOps = [...((update['labels'] as unknown[] | undefined) ?? []), ...phaseSwap(current, options.phase as Phase | 'none').labels];
-        if (labelOps.length > 0) update['labels'] = labelOps;
-      }
-      if (Object.keys(update).length > 0) body.update = update;
+      const { target, decision, overrideReason, admission } = await checkEditVersionGate(key, options);
+      const body = await buildEditPutBody(key, options, fields, dropFixVersions, appended);
       if (body.fields !== undefined || body.update !== undefined) {
         await checkParkedBug(key, options, dropFixVersions.length > 0, decision);
         if (target !== undefined) await placeBacklog(key, 'To Do', false);
@@ -604,36 +696,14 @@ export function registerEdit(program: Command): void {
       const names = [...new Set([...readBackFieldNames(options), ...(dropFixVersions.length > 0 ? ['fixVersions'] : [])])];
       if (names.length > 0) {
         const got = await fetchEditReadBack(key, names, options.fixVersion);
-        const mismatches = verifyReadBack(key, options, fields, got.fields ?? {});
-        const readBackVersions = got.fields?.['fixVersions'];
-        const stillThere = Array.isArray(readBackVersions)
-          ? dropFixVersions.filter((name) => (readBackVersions as Array<{ name?: string }>).some((v) => v.name === name))
-          : dropFixVersions;
-        if (dropFixVersions.length > 0 && !Array.isArray(readBackVersions)) {
-          mismatches.push(
-            `Edit ${key}: fix-version was not changed — requested removal of '${dropFixVersions.join(', ')}' but the read-back carried no fixVersions list, so the removal is unproven.`,
-          );
-        } else if (stillThere.length > 0) {
-          mismatches.push(
-            `Edit ${key}: fix-version was not changed — requested removal of '${stillThere.join(', ')}' but the issue still carries it after the PUT.`,
-          );
-        }
+        const mismatches = [
+          ...verifyReadBack(key, options, fields, got.fields ?? {}),
+          ...droppedVersionMismatches(key, dropFixVersions, got.fields?.['fixVersions']),
+        ];
         const landed = Array.isArray(got.fields?.['fixVersions']) &&
           (got.fields['fixVersions'] as Array<{ name?: string }>).some((v) => v.name === target);
         if (target !== undefined && landed) {
-          try {
-            if (overrideReason !== undefined) appendAdmission({ version: target, key, kind: 'override', reason: overrideReason });
-            if (admission) appendAdmission({ ...admission, key });
-          } catch (e) {
-            console.error(`Edited ${key} but writing the admissions ledger row failed: ${(e as Error).message}`);
-            process.exit(1);
-          }
-          for (const l of fileArrival(key, [target], {
-            mechanism: mechanismOf(undefined),
-            ...(options.gate !== undefined ? { gate: options.gate } : {}),
-            ...(overrideReason !== undefined ? { evidence: { chief_override: overrideReason } } : {}),
-          })) console.error(l.startsWith('ARRIVAL-UNFILED') ? `WARN: ${l}` : l);
-          await placeBacklog(key, 'To Do');
+          await recordEditLanding(key, target, options.gate, overrideReason, admission);
         }
         if (mismatches.length > 0) throw new Error(mismatches.join('\n'));
       }

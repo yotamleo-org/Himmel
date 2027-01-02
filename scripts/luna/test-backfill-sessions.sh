@@ -152,7 +152,7 @@ setup_projects_dir "$PROJ_ROOT" "$REPO" "$VAULT"
 
 out0=$(PATH="$SCRIPT_DIR/../hooks/testdata/scanner:$PATH" GITLEAKS_STUB_RC=1 GITLEAKS_STUB_OUT='[{"Secret":' bash "$BACKFILL" \
     --projects-dir "$PROJ_ROOT" --project "$REPO" --state-file "$STATE_FILE" --vault-registry "$VAULT_REG" 2>&1)
-assert_contains "an unreadable report of the secret scan is named" "the secret scan did not work, no note for" "$out0"
+assert_contains "an unreadable report of the secret scan is named" "the secret scan or the check for folders to leave out did not work, no note for" "$out0"
 if [ -z "$(find "$VAULT" -type f -name '*.md')" ]; then pass "and no note is written, so the next run tries again"; else fail "a note was written with an unreadable report of the secret scan"; fi
 
 out1=$(bash "$BACKFILL" \
