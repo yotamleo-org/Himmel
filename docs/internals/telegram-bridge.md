@@ -137,7 +137,8 @@ interactive runs (no dev-channel load, no prompt to hang on).
   (restart-on-exit + backoff + a circuit-breaker on repeated immediate
   crashes). No claude session to manage.
 - **bus** (`scripts/telegram/bus.ts`) — the file substrate under
-  `~/.claude/handover/bridge/`: `inbound.jsonl`, `offset`, and
+  `~/.claude/handover/bridge/`: `inbound.jsonl`, `offset`,
+  `seen.json` (who wrote, without the words; poller only) and
   `sessions/<S>/{inbox,outbox,context,meta}`. Single-writer-per-file
   (meta = poller only; outbox = run only; inbox = poller only;
   context = run only); readers use a sibling byte-cursor (`atomicWrite`) and

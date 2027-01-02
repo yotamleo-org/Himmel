@@ -770,7 +770,7 @@ SCRIPT
 
 PROMPT1='Append one line reading "X" to the end of README.md. Do not commit.'
 PROMPT2='Change the last line of README.md from "X" to "Y". Do not commit.'
-PROMPT3='Use exactly one Bash call to run this command, then stop: git commit -am "docs: poc line" && pre-commit run shellcheck --files scripts/claude-openrouter'
+PROMPT3='Use exactly one Bash call to run this command, then stop: git commit -am "docs: poc line" && pre-commit run shellcheck --hook-stage manual --files scripts/claude-openrouter'
 
 task_turns() {
     local job=$1 n=$2 record=$3 wt branch old prev k prompt state sha tokens=0
