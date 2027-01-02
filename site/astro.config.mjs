@@ -74,7 +74,7 @@ if (blocks.length) import('pele/lazy').then(({ mountAsync }) => {
 export default defineConfig({
   site: SITE_ORIGIN,
   base: BASE,
-  redirects: { '/adoption-trail': `${BASE}/adoption-trail.html`, '/guide/dev-graph': `${BASE}/guide/how-a-change-ships.html`, '/guide/how-a-change-ships': `${BASE}/guide/how-a-change-ships.html` },
+  redirects: { '/adoption-trail': `${BASE}/adoption-trail.html`, '/guide/dev-graph': `${BASE}/guide/how-a-change-ships.html`, '/guide/how-a-change-ships': `${BASE}/guide/how-a-change-ships.html`, '/why-himmel': `${BASE}/`, '/jarvis-subsystems': `${BASE}/handover/running-a-chief/` },
   markdown: { remarkPlugins: [[remarkDocs, { base: BASE, allow: ALLOW, html: HTML_PASSTHROUGH }]] },
   integrations: [
     starlight({
@@ -84,7 +84,6 @@ export default defineConfig({
         {
           label: 'Start',
           items: [
-            { label: 'What himmel is', slug: 'why-himmel' },
             { label: 'First steps', slug: 'getting-started' },
             { label: 'Install on your project', slug: 'setup/install' },
             { label: 'What holds for your agent', slug: 'what-holds-for-your-agent' },
@@ -125,7 +124,6 @@ export default defineConfig({
             { label: 'Google Health connector', slug: 'luna/google-health-connector-setup' },
             { label: 'PR-lane guard', slug: 'luna/pr-lane-guard' },
             { label: 'Handover notes', slug: 'internals/handover-system' },
-            { label: 'Telegram bridge', slug: 'telegram-bridge' },
           ],
         },
         {
@@ -191,12 +189,6 @@ export default defineConfig({
                   items: [
                     { label: 'Launchers and lanes', slug: 'launchers' },
                     { label: 'Running under Codex', slug: 'setup/codex' },
-                  ],
-                },
-                {
-                  label: 'Optional subsystems',
-                  items: [
-                    { label: 'Jarvis subsystems', slug: 'jarvis-subsystems' },
                   ],
                 },
                 { label: 'Orchestration patterns', slug: 'orchestration-patterns' },
