@@ -808,6 +808,24 @@ test('a row with a secret is left out by its number, the others are written', { 
   assert.equal(s.rows('list').find((x) => x.body.text === 'ledger').body.lost, '1');
 });
 
+test("a point of the operator's list with a secret is counted, the others are written, and the next clean run clears the count", { skip: spawnSync('gitleaks', ['version']).error ? 'gitleaks is not installed' : false }, () => {
+  const token = `ghp_${'a1B2c3D4e5F6'.repeat(3)}`, points = (rest) => `## Now\n1. **Swap the account.** Then say so.\n2. **Try it once.** ${rest}\n`;
+  const s = sandbox({ 'work-import.json': CONF, 'needs.md': points(`Use ${token}`), 'ledger.jsonl': [piece('L1')] });
+  const lost = () => Object.fromEntries(s.rows('list').map((x) => [x.body.text, x.body.lost])), open = () => s.rows('need').map((x) => x.body.text);
+  s.cli('enable');
+  const r = s.run();
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /1 refused by the secret scan: one need/);
+  assert.ok(!(r.stderr + r.stdout).includes(token));
+  assert.deepEqual([open(), lost()], [['Swap the account'], { ledger: '0', needs: '1' }]);
+  s.put('needs.md', points('Use the new one.'));
+  assert.equal(s.run().status, 0);
+  assert.deepEqual([open(), lost()], [['Swap the account', 'Try it once'], { ledger: '0', needs: '0' }]);
+  s.put('needs.md', points(`Now use ${token}`));
+  assert.equal(s.run().status, 1);
+  assert.deepEqual([open(), lost()], [['Swap the account', 'Try it once'], { ledger: '0', needs: '1' }]);
+});
+
 test('a point keeps its commands and its line breaks', () => {
   const [, two, , four] = needRows(NEEDS);
   assert.equal(two.data.todo, `In a terminal: \`cd ~/work\`, then type:${BREAK}\`echo probe > /nonexistent/file\``);

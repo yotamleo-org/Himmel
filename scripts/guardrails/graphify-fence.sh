@@ -282,10 +282,6 @@
 #       marked ancestor.
 #   (b) `$GRAPHIFY update ...` - variable indirection of the binary itself is
 #       out of static reach and is NOT fenced.
-#   (c) PowerShell - the hook routes PowerShell commands here too, but they are
-#       parsed with POSIX word-splitting; a PowerShell-only quoting/escaping
-#       form can mis-parse. Mis-parses land safe-direction (a mis-split path-like
-#       token is unclassifiable -> DENY, not a silent allow).
 #   (e) `.graphify-corpus` is origin-BLIND: a scratchpad copy carries no proof of
 #       where it came from, so a marker mis-declaration is possible and accepted.
 #       The load-bearing PHI guard is parity_guard / the file-tool fence, not this

@@ -21,7 +21,7 @@ cat > "$tmp/bin/uv" <<'STUB'
 #!/usr/bin/env bash
 case "$*" in
   *transcribe.py*)
-    if [ -n "${X_TEST_NO_AUDIO:-}" ]; then exit 0; fi
+    if [ -n "${X_TEST_NO_AUDIO:-}${X_TEST_NO_SPEECH:-}" ]; then exit 0; fi
     if [ -n "${X_TEST_WHISPER_FAIL:-}" ]; then
       [ -n "${X_TEST_HOLD_SNAP:-}" ] && [ -n "${X_TEST_HOLD_PATH:-}" ] && cp "$X_TEST_HOLD_PATH" "$X_TEST_HOLD_SNAP" 2>/dev/null || true
       exit 1
@@ -323,6 +323,22 @@ assert "soundless clip carries pending-digest marker" ok "$a"
 found="$(find "$VG" \( -name '*.mp4' -o -name '*.wav' \) 2>/dev/null)"
 [ -z "$found" ] && a=ok || a=no
 assert "no video/wav under the vault (soundless path)" ok "$a"
+
+echo "Test 6b: a video with sound in which nobody speaks gets a picture, no transcript and no second try"
+emit_gallery_dl video.mp4
+VQ="$tmp/vault-nospeech"; make_x_vault "$VQ" 667 "$VIDEO_MEDIA"
+X_TEST_NO_SPEECH=1 run_tool "$VQ" >"$tmp/nospeech.out" 2>"$tmp/nospeech.err"
+assert "no-speech run exit 0" 0 "$?"
+grep -qF "1 slides (1 video-frame) + 0 transcript" "$tmp/nospeech.out" && a=ok || a=no
+assert "the video is shown as a picture" ok "$a"
+n="$(grep -cF '![[Clippings/_media/clip-667/slide-01.jpg' "$VQ/Clippings/clip.md")"
+assert "the note shows the picture" 1 "$n"
+[ -f "$VQ/Clippings/_media/clip-667/slide-01.jpg" ] && a=ok || a=no
+assert "the picture lies in the vault" ok "$a"
+grep -q '^### Transcript$' "$VQ/Clippings/clip.md" && a=no || a=ok
+assert "no transcript is written" ok "$a"
+grep -q '^x_media_pending: true' "$VQ/Clippings/clip.md" && a=no || a=ok
+assert "the note does not wait for another try" ok "$a"
 
 echo "Test 6b: sound hold - one video with sound is written, the next waits"
 emit_gallery_dl video.mp4
@@ -1151,7 +1167,7 @@ run_tool "$VOL" --dry-run --limit 1 >"$tmp/oldest1.out" 2>"$tmp/oldest1.err"
 plans="$(sed -n 's/^PLAN Clippings\/\([a-z-]*\)\.md.*/\1/p' "$tmp/oldest1.out" | tr '\n' ' ')"
 assert "a 1-clip run keeps the queue head, so one stuck old clip cannot hold every run" "e-newest " "$plans"
 
-cp -r "$TOOLS_DIR" "$tmp/zero-share"
+cp -R "$TOOLS_DIR" "$tmp/zero-share"
 sed 's/^OLDEST_SHARE = 0.5$/OLDEST_SHARE = 0/' "$TOOL" > "$tmp/zero-share/x-media-fetch.py"
 PYTHONUTF8=1 uv run --python 3.12 python "$tmp/zero-share/x-media-fetch.py" "$VOL" --dry-run --limit 2 >"$tmp/zero.out" 2>"$tmp/zero.err"
 plans="$(sed -n 's/^PLAN Clippings\/\([a-z-]*\)\.md.*/\1/p' "$tmp/zero.out" | tr '\n' ' ')"

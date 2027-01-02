@@ -92,7 +92,7 @@ out="$(jq -r '
 ' "$LIST" 2>&1)"
 report "schema" "$out"
 
-if reader_out="$(SUPPORTED_MODELS_FILE="$LIST" "$NODE_BIN" "$READER_CJS" list --aliases "$ROUTING" 2>&1)" && [ -n "$reader_out" ]; then
+if reader_out="$(SUPPORTED_MODELS_FILE="$LIST" "$NODE_BIN" "$READER_CJS" list 2>&1)" && [ -n "$reader_out" ]; then
   ok
 else
   bad "reader load: $reader_out"
@@ -163,7 +163,7 @@ report "lanes.json" "$out"
 
 out="$(jq -r --slurpfile sm "$LIST" '
   ($sm[0].models | map({(.id): .}) | add) as $map
-  | (if .claude_floor.model then [{slot: "claude_floor", id: .claude_floor.model, provider: (.claude_floor.provider // "")}] else [] end)
+  | (if .claude_floor.model then [{slot: "claude_floor", id: (.claude_floor.model | $sm[0].family_defaults[.] // .), provider: (.claude_floor.provider // "")}] else [] end)
     + [(.panel // [])[] | select(.model != null and .model != "") | {slot: (.slug // "panel"), id: .model, provider: (.provider // "")}]
   | .[] | . as $ref
   | ($map[$ref.id]) as $hit
@@ -173,15 +173,7 @@ out="$(jq -r --slurpfile sm "$LIST" '
 ' "$CRITICS" 2>&1)"
 report "critics.json" "$out"
 
-out="$(jq -r --slurpfile sm "$LIST" '
-  ($sm[0].models | map({(.id): .}) | add) as $map
-  | (.alias // {}) | to_entries[] | .key as $k | .value as $id
-  | ($map[$id]) as $hit
-  | if $hit == null then "alias \($k) targets unsupported model \($id)"
-    elif $hit.status != "current" then "alias \($k) targets non-current model \($id)"
-    elif $hit.lanes != null then "alias \($k) targets lane-restricted model \($id)"
-    else empty end
-' "$ROUTING" 2>&1)"
+out="$(jq -r 'if has("alias") then "holds its own short names (alias); they come from family_defaults" else empty end' "$ROUTING" 2>&1)"
 report "routing-table.json" "$out"
 
 if ! priced_ids="$(jq -r '.models[] | select(.priced != false) | .id' "$LIST" 2>&1)"; then
@@ -312,8 +304,8 @@ edit "$CR" '.claude_floor.model = "claude-fable-5-1"'
 rejects "R3d critics.json claude_floor with openrouter-only fable-5-1 fails" "lane-restricted model claude-fable-5-1"
 
 fresh
-edit "$RT" '.alias.opus = "claude-opus-5"'
-rejects "R3c routing-table.json alias targeting claude-opus-5 fails" "claude-opus-5"
+edit "$RT" '.alias.opus = "claude-opus-5-6"'
+rejects "R3c routing-table.json with its own short names fails" "holds its own short names"
 
 fresh
 edit "$SM" '.models |= map(select(.id != "gpt-6.1-terra"))'

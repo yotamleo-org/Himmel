@@ -51,7 +51,7 @@ func (l *Line) Contains(part string) bool {
 // Programs that run text or a file which this reading does not follow.
 var evaluators = map[string]bool{
 	"sh": true, "bash": true, "zsh": true, "dash": true, "ksh": true, "ash": true, "fish": true,
-	"pwsh": true, "powershell": true, "cmd": true, "eval": true, "source": true, "trap": true,
+	"cmd": true, "eval": true, "source": true, "trap": true,
 	"ssh": true, "su": true, "runuser": true, "watch": true, "script": true, "flock": true,
 	"tmux": true, "screen": true, "xargs": true, "parallel": true,
 	"python": true, "node": true, "bun": true, "deno": true, "perl": true, "ruby": true,

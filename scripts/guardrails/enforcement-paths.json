@@ -31,6 +31,8 @@
       "why": "block-backend-tier registry — guard-consumed policy" },
     { "match": "basename", "value": "hooks.json", "class": "hooks",
       "why": "plugin-delivered + .codex adapter hook wiring, any tree" },
+    { "match": "basename", "value": "hook-chains.conf", "class": "hooks",
+      "why": "the checks each .codex/hooks.json entry starts, any tree" },
     { "match": "basename", "value": "parity_guard.py", "class": "parity-guard",
       "why": "hermes file-tool fence (lives in the hermes checkout — basename match reaches it)" },
     { "match": "basename", "value": "glm-guard.ts", "class": "parity-guard",

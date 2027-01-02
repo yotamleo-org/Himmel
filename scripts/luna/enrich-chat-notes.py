@@ -41,13 +41,20 @@ PROVIDERS = {
     "claude": {
         "api_style": "anthropic",
         "url": "https://api.anthropic.com/v1/messages",
-        "model": "claude-haiku-5-5",
+        "model": "haiku",
         "key_env": "ANTHROPIC_API_KEY",
         "egress": "anthropic",
         "auth": "x-api-key",
     },
 }
 DEFAULT_PROVIDER = "claude"
+MODEL_LIST = Path(__file__).resolve().parents[1] / "lib" / "supported-models.cjs"
+
+
+def current_model(name):
+    found = subprocess.run(["node", str(MODEL_LIST), "resolve", "--model", name],
+                           capture_output=True, text=True, check=False)
+    return found.stdout.strip() if found.returncode == 0 else ""
 
 
 def split_frontmatter(text):
@@ -548,6 +555,12 @@ def main(argv=None):
         print(f"enrich-chat-notes: {cfg['key_env']} not set (env or primary .env)",
               file=sys.stderr)
         return 2
+    if args.provider == "claude":
+        cfg = {**cfg, "model": current_model(cfg["model"])}
+        if not cfg["model"]:
+            print("enrich-chat-notes: REFUSE, the model list gives no current Haiku",
+                  file=sys.stderr)
+            return 2
     if args.provider == "deepseek":
         offpeak_warn()
     vocab, index = scan_vault_index(vault)

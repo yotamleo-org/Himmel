@@ -47,13 +47,13 @@ export function modelInputs(model, bucket, root) {
 }
 
 export async function runTlc({ tools, limits, spec, config, flags = [], dir, deadline }) {
-  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  mkdirSync(join(dir, 'tmp'), { recursive: true, mode: 0o700 });
   for (const f of readdirSync(dirname(spec)).filter((n) => n.endsWith('.tla'))) copyFileSync(join(dirname(spec), f), join(dir, f));
   copyFileSync(config, join(dir, 'run.cfg'));
   const left = Math.floor((deadline - Date.now()) / 1000);
   if (left <= 0) return { ...infra('tlc-timeout', 'the total TLC budget ran out'), log: null, started: false };
   const log = join(dir, 'tlc.log');
-  const cmd = [tools.java, `-Xmx${limits.heap_mb}m`, `-XX:ActiveProcessorCount=${limits.processors}`, '-cp', tools.jar, 'tlc2.TLC',
+  const cmd = [tools.java, `-Djava.io.tmpdir=${join(dir, 'tmp')}`, `-Xmx${limits.heap_mb}m`, `-XX:ActiveProcessorCount=${limits.processors}`, '-cp', tools.jar, 'tlc2.TLC',
     '-workers', String(limits.workers), '-metadir', join(dir, 'meta'), '-config', 'run.cfg', ...flags, basename(spec)];
   const r = await runBounded(cmd, { cwd: dir, env: cleanEnv(), timeoutS: Math.min(limits.jvm_timeout_s, left), log });
   return { ...classifyTlc(r), log, started: !r.error && (!r.timedOut || /^Starting\.\.\. /m.test(r.output)) };

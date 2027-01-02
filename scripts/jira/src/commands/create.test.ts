@@ -1049,7 +1049,7 @@ describe('create --residual-of in a version holding many open residuals', () => 
     vi.stubEnv('HIMMEL_RELEASE_STATE_DIR', state);
     vi.stubEnv('HIMMEL_RELEASE_KEY_DIR', join(dir, 'keys'));
     try {
-      declare(ctxFor('R1'), { project: 'ACME', versions: ['v1.1.3', 'v1.1.4'], decision: '214', verbatim: 'R1 = v1.1.3', mode: 'observe' });
+      declare(ctxFor('R1'), { project: 'ACME', versions: ['v1.1.3', 'v1.1.4'], decision: '214', verbatim: 'R1 = v1.1.3' });
       await file('--fu-class', 'escape');
       expect(created().fixVersions).toEqual([{ name: 'v1.1.3' }]);
       const rows = readFileSync(join(state, 'R1', 'requests.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as Record<string, unknown>);

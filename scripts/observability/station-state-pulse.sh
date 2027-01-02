@@ -555,6 +555,21 @@ step_unsigned() {
     step_done "$id" "$rc" "${fail:-$state}"
 }
 
+step_coderabbit() {
+    local repo="$1" id=coderabbit_look look out rc why="the run failed"
+    look=(node "$repo/scripts/cr/coderabbit-green.mjs")
+    [ -z "${PULSE_CODERABBIT:-}" ] || look=("$PULSE_CODERABBIT")
+    out="$("$TO" 1200 "${look[@]}" 2>&1 </dev/null)"; rc=$?
+    { printf '== %s %s rc=%s\n' "$(date -u +%FT%TZ)" "$id" "$rc"; printf '%s\n' "$out" | tail -n 40; } >> "$LOG" 2>/dev/null
+    if [ "$rc" -eq 0 ]; then
+        "$TO" 30 bash "$ALERT" clear coderabbit-look >/dev/null || echo "station-state-pulse: the alert coderabbit-look may still be showing" >&2
+    else
+        [ "$rc" -ne 3 ] || why="no look for a day"
+        "$TO" 30 bash "$ALERT" fail coderabbit-look "$why" "$LOG" "$(printf '%s' "$out" | tail -n 1)" "run node scripts/cr/coderabbit-green.mjs and read why" >/dev/null; rc=$?
+    fi
+    step_done "$id" "$rc" "$(printf '%s' "$out" | tail -n 5)"
+}
+
 cmd_run() {
     local rc
     run_body "$@"; rc=$?
@@ -600,6 +615,7 @@ run_body() {
     step_branch_list "$repo"
     step_unsigned "$repo"
     step_ticket_drift "$repo"
+    step_coderabbit "$repo"
     if [ -n "$FAILED" ]; then
         echo "station-state-pulse: FAILED $FAILED" >&2
         alert_fail "$FAILED"

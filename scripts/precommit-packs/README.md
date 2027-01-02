@@ -14,14 +14,14 @@ it with your hooks, so that other clones can run them.
 | Pack | Stage | Needs | Checks |
 |---|---|---|---|
 | `core` (default) | pre-commit | bash, git, gitleaks | `gitleaks git --pre-commit --staged --redact`, conflict markers (Markdown-safe), `core.hooksPath` sanity |
-| `core` | commit-msg | bash | conventional commit; ticket id only when `ticketRequired` |
+| `core` | commit-msg | bash | conventional commit (off with `CONVENTIONAL_COMMITS=0` or when the project has its own commit rule); ticket id only when `ticketRequired` |
 | `core` | pre-push | bash, git | refuse direct push, force-push and deletion on protected branches (less under pre-commit, see Git plumbing) |
 | `hygiene` | pre-commit | git | staged blobs over the size limit (object database sizes, no `stat`), whitespace |
 | `shell` | pre-commit | shellcheck | staged `.sh`/`.bash`; `--extended-analysis=false` only above 32 KiB or when configured |
 | `privacy` | pre-commit | bash, git, perl (merge commits) | `scripts/guardrails/leak-classes.sh` (flags RFC-1918 addresses) |
 
 With native hooks, Himmel's `commit-msg` gate runs before the pack and asks for a ticket (`#N`,
-or a project key) by default, whatever `ticketRequired` says; the environment variable
+or a project key) once a tracker is chosen, whatever `ticketRequired` says; the environment variable
 `TICKET_ID_REQUIRED=0` turns that off.
 
 No python3 anywhere in `core`. `gitleaks` missing is a refusal with an install line. The

@@ -50,7 +50,7 @@ CHAIN_DIFF="himmel hook chain differs from main (rebase onto main, or launch wit
 mkanchor() {
   mkdir -p "$1/scripts/hooks" "$1/scripts/lib" "$1/scripts/guardrails" "$1/scripts/himmel" "$1/.claude"
   cp "$2" "$1/scripts/hooks/wire-hook-bash.mjs"
-  cp -R "$W/scripts/himmel/phase" "$1/scripts/himmel/"
+  cp -R "$W/scripts/himmel/phase" "$W/scripts/himmel/phase-share.mjs" "$W/scripts/himmel/phase-entry.sh" "$1/scripts/himmel/"
   cp "$W/scripts/lib/settings-lock.mjs" "$W/scripts/lib/config-audit.cjs" "$1/scripts/lib/"
   cp "$W/scripts/guardrails/lib.sh" "$1/scripts/guardrails/"
   cp "$PARTIAL" "$1/.claude/settings.json"
@@ -276,7 +276,7 @@ h.command=h.command.replace(/--chain (--entry-timeout-s=[1-9][0-9]* )?"/g,`--cha
 fs.writeFileSync(f,JSON.stringify(s,null,2)+"\n");' "$@"
 }
 mkanchor "$tmp/hmo" "$REAL_CHECKER"
-cp "$GOOD" "$tmp/hmo/.claude/settings.json" && set_ceiling "$tmp/hmo/.claude/settings.json" 180 180 \
+cp "$GOOD" "$tmp/hmo/.claude/settings.json" && set_ceiling "$tmp/hmo/.claude/settings.json" 180 192 \
   && git -C "$tmp/hmo" commit -q -am declared-ceiling \
   && git -C "$tmp/hmo" update-ref refs/remotes/origin/main "$(git -C "$tmp/hmo" rev-parse main)" \
   || fail "fixture: declared-ceiling anchor"
@@ -286,6 +286,10 @@ addhook_wt add-hook-ceiling-60 "$tmp/hmo"
 set_ceiling "$tmp/add-hook-ceiling-60/.claude/settings.json" 180 60 \
   && git -C "$tmp/add-hook-ceiling-60" commit -q -am "ceiling above its timeout" || fail "fixture: add-hook-ceiling-60"
 run "$tmp/add-hook-ceiling-60" HIMMEL_REPO="$tmp/hmo"; expect "declared_ceiling_above_timeout_refused" 1 "$CHAIN_DIFF"
+addhook_wt add-hook-ceiling-180 "$tmp/hmo"
+set_ceiling "$tmp/add-hook-ceiling-180/.claude/settings.json" 180 180 \
+  && git -C "$tmp/add-hook-ceiling-180" commit -q -am "no time left for the starter" || fail "fixture: add-hook-ceiling-180"
+run "$tmp/add-hook-ceiling-180" HIMMEL_REPO="$tmp/hmo"; expect "chain_without_time_for_the_starter_refused" 1 "$CHAIN_DIFF"
 mkanchor "$tmp/hm-norefs" "$REAL_CHECKER"; git -C "$tmp/hm-norefs" branch -m trunk
 run "$tmp/hm-norefs" HIMMEL_REPO="$tmp/hm-norefs"; expect "no_main_ref_refused" 1 "$CHAIN_DIFF"
 printf '%s\n' 'export function rewriteSettingsText(){ throw new Error("unknown hook entry"); }' > "$tmp/throwing-checker.mjs"

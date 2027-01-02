@@ -298,7 +298,7 @@ if [ "$PROFILE" = all ]; then
     done
 fi
 SEARCH_ARG=" --without-search"
-[ "$WITH_QMD" = 0 ] || SEARCH_ARG=""
+[ "$WITH_QMD" = 0 ] || SEARCH_ARG=" --with-search"
 echo "[env] $ENV_CMD"
 for scope in project user; do
     INSTALL_ARGS=""

@@ -85,7 +85,7 @@ fires=0
 printf '%s' "$cmd_old" | grep -E "$merge_re" >/dev/null && fires=1
 cmd_norm=$(_norm "$cmd")
 cmd_sq=$(_norm "$(printf '%s' "$cmd" | sed -e 's/\$[{(][^})]*[})]//g')")
-printf '%s' "$cmd_norm" | tr '[:upper:]' '[:lower:]' | grep -q 'mergepullrequest' && fires=1
+grep -q 'mergepullrequest' < <(printf '%s' "$cmd_norm" | tr '[:upper:]' '[:lower:]') && fires=1
 for _n in "$cmd_norm" "$cmd_sq"; do
     # shellcheck disable=SC2020 # four separators each map to a newline, by design
     printf '%s' "$_n" | tr ';&|(' '\n\n\n\n' | awk '{ g = 0; pr = 0; skip = 0; api = 0; al = 0
@@ -451,10 +451,17 @@ if [ "$(printf '%s' "$go_typed" | tr '[:upper:]' '[:lower:]')" != "$(printf '%s'
 fi
 go_nwo=$go_canon
 
+holds_chief_kit() {
+    local f
+    for f in go.sh chief-wait.sh ready-check.sh worker-token.sh; do
+        [ ! -e "$1/scripts/handover/chief-kit/$f" ] || return 0
+    done
+    return 1
+}
 for_himmel() {
     local origin
-    [ ! -e "$pr_repo_root/scripts/handover/chief-kit/go.sh" ] || return 0
-    [ -e "$himmel_repo/scripts/handover/chief-kit/go.sh" ] || return 1
+    ! holds_chief_kit "$pr_repo_root" || return 0
+    holds_chief_kit "$himmel_repo" || return 1
     origin=$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR git -C "$himmel_repo" config --local --get remote.origin.url) || origin=""
     origin=${origin%/}; origin=${origin%.git}
     case "$origin" in
@@ -595,7 +602,7 @@ if [ "$ic_loaded" -eq 1 ]; then
             _deny "$ic_msg (target=$IC_TARGET phase=$ic_phase)"
         fi
     fi
-elif [ -n "$ic_anchor" ] && [ -e "$ic_anchor/scripts/handover/chief-kit/go.sh" ]; then
+elif [ -n "$ic_anchor" ] && holds_chief_kit "$ic_anchor"; then
     ic_url=$(git -C "$ic_anchor" config --local --get remote.origin.url 2>/dev/null || true)  # swallow-ok: an unreadable origin counts as the harness repo and denies
     ic_url=${ic_url%/}; ic_url=${ic_url%.git}
     case "$ic_url" in

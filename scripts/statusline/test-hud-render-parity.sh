@@ -57,21 +57,21 @@ echo "== with-ratelimits (Sonnet, ctx 48, 5h 42, 7d 68) =="
 OUT=$(render fixture-with-ratelimits.json)
 check_model "$OUT" "Claude Sonnet 4.5" "with-ratelimits"
 check_ctx   "$(printf '%s' "$OUT" | pct_after Context)" 48 "with-ratelimits"
-check_exact "$(printf '%s' "$OUT" | pct_after Usage)"  "42" "5h%"  "with-ratelimits"
+check_exact "$(printf '%s' "$OUT" | pct_after "Usage 5h")"  "42" "5h%"  "with-ratelimits"
 check_exact "$(printf '%s' "$OUT" | pct_after Weekly)" "68" "7d%"  "with-ratelimits"
 
 echo "== warm (Sonnet, ctx 93, 5h 58, 7d 39) =="
 OUT=$(render fixture-warm.json)
 check_model "$OUT" "Claude Sonnet 4.5" "warm"
 check_ctx   "$(printf '%s' "$OUT" | pct_after Context)" 93 "warm"
-check_exact "$(printf '%s' "$OUT" | pct_after Usage)"  "58" "5h%" "warm"
+check_exact "$(printf '%s' "$OUT" | pct_after "Usage 5h")"  "58" "5h%" "warm"
 check_exact "$(printf '%s' "$OUT" | pct_after Weekly)" "39" "7d%" "warm"
 
 echo "== with-extra-usage (Opus, ctx 69->70, 5h 74, 7d 81) =="
 OUT=$(render fixture-with-extra-usage.json)
 check_model "$OUT" "Claude Opus 4.8" "with-extra-usage"
 check_ctx   "$(printf '%s' "$OUT" | pct_after Context)" 70 "with-extra-usage"
-check_exact "$(printf '%s' "$OUT" | pct_after Usage)"  "74" "5h%" "with-extra-usage"
+check_exact "$(printf '%s' "$OUT" | pct_after "Usage 5h")"  "74" "5h%" "with-extra-usage"
 check_exact "$(printf '%s' "$OUT" | pct_after Weekly)" "81" "7d%" "with-extra-usage"
 
 echo "== no-ratelimits (Sonnet, ctx 12->13, no bank lines) =="

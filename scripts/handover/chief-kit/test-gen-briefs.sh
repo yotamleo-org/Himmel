@@ -31,7 +31,6 @@ mf() {
     printf '%s' "$1"
 }
 BUCKET="$WORK/bucket"; REPO="$WORK/repo"; mkdir -p "$REPO"
-unset HIMMEL_BUS_NAME
 export HIMMEL_CORE_CHECK_BATCH=off
 
 cat > "$WORK/wt.sh" <<'EOF'
@@ -66,7 +65,7 @@ if (a[0] === 'release' && a[1] === 'core-check') {
   const paths = (opt('--paths') || '').split(',').filter(Boolean);
   const abs = paths.find((p) => p.startsWith('/'));  // the real CLI throws on an absolute --paths (core.ts expandPaths)
   if (abs) { console.error('release core-check: --paths takes repository-relative paths; ' + abs + ' is absolute'); process.exit(1); }
-  const hit =paths.find((p) => /^(scripts\/handover\/|marketplace\/plugins\/himmel-bus\/)/.test(p));
+  const hit =paths.find((p) => /^(scripts\/handover\/|marketplace\/plugins\/core-sample\/)/.test(p));
   for (const k of a.slice(a.indexOf('--key') + 1)) {
     const t = ticket(k);
     if (!t) console.log((fs.existsSync(process.env.CG_STUB_UNKNOWN + '/' + k) ? 'UNKNOWN ' : 'NOT-CORE ') + k);  // only a key the suite marks is a mirror miss
@@ -563,11 +562,6 @@ done
 [ "$pb" = 2 ] && pass "preface and brief agree: READY never a message" || fail "preface and brief agree: READY never a message (both must say bullet and never a message; $pb of 2 do)"
 
 hd="$HERE/../../../docs/handover"
-for l in claudex openrouter; do
-    grep 'JUDGE-REQUEST' "$hd/worker-preface-$l.md" | grep -qF 'send' && pass "$l preface: JUDGE-REQUEST on the bus" || fail "$l preface: JUDGE-REQUEST not on the bus"
-done
-only="$(tr '\n' ' ' < "$hd/worker-preface-claudex.md" | grep -oE 'Only `[^.]*go by bus' | head -1)"
-case "$only" in *'JUDGE-REQUEST'*) pass "claudex preface: the Only-by-bus list names JUDGE-REQUEST" ;; *) fail "claudex preface: the Only-by-bus list omits JUDGE-REQUEST ($only)" ;; esac
 grep -qF 'dispatch the judge now, before any GO' "$hd/chief-sections/merges.md" && pass "merges: READY fallback dispatches the judge" || fail "merges: READY fallback does not say to dispatch the judge now, before any GO"
 
 # shellcheck disable=SC2016  # the backticks are literal characters in the value under test
@@ -821,7 +815,7 @@ has "a relative --repo still names an absolute worktree path" "$(cat "$WORK"/hr/
 
 cat > "$WORK/rm.json" <<EOF
 [
- {"kind":"rm","label":"N910","keys":["$KP-9010"],"slug":"rm","release":"R1","versions":"v1 + v2, current v1","epoch":3,"state_dir":"$WORK/hr/tester/himmel/release/R1","mode":"observe"}
+ {"kind":"rm","label":"N910","keys":["$KP-9010"],"slug":"rm","release":"R1","versions":"v1 + v2, current v1","epoch":3,"state_dir":"$WORK/hr/tester/himmel/release/R1"}
 ]
 EOF
 : > "$WT_LOG"
@@ -838,6 +832,7 @@ RMD="$WORK/rmb/$KP-9010-N910-rm-R1-2026-10-08.md"
 [ ! -s "$WT_LOG" ] && pass "an rm worker creates no worktree" || fail "worktree stub called: $(cat "$WT_LOG")"
 RMB="$(sed 's/^> *//' "$RMD" 2>/dev/null | tr '\n' ' ' | tr -s ' ')"
 has "the rm brief carries the release and its versions" "$RMB" 'Release manager for R1 (v1 + v2, current v1)'
+lacks "the rm brief names no release mode" "$RMB" 'Mode:'
 has "the rm brief names the lease epoch to acquire" "$RMB" '--expect-epoch 3'
 has "the rm brief names the state directory" "$RMB" "State directory \`$WORK/hr/tester/himmel/release/R1\`"
 has "the rm brief carries a minted token in the RM shape" "$RMB" 'BZ-RM-R1-'
@@ -855,7 +850,6 @@ rmbad() {
 rmbad "an rm worker with a release holding a slash is refused" 'd["release"]="a/b"' "release"
 rmbad "an rm worker with a non-integer epoch is refused" 'd["epoch"]="three"' "epoch"
 rmbad "an rm worker with a negative epoch is refused" 'd["epoch"]=-1' "epoch"
-rmbad "an rm worker with a mode other than observe or live is refused" 'd["mode"]="dry"' "mode"
 rmbad "an rm worker missing its state_dir is refused" 'del d["state_dir"]' "state_dir"
 rmbad "an rm worker on a non-native lane is refused" 'd["lane"]="openrouter"' "lane"
 rmbad "an rm worker whose state_dir names another release is refused" 'd["state_dir"]="/h/tester/himmel/release/R2"' "must end in release/R1"
@@ -1599,7 +1593,7 @@ has "the emergency's brief carries a Core gate bypass=emergency line" "$(cat "$(
 [ "$(cg_rows emergency "$KP"-9415)" = 1 ] && [ "$(cg_field emergency "$KP"-9415 bypass)" = emergency ] && pass "the emergency appends one bypass row of kind emergency" || fail "emergency row: $(cat "$(cg_log emergency)" 2>/dev/null)"
 
 cg_mirror "$KP"-9416 Task Medium '["core"]'
-cg_workers designcore "$KP"-9416 "marketplace/plugins/himmel-bus/SKILL.md" ''
+cg_workers designcore "$KP"-9416 "marketplace/plugins/core-sample/SKILL.md" ''
 cgo="$(cgrun designcore)"; rc=$?
 [ "$rc" = 1 ] && has "a design leg writing core code is refused, not bypassed" "$cgo" "$KP-9416 is core" || fail "design-core rc=$rc: $cgo"
 [ -z "$(cg_brief designcore)" ] && [ "$(cg_field designcore "$KP"-9416 outcome)" = refused ] && pass "the refused design-core leg writes no brief and one refused row" || fail "design-core: $(cat "$(cg_log designcore)" 2>/dev/null)"
@@ -1862,9 +1856,6 @@ mk98 'w["keys"]=["'"$KP"'-9801"]; w["slug"]="s"*200' "$WORK/c102.json"
 gen98 "$WORK/c102.json" "$WORK/bc102"; rc=$?
 C102="$(basename "$(find "$WORK/bc102" -name '*-N901-*.md' -print -quit 2>/dev/null)" .md)"
 [ "$rc" = 0 ] && [ "${#C102}" -eq 120 ] && pass "9537 b: a slug with no word boundary is cut to exactly the room left (120 characters)" || fail "9537 b: rc=$rc name [$C102]"
-BUSMAX_GB="$(sed -n 's/^BUS_NAME_MAX = \([0-9]*\)$/\1/p' "$SUT")"
-BUSMAX_STORE="$(sed -n 's/^export const SESSION_NAME = .*{0,\([0-9]*\)}\$\/;$/\1/p' "$HERE/../../../marketplace/plugins/himmel-bus/lib/store.mjs" | awk '{print $1+1}')"
-[ -n "$BUSMAX_GB" ] && [ "$BUSMAX_GB" = "$BUSMAX_STORE" ] && pass "9537 d: BUS_NAME_MAX is the bus validator's limit ($BUSMAX_STORE)" || fail "9537 d: BUS_NAME_MAX [$BUSMAX_GB] != store.mjs [$BUSMAX_STORE]"
 gen98 "$WORK/a98.json" "$WORK/bc104" --manifest "$(mf "$WORK/bc104/c104-fleet.json")"; rc=$?
 C104="$WORK/bc104/${KP}-9801-N901-plain-fix-2026-10-08.md"
 { [ "$rc" = 0 ] && [ -f "$C104" ]; } && pass "9537 c: a short slug keeps its name byte for byte" || fail "9537 c: rc=$rc"
@@ -1942,8 +1933,9 @@ mk98 'w["keys"]=["'"$KP"'-9801"]; w["writes"]="scripts/x/ /etc/outside98.md "+sy
 gen98 "$WORK/g98o.json" "$WORK/bg98o"; rc=$?
 [ "$rc" = 0 ] && [ "$(grep '^> \*\*Writes:\*\* ' "$WORK/bg98o"/*-N901-plain-fix-2026-10-08.md 2>/dev/null)" = "> **Writes:** scripts/x/" ] && pass "9598 a: an absolute path outside the handover root, and one with .., stay off the Writes line" || fail "9598 a: outside paths rc=$rc, Writes [$(grep -h '^> \*\*Writes:\*\* ' "$WORK/bg98o"/*.md 2>/dev/null)]"
 
-srmut lintref 'pass'
-rc=0; o="$(BRIEF_LINT_JIRA_CLI="$WORK/no-such-cli.js" srrun lintref)" || rc=$?
+srmut lintref 'w[0]["branch"] = "feat/acme-9301-sr-lint"'
+git init -q "$REPO/.claude/worktrees/feat+acme-9301-sr-lint"
+rc=0; o="$(srrun lintref)" || rc=$?
 { [ "$rc" = 1 ] && case "$o" in *"brief-lint refuses"*) true ;; *) false ;; esac; } && pass "9598 f: a series writer brief lint refuses exits 1" || fail "9598 f: series lint refusal rc=$rc: $o"
 [ -z "$(find "$WORK/sr-b-lintref" -type f \( -name '*.md' -o -path '*/series/*' \) -print -quit 2>/dev/null)" ] && pass "9598 f: and leaves no brief, series ledger or lock behind" || fail "9598 f: left $(find "$WORK/sr-b-lintref" -type f)"
 
@@ -2099,6 +2091,8 @@ pfmk p1 'pass'
 o="$(cgrun p1)"; rc=$?
 PB="$(cg_brief p1)"
 [ "$rc" = 0 ] && [ -f "$PB" ] && pass "P1 a kind proof entry with bucket-only Writes generates (rc 0)" || fail "P1 proof entry rc=$rc: $o"
+has "14774: a proof brief runs no foreign command" "$(cat "$PB" 2>/dev/null)" "never which foreign command to run"
+lacks "14774: and does not run the ticket as written" "$(cat "$PB" 2>/dev/null)" "DoD row as written"
 PBT="$(cat "$PB" 2>/dev/null)"
 if printf '%s\n' "$PBT" | grep -qE '^requirements-sha256 '"$KP"'-1=[0-9a-f]{64}$'; then pass "P1 generated proof freezes original requirement identity"; else fail "P1 generated proof has no original requirement binding"; fi
 has "P1 the brief carries the Proof leg line" "$PBT" "> **Proof leg:** $KP-1"
@@ -2499,7 +2493,8 @@ case "$G13" in
     *) fail "11532-proof-rows-line-in-brief: the line is not above ## Results" ;;
 esac
 has "11532-proof-rows-contract-scoped: the brief lists the woken row texts as the scope" "$G13" "Woken rows, the whole scope of this leg:** o11: run the live check on the station; o12: read the nightly log"
-has "11532-proof-rows-contract-scoped: the contract runs only the woken rows" "$G13" "Run only the woken rows named above as written, read-only"
+has "11532-proof-rows-contract-scoped: the contract runs only the woken rows" "$G13" "Show only the woken rows named above, read-only"
+has "14774: a brief for woken rows runs no foreign command" "$G13" "never which foreign command to run"
 has "11532-proof-rows-contract-scoped: and writes one evidence row per woken row" "$G13" "one row per woken row, named by its \`o<n>\` id"
 case "$G13" in
     *"each DoD and Proof line"*|*"each Proof step and each DoD row"*) fail "11532-proof-rows-contract-scoped: the whole-ticket execution scope is still in the contract" ;;
@@ -3862,7 +3857,7 @@ has "12249 L7a: the missing-manifest refusal names the init remedy" "$(cat "$L9/
 l9run l7f '' "$(l9w N950 9500 scripts/z/c.sh)"
 has "12249 L7f: with no --manifest the line says the fleet was not read" "$(l9others)" "live fleet not read (no --manifest)"
 
-l9run l8 "$(l9man "$L9/l8/b" "$M1ROWS")" '{"kind":"rm","label":"N952","keys":["'"${KP}"'-9520"],"slug":"rm","release":"R9","versions":"v1, current v1","epoch":3,"state_dir":"'"$WORK"'/hr/tester/himmel/release/R9","mode":"observe","writes":"scripts/y/b.sh"}' "$(l9w N950 9500 scripts/z/c.sh)"
+l9run l8 "$(l9man "$L9/l8/b" "$M1ROWS")" '{"kind":"rm","label":"N952","keys":["'"${KP}"'-9520"],"slug":"rm","release":"R9","versions":"v1, current v1","epoch":3,"state_dir":"'"$WORK"'/hr/tester/himmel/release/R9","writes":"scripts/y/b.sh"}' "$(l9w N950 9500 scripts/z/c.sh)"
 [ "$rc" = 0 ] && has "12249 L8: an rm worker writing a live worker's file is never refused, and its wave lists N800" "$(l9others)" "N800 (scripts/y/b.sh)" || fail "12249 L8: rc=$rc $L9E"
 
 : > "$L9/fault"

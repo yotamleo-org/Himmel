@@ -63,6 +63,15 @@ for rel in .claude/commands/pr-check.md .agents/skills/pr-check/SKILL.md marketp
     assert_has_icase "$f" "$rel: takes no arguments" 'no arguments'
 done
 
+for brief in reader judge; do
+    f="$ROOT/.claude/agents/$brief.md"
+    assert_has_icase "$f" "$brief: judges only the ticket and the diff" 'judge only this ticket and this diff'
+    assert_has_icase "$f" "$brief: an older fault or a wish never holds the change" 'older fault, a wish.*`left over:`; it never holds the change'
+    assert_has_icase "$f" "$brief: asks for nothing new" 'no new feature, no further guard, no extra test'
+    assert_has_icase "$f" "$brief: stops at a large repair" 'more than a small repair inside the files of the diff'
+done
+assert_has_icase "$ROOT/.claude/agents/reader.md" "reader: another model, of another family when there is one" 'another model than the one who made it, of another family when one is available'
+
 if diff -u "$CLAUDE_DRIVER" <(sed '/^name: pr-check$/d' "$CODEX_SKILL"); then
     pass "Codex and Claude give the same instructions"
 else

@@ -232,7 +232,7 @@ the route output is never in the prompt. Adding a tool changes the tool block, w
 the front of the cache prefix, so each arm keeps its own prefix cache; within an arm
 the prefix is written once and read by every later call.
 
-These arms take the question sample whole (`--pool 71 --n 71` is all 70 questions; the
+These arms take the question sample whole (`--pool 71 --n 71` is all 69 questions; the
 `split` field keeps the 24 held-out ones apart in the row) with no closed-book screen.
 Cost is priced per call from the usage split (input, output, cache read, cache
 creation) through `scripts/lanes/model-price.mjs`, never from `total_cost_usd`; a model
@@ -530,8 +530,7 @@ node scripts/eval/routing/listing.mjs --json >/tmp/listing.json && python3 scrip
 `routing/cases/open.jsonl` and `sealed.jsonl` hold 47 cases mined from real
 misroutes and session picks: request, context, the expected pick (or `none`),
 near picks and a source line. `listing.mjs` renders the listing a model sees:
-the repo's and the `inventory.json` plugins' skills, commands and agents, the
-himmel-bus MCP tools, and the frozen entries of `external.json` that himmel
+the repo's and the `inventory.json` plugins' skills, commands and agents, and the frozen entries of `external.json` that himmel
 does not own. `run.sh` gives each case to `claude -p` with that listing as the
 system prompt, no tools and an empty cwd, and keeps the JSON envelope.
 `score.py` scores the first pick as exact, near, miss or false, and writes

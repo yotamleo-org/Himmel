@@ -162,7 +162,7 @@ def batches_for(files, deps):
 
 def is_shell(path):
     with path.open("rb") as source:
-        return path.suffix == ".sh" or bool(re.match(rb"^#![^\n]*sh", source.readline(8192)))
+        return path.suffix in (".sh", ".bash") or bool(re.match(rb"^#![^\n]*sh", source.readline(8192)))
 
 
 def dependents(root, changed):
@@ -274,7 +274,7 @@ def reusable_files(root, files):
             return set()
         config = load_config(".pre-commit-config.yaml")
         hook, = (h for h in all_hooks(config, Store()) if h.id == "shellcheck")
-        if not hook.pass_filenames or hook.entry != "shellcheck" or hook.args or "pre-commit" not in hook.stages:
+        if not hook.pass_filenames or hook.entry != "shellcheck" or hook.args or "manual" not in hook.stages:
             return set()
         names = [str(path.relative_to(root)) for path in files]
         classifier = Classifier.from_config((name for name in names if name in selected), config["files"], config["exclude"])
@@ -289,7 +289,7 @@ def scan_batches(batches, shellcheck, covered, sc_dir, sc_env, follow, readers):
         cpus = max(1, int(subprocess.check_output(["nproc"], stderr=subprocess.DEVNULL)))
     except (OSError, ValueError, subprocess.SubprocessError):
         cpus = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1
-    sc_workers = min(cpus, 2) if follow else cpus
+    sc_workers = min(cpus, int(os.environ.get("SHELL_LINT_JOBS") or (2 if os.environ.get("CI") else 1))) if follow else cpus
     workers = max(1, min(sc_workers, len(batches)))
     parse_workers = max(1, min(4, cpus // workers))
     with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
@@ -347,7 +347,7 @@ def lint(scratch):
     readers = dependents(root, with_sources) if follow else []
     shell_files.update((path, str(path)) for path in readers)
     deps = source_graph(files, sc_dir) if needs_sc and not follow and len(files) > 128 else None
-    batches = batches_for(files, deps)
+    batches = [(files[i:i + 4], []) for i in range(0, len(files), 4)] if follow else batches_for(files, deps)
     for issues in scan_batches(batches, needs_sc, covered, sc_dir, sc_env, follow, readers):
         for path, findings in issues.items():
             name = shell_files[path]

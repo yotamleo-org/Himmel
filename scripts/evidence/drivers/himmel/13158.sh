@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# evidence: a line inserted above every target the workflow page cites no longer fails the page drift suite while a reworded target still does, and two merges that are each green alone fail the profile matrix suite once combined, which the push-to-main job runs from the tree-invariant list.
+# evidence: a line inserted above every target the workflow page cites does not fail the suite of that page while a reworded target still does, and two merges that are each green alone fail the profile matrix suite once combined, which the push-to-main job runs from the tree-invariant list.
 # verify: fix
 # mutate: scripts/ci/run-tree-invariant-suites.sh::*.mjs) node --test "$1" ;;
 set -u
 # not-shown: the Actions run itself (https://docs.github.com/actions), the alert issue workflow-red.yml opens, and the other rows of the tree-invariant list
 cd "${EVIDENCE_REPO:-.}" || exit 2
 
-[ -f scripts/docs/test-workflow-page-drift.sh ] || { echo "setup: the page drift suite is absent"; exit 2; }
+[ -f scripts/docs/test-how-a-change-ships.sh ] || { echo "setup: the suite of the workflow page is absent"; exit 2; }
 command -v git >/dev/null 2>&1 || { echo "setup: git is absent"; exit 2; }
 command -v node >/dev/null 2>&1 || { echo "setup: node is absent"; exit 2; }
 
@@ -18,24 +18,25 @@ bad=""
 echo "== 1. shifted line: a line above every cited target"
 t="$w/tree"
 mkdir -p "$t"
-tar --exclude=node_modules -cf - scripts docs marketplace .agents .codex .github 2>/dev/null | tar -x -C "$t"
-cited="$(node -e 'const m=require(process.argv[1]);const s=new Set();for(const x of [...m.nodes,...m.edges])if(x.source)s.add(x.source.file);console.log([...s].join("\n"))' "$t/docs/guide/dev-graph/graph.json")"
+tar --exclude=node_modules -cf - scripts docs marketplace .agents .codex .github .claude/commands site/src/styles AGENTS.md 2>/dev/null | tar -x -C "$t"
+cited="$(node -e 'const m=require(process.argv[1]);const s=new Set();for(const n of m.nodes)for(const c of n.chains)for(const r of c.rows)if(r.source)s.add(r.source.file);console.log([...s].join("\n"))' "$t/docs/guide/how-a-change-ships/graph.json")"
+[ -n "$cited" ] || { echo "setup: the page cites no file"; exit 2; }
 echo "cited files: $(printf '%s\n' "$cited" | wc -l | tr -d ' ')"
 for f in $cited; do
     printf '\n' | cat - "$t/$f" > "$t/$f.shift" && mv "$t/$f.shift" "$t/$f"
 done
-bash scripts/docs/test-workflow-page-drift.sh "$t" > "$w/new.out" 2>&1; new_rc=$?
+bash scripts/docs/test-how-a-change-ships.sh "$t" > "$w/new.out" 2>&1; new_rc=$?
 echo "new suite on the shifted tree: exit $new_rc"
 [ "$new_rc" -eq 0 ] || { bad="$bad new-shift"; grep -E '^(FAIL|not ok)' "$w/new.out" | head -5; }
 
 echo
 echo "== 2. control: a cited text really gone still fails"
 first="$(printf '%s\n' "$cited" | head -1)"
-node -e 'const fs=require("fs");const m=require(process.argv[1]);const x=[...m.nodes,...m.edges].find(x=>x.source&&x.source.file===process.argv[2]);const p=process.argv[3];fs.writeFileSync(p,fs.readFileSync(p,"utf8").split(x.source.text).join("REWORDED"))' "$t/docs/guide/dev-graph/graph.json" "$first" "$t/$first"
-bash scripts/docs/test-workflow-page-drift.sh "$t" > "$w/gone.out" 2>&1; gone_rc=$?
+node -e 'const fs=require("fs");const m=require(process.argv[1]);const x=m.nodes.flatMap(n=>n.chains).flatMap(c=>c.rows).find(x=>x.source&&x.source.file===process.argv[2]);const p=process.argv[3];fs.writeFileSync(p,fs.readFileSync(p,"utf8").split(x.source.text).join("REWORDED"))' "$t/docs/guide/how-a-change-ships/graph.json" "$first" "$t/$first"
+bash scripts/docs/test-how-a-change-ships.sh "$t" > "$w/gone.out" 2>&1; gone_rc=$?
 echo "new suite with one cited text reworded: exit $gone_rc"
-if [ "$gone_rc" -eq 0 ] || ! grep -q 'the text is gone' "$w/gone.out"; then bad="$bad gone-not-red"; echo "a reworded target did not fail"; fi
-echo "the new suite names $(grep -c 'the text is gone' "$w/gone.out") missing texts"
+if [ "$gone_rc" -eq 0 ] || ! grep -q 'cited string gone' "$w/gone.out"; then bad="$bad gone-not-red"; echo "a reworded target did not fail"; fi
+echo "the new suite names $(grep -c 'cited string gone' "$w/gone.out") missing texts"
 
 echo
 echo "== 3. two merges, each green alone, red together"

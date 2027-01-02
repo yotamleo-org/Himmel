@@ -35,10 +35,10 @@
     },
     "chief": {
       "MemoryLow": 3221225472,
-      "MemoryLow_total": 9663676416
+      "MemoryLow_total": 3221225472
     },
     "desktop": {
-      "chrome_MemoryLow": 4294967296,
+      "app_MemoryLow": 4294967296,
       "kwin_MemoryLow": 1073741824
     },
     "gate": {
@@ -175,10 +175,10 @@
             "CPUWeight": 500
           },
           "app-t3code.slice": {
-            "MemoryLow": "9G"
+            "MemoryLow": "3G"
           },
           "app-t3code-agents.slice": {
-            "MemoryLow": "9G"
+            "MemoryLow": "3G"
           }
         },
         "OP-2e": {

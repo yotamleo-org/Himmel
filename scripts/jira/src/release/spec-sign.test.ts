@@ -182,7 +182,7 @@ describe('signed minerva specs', () => {
   const specEnv = () => ({ HIMMEL_RELEASE_STATE_DIR: join(root, 'release'), HIMMEL_RELEASE_KEY_DIR: join(root, 'keys') });
   const sctx = (env: Record<string, string> = specEnv()) => ctx(env);
   const r2 = (): Ctx => ({ ...sctx(), release: 'R2', dir: join(root, 'release', 'R2'), keyPath: join(root, 'keys', 'R2.key') });
-  const declared = (c: Ctx = sctx()) => declare(c, { project: 'ACME', versions: ['v1'], decision: '106', verbatim: 'R', mode: 'observe' });
+  const declared = (c: Ctx = sctx()) => declare(c, { project: 'ACME', versions: ['v1'], decision: '106', verbatim: 'R' });
 
   function spec(name = 'K-1-fixture-2026-10-31.md', dir = join(root, 'specs'), body: string[] = []): string {
     mkdirSync(dir, { recursive: true });

@@ -34,7 +34,7 @@ function boot(o: { gh?: string; now?: Date } = {}) {
   const writer = spawn("sh", ["-c", `while [ ! -e '${gate}' ]; do sleep 0.1; done; while :; do printf '## Live state\\n' > '${doc}'; sleep 0.2; done`], { detached: true, stdio: "ignore" });
   undo.push(() => { stop(writer.pid!); rmSync(dir, { recursive: true, force: true }); });
   const env: Record<string, string | undefined> = {
-    PATH: process.env.PATH, HANDOVER_DIR: join(dir, "handover"), CONFIG_UI_IDLE_MS: "60000", CONFIG_UI_HIMMELCTL: join(import.meta.dir, "stub-himmelctl.js"), HIMMEL_SECRETS_KEYRING: "off", HIMMEL_CONFIG_DIR: join(dir, "conf"),
+    PATH: process.env.PATH, HANDOVER_DIR: join(dir, "handover"), CONFIG_UI_IDLE_MS: "60000", HIMMEL_STATUS_OPERATOR_VIEW: "on", CONFIG_UI_HIMMELCTL: join(import.meta.dir, "stub-himmelctl.js"), HIMMEL_SECRETS_KEYRING: "off", HIMMEL_CONFIG_DIR: join(dir, "conf"),
     HIMMEL_FLEET_T3_DB_TTL_MS: "0", ...db.env, ...src.env, GH_CMD: gh, HIMMEL_CHIEF_DOC: doc,
   };
   const clock = { ahead: 0 };
@@ -96,7 +96,7 @@ test("13445 control: a failing questions program marks the list, not a read stil
   mkdirSync(bucket, { recursive: true });
   writeFileSync(join(bucket, "owed.jsonl"), "");
   const env = {
-    PATH: process.env.PATH, HANDOVER_DIR: join(dir, "handover"), CONFIG_UI_IDLE_MS: "60000", CONFIG_UI_HIMMELCTL: join(import.meta.dir, "stub-himmelctl.js"), HIMMEL_SECRETS_KEYRING: "off", HIMMEL_CONFIG_DIR: join(dir, "conf"),
+    PATH: process.env.PATH, HANDOVER_DIR: join(dir, "handover"), CONFIG_UI_IDLE_MS: "60000", HIMMEL_STATUS_OPERATOR_VIEW: "on", CONFIG_UI_HIMMELCTL: join(import.meta.dir, "stub-himmelctl.js"), HIMMEL_SECRETS_KEYRING: "off", HIMMEL_CONFIG_DIR: join(dir, "conf"),
     ...seedStatusDb(dir, { absent: true }).env, HIMMEL_JIRA_MIRROR: join(dir, "none"), HIMMEL_REPO: join(dir, "none"), T3CODE_HOME: join(dir, "none"), GH_REPO: "o/n",
   };
   const s = startServer({ onIdle: () => {}, port: 0, token: TOKEN, env });

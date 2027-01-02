@@ -30,7 +30,7 @@ function chain<T>(rows: object[]) {
 
 describe('version lines gate nothing', () => {
   it('reduce() with a different version_lines gives the same state outside that field', () => {
-    const decl: Declaration = { project: 'HIMMEL', release: 'R1', versions: ['v1'], current: 'v1', mode: 'observe', decision: '1', ts: TS };
+    const decl: Declaration = { project: 'HIMMEL', release: 'R1', versions: ['v1'], current: 'v1', decision: '1', ts: TS };
     const base: Baseline = { release: 'R1', version: 'v1', gen: 1, keys: ['K-1'], decision: '1', ts: TS };
     const ruling: RulingRow = {
       id: 'R-1', epoch: 1, req: 'Q-1', ts: TS, verb: 'INTAKE', key: 'K-2', op: { kind: 'add', from_v: null, to_v: 'v1' }, outcome: 'ADMIT',

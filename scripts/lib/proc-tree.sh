@@ -48,13 +48,8 @@ proc_tree_liveness_matches() {
 
 proc_tree_group_members() {
     local pgid="$1" table=""
-    if ! proc_tree_is_windows; then
-        table=$(ps -e -o pid=,pgid=,stat= 2>/dev/null) || table=$(ps -e -o pid=,pgid=,stat= 2>/dev/null) || return 1
-        printf '%s\n' "$table" | awk -v g="$pgid" '$2==g && $3 !~ /^Z/ { print $1 }'
-        return 0
-    fi
-    table=$(ps 2>/dev/null) || return 1
-    printf '%s\n' "$table" | awk -v g="$pgid" 'NR>1 && $3==g { print $1 }'
+    table=$(ps -e -o pid=,pgid=,stat= 2>/dev/null) || table=$(ps -e -o pid=,pgid=,stat= 2>/dev/null) || return 1
+    printf '%s\n' "$table" | awk -v g="$pgid" '$2==g && $3 !~ /^Z/ { print $1 }'
 }
 
 proc_tree_group_alive() {
@@ -204,7 +199,7 @@ proc_tree_log_stat() {
 }
 proc_tree_watch() {
   local suite=$1 pid=$2 log=$3 rcfile=$4 cap=$5 limit=$6
-  local from=$SECONDS at look=$(( cap / 2 )) size cpu=0 was_size=0 was_cpu=0 silent procs seen why end=0 age
+  local from=$SECONDS at look=$(( cap / 2 )) size cpu=0 was_size=0 was_cpu=0 silent procs seen why end=0 age computes=$'(^|\n) +[0-9]+ R'
   [ "$limit" -ge "$cap" ] || limit=$cap
   [ "$look" -le 30 ] || look=30
   [ "$look" -ge 1 ] || look=1
@@ -219,7 +214,7 @@ proc_tree_watch() {
       if [ -n "$silent" ]; then silent=$(( $(date +%s) - silent )) age="${silent}s ago"; fi
       seen="$suite after ${at}s (cap ${cap}s): log $size bytes ($((size - was_size)) new), processor ${cpu}s ($((cpu - was_cpu)) new), last line $age"
       why=''
-      if [ "$size" -eq "$was_size" ] && { [ "$cpu" -eq "$was_cpu" ] || [ "${silent:-$cap}" -ge "$cap" ]; }; then
+      if [ "$size" -eq "$was_size" ] && { { [ "$cpu" -eq "$was_cpu" ] && ! [[ $procs =~ $computes ]]; } || [ "${silent:-$cap}" -ge "$cap" ]; }; then
         why='no sign of progress'
       elif [ "$at" -ge "$limit" ]; then
         why='the run has no time left'

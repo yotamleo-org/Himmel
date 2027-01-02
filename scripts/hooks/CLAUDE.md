@@ -1,3 +1,3 @@
 - Hooks run on bash 3.2 (macOS): no `mapfile`, no associative arrays, and test that a library is readable before you source it.
 - A guard refuses with exit 2 or a JSON deny; exit 1 lets the call run. It names the command to use instead and never rewrites one.
-- A hook runs only when its list names it. Project: `.claude/settings.json` and `wire-hook-bash.mjs`. Plugin: `marketplace/plugins/himmel-ops/hooks/hooks.json` and `wire-plugin-hook-bash.mjs`. Codex: `.codex/hooks.json`. Check with the wirer's `--check`.
+- A hook runs only when its list names it. Project: `.claude/settings.json` and `wire-hook-bash.mjs`. Plugin: `marketplace/plugins/himmel-ops/hooks/hooks.json` and `wire-plugin-hook-bash.mjs`. Codex: `.codex/hook-chains.conf`; its entries in `.codex/hooks.json` stay as they are. Check with the wirer's `--check`.

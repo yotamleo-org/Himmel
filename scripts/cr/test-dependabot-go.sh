@@ -318,7 +318,7 @@ check    "5: a router failure leaves no claim held" "$(find "$(dirname "$LEDGER"
 
 sreset; export DEPENDABOT_ROUTE_MJS="$HERE/../lanes/route.mjs"
 HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_LANE_POLICY_PATH="$tmp/no-lane-policy.json" sweep
-contains "5: the real row gives the model and effort the site used before the row" "$(cat "$STUB_JUDGED")" "--model $(jq -r .alias.sonnet "$HERE/../lanes/routing-table.json") --max-budget-usd 0.50 --effort medium"
+contains "5: the real row gives the model and effort the site used before the row" "$(cat "$STUB_JUDGED")" "--model $(node "$HERE/../lib/supported-models.cjs" resolve --model sonnet) --max-budget-usd 0.50 --effort medium"
 check    "5: the ledger names the site's row" "$(jq -r 'select(.event=="ask") | "\(.rule) \(.asked.kind)"' "$HIMMEL_ROUTE_LEDGER")" "O1 dependabot-judge"
 export DEPENDABOT_ROUTE_MJS="$tmp/route-ok.mjs"
 
@@ -480,11 +480,11 @@ dgsweep
 check    "DG3 library unloadable on a harness anchor merges nothing" "$(merged)" ""
 contains "DG3 skip says the gate is unavailable" "$out" "interaction gate unavailable"
 check    "DG3 no gate log" "$(glchecks)" ""
-mv "$DGA/scripts/handover/chief-kit/go.sh" "$DGA/scripts/handover/chief-kit/go.sh.off"
+mv "$DGA/scripts/handover/chief-kit" "$DGA/scripts/handover/kit.off"
 dgreset; dgsweep
 check    "DG3 library unloadable on a non-harness anchor is handled as on base" "$(merged)" "pr merge $PR --squash --match-head-commit $SHA"
 check    "DG3 no receipt" "$(pvrecv)" "0"
-mv "$DGA/scripts/handover/chief-kit/go.sh.off" "$DGA/scripts/handover/chief-kit/go.sh"
+mv "$DGA/scripts/handover/kit.off" "$DGA/scripts/handover/chief-kit"
 mv "$DGA/scripts/lib/interaction-call.sh.off" "$DGA/scripts/lib/interaction-call.sh"
 
 dg_phase enforce; dgreset; export INTERACTION_CALL_TIMEOUT=2 IG_SLEEP=10; dgsweep; unset INTERACTION_CALL_TIMEOUT IG_SLEEP
@@ -584,11 +584,11 @@ for b in main release; do
     check    "DG12 unchanged base $b: a base read after the gate call is the last call before pr merge" \
         "$(before_merge | grep -c -- '--json baseRefName')/$(tail -n 1 "$STUB_BASELOG")" "1/after-call"
 done
-mv "$DGA/scripts/handover/chief-kit/go.sh" "$DGA/scripts/handover/chief-kit/go.sh.off"
+mv "$DGA/scripts/handover/chief-kit" "$DGA/scripts/handover/kit.off"
 dg_base enforce release main call
 check    "DG13 non-harness anchor: merges although the base changed" "$(merged)" "pr merge $PR --squash --match-head-commit $SHA"
 check    "DG13 non-harness anchor: no added base read" "$(grep -c . "$STUB_BASELOG")" "1"
-mv "$DGA/scripts/handover/chief-kit/go.sh.off" "$DGA/scripts/handover/chief-kit/go.sh"
+mv "$DGA/scripts/handover/kit.off" "$DGA/scripts/handover/chief-kit"
 dg_phase enforce; dgreset; rm -f "$STUB_CHECKED" "$STUB_BASELOG"
 export STUB_NWO=x/y STUB_BASE=release STUB_BASE_NOW=main STUB_BASE_FLIP=call
 STUB_PR_JSON="$(pr_json app/dependabot OPEN "$SHA" 1)"; dgsweep

@@ -26,7 +26,7 @@
 
    | Suites | Local command |
    |---|---|
-   | `marketplace/plugins/claude-hud/tests/` | in `marketplace/plugins/claude-hud`: `<install>`, `npm run build`, then `node --test tests/<file>` |
+   | `marketplace/plugins/claude-hud/tests/` | in `marketplace/plugins/claude-hud`: `<install>`, then `npm test -- tests/<file>` |
    | `marketplace/plugins/pstack/skills/statechart/scripts/test/` | in `marketplace/plugins/pstack/skills/statechart/scripts`: `<install>`, then `node --disable-warning=ExperimentalWarning --test test/<file>` |
    | `scripts/api-lane/*.test.mjs` | `node --test <path>` |
    | `scripts/handover/chief-kit/critic-policy.test.ts` | `bun test <path>` |
@@ -44,7 +44,7 @@
 
      `<chief-session>` is the ruling chief's session name; it must contain `chief` and only `[A-Za-z0-9._-]` (the checker records anything else as a bare SKIP, which is no evidence). It never counts as CI or local evidence. Any other SKIP is still no evidence.
 
-   Then submit them. Write `<path>` and the reason as printed, one line per suite, to a scratch file via the Write tool. **Keep the `<himmel_dir>` anchor spelling exactly as shown below, never a bare relative `bash scripts/cr/impacted-suites.sh`.** The sanctioned shape is `--from-file <path>`: a single literal token naming a scratch file, with no shell metacharacters, quotes, glob or whitespace, and `--check` is required alongside it (no heredoc or `<` redirect: `guard-pr-check-literal.sh` refuses them; `impacted-suites.sh` refuses `--from-file` without `--check`):
+   Then submit them. Write `<path>` and the reason as printed, one line per suite, to a scratch file via the Write tool. **Keep the `<himmel_dir>` anchor spelling exactly as shown below, never a bare relative `bash scripts/cr/impacted-suites.sh`.** The sanctioned shape is `--from-file <path>`: a single literal token naming a scratch file, with no shell metacharacters, quotes, glob or whitespace, and `--check` is required alongside it (no heredoc or `<` redirect; `impacted-suites.sh` refuses `--from-file` without `--check`):
 
    ```bash
    bash "<himmel_dir>/scripts/cr/impacted-suites.sh" --check <base>..<head> --from-file <scratch-path>

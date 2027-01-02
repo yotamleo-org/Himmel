@@ -1,4 +1,4 @@
-import type { ContextUsage } from '../stdin.js';
+import type { ContextUsage } from '../stdin.ts';
 
 /** `1.2M`, `45k`, or `800`. */
 export function formatTokens(n: number): string {
@@ -15,6 +15,7 @@ export function formatContextValue(
   const { percent, tokens, size } = context;
   const ratio = size > 0 ? `${formatTokens(tokens)}/${formatTokens(size)}` : formatTokens(tokens);
   if (mode === 'tokens') return ratio;
+  if (mode === 'both' && context.otherWindow) return `${percent}% (${formatTokens(tokens)})`;
   if (mode === 'both') return size > 0 ? `${percent}% (${ratio})` : `${percent}%`;
   if (mode === 'remaining') return `${Math.max(0, 100 - percent)}%`;
   return `${percent}%`;

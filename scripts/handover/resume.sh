@@ -68,7 +68,7 @@ meta="$(REG="$reg" RR="$rr_canon" node -e '
   for(const k of Object.keys(repos)){
     let rp=String(repos[k].path||"");
     try{ rp=fs.realpathSync(rp); }catch(err){}
-    const p=rp.replace(/\\/g,"/").replace(/\/+$/,"").toLowerCase();
+    const p=rp.replace(/\/+$/,"").toLowerCase();
     if(p===e.RR){ process.stdout.write([repos[k].user||"",repos[k].bucket_name||k,repos[k].jira_project||""].join("\t")); process.exit(0); }
   }
   process.exit(1);
@@ -110,10 +110,10 @@ if [ "$mode" = "list" ]; then
 fi
 
 raw="${id#\#}"
-if printf '%s' "$raw" | grep -qiE '^[A-Za-z][A-Za-z0-9-]*-[0-9]+$'; then
+if grep -qiE '^[A-Za-z][A-Za-z0-9-]*-[0-9]+$' <<< "$raw"; then
   key="$(printf '%s' "$raw" | tr '[:lower:]' '[:upper:]')"
   forms=("$key")
-elif printf '%s' "$raw" | grep -qE '^[0-9]+$'; then
+elif grep -qE '^[0-9]+$' <<< "$raw"; then
   forms=("${jira_uc}-${raw}" "#${raw}")
 else
   echo "resume.sh: invalid ID '$id' (want #N, ${jira_uc}-N, or a bare number)" >&2

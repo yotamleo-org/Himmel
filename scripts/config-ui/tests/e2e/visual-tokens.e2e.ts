@@ -11,7 +11,7 @@ import { boot, type Harness } from "./fixtures";
 type RGB = [number, number, number];
 const TOKENS: RGB[] = [...readFileSync(join(__dirname, "../../public/tokens.css"), "utf8").matchAll(/#([0-9a-f]{6})\b/gi)]
   .map((m) => [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16)) as RGB);
-const PAGES = ["health", "toolhealth", "config", "board"];
+const PAGES = ["health", "toolhealth", "config"];
 const HEAD = "#main h1, #h-configure";
 const shot = async (page: Page, name: string) => { const d = process.env.E2E_SHOTS; if (d) { mkdirSync(d, { recursive: true }); await page.screenshot({ path: join(d, `${name}.png`), fullPage: true, animations: "disabled" }); } };
 const plant = (page: Page) => page.evaluate(() => document.body.style.setProperty("background-color", "#ff00aa"));
@@ -95,7 +95,6 @@ for (const scheme of ["light", "dark"] as const) {
       await show(page, id);
       if (id === "health") await page.locator("#trends .nodata a").waitFor();
       if (id === "toolhealth") await page.getByText("Loading recorded observations").first().waitFor({ state: "detached" });
-      if (id === "board") for (const s of [".fields input[type=search]", "select.rm-theme"]) await page.locator(s).first().waitFor();
       await shot(page, `tokens-${id}-${scheme}`);
       if (process.env.E2E_BREAK === "colour") await plant(page);
       for (const o of await offTokens(page)) bad.push(`${id}: ${o}`);

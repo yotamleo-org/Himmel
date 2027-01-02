@@ -8,7 +8,7 @@
 # it - including the watchdog, so it is exactly the invisible-hang shape
 # is about.
 #
-# Fail posture (sized for a Bash|PowerShell-wide matcher - a missing dep
+# Fail posture (sized for a Bash-wide matcher - a missing dep
 # must never brick every shell call):
 #   1. Raw-substring prefilter, NO jq needed: stdin JSON without both
 #      "codex"+"exec" skips the typed-command check.

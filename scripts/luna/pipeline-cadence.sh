@@ -447,8 +447,8 @@ CRON_RUNNER_SYNTH="$BAT_DIR/pipeline-synthesize.sh"
 CRON_RUNNER_HEALTH="$BAT_DIR/pipeline-health.sh"
 
 cron_escape() {
-    if printf '%s' "$1" | grep -qP '[[:cntrl:]]' 2>/dev/null \
-       || printf '%s' "$1" | LC_ALL=C grep -q $'[\x01-\x1f\x7f]'; then
+    if grep -qP '[[:cntrl:]]' 2>/dev/null <<< "$1" \
+       || LC_ALL=C grep -q $'[\x01-\x1f\x7f]' <<< "$1"; then
         echo "ERR pipeline-cadence: cron_escape: argument contains control characters — rejected" >&2
         return 2
     fi
@@ -602,6 +602,7 @@ emit_runner() {
     printf 'export BASH_DEFAULT_TIMEOUT_MS=600000 CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1\n'
     if [ "$flow" = pipeline-harvest ]; then
         printf 'export X_MEDIA_BUDGET_S=%s BASH_MAX_TIMEOUT_MS=%s\n' "$X_MEDIA_BUDGET_S" "$X_MEDIA_TOOL_TIMEOUT_MS"
+        printf 'export HIMMEL_REPO=%q\n' "$HIMMEL_ROOT"
     fi
     cadence_oauth_token_lines
     printf 'log=%s\n' "$q_log"

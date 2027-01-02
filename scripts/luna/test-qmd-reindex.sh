@@ -166,6 +166,16 @@ case "${1:-}" in
         fi
         echo "Cleaned up 10618 orphaned embedding chunks"
         ;;
+    status)
+        if [ -e "$STATE/fail-status" ]; then exit 1; fi
+        files=5
+        if [ -e "$STATE/files" ]; then files=$(cat "$STATE/files"); fi
+        case "$files" in none) total=0 ;; odd|part) total=650 ;; *) total=$files ;; esac
+        printf 'Documents\n  Total:    %s files indexed\n\n' "$total"
+        if [ "$files" = none ] || [ "$files" = odd ]; then exit 0; fi
+        if [ "$files" = part ]; then printf 'Collections\n  notes (qmd://notes/)\n    Files:    ?\n  docs (qmd://docs/)\n    Files:    7 (updated 1h ago)\n'; exit 0; fi
+        printf 'Collections\n  notes (qmd://notes/)\n    Pattern:  **/*.md\n    Files:    %s (updated 1h ago)\n' "$files"
+        ;;
     *)
         echo "qmd-fake: unsupported argv: $*" >&2
         exit 64
@@ -268,8 +278,8 @@ assert_contains "step 1 labelled" "[1/3] qmd update" "$out"
 assert_contains "step 2 labelled" "[2/3] qmd embed" "$out"
 assert_contains "step 3 labelled" "[3/3] verifying embed completeness" "$out"
 got_calls=$(calls | tr '\n' ',')
-if [ "$got_calls" = "update,embed,embed,cleanup," ]; then
-    pass "call sequence is update -> embed -> embed(verify) -> cleanup"
+if [ "$got_calls" = "update,embed,embed,status,cleanup," ]; then
+    pass "call sequence is update -> embed -> embed(verify) -> status -> cleanup"
 else
     fail "wrong call sequence" "got: $got_calls"
 fi
@@ -281,8 +291,8 @@ rc=0; out=$(bash "$SCRIPT" --qmd-bin "$FAKE_QMD" --no-cleanup 2>&1) || rc=$?
 assert_rc "--no-cleanup rc 0" 0 "$rc"
 assert_contains "--no-cleanup still reports success" "index refreshed, all content hashes embedded" "$out"
 got_calls=$(calls | tr '\n' ',')
-if [ "$got_calls" = "update,embed,embed," ]; then
-    pass "--no-cleanup call sequence is update -> embed -> embed(verify), no cleanup"
+if [ "$got_calls" = "update,embed,embed,status," ]; then
+    pass "--no-cleanup call sequence is update -> embed -> embed(verify) -> status, no cleanup"
 else
     fail "--no-cleanup call sequence" "got: $got_calls"
 fi
@@ -417,7 +427,7 @@ rc=0; out=$(QMD_REINDEX_BUSY_WAIT_SECS=5 QMD_REINDEX_BUSY_RETRY_SECS=0 bash "$SC
 assert_rc "transient update lock rc 0" 0 "$rc"
 assert_contains "transient update lock says it is waiting" "index busy" "$out"
 got_calls=$(calls | tr '\n' ',')
-if [ "$got_calls" = "update,update,update,embed,embed,cleanup," ]; then pass "transient update lock retries update only"; else fail "transient update lock retries update only" "$got_calls"; fi
+if [ "$got_calls" = "update,update,update,embed,embed,status,cleanup," ]; then pass "transient update lock retries update only"; else fail "transient update lock retries update only" "$got_calls"; fi
 
 echo "TEST: 'qmd update' SQLITE_BUSY held past the wait exits the classified busy code 75, loudly"
 reset_state
@@ -664,7 +674,7 @@ rc=0; out=$(bash "$SCRIPT" --qmd-bin "$FAKE_QMD" 2>&1) || rc=$?
 assert_rc "tail-once rc 0" 0 "$rc"
 assert_contains "tail-once reports success" "index refreshed, all content hashes embedded" "$out"
 got_calls=$(calls | tr '\n' ',')
-if [ "$got_calls" = "update,embed,embed,embed,cleanup," ]; then
+if [ "$got_calls" = "update,embed,embed,embed,status,cleanup," ]; then
     pass "tail-once call sequence retries the verify embed exactly once"
 else
     fail "tail-once call sequence" "got: $got_calls"
@@ -678,7 +688,7 @@ rc=0; out=$(bash "$SCRIPT" --qmd-bin "$FAKE_QMD" 2>&1) || rc=$?
 assert_rc "multi-session backlog rc 0" 0 "$rc"
 assert_contains "multi-session backlog reports success" "index refreshed, all content hashes embedded" "$out"
 got_calls=$(calls | tr '\n' ',')
-if [ "$got_calls" = "update,embed,embed,embed,embed,cleanup," ]; then
+if [ "$got_calls" = "update,embed,embed,embed,embed,status,cleanup," ]; then
     pass "a progressing backlog resumes at once: 3 working sessions then the all-clear"
 else
     fail "multi-session backlog call sequence" "got: $got_calls"
@@ -893,7 +903,7 @@ rc=0; out=$(bash "$SCRIPT" --qmd-bin "$FAKE_QMD" 2>&1) || rc=$?
 assert_rc "transient busy rc 0" 0 "$rc"
 assert_contains "transient busy reports success" "index refreshed, all content hashes embedded" "$out"
 got_calls=$(calls | tr '\n' ',')
-if [ "$got_calls" = "update,embed,embed,embed,cleanup," ]; then pass "transient busy still verifies"; else fail "transient busy still verifies" "$got_calls"; fi
+if [ "$got_calls" = "update,embed,embed,embed,status,cleanup," ]; then pass "transient busy still verifies"; else fail "transient busy still verifies" "$got_calls"; fi
 
 echo "TEST: upstream hash count is not presented as pending chunk work"
 reset_state
@@ -1305,15 +1315,67 @@ for ix in gmail salus; do
 done
 rm -rf "$HOME/.cache/qmd"
 
+echo "TEST: a collection that loses most of its documents is reported until it is accepted or back"
+SHRUNK="$HOME/.cache/qmd/index.shrunk"
+mkdir -p "$HOME/.cache/qmd"
+sized() {
+    local files="$1"; shift
+    reset_state
+    printf '%s\n' "$files" >"$STATE/files"
+    rc=0; out=$(bash "$SCRIPT" --qmd-bin "$FAKE_QMD" "$@" 2>&1) || rc=$?
+}
+sized 1195
+assert_not_contains "a normal size is silent" "at the last count" "$out"
+sized 4
+assert_rc "a shrunken collection leaves the refresh successful" 0 "$rc"
+assert_contains "1195 to 4 is reported with both numbers" '"notes" had 1195 documents and 4 at the last count' "$out"
+assert_contains "the report names the accept command" "qmd-reindex.sh --accept-sizes" "$out"
+assert_contains "the shrunken collection is kept for search and doctor" $'notes\t1195\t4' "$(cat "$SHRUNK" 2>/dev/null || true)"
+sized 4 --no-cleanup
+assert_contains "the next run still reports it" '"notes" had 1195 documents and 4 at the last count' "$out"
+sized 4 --accept-sizes
+assert_rc "--accept-sizes rc 0" 0 "$rc"
+assert_rc "--accept-sizes only reads the counts" "status" "$(calls)"
+sized 4
+assert_not_contains "an accepted drop is silent" "at the last count" "$out"
+sized 700
+sized 100
+sized 650
+assert_rc "documents that are back end the report" "0:0" "$rc:$(wc -c <"$SHRUNK" 2>/dev/null | tr -d ' ')"
+sized part
+assert_not_contains "a count that cannot be read is not reported as zero" "at the last count" "$out"
+sized none
+assert_contains "a collection that is gone is reported" '"notes" had 650 documents and 0 at the last count' "$out"
+sized odd --accept-sizes
+assert_rc "documents without a readable collection are never accepted" 6 "$rc"
+sized part --accept-sizes
+assert_rc "one collection with an unreadable count: nothing is accepted" 6 "$rc"
+sized part
+assert_contains "a warning stands while the count cannot be read" '"notes" had 650 documents and 0 at the last count' "$out"
+sized none
+assert_contains "it is still reported by the next run" '"notes" had 650 documents and 0 at the last count' "$out"
+sized none --accept-sizes
+sized none
+assert_not_contains "a collection let go on purpose is silent" "at the last count" "$out"
+reset_state; : >"$STATE/fail-status"
+rc=0; out=$(bash "$SCRIPT" --qmd-bin "$FAKE_QMD" --accept-sizes 2>&1) || rc=$?
+assert_rc "unreadable counts are never accepted" 6 "$rc"
+rm -rf "$HOME/.cache/qmd"
+
 echo "TEST: the daily refresh replaces stale skill entries before updating and tolerates a failed rebuild"
 skills="$TMP_ROOT/skill list"
 plugin="$HOME/.claude/plugins/cache/fixture/plug"
 commands="$plugin/2/commands"
 mkdir -p "$HOME/.config/qmd" "$plugin/1/commands" "$commands" "$skills"
-installed() { printf '{"version":2,"plugins":{"plug@fixture":[{"installPath":"%s"}]}}\n' "$plugin/$1" >"$HOME/.claude/plugins/installed_plugins.json"; }
+twin="$HOME/.claude/plugins/cache/fixture/twin/1"
+mkdir -p "$twin/commands"
+printf 'twin command\n' >"$twin/commands/new.md"
+installed() { printf '{"version":2,"plugins":{"plug@fixture":[{"installPath":"%s"},{"installPath":"%s"}],"twin@fixture":[{"installPath":"%s"}]}}\n' "$plugin/$1" "$plugin/$1" "$twin" >"$HOME/.claude/plugins/installed_plugins.json"; }
 installed 1
 printf 'collections:\n  skills:\n    path: "%s"\n    pattern: "**/*.md"\n' "$skills" >"$HOME/.config/qmd/index.yml"
 printf 'old command\n' >"$plugin/1/commands/old.md"
+assert_contains "an install path the registry repeats is read once" "would scan + write 2 items" \
+    "$(cd "$TMP_ROOT" && bash "$SCRIPT_DIR/../skill-index/build-skill-index.sh" --dry-run)"
 printf 'keep this note\n' >"$skills/note.md"
 (cd "$TMP_ROOT" && bash "$SCRIPT_DIR/../skill-index/build-skill-index.sh" --out "$skills" >/dev/null)
 installed 2
@@ -1322,7 +1384,7 @@ printf 'new command\n' >"$commands/new.md"
 reset_state
 rc=0; out=$(bash "$SCRIPT" --qmd-bin "$FAKE_QMD" --no-cleanup 2>&1) || rc=$?
 assert_rc "incremental refresh rc" 0 "$rc"
-if [ -f "$skills/fixture_old.md" ] && [ ! -e "$skills/fixture_new.md" ]; then
+if [ -f "$skills/plug_old.md" ] && [ ! -e "$skills/plug_new.md" ]; then
     pass "incremental refresh skips the skills rebuild"
 else
     fail "incremental refresh skips the skills rebuild"
@@ -1335,25 +1397,26 @@ case "$out" in
     *"build-skill-index: wrote "*"qmd-reindex: [1/3] qmd update"*) pass "skills rebuilt before qmd update" ;;
     *) fail "skills rebuilt before qmd update" ;;
 esac
-assert_contains "new command in the configured skill list" "name: fixture:new" "$(cat "$skills/fixture_new.md" 2>/dev/null || true)"
-if [ -e "$skills/fixture_old.md" ]; then fail "stale command removed"; else pass "stale command removed"; fi
+assert_contains "new command in the configured skill list, under its plugin's name" "name: plug:new" "$(cat "$skills/plug_new.md" 2>/dev/null || true)"
+assert_contains "a plugin of the same marketplace keeps its own command of that name" "twin command" "$(cat "$skills/twin_new.md" 2>/dev/null || true)"
+if [ -e "$skills/plug_old.md" ]; then fail "stale command removed"; else pass "stale command removed"; fi
 assert_contains "unrelated note kept" "keep this note" "$(cat "$skills/note.md" 2>/dev/null || true)"
 
-printf 'unrelated text\n' >"$skills/fixture_blocked.md"
+printf 'unrelated text\n' >"$skills/plug_blocked.md"
 printf 'another command\n' >"$commands/blocked.md"
 reset_state
 rc=0; out=$(bash "$SCRIPT" --qmd-bin "$FAKE_QMD" 2>&1) || rc=$?
 assert_rc "failed skills rebuild leaves the reindex successful" 0 "$rc"
 assert_contains "failed skills rebuild warns" "WARN qmd-reindex: skill index rebuild failed" "$out"
 assert_contains "qmd still updated" "update" "$(calls)"
-assert_contains "the conflicting file was kept" "unrelated text" "$(cat "$skills/fixture_blocked.md")"
+assert_contains "the conflicting file was kept" "unrelated text" "$(cat "$skills/plug_blocked.md")"
 
-rm -f "$skills/fixture_blocked.md" "$commands/blocked.md"
+rm -f "$skills/plug_blocked.md" "$commands/blocked.md"
 printf 'changed command\n' >"$commands/new.md"
 mkdir -p "$TMP_ROOT/no-mv"
 printf '#!/bin/sh\nexit 1\n' >"$TMP_ROOT/no-mv/mv"
 chmod +x "$TMP_ROOT/no-mv/mv"
 (cd "$TMP_ROOT" && PATH="$TMP_ROOT/no-mv:$PATH" bash "$SCRIPT_DIR/../skill-index/build-skill-index.sh" --out "$skills" >/dev/null 2>&1) || true
-assert_contains "an interrupted write leaves the old entry whole" "new command" "$(cat "$skills/fixture_new.md")"
+assert_contains "an interrupted write leaves the old entry whole" "new command" "$(cat "$skills/plug_new.md")"
 
 summary

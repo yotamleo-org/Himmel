@@ -482,7 +482,7 @@ func generated() []testCase {
 		`{"tool_name":"Bash","tool_input":{"command":null}}`, `{"tool_name":"Bash","tool_input":{"command":false}}`,
 		`{"tool_name":"Bash","tool_input":{"command":7}}`, `{"tool_name":"Bash","tool_input":{"command":["ls"]}}`,
 		`{"tool_name":7,"tool_input":{"command":"ls"}}`, `{"tool_name":"Read","tool_input":{"command":"ls"}}`,
-		`{"tool_name":"PowerShell","tool_input":{"command":"ls"}}`, `{"tool_name":"Bash\n","tool_input":{"command":"ls"}}`,
+		`{"tool_name":"Edit","tool_input":{"command":"ls"}}`, `{"tool_name":"Bash\n","tool_input":{"command":"ls"}}`,
 		`{"tool_name":"Bash","tool_input":{"command":""}}`, `{"tool_name":"Bash","tool_input":{"command":"\n\n"}}`,
 		call("ls", nil) + call("ls", nil), call("ls", nil) + "x", "\ufeff" + call("ls", nil), call("ls", nil) + "\x00{", `{"tool_name":"Bash","tool_input":{"command":"ls\u0000 /"}}`,
 		`{"tool_name":"Bash","tool_input":{"command":"ls \ud800"}}`, `{"tool_name":"Bash","tool_input":{"command":"ls"},"tool_name":"Read"}`,

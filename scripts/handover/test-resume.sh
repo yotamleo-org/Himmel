@@ -57,10 +57,10 @@ MD
 reg="$tmp/registry.json"
 cat > "$reg" <<'JSON'
 { "repos": { "himmel": {
-  "path": "c:/work/himmel", "user": "yotamleo", "jira_project": "ACME"
+  "path": "/work/himmel", "user": "yotamleo", "jira_project": "ACME"
 } } }
 JSON
-RR="C:/Work/Himmel"
+RR="/Work/Himmel"
 run(){ HANDOVER_DIR="$root" HANDOVER_REGISTRY="$reg" bash "$R" --repo-root "$RR" "$@"; }
 
 o="$(run "$KP"-389)"
@@ -92,7 +92,7 @@ run 999999 >/dev/null 2>&1; check "not found -> rc 3" "$?" "3"
 run 1 2 >/dev/null 2>&1; check "too many args -> rc 2" "$?" "2"
 HANDOVER_DIR="$root" HANDOVER_REGISTRY="$reg" bash "$R" --repo-root >/dev/null 2>&1
 check "--repo-root without value -> rc 2" "$?" "2"
-HANDOVER_DIR="$root" HANDOVER_REGISTRY="$reg" bash "$R" --repo-root "C:/Work/Other" 5 >/dev/null 2>&1
+HANDOVER_DIR="$root" HANDOVER_REGISTRY="$reg" bash "$R" --repo-root "/Work/Other" 5 >/dev/null 2>&1
 check "unregistered repo -> rc 3" "$?" "3"
 run --list ACME-389 >/dev/null 2>&1
 check "--list with an ID -> rc 2" "$?" "2"
@@ -112,12 +112,12 @@ printf '**Status:** pending\nBUCKETNAME-610-MARKER body.\n' > "$bn_base/standalo
 reg_bn="$tmp/registry-bucketname.json"
 cat > "$reg_bn" <<'JSON'
 { "repos": { "myrepo": {
-  "path": "c:/work/myrepo", "user": "yotamleo", "jira_project": "ACME", "bucket_name": "renamed-bucket"
+  "path": "/work/myrepo", "user": "yotamleo", "jira_project": "ACME", "bucket_name": "renamed-bucket"
 } } }
 JSON
-o="$(HANDOVER_DIR="$root" HANDOVER_REGISTRY="$reg_bn" bash "$R" --repo-root "c:/work/myrepo" 610 2>&1)"
+o="$(HANDOVER_DIR="$root" HANDOVER_REGISTRY="$reg_bn" bash "$R" --repo-root "/work/myrepo" 610 2>&1)"
 has "bucket_name: resume finds the item under the registered bucket" "$o" "BUCKETNAME-610-MARKER"
-o="$(HANDOVER_DIR="$root" HANDOVER_REGISTRY="$reg_bn" bash "$R" --repo-root "c:/work/myrepo" --list 2>&1)"
+o="$(HANDOVER_DIR="$root" HANDOVER_REGISTRY="$reg_bn" bash "$R" --repo-root "/work/myrepo" --list 2>&1)"
 has "bucket_name: --list reads the registered bucket" "$o" "#610"
 
 cache="$tmp/cache"; other_root="$tmp/other-root"; fakehome="$tmp/fakehome"

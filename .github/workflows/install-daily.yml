@@ -17,7 +17,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04]
-        check: [session, upgrade]
+        check: [session, upgrade, stock-node]
     env:
       HIMMEL_SRC: ${{ github.workspace }}
     steps:
@@ -25,7 +25,12 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      - name: Ubuntu's own Node and npm
+        if: matrix.check == 'stock-node'
+        timeout-minutes: 10
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends nodejs npm
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: matrix.check != 'stock-node'
         with:
           node-version: '26.13.1'
       - name: Install the pinned claude CLI
@@ -48,6 +53,9 @@ jobs:
       - name: A fresh project install of this commit, an update to a newer one, uninstall
         if: matrix.check == 'upgrade'
         run: /bin/bash scripts/vm/install-check/upgrade.sh "$GITHUB_SHA"
+      - name: A fresh install with Ubuntu's own Node and npm, and two updates from the last release
+        if: matrix.check == 'stock-node'
+        run: /bin/bash scripts/vm/install-check/stock-node.sh "$GITHUB_SHA"
       - name: The logs of a failed run
         if: failure()
         run: for f in "$HOME"/trial/*.log; do echo "== $f"; tail -n 80 "$f"; done

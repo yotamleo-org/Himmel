@@ -9,7 +9,10 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { BEFORE_CALL, declaredSeconds, shareSeconds } from './phase-share.mjs';
 import { effective, loadRegistry, REGISTRY } from './registry-effective.mjs';
+
+export { declaredSeconds };
 
 const DIR = String.raw`\$CLAUDE_PROJECT_DIR/scripts`;
 const RUNNER = String.raw`"${DIR}/hooks/run-hook-with-bash\.js"`;
@@ -28,7 +31,6 @@ const EARLIER_END = String.raw`; c=$?; case $c in 90) exit 0 ;; 2) ;; *) echo "h
 export const MISSING_WRAPPER = String.raw`[ -f "$CLAUDE_PROJECT_DIR/scripts/himmel/phase-entry.sh" ] || { echo "himmel: scripts/himmel/phase-entry.sh is missing, so this call is refused; restore it in your own terminal: git checkout HEAD -- scripts/himmel/phase-entry.sh" >&2; exit 2; }; `;
 const EARLIER_MISSING = MISSING_WRAPPER.replace('checkout HEAD', 'checkout');
 
-const BEFORE_CALL = new Set(['PreToolUse', 'PermissionRequest']);
 const CHAIN_NAMES = new Set(Object.values(CHAINS));
 const APPROVAL_CHECK = 'approval-grant-check.sh';
 
@@ -38,24 +40,14 @@ export function entryKey(event, name) {
   return isSingleBeforeCall(event, name) ? `${event}.${name}` : name;
 }
 
-export function shareSeconds(event, name, limit) {
-  if (name === 'record-subagent-state') return 1;
-  const third = Math.floor(limit / 3);
-  return isSingleBeforeCall(event, name) ? Math.max(1, Math.min(5, third)) : Math.min(10, Math.max(2, third));
-}
-
-export function declaredSeconds(event, name, limit) {
-  return isSingleBeforeCall(event, name) ? limit + shareSeconds(event, name, limit) + 2 : limit;
-}
-
 export function unwrap(text) {
-  return text.replace(/("(?:[^"\\\n]|\\.)*")(?:(,\s*"timeout": )(\d+))?/g, (all, s, key, declared) => {
+  return text.replace(/("(?:[^"\\\n]|\\.)*")(?:(,\s*"timeout":\s*)(\d+))?/g, (all, s, key, declared) => {
     const command = JSON.parse(s);
     const before = [MISSING_WRAPPER, EARLIER_MISSING].find((b) => command.startsWith(b)) ?? '';
     const m = command.slice(before.length).match(wrapped());
     if (!m) return all;
     const [, name, limit, body] = m;
-    return JSON.stringify(body.replaceAll("'\\''", "'")) + (key ? key + (name.includes('.') ? limit : declared) : '');
+    return JSON.stringify(body.replaceAll("'\\''", "'")) + (key ? key + (name.includes('.') || CHAIN_NAMES.has(name) ? limit : declared) : '');
   });
 }
 
@@ -119,7 +111,7 @@ export function build(source, registry, list, later = []) {
         cursor = at + raw.length;
         const declared = declaredSeconds(event, name, hook.timeout);
         if (wrapped && declared !== hook.timeout) {
-          const limit = text.slice(cursor).match(/^,\s*"timeout": /);
+          const limit = text.slice(cursor).match(/^,\s*"timeout":\s*/);
           if (!limit) throw new Error(`go-phase: ${id} does not state its time limit right after its command`);
           out += `${limit[0]}${declared}`;
           cursor += limit[0].length + String(hook.timeout).length;

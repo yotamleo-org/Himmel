@@ -38,7 +38,8 @@ cat > "$FIX/fixture-run-hook-with-bash.sh" <<'EOF'
 [ "${AUTO_ARM_DISABLE:-}" = "1" ]     || exit 9
 [ "${HIMMEL_JIRA_NUDGE:-}" = "0" ]    || exit 9
 [ "${CLAUDE_END_SESSION_WIKI:-}" = "0" ] || exit 9
-[ -z "${HIMMEL_INITIATIVE-unset}" ]   || exit 9
+# An empty value would be filled again from himmel.conf, so the switches must be 0.
+[ "${HIMMEL_INITIATIVE:-}${HIMMEL_INITIATIVE_AFK:-}${HIMMEL_AFK:-}" = "000" ] || exit 9
 # Ambient credentials must be blanked, but the Claude auth token must SURVIVE -
 # blanking that family would break the lane the claude worker needs.
 [ -z "${TELEGRAM_BOT_TOKEN:-}" ]      || exit 9
@@ -95,6 +96,7 @@ case "${SMOKE_STUB_MODE:-clean}" in
   codex-nohook) hook="" ;;
   codex-untrusted) trusted=0 ;;
   codex-unknownhook) hook=not-a-project-hook.sh ;;
+  codex-chain) hook=chain:before ;;
   codex-foreignwitness) hook=""; printf 'smk-000-1 fixture-guard.sh\n' >> "$demo/.smoke-codex-hooks.log" ;;
 esac
 if [ "$trusted" = 1 ] && [ -n "$hook" ] && [ -f "$demo/.codex/hooks.json" ]; then
@@ -222,11 +224,11 @@ assert_rc 2 "--from a non-git dir exits 2" "nongit-from"
 
 BANNER_RE="$(sed -n "s/^BANNER_RE='\(.*\)'\$/\1/p" "$SMOKE")"
 if [ -n "$BANNER_RE" ]; then pass "BANNER_RE extracted from the script"; else fail "BANNER_RE not found in $SMOKE"; fi
-banner_hit() { printf '%s\n' "$1" | grep -i -qE "$BANNER_RE"; }
+banner_hit() { grep -i -qE "$BANNER_RE" <<< "$1"; }
 for s in \
     'codex-hook-adapter.sh hook (failed)' \
     'block-edit-on-main.sh hook timed out after 5s' \
-    'run-hook.cmd hook exited with code 1' \
+    'run-hook.sh hook exited with code 1' \
     'PreToolUse:Bash hook error: [node run-hook-with-bash.js]: refused' \
     'PreToolUse:Bash [node x.js] failed with non-blocking status code 3' \
     'Hook Failed: block-read-secrets.sh' \
@@ -242,7 +244,7 @@ do
     if banner_hit "$s"; then fail "banner FALSE POSITIVE: $s"; else pass "benign line not matched: ${s:0:38}"; fi
 done
 
-if grep -q 'DEMO-PROJECT.md' "$SMOKE" && ! sed -n '/^PROMPT=/,/DONE.$/p' "$SMOKE" | grep -q 'README'
+if grep -q 'DEMO-PROJECT.md' "$SMOKE" && ! grep -q 'README' < <(sed -n '/^PROMPT=/,/DONE.$/p' "$SMOKE")
 then pass "prompt reads the runner-authored DEMO-PROJECT.md, not a tracked file"
 else fail "prompt points the agent at branch-controlled content"; fi
 
@@ -424,7 +426,7 @@ if grep -qF -- '--billed' <<<"$FLAT" && grep -qF -- '--openrouter-key' <<<"$FLAT
 then pass "--help names both options and the risk to the key"; else fail "--help lacks an option or the warning: $OUT"; fi
 
 FIXNH="$TMP/fixture-nohooks"
-cp -r "$FIX" "$FIXNH"
+cp -R "$FIX" "$FIXNH"
 git -C "$FIXNH" rm -q .codex/hooks.json
 git -C "$FIXNH" -c user.email=t@t -c user.name=t commit -qm "no hooks file"
 set +e
@@ -435,16 +437,37 @@ then pass "a clone without .codex/hooks.json is a FAIL naming the file"; else fa
 if [ "$RC" -ne 0 ]; then pass "a clone without .codex/hooks.json exits non-zero"; else fail "no-hooks-file clone exited 0: $OUT"; fi
 
 FIXDIAG="$TMP/fixture-diagtext"
-cp -r "$FIX" "$FIXDIAG"
+cp -R "$FIX" "$FIXDIAG"
 echo '{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"echo see not-a-project-hook.sh; bash .codex/run-hook.sh --sandbox fixture-guard.sh"}]}]}}' > "$FIXDIAG/.codex/hooks.json"
 git -C "$FIXDIAG" -c user.email=t@t -c user.name=t commit -qam "hooks file names a script only in text"
 set +e
 OUT="$(PATH="$BIN:$PATH" SMOKE_STUB_MODE=codex-unknownhook bash "$SMOKE" --from "$FIXDIAG" --codex-only --timeout 20 2>&1)"; RC=$?
 set -e
 assert_rc 1 "a script named only in hooks.json text is not a pass" "diag-text: $OUT"
+echo '{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"bash .codex/run-hook.sh --sandbox chain:before"}]}]}}' > "$FIXDIAG/.codex/hooks.json"
+echo 'after 60 .*: fixture-guard.sh' > "$FIXDIAG/.codex/hook-chains.conf"
+git -C "$FIXDIAG" add -A
+git -C "$FIXDIAG" -c user.email=t@t -c user.name=t commit -qam "the entry names a chain"
+set +e
+OUT="$(PATH="$BIN:$PATH" SMOKE_STUB_MODE=codex-chain bash "$SMOKE" --from "$FIXDIAG" --codex-only --timeout 20 2>&1)"; RC=$?
+set -e
+assert_rc 1 "an entry whose chain is not in the list is not a pass" "codex-chain without a line: $OUT"
+echo 'before 60 Bash: fixture-guard.sh' > "$FIXDIAG/.codex/hook-chains.conf"
+jq . "$FIXDIAG/.codex/hooks.json" > "$TMP/spread.json" && mv "$TMP/spread.json" "$FIXDIAG/.codex/hooks.json"
+git -C "$FIXDIAG" -c user.email=t@t -c user.name=t commit -qam "the list has a line for the chain"
+set +e
+OUT="$(PATH="$BIN:$PATH" SMOKE_STUB_MODE=codex-chain bash "$SMOKE" --from "$FIXDIAG" --codex-only --timeout 20 2>&1)"; RC=$?
+set -e
+assert_rc 0 "an entry that names a chain of the list is a known hook" "codex-chain: $OUT"
+echo 'before sixty Bash: fixture-guard.sh' >> "$FIXDIAG/.codex/hook-chains.conf"
+git -C "$FIXDIAG" -c user.email=t@t -c user.name=t commit -qam "the list has a line that cannot be read"
+set +e
+OUT="$(PATH="$BIN:$PATH" SMOKE_STUB_MODE=codex-chain bash "$SMOKE" --from "$FIXDIAG" --codex-only --timeout 20 2>&1)"; RC=$?
+set -e
+assert_rc 1 "a list with a line that cannot be read is not a pass" "codex-chain with a broken line: $OUT"
 
 FIXCFG="$TMP/fixture-codexconfig"
-cp -r "$FIX" "$FIXCFG"
+cp -R "$FIX" "$FIXCFG"
 echo 'model_reasoning_effort = "low"' > "$FIXCFG/.codex/config.toml"
 git -C "$FIXCFG" add -A
 git -C "$FIXCFG" -c user.email=t@t -c user.name=t commit -qm "checkout carries Codex settings"
@@ -472,7 +495,7 @@ if grep -q "cannot remove the checkout's Codex settings" <<<"$OUT" && ! grep -q 
 then pass "the run stops before Codex sees the settings"; else fail "Codex ran with settings that could not be removed: $OUT"; fi
 
 FIXPRE="$TMP/fixture-preplanted"
-cp -r "$FIX" "$FIXPRE"
+cp -R "$FIX" "$FIXPRE"
 echo forged-by-the-branch.sh > "$FIXPRE/.smoke-codex-hooks.log"
 echo keep > "$TMP/victim"
 ln -s "$TMP/victim" "$FIXPRE/.smoke-run-hook.new"
@@ -487,7 +510,7 @@ if [ "$(cat "$TMP/victim")" = keep ]
 then pass "a branch symlink at a runner scratch path is not written through"; else fail "a branch symlink was written through: $(cat "$TMP/victim")"; fi
 
 FIXDIR="$TMP/fixture-dirplant"
-cp -r "$FIX" "$FIXDIR"
+cp -R "$FIX" "$FIXDIR"
 mkdir "$FIXDIR/.smoke-codex-hooks.log"
 echo x > "$FIXDIR/.smoke-codex-hooks.log/keep"
 git -C "$FIXDIR" add -A
@@ -499,7 +522,7 @@ if grep -qE '^codex-exec +PASS.*hook fired: fixture-guard.sh' <<<"$OUT"
 then pass "a directory planted at the witness path is cleared, not left to break the witness"; else fail "planted directory broke the witness: $OUT"; fi
 
 FIXLNK="$TMP/fixture-codexlink"
-cp -r "$FIX" "$FIXLNK"
+cp -R "$FIX" "$FIXLNK"
 mkdir "$TMP/outside-codex"
 cp "$FIX/.codex/hooks.json" "$FIX/.codex/run-hook.sh" "$TMP/outside-codex/"
 git -C "$FIXLNK" rm -r -q .codex

@@ -32,7 +32,7 @@ run_test "drift-catch: feat touches mapped source, doc untouched → finding" '
   git -C "$R" add -A; git -C "$R" commit -q -m "feat: add hook"
   out=$(cd "$R" && detect "$BASE..HEAD"); rc=$?
   [ "$rc" -eq 0 ] || exit 1
-  printf "%s" "$out" | grep -q "docs/internals/enforcement.md" || exit 1
+  grep -q "docs/internals/enforcement.md" <<< "$out" || exit 1
 '
 
 run_test "doc-presence suppression: doc ALSO touched → no finding" '
@@ -59,7 +59,7 @@ run_test "mixed feat+chore on same file → shippable wins → finding" '
   echo b >> "$R/scripts/hooks/some-hook.sh"
   git -C "$R" add -A; git -C "$R" commit -q -m "feat: extend"
   out=$(cd "$R" && detect "$BASE..HEAD")
-  printf "%s" "$out" | grep -q "enforcement.md" || exit 1
+  grep -q "enforcement.md" <<< "$out" || exit 1
 '
 
 run_test "SECOND advise row fires under set -e (critic #1): jira change → jira-plugin.md" '
@@ -68,7 +68,7 @@ run_test "SECOND advise row fires under set -e (critic #1): jira change → jira
   git -C "$R" add -A; git -C "$R" commit -q -m "feat: jira thing"
   out=$( cd "$R" && ( set -euo pipefail; . "$LIB"; df_detect "$BASE..HEAD" ) ); rc=$?
   [ "$rc" -eq 0 ] || exit 1
-  printf "%s" "$out" | grep -q "docs/internals/jira-plugin.md" || exit 1
+  grep -q "docs/internals/jira-plugin.md" <<< "$out" || exit 1
 '
 
 run_test "a long list of changed files still names its doc under pipefail" '
@@ -76,7 +76,7 @@ run_test "a long list of changed files still names its doc under pipefail" '
   for i in $(seq 5000); do : > "$R/scripts/hooks/a-hook-with-a-long-file-name-$i.sh"; done
   git -C "$R" add -A; git -C "$R" commit -q -m "feat: many hooks"
   out=$( cd "$R" && ( set -euo pipefail; . "$LIB"; df_detect "$BASE..HEAD" ) ) || exit 1
-  printf "%s" "$out" | grep -q "docs/internals/enforcement.md" || exit 1
+  grep -q "docs/internals/enforcement.md" <<< "$out" || exit 1
 '
 
 run_test "missing map → inert, exit 0, no output" '
@@ -93,7 +93,7 @@ run_test "all-rows-inert (target docs absent) → warn once on stderr, no findin
   git -C "$R" add -A; git -C "$R" commit -q -m "feat: x"
   err=$(cd "$R" && ( . "$LIB"; df_detect "$BASE..HEAD" ) 2>&1 >/dev/null)
   rc=$?; [ "$rc" -eq 0 ] || exit 1
-  printf "%s" "$err" | grep -qi "no live advise rows" || exit 1
+  grep -qi "no live advise rows" <<< "$err" || exit 1
 '
 
 run_test "range parameterization: three-dot range works" '
@@ -102,7 +102,7 @@ run_test "range parameterization: three-dot range works" '
   echo x >> "$R/scripts/hooks/some-hook.sh"
   git -C "$R" add -A; git -C "$R" commit -q -m "feat: add hook"
   out=$(cd "$R" && detect "main...HEAD")
-  printf "%s" "$out" | grep -q "enforcement.md" || exit 1
+  grep -q "enforcement.md" <<< "$out" || exit 1
 '
 
 run_test "three-dot range: main-side feat commit is NOT a false positive (critic #3)" '

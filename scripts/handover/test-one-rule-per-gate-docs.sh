@@ -7,7 +7,6 @@ ROOT="${ROOT:-$HERE/../..}"
 PREFACE="$ROOT/docs/handover/worker-preface.md"
 NATIVE="$ROOT/docs/handover/worker-preface-native.md"
 CHECK_CI="$ROOT/.claude/commands/check-ci.md"
-PLAYBOOK="$ROOT/docs/internals/stuck-playbook.md"
 GATES="$ROOT/docs/internals/validation-gates.md"
 README="$ROOT/README.md"
 CHIEF_RUN="$ROOT/docs/handover/running-a-chief.md"
@@ -29,7 +28,7 @@ section() {
     awk -v re="$2" '$0 ~ re { f = 1; next } f && /^#+ / { exit } f { print }' "$1"
 }
 
-for f in "$PREFACE" "$CHECK_CI" "$PLAYBOOK" "$GATES" "$README" "$CHIEF_RUN" "$AFK" "$SERIES" "$CONFIG"; do
+for f in "$PREFACE" "$CHECK_CI" "$GATES" "$README" "$CHIEF_RUN" "$AFK" "$SERIES" "$CONFIG"; do
     [ -r "$f" ] || { printf 'FAIL - unreadable %s\n' "$f"; exit 1; }
 done
 
@@ -63,14 +62,6 @@ lacks 'D1 configuration: run_in_background is not forbidden' "$config" "poll loo
 has 'D1 configuration: a long wait runs with run_in_background' "$config" "run a long wait with \`run_in_background\`"
 lacks 'D7 check-ci: merge is not "an operator action"' "$checkci" 'merge stays an operator action'
 has 'D7 check-ci: a chief worker merges on the GO' "$checkci" 'merges only on the chief'"'"'s GO'
-
-trailer="$(section "$PLAYBOOK" '^## Symptom: a pre-push gate failed on a missing attestation trailer')"
-[ -n "$trailer" ] || fail 'D5 playbook has the attestation-trailer section'
-lacks 'D5 playbook: no follow-up-commit recovery' "$trailer" 'recovery is a **follow-up commit**'
-malformed="$(printf '%s\n' "$trailer" | awk '/^\*\*What to do if the FIRST commit carries a trailer/ { f = 1 } f { print }')"
-[ -n "$malformed" ] || fail 'D5 playbook has the malformed-token paragraph'
-has 'D5 playbook: a malformed first-commit token is recut too' "$malformed" 'recut'
-has 'D5 playbook: the malformed-token paragraph names check 5' "$malformed" 'check 5'
 
 gates="$(cat "$GATES")"
 lacks 'D7 validation-gates: no "operator retains the physical merge"' "$gates" 'retains the physical'

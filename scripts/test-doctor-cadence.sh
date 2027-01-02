@@ -189,7 +189,7 @@ check "identical second run sends no alert" 1 "$(sent_n)"
 doctor_out "C16-hooks" "C3-new"
 run_cad
 check "a new WARN id sends an alert" 2 "$(sent_n)"
-tail -1 "$SENT" | grep -q 'C3-new' && pass "alert names the new WARN" || fail "alert names the new WARN"
+grep -q 'C3-new' < <(tail -1 "$SENT") && pass "alert names the new WARN" || fail "alert names the new WARN"
 
 doctor_out "C16-hooks" ""
 run_cad
@@ -588,7 +588,7 @@ SH
 chmod +x "$W/crontab"
 export FAKE_CRON="$W/cron.tab" DOCTORCAD_CRONTAB="$W/crontab" DOCTORCAD_RUNNER_DIR="$W/runner"
 bash "$P/scripts/doctor-cadence.sh" arm >/dev/null 2>&1; check "arm exits 0" 0 $?
-grep -c 'HIMMEL-Doctor' "$FAKE_CRON" | grep -qx 1 && pass "arm writes one crontab entry" || fail "arm writes one crontab entry"
+grep -qx 1 < <(grep -c 'HIMMEL-Doctor' "$FAKE_CRON") && pass "arm writes one crontab entry" || fail "arm writes one crontab entry"
 bash "$P/scripts/doctor-cadence.sh" arm >/dev/null 2>&1; check "re-arm without --force is refused (rc 3)" 3 $?
 st="$(bash "$P/scripts/doctor-cadence.sh" status 2>&1)"
 case "$st" in ARMED*) pass "status reports ARMED" ;; *) fail "status reports ARMED ($st)" ;; esac
@@ -670,7 +670,7 @@ DOCTORCAD_RUNNER_DIR="$W/notadir/sub" bash "$P/scripts/doctor-cadence.sh" arm >/
 grep -q 'HIMMEL-Doctor' "$FAKE_CRON"; grep_rc=$?
 if [ "$rc" -ne 0 ] && [ "$grep_rc" -eq 1 ]; then pass "an unwritable runner dir fails arm without installing the crontab"; else fail "an unwritable runner dir fails arm without installing the crontab (rc=$rc, grep=$grep_rc)"; fi
 DOCTORCAD_RUNNER_DIR="$W/runner2" bash "$P/scripts/doctor-cadence.sh" arm >/dev/null 2>&1
-head -1 "$W/runner2/doctor-cadence.sh" | grep -qx '#!/usr/bin/env bash' && pass "the runner uses a bash shebang" || fail "the runner uses a bash shebang"
+grep -qx '#!/usr/bin/env bash' < <(head -1 "$W/runner2/doctor-cadence.sh") && pass "the runner uses a bash shebang" || fail "the runner uses a bash shebang"
 
 PCT="$W/100%/run"
 DOCTORCAD_RUNNER_DIR="$PCT" bash "$P/scripts/doctor-cadence.sh" arm --force >/dev/null 2>&1

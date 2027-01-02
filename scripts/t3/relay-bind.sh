@@ -156,8 +156,8 @@ today="$(date -u +%Y-%m-%d)"
 gate_out=""
 launch_gate() {
     local rc=0
-    if ! [[ $2 =~ ^[A-Z]+-[0-9]+$ ]] || ! sed -n '/^# /{p;q;}' "$1" | grep -qE "^# $2( |$)"; then
-        echo "relay-bind: launch gate refused $2: the brief title does not carry it as an upper-case ticket key, so core-check would read no key" >&2
+    if ! [[ $2 =~ ^[A-Z]+-[0-9]+$ ]] || ! grep -qE "^# $2( |$)" <<< "$(sed -n '/^# /{p;q;}' "$1")"; then
+        echo "relay-bind: launch gate refused $2: the brief title does not carry it as an upper-case ticket key" >&2
         return 3
     fi
     gate_out="$(env -u HIMMEL_HOOK_INTEGRITY_BYPASS_OK JIRA_PROJECTS="$(printf '%s' "${2%%-*}" | tr '[:lower:]' '[:upper:]')" \
@@ -192,8 +192,7 @@ if [ "$verb" = prepare ]; then
     launch_gate "$doc" "$ticket" || { rm -f "$doc"; exit 3; }
     {
         head_lines
-        printf '> **Launch gate:** passed %s (brief-lint.sh --core-only: core-check, spec-check, guard-lib)\n\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-        printf '%s\n' "$gate_out" | sed -n 's/^brief-lint: \([A-Za-z0-9]*-[0-9]* bypass=.*\)$/> **Core gate:** \1\n/p'
+        printf '> **Launch gate:** passed %s (brief-lint.sh --core-only: guard-lib)\n\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
         printf '## Results (newest at the bottom)\n'
     } | atomic_write "$doc" || { rm -f "$doc"; die 2 "cannot write the doc"; }
     fm add "$manifest" "$doc" --lane t3 --lockless || die 2 "fleet-manifest add failed"
@@ -228,7 +227,7 @@ if [ "$verb" = attach ]; then
     done
     jq -e --arg d "$doc" 'any((.workers // [])[]; .doc == $d)' "$manifest" >/dev/null 2>&1 || die 2 "the doc is not listed in $manifest: nothing attached"
     grep -Eq '^> \*\*Launch gate:\*\* passed( |$)' "$doc" 2>/dev/null \
-        || die 3 "$doc has no launch gate record (a '> **Launch gate:** passed' line that prepare writes once core-check, spec-check and the guard-lib rule pass): nothing attached; run relay-bind.sh prepare for the ticket"
+        || die 3 "$doc has no launch gate record (a '> **Launch gate:** passed' line that prepare writes once the guard-lib rule passes): nothing attached; run relay-bind.sh prepare for the ticket"
     [[ ${doc##*/} =~ ^([A-Z]+-[0-9]+)-N[0-9]+[a-z]*-t3- ]] || die 3 "$doc is not named <KEY>-N<k>-t3-<slug>-<date>.md, so its ticket cannot be gated: nothing attached"
     akey="${BASH_REMATCH[1]}"
     wline="$(grep -m 1 -E '^> \*\*Writes:\*\* [A-Za-z0-9._/@+-]+( [A-Za-z0-9._/@+-]+)*$' "$doc")" \

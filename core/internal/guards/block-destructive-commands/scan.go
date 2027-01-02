@@ -65,7 +65,7 @@ func (c *check) gitAndGh(long bool) {
 		text = strings.ReplaceAll(text, "\\\r\n", "\\\n")
 		c.scan(strings.ReplaceAll(text, "\r", "\n"), 0)
 	}
-	if long && (c.rmFlag || c.rmBlind || c.tool == powerShell) {
+	if long && (c.rmFlag || c.rmBlind) {
 		deny("recursive rm")
 	}
 }

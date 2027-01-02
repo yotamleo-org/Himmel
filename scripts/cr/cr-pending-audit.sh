@@ -69,7 +69,7 @@ while [ $# -gt 0 ]; do
         *)  branches+=("$1"); shift ;;
     esac
 done
-if [ -n "$ticket" ] && ! printf '%s' "$ticket" | grep -qE '^[A-Za-z][A-Za-z0-9]*-[0-9]+$'; then
+if [ -n "$ticket" ] && ! grep -qE '^[A-Za-z][A-Za-z0-9]*-[0-9]+$' <<< "$ticket"; then
     echo "cr-pending-audit: --ticket must be a key like PROJ-123 (got '$ticket')" >&2
     exit 2
 fi

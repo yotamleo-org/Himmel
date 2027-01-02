@@ -22,7 +22,7 @@ function boot(o: Opts = {}) {
   const clock = { ahead: 0 };
   mkdirSync(join(dir, "handover"));
   const env: Record<string, string | undefined> = {
-    PATH: process.env.PATH, HANDOVER_DIR: join(dir, "handover"), CONFIG_UI_IDLE_MS: "60000", CONFIG_UI_HIMMELCTL: join(import.meta.dir, "stub-himmelctl.js"), HIMMEL_SECRETS_KEYRING: "off", HIMMEL_CONFIG_DIR: join(dir, "conf"),
+    PATH: process.env.PATH, HANDOVER_DIR: join(dir, "handover"), CONFIG_UI_IDLE_MS: "60000", HIMMEL_STATUS_OPERATOR_VIEW: "on", CONFIG_UI_HIMMELCTL: join(import.meta.dir, "stub-himmelctl.js"), HIMMEL_SECRETS_KEYRING: "off", HIMMEL_CONFIG_DIR: join(dir, "conf"),
     HIMMEL_FLEET_T3_DB_TTL_MS: "0", ...db.env, ...(src ? src.env : { HIMMEL_JIRA_MIRROR: join(dir, "none"), HIMMEL_REPO: join(dir, "none"), T3CODE_HOME: join(dir, "none"), GH_REPO: "o/n" }), ...o.env,
   };
   const s = startServer({ onIdle: () => {}, port: 0, token: TOKEN, env, now: () => Date.now() + clock.ahead });
@@ -174,10 +174,19 @@ test("with work rows in the database the answer has the work, today's merges, an
   expect((await boot().model()).work).toBeNull();
 });
 
-test("what is owed is as old as its ledger, not as the read of it", async () => {
+test("what is owed has the time of its ledger, not of the read of it, and is not called old because nobody changed it", async () => {
   const { model, src } = boot(), file = join(src!.bucket, "owed.jsonl"), old = new Date("2026-01-02T03:04:05.000Z");
   utimesSync(file, old, old);
-  expect((await model()).sources.owed).toMatchObject({ state: "ok", stale: true, at: old.toISOString() });
+  expect((await model()).sources.owed).toMatchObject({ state: "ok", stale: false, at: old.toISOString() });
+});
+
+test("13711: the list of promises has the time of its file, and is not called old because nobody changed it", async () => {
+  for (const hours of [48, 1]) {
+    const { model, src } = boot(), at = new Date(Date.now() - hours * HOUR);
+    utimesSync(join(src!.bucket, "specs/versions/v1.9.1-promise.tsv"), at, at);
+    const { sources } = await model();
+    expect([hours, sources.promises.state, sources.promises.stale, Math.round((Date.now() - Date.parse(sources.promises.at!)) / HOUR)]).toEqual([hours, "ok", false, hours]);
+  }
 });
 
 test("localhost is sent to the address that holds the sign-in, and only for a page", async () => {
@@ -236,6 +245,43 @@ function withLedger(o: Opts = {}, rows = stepRow("o1")) {
   return { ...b, file, needs };
 }
 const ids = (n: Needs) => n.asks.map((a) => a.id);
+
+test("13213: without the operator's view no answer has what only the operator acts on, and the work stays", async () => {
+  const on = boot(), off = boot({ env: { HIMMEL_STATUS_OPERATOR_VIEW: "off" } }), unset = boot({ env: { HIMMEL_STATUS_OPERATOR_VIEW: "" } });
+  const full = await on.model(), own = JSON.stringify(full);
+  const settled = async (b: typeof off) => { let m = await b.model(); while (m.sources.github.state === "reading") { await Bun.sleep(50); m = await b.model(); } return m; };
+  expect(full).toMatchObject({ notReady: [{ id: "owed-3" }], promises: [{ n: 1 }, { n: 2 }], counts: { owed: 2 } });
+  expect(own).toContain("Confirm that the old reports still open");
+  for (const b of [off, unset]) {
+    const m = await settled(b), text = JSON.stringify(m);
+    expect(["asks", "notReady", "notes", "owed", "desks"].filter((k) => k in m)).toEqual([]);
+    expect([m.userView, m.promises, m.counts.owed]).toEqual([true, [], 0]);
+    expect(Object.keys(m.sources).sort()).toEqual(["db", "git", "github", "jira", "t3", "workers"]);
+    expect(text).not.toContain("Confirm that the old reports still open");
+    for (const p of full.promises) expect(text).not.toContain(p.text);
+    expect(m.tickets.map((t) => [t.key, t.title, t.promise, t.owed])).toEqual(full.tickets.map((t) => [t.key, t.title, 0, 0]));
+    expect(m.openPullRequests!.map((p) => p.number)).toEqual(full.openPullRequests!.map((p) => p.number));
+    expect(m.stages.flatMap((s) => s.steps.map((x) => x.id)).filter((id) => ["todo/sign", "todo/proof", "todo/decide", "agent/blocked"].includes(id))).toEqual([]);
+    expect(await (await b.ask("?part=needs")).json()).toEqual({ userView: true });
+    const closed = await (await b.ask("?part=closed")).json() as { tickets: Closed[] };
+    expect(closed.tickets.map((t) => [t.promise, t.owed])).toEqual(closed.tickets.map(() => [0, 0]));
+  }
+});
+
+test("13213: without the operator's view the order of work stays, and what the chief noted beside a line does not", async () => {
+  const on = await boot({ db: { work: true, top: true } }).model(), off = await boot({ db: { work: true, top: true }, env: { HIMMEL_STATUS_OPERATOR_VIEW: "off" } }).model();
+  expect(on.top!.front.some((l) => l.note)).toBe(true);
+  expect(on.top!.changed!.why).not.toBe("");
+  expect(on.order!.rows.some((r) => r.note)).toBe(true);
+  const text = JSON.stringify(off);
+  for (const note of [...on.top!.front, ...on.order!.rows].map((l) => l.note).filter(Boolean)) expect(text).not.toContain(note!);
+  expect([off.top!.changed, off.top!.front.map((l) => l.title)]).toEqual([null, on.top!.front.map((l) => l.title)]);
+  expect(off.order!.rows.map((r) => [r.title, r.state])).toEqual(on.order!.rows.map((r) => [r.title, r.state]));
+  expect(off.work!.running.map((r) => r.text)).toEqual(on.work!.running.map((r) => r.text));
+  const pieces = await boot({ db: { pieces: true } }).model(), plain = await boot({ db: { pieces: true }, env: { HIMMEL_STATUS_OPERATOR_VIEW: "off" } }).model();
+  expect(pieces.work!.audit!.pieces.some((p) => p.state === "letgo" && p.note)).toBe(true);
+  expect(plain.work!.audit!.pieces).toEqual(pieces.work!.audit!.pieces.map((p) => (p.state === "letgo" ? { ...p, note: "" } : p)));
+});
 
 test("13230: part=needs gives the cards, what is not ready, the notes and how the ledger was read", async () => {
   const { needs, model } = withLedger({}, stepRow("o1") + stepRow("o2", { next_action: undefined })), m = await model();

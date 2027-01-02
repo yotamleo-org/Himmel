@@ -1711,7 +1711,7 @@ describe("a line that waits is not lost, doubled or let past a lockdown", () => 
   });
 });
 
-describe.if(process.platform !== "win32")("an alert from a script", () => {
+describe("an alert from a script", () => {
   const row = (threadId: string, settled = false) => ({ ...thread(threadId, { settled }), status: "idle", latestRunId: "run:1", projectId: "e2e-project" });
   async function alert(threads: object[], o: { checkout?: string; retired?: string[]; seconds?: number; sendDelayMs?: number; listDelayMs?: number } = {}) {
     const dir = root();

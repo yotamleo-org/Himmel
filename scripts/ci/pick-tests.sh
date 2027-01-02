@@ -41,13 +41,13 @@ matches=$(printf '%s\n' "$changed" | awk -F/ 'NF && !seen[$NF]++ { print $NF }' 
     { git -c core.quotePath=false grep --full-name --no-color -F -f - ${PICK_TREE:+"$PICK_TREE"} -- \
         ':/*test[-_]*' ':/*.test.*' ':/*.spec.*' || [ "$?" -eq 1 ]; }) || exit 2
 
-NO_TESTS=$no_tests awk -v tree="${PICK_TREE:-}" '
+picked=$(NO_TESTS=$no_tests awk -v tree="${PICK_TREE:-}" '
     BEGIN { many = split(ENVIRON["NO_TESTS"], line, "\n"); for (i = 1; i <= many; i++) { split(line[i], f, "\t"); no_test[f[1]] = 1 } }
     function dir(p) { return (p ~ /\//) ? substr(p, 1, length(p) - length(base(p)) - 1) : "." }
     function base(p) { sub(/.*\//, "", p); return p }
     function is_test(p,    b) {
         b = base(p)
-        return b ~ /^test[-_].*\.(sh|ps1|py|mjs|js)$/ || b ~ /\.(test|spec)\.(mjs|js|ts|tsx)$/
+        return b ~ /^test[-_].*\.(sh|py|mjs|js)$/ || b ~ /\.(test|spec)\.(mjs|js|ts|tsx)$/
     }
     function reader(p) { return is_test(p) && !(p in no_test) && p !~ /(^|\/)fixtures\// }
     function glob(g) { gsub(/\./, "\\.", g); gsub(/\*/, "[^/]*", g); return "^" g "$" }
@@ -112,8 +112,8 @@ NO_TESTS=$no_tests awk -v tree="${PICK_TREE:-}" '
         if (path ~ /^(core|controlplane)\//) { split(path, part, "/"); pick("go:" part[1], "go code changed: " path) }
         if (pkg != "") pick("package:" pkg, "in this package: " path)
         if (is_test(path)) {
-            if (path in in_tree) { if (pkg == "" || name ~ /\.(sh|ps1|py)$/) pick(path, "changed test") }
-        } else if (name ~ /\.(sh|bash|ps1|py|mjs|js|ts)$/) {
+            if (path in in_tree) { if (pkg == "" || name ~ /\.(sh|py)$/) pick(path, "changed test") }
+        } else if (name ~ /\.(sh|bash|py|mjs|js|ts)$/) {
             stem = name; sub(/\.[^.]*$/, "", stem)
             gsub(/\./, "\\.", stem)
             word = "(^|[-_.])" stem "([-_.]|$)"
@@ -121,9 +121,9 @@ NO_TESTS=$no_tests awk -v tree="${PICK_TREE:-}" '
             found = split(tests[d] tests[prefix "tests"] tests[prefix "test"], list, "\n")
             for (i = 1; i <= found; i++) {
                 if (list[i] == "") continue
-                t = base(list[i]); sub(/\.(sh|ps1|py|mjs|js|ts|tsx)$/, "", t); sub(/^test[-_]/, "", t); sub(/\.(test|spec)$/, "", t)
+                t = base(list[i]); sub(/\.(sh|py|mjs|js|ts|tsx)$/, "", t); sub(/^test[-_]/, "", t); sub(/\.(test|spec)$/, "", t)
                 if (t !~ word) continue
-                if (pkg != "" && list[i] !~ /\.(sh|ps1|py)$/ && index(list[i], pkg "/") == 1) hit = 1
+                if (pkg != "" && list[i] !~ /\.(sh|py)$/ && index(list[i], pkg "/") == 1) hit = 1
                 else pick(list[i], "named for " path)
             }
         }
@@ -146,4 +146,32 @@ NO_TESTS=$no_tests awk -v tree="${PICK_TREE:-}" '
         for (i = 1; i <= unreached; i++) if (!(missing[i] in named)) print "no test of its own: " missing[i] > "/dev/stderr"
         for (i = 1; i <= n; i++) print order[i] "\t" reason[order[i]]
     }
-' <(printf '%s\n' "$rules" "$tree_suites") <(printf '%s\n' "$tree") <(printf '%s\n' "$changed") <(printf '%s\n' "$matches")
+' <(printf '%s\n' "$rules" "$tree_suites") <(printf '%s\n' "$tree") <(printf '%s\n' "$changed") <(printf '%s\n' "$matches")) || exit 2
+if [ -n "${PICK_WIDE:-}" ]; then
+    linked=$(python3 -I "$here/linked-tests.py" "${PICK_BASE:-}" "${PICK_TREE:-}" <<< "$changed") || { echo "pick-tests: cannot follow the links of the tests" >&2; exit 2; }
+    linked=$(PICKED=$picked awk -F'\t' '
+        BEGIN { many = split(ENVIRON["PICKED"], line, "\n"); for (i = 1; i <= many; i++) { split(line[i], f, "\t"); there[f[1]] } }
+        $1 == "" || $1 in there { next }
+        $3 != "" { print "runs only in the full run, " $3 " s: " $1 " (" $2 ")" > "/dev/stderr"; next }
+        { print $1 "\t" $2 }
+    ' <<< "$linked") || exit 2
+    picked=$picked${picked:+${linked:+$'\n'}}$linked
+    scans=$(git show "${PICK_TREE:-}:scripts/ci/final-check-scans.txt" | PICKED=$picked awk -F'\t' -v most="$PICK_WIDE" '
+        BEGIN { many = split(ENVIRON["PICKED"], line, "\n"); for (i = 1; i <= many; i++) { split(line[i], f, "\t"); there[f[1]] } }
+        $2 == "long" && $3 !~ /^([0-9]+|-)$/ { print "pick-tests: no seconds for the scan " $1 > "/dev/stderr"; bad = 1 }
+        $2 == "long" && $3 ~ /^[0-9]+$/ { rows++; if ($3 + 0 <= most + 0 && !($1 in there)) print $1 "\tscan of the whole tree, " $3 " s" }
+        END { if (!rows || bad) exit 1 }
+    ') || { echo "pick-tests: cannot read the scans of final-check-scans.txt" >&2; exit 2; }
+    picked=$picked${picked:+${scans:+$'\n'}}$scans
+fi
+[ -n "$picked" ] || exit 0
+printf '%s\n' "$picked"
+floor=scripts/lanes/test-keep-floor.sh
+case $'\n'"$picked" in
+    *$'\n'"$floor"$'\t'*)
+        suites=$(git show "${PICK_TREE:-}:$floor" | sed -n '/^KF_G2_SUITES=($/,/^)$/s/^ *\(.*\.sh\)$/\1/p') && [ -n "$suites" ] ||
+            { echo "pick-tests: cannot read the suites $floor names" >&2; exit 2; }
+        while IFS= read -r suite; do
+            case $'\n'"$picked" in *$'\n'"$suite"$'\t'*) ;; *) printf '%s\tnamed by %s\n' "$suite" "$floor" ;; esac
+        done <<< "$suites" ;;
+esac

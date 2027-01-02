@@ -24,7 +24,7 @@ resolve_dir_path() {
     "<himmel-path>"*) p="${HIMMEL_PATH_ROOT}${p#<himmel-path>}" ;;
   esac
   case "$p" in
-    /*|[A-Za-z]:[/\\]*) : ;;
+    /*) : ;;
     *) p="$base/$p" ;;
   esac
   (cd -- "$p" 2>/dev/null && pwd) || printf '%s' "$p"

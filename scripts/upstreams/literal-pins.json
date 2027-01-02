@@ -9,7 +9,6 @@
     {"file": "scripts/ci/gcp-runner-startup.sh", "var": "RUNNER_VERSION", "eco": "gh", "key": "actions/runner"},
     {"file": "scripts/vm/ci-runner/guest-provision.sh", "var": "RUNNER_VERSION", "eco": "gh", "key": "actions/runner"},
     {"file": "scripts/ci/gcp-runner-startup.sh", "var": "BUN_VERSION", "eco": "gh", "key": "oven-sh/bun", "tag_prefix": "bun-v"},
-    {"file": "scripts/cloud/setup-env.sh", "var": "GL_VER", "eco": "gh", "key": "gitleaks/gitleaks"},
     {"file": "scripts/observability/install-grafana.sh", "var": "PROM_VER", "eco": "gh", "key": "prometheus/prometheus"},
     {"file": "scripts/observability/install-grafana.sh", "var": "GRAF_VER", "eco": "gh", "key": "grafana/grafana"}
   ]

@@ -276,7 +276,7 @@ describe('fix-version --remove and the leave check', () => {
     vi.stubEnv('HOME', join(dir, 'home'));
     mkdirSync(join(dir, 'home', '.himmel', 'state', 'jira-mirror'), { recursive: true });
     writeFileSync(join(dir, 'home', '.himmel', 'state', 'jira-mirror', 'ACME.versions.tsv'), 'v1.0.0\tfalse\t\tfalse\nv1.0.1\tfalse\t\tfalse\n');
-    declare(releaseCtx(), { project: 'ACME', versions: ['v1.0.0', 'v1.0.1'], decision: '1', verbatim: 'R1 = v1.0.0 + v1.0.1', mode: 'observe' });
+    declare(releaseCtx(), { project: 'ACME', versions: ['v1.0.0', 'v1.0.1'], decision: '1', verbatim: 'R1 = v1.0.0 + v1.0.1' });
   });
   afterEach(() => {
     vi.unstubAllEnvs();
@@ -349,7 +349,7 @@ describe('12509-V1: fix-version --add files its arrival request', () => {
     vi.stubEnv('HOME', join(dir, 'home'));
     mkdirSync(join(dir, 'home', '.himmel', 'state', 'jira-mirror'), { recursive: true });
     writeFileSync(join(dir, 'home', '.himmel', 'state', 'jira-mirror', 'ACME.versions.tsv'), 'v1.0.0\tfalse\t\tfalse\nv1.0.1\tfalse\t\tfalse\n');
-    declare(releaseCtx(), { project: 'ACME', versions: ['v1.0.0', 'v1.0.1'], decision: '1', verbatim: 'R1 = v1.0.0 + v1.0.1', mode: 'observe' });
+    declare(releaseCtx(), { project: 'ACME', versions: ['v1.0.0', 'v1.0.1'], decision: '1', verbatim: 'R1 = v1.0.0 + v1.0.1' });
     vi.spyOn(console, 'log').mockImplementation(() => {});
     vi.spyOn(console, 'error').mockImplementation((s: unknown) => { errs.push(String(s)); });
     vi.spyOn(process, 'exit').mockImplementation(((c?: number) => { throw new Error(`exit ${c}`); }) as never);

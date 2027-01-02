@@ -49,6 +49,23 @@ is_dirty_tracked() {
     [ -n "$out" ]
 }
 
+JIRA_LOCK=scripts/jira/package-lock.json
+restore_own_lock_change() {
+    [ "$(git -C "$ROOT" status --porcelain --untracked-files=no)" = " M $JIRA_LOCK" ] || return 0
+    [ -z "$(git -C "$ROOT" diff --summary -- "$JIRA_LOCK")" ] || return 0
+    git -C "$ROOT" show "HEAD:$JIRA_LOCK" | jq --indent 2 --slurpfile mine "$ROOT/$JIRA_LOCK" '
+        .packages |= with_entries((($mine[0].packages[.key] // {}) | [has("libc"), has("peer")]) as $has
+        | if $has[0] then . else del(.value.libc) end | if $has[1] then . else del(.value.peer) end)' |
+        cmp -s - "$ROOT/$JIRA_LOCK" || return 0
+    git -C "$ROOT" restore -- "$JIRA_LOCK" || return 0
+    echo "update: put $JIRA_LOCK back. An earlier install or update of Himmel had changed it, and it held nothing of yours."
+}
+
+lock_change_hint() {
+    git -C "$ROOT" diff --quiet HEAD -- "$JIRA_LOCK" 2>/dev/null ||
+        printf ' If you did not change %s yourself, put it back with: git -C %q restore --staged --worktree -- %s' "$JIRA_LOCK" "$ROOT" "$JIRA_LOCK"
+}
+
 report_plugin_gap() {
     local market_json="${HIMMEL_MARKETPLACE_JSON:-$ROOT/marketplace/.claude-plugin/marketplace.json}"
     local installed_json="${HIMMEL_INSTALLED_PLUGINS_JSON:-$HOME/.claude/plugins/installed_plugins.json}"
@@ -284,17 +301,39 @@ clear_retired_harness_entries() {
     return 0
 }
 
+_project_install_only() {
+    local rc=0
+    [ -f "$ROOT/scripts/lib/user-scope-install.sh" ] || return 1
+    bash "$ROOT/scripts/lib/user-scope-install.sh" || rc=$?
+    [ "$rc" -eq 1 ]
+}
+
+_t3_left_alone() {
+    local file="$1" roles="" registry
+    [ -z "${only_item:-}" ] && _project_install_only || return 1
+    for registry in "$ROOT/scripts/codex/codex-profiles.json" "$ROOT/scripts/t3/antigravity-profiles.json"; do
+        [ ! -f "$registry" ] || roles="$roles $(jq -r '.profiles | keys | join(" ")' "$registry") "
+    done
+    ! jq -e --arg dir "$HOME/.himmel/launch-profiles/" --arg roles "$roles" '[(.providerInstances // {}) | to_entries[]
+        | select(.key != "claudeAgent")
+        | select((.value.config.launchArgs? | strings | contains($dir))
+            // (.key | test("^(codex|antigravity)_") and (sub("^[a-z]+_"; "") as $role | $roles | contains(" " + $role + " "))))]
+        | length > 0' "$file" >/dev/null 2>&1
+}
+
 update_codex() {
     local mode="$1"
     echo ""
     echo "==> codex plugin re-sync + hooks.json sanitize"
     local cache="${CODEX_HOME:-$HOME/.codex}/plugins/cache"
-    local set_file="$ROOT/scripts/codex/himmel-plugin-set.conf" market="" defaults="" dir name have want v
+    local set_file="$ROOT/scripts/codex/himmel-plugin-set.conf" market="" defaults="" dir name have want v ours=0
     if [ -r "$set_file" ]; then
         market=$(tr -d '\r' < "$set_file" | sed -n 's/^marketplace: *//p')
         defaults=" $(tr -d '\r' < "$set_file" | sed -n 's/^default: *//p') "
     fi
     if [ -n "$market" ]; then
+        ! grep -Eq "^[[:space:]]*\[(marketplaces\.[\"']?${market}[\"']?|plugins\.[\"'][^\"']+@${market}[\"'])\]" "${CODEX_HOME:-$HOME/.codex}/config.toml" 2>/dev/null || ours=1
+        for dir in "$cache/$market"/*/*/; do [ ! -d "$dir" ] || ours=1; done
         for dir in "$cache/$market"/*/; do
             name="${dir%/}"; name="${name##*/}"
             case "$defaults" in *" $name "*) continue ;; esac
@@ -322,6 +361,10 @@ update_codex() {
     fi
     if [ ! -d "$cache" ]; then
         echo "    skip: no codex plugin cache ($cache) — run scripts/codex/install-himmel-codex.sh first."
+        return 0
+    fi
+    if [ -n "$market" ] && [ "$ours" -eq 0 ] && _project_install_only; then
+        echo "    skip: Himmel is installed in projects only, so Codex's own settings stay as they are. To switch Himmel's plugins and search on in Codex for every project: bash scripts/codex/install-himmel-codex.sh"
         return 0
     fi
     local installer="$ROOT/scripts/codex/install-himmel-codex.sh"
@@ -1013,6 +1056,46 @@ _listed_projects() {
     node "$ROOT/scripts/himmelctl/lib/state.js" list-targets --json | jq -r '.[].path' | tr -d '\r'
 }
 
+report_projects_behind() {
+    local adopt="$ROOT/scripts/adopt.sh" dir out behind=() renew=() q
+    [ -f "$adopt" ] || return 0
+    while IFS= read -r dir; do
+        [ -n "$dir" ] && [ -f "$dir/scripts/hooks/check-commit-msg.sh" ] && [ ! "$dir" -ef "$ROOT" ] || continue
+        if ! out=$(cd "$dir" && bash "$adopt" --profile core --scope project --dry-run 2>&1 </dev/null); then
+            echo "    not checked: $dir (the preview of its copies failed)"
+            continue
+        fi
+        if grep -qE '^  would (replace|add) ' <<< "$out"; then behind+=("$dir"); fi
+    done <<EOF
+$(_listed_projects)
+EOF
+    [ "${#behind[@]}" -gt 0 ] || return 0
+    if [ -n "${UPD_PROJECTS:-}" ]; then
+        printf '\n==> your projects\n'
+        for dir in "${behind[@]}"; do
+            if ! out=$(git -C "$dir" status --porcelain 2>&1) || [ -n "$out" ]; then
+                renew+=("$dir")
+                echo "    left alone: $dir has changes that are not committed"
+            elif out=$(cd "$dir" && bash "$adopt" --profile core --scope project 2>&1 </dev/null); then
+                echo "    renewed: $dir (commit it through a branch, as you committed the install)"
+            else
+                renew+=("$dir")
+                echo "    failed: $dir"
+                printf '%s\n' "$out" | tail -5 | sed 's/^/        /'
+            fi
+        done
+    else
+        renew=("${behind[@]}")
+    fi
+    [ "${#renew[@]}" -gt 0 ] || return 0
+    printf '\n==> these projects still have the older copies of Himmel; to renew one, run its line and commit the result:\n'
+    for dir in "${renew[@]}"; do
+        printf -v q 'cd %q && bash %q --profile core --scope project' "$dir" "$adopt"
+        echo "    $q"
+    done
+    [ -n "${UPD_PROJECTS:-}" ] || echo "    or all that have nothing uncommitted: bash $(printf '%q' "$ROOT/scripts/himmel-update.sh") --projects"
+}
+
 rewire_statusline() {
     local settings="${CLAUDE_USER_SETTINGS:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json}"
     local dir
@@ -1369,6 +1452,11 @@ sync_t3_providers() {
         STATUS_t3_providers="skipped"; DETAIL_t3_providers="jq missing"
         return 0
     fi
+    if _t3_left_alone "$file"; then
+        echo "==> T3 provider instances: skipped (Himmel is installed in projects only, so T3 Code's menu stays as it is. To add Himmel's entries: bash scripts/himmel-update.sh --only t3_providers)"
+        STATUS_t3_providers="skipped"; DETAIL_t3_providers="project install; add them with --only t3_providers"
+        return 0
+    fi
     echo ""
     echo "==> T3 provider instances"
     out=$(env -u T3_PI_RESOLVER -u T3_PI_PROFILES -u T3_PI_EMPTY_OK bash "$ROOT/scripts/t3/provider-instances.sh" --apply --settings-file "$file" 2>&1) || rc=$?
@@ -1407,6 +1495,12 @@ sync_harness_links() {
     if ! command -v jq >/dev/null 2>&1; then
         echo "==> Harness skill links: skipped (jq is not on PATH)"
         STATUS_harness_links="skipped"; DETAIL_harness_links="jq missing"
+        return 0
+    fi
+    if _t3_left_alone "${T3CODE_HOME:-$HOME/.t3}/userdata/settings.json" \
+        && ! grep -Eq '^UNCHANGED [^:]+: .* -> |^WOULD-REMOVE |WOULD-REMOVE own link|: dangling skills link ' <<< "$(bash "$script" --dry-run 2>&1)"; then
+        echo "==> Harness skill links: skipped (Himmel is installed in projects only, so the other agents' skill folders stay as they are. To link your own skills into them: bash scripts/himmel-update.sh --only harness_links)"
+        STATUS_harness_links="skipped"; DETAIL_harness_links="project install; link them with --only harness_links"
         return 0
     fi
     echo ""
@@ -1553,6 +1647,8 @@ STATUS_statechart="";                 DETAIL_statechart=""
 STATUS_luna_mcp="";                   DETAIL_luna_mcp=""
 STATUS_codex_setup="";                DETAIL_codex_setup=""
 STATUS_cgroup_watch="";               DETAIL_cgroup_watch=""
+STATUS_fast_checks="";                DETAIL_fast_checks=""
+UPD_INCOMING=""
 STATUS_telegram="";                  DETAIL_telegram=""
 STATUS_afk_helper="";                DETAIL_afk_helper=""
 PROBE_TOOL_ROWS=""
@@ -1871,6 +1967,11 @@ update_config_ui() {
     echo "==> config UI rebuild (scripts/config-ui/agui-web/dist)"
     bun=$(resolve_bun 2>/dev/null) || bun=""
     if [ -z "$bun" ]; then
+        if [ ! -d "$web/dist" ] && [ ! -e "${HIMMELCTL_SYSTEMD_USER_UNIT_DIR:-$HOME/.config/systemd/user}/$unit" ]; then
+            rm -f "$pending"
+            STATUS_config_ui="skipped"; DETAIL_config_ui="not set up here — to use it, install bun (https://bun.sh) and run: himmelctl ui"
+            return 0
+        fi
         mkdir -p "${pending%/*}" 2>/dev/null && : > "$pending" 2>/dev/null || true
         STATUS_config_ui="failed"; DETAIL_config_ui="bun not on PATH — the config UI was not rebuilt; $unit (if running) still serves the old build; install bun, the next update retries"
         return 1
@@ -1956,6 +2057,22 @@ update_luna_mcp() {
     return 1
 }
 
+update_fast_checks() {
+    local said rc=0 program="$ROOT/scripts/himmel/phase-program.sh" verb=fetch incoming=''
+    [ -d "$ROOT/.git" ] || return 0
+    [ "$1" != check ] || { verb=due; incoming=$UPD_INCOMING; }
+    said=$(bash -p "$program" "$verb" ${incoming:+"$incoming"} 2>&1) || rc=$?
+    [ "$rc" != 3 ] || return 0
+    echo ""; echo "==> fast program for the safety checks"
+    case "$verb$rc" in
+        due0)   STATUS_fast_checks="skipped"; DETAIL_fast_checks="check mode — would place the program the new version names" ;;
+        fetch0) STATUS_fast_checks="updated"; DETAIL_fast_checks="placed the program this version names" ;;
+        *)      STATUS_fast_checks="failed"; DETAIL_fast_checks="${said##*$'\n'} — the checks go on, as scripts" ;;
+    esac
+    echo "    $DETAIL_fast_checks"
+    [ "$STATUS_fast_checks" != failed ]
+}
+
 update_cgroup_watch() {
     local mode="$1" name unit dir="$ROOT/scripts/station-ops" files file at started changed state would="" restarted="" bad=""
     local units="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user" gitdir common command_line delay="${HIMMEL_CGROUP_CONFIRM_SECS:-3}"
@@ -1969,7 +2086,7 @@ update_cgroup_watch() {
     fi
     [ "$gitdir" = "$common" ] || return 0
     for name in warden sampler; do
-        unit="himmel-cgroup-$name.service"; files="cgroup-sampler.ts ../himmelctl/lib/cgroup.js ../config-ui/station-pressure.ts ../config-ui/token-file.ts"
+        unit="himmel-cgroup-$name.service"; files="cgroup-sampler.ts ../handover/chief-kit/redact.mjs ../himmelctl/lib/cgroup.js ../config-ui/station-pressure.ts ../config-ui/token-file.ts"
         [ "$name" != warden ] || files="cgroup-warden.ts ../config-ui/agui/fleet.ts $files"
         grep -Fxq "ExecStart=/usr/bin/env bun $dir/cgroup-$name.ts" "$units/$unit" 2>/dev/null || continue
         state=$(systemctl --user is-active "$unit" 2>/dev/null) || true
@@ -2155,7 +2272,7 @@ report_qmd_daemon_restart() {
     echo "      bash marketplace/plugins/qmd/scripts/ensure-qmd-daemon.sh" # t13b-ok: printed restart hint naming the existing script
 }
 
-HOOK_PIN_PATHS="scripts/hooks scripts/guardrails scripts/lib scripts/handover marketplace/plugins/himmel-ops/hooks marketplace/plugins/himmel-bus/lib"
+HOOK_PIN_PATHS="scripts/hooks scripts/guardrails scripts/lib scripts/handover marketplace/plugins/himmel-ops/hooks"
 report_session_restart_required() {
     [ -n "${CLAUDECODE:-}" ] || return 0
     [ -n "${PULL_HEAD_BEFORE:-}" ] || return 0
@@ -2169,7 +2286,7 @@ report_session_restart_required() {
     [ -z "$anchor" ] || [ "$after" != "$anchor" ] || return 0
     # shellcheck disable=SC2086  # fixed literal path list, split intentionally
     changed=$(git diff --name-only "$PULL_HEAD_BEFORE" "$after" -- $HOOK_PIN_PATHS 2>/dev/null) || return 0
-    changed=$(printf '%s\n' "$changed" | grep -E '\.sh$|^marketplace/plugins/himmel-bus/lib/[^/]+\.mjs$') || changed=''
+    changed=$(printf '%s\n' "$changed" | grep '\.sh$') || changed=''
     [ -n "$changed" ] || return 0
     echo ""
     echo "==> RESTART CLAUDE NOW — this session can no longer run Bash or Edit (#2591)"
@@ -2446,6 +2563,9 @@ EOF
     if [ -n "$STATUS_cgroup_watch" ]; then
         printf '    %-14s %-14s %s\n' "cgroup_watch" "$STATUS_cgroup_watch" "$DETAIL_cgroup_watch"
     fi
+    if [ -n "$STATUS_fast_checks" ]; then
+        printf '    %-14s %-14s %s\n' "fast_checks" "$STATUS_fast_checks" "$DETAIL_fast_checks"
+    fi
     if [ -n "$STATUS_telegram" ]; then
         printf '    %-14s %-14s %s\n' "telegram" "$STATUS_telegram" "$DETAIL_telegram"
     fi
@@ -2613,6 +2733,7 @@ check_pull() {
         _ver_row himmel "$(_ver_describe)" "$(_ver_describe "$upstream")" current "$ahead_note"
     elif [ "$behind" != "?" ]; then
         echo "status:   $behind commit(s) behind — run /himmel-ops:himmel-update (or bash scripts/himmel-update.sh) to pull."
+        [ "$ahead" != 0 ] || UPD_INCOMING=$upstream
         STATUS_pull="skipped"; DETAIL_pull="$behind commit(s) behind — run without --check to pull"
         _ver_row himmel "$(_ver_describe)" "$(_ver_describe "$upstream")" behind "$behind commit(s) behind $upstream"
     else
@@ -3536,7 +3657,7 @@ _remove_cache_extras() {
     while IFS= read -r line; do
         case "$line" in "X "?*) rel="${line#X }" ;; *) continue ;; esac
         case "/$rel/" in //*|*/../*) continue ;; esac
-        [ -f "$cache/$rel" ] && [ ! -L "$cache/$rel" ] && [ ! -e "$tree/$rel" ] || continue
+        [ -f "$cache/$rel" ] && [ ! -L "$cache/$rel" ] && [ ! -f "$tree/$rel" ] || continue
         rm -f -- "$cache/$rel" || echo "    could not remove $cache/$rel" >&2
     done <<<"$3"
 }
@@ -3621,46 +3742,54 @@ plugin_prune() {
     _prune_dead_project_entries "$mode" "$installed"
 }
 
-_project_enables() {
-    local f v
-    [ "$3" != project ] || jq -e --arg k "$2" '.enabledPlugins[$k] == true' "$1/.claude/settings.json" >/dev/null 2>&1 || return 1
-    for f in "$1/.claude/settings.local.json" "$1/.claude/settings.json"; do
-        [ -f "$f" ] || continue
-        v="$(jq -r --arg k "$2" '(.enabledPlugins // {}) | if has($k) then .[$k] == true else "unset" end' "$f" 2>/dev/null)" || return 1
-        case "$v" in
-            unset) ;;
-            true) return 0 ;;
-            *) return 1 ;;
-        esac
-    done
-    return 1
+_write_plugin_copy() {
+    local tree="$1" copy="$2" line rel dst dir new
+    _remove_cache_extras "$tree" "$copy" "$3"
+    while IFS= read -r line; do
+        case "$line" in "D "?*|"M "?*) rel="${line#? }" ;; *) continue ;; esac
+        dst="$copy/$rel"; dir="${dst%/*}"; new="$dir/.himmel-new.$$"
+        case "${rel##*/}" in package.json|package-lock.json|bun.lock) rm -rf "$dir/node_modules" || return 1 ;; esac
+        if [ -d "$dst" ] && [ ! -L "$dst" ]; then find "$dst" -depth -type d -exec rmdir {} + || return 1; fi
+        if ! { mkdir -p "$dir" && cp -p "$tree/$rel" "$new" && mv -f "$new" "$dst"; }; then
+            rm -f "$new"
+            return 1
+        fi
+    done <<<"$3"
 }
 
-_reinstall_project_copy() {
-    local mode="$1" bin="$2" spec="$3" scope="$4" ppath="$5" tree="$6" path="$7" after failed=0
+_refresh_plugin_copy() {
+    local mode="$1" spec="$2" tree="$3" copy="$4" drift="" what="the folder is missing" config="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+    config="${config%/}"
+    if [ -d "$copy" ]; then
+        if ! drift="$(plugin_cache_drift "$tree" "$copy")"; then
+            echo "    ERROR: $spec: $copy cannot be compared with the checkout, so nothing was changed in it" >&2
+            chain_rc=1
+            return 0
+        fi
+        [ -n "$drift" ] || return 1
+        what="$(printf '%s\n' "$drift" | cut -c3- | paste -sd' ' -)"
+    fi
+    if _is_linked_worktree "$ROOT"; then
+        echo "    $spec differs from this checkout, but this is a linked worktree, so the installed copy stays as it is; run the step from the main folder of the repository"
+        return 0
+    fi
+    case "$copy/" in
+        */../*) what="" ;;
+        "$config/plugins/cache/"?*) ;;
+        *) what="" ;;
+    esac
+    if [ -z "$what" ]; then
+        echo "    $spec differs from the checkout, but its copy is not in Claude Code's plugin folder, so it stays as it is: $copy"
+        return 0
+    fi
     if [ "$mode" = "check" ]; then
-        echo "    would reinstall $spec ($scope scope, $ppath: cache differs)"
+        echo "    would renew the installed copy of $spec: $what"
         return 0
     fi
-    echo "    ==> reinstall $spec ($scope scope, $ppath: cache differs from the checkout)"
-    if ! (cd "$ppath" && "$bin" plugin uninstall --keep-data "$spec" --scope "$scope" </dev/null); then
-        echo "    ERROR: uninstall of $spec in $ppath failed; it stays installed with the stale cache." >&2
-        chain_rc=1
-        return 0
-    fi
-    if ! (cd "$ppath" && "$bin" plugin install "$spec" --scope "$scope" </dev/null); then
-        echo "    ERROR: $spec was uninstalled but the reinstall failed — run in $ppath: claude plugin install $spec --scope $scope" >&2
-        chain_rc=1
-        return 0
-    fi
-    if after="$(plugin_cache_drift "$tree" "$path")"; then
-        _remove_cache_extras "$tree" "$path" "$after"
-        after="$(plugin_cache_drift "$tree" "$path")" || failed=1
-    else
-        failed=1
-    fi
-    if [ "$failed" -eq 1 ] || [ -n "$after" ]; then
-        echo "    ERROR: $spec in $ppath still differs from the checkout after the reinstall" >&2
+    echo "    ==> renew the installed copy of $spec: $what"
+    if ! { mkdir -p "$copy" && drift="$(plugin_cache_drift "$tree" "$copy")" && _write_plugin_copy "$tree" "$copy" "$drift" \
+        && drift="$(plugin_cache_drift "$tree" "$copy")" && [ -z "$drift" ]; }; then
+        echo "    ERROR: $spec still differs from the checkout in $copy" >&2
         chain_rc=1
     fi
     return 0
@@ -3669,7 +3798,6 @@ _reinstall_project_copy() {
 refresh_drifted_plugin_caches() {
     local mode="${1:-apply}"
     local claude_bin="${HIMMEL_UPDATE_CLAUDE_BIN:-claude}"
-    local settings="${CLAUDE_USER_SETTINGS:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json}"
     local manifest="$ROOT/marketplace/.claude-plugin/marketplace.json"
     local installed="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/installed_plugins.json"
     echo "==> @himmel plugin version + cache refresh"
@@ -3693,96 +3821,40 @@ refresh_drifted_plugin_caches() {
     # shellcheck source=lib/plugin-cache-drift.sh
     # shellcheck disable=SC1091
     . "$ROOT/scripts/lib/plugin-cache-drift.sh"
-    local name src row have path want tree drift failed after n=0
+    local name src want rows has_user scope have path ppath seen n=0 wt_skipped=0
     _prune_dead_project_entries "$mode" "$installed"
     while IFS=' ' read -r name src; do
         [ -n "$name" ] || continue
-        row="$(jq -r --arg k "$name@himmel" '[.plugins[$k][]? | select(.scope == "user")][0] | "\(.version // "") \(.installPath // "")"' "$installed" 2>/dev/null)" || row=""
-        have="${row%% *}"; path="${row#* }"
-        [ -n "$have" ] || continue
         want="$(jq -r '.version // empty' "$ROOT/marketplace/$src/.claude-plugin/plugin.json" 2>/dev/null)" || want=""
         [ -n "$want" ] || continue
-        if [ "$want" != "$have" ]; then
-            if [ "$(_node_vs_pin "$have" "$want")" != ahead ]; then
-                n=$((n + 1))
-                _update_behind_plugin "$mode" "$claude_bin" "$installed" "$name@himmel" "$have" "$want" user
-            fi
-            continue
-        fi
-        [ -f "$settings" ] || continue
-        jq -e --arg k "$name@himmel" '.enabledPlugins[$k] == true' "$settings" >/dev/null 2>&1 || continue
-        [ -n "$path" ] && [ -d "$path" ] || continue
-        tree="$ROOT/marketplace/$src"
-        failed=0
-        drift="$(plugin_cache_drift "$tree" "$path")" || failed=1
-        [ "$failed" -eq 1 ] || [ -n "$drift" ] || continue
-        n=$((n + 1))
-        if [ "$mode" = "check" ]; then
-            if [ "$failed" -eq 1 ]; then
-                echo "    would reinstall $name@himmel (compare failed)"
-            else
-                echo "    would reinstall $name@himmel (cache differs: $(printf '%s\n' "$drift" | cut -c3- | tr '\n' ' '))"
-            fi
-            continue
-        fi
-        if [ "$failed" -eq 1 ]; then
-            echo "    compare failed for $name@himmel; reinstalling"
-        else
-            echo "    ==> reinstall $name@himmel (cache differs from the checkout at $have)"
-        fi
-        if ! "$claude_bin" plugin uninstall --keep-data "$name@himmel" </dev/null; then
-            echo "    ERROR: uninstall of $name@himmel failed; it stays installed with the stale cache." >&2
+        if ! rows="$(jq -r --arg k "$name@himmel" '.plugins[$k][]? | "\(.scope)|\(.version // "")|\(.installPath // "")|\(.projectPath // "")"' "$installed")"; then
+            echo "    ERROR: $installed cannot be read, so the installed plugins were not compared" >&2
             chain_rc=1
-            continue
+            break
         fi
-        if ! "$claude_bin" plugin install "$name@himmel" </dev/null; then
-            echo "    ERROR: $name@himmel was uninstalled but the reinstall failed — run: claude plugin install $name@himmel" >&2
-            chain_rc=1
-            continue
-        fi
-        failed=0
-        if after="$(plugin_cache_drift "$tree" "$path")"; then
-            _remove_cache_extras "$tree" "$path" "$after"
-            after="$(plugin_cache_drift "$tree" "$path")" || failed=1
-        else
-            failed=1
-        fi
-        if [ "$failed" -eq 1 ] || [ -n "$after" ]; then
-            echo "    ERROR: $name@himmel still differs from the checkout after the reinstall (the marketplace clone may be older) — run: claude plugin marketplace update himmel, then re-run this step" >&2
-            chain_rc=1
-        fi
-    done <<EOF
-$(jq -r '.plugins[]? | select(.source | type == "string") | "\(.name) \(.source)"' "$manifest" 2>/dev/null)
-EOF
-    local scope ppath prow has_user wt_skipped=0
-    while IFS=' ' read -r name src; do
-        [ -n "$name" ] || continue
-        want="$(jq -r '.version // empty' "$ROOT/marketplace/$src/.claude-plugin/plugin.json" 2>/dev/null)" || want=""
-        [ -n "$want" ] || continue
-        prow="$(jq -r --arg k "$name@himmel" '.plugins[$k][]? | select(.scope != "user") | "\(.version // "")|\(.scope)|\(.installPath // "")|\(.projectPath // "")"' "$installed" 2>/dev/null)" || prow=""
         has_user=0
-        jq -e --arg k "$name@himmel" '[.plugins[$k][]? | select(.scope == "user")] | length > 0' "$installed" >/dev/null 2>&1 && has_user=1
-        while IFS='|' read -r have scope path ppath; do
+        case $'\n'"$rows" in *$'\n'"user|"*) has_user=1 ;; esac
+        seen=$'\n'
+        while IFS='|' read -r scope have path ppath; do
             [ -n "$have" ] || continue
-            case "$ppath" in /*) [ -d "$ppath" ] || continue ;; *) continue ;; esac
             if [ "$have" = "$want" ]; then
-                [ "$has_user" -eq 0 ] || continue
-                _project_enables "$ppath" "$name@himmel" "$scope" || continue
                 [ -n "$path" ] || continue
-                tree="$ROOT/marketplace/$src"
-                failed=0
-                drift="$(plugin_cache_drift "$tree" "$path")" || failed=1
-                [ "$failed" -eq 1 ] || [ -n "$drift" ] || continue
-                n=$((n + 1))
-                _reinstall_project_copy "$mode" "$claude_bin" "$name@himmel" "$scope" "$ppath" "$tree" "$path"
+                case "$seen" in *$'\n'"$path"$'\n'*) continue ;; esac
+                seen="$seen$path"$'\n'
+                ! _refresh_plugin_copy "$mode" "$name@himmel" "$ROOT/marketplace/$src" "$path" || n=$((n + 1))
                 continue
             fi
             [ "$(_node_vs_pin "$have" "$want")" != ahead ] || continue
-            if [ "$has_user" -eq 1 ] && _is_linked_worktree "$ppath"; then wt_skipped=$((wt_skipped + 1)); continue; fi
+            if [ "$scope" = user ]; then
+                ppath=""
+            else
+                case "$ppath" in /*) [ -d "$ppath" ] || continue ;; *) continue ;; esac
+                if [ "$has_user" -eq 1 ] && _is_linked_worktree "$ppath"; then wt_skipped=$((wt_skipped + 1)); continue; fi
+            fi
             n=$((n + 1))
             _update_behind_plugin "$mode" "$claude_bin" "$installed" "$name@himmel" "$have" "$want" "$scope" "$ppath"
         done <<EOF
-$prow
+$rows
 EOF
     done <<EOF
 $(jq -r '.plugins[]? | select(.source | type == "string") | "\(.name) \(.source)"' "$manifest" 2>/dev/null)
@@ -4230,13 +4302,14 @@ _channel_follow() {
     if git merge-base --is-ancestor "$head_commit" "$tag_commit" 2>/dev/null; then
         if [ "$mode" = "check" ]; then
             echo "behind $channel $tag (at $describe)"
+            UPD_INCOMING=$tag_commit
             STATUS_pull="skipped"; DETAIL_pull="behind $channel $tag (at $describe) — run without --check to switch"
             _ver_row himmel "$(_ver_describe)" "$tag" behind "$channel channel"
             return 0
         fi
         if is_dirty_tracked "$ROOT"; then
             STATUS_pull="failed"
-            DETAIL_pull="checkout has uncommitted changes — refusing to switch onto $tag with a dirty tree; commit or stash your changes, then re-run"
+            DETAIL_pull="checkout has uncommitted changes — refusing to switch onto $tag with a dirty tree; commit or stash your changes, then re-run.$(lock_change_hint)"
             return 1
         fi
         before="$describe"
@@ -4458,14 +4531,14 @@ Modes:
                       alone; a running review panel or Config UI action defers
                       the whole run. What the auto-update cadence runs.
 USAGE
-    printf '%s\n' '  --only <item>       run ONE step: pull marketplace jira_cli config_ui statechart telegram afk_helper qmd_fork cgroup_watch'
+    printf '%s\n' '  --only <item>       run ONE step: pull marketplace jira_cli config_ui statechart telegram afk_helper qmd_fork cgroup_watch fast_checks'
     cat <<'USAGE'
                       luna_template marketplaces toolchain tools
                       drift drift-check (installer-drift pass; -check is read-only)
                       plugin-refresh (update version-behind @himmel plugins in
                       user and project scopes, prune entries for deleted
-                      worktrees, reinstall a same-version plugin cache that
-                      differs from the checkout; exit 1 if one fails)
+                      worktrees, renew an installed copy that differs from
+                      the checkout at the same version; exit 1 if one fails)
                       t3_providers (one T3 Code provider instance per launch
                       profile in T3's settings file; skipped without T3)
                       agy_profiles (Antigravity profile homes before that sync,
@@ -4493,6 +4566,9 @@ Options (any position):
                       NO_COLOR is set)
   --no-sudo           never run sudo; print the exact command instead (afk-sudo
                       root helper refresh)
+  --projects          full update only: also renew Himmel's copies in each
+                      recorded project that has nothing uncommitted; you commit
+                      the result. Without it the update names those projects
   --refresh-external  retry every external item now (manual-tier marketplaces,
                       unversioned or project-only plugins, stale pins) instead of
                       waiting out HIMMEL_UPDATE_EXTERNAL_TTL_HOURS
@@ -4521,6 +4597,7 @@ UPD_COLS=0
 UPD_BAR=0
 UPD_STEP=0
 UPD_STEPS=0
+UPD_SECONDS_BEFORE=0
 DRIFT_PID=""
 UPD_AWK_PROG=''
 read -r -d '' UPD_AWK_PROG <<'AWK' || true
@@ -4708,7 +4785,7 @@ upd_filter() {
 upd_step() {
     [ -n "$UPD_MARK" ] || return 0
     UPD_STEP=$((UPD_STEP + 1))
-    printf '%ss %s %s %s %s\n' "$UPD_MARK" "$UPD_STEP" "$UPD_STEPS" "$SECONDS" "$1"
+    printf '%ss %s %s %s %s\n' "$UPD_MARK" "$UPD_STEP" "$UPD_STEPS" "$((UPD_SECONDS_BEFORE + SECONDS))" "$1"
 }
 
 upd_detail() {
@@ -4816,6 +4893,7 @@ upd_setup_output() {
     trap upd_finish EXIT
 }
 
+UPD_GIVEN=("$@")
 upd_args=()
 upd_skip_given=""
 upd_skip_next=""
@@ -4830,6 +4908,7 @@ for upd_a in "$@"; do
         --no-color) UPD_NO_COLOR=1 ;;
         --no-sudo) UPD_NO_SUDO=1 ;;
         --refresh-external) UPD_REFRESH_EXTERNAL=1 ;;
+        --projects) UPD_PROJECTS=1 ;;
         --skip) upd_skip_next=1; upd_skip_given="$upd_skip_given," ;;
         *) upd_args+=("$upd_a") ;;
     esac
@@ -4848,7 +4927,7 @@ case "${1:-}" in
         exit 2 ;;
 esac
 
-UPD_ITEMS="pull marketplace jira_cli config_ui statechart cgroup_watch telegram afk_helper qmd_fork luna_template marketplaces toolchain clis plugins plugin-refresh tools drift drift-check env_migration t3_providers agy_profiles harness_links tmp_reap"
+UPD_ITEMS="pull marketplace jira_cli config_ui statechart cgroup_watch fast_checks telegram afk_helper qmd_fork luna_template marketplaces toolchain clis plugins plugin-refresh tools drift drift-check env_migration t3_providers agy_profiles harness_links tmp_reap"
 UPD_SKIP_MORE="codex luna_mcp graphify"
 
 if [ -n "$upd_skip_given" ]; then
@@ -4879,6 +4958,32 @@ fi
 
 [ "${1:-} ${2:-}" != "--only hermes" ] || exit 0
 
+UPD_FROM=""
+if [ -z "${1:-}" ] && [ -n "${HIMMEL_UPDATE_FROM:-}" ]; then
+    UPD_FROM="$HIMMEL_UPDATE_FROM"
+    UPD_PULLED="${HIMMEL_UPDATE_PULLED:-}"
+    UPD_SESSIONS="${HIMMEL_UPDATE_SESSIONS:-}"
+    UPD_MARK="${HIMMEL_UPDATE_MARK:-}"
+    UPD_LOG="${HIMMEL_UPDATE_MARK_LOG:-}"
+    UPD_FULL="$UPD_VERBOSE"
+    UPD_SECONDS_BEFORE="${HIMMEL_UPDATE_SECONDS:-0}"
+    UPD_TTY_OUT="${HIMMEL_UPDATE_TTY:-0}"
+fi
+unset HIMMEL_UPDATE_FROM HIMMEL_UPDATE_PULLED HIMMEL_UPDATE_SESSIONS HIMMEL_UPDATE_MARK HIMMEL_UPDATE_MARK_LOG HIMMEL_UPDATE_SECONDS HIMMEL_UPDATE_TTY
+
+upd_hand_over() {
+    local rc=0 interactive=0
+    ! upd_interactive || interactive=1
+    echo ""
+    echo "==> the updater of the new version does the rest"
+    HIMMEL_UPDATE_FROM="$PULL_HEAD_BEFORE" HIMMEL_UPDATE_PULLED="$DETAIL_pull" HIMMEL_UPDATE_SESSIONS="$SESSION_TABLE" \
+        HIMMEL_UPDATE_MARK="$UPD_MARK" HIMMEL_UPDATE_MARK_LOG="$UPD_LOG" HIMMEL_UPDATE_SECONDS="$SECONDS" \
+        HIMMEL_UPDATE_INTERACTIVE="$interactive" HIMMEL_UPDATE_TTY="$UPD_TTY_OUT" \
+        bash "$ROOT/scripts/himmel-update.sh" ${UPD_GIVEN[@]+"${UPD_GIVEN[@]}"} || rc=$?
+    [ "$rc" -eq 0 ] || printf 'update: himmel update is NOT complete: the new version is there, but its updater ended with %s. Read the lines above, then run: bash %q\n' "$rc" "$ROOT/scripts/himmel-update.sh" >&2
+    exit "$rc"
+}
+
 case "${1:-}" in
     ""|--check|--dry-run|--only|--rebuild-stale)
         [ "${HIMMEL_UPDATE_LOGGING:-}" = 1 ] || upd_setup_output "${1:-}" ;;
@@ -4901,7 +5006,7 @@ if [ ! -e "$ROOT/.git" ] && { [ "${1:-}" != "--plugins-check" ] && [ "${1:-}" !=
     if [ -L "$(dirname "$ROOT")/current" ] && [ "$(dirname "$ROOT")/current" -ef "$ROOT" ]; then
         NONGIT_ROUTE="run \`himmelctl update\` — this is a versioned release-tarball install ($(dirname "$ROOT")/current), which it updates by download, sha256 verify, extract into a new version directory and an atomic swap of current"
     else
-        NONGIT_ROUTE="update through the package manager that installed it (Arch: pacman -Syu himmel), or download the next release tarball from the releases page, verify its sha256 checksum and extract it into a fresh directory (or remove $ROOT first) — extracting over the existing tree keeps files the new release deleted"
+        NONGIT_ROUTE="use the way it was installed: for an Arch package, set the new version and checksum in packaging/aur/PKGBUILD and run makepkg -si there (himmel is not on the AUR yet); for a release tarball, download the next release tarball from the releases page, verify its sha256 checksum and extract it into a fresh directory (or remove $ROOT first) — extracting over the existing tree keeps files the new release deleted"
     fi
     if [ "${1:-}" != "--check" ] && [ "${1:-}" != "--dry-run" ]; then
         echo "update: $ROOT is not a git checkout (no .git), so there is no upstream to pull — nothing was changed." >&2
@@ -4953,11 +5058,12 @@ if [ "${1:-}" = "--only" ]; then
     only_rc=0
     case "$only_item" in
         pull)
+            restore_own_lock_change
             if is_dirty_tracked "$ROOT"; then
                 if [ "${HIMMEL_UPDATE_AUTOSTASH:-}" = "1" ]; then
                     echo "update --only pull: dirty tree — HIMMEL_UPDATE_AUTOSTASH=1, autostashing local changes around the pull." >&2
                 else
-                    echo "update --only pull: checkout has uncommitted changes — refusing to pull into a dirty tree." >&2
+                    echo "update --only pull: checkout has uncommitted changes — refusing to pull into a dirty tree.$(lock_change_hint)" >&2
                     echo "        (or set HIMMEL_UPDATE_AUTOSTASH=1 to autostash them around the pull)." >&2
                     exit 1
                 fi
@@ -4969,6 +5075,7 @@ if [ "${1:-}" = "--only" ]; then
         config_ui)     update_config_ui force   || only_rc=1 ;;
         statechart)    update_statechart_renderer apply || only_rc=1 ;;
         cgroup_watch)  update_cgroup_watch apply || only_rc=1 ;;
+        fast_checks)   update_fast_checks apply || only_rc=1 ;;
         telegram)      update_telegram_bridge force || only_rc=1 ;;
         afk_helper)    update_afk_helper apply ;;
         qmd_fork)      update_qmd_fork apply    || only_rc=1 ;;
@@ -5071,6 +5178,7 @@ UPD_TAIL=(
     "soft|luna_mcp|update_luna_mcp|luna-mcp rebuild and restart|luna MCP"
     "soft|-|remove_bypass_service|removal of the old start service"
     "chain|cgroup_watch|update_cgroup_watch apply|memory watcher|cgroup watch"
+    "soft|fast_checks|update_fast_checks apply|fast program for the safety checks|fast checks"
     "soft|telegram|update_telegram_bridge apply|telegram bridge restart|telegram bridge"
     "hard|marketplaces|sync_marketplaces|installed marketplaces catch-up|marketplaces"
     "hard|-|plugin_prune apply|prune of stale himmel plugin entries"
@@ -5079,7 +5187,7 @@ UPD_TAIL=(
     "hard|plugin-refresh|refresh_drifted_plugin_caches apply|himmel plugin version and cache refresh|plugin caches"
     "hard|plugins|report_plugin_gap|plugin install state (report only)|plugin set"
     "hard|-|reconcile_plugins apply|lean plugin set reconcile (writes only with HIMMEL_RECONCILE_PLUGINS)"
-    "hard|-|offer_retired_plugin_removal apply|retired plugin removal (asks first)"
+    "hard|-|offer_retired_plugin_removal apply|retired plugin removal"
     "hard|-|report_cadence_stale apply|stale scheduled job runners"
     "hard|-|report_qmd_bun_missing|qmd programs (report only)"
     "hard|-|report_required_tools|required tools (report only)"
@@ -5088,7 +5196,7 @@ UPD_TAIL=(
     "soft|tools|sync_probe_tools apply|station tools|station tools"
     "hard|-|report_dependency_readiness|dependency readiness (report only)"
     "hard|-|update_station_facts|station facts block"
-    "hard|-|ensure_bus_state_dirs|message bus state folders"
+    "hard|-|ensure_state_dirs|state folder"
     "hard|-|restart_qmd_after_build|qmd server restart after a new build"
     "hard|drift|report_drift apply|drift convergence (install profile, Codex registration, morning report job)|installer drift"
     "soft|agy_profiles|sync_agy_profiles|Antigravity profiles in T3|harness profiles"
@@ -5122,6 +5230,7 @@ upd_print_parts() {
     local step id part
     echo ""
     echo "==> what a real run goes through"
+    echo "    - the updater of the new version does the rest (when the pull brought one)"
     echo "    - handover fleet manifest renames (rewrites *.fleet.json, keeps a backup)"
     for step in "${UPD_CHAIN[@]}" "${UPD_MIGRATE[@]}" "${UPD_TAIL[@]}"; do
         IFS='|' read -r _ id _ part _ <<<"$step"
@@ -5132,11 +5241,12 @@ upd_print_parts() {
     echo "    - Codex hook approval check (report only)"
     echo "    - restart notice for running sessions (report only)"
     echo "    - station proof run (scripts/proof/run.sh)"
+    echo "    - projects with older copies of Himmel (named only; --projects renews them)"
 }
 
 if [ "${1:-}" = "--check" ] || [ "${1:-}" = "--dry-run" ]; then
     report_required_tools
-    UPD_STEPS=24
+    UPD_STEPS=25
     check_pull_rc=0
     upd_step "checkout"
     step pull check_pull || check_pull_rc=$?
@@ -5164,6 +5274,8 @@ if [ "${1:-}" = "--check" ] || [ "${1:-}" = "--dry-run" ]; then
     step statechart update_statechart_renderer check || true
     upd_step "cgroup watch"
     step cgroup_watch update_cgroup_watch check || true
+    upd_step "fast checks"
+    step fast_checks update_fast_checks check || true
     upd_step "telegram bridge"
     step telegram update_telegram_bridge check || true
     upd_step "qmd"
@@ -5211,14 +5323,15 @@ fi
 
 branch=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "?")
 
-if ! skipped pull && is_dirty_tracked "$ROOT"; then
+[ -n "$UPD_FROM" ] || skipped pull || restore_own_lock_change
+if [ -z "$UPD_FROM" ] && ! skipped pull && is_dirty_tracked "$ROOT"; then
     if [ "${HIMMEL_UPDATE_AUTOSTASH:-}" = "1" ]; then
         echo "" >&2
         echo "update: dirty tree — HIMMEL_UPDATE_AUTOSTASH=1, autostashing local changes around the pull." >&2
     else
         echo "" >&2
         echo "update: checkout has uncommitted changes — refusing to pull into a dirty tree." >&2
-        echo "        commit or stash your changes, then re-run." >&2
+        echo "        commit or stash your changes, then re-run.$(lock_change_hint)" >&2
         echo "        (or set HIMMEL_UPDATE_AUTOSTASH=1 to autostash them around the pull)." >&2
         exit 1
     fi
@@ -5277,11 +5390,16 @@ report_running_sessions() {
 }
 
 chain_rc=0
-SESSION_TABLE="$(_session_table | LC_ALL=C sort)" || SESSION_TABLE=""
-UPD_STEPS=25
-
-upd_step "checkout"
-PULL_HEAD_BEFORE=$(git rev-parse HEAD 2>/dev/null || echo "")
+UPD_STEPS=26
+if [ -n "$UPD_FROM" ]; then
+    SESSION_TABLE="$UPD_SESSIONS"
+    PULL_HEAD_BEFORE="$UPD_FROM"
+    UPD_STEP=1
+else
+    SESSION_TABLE="$(_session_table | LC_ALL=C sort)" || SESSION_TABLE=""
+    upd_step "checkout"
+    PULL_HEAD_BEFORE=$(git rev-parse HEAD 2>/dev/null || echo "")
+fi
 chain_n=0
 for step in "${UPD_CHAIN[@]}"; do
     [ "$chain_rc" -eq 0 ] || break
@@ -5291,11 +5409,17 @@ for step in "${UPD_CHAIN[@]}"; do
         [ "$id" != pull ] || pull_floor_gate || chain_rc=1
         continue
     fi
+    if [ "$id" = pull ] && [ -n "$UPD_FROM" ]; then
+        STATUS_pull="updated"; DETAIL_pull="$UPD_PULLED"
+        continue
+    fi
     [ "$chain_n" -eq 1 ] && part="$part (branch: $branch)" || echo ""
     [ -z "$label" ] || upd_step "$label"
     echo "==> [$chain_n/${#UPD_CHAIN[@]}] $part"
     if ! $cmd; then
         chain_rc=1
+    elif [ "$id" = pull ] && [ "$STATUS_pull" = updated ]; then
+        upd_hand_over
     fi
 done
 
@@ -5353,11 +5477,11 @@ report_codex_hook_trust() {
     echo "    Fix: open codex in the primary checkout ($primary), run /hooks, review and approve. An open Codex thread then goes on; restart it only if it is still refused."
 }
 
-ensure_bus_state_dirs() {
+ensure_state_dirs() {
     local state="${XDG_STATE_HOME:-}" d
     case "$state" in /*) ;; *) state="$HOME/.local/state" ;; esac
     [ -e "$state" ] || mkdir -p "$(dirname "$state")" 2>/dev/null || true
-    for d in "$state" "$state/himmel" "$state/himmel/bus"; do
+    for d in "$state" "$state/himmel"; do
         [ -e "$d" ] || mkdir -m 700 "$d" 2>/dev/null || true
     done
     return 0
@@ -5420,4 +5544,5 @@ report_running_sessions || true
 report_session_restart_required
 [ ! -f "$ROOT/scripts/proof/run.sh" ] || bash "$ROOT/scripts/proof/run.sh" </dev/null || true
 report_codex_hook_trust
+report_projects_behind
 [ -z "$UPD_LEFT" ] || printf '\n==> attention: himmel update is NOT complete — skipped: %s\n' "$UPD_LEFT"

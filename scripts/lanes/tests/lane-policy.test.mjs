@@ -110,7 +110,7 @@ test('API-only roles and Claude order apply across lanes', () => {
   write({ models: { ['anthropic/' + opus]: { chains: ['api'] } } });
   assert.equal(effectiveJudgeClass('anthropic', opus, 'high'), 'deep');
   assert.equal(effectiveJudgeClass('claude', opus, 'high'), null);
-  write({ models: { 'anthropic/claude-sonnet-5-5': { judge_effort_classes: { high: 'deep' } } },
+  write({ models: { 'anthropic/claude-sonnet-5-6': { judge_effort_classes: { high: 'deep' } } },
     judge_fallback: { order: [{ provider: 'anthropic', model: opus }] } });
   assert.equal(resolveJudgeTier('claude', 'mid').model, opus);
 });
@@ -221,7 +221,7 @@ test('the class verb prints a judge class or none', () => {
     [['anthropic', 'claude-fable-5-2', 'high'], 'top'],
     [['anthropic', 'opus', 'high'], 'deep'],
     [['claude', 'opus', 'high'], 'deep'],
-    [['anthropic', 'claude-sonnet-5-5', 'high'], 'standard'],
+    [['anthropic', 'claude-sonnet-5-6', 'high'], 'standard'],
     [['openai', 'gpt-6.3-astra', 'medium'], 'none'],
     [['gemini', 'gemini-4-neon', 'high'], 'deep'],
     [['anthropic', 'no-such-model', 'high'], 'none'],

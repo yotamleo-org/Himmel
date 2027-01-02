@@ -13,7 +13,6 @@ export CLAUDE_END_SESSION_WIKI=0
 export HIMMEL_WHERE_ARE_WE=0
 
 HIMMEL_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." 2>/dev/null && pwd)"
-DEFAULT_MODEL="claude-opus-5-6"
 DEFAULT_BUDGET_USD="1.00"
 
 # shellcheck source=../lib/llm-backend.sh
@@ -57,12 +56,12 @@ done
 [ "$live" -ge "$MAX" ] && exit 0
 MY_PID="$PID_DIR/$$.pid"
 printf '%s' "$$" > "$MY_PID" 2>/dev/null || true
-SNAP_TMP=""
+EDIT_DIR=""
 TR_TMP=""
 # shellcheck disable=SC2317,SC2329  # invoked via trap
 _cleanup() {
     rm -f "$MY_PID" 2>/dev/null || true
-    if [ -n "$SNAP_TMP" ]; then rm -f "$SNAP_TMP" 2>/dev/null || true; fi
+    if [ -n "$EDIT_DIR" ]; then rm -rf "$EDIT_DIR" 2>/dev/null || true; fi
     if [ -n "$TR_TMP" ]; then rm -f "$TR_TMP" 2>/dev/null || true; fi
 }
 trap _cleanup EXIT
@@ -76,12 +75,6 @@ done
 
 if [ "${CRYSTALLIZE_REFRESH:-}" != "1" ]; then
     grep -q '^crystallized: true$' "$NOTE_PATH" 2>/dev/null && exit 0
-else
-    SNAP_TMP="${NOTE_PATH}.snap.$$"
-    if ! cp "$NOTE_PATH" "$SNAP_TMP" 2>/dev/null; then
-        SNAP_TMP=""
-        exit 0
-    fi
 fi
 
 # shellcheck disable=SC2317,SC2329  # invoked only on the refresh path
@@ -96,17 +89,34 @@ _refresh_valid() {
     return 0
 }
 
-if ! { TR_TMP="$(mktemp -t crystallize-tr.XXXXXX 2>/dev/null)" \
-    && sed -E 's/R-[0-9a-fA-F]{32}/[nonce]/g' "$TRANSCRIPT_PATH" > "$TR_TMP" 2>/dev/null; }; then
+NOTE_DIR="$(cd "$(dirname "$NOTE_PATH")" 2>/dev/null && pwd)"
+SESSION_DIR="$(sed -n 's/^worktree: //p' "$NOTE_PATH" | head -n 1)"
+# shellcheck source=../lib/session-note.sh
+if ! { . "$HIMMEL_ROOT/scripts/lib/session-note.sh" && TR_TMP="$(mktemp -t crystallize-tr.XXXXXX)" \
+    && sed -E 's/R-[0-9a-fA-F]{32}/[nonce]/g' "$TRANSCRIPT_PATH" 2>/dev/null | without_left_out_paths "$SESSION_DIR" | without_secrets "$NOTE_DIR" > "$TR_TMP"; }; then
     echo "crystallize-note: skipped, no redacted copy of the transcript could be made -- note untouched" >&2
     exit 0
 fi
 TRANSCRIPT_PATH="$TR_TMP"
 
+_hash() { { sha256sum "$1" 2>/dev/null || shasum -a 256 "$1" 2>/dev/null; } | awk '{print $1}'; }
+VAULT_NOTE="$NOTE_DIR/$(basename "$NOTE_PATH")"
+VAULT_DIR="$NOTE_DIR"
+case "$VAULT_NOTE" in */sessions/*) NOTE_REL="sessions/${VAULT_NOTE##*/sessions/}" ;; *) NOTE_REL="${VAULT_NOTE##*/}" ;; esac
+VAULT_HASH="$(_hash "$VAULT_NOTE")"
+# shellcheck source=../lib/prim.sh
+if ! { . "$HIMMEL_ROOT/scripts/lib/prim.sh" && EDIT_DIR="$(tmpdir)" && NOTE_DIR="$(cd "$EDIT_DIR" && pwd)" \
+    && NOTE_PATH="$NOTE_DIR/${VAULT_NOTE##*/}" && without_left_out_paths "$SESSION_DIR" < "$VAULT_NOTE" | without_secrets "$VAULT_DIR" > "$NOTE_PATH"; }; then
+    echo "crystallize-note: skipped, no copy of the note could be made -- note untouched" >&2
+    exit 0
+fi
+grep -Fxq 'worktree: (folder left out)' "$NOTE_PATH" && exit 0
+
 if [ "${CRYSTALLIZE_REFRESH:-}" = "1" ]; then
     PROMPT="You are re-consolidating an already-synthesized Claude Code session note for an Obsidian vault.
 Read the session transcript at: ${TRANSCRIPT_PATH}
 Read the note at: ${NOTE_PATH}
+It is a copy; its vault-relative path is: ${NOTE_REL}
 This note was already synthesized. Re-read the transcript and the existing sections;
 UPDATE/EXTEND the four sections below, preserving prior synthesis content that is
 still correct — do not discard it:
@@ -133,6 +143,7 @@ else
     PROMPT="You are crystallizing a Claude Code session note for an Obsidian vault.
 Read the session transcript at: ${TRANSCRIPT_PATH}
 Read the note at: ${NOTE_PATH}
+It is a copy; its vault-relative path is: ${NOTE_REL}
 Rewrite ONLY these sections of that note, in place, distilling the session:
 - ## Summary       (3-6 lines: what was done and the outcome)
 - ## Decisions     (bullet list of decisions made, or _None._)
@@ -168,11 +179,11 @@ ${_rules_content}
     fi
 fi
 
-MODEL="${CRYSTALLIZE_MODEL:-$DEFAULT_MODEL}"
+MODEL="${CRYSTALLIZE_MODEL:-}"
+[ -n "$MODEL" ] || MODEL="$(bash "$HIMMEL_ROOT/scripts/lib/supported-models.sh" resolve --model opus)" \
+    || { echo "crystallize-note: refusing: the model list gives no current Opus -- note untouched" >&2; exit 2; }
 BUDGET_USD="${CRYSTALLIZE_MAX_BUDGET_USD:-$DEFAULT_BUDGET_USD}"
-NOTE_DIR="$(cd "$(dirname "$NOTE_PATH")" 2>/dev/null && pwd)"
 
-_hash() { { sha256sum "$1" 2>/dev/null || shasum -a 256 "$1" 2>/dev/null; } | awk '{print $1}'; }
 HASH_BEFORE="$(_hash "$NOTE_PATH")"
 
 launch_api_lane() {
@@ -258,23 +269,17 @@ fi
 
 HASH_AFTER="$(_hash "$NOTE_PATH")"
 if [ -n "$HASH_BEFORE" ] && [ -n "$HASH_AFTER" ] && [ "$HASH_BEFORE" != "$HASH_AFTER" ]; then
-    if [ "${CRYSTALLIZE_REFRESH:-}" = "1" ] && ! _refresh_valid "$NOTE_PATH"; then
-        if [ -n "$SNAP_TMP" ] && [ -r "$SNAP_TMP" ]; then
-            # prim-ok: rollback reuses the saved inode when no space remains for atomic_write's extra copy.
-            mv -f "$SNAP_TMP" "$NOTE_PATH" 2>/dev/null || true
-            SNAP_TMP=""
-        fi
-    else
+    if [ "${CRYSTALLIZE_REFRESH:-}" != "1" ] || _refresh_valid "$NOTE_PATH"; then
         NOW="${CRYSTALLIZE_NOW:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}"
-        STAMP_TMP="${NOTE_PATH}.stamp.$$"
-        if sed -E 's/R-[0-9a-fA-F]{32}/[nonce]/g' "$NOTE_PATH" 2>/dev/null | awk -v now="$NOW" '
+        STAMP_TMP="${VAULT_NOTE}.stamp.$$"
+        if sed -E 's/R-[0-9a-fA-F]{32}/[nonce]/g' "$NOTE_PATH" 2>/dev/null | without_left_out_paths "$SESSION_DIR" | without_secrets "$VAULT_DIR" > "$EDIT_DIR/scanned" && awk -v now="$NOW" '
             /^---$/ { fmc++; print; next }
             fmc==1 && /^crystallized: / { print "crystallized: true"; next }
             fmc==1 && /^crystallized_at:/ { print "crystallized_at: " now; next }
             { print }
-        ' > "$STAMP_TMP" 2>/dev/null; then
+        ' "$EDIT_DIR/scanned" > "$STAMP_TMP" 2>/dev/null && grep -q '^---$' "$STAMP_TMP" && [ "$(_hash "$VAULT_NOTE")" = "$VAULT_HASH" ]; then
             # prim-ok: publish the completed stamp without another allocation and retain its umask-derived mode.
-            mv -f "$STAMP_TMP" "$NOTE_PATH" 2>/dev/null || rm -f "$STAMP_TMP" 2>/dev/null || true
+            mv -f "$STAMP_TMP" "$VAULT_NOTE" 2>/dev/null || rm -f "$STAMP_TMP" 2>/dev/null || true
         else
             rm -f "$STAMP_TMP" 2>/dev/null || true
         fi

@@ -3,6 +3,7 @@
 _redact_kw='([Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Tt][Oo][Kk][Ee][Nn]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Pp][Aa][Ss][Ss]|[Pp][Ww][Dd])'
 _redact_flag='(--[a-z-]*(password|passwd|token|secret|api-?key)[a-z-]*)([[:space:]]+|=)'
 _redact_tail='([^[:space:]"'"'"'\\]|\\(.|$)|"(\\.|[^"\\])*("|\\?$)|'"'"'[^'"'"']*('"'"'|$))*'
+_redact_user='(^|[[:space:]])(-u[[:space:]]*|--user([[:space:]]+|=))("([^"+:][^":]*)?:(\\.|[^"\\])*("|\\?$)|'"'"'([^'"'"'+:][^'"'"':]*)?:[^'"'"']*('"'"'|$)|([^[:space:]"'"'"'+:][^[:space:]"'"'"':]*)?:)'
 REDACT_SHAPE_RE=(
     'ghs_[A-Za-z0-9_.-]{100,}|gh[pousr]_[A-Za-z0-9]{20,}'
     'github_pat_[A-Za-z0-9_]{20,}'
@@ -15,11 +16,12 @@ REDACT_SHAPE_RE=(
     "$_redact_flag""'[^']*'""$_redact_tail"
     "$_redact_flag"'"(\\.|[^"\\])*\\?$'
     "$_redact_flag""'[^']*\$"
-    "$_redact_kw"'([\"'"'"']?[[:space:]]*[:=][[:space:]]*)\"[^\"]*\"'
-    "$_redact_kw"'([\"'"'"']?[[:space:]]*[:=][[:space:]]*)'"'"'[^'"'"']*'"'"
-    "$_redact_kw"'([\"'"'"']?[[:space:]]*[:=][[:space:]]*[\"'"'"']?)[^[:space:]\"'"'"']+'
+    "$_redact_kw"'([A-Za-z0-9_]{0,40}[\"'"'"']?[[:space:]]*[:=][[:space:]]*)"(\\.|[^"\\])*("|\\?$)'
+    "$_redact_kw"'([A-Za-z0-9_]{0,40}[\"'"'"']?[[:space:]]*[:=][[:space:]]*)'"'"'[^'"'"']*('"'"'|$)'
+    "$_redact_kw"'([A-Za-z0-9_]{0,40}[\"'"'"']?[[:space:]]*[:=][[:space:]]*[\"'"'"']?)[^[:space:]\"'"'"']+'
     '(--[a-z-]*(password|passwd|token|secret|api-?key)[a-z-]*)[[:space:]]+[^[:space:]"'"'"'-][^[:space:]]*'
     '(^|[[:space:]])-p[^[:space:]-][^[:space:]]*'
+    "$_redact_user$_redact_tail"
 )
 REDACT_SHAPE_REPL=(
     '[REDACTED]'
@@ -38,9 +40,10 @@ REDACT_SHAPE_REPL=(
     '\1\2[REDACTED]'
     '\1 [REDACTED]'
     '\1-p[REDACTED]'
+    '\1\2[REDACTED]'
 )
-REDACT_SHAPE_NAMES=(gh github_pat sk_ant akia xox bot_token bearer flag_dq flag_sq flag_dq_open flag_sq_open pass_dq pass_sq pass_bare flag_secret dash_p pem)
-REDACT_SHAPE_PRECISION=(high high high high high high high low low low low low low low low low high)
+REDACT_SHAPE_NAMES=(gh github_pat sk_ant akia xox bot_token bearer flag_dq flag_sq flag_dq_open flag_sq_open pass_dq pass_sq pass_bare flag_secret dash_p user_login pem)
+REDACT_SHAPE_PRECISION=(high high high high high high high low low low low low low low low low low high)
 
 redact() {
     local _i=0 _args=()
@@ -48,29 +51,28 @@ redact() {
         _args+=(-e "s/${REDACT_SHAPE_RE[$_i]}/${REDACT_SHAPE_REPL[$_i]}/g")
         _i=$((_i+1))
     done
-    printf '%s' "$1" | sed -E "${_args[@]}" \
-        | awk '
+    printf '%s' "$1" | awk '
             BEGIN { inkey = 0 }
             {
                 line = $0
-                if (!inkey && line ~ /-----BEGIN[A-Z ]*PRIVATE KEY-----/) {
-                    if (line ~ /-----END[A-Z ]*PRIVATE KEY-----/) {
-                        sub(/-----BEGIN[A-Z ]*PRIVATE KEY-----.*-----END[A-Z ]*PRIVATE KEY-----/, "[REDACTED-PEM]", line)
-                        print line
-                        next
-                    }
-                    sub(/-----BEGIN[A-Z ]*PRIVATE KEY-----.*/, "[REDACTED-PEM]", line)
-                    print line
-                    inkey = 1
+                if (inkey) {
+                    if (sub(/^.*-----END[A-Z ]*PRIVATE KEY-----/, "", line)) inkey = (line ~ /-----BEGIN[A-Z ]*PRIVATE KEY-----/)
                     next
                 }
-                if (inkey) {
-                    if (line ~ /-----END[A-Z ]*PRIVATE KEY-----/) inkey = 0
-                    next
+                if (match(line, /-----BEGIN[A-Z ]*PRIVATE KEY-----/)) {
+                    rest = substr(line, RSTART + RLENGTH)
+                    line = substr(line, 1, RSTART - 1) "[REDACTED-PEM]"
+                    inkey = !sub(/^.*-----END[A-Z ]*PRIVATE KEY-----/, "", rest)
+                    if (inkey) rest = ""
+                    else if (match(rest, /-----BEGIN[A-Z ]*PRIVATE KEY-----/)) {
+                        rest = substr(rest, 1, RSTART - 1) "[REDACTED-PEM]"
+                        inkey = 1
+                    }
+                    line = line rest
                 }
                 print line
             }
-        '
+        ' | sed -E "${_args[@]}"
 }
 
 REDACT_HIGH_EXTRA_RE=(

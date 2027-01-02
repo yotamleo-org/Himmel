@@ -109,7 +109,7 @@ function prLine(n, branch, o = {}) {
 }
 let entrySeq = 0;
 function putEntry(w, o = {}) {
-  const { gen = w.g, lo = min(5), hi = lo + 1000, repo = 'o/n', doc = '/a/doc.md', docRead = 'ok', prs = [], queue = 'queue: -', readOk = 1, limit = 200, extra = {}, mono = {}, tick, owners, cloud } = o;
+  const { gen = w.g, lo = min(5), hi = lo + 1000, repo = 'o/n', doc = '/a/doc.md', docRead = 'ok', prs = [], queue = 'queue: -', readOk = 1, limit = 200, extra = {}, mono = {}, tick, owners } = o;
   const obs = o.obs ?? `${gen}-${lo}-${++entrySeq}-${crypto.randomBytes(4).toString('hex')}`;
   const dirName = `${gen}-${obs}.obs`;
   const dir = path.join(w.spool, dirName);
@@ -124,7 +124,6 @@ function putEntry(w, o = {}) {
   wf('prs.tsv', prs.length ? `${prs.join('\n')}\n` : '');
   wf('queue.line', docRead === 'ok' ? `${queue}\n` : '');
   wf('owner_keys', owners ?? '');
-  wf('cloud_keys', cloud ?? '');
   wf('tick_unowned', tick ?? '');
   return { dir, obs, name: dirName, lo, meta: m };
 }
@@ -773,12 +772,11 @@ test('SD7 class (t) tokens, departure reasons with a positive and a negative pai
   assert.equal(S.parseTick(['?']), null);
   const w = world();
   const lo = Date.parse('2026-12-01T10:00:00Z');
-  const h = { repo: 'o/n', lo, grace: 15, ownerKeys: ['ACME-3'], cloudKeys: ['ACME-4'] };
+  const h = { repo: 'o/n', lo, grace: 15, ownerKeys: ['ACME-3'] };
   fenceTx(w, (tx) => {
     prSeen(tx, 1, 'ACME-1-x', { draft: true });
     prSeen(tx, 2, 'ACME-2-x', { created: '2026-12-01T09:55:00Z' });
     prSeen(tx, 3, 'ACME-3-x');
-    prSeen(tx, 4, 'ACME-4-x');
     prSeen(tx, 5, 'plain-branch');
     prSeen(tx, 6, 'ACME-6-x');
     prSeen(tx, 7, 'bot-x', { author: 'dependabot[bot]' });
@@ -786,8 +784,8 @@ test('SD7 class (t) tokens, departure reasons with a positive and a negative pai
     prSeen(tx, 9, 'ACME-9-x', { draft: true });
     prSeen(tx, 10, 'ACME-10-x', { created: '2026-11-01T00:00:00Z' });
     tx.append({ ...SYS, kind: 'ticket.record', subject: 'ACME-8', body: { key: 'ACME-8', state: 'live', record_present: 1 } });
-    const dep = S.classifyDepartures(tx, h, new Set([7, 8, 9]), new Set([1, 2, 3, 4, 5, 6, 9, 10]));
-    assert.deepEqual(dep, { draft: 1, grace: 1, 'lock-owner': 1, cloud: 1, 'no-branch': 1, other: 2, 'dependabot-other-repo': 1, 'record-owner': 1 });
+    const dep = S.classifyDepartures(tx, h, new Set([7, 8, 9]), new Set([1, 2, 3, 5, 6, 9, 10]));
+    assert.deepEqual(dep, { draft: 1, grace: 1, 'lock-owner': 1, 'no-branch': 1, other: 2, 'dependabot-other-repo': 1, 'record-owner': 1 });
     assert.deepEqual(S.classifyDepartures(tx, h, new Set([1, 9]), new Set([1, 9])), {});
   });
   const cases = [

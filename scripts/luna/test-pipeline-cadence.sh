@@ -420,6 +420,7 @@ assert_contains "harvest x-media-enrich call passes the 1500000 ms Bash tool tim
 assert_contains "harvest x-media-enrich call takes no shell prefix" "with no timeout, env or other prefix" "$harvest_sh_plain"
 assert_contains "harvest x-media-enrich says the fetch ends inside the tool timeout" "stops starting clips once its 1200 s run budget is spent" "$harvest_sh_plain"
 assert_contains "harvest runner sets the fetch budget and a tool limit above it" "export X_MEDIA_BUDGET_S=1200 BASH_MAX_TIMEOUT_MS=1500000" "$harvest_sh"
+assert_contains "harvest runner names the checkout, so a tool in the plugin copy finds the notes search" "export HIMMEL_REPO=$(printf '%q' "$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)")" "$harvest_sh"
 assert_contains "harvest x-media-enrich prints one named done line with its counts" "X-MEDIA-ENRICH done: <E> enriched, <F> failed, <P> pending" "$harvest_sh_plain"
 assert_contains "harvest x-media-enrich pending counts failed, partial and held clips too" "the sum of its partial and failed counts and its remaining and not started counts, plus its held count" "$harvest_sh_plain"
 assert_contains "harvest x-media-enrich names an unfinished step" "X-MEDIA-ENRICH unfinished: <reason>" "$harvest_sh_plain"
@@ -592,7 +593,7 @@ out=$(STUB_EFFORT='two words' run_cron arm --vault "$VAULT" --dry-run --force 2>
 assert_contains "effort stays one argument in the generated runner" '--effort two\ words --permission-mode' "$out"
 
 echo "TEST: the real rows give the models the workers used before the rows, and no effort"
-alias_id() { node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).alias[process.argv[2]])' "$SCRIPT_DIR/../lanes/routing-table.json" "$1"; }
+alias_id() { node "$SCRIPT_DIR/../lib/supported-models.cjs" resolve --model "$1"; }
 out=$(PIPELINE_ROUTE_MJS="$SCRIPT_DIR/../lanes/route.mjs" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_LANE_POLICY_PATH="$TMP_ROOT/no-lane-policy.json" run_cron arm --vault "$VAULT" --dry-run --force 2>&1)
 assert_rc "harvest and synthesize run on Sonnet" 2 "$(grep -cF -- "--model $(alias_id sonnet) --permission-mode" <<< "$out" || true)"
 assert_rc "health runs on Haiku" 1 "$(grep -cF -- "--model $(alias_id haiku) --permission-mode" <<< "$out" || true)"

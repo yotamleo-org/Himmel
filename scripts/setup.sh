@@ -76,13 +76,6 @@ fi
 
 ( . "$SETUP_DIR/setup/ensure-tools.sh"; ensure_name_wanted ffmpeg rg fd shellcheck )
 
-_bash_major=$(bash -c 'echo "${BASH_VERSION:0:1}"' 2>/dev/null || echo "?")
-if [ "$_bash_major" != "?" ] && [ "$_bash_major" -lt 4 ] 2>/dev/null; then
-  echo "  WARN bash $BASH_VERSION detected (system default on macOS is 3.2)." >&2
-  echo "       Foundational scripts work; a few non-foundational scripts use bash 4+ features (associative arrays)." >&2
-  echo "       Fix: brew install bash  (then ensure /opt/homebrew/bin or /usr/local/bin is on PATH)." >&2
-fi
-
 if [ "${#_missing[@]}" -gt 0 ]; then
   echo "ERROR: missing required tools: ${_missing[*]}" >&2
   echo "  Install hints (see docs/setup/new-machine.md for full per-platform table):" >&2
@@ -344,7 +337,7 @@ fi
 echo ""
 echo "Everything beyond the core is opt-in (Jira, luna vault, Telegram) —"
 echo "the harness runs without any of them. You stay in control: every guard has an"
-echo "off-switch (see docs/getting-started.md and docs/internals/enforcement.md)."
+echo "off-switch (see docs/configuration.md and docs/internals/enforcement.md)."
 echo ""
 echo "Handover state: Mode A (default) lives in <repo>/handovers/, tracked in git."
 echo "  Mode B: export HANDOVER_DIR=/path/to/external/handovers in the launching"

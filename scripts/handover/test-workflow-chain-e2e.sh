@@ -232,7 +232,7 @@ contains "target: the refusal says why" "$T_RC_OUT" "--target is given once"
 find "$HANDOVER_DIR/u" -type d -name chain-nogo -exec rm -rf {} +
 
 echo "-- a first judge below the strong class [${SECONDS}s]"
-rc_run V_SON wv chain-sonnet GO "$EVD/go.md" claude-sonnet-5-5
+rc_run V_SON wv chain-sonnet GO "$EVD/go.md" claude-sonnet-5-6
 check "b: the first judge wrote a signed verdict" "$V_SON_RC" "0"
 READY_STUB_TRUST_FILE="$TRUST_PATH" rc_run S_GO go --trust-reviewed chain-sonnet 77 "$SHA"
 check "b: go.sh refuses a first judge below the strong class (exit 10)" "$S_GO_RC" "10"

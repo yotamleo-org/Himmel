@@ -27,7 +27,6 @@ assert_contains() {
 }
 
 TMP_ROOT=$(mktemp -d)
-if command -v cygpath >/dev/null 2>&1; then TMP_ROOT=$(cygpath -m "$TMP_ROOT"); fi
 echo "test: TMP_ROOT=$TMP_ROOT"
 SLUG="dpz$$"
 

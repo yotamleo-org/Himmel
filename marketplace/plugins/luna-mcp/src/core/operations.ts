@@ -3,7 +3,7 @@ import { canWrite, COLLECTION_NAME, WRITABLE_COLLECTION, type Principal } from "
 import { PURPOSE, type Egress, type Purpose } from "../egress.js";
 import type { Outbox, View } from "../outbox.js";
 import { checkSegments, decodeQmdUri, isVaultCollection, Denied, parseRelPath, type PolicyScope } from "../paths.js";
-import { QmdUnavailable, verifyHits, type QmdProxy, type RateLimiter } from "../qmd-proxy.js";
+import { QmdUnavailable, verifyHits, type QmdProxy, type QmdRawHit, type RateLimiter, type SearchHit } from "../qmd-proxy.js";
 import { listDir, overlayDocs, readDoc, recentDocs, sha256Of, type DocResult } from "../vault-fs.js";
 import { readWatermarkMs } from "../enrichment.js";
 import { SALUS } from "../indexes.js";
@@ -213,6 +213,86 @@ const listCollections = defineOp({
   },
 });
 
+interface AuthorizedSearch {
+  effective: Authorized[];
+  skipped: string[];
+  names: string[];
+  denyAccess: { collection: string; corpus: string };
+}
+
+async function authorizeSearchCollections(deps: OpDeps, principal: Principal, requestedCollections: string[] | undefined): Promise<AuthorizedSearch> {
+  const usable = usableOf(deps, principal);
+  const requested = unique(requestedCollections ?? usable.filter((c) => !deps.isolated.has(c)));
+  const aloneOnly = usable.find((c) => deps.isolated.has(c));
+  if (requested.length === 0 && aloneOnly !== undefined) {
+    throw new OpError(400, "isolated_collection", `${aloneOnly} is searched on its own: send collections: ["${aloneOnly}"]`, { collection: aloneOnly, reason: "isolated-default" });
+  }
+  const skipped = requested.filter((c) => !usable.includes(c));
+  const effective: Authorized[] = [];
+  let firstReason: string | null = null;
+  for (const collection of requested.filter((c) => usable.includes(c))) {
+    try {
+      effective.push(await authorize(deps, principal, collection, null));
+    } catch (e) {
+      if (!(e instanceof OpError)) throw e;
+      skipped.push(collection);
+      firstReason ??= e.access.reason ?? e.code;
+    }
+  }
+  if (effective.length === 0) {
+    const none = skipped.every((c) => !usable.includes(c));
+    throw new OpError(403, none ? "collection_forbidden" : "egress_denied", "no requested collection is available to this key", {
+      collection: skipped.join(",") || null,
+      reason: none ? "collection-not-allowed" : (firstReason ?? "egress-denied"),
+    });
+  }
+  const names = effective.map((a) => a.collection);
+  const corpus = unique(effective.flatMap((a) => a.corpora)).join(",");
+  const denyAccess = { collection: names.join(","), corpus };
+  const isolatedName = names.find((c) => deps.isolated.has(c));
+  if (isolatedName !== undefined && names.length > 1) {
+    throw new OpError(400, "isolated_collection", `${isolatedName} is searched on its own: send collections: ["${isolatedName}"]`, { ...denyAccess, reason: "isolated-mixed" });
+  }
+  return { effective, skipped, names, denyAccess };
+}
+
+async function collectOverlayHits(
+  effective: Authorized[],
+  raw: QmdRawHit[],
+  hits: SearchHit[],
+  sinceMs: number,
+  terms: string[],
+): Promise<{ overlay: SearchHit[]; overlayTruncated: boolean }> {
+  const known = new Set(hits.map((h) => `${h.collection}/${h.path}`));
+  for (const r of raw) {
+    try {
+      const { collection, segments } = decodeQmdUri(r.file);
+      known.add(`${collection}/${segments.join("/")}`);
+    } catch (e) {
+      if (!(e instanceof Denied)) throw e;
+    }
+  }
+  const overlay: SearchHit[] = [];
+  let overlayTruncated = false;
+  for (const a of effective.filter((e) => e.scope.vault)) {
+    try {
+      const { docs, truncated } = await overlayDocs(a.root, a.scope, sinceMs, terms, {
+        limit: OVERLAY_LIMIT,
+        maxVisited: OVERLAY_WALK_BUDGET,
+        dir: OVERLAY_DIR,
+        skip: new Set([...known].filter((k) => k.startsWith(`${a.collection}/`)).map((k) => k.slice(a.collection.length + 1))),
+      });
+      overlayTruncated ||= truncated;
+      for (const d of docs) {
+        overlay.push({ collection: a.collection, path: d.path, title: d.title, score: null, line: d.line, snippet: d.snippet, ...d.state, source: "overlay" });
+      }
+    } catch (e) {
+      if (!(e instanceof Denied)) throw e;
+    }
+  }
+  return { overlay, overlayTruncated };
+}
+
 const qmdSearch = defineOp({
   name: "qmd_search",
   aliases: ["luna_search"],
@@ -225,38 +305,7 @@ const qmdSearch = defineOp({
     minScore: z.number().min(0).max(1).optional(),
   }),
   run: async (deps, principal, args, signal) => {
-    const usable = usableOf(deps, principal);
-    const requested = unique(args.collections ?? usable.filter((c) => !deps.isolated.has(c)));
-    const aloneOnly = usable.find((c) => deps.isolated.has(c));
-    if (requested.length === 0 && aloneOnly !== undefined) {
-      throw new OpError(400, "isolated_collection", `${aloneOnly} is searched on its own: send collections: ["${aloneOnly}"]`, { collection: aloneOnly, reason: "isolated-default" });
-    }
-    const skipped = requested.filter((c) => !usable.includes(c));
-    const effective: Authorized[] = [];
-    let firstReason: string | null = null;
-    for (const collection of requested.filter((c) => usable.includes(c))) {
-      try {
-        effective.push(await authorize(deps, principal, collection, null));
-      } catch (e) {
-        if (!(e instanceof OpError)) throw e;
-        skipped.push(collection);
-        firstReason ??= e.access.reason ?? e.code;
-      }
-    }
-    if (effective.length === 0) {
-      const none = skipped.every((c) => !usable.includes(c));
-      throw new OpError(403, none ? "collection_forbidden" : "egress_denied", "no requested collection is available to this key", {
-        collection: skipped.join(",") || null,
-        reason: none ? "collection-not-allowed" : (firstReason ?? "egress-denied"),
-      });
-    }
-    const names = effective.map((a) => a.collection);
-    const corpus = unique(effective.flatMap((a) => a.corpora)).join(",");
-    const denyAccess = { collection: names.join(","), corpus };
-    const isolatedName = names.find((c) => deps.isolated.has(c));
-    if (isolatedName !== undefined && names.length > 1) {
-      throw new OpError(400, "isolated_collection", `${isolatedName} is searched on its own: send collections: ["${isolatedName}"]`, { ...denyAccess, reason: "isolated-mixed" });
-    }
+    const { effective, skipped, names, denyAccess } = await authorizeSearchCollections(deps, principal, args.collections);
     if (!deps.limiter.take(principal.keyId)) {
       throw new OpError(429, "rate_limited", "search rate limit reached", { ...denyAccess, reason: "rate-limit" });
     }
@@ -278,33 +327,7 @@ const qmdSearch = defineOp({
       terms,
       limit: args.limit,
     });
-    const known = new Set(hits.map((h) => `${h.collection}/${h.path}`));
-    for (const r of raw) {
-      try {
-        const { collection, segments } = decodeQmdUri(r.file);
-        known.add(`${collection}/${segments.join("/")}`);
-      } catch (e) {
-        if (!(e instanceof Denied)) throw e;
-      }
-    }
-    const overlay: typeof hits = [];
-    let overlayTruncated = false;
-    for (const a of effective.filter((e) => e.scope.vault)) {
-      try {
-        const { docs, truncated } = await overlayDocs(a.root, a.scope, sinceMs, terms, {
-          limit: OVERLAY_LIMIT,
-          maxVisited: OVERLAY_WALK_BUDGET,
-          dir: OVERLAY_DIR,
-          skip: new Set([...known].filter((k) => k.startsWith(`${a.collection}/`)).map((k) => k.slice(a.collection.length + 1))),
-        });
-        overlayTruncated ||= truncated;
-        for (const d of docs) {
-          overlay.push({ collection: a.collection, path: d.path, title: d.title, score: null, line: d.line, snippet: d.snippet, ...d.state, source: "overlay" });
-        }
-      } catch (e) {
-        if (!(e instanceof Denied)) throw e;
-      }
-    }
+    const { overlay, overlayTruncated } = await collectOverlayHits(effective, raw, hits, sinceMs, terms);
     const merged = [...overlay, ...hits].slice(0, args.limit);
     return {
       data: { collections: names, skipped, hits: merged, overlay_truncated: overlayTruncated },

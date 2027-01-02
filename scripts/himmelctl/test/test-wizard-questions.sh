@@ -40,6 +40,8 @@ build_path() {
   done
   printf '#!/usr/bin/env bash\necho "2.1.357 (Claude Code)"\n' > "$_stub/claude"
   chmod +x "$_stub/claude"
+  local _n
+  for _n in t3 gitleaks shfmt; do printf '#!/bin/sh\nexit 0\n' > "$_stub/$_n"; chmod +x "$_stub/$_n"; done
   local _scrubbed="$PATH"
   if [ "${#_absent[@]}" -gt 0 ]; then
     _scrubbed=$(scrub_path "$PATH" "${_absent[@]}")
@@ -69,8 +71,8 @@ rc=$?
 set -e
 [ "$rc" -eq 0 ] || fail "case1: starter-profile run should succeed (got rc=$rc)"
 qs=$(count_questions "$out")
-[ "$qs" -eq 9 ] \
-  || fail "case1: starter profile + vault=none should ask 6 main questions (pluginSet is no longer asked) + cadences + disarm-consent + himmel-guard = 9 (got $qs): $out"
+[ "$qs" -eq 10 ] \
+  || fail "case1: starter profile + vault=none should ask 6 main questions (pluginSet is no longer asked) + cadences + disarm-consent + commit rules + himmel-guard = 10 (got $qs): $out"
 grepq "$out" '"schemaVersion": 2' \
   || fail "case1: cache/summary should carry schemaVersion 2 (got: $out)"
 grepq "$out" '"profile": "starter"' \
@@ -452,8 +454,8 @@ rc=$?
 set -e
 [ "$rc" -eq 0 ] || fail "case7: --contribute run should succeed (got rc=$rc): $out"
 qs=$(count_questions "$out")
-[ "$qs" -eq 9 ] \
-  || fail "case7: --contribute must not change the question count (baseline 9, pluginSet no longer asked, got $qs): $out"
+[ "$qs" -eq 10 ] \
+  || fail "case7: --contribute must not change the question count (baseline 10, pluginSet no longer asked, got $qs): $out"
 grepq "$out" '"devOverlay": true' \
   || fail "case7: --contribute should record devOverlay=true (got: $out)"
 grepq "$out" -iE '\? .*contribut' \
@@ -479,7 +481,7 @@ grepq "$out" -F '? scope [project|user] (default: user)' \
   || fail "case8: scope question should display user as its default (got: $out)"
 grepq "$out" '"scope": "user"' \
   || fail "case8: accepting the scope default should record user (got: $out)"
-grepq "$out" -E 'derived:.*adopt\.sh --profile core --scope user --with-qmd --with-bun$' \
+grepq "$out" -E 'derived:.*adopt\.sh --profile core --scope user$' \
   || fail "case8: accepted hint should derive the normal user-scope plan (got: $out)"
 echo "ok: case8 --default-scope user -> confirmable scope default=user + normal derived plan"
 

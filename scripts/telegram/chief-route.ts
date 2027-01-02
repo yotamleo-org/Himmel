@@ -3,7 +3,7 @@ import { selectDecisionNames, pinnedRead, boundedDirectoryNames, reviewedSpecHas
   ledgerDirOf, ledgerEntryNames, ledgerKeyOfFile, parseManifest, memberLedgerState, declaredTickets, FRONT_MATTER, validateCappedLedgerProofShape, LEDGER_READ_VERSION,
   FINDING_LINE, FINDING_SEVERITIES, findingTags, criticRounds, parseResidualLines, decisionName, latestReturnName, memberLedgerName, type Keep,
   type CappedFoldProof, type CappedLedgerProof, type EvidencePin, type EvidenceFilePin, type HistoryPin, type MemberAbsencePin, type ReturnPin } from "../jira/src/release/pinned.ts";
-import { isShort, namesKeyToken, normText, parseQuestion, shortAnswer } from "../jira/src/release/verbatim.ts";
+import { isShort, namesKeyToken, normText, parseQuestion, saysNo, shellQuote, shortAnswer } from "../jira/src/release/verbatim.ts";
 import { estimateLine, planOf, traceLint, type Lint } from "../jira/src/release/sign-lint.ts";
 import { readOperatorRecords, readSignerState, type ReleaseRecord } from "../jira/src/release/engine-core.ts";
 import { specCheck } from "../jira/src/release/spec-sign.ts";
@@ -1587,14 +1587,25 @@ function findingOf(rows: Rows, id: string, o: { restores?: boolean; round?: { ki
   return all.find(h => h.f.critical && !ruled.has(findingKey(id, h.return_sha))) ?? all[0] ?? null;
 }
 
-function quoteRefusal(raw: string, key: string, d: string, quote: string): string | null {
-  const noHold = `decision ${d} does not hold the quote (20 characters or more, or the answer to a Question block)`;
+const ASK_QUESTION = join(import.meta.dir, "../handover/chief-kit/ask-question.ts");
+const NEW_NUMBER = "<new number from rulings-in-force.sh next-id>";
+function shortAnswerHelp(specs: string, key: string, d: string, quote: string, asked: boolean): string {
+  if (!isShort(quote)) return "";
+  const command = (verb: string) => `bun ${shellQuote(ASK_QUESTION)} ${verb} --specs ${shellQuote(specs)} --decision ${d}`;
+  const answer = `record the answer: ${command("answer")} --words ${shellQuote(quote)}`;
+  return asked ? `; ${answer}` : `; for a short answer, first record the question: ${command("ask")} --shift <SHIFT> --key ${key} --ask "<question>" --yes-no ; then ${answer}`;
+}
+function quoteRefusal(specs: string, raw: string, key: string, d: string, quote: string): string | null {
+  const askAnew = shortAnswerHelp(specs, key, NEW_NUMBER, quote, false);
+  const noHold = `decision ${d} does not hold the quote (20 characters or more, or the answer to a Question block)${askAnew}`;
   const parsed = parseQuestion(raw);
   if ("none" in parsed) return isShort(quote) || !normText(raw).includes(normText(quote)) ? noHold : null;
   if (!parsed.ok) return `decision ${d} has a Question block that does not hold (${parsed.why})`;
   if (!isShort(quote)) return normText(parsed.q.answer ?? "").includes(normText(quote)) ? null : noHold;
   const r = shortAnswer(raw, quote, key);
-  return r.ok ? null : `decision ${d} holds no recorded question for ${key} that "${quote}" answers (${r.why})`;
+  if (r.ok) return null;
+  const help = parsed.q.answer !== null || !namesKeyToken(parsed.q.subject, key) ? askAnew : shortAnswer(`${raw}\n${quote}\n`, quote).ok ? shortAnswerHelp(specs, key, d, quote, true) : `; that question takes only ${parsed.q.options.map(o => o.answer).join(" or ")}`;
+  return `decision ${d} holds no recorded question for ${key} that "${quote}" answers (${r.why})${help}`;
 }
 const RULINGS_FILE = "rulings-in-force.jsonl";
 async function numberTaken(directory: string, d: string): Promise<unknown> {
@@ -1618,7 +1629,7 @@ async function quoteRule(specs: string, key: string, d: string, quote: string, u
   try { selectDecisionNames([], d); } catch (e) { return { error: (e as Error).message }; }
   const directory = join(specs, "decisions");
   const names = selectDecisionNames(await (reader ? reader.names(directory, decisionFilter(d)) : listDir(directory)), d);
-  if (names.length !== 1) return { error: `${names.length} files match specs/decisions/verbatim-decision-${d}-*.txt, expected exactly one` };
+  if (names.length !== 1) return { error: `${names.length} files match specs/decisions/verbatim-decision-${d}-*.txt, expected exactly one${names.length || mode === "restore" ? "" : shortAnswerHelp(specs, key, NEW_NUMBER, quote, false)}` };
   const path = join(directory, names[0]);
   const pinned = reader ? await reader.read(path) : undefined;
   const bytes = pinned?.bytes ?? await readFile(path);
@@ -1626,8 +1637,9 @@ async function quoteRule(specs: string, key: string, d: string, quote: string, u
   const raw = bytes.toString("utf8"); const text = normText(raw);
   if (!namesKeyToken(text, key)) return { error: `decision ${d} does not name ${key}` };
   if (used) return { error: `decision ${d} was already used for ${key}` };
-  const refusal = quoteRefusal(raw, key, d, quote);
+  const refusal = quoteRefusal(specs, raw, key, d, quote);
   if (refusal) return { error: refusal };
+  if (!replayed && saysNo(raw, quote)) return { error: `the operator answered no to the question of decision ${d}, and a no permits nothing` };
   const fresh = "take a new number with rulings-in-force.sh next-id and write the decision under it";
   const older = { error: `decision ${d} is not newer than the latest round of ${key}; ${fresh}` };
   const sum = sha256(bytes);

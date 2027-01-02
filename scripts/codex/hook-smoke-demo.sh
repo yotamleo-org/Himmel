@@ -207,9 +207,9 @@ if [ "$RUN_CODEX" = "1" ]; then
 fi
 
 INERT_ENV=(
-    HIMMEL_INITIATIVE=
-    HIMMEL_INITIATIVE_AFK=
-    HIMMEL_AFK=
+    HIMMEL_INITIATIVE=0
+    HIMMEL_INITIATIVE_AFK=0
+    HIMMEL_AFK=0
     HIMMEL_JIRA_NUDGE=0
     CLAUDE_END_SESSION_WIKI=0
     AUTO_ARM_DISABLE=1
@@ -302,7 +302,17 @@ elif [ "$RUN_CODEX" = "1" ] && command -v codex >/dev/null 2>&1; then
     if [ "$CX_NROLL" -eq 0 ]; then
         CX_XF=1; CX_XN="no session rollout matched - banner scan covered stdout only"
     fi
-    CX_KNOWN=$(grep -oE 'run-hook\.sh( --[a-z-]+)* [A-Za-z0-9_.+-]+\.sh"' "$DEMO/.codex/hooks.json" 2>/dev/null | sed 's/.* //; s/"$//' | tr '+' '\n' || true)
+    CX_LIST="$DEMO/.codex/hook-chains.conf"
+    CX_LINE='^$|^#|^(before|after|session-start|stop|session-end) [1-9][0-9]* [^ ]+: [A-Za-z0-9_.-]+( [A-Za-z0-9_.-]+)*$'
+    CX_KNOWN=$(grep -oE 'run-hook\.sh( --[a-z-]+)* ([A-Za-z0-9_.+-]+\.sh|chain:[a-z-]+)"' "$DEMO/.codex/hooks.json" 2>/dev/null \
+        | sed 's/.* //; s/"$//' | tr '+' '\n' \
+        | while IFS= read -r _hook; do
+            case "$_hook" in (chain:*)
+                grep -q "^${_hook#chain:} " "$CX_LIST" 2>/dev/null || continue
+                ! grep -qvE "$CX_LINE" "$CX_LIST" || continue ;;
+            esac
+            printf '%s\n' "$_hook"
+        done)
     CX_NHOOK=0; CX_FIRST=""; CX_OTHER=0; CX_UNKNOWN=""
     while read -r _tok _hooks; do
         [ -n "$_tok" ] || continue

@@ -1,12 +1,12 @@
 // TRACKER and TICKET_ID_REQUIRED are behaviour keys, so the UI's readers find them in
 // ~/.himmel/himmel.conf.local and ~/.himmel/himmel.conf (config-layers.md), not only in the process env or the checkout .env.
 import { test, expect, afterEach } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readConfLayers } from "../conf-layers";
 import { startServer } from "../server";
-import { trackerSources } from "../tracker-sources";
+import { trackerSetting } from "../tracker-sources";
 
 const STUB = join(import.meta.dir, "stub-himmelctl.js");
 const TOKEN = "t".repeat(64);
@@ -70,15 +70,13 @@ test("readConfLayers reads HIMMEL_CONFIG_DIR over ~/.himmel when both hold a him
   expect(readConfLayers({ HOME: s.home })).toEqual({ TRACKER: "github", USER_SLUG: "home" });
 });
 
-test("trackerSources lists github when TRACKER=github is set only in himmel.conf", async () => {
-  const s = scratch();
-  const gh = join(s.dir, "gh");
-  writeFileSync(gh, "#!/bin/sh\nexit 0\n");
-  chmodSync(gh, 0o755);
-  const env = { PATH: process.env.PATH, HOME: s.home, GH_CMD: gh, HIMMEL_JIRA_MIRROR: join(s.dir, "no-mirror") } as Record<string, string>;
-  expect(await trackerSources(env, s.root)).toEqual([]);
-  writeFileSync(s.conf, "TRACKER=github\n");
-  expect(await trackerSources(env, s.root)).toEqual(["github"]);
+test("the tracker is the one in himmel.conf, else the one git config names for the HOME that was given", () => {
+  const s = scratch(), env = { PATH: process.env.PATH, HOME: s.home };
+  expect(trackerSetting(env, s.root)).toBe("");
+  writeFileSync(join(s.home, ".gitconfig"), "[himmel]\n\ttracker = github\n");
+  expect(trackerSetting(env, s.root)).toBe("github");
+  writeFileSync(s.conf, "TRACKER=local\n");
+  expect(trackerSetting(env, s.root)).toBe("local");
 });
 
 test("the Setup page's commit rules come from himmel.conf.local over himmel.conf, an empty line reading as unset", async () => {

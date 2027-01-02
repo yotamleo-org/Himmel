@@ -35,10 +35,9 @@ type table struct {
 
 type check struct {
 	table
-	loc        shell.Locale
-	lower      string
-	powerShell bool
-	handBack   bool
+	loc      shell.Locale
+	lower    string
+	handBack bool
 }
 
 // Check refuses one-step destruction of infrastructure, databases and docker
@@ -55,7 +54,7 @@ func Check(input guards.Input) (d guards.Decision, err error) {
 	if !ok {
 		return guards.Decision{}, guards.ErrNoAnswer
 	}
-	if call.Tool != "Bash" && call.Tool != "PowerShell" {
+	if call.Tool != "Bash" {
 		return guards.Decision{}, nil
 	}
 	args := call.Doc.Fields["tool_input"]
@@ -72,7 +71,7 @@ func Check(input guards.Input) (d guards.Decision, err error) {
 		script = input.Dir + "/" + script
 	}
 	raw, err := os.ReadFile(script[:strings.LastIndexByte(script, '/')] + "/infra-destroy-verbs.json")
-	c := &check{loc: loc, powerShell: call.Tool == "PowerShell"}
+	c := &check{loc: loc}
 	if err != nil || json.Unmarshal(raw, &c.table) != nil || len(c.Rules) == 0 {
 		return guards.Decision{}, guards.ErrNoAnswer
 	}
@@ -86,21 +85,18 @@ func Check(input guards.Input) (d guards.Decision, err error) {
 func (c *check) inspect(cmd string, set unwrap.Settings) (d guards.Decision) {
 	defer guards.Caught(&d)
 	_, after, heredoc := strings.Cut(cmd, "<<")
-	if c.loc.Unsure(cmd) || !c.powerShell && strings.Contains(cmd, "rtk") || heredoc && !c.powerShell && (strings.Contains(after, "$(") || strings.Contains(after, "`")) {
+	if c.loc.Unsure(cmd) || strings.Contains(cmd, "rtk") || heredoc && (strings.Contains(after, "$(") || strings.Contains(after, "`")) {
 		c.handBack = true
 		return guards.Decision{}
 	}
-	var res unwrap.Result
-	if !c.powerShell {
-		res = unwrap.Run(c.loc, cmd, set, func(child string, next unwrap.Settings) (bool, string) {
-			inner := *c
-			r := inner.inspect(strings.TrimRight(strings.ReplaceAll(hookjson.Repair(child), "\r", ""), "\n"), next)
-			c.handBack = c.handBack || inner.handBack
-			return r.Refuse, r.Message
-		})
-		if res.Refused {
-			return guards.Refuse(res.Message)
-		}
+	res := unwrap.Run(c.loc, cmd, set, func(child string, next unwrap.Settings) (bool, string) {
+		inner := *c
+		r := inner.inspect(strings.TrimRight(strings.ReplaceAll(hookjson.Repair(child), "\r", ""), "\n"), next)
+		c.handBack = c.handBack || inner.handBack
+		return r.Refuse, r.Message
+	})
+	if res.Refused {
+		return guards.Refuse(res.Message)
 	}
 	c.lower = lower(cmd)
 	if res.Tokenized {

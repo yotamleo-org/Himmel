@@ -240,7 +240,7 @@ test('every member keeps the full window its own entry had', { skip: !OLD_ROOT }
     assert.equal(windowOf(m), old.timeout, m.name);
   }
 });
-const TOOLS = ['', 'B', 'Ba', 'Bas', 'Bash', 'BashX', 'BashOutput', 'KillBash', 'bash', 'Bat', 'Bar', 'Xash', 'PowerShell', 'Monitor', 'Read', 'Write', 'Edit', 'MultiEdit', 'NotebookEdit',
+const TOOLS = ['', 'B', 'Ba', 'Bas', 'Bash', 'BashX', 'BashOutput', 'KillBash', 'bash', 'Bat', 'Bar', 'Xash', 'Monitor', 'Read', 'Write', 'Edit', 'MultiEdit', 'NotebookEdit',
   'Grep', 'Glob', 'Agent', 'Task', 'Skill', 'WebFetch', 'WebSearch', 'mcp__qmd__query', 'mcp__plugin_agent-native_x__y', 'mcp__t3-code__delegate_task', 'mcp__Bash', 'apply_patch', 'ToolSearch'];
 test('no matcher beside the chain takes a shell command, and the one of a guard for all tools takes every other', () => {
   const again = entriesOf(ROOT, OPS, 'PreToolUse').filter((e) => !e.command.includes(' --each ') && matches(e.matcher, 'Bash')).flatMap((e) => scriptsIn(e.command));

@@ -26,7 +26,6 @@ FAILED=0
 
 j_bash() { printf '{"tool_name":"Bash","tool_input":{"command":%s}}' "$(printf '%s' "$1" | jq -Rs .)"; }
 j_bash_cwd() { printf '{"tool_name":"Bash","cwd":%s,"tool_input":{"command":%s}}' "$(printf '%s' "$1" | jq -Rs .)" "$(printf '%s' "$2" | jq -Rs .)"; }
-j_pwsh() { printf '{"tool_name":"PowerShell","tool_input":{"command":%s}}' "$(printf '%s' "$1" | jq -Rs .)"; }
 
 decide() {
     local out
@@ -146,7 +145,6 @@ assert "find -exec rm"            PASS "$(decide "$(j_bash 'find . -exec rm {} ;
 assert "variable as binary"       PASS "$(decide "$(j_bash 'for c in rm; do $c foo; done')")"
 assert "if rm then"               PASS "$(decide "$(j_bash 'if rm -rf /; then echo y; fi')")"
 assert "xargs runner"             PASS "$(decide "$(j_bash 'ls | xargs rm')")"
-assert "PowerShell not handled"   PASS "$(decide "$(j_pwsh 'Get-ChildItem')")"
 assert "empty input"              PASS "$(decide '{}')"
 assert "tee write"                PASS "$(decide "$(j_bash 'cat f | tee out.txt')")"
 

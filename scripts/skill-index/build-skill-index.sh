@@ -48,24 +48,29 @@ REPO_ROOT=$(git rev-parse --show-toplevel 2>/dev/null || echo "")
 
 gather() {
     local sources=()
-    local registry="$HOME/.claude/plugins/installed_plugins.json" installed path
+    local registry="$HOME/.claude/plugins/installed_plugins.json" installed path owner src
     if [ -f "$registry" ]; then
         installed=$(python3 -I -c 'import json,sys
-for entries in json.load(open(sys.argv[1]))["plugins"].values():
+seen = set()
+for key, entries in json.load(open(sys.argv[1]))["plugins"].items():
     for e in entries:
-        print(e["installPath"])' "$registry") || return 1
-        while IFS= read -r path; do
-            [ -d "$path" ] && sources+=("$path")
+        if e["installPath"] not in seen:
+            seen.add(e["installPath"])
+            print(key.split("@")[0] + "\t" + e["installPath"])' "$registry") || return 1
+        while IFS=$'\t' read -r owner path; do
+            [ -d "$path" ] && sources+=("$owner"$'\t'"$path")
         done <<<"$installed"
     fi
-    [ -n "$REPO_ROOT" ] && [ -d "$REPO_ROOT/marketplace/plugins" ] && sources+=("$REPO_ROOT/marketplace/plugins")
-    [ -n "$REPO_ROOT" ] && [ -d "$REPO_ROOT/.claude" ] && sources+=("$REPO_ROOT/.claude")
+    [ -n "$REPO_ROOT" ] && [ -d "$REPO_ROOT/marketplace/plugins" ] && sources+=($'\t'"$REPO_ROOT/marketplace/plugins")
+    [ -n "$REPO_ROOT" ] && [ -d "$REPO_ROOT/.claude" ] && sources+=($'\t'"$REPO_ROOT/.claude")
 
     for src in ${sources[@]+"${sources[@]}"}; do
+        owner="${src%%$'\t'*}"
+        src="${src#*$'\t'}"
         find "$src" -path '*/commands/*.md' -type f 2>/dev/null | while read -r f; do
             local plugin name kind="command"
-            if [[ "$f" == */plugins/cache/* ]]; then
-                plugin=$(printf '%s' "$f" | sed -E 's|.*/plugins/cache/([^/]+)/.*|\1|')
+            if [ -n "$owner" ]; then
+                plugin="$owner"
             elif [[ "$f" == */marketplace/plugins/* ]]; then
                 plugin=$(printf '%s' "$f" | sed -E 's|.*/marketplace/plugins/([^/]+)/.*|\1|')
             else
@@ -76,8 +81,8 @@ for entries in json.load(open(sys.argv[1]))["plugins"].values():
         done || return 1
         find "$src" -path '*/agents/*.md' -type f 2>/dev/null | while read -r f; do
             local plugin name kind="agent"
-            if [[ "$f" == */plugins/cache/* ]]; then
-                plugin=$(printf '%s' "$f" | sed -E 's|.*/plugins/cache/([^/]+)/.*|\1|')
+            if [ -n "$owner" ]; then
+                plugin="$owner"
             elif [[ "$f" == */marketplace/plugins/* ]]; then
                 plugin=$(printf '%s' "$f" | sed -E 's|.*/marketplace/plugins/([^/]+)/.*|\1|')
             else
@@ -88,8 +93,8 @@ for entries in json.load(open(sys.argv[1]))["plugins"].values():
         done || return 1
         find "$src" -path '*/skills/*/SKILL.md' -type f 2>/dev/null | while read -r f; do
             local plugin name kind="skill"
-            if [[ "$f" == */plugins/cache/* ]]; then
-                plugin=$(printf '%s' "$f" | sed -E 's|.*/plugins/cache/([^/]+)/.*|\1|')
+            if [ -n "$owner" ]; then
+                plugin="$owner"
             elif [[ "$f" == */marketplace/plugins/* ]]; then
                 plugin=$(printf '%s' "$f" | sed -E 's|.*/marketplace/plugins/([^/]+)/.*|\1|')
             else

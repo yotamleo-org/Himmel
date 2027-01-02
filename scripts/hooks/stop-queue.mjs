@@ -119,7 +119,7 @@ export function entryKey(name, payload) {
 }
 
 const ENV_PREFIXES = /^(HIMMEL_|CLAUDE_|WHERE_ARE_WE_|JIRA_NUDGE_|DETACH_)/;
-const ENV_ALWAYS = ['PATH', 'Path', 'HOME', 'USERPROFILE', 'TMPDIR', 'TEMP', 'TMP'];
+const ENV_ALWAYS = ['PATH', 'HOME', 'TMPDIR', 'TEMP', 'TMP'];
 
 const ENV_SYSTEM = new Set([
   'SHELL',
@@ -140,9 +140,6 @@ function extraNames(env) {
 }
 const SECRET_NAME_SHAPES = 'TOKEN|SECRET|KEY|PASSWORD|PASSWD|CREDENTIAL|COOKIE|AUTH|CHAT_ID|DSN|_URL|CONNECTION|PRIVATE|CERT|BEARER|SIGNATURE|SESSION_ID';
 const ENV_SECRET = new RegExp(`(${SECRET_NAME_SHAPES}|(^|_)PAT($|_))`, 'i');
-const NAMED_SECRET_ASSIGNMENT = new RegExp(
-  `([A-Za-z0-9_]*(?:${SECRET_NAME_SHAPES})[A-Za-z0-9_]*\\s*[=:]\\s*)\\S+`, 'gi',
-);
 
 const ENV_NOT_SECRET = new Set(['JIRA_PROJECT_KEY', 'TICKET_ID_PATTERN']);
 
@@ -202,11 +199,7 @@ export function ensureDirs(dir) {
 }
 
 export function redactSecrets(text) {
-  return String(text)
-    .replace(NAMED_SECRET_ASSIGNMENT, '$1<redacted>')
-    .replace(/(https?:\/\/[^\s/]*\/bot)[^\s/]+/gi, '$1<redacted>')
-    .replace(/ghs_[A-Za-z0-9_.-]{100,}|\b(?:gh[pousr]|xox[baprs])_[A-Za-z0-9_-]{10,}/g, '<redacted>')
-    .replace(/\b[A-Za-z0-9_-]{40,}\b/g, '<redacted>');
+  return createRequire(import.meta.url)('./run-hook-with-bash.js').redactSecrets(text);
 }
 
 export function logRow(dir, row) {
@@ -443,14 +436,16 @@ function heartbeat(dir) {
   try { publishFile(paths(dir).lockPid, String(process.pid)); } catch { }
 }
 
-function readEntries(dir, { prune = true } = {}) {
-  const p = paths(dir);
+const readEntries = (dir, options) => readFolder(dir, paths(dir).entries, options);
+const readRunning = (dir, options) => readFolder(dir, paths(dir).running, options);
+
+function readFolder(dir, folder, { prune = true } = {}) {
   const out = [];
   let names = [];
-  try { names = readdirSync(p.entries); } catch { return out; }
+  try { names = readdirSync(folder); } catch { return out; }
   for (const file of names) {
     if (!file.endsWith('.json')) continue;
-    const full = join(p.entries, file);
+    const full = join(folder, file);
     try {
       const entry = JSON.parse(readFileSync(full, 'utf8'));
       if (!validArgv(entry.argv)) throw new Error('no argv');
@@ -507,7 +502,6 @@ function runJob(entry, jobTimeoutMs) {
         env: jobEnv(entry.env || {}),
         stdio: ['pipe', 'ignore', 'pipe'],
         ...SPAWN_OWN_GROUP,
-        windowsHide: true,
       });
     } catch (e) {
       resolve({ error: e, status: null, signal: null, stderr: '', timedOut: false, reapFailed: '' });
@@ -628,28 +622,6 @@ function claim(dir, entry) {
   }
 }
 
-function readRunning(dir, { prune = true } = {}) {
-  const p = paths(dir);
-  const out = [];
-  let names = [];
-  try { names = readdirSync(p.running); } catch { return out; }
-  for (const file of names) {
-    if (!file.endsWith('.json')) continue;
-    const full = join(p.running, file);
-    try {
-      const entry = JSON.parse(readFileSync(full, 'utf8'));
-      if (!validArgv(entry.argv)) throw new Error('no argv');
-      if (!validCwd(entry.cwd)) throw new Error('no cwd');
-      out.push({ ...entry, file: full });
-    } catch (e) {
-      if (!prune) { out.push({ key: file, file: full, corrupt: String(e.message || e) }); continue; }
-      logRow(dir, { ev: 'corrupt', key: file, err: String(e.message || e) });
-      try { rmSync(full, { force: true }); } catch { }
-    }
-  }
-  return out.sort((a, b) => (a.created || 0) - (b.created || 0));
-}
-
 export async function drain(dir, { jobTimeoutMs = DEFAULT_JOB_TIMEOUT_MS, maxPasses = 50, maxJobs = Infinity } = {}) {
   let ran = 0;
   let expired = 0;
@@ -714,7 +686,6 @@ function ensureWorker(dir, selfPath) {
   if (workerIsLive(dir)) return false;
   const child = spawn(process.execPath, [selfPath, 'work'], {
     detached: true,
-    windowsHide: true,
     stdio: 'ignore',
     cwd: process.cwd(),
     env: process.env,
@@ -807,7 +778,6 @@ export function main(argv, selfPath) {
       try {
         const fb = spawn(resolveArgv0(parsed.command[0]), parsed.command.slice(1), {
           detached: true,
-          windowsHide: true,
           stdio: ['pipe', 'ignore', 'ignore'],
           env: { ...process.env, HIMMEL_DETACH_INLINE: '1' },
         });
