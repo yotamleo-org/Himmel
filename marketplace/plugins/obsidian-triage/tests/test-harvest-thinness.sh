@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+export HARVEST_PAGE_LOOK=off
 export HARVEST_SCRAPE_DENY=all
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 lib="$here/../tools/lib/clip-lookup.mjs"

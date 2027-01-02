@@ -67,7 +67,7 @@ test("every secret the page can set carries an example that passes its own rule"
   for (const s of secrets) {
     expect([s.name, typeof s.example, s.example.length > 0]).toEqual([s.name, "string", true]);
   }
-  for (const n of ["JIRA_BASE_URL", "JIRA_EMAIL", "BITBUCKET_EMAIL", "JIRA_PROJECT_KEY"]) {
+  for (const n of ["JIRA_BASE_URL", "JIRA_EMAIL", "JIRA_PROJECT_KEY"]) {
     const s = secrets.find((x: any) => x.name === n);
     expect([n, store.validate(n, s.example).ok]).toEqual([n, true]);
   }

@@ -9,6 +9,8 @@ LIB="$TOOLS_DIR/lib/follow-web.mjs"
 
 tmpdir="$(mktemp -d)"
 trap 'rm -rf "$tmpdir"' EXIT
+export HOME="$tmpdir/own-home" HIMMEL_POLICY_FOLLOWS_HOME=1
+mkdir -p "$HOME"
 
 pass=0
 fail=0
@@ -25,6 +27,24 @@ node --check "$LIB" 2>/dev/null && s=ok || s=fail
 assert "follow-web.mjs parses" ok "$s"
 
 lib_url="$(node -e 'console.log(require("url").pathToFileURL(process.argv[1]).href)' "$LIB")"
+
+echo "Test 0: the Firecrawl key himmel keeps"
+mkdir -p "$tmpdir/checkout/scripts/lib" "$tmpdir/checkout/scripts/himmelctl/lib"
+echo 'exports.resolveBash = () => "bash";' > "$tmpdir/checkout/scripts/himmelctl/lib/helpers.js"
+# shellcheck disable=SC2016 # the stand-in resolver expands its own arguments
+printf '[ "$1 $2 $4" = "get --root FIRECRAWL_API_KEY" ] && echo FIRECRAWL_API_KEY=saved=key\n' > "$tmpdir/checkout/scripts/lib/himmel-secrets"
+cat > "$tmpdir/saved.mjs" <<EOF
+import { withSavedKey } from "$lib_url";
+const env = { PATH: process.env.PATH, HIMMEL_REPO: "$tmpdir/checkout" };
+console.log([withSavedKey(env, "/nowhere"), withSavedKey({ ...env, FIRECRAWL_API_KEY: "own" }, "/nowhere"), withSavedKey({ PATH: process.env.PATH }, "/nowhere"), withSavedKey({ ...env, FIRECRAWL_BASE_URL: "https://fc.example" }, "/nowhere")].map((e) => e.FIRECRAWL_API_KEY ?? "none").join("|"));
+EOF
+assert "a saved key is used, a key in the environment wins, no checkout means no key, another server never gets the saved one" "saved=key|own|none|none" "$(node "$tmpdir/saved.mjs" 2>/dev/null)"
+mkdir -p "$HOME/.himmel"
+for setting in https://fc.example "no address"; do
+  printf '{"egress":{"firecrawl_base_url":"%s"}}' "$setting" > "$HOME/.himmel/config.json"
+  assert "the server of the protected setting never gets it either: $setting" "none|own|none|none" "$(node "$tmpdir/saved.mjs" 2>/dev/null)"
+done
+rm "$HOME/.himmel/config.json"
 
 echo "Test 1: verifyWebClaims — web-verifiable kinds verified on corroborating hit"
 

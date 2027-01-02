@@ -81,7 +81,7 @@ if [ -z "$successor" ] || [ ! -f "$doc" ]; then usage; fi
 case "$successor" in */*|*.md) successor="$(basename "$successor" .md)" ;; esac
 sender="$(basename "$doc" .md)"
 rol="${BRIDGE_ROOT:-$HOME/.claude/handover/bridge}/consoles/${sender}.md.relay-on-live"
-[ "$(sed -n 1p "$rol" 2>/dev/null)" = "$successor" ] && rm -f "$rol"  # swallow-ok: no marker, nothing to disarm
+[ "$(sed -n 1p "$rol" 2>/dev/null)" = "$successor" ] && rm -f "$rol"
 # shellcheck source=go-deliver.sh
 . "$HERE/go-deliver.sh" || { echo "relay-batch: cannot load go-deliver.sh" >&2; exit 1; }
 JQ_W='def W: .workers;'
@@ -315,7 +315,7 @@ t3w_t=$(( 10#$t3w_budget - SECONDS ))
 [ "$t3w_t" -le "$((10#$t3w_cap))" ] || t3w_t="$((10#$t3w_cap))"
 t3w_out=""; t3w_rc=124
 if [ "$t3w_t" -ge 2 ]; then
-    t3w_out="$(timeout -k 2 "$t3w_t" bash "${RELAY_BATCH_T3_WAITING:-$HERE/../../t3/waiting-threads.sh}" --doc "$doc" </dev/null 2>/dev/null)"; t3w_rc=$?  # gnu-ok: Linux-only kit; swallow-ok: the helper's exit code is read below, stderr carries no list text by design
+    t3w_out="$(timeout -k 2 "$t3w_t" bash "${RELAY_BATCH_T3_WAITING:-$HERE/../../t3/waiting-threads.sh}" --doc "$doc" </dev/null 2>/dev/null)"; t3w_rc=$?  # gnu-ok: Linux-only kit
 fi
 t3w_suffix=""
 t3w_unread=""

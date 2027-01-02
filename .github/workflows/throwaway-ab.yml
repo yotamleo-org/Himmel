@@ -12,27 +12,16 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {side: after, suite: 'scripts/handover/chief-kit/test-ready-check-e.sh', name: 'test-ready-check-e'}
-          - {side: after, suite: 'scripts/handover/chief-kit/test-auto-go-d.sh', name: 'test-auto-go-d'}
-          - {side: after, suite: 'scripts/handover/chief-kit/test-go-refusals.sh', name: 'test-go-refusals'}
-          - {side: after, suite: 'scripts/handover/chief-kit/test-tick-fields-late-pool.sh', name: 'test-tick-fields-late-pool'}
-          - {side: after, suite: 'scripts/lib/test-fleet-runtime.sh', name: 'test-fleet-runtime'}
-          - {side: after, suite: 'scripts/handover/chief-kit/test-auto-go-g.sh', name: 'test-auto-go-g'}
-          - {side: after, suite: 'scripts/test-uninstall.sh', name: 'test-uninstall'}
-          - {side: after, suite: 'scripts/test-uninstall-two-projects.sh', name: 'test-uninstall-two-projects'}
-          - {side: after, suite: 'scripts/handover/chief-kit/test-ready-check-h.sh', name: 'test-ready-check-h'}
-          - {side: after, suite: 'scripts/handover/chief-kit/test-auto-go.sh', name: 'test-auto-go'}
-          - {side: after, suite: 'scripts/test-adopt-claude-only-gate.sh', name: 'test-adopt-claude-only-gate'}
-          - {side: after, suite: 'scripts/cr/test-critic-panel-pair.sh', name: 'test-critic-panel-pair'}
-          - {side: after, suite: 'scripts/handover/chief-kit/test-line-board.sh', name: 'test-line-board'}
-          - {side: after, suite: 'scripts/test-worktree-orphans.sh', name: 'test-worktree-orphans'}
-          - {side: after, suite: 'scripts/hooks/test-block-unresolved-cr-merge.sh', name: 'test-block-unresolved-cr-merge'}
+          - {side: before, suite: 'scripts/cr/test-pr-check-context.sh', name: 'test-pr-check-context'}
           - {side: after, suite: 'scripts/cr/test-pr-check-context.sh', name: 'test-pr-check-context'}
-          - {side: after, suite: 'scripts/hooks/test-block-himmel-config-writes.sh', name: 'test-block-himmel-config-writes'}
-          - {side: after, suite: 'scripts/cr/test-review-round-b.sh', name: 'test-review-round-b'}
-          - {side: after, suite: 'scripts/test-uninstall-provenance-qmd-ask.sh', name: 'test-uninstall-provenance-qmd-ask'}
-          - {side: after, suite: 'scripts/t3/test-provider-instances.sh', name: 'test-provider-instances'}
-          - {side: after, suite: 'scripts/cr/test-pr-check-offbox-c.sh', name: 'test-pr-check-offbox-c'}
+          - {side: red, suite: 'scripts/test-throwaway-prof.sh', name: 'test-throwaway-prof'}
+          - {side: prof, suite: 'scripts/handover/chief-kit/test-ready-check-h.sh', name: 'test-ready-check-h'}
+          - {side: prof, suite: 'scripts/handover/chief-kit/test-ready-check-e.sh', name: 'test-ready-check-e'}
+          - {side: prof, suite: 'scripts/handover/chief-kit/test-line-board.sh', name: 'test-line-board'}
+          - {side: prof, suite: 'scripts/lib/test-fleet-runtime.sh', name: 'test-fleet-runtime'}
+          - {side: prof, suite: 'scripts/cr/test-review-round-b.sh', name: 'test-review-round-b'}
+          - {side: prof, suite: 'scripts/handover/chief-kit/test-go-refusals.sh', name: 'test-go-refusals'}
+          - {side: prof, suite: 'scripts/cr/test-critic-panel-pair.sh', name: 'test-critic-panel-pair'}
     runs-on: ubuntu-24.04
     container:
       image: ${{ format('ghcr.io/{0}/himmel-ci@sha256:9afdaacda9c8c72b0f422a10a19fe1be4954ec0fcb8d007c01783fc56f082d43', github.repository_owner) }}
@@ -47,7 +36,7 @@ jobs:
       SUITE: ${{ matrix.suite }}
       SIDE: ${{ matrix.side }}
       NAME: ${{ matrix.name }}
-      BEFORE: 4cb89dde4b9729cbbae05b1c5dc79c7e520c5e4a
+      BEFORE: 3c878441a81160fa101295bc57cde6acf4e24f3c
     defaults:
       run:
         shell: bash {0}

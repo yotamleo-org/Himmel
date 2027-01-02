@@ -647,7 +647,8 @@ cr_manifest() {
     local root=$1 odd files execs oids modes p d present=()
     for p in $cr_guarded; do
         d=$p
-        while d=$(dirname "$d") && [ "$d" != . ]; do
+        while [ "$d" != "${d%/*}" ]; do
+            d=${d%/*}
             if [ -L "$root/$d" ]; then echo ODD; return 0; fi
         done
     done

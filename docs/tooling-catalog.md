@@ -139,7 +139,7 @@ _Generated from `marketplace/.claude-plugin/marketplace.json`, `scripts/lanes/pl
 | `cook` | Cook Loop: long autonomous iteration of a visual build against reference images with a quality bar (single root SKILL.md, one local node script, no network). | `Leonxlnx/cook` sha `b23cac6fd9` | ON-DEMAND | `creative`, `design` |
 | `design-dna` | Design-DNA extraction from reference URLs/screenshots (local node scripts). | `zanwei/design-dna` sha `593e39bc9e` | ON-DEMAND | `design-reference` |
 | `diagram-design` | Diagram design skill + 5 slash commands (upstream plugin manifest). | `cathrynlavery/diagram-design` sha `d11bed3ec1` | ON-DEMAND | `creative`, `design-diagram` |
-| `domain-modeling` | One skill from mattpocock/skills, pinned at 49dd158d1076134a641b33efb035946536778336 (domain-modeling: keep docs/glossary.md to one definition per term). | in this repo: `marketplace/plugins/domain-modeling/` | ON-DEMAND | `creative`, `design` |
+| `domain-modeling` | One skill from mattpocock/skills, pinned at 558baad362af1352fb24c7998d758ba15ed8d581 (domain-modeling: keep docs/glossary.md to one definition per term). | in this repo: `marketplace/plugins/domain-modeling/` | ON-DEMAND | `creative`, `design` |
 | `emilkowalski-skills` | Emil Kowalski's design-engineering and animation skills: all 18 upstream skills load (the web ones, including improve-animations, plus animate-expo, mobile-native, write-swift; a marketplace skills list cannot exclude any). | `emilkowalski/skills` sha `68bb9f8d35` | ON-DEMAND | `creative`, `design-motion` |
 | `find-docs` | /find-docs: current library, framework and API documentation lookup through the Context7 CLI. | `upstash/context7` sha `b289978345`, path `skills/find-docs` | ON-DEMAND | `user` |
 | `frontend-slides` | HTML presentation generator with the bold template pack (upstream plugin manifest, git-subdir). deploy.sh / export-pdf.sh run only when asked. | `zarazhangrui/frontend-slides` tag `v2.1.0`, path `plugins/frontend-slides` | ON-DEMAND | `creative`, `design-slides` |
@@ -615,7 +615,7 @@ through unrewritten because `rtk find` rejects them at runtime.
 
 The `/himmel-doctor` diagnostic. Read-only except `--fix`. Checks (a subset —
 `scripts/himmel-doctor.sh` is the source of truth for the full check set, where C28 is retired and ids are not renumbered): C1-guardrail (report only), C3 dirty
-single-writer luna vault, C4 Bitbucket-remote-where-`gh`-fails, C5 repo not in the
+single-writer luna vault, C4 a Git host setting that Himmel ignores, C5 repo not in the
 handover registry, C6 PATH-fragile bare-interpreter MCP servers (uvx/bun — same
 GUI-launch failure class as the node hook), C7 lingering merged-PR worktrees, C8
 stale pipeline-cadence runners, C9 scheduler backend (reads
@@ -1114,12 +1114,12 @@ on demand; nothing here runs automatically.
   (`GRAPHIFY_LEDGER`); `deepseek`/`codex` use OpenAI chat/completions, `claude` uses the Anthropic Messages API. DeepSeek off-peak advisory. `--dry-run` first.
 - `scripts/luna/fetch-health.py` — Daily no-LLM health probes for luna
   clip-source fetch integrations. The registry (`build_probe_registry`) carries
-  **ten** source ids, several per platform, none cookie-backed: `reddit`
+  **nine** source ids, several per platform, none cookie-backed: `reddit`
   (plain `.json` GET), `x-fxtwitter`, `x-scrapling`, `instagram-embed`,
   `instagram-scrapling` (the Scrapling path, run with the scrapling venv),
   `youtube-scrapling` (metadata via Scrapling and the transcript via yt-dlp
   subtitles),
-  `github`, `bitbucket`, `firecrawl` (probes the free
+  `github`, `firecrawl` (probes the free
   `/v2/team/credit-usage`, spends no credit, and ledgers credits 0 to
   `firecrawl-ledger.jsonl`), and
   `harvest-article-fetch` (not a route: it reads the vault and fails when a thin
@@ -1138,9 +1138,9 @@ on demand; nothing here runs automatically.
   the seam `himmelctl install`'s secrets walk and the `luna-sources` manifest
   probe (above) call to verify one configured source without waiting for the
   next scheduled run. Note the two source sets are **not** identical: the
-  manifest's `luna-sources` list carries five of this registry's eleven ids
-  (`reddit`, `x-fxtwitter`, `instagram-embed`, `firecrawl`, `bitbucket`), so
-  `himmelctl status` never probes the other six even though `--probe <id>`
+  manifest's `luna-sources` list carries four of this registry's nine ids
+  (`reddit`, `x-fxtwitter`, `instagram-embed`, `firecrawl`), so
+  `himmelctl status` never probes the other five even though `--probe <id>`
   works for each.
 
 ---
@@ -1204,7 +1204,8 @@ signalled it. The runner and the scheduler are two scripts.
 - `scripts/luna/qmd-luna-tier1.sh` — the daytime refresh of the `luna` collection
   between two daily reindexes, with no claude session. `tier1` runs
   `qmd update -c luna` only when a clip was queued or changed; `tier2` runs a
-  bounded, niced `qmd embed -c luna`. Both pass the qmd egress gate first and skip
+  bounded, niced `qmd embed -c luna`, until qmd says nothing is left, then not
+  again before the next refresh. Both pass the qmd egress gate first and skip
   while the daily reindex holds its lock. `arm [--every-minutes N]` writes two
   crontab entries, `HIMMEL-LunaQmd-Tier1` (default every 2 minutes, at most 15,
   because doctor C137 warns at 15 minutes of lag) and `HIMMEL-LunaQmd-Tier2`
@@ -1434,8 +1435,10 @@ no resident poller and no tokens. Pure bash + `gh` +
   keeps `last.tsv` / `alerted.tsv` / `counts` under
   `~/.himmel/state/doctor-cadence/` (`himmel-doctor.sh` itself
   judges the primary checkout from any cwd and a full run there writes
-  `last.tsv` + `counts` together; `--root <path>` judges another checkout and
-  writes nothing). A FAIL, or a WARN id absent from `alerted.tsv` (the set this
+  `last.tsv` + `counts` together, and every answer to `report.json`, which the
+  page and the chief's tick read instead of running the doctor again; a run with
+  `--only` renews its rows there, an update removes the file; `--root <path>`
+  judges another checkout and writes nothing). A FAIL, or a WARN id absent from `alerted.tsv` (the set this
   script last alerted on; an ad-hoc doctor run never moves it), goes to Telegram through `scripts/luna/cadence-alert.sh`; the
   first-ever run is a baseline (FAILs only); a doctor that prints no Summary
   line alerts too. `hud-custom-lines.sh` shows `himmel-doctor  N FAIL  M WARN` from
@@ -1535,7 +1538,6 @@ helper scripts it calls. It runs on pull requests, on manual dispatch and on
 scheduled sweeps.
 
 - `scripts/ci/check-no-secrets.sh` — asserts no `${{ secrets.* }}` interpolation in `.github/workflows/`. Enforces the secret-free rail: all CI jobs run with zero credentials.
-- `scripts/ci/version-writers-step.sh` — the `ci-quick` step behind the Fix Version writer list: a pull request that changes anything under `scripts/` or `ci.yml` runs `scripts/jira/src/release/version-writes.test.ts`, so an unlisted writer is stopped even when the `jira` node suite is not selected.
 - `scripts/ci/codeowner-review-gate.mjs` + `.github/workflows/codeowner-review-gate.yml` — the `codeowner-review-gate` status check: code-owner review is mandatory for OUTSIDE PRs only. PASS when the author has write/maintain/admin permission (bots never count), else every code owner `.github/CODEOWNERS` assigns to the changed paths must have a latest review that is APPROVED on the current head. The workflow (`pull_request` + `pull_request_review`, read-only token, no checkout, no third-party action) fetches the script and CODEOWNERS from the BASE commit, so a PR cannot rewrite its own gate or owners; a missing script fails closed on every base (no bootstrap exemption). Every unverifiable input FAILS (exit 1 policy, 2 error). Suite: `scripts/ci/test-codeowner-review-gate.sh` (offline fixtures, stub-`gh` live mode, static workflow assertions with negative controls).
 - `scripts/ci/run-shell-tests.sh` — discovers and runs all hermetic `test-*.sh` suites under a scan-root. Maintains a `SKIP_LIST` ledger of suites that need a live VM or network — neither of which exists on a bare runner. Flags: `--list` (plan without running), `--skip-extra <relpath>` (ad-hoc skip). Exit 1 on any failure, **exit 2 = refused** (see the lock below), **exit 6 = refused scan-root mismatch** (the caller sits in a different git work tree than the script's, or the scan root lies inside one; own code so it is not mistaken for a held lock). Harness guards added later:
   - **Machine-wide lock.** Concurrent runs test the same tree and starve each other, so the second one refuses with exit 2 and names the holder (or, with `SUITE_LOCK_WAIT` set, queues for it visibly — see below). Re-entrant for nested invocations, and **keyed by scan root** — a scoped subtree run does not queue behind a full-tree one. The key is the scan root *as given*, not its absolute path, so runs launched from different worktrees still serialise against each other. Abandoned locks are reclaimed under an exclusive `.claim`; a lock path that is a symlink, or a directory holding anything but the lock's own `owner` file, is refused rather than touched.
@@ -1550,7 +1552,7 @@ scheduled sweeps.
 - `scripts/ci/orphan-census.sh` — **read-only** census of orphaned himmel suite/probe processes (dead parent + a command line naming a script inside *this* checkout + older than `--min-age`, default 10 min). The checkout anchor is the primary root, derived from the script's own location with any `.claude/worktrees/<name>` suffix stripped, so it covers the primary and every worktree. The script must be root-prefixed, or named relative to a `cd` into the root on the same line (`cd <root> && bash scripts/…`, the live shape), and in both cases actually run by an interpreter — an editor or scanner holding a suite file open is not a suite process; a same-layout foreign repo, a foreign absolute script that merely shares the line, and a bare relative invocation with the root nowhere on the line are all left unclassified. It reads processes via `ps`; `check-ci` / `merge-on-green` watchers are listed as `WATCHER` and never reaped. `--reap` exists but is **operator-run** — the destructive-command hook denies process termination from a Claude session. `--reap` re-reads each PID's creation time immediately before signalling and skips with a WARN if it changed, which narrows the PID-reuse window from minutes to the microseconds between that read and the signal — it does not close it (bash signals by PID, not by handle). A live run prints the selection and `selected=<n>`; `--reap` writes it to `reap-selection.txt`, caps it (`--expect`/`--max`, default 16), and exits 2 without signalling on a floor process or a cap miss. `ORPHAN_CENSUS_INPUT=<file>` feeds the classifier a canned `pid|ppid|pgid|comm|age_seconds|start_token|cmdline` table (test seam; refuses to combine with `--reap`). It also lists leaked Claude session shells (a shell-snapshot shell leading its own process group with no live claude ancestor) as `SESSION`, reapable like `ORPHAN`. Suite: `scripts/ci/test-orphan-census.sh`.
 - `scripts/lib/proc-tree.sh` — terminates a background job **and its descendants** on POSIX: process-group TERM → grace → KILL, then verifies the group is actually empty. Callers must spawn under `set -m` so the job owns a process group. Used by the suite runner's per-suite cap; covered by `scripts/ci/test-suite-concurrency.sh`.
 
-**Jobs** include `secret-scan` (check-no-secrets), `lint` (shellcheck --severity=warning over `scripts/**/*.sh`), `node-suites` (npm matrix: jira/bitbucket/himmel-run), `bun-suites` (luna-vitals bun test) and `shell-unit` (run-shell-tests.sh); `.github/workflows/ci.yml` is the full job inventory.
+**Jobs** include `secret-scan` (check-no-secrets), `lint` (shellcheck --severity=warning over `scripts/**/*.sh`), `node-suites` (npm matrix: jira/himmel-run), `bun-suites` (luna-vitals bun test) and `shell-unit` (run-shell-tests.sh); `.github/workflows/ci.yml` is the full job inventory.
 
 Full reference: [`scripts/ci/README.md`](../scripts/ci/README.md).
 

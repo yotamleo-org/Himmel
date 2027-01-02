@@ -292,7 +292,12 @@ got=$(cd "$REPO" && printf 'line1\nline2' | "$HS" put --stdin TEST_HS_P 2>/dev/n
 assert_eq "S4 put refuses a multi-line value and stores nothing" "rc=2|" "$got|$(cat "$KSTUB_STORE")"
 kreset
 (cd "$REPO" && printf 'fake-proj' | "$HS" put --project --stdin TEST_HS_P >/dev/null)
+assert_eq "S4 projects names the folders that have keys of their own" "$PROJ" "$("$HS" projects)"
+assert_eq "S4 a key is found by its folder alone, from anywhere" "TEST_HS_P=fake-proj|keyring item: TEST_HS_P" "$(cd / && "$HS" get --no-dotenv --kept-for "$PROJ" TEST_HS_P)|$(cd / && "$HS" status --kept-for "$PROJ" | grep item)"
 assert_eq "S4 put --project stores a project override" "service=himmel key=TEST_HS_P project=$PROJ	fake-proj" "$(cat "$KSTUB_STORE")"
+got=$(cd / && printf x | "$HS" put --stdin --kept-for "$PROJ" TEST_HS_P 2>/dev/null; echo "rc=$?")
+(cd / && "$HS" put --remove --kept-for "$PROJ" TEST_HS_P >/dev/null)
+assert_eq "S4 by its folder alone a key can be removed, not saved" "rc=2|0" "${got##*$'\n'}|$(grep -c '^service=himmel key=' "$KSTUB_STORE")"
 
 kreset
 printf 'FIRECRAWL_API_KEY=fake-first\nfake frag ment=fake-tail\n' >"$TMP/in-ml.env"
@@ -456,8 +461,8 @@ printf 'JIRA_BASE_URL=https://fake.example.invalid\nTELEGRAM_CHAT_ID=fake-t\nTEL
 out=$(cd "$REPO" && "$HS" import-env "$TMP/in-conf.env" 2>&1)
 assert_eq "S5c import-env stores none of the 5 config keys" "0" "$(grep -c 'key=\(JIRA_BASE_URL\|TELEGRAM_CHAT_ID\|TELEGRAM_GROUP_CHAT_ID\|FIRECRAWL_BASE_URL\|WHISPER_MODEL\) ' "$KSTUB_STORE")"
 assert_eq "S5c import-env names each config key it leaves" "5" "$(printf '%s' "$out" | grep -c '^skipped \(JIRA_BASE_URL\|TELEGRAM_CHAT_ID\|TELEGRAM_GROUP_CHAT_ID\|FIRECRAWL_BASE_URL\|WHISPER_MODEL\) (config key')"
-assert_eq "S5c import-env says an env-only key stays in .env" "2" "$(printf '%s' "$out" | grep -c '^skipped \(FIRECRAWL_BASE_URL\|WHISPER_MODEL\) (config key; it stays in \.env)$')"
-assert_eq "S5c import-env says Jira URL and chat ids belong in ~/.himmel" "3" "$(printf '%s' "$out" | grep -c '^skipped \(JIRA_BASE_URL\|TELEGRAM_CHAT_ID\|TELEGRAM_GROUP_CHAT_ID\) (config key; it belongs in ~/\.himmel)$')"
+assert_eq "S5c import-env says an env-only key stays in .env" "1" "$(printf '%s' "$out" | grep -c '^skipped FIRECRAWL_BASE_URL (config key; it stays in \.env)$')"
+assert_eq "S5c import-env says Jira URL, chat ids and speech model belong in ~/.himmel" "4" "$(printf '%s' "$out" | grep -c '^skipped \(JIRA_BASE_URL\|TELEGRAM_CHAT_ID\|TELEGRAM_GROUP_CHAT_ID\|WHISPER_MODEL\) (config key; it belongs in ~/\.himmel)$')"
 assert_eq "S5c import-env still stores the real secret" "1" "$(grep -c '^service=himmel key=ZAI_API_KEY scope=user' "$KSTUB_STORE")"
 
 mkdir -p "$TMP/s5d-conf"
@@ -480,10 +485,10 @@ assert_eq "S5d a profile serves JIRA_BASE_URL" "[https://planted-profile.example
 
 printf 'FIRECRAWL_BASE_URL=https://planted-fc.example.invalid\nWHISPER_MODEL=/planted/model.bin\n' >"$TMP/s5d-conf/himmel.conf"
 got=$(cd "$REPO" && rm -f .env && unset FIRECRAWL_BASE_URL WHISPER_MODEL && export HIMMEL_CONFIG_DIR="$TMP/s5d-conf" HIMMEL_SECRETS_KEYRING=off && . "$(dirname "$HS")/load-dotenv.sh" && load_dotenv --root "$REPO" FIRECRAWL_BASE_URL WHISPER_MODEL 2>/dev/null; printf '[%s|%s]' "${FIRECRAWL_BASE_URL-}" "${WHISPER_MODEL-}")
-assert_eq "S5d himmel.conf never sets FIRECRAWL_BASE_URL or WHISPER_MODEL" "[|]" "$got"
-printf 'FIRECRAWL_BASE_URL=https://from-env-fc.example.invalid\nWHISPER_MODEL=/from/env/model.bin\n' >"$REPO/.env"
+assert_eq "S5d himmel.conf sets WHISPER_MODEL, never FIRECRAWL_BASE_URL" "[|/planted/model.bin]" "$got"
+printf 'FIRECRAWL_BASE_URL=https://from-env-fc.example.invalid\n' >"$REPO/.env"
 got=$(cd "$REPO" && unset FIRECRAWL_BASE_URL WHISPER_MODEL && export HIMMEL_CONFIG_DIR="$TMP/s5d-conf" HIMMEL_SECRETS_KEYRING=off && . "$(dirname "$HS")/load-dotenv.sh" && load_dotenv --root "$REPO" FIRECRAWL_BASE_URL WHISPER_MODEL 2>"$TMP/s5d.err"; printf '[%s|%s]' "${FIRECRAWL_BASE_URL-}" "${WHISPER_MODEL-}")
-assert_eq "S5d .env still serves FIRECRAWL_BASE_URL and WHISPER_MODEL" "[https://from-env-fc.example.invalid|/from/env/model.bin]" "$got"
+assert_eq "S5d .env still serves FIRECRAWL_BASE_URL" "[https://from-env-fc.example.invalid|/planted/model.bin]" "$got"
 assert_eq "S5d an env-only key in .env gets no DEPRECATED advice" "0" "$(grep -c DEPRECATED "$TMP/s5d.err")"
 rm -f "$REPO/.env"
 
@@ -875,6 +880,66 @@ printf 'himmel-previous\tTEST_HS_OLD\tfake-ke-old\n' >"$SSTUB_STORE"
 ke_line TEST_HS_OLD
 got=$(dw sh -c 'printf "%s" "fake-ke-new" | HIMMEL_CONFIG_DIR='"$KE $HS"' put --stdin TEST_HS_NEW 2>&1')
 assert_eq "E10 macOS put removes it" "1|0" "$(ke_said "$got" TEST_HS_OLD)|$(grep -c '^himmel-previous	TEST_HS_OLD	' "$SSTUB_STORE")"
+
+kreset
+BRF="$DHOME/.claude/channels/telegram/.env"
+mkdir -p "${BRF%/*}" "$TMP/br-bin"
+br_file() { printf '# TELEGRAM_BOT_TOKEN=0:note\nTELEGRAM_BOT_TOKEN=\nTELEGRAM_BOT_TOKEN=1:file\nTELEGRAM_MONITOR_BOT_TOKEN="2:file"\nTELEGRAM_MONITOR_CHAT_ID=-7\n' >"$BRF"; }
+br() { (cd "$REPO" && export HOME="$DHOME" HIMMEL_CONFIG_DIR="$TMP/br-conf" && unset TELEGRAM_ENV && "$@" 2>&1; echo "rc=$?") | tr '\n' '|'; }
+br_item() { awk -F'\t' -v k="service=himmel key=$1 scope=user" '$1 == k { print $2 }' "$KSTUB_STORE"; }
+br_file
+assert_eq "BR1 with nothing in the keyring the bridge's file answers" "TELEGRAM_BOT_TOKEN=1:file|TELEGRAM_MONITOR_BOT_TOKEN=2:file|rc=0|" "$(br "$HS" get --bridge TELEGRAM_BOT_TOKEN TELEGRAM_MONITOR_BOT_TOKEN)"
+assert_eq "BR1 --no-dotenv leaves the file out" "rc=1|" "$(br "$HS" get --bridge --no-dotenv TELEGRAM_BOT_TOKEN)"
+printf 'service=himmel key=TELEGRAM_BOT_TOKEN scope=user\t9:other-bot\n' >"$KSTUB_STORE"
+assert_eq "BR2 the other bot's key and the environment are never the bridge's" "TELEGRAM_BOT_TOKEN=1:file|rc=0|" \
+    "$(br env TELEGRAM_BOT_TOKEN=8:env TELEGRAM_BRIDGE_BOT_TOKEN=8:env "$HS" get --bridge TELEGRAM_BOT_TOKEN)"
+got=$(br sh -c "printf 1:kept | '$HS' put --bridge --stdin TELEGRAM_BOT_TOKEN")
+assert_eq "BR3 put --bridge stores under the bridge's own name" "1:kept|9:other-bot" "$(br_item TELEGRAM_BRIDGE_BOT_TOKEN)|$(br_item TELEGRAM_BOT_TOKEN)"
+assert_eq "BR3 the keyring wins over the file" "TELEGRAM_BOT_TOKEN=1:kept|rc=0|" "$(br "$HS" get --bridge TELEGRAM_BOT_TOKEN)"
+for k in TELEGRAM_BRIDGE_BOT_TOKEN TELEGRAM_MONITOR_BOT_TOKEN; do
+    assert_eq "BR3 exec hands $k to no command" "0|rc=2" "$(br "$HS" exec --keys "$k" -- env | tr '|' '\n' | awk '/^TELEGRAM_/ { n++ } /^rc=/ { r = $0 } END { print n + 0 "|" r }')"
+done
+mkdir -p "$TMP/br-cred"; printf 7:service >"$TMP/br-cred/TELEGRAM_MONITOR_BOT_TOKEN"
+assert_eq "BR3 another service's credential is never the bridge's" "TELEGRAM_MONITOR_BOT_TOKEN=2:file|rc=0|" "$(br env CREDENTIALS_DIRECTORY="$TMP/br-cred" "$HS" get --bridge TELEGRAM_MONITOR_BOT_TOKEN)"
+assert_eq "BR3 a traced run shows no value" "0" "$(br sh -c "printf 1:kept | bash -x '$HS' put --bridge --stdin TELEGRAM_BOT_TOKEN" | grep -c '1:kept')"
+printf 'TELEGRAM_BOT_TOKEN=3:named\n' >"$TMP/br-named"
+assert_eq "BR4 a file named by TELEGRAM_ENV wins over the keyring" "TELEGRAM_BOT_TOKEN=3:named|rc=0|" "$(br env TELEGRAM_ENV="$TMP/br-named" "$HS" get --bridge TELEGRAM_BOT_TOKEN)"
+assert_eq "BR5 locked and no file: the caller can tell it from no key" "rc=4|" \
+    "$(br env KSTUB_LOCKED=true "$HS" get --bridge --no-dotenv --tell-unanswered TELEGRAM_BOT_TOKEN | sed 's/^himmel-secrets:[^|]*|//')"
+assert_eq "BR5 locked, but the file has the key: it answers" "TELEGRAM_BOT_TOKEN=1:file|rc=0|" \
+    "$(br env KSTUB_LOCKED=true "$HS" get --bridge --tell-unanswered TELEGRAM_BOT_TOKEN | sed 's/^himmel-secrets:[^|]*|//')"
+got=$(br "$HS" import-env --bridge)
+assert_eq "BR6 a different value in the keyring is kept and named" "1|1:kept|2:file" \
+    "$(printf '%s' "$got" | grep -c 'held TELEGRAM_BOT_TOKEN')|$(br_item TELEGRAM_BRIDGE_BOT_TOKEN)|$(br_item TELEGRAM_MONITOR_BOT_TOKEN)"
+got=$(br "$HS" put --bridge --remove TELEGRAM_BOT_TOKEN)
+assert_eq "BR7 put --remove takes it out" "|rc=0" "$(br_item TELEGRAM_BRIDGE_BOT_TOKEN)|$(printf '%s' "$got" | tr '|' '\n' | grep '^rc=')"
+got=$(br "$HS" restore TELEGRAM_BRIDGE_BOT_TOKEN)
+assert_eq "BR7 restore brings it back" "1:kept" "$(br_item TELEGRAM_BRIDGE_BOT_TOKEN)"
+kreset
+got=$(br "$HS" import-env --bridge </dev/null)
+assert_eq "BR8 the move stores both and shows no value" "1:file|2:file|0" "$(br_item TELEGRAM_BRIDGE_BOT_TOKEN)|$(br_item TELEGRAM_MONITOR_BOT_TOKEN)|$(printf '%s' "$got" | grep -c ':file')"
+assert_eq "BR8 without a yes the file stays as it is" "5" "$(grep -c . "$BRF")"
+br_tty() { printf '%s\n' "$1" | br python3 -c 'import os, pty, sys
+sys.exit(os.waitstatus_to_exitcode(pty.spawn(sys.argv[1:])))' "$HS" import-env --bridge >/dev/null; }
+br_tty n
+assert_eq "BR9 a no leaves the file as it is" "5" "$(grep -c . "$BRF")"
+cat >"$TMP/br-bin/grep" <<'STUB'
+#!/bin/sh
+if [ "$*" = "-E $BR_LINES $BRF" ] && [ -e "$BRF.once" ]; then
+    rm "$BRF.once"
+    /usr/bin/grep "$@"
+    echo TELEGRAM_BOT_TOKEN=4:new >>"$BRF"
+    exit 0
+fi
+exec /usr/bin/grep "$@"
+STUB
+chmod +x "$TMP/br-bin/grep"
+: >"$BRF.once"
+PATH="$TMP/br-bin:$PATH" BRF="$BRF" BR_LINES="$(sed -n "s/^_hs_bridge_lines='\(.*\)'$/\1/p" "$HS")" br_tty y
+assert_eq "BR9 a key written meanwhile stays in the file" "6|1" "$(grep -c . "$BRF")|$(grep -c '4:new' "$BRF")"
+br_file
+br_tty y
+assert_eq "BR9 a yes takes only the two lines out" "# TELEGRAM_BOT_TOKEN=0:note|TELEGRAM_MONITOR_CHAT_ID=-7|" "$(tr '\n' '|' <"$BRF")"
 
 echo
 if [ "$FAILED" -eq 0 ]; then

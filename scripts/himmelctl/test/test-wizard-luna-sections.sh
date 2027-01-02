@@ -89,11 +89,8 @@ if [ -n "${PROBE_INVOCATION_LOG:-}" ]; then
   printf '%s\n' "$3" >> "$PROBE_INVOCATION_LOG"
 fi
 case "$3" in
-  bitbucket)
-    echo '{"status":"ok","reason":"configured and healthy"}'
-    exit 0
-    ;;
   firecrawl)
+    [ "${PROBE_FIRECRAWL:-}" != ok ] || { echo '{"status":"ok","reason":"configured and healthy"}'; exit 0; }
     echo '{"status":"blocked-or-rate-limited","reason":"rate limited by upstream"}'
     exit 0
     ;;
@@ -192,7 +189,7 @@ const answers = {
 };
 const opts = {
   dryRun: false,
-  secretsWalkResults: [{ name: 'BITBUCKET_API_TOKEN', status: 'unconfigured', detail: 'not actively probed by the wizard', obtain: 'id.atlassian.com — create a token' }],
+  secretsWalkResults: [{ name: 'JIRA_API_TOKEN', status: 'unconfigured', detail: 'not actively probed by the wizard', obtain: 'id.atlassian.com — create a token' }],
   bridgeProbes: {
     whisperReady: { actual: 'absent', detail: 'whisper binary not found' },
     pythonInterpreter: { actual: 'present', detail: 'python3 runs' },
@@ -202,11 +199,11 @@ const opts = {
 const summary = ap.buildSummary(answers, [], opts);
 console.log(JSON.stringify(summary));
 ")
-echo "$outV11" | jq -e '.installed | map(select(contains("BITBUCKET_API_TOKEN"))) | length == 0' >/dev/null \
+echo "$outV11" | jq -e '.installed | map(select(contains("JIRA_API_TOKEN"))) | length == 0' >/dev/null \
   || fail "V11: an unconfigured secret must NEVER appear under installed (got: $outV11)"
 echo "$outV11" | jq -e '.installed | map(select(contains("whisperReady") or contains("absent"))) | length == 0' >/dev/null \
   || fail "V11: a trust-class/absent bridge probe result must NEVER appear under installed (got: $outV11)"
-echo "$outV11" | jq -e '.skipped | any(.[]; contains("BITBUCKET_API_TOKEN") and contains("unconfigured"))' >/dev/null \
+echo "$outV11" | jq -e '.skipped | any(.[]; contains("JIRA_API_TOKEN") and contains("unconfigured"))' >/dev/null \
   || fail "V11: the skipped secret should be listed under skipped as unconfigured (got: $outV11)"
 echo "$outV11" | jq -e '.manual | any(.[]; (.what | contains("whisperReady")) and (.what | contains("absent")))' >/dev/null \
   || fail "V11: the trust-class bridge probe result should be listed under manual (got: $outV11)"
@@ -380,15 +377,15 @@ const answers = {
 const summary = ap.buildSummary(answers, [], {
   dryRun: false,
   secretsWalkResults: [
-    { name: 'BITBUCKET_API_TOKEN', status: 'unconfigured', detail: 'not actively probed by the wizard', obtain: 'id.atlassian.com -- create a token' },
+    { name: 'JIRA_API_TOKEN', status: 'unconfigured', detail: 'not actively probed by the wizard', obtain: 'id.atlassian.com -- create a token' },
     { name: 'FIRECRAWL_BASE_URL', status: 'unconfigured', detail: 'firecrawl base url missing', obtain: 'set a base url' },
   ],
 });
 console.log(JSON.stringify(summary));
 ")
-echo "$outV11f" | jq -e '.skipped | any(.[]; contains("BITBUCKET_API_TOKEN") and contains("paired with BITBUCKET_EMAIL"))' >/dev/null \
+echo "$outV11f" | jq -e '.skipped | any(.[]; contains("JIRA_API_TOKEN") and contains("paired with JIRA_BASE_URL"))' >/dev/null \
   || fail "V11f [codex-1]: a paired credential's unconfigured wording should name the pair (got: $outV11f)"
-echo "$outV11f" | jq -e '.skipped | any(.[]; contains("BITBUCKET_API_TOKEN") and (contains("cannot tell them apart") or contains("either credential may be")))' >/dev/null \
+echo "$outV11f" | jq -e '.skipped | any(.[]; contains("JIRA_API_TOKEN") and (contains("cannot tell them apart") or contains("either credential may be")))' >/dev/null \
   || fail "V11f [codex-1]: the paired wording should say the probe cannot distinguish which credential is missing (got: $outV11f)"
 echo "$outV11f" | jq -e '.skipped | map(select(contains("FIRECRAWL_BASE_URL"))) | any(.[]; contains("paired with"))' >/dev/null \
   && fail "V11f [codex-1] control: an UNPAIRED secret must NOT get the paired wording (got: $outV11f)"
@@ -608,8 +605,8 @@ echo "ok: caseApply luna cadence — the apply step actually spawns pipeline-cad
 
 grepq "$outApply" 'unconfigured' \
   || fail "caseApply: secrets walk should report at least one 'unconfigured' secret (got: $outApply)"
-grepq "$outApply" -i 'BITBUCKET_API_TOKEN' \
-  || fail "caseApply: secrets walk should show the instruction card for BITBUCKET_API_TOKEN (got: $outApply)"
+grepq "$outApply" -i 'FIRECRAWL_API_KEY' \
+  || fail "caseApply: secrets walk should show the instruction card for FIRECRAWL_API_KEY (got: $outApply)"
 echo "ok: caseApply secrets walk — a skipped source reports unconfigured, not an error (rc stayed 0)"
 
 grepq "$bridgeEnvBefore" 'TELEGRAM_AUTO_ACTIONS' \
@@ -723,14 +720,7 @@ set -e
 echo "ok: caseSecretsProbe a failing source does not abort the install (rc stayed 0)"
 
 grepq "$outSecrets" -F -- 'installed:' || fail "caseSecretsProbe: expected an install summary (got: $outSecrets)"
-installedBlock=$(printf '%s' "$outSecrets" | sed -n '/^installed:$/,/^$/p')
 manualBlock=$(printf '%s' "$outSecrets" | sed -n '/^still manual/,$p')
-
-grepq "$installedBlock" -F -- 'BITBUCKET_API_TOKEN' \
-  || fail "caseSecretsProbe: a configured+healthy source (BITBUCKET_API_TOKEN -> bitbucket, stub replies ok) should report configured under installed: (got installed block: $installedBlock)"
-grepq "$installedBlock" -i 'configured' \
-  || fail "caseSecretsProbe: the installed-bucket line should say 'configured' (got: $installedBlock)"
-echo "ok: caseSecretsProbe a configured source probing green (bitbucket=ok) reports configured under installed:"
 
 grepq "$manualBlock" -F -- 'FIRECRAWL_API_KEY' \
   || fail "caseSecretsProbe: a configured-but-broken source (FIRECRAWL_API_KEY -> firecrawl, stub replies blocked-or-rate-limited) should land under still-manual (got manual block: $manualBlock)"
@@ -740,27 +730,27 @@ grepq "$(printf '%s\n' "$manualBlock" | grep -F 'FIRECRAWL_API_KEY')" -F -- 'unc
   && fail "caseSecretsProbe: a configured-but-broken source must NEVER be reported as unconfigured (got: $manualBlock)"
 echo "ok: caseSecretsProbe a configured source whose probe fails (firecrawl=blocked-or-rate-limited) surfaces the probe's own reason, never flattened to unconfigured"
 
-stubDedup="$work/stubDedup"; mkdir -p "$stubDedup"
-make_python_stub "$stubDedup"
-pathDedup=$(build_path "$stubDedup" bash jq python3 npm -- python)
-make_git_stub "$stubDedup" "https://github.com/someone/other-repo.git"
-homeDedup="$work/homeDedup"; mkdir -p "$homeDedup"
+stubHealthy="$work/stubHealthy"; mkdir -p "$stubHealthy"
+make_python_stub "$stubHealthy"
+pathHealthy=$(build_path "$stubHealthy" bash jq python3 npm -- python)
+make_git_stub "$stubHealthy" "https://github.com/someone/other-repo.git"
+homeHealthy="$work/homeHealthy"; mkdir -p "$homeHealthy"
 
-fixtureRepoDedup="$work/fixture-repo-dedup"; mkdir -p "$fixtureRepoDedup/scripts/luna"
-printf '#!/usr/bin/env bash\nexit 0\n' > "$fixtureRepoDedup/scripts/adopt.sh"
-chmod +x "$fixtureRepoDedup/scripts/adopt.sh"
-: > "$fixtureRepoDedup/scripts/luna/fetch-health.py"
+fixtureRepoHealthy="$work/fixture-repo-healthy"; mkdir -p "$fixtureRepoHealthy/scripts/luna"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$fixtureRepoHealthy/scripts/adopt.sh"
+chmod +x "$fixtureRepoHealthy/scripts/adopt.sh"
+: > "$fixtureRepoHealthy/scripts/luna/fetch-health.py"
 
-configPathDedup="$work/config-dedup.json"
-probeLogDedup="$work/probe-invocations-dedup.log"
-rm -f "$probeLogDedup"
+configPathHealthy="$work/config-healthy.json"
+probeLogHealthy="$work/probe-invocations-healthy.log"
+rm -f "$probeLogHealthy"
 
-vaultPathDedup="$work/vaultDedup"
-profileDedup="$work/profileDedup.json"
-cat > "$profileDedup" <<JSON
+vaultPathHealthy="$work/vaultHealthy"
+profileHealthy="$work/profileHealthy.json"
+cat > "$profileHealthy" <<JSON
 {
   "role": "adopter", "tier": "standard", "scope": "user",
-  "vault": { "mode": "default-template", "path": "$vaultPathDedup" },
+  "vault": { "mode": "default-template", "path": "$vaultPathHealthy" },
   "handover": { "mode": "inline", "path": "" },
   "pluginSet": "lean", "lanes": [], "lanesMeaningful": true, "alwaysOn": false,
   "luna": { "cadenceEnabled": false, "phiDeclared": false },
@@ -776,35 +766,25 @@ cat > "$profileDedup" <<JSON
 JSON
 
 set +e
-outDedup=$(PATH="$pathDedup" HOME="$homeDedup" HIMMELCTL_INTERACTIVE=0 \
-  HIMMELCTL_REPO_ROOT="$fixtureRepoDedup" \
-  HIMMEL_LUNA_CONFIG_PATH="$configPathDedup" \
-  HIMMELCTL_CACHE_DIR="$work/cache-dedup" \
-  HIMMELCTL_BIN_DIR="$work/bin-dedup" \
-  PROBE_INVOCATION_LOG="$probeLogDedup" \
-  "$node_bin" "$wizard" install --from-profile "$profileDedup" </dev/null 2>&1)
-rcDedup=$?
+outHealthy=$(PATH="$pathHealthy" HOME="$homeHealthy" HIMMELCTL_INTERACTIVE=0 \
+  HIMMELCTL_REPO_ROOT="$fixtureRepoHealthy" \
+  HIMMEL_LUNA_CONFIG_PATH="$configPathHealthy" \
+  HIMMELCTL_CACHE_DIR="$work/cache-healthy" \
+  HIMMELCTL_BIN_DIR="$work/bin-healthy" \
+  PROBE_INVOCATION_LOG="$probeLogHealthy" PROBE_FIRECRAWL=ok \
+  "$node_bin" "$wizard" install --from-profile "$profileHealthy" </dev/null 2>&1)
+rcHealthy=$?
 set -e
-[ "$rcDedup" -eq 0 ] || fail "caseSecretsProbeDedup: run should exit 0 (got rc=$rcDedup): $outDedup"
+[ "$rcHealthy" -eq 0 ] || fail "caseSecretsProbeHealthy: run should exit 0 (got rc=$rcHealthy): $outHealthy"
 
-[ -f "$probeLogDedup" ] || fail "caseSecretsProbeDedup: expected the probe invocation log at $probeLogDedup (got run output: $outDedup)"
-bitbucketCallsDedup=$(grep -c -F -- 'bitbucket' "$probeLogDedup" || true)
-[ "$bitbucketCallsDedup" -eq 1 ] \
-  || fail "caseSecretsProbeDedup: bitbucket should be probed EXACTLY ONCE across BITBUCKET_API_TOKEN + BITBUCKET_EMAIL, not once per credential (got $bitbucketCallsDedup calls; log: $(cat "$probeLogDedup"))"
-echo "ok: caseSecretsProbeDedup a paired source (bitbucket) is probed exactly once per walk, not once per credential naming it"
-
-grepq "$outDedup" -F -- 'BITBUCKET_API_TOKEN' \
-  || fail "caseSecretsProbeDedup: BITBUCKET_API_TOKEN should still get its own printed line (got: $outDedup)"
-grepq "$outDedup" -F -- 'BITBUCKET_EMAIL' \
-  || fail "caseSecretsProbeDedup: BITBUCKET_EMAIL should still get its own printed line (got: $outDedup)"
-bitbucketApiLineDedup=$(printf '%s\n' "$outDedup" | sed -n '/^  BITBUCKET_API_TOKEN \[/,/^    probe:/p' | grep -F 'probe:')
-bitbucketEmailLineDedup=$(printf '%s\n' "$outDedup" | sed -n '/^  BITBUCKET_EMAIL \[/,/^    probe:/p' | grep -F 'probe:')
-grepq "$bitbucketApiLineDedup" -F -- 'configured' \
-  || fail "caseSecretsProbeDedup: BITBUCKET_API_TOKEN's own line should still read configured (stub replies ok) (got: $bitbucketApiLineDedup)"
-grepq "$bitbucketEmailLineDedup" -F -- 'configured' \
-  || fail "caseSecretsProbeDedup: BITBUCKET_EMAIL's own line should still read configured -- the memoized reuse must carry the SAME verdict, not drop it (got: $bitbucketEmailLineDedup)"
-
-echo "ok: caseSecretsProbeDedup both members of a pair still print their own line with the identical, correct verdict -- dedup changes call count only, never wording"
+[ -f "$probeLogHealthy" ] || fail "caseSecretsProbeHealthy: expected the probe invocation log at $probeLogHealthy (got run output: $outHealthy)"
+callsHealthy=$(grep -c -F -- 'firecrawl' "$probeLogHealthy" || true)
+[ "$callsHealthy" -eq 1 ] \
+  || fail "caseSecretsProbeHealthy: the walk should ask the probe of firecrawl once (got $callsHealthy calls; log: $(cat "$probeLogHealthy"))"
+installedHealthy=$(printf '%s' "$outHealthy" | sed -n '/^installed:$/,/^$/p')
+grepq "$(grep -F 'FIRECRAWL_API_KEY' <<< "$installedHealthy")" -i 'configured' \
+  || fail "caseSecretsProbeHealthy: a configured+healthy source (FIRECRAWL_API_KEY, stub replies ok) should report configured under installed: (got: $installedHealthy)"
+echo "ok: caseSecretsProbeHealthy a healthy source is asked and reports configured under installed:"
 
 stubNB="$work/stubNB"; mkdir -p "$stubNB"
 pathNB=$(build_path "$stubNB" bash jq python3 npm bun -- python)
@@ -907,8 +887,8 @@ grepq "$outScoping" -F -- 'scoped out' \
   || fail "caseSecretsWalkScoping: expected the honest 'scoped out N secret(s)' line (got: $outScoping)"
 grepq "$outScoping" -F -- 'TELEGRAM_BOT_TOKEN' \
   && fail "caseSecretsWalkScoping: TELEGRAM_BOT_TOKEN (feature:bridge, never selected) must NOT get an instruction card (got: $outScoping)"
-grepq "$outScoping" -F -- 'BITBUCKET_API_TOKEN' \
-  && fail "caseSecretsWalkScoping: BITBUCKET_API_TOKEN (feature:vault, never selected -- vault=none) must NOT get an instruction card (got: $outScoping)"
+grepq "$outScoping" -F -- 'FIRECRAWL_API_KEY' \
+  && fail "caseSecretsWalkScoping: FIRECRAWL_API_KEY (feature:vault, never selected -- vault=none) must NOT get an instruction card (got: $outScoping)"
 grepq "$outScoping" -F -- 'WHISPER_MODEL' \
   && fail "caseSecretsWalkScoping: WHISPER_MODEL (feature:whisper, never selected) must NOT get an instruction card (got: $outScoping)"
 echo "ok: caseSecretsWalkScoping — vault=none + no bridge section scopes EVERY secret out, printing one honest line and zero instruction cards"
@@ -2622,10 +2602,9 @@ manifest_path2436="$repo_root/scripts/install/manifest.json"
 [ -f "$manifest_path2436" ] || fail "case2436a fixture: $manifest_path2436 not found"
 fixtureRepoStatus2436="$work/fixture-repo-status-2436"
 mkdir -p "$fixtureRepoStatus2436/scripts/install" "$fixtureRepoStatus2436/scripts/jira/dist" \
-  "$fixtureRepoStatus2436/scripts/bitbucket/dist" "$fixtureRepoStatus2436/scripts/lib"
+  "$fixtureRepoStatus2436/scripts/lib"
 cp "$manifest_path2436" "$fixtureRepoStatus2436/scripts/install/manifest.json"
 : > "$fixtureRepoStatus2436/scripts/jira/dist/index.js"
-: > "$fixtureRepoStatus2436/scripts/bitbucket/dist/index.js"
 : > "$fixtureRepoStatus2436/scripts/lib/doc-guard-map.sh"
 
 set +e

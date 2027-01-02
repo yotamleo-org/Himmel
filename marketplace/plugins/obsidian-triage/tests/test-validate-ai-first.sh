@@ -65,6 +65,11 @@ check "a note with a short GitHub app token is flagged" jq -e '.reason | contain
 out="$(run "$tmp/vault/20-Areas/words.md")"
 check "a note that only names the ghs_ prefix passes silently" test -z "$out"
 
+mkdir -p "$tmp/vault/logs" "$tmp/vault/wiki/logs"
+printf '# no frontmatter\n' | tee "$tmp/vault/logs/day.md" > "$tmp/vault/wiki/logs/dev.md"
+check "a daily log in the vault's own logs folder is ignored" test -z "$(run "$tmp/vault/logs/day.md")"
+check "a dev log in a deeper logs folder is still flagged" test -n "$(run "$tmp/vault/wiki/logs/dev.md")"
+
 out="$(run "$tmp/outside.md")"
 check "a file outside the vault is ignored" test -z "$out"
 

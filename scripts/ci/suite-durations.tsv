@@ -192,7 +192,6 @@ scripts/ci/test-check-commit-range.sh	5
 scripts/ci/test-check-doc-literals.sh	0
 scripts/ci/test-check-flags.sh	20
 scripts/ci/test-check-hardcoded-env-values.sh	2
-scripts/ci/test-check-hooks-on-pr-range.sh	4
 scripts/ci/test-check-host-file-read-sinks.sh	2
 scripts/ci/test-check-lockfile-release-age.sh	2
 scripts/ci/test-check-macos-nightly-health.sh	0
@@ -207,7 +206,6 @@ scripts/ci/test-ci-container-jobs.sh	2
 scripts/ci/test-ci-gcp-routing.sh	1
 scripts/ci/test-ci-image.sh	0
 scripts/ci/test-ci-job-timeouts.sh	0
-scripts/ci/test-ci-lint-tree-gates.sh	31
 scripts/ci/test-ci-main-cron.sh	0
 scripts/ci/test-ci-nightly-only-os.sh	0
 scripts/ci/test-ci-pr-fail-fast.sh	0
@@ -275,7 +273,6 @@ scripts/codex/test-install-himmel-codex.sh	27
 scripts/codex/test-reap-mcp-fleet.sh	0
 scripts/codex/test-sanitize-plugin-hooks.sh	0
 scripts/codex/test-startup-health.sh	2
-scripts/config-ui/tests/test-workers.sh	1
 scripts/chief/test-base-status.sh	15
 scripts/chief/test-sweep-cr-threads.sh	0
 scripts/copilot/test-dispatch-copilot.sh	0
@@ -702,6 +699,7 @@ scripts/hooks/test-check-oxlint-hardening.sh	1
 scripts/hooks/test-check-pip-hashes.sh	0
 scripts/hooks/test-check-pr-lane-isolation.sh	0
 scripts/hooks/test-check-push-target.sh	0
+scripts/hooks/test-check-recorded-sessions.sh	6
 scripts/hooks/test-check-settings-portability.sh	0
 scripts/hooks/test-check-tooling-catalog-drift.sh	1
 scripts/hooks/test-check-update-available.sh	13
@@ -1179,7 +1177,6 @@ scripts/handover/chief-kit/test-doc-reader-agreement.sh	111
 scripts/handover/chief-kit/test-handover-token-grammar.sh	25
 scripts/handover/chief-kit/test-ice-followups.sh	0
 scripts/handover/chief-kit/test-stuck-scan.sh	1
-scripts/handover/chief-kit/test-tick-wakerstate.sh	12
 scripts/handover/chief-kit/test-version-status-audit.sh	2
 scripts/handover/chief/test-chief-handoff-roundtrip.sh	23
 scripts/handover/test-merge-on-green-jira-end-state.sh	14
@@ -1280,7 +1277,7 @@ scripts/himmelctl/test/test-graph-choices.sh	18
 marketplace/plugins/obsidian-triage/tests/test-apply-clip-actions.sh	7
 marketplace/plugins/obsidian-triage/tests/test-clip-funnel.sh	5
 marketplace/plugins/obsidian-triage/tests/test-feed-clip.sh	14
-marketplace/plugins/obsidian-triage/tests/test-harvest-second-opinion.sh	40
+marketplace/plugins/obsidian-triage/tests/test-harvest-page-look.sh	40
 marketplace/plugins/obsidian-triage/tests/test-ig-summary-rewrite.sh	0
 marketplace/plugins/obsidian-triage/tests/test-synthesis-candidates.sh	5
 scripts/antigravity/test-antigravity-hook-parity.sh	0
@@ -1290,7 +1287,6 @@ scripts/ci/test-run-shell-tests-cap-alert.sh	109
 scripts/ci/test-timing-daily.sh	11
 scripts/cr/test-base-history-gate.sh	0
 scripts/cr/test-clear-review-marker-tip-rows.sh	56
-scripts/docs/test-check-version-timing-words.sh	1
 scripts/handover/chief-kit/test-ask-mirror.sh	1
 scripts/handover/chief-kit/test-chief-wait-budget.sh	40
 scripts/handover/chief-kit/test-chief-wait-intake.sh	31

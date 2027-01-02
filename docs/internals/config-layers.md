@@ -97,11 +97,11 @@ never the project file. Outside a git repo there is no project file.
 
 - **Behaviour keys**: the project file serves project-scope keys only:
   `CR_PROFILE`, `CR_CLAUDE_AGENTS`, `TICKET_ID_REQUIRED`, `TICKET_ID_PATTERN`,
-  `TICKET_ID_EXEMPT_AUTHORS`, `TRACKER`, `CONVENTIONAL_COMMITS`, `JIRA_PROJECT_KEY`, `JIRA_PROJECTS`
-  and `HIMMEL_DOC_FRESHNESS`. They beat `himmel.conf.local` and
+  `TICKET_ID_EXEMPT_AUTHORS`, `TRACKER`, `CONVENTIONAL_COMMITS`, `JIRA_PROJECT_KEY`,
+  `JIRA_PROJECTS`, `JIRA_BASE_URL`, `JIRA_EMAIL`, `HIMMEL_MINERVA_GATE` and `HIMMEL_DOC_FRESHNESS`. They beat `himmel.conf.local` and
   `himmel.conf`; the process environment still beats the project file.
   Station-scope keys (`HANDOVER_DIR`, `LUNA_VAULT_PATH`, `USER_SLUG`,
-  `JIRA_EMAIL`, the org and account ids, `HIMMEL_UPDATE_AUTOSTASH`, the
+  the org and account ids, `HIMMEL_UPDATE_AUTOSTASH`, the
   initiative and AFK keys) are never read from it, even when `himmel.conf`
   does not set them, so a committed file cannot move where a station keeps
   its state.
@@ -310,6 +310,7 @@ file whose quoted value does not close on its line is refused) and `export-env <
 (writes the keyring's himmel items to a new 0600 dotenv file), and `restore KEY`
 (brings back the value the last store replaced; a kept value is removed after 7
 days by the next `put`, `put-if-absent`, `import-env`, `restore` or `status`).
+`connect` and `sync` belong to a password vault as the store: [secrets.md](secrets.md#a-password-vault-as-the-home-of-your-keys).
 `block-read-secrets.sh` refuses an agent's direct `get`, `put`, `import-env`,
 `restore` and `export-env` commands and direct keyring reads. That is not a full
 barrier: an agent can still reach `get` by sourcing the script
@@ -392,8 +393,8 @@ add a new one to `stationSecrets` first. Then:
    that key ahead of the stored item: settle that layer first.
 3. Delete from `.env` exactly the lines import-env printed as `stored`, and
    nothing else. Until you do, each secret is still in plain text on disk.
-   A line it skipped stays: `JIRA_BASE_URL`, `FIRECRAWL_BASE_URL` and
-   `WHISPER_MODEL` stay in `.env` for good (nothing else reads them). The
+   A line it skipped stays: `FIRECRAWL_BASE_URL` stays in `.env` for good
+   (no `himmel.conf` layer serves it). The
    others stay until they move to `~/.himmel`: a config key, or
    `HIMMEL_FLEET_CAP`, which is gate policy and belongs in `config.json`
    `.policy` (see the gate policy list below). A legacy `.env` cap still
@@ -410,7 +411,7 @@ Behaviour config (`himmel.conf`): `HANDOVER_DIR`, `USER_SLUG`,
 `HIMMEL_WHERE_ARE_WE_STALE_HOURS`, `HIMMEL_WORKTREE_NUDGE`,
 `HIMMEL_UPDATE_AUTOSTASH`, `CR_PROFILE`, `CR_CLAUDE_AGENTS`,
 `TICKET_ID_REQUIRED`, `TICKET_ID_PATTERN`, `TICKET_ID_EXEMPT_AUTHORS`,
-`TRACKER`, `CONVENTIONAL_COMMITS`, and the plain settings `HIMMEL_REPO`,
+`TRACKER`, `CONVENTIONAL_COMMITS`, `HIMMEL_MINERVA_GATE`, and the plain settings `HIMMEL_REPO`,
 `CLAUDE_HUD_ALLOW_EXTRA_CMD`, `HIMMEL_WHERE_ARE_WE_ROLLUP_TTL`,
 `HIMMEL_WHERE_ARE_WE_SEG_TIMEOUT`, `HIMMEL_JIRA_NUDGE`, `CR_APP`,
 `CR_PUBLIC_REPO`, `CLAUDE_END_SESSION_WIKI` and `SKILL_INDEX_DIR`.
@@ -506,15 +507,21 @@ station config. A git-tracked `.env` serves neither chat id. `JIRA_BASE_URL`
 is a trusted credential destination: non-empty process env wins, then station
 `himmel.conf.local`, the selected station profile, `himmel.conf`, and the
 legacy `.env` as a one-release fallback. `HIMMEL_CONFIG_DIR`
-overrides the station config directory. Project config cannot choose this URL.
+overrides the station config directory. A project can name an address of its own, but
+it cannot choose where a saved key goes: none of the computer and none of the environment
+is used with it, only a key saved for this project and this address
+([how](jira-plugin.md)).
 Migration and the setup wizard move it into config; after verifying that Jira
 works, remove its legacy `.env` line to clear C74's warning.
 
 No hook list starts a guard for agent writes to `himmel.conf`, `.local` and
 station profiles today; `block-himmel-config-writes.sh` stays in the repository
 for that. Only trust operator-controlled station config.
-`FIRECRAWL_BASE_URL` and `WHISPER_MODEL` remain env-only: their readers do not
-serve them from config, so migration and the wizard keep them in `.env`.
+`WHISPER_MODEL` is served the same way, without project config.
+`FIRECRAWL_BASE_URL` remains env-only, so migration and the wizard keep it in
+`.env`. The protected `egress.firecrawl_base_url` in `config.json` goes before
+it. When that setting cannot be read or is no `https` address, Firecrawl is not
+asked at all, so the key never goes to another server than the one set.
 
 The registry is `_himmel_key_class` in `scripts/lib/load-dotenv.sh`. A key
 moves from secret to config only by editing that list in a reviewed PR.

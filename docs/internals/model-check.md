@@ -42,8 +42,9 @@ The chief supplies these paths in the launching shell:
   ENOENT), a later change in `test/render.test.ts` (`608952484`,
   the render test uses a temp cache dir and a temp HOME for npm), and the
   re-vendors to `bf0c7cd8` (pstack 0.15.42) and `0b46ec39` (pstack 0.15.46), and a change in
-  `worker.ts` (on Node a view that throws prints only the message), instead requires
-  `aef38c1bfb2f9ec88759c73a07ba2fbbdc145843e7ce3542698349f1fd686eee`.
+  `worker.ts` (on Node a view that throws prints only the message) and in `run.ts` (the
+  two messages about a missing path name the setup command), instead requires
+  `eb3e43e2c2f3012aa2637015398cda508a2fe5bc358ea7983c643a1d18f37f83`.
   `test-model-check-report.sh` fails if the vendored tree in the checkout stops
   hashing to this pin.
   That variant changes `run.ts` to forbid automatic installation and includes

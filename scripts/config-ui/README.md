@@ -9,7 +9,10 @@ looks: [docs/internals/page-design.md](../../docs/internals/page-design.md).
 ## The config feed
 
 The Config page reads `GET /api/feed`: one `himmelctl report --json` shared by
-every request (about two minutes on the station, most of it the doctor).
+every request. Its doctor rows are the ones the last full run saved
+(`~/.himmel/state/doctor-cadence/report.json`, each with its own time); only six quick checks run
+anew. Where that file is missing or more than a day old, the report runs the whole doctor once,
+which can take minutes.
 
 - **Progress.** The report runs under `probe-progress.cjs` (`node --require`),
   which writes one stderr line per source as it starts:
@@ -298,7 +301,8 @@ live Claude session (chief, worker, judge or interactive) with its ticket and PR
 state (running, idle, waiting for GO, wrapped), latest tool call and its age,
 subagent counts and failure count. Wrapped workers sit in a closed section, never
 in the live list. Clicking a row's name opens that session's run page. The page polls
-`GET /api/agui/fleet` (token-gated, GET only, read-only, `agui/fleet.ts`),
+`GET /api/agui/fleet` (token-gated, GET only, read-only, `agui/fleet.ts`; the other
+pages ask `?part=chiefs`, which opens no session log),
 whose census is `fleet.sh`: `claude_sessions` plus each worker doc's last marker
 (`worker_tail_status`). A session whose journal has been quiet for an hour is left
 out.

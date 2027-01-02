@@ -1,6 +1,13 @@
 #!/usr/bin/env bash
 # Promise: an uninstall in one project is not halted by another project's install, and with --project it touches that project only.
 set -u
+case "${1:-} ${2:-}" in
+  ' ') cases='a b c d e f g h i' ;;
+  '--part a') cases='a b c' ;;
+  '--part b') cases='d e h' ;;
+  '--part c') cases='f g i' ;;
+  *) echo "usage: $0 [--part a|b|c]" >&2; exit 1 ;;
+esac
 # shellcheck source=tests/testlib-adopt-sequences.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/tests/testlib-adopt-sequences.sh"
 
@@ -284,10 +291,10 @@ case_i() {
   echo DONE
 }
 
-for c in a b c d e f g h i; do "case_$c" > "$TMP/$c.out" 2>&1 & done
+for c in $cases; do "case_$c" > "$TMP/$c.out" 2>&1 & done
 wait
 failed=0
-for c in a b c d e f g h i; do
+for c in $cases; do
   cat "$TMP/$c.out"
   grep -qx DONE "$TMP/$c.out" || { bad "$c: the case did not reach its end"; failed=$((failed + 1)); }
   failed=$((failed + $(grep -c '^FAIL ' "$TMP/$c.out")))

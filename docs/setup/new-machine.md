@@ -416,17 +416,18 @@ the [Telegram bridge](../telegram-bridge.md) page.
 mkdir -p ~/.claude/channels/telegram
 ```
 
-Create the file so that only you can read it, then open it in an editor. This keeps a file you
-already have:
+Run this in your own terminal and paste the token when it asks. It goes into the keyring of your
+computer:
+
+```bash
+bash scripts/lib/himmel-secrets put --bridge TELEGRAM_BOT_TOKEN
+```
+
+If the computer has no keyring, the command says so. Then put the token into a file that only you
+can read, as one line `TELEGRAM_BOT_TOKEN=<your bot token>`:
 
 ```bash
 (umask 077; touch ~/.claude/channels/telegram/.env) && chmod 600 ~/.claude/channels/telegram/.env
-```
-
-Add one line to the file:
-
-```bash
-TELEGRAM_BOT_TOKEN=<your bot token>
 ```
 
 **Step 2. List who may talk to the bot.** Create `~/.claude/channels/telegram/access.json`. Put
@@ -1255,7 +1256,9 @@ hand-fix command (`cp <file> <file>.hand-fix.bak && $EDITOR <file>`).
   whisper folder.
 
 `WHISPER_CLI`, `WHISPER_MODEL` and `WHISPER_DIR` are read from the environment of
-the bridge process. A line in the bridge's `.env` file does not set them.
+the bridge process. `WHISPER_MODEL` can also stand in `~/.himmel/himmel.conf`:
+`himmelctl config set WHISPER_MODEL <full path>`, then restart the bridge. A line
+in the bridge's `.env` file does not set them.
 `himmelctl` checks them from its own environment.
 
 ### 4a. Optional — single-writer opt-out
