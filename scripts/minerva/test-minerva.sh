@@ -110,8 +110,9 @@ eq "a ticket that is not there: fails" 1 "$(minerva start LOCAL-99 "${small[@]}"
 eq "and it is not taken for begun" 3 "$(rc_of ctl ticket status LOCAL-99 'In Progress')"
 
 level() { node "$ROOT/scripts/minerva/level.mjs" <<< "$1" | node -e 'process.stdout.write(String(JSON.parse(require("fs").readFileSync(0,"utf8")).level))'; }
-eq "ten files of one folder are one place" 2 "$(level "{\"files\":[$(for i in 1 2 3 4 5 6 7 8 9; do printf '["src/%s.js",30],' "$i"; done)[\"src/10.js\",30]]}")"
-eq "ten files of four folders are level 3" 3 "$(level "{\"files\":[$(for i in 1 2 3 4 5 6 7 8 9; do printf '["part%s/a.js",30],' "$((i % 4))"; done)[\"src/10.js\",30]]}")"
+ten() { local i; printf '{"files":['; for i in 1 2 3 4 5 6 7 8 9; do printf '["%s/%s.js",30],' "$([ "${1:-}" = spread ] && echo "part$((i % 4))" || echo src)" "$i"; done; printf '["src/10.js",30]]}'; }
+eq "ten files of one folder are one place" 2 "$(level "$(ten)")"
+eq "ten files of four folders are level 3" 3 "$(level "$(ten spread)")"
 
 git checkout -qb work
 mkdir -p src tests
