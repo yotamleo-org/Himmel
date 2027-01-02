@@ -107,8 +107,8 @@ check_runs as $runs
     (if ($failed | length) > 0 then ["failing", "\($failed | length) check(s) failed: \($failed | join(", ")) head=\(.headRefOid[0:9]) action=read the failed job log, then fix and push or rerun the job"] else empty end),
     (if $unread then ["unknown", "GitHub did not hand out all its checks head=\(.headRefOid[0:9]) action=none, the next run reads them again"] else empty end),
     (if ($runs | length) == 0 and ($unread | not) and (conflicting | not) and .mergeable != "UNKNOWN" and $age_min >= $noci then ["no-ci", "0 check runs \($age_min)m after the push head=\(.headRefOid[0:9]) action=empty re-push or workflow re-run"] else empty end),
-    (if ($busy | length) > 0 and ($busy | max) >= $slow then ["ci-slow", "\($busy | length) check(s) in flight, oldest \($busy | max)m queue=\($queue)"] else empty end),
-    (if $age_min >= ($idle * 60) then ["idle", "no update for \($age_min / 60 | floor)h"] else empty end)
+    (if ($busy | length) > 0 and ($busy | max) >= $slow then ["ci-slow", "\($busy | length) check(s) in flight, oldest \($busy | max)m queue=\($queue) head=\(.headRefOid[0:9])"] else empty end),
+    (if $age_min >= ($idle * 60) then ["idle", "no update for \($age_min / 60 | floor)h head=\(.headRefOid[0:9])"] else empty end)
   ] as $c
 | if ($c | length) == 0 then empty
   else "\($c | map(.[0]) | join(","))\t\($c[0][1])"

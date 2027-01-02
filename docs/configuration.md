@@ -1100,7 +1100,7 @@ each push, and every thread it posts must be resolved before GitHub merges.
 | `LANES_REGISTRY` | unset | env | full registry-path override (test/CI; skips the local overlay) |
 | `HIMMEL_IMPL_LANE` | registry/overlay `defaultImplLane` | env | preferred implementation lane for `scripts/telegram/dispatch-lane.sh`; an explicit `--lane` still wins, and an unavailable selection is refused rather than substituted |
 | `CLAUDE_LANE_AUTO_RESEED` | ON | shell | `0` stops the lane config dirs (`~/.claude-openrouter`, `~/.claude-deepseek`) auto-reseeding from `~/.claude` |
-| `HIMMEL_QUOTA_GAUGE_LEDGER` | `~/.himmel/quota-gauge.jsonl` | env | cross-lane quota observation ledger path |
+| `HIMMEL_QUOTA_GAUGE_LEDGER` | `~/.himmel/quota-gauge.jsonl` | env | path of the file that notes how much quota each lane has left. It only records: it never picks, starts or blocks a lane, and a failed write never breaks a session |
 | `CODEX_EXTERNAL_WRITES_OK` | unset | shell | `1` lets `scripts/evidence/publish.sh` publish from a session it recognizes as a worker lane; it also bypasses `scripts/hooks/block-terminal-write-fence.sh`, which no hook list starts today |
 
 Implementation chunks run as native subagents (the Agent tool, with a named
@@ -1160,6 +1160,7 @@ the statusline segment):
 | `ubuntu_vm_user`/`ubuntu_vm_pass` | — | `.env` | test-VM credentials (deliberately lower-case names) |
 | `HIMMEL_REPO` | auto-resolved | env | pin the himmel checkout used by `/himmel-ops:himmel-update` and the hooks' `.env` bridge |
 | `HIMMEL_UPDATE_AUTOSTASH` | OFF | `himmel.conf` | let `/himmel-ops:himmel-update` stash a dirty checkout |
+| `HIMMEL_UPDATE_CODEX_APPROVE` | OFF | env, for one run | with `1`, the update pulls a version that changes a Codex hook entry you approved; approve it in Codex with `/hooks` right after ([updating](setup/updating.md)) |
 | `LUNA_VAULT_AUTOCOMMIT` | OFF | `himmel.conf` | with `1`, the armed vault-stall cadence (`bash scripts/luna/vault-stall-cadence.sh arm`) commits a vault with no git remote and no sync plugin; quiet notes only, hooks run, never pushed |
 
 ### 4.2 Claude Code settings & hooks
