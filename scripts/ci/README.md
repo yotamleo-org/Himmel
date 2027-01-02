@@ -2,31 +2,12 @@
 
 Helpers for the public-CI workflow (`.github/workflows/ci.yml`).
 
-Local knockout check: `bash scripts/ci/knockout-gate.sh <base>..<head>` (or
-`<base> <head>`) selects impacted suites on the real PR diff, then restores
-all non-test changes to the merge-base in a disposable worktree at the head.
-A suite is judged only if it first passes on the unchanged head; the scratch tree
-is recreated before knockout so baseline side effects cannot contaminate it.
-It exits 0 only when at least one suite then fails; all-green or zero selected
-suites exits 1, and usage errors exit 2. A suite with no runner, or red on the
-unchanged head, is named `not-judged` and set aside; if nothing else fails, the
-gate exits 4 (no verdict). The last line reads `verdict can-fail`,
-`cannot-fail`, `none` or `not-applicable`. Test-only diffs are not applicable
-(exit 3, so 0 always means detected). `SUITE_TIMEOUTS="<suite>=<secs> ..."`
-overrides the per-suite cap for named suites. Each suite runs in its own process
-group, which is ended before its output is printed. Above 1 MiB per suite and
-stream the middle is left out and a line says so; the exit code stands. The checkout is untouched and scratch worktrees are removed on exit
-or interrupt. Suite runtimes must be installed. CI runs it every night, not on
-PRs, through `knockout-ci.sh --warn` (`.github/workflows/knockout-gate.yml`): one
-run for each of the ten newest changes main gained in the last 24 hours (GitHub
-keeps ten notices of a step), newest first, and none starts after 17000 seconds.
-On a busy day the older ones are not judged. Report mode: a failed gate is a
-warning annotation, not a red check.
-
-`bash scripts/measurements/knockout-share.sh [--days <n>]` prints, from the nightly runs, the share of changes that
-changed a test and got a verdict, over the last 7 days and over the newest 50 of
-those; widen `--days` until it lists 50. A change that only touches tests is not
-applicable and is not counted; a run that left no record counts as no verdict.
+**Do a change's tests show anything?** `test-proof.yml` runs `scripts/quality/testproof.py` beside the checks of a pull
+request, at most three minutes, and stops nothing. Only the new and changed tests run: each must be green on the new code
+and red on the code from before, and the older version of a changed test runs on the new code. The result stands in the
+summary of its run. It says "shown" or "not shown" with the reason, and names the checks that went out of older tests. The
+judge decides about those; `testproof.py lines --base <commit> --head <commit>` lists them without starting a test.
+`run-one-test.sh` is how it starts one test file of Himmel.
 
 ---
 

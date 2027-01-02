@@ -36,7 +36,6 @@ scripts/ci/test-check-flags.sh	23
 scripts/ci/test-ci-lint-tree-gates.sh	40
 scripts/ci/test-home-canary.sh	36
 scripts/ci/test-impacted-selection.sh	28
-scripts/ci/test-knockout-gate.sh	26
 scripts/ci/test-queue-latency.sh	17
 scripts/ci/test-run-shell-tests-discovery.sh	21
 scripts/ci/test-run-shell-tests-flake.sh	19

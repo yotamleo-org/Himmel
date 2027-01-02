@@ -225,7 +225,6 @@ scripts/ci/test-gcp-runners.sh	8
 scripts/ci/test-home-canary.sh	34
 scripts/ci/test-impacted-selection.sh	27
 scripts/ci/test-jira-cli-smoke.sh	0
-scripts/ci/test-knockout-gate.sh	15
 scripts/ci/test-ledger-drift.sh	2
 scripts/ci/test-lockfile-advisory-floor.sh	0
 scripts/ci/test-macos-breakage.sh	1
@@ -1800,7 +1799,6 @@ scripts/machine-setup/test-clear-retired-harness-entries.sh	3
 scripts/machine-setup/test-codex-floor-advisory.sh	0
 scripts/machine-setup/test-install-higgsfield.sh	0
 scripts/measurements/test-gh-core-per-token.sh	0
-scripts/measurements/test-knockout-share.sh	0
 scripts/measurements/test-standing-table.sh	8
 scripts/memory/test-check-memory-truth.sh	8
 scripts/memory/test-memory-truth-claims.sh	6

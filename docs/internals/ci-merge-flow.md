@@ -55,6 +55,7 @@ GitHub lets an entry read only the saved ShellCheck results of main, never those
 | `codeowner-review-gate.yml` gate | Skipped, counts as passed: a review belongs to the pull request |
 | `lockfile-release-age.yml` lockfile-release-age | Skipped, counts as passed: it reads only the packages the change itself adds |
 | `before-after.yml` before-after | The same workflow: it reads the text of the pull request again |
+| `test-proof.yml` test-proof | Not run: it only reports whether the change's own tests show anything |
 | `lockfile-release-age.yml` started-results | Not run: see `pr.yml` started-results |
 | `socket-scan.yml` scan | Not run: it reads only the packages the change itself adds, and every scan costs quota |
 | `test-record.yml` record, missing | Not run: a pull request runs them only to try the nightly recording after an edit to it |

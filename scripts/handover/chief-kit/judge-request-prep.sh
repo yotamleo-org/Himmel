@@ -114,7 +114,7 @@ if [ "$CUR" = "$HEAD_SHA" ]; then
         CI_STATE="$(jq -r --arg head "$HEAD_SHA" '
             if .headRefOid != $head then "moved"
             elif (.statusCheckRollup | type) != "array" then "unread"
-            elif any(.statusCheckRollup[] | select(.name != "knockout");
+            elif any(.statusCheckRollup[] | select(.name != "test-proof");
                     ((.conclusion // "") | IN("FAILURE", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE", "STALE"))
                     or ((.state // "") | IN("FAILURE", "ERROR"))) then "failed"
             else "running" end' <<<"$ROLL")"

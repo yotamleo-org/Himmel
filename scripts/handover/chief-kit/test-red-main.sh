@@ -85,7 +85,7 @@ run() {
 }
 red() { : > "$W/gh/calls"; rm -f "$W/gh/sends" "$W/gh/left"; out="$(bash "$SCRIPT" "$@" 2>&1)"; rc=$?; sent=""; [ ! -f "$W/gh/sends" ] || sent="$(cat "$W/gh/sends")"; }
 yes() { if eval "$2"; then ok "$1"; else bad "$1: $sent"; fi; }
-fresh() { rm -f "$W/cp/red-main.json" "$LIST"; green; green_one knockout-gate_yml; listed ci_yml; listed main-tree-checks_yml; listed proofs-nightly_yml; listed knockout-gate_yml; issues; alerts; pulls; dynamic; chief active; red look; }
+fresh() { rm -f "$W/cp/red-main.json" "$LIST"; green; listed ci_yml; listed main-tree-checks_yml; listed proofs-nightly_yml; issues; alerts; pulls; dynamic; chief active; red look; }
 state() { jq -r "$1" "$W/cp/red-main.json"; }
 sends() { grep -c '^--refuse-settled' <<< "$sent"; }
 says() { grep -Fq -- "$1" <<< "$sent"; }
@@ -284,18 +284,6 @@ sched 52 success
 green 45
 close e1 defect
 if [ "$rc" = 0 ]; then ok "a later run that passed the replay ends it, main may stand still"; else bad "a later run that passed the replay ends it, main may stand still"; fi
-
-fresh
-WF=knockout-gate.yml EVENT=schedule run 55 knockout
-listed knockout-gate_yml 55
-green 56
-red look
-yes "a red scheduled Knockout gate run opens an episode and notifies the chief" '[ "$rc" = 0 ] && [ "$(sends)" = 1 ] && says "Failing: knockout."'
-close e1 defect
-yes "a green push does not close a red Knockout gate episode" '[ "$rc" = 2 ]'
-EVENT=schedule green_one knockout-gate_yml 57
-close e1 defect
-yes "a later green scheduled Knockout gate run allows closing the episode" '[ "$rc" = 0 ]'
 
 echo "# new issues"
 fresh

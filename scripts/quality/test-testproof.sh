@@ -1,0 +1,114 @@
+#!/usr/bin/env bash
+# Promise: a test that cannot fail is "not shown", a test changed to get green and a check that went are named, and nothing stays behind.
+# Usage: bash scripts/quality/test-testproof.sh
+set -uo pipefail
+here=$(cd "$(dirname "$0")" && pwd) || exit 1
+# shellcheck source=scripts/lib/prim.sh
+. "$here/../lib/prim.sh" || exit 1
+t=$(tmpdir) || exit 1
+[ -n "$t" ] || exit 1
+trap 'rm -rf "$t"' EXIT
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
+export TMPDIR="$t/tmp"
+mkdir "$TMPDIR" "$t/p" && cd "$t/p" && git init -q . || exit 1
+BAD=0
+pass() { echo "PASS $1"; }
+fail() { echo "FAIL $1"; BAD=1; }
+says() { if grep -Fq -- "$2" "$t/out"; then pass "$1"; else fail "$1: no line \"$2\" in: $(cat "$t/out")"; fi; }
+silent() { if grep -Fq -- "$2" "$t/out"; then fail "$1: \"$2\" in: $(cat "$t/out")"; else pass "$1"; fi; }
+commit() { git add -A && git -c user.name=t -c user.email=t@invalid -c commit.gpgsign=false commit -q -m "$1" || exit 1; }
+proof() {
+    local rc=0
+    python3 "$here/testproof.py" "$@" > "$t/out" 2>&1 || rc=$?
+    [ "$rc" = 0 ] || fail "exit $rc: $(cat "$t/out")"
+}
+
+echo 'echo 3' > add.sh
+echo 'echo hello' > greet.sh
+echo 'echo one' > keep.sh
+cat > test-greet.sh <<'S'
+[ "$(bash greet.sh)" = hello ] || { echo "expected hello"; exit 1; }
+S
+cat > test-keep.sh <<'S'
+check() { [ "$1" = "$2" ] || exit 1; }
+check "$(bash keep.sh)" one
+check "$(bash keep.sh | wc -c | tr -d " ")" 4
+S
+cat > test-split.sh <<'S'
+check() { [ "$1" = "$2" ] || exit 1; }
+check moved moved
+S
+echo 'exit 0' > test-gone.sh
+commit base
+
+echo 'echo 4' > add.sh
+echo 'echo goodbye' > greet.sh
+echo 'echo new' > fresh.sh
+cat > test-add.sh <<'S'
+[ "$(bash add.sh)" = 4 ] || { echo "expected 4"; exit 1; }
+S
+echo 'bash add.sh; exit 0' > test-empty.sh
+cat > test-fresh.sh <<'S'
+[ "$(bash fresh.sh)" = new ]
+S
+echo 'exit 1' > test-red.sh
+echo 'exit 127' > test-notool.sh
+cat > test-greet.sh <<'S'
+[ "$(bash greet.sh)" = goodbye ] || { echo "expected goodbye"; exit 1; }
+S
+cat > test-keep.sh <<'S'
+check() { [ "$1" = "$2" ] || exit 1; }
+check "$(bash keep.sh)" one
+S
+cat > test-split.sh <<'S'
+check() { [ "$1" = "$2" ] || exit 1; }
+S
+cat > test-split-b.sh <<'S'
+check() { [ "$1" = "$2" ] || exit 1; }
+check moved moved
+S
+commit change
+
+proof run --base HEAD~1 --head HEAD --test 'bash {files}' --seconds 100 --json "$t/all.json"
+says "a test of the repaired line is shown, with what it said before" "shown: test-add.sh: red before, green after; before it said: expected 4"
+says "a test that cannot fail is not shown" "not shown: test-empty.sh: it also passes on the code from before"
+says "red only because a new file is missing is not shown" "not shown: test-fresh.sh: it is red before only when the files that the change adds are missing"
+says "a test that is red on the new code is not shown" "not shown: test-red.sh: it is red on the new code"
+says "a test that cannot be started is not shown" "not shown: test-notool.sh: the command could not run it"
+says "an older test that had to change to be green is named" "changed: test-greet.sh: the version from before is red on the new code: expected hello"
+says "an older test that lost a check is named" "weaker?: test-keep.sh: 1 of its checks went or changed, and the version from before still passes"
+says "with the line and the check" "test-keep.sh:3: check"
+silent "a check that moved to another test is not named" "check moved moved"
+silent "nothing is called good" "good:"
+kept=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(len(d["tests"]), [g["file"] for g in d["gone"]])' "$t/all.json")
+if [ "$kept" = "9 ['test-greet.sh', 'test-keep.sh']" ]; then pass "the JSON file has the same"; else fail "the JSON file: $kept"; fi
+left="$(git worktree list | sed 1d)$(ls -A "$TMPDIR")$(git status --porcelain)"
+if [ -z "$left" ]; then pass "no copy stays behind"; else fail "left behind: $left"; fi
+
+proof lines --base HEAD~1 --head HEAD
+says "lines names the check without a run" "test-keep.sh:3: check"
+silent "lines starts no test" "shown:"
+
+proof run --base HEAD~1 --head HEAD --test 'bash test-add.sh' --setup 'test -f add.sh' --seconds 100
+says "a command without {files} answers for all tests" "shown: test-empty.sh: red before, green after"
+proof run --base HEAD~1 --head HEAD --test 'bash {files}' --setup 'echo no network; exit 1' --seconds 100
+says "a set-up that fails shows nothing, with its words" "not shown: test-add.sh: the command could not run it: the set-up failed: no network"
+
+echo 'echo 5' > add.sh
+cat > test-hang.sh <<S
+echo \$\$ >> "$t/pids"
+[ "\$(bash add.sh)" = 5 ] || sleep 600
+S
+git rm -q test-gone.sh
+commit hang
+proof run --base HEAD~1 --head HEAD --test 'bash {files}' --seconds 15
+says "a test that hangs on the code from before is not shown" "not shown: test-hang.sh: the time ran out on the code from before"
+on=""
+while IFS= read -r pid; do if kill -0 "$pid" 2>/dev/null; then on="$on $pid"; fi; done < "$t/pids"
+if [ -z "$on" ]; then pass "and it does not run on"; else fail "still running:$on"; fi
+
+echo 'true' > test-add.sh
+commit tests-only
+proof run --base HEAD~1 --head HEAD --test 'bash {files}' --seconds 100
+says "a change of tests alone is not shown" "not shown: test-add.sh: the change touches only tests"
+exit "$BAD"
