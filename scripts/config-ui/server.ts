@@ -15,7 +15,7 @@ import { parseDotEnv } from "../himmelctl/lib/probes.js";
 import { keyringNames, keyringProjects, resolveSecretsAsync } from "../lib/resolve-secrets.mjs";
 import secretsManifest from "../himmelctl/lib/secrets-manifest.json";
 import { STEPS, createSteps, type Step } from "./steps";
-import { SettingsError, historyOf, readChanges, reasonOf, rowsOf, type Saved } from "./settings";
+import { SettingsError, historyOf, ownFile, ownOf, readPlaces, reasonOf, rowsOf, type Saved } from "./settings";
 import { ActionError, buildTable, loadRegistries, resolveAction, type Resolved } from "./actions";
 // @ts-ignore plain browser ES module, no types
 import { shellLine } from "./public/render.js";
@@ -587,23 +587,28 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   const settingsGet = (path: string, project: string | null, session: boolean) => (path === "/api/settings/history" ? settingsHistory() : settingsRoute(project, null, session));
   async function settingsRoute(name: unknown, b: Record<string, unknown> | null, session: boolean): Promise<Response> {
     const { current, list } = projectsNow();
-    const project = list.find((p) => p.name === (name ?? current));
-    if (!project) return json({ error: "no such project" }, 404);
+    const folderOf = (project: string | null) => (project === null ? "/" : list.find((p) => p.name === project)?.path);
+    const view = name === "*" ? null : (name as string | undefined) ?? current;
+    const folder = folderOf(view);
+    if (!folder) return json({ error: "no such project" }, 404);
+    const canOwn = (project: string) => { const at = folderOf(project); return !at || ownFile(at, env.HIMMELCTL_REPO_ROOT || stationRoot(root)); };
+    const shownNow = async () => ({ project: view, current, projects: list.map((p) => p.name), own: Object.fromEntries(list.map((p) => [p.name, ownOf(p.path)])), rows: (await settingsRows(folder)).map((r) => ({ ...r, perProject: !!r.perProject && (view === null || canOwn(view)) })) });
     try {
-      if (!b) return json(redactOut({ project: project.name, projects: list.map((p) => p.name), rows: await settingsRows(project.path) }));
+      if (!b) return json(redactOut(await shownNow()));
       if (opts.noIdle && !session) return json({ error: "log in first, then save again" }, 403);
-      const changes = readChanges(b, himmelctl);
+      const places = readPlaces(b, himmelctl, current, canOwn);
+      if (places.some((p) => !folderOf(p.project))) return json({ error: "no such project" }, 404);
       const lock = writeLock();
       if ("busy" in lock) return json({ error: lock.busy }, 409);
       const results: Saved[] = [];
       try {
-        for (const c of changes) {
-          const r = await settingsChild(c.argv, project.path, lock);
-          results.push(r.rc === 0 ? { path: c.path, ok: true } : { path: c.path, ok: false, error: reasonOf(r) });
+        for (const { project, changes, inView } of places) for (const c of changes) {
+          const r = await settingsChild(c.argv, inView ? folder : folderOf(project)!, lock);
+          results.push({ project, path: c.path, ...(r.rc === 0 ? { ok: true } : { ok: false, error: reasonOf(r) }) });
           appendAudit(auditPath, { time: new Date(now()).toISOString(), action: "settings.save", target: c.path, value: c.value, argv: c.argv, rc: r.rc, before: null, after: null });
         }
       } finally { lock.release(); invalidateLiterals(); dropFeed(); }
-      return json(redactOut({ results, rows: await settingsRows(project.path) }));
+      return json(redactOut({ results, ...(await shownNow()) }));
     } catch (e) { if (e instanceof SettingsError) return json(redactOut({ error: e.message }), 400); throw e; }
   }
 

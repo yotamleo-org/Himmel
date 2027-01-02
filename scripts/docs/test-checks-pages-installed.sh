@@ -89,7 +89,7 @@ red() {
 red 'the merge check missing for Codex' "c('no-open-findings').codex='no'" 'codex: a check that is set up stands on the pages: no-open-findings'
 red 'a plugin check promised for Codex' "c('private-folders').codex='partly'" 'codex: a check that the pages promise is set up: private-folders'
 red 'a check promised for Gemini' "c('no-key-in-web-search').antigravity='yes'" 'antigravity: a check that the pages promise is set up: no-key-in-web-search'
-red 'another word than "no" for Gemini' "c('secrets-not-read').antigravity='if-switched-on'" 'antigravity: a check that is not set up is "if switched on" where you can add it, else "no": secrets-not-read'
+red 'another word than "no" for Gemini' "c('no-key-in-web-search').antigravity='if-switched-on'" 'antigravity: a check that is not set up is "if switched on" where you can add it, else "no": no-key-in-web-search'
 red 'a check promised for Grok that Claude Code does not have' "c('no-key-in-web-search').grok='with-full-access'" 'grok: what the pages promise is among the checks of Claude Code, which it reads: no-key-in-web-search'
 red 'a commit check missing for Grok' "c('commit-text').grok='no'" 'a git hook holds for every agent, at once or after you switch its pack on: commit-text'
 

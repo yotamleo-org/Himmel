@@ -230,6 +230,8 @@ scripts/cr/test-file-deferred-issues.sh	pr	trust-path
 scripts/cr/test-finding-reraise.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/cr/test-handover-bridge.sh	pr	trust-path
 scripts/cr/test-impacted-suites-b.sh	pr	trust-path
+scripts/cr/test-impacted-suites-c.sh	pr	trust-path
+scripts/cr/test-impacted-suites-d.sh	pr	trust-path
 scripts/cr/test-impacted-suites.sh	pr	trust-path
 scripts/cr/test-install-cr-gate.sh	pr	trust-path
 scripts/cr/test-known-findings.sh	pr	trust-path
@@ -978,6 +980,8 @@ scripts/test-check-ci-cache.sh	pr	trust-path
 scripts/test-check-ci-rest.sh	pr	trust-path
 scripts/test-check-ci-run.sh	pr	trust-path
 scripts/test-check-ci.sh	pr	static-gate
+scripts/test-check-ci-b.sh	pr	static-gate
+scripts/test-check-ci-c.sh	pr	static-gate
 scripts/test-check-marketplace-source-hermetic.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/test-check-plugin-drift.sh	pr	static-gate
 scripts/test-check-tooling-catalog.sh	local	behaviour suite, 0 catches in the 400-PR audit window
