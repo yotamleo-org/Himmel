@@ -587,6 +587,15 @@ v = vault_of(inbox=[("r.md", rich), ("x.md", "---\ntype: tweet\nsource: https://
 code, out = run_main(v)
 check("default run: rich, X and Instagram clips are not fetched", log == [])
 
+checkout = Path(tempfile.mkdtemp(dir=os.environ.get("HIMMEL_TEST_TMP") or None))
+(checkout / "scripts/lib").mkdir(parents=True)
+(checkout / "scripts/lib/himmel-secrets").write_text('[ "$1 $2 $4" = "get --root FIRECRAWL_API_KEY" ] && echo FIRECRAWL_API_KEY=saved=key\n', encoding="utf-8")
+own_file, mod.__file__ = mod.__file__, str(checkout / "a/b/c/d/tool.py")
+base = {"PATH": os.environ["PATH"]}
+check("the Firecrawl key himmel keeps is used", mod.with_saved_key(base)["FIRECRAWL_API_KEY"] == "saved=key")
+check("a Firecrawl key in the environment wins", mod.with_saved_key({**base, "FIRECRAWL_API_KEY": "own"})["FIRECRAWL_API_KEY"] == "own")
+mod.__file__ = own_file
+
 log = []
 install_backends(log, jina_exc=RuntimeError("jina: 503"))
 v = vault_of(inbox=[("p.md", triaged_clip("https://example.com/docs/p"))])

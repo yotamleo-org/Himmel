@@ -610,6 +610,15 @@ function scrapeDenyList(env) {
   return names;
 }
 
+/** env plus the Firecrawl key himmel keeps (scripts/lib/himmel-secrets); a key in env wins. */
+export function withSavedKey(env, here = fileURLToPath(new URL("../../../../../", import.meta.url))) {
+  const name = "FIRECRAWL_API_KEY";
+  const root = [here, env.HIMMEL_REPO].find((r) => r && existsSync(join(r, "scripts/lib/himmel-secrets")));
+  if (env[name] || !root) return env;
+  const r = spawnSync("bash", [join(root, "scripts/lib/himmel-secrets"), "get", "--root", root, name], { env, encoding: "utf8", timeout: 10_000 });
+  return { ...env, [name]: (r.stdout || "").trim().replace(/^[^=]*=?/, "") };
+}
+
 /**
  * Resolve the webFn the CLI should use, fixture-first, then a FREE-FIRST
  * fallback chain (mirrors follow-list-score.mjs's makeFetchFn precedence):

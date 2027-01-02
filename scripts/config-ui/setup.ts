@@ -30,6 +30,7 @@ const entries: Entry[] = (manifest.secrets as Entry[]).flatMap((e) => e.name ===
 const EXAMPLES: Record<string, string> = {
   BITBUCKET_API_TOKEN: "<app password from Bitbucket settings>",
   BITBUCKET_EMAIL: "you@example.com",
+  FIRECRAWL_API_KEY: "<API key from firecrawl.dev>",
   TELEGRAM_BOT_TOKEN: "<token from @BotFather, digits:letters>",
   TELEGRAM_MONITOR_BOT_TOKEN: "<token of a second bot from @BotFather, digits:letters>",
   TELEGRAM_MONITOR_CHAT_ID: "-1001234567890",

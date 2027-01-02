@@ -26,6 +26,17 @@ assert "follow-web.mjs parses" ok "$s"
 
 lib_url="$(node -e 'console.log(require("url").pathToFileURL(process.argv[1]).href)' "$LIB")"
 
+echo "Test 0: the Firecrawl key himmel keeps"
+mkdir -p "$tmpdir/checkout/scripts/lib"
+# shellcheck disable=SC2016 # the stand-in resolver expands its own arguments
+printf '[ "$1 $2 $4" = "get --root FIRECRAWL_API_KEY" ] && echo FIRECRAWL_API_KEY=saved=key\n' > "$tmpdir/checkout/scripts/lib/himmel-secrets"
+cat > "$tmpdir/saved.mjs" <<EOF
+import { withSavedKey } from "$lib_url";
+const env = { PATH: process.env.PATH, HIMMEL_REPO: "$tmpdir/checkout" };
+console.log([withSavedKey(env, "/nowhere"), withSavedKey({ ...env, FIRECRAWL_API_KEY: "own" }, "/nowhere"), withSavedKey({ PATH: process.env.PATH }, "/nowhere")].map((e) => e.FIRECRAWL_API_KEY ?? "none").join("|"));
+EOF
+assert "a saved key is used, a key in the environment wins, no checkout means no key" "saved=key|own|none" "$(node "$tmpdir/saved.mjs" 2>/dev/null)"
+
 echo "Test 1: verifyWebClaims — web-verifiable kinds verified on corroborating hit"
 
 cat > "$tmpdir/verify.mjs" <<EOF

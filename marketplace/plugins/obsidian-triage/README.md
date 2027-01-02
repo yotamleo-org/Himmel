@@ -67,7 +67,7 @@ The existing `pipeline-cadence` scheduler arms it daily at **03:30** as
 | YouTube enrichment (`youtube-scrapling`) | None: the scrapling venv plus `yt-dlp` on PATH | `tools/yt-scrapling-meta.py` for a known video: metadata via Scrapling, transcript via yt-dlp subtitles |
 | GitHub harvest / ingest | Authenticated `gh` CLI | `gh api repos/cli/cli` |
 | Bitbucket ingest | `BITBUCKET_EMAIL` + `BITBUCKET_API_TOKEN` (process env or the primary checkout's `.env`) | Authenticated `GET /2.0/user` |
-| Firecrawl article enrichment | `FIRECRAWL_API_KEY` (process env or the primary checkout's `.env`; `FIRECRAWL_BASE_URL` optional) | `POST /v2/scrape` for `https://example.com/` |
+| Firecrawl article enrichment | `FIRECRAWL_API_KEY` (process env, the keyring or the primary checkout's `.env`; `FIRECRAWL_BASE_URL` optional) | `POST /v2/scrape` for `https://example.com/` |
 
 Every probe reads the primary checkout's `.env` (keys living only there once read as missing) — the merge
 happens once, at the registry boundary, so the 03:30 cadence run sees the same

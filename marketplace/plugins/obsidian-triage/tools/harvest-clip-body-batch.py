@@ -1556,6 +1556,22 @@ class ScrapeChain:
         raise RuntimeError("all scrape backends failed" + (f" ({'; '.join(errors)})" if errors else ""))
 
 
+def with_saved_key(env):
+    """env plus the Firecrawl key himmel keeps (scripts/lib/himmel-secrets); a key in env wins."""
+    import subprocess
+    name = "FIRECRAWL_API_KEY"
+    roots = [Path(__file__).resolve().parents[4], *([Path(env["HIMMEL_REPO"])] if env.get("HIMMEL_REPO") else [])]
+    root = next((r for r in roots if (r / "scripts/lib/himmel-secrets").is_file()), None)
+    if env.get(name) or root is None:
+        return env
+    try:
+        out = subprocess.run(["bash", str(root / "scripts/lib/himmel-secrets"), "get", "--root", str(root), name],
+                             env=dict(env), stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        return env
+    return {**env, name: out.strip().partition("=")[2]}
+
+
 def build_scrape_chain(env, budget, paid=True):
     """Build the chain from HARVEST_SCRAPE_BACKEND (comma list, default: the
     registry order). HARVEST_SCRAPE_DENY (comma list, or `all`) is a kill switch
@@ -2736,7 +2752,7 @@ def main():
     if paid:
         url_rules = load_url_rules(args.vault)
         try:
-            chain = build_scrape_chain(os.environ, resolve_firecrawl_budget(args.firecrawl_budget, os.environ))
+            chain = build_scrape_chain(with_saved_key(os.environ), resolve_firecrawl_budget(args.firecrawl_budget, os.environ))
         except ValueError as e:
             print(f"harvest-clip-body-batch: {e}", file=sys.stderr)
             sys.exit(2)

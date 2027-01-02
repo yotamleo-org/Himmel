@@ -506,11 +506,11 @@ for (const tool of ['secret-tool', 'busctl', ...(darwin ? ['security'] : [])]) {
 }
 // Run fn with the stub keyring switched on (locked or not), then restore the environment.
 function withKeyring(opts, fn) {
-  const names = ['PATH', 'HIMMEL_SECRETS_KEYRING', 'CREDENTIALS_DIRECTORY', 'DBUS_SESSION_BUS_ADDRESS', 'KSTUB_STORE', 'KSTUB_LOG', 'KSTUB_LOCKED', 'KSTUB_STORE_FAIL', 'KSTUB_LOOKUP_FAIL', 'HIMMEL_CONFIG_DIR', 'JIRA_API_TOKEN', 'BITBUCKET_API_TOKEN', 'HOME', 'SSTUB_STORE', 'SSTUB_LOG', 'SSTUB_LOCKED'];
+  const names = ['PATH', 'HIMMEL_SECRETS_KEYRING', 'CREDENTIALS_DIRECTORY', 'DBUS_SESSION_BUS_ADDRESS', 'KSTUB_STORE', 'KSTUB_LOG', 'KSTUB_LOCKED', 'KSTUB_STORE_FAIL', 'KSTUB_LOOKUP_FAIL', 'HIMMEL_CONFIG_DIR', 'JIRA_API_TOKEN', 'BITBUCKET_API_TOKEN', 'FIRECRAWL_API_KEY', 'HOME', 'SSTUB_STORE', 'SSTUB_LOG', 'SSTUB_LOCKED'];
   const saved = Object.fromEntries(names.map((n) => [n, process.env[n]]));
   fs.writeFileSync(kstore, opts.items || ''); fs.writeFileSync(klog, '');
   // An exported token would be served by the resolver before the keyring stub is asked.
-  for (const k of ['HIMMEL_SECRETS_KEYRING', 'CREDENTIALS_DIRECTORY', 'JIRA_API_TOKEN', 'BITBUCKET_API_TOKEN']) delete process.env[k];
+  for (const k of ['HIMMEL_SECRETS_KEYRING', 'CREDENTIALS_DIRECTORY', 'JIRA_API_TOKEN', 'BITBUCKET_API_TOKEN', 'FIRECRAWL_API_KEY']) delete process.env[k];
   Object.assign(process.env, { PATH: kbin + ':' + process.env.PATH, DBUS_SESSION_BUS_ADDRESS: 'unix:path=' + path.join(kdir, 'bus'), KSTUB_STORE: kstore, KSTUB_LOG: klog, HIMMEL_CONFIG_DIR: path.join(kdir, 'conf'), KSTUB_LOCKED: opts.locked ? 'true' : 'false' });
   for (const k of ['KSTUB_STORE_FAIL', 'KSTUB_LOOKUP_FAIL']) { if (opts[k]) process.env[k] = '1'; else delete process.env[k]; }
   if (darwin) Object.assign(process.env, { HOME: dhome, SSTUB_STORE: kstore, SSTUB_LOG: klog, SSTUB_LOCKED: opts.locked ? 'true' : 'false' });
@@ -615,6 +615,10 @@ row('a new bot token goes into the keyring under its own name, and the old line 
     ok(store.remove('TELEGRAM_BOT_TOKEN', ctx).removed, 'removed');
     eq(store.detect('TELEGRAM_BOT_TOKEN', ctx).status, 'not-set');
   });
+});
+row('the Firecrawl key can be saved and goes into the keyring', () => {
+  const ctx = mk(); if (darwin) ctx.home = dhome;
+  withKeyring({}, () => { store.write('FIRECRAWL_API_KEY', 'fc-made-up', ctx); eq(held('FIRECRAWL_API_KEY').length, 1); eq(store.detect('FIRECRAWL_API_KEY', ctx).source, 'keyring'); });
 });
 row('locked: a new bot token goes into the file', () => {
   const ctx = bridgeCtx(bot(1));
