@@ -176,7 +176,7 @@ stub_files() {
   awk -v rev="$1:" '
     { s = substr($0, length(rev) + 1); if (match(s, /:[0-9]+:/) && !(substr(s, RSTART + 1, 2) == "1:" && substr(s, RSTART + RLENGTH) ~ /^#!/)) print substr(s, 1, RSTART - 1) }' "$found" | sort -u
 }
-found="$(mktemp "${TMPDIR:-/tmp}/check-test-ratchet.XXXXXX")" || { echo "check-test-ratchet: no scratch file (fail-closed)" >&2; exit 2; }  # prim-ok: CI runs a base copy of this script alone, without scripts/lib
+found="$(mktemp -t check-test-ratchet.XXXXXX)" || { echo "check-test-ratchet: no scratch file (fail-closed)" >&2; exit 2; }
 trap 'rm -f "$found"' EXIT
 stubs_old="$(stub_files "$OLD")" || { echo "check-test-ratchet: cannot search $OLD (fail-closed)" >&2; exit 2; }
 stubs_new="$(stub_files HEAD)" || { echo "check-test-ratchet: cannot search HEAD (fail-closed)" >&2; exit 2; }

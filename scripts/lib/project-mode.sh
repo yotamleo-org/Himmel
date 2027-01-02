@@ -155,8 +155,8 @@ project_mode_commit_rule() {
 }
 
 project_mode_conventional() {
-    case "$(printf '%s' "${CONVENTIONAL_COMMITS:-}" | tr '[:upper:]' '[:lower:]')" in
-        0|false|off|no) return 1 ;;
+    case "${CONVENTIONAL_COMMITS:-}" in
+        0|[Ff][Aa][Ll][Ss][Ee]|[Oo][Ff][Ff]|[Nn][Oo]) return 1 ;;
         '') [ -z "$(project_mode_commit_rule)" ] ;;
     esac
 }

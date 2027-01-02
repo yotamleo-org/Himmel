@@ -47,7 +47,11 @@ if ! COMMIT_MSG=$(< "${COMMIT_MSG_FILE}") 2>/dev/null; then
   echo "  This is a HOOK WIRING fault, not a bad message (see above)." >&2
   exit 1
 fi
-SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+case "${BASH_SOURCE[0]}" in
+  */*) SCRIPT_DIR="${BASH_SOURCE[0]%/*}" ;;
+  *) SCRIPT_DIR=. ;;
+esac
+SCRIPT_DIR="$(CDPATH='' cd -- "${SCRIPT_DIR:-/}" && pwd)"
 
 # shellcheck source=../lib/load-dotenv.sh
 # shellcheck disable=SC1091
