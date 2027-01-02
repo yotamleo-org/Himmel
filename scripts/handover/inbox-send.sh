@@ -3,6 +3,7 @@
 #
 # PLATFORM GUARD: Linux-only. The claudex lane
 set -uo pipefail
+if type -P jq >/dev/null 2>&1; then jq() { HOME=/dev/null command jq "$@"; }; fi
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck disable=SC1091

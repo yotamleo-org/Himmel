@@ -62,7 +62,7 @@ git_env_scrub
 git status
 EOF
 git add -A && git commit -qm clean || exit 2
-lints main && [ "$(grep -c '^PASS ' "$t/out")" = 20 ]; say $? "a clean change passes the 20 lints"
+lints main && [ "$(grep -c '^PASS ' "$t/out")" = 21 ]; say $? "a clean change passes the 21 lints"
 
 git checkout -q -b faults main || exit 2
 key=HIMMEL
@@ -79,12 +79,13 @@ printf 'npx %s\n\nbash scripts/x/a.sh --no-such-flag\n' vitest > docs/x.md
 { printf -- '---\nname: y\ndescription: Use when y.\n---\n'; head -c 30000 /dev/zero | tr '\0' 'a' | fold -w 80; } > marketplace/plugins/x/skills/y/SKILL.md
 printf 'left-pad==1.0\n' > docs/requirements-x.txt
 printf '#!/usr/bin/env bash\necho a\n' > scripts/x/test-new.sh
+printf '#!/usr/bin/env bash\nset -o pipefail\nls | grep -q a\n' > scripts/x/pipe.sh
 printf '#!/usr/bin/env bash\ngit status\n' > scripts/handover/unscrubbed.sh
 printf 'import unused\n' > scripts/x/faults.py
 git add -A && git commit -qm faults || exit 2
 lints main; [ "$?" = 1 ]; say $? "a change with faults is red"
 for name in history-comments new-ticket-ids new-comments go-comments env-values platform-dropped no-tmp-literal no-npx-test-tools \
-    skill-size oxlint-complexity oxlint-hardening test-honesty shell-lint flag-parity exit-parity pip-hashes test-ratchet git-env-scrub swallowed-errors ruff; do
+    skill-size oxlint-complexity oxlint-hardening test-honesty shell-lint flag-parity exit-parity pip-hashes test-ratchet git-env-scrub swallowed-errors quiet-grep-pipe ruff; do
     if [ "$name" = go-comments ] && ! command -v go > /dev/null; then
         grep -q '^FAIL go-comments (exit 2):' "$t/out" && grep -q 'no go toolchain' "$t/out"
         say $? "go-comments is red without Go and says so; its own fault can only show where Go is"
