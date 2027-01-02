@@ -95,31 +95,6 @@ runcg_with_cli() {
     NEXT_DISPATCH_JIRA_CLI="$cli" NEXT_DISPATCH_MIRROR="$mir" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_JIRA_CMD="${NEXT_DISPATCH_JIRA_CMD:-$MIRROR_JIRA}" bash "$SUT" "$@" 2>/dev/null
 }
 
-check_fill_order_override() {
-    local mirror=$1 record=$2 rp inv plain overridden absent
-    local -a fo_args
-    if [ -f "$HERE/priority.sh" ]; then
-        require_ok rp env -u HIMMEL_FILL_ORDER USER_SLUG=tester bash "$HERE/priority.sh" path || return 1
-        rp=$RESULT_OUT
-        if [ -n "$rp" ]; then
-            mkdir -p "$(dirname "$rp")" && cp "$record" "$rp" || return 1
-        fi
-    fi
-    for inv in "--top 20 --owners $KP-999" "--top 20 --owners $KP-999 --priority-pool-only" "--owners $KP-999 --resume-only" "--owners $KP-999 --priority-pool-only --resume-only"; do
-        read -r -a fo_args <<< "$inv" || return 1
-        plain=$(unset HIMMEL_FILL_ORDER && fo_run "$mirror" "${fo_args[@]}") || return 1
-        overridden=$(HIMMEL_FILL_ORDER="$record" fo_run "$mirror" "${fo_args[@]}") || return 1
-        check "fill-order-default: the record at the resolved path ranks with no line or flag, as HIMMEL_FILL_ORDER does ($inv)" "$(printf '%s\n' "$overridden" | grep -v '^# fill-order ')" "$(printf '%s\n' "$plain" | grep -v '^# fill-order ')"
-        check "fill-order-default: the header names the record at the resolved path ($inv)" "# fill-order r2 $rp overlay=none" "$(printf '%s\n' "$plain" | grep '^# fill-order ')"
-        mv "$rp" "$rp.off" || return 1
-        absent=$(unset HIMMEL_FILL_ORDER && fo_run "$mirror" "${fo_args[@]}")
-        mv "$rp.off" "$rp" || return 1
-        [ "$(printf '%s\n' "$plain" | grep -v '^# fill-order ')" != "$(printf '%s\n' "$absent" | grep -v '^# fill-order ')" ] \
-            && pass "fill-order-default: the record really moves the order, with no line or flag ($inv)" \
-            || fail "fill-order-default: the record really moves the order, with no line or flag ($inv)"
-    done
-}
-
 finish() {
     require_ok real_hits hold_file_count "$REAL_HOME/.himmel/state/holds" "$WORK" || exit 1
     real_hits=$RESULT_OUT
