@@ -506,7 +506,7 @@ rc=0
 out=$(env -u CODEX_HOME HOME="$home" CLAUDE_USER_SETTINGS="$home/.claude/settings.json" CLAUDE_CONFIG_DIR="$home/none" \
       HIMMEL_UPDATE_CHANNEL="" bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --only pull 2>&1) || rc=$?
 assert_eq "7f an own commit changes the entry, nothing new to pull: rc 0" 0 "$rc"
-assert_not_contains "7f an own commit changes the entry: not held" "nothing was pulled" "$out"
+assert_eq "7f an own commit changes the entry: not held" 0 "$(grep -c 'nothing was pulled' <<< "$out")"
 
 echo "Test 7d: one update is enough: the updater of the new version does the steps after the pull"
 new_updater() {
