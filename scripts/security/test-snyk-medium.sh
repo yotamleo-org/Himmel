@@ -36,7 +36,10 @@ case "$1 $2" in
     *) echo "$*" >> "$STUB/merged" ;;
 esac
 SH
-printf '#!/usr/bin/env bash\necho "$*" >> "$STUB/handed"\n' > "$W/bin/hand-on"
+cat > "$W/bin/hand-on" <<'SH'
+#!/usr/bin/env bash
+echo "$*" >> "$STUB/handed"
+SH
 chmod +x "$W/bin/"*
 export PATH="$W/bin:$PATH"
 
