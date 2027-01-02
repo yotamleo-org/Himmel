@@ -156,6 +156,7 @@ Env overrides (tests):
   HIMMELCTL_CACHE_DIR  — default $HOME/.claude/himmel (the [8/8] target;
                          same var himmelctl itself honors)
   HIMMEL_OBSERVABILITY_CONFIG — default $HOME/.himmel/observability.json
+  HIMMEL_PROFILE_SETTINGS_DIR — default $HOME/.himmel/launch-profiles
                          (the [8/8] observability registry target)
   HIMMEL_UNINSTALL_REPO_ROOT — fixture repo for scripts (
                          default is this script's repo), and also for
@@ -386,6 +387,7 @@ _ix_stamps=$(m_index update-built-stamps) || exit 2
 _ix_reap=$(m_index tmp-reap-files) || exit 2
 _ix_phase=$(m_index phase-program) || exit 2
 _ix_phase_log=$(m_index phase-program-logs) || exit 2
+_ix_profiles=$(m_index launch-profiles) || exit 2
 
 CHANNEL_DIR="$(strip_trailing_slash "$(m_path "$_ix_channel")")"
 BRIDGE_ROOT="$(strip_trailing_slash "$(m_path "$_ix_bridge")")"
@@ -3627,6 +3629,51 @@ remove_if_empty() {
   fi
 }
 
+_kept_changed=""
+name_kept() {
+  echo "  kept: $1"
+  _kept_changed="$_kept_changed  - $1"$'\n'
+}
+
+profile_refs() {
+  local t3="${T3CODE_HOME:-$HOME/.t3}/userdata/settings.json" id
+  [ ! -e "$t3" ] || cat -- "$t3" || return 1
+  if command -v crontab >/dev/null 2>&1; then crontab -l 2>/dev/null; fi
+  if command -v atq >/dev/null 2>&1; then
+    atq 2>/dev/null | while read -r id _; do at -c "$id" 2>/dev/null; done
+  fi
+  return 0
+}
+
+remove_profile_files() {
+  local base="$1" refs dir name f sum
+  [ -d "$base" ] && [ ! -L "$base" ] || return 0
+  if ! refs="$(profile_refs)"; then
+    name_kept "$base — T3 Code's settings could not be read, so its files may still be in use"
+    return 0
+  fi
+  remove_own_file "$base/.gc-stamp"
+  for dir in "$base"/*; do
+    name="${dir##*/}"
+    [[ $name =~ ^(mcp-)?[0-9a-f]{12}$ ]] && [ -d "$dir" ] && [ ! -L "$dir" ] || continue
+    if [[ $refs == *"/$name/"* ]]; then
+      name_kept "$dir — T3 Code or a planned job still starts an agent with it; take it out there, then run uninstall again"
+      continue
+    fi
+    for f in "$dir"/*.json "$dir"/*.json.*; do
+      [ -f "$f" ] && [ ! -L "$f" ] || continue
+      if [[ $f =~ \.json\.(tmp\.[0-9]+|[0-9]+\.new)$ ]]; then remove_own_file "$f"; continue; fi
+      [ "${f%.json}" != "$f" ] || continue
+      sum="$(prov_sha_file "$f" 2>/dev/null)" || sum=""
+      if [ -z "$sum" ]; then name_kept "$f — it could not be compared with what himmel wrote"
+      elif [ "${sum:0:12}" = "${name#mcp-}" ]; then remove_own_file "$f"
+      else name_kept "$f — it is not what himmel wrote there"; fi
+    done
+    remove_if_empty "$dir"
+  done
+  remove_if_empty "$base"
+}
+
 remove_own_file() {
   [ -f "$1" ] || [ -L "$1" ] || [ -p "$1" ] || return 0
   ! keep_for_index "$1" || return 0
@@ -3716,6 +3763,7 @@ else
       for _own in answered.log fallback.log today.log composed-profiles.jsonl; do remove_own_file "$_phase_log/$_own"; done
       remove_if_empty "$_phase_log"
     fi
+    remove_profile_files "$(strip_trailing_slash "$(m_path "$_ix_profiles")")"
   fi
 
   if [ "$SKIP_SETTINGS" -ne 1 ]; then
@@ -4463,6 +4511,7 @@ for _mi in "${!M_ID[@]}"; do
   esac
 done
 if [ -n "$_kept_tools" ]; then printf '%s' "$_kept_tools"; fi
+if [ -n "$_kept_changed" ]; then printf '%s' "$_kept_changed"; fi
 
 if [ "$PURGE_STATE" -eq 1 ] && [ "$HALTED" -eq 0 ] && command -v jq >/dev/null 2>&1; then
   _bundle_dir="${HIMMEL_PROVENANCE_DIR:-$HOME/.himmel}/uninstall"

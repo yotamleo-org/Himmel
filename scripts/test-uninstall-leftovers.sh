@@ -52,6 +52,26 @@ own_leftovers() {
   : > "$HOME/.himmel/state/tmp-reap.passes"
   : > "$HOME/himmel_tmp/locks/tmp-reap-cadence.lock"
   program_files "$HOME/.himmel"
+  profile_files
+}
+
+profile_file() {
+  local sum
+  sum="$(sha256sum <<<"$3")" || exit 1
+  profile_made="$HOME/.himmel/launch-profiles/$1${sum:0:12}"
+  mkdir -p "$profile_made" || exit 1
+  printf '%s\n' "$3" > "$profile_made/$2" || exit 1
+}
+
+profile_files() {
+  profile_file "" chief.json '{"a":1}'
+  profile_dir="$profile_made"
+  : > "$profile_dir/chief.json.tmp.4242"
+  : > "$profile_dir/chief.json.4242.new"
+  profile_file mcp- chief.mcp.json '{"mcpServers":{}}'
+  profile_mcp="$profile_made"
+  mkdir -p "$HOME/.himmel/launch-profiles/0123456789ab"
+  : > "$HOME/.himmel/launch-profiles/.gc-stamp"
 }
 
 program_files() {
@@ -94,6 +114,7 @@ if install_and_uninstall own_leftovers; then
   gone "a: the fast program and its folder are removed" "$HOME/.himmel/phase"
   gone "a: the rest of a cut-off download is removed" "$HOME/.himmel/.program.aB1234"
   gone "a: the program's log files and their folder are removed" "$HOME/.himmel/log"
+  gone "a: the settings files of the agent profiles and their folder are removed" "$HOME/.himmel/launch-profiles"
   if grep -q 'uv cache clean' "$X/un.out" && grep -q 'pre-commit clean' "$X/un.out" && grep -q 'uv tool uninstall' "$X/un.out"; then
     ok "a: the shared caches are named with the command that clears them"
   else bad "a: the shared caches are not named"; fi
@@ -115,6 +136,17 @@ foreign_files() {
   printf 'mine\n' > "$HOME/.himmel/phase/.call.my-notes/mine.txt"
   printf 'mine\n' > "$HOME/.himmel/.program.aB1234/mine.txt"
   printf 'mine\n' > "$HOME/.himmel/log/mine.log"
+  printf 'mine\n' > "$HOME/.himmel/launch-profiles/mine.txt"
+  printf 'mine\n' > "$profile_mcp/mine.txt"
+  mkdir -p "$HOME/.himmel/launch-profiles/my-profiles"
+  printf 'mine\n' > "$HOME/.himmel/launch-profiles/my-profiles/chief.json"
+  profile_file "" worker.json '{"b":2}'
+  profile_edited="$profile_made/worker.json"
+  printf '{"b":3}\n' > "$profile_edited"
+  profile_file "" t3.json '{"c":4}'
+  profile_t3="$profile_made/t3.json"
+  mkdir -p "$HOME/.t3/userdata"
+  printf '{"providerInstances":{"x":{"config":{"launchArgs":"--settings %s"}}}}\n' "$profile_t3" > "$HOME/.t3/userdata/settings.json"
   ln -s run.my-notes.gz "$HOME/.himmel/tmp-reap.log.d/run.12345678.gz"
 }
 new_case
@@ -143,6 +175,17 @@ if install_and_uninstall foreign_files; then
   gone "b: the program's log beside the user's file goes" "$HOME/.himmel/log/answered.log"
   there "b: the log folder keeps a foreign file" "$HOME/.himmel/log/mine.log"
   there "b: a link named like an archive stays" "$HOME/.himmel/tmp-reap.log.d/run.12345678.gz"
+  gone "b: a profile's settings file beside the user's files goes" "$profile_dir"
+  gone "b: a profile's server list beside the user's file goes" "$profile_mcp/chief.mcp.json"
+  there "b: a user's file beside it stays" "$profile_mcp/mine.txt"
+  there "b: the profiles' folder keeps a foreign file" "$HOME/.himmel/launch-profiles/mine.txt"
+  there "b: a user's folder with a file of the same name stays" "$HOME/.himmel/launch-profiles/my-profiles/chief.json"
+  there "b: a settings file the user changed stays" "$profile_edited"
+  there "b: a settings file T3 Code still starts agents with stays" "$profile_t3"
+  closing="$(sed -n '/^NOT touched/,$p' "$X/un.out")"
+  if grep -qF -- "- $profile_edited" <<<"$closing" && grep -qF -- "- ${profile_t3%/*}" <<<"$closing"; then
+    ok "b: both are named at the end"
+  else bad "b: not named at the end: $closing"; fi
 fi
 
 linked_parent() {
@@ -153,6 +196,9 @@ linked_parent() {
   ln -s "$X/home/proj/elsewhere" "$HOME/.himmel/tmp-reap.log.d" || exit 1
   program_files "$HOME/aside"
   for folder in phase .program.aB1234 log; do ln -s "$HOME/aside/$folder" "$HOME/.himmel/$folder" || exit 1; done
+  profile_files
+  mv "$HOME/.himmel/launch-profiles" "$HOME/aside/launch-profiles" || exit 1
+  ln -s "$HOME/aside/launch-profiles" "$HOME/.himmel/launch-profiles" || exit 1
 }
 new_case
 if install_and_uninstall linked_parent; then
@@ -160,6 +206,7 @@ if install_and_uninstall linked_parent; then
   there "d: nothing behind a linked program folder is removed" "$HOME/aside/phase/himmel"
   there "d: nothing behind a linked download folder is removed" "$HOME/aside/.program.aB1234/himmel"
   there "d: nothing behind a linked log folder is removed" "$HOME/aside/log/answered.log"
+  there "d: nothing behind a linked profiles folder is removed" "$HOME/aside/launch-profiles/${profile_dir##*/}/chief.json"
   there "d: uninstall leaves a linked archive folder alone" "$HOME/.himmel/tmp-reap.log.d/run.12345678.gz"
 fi
 
