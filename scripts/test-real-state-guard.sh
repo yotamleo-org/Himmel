@@ -373,6 +373,18 @@ rc=0; bash "$NOTIFY" chief "from a test" >"$TMP/n.out" 2>&1 || rc=$?
 eq "R1 the notifier's chief line from a test exits 77" "$rc" 77
 eq "R1 the refusal raises no alert" "$(calls qmd)" 0
 reset
+rc=0; BRIDGE_ROOT="$FAKE_REAL/bridge" bash "$NOTIFY" chief "from a test" >"$TMP/n.out" 2>&1 || rc=$?
+eq "R1b the chief line of a test that names the real bridge exits 77" "$rc" 77
+eq "R1b the refusal raises no alert" "$(calls qmd)" 0
+mkdir -p "$TMP/r1c-bin" "$TMP/r1c-bridge/consoles"
+printf '#!/usr/bin/env bash\nexit 77\n' >"$TMP/r1c-bin/bun"
+chmod +x "$TMP/r1c-bin/bun"
+printf '{}\n' >"$TMP/r1c-bridge/consoles/live-chief.json"
+reset
+rc=0; PATH="$TMP/r1c-bin:$PATH" BRIDGE_ROOT="$TMP/r1c-bridge" bash "$NOTIFY" chief "from a test" >"$TMP/n.out" 2>&1 || rc=$?
+eq "R1c a refused thread send keeps its 77" "$rc" 77
+eq "R1c the refusal raises no alert" "$(calls qmd)" 0
+reset
 rc=0; bash "$NOTIFY" intake K-1 "from a test" >"$TMP/n.out" 2>&1 || rc=$?
 eq "R2 the notifier's intake from a test exits 77" "$rc" 77
 eq "R2 the intake reaches no Jira CLI" "$(calls node)" 0

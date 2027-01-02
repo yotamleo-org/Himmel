@@ -12,12 +12,12 @@ alert() { bash "$ALERT" fail failure-review-route "$1" "$LOG" "$2" "$3" >/dev/nu
 
 refused_as_test() {
     local rc=0
-    bash "$HERE/../../lib/test-run-guard" check --real "$1" || rc=$?
+    bash "$HERE/../../lib/test-run-guard" check "$@" || rc=$?
     [ "$rc" = 77 ]
 }
 
 cmd_chief() {
-    local text="${1:-}" t3_rc=3
+    local text="${1:-}" t3_rc=3 target=(--real failure-route-notify-chief)
     [ -n "$text" ] || { echo "ERR failure-route-notify: chief needs a text" >&2; return 64; }
     # shellcheck source=../../lib/merge-block-alert.sh
     if . "$HERE/../../lib/merge-block-alert.sh"; then
@@ -25,10 +25,11 @@ cmd_chief() {
         MERGE_BLOCK_ALERT_TIMEOUT_SECS=25 chief_alert_t3 "$text" || t3_rc=$?
     fi
     case "$t3_rc" in
-        0) return 0 ;;
+        0|77) return "$t3_rc" ;;
         1) alert "no chief was told: $text" "the T3 send could not be confirmed" "read the digest and the router log"; return 1 ;;
     esac
-    if [ -z "${BRIDGE_ROOT:-}" ] && refused_as_test failure-route-notify-chief; then return 77; fi
+    [ -z "${BRIDGE_ROOT:-}" ] || target=(failure-route-notify-chief "$BRIDGE_ROOT")
+    if refused_as_test "${target[@]}"; then return 77; fi
     alert "no chief is live to tell: $text" "no T3 Code thread is registered as the live chief" "read the digest and the router log"
     return 1
 }
@@ -36,7 +37,7 @@ cmd_chief() {
 cmd_intake() {
     local key="${1:-}" why="${2:-}" rel jira=() out
     [ -n "$key" ] && [ -n "$why" ] || { echo "ERR failure-route-notify: intake needs a key and a why" >&2; return 64; }
-    if [ -z "${FAILURE_ROUTE_JIRA:-}" ] && refused_as_test failure-route-notify-intake; then return 77; fi
+    if [ -z "${FAILURE_ROUTE_JIRA:-}" ] && refused_as_test --real failure-route-notify-intake; then return 77; fi
     cd "$ROOT" 2>/dev/null || return 1
     # shellcheck disable=SC1091
     if . "$ROOT/scripts/lib/load-dotenv.sh" 2>/dev/null; then load_dotenv HANDOVER_DIR USER_SLUG 2>/dev/null || true; fi
