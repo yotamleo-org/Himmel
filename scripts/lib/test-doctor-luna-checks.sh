@@ -319,8 +319,10 @@ c138_row() (
     emit() { printf '%s\n' "$*"; }
     . "$ROOT/scripts/lib/doctor-luna-checks.sh" && luna_check_index_freshness
 )
-c138_now=$(($(git -C "$c138_repo" log -1 --format=%ct origin/main) + 1200))
+c138_now=$(($(git -C "$c138_repo" log -1 --format=%ct origin/main) + 1860))
 contains "6 a folder that is behind itself: the advice names the job that moves it" "$(HIMMEL_DOCTOR_NOW=$c138_now c138_row)" "station-state-pulse.sh status"
+contains "6 20 minutes behind is the normal rhythm" "$(HIMMEL_DOCTOR_NOW=$((c138_now - 660)) c138_row)" "OK C138-himmel-index-freshness"
+contains "6 31 minutes behind is WARN" "$(HIMMEL_DOCTOR_NOW=$c138_now c138_row)" "WARN C138-himmel-index-freshness"
 c138_git merge -q --ff-only origin/main
 contains "6 a folder that is up to date: the advice names the refresh of the index" "$(HIMMEL_DOCTOR_NOW=$c138_now c138_row)" "post-merge-cadence.sh status"
 printf '%s\n' 0000000000000000000000000000000000000000 > "$PMR_STATE/qmd_head_sha"
