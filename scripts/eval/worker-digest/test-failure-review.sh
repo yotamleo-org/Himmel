@@ -670,30 +670,25 @@ echo "10. the chief notice reaches a T3 chief that has no kit inbox"
 NT="$HERE/failure-route-notify.sh"; N3="$TMP/n3"; mkdir -p "$N3/consoles" "$N3/bin"
 T3ID=4842b4c3-6ad4-4f7f-b9b4-009772e580c8
 printf '{"thread":"%s"}' "$T3ID" >"$N3/consoles/live-chief.json"
-: >"$N3/sweep"
-printf '#!/usr/bin/env bash\ncat "%s/sweep"\n' "$N3" >"$N3/sweep.sh"
-printf '#!/usr/bin/env bash\nprintf "%%s|%%s\\n" "$1" "$2" >>"%s/inbox.log"\n' "$N3" >"$N3/inbox.sh"
 cat >"$N3/bin/bun" <<'EOF'
 #!/usr/bin/env bash
 [ "$3" = alert ] || exit 2
 printf '%s\n' "$(cat)" >>"$BRIDGE_ROOT/t3.log"
 exit "${T3_RC:-0}"
 EOF
-chmod +x "$N3"/*.sh "$N3/bin/bun"
+chmod +x "$N3/bin/bun"
 export CADENCE_ALERT_FILE="$N3/alerts.log" CADENCE_ALERT_DEDUPE_DIR="$N3/alert-sent" CADENCE_ALERT_SEND_FAILED_MARK="$N3/send-failed"
 notify_chief() {
   PATH="$N3/bin:$PATH" BRIDGE_ROOT="$N3" T3_SEND_BIN="$N3/bin/bun" \
-    FAILURE_ROUTE_SWEEP_CMD="$N3/sweep.sh" FAILURE_ROUTE_INBOX_SEND="$N3/inbox.sh" \
     bash "$NT" chief "$1"
 }
 notify_chief "failure-router: filed ACME-9 (denied/z)" >"$N3/out" 2>&1; rc=$?
-check "with no kit inbox, the line goes to the live T3 chief" '[ "$rc" = 0 ] && [ "$(cat "$N3/t3.log")" = "failure-router: filed ACME-9 (denied/z)" ] && [ ! -s "$N3/alerts.log" ]'
-printf 'slug=u__himmel__kit-chief session=s3 host=h age=30s status=OK\n' >"$N3/sweep"
+check "the line goes to the live T3 chief" '[ "$rc" = 0 ] && [ "$(cat "$N3/t3.log")" = "failure-router: filed ACME-9 (denied/z)" ] && [ ! -s "$N3/alerts.log" ]'
 T3_RC=1 notify_chief "failure-router: filed ACME-10 (denied/z)" >"$N3/out2" 2>&1; rc=$?
-check "an unconfirmed T3 send alerts the operator once" '[ "$rc" = 1 ] && [ ! -s "$N3/inbox.log" ] && grep -q "failure-review-route .*ACME-10" "$N3/alerts.log"'
+check "an unconfirmed T3 send alerts the operator once" '[ "$rc" = 1 ] && grep -q "failure-review-route .*ACME-10" "$N3/alerts.log"'
 mv "$N3/consoles/live-chief.json" "$N3/consoles/old-chief.t3.json"
 notify_chief "failure-router: filed ACME-11 (denied/z)" >"$N3/out3" 2>&1; rc=$?
-check "only a legacy registration may use the kit inbox" '[ "$rc" = 0 ] && [ "$(cat "$N3/inbox.log")" = "kit-chief|failure-router: filed ACME-11 (denied/z)" ] && [ "$(wc -l <"$N3/t3.log")" -eq 2 ]'
+check "with no live T3 chief the operator is alerted and no thread gets it" '[ "$rc" = 1 ] && grep -q "failure-review-route .*ACME-11" "$N3/alerts.log" && [ "$(wc -l <"$N3/t3.log")" -eq 2 ]'
 
 echo
 echo "test-failure-review:$PASS passed, $FAIL failed"

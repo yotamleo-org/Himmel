@@ -10,7 +10,7 @@
 #   3. CI-queue orphans (claudex lane): a pending CI is never an external
 #      blocker; the worker re-runs check-ci until green or red and triages a red,
 #      bounded: past 3 re-runs or 90 min (or zero checks) it posts BLOCKED
-#      ci-pending and takes the uncapped inbox hold.
+#      ci-pending and ends the turn; nothing wakes it.
 # Docs-only reads. PLATFORM GUARD: Bash 3.2, grep/tr only.
 set -uo pipefail
 
@@ -104,11 +104,11 @@ if has "$CLAUDEX" 'at most 3 +`?DEADLINE-PENDING`? re-runs or 90 minutes[^.]*BLO
 else
     fail "claudex preface: the CI wait is bounded and escalates as BLOCKED ci-pending"
 fi
-if has "$CLAUDEX" 'BLOCKED ci-pending[^.]*take the inbox hold below' &&
-   has "$CLAUDEX" 'Re-arm 30-minute windows until a resolving ruling arrives, with no cap'; then
-    pass "claudex preface: BLOCKED ci-pending takes the uncapped hold"
+if has "$CLAUDEX" 'BLOCKED ci-pending[^.]*end the turn as above' &&
+   ! has "$CLAUDEX" 'inbox-follow'; then
+    pass "claudex preface: BLOCKED ci-pending ends the turn and waits for no message"
 else
-    fail "claudex preface: BLOCKED ci-pending takes the uncapped hold"
+    fail "claudex preface: BLOCKED ci-pending ends the turn and waits for no message"
 fi
 if has "$CLAUDEX" 'no checks registered[^.]*escalate the same way at once'; then
     pass "claudex preface: zero reported checks escalates at once, no wait"

@@ -46,13 +46,6 @@ esac
 STUB
 chmod +x "$WORK/bin/gh"
 
-cat > "$WORK/inbox-send" <<'STUB'
-#!/usr/bin/env bash
-[ -z "${STUB_SEND_SLEEP:-}" ] || sleep "$STUB_SEND_SLEEP"
-printf '%s\n' "$*" >> "$STUB_SENT_LOG"
-STUB
-chmod +x "$WORK/inbox-send"
-
 mkdir -p "$WORK/docs"
 DOC="$WORK/docs/ACME-5969-N2362-succession-wake-once-2026-10-16.md"
 printf '# worker\n- PR: feat/acme-5969-succession-wake-once-b\n' > "$DOC"
@@ -60,11 +53,8 @@ MAN="$WORK/fleet.json"
 printf '{"schema":1,"workers":[{"doc":"%s","label":"N2362"}]}\n' "$DOC" > "$MAN"
 
 export PATH="$WORK/bin:$PATH"
-export STUB_FIX="$FIX" STUB_SENT_LOG="$WORK/sent.log"
+export STUB_FIX="$FIX"
 export PR_STALL_NOW="2026-10-17T01:10:00Z"
-export PR_STALL_INBOX_SEND="$WORK/inbox-send"
-export XDG_RUNTIME_DIR="$WORK/run"
-mkdir -p "$XDG_RUNTIME_DIR"
 export HIMMEL_QUOTA_DIR="$WORK/quota"
 
 READTOK=ghp_READTOKEN0123456789
@@ -103,11 +93,8 @@ out="$(STUB_GH_FAIL=1 run)"; rc=$?
 check "gh failure exits 3" "3" "$rc"
 has "gh failure prints STALL-UNKNOWN" '^STALL-UNKNOWN gh failed' "$out"
 
-: > "$WORK/sent.log"
-run --notify > /dev/null
-run --notify > /dev/null
-check "--notify twice sends once (2887 only; 9003 has no worker)" "1" "$(wc -l < "$WORK/sent.log" | tr -d ' ')"
-has "notify targets the worker and names the action" '^ACME-5969-N2362-succession-wake-once-2026-10-16 .*merge' "$(cat "$WORK/sent.log")"
+run --notify > /dev/null; rc=$?
+check "--notify is refused as an unknown option" "2" "$rc"
 
 F="$WORK/failing"; mkdir -p "$F"; cp "$FIX/run-list.json" "$F/"
 chk() { jq -n --arg n "$1" --arg s "$2" --arg c "$3" --arg at "2026-10-17T00:$4:00Z" \
@@ -124,7 +111,7 @@ mkpr 9102 MERGEABLE CLEAN "$(chk lint COMPLETED SUCCESS 10)" "$(chk gone COMPLET
 mkpr 9103 MERGEABLE UNSTABLE "$(chk lint COMPLETED FAILURE 10)" "$(chk plan IN_PROGRESS '' 50)"
 mkpr 9104 MERGEABLE CLEAN "$(chk lint COMPLETED SUCCESS 40)" "$(chk lint COMPLETED FAILURE 10)"
 mkpr 9105 CONFLICTING DIRTY "$(chk lint COMPLETED FAILURE 10)"
-frun() { STUB_FIX="$F" run "$@"; }
+frun() { STUB_FIX="$F" run; }
 
 out="$(frun)"
 has "failed check on a mergeable PR is failing" '^STALL 9101 failing - 1 check\(s\) failed: lint ' "$out"
@@ -132,27 +119,6 @@ hasnt "passing, cancelled and skipped checks are not failing" '^STALL 9102' "$ou
 hasnt "a failure with a check still running is not failing" '^STALL 9103' "$out"
 hasnt "failed then passed on rerun is not failing" '^STALL 9104' "$out"
 has "conflict comes before failing" '^STALL 9105 conflict - .* also=failing$' "$out"
-
-rm -f "$XDG_RUNTIME_DIR/himmel-chief/pr-stall.sent"
-: > "$WORK/sent.log"
-frun --notify > /dev/null
-check "unmapped without --chief sends nothing" "0" "$(wc -l < "$WORK/sent.log" | tr -d ' ')"
-frun --notify --chief chief-x > /dev/null
-check "--chief sends once per unmapped conflict and failing PR" "2" "$(grep -c '^chief-x ' "$WORK/sent.log")"
-has "--chief names the failing PR" '^chief-x PR 9101 is stuck \(failing\)' "$(cat "$WORK/sent.log")"
-frun --notify --chief chief-x > /dev/null
-check "--chief second run sends nothing" "2" "$(wc -l < "$WORK/sent.log" | tr -d ' ')"
-
-mkpr 2887 CONFLICTING DIRTY "$(chk lint COMPLETED SUCCESS 10)"
-rm -f "$XDG_RUNTIME_DIR/himmel-chief/pr-stall.sent"
-: > "$WORK/sent.log"
-frun --notify --chief chief-x > /dev/null
-has "an unmapped conflict goes to the chief first" '^chief-x PR 2887 ' "$(cat "$WORK/sent.log")"
-jq '.headRefName="feat/acme-5969-succession-wake-once-b"' "$F/pr-2887.json" > "$F/t" && mv "$F/t" "$F/pr-2887.json"
-: > "$WORK/sent.log"
-frun --notify --chief chief-x > /dev/null
-has "a mapped PR still goes to its worker" '^ACME-5969-N2362-[^ ]+ PR 2887 ' "$(cat "$WORK/sent.log")"
-hasnt "a mapped PR is not sent to the chief" '^chief-x PR 2887 ' "$(cat "$WORK/sent.log")"
 
 F="$WORK/same-name"; mkdir -p "$F"; cp "$FIX/run-list.json" "$F/"
 mkpr 9106 MERGEABLE UNSTABLE "$(chk lint COMPLETED FAILURE 10 101)" "$(chk lint COMPLETED SUCCESS 40 102)"
@@ -196,72 +162,11 @@ out="$(STUB_VIEW_FAIL=9201 frun)"; rc=$?
 has "a cut list that cannot be read whole is unknown" '^STALL 9201 unknown - ' "$out"
 check "and the PRs after it are still reported, exit 0" "0:1" "$rc:$(printf '%s\n' "$out" | grep -c '^STALL 9202 failing ')"
 
-F="$WORK/one-per-head"; mkdir -p "$F"; cp "$FIX/run-list.json" "$F/"
-rm -f "$XDG_RUNTIME_DIR/himmel-chief/pr-stall.sent"
-: > "$WORK/sent.log"
-mkpr 9108 MERGEABLE UNSTABLE
-frun --notify --chief chief-x > /dev/null
-has "a PR without checks is told to the chief" '^chief-x PR 9108 is stuck \(no-ci\)' "$(cat "$WORK/sent.log")"
-mkpr 9108 MERGEABLE UNSTABLE "$(chk lint COMPLETED FAILURE 10)"
-frun --notify --chief chief-x > /dev/null; rc=$?
-check "a new class at the same head is not told to the chief again" "0:1" "$rc:$(wc -l < "$WORK/sent.log" | tr -d ' ')"
-jq '.headRefOid="1111111111111111111111111111111111111111"' "$F/pr-9108.json" > "$F/t" && mv "$F/t" "$F/pr-9108.json"
-frun --notify --chief chief-x > /dev/null
-has "the same PR at a new head is told again" '^chief-x PR 9108 is stuck \(failing\)' "$(cat "$WORK/sent.log")"
-rm -f "$XDG_RUNTIME_DIR/himmel-chief/pr-stall.sent"
-: > "$WORK/sent.log"
-printf '{' > "$WORK/broken.json"
-printf '{"workers":true}' > "$WORK/no-list.json"
-printf '{"workers":["x"]}' > "$WORK/bad-entry.json"
-printf '{"workers":[{"label":"x"}]}' > "$WORK/no-doc.json"
-printf '{"workers":[{"doc":"x.md","label":{}}]}' > "$WORK/bad-label.json"
-for m in none broken no-list bad-entry no-doc bad-label; do
-    err="$(frun --manifest "$WORK/$m.json" --notify --chief chief-x)"
-    check "an owner list that cannot be read ($m) tells the chief nothing" "0" "$(wc -l < "$WORK/sent.log" | tr -d ' ')"
-    has "and says so ($m)" 'cannot read the manifest' "$err"
-done
-bash "$PS" --chief --notify > /dev/null 2>&1; rc=$?
-check "an option in place of the --chief session is a usage error" "2" "$rc"
-
-mkdir -p "$WORK/noflock"
-for cmd in bash cat cut date dirname grep jq mkdir rm rmdir sed sleep stat; do
-    ln -s "$(command -v "$cmd")" "$WORK/noflock/$cmd"
-done
-ln -s "$WORK/bin/gh" "$WORK/noflock/gh"
-check "isolated PATH has no flock" "1" "$(PATH="$WORK/noflock" command -v flock >/dev/null 2>&1; printf '%s' "$?")"
-rm -f "$XDG_RUNTIME_DIR/himmel-chief/pr-stall.sent"
-: > "$WORK/sent.log"
-PATH="$WORK/noflock" STUB_SEND_SLEEP=1 run --notify > "$WORK/notify-1" &
-p1=$!
-PATH="$WORK/noflock" STUB_SEND_SLEEP=1 run --notify > "$WORK/notify-2" &
-p2=$!
-wait "$p1"; r1=$?
-wait "$p2"; r2=$?
-check "no-flock concurrent notifying runs exit 0" "0:0" "$r1:$r2"
-check "no-flock concurrent notifying runs send exactly once" "1" "$(wc -l < "$WORK/sent.log" | tr -d ' ')"
-check "no-flock notify releases its lock" "no" "$([ -d "$XDG_RUNTIME_DIR/himmel-chief/pr-stall.lock.d" ] && printf yes || printf no)"
-for lease in "$$.$(date -u +%s)" "2147483647.$(date -u +%s)" "$$.0"; do
-    rm -f "$XDG_RUNTIME_DIR/himmel-chief/pr-stall.sent"
-    : > "$WORK/sent.log"
-    mkdir -p "$XDG_RUNTIME_DIR/himmel-chief/pr-stall.lock.d"
-    : > "$XDG_RUNTIME_DIR/himmel-chief/pr-stall.lock.d/$lease"
-    PATH="$WORK/noflock" run --notify > /dev/null
-    want=1; case "$lease" in "$$."*) [ "${lease#*.}" = 0 ] || want=0 ;; esac
-    check "no-flock notify respects live leases and takes dead/expired leases ($lease)" "$want" "$(wc -l < "$WORK/sent.log" | tr -d ' ')"
-    rm -rf "$XDG_RUNTIME_DIR/himmel-chief/pr-stall.lock.d"
-done
-
 printf '# worker\n- PR: feat/acme-5969-succession-wake-once-b-extra\n' > "$DOC"
 out="$(run)"
 hasnt "a doc naming a longer branch does not own 2887" '^STALL 2887 conflict N2362 ' "$out"
 has "the unowned 2887 is listed with worker -" '^STALL 2887 conflict - ' "$out"
 printf '# worker\n- PR: feat/acme-5969-succession-wake-once-b\n' > "$DOC"
-
-: > "$WORK/sent.log"
-: > "$WORK/no-runtime" || exit 1
-out="$(XDG_RUNTIME_DIR="$WORK/no-runtime/child" run --notify)"; rc=$?
-check "unwritable notify state lists without sending, exit 0" "0:0" "$rc:$(wc -l < "$WORK/sent.log" | tr -d ' ')"
-has "unwritable notify state says so" 'cannot take the notify lock' "$out"
 
 qplant() {
     local now; now=$(date +%s)
