@@ -75,7 +75,7 @@ main() {
 
   if [ -n "$reasons" ]; then
     printf -v now '%(%F_%T)T' -1
-    printf '%s fleet-slice-exec: WARN cpuslice=FAIL:%s - launching unthrottled\n' "$now" "$reasons" 2>/dev/null >> "$log"  # swallow-ok: a missing log must not stop the launch
+    printf '%s fleet-slice-exec: WARN cpuslice=FAIL:%s - launching unthrottled\n' "$now" "$reasons" 2>/dev/null >> "$log"
   fi
   exec "$@"
 }

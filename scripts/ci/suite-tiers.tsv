@@ -421,6 +421,9 @@ scripts/handover/chief-kit/test-queue-prune.sh	local	behaviour suite, new
 scripts/handover/chief-kit/test-read-version.sh	pr	trust-path
 scripts/handover/chief-kit/test-ready-check-b.sh	pr	trust-path
 scripts/handover/chief-kit/test-ready-check-c.sh	pr	trust-path
+scripts/handover/chief-kit/test-ready-check-c-b.sh	pr	trust-path
+scripts/handover/chief-kit/test-ready-check-c-c.sh	pr	trust-path
+scripts/handover/chief-kit/test-ready-check-c-d.sh	pr	trust-path
 scripts/handover/chief-kit/test-ready-check-d.sh	pr	trust-path
 scripts/handover/chief-kit/test-ready-check-e.sh	pr	trust-path
 scripts/handover/chief-kit/test-ready-check-h.sh	pr	trust-path

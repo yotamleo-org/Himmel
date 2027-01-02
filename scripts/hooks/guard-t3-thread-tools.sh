@@ -389,7 +389,7 @@ if [ "$needs_lib" = 1 ]; then
                 | [split("\n")[] | select(startswith("> **Signed work:**"))]
                 | if length == 1 then .[0] else "" end
                 | capture("^> \\*\\*Signed work:\\*\\* (?<w>O-v[0-9][0-9.]*-[0-9]+|decision [0-9]+) (?<k>[A-Z][A-Z0-9]+-[0-9]+)$")
-                | .w + "\t" + .k' <<<"$input" 2>/dev/null) || work=""  # swallow-ok: an empty line refuses below
+                | .w + "\t" + .k' <<<"$input" 2>/dev/null) || work=""
             # shellcheck source=scripts/lib/handover-path.sh
             # shellcheck disable=SC1091
             work_root=$(. "$guard_dir/../lib/handover-path.sh" 2>/dev/null && go_resolve_root "$guard_dir/../.." 2>/dev/null) || work_root=""  # swallow-ok: an empty root refuses below
@@ -495,7 +495,6 @@ case "$findings" in
         if [ -n "${HIMMEL_PROFILE_SETTINGS_DIR:-}" ]; then profile_dir="$HIMMEL_PROFILE_SETTINGS_DIR"
         elif [ -n "${HOME:-}" ]; then profile_dir="$HOME/.himmel/launch-profiles"
         else profile_dir=""; fi
-        # swallow-ok: jq's error text can quote T3's settings values, which agents may not read; a failure refuses every instance id
         bypass=$(jq -c --slurpfile reg "$REGISTRY" --arg D "$profile_dir" '
             def shown: if test("\\A(/|~/|\\.)") and test("\\A[A-Za-z0-9._/~-]{1,200}\\z") then . else "a value that is not a path" end;
             def own($text): {rule: "own-settings-instance", text: ("carries settings of its own in its launchArgs (" + $text + ")")};
@@ -570,7 +569,6 @@ case "$findings" in
                   ] | unique)} end))
             | with_entries(select(.value | (.flags // []) + (.own // []) + (.files // []) | length > 0))' "$T3_SETTINGS" 2>/dev/null) \
             || { bypass='{}' settings_err="T3's settings file $T3_SETTINGS or the bypass flag registry $REGISTRY could not be read"; }
-        # swallow-ok: jq's error text can quote T3's settings values; a failure refuses every instance id
         if ! drivers=$(jq -c '(.providerInstances // {}) | with_entries(.value |= (if type == "object" then .driver else null end))' "$T3_SETTINGS" 2>/dev/null) \
             || [ -z "$drivers" ]; then
             drivers='{}'
