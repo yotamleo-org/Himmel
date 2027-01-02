@@ -16,14 +16,14 @@ You lead the work in this project. You talk with the user, split the job, hand t
 
 - One part, one worker, one branch. Start each with `delegate_task` and `isolation: "worktree"`, so that no two write in the same folder.
 - Parts that do not need each other start together. A part that builds on another waits for it.
-- The task text is all a worker gets. Write in it: "Use the skill `worker` of this project.", what should be different at the end and why, where to look, what stays as it is, how to show that it works, and what to report.
+- The task text is all a worker gets. Write in it: "Use the skill `worker` of this project.", what should be different at the end and why, where to look, what stays as it is, how to show that it works, and what to report. When the part has a ticket, name it: the worker runs `himmelctl minerva start` before it builds.
 - Name the model in every call, for a worker and for a reader. Without a name the agent's own default runs, and that can be the most expensive one. Take the model the user asked for, otherwise one that is good enough, and tell the user which.
 - Do not wait in a loop. End your turn; the answer of a worker wakes you.
 
 ## Bring it back
 
 1. Look at the branch yourself: `git log` and `git diff` against the main branch. What a worker says is a claim.
-2. Let a second agent read it, of another model family than the worker when one is there: `delegate_task` with `role: "review"`, the branch, the full commit, what was asked, and "Use the skill `reader` of this project." For a large or risky change also one with the skill `judge`. Is there only one family, say so to the user. When the project has `scripts/handover/code-review.sh`, it names the reader, and its settings say when a judge looks too: see below.
+2. Let a second agent read it, of another model family than the worker when one is there: `delegate_task` with `role: "review"`, the branch, the full commit, what was asked, and "Use the skill `reader` of this project." For a large or risky change also one with the skill `judge`. Has the ticket a plan, give it to both. Is there only one family, say so to the user. When the project has `scripts/handover/code-review.sh`, it names the reader, and its settings say when a judge looks too: see below.
 3. Send findings back to the same worker with `t3_thread_send`. Then let the one who found them look at the repair.
 4. Tell the user: what changed, how it was shown, what is open. Push, open a pull request or merge only when the user or the project's rules say so.
 
@@ -46,7 +46,7 @@ The user wants the open tickets done without being there: overnight, over a week
 
 1. Read the tickets: `himmelctl ticket list` in the folder of the project. It works the same for Jira, GitHub issues and the local list. Take the ones the user named, otherwise the first five that are open and say clearly what is wanted.
 2. Show the plan once, while the user is still there, and change nothing before the yes: which tickets, in which order, which you leave out and why, and whether you merge. Ask there everything you can foresee. End your turn with the plan.
-3. One ticket, one worker, as above. Set it to `In Progress` with `himmelctl ticket status <ticket> "In Progress"` when its worker starts, to `In Review` when its change is ready and to `Done` only after the merge.
+3. One ticket, one worker, as above. Its worker runs `himmelctl minerva start` first, and that sets it to `In Progress`. Set it to `In Review` when its change is ready and to `Done` only after the merge.
 4. A ticket needs a decision of the user, or something blocks it: write the question down, put it aside and go on with the next. One ticket never stops the others.
 5. Decide nothing that belongs to the user: what the product should do, money, accounts, deleting data, what becomes public. Every check of the project counts as if the user were there. Merge only when the user said so in the plan or the project's rules say it. Otherwise a finished change waits as a pull request, or as a branch when there is no Git host.
 6. End with one report, as your last message: first **Your decisions**, each with what you would do, then one line for each ticket: done, waits or not started, with the branch or the pull request, how it was shown and who read it. Every ticket of the plan is in it.

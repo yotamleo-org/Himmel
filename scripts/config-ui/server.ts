@@ -21,7 +21,7 @@ import { ActionError, buildTable, loadRegistries, resolveAction, type Resolved }
 import { shellLine } from "./public/render.js";
 import { acquireLock, groupAlive, lockLive, runChild, type Busy, type Lock } from "./lock";
 import { readFreshness, recordUiBuild } from "./freshness";
-import { readBank, readDesk, readLegs, readMode, readMonitoring, readPromptCache, readStateHealth } from "./health-sources";
+import { readBank, readDesk, readMode, readMonitoring, readPromptCache, readStateHealth } from "./health-sources";
 import { readRagEvalRows } from "./rag-eval";
 import { lookOn, looks, mayLook } from "./look";
 import { readQuota } from "./quota-sources";
@@ -292,7 +292,7 @@ export type ServerOpts = {
   root?: string; projectRoot?: string; now?: () => number; actionTimeoutMs?: number; reprobeBudgetMs?: number; feedWaitMs?: number; feedTimeoutMs?: number; verifyTimeoutMs?: number; remoteTimeoutMs?: number;
   noIdle?: boolean; fleetTtlMs?: number; fleetMaxAgeMs?: number;
   readOnly?: boolean; lookOn?: () => boolean; steps?: Step[];
-  legsScript?: string; legsTimeoutMs?: number; fleetScript?: string; aguiPollMs?: number; aguiIdleMs?: number; aguiMaxMs?: number; aguiDist?: string; aguiWeb?: string;
+  fleetScript?: string; aguiPollMs?: number; aguiIdleMs?: number; aguiMaxMs?: number; aguiDist?: string; aguiWeb?: string;
 };
 type Preview = Resolved & { expires: number };
 type Probe = Record<string, { installed: string; health: string }>;
@@ -1231,14 +1231,13 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       }
       if (path === "/api/health") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
-        const [bank, workers, monitoring, stateHealth, freshness] = await Promise.all([
+        const [bank, monitoring, stateHealth, freshness] = await Promise.all([
           Promise.resolve(readBank(env)),
-          readLegs(opts.legsScript ?? join(CHECKOUT, "scripts/config-ui/workers.sh"), env, opts.legsTimeoutMs),
           readMonitoring(env),
           readStateHealth(env.HIMMEL_REPO || stationRoot(root), env),
           readFreshness(env.HIMMEL_REPO || stationRoot(root), env),
         ]);
-        return json(redactOut({ bank, workers, monitoring, stateHealth, freshness, promptCache: readPromptCache(env), mode: readMode(root, mergedSettings(root, env)) }));
+        return json(redactOut({ bank, monitoring, stateHealth, freshness, promptCache: readPromptCache(env), mode: readMode(root, mergedSettings(root, env)) }));
       }
       if (path === "/api/bank") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
