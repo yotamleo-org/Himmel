@@ -181,7 +181,7 @@ function fileWrite(name, value, ctx) {
     try {
       for (const config of files) {
         const bytes = value === null ? fs.readFileSync(config) : null;
-        behaviourConfig.upsertConfEntries(config, value === null ? [] : [[name, value]], [name]);
+        behaviourConfig.upsertConfEntries(config, value === null ? [] : [[name, value]], [name], settingsHistory.stationDir(ctx));
         if (bytes) saved.push([config, bytes]);
       }
     } catch (err) {
