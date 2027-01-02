@@ -384,7 +384,7 @@ steps_sum="$(grep -oE 'step_run [a-z_]+ [0-9]+' "$SCRIPT" | sort -u | awk '{ if 
 # shellcheck disable=SC2016
 to_sum="$(grep -oE '"\$TO" [0-9]+' "$SCRIPT" | awk '{ s += $2 } END { print s + 0 }')"
 unit_to="$(sed -n 's/^TimeoutStartSec=//p' "$REPO_ROOT/scripts/station-ops/units/himmel-station-pulse.service")"
-check "15 the budgets the script spends sum to the worst case of 4260 s" "$((steps_sum + to_sum))" 4260
+check "15 the budgets the script spends sum to the worst case of 4200 s" "$((steps_sum + to_sum))" 4200
 check "15 the service timeout covers the summed step budgets, heal and sync both" "$([ "${unit_to:-0}" -ge "$((steps_sum + to_sum))" ] && echo yes || echo no)" yes
 
 rm -f "$SC_DOWN" "$SC_ENABLED"; bash "$SCRIPT" arm >/dev/null 2>&1; : > "$SC_FAIL_DISABLE"
@@ -855,6 +855,10 @@ fresh; DRIFT_RC=124 run_pulse; unknown_day "a ticket check cut off by its time l
 fresh; DRIFT_RC=1 run_pulse; unknown_day "a ticket check that died without rows" ticket_drift yes
 fresh; PULSE_RUN_LIMIT=0 run_pulse; unknown_day "a run with too little time left" ticket_drift no
 lacks "35 and that run starts no ticket check" "$calls" "run-drift "
+lacks "35 nor the use per ticket, which never makes a run longer" "$calls" "ticketuse"
+contains "35 and it says why" "$(cat "$H/ticket_use.json" 2>/dev/null)" "skipped:too-little-time"
+fresh; run_pulse
+check "35 the use per ticket starts only after the ticket check" "$(printf '%s\n' "$calls" | grep -oE '^(run-drift|ticketuse) ' | tr -d ' ' | tr '\n' ' ')" "run-drift ticketuse "
 fresh; ALERT_RC=1 DRIFT_RC=1 DRIFT_OUT="$WRONG" run_pulse
 check "35 a finding that was not delivered does not use up the day" "$rc:$([ -e "$D/ticket_drift.day" ] && echo yes || echo no)" "1:no"
 limit="$(sed -n 's/^RUN_LIMIT=.*:-\([0-9]*\)}"$/\1/p' "$SCRIPT")"

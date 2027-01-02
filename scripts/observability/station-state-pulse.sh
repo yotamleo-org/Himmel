@@ -15,7 +15,7 @@ TO="${PULSE_TIMEOUT:-timeout}"
 ALERT="${PULSE_ALERT:-$HERE/../luna/cadence-alert.sh}"
 LOG="$STATE_DIR/state-pulse.log"
 RETRY_HELD_SECONDS=2700
-STEPS="node_health station_sync station_heal jira_copy owe_spool usage ticket_use chief_load board_json branch_list unsigned_designs ticket_drift"
+STEPS="node_health station_sync station_heal jira_copy owe_spool usage chief_load board_json branch_list unsigned_designs ticket_drift ticket_use"
 DAILY_DIR="$STATE_DIR/daily"
 RUN_LIMIT="${PULSE_RUN_LIMIT:-2950}"
 PATH_RE='^/[A-Za-z0-9._/@+-]+$'
@@ -383,13 +383,14 @@ step_usage() {
 }
 
 step_ticket_use() {
-    local repo="$1" use bun
+    local repo="$1" secs=60 use bun
+    if [ $((SECONDS + secs)) -gt "$RUN_LIMIT" ]; then step_skip ticket_use "too-little-time"; return 0; fi
     use=("${PULSE_TICKET_USE:-}")
     if [ -z "${use[0]}" ]; then
         if ! bun="$(resolve_bun)"; then step_skip ticket_use "no-bun"; return 0; fi
         use=("$bun" run "$repo/scripts/config-ui/ticket-use.ts")
     fi
-    step_run ticket_use 60 env HIMMEL_USAGE_STORE="${HIMMEL_USAGE_STORE:-$STATE_DIR/usage}" nice -n 10 "${use[@]}" --budget-seconds 30
+    step_run ticket_use "$secs" env HIMMEL_USAGE_STORE="${HIMMEL_USAGE_STORE:-$STATE_DIR/usage}" nice -n 10 "${use[@]}" --budget-seconds 30
 }
 
 step_chief_load() {
@@ -622,12 +623,12 @@ run_body() {
     step_jira_copy "$repo"
     step_spool "$repo" "$bucket" "$stem"
     step_usage "$repo"
-    step_ticket_use "$repo"
     step_chief_load "$repo" "$bucket"
     step_board "$repo" "$doc"
     step_branch_list "$repo"
     step_unsigned "$repo"
     step_ticket_drift "$repo"
+    step_ticket_use "$repo"
     step_coderabbit "$repo"
     if [ -n "$FAILED" ]; then
         echo "station-state-pulse: FAILED $FAILED" >&2
