@@ -740,7 +740,7 @@ agy_run() { env T3_PI_PROFILES=alpha PI_STUB=2 "$@" bash "$GEN" --apply --settin
 fresh_as
 out="$(agy_run STUB_RC=0)"; rc=$?
 expect_eq "R1 an ok home is registered: rc 0" "$rc" 0
-expect_eq "R1 antigravity_design is an antigravity driver instance" "$(jq -c '.providerInstances.antigravity_design' "$AS")" '{"driver":"antigravity","displayName":"Antigravity (design)","enabled":true,"environment":[{"name":"HIMMEL_CONSOLE_LEG","value":"1"},{"name":"TMPDIR","value":"'"$TD"'/session.t3-antigravity_design"}]}'
+expect_eq "R1 antigravity_design is an antigravity driver instance" "$(jq -c '.providerInstances.antigravity_design' "$AS")" '{"driver":"antigravity","displayName":"Antigravity (design)","enabled":true,"environment":[{"name":"HIMMEL_CONSOLE_LEG","value":"1"},{"name":"HIMMEL_REPO","value":"'"$(cd "$(dirname "$GEN")/../.." && pwd -P)"'"},{"name":"TMPDIR","value":"'"$TD"'/session.t3-antigravity_design"}]}'
 expect_eq "R1 the check ran under the settings file's T3 home, not the ambient one" "$(cat "$T/stub.home" 2>/dev/null)" "$T/t3"
 expect_eq "R1 the Claude entries are still written" "$(jq -r '.providerInstances|has("claudeAgent_alpha")' "$AS")" true
 

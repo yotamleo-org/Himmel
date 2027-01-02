@@ -484,8 +484,9 @@ done
 assert_deny "invoke_subagent refused when the session is peer-tainted, whatever the Workspace" "peer-taint-gate" \
     "$(make_pre invoke_subagent "$(ws_args general branch)")" HOME="$TAINT_HOME"
 
+start_answer_ok() { [ ! -s "$1" ] || jq -es 'length == 1 and (.[0] | keys == ["injectSteps"] and (.injectSteps | length == 1))' "$1" >/dev/null; }
 run_adapter "$(jq --arg c "$WT_REPO" '.cwd = $c' "$FIX/session-start.json")" >"$TMP/last.out"; rc_ss=$?
-if [ "$rc_ss" -eq 0 ] && [ ! -s "$TMP/last.out" ]; then ok "SessionStart exits 0 cleanly"; else bad "SessionStart (rc=$rc_ss out=<$(cat "$TMP/last.out")>)"; fi
+if [ "$rc_ss" -eq 0 ] && start_answer_ok "$TMP/last.out"; then ok "SessionStart exits 0 cleanly"; else bad "SessionStart (rc=$rc_ss out=<$(cat "$TMP/last.out")>)"; fi
 
 out_post="$(run_adapter "$(jq --arg c "$WT_REPO" '.cwd = $c' "$FIX/post-run-command.json")")"; rc_post=$?
 if [ "$rc_post" -eq 0 ] && [ "$out_post" = "{}" ]; then ok "PostToolUse exits 0 with {}"; else bad "PostToolUse (rc=$rc_post out=<$out_post>)"; fi
@@ -521,7 +522,7 @@ run_adapter "$(dd_post call_dd_third)" HOME="$DD_HOME" >"$TMP/last.out"
 if [ -d "$dd_old" ]; then ok "a tool call does not clean up old call marks"; else bad "a tool call searched the call marks and removed an old one"; fi
 run_adapter "$(jq --arg c "$WT_REPO" '.cwd = $c' "$FIX/session-start.json")" HOME="$DD_HOME" >"$TMP/last.out"
 dd_left="$(find "$DD_HOME/.himmel/state/agy-call-dedupe" -name '*call_dd_*' | grep -c .)"
-if [ ! -d "$dd_old" ] && [ "$dd_left" -eq 3 ] && [ ! -s "$TMP/last.out" ]; then ok "a session's start removes the old call marks and keeps the new ones"; else bad "after a session's start $dd_left call marks are left, wanted the 3 new ones"; fi
+if [ ! -d "$dd_old" ] && [ "$dd_left" -eq 3 ] && start_answer_ok "$TMP/last.out"; then ok "a session's start removes the old call marks and keeps the new ones"; else bad "after a session's start $dd_left call marks are left, wanted the 3 new ones"; fi
 
 DD_BAD="$TMP/dd-bad-home"
 mkdir -p "$DD_BAD/.himmel/peer-bridge" "$DD_BAD/.config/himmel/peer-bridge"
