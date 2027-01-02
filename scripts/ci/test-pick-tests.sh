@@ -391,10 +391,10 @@ cat > "$reads/scripts/t/test-odd.sh" << 'TEXT'
 HERE="$(cd "$(dirname "$0")" && pwd)"
 odd=$(sed 's,/t$,,' <<< "$HERE")
 further="$odd/lib"
-cat "$odd/pages/a.txt" "$further/pages/b.txt" "$odd/two.md" "$odd/Plainfile"
+cat "$odd/pages/a.txt" "$further/pages/b.txt" "$odd/two.md" "$odd/Plainfile" "$odd/top.cfg"
 TEXT
 git -C "$reads" add -A
-want=$(printf 'scripts/t/test-odd.sh\t%s\tdocs/%s\n' "\$further/pages/b.txt" pages/b.txt "\$odd/Plainfile" Plainfile "\$odd/pages/a.txt" pages/a.txt "\$odd/two.md" two.md)
+want=$(printf 'scripts/t/test-odd.sh\t%s\t%s\n' "\$further/pages/b.txt" docs/pages/b.txt "\$odd/Plainfile" docs/Plainfile "\$odd/pages/a.txt" docs/pages/a.txt "\$odd/top.cfg" top.cfg "\$odd/two.md" docs/two.md)
 if got=$(unclear "$reads") && [ "$got" = "$want" ]; then pass "a new test that reads a file in a way the picker cannot follow is reported"; else fail "a path that cannot be followed gave '$got'"; fi
 if got=$(unclear "$repo") && [ -z "$got" ]; then
     pass "no test reads a file in a way the picker cannot follow"

@@ -207,7 +207,7 @@ if base and not unclear:
 
 ends = defaultdict(set)
 for path in blobs if unclear else ():
-    for at in range(1, path.count("/") + 1):
+    for at in range(0 if "/" not in path else 1, path.count("/") + 1):
         ends[path.split("/", at)[-1]].add(path)
 names_in = defaultdict(set)
 for path in blobs.keys() | changed:
@@ -229,7 +229,7 @@ for path, content in text.items():
     reads[path] |= {p for p in places if p != path and (p in blobs or p in changed)}
     for name, rest in sorted(behind) if unclear and TEST.search(path) else ():
         end = ends[rest[1:]] if rest.split("/")[1] not in folders else ()
-        if name in lost and len(end) == 1 and not ASIDE.search(min(end)) and min(end) not in reads[path] and min(end) not in content:
+        if name in lost and len(end) == 1 and not ASIDE.search(min(end)) and min(end) not in reads[path] and ("/" not in min(end) or min(end) not in content):
             doubts.append((path, "$" + name + rest, min(end)))
 if unclear:
     for doubt in doubts:
