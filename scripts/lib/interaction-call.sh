@@ -798,7 +798,7 @@ interaction_call() {
     fi
     _IC_NCAP=0 _IC_UNTERM=0 _IC_CAPOK=0 _CAPL=()
     if [ "$started" -eq 1 ]; then
-        _ic_budget 1 5
+        _ic_budget 4 5
         if [ "$_IC_B" -ge 1 ]; then
             _IC_OUT=""
             _ic_bounded "$_IC_B" 1 _ic_step_capread "$_IC_DIRPATH/cap" "$_IC_DIRPATH/cap.copy" "$_IC_DIRPATH/cap.state" || true
