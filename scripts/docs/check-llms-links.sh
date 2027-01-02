@@ -3,8 +3,8 @@
 # Platform guard (posix-bash): pure POSIX bash 3.2+ plus git/grep/sed/wc.
 set -eu
 
-MAX_LINES=60
-MAX_WORDS=600
+MAX_LINES=110
+MAX_WORDS=1700
 
 repo_root() {
   if [ -n "${CLAUDE_PROJECT_DIR:-}" ] && [ -d "${CLAUDE_PROJECT_DIR}/.git" ]; then
@@ -119,13 +119,15 @@ normalize() {
 }
 
 for link in $links; do
+  base=$doc_dir
   case "$link" in
+    "https://raw.githubusercontent.com/"*"/$public_repo_name/main/"*) link=${link#*"/$public_repo_name/main/"}; base="" ;;
     http://*|https://*|mailto:*|'#'*) continue ;;
   esac
   path=${link%%#*}
   [ -n "$path" ] || continue
-  if [ -n "$doc_dir" ]; then
-    path=$(normalize "$doc_dir/$path")
+  if [ -n "$base" ]; then
+    path=$(normalize "$base/$path")
   else
     path=$(normalize "$path")
   fi

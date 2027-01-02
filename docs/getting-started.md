@@ -45,8 +45,8 @@ The agent asks you:
 - **Which projects get himmel?** Each is a git repository with at least one
   commit.
 - **Do you want a short note of each session in a notes folder?** You choose the
-  folder for each project, or none. It asks this only if you have Claude Code,
-  because only Claude Code writes these notes.
+  folder for each project, or none. The notes come from
+  the sessions in T3 Code, whichever agent did the work.
 - **Do you want the local search?** It asks this only if you named a notes
   folder. The search downloads about 3 GB and keeps a small server running. You
   can add it later with `--with-search`.
