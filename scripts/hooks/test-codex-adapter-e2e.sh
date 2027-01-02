@@ -163,7 +163,7 @@ for l in "" LANG=C LANG=C.UTF-8; do
 done
 
 echo "== (i) 11096: the shell entries run the kept checks =="
-unset HIMMEL_WORKER HIMMEL_CONSOLE_LEG HIMMEL_SIGNER HIMMEL_RELEASE_MANAGER
+unset HIMMEL_WORKER HIMMEL_CONSOLE_LEG HIMMEL_RELEASE_MANAGER
 WIRED="$(node "$REPO/scripts/codex/hook-chains.mjs" "$REPO/.codex/hooks.json" | jq -r '.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[].command' | sed -n 's/.*run-hook\.sh --sandbox \([^ ]*\).*/\1/p' | tr '\n' '+')"
 mkdir -p "$TMP/salusvault"
 : > "$TMP/salusvault/.salus"

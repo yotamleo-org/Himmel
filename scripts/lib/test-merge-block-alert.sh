@@ -840,13 +840,13 @@ else
 fi
 
 FBDIR="$TMP/fallback-lib"; mkdir -p "$FBDIR"
-cp "$HERE/merge-block-alert.sh" "$FBDIR/merge-block-alert.sh" || fail "signer fallback: the lib copy failed"
-fb_signer() { ( unset HIMMEL_CONSOLE_LEG; unset -f chief_worker; export HIMMEL_SIGNER="$1"; . "$FBDIR/merge-block-alert.sh" >/dev/null 2>&1 || { echo sourcefail; exit 0; }; chief_worker; echo $? ); }
-eq "signer fallback: no go-gate.sh beside the lib, so the inline predicate runs" "" "$([ -e "$FBDIR/go-gate.sh" ] && echo present)"
-eq "signer fallback: HIMMEL_SIGNER=1 is barred (rc 0)" 0 "$(fb_signer 1)"
-eq "signer fallback: HIMMEL_SIGNER=0 is not (rc 1)" 1 "$(fb_signer 0)"
-eq "signer fallback: HIMMEL_SIGNER empty is not (rc 1)" 1 "$(fb_signer '')"
-eq "signer fallback: HIMMEL_SIGNER=No is not (rc 1, case-insensitive)" 1 "$(fb_signer No)"
+cp "$HERE/merge-block-alert.sh" "$FBDIR/merge-block-alert.sh" || fail "fallback: the lib copy failed"
+fb_worker() { ( unset -f chief_worker; export HIMMEL_CONSOLE_LEG="$1"; . "$FBDIR/merge-block-alert.sh" >/dev/null 2>&1 || { echo sourcefail; exit 0; }; chief_worker; echo $? ); }
+eq "fallback: no go-gate.sh beside the lib, so the inline predicate runs" "" "$([ -e "$FBDIR/go-gate.sh" ] && echo present)"
+eq "fallback: HIMMEL_CONSOLE_LEG=1 is barred (rc 0)" 0 "$(fb_worker 1)"
+eq "fallback: HIMMEL_CONSOLE_LEG=0 is not (rc 1)" 1 "$(fb_worker 0)"
+eq "fallback: HIMMEL_CONSOLE_LEG empty is not (rc 1)" 1 "$(fb_worker '')"
+eq "fallback: HIMMEL_CONSOLE_LEG=No is not (rc 1, case-insensitive)" 1 "$(fb_worker No)"
 
 t3_case() {
     new_case "$1"

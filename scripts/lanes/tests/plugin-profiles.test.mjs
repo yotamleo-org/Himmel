@@ -1281,8 +1281,9 @@ test('console-judge resolves via resolveProfileByName/resolveProfile to the floo
   assert.ok(!REG.profiles['console-judge'].gateAllow, 'console-judge must not set gateAllow');
 });
 
-test('signer resolves to the floor only: no MCP server, no lean-skills, no allow rules, the listed deny tools', () => {
+test('signer is a retired name and resolves to the floor only: no MCP server, no lean-skills, no allow rules, the listed deny tools', () => {
   const settings = resolveProfileByName('signer', {}, REGISTRY_PATH);
+  assert.equal(REG.profiles.signer.t3Entry, false);
   const enabled = Object.entries(settings.enabledPlugins).filter(([, v]) => v).map(([id]) => id);
   assert.deepEqual(enabled.sort(), [...REG.floor].sort());
   assert.ok(!enabled.includes('lean-skills@himmel'));

@@ -292,10 +292,9 @@ def _approval_system(ws, home):
 
 
 def _written(writer, args):
-    """The indexes of the arguments the writer only writes down. An argument that starts with `-` is none, and neither is
-    a READY-TO-SIGN bullet, whose file names append-results.sh hands on to be read."""
+    """The indexes of the arguments the writer only writes down. An argument that starts with `-` is none."""
     if writer == APPEND_RESULTS:
-        found = [1] if len(args) == 2 and "READY-TO-SIGN" not in args[1] else []
+        found = [1] if len(args) == 2 else []
     elif writer == JIRA and args[:1] == ["comment"]:
         found = [2] if len(args) > 2 and not args[1].startswith("-") else []
     else:

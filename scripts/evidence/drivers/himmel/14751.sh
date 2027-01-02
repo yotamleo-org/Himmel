@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# evidence: a change to a core script with no signed plan is listed as work, gets its brief, starts its worker, opens its pull request and passes the ready check, nothing asks Jira for a signature, and neither the doctor, the station pulse nor the Status page reports a design as unsigned; a worker may write that its design is done without a signature check, and a ticket that carries the old label for a needed plan is no longer core; a finished ticket, a worker in the main folder and a title without a ticket key are still refused
+# evidence: a change to a core script with no signed plan is listed as work, gets its brief, starts its worker, opens its pull request and passes the ready check, nothing asks Jira for a signature, and neither the doctor, the station pulse nor the Status page reports a design as unsigned; a worker may write that its design is done without a signature check, and a ticket that carries the old label for a needed plan is no longer core; a left-over signer mark changes nothing in the guards, and only a decision in force for the ticket opens a maintainer session; design work goes only to workers that T3 may start, and the signer is a retired name that an update takes out of T3; a finished ticket, a worker in the main folder and a title without a ticket key are still refused
 # verify: fix
-# mutate: scripts/jira/src/release/core.ts::return snap.labels?.includes('core') ?
-# mutate-with: return snap.labels?.some((l) => l === 'core' || l === 'spec-required') ? `CORE ${k} label core` : `NOT-CORE ${k}`;
+# mutate: scripts/hooks/t3-maintainer-lib.sh::return name.startswith("decision ") and ruled(
+# mutate-with: return ruled(bucket, int(name[9:]), key) if name.startswith("decision ") else True
 # tools: bun
-# not-shown: GitHub, Jira, the model router and the worktree step, which stubs answer; the guards' own signer session, which goes with the last pull request
+# not-shown: GitHub, Jira, the model router and the worktree step, which stubs answer; a live T3 start of a maintainer session
 set -Euo pipefail
 trap 'echo "fixture error at $LINENO"; exit 2' ERR
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE HIMMEL_JIRA_MIRROR HIMMEL_HOLD_DOC HIMMEL_HOLD_KEY BRIEF_LINT_MIRROR
@@ -182,6 +182,45 @@ HOME="$w/home" TICK_VAULT_DIR="$w/vault" APPEND_RESULTS_BUS="$w/noop" OWE_JIRA_C
     bash "$kit/append-results.sh" "$w/$B-7-N7-design-2027-01-01.md" "LIVE — READY-TO-SIGN keys=$B-7" > "$w/out" 2>&1 || rc=$?
 [ "$rc" = 0 ] || fail "a worker may not write that its design is done (exit $rc)"
 echo "design done, no signature check: written"
+rc=0
+jq -nc '{tool_name: "Bash", tool_input: {command: "git commit -m x"}}' | HIMMEL_SIGNER=1 bash scripts/hooks/guard-rm-writes.sh > "$w/out" 2>&1 || rc=$?
+[ "$rc" = 0 ] || fail "the guard still holds a session to the signer's rules"
+rc=0
+HIMMEL_SIGNER=1 bash -c '. scripts/lib/go-gate.sh && chief_worker' > "$w/out" 2>&1 || rc=$?
+[ "$rc" = 1 ] || fail "a signer mark still makes a session a worker"
+echo "left-over signer mark: no rule follows from it"
+cat > "$w/profiles.mjs" <<'JS'
+import { readFileSync } from 'node:fs';
+const { profiles } = JSON.parse(readFileSync(`${process.argv[2]}/scripts/lanes/plugin-profiles.json`, 'utf8'));
+const entry = (i) => { const p = profiles[i.replace('claudeAgent_', '')]; return !!p && p.t3Entry !== false; };
+const kinds = JSON.parse(readFileSync(`${process.argv[2]}/scripts/lanes/routing-table.json`, 'utf8')).claude_instances;
+for (const [kind, instances] of Object.entries(kinds)) for (const i of instances) {
+    if (!entry(i)) console.log(`${kind}: no entry for ${i}`);
+}
+console.log(`design: ${kinds.design}`);
+console.log(`signer: ${entry('claudeAgent_signer') ? 'an entry' : 'retired'}`);
+JS
+HOME="$w/home" HIMMEL_CONFIG_DIR="$w/no-config" bun "$w/profiles.mjs" "$repo" > "$w/out" 2>&1 || fail "the worker profiles cannot be read"
+grep -q '^signer: retired' "$w/out" || fail "T3 may still start a signer"
+if grep -q ': no entry for ' "$w/out"; then fail "work is routed to a worker that T3 may not start"; fi
+grep -qx 'design: claudeAgent_worker-impl' "$w/out" || fail "design work no longer goes to a worker"
+echo "design work: goes to a worker, the signer is retired"
+records="$w/records/specs/decisions"
+mkdir -p "$records" "$w/records/release/v1"
+echo '{}' > "$w/records/release/v1/release.json"
+jq -nc '("abcd" * 16) as $h | {kind: "spec", id: "O-v1-0001", ts: "2026-12-24T01:00:00Z", mac: "m", prev: "", decision: "1", keys: ["ACME-1"], spec_path: "/s.md", spec_sha256: $h, plan_path: null, supersedes: null}' > "$w/records/release/v1/operator.jsonl"
+printf '%s\n' '{"id":1,"date":"2026-12-24","line":"edit the hook","path":"d.md","status":"in-force","tickets":["ACME-1"]}' > "$records/rulings-in-force.jsonl"
+opens() {
+    rc=0
+    bash -c '. scripts/lib/go-gate.sh && . scripts/hooks/t3-maintainer-lib.sh && t3m_signed_work "$@"' x "$w/records" "$1" "$2" > "$w/out" 2>&1 || rc=$?
+}
+opens "decision 1" ACME-1
+[ "$rc" = 0 ] || fail "a decision in force for the ticket does not open a maintainer session (exit $rc)"
+opens "decision 1" ACME-2
+[ "$rc" != 0 ] || fail "a decision for another ticket opens a maintainer session"
+opens "O-v1-0001" ACME-1
+[ "$rc" != 0 ] || fail "a signed plan still opens a maintainer session"
+echo "maintainer session: a decision in force opens it, a signed plan does not"
 
 export HOME="$w/home" JIRA_PROJECT_KEY="ACME" TICKET_STATUS_STATE_DIR="$w/state" GIT_CONFIG_NOSYSTEM="1"
 anchor="$w/anchor"
