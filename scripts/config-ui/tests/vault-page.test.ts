@@ -239,4 +239,5 @@ test("settings that come from the vault are named, and Connect again makes them 
   expect(lunaWaits(lent, c)).toBeNull();
   expect(lunaWaits(lent, { ...c, again: true })).toMatchObject({ to: "Settings: Yours." });
   expect(argv(lent, { ...c, again: true })).toEqual(["vault", "connect", `${HOME}/Team`, "--team", "--pull"]);
+  expect(lunaChanges(lent, { ...c, again: true, place: "new" })[0][0]).toBe("Vault");
 });

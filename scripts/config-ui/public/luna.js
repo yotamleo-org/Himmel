@@ -58,7 +58,7 @@ export function lunaChanges(data, c) {
   if (!w.ready) return [];
   const list = (v) => (v.length ? v.join(", ") : "none"), flag = (v) => (v ? "on" : "off");
   const rows = [
-    ...(c.again ? [["Settings", "From the vault", "Yours"]] : []),
+    ...(c.again && w.short(now.vault) === w.vault ? [["Settings", "From the vault", "Yours"]] : []),
     ["Vault", now ? w.short(now.vault) : "Off", c.place === "new" ? `${NOTES}, new` : w.vault],
     ["Folders agents may read", list(now?.read ?? []), list(c.read)],
     ["Other projects they may read", list(now?.also ?? []), list(c.also)],
