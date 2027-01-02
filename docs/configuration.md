@@ -894,7 +894,10 @@ himmelctl minerva show 12             # level, answers and the check, as JSON
 
 `minerva start` writes the level, the check, the plan and the answer of the other model on the
 ticket and sets it to `In Progress`. Without it `himmelctl ticket status 12 "In Progress"`
-says what is missing. It is on by default. Switch it off on the Configuration page, or with
+says what is missing. When your project has
+the checks for it, the start also names what the upload will ask for, by the files you
+name: a before and after, a release note, a second look at a guard file. It is on by
+default. Switch it off on the Configuration page, or with
 `himmelctl config set minerva.gate off`: in the folder of a project for that project
 only, elsewhere for the whole computer.
 
@@ -1203,6 +1206,7 @@ the statusline segment):
 | `ubuntu_vm_user`/`ubuntu_vm_pass` | — | `.env` | test-VM credentials (deliberately lower-case names) |
 | `HIMMEL_REPO` | auto-resolved | env | pin the himmel checkout used by `/himmel-ops:himmel-update` and the hooks' `.env` bridge |
 | `HIMMEL_UPDATE_AUTOSTASH` | OFF | `himmel.conf` | let `/himmel-ops:himmel-update` stash a dirty checkout |
+| `HIMMEL_UPDATE_CODEX_APPROVE` | OFF | env, for one run | with `1`, the update pulls a version that changes a Codex hook entry you approved; approve it in Codex with `/hooks` right after ([updating](setup/updating.md)) |
 | `LUNA_VAULT_AUTOCOMMIT` | OFF | `himmel.conf` | with `1`, the armed vault-stall cadence (`bash scripts/luna/vault-stall-cadence.sh arm`) commits a vault with no git remote and no sync plugin; quiet notes only, hooks run, never pushed |
 
 ### 4.2 Claude Code settings & hooks

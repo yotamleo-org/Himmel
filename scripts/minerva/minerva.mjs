@@ -2,6 +2,7 @@
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join, posix } from 'node:path';
+import { clearance } from './clearance.mjs';
 import { newPartIn, newPartNamed } from './fits.mjs';
 import { diffFiles, workLevel } from './level.mjs';
 import { limitsOf, questionsOf } from './questions.mjs';
@@ -148,6 +149,8 @@ function start() {
   const record = { ticket, level: found.level, programSaid: found.programSaid, raisedTo: found.raisedTo, why: found.why, lines: Number(o.lines), answers, grounds, inWords, ...shown, reader: o.reader };
   mkdirSync(dir, { recursive: true });
   console.log(`Level ${found.level}: ${found.why}.`);
+  const asked = clearance(o.files, read('git', 'rev-parse', '--show-toplevel').trim());
+  if (asked.length) console.log(`Before the upload this change will need:\n${asked.map((c) => `- ${c.what} (${c.why}): ${c.doNow}`).join('\n')}`);
   if (missing.length) {
     console.error(`Do not build yet. Missing:\n${missing.map((m) => `- ${m}`).join('\n')}\nWrite the plan as a file with these headings, at most a page, and run this again with --page.`);
     save({ ...record, missing });

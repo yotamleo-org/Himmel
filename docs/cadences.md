@@ -11,6 +11,11 @@ staleness lint asserts each row's script still exists and still exposes
 `arm`, `status` and `disarm`. The table below is generated from that file by
 `bash scripts/docs/gen-cadence-table.sh`.
 
+The same file holds a second list, `ownJobs`: every other job, timer and service
+of himmel that the installer does not offer. Each row in both lists says what starts
+the job, how often, what it reads and writes, which other one does nearly the same,
+and what takes it out.
+
 ## The common interface
 
 Every cadence script takes the same three verbs:
@@ -95,16 +100,16 @@ sent the API credit alert. `doctor` sends it now, so without a scheduled `doctor
 there is no alert: run `bash scripts/doctor-cadence.sh arm`. `himmel-update` names
 both as drift while the old line is there.
 
-`history-archive` (`scripts/history/transcript-archive-cadence.sh`) is not in
-the registry, so the install wizard does not offer it, and nothing
+`history-archive` (`scripts/history/transcript-archive-cadence.sh`) is not one
+of the jobs the install wizard offers, and nothing
 schedules it for you. `arm --dest <folder> [--older-than <days>] [--time HH:MM]`
 installs a daily 03:30 local copy of old session transcripts (it only copies;
 no Claude session, no network). It also accepts `run`. `himmel-doctor` warns when
 the last successful copy is older than the retention minus the copy age. Setup and the arithmetic:
 [setup/session-history.md](setup/session-history.md).
 
-`backlog-reconcile` (`scripts/jira/reconcile-backlog-cadence.sh`) is not in the registry
-either. It reads himmel's own commits and makes proposals only for a project that has a
+`backlog-reconcile` (`scripts/jira/reconcile-backlog-cadence.sh`) is not one of the jobs
+the wizard offers either. It reads himmel's own commits and makes proposals only for a project that has a
 `targetStatus` in `scripts/jira/reconcile-config.json` (today `HIMMEL`). Switch it on by hand:
 `arm --project <KEY> [--day 0-6] [--time HH:MM] [--limit N]` (default Monday 07:00 local,
 10,000 tickets; a run that reaches the limit warns). It runs `reconcile-backlog.mjs --dry-run`,
@@ -112,7 +117,7 @@ changes no ticket and calls no model, and writes `reconcile-<date>.jsonl` and `l
 under `~/.himmel/state/reconcile-backlog/`. A failed run keeps the last `latest.jsonl`;
 `status` shows the exit code of the last run.
 
-`state-feed` (`scripts/state/state-feed-cadence.sh`) is also not in the registry: it
+`state-feed` (`scripts/state/state-feed-cadence.sh`) is also not offered by the wizard: it
 feeds the Linux station's state database. Every 5 minutes it reads the open pull
 requests into `observe.sh --ingest-now`, releases expired date holds
 (`hold-auto-release.sh`), looks for new red runs of main, new issues and package updates (`red-main.sh look`),

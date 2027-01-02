@@ -369,7 +369,7 @@
       "agents": {
         "claude": "yes",
         "codex": "yes",
-        "antigravity": "no",
+        "antigravity": "yes",
         "grok": "with-full-access"
       },
       "needs": [
