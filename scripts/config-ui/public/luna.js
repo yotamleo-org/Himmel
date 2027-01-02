@@ -2,7 +2,7 @@ import { example } from "./example.js";
 import { logo } from "./logos.js";
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
-const count = (f) => (f.notes || f.more ? `${f.more ? "more than " : ""}${f.notes.toLocaleString("en")} notes` : "no notes");
+const count = (f) => (f.notes || f.more ? `${f.more ? "more than " : ""}${f.notes.toLocaleString("en")} note${f.notes === 1 && !f.more ? "" : "s"}` : "no notes");
 const STRUCTURE = [
   ["00-Inbox", "Everything new, until you sort it"],
   ["10-Projects", "One folder for each project"],
@@ -78,7 +78,7 @@ export function lunaGroup(data, c, status = {}) {
   const save = () => {
     if (status.state === "saving") return part("saving", `<p role="status"><b>Saving…</b> ${esc(status.text ?? "")}</p>`, button("save", "Saving…", true, true));
     if (status.state === "failed") return part("failed", `<p role="status"><b>${now ? "Not everything was saved." : "Nothing was saved."}</b> ${esc(status.text)}</p>`, button("save", "Save again", true) + button("discard", "Discard"));
-    if (!now && status.state === "saved") return part("saved", `<p role="status"><b>Luna is off for ${esc(data.project)}.</b> All notes stay where they are.</p>`, "");
+    if (!now && status.state === "saved") return part("saved", `<p role="status"><b>Luna is off for ${esc(data.project)}.</b> All notes stay where they are.</p>`, button("save", "Switch Luna on again", false));
     if (!now) return start();
     if (changes.length > 0) return part("changed", `<details><summary><b>${changes.length} change${changes.length > 1 ? "s" : ""}, not saved yet:</b> ${changes.map(([n]) => n).join(", ")}</summary><ul>${list()}</ul></details>`, button("save", "Save", true) + button("discard", "Discard"));
     if (status.state === "saved") return part("saved", `<p role="status"><b>Saved.</b> New sessions in ${esc(data.project)} use it. Sessions that are open now keep the old settings.</p>`, "");
@@ -116,7 +116,7 @@ export function lunaGroup(data, c, status = {}) {
   const undo = (what) => ["To undo it", `Switch it off. ${what}`];
   const flip = (on) => (on ? "on" : "off");
   const items = [
-    { id: "luna", sign: logo("Luna"), name: "Vault", power: flip(now ? c.place !== "none" : c.on), state: now ? (changed("Vault", "Folders") ? "unsaved" : "on") : c.on ? "unsaved" : "off", now: !now ? "No vault yet" : w.ready ? esc(w.vault) : c.place === "none" ? "No vault" : "Not picked yet", lead: "Your agents forget a session when it ends. With Luna, their second brain, the next one can look up what was done and why.",
+    { id: "luna", sign: logo("Luna"), name: "Vault", power: flip(now ? c.place !== "none" : c.on), state: now ? (changed("Vault", "Folders") ? "unsaved" : "on") : c.on ? "unsaved" : "off", now: !now ? (data.vaults.length ? "Not connected" : "No vault yet") : w.ready ? esc(w.vault) : c.place === "none" ? "No vault" : "Not picked yet", lead: "Your agents forget a session when it ends. With Luna, their second brain, the next one can look up what was done and why.",
       body: body(c.place === "none" ? off() : ask("Where is your vault?", places) + inside,
         [[["You, in a new session", "Can we use the physics engine for the jump?", "me"], ["Your agent, after reading the note of 3 December", "You tried that a month ago. The player slid off moving platforms, so you went back to computing it by hand."]], `When a session ends, Himmel writes a note into your vault${w.ready ? `, here ${w.own}/sessions/` : ""}. The next session can look there and knows what you tried.`],
         [["Himmel writes", w.ready ? `Only in ${esc(w.template ? `${w.vault}/sessions` : w.shared && c.team ? `${w.home} and ${w.vault}/Himmel` : w.made && w.known ? `${w.home}/${w.folder}` : w.home)}` : "Nothing"], ...(same.length ? [["Stays yours", `${esc(join(same))}. Himmel puts nothing in there.`]] : []), ["Leaves this computer", "Only what your agent opens, to its provider"], undo("All notes stay.")]) },

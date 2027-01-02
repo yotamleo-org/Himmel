@@ -138,6 +138,9 @@ test("one click on Save previews and runs the step, and the page then shows what
   await settled();
   expect(sent[2][1]).toMatchObject({ step: "vault.disconnect", args: {} });
   expect(last()).toContain("Luna is off for game.");
+  press({ luna: "save" });
+  await settled();
+  expect(sent[4][1]).toMatchObject({ step: "vault.connect" });
 });
 
 test("a step that fails says why and keeps what was picked", async () => {
