@@ -13,10 +13,11 @@ const CONFIG_NAMES = new Set(require('./config-keys.json').keys.filter((k) => k.
 
 const stationDir = ({ home = os.homedir(), env = process.env } = {}) => env.HIMMEL_CONFIG_DIR || path.join(home, '.himmel');
 const historyFile = (dir) => path.join(dir, 'state', 'settings-history.jsonl');
-const given = (value) => (value === undefined || value === '' ? null : value);
+const given = (value) => value ?? null;
+const empty = (value) => given(value) === null || value === '';
 const text = (value) => JSON.stringify(given(value));
 
-const wordFor = ({ from, to }) => (given(to) === null ? 'removed' : given(from) === null ? 'saved' : 'replaced');
+const wordFor = ({ from, to }) => (empty(to) ? 'removed' : empty(from) ? 'saved' : 'replaced');
 const idOf = (line) => crypto.createHash('sha256').update(JSON.stringify(line)).digest('hex').slice(0, 12);
 const withId = (line) => ({ id: idOf(line), ...line });
 
@@ -68,14 +69,15 @@ function confPlace(link) {
   const dir = path.dirname(path.resolve(link));
   const base = path.basename(link);
   if (base === 'project.conf') return { layer: 'project', project: path.dirname(dir) };
+  if (base === 'project.conf.local') return { layer: 'project-local', project: path.dirname(dir) };
   if (base === 'himmel.conf') return { layer: 'computer', dir };
   return base === 'himmel.conf.local' ? { layer: 'local', dir } : { layer: 'other' };
 }
 
-function recordConf(link, before, after, names) {
-  const { dir, ...place } = confPlace(link);
-  const changed = names.filter((name) => text(before[name]) !== text(after[name]));
-  record(changed.map((name) => ({ name, from: before[name], to: after[name], ...(CONFIG_NAMES.has(name) ? {} : { secret: wordFor({ from: before[name], to: after[name] }) }), ...place })), dir);
+function recordConf(link, before, after, names, station) {
+  const { dir = station, ...place } = confPlace(link);
+  const changed = names.map((name) => ({ name, from: before[name] || null, to: after[name] || null })).filter(({ from, to }) => from !== to);
+  record(changed.map((c) => ({ ...c, ...(CONFIG_NAMES.has(c.name) ? {} : { secret: wordFor(c) }), ...place })), dir);
 }
 
 function readLines(file) {

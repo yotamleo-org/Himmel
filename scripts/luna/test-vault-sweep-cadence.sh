@@ -35,11 +35,9 @@ export VAULT_STALL_ALERT_STATE="$TMP/alert-last"
 export LUNA_VAULT_QUARANTINE_DIR="$TMP/quarantine"
 export TELEGRAM_ACCESS_PATH="$TMP/access.json"
 export MERGE_BLOCK_ALERT_CMD="$TMP/telegram.sh"
-export FAILURE_ROUTE_SWEEP_CMD="$TMP/sweep.sh"
-export FAILURE_ROUTE_INBOX_SEND="$TMP/inbox-send.sh"
+export BRIDGE_ROOT="$TMP/bridge" PATH="$TMP/bin:$PATH"
 TG="$TMP/telegram.log"
 INBOX="$TMP/inbox.log"
-CHIEF_LINE='slug=u__himmel__X-chief session=s host=h age=5s status=OK'
 
 printf '{"allowFrom":["4242"]}\n' >"$TMP/access.json"
 cat >"$TMP/crontab" <<EOF
@@ -50,15 +48,13 @@ cat >"$TMP/telegram.sh" <<EOF
 #!/usr/bin/env bash
 printf '%s|%s\n' "\$1" "\$2" >>"$TG"
 EOF
-cat >"$TMP/inbox-send.sh" <<EOF
+mkdir -p "$TMP/bin" "$TMP/bridge/consoles"
+cat >"$TMP/bin/bun" <<EOF
 #!/usr/bin/env bash
-printf '%s|%s\n' "\$1" "\$2" >>"$INBOX"
+[ "\$3" = alert ] || exit 2
+printf '%s\n' "\$(cat)" >>"$INBOX"
 EOF
-cat >"$TMP/sweep.sh" <<EOF
-#!/usr/bin/env bash
-cat "$TMP/sweep.txt" 2>/dev/null
-EOF
-chmod +x "$TMP/crontab" "$TMP/telegram.sh" "$TMP/inbox-send.sh" "$TMP/sweep.sh"
+chmod +x "$TMP/crontab" "$TMP/telegram.sh" "$TMP/bin/bun"
 
 V="$TMP/vault"
 BARE="$TMP/bare.git"
@@ -145,20 +141,19 @@ fi
 mkdir -p "$V/notes"
 # shellcheck disable=SC2016  # the planted script's own $1 stays literal
 printf '#!/usr/bin/env bash\necho $1\n' >"$V/notes/bad.sh"
-printf '%s\n' "$CHIEF_LINE" >"$TMP/sweep.txt"
+printf '{}\n' >"$TMP/bridge/consoles/live-chief.json"
 rm -f "$TG" "$INBOX" "$VAULT_STALL_ALERT_STATE" "$V/.git/vault-autosync-stall"
 LUNA_VAULT_STALL_THRESHOLD_MIN=0 sweep run >/dev/null; rc=$?
 assert_eq "S6 the sweep exits non-zero on a refused commit" "1" "$rc"
-assert_eq "S6b exactly one line reached the chief's inbox" "1" "$(lines "$INBOX")"
+assert_eq "S6b exactly one line reached the live chief" "1" "$(lines "$INBOX")"
 line="$(cat "$INBOX" 2>/dev/null)"
-assert_has "S6c it goes to the live chief" "X-chief|" "$line"
 assert_has "S6d it names the hook" "hook: shellcheck" "$line"
 assert_has "S6e it names the file" "file: notes/bad.sh" "$line"
 assert_has "S6f it names the reason" "reason: SC" "$line"
 assert_eq "S6g Telegram was not used" "0" "$(lines "$TG")"
 assert_eq "S6h nothing was pushed" "$before" "$(bare_sha)"
 
-: >"$TMP/sweep.txt"
+rm -f "$TMP/bridge/consoles/live-chief.json"
 rm -f "$TG" "$INBOX" "$VAULT_STALL_ALERT_STATE" "$V/.git/vault-autosync-stall"
 LUNA_VAULT_STALL_THRESHOLD_MIN=0 sweep run >/dev/null
 assert_eq "S7 Telegram got exactly one line" "1" "$(lines "$TG")"
@@ -167,7 +162,7 @@ assert_has "S7b it goes to the operator chat" "4242|" "$line"
 assert_has "S7c it names the hook" "hook: shellcheck" "$line"
 assert_has "S7d it names the file" "file: notes/bad.sh" "$line"
 assert_has "S7e it names the reason" "reason: SC" "$line"
-assert_eq "S7f the chief's inbox got nothing" "0" "$(lines "$INBOX")"
+assert_eq "S7f no chief got anything" "0" "$(lines "$INBOX")"
 RO="$TMP/ro'ot\$x"
 ln -s "$ROOT" "$RO"
 out="$(VAULT_SWEEP_ROOT="$RO" sweep arm --vault "$V" --force)"; rc=$?

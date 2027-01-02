@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { bundle, put, repoWith, scratch } from './qa-fixtures.mjs';
 import { HERE, sha256 } from './qa-lib.mjs';
+import { SCRATCH, sandbox } from './qa-replay-side.mjs';
 import { validateBundle } from './qa-verdict.mjs';
 
 function reproduce(t, command, { symptom = 'BROKEN', extra = [], env = {}, dirty = null, files = { 'thing.sh': 'echo fine\n' }, cls = ['--class', 'seam'] } = {}) {
@@ -33,26 +34,41 @@ test('a symptom shown by a command that exits 0 still counts', (t) => {
   assert.equal(reproduce(t, ['bash', 'thing.sh'], { files: { 'thing.sh': 'echo BROKEN\n' } }).status, 0);
 });
 
-test('two finished runs without the symptom are NOT-REPRODUCED, whatever the exit code', (t) => {
-  for (const script of ['echo fine\n', 'echo other; exit 1\n']) {
+test('two clean runs without the symptom are NOT-REPRODUCED', (t) => {
+  const r = reproduce(t, ['bash', 'thing.sh']);
+  assert.equal(r.status, 1, r.stderr);
+  assert.equal(r.bundle.verdict, 'NOT-REPRODUCED');
+  assert.match(r.bundle.reason, /exit codes 0 and 0.*write no fix/);
+  assert.deepEqual([r.bundle.root, r.bundle.class, r.bundle.infra, r.bundle.repro.runs.length], [undefined, undefined, undefined, 2]);
+  valid(r);
+});
+
+test('a command that fails without the symptom never says to write no fix', (t) => {
+  for (const [script, codes] of [['echo other; exit 1\n', /exit codes 1 and 1/], ['case "$PWD" in */run-2/*) exit 3 ;; esac\n', /exit codes 0 and 3/]]) {
     const r = reproduce(t, ['bash', 'thing.sh'], { files: { 'thing.sh': script } });
-    assert.equal(r.status, 1, r.stderr);
-    assert.equal(r.bundle.verdict, 'NOT-REPRODUCED');
-    assert.deepEqual([r.bundle.root, r.bundle.class, r.bundle.infra, r.bundle.repro.runs.length], [undefined, undefined, undefined, 2]);
+    assert.deepEqual([r.status, r.bundle.verdict], [2, 'INCONCLUSIVE'], r.stderr);
+    assert.match(r.bundle.reason, codes);
+    assert.match(r.bundle.reason, /failed without the symptom.*read its logs/);
+    assert.doesNotMatch(r.bundle.reason, /write no fix/);
     valid(r);
   }
 });
 
-test('a NOT-REPRODUCED reason shows both exit codes and flags a command that failed', (t) => {
-  const reason = (script) => reproduce(t, ['bash', 'thing.sh'], { files: { 'thing.sh': script } }).bundle.reason;
-  const clean = reason('echo fine\n');
-  assert.match(clean, /exit codes 0 and 0/);
-  assert.doesNotMatch(clean, /read its logs/);
-  for (const [script, codes] of [['exit 1\n', /exit codes 1 and 1/], ['case "$HOME" in */run-2/*) exit 3 ;; esac\n', /exit codes 0 and 3/]]) {
-    const said = reason(script);
-    assert.match(said, codes);
-    assert.match(said, /failed without the symptom, so read its logs before you accept/);
-  }
+test('the command has its own temp folder and home, empty in each run, and the real home stays closed', (t) => {
+  if (sandbox({ writable: [], readable: [] }) === null) { t.skip('bwrap does not run here'); return; }
+  const real = scratch(t);
+  put(real, 'left-by-the-caller', 'SECRET\n');
+  const script = [
+    `cat '${real}/left-by-the-caller'`,
+    `[ "$TMPDIR $HOME" = '${SCRATCH} ${real}' ] || { echo "other folders: $TMPDIR $HOME"; exit 1; }`,
+    `d=$(mktemp -d '${SCRATCH}/qa-x.XXXXXX') || exit 1`,
+    `[ ! -e "$HOME/mark" ] && [ ! -e '${SCRATCH}/mark' ] || { echo "the first run left a mark"; exit 1; }`,
+    `: >"$HOME/mark" && : >'${SCRATCH}/mark' && echo BROKEN`, ''].join('\n');
+  const r = reproduce(t, ['bash', 'thing.sh'], { files: { 'thing.sh': script }, env: { HOME: real } });
+  const log = readFileSync(join(r.out, 'run-1.log'), 'utf8');
+  assert.deepEqual([r.status, r.bundle.verdict], [0, 'PREEXISTING'], log);
+  assert.doesNotMatch(log, /SECRET/);
+  for (const d of [SCRATCH, real]) assert.ok(!existsSync(join(d, 'mark')), d);
 });
 
 test('a blank-line symptom needs a blank line, and a symptom may span lines', (t) => {
@@ -98,7 +114,7 @@ test('the caller\'s uncommitted edit never reaches the run', (t) => {
 });
 
 test('a symptom in one run of two is flaky', (t) => {
-  const script = 'case "$HOME" in */run-1/*) echo BROKEN ;; esac\n';
+  const script = 'case "$PWD" in */run-1/*) echo BROKEN ;; esac\n';
   const r = reproduce(t, ['bash', 'thing.sh'], { files: { 'thing.sh': script } });
   assert.equal(r.status, 2, r.stderr);
   assert.match(r.bundle.reason, /flaky/);
