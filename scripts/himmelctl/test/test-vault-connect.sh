@@ -359,6 +359,7 @@ new_repo "$work/two/alone"
 in_project "$work/two/alone" config set commit.tracker local && fail "s: a list in the notes was taken without a notes vault"
 said "Connect one first: himmelctl vault connect" "s: the refusal does not say what to do"
 [ ! -e "$work/two/alone/.himmel" ] || fail "s: the refused choice wrote something"
+in_project "$work/two/alone" config set commit.tracker local --layer project-local && fail "s: one person took a list in the notes without a notes vault"
 in_project "$work/two/alone" config set commit.tracker local --layer computer || { cat "$work/out" >&2; fail "s: the choice for the whole computer was refused"; }
 in_project "$work/two/alone" config reset commit.tracker --layer computer || { cat "$work/out" >&2; fail "s: the choice for the whole computer was not taken back"; }
 in_project "$work/two/game" config set commit.tracker local || { cat "$work/out" >&2; fail "s: the list was not chosen"; }

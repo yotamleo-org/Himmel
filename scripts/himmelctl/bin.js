@@ -5682,7 +5682,7 @@ function commitValueProblem(key, value, layer) {
   if (key === 'conventional') return ['on', 'pull-requests', 'off'].includes(value) ? '' : `value must be 'on', 'pull-requests' or 'off' (got '${value}')`;
   if (key !== 'tracker') return value === 'on' || value === 'off' ? '' : `value must be 'on' or 'off' (got '${value}')`;
   if (!TRACKERS.includes(value)) return `commit.tracker must be 'jira', 'github', 'local' or 'none' (got '${value}')`;
-  if (value === 'local' && (layer || 'project') === 'project' && listNeedsNotes()) return `${NOT_WITHOUT_NOTES} Connect one first: himmelctl vault connect`;
+  if (value === 'local' && (layer || 'project').startsWith('project') && listNeedsNotes()) return `${NOT_WITHOUT_NOTES} Connect one first: himmelctl vault connect`;
   return value === 'github' && !projectOnGithub() ? NOT_ON_GITHUB : '';
 }
 
@@ -5710,7 +5710,7 @@ function cmdConfigSetCommit(rest, value, args) {
     console.error("himmelctl: config set: commit.ticketIdRequired needs a tracker; set commit.tracker to 'jira', 'github' or 'local' first");
     return 2;
   }
-  if (args.layer && !(args.layer === 'project' && commitProjectConf())) return writeOne();
+  if (args.layer && !(args.layer === 'project' && commitProjectConf())) return args.dryRun ? writeOne() : keepTicketsInNotes(writeOne());
   const commitRules = key === 'tracker' ? withTracker(now, value) : { ...now, ticketIdRequired: value === 'on' };
   if (args.dryRun) { previewCommitRules({ commitRules }); return 0; }
   return keepTicketsInNotes(applyCommitRulesStep({ commitRules }).rc);
