@@ -63,13 +63,20 @@ quota_leaked() {
 ( while :; do if quota_leaked "$REAL_QUOTA"; then : > "$tmp/quota-leak"; fi; sleep 0.5; done ) &
 
 STUBBIN="$tmp/stubbin"; mkdir -p "$STUBBIN"
+REAL_SLEEP="$(command -v sleep)"; export REAL_SLEEP
+cat > "$STUBBIN/sleep" <<'STUB'
+#!/usr/bin/env bash
+[ -z "${STUB_SLEEPS:-}" ] || printf '%s\n' "$*" >> "$STUB_SLEEPS"
+exec "$REAL_SLEEP" "$@"
+STUB
+chmod +x "$STUBBIN/sleep"
 cat > "$STUBBIN/gh" <<'STUB'
 #!/usr/bin/env bash
 mode="${STUB_MODE:-healthy}"
-[ -z "${STUB_SLOW:-}" ] || sleep "$STUB_SLOW"
+[ -z "${STUB_SLOW:-}" ] || "$REAL_SLEEP" "$STUB_SLOW"
 tok=main
 [ -n "${STUB_READ_TOKEN:-}" ] && [ "${GH_TOKEN:-}" = "$STUB_READ_TOKEN" ] && tok=read
-[ "$tok" = read ] && [ -n "${STUB_DELAY:-}" ] && sleep "$STUB_DELAY"
+[ "$tok" = read ] && [ -n "${STUB_DELAY:-}" ] && "$REAL_SLEEP" "$STUB_DELAY"
 [ -z "${STUB_LOG:-}" ] || printf '%s %s %s\n' "$(date +%s)" "$tok" "$*" >> "$STUB_LOG"
 bucket=core
 case "${1:-}" in
@@ -113,7 +120,7 @@ if [ "$probe" = 1 ]; then
             printf 'HTTP/2.0 %s\r\nX-Ratelimit-Remaining: %s\r\n' "$([ "$rem" = 0 ] && echo '403 Forbidden' || echo '200 OK')" "$rem"
             [ -z "${STUB_RUN_ID:-}" ] || printf 'X-Ratelimit-Limit: %s\r\n' "$STUB_RUN_ID"
             [ -z "$reset" ] || printf 'X-Ratelimit-Reset: %s\r\n' "$reset"
-            [ "$mode" != secondary ] || printf 'Retry-After: 60\r\n'
+            [ "$mode" != secondary ] || printf 'Retry-After: 900\r\n'
             printf '\r\n{"data":{"rateLimit":{"remaining":%s}}}\n' "$rem"
             [ "$rem" != 0 ] || exit 1
             exit 0 ;;
@@ -129,7 +136,7 @@ fi
 if [ "$refused" = 1 ]; then
     case "$mode" in
         secondary)
-            case "$*" in *" -i "*) printf 'HTTP/2.0 403 Forbidden\r\nRetry-After: 60\r\n\r\n' ;; esac
+            case "$*" in *" -i "*) printf 'HTTP/2.0 403 Forbidden\r\nRetry-After: 900\r\n\r\n' ;; esac
             echo 'gh: You have exceeded a secondary rate limit. Please wait a few minutes before you try again. (HTTP 403)' >&2
             exit 1 ;;
         gql-200)
@@ -222,18 +229,26 @@ slow_factor() {
     echo "$f"
 }
 
+RATE_HANG_LIMIT=300
+asked_wait() { awk 'BEGIN { u["m"] = 60; u["h"] = 3600; u["d"] = 86400 } { for (i = 1; i <= NF; i++) { k = substr($i, length($i)); w = $i * (k in u ? u[k] : 1); if (w > 1) t += w } } END { print int(t + 0.999) }' "$ROW_DIR/sleeps"; }
+
 exec_row() {
     local bound="$1"
     shift
     local t0 t1
+    ROW_LIMIT=$((bound * 3)) ROW_WAITED=""
+    [ "${ROW_BY_WAIT:-0}" != 1 ] || ROW_LIMIT=${ROW_HANG_LIMIT:-$RATE_HANG_LIMIT}
+    : > "$ROW_DIR/sleeps"
     t0=$(date +%s)
-    timeout -k 3 "$((bound * 3))" "$@" > "$ROW_DIR/out" 2>&1 < /dev/null
+    STUB_SLEEPS="$ROW_DIR/sleeps" PATH="$STUBBIN:$PATH" timeout -k 3 "$ROW_LIMIT" "$@" > "$ROW_DIR/out" 2>&1 < /dev/null
     ROW_RC=$?
     t1=$(date +%s)
     ROW_SECS=$((t1 - t0))
     ROW_BOUND=$bound ROW_FACTOR=1
     case "$ROW_RC" in 124 | 137) ;; *)
-        if [ "$ROW_SECS" -gt "$bound" ]; then
+        if [ "${ROW_BY_WAIT:-0}" = 1 ]; then
+            ROW_WAITED=$(asked_wait)
+        elif [ "$ROW_SECS" -gt "$bound" ]; then
             ROW_FACTOR=$(slow_factor)
             ROW_BOUND=$((bound * ROW_FACTOR))
         fi ;;
@@ -242,8 +257,16 @@ exec_row() {
 }
 
 bound_line() {
+    if [ -n "$ROW_WAITED" ]; then
+        if [ "$ROW_WAITED" -le "$ROW_BOUND" ]; then
+            echo "PASS $1 $2 bound asked to wait ${ROW_WAITED}s<=${ROW_BOUND}s (${ROW_SECS}s in all)"
+        else
+            echo "FAIL $1 $2 bound asked to wait ${ROW_WAITED}s>${ROW_BOUND}s (${ROW_SECS}s in all)"
+        fi
+        return 0
+    fi
     case "$ROW_RC" in
-        124 | 137) echo "FAIL $1 $2 bound UNBOUNDED killed after ${ROW_SECS}s (limit $(($3 * 3))s)" ;;
+        124 | 137) echo "FAIL $1 $2 bound UNBOUNDED killed after ${ROW_SECS}s (limit ${ROW_LIMIT}s)" ;;
         *)
             if [ "$ROW_SECS" -le "$ROW_BOUND" ]; then
                 echo "PASS $1 $2 bound ${ROW_SECS}s<=${ROW_BOUND}s$([ "$ROW_FACTOR" -le 1 ] || echo " (${3}s x$ROW_FACTOR, a slow runner)")"
@@ -322,6 +345,8 @@ run_mode() {
     local envs=()
     local l
     while IFS= read -r l; do envs+=("$l"); done < <(base_env "$cdir" "$mode" "$scaled"; [ -z "${EXTRA_ENV:-}" ] || printf '%s\n' "$EXTRA_ENV")
+    local ROW_BY_WAIT=0
+    [ "$class" != rate ] || ROW_BY_WAIT=1
     exec_row "$bound" env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_RELAY -u CHIEF_SESSION_NAME \
         -u himmel_github_token_vm2 -u GITHUB_TOKEN -u GH_ENTERPRISE_TOKEN -u GITHUB_ENTERPRISE_TOKEN "${envs[@]}" "$@"
     if [ -n "${AFFECT_FN:-}" ]; then
@@ -759,6 +784,26 @@ suite_rows() {
     case "$line" in
         FAIL*UNBOUNDED*) emit "PASS suite bound-hang-control $line" ;;
         *) emit "FAIL suite bound-hang-control a command that never returns was not failed: $line" ;;
+    esac
+    local ROW_BY_WAIT=1
+    exec_row 1 bash -c 'for i in $(seq 25); do sleep 0.1; done'
+    line=$(bound_line suite slow-work 1)
+    case "$line" in
+        PASS*) if [ "$ROW_SECS" -gt 1 ]; then emit "PASS suite waits-slow-work-control $line"; else emit "FAIL suite waits-slow-work-control the row was not over its bound: $line"; fi ;;
+        *) emit "FAIL suite waits-slow-work-control slow work without a wait was failed: $line" ;;
+    esac
+    exec_row 3 bash -c 'sleep 2; sleep 0.05m'
+    line=$(bound_line suite waits 3)
+    case "$line" in
+        FAIL*UNBOUNDED*) emit "FAIL suite waits-too-long-control the row was killed, not judged by its waits: $line" ;;
+        FAIL*) emit "PASS suite waits-too-long-control $line" ;;
+        *) emit "FAIL suite waits-too-long-control waits over the bound passed: $line" ;;
+    esac
+    ROW_HANG_LIMIT=2 exec_row 1 bash -c 'while :; do sleep 0.2; done'
+    line=$(bound_line suite poll-hang 1)
+    case "$line" in
+        FAIL*UNBOUNDED*) emit "PASS suite waits-poll-hang-control $line" ;;
+        *) emit "FAIL suite waits-poll-hang-control a loop that never ends was not failed: $line" ;;
     esac
     if [ -n "$saved_slow" ]; then export STUB_SLOW="$saved_slow"; else unset STUB_SLOW; fi
 }

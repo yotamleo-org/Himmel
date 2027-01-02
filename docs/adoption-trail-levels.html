@@ -535,7 +535,7 @@ DRY: Reconcile report - 96 units
 <div class="io cmd"><span class="lab">Run</span><pre><code><span class="p">$ </span>git push origin main</code></pre></div>
 <div class="io out"><span class="lab">You see</span><pre><code>ERROR: Direct push to 'main' is not allowed.
 Open a PR from a worktree branch instead.</code></pre></div>
-<p class="sayline"><span class="p">›</span> Ask Claude to run rm -rf build</p>
+<p class="sayline"><span class="p">›</span> Ask Claude to run rm -rf src</p>
 <div class="io out"><span class="lab">You see</span><pre><code>block-destructive-commands: destructive command refused (recursive rm); bypass: DESTRUCTIVE_OK=1 in the launching shell (per run)</code></pre></div>
 <p>Each of Claude's refusals names a one-session bypass, which you set when you start Claude (for example <code>READ_SECRETS_OK=1 claude</code>), never per command. The push-to-main gate has no bypass: changes reach main through a pull request.</p></dd>
 <dt>You need</dt><dd><ul><li>A git repository with a <code>main</code> branch.</li></ul></dd>
