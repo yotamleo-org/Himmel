@@ -1179,9 +1179,9 @@ scripts/lib/test-bash-ast.sh	10
 scripts/lib/test-env-value.sh	1
 scripts/lib/test-status-marker.sh	6
 scripts/luna/test-luna-index-hygiene.sh	3
-scripts/test-check-ci.sh	110
-scripts/test-check-ci-b.sh	130
-scripts/test-check-ci-c.sh	120
+scripts/test-check-ci.sh	140
+scripts/test-check-ci-b.sh	155
+scripts/test-check-ci-c.sh	130
 scripts/test-worktree-orphans.sh	61
 scripts/eval/routing/test-score.sh	24
 scripts/test-himmel-doctor-mcp-sources.sh	1

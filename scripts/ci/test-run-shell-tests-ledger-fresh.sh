@@ -271,7 +271,9 @@ scripts/test-adopt-provenance.sh	231
 scripts/test-adopt-sequences.sh	74
 scripts/test-check-ci-cache.sh	66
 scripts/test-check-ci-run.sh	14
-scripts/test-check-ci.sh	330
+scripts/test-check-ci.sh	140
+scripts/test-check-ci-b.sh	155
+scripts/test-check-ci-c.sh	130
 scripts/test-check-plugin-drift.sh	128
 scripts/test-claude-openrouter.sh	37
 scripts/test-clean-garden-accounting.sh	20

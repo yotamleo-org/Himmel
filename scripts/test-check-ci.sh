@@ -3537,6 +3537,6 @@ fi
 
 echo
 echo "ran $COUNT cases; PASS=$PASS FAIL=$FAIL"
-case "$PART" in a) want=0 ;; b) want=0 ;; c) want=0 ;; esac
+case "$PART" in a) want=137 ;; b) want=119 ;; c) want=118 ;; esac
 if [ "$COUNT" -ne "$want" ]; then echo "CASE-COUNT MISMATCH: part $PART ran $COUNT want $want"; exit 1; fi
 [ "$FAIL" -eq 0 ] || exit 1
