@@ -98,7 +98,6 @@ chief_context_worker_env_unset_names() {
         WORKER_SESSION_API_LANE \
         WORKER_SESSION_API_ACCOUNT \
         IMPL_GUARD_OK \
-        INLINE_IMPL_OK \
         HIMMEL_CONSOLE_LEG \
         HIMMEL_CONSOLE_NAME \
         HIMMEL_READ_CLAMP_LINES \

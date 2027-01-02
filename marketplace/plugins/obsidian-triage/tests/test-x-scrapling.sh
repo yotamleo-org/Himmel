@@ -124,6 +124,26 @@ assert "article images, streamed video and GIF extracted in order" \
   "image:False image:False video:True video:False" \
   "$(jq_py "$tmp/art.json" '" ".join(i["kind"]+":"+str(i["hls"]) for i in d.get("items", []))')"
 
+echo "Test 4c2: a playlist under /pu/pl/, and a video with a cover picture of its own"
+V=https://video.twimg.com
+own() { echo "<video poster=\"https://pbs.twimg.com/media/$1?format=jpg&amp;name=medium\" src=\"blob:https://x.com/$1\"></video>"; }
+named() { echo "<video poster=\"https://pbs.twimg.com/$1_thumb/$2/pu/img/p.jpg\" src=\"blob:https://x.com/$2\"></video>"; }
+shape() {
+  printf '<article><a href="/u/status/44">t</a>%s</article>\n<article><a href="/u/status/45">t</a>%s</article>\n' "$2" "$3" >"$tmp/$1.html"
+  python3 "$HELPER" --from-html "$tmp/$1.html" --net-log "$tmp/shape.netlog" --status-id 44 >"$tmp/$1.json"
+  jq_py "$tmp/$1.json" 'd["status"]+" "+" ".join(i["url"] for i in d.get("items", []))'
+}
+printf '%s\n' "$V/ext_tw_video/201/pu/pl/Reply.m3u8?tag=12" "$V/ext_tw_video/201/pu/pl/avc1/480x270/Variant.m3u8" \
+  "$V/amplify_video/202/pl/Own.m3u8?tag=29" "$V/amplify_video/202/pl/avc1/480x270/Variant.m3u8" >"$tmp/shape.netlog"
+assert "a playlist under /pu/pl/ is taken" "ok $V/ext_tw_video/201/pu/pl/Reply.m3u8?tag=12" \
+  "$(shape pu "$(named ext_tw_video 201)" "")"
+assert "an own cover: the one playlist no cover names, not the reply's" "ok $V/amplify_video/202/pl/Own.m3u8?tag=29" \
+  "$(shape own "$(own Cover1)" "$(named ext_tw_video 201)")"
+assert "two videos with own covers: an error, never a guess" "error " \
+  "$(shape two "$(own Cover1)" "$(named ext_tw_video 201)$(own Cover2)")"
+assert "two playlists no cover names: an error, never a guess" "error " \
+  "$(shape left "$(own Cover1)" "")"
+
 echo "Test 4d: the live fetch waits for the article, never for network idle"
 mkdir -p "$tmp/stub/scrapling"
 : >"$tmp/stub/scrapling/__init__.py"
