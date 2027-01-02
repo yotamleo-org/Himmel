@@ -676,6 +676,7 @@ _SN_LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../lib/session-note.sh"
 
 WORKTREE_ABS="${SESSION_CWD//\\//}"
 
+SCAN_SAID="$(mktemp)" || SCAN_SAID=""
 MARKDOWN="$(
     REPO_NAME="$REPO_NAME" \
     BRANCH="$BRANCH" \
@@ -691,15 +692,17 @@ MARKDOWN="$(
     TRANSCRIPT_READABLE="$TRANSCRIPT_READABLE" \
     KEPT_COMMANDS="$KEPT_COMMANDS" \
     NOTE_VAULT="$VAULT_ROOT" \
-    render_session_note 2>/dev/null
+    render_session_note 2>"${SCAN_SAID:-/dev/null}"
 )" || {
     case "$?" in
         4) NOT_SAVED="the report of the secret scan cannot be read" ;;
-        *) NOT_SAVED="the secret scan failed"; command -v gitleaks >/dev/null || NOT_SAVED="gitleaks is not installed, so the secret scan did not run" ;;
+        *) NOT_SAVED="the secret scan by gitleaks failed"; command -v gitleaks >/dev/null || NOT_SAVED="gitleaks is not installed, so the secret scan did not run"
+            [ -z "$SCAN_SAID" ] || log_msg "$(head -c 2000 "$SCAN_SAID")" ;;
     esac
     MARKDOWN=""
     log_msg "ERROR: $NOT_SAVED"
 }
+[ -z "$SCAN_SAID" ] || rm -f "$SCAN_SAID"
 
 if [ "$CFG_DRY_RUN" = "true" ]; then
     RENDERED_LEN=${#MARKDOWN}
