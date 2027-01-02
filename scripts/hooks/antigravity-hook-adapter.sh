@@ -59,7 +59,7 @@ gnu_canon() {
 canon_path() {
     local p="$1" out=""
     [ -n "$p" ] || return 1
-    if out=$(gnu_canon -- "$p") && [ -n "$out" ]; then # swallow-ok: GNU realpath -m probe falls back to python3 below
+    if out=$(gnu_canon -- "$p") && [ -n "$out" ]; then # swallow-ok: falls back to python3 below
         printf '%s' "${out%/}"
         return 0
     fi
