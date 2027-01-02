@@ -109,10 +109,6 @@ export function pass({ repo, inbox, list, look, send, now = Date.now, log = cons
   const rowsFile = join(common, 'cr-coderabbit-reviews.jsonl');
   const reviewed = () => (existsSync(rowsFile) ? readFileSync(rowsFile, 'utf8').split('\n') : [])
     .filter((l) => l.includes('"status":"reviewed"')).map((l) => JSON.parse(l));
-  const patch = (head) => {
-    const base = git(['merge-base', 'origin/main', head]).trim();
-    return git(['patch-id', '--stable'], { input: git(['diff', base, head]) }).split(' ')[0];
-  };
   const trust = git(['show', 'origin/main:scripts/ci/ci-trust-paths.txt']).split('\n').filter((l) => l && !l.startsWith('#')).map((l) => new RegExp(l));
   const heads = new Set(reviewed().map((r) => r.head));
 
@@ -122,8 +118,7 @@ export function pass({ repo, inbox, list, look, send, now = Date.now, log = cons
     if (heads.has(head)) continue;
     git(['fetch', '-q', 'origin', `refs/pull/${pr.number}/head`]);
     const seen = git(['rev-list', `origin/main..${head}`]).split('\n').filter((c) => heads.has(c));
-    const mine = seen.length ? patch(head) : '';
-    if (seen.some((c) => patch(c) === mine)) continue;
+    if (seen.some((c) => isJoinOf(git, c, head))) continue;
     const files = git(['diff', '--name-only', `origin/main...${head}`]).split('\n');
     waiting.push({ number: pr.number, head, guard: files.some((f) => trust.some((t) => t.test(f))) });
   }

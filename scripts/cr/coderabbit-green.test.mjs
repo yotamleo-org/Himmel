@@ -170,8 +170,12 @@ test('a join that changes the line next to the change keeps the point, a change 
   f.git('fetch', '-q', 'origin');
   f.git('checkout', '-q', 'b1');
   f.git('merge', '-q', '--no-edit', 'origin/main');
+  const joined = f.git('rev-parse', 'HEAD');
+  f.git('push', '-q', 'origin', 'HEAD:refs/pull/1/head');
+  f.go([pr(1, joined)], { out: { outcome: 'completed', findings: [MAJOR] } });
+  assert.deepEqual(f.looks, [first]);
   f.git('update-ref', 'refs/remotes/origin/main', before);
-  assert.equal(open(f, f.git('rev-parse', 'HEAD')).length, 1, 'also when this clone has not seen the new main yet');
+  assert.equal(open(f, joined).length, 1, 'also when this clone has not seen the new main yet');
   assert.deepEqual(open(f, f.commit('a.py', text('a', '  if x:', 'c', 'D', 'e', 'b'))), []);
   assert.deepEqual(open(f, f.commit('a.py', text('a', 'b', 'c', 'D', 'e', 'if x:'))), []);
 });
