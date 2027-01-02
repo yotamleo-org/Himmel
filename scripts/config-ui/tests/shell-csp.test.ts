@@ -48,7 +48,7 @@ test("the policy header is unchanged and nothing served needs more", async () =>
   expect(cost).toContain('class="bar" data-w="100.0"');
   expect(breaks(cost)).toEqual([]);
   for (const here of ["console", "agui"]) {
-    for (const html of [n.railMarkup({ here, token: TOKEN, current: "health", layers }), n.barTools({ open: 3, asks: 1, here, token: TOKEN })]) {
+    for (const html of [n.railMarkup({ here, current: "health", layers }), n.barTools({ open: 3, asks: 1, here })]) {
       expect(html).not.toBe("");
       expect(breaks(html)).toEqual([]);
     }
