@@ -303,7 +303,7 @@ pinned_ok() {
     [ -z "$listed" ] || { check_sums "$index" && [ "$listed" = "$want $index ${sums#* }" ]; } || return 12
     own_copy "$want" || return 10
     note=$dir/$session.phase-pin
-    [ -e "$note" ] || find "${work%/*}" -maxdepth 1 -name '.call.*' -mmin +60 -exec sh -c 'for old; do pid=${old##*/.call.}; kill -0 "${pid%%.*}" 2>/dev/null || rm -rf "$old"; done' sh {} + 2>/dev/null
+    [ -e "$note" ] || find "${work%/*}" -maxdepth 1 -name '.call.[0-9]*.[0-9]*' -mmin +60 -exec sh -c 'for old; do pid=${old##*/.call.}; kill -0 "${pid%%.*}" 2>/dev/null || rm -rf "$old"; done' sh {} + 2>/dev/null
     printf '%s\n%s' "$blob $want $system" "$kept" > "$work/note" && mv -f "$work/note" "$note" || return 10 # prim-ok: the entry runs on machines with no shared lib loaded
 }
 
