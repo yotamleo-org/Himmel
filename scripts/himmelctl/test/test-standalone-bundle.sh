@@ -118,7 +118,7 @@ out=$(HIMMEL_PROVENANCE_DIR="$provC" \
   "$node_bin" -e "const b=require('$repo_root/scripts/himmelctl/lib/standalone-bundle.js'); process.stdout.write(String(b.writeStandaloneBundle('$repo_root')));")
 [ "$out" = 'false' ] || fail "caseC: writeStandaloneBundle should refuse a symlinked bundle dir, got: $out"
 [ -L "$provC/uninstall" ] || fail "caseC: symlink was replaced instead of left alone"
-readlink "$provC/uninstall" | grep -Fq 'caseC-elsewhere' || fail "caseC: symlink target changed"
+grep -Fq 'caseC-elsewhere' < <(readlink "$provC/uninstall") || fail "caseC: symlink target changed"
 echo "ok: caseC a symlinked bundle dir is refused and left untouched"
 
 provD="$work/caseD-prov"

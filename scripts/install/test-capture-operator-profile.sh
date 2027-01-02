@@ -94,9 +94,9 @@ EOF
 chmod +x "$work/bin/crontab" "$work/bin-fail/crontab"
 
 FIX_REPO_NONGIT="$work/repo-nongit"
-cp -r "$FIX_REPO" "$FIX_REPO_NONGIT"
+cp -R "$FIX_REPO" "$FIX_REPO_NONGIT"
 FIX_REPO_BADTPL="$work/repo-badtpl"
-cp -r "$FIX_REPO" "$FIX_REPO_BADTPL"
+cp -R "$FIX_REPO" "$FIX_REPO_BADTPL"
 printf '{ this is not valid json' > "$FIX_REPO_BADTPL/docs/setup/settings-template.json"
 FIX_REPO_NOLIB="$work/repo-nolib"
 mkdir -p "$FIX_REPO_NOLIB"
@@ -245,7 +245,7 @@ else
 fi
 
 FIX_REPO_NOCADREG="$work/repo-nocadreg"
-cp -r "$FIX_REPO" "$FIX_REPO_NOCADREG"
+cp -R "$FIX_REPO" "$FIX_REPO_NOCADREG"
 rm -f "$FIX_REPO_NOCADREG/scripts/himmelctl/lib/cadence-registry.json"
 set +e
 cadRegFailOut=$(HIMMEL_CAPTURE_REPO_ROOT="$FIX_REPO_NOCADREG" "$node_bin" "$script" --json 2>&1)
@@ -406,7 +406,7 @@ else
 fi
 
 FIX_REPO_NOADOPTER="$work/repo-noadopter"
-cp -r "$FIX_REPO" "$FIX_REPO_NOADOPTER"
+cp -R "$FIX_REPO" "$FIX_REPO_NOADOPTER"
 rm -rf "$FIX_REPO_NOADOPTER/.git" "$FIX_REPO_NOADOPTER/scripts/himmelctl"
 set +e
 askableFailOut=$(HIMMEL_CAPTURE_REPO_ROOT="$FIX_REPO_NOADOPTER" "$node_bin" "$script" --json 2>&1)
@@ -666,7 +666,7 @@ else
 fi
 
 FIX_REPO_NOGUARDRAIL="$work/repo-noguardrail"
-cp -r "$FIX_REPO" "$FIX_REPO_NOGUARDRAIL"
+cp -R "$FIX_REPO" "$FIX_REPO_NOGUARDRAIL"
 rm -rf "$FIX_REPO_NOGUARDRAIL/.git" "$FIX_REPO_NOGUARDRAIL/scripts/guardrails"
 set +e
 summaryDegradedOut=$(HIMMEL_CAPTURE_REPO_ROOT="$FIX_REPO_NOGUARDRAIL" "$node_bin" "$script" 2>&1)
@@ -812,7 +812,7 @@ else
 fi
 
 FIX_REPO_QEMPTY_HANDOVER="$work/repo-qempty-handover"
-cp -r "$FIX_REPO" "$FIX_REPO_QEMPTY_HANDOVER"
+cp -R "$FIX_REPO" "$FIX_REPO_QEMPTY_HANDOVER"
 printf 'HANDOVER_DIR=""\nLUNA_VAULT_PATH=""\n' > "$FIX_REPO_QEMPTY_HANDOVER/.env"
 git -C "$FIX_REPO_QEMPTY_HANDOVER" config user.email "fixture@test.local"
 git -C "$FIX_REPO_QEMPTY_HANDOVER" config user.name "fixture"
@@ -839,7 +839,7 @@ else
 fi
 
 FIX_REPO_QNONEMPTY_HANDOVER="$work/repo-qnonempty-handover"
-cp -r "$FIX_REPO" "$FIX_REPO_QNONEMPTY_HANDOVER"
+cp -R "$FIX_REPO" "$FIX_REPO_QNONEMPTY_HANDOVER"
 printf 'HANDOVER_DIR="/fake/quoted/path"\nLUNA_VAULT_PATH='\''/fake/quoted/vault'\''\n' > "$FIX_REPO_QNONEMPTY_HANDOVER/.env"
 git -C "$FIX_REPO_QNONEMPTY_HANDOVER" config user.email "fixture@test.local"
 git -C "$FIX_REPO_QNONEMPTY_HANDOVER" config user.name "fixture"
@@ -868,7 +868,7 @@ else
 fi
 
 FIX_REPO_CONF="$work/repo-conf-keys"
-cp -r "$FIX_REPO" "$FIX_REPO_CONF"
+cp -R "$FIX_REPO" "$FIX_REPO_CONF"
 : > "$FIX_REPO_CONF/.env"
 git -C "$FIX_REPO_CONF" config user.email "fixture@test.local"
 git -C "$FIX_REPO_CONF" config user.name "fixture"
@@ -919,7 +919,7 @@ else
 fi
 
 FIX_REPO_HASHUNSET="$work/repo-hashunset"
-cp -r "$FIX_REPO" "$FIX_REPO_HASHUNSET"
+cp -R "$FIX_REPO" "$FIX_REPO_HASHUNSET"
 printf 'HANDOVER_DIR= # unset\nLUNA_VAULT_PATH= # unset\n' > "$FIX_REPO_HASHUNSET/.env"
 git -C "$FIX_REPO_HASHUNSET" config user.email "fixture@test.local"
 git -C "$FIX_REPO_HASHUNSET" config user.name "fixture"
@@ -956,7 +956,7 @@ else
 fi
 
 FIX_REPO_LANES_MM="$work/repo-lanes-mm"
-cp -r "$FIX_REPO" "$FIX_REPO_LANES_MM"
+cp -R "$FIX_REPO" "$FIX_REPO_LANES_MM"
 mkdir -p "$FIX_REPO_LANES_MM/scripts/lanes"
 cat > "$FIX_REPO_LANES_MM/scripts/lanes/resolve.mjs" <<'EOF'
 process.stdout.write(JSON.stringify([{ id: 'copilot-cli' }, { id: 'ollama-local' }, { id: 'codex-exec' }]));
@@ -993,7 +993,7 @@ else
 fi
 
 FIX_REPO_LANES_NN="$work/repo-lanes-nn"
-cp -r "$FIX_REPO" "$FIX_REPO_LANES_NN"
+cp -R "$FIX_REPO" "$FIX_REPO_LANES_NN"
 mkdir -p "$FIX_REPO_LANES_NN/scripts/lanes"
 cat > "$FIX_REPO_LANES_NN/scripts/lanes/resolve.mjs" <<'EOF'
 process.stdout.write(JSON.stringify([{ id: 'codex-exec' }, { id: 'unknown-future-lane' }]));
@@ -1024,7 +1024,7 @@ else
 fi
 
 FIX_REPO_OD="$work/repo-ondemand"
-cp -r "$FIX_REPO_NONGIT" "$FIX_REPO_OD"
+cp -R "$FIX_REPO_NONGIT" "$FIX_REPO_OD"
 cat > "$FIX_REPO_OD/docs/setup/settings-template.json" <<'EOF'
 {
   "enabledPlugins": { "a@mp": true, "b@mp": false, "od1@mp": false, "od2@mp": false },
@@ -1066,7 +1066,7 @@ console.log(problems.join('|'));
 if [ -z "$odEnabledCheck" ]; then pass "case rr: an enabled onDemandPlugins spec is reported in onDemandEnabled and excluded from enabledBeyondTemplate"; else fail "case rr: on-demand enabled handling" "$odEnabledCheck"; fi
 
 FIX_REPO_OD_MALFORMED="$work/repo-ondemand-malformed"
-cp -r "$FIX_REPO_NONGIT" "$FIX_REPO_OD_MALFORMED"
+cp -R "$FIX_REPO_NONGIT" "$FIX_REPO_OD_MALFORMED"
 cat > "$FIX_REPO_OD_MALFORMED/docs/setup/settings-template.json" <<'EOF'
 {
   "enabledPlugins": { "a@mp": true, "b@mp": false },
