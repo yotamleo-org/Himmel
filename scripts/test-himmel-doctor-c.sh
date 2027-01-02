@@ -1242,6 +1242,17 @@ if grepq "$out" -F 'WARN C73-bun-compiled' && ! grepq "$out" -F 'INFO C73-bun-co
 printf 'C73-bun-compiled %s/other 1.4.2\n' "$c73_t/snz" > "$c73_t/ack.txt"
 out="$(c73_run "$c73_t/snz")"
 if grepq "$out" -F 'WARN C73-bun-compiled'; then pass "C73 ack line for a different path -> still WARN"; else fail "C73 ack other path -> $(printf '%s' "$out" | head -3)"; fi
+rm -f "$c73_t/ack.txt"
+mkdir -p "$c73_t/maker" "$c73_t/net"
+printf '#!/bin/sh\necho 1.20\nexit 0\n# https://github.com/oven-sh/bun/releases/download/bun-v1.4.2/bun-linux-x64.zip\n' > "$c73_t/maker/coderabbit"
+chmod +x "$c73_t/maker/coderabbit"
+c73_maker() { printf '#!/bin/sh\n%s\n' "$1" > "$c73_t/net/curl"; chmod +x "$c73_t/net/curl"; PATH="$c73_t/net:$PATH" c73_run "$c73_t/maker"; }
+out="$(c73_maker 'echo 1.20')"
+if grepq "$out" -E 'INFO C73-bun-compiled: .*embeds Bun 1\.4\.2.*1\.20 is the newest release' && ! grepq "$out" 'WARN C73'; then pass "C73 the maker has no newer release -> INFO that names the old Bun"; else fail "C73 newest -> $(printf '%s' "$out" | head -3)"; fi
+out="$(c73_maker 'echo 1.21')"
+if grepq "$out" 'WARN C73-bun-compiled' && ! grepq "$out" 'INFO C73'; then pass "C73 the maker has a newer release -> WARN"; else fail "C73 newer release -> $(printf '%s' "$out" | head -3)"; fi
+out="$(c73_maker 'exit 6')"
+if grepq "$out" 'WARN C73-bun-compiled' && ! grepq "$out" 'INFO C73'; then pass "C73 the release number cannot be read -> WARN"; else fail "C73 no release number -> $(printf '%s' "$out" | head -3)"; fi
 rm -rf "$c73_t"
 
 c74_t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c74.XXXXXX")" || { echo "mktemp failed" >&2; exit 1; }

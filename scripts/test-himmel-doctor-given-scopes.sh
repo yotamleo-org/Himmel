@@ -115,6 +115,21 @@ has "d: a user hook is WARN" "$out" "WARN C133-user-residue: himmel entry at use
 has "d: the user statusLine is WARN" "$out" "himmel entry at user scope: wiring-statusline"
 has "d: the operator keys are INFO, ARMAUTOMERGE marked live" "$out" "ARMAUTOMERGE (live: merge-on-green reads it), CR_PROFILE"
 has "d: a station env key is listed as an item" "$out" "himmel entry at user scope: station-env-keys"
+shipped=$(jq -r '.plugins[0].name' "$repo_root/marketplace/.claude-plugin/marketplace.json") || fail "d: cannot read the plugin list"
+user_wide() {
+  jq --arg p "$1@himmel" '.enabledPlugins = {($p): true}' "$HOME/.claude/settings.json" > "$work/user.json" && mv "$work/user.json" "$HOME/.claude/settings.json" || fail "d: cannot write the user fixture"
+  mkdir -p "$work/answers"
+  printf '{"scope":"%s"}\n' "$2" > "$work/answers/install-profile.json"
+  out=$(HIMMELCTL_CACHE_DIR="$work/answers" doc "$listed" C133) || fail "d: C133 exited non-zero: $out"
+}
+user_wide "$shipped" user
+has "d: a user-wide install owns its entries" "$out" "OK   C133-user-residue: himmel is installed for the whole user here, and"
+has_not "d: a user-wide install gets no warning for them" "$out" "WARN C133"
+user_wide gone-plugin user
+has "d: a plugin himmel no longer ships is WARN, with the command" "$out" "claude plugin uninstall gone-plugin@himmel --scope user"
+has_not "d: the entries of the install stay quiet beside it" "$out" "himmel entry at user scope"
+user_wide "$shipped" project
+has "d: a project install still reports user entries" "$out" "WARN C133-user-residue: himmel entry at user scope"
 printf '{"theme":"dark"}\n' > "$HOME/.claude/settings.json"
 out=$(doc "$listed" C133)
 has "d: a clean user file is OK" "$out" "OK   C133-user-residue"

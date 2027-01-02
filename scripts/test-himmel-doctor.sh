@@ -2754,7 +2754,7 @@ t="$(mktemp -d "${TMPDIR:-/tmp}/c101.XXXXXX")" || { echo "FAIL: mktemp -d failed
 mkdir -p "$t/claude" "$t/mirror" "$t/home/.himmel/state"
 c101_row() {
     jq -cn --arg rule "$1" --arg instance "$2" --arg title "${3:-}" \
-        '{v:1, ts:"2026-11-25T10:00:00Z", host:"h", source:"guard-t3-thread-tools", kind:"refusal", guard:"guard-t3-thread-tools", rule:$rule, instance:$instance, title:$title}' >> "$t/rows.jsonl"
+        '{v:1, ts:(now - ($ENV.C101_AGE // "0" | tonumber) * 86400 | todate), host:"h", source:"guard-t3-thread-tools", kind:"refusal", guard:"guard-t3-thread-tools", rule:$rule, instance:$instance, title:$title}' >> "$t/rows.jsonl"
 }
 c101_ticket() {
     printf -- '---\nkey: "ACME-%s"\nstatusCategory: "%s"\n---\n\n%s\n' "$1" "$2" "$3" > "$t/mirror/ACME-$1.md"
@@ -2794,6 +2794,16 @@ if grepq "$out" -F 'rule=bypass-instance,off-narrow instance=codex count=1' && !
 rm -f "$t/rows.jsonl"; c101_row non-string-instance '{"apiKey": "hunter2 value"}'
 out="$(c101_run)"
 if grepq "$out" -F 'rule=non-string-instance instance=non-token count=1' && ! grepq "$out" hunter2; then pass "C101 a field that is not a plain token prints as non-token"; else fail "C101 non-token -> $out"; fi
+C101_AGE=8 c101_row old-rule ''
+out="$(c101_run)"
+if grepq "$out" -F 'rule=non-string-instance instance=non-token count=1 in the last 7 days (1 older kind(s), last seen more than 7 days ago, not judged)' && ! grepq "$out" old-rule; then pass "C101 a kind last seen 8 days ago is left out and counted in the same line"; else fail "C101 old kind -> $out"; fi
+C101_AGE=6 c101_row old-rule ''
+out="$(c101_run)"
+if grepq "$out" -F 'rule=old-rule instance=- count=1 in the last 7 days' && ! grepq "$out" 'older kind'; then pass "C101 the same kind seen again 6 days ago is judged"; else fail "C101 recent again -> $out"; fi
+rm -f "$t/rows.jsonl"; C101_AGE=8 c101_row old-rule ''
+out="$(c101_run)"
+if grepq "$out" -F 'OK   C101-guard-refusals: no guard refusal in the last 7 days (1 older kind(s)'; then pass "C101 only old rows -> OK, and the line says so"; else fail "C101 only old -> $out"; fi
+rm -f "$t/rows.jsonl"; c101_row non-string-instance '{"apiKey": "hunter2 value"}'
 cp "$t/rows.jsonl" "$t/home/.himmel/state/guard-refusals.jsonl"
 out="$(c101_run "")"
 if grepq "$out" -F 'instance=non-token count=1'; then pass "C101 with no override the path comes from the ledger registry"; else fail "C101 default path -> $out"; fi

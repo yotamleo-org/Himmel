@@ -3354,8 +3354,15 @@ check_c72_design_mcp_auth() {
     fi
 }
 
+# The release its maker offers now, only for a program whose maker publishes that number.
+_c73_newest() {
+    case "${1##*/}" in
+        coderabbit|cr) curl -fsS --max-time 10 https://cli.coderabbit.ai/releases/latest/VERSION 2>/dev/null | tr -d '[:space:]' ;;
+    esac
+}
+
 check_c73_bun_compiled() {
-    local vfile="${HIMMEL_DOCTOR_BUN_VERSION_FILE:-$REPO_ROOT/.bun-version}" pin dirs d f emb scanned=0 stale=0 snoozed=0
+    local vfile="${HIMMEL_DOCTOR_BUN_VERSION_FILE:-$REPO_ROOT/.bun-version}" pin dirs d f emb have newest scanned=0 stale=0 snoozed=0
     local min_kb="${HIMMEL_DOCTOR_BUN_MIN_KB:-10240}" home="${HOME:-}"
     local ack_file="${HIMMEL_DOCTOR_ACK_FILE:-${HOME:-}/.claude/himmel/doctor-ack.txt}"
     local -a dirlist=()
@@ -3374,6 +3381,12 @@ check_c73_bun_compiled() {
             if [ "$emb" != "$pin" ] && [ "$(printf '%s\n%s\n' "$emb" "$pin" | sort -V | head -1)" = "$emb" ]; then
                 if [ -f "$ack_file" ] && grep -qxF "C73-bun-compiled $f $emb" "$ack_file" 2>/dev/null; then
                     emit INFO C73-bun-compiled "$f embeds Bun $emb, older than .bun-version $pin -- snoozed by the operator in $ack_file until a build embeds a different Bun"
+                    snoozed=$((snoozed+1))
+                    continue
+                fi
+                newest="$(_c73_newest "$f")"
+                if [ -n "$newest" ] && have="$("$f" --version 2>/dev/null </dev/null)" && [ "$have" = "$newest" ]; then
+                    emit INFO C73-bun-compiled "$f embeds Bun $emb, older than .bun-version $pin; $have is the newest release its maker offers, so there is nothing to update yet"
                     snoozed=$((snoozed+1))
                     continue
                 fi
@@ -5224,7 +5237,7 @@ check_c132_given_scopes() {
 }
 
 check_c133_user_residue() {
-    local id=C133-user-residue node_bin rows keys k
+    local id=C133-user-residue node_bin rows keys k own=0 plugin market="$REPO_ROOT/marketplace/.claude-plugin/marketplace.json"
     command -v jq >/dev/null 2>&1 || { emit INFO "$id" "jq not on PATH -- user residue scan skipped"; return 0; }
     node_bin="$(resolve_node 2>/dev/null)" || { emit INFO "$id" "no node -- user residue scan skipped"; return 0; }
     [ -r "$SETTINGS" ] || { emit OK "$id" "no user settings file"; return 0; }
@@ -5241,6 +5254,22 @@ check_c133_user_residue() {
     fi
     if [ -z "$rows" ]; then
         emit OK "$id" "no himmel entry in the user settings file"
+        return 0
+    fi
+    if [ "$(install_answer '.scope // empty')" = user ]; then
+        while IFS= read -r k; do
+            plugin="${k##* }"
+            case "$k" in
+                *": plugin "*@himmel)
+                    if jq -e --arg n "${plugin%@himmel}" 'any(.plugins[]; .name == $n) | not' "$market" >/dev/null 2>&1; then
+                        emit WARN "$id" "himmel no longer ships the plugin $plugin, and it is still switched on for this user" \
+                            "claude plugin uninstall $plugin --scope user"
+                        continue
+                    fi ;;
+            esac
+            own=$((own + 1))
+        done <<<"$rows"
+        emit OK "$id" "himmel is installed for the whole user here, and $own entries in the user settings file belong to it"
         return 0
     fi
     while IFS= read -r k; do
@@ -5363,7 +5392,7 @@ plugin-authoring [runtime: built-in cc-plugin-plugin-authoring plugin of the Cla
 
 check_c101_guard_refusals() {
     command -v jq >/dev/null 2>&1 || { emit INFO C101-guard-refusals "jq not on PATH -- guard refusal rows not read"; return 0; }
-    local file="${HIMMEL_GUARD_REFUSALS_LOG:-}" rows classes mirror guard rule inst count found unowned=0 total=0
+    local file="${HIMMEL_GUARD_REFUSALS_LOG:-}" rows classes mirror guard rule inst count found unowned=0 total=0 old="" n
     [ -n "$file" ] || file="$(ledger_registry_path guard-refusals)" \
         || { emit INFO C101-guard-refusals "ledger registry unreadable -- guard-refusals path unknown"; return 0; }
     if [ ! -e "$file" ]; then
@@ -5374,12 +5403,19 @@ check_c101_guard_refusals() {
         def token: if type != "string" then "non-token" elif . == "" then "-" elif test("\\A[A-Za-z0-9_.,:-]{1,120}\\z") then . else "non-token" end;
         fromjson? | objects | select(.kind == "refusal" and has("guard") and has("rule"))
         | .rule |= (if type == "string" then sub(" \\((env|session-db)\\)\\z"; "") else . end)
-        | [(.guard | token), (.rule | token), (.instance // "" | token)] | @tsv' "$file" 2>/dev/null)"; then
+        | [(.guard | token), (.rule | token), (.instance // "" | token), (if (.ts | type) == "string" and .ts < (now - 604800 | todate) then "old" else "new" end)] | @tsv' "$file" 2>/dev/null)"; then
         emit INFO C101-guard-refusals "$file could not be read -- not judged"
         return 0
     fi
     if [ -z "$rows" ]; then
         emit OK C101-guard-refusals "no guard refusal rows in $file"
+        return 0
+    fi
+    n="$(printf '%s\n' "$rows" | awk -F'\t' '{ k = $1 FS $2 FS $3; all[k]; if ($4 == "new") new[k] } END { for (k in all) if (!(k in new)) n++; print n + 0 }')"
+    [ "$n" -eq 0 ] || old=" ($n older kind(s), last seen more than 7 days ago, not judged)"
+    rows="$(printf '%s\n' "$rows" | awk -F'\t' '$4 == "new" { print $1 FS $2 FS $3 }')"
+    if [ -z "$rows" ]; then
+        emit OK C101-guard-refusals "no guard refusal in the last 7 days$old"
         return 0
     fi
     mirror="$(. "$SELF_DIR/lib/jira-project.sh" 2>/dev/null && jira_mirror_dir 2>/dev/null)" || mirror=""
@@ -5398,10 +5434,10 @@ check_c101_guard_refusals() {
         fi
         [ "$found" = 0 ] && continue
         unowned=$((unowned + 1))
-        emit WARN C101-guard-refusals "guard refusal class with no owning open ticket: guard=$guard rule=$rule instance=$inst count=$count" \
+        emit WARN C101-guard-refusals "guard refusal class with no owning open ticket: guard=$guard rule=$rule instance=$inst count=$count in the last 7 days$old" \
             "find the open ticket that owns it and name this guard and rule in its text, or file one"
     done <<< "$classes"
-    [ "$unowned" -gt 0 ] || emit OK C101-guard-refusals "every guard refusal class ($total) is named by an open ticket"
+    [ "$unowned" -gt 0 ] || emit OK C101-guard-refusals "every guard refusal class of the last 7 days ($total) is named by an open ticket$old"
 }
 
 _c101_word() {
