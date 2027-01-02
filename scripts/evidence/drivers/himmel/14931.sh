@@ -8,7 +8,7 @@ set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
-root="$PWD"
+himmel="$PWD"
 . scripts/lib/prim.sh || fail "scripts/lib/prim.sh is missing"
 box="$(tmpdir)" || fail "no scratch folder"
 trap 'rm -rf "$box"' EXIT
@@ -25,7 +25,7 @@ chmod +x "$box/bin/gh"
 git -C "$box/project" init -q || fail "no project"
 git -C "$box/project" remote add origin https://bitbucket.org/octo/demo.git || fail "no address"
 
-gh_plugin() { (cd "$box/project" && PATH="$box/bin:$PATH" XDG_CACHE_HOME="$box/cache" HOME="$box" node "$root/plugins/himmel-gh/lib/$1" 2>&1); }
+gh_plugin() { (cd "$box/project" && PATH="$box/bin:$PATH" XDG_CACHE_HOME="$box/cache" HOME="$box" node "$himmel/plugins/himmel-gh/lib/$1" 2>&1); }
 out="$(gh_plugin init-cli.mjs)"; rc=$?
 echo "sign-in check (rc=$rc): $out"
 case "$rc $out" in "0 "*octo*) ;; *) fail "the sign-in check does not answer from gh" ;; esac
@@ -57,7 +57,7 @@ shell_says() { (cd "$box/project" && "$1" 2>&1); }
 out="$(shell_says project_mode_forge)"; rc=$?
 echo "the host, asked in the shell (rc=$rc): $out"
 case "$rc $out" in "0 $sentence"$'\n'local-git) ;; *) fail "the shell program does not say the sentence and go on" ;; esac
-out="$(in_project node "$root/scripts/lib/project-mode.mjs" forge)"; rc=$?
+out="$(in_project node "$himmel/scripts/lib/project-mode.mjs" forge)"; rc=$?
 echo "the host, asked in JavaScript (rc=$rc): $out"
 case "$rc $out" in "0 $sentence"$'\n'local-git) ;; *) fail "the JavaScript program does not say the sentence and go on" ;; esac
 out="$(shell_says forge_detect)"; rc=$?
@@ -65,7 +65,7 @@ echo "the host layer (rc=$rc): $out"
 case "$rc $out" in "3 forge_detect: origin (bitbucket.org) is not on github.com"*) ;; *) fail "the host layer does not take it as an unknown host" ;; esac
 git -C "$box/project" -c user.name=ev -c user.email=ev -c commit.gpgsign=false commit -q --allow-empty -m init || fail "no commit"
 git -C "$box/project" checkout -q -b handover/demo || fail "no branch"
-out="$(in_project bash "$root/scripts/handover/pr-merge.sh" --dry-run)"; rc=$?
+out="$(in_project bash "$himmel/scripts/handover/pr-merge.sh" --dry-run)"; rc=$?
 echo "the handover merge (rc=$rc): $out"
 [ "$(printf '%s\n' "$out" | grep -cF "$sentence")" = 1 ] || fail "the handover merge does not say the sentence once"
 [ ! -e scripts/lib/forge-bitbucket.sh ] || fail "the Bitbucket backend is still there"
@@ -74,12 +74,12 @@ offers="$(node -e '
 const items = require(process.argv[1]).items.map((i) => i.id);
 const { secrets } = require(process.argv[2]);
 console.log([...items, ...secrets.map((s) => s.name)].filter((n) => /bitbucket/i.test(n)).join(" "));
-' "$root/scripts/install/manifest.json" "$root/scripts/himmelctl/lib/secrets-manifest.json")" || fail "the lists of the installer cannot be read"
+' "$himmel/scripts/install/manifest.json" "$himmel/scripts/himmelctl/lib/secrets-manifest.json")" || fail "the lists of the installer cannot be read"
 echo "offered by the installer and the settings: ${offers:-nothing of Bitbucket}"
 [ -z "$offers" ] || fail "the installer or the settings still offer Bitbucket"
 mkdir -p "$box/checkout/scripts/bitbucket/dist" "$box/checkout/scripts/bitbucket/node_modules/dep" || fail "no made-up checkout"
 : > "$box/checkout/scripts/bitbucket/dist/index.js"
-sed -n '/^# git leaves the ignored build/,/^fi$/p' scripts/setup.sh > "$box/clean-up.sh" || fail "the set-up cannot be read"
+sed -n '/^remove_old_bitbucket_build() {/,/^remove_old_bitbucket_build$/p' scripts/setup.sh > "$box/clean-up.sh" || fail "the set-up cannot be read"
 [ -s "$box/clean-up.sh" ] || fail "the set-up has no clean-up"
 REPO_ROOT="$box/checkout" bash "$box/clean-up.sh" || fail "the clean-up fails"
 [ ! -e "$box/checkout/scripts/bitbucket" ] && [ -d "$box/checkout/scripts" ] || fail "the clean-up leaves the old build"

@@ -190,11 +190,13 @@ else
   echo "  cd scripts/jira && npm ci && npm run build && NPM_CONFIG_PREFIX=\"\$HOME/.local\" npm link"
 fi
 
-# git leaves the ignored build of the removed Bitbucket CLI behind.
-if [ ! -e "$REPO_ROOT/scripts/bitbucket/package.json" ]; then
-  rm -rf "$REPO_ROOT/scripts/bitbucket/dist" "$REPO_ROOT/scripts/bitbucket/node_modules" "$REPO_ROOT/scripts/bitbucket/bun.lock"
-  rmdir "$REPO_ROOT/scripts/bitbucket" 2>/dev/null || true
-fi
+remove_old_bitbucket_build() {
+  local tool="$REPO_ROOT/scripts/bitbucket"
+  [ -d "$tool" ] && [ ! -e "$tool/package.json" ] || return 0
+  rm -rf "$tool/dist" "$tool/node_modules" "$tool/bun.lock"
+  rmdir "$tool" || echo "  $tool still holds files that are not Himmel's -- left alone."
+}
+remove_old_bitbucket_build
 
 echo "[4/9] Registering qmd collection 'himmel'..."
 bash "$REPO_ROOT/scripts/lib/fix-qmd-stub.sh" || echo "  WARNING: fix-qmd-stub failed — continuing." >&2
