@@ -94,6 +94,7 @@ jobs into one result.
 `run-shell-tests.sh` prints `START` when a suite begins, so the one that hangs
 is named while the job still runs. That line has no brackets: a mark in brackets
 is a verdict to the programs that read this log. The runner shows the last 100 lines of a failed suite's output.
+Failing lines further up (`FAIL`, `FAILED`, `not ok`, 40 at most) stand above them, under `----- earlier failing lines -----`.
 In this shortened example, `test-fail.sh` printed `1 FAILURES`. The row
 of dashes ends its log. The next verdict belongs to `test-pass.sh`.
 
