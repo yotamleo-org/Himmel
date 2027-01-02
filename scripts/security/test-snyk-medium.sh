@@ -107,9 +107,10 @@ echo '{"last":"2026-12-01","seen":{}}' > "$W/state/medium.json"
 night
 check "missing nights are told" "1 snyk-night nights-without-a-scan;" "$rc $(alerts)"
 
-fresh; main="$(printf '0%.0s' {1..40})" report warning
+fresh; report warning
+jq '.code.runs[0].results[0].codeFlows[0].threadFlows[0].locations |= [.[0], {location: {physicalLocation: {artifactLocation: {uri: "src/gone.js"}, region: {startLine: 1}}}}, .[1]]' "$W/report.json" > "$W/gone.json" && mv "$W/gone.json" "$W/report.json"
 night
-check "code that cannot be read is a finding without an answer" "0 1" "$rc $(jq '.seen[].nights' "$W/state/medium.json")"
+check "code that cannot be read is a finding without an answer, and the night goes on" "0 1 0 1" "$rc $(jq '.seen[].nights' "$W/state/medium.json") $(count asked) $(grep -c "no answer: git" "$W/log")"
 fresh; report warning; echo '{' > "$W/state/medium.json"
 night
 check "a night that breaks says so to the one who started it" 3 "$rc"
