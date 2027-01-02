@@ -68,6 +68,13 @@ native_auth_scrub_env
 exec "$@"
 """
 
+PRIVATE = """
+. "$1" || exit 1
+without_left_out_paths "$2" inside
+[ "$?" = 10 ] || exit 1
+printf '%s\\n' "$2" | without_left_out_paths "$2" drop
+"""
+
 
 def repo_file(rel):
     roots = list(Path(__file__).resolve().parents)
@@ -86,13 +93,14 @@ def model_id():
 
 
 def private(folder):
-    """True unless it is proved that the folder is none of the user's private ones."""
+    """True unless it is proved that the folder is none of the user's private ones. The second
+    question, the folder's path as text, is the one that says yes when a private list is unreadable."""
     notes = repo_file("scripts/lib/session-note.sh")
     if notes is None:
         return True
-    asked = subprocess.run(["bash", "-c", '. "$1" || exit 1; without_left_out_paths "$2" inside', "page-look",
-                            str(notes), str(folder)], stdin=subprocess.DEVNULL, capture_output=True, check=False)
-    return asked.returncode != 10
+    asked = subprocess.run(["bash", "-c", PRIVATE, "page-look", str(notes), str(folder)],
+                           stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False)
+    return asked.returncode != 0 or asked.stdout != f"{folder}\n"
 
 
 def unready():

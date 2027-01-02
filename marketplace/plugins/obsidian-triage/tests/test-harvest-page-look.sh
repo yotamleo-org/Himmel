@@ -122,6 +122,13 @@ echo PROCEED > "$tmp/quota"
 mkclip "$tmp/v-private" a 'STUB-ORDERS'; : > "$tmp/v-private/.salus"
 none_sent "a private folder" "$tmp/v-private"
 assert "a private folder: not looked at" "not-looked-at" "$(fmval "$tmp/v-private/Clippings/a.md" harvest_look)"
+mkclip "$tmp/v-list" a 'STUB-ORDERS'; lists="$HOME/.config/himmel/phi"; mkdir -p "$lists/phi-roots"
+none_sent "the list of private folders cannot be read" "$tmp/v-list"
+rmdir "$lists/phi-roots"; (cd "$tmp/v-list" && pwd -P) > "$lists/phi-roots"
+none_sent "a folder on the list of private folders" "$tmp/v-list"
+rm -f "$lists/phi-roots"
+harvest "$tmp/v-list" >/dev/null
+assert "the same folder without the list is looked at" "orders" "$(fmval "$tmp/v-list/Clippings/a.md" harvest_look)"
 mkclip "$tmp/v-deny" a 'STUB-ORDERS'; echo 'example.com/*' > "$tmp/v-deny/.harvest-deny"
 none_sent "an address on the private list" "$tmp/v-deny"
 mkclip "$tmp/v-dry" a 'STUB-ORDERS'; none_sent "a dry run" "$tmp/v-dry" --dry-run
