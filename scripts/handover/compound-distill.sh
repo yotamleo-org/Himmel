@@ -136,14 +136,14 @@ if [ "$EST" -gt "$MAXTOK" ]; then
   exit 3
 fi
 
-if [ -n "${COMPOUND_PREFLIGHT_CMD:-}" ]; then pf="$("$COMPOUND_PREFLIGHT_CMD" 2>/dev/null | tail -n 1)"  # swallow-ok: only the last stdout line is the verdict; an empty one is a skip below
-else pf="$(bash "$HERE/../lib/usage-preflight.sh" 2>/dev/null | tail -n 1)"; fi  # swallow-ok: same verdict read, empty or non-PROCEED skips
+if [ -n "${COMPOUND_PREFLIGHT_CMD:-}" ]; then pf="$("$COMPOUND_PREFLIGHT_CMD" 2>/dev/null | tail -n 1)"
+else pf="$(bash "$HERE/../lib/usage-preflight.sh" 2>/dev/null | tail -n 1)"; fi
 case "$pf" in
   PROCEED*) ;;
   *) echo "compound-distill: skipped, preflight said: ${pf:-<nothing>}"; exit 0 ;;
 esac
 
-CLAUDE="${COMPOUND_CLAUDE:-$(command -v claude 2>/dev/null)}"  # swallow-ok: empty means claude is not on PATH, refused on the next line
+CLAUDE="${COMPOUND_CLAUDE:-$(command -v claude 2>/dev/null)}"
 [ -n "$CLAUDE" ] || { echo "compound-distill: claude is not on PATH" >&2; exit 1; }
 
 # launch-profile-ok: a tool-free summarizer (--tools ""), so no tool profile applies

@@ -1652,6 +1652,15 @@ payloads() {
     rc=$?
     check "the pool finds its libraries when started by relative path with CDPATH" rc_is 0
 
+    payload_case "payload-many-$1"
+    for n in 2 3 4 5; do echo "$n" >"$CASE/payload/$n file.txt"; done
+    printf '#!/usr/bin/env bash\ncase "$*" in *./*) echo x >>%s ;; esac\nexec %s "$@"\n' "$CASE/copies" "$(command -v cp)" >"$CASE/bin/cp"
+    chmod +x "$CASE/bin/cp"
+    PATH="$CASE/bin:$PATH" payload -- cat one.txt "2 file.txt" "5 file.txt"
+    rm "$CASE/bin/cp"
+    check "payload-many: every file is sent" test "$(jq -r .stdout "$CASE/out")" = $'one\n2\n5'
+    check "payload-many: one start copies them all" test "$(grep -c . "$CASE/copies")" -eq 1
+
     payload_case "payload-moved-$1"
     (cd "$CASE" && EXTRA_ENV="CDPATH=." pool run --billed --payload payload -- cat one.txt; exit "$rc")
     rc=$?

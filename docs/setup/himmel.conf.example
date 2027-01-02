@@ -22,6 +22,9 @@
 # CONVENTIONAL_COMMITS=1
 # HIMMEL_TRACKER_TEAM_MODE=off
 
+# Minerva, before the first line of code (on unless switched off)
+# HIMMEL_MINERVA_GATE=off
+
 # Status page
 # HIMMEL_STATUS_OPERATOR_VIEW=off
 
@@ -82,7 +85,8 @@
 # selected profile outrank this default; .env is a one-release fallback.
 # Agent writes to station config and profiles are guarded; project.conf cannot set this URL.
 # JIRA_BASE_URL=https://dummy.atlassian.net
-# The next two are NOT read from this file: checkout .env or process env only.
+# The speech model for voice notes, as a full path.
+# WHISPER_MODEL=/dummy/whisper/ggml-small.bin
+# The next one is NOT read from this file: checkout .env or process env only.
 # Listed so the key set is complete.
 # FIRECRAWL_BASE_URL=https://dummy.example.invalid
-# WHISPER_MODEL=/dummy/whisper/ggml-small.bin

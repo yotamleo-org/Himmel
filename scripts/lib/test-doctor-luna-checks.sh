@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/lib/test-doctor-luna-checks.sh - suite for job-status.sh and the doctor's five Luna checks (C134-C138) and its check of the nightly code scan (C158).
+# scripts/lib/test-doctor-luna-checks.sh - suite for job-status.sh and the doctor's five Luna checks (C134-C138) and its check of the nightly code scan (C159).
 # Promise: a stale, failed or bank-skipped Luna job FAILs with its remedy, a fresh one is quiet, and a missing watermark is not a failure.
 set -uo pipefail
 
@@ -327,13 +327,13 @@ printf '2\n' > "$PMR_STATE/keyword.fails"
 lacks "6 two failures do not FAIL" "$(doctor C138)" "refresh failed"
 rm -f "$PMR_STATE/keyword.fails"
 
-contains "8 a computer without the nightly code scan is quiet" "$(doctor C158)" "OK   C158-night-code-scan: the nightly code scan is not switched on here"
+contains "8 a computer without the nightly code scan is quiet" "$(doctor C159)" "OK   C159-night-code-scan: the nightly code scan is not switched on here"
 mkdir -p "$HOME/.claude/snyk-scan-cadence"
 printf 'snyk-scan-cadence.sh run --repo x --nightly 1\n' > "$HOME/.claude/snyk-scan-cadence/snyk-scan-cadence.sh"
 job snyk-scan "$(hours 5)" "$(hours 5)" 0 ok
-contains "8 a code scan of this night is OK" "$(doctor C158)" "OK   C158-night-code-scan: the last code scan finished or was switched on 5h ago"
+contains "8 a code scan of this night is OK" "$(doctor C159)" "OK   C159-night-code-scan: the last code scan finished or was switched on 5h ago"
 job snyk-scan "$(hours 5)" "$(hours 50)" 2 failed
-contains "8 two nights without a finished code scan WARN" "$(doctor C158)" "WARN C158-night-code-scan: no code scan has finished for 50h"
+contains "8 two nights without a finished code scan WARN" "$(doctor C159)" "WARN C159-night-code-scan: no code scan has finished for 50h"
 
 unset HIMMEL_JOBS_DIR
 job_status_write defdir 0 ok

@@ -58,7 +58,7 @@ if [ "$unplaced" = 0 ] && { [ "$list" = 1 ] || [ -n "$state" ] || [ -n "$since" 
 if [ -n "$since" ] && { [ "$since_door" = 1 ] || ! [[ "$since" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; }; then echo "$UNPLACED_USAGE" >&2; exit 2; fi
 if [ "$since_door" = 1 ]; then
     door_repo="${HIMMEL_DOOR_REPO:-$HERE/../../..}"
-    since="$(git -C "$door_repo" log --diff-filter=A --format=%cs -- scripts/jira/src/release/door.ts 2>/dev/null | tail -1)"  # swallow-ok: no adding commit or a failed read leaves the date empty, and nothing is new
+    since="$(git -C "$door_repo" log --diff-filter=A --format=%cs -- scripts/jira/src/release/door.ts 2>/dev/null | tail -1)"
 fi
 [ -d "$mirror" ] || { echo "intake-backfill: no mirror directory at $mirror" >&2; exit 1; }
 
