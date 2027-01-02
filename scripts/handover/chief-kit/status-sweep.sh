@@ -43,7 +43,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck disable=SC1091
 . "$HERE/../../lib/git-clean.sh"
 git_env_scrub
-command -v jq >/dev/null 2>&1 || { echo "status-sweep: jq not found (continuing; nothing swept)" >&2; exit 0; }
+command -v jq >/dev/null 2>&1 || { echo "status-sweep: jq not found, nothing swept" >&2; exit 2; }
 # shellcheck source=../../lib/ticket-status.sh
 # shellcheck disable=SC1091
 . "$HERE/../../lib/ticket-status.sh"
@@ -81,7 +81,7 @@ case "$BUDGET" in ''|*[!0-9]*) BUDGET=60 ;; esac
 STATE="$(ts_state_dir)"
 SDIR="$STATE/sweep"
 LOG="$STATE/status-events.jsonl"
-mkdir -p "$SDIR" 2>/dev/null || { echo "status-sweep: cannot create $SDIR (continuing; nothing swept)" >&2; exit 0; }
+mkdir -p "$SDIR" 2>/dev/null || { echo "status-sweep: cannot create $SDIR, nothing swept" >&2; exit 2; }
 
 GRACE="${TICKET_STATUS_SWEEP_GRACE:-60}"
 case "$GRACE" in ''|*[!0-9]*) GRACE=60 ;; esac
@@ -89,13 +89,14 @@ if [ -z "${TICKET_STATUS_SWEEP_IN_BUDGET:-}" ] && [ -n "$_TIMEOUT_BIN" ]; then
     rc=0
     TICKET_STATUS_SWEEP_IN_BUDGET=1 "$_TIMEOUT_BIN" -k 2 $((BUDGET + GRACE)) bash "${BASH_SOURCE[0]}" --repo "$REPO" ${SNAP_OUT:+--snapshot-out "$SNAP_OUT"} || rc=$?
     case "$rc" in
-        2) exit 2 ;;
+        0) ;;
         124|137)
             status_event event=sweep key=- result=miss stage=timeout
-            prev=$(cat "$SDIR/wake-sig" 2>/dev/null) # swallow-ok: no prior signature reads empty, so the first timeout wakes
+            prev=$(cat "$SDIR/wake-sig" 2>/dev/null)
             wake=0
             [ "$prev" = timeout ] || { printf 'timeout\n' > "$SDIR/wake-sig"; wake=1; }
             echo "status-sweep: unknown (timeout after $((BUDGET + GRACE))s) keys=0 sig=timeout wake=$wake" ;;
+        *) exit "$rc" ;;
     esac
     exit 0
 fi
@@ -154,7 +155,7 @@ else
     trap release_mkdir_lock EXIT
 fi
 
-snap="$(tmpdir)" || { echo "status-sweep: mktemp failed (continuing; nothing swept)" >&2; exit 0; }
+snap="$(tmpdir)" || { echo "status-sweep: mktemp failed, nothing swept" >&2; exit 2; }
 SNAP_OK=""
 trap '[ -z "$SNAP_OK" ] || { { [ -d "$SNAP_OUT" ] || mkdir "$SNAP_OUT"; } && cp "$snap"/* "$SNAP_OUT"/; } 2>/dev/null; rm -rf "$snap"; release_mkdir_lock' EXIT
 T0=$SECONDS
@@ -168,7 +169,7 @@ bounded() {
 outside_repo() {
     local n t
     for n in $(jq -r '(.prs // {}) | to_entries[] | select(.value.open != false) | .key' <<<"$TS_REC"); do
-        t=$(GH_READ_NO_MAIN_FALLBACK=1 bounded 30 "$GH_READ_BIN" pr view "$n" --json title -q .title 2>/dev/null) || return 0 # swallow-ok: an unreadable PR is not proof it is this repo's, so the key is left unchanged
+        t=$(GH_READ_NO_MAIN_FALLBACK=1 bounded 30 "$GH_READ_BIN" pr view "$n" --json title -q .title 2>/dev/null) || return 0
         [ "$(ticket_key_from_title "$t")" = "$1" ] || return 0
     done
     return 1
@@ -218,7 +219,7 @@ finish() {
     local set sig prev wake=0
     set=$(printf '%s' "$fails" | sed '/^$/d' | sort -u)
     sig=$(printf '%s' "$set" | cksum | awk '{ print $1 }')
-    prev=$(cat "$SDIR/wake-sig" 2>/dev/null) # swallow-ok: no prior signature reads empty, so the first sweep wakes
+    prev=$(cat "$SDIR/wake-sig" 2>/dev/null)
     if [ -z "$set" ]; then
         rm -f "$SDIR/wake-sig"
     elif [ "$sig" != "$prev" ]; then
@@ -249,13 +250,13 @@ read_overflow_checks() {
     out=$(GH_READ_NO_MAIN_FALLBACK=1 bounded 30 "$GH_READ_BIN" api "repos/{owner}/{repo}/commits/$head/check-runs?per_page=100" --paginate 2>/dev/null) || return 1
     jq -r '.check_runs[] | if .id == null then error("check-run with no id") else "\(if .status != "completed" then "pending" elif (.conclusion == "success" or .conclusion == "neutral" or .conclusion == "skipped") then "pass" elif .conclusion == "cancelled" then "cancel" else "fail" end)\t\(.name)\t\(.app.id // "")\t\(.started_at // "")\t\(.id)" end' \
         <<<"$out" > "$snap/prows-$1.tsv" 2>/dev/null || return 1
-    [ "$(GH_READ_NO_MAIN_FALLBACK=1 bounded 30 "$GH_READ_BIN" pr view "$1" --json headRefOid -q .headRefOid 2>/dev/null)" = "$head" ] # swallow-ok: an unreadable head is a mismatch, so the caller marks the sweep unknown
+    [ "$(GH_READ_NO_MAIN_FALLBACK=1 bounded 30 "$GH_READ_BIN" pr view "$1" --json headRefOid -q .headRefOid 2>/dev/null)" = "$head" ]
 }
 
 ts_scan_gate status-sweep graphql core || unknown gh
 GH_READ_NO_MAIN_FALLBACK=1 bounded 30 "$GH_READ_BIN" pr list --state open --limit 300 \
     --json number,title,headRefOid,baseRefName,reviewDecision,statusCheckRollup > "$snap/prs.json" 2>/dev/null || unknown gh
-n=$(jq 'length' "$snap/prs.json" 2>/dev/null) || unknown gh # swallow-ok: a failed count is the unknown branch on this line
+n=$(jq 'length' "$snap/prs.json" 2>/dev/null) || unknown gh
 case "$n" in ''|*[!0-9]*) unknown gh ;; esac
 [ "$n" -lt 300 ] || unknown pr-limit
 
@@ -296,7 +297,7 @@ jq -r '.data.repository.pullRequests.nodes[] | .number as $n
 for num in $over; do read_overflow_checks "$num" || unknown gh; done
 
 KEY_RE='^[A-Za-z][A-Za-z0-9]*-[0-9]+$'
-pr_keys=$(jq -r '.[].title' "$snap/prs.json" 2>/dev/null | while IFS= read -r title; do ticket_key_from_title "$title"; done | sort -u) # swallow-ok: prs.json parsed above; a title without a key adds no key
+pr_keys=$(jq -r '.[].title' "$snap/prs.json" 2>/dev/null | while IFS= read -r title; do ticket_key_from_title "$title"; done | sort -u)
 shopt -s nullglob
 recfiles=("$STATE"/workers/*.json)
 shopt -u nullglob
@@ -305,14 +306,20 @@ if [ "${#recfiles[@]}" -gt 0 ]; then
     if ! rec_tsv=$(jq -r '[(.key // ""), (.state // "")] | @tsv' "${recfiles[@]}" 2>/dev/null); then
         rec_tsv=""
         for f in "${recfiles[@]}"; do
-            rec_tsv="$rec_tsv$(jq -r '[(.key // ""), (.state // "")] | @tsv' "$f" 2>/dev/null)"$'\n' # swallow-ok: an unreadable record leaves its key out of the set; its PR or Jira status still adds it
+            if row=$(jq -r '[(.key // ""), (.state // "")] | @tsv' "$f" 2>/dev/null); then
+                rec_tsv="$rec_tsv$row"$'\n'
+            else
+                echo "status-sweep: ${f##*/} worker record unreadable" >&2
+                add_failed_key "${f##*/}" sweep record
+                add_fail miss record "${f##*/}"
+            fi
         done
     fi
     rec_all=$(printf '%s\n' "$rec_tsv" | awk -F'\t' '$1 != "" { print $1 }' | sort -u)
     rec_live=$(printf '%s\n' "$rec_tsv" | awk -F'\t' '$1 != "" && $2 != "wrapped" { print $1 }' | sort -u)
 fi
 logged=""
-[ ! -r "$LOG" ] || logged=$(jq -Rr 'fromjson? | .key // empty' "$LOG" 2>/dev/null | sort -u) # swallow-ok: an unreadable log only narrows the ladder-status keys that have a log row
+[ ! -r "$LOG" ] || logged=$(jq -Rr 'fromjson? | .key // empty' "$LOG" 2>/dev/null | sort -u)
 
 seed=$(printf '%s\n%s\n' "$pr_keys" "$rec_live" | grep -E "^${JIRA_PROJECT_KEY:-HIMMEL}-[0-9]+\$" | sort -u)
 jql="project = ${JIRA_PROJECT_KEY:-HIMMEL} AND status in (\"In Progress\",\"In Review\",\"IN CI\")"
@@ -338,7 +345,7 @@ ladder=$(awk -F'\t' '$3 == "In Progress" || $3 == "In Review" || $3 == "IN CI" {
 owned_ladder=$(printf '%s\n%s\n' "$rec_all" "$logged" | grep -E "$KEY_RE" | sort -u | comm -12 - <(printf '%s\n' "$ladder"))
 keys=$(printf '%s\n%s\n' "$seed" "$owned_ladder" | grep -E "$KEY_RE" | sort -u)
 
-cursor=$(cat "$SDIR/cursor" 2>/dev/null) # swallow-ok: no cursor file means start from the first key
+cursor=$(cat "$SDIR/cursor" 2>/dev/null)
 [ -z "$cursor" ] || keys=$(printf '%s\n' "$keys" | awk -v c="$cursor" '$0 >= c')
 
 total=0 served=0 moved=0 miss=0 funnel=0 next=""
