@@ -18,7 +18,7 @@ GitHub release (drift-fix cadence; the "upgrade.command" on the
 "rtk" entry in scripts/upstreams.json points here).
 
 A release is taken only once it is 72 hours old. Before that the script
-names the time it becomes eligible and changes nothing.
+names the time it becomes eligible, changes nothing and exits 5.
 
 WHY this exists: a fresh machine gets the version pinned in
 scripts/machine-setup/installer-pins.sh, but rtk drift is measured with
@@ -86,7 +86,7 @@ Test seams (env vars; all unset in production — see test-upgrade-rtk.sh):
                         consulted on the "other" RTK_BIN_OWNER branch).
 
 Exit codes:
-  0  upgraded, already current, or the release is under 72 hours old
+  0  upgraded or already current
   2  environment unusable — no rtk installed, unsupported platform, no
      curl/jq/tar/sha256sum, an unsupported CPU arch for the tarball
      branch, or the release tag is malformed / the release has no readable
@@ -96,6 +96,7 @@ Exit codes:
   4  the downloaded file failed its checksum (the live binary was never
      touched), or the upgrade was attempted and FAILED and the pre-upgrade
      backup was restored (announced explicitly)
+  5  the release is under 72 hours old -- nothing changed
 USAGE
       exit 0
       ;;
@@ -233,7 +234,7 @@ if [ -z "${RTK_LATEST_TAG:-}" ] || [ -n "$PUBLISHED_AT" ]; then
   ELIGIBLE_AT="$(jq -rn --arg at "$PUBLISHED_AT" '($at | fromdateiso8601) + 72 * 3600 | if . > now then todateiso8601 else "" end')" || { echo "upgrade-rtk: release $TARGET_TAG has no readable release date, so its age is unknown -- refusing to upgrade." >&2; exit 2; }
   if [ -n "$ELIGIBLE_AT" ]; then
     echo "upgrade-rtk: release $TARGET_TAG is under 72 hours old -- eligible at $ELIGIBLE_AT, nothing changed."
-    exit 0
+    exit 5
   fi
 fi
 

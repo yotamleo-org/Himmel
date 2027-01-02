@@ -3,8 +3,6 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { writeThreadCache } from './thread-cache.mjs';
-import { detectForge } from './forge/detect.mjs';
-import { listThreads } from './forge/bitbucket-threads.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const QUERY_FILE = join(__dirname, '..', 'graphql', 'list-threads.gql');
@@ -79,13 +77,6 @@ function parseGhNodes(raw) {
 let nodes;
 if (stdinJson) {
   nodes = parseGhNodes(await readStdin());
-} else if (detectForge() === 'bitbucket') {
-  try {
-    nodes = await listThreads({ number: Number(number) });
-  } catch (e) {
-    process.stderr.write(`${e.message}\n`);
-    process.exit(1);
-  }
 } else {
   const res = await execGhApi(owner, repo, Number(number));
   if (res.exitCode !== 0) {

@@ -301,7 +301,7 @@ assert_contains "fixture now reports the new version" "0.44.0" "$new_version"
 echo "[test-upgrade-rtk] a release waits 72 hours"
 cat > "$BIN_DIR/curl" <<EOF
 #!/usr/bin/env bash
-cat "$TMP_ROOT/release.json"
+case " \$* " in *" https://api.github.com/repos/rtk-ai/rtk/releases/latest "*) cat "$TMP_ROOT/release.json" ;; *) exit 22 ;; esac
 EOF
 chmod +x "$BIN_DIR/curl"
 from_github() {
@@ -315,7 +315,7 @@ untouched() {
 reset_fixture
 jq -n '{tag_name: "v0.44.0", published_at: (now - 3600 | floor | todateiso8601)}' > "$TMP_ROOT/release.json"
 out=$(from_github); rc=$?
-assert_rc "one hour old -> rc 0" 0 "$rc"
+assert_rc "one hour old -> rc 5" 5 "$rc"
 assert_contains "one hour old: the output names the release" "v0.44.0" "$out"
 assert_contains "one hour old: the output names the eligible time" \
   "eligible at $(jq -r '(.published_at | fromdateiso8601) + 259200 | todateiso8601' "$TMP_ROOT/release.json")" "$out"

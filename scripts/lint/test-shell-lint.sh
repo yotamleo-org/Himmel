@@ -2186,6 +2186,7 @@ repos:
         types: [shell]
         exclude: '^z-excluded/'
         alias: sc-alias
+        stages: [manual]
 EOF
         git add .pre-commit-config.yaml && git commit -qm base && git checkout -qb topic || exit 2
         for ((idx=1; idx<=128; idx++)); do
@@ -2210,14 +2211,14 @@ EOF
     fi
     (
         cd "$REUSE_DIR" || exit 2
-        printf '        stages: [manual]\n' >> .pre-commit-config.yaml
-        git add .pre-commit-config.yaml && git commit -qm manual-stage && git checkout -qb manual-topic || exit 2
+        sed 's/\[manual\]/[pre-commit]/' .pre-commit-config.yaml > ../reuse-config && cp ../reuse-config .pre-commit-config.yaml || exit 2
+        git commit -qam commit-stage && git checkout -qb stage-topic || exit 2
         printf '#!/usr/bin/env bash\nunused_var=1\n' > a-1.sh
-        git add a-1.sh && git commit -qm finding && git checkout -q main && git merge -q --no-ff manual-topic || exit 2
+        git add a-1.sh && git commit -qm finding && git checkout -q main && git merge -q --no-ff stage-topic || exit 2
     ) || exit 2
     OUT_STAGE_REUSE="$(cd "$REUSE_DIR" && HOME="$TMP_ROOT/reuse-home" PRE_COMMIT_HOME="$TMP_ROOT/reuse-pre-commit" SKIP='' SHELL_LINT_REUSE_SHELLCHECK=1 bash "$LINT" --changed HEAD^1..HEAD 2>&1)"; EC_STAGE_REUSE=$?
     if [ "$EC_STAGE_REUSE" -eq 1 ] && grepq "$OUT_STAGE_REUSE" -F 'SC2034'; then
-        pass "CI reuse falls back for hooks outside the pre-commit stage"
+        pass "CI reuse falls back for a hook that the sweep on GitHub does not run"
     else
         fail "CI reuse trusted a hook configured for another stage" "$OUT_STAGE_REUSE"
     fi
@@ -2226,6 +2227,22 @@ else
 fi
 
 _test_kill_after
+
+printf '\nCase 23b: what the hook at a commit stopped before is stopped here\n'
+BX="$TMP_ROOT/bash-ext"
+mkdir -p "$BX"
+(
+    cd "$BX" || exit 2
+    git init -q -b main && git config user.email t@t && git config user.name t && git commit -q --allow-empty -m base || exit 2
+    printf '# shellcheck shell=bash\nset -e\n' > lib.bash
+    git add lib.bash
+) || exit 2
+OUT_BX="$(cd "$BX" && SHELL_LINT_SKIP_SHELLCHECK=1 bash "$LINT" --staged 2>&1)"
+assert_contains "a staged .bash file without a first line that names the shell is read" "lib.bash:" "$OUT_BX"
+git -C "$BX" commit -qm lib || exit 2
+OUT_BX="$(cd "$BX" && SHELL_LINT_SKIP_SHELLCHECK=1 bash "$LINT" --changed HEAD^1..HEAD 2>&1)"
+assert_contains "a changed .bash file without a first line that names the shell is read" "lib.bash:" "$OUT_BX"
+if grepq "$(cut -f2 "$SCRIPT_DIR/shell-lint-baseline.tsv")" -x shellcheck; then fail "the baseline allows a ShellCheck finding"; else pass "the baseline allows no ShellCheck finding"; fi
 
 printf '\nCase 24: baseline growth needs a reason\n'
 
