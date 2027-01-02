@@ -29,7 +29,7 @@
 # jira-nudge-on-end.sh: it does no OS-specific path work).
 #
 # Full-body detach pattern. Even the
-# gate-off fast path costs real process-spawn time on Windows Git Bash, which
+# gate-off fast path costs real process-spawn time, which
 # loses the race against Claude Code's SessionEnd teardown — so the ENTIRE
 # body (payload parse, dotenv load, transcript scan, relay) runs in a detached
 # child; the parent returns ~instantly.
