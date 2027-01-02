@@ -517,6 +517,16 @@
       "offboard": "advise"
     },
     {
+      "id": "cadence-runs-t3-notes",
+      "kind": "scheduler",
+      "scopes": ["user"],
+      "profiles": ["luna", "all"],
+      "deps": [],
+      "probe": {"type": "cadence-runs", "script": "scripts/luna/t3-notes-cadence.sh", "tasks": [{"task": "HIMMEL-T3Notes", "intervalHours": 0.0834}]},
+      "removable": "full-offboard-only",
+      "offboard": "advise"
+    },
+    {
       "id": "cadence-runs-state-pulse",
       "kind": "scheduler",
       "scopes": ["user"],

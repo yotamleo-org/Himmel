@@ -5,14 +5,11 @@ import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   apply, claim, coreBypass, declare, freeze, leaseAcquire, leaseRelease, operatorDecision, recordRequestDecision, releaseForProject, request, requestOnRecord, requestWithWords, rule, state, takeover,
-  pull, rmRun, withdraw,
+  rmRun, withdraw,
   type Ctx, type JiraPort, type Judge,
 } from './engine.js';
 import { declsFor, leaveGate, type Leave } from './leave.js';
 import { doorJudge } from './door.js';
-import { execFileSync, spawnSync } from 'node:child_process';
-import * as pinned from './pinned.js';
-import * as ledger from './ledger.js';
 
 const afterMinerva = vi.hoisted(() => ({ fn: null as null | (() => void) }));
 const sourceFixture = vi.hoisted(() => ({ primary: null as string | null }));

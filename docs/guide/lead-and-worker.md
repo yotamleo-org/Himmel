@@ -19,6 +19,28 @@ finished changes. To give one job to one agent, write instead:
 
 > You are a worker in this project. Your task: (say what you want done)
 
+## While you are away
+
+The lead also works through your tickets when you are not there. Write before you go, in
+the same way to every agent:
+
+> Work through my open tickets while I am away.
+
+It shows you once which tickets it takes and asks what it can foresee. After
+your yes it needs nothing more from you. Each ticket gets its own worker, its own
+branch and a second agent that reads the change. A ticket that needs your
+decision is put aside and the others go on. At the end there is one report, with
+the decisions that wait for you at the top.
+
+- It works with Jira, GitHub issues and the local ticket list, whichever your
+  project uses.
+- It merges only when you said so or the rules of your project do. Otherwise
+  each finished change waits for you as a pull request or a branch.
+- Choose a strong model for it. In our tries Claude Sonnet 5.6 and GPT-6.2 Sol
+  waited for the yes; the smaller GPT-6.1 Terra started without it.
+- Your computer has to stay on and T3 Code has to keep running.
+- Say "stop" in the thread, and it starts no new ticket.
+
 ## What the install puts into your project
 
 | Skill | What it is for |
