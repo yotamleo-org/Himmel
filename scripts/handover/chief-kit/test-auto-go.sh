@@ -128,8 +128,9 @@ cat > "$tmp/jira" <<'STUB'
 #!/usr/bin/env bash
 [ "${STUB_JIRA_FAIL:-0}" = 1 ] && exit 1
 [ "$1" = get ] || exit 2
-printf '%s\tTask\t%s\tsummary\n' "$2" "${STUB_JIRA_STATUS:-In Review}"
 v="STUB_LABELS_${2//-/_}"
+case " $* " in *" --json "*) jq -n --arg k "$2" --arg l "${!v:-}" '{key: $k, fields: {labels: ($l | split(", "))}}'; exit ;; esac
+printf '%s\tTask\t%s\tsummary\n' "$2" "${STUB_JIRA_STATUS:-In Review}"
 [ -z "${!v:-}" ] || printf 'Labels: %s\n' "${!v}"
 exit 0
 STUB

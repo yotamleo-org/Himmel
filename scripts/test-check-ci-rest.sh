@@ -112,7 +112,7 @@ if [ "$rc" = 0 ] && [ "$(count 'pr checks')" = 1 ]; then ok 'unreadable REST fal
 new_case
 export REST_ERROR=1 GQL_ERROR=1
 OUT=$(bash "$HERE/lib/check-ci-watch.sh" 42 2>&1); rc=$?
-if [ "$rc" = 2 ] && [ "$(count 'pr checks')" = 1 ] && printf '%s' "$OUT" | grep -q 'REST unavailable.*GraphQL unavailable'; then ok 'both APIs unreadable exits 2, fallback churn capped'; else bad "both APIs unreadable rc=$rc"; fi
+if [ "$rc" = 2 ] && [ "$(count 'pr checks')" = 1 ] && grep -q 'REST unavailable.*GraphQL unavailable' <<< "$OUT"; then ok 'both APIs unreadable exits 2, fallback churn capped'; else bad "both APIs unreadable rc=$rc"; fi
 
 new_case
 export REST_ERROR=1 GQL_ERROR=2

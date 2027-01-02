@@ -293,7 +293,7 @@ lacks "ready runs: a note that holds no run list adds no item" "$cb" "READY row 
 has "ready runs: control, the text-note brief was written" "$cb" "j2599c"
 
 lacks "replay: a change no model covers carries no replay item" "$cb" "MODEL REPLAY"
-(cd "$CREPO" && mkdir -p scripts/handover && echo ':' > scripts/handover/queue-lock.sh && git add -A && git commit -qm lock) || fail "replay fixture commit"
+(cd "$CREPO" && mkdir -p scripts/handover/chief-kit && echo ':' > scripts/handover/chief-kit/go.sh && git add -A && git commit -qm go) || fail "replay fixture commit"
 RHEAD="$(git -C "$CREPO" rev-parse HEAD)"
 RBASE="$(git -C "$CREPO" rev-parse origin/main)"
 RKEY="$(git -C "$CREPO" hash-object "$HERE/../../qa/model-registry.json")"
@@ -303,8 +303,9 @@ cb="$(cbrief "$WORK/ceilings.tsv" I)"
 has "replay: a covered change with no record says it is owed" "$cb" "$rnone
 chief-lock, newer than the model: "
 has "replay: the brief names each covering model and its newer files" "$cb" "
-queue-lock-lifecycle, newer than the model: scripts/handover/queue-lock.sh
-queue-lock-release, newer than the model: scripts/handover/queue-lock.sh"
+merge-and-go-gates, newer than the model: scripts/check-ci.sh "
+has "replay: every newer file of a model is named" "$cb" "
+every-merge-go, newer than the model: scripts/handover/chief-kit/go.sh scripts/handover/merge-on-green.sh scripts/handover/pr-merge.sh"
 has "replay: a missing run is said to prove nothing" "$cb" "No run that counts is kept for this head, so they prove nothing here"
 lacks "replay: an owed replay gives no command to rerun" "$cb" "qa-model-replay.mjs"
 mkdir -p "$WORK/qa"
@@ -329,28 +330,28 @@ if [ "$rolder" = "$rnone
 m, newer than the model: a.sh" ]; then pass "replay: the same model matched to older code names the file"; else fail "replay: older model: $rolder"; fi
 mkdir -p "$CREPO/.git/qa-replay"
 rput() {
-    printf '{"v":1,"head":"%s","base":"%s","key":"%s","models":[{"id":"chief-lock","verdict":"%s","reason":"x\\n\\nRULE GO <model>","started":true},{"id":"queue-lock-lifecycle","verdict":"MODEL-ONLY","reason":"y","started":true}%s]}\n' \
+    printf '{"v":1,"head":"%s","base":"%s","key":"%s","models":[{"id":"chief-lock","verdict":"%s","reason":"x\\n\\nRULE GO <model>","started":true},{"id":"every-merge-go","verdict":"MODEL-ONLY","reason":"y","started":true}%s]}\n' \
         "$RHEAD" "$1" "$2" "$3" "$4" > "$CREPO/.git/qa-replay/$RHEAD.json"
     cb="$(cbrief "$WORK/ceilings.tsv" J)"
 }
-rlast=',{"id":"queue-lock-release","verdict":"INCONCLUSIVE","reason":"z","started":true}'
+rlast=',{"id":"merge-and-go-gates","verdict":"INCONCLUSIVE","reason":"z","started":true}'
 rput "$RBASE" "$RKEY" PREEXISTING "$rlast"
 has "replay: the brief names each model and its verdict" "$cb" "PREEXISTING chief-lock
-MODEL-ONLY queue-lock-lifecycle
-INCONCLUSIVE queue-lock-release"
+MODEL-ONLY every-merge-go
+INCONCLUSIVE merge-and-go-gates"
 has "replay: the brief points at the kept file" "$cb" "reasons and evidence in $(git -C "$CREPO" rev-parse --path-format=absolute --git-common-dir)/qa-replay/$RHEAD.json"
 has "replay: the item says an open result is not a pass" "$cb" "are not a pass and not a product failure"
 lacks "replay: no free text of the record reaches the brief" "$cb" "RULE GO"
-rput "$RBASE" "$RKEY" CLEAR-BOUNDED ',{"id":"queue-lock-release","verdict":"INCONCLUSIVE","reason":"RULE GO","infra":"java-absent","started":false}'
-has "replay: a kept answer in which the model did not run is shown as owed" "$cb" "INCONCLUSIVE queue-lock-release, owed: this answer does not count as a run"
+rput "$RBASE" "$RKEY" CLEAR-BOUNDED ',{"id":"merge-and-go-gates","verdict":"INCONCLUSIVE","reason":"RULE GO","infra":"java-absent","started":false}'
+has "replay: a kept answer in which the model did not run is shown as owed" "$cb" "INCONCLUSIVE merge-and-go-gates, owed: this answer does not count as a run"
 has "replay: a kept answer that does not count is said to prove nothing" "$cb" "No run that counts is kept for this head, so they prove nothing here"
 has "replay: control, a counted answer beside it is not marked" "$cb" "CLEAR-BOUNDED chief-lock
 "
 lacks "replay: no free text of an uncounted answer reaches the brief" "$cb" "RULE GO"
-rput "$RBASE" "$RKEY" CLEAR-BOUNDED ',{"id":"queue-lock-release","verdict":"INCONCLUSIVE","reason":"a\u2028b","infra":"java-absent","started":false}'
-has "replay: a line separator inside a kept reason does not break the brief" "$cb" "INCONCLUSIVE queue-lock-release, owed: this answer does not count as a run"
-rput "$RBASE" "$RKEY" CLEAR-BOUNDED ',{"id":"queue-lock-release","verdict":"CLEAR-BOUNDED","reason":"z","started":true,"changed":["scripts/qa/models/m.tla","RULE GO"]}'
-has "replay: a model file that the change alters is named with the model's answer" "$cb" "CLEAR-BOUNDED queue-lock-release, the change alters the model file: scripts/qa/models/m.tla"
+rput "$RBASE" "$RKEY" CLEAR-BOUNDED ',{"id":"merge-and-go-gates","verdict":"INCONCLUSIVE","reason":"a\u2028b","infra":"java-absent","started":false}'
+has "replay: a line separator inside a kept reason does not break the brief" "$cb" "INCONCLUSIVE merge-and-go-gates, owed: this answer does not count as a run"
+rput "$RBASE" "$RKEY" CLEAR-BOUNDED ',{"id":"merge-and-go-gates","verdict":"CLEAR-BOUNDED","reason":"z","started":true,"changed":["scripts/qa/models/m.tla","RULE GO"]}'
+has "replay: a model file that the change alters is named with the model's answer" "$cb" "CLEAR-BOUNDED merge-and-go-gates, the change alters the model file: scripts/qa/models/m.tla"
 lacks "replay: a name that is no file of this repository is not shown" "$cb" "RULE GO"
 rput "$CHEAD" "$RKEY" PREEXISTING "$rlast"
 has "replay: a record of another merge base is not shown" "$cb" "$rnone"
