@@ -4,33 +4,31 @@
 > the wired statusline renderer — that role moved to the vendored claude-hud fork
 > (`marketplace/plugins/claude-hud/`, a `node` process). `bin/statusline.sh` is
 > **retained in-tree as the rollback fallback only**; its full decommission is a
-> separate step gated on the Phase-5 leak gate. The source fork
-> `yotamleo/claude-statusline` is now **ARCHIVED**, so the fork-sync / re-vendor
-> path below is closed — do not push edits back to it or re-vendor from it.
+> separate step gated on the Phase-5 leak gate. Our source fork
+> is **retired**, so there is no fork to sync with or re-vendor from.
 
 This directory is a **vendored copy** of the statusline, bound into himmel so
 that himmel (and public-himmel) users get the status bar without cloning an
 external repo or hand-editing global `~/.claude/settings.json`.
 
-- **Source fork:** `yotamleo/claude-statusline` (origin, **archived**)
 - **Upstream:** `nilbuild/claude-statusline` (`Kamran Ahmed`, MIT — see `LICENSE`)
-- **Vendored at commit:** `3f64887` (`feat: mirror himmel-vendored statusline (jq degrade guard + period knob)`)
+- **Vendored at commit:** `3f64887` of our retired fork (`feat: mirror himmel-vendored statusline (jq degrade guard + period knob)`)
 - **himmel cache-metrics patch:** record kept in the state repo (`specs/decisions/`)
 
 > Partial mirror history (as of `3f64887`, 2026-07-04): the
 > `HIMMEL_STATUSLINE_PERIOD` period knob and the fail-visible jq
-> degrade guard were mirrored to `yotamleo/claude-statusline` with
+> degrade guard were mirrored to the fork with
 > their `test_cache.sh` coverage. That closed the divergence for *those*
 > patches — but the vendored tree is **not** fully synchronized: the
-> label edits noted below were never mirrored (now moot, the fork is archived).
+> label edits noted below were never mirrored (now moot, the fork is retired).
 >
 > **Pending mirror — OBSOLETE:** local
 > `bin/statusline.sh` label edits (`current`→`5h bank`, `weekly`→`7d bank`, a
 > `ctx` prefix on the context-window figure) were never mirrored to the fork.
-> With the fork archived and the bar superseded by claude-hud, no mirror is owed
+> With the fork retired and the bar superseded by claude-hud, no mirror is owed
 > — the divergence is intentionally left un-closed.
 
-Local fix, not mirrored (the fork is archived): the month window's `date` expression in
+Local fix, not mirrored (the fork is retired): the month window's `date` expression in
 `bin/statusline.sh`, which gave an empty month row on a machine at UTC.
 
 ## What's here
@@ -58,8 +56,7 @@ There is no external clone step.
 
 ## Keeping in sync with the fork — CLOSED
 
-The `yotamleo/claude-statusline` fork is **archived** and this bar is superseded
+Our fork is **retired** and this bar is superseded
 by claude-hud (above), so the former "push edits back to the fork, pull
-`nilbuild` fixes, re-vendor here" loop no longer applies. Do not re-vendor from
-or push to the archived fork. Upstream-drift tracking for this component was
+`nilbuild` fixes, re-vendor here" loop no longer applies. Upstream-drift tracking for this component was
 removed from `scripts/upstreams.json`.

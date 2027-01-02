@@ -13,13 +13,14 @@ import { deskFigures } from "./status-desk.js";
 import { STALE_LINK } from "./nav.js";
 import { startView } from "./status-start.js";
 import { waves } from "./status-waves.js";
-import { workflow } from "./status-workflow.js";
+import { INTRO, workflow } from "./status-workflow.js";
+import { followReader } from "./status-follow.js";
 
 const VIEWS = { now: nowView, breakdown, live, waves, workflow };
 const SILENT = "The server does not answer.";
 const TICK_MS = 10_000, AGAIN_MS = 2_000, READ_LIMIT_MS = 30_000, PAUSE_MS = 15_000, START_MS = 60_000;
 const today = () => Math.floor(Date.now() / 86_400_000);
-const KEPT = ["v", "view", "t", "sub", "by", "health", "all", "place", "who", "nb", "nf", "np", "nq", "ds", "dq", "dw", "da", ...Object.keys(CLEAR)];
+const KEPT = ["v", "view", "t", "sub", "by", "health", "all", "place", "who", "nb", "nf", "np", "nq", "ds", "dq", "dw", "da", "wm", "wf", "wx", ...Object.keys(CLEAR)];
 const LEVEL = ["v", "view", "by", "promise", "group"];
 
 const readAddress = () => {
@@ -81,7 +82,7 @@ function recall(host, was, moved) {
  */
 export function statusPage(page) {
   let ui = { ...CLEAR, v: "", view: "", t: "", sub: "", by: "promise", health: "", all: "", place: "", nf: "", np: "", nq: "" };
-  let host = null, answer = null, etag = "", closed = null, at = {}, failed = "", unknown = "", chain = null, more = {}, moves = {}, movesFor = "", shownModel = null, start = null, startAt = 0;
+  let host = null, answer = null, etag = "", closed = null, at = {}, lastKnown = false, failed = "", unknown = "", chain = null, more = {}, moves = {}, movesFor = "", shownModel = null, start = null, startAt = 0;
   let running = null, reads = 0, left = null, again = null, drawnOn = null;
   const asked = { chain: false, more: new Set() };
 
@@ -95,7 +96,7 @@ export function statusPage(page) {
     if (answer && !ui.view) ui.view = !answer.work && (answer.tickets.length || answer.versions.some((v) => v.total)) ? "breakdown" : "now";
   };
   /** GitHub or the open questions are still on their way, so the page asks again. */
-  const reading = () => answer?.owed?.reading ?? (answer?.userView && answer.sources.github.state === "reading");
+  const reading = (m = answer) => m?.owed?.reading ?? (m?.userView && m.sources.github.state === "reading");
   const adopt = () => {
     const now = readAddress();
     if (now) ui = { ...ui, ...now };
@@ -300,7 +301,7 @@ export function statusPage(page) {
       const sub = [...(m.top?.changed ? [make("span", "", orderChanged(m.top.changed, Date.now()))] : []), ...(choice ? [choice] : [])];
       return [pageHead({ ui: seen, go, trail: crumbs, ...(m.top?.heading ? { over: "Where we're heading", title: m.top.heading } : { title: "Where things stand" }), sub, tail: [ages] }), now];
     }
-    if (ui.view === "workflow") return [pageHead({ ui: seen, go, trail: [crumbs[0], ["Workflow", null]], title: "How a change ships today", sub: m.openPullRequests ? [prAge(m)] : [], tail: [ages, ...health()] }), workflow(m, seen, go)];
+    if (ui.view === "workflow") return [pageHead({ ui: seen, go, trail: [crumbs[0], ["Workflow", null]], title: "How a change ships", sub: [make("span", "", INTRO), ...(m.openPullRequests ? [prAge(m)] : [])], tail: [ages, ...health()] }), workflow({ ...m, follow: readFollowed(ui.wf) }, seen, go)];
     if (m.work && ["live", "waves"].includes(ui.view)) {
       const line = writtenLine(m.work, "ledger", Date.now());
       ages.append(make("span", line.className.includes("w21-warn") ? "w21-warn" : "", line.textContent));
@@ -309,6 +310,7 @@ export function statusPage(page) {
     const expanded = [...(ui.showPrs && m.openPullRequests ? [prList(m)] : []), ...(other ? [other] : [])];
     return [pageHead({ ui: seen, go, trail: crumbs, title, sub: [...sub, ...prCount(m), ...notStarted(m), ...(choice ? [choice] : [])], tail: [...expanded, progress(m, count, go), ages, ...health()] }), ...(m.alerts && !m.work ? [alertBlock(m.alerts, seen, go, Date.now(), !m.userView)] : []), make("div", "w21-hint w21-changed", `Last change ${new Date(m.changedAt ?? m.generatedAt).toTimeString().slice(0, 5)}`),...(m.order && ui.view === "breakdown" && !depth(ui) ? [orderBox(m.order, dropsFor(m.order.rows, m.work?.audit?.pieces ?? [], m.version?.name ?? null, listsDropped(m, ui)))] : []), VIEWS[ui.view](m, seen, go)];
   }
+  const readFollowed = followReader(() => page.token, () => { if (ui.view === "workflow") draw(); });
   const machines = machineFigures(() => page.token, () => draw()), desk = deskFigures(() => page.token, () => draw());
   const needsOf = (own = false) => {
     if (answer?.userView) return NOT_SHOWN;
@@ -481,13 +483,18 @@ export function statusPage(page) {
     else draw();
     page.onNeeds?.(needsOf());
   }
+  /** A page without content asks once for the last known state. */
+  const askedWith = (known) => (known && etag ? { "If-None-Match": etag } : !answer && !lastKnown ? { "X-Himmel-Last-Known": "1" } : {});
+  const firstFresh = () => !answer || !!at.kept;
+  /** The last known state is whole, so it stays until the fresh one is. */
+  const notWhole = (next) => answer && at.kept && reading(next);
   /** The 30 seconds run from the last answer. After a pause, such as a hidden tab, the read has all of them. */
   async function read(v, gen) {
     let r, next = null;
     const known = answer && versionOf(answer) === v, gap = Date.now() - Date.parse(at.heard ?? "");
     const silent = gap < PAUSE_MS ? setTimeout(() => { if (gen === reads && host) lost(SILENT); }, READ_LIMIT_MS - gap) : 0;
     try {
-      r = await ask(queryOf(v), known && etag ? { "If-None-Match": etag } : {});
+      r = await ask(queryOf(v), askedWith(known));
       if (r.ok) next = await r.json();
     } catch (_) { r = null; }
     clearTimeout(silent);
@@ -501,8 +508,11 @@ export function statusPage(page) {
     }
     const was = failed;
     if (!r || (!r.ok && r.status !== 304)) return lost(r ? refused(r.status) : SILENT);
+    if (notWhole(next)) return;
+    const first = firstFresh(), keptAt = r.headers.get("X-Himmel-Last-Known");
     times(r);
     failed = unknown = "";
+    if (keptAt) return showLast(next, keptAt);
     if (r.status === 304) {
       if (has(ui.t)) readTicket(ui.t);
       if (closed?.tag !== answer.closedTag) {
@@ -513,7 +523,7 @@ export function statusPage(page) {
       } else if (was) draw();
       else redrawAges();
     } else {
-      const name = versionOf(next), first = !answer;
+      const name = versionOf(next);
       const stale = closed?.v !== name || closed.tag !== next.closedTag;
       if (closed?.v !== name) closed = null;
       etag = r.headers.get("ETag") ?? "";
@@ -528,6 +538,21 @@ export function statusPage(page) {
       settle(name, v);
     }
     report();
+  }
+  /** What the server knew last, with its age, while it reads again. One that this page cannot draw is not shown. */
+  function showLast(model, when) {
+    lastKnown = "new";
+    at.kept = at.heard = when;
+    answer = model;
+    try {
+      compose();
+      adopt();
+      draw();
+    } catch (_) {
+      answer = null;
+      compose();
+      draw();
+    }
   }
   function report() {
     readStart();
@@ -561,7 +586,9 @@ export function statusPage(page) {
       if (running !== mine) return;
       running = null;
       clearTimeout(again);
-      if (host && !failed && reading()) again = setTimeout(() => { if (document.visibilityState === "visible") load(); }, AGAIN_MS); // t13b-ok: one shot, cleared with the page
+      const first = lastKnown === "new";
+      if (first) lastKnown = true;
+      if (host && !failed && (at.kept || reading())) again = setTimeout(() => { if (document.visibilityState === "visible") load(); }, first ? 0 : AGAIN_MS); // t13b-ok: one shot, cleared with the page
     }) };
     running = mine;
     return mine.promise;

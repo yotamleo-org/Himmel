@@ -12,7 +12,6 @@ contributions; it exists so himmel controls the pin and can carry a small delta.
 ## Pin record (machine-readable — do not hand-edit the hash)
 
 ```
-fork_repo:            https://github.com/yotamleo/claude-hud   # public fork
 upstream_repo:        https://github.com/jarrodwatts/claude-hud
 pinned_commit:        932c5de9578b182f025b781665eb745c1b4cd6f0  # v0.23.1
 pinned_upstream_tree: 48c776d7916a37281b894c4bbfc9838332daf601  # git tree of pinned_commit (provenance)
@@ -26,10 +25,8 @@ tree is that base **without** upstream's GitHub bot **plus** himmel's delta
 answer cache) **plus** any dependabot lockfile bumps landed since the vendor (see **Fork delta**
 below), so `vendored_tree_hash` reflects those deltas — it is a
 self-consistency hash over the CURRENT tree, not a claim that the tree equals
-`pinned_upstream_tree`. `fork_repo`
-(`yotamleo/claude-hud`) is a public provenance mirror himmel does NOT install
-from (himmel vendors the tree directly), so keeping it in sync is optional — the
-drift guard gates on `vendored_tree_hash`, and the nightly upstream-drift guard
+`pinned_upstream_tree`. himmel vendors the tree directly and keeps no fork
+repository of it: the drift guard gates on `vendored_tree_hash`, and the nightly upstream-drift guard
 (`scripts/upstreams.json` → `claude-hud`) gates on `pinned_commit` vs upstream
 HEAD. Re-run `scripts/statusline/check-hud-drift.sh --write` after any re-vendor,
 and bump the `claude-hud` `pinned_commit` in `scripts/upstreams.json` to the same

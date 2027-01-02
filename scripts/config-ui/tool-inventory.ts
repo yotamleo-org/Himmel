@@ -19,7 +19,7 @@ const started = new WeakMap<Inventory, { starts: Start[]; settings: Record<strin
 export const startsOf = (inv: Inventory) => started.get(inv)!;
 
 export const CLIS = ["rtk", "qmd", "gh", "bun", "node", "codex", "skillspector"];
-const RUNNERS = new Set(["run-hook-with-bash.js", "run-node.sh", "translate-tool-call.sh"]);
+const RUNNERS = new Set(["run-hook-with-bash.js", "run-node.sh", "translate-tool-call.sh", "ask-program.sh"]);
 const SCRIPT = /^[\w.-]+\.(?:sh|bash|js|mjs|cjs|py|ts)$/;
 const NAME = /^[\w.:-]{1,120}$/;
 const SKIPS = /guardrail-skip-in-himmel|translate-tool-call\.sh"? --himmel-skip /;

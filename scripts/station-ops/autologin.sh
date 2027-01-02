@@ -83,7 +83,6 @@ write_file() {
     dir=$(dirname "$1")
     mkdir -p "$dir" || return 1
     tmp=$(mktemp "$dir/.himmel-autologin.XXXXXX") || return 1
-    # prim-ok: self-contained root-owned op, sources no libs
     if printf '%s\n' "$2" > "$tmp" && chmod 0644 "$tmp" && mv "$tmp" "$1"; then return 0; fi
     rm -f "$tmp"
     return 1

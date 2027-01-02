@@ -124,5 +124,11 @@ has "elicit sent, no answer: parked" "$(row sent)" "elicit=parked"
   printf '{"jsonrpc":"2.0","id":4,"method":"tasks/get","params":{"taskId":"probe-task-1"}}\n'; } | run_server cancel 1000
 has "cancelled task: still cancelled after its completion delay" "$(tail -n 1 "$TMP/cancel.out")" '"status":"cancelled"'
 
+{ init_line '{"tasks":{"requests":{"tools":{"call":{}}}}}'; call_line 2 probe_task '{"ttl":60000}'
+  printf '{"jsonrpc":"2.0","id":3,"method":"tasks/result","params":{"taskId":"probe-task-1"}}\n'
+  printf '{"jsonrpc":"2.0","id":4,"method":"tasks/get","params":{"taskId":"missing"}}\n'; } | run_server taskops 1000
+has "tasks/result: returns task=yes with related-task metadata" "$(cat "$TMP/taskops.out")" '"io.modelcontextprotocol/related-task":{"taskId":"probe-task-1"}'
+has "missing task: returns Task not found error" "$(cat "$TMP/taskops.out")" 'Failed to retrieve task: Task not found'
+
 echo "pass=$PASS fail=$FAIL"
 [ "$FAIL" -eq 0 ]

@@ -25,7 +25,6 @@ himmel_commit_slot() {
         for i in 1 2 3 4; do
             exec 9>>"$dir/himmel-commit-slot.$i"
             rc=0
-            # prim-ok: with_lock takes one named lock, this takes any of four
             flock -n 9 || rc=$?
             if [ "$rc" -eq 0 ]; then
                 printf '%s\n' "$PWD" >"$dir/himmel-commit-slot.$i"

@@ -421,8 +421,7 @@ Smaller community plugins (qmd) keep the opposite posture —
 pin-or-better plus a drift advisory (`scripts/check-plugin-drift.sh` /
 `scripts/plugin-upstreams.json`); qmd is the carried fork. The
 SessionEnd `Hook cancelled` 5s-timeout noise is tracked upstream
-at openai/codex-plugin-cc#474. The `yotamleo/codex-plugin-cc` fork and tag
-`v1.0.6-himmel.1` remain parked, unreferenced by any marketplace entry.
+at openai/codex-plugin-cc#474.
 
 **RETIRED:** the companion's `adversarial-review` mode was integrated into `/pr-check` step 3.1 as an availability-gated extra cross-model pass, dormant until its removal; removed 2026-09-29 (same OpenAI subscription usage budget as the panel `codex` critic, 6 % agreed vs 23 %).
 **Codex reasoning-effort knob:** `scripts/codex/dispatch-codex-exec.sh`
@@ -722,9 +721,9 @@ an audit-then-convert pass, never a blind find-and-replace.
 
 Displays: model, context %, git branch, rate-limit bars (current/weekly/extra), cache TTL countdown, per-session and all-sessions cache read/write/hit/savings. The hud renderer above only has the cache-expiry line so far — the read/write/hit-rate/net/cost lines stay bash-bar-only (opt-in/rollback) until a planned follow-up ports them.
 
-**Source fork:** `yotamleo/claude-statusline` — **ARCHIVED**; superseded as the renderer by the vendored claude-hud fork (see the claude-hud entry). The bar (`scripts/statusline/bin/statusline.sh`) is retained in-tree as the rollback fallback but is no longer wired or re-vendored, so the fork-sync path is closed.
+**Status:** superseded as the renderer by the vendored claude-hud fork (see the claude-hud entry). The bar (`scripts/statusline/bin/statusline.sh`) is retained in-tree as the rollback fallback but is no longer wired or re-vendored, so the fork-sync path is closed.
 **Patch applied:** cache-metrics patch (record kept in the state repo `specs/decisions/`)
-**Upstream:** `nilbuild/claude-statusline` (fork now archived; no PR path)
+**Upstream:** `nilbuild/claude-statusline` (our fork is retired; no PR path)
 
 ---
 

@@ -62,6 +62,7 @@ marketplace/plugins/himmel-ops/hooks/lib/himmel-scope.sh	pending	-	-
 marketplace/plugins/himmel-ops/hooks/peer-taint-gate.sh	pre-bash	peer	-
 marketplace/plugins/himmel-ops/hooks/peer-taint-mark.sh	post-bash-bad-id	peer	-
 marketplace/plugins/himmel-ops/hooks/peer-taint-resume.sh	session-resume-bad-id	peer	-
+marketplace/plugins/himmel-ops/hooks/phase-entry.sh	pending	-	-
 marketplace/plugins/himmel-ops/hooks/phi-read-mark.sh	post-bash-bad-id	-	-
 scripts/cr/impacted-suites.sh	pending	-	-
 scripts/cr/review-round.sh	pending	-	-
@@ -121,6 +122,7 @@ scripts/hooks/lib-test-block-destructive.sh	pending	-	-
 scripts/hooks/lib-test-write-fence.sh	pending	-	-
 scripts/hooks/lib/bash-ast-replay-bwimc.sh	pending	-	-
 scripts/hooks/lib/guard-unwrap.sh	pending	-	-
+scripts/hooks/lib/project-check.sh	pending	-	-
 scripts/hooks/lib/t3-tool-call.sh	pending	-	-
 scripts/hooks/log-classifier-denial.sh	spy-only:permission-denied:allow-path-only	-	-
 scripts/hooks/mcp-policy.sh	spy-only:pre-bash:allow-path-only	-	-

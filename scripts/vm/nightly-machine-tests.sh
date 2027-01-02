@@ -51,7 +51,7 @@ close_reports() {
     local kind stamp rc=0
     stamp="$(date +%Y%m%d-%H%M%S)-$$"
     for kind in red missing no-run; do
-        [ ! -f "$STATE_DIR/report-$kind.md" ] || mv "$STATE_DIR/report-$kind.md" "$STATE_DIR/closed-$stamp-$kind.md" || rc=1 # prim-ok: a rename inside the state directory, under the run lock
+        [ ! -f "$STATE_DIR/report-$kind.md" ] || mv "$STATE_DIR/report-$kind.md" "$STATE_DIR/closed-$stamp-$kind.md" || rc=1
     done
     bash "$ALERT" clear "$WORKER" || rc=1
     return "$rc"
@@ -196,7 +196,6 @@ cmd_run() {
     [ -n "$pool" ] || usage
     mkdir -p "$STATE_DIR/logs" || exit 3
     exec 8>"$STATE_DIR/lock" || exit 3
-    # prim-ok: a try-lock held for the whole run; with_lock would queue a second run behind the first
     himmel_flock -n 8 || { say "another run is in progress"; exit 75; }
     [ "$night" = 0 ] || check_missed || [ $? = 3 ] || undelivered=1
 
