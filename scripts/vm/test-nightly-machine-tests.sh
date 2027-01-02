@@ -10,7 +10,7 @@ REPO="$(cd "$HERE/../.." && pwd)"
 . "$REPO/scripts/lib/git-clean.sh" && git_env_scrub || exit 1
 # shellcheck source=../lib/himmel-tmp.sh
 . "$REPO/scripts/lib/himmel-tmp.sh" || exit 1
-[ "$(uname -s)" = Linux ] && command -v jq >/dev/null 2>&1 && command -v flock >/dev/null 2>&1 && command -v timeout >/dev/null 2>&1 || { echo "SKIP nightly-machine-tests: needs Linux, jq, flock and timeout (HIMMEL-14340)"; exit 0; }
+[ "$(uname -s)" = Linux ] && command -v jq >/dev/null 2>&1 && command -v flock >/dev/null 2>&1 && command -v timeout >/dev/null 2>&1 || { echo "SKIP nightly-machine-tests: needs Linux, jq, flock and timeout"; exit 0; }
 WORK="$(himmel_tmp_mkdir nightly-machine-test)" || exit 1
 trap 'rm -rf "$WORK"' EXIT
 SCRIPT="$HERE/nightly-machine-tests.sh"

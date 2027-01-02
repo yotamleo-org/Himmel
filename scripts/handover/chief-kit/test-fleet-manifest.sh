@@ -12,7 +12,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 SCRIPT="$HERE/../fleet-manifest.sh"
 
 if [ "$(uname -s)" != Linux ] || ! command -v flock >/dev/null 2>&1 || ! command -v jq >/dev/null 2>&1; then
-    echo "skip - test-fleet-manifest.sh: needs Linux, flock and jq (the chief kit is Linux-only, HIMMEL-14340)"
+    echo "skip - test-fleet-manifest.sh: needs Linux, flock and jq (the chief kit is Linux-only)"
     exit 0
 fi
 
