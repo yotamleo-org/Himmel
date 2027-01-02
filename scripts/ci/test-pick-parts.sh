@@ -19,12 +19,12 @@ parts package:scripts/jira go:core
 is "a package goes apart, Go to its own job" 'picked=["package:scripts/jira"] parts=["others 1/1"] go=core '
 parts test-short.py
 is "one short Python test takes one runner" 'picked=["test-short.py"] parts=["others 1/1"] go= '
-nine=(bun:scripts/telegram scripts/lib/test-fleet-runtime.py scripts/telegram/chief-route.test.ts
+eight=(bun:scripts/telegram scripts/lib/test-fleet-runtime.py scripts/telegram/chief-route.test.ts
     bun:scripts/config-ui package:scripts/jira scripts/handover/chief-kit/test-chief-wait-stream.py
-    scripts/hooks/run-hook-with-bash.test.mjs package:marketplace/plugins/himmel-bus scripts/handover/chief-kit/test-owed-events.py)
-parts "${nine[@]}"
+    scripts/hooks/run-hook-with-bash.test.mjs scripts/handover/chief-kit/test-owed-events.py)
+parts "${eight[@]}"
 labels='["others 1/6","others 2/6","others 3/6","others 4/6","others 5/6","others 6/6"]'
-if [[ "$got" == *" parts=$labels "* ]]; then pass "six runners fit the nine entries"; else fail "wrong split: $got"; fi
+if [[ "$got" == *" parts=$labels "* ]]; then pass "six runners fit the eight entries"; else fail "wrong split: $got"; fi
 : > "$fx/all"
 for k in 1 2 3 4 5 6; do
     if bash "$here/pick-parts.sh" --others "$k/6" "$fx/picked" > "$fx/part" &&
@@ -36,7 +36,7 @@ for k in 1 2 3 4 5 6; do
     cat "$fx/part" >> "$fx/all"
 done
 if diff -u <(sort "$fx/picked") <(sort "$fx/all"); then pass "every entry runs exactly once"; else fail "lost or repeated entries"; fi
-CI_MAX_SHARDS=2 parts "${nine[@]}"
+CI_MAX_SHARDS=2 parts "${eight[@]}"
 if [[ "$got" == *' parts=["others 1/2","others 2/2"] '* ]]; then pass "the runner cap wins"; else fail "ignored cap: $got"; fi
 parts test-{1..12}.py
 if [[ "$got" == *' parts=["others 1/1"] '* ]]; then pass "twelve unlisted tests fit"; else fail "too many parts: $got"; fi

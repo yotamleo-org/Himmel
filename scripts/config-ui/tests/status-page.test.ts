@@ -3,7 +3,7 @@ import { test, expect, beforeEach, afterEach } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { STATUS_VIEWS, pctDone, sourceLine } from "../public/status.js";
-import { breakdown } from "../public/status-breakdown.js";
+import { breakdown, depth, rowsOf, trailOf } from "../public/status-breakdown.js";
 import { ticketPage, ticketTop } from "../public/status-ticket.js";
 import { bellPanel, fleetHealth, needsPage } from "../public/status-notes.js";
 import { statusPage } from "../public/status-page.js";
@@ -11,6 +11,7 @@ import { droppedRows } from "../public/status-dropped.js";
 import { STALE_LINK } from "../public/nav.js";
 import { ageWords, filterNowItems, heldPullRequests, listCounts, nowItems, nowSummary, nowView, nowWords, orderChanged, parseFrontNote, plainTitle, writtenLine } from "../public/status-now.js";
 import { droppedBlock } from "../public/status-dropped.js";
+import { userAnswer } from "../status-model";
 import fixture from "./fixtures/status-model.json";
 
 class El {
@@ -1006,6 +1007,29 @@ test("a link to a blocker stays in its row", () => {
   expect(leadOf(el)).not.toContain("waiting");
 });
 
+test("13213: for somebody who is not the operator Breakdown starts from the epics and areas and names no promise", () => {
+  const user = { ...model, userView: true, promises: [], tickets: model.tickets.map((t) => ({ ...t, promise: 0, owed: 0 })) };
+  const el = draw({ by: "promise", userView: true }, user).el, text = el.textContent;
+  expect(text).not.toMatch(/promise|Proof owed/i);
+  expect(rowsOf(user, { by: "promise", userView: true }).map((r) => r.field)).toEqual(rowsOf(user, { by: "promise", userView: true }).map(() => "group"));
+  const [first] = rowsOf(user, { by: "promise", userView: true });
+  expect([depth({ group: first.value, userView: true }), rowsOf(user, { group: first.value, userView: true })]).toEqual([2, []]);
+  expect(trailOf(user, { group: first.value, userView: true })).toEqual([[first.name, { step: "" }]]);
+  expect(draw({ by: "promise" }).el.textContent).toMatch(/promise/i);
+});
+
+test("13213: an old address of Needs you opens the tickets, and the page has no box for it", async () => {
+  const { asks: _a, notReady: _r, notes: _n, owed: _o, sources: { owed: _l, promises: _p, ...sources }, ...rest } = fixture.model as unknown as Record<string, unknown> & { sources: Record<string, unknown> };
+  await onPage("#/status?view=needs&promise=3", async () => Response.json({ ...rest, sources, promises: [], userView: true }), async (host) => {
+    const told: { owed: { state: string } }[] = [], status = statusPage({ token: "t", onNeeds: (n: never) => { told.push(n); } }), unmount = status.mount();
+    try {
+      await status.load();
+      expect(host.textContent).not.toMatch(/Needs you|Fleet health|promise/i);
+      expect(told.at(-1)!.owed.state).toBe("off");
+    } finally { unmount(); }
+  });
+});
+
 test("14220: no open ticket leaves Waiting on empty", () => {
   const waits = (step: string, extra: object = {}) => textsIn(rowOf(draw({ by: "prio", prio: "Low", promise: "1" }, like(2, () => ({ step, blockedBy: [], note: undefined, owed: 0, ...extra }))).el, 500), "w21-won");
   const open = model.stages.filter((s) => s.id !== "done").flatMap((s) => s.steps).filter((s) => s.live).map((s) => s.id);
@@ -1467,6 +1491,10 @@ test("14220: Now says why a line is let go or not known, and keeps a merged line
     ["Closed unbuilt", "let go", "half done · Let go: closed in Jira as Duplicate", ""],
     ["Chief let it go", "let go", "superseded.", ""],
   ]);
+  const user = nowItems(userAnswer(m as never) as never);
+  expect(user.map((x) => [x.title, x.stateLabel])).toEqual(nowItems(m).map((x) => [x.title, x.stateLabel]));
+  expect(user.map((x) => x.note).join(" ")).not.toMatch(/today|one half|after the print|half done|superseded|let go/i);
+  expect(user.find((x) => x.title === "Source broken")!.note).toBe("Not known: the live sessions could not be read");
 });
 
 test("Now names every pull request on hold across repos, running CI, otherLive, and unread sources", () => {

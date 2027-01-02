@@ -84,10 +84,6 @@ def select(rows, chiefs, budget):
     newest = deliveries[-1] if deliveries else None
     if newest:
         must.append(newest)
-        if not newest.sender_known(chiefs):
-            known = [it for it in deliveries if it.sender_known(chiefs)]
-            if known:
-                must.insert(0, known[-1])
     limit = budget * 4
     used = 0
     chosen = []

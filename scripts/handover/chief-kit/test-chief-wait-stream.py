@@ -491,7 +491,7 @@ echo 'HANDLED close-wrapped'
         old = time.time() - 3 * 3600
         os.utime(worker, (old, old))
         self.fleet.write_text(json.dumps({'workers': [{'doc': str(worker), 'label': 'N1'}]}))
-        self.script('tick', 'echo "TICK workers=N1:FRESH livestate=0 prs=none tails=none acts=none workerset=0 board=ok tracker=ok denials=0 capacity=FULL busedge=MISSING:N1 wakerstate=N1:capped"\n')
+        self.script('tick', 'echo "TICK workers=N1:FRESH livestate=0 prs=none tails=none acts=none workerset=0 board=ok tracker=ok denials=0 capacity=FULL wakerstate=N1:capped"\n')
         act = self.script('act', 'n=$(cat "$TEST_ROOT/acts" 2>/dev/null || echo 0)\necho $((n + 1)) > "$TEST_ROOT/acts"\n'
                           'if [ -f "$TEST_ROOT/relaunch" ]; then rm -f "$TEST_ROOT/relaunch"; echo "SILENT-ACT N1 relaunched RESUME-N1"; exit 0; fi\n'
                           'if [ "$n" -eq 0 ]; then echo "SILENT-ACT N1 nudged"; else echo "SILENT-ACT N1 done"; fi\n')

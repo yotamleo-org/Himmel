@@ -61,7 +61,7 @@ def check_layout(stage, files):
 
 
 def pack(stage):
-    roots = ["scripts", "VERSION", "marketplace/plugins/himmel-ops/hooks", "marketplace/plugins/himmel-bus/lib"]
+    roots = ["scripts", "VERSION", "marketplace/plugins/himmel-ops/hooks"]
     paths = subprocess.check_output(["git", "ls-files", "-z", "--", *roots]).decode().split("\0")
     for name in paths[:-1]:
         path = Path(name)
