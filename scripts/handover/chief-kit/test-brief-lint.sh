@@ -98,6 +98,27 @@ expect_rc "2b none found (query) passes" 0 "$tmp/nf_q.md"
 expect_rc "2c multi-line filled passes" 0 "$tmp/multi.md"
 expect_rc "2d none then a continuation line passes (field is non-empty)" 0 "$tmp/first_none_then_more.md"
 
+if command -v gitleaks >/dev/null 2>&1; then
+    retask="R-$(printf 'retask value of this fixture' | git hash-object --stdin | cut -c1-32)"
+    [[ $retask =~ ^R-[0-9a-f]{32}$ ]] || { echo "SETUP ERROR: the made-up RETASK value has the wrong shape"; exit 1; }
+    for word in token nonce; do
+        mk "scan_$word" '# brief' '> **Prior art:** '"$KP"'-2581 (graphify non-adoption)' "$DIR_LINE" '' '> **Contract:** y' "> Your RETASK $word is" "> \`$retask\`"
+    done
+    at="$(grep -nF 'Your RETASK token is' "$tmp/scan_token.md" | cut -d: -f1)"
+    rc=0; err="$(bash "$LINT" "$tmp/scan_token.md" 2>&1 >/dev/null)" || rc=$?
+    case "$rc:$err" in
+        *"$retask"*) bad "2f the refusal repeats the value" ;;
+        "1:brief-lint: $tmp/scan_token.md: "*" line $at: "*'write "nonce", not "token"'*) ok "2f the old wording is refused with file, line and the wording to use" ;;
+        *) bad "2f the old wording is refused with file, line and the wording to use (rc=$rc): $err" ;;
+    esac
+    expect_rc "2g the same brief with the new wording passes" 0 "$tmp/scan_nonce.md"
+else
+    echo "SKIP 2f 2g: gitleaks not installed"
+fi
+mkdir -p "$tmp/badgl"; printf '#!/bin/sh\nexit 3\n' > "$tmp/badgl/gitleaks"; chmod +x "$tmp/badgl/gitleaks"
+rc=0; err="$(PATH="$tmp/badgl:$PATH" bash "$LINT" "$tmp/filled.md" 2>&1 >/dev/null)" || rc=$?
+case "$rc:$err" in 0:*"NOT scanned for secrets"*) ok "2h a scanner that cannot run is said, not taken for clean" ;; *) bad "2h a scanner that cannot run is said (rc=$rc): $err" ;; esac
+
 rc=0; bash "$LINT" >/dev/null 2>&1 || rc=$?
 [ "$rc" -eq 2 ] && ok "3a no arg exits 2" || bad "3a no arg exits 2 (rc=$rc)"
 rc=0; bash "$LINT" "$tmp/does-not-exist.md" >/dev/null 2>&1 || rc=$?
@@ -419,12 +440,18 @@ if (a[0] === 'mirror') {
 } else { console.error('stub jira: unknown command ' + a.join(' ')); process.exit(2); }
 STUBEOF
 cat > "$HL/holder.py" <<'HOLDEOF'
-import fcntl, sys, time
+import fcntl, os, sys, time
 lock, ready, cursor = sys.argv[1], sys.argv[2], sys.argv[3]
 f = open(lock, 'a')
 fcntl.flock(f, fcntl.LOCK_EX)
 open(ready, 'w').write('1')
 if cursor != '-':
+    first_look = 'mirror --status --json ' + os.path.dirname(cursor) + '\n'
+    for _ in range(600):
+        if first_look in open(sys.argv[4]).read():
+            break
+        time.sleep(0.1)
+    open(ready, 'w').write(str(int(time.time())))
     time.sleep(2)
     open(cursor, 'w').write('{"lastSync":"2026-11-26T16:33:57.000Z","total":1,"project":"QQQ"}\n')
 time.sleep(60)
@@ -573,11 +600,10 @@ hl_lint m14 bash "$LINT" "$tmp/hl_mixed.md"
     && ok "BL14 two prefixes on one root are not healed" || bad "BL14 rc=$rc: $err"
 
 hl_mirror m15 "$HL_INC"
-python3 -I "$HL/holder.py" "$HL/m15.lock" "$HL/m15.ready" "$HL/m15/.cursor.json" & hold15=$!
+python3 -I "$HL/holder.py" "$HL/m15.lock" "$HL/m15.ready" "$HL/m15/.cursor.json" "$HLLOG" & hold15=$!
 for _ in 1 2 3 4 5 6 7 8 9 10; do [ -e "$HL/m15.ready" ] && break; sleep 0.5; done
-t0=$SECONDS
 hl_lint m15 BRIEF_LINT_HEAL_BUDGET=10 bash "$LINT" "$tmp/hl_brief.md"
-took=$((SECONDS - t0))
+took=$(($(date +%s) - $(cat "$HL/m15.ready")))
 kill "$hold15" 2>/dev/null; wait "$hold15" 2>/dev/null
 { [ "$rc" -eq 0 ] && [ "$took" -lt 8 ] && [ "$(hl_n 'mirror --repair')" -eq 0 ] && grep -Fq 'was healed by another run' <<< "$err"; } \
     && ok "BL15 a launch during a focus-refresh-shaped sync waits for it and passes" || bad "BL15 rc=$rc took=$took: $err"

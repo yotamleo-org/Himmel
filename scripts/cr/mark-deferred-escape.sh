@@ -33,8 +33,9 @@ jira() {
     (cd "$(dirname "$common")" && JIRA_PROJECT_KEY="${JIRA_PROJECT_KEY:-HIMMEL}" node scripts/jira/dist/index.js "$@")
 }
 
-info="$(jira get "$residual")" || { echo "ERR mark-deferred-escape: cannot read $residual, nothing written" >&2; exit 1; }
-classes="$(printf '%s\n' "$info" | sed -n 's/^Labels: //p' | tr ',' '\n' | tr -d ' ' | grep -E '^class-' | paste -sd, -)"
+info="$(jira get "$residual" --json)" || { echo "ERR mark-deferred-escape: cannot read $residual, nothing written" >&2; exit 1; }
+classes="$(printf '%s\n' "$info" | jq -nr 'input | [.fields.labels[] | select(startswith("class-"))] | join(",")')" \
+    || { echo "ERR mark-deferred-escape: the labels of $residual cannot be read, nothing written" >&2; exit 1; }
 [ -n "$classes" ] || echo "WARN mark-deferred-escape: $residual has no class-<id> label, copying none" >&2
 
 jira link "$fix" "$residual" --type Relates || { echo "ERR mark-deferred-escape: link $fix to $residual failed" >&2; exit 1; }

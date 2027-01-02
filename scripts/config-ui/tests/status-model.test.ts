@@ -221,11 +221,10 @@ test("a step without a source is hollow", () => {
 });
 
 test("every step has a label and a meaning, and no live step says that nothing reports it", () => {
-  const tips = CHAIN.tips.steps as unknown as Record<string, [string, string]>;
+  const tips = CHAIN.tips.steps as Record<string, string>;
   for (const s of [...build(world([])).model.stages.flatMap((x) => x.steps), { id: "done/owed", live: true, label: UI.stepLabels["done/owed"] }]) {
-    expect([s.id, typeof s.label, (tips[s.id]?.[1] ?? "").length > 20]).toEqual([s.id, "string", true]);
-    if (s.live) expect(tips[s.id][1]).not.toMatch(/nothing reports|not reported/i);
-    expect(tips[s.id][0]).toBe(s.label);
+    expect([s.id, typeof s.label, (tips[s.id] ?? "").length > 20]).toEqual([s.id, "string", true]);
+    if (s.live) expect(tips[s.id]).not.toMatch(/nothing reports|not reported/i);
   }
 });
 
@@ -467,6 +466,14 @@ test("14220: a Jira status left behind does not keep a merged ticket in the buil
   expect(build(f).model.order!.rows.map((r) => [r.title, r.state, r.wait])).toEqual([
     ["left behind", "merged", "its ticket to be closed"], ["still built", "being built", undefined], ["second change", "in review", undefined], ["never merged", "being built", undefined], ["in design", "part on main", undefined],
   ]);
+});
+
+test("14792: a pull request has its title and age, and counts as handed in only with the version that GitHub shows", () => {
+  const gh = (title: string) => ({ ci: "green" as const, conflict: false, branch: "b", title, bot: false, draft: false, head: HEAD, createdAt: "2026-01-14T11:00:00Z" });
+  const github = new Map([[1, gh("feat: one")], [2, gh("feat: two")], [3, gh("feat: three")]]);
+  const m = build(world([{ k: 1 }], { github, handedIn: new Map([[1, HEAD], [2, OLD]]) })).model;
+  expect(m.openPullRequests!.map((p) => [p.number, p.title, p.opened, p.handedIn])).toEqual([[1, "feat: one", "2026-01-14T11:00:00Z", true], [2, "feat: two", "2026-01-14T11:00:00Z", undefined], [3, "feat: three", "2026-01-14T11:00:00Z", undefined]]);
+  expect([m.handIn, build(world([{ k: 1 }], { github })).model.handIn]).toEqual([true, undefined]);
 });
 
 test("pull row matching GitHub head is accepted while db prs lags, active queue holds apply, and old merge_queue entries do not apply without a pull row", () => {

@@ -104,7 +104,7 @@ flowchart TD
 | **Operator** | The one human. Decides open questions, usually away while the fleet runs. | Does not start workers by hand in the normal flow. |
 | **Chief** | A long-running session you talk to. It starts workers, answers their questions and brings you only the calls that need you. | Writes no code itself. |
 | **Worker** | One ticket, one worktree, one pull request. It owns the change until it is on main. | Never pushes to main and never reviews its own change. |
-| **Reader** | A session of another model family that reads the change for faults. | Changes nothing. |
+| **Reader** | A session, of another model family where there is one, that reads the change for faults. | Changes nothing. |
 | **Judge** | A session that says whether the change does what the ticket asks and whether the proof shows it. | Changes nothing and merges nothing. |
 | **Checks** | Programs that refuse: before a tool call, at the commit, at the push, on GitHub and at the merge. | They cannot be talked round. They also do not judge quality; that is the review. |
 | **Handover system** | Plain-markdown state, a lock for one writer, and a page that a new session picks up where the stopped one ended. | It is not a memory store that is queried instead of the source. |
@@ -137,7 +137,7 @@ flowchart TD
     D["2 · Start<br/>one worker gets the ticket, a brief<br/>and a fresh worktree on its own branch"]
     B["3 · Build<br/>the change, together with a test<br/>that fails before it and passes after it"]
     S["4 · Show<br/>the worker shows that it really works,<br/>for example a recording from before and after"]
-    R["5 · Review<br/>a reader of another model family reads the change,<br/>a judge checks the ticket and the proof"]
+    R["5 · Review<br/>a reader, of another model family where there is one,<br/>reads the change,<br/>a judge checks the ticket and the proof"]
     P["6 · Pull request<br/>pushed, opened,<br/>automatic merge turned on"]
     G["7 · GitHub<br/>secret, leak and security scans, lint,<br/>the tests the change touches"]
     M["8 · Merge<br/>GitHub squashes it into main"]

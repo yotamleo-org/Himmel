@@ -52,7 +52,9 @@ case "$1" in
                     *"git init"*) printf '%s\n' "$script" >"$f/copy" ;;
                     *16777216*) [ ! -f "$f/big" ] || echo cut:stdout ;;
                 esac ;;
-            *" --stdin "*) tar -tf - >"$f/received" && printf '%s\n' "${!#}" >"$f/copy" ;;
+            *" index-pack "*) cat >"$f/received.pack" && printf '%s\n' "${!#}" >"$f/copy"
+                if [ -f "$f/no-github" ]; then echo no-github; exit 1; fi ;;
+            *" --stdin "*) tar -tf - >"$f/received" ;;
         esac ;;
     jobs)
         rc=0
@@ -72,12 +74,13 @@ case "$1" in
             nameless) echo '[{}]' ;;
             *) echo '{"error":{"code":"internal"}}'; exit 1 ;;
         esac ;;
+    delete-after) [ -f "$f/there" ] && [ "$*" = "delete-after $(cat "$f/there") 12m --yes" ] ;;
     rm)
         if [ -f "$f/busy" ]; then
             [ "$(grep -c '^rm ' "$f/second")" -lt "$(cat "$f/busy")" ] || rm "$f/busy"
             echo '{"error":{"code":"operation_conflict","message":"machine has an active create operation"}}'
             exit 1
         fi
-        [[ "$2" = i_demo || "$2" = i_pool-* || "$2" = pool-* ]] && [ "$3" = --yes ] ;;
+        [[ "$2" = i_demo || "$2" = i_pool-* || "$2" = pool-* || "$2" = shellcheck-* ]] && [ "$3" = --yes ] ;;
     *) exit 2 ;;
 esac

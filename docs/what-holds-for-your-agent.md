@@ -26,7 +26,7 @@ Gemini means Gemini in Antigravity, Grok means Grok Build.
 | **No merge with open findings.** An agent cannot merge a change while a check is red or its review is not settled. | yes | yes | no | no |
 | **No half-finished merge.** A commit that still holds conflict marks from a merge is refused. | yes | yes | yes | yes |
 | **Commit text in the agreed form.** Your history stays readable, and each change can be found again. | yes | yes | yes | yes |
-| **Private folders stay here.** The add-ons of Himmel do not send a folder that you marked as private to an outside service. | partly | partly | no | no |
+| **Private folders stay here.** The add-ons of Himmel do not send a folder that you marked as private to an outside service. | partly | if switched on | no | no |
 | **After foreign text, only answering.** An agent that read a message from a foreign agent can only answer it. | if switched on | if switched on | no | no |
 | **No private traces.** Names of people, computers and private network addresses stay out of files that others can read. | if switched on | if switched on | if switched on | if switched on |
 | **Harmless commands run without asking.** You are not asked "may I?" for commands that only look. | yes | no | no | no |
@@ -42,8 +42,9 @@ Gemini means Gemini in Antigravity, Grok means Grok Build.
 - **Main is safe.** It guards what you push. Your own copy of main can still be changed on your computer. If your project has its own .pre-commit-config.yaml, only that list runs, so this check has to stand in it.
 - **No merge with open findings.** It reads the remarks of CodeRabbit. An open remark of a person alone does not stop the merge. A merge that you click on GitHub is not checked.
 - **No half-finished merge.** If your project has its own .pre-commit-config.yaml, only that list runs, so this check has to stand in it.
-- **Commit text in the agreed form.** Himmel's own git hooks ask for a ticket number by default. TICKET_ID_REQUIRED=0 turns that off, and so does TRACKER=none unless you require a number yourself. Where only the project pack runs, a number is asked for only if you switched that on. If your project has its own .pre-commit-config.yaml, only that list runs, so this check has to stand in it.
-- **Private folders stay here.** In your own project it covers Builder.io and Higgsfield. Graphify is covered only in Himmel's own folder. Other connected tools, other agents and the web are not stopped.
+- **Commit text in the agreed form.** Himmel's own git hooks ask for a ticket number once you chose a ticket system. TICKET_ID_REQUIRED=0 turns that off, and so does TRACKER=none unless you require a number yourself. Where only the project pack runs, a number is asked for only if you switched that on. If your project has its own .pre-commit-config.yaml, only that list runs, so this check has to stand in it.
+- **Private folders stay here.** In your own project it covers Builder.io and Higgsfield. Graphify is covered only in Himmel's own folder. Other connected tools, other agents and the web are not stopped. With Codex it holds only once you add Himmel's plugin himmel-ops to Codex yourself.
+- **After foreign text, only answering.** With Codex it holds only once you add Himmel's plugin himmel-ops to Codex yourself.
 - **No private traces.** If your project has its own .pre-commit-config.yaml, only that list runs, so this check has to stand in it.
 - **Known shell faults.** If your project has its own .pre-commit-config.yaml, only that list runs, so this check has to stand in it.
 - **No huge file, no stray spaces.** If your project has its own .pre-commit-config.yaml, only that list runs, so this check has to stand in it.

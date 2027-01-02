@@ -68,6 +68,7 @@ for path in \
     .claude/settings.json \
     .claude/settings.local.json \
     .codex/hooks.json \
+    .codex/hook-chains.conf \
     scripts/guardrails/lib.sh \
     tools/nightly-cadence-runner.sh \
     scripts/luna/pipeline-cadence.sh \
@@ -79,7 +80,6 @@ for path in \
     .claude/commands/pr-check.md \
     .agents/skills/pr-check/SKILL.md \
     marketplace/plugins/himmel-ops/hooks/hooks.json \
-    .codex/run-hook.cmd \
     .codex/run-hook.sh \
     .codex/codex-hook-adapter.sh \
     .codex/verify-hooks.js \

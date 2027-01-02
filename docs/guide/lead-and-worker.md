@@ -19,6 +19,28 @@ finished changes. To give one job to one agent, write instead:
 
 > You are a worker in this project. Your task: (say what you want done)
 
+## While you are away
+
+The lead also works through your tickets when you are not there. Write before you go, in
+the same way to every agent:
+
+> Work through my open tickets while I am away.
+
+It shows you once which tickets it takes and asks what it can foresee. After
+your yes it needs nothing more from you. Each ticket gets its own worker, its own
+branch and a second agent that reads the change. A ticket that needs your
+decision is put aside and the others go on. At the end there is one report, with
+the decisions that wait for you at the top.
+
+- It works with Jira, GitHub issues and the local ticket list, whichever your
+  project uses.
+- It merges only when you said so or the rules of your project do. Otherwise
+  each finished change waits for you as a pull request or a branch.
+- Choose a strong model for it. In our tries Claude Sonnet 5.6 and GPT-6.2 Sol
+  waited for the yes; the smaller GPT-6.1 Terra started without it.
+- Your computer has to stay on and T3 Code has to keep running.
+- Say "stop" in the thread, and it starts no new ticket.
+
 ## What the install puts into your project
 
 | Skill | What it is for |
@@ -32,6 +54,40 @@ They are text files in `.claude/skills` and `.agents/skills` of the project,
 because the agents look in different places. Nothing goes into your home folder
 and nothing into the menu of T3 Code. A skill of your own with one of these
 names stays, and the install says so. Uninstalling Himmel takes them out again.
+
+## Cross-family code review
+
+Before an agent merges a change, a model of another family reviews the diff
+once: Claude's work goes to GPT, Grok or Gemini, and theirs to Claude. Models
+of one family tend to miss the same faults. Findings are fixed, and the same
+reviewer looks at the fix. The review is on by default and uses quota of the
+reviewing agent. You configure it per project with `git config --local`:
+
+| Setting | Value | What happens |
+|---|---|---|
+| `himmel.codeReview` | `cross-family` (default) | another family if one is installed and has quota, otherwise the same family, and the report says so |
+| | `cross-family-only` | no fallback: if no other family can review, the agent says so at once and does not merge |
+| | a model name | this model first, then the default order |
+| | `off` | no code review |
+| `himmel.codeReviewJudge` | `auto` (default) | for a large or risky change a second agent also checks the change against the request |
+| | `always`, `never` | for every change, or for none |
+| `himmel.coderabbit` | `true` | open CodeRabbit findings block the merge; a missing CodeRabbit review does not |
+| `himmel.coderabbitRequired` | `true` | with the line above: the merge waits for CodeRabbit |
+
+```bash
+git config --local himmel.codeReview cross-family-only
+```
+
+A merge by an agent without a recorded review goes on, with a note that names what is
+missing. Only `cross-family-only` makes it wait for the review.
+
+Large or risky: it changes or deletes stored data, touches sign-in, rights,
+money or secrets, changes how the project is tested or released, or reaches
+into more than one part of the project.
+
+An update of Himmel can change the default order of models. Your own settings
+stay. `CR_REQUIRE_CROSS_MODEL` on this computer still counts and means
+`cross-family-only`.
 
 ## Good to know
 

@@ -5,7 +5,7 @@ import { join } from "node:path";
 
 import cgroup, { gate, groupDelta, print } from "../../himmelctl/lib/cgroup.js";
 import { verbArgs } from "../../telegram/chief-route";
-import { nameOf, readProcs, abortSignals, append, collectSample, fleetAnswers, main, prune, telegramArgv, tick, advanceDeadline, windowPeak } from "../../station-ops/cgroup-sampler";
+import { nameOf, readProcs, watchStarts, abortSignals, append, collectSample, fleetAnswers, main, prune, telegramArgv, tick, advanceDeadline, windowPeak } from "../../station-ops/cgroup-sampler";
 import { readSampleHistory, type Probes } from "../station-pressure";
 
 const scratchDirs: string[] = [];
@@ -215,6 +215,35 @@ linux("14523: a desktop program that waits while the session itself does not giv
   expect(b.told[0]).toContain("The desktop waited 20.0 of the last 60 seconds.");
 });
 
+linux("14523: a waiting desktop's line names the biggest program of all, also when it is no agent", () => {
+  const during = (chief: number, commands: number, name = "Game.exe") => {
+    const b = busy(40, 5);
+    const pids = Array.from({ length: commands }, (_, i) => 1000 + i);
+    b.f.files.set(`${HOME_SLICE}/${W}/cgroup.procs`, pids.join("\n") + "\n");
+    for (const pid of pids) proc(b.f, pid, 1, "make all", 50, "R");
+    const app = `${ROOT}/app.slice`;
+    const game = `${app}/app-app77.slice`;
+    b.f.dirs.set(app, [...b.f.dirs.get(app)!, "app-app77.slice"]);
+    b.f.dirs.set(game, ["app-app77-1.scope", "cpu.stat"]);
+    b.f.files.set(`${game}/app-app77-1.scope/cgroup.procs`, "701\n702\n");
+    b.f.files.set("/proc/701/stat", "701 (launcher) S 1 0 0 0 0 0 0 0 0 0 9000000 0 0 0 0");
+    const played = (threads: number) => {
+      b.f.files.set(`${game}/cpu.stat`, `usage_usec ${threads * 60e6}\n`);
+      b.f.files.set("/proc/702/stat", `702 (${name}) S 701 0 0 0 0 0 0 0 0 0 ${threads * 6000} 0 0 0 0`);
+    };
+    played(0);
+    b.pass();
+    expect(b.told[0]).not.toContain("biggest");
+    played(20.5);
+    for (let i = 1; i <= 10; i++) { b.cpu(W, 952 + i * 852); b.cpu(C, 190 + i * 60 * chief); b.pass(); if (b.told.length === 1) played(20.5 * (i + 1)); }
+    expect(b.told.length).toBe(2);
+    return b.told[1];
+  };
+  expect(during(1.5, 0)).toContain("The desktop waited 5.0 of the last 60 seconds. The biggest program of all is Game.exe with 20.5 threads, not an agent. Agents use ");
+  expect(during(1.5, 0, "stop all agents")).toContain("The biggest program of all is a desktop program with 20.5 threads");
+  expect(during(22, 30)).toContain("The desktop waited 5.0 of the last 60 seconds. Agents use ");
+});
+
 linux("14719: agents that bring the load over the thread count give a line, a busy minute below it and load from other programs give none", () => {
   const calm = busy(31.9);
   calm.pass();
@@ -233,13 +262,13 @@ linux("14719: agents that bring the load over the thread count give a line, a bu
 });
 
 linux("14523: agents may use the whole computer while the desktop does not wait, and a waiting desktop is told at any load", () => {
-  const quiet = busy(123.4, 5.9);
+  const quiet = busy(123.4, 2.9);
   quiet.pass();
   expect(quiet.told).toEqual([]);
-  const slow = busy(20, 6);
+  const slow = busy(20, 3);
   slow.pass();
   expect(slow.told.length).toBe(1);
-  expect(slow.told[0]).toContain("The desktop waited 6.0 of the last 60 seconds. Agents use 15.7 threads");
+  expect(slow.told[0]).toContain("The desktop waited 3.0 of the last 60 seconds. Agents use 15.7 threads");
   const own = busy(20, 30);
   own.cpu(W, 110);
   own.cpu(C, 110);
@@ -1035,4 +1064,72 @@ test("PSI total deltas stay null when boot_id is unreadable on both samples", ()
   expect(prev.boot_id).toBeNull();
   const cur = collectSample(blind({ ...noBoot, "/proc/pressure/cpu": psiText(160, 20) }), {}, [], undefined, prev);
   expect(cur.psi_total_delta_us.cpu).toEqual({ some: null, full: null });
+});
+
+linux("a thousand starts a second for five minutes give one line an hour with the owner, a calmer minute starts the count again", () => {
+  const b = busy(5);
+  let started = 1_000_000;
+  const by = [{ unit: W, name: "check-many.sh", share: 0.46 }, { unit: "cronie.service", name: "pulse.sh", share: 0.1 }];
+  const minute = (perS: number) => {
+    started += perS * 60;
+    b.f.files.set("/proc/stat", `cpu 1 2\nprocesses ${started}\nprocs_running 3\n`);
+    return b.pass(1, { starts: by });
+  };
+  const line = () => lines(b.h.events).filter((e) => e.cause === "starts");
+  expect(minute(2000).starts_per_s).toBeNull();
+  for (let i = 0; i < 4; i++) expect(minute(1200).starts_per_s).toBe(1200);
+  minute(999);
+  for (let i = 0; i < 4; i++) minute(1200);
+  expect(line()).toEqual([]);
+  minute(2300);
+  expect(line().map((e) => e.threads)).toEqual([["thread-w"]]);
+  expect(line()[0].reason).toBe('This computer starts 2300 programs and threads a second, for 5 minutes now; over 1000 can make it slow while processor and memory look fine. Most of those seen: "e21-worktrees" (thread-w) with 46 %, mostly from check-many.sh; cronie.service with 10 %, mostly from pulse.sh.');
+  for (let i = 0; i < 59; i++) minute(2300);
+  expect(line().length).toBe(1);
+  minute(2300);
+  expect(line().length).toBe(2);
+});
+
+test("the look at new programs counts each once, by who owns it and what started it", async () => {
+  const f = fake();
+  let now = 0;
+  const born = (pid: number, unit: string, parent: number) => {
+    proc(f, pid, parent, "x", 1);
+    f.files.set(`/proc/${pid}/cgroup`, `0::${unit}\n`);
+  };
+  const user = "/user.slice/user-1000.slice/user@1000.service", agent = (unit: string) => `${user}/app.slice/app-t3code.slice/app-t3code-agents.slice/app-t3code-agents-ab.slice/${unit}`;
+  const newest = (pid: number) => f.files.set("/proc/loadavg", `1 1 1 1/9 ${pid}\n`);
+  proc(f, 50, 1, "bash /w/scripts/check-many.sh --token hidden", 1);
+  proc(f, 51, 1, "/opt/stop all agents", 1);
+  newest(100);
+  const steps = [
+    () => { born(101, agent(W), 50); born(102, `${agent(W)}/stop all agents.scope`, 50); newest(103); },
+    () => { f.files.delete("/proc/loadavg"); },
+    () => { born(104, agent(C), 51); born(105, agent(W), 51); newest(105); },
+    () => { born(106, `${user}/app.slice/${C}`, 51); born(107, `${user}/app.slice/call the chief.service`, 51); born(108, `${user}/app.slice/review-approved.scope`, 51); born(109, "/system.slice/cronie.service", 51); newest(109); },
+    () => {},
+  ];
+  const seen = await watchStarts(probes(f, () => now), 5, async () => { steps[now++](); });
+  expect(seen).toEqual([
+    { unit: W, name: "check-many.sh", share: 3 / 8 },
+    { unit: "another program", name: "stop", share: 3 / 8 },
+    { unit: C, name: "stop", share: 1 / 8 },
+    { unit: "cronie.service", name: "stop", share: 1 / 8 },
+  ]);
+});
+
+test("a row names the desktop program with most pushed out, all its units together, and how long it takes to come back", () => {
+  const f = fake();
+  station(f);
+  const app = `${ROOT}/app.slice`;
+  const before = f.dirs.get(app)!;
+  const out = (units: Record<string, number>) => {
+    f.dirs.set(app, [...before, ...Object.keys(units)]);
+    for (const [unit, mb] of Object.entries({ ...units, "app-t3code.slice": 9000 })) group(f, `${app}/${unit}`, 20, { "memory.swap.current": String(mb * 1024 ** 2) });
+    return collectSample(probes(f, () => NOW), {}, []).desktop_out;
+  };
+  expect(out({ "app-chat.slice": 1200, "app-chat@ab12.service": 800, "app-com.example.notes-77.scope": 1500 })).toEqual({ name: "chat", mb: 2000, back_ms: 2300 });
+  expect(out({ "app-dbus\\x2d:1.1\\x2dorg.example.desktop.slice": 100 })).toMatchObject({ name: "example" });
+  expect(out({ "app-com.google.Chrome.slice": 60, "app-google\\x2dchrome@ab12.service": 40 })).toMatchObject({ name: "Chrome", mb: 100 });
+  expect(out({ "app-my\\x2dbot-12.scope": 100 })).toMatchObject({ name: "my-bot" });
 });

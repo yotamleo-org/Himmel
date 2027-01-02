@@ -55,6 +55,20 @@ function table(rows, place, owner, front) {
   return { lines, continuous, jira: titles[keys.indexOf('jira')] };
 }
 
+function checkSectionBody(doc, from, start, end, level) {
+  let nested = 0;
+  for (let n = from; n < doc.length; n++) {
+    if (n >= start && n < end) continue;
+    const head = /^(#+)\s+(.+)/.exec(doc[n]);
+    if (head && head[1].length <= level) break;
+    if (head && placeOf(head[2])) nested = head[1].length;
+    else if (head && head[1].length <= nested) nested = 0;
+    if (nested) continue;
+    if (/^\s*\d+[.)]\s/.test(doc[n])) fail(`numbered point without a row at line ${n + 1}`);
+    if (/(?<!\\)\|/.test(doc[n])) fail(`table row out of reach at line ${n + 1}`);
+  }
+}
+
 export function parseOrder(text, owner) {
   const eol = text.includes('\r\n') ? '\r\n' : '\n', doc = text.split(eol);
   const blocks = [], seen = new Set(), lines = [];
@@ -70,17 +84,7 @@ export function parseOrder(text, owner) {
     let end = start;
     while (doc[end]?.startsWith('|')) end++;
     const level = /^#+/.exec(doc[i])[0].length;
-    let nested = 0;
-    for (let n = i + 1; n < doc.length; n++) {
-      if (n >= start && n < end) continue;
-      const head = /^(#+)\s+(.+)/.exec(doc[n]);
-      if (head && head[1].length <= level) break;
-      if (head && placeOf(head[2])) nested = head[1].length;
-      else if (head && head[1].length <= nested) nested = 0;
-      if (nested) continue;
-      if (/^\s*\d+[.)]\s/.test(doc[n])) fail(`numbered point without a row at line ${n + 1}`);
-      if (/(?<!\\)\|/.test(doc[n])) fail(`table row out of reach at line ${n + 1}`);
-    }
+    checkSectionBody(doc, i + 1, start, end, level);
     if (start === end) continue;
     if (seen.has(place) && place !== 'front') fail('repeated table for ' + place);
     const parsed = table(doc.slice(start, end), place, owner, front);

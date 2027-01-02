@@ -72,9 +72,10 @@ bun "$CLAUDE_PROJECT_DIR/scripts/observability/session-run-hook.ts"
 node "$CLAUDE_PROJECT_DIR/scripts/hooks/stop-queue.mjs" enqueue
 node -e "(async()=>{const root=process.env.CLAUDE_PLUGIN_ROOT||process.env.PLUGIN_ROOT;if(root)await import(require('"'"'node:url'"'"').pathToFileURL(require('"'"'node:path'"'"').join(root,'"'"'hooks'"'"','"'"'always-on.mjs'"'"')).href)})().catch(()=>{})"'
 
+HOOK_CHAINS="$(cd "$(dirname "${BASH_SOURCE[0]}")/../codex" && pwd)/hook-chains.mjs"
 wired_scripts() {
   # shellcheck disable=SC2016  # node source, not shell
-  WIRED_ALLOW="$WIRED_ALLOW" node -e '
+  WIRED_ALLOW="$WIRED_ALLOW" HOOK_CHAINS="$HOOK_CHAINS" node -e '
     const fs = require("fs"), path = require("path");
     const root = process.argv[1], out = new Set(), unparsed = [];
     const allow = process.env.WIRED_ALLOW.split("\n").filter(Boolean);
@@ -86,7 +87,9 @@ wired_scripts() {
     const cmds = (f) => {
       const p = path.join(root, f);
       if (!fs.existsSync(p)) { console.error("missing wiring file: " + f); process.exit(3); }
-      const j = JSON.parse(fs.readFileSync(p, "utf8"));
+      const j = JSON.parse(f === ".codex/hooks.json"
+        ? require("child_process").execFileSync(process.execPath, [process.env.HOOK_CHAINS, p], { encoding: "utf8" })
+        : fs.readFileSync(p, "utf8"));
       const r = [];
       const walk = (n) => { if (Array.isArray(n)) n.forEach(walk); else if (n && typeof n === "object") { if (typeof n.command === "string") r.push(n.command); Object.values(n).forEach(walk); } };
       walk(j.hooks || j);

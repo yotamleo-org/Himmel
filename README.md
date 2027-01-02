@@ -101,13 +101,16 @@ PR steps while himmel's checks run automatically along the way:
 4. **Ship once everything is green.** Claude opens the PR, merges it after your
    CI passes and findings are ruled, and cleans up the temporary folder.
 
-To work through a short list of tickets while you are away, run this in Claude
-Code:
+Your tickets can be worked through while you are away. Tell any agent in your
+project, whether Claude, Codex, Gemini or Grok:
 
-```text
-/afk-shift --limit 5    # dispatch tickets to parallel workers, each ending in a reviewed PR
-/stop                   # halt an unattended shift gracefully
-```
+> Work through my open tickets while I am away.
+
+It shows you its plan once and starts after your yes. Each ticket gets its own
+worker and a second agent that reads the change, and at the end there is one
+report with the decisions that wait for you at the top. It takes Jira tickets,
+GitHub issues or the local list: see
+[While you are away](docs/guide/lead-and-worker.md#while-you-are-away).
 
 Want the full technical trace? [`docs/daily-loop.md`](docs/daily-loop.md) walks
 every hook at the moment it fires, and
@@ -141,7 +144,7 @@ only when they fit your workflow. Every track turns off cleanly:
   [reviewer modes](docs/configuration.md#reviewer-modes).
 - **Autonomous shifts & spend protection (opt-in):** Usage-window preflight
   (`usage-preflight.sh`) before heavy runs, plain-markdown handovers across
-  session boundaries, and `/afk-shift` queues that end in one morning report.
+  session boundaries, and work on your tickets while you are away that ends in one report.
 - **Parallel fleet (opt-in):** One chief coordinating parallel workers across
   tickets, signed `GO` approvals pinned to the exact reviewed commit, and the
   live AG-UI Fleet view (`himmelctl ui`).
@@ -222,7 +225,7 @@ node ~/himmel/scripts/himmelctl/bin.js uninstall --dry-run
 node ~/himmel/scripts/himmelctl/bin.js uninstall --yes
 ```
 
-No issue tracker? Set `TICKET_ID_REQUIRED=0` in `~/.himmel/himmel.conf`. A
+No issue tracker? Then no commit has to name a ticket. A
 project install copies the `/handover-resume` command and the script that sets
 where cross-session notes live: run
 `bash scripts/handover/set-handover-dir.sh <an existing folder>` in your project. Until you
@@ -287,7 +290,7 @@ himmel runs on Linux and macOS. Windows is not supported.
 - [The local UI](docs/ui.md): what each local surface shows and which one can change your machine.
 - [Usage and cost](docs/token-economy.md): how to read your usage gauges and what a run checks before it spends.
 - [Running a fleet](docs/jarvis-subsystems.md): a chief session that hands tickets to workers, has the results judged, and merges them.
-- [Unattended shifts](docs/handover/afk-mode.md): `/afk-shift` works a short ticket list while you are away and leaves one report.
+- [While you are away](docs/guide/lead-and-worker.md#while-you-are-away): an agent works through your tickets and leaves one report.
 - [The second brain](docs/luna/README.md): a markdown vault Claude writes to and searches, so decisions outlive the session.
 - [Control from your phone](docs/telegram-bridge.md): a Telegram bridge that starts a bounded Claude run per message and relays the reply.
 - [The design](docs/system-design.md) and [the wiring](docs/architecture.md): how the parts fit, why, and the diagrams behind it.

@@ -49,8 +49,8 @@ TMP_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/himmel-wt-orphans.XXXXXX") || exit 1
 TMP_ROOT=$(canon_path "$TMP_ROOT") || { echo "setup: canon_path failed" >&2; exit 1; }
 cd "$TMP_ROOT" || exit 1
 export HOME="$TMP_ROOT/home" TMPDIR="$TMP_ROOT"
-export HIMMEL_WORKTREE_LOG_DIR="$TMP_ROOT/wtlogs" FRG_CHECK_HOME=1
-mkdir -p "$HOME"
+export HIMMEL_WORKTREE_LOG_DIR="$TMP_ROOT/wtlogs" FRG_CHECK_HOME=1 HIMMEL_TMP_ROOT="$TMP_ROOT/scratch"
+mkdir -p "$HOME" "$HIMMEL_TMP_ROOT"
 unset T3CODE_HOME T3_USERDATA CLAUDE_CONFIG_DIR HIMMEL_INSTALLED_PLUGINS_JSON
 case "$(canon_path "$HOME")" in "$TMP_ROOT"/*) ;; *) echo "setup: HOME is not under the fixture root" >&2; exit 1 ;; esac
 
@@ -222,7 +222,8 @@ WT_OPEN=$(mk_wt openpr open/live 1) || exit 1
 WT_LOCKED=$(mk_wt locked fix/locked 1) || exit 1
 git -C "$REPO" worktree lock "$WT_LOCKED" >/dev/null 2>&1
 WT_RESUME=$(mk_wt resumed fix/resumed 1) || exit 1
-printf -- '---\nresume_cwd: %s\n---\n\n# resume\n' "$WT_RESUME" > "$HANDOVER_ROOT/ACME-1-N1b-x-RESUME.md"
+ln -s "$TMP_ROOT" "$TMP_ROOT/link" || exit 1
+printf -- '---\nresume_cwd: %s\n---\n\n# resume\n' "$TMP_ROOT/link${WT_RESUME#"$TMP_ROOT"}" > "$HANDOVER_ROOT/ACME-1-N1b-x-RESUME.md"
 WT_OLDRESUME=$(mk_wt oldresume fix/old-resume 1) || exit 1
 printf -- '---\nresume_cwd: %s\n---\n' "$WT_OLDRESUME" > "$HANDOVER_ROOT/ACME-2-N2b-x-RESUME.md"
 age_ts() { date -d "$1" +%Y%m%d%H%M 2>/dev/null || date -v"$2" +%Y%m%d%H%M; } # gnu-ok: BSD date -v is the fallback
@@ -1490,6 +1491,53 @@ for mode in fleet only; do
     expect "11433v $mode: one WARN names the code" "$out" test "$(grep -c "WARN clean-garden: the lock tool exited 71" <<<"$out")" = 1
     expect_not "11433v $mode: no other prune is claimed" "$out" grepq "$out" -F "another prune"
 done
+
+echo "CASE 18: a tree in the scratch folder goes after a day without use, unless something in it is only there"
+R18=$(mk_fix_repo repo18) || exit 1
+S18="$HIMMEL_TMP_ROOT/t18"
+age_18() {
+    local gd
+    gd=$(git -C "$1" rev-parse --absolute-git-dir) || exit 1
+    touch -t "$ts_25h" "$1" "$gd/index" "$gd/HEAD" "$gd/logs/HEAD" || exit 1
+}
+S18_DET=$(mkw_detached "$R18" det "$S18/det") || exit 1
+S18_LOG=$(mkw_detached "$R18" log "$S18/log") || exit 1
+S18_NEW=$(mkw_detached "$R18" new "$S18/new") || exit 1
+S18_OUT=$(mkw_detached "$R18" out "$TMP_ROOT/elsewhere18/out") || exit 1
+S18_MAIN=$(mkw "$R18" onmain s18/onmain 0 "$S18/onmain") || exit 1
+S18_PUSHED=$(mkw "$R18" pushed s18/pushed 1 "$S18/pushed") || exit 1
+S18_LOCAL=$(mkw "$R18" local s18/local 1 "$S18/local") || exit 1
+S18_DIRTY=$(mkw "$R18" dirty s18/dirty 1 "$S18/dirty") || exit 1
+S18_PR=$(mkw "$R18" pr open/s18-pr 1 "$S18/pr") || exit 1
+S18_LOCK=$(mkw "$R18" lock s18/lock 1 "$S18/lock") || exit 1
+S18_T3=$(mkw "$R18" t3 s18/t3 1 "$S18/t3") || exit 1
+for b in s18/pushed s18/dirty open/s18-pr s18/lock s18/t3; do push_to "$R18" "$b"; done
+git -C "$R18" fetch -q origin || exit 1
+printf 'x\n' > "$S18_DIRTY/notes.txt"
+git -C "$R18" worktree lock --reason "by hand" "$S18_LOCK" || exit 1
+t3_table "$TMP_ROOT/t3s18/userdata" "$S18_T3" || exit 1
+for t in "$S18_DET" "$S18_LOG" "$S18_OUT" "$S18_MAIN" "$S18_PUSHED" "$S18_LOCAL" "$S18_DIRTY" "$S18_PR" "$S18_LOCK" "$S18_T3"; do age_18 "$t"; done
+S18_GD=$(git -C "$S18_LOG" rev-parse --absolute-git-dir) || exit 1
+awk -F'\t' -v OFS='\t' -v old="$(($(date +%s) - 90000))" '{ n = split($1, a, " "); a[n - 1] = old; $1 = a[1]; for (i = 2; i <= n; i++) $1 = $1 " " a[i]; print }' "$S18_GD/logs/HEAD" > "$TMP_ROOT/log18" || exit 1
+cat "$TMP_ROOT/log18" > "$S18_GD/logs/HEAD" || exit 1
+S18_TIP=$(git -C "$R18" rev-parse s18/pushed)
+out=$(T3CODE_HOME="$TMP_ROOT/t3s18" RUN_REPO="$R18" run_wt prune --dry-run)
+expect_not "18: a prune without --merged-idle-hours leaves them alone" "$out" grepq "$out" -E "DRY clean-garden: would reclaim"
+out=$(T3CODE_HOME="$TMP_ROOT/t3s18" RUN_REPO="$R18" run_wt prune --dry-run --merged-idle-hours 48)
+expect_not "18: 25 hours are not enough when 48 are asked for" "$out" grepq "$out" -E "DRY clean-garden: would reclaim"
+out=$(T3CODE_HOME="$TMP_ROOT/t3s18" RUN_REPO="$R18" run_wt prune --merged-idle-hours 1)
+expect "18: a detached tree with its tip on main goes" "$out" is_gone "$S18_DET"
+expect "18: a log file that only git's maintenance wrote again is no use" "$out" is_gone "$S18_LOG"
+expect "18: a tree whose branch is on main goes" "$out" is_gone "$S18_MAIN"
+expect "18: a tree whose branch is pushed goes" "$out" is_gone "$S18_PUSHED"
+expect "18: both branches stay" "$out" test "$(git -C "$R18" for-each-ref --format=x refs/heads/s18/onmain refs/heads/s18/pushed | grep -c x):$(git -C "$R18" rev-parse s18/pushed)" = "2:$S18_TIP"
+expect "18: a tree used within the day stays" "$out" is_dir "$S18_NEW"
+expect "18: a tree in any other folder stays" "$out" is_dir "$S18_OUT"
+expect "18: a tree with a commit that is only here stays" "$out" is_dir "$S18_LOCAL"
+expect "18: a tree with a new file stays" "$out" is_file "$S18_DIRTY/notes.txt"
+expect "18: a tree with an open pull request stays" "$out" is_dir "$S18_PR"
+expect "18: a locked tree stays" "$out" is_dir "$S18_LOCK"
+expect "18: a tree of an open T3 thread stays" "$out" is_dir "$S18_T3"
 
 expect_not "17: portability: suite uses portable touch -t instead of GNU relative timestamps" "" grep -qE 'touch[[:space:]]+-d' "$SCRIPT_DIR/test-worktree-orphans.sh"
 echo

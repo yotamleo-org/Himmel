@@ -156,7 +156,7 @@ row_5() {
 #!/usr/bin/env bash
 H=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 case "$1 $2" in
-  'pr view') printf '%s\n' "{\"number\":42,\"headRefOid\":\"$H\",\"url\":\"https://github.com/adopter/project/pull/42\"}" ;;
+  'pr view') printf '%s\n' "{\"number\":42,\"title\":\"fix: a softer jump\",\"headRefOid\":\"$H\",\"url\":\"https://github.com/adopter/project/pull/42\"}" ;;
   'repo view')
     case "$*" in
       *defaultBranchRef*) echo main ;;

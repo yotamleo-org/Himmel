@@ -180,6 +180,7 @@
 set -uo pipefail
 case "${BASH_SOURCE[0]}" in */*) _ah_d="${BASH_SOURCE[0]%/*}" ;; *) _ah_d=. ;; esac
 . "$_ah_d/anchor-handoff.sh" || exit 2
+if type -P jq >/dev/null 2>&1; then jq() { HOME=/dev/null command jq "$@"; }; fi
 export GIT_NO_REPLACE_OBJECTS=1
 FAST_LOCAL_MAX_SECS=15
 FAST_LOCAL_FLOOR="
@@ -506,6 +507,9 @@ run_suite() {
                 *"bun test "*) cmd="${cmd/bun test /bash \"\$is_dir/../lib/js-tests-end.sh\" -- bun test }" ;;
             esac
             eval "$cmd"
+            return $? ;;
+        *.mjs|*.js)
+            if grep -q -- "[\"']node:test[\"']" "$path"; then node --test -- "$path"; else node -- "$path"; fi
             return $? ;;
         *)
             bash "$path"
@@ -1216,6 +1220,8 @@ HIMMEL_UNINSTALL_[^A-Za-z]{0,3}REAL_HOME|scripts/test-uninstall-real-home-caller
 himmel[-]state\.db|scripts/lint/test-check-state-db-writes.sh
 HIMMEL[_]STATE_DB_DIR|scripts/lint/test-check-state-db-writes.sh
 himmel[-]state|scripts/handover/chief-kit/test-tick-state-db.sh
+himmel[-]state|scripts/handover/chief-kit/test-tick-state-db-b.sh
+himmel[-]state|scripts/handover/chief-kit/test-tick-state-db-c.sh
 EOF
 }
 content_rules > "$work/content-rules" || io_fail "writing the content rules"
@@ -1247,6 +1253,16 @@ scripts/*test-*.sh scripts/lib/test-red-control-extraction-lint.sh
 scripts/hooks/* scripts/testing/test-unwired-hooks.sh
 .claude/settings.json scripts/testing/test-unwired-hooks.sh
 .codex/hooks.json scripts/testing/test-unwired-hooks.sh
+.codex/hook-chains.conf scripts/codex/test-codex-hook-parity.sh
+.codex/hook-chains.conf scripts/hooks/test-codex-adapter-e2e.sh
+.codex/hook-chains.conf scripts/hooks/test-codex-plugin-security-hooks.sh
+.codex/hook-chains.conf scripts/hooks/test-codex-sessionstart-hooks.sh
+.codex/hook-chains.conf scripts/hooks/test-codex-stop-hooks.sh
+.codex/hook-chains.conf scripts/hooks/test-mcp-policy.sh
+.codex/hook-chains.conf scripts/hooks/test-session-end-timeout-budget.sh
+.codex/hook-chains.conf scripts/hooks/test-wired-hooks-integrity-resolution.sh
+.codex/hook-chains.conf scripts/t3/test-t3-guard-conformance.sh
+.codex/hook-chains.conf scripts/testing/test-unwired-hooks.sh
 .agents/hooks.json scripts/testing/test-unwired-hooks.sh
 .agents/hooks.json scripts/antigravity/test-antigravity-hook-parity.sh
 .agents/skills.json scripts/antigravity/test-antigravity-hook-parity.sh

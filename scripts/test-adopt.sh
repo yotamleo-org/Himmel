@@ -3,6 +3,14 @@
 # installer).
 # shellcheck disable=SC2154,SC2034 # the fixture, sourced below, assigns and reads the shared state
 set -euo pipefail
+part=a
+if [ "${1:-}" = --part ]; then
+  case "${2:-}" in
+    a|b|c) part="$2" ;;
+    *) echo "test-adopt.sh: --part takes a, b or c" >&2; exit 1 ;;
+  esac
+  shift 2
+fi
 
 # shellcheck source=lib/adopt-test-fixture.sh
 # shellcheck disable=SC1091
@@ -10,6 +18,7 @@ set -euo pipefail
 unset HIMMEL_CONFIG_DIR
 
 
+if [ "$part" = a ]; then
 coloc="$work/coloc"; mkdir -p "$coloc"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$coloc/npm"; chmod +x "$coloc/npm"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$coloc/sed"; chmod +x "$coloc/sed"
@@ -88,12 +97,15 @@ gate_noticket() {
     && bash scripts/hooks/check-commit-msg.sh "$work/msg-noticket.txt" >/dev/null 2>&1)
 }
 set +e
+gate_noticket; rc_default=$?
+printf 'TRACKER=local\n' > "$proj/.env"
 gate_noticket; rc_no_env=$?
-printf 'TICKET_ID_REQUIRED=0\n' > "$proj/.env"
+printf 'TICKET_ID_REQUIRED=0\n' >> "$proj/.env"
 gate_noticket; rc_env=$?
 rm -f "$proj/.env"
 set -e
-[ "$rc_no_env" -ne 0 ] || fail "control: a ticket-less message passed with no opt-out"
+[ "$rc_default" -eq 0 ] || fail "with no ticket system chosen a ticket-less message was refused"
+[ "$rc_no_env" -ne 0 ] || fail "control: a ticket-less message passed with the local list chosen"
 [ "$rc_env" -eq 0 ] || fail "TICKET_ID_REQUIRED=0 in the adopter project's .env did not reach the commit gate (rc=$rc_env)"
 echo "ok: adopted commit gate reads TICKET_ID_REQUIRED=0 from the project .env"
 
@@ -156,7 +168,9 @@ printf 'my-private-notes/\n' >> "$tq/.gitignore"
 HOME="$base_home" bash "$adopt" --profile core --scope project --target "$tq" --commit-install >/dev/null
 [ "$(git -C "$tq" log --oneline | wc -l)" -eq 1 ] || fail "install commit swept in an edit made after a declined install"
 echo "ok: edit after a declined install blocks the auto-commit"
+fi
 
+if [ "$part" = b ]; then
 tr="$work/trial-staged"; mkdir -p "$tr"
 git -C "$tr" init -q -b main
 git -C "$tr" config user.email t@t; git -C "$tr" config user.name t
@@ -227,7 +241,9 @@ for when in before between; do
   grepq "$out_tu" -E "sweep them in\):(.* )?${edited//./[.]} " || fail "the held-back message does not name $edited ($when): $out_tu"
 done
 echo "ok: a user's edit before or between a stopped install and its repeat blocks the auto-commit and is named"
+fi
 
+if [ "$part" = c ]; then
 td="$work/trial-stopped-during"; mkdir -p "$td" "$work/editbin"
 git -C "$td" init -q -b main
 git -C "$td" config user.email t@t; git -C "$td" config user.name t
@@ -423,3 +439,4 @@ set -e
 grepq "$out_r3" "route.mjs gave no model" || fail "R3: the refusal does not name the router (got: $out_r3)"
 echo "ok: R3 a router that names no model seeds no overlay and says so"
 unset HIMMEL_ROUTE_LEDGER
+fi

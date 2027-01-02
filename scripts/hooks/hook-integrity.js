@@ -77,7 +77,6 @@ function runGit(args, cwd) {
     encoding: 'utf8',
     env: { ...process.env, GIT_NO_REPLACE_OBJECTS: '1' },
     timeout: budget,
-    windowsHide: true,
   });
   if (result.error && result.error.code === 'ETIMEDOUT') {
     const err = new Error(`git exceeded the ${budget} ms verification budget`);
@@ -553,10 +552,11 @@ function resolveMismatchInner(context) {
     const ancestor = gitInRecordedRepo(gitDir, ['merge-base', '--is-ancestor', current.anchor, tip]);
     if (!ancestor || ancestor.status !== 0) return deny('anchor rewind');
 
-    const history = gitStdout(gitInRecordedRepo(gitDir, [
+    const history = gitInRecordedRepo(gitDir, [
       'log', '--full-history', `--find-object=${pinned}`, '--format=%H', '-n', '1', tip, '--', ...exactPath(relPath),
-    ]));
-    if (!history) return deny('pinned blob is not on the anchor line');
+    ]);
+    if (!history || history.status !== 0) return deny('the history of the pinned blob could not be read');
+    if (!gitStdout(history)) return deny('pinned blob is not on the anchor line');
 
     const asked = anchorTipNow(gitDir, current.anchor_ref)
       ? '' : gitStdout(gitInRecordedRepo(gitDir, ['rev-parse', '--verify', '--quiet', current.anchor_ref]));
@@ -1476,6 +1476,17 @@ function repairHint(sessionId, hookInput, refuseEnv) {
   }
 }
 
+const CONFIRMED_CHANGE = /^(?:disk bytes are |pinned blob is not on )/;
+const PLAIN_NAME = /^[\w./@+-]+$/;
+
+function closingLine(relPath, reason, hookInput) {
+  if (!hookInput || hookInput.hook_event_name !== 'PreToolUse' || !CONFIRMED_CHANGE.test(reason)) return '';
+  if (![relPath, hookInput.tool_name].every((name) => typeof name === 'string' && PLAIN_NAME.test(name))) return '';
+  return ' Try the repair, if one is named, and the same call once more. If it is refused again, end your turn with '
+    + 'exactly this line, so that whoever gave you the work sees it: '
+    + `BLOCKED hook-integrity: ${relPath} changed, ${hookInput.tool_name} refused`;
+}
+
 function denyIntegrityMismatch(scriptPath, relPath, rawReason, sessionId, hookInput, refuseEnv) {
   const neverBypassed = typeof rawReason === 'string' && rawReason.indexOf(NEVER_BYPASS_PREFIX) === 0;
   const reason = neverBypassed ? rawReason.slice(NEVER_BYPASS_PREFIX.length) : rawReason;
@@ -1544,7 +1555,7 @@ function denyIntegrityMismatch(scriptPath, relPath, rawReason, sessionId, hookIn
     + `git-committed version pinned at session start (${relPath}). A guard that fails this check cannot `
     + 'be trusted to run tampered, so the tool call it would have evaluated is refused instead. '
     + (reason ? `Re-pin refused: ${reason}. ` : '')
-    + `${bypassHint}${repair()}\n`,
+    + `${bypassHint}${repair()}${closingLine(relPath, reason, hookInput)}\n`,
   );
 }
 

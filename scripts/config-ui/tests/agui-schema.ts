@@ -23,16 +23,28 @@ const OPTIONAL_STRINGS = ["parentMessageId", "code", "role"];
 const PATCH_OPS = new Set(["add", "remove", "replace", "move", "copy", "test"]);
 const JSON_POINTER = /^(\/([^~]|~[01])*)*$/;
 
-export function aguiViolations(ev: Record<string, unknown>): string[] {
-  const out: string[] = [];
-  const spec = REQUIRED[ev.type as string];
-  if (!spec) return [`unknown event type ${String(ev.type)}`];
+function checkRequiredFields(ev: Record<string, unknown>, spec: Spec, out: string[]): void {
   for (const [key, kind] of Object.entries(spec)) {
     const v = ev[key];
     if (kind === "string" && typeof v !== "string") out.push(`${ev.type}.${key} must be a string`);
     if (kind === "array" && !Array.isArray(v)) out.push(`${ev.type}.${key} must be an array`);
     if (kind === "any" && (v === undefined)) out.push(`${ev.type}.${key} is required`);
   }
+}
+
+function checkDeltaOps(delta: Record<string, unknown>[], out: string[]): void {
+  for (const op of delta) {
+    if (!PATCH_OPS.has(op.op as string)) out.push(`STATE_DELTA op ${String(op.op)} is not RFC 6902`);
+    if (typeof op.path !== "string" || !JSON_POINTER.test(op.path)) out.push(`STATE_DELTA path ${String(op.path)} is not a JSON Pointer`);
+    if ((op.op === "add" || op.op === "replace" || op.op === "test") && !("value" in op)) out.push(`STATE_DELTA ${op.op} needs a value`);
+  }
+}
+
+export function aguiViolations(ev: Record<string, unknown>): string[] {
+  const out: string[] = [];
+  const spec = REQUIRED[ev.type as string];
+  if (!spec) return [`unknown event type ${String(ev.type)}`];
+  checkRequiredFields(ev, spec, out);
   if ("timestamp" in ev && !Number.isSafeInteger(ev.timestamp)) out.push(`${ev.type}.timestamp must be an integer`);
   for (const key of OPTIONAL_STRINGS) {
     if (key in ev && typeof ev[key] !== "string") out.push(`${ev.type}.${key} must be a string`);
@@ -46,11 +58,7 @@ export function aguiViolations(ev: Record<string, unknown>): string[] {
     if (!["success", "interrupt", "cancelled"].includes(t as string)) out.push("RUN_FINISHED.outcome.type is invalid");
   }
   if (ev.type === "STATE_DELTA" && Array.isArray(ev.delta)) {
-    for (const op of ev.delta as Record<string, unknown>[]) {
-      if (!PATCH_OPS.has(op.op as string)) out.push(`STATE_DELTA op ${String(op.op)} is not RFC 6902`);
-      if (typeof op.path !== "string" || !JSON_POINTER.test(op.path)) out.push(`STATE_DELTA path ${String(op.path)} is not a JSON Pointer`);
-      if ((op.op === "add" || op.op === "replace" || op.op === "test") && !("value" in op)) out.push(`STATE_DELTA ${op.op} needs a value`);
-    }
+    checkDeltaOps(ev.delta as Record<string, unknown>[], out);
   }
   if ("metadata" in ev && (typeof ev.metadata !== "object" || ev.metadata === null || Array.isArray(ev.metadata))) {
     out.push(`${ev.type}.metadata must be an object`);

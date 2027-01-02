@@ -176,7 +176,7 @@ user. `local-tracker.ts` reads the local ticket list through the tracker seam.
 assistant text, tool-call cards, a run strip of parallel calls over time, and
 the review panel driven by `STATE_SNAPSHOT` / `STATE_DELTA`. It reads
 `/api/agui/<run>` (one constant, `AGUI_URL` in `agui-web/src/stream.ts`) with
-the session token from `#t=<token>&run=<id>`; with no `run` it replays the
+the run from `#run=<id>` and the session token the tab keeps; with neither it replays the
 recorded fixture `agui-web/src/fixture.json`, so it previews without a server.
 
 **Who did what, and where it failed**. Every text and call
@@ -305,26 +305,13 @@ or worker doc moves, and at least every 30 s. A focused tab polls
 every 5 s, an unfocused or unused one every 30 s, and a hidden one only sends a
 heartbeat.
 
-**Cloud sessions.** A `claude --cloud` session has no local
-process, so its node comes from the chief buckets' `cloud-route.jsonl` (each
-ticket's newest routing across them; a CLOUD-OK from the last 72 hours) plus its
-PR on GitHub: the newest PR whose title cites the ticket, and the `CLOUD-DONE` /
-`CLOUD-BLOCKED` comment carrying the session link. It hangs under the chief
-its brief names, and a local worker on the same ticket (its shepherd) hangs under
-it. Its tokens read "not measured": no source exposes a cloud session's usage.
-GitHub is read in one batched GraphQL query per minute at most
-(`agui/fleet-cloud.ts`, shared and cached); a failed or throttled read, or one
-still running after 2 seconds, shows the nodes as "GitHub status unknown" for
-that poll and never holds up the page longer.
-
 **Sections, orphans and filters.** Empty attention lists are hidden:
 
-- **Needs you** lists operator-owned `CLOUD-BLOCKED` questions on a PR.
+- **Needs you** is for reasons only the operator can settle; no session reason is one yet.
 - **Needs the chief** lists chief actions, by severity:
   - a `BLOCKED` or `FINDING` marker;
   - context at 85 % or more of the session's real window (the launch's declared
-    `CLAUDE_CODE_MAX_CONTEXT_TOKENS`, then `--autocompact`, then the model's);
-  - a `CLOUD-DONE` PR awaiting its shepherd.
+    `CLAUDE_CODE_MAX_CONTEXT_TOKENS`, then `--autocompact`, then the model's).
   The chief board's action cards also appear here. Each session's highest-severity
   attention reason has one owner, defined in `fleet-model.ts`; the attention count
   and state filter cover both lists. Permission prompts and MCP-auth waits need
@@ -340,11 +327,7 @@ that poll and never holds up the page longer.
 - **Running** groups sessions per live chief.
 - **Finished** is closed by default.
 
-Cloud is a lane like native. A cloud session is never an orphan for
-want of a shepherd.
-
-Each card is one line: its name links to the run page (a cloud session's to its
-cloud session) and its chevron expands the status and lineage detail. A worker's
+Each card is one line: its name links to the run page and its chevron expands the status and lineage detail. A worker's
 hops (`N1494`, `N1494b`, `-RESUME`) and a chief's succession chain each fold
 into one entry, with every hop linked.
 
@@ -376,8 +359,9 @@ default; the rail's "Light theme" toggle is kept per browser in `localStorage`
 Plain `himmelctl ui` prints ONE URL. It opens Status once Himmel is set up for a project or
 `HANDOVER_DIR` is set, and Configure until then (`landingOf` in `server.ts`); `--agui` opens the fleet. The token
 only ever travels in the URL fragment: the console reads `#t=<token>[&page=<id>]`
-and clears it from the address bar, the AG-UI page keeps `#t=<token>`, and
-requests carry it in the `X-Himmel-Token` header. The rail's Fleet dot is the
+and the AG-UI page `#t=<token>[&run=<id>]`; both clear it from the address bar and keep it in the
+tab's `sessionStorage`, no link they draw holds it, and a tab without one asks the others (`shareKey` in `nav.js`).
+Requests carry it in the `X-Himmel-Token` header. The rail's Fleet dot is the
 census health (ok, degraded = warn, unavailable or unreachable = fail, not yet
 read = off), in the status colours; on the console it is read on load and on
 each page change, never polled, so an open console still idles out. A worker's

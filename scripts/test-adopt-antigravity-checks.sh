@@ -87,7 +87,7 @@ case_checks() {
   new_case
   if install_it --commit-install; then
     says "checks: the closing text says what Antigravity has" "$IN_PLACE"
-    says "checks: the closing text names the agents without checks" '^Grok Build, Copilot: the installer sets up no Himmel checks for them\.$'
+    says "checks: the closing text names the agents without checks" '^Grok Build, Copilot: the installer sets up no Himmel checks for them; the git hooks still check every commit\.$'
 
     ask "$P" "$P" run_command "$(run_args 'cat .env')"
     denied "checks: a command that reads a secrets file is denied"

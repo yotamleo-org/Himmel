@@ -20,8 +20,9 @@ export type Peak = (dir: string, cgroupId: number | null) => number | null;
 export type Proc = { pid: number; ppid: number; name: string; kind: string | null; ticks: number; active: boolean; ageS?: number };
 export type Procs = Record<string, Proc[]>;
 type Owners = Record<string, { id: string; title: string }[]>;
-export type Alert = { cause: "overload" | "scans" | "machine"; command?: string; unit: string; text: string };
-export type Options = { cpus?: number; procs?: Procs; tellChief?: (text: string) => void; lagMs?: number | null; env: Env; probes?: Probes; notify?: (argv: string[]) => void; stopped?: string[]; journal?: (unit: string, since: string) => string | null; fleet?: boolean | null; peak?: Peak };
+export type Starts = { unit: string; name: string; share: number }[];
+export type Alert = { cause: "overload" | "scans" | "machine" | "starts"; command?: string; unit: string; text: string };
+export type Options = { cpus?: number; procs?: Procs; starts?: Starts; tellChief?: (text: string) => void; lagMs?: number | null; env: Env; probes?: Probes; notify?: (argv: string[]) => void; stopped?: string[]; journal?: (unit: string, since: string) => string | null; fleet?: boolean | null; peak?: Peak };
 
 const SOURCE = "sampler";
 const UI_UNIT = "himmel-ui.service";
@@ -38,9 +39,14 @@ const PRUNE_SLACK_MS = 23 * 3_600_000;
 const CHUNK_BYTES = 64 * 1024;
 const LOCK_WAIT_S = 30;
 const TS_KEY = Buffer.from('"ts":"');
-const SIGNAL_CAUSES = ['"cgroup-oom"', '"abort"', '"overload"', '"scans"'];
+const SIGNAL_CAUSES = ['"cgroup-oom"', '"abort"', '"overload"', '"scans"', '"starts"'];
 const COPIES: Record<string, number> = { scan: 4, lint: 3 };
-const DESKTOP_WAIT_SHARE = 0.1;
+const DESKTOP_WAIT_SHARE = 0.05;
+const STARTS_LOOK = 300;
+const STARTS_MANY = 1000;
+const STARTS_MINUTES = 5;
+const STARTS_AGAIN_MS = 60 * INTERVAL_MS;
+const MS_BACK_PER_MB = 1.15;
 const MACHINE_AGE_S = 600;
 const CLOCK_TICKS = 100;
 const SEND_TRIES = 3;
@@ -137,6 +143,46 @@ export function readProcs(p: Probes): Procs {
   })]));
 }
 
+function startsSince(p: Probes, prev: Row | undefined, boot_id: string | null): { started_total: number | null; starts_per_s: number | null } {
+  const now = /^processes (\d+)$/m.exec(p.readText("/proc/stat") ?? "")?.[1];
+  if (!now) return { started_total: null, starts_per_s: null };
+  const started_total = Number(now);
+  const ms = prev && boot_id !== null && prev.boot_id === boot_id ? p.now() - Date.parse(prev.ts) : 0;
+  return { started_total, starts_per_s: ms > 0 && typeof prev?.started_total === "number" ? Math.round(((started_total - prev.started_total) * 1000) / ms) : null };
+}
+
+const AGENT_UNIT = /^0::\/user\.slice\/user-\d+\.slice\/user@\d+\.service\/app\.slice\/app-t3code\.slice\/app-t3code-agents\.slice\/app-t3code-agents-[\w-]+\.slice\/(t3code-[\w.-]{1,80}\.scope)(?:\/|$)/m;
+const SYSTEM_UNIT = /^0::\/system\.slice\/([\w@:.-]{1,80}\.service)(?:\/|$)/m;
+const unitOf = (cgroupText: string): string => (AGENT_UNIT.exec(cgroupText) ?? SYSTEM_UNIT.exec(cgroupText))?.[1] ?? "another program";
+
+export async function watchStarts(p: Probes, ms: number, rest: () => Promise<void> = () => Bun.sleep(1)): Promise<Starts> {
+  const newest = () => Number((p.readText("/proc/loadavg") ?? "").trim().split(" ")[4]) || 0;
+  const by = new Map<string, Map<string, number>>();
+  let seen = 0;
+  let at = newest();
+  for (const end = p.now() + ms; p.now() < end; await rest()) {
+    const to = newest();
+    if (!to) continue;
+    for (let pid = Math.min(at || to, to) + 1; pid <= to; pid++) {
+      const stat = p.readText(`/proc/${pid}/stat`);
+      const cgroupText = p.readText(`/proc/${pid}/cgroup`);
+      if (!stat || !cgroupText) continue;
+      const unit = unitOf(cgroupText);
+      const argv = (p.readText(`/proc/${stat.slice(stat.lastIndexOf(") ") + 2).split(" ")[1]}/cmdline`) ?? "").split("\0").filter(Boolean);
+      const name = argv.length ? nameOf(argv).name : "";
+      const names = by.get(unit) ?? new Map<string, number>();
+      names.set(name, (names.get(name) ?? 0) + 1);
+      by.set(unit, names);
+      seen++;
+    }
+    at = to;
+  }
+  return [...by].map(([unit, names]) => {
+    const [most] = [...names].sort((a, b) => b[1] - a[1])[0];
+    return { unit, name: /^[\w.-]{1,60}$/.test(most) ? most : "a command", share: [...names.values()].reduce((a, b) => a + b, 0) / seen };
+  }).sort((a, b) => b.share - a.share).slice(0, 5);
+}
+
 const peakFds = new Map<string, { id: number | null; fd: number }>();
 
 export function windowPeak(dir: string, cgroupId: number | null): number | null {
@@ -204,14 +250,58 @@ const cpuUsec = (p: Probes, dir: string): number | null => {
 
 export const DESKTOP_APP = /^app-(?!t3code).+\.(slice|scope|service)$/;
 
-function desktopWaits(p: Probes): Record<string, number> {
+function desktopDirs(p: Probes): string[] {
   const root = userServiceRoot(p);
   const programs = (p.listDir(`${root}/app.slice`) ?? []).filter((u) => DESKTOP_APP.test(u));
-  const dirs = [`${root}/session.slice`, ...programs.map((u) => `${root}/app.slice/${u}`)];
+  return [`${root}/session.slice`, ...programs.map((u) => `${root}/app.slice/${u}`)];
+}
+
+function perUnit(dirs: string[], read: (dir: string) => number | null | undefined): Record<string, number> {
   return Object.fromEntries(dirs.flatMap((dir) => {
-    const total = parsePsi(p.readText(`${dir}/cpu.pressure`))?.some?.total;
-    return total === undefined ? [] : [[basename(dir), total]];
+    const n = read(dir);
+    return typeof n === "number" ? [[basename(dir), n]] : [];
   }));
+}
+
+const pidsBelow = (p: Probes, dir: string): string[] => [
+  ...(p.readText(`${dir}/cgroup.procs`) ?? "").split("\n").filter(Boolean),
+  ...(p.listDir(dir) ?? []).filter((n) => /\.(slice|scope|service)$/.test(n)).flatMap((n) => pidsBelow(p, `${dir}/${n}`)),
+];
+
+const programOf = (unit: string): string => {
+  if (/google.*chrome/i.test(unit)) return "Chrome";
+  const plain = unit.replace(/\\x([0-9a-f]{2})/g, (_, hex) => String.fromCharCode(Number.parseInt(hex, 16)));
+  const words = plain.replace(/\.(slice|scope|service)$/, "").replace(/@.*$|-\d+$/, "").replace(/^app-(dbus-:[\d.]+-)?/, "").replace(/\.desktop$/, "").split(".");
+  const name = words[words.length - 1];
+  return /^[\w-]+$/.test(name) ? name : "a desktop program";
+};
+
+function pushedOut(p: Probes, dirs: string[]): { name: string; mb: number; back_ms: number } | null {
+  const by = new Map<string, number>();
+  for (const [unit, bytes] of Object.entries(perUnit(dirs, (dir) => readGroupDetail(p, dir)?.swap))) by.set(programOf(unit), (by.get(programOf(unit)) ?? 0) + bytes);
+  const most = [...by].sort((a, b) => b[1] - a[1])[0];
+  if (!most) return null;
+  const mb = Math.round(most[1] / 1024 ** 2);
+  return { name: most[0], mb, back_ms: Math.round(mb * MS_BACK_PER_MB) };
+}
+
+let desktopTicks = new Map<string, number>();
+
+function desktopTop(p: Probes, dirs: string[], used: Record<string, number>, prev: Row | undefined, now: number): { name: string; threads: number } | null {
+  const was = (prev?.desktop_cpu_us ?? {}) as Record<string, number>;
+  const grew = (dir: string) => (used[basename(dir)] ?? 0) - (was[basename(dir)] ?? Infinity);
+  const dir = [...dirs].sort((a, b) => grew(b) - grew(a))[0];
+  const before = desktopTicks;
+  const all = dirs.flatMap((d) => pidsBelow(p, d).map((pid) => {
+    const stat = p.readText(`/proc/${pid}/stat`) ?? "";
+    const f = stat.slice(stat.lastIndexOf(") ") + 2).split(" ");
+    return { dir: d, pid, name: stat.slice(stat.indexOf("(") + 1, stat.lastIndexOf(")")), ticks: (Number(f[11]) || 0) + (Number(f[12]) || 0) };
+  }));
+  desktopTicks = new Map(all.map((x) => [x.pid, x.ticks]));
+  if (!prev || !(grew(dir) > 0)) return null;
+  const worked = (x: { pid: string; ticks: number }) => x.ticks - (before.get(x.pid) ?? 0);
+  const most = all.filter((x) => x.dir === dir).sort((a, b) => worked(b) - worked(a))[0];
+  return { name: /^[\w.-]+$/.test(most?.name ?? "") ? most.name : "a desktop program", threads: grew(dir) / 1000 / (now - Date.parse(prev.ts)) };
 }
 
 export function collectSample(p: Probes, classes: Record<string, Class>, before: string[], peak?: Peak, prev?: Row, procs: Procs = readProcs(p)): Row & { batch_capped: boolean; counts: Record<string, number> } {
@@ -253,6 +343,8 @@ export function collectSample(p: Probes, classes: Record<string, Class>, before:
   };
   const psi_total_delta_us = Object.fromEntries(PSI_KINDS.map((k) => [k, { some: delta(k, "some"), full: delta(k, "full") }]));
   const load1 = Number.parseFloat(p.readText("/proc/loadavg") ?? "");
+  const desktop = desktopDirs(p);
+  const desktop_cpu_us = perUnit(desktop, (dir) => cpuUsec(p, dir));
   return {
     v: 1,
     ts: new Date(p.now()).toISOString(),
@@ -266,7 +358,11 @@ export function collectSample(p: Probes, classes: Record<string, Class>, before:
     btrfs: readBtrfs(p),
     batch_capped: groups["himmel-batch.slice"]?.capped === true,
     load1: Number.isNaN(load1) ? null : load1,
-    desktop_cpu_wait_us: desktopWaits(p),
+    desktop_cpu_wait_us: perUnit(desktop, (dir) => parsePsi(p.readText(`${dir}/cpu.pressure`))?.some?.total),
+    desktop_cpu_us,
+    desktop_top: desktopTop(p, desktop, desktop_cpu_us, prev?.boot_id === boot_id ? prev : undefined, p.now()),
+    desktop_out: pushedOut(p, desktop),
+    ...startsSince(p, prev, boot_id),
     heavy: Object.fromEntries(running(procs).map((c) => [c.name, c.total])),
     groups,
     counts,
@@ -394,8 +490,10 @@ function overload(prev: Row | undefined, cur: Row, before: Procs, now: Procs, ow
   const wanted = sum((u) => u.wants);
   if (wanted < threads / 4 && (load <= threads || load - wanted > threads)) return [];
   const waited = waits.length ? `The desktop waited ${Math.max(...waits).toFixed(1)} of the last ${Math.round(span)} seconds.` : "How long the desktop waited is not known.";
+  const most = cur.desktop_top as { name: string; threads: number } | null | undefined;
+  const biggest = most && most.threads > Math.max(...used.map((u) => u.threads)) ? ` The biggest program of all is ${most.name} with ${most.threads.toFixed(1)} threads, not an agent.` : "";
   const top = used.slice(0, 3).filter((u, i) => i === 0 || u.wants >= 1).map((u) => `${ownerOf(owners, u.unit)} with ${u.threads.toFixed(1)} and ${u.active}, ${busiest(before[u.unit] ?? [], now[u.unit] ?? [])}`);
-  return [{ cause: "overload", unit: used[0].unit, text: `This computer is overloaded: load ${Math.round(load)} on ${threads} threads. ${waited} Agents use ${sum((u) => u.threads).toFixed(1)} threads and have ${sum((u) => u.active)} commands running or waiting for the disk, most of all ${top.join("; ")}.` }];
+  return [{ cause: "overload", unit: used[0].unit, text: `This computer is overloaded: load ${Math.round(load)} on ${threads} threads. ${waited}${biggest} Agents use ${sum((u) => u.threads).toFixed(1)} threads and have ${sum((u) => u.active)} commands running or waiting for the disk, most of all ${top.join("; ")}.` }];
 }
 
 function copies(before: Procs, now: Procs, owners: Owners): Alert[] {
@@ -413,7 +511,16 @@ function longMachines(prev: Row | undefined, cur: Row, now: Procs, owners: Owner
   })));
 }
 
-export const loadAlerts = (prev: Row | undefined, cur: Row, before: Procs, now: Procs, owners: Owners, threads: number): Alert[] =>
+function manyStarts(history: Row[], cur: Row, owners: Owners): Alert[] {
+  const rows = history.concat([cur]).slice(-STARTS_MINUTES);
+  const steady = rows.length === STARTS_MINUTES && rows.every((r, i) => typeof r.starts_per_s === "number" && r.starts_per_s >= STARTS_MANY && (i === 0 || Date.parse(r.ts) - Date.parse(rows[i - 1].ts) <= RUN_GAP_MS));
+  if (!steady) return [];
+  const by = (cur.starts ?? []) as Starts;
+  const top = by.slice(0, 3).map((s) => `${s.unit.startsWith("t3code-") ? ownerOf(owners, s.unit) : s.unit} with ${Math.round(s.share * 100)} %, mostly from ${s.name}`);
+  return [{ cause: "starts", unit: by[0]?.unit ?? "station", text: `This computer starts ${cur.starts_per_s} programs and threads a second, for ${STARTS_MINUTES} minutes now; over ${STARTS_MANY} can make it slow while processor and memory look fine. Most of those seen: ${top.join("; ") || "not known"}.` }];
+}
+
+export const loadAlerts =(prev: Row | undefined, cur: Row, before: Procs, now: Procs, owners: Owners, threads: number): Alert[] =>
   [...overload(prev, cur, before, now, owners, threads), ...copies(before, now, owners), ...longMachines(prev, cur, now, owners)];
 
 function sendChief(text: string, tries = SEND_TRIES) {
@@ -588,6 +695,7 @@ export function tick(o: Options): Row {
   const row = collectSample(p, readClasses(o.env), o.stopped ?? [], o.peak ?? windowPeak, prev, procs);
   row.lag_ms = o.lagMs ?? null;
   row.fleet_ok = o.fleet ?? null;
+  row.starts = o.starts ?? null;
   const events = signalEvents(eventsFile(o.env));
   const lines: string[] = [];
   for (const a of abortSignals(history, row, events, events.filter((e) => e.cause === "abort"), o.journal ?? readJournal)) {
@@ -598,8 +706,8 @@ export function tick(o: Options): Row {
       lines.push(`Memory is short on this computer: ${a.reason}. The agent that holds most is ${ownerOf(owners, top[0])} with ${((top[1].current ?? 0) / 1024 ** 3).toFixed(1)} GB.`);
     }
   }
-  const fresh = loadAlerts(prev, row, o.procs ?? {}, procs, owners, o.cpus ?? cpus().length).filter((a) =>
-    !events.some((e) => e.cause === a.cause && e.command === a.command && Date.parse(row.ts) - Date.parse(e.ts) < DEDUP_MS));
+  const fresh = [...loadAlerts(prev, row, o.procs ?? {}, procs, owners, o.cpus ?? cpus().length), ...manyStarts(history, row, owners)].filter((a) =>
+    !events.some((e) => e.cause === a.cause && e.command === a.command && Date.parse(row.ts) - Date.parse(e.ts) < (a.cause === "starts" ? STARTS_AGAIN_MS : DEDUP_MS)));
   for (const a of fresh) {
     append(eventsFile(o.env), { v: 1, ts: row.ts, host: hostname(), source: SOURCE, kind: "cgroup-event", unit: a.unit, class: row.groups[a.unit]?.class ?? "unknown", cause: a.cause, command: a.command, threads: owners[a.unit]?.map((t) => t.id) ?? [], reason: a.text });
   }
@@ -634,14 +742,18 @@ export async function main(o: { env: Env; once?: boolean }): Promise<number> {
     return 0;
   }
   let nextDue: number | null = null;
+  let startsPerS = 0;
   for (let n = 0; ; n++) {
     const woke = advanceDeadline(nextDue, Math.trunc(performance.now()));
     nextDue = woke.nextDue;
     try {
       if (n % PRUNE_EVERY === 0) prune(o.env, Date.now());
       const procs = readProcs(defaultProbes());
-      await Bun.sleep(o.once || n === 0 ? 0 : STOP_WINDOW_MS);
-      tick({ env: o.env, stopped: Object.keys(procs), procs, fleet: await fleetAnswers(o.env), lagMs: o.once ? null : woke.lagMs });
+      const window = o.once || n === 0 ? 0 : STOP_WINDOW_MS;
+      const starts = startsPerS > STARTS_LOOK ? await watchStarts(defaultProbes(), window) : undefined;
+      if (!starts) await Bun.sleep(window);
+      const row = tick({ env: o.env, stopped: Object.keys(procs), procs, starts, fleet: await fleetAnswers(o.env), lagMs: o.once ? null : woke.lagMs });
+      startsPerS = Number(row.starts_per_s) || 0;
     } catch (e) {
       console.error(`cgroup-sampler: sample failed: ${e instanceof Error ? e.message : e}`);
     }

@@ -66,6 +66,13 @@ flat="$(printf '%s' "$field" | tr '\n' ' ' | sed -E 's/[[:space:]]+/ /g; s/^ //;
 
 fail() { echo "brief-lint: $doc: $1" >&2; exit 1; }
 
+scanned="$(bash "$(dirname "$0")/bucket-gitleaks.sh" --lines "$doc")"
+case $? in
+    0) ;;
+    1) fail "$scanned: the vault save refuses this brief; write \"nonce\", not \"token\", in front of a RETASK value, and drop any secret-like value" ;;
+    *) echo "brief-lint: $doc: NOT scanned for secrets (${scanned:-the scan did not start}); the vault save may refuse it" >&2 ;;
+esac
+
 resolve_cli() {
     local cli common
     cli="${BRIEF_LINT_JIRA_CLI:-}"

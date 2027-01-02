@@ -102,6 +102,8 @@ deny() {
             echo "    The API role map (state/api-credit/roles.json) picks which paid account"
             echo "    serves a role; the operator maps roles in the config UI or with"
             echo "    node scripts/lib/api-roles.mjs write at their own prompt."
+            echo "    The list of approved helpers (approved-helpers.json) decides which script"
+            echo "    gets stored keys; only the operator changes it (himmel-secrets approve-helper)."
             echo "    Remedy: use himmelctl config set for its supported settings, or ask"
             echo "    the operator to edit the file at their own prompt. Plain reads and"
             echo "    the Read tool stay allowed. There is no env bypass."
@@ -209,6 +211,7 @@ station_path() {
     fold_to "$1"
     case "$FOLDED" in
         */.himmel/state/lane-policy.json|.himmel/state/lane-policy.json|"$F_POLICY_CFG"|"$F_ACCOUNT_POLICY") return 0 ;;
+        */.himmel/approved-helpers.json|.himmel/approved-helpers.json|"$F_STATION_DIR"/approved-helpers.json|"$F_STATION_DIR_R"/approved-helpers.json) return 0 ;;
         */.himmel/himmel.conf|.himmel/himmel.conf|*/.himmel/himmel.conf.local|.himmel/himmel.conf.local|*/.himmel/profiles/*.conf|.himmel/profiles/*.conf) return 0 ;;
         "$F_STATION_DIR/himmel.conf"|"$F_STATION_DIR/himmel.conf.local"|"$F_STATION_DIR"/profiles/*.conf|"$F_STATION_DIR_R"/himmel.conf|"$F_STATION_DIR_R"/himmel.conf.local|"$F_STATION_DIR_R"/profiles/*.conf|"$F_STATION_CONF"|"$F_STATION_LOCAL"|"$F_STATION_PROFILES"/*.conf) return 0 ;;
     esac
@@ -220,7 +223,7 @@ names_guarded_file() {
     case "$text" in
         *.himmel*)
             case "$text" in
-                *config.json*|*config.j\**|*config.\**|*conf\**|*project.conf*|*project.c\**|*project.\**|*proj\**|*himmel.conf*|*profiles/*.conf*|*outside-pr-approvals.jsonl*|*outside-contributors.json*|*outside-\**|*outside-pr-approvals.\**|*outside-contributors.\**|*api-credit/roles*|*lane-policy*) return 0 ;;
+                *config.json*|*config.j\**|*config.\**|*conf\**|*project.conf*|*project.c\**|*project.\**|*proj\**|*himmel.conf*|*profiles/*.conf*|*outside-pr-approvals.jsonl*|*outside-contributors.json*|*outside-\**|*outside-pr-approvals.\**|*outside-contributors.\**|*api-credit/roles*|*lane-policy*|*approved-helpers*|*approved-\**) return 0 ;;
             esac ;;
     esac
     case "$text" in *"$ACCOUNT_POLICY"*|*"$POLICY_CFG"*|*"$POLICY_RAW"*) return 0 ;; esac
@@ -228,7 +231,7 @@ names_guarded_file() {
         case "$text" in *"$ROLES_CFG"*|*"$ROLES_RAW"*) return 0 ;; esac
     fi
     case "$text" in
-        *"$STATION_DIR/himmel.conf"*|*"$STATION_DIR/profiles/"*|*"$STATION_CONF"*|*"$STATION_LOCAL"*|*"$STATION_PROFILES/"*) return 0 ;;
+        *"$STATION_DIR/approved-helpers"*|*"$STATION_DIR/himmel.conf"*|*"$STATION_DIR/profiles/"*|*"$STATION_CONF"*|*"$STATION_LOCAL"*|*"$STATION_PROFILES/"*) return 0 ;;
     esac
     return 1
 }
@@ -875,6 +878,14 @@ fi
 if [[ "$lcv" =~ (^|[^a-z0-9_])himmel_lane_policy_path[+]?= ]]; then
     deny "only the operator selects the lane policy file"
 fi
+_helper_verb='himmel-secrets([[:space:]]*(&|[0-9]+|[{][a-z0-9_]+[}])?[<>]+[&|]?[[:space:]]*[^[:space:]]+)*[[:space:]]+'
+if [[ "$lcv" =~ (^|[^a-z0-9_])himmel_approved_helpers_file[+]?= ]] \
+    || { [[ "$lcv" =~ (^|[^a-z0-9_])himmel_config_dir[+]?= ]] && [[ "$lcv" =~ ${_helper_verb}(run|approve|revoke)-helper ]]; }; then
+    deny "only the operator selects the list of approved helpers"
+fi
+if [[ "$lcv" =~ ${_helper_verb}(approve|revoke)-helper([^a-z0-9_-]|$) ]]; then
+    deny "a session runs himmel-secrets ${BASH_REMATCH[3]}-helper. Only the operator approves or revokes a helper, at their own prompt; an approved one runs with himmel-secrets run-helper NAME"
+fi
 if [[ "$lcv" =~ api-roles\.mjs[^\|\;\&]*[[:space:]]write([^a-z0-9_-]|$) ]]; then
     deny "a session runs api-roles.mjs write. Only the operator maps API roles (the config UI, or node scripts/lib/api-roles.mjs write at their own prompt); read-only: api-roles.mjs check"
 fi
@@ -906,7 +917,7 @@ config_path_open() {
 }
 
 check_config_segment() {
-    local seg="$1" w base seg_cut=0 first=1 position=1 previous="" invoker=0 seen=0 verb="" path="" dry=0 yes=0
+    local seg="$1" w base seg_cut=0 first=1 position=1 previous="" invoker=0 seen=0 verb="" path="" dry=0 yes=0 layer=""
     case "$seg" in *$'\001'*) seg_cut=1; seg="${seg//$'\001'/}" ;; esac
     for w in $seg; do
         if [ "$seen" = 0 ]; then
@@ -934,9 +945,15 @@ check_config_segment() {
             case "$w" in -*) ;; *) previous="$w" ;; esac
             continue
         fi
+        if [ "$layer" = next ]; then
+            case "$w" in computer|local) layer="" ;; *) layer=project ;; esac
+            continue
+        fi
         case "$w" in
             --dry-run) dry=1 ;;
             --yes) yes=1 ;;
+            --layer) layer=next ;;
+            -*'$'*) layer=project ;;
             -*) ;;
             *) if [ -z "$verb" ]; then verb="$w"; elif [ -z "$path" ]; then path="$w"; fi ;;
         esac
@@ -955,6 +972,7 @@ check_config_segment() {
     esac
     [ -n "$path" ] || return 0
     case "$path" in *'$'*|*'*'*|*'?'*|*'['*|*'{'*|*'('*) deny_cli "a himmelctl config path that the guard cannot read" ;; esac
+    [ -z "$layer" ] || deny_cli "himmelctl config $verb --layer on the file of a project"
     config_path_open "$path" || deny_cli "himmelctl config $verb on a protected path ($path)"
 }
 

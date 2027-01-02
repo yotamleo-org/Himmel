@@ -100,7 +100,7 @@ mog_build_fixture() {
     cp "${TS_LIB_SRC:-$SCRIPT_DIR/../lib/ticket-status.sh}" "$tmp/scripts/lib/ticket-status.sh" || return 1
     cp "$SCRIPT_DIR/../lib/load-dotenv.sh" "$tmp/scripts/lib/load-dotenv.sh" || return 1
     cp "$SCRIPT_DIR/../lib/required-checks.sh" "$SCRIPT_DIR/../lib/prim.sh" "$SCRIPT_DIR/../lib/flock.sh" "$SCRIPT_DIR/../lib/status-marker.sh" "$SCRIPT_DIR/../lib/merge-rows-effective.py" "$tmp/scripts/lib/" || return 1
-    cp -r "$SCRIPT_DIR/../lib/flock-fallback" "$tmp/scripts/lib/" || return 1
+    cp -R "$SCRIPT_DIR/../lib/flock-fallback" "$tmp/scripts/lib/" || return 1
     # shellcheck disable=SC2016 # $* must reach the stub FILE unexpanded
     printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "%s/funnel.log"\n' "$tmp" > "$tmp/scripts/handover/chief-kit/worker-jira-status.sh"
     cat > "$tmp/scripts/cr/cr-thread-recorder.sh" <<'STUB'
@@ -860,7 +860,7 @@ assert_gh_lacks() {
     if grep -qF -- "$2" "$LAST_GH_LOG"; then fail "$1 (gh log unexpectedly has '$2')"; else pass; fi
 }
 assert_audit_has() {
-    if grep -qF -- "$2" "$LAST_AUDIT" 2>/dev/null; then pass; else fail "$1 (audit log lacks '$2')"; fi
+    if grep -qF -- "$2" "$LAST_AUDIT" 2>/dev/null; then pass; else fail "$1 (audit log lacks '$2', it ends with: $(tail -n 1 "$LAST_AUDIT" 2>/dev/null | cut -c1-300))"; fi
 }
 assert_audit_lacks() {
     if grep -qF -- "$2" "$LAST_AUDIT" 2>/dev/null; then fail "$1 (audit log unexpectedly has '$2')"; else pass; fi
@@ -901,11 +901,11 @@ assert_clear_not_invoked() {
 }
 merge_line() { grep -E '^pr merge( |$)' "$LAST_GH_LOG" 2>/dev/null; }
 assert_merge_has() {
-    if merge_line | grep -qF -- "$2"; then pass
+    if grep -qF -- "$2" < <(merge_line); then pass
     else fail "$1 (pr merge invocation lacks '$2'; got: $(merge_line 2>/dev/null || echo '<no pr merge call>'))"; fi
 }
 assert_merge_lacks() {
-    if merge_line | grep -qF -- "$2"; then fail "$1 (pr merge invocation unexpectedly has '$2'; got: $(merge_line))"
+    if grep -qF -- "$2" < <(merge_line); then fail "$1 (pr merge invocation unexpectedly has '$2'; got: $(merge_line))"
     else pass; fi
 }
 STATE_REQUERY_REGEX='^pr view [0-9]+ --repo [^ ]+ --json state(,headRefOid,baseRefName)?( |$)'
@@ -2666,6 +2666,14 @@ else
     pass
 fi
 
+mutant_home() {
+    local top e
+    top="$(mktemp -d)" && git init -q "$top/himmel" && mkdir -p "$top/himmel/scripts/handover" || return 1
+    for e in "$SCRIPT_DIR"/../*; do [ "${e##*/}" = handover ] || ln -s "$(dirname "$SCRIPT_DIR")/${e##*/}" "$top/himmel/scripts/${e##*/}" || return 1; done
+    for e in "$SCRIPT_DIR"/*; do ln -s "$e" "$top/himmel/scripts/handover/${e##*/}" || return 1; done
+    printf '%s\n' "$top"
+}
+
 if [ "${HIMMEL_1495_SELF:-0}" != "1" ]; then
     _armed_log="$(mktemp "${TMPDIR:-/tmp}/mog-armed.XXXXXX")" || exit 1
     if CR_MERGE_GATE_OK=1 ARMAUTOMERGE=1 HIMMEL_1495_SELF=1 bash "$SCRIPT_DIR/test-merge-on-green.sh" >"$_armed_log" 2>&1; then
@@ -2676,7 +2684,8 @@ if [ "${HIMMEL_1495_SELF:-0}" != "1" ]; then
     rm -f "$_armed_log"
 
     rc2_unset_line='unset ARMAUTOMERGE CR_MERGE_GATE_OK'
-    rc2_mutant="$SCRIPT_DIR/.test-merge-on-green.rc2-mutant.$$.sh"
+    rc2_home="$(mutant_home)" || { echo "FAIL: no folder for the RC-2 mutant" >&2; exit 1; }
+    rc2_mutant="$rc2_home/himmel/scripts/handover/rc2-mutant.sh"
     awk -v line="$rc2_unset_line" '$0 != line' "$SCRIPT_DIR/test-merge-on-green.sh" > "$rc2_mutant"
     rc2_pre=$(grep -Fxc -- "$rc2_unset_line" "$SCRIPT_DIR/test-merge-on-green.sh")
     rc2_post=$(grep -Fxc -- "$rc2_unset_line" "$rc2_mutant")
@@ -2700,7 +2709,7 @@ if [ "${HIMMEL_1495_SELF:-0}" != "1" ]; then
     else
         fail "RC-2 setup: mutation of the startup unset line was not reproduced cleanly (pre=$rc2_pre post=$rc2_post diff_lines=$rc2_diff)"
     fi
-    rm -f "$rc2_mutant"
+    rm -rf "$rc2_home"
 fi
 
 if [ "${HIMMEL_1495_SELF:-0}" != "1" ] && [ "${HIMMEL_6079_SELF:-0}" != "1" ]; then
@@ -2709,14 +2718,15 @@ if [ "${HIMMEL_1495_SELF:-0}" != "1" ] && [ "${HIMMEL_6079_SELF:-0}" != "1" ]; t
     cp "$_cd_dir/sentinel.md" "$_cd_dir/sentinel.orig"
     _cd_out="$(HIMMEL_CONSOLE_DOC="$_cd_dir/sentinel.md" HIMMEL_CONSOLE_NAME="live-chief" HIMMEL_6079_SELF=1 bash "$SCRIPT_DIR/test-merge-on-green.sh" 2>&1)"; _cd_rc=$?
     if [ "$_cd_rc" -eq 0 ] && cmp -s "$_cd_dir/sentinel.md" "$_cd_dir/sentinel.orig" \
-        && printf '%s\n' "$_cd_out" | grep -qF 'chief-doc-partial=unset'; then
+        && grep -qF 'chief-doc-partial=unset' <<< "$_cd_out"; then
         pass; echo "  chief-doc hermetic (sentinel byte-identical after a bare merge)"
     else
         fail "bare merge touched the caller's HIMMEL_CONSOLE_DOC (rc=$_cd_rc): $(cat "$_cd_dir/sentinel.md")"
     fi
 
     cd_unset_line='unset HIMMEL_CONSOLE_DOC HIMMEL_CONSOLE_NAME'
-    cd_mutant="$SCRIPT_DIR/.test-merge-on-green.cd-mutant.$$.sh"
+    cd_home="$(mutant_home)" || { echo "FAIL: no folder for the RC-6079 mutant" >&2; exit 1; }
+    cd_mutant="$cd_home/himmel/scripts/handover/cd-mutant.sh"
     awk -v line="$cd_unset_line" '$0 != line' "$SCRIPT_DIR/test-merge-on-green.sh" > "$cd_mutant"
     cd_pre=$(grep -Fxc -- "$cd_unset_line" "$SCRIPT_DIR/test-merge-on-green.sh")
     cd_post=$(grep -Fxc -- "$cd_unset_line" "$cd_mutant")
@@ -2740,8 +2750,7 @@ if [ "${HIMMEL_1495_SELF:-0}" != "1" ] && [ "${HIMMEL_6079_SELF:-0}" != "1" ]; t
     else
         fail "RC-6079 setup: mutation of the chief-doc unset line was not reproduced cleanly (pre=$cd_pre post=$cd_post diff_lines=$cd_diff)"
     fi
-    rm -f "$cd_mutant"
-    rm -rf "$_cd_dir"
+    rm -rf "$cd_home" "$_cd_dir"
 fi
 
 # shellcheck disable=SC2016  # literal match/replacement against

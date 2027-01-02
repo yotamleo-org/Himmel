@@ -252,7 +252,7 @@ function column(kind, label, list, limit, view, jiraBase) {
 export function renderJudges(model, view) {
   const head = `<section class="jp-page"><div class="jp-head"><h2>Judges</h2><span class="ro" data-jp-status>${view.err ? "Last good read · retrying" : "Auto-refreshes"}</span></div>`;
   if (!model) return `${head}<p class="sub">${view.err ? "The papers could not be read just now." : "loading…"}</p></section>`;
-  if (model.state === "absent") return `${head}<p class="sub">The database has no paper table yet.</p></section>`;
+  if (model.state === "absent") return `${head}<p class="sub">No judge has handed in an answer on this computer yet. The first one shows here.</p></section>`;
   if (model.state === "error") return `${head}<p class="sub">The papers could not be read: ${esc(model.reason)}.</p></section>`;
   const sorted = [...model.papers].sort((a, b) => stampOf(b) - stampOf(a));
   const noList = sorted.filter((p) => p.verdict !== "GO");

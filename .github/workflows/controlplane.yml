@@ -10,6 +10,7 @@ on:
       - 'scripts/lib/usage-lift.sh'
       - 'scripts/lib/usage-cache-identity.sh'
       - 'scripts/himmel/test-route-replay.sh'
+  workflow_call:
   workflow_dispatch:
   schedule:
     - cron: '37 1 * * *'

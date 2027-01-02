@@ -108,9 +108,9 @@ mkdir -p "$tmp/v3b" "$tmp/v3c"
 echo "www.youtube.com/watch?v=$VID skip=local-headless" >"$tmp/v3b/.harvest-backends"
 helper --vault "$tmp/v3b" --from-html "$FIX/watch.html" >/dev/null
 assert "exact-video skip rule still denies with the hl pin" 7 "$?"
-echo "www.youtube.com/watch?v=$VID only=jina" >"$tmp/v3c/.harvest-backends"
+echo "www.youtube.com/watch?v=$VID only=firecrawl" >"$tmp/v3c/.harvest-backends"
 helper --vault "$tmp/v3c" --from-html "$FIX/watch.html" >/dev/null
-assert "exact-video only=jina rule still denies with the hl pin" 7 "$?"
+assert "exact-video only=firecrawl rule still denies with the hl pin" 7 "$?"
 mkdir -p "$tmp/v3d"
 echo "youtube.com skip=local-headless" >"$tmp/v3d/.harvest-backends"
 helper --vault "$tmp/v3d" --from-html "$FIX/watch.html" >/dev/null
@@ -186,7 +186,7 @@ assert "control: captions present, no speech-to-text" "0 yt-dlp-captions" \
   "$(python3 "$tmp/stt.py" "$TOOLS_DIR/yt-watch.py" "$tmp/429.json" "$tmp/ev2")"
 
 mkdir -p "$tmp/tools/node_modules/js-yaml"
-cp -r "$TOOLS_DIR/playwright-crawl-youtube.mjs" "$TOOLS_DIR/fxtwitter-enrich.mjs" "$TOOLS_DIR/lib" "$tmp/tools/"
+cp -R "$TOOLS_DIR/playwright-crawl-youtube.mjs" "$TOOLS_DIR/fxtwitter-enrich.mjs" "$TOOLS_DIR/lib" "$tmp/tools/"
 echo '{"name":"js-yaml","version":"0.0.0","type":"module","main":"index.js"}' >"$tmp/tools/node_modules/js-yaml/package.json"
 echo 'export function load(s) { return s; } export default { load };' >"$tmp/tools/node_modules/js-yaml/index.js"
 CRAWL="$tmp/tools/playwright-crawl-youtube.mjs"

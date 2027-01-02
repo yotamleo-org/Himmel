@@ -45,7 +45,8 @@ arm_rc=$?
 echo "   arm exit code: $arm_rc"
 if [ "$arm_rc" -ne 0 ]; then
     sed "s|$w|<scratch>|g" "$w/arm.out" | head -n 3 | cut -c1-160 | sed 's/^/   | /'
-    if [ "$arm_rc" -eq 3 ] && grep -q "cannot make a scratch file" "$w/arm.out"; then
+    if [ "$arm_rc" -eq 3 ] && grep -q "cannot make a scratch file" "$w/arm.out" \
+        && ! ( . "$repo/scripts/lib/himmel-tmp.sh" && himmel_tmp_root >/dev/null ); then
         echo "   the real arm refuses a RAM-backed scratch root, so this run seeds the row it writes"
         printf '%s\n' '17 * * * * bash tmp-reap-cadence.sh lock -- bash tmp-reap.sh --apply --max-reap 5000 # HIMMEL-TmpReap' >> "$tab"
     else
@@ -68,7 +69,7 @@ printf '%s\n' "$out" | grep 'HIMMEL-TmpReap' | sed "s|$w|<scratch>|g" | cut -c1-
 echo "   crontab after uninstall ($(rows) HIMMEL-TmpReap row(s)):"
 show_tab
 [ "$(rows)" -eq 0 ] || bad="$bad row-survives-uninstall"
-grep -qF 'unrelated-adopter-job' "$tab" || bad="$bad unrelated-row-lost"
+[ "$(cat "$tab")" = '15 4 * * * unrelated-adopter-job' ] || bad="$bad unrelated-row-lost"
 
 echo "3. run uninstall again with the row already gone"
 out="$(cd "$fix" && bash "$repo/scripts/uninstall.sh" --yes --skip-plugins --skip-hooks --keep-telegram-state </dev/null 2>&1)"

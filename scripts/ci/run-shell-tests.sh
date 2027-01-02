@@ -281,7 +281,7 @@ _suite_timeout_for() {
         printf '1800'; return 0 ;;
       scripts/cr/test-pr-check-rounds.sh|scripts/cr/test-pr-check-rounds-[bc].sh|*/scripts/cr/test-pr-check-rounds.sh|*/scripts/cr/test-pr-check-rounds-[bc].sh)
         printf '3400'; return 0 ;;
-      scripts/hooks/test-block-edit-live-settings.sh|*/scripts/hooks/test-block-edit-live-settings.sh)
+      scripts/hooks/test-block-edit-live-settings.sh|scripts/hooks/test-block-edit-live-settings-[bc].sh|*/scripts/hooks/test-block-edit-live-settings.sh|*/scripts/hooks/test-block-edit-live-settings-[bc].sh)
         printf '3600'; return 0 ;;
     esac
     printf '%s' $(( $(_suite_timeout_for "$1" linux) * darwin_cap_mult ))
@@ -313,15 +313,15 @@ _suite_timeout_for() {
       printf '1200' ;;
     scripts/test-uninstall.sh|scripts/test-uninstall-b.sh|*/scripts/test-uninstall.sh|*/scripts/test-uninstall-b.sh)
       printf '1200' ;;
-    scripts/test-uninstall-provenance.sh|scripts/test-uninstall-provenance-qmd-ask.sh|*/scripts/test-uninstall-provenance.sh|*/scripts/test-uninstall-provenance-qmd-ask.sh)
+    scripts/test-uninstall-provenance.sh|scripts/test-uninstall-provenance-b.sh|scripts/test-uninstall-provenance-qmd-ask.sh|*/scripts/test-uninstall-provenance.sh|*/scripts/test-uninstall-provenance-b.sh|*/scripts/test-uninstall-provenance-qmd-ask.sh)
       printf '1200' ;;
     scripts/test-himmel-doctor.sh|scripts/test-himmel-doctor-[bc].sh|*/scripts/test-himmel-doctor.sh|*/scripts/test-himmel-doctor-[bc].sh)
       printf '1200' ;;
     scripts/cr/test-pr-check-rounds.sh|scripts/cr/test-pr-check-rounds-[bc].sh|*/scripts/cr/test-pr-check-rounds.sh|*/scripts/cr/test-pr-check-rounds-[bc].sh)
       printf '1200' ;;
-    scripts/test-adopt.sh|*/scripts/test-adopt.sh)
+    scripts/test-adopt.sh|scripts/test-adopt-[bc].sh|*/scripts/test-adopt.sh|*/scripts/test-adopt-[bc].sh)
       printf '1200' ;;
-    scripts/test-adopt-features.sh|*/scripts/test-adopt-features.sh)
+    scripts/test-adopt-features.sh|scripts/test-adopt-features-b.sh|*/scripts/test-adopt-features.sh|*/scripts/test-adopt-features-b.sh)
       printf '1200' ;;
     scripts/test-check-ci.sh|*/scripts/test-check-ci.sh)
       printf '3600' ;;
@@ -347,7 +347,7 @@ _suite_timeout_for() {
       printf '1200' ;;
     scripts/handover/chief-kit/test-gen-briefs.sh|*/scripts/handover/chief-kit/test-gen-briefs.sh)
       printf '900' ;;
-    scripts/evidence/test-gate.sh|*/scripts/evidence/test-gate.sh)
+    scripts/evidence/test-gate.sh|scripts/evidence/test-gate-b.sh|*/scripts/evidence/test-gate.sh|*/scripts/evidence/test-gate-b.sh)
       printf '900' ;;
     scripts/handover/test-merge-on-green-b.sh|*/scripts/handover/test-merge-on-green-b.sh)
       printf '900' ;;
@@ -433,7 +433,12 @@ scripts/handover/chief-kit/test-tick.sh
 scripts/handover/chief-kit/test-tick-fields.sh
 scripts/handover/chief-kit/test-tick-fields-b.sh
 scripts/handover/chief-kit/test-tick-b.sh
+scripts/handover/chief-kit/test-tick-b-b.sh
+scripts/handover/chief-kit/test-tick-b-c.sh
 scripts/handover/chief-kit/test-chief-wait-r0.sh
+scripts/handover/chief-kit/test-chief-wait-r0-b.sh
+scripts/handover/chief-kit/test-chief-wait-r0-c.sh
+scripts/handover/chief-kit/test-chief-wait-r0-d.sh
 scripts/handover/chief-kit/test-vault-status.sh
 scripts/handover/chief-kit/test-status-drift.sh
 scripts/handover/chief-kit/test-live-subagents.sh
@@ -469,6 +474,7 @@ scripts/handover/chief-kit/test-chief-wait-unclosed.sh  # prim-ok: skip-list rea
 scripts/handover/chief-kit/test-quota-no-hang.sh  # prim-ok: skip-list reason text, no path is canonicalised here
 scripts/evidence/test-compose.sh
 scripts/evidence/test-gate.sh
+scripts/evidence/test-gate-b.sh
 scripts/evidence/test-prove.sh
 scripts/evidence/test-publish.sh
 scripts/evidence/test-record.sh
@@ -921,7 +927,11 @@ suite_lock_queue_leave() {
 
 _suite_lock_queue_ticket_dead() {
   local dir="$1" o_pid o_host o_started o_seen o_ts o_stale_after now_ns age=-1 dated=0 same_host=0 probe_rc=0
-  _suite_lock_wait_brand "$dir" || return 0
+  if ! _suite_lock_wait_brand "$dir"; then
+    _suite_lock_probe_pid "${dir##*/}" || probe_rc=$?
+    [ "$probe_rc" -eq 1 ] || [ ! -d "$dir" ] || [ -n "$(find "$dir" -maxdepth 0 -mmin +1)" ]
+    return
+  fi
   o_pid=$(_suite_lock_owner_field "$dir/owner" pid)
   case "$o_pid" in *[!0-9]*) o_pid='' ;; esac
   o_host=$(_suite_lock_owner_field "$dir/owner" host)
@@ -3656,7 +3666,7 @@ if [ "$list_only" -eq 0 ]; then
   sem_rank=5
   [ "${SUITE_FINAL_CHECK:-}" != 1 ] || sem_rank=4
   unset SUITE_FINAL_CHECK
-  export HIMMEL_SUITE_SLOT_DETAIL="worker=${HIMMEL_BUS_NAME:-${REPO_ROOT##*/}} range=${impacted_range:-all} suites=$slot_suite_count"
+  export HIMMEL_SUITE_SLOT_DETAIL="worker=${REPO_ROOT##*/} range=${impacted_range:-all} suites=$slot_suite_count"
   sem_hint="bash scripts/ci/run-shell-tests.sh <same arguments>"
   if [ "$SUITE_LOCK_WAIT" -gt 0 ]; then
     suite_sem_acquire_ranked run-shell-tests "$sem_hint" "$sem_rank" || sem_rc=$?

@@ -4,6 +4,7 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSy
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import type { Page } from "@playwright/test";
 
 const ROOT = resolve(__dirname, "../../../..");
 export const BIN = join(ROOT, "scripts/himmelctl/bin.js");
@@ -101,6 +102,9 @@ export async function stopChild(child: ChildProcess, dir: string, graceMs = 5_00
   rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 }
 
+/** No test here has a Jira to ask: each ticket answers with a stage history without moves. */
+export const noMoves = (page: Page) => page.route((u) => u.pathname === "/api/status" && u.searchParams.get("part") === "history", (r) => r.fulfill({ json: { events: [] } }));
+
 export async function boot(v: Variant = {}, o: BootOpts = {}): Promise<Harness> {
   const dir = mkdtempSync(join(tmpdir(), "cfgui-e2e-"));
   const feed = join(dir, "feed.json"), argv = join(dir, "argv"), state = join(dir, "state"), cad = join(dir, "cad"), home = join(dir, "home");
@@ -155,7 +159,7 @@ export async function boot(v: Variant = {}, o: BootOpts = {}): Promise<Harness> 
     copyFileSync(stubCad, join(cad, c));
   }
   const env: Record<string, string | undefined> = {
-    ...process.env, PATH: `${ghBin}:${process.env.PATH ?? ""}`, HOME: home, HIMMEL_POLICY_FOLLOWS_HOME: "1", HIMMEL_LUNA_CONFIG_PATH: join(home, ".himmel", "config.json"), CONFIG_UI_HIMMELCTL: join(__dirname, "e2e-stub.js"), CONFIG_UI_IDLE_MS: "300000",
+    ...process.env, PATH: `${ghBin}:${process.env.PATH ?? ""}`, HOME: home, HIMMEL_POLICY_FOLLOWS_HOME: "1", HIMMEL_LUNA_CONFIG_PATH: join(home, ".himmel", "config.json"), CONFIG_UI_HIMMELCTL: join(__dirname, "e2e-stub.js"), CONFIG_UI_IDLE_MS: "300000", HIMMEL_STATUS_OPERATOR_VIEW: "on",
     HIMMEL_CONFIG_AUDIT_ENV_FILE: join(home, "fixture.env"),
     HIMMEL_REPORT_CADENCE_ROOT: cad, E2E_FEED: feed, STUB_ARGV: argv, STUB_STATE: state,
     TRACKER_HANDOVERS_DIR: undefined, TICKET_STATUS_STATE_DIR: undefined,

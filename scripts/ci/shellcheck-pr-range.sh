@@ -73,10 +73,10 @@ subset=""
 serial_sweep() {
   if [ -n "$subset" ]; then
     set -o pipefail
-    printf '%s\n' "$subset" | tr '\n' '\0' | xargs -0 pre-commit run shellcheck --show-diff-on-failure --files
+    printf '%s\n' "$subset" | tr '\n' '\0' | xargs -0 pre-commit run shellcheck --show-diff-on-failure --hook-stage manual --files
     exit $?
   fi
-  exec pre-commit run shellcheck --all-files --show-diff-on-failure
+  exec pre-commit run shellcheck --all-files --show-diff-on-failure --hook-stage manual
 }
 shell_typed() {
   local py pc sb a b cands=""
@@ -149,7 +149,7 @@ cache_filter() {
   [ -f .pre-commit-config.yaml ] || { echo "shellcheck-pr-range: result cache off (no .pre-commit-config.yaml), full lint" >&2; return 1; }
   hookblk=$(sc_blk < .pre-commit-config.yaml) || return 1
   case "$hookblk" in *"- repo: "*shellcheck-py*) ;; *) echo "shellcheck-pr-range: result cache off (no shellcheck-py hook block found), full lint" >&2; return 1 ;; esac
-  selfsha=$(git hash-object --no-filters "${BASH_SOURCE[0]}") || return 1
+  selfsha=$(declare -f sweep_pack sweep_lint cache_filter cache_merge cache_save | git hash-object --stdin) || return 1
   awk -F '\t' '$1 >= 0 { for (j = 3; j < NF; j += 2) print $j }' "$sd/closure" | sort -u > "$sd/cmembers" || return 1
   [ -s "$sd/cmembers" ] || return 1
   git hash-object --no-filters --stdin-paths < "$sd/cmembers" > "$sd/cshas" 2> /dev/null || { echo "shellcheck-pr-range: result cache off (a source file is unreadable), full lint" >&2; return 1; }
@@ -354,7 +354,7 @@ sweep_lint() {
   [ "$nobins" = 0 ] || { stage_t sweep_lint; return 0; }
   for i in "$sd"/bin.*; do
     k=${i##*/bin.}
-    ( set -o pipefail; tb=$SECONDS; { cat "$i"; [ ! -f "$sd/fill.$k" ] || cat "$sd/fill.$k"; } | tr '\n' '\0' | xargs -0 pre-commit run shellcheck --show-diff-on-failure --files > "$i.out" 2>&1; echo $? > "$i.rc"; echo "shellcheck-pr-range: bin $k took $((SECONDS - tb))s over $(wc -l < "$i" | tr -d " ") inputs" >&2 ) &
+    ( set -o pipefail; tb=$SECONDS; { cat "$i"; [ ! -f "$sd/fill.$k" ] || cat "$sd/fill.$k"; } | tr '\n' '\0' | xargs -0 pre-commit run shellcheck --show-diff-on-failure --hook-stage manual --files > "$i.out" 2>&1; echo $? > "$i.rc"; echo "shellcheck-pr-range: bin $k took $((SECONDS - tb))s over $(wc -l < "$i" | tr -d " ") inputs" >&2 ) &
     running=$((running + 1))
     [ "$running" -lt "$jobs" ] || { wait; running=0; }
   done

@@ -2,6 +2,14 @@
 # shellcheck disable=SC2015
 # test-uninstall-provenance.sh -- the RED3-RED19 cases (ledger-driven excision basics, settings, trust keys).
 set -u
+part=a
+if [ "${1:-}" = --part ]; then
+  case "${2:-}" in
+    a|b) part="$2" ;;
+    *) echo "test-uninstall-provenance.sh: --part takes a or b" >&2; exit 1 ;;
+  esac
+  shift 2
+fi
 here="$(cd "$(dirname "$0")" && pwd)"
 repo_root="$(cd "$here/.." && pwd)"
 lib="$repo_root/scripts/lib"
@@ -10,6 +18,7 @@ lib="$repo_root/scripts/lib"
 # shellcheck disable=SC1091
 . "$here/lib/tests/testlib-uninstall-provenance.sh"
 
+if [ "$part" = a ]; then
 echo "==== RED3: plugin ownership via ledger register rows ===="
 new_case red3
 ( prov_begin --writer install-plugins.sh -- seed-red3 >/dev/null
@@ -521,7 +530,9 @@ bash "$lib/wire-himmel-repo.sh" "$CASE_SETTINGS" "C:/fake/himmel" >/dev/null
 run_uninstall --yes --keep-telegram-state --skip-tasks --skip-plugins --skip-hooks >/dev/null
 check "RED17 control: a non-empty pre-existing env object is restored as it was" \
   "$(jq -c '.env' "$CASE_SETTINGS")" '{"OPERATOR_KEY":"keep"}'
+fi
 
+if [ "$part" = b ]; then
 echo "==== RED18: a protected /statusLineX or /env/HIMMEL_REPOX never masks /statusLine or /env/HIMMEL_REPO ===="
 new_case red18
 SL18="bash \"$repo_root/marketplace/plugins/claude-hud/dist/index.js\""
@@ -804,5 +815,6 @@ done
 check "13999 untouched: gate removed" "$(_gone13999 "$H13999/commit-msg")" "gone"
 check "13999 untouched: nothing is kept as edited" "$(printf '%s\n' "$out13999" | grep -c 'himmel-edited')" "0"
 unset out13999 rc13999 _f _a _c _args13999
+fi
 
 uninstall_prov_finish

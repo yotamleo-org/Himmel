@@ -15,7 +15,7 @@ function git(repo: string, args: string[]): Promise<string> {
   });
 }
 /** The whole rows in the last part of a file of rows; null = there is no such file. Opening never waits, whatever lies there. */
-function lastRows(file: string): Record<string, unknown>[] | null {
+export function lastRows(file: string): Record<string, unknown>[] | null {
   let fd: number;
   try { fd = openSync(file, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0)); } catch { return null; }
   try {
