@@ -597,6 +597,7 @@ hRP="$work/hRP"; mkdir -p "$hRP"
 fixtureRP="$work/caseRP-fixture"; build_fixture "$fixtureRP"
 cp "$repo_root/scripts/machine-setup/remove-retired-plugin.sh" \
    "$fixtureRP/scripts/machine-setup/remove-retired-plugin.sh"
+mkdir -p "$fixtureRP/scripts/lib"; cp "$repo_root/scripts/lib/settings-write.sh" "$fixtureRP/scripts/lib/"
 cacheRPFull="$work/caseRP-full-profile.json"
 write_cache "$cacheRPFull" adopter project none "" inline "" full
 set +e

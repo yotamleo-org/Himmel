@@ -15,13 +15,13 @@
     "seam_env_vars": ["ARMAUTOMERGE", "MERGE_ON_GREEN_LOG", "HIMMEL_CONSOLE_LEG", "HANDOVER_DIR", "HIMMEL_REPO", "MERGE_STATIC_RECHECK", "HIMMEL_POLICY_FOLLOWS_HOME"]
   },
   "scripts/handover/chief-kit/go.sh": {
-    "seam_env_vars": ["HIMMEL_CONSOLE_LEG", "HIMMEL_REPO", "GO_DELIVER_BUS", "GO_DELIVER_CENSUS", "GO_PRED_CHECK", "GO_DEPS_CMD", "CHAIN_PLAN_JIRA_CMD", "JIRA_CMD"]
+    "seam_env_vars": ["HIMMEL_CONSOLE_LEG", "HIMMEL_REPO", "GO_DELIVER_CENSUS", "GO_PRED_CHECK", "GO_DEPS_CMD", "CHAIN_PLAN_JIRA_CMD", "JIRA_CMD"]
   },
   "scripts/handover/chief-kit/worker-token.sh": {
     "seam_env_vars": ["HIMMEL_CONSOLE_LEG", "HIMMEL_CONSOLE_RELAY"]
   },
   "scripts/handover/chief-kit/auto-go.sh": {
-    "seam_env_vars": ["AUTO_GO_ANCHOR", "AUTO_GO_BUS", "AUTO_GO_CENSUS", "GH_CMD", "JIRA_CMD"]
+    "seam_env_vars": ["AUTO_GO_ANCHOR", "AUTO_GO_CENSUS", "GH_CMD", "JIRA_CMD"]
   },
   "scripts/handover/merge-fork-pr.sh": {
     "seam_env_vars": ["HIMMEL_CONSOLE_LEG", "HIMMEL_REPO"]
@@ -83,7 +83,7 @@
     "seam_env_vars": ["GRANT_ROUND_GH", "GRANT_ROUND_LOCK_LIB", "GRANT_ROUND_PRIMARY", "GRANT_ROUND_REMOTE"]
   },
   "scripts/handover/chief-kit/go-batch.sh": {
-    "seam_env_vars": ["GO_BATCH_ANCHOR", "GO_BATCH_GO", "GO_BATCH_GH", "GO_BATCH_BUS", "GO_BATCH_CENSUS"]
+    "seam_env_vars": ["GO_BATCH_ANCHOR", "GO_BATCH_GO", "GO_BATCH_GH", "GO_BATCH_CENSUS"]
   },
   "scripts/handover/chief-kit/wrap-merged.sh": {
     "seam_env_vars": ["WM_GH", "WM_GIT", "WM_CLOSE", "WM_BOARD", "WM_TRACKER_PY", "WM_FOCUS", "WM_WORKTREE", "WM_PRIMARY", "WM_JIRA"]

@@ -18,6 +18,7 @@ daily-loop.md
 commands-catalog.md
 himmelctl.md
 configuration.md
+config-settings.md
 cadences.md
 ui.md
 guide/lead-and-worker.md
@@ -32,7 +33,6 @@ luna/end-session-wiki-schema.md
 luna/google-health-connector-setup.md
 luna/pr-lane-guard.md
 jarvis-subsystems.md
-himmel-bus.md
 handover/afk-mode.md
 handover/running-a-chief.md
 team.md
