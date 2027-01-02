@@ -12,7 +12,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - {side: before, suite: 'scripts/cr/test-impacted-suites-b.sh', name: 'test-impacted-suites-b'}
+          - {side: after, suite: 'scripts/cr/test-impacted-suites.sh', name: 'test-impacted-suites'}
           - {side: after, suite: 'scripts/cr/test-impacted-suites-b.sh', name: 'test-impacted-suites-b'}
+          - {side: after, suite: 'scripts/cr/test-impacted-suites-c.sh', name: 'test-impacted-suites-c'}
+          - {side: after, suite: 'scripts/cr/test-impacted-suites-d.sh', name: 'test-impacted-suites-d'}
     runs-on: ubuntu-24.04
     container:
       image: ${{ format('ghcr.io/{0}/himmel-ci@sha256:9afdaacda9c8c72b0f422a10a19fe1be4954ec0fcb8d007c01783fc56f082d43', github.repository_owner) }}
