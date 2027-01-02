@@ -41,7 +41,7 @@ origin_url="https://github.com/$nwo.git"
 r="$w/repo"
 mkdir -p "$r/scripts/hooks" "$r/scripts/ci" "$r/scripts/handover"
 cp "$root"/scripts/handover/{blast-scope.cjs,critic-pair.cjs,critics.json} "$r/scripts/handover/" || { echo "setup: cannot copy the pair scripts and the reviewer list"; exit 2; }
-for d in cr lib guardrails lint; do
+for d in cr lib guardrails lint models; do
     cp -R "$root/scripts/$d" "$r/scripts/" || { echo "setup: cannot copy scripts/$d"; exit 2; }
 done
 mkdir -p "$r/scripts/handover" || { echo "setup: no shared folder"; exit 2; }
