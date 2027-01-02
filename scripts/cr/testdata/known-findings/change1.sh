@@ -10,7 +10,7 @@ n=$((COUNT + 1))
 m=$((10#$COUNT + 1))
 p="$HOME/handovers/x"
 echo "$t $ok ${arr[*]} $n $m $p"
-printf x | grep -q x || true
+bash -c 'printf x | grep -q x' || true
 aid=$(jq -r '.agent_id // empty' <<< "$p")
 aid2=$(jq -r '(.agent_id | type) == "string"' <<< "$p")
 nm=$(jq -r '.branch // empty' f.json)
