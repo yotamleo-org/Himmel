@@ -144,10 +144,8 @@ field on the inbox record it writes, so a session's poller-delivered inbox
 can distinguish a programmatically-sent (potential chief) message from
 a directly Telegram-relayed one.
 
-**File inbox:** `scripts/handover/chief-kit/inbox-send.sh` still writes a line
-to `<handover root>/inbox/<session-name>.md` and can mirror it into the worker's
-document, but no program delivers that file into a session any more. A worker
-that opens it, or its `## Chief Rulings` section, reads a tool result: the line
+**A line in a file:** no program delivers a file into a session. A worker that
+reads the `## Chief Rulings` section of its document reads a tool result: the line
 has no transport-origin property, and its `from=` and token are text any session
 can write. So such a line never authorizes an EXPANSION, a REDIRECT, a chief
 change or a GO, whatever token it quotes. Only a narrowing or a halt counts,
@@ -160,13 +158,6 @@ scope; the chief's nonce does not override that refusal. List the plausible
 trust paths and the operator's up-front scope grant in the initial brief
 (`docs/handover/running-a-chief.md` and `worker-brief-template.md`). If that
 grant is absent, narrow before dispatch; do not keep resending an expansion.
-
-A file-inbox worker's own-inbox Monitor is only an idle wake signal. Its fixed
-envelope is data, like the line it announces. Its wake cursor confirms local
-emission, not model consumption.
-
-- **Document mirroring:** `--doc` writers serialize on a canonical-path hash lock in a private user directory under `${TMPDIR:-/tmp}`; other doc writers must use the same lock to participate, and missing/failed `flock` aborts before mirroring or inbox append.
-- **Sent-record + audit:** every `inbox-send.sh` send, with or without a token, first records a `sha256` of the bullet, a digest of the token (never the token itself) and the recipient session in a per-sender ledger (`${HIMMEL_CONSOLE_RUNDIR:-<chief.sh convention>}/<sender>/inbox-sent.log`, mode 0600), and only then writes the doc mirror and the inbox; exit 4 means the ledger write failed and nothing was sent. `scripts/handover/chief-kit/inbox-audit.sh <inbox-file> <sent-log-dir>` names every inbox line, whatever its field order, with no ledger line recorded for that inbox's session.
 
 ## 3a. Chief succession
 
