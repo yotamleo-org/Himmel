@@ -3507,9 +3507,6 @@ async function cmdInstall(args) {
   if (rc === 0 && !args.dryRun && !short && shouldPrompt(args)) {
     await offerSaveProfile(answers);
   }
-  if (rc === 0 && !args.dryRun && !args.declined && (answers.scope || 'project') === 'project' && shouldPrompt(args)) {
-    await require('./lib/main-rule.js').offer({ ask: askLineSafe });
-  }
   if (rc === 0 && !args.dryRun && !args.declined && uiHandoffEnabled()) {
     try {
       await installUiHandoff(answers);
@@ -3525,6 +3522,14 @@ async function cmdInstall(args) {
   if (rc === 0 && !args.declined && !args.withoutSearch && answers.qmd === false) {
     console.log('himmelctl: local search is not set up. It downloads about 3 GB and keeps a small server running.');
     console.log('  to add it: run the same install command again with --with-search');
+  }
+  return rc;
+}
+
+async function cmdInstallAndOffer(args) {
+  const rc = await cmdInstall(args);
+  if (rc === 0 && !args.dryRun && !args.declined && shouldPrompt(args) && loadProfile(cachePath()).scope !== 'user') {
+    await require('./lib/main-rule.js').offer({ ask: askLineSafe });
   }
   return rc;
 }
@@ -6383,11 +6388,8 @@ async function main() {
       session: (fn) => provSession(() => { provOpen({}); provStep = 'migrate-scopes'; return fn(); }),
     });
   }
-  if (argv[0] === 'cgroup') {
-    return require('./lib/cgroup.js').run(argv.slice(1));
-  }
-  if (argv[0] === 'main-rule') {
-    return await require('./lib/main-rule.js').run(argv.slice(1), { ask: askLineSafe });
+  if (['cgroup', 'main-rule'].includes(argv[0])) {
+    return await require(`./lib/${argv[0]}.js`).run(argv.slice(1), { ask: askLineSafe });
   }
   if (argv[0] === 'skill-scan') {
     return require('./lib/skill-scan.js').runSkillScan(argv.slice(1), { repoRoot: repoRoot() });
@@ -6406,7 +6408,7 @@ async function main() {
     return 0;
   }
   if (args.subcommand === 'install') {
-    return await provSession(() => cmdInstall(args));
+    return await provSession(() => cmdInstallAndOffer(args));
   }
   if (args.subcommand === 'uninstall') {
     return await cmdUninstall(args);
