@@ -22,8 +22,14 @@ func TestSessionRecordVerdictAsTheRunner(t *testing.T) {
 		member = "scripts/hooks/member.sh"
 		lib    = "scripts/hooks/lib/part.sh"
 		data   = "scripts/guardrails/guards.json"
+		helper = "scripts/guardrails/helper.sh"
+		deeper = "scripts/guardrails/deeper.sh"
 	)
-	files := map[string]string{member: ". \"$CLAUDE_PROJECT_DIR/" + lib + "\"\n", lib: "part=1\n", data: "{}\n"}
+	files := map[string]string{
+		member: ". \"$CLAUDE_PROJECT_DIR/" + lib + "\"\nhere=$(cd \"$(dirname \"$0\")\" && pwd)\nbash \"$here/../guardrails/helper.sh\"\n",
+		lib:    "part=1\n", data: "{}\n",
+		helper: "bash \"$(dirname \"$0\")/deeper.sh\"\n", deeper: "exit 2\n",
+	}
 	for _, c := range []struct {
 		name  string
 		ok    bool
@@ -35,6 +41,10 @@ func TestSessionRecordVerdictAsTheRunner(t *testing.T) {
 		{"changed data", false, func(dir, _ string, _ map[string]any) { put(t, filepath.Join(dir, data), "[]\n") }},
 		{"deleted data", false, func(dir, _ string, _ map[string]any) { _ = os.Remove(filepath.Join(dir, data)) }},
 		{"member without a pin", true, func(_, _ string, pins map[string]any) { delete(pins, member) }},
+		{"emptied helper that the check starts", false, func(dir, _ string, _ map[string]any) { put(t, filepath.Join(dir, helper), "") }},
+		{"deleted helper", false, func(dir, _ string, _ map[string]any) { _ = os.Remove(filepath.Join(dir, helper)) }},
+		{"helper without a pin", false, func(_, _ string, pins map[string]any) { delete(pins, helper) }},
+		{"changed helper of the helper", false, func(dir, _ string, _ map[string]any) { put(t, filepath.Join(dir, deeper), "exit 0\n") }},
 		{"lib without a pin", false, func(_, _ string, pins map[string]any) { delete(pins, lib) }},
 		{"data without a pin", false, func(_, _ string, pins map[string]any) { delete(pins, data) }},
 		{"pin that is no text", true, func(_, _ string, pins map[string]any) { pins[member] = 7 }},
