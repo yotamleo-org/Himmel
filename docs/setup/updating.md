@@ -1001,9 +1001,15 @@ refuses every shell command until it is given. While a Codex session works, or
 when that cannot be told, the installer does not run and the `codex_setup` row
 reads `waiting`. A Codex session started outside T3 is not seen, and the step
 says so whenever it runs the installer. Nor is a session seen that starts after
-the step has asked and before the installer is done. The pull itself does not
-wait: when it changes `.codex/hooks.json`, Codex may ask for the approval in a
-session that works in the checkout.
+the step has asked and before the installer is done. After the
+approval, start every open Codex again and resume its thread.
+
+The pull is held when the new version changes `.codex/hooks.json` and you have
+approved Himmel's hooks in Codex: Codex uses a changed entry only after your
+approval. Nothing is pulled, and the message names the way on: close Codex, run
+`HIMMEL_UPDATE_CODEX_APPROVE=1 bash ~/himmel/scripts/himmel-update.sh`, then open
+Codex in the checkout, run `/hooks` and approve. This is rare: a new or removed
+check changes only the list beside that file and holds nothing.
 
 `--skip <name>[,<name>]` leaves steps out of a full update or its `--check`
 preview, using the `--only` names. For example, `--skip luna_template,env_migration`

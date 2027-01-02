@@ -464,6 +464,35 @@ out=$(GIT_EXEC_PATH="$SHIM_7B" PATH="$SHIM_7B:$PATH" HOME="$th7b_home" \
 assert_eq "7b: --only pull under the injected race: rc 0" "0" "$rc"
 assert_eq "7b: the checkout holds upstream's tip" "$UP7B" "$(git -C "$CHECKOUT_DIR" rev-parse HEAD)"
 
+echo "Test 7f: a version that changes an approved Codex hook entry is held before the pull"
+codex_entry_case() {
+    local what="$1" approved="$2" changed="$3" accept="$4" channel="$5" want="$6" before after rc=0 work home
+    make_repo_behind 1
+    work="$(dirname "$CHECKOUT_DIR")/work"; home="$(dirname "$CHECKOUT_DIR")/home"
+    mkdir -p "$work/.codex" "$home/.claude" "$home/.codex"
+    if [ "$changed" = yes ]; then printf '{"hooks":{}}\n' > "$work/.codex/hooks.json"; else printf 'before 60 Bash: a.sh\n' > "$work/.codex/hook-chains.conf"; fi
+    git -C "$work" add .codex && git -C "$work" commit --quiet -m "codex" && git -C "$work" tag v0.1.0 && git -C "$work" push --quiet --tags origin HEAD 2>/dev/null
+    [ "$approved" != yes ] || printf '[hooks.state."%s/.codex/hooks.json:pre_tool_use:0:0"]\ntrusted_hash = "sha256:1"\n' "$CHECKOUT_DIR" > "$home/.codex/config.toml"
+    before="$(git -C "$CHECKOUT_DIR" rev-parse HEAD)"
+    out=$(env -u CODEX_HOME HOME="$home" CLAUDE_USER_SETTINGS="$home/.claude/settings.json" CLAUDE_CONFIG_DIR="$home/none" \
+          HIMMEL_UPDATE_CHANNEL="$channel" HIMMEL_UPDATE_CODEX_APPROVE="$accept" \
+          bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --only pull 2>&1) || rc=$?
+    after="$(git -C "$CHECKOUT_DIR" rev-parse HEAD)"
+    if [ "$want" = held ]; then
+        assert_eq "7f $what: rc 1" 1 "$rc"
+        assert_eq "7f $what: nothing is pulled" "$before" "$after"
+        assert_contains "7f $what: says what to do" "nothing was pulled.*HIMMEL_UPDATE_CODEX_APPROVE=1.*/hooks" "$out"
+    else
+        assert_eq "7f $what: rc 0" 0 "$rc"
+        assert_eq "7f $what: pulled" "$(git -C "$work" rev-parse HEAD)" "$after"
+    fi
+}
+codex_entry_case "approved entry changes" yes yes "" "" held
+codex_entry_case "approved entry changes, release channel" yes yes "" stable held
+codex_entry_case "approved entry changes, the person will approve" yes yes 1 "" pulled
+codex_entry_case "only the list of checks changes" yes no "" "" pulled
+codex_entry_case "nothing approved in Codex" no yes "" "" pulled
+
 echo "Test 7d: one update is enough: the updater of the new version does the steps after the pull"
 new_updater() {
     make_repo_behind 0
