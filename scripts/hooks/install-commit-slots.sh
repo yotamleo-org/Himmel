@@ -26,5 +26,4 @@ tmp="$(mktemp "$hook.XXXXXX")" || exit 1
 trap 'rm -f -- "$tmp"' EXIT
 printf '%s\n' "$new" >"$tmp" || exit 1
 chmod 755 "$tmp" && [ -x "$tmp" ] || exit 1
-# prim-ok: git skips a hook that is not executable, so the mode is set before the rename
 mv -f -- "$tmp" "$hook"

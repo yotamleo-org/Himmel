@@ -172,7 +172,7 @@ go_head_nogo() {
     local LC_ALL=C qids q sset t oldest="" named="" rf cf frc tmpd hl
     qids=$(go_pr_qids "$1" "$2" "$4") || { printf '%s\n' "$qids"; return 2; }
     [ -n "$qids" ] || { go_nogo_after "$1" "$2" "$3" "$4"; return; }
-    tmpd=$(mktemp -d -t go-head-nogo.XXXXXX) || { printf 'cannot make a scratch directory to read the verdicts of PR %s\n' "$2"; return 2; }  # prim-ok: a sourced lib for go.sh and merge-on-green.sh, neither of which loads prim.sh
+    tmpd=$(mktemp -d -t go-head-nogo.XXXXXX) || { printf 'cannot make a scratch directory to read the verdicts of PR %s\n' "$2"; return 2; }
     while IFS= read -r q; do
         [ -n "$q" ] || continue
         if ! mkdir "$tmpd/$q"; then rm -rf "$tmpd"; printf 'cannot stage the verdicts of %s\n' "$q"; return 2; fi
@@ -519,7 +519,6 @@ go_import_branch_nogos() (
         ' > "$import_tmp" || exit 2
         mac=$(go_verdict_mac "$4" "$q" "$dest" < "$import_tmp") || exit 2
         printf 'mac: %s\n' "$mac" >> "$import_tmp" || exit 2
-        # prim-ok: staged bytes are signed before the record becomes visible
         mv -f "$import_tmp" "$target" || exit 2
         import_tmp=""
     done <<< "$files"
@@ -1954,7 +1953,6 @@ go_key_ensure() {
         if [ -n "$tmp" ]; then
             ( umask 077; openssl rand -hex 32 > "$tmp" ) 2>/dev/null || true
             if grep -qxE '[0-9a-f]{64}' "$tmp" 2>/dev/null; then
-                # prim-ok: mv -n never clobbers a key another process minted first; atomic_write would replace it
                 mv -n "$tmp" "$key" 2>/dev/null || true
             fi
             rm -f "$tmp" 2>/dev/null || true

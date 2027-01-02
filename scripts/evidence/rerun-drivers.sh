@@ -56,7 +56,7 @@ if [ -n "$shard" ]; then
     drivers=("${part[@]}")
 fi
 
-scratch="$(mktemp -d "${TMPDIR:-${HOME:-.}}/rerun-drivers.XXXXXX")" || { echo "rerun-drivers: no scratch dir" >&2; exit 2; } # prim-ok: operator CLI, no shared lib
+scratch="$(mktemp -d "${TMPDIR:-${HOME:-.}}/rerun-drivers.XXXXXX")" || { echo "rerun-drivers: no scratch dir" >&2; exit 2; }
 scratch="$(cd "$scratch" && pwd -P)"
 trap 'rm -rf "$scratch"' EXIT
 clone="$scratch/repo"

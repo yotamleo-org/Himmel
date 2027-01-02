@@ -443,7 +443,6 @@ _cli_bare_version() {
 _npm_latest() {
     command -v npm >/dev/null 2>&1 || return 0
     local out="" cache
-    # prim-ok: the himmel-update suites run a copy of this script in a clone holding only the libs each lists (no prim.sh), and a missing lib would silently drop the version probe
     cache="$(mktemp -d "${TMPDIR:-/tmp}/himmel-npm-view.XXXXXX")" || return 0
     if command -v timeout >/dev/null 2>&1; then
         out="$(npm_config_cache="$cache" timeout 30 npm view "$1" version 2>/dev/null)" || out=""
@@ -3297,7 +3296,7 @@ _ext_save() {
     if {
         { [ ! -f "$f" ] || T="${UPD_EXT_TOUCHED:-}" awk -F'\t' 'BEGIN{split(ENVIRON["T"], a, "\t"); for (k in a) set[a[k]]=1} NF && !($1 in set)' "$f"; } &&
         printf '%s\n' "$UPD_EXT_ROWS" | T="${UPD_EXT_TOUCHED:-}" awk -F'\t' 'BEGIN{split(ENVIRON["T"], a, "\t"); for (k in a) set[a[k]]=1} NF && ($1 in set)'
-    } > "$tmp" 2>/dev/null && mv -f "$tmp" "$f"; then # prim-ok: the himmel-update suites run a copy of this script in a clone with no prim.sh
+    } > "$tmp" 2>/dev/null && mv -f "$tmp" "$f"; then
         UPD_EXT_DIRTY=0
         return 0
     fi

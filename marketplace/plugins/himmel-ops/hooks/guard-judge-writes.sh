@@ -113,7 +113,6 @@ has_word() {
 resolve() {
     local p="$1" parent leaf r
     case "$p" in *$'\n'*) return 1 ;; esac
-    # prim-ok: the plugin installs without scripts/lib, so prim.sh is absent; a missing-leaf fallback below needs the raw readlink exit status
     if r=$(readlink -f -- "$p" 2>/dev/null && printf x); then
         r=${r%x}
         r=${r%$'\n'}
@@ -126,7 +125,6 @@ resolve() {
     parent="${p%/*}"
     [ -n "$parent" ] || parent="/"
     [ -d "$parent" ] || return 1
-    # prim-ok: the plugin installs without scripts/lib, so prim.sh is absent; the guard must fail closed with no sourced dependency
     r=$(readlink -f -- "$parent" 2>/dev/null && printf x) || return 1
     r=${r%x}
     r=${r%$'\n'}

@@ -56,7 +56,7 @@ code_re=$(bash "$gate" --code-re 2>/dev/null) || exit 0  # swallow-ok: a gate co
 [ -n "$code_re" ] || exit 0
 grep -Eq -- "$code_re" <<<"$rel" || exit 0
 
-tmp=$(mktemp -t new-comment-edit.XXXXXX) || exit 0  # prim-ok: a hook runs from any checkout, without scripts/lib
+tmp=$(mktemp -t new-comment-edit.XXXXXX) || exit 0
 trap 'rm -f "$tmp"' EXIT
 printf '%s' "$input" | node "$here/simulate-memory-edit.js" --out "$tmp" >/dev/null 2>&1 || exit 0  # swallow-ok: an unmatched or unreadable edit is judged by the tool and by the commit gate
 

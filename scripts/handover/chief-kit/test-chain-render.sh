@@ -52,7 +52,7 @@ cat > "$W/graph.json" <<'JSON'
   {"from": "#4", "to": "#5", "kind": "independent", "det": "", "evidence": "no shared file", "files": [], "source": "derived", "cycle": false}],
  "summary": {}}
 JSON
-sed -i.kpbak "s/@@KP@@/$KP/g" "$W/graph.json"; rm -f "$W/graph.json".kpbak  # prim-ok: test fixture placeholder fill
+sed -i.kpbak "s/@@KP@@/$KP/g" "$W/graph.json"; rm -f "$W/graph.json".kpbak
 REG="$W/reg.json"
 mkreg "$REG" rename-chain 'Rename the chain' $KP-9001 $KP-9002 $KP-9003 $KP-9004 $KP-9005
 
@@ -110,7 +110,7 @@ cat > "$W/graph2.json" <<'JSON'
   {"from": "@@KP@@-9014", "to": "#16", "kind": "H1", "det": "D1", "evidence": "Jira Blocks", "files": [], "source": "declared", "cycle": false}],
  "summary": {}}
 JSON
-sed -i.kpbak "s/@@KP@@/$KP/g" "$W/graph2.json"; rm -f "$W/graph2.json".kpbak  # prim-ok: test fixture placeholder fill
+sed -i.kpbak "s/@@KP@@/$KP/g" "$W/graph2.json"; rm -f "$W/graph2.json".kpbak
 REG2="$W/reg2.json"
 mkreg "$REG2" closed-chain 'The closed chain' $KP-9011 $KP-9012 $KP-9013 $KP-9014 $KP-9015 $KP-9016
 python3 -I "$SUT" --graph "$W/graph2.json" --mirror "$M2" --registry "$REG2" --out "$W/out2.json" >/dev/null 2>&1

@@ -19,7 +19,6 @@ lower_str() {
 canon_path() {
     local p="$1" out=""
     [ -n "$p" ] || return 1
-    # prim-ok: fail-closed hook canonicalizer must not source external libs
     if out=$(realpath -m -- "$p" 2>/dev/null) && [ -n "$out" ]; then # swallow-ok: falls back to python3 below
         printf '%s' "${out%/}"
         return 0

@@ -21,7 +21,6 @@ bad() { FAIL=$((FAIL + 1)); echo "  FAIL $1"; }
 check() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (got '$2', want '$3')"; fi; }
 here() { if [ -e "$1" ] || [ -L "$1" ]; then echo present; else echo gone; fi; }
 
-# prim-ok: the real-suite rows need a non-temp home, the same reason the suite under test sits there
 SANDBOX="$(mktemp -d "$_FROOT/.himmel-fixture-cleanup-test-XXXXXX")" || exit 1
 trap 'rm -rf -- "$SANDBOX"' EXIT
 trap 'exit 130' INT

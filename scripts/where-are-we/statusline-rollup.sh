@@ -35,7 +35,6 @@ if [ -d "$lock" ]; then
     fi
 fi
 
-# prim-ok: fail-fast, a held lock exits 0 at once; with_lock would wait for the other refresh
 mkdir "$lock" 2>/dev/null || exit 0
 trap 'rmdir "$lock" 2>/dev/null || true' EXIT
 

@@ -171,7 +171,6 @@ if [ -n "$doc" ]; then
         printf 'inbox-send: --doc %s: No such file or directory\n' "$doc" >&2
         exit 2
     fi
-    # prim-ok: canon_path resolves directories only; the doc is a file whose own symlink is followed, and the result is also the write target
     doc="$(realpath -- "$doc")" || exit 2
     # shellcheck source=scripts/handover/chief-kit/worker-doc-lock.sh
     . "$HERE/chief-kit/worker-doc-lock.sh"
@@ -205,7 +204,6 @@ if [ -n "$doc" ]; then
             printf 'inbox-send: failed to update %s\n' "$doc" >&2
             exit 2
         fi
-        # prim-ok: the temp is cp -p'd from the doc to keep its mode; atomic_write would publish it 0600
         if ! mv -f "$tmp" "$doc"; then
             rm -f "$tmp"
             printf 'inbox-send: failed to update %s\n' "$doc" >&2

@@ -83,10 +83,10 @@ fx_facts() {
     local f="$tmp/acct-$1.test.mjs" o="$tmp/acct-$1.out"
     fx_write "$f" "$2" "$3" "$4"
     case "${6:-}" in
-        nested-reason) sed -i.bak "s/describe('nested group', ()/describe('nested group', { skip: 'because' }, ()/" "$f" ;;  # prim-ok: rewrites a fixture file this suite just wrote in its own scratch directory
-        todo-reason) sed -i.bak "s/test('last row', ()/test('last row', { todo: 'later' }, ()/" "$f" ;;  # prim-ok: rewrites a fixture file this suite just wrote in its own scratch directory
+        nested-reason) sed -i.bak "s/describe('nested group', ()/describe('nested group', { skip: 'because' }, ()/" "$f" ;;
+        todo-reason) sed -i.bak "s/test('last row', ()/test('last row', { todo: 'later' }, ()/" "$f" ;;
     esac
-    [ -z "${5:-}" ] || sed -i.bak "s/'legacy group'/\"legacy group\"/" "$f"  # prim-ok: rewrites a fixture file this suite just wrote in its own scratch directory
+    [ -z "${5:-}" ] || sed -i.bak "s/'legacy group'/\"legacy group\"/" "$f"
     env -i PATH="$PATH" HOME="$HOME" TMPDIR="$tmp" node --test --test-reporter=spec "$f" > "$o" 2>&1 || true
     printf '%s|%s|%s|%s' "$(adapter_fact groups "$f" "$o")" "$(adapter_fact skips "$f" "$o")" "$(adapter_fact rows "$f" "$o")" "$(sed -n 's/^ℹ skipped \([0-9]*\)$/\1/p' "$o" | tail -n 1)"
 }

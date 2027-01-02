@@ -91,7 +91,7 @@ _guard_phi_under() {
 _guard_phi_canon() {
     local p="$1" rest="" real up
     while [ -n "$p" ]; do
-        # prim-ok: gnu-ok: this lib sources nothing into the guards that load it, and the raw form is compared when this fails.
+        # gnu-ok: this lib sources nothing into the guards that load it, and the raw form is compared when this fails.
         if [ -e "$p" ] && real="$(readlink -f -- "$p" 2>/dev/null)" && [ -n "$real" ]; then
             printf '%s%s' "${real%/}" "$rest"
             return 0

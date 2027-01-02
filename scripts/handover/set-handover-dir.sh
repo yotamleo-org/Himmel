@@ -177,7 +177,6 @@ if grep -qE '^[[:space:]]*HANDOVER_DIR=' "$ENV_FILE"; then
         !done && /^[[:space:]]*HANDOVER_DIR=/ { print repl; done=1; next }
         { print }
     ' "$ENV_FILE" > "$tmp"
-    # prim-ok: the original .env mode is copied onto $tmp above; atomic_write would reset it to 0600 and drop the EXIT-trap cleanup shape.
     mv "$tmp" "$target"
     trap - EXIT
     echo "OK set-handover-dir: updated HANDOVER_DIR=$HDIR in $ENV_FILE"

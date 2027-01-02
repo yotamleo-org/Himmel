@@ -44,9 +44,7 @@ TEMPLATE="$PRIMARY/templates/luna-second-brain"
 if [ -n "${SS_UPGRADE:-}" ]; then UPGRADE=("$SS_UPGRADE"); else UPGRADE=(bash "$TEMPLATE/scripts/upgrade.sh"); fi
 
 mkdir -p "$(dirname "$STATE")" 2>/dev/null
-# prim-ok: a blocking lock held on fd 9 until the script exits; with_lock wraps one command
 exec 9>"$STATE.lock"
-# prim-ok: a heal only tries the lock; a sync in flight owns the state, so the heal skips
 lock_rc=0
 if [ -z "$HEAL" ]; then
     himmel_flock 9 || lock_rc=$?

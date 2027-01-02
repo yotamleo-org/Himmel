@@ -97,7 +97,6 @@ bind_helper() {
     IFS= read -r held 2>/dev/null < "$bind" || deny "$bind cannot be read, so this helper's ticket is unknown"
     [ "$held" != "$key" ] || return 0
     lock="$bind.lock"
-    # prim-ok: a try-lock that denies at once, so no wait or stale reclaim
     mkdir "$lock" 2>/dev/null || deny "$bind.lock exists: another write by this helper is rebinding it; retry the write, and if none is running, remove that directory"  # swallow-ok: a failed lock is denied on this line
     trap 'rmdir "$lock"' EXIT
     IFS= read -r held 2>/dev/null < "$bind" || deny "$bind cannot be read, so this helper's ticket is unknown"
