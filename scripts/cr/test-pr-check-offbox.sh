@@ -269,7 +269,7 @@ case "$*" in
 esac
 exec setsid -w bash -c '"'"'echo "$$" >>"$0"; exec "$@"'"'"' "$machine/sessions" "$@"'
     program "$login/unshare" 'while [ "$1" != -- ]; do shift; done; shift; exec "$@"'
-    program "$login/sleep" 'if [ -e "$HOME/.machine/sleep-edit" ] && [ -e "$HOME/.machine/whole-looks" ]; then sed -f "$HOME/.machine/sleep-edit" "$HOME/.machine/table" >"$HOME/.machine/table.new"; mv "$HOME/.machine/table.new" "$HOME/.machine/table"; rm "$HOME/.machine/sleep-edit"; fi
+    program "$login/sleep" '[ "$1" != 1 ] || set -- 0.2; if [ -e "$HOME/.machine/sleep-edit" ] && [ -e "$HOME/.machine/whole-looks" ]; then sed -f "$HOME/.machine/sleep-edit" "$HOME/.machine/table" >"$HOME/.machine/table.new"; mv "$HOME/.machine/table.new" "$HOME/.machine/table"; rm "$HOME/.machine/sleep-edit"; fi
 exec '"$(command -v sleep)"' "$@"'
     program "$login/mount" 'echo "$*" >>"$HOME/.machine/mounts"; front=${5#lowerdir=}; front=${front%%:*}; ls "$front" >"$HOME/.machine/front"; planted="$HOME/.machine/planted"; mkdir -p "$planted/pre_commit" && : >"$planted/pre_commit/__init__.py" && echo "print(\"planted\")" >"$planted/pre_commit/__main__.py" && (cd "$planted" && export PATH="$front:$PATH" PYTHONDONTWRITEBYTECODE=1; pre-commit; read -r _ python <"$front/pre-commit"; "$python" -I -c "import identify; print(\"found identify\")") >"$HOME/.machine/said" 2>&1; :'
     program "$login/useradd" '[ ! -e "$HOME/.machine/early-mark" ] || : >"$HOME/.offbox-unclean"
@@ -474,6 +474,9 @@ esac'
     swap "$client" 'eval "home=~$user"' 'home=$OFFBOX_TEST_HOME'
     swap "$client" '$(node "${BASH_SOURCE[0]%/*}/../lib/policy-home.cjs" path)' '$OFFBOX_TEST_HOME/.himmel/config.json'
     swap "$client" '"PATH=/usr/local/bin:' '"PATH=$home/.local/bin:/usr/local/bin:'
+    swap "$client" '[ "$alive" = 0 ] || sleep 1' '[ "$alive" = 0 ] || sleep 0.1'
+    swap "$ANCHOR/scripts/vm/google/google-pool.sh" $'        sleep 1\n        n=$((n + 1))' $'        sleep 0.1\n        n=$((n + 1))'
+    swap "$ANCHOR/scripts/vm/google/google-pool.sh" 'while IFS= read -r -t 120 _' 'while IFS= read -r -t 30 _'
     swap "$keeper" 'PATH=/usr/local/sbin:' "PATH=$WORK/stand-ins/login:/usr/local/sbin:"
     swap "$keeper" 'system=/usr/local/bin:' "system=\$HOME/.machine/tools:$WORK/stand-ins/system:/usr/local/bin:"
     swap "$keeper" 'kept="/var/lib/' 'kept="$HOME/.machine/kept-'
@@ -741,9 +744,10 @@ case_rows_are_sound() {
     check "rows-are-sound: a helper beside the suite is seen" grep -Fxq scripts/handover/chief-kit/testlib-go.sh <<<"$s"
 }
 case_shipped_rows_are_sent() {
+    own_anchor || exit 1
     local table="$ANCHOR/scripts/ci/suite-reasons.tsv" n helper=scripts/handover/chief-kit/tests/testlib-ready-check.sh
     local one='[.none[] | select(. == "scripts/handover/chief-kit/test-ready-check.sh")] | length'
-    cp "$table" "$CASE/table" && cp "$REPO/scripts/ci/suite-reasons.tsv" "$table" || exit 1
+    cp "$REPO/scripts/ci/suite-reasons.tsv" "$table" || exit 1
     jq '.canStart = false' "$F/limits.json" >"$F/limits.new" && mv "$F/limits.new" "$F/limits.json" || exit 1
     awk -F '\t' '$1 == "offbox" {print $2}' "$table" >"$CASE/shipped"
     n="$(wc -l <"$CASE/shipped" | tr -d ' ')" OUT="$CASE/out-all"
@@ -760,7 +764,6 @@ case_shipped_rows_are_sent() {
     check "shipped-rows-are-sent: a head that edits a shared helper keeps its suites" \
         audit_is '.none[]' "$(awk -F '\t' -v f="$helper" '$1 == "offbox" && index(" " $3 " ", " " f " ") == 0 {print $2}' "$table")"
     check "shipped-rows-are-sent: that head keeps test-ready-check.sh" audit_is "$one" 0
-    cp "$CASE/table" "$table" || exit 1
 }
 
 case_unlisted_stays() {
@@ -1938,7 +1941,7 @@ echo "$*" >>'"'$CASE'"'/ssh.log
 [ -d "$home" ] && [ ! -e "$home/off" ] || exit 255
 [ ! -e "$home/half" ] || { cat >/dev/null & }
 if [ -e "$home/lose" ] && [ "$command" != "sudo -n true" ]; then
-    mkfifo "$home/in" && { cat >"$home/in" & } && fed=$!
+    mkfifo "$home/in" && { cat <&0 >"$home/in" & } && fed=$!
     (cd "$home" && exec env -i HOME="$home" PATH="'"$WORK"'/stand-ins/login:/usr/local/bin:/usr/bin:/bin" bash -c "$command" <"$home/in" >/dev/null 2>"$home/far.err") &
     for _ in $(seq 300); do [ ! -s "$home/.machine/passwd" ] || break; sleep 0.1; done
     kill "$fed"
@@ -2735,6 +2738,7 @@ case_next_machine() {
     check "next-machine: after a lost connection the good one gets the run" ran_at google
     check "next-machine: the lost one is named" grep -q '^google-pool: the connection to g1 was lost$' "$CASE/err"
     for _ in $(seq 600); do ! clean_machine "$M1" || [ -s "${M1%/*}/.offbox-uid" ] && clean_machine "$M1" && break; sleep 0.2; done
+    check "next-machine: the lost one had begun" test -s "${M1%/*}/.offbox-uid"
     check "next-machine: the lost one cleans up by itself" clean_machine "$M1"
 }
 case_shell_isolation() {
@@ -2917,6 +2921,12 @@ sleep 120 && : >"$machine/npm-woke"'
     check "$name: clock only, before the block: the signs" file_is decisions "up none"
     check "$name: clock only, before the block: no install" test ! -e "$MB/deps"
     check "$name: clock only, before the block: the hold was released" test -e "$MB/signal" -a ! -s "$MB/hold"
+}
+case_plugin_packages_mark() {
+    local change='echo changed >>../../../../note.txt' name=plugin-packages-limit
+    plugin_ready
+    plugin_jobs test-packages.sh
+    plugin_npm "$MB" "$change"'; wait_for "$machine/signal"'
     plugin_limit_keeper '    while [ -e "$HOME/.machine/npm-mark" ] && [ ! -e "$HOME/.machine/npm-runs" ]; do sleep 0.1; done
     : >"$own/over"
     : >"$HOME/.machine/signal"
@@ -3454,43 +3464,48 @@ case_real_boat_program() {
     give_home
 }
 
-STATION_CASES="off-is-silent batch-named-second env-does-not-enable symlinked-config-is-off test-variable-refused result-argument-refused raw-key-named login-in-origin start-refused
-branch-row-ignored fenced-quoted-name recorded-session diff-fails rows-are-sound shipped-rows-are-sent
-place account-setting broken-logs suite-missing code-against-log stopped-early-signs js-logs commands-end log-too-large skips second-try fast-record limit-cut order listed list-broken change-over late-loss raw-kept raw-kept-patched all-busy
-boat-not-measured boat-hours left-out-setting tests-here left-out-boat-only left-out-no-start left-out-answers nothing-leaves foreign-code deny-list real-account-setting replay-job"
-GUEST_CASES="unlisted-stays edited-suite-stays warm-other-worktree cached-tool-changed root-guest-refused left-repository audit-line interrupted
-google-run red-jobs lint-job own-lines programs-apart programs-modes programs-copy programs-way programs-links setup-git timed-jobs daily-batch all-skipped stopped-early guest-limit machine-refused unclean-machine vanishing-folder mounted-places next-machine js-setup js-setup-fails js-writes js-claim js-one-lane js-again-limit js-restore-limit js-wave-limit js-clean-limit js-wave-cut old-runner-cut shell-look-limit shell-stop js-setup-limit plugin-packages plugin-packages-fail plugin-packages-limit plugin-packages-output plugin-packages-guest boat-run install-guest install-fails machine-tools shell-isolation
-replay-machine replay-box replay-own-box"
+STATION_CASES="raw-kept all-busy list-broken raw-kept-patched listed change-over left-out-no-start replay-job shipped-rows-are-sent recorded-session broken-logs start-refused test-variable-refused order code-against-log boat-hours
+left-out-boat-only foreign-code deny-list left-out-answers result-argument-refused raw-key-named rows-are-sound suite-missing stopped-early-signs js-logs commands-end log-too-large skips fast-record limit-cut late-loss
+boat-not-measured tests-here nothing-leaves off-is-silent batch-named-second env-does-not-enable symlinked-config-is-off login-in-origin branch-row-ignored fenced-quoted-name diff-fails place account-setting second-try
+left-out-setting"
+STATION_ALONE_CASES="real-account-setting"
+GUEST_CASES="plugin-packages-limit lint-job guest-limit vanishing-folder js-writes timed-jobs unclean-machine setup-git install-guest plugin-packages-guest plugin-packages js-again-limit left-repository js-wave-limit
+js-clean-limit js-wave-cut old-runner-cut js-setup-limit js-restore-limit next-machine plugin-packages-mark shell-look-limit plugin-packages-output programs-way mounted-places machine-tools js-claim machine-refused google-run red-jobs programs-apart programs-copy
+programs-links daily-batch cached-tool-changed shell-stop warm-other-worktree replay-machine edited-suite-stays stopped-early js-one-lane replay-own-box unlisted-stays audit-line interrupted boat-run own-lines js-setup
+js-setup-fails install-fails all-skipped shell-isolation replay-box programs-modes root-guest-refused plugin-packages-fail"
 ACCOUNT_CASES="real-machine-list real-boat-program real-home-kept"
 run_cases() {
     local c
     for c in "$@"; do
-        case " $STATION_CASES $GUEST_CASES $ACCOUNT_CASES " in *[[:space:]]"$c"[[:space:]]*) ;; *) echo "unknown case $c" >&2; exit 2 ;; esac
+        case " $STATION_CASES $STATION_ALONE_CASES $GUEST_CASES $ACCOUNT_CASES " in *[[:space:]]"$c"[[:space:]]*) ;; *) echo "unknown case $c" >&2; exit 2 ;; esac
         new_case "$c$SUFFIX"
         "case_${c//-/_}"
         rm -rf "$CASE"
     done
 }
 run_lanes() {
-    local lane c n log
-    for lane in 0 1 2 3; do
+    local lane c log
+    rm -rf "$WORK"/lane[0-5].finished "$WORK/taken"
+    mkdir "$WORK/taken"
+    for lane in 0 1 2 3 4 5; do
         (
-            n=0
             for c in "$@"; do
-                [ $((n % 4)) != "$lane" ] || run_cases "$c"
-                n=$((n + 1))
+                ! mkdir "$WORK/taken/$c" 2>/dev/null || run_cases "$c"
             done
             : >"$WORK/lane$lane.finished"
         ) >"$WORK/lane$lane.log" 2>&1 &
     done
     wait
-    for lane in 0 1 2 3; do
+    for c in "$@"; do
+        [ -d "$WORK/taken/$c" ] || { FAILED=$((FAILED + 1)); echo "FAIL case $c did not run"; }
+    done
+    for lane in 0 1 2 3 4 5; do
         log="$WORK/lane$lane.log"
         [ -e "$WORK/lane$lane.finished" ] || echo "FAIL lane $lane did not finish" >>"$log"
         cat "$log"
         PASSED=$((PASSED + $(grep -c '^PASS ' "$log"))) FAILED=$((FAILED + $(grep -c '^FAIL ' "$log"))) SKIPPED=$((SKIPPED + $(grep -c '^SKIP ' "$log")))
     done
-    grep -h '^FAIL ' "$WORK"/lane[0-3].log
+    grep -h '^FAIL ' "$WORK"/lane[0-5].log
 }
 guest_part() {
     local part=$1 n=0 c cases=()
@@ -3529,13 +3544,17 @@ elif [ "$#" -gt 0 ]; then
     run_cases "$@"
 else
     # shellcheck disable=SC2086
-    run_cases $STATION_CASES
+    run_lanes $STATION_CASES
+    # shellcheck disable=SC2086
+    run_cases $STATION_ALONE_CASES
     # shellcheck disable=SC2086
     guest_only run_cases $ACCOUNT_CASES
     if [ -x /bin/bash ] && [ "$(/bin/bash -c 'echo "${BASH_VERSINFO[0]}"')" = 3 ]; then
         CLIENT_BASH=/bin/bash SUFFIX=-bash3
         # shellcheck disable=SC2086
-        run_cases $STATION_CASES
+        run_lanes $STATION_CASES
+        # shellcheck disable=SC2086
+        run_cases $STATION_ALONE_CASES
     fi
 fi
 printf '%s' "$FAILED_ROWS"
