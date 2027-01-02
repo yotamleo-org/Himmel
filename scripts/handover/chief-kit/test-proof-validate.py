@@ -699,7 +699,7 @@ class ProofValidateMoveAndForwarder(unittest.TestCase):
 
     def test_moved_proof_validate_scans_clean_with_secret_scan(self):
         scan = REPO / 'scripts/evidence/secret-scan.mjs'
-        self.assertIn("KEY = r'", MOVED_VALIDATE.read_text(encoding='utf-8'))
+        self.assertIn("TICKET = r'", MOVED_VALIDATE.read_text(encoding='utf-8'))
         r_clean = subprocess.run(['node', str(scan), str(MOVED_VALIDATE)], capture_output=True, text=True, timeout=15)
         self.assertEqual(r_clean.returncode, 0, r_clean.stdout + r_clean.stderr)
         dirty = self.t / 'dirty-proof-validate.py'
