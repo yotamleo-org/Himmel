@@ -2202,7 +2202,7 @@ if [ "$ready_mode" -eq 1 ]; then
     exit 0
 fi
 tick_reads_file=""
-command -v perl >/dev/null 2>&1 && { tick_reads_file="$(mktemp "${TICK_TMPDIR:-${TMPDIR:-/tmp}}/tick-reads.XXXXXX" 2>/dev/null)" || tick_reads_file=""; }
+command -v perl >/dev/null 2>&1 && { tick_reads_file="$(mktemp "${TICK_TMPDIR:-${TMPDIR:-/tmp}}/tick-reads.XXXXXX" 2>/dev/null)" || tick_reads_file=""; }  # swallow-ok: no file leaves reads= absent
 if [ -n "$tick_reads_file" ]; then export GH_READ_USED_FILE="$tick_reads_file"; else unset GH_READ_USED_FILE; fi
 hb=skip
 if [ -n "$console_doc" ] && [ -n "$TOKEN" ]; then
@@ -2913,7 +2913,7 @@ if [ -n "$console_doc" ] && [ -f "$console_doc" ]; then
 fi
 tick_part prs "workers=$legs_summary tails=$tails_summary"
 tick_deadline_off
-pr_refused="$(mktemp "${TICK_TMPDIR:-${TMPDIR:-/tmp}}/tick-refused.XXXXXX" 2>/dev/null)" || pr_refused=""
+pr_refused="$(mktemp "${TICK_TMPDIR:-${TMPDIR:-/tmp}}/tick-refused.XXXXXX" 2>/dev/null)" || pr_refused=""  # swallow-ok: no file means no named reason, prs=? still prints
 pr_out="$(cd "$pr_repo" 2>/dev/null && GH_READ_REFUSED_FILE="$pr_refused" GH_READ_NO_MAIN_FALLBACK=1 timeout -k 2 "$(tick_bound 30)" "$GH_READ_BIN" pr list --limit 200 --json number,headRefName,isDraft,author,isCrossRepository,updatedAt,statusCheckRollup,headRefOid,createdAt,labels,mergeable --jq '.[] | [.number, .headRefName, .isDraft, .author.login, .isCrossRepository, .updatedAt, (([.statusCheckRollup[]? | select((.conclusion // .state) | IN("FAILURE","ERROR","TIMED_OUT","STARTUP_FAILURE"))] | length) + (if .mergeable == "CONFLICTING" then 1 else 0 end)), (.headRefOid // ""), .createdAt, ([.labels[]?.name] | join(","))] | @tsv' 2>/dev/null)"
 pr_list_rc=$?
 [ "$pr_list_rc" -eq 0 ] || { pr_out=""; pr_read_failed=1; }
@@ -3830,7 +3830,7 @@ if [ -n "$console_doc" ] && [ -f "$console_doc" ] && [ -d "$nd_mirror" ]; then
     [ -z "$WORKERS_FROM" ] || ph_args+=(--workers-from "$WORKERS_FROM")
     ph_tsv=""
     if [ -z "${pr_read_failed:-}" ]; then
-        ph_tsv="$(mktemp "${TICK_TMPDIR:-${TMPDIR:-/tmp}}/tick-holds-prs.XXXXXX" 2>/dev/null)" || ph_tsv=""
+        ph_tsv="$(mktemp "${TICK_TMPDIR:-${TMPDIR:-/tmp}}/tick-holds-prs.XXXXXX" 2>/dev/null)" || ph_tsv=""  # swallow-ok: no file reads the open-PR list as missing, so done: wakes read unchecked
         if [ -n "$ph_tsv" ] && printf '%s\n' "$pr_out" > "$ph_tsv"; then ph_args+=(--open-prs "$ph_tsv"); fi
     fi
     ps_out="$(pool_stale_serialized "$console_doc" "$pr_repo" "$(pool_stale_file "$console_doc" "$nd_mirror")" "${ph_args[@]}")"

@@ -3122,7 +3122,7 @@ _c84_unplaced() {
         json="$(JIRA_PROJECT_KEY="$pk" ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 20} "$node_bin" "$cli" release state "$rel" --json 2>/dev/null)" || rc=$?
     fi
     { [ "$rc" -eq 0 ] || [ "$rc" -eq 3 ]; } && [ -n "$json" ] || return 0
-    sf="$(mktemp "${TMPDIR:-/tmp}/doctor-unplaced.XXXXXX" 2>/dev/null)" || return 0
+    sf="$(mktemp "${TMPDIR:-/tmp}/doctor-unplaced.XXXXXX" 2>/dev/null)" || return 0  # swallow-ok: no file leaves the count unknown
     printf '%s' "$json" > "$sf"
     out="$(JIRA_PROJECT_KEY="${JIRA_PROJECT_KEY:-}" bash "$SELF_DIR/handover/chief-kit/intake-backfill.sh" --unplaced --state "$sf" --since-door 2>/dev/null)" || out=""
     rm -f "$sf"

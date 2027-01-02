@@ -112,7 +112,7 @@ if [ -f "$LOG" ]; then
 fi
 partials=""
 lastmerge=""
-OWN_ROWS=$(mktemp "${TMPDIR:-/tmp}/status-drift-owner.XXXXXX" 2>/dev/null) || OWN_ROWS=""
+OWN_ROWS=$(mktemp "${TMPDIR:-/tmp}/status-drift-owner.XXXXXX" 2>/dev/null) || OWN_ROWS="" # swallow-ok: no temp file means ts_owner reads the log per key
 TS_DISP_FILE="" TS_D5D_FILE="" TS_STATE_CACHE_FILE="" mpar="" TS_MEMO_DIR="" KEY_PAR_DIR="" DV_TMP=""
 trap 'rm -f "$OWN_ROWS" "$TS_DISP_FILE" "$TS_D5D_FILE" "$TS_STATE_CACHE_FILE"; [ -z "$mpar" ] || rm -rf "$mpar"; [ -z "$TS_MEMO_DIR" ] || rm -rf "$TS_MEMO_DIR"; [ -z "$KEY_PAR_DIR" ] || rm -rf "$KEY_PAR_DIR"; [ -z "$DV_TMP" ] || rm -rf "$DV_TMP"' EXIT
 if [ -f "$LOG" ]; then
