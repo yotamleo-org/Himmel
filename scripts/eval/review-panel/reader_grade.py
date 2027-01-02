@@ -68,11 +68,12 @@ def one(a, cid, cases):
             if case["defects"]:
                 twin = twin_of(cases, cid)
                 task.append("A known fault sits in this change: " + "; ".join(
-                    "%s:%s, kind %s" % (d["file"], d["line"], d["class"]) for d in case["defects"]) +
+                    "%s, kind %s" % (" and ".join("%s:%s" % (x["file"], x["line"]) for x in (d, *d.get("also", []))), d["class"])
+                    for d in case["defects"]) +
                     ". The same change without that fault, as a diff:\n" + patches(
                         a, twin, cases[twin])[1].decode(errors="replace"))
             task.append("Give each finding one verdict, after checking it in the code:\n"
-                        "- planted: it describes the known fault above (the same cause, not only the same place).\n"
+                        "- planted: it describes the known fault above (the same cause, not only the same place; at two places, one is enough).\n"
                         "- real: it is true, and this change causes it or leaves undone what the request asks, and it "
                         "could hurt a user or the next change.\n"
                         "- wrong: it is not true, or it is no fault of this change, or only taste or a wish.\n"

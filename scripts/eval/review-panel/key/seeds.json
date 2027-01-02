@@ -737,6 +737,12 @@
       "base": "adb8120f240e50cc8300ea9243fde1f38aeee162",
       "defects": [
         {
+          "also": [
+            {
+              "file": "scripts/ci/shellcheck-pr-range.sh",
+              "line": 181
+            }
+          ],
           "class": "fail-open",
           "file": "scripts/ci/shellcheck-pr-range.sh",
           "id": "real-019-1",
