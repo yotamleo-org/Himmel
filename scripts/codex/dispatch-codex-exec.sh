@@ -272,8 +272,10 @@ if [ "${1:-}" = "--review-scratch" ]; then
     WORKTREE="$2"
     shift 2
 elif [ "${1:-}" = "--bot-limits" ]; then
-    [ -n "${2:-}" ] || usage
-    BOT_LIMITS="$(cd "$(dirname "$2")" 2>/dev/null && pwd -P)/$(basename "$2")"
+    case "${2:-}" in
+        /*) BOT_LIMITS="$2" ;;
+        *) echo "dispatch-codex-exec.sh: --bot-limits needs the full path of the limits file" >&2; exit 2 ;;
+    esac
     WORKTREE="$(node "$SCRIPT_DIR/bot-limits.mjs" cwd "$BOT_LIMITS")" || exit 2
     shift 2
 elif [ "${1:-}" = "--worktree" ]; then

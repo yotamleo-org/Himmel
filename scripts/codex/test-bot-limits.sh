@@ -12,7 +12,7 @@ fail() { echo "  FAIL: $1" >&2; fails=$((fails + 1)); }
 has() { if grep -qxF -- "$2" "$3" 2>/dev/null; then pass "$1"; else fail "$1: no line [$2]"; fi; }
 hasnt() { if [ -s "$3" ] && ! grep -qF -- "$2" "$3"; then pass "$1"; else fail "$1: found [$2], or nothing was written"; fi; }
 
-T="$(mktemp -d)" || exit 1
+T="$(mktemp -d "${TMPDIR:-/tmp}/bot-limits.XXXXXX")" || exit 1
 trap 'rm -rf "$T"' EXIT
 T="$(cd "$T" && pwd -P)"
 WORK="$T/work"; CLOSED="$T/bridge/bots"; OUTBOX="$T/bridge/outbox.jsonl"; USER_HOME="$T/user-codex"; SEEN="$T/seen"
@@ -50,7 +50,7 @@ run() {
   RC=$?
 }
 refused() {
-  if [ "$RC" -eq 2 ] && [ ! -e "$SEEN/args" ] && printf '%s' "$OUT" | grep -qF -- "$2"; then pass "$1"; else fail "$1: rc=$RC, $(ls "$SEEN" | tr '\n' ' '), $OUT"; fi
+  if [ "$RC" -eq 2 ] && [ ! -e "$SEEN/args" ] && grep -qF -- "$2" <<< "$OUT"; then pass "$1"; else fail "$1: rc=$RC, $OUT"; fi
 }
 approve() { printf '[mcp_servers.notes]\ncommand = "x"\n\n[hooks.state."%s/hooks.json:pre_tool_use:0:0"]\ntrusted_hash = "%s"\n' "$USER_HOME" "$HASH" > "$USER_HOME/config.toml"; }
 
