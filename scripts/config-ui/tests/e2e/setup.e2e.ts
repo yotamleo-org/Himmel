@@ -1,12 +1,12 @@
-// Journeys J5, J7 and J8: the Setup page. A secret typed into it reaches the store and nowhere else, and the commit
-// rules and setup paths change only after a dry-run is confirmed.
+// Journeys J5, J7 and J8: the Setup page. A secret typed into it reaches the store and nowhere else, the
+// project settings are written by Save only, and a setup path changes only after a dry-run is confirmed.
 import { test, expect, type Page } from "@playwright/test";
 import { randomBytes, randomInt } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { boot, type Harness } from "./fixtures";
-import { stubKeyring } from "../keyring-stub";
+import { stubKeychain, stubKeyring } from "../keyring-stub";
 
 test.use({ screenshot: "off", trace: "off", video: "off" });
 
@@ -174,6 +174,7 @@ const loginFile = (): string => join(h.home, ".himmel", "state", "ui-login");
 
 test("J5. a created login empties the password fields and leaves the password nowhere", async ({ page }) => {
   await open(page);
+  stubKeychain(h.home);
   const pw = `pw-${randomBytes(12).toString("hex")}`;
   let release: () => void = () => {};
   const held = new Promise<void>((r) => { release = r; });
@@ -215,27 +216,56 @@ test("J5. two different passwords send nothing and leave neither in the page", a
   expect(await leaks(page, b)).toEqual([]);
 });
 
-test("J7. a commit-rules change shows its dry-run first and only confirm runs it", async ({ page }) => {
-  await open(page, "TRACKER=jira\nTICKET_ID_REQUIRED=1\n", "tracker");
-  await page.locator('button[data-act="plan"][data-target="tracker"][data-value="local"]').click();
-  const plan = page.locator("#main .plan");
-  await expect(plan).toContainText("dry-run · nothing has changed");
-  await expect(plan).toContainText("config set commit.tracker local --dry-run");
-  expect(h.argv().every((l) => l.endsWith("--dry-run")), h.argv().join("\n")).toBe(true);
-  await plan.locator('button[data-act="run"]').click();
-  await expect(page.locator("#main .plan")).toContainText("rc=0");
-  expect(h.argv().at(-1)).toBe("himmelctl config set commit.tracker local");
+test("J7. Project settings: a choice is listed before the click, Save writes it, Undo takes it back", async ({ page }) => {
+  await open(page, "TICKET_ID_REQUIRED=1\n", "project");
+  const off = page.locator('input[data-setting="commit.conventional"][value="off"]');
+  const box = page.locator(".save");
+  await page.locator(".set-list a", { hasText: "Commit titles" }).click();
+  await expect(box).toContainText("Nothing to save.");
+  await off.check();
+  await expect(box).toContainText("1 change, not saved yet");
+  expect(h.argv().some((l) => l.includes("config set")), h.argv().join("\n")).toBe(false);
+  const answer = () => page.waitForResponse((r) => r.url().endsWith("/api/settings") && r.request().method() === "POST");
+  const saved = answer();
+  await box.locator('button[data-act="settings-save"]').click();
+  await saved;
+  await expect(box).toContainText("Saved.");
+  await expect(off).toBeChecked();
+  const conf = () => readFileSync(join(h.home, ".himmel", "himmel.conf"), "utf8");
+  expect(conf()).toContain("CONVENTIONAL_COMMITS=0");
+  if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/project-settings-saved.png` });
+  await page.setViewportSize({ width: 390, height: 800 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.locator(".set-back").click();
+  await expect(page.locator(".set-list")).toBeVisible();
+  await page.locator(".set-list a", { hasText: "Commit titles" }).click();
+  await expect(page.locator(".set-back")).toBeVisible();
+  expect(await page.locator("#login-state").evaluate((el) => getComputedStyle(el).position)).toBe("static");
+  if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/project-settings-phone.png` });
+  const undone = answer();
+  await box.locator('button[data-act="settings-undo"]').click();
+  await undone;
+  await expect(off).not.toBeChecked();
+  expect(conf()).not.toContain("CONVENTIONAL_COMMITS");
 });
 
-test("J7. cancel runs nothing, and ticket-ID required is off-limits while the tracker is none", async ({ page }) => {
-  await open(page, "TRACKER=none\n", "tracker");
-  await expect(page.locator('button[data-target="ticket-id-required"]').first()).toBeDisabled();
-  await expect(page.locator('button[data-target="ticket-id-required"][data-value="off"]')).toHaveAttribute("aria-pressed", "true");
-  await expect(page.locator('button[data-target="ticket-id-required"][data-value="on"]')).toHaveAttribute("aria-pressed", "false");
-  await page.locator('button[data-act="plan"][data-target="tracker"][data-value="jira"]').click();
-  await page.locator('#main .plan button[data-act="close"]').click();
-  await expect(page.locator("#main .plan")).toHaveCount(0);
-  expect(h.argv().every((l) => l.endsWith("--dry-run")), h.argv().join("\n")).toBe(true);
+test("J7. Project settings: a server that is not ready yet is asked again, without a reload", async ({ page }) => {
+  let asked = 0;
+  await page.route("**/api/settings", (route) => (asked++ ? route.continue() : route.fulfill({ status: 503, json: { error: "not ready yet: the keyring has not answered." } })));
+  await open(page, "TICKET_ID_REQUIRED=1\n", "project");
+  await expect(page.locator("#not-ready")).toBeVisible();
+  await page.locator(".set-list a", { hasText: "Commit titles" }).waitFor();
+  await expect(page.locator("#not-ready")).toHaveCount(0);
+});
+
+test("J7. Project settings: Discard drops the choice and nothing is written", async ({ page }) => {
+  await open(page, "TICKET_ID_REQUIRED=1\n", "project");
+  await page.locator(".set-list a", { hasText: "Commit titles" }).click();
+  await page.locator('input[data-setting="commit.conventional"][value="off"]').check();
+  await page.locator('.save button[data-act="settings-discard"]').click();
+  await expect(page.locator(".save")).toContainText("Nothing to save.");
+  await expect(page.locator('input[data-setting="commit.conventional"][value="on"]')).toBeChecked();
+  expect(h.argv().some((l) => l.includes("config set")), h.argv().join("\n")).toBe(false);
 });
 
 test("J8. a handover-root change shows its dry-run first and only confirm runs it", async ({ page }) => {
