@@ -19,7 +19,7 @@
 #                                                 exit 0 clean / 1 violations / 2 usage.
 #
 # Rules (a source file is *.sh *.py *.mjs *.js *.ts, minus docs/, fixtures/, dist/, hooks/, *.test.*):
-#   - a non-comment line matching the billed-call pattern needs a header;
+#   - a non-comment line matching the billed-call pattern needs a header; a call through scripts/lib/plan-claude.sh does not match: no key reaches it. How the user is signed in (a plan, or an account billed by use) that starter does not decide;
 #   - a suite (test-*.sh) is only linted when its name ends -live (a hermetic suite stubs the
 #     binary, so its fixtures would match the pattern); a -live suite always needs a header;
 #   - `billed-opt-in:` names only --billed and/or HIMMEL_BILLED_OK, and the file must test each
@@ -34,6 +34,7 @@ REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 
 RE='(^|[^A-Za-z0-9_./-])claude[[:space:]]+(-p|--print|--bg)([[:space:]]|$)|(^|[^A-Za-z0-9_./-])claude[[:space:]]+-[^|;&#]*[[:space:]](-p|--print|--bg)([[:space:]]|$)|"?\$\{?[A-Za-z_]*CLAUDE[A-Za-z_]*\}?"?[[:space:]]+(-p|--print|--bg)([[:space:]]|$)|["'"'"']claude["'"'"'],[[:space:]]*["'"'"'](-p|--print|--bg)|(^|[^A-Za-z0-9_./-])codex[[:space:]]+exec([[:space:]]|$)|["'"'"']codex["'"'"'],[[:space:]]*["'"'"']exec|(spawn|spawnSync|execFile|execFileSync)\([[:space:]]*["'"'"']claude["'"'"']|api\.anthropic\.com/v1/messages|openrouter\.ai/api/v1/(chat|completions|responses)|claude-api\.sh|claude-headless\.sh|llm-backend\.sh|claude-lane\.sh'
 SKIP_RE='(^|/)(fixtures|node_modules|dist)/|^docs/|^graphify-out/|^scripts/hooks/|claude-hud|\.test\.'
+PLAN_STARTER='scripts/lib/plan-claude.sh'
 HDR_RE='^[[:space:]]*(#|//)[[:space:]]*billed-(opt-in|exempt|daemon):'
 NONCOMMENT_RE='^[[:space:]]*(#|//|\*)'
 
@@ -52,6 +53,7 @@ lint() {
   while IFS= read -r f; do
     case "$f" in *.sh|*.py|*.mjs|*.js|*.ts) ;; *) continue ;; esac
     grep -q -E "$SKIP_RE" <<< "$f" && continue
+    [ "$f" != "$PLAN_STARTER" ] || continue
     [ -f "$root/$f" ] || continue
     base=${f##*/}
     hdr=$(grep -m1 -E "$HDR_RE" "$root/$f")
@@ -156,6 +158,12 @@ put scripts/x/py-argv.py '#!/usr/bin/env python3' 'argv = ["claude", "-p", "hi"]
 put scripts/x/js-spawn.mjs 'const r = spawnSync("claude", ["-p"]);'
 put scripts/x/api.sh '#!/usr/bin/env bash' 'curl https://api.anthropic.com/v1/messages -d x'
 put scripts/x/wrapper-caller.sh '#!/usr/bin/env bash' 'bash scripts/lib/claude-headless.sh --role x'
+put scripts/lib/plan-claude.sh '#!/usr/bin/env bash' 'exec claude -p "$@"'
+put scripts/x/plan-claude.sh '#!/usr/bin/env bash' 'exec claude -p "$@"'
+put scripts/x/plan-caller.sh '#!/usr/bin/env bash' 'bash scripts/lib/plan-claude.sh --model haiku'
+put scripts/x/plan-caller.py '#!/usr/bin/env python3' 'argv = ["bash", "scripts/lib/plan-claude.sh", "--model", "haiku"]'
+put scripts/x/plan-and-direct.sh '#!/usr/bin/env bash' 'bash scripts/lib/plan-claude.sh --model haiku' 'claude -p "hi"'
+put scripts/x/unset-first.sh '#!/usr/bin/env bash' 'unset ANTHROPIC_API_KEY' 'claude -p "hi"'
 put scripts/x/test-hermetic.sh '#!/usr/bin/env bash' "printf 'claude -p stub\\n'"
 put scripts/x/test-thing-live.sh '#!/usr/bin/env bash' 'echo a live suite with no header'
 put scripts/x/test-other-live.sh '#!/usr/bin/env bash' '# billed-opt-in: HIMMEL_BILLED_OK' '[ "${HIMMEL_BILLED_OK:-}" = 1 ] || { echo SKIP; exit 0; }'
@@ -195,6 +203,12 @@ frow "RED: a python argv call is caught" 1 "unmarked billed call: scripts/x/py-a
 frow "RED: a node spawn call is caught" 1 "unmarked billed call: scripts/x/js-spawn.mjs:1" scripts/x/js-spawn.mjs
 frow "RED: a direct API url is caught" 1 "unmarked billed call: scripts/x/api.sh:2" scripts/x/api.sh
 frow "RED: a caller of the headless wrapper is caught" 1 "unmarked billed call: scripts/x/wrapper-caller.sh:2" scripts/x/wrapper-caller.sh
+frow "a call through the plan starter needs no header (shell)" 0 "" scripts/x/plan-caller.sh
+frow "a call through the plan starter needs no header (python)" 0 "" scripts/x/plan-caller.py
+frow "the plan starter itself needs no header" 0 "" scripts/lib/plan-claude.sh
+frow "RED: a file of the same name elsewhere is caught" 1 "unmarked billed call: scripts/x/plan-claude.sh:2" scripts/x/plan-claude.sh
+frow "RED: a direct call beside the plan starter is caught" 1 "unmarked billed call: scripts/x/plan-and-direct.sh:3" scripts/x/plan-and-direct.sh
+frow "RED: a direct call after an unset is caught" 1 "unmarked billed call: scripts/x/unset-first.sh:3" scripts/x/unset-first.sh
 frow "a hermetic suite's stub fixture is not a call" 0 "" scripts/x/test-hermetic.sh
 frow "RED: a -live suite with no header" 1 "unmarked billed call: scripts/x/test-thing-live.sh" scripts/x/test-thing-live.sh
 frow "a -live suite that opts in" 0 "" scripts/x/test-other-live.sh
@@ -214,6 +228,29 @@ done
 
 bash "$SELF" --lint --root "$fx" --tracked "$tmp/no-such-list" > "$tmp/out" 2>&1; rc=$?
 if [ "$rc" -ne 0 ] && grep -qF -- "tracked list unreadable" "$tmp/out"; then pass "RED: an unreadable --tracked list fails the lint"; else fail "an unreadable --tracked list -> rc=$rc, expected a failure naming the list"; fi
+
+echo "== the plan starter: no key and no settings file reaches the call"
+planbin="$tmp/planbin"; mkdir -p "$planbin"
+cat > "$planbin/claude" <<'STUB'
+#!/usr/bin/env bash
+{ printf 'arg=[%s]\n' "$@"; compgen -e | grep -iE '^(anthropic|claude_code_use)_' | sed 's/^/key=/'; echo "token=${CLAUDE_CODE_OAUTH_TOKEN:-none}"; } > "$PLAN_SEEN"
+STUB
+chmod +x "$planbin/claude"
+plan() {
+  rm -f "$tmp/seen"
+  env PATH="$planbin:$PATH" PLAN_SEEN="$tmp/seen" ANTHROPIC_API_KEY=paid ANTHROPIC_AUTH_TOKEN=paid ANTHROPIC_BASE_URL=https://example.com \
+    CLAUDE_CODE_USE_BEDROCK=1 CLAUDE_CODE_OAUTH_TOKEN=plan "$BASH" "$REPO_ROOT/$PLAN_STARTER" "$@" > "$tmp/out" 2>&1 < /dev/null; rc=$?
+}
+plan --model haiku
+if [ "$rc" -eq 0 ] && ! grep -q '^key=' "$tmp/seen" && grep -qx 'token=plan' "$tmp/seen"; then pass "RED: four paid settings in the environment -> none reaches the call, the plan's sign-in does"; else fail "the plan starter with paid settings -> rc=$rc, $(tr '\n' ' ' < "$tmp/seen")"; fi
+if [ "$(head -5 "$tmp/seen" | tr '\n' ' ')" = "arg=[-p] arg=[--setting-sources] arg=[] arg=[--model] arg=[haiku] " ]; then pass "the plan starter loads no settings file"; else fail "the plan starter's options: $(tr '\n' ' ' < "$tmp/seen")"; fi
+for opt in --settings --settings=x.json --setting-sources --setting-sources=user --bare; do
+  plan "$opt" user
+  if [ "$rc" -eq 93 ] && [ ! -e "$tmp/seen" ]; then pass "RED: $opt -> refused, no call"; else fail "the plan starter with $opt -> rc=$rc, expected 93 and no call"; fi
+done
+mkdir -p "$tmp/alone"; cp "$REPO_ROOT/$PLAN_STARTER" "$tmp/alone/"; rm -f "$tmp/seen"
+env PATH="$planbin:$PATH" PLAN_SEEN="$tmp/seen" "$BASH" "$tmp/alone/plan-claude.sh" > "$tmp/out" 2>&1 < /dev/null; rc=$?
+if [ "$rc" -eq 90 ] && [ ! -e "$tmp/seen" ]; then pass "RED: without the key remover -> refused, no call"; else fail "the plan starter alone -> rc=$rc, expected 90 and no call"; fi
 
 echo "== refusal rows: a marked script run WITHOUT the opt-in makes no call"
 stubs="$tmp/stubs"; mkdir -p "$stubs" "$tmp/home"
