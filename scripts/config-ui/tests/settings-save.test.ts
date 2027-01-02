@@ -132,7 +132,6 @@ test("Undo brings back the own value, and does not write down one that came from
   expect(undoOf(rows, [{ ...rows[1], layer: "project.conf", choice: "/b" }], [ok[1]])).toEqual({ "a.c": null });
 });
 
-// Promise: after Undo a project stands as before the save, also in a setting that the saved one changed along with it.
 test("Undo of another ticket system also brings back whether a commit must name a ticket", async () => {
   for (const [start, pick] of [["", "local"], ["TRACKER=jira\nTICKET_ID_REQUIRED=0\n", "none"]]) {
     const h = boot();
