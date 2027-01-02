@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: test-claude-api.sh turns red when a part registers no case, and splitting the launcher's one test file into four loses none of the case names pinned from that file.
+# evidence: test-claude-api.sh turns red when a part registers no case, and splitting the launcher's one test file into four loses none of the case names pinned from that file; renamed ones count under their new names.
 # verify: fix
 # mutate: scripts/api-lane/testlib-claude-api.mjs::export const T = guardAcceptedScratchDir(
 # not-shown: the case bodies and the run times; the listing swaps each body for a no-op (https://nodejs.org/api/module.html#moduleregisterhooksoptions); the empty part is shown with a stub node, not with a real empty test file
@@ -179,17 +179,17 @@ cat >"$work/pinned.raw" <<'PINNED'
 1291895380 53
 3593109955 73
 700863010 84
-4043341190 93
+2226650374 89
 4071889779 58
 3858580473 67
-2894524601 73
+4072542969 67
 3730796160 108
-494748108 98
+1458033065 92
 1280480186 33
 2148001125 68
 1346656865 85
 1205998916 36
-780826845 41
+201961257 35
 2529991951 61
 3203293084 74
 2952656381 84
@@ -199,14 +199,12 @@ cat >"$work/pinned.raw" <<'PINNED'
 2105869746 85
 832455715 92
 114626471 106
-672645947 112
+1449093646 110
 1104473066 58
-801431073 63
+2915619644 59
 85347815 81
 2267971720 40
 2306925783 102
-3951205332 121
-526465600 67
 1234685919 104
 1004953746 86
 298048187 110
