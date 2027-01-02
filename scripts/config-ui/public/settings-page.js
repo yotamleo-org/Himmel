@@ -4,7 +4,7 @@ import { esc } from "./render.js";
 import { logo } from "./logos.js";
 import { FACES } from "./settings-faces.js";
 import { FIRST, findButton, findField, findings, indexed, newFind, placeOf, thingsIn } from "./settings-find.js";
-import { AS_ALL, choose, labelOf, putBack, saveChanges, shown } from "./settings.js";
+import { AS_ALL, choose, labelOf, putBack, saveChanges, shown, typedForm } from "./settings.js";
 
 const HERE = "#/config?tile=project";
 const SIGN = {
@@ -39,7 +39,7 @@ function dayOf(time, now) {
   return ago === 0 ? "Today" : ago === 1 ? "Yesterday" : at.toLocaleDateString("en-GB", { day: "numeric", month: "long", ...(at.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }) });
 }
 
-export const newUi = () => ({ view: null, section: null, changes: [], parts: [], open: false, state: "", say: "", undo: null, gone: null, leave: null });
+export const newUi = () => ({ view: null, section: null, changes: [], parts: [], open: false, state: "", say: "", undo: null, gone: null, leave: null, typed: {} });
 
 /** The things of the list, in the order of their groups: [{group, name, id, rows}]; extra: things that bring their own page (main, side), without rows. A project shows only what it can have for itself, unless it can have nothing. */
 function itemsOf(model, extra = []) {
@@ -85,10 +85,16 @@ function list(model, ui, items, is, last, unfolded, find) {
   return `<nav class="set-list" aria-label="Settings">${findField(find)}${picker(model)}${groups}${alone && `<ul class="alone">${alone}</ul>`}</nav>`;
 }
 
+function formField(ui, { path, title, help, blocked, broken }, is, fixed, lead) {
+  const text = ui.typed[path] ?? ui.changes.find((c) => c.path === path)?.typed ?? is.value ?? "", fault = blocked ?? (broken && `Himmel cannot use this form: ${broken}`);
+  return `${help && !lead ? `<p>${esc(help)}</p>` : ""}<textarea data-setting="${esc(path)}" rows="9" aria-label="${esc(title)}" spellcheck="false"${fixed || blocked ? " disabled" : ""}>\n${esc(text)}</textarea>${fault ? `<p>${esc(fault)}</p>` : ""}`;
+}
+
 function question(model, ui, item, row, off) {
   const p = model.project, { path, title, help, options } = row.page, face = FACES[item.name] ?? {}, is = shown(row, p, ui.changes), fixed = p !== null && (!row.perProject || is.person);
   const others = p === null ? model.projects.filter((x) => shownOwn(model, ui, x, path)) : [];
   const whom = p === null ? (others.length ? `All projects except ${others.length > 2 ? others.length : others.join(", ")}` : "All projects") : is.own ? whose({ person: is.person, project: p }) : fixed ? "All projects" : AS_ALL;
+  if (row.page.input === "lines") return section(title, whom, formField(ui, row.page, is, fixed, face.lead), false, row.name);
   const offered = face.power === path ? options.filter((o) => o.value !== "off") : options;
   const rows = offered.map((o) => `<label class="opt${o.blocked ? " no-go" : ""}"><input class="input" type="radio" name="${esc(path)}" data-setting="${esc(path)}" value="${esc(o.value)}"${o.value === is.value ? " checked" : ""}${o.blocked || fixed || off ? " disabled" : ""}>
     <b>${logo(o.logo)}${esc(o.label)}</b>${o.value === row.page.default ? "<em>default</em>" : ""}<small>${esc([o.help, o.ask, o.blocked].filter(Boolean).join(" "))}</small></label>`).join("");
@@ -108,7 +114,7 @@ function historyPage(model, ui, history) {
   if (!rows.length) return '<div class="set-wide"><p class="none">Nothing was changed yet.</p></div>';
   const now = new Date(), days = Map.groupBy ? Map.groupBy(rows, (r) => dayOf(r.time, now)) : rows.reduce((m, r) => { const d = dayOf(r.time, now); return m.set(d, [...(m.get(d) ?? []), r]); }, new Map());
   const say = (r, side) => r[`${side}Label`] ?? r[side] ?? (r.projectName ? AS_ALL : "Himmel's default");
-  const change = (r) => (r.secret ? { to: r.secret === "replaced" ? "Replaced" : "Removed" } : r.tooLong ? { to: "Changed, too long to show" } : { from: String(say(r, "from")), to: String(say(r, "to")) });
+  const change = (r) => (r.secret ? { to: { replaced: "Replaced", removed: "Removed" }[r.secret] ?? "Saved" } : r.tooLong ? { to: "Changed, too long to show" } : { from: String(say(r, "from")), to: String(say(r, "to")) });
   const line = (r) => `<li><time datetime="${esc(r.time)}">${clock(r.time)}</time><div><b>${esc(r.item ?? r.title ?? r.path)}</b><small>${esc(whose({ person: r.layer === "project-local", project: r.projectName }))}</small></div>${turned(change(r))}<small>${r.source === "page" ? "In the browser" : "By command"}</small>${r.canPutBack ? button("Put back", `put:${r.id}`, "", ui.changes.some((c) => c.id === r.id)) : "<i></i>"}</li>`;
   return `<div class="set-wide"${ui.state === "saving" ? " inert" : ""}><div class="hist">${[...days].map(([day, of]) => section(day, "", `<ol class="rows">${of.map(line).join("")}</ol>`)).join("")}</div></div>`;
 }
@@ -174,10 +180,12 @@ export function renderSettings(model, ui, { history = null, login = "", unfolded
     ${page}${saveBar(ui, login)}${ui.leave ? leaving([...ui.changes, ...ui.parts]) : ""}</div></div></div>`;
 }
 
+const isForm = (el) => Boolean(el?.matches?.("textarea[data-setting]"));
+
 const heldBy = (el) => {
   if (!el?.closest?.(".w21-setup")) return null;
   const d = el.dataset;
-  return el.id ? `#${el.id}` : d.lunaPower ? `[data-luna-power="${d.lunaPower}"]` : d.luna ? `[data-luna="${d.luna}"][value=${JSON.stringify(el.value)}]` : d.power ? `[data-power="${d.power}"]` : d.setting ? `[data-setting="${d.setting}"][value="${el.value}"]` : d.do ? `[data-do="${d.do}"]` : d.hit ? `[data-hit="${d.hit}"]` : el.matches("a[href]") ? `a[href="${el.getAttribute("href")}"]` : el.matches("summary") ? `details[data-group="${el.parentElement.dataset.group}"]>summary` : null;
+  return el.id ? `#${el.id}` : d.lunaPower ? `[data-luna-power="${d.lunaPower}"]` : d.luna ? `[data-luna="${d.luna}"][value=${JSON.stringify(el.value)}]` : d.power ? `[data-power="${d.power}"]` : isForm(el) ? `textarea[data-setting="${d.setting}"]` : d.setting ? `[data-setting="${d.setting}"][value="${el.value}"]` : d.do ? `[data-do="${d.do}"]` : d.hit ? `[data-hit="${d.hit}"]` : el.matches("a[href]") ? `a[href="${el.getAttribute("href")}"]` : el.matches("summary") ? `details[data-group="${el.parentElement.dataset.group}"]>summary` : null;
 };
 
 const MARKED_MS = 2_600;
@@ -226,7 +234,7 @@ export function settingsPage({ get, post, paint, open, login, luna }) {
     const r = await saveChanges(post, model, changes);
     if (ui !== from) { load(); return false; }
     model = r.model;
-    Object.assign(ui, { changes: undoing ? before : r.left, state: r.error ? "failed" : "saved", say: r.error ?? "", undo: undoing ? null : r.undo });
+    Object.assign(ui, { changes: undoing ? before : r.left, state: r.error ? "failed" : "saved", say: r.error ?? "", undo: undoing ? null : r.undo, typed: {} });
     if (ui.view !== view) { load(); return !r.error; }
     draw();
     history = await read("/api/settings/history", "the history could not be read");
@@ -243,8 +251,16 @@ export function settingsPage({ get, post, paint, open, login, luna }) {
     return !wrong;
   }
   const waiting = () => ui.changes.length + luna.changes().length;
-  const set = (changes, more = {}) => { Object.assign(ui, { changes, state: "", undo: null }, more); if (!waiting()) ui.open = false; redraw(); };
+  const set = (changes, more = {}) => { Object.assign(ui, { changes, state: "", undo: null, typed: {} }, more); if (!waiting()) ui.open = false; redraw(); };
   const pick = (path, value) => { const row = model.rows.find((r) => r.path === path), item = itemsOf(model).find((i) => i.rows.includes(row)); set(choose(ui.changes, row, model.project, value, titleOf(item, row))); };
+  /** Keeps what is typed without drawing the field again; only the bar with Save follows. */
+  const typeForm = (field) => {
+    const row = model.rows.find((r) => r.path === field.dataset.setting), item = itemsOf(model).find((i) => i.rows.includes(row));
+    const changes = choose(ui.changes, row, model.project, typedForm(row, field.value), titleOf(item, row)).map((c) => (c.path === row.path ? { ...c, typed: field.value } : c));
+    Object.assign(ui, { changes, state: "", undo: null, open: false, typed: { ...ui.typed, [row.path]: field.value } });
+    document.querySelector(".behind")?.remove();
+    document.querySelector(".keep").outerHTML = saveBar(ui, login());
+  };
   const discard = () => { const gone = ui.changes; luna.discard(); set([]); Object.assign(ui, { gone, state: "undone" }); paint(); };
   const DO = {
     box: () => { ui.open = !ui.open; paint(); },
@@ -283,7 +299,7 @@ export function settingsPage({ get, post, paint, open, login, luna }) {
     const el = placeOf(hit.t), fresh = !hit.until;
     if (fresh) {
       hit.until = Date.now() + MARKED_MS;
-      (hit.t.n < 0 ? document.querySelector("#set-name") : el.querySelector("input:not(:disabled), button, a") ?? el.closest("a, button") ?? document.querySelector("#set-name")).focus({ preventScroll: true });
+      (hit.t.n < 0 ? document.querySelector("#set-name") : el.querySelector("input:not(:disabled), textarea:not(:disabled), button, a") ?? el.closest("a, button") ?? document.querySelector("#set-name")).focus({ preventScroll: true });
       el.scrollIntoView({ block: hit.t.n < 0 ? "nearest" : "center" });
       setTimeout(() => { document.querySelector(".set .here")?.classList.remove("here"); }, MARKED_MS);
     }
@@ -296,6 +312,7 @@ export function settingsPage({ get, post, paint, open, login, luna }) {
     more: (id) => { find.more.add(id); held = `[data-hit="${find.hits.flatMap((t, k) => (t.page.id === id ? [k] : []))[FIRST]}"]`; paint(); },
   });
   const typed = (e) => {
+    if (open() && isForm(e.target)) return void typeForm(e.target);
     if (!open() || e.target.id !== "find") return;
     composing = e.type === "input" && e.isComposing;
     find.ask(e.target.value); scrollTo(0, 0);
@@ -344,7 +361,7 @@ export function settingsPage({ get, post, paint, open, login, luna }) {
     else if (t.dataset.power) { const row = model.rows.find((r) => r.path === t.dataset.power); pick(row.path, t.checked ? row.page.options.find((o) => o.value !== "off").value : "off"); }
     else if (t.dataset.lunaPower) { luna.flip(t.dataset.lunaPower, t.checked); set(ui.changes); }
     else if (t.dataset.luna) afterPress(() => { luna.change(t); if (ui.state !== "saving") set(ui.changes); });
-    else if (t.dataset.setting) pick(t.dataset.setting, t.value);
+    else if (t.dataset.setting && !isForm(t)) pick(t.dataset.setting, t.value);
   });
   document.addEventListener("keydown", (e) => {
     if (!open()) return;
@@ -360,6 +377,7 @@ export function settingsPage({ get, post, paint, open, login, luna }) {
     /** The address names the thing and the project. */
     route(query) {
       const view = query.get("for"), section = query.get("set"), moved = section !== ui.section, other = view !== ui.view;
+      if (moved || other) ui.typed = {};
       if (moved) { find.close(); hit = hit?.until ? null : hit; }
       if (section) back = null;
       if (moved) held = back && !section ? "#find" : section ? "#set-name" : `.set-list a[href="${addressOf(ui.section, view)}"]`;
@@ -369,7 +387,7 @@ export function settingsPage({ get, post, paint, open, login, luna }) {
     },
     html() {
       held ??= heldBy(document.activeElement);
-      caret = inFind() ? document.activeElement.selectionStart : -1;
+      caret = inFind() || isForm(document.activeElement) ? document.activeElement.selectionStart : -1;
       scrolled = document.querySelector(".set-list")?.scrollTop ?? 0;
       return view();
     },
@@ -379,6 +397,7 @@ export function settingsPage({ get, post, paint, open, login, luna }) {
       side.scrollTop = scrolled;
       if (held) document.querySelector(held)?.focus({ preventScroll: true });
       if (held === "#find") { const field = document.querySelector("#find"), at = caret < 0 ? field.value.length : caret; field.setSelectionRange(at, at); }
+      if (isForm(document.activeElement) && caret >= 0) document.activeElement.setSelectionRange(caret, caret);
       if (held === "#set-name") scrollTo(0, 0);
       held = null;
       if (hit && model?.rows) showHit();

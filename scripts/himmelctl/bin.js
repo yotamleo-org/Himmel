@@ -24,6 +24,7 @@ const contributorProfileLib = require('./lib/contributor-profile.js');
 const lunaConfigLib = require('./lib/luna-config.js');
 const vaultsLib = require('./lib/vaults.js');
 const { isStampedLunaVault } = vaultsLib;
+const clipConfigLib = require('./lib/clip-config.js');
 const bridgePersistenceLib = require('./lib/bridge-persistence.js');
 const uiServiceLib = require('./lib/ui-service.js');
 const cadenceEmitLib = require('./lib/cadence-emit.js');
@@ -353,6 +354,12 @@ commands:
                           URL for that session instead (latest: the newest
                           ~/.claude/projects transcript); with no id, the fleet
                           page itself
+                          --look <view> --to <file.png> takes a picture of one
+                          view of the always-on page; <view> is what stands after
+                          #/ in its address, such as 'status?view=workflow'. It
+                          uses a sign-in that may only look and ends with the
+                          picture. Agents may run it. Off until the operator sets
+                          features.ui_look to on
                           --service install|uninstall|status|url runs it as an
                           always-on systemd user unit (himmel-ui.service) on a fixed
                           port with a stable token; url prints the bookmarkable URL
@@ -433,7 +440,7 @@ const ALLOWED_OPTIONS = {
   update: ['dryRun', 'verbose', 'noColor', 'noSudo'],
   status: ['items', 'json'],
   report: ['items', 'json', 'deep'],
-  ui: ['port', 'allowAgentSession', 'readOnly', 'agui', 'service', 'dryRun'],
+  ui: ['port', 'allowAgentSession', 'readOnly', 'agui', 'service', 'look', 'to', 'dryRun'],
   projects: ['json', 'guard'],
   ensure: ['items', 'profile', 'yes', 'dryRun', 'prune', 'noNetwork', 'writeTracked'],
   scope: ['yes', 'dryRun'],
@@ -463,6 +470,8 @@ const OPTION_FLAGS = {
   readOnly: '--read-only',
   agui: '--agui',
   service: '--service',
+  look: '--look',
+  to: '--to',
   verbose: '--verbose',
   noColor: '--no-color',
   noSudo: '--no-sudo',
@@ -482,6 +491,8 @@ const OPTION_DEFAULTS = {
   readOnly: false,
   agui: null,
   service: null,
+  look: null,
+  to: null,
   project: null,
   verbose: false,
   noColor: false,
@@ -568,6 +579,8 @@ function parseArgs(argv) {
     readOnly: false,
     agui: null,
     service: null,
+    look: null,
+    to: null,
     project: null,
     verbose: false,
     noColor: false,
@@ -619,22 +632,12 @@ function parseArgs(argv) {
         if (!setSubcommand('status')) return args;
         break;
       case 'ensure':
-        if (!setSubcommand('ensure')) return args;
-        break;
       case 'gaps':
-        if (!setSubcommand('gaps')) return args;
-        break;
       case 'report':
-        if (!setSubcommand('report')) return args;
-        break;
       case 'ui':
-        if (!setSubcommand('ui')) return args;
-        break;
       case 'projects':
-        if (!setSubcommand('projects')) return args;
-        break;
       case 'vault':
-        if (!setSubcommand('vault')) return args;
+        if (!setSubcommand(a)) return args;
         break;
       case '--port': {
         const raw = argv[++i];
@@ -654,6 +657,17 @@ function parseArgs(argv) {
           return args;
         }
         args.service = v;
+        break;
+      }
+      case '--look':
+      case '--to': {
+        const v = argv[++i];
+        if (!v || v.startsWith('-')) {
+          console.error(`himmelctl: ${a} requires a value`);
+          process.exitCode = 2;
+          return args;
+        }
+        args[a.slice(2)] = v;
         break;
       }
       case '--agui': {
@@ -1041,7 +1055,8 @@ const ALWAYS_ON_HELP = {
 };
 
 const TRACKERS = ['jira', 'github', 'local', 'none'];
-const PAGE_SETTINGS = new Map(require('./lib/config-keys.json').keys.filter((k) => k.page).map((k) => [k.page.path, k.page]));
+const CLIP_PAGES = require('./lib/config-keys.json').sections.find((s) => s.kind === 'clips').pages;
+const PAGE_SETTINGS = new Map([...require('./lib/config-keys.json').keys.filter((k) => k.page).map((k) => k.page), ...CLIP_PAGES].map((page) => [page.path, page]));
 const TRACKER_OPTIONS = PAGE_SETTINGS.get('commit.tracker').options;
 const TRACKER_LABELS = Object.fromEntries(TRACKER_OPTIONS.map((o) => [o.value, o.label]));
 const TRACKER_HELP = Object.fromEntries(TRACKER_OPTIONS.map((o) => [o.value, o.help]));
@@ -4327,7 +4342,22 @@ function cmdVault(args) {
   return tell(rc, { connected, error: connected ? 'the vault is connected, but the search does not hold the notes yet' : choice.error });
 }
 
+function cmdUiLook(args) {
+  const port = uiServiceLib.installedPort();
+  if (!args.look || !args.to || args.port !== null || args.agui || args.service || args.readOnly) {
+    console.error("himmelctl: ui: a picture needs --look <view> and --to <file.png>, and nothing else, such as: himmelctl ui --look 'status?view=workflow' --to workflow.png");
+    return 2;
+  }
+  if (port === null || !which('bun')) {
+    console.error(`himmelctl: ui: ${port === null ? 'the always-on page is not installed (himmelctl ui --service install)' : 'bun is required (https://bun.sh)'}`);
+    return 1;
+  }
+  const r = spawnSync('bun', [path.join(repoRoot(), 'scripts', 'config-ui', 'look.ts'), String(port), args.look, args.to], { stdio: 'inherit' });
+  return r.status === null ? 1 : r.status;
+}
+
 function cmdUi(args) {
+  if (args.look || args.to) return cmdUiLook(args);
   if (args.service && args.readOnly) {
     console.error('himmelctl: ui: --read-only does not apply to --service: the installed unit would start the server without it. Run `himmelctl ui --read-only` in the foreground.');
     return 2;
@@ -5832,7 +5862,60 @@ function configKeys(text) {
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const { dig, setLeaf, dropLeaf } = lunaConfigLib;
-const shown = (value) => (value === undefined || value === '' ? '(unset)' : typeof value === 'string' ? value : JSON.stringify(value));
+const shown = (value) => (value === undefined || value === '' ? '(unset)' : typeof value === 'string' && !value.includes('\n') ? value : JSON.stringify(value));
+
+const isClipPath = (dotted) => CLIP_PAGES.some((page) => page.path === dotted);
+const NO_VAULT = 'No vault is set. Choose one first.';
+
+function clipVault() {
+  const vault = confValue('LUNA_VAULT_PATH').value;
+  return vault && fs.existsSync(vault) ? vault : null;
+}
+
+async function withClips(verb, dotted, run) {
+  const vault = clipVault();
+  if (!vault) {
+    console.error(`himmelctl: config ${verb}: ${NO_VAULT} himmelctl config set luna.vaultPath <folder>`);
+    return 2;
+  }
+  try {
+    console.log(await run(vault));
+    return 0;
+  } catch (e) {
+    console.error(`himmelctl: config ${verb}: ${e.message}`);
+    return 2;
+  }
+}
+
+async function changeClip(vault, name, dryRun, write) {
+  const from = (await clipConfigLib.own(vault, name)) || null;
+  const file = await write();
+  if (!dryRun) settingsHistoryLib.record([{ name, layer: 'vault', vault, from, to: await clipConfigLib.own(vault, name) }]);
+  return file;
+}
+
+async function clipRow(name) {
+  const vault = clipVault();
+  if (!vault) return { value: null, layer: 'default', blocked: NO_VAULT };
+  try {
+    return await clipConfigLib.read(vault, name);
+  } catch (e) {
+    return { value: null, layer: 'vault', blocked: `${e.message}. Repair the file first.` };
+  }
+}
+
+function clipPage(name, got) {
+  const page = PAGE_SETTINGS.get(name);
+  const options = page.options && page.options.map((o) => (got.blocked ? { ...o, blocked: got.blocked } : o));
+  return { page: { ...page, ...(options ? { options } : {}), ...(got.default ? { default: got.default } : {}), ...(got.from ? { from: got.from } : {}), ...(got.broken ? { broken: got.broken } : {}), ...(got.blocked && !options ? { blocked: got.blocked } : {}) }, choice: got.value };
+}
+
+async function addClips(match, add, json) {
+  for (const { path: name, explanation } of CLIP_PAGES.filter((page) => match(page.path))) {
+    const got = await clipRow(name);
+    add(name, got.value, got.layer, { explanation, ...(json ? clipPage(name, got) : { blocked: got.blocked ?? got.broken }) });
+  }
+}
 
 function guardRegistry() {
   return JSON.parse(fs.readFileSync(path.join(repoRoot(), 'scripts', 'guardrails', 'guards.json'), 'utf8'));
@@ -5887,6 +5970,12 @@ async function cmdConfigGetPath(keys) {
     console.log(`${dotted}: ${shown(got.value)} (layer: ${got.layer})`);
     return 0;
   }
+  if (isClipPath(dotted)) {
+    return withClips('get', dotted, async (vault) => {
+      const got = await clipConfigLib.read(vault, dotted);
+      return `${dotted}: ${shown(got.value ?? undefined)} (layer: ${got.layer})${got.broken ? `\n    ${got.broken}` : ''}`;
+    });
+  }
   if (isBehaviourPath(keys)) return cmdConfigGet(keys);
   const target = await registryTarget(keys);
   if (!lunaConfigLib.pathSpec(keys) || (target && !target.known)) {
@@ -5910,6 +5999,7 @@ function printConfigRow(row) {
   const guard = row.tier ? ` tier=${row.tier} mustRun=${row.mustRun}` : '';
   console.log(`${row.path}: ${shown(row.value === null ? undefined : row.value)} (layer: ${row.layer})${guard}${row.protected || row.operatorOnly ? ' [operator-only]' : ''}`);
   if (row.explanation) console.log(`    ${row.explanation}`);
+  if (row.blocked) console.log(`    ${row.blocked}`);
 }
 
 function unsetMeans(name) {
@@ -5964,7 +6054,7 @@ async function cmdConfigList(prefix, args) {
   const hardGuards = !want || match(REGISTRY_PREFIXES.guard) || want === REGISTRY_PREFIXES.guard
     ? registry.guards.length - workflow.length : 0;
 
-  for (const section of lunaConfigLib.sections()) {
+  for (const section of lunaConfigLib.sections().filter((s) => s.kind !== 'clips')) {
     if (section.kind === 'registry') continue;
     if (section.kind === 'upperScalars') {
       const scalars = isObject(inspected.doc.policy) ? inspected.doc.policy : {};
@@ -5998,6 +6088,7 @@ async function cmdConfigList(prefix, args) {
     }
     if (match(section.path)) fromDoc(section.path);
   }
+  await addClips(match, add, args.json);
   for (const name of [...PLAIN_KEYS.keys()].filter(match)) {
     const got = confValue(name);
     add(name, got.value, got.layer, { protected: false, operatorOnly: true, ...confFacts(name) });
@@ -6104,12 +6195,16 @@ function cmdConfigSetAny(keys, text, args) {
     }
     return writeConfigVar('HIMMEL_INITIATIVE', text, args, confTargets('HIMMEL_INITIATIVE', args)) ? 0 : 1;
   }
-  if (isBehaviourPath(keys)) {
-    if (args.json) {
-      console.error(`himmelctl: config set: --json does not apply to ${dotted}`);
-      return 2;
-    }
-    return cmdConfigSet(keys, text, args);
+  if (args.json && (isBehaviourPath(keys) || isClipPath(dotted))) {
+    console.error(`himmelctl: config set: --json does not apply to ${dotted}`);
+    return 2;
+  }
+  if (isBehaviourPath(keys)) return cmdConfigSet(keys, text, args);
+  if (isClipPath(dotted)) {
+    return withClips('set', dotted, async (vault) => {
+      const file = await changeClip(vault, dotted, args.dryRun, () => clipConfigLib.set(vault, dotted, text, args));
+      return `${args.dryRun ? 'DRY: ' : ''}${dotted} -> ${shown(text)} (${args.dryRun ? 'would write' : 'written'} to ${file})`;
+    });
   }
   const spec = lunaConfigLib.pathSpec(keys);
   if (!spec) {
@@ -6149,6 +6244,13 @@ function cmdConfigReset(keys, args) {
     }
     return 0;
   }
+  if (isClipPath(dotted)) {
+    return withClips('reset', dotted, async (vault) => {
+      if ((await clipConfigLib.own(vault, dotted)) === null) return `${dotted} is not set`;
+      if (args.dryRun) return `DRY: remove ${dotted}`;
+      return `${dotted} removed (from ${await changeClip(vault, dotted, false, () => clipConfigLib.reset(vault, dotted))})`;
+    });
+  }
   if (isBehaviourPath(keys)) {
     console.error(`himmelctl: config reset: ${dotted} has no reset; use 'himmelctl config set'`);
     return 2;
@@ -6174,30 +6276,30 @@ function cmdConfigReset(keys, args) {
   return writeConfigDoc('reset', dotted, (doc) => { dropLeaf(doc, keys); }, args, `${dotted} removed`);
 }
 
-function printChoices(withOptions) {
+async function printChoices(withOptions) {
   let section = '';
   for (const [name, page] of PAGE_SETTINGS) {
     if (page.section !== section) {
       section = page.section;
-      console.log(`\n${section}, for the project in this folder`);
+      console.log(`\n${section}, ${isClipPath(name) ? 'for every project that uses your vault' : 'for the project in this folder'}`);
     }
-    printConfigRow({ path: name, ...confValue(CONF_GET_KEYS[name]), ...confFacts(CONF_GET_KEYS[name]) });
+    printConfigRow({ path: name, ...(isClipPath(name) ? { ...await clipRow(name), explanation: page.explanation } : { ...confValue(CONF_GET_KEYS[name]), ...confFacts(CONF_GET_KEYS[name]) }) });
     for (const o of withOptions ? page.options || [] : []) console.log(`      ${o.value}: ${o.label}. ${o.help}`);
   }
 }
 
-function cmdConfigHelp() {
+async function cmdConfigHelp() {
   console.log(`himmelctl config list [<prefix>]        every setting, its value and where the value comes from
 himmelctl config get <name>             one setting
 himmelctl config set <name> <value>     change it
 himmelctl config reset <name>           back to what Himmel comes with
 himmelctl config history                what was changed, when, and from where
 himmelctl config put-back <id>          write the old value of one line of the history again, after a question`);
-  printChoices(true);
+  await printChoices(true);
   return 0;
 }
 
-function cmdConfigHandoff() {
+async function cmdConfigHandoff() {
   const r = uiServiceLib.url('config');
   if (r.ok) {
     console.log(`Configure himmel in the UI: ${r.lines[0]}`);
@@ -6206,27 +6308,29 @@ function cmdConfigHandoff() {
   }
   console.log('Scripts can still use `himmelctl config list|get|set|reset`; they read and write the same settings the UI shows.');
   console.log('What each choice means: `himmelctl config help`');
-  printChoices();
+  await printChoices();
   return 0;
 }
 
-function putBackProblem(line, name) {
+function putBackProblem(line, name, vault = clipVault()) {
   if (line.secret) return 'a key or password is never written down, so the old one is not here; save it again';
   if (line.tooLong) return 'the old value was too long to be written down';
   if (line.project && !fs.existsSync(line.project)) return `the project ${line.project} is not there any more`;
   if (line.layer === 'lanes') return line.from ? '' : 'a lane has no reset; switch it on or off';
+  if (line.layer === 'vault' && isClipPath(name)) return line.vault === vault ? '' : `it belongs to the vault ${line.vault}, which is not the one that is set now`;
   const known = line.layer === 'config' ? line.name !== 'version' && lunaConfigLib.pathSpec(line.keys) : behaviourConfigLib.LAYERS.includes(line.layer) && confKeyOf(name.split('.'));
   return known ? '' : 'Himmel does not offer this setting any more';
 }
 
 function historyRows() {
+  const vault = clipVault();
   return settingsHistoryLib.read().map((line) => {
     const name = PATH_OF.get(line.name) || line.name;
-    const { title, section, item, options = [] } = PAGE_SETTINGS.get(name) || {};
-    const label = (value) => options.find((o) => o.value === choiceOf(name, value))?.label;
+    const { title, section, item, options = [], input } = PAGE_SETTINGS.get(name) || {};
+    const label = (value) => input === 'lines' ? (value ? 'Your own' : undefined) : options.find((o) => o.value === choiceOf(name, value))?.label;
     const { keys, ts, ...facts } = line;
     return { ...facts, time: ts, path: name, title, section, item, fromLabel: label(line.from), toLabel: label(line.to),
-      protected: line.layer === 'config' && lunaConfigLib.isProtectedPath(line.name), canPutBack: putBackProblem(line, name) === '' };
+      protected: line.layer === 'config' && lunaConfigLib.isProtectedPath(line.name), canPutBack: putBackProblem(line, name, vault) === '' };
   });
 }
 
@@ -6239,7 +6343,7 @@ function cmdConfigHistory(args) {
   if (rows.length === 0) console.log('No setting was changed since Himmel keeps this history.');
   for (const row of rows) {
     const change = row.secret || (row.tooLong ? 'changed (too long to show)' : `${shown(row.from ?? undefined)} -> ${shown(row.to ?? undefined)}`);
-    const where = { project: `project ${row.project}`, 'project-local': `only you, in the project ${row.project}`, key: 'key or password' }[row.layer] || 'this computer';
+    const where = { project: `project ${row.project}`, 'project-local': `only you, in the project ${row.project}`, key: 'key or password', vault: 'your vault' }[row.layer] || 'this computer';
     console.log(`${row.id}  ${new Date(row.time).toLocaleString('sv-SE')}  ${row.path}: ${change}  (${where}, ${row.source === 'page' ? 'from the page' : 'himmelctl config'})`);
   }
   return 0;
@@ -6253,7 +6357,7 @@ async function cmdConfigPutBack(id, { yes, dryRun }) {
     console.error(`himmelctl: config put-back: ${problem}`);
     return 2;
   }
-  console.log(`${name} goes back to ${line.wasDefault ? 'its default' : shown(line.from ?? undefined)}, ${line.project ? `for the project ${line.project}${line.layer === 'project' ? '' : ', only for you'}` : 'for this computer'}`);
+  console.log(`${name} goes back to ${line.wasDefault ? 'its default' : shown(line.from ?? undefined)}, ${line.project ? `for the project ${line.project}${line.layer === 'project' ? '' : ', only for you'}` : line.layer === 'vault' ? 'in your vault' : 'for this computer'}`);
   if (dryRun) return 0;
   if (!yes && !/^y(es)?$/i.test((await askLineSafe('Write it? [y/N] ')).trim())) {
     console.error('himmelctl: config put-back: not confirmed, nothing written');
@@ -6265,7 +6369,7 @@ async function cmdConfigPutBack(id, { yes, dryRun }) {
       : writeConfigDoc('set', name, (doc) => { setLeaf(doc, line.keys, line.from); }, {}, `${name} -> ${shown(line.from)}`);
   }
   if (line.project) process.chdir(line.project);
-  const args = line.layer === 'lanes' ? {} : { layer: line.layer };
+  const args = ['lanes', 'vault'].includes(line.layer) ? {} : { layer: line.layer };
   return line.from === null ? cmdConfigReset(name.split('.'), args) : cmdConfigSetAny(name.split('.'), choiceOf(name, line.from), args);
 }
 
@@ -6283,7 +6387,7 @@ async function cmdConfig(argv) {
     const a = words.shift();
     if (a === '--dry-run') { args.dryRun = true; continue; }
     if (a === '--layer') args.layer = words.shift() || '';
-    if (a.indexOf('--') === 0) { seen.push(a); continue; }
+    if (/^--(?!-)\S*$/.test(a)) { seen.push(a); continue; }
     positional.push(a);
   }
   const action = positional[0];

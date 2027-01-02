@@ -11,7 +11,7 @@ together is on [Settings & configuration](configuration.md).
 - **Settings** live in two files in your home folder: `~/.himmel/himmel.conf`
   for how Himmel behaves, and `~/.himmel/config.json` for the policy of its
   gates and the rest. A project can also carry `.himmel/project.conf`, which
-  everybody who works on it shares.
+  everybody who works on it shares. The settings for clips live in your vault.
 - **Keys and tokens never go into these files.** They go into the keyring of
   your system: the login Keychain on a Mac, the Secret Service on Linux. From
   your Himmel checkout, `scripts/lib/himmel-secrets put JIRA_API_TOKEN` asks for
@@ -155,6 +155,28 @@ code 3.
 
 <!-- config-lines:end -->
 
+## Settings in your vault
+
+These belong to the vault, so they count for every project that uses it. They need a
+vault: set `luna.vaultPath` first. A file that is a link is never changed.
+
+<!-- config-clips:start -->
+
+| Setting | What it does | Values | Stored as |
+| --- | --- | --- | --- |
+| `clips.all` | on: pages and posts become notes in the vault. off: nothing new is saved or fetched. | `on`, `off` | `.clip-settings.json` in your vault |
+| `clips.browser` | on: Himmel completes what the browser saved. off: it leaves those notes as they are. | `on`, `off` | `.clip-settings.json` in your vault |
+| `clips.telegram` | on: a link sent to the Telegram bot becomes a note. off: the bot says that it did not save it. | `on`, `off` | `.clip-settings.json` in your vault |
+| `clips.x` | on: posts on X are saved and read. off: neither. | `on`, `off` | `.clip-settings.json` in your vault |
+| `clips.reddit` | on: posts on Reddit are saved and read. off: neither. | `on`, `off` | `.clip-settings.json` in your vault |
+| `clips.repos` | on: code projects are saved and looked up. off: neither. | `on`, `off` | `.clip-settings.json` in your vault |
+| `clips.form.page` | Your own form for the note of a page that the Telegram bot saves. Unset means Himmel's own form. | text, up to 3000 characters from the page | `.clip-templates/page.md` in your vault |
+| `clips.form.x` | Your own form for the note of a post on X that the Telegram bot saves. Unset means Himmel's own form. | text, up to 3000 characters from the page | `.clip-templates/x.md` in your vault |
+| `clips.form.reddit` | Your own form for the note of a post on Reddit that the Telegram bot saves. Unset means Himmel's own form. | text, up to 3000 characters from the page | `.clip-templates/reddit.md` in your vault |
+| `clips.form.repos` | Your own form for the note of a code project on GitHub that the Telegram bot saves. Unset means Himmel's own form. | text, up to 3000 characters from the page | `.clip-templates/repos.md` in your vault |
+
+<!-- config-clips:end -->
+
 ## Settings in config.json
 
 They are stored in `~/.himmel/config.json`, under the name in the first column. A
@@ -228,7 +250,6 @@ T3 Code that you open and type in yourself counts as your own.
 | `bridge.whisper.modelPath` | Part of `bridge.whisper`. | text | not set |
 | `jira.sectorAreas` | Your own list of areas, once you change the recommended ones. | a list of texts with `--json` | not set |
 | `policy.peer_taint_scope` | Which sessions the peer-taint gate binds. | `off`, `all`, or a list of projects with `--json` | not set |
-| `policy.specSignerPolicy` | Who signs routine specs: chief-default, explicit-only or always-operator. | `chief-default`, `explicit-only`, `always-operator` | not set |
 | `t3` | T3 Code instance settings. | an object with `--json`, or one entry as `t3.<name>` | see its parts |
 | `t3.instance_allowlist` | Part of `t3`. | a list of texts with `--json` | not set |
 | `t3.instance_narrow` | Part of `t3`. | a list of texts with `--json` | not set |
@@ -336,6 +357,6 @@ The last column has the name that is read today;
 
 <!-- config-features:start -->
 
-Himmel has no feature switch of this kind today, so there is no name to set.
+`on` or `off`, protected: `features.ui_look`.
 
 <!-- config-features:end -->

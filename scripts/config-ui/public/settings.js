@@ -1,6 +1,8 @@
 // settings.js: the settings as the page holds them until Save, and the one way every setup page saves them.
 // The page knows no single setting: names, words and choices come from the server, which reads `himmelctl config list`.
-export const labelOf = (row, value) => (row.page.options || []).find((o) => o.value === value)?.label ?? value ?? "Not set";
+const isForm = (row) => row?.page.input === "lines";
+const formLabel = (row, value) => (row.page.blocked ? "Not available" : value !== null && value !== row.page.default ? "Your own" : row.page.from ?? "Himmel's own");
+export const labelOf = (row, value) => isForm(row) ? formLabel(row, value) : (row.page.options || []).find((o) => o.value === value)?.label ?? value ?? "Not set";
 /** What holds now: the saved value, else the default. */
 export const holds = (row) => row.choice ?? row.page.default ?? null;
 export const AS_ALL = "As for all projects";
@@ -26,16 +28,22 @@ export function shown(row, project, changes) {
 export function choose(changes, row, project, value, title) {
   const rest = changes.filter((c) => c.project !== project || c.path !== row.path), now = shown(row, project, rest);
   const next = project !== null && value === now.common ? null : value, was = project === null ? holds(row) : isOwn(row) ? row.choice : null;
-  if (next === was) return rest;
+  if (next === was || (next === null && project === null && row.choice === null)) return rest;
   const say = (v) => (v === null && project !== null ? AS_ALL : labelOf(row, v ?? row.page.default));
   const ask = (row.page.options || []).find((o) => o.value === next)?.ask;
-  return [...rest, { project, path: row.path, item: row.page.item, title, value: next, back: project === null ? row.choice : was, from: say(was), to: say(next), ...(ask ? { ask } : {}) }];
+  return [...rest, { project, path: row.path, item: row.page.item, title, value: next, back: project === null ? row.choice : was, from: say(was), to: isForm(row) && say(was) === say(next) ? "Changed" : say(next), ...(ask ? { ask } : {}) }];
+}
+
+/** What the text in the field of a form means: empty or Himmel's own text takes the user's form away. */
+export function typedForm(row, text) {
+  const form = text.trim();
+  return !form || form === row.page.default ? null : form === row.choice ? form : text;
 }
 
 /** An old value of the history as a change that waits for Save. view: the project that is shown, which is what the row speaks of; what holds now in another one is not known. */
 export function putBack(changes, line, row, view) {
   const project = line.projectName ?? null, none = project === null ? "Himmel's default" : AS_ALL;
-  const value = line.fromLabel ? row?.page.options?.find((o) => o.label === line.fromLabel)?.value : null;
+  const value = isForm(row) ? line.from : line.fromLabel ? row?.page.options?.find((o) => o.label === line.fromLabel)?.value : null;
   const now = row && shown(row, view, []), from = now && (project === null ? labelOf(row, now.common) : project !== view ? undefined : now.own ? labelOf(row, now.value) : AS_ALL);
   return [...changes.filter((c) => c.id !== line.id && (c.project !== project || c.path !== line.path)),
     { id: line.id, project, ...(line.layer === "project-local" ? { person: true } : {}), path: line.path, item: line.item, title: line.item ?? line.title ?? line.path, value: value ?? null, from, to: line.fromLabel ?? line.from ?? none }];
@@ -48,7 +56,7 @@ export function undoOf(before, after, results) {
   for (const was of before) {
     const now = after.find((r) => r.path === was.path);
     if (!now || (!saved.includes(was.path) && now.choice === was.choice && now.layer === was.layer)) continue;
-    undo[was.path] = was.choice !== null && (was.layer === now.layer || written.includes(was.layer)) ? was.choice : null;
+    undo[was.path] = was.choice !== null && (now.choice === null || was.layer === now.layer || written.includes(was.layer)) ? was.choice : null;
   }
   return undo;
 }

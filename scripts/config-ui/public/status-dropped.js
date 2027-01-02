@@ -86,10 +86,11 @@ export function dropsFor(rows, pieces, version, rest = true) {
   const seen = new Set(), named = namedBy(rows);
   const same = (p) => (p.ticket ? `${p.ticket}\n${p.version}\n${p.text}` : p.id);
   const open = pieces.filter((p) => p.state !== "letgo" && !seen.has(same(p)) && seen.add(same(p)));
-  const first = (p) => rows.find((r) => r.keys.includes(p.ticket));
+  const first = new Map(rows.toReversed().flatMap((r) => r.keys.map((k) => [k, r]))), byRow = new Map(rows.map((r) => [r, []]));
+  for (const p of open) if (p.ticket) byRow.get(first.get(p.ticket))?.push(p);
   const here = (p) => version === undefined || version === null || p.version === version || (!p.ticket && p.version === "none");
   return {
-    under: (row) => open.filter((p) => p.ticket && first(p) === row).map((p) => `Dropped: ${p.text} (${STATES[p.state][1]})`),
+    under: (row) => byRow.get(row).map((p) => `Dropped: ${p.text} (${STATES[p.state][1]})`),
     rest: rest ? open.filter((p) => !named.has(p.ticket) && here(p)).map(rowOf) : [],
   };
 }
