@@ -154,8 +154,15 @@ nothing. Each finding goes once to the running chief's T3 thread (the active
 primary T3 chief in `chief-target.sh`'s registry, sent with `t3-send.sh`), again
 only when it changes or comes back, and a second message says when it is over.
 What cannot be sent is kept, tried again, and shown by `himmel-doctor`;
-a finding that clears before it could be sent is only logged. A
-check that cannot be read
+a finding that clears before it could be sent is only logged.
+
+A stuck pull request goes first to the T3 thread that made it. The chief hears of it
+only when that thread is settled or gone, or when it is still stuck on the same
+version after 60 minutes, and then of all of them in one message. Another trouble on
+the same version is no new message, and only a chief who had heard of it is told when
+it is over.
+
+A check that cannot be read
 three times in a row is a finding of its own. The Google check needs
 `GCP_WORKER_PROJECT` set in the shell that runs `arm`, and it cannot tell a
 machine in use from a forgotten one, so it names every long-running machine with
