@@ -115,7 +115,7 @@ function open(answers: { error?: string } = {}) {
   };
   const post = async (path: string, b: { args?: { vault: string } }) => {
     sent.push([path, b]);
-    if (path.endsWith("/run") && !answers.error) connected = { vault: `${HOME}/Notebook`, folder: "", read: [], also: [], team: false, pull: false, sessions: true, weekly: false, search: false };
+    if (path.endsWith("/run") && !answers.error) connected = connected ? null : { vault: `${HOME}/Notebook`, folder: "", read: [], also: [], team: false, pull: false, sessions: true, weekly: false, search: false };
     return { ok: true, j: path.endsWith("/run") ? { runId: "r" } : { previewId: "p", plan: {} } };
   };
   const ui = lunaPage({ get, post, paint: () => painted.push(ui.group()?.items[0].body ?? ""), every: 1 });
@@ -137,6 +137,7 @@ test("one click on Save previews and runs the step, and the page then shows what
   press({ luna: "save" });
   await settled();
   expect(sent[2][1]).toMatchObject({ step: "vault.disconnect", args: {} });
+  expect(last()).toContain("Luna is off for game.");
 });
 
 test("a step that fails says why and keeps what was picked", async () => {

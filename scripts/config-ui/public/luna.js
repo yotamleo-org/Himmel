@@ -78,7 +78,8 @@ export function lunaGroup(data, c, status = {}) {
   const save = () => {
     if (status.state === "saving") return part("saving", `<p role="status"><b>Saving…</b> ${esc(status.text ?? "")}</p>`, button("save", "Saving…", true, true));
     if (status.state === "failed") return part("failed", `<p role="status"><b>${now ? "Not everything was saved." : "Nothing was saved."}</b> ${esc(status.text)}</p>`, button("save", "Save again", true) + button("discard", "Discard"));
-    if (!now && status.state !== "saved") return start();
+    if (!now && status.state === "saved") return part("saved", `<p role="status"><b>Luna is off for ${esc(data.project)}.</b> All notes stay where they are.</p>`, "");
+    if (!now) return start();
     if (changes.length > 0) return part("changed", `<details><summary><b>${changes.length} change${changes.length > 1 ? "s" : ""}, not saved yet:</b> ${changes.map(([n]) => n).join(", ")}</summary><ul>${list()}</ul></details>`, button("save", "Save", true) + button("discard", "Discard"));
     if (status.state === "saved") return part("saved", `<p role="status"><b>Saved.</b> New sessions in ${esc(data.project)} use it. Sessions that are open now keep the old settings.</p>`, "");
     return part("clean", "", `${button("save", "Save", true, true)}<p role="status">Nothing to save.</p>`);
