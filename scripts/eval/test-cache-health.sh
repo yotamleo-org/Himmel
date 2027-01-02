@@ -78,6 +78,12 @@ ok = m["schema"]==1 and set(m["roles"])=={"console","worker","subagent","bridge"
 sys.exit(0 if ok else 1)' "$STATE/metrics.json" && pass "metrics schema + deduped per-role numbers" || fail "metrics.json content wrong"
 [ "$(( $(wc -l < "$STATE/history.jsonl") ))" = 1 ] && pass "history has one row" || fail "history rows"
 
+sed -e 's/"type":"assistant"/"type":"assistant","forkedFrom":{"sessionId":"l1"}/' -e 's/N12/N14/' "$R/l1.jsonl" > "$R/fork.jsonl"
+set_fixture_mtime "$NOW" "$R/fork.jsonl"
+python3 -I "$PY" check --root "$R" --state-dir "$STATE" --now "$NOW" --dry-run > "$W/fork.json" 2>/dev/null
+check "a request copied into a forked session counts once" "1 6000012 12000024" "$(jq -r '"\(.roles.worker.sessions) \(.roles.worker.tokens) \(.overall.tokens)"' "$W/fork.json")"
+rm -f "$R/fork.jsonl"
+
 rm -f "$W/sent"
 python3 -I "$W/gen.py" "$R" "$NOW" 900000 100000
 run; check "crossing run exits 0" 0 $?

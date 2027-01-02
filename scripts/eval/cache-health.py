@@ -16,7 +16,7 @@ means a read of that file. report and --dry-run read it, never write.
 
 Metrics (see docs/internals/cache-health.md for the metrics.json schema):
   hit = cache_read / (cache_read + cache_creation + input), rows deduped by
-  message id. Per role (chief, worker, subagent, bridge, other), over a RECENT
+  message id, a forked session's copies of its parent's rows left out. Per role (chief, worker, subagent, bridge, other), over a RECENT
   window (default 24h) and a BASELINE window (the 7 days before it).
 
 Alert rules (every default is a flag):
@@ -93,7 +93,7 @@ def parse_session(path):
                     continue
                 m = d.get("message") or {}
                 u = m.get("usage")
-                if not u or m.get("model") == "<synthetic>":
+                if not u or m.get("model") == "<synthetic>" or d.get("forkedFrom"):
                     continue
                 mid = m.get("id") or d.get("uuid")
                 if mid in seen:

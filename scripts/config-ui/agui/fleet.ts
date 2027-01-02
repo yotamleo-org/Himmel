@@ -7,6 +7,7 @@ import { basename, dirname, join } from "node:path";
 import { deserialize, serialize } from "node:v8";
 import { Database } from "bun:sqlite";
 import { openReadOnly } from "../../state/open-readonly.mjs";
+import { isCopied } from "../../usage/copied-calls.mjs";
 import { agentState, initialView, reduceInto, type View } from "../agui-web/src/reducer.ts";
 import type { T3Counts, T3Node, T3Role, T3Tree } from "../agui-web/src/fleet-model.ts";
 import { createJournalMapper, journalIds, SUITE } from "./journal-mapper.ts";
@@ -95,9 +96,11 @@ function tallyAdd(t: Tally, seen: Set<string>, line: string): void {
   const u = r?.type === "assistant" ? r.message?.usage : undefined, id = r?.message?.id;
   if (!u || typeof u !== "object" || typeof id !== "string" || seen.has(id)) return;
   seen.add(id);
-  t.calls++;
-  t.input += count(u.input_tokens); t.output += count(u.output_tokens);
-  t.cacheRead += count(u.cache_read_input_tokens); t.cacheCreate += count(u.cache_creation_input_tokens);
+  if (!isCopied(r)) {
+    t.calls++;
+    t.input += count(u.input_tokens); t.output += count(u.output_tokens);
+    t.cacheRead += count(u.cache_read_input_tokens); t.cacheCreate += count(u.cache_creation_input_tokens);
+  }
   if (r.isSidechain !== true) t.resident = count(u.input_tokens) + count(u.cache_read_input_tokens) + count(u.cache_creation_input_tokens);
 }
 function tallyOf(lines: string[]): Tally | null {

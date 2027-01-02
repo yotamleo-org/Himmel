@@ -85,6 +85,16 @@ has "synthetic-first-turn: the first real turn is counted" "$LAST_OUT" "session	
 scenario count-audit warm-start 0 first-turn
 has "count-audit: first-turn counts" "$LAST_OUT" "warm=2 cold=1"
 has "count-audit: first-turn read-ratio" "$LAST_OUT" "read-ratio: 66.8% over 553172 tokens"
+
+scenario forked-copy warm-start 0 first-turn
+has "forked-copy: each session starts with its own first request" "$LAST_OUT" "fork	warm	10	55000	2000"
+has "forked-copy: a request in both files counts once" "$LAST_OUT" "read-ratio: 73.9% over 138040 tokens"
+scenario forked-copy ttl-consistent 0 idle-gap
+has "forked-copy: a pause both files hold counts once" "$LAST_OUT" "cold-expected=1 cold-rewrote=1 warm-expected=1 warm-rewrote=0"
+scenario forked-copy not-invalidated 0 invalidation --event 2026-01-01T00:08:00Z --min-turns 1
+has "forked-copy: an event before the fork is judged in the parent only" "$LAST_OUT" "kept=1 invalidated=0"
+out=$(bash "$PROBE" summary "$FIX/forked-copy"/*.jsonl)
+eq "forked-copy: summary counts requests, tokens and rewrites once" "$(printf '%s' "$out" | jq -c '.fleet | [.sessions, .turns, .cache_read, .total_tokens, .rewrites.total]')" "[2,4,102000,138040,1]"
 scenario count-audit ttl-inconsistent 1 idle-gap
 has "count-audit: idle-gap counts" "$LAST_OUT" "cold-expected=3 cold-rewrote=2 warm-expected=4 warm-rewrote=1"
 has "count-audit: idle-gap read-ratio" "$LAST_OUT" "read-ratio: 66.8% over 553172 tokens"
