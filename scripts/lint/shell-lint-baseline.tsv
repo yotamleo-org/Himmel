@@ -760,7 +760,6 @@ templates/luna-second-brain/scripts/test-upgrade-pyresolve.sh	mktemp	1
 templates/luna-second-brain/scripts/test-upgrade.sh	mktemp	3
 templates/luna-second-brain/scripts/test-vault-git.sh	mktemp	1
 templates/luna-second-brain/scripts/upgrade.sh	mktemp	5
-templates/luna-second-brain/scripts/upgrade.sh	prim-atomic	1
 tests/fixtures/quota-gauge/atomicity-probe.sh	errexit	1
 tests/fixtures/quota-gauge/atomicity-probe.sh	mktemp	1
 marketplace/plugins/obsidian-triage/tools/ensure-deps.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check

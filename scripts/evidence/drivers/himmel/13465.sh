@@ -29,6 +29,8 @@ tree="$d/trees/arm/t1/A"
 { mkdir -p "$tree/.claude" && printf '{}\n' > "$tree/.claude/settings.json"; } || fail "no arm tree"
 for p in lean-skills himmel-ops handover pstack qmd graphify himmel-guard; do mkdir -p "$tree/marketplace/plugins/$p" || fail "no arm plugin"; done
 
+export CONTEXT_PROBE_ROUTE_MJS="$repo/scripts/lanes/route.mjs"
+
 calls() { if [ -f "$d/calls" ]; then wc -l < "$d/calls" | tr -d ' '; else echo 0; fi; }
 
 probe=(node "$d/copy/scripts/lanes/profile-context-probe.mjs" --profile no-such-profile)

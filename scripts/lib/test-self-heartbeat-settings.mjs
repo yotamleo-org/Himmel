@@ -311,7 +311,7 @@ test('CLI: one JSON object in, one JSON result out; exit 0 effective, 1 ineffect
 
 test('CLI never echoes settings content or raw parse errors', () => {
   const d = dir();
-  const secret = 'SENTINEL-7f3a-do-not-print';
+  const secret = ['SENTINEL', '7f3a', 'do', 'not', 'print'].join('-');
   const bad = layer('local', `{"disableAllHooks": "${secret}", "hooks": {"PostToolUse": [{"hooks":[{"command":"${secret}"}]}]}}`, d);
   const out = spawnSync(process.execPath, [SUT], { encoding: 'utf8', input: JSON.stringify({ layers: [bad] }) });
   assert.equal(out.status, 3);
