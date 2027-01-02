@@ -27,7 +27,7 @@ The tables list what else comes on top. "All three" means Claude, Codex and Anti
 | `user` | Your own everyday session | The same plugins as the `lean` plugin set: planning skills and library docs | Claude |
 | `bare` | The smallest session | Himmel's own plugins and no others. Your own tool servers still load | Claude |
 | `code` | Coding with language support | TypeScript and Python language servers, a code simplifier. The language servers must be installed on your computer | Claude |
-| `code-ui` | Work on a user interface | A browser the agent can drive | Claude, Antigravity |
+| `code-ui` | Work on a user interface | A browser the agent can drive | Claude |
 
 ### Pages, pictures and slides
 
@@ -65,7 +65,7 @@ A chief is a session that leads others: it hands out work and merges it. You sta
 | `worker` | Building, planning, reviewing and research | Antigravity |
 | `worker-docs` | Plans and documents | Claude, Antigravity |
 | `worker-eval` | Measuring and comparing | Claude, Antigravity |
-| `worker-e2e` | Checking in a real browser | Claude, Antigravity |
+| `worker-e2e` | Checking in a real browser | Claude |
 | `worker-vm` | Checking on a test machine | Claude, Antigravity |
 | `worker-gcp` | Checking on Google Cloud | Claude, Antigravity |
 | `lane-impl` | Building one handed-out piece | Claude, Antigravity |
@@ -74,9 +74,9 @@ A chief is a session that leads others: it hands out work and merges it. You sta
 The `worker-…` profiles for Claude have no tools for asking you questions or for scheduling jobs, because
 nobody sits in front of them.
 
-Some profiles have no entry of their own in T3 Code, because another entry has the same rights: Claude's
-`worker-eval`, `worker-gcp`, `worker-bus` and `worker-docs` use `worker-impl`; on Antigravity `lane-impl` and `lane-content` use
-`worker`, and so do `code-ui` and all the other `worker-…` profiles. Others have no entry because nobody
+Some profiles have no entry of their own in T3 Code, because another entry does their work: Claude's
+`worker-eval`, `worker-gcp`, `worker-bus` and `worker-docs` use `worker-impl`. On Antigravity `worker` does the work of
+`lane-impl`, `lane-content`, `code-ui` and all the other `worker-…` profiles, without a browser of its own. Others have no entry because nobody
 started them from the list: Claude's `bare`, `code`, `lane-content`, `chief-relay` and its `design-…` add-ons,
 Antigravity's three `design-…` add-ons, the add-on profiles generated for Codex, and `operator`.
 In a terminal every Claude profile works as before.
@@ -145,7 +145,8 @@ once Himmel's switch-off of the guard on T3 Code's settings file is in place; yo
 ### T3 Code: Claude, Codex and Antigravity
 
 In T3 Code each profile is one entry in the provider list, for example "Claude (design …)". Choose it
-when you start a thread. Only `maintainer-hooks` has no entry. Codex and Antigravity profiles exist only here: a plain `codex` or
+when you start a thread. The profiles without an entry are named [above](#a-chief-and-its-workers), and
+`maintainer-hooks` has none either until you ask for it. Codex and Antigravity profiles exist only here: a plain `codex` or
 Antigravity session in a terminal has no profile.
 
 If you installed Himmel into single projects, its entries are not in T3 Code: an update leaves the menu as it is until
