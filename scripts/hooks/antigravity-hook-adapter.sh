@@ -918,7 +918,7 @@ for path in sys.argv[1:]:
 '
 canon_part() {
     if gnu_canon -z -- "$@"; then printf 'whole\0'; return 0; fi
-    if gnu_canon -z -- / >/dev/null; then return 1; fi
+    if gnu_canon -- / >/dev/null; then return 1; fi
     printf 'again\0'
     python3 -I -c "$CANON_MANY_PY" "$@" 2>/dev/null && printf 'whole\0'
 }
