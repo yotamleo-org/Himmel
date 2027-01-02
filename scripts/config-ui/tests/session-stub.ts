@@ -15,5 +15,5 @@ export function sessionStub(dir: string) {
     });
     return (r.headers.get("set-cookie") ?? "").split(";")[0];
   };
-  return { env: keyring.env, cookie };
+  return { env: keyring.env, cookie, password };
 }
