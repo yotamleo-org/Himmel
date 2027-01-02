@@ -1,2 +1,3 @@
 # These checks say or deliver something once: a fall-back after the first run loses it. Never on the live list.
 detect-token-in-output      a run cut between its claim and its send leaves the operator without the message
+peer-taint-mark             a run cut before the marker is verified leaves the session restricted
