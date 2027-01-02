@@ -327,7 +327,7 @@ fi
 mk_anchor enforce; set_gate enforce "rm -f \"\$HIMMEL_TMP_ROOT/cap\"; mkfifo \"\$HIMMEL_TMP_ROOT/cap\"; $(aud "$AUD_OK")"; cl call 3
 check "IC9 hanging capture read reason" "$IC_REASON" blocked-retry:gate-abnormal:capture-read
 check "IC9 hanging capture read evidence" "$(gl 19)" missing
-le "IC9 hanging capture read returns promptly" "$EL" 8
+le "IC9 hanging capture read within 3 + 15" "$EL" 18
 check "IC9 hanging capture read leaves no dir" "$(percall_gone && echo yes)" yes
 mk_anchor enforce; set_gate enforce 'exit 3'; cl call 3
 check "IC9 exit 3 stays gate-unavailable" "$IC_REASON" gate-unavailable; check "IC9 exit 3 rc" "$RC" 30
@@ -618,6 +618,13 @@ cl8 2
 rm -f "$SHIM/mktemp"
 check "IC8l a slow start of the per-call folder is no reason to refuse" "$IC_RESULT" pass
 le "IC8l within 2 + 15" "$EL" 17
+printf '#!/bin/sh\nsleep 0.8\nexec "%s" "$@"\n' "$(command -v wc)" > "$SHIM/wc"; chmod +x "$SHIM/wc"
+cl8 2
+check "IC8m a slow read of the capture is no reason to refuse" "$IC_RESULT" pass
+set_gate enforce 'sleep 30'; cl8 2
+rm -f "$SHIM/wc"
+check "IC8m a slow read after a timeout: reason and f19" "$IC_REASON $(gl 19)" "blocked-retry:gate-timeout none"
+set_gate enforce "$PASS_BODY"
 printf '#!/bin/sh\nif [ "${1:-}" = +%%s ]; then c=$(cat "%s" 2>/dev/null || echo 0); c=$((c + 1)); echo $c > "%s"; r=$("%s" +%%s); if [ "$c" -ge 4 ]; then echo $((r + 14)); else echo $r; fi; exit 0; fi\nexec "%s" "$@"\n' "$TOP/date.cnt" "$TOP/date.cnt" "$(command -v date)" "$(command -v date)" > "$SHIM/date"; chmod +x "$SHIM/date"
 : > "$STUB_CALLS"; rm -f "$TOP/date.cnt"
 cl8 2

@@ -282,7 +282,7 @@ class StreamFixture(unittest.TestCase):
                     'echo "TICK workers=0 livestate=0 prs=none tails=none acts=none workerset=0 board=ok tracker=ok denials=0 capacity=FULL"\n')
         return entered, gate
 
-    def hand_over_busy(self, env, entered):
+    def hand_over_busy(self, env, entered, before=lambda: None):
         clock, begun = self.root / 'clock', time.monotonic()
 
         def set_clock(at):
@@ -292,6 +292,7 @@ class StreamFixture(unittest.TestCase):
         set_clock(begun)
         p, out = self.start(env=dict(env, CHIEF_WAIT_STREAM_TEST_CLOCK=str(clock)))
         self.until(entered.exists, seconds=20)
+        before()
         set_clock(max(time.monotonic(), begun + float(env['CHIEF_WAIT_STREAM_HARD_SEC'])))
         self.assertEqual(p.wait(timeout=30 * load_scale()), 0)
         self.assertIn('child=busy', out.read_text())
@@ -969,13 +970,14 @@ echo 'HANDLED close-wrapped'
         entered, gate = self.gated_tick()
         env = dict(self.env, CHIEF_WAIT_STREAM_SOFT_SEC='.2', CHIEF_WAIT_STREAM_HARD_SEC='.6',
                    CHIEF_WAIT_STREAM_ADOPT_SEC='0.001', CHIEF_WAIT_STREAM_REAP_MAX_SEC='1')
-        self.hand_over_busy(env, entered)
-        child = self.state()['child']
-        for fd in Path(f'/proc/{child}/fd').glob('*'):
-            try:
-                self.assertNotEqual(os.readlink(fd), str(self.path('stream.lock')))
-            except FileNotFoundError:
-                pass
+
+        def child_holds_no_lock():
+            for fd in Path(f"/proc/{self.state()['child']}/fd").glob('*'):
+                try:
+                    self.assertNotEqual(os.readlink(fd), str(self.path('stream.lock')))
+                except FileNotFoundError:
+                    pass
+        self.hand_over_busy(env, entered, before=child_holds_no_lock)
         self.until(lambda: self.path('stream.hung').exists(), seconds=20)
         again, replay = self.start()
         self.assertEqual(again.wait(timeout=30 * load_scale()), 1)
