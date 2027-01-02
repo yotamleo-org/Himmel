@@ -3473,16 +3473,17 @@ run_cases() {
     done
 }
 run_lanes() {
-    local lane c n log
+    local lane c began log
     for lane in 0 1 2 3; do
         (
-            n=0
             for c in "$@"; do
-                [ $((n % 4)) != "$lane" ] || run_cases "$c"
-                n=$((n + 1))
+                mkdir "$WORK/taken-$c" 2>/dev/null || continue
+                began=$SECONDS
+                run_cases "$c" 3>&-
+                echo "case $c: $((SECONDS - began)) s" >&3
             done
             : >"$WORK/lane$lane.finished"
-        ) >"$WORK/lane$lane.log" 2>&1 &
+        ) 3>&1 >"$WORK/lane$lane.log" 2>&1 &
     done
     wait
     for lane in 0 1 2 3; do
