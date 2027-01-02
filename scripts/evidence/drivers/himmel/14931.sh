@@ -49,7 +49,7 @@ case $? in
     0) echo "named in: $(printf '%s\n' "$hits" | sed 's#.*/##' | sort | paste -sd' ' -)"; fail "a file of the two plugins still names Bitbucket" ;;
     *) fail "the plugins cannot be read" ;;
 esac
-sentence="Himmel no longer works with Bitbucket and ignores this setting. To stop this line, remove FORGE=bitbucket or run git config --unset himmel.forge."
+sentence="Himmel no longer works with Bitbucket and ignores this setting. To stop this line, remove FORGE=bitbucket or run git config --unset himmel.forge (with --global if it is set for all projects)."
 git -C "$box/project" config himmel.forge bitbucket || fail "no setting"
 in_project() { (cd "$box/project" && HOME="$box" "$@" 2>&1); }
 . scripts/lib/forge.sh || fail "the host layer does not load"
