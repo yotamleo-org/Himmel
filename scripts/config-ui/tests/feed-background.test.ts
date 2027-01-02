@@ -1,7 +1,7 @@
 // the feed's probe progress, background loading and stale-while-revalidate, over the real server
 // with the stub reports (stub-himmelctl.js for the feed, stub-recorder.js + stub-cadence.sh for an action).
 import { test, expect, afterEach } from "bun:test";
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, unlinkSync, watch, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startServer, type ServerOpts } from "../server";
@@ -37,11 +37,13 @@ async function untilFeed(port: number) {
 }
 
 test("the service reads the report at its start, and the first visitor gets that one", async () => {
-  const { port, runs } = boot({}, { warm: true });
-  for (let i = 0; i < 200 && runs() === 0; i++) await Bun.sleep(50);
-  expect(runs()).toBe(1);
+  const dir = mkdtempSync(join(tmpdir(), "cfgui-warm-"));
+  dirs.push(dir);
+  const started = new Promise<void>((done) => { const w = watch(dir, () => { w.close(); done(); }); });
+  const { port } = boot({ STUB_FEED_COUNT: join(dir, "count") }, { warm: true });
+  await started;
   expect((await untilFeed(port)).r.status).toBe(200);
-  expect(runs()).toBe(1);
+  expect(readFileSync(join(dir, "count"), "utf8").split("\n").filter(Boolean).length).toBe(1);
 });
 
 test("a 202 names the step being probed, n of N, and comes back as soon as the step changes", async () => {

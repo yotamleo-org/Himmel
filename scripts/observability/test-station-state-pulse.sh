@@ -1078,10 +1078,11 @@ follow_new() {
     rm -rf "$G"; mkdir -p "$G"
     git init -q -b main "$G/up" && git -C "$G/up" config user.name t && git -C "$G/up" config user.email t@example.com
     up one a; git clone -q "$G/up" "$G/clone"
-    fresh; rm -f "$CFG"; echo "$(at "$G/up")" > "$PULSE_STATE_DIR/state-pulse-head"
+    fresh; rm -f "$CFG"; at "$G/up" > "$PULSE_STATE_DIR/state-pulse-head"
 }
 up() { echo "$1" > "$G/up/$2"; git -C "$G/up" add -A; git -C "$G/up" commit -q -m "$1"; }
 follow_run() { : > "$PULSE_CALLS"; PULSE_REPO="$G/clone" PULSE_GIT='' PULSE_SYNC="$W/sync-list" run_pulse; note="$(cat "$H/station_follow.json" 2>/dev/null)"; }
+# shellcheck disable=SC2016
 printf '#!/usr/bin/env bash\n[ "$1" != --files ] || { echo "sync-list $(git -C "$PULSE_REPO" rev-parse HEAD) $(paste -sd" " "$2")"; } >> "$PULSE_CALLS"\n' > "$W/sync-list"; chmod +x "$W/sync-list"
 
 follow_new; up two b; echo mine > "$G/clone/untracked"; follow_run
