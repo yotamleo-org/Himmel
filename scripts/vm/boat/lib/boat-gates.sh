@@ -10,8 +10,11 @@ BOAT_FORBIDDEN_ENV="ANTHROPIC_API_KEY OPENAI_API_KEY OPENROUTER_API_KEY GITHUB_T
 BOAT_KEY_SHAPE_RE='sk-or-|sk-ant-|sk-proj-|ghp_|gho_|ghs_|ghu_|github_pat_|tskey-|AKIA[0-9A-Z]{8}|AIza[0-9A-Za-z_-]{20}|ATATT|xox[abprs]-|BEGIN [A-Z ]*PRIVATE KEY|(boat|box)_[A-Za-z0-9_-]{16,}'
 
 boat_epoch() {
-    [[ "$1" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$ ]] || return 1
-    date -d "$1" +%s 2>/dev/null # gnu-ok: the boat driver runs on the Linux station only
+    local moment IFS=$'\n'
+    for moment in "$@"; do
+        [[ "$moment" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$ ]] || return 1
+    done
+    date -f - +%s <<<"$*" 2>/dev/null # gnu-ok: the boat driver runs on the Linux station only
 }
 
 boat_env_refusal() {
@@ -90,8 +93,8 @@ boat_plan_limits() {
 }
 
 boat_gate_records() {
-    local f rows date row epoch
-    local -a files=()
+    local f rows date row epoch epochs
+    local -a files=() dates=() kept=()
     for f in "$BOAT_GATES_DIR"/*.json; do
         [ -f "$f" ] || continue
         files+=(--rawfile "file${#files[@]}" "$f")
@@ -111,9 +114,13 @@ boat_gate_records() {
             else error("bad record") end' 2>/dev/null)" || return 2
     [ -n "$rows" ] || return 0
     while IFS= read -r date && IFS= read -r row; do
-        epoch="$(boat_epoch "$date")" && [ "$epoch" -le "$BOAT_NOW" ] || return 2
-        printf '%s,"epoch":%s}\n' "${row%?}" "$epoch"
+        dates+=("$date") kept+=("$row")
     done <<<"$rows"
+    epochs="$(boat_epoch "${dates[@]}")" || return 2
+    for row in "${kept[@]}"; do
+        IFS= read -r epoch && [ "$epoch" -le "$BOAT_NOW" ] || return 2
+        printf '%s,"epoch":%s}\n' "${row%?}" "$epoch"
+    done <<<"$epochs"
 }
 
 boat_gate_latest() {
