@@ -521,7 +521,7 @@ if ! git rev-parse --verify -q "$base_ref" >/dev/null 2>&1; then
 fi
 
 gitd() { git --no-replace-objects -c core.fsmonitor=false -c core.untrackedCache=false "$@"; }
-cr_guarded="scripts/cr scripts/lib scripts/api-lane scripts/ledger scripts/peer-bridge/untaint.sh scripts/guardrails/lib.sh scripts/guardrails/phi-egress-lib.sh scripts/check-ci.sh scripts/ci/check-pr-body-local.sh scripts/handover/resolve-active-item.sh
+cr_guarded="scripts/cr scripts/lib scripts/api-lane scripts/ledger scripts/peer-bridge/untaint.sh scripts/guardrails/lib.sh scripts/guardrails/phi-egress-lib.sh scripts/check-ci.sh scripts/ci/check-pr-body-local.sh scripts/quality/testproof.py scripts/handover/resolve-active-item.sh
 scripts/ci/home-canary.sh scripts/ci/run-shell-tests.sh scripts/ci/live-witness.sh scripts/ci/suite-ledger.sh scripts/ci/impacted-selection.sh scripts/handover/fleet-slice-exec.sh scripts/verify/llm-health-budget.mjs scripts/lanes/model-price.mjs scripts/lanes/lib/model-prices.tsv
 scripts/eval/cr-ledger/cr_ledger_eval.py scripts/eval/lib/eval_runs.py
 scripts/handover/code-review.sh scripts/handover/own-review.py scripts/handover/record-review.sh scripts/handover/cr-scores.sh scripts/handover/cr-tune.sh scripts/handover/coderabbit-count.mjs scripts/handover/standards-cadence.sh scripts/handover/known-findings.sh scripts/handover/known-findings.json scripts/handover/critics.json scripts/handover/perspectives/evidence-claim.md scripts/handover/perspectives/outside-security.md scripts/handover/install-cr-gate.sh scripts/handover/set-impl-family.sh scripts/handover/blast-scope.cjs scripts/handover/critic-pair.cjs scripts/handover/single-family.sh scripts/handover/claude-floor.mjs

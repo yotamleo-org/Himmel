@@ -17,7 +17,7 @@ approval of the chief, or of the user where there is no chief. Not seen: a unit 
 a shell test; a language other than JavaScript, TypeScript, Python and Go.
 
 A test got weaker when the tests of the change have fewer lines with a check than before, or an older test is now skipped.
-It needs a line "Weaker test, because <reason>". A change that also removes a file of the product needs none. Not seen: a
+It needs a line "Weaker test, because <reason>". A test that names a file of the product which the change removes needs none. Not seen: a
 check that is only looser; a check that went while another one came; a shell test that skips itself.
 
 It never says "good": a test is "shown" or "not shown" with the reason.
@@ -50,12 +50,13 @@ NOT_OURS = re.compile(r"(^|/)(node_modules|vendor|testdata|[^/]*fixtures?|__fixt
 CHECK = re.compile(r"(?i)(^|[^a-z])(assert|expect|should|must|require|verify|check|contains|equals?|refuse[sd]?|fail|t\.(error|fatal)|has|hasnt|ok|bad)[a-z_]*\b")
 COMMENT = re.compile(r"\s*(#|//|/\*|\*|--|<!--)")
 SHOW = 30
-SCRIPT = (r"(?<![.\w])(spawn|spawnSync|exec|execSync|execFile|execFileSync|fork)\s*\(|Bun\.(spawn|\$)|\$`|\bfetch\(|https?\.(get|request)\b|\bpage\.|playwright|startServer|createServer|\.listen\(|supertest",
+SCRIPT = (r"(?<![.\w])(exec|fork)\s*\(|\b(spawn|spawnSync|execSync|execFile|execFileSync)\s*\(|child_process|Bun\.(spawn|\$)|\$`|\bfetch\(|https?\.(get|request)\b|\bpage\.|playwright|startServer|createServer|\.listen\(|supertest",
           r"^\s*(test|it)(\.\w+)*\s*\(", r"(from|require\(|import\(?)\s*[\"']\.")
-PYTHON = (r"subprocess\.|os\.system|Popen|urlopen|http\.client|requests\.|\bmain\(|TestClient|test_client|runpy|playwright", r"^\s*(async )?def test", r"^\s*(import|from)\s")
+PYTHON = (r"\bsubprocess\b|os\.system|Popen|urlopen|http\.client|requests\.|\bmain\(|TestClient|test_client|runpy|playwright", r"^\s*(async )?def test", r"^\s*(import|from)\s")
 GO = (r"exec\.Command|httptest\.|http\.(Get|Post)\b|\bmain\(\)|\brun\(", r"^func Test", r"^package ")
 UNIT = {end: [re.compile(x, re.M) for x in rules] for ends, rules in (("js mjs cjs jsx ts mts cts tsx", SCRIPT), ("py", PYTHON), ("go", GO)) for end in ends.split()}
-SKIP = re.compile(r"\b(it|test|describe|suite)\.(skip|todo|only)\b|\bx(it|describe)\(|mark\.(skip|xfail)|unittest\.skip|\bt\.Skip(f|Now)?\(")
+SKIP = re.compile(r"\b(it|test|describe|suite|t)\.(skip|todo|only|skipIf)\b|\bx(it|test|describe)\(|[{,]\s*(skip|todo|only)\s*(:(?!\s*false)|[,}])"
+                  r"|mark\.(skip|xfail)|pytest\.(skip|xfail)\(|unittest\.skip|\bskipTest\(|\bSkipTest\b|\bt\.Skip(f|Now)?\(")
 
 
 def stop(why):
@@ -169,20 +170,30 @@ def is_check(line):
     return len(bare(line)) > 3 and bool(CHECK.search(line)) and not COMMENT.match(line)
 
 
+def is_skip(line):
+    return bool(SKIP.search(line)) and not COMMENT.match(line)
+
+
 def weaker_tests(change):
     """Fewer checks in the tests of the change, or an older test that is now skipped; nothing when a reason is given."""
-    if has_reason(change, "Weaker test") or any(new is None and not test_side(old) for old, new in change.pairs.items()):
+    if has_reason(change, "Weaker test"):
         return []
-    older, count, skipped = set(change.old_tests()), {}, []
+    removed = [Path(old).stem for old, new in change.pairs.items() if new is None and not test_side(old)]
+    older, count, skips = set(change.old_tests()), {}, {}
     for block in blocks_of(change)[0]:
         if block["file"] not in older:
             continue
         was = [text for _, text in block["old"]]
+        if block["file"].rsplit(".", 1)[-1] in UNIT:
+            out, into = skips.setdefault(block["file"], ([], []))
+            out += [bare(x) for x in was if is_skip(x)]
+            into += [x for x in block["new"] if is_skip(x)]
         both = count.setdefault(block["file"], [0, 0])
         both[0] += sum(map(is_check, was))
         both[1] += sum(map(is_check, block["new"]))
-        if not any(map(SKIP.search, was)):
-            skipped += [{"file": block["file"], "why": f"now skipped: {x.strip()[:200]}"} for x in block["new"] if SKIP.search(x)]
+    skipped = [{"file": p, "why": f"now skipped: {x.strip()[:200]}"} for p, (out, into) in skips.items() if len(into) > len(out) for x in into if bare(x) not in out]
+    if removed:
+        count = {p: both for p, both in count.items() if not any(word in git("show", f"{change.base}:{p}") or word in p for word in removed)}
     moved = set(change.pairs.values())
     came = sum(is_check(x) for p in change.new_tests() if p not in moved for x in git("show", f"{change.head}:{p}").split("\n"))
     if sum(a for a, _ in count.values()) <= sum(b for _, b in count.values()) + came:
