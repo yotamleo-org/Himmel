@@ -11,7 +11,7 @@ partition table. A collection with no export refuses. Prints the per-table remov
 Run on a snapshot copy only: never on a live index.
 Exit 0 ok, 3 refusal.
 """
-import argparse, json, os, posixpath, re, sqlite3, sys
+import argparse, json, posixpath, re, sqlite3, sys
 
 
 def load_manifest(path):
@@ -49,7 +49,7 @@ def prune(db, vec0, exports):
         drop = [(i, coll, path) for i, coll, path, h in docs if exports[coll].get(path) != h]
         ids = [i for i, _, _ in drop]
         c.execute("BEGIN")
-        for i, coll, path in drop:
+        for i, _coll, _path in drop:
             c.execute("DELETE FROM document_metadata_values WHERE document_id=?", (i,))
             c.execute("DELETE FROM document_metadata WHERE document_id=?", (i,))
             c.execute("DELETE FROM documents WHERE id=?", (i,))

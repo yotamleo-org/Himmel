@@ -466,7 +466,7 @@ class ProofRecord(unittest.TestCase):
                 original_read = os.read
                 evidence_inode = self.evidence.stat().st_ino
                 changed = False
-                def changing_read(fd, amount):
+                def changing_read(fd, amount, original_read=original_read, evidence_inode=evidence_inode, replacement=replacement):
                     nonlocal changed
                     chunk = original_read(fd, amount)
                     if not changed and os.fstat(fd).st_ino == evidence_inode:
@@ -489,7 +489,7 @@ class ProofRecord(unittest.TestCase):
         original = module.regular_bytes
         for failure in (MemoryError, OSError):
             (self.b / 'owed.jsonl').unlink(missing_ok=True)
-            def failed_read(path):
+            def failed_read(path, failure=failure):
                 if str(path) == str(self.evidence):
                     raise failure('fixture read failure')
                 return original(path)

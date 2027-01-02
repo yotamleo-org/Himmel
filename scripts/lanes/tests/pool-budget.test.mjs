@@ -12,7 +12,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const MODULE = join(here, '..', 'pool-budget.mjs');
 const REPO = join(here, '..', '..', '..');
 const PB = await import(pathToFileURL(MODULE).href);
-const { K, CAP_MAX, PoolBudgetInputError, resolveCaps, floors, plan } = PB;
+const { K, PoolBudgetInputError, resolveCaps, floors, plan } = PB;
 
 const scratch = mkdtempSync(join(tmpdir(), 'pool-budget-'));
 test.after(() => rmSync(scratch, { recursive: true, force: true }));
@@ -253,7 +253,6 @@ test('PB5 floor protection, exhaustive', () => {
   const tracks = [trk('h', 0, 50), trk('l', 1, 45), trk('z', 2, 5)];
   const ids = ['h', 'l', 'z'];
   const kinds = new Set();
-  let cases = 0;
   const foci = [null, { track: 'h', embargo: false }, { track: 'h', embargo: true }];
   const fl0 = floors(tracks, 3, null).base;
   assert.deepEqual(fl0, { h: 2, l: 1, z: 0 });
@@ -270,7 +269,6 @@ test('PB5 floor protection, exhaustive', () => {
         const seed = plan({ ...base, fairness: null }, c).fairness_reset.contender;
         const s = { ...base, fairness: { contender: seed, streak: seed ? streak : 0 } };
         const d = plan(s, c);
-        cases++;
         const o = oracleLaunch(s, c);
         assert.equal(d.launch?.key ?? null, o?.key ?? null, JSON.stringify(s));
         assert.equal(d.launch?.kind ?? null, o?.kind ?? null);
@@ -327,7 +325,6 @@ test('PB6 fairness persistence and suspension', () => {
   const tracks = [trk('h', 0, 50), trk('l', 1, 45), trk('z', 2, 5)];
   const Z = wt('z', 'S', 0, 'PBT-700');
   let fairness = null;
-  let launches = 0;
   let zAt = null;
   let build = [bld('h', false, 'PBT-1'), bld('h', false, 'PBT-2'), bld('l', false, 'PBT-3')];
   let hl = 10;
@@ -337,7 +334,6 @@ test('PB6 fairness persistence and suspension', () => {
     const d = plan(s, c);
     if (d.launch.key === Z.key) { zAt = call; assert.equal(d.launch.kind, 'fairness'); break; }
     fairness = d.fairness_on_commit;
-    launches++;
     build = [...build, bld(d.launch.track, false, d.launch.key)];
     assert.ok(fairness.streak <= K - 1);
   }
