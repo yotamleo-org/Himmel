@@ -17,8 +17,9 @@ approval of the chief, or of the user where there is no chief. Not seen: a unit 
 a shell test; a language other than JavaScript, TypeScript, Python and Go.
 
 A test got weaker when the tests of the change have fewer lines with a check than before, or an older test is now skipped.
-It needs a line "Weaker test, because <reason>". A test that names a file of the product which the change removes needs none. Not seen: a
-check that is only looser; a check that went while another one came; a shell test that skips itself.
+It needs a line "Weaker test, because <reason>". Checks that
+went need none when the change also removes a program file; a skipped test always does. Not seen: a
+check that is only looser; a check that went while another one came or while some program file was removed; a shell test that skips itself.
 
 It never says "good": a test is "shown" or "not shown" with the reason.
 Exit: 0 it could look, whatever it found; 1 only with --refuse, a reason is missing; 2 it could not look.
@@ -48,6 +49,7 @@ TEST = re.compile(r"(^|/)(test[-_][^/]*|[^/]*([-_.](test|spec|e2e)|Tests?|Spec))
 TEST_SIDE = re.compile(r"(^|/)(tests?|__tests__|specs?|testdata|[^/]*fixtures?|__fixtures__|__snapshots__)/")
 NOT_OURS = re.compile(r"(^|/)(node_modules|vendor|testdata|[^/]*fixtures?|__fixtures__)/")
 CHECK = re.compile(r"(?i)(^|[^a-z])(assert|expect|should|must|require|verify|check|contains|equals?|refuse[sd]?|fail|t\.(error|fatal)|has|hasnt|ok|bad)[a-z_]*\b")
+TEXT = re.compile(r"\.(md|mdx|txt|rst|adoc|html|svg|png|jpe?g|gif|webp|json|jsonl|ya?ml|toml|tsv|csv|lock|log)$", re.I)
 COMMENT = re.compile(r"\s*(#|//|/\*|\*|--|<!--)")
 SHOW = 30
 SCRIPT = (r"(?<![.\w])(exec|fork)\s*\(|\b(spawn|spawnSync|execSync|execFile|execFileSync)\s*\(|child_process|Bun\.(spawn|\$)|\$`|\bfetch\(|https?\.(get|request)\b|\bpage\.|playwright|startServer|createServer|\.listen\(|supertest",
@@ -178,22 +180,23 @@ def weaker_tests(change):
     """Fewer checks in the tests of the change, or an older test that is now skipped; nothing when a reason is given."""
     if has_reason(change, "Weaker test"):
         return []
-    removed = [Path(old).stem for old, new in change.pairs.items() if new is None and not test_side(old)]
     older, count, skips = set(change.old_tests()), {}, {}
     for block in blocks_of(change)[0]:
         if block["file"] not in older:
             continue
         was = [text for _, text in block["old"]]
-        if block["file"].rsplit(".", 1)[-1] in UNIT:
+        case = UNIT.get(block["file"].rsplit(".", 1)[-1], (None, None))[1]
+        if case:
             out, into = skips.setdefault(block["file"], ([], []))
             out += [bare(x) for x in was if is_skip(x)]
-            into += [x for x in block["new"] if is_skip(x)]
+            fresh = next((n for n, x in enumerate(block["new"]) if case.search(x)), None) if not was else None
+            into += [x for x in block["new"][:fresh] if is_skip(x)]
         both = count.setdefault(block["file"], [0, 0])
         both[0] += sum(map(is_check, was))
         both[1] += sum(map(is_check, block["new"]))
     skipped = [{"file": p, "why": f"now skipped: {x.strip()[:200]}"} for p, (out, into) in skips.items() if len(into) > len(out) for x in into if bare(x) not in out]
-    if removed:
-        count = {p: both for p, both in count.items() if not any(word in git("show", f"{change.base}:{p}") or word in p for word in removed)}
+    if any(new is None and not test_side(old) and not TEXT.search(old) for old, new in change.pairs.items()):
+        return skipped
     moved = set(change.pairs.values())
     came = sum(is_check(x) for p in change.new_tests() if p not in moved for x in git("show", f"{change.head}:{p}").split("\n"))
     if sum(a for a, _ in count.values()) <= sum(b for _, b in count.values()) + came:
