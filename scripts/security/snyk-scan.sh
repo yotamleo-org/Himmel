@@ -373,10 +373,11 @@ os_rows="$(jq -r "$ROWS_JQ" "$tmp/os.json")" \
 code_rows="$(jq -r '(.runs // [])[]? | .results[]? | select(.level == "error" or .level == "warning")
     | [(if .level == "error" then "high" else "medium" end), .ruleId, (.locations[0].physicalLocation.artifactLocation.uri // "?") + ":" + ((.locations[0].physicalLocation.region.startLine // 0) | tostring), (.message.text // ""), (.fingerprints.identity // "")] | @tsv' "$tmp/code.json")" \
     || { err "cannot read the Code findings from $tmp/code.json"; exit 2; }
-code_marked="$(printf '%s\n' "$code_rows" | awk -F'\t' -v OFS='\t' 'FILENAME == ARGV[1] { if ($0 !~ /^[[:space:]]*(#|$)/ && $2 != "fixed") { v[$1] = $2; r[$1] = $3; w[$1] = $4 }; next }
-    NF { st = "untriaged"; note = ""; f = $3; sub(/:[0-9]+$/, "", f)
-         if ($5 != "" && ($5 in v)) { if (r[$5] == $2 && w[$5] == f) { st = "triaged"; note = v[$5] } else note = r[$5] " in " w[$5] }
-         print st, $1, $2, $3, $4, $5, note }' "$TRIAGE_SRC" -)" \
+python3 -I "$SCRIPT_DIR/snyk-triage.py" "$out_dir/$date.json" "$TRIAGE_SRC" > "$tmp/judged.tsv" \
+    || { err "cannot match the Code findings against the triage list"; exit 2; }
+code_marked="$(printf '%s\n' "$code_rows" | awk -F'\t' -v OFS='\t' 'FILENAME == ARGV[1] { k = $1 FS $2 FS $3; st[k] = ($4 == "settled" ? "triaged" : "untriaged"); note[k] = $5; next }
+    NF { f = $3; sub(/:[0-9]+$/, "", f); k = $5 FS $2 FS f
+         print (k in st ? st[k] : "untriaged"), $1, $2, $3, $4, $5, note[k] }' "$tmp/judged.tsv" -)" \
     || { err "cannot match the Code findings against the triage list"; exit 2; }
 
 os_crit="$(count "$os_rows" critical)"; os_high="$(count "$os_rows" high)"
@@ -402,7 +403,7 @@ gate=$((os_crit + os_high + code_untri))
     if [ "$gate" -gt 0 ]; then
         printf '## Untriaged High and Critical findings\n\n'
         printf '%s\n' "$os_rows" | awk -F'\t' '$1=="critical"||$1=="high" {printf "- [%s] %s %s — %s (%s)\n", $1, $2, $3, $4, $5}'
-        printf '%s\n' "$code_marked" | awk -F'\t' '$1=="untriaged" && $2=="high" {printf "- [code high] %s %s — %s (finding %s%s)\n", $3, $4, $5, ($6 == "" ? "has no id" : $6), ($7 == "" ? "" : "; its triage row names " $7)}'
+        printf '%s\n' "$code_marked" | awk -F'\t' '$1=="untriaged" && $2=="high" {printf "- [code high] %s %s — %s (finding %s%s)\n", $3, $4, $5, ($6 == "" ? "has no id" : $6), ($7 == "" ? "" : "; " $7)}'
     fi
     if [ "$code_tri" -gt 0 ]; then
         printf '\n## Triaged Code findings (listed, not gating)\n\n'

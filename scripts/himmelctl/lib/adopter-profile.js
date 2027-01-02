@@ -270,6 +270,55 @@ function probeDetail(probe, ok, platform) {
   }
 }
 
+function evalOverlayProbe(mergedProbe, laneProbe) {
+  if (!mergedProbe || typeof mergedProbe !== 'object' || !mergedProbe.kind) {
+    return { enabled: false, overlayFault: 'its lanes.local.json entry declares no usable probe' };
+  }
+  if (EVALUABLE_PROBE_KINDS.indexOf(mergedProbe.kind) === -1) {
+    return {
+      enabled: false,
+      overlayFault: `its lanes.local.json entry declares probe kind '${mergedProbe.kind}', which the lane resolver does not evaluate`,
+    };
+  }
+  return { enabled: Boolean(laneProbe.evalProbe(mergedProbe, laneProbe.ctx)), overlayFault: '' };
+}
+
+function physicalLaneVerdict(baseProbe, platform, enabled, overlayFault) {
+  if (enabled) {
+    return { state: 'present', detail: probeDetail(baseProbe, true, platform) };
+  }
+  return {
+    state: 'disabled',
+    detail: overlayFault
+      ? `installed (${probeDetail(baseProbe, true, platform)}) but NOT usable — ${overlayFault}; /lanes excludes it too`
+      : `installed (${probeDetail(baseProbe, true, platform)}) but DISABLED by scripts/lanes/lanes.local.json`,
+  };
+}
+
+function absentLaneVerdict(registryId, absentDetail, enabled, overridden, overlayFault) {
+  if (!enabled && overlayFault) {
+    return {
+      state: 'absent',
+      detail: `${absentDetail}; also ${overlayFault}`,
+      overlayFix: `repair or remove that entry in scripts/lanes/lanes.local.json — installing the CLI alone will not make the lane usable`,
+    };
+  }
+  if (!enabled && overridden) {
+    return {
+      state: 'absent',
+      detail: `${absentDetail}; and DISABLED by scripts/lanes/lanes.local.json`,
+      overlayFix: `then re-enable it (the local overlay turns it off, so /lanes excludes it even once installed): ${laneConfigSetCmd(registryId, 'on')}`,
+    };
+  }
+  if (enabled && overridden) {
+    return {
+      state: 'misconfigured',
+      detail: `forced ON by scripts/lanes/lanes.local.json, but ${absentDetail}`,
+    };
+  }
+  return { state: 'absent', detail: absentDetail };
+}
+
 function probeLane(lane, ctx) {
   const platform = ctx && ctx.platform;
   const regs = readLaneRegistries((ctx && ctx.repoRoot) || process.cwd());
@@ -303,50 +352,12 @@ function probeLane(lane, ctx) {
   const overridden = Boolean(regs.local)
     && regs.local.lanes.some((l) => l && l.id === lane.registryId);
   const mergedProbe = mergedEntry ? mergedEntry.probe : baseProbe;
-  let enabled;
-  let overlayFault = '';
-  if (!mergedProbe || typeof mergedProbe !== 'object' || !mergedProbe.kind) {
-    enabled = false;
-    overlayFault = 'its lanes.local.json entry declares no usable probe';
-  } else if (EVALUABLE_PROBE_KINDS.indexOf(mergedProbe.kind) === -1) {
-    enabled = false;
-    overlayFault = `its lanes.local.json entry declares probe kind '${mergedProbe.kind}', which the lane resolver does not evaluate`;
-  } else {
-    enabled = Boolean(laneProbe.evalProbe(mergedProbe, laneProbe.ctx));
-  }
+  const { enabled, overlayFault } = evalOverlayProbe(mergedProbe, laneProbe);
 
-  if (physical && enabled) {
-    return { state: 'present', detail: probeDetail(baseProbe, true, platform) };
+  if (physical) {
+    return physicalLaneVerdict(baseProbe, platform, enabled, overlayFault);
   }
-  if (physical && !enabled) {
-    return {
-      state: 'disabled',
-      detail: overlayFault
-        ? `installed (${probeDetail(baseProbe, true, platform)}) but NOT usable — ${overlayFault}; /lanes excludes it too`
-        : `installed (${probeDetail(baseProbe, true, platform)}) but DISABLED by scripts/lanes/lanes.local.json`,
-    };
-  }
-  if (!physical && !enabled && overlayFault) {
-    return {
-      state: 'absent',
-      detail: `${probeDetail(baseProbe, false, platform)}; also ${overlayFault}`,
-      overlayFix: `repair or remove that entry in scripts/lanes/lanes.local.json — installing the CLI alone will not make the lane usable`,
-    };
-  }
-  if (!physical && !enabled && overridden) {
-    return {
-      state: 'absent',
-      detail: `${probeDetail(baseProbe, false, platform)}; and DISABLED by scripts/lanes/lanes.local.json`,
-      overlayFix: `then re-enable it (the local overlay turns it off, so /lanes excludes it even once installed): ${laneConfigSetCmd(lane.registryId, 'on')}`,
-    };
-  }
-  if (!physical && enabled && overridden) {
-    return {
-      state: 'misconfigured',
-      detail: `forced ON by scripts/lanes/lanes.local.json, but ${probeDetail(baseProbe, false, platform)}`,
-    };
-  }
-  return { state: 'absent', detail: probeDetail(baseProbe, false, platform) };
+  return absentLaneVerdict(lane.registryId, probeDetail(baseProbe, false, platform), enabled, overridden, overlayFault);
 }
 
 function laneSetupState(lane, ctx) {
@@ -564,12 +575,7 @@ async function askBehaviourConfig(ask, opts = {}) {
   return values;
 }
 
-function applyBehaviourConfig(values, opts = {}) {
-  validateBehaviourConfig(values);
-  const conf = opts.conf || behaviourConfig.confPath();
-  const envFile = opts.envFile;
-  const log = opts.log || console.log;
-  const keys = CONFIG_KEYS.filter(r => r.class === 'config' && !r.envOnly).map(r => r.name);
+function readLegacyEnvText(envFile) {
   let original;
   if (envFile) {
     try { original = fs.readFileSync(envFile, 'utf8'); } catch (e) { if (e.code !== 'ENOENT') throw e; }
@@ -594,6 +600,10 @@ function applyBehaviourConfig(values, opts = {}) {
     err.recoverable = true;
     throw err;
   }
+  return original;
+}
+
+function loadLegacyConfig(envFile, keys, log) {
   let legacy = envFile ? persistedConfig(envFile, keys) : {};
   if (Object.keys(legacy).length) {
     const scope = require('../../lib/env-copy-scope.cjs');
@@ -603,6 +613,41 @@ function applyBehaviourConfig(values, opts = {}) {
     }
   }
   validateBehaviourConfig(legacy);
+  return legacy;
+}
+
+function stripMigratedFromEnv(envFile, original, conf, legacyKeys, log) {
+  if (fs.readFileSync(envFile, 'utf8') !== original) throw new Error('legacy .env changed during config migration; .env kept');
+  const backupDir = path.join(os.homedir(), '.himmel/env-backups');
+  fs.mkdirSync(backupDir, { recursive: true, mode: 0o700 });
+  fs.chmodSync(backupDir, 0o700);
+  const backup = path.join(backupDir, `env.${Date.now()}.${process.pid}`);
+  fs.writeFileSync(backup, original, { flag: 'wx', mode: 0o600 });
+  log(`himmelctl: backup ${backup} (mode 600); holds your secrets; remove it once you are happy`);
+  const moved = new Set(legacyKeys);
+  const remaining = original.split(/(?<=\n)/).filter(line => {
+    const eq = line.indexOf('=');
+    return eq === -1 || !moved.has(line.slice(0, eq).trim());
+  }).join('');
+  const target = fs.realpathSync(envFile);
+  const tmp = `${target}.${process.pid}.tmp`;
+  try {
+    fs.writeFileSync(tmp, remaining, { flag: 'wx', mode: fs.statSync(target).mode & 0o777 });
+    fs.renameSync(tmp, target);
+  } finally {
+    if (fs.existsSync(tmp)) fs.unlinkSync(tmp);
+  }
+  log(`himmelctl: migrated ${[...moved].join(', ')} from .env to ${conf}; original saved in a private backup; policy left untouched`);
+}
+
+function applyBehaviourConfig(values, opts = {}) {
+  validateBehaviourConfig(values);
+  const conf = opts.conf || behaviourConfig.confPath();
+  const envFile = opts.envFile;
+  const log = opts.log || console.log;
+  const keys = CONFIG_KEYS.filter(r => r.class === 'config' && !r.envOnly).map(r => r.name);
+  const original = readLegacyEnvText(envFile);
+  const legacy = loadLegacyConfig(envFile, keys, log);
   const base = persistedConfig(conf, keys);
   const local = persistedConfig(conf + '.local', keys);
   const entries = new Map([[conf, []]]);
@@ -621,33 +666,14 @@ function applyBehaviourConfig(values, opts = {}) {
   for (const [file, list] of entries) behaviourConfig.upsertConfEntries(file, list);
   const written = persistedConfig(conf, keys);
   const overrides = persistedConfig(conf + '.local', keys);
-  for (const key of Object.keys(legacy)) {
+  const legacyKeys = Object.keys(legacy);
+  for (const key of legacyKeys) {
     const expected = Object.hasOwn(values, key) ? values[key] : local[key] || base[key] || legacy[key];
     const actual = overrides[key] || written[key] || '';
     if (actual !== expected) throw new Error(`${key} config migration verification failed; .env kept`);
   }
-  if (Object.keys(legacy).length) {
-    if (fs.readFileSync(envFile, 'utf8') !== original) throw new Error('legacy .env changed during config migration; .env kept');
-    const backupDir = path.join(os.homedir(), '.himmel/env-backups');
-    fs.mkdirSync(backupDir, { recursive: true, mode: 0o700 });
-    fs.chmodSync(backupDir, 0o700);
-    const backup = path.join(backupDir, `env.${Date.now()}.${process.pid}`);
-    fs.writeFileSync(backup, original, { flag: 'wx', mode: 0o600 });
-    log(`himmelctl: backup ${backup} (mode 600); holds your secrets; remove it once you are happy`);
-    const moved = new Set(Object.keys(legacy));
-    const remaining = original.split(/(?<=\n)/).filter(line => {
-      const eq = line.indexOf('=');
-      return eq === -1 || !moved.has(line.slice(0, eq).trim());
-    }).join('');
-    const target = fs.realpathSync(envFile);
-    const tmp = `${target}.${process.pid}.tmp`;
-    try {
-      fs.writeFileSync(tmp, remaining, { flag: 'wx', mode: fs.statSync(target).mode & 0o777 });
-      fs.renameSync(tmp, target);
-    } finally {
-      if (fs.existsSync(tmp)) fs.unlinkSync(tmp);
-    }
-    log(`himmelctl: migrated ${[...moved].join(', ')} from .env to ${conf}; original saved in a private backup; policy left untouched`);
+  if (legacyKeys.length) {
+    stripMigratedFromEnv(envFile, original, conf, legacyKeys, log);
   }
   log(`himmelctl: behaviour config written to ${conf} (key names only; policy left untouched)`);
 }
@@ -739,15 +765,10 @@ function sessionEndManualStep(state, scope) {
   };
 }
 
-function buildSummary(answers, laneRows, opts) {
-  const o = opts || {};
+const RETRY_INSTALL = 'resolve the issue, then run `himmelctl install` again';
+
+function summarizePreflight(answers, o, actions, skipped, manual) {
   const dryRun = Boolean(o.dryRun);
-  const actions = [];
-  const skipped = [];
-  const manual = [];
-
-  const did = (past, future) => (dryRun ? future : past);
-
   const overlaySuffix = answers.devOverlay ? '+dev' : '';
   actions.push(dryRun
     ? `himmel (profile=${answers.profile}${overlaySuffix}, scope=${answers.scope}) — would run ${o.derived || 'the derived installer'}`
@@ -798,7 +819,11 @@ function buildSummary(answers, laneRows, opts) {
   if (answers.profile !== 'luna') {
     skipped.push('permissions.allow — intentionally left empty (the install writes none at either scope; the template\'s permissions.allow and autoMode blocks are reference content you merge by hand into your user-scope settings); Bash pre-approvals come from the auto-approve-safe-bash PreToolUse hook');
   }
+}
 
+function summarizeVaultAndChoices(answers, o, actions, skipped, manual) {
+  const dryRun = Boolean(o.dryRun);
+  const did = (past, future) => (dryRun ? future : past);
   const vaultMode = answers.vault && answers.vault.mode;
   const vaultPath = o.vaultPath || (answers.vault && answers.vault.path);
   const hookUnwired = !dryRun && Boolean(o.sessionEndHook) && o.sessionEndHook.wired === false;
@@ -840,57 +865,60 @@ function buildSummary(answers, laneRows, opts) {
   } else {
     skipped.push('full plugin set — you answered pluginSet=lean (the documented adopter default)');
   }
+}
 
-  for (const row of laneRows) {
-    if (!row.selected) {
-      const reason = row.optIn
-        ? `opt-in lane, not requested (--with-${row.id})`
-        : 'not selected';
-      skipped.push(`lane ${row.id} — ${reason}`);
-      continue;
-    }
-    if (row.state === 'present') {
-      skipped.push(`lane ${row.id} — binary already present (${row.detail}), nothing to install`);
-      if (row.setupState === 'incomplete') {
-        manual.push({
-          what: `lane ${row.id} — installed but setup INCOMPLETE (${row.setupDetail})`,
-          how: row.note,
-          note: 'the CLI is present; this is the remaining setup, not a reinstall',
-        });
-      } else if (row.setupState !== 'ready' && row.note) {
-        manual.push({
-          what: `lane ${row.id} — binary present, but this probe cannot confirm setup (auth/model/config)`,
-          how: `verify: ${row.note.replace(/^then /, '')}`,
-          note: '',
-        });
-      }
-    } else if (row.state === 'misconfigured') {
-      manual.push({
-        what: `lane ${row.id} — ${row.detail}`,
-        how: row.hint,
-        note: [
-          `the local overlay forces this lane on without it being installed — install it, or clear the override: ${laneConfigSetCmd(row.registryId, 'off')}`,
-        ].concat(row.note ? [`then complete setup: ${row.note.replace(/^then /, '')}`] : []),
-      });
-    } else if (row.state === 'disabled') {
-      manual.push({
-        what: `lane ${row.id} — ${row.detail}`,
-        how: laneConfigSetCmd(row.registryId, 'on'),
-        note: ['nothing to install — the CLI is present, the local overlay turns the lane off']
-          .concat(row.note ? [`once re-enabled, confirm setup: ${row.note.replace(/^then /, '')}`] : []),
-      });
-    } else if (row.state === 'absent') {
-      manual.push({
-        what: `lane ${row.id} — ${row.detail}`,
-        how: row.hint,
-        note: (row.overlayFix ? [row.overlayFix] : [])
-          .concat(row.note ? [`then complete setup: ${row.note.replace(/^then /, '')}`] : []),
-      });
-    } else {
-      manual.push({ what: `lane ${row.id} — could not be probed: ${row.detail}`, how: row.hint, note: row.note });
-    }
+function summarizeLaneRow(row, skipped, manual) {
+  if (!row.selected) {
+    const reason = row.optIn
+      ? `opt-in lane, not requested (--with-${row.id})`
+      : 'not selected';
+    skipped.push(`lane ${row.id} — ${reason}`);
+    return;
   }
+  if (row.state === 'present') {
+    skipped.push(`lane ${row.id} — binary already present (${row.detail}), nothing to install`);
+    if (row.setupState === 'incomplete') {
+      manual.push({
+        what: `lane ${row.id} — installed but setup INCOMPLETE (${row.setupDetail})`,
+        how: row.note,
+        note: 'the CLI is present; this is the remaining setup, not a reinstall',
+      });
+    } else if (row.setupState !== 'ready' && row.note) {
+      manual.push({
+        what: `lane ${row.id} — binary present, but this probe cannot confirm setup (auth/model/config)`,
+        how: `verify: ${row.note.replace(/^then /, '')}`,
+        note: '',
+      });
+    }
+  } else if (row.state === 'misconfigured') {
+    manual.push({
+      what: `lane ${row.id} — ${row.detail}`,
+      how: row.hint,
+      note: [
+        `the local overlay forces this lane on without it being installed — install it, or clear the override: ${laneConfigSetCmd(row.registryId, 'off')}`,
+      ].concat(row.note ? [`then complete setup: ${row.note.replace(/^then /, '')}`] : []),
+    });
+  } else if (row.state === 'disabled') {
+    manual.push({
+      what: `lane ${row.id} — ${row.detail}`,
+      how: laneConfigSetCmd(row.registryId, 'on'),
+      note: ['nothing to install — the CLI is present, the local overlay turns the lane off']
+        .concat(row.note ? [`once re-enabled, confirm setup: ${row.note.replace(/^then /, '')}`] : []),
+    });
+  } else if (row.state === 'absent') {
+    manual.push({
+      what: `lane ${row.id} — ${row.detail}`,
+      how: row.hint,
+      note: (row.overlayFix ? [row.overlayFix] : [])
+        .concat(row.note ? [`then complete setup: ${row.note.replace(/^then /, '')}`] : []),
+    });
+  } else {
+    manual.push({ what: `lane ${row.id} — could not be probed: ${row.detail}`, how: row.hint, note: row.note });
+  }
+}
 
+function summarizeLanes(laneRows, skipped, manual) {
+  for (const row of laneRows) summarizeLaneRow(row, skipped, manual);
   const optedInLanes = laneRows.filter((row) => row.optIn && row.selected);
   const readyLane = optedInLanes.find((row) => row.state === 'present');
   const firstOptedInLane = optedInLanes[0];
@@ -899,12 +927,84 @@ function buildSummary(answers, laneRows, opts) {
     : firstOptedInLane
       ? `cross-model CR floor — NOT satisfied yet: ${firstOptedInLane.id} opted in but not available (${firstOptedInLane.detail}) — install/configure it (see the lane row above); see docs/configuration.md CR_REQUIRE_CROSS_MODEL`
       : 'cross-model CR floor — NOT satisfied: no codex opt-in, so the /pr-check review panel runs Claude-only (opt in via the lanes question or --with-codex; see docs/configuration.md CR_REQUIRE_CROSS_MODEL)');
+}
 
-  if (answers.alwaysOn) {
-    manual.push({ what: 'always-on / unattended setup', how: 'no OS hardening checklist is published; configure scheduler, cadences, and AFK mode per docs/setup/new-machine.md#4c-scheduler-backend, docs/cadences.md, and docs/handover/afk-mode.md', note: '' });
+function summarizeArmedCadence(row, o, actions, skipped, manual) {
+  const dryRun = Boolean(o.dryRun);
+  const isPipeline = row.id === 'pipeline';
+  const label = isPipeline ? 'luna cadence' : `${row.label} cadence`;
+  const scriptBase = path.basename(row.script);
+  const arm = (o.cadenceResults || {})[row.id];
+  if (arm && arm.ran) {
+    if (arm.rc === 0) {
+      actions.push(dryRun ? `${label} — would arm: ${arm.argvDisplay}` : `${label} armed — ${arm.argvDisplay}`);
+    } else if (arm.alreadyArmed) {
+      skipped.push(`${label} — already armed (rc 3)`);
+    } else {
+      manual.push({
+        what: `${label} — ${scriptBase} arm exited rc=${arm.rc}`,
+        how: `${RETRY_INSTALL} or run ${scriptBase} by hand`,
+        note: arm.argvDisplay,
+      });
+    }
+  } else if (arm) {
+    manual.push({
+      what: `${label} — the arm step threw before it could run: ${arm.argvDisplay}`,
+      how: RETRY_INSTALL,
+      note: '',
+    });
+  } else if (dryRun) {
+    actions.push(`${label} — would arm via ${scriptBase}`);
+  } else {
+    manual.push({
+      what: `${label} — you answered ${isPipeline ? 'cadence=on' : 'armed'}, but the arm step never ran (see the WARN lines above for why — most likely a config save failure) — treat ${isPipeline ? 'cadence' : label} as NOT armed`,
+      how: RETRY_INSTALL,
+      note: '',
+    });
   }
+}
 
-  const retryInstall = 'resolve the issue, then run `himmelctl install` again';
+function summarizeOffCadence(row, disarmCadence, o, actions, manual) {
+  const dryRun = Boolean(o.dryRun);
+  const isPipeline = row.id === 'pipeline';
+  const label = isPipeline ? 'luna cadence' : `${row.label} cadence`;
+  const scriptFull = row.script;
+  const scriptBase = path.basename(scriptFull);
+  const disarm = (o.cadenceDisarmResults || {})[row.id];
+  if (disarmCadence && disarm && disarm.ran) {
+    if (disarm.rc === 0) {
+      actions.push(dryRun ? `${label} — would disarm: ${disarm.argvDisplay}` : `${label} disarmed — ${disarm.argvDisplay}`);
+    } else {
+      manual.push({
+        what: `${label} disarm — ${scriptBase} disarm exited rc=${disarm.rc}`,
+        how: `${RETRY_INSTALL} or run ${scriptBase} disarm by hand`,
+        note: disarm.argvDisplay,
+      });
+    }
+  } else if (disarmCadence && disarm) {
+    manual.push({
+      what: `${label} — the disarm step threw before it could run: ${disarm.argvDisplay}`,
+      how: `${RETRY_INSTALL} or run ${scriptBase} disarm by hand`,
+      note: '',
+    });
+  } else if (disarmCadence && dryRun) {
+    actions.push(`${label} — would disarm via ${scriptBase} (see the DRY line above)`);
+  } else if (disarmCadence) {
+    manual.push({
+      what: `${label} disarm was requested, but the step reported no result (treat any existing jobs as still armed)`,
+      how: `${scriptFull} disarm`,
+      note: '',
+    });
+  } else {
+    manual.push({
+      what: `${label} — you answered ${isPipeline ? 'cadence=off' : 'off'}, but any PREVIOUSLY ARMED jobs are still armed and will keep firing (himmelctl never auto-disarms)`,
+      how: `${scriptFull} disarm`,
+      note: '',
+    });
+  }
+}
+
+function summarizeLuna(answers, o, actions, skipped, manual) {
   const configLoadFailed = Boolean(o.configLoadFailed);
   const lunaSupplied = Boolean(answers.luna) && typeof answers.luna.phiDeclared === 'boolean';
   const luna = answers.luna || { cadenceEnabled: false, phiDeclared: false };
@@ -918,113 +1018,48 @@ function buildSummary(answers, laneRows, opts) {
         skipped.push(`${row.label} cadence — requested but not armed: ~/.himmel/config.json could not be read (see the WARN line above); left untouched`);
       }
     }
+    return;
+  }
+  const dispositions = resolveCadenceDispositions(answers);
+  if (Object.keys(dispositions).length === 0) {
+    skipped.push('luna cadence — left as-is (the profile omits a cadence choice)');
   } else {
-    const dispositions = resolveCadenceDispositions(answers);
-    if (Object.keys(dispositions).length === 0) {
-      skipped.push('luna cadence — left as-is (the profile omits a cadence choice)');
-    } else {
-      const armResults = o.cadenceResults || {};
-      const disarmResults = o.cadenceDisarmResults || {};
-      for (const row of CADENCE_REGISTRY) {
-        const disp = dispositions[row.id];
-        const isPipeline = row.id === 'pipeline';
-        const label = isPipeline ? 'luna cadence' : `${row.label} cadence`;
-        const scriptFull = row.script;
-        const scriptBase = path.basename(scriptFull);
-        if (disp === undefined) {
-          skipped.push(`${label} — never asked this run (requires ${row.requires}); left as-is`);
-          continue;
-        }
-        if (disp === 'armed') {
-          const arm = armResults[row.id];
-          if (arm && arm.ran) {
-            if (arm.rc === 0) {
-              actions.push(did(
-                `${label} armed — ${arm.argvDisplay}`,
-                `${label} — would arm: ${arm.argvDisplay}`,
-              ));
-            } else if (arm.alreadyArmed) {
-              skipped.push(`${label} — already armed (rc 3)`);
-            } else {
-              manual.push({
-                what: `${label} — ${scriptBase} arm exited rc=${arm.rc}`,
-                how: `${retryInstall} or run ${scriptBase} by hand`,
-                note: arm.argvDisplay,
-              });
-            }
-          } else if (arm) {
-            manual.push({
-              what: `${label} — the arm step threw before it could run: ${arm.argvDisplay}`,
-              how: retryInstall,
-              note: '',
-            });
-          } else if (dryRun) {
-            actions.push(`${label} — would arm via ${scriptBase}`);
-          } else {
-            manual.push({
-              what: `${label} — you answered ${isPipeline ? 'cadence=on' : 'armed'}, but the arm step never ran (see the WARN lines above for why — most likely a config save failure) — treat ${isPipeline ? 'cadence' : label} as NOT armed`,
-              how: retryInstall,
-              note: '',
-            });
-          }
-        } else {
-          skipped.push(isPipeline ? 'luna cadence — you answered cadence=off' : `${label} — you answered off`);
-          const disarm = disarmResults[row.id];
-          if (luna.disarmCadence && disarm && disarm.ran) {
-            if (disarm.rc === 0) {
-              actions.push(did(
-                `${label} disarmed — ${disarm.argvDisplay}`,
-                `${label} — would disarm: ${disarm.argvDisplay}`,
-              ));
-            } else {
-              manual.push({
-                what: `${label} disarm — ${scriptBase} disarm exited rc=${disarm.rc}`,
-                how: `${retryInstall} or run ${scriptBase} disarm by hand`,
-                note: disarm.argvDisplay,
-              });
-            }
-          } else if (luna.disarmCadence && disarm) {
-            manual.push({
-              what: `${label} — the disarm step threw before it could run: ${disarm.argvDisplay}`,
-              how: `${retryInstall} or run ${scriptBase} disarm by hand`,
-              note: '',
-            });
-          } else if (luna.disarmCadence && dryRun) {
-            actions.push(`${label} — would disarm via ${scriptBase} (see the DRY line above)`);
-          } else if (luna.disarmCadence) {
-            manual.push({
-              what: `${label} disarm was requested, but the step reported no result (treat any existing jobs as still armed)`,
-              how: `${scriptFull} disarm`,
-              note: '',
-            });
-          } else {
-            manual.push({
-              what: `${label} — you answered ${isPipeline ? 'cadence=off' : 'off'}, but any PREVIOUSLY ARMED jobs are still armed and will keep firing (himmelctl never auto-disarms)`,
-              how: `${scriptFull} disarm`,
-              note: '',
-            });
-          }
-        }
+    for (const row of CADENCE_REGISTRY) {
+      const disp = dispositions[row.id];
+      const isPipeline = row.id === 'pipeline';
+      const label = isPipeline ? 'luna cadence' : `${row.label} cadence`;
+      if (disp === undefined) {
+        skipped.push(`${label} — never asked this run (requires ${row.requires}); left as-is`);
+      } else if (disp === 'armed') {
+        summarizeArmedCadence(row, o, actions, skipped, manual);
+      } else {
+        skipped.push(isPipeline ? 'luna cadence — you answered cadence=off' : `${label} — you answered off`);
+        summarizeOffCadence(row, luna.disarmCadence, o, actions, manual);
       }
-    }
-
-    if (!lunaSupplied) {
-      skipped.push('PHI checklist — left as-is (the profile omits the PHI declaration)');
-    } else if (luna.phiDeclared) {
-      manual.push(o.configSaveOk === false ? {
-        what: 'PHI declaration requested, but the config save failed — luna.phi.declared may NOT have been recorded (see the WARN lines above)',
-        how: retryInstall,
-        note: '',
-      } : {
-        what: 'PHI trust markers (.salus / phi-roots / egress-denylist)',
-        how: 'you declared this vault handles PHI — himmelctl records that answer at luna.phi.declared but never creates these files itself; that stays on you',
-        note: '',
-      });
-    } else {
-      skipped.push('PHI checklist — you answered no (this vault is not declared PHI)');
     }
   }
 
+  if (!lunaSupplied) {
+    skipped.push('PHI checklist — left as-is (the profile omits the PHI declaration)');
+  } else if (luna.phiDeclared) {
+    manual.push(o.configSaveOk === false ? {
+      what: 'PHI declaration requested, but the config save failed — luna.phi.declared may NOT have been recorded (see the WARN lines above)',
+      how: RETRY_INSTALL,
+      note: '',
+    } : {
+      what: 'PHI trust markers (.salus / phi-roots / egress-denylist)',
+      how: 'you declared this vault handles PHI — himmelctl records that answer at luna.phi.declared but never creates these files itself; that stays on you',
+      note: '',
+    });
+  } else {
+    skipped.push('PHI checklist — you answered no (this vault is not declared PHI)');
+  }
+}
+
+function summarizeSecretsWalk(answers, o, actions, skipped, manual) {
+  const dryRun = Boolean(o.dryRun);
+  const did = (past, future) => (dryRun ? future : past);
+  const configLoadFailed = Boolean(o.configLoadFailed);
   const secretsWalkSupplied = answers.secretsWalk !== undefined && answers.secretsWalk !== null;
   const secretsWalk = answers.secretsWalk || 'skip';
   if (configLoadFailed) {
@@ -1061,7 +1096,12 @@ function buildSummary(answers, laneRows, opts) {
   } else {
     skipped.push('secrets walk — you answered secretsWalk=skip');
   }
+}
 
+function summarizeBridge(answers, o, actions, skipped, manual) {
+  const dryRun = Boolean(o.dryRun);
+  const did = (past, future) => (dryRun ? future : past);
+  const configLoadFailed = Boolean(o.configLoadFailed);
   const bridgeSupplied = answers.bridge !== undefined && answers.bridge !== null;
   const bridge = answers.bridge || { enabled: false };
   if (configLoadFailed) {
@@ -1072,7 +1112,7 @@ function buildSummary(answers, laneRows, opts) {
     if (o.configSaveOk === false) {
       manual.push({
         what: 'telegram bridge config — NOT written (config save failed; see the WARN lines above): enabled=true',
-        how: retryInstall,
+        how: RETRY_INSTALL,
         note: '',
       });
     } else {
@@ -1088,7 +1128,7 @@ function buildSummary(answers, laneRows, opts) {
       if (r.actual === 'present') {
         skipped.push(`bridge probe ${key} — already ready (${r.detail})`);
       } else {
-          manual.push({ what: `bridge probe ${key} — ${r.actual} (${r.detail})`, how: retryInstall, note: '' });
+        manual.push({ what: `bridge probe ${key} — ${r.actual} (${r.detail})`, how: RETRY_INSTALL, note: '' });
       }
     }
     if (bridge.installPersistence) {
@@ -1102,7 +1142,7 @@ function buildSummary(answers, laneRows, opts) {
         } else if (p.skipped) {
           manual.push({ what: `bridge persistence — SKIPPED: ${p.detail}`, how: 're-run install once the issue above is resolved', note: '' });
         } else if (p.partial) {
-            manual.push({ what: `bridge persistence PARTIAL — ${p.detail}`, how: 'run the remediation command above, then run `himmelctl install` again to confirm', note: '' });
+          manual.push({ what: `bridge persistence PARTIAL — ${p.detail}`, how: 'run the remediation command above, then run `himmelctl install` again to confirm', note: '' });
         } else {
           manual.push({ what: `bridge persistence NOT installed — ${p.detail}`, how: (p.actions || []).join('; ') || 'see docs/setup', note: '' });
         }
@@ -1120,7 +1160,7 @@ function buildSummary(answers, laneRows, opts) {
       } else {
         manual.push({
           what: 'bridge persistence requested, but the install step never ran — treat persistence as NOT installed',
-          how: retryInstall,
+          how: RETRY_INSTALL,
           note: '',
         });
       }
@@ -1130,6 +1170,24 @@ function buildSummary(answers, laneRows, opts) {
   } else {
     skipped.push('telegram bridge — you answered bridge=off');
   }
+}
+
+function buildSummary(answers, laneRows, opts) {
+  const o = opts || {};
+  const dryRun = Boolean(o.dryRun);
+  const actions = [];
+  const skipped = [];
+  const manual = [];
+
+  summarizePreflight(answers, o, actions, skipped, manual);
+  summarizeVaultAndChoices(answers, o, actions, skipped, manual);
+  summarizeLanes(laneRows, skipped, manual);
+  if (answers.alwaysOn) {
+    manual.push({ what: 'always-on / unattended setup', how: 'no OS hardening checklist is published; configure scheduler, cadences, and AFK mode per docs/setup/new-machine.md#4c-scheduler-backend, docs/cadences.md, and docs/handover/afk-mode.md', note: '' });
+  }
+  summarizeLuna(answers, o, actions, skipped, manual);
+  summarizeSecretsWalk(answers, o, actions, skipped, manual);
+  summarizeBridge(answers, o, actions, skipped, manual);
 
   return {
     dryRun: dryRun,

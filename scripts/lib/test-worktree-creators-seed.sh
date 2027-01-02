@@ -14,6 +14,7 @@ seeded scripts/handover/chief-kit/series-next.sh
 seeded scripts/telegram/dispatch-lane.sh
 seeded scripts/eval/lane-quality/run.sh
 no-session scripts/ci/knockout-gate.sh
+no-session scripts/cr/coderabbit-green.mjs
 no-session scripts/cr/coderabbit-local.mjs
 no-session scripts/cr/impacted-suites.sh
 no-session scripts/evidence/drivers/himmel/10113.sh
