@@ -43,6 +43,19 @@ without_cut_keys() {
         | (.out + [.text + [.last] | part($opened; false)]) | join("")' --arg gone "(removed by the secret scan)"
 }
 
+_scan_report() {
+    local file rc=0
+    if gitleaks stdin --help >/dev/null 2>&1 </dev/null; then
+        gitleaks stdin --no-banner --log-level fatal "$@" --report-format json --report-path -
+        return
+    fi
+    file="$(mktemp -d -t session-note.XXXXXX)" || return 1
+    cat > "$file/note" && gitleaks detect --no-git --source "$file/note" --no-banner --log-level fatal "$@" --report-format json --report-path "$file/report" || rc=$?
+    [ ! -s "$file/report" ] || cat "$file/report"
+    rm -rf "$file"
+    return "$rc"
+}
+
 without_secrets() {
     local dir="$1" text found next _
     text="$(cat; printf x)"; text="${text%x}"
@@ -55,7 +68,7 @@ without_secrets() {
         case "$dir" in */*) dir="${dir%/*}" ;; *) dir="" ;; esac
     done
     for _ in 1 2 3 4 5 6 7 8 9; do
-        if found="$(printf '%s' "$text" | gitleaks stdin --no-banner --log-level fatal ${dir:+--config "$dir/.gitleaks.toml"} --report-format json --report-path -)"; then
+        if found="$(printf '%s' "$text" | _scan_report ${dir:+--config "$dir/.gitleaks.toml"})"; then
             printf '%s' "$text"
             return 0
         fi
