@@ -94,6 +94,12 @@ HIMMELCTL_OPERATOR_PROC="$agent" run set JIRA_BASE_URL https://elsewhere.example
 is "an agent's session cannot set a setting by its name" 3 "$?"
 HIMMELCTL_OPERATOR_PROC="$agent" run set commit.tracker none --layer project > /dev/null
 is "nor change the file of a project" 3 "$?"
+HIMMELCTL_OPERATOR_PROC="$agent" run set commit.tracker none > /dev/null
+is "nor when the place is left out in the folder of a project" 3 "$?"
+HIMMELCTL_OPERATOR_PROC="$agent" run set commit.conventional off > /dev/null
+is "nor switch off the commit form there" 3 "$?"
+HIMMELCTL_OPERATOR_PROC="$agent" run reset commit.tracker > /dev/null
+is "nor clear the project's ticket system" 3 "$?"
 HIMMELCTL_OPERATOR_PROC="$agent" run reset TICKET_ID_PATTERN > /dev/null
 is "nor clear one" 3 "$?"
 is "and nothing was written" "$before" "$(cat "$conf/himmel.conf" "$tmp/project/.himmel/project.conf")"

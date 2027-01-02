@@ -1069,7 +1069,7 @@ test("PSI total deltas stay null when boot_id is unreadable on both samples", ()
 linux("a thousand starts a second for five minutes give one line an hour with the owner, a calmer minute starts the count again", () => {
   const b = busy(5);
   let started = 1_000_000;
-  const by = [{ unit: W, name: "check-many.sh", share: 0.46 }, { unit: "himmel-station-pulse.service", name: "pulse.sh", share: 0.1 }];
+  const by = [{ unit: W, name: "check-many.sh", share: 0.46 }, { unit: "cronie.service", name: "pulse.sh", share: 0.1 }];
   const minute = (perS: number) => {
     started += perS * 60;
     b.f.files.set("/proc/stat", `cpu 1 2\nprocesses ${started}\nprocs_running 3\n`);
@@ -1083,7 +1083,7 @@ linux("a thousand starts a second for five minutes give one line an hour with th
   expect(line()).toEqual([]);
   minute(2300);
   expect(line().map((e) => e.threads)).toEqual([["thread-w"]]);
-  expect(line()[0].reason).toBe('This computer starts 2300 programs and threads a second, for 5 minutes now; over 1000 can make it slow while processor and memory look fine. Most of those seen: "e21-worktrees" (thread-w) with 46 %, mostly from check-many.sh; himmel-station-pulse.service with 10 %, mostly from pulse.sh.');
+  expect(line()[0].reason).toBe('This computer starts 2300 programs and threads a second, for 5 minutes now; over 1000 can make it slow while processor and memory look fine. Most of those seen: "e21-worktrees" (thread-w) with 46 %, mostly from check-many.sh; cronie.service with 10 %, mostly from pulse.sh.');
   for (let i = 0; i < 59; i++) minute(2300);
   expect(line().length).toBe(1);
   minute(2300);
@@ -1104,16 +1104,17 @@ test("the look at new programs counts each once, by who owns it and what started
   newest(100);
   const steps = [
     () => { born(101, agent(W), 50); born(102, `${agent(W)}/stop all agents.scope`, 50); newest(103); },
+    () => { f.files.delete("/proc/loadavg"); },
     () => { born(104, agent(C), 51); born(105, agent(W), 51); newest(105); },
-    () => { born(106, `${user}/app.slice/${C}`, 51); born(107, `${user}/app.slice/call the chief.service`, 51); born(108, `${user}/app.slice/himmel-pulse.service`, 51); newest(108); },
+    () => { born(106, `${user}/app.slice/${C}`, 51); born(107, `${user}/app.slice/call the chief.service`, 51); born(108, `${user}/app.slice/review-approved.scope`, 51); born(109, "/system.slice/cronie.service", 51); newest(109); },
     () => {},
   ];
-  const seen = await watchStarts(probes(f, () => now), 4, async () => { steps[now++](); });
+  const seen = await watchStarts(probes(f, () => now), 5, async () => { steps[now++](); });
   expect(seen).toEqual([
-    { unit: W, name: "check-many.sh", share: 3 / 7 },
-    { unit: "another program", name: "stop", share: 2 / 7 },
-    { unit: C, name: "stop", share: 1 / 7 },
-    { unit: "himmel-pulse.service", name: "stop", share: 1 / 7 },
+    { unit: W, name: "check-many.sh", share: 3 / 8 },
+    { unit: "another program", name: "stop", share: 3 / 8 },
+    { unit: C, name: "stop", share: 1 / 8 },
+    { unit: "cronie.service", name: "stop", share: 1 / 8 },
   ]);
 });
 
