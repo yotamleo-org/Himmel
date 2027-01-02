@@ -2,7 +2,7 @@
 
 How himmel's CI, the merge gate and a red main fit together. A chief, a worker or an
 adopter reads this page instead of re-deriving the rules. Mechanism detail lives
-elsewhere: the suite runner in [testing.md](testing.md), the merge gate exits in
+elsewhere: the suite runner in [testing.md](testing.md), what to do when a merge is blocked in
 [stuck-playbook.md](stuck-playbook.md), the worker-side rules in
 `docs/handover/worker-sections/ci-red.md`.
 
