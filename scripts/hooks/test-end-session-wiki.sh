@@ -27,7 +27,7 @@ export HIMMEL_API_LANE=on HIMMEL_API_ACCOUNT=A
 export STUB_MODE="noop"
 CRYSTALLIZE_PID_DIR="$(mktemp -d)"
 export CRYSTALLIZE_PID_DIR
-SCANNER=1; command -v gitleaks >/dev/null 2>&1 || { SCANNER=0; export PATH="$SCRIPT_DIR/testdata/scanner:$PATH"; }
+SCANNER=1; command -v gitleaks >/dev/null 2>&1 || { SCANNER=0; export PATH="${HOOK%/*}/testdata/scanner:$PATH"; }
 
 if ! command -v setsid >/dev/null 2>&1; then
     SETSID_SHIM_DIR="$(mktemp -d "${TMPDIR:-/tmp}/esw-setsid-shim.XXXXXX")" || { echo "test-end-session-wiki: mktemp -d failed" >&2; exit 1; }
@@ -103,6 +103,36 @@ test_unreadable_scan_report() {
     rm -rf "$sb"
 }
 test_unreadable_scan_report
+
+test_no_scan_no_note() {
+    local sb said bin dir tool why dirs log
+    for why in "gitleaks is not installed" "the secret scan by gitleaks failed"; do
+        sb="$(make_sandbox)"
+        bin="$sb/bin"
+        mkdir "$bin"
+        IFS=: read -ra dirs <<< "$PATH"
+        for dir in "${dirs[@]}"; do
+            for tool in "$dir"/*; do
+                [ -x "$tool" ] && [ "${tool##*/}" != gitleaks ] && [ ! -e "$bin/${tool##*/}" ] && ln -s "$tool" "$bin/"
+            done
+        done
+        [ "$why" = "the secret scan by gitleaks failed" ] && ln -s "$(dirname "$HOOK")/testdata/scanner/gitleaks" "$bin/"
+        said="$(PATH="$bin" GITLEAKS_STUB_RC=1 GITLEAKS_STUB_ERR=$'unable to load gitleaks config: the text it was given\n' run_hook "$sb" 2>&1 >/dev/null)"
+        if [ -z "$(find "$sb/vault" -name '*.md' -print)" ]; then pass "no note is saved: $why"; else fail "a note was saved unscanned: $why"; fi
+        case "$said" in
+            *$'\n'*) fail "more than one line is said: $said" ;;
+            *"session note was NOT saved: $why"*) pass "one line says so: $why" ;;
+            *) fail "the line does not name the cause '$why' (got: $said)" ;;
+        esac
+        [ "$why" = "gitleaks is not installed" ] || if log="$(cat "$(log_path_for "$sb/home" "$sb/proj")")"; [[ "$log" == *"gitleaks cannot load its rules file"* && "$log" != *"the text it was given"* ]]; then
+            pass "the log names the rules file and holds nothing the scanner wrote"
+        else
+            fail "the log does not name the rules file, or it holds the scanner's own words"
+        fi
+        rm -rf "$sb"
+    done
+}
+test_no_scan_no_note
 
 test_harness_fixture() {
     local name="$1" fixture="$2" event="$3" reply="$4" sb note log wrong
@@ -1167,7 +1197,7 @@ for pair in "codex-rollout.jsonl:Codex" "antigravity-steps.jsonl:Antigravity"; d
     cp "$(dirname "$HOOK")/testdata/transcripts/${pair%%:*}" "$SB/transcript.jsonl"
     run_hook "$SB" Stop >/dev/null
     NOTE="$(find "$SB/vault" -name '*.md' -print)"
-    if [ -f "$NOTE" ] && note_section "$NOTE" "Files Touched" | grep -Fxq -- "- \`unrelated.txt\`"; then
+    if [ -f "$NOTE" ] && grep -Fxq -- "- \`unrelated.txt\`" < <(note_section "$NOTE" "Files Touched"); then
         pass "${pair##*:} keeps the working-tree diff for Files Touched"
     else
         fail "${pair##*:} lost the working-tree diff for Files Touched"
@@ -1231,7 +1261,7 @@ for agent in Claude Codex Antigravity; do
     else
         fail "$agent: the note names a left-out folder: $(grep -En 'name(one|two|three|four|five|six|seven)|listed dir|two words|marked' "$NOTE" 2>&1)"
     fi
-    if [ -f "$NOTE" ] && note_section "$NOTE" "Files Touched" | grep -Fxq -- "- \`unrelated.txt\`" && grep -Fxq 'files_touched: 1' "$NOTE" &&
+    if [ -f "$NOTE" ] && grep -Fxq -- "- \`unrelated.txt\`" < <(note_section "$NOTE" "Files Touched") && grep -Fxq 'files_touched: 1' "$NOTE" &&
         grep -Fxq 'git status --short' "$NOTE" && grep -Fxq '> All done.' "$NOTE" && grep -Fxq '> The rest is in docs/plan.md.' "$NOTE" &&
         grep -Fxq "worktree: $SB/proj" "$NOTE"; then
         pass "$agent: the other files, commands and lines stay"
@@ -1241,16 +1271,19 @@ for agent in Claude Codex Antigravity; do
     rm -rf "$SB"
 done
 
-for folder in marked "two words"; do
-    left_out_sandbox && left_out_transcript Codex && git -C "$SB/proj" checkout -q -b fix/x
-    run_hook "$SB" Stop "$SB/proj/$folder" >/dev/null
-    NOTE="$(find "$SB/vault" -name '*.md' -print)"
-    if [ -f "$NOTE" ] && grep -Fxq 'worktree: (folder left out)' "$NOTE" && grep -Fxq "branch: (folder left out)" "$NOTE" && ! grep -Fq "proj/$folder" "$NOTE"; then
-        pass "a session inside a left-out folder ($folder) does not name it"
-    else
-        fail "a session inside a left-out folder ($folder) names it"
-    fi
-    rm -rf "$SB"
+no_note_line="no session note: this session ran inside a folder marked to stay out of the notes"
+for agent in Claude Codex Antigravity; do
+    for place in "marked/deep:." "two words:." "../listed dir:." "sub:marked"; do
+        left_out_sandbox && left_out_transcript "$agent" && mkdir -p "$SB/proj/sub"
+        said="$(RUN_PROJECT="$SB/proj/${place#*:}" run_hook "$SB" Stop "$SB/proj/${place%%:*}" 2>&1)"
+        if [ -z "$(find "$SB/vault" -type f -print)" ] && [ "$said" = "end-session-wiki: $no_note_line
+0" ]; then
+            pass "$agent: no note for a session in a left-out folder (${place%%:*}, started in ${place#*:}), and one line says why"
+        else
+            fail "$agent: a session in a left-out folder (${place%%:*}, started in ${place#*:}) left a note or no line: $said"
+        fi
+        rm -rf "$SB"
+    done
 done
 
 left_out_sandbox && left_out_transcript Codex

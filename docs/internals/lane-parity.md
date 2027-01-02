@@ -49,7 +49,6 @@ git-hook gates):
 - `block-read-secrets`
 - `block-backend-tier`
 - `block-docker-privesc`
-- `block-rogue-claude-schedule`
 - `block-merged-pr-commit`
 - the pre-commit / pre-push git gates (harness-independent -- git runs them on
   every lane that commits): `agents-md-fresh`, `agents-skills-fresh`,
@@ -151,7 +150,6 @@ also tested.
 | block-read-secrets | `tested:scripts/hooks/test-codex-run-hook.sh` `tested:scripts/hooks/test-block-read-secrets.sh` `tested:scripts/hooks/test-codex-adapter-e2e.sh` | `tested:scripts/hooks/test-antigravity-adapter-e2e.sh` `tested:scripts/hooks/test-block-read-secrets.sh` |
 | block-backend-tier | `n/a` | `n/a` |
 | block-docker-privesc | `tested:scripts/hooks/test-codex-run-hook.sh` `tested:scripts/hooks/test-block-docker-privesc.sh` | `tested:scripts/hooks/test-antigravity-adapter-e2e.sh` `tested:scripts/hooks/test-block-docker-privesc.sh` |
-| block-rogue-claude-schedule | `n/a` | `n/a` |
 | block-merged-pr-commit | `n/a` | `n/a` |
 | write-authority / external-write-fence (cross-lane dimension, NOT a CC PreToolUse hook) | `n/a` | `n/a` |
 
@@ -174,6 +172,14 @@ Notes on the cells:
   stay in the repository, and this lane starts neither. The Bash checks that
   `.codex/hooks.json` lists still run.
 - Any deny-guard with no lane proving test is `GAP` by construction.
+
+### Cursor threads in T3 Code
+
+With full access Cursor reads the project's settings, so all checks of the project run. With auto-accept
+edits T3 Code leaves the project's settings out, and only the checks in the user's own
+`~/.claude/settings.json` can run. `scripts/hooks/guardrail-skip-in-himmel.js` therefore steps aside for
+a project that names the same check only when the call does not come from Cursor. In full access such a
+check runs twice. Every other check of the project does not hold in a Cursor thread with auto-accept edits.
 
 ## Web read per lane
 
