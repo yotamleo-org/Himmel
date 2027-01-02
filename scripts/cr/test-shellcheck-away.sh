@@ -32,6 +32,7 @@ if [ "\$1" = --version ]; then echo "version: $2"; exit 0; fi
 printf '%s\n' "\$PWD" "\$@" > "$t/called"
 if grep -q broken lib/a.sh; then echo '[{"file":"lib/a.sh","line":1,"code":1,"message":"from there"}]'; exit 1; fi
 if grep -q dies lib/a.sh; then exit 137; fi
+if grep -q full lib/a.sh; then echo one >> "$t/tries"; echo "ShellCheck waits for a free place, 30 s so far" >&2; exit 75; fi
 if grep -q mute lib/a.sh; then exit 0; fi
 if grep -q object lib/a.sh; then echo '{}'; exit 0; fi
 if grep -q false lib/a.sh; then echo '[{"file":"lib/a.sh"}]'; exit 0; fi
@@ -91,7 +92,7 @@ mkdir "$FAR/.himmel-shellcheck.old" "$FAR/.himmel-shellcheck.new" && touch -t 20
 bash "$away" open "$t/d" > /dev/null; [ ! -e "$FAR/.himmel-shellcheck.old" ] && [ -e "$FAR/.himmel-shellcheck.new" ]; say "a copy that a killed check left is removed after a day, a newer one stays"
 bash "$away" close "$t/d"; rmdir "$FAR/.himmel-shellcheck.new"
 
-echo ". \"\$root/lib/a.sh\"" > lib/c.sh && echo "# lib/a.sh" > lib/d.sh && commit && bash "$away" open "$t/k" > /dev/null && "$t/k/shellcheck" -- "$t/work/lib/c.sh" "$t/work/lib/d.sh" > /dev/null; bash "$away" close "$t/k"
+echo ". \"\$here/a.sh\"" > lib/c.sh && echo "# lib/a.sh" > lib/d.sh && commit && bash "$away" open "$t/k" > /dev/null && "$t/k/shellcheck" -- "$t/work/lib/c.sh" "$t/work/lib/d.sh" > /dev/null; bash "$away" close "$t/k"
 echo 'ok 2' > lib/a.sh && commit && bash "$away" open "$t/l" > /dev/null; rm "$t/called"
 "$t/l/shellcheck" -- "$t/work/lib/d.sh" > /dev/null && [ ! -e "$t/called" ] && "$t/l/shellcheck" -- "$t/work/lib/c.sh" > /dev/null && [ -e "$t/called" ]; say "a file is read again when one that it loads changed, and only then"
 bash "$away" close "$t/l"
@@ -101,6 +102,10 @@ bash "$away" close "$t/b"
 echo dies > lib/a.sh && commit
 bash "$away" open "$t/c" > /dev/null; "$t/c/shellcheck" -- "$t/work/lib/a.sh" > /dev/null; [ "$?" = 137 ]; say "a ShellCheck that dies there is no pass"
 bash "$away" close "$t/c"
+echo full > lib/a.sh && commit
+bash "$away" open "$t/n" > /dev/null; said=$("$t/n/shellcheck" -- "$t/work/lib/a.sh" 2>&1); [ "$?:$said:$(cat "$t/tries")" = 75::one ]; say "a place that did not come free in time is not waited for twice"
+for _ in 1 2 3 4 5; do [ -s "$t/n/waits" ] || sleep 1; done; [ "$(cat "$t/n/waits")" = 'ShellCheck waits for a free place, 30 s so far' ]; say "the line of a waiting run is kept apart for the check to show"
+bash "$away" close "$t/n"
 echo false > lib/a.sh && commit
 bash "$away" open "$t/f" > /dev/null; "$t/f/shellcheck" -- "$t/work/lib/a.sh" > /dev/null 2>&1; [ "$?" = 2 ]; say "a good end with findings is no pass"
 bash "$away" close "$t/f"

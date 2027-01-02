@@ -8,6 +8,7 @@ import subprocess
 import sys
 import time
 
+TREE = {}
 LOAD = re.compile(r"source=|(?:^|[\s;&|({!])(?:\.|source)\s")
 CACHE = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "himmel")
 
@@ -17,9 +18,7 @@ def loaded(path):
         text = stream.read().replace("\\\n", " ")
     for line in filter(LOAD.search, text.split("\n")):
         for word in re.findall(r"[\w./+@-]+", line):
-            for name in (word, word.partition("/")[2]):
-                if name and not os.path.isabs(name) and os.path.isfile(name):
-                    yield os.path.normpath(name)
+            yield from TREE.get(os.path.basename(word), ())
 
 
 def stored(run, options, path):
@@ -72,6 +71,9 @@ def main():
     options, files = given[:given.index("--") + 1], given[given.index("--") + 1:]
     os.makedirs(os.path.join(CACHE, "shellcheck-clean"), exist_ok=True)
     found = []
+    for folder, _, names in os.walk("."):
+        for name in names:
+            TREE.setdefault(name, []).append(os.path.normpath(os.path.join(folder, name)))
     for path in files:
         clean = stored(run, options, path)
         if os.path.exists(clean):

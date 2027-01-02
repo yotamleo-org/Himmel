@@ -109,6 +109,7 @@ git rev-parse HEAD^1 HEAD^2 > "$t/$CASE.joined"
 case "$CASE:${4:-all}" in
     light:all) printf 'PASS one\nFAIL two (exit 1):\n    foo.sh:2: a finding\nPASS three\n'; exit 1 ;;
     tool:all) printf 'FAIL ruff (exit 2):\n    ruff is missing\n'; exit 1 ;;
+    clean:shell-lint) echo 'ShellCheck waits for a free place, 30 s so far' >> "${PATH%%:*}/waits"; /bin/sleep 3 ;;
     heavy:shell-lint | alonered:shell-lint) printf 'FAIL shell-lint (exit 1):\n    foo.sh:3: a shell finding\n'; exit 1 ;;
     alonebroke:shell-lint) printf 'FAIL shell-lint (exit 2):\n    cut off\n'; exit 1 ;;
 esac
@@ -178,6 +179,7 @@ wait
 
 grep -q owed "$t/clean/.git/cr-pending/fix/count"; say $? "a green check leaves an old mark that a review is owed"
 ended clean 0 && told clean GREEN && told clean 'PASS lint' && told clean '1 green on a rented machine'; say $? "a clean change passes" clean
+told clean 'NOTE lint: ShellCheck waits for a free place, 30 s so far'; say $? "a ShellCheck that waits says so while it waits" clean
 ended long 0 && told long '1 green on a rented machine' && told long 'scripts/x/test-bar.sh (long)' && told long 'scripts/vm/boat/test-boat-run.sh (long)' && told long 'SOME TESTS NOT RUN' && ! told long GREEN; say $? "a long test that is left out is said in the last line" long
 [ -f "$t/clean.at-github" ] && [ ! -s "$t/clean.at-github" ] && printf '%s\n' scripts/vm/boat/test-boat-run.sh scripts/x/test-bar.sh | cmp -s - <(sort "$t/long.at-github"); say $? "the rented machine is told which tests GitHub runs instead" long
 ended secret 1 && told secret 'FAIL secret-scan'; say $? "a change with a made-up secret is refused" secret

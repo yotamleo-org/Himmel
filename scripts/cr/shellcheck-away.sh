@@ -89,11 +89,14 @@ fi
 seconds=560; [ "\$(cat "\$folder/kind")" != ssh ] || seconds=1800
 $(declare -f there)
 for try in 1 2; do
-    said=\$(for one; do printf '%s\\0' "\${one#"\$root"/}"; done | there "bash '\$copy/$far' run '\$copy' \$places \$seconds")
+    said=\$(for one; do printf '%s\\0' "\${one#"\$root"/}"; done | there "bash '\$copy/$far' run '\$copy' \$places \$seconds" 2> >(exec > /dev/null; while IFS= read -r one; do
+        if [[ "\$one" = "ShellCheck waits "* ]]; then echo "\$one" >> "\$folder/waits"; else echo "\$one" >&2; fi
+    done))
     rc=\$?
     if [ "\$rc" -le 1 ] && HOME=/dev/null jq -ce --arg root "\$root/" --argjson rc "\$rc" 'if type == "array" and (length > 0) == (\$rc == 1) then map(.file = \$root + .file) else error("the result and the exit do not agree") end' <<< "\$said"; then
         exit "\$rc"
     fi
+    [ "\$rc" != 75 ] || break
     sleep "\$try"
 done
 [ "\$rc" -gt 1 ] || rc=2

@@ -78,7 +78,7 @@ verify() {
 if [ "$verb" = verify ]; then verify; fi
 [ "$verb" = check ] || die "expected active, check or verify"
 
-failed=0 tests_at=none tested=0 linted=0 lint_why="" lint_secs="" small_red=0 tests_red=0 before_tests=0 recorded=0 machine_pid="" push_first=""
+failed=0 tests_at=none tested=0 linted=0 lint_why="" lint_secs="" small_red=0 tests_red=0 before_tests=0 recorded=0 machine_pid="" tail_pid="" push_first=""
 broke() { printf 'FAIL %s: %s\n' "$1" "$2"; failed=1; }
 fail() {
     broke "$1" "$2"
@@ -89,6 +89,7 @@ tmp=$(tmpdir) || die "no scratch directory"
 # shellcheck disable=SC2329
 cleanup() {
     if [ -n "$machine_pid" ]; then kill "$machine_pid" 2> /dev/null; fi
+    if [ -n "$tail_pid" ]; then kill "$tail_pid" 2> /dev/null; fi
     if [ -f "$tmp/away/copy" ]; then bash "$anchor/cr/shellcheck-away.sh" close "$tmp/away"; fi
     rm -rf "$tmp"
 }
@@ -219,8 +220,12 @@ shellcheck_away() {
     [ "$(bash "$anchor/cr/pr-check-offbox.sh" left-out)" != boat ] || worktree=$PWD
     host=$(cd "$tmp/merged" && bash "$anchor/cr/shellcheck-away.sh" open "$tmp/away" "$worktree" 2> "$tmp/away.said") || rc=$?
     case "$rc" in
-        0) echo "NOTE lint: ShellCheck runs on $host now; it may wait there for a free place, for half an hour at most"
+        0) echo "NOTE lint: ShellCheck runs on $host now"
+            : > "$tmp/away/waits"
+            tail -f "$tmp/away/waits" > >(while IFS= read -r one; do echo "NOTE lint: $one"; done) 2> /dev/null &
+            tail_pid=$!
             SHELL_LINT_JOBS=$(cat "$tmp/away/places") shellcheck_with "$tmp/away" "on $host"
+            kill "$tail_pid" 2> /dev/null; tail_pid=""
             [ ! -s "$tmp/away/left" ] || echo "NOTE lint: ShellCheck read the files of this change; the files that load them are read on GitHub"
             bash "$anchor/cr/shellcheck-away.sh" close "$tmp/away" ;;
         3) shellcheck_here ;;
