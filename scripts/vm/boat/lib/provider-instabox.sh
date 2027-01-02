@@ -54,13 +54,9 @@ instabox_start() {
             log "instabox refused: $why"
             return 1
         fi
-        INSTA_ID="$machine" instabox_stop
         return 2
     }
-    jq -ers 'select(length == 1) | .[0].machineId | strings | select(test("^[a-zA-Z0-9][a-zA-Z0-9_-]*$"))' "$SCRATCH/created" >"$SCRATCH/id" || {
-        INSTA_ID="$machine" instabox_stop
-        return 2
-    }
+    jq -ers 'select(length == 1) | .[0].machineId | strings | select(test("^[a-zA-Z0-9][a-zA-Z0-9_-]*$"))' "$SCRATCH/created" >"$SCRATCH/id" || return 2
 }
 
 instabox_mac_set() {
