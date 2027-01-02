@@ -9,13 +9,63 @@
 BOAT_FORBIDDEN_ENV="ANTHROPIC_API_KEY OPENAI_API_KEY OPENROUTER_API_KEY GITHUB_TOKEN GH_TOKEN JIRA_API_TOKEN TS_AUTHKEY TAILSCALE_AUTHKEY OPENROUTER_TEST_API_KEY BOAT_API_KEY BOAT_API_KEY_SUCCESSOR"
 BOAT_KEY_SHAPE_RE='sk-or-|sk-ant-|sk-proj-|ghp_|gho_|ghs_|ghu_|github_pat_|tskey-|AKIA[0-9A-Z]{8}|AIza[0-9A-Za-z_-]{20}|ATATT|xox[abprs]-|BEGIN [A-Z ]*PRIVATE KEY|(boat|box)_[A-Za-z0-9_-]{16,}'
 
-boat_epoch() {
-    local moment IFS=$'\n'
-    for moment in "$@"; do
-        [[ "$moment" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$ ]] || return 1
-    done
-    date -f - +%s <<<"$*" 2>/dev/null # gnu-ok: the boat driver runs on the Linux station only
-}
+IFS= read -r -d '' BOAT_GATES_JQ <<'JQ' || :
+def epoch:
+    (capture("^(?<t>[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2})([.][0-9]+)?(?<z>Z|[+-][0-9]{2}:[0-5][0-9])\\z") // error("bad date"))
+    | .z as $z | (.t + "Z") as $t | ($t | fromdate)
+    | if todate != $t then error("no such moment") else . end
+    | if $z == "Z" then . else (($z[1:3] | tonumber) * 3600 + ($z[4:6] | tonumber) * 60) as $ahead
+        | if $ahead > 50400 then error("bad zone") elif $z[0:1] == "+" then . - $ahead else . + $ahead end end;
+def records($gate):
+    [$ARGS.named | to_entries[] | select(.key | startswith("file")) | .value
+    | if any(explode[]; . == 0) then error("a zero byte") else fromjson end
+    | if type != "object" then error("not one object")
+      elif .gate != $gate then empty
+      elif ($gate | IN("oc1", "oc3", "go-live", "oc4", "oc5", "oc6")) and ((.account_id | type) != "string" or .account_id == "") then error("bad account")
+      elif .account_id != $account then empty
+      elif ($gate == "release" or ((.plan | IN("trial", "paid20", "paid100", "both")) and ($gate != "oc1" or .plan != "both")
+        and ($gate != "oc6" or .plan == "paid100") and ($gate != "oc3" or .plan != "paid100"))) | not then error("bad plan")
+      elif (.decision == "yes" or .decision == "no") and (.date | type) == "string"
+        and (.recorded_by == "operator" or (.recorded_by == "chief" and ((.quote_ref // "") | tostring) != "")) then .
+      else error("bad record") end
+    | .epoch = (.date | epoch) | if .epoch > $now then error("a later date") else . end];
+def latest($gate; asked):
+    (try {all: records($gate)} catch {refused: "malformed"})
+    | if .refused then . else .all | map(select(asked)) | (map(.epoch) | max) as $last | map(select(.epoch == $last))
+        | if length > 1 then {refused: "equal-dates"} else .[0] end end;
+def yes: if . != null and .refused == null and .decision == "yes" then . else null end;
+def of_plan($plan): if $plan == "paid100" then .plan == "paid100" or (.plan == "both" and .decision == "no") else .plan == $plan or .plan == "both" end;
+def oc1($plan): latest("oc1"; .plan == $plan and .purpose != "inventory") | yes;
+def oc3: latest("oc3"; of_plan("paid20")) | yes;
+def oc6:
+    latest("oc6"; .plan == "paid100") | yes
+    | if . != null and (.price_dollars | type == "number" and . > 0) and (.plan_key | type == "string" and test("^[A-Za-z0-9_-]{1,32}$"))
+        and (.quote_ref | type == "string" and test("[^[:space:]]")) and (.epoch as $at | try (.asked_at | epoch < $at) catch false)
+      then . else null end;
+def timely:
+    oc1("trial") as $trial | if $trial == null then false else
+        ($trial.trial_end | epoch - 172800) as $cut | [records("oc3")[] | select(of_plan("paid20"))]
+        | ([.[] | select(.decision == "yes" and .epoch < $cut) | .epoch] | max) as $yes
+        | $yes != null and all(.[]; .decision != "no" or .epoch < $yes) end;
+def consent_missing($plan): first(("go-live", "oc4", "oc5") | select(latest(.; of_plan($plan)) | yes | not)) // null;
+def cleanup_missing($plan):
+    consent_missing($plan) // (if oc1($plan) == null then "oc1" elif $plan == "paid20" and (try timely catch false | not) then "oc3" else null end);
+def pair_missing($money; $account):
+    if $money == null then "oc6"
+    elif $account != null and ($account | (.extra_starts == "fail" or .extra_starts == "wallet") and .auto_topup == "off"
+        and (.wallet_dollars | type == "number" and . >= 0) and .epoch >= $money.epoch) then null
+    else "oc1" end;
+def start_missing($plan):
+    if $plan == "paid100" then consent_missing($plan) // pair_missing(oc6; oc1($plan)) else cleanup_missing($plan) end;
+def asked_oc1: oc1($plan);
+def successor: latest("oc1"; .plan == $plan and .purpose == "inventory" and .original_key_id == $key) | yes;
+def start: start_missing($plan) // "none";
+def cleanup: cleanup_missing($plan) // "none";
+def money_pair: oc6 as $money | oc1("paid100") as $account | $money, $account, (pair_missing($money; $account) // "none");
+def moment: $at | epoch;
+JQ
+
+boat_epoch() { jq -rn --arg at "$1" --arg account "" --arg plan "" --arg key "" --argjson now 0 "$BOAT_GATES_JQ moment" 2>/dev/null; }
 
 boat_env_refusal() {
     local name
@@ -48,7 +98,7 @@ boat_plan_fits() {
     local plan="$1" limits="$2" ask="${3:-price}" record key
     case "$plan" in
         trial) record='{"plan_key":"trial"}' ;;
-        paid20) record="$(boat_oc3)" || record='{}' ;;
+        paid20) record="$(boat_gate_record oc3)" || record='{}' ;;
         paid100) record="${4:-$(boat_oc6)}" || record='{}' ;;
         *) record='{}' ;;
     esac
@@ -92,124 +142,58 @@ boat_plan_limits() {
     echo '{"share":0.5,"active":1}'
 }
 
-boat_gate_records() {
-    local f rows date row epoch epochs
-    local -a files=() dates=() kept=()
+boat_gates_ask() {
+    local f
+    local -a files=()
     for f in "$BOAT_GATES_DIR"/*.json; do
         [ -f "$f" ] || continue
         files+=(--rawfile "file${#files[@]}" "$f")
     done
-    [ "${#files[@]}" -gt 0 ] || return 0
-    rows="$(jq -nr "${files[@]}" --arg acct "$BOAT_ACCOUNT" --arg gate "$1" '
-        $ARGS.named | to_entries[] | select(.key | startswith("file")) | .value
-        | if any(explode[]; . == 0) then error("a zero byte") else fromjson end
-        | if type != "object" then error("not one object")
-            elif .gate != $gate then empty
-            elif ($gate | IN("oc1", "oc3", "go-live", "oc4", "oc5", "oc6")) and ((.account_id | type) != "string" or .account_id == "") then error("bad account")
-            elif .account_id != $acct then empty
-            elif ($gate == "release" or ((.plan | IN("trial", "paid20", "paid100", "both")) and ($gate != "oc1" or .plan != "both")
-                and ($gate != "oc6" or .plan == "paid100") and ($gate != "oc3" or .plan != "paid100"))) | not then error("bad plan")
-            elif (.decision == "yes" or .decision == "no") and (.date | type) == "string" and (.date | test("[^0-9T:.Z+-]") | not)
-                and (.recorded_by == "operator" or (.recorded_by == "chief" and ((.quote_ref // "") | tostring) != "")) then .date, tojson
-            else error("bad record") end' 2>/dev/null)" || return 2
-    [ -n "$rows" ] || return 0
-    while IFS= read -r date && IFS= read -r row; do
-        dates+=("$date") kept+=("$row")
-    done <<<"$rows"
-    epochs="$(boat_epoch "${dates[@]}")" || return 2
-    for row in "${kept[@]}"; do
-        IFS= read -r epoch && [ "$epoch" -le "$BOAT_NOW" ] || return 2
-        printf '%s,"epoch":%s}\n' "${row%?}" "$epoch"
-    done <<<"$epochs"
+    jq -cnr ${files[@]+"${files[@]}"} --arg account "$BOAT_ACCOUNT" --argjson now "$BOAT_NOW" --arg at "" --arg plan "${2:-}" --arg key "${3:-}" "$BOAT_GATES_JQ $1" 2>/dev/null
 }
 
 boat_gate_latest() {
-    local rows
-    rows="$(boat_gate_records "$1")" || { echo '{"refused":"malformed"}'; return 0; }
-    jq -cse "map(select($2))"' | if length == 0 then empty else (max_by(.epoch).epoch) as $m
-        | map(select(.epoch == $m)) | if length > 1 then {refused: "equal-dates"} else .[0] end end' <<<"$rows" || return "$(($? == 4 ? 1 : 2))"
-}
-
-boat_gate_yes() {
     local rec
-    rec="$(boat_gate_latest "$1" "$2")" || return 1
-    case "$(jq -r '.refused // .decision' <<<"$rec")" in
-        yes) return 0 ;;
-        no) return 1 ;;
-        *) return 2 ;;
-    esac
-}
-
-boat_plan_filter() {
-    if [ "$1" = paid100 ]; then printf '.plan == "paid100" or (.plan == "both" and .decision == "no")'
-    else printf '.plan == "%s" or .plan == "both"' "$1"; fi
-}
-
-boat_oc1() {
-    local rec
-    rec="$(boat_gate_latest oc1 ".plan == \"$1\" and .purpose != \"inventory\"")" || return 1
-    [ "$(jq -r '.refused // .decision' <<<"$rec")" = yes ] || return 1
+    rec="$(boat_gates_ask "latest(\"$1\"; $2)")" && [ -n "$rec" ] || return 2
+    [ "$rec" != null ] || return 1
     printf '%s\n' "$rec"
 }
 
-boat_oc1_successor() {
+boat_gate_record() {
     local rec
-    rec="$(boat_gate_latest oc1 ".plan == \"$1\" and .purpose == \"inventory\" and .original_key_id == \"$2\"")" || return 1
-    [ "$(jq -r '.refused // .decision' <<<"$rec")" = yes ] || return 1
+    rec="$(boat_gates_ask "$@")" && [ -n "$rec" ] && [ "$rec" != null ] || return 1
     printf '%s\n' "$rec"
 }
+
+boat_gates_missing() {
+    local missing
+    missing="$(boat_gates_ask "$1" "$2")" && [ -n "$missing" ] || missing=go-live
+    [ "$missing" != none ] || return 1
+    printf '%s' "$missing"
+}
+
+boat_oc1() { boat_gate_record asked_oc1 "$1"; }
+
+boat_oc1_successor() { boat_gate_record successor "$1" "$2"; }
 
 boat_oc3_timely() {
-    local trial end cutoff rows
-    trial="$(boat_oc1 trial)" || return 1
-    end="$(boat_epoch "$(jq -r .trial_end <<<"$trial")")" || return 2
-    cutoff=$((end - 172800))
-    rows="$(boat_gate_records oc3)" || return 2
-    rows="$(jq -cs "map(select($(boat_plan_filter paid20)))" <<<"$rows")" || return 2
-    jq -e --argjson cut "$cutoff" '
-        ([.[] | select(.decision == "yes" and .epoch < $cut) | .epoch] | max) as $yes
-        | $yes != null and ([.[] | select(.decision == "no" and .epoch >= $yes)] | length) == 0' <<<"$rows" >/dev/null
+    local timely
+    timely="$(boat_gates_ask timely)" && [ -n "$timely" ] || return 2
+    [ "$timely" = true ]
 }
 
-boat_oc6() {
-    local rec asked
-    rec="$(boat_gate_latest oc6 '.plan == "paid100"')" || return 1
-    jq -e '.refused == null and .decision == "yes" and (.price_dollars | type == "number" and . > 0)
-        and (.plan_key | type == "string" and test("^[A-Za-z0-9_-]{1,32}$"))
-        and (.quote_ref | type) == "string" and (.quote_ref | test("[^[:space:]]"))' <<<"$rec" >/dev/null 2>&1 || return 1
-    asked="$(boat_epoch "$(jq -r '.asked_at // ""' <<<"$rec")")" || return 1
-    [ "$asked" -lt "$(jq -r .epoch <<<"$rec")" ] || return 1
-    printf '%s\n' "$rec"
-}
+boat_oc6() { boat_gate_record oc6; }
 
-boat_oc3() {
-    local rec
-    rec="$(boat_gate_latest oc3 "$(boat_plan_filter paid20)")" || return 1
-    jq -ce 'select(.refused == null and .decision == "yes")' <<<"$rec"
-}
+boat_money_pair() { boat_gates_ask money_pair; }
 
 boat_limits_key() {
     case "$1" in
-        paid20) boat_oc3 | jq -r '.plan_key // ""' ;;
-        paid100) boat_oc6 | jq -r .plan_key ;;
+        paid20) boat_gates_ask 'oc3.plan_key // ""' ;;
+        paid100) boat_gates_ask 'oc6.plan_key // ""' ;;
     esac
 }
 
-boat_consent_missing() {
-    local gate
-    for gate in go-live oc4 oc5; do
-        boat_gate_yes "$gate" "$(boat_plan_filter "$1")" || { printf '%s' "$gate"; return 0; }
-    done
-    return 1
-}
-
-boat_cleanup_gates_missing() {
-    local plan="$1"
-    ! boat_consent_missing "$plan" || return 0
-    boat_oc1 "$plan" >/dev/null || { printf 'oc1'; return 0; }
-    if [ "$plan" = paid20 ]; then boat_oc3_timely || { printf 'oc3'; return 0; }; fi
-    return 1
-}
+boat_cleanup_gates_missing() { boat_gates_missing cleanup "$1"; }
 
 boat_closed() {
     local file
@@ -225,20 +209,8 @@ boat_closed() {
 }
 
 boat_start_gates_missing() {
-    local plan="$1" money
     ! boat_closed || { printf 'closed'; return 0; }
-    [ "$plan" = paid100 ] || { boat_cleanup_gates_missing "$plan"; return; }
-    ! boat_consent_missing "$plan" || return 0
-    money="$(boat_oc6)" || { printf 'oc6'; return 0; }
-    boat_paid100_pair_missing "$money" "$(boat_oc1 "$plan")"
-}
-
-boat_paid100_pair_missing() {
-    local money="$1" account="$2"
-    [ -n "$money" ] || { printf 'oc6'; return 0; }
-    jq -e --argjson money "$money" '(.extra_starts == "fail" or .extra_starts == "wallet") and .auto_topup == "off"
-        and (.wallet_dollars | type) == "number" and .wallet_dollars >= 0 and .epoch >= $money.epoch' <<<"$account" >/dev/null 2>&1 || { printf 'oc1'; return 0; }
-    return 1
+    boat_gates_missing start "$1"
 }
 
 boat_cleanup_authority() {

@@ -276,11 +276,8 @@ for g in go-live oc4 oc5 oc6 oc1; do yes_record "$g" "$g" paid100 2026-12-18T09:
 for n in 1 2 3 4 5 6 7 8 9 10 11 12 13 14; do yes_record "old-$n" oc4 trial "2026-12-01T00:$((n + 10)):00Z"; done
 gates boat_start_gates_missing paid100
 check "gate-records: all yeses stand, so no gate is missing" answered "1:"
-check "gate-records: nineteen records need at most twenty jq starts for a start" at_most 20
-rm -f "$gr/date.calls"
-gates boat_gate_records oc4
-check "gate-records: control: fifteen records of one gate are read" test "$rc:$(grep -c '"epoch":' "$WORK/out")" = 0:15
-check "gate-records: one start reads the dates of them all" test "$(grep -c . "$gr/date.calls")" -eq 1
+check "gate-records: two starts answer for nineteen records, one for the closed sign and one for all gates" at_most 2
+check "gate-records: no start for a date" test ! -e "$gr/date.calls"
 yes_record newer go-live paid100 2026-12-18T10:00:00+02:00
 both; check "gate-records: the latest record counts, with its own time zone" jq -e '.date == "2026-12-18T09:00:00Z" and .epoch == 1797584400' "$WORK/out"
 yes_record newer go-live paid100 2026-12-18T10:00:00+01:00
@@ -288,6 +285,8 @@ both; check "gate-records: two records of one moment are refused" answered '0:{"
 refused_record() { both; check "gate-records: $1 is refused" answered '0:{"refused":"malformed"}'; }
 yes_record newer go-live paid100 2099-01-01T00:00:00Z; refused_record "a record from the future"
 yes_record newer go-live paid100 2026-02-30T00:00:00Z; refused_record "a day that does not exist"
+yes_record newer go-live paid100 2026-12-18T24:00:00Z; refused_record "an hour that does not exist"
+yes_record newer go-live paid100 $'2026-12-18T10:00:00Z\n'; refused_record "a date with a second line"
 yes_record newer go-live other 2026-12-18T10:00:00Z; refused_record "an unknown plan"
 : >"$gr/gates/newer.json"; refused_record "an empty file"
 echo '{"gate":"other"} {"gate":"other"}' >"$gr/gates/newer.json"; refused_record "a file with two records"
