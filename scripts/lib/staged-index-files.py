@@ -51,7 +51,7 @@ def snapshot(destination, paths, shell_only=False):
                     raise ValueError("cannot read staged blob")
                 file = destination / os.fsdecode(path)
                 base = os.path.basename(path)
-                if not shell_only or path.endswith(b".sh") or base in (b".shellcheckrc", b"shellcheckrc"):
+                if not shell_only or path.endswith((b".sh", b".bash")) or base in (b".shellcheckrc", b"shellcheckrc"):
                     stream_blob(git.stdout, total, file)
                 else:
                     head_len = min(total, 8192)

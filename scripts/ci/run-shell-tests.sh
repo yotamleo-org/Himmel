@@ -281,7 +281,7 @@ _suite_timeout_for() {
         printf '1800'; return 0 ;;
       scripts/cr/test-pr-check-rounds.sh|scripts/cr/test-pr-check-rounds-[bc].sh|*/scripts/cr/test-pr-check-rounds.sh|*/scripts/cr/test-pr-check-rounds-[bc].sh)
         printf '3400'; return 0 ;;
-      scripts/hooks/test-block-edit-live-settings.sh|*/scripts/hooks/test-block-edit-live-settings.sh)
+      scripts/hooks/test-block-edit-live-settings.sh|scripts/hooks/test-block-edit-live-settings-[bc].sh|*/scripts/hooks/test-block-edit-live-settings.sh|*/scripts/hooks/test-block-edit-live-settings-[bc].sh)
         printf '3600'; return 0 ;;
     esac
     printf '%s' $(( $(_suite_timeout_for "$1" linux) * darwin_cap_mult ))
@@ -429,7 +429,12 @@ scripts/handover/chief-kit/test-tick.sh
 scripts/handover/chief-kit/test-tick-fields.sh
 scripts/handover/chief-kit/test-tick-fields-b.sh
 scripts/handover/chief-kit/test-tick-b.sh
+scripts/handover/chief-kit/test-tick-b-b.sh
+scripts/handover/chief-kit/test-tick-b-c.sh
 scripts/handover/chief-kit/test-chief-wait-r0.sh
+scripts/handover/chief-kit/test-chief-wait-r0-b.sh
+scripts/handover/chief-kit/test-chief-wait-r0-c.sh
+scripts/handover/chief-kit/test-chief-wait-r0-d.sh
 scripts/handover/chief-kit/test-vault-status.sh
 scripts/handover/chief-kit/test-status-drift.sh
 scripts/handover/chief-kit/test-live-subagents.sh

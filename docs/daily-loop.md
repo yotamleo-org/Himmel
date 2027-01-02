@@ -47,8 +47,7 @@ script or git call, so you can run any of them yourself too.
    list. `TICKET_ID_REQUIRED=0` or `TICKET_ID_PATTERN` changes that ([how](setup/install.md#adapting-himmel-to-a-repo-that-is-not-himmel)).
 3. **Push** with `git push -u origin <branch>`. The `pre-push` hook refuses a
    push to the default branch and a force-push.
-4. **Open the PR** with `gh pr create`, or in your Git host's web UI (GitHub
-   or Bitbucket).
+4. **Open the PR** with `gh pr create`, or in the GitHub web UI.
 5. **Wait for CI** with `bash scripts/check-ci.sh <pr>`. Exit 0 means every
    check is green and no review thread is unresolved.
 6. **Merge** with `gh pr merge <pr> --squash --match-head-commit <full commit>`,
