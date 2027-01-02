@@ -28,6 +28,9 @@ TAKES_VALUE = {
     "timeout": {"-k", "--kill-after", "-s", "--signal"},
     "nice": {"-n"},
     "time": {"-f", "-o"},
+    "bash": {"-o", "+o", "-O", "+O"},
+    "sh": {"-o", "+o"},
+    "zsh": {"-o", "+o"},
     "node": {"-r", "--require", "--import", "--loader", "--env-file", "-C", "--conditions", "--test-reporter", "--test-reporter-destination", "--test-name-pattern"},
     "bun": {"--cwd", "-c", "--config", "--env-file", "-r", "--preload"},
 }
@@ -184,7 +187,7 @@ def commands(text, at=0, end="", found=None):
             if c not in " \t":
                 found.append((start, words))
                 words = []
-            at += 1
+            at = inner(at + 1, ")") if c == "(" else at + 1
         else:
             if not words and word is None:
                 start = at
@@ -203,9 +206,9 @@ def commands(text, at=0, end="", found=None):
                 at += 1
                 while at < len(text) and text[at] != '"':
                     if text[at] == "\\":
-                        word += text[at + 1:at + 2]
+                        word += text[at + 1:at + 2].strip("\n")
                         at += 2
-                    elif text[at:at + 2] == "$(" and text[at:at + 3] != "$((":
+                    elif text[at:at + 2] == "$(":
                         at = inner(at + 2, ")")
                     elif text[at] == "`":
                         at = inner(at + 1, "`")
@@ -214,7 +217,7 @@ def commands(text, at=0, end="", found=None):
                         word += text[at:close]
                         at = close
                 at += 1
-            elif two == "$(" and text[at:at + 3] != "$((":
+            elif two == "$(":
                 at = inner(at + 2, ")")
             elif two == "${":
                 close = braces(at)
@@ -233,22 +236,21 @@ def commands(text, at=0, end="", found=None):
 
 def after_options(name, words):
     """The words after the options of a program."""
-    while words and words[0].startswith("-"):
+    while words and words[0][:1] in ("-", "+"):
         words = words[2 if words[0] in TAKES_VALUE[name] else 1:]
     return words
 
 
 def starts_js_tests(words):
-    while words and (words[0] in BEFORE or words[0] in ("env", "timeout", "nice", "time") or re.match(r"\w+=", words[0])):
-        name, words = words[0], words[1:]
-        if name in TAKES_VALUE:
+    name = ""
+    while words and (not name or name in BEFORE or name in ("env", "timeout", "nice", "time")):
+        name, words = "" if re.match(r"\w+=", words[0]) else words[0].rsplit("/", 1)[-1], words[1:]
+        if name in ("env", "timeout", "nice", "time"):
             words = after_options(name, words)[name == "timeout":]
-    if not words:
-        return False
-    name, words = words[0].rsplit("/", 1)[-1], words[1:]
     if name in ("bash", "sh", "zsh"):
-        script = next((n for n, word in enumerate(words) if re.fullmatch(r"-\w*c", word)), None)
-        return script is not None and any(starts_js_tests(inner) for _, inner in commands("".join(words[script + 1:script + 2]))[0])
+        rest = after_options(name, words)
+        asked = any(re.fullmatch(r"-\w*c\w*", word) for word in words[:len(words) - len(rest)])
+        return asked and any(starts_js_tests(inner) for _, inner in commands("".join(rest[:1]))[0])
     named = re.match(r"\$\{?\w*?(node|bun)(?![a-z])", name, re.I)
     name = named[1].lower() if named else name
     if name == "bun":

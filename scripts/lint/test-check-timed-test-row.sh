@@ -116,18 +116,22 @@ cat > test-new.sh <<'EOF'
 node --test a.test.mjs
 bun test ./a.test.ts >"$t/log" 2>&1 || rc=1
 [ "${HIMMEL_JS_JOBS_RUN:-}" = 1 ] || node --test "$here/a.test.mjs"
-if node --test a.test.mjs; then ok; elif bun test a.test.ts; then ok; fi
+if node --test a.test.mjs; then ok; fi
+if ok; then ok; elif bun test a.test.ts; then ok; fi
 (cd "$d" && TMPDIR="$t" bun test a.test.ts)
 out="$(cd "$d" && node --max-old-space-size=256 --test a.test.mjs)"
 exec node --import tsx --test a.test.ts
 time -p timeout -k 5 60 node --test a.test.mjs
 cd "$(dirname "$0")" && node --test "$f"
 HOME="$(fresh home)" command node --test a.test.mjs
-env -u CI HOME="$t" node --test a.test.mjs
+/usr/bin/env -u CI HOME="$t" node --test a.test.mjs
 case "$tool" in node) node --test a.test.mjs ;; esac
 "$BUN_BIN" test a.test.ts
 "${NODE_BIN:-node}" --test a.test.mjs
-bash -c "cd x && node --test a.test.mjs"
+bash -o pipefail -ce "cd x && node --test a.test.mjs"
+out="$(n=$((a + b)); node --test a.test.mjs)"
+bash -c "node \
+    --test a.test.mjs"
 node \
     --test a.test.mjs
 EOF
@@ -137,6 +141,10 @@ bash "$here/../lib/js-tests-end.sh" -- node --test a.test.mjs # node --test alon
 bash "$here/../lib/js-tests-end.sh" -- \
     node --test a.test.mjs
 bash -c 'bash js-tests-end.sh -- node --test a.test.mjs'
+bash -c "bash js-tests-end.sh -- \
+    node --test a.test.mjs"
+bash "$here/hook.sh" -c 'node --test a.test.mjs'
+out="$( (echo ok); echo "cd x && bun test" )"
 # node --test a.test.mjs
 rc=0 # if bun test fails
 check "it's (node --test a.test.mjs)" "cd x && bun test"
@@ -153,7 +161,7 @@ EOF
 cp test-new.sh program.sh
 printf 'node --test a.test.mjs\n' > test-speed.sh
 printf 'node --test a.test.mjs\n' > scripts/lib/test-js-tests-end.sh
-judge; [ "$?" = 1 ] && [ "$(named test-new.sh)" = '1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 ' ] && [ "$(named test-speed.sh)" = '1 ' ] && ! grep -qE '^(program|test-fine|scripts/lib/test-js-tests-end)[.]sh:' "$t/out" &&
+judge; [ "$?" = 1 ] && [ "$(named test-new.sh)" = '1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 20 ' ] && [ "$(named test-speed.sh)" = '1 ' ] && ! grep -qE '^(program|test-fine|scripts/lib/test-js-tests-end)[.]sh:' "$t/out" &&
     grep -qF 'js-tests-end.sh --' "$t/out" && ! grep -qF 'Wait for the event' "$t/out"
 say $? "a new start of JavaScript tests that nobody asks for their end is named, the same words in a text are not"
 git checkout -q -b beside starts && echo true >> test-new.sh || exit 2
