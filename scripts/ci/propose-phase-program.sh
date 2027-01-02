@@ -9,16 +9,33 @@ root=$(cd "$(dirname "$0")/../.." && pwd) && cd "$root" || exit 2
 pin=scripts/hooks/lib/phase-pin.sh
 named=scripts/himmel/phase-program.commit
 sheet=core/internal/guards/ported.sha256
-checks=scripts/himmel/phase/shell-chain.checks
+lists=scripts/himmel/phase
 
 live_sums() {
-    local list
-    list=$(git show "$2:$checks") && [ -n "$list" ] || return
+    local list='' names name one
+    names=$(git show "$2:$pin" | sed -n "s/^export PHASE_PIN_ENTRY='\([A-Za-z0-9.-]*\) .*/\1/p") && [ -n "$names" ] || return
+    for name in $names; do
+        one=$(git show "$2:$lists/$name.checks") && [ -n "$one" ] || return
+        list="$list$one"$'\n'
+    done
     git show "$1:$sheet" | awk '
         NR == FNR { live[$1] = 1; next }
         $1 == "check" { on = ($2 in live) }
         on || $1 == "shfmt" { print }
     ' <(echo "$list") -
+}
+
+plugin_lines() {
+    local name file sums _
+    [ -f "$lists/plugin" ] || return 0
+    while read -r _ name; do
+        sums=''
+        for file in "$lists/$name.json" "$lists/$name.checks"; do
+            if command -v sha256sum > /dev/null 2>&1; then file=$(sha256sum < "$file"); else file=$(shasum -a 256 < "$file"); fi || return
+            sums="$sums ${file%% *}"
+        done
+        echo "export PHASE_PIN_ENTRY='$name$sums'"
+    done < "$lists/plugin"
 }
 
 case "${1:-}" in
@@ -41,12 +58,15 @@ case "${1:-}" in
         commit=$(git rev-parse --verify --quiet "$3^{commit}") || die "no commit $3 here"
         ! grep -qvE '^(darwin|linux)_(amd64|arm64)=[0-9a-f]{64}$' "$2" || die "$2 has a line of another form"
         [ "$(cut -d= -f1 "$2" | LC_ALL=C sort | xargs)" = 'darwin_arm64 linux_amd64 linux_arm64' ] || die "$2 does not name each system once"
+        entries=$(plugin_lines && sed -n "/^export PHASE_PIN_ENTRY='himmel-ops-/d; /^export PHASE_PIN_ENTRY=/p" "$pin") || die "cannot read the plugin's entries"
+        entries=$(printf '%s\n' "$entries" | LC_ALL=C sort)
         general=$(sed -n 's/^linux_amd64=//p' "$2")
         {
             echo '# shellcheck shell=bash'
             echo "export PHASE_PIN_PROGRAM=$general"
             LC_ALL=C sort "$2" | sed 's/^/export PHASE_PIN_PROGRAM_/'
-            sed -e 1d -e '/^export PHASE_PIN_PROGRAM/d' "$pin"
+            grep '^export PHASE_PIN_WRAPPER=' "$pin"
+            printf '%s\n' "$entries"
         } > "$pin.new" || die "cannot write $pin.new"
         cat "$pin.new" > "$pin" || die "cannot write $pin"
         rm -f "$pin.new"

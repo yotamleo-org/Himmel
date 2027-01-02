@@ -81,7 +81,7 @@ test("the closing comes from the Jira copy, and a refused ticket is dropped, not
   ticket(3, "In Progress", "In Progress", "null", "null");
   const row = (n: number) => [`d|ACME-${n}|codex`, { day: "2026-12-02", ticket: `ACME-${n}`, provider: "codex", usd: 4, tokens: 1, turns: 1, unpriced: 0, silent: 0 }];
   const sums = { rows: Object.fromEntries([1, 2, 3].map(row)), blocks: { "ACME-1": [1, 2, 3] }, reached: { "ACME-1": at(2) } };
-  writeFileSync(useFile(env), JSON.stringify({ until: at(3), named: {}, closed: sums, open: { rows: {}, blocks: {}, reached: {} } }));
+  writeFileSync(useFile(env), JSON.stringify({ until: at(3), last: { id: "", row: 0 }, late: [], named: {}, closed: sums, open: { rows: {}, blocks: {}, reached: {} } }));
   const works = new Map(readWorks(env, join(import.meta.dir, "..", "..", "..")).map((w) => [w.ticket, w]));
   expect(works.get("ACME-1")).toMatchObject({ usd: 4, hours: 0.25, reached: at(2), closing: { at: "2026-12-03T00:00:00.000Z", outcome: "done" } });
   expect(works.get("ACME-2")!.closing!.outcome).toBe("dropped");
