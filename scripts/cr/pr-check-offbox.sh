@@ -477,7 +477,7 @@ copy_in_use() {
     [ -n "$(git -C "$HIMMEL_REPO" for-each-ref --contains "$anchor" --format='%(refname)' refs/remotes/origin)" ] || refuse "the commit ${anchor:0:12} of the himmel copy in use is not public"
     changed=$(git -C "$HIMMEL_REPO" --no-optional-locks status --porcelain --untracked-files=no) &&
         loose=$(git -C "$HIMMEL_REPO" ls-files --others --exclude-standard -- scripts/cr scripts/ci scripts/lib scripts/hooks scripts/testing scripts/vm) || refuse "the files of the himmel copy in use cannot be compared"
-    [ -z "$changed" ] || refuse "the himmel copy in use has changed or staged files: $(printf '%s\n' "$changed" | awk 'NR <= 5 { printf "%s%s", (NR > 1 ? ", " : ""), $0 } END { if (NR > 5) printf " and %d more", NR - 5 }' | cut -c1-300) -> in $HIMMEL_REPO run git restore --staged . (it deletes no file), then commit or stash what is still changed"
+    [ -z "$changed" ] || refuse "the himmel copy in use has changed or staged files: $(printf '%s\n' "$changed" | awk 'NR == 1 || (!more && NR <= 5 && length(s) + length($0) < 300) { s = s (NR > 1 ? ", " : "") $0; next } { more++ } END { print s (more ? " and " more " more" : "") }') -> in $HIMMEL_REPO run git restore --staged . (it deletes no file), then git stash if a file is still changed"
     [ -z "$loose" ] || refuse "the himmel copy in use has loose program files, first $(printf '%s\n' "$loose" | awk 'NR == 1')"
 }
 never_boat() {

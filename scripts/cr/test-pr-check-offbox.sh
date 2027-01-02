@@ -1913,12 +1913,18 @@ case_nothing_leaves() {
     git -C "$ANCHOR" reset -q --hard HEAD~1
     echo '# changed' >>"$ANCHOR/scripts/ci/suite-reasons.tsv"
     ask google
-    check "nothing-leaves: changed files in use" nothing 75 "the himmel copy in use has changed or staged files:  M scripts/ci/suite-reasons.tsv -> in $ANCHOR run git restore --staged . (it deletes no file), then commit or stash what is still changed"
+    check "nothing-leaves: changed files in use" nothing 75 "the himmel copy in use has changed or staged files:  M scripts/ci/suite-reasons.tsv -> in $ANCHOR run git restore --staged . (it deletes no file), then git stash if a file is still changed"
     git -C "$ANCHOR" checkout -q -- .
     for n in 1 2 3 4 5 6 7; do echo loose >"$ANCHOR/loose-$n"; done
     git -C "$ANCHOR" add loose-1 loose-2 loose-3 loose-4 loose-5 loose-6 loose-7
     ask google
-    check "nothing-leaves: staged files in use are named" nothing 75 "the himmel copy in use has changed or staged files: A  loose-1, A  loose-2, A  loose-3, A  loose-4, A  loose-5 and 2 more -> in $ANCHOR run git restore --staged . (it deletes no file), then commit or stash what is still changed"
+    check "nothing-leaves: staged files in use are named" nothing 75 "the himmel copy in use has changed or staged files: A  loose-1, A  loose-2, A  loose-3, A  loose-4, A  loose-5 and 2 more -> in $ANCHOR run git restore --staged . (it deletes no file), then git stash if a file is still changed"
+    git -C "$ANCHOR" restore --staged .
+    long=$(printf 'x%.0s' $(seq 240))
+    for n in 1 2; do echo long >"$ANCHOR/long-$n$long"; done
+    git -C "$ANCHOR" add "long-1$long" "long-2$long"
+    ask google
+    check "nothing-leaves: long names are whole or counted" nothing 75 "the himmel copy in use has changed or staged files: A  long-1$long and 1 more -> in $ANCHOR run git restore --staged . (it deletes no file), then git stash if a file is still changed"
     git -C "$ANCHOR" restore --staged .
     printf 'shell\n' >"$CASE/jobs"
     ask google
