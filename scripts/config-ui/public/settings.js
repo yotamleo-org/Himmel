@@ -7,6 +7,9 @@ export const AS_ALL = "As for all projects";
 /** A project has its own value for this one. */
 export const isOwn = (row) => row.layer === "project.conf";
 
+/** One person has an own value in this project. It comes before the project's, so the page shows it and does not change it. */
+const isPersons = (row) => row.layer === "project.conf.local";
+
 const waiting = (changes, project, path) => changes.find((c) => c.project === project && c.path === path);
 
 /** What a row shows with the changes that wait: its value, the value for all projects, and whether the project has its own. project null: all projects. */
@@ -14,6 +17,7 @@ export function shown(row, project, changes) {
   const all = waiting(changes, null, row.path);
   const common = all ? all.value ?? row.page.default ?? null : project === null || row.common === undefined ? holds(row) : row.common ?? row.page.default ?? null;
   if (project === null) return { value: common, common, own: false };
+  if (isPersons(row)) return { value: holds(row), common, own: true, person: true };
   const one = waiting(changes, project, row.path), own = one ? one.value !== null : isOwn(row);
   return { value: own ? (one ? one.value : holds(row)) : common, common, own };
 }
@@ -34,7 +38,7 @@ export function putBack(changes, line, row, view) {
   const value = line.fromLabel ? row?.page.options?.find((o) => o.label === line.fromLabel)?.value : null;
   const now = row && shown(row, view, []), from = now && (project === null ? labelOf(row, now.common) : project !== view ? undefined : now.own ? labelOf(row, now.value) : AS_ALL);
   return [...changes.filter((c) => c.id !== line.id && (c.project !== project || c.path !== line.path)),
-    { id: line.id, project, path: line.path, item: line.item, title: line.item ?? line.title ?? line.path, value: value ?? null, from, to: line.fromLabel ?? line.from ?? none }];
+    { id: line.id, project, ...(line.layer === "project-local" ? { person: true } : {}), path: line.path, item: line.item, title: line.item ?? line.title ?? line.path, value: value ?? null, from, to: line.fromLabel ?? line.from ?? none }];
 }
 
 /** What brings the rows back to how they stood before, also one that changed along with a saved one. A value that came from elsewhere is not written down again. */

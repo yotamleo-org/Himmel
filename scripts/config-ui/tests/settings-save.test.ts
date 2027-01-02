@@ -231,6 +231,15 @@ test("a project that cannot have a value of its own shows what counts for all an
   expect(html.match(/type="radio"[^>]*disabled/g)).toHaveLength(2);
 });
 
+test("a value only one person has in a project is shown as theirs, and the page does not change it", () => {
+  const row = { ...yes, perProject: true, layer: "project.conf.local", choice: "off", common: "on" };
+  expect(shown(row, "game", [])).toEqual({ value: "off", common: "on", own: true, person: true });
+  const html = renderSettings({ project: "game", projects: ["game"], own: {}, rows: [row] }, { ...newUi(), view: "game", section: "titles" });
+  expect(html).toContain("Only for you in game");
+  expect(html).not.toContain("Same as all projects again");
+  expect(html.match(/<input class="input" type="radio"[^>]*>/g)!.every((i) => i.includes(" disabled"))).toBe(true);
+});
+
 test("Undo brings back the own value, and does not write down one that came from elsewhere", () => {
   const ok = [{ path: "a.b", ok: true }, { path: "a.c", ok: true }];
   expect(undoOf(rows, [{ ...rows[0], layer: "project.conf" }, { ...rows[1], choice: "/b" }], ok)).toEqual({ "a.b": null, "a.c": "/a" });
