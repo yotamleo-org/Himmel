@@ -658,14 +658,15 @@ write_payload() {
     sent="$out/sent"
 }
 relay() {
-    local shown=0 lines alive=1 line
+    local part="" alive=1 line
     while [ "$alive" = 1 ]; do
         kill -0 "$pool_pid" 2>/dev/null || alive=0
-        lines=$(wc -l <"$tmp/stderr" | tr -d ' ')
-        sed -n "$((shown + 1)),${lines}p" "$tmp/stderr" | grep -E '^(google|boat)-pool: ' | while IFS= read -r line; do printf '%s\n' "$(printf '%s' "$line" | plain)"; done >&2
-        shown=$lines
-        [ "$alive" = 0 ] || sleep 1
-    done
+        while IFS= read -r line || { part=$part$line && false; }; do
+            line=$part$line part=""
+            case "$line" in "google-pool: "* | "boat-pool: "*) printf '%s\n' "$(printf '%s' "$line" | plain 7<&-)" >&2 ;; esac
+        done <&7
+        [ "$alive" = 0 ] || sleep 1 7<&-
+    done 7<"$tmp/stderr"
 }
 boat_open() {
     local left
