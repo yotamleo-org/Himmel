@@ -505,7 +505,7 @@ The cache is a head-bound file per PR: a snapshot is used only for the head SHA
 the run bound at start, so a push never reads a stale-head green. `scripts/ci/api-budget.sh`
 prints the live budget as one read-only line (`gh-api: remaining=R/5000 reset=HH:MMZ graphql=G/5000`).
 `ghq_routes` in `scripts/lib/gh-quota.sh` is the one table of the callers whose reads ride the read token
-(`read,main`): `ready-check`, `check-ci`, `go`, `tick`, `ready-go`, `cr-disposition`,
+(`read,main`): `ready-check`, `check-ci`, `go`, `tick`, `cr-disposition`,
 `next-dispatchable` and `ticket-status`; every other caller is `main`. A scan gates on the token its
 reads ride (`ghq_scan_token`), and a `blocked/` marker records the caller's routes.
 `scripts/measurements/gh-graphql-callers.sh` is a read-only measurement that prints an estimate of GraphQL points per hour by calling script (1 point per call), with `watch` (samples the live fleet, changes nothing), `run` (one command under a counting shim) and `report` modes.

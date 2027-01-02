@@ -87,8 +87,8 @@ write and read the old records until they are removed.
   ticket travels from filing to merge. That is the chief, how versions are
   kept, how work is split, and the workers. Core is not "everything
   important". The files are listed in `scripts/ci/core-paths.txt`: the dispatch
-  and launch gates (`gen-briefs`, `next-dispatchable`, `brief-lint`), merge and GO (`merge-on-green.sh`, `go`, `auto-go`,
-  `ready-check`, `verdict-go`, the `pr-check-*` and `review-round` scripts), the
+  and launch gates (`gen-briefs`, `next-dispatchable`, `brief-lint`), merge and GO (`merge-on-green.sh`, `go`,
+  `ready-check`, the `pr-check-*` and `review-round` scripts), the
   release engine under `scripts/jira/src/release/` with `core-paths.txt` itself,
   the bus plugin and the handover libraries (`handover-path`, `flags`), the hook
   library and `.claude/settings.json`, `queue-lock.sh`, and minerva (its skill,
@@ -489,6 +489,6 @@ inputs to `live-state.sh --nonce`, never sourced from the manifest.
 A worker's `WRAPPED` (or your own `MERGED`) line is one call, not a turn sequence:
 `chief-kit/worker-event.sh --doc <chief doc> --fleet <manifest> <message-file>`
 routes it to `chief-kit/wrap-merged.sh` and prints `HANDLED` or `ESCALATE
-<reason>`; a judge verdict is one `chief-kit/verdict-go.sh` call. Chiefs that
+<reason>`. Chiefs that
 ran the hand sequences spent most of their input tokens on them
 (measured by `scripts/eval/chief-load-inventory.py`).

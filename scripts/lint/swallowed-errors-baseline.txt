@@ -71,12 +71,10 @@ scripts/handover/chief-kit/orphan-loops.sh	cmdsub-devnull	2
 scripts/handover/chief-kit/parked-on-prompt.sh	cmdsub-devnull	2
 scripts/handover/chief-kit/ready-check.sh	cmdsub-devnull	13
 scripts/handover/chief-kit/ready-check.sh	true-after-read	2
-scripts/handover/chief-kit/ready-go.sh	cmdsub-devnull	1
 scripts/handover/chief-kit/relay-batch.sh	cmdsub-devnull	3
 scripts/handover/chief-kit/tick.sh	cmdsub-devnull	61
 scripts/handover/chief-kit/tick.sh	true-after-read	2
 scripts/handover/chief-kit/vault-status.sh	cmdsub-devnull	6
-scripts/handover/chief-kit/verdict-go.sh	cmdsub-devnull	1
 scripts/handover/chief-kit/vm-runner.sh	cmdsub-devnull	3
 scripts/handover/chief-kit/worker-digest-step.sh	cmdsub-devnull	9
 scripts/handover/chief-kit/worker-doc-lock.sh	cmdsub-devnull	2

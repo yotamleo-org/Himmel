@@ -928,7 +928,7 @@ lacks "branch: a NO-GO is the reply, not a write line" "$bp" "NO-GO> $NDOC"
 has "branch: a NO-GO is the reply" "$bp" "If you rule NO-GO, write nothing"
 has "branch: the judge dir is keyed by the head" "$bp" "judge-dir.sh $((16#${NDOC:0:8})) --head $NDOC\`"
 has "branch: the evidence item names the branch at its head" "$bp" "Branch \`brx\` at head \`$NDOC\`"
-[ ! -e "$GPEND" ] && pass "branch: no judge-pending marker is written (auto-go gates PR heads only)" || fail "branch marker: $(ls -A "$GPEND" 2>&1)"
+[ ! -e "$GPEND" ] && pass "branch: no judge-pending marker is written (only PR heads wait for one)" || fail "branch marker: $(ls -A "$GPEND" 2>&1)"
 [ "$(jf effort)" = "medium" ] && has "branch: a docs-only branch runs at medium and the line names it" "$bp" "--effort medium" || fail "branch effort docs: $(jf effort)"
 bspec b2 brt "$NCI" jb2;  brun b2
 [ "$dj_rc" = 0 ] && [ "$(jf effort)" = "high" ] && has "branch: a trust-path branch keeps high" "$(jf prompt)" "--effort high" || fail "branch effort trust rc=$dj_rc: $(jf effort) $(cat "$WORK/dj.err")"

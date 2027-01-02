@@ -190,7 +190,7 @@ known_task() {
 KNOWN
 }
 
-FALSE_PHRASES=("no valid disposition" "0 free" "POOL-EMPTY" "cannot read PR" "cannot resolve the PR" "cannot resolve owner/repo" "[FAIL]" "open PRs unknown" "READY-GO FAIL" "TRUST: refused" "must be OPEN" "ready-check=FAIL" "ci=PENDING" "disposition=open:?")
+FALSE_PHRASES=("no valid disposition" "0 free" "POOL-EMPTY" "cannot read PR" "cannot resolve the PR" "cannot resolve owner/repo" "[FAIL]" "open PRs unknown" "TRUST: refused" "must be OPEN" "ready-check=FAIL" "ci=PENDING" "disposition=open:?")
 false_phrase_in() {
     local p
     for p in "${FALSE_PHRASES[@]}"; do
@@ -560,7 +560,7 @@ drive_chief_wait() {
             "CHIEF_WAIT_TICK=$cdir/tick-real.sh" "CHIEF_WAIT_USAGE=$cdir/bank.sh" "CHIEF_WAIT_INTERVAL=1" "CHIEF_WAIT_POLL_SEC=0.2" \
             "CHIEF_WAIT_FAIL_WAKE=1000" "CHIEF_WAIT_PAGE_CMD=$cdir/off.sh" "CHIEF_WAIT_BUDGET=$cdir/budget-off.sh" \
             "CHIEF_WAIT_ORPHAN=$cdir/off.sh" "WAIT_SWEEP_CMD=$cdir/off.sh" "WAIT_FOCUS_CMD=$cdir/off.sh" \
-            "HIMMEL_DENIAL_ACK_DIR=$cdir/denial-acks" "HIMMEL_FLAG_AUTO_GO=off" \
+            "HIMMEL_DENIAL_ACK_DIR=$cdir/denial-acks" \
             "STUB_FLEET_LINE=bank-preflight: FLEET native=8 claudex=0 openrouter=0 reserved=0 total=8/8")
         t0=$(date +%s)
         env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_RELAY -u CHIEF_SESSION_NAME -u himmel_github_token_vm2 -u GITHUB_TOKEN \

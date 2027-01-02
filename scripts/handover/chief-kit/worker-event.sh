@@ -25,17 +25,14 @@ Routing:
     A WRAPPED worker with no PR in its doc or a sibling doc (or from a series "from" doc, or
     whose PR wrap-merged finds still OPEN) closes via close-wrapped-worker.sh.
     A WRAPPED message naming a proof handoff is checked via proof-validate.py.
-  READY <pr> <head> -> when auto_go is on, runs auto-go.sh live and records an
-    AUTO-GO, AUTO-GO-REFUSED, or STALE-READY bullet in the chief doc; when off,
-    launches auto-go.sh --dry-run detached (only for a well-formed READY
-    line with exactly one N label in the message) and escalates marker-READY.
+  READY -> escalates marker-READY: the chief reads the change and rules.
   HALTED -> escalates halted-closable when the doc ends on a terminal tail
     (WRAPPED, or another one with a free queue lock), else marker-HALTED (or
     HANDLED noop if closed and no longer listed).
   Other markers escalate (marker-<X>).
 
 When stacked_series is on, series-ledger.py routes "from" WRAPPED events to
-close-wrapped-worker.sh and READY events to the series writer's label. After a
+close-wrapped-worker.sh. After a
 handled wrap/close with a merged PR, station-sync.sh --pr runs detached; on
 other wakes while station state is BEHIND:<components>, station-sync.sh --heal
 runs detached on exit. After wrap/close, live-state.sh <doc> updates the doc.
@@ -45,7 +42,6 @@ closed-already (listed, lock free, session gone; also after a step timeout).
 Output:
   HANDLED <kind> <label>[ ...]   (rc 0)
   ESCALATE <reason>              (rc 10)
-  GO-WRITTEN / SENDMESSAGE lines (rc 11: GO written, bus send failed)
 
 Environment:
   LE_STEP_BOUND  Seconds for wrap and close together (default 200). Keep it well
@@ -58,7 +54,6 @@ Exit codes:
   1   failed to load required library
   2   usage, help, or unreadable message file
   10  escalated to the chief
-  11  auto-go wrote the GO file, but bus send failed
 EOF
 }
 
@@ -69,7 +64,6 @@ if [ "$#" -eq 1 ]; then
 fi
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-HASH='#'
 # shellcheck source=scripts/handover/residual-lines.sh
 . "$HERE/../residual-lines.sh" || { echo "worker-event: cannot load $HERE/../residual-lines.sh" >&2; exit 1; }
 # shellcheck source=scripts/lib/worker-identity.sh
@@ -79,12 +73,9 @@ if [ -n "${LE_CLOSE:-}" ]; then CLOSE=("$LE_CLOSE"); else CLOSE=(bash "$HERE/../
 if [ -n "${LE_STATION:-}" ]; then STATION=("$LE_STATION"); else STATION=(bash "$HERE/station-sync.sh"); fi
 if [ -n "${LE_LIVE:-}" ]; then LIVE=("$LE_LIVE"); else LIVE=(bash "$HERE/live-state.sh"); fi
 if [ -n "${LE_LIST:-}" ]; then LIST=("$LE_LIST"); else LIST=(bash "$HERE/fleet-manifest.sh" list); fi
-if [ -n "${LE_AUTOGO:-}" ]; then AUTOGO=("$LE_AUTOGO"); else AUTOGO=(bash "$HERE/auto-go.sh"); fi
-if [ -n "${LE_GH:-}" ]; then GH=("$LE_GH"); elif [ -f "$HERE/../../lib/gh-read.sh" ]; then GH=(bash "$HERE/../../lib/gh-read.sh"); else GH=(gh); fi
 if [ -n "${LE_LOCK:-}" ]; then LOCK=("$LE_LOCK"); else LOCK=(bash "$HERE/../queue-lock.sh"); fi
 # shellcheck disable=SC2016
 if [ -n "${LE_SESSIONS:-}" ]; then SESSIONS=("$LE_SESSIONS"); else SESSIONS=(bash -c '. "$1/../../lanes/lib/claude-sessions.sh" && claude_sessions' _ "$HERE"); fi
-auto_go_on() { ( . "$HERE/../../lib/flags.sh" && himmel_flag auto_go ) >/dev/null 2>&1; }
 stacked_series_state() { ( . "$HERE/../../lib/flags.sh" && himmel_flag stacked_series ) >/dev/null 2>&1; }
 
 # shellcheck source=scripts/lib/worker-tail-status.sh
@@ -177,37 +168,10 @@ line="${line#- }"
 while [[ "$line" =~ ^(N[0-9]+[a-z]*|[A-Z]+-[0-9]+)[[:space:]]+ ]]; do line="${line#"${BASH_REMATCH[0]}"}"; done
 marker="${line%%[^A-Za-z-]*}"
 
-dry_run_ready() {
-    local dpr dhead dlabels
-    [[ $line =~ ^READY[[:space:]]+#?([0-9]+)[[:space:]]+([0-9a-f]{40})([^0-9a-f]|$) ]] || return 0
-    dpr="${BASH_REMATCH[1]}"; dhead="${BASH_REMATCH[2]}"
-    dlabels="$(printf '%s\n' "$body" | grep -oE '\<N[0-9]+[a-z]*\>' | sort -u)"
-    case "$dlabels" in ''|*$'\n'*) return 0 ;; esac
-    (
-        dlist="$("${LIST[@]}" "$FLEET")" || dlist=""
-        dw="$(listed_doc "$dlabels" "$dlist")" || dw=""
-        if [ -z "$dw" ]; then
-            dsucc="$(successor_docs "$dlabels" "$dlist")"
-            [ "$(printf '%s' "$dsucc" | grep -c .)" -ne 1 ] || dw="$dsucc"
-        fi
-        [ -z "$dw" ] || dlabels="$(worker_label "$dw")"
-        if stacked_series_state; then
-            if [ -n "$dw" ] && dfind="$(python3 -I "$HERE/series-ledger.py" find --bucket "$(dirname "$FLEET")" --doc "$dw" --manifest "$FLEET")" \
-                && [ -n "$dfind" ] && [ "${dfind##* }" != "-" ]; then
-                dlabels="${dfind##* }"
-            fi
-        fi
-        . "$HERE/../../lib/timeout-bin.sh"
-        ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 5 "${LE_DRYRUN_BOUND:-60}"} "${AUTOGO[@]}" --dry-run --doc "$DOC" --fleet "$FLEET" --worker "$dlabels" "$dpr" "$dhead"
-    ) >/dev/null 2>&1 </dev/null &
-    return 0
-}
-
 halted=""
 case "$marker" in
     MERGED|WRAPPED) ;;
     HALTED) halted=1 ;;
-    READY) auto_go_on || { dry_run_ready; escalate "marker-READY"; } ;;
     *) escalate "marker-${marker:-none}" ;;
 esac
 
@@ -296,57 +260,15 @@ if [ "$marker" = WRAPPED ] && { [ -r "$worker" ] || [[ $body =~ proof[[:space:]]
     [ "$proof_rc" -eq 0 ] || escalate "proof-handoff-failed $proof_out"
 fi
 
-series_role=""; series_label=""
+series_role=""
 series_flag=0; stacked_series_state || series_flag=$?
 [ "$series_flag" -le 1 ] || escalate "series-flag-unreadable rc=$series_flag"
 if [ "$series_flag" -eq 0 ] && [ -n "$worker" ]; then
     fout="$(python3 -I "$HERE/series-ledger.py" find --bucket "$(dirname "$FLEET")" --doc "$worker" --manifest "$FLEET" 2>&1)"; frc=$?
     [ "$frc" -eq 0 ] || escalate "series-find-failed rc=$frc $(printf '%s' "$fout" | tr '\n' ' ')"
     if [ -n "$fout" ]; then
-        series_label="${fout##* }"; fout="${fout% *}"; series_role="${fout##* }"
+        fout="${fout% *}"; series_role="${fout##* }"
     fi
-fi
-
-if [ "$marker" = READY ]; then
-    if [ -n "$series_role" ]; then
-        [ -n "$series_label" ] && [ "$series_label" != "-" ] || escalate "series-writer-unlisted"
-        label="$series_label"
-    else
-        label="$(worker_label "$worker")"
-    fi
-    [[ $line =~ ^READY[[:space:]]+#?([0-9]+)[[:space:]]+([0-9a-f]{40})([^0-9a-f]|$) ]] || escalate "ready-unparsed"
-    rpr="${BASH_REMATCH[1]}"; rhead="${BASH_REMATCH[2]}"
-    aout="$("${AUTOGO[@]}" --doc "$DOC" --fleet "$FLEET" --worker "$label" "$rpr" "$rhead" 2>&1)"; arc=$?
-    afirst="$(grep -m1 -E '^(GO-SENT|GO-WRITTEN|ESCALATE|WOULD-GO) ' <<< "$aout")" || afirst=""
-    bullet() { local e; e="$(bash "$HERE/append-results.sh" "$DOC" "$1" 2>&1)" || echo " doc-bullet=failed $(printf '%s' "$e" | tr '\n' ' ')"; }
-    go_re="^GO-SENT $rpr $rhead to [^ ]+ bus=#[0-9]+ qid=([A-Za-z0-9._-]+)\$"
-    gw_re="^GO-WRITTEN $rpr $rhead qid=([A-Za-z0-9._-]+) bus-failed: "
-    if [ "$arc" -eq 0 ] && [[ $afirst =~ $go_re ]]; then
-        echo "HANDLED auto-go $label$(bullet "AUTO-GO ${HASH}$rpr ${rhead:0:8} qid=${BASH_REMATCH[1]} to $label")"
-        exit 0
-    fi
-    if [ "$arc" -eq 11 ] && [[ $afirst =~ $gw_re ]]; then
-        bres="$(bullet "AUTO-GO ${HASH}$rpr ${rhead:0:8} qid=${BASH_REMATCH[1]} to $label bus-failed")"
-        printf '%s\n' "$aout" | grep -E '^(GO-WRITTEN|SENDMESSAGE) '
-        printf '%s\n' "$aout" | grep -vE '^(GO-WRITTEN|SENDMESSAGE) |^[[:space:]]*$'
-        [ -z "$bres" ] || printf '%s\n' "${bres# }"
-        exit 11
-    fi
-    stale_re="^ESCALATE auto-go 2 PR $rpr is MERGED, not OPEN\$"
-    if [ "$arc" -eq 10 ] && [[ $afirst =~ $stale_re ]]; then
-        stale_state="MERGED"
-        live_state=""
-        if gh_state="$(cd "$HERE/../../.." && "${GH[@]}" pr view "$rpr" --json state,headRefOid --jq '.state + " " + .headRefOid')"; then live_state="$gh_state"; fi
-        if [ "$live_state" = "$stale_state $rhead" ]; then
-            echo "HANDLED stale-ready $label$(bullet "STALE-READY PR $rpr ${rhead:0:8} $stale_state, $label closed, not escalated")"
-            exit 0
-        fi
-    fi
-    if [ "$arc" -eq 10 ] && [[ $afirst =~ ^ESCALATE\ auto-go\ ([0-9]+)\  ]]; then
-        echo "$afirst$(bullet "AUTO-GO-REFUSED ${HASH}$rpr ${BASH_REMATCH[1]}")"
-        exit 10
-    fi
-    escalate "auto-go-error rc=$arc $(printf '%s' "$aout" | tr '\n' ' ')"
 fi
 
 pr=""

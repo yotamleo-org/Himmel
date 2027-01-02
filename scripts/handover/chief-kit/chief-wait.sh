@@ -133,43 +133,32 @@
 #                               worker-event's first non-blank output line (a silent failure
 #                               gets an ESCALATE reason with its rc), the tick line after it
 #                               (its key is saved) (CHIEF_WAIT_WORKER_EVENT = seam). Every WAKE block ends with `absorbed since last
-#                               wake: wraps=<n> (<labels>) merged=<n> (#<pr>,...)` [+ ` auto-go=<n> (#<pr>,...)`
-#                               for scripted GOs] when the relay absorbed anything, and the digest clears.
+#                               wake: wraps=<n> (<labels>) merged=<n> (#<pr>,...)` when the relay absorbed anything, and the digest clears.
 #                               The relay also hands every new READY bullet of a manifest
 #                               worker to worker-event once, after any wrap, even when a LIVE
 #                               bullet follows it inside one sample: <inbox>.wait.ready keeps a
 #                               line cursor per worker. A worker met for the first time starts
-#                               after its existing READYs. With the auto_go flag off only a
-#                               `READY <pr> <head40>` bullet is handed on: worker-event starts
-#                               its auto-go dry run and answers ESCALATE marker-READY,
-#                               which wakes nothing (WAKE ready below is that READY's wake);
-#                               any other answer wakes as above.
+#                               after its existing READYs. Only a
+#                               `READY <pr> <head40>` bullet is handed on: worker-event answers
+#                               ESCALATE marker-READY, which wakes nothing (WAKE ready below is
+#                               that READY's wake); any other answer wakes as above.
 #   WAKE resolve <worker> pr=<n> threads=<id,...>  with --workers-from: a worker doc whose newest
 #                               marker bullet is `BLOCKED resolve <pr> <PRRT_ ids>` (its
 #                               resolve call was denied). Once per bullet; the chief
 #                               resolves each thread itself, never the operator. The
 #                               tick line follows and its key is saved.
-#   WAKE worker-ready <label> pr=<n> head=<head40>   with --workers-from, one line per event, the
-#   WAKE worker-blocked <label>  tick line after them (its key is not saved): a manifest worker
-#   WAKE worker-finding <label>  whose newest marker bullet is a READY (auto_go on; off, WAKE ready
-#                               below owns it; a READY with no head prints no pr=/head=), a BLOCKED
-#                               that is not `BLOCKED resolve`, or a FINDING, and that no wake of this
-#                               inbox named yet: a READY carried across a succession (the relay
-#                               starts a worker it meets first after its existing READYs), one in the
-#                               doc at the silent first sample, or one another wake folded into its
+#   WAKE worker-blocked <label>  with --workers-from, one line per event, the
+#   WAKE worker-finding <label>  tick line after them (its key is not saved): a manifest worker
+#                               whose newest marker bullet is a BLOCKED that is not `BLOCKED
+#                               resolve`, or a FINDING (a READY is WAKE ready's), and that no wake of this
+#                               inbox named yet: one in the doc at the silent first sample, or one
+#                               another wake folded into its
 #                               saved key: only an event whose tails= token (<label>:<marker>) is in
 #                               both the sample's key and the saved one, so a move the saved key lacks
-#                               stays the tick change's wake. A READY past the relay's <inbox>.wait.ready
-#                               cursor is the relay's: it wakes nothing here until the relay hands it on.
-#                               The one-shot relay offers a newest-marker READY first (before any wrap); a
-#                               retried candidate moves behind the others; a refused READY (auto-go
-#                               refused it) wakes with this line first, then the WAKE worker-event line.
+#                               stays the tick change's wake.
 #                               Named = in <inbox>.wait.markerwoke: this wake, a WAKE tick
 #                               whose tails=/acts= move is that worker's (only an event whose marker that
-#                               tick's tails= token shows, so a READY written mid-tick under a FINDING token
-#                               is not taken), and a READY the relay handed
-#                               to worker-event all record it. Once per READY head or other bullet;
-#                               a repeat READY of a named head folds like ready_fold. Checked after
+#                               tick's tails= token shows). Once per bullet. Checked after
 #                               the tick key, so a tick change wakes first. The payload carries no
 #                               bullet text. Any other wake of a sampled pass ends its block with the
 #                               events no wake named yet whose token this sample's tails= shows, saved
@@ -187,8 +176,8 @@
 #                               its key is not saved. A run that stubs tick.sh (CHIEF_WAIT_TICK) calls the binder only
 #                               through an explicit CHIEF_WAIT_T3_RELAY, so a test never binds against the real bucket.
 #   WAKE t3-relay ask-ready <label>   a READY (any `READY ...` bullet), or `BLOCKED resolve`: ask-resolve, newest on a row whose
-#   WAKE t3-relay ask-resolve <label> t3_kind is ask. The waiter takes no READY or resolve action on such a row (no worker-ready,
-#                               ready or resolve wake, no ready-check, worker-event or auto-go; auto_go on or off), so the chief
+#   WAKE t3-relay ask-resolve <label> t3_kind is ask. The waiter takes no READY or resolve action on such a row (no
+#                               ready or resolve wake, no ready-check or worker-event), so the chief
 #                               sees the attempt and nothing runs. Once per bullet; the tick line follows and its key is saved.
 #   WAKE t3-waiting <TICKET> <threadId> run=<latestRunId> since=<updatedAt>   with --doc (see t3_waiting_step): the last
 #                               step of a sampled pass, never in handover mode. scripts/t3/waiting-threads.sh --doc <doc> lists the
@@ -244,8 +233,7 @@
 #   WAKE ready <pr> <head40> ready-check=<PASS|FAIL> ci=<GREEN|RED|PENDING|PAUSED>
 #        disposition=<ok|open:<n>|STALLED> out=<file> [after-quota=<caller>]
 #   WAKE ready <pr> <head40> ready-check=STALLED out=<file> [after-quota=<caller>]
-#                               with --workers-from and the auto_go flag off
-#                               (on, the relay above routes READY to auto-go.sh): a worker doc
+#                               with --workers-from: a worker doc
 #                               whose newest marker bullet is `READY <pr> <head40> GREEN`. Before
 #                               waking, the waiter runs `timeout -k 5 <READY_CHECK_DEADLINE + 15>
 #                               ready-check.sh <pr> <head>` (165 s by default, so ready-check's own
@@ -289,20 +277,10 @@
 #                               The owner (the head is in its readywoke, a manifest worker's newest
 #                               READY names it, or a worker doc names the branch) takes it at once;
 #                               another waiter 900 s after back_epoch. One `mv` claims it. A
-#                               rate-limit marker at a manifest worker's newest READY (auto_go off)
+#                               rate-limit marker at a manifest worker's newest READY
 #                               unspends that head and leaves <inbox>.wait.readyhint, so the READY
 #                               wake above re-runs on this or the next good sample with
 #                               after-quota=; anything else is this line.
-#   WAKE silent-go             with --doc and --workers-from: silent-go-merge.sh found a GO'd
-#   <SILENT-WORKER-... line>... READY PR whose worker has been silent past
-#                               CHIEF_WAIT_WORKER_SILENT_MIN (default 45) since its doc or GO
-#                               was last written, and either merged it through
-#                               merge-on-green.sh --go or says why not. It alerts the operator
-#                               and writes a chief-doc bullet for each; once per (worker, PR,
-#                               head, outcome), the keys in <inbox>.wait.silentgo. A merge is
-#                               bounded by CHIEF_SILENT_GO_TIMEOUT (default 900 s) and
-#                               ready-check by 90 s; the heartbeat says sampling meanwhile.
-#                               Seam: CHIEF_WAIT_SILENT_GO.
 #   WAKE held-blocker-stuck <held> <blocker> <reason>   a HELD queue row whose wake=pr:<n> or wake=done:<KEY>
 #                               names an open PR that is stuck (a judge NO-GO at its head, a red CI or no live
 #                               owner, 30 min); held and blocker read `#<pr>/<KEY>`; one line per stuck state,
@@ -581,9 +559,9 @@
 #                        once per bullet. It only paces: nothing is closed, wrapped, reaped or recorded as handled.
 #                        Removed when the cleanup succeeds or answers anything but a retryable refusal.
 #   <inbox>.wait.ready   `<label><TAB><line>`, the last READY bullet handed on to worker-event.
-#   <inbox>.wait.readywoke  with auto_go off: `<pr> <head40>`, each READY already woken for;
+#   <inbox>.wait.readywoke  `<pr> <head40>`, each READY already woken for;
 #                        <inbox>.wait.ready-<pr> holds that wake's checks, tokens scrubbed.
-#   <inbox>.wait.markerwoke  the READY, BLOCKED and FINDING events a wake named (WAKE worker-ready above).
+#   <inbox>.wait.markerwoke  the BLOCKED and FINDING events a wake named (WAKE worker-blocked above).
 #   <inbox>.wait.readymismatch  `<flagged> <nogo>` of the last ready-mismatch ALERT seen.
 #   <inbox>.wait.readyhint  `<pr> <head40> <gate>`: a READY the quota step unspent; its next wake
 #                        carries after-quota=<gate> and drops the line (it survives failed samples).
@@ -864,9 +842,8 @@ digest_file="$inbox.wait.digest"
 digest_flush() {
     case "$exit_reason" in wake-*) ;; *) return 0 ;; esac
     [ -s "$digest_file" ] || return 0
-    awk '$2 == "auto-go" { g++; a = a (g > 1 ? "," : "") "#" $3; next }
-         { n++; l = l (n > 1 ? "," : "") $1; if ($3 != "-") { m++; p = p (m > 1 ? "," : "") "#" $3 } }
-         END { printf "absorbed since last wake: wraps=%d (%s) merged=%d (%s)%s\n", n, l, m, p, (g ? sprintf(" auto-go=%d (%s)", g, a) : "") }' "$digest_file" || return 1
+    awk '{ n++; l = l (n > 1 ? "," : "") $1; if ($3 != "-") { m++; p = p (m > 1 ? "," : "") "#" $3 } }
+         END { printf "absorbed since last wake: wraps=%d (%s) merged=%d (%s)\n", n, l, m, p }' "$digest_file" || return 1
     : > "$digest_file"
 }
 housekeeping_file="$inbox.wait.housekeeping"
@@ -3105,23 +3082,14 @@ r0_scrub() { sed -E 's/(^|[^A-Za-z0-9])[A-Z]{1,3}-N[0-9]+-[0-9a-f]{6,}/\1<token>
 ready_file="$inbox.wait.ready"
 ready_re='^- ([0-9]{1,2}:[0-9]{2} )?(\*\*)?READY([^A-Za-z]|$)'
 ready_dry_re='^- ([0-9]{1,2}:[0-9]{2} )?(\*\*)?READY[[:space:]]+#?[0-9]+[[:space:]]+[0-9a-f]{40}([^0-9a-f]|$)'
-ready_label=""; ready_line=""; ready_bullet=""; ready_off=""
-auto_go_on() { ( . "$HERE/../../lib/flags.sh" && himmel_flag auto_go ) >/dev/null 2>&1; }
-dry_run_ready_answer() { [ "$1" -eq 10 ] && [ "$2" = "ESCALATE marker-READY" ]; }
-ready_newest() {
-    case "$(field tails "$tick_line" | tr ',' '\n' | awk -v l="$1" 'index($0, l ":") == 1 { print substr($0, length(l) + 2); exit }')" in
-        READY|READY!stale) return 0 ;;
-    esac
-    return 1
-}
+ready_label=""; ready_line=""; ready_bullet=""
+ready_answer() { [ "$1" -eq 10 ] && [ "$2" = "ESCALATE marker-READY" ]; }
 ready_pick() {
-    local label ldoc cur last entry re="$ready_re" rk="${1:-}" skip="" pass i pick=-1
-    local -a pl=() pn=() pb=()
-    ready_label=""; ready_off=""
-    auto_go_on || { ready_off=1; re="$ready_dry_re"; }
+    local label ldoc cur last entry
+    ready_label=""
     while IFS=$'\t' read -r label ldoc; do
         [ -n "$label" ] && [ -f "$ldoc" ] || continue
-        entry="$(grep -nE "$re" "$ldoc")"
+        entry="$(grep -nE "$ready_dry_re" "$ldoc")"
         cur="$(awk -F'\t' -v l="$label" '$1 == l { c = $2 } END { print c }' "$ready_file" 2>/dev/null)"
         if [ -n "$cur" ] && [ "$cur" -gt "$(wc -l < "$ldoc")" ]; then cur=""; fi
         if [ -z "$cur" ]; then
@@ -3130,27 +3098,12 @@ ready_pick() {
             continue
         fi
         entry="$(printf '%s\n' "$entry" | awk -F: -v c="$cur" '$1 + 0 > c { print; exit }')"
-        [ -n "$entry" ] || continue
-        pl+=("$label"); pn+=("${entry%%:*}"); pb+=("${entry#*:}")
+        [ -n "$entry" ] && [ -z "$ready_label" ] || continue
+        ready_label="$label"; ready_line="${entry%%:*}"; ready_bullet="${entry#*:}"
     done <<EOF
 $(jq -r "$JQ_WR"'W[]? | [.label, .doc] | @tsv' "$legs_from")
 EOF
-    [ "${#pl[@]}" -gt 0 ] || return 1
-    if [ -n "$ready_off" ]; then
-        pick=0
-    else
-        case "$rk" in *" READY") skip="${rk% READY}" ;; esac
-        for pass in newest other last; do
-            for ((i = 0; i < ${#pl[@]}; i++)); do
-                case "$pass" in
-                    newest) if [ "${pl[i]}" = "$skip" ] || ! ready_newest "${pl[i]}"; then continue; fi ;;
-                    other) [ "${pl[i]}" != "$skip" ] || continue ;;
-                esac
-                pick=$i; break 2
-            done
-        done
-    fi
-    ready_label="${pl[pick]}"; ready_line="${pn[pick]}"; ready_bullet="${pb[pick]}"
+    [ -n "$ready_label" ]
 }
 ready_advance() {
     { awk -F'\t' -v l="$1" '$1 != l' "$ready_file-ack" 2>/dev/null; printf '%s\t%s\t%s\n' "$1" "$2" "$3"; } | atomic_write "$ready_file-ack"
@@ -3207,22 +3160,17 @@ r0_retry_clear() {
     rm -f "$inbox.wait.r0-next"
 }
 r0_relay() {
-    local cands label marker ldoc bullet sum line stem out rc outf what pr wake_line pending_slow pending_to pending_rc h0 h1 rin ready_first="" ready_picked="" ready_wake_line event_sum=""
+    local cands label marker ldoc bullet sum line stem out rc outf what pr wake_line pending_slow pending_to pending_rc h0 h1 rin ready_picked="" event_sum=""
     r0_handled=""
     [ -n "$console_doc" ] && [ -n "$legs_from" ] || return 1
     rin="$( { field tails "$tick_line" | tr ',' '\n' | sed -n 's/^\(.*\):WRAPPED$/\1 WRAPPED/p'
               field acts "$tick_line" | tr ',' '\n' | sed -n 's/^\(.*\):MERGED#[0-9]*$/\1 MERGED/p'; } )"
-    if [ "${CHIEF_WAIT_STREAM_SERVICE:-0}" != 1 ] && ready_pick "$r0_retry"; then
+    if [ "${CHIEF_WAIT_STREAM_SERVICE:-0}" != 1 ] && ready_pick; then
         ready_picked=1
-        if [ -z "$ready_off" ] && ready_newest "$ready_label"; then
-            ready_first=1
-            rin="$ready_label READY${rin:+$'\n'$rin}"
-        fi
     fi
     cands="$(printf '%s\n' "$rin" | awk -v last="$r0_retry" '
             !NF { next }
-            { k = ($2 == "READY") ? $1 " READY" : $1 }
-            seen[k]++ { next }
+            seen[$1]++ { next }
             past { print; next }
             { before = before $0 "\n" }
             (index(last, " ") ? $1 " " $2 : $1) == last { past = 1 }
@@ -3256,7 +3204,7 @@ r0_relay() {
                 return 1 ;;
         esac
     else
-        if [ -n "$ready_picked" ] && [ -z "$ready_first" ]; then cands="${cands:+$cands$'\n'}$ready_label READY"; fi
+        if [ -n "$ready_picked" ]; then cands="${cands:+$cands$'\n'}$ready_label READY"; fi
     fi
     r0_stamp_seen "$cands"
     [ -z "$cands" ] || r0_offered=1
@@ -3278,7 +3226,6 @@ r0_relay() {
                 ready_line="$event_line"; ready_bullet="$(sed -n "${event_line}p" "$ldoc")"
                 [[ $ready_bullet =~ $ready_re ]] || continue
                 [ -z "$event_sum" ] || [ "$(printf '%s\n' "$ready_bullet" | cksum | cut -d' ' -f1)" = "$event_sum" ] || continue
-                ready_off=""; auto_go_on || ready_off=1
             fi
             bullet="$ready_bullet"
         else
@@ -3312,7 +3259,7 @@ r0_relay() {
             esac
         fi
         printf '%s\n' "$out" > "$outf" 2>/dev/null
-        if [ "$marker" = READY ] && [ -n "$ready_off" ] && dry_run_ready_answer "$rc" "$out"; then
+        if [ "$marker" = READY ] && ready_answer "$rc" "$out"; then
             rm -f "$outf.tries"
             printf '%s\n' "$sum" >> "$r0_file"
             ready_advance "$label" "$ready_line" "${sum##* }"
@@ -3323,7 +3270,7 @@ r0_relay() {
             rm -f "$outf.tries" "$outf.slow"
             r0_retry_clear "$label" "$marker"
             printf '%s\n' "$sum" >> "$r0_file"
-            [ "$marker" != READY ] || { ready_advance "$label" "$ready_line" "${sum##* }"; marker_note_bullet "$label" "$bullet"; }
+            [ "$marker" != READY ] || ready_advance "$label" "$ready_line" "${sum##* }"
             r0_handled=1
             r0_fold="$r0_fold $label"
             what="$(printf '%s\n' "$out" | sed -n 's/^HANDLED \([a-z-]*\).*/\1/p' | head -n 1)"
@@ -3353,16 +3300,10 @@ r0_relay() {
         rm -f "$outf.tries" "$outf.slow"
         r0_retry_clear "$label" "$marker"
         wake_line="$(printf 'WAKE worker-event %s rc=%s out=%s' "$(printf '%s\n' "$out" | grep -m 1 '[^[:space:]]')" "$rc" "$outf")"
-        if [ "$marker" = READY ] && [ -z "$ready_off" ] && [ "${CHIEF_WAIT_STREAM_SERVICE:-0}" != 1 ] && [ "$rc" -eq 10 ]; then
-            case "$(printf '%s\n' "$out" | grep -m 1 '[^[:space:]]')" in
-                "ESCALATE auto-go "*|"ESCALATE auto-go-error "*)
-                    ready_wake_line="$(marker_key "$label" "$bullet")" && printf '%s\n' "${ready_wake_line#*$'\t'}" ;;
-            esac
-        fi
         printf '%s\n' "$wake_line"
         printf '%s' "$r0_warning_lines"
         printf '%s\n' "$sum" >> "$r0_file"
-        [ "$marker" != READY ] || { ready_advance "$label" "$ready_line" "${sum##* }"; marker_note_bullet "$label" "$bullet"; }
+        [ "$marker" != READY ] || ready_advance "$label" "$ready_line" "${sum##* }"
         return 0
     done <<EOF
 $cands
@@ -3437,10 +3378,6 @@ ready_wake() {
     local label ldoc bullet rb pr head rc_out rc trust ci disp drc rck dsp outf word aq rcd ci_t disp_t
     ready_fold=""
     [ -n "$legs_from" ] || return 1
-    if auto_go_on; then
-        [ "${CHIEF_WAIT_STREAM_SERVICE:-0}" = 1 ] || ready_fold="$(marker_ready_fold)"
-        return 1
-    fi
     rcd="${READY_CHECK_DEADLINE:-150}"; case "$rcd" in ''|0|*[!0-9]*) rcd=150 ;; esac
     ci_t="${CHIEF_WAIT_READY_CI_TIMEOUT:-30}"; case "$ci_t" in ''|0|*[!0-9]*) ci_t=30 ;; esac
     disp_t="${CHIEF_WAIT_DISPOSITION_TIMEOUT:-90}"; case "$disp_t" in ''|0|*[!0-9]*) disp_t=90 ;; esac
@@ -3617,7 +3554,7 @@ quota_step() {
         with_lock "$quota_blocked/.lock" quota_claim "$m" "$snap" "$claimed" || continue
         caller="$(quota_field "$snap" caller)"; reason="$(quota_field "$snap" reason)"
         rm -f "$claimed"
-        if [ -z "$unknown" ] && [ "$reason" = rate-limit ] && ! auto_go_on && head="$(quota_ready_head "$key" "$ref")"; then
+        if [ -z "$unknown" ] && [ "$reason" = rate-limit ] && head="$(quota_ready_head "$key" "$ref")"; then
             quota_rearm "$key" "$head" "${caller:-unknown}"
             continue
         fi
@@ -3626,13 +3563,6 @@ quota_step() {
         fi
     done
     return 1
-}
-silent_go_wake() {
-    local out
-    [ -n "$legs_from" ] && [ -n "$console_doc" ] || return 1
-    heartbeat sampling
-    out="$(bash "${CHIEF_WAIT_SILENT_GO:-$HERE/../silent-go-merge.sh}" --doc "$console_doc" --workers-from "$legs_from" --state "$inbox.wait.silentgo" </dev/null 2>/dev/null 9>&-)" || return 1  # swallow-ok: a failed run reads as no wake; the helper alerts on its own outcomes
-    printf 'WAKE silent-go\n%s\n' "$out"
 }
 size_file="$inbox.wait.size"
 size_wake() {
@@ -4024,13 +3954,7 @@ marker_key() {
     local rest m
     rest="$(printf '%s\n' "$2" | sed -E 's/^- ([0-9]{1,2}:[0-9]{2} )?(\*\*)?//')"
     case "$rest" in
-        BLOCKED\ resolve\ *) return 1 ;;
-        READY*)
-            if [[ $rest =~ ^READY[[:space:]]+#?([0-9]+)[[:space:]]+([0-9a-f]{40})([^0-9a-f]|$) ]]; then
-                printf 'READY %s %s\tWAKE worker-ready %s pr=%s head=%s\n' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "$1" "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
-                return 0
-            fi
-            m=READY ;;
+        BLOCKED\ resolve\ *|READY*) return 1 ;;
         BLOCKED*) m=BLOCKED ;;
         FINDING*) m=FINDING ;;
         *) [[ $rest =~ (^|[^A-Za-z0-9_])([A-Z]+-)*(REQUEST|QUESTION)([^A-Za-z0-9_]|$) ]] || return 1
@@ -4039,16 +3963,14 @@ marker_key() {
     printf '%s %s %s\tWAKE worker-%s %s\n' "$1" "$m" "$(printf '%s\n' "$2" | cksum | cut -d' ' -f1)" "$(printf '%s' "$m" | tr '[:upper:]' '[:lower:]')" "$1"
 }
 worker_marker_events() {
-    local label ldoc kind ev ready_on=""
+    local label ldoc ev
     [ -n "$legs_from" ] || return 0
-    auto_go_on && ready_on=1
-    while IFS=$'\t' read -r label ldoc kind; do
+    while IFS=$'\t' read -r label ldoc; do
         [ -n "$label" ] && [ -f "$ldoc" ] || continue
         ev="$(marker_key "$label" "$(newest_marker_bullet "$ldoc")")" || continue
-        case "$ev" in *$'\t'"WAKE worker-ready "*) [ -n "$ready_on" ] && [ "$kind" != ask ] || continue ;; esac
         printf '%s\t%s\n' "$label" "$ev"
     done <<EOF
-$(jq -r "$JQ_W"'W[]? | [.label, .doc, (.t3_kind // "-")] | @tsv' "$legs_from")
+$(jq -r "$JQ_W"'W[]? | [.label, .doc] | @tsv' "$legs_from")
 EOF
 }
 marker_tok() {
@@ -4250,21 +4172,6 @@ marker_note() {
     done <<EOF
 $ev
 EOF
-}
-marker_note_bullet() {
-    local ev
-    ev="$(marker_key "$1" "$2")" || return 0
-    grep -qxF -- "${ev%%$'\t'*}" "$marker_woke_file" 2>/dev/null || printf '%s\n' "${ev%%$'\t'*}" >> "$marker_woke_file"
-}
-marker_ready_fold() {
-    local ev label k w out=""
-    ev="$(worker_marker_events)"
-    while IFS=$'\t' read -r label k w; do
-        case "$k" in "READY "*) grep -qxF -- "$k" "$marker_woke_file" 2>/dev/null && out="$out $label" ;; esac
-    done <<EOF
-$ev
-EOF
-    printf '%s\n' "$out"
 }
 moved_labels() {
     awk -v old="$1" -v new="$2" '
@@ -4596,7 +4503,6 @@ while :; do
             if resolve_wake; then printf '%s\n' "$(tick_emit)"; save_key "$key"; exit_reason='wake-resolve'; exit 0; fi
             if ask_out="$(ask_row_wake)"; then printf '%s\n%s\n' "$ask_out" "$(tick_emit)"; save_key "$key"; exit_reason='wake-t3-relay'; exit 0; fi
             if ready_wake; then printf '%s\n' "$(tick_emit)"; save_key "$key"; exit_reason='wake-ready'; exit 0; fi
-            if silent_go_wake; then printf '%s\n' "$(tick_emit)"; save_key "$key"; exit_reason='wake-silent-go'; exit 0; fi
             if size_wake; then printf '%s\n' "$(tick_emit)"; save_key "$key"; exit_reason='wake-size'; exit 0; fi
             if pr_watch_wake_out="$(pr_watch_wake)"; then printf '%s\n%s\n' "$pr_watch_wake_out" "$(tick_emit)"; save_key "$key"; exit_reason='wake-pr-watch'; exit 0; fi
             if t3_relay_out="$(t3_relay_step)"; then printf '%s\n%s\n' "$t3_relay_out" "$(tick_emit)"; exit_reason='wake-t3-relay'; exit 0; fi

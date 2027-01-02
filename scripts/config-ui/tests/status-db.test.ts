@@ -118,6 +118,15 @@ test("a pointer with a mode the store refuses still says that the order cannot b
   expect((await reader.read()).order).toEqual({ title: "The order of work", rows: [], unread: true });
 });
 
+test("the answers of the gates come from the last seven days, and a gate without a yes or no counts neither way", () => {
+  const at = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
+  const answer = (id: string, state: string, days: number, seconds: number) => [
+    ["row.open", id, { id, type: "gate", data: { gate: "small", repo: "o/n", branch: "feat/x", head: "a".repeat(40), seconds } }, at(days)], ["row.close", id, { id, state }, at(days)],
+  ];
+  const { env } = seed({ events: [...answer("g-1", "yes", 8, 1), ...answer("g-2", "no", 6, 2), ...answer("g-3", "none", 1, 3), ...answer("g-4", "yes", 1, 4)] });
+  expect(readDbFacts(env).gates).toEqual([{ gate: "small", repo: "o/n", failed: true, seconds: 2 }, { gate: "small", repo: "o/n", failed: false, seconds: 4 }]);
+});
+
 test("the open work rows come with their owner, and a database without the rows table has none", () => {
   const f = readDbFacts(seed({ work: true }).env), of = (type: string) => f.rows.filter((r) => r.type === type).map((r) => [r.body.text, r.state]);
   expect(of("work")).toEqual([["Draw the month faster", "running"], ["Import events from a phone", "waiting"], ["Print the calendar", "open"], ["Mail the weekly report", "running"], ["Cheaper checks", "running"]]);
