@@ -110,7 +110,7 @@ const adapterSrc = fs.readFileSync("scripts/hooks/antigravity-hook-adapter.sh", 
 const agyGuards = new Set();
 for (const m of adapterSrc.matchAll(/\b([a-z][a-z0-9-]*\.sh)\b/g)) {
   const s = m[1];
-  if (s === "antigravity-hook-adapter.sh" || s === "run-node.sh" || s === "hook-jq.sh" || s === "himmel-scope.sh" || s === "workflow-guards.sh") continue;
+  if (s === "antigravity-hook-adapter.sh" || s === "run-node.sh" || s === "phase-entry.sh" || s === "phase-pin.sh" || s === "hook-jq.sh" || s === "himmel-scope.sh" || s === "workflow-guards.sh") continue;
   agyGuards.add(s);
 }
 const runCmdBlock = adapterSrc.match(/^\s*run_command\)([\s\S]*?)^\s*;;/m);
@@ -118,7 +118,7 @@ const agyBashGuards = new Set();
 if (runCmdBlock) {
   for (const m of runCmdBlock[1].matchAll(/\b([a-z][a-z0-9-]*\.sh)\b/g)) {
     const s = m[1];
-    if (s === "antigravity-hook-adapter.sh" || s === "run-node.sh") continue;
+    if (s === "antigravity-hook-adapter.sh" || s === "run-node.sh" || s === "phase-entry.sh" || s === "phase-pin.sh") continue;
     agyBashGuards.add(s);
   }
 }

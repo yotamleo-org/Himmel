@@ -109,8 +109,10 @@ check=$HIMMEL_REPO/scripts/cr/pr-check-prepublish.sh
 mkdir "$t/seed" && cd "$t/seed" && git init -q && mkdir -p scripts/ci scripts/cr scripts/handover/chief-kit scripts/x &&
     cp -R "$root/scripts/guardrails" "$root/scripts/lib" scripts/ && rm -rf scripts/lib/__pycache__ scripts/lib/test-* &&
     cp "$root/scripts/handover/chief-kit/bucket-gitleaks.sh" scripts/handover/chief-kit/ &&
-    cp "$root/scripts/ci/suite-durations.tsv" scripts/ci/ && printf 'scripts/x/test-bar.sh\t61\n' >> scripts/ci/suite-durations.tsv &&
-    printf '#!/usr/bin/env bash\necho 1\n' | tee scripts/x/bar.sh > scripts/x/test-bar.sh && printf 'check one\ncheck two\n' > scripts/x/test-sum.sh && mkdir -p scripts/vm/boat && cp scripts/x/bar.sh scripts/vm/boat/boat-run.sh && cp scripts/x/bar.sh scripts/vm/boat/test-boat-run.sh && cp "$root/.gitleaks.toml" "$root/.leak-classes-ignore" . &&
+    printf 'check one\ncheck two\n' > scripts/x/test-sum.sh &&
+    cp "$root/scripts/ci/suite-durations.tsv" scripts/ci/ && printf 'scripts/x/test-%s.sh\t%s\n' bar 61 foo 50 map 40 zip 1 >> scripts/ci/suite-durations.tsv &&
+    for w in map zip; do printf '#!/usr/bin/env bash\necho 1\n' | tee "scripts/x/$w.sh" > "scripts/x/test-$w.sh"; done &&
+    printf '#!/usr/bin/env bash\necho 1\n' | tee scripts/x/bar.sh > scripts/x/test-bar.sh && mkdir -p scripts/vm/boat && cp scripts/x/bar.sh scripts/vm/boat/boat-run.sh && cp scripts/x/bar.sh scripts/vm/boat/test-boat-run.sh && cp "$root/.gitleaks.toml" "$root/.leak-classes-ignore" . &&
     cat > scripts/ci/run-shell-tests.sh <<'FAKE' &&
 #!/usr/bin/env bash
 [ "$*" = "--list ." ] && [ "$SUITE_TIER_MODE" = impacted ] && [ -n "$SUITE_CHANGED_SINCE" ] && [ "$SUITE_IMPACTED_FROM_BASE" = "$SUITE_CHANGED_SINCE" ] || exit 2
@@ -197,6 +199,8 @@ make norun
 make stopped
 make partly
 cp scripts/x/test-foo.sh scripts/x/test-two.sh && git add -A && git commit -qm "test(x): $id one more" -m "$model" || exit 2
+make order
+echo 'echo 2' | tee -a scripts/x/map.sh >> scripts/x/zip.sh && git commit -qam "fix(x): $id two more counts" -m "$model" || exit 2
 make silent
 make starting
 mkdir "$t/quick" && printf '#!/bin/sh\nexec /bin/sleep 0.01\n' > "$t/quick/sleep" && chmod +x "$t/quick/sleep" || exit 2
@@ -220,6 +224,7 @@ runs="long clean secret private lint lintlate lintkilled lintbroke lintclash lin
 for w in $runs; do run "$w" & done
 for w in unit unitwhy weak weakwhy; do run "$w" & done
 run text "$t/badtitle" "$t/badbody" &
+run order &
 for w in shown unasked; do run "$w" "" "" small & done
 (cd "$t/recorded" && CASE=recorded bash "$check" small --title-file "$t/title" --body-file "$t/body" --recording "$t/recording" > "$t/recorded.out" 2>&1; echo "$?" > "$t/recorded.rc") &
 PATH="$t/unlock:$PATH" run locked &
@@ -288,6 +293,7 @@ done
 ended unpushed 0 && told unpushed 'UPLOAD ALLOWED FOR THE BRANCH ALONE, TESTS NOT RUN: push it, open no pull request, and run this check again' && ! told nomachine 'BRANCH ALONE'; say $? "a change the machine takes only after the push is told to push the branch and ask again" unpushed
 told guarded 'BRANCH ALONE' && ended pushed 0 && ! told pushed 'BRANCH ALONE' && told pushed 'UPLOAD ALLOWED, TESTS NOT RUN:'; say $? "so is one the guard policy refuses, but not when it is pushed already" pushed
 told unpushed 'NOTE tests: this change starts scripts/x/test-foo.sh'; say $? "the tests of the change are named before a machine is asked" unpushed
+told order 'this change starts scripts/x/test-foo.sh scripts/x/test-zip.sh scripts/x/test-map.sh'; say $? "a test that the change touches starts first, then the shortest, so that the end of the time takes the fewest" order
 [ "$#" != 0 ] || { ended silent 0 && told silent 'the rented machine gave no answer within ten minutes' && told silent 'TESTS NOT RUN'; say $? "a machine that never answers does not hold the upload" silent; }
 [ "$#" != 0 ] || { ended busy 0 && told busy 'no machine was free within a minute' && told busy 'TESTS NOT RUN'; say $? "the check waits a minute at most for a machine" busy; }
 [ "$#" != 0 ] || { [ "$(sort -u "$t/counted/naps")" = 300 ]; say $? "the check starts nothing while it waits for a machine"; }

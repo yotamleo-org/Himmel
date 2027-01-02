@@ -1,7 +1,7 @@
 {
   "name": "domain-modeling",
   "version": "0.1.4",
-  "description": "[himmel vendor] One skill from mattpocock/skills pinned at 49dd158d: domain-modeling keeps docs/glossary.md sharp (one definition per term, aliases point at the canonical term). No hooks, agents or scripts.",
+  "description": "[himmel vendor] One skill from mattpocock/skills pinned at 558baad3: domain-modeling keeps docs/glossary.md sharp (one definition per term, aliases point at the canonical term). No hooks, agents or scripts.",
   "author": {
     "name": "Matt Pocock (upstream) / yotamleo (vendor)"
   },

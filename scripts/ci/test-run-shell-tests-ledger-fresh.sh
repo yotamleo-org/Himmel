@@ -33,7 +33,6 @@ scripts/chief/test-base-status.sh	15
 scripts/ci/test-billed-optin.sh	45
 scripts/ci/test-check-ci-install-locks.sh	54
 scripts/ci/test-check-flags.sh	20
-scripts/ci/test-ci-lint-tree-gates.sh	31
 scripts/ci/test-home-canary.sh	42
 scripts/ci/test-impacted-selection.sh	34
 scripts/ci/test-queue-latency.sh	24

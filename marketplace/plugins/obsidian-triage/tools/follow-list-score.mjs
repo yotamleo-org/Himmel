@@ -23,7 +23,7 @@ import {
 } from "./lib/follow-verify.mjs";
 import { scanRepo, makeGhFn as makeRepoScanGhFn } from "./repo-security-scan.mjs";
 import { screenDossier, trimForJudge } from "./lib/follow-screen.mjs";
-import { verifyWebClaims, makeWebFn } from "./lib/follow-web.mjs";
+import { verifyWebClaims, makeWebFn, withSavedKey } from "./lib/follow-web.mjs";
 import { sha256 } from "./lib/frontmatter.mjs";
 import { rankAccounts, renderList, renderScorecard } from "./lib/follow-score.mjs";
 
@@ -290,7 +290,7 @@ async function runGather(args) {
     headFn: makeHeadFn(),
     urlFn: makeUrlFn(),
     scanFn: makeScanFn(),
-    webFn: makeWebFn(process.env, { vaultRoot }),
+    webFn: makeWebFn(withSavedKey(process.env), { vaultRoot }),
   };
 
   let ok = 0;
