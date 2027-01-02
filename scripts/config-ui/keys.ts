@@ -128,7 +128,8 @@ async function askService(k: Key, o: KeyOpts): Promise<Found> {
   const held = await (inBridge(k) ? (given ? { [k.name]: given } : bridgeKeysAsync([k.name], o.env)) : resolveSecretsAsync(o.himmelRoot, [k.name, ...(k.with ?? [])], o.env)) as Record<string, string>;
   const key = held[k.name];
   if (!key) return "unread";
-  if (!store.validate(k.name, key).ok) return "shape";
+  const shape = store.validate(k.name, key);
+  if (!shape.ok && shape.rule !== "known-secret") return "shape";
   const ask = k.ask!(key, { conf: confOf(o), held });
   if (typeof ask !== "object") return ask;
   let r: Response;
