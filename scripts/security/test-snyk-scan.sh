@@ -468,24 +468,32 @@ cat > "$W/audit.sh" <<'SH'
 echo "stub-audit $*"
 exit "$(cat "$STUB_DIR/audit.rc")"
 SH
-export SNYKCAD_AUDIT="$W/audit.sh"
+printf 'import os, sys\nprint("stub-medium", *sys.argv[1:])\nsys.exit(int(open(os.environ["STUB_DIR"] + "/medium.rc").read()))\n' > "$W/medium.py"
+mkdir -p "$W/reports"; echo '{}' > "$W/reports/2026-10-22.json"; echo '{}' > "$W/reports/2026-10-23.json"; echo 0 > "$W/medium.rc"
+export SNYKCAD_AUDIT="$W/audit.sh" SNYKCAD_MEDIUM="$W/medium.py" SNYK_SCAN_OUT_DIR="$W/reports"
 today="$(date +%w)"; other=$(((today + 1) % 7))
 echo 1 > "$W/scan.rc"; echo 0 > "$W/audit.rc"
 : > "$W/alerts.log"
-bash "$CAD" run --repo "$R" --nightly "$other" > "$W/night1.log" 2>&1
+bash "$CAD" run --repo "$R" --nightly "$other" --ticket ACME-7 > "$W/night1.log" 2>&1
 check "a nightly run exits 0 when the audit has read the findings" 0 "$?"
 has "a nightly run scans the code only" "stub-scan --repo $R --code-only" "$W/night1.log"
 has "a nightly run hands the report to the audit" "stub-audit run --repo $R" "$W/night1.log"
+has "a nightly run has the newest report read by the second model" "stub-medium night $R $W/reports/2026-10-23.json $SNYK_SCAN_STATE_DIR ACME-7" "$W/night1.log"
+check "the second model reads before the audit rings" "stub-medium stub-audit " "$(grep -oE '^stub-(medium|audit)' "$W/night1.log" | tr '\n' ' ')"
+bash "$CAD" run --repo "$R" --nightly "$other" > "$W/night0.log" 2>&1
+check "a nightly run without a ticket is refused" 64 "$?"
 hasnt "a nightly run leaves the alarm about findings to the audit" "high-findings" "$W/alerts.log"
-bash "$CAD" run --repo "$R" --nightly "$today" > "$W/night2.log" 2>&1
+bash "$CAD" run --repo "$R" --nightly "$today" --ticket ACME-7 > "$W/night2.log" 2>&1
 hasnt "on the named weekday the packages are read too" "--code-only" "$W/night2.log"
 echo 2 > "$W/audit.rc"
-bash "$CAD" run --repo "$R" --nightly "$other" > "$W/night3.log" 2>&1
+bash "$CAD" run --repo "$R" --nightly "$other" --ticket ACME-7 > "$W/night3.log" 2>&1
 check "a nightly run with a failed audit exits 1" 1 "$?"
 has "a failed audit raises its own alert" "snyk-scan audit-failed" "$W/alerts.log"
 echo 2 > "$W/scan.rc"
-bash "$CAD" run --repo "$R" --nightly "$other" > "$W/night4.log" 2>&1
+bash "$CAD" run --repo "$R" --nightly "$other" --ticket ACME-7 > "$W/night4.log" 2>&1
 check "a nightly run with a failed scan exits 1" 1 "$?"
+has "a night without a finished scan goes to the chief" "snyk-night scan-rc-" "$W/alerts.log"
+check "and it is no good run on record" failed "$(jq -r .status "$HOME/.himmel/state/jobs/snyk-scan.json")"
 hasnt "a failed scan is not handed to the audit" "stub-audit" "$W/night4.log"
 bash "$CAD" run --repo "$R" --nightly > "$W/night5.log" 2>&1
 check "a nightly run without its weekday is refused" 64 "$?"
@@ -517,11 +525,14 @@ has "commented-out row reports not armed" "not armed" "$W/status-paused.log"
 cp "$W/crontab.live" "$W/crontab.txt"
 bash "$CAD" arm --day 9 > "$W/arm-bad.log" 2>&1
 check "arm rejects a bad --day" 1 "$?"
-bash "$CAD" arm --nightly --day 2 --time 03:10 --force > "$W/arm-night.log" 2>&1
+bash "$CAD" arm --nightly --ticket ACME-7 --hand-on "$W/no-hand-on" --force > "$W/arm-hand.log" 2>&1
+check "arm refuses a program that is not there" 1 "$?"
+printf '#!/bin/sh\n' > "$W/hand-on"; chmod +x "$W/hand-on"
+bash "$CAD" arm --nightly --ticket ACME-7 --hand-on "$W/hand-on" --day 2 --time 03:10 --force > "$W/arm-night.log" 2>&1
 check "arm --nightly exits 0" 0 "$?"
 has "arm --nightly installs an entry for every night" "10 03 * * * " "$W/crontab.txt"
 check "arm --nightly replaces the weekly entry" 1 "$(grep -c 'HIMMEL-SnykScan' "$W/crontab.txt")"
-has "the nightly runner names the weekday of the packages" "--nightly 2 >>" "$W/runner/snyk-scan-cadence.sh"
+has "the nightly runner names the weekday of the packages" "--nightly 2 --ticket ACME-7 --hand-on $W/hand-on >>" "$W/runner/snyk-scan-cadence.sh"
 bash "$CAD" disarm > "$W/disarm.log" 2>&1
 check "disarm exits 0" 0 "$?"
 hasnt "disarm removes exactly the entry" "HIMMEL-SnykScan" "$W/crontab.txt"
@@ -611,6 +622,12 @@ app 'if (known(x))' 'send(y)'
 run movedline
 renumber new-1
 check "a finding with a new id and a changed line is open" "new-1 open;" "$(states "$MOVED")"
+NOW="$(python3 -I "$DIR/snyk-triage.py" "$MOVED" "$TRI" | cut -f6)"
+awk -F'\t' -v OFS='\t' -v now="$NOW" '{ $1 = "new-1"; print; $6 = now; print }' "$W/marked.tsv" > "$TRI"
+check "an id with one row for its old code and one for its new code is settled" "new-1 settled;" "$(states "$MOVED")"
+run tworows
+hasnt "two rows of one id with different marks are a valid list" "repeats an earlier row" "$W/tworows.log"
+cp "$W/marked.tsv" "$TRI"
 app 'if (known(x))' 'send(x)'
 run boundspaces
 check "a bound row whose line only moved sideways exits 0" 0 "$RC"

@@ -1,0 +1,5 @@
+PreToolUse agy-shell 60 Bash block-antigravity-read-fence.sh block-read-secrets.sh block-graphify-egress.sh block-agy-salus-egress.sh block-destructive-commands.sh block-git-stash.sh block-whole-disk-search.sh block-docker-privesc.sh block-infra-destroy.sh peer-taint-gate.sh
+PreToolUse agy-shell-outside 60 Bash block-antigravity-read-fence.sh block-read-secrets.sh block-agy-salus-egress.sh block-destructive-commands.sh block-docker-privesc.sh block-infra-destroy.sh peer-taint-gate.sh
+PreToolUse agy-read 60 Read block-antigravity-read-fence.sh block-read-secrets.sh peer-taint-gate.sh
+PostToolUse agy-after 30 - phi-read-mark.sh peer-taint-mark.sh detect-token-in-output.sh
+PostToolUse agy-rows 30 - peer-taint-mark.sh detect-token-in-output.sh
