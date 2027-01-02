@@ -43,14 +43,22 @@ const started = {
   codex: JSON.stringify(read(project, '.codex/hooks.json')),
   antigravity: JSON.stringify(read(project, '.agents/hooks.json')),
 };
-const starts = (agent, c) => c.members.some((m) => started[agent].includes(m.replace(/\.sh$/, '')));
+const names = (text, c) => c.members.some((m) => text.includes(m.replace(/\.sh$/, '')));
+const starts = (agent, c) => names(started[agent], c);
 const holds = (c, agent) => ['yes', 'partly'].includes(c.agents[agent]);
+const canBeAdded = {
+  claude: (c) => c.default === 'off',
+  codex: (c) => names(JSON.stringify(ofPlugins), c),
+  antigravity: () => false,
+};
 const atCall = checks.filter((c) => c.members.length);
 say('the install sets up checks for Claude and Codex', ['claude', 'codex'].filter((a) => !atCall.some((c) => starts(a, c))));
 for (const agent of Object.keys(started)) {
   const given = (c) => starts(agent, c) && c.default === 'on' && (agent === 'claude' || c.stops);
   say(`${agent}: a check that the pages promise is set up`, atCall.filter((c) => holds(c, agent) && !given(c)).map((c) => c.id));
   say(`${agent}: a check that is set up stands on the pages`, atCall.filter((c) => given(c) && !holds(c, agent)).map((c) => c.id));
+  say(`${agent}: a check that is not set up is "if switched on" where you can add it, else "no"`, atCall
+    .filter((c) => !given(c) && !holds(c, agent) && c.agents[agent] !== (canBeAdded[agent](c) ? 'if-switched-on' : 'no')).map((c) => c.id));
 }
 say('grok: what the pages promise is among the checks of Claude Code, which it reads', atCall
   .filter((c) => c.agents.grok !== 'no' && !(c.agents.grok === 'with-full-access' && starts('claude', c))).map((c) => c.id));
@@ -81,6 +89,7 @@ red() {
 red 'the merge check missing for Codex' "c('no-open-findings').codex='no'" 'codex: a check that is set up stands on the pages: no-open-findings'
 red 'a plugin check promised for Codex' "c('private-folders').codex='partly'" 'codex: a check that the pages promise is set up: private-folders'
 red 'a check promised for Gemini' "c('no-key-in-web-search').antigravity='yes'" 'antigravity: a check that the pages promise is set up: no-key-in-web-search'
+red 'another word than "no" for Gemini' "c('secrets-not-read').antigravity='if-switched-on'" 'antigravity: a check that is not set up is "if switched on" where you can add it, else "no": secrets-not-read'
 red 'a check promised for Grok that Claude Code does not have' "c('no-key-in-web-search').grok='with-full-access'" 'grok: what the pages promise is among the checks of Claude Code, which it reads: no-key-in-web-search'
 red 'a commit check missing for Grok' "c('commit-text').grok='no'" 'a git hook holds for every agent, at once or after you switch its pack on: commit-text'
 
