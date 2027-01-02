@@ -13,7 +13,7 @@ afterEach(() => { while (cleanups.length) cleanups.pop()!(); });
 const DAY = "2026-11-24";
 const NOW = Date.parse(`${DAY}T20:00:00.000Z`);
 type Act = [type: string, field: string, text: string, at?: string];
-type Turn = { id: string; thread: string; driver: string; model?: string; at: string; tokens?: number; acts?: Act[]; said?: string };
+type Turn = { id: string; thread: string; driver: string; model?: string; at: string; tokens?: number; acts?: Act[]; said?: string; open?: boolean };
 
 function station(titles: Record<string, string>) {
   const dir = mkdtempSync(join(tmpdir(), "ticket-use-"));
@@ -21,25 +21,26 @@ function station(titles: Record<string, string>) {
   mkdirSync(join(dir, "t3", "userdata"), { recursive: true });
   const file = join(dir, "t3", "userdata", "statev2.sqlite");
   const db = new Database(file);
-  db.exec(`CREATE TABLE orchestration_v2_projection_provider_turns (provider_turn_id TEXT PRIMARY KEY, thread_id TEXT, provider_thread_id TEXT, run_attempt_id TEXT, completed_at TEXT, payload_json TEXT);
+  db.exec(`CREATE TABLE orchestration_v2_projection_provider_turns (provider_turn_id TEXT PRIMARY KEY, thread_id TEXT, provider_thread_id TEXT, run_attempt_id TEXT, started_at TEXT, completed_at TEXT, payload_json TEXT);
     CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY, title TEXT);
     CREATE TABLE orchestration_v2_projection_provider_threads (provider_thread_id TEXT PRIMARY KEY, provider_session_id TEXT, payload_json TEXT);
     CREATE TABLE orchestration_v2_projection_provider_sessions (provider_session_id TEXT PRIMARY KEY, model TEXT);
     CREATE TABLE orchestration_v2_projection_run_attempts (attempt_id TEXT PRIMARY KEY, run_id TEXT);
     CREATE TABLE orchestration_v2_projection_runs (run_id TEXT PRIMARY KEY, payload_json TEXT);
-    CREATE TABLE orchestration_v2_projection_turn_items (run_id TEXT, provider_turn_id TEXT, ordinal INTEGER, type TEXT, updated_at TEXT, payload_json TEXT);`);
+    CREATE TABLE orchestration_v2_projection_turn_items (run_id TEXT, provider_turn_id TEXT, ordinal INTEGER, type TEXT, updated_at TEXT, payload_json TEXT, inline_work_output INTEGER NOT NULL DEFAULT 0);
+    CREATE INDEX items_by_run ON orchestration_v2_projection_turn_items(run_id, ordinal) WHERE inline_work_output >= 0;`);
   for (const [id, title] of Object.entries(titles)) db.run("INSERT INTO orchestration_v2_projection_threads VALUES (?,?)", [id, title]);
   const add = (t: Turn) => {
     const usage = t.tokens ? { usageStatus: "complete", inputTokens: t.tokens, cachedInputTokens: 0, cacheCreationTokens: 0, outputTokens: 0 } : { usageStatus: "unavailable" };
-    db.run("INSERT INTO orchestration_v2_projection_provider_turns VALUES (?,?,?,?,?,?)", [t.id, t.thread, null, `a-${t.id}`, t.at, JSON.stringify({ nativeTurnRef: { driver: t.driver }, model: t.model, turnTokenUsage: usage })]);
+    db.run("INSERT INTO orchestration_v2_projection_provider_turns VALUES (?,?,?,?,?,?,?)", [t.id, t.thread, null, `a-${t.id}`, t.at, t.open ? null : t.at, JSON.stringify({ nativeTurnRef: { driver: t.driver }, model: t.model, turnTokenUsage: usage })]);
     db.run("INSERT INTO orchestration_v2_projection_run_attempts VALUES (?,?)", [`a-${t.id}`, `r-${t.id}`]);
     const item = (turn: string | null, n: number, [type, field, text, at]: Act) =>
-      db.run("INSERT INTO orchestration_v2_projection_turn_items VALUES (?,?,?,?,?,?)", [`r-${t.id}`, turn, n, type, t.at, JSON.stringify({ [field]: text, startedAt: at ?? t.at, output: "ACME-999 stands only in an answer" })]);
+      db.run("INSERT INTO orchestration_v2_projection_turn_items VALUES (?,?,?,?,?,?,0)", [`r-${t.id}`, turn, n, type, t.at, JSON.stringify({ [field]: text, startedAt: at ?? t.at, output: "ACME-999 stands only in an answer" })]);
     if (t.said) item(null, 0, ["user_message", "text", t.said]);
     (t.acts ?? []).forEach((a, i) => item(t.id, i + 1, a));
   };
   cleanups.push(() => db.close());
-  return { add, env: { T3CODE_HOME: join(dir, "t3"), HIMMEL_USAGE_STORE: join(dir, "usage"), HOME: dir, TZ: "UTC", JIRA_PROJECT_KEY: "ACME" } };
+  return { add, db, env: { T3CODE_HOME: join(dir, "t3"), HIMMEL_USAGE_STORE: join(dir, "usage"), HOME: dir, TZ: "UTC", JIRA_PROJECT_KEY: "ACME" } };
 }
 const run = (text: string, at?: string): Act => ["command_execution", "input", text, at];
 const at = (time: string) => `${DAY}T${time}:00.000Z`;
@@ -89,6 +90,32 @@ test("a first fill that runs out of time goes on where it stopped", () => {
   expect(collectTicketUse(env, -1, NOW).state).toBe("filling");
   expect(collectTicketUse(env, Infinity, NOW).state).toBe("ok");
   expect(readTicketUse(env)!.tickets.get("ACME-5")!.tokens).toBe(3000);
+});
+
+test("a store without an index by run is refused, because every turn would read all of it", () => {
+  const { add, db, env } = station({ t: "ACME-5" });
+  add({ id: "1", thread: "t", driver: "codex", model: "gpt-6.2-sol", at: at("08:00"), tokens: 1000, acts: [run("ls")] });
+  db.exec("DROP INDEX items_by_run");
+  expect(() => collectTicketUse(env, Infinity, NOW)).toThrow("no index by run");
+  expect(readTicketUse(env)).toBeNull();
+  db.exec("CREATE INDEX items_by_run ON orchestration_v2_projection_turn_items(run_id, ordinal)");
+  expect(collectTicketUse(env, Infinity, NOW).state).toBe("ok");
+});
+
+test("a turn that was still at work when its successors were counted is counted once it ends, also after the rows got new numbers", () => {
+  const { add, db, env } = station({ t: "ACME-5", u: "ACME-6" });
+  const turn = (id: string, thread: string, time: string, open = false): Turn => ({ id, thread, driver: "codex", model: "gpt-6.2-sol", at: at(time), tokens: 1000, open });
+  const sums = () => Object.fromEntries([...readTicketUse(env)!.tickets].map(([k, t]) => [k, t.tokens]));
+  add(turn("gone", "t", "07:00")); add(turn("long", "t", "08:00", true)); add(turn("next", "u", "09:00"));
+  collectTicketUse(env, Infinity, NOW);
+  expect(sums()).toEqual({ "ACME-5": 1000, "ACME-6": 1000 });
+  db.exec("DELETE FROM orchestration_v2_projection_provider_turns WHERE provider_turn_id = 'gone'; UPDATE orchestration_v2_projection_provider_turns SET rowid = rowid - 1");
+  db.run("UPDATE orchestration_v2_projection_provider_turns SET completed_at = ? WHERE provider_turn_id = 'long'", [at("19:00")]);
+  add(turn("new", "u", "19:10"));
+  for (const later of [0, 1]) {
+    collectTicketUse(env, Infinity, NOW + later);
+    expect(sums()).toEqual({ "ACME-5": 2000, "ACME-6": 2000 });
+  }
 });
 
 test("only known projects are tickets, and a message that names several says nothing", () => {

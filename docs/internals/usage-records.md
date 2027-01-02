@@ -234,9 +234,12 @@ checks never wait for it. `--ticket KEY-1` prints one ticket.
 - **Dollars** are list prices, not a bill. A turn whose model has no price counts in
   `unpriced`, one whose provider reports no use in `silent`, never as 0 dollars.
 - **Hours with work** are the five-minute blocks in which a command of the ticket started.
-- **Store.** Sums only, no text, in `<store>/ticket-use.json`. The last quarter of an
-  hour is counted anew at each run, so a turn that is written late still counts; older turns are never read again. The first
-  run reads 35 days back, in several runs if its time does not suffice (`filling`).
+- **Store.** Sums only, no text, in `<store>/ticket-use.json`, with the last turn looked at, so the
+  next run goes on there. Turns that have not ended, or ended in the last quarter of an hour, are
+  kept by id and looked at again at each run, so a turn that is written late still counts. The
+  first run reads 35 days back, in several runs if its time does not suffice (`filling`).
+- **Reading.** T3 Code's store is large, so every query goes by key or by index. When T3 Code has
+  no index by run that the step knows, it counts nothing and fails with that message.
 - **Limits.** A turn counts when it is finished. Sessions that T3 Code did not start are missing.
 
 ## Call state, corrected usage and old states
