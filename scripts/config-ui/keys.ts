@@ -57,7 +57,7 @@ const KEYS: Key[] = [
   { name: "TELEGRAM_BOT_TOKEN", service: "Telegram", label: "Key of your bot", usedBy: [{ kind: "bot", id: "telegram", label: "Your Telegram bot" }], getFrom: "https://t.me/BotFather", how: "Write /newbot to BotFather, answer its two questions, copy the key it sends.", ask: bot },
   { name: "TELEGRAM_MONITOR_BOT_TOKEN", service: "Telegram", label: "Key of the second bot", usedBy: [{ kind: "bot", id: "telegram-monitor", label: "The second bot for reports" }], getFrom: "https://t.me/BotFather", how: "Write /newbot to BotFather once more: this is never the key of your first bot.", ask: bot },
   { name: "JIRA_API_TOKEN", service: "Atlassian Jira", label: "API token for Jira", usedBy: [{ kind: "service", id: "jira", label: "Tickets in Jira" }], getFrom: ATLASSIAN, how: ATLASSIAN_HOW, ask: site("/rest/api/3/myself") },
-  { name: "CONFLUENCE_API_TOKEN", service: "Atlassian Confluence", label: "API token for Confluence", usedBy: [{ kind: "service", id: "confluence", label: "Pages in Confluence" }], getFrom: ATLASSIAN, how: ATLASSIAN_HOW, with: ["CONFLUENCE_EMAIL"], ask: site("/wiki/rest/api/user/current", "CONFLUENCE_EMAIL") },
+  { name: "CONFLUENCE_API_TOKEN", service: "Atlassian Confluence", label: "API token for Confluence", usedBy: [{ kind: "service", id: "confluence", label: "Pages in Confluence" }], getFrom: ATLASSIAN, how: ATLASSIAN_HOW, with: ["CONFLUENCE_EMAIL"], ask: site("/wiki/rest/api/user/current", "CONFLUENCE_EMAIL"), where: "For now this key is read only from the file .env of Himmel. Without one the key for Jira is used." },
   { name: "FIRECRAWL_API_KEY", service: "Firecrawl", label: "Key for Firecrawl", usedBy: [{ kind: "reader", id: "firecrawl", label: "Web pages that other readers cannot open" }], getFrom: "https://www.firecrawl.dev/app/api-keys", how: CREATE_HOW, ask: bearer("https://api.firecrawl.dev/v1/team/credit-usage") },
   { name: "OPENROUTER_API_KEY", service: "OpenRouter", label: "Key for OpenRouter", usedBy: [{ kind: "model", id: "openrouter", label: "Models over OpenRouter" }], getFrom: "https://openrouter.ai/settings/keys", how: CREATE_HOW, ask: bearer("https://openrouter.ai/api/v1/key") },
   { name: "DEEPSEEK_API_KEY", service: "DeepSeek", label: "Key for DeepSeek", usedBy: [{ kind: "model", id: "deepseek", label: "DeepSeek in the terminal" }, NOTES], getFrom: "https://platform.deepseek.com/api_keys", how: CREATE_HOW, ask: bearer("https://api.deepseek.com/models") },
@@ -82,8 +82,21 @@ function keep(file: string, name: string, result: Tested | null): void {
   writeFileSync(next, `${JSON.stringify(doc)}\n`, { mode: 0o600, flag: "wx" });
   renameSync(next, file);
 }
-/** After a save the old result says nothing about the new key. */
-export const forgetTest = (o: { results: string }, name: string): void => { if (results(o.results)[name]) keep(o.results, name, null); };
+const asked = new Map<string, number>(), changes = new Map<string, number>();
+const slotOf = (o: { results: string }, name: string) => `${o.results} ${name}`;
+/** After a save the old result says nothing about the new key, nor does a test that still runs. */
+export function forgetTest(o: { results: string }, name: string): void {
+  const slot = slotOf(o, name);
+  asked.delete(slot);
+  changes.set(slot, (changes.get(slot) ?? 0) + 1);
+  if (results(o.results)[name]) keep(o.results, name, null);
+}
+
+function chosenStore(): string {
+  let named: unknown;
+  try { named = (inspectFull().raw as { keys?: { store?: unknown } } | null)?.keys?.store; } catch { }
+  return named === "1password" || named === "bitwarden" ? named : "keyring";
+}
 
 const chosenStore = (): string => (inspectFull().raw as { keys?: { store?: string } })?.keys?.store ?? "keyring";
 const PLACES: Record<string, string> = { env: "environment", credentials: "environment", "live-env": "environment", dotenv: "file", store: "file", op: "1password" };
@@ -93,7 +106,8 @@ export async function keyList(o: KeyOpts): Promise<Record<string, unknown>> {
   const [names, { state, layers }, roles] = await Promise.all([keyringNames(o.himmelRoot, o.env), keyLayers(o.himmelRoot, KEYS.filter((k) => !inBridge(k)).map((k) => k.name), o.env), readRoles(o.env)]);
   const before = results(o.results);
   const keys = KEYS.map(({ name, service, label, usedBy, getFrom, how, ask, where }) => {
-    const layer = inBridge({ name }) ? store.detect(name, ctx).source : layers[name];
+    const held = inBridge({ name }) ? store.detect(name, ctx) : null;
+    const layer = held ? held.status === "set" && held.source : layers[name];
     const kept = !layer || layer === "unset" ? null : PLACES[layer] ?? chosen;
     const there = kept ? true : state === "locked" ? null : false;
     const t = there ? before[name] : undefined;
@@ -130,14 +144,14 @@ async function askService(k: Key, o: KeyOpts): Promise<Found> {
   return r.status === 403 ? "silent" : r.status;
 }
 
-const asked = new Map<string, number>();
 export async function keyTest(b: Record<string, unknown>, o: KeyOpts): Promise<Answer> {
   const k = KEYS.find((x) => x.name === b.name && x.ask);
   if (!k) return { status: 400, body: { error: "no key that this page can test" } };
-  const at = o.now(), slot = `${o.results} ${k.name}`, wait = (asked.get(slot) ?? -Infinity) + 60_000 - at;
+  const at = o.now(), slot = slotOf(o, k.name), before = changes.get(slot), wait = (asked.get(slot) ?? -Infinity) + 60_000 - at;
   if (wait > 0) return { status: 429, body: { error: `this key was tested just now; test it again in ${Math.ceil(wait / 1000)} s` } };
   asked.set(slot, at);
   const result: Tested = { found: await askService(k, o), tested: new Date(at).toISOString() };
+  if (changes.get(slot) !== before) return { status: 409, body: { error: "this key was changed while it was tested; test it again" } };
   keep(o.results, k.name, result);
   return { status: 200, body: { name: k.name, ...say(result.found, k.service), tested: result.tested } };
 }

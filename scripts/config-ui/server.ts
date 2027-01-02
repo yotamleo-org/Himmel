@@ -1201,7 +1201,11 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         return locked(async () => saved(await writeProtected(b as Record<string, unknown>, configRows)));
       }
       if (path === "/api/keys/test") { const r = await keyTest(b as Record<string, unknown>, keyOpts); return json(redactOut(r.body), r.status); }
-      if (path === "/api/setup/secret") return setupWriteRoute(() => secretWrite(b as Record<string, unknown>, { ...setupOpts, serviceMode: !!opts.noIdle, session }));
+      if (path === "/api/setup/secret") return setupWriteRoute(() => {
+        const r = secretWrite(b as Record<string, unknown>, { ...setupOpts, serviceMode: !!opts.noIdle, session });
+        if (r.status === 200) forgetTest(keyOpts, String(r.body.name));
+        return r;
+      });
       if (path === "/api/setup/telegram-group") return setupWriteRoute(() => telegramGroupWrite(b as Record<string, unknown>, { env, home: setupOpts.home, session }));
       if (path === "/api/setup/account") return setupWriteRoute(() => accountCreate(b as Record<string, unknown>, accountOpts));
       if (path === "/api/setup/verify") return verifyRoute();
