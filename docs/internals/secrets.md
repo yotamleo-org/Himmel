@@ -25,9 +25,9 @@ a copy. Programs read only the copy, so nothing waits for a network or meets a r
 2. Choose it: `himmelctl config set keys.store 1password`. Bitwarden also needs
    `keys.organization`, and `keys.region eu` when the account is on the European server.
 3. `himmel-secrets connect` installs the maker's own package for that vault, asks for the token of
-   the access, names the keys that are not in the vault yet and those with another value there, and
-   asks for a yes. Then the missing ones are copied, and where the values differ the vault's is taken;
-   the other one is kept for 7 days.
+   the access, names the keys that are not in the vault yet, those with another value there and those
+   that only the vault has, and asks for a yes. Then the missing ones are copied, each way, and where
+   the values differ the vault's is taken; the other one is kept for 7 days.
 
 Both vaults are new: they were checked with the makers' packages, not yet with a real account.
 

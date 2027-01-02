@@ -27,7 +27,7 @@ beforeEach(async () => {
   const tool = join(dir, "key-tool");
   writeFileSync(tool, `#!/usr/bin/env bash
 echo "$*" >>"${ran}"
-[ ! -e "${dir}/refuse" ] || { echo "himmel-secrets: 1password says: refused ***" >&2; exit 2; }
+[ ! -e "${dir}/refuse" ] || { printf 'himmel-secrets: %s\\n' '1password says: refused ***' '1password was not reached; no key was moved' >&2; exit 2; }
 echo 'These keys of this computer are not in the vault yet and are copied there: A_KEY B_KEY'
 echo 'These keys have another value in the vault, which is taken; the one here is kept for 7 days: C_KEY'
 echo 'These keys of the vault are not on this computer yet and are copied here: D_KEY'
