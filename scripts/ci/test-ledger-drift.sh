@@ -413,7 +413,9 @@ awk '/^cat .*FIXEOF.$/ { f = 1; next } f && /^FIXEOF$/ { exit } f' "$RST_FIXTURE
 echo "== LD18: the upper limits =="
 rn_logs "$RN/cap" scripts/x/test-low.sh 1000 1000 1000
 rn_logs "$RN/cap" "$LD7_PANEL_SUITE" 1500 1500 1500
-out=$(renew "$RN/cap.tsv" "$RN/cap" "$RN/table.tsv"); rc=$?
+{ mkdir -p "$RN/limits/ci" && ln -s "$SRC_ROOT/scripts/lib" "$RN/limits/lib" && cp "$LD" "$RST_FIXTURE_DIR/run-shell-tests.sh" "$RST_FIXTURE_DIR/parallel-deny.txt" "$RN/limits/ci/" &&
+  awk -F'\t' -v k="$LD7_PANEL_SUITE" '$1 != k' "$RST_FIXTURE_DIR/test-run-shell-tests-ledger-fresh.sh" > "$RN/limits/ci/test-run-shell-tests-ledger-fresh.sh"; } || fail "LD18: cannot make the copy without the panel's row"
+out=$(bash "$RN/limits/ci/ledger-drift.sh" --renew "$RN/cap.tsv" --logs "$RN/cap" --ledger "$RN/table.tsv" 2>&1); rc=$?
 if [ "$rc" -eq 0 ] && [ "$(row_of "$RN/cap.tsv" scripts/x/test-low.sh)" = "$LD7_CEILING" ] \
    && [ "$(row_of "$RN/cap.tsv" "$LD7_PANEL_SUITE")" = "$LD7_PANEL_CEILING" ] \
    && grepq "$out" -x "ledger-drift: renew above-limit scripts/x/test-low.sh median=1000 limit=900 row=900" \

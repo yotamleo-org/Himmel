@@ -115,7 +115,7 @@ def main():
     run(client, "sed -i 's/#WaylandEnable=false/WaylandEnable=false/' /etc/gdm3/custom.conf", sudo=True)
 
     print("[5/8] Enabling GDM3 auto-login...")
-    run(client, f"sed -i 's/#  AutomaticLoginEnable = true/AutomaticLoginEnable = true/' /etc/gdm3/custom.conf", sudo=True)
+    run(client, "sed -i 's/#  AutomaticLoginEnable = true/AutomaticLoginEnable = true/' /etc/gdm3/custom.conf", sudo=True)
     run(client, f"sed -i 's/#  AutomaticLogin = user1/AutomaticLogin = {USER}/' /etc/gdm3/custom.conf", sudo=True)
 
     print("[6/8] Creating /usr/local/bin/vboxclient-all...")

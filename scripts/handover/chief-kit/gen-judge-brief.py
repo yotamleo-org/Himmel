@@ -14,7 +14,7 @@ alias opus, sonnet or fable), the complete prompt, run_in_background false. Diag
 stderr. It writes no bucket document, queue lock, RESUME file or scratch dir, so the same qid can be
 rerun. For a spec with pr and head (and without --no-persist) it writes one file, the judge's pending
 marker <root>/<user>/<bucket>/judge-pending/<pr>.<head>.<qid> (go-gate.sh go_judge_pending_file),
-before it prints the object; auto-go.sh refuses that head until the judge's verdict at it answers the
+before it prints the object; go.sh refuses that head until the judge's verdict at it answers the
 marker, and a rerun re-marks it. When that marker cannot be written it prints nothing and exits 1.
 For a spec with pr and head the prompt names the judge's own write-verdict.sh line
 (qid, head, PR, model and the effort of .claude/agents/judge-ro.md filled in), so the judge persists its
@@ -27,7 +27,7 @@ setting such as opus[1m] is refused. A Haiku, Fable or non-delta Sonnet judge ne
 escalation_reason) that passes scripts/lanes/routing-table.json reason_rules, rendered as its
 REASON line; a reason on an Opus judge is refused.
 
---no-persist (with --dispatch-json only; the judge desk's brief) drops the persist step: the prompt
+--no-persist (with --dispatch-json only) drops the persist step: the prompt
 says not to run judge-dir.sh or write-verdict.sh and to write no file, since the reply is the
 verdict, and its result contract asks for a `class:` line on a NO-GO and one `finding:` line per
 finding, the shape delta-class.sh --verdict-file reads. The ROUTE line and the model stay.
@@ -64,7 +64,7 @@ tip on origin or the remote lacks the branch; such a brief is marked unpublished
 other head is refused. The judge's write line is `write-verdict.sh <qid> GO <head> --branch <branch>`
 (write-verdict.sh takes no NO-GO without a PR, so a NO-GO is the reply), its judge dir is `judge-dir.sh <first 8 hex
 of the head as a number>` (judge-dir.sh and its guard want a number), and no judge-pending marker is written (that
-gates PR heads in auto-go.sh). Effort follows the branch diff from its merge base like a PR's. A branch spec
+gates PR heads in go.sh). Effort follows the branch diff from its merge base like a PR's. A branch spec
 takes no delta_class finding, supersedes or ruling (each needs a pr).
 
 A spec with pr and head is refused when the head is not the PR's live head (`gh pr view <pr> --json
@@ -1209,7 +1209,7 @@ def main():
             die('supersedes is refused on the headed RESUME brief: only --dispatch-json renders the judge\'s '
                 'write-verdict.sh line that carries the pin')
         if a.no_persist:
-            die('supersedes is refused with --no-persist (the judge desk): that judge writes no verdict, so it '
+            die('supersedes is refused with --no-persist: that judge writes no verdict, so it '
                 'cannot carry the pin')
         spec['_supersedes'] = resolve_supersedes(spec)
     head_gate(spec)

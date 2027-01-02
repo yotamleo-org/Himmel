@@ -13,7 +13,7 @@ export SUITE_TIMEOUT=600 SUITE_TIMEOUT_EXPLICIT=""
 eval "$(awk '/^_suite_timeout_for\(\) \{$/ { p = 1 } p { print } p && /^}$/ { exit }' "$runner")"
 
 bad=""
-got="$(_suite_timeout_for "$kit/test-ready-go.sh" linux)"
+got="$(_suite_timeout_for "$kit/test-board.sh" linux)"
 echo "control, another suite: limit $got s"
 [ "$got" = 600 ] || bad="$bad control"
 
