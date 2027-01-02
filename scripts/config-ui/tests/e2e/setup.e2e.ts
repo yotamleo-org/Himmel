@@ -359,8 +359,12 @@ test("J7. Settings: a phone shows the list or one setting, and a page drawn agai
   await page.setViewportSize({ width: 390, height: 800 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await seen(page.locator(".set-list")).toBeHidden();
-  const box = (at: string) => page.evaluate((a) => document.querySelector(a)!.getBoundingClientRect().toJSON() as DOMRect, at), login = await box("#login-state");
-  expect(login.width).toBeGreaterThan(0);
+  const box = async (at: string) => {
+    const b = await page.evaluate((a) => document.querySelector(a)!.getBoundingClientRect().toJSON() as DOMRect, at);
+    expect(b.width, `${at} is visible`).toBeGreaterThan(0);
+    return b;
+  };
+  const login = await box("#login-state");
   for (const at of [".pow", ".keep"]) { const o = await box(at); expect(login.x + login.width <= o.x || o.x + o.width <= login.x || login.y + login.height <= o.y || o.y + o.height <= login.y, at).toBe(true); }
   await shot(page, "phone");
   await page.locator(".set-back").click();
