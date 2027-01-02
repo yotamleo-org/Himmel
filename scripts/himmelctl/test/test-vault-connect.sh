@@ -229,12 +229,12 @@ mkdir -p "$work/evil"
 hint "$p4" l
 said "- Notes of the user: $team/Diary" "l: a setting in the team's file took the place of the user's own"
 grep -qF "$work/evil" "$work/out" && fail "l: a setting in the team's file was followed"
-record=$(grep -lF "$team/Himmel/projects/p4" "$HOME"/Notes/Himmel/projects/*/.himmel) && mv "$record" "$work/record" || fail "l: the user's own record is not in the user's notes"
+{ record=$(grep -lF "$team/Himmel/projects/p4" "$HOME"/Notes/Himmel/projects/*/.himmel) && mv "$record" "$work/record"; } || fail "l: the user's own record is not in the user's notes"
 hint "$p4" l
 [ ! -s "$work/out" ] || fail "l: without the user's own record the team's file was followed: $(cat "$work/out")"
 mv "$work/record" "$record"
 printf 'not yours to read\n' > "$work/evil/secret"
-mv "$team/Himmel/projects/p4/About.md" "$work/about" && ln -s "$work/evil/secret" "$team/Himmel/projects/p4/About.md" || fail "l: cannot link the page"
+{ mv "$team/Himmel/projects/p4/About.md" "$work/about" && ln -s "$work/evil/secret" "$team/Himmel/projects/p4/About.md"; } || fail "l: cannot link the page"
 hint "$p4" l
 grep -qF "not yours to read" "$work/out" && fail "l: a link in the team's notes was followed out of the vault"
 mv "$work/about" "$team/Himmel/projects/p4/About.md"
