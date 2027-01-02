@@ -95,6 +95,7 @@ scripts/ci/test-check-commit-range.sh	pr	trust-path
 scripts/ci/test-check-doc-literals.sh	pr	trust-path
 scripts/ci/test-check-flags.sh	pr	trust-path
 scripts/ci/test-check-hardcoded-env-values.sh	pr	trust-path
+scripts/ci/test-check-host-file-read-sinks.sh	pr	trust-path
 scripts/ci/test-check-lockfile-release-age.sh	pr	static-gate
 scripts/ci/test-check-macos-nightly-health.sh	pr	trust-path
 scripts/ci/test-check-manifest-coverage.sh	pr	static-gate
