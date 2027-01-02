@@ -1,4 +1,4 @@
-// POST /api/config/protected: a protected setting is saved only after the page's password, one at a time, and only when nobody changed it meanwhile.
+// Promise: POST /api/config/protected: a protected setting is saved only after the page's password, one at a time, and only when nobody changed it meanwhile.
 import { test, expect, beforeEach, afterEach, setDefaultTimeout } from "bun:test";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
