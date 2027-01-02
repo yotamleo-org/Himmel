@@ -31,6 +31,10 @@ the lane inventory is `scripts/lanes/lanes.json`; the chains are in
   `google-antigravity`, `grok-harness`.
 - While `cooldown_until` is in the future, every lane of that provider reads as down with
   a spent bank, and the chains move to the next family.
+- A cooldown of `anthropic` because one Claude account reached its limit also gets
+  `"account": "<hash>"`, the output of
+  `bash -c '. scripts/lib/usage-cache-identity.sh && current_account_hash'`. It ends when
+  Claude is signed in to another account. Leave the field out when the provider itself fails.
 - A past or unparseable `cooldown_until` is ignored. A missing, unreadable or malformed
   file reads as every provider healthy (fail-safe: a broken file never blocks routing).
 
