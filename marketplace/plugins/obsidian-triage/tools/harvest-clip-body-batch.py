@@ -141,8 +141,6 @@ _TOOL_FLAG_LINE_RE = re.compile(
     r"^(harvest_flag:[ \t]*injection-(suspect|advisory)"
     r"|harvest_flag_detail:[ \t]*(%s)(,(%s))*"
     r"|harvest_codex_verdict:[ \t]*(benign|suspect|malicious|error)"
-    r"|harvest_guard_verdict:[ \t]*(safe|caution|dangerous|error)"
-    r"|harvest_guard_findings:[ \t]*[a-z0-9_]{1,64}(,[a-z0-9_]{1,64})*"
     r"|harvest_codex_passages:[ \t]*[0-9]{1,2})[ \t]*$" % (_FLAG_TOKENS, _FLAG_TOKENS)
 )
 
@@ -1813,10 +1811,10 @@ def _load_second_opinion():
 
 def apply_second_opinion(path: Path, review_fn=None) -> tuple:
     """Second opinion for a clip that carries `harvest_flag: injection-suspect`.
-    Writes both verdicts into the frontmatter (frontmatter-only, G-3 body
+    Writes the verdict into the frontmatter (frontmatter-only, G-3 body
     check, revert on mismatch). Downgrades the flag to `injection-advisory`
-    ONLY when both reviewers call the clip benign; anything else (a
-    disagreement, an error, a failed write) keeps the operator flag.
+    ONLY when codex calls the clip benign; anything else (another
+    verdict, an error, a failed write) keeps the operator flag.
     Returns (downgraded: bool | None, summary: str); None = the clip is already
     an advisory, False = the operator flag is kept (including a flag missing on disk)."""
     try:
@@ -1831,21 +1829,16 @@ def apply_second_opinion(path: Path, review_fn=None) -> tuple:
         res = (review_fn or _load_second_opinion().review)(text)
         pairs = [
             ("harvest_codex_verdict", f"harvest_codex_verdict: {res['codex']}"),
-            ("harvest_guard_verdict", f"harvest_guard_verdict: {res['guard']}"),
             ("harvest_codex_passages", f"harvest_codex_passages: {min(len(res['passages']), 99)}"),
         ]
-        if res["guard_ids"]:
-            pairs.append(("harvest_guard_findings", f"harvest_guard_findings: {','.join(res['guard_ids'])}"))
         if res["downgrade"]:
             pairs.append(("harvest_flag", "harvest_flag: injection-advisory"))
-        summary = f"codex={res['codex']} guard={res['guard']}"
+        summary = f"codex={res['codex']}"
         if res["passages"]:
             summary += " passages=" + " | ".join(res["passages"])
         with _clip_lock(path):
             if path.read_text(encoding="utf-8") != text:
                 return False, "clip changed during the review; nothing written, flag kept"
-            if not res["guard_ids"]:
-                fm_raw = re.sub(r"^harvest_guard_findings:.*\n?", "", fm_raw, flags=re.MULTILINE)
             new_fm = insert_frontmatter_pairs(fm_raw, pairs)
             _atomic_write(path, f"---\n{new_fm}\n---\n{body}")
             _dfm, _draw, disk_body, disk_ok = parse_frontmatter(path.read_text(encoding="utf-8"))
@@ -2616,7 +2609,7 @@ def main():
                     help="Injection-scan one file; one hit class per line. "
                          "Exit 0=clean, 1=hits, 2=error.")
     ap.add_argument("--no-second-opinion", action="store_true",
-                    help="Skip the codex + skills_guard second opinion on flagged clips.")
+                    help="Skip the codex second opinion on flagged clips.")
     ap.add_argument("--rescan-flags", action="store_true",
                     help="Backfill: scan already-harvested clips, add only "
                          "harvest_flag/_detail on hits.")
@@ -2867,7 +2860,7 @@ def main():
     if advisory:
         print(
             f"harvest-clip-body-batch: {len(advisory)} injection-advisory "
-            f"(codex + skills_guard both benign, no operator action): " + ", ".join(advisory)
+            "(codex calls them benign, no operator action): " + ", ".join(advisory)
         )
     if args.dry_run:
         print("  (DRY-RUN — no files modified)")
