@@ -101,7 +101,6 @@ test("settingsCommand spells exactly the argv the server runs, for every action 
     ["profile.set", "lean", undefined], ["profile.set", "full", undefined],
     ["config.lanes", "codex", "on"], ["config.lanes", "codex", "off"],
     ["config.initiative", "prcheck", "on"], ["config.initiative", "prcheck", "off"],
-    ["config.commitRules", "tracker", "jira"], ["config.commitRules", "ticket-id-required", "off"],
     ["config.tracker", "team-mode", "on"], ["config.tracker", "team-mode", "off"],
     ["config.paths", "handover-root", "/srv/state/handovers"], ["config.paths", "luna-vault", "/srv/My Vault"],
     ...["pipeline", "qmd", "doctor"].flatMap((t) => [["cadence.arm", t, undefined], ["cadence.disarm", t, undefined]] as [string, string, undefined][]),
@@ -146,9 +145,9 @@ const cfg = (tile: string | null, over: Record<string, unknown> = {}): string =>
 };
 const panel = (html: string) => html.slice(html.indexOf('<div class="cpanel"'));
 
-test("Configure draws five group tiles in order, and only the picked one is open", () => {
+test("Configure draws six group tiles in order, and only the picked one is open", () => {
   const html = cfg("review");
-  expect([...html.matchAll(/data-act="tile" data-tile="([a-z]+)"/g)].map((m) => m[1])).toEqual(["secrets", "review", "tracker", "scope", "remote"]);
+  expect([...html.matchAll(/data-act="tile" data-tile="([a-z]+)"/g)].map((m) => m[1])).toEqual(["project", "secrets", "review", "tracker", "scope", "remote"]);
   expect(html.match(/aria-expanded="true"/g)).toHaveLength(1);
   expect(html).toMatch(/data-tile="review"[^>]*aria-expanded="true"|aria-expanded="true"[^>]*data-tile="review"/);
   expect(cfg(null)).not.toContain('class="cpanel"');
@@ -240,17 +239,14 @@ test("the Review tile says matches our pick only while no reviewer is switched o
   expect(cfg(null, { state: gate(["coderabbit"]) })).not.toContain("matches our pick");
 });
 
-test("the Tracker tile has the tracker choice and commit rules in two columns, under one dry-run box, and points to the Secrets tab for the Jira values", () => {
-  const p = panel(cfg("tracker", { state: { ...cfgState, plans: { "setup|tracker": { stage: "plan", command: "c1", output: "o1", effect: "e", typed: "", consent: { kind: "plain" } }, "setup|ticket-id-required": { stage: "plan", command: "c2", output: "o2", effect: "e", typed: "", consent: { kind: "plain" } } } } }));
+test("the Tracker tile points to Project settings for the ticket system and to the Secrets tab for the Jira values", () => {
+  const p = panel(cfg("tracker", { state: { ...cfgState, plans: { "setup|team-mode": { stage: "plan", command: "c1", output: "o1", effect: "e", typed: "", consent: { kind: "plain" } } } } }));
   expect(p).not.toContain("data-setup-form");
   expect(p).toContain('href="#/config?tile=secrets"');
-  expect(p).toContain('data-action="config.commitRules" data-target="tracker"');
-  expect(p).toContain('data-action="config.commitRules" data-target="ticket-id-required"');
+  expect(p).toContain('href="#/config?tile=project"');
   expect(p.match(/class="col"/g)).toHaveLength(2);
   expect(p.match(/class="dryrun"/g)).toHaveLength(1);
-  expect(p.indexOf('class="dryrun"')).toBeGreaterThan(p.lastIndexOf('class="col"'));
   expect(p).toContain("c1");
-  expect(p).toContain("c2");
 });
 
 test("the Secrets tile hides the JIRA rows when the tracker is Local or None", () => {
