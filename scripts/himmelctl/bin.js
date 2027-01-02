@@ -211,7 +211,7 @@ commands:
                             shared); the last two take a few settings only.
                             Without it: where the value stands on this
                             computer now, else computer; never a project's file
-                          config.json paths (policy.*, features.*, overlays.*,
+                          config.json paths (policy.*, features.*,
                             reports.*, ...) are listed by config list; a
                             protected one is set only from your own terminal,
                             T3 Code's included.
@@ -354,7 +354,7 @@ options:
                           added to --scope (not to --from-profile)
   --contribute           install: layer the contributor-dev setup.sh
                           primitive on top of the install (pre-commit gates,
-                          .himmel-dev marker, doc-guard wiring, Jira/Bitbucket CLI
+                          .himmel-dev marker, doc-guard wiring, Jira CLI
                           builds, shell-test toolchain probes). Never a question —
                           set only via this flag. Requires a himmel checkout.
   --lanes <csv>          install: v1 accepts only 'none'
@@ -2353,7 +2353,7 @@ async function collectSecrets(ask, answers) {
 
 function scopeSecretsByFeature(answers) {
   const configNames = new Set(require(path.join(__dirname, 'lib', SECRETS_MANIFEST.configKeys)).keys.filter(r => r.class === 'config' && !r.envOnly).map(r => r.name));
-  const secrets = SECRETS_MANIFEST.secrets.filter(entry => !configNames.has(entry.name));
+  const secrets = SECRETS_MANIFEST.secrets.filter(entry => entry.store === 'model-file' || !configNames.has(entry.name));
   const activeFeatures = adopterProfileLib.resolveActiveFeatures(answers);
   if (activeFeatures === null) {
     return { scoped: secrets, skipped: [] };
@@ -2377,21 +2377,11 @@ function runSecretsWalk(answers) {
   const { scoped, skipped } = scopeSecretsByFeature(answers);
   const line = scopedOutLine(skipped);
   if (line) console.log(line);
-  const lunaSourceCache = new Map();
   for (const entry of scoped) {
     console.log(`  ${entry.name} [${entry.required}]`);
     console.log(`    storage: ${entry.storage}`);
     console.log(`    obtain:  ${entry.obtain}`);
-    const sourcesKey = (entry.probe === 'luna-sources' && Array.isArray(entry.sources) && entry.sources.length > 0)
-      ? entry.sources.join('|')
-      : null;
-    let r;
-    if (sourcesKey && lunaSourceCache.has(sourcesKey)) {
-      r = lunaSourceCache.get(sourcesKey);
-    } else {
-      r = probeOneSecret(entry);
-      if (sourcesKey) lunaSourceCache.set(sourcesKey, r);
-    }
+    const r = probeOneSecret(entry);
     console.log(`    probe:   ${r.status} — ${r.detail}`);
     results.push({ name: entry.name, status: r.status, detail: r.detail, obtain: entry.obtain });
   }
@@ -5643,8 +5633,7 @@ function isBehaviourPath(keys) {
 const PATH_OF = new Map(Object.entries(RESET_KEYS).map(([name, key]) => [key, name]));
 
 function configKeys(text) {
-  const keys = (PATH_OF.get(text) || text).split('.');
-  return keys[0] === 'critics' ? ['overlays', 'critics', ...keys.slice(1)] : keys;
+  return (PATH_OF.get(text) || text).split('.');
 }
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);

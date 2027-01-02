@@ -171,6 +171,36 @@ _MAC_TIMEOUT = (
     "exit($?&127 ? 128+($?&127) : $?>>8)")
 
 
+def _openrouter_key():
+    """This computer's OpenRouter test key: a test machine never signs in to Claude."""
+    name, lib = "OPENROUTER_TEST_API_KEY", Path(__file__).resolve().parent
+    r = subprocess.run(
+        [str(lib / "himmel-secrets"), "exec", "--require", "--keys", name, "--root", str(lib.parent.parent),
+         "--", "bash", "-c", 'printf %s "$OPENROUTER_TEST_API_KEY"'],
+        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, check=False)
+    if r.returncode != 0 or not r.stdout:
+        raise VMError(f"a Claude session on a test machine runs on OpenRouter: store the key on this computer with scripts/lib/himmel-secrets put {name}, then start it again")
+    return r.stdout
+
+
+_OPENROUTER_START = (
+    "IFS= read -r ANTHROPIC_AUTH_TOKEN; "
+    "if [ -e ~/.claude/.credentials.json ]; then "
+    'echo "a Claude login is stored on this test machine; remove it there: claude auth logout" >&2; exit 4; fi; '
+    "export ANTHROPIC_AUTH_TOKEN ANTHROPIC_BASE_URL=https://openrouter.ai/api ANTHROPIC_API_KEY= "
+    + " ".join(f"{n}=MODEL_NAME" for n in (
+        "ANTHROPIC_MODEL", "ANTHROPIC_DEFAULT_OPUS_MODEL", "ANTHROPIC_DEFAULT_SONNET_MODEL",
+        "ANTHROPIC_DEFAULT_HAIKU_MODEL", "CLAUDE_CODE_SUBAGENT_MODEL"))
+    + "; ")
+
+
+def _openrouter_model():
+    return subprocess.run(
+        ["node", str(Path(__file__).resolve().parent / "supported-models.cjs"),
+         "resolve", "--model", "haiku", "--provider", "openrouter"],
+        stdout=subprocess.PIPE, text=True, check=True).stdout.strip()
+
+
 class GuestSilent(TimeoutError):
     def __init__(self, seconds, output):
         super().__init__(f"cut off: the command printed nothing for {seconds} s. What it had printed is kept. "
@@ -970,7 +1000,11 @@ class VM:
                 f"plugin {spec!r} not found after install (rc {rc}): {out.strip()[-200:]}")
 
     def drive_claude(self, prompt, cwd, timeout=600):
-        """Drive an interactive claude session on the guest VM.
+        """Drive an interactive claude session on the guest VM, through OpenRouter.
+
+        The key is the first line of the session's input, so no command line,
+        log or guest file holds it. A Claude login stored on the guest stops
+        the start with rc 4: a test machine keeps none.
 
         Steps (each via self.run):
         1. Locate the claude binary — raises EnvironmentError if absent.
@@ -985,6 +1019,7 @@ class VM:
         Positional prompt (not -p/--print) keeps the invocation non-headless
         and billing-safe.
         """
+        key, model = _openrouter_key(), _openrouter_model()
         mac = self.os == "macos"
         probe = _MAC_CLAUDE_PROBE if mac else "bash -lc 'command -v claude'"
         rc, claude_path = self.run(probe)
@@ -1002,10 +1037,10 @@ class VM:
 
         self.run(f"bash ~/github/himmel/scripts/lib/ensure-workspace-trust.sh {abscwd}")
 
-        inner = f"cd {abscwd} && {claude_bin} {shlex.quote(prompt)} --dangerously-skip-permissions < /dev/null"
+        inner = _OPENROUTER_START.replace("MODEL_NAME", model) + f"cd {abscwd} && {claude_bin} {shlex.quote(prompt)} --dangerously-skip-permissions < /dev/null"
         limit = f"perl -e {shlex.quote(_MAC_TIMEOUT)}" if mac else "timeout --signal=KILL"
         outer = f"{limit} {timeout} {'zsh' if mac else 'bash'} -lc {shlex.quote(inner)}"
-        return self.run(outer)
+        return self.run(outer, stdin=key + b"\n")
 
     @staticmethod
     def _safe_guest_path(p, what):
@@ -1107,7 +1142,7 @@ class VM:
         whose prompt tells claude to load the delivered handover; returns its
         (rc, out) verbatim (rc 124 = guest timeout kill, caller decides).
 
-        The guest session runs on the guest's own claude login (its own quota)
+        The guest session runs on this computer's OpenRouter test key
         and commits with the guest's own credentials. Single-writer stays with
         the caller: do not trigger a ticket another writer owns.
         """
@@ -1116,6 +1151,7 @@ class VM:
         src = Path(handover).resolve()
         if not src.is_file():
             raise VMError(f"trigger: handover file not found: {handover}")
+        _openrouter_key()
         data = src.read_bytes()
         tag = hashlib.sha1(str(src).encode()).hexdigest()[:8]
         digest = hashlib.sha1(data).hexdigest()[:8]

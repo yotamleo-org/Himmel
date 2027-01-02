@@ -290,7 +290,7 @@ _himmel_key_class() {
 
 _himmel_env_only_key() {
     case "$1" in
-        FIRECRAWL_BASE_URL|WHISPER_MODEL) return 0 ;;
+        FIRECRAWL_BASE_URL) return 0 ;;
     esac
     return 1
 }
