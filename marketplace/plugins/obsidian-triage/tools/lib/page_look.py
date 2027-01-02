@@ -81,15 +81,6 @@ SYSTEM = (
     "With false, passages is an empty list."
 )
 
-PINNED = """
-. "$1" || exit 90
-shift
-native_auth_pin_env || exit 91
-native_auth_scrub_env
-[ -z "$(native_auth_pin_left)" ] || exit 92
-exec "$@"
-"""
-
 PRIVATE = """
 . "$1" || exit 1
 without_left_out_paths "$2" inside
@@ -128,7 +119,7 @@ def private(folder):
 def unready():
     """The reason why no page can be looked at now, or ''. Asked once a run."""
     gate = repo_file("scripts/lib/usage-preflight.sh")
-    if gate is None or repo_file("scripts/lib/native-auth-pin.sh") is None:
+    if gate is None or repo_file("scripts/lib/plan-claude.sh") is None:
         return "Himmel's scripts were not found"
     try:
         if not model_id():
@@ -175,9 +166,8 @@ def about_the_page(passages, text):
 
 def _ask(text, model):
     mark = f"PAGE-{secrets.token_hex(8)}"
-    cmd = ["bash", "-c", PINNED, "page-look", str(repo_file("scripts/lib/native-auth-pin.sh")),
-           "claude", "-p", "--model", model, "--system-prompt", SYSTEM,
-           "--tools", "", "--setting-sources", "", "--safe-mode", "--strict-mcp-config", "--disable-slash-commands",
+    cmd = ["bash", str(repo_file("scripts/lib/plan-claude.sh")), "--model", model, "--system-prompt", SYSTEM,
+           "--tools", "", "--safe-mode", "--strict-mcp-config", "--disable-slash-commands",
            "--no-session-persistence", "--output-format", "json"]
     with tempfile.TemporaryDirectory(prefix="page-look-") as empty:
         done = subprocess.run(cmd, input=f"{mark}\n{text}\n{mark}\n", capture_output=True, text=True,

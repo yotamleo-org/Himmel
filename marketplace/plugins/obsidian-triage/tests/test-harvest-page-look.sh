@@ -99,7 +99,7 @@ done
 case "$out" in *"5 not looked at (tried again on the next run)"*) ok "the run says how many pages nobody looked at" ;; *) bad "the run says how many pages nobody looked at" "$out" ;; esac
 one="$(grep -l 'Nothing special' "$SEEN"/*.page)"; args="${one%.page}"
 case "$(tr '\n' ' ' < "$args")" in
-  *"--tools  --setting-sources  --safe-mode --strict-mcp-config"*) ok "the model gets no tools, no settings of the user and no MCP server" ;;
+  "-p --setting-sources  --model "*"--tools  --safe-mode --strict-mcp-config"*) ok "the model gets no tools, no settings of the user and no MCP server" ;;
   *) bad "the model gets no tools, no settings of the user and no MCP server" "$(cat "$args")" ;;
 esac
 assert "the model is the small one of the model list" "1" "$(grep -cx 'claude-haiku-9-9' "$args")"
@@ -189,6 +189,11 @@ mkclip "$tmp/v-gone" a 'STUB-ORDERS'
 mv "$repo/scripts/lib/session-note.sh" "$tmp/session-note.sh"
 none_sent "nobody can say whether the folder is private" "$tmp/v-gone"
 mv "$tmp/session-note.sh" "$repo/scripts/lib/session-note.sh"
+mkclip "$tmp/v-nostart" a 'STUB-ORDERS'
+mv "$repo/scripts/lib/plan-claude.sh" "$tmp/plan-claude.sh"
+none_sent "the starter that keeps paid keys out is missing" "$tmp/v-nostart"
+assert "without the starter: not looked at" "not-looked-at" "$(fmval "$tmp/v-nostart/Clippings/a.md" harvest_look)"
+mv "$tmp/plan-claude.sh" "$repo/scripts/lib/plan-claude.sh"
 mkclip "$tmp/v-long" a "$(printf 'padding line of harmless text\n%.0s' {1..2000}) STUB-ORDERS"
 harvest "$tmp/v-long" >/dev/null
 assert "a long page is read to its end" "orders" "$(fmval "$tmp/v-long/Clippings/a.md" harvest_look)"
