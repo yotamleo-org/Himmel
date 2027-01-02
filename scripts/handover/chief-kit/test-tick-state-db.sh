@@ -3,6 +3,14 @@
 # Platform guard: the chief kit is Linux-only (flock, /proc/uptime, GNU stat); this suite exercises that platform.
 # shellcheck disable=SC2015,SC2154,SC2059,SC2034,SC2010,SC2012,SC2016,SC2046,SC2089,SC2090,SC2123,SC2155,SC2174,SC2329
 set -uo pipefail
+tk_part=a
+if [ "${1:-}" = --part ]; then
+    case "${2:-}" in
+        a|b|c) tk_part="$2" ;;
+        *) echo "test-tick-state-db.sh: --part takes a, b or c" >&2; exit 2 ;;
+    esac
+    shift 2
+fi
 
 if [ "$(uname -s)" != Linux ]; then
     echo "SKIP - the tick state DB hook needs flock and /proc (Linux)"
@@ -36,7 +44,17 @@ fail() {
 
 REAL_NODE="$(command -v node)"
 ran_rows=" "
-want_row() { [ -z "${TK_ROWS:-}" ] || case " $TK_ROWS " in *" $1 "*) ran_rows="$ran_rows$1 "; return 0 ;; *) return 1 ;; esac; }
+want_row() {
+    local part=a
+    if [ -n "${TK_ROWS:-}" ]; then
+        case " $TK_ROWS " in *" $1 "*) ran_rows="$ran_rows$1 "; return 0 ;; *) return 1 ;; esac
+    fi
+    case "$1" in
+        TK7|TK9|TK6|TK10) part=b ;;
+        TK12|TK11|TK13|TK15|TK14) part=c ;;
+    esac
+    [ "$part" = "$tk_part" ]
+}
 
 export GH_REPO=o/n
 export HIMMEL_STATE_DB_DIR="$W/db" TICKET_STATUS_STATE_DIR="$W/ts" HIMMEL_JIRA_MIRROR="$W/mirror"
