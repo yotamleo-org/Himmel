@@ -29,6 +29,7 @@ async function open(page: Page, conf?: string, tile = "secrets") {
   k = stubKeyring(kdir);
   for (const [n, v] of Object.entries(k.env)) { savedEnv[n] = process.env[n]; process.env[n] = v; }
   h = await boot();
+  stubKeychain(h.home);
   if (conf !== undefined) { mkdirSync(join(h.home, ".himmel"), { recursive: true }); writeFileSync(join(h.home, ".himmel", "himmel.conf"), conf); }
   await page.goto(`${h.url}&page=setup`);
   await page.locator("#h-configure").waitFor();
@@ -177,7 +178,6 @@ const loginFile = (): string => join(h.home, ".himmel", "state", "ui-login");
 
 test("J5. a created login empties the password fields and leaves the password nowhere", async ({ page }) => {
   await open(page);
-  stubKeychain(h.home);
   const pw = `pw-${randomBytes(12).toString("hex")}`;
   let release: () => void = () => {};
   const held = new Promise<void>((r) => { release = r; });

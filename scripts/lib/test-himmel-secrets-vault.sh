@@ -58,6 +58,7 @@ printf '#!/bin/sh\necho Linux\n' >"$KBIN/uname"
 chmod +x "$TMP/trusted/node" "$TMP/own/node" "$TMP/own/timeout" "$TMP/own/secret-tool" "$KBIN/uname"
 
 package() {
+    rm -rf "${STORES:?}/$1/node_modules"
     mkdir -p "$STORES/$1/node_modules/$2"
     cp "$STORES/$1/package-lock.json" "$STORES/$1/node_modules/.himmel-lock"
     { cat "$TMP/disk.js"; cat; } >"$STORES/$1/node_modules/$2/index.js"
