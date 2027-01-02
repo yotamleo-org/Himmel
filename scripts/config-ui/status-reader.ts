@@ -170,6 +170,20 @@ export function auditNotes(dir: string, now: number, workers = join(import.meta.
   return notes;
 }
 
+/** Count only: a job's name can say something private. */
+export function failedJobNotes(dir: string): StatusModel["notes"] {
+  const file = join(dir, "failed-jobs.tsv");
+  if (!existsSync(file)) return [];
+  let text = "the last check could not be read", n = 1;
+  try {
+    const rows = readFileSync(file, "utf8").split("\n").filter(Boolean).map((line) => line.split("\t"));
+    const failed = rows.filter((row) => row[1] === "failed" && row[3] !== "2").length;
+    if (failed) { n = failed; text = failed + (failed === 1 ? " job" : " jobs") + " failed on the last run; see systemctl --user --failed"; }
+    else if (!rows.some((row) => row[0] === "unreadable")) return [];
+  } catch { /* the text above says it */ }
+  return [{ id: "failed-jobs", kind: "audit", tone: "bad", text: "Timer jobs of this computer — " + text, n, refs: [] }];
+}
+
 const RUNNING_STATUS = new Set(["in_progress", "queued", "waiting", "pending", "requested"]);
 const FAILED_CONCLUSION = new Set(["failure", "timed_out", "startup_failure"]);
 
@@ -604,7 +618,8 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
       if (reading) drop();
       const result = buildStatus(f, version, o.now());
       result.model.notes.unshift(...stuckNotes(join(o.env.HOME || homedir(), ".himmel/state/state-feed/waiting-threads.json"), o.now()));
-      result.model.notes.unshift(...auditNotes(join(o.env.HOME || homedir(), ".himmel/state/station-checks/nightly"), o.now()));
+      const checks = join(o.env.HOME || homedir(), ".himmel/state/station-checks");
+      result.model.notes.unshift(...failedJobNotes(checks), ...auditNotes(join(checks, "nightly"), o.now()));
       return operator ? result : { ...result, model: userAnswer(result.model) as StatusModel };
     }) };
     run.out.then(() => { const now = o.now(); took = now - from; run.until = now - from < 1_000 ? now : now + 10 * (now - from); }, drop);
