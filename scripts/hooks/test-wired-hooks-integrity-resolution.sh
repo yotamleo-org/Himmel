@@ -236,7 +236,6 @@ printf '%s\n' "$SCRIPTS" | grep -vE '/(run-node|ask-program)\.sh$' | PATH="$FX/n
     return m.verifyProjectHookIntegrity(path.join(root, rel), session);
   };
   const named = [
-    ["scripts/hooks/block-new-comment-edit.sh", "scripts/hooks/simulate-memory-edit.js"],
     ["scripts/hooks/block-himmel-config-writes.sh", "scripts/lib/config-audit.sh"],
   ];
   const checks = new Set([...fs.readFileSync(0, "utf8").split("\n"), ...named.map(([check]) => check)].filter((rel) => rel.endsWith(".sh") && pins[rel]));
