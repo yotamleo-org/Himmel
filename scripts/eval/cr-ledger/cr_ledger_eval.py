@@ -2,7 +2,8 @@
 """cr_ledger_eval.py - review-panel numbers from the CR ledger.
 
 Pure over the ledger: no model call, no network, no writes. It reads the
-append-only cr-critic-scores.jsonl that /pr-check writes, folds each finding's
+append-only cr-critic-scores.jsonl that /pr-check writes, together with its
+compacted <stem>.*.jsonl.zst archives (needs zstd), folds each finding's
 amend records into its effective verdict (the same fold cr-scores.sh does),
 and reports:
 
@@ -98,6 +99,27 @@ def parse_ts(ts):
     return t.replace(tzinfo=datetime.timezone.utc) if t.tzinfo is None else t
 
 
+def archive_lines(path):
+    """The lines of the ledger's <stem>.*.jsonl.zst archives, oldest name first; an unreadable archive is refused."""
+    parent, name = os.path.split(os.path.realpath(path))
+    prefix = name.removesuffix(".jsonl") + "."
+    lines = []
+    for n in sorted(os.listdir(parent)):
+        if not (n.startswith(prefix) and n[len(prefix):].endswith(".jsonl.zst")):
+            continue
+        try:
+            out = subprocess.run(["zstd", "-dcq", "--", os.path.join(parent, n)], capture_output=True)
+        except FileNotFoundError:
+            die("cannot read ledger archive %s: zstd is not installed" % n)
+        if out.returncode != 0 or not out.stdout.strip():
+            die("cannot read ledger archive %s: corrupt, truncated or empty" % n)
+        try:
+            lines += out.stdout.decode("utf-8").split("\n")
+        except UnicodeDecodeError:
+            die("cannot read ledger archive %s: not UTF-8 text" % n)
+    return lines
+
+
 def load(path, until):
     if not os.path.isfile(path):
         die("ledger not found: " + path)
@@ -105,8 +127,10 @@ def load(path, until):
     if until and cut is None:
         die("--until is not an ISO-8601 timestamp: " + until)
     rows, malformed = [], 0
+    archived = archive_lines(path)
     with open(path, encoding="utf-8") as fh:
-        for line in fh:
+        lines = dict.fromkeys(archived + fh.read().split("\n")) if archived else fh
+        for line in lines:
             if not line.strip():
                 continue
             try:
