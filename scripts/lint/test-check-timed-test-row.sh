@@ -120,7 +120,7 @@ if node --test a.test.mjs; then ok; elif bun test a.test.ts; then ok; fi
 (cd "$d" && TMPDIR="$t" bun test a.test.ts)
 out="$(cd "$d" && node --max-old-space-size=256 --test a.test.mjs)"
 exec node --import tsx --test a.test.ts
-timeout -k 5 60 node --test a.test.mjs
+time -p timeout -k 5 60 node --test a.test.mjs
 cd "$(dirname "$0")" && node --test "$f"
 HOME="$(fresh home)" command node --test a.test.mjs
 env -u CI HOME="$t" node --test a.test.mjs

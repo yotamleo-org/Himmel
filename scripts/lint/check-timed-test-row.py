@@ -27,10 +27,11 @@ TAKES_VALUE = {
     "env": {"-u", "--unset", "-C", "--chdir"},
     "timeout": {"-k", "--kill-after", "-s", "--signal"},
     "nice": {"-n"},
+    "time": {"-f", "-o"},
     "node": {"-r", "--require", "--import", "--loader", "--env-file", "-C", "--conditions", "--test-reporter", "--test-reporter-destination", "--test-name-pattern"},
     "bun": {"--cwd", "-c", "--config", "--env-file", "-r", "--preload"},
 }
-BEFORE = {"if", "then", "elif", "else", "while", "until", "do", "!", "{", "time", "exec", "command", "nohup"}
+BEFORE = {"if", "then", "elif", "else", "while", "until", "do", "!", "{", "exec", "command", "nohup"}
 OWN_START = {
     "scripts/ci/test-bun-subfolder-home.sh": "tests what a plain bun test does to the home folder",
     "scripts/ci/test-js-suite-manifest.sh": "tests the program that reads the end of each file",
@@ -238,7 +239,7 @@ def after_options(name, words):
 
 
 def starts_js_tests(words):
-    while words and (words[0] in BEFORE or words[0] in ("env", "timeout", "nice") or re.match(r"\w+=", words[0])):
+    while words and (words[0] in BEFORE or words[0] in ("env", "timeout", "nice", "time") or re.match(r"\w+=", words[0])):
         name, words = words[0], words[1:]
         if name in TAKES_VALUE:
             words = after_options(name, words)[name == "timeout":]
