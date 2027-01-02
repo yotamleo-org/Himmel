@@ -35,9 +35,8 @@ printf '# chief\n\n## Live state\n\nworkers: `N1:tok-span:lock1:11`\nqueue: none
 printf '{"schema":1,"workers":[{"doc":"%s","label":"N1","lane":"native"}]}\n' "$LEG" >"${RDOC%.md}.fleet.json"
 printf '#!/usr/bin/env bash\ncat "%s/census.txt"\n' "$T" >"$T/census.sh"
 printf '100\t%s\topus\t200000\n' "$WSTEM" >"$T/census.txt"
-printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "%s/send.log"\n' "$T" >"$T/send.sh"
-chmod +x "$T/census.sh" "$T/send.sh"
-export RELAY_BATCH_CENSUS="$T/census.sh" INBOX_SEND="$T/send.sh"
+chmod +x "$T/census.sh"
+export RELAY_BATCH_CENSUS="$T/census.sh"
 : >"$LEG"
 bash "$KIT/worker-token.sh" mint "$LEG" A-N1 >"$T/t1" 2>/dev/null
 printf '# worker\n\n## Results\n\n- 10:00 LIVE - x\n' >"$LEG"
