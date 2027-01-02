@@ -68,13 +68,19 @@ git -C "$R" add .
 
 echo '{}' > "$R/scripts/plugin-upstreams.json"
 ask
-yes "a commit older than both advisories names both in one issue, held back or not" '[ "$rc" = 0 ] && [ "$(writes create)" = 1 ] && grep -q "GHSA-f7gq-pcm8-rxr4.*please read" "$W/body" && grep -q "GHSA-25hg-g83m-4w35.*please read" "$W/body"'
+yes "a commit older than both advisories names both in one issue, held back or not" '[ "$rc" = 0 ] && [ "$(writes create)" = 1 ] && grep -q "^issue|create|.*|--label|maker-security|" "$W/writes" && grep -q "GHSA-f7gq-pcm8-rxr4.*please read" "$W/body" && grep -q "GHSA-25hg-g83m-4w35.*please read" "$W/body"'
 still_open
 ask
 yes "the same answer leaves the open issue as it is" '[ "$rc" = 0 ] && [ ! -s "$W/writes" ]'
 fault GHSA-f7gq-pcm8-rxr4 '< 0.15.0' | answer
 ask
 yes "another answer refreshes the same issue and opens no second one" '[ "$rc" = 0 ] && [ "$(writes edit.7)" = 1 ] && [ "$(writes create)" = 0 ]'
+still_open
+jq '.[0].body |= gsub("GHSA-25hg-g83m-4w35"; "")' "$W/open" > "$W/open.new"
+mv "$W/open.new" "$W/open"
+both
+ask
+yes "a fault the open issue does not name opens a fresh issue with all of them, then closes the old one" '[ "$rc" = 0 ] && [ "$(writes edit)" = 0 ] && [ "$(grep "^issue" "$W/writes" | cut -d"|" -f2 | paste -sd" " -)" = "create close" ] && [ "$(writes close.7)" = 1 ] && grep -q GHSA-25hg "$W/body" && grep -q GHSA-f7gq "$W/body"'
 both
 carry "$NEW"
 ask
@@ -140,6 +146,7 @@ rm "$W/list-fails"
 echo 'Copied from somewhere.' > "$HUD/VENDORED.md"
 ask
 yes "a carried folder that names no maker is reported" '[ "$rc" = 1 ] && grep -q "^not checked: marketplace/plugins/claude-hud/VENDORED.md: names no maker" "$W/out"'
+yes "with something not checked and nothing new, the open issue stays as it is" '[ "$rc" = 1 ] && grep -q "^FAULT" "$W/out" && [ ! -s "$W/writes" ]'
 
 [ "$fails" -eq 0 ] || { echo "$fails check(s) failed"; exit 1; }
 echo "all cases passed"

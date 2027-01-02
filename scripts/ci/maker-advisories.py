@@ -4,7 +4,9 @@
 Usage: maker-advisories.py [repo-root]    (default: this checkout)
 Asks GitHub for the published advisories of every maker named in scripts/upstreams.json,
 scripts/plugin-upstreams.json, the marketplace, and the VENDORED.md and UPSTREAM_PIN files.
-Keeps ONE issue with the faults that reach our version, and closes it when none is left.
+Keeps ONE issue open with the faults that reach our version, and closes it when none is left.
+A fault the open issue does not name yet gets a fresh issue and the old one is closed:
+the chief hears of new issues, not of a changed text.
 A fault that does not reach what we carry gets a row in scripts/upstreams/advisory-reads.json.
 Variables: GH_TOKEN (issues:write), DRY_RUN=1 (print the writing gh commands instead of running them).
 Exit: 0 done, 1 a maker could not be asked, a carried folder names none, or GitHub refused a write, 2 our own lists cannot be read.
@@ -214,11 +216,14 @@ def keep_issue(lines, failed):
     ])
     if issue and is_open[0]["body"].replace("\r\n", "\n").strip() == body:
         return True
-    if issue:
-        return write("issue", "edit", issue, "--body", body)
+    if issue and set(ADVISORY.findall(body)) <= set(ADVISORY.findall(is_open[0]["body"])):
+        return True if failed else write("issue", "edit", issue, "--body", body)
     made = write("label", "create", LABEL, "--color", "B60205", "--force",
                  "--description", "A maker published a security fault in something Himmel carries")
-    return made and write("issue", "create", "--title", TITLE, "--label", LABEL, "--body", body)
+    made = made and write("issue", "create", "--title", TITLE, "--label", LABEL, "--body", body)
+    if made and issue:
+        return write("issue", "close", issue, "--comment", "A new fault came in. The newer issue holds the whole list.")
+    return made
 
 
 def main():

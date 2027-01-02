@@ -71,8 +71,9 @@ looks for updates, and the open security alerts.
   one issue per fault (`scripts/ci/bun-audit-issues.sh`), which comes as a new issue.
 - The same run asks the makers of everything Himmel carries or pins for the security
   faults they published (`scripts/ci/maker-advisories.py`) and keeps one issue with the
-  label `maker-security`. Take the fixed version. If a fault does not reach what we
-  carry, its number and the reason go into `scripts/upstreams/advisory-reads.json`.
+  label `maker-security`. A further fault comes as a new issue that replaces the old one.
+  Take the fixed version. If a fault does not reach what we carry, its number and the
+  reason go into `scripts/upstreams/advisory-reads.json`.
 
 ## Triage
 
