@@ -9,7 +9,9 @@ set -u
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 root="$PWD"
-box="$(mktemp -d)" || fail "no scratch folder"
+. scripts/lib/prim.sh || fail "scripts/lib/prim.sh is missing"
+box="$(tmpdir)" || fail "no scratch folder"
+trap 'rm -rf "$box"' EXIT
 mkdir -p "$box/bin" "$box/project" "$box/vault/.obsidian" "$box/vault/Clippings" || fail "the scratch folder cannot be filled"
 cat > "$box/bin/gh" <<'EOF'
 #!/bin/sh
