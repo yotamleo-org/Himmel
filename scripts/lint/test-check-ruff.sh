@@ -69,5 +69,7 @@ printf '#!/bin/sh\nexit 2\n' > "$t/bin/ruff" && chmod +x "$t/bin/ruff" || exit 2
 PATH=$t/bin:$PATH check --base main; [ "$?" = 2 ]; say $? "a ruff that fails is not a pass"
 printf '#!/bin/sh\n' > "$t/bin/ruff"
 PATH=$t/bin:$PATH check --base main; [ "$?" = 2 ]; say $? "a ruff that gives no answer is not a pass"
+mkdir "$t/no-ruff" && ln -s "$(command -v node)" "$(command -v git)" "$t/no-ruff/" || exit 2
+PATH=$t/no-ruff check --base main; [ "$?" = 2 ] && grep -qF 'ruff is missing; install' "$t/out"; say $? "a computer without ruff is told to install it, and is not a pass"
 check --base no-such-commit; [ "$?" = 2 ]; say $? "a base that is not there is not a pass"
 exit "$bad"

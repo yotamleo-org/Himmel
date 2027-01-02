@@ -1,0 +1,6 @@
+{
+  "none": {"files": {"house/.config/himmel/peer-bridge/hmac.key": "key"}},
+  "nokey": {"dirs": ["house/.himmel/peer-bridge"]},
+  "bridge": {"dirs": ["house/.himmel/peer-bridge"], "files": {"house/.config/himmel/peer-bridge/hmac.key": "key"}},
+  "link": {"dirs": ["elsewhere"], "files": {"kept": "key"}, "links": {"house/.himmel/peer-bridge": "@ROOT@/elsewhere", "house/.config/himmel/peer-bridge/hmac.key": "@ROOT@/kept"}}
+}
