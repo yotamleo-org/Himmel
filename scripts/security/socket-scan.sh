@@ -52,7 +52,7 @@ fi
 
 key="${SOCKET_DEV_API_KEY:-}"
 if [ -z "$key" ]; then
-    line="$("$SECRETS" get --no-dotenv SOCKET_DEV_API_KEY 2>/dev/null | awk '/^SOCKET_DEV_API_KEY=/ && !seen++')" || line=""
+    line="$("$SECRETS" get --no-dotenv SOCKET_DEV_API_KEY | awk '/^SOCKET_DEV_API_KEY=/ && !seen++')" || line=""
     key="${line#SOCKET_DEV_API_KEY=}"
 fi
 if [ -z "$key" ]; then
