@@ -1752,7 +1752,7 @@ EOF
         cp "$CLEAN" "$TMP_ROOT/parallel-files/pad-$idx.sh"
         PAR_ARGS+=("$TMP_ROOT/parallel-files/pad-$idx.sh")
     done
-    if SC_MARKERS="$TMP_ROOT/parallel-markers" PATH="$TMP_ROOT/parallel-bin:$PATH" bash "$LINT" "${PAR_ARGS[@]}" > "$TMP_ROOT/parallel.out" 2>&1 &&
+    if CI=true SC_MARKERS="$TMP_ROOT/parallel-markers" PATH="$TMP_ROOT/parallel-bin:$PATH" bash "$LINT" "${PAR_ARGS[@]}" > "$TMP_ROOT/parallel.out" 2>&1 &&
         (set -- "$TMP_ROOT/parallel-markers/"*; [ "$#" -eq 2 ] && [ -f "$1" ] && [ -f "$2" ]); then
         pass "independent ShellCheck batches overlap"
     else
