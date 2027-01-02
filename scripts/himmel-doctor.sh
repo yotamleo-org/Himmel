@@ -3090,7 +3090,7 @@ _c84_release_state() {
     local rel="$1" cli json="" rc=0 pk node_bin out
     command -v jq >/dev/null 2>&1 || return 0
     if [ -n "${HIMMEL_DOCTOR_RM_STATE_PROBE:-}" ]; then
-        json="$(bash "$HIMMEL_DOCTOR_RM_STATE_PROBE" "$rel" --json 2>/dev/null)" || rc=$?
+        json="$(bash "$HIMMEL_DOCTOR_RM_STATE_PROBE" "$rel" --json 2>/dev/null)" || rc=$?  # swallow-ok: rc is read below
     else
         load_dotenv --root "$REPO_ROOT" JIRA_PROJECT_KEY >/dev/null 2>&1 || true
         pk="${JIRA_PROJECT_KEY:-}"
@@ -3098,7 +3098,7 @@ _c84_release_state() {
         [ -f "$cli" ] || cli="$STATION_ROOT/scripts/jira/dist/index.js"
         node_bin="$(resolve_node 2>/dev/null)" || return 0
         { [ -n "$pk" ] && [ -f "$cli" ]; } || return 0
-        json="$(JIRA_PROJECT_KEY="$pk" ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 20} "$node_bin" "$cli" release state "$rel" --json 2>/dev/null)" || rc=$?
+        json="$(JIRA_PROJECT_KEY="$pk" ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 20} "$node_bin" "$cli" release state "$rel" --json 2>/dev/null)" || rc=$?  # swallow-ok: rc is read below
     fi
     if [ "$rc" -ne 0 ] && [ "$rc" -ne 3 ]; then
         printf 'UNREADABLE\tjira release state exited %s\n' "$rc"
@@ -3914,7 +3914,7 @@ check_c96_jira_test_project() {
         return 0
     fi
     if [ -n "${HIMMEL_DOCTOR_LIVE_TEST_PROBE:-}" ]; then
-        json="$(bash "$HIMMEL_DOCTOR_LIVE_TEST_PROBE" --json 2>/dev/null)" || rc=$?
+        json="$(bash "$HIMMEL_DOCTOR_LIVE_TEST_PROBE" --json 2>/dev/null)" || rc=$?  # swallow-ok: rc is read below
     else
         cli="$REPO_ROOT/scripts/jira/dist/index.js"
         [ -f "$cli" ] || cli="$STATION_ROOT/scripts/jira/dist/index.js"
@@ -3924,7 +3924,7 @@ check_c96_jira_test_project() {
             return 0
         fi
         node_bin="$(resolve_node 2>/dev/null)" || { emit INFO C96-jira-test-project "node not found -- the Jira test project was not checked"; return 0; }
-        json="$(${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 20} "$node_bin" "$cli" live-test --json 2>/dev/null)" || rc=$?
+        json="$(${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 20} "$node_bin" "$cli" live-test --json 2>/dev/null)" || rc=$?  # swallow-ok: rc is read below
     fi
     tp="$(jq -r 'if type == "object" and has("test_project") then (.test_project // "") else error end' <<< "$json" 2>/dev/null)" || json=""
     if [ "$rc" -ne 0 ] || [ -z "$json" ]; then
