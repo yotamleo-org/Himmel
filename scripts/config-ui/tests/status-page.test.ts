@@ -150,12 +150,14 @@ test("100% means that every ticket is done", () => {
   expect([pctDone(3992, 4711), pctDone(4710, 4711), pctDone(4711, 4711), pctDone(0, 0)]).toEqual(["84.7%", "99.9%", "100%", "0%"]);
 });
 
-test("the line under the heading gives the age of the Jira copy and names each source that is missing or old", () => {
+test("13711: the line under the heading gives the age of every source, and names each one that is missing or old", () => {
   const now = Date.parse("2026-01-15T15:00:00.000Z");
   const said = (sources: object, at = {}, failed = "") => (sourceLine({ ...model, sources: { ...model.sources, ...sources } }, at, now, failed) as unknown as El).textContent;
-  expect(said({})).toBe("The Jira copy is 3 hours old.");
-  expect(said({}, { jira: "2026-01-15T14:50:00.000Z" })).toBe("The Jira copy is 10 minutes old.");
-  expect(said({ jira: { state: "ok", stale: true } })).toBe("The Jira copy does not say how old it is.");
+  const rest = "the live sessions, the CI records of the last hour, the list of what this version promises, the owed proofs and the GitHub check results are 3 hours old.";
+  expect(said({})).toBe(`The Jira copy is 3 hours old.The state database, the git history, ${rest}`);
+  const at = { jira: "2026-01-15T14:50:00.000Z", db: "2026-01-15T14:59:50.000Z", heard: "2026-01-15T14:59:55.000Z" };
+  expect(said({}, at)).toBe(`The Jira copy is 10 minutes old.The state database is less than a minute old. The git history, ${rest} The server last answered less than a minute ago.`);
+  expect(said({ jira: { state: "ok", stale: true } })).toStartWith("The Jira copy does not say how old it is.");
   expect(said({ db: { state: "disabled", reason: "switched off here.", stale: false } })).toContain("The state database is switched off: switched off here.");
   expect(said({ owed: { state: "error", reason: "bad line", at: "2026-01-15T14:00:00.000Z", stale: false } })).toContain("The owed proofs could not be read: bad line. Shown as read 60 minutes ago.");
   expect(said({ promises: { state: "ok", at: "2026-01-07T15:00:00.000Z", stale: true } })).toContain("The list of what this version promises is 8 days old.");
@@ -324,8 +326,16 @@ test("13711: a read that gets no answer ends after half a minute, the page says 
       await status.load();
       AbortSignal.timeout = (ms) => { limits.push(ms); return stop.signal; };
       world.fetch = (_, init) => new Promise((_, no) => init?.signal?.addEventListener("abort", () => no(init.signal!.reason)));
+      const wait = globalThis.setTimeout, timers: { run: () => void; ms: number }[] = [];
+      globalThis.setTimeout = ((run: () => void, ms: number) => { timers.push({ run, ms }); return 0; }) as unknown as typeof setTimeout;
       const hung = status.load();
+      globalThis.setTimeout = wait;
       expect(limits).toEqual([30_000]);
+      expect(host.textContent).not.toContain("The server does not answer.");
+      const silent = timers.find((t) => t.ms > 20_000)!;
+      expect(silent.ms).toBeLessThanOrEqual(30_000);
+      silent.run();
+      expect(host.textContent).toContain("The server does not answer. This is the last good read.");
       stop.abort(new Error("no answer"));
       await hung;
       expect(host.textContent).toContain("The server does not answer. This is the last good read. The last good answer came less than a minute ago.");
