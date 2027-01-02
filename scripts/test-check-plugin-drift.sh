@@ -918,9 +918,9 @@ P_PIN=aaaabbbbccccdddd000011112222333344445555
 tree7() {
   printf '{"truncated":%s,"tree":[{"path":"s/one","sha":"%040d"},{"path":"s/two","sha":"%040d"},{"path":"other","sha":"%040d"}]}\n' "$2" "$3" "$4" "$5" >"$W7/state/tree-$1.json"
 }
-tree7 paths-$P_PIN false 1 2 3
+tree7 "paths-$P_PIN" false 1 2 3
 tree7 paths-HEAD false 1 7 8
-tree7 paths-cut-$P_PIN false 1 2 3
+tree7 "paths-cut-$P_PIN" false 1 2 3
 tree7 paths-cut-HEAD true 1 2 3
 P_STATE="$(printf 's/two %040d\n' 7 | git hash-object --stdin)"
 MISSING="$W7/does_not_exist_dir"

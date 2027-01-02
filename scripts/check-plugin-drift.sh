@@ -980,7 +980,7 @@ PY
             fi
           fi
           if [ "$mode" = "pin" ] && [ -n "$v2" ]; then
-            tree_q="if .truncated then error(\"truncated\") else .tree[] | select(.path | IN($v2[])) | \"\(.path) \(.sha)\" end"
+            tree_q="if .truncated then error(\"truncated\") else .tree[] | select(.path | IN(${v2}[])) | \"\(.path) \(.sha)\" end"
             ours="$(gh_read api "repos/$repo/git/trees/$local_sha?recursive=1" --jq "$tree_q" 2>/dev/null)"; ours_rc=$?
             theirs="$(gh_read api "repos/$repo/git/trees/HEAD?recursive=1" --jq "$tree_q" 2>/dev/null)"; api_rc=$?
             if [ "$ours_rc" -ne 0 ] || [ "$api_rc" -ne 0 ]; then
