@@ -55,7 +55,7 @@ worker-round-trip	scripts/handover/chief-kit/test-chief-kit-e2e.sh	scripts/hando
 # not caught on 2026-12-25, reported
 worker-round-trip	scripts/handover/chief-kit/test-chief-kit-e2e.sh	scripts/handover/chief-kit/chief-wait.sh::FINDING*) m=FINDING ;;	-	scripts/handover/chief-kit/test-chief-wait-t3-relay.sh#(pathA) a FINDING wakes worker-finding
 # not caught on 2026-12-25, reported
-worker-round-trip	scripts/handover/chief-kit/test-chief-kit-e2e.sh	scripts/handover/chief-kit/chief-wait.sh::WAKE worker-ready %s pr=%s head=%s	-	scripts/handover/chief-kit/test-chief-wait-t3-relay.sh#(pathA) a READY written by the thread wakes worker-ready
+worker-round-trip	scripts/handover/chief-kit/test-chief-kit-e2e.sh	scripts/handover/chief-kit/chief-wait.sh::WAKE ready %s %s ready-check=%s ci=%s	-	scripts/handover/chief-kit/test-chief-wait-t3-relay.sh#(pathA) a READY written by the thread wakes ready with its PR and head
 # not caught on 2026-12-25, reported
 worker-round-trip	scripts/handover/chief-kit/test-chief-kit-e2e.sh	scripts/handover/close-wrapped-worker.sh::has live subagents (above); retry once they finish::+7	-	scripts/handover/chief-kit/test-close-wrapped-worker.sh#subagents: worker with a live child -> rc 7
 # not caught on 2026-12-25, reported

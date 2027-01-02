@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# residual-lines.sh - sourced by write-verdict.sh, verdict-go.sh and worker-event.sh: the one test for an unfiled residual.
+# residual-lines.sh - sourced by write-verdict.sh and worker-event.sh: the one test for an unfiled residual.
 # A line is filed when it carries a HIMMEL-<n> key or `no-ticket: <reason>`.
 
 unfiled_residual_section_lines() {
