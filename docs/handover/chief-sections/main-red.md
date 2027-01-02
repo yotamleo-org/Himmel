@@ -112,8 +112,8 @@ The full CI and merge flow, with the quarantine and main-red rules, is in [`ci-m
 failed job from `gh run view <run> --json jobs`, then its log:
 `gh api --allow-escape-sequences repos/<o>/<r>/actions/jobs/<job-id>/logs`
 into a scratch file. The `[FAIL]` row names the suite; the case is in the lines
-under it. The runner prints only the last 100 lines of a failed suite inline,
-so a long suite's failing case is often cut off. The full log is in the run's
+under it. The runner prints the last 100 lines of a failed suite inline, and
+above them the failing lines that stand further up. The full log is in the run's
 `shell-unit-failed-logs-<os>-shard<n>-attempt<a>` artifact
 (`gh run download <run> -n <artifact> -D <scratch>`). Write down the suite, the
 case, the pass/fail counts, and whether its own retry passed. Before you call

@@ -1545,6 +1545,7 @@ def write_crawled(path: Path, text: str, fm_raw: str, body: str, section: str,
     if enriched:
         markers["media_enriched_at"] = TODAY
     markers.update(extra or {})
+    fm_raw = re.sub(r"(?m)^harvest_look:[ \t]*clean[ \t]*$", "harvest_look: not-looked-at", fm_raw)
     new_fm_raw = upsert_media_markers(fm_raw, markers)
     if enriched:
         new_fm_raw = drop_x_media_pending(new_fm_raw)
