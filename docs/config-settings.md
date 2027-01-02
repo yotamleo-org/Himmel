@@ -237,6 +237,7 @@ short for `overlays.critics`. Nothing reads `overlays.critics` or
 | `graphify.semantic_api_ok` | Part of `graphify`. | `on` or `off` | not set |
 | `graphify.choices` | Part of `graphify`. | an object with `--json` | not set |
 | `telegram` | Telegram chats and routing. | an object with `--json`, or one entry as `telegram.<name>` | not set |
+| `telegram.bots` | Further Telegram bots beside your first one. Each has a name, a key and a list of people of its own. Whoever may write to a bot can have it read the files on this computer, so switch on only bots whose people you trust. | text; `config set` asks you first | not set |
 | `telegram.project` | The one project your private chat with the Telegram bot reads, as a full path. The bot itself only reads. Commands this project starts by itself in Claude Code (hooks) run here too, and its environment settings count, without a further question. Pick only a project you trust. | text; `config set` asks you first | not set |
 | `api_lane` | Station owner's API spend grants. | an object with `--json` | see its parts |
 | `api_lane.judge_subscription_fallback_ok` | Part of `api_lane`. | `on` or `off` | not set |

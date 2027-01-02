@@ -16,6 +16,8 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { getUpdates, getMe, sendMessage, sendDocument, sendChatAction, answerCallbackQuery, getFile, downloadFile, redactChatId, setMessageReaction } from "./telegram-api";
 import { installTimestampedLogging } from "./log-timestamp";
 import { lockdownEnabled } from "./lockdown";
+import { botKey, botName, firstEnvPath, readBots, warnFirstBot } from "./bots";
+import { resolveSecretsAsync } from "../lib/resolve-secrets.mjs";
 import { cwdForChat, isAllowed, isGroupAllowed, isOperatorIdentity, loadAccess, operatorChatId, requireMentionForChat, vaultForChat, type Access } from "./gate";
 import { runSession, buildPrompt, isLegacyBridgeChat, BASH_BIN, NO_MODEL, REPO_ROOT, type BridgeSpawn, type RunObserver, type BusPaths, type PermissionMode, type PromptContext } from "./run";
 import { transcribe } from "./transcribe";
@@ -1381,7 +1383,7 @@ export function makeRunFn(root: string, repoCwd: string, runImpl: (prompt: strin
       if (lockedNow(root)) { lockedAtSpawn = true; return Promise.resolve({ code: 0, capped: false, pid: 0, tail: "locked, reset at the station" }); }
       const held = await profileRunGate(pr, profileRun);
       if (held) return held;
-      const releaseWrite = chat !== null && chat === operatorChatId(access) && await pendingAllOperator(sd);
+      const releaseWrite = !botName() && chat !== null && chat === operatorChatId(access) && await pendingAllOperator(sd);
       if (lockedNow(root)) { lockedAtSpawn = true; return { code: 0, capped: false, pid: 0, tail: "locked, reset at the station" }; }
       const bridgeSpawn: BridgeSpawn = { session, chat, routed: !!routedCwd, releaseWrite, legacy, profile: pr.profile ?? undefined };
       return withDeadline(runImpl(buildPrompt(session, paths, filingVault, !!routedCwd, parked?.chat_id, pr.ctx, project.problem), sessionCwd, spawnMode, undefined, modelOverride, settings, { cancelReason }, { ...(extraEnv ?? {}), HIMMEL_BRIDGE_CHAT: String(chat ?? ""), ...(legacy ? { HIMMEL_BRIDGE_LEGACY: "1" } : {}) }, mcpConfig, bridgeSpawn), deadlineMs);
@@ -1619,8 +1621,22 @@ export type LoadedBridgeEnv = Partial<Record<BridgeEnvKey, string>> & {
   source: Partial<Record<BridgeEnvKey, BridgeEnvSource>>;
 };
 
+/** The key of a further bot, from the key store. A key that another bot uses is refused: Telegram gives each message to one reader only. */
+export async function loadBotEnv(bot: string, resolve: (root: string, names: string[]) => Promise<Record<string, string>> = resolveSecretsAsync): Promise<LoadedBridgeEnv> {
+  const others = (readBots() ?? []).filter((name) => name !== bot);
+  const keys = await resolve(REPO_ROOT, [bot, ...others].map(botKey));
+  const token = keys[botKey(bot)];
+  if (!token) throw new Error(`the bot ${bot} has no key that can be read; store it with: bash scripts/lib/himmel-secrets put ${botKey(bot)}`);
+  const first = await readFile(firstEnvPath(), "utf8").then((t) => parseBridgeEnv(t).TELEGRAM_BOT_TOKEN, () => undefined);
+  const same = token === first ? "your first bot" : others.find((name) => keys[botKey(name)] === token);
+  if (same) throw new Error(`the bot ${bot} has the same key as ${same}; each bot needs a key of its own`);
+  return { TELEGRAM_BOT_TOKEN: token, path: "the key store", source: {} };
+}
+
 export async function loadBridgeEnv(): Promise<LoadedBridgeEnv> {
-  const envPath = process.env.TELEGRAM_ENV ?? join(homedir(), ".claude", "channels", "telegram", ".env");
+  const bot = botName();
+  if (bot) return loadBotEnv(bot);
+  const envPath = firstEnvPath();
   const fromFile = parseBridgeEnv(await readFile(envPath, "utf8"));
   const merged: Partial<Record<BridgeEnvKey, string>> = { ...fromFile };
   const source: Partial<Record<BridgeEnvKey, BridgeEnvSource>> = {};
@@ -1864,6 +1880,7 @@ export async function main(): Promise<void> {
   await settleModes(root).catch((e) => console.error(`[poller] the modes of the bridge's files could not be set: ${e}`));
   await writePollerEpoch(root).catch((e) => console.error(`[poller] could not write or clear poller-epoch: ${e}; fix the bridge root and restart`));
   const repoCwd = process.env.HIMMEL_REPO ?? process.cwd();
+  const bot = botName();
   const bridgeEnv = await loadBridgeEnv();
   const token = bridgeEnv.TELEGRAM_BOT_TOKEN!;
   const access = await loadAccess();
@@ -1895,7 +1912,9 @@ export async function main(): Promise<void> {
   const profiles = loadProfiles();
   const profileOf = (chat: number | null) => profileFor(chat, access, readRoutes(), profiles);
   const runFn = makeRunFn(root, repoCwd, undefined, undefined, notify, undefined, vaultFor, (s) => isHeldRef(s), cwdFor, undefined, access, undefined, { profileOf, preflight: usagePreflight, project: readBotProject });
-  const repeatedFailureAlert = makeRepeatedFailureAlert(root, () => operatorChatId(access), kindChat);
+  const repeatedFailureAlert: RepeatedFailureAlert = bot
+    ? (session, error, count) => warnFirstBot(`⚠️ your bot ${bot}: ${session} has failed ${count} times in a row with the same error, and it keeps retrying:\n${error}`)
+    : makeRepeatedFailureAlert(root, () => operatorChatId(access), kindChat);
   const dispatch = makeDispatcher(runFn, undefined, repeatedFailureAlert);
   await reconcile(root, isAlive);
   const attachmentsDir = join(root, "attachments");
@@ -1977,7 +1996,7 @@ export async function main(): Promise<void> {
   }, afkPrompts);
   const configRestore = makeConfigRestoreGate({ access: () => access, enrolled: configRestoreEnrolled, run: spawnConfigRestore, reply: (chat: number, text: string) => replyViaOutbox(root, chat, text), log: logRedacted });
   const peerReply = makeLegacyPeerReply({ root, operatorChat: () => operatorChatId(access), reply: (chat, text) => replyViaOutbox(root, chat, text) });
-  const autoGate: AutoGate = { enabledOps, authorize: (from, chat_id) => isAllowed(access, from) && allow(from, chat_id), fire: autoFire, afkSudo, configRestore, peerReply };
+  const autoGate: AutoGate = bot ? { enabledOps, authorize: () => false, fire: () => {} } : { enabledOps, authorize: (from, chat_id) => isAllowed(access, from) && allow(from, chat_id), fire: autoFire, afkSudo, configRestore, peerReply };
   const consoleGate: ConsoleRouteGate = { authorize: autoGate.authorize, reply: (chat, text, name, replyTo) => replyViaOutbox(root, chat, text, name, replyTo) };
   const replyDeps: ReplyChatDeps = { root, access: () => access, routes: readRoutes, gate: consoleGate, locked: () => lockedNow(root), log: logRedacted };
   const chatRoutes: ChatRoutes = {
@@ -2011,24 +2030,24 @@ export async function main(): Promise<void> {
   const mark = makeMark({ allow, operator: () => operatorChatId(access), react, say: (chat, text, replyTo) => send(chat, text, replyTo),
     chiefChat: (chat) => chat > 0 || replyGroupOf(chat, access, readRoutes()) !== null || ["chief-inbox", "clip"].includes(profileOf(chat)?.handler ?? "") });
   startFlushTimers({ root, react: { mayReceive, allowed: allowedChat, send: react }, send, sendDoc: makeSendDoc(token, root, operatorChat, undefined, undefined, () => groupChat(readRoutes().chats["spec-copy"], access, "spec-copy").chat), flushMs: FLUSH_MS, monitorMs: MONITOR_FLUSH_MS, monitor: () => monitorCfg });
-  startMonitoringCheck({ check: () => checkMonitoring(bridgeEnv), apply: (m) => { monitorCfg = { send: m.send, reason: m.reason, operatorChat }; } });
+  if (!bot) startMonitoringCheck({ check: () => checkMonitoring(bridgeEnv), apply: (m) => { monitorCfg = { send: m.send, reason: m.reason, operatorChat }; } });
   const HEARTBEAT_STALE_MS = intervalEnvMs(process.env.TELEGRAM_HEARTBEAT_STALE_MS, DEFAULT_STALE_MS);
   const HEARTBEAT_CHECK_MS = intervalEnvMs(process.env.TELEGRAM_HEARTBEAT_CHECK_MS, 60_000);
   const heartbeatAlerted: AlertedState = new Map();
   const heartbeatAlert = makeHeartbeatAlert(root, () => operatorChat, kindChat);
-  const heartbeatTimer = setInterval(guarded(() => checkStaleHeartbeats(root, Date.now(), HEARTBEAT_STALE_MS, heartbeatAlerted, censusSessionAlive, heartbeatAlert)), HEARTBEAT_CHECK_MS); // t13b-ok: unref'd periodic check in the existing poller process, no new service
-  if (typeof heartbeatTimer.unref === "function") heartbeatTimer.unref();
-  const configWatchTimer = setInterval(guarded(() => runConfigWatch(logRedacted)), 60_000); // t13b-ok: unref'd periodic check in the existing poller process, no new service
-  if (typeof configWatchTimer.unref === "function") configWatchTimer.unref();
+  const heartbeatTimer = bot ? undefined : setInterval(guarded(() => checkStaleHeartbeats(root, Date.now(), HEARTBEAT_STALE_MS, heartbeatAlerted, censusSessionAlive, heartbeatAlert)), HEARTBEAT_CHECK_MS); // t13b-ok: unref'd periodic check in the existing poller process, no new service
+  if (typeof heartbeatTimer?.unref === "function") heartbeatTimer.unref();
+  const configWatchTimer = bot ? undefined : setInterval(guarded(() => runConfigWatch(logRedacted)), 60_000); // t13b-ok: unref'd periodic check in the existing poller process, no new service
+  if (typeof configWatchTimer?.unref === "function") configWatchTimer.unref();
   const specDayTick = guarded(() => sendSpecDay(root, operatorChatId(access)));
-  specDayTick();
-  const specDayTimer = setInterval(specDayTick, 60_000); // t13b-ok: unref'd daily list check in the existing poller process, no new service
-  if (typeof specDayTimer.unref === "function") specDayTimer.unref();
+  if (!bot) specDayTick();
+  const specDayTimer = bot ? undefined : setInterval(specDayTick, 60_000); // t13b-ok: unref'd daily list check in the existing poller process, no new service
+  if (typeof specDayTimer?.unref === "function") specDayTimer.unref();
   const drain = makeDrain(async () => {
     const notifiedChats = new Set<number>();
     await ingestBatch(
       root,
-      (i) => routeInbound(inboundToDelivered(i), chatRoutes, (m) => handleInbound(root, m, coalesce, autoGate, (from, chat_id, sender_chat) => isOperatorIdentity(access, from, chat_id, sender_chat), (chatId, text) => sendMessage(token, chatId, text).then(() => undefined), requireMentionFor, botUsername, consoleGate)),
+      (i) => routeInbound(inboundToDelivered(i), chatRoutes, (m) => handleInbound(root, m, coalesce, autoGate, (from, chat_id, sender_chat) => !bot && isOperatorIdentity(access, from, chat_id, sender_chat), (chatId, text) => sendMessage(token, chatId, text).then(() => undefined), requireMentionFor, botUsername, consoleGate)),
       (i) => {
         if (notifiedChats.has(i.chat_id)) {
           logRedacted(`[poller] drop notice suppressed (chat already notified this batch) for update ${i.update_id} chat ${redactChatId(i.chat_id)}`);
@@ -2069,7 +2088,7 @@ export async function main(): Promise<void> {
       await Bun.sleep(backoffMs);
       continue;
     }
-    dispatchAfkCallbacks(updates, afkTapUnlessLocked(root, (t) => afkTap(t) || chiefTap(t)));
+    dispatchAfkCallbacks(updates, afkTapUnlessLocked(root, (t) => !bot && (afkTap(t) || chiefTap(t))));
     if (drain.busy()) await ingestUpdates(root, updates, allow, fetchImage, fetchVoice, fetchDoc, notifyDocFail, mark);
     else await repairThenIngest(root, updates, allow, fetchImage, fetchVoice, fetchDoc, notifyDocFail, onCursorReset, mark);
     void drain.kick();
