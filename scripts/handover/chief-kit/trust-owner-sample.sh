@@ -86,7 +86,7 @@ docs=""
 if [ "${#manifests[@]}" -eq 0 ]; then
     unknown+=("manifests")
 else
-    docs="$(jq -r 'if (.workers | type) == "array" then .workers[] | .doc? // empty else error("rows") end' "${manifests[@]}" 2>/dev/null | sort -u)" || unknown+=("manifests")  # swallow-ok: a jq failure is the UNKNOWN manifests answer
+    docs="$(jq -r 'if (.workers | type) == "array" then .workers[] | .doc? // empty else error("rows") end' "${manifests[@]}" 2>/dev/null | sort -u)" || unknown+=("manifests")
 fi
 sess_ok=0
 for c in "${cfgs[@]}"; do
@@ -121,10 +121,10 @@ if [ -n "$proven" ] && [ -n "$docs" ]; then
     done <<EOF
 $(printf '%s' "$proven" | cut -d' ' -f1)
 EOF
-    hits="$(printf '%s\n' "$docs" | tr '\n' '\0' | xargs -0 grep -l -F "${pargs[@]}" -- 2>/dev/null)" || :  # swallow-ok: xargs exits 123 when a grep batch found no match or met a gone doc; the matches are on stdout
+    hits="$(printf '%s\n' "$docs" | tr '\n' '\0' | xargs -0 grep -l -F "${pargs[@]}" -- 2>/dev/null)" || :
     while IFS= read -r doc; do
         [ -n "$doc" ] || continue
-        ids="$(doc_session_ids "$doc" 2>/dev/null)" || continue  # swallow-ok: a doc with no readable session ids owns nothing
+        ids="$(doc_session_ids "$doc" 2>/dev/null)" || continue
         while IFS= read -r sid; do
             [ -n "$sid" ] || continue
             pid="$(printf '%s' "$proven" | awk -v s="$sid" '$1 == s { print $2; exit }')"
@@ -141,7 +141,7 @@ $hits
 EOF
 fi
 
-read -r -d '' PY <<'PYEOF' || true  # swallow-ok: read -d '' exits 1 at the end of the heredoc
+read -r -d '' PY <<'PYEOF' || true
 import datetime, glob, json, os, re, sys
 
 IN_WORK = ('In Progress', 'In Review', 'IN CI')

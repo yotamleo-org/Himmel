@@ -73,12 +73,12 @@ write_watermark() {
     jq -n --arg wm "$wm_ts" --arg run "$(iso "$(date +%s)")" --arg st "$status" \
         --argjson rc "$rc" --argjson q "$queued" --argjson n "$newer" \
         --arg t2ts "$(watermark_field tier2_last_run_ts)" --arg t2d "$(watermark_field tier2_max_docs)" \
-        --arg t2b "$(watermark_field tier2_backlog)" \
+        --arg t2b "$(watermark_field tier2_backlog)" --arg t2c "$(watermark_field tier2_covers)" \
         '{schema:1, watermark_ts:$wm, last_run_ts:$run, last_run_status:$st, last_run_rc:$rc,
           queued_paths:$q, newer_paths:$n,
           tier2_backlog:(if $t2b=="" then null else ($t2b|tonumber) end),
           tier2_last_run_ts:(if $t2ts=="" then null else $t2ts end),
-          tier2_max_docs:(if $t2d=="" then 0 else ($t2d|tonumber) end)}' >"$tmp" && mv "$tmp" "$WATERMARK" || wrc=1
+          tier2_max_docs:(if $t2d=="" then 0 else ($t2d|tonumber) end), tier2_covers:$t2c}' >"$tmp" && mv "$tmp" "$WATERMARK" || wrc=1
     exec 7>&-
     return "$wrc"
 }
@@ -154,17 +154,23 @@ tier1() {
 tier2() {
     local lrc=0
     lock_tier 8 qmd-luna-tier2 || return 2
-    local rc=0 tmp
+    local rc=0 tmp covered out
+    covered=$(watermark_field watermark_ts)
+    if [ "$(watermark_field tier2_covers)" = "$covered" ]; then
+        echo "qmd-luna-tier2: nothing new to embed"
+        return 0
+    fi
     local cmd=("$QMD_BIN")
     [ -z "$QMD_JS" ] || cmd+=("$QMD_JS")
     _qmd_egress_ok embed -c "$COLLECTION" || return $?
-    nice -n 15 "${cmd[@]}" embed -c "$COLLECTION" --max-docs-per-batch "$TIER2_MAX_DOCS" --timeout "$TIER2_TIMEOUT_MIN" >/dev/null 2>&1 || rc=$?
+    out=$(nice -n 15 "${cmd[@]}" embed -c "$COLLECTION" --max-docs-per-batch "$TIER2_MAX_DOCS" --timeout "$TIER2_TIMEOUT_MIN" 2>/dev/null) || rc=$?
+    case "$rc $out" in "0 "*"All content hashes already have embeddings"*) ;; *) covered="" ;; esac
     lock_watermark || lrc=$?
     [ "$lrc" -ne 2 ] || return 2
     if [ "$lrc" -eq 0 ] && [ -f "$WATERMARK" ]; then
         tmp="$WATERMARK.tmp.$$"
-        jq --arg ts "$(iso "$(date +%s)")" --argjson d "$TIER2_MAX_DOCS" \
-            '.tier2_last_run_ts=$ts | .tier2_max_docs=$d' "$WATERMARK" >"$tmp" && mv "$tmp" "$WATERMARK"
+        jq --arg ts "$(iso "$(date +%s)")" --argjson d "$TIER2_MAX_DOCS" --arg c "$covered" \
+            '.tier2_last_run_ts=$ts | .tier2_max_docs=$d | .tier2_covers=$c' "$WATERMARK" >"$tmp" && mv "$tmp" "$WATERMARK"
         exec 7>&-
     fi
     echo "qmd-luna-tier2: rc=$rc max_docs=$TIER2_MAX_DOCS"
@@ -192,7 +198,7 @@ cron_path() {
            esac ;;
     esac
     for tool in "${tools[@]}"; do
-        dir=$(command -v "$tool") || continue
+        dir=$(type -P "$tool") || continue
         dir=${dir%/*}
         case ":$out:" in *":$dir:"*) ;; *) out="$out${out:+:}$dir" ;; esac
     done

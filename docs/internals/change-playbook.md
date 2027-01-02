@@ -6,6 +6,12 @@ themselves. They had forgotten a place that copies, counts or lists the thing th
 Find your kind of change, put your own words into the command and run it **before you hand in**. Read the hits; most
 need nothing. No program checks that you did.
 
+Before the reviews, run `bash scripts/ci/before-reviews.sh --title-file <file> --body-file <file>` with
+`HIMMEL_REPO` set to your main checkout. It writes all generated pages and lists again, in a commit of its own, and says
+in about a minute what is missing in the title and the text, the before and after too. Add `--recording <folder>` when
+`before-after run` has recorded this version. A new commit by this command makes an older recording too old, so run it
+once before you record.
+
 In the commands, `TESTS` stands for `'*/test-*' '*.test.*' scripts/evidence/drivers`.
 
 | You change | Look there too | Command that finds them | It happened in |
@@ -24,7 +30,7 @@ In the commands, `TESTS` stands for `'*/test-*' '*.test.*' scripts/evidence/driv
 | **Lines move**, because you add or remove some above | Places that cite `file:line` | `git grep -nF '<file name>:'` | #9222: a stored answer pointed two lines too high |
 | **The text of a program or a test** | Tests that search in that text | `git grep -lF '<file name>' -- TESTS` | #8994: the package test looked for a line that was now written differently |
 | **What an installer or uninstaller step does** | The tests of the other installers and uninstallers that run the same step | `git grep -lF '<the script>' -- 'scripts/install/test-*' 'scripts/machine-setup/test-*' 'scripts/test-*' scripts/lib/tests`. A hit in a `testlib-` file stands for every test that loads it | #9241: one of the tests that start the plugin installer did not set the new switch |
-| **A program that a user page describes**: the installer, the uninstaller, the update, the list of checks, the session notes, the code review | The pages that `scripts/hooks/doc-guard-map.tsv` names for it. Read each one and repair what is no longer true | `bash scripts/lib/doc-freshness.sh origin/main...HEAD`, after your commit | #9714: Antigravity got its checks, and the first steps and troubleshooting pages still named only Claude Code and Codex |
+| **What a user can see, type or expect**: the installer, the uninstaller, the update, the list of checks, the session notes, the code review, a setting, a screen | The pages that describe it or used to change together with it. Read each one and repair what is no longer true | `python3 -I scripts/docs/pages-for-change.py origin/main`, after your commit. The small checks (`scripts/ci/lint-changed.sh`) print the same. It names about half of the pages that go wrong, so search for the thing you changed too | #9714: Antigravity got its checks, and the first steps and troubleshooting pages still named only Claude Code and Codex |
 | **A new GitHub workflow** | The pinned CI image, which must be the same everywhere; `scripts/ci/workflow-red-list.txt` | `git grep -nF 'himmel-ci@sha256' -- .github` | #9318: the new workflow came with an older image |
 
 ## When you find a place

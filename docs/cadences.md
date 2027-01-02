@@ -147,8 +147,9 @@ entry runs hourly at :17 (`run-hourly`): it builds the PR list that
 `worktree.sh prune` needs and prunes merged worktrees, then refreshes the
 `roadmap-plan` search index when it reads stale. A third entry runs every 15
 minutes (`run-checks`, `scripts/state/station-checks.sh`): red main, stuck pull
-requests, VirtualBox machines with no owner and Google machines running 45
-minutes or more. It only reads, and it deletes, stops, merges and closes
+requests, VirtualBox machines with no owner, Google machines running 45
+minutes or more and systemd user services whose last run failed (the Status page
+shows how many). It only reads, and it deletes, stops, merges and closes
 nothing. Each finding goes once to the running chief's T3 thread (the active
 primary T3 chief in `chief-target.sh`'s registry, sent with `t3-send.sh`), again
 only when it changes or comes back, and a second message says when it is over.
