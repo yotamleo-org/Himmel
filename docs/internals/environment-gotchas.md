@@ -245,7 +245,7 @@ real content and making downstream guards vacuously pass. Strip inline spans
 first (`sed 's/<!--.*-->//g'`), then range-delete; pair any such guard with a
 red-path test plus a non-vacuousness assertion.
 
-## pre-commit shellcheck crashes when a finding must print a non-ASCII line
+## shellcheck crashes when a finding must print a non-ASCII line
 
 Under a non-UTF-8 locale, shellcheck exits 2 with `commitBuffer: invalid
 argument` whenever it must PRINT a line containing an em-dash/emoji as part of
@@ -936,7 +936,7 @@ modified.
 
 A local shellcheck binary at 0.11.0 does not have `SC2317` at all — it was
 renamed to `SC2329` ("this function is never invoked") in that release. The
-pre-commit gate pins shellcheck-py 0.11.0.1, while a distro package can still
+lint on GitHub pins shellcheck-py 0.11.0.1, while a distro package can still
 be 0.10.x or older (the CI image's apt shellcheck is 0.9.0, shadowed on PATH
 by the pinned one), so a bare local run can disagree with the gate. This is
 version skew, not a severity difference — both codes report at the same
@@ -953,11 +953,11 @@ linter's own name — shellcheck parses it as a directive and raises SC1073
 
 ## Verify shellcheck with a bare invocation, never `-S warning`
 
-The pre-commit gate runs `shellcheck` at its **default** severity (which
+The lint on GitHub and the check before an upload run `shellcheck` at its **default** severity (which
 includes `info`), with no `-S`/`--severity` flag — see the shellcheck hook in
 `.pre-commit-config.yaml`. Verifying a script locally with `shellcheck -S
 warning <file>` raises the severity floor above what the real gate enforces,
-so it can report `rc=0` clean on a file the actual commit gate then rejects
+so it can report `rc=0` clean on a file the lint then rejects
 (e.g. SC2317/SC2329, which report at `info`). Verify with a bare `shellcheck
 <file>` to match the gate exactly.
 

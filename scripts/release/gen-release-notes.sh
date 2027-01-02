@@ -58,7 +58,7 @@ render() {
         if [ "$line" = "INTERNAL" ]; then n_internal=$((n_internal + 1)); continue; fi
         kind="${line#- }"; kind="${kind%%:*}"
         text="${line#- "$kind":}"; text="${text# }"
-        if printf '%s\n' "$text" | grep -E -i -q "$LEAK_RE"; then
+        if grep -E -i -q "$LEAK_RE" <<< "$text"; then
             die "release note names a ticket or PR number: $text"
         fi
         case "$kind" in
@@ -100,7 +100,7 @@ case "${1:-}" in
             esac
         done
         [ -f "$prs" ] || die "no such file: $prs"
-        printf '%s\n' "$version" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$' || die "--version must be vX.Y.Z"
+        grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$' <<< "$version" || die "--version must be vX.Y.Z"
         render "$prs" "$version" "$date";;
     *) die "usage: --prs <prs.json> --version <vX.Y.Z> [--date D] | --range <from> <to> | --check <notes.md>";;
 esac
