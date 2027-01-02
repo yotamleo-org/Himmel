@@ -186,7 +186,7 @@ cr_answer() {
     word=$(printf '%s' "$desc" | tr '[:upper:]' '[:lower:]')
     case "$state" in
         success)
-            if grep -qiE "$_CRS_OK_RE" <<<"$desc"; then printf 'reviewed|||it has reviewed this commit\n'; return 0; fi
+            if jq -en --arg d "$desc" --arg ok "$_CRS_OK_RE" '$d | test($ok; "i")' >/dev/null; then printf 'reviewed|||it has reviewed this commit\n'; return 0; fi
             case "$word" in
                 *'github rate limit'*|*fail*|*error*|*incomplete*|*'could not'*|*'not published'*|*'github unavailable'*)
                     printf 'failed||yes|its review ended with an error (%s)\n' "$desc"; return 0 ;;
