@@ -904,6 +904,22 @@ test('an audit that is no longer named closes its pieces and its list, a row som
   assert.match(s.run().stdout, /, 0 written/);
 });
 
+test('the list of open work that nobody keeps closes its rows, and one that is only missing closes none', () => {
+  const s = imported([piece('L1'), piece('L2', { state: 'open' })]), states = () => s.rows('work').map((r) => [r.state, r.body.why ?? '']);
+  s.put('work-import.json', JSON.stringify({ audits: [] }));
+  assert.equal(s.run().status, 0);
+  assert.deepEqual(states().map(([state]) => state), ['running', 'open']);
+  s.put('work-import.json', JSON.stringify({ ledger: false, audits: [] }));
+  const r = s.run();
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(states(), Array(2).fill(['done', 'work-import.json says that nobody keeps this list']));
+  assert.deepEqual(s.rows('list').map((l) => [l.body.text, l.state, l.body.written]), [['ledger', 'open', 'none']]);
+  assert.match(s.run().stdout, /, 0 written/);
+  s.put('work-import.json', JSON.stringify({ ledger: 'ledger.jsonl', audits: [] }));
+  assert.equal(s.run().status, 0);
+  assert.deepEqual(states().map(([state]) => state), ['running', 'open']);
+});
+
 test('a settings file without a list of audits closes no audit row and says so', () => {
   const s = audited([piece('L1')], ...LINES);
   for (const settings of [{}, { ledger: 'ledger.jsonl' }, { ledger: 'ledger.jsonl', audits: null }]) {
