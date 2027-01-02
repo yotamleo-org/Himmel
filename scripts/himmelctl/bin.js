@@ -151,6 +151,10 @@ commands:
                           path (default: here). Stage 1 static + OSV by default;
                           --stage2 adds the AI review via an API key only.
                           exit 0 clean, 1 findings, 2 not scanned, 4 blocked
+  ticket new|get|status|comment|list
+                          the tickets of the project you stand in, the same for
+                          Jira, GitHub issues and the local list; 'ticket' alone
+                          explains each
   t3-compact vacuum       Linux: compact the T3 database through T3's own offline
                           doctor, after a holder probe and a cold backup
   t3-compact plan         write a plan of long-settled childless threads, print its sha
@@ -210,7 +214,7 @@ commands:
                           get/set paths: initiative.<step>, lanes.<id>
                           commit.tracker <jira|github|local|none>,
                             commit.ticketIdRequired <on|off>,
-                            commit.conventional <on|off>: the commit rules.
+                            commit.conventional <on|pull-requests|off>: the commit rules.
                             Run in the folder of a project they count for that
                             project only (its .himmel/project.conf), elsewhere
                             for the whole computer (~/.himmel/himmel.conf)
@@ -962,6 +966,7 @@ const TRACKER_HELP = {
 
 const CONVENTIONAL_TEXT = `  Commits and pull request titles follow Conventional Commits, like "fix: the player no longer falls through the floor":
   the common standard, so the history stays clear and release notes can be made from it.
+  Only for pull requests: himmelctl config set commit.conventional pull-requests
   Switch it off: himmelctl config set commit.conventional off`;
 
 const TICKET_REQUIRED_HELP = {
@@ -5437,6 +5442,7 @@ function withTracker(cr, value) {
 }
 
 function commitValueProblem(key, value) {
+  if (key === 'conventional') return ['on', 'pull-requests', 'off'].includes(value) ? '' : `value must be 'on', 'pull-requests' or 'off' (got '${value}')`;
   if (key !== 'tracker') return value === 'on' || value === 'off' ? '' : `value must be 'on' or 'off' (got '${value}')`;
   if (!TRACKERS.includes(value)) return `commit.tracker must be 'jira', 'github', 'local' or 'none' (got '${value}')`;
   return value === 'github' && !projectOnGithub() ? NOT_ON_GITHUB : '';
@@ -5454,7 +5460,7 @@ function cmdConfigSetCommit(rest, value, args) {
     console.error(`himmelctl: config set: ${problem}`);
     return 2;
   }
-  const writeOne = () => (writeConfigVar(name, key === 'tracker' ? value : value === 'on' ? '1' : '0', args, confTargets(name, args)) ? 0 : 1);
+  const writeOne = () => (writeConfigVar(name, { on: '1', off: '0' }[value] || value, args, confTargets(name, args)) ? 0 : 1);
   if (key === 'conventional') return writeOne();
   let now;
   try { now = commitRulesNow(args); } catch (e) {
@@ -5831,7 +5837,7 @@ async function writeConfigDoc(verb, dotted, mutator, args, done) {
   } catch (e) {
     return exitFor(e);
   }
-  const toConfirm = verb === 'set' ? lunaConfigLib.sections().filter((entry) => entry.confirm && changed.includes(entry.path)) : [];
+  const toConfirm = verb === 'set' ? lunaConfigLib.sections().filter((entry) => entry.confirm && changed.some((leaf) => `${leaf}.`.startsWith(`${entry.path}.`))) : [];
   for (const entry of toConfirm) console.log(`${entry.path}: ${entry.explanation}`);
   if (args.dryRun) {
     console.log(`DRY: ${done} (would write to ${lunaConfigLib.configReadPath()})`);
@@ -6222,6 +6228,8 @@ async function cmdDeps(args) {
   return cmdDepsUpgrade(args);
 }
 
+const SCRIPT_VERBS = { ticket: 'ticket.sh', 't3-update-compare': path.join('t3', 't3-update-compare.sh') };
+
 async function main() {
   const argv = process.argv.slice(2);
   if (argv.length === 0 || argv.indexOf('-h') !== -1 || argv.indexOf('--help') !== -1) {
@@ -6266,9 +6274,8 @@ async function main() {
   if (argv[0] === 'skill-scan') {
     return require('./lib/skill-scan.js').runSkillScan(argv.slice(1), { repoRoot: repoRoot() });
   }
-  if (argv[0] === 't3-update-compare') {
-    const script = path.join(repoRoot(), 'scripts', 't3', 't3-update-compare.sh');
-    return runSpawn({ argv: [resolveBash(), script, ...argv.slice(1)] });
+  if (Object.hasOwn(SCRIPT_VERBS, argv[0])) {
+    return runSpawn({ argv: [resolveBash(), path.join(repoRoot(), 'scripts', SCRIPT_VERBS[argv[0]]), ...argv.slice(1)] });
   }
   if (argv[0] === 't3-compact') {
     return require('./lib/t3-compact.js').run(argv.slice(1));

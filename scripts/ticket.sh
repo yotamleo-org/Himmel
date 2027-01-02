@@ -4,7 +4,7 @@ set -uo pipefail
 
 usage() {
     cat <<'TXT'
-usage: bash <himmel>/scripts/ticket.sh <command>     (run it inside the project)
+usage: himmelctl ticket <command>     (run it inside the project)
   new <title> [body file]     make a ticket, print its number
   get <ticket>                print it as JSON
   status <ticket> <status>    To Do, In Progress, In Review or Done; Done closes it

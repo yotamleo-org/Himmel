@@ -641,8 +641,8 @@ def load_questions(path):
             if line.strip():
                 try:
                     rows.append(json.loads(line))
-                except ValueError:
-                    raise Usage("%s:%d is not JSON" % (path, i))
+                except ValueError as err:
+                    raise Usage("%s:%d is not JSON" % (path, i)) from err
     return rows
 
 

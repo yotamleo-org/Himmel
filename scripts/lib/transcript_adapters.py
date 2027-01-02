@@ -98,8 +98,8 @@ def t3_item_rows(path, upto=None):
     try:
         with open(path, encoding="utf-8") as f:
             data = json.load(f)
-    except (ValueError, UnicodeDecodeError):
-        raise AdapterError("%s is not valid JSON" % path)
+    except (ValueError, UnicodeDecodeError) as err:
+        raise AdapterError("%s is not valid JSON" % path) from err
     items = data.get("items") if isinstance(data, dict) else None
     if not isinstance(items, list) or not all(isinstance(i, dict) and isinstance(i.get("position"), int) for i in items):
         raise AdapterError("%s holds no list of thread items with a position" % path)
