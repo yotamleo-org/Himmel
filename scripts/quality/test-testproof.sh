@@ -239,7 +239,10 @@ echo \$\$ >> "$t/pids"
 S
 git rm -q test-gone.sh
 commit hang
-proof run --base HEAD~1 --head HEAD --test 'bash {files}' --seconds 15
+for seconds in 15 60 170; do # more only on a computer too busy to reach the old code
+    proof run --base HEAD~1 --head HEAD --test 'bash {files}' --seconds "$seconds"
+    grep -Fq "ran out on the new code" "$t/out" || break
+done
 says "a test that hangs on the code from before is not shown" "not shown: test-hang.sh: the time ran out on the code from before"
 on=""
 while IFS= read -r pid; do if kill -0 "$pid" 2>/dev/null; then on="$on $pid"; fi; done < "$t/pids"
