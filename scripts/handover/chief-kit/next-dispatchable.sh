@@ -2254,6 +2254,9 @@ def prose_deps(i):
                     found.setdefault(key, ' '.join(match.group(0).split())[:60])
     return [(key, quote) for key, quote in found.items()]
 
+def outside_repo(i):
+    return ['writes outside the repository: ' + f for f in i['files'] if os.path.normpath(f).split('/')[0] == '..'][:1]
+
 def why_ticket(i):
     key = i['key']
     order = ('drop', 'held-label', 'held-by-person', 'open-blocker', 'blocker-no-version', 'stale-hold', 'prose-dependency', 'no-remainder', 'no-proof', 'fill-order-parked')
@@ -2285,7 +2288,7 @@ def why_ticket(i):
             gates['stale-hold'].append('held on %s (%s); release: bash scripts/handover/chief-kit/ticket-hold.sh %s --release' % (on, issues[on]['status'], key))
         for dep, quote in prose_deps(i):
             gates['prose-dependency'].append('%s%s ("%s")' % (dep, ' (not in mirror)' if dep not in issues else '', quote))
-        gates['drop'].extend(i.get('remainder_problems', []))
+        gates['drop'].extend(outside_repo(i) + i.get('remainder_problems', []))
         parts = [] if i.get('owed_next') else i.get('parts', [])
         if i.get('owed_wait'):
             gates['drop'].append('owned next step: ' + i['owed_wait']['actor'])
@@ -2829,9 +2832,9 @@ def stackable_on(i):
 stackable_rows = []
 free = []
 for i in cands:
-    outside = next((f for f in i['files'] if os.path.normpath(f).split('/')[0] == '..'), None)
+    outside = outside_repo(i)
     if outside:
-        drop(i, 'writes outside the repository: ' + outside)
+        drop(i, outside[0])
         continue
     if i.get('owed_wait'):
         drop(i, 'owned next step: ' + i['owed_wait']['actor'])
