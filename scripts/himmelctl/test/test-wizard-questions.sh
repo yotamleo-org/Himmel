@@ -146,7 +146,7 @@ grepq "$outOp" -F '? handover [inline|external] (default: external)' \
   || fail "case2(operator): should seed handover default=external (got: $outOp)"
 grepq "$outOp" -F '(default: yes)' \
   || fail "case2(operator): should seed alwaysOn default=yes (got: $outOp)"
-grepq "$outOp" -F '? cadences — recurring scheduled jobs to arm now [pipeline,qmd,drift-fix,upstream-watch,security-audit,doctor,rollup,vault-stall,state-pulse,himmel-update|none] (default: pipeline,qmd)' \
+grepq "$outOp" -F '? cadences — recurring scheduled jobs to arm now [pipeline,qmd,drift-fix,upstream-watch,security-audit,doctor,rollup,vault-stall,t3-notes,state-pulse,himmel-update|none] (default: pipeline,qmd,t3-notes)' \
   || fail "case2(operator): should seed cadences default=pipeline,qmd, offering the requires:'none' rows too (got: $outOp)"
 grepq "$outOp" -F '? configure the telegram bridge (voice/text ingestion)? [off|on] (default: on)' \
   || fail "case2(operator): should seed bridge default=on (got: $outOp)"
