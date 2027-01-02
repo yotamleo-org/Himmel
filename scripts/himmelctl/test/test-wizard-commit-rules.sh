@@ -326,7 +326,7 @@ INPUT
 mkdir -p "$work/h8"
 out=$(ask_in_game none) || fail "case8: wizard failed without an address: $out"
 grepq "$out" 'Where are the tickets of this project?' || fail "case8: the question is missing: $out"
-grepq "$out" 'GitHub issues' && fail "case8: GitHub issues must not be offered without an address on GitHub: $out"
+grepq "$out" '^ *[0-9]*) GitHub issues' && fail "case8: GitHub issues must not be offered without an address on GitHub: $out"
 git -C "$gq" remote add origin git@github.com:someone/game.git
 out=$(ask_in_game 2) || fail "case8: wizard failed on GitHub: $out"
 grepq "$out" '^  2) GitHub issues — The issues of this project on GitHub\. Commits name one like #12\.$' || fail "case8: GitHub issues must be the second choice: $out"

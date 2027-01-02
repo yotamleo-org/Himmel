@@ -18,6 +18,7 @@ daily-loop.md
 commands-catalog.md
 himmelctl.md
 configuration.md
+config-settings.md
 cadences.md
 ui.md
 guide/lead-and-worker.md
