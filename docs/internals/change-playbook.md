@@ -24,6 +24,7 @@ In the commands, `TESTS` stands for `'*/test-*' '*.test.*' scripts/evidence/driv
 | **Lines move**, because you add or remove some above | Places that cite `file:line` | `git grep -nF '<file name>:'` | #9222: a stored answer pointed two lines too high |
 | **The text of a program or a test** | Tests that search in that text | `git grep -lF '<file name>' -- TESTS` | #8994: the package test looked for a line that was now written differently |
 | **What an installer or uninstaller step does** | The tests of the other installers and uninstallers that run the same step | `git grep -lF '<the script>' -- 'scripts/install/test-*' 'scripts/machine-setup/test-*' 'scripts/test-*' scripts/lib/tests`. A hit in a `testlib-` file stands for every test that loads it | #9241: one of the tests that start the plugin installer did not set the new switch |
+| **A program that a user page describes**: the installer, the uninstaller, the update, the list of checks, the session notes, the code review | The pages that `scripts/hooks/doc-guard-map.tsv` names for it. Read each one and repair what is no longer true | `bash scripts/lib/doc-freshness.sh origin/main...HEAD`, after your commit | #9714: Antigravity got its checks, and the first steps and troubleshooting pages still named only Claude Code and Codex |
 | **A new GitHub workflow** | The pinned CI image, which must be the same everywhere; `scripts/ci/workflow-red-list.txt` | `git grep -nF 'himmel-ci@sha256' -- .github` | #9318: the new workflow came with an older image |
 
 ## When you find a place
