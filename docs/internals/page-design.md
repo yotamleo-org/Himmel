@@ -27,7 +27,7 @@ Everything stands on the left edge, 1,376 px wide at most. Text runs no longer t
 ## Boxes and lines
 
 - A box is one step or one thing: a name, one or two sentences, and at the bottom its mark.
-- A dashed box is a step that only some have. It says when: "Only when …".
+- A dashed box is a step that only some have. It says when: "only when …".
 - A grey line is the way, always with an arrow. A dashed line leads to a dashed box. A yellow dashed line goes back. A blue line joins two steps that belong together, and carries its words.
 - No line crosses a box or a word.
 
