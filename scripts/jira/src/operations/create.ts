@@ -21,7 +21,7 @@ import { appendAdmission, assertAdmissionsWritable } from '../commands/admission
 import { checkIntakeGate } from '../commands/intake-gate.js';
 import { refuseTestJiraPost } from '../commands/release.js';
 import { fileArrival } from '../release/arrive.js';
-import { specGateForSize } from '../release/core.js';
+import { suggestsSpec } from '../release/core.js';
 import { mechanismOf } from '../release/version-writes.js';
 import { isTestProject } from '../live-test-guard.js';
 import {
@@ -99,7 +99,7 @@ export interface CreateOptions {
   area?: string;
   project?: string;
   changeClass?: string;
-  /** Size range XS..XL; its top at L or above files the ticket spec-required, M prints MINERVA-SUGGEST. */
+  /** Size range XS..XL; a top at M or above prints MINERVA-SUGGEST. */
   size?: string;
   pointer?: BridgePointer;
   attach: string[];
@@ -327,22 +327,16 @@ async function applyReadiness(
   if (ready.label !== undefined) fields['labels'] = [...new Set([...((fields['labels'] as string[] | undefined) ?? []), ready.label])];
 }
 
-/** What --size does at filing: the label to add and the lines to print after Created and after the core verdict. */
-function sizeGateOf(size: string | undefined): { labels: string[]; afterCreated: (key: string) => void; afterCore: () => void } {
-  let gate: ReturnType<typeof specGateForSize>;
+/** What --size does at filing: the line to print after Created. */
+function sizeHintOf(size: string | undefined): (key: string) => void {
+  let suggest: boolean;
   try {
-    gate = specGateForSize(size);
+    suggest = suggestsSpec(size);
   } catch (e) {
     throw new CreateRefused(`jira create refused, nothing was filed: ${(e as Error).message}`);
   }
-  return {
-    labels: gate.kind === 'spec-required' ? ['spec-required'] : [],
-    afterCreated: (key) => {
-      if (gate.kind === 'suggest') console.log(`MINERVA-SUGGEST ${key} --size ${size}: a medium ticket may need a Minerva spec (himmel-ops:minerva); advisory, no label added`);
-    },
-    afterCore: () => {
-      if (gate.kind === 'spec-required') console.error(`spec-required: --size ${size}`);
-    },
+  return (key) => {
+    if (suggest) console.log(`MINERVA-SUGGEST ${key} --size ${size}: a ticket of this size may need a Minerva spec (himmel-ops:minerva); advisory, no label added`);
   };
 }
 
@@ -444,24 +438,23 @@ function applyDecidedFields(
 
 function reportCreatedIssue(
   key: string,
-  sizeGate: ReturnType<typeof sizeGateOf>,
+  sizeHint: ReturnType<typeof sizeHintOf>,
   coreVerdict: ReturnType<typeof markCore>['verdict'],
   rules: RulesPlacement | undefined,
 ): void {
   writeJiraBreadcrumb(key);
   console.log(`Created ${key}`);
-  sizeGate.afterCreated(key);
+  sizeHint(key);
   const browse = browseLine(key);
   if (browse) console.log(browse);
   printCore(coreVerdict);
-  sizeGate.afterCore();
   if (rules) console.error(placementLine(key, rules));
 }
 
 export async function runCreate(options: CreateOptions, run: { check?: boolean } = {}): Promise<CreateResult> {
   if (!run.check) refuseTestJiraPost('create');
   checkFlagCombinations(options);
-  const sizeGate = sizeGateOf(options.size);
+  const sizeHint = sizeHintOf(options.size);
   const overrideReason = checkPlacementFlags(options);
   await assertProposedVersion(options);
   const project = options.project ?? projectKey();
@@ -483,7 +476,7 @@ export async function runCreate(options: CreateOptions, run: { check?: boolean }
 
   const decided = await decidePlacement(project, options, { testProject, inherited, residual, bugDefault, labels: labels ?? [] });
   const { parentFacts, closedParent, explicitVersion, words, rules } = decided;
-  applyDecidedFields(options, fields, decided, [...sizeGate.labels, ...reproLabels(options.type, body.input)], labels);
+  applyDecidedFields(options, fields, decided, reproLabels(options.type, body.input), labels);
   const versionOptions = { ...options, fixVersion: explicitVersion ?? rules?.target };
   await applyVersions(project, versionOptions, fields, { bugDefault });
   const admission = await versionGate(project, options, fields, { testProject, overrideReason, rules });
@@ -498,7 +491,7 @@ export async function runCreate(options: CreateOptions, run: { check?: boolean }
   const writer = createWriterOf(options, { placed: fields['fixVersions'] !== undefined, inherited: inherited ?? closedParent?.fixVersion, residual, bugDefault, rules: rules?.target !== undefined });
   const result = await postIssue(fields, writer);
   const key = result.key;
-  reportCreatedIssue(key, sizeGate, coreVerdict, rules);
+  reportCreatedIssue(key, sizeHint, coreVerdict, rules);
   queueIntakeIfUnversioned(key, fields, title, intake, testProject);
 
   const filedAll = (fields['fixVersions'] as Array<{ name: string }> | undefined)?.map((v) => v.name) ?? [];

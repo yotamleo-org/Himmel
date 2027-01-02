@@ -165,8 +165,7 @@ stays authoritative: every guard reads it and none reads `~/.config/himmel/phi/`
 until a later change re-points them.
 No PHI list leaves the old path, and no action
 is needed until then. Removing or moving an old list drops its roots from every
-guard. A root listed only under the neutral dir is **not enforced** by any guard, so
-`himmel-doctor` C27 reports it as a FAIL, with a count and never the entries.
+guard. A root listed only under the neutral dir is **not enforced** by any guard.
 `_guard_phi_decision` in `scripts/guardrails/phi-egress-lib.sh` is a union where
 a list under either dir counts and an unreadable dir denies, but only its own
 tests call it so far, and that change settles its open cases before any guard

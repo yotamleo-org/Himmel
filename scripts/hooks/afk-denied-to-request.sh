@@ -47,13 +47,13 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || exit 0
 { [ -r "$here/../lib/git-clean.sh" ] && . "$here/../lib/git-clean.sh"; } 2>/dev/null || exit 0
 { [ -r "$here/../lib/redact.sh" ] && . "$here/../lib/redact.sh"; } 2>/dev/null || exit 0
 input=""
-IFS= read -r -d '' input 2>/dev/null || true  # swallow-ok: read -d '' ends at EOF with rc 1
+IFS= read -r -d '' input 2>/dev/null || true
 [ -n "$input" ] || exit 0
 
 if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "afk-denied-to-request.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
-tool="$(printf '%s' "$input" | jq -r '.tool_name // ""' 2>/dev/null)" || exit 0  # swallow-ok: fail-open hook, no request on error
+tool="$(printf '%s' "$input" | jq -r '.tool_name // ""' 2>/dev/null)" || exit 0
 [ "$tool" = "Bash" ] || exit 0
-cmd="$(printf '%s' "$input" | jq -j '.tool_input.command | if type == "string" then . else "" end' 2>/dev/null && printf x)" || exit 0  # swallow-ok: fail-open hook, no request on error
+cmd="$(printf '%s' "$input" | jq -j '.tool_input.command | if type == "string" then . else "" end' 2>/dev/null && printf x)" || exit 0
 cmd=${cmd%x}
 [ -n "$cmd" ] || exit 0
 
@@ -71,22 +71,22 @@ for w in $(printf '%s' "$cmd" | tr ';&|()<>`"'"'"'' '          '); do
 done
 set +f
 
-mode="$(sudo -n /usr/local/libexec/himmel/afk-sudo mode 2>/dev/null | sed -n 1p)" || exit 0  # swallow-ok: no helper or sudo refused = off, nothing filed
+mode="$(sudo -n /usr/local/libexec/himmel/afk-sudo mode 2>/dev/null | sed -n 1p)" || exit 0
 case " $mode " in *" enabled=true "*) ;; *) exit 0 ;; esac
 case " $mode " in *" run_enabled=true "*) ;; *) exit 0 ;; esac
 case " $mode " in *" classifier_requests=true "*) ;; *) exit 0 ;; esac  # fail-open-ok: any answer but an exact classifier_requests=true files nothing
 
-session="$(printf '%s' "$input" | jq -r '.session_id // ""' 2>/dev/null)" || exit 0  # swallow-ok: fail-open hook, no request on error
-cwd="$(printf '%s' "$input" | jq -r '.cwd // ""' 2>/dev/null)" || exit 0  # swallow-ok: fail-open hook, no request on error
+session="$(printf '%s' "$input" | jq -r '.session_id // ""' 2>/dev/null)" || exit 0
+cwd="$(printf '%s' "$input" | jq -r '.cwd // ""' 2>/dev/null)" || exit 0
 [ -n "$session" ] || session=unknown
 [ -n "$cwd" ] || cwd=$PWD
-ticket="$(git_clean -C "$cwd" symbolic-ref --short -q HEAD 2>/dev/null | grep -o '[A-Za-z][A-Za-z0-9]*-[0-9][0-9]*' | sed -n 1p | tr '[:lower:]' '[:upper:]')"  # swallow-ok: no branch or no ticket in it names ticket none
+ticket="$(git_clean -C "$cwd" symbolic-ref --short -q HEAD 2>/dev/null | grep -o '[A-Za-z][A-Za-z0-9]*-[0-9][0-9]*' | sed -n 1p | tr '[:lower:]' '[:upper:]')"
 [ -n "$ticket" ] || ticket=none
 
-lib="$(cd "$here/../lib" 2>/dev/null && pwd)" || exit 0  # swallow-ok: fail-open hook, no request on error
+lib="$(cd "$here/../lib" 2>/dev/null && pwd)" || exit 0
 first=${cmd%% *}
 if [[ $cmd =~ ^[A-Za-z0-9_./:=@%+,-]+(\ [A-Za-z0-9_./:=@%+,-]+)*$ ]] && [[ $first != *=* ]] \
-    && [ "$(type -t -- "$first" 2>/dev/null)" = file ]; then  # swallow-ok: an unknown name is not a file, so it files as bash -c
+    && [ "$(type -t -- "$first" 2>/dev/null)" = file ]; then
     # shellcheck disable=SC2206 # the regex above admits no glob or quote character
     argv=($cmd)
 else

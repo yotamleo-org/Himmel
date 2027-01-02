@@ -113,7 +113,7 @@ $more"
 
 _without_hidden() {
     local note
-    note="$(without_left_out_paths "${WORKTREE_ABS:-}")" || return 5
+    note="$(without_left_out_paths "${WORKTREE_ABS:-}" note "$1")" || return 5
     printf '%s\n' "$note" | without_secrets "${NOTE_VAULT:-}"
 }
 
@@ -141,13 +141,15 @@ render_session_note() {
     local preamble
     preamble="Auto-captured session in repo [[${REPO_NAME}]] on branch \`${BRANCH}\`. Filed by the end-session-wiki hook (epic #7 / task #26)."
 
-    local files_raw="${FILES_RAW:-}" files_count="${FILES_COUNT:-0}"
+    local files_raw="${FILES_RAW:-}" files_count="${FILES_COUNT:-0}" files_before files_dropped=0
     if [ -z "$files_raw" ] && [ -n "${EDITED_PATHS:-}" ]; then
         files_raw="$EDITED_PATHS"
     fi
     if [ -n "$files_raw" ]; then
+        files_before="$(printf '%s\n' "$files_raw" | grep -c '.')"
         files_raw="$(printf '%s\n' "$files_raw" | without_left_out_paths "${WORKTREE_ABS:-}" drop)" || return 5
         files_count="$(printf '%s\n' "$files_raw" | grep -c '.')"
+        [ "$files_count" -eq "$files_before" ] || files_dropped=1
     fi
     local files_section=""
     if [ "$files_count" -gt 0 ]; then
@@ -189,7 +191,7 @@ ${raw_body}"
 > _Transcript unavailable._"
     fi
 
-    sed -E 's/R-[0-9a-fA-F]{32}/[nonce]/g' <<EOF | _without_hidden
+    sed -E 's/R-[0-9a-fA-F]{32}/[nonce]/g' <<EOF | _without_hidden "$files_dropped"
 ---
 date: ${NOW_ISO}
 type: session

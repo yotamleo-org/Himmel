@@ -18,5 +18,4 @@ go-core	Go core
 lints	lints and parity checks
 t3	T3 Code integration
 vms	test machines and VMs
-controlplane	control plane
 housekeeping	housekeeping (clean, scratch reaper)

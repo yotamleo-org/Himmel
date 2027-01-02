@@ -86,7 +86,6 @@ updates:
       prefix: "chore(deps)"
     directories:
       - "/core"
-      - "/controlplane"
       - "/scripts/lint/gohygiene"
       - "/scripts/lint/staticcheck"
     schedule:

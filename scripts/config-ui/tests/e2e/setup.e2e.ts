@@ -227,6 +227,8 @@ const seen = expect.configure({ timeout: 20_000 });
 const power = (page: Page) => page.locator('[data-power="commit.conventional"]');
 const does = (page: Page, act: string) => page.locator(`.w21-setup [data-do="${act}"]`).first();
 
+const unfold = (page: Page, group: string) => page.locator(`.set-list details[data-group="${group}"]:not([open]) > summary`).click();
+
 /** The setup page with one given project, "payments". */
 async function openList(page: Page) {
   test.slow();
@@ -237,6 +239,7 @@ async function openList(page: Page) {
   writeFileSync(join(h.home, ".claude", "himmel", "state.json"), JSON.stringify({ targets: {}, given: { [project]: {} } }));
   await page.goto(h.url);
   await page.evaluate(() => { location.hash = "#/config?tile=project"; });
+  await unfold(page, "Tickets and commits");
   await page.locator('.set-list a[href*="set=commit-titles"]').click();
   await seen(page.locator("#set-name")).toBeFocused();
   return project;
@@ -271,6 +274,51 @@ test("J7. Settings: a switch waits for Save, Save writes it, Undo takes it back,
   await seen(page.locator(".keep-what")).toHaveText("1 change");
   await seen(page.locator("#chg")).toContainText("Commits and pull requests→Himmel's default");
   await shot(page, "history");
+});
+
+test("J7. Settings: a form typed into its field waits for Save, is written into the vault, and Discard and an empty field take it away", async ({ page }) => {
+  await openList(page);
+  const vault = join(h.home, "vault"), form = () => fileOf(vault, ".clip-templates", "x.md"), field = page.locator('textarea[data-setting="clips.form.x"]');
+  mkdirSync(vault);
+  mkdirSync(join(h.home, ".himmel"), { recursive: true });
+  writeFileSync(join(h.home, ".himmel", "himmel.conf"), `LUNA_VAULT_PATH=${vault}\n`);
+  await page.reload();
+  await unfold(page, "Links and clips");
+  await page.locator('.set-list a[href*="set=form-of-a-note"]').click();
+  await seen(field).toHaveValue(/\{\{sent\}\}/);
+  const himmels = await field.inputValue();
+  await field.fill("");
+  await field.pressSequentially("# {{title}}\n{{link}}");
+  await seen(field).toBeFocused();
+  await seen(page.locator(".keep-what")).toHaveText("1 change");
+  expect(existsSync(join(vault, ".clip-templates", "x.md"))).toBe(false);
+  await shot(page, "form");
+  await does(page, "save").click();
+  await seen(page.locator(".keep")).toContainText("Saved");
+  expect(form()).toBe("# {{title}}\n{{link}}\n");
+  await field.fill("");
+  await does(page, "box").click();
+  await seen(field).toHaveValue("");
+  await does(page, "box").click();
+  await page.locator('.set-list a[href*="set=clips"]').click();
+  await seen(page.locator("#set-name")).toHaveText("Clips");
+  await page.locator('.set-list a[href*="set=form-of-a-note"]').click();
+  await seen(field).toHaveValue("");
+  await does(page, "box").click();
+  await field.fill("something else");
+  await seen(page.locator(".behind")).toHaveCount(0);
+  await does(page, "box").click();
+  await does(page, "back:0").click();
+  await seen(field).toHaveValue("# {{title}}\n{{link}}");
+  await field.fill("{{nothing}}");
+  await does(page, "save").click();
+  await seen(page.locator(".keep [role=alert]")).toContainText("{{nothing}} is not known");
+  await seen(field).toHaveValue("{{nothing}}");
+  await field.fill("");
+  await does(page, "save").click();
+  await seen(page.locator(".keep")).toContainText("Saved");
+  await seen(field).toHaveValue(himmels);
+  expect(existsSync(join(vault, ".clip-templates", "x.md"))).toBe(false);
 });
 
 test("J7. Settings: a project gets a value of its own in its own file, and goes back to the one for all", async ({ page }) => {
@@ -422,7 +470,7 @@ test("J7. Settings: the search is used by keyboard, opens the page and marks wha
   await page.keyboard.press("Escape");
   await seen(page.locator("#set-name")).toHaveText("Tickets");
   await page.locator('.set-list a[href*="set=history"]').click();
-  await page.locator(".set-list summary").first().click();
+  for (const group of ["Links and clips", "Tickets and commits"]) await page.locator(`.set-list details[data-group="${group}"][open] > summary`).click();
   await seen(page.locator(".set-list details[open]")).toHaveCount(0);
   await seek(page, "commit");
   await page.locator('[data-do^="more:"]').first().press("Enter");

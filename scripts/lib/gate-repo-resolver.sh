@@ -9,7 +9,7 @@ gate_repo_dir() {
     local dir
     case "${HIMMEL_REPO:-}" in
         /*) dir=$HIMMEL_REPO ;;
-        '') dir=$(git_clean -C "$_GATE_REPO_LIB_DIR" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || dir=""  # swallow-ok: a tree outside git reads empty, which falls back to the tree root below
+        '') dir=$(git_clean -C "$_GATE_REPO_LIB_DIR" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || dir=""
             dir=${dir%/.git} ;;
         *) echo "$1: HIMMEL_REPO ($HIMMEL_REPO) is not an absolute path - refusing to let it pick the gated checkout$2" >&2
            return 1 ;;

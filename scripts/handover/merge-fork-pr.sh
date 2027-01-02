@@ -155,14 +155,14 @@ jira() { ( cd "$ANCHOR" && node scripts/jira/dist/index.js "$@" ); }
 if ! . "$HERE/../lib/ticket-status.sh" 2>/dev/null || ! declare -F ticket_key_from_title >/dev/null 2>&1; then
     jira_result "skip=no-ticket-lib"
 fi
-TITLE=$("$GH_READ_BIN" pr view "$PR" --repo "$NWO" --json title 2>/dev/null | jq -r '.title // empty' 2>/dev/null) || TITLE=""  # swallow-ok: an unread title is skip=no-title, after the merge landed
+TITLE=$("$GH_READ_BIN" pr view "$PR" --repo "$NWO" --json title 2>/dev/null | jq -r '.title // empty' 2>/dev/null) || TITLE=""
 [ -n "$TITLE" ] || jira_result "skip=no-title"
 KEY=$(ticket_key_from_title "$TITLE") || KEY=""
 [ -n "$KEY" ] || jira_result "skip=no-ticket-tag"
-TARGET=$(jq -r --arg p "${KEY%-*}" '.[$p].targetStatus // empty' "$ANCHOR/scripts/jira/reconcile-config.json" 2>/dev/null) || TARGET=""  # swallow-ok: an unread config is skip=no-project-config, after the merge landed
+TARGET=$(jq -r --arg p "${KEY%-*}" '.[$p].targetStatus // empty' "$ANCHOR/scripts/jira/reconcile-config.json" 2>/dev/null) || TARGET=""
 [ -n "$TARGET" ] || jira_result "skip=no-project-config key=$KEY project=${KEY%-*}"
 [ -f "$ANCHOR/scripts/jira/dist/index.js" ] || jira_result "skip=no-jira-cli-build key=$KEY"
-ITYPE=$(jira get "$KEY" --json 2>/dev/null | jq -r '.fields.issuetype.name // empty' 2>/dev/null) || ITYPE=""  # swallow-ok: an unread type is skip=cannot-verify-type, never a transition
+ITYPE=$(jira get "$KEY" --json 2>/dev/null | jq -r '.fields.issuetype.name // empty' 2>/dev/null) || ITYPE=""
 case "$ITYPE" in
     Epic) jira_result "skip=never-touch-type key=$KEY type=$ITYPE" ;;
     "") jira_result "skip=cannot-verify-type key=$KEY" ;;

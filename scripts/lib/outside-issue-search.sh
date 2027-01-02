@@ -196,7 +196,7 @@ iso() { date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -r "$1" +%Y-
 if [ "$witness" -eq 1 ]; then
     wfile=${record%.json}.witness
     rm -f "$wfile" || { echo "outside-issue-search: cannot remove the previous witness $wfile" >&2; exit 1; }
-    rid=$(jq -r '.id // empty' "$record" 2>/dev/null) || rid="" # swallow-ok: no record leaves an empty id, refused on the next line
+    rid=$(jq -r '.id // empty' "$record" 2>/dev/null) || rid=""
     [ -n "$rid" ] || { echo "outside-issue-search: no search record for $repo / $ticket: run the search first" >&2; exit 1; }
     head_sha=$(gh api --hostname github.com "repos/$repo/commits/HEAD" --jq .sha) || {
         echo "outside-issue-search: cannot read the HEAD of $repo from GitHub" >&2; exit 1; }

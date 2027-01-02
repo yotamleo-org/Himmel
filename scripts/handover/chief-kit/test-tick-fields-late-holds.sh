@@ -391,7 +391,6 @@ cg_seed() {
     cg_row ci-image.yml completed success '3 days' 105
     cg_row snyk-weekly.yml completed failure '3 days' 107
     cg_row config-ui-e2e.yml completed success '2 hours' 108
-    cg_row controlplane.yml completed success '2 hours' 109
     cg_row core.yml completed success '2 hours' 110
     cg_row docs-check.yml completed success '2 hours' 111
     cg_row install-daily.yml completed success '2 hours' 112
@@ -406,7 +405,7 @@ cg_tick() { HOME="$cg9247/home" CG_DIR="$cg9247" CI_CADENCE_GH="$cg9247/gh" CI_C
 cadence_of() { sed -nE 's/.* cadence=([^ ]*).*/\1/p'; }
 cg_seed
 cg_line="$(cg_tick | cadence_of)"
-for cg_name in main-full fork-drift pages ci-image snyk-weekly config-ui-e2e controlplane core docs-check install-daily jira-live model-nightly phase-program proofs-nightly timing-daily test-record; do
+for cg_name in main-full fork-drift pages ci-image snyk-weekly config-ui-e2e core docs-check install-daily jira-live model-nightly phase-program proofs-nightly timing-daily test-record; do
     contains "cadence= carries $cg_name" "$cg_line" "$cg_name:"
 done
 cg_repo_root="$(cd "$HERE/../../.." && pwd)"

@@ -137,10 +137,10 @@
     },
     {
       "id": "t3-notes",
-      "label": "session notes from T3 Code",
+      "label": "session notes of every agent",
       "script": "scripts/luna/t3-notes-cadence.sh",
-      "description": "every 5 min: write a session note into the vault for each T3 Code thread that finished a turn, whichever agent did the work",
-      "doc_note": "Reads only projects Himmel is set up in that have a vault; no model call. One note per thread, updated after each turn; sub-agent threads, private folders and threads from before the job was switched on get none",
+      "description": "every 5 min: write a session note into the vault for each T3 Code thread that finished a turn, whichever agent did the work, and for each session of Codex, Gemini or Grok Build in a terminal",
+      "doc_note": "Reads only projects Himmel is set up in that have a vault; no model call. One note per session, updated after each turn; sub-agents, runs of a script, private folders and sessions from before the job was switched on get none",
       "requires": "vault",
       "recommended": true,
       "startedBy": "cron",

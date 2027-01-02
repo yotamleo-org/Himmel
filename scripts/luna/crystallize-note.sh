@@ -106,7 +106,7 @@ case "$VAULT_NOTE" in */sessions/*) NOTE_REL="sessions/${VAULT_NOTE##*/sessions/
 VAULT_HASH="$(_hash "$VAULT_NOTE")"
 # shellcheck source=../lib/prim.sh
 if ! { . "$HIMMEL_ROOT/scripts/lib/prim.sh" && EDIT_DIR="$(tmpdir)" && NOTE_DIR="$(cd "$EDIT_DIR" && pwd)" \
-    && NOTE_PATH="$NOTE_DIR/${VAULT_NOTE##*/}" && without_left_out_paths "$SESSION_DIR" < "$VAULT_NOTE" | without_secrets "$VAULT_DIR" > "$NOTE_PATH"; }; then
+    && NOTE_PATH="$NOTE_DIR/${VAULT_NOTE##*/}" && without_left_out_paths "$SESSION_DIR" note < "$VAULT_NOTE" | without_secrets "$VAULT_DIR" > "$NOTE_PATH"; }; then
     echo "crystallize-note: skipped, no copy of the note could be made -- note untouched" >&2
     exit 0
 fi
@@ -272,7 +272,7 @@ if [ -n "$HASH_BEFORE" ] && [ -n "$HASH_AFTER" ] && [ "$HASH_BEFORE" != "$HASH_A
     if [ "${CRYSTALLIZE_REFRESH:-}" != "1" ] || _refresh_valid "$NOTE_PATH"; then
         NOW="${CRYSTALLIZE_NOW:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}"
         STAMP_TMP="${VAULT_NOTE}.stamp.$$"
-        if sed -E 's/R-[0-9a-fA-F]{32}/[nonce]/g' "$NOTE_PATH" 2>/dev/null | without_left_out_paths "$SESSION_DIR" | without_secrets "$VAULT_DIR" > "$EDIT_DIR/scanned" && awk -v now="$NOW" '
+        if sed -E 's/R-[0-9a-fA-F]{32}/[nonce]/g' "$NOTE_PATH" 2>/dev/null | without_left_out_paths "$SESSION_DIR" note | without_secrets "$VAULT_DIR" > "$EDIT_DIR/scanned" && awk -v now="$NOW" '
             /^---$/ { fmc++; print; next }
             fmc==1 && /^crystallized: / { print "crystallized: true"; next }
             fmc==1 && /^crystallized_at:/ { print "crystallized_at: " now; next }

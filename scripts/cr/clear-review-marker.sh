@@ -301,7 +301,6 @@ floor_clear_alert() (
         audit "FLOOR-ALERT-FAILED branch=$branch sha=$tip reason=alert-lib-missing"
         return 0
     fi
-    # swallow-ok: the repo name only labels the alert; it is never a verdict input
     _fca_url=$(git remote get-url origin 2>/dev/null || true)
     _fca_repo=$(printf '%s' "${_fca_url%.git}" | sed 's#.*[:/]\([^/:]*/[^/:]*\)$#\1#')
     [ -n "$_fca_repo" ] || _fca_repo="unknown-repo"
@@ -583,7 +582,7 @@ if [ -f "$_rr_head_file" ] && [ ! -L "$_rr_head_file" ]; then
 elif [ "$check_findings" -eq 0 ] && [ -z "$check_sweeps" ] && [ ! -e "$_rr_head_file" ] && [ ! -L "$_rr_head_file" ] && [ -f "$ledger" ] \
     && awk -v h="\"$tip\"" 'index($0, "\"kind\":\"avail\"") && index($0, h) && index($0, "\"status\":\"ok\"") && !index($0, "(carried by clear-cr-marker)") { f = 1; exit } END { exit f }' "$ledger"; then
     _jg_rc=0
-    _jg_hit=$(bash "$SCRIPT_DIR/review-round.sh" judge-go --branch "$branch" --head "$tip" 2>/dev/null) || _jg_rc=$? # swallow-ok: a judge GO not taken leaves every gate at the tip, as without it
+    _jg_hit=$(bash "$SCRIPT_DIR/review-round.sh" judge-go --branch "$branch" --head "$tip" 2>/dev/null) || _jg_rc=$?
     _jg_read=""
     [ "$_jg_rc" -ne 0 ] || _jg_read=$(grep -F "\"branch\":\"$branch\",\"head\":\"$tip\",\"status\":\"ok\",\"source\":\"judge:$_jg_hit\"" "$ledger" | sed -n 's/.*"outside_readings":\["\([0-9a-f]*\)".*/\1/p' | tail -n 1)
     if [ "${#_jg_read}" -eq 40 ]; then
@@ -598,7 +597,7 @@ panel_empty=$(CRITICS="$SCRIPT_DIR/../handover/critics.json" node -e '
         console.log(String(Array.isArray(p) && p.length === 0 ? 1 : 0)); } catch (_) { console.log("0"); }' 2>/dev/null)
 impl_family=""
 if [ -e "$git_dir/cr-impl-family/$branch" ] || [ -L "$git_dir/cr-impl-family/$branch" ]; then
-    impl_family=$(tr -d '[:space:]' < "$git_dir/cr-impl-family/$branch" 2>/dev/null | tr '[:upper:]' '[:lower:]') # swallow-ok: an unreadable record leaves it empty and the next test refuses (fail-closed)
+    impl_family=$(tr -d '[:space:]' < "$git_dir/cr-impl-family/$branch" 2>/dev/null | tr '[:upper:]' '[:lower:]')
     if [ -z "$impl_family" ]; then
         echo "clear-cr-marker: cr-impl-family record for $branch is empty or unreadable — refusing (cannot tell which family implemented it)." >&2
         audit "REFUSED reason=impl-family-unreadable branch=$branch sha=$tip"
