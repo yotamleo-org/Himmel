@@ -59,7 +59,7 @@ function validateVmLaunchAllow(errors, rules) {
   }
 }
 
-const CHIEF_RULE_RE = /^Bash\(bash scripts\/handover\/(?:chief-kit\/(?:go|ready-check|ready-go)|merge-on-green|merge-fork-pr)\.sh:\*\)$/;
+const CHIEF_RULE_RE = /^Bash\(bash scripts\/handover\/(?:chief-kit\/(?:go|ready-check)|merge-on-green|merge-fork-pr)\.sh:\*\)$/;
 function validateChiefAllow(errors, rules) {
   if (rules === undefined) return;
   if (!Array.isArray(rules) || rules.length === 0) {
