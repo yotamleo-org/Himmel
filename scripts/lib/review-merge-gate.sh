@@ -3,6 +3,7 @@
 # rc 0 allows, rc 2 blocks with the reason on stdout. On rc 3 the selector
 # did not resolve. Retry a guessed selector once with the current branch before allowing.
 
+if type -P jq >/dev/null 2>&1; then jq() { HOME=/dev/null command jq "$@"; }; fi
 _cmg_degrade() { echo "cr-merge-gate: degraded ($*) - failing open" >&2; }
 
 _crg_gh() { GH_CMD='' _crs_gh "$@"; }
