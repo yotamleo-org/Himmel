@@ -49,6 +49,6 @@ fixture_make_dir() {
     trap 'exit 130' INT
     trap 'exit 143' TERM
     fixture_sweep_stale "$@"
-    FIXTURE_DIR="$(mktemp -d "$1/$2-$$-XXXXXX")" || return 1 # prim-ok: the fixture must sit outside every temp path or the main-checkout fence exempts it
+    FIXTURE_DIR="$(mktemp -d "$1/$2-$$-XXXXXX")" || return 1
     mkdir "$FIXTURE_DIR/.fixture-suite-$3"
 }

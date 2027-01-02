@@ -101,7 +101,7 @@ scratch() {
     local root
     root="$(himmel_tmp_home_root)/boat" || die 5 "no scratch root"
     mkdir -p "$root" || die 5 "no scratch root"
-    SCRATCH="$(mktemp -d "$root/run.XXXXXX")" || die 5 "no scratch directory" # prim-ok: the root comes from himmel-tmp
+    SCRATCH="$(mktemp -d "$root/run.XXXXXX")" || die 5 "no scratch directory"
     mkdir -p "$SCRATCH/curlhome" || die 5 "no scratch directory"
 }
 
@@ -548,7 +548,7 @@ cmd_cleanup() {
         [ -n "$open" ] || [ "$(jq -r '.inventory // empty' <<<"$run")" != clear ] || obligations || continue
         remain=1
         exec {fd}>"$(dirname "$BOAT_STATE")/boat-run-$id.lock" || die 2 "run lock"
-        himmel_flock -n "$fd" || continue # prim-ok: a held lock means a live owner, which with_lock cannot report
+        himmel_flock -n "$fd" || continue
         LOCKED+="$id "
         boat_cleanup_authority "$(jq -r .plan <<<"$run")" "$(jq -c .grant <<<"$run")" && work+=("$id")
     done
@@ -1000,7 +1000,7 @@ resolve_intents() {
                 continue
             fi
             exec {fd}>"$(dirname "$BOAT_STATE")/boat-run-$RUN_ID.lock" || die 2 "run lock"
-            [[ "$LOCKED" == *" $RUN_ID "* ]] || himmel_flock -n "$fd" || continue # prim-ok: a held lock means a live owner
+            [[ "$LOCKED" == *" $RUN_ID "* ]] || himmel_flock -n "$fd" || continue
             dispatch "$i" || die 6 "an awaiting create intent is unresolved"
             cleanup_lock || die 6 "account lock"
             set_entry "$i" '{"resolved_by_replay":true}'
@@ -1067,7 +1067,7 @@ cmd_run() {
     blocked_by_earlier_runs && die 6 "an earlier run holds an entry; no new start"
     RUN_ID="r$BOAT_NOW-$(od -An -N4 -tx4 /dev/urandom | tr -d ' ')"
     exec {fd}>"$(dirname "$BOAT_STATE")/boat-run-$RUN_ID.lock" || die 2 "run lock"
-    himmel_flock -n "$fd" || die 2 "run lock" # prim-ok: the lock spans the run
+    himmel_flock -n "$fd" || die 2 "run lock"
     RUN="$(jq -cn --arg r "$RUN_ID" --arg p "$PLAN" --arg a "$BOAT_ACCOUNT" --arg k "$KEY_ID" --arg s "$KEY_SHA" --arg o "$opt" \
         --argjson d $((BOAT_NOW + cap)) --argjson surv "$(boat_gate_latest oc4 "$(boat_plan_filter "$PLAN")" | jq '.cleanup_survives_withdrawal == true')" \
         '{run_id: $r, plan: $p, account_id: $a, key_id: $k, cap_deadline: $d, opt_in: $o, entries: [],
@@ -1105,7 +1105,7 @@ load_run() {
     RUN="$(cat "$BOAT_STATE/runs/$1.json" 2>/dev/null)" || die 2 "no such run"
     local fd
     exec {fd}>"$(dirname "$BOAT_STATE")/boat-run-$1.lock" || die 2 "run lock"
-    himmel_flock -n "$fd" || die 2 "the run lock is held by a live owner" # prim-ok: the lock spans the command
+    himmel_flock -n "$fd" || die 2 "the run lock is held by a live owner"
 }
 
 cmd_release() {
