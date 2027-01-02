@@ -84,9 +84,10 @@ Stages wired (a selection; `.pre-commit-config.yaml` holds the full set):
 - **Ruff:** `scripts/lint/check-ruff.mjs` with the rules in `scripts/lint/ruff.toml`
   (pyflakes, syntax errors, bugbear, pylint errors, a complexity of at most 30), in
   every Python file and every Python program without an ending, fixtures too;
-  otherwise it works like Oxlint, with the same full run on main. Two differences: what a
-  change brings into a folder with a `VENDORED.md` is refused too, and the full run leaves
-  out an older `zip()` without `strict=` (B905); a new one is refused. Both share
+  otherwise it works like Oxlint, with the same full run on main. One difference: what a
+  change brings into a folder with a `VENDORED.md` is refused too. The lowest version is
+  Python 3.9, so a statement or type note it cannot read is refused, and a `zip()` without
+  `strict=` is fine, because 3.9 has no such argument. Both share
   `scripts/lint/brought.mjs`. The pinned version is the one in
   `.github/ci-image/requirements-ruff.txt`.
 - **Test honesty:** test-honesty-ratchet (`scripts/lint/check-test-honesty.sh` — refuses a
