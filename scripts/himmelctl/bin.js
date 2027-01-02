@@ -5604,7 +5604,7 @@ function pageOf(name, value) {
   if (!page) return {};
   const onOff = (page.options || []).some((o) => o.value === 'on');
   const blocked = {};
-  if (name === 'commit.tracker' && !projectOnGithub()) blocked.github = NOT_ON_GITHUB;
+  if (name === 'commit.tracker' && !projectOnGithub()) blocked.github = 'This project\'s address is not on GitHub.';
   if (name === 'commit.ticketIdRequired' && readCommitVar('TRACKER').value === 'none') blocked.on = 'There is no ticket to name. Choose where the tickets are first.';
   const unset = unsetMeans(name);
   const options = page.options && page.options.map((o) => (blocked[o.value] ? { ...o, blocked: blocked[o.value] } : o));

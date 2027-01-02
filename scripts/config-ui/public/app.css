@@ -236,7 +236,7 @@ div.tile{cursor:default}.tiles.three{grid-template-columns:repeat(3,minmax(0,1fr
 .sform{display:flex;gap:6px;align-items:center;margin:0}
 .sform input{background:var(--bg);color:var(--fg);border:1px solid var(--line);font:12px var(--mono);padding:4px 6px;width:min(260px,100%)}
 /* Configure page: five group tiles (one open), the Check this install strip, the open panel. Shared tokens.css tokens; the group colour rides --gc. */
-.g-secrets,#tile-secrets{--gc:var(--note)}.g-review,#tile-review{--gc:var(--road)}.g-tracker,#tile-tracker{--gc:var(--camp)}.g-scope,#tile-scope{--gc:var(--accent)}.g-remote,#tile-remote{--gc:var(--ok)}.g-project{--gc:var(--accent)}.tiles:has(.g-remote){grid-template-columns:repeat(3,minmax(0,1fr))}
+.g-secrets,#tile-secrets{--gc:var(--note)}.g-review,#tile-review{--gc:var(--road)}.g-tracker,#tile-tracker{--gc:var(--camp)}.g-scope,#tile-scope{--gc:var(--accent)}.g-remote,#tile-remote{--gc:var(--ok)}.g-project{--gc:var(--accent)}.w21-setup .proj{margin:var(--s4)}body:has(.w21-setup) #login-state{position:static;width:fit-content;margin:var(--s3)}.tiles:has(.g-remote){grid-template-columns:repeat(3,minmax(0,1fr))}
 #h-configure{font:600 var(--fs-lg)/1.25 var(--font-ui);letter-spacing:0;text-transform:none;margin:0}
 #h-configure+.sub{font:var(--fs-sm)/1.5 var(--font-ui);margin:2px 0 var(--s3)}
 .tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--s2);margin:0 0 var(--s3);font-family:var(--font-ui)}
