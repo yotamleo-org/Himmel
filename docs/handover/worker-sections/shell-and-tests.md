@@ -130,7 +130,7 @@ asks for it again.
 
 | Kind of change | The proof |
 |---|---|
-| A screen or flow a user sees | the journey through the real page, with a picture before and after |
+| A screen or flow a user sees | the journey through the real page, with pictures or a video before and after |
 | A command or program | the real command on a scratch install, its output before and after |
 | A repair | the fault shown happening, then the same run passing. A test that failed before stays as its regression test |
 | A removal | the flow that used the removed thing, working without it. Never a lasting test that it is gone |
@@ -138,6 +138,8 @@ asks for it again.
 | A new guard row or a scan | the harmful case refused and its harmless twin let through; a planted break turns the scan red |
 | Docs a person reads | none. A text a program or an agent reads (a rule, a skill) is not docs |
 
+Before and after go on the pull request with one tool, for pages and for code:
+[how to record and attach them](../../internals/pr-evidence.md#before-and-after-on-a-pull-request).
 Where before and after make no sense, one sentence names the other check and says why it fits. There are no
 classes to pick. A stand-in only where the real thing cannot be reached, and the text names it. A proof that
 cannot fail is no proof: the judge answers NO-GO, although no program refuses it.
