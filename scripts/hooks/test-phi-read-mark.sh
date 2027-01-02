@@ -228,6 +228,15 @@ run "$HOOK" "$(post sJq Read "$(jq -cn --arg p "$VAULT/notes/visit.md" '{file_pa
 expect_mark sJq "a jq library in the home folder that redefines type changes nothing: the read marks"
 rm -f "$H/.jq"
 
+run "$HOOK" "$(post sTwo Read "$(jq -cn --arg p "$VAULT/notes/visit.md" '{file_path:$p}')"){}"
+expect_mark sTwo "a second document after the call does not hide it"
+run "$HOOK" "$(jq -cn --arg p "$VAULT/notes/visit.md" '{session_id:"sNl",tool_name:"Read",tool_input:{file_path:($p + "\n" * 200000)}}')"
+expect_mark sNl "200000 line ends after a path do not hide it"
+mkdir -p "$H/bracket/listed"; : > "$H/bracket/["
+printf '%s\n' "$H/bracket/listed" >> "$H/.config/claude-glm/phi-roots"
+run "$HOOK" "$(in_folder sBra "$H/bracket" "[ -f x ] && echo y")"
+expect_mark sBra "a file named [ in a folder above a listed root marks, as before"
+
 echo "== the Codex-lane copy =="
 if cmp -s "$HOOK" "$CODEX_HOOK"; then pass "scripts/hooks/phi-read-mark.sh is byte-identical to the plugin copy"; else fail "scripts/hooks/phi-read-mark.sh is byte-identical to the plugin copy"; fi
 run "$CODEX_HOOK" "$(post sCodex Bash "$(bash_in "cat $VAULT/notes/visit.md")")"

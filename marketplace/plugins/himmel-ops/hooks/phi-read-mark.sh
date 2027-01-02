@@ -30,11 +30,14 @@
 [ -n "${LC_ALL:-}${LANG:-}" ] || export LANG=C
 if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "phi-read-mark.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 tool='' sid='' cwd='' file='' book='' path='' pattern='' cmd=''
-fields=$(jq -r 'def s: if type == "string" then until(endswith("\n") | not; .[:-1]) else "" end;
-    (.tool_input | if type == "object" then . else {} end) as $i
+fields=$(jq -nr 'def s: if type == "string" then . else "" end;
+    first(inputs) | (.tool_input | if type == "object" then . else {} end) as $i
     | @sh "tool=\(.tool_name | s) sid=\(.session_id | s) cwd=\(.cwd | s) file=\($i.file_path | s) book=\($i.notebook_path | s) path=\($i.path | s) pattern=\($i.pattern | s) cmd=\($i.command | s)"' 2>/dev/null) \
     || { echo "phi-read-mark: unreadable hook input" >&2; exit 2; }
 eval "$fields"
+for v in tool sid cwd file book path pattern cmd; do
+    case "${!v}" in *$'\n') printf -v "$v" %s "$(printf %s "${!v}")" ;; esac
+done
 
 case "$tool" in Read | NotebookRead | Grep | Glob | Bash | Monitor) ;; *) exit 0 ;; esac
 
@@ -68,7 +71,7 @@ relative() {
     else case "$1" in */*) if [ -d "$root/${rest%%/*}" ]; then add "$p"; fi ;; esac
     fi
     case "$rest" in
-        '[' | '[[') ;;
+        '[' | '[[') if [ -e "$p" ] || [ -L "$p" ]; then add "${p%/*}"; fi ;;
         *[*?[]*)
             while IFS= read -r f; do add "$f"; done < <(cd -P "$root" 2>/dev/null && matches "$rest" | while IFS= read -r f; do
                 f="$root/$f"
