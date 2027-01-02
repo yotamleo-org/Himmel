@@ -60,6 +60,31 @@ instabox_start() {
     }
 }
 
+instabox_mac_set() {
+    jq -e '.macSnapshot and .macMinutesPerDay' <<<"$config" >/dev/null ||
+        { log "instabox refused: no Mac is rented without macSnapshot and macMinutesPerDay on the instabox entry of vm.places"; return 1; }
+    [[ "$(instabox_cli create --help </dev/null)" == *--per-minute* ]] ||
+        { log "instabox refused: the installed instabox program cannot rent a Mac by the minute; run: instabox update"; return 1; }
+}
+
+instabox_start_mac() {
+    local machine="$1" org="$2" snapshot="$3" config="$4" most=$(((TIMEOUT + 239) / 60)) starts="$POOL_ROOT/mac-starts.jsonl" used limit rc
+    limit=$(jq .macMinutesPerDay <<<"$config") || return 1
+    now
+    if ! touch "$starts" "$POOL_ROOT/uses.jsonl" || ! used=$(jq -n --argjson now "$NOW" --slurpfile starts "$starts" --slurpfile uses "$POOL_ROOT/uses.jsonl" '
+            ($uses | map({key: .machine, value: .minutes}) | from_entries) as $ended
+            | [$starts[] | select(.at > $now - 86400) | $ended[.machine] // .most] | add // 0 | ceil'); then
+        log "instabox refused: the Mac minutes of the last 24 hours cannot be read"
+        return 1
+    fi
+    [ $((used + most)) -le "$limit" ] ||
+        { log "instabox refused: $used of $limit Mac minutes are used in the last 24 hours, and this run may take $most"; return 1; }
+    instabox_start "$machine" "$org" "" "$config" --snapshot "$snapshot" --per-minute --max-run-minutes "$most" --delete-after "${most}m"
+    rc=$?
+    [ "$rc" = 1 ] || jq -cn --arg machine "$machine" --argjson at "$NOW" --argjson most "$most" '{$machine, $at, $most}' >>"$starts"
+    return "$rc"
+}
+
 instabox_runs() {
     local answer last
     now

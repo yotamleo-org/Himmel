@@ -104,6 +104,7 @@ change it: `himmelctl config set vm.places '<json>' --json`, at your own prompt.
 | `never` | `boat`, `instabox` | work that may not go there: `unpublished` (a commit the public `origin` does not have), `internal` (`INTERNAL` in a branch name or commit message) |
 | `ssh`, `port`, `identity`, `t3EnvironmentId` | `ssh` | the target; the T3 environment id only checks its identity |
 | `org`, `repository`, `policyDir` | `instabox`, required | workspace, public repository URL, folder of your send rules |
+| `macSnapshot`, `macMinutesPerDay` | `instabox` | your own Mac image, and the most Mac minutes the test pool may rent in 24 hours; without both it rents no Mac (see [a Mac when your own is busy](vms.md#a-mac-when-your-own-is-busy)) |
 | `snapshot` | `boat`, `instabox` | your own test-machine image, in place of the repository's (see [test machines](vms.md)) |
 
 A program takes only the kinds it can drive. `scripts/lib/vm-places.sh list` prints the

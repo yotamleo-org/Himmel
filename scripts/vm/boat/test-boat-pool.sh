@@ -3974,6 +3974,48 @@ SH
     check "InstaBox alone: actual service" said "provider=instabox"
     pool acquire --billed --pool alone
     check "InstaBox alone: no warm-up" rc_is 2
+
+    cp "$F/second" "$CASE/second.mac"
+    mac_starts() { grep -c '^create --name .*--per-minute' "$F/second"; }
+    echo 'flags: --per-minute' >"$F/help"
+    run --mac -- true
+    check "a Mac without its settings: refused" rc_is 125
+    check "a Mac without its settings: the settings are named" said "without macSnapshot and macMinutesPerDay"
+    cp "$CASE/entry" "$CASE/entry.kept"
+    jq '. + {macSnapshot: "my-mac", macMinutesPerDay: 30}' "$CASE/entry.kept" >"$CASE/entry"
+    places instabox
+    echo 'flags: --snapshot' >"$F/help"
+    run --mac -- true
+    check "a Mac, an older instabox program: refused" rc_is 125
+    check "a Mac, an older instabox program: what to do" said "run: instabox update"
+    check "a Mac refused: nothing was started" test "$(mac_starts)" = 0
+    echo 'flags: --per-minute' >"$F/help"
+    run --mac -- true
+    check "a Mac: the run succeeds" rc_is 0
+    check "a Mac: from its own image, by the minute, with a fixed end" grep -qE '^create --name pool-[^ ]+ --org demo --snapshot my-mac --per-minute --max-run-minutes 13 --delete-after 13m ' "$F/second"
+    check "a Mac: the work folder is in the home folder it names" grep -q -- '--cwd /mac-home/pool-' "$F/second"
+    check "a Mac: deleted" test "$(tail -n 1 "$F/second" | cut -d ' ' -f 1)" = rm
+    echo 3 >"$F/exit"
+    run --mac -- true
+    check "a Mac: the exit code of the test comes back" rc_is 3
+    rm "$F/exit"
+    run --mac --timeout 1741 -- true
+    check "a Mac: more minutes than are left: refused" rc_is 125
+    check "a Mac: more minutes than are left: the numbers" said "0 of 30 Mac minutes are used in the last 24 hours, and this run may take 33"
+    now=$(tail -n 1 "$CASE/pool/mac-starts.jsonl" | jq .at)
+    jq -cn --argjson at "$now" '{machine: "never-ended", $at, most: 18}' >>"$CASE/pool/mac-starts.jsonl"
+    run --mac -- true
+    check "a Mac whose end is not known counts with all its minutes" said "18 of 30 Mac minutes"
+    check "a Mac: two started in all" test "$(mac_starts)" = 2
+    jq -cn --argjson at "$((now - 86401))" '{machine: "never-ended", $at, most: 18}' >"$CASE/pool/mac-starts.jsonl"
+    run --mac -- true
+    check "a Mac of the day before does not count" rc_is 0
+    places boat
+    run --mac -- true
+    check "a Mac, InstaBox not listed: refused" said "no Mac is rented: vm.places does not name InstaBox"
+    mv "$CASE/entry.kept" "$CASE/entry"
+    places instabox
+    cp "$CASE/second.mac" "$F/second"
     rm -f "$F/received"
     run --pool alone -- true
     check "InstaBox alone: an unpublished worktree head runs" said "commit=$unpublished exit=0"

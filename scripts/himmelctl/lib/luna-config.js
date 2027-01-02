@@ -134,6 +134,8 @@ const PLACE_FIELDS = {
   instabox: {
     never: placeNever,
     maxCredit: (v) => typeof v === 'number' && Number.isFinite(v) && v > 0,
+    macMinutesPerDay: placeCount,
+    macSnapshot: placeName,
     org: placeName,
     snapshot: placeName,
     policyDir: (v) => placeText(v) && v.startsWith('/'),

@@ -95,6 +95,16 @@ for bad in 0 -1 '"9"'; do
     check "himmelctl refuses maxCredit $bad" bad "$(js "$(with_credit "$bad")")"
 done
 
+with_mac() { printf '{"vm":{"places":[%s]}}' "${box/\"atOnce\"/$1,\"atOnce\"}"; }
+put "$(with_mac '"macSnapshot":"mac-1","macMinutesPerDay":50')"
+check "a Mac image and its minutes are taken" "0:instabox" "$(places list)"
+check "himmelctl takes them too" good "$(js "$(with_mac '"macSnapshot":"mac-1","macMinutesPerDay":50')")"
+for bad in '"macSnapshot":"a b"' '"macMinutesPerDay":0' '"macMinutesPerDay":1.5'; do
+    put "$(with_mac "$bad")"
+    check "$bad is refused" "2:" "$(places list)"
+    check "himmelctl refuses $bad" bad "$(js "$(with_mac "$bad")")"
+done
+
 put 'not json'
 check "a broken file is not 'not set'" "2:" "$(places list)"
 put "$good"

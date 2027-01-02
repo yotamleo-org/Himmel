@@ -12,6 +12,7 @@ case "$1" in
     usage | workspace) cat "$f/$1" ;;
     snapshot) cat "$f/snapshots" 2>/dev/null || echo '[]' ;;
     create)
+        if [ "$2" = --help ]; then cat "$f/help"; exit; fi
         [ "$2" = --name ] || exit 2
         if [ -f "$f/unclear" ]; then echo '{}'; exit 0; fi
         if [ -f "$f/limited" ]; then
@@ -45,6 +46,7 @@ case "$1" in
     exec)
         [ ! -f "$f/no-copy" ] || exit 1
         case " $* " in
+            *" -- pwd "*) echo /mac-home ;;
             *" --background "*) echo '{"jobId":"one"}' ;;
             *" -- sh -s "*)
                 script=$(cat)
