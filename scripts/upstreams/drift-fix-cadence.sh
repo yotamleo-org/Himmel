@@ -100,6 +100,8 @@ Flags (arm only, except --dry-run):
   --model <name>  claude --model pin for BOTH sessions (default sonnet --
                   the runbooks are well-specified; never inherit the
                   operator's saved default tier).
+  --only <drift-fix|fork-resync>
+                  Arm this one task and leave the other as it is.
   --force         Replace an already-armed worker (either or both).
   --dry-run       Print what would happen, touch nothing (honored by
                   arm AND disarm).
@@ -126,6 +128,7 @@ esac
 TIME_SET=0
 RESYNC_TIME_SET=0
 MODEL_SET=0
+ARM_WORKERS=("$WORKER_SESSION_DRIFT" "$WORKER_SESSION_RESYNC")
 while [ $# -gt 0 ]; do
     case "$1" in
         --time)
@@ -149,6 +152,14 @@ while [ $# -gt 0 ]; do
             fi
             MODEL="$2"; MODEL_SET=1; shift 2 ;;
         --model=*) MODEL="${1#--model=}"; MODEL_SET=1; shift ;;
+        --only)
+            [ "$SUBCMD" = arm ] || { echo "ERR drift-fix-cadence: --only is arm-only" >&2; exit 1; }
+            case "${2:-}" in
+                drift-fix) ARM_WORKERS=("$WORKER_SESSION_DRIFT") ;;
+                fork-resync) ARM_WORKERS=("$WORKER_SESSION_RESYNC") ;;
+                *) echo "ERR drift-fix-cadence: --only takes drift-fix or fork-resync" >&2; exit 1 ;;
+            esac
+            shift 2 ;;
         --force)   FORCE=1; shift ;;
         --dry-run) DRY_RUN=1; shift ;;
         -h|--help) usage; exit 0 ;;
@@ -362,7 +373,7 @@ cmd_arm() {
 
     cron_read
     local worker existing dedup_names=""
-    for worker in "$WORKER_SESSION_DRIFT" "$WORKER_SESSION_RESYNC"; do
+    for worker in "${ARM_WORKERS[@]}"; do
         existing=$(worker_existing "$worker")
         if [ -n "$existing" ]; then
             if [ "$FORCE" -eq 1 ]; then
@@ -393,7 +404,7 @@ cmd_arm() {
 
     local slug time runner q_prompt q_log hh mm entry_line
     if [ "$DRY_RUN" -eq 1 ]; then
-        for worker in "$WORKER_SESSION_DRIFT" "$WORKER_SESSION_RESYNC"; do
+        for worker in "${ARM_WORKERS[@]}"; do
             slug=$(worker_slug "$worker")
             time=$(worker_time "$worker")
             runner="$BAT_DIR/$slug.sh"
@@ -412,16 +423,20 @@ cmd_arm() {
 
     mkdir -p "$BAT_DIR"
 
-    local newtab
+    local newtab others
     newtab=$(mktemp -t drift-fix-cadence.cron.XXXXXX)
-    printf '%s\n' "$CRON_TAB" | grep -vF "# $WORKER_SESSION_DRIFT" | grep -vF "# $WORKER_SESSION_RESYNC" > "$newtab" || true
+    printf '%s\n' "$CRON_TAB" > "$newtab"
+    for worker in "${ARM_WORKERS[@]}"; do
+        others="$(grep -vF "# $worker" "$newtab" || true)"
+        printf '%s\n' "$others" > "$newtab"
+    done
 
     local snap_dir
     snap_dir=$(tmpdir)
 
     restore_runner_snapshots() {
         local _worker _slug
-        for _worker in "$WORKER_SESSION_DRIFT" "$WORKER_SESSION_RESYNC"; do
+        for _worker in "${ARM_WORKERS[@]}"; do
             _slug=$(worker_slug "$_worker")
             if [ -f "$snap_dir/$_slug.sh" ]; then
                 cp "$snap_dir/$_slug.sh" "$BAT_DIR/$_slug.sh"
@@ -430,7 +445,7 @@ cmd_arm() {
         done
     }
 
-    for worker in "$WORKER_SESSION_DRIFT" "$WORKER_SESSION_RESYNC"; do
+    for worker in "${ARM_WORKERS[@]}"; do
         slug=$(worker_slug "$worker")
         time=$(worker_time "$worker")
         runner="$BAT_DIR/$slug.sh"
@@ -455,8 +470,7 @@ cmd_arm() {
         exit 4
     fi
     rm -rf "$snap_dir"
-    cadence_prov_record "$WORKER_SESSION_DRIFT"
-    cadence_prov_record "$WORKER_SESSION_RESYNC"
+    for worker in "${ARM_WORKERS[@]}"; do cadence_prov_record "$worker"; done
     arm_summary "crontab entry"
 }
 
@@ -522,6 +536,10 @@ cmd_disarm() {
 
 arm_summary() {
     local kind="$1" runner_drift runner_resync log_drift log_resync
+    if [ "${#ARM_WORKERS[@]}" -eq 1 ]; then
+        echo "drift-fix-cadence ARMED: ${ARM_WORKERS[0]} daily $(worker_time "${ARM_WORKERS[0]}") local, model $MODEL; the other task was left as it is"
+        return 0
+    fi
     runner_drift="$BAT_DIR/$(worker_slug "$WORKER_SESSION_DRIFT").sh"
     runner_resync="$BAT_DIR/$(worker_slug "$WORKER_SESSION_RESYNC").sh"
     log_drift="$BAT_DIR/$(worker_slug "$WORKER_SESSION_DRIFT").log"

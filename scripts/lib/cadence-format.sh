@@ -54,9 +54,22 @@ cadence_oauth_token_lines() {
     printf '%s\n' 'fi'
 }
 
+# The one of the two fork jobs that is switched off while the other runs: its old runner never fires.
+cadence_driftfix_idle() {
+    local tab drift="" resync=""
+    tab="$("${DRIFTFIX_CRONTAB:-crontab}" -l 2>/dev/null | grep -v '^[[:space:]]*#')" || return 0
+    case "$tab" in *"# HIMMEL-DriftFix"*) drift=1 ;; esac
+    case "$tab" in *"# HIMMEL-ForkResync"*) resync=1 ;; esac
+    case "$drift:$resync" in
+        1:) printf 'fork-resync' ;;
+        :1) printf 'drift-fix' ;;
+    esac
+}
+
 cadence_runner_stamp() {
-    local dir="$1" name f ver min=""
+    local dir="$1" skip="${2:-}" name f ver min=""
     for name in $CADENCE_RUNNER_BASENAMES; do
+        [ "$name" != "$skip" ] || continue
         f="$dir/$name.sh"
         [ -f "$f" ] || continue
         ver="$(grep -oE "${CADENCE_FORMAT_MARKER}[[:space:]]*[0-9]+" "$f" 2>/dev/null \
