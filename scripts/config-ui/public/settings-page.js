@@ -167,7 +167,11 @@ const heldBy = (el) => {
 export function settingsPage({ get, post, paint, open, login, luna }) {
   let ui = newUi(), model = null, history = null, gen = 0, held = null, scrolled = 0, went = null;
   const read = async (path, lost) => { const { ok, status, j } = await get(path); return ok && !j.error ? j : { error: j.error || lost, wait: status === 503 }; };
-  const draw = () => { if (open()) paint(); };
+  const draw = () => {
+    if (!open()) return;
+    if (document.querySelector('#set-for-t[aria-expanded="true"]')) setTimeout(draw, 300);
+    else paint();
+  };
   async function load() {
     const mine = ++gen, [now, past] = await Promise.all([read(`/api/settings?project=${encodeURIComponent(ui.view ?? "*")}`, "the settings could not be read"), read("/api/settings/history", "the history could not be read")]);
     if (mine !== gen) return;
