@@ -43,7 +43,7 @@ if [ ! -d "$dir" ] || [ ! -r "$dir" ] || [ ! -x "$dir" ]; then
 fi
 
 today="${ICE_FOLLOWUPS_TODAY:-$(date +%F)}"
-cutoff="$(date -d "$today -$days days" +%F 2>/dev/null || date -j -v-"$days"d -f %F "$today" +%F 2>/dev/null)"  # swallow-ok: GNU date, then BSD date; an empty cutoff prints ? below
+cutoff="$(date -d "$today -$days days" +%F 2>/dev/null || date -j -v-"$days"d -f %F "$today" +%F 2>/dev/null)"
 if [ -z "$cutoff" ]; then
     printf 'ice-followups=?\n'
     exit 0

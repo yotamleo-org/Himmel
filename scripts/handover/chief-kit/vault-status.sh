@@ -83,9 +83,9 @@ if [ "$n" -gt 0 ] && [ -n "$oldest" ]; then
     age=$((now - oldest))
     if [ "$age" -ge $((stall_min * 60)) ]; then
         reason=""
-        rf="$(g rev-parse --path-format=absolute --git-path vault-autosync-reason 2>/dev/null)" || rf=""  # swallow-ok: the reason is optional, STALL stays two-field without it
+        rf="$(g rev-parse --path-format=absolute --git-path vault-autosync-reason 2>/dev/null)" || rf=""
         if [ -n "$rf" ] && [ -f "$rf" ]; then
-            reason="$(head -n 1 "$rf" 2>/dev/null | tr -d '\n' | tr -c 'A-Za-z0-9._/:+-' '_' | cut -c 1-120)"  # swallow-ok: the reason is optional, STALL stays two-field without it
+            reason="$(head -n 1 "$rf" 2>/dev/null | tr -d '\n' | tr -c 'A-Za-z0-9._/:+-' '_' | cut -c 1-120)"
         fi
         printf 'STALL:%s,%s%s\n' "$(fmt_age "$age")" "$n" "${reason:+,$reason}"
         exit 0
