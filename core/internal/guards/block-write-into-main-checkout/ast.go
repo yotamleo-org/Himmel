@@ -283,8 +283,6 @@ func isAbs(p string) bool {
 	return strings.HasPrefix(p, "/")
 }
 
-func isLetter(c byte) bool { return 'a' <= c|0x20 && c|0x20 <= 'z' }
-
 func withoutSlashes(p string) string {
 	if s, ok := strings.CutSuffix(p, "\n"); ok && strings.HasSuffix(s, "/") {
 		return trimSlashes(s) + "\n"

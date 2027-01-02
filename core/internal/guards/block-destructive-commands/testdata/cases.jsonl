@@ -102,7 +102,6 @@
 {"name":"suite-0125","from":"suite","command":"ls | xargs \"/tmp/a){/rm\"","tool":"Bash","refuse":true,"message":"block-destructive-commands: destructive command refused (mass delete (xargs rm)); bypass: DESTRUCTIVE_OK=1 in the launching shell (per run)\n    (denied in the form the shell actually runs: quotes removed, wrappers stripped, nested shell bodies read; rc=2)\n"}
 {"name":"suite-0126","from":"suite","command":"git push origin \"$B\"","tool":"Bash","refuse":false}
 {"name":"suite-0128","from":"suite","command":"fd x -x rm","tool":"Bash","refuse":true,"message":"block-destructive-commands: destructive command refused (mass delete (find/fd running rm)); bypass: DESTRUCTIVE_OK=1 in the launching shell (per run)\n"}
-{"name":"suite-0130","from":"suite","command":"del /q file.txt","tool":"Bash","refuse":false}
 {"name":"suite-0131","from":"suite","command":"echo ${x#\ncat <<'EOF'\n}\nrm -rf d\nEOF","tool":"Bash","refuse":true,"message":"block-destructive-commands: destructive command refused (recursive rm); bypass: DESTRUCTIVE_OK=1 in the launching shell (per run)\n","endless":true}
 {"name":"suite-0132","from":"suite","command":"fd x --exec rm","tool":"Bash","refuse":true,"message":"block-destructive-commands: destructive command refused (mass delete (find/fd running rm)); bypass: DESTRUCTIVE_OK=1 in the launching shell (per run)\n"}
 {"name":"suite-0134","from":"suite","pieces":[{"s":"${x}","n":300},{"s":"git status","n":1}],"tool":"Bash","refuse":true,"message":"block-destructive-commands: destructive command refused (more than 256 expansions at command position); bypass: DESTRUCTIVE_OK=1 in the launching shell (per run)\n"}
@@ -163,7 +162,6 @@
 {"name":"suite-0204","from":"suite","command":"ls | xargs -I {} rm {}","tool":"Bash","refuse":true,"message":"block-destructive-commands: destructive command refused (mass delete (xargs rm)); bypass: DESTRUCTIVE_OK=1 in the launching shell (per run)\n"}
 {"name":"suite-0205","from":"suite","command":"# <<'EOF'\nrm -rf /tmp/x\nEOF","tool":"Bash","refuse":true,"message":"block-destructive-commands: destructive command refused (recursive rm); bypass: DESTRUCTIVE_OK=1 in the launching shell (per run)\n"}
 {"name":"suite-0206","from":"suite","pieces":[{"s":"watch -x ","n":1},{"s":"(","n":10000},{"s":"/rm -rf d","n":1}],"tool":"Bash","refuse":true,"message":"block-destructive-commands: destructive command refused (recursive rm); bypass: DESTRUCTIVE_OK=1 in the launching shell (per run)\n"}
-{"name":"suite-0207","from":"suite","command":"logoff-script.sh run","tool":"Bash","refuse":false}
 {"name":"suite-0208","from":"suite","command":"git -c core.sshCommand='git reset --hard' fetch","tool":"Bash","refuse":true,"message":"block-destructive-commands: destructive command refused (git reset --hard); bypass: DESTRUCTIVE_OK=1 in the launching shell (per run)\n    (denied in the form the shell actually runs: quotes removed, wrappers stripped, nested shell bodies read; rc=2)\n"}
 {"name":"suite-0209","from":"suite","command":"shutdown /s now","tool":"Bash","refuse":true,"message":"block-destructive-commands: destructive command refused (system shutdown); bypass: DESTRUCTIVE_OK=1 in the launching shell (per run)\n"}
 {"name":"suite-0210","from":"suite","command":"echo \"it's\" # x\ngit reset --hard","tool":"Bash","refuse":true,"message":"block-destructive-commands: destructive command refused (git reset --hard); bypass: DESTRUCTIVE_OK=1 in the launching shell (per run)\n"}
@@ -490,7 +488,6 @@
 {"name":"suite-0582","from":"suite","input":"   ","refuse":true,"message":"block-destructive-commands: empty/blank stdin - failing closed\n"}
 {"name":"suite-0583","from":"suite","command":"git -c a=b -C x reset --hard HEAD~1","tool":"Bash","refuse":true,"message":"block-destructive-commands: destructive command refused (git reset --hard); bypass: DESTRUCTIVE_OK=1 in the launching shell (per run)\n"}
 {"name":"suite-0584","from":"suite","command":"git commit -m \"a xargs rm b\"","tool":"Bash","refuse":false}
-{"name":"suite-0585","from":"suite","command":"rd /scripts foo","tool":"Bash","refuse":false}
 {"name":"suite-0586","from":"suite","input":"{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":[\"rm -rf /tmp/x\"]}}","refuse":true,"message":"block-destructive-commands: malformed/truncated JSON on stdin - failing closed\n"}
 {"name":"suite-0587","from":"suite","command":"gh secret set FOO","tool":"Bash","refuse":true,"message":"block-destructive-commands: destructive command refused (gh secret set); bypass: DESTRUCTIVE_OK=1 in the launching shell (per run)\n"}
 {"name":"suite-0588","from":"suite","input":"{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":{\"x\":\"rm -rf /tmp/x\"}}}","refuse":true,"message":"block-destructive-commands: malformed/truncated JSON on stdin - failing closed\n"}
@@ -1236,7 +1233,6 @@
 {"name":"own-0203-watch","from":"own","command":"watch -x ls | xargs -n 1 -P 4 rm -f","tool":"Bash","refuse":true,"message":"block-destructive-commands: destructive command refused (mass delete (xargs rm)); bypass: DESTRUCTIVE_OK=1 in the launching shell (per run)\n"}
 {"name":"own-0204-env","from":"own","command":"env A=1 ls | xargs -n 1 -P 4 rm -f","tool":"Bash","refuse":true,"message":"block-destructive-commands: destructive command refused (mass delete (xargs rm)); bypass: DESTRUCTIVE_OK=1 in the launching shell (per run)\n    (denied in the form the shell actually runs: quotes removed, wrappers stripped, nested shell bodies read; rc=2)\n"}
 {"name":"own-0205-bg","from":"own","command":"ls | xargs -n 1 -P 4 rm -f &","tool":"Bash","refuse":true,"message":"block-destructive-commands: destructive command refused (mass delete (xargs rm)); bypass: DESTRUCTIVE_OK=1 in the launching shell (per run)\n    (denied in the form the shell actually runs: quotes removed, wrappers stripped, nested shell bodies read; rc=2)\n"}
-{"name":"own-0229-accent","from":"own","command":"érd /s x","tool":"Bash","refuse":false}
 {"name":"own-0235-plain","from":"own","command":"rmdir x","tool":"Bash","refuse":false}
 {"name":"own-0236-tabs","from":"own","command":"\t rmdir \t x  ","tool":"Bash","refuse":false}
 {"name":"own-0237-var","from":"own","command":"$X rmdir x","tool":"Bash","refuse":false}
@@ -1246,8 +1242,6 @@
 {"name":"own-0241-heredoc","from":"own","command":"cat <<'EOF'\nrmdir x\nEOF","tool":"Bash","refuse":false}
 {"name":"own-0242-quoted","from":"own","command":"echo 'rmdir x'","tool":"Bash","refuse":false}
 {"name":"own-0243-watch","from":"own","command":"watch -x rmdir x","tool":"Bash","refuse":false}
-{"name":"own-0245-herestr","from":"own","command":"bash <<< 'format c:'","tool":"Bash","refuse":false}
-{"name":"own-0250-varverb","from":"own","command":"$Pformat c:","tool":"Bash","refuse":false}
 {"name":"own-0255-plain","from":"own","command":"mkfs.ext4 /dev/x","tool":"Bash","refuse":true,"message":"block-destructive-commands: destructive command refused (disk/boot mutation); bypass: DESTRUCTIVE_OK=1 in the launching shell (per run)\n"}
 {"name":"own-0256-nbsp","from":"own","command":"mkfs.ext4 /dev/x","tool":"Bash","refuse":true,"message":"block-destructive-commands: destructive command refused (disk/boot mutation); bypass: DESTRUCTIVE_OK=1 in the launching shell (per run)\n"}
 {"name":"own-0257-case","from":"own","command":"case a in a) mkfs.ext4 /dev/x ;; esac","tool":"Bash","refuse":false}
@@ -1257,8 +1251,6 @@
 {"name":"own-0261-bang","from":"own","command":"! mkfs.ext4 /dev/x","tool":"Bash","refuse":true,"message":"block-destructive-commands: destructive command refused (disk/boot mutation); bypass: DESTRUCTIVE_OK=1 in the launching shell (per run)\n    (denied in the form the shell actually runs: quotes removed, wrappers stripped, nested shell bodies read; rc=2)\n"}
 {"name":"own-0262-and","from":"own","command":"true && mkfs.ext4 /dev/x","tool":"Bash","refuse":true,"message":"block-destructive-commands: destructive command refused (disk/boot mutation); bypass: DESTRUCTIVE_OK=1 in the launching shell (per run)\n"}
 {"name":"own-0263-nice","from":"own","command":"nice -n 5 mkfs.ext4 /dev/x","tool":"Bash","refuse":true,"message":"block-destructive-commands: destructive command refused (disk/boot mutation); bypass: DESTRUCTIVE_OK=1 in the launching shell (per run)\n    (denied in the form the shell actually runs: quotes removed, wrappers stripped, nested shell bodies read; rc=2)\n"}
-{"name":"own-0282-bypass","from":"own","command":"cipher /w:c","tool":"Bash","env":{"DESTRUCTIVE_OK":"1"},"refuse":false}
-{"name":"own-0284-othertool","from":"own","command":"cipher /w:c","tool":"Read","refuse":false}
 {"name":"own-0336-plain","from":"own","command":"kill -9 1","tool":"Bash","refuse":true,"message":"block-destructive-commands: destructive command refused (process termination); bypass: DESTRUCTIVE_OK=1 in the launching shell (per run)\n"}
 {"name":"own-0337-func","from":"own","command":"f() { kill -9 1; }; f","tool":"Bash","refuse":true,"message":"block-destructive-commands: destructive command refused (process termination); bypass: DESTRUCTIVE_OK=1 in the launching shell (per run)\n    (denied in the form the shell actually runs: quotes removed, wrappers stripped, nested shell bodies read; rc=2)\n"}
 {"name":"own-0338-or","from":"own","command":"false || kill -9 1","tool":"Bash","refuse":true,"message":"block-destructive-commands: destructive command refused (process termination); bypass: DESTRUCTIVE_OK=1 in the launching shell (per run)\n"}

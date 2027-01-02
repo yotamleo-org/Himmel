@@ -220,9 +220,8 @@ path_is_under_session_cwd() {
 }
 
 norm_path() {
-    local p="$1"
-    # shellcheck disable=SC1003
-    printf '%s' "$p" | tr '\\' '/'
+    # shellcheck disable=SC1003 # '\' is a literal backslash match pattern
+    case "$1" in *'\'*) ;; *) printf '%s' "$1" ;; esac
 }
 
 flag_is_safe() {
@@ -537,10 +536,8 @@ cwd_raw=$(printf '%s' "$input" | jq -r '.tool_input.cwd // .cwd // empty' 2>/dev
 SESSION_CWD_POSIX=""
 SESSION_CWD_PHYS=""
 if [ -n "$cwd_raw" ]; then
-    # shellcheck disable=SC1003 # '\\' is tr's two-char escape for one backslash
-    cwd_folded=$(printf '%s' "$cwd_raw" | tr '\\' '/')
-    SESSION_CWD_POSIX="$(cd "$cwd_folded" 2>/dev/null && pwd)"
-    SESSION_CWD_PHYS="$(cd -P "$cwd_folded" 2>/dev/null && pwd -P)" # swallow-ok: empty leaves relative args to the lexical check
+    SESSION_CWD_POSIX="$(cd "$cwd_raw" 2>/dev/null && pwd)"
+    SESSION_CWD_PHYS="$(cd -P "$cwd_raw" 2>/dev/null && pwd -P)" # swallow-ok: empty leaves relative args to the lexical check
 fi
 
 # shellcheck disable=SC2016 # the single-quoted $( etc. are literal match patterns

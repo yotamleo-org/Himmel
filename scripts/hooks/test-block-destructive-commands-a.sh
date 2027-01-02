@@ -253,7 +253,6 @@ done
 for r9_form in '-s TERM' '-n 15' '--signal=TERM' '-s 91' '-0'; do
     assert_rc "R9- still allowed: $r9_form"  0 "$(run_case "$(j_bash "kill $r9_form 1234")")"
 done
-assert_rc "R11- reg query hklm\\software"   0 "$(run_case "$(j_bash 'reg query hklm\software\x')")"
 
 for w in 'rtk proxy' 'rtk run' 'rtk -v proxy' 'rtk bypass' 'timeout 10 rtk proxy' 'timeout -k 5 30 rtk proxy' 'rtk err' 'FOO=1 rtk proxy' 'date && rtk proxy'; do
     assert_rc "13321 $w git reset --hard" 2 "$(run_case "$(j_bash "$w git reset --hard")")"

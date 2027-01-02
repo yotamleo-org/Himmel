@@ -69,11 +69,8 @@ assert() {
     fi
 }
 
-assert "absolute engine path (win)"  ALLOW "$(decide_with_hook "$HOOK" "$(j_bash_cwd "python \"${ABS}\" \"${VAULT_FIXTURE}\"" "$VAULT_FIXTURE")")"
-assert "backslash engine path (win)" ALLOW "$(decide "$(j_bash "python \"${ABS_BS}\" vault")")"
-# shellcheck disable=SC1003 # '\\' is tr's two-char escape for one backslash
-VAULT_FIXTURE_BS=$(printf '%s' "$VAULT_FIXTURE" | tr '/' '\\')
-assert "08-20 shape: backslash engine + backslash vault + backslash cwd" ALLOW "$(decide_with_hook "$HOOK" "$(j_bash_cwd "python \"${ABS_BS}\" \"${VAULT_FIXTURE_BS}\"" "$VAULT_FIXTURE_BS")")"
+assert "absolute engine path" ALLOW "$(decide_with_hook "$HOOK" "$(j_bash_cwd "python \"${ABS}\" \"${VAULT_FIXTURE}\"" "$VAULT_FIXTURE")")"
+assert "engine path with backslashes" PASS "$(decide "$(j_bash "python \"${ABS_BS}\" vault")")"
 assert "python3 interpreter"         ALLOW "$(decide "$(j_bash "python3 \"${ABS}\" vault")")"
 assert "variable vault arg (unprovable, now refused)" PASS "$(decide "$(j_bash 'python "'"${ABS}"'" "$VAULT"')")"
 assert "flag after script"           ALLOW "$(decide "$(j_bash "python \"${ABS}\" --json vault")")"
