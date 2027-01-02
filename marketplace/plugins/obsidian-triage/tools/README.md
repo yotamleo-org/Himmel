@@ -48,7 +48,8 @@ that cannot hold hard links is left untouched and named. The
   path stays. It needs the user's own key `X_API_BEARER_TOKEN`, sends only the number of
   the post, and never reads for a health vault. Each request is one line in
   `~/.himmel/state/x-api-ledger.jsonl`. Nothing is asked of FxTwitter then, so a clip has
-  no thread, no quoted post and no article text. Tests: `tests/test-x-api.sh`.
+  no thread, no quoted post and no article text, and `enrichment_left_out` in the note
+  says so. An installed copy of the plugin finds Himmel's list through `HIMMEL_REPO`. Tests: `tests/test-x-api.sh`.
 - **Instagram embed enricher** (`ig-embed-enrich.mjs`) — **no-login Instagram
   path**. Browser-free + auth-free; fetches the public
   `/embed/captioned/` endpoint. Handles `p`, `reel`/`reels`, and `tv` URLs.

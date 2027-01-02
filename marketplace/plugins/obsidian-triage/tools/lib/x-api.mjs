@@ -7,14 +7,17 @@
  * or above the limit, it is not sent.
  */
 import { spawnSync } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
-import { classifyVaultCorpus } from "./follow-web.mjs";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { classifyVaultCorpus, clipFileEgressClear } from "./follow-web.mjs";
 
-const ROOT = fileURLToPath(new URL("../../../../../", import.meta.url));
+const OWN = fileURLToPath(new URL("../../../../../", import.meta.url));
+/** Himmel's folder: the one this file stands in, or HIMMEL_REPO for an installed copy of the plugin. */
+const ROOT = existsSync(join(OWN, "scripts/guardrails/egress-matrix-eval.mjs")) ? OWN : process.env.HIMMEL_REPO || OWN;
 const KEY = "X_API_BEARER_TOKEN";
 const TIMEOUT_MS = 15000;
 const FIELDS = "created_at,note_post,article_title,entities,attachments,public_metrics";
@@ -36,9 +39,10 @@ export function xApiLimit() {
   return limit;
 }
 
-function refusal(vault) {
+function refusal(vault, clip) {
   const corpus = classifyVaultCorpus(vault);
-  if (corpus !== "luna-clippings") return "posts are not read through X's interface for this vault";
+  if (corpus !== "luna-clippings" || !clipFileEgressClear(clip, realpathSync(join(vault, "Clippings")))) return "posts are not read through X's interface for this vault";
+  if (!existsSync(join(ROOT, "scripts/guardrails/egress-matrix-eval.mjs"))) return "Himmel's folder is not found; set HIMMEL_REPO to it";
   const r = spawnSync(process.execPath, [join(ROOT, "scripts/guardrails/egress-matrix-eval.mjs"), corpus, "x-api", "enrichment"], { encoding: "utf8", timeout: 10000 });
   return r.status === 0 && r.stdout.split("\t")[0] === "conditional" ? null : "Himmel does not allow X's interface yet";
 }
@@ -47,17 +51,13 @@ function book(id, limit) {
   const dir = join(homedir(), ".himmel", "state");
   const file = join(dir, "x-api-ledger.jsonl");
   const ts = new Date().toISOString();
-  let lines = "";
-  try {
-    lines = readFileSync(file, "utf8");
-  } catch (e) {
-    if (e.code !== "ENOENT") throw e;
-  }
-  const used = lines.split("\n").filter((l) => l.startsWith(`{"ts":"${ts.slice(0, 7)}`)).length;
-  if (used >= limit) return false;
+  const month = () => (existsSync(file) ? readFileSync(file, "utf8") : "").split("\n").filter((l) => l.startsWith(`{"ts":"${ts.slice(0, 7)}`));
+  if (month().length >= limit) return false;
+  const line = JSON.stringify({ ts, post: id, usd: 0.005, n: randomUUID() });
   mkdirSync(dir, { recursive: true });
-  appendFileSync(file, `${JSON.stringify({ ts, post: id, usd: 0.005 })}\n`);
-  return true;
+  appendFileSync(file, `${line}\n`);
+  const place = month().indexOf(line);
+  return place >= 0 && place < limit;
 }
 
 function plainText(post) {
@@ -67,12 +67,15 @@ function plainText(post) {
   return text.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
 }
 
-/** One post in the shape the FxTwitter reader gives: { ok, tweet, error }. */
-export async function readPostViaXApi(canon, vault, limit) {
+/**
+ * One post in the shape the FxTwitter reader gives: { ok, tweet, error }.
+ * final: asking again would be paid again and give nothing else.
+ */
+export async function readPostViaXApi(canon, vault, clip, limit) {
   const [, handle, id] = canon.match(/^https:\/\/x\.com\/([^/]+)\/status\/(\d+)/);
-  const no = refusal(vault);
+  const no = refusal(vault, clip);
   if (no) return { ok: false, error: no };
-  const { resolveSecrets } = await import(new URL("scripts/lib/resolve-secrets.mjs", `file://${ROOT}`).href);
+  const { resolveSecrets } = await import(pathToFileURL(join(ROOT, "scripts/lib/resolve-secrets.mjs")).href);
   const key = resolveSecrets(ROOT, [KEY])[KEY];
   if (!key) return { ok: false, error: "the key for X's interface is missing" };
   try {
@@ -87,12 +90,13 @@ export async function readPostViaXApi(canon, vault, limit) {
     });
     if (!r.ok) return { ok: false, error: `X's interface answered ${r.status}` };
     const answer = await r.json();
-    if (!answer.data) return { ok: false, error: `X's interface: ${answer.errors?.[0]?.title || "no post"}`.slice(0, 80) };
+    const why = answer.errors?.[0]?.title || "no post";
+    if (!answer.data) return { ok: false, error: `X's interface: ${why}`.slice(0, 80), ...(why === "Not Found Error" ? { final: "post_not_found" } : {}) };
     post = answer.data;
   } catch (e) {
     return { ok: false, error: `X's interface did not answer (${e.name})` };
   }
-  if (post.article_title) return { ok: false, error: "articles are not read through X's interface yet" };
+  if (post.article_title) return { ok: false, error: "articles are not read through X's interface yet", final: "article_not_read" };
   const n = post.public_metrics || {};
   const media = post.attachments?.media_keys || [];
   return { ok: true, tweet: {

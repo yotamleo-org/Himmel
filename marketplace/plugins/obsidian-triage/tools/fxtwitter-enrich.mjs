@@ -68,6 +68,7 @@ const FM_KEYS = [
   "tweet_is_note",
   "tweet_is_article",
   "tweet_has_quote",
+  "enrichment_left_out",
   "enrichment_status",
   "needs_thread",
   "tweet_is_reply",
@@ -1337,6 +1338,8 @@ export function processClip(clipPath, vault, dryRun, opts = {}) {
   return trackClipWrite(clipPath, () => enrichClip(clipPath, vault, dryRun, opts), { dryRun });
 }
 
+const LEFT_OUT = "X's interface gives no quoted post, no earlier posts, no thread and no pages behind links";
+
 async function enrichClip(clipPath, vault, dryRun, opts) {
   const rel = relative(vault, clipPath).split(sep).join("/");
   let text;
@@ -1389,6 +1392,8 @@ async function enrichClip(clipPath, vault, dryRun, opts) {
   if (opts.reenrichQuoteOnly && !quoteBackfill) {
     return { glyph: "o", message: `${rel} -- skipped (reenrich-quote-only: not a quote-only fxtwitter clip)` };
   }
+  const noQuote = quoteBackfill && fxtOff(vault, fm);
+  if (noQuote) return { glyph: "o", message: `${rel} -- skipped (left alone): ${noQuote}` };
 
   if (!isProcessed(fm) && !thinBody && !quoteBackfill) {
     return { glyph: "o", message: `${rel} -- skipped (not processed, body not thin)` };
@@ -1412,7 +1417,11 @@ async function enrichClip(clipPath, vault, dryRun, opts) {
 
   if (!opts.skipRateLimit) await sleep(RATE_LIMIT_MS);
 
-  const fxt = limit === null ? await fetchFxt(fxtUrl) : await readPostViaXApi(canon, vault, limit);
+  const fxt = limit === null ? await fetchFxt(fxtUrl) : await readPostViaXApi(canon, vault, clipPath, limit);
+  if (fxt.final) {
+    return writeEnrichment({ clipPath, rel, text, baselineSha, fmRaw, body, section: null, statusGlyph: "~", statusMsg: `partial: ${fxt.error}`,
+      markers: { enriched_at: TODAY, enrichment_source: "x-api", enrichment_status: "partial", last_error: fxt.final } });
+  }
   if (!fxt.ok) {
     return { glyph: "~", message: `${rel} -- partial (${limit === null ? "fxt fetch" : "not read"}): ${fxt.error}` };
   }
@@ -1464,7 +1473,7 @@ async function enrichClip(clipPath, vault, dryRun, opts) {
         last_error: "media_only",
         tweet_is_note: isNote,
         tweet_is_article: false,
-        tweet_has_quote: false,
+        ...(limit === null ? { tweet_has_quote: false } : { enrichment_left_out: LEFT_OUT }),
       };
       return writeEnrichment({ clipPath, rel, text, baselineSha, fmRaw, body, markers: mediaMarkers, section: null, resetTriage: false, statusGlyph: "~", statusMsg: "partial (media_only)" });
     }
@@ -1500,7 +1509,7 @@ async function enrichClip(clipPath, vault, dryRun, opts) {
     tweet_stats: stats,
     tweet_is_note: isNote,
     tweet_is_article: isArticle,
-    tweet_has_quote: hasQuote,
+    ...(limit === null ? { tweet_has_quote: hasQuote } : { enrichment_left_out: LEFT_OUT }),
     ...(needsThread ? { needs_thread: true } : {}),
     last_error: quoteOnlyNoOwnText ? "quote_only_no_own_text" : needsThread ? "thread_not_captured" : null,
     ...bodyFill,

@@ -40,6 +40,7 @@ globalThis.fetch = async (url, init = {}) => {
   appendFileSync(process.env.ASKED, `${u.host}${u.pathname} ${init.headers?.Authorization || "-"}\n`);
   if (u.host !== "api.x.com") return json({ code: 200, thread: [], status: null, tweet: { text: "The words that FxTwitter gives back for this post, long enough to count.", author: { screen_name: "paylane" } } });
   if (u.pathname.endsWith("/404")) return json({ errors: [{ title: "Not Found Error", type: "https://api.x.com/2/problems/resource-not-found" }] });
+  if (u.pathname.endsWith("/333")) return json({ data: { id: "333", text: "https://t.co/abc", article_title: "A long article" } });
   return json({ data: { id: "111", text: "The first words of a long post …", created_at: "2027-01-01T10:00:00.000Z",
     note_post: { text: "The first words of a long post and all the rest of it &amp; a link https://t.co/abc", entities: { urls: [{ url: "https://t.co/abc", expanded_url: "https://example.com/rest" }] } },
     public_metrics: { reply_count: 3, like_count: 7, repost_count: 1, quote_count: 0, impression_count: 90 } } });
@@ -88,12 +89,50 @@ assert "only X is asked, once, with the key" "api.x.com/2/tweets/111 Bearer made
 assert "the whole post is in the note, with its links" yes "$(has "and all the rest of it & a link https://example.com/rest" "$text")"
 assert "the note names the way" "yes no" "$(has "enrichment_source: x-api" "$text") $(has fxtwitter "$text")"
 assert "the spending is written down, without the key" "1 no" "$(lines) $(has made-up "$(cat "$LEDGER")")"
-vault gone; note post paylane/status/404; before="$(sum)"
-enrich row; after="$(sum)"
-assert "a deleted post leaves the note as it was" "yes $before" "$(has "Not Found Error" "$out") $after"
+vault gone; note post paylane/status/404
+enrich row; enrich row
+assert "a deleted post is asked for once, and the note says so" "api.x.com  yes" "$(asked) $(has "last_error: post_not_found" "$(cat "$V/Clippings/post.md")")"
 vault full; note post paylane/status/111
 enrich row
 assert "above the limit nobody is asked" " 2 yes" "$(asked) $(lines) $(has "the limit of 2 posts a month is reached" "$out")"
+
+echo "what X's interface does not give"
+chosen 9
+vault left; note post paylane/status/111
+enrich row
+text="$(cat "$V/Clippings/post.md")"
+assert "the note says what was left out, and claims nothing about a quoted post" "yes no" "$(has "enrichment_left_out: " "$text") $(has tweet_has_quote "$text")"
+vault article; note post paylane/status/333
+enrich row; enrich row
+assert "an article is paid for once, and the note says it was not read" "api.x.com yes" "$(asked | sed 's/ $//') $(has "last_error: article_not_read" "$(cat "$V/Clippings/post.md")")"
+vault quote; note post paylane/status/111 $'enriched_at: 2026-12-01\nenrichment_source: fxtwitter\ntweet_has_quote: true\n'
+printf '\n## Crawled content\n<!-- enriched 2026-12-01 via fxtwitter (quote-context) -->\n\nkept words\n' >> "$V/Clippings/post.md"; before="$(sum)"
+NODE_OPTIONS="--import=$tmp/fetch.mjs" node "$tmp/row/$TOOLS/fxtwitter-enrich.mjs" --vault "$V" --reenrich-quote-only > "$tmp/quote.out" 2>&1
+assert "a quoted post that is in the note stays" " $before" "$(asked) $(sum)"
+vault nested; mkdir -p "$V/Clippings/private"; : > "$V/Clippings/private/.salus"; note private/post paylane/status/111
+enrich row
+assert "never for a health folder below the clips" "" "$(asked)"
+
+echo "an installed copy of the plugin"
+mkdir -p "$tmp/cache/a/b/c/d"; cp -R "$tmp/row/$TOOLS" "$tmp/cache/a/b/c/d/tools"
+installed() { NODE_OPTIONS="--import=$tmp/fetch.mjs" HIMMEL_REPO="$1" node "$tmp/cache/a/b/c/d/tools/fxtwitter-enrich.mjs" --vault "$V" > "$tmp/installed.out" 2>&1; }
+vault lost; note post paylane/status/111
+installed ""
+assert "without Himmel's folder nobody is asked" " yes" "$(asked) $(has "set HIMMEL_REPO to it" "$(cat "$tmp/installed.out")")"
+installed "$tmp/row"
+assert "with it the post is read through X" "api.x.com " "$(asked)"
+
+echo "two runs for the last free post"
+rm "$LEDGER"; chosen 1
+for n in 1 2 3 4; do
+  vault "race$n"; note post paylane/status/111
+done
+: > "$ASKED"
+for n in 1 2 3 4; do
+  NODE_OPTIONS="--import=$tmp/fetch.mjs" LUNA_STATE_DIR="$tmp/race$n.state" node "$tmp/row/$TOOLS/fxtwitter-enrich.mjs" --vault "$tmp/race$n" > "$tmp/race$n.out" 2>&1 &
+done
+wait
+assert "only one is sent" "api.x.com " "$(asked)"
 
 echo "the other steps"
 cat > "$tmp/fxt" <<'EOF'
