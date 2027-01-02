@@ -24,7 +24,9 @@ must be primary or a currently registered live linked worktree sharing primary's
 Git common directory. Validation uses the unchanged minerva scripts from primary,
 the verified source root as the trace lint's cwd, and the spec's repository
 (normally the state repo) as the alternate citation root. Omitting the option
-keeps primary as the citation root.
+keeps primary as the citation root. The lint also looks in the spec's own repository
+and beside its `specs` folder by itself, so a run during review and the one at
+signing accept the same citations.
 
 Explicit roots add canonical `source_root` and `source_head` fields to the signed
 spec record. Git registration, physical identity and HEAD are checked around

@@ -438,6 +438,30 @@ describe("cgroup warden", () => {
     });
   }
 
+  test("after a system log answer that is too large the next kill is recorded again", async () => {
+    const b = box();
+    const realNow = Date.now, realPath = process.env.PATH;
+    let wall = Date.parse("2026-12-24T10:00:00Z");
+    const row = (ts: number) => JSON.stringify({ USER_UNIT: "t3code-claude-b1.scope", MESSAGE: "A process of this unit has been killed by the OOM killer.", __REALTIME_TIMESTAMP: `${ts * 1000}` });
+    const first = join(b.dir, "first-since");
+    writeFileSync(join(b.dir, "journalctl"), `#!/bin/sh
+[ -e '${first}' ] || echo "$3" > '${first}'
+if [ "$3" = "$(cat '${first}')" ]; then echo '${row(wall - 1_000)}'; yes filler | head -c 9000000; else echo '${row(wall + 4_000)}'; fi
+`, { mode: 0o755 });
+    const o: Options = { ...b.o, state: {}, journal: undefined };
+    try {
+      process.env.PATH = `${b.dir}:${realPath}`;
+      Date.now = () => wall;
+      await tick(o);
+      wall += 5_000;
+      await tick(o);
+    } finally {
+      Date.now = realNow;
+      process.env.PATH = realPath;
+    }
+    expect(b.rows("cgroup-events.jsonl").filter((r) => r.cause === "cgroup-oom").map((r) => r.ts)).toEqual(["2026-12-24T09:59:59.000Z", "2026-12-24T10:00:04.000Z"]);
+  });
+
   test("a capped worker scope that becomes shared is uncapped, one whose threads are not seen keeps its caps", async () => {
     const b = box();
     await tick(b.o);

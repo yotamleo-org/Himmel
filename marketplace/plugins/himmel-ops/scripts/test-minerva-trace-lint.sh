@@ -153,6 +153,21 @@ spec_only "--spec-only passes an I1 with no plan test line" 0 "minerva-trace-lin
 spec_only "--spec-only honours the second root" 0 "minerva-trace-lint: ok" "$td/own-path.md" "$td/own"
 spec_only "--spec-only with a missing spec is a usage error" 2 "usage" "$td/absent.md"
 
+mkdir -p "$td/state/handovers/u/r/specs/designs"
+env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE git init -q "$td/state" || bad "git init of the state repository"
+state="$(cd "$td/state" && pwd -P)"; bucket="$state/handovers/u/r"; : > "$bucket/chains.json"
+for cite in chains.json handovers/u/r/chains.json no-such-chains.json; do
+  sed "s#$repo_path#$cite#" "$td/green.md" >"$bucket/specs/designs/spec.md"
+  want=0; case "$cite" in no-such-*) want=1;; esac
+  for alt in "$bucket" "$state" none; do
+    if [ "$alt" = none ]; then set --; else set -- "$alt"; fi
+    out="$(bash "$lint" "$bucket/specs/designs/spec.md" "$td/plan.md" "$@" 2>&1)"; rc=$?
+    label="a spec in a state repository cites $cite, third argument $alt"
+    [ "$rc" -eq "$want" ] && ok "$label: exit $want" || bad "$label: expected exit $want, got $rc: $out"
+  done
+done
+case "$out" in *"$state or $bucket"*) ok "the refusal names every folder it looked in";; *) bad "the refusal lacks [$state or $bucket]: $out";; esac
+
 bash "$lint" "$td/absent.md" "$td/plan.md" >/dev/null 2>&1; rc=$?
 [ "$rc" -eq 2 ] && ok "missing spec: exit 2" || bad "missing spec: expected exit 2, got $rc"
 

@@ -25,8 +25,9 @@ Rules:
      '.test.' or 'Test:'). The plan is a file of its own.
 --spec-only skips rule 3.
 
-Paths resolve against the git top level of the current directory, and against
-<alt-root> when it is given.
+Paths resolve against the git top level of the current directory, the git top
+level of the spec, the folder that holds the nearest 'specs' folder above the
+spec, and <alt-root> when it is given.
 
 Exit codes: 0 ok, 1 refused (stderr names every miss), 2 usage error.
 EOF
@@ -45,7 +46,22 @@ if [ ! -f "$spec" ] || { [ "$spec_only" -eq 0 ] && [ ! -f "$plan" ]; }; then
 fi
 root="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
 
-cited(){ [ -e "$root/$1" ] || { [ -n "$alt" ] && [ -e "$alt/$1" ]; }; }
+spec_dir="$(cd -- "$(dirname -- "$spec")" >/dev/null && pwd -P)" || exit 2
+own="$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE git -C "$spec_dir" rev-parse --show-toplevel 2>/dev/null || true)"
+bucket=""
+case "$spec_dir/" in */specs/*) bucket="$spec_dir/"; bucket="${bucket%/specs/*}";; esac
+where="$root"
+for r in "$own" "$bucket" "$alt"; do
+  [ -z "$r" ] || where="$where or $r"
+done
+
+cited(){
+  local r
+  for r in "$root" "$own" "$bucket" "$alt"; do
+    [ -n "$r" ] && [ -e "$r/$1" ] && return 0
+  done
+  return 1
+}
 line_ref='^(.*):([0-9]+(-[0-9]+)?)$'
 
 missing=""
@@ -102,7 +118,7 @@ if printf '%s\n' "$prose" | grep -qiwE "$surface_words" \
         fi
         bare=""
         case "$t" in */*) ;; *) bare="; a bare file name: cite its repo-relative path";; esac
-        add "fact ownership: row '$fact' cites $t, which does not exist under $root${alt:+ or $alt}$bare"
+        add "fact ownership: row '$fact' cites $t, which does not exist under $where$bare"
       done
       [ "$npaths" -gt 0 ] || add "fact ownership: row '$fact' cites no backticked existing path and no 'none (grep: <pattern>)' record"
     done <<EOF

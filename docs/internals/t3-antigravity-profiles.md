@@ -30,7 +30,8 @@ Optional registry fields per profile:
   `mcpServers` nor `optionalMcpServers` leaves `mcp_config.json` alone; a profile that names either key
   (even an empty one) owns the file, so a removed server leaves it. `--check` also needs mode 600, and
   `--apply` sets it. A non-object `mcpServers`, a non-object server entry, a non-list
-  `optionalMcpServers`, a non-list `excludePlugins` or a server name outside letters, digits, `.`, `_`, `-` exits 2.
+  `optionalMcpServers`, a non-list `excludePlugins` or a server name outside letters, digits, `.`, `-` exits 2
+  (the hook adapter refuses every call to a server with another name).
 - `optionalMcpServers`: names resolved from `mcpCatalog` in `scripts/lanes/plugin-profiles.json` and
   added to the same file. A name missing from the catalog, or whose definition needs a checkout path
   (`${...}`), is skipped with a note on stderr, not an error. An own `mcpServers` entry wins over a
@@ -503,7 +504,6 @@ link a thread needs and exits 0 only when every line is `PASS`:
 | `skills` | every `skills.json` entry's skill has a `SKILL.md` |
 | `mcp` | every server in `config/mcp_config.json` has its command on PATH, or its URL answers (none configured is a pass: T3 serves its own `t3-code` server to each thread) |
 | `instance` | T3's settings has an enabled `antigravity_<profile>` |
-| `allowlist` | `.t3.instance_narrow` in `~/.himmel/config.json` names it |
 
 A server from `optionalMcpServers` whose command is not on PATH (or whose URL does not answer) is an `INFO mcp` line, not a `FAIL`; a server from `mcpServers` still fails.
 With registry MCP servers, `mcp` also fails when `config/mcp_config.json` is missing or differs from the

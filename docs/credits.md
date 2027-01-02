@@ -61,13 +61,15 @@ How used: installed from the pin, or vendored in-tree where the pin links a vend
 
 ## Standalone skill families
 
-These are the vendored skills outside marketplace plugins, recorded in
+These are the skills outside marketplace plugins, recorded in
 `scripts/docs/licence-records.md`.
-How used: vendored.
+How used: vendored, or fetched from the pin into a Gemini profile of T3 Code.
 
 | Name | Source | Author | Licence | Pin / tracking |
 |---|---|---|---|---|
+| gemini-frontend-design | https://github.com/google-gemini/demolab | Google | Apache-2.0 | cd0c1f8540c0186ec9592af972a0700fa20909d4 |
 | no-comments + comment-sicko | https://github.com/cursor/plugins/tree/main/pstack | Lauren Tan | MIT | 99743e9c151c8537cbbf1f98bb38f34ef3368453 |
+| remotion-create + remotion-render | https://github.com/remotion-dev/skills | Remotion | None declared; Remotion itself is under the Remotion License | 10b5cd071dbddba63e0cf14f651a0dea529eae53 |
 | technical-writing | https://github.com/cursor/plugins/tree/main/pstack | Lauren Tan | MIT | 99743e9c151c8537cbbf1f98bb38f34ef3368453 |
 | test-audit | https://github.com/openclaw/openclaw | OpenClaw Foundation | MIT | 1370643e394f956dfae2e42f43ee030b0072434b |
 | unslop | https://github.com/cursor/plugins/tree/main/pstack | Lauren Tan | MIT | 99743e9c151c8537cbbf1f98bb38f34ef3368453 |

@@ -163,9 +163,9 @@ ${table(pluginRows)}
 
 ## Standalone skill families
 
-These are the vendored skills outside marketplace plugins, recorded in
+These are the skills outside marketplace plugins, recorded in
 \`scripts/docs/licence-records.md\`.
-How used: vendored.
+How used: vendored, or fetched from the pin into a Gemini profile of T3 Code.
 
 ${table(skills)}
 
