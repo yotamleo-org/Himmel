@@ -167,6 +167,10 @@ cp scripts/x/test-foo.sh scripts/x/test-two.sh && git add -A && git commit -qm "
 make silent
 make starting
 mkdir "$t/quick" && printf '#!/bin/sh\nexec /bin/sleep 0.01\n' > "$t/quick/sleep" && chmod +x "$t/quick/sleep" || exit 2
+make locked
+make held
+for w in locked held; do mkdir -p "$t/$w/.git/refs/remotes/origin" && : > "$t/$w/.git/refs/remotes/origin/main.lock" || exit 2; done
+mkdir "$t/unlock" && printf '#!/bin/sh\nrm -f "%s"\nexec /bin/sleep 0.01\n' "$t/locked/.git/refs/remotes/origin/main.lock" > "$t/unlock/sleep" && chmod +x "$t/unlock/sleep" || exit 2
 make long
 echo 'echo 2' | tee -a scripts/vm/boat/boat-run.sh >> scripts/x/bar.sh && git commit -qam "fix(x): $id the other count" -m "$model" || exit 2
 newer=$(git -C "$t/origin.git" commit-tree "main^{tree}" -p main -m newer) && git -C "$t/origin.git" update-ref refs/heads/main "$newer" || exit 2
@@ -174,6 +178,8 @@ runs="long clean secret private lint lintlate lintkilled lintbroke lintclash lin
 [ "$#" != 0 ] || { make busy; runs="$runs busy"; }
 for w in $runs; do run "$w" & done
 run text "$t/badtitle" "$t/badbody" &
+PATH="$t/unlock:$PATH" run locked &
+PATH="$t/quick:$PATH" run held &
 if [ "$#" = 0 ]; then PATH="$t/quick:$PATH" run silent & PATH="$t/quick:$PATH" run starting & fi
 wait
 
@@ -182,6 +188,8 @@ ended clean 0 && told clean GREEN && told clean 'PASS lint' && told clean '1 gre
 told clean 'NOTE lint: ShellCheck waits for a free place, 30 s so far'; say $? "a ShellCheck that waits says so while it waits" clean
 ended long 0 && told long '1 green on a rented machine' && told long 'scripts/x/test-bar.sh (long)' && told long 'scripts/vm/boat/test-boat-run.sh (long)' && told long 'SOME TESTS NOT RUN' && ! told long GREEN; say $? "a long test that is left out is said in the last line" long
 [ -f "$t/clean.at-github" ] && [ ! -s "$t/clean.at-github" ] && printf '%s\n' scripts/vm/boat/test-boat-run.sh scripts/x/test-bar.sh | cmp -s - <(sort "$t/long.at-github"); say $? "the rented machine is told which tests GitHub runs instead" long
+ended locked 0 && told locked GREEN; say $? "a fetch that another worktree blocks for a moment is tried again" locked
+ended held 2 && told held 'cannot fetch main' && ! told held ALLOWED && ! told held GREEN; say $? "a main that cannot be fetched gives no permission" held
 ended secret 1 && told secret 'FAIL secret-scan'; say $? "a change with a made-up secret is refused" secret
 ended private 1 && told private 'FAIL leak-scan'; say $? "a change with a private folder name is refused" private
 ended lint 1 && told lint 'FAIL lint: GitHub will refuse' && told lint 'foo.sh:2: a finding' && ! told lint 'PASS one' && ! told lint 'PASS three' && ! told lint ALLOWED; say $? "a red lint is refused and its finding shown" lint
