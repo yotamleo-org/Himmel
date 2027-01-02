@@ -84,7 +84,7 @@ export type Start = { projects: { name: string; current: boolean; last: string |
 /** What only the operator of an install acts on. The answer for everybody else has none of it. */
 export type OperatorPart = Pick<StatusModel, "asks" | "notReady" | "notes" | "owed">;
 export type StatusModel = {
-  /** The answer without the operator's part: status.operatorView is not on. */
+  /** The answer without the operator's part, as status.operatorView is not on. */
   userView?: true;
   /** null = the state database holds no line of the order of work here. */
   top: Top | null;

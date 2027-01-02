@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # verify: fix
-# mutate: scripts/config-ui/status-reader.ts::      null,
+# mutate: scripts/config-ui/status-reader.ts::      ...(first ? [] : [null]),
 # tools: bun
 # evidence: GET /api/status, served by the real config UI server (Bun, https://bun.com/docs/api/http), answers within one second while GitHub and the open-questions program are still being read, says which of the two, and a failing GitHub still ends as failed
 # not-shown: the page drawn in a browser (the Playwright journey in scripts/config-ui/tests/e2e/status.e2e.ts, https://playwright.dev), a live GitHub and the time of the first look on a station
