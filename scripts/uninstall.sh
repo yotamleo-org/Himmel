@@ -3693,9 +3693,12 @@ remove_if_empty() {
 }
 
 profile_refs() {
-  local t3="${T3CODE_HOME:-$HOME/.t3}/userdata/settings.json" id
+  local t3="${T3CODE_HOME:-$HOME/.t3}/userdata/settings.json" id jobs
   [ ! -e "$t3" ] || cat -- "$t3" || return 1
-  if command -v crontab >/dev/null 2>&1; then crontab -l 2>/dev/null; fi
+  if command -v crontab >/dev/null 2>&1; then
+    jobs="$(crontab -l 2>&1)" || [[ $jobs == *"no crontab for"* ]] || return 1
+    printf '%s\n' "$jobs"
+  fi
   if command -v atq >/dev/null 2>&1; then
     atq 2>/dev/null | while read -r id _; do at -c "$id" 2>/dev/null; done
   fi
@@ -3706,7 +3709,7 @@ remove_profile_files() {
   local base="$1" refs dir name f sum
   [ -d "$base" ] && [ ! -L "$base" ] || return 0
   if ! refs="$(profile_refs)"; then
-    name_kept "$base — T3 Code's settings could not be read, so its files may still be in use"
+    name_kept "$base — T3 Code's settings or your planned jobs could not be read, so its files may still be in use"
     return 0
   fi
   remove_own_file "$base/.gc-stamp"
@@ -3721,8 +3724,7 @@ remove_profile_files() {
       [ -f "$f" ] && [ ! -L "$f" ] || continue
       if [[ $f =~ \.json\.(tmp\.[0-9]+|[0-9]+\.new)$ ]]; then remove_own_file "$f"; continue; fi
       [ "${f%.json}" != "$f" ] || continue
-      sum="$(prov_sha_file "$f" 2>/dev/null)" || sum=""
-      if [ -z "$sum" ]; then name_kept "$f — it could not be compared with what himmel wrote"
+      if ! sum="$(prov_sha_file "$f")"; then name_kept "$f — it could not be compared with what himmel wrote"
       elif [ "${sum:0:12}" = "${name#mcp-}" ]; then remove_own_file "$f"
       else name_kept "$f — it is not what himmel wrote there"; fi
     done
@@ -3811,7 +3813,9 @@ else
       remove_if_empty "$_reap.d"
     fi
     remove_own_file "${_reap%/*}/state/tmp-reap-last.json"
-    if command -v crontab >/dev/null 2>&1 && grep -qE '# HIMMEL-TmpReap[[:space:]]*$' <<<"$(crontab -l 2>/dev/null)"; then
+    _cron_left=""
+    if command -v crontab >/dev/null 2>&1; then _cron_left="$(crontab -l 2>&1)"; fi
+    if grep -qE '# HIMMEL-TmpReap[[:space:]]*$' <<<"$_cron_left"; then
       echo "  kept: $_htmp/locks/tmp-reap-cadence.lock — the hourly cleaner is still in your crontab and uses it"
     else
       remove_own_file "$_htmp/locks/tmp-reap-cadence.lock"

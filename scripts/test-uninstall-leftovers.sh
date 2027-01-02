@@ -120,8 +120,36 @@ if install_and_uninstall own_leftovers; then
   else bad "a: the shared caches are not named"; fi
 fi
 
+record_folder() {
+  ( . "$R/scripts/lib/provenance.sh"
+    prov_begin --writer himmelctl -- seed >/dev/null
+    prov_record append line "$phi" --unit "$1" --post-text "$1" --scope user --class state --field "file_created=$2" >/dev/null
+    prov_end ok >/dev/null ) || exit 1
+}
+folder_list() {
+  phi="$HOME/.config/claude-glm/phi-roots"
+  mkdir -p "${phi%/*}" || exit 1
+}
+uninstall_again() {
+  ( cd "$X/home/proj" && env HOME="$X/home" HIMMEL_UNINSTALL_REAL_HOME=1 bash "$R/scripts/uninstall.sh" --yes --skip-tasks </dev/null ) > "$X/un2.out" 2>&1 \
+    || bad "second uninstall: $(tail -n 8 "$X/un2.out")"
+}
+
+shared_list() {
+  folder_list
+  printf '%s\n' "$X/mine" "$X/own vault" "$X/changed/" > "$phi"
+  chmod 640 "$phi"
+  record_folder "$X/own vault" false
+  record_folder "$X/changed" false
+}
+own_list() {
+  folder_list
+  printf '%s\n' "$X/vault" > "$phi"
+  record_folder "$X/vault" true
+}
 foreign_files() {
   own_leftovers
+  shared_list
   printf 'mine\n' > "$X/home/proj/scripts/hooks/mine.sh"
   printf 'mine\n' > "$HOME/.himmel/cache/mine.txt"
   printf 'mine\n' > "$HOME/.local/state/himmel/mine.txt"
@@ -186,50 +214,16 @@ if install_and_uninstall foreign_files; then
   if grep -qF -- "- $profile_edited" <<<"$closing" && grep -qF -- "- ${profile_t3%/*}" <<<"$closing"; then
     ok "b: both are named at the end"
   else bad "b: not named at the end: $closing"; fi
-fi
-
-record_folder() {
-  ( . "$R/scripts/lib/provenance.sh"
-    prov_begin --writer himmelctl -- seed >/dev/null
-    prov_record append line "$phi" --unit "$1" --post-text "$1" --scope user --class state --field "file_created=$2" >/dev/null
-    prov_end ok >/dev/null ) || exit 1
-}
-folder_list() {
-  phi="$HOME/.config/claude-glm/phi-roots"
-  mkdir -p "${phi%/*}" || exit 1
-}
-uninstall_again() {
-  ( cd "$X/home/proj" && env HOME="$X/home" HIMMEL_UNINSTALL_REAL_HOME=1 bash "$R/scripts/uninstall.sh" --yes --skip-tasks </dev/null ) > "$X/un2.out" 2>&1 \
-    || bad "second uninstall: $(tail -n 8 "$X/un2.out")"
-}
-
-shared_list() {
-  folder_list
-  printf '%s\n' "$X/mine" "$X/own vault" "$X/changed/" > "$phi"
-  chmod 640 "$phi"
-  record_folder "$X/own vault" false
-  record_folder "$X/changed" false
-}
-new_case
-if install_and_uninstall shared_list; then
-  if [ "$(cat "$phi")" = "$X/mine"$'\n'"$X/changed/" ]; then ok "g: only the line setup added to the protected folders goes"
-  else bad "g: the list is now: $(cat "$phi")"; fi
-  if grep -qF -- "- $phi" <<<"$(sed -n '/^NOT touched/,$p' "$X/un.out")"; then ok "g: a line the user changed is named at the end"
-  else bad "g: the changed line is not named"; fi
-  if [ -n "$(find "$phi" -perm 640)" ]; then ok "g: the list keeps its rights"; else bad "g: the rights of the list changed"; fi
+  if [ "$(cat "$phi")" = "$X/mine"$'\n'"$X/changed/" ]; then ok "b: only the line setup added to the protected folders goes"
+  else bad "b: the list is now: $(cat "$phi")"; fi
+  if grep -qF -- "- $phi" <<<"$(sed -n '/^NOT touched/,$p' "$X/un.out")"; then ok "b: a line the user changed is named at the end"
+  else bad "b: the changed line is not named"; fi
+  if [ -n "$(find "$phi" -perm 640)" ]; then ok "b: the list keeps its rights"; else bad "b: the rights of the list changed"; fi
   printf '%s\n' "$X/own vault" >> "$phi"
   uninstall_again
-  if grep -qxF "$X/own vault" "$phi"; then ok "g: a line the user wrote after the uninstall stays"
-  else bad "g: a second uninstall took the user's line"; fi
+  if grep -qxF "$X/own vault" "$phi"; then ok "b: a line the user wrote after the uninstall stays"
+  else bad "b: a second uninstall took the user's line"; fi
 fi
-
-own_list() {
-  folder_list
-  printf '%s\n' "$X/vault" > "$phi"
-  record_folder "$X/vault" true
-}
-new_case
-if install_and_uninstall own_list; then gone "h: a list that himmel made goes when nothing else is in it" "$phi"; fi
 
 unrecorded_list() {
   folder_list
@@ -244,8 +238,12 @@ fi
 
 hourly_cleaner() {
   own_leftovers
+  own_list
   mkdir -p "$X/cron-bin"
-  printf '#!/bin/sh\n[ "$1" = -l ] && echo "17 * * * * clean # HIMMEL-TmpReap"\n' > "$X/cron-bin/crontab"
+  cat > "$X/cron-bin/crontab" <<'EOF'
+#!/bin/sh
+[ "$1" = -l ] && echo "17 * * * * clean # HIMMEL-TmpReap"
+EOF
   chmod +x "$X/cron-bin/crontab"
   STUB_BIN="$X/cron-bin"
 }
@@ -254,6 +252,7 @@ if install_and_uninstall hourly_cleaner; then
   [ "$un_rc" -eq 0 ] || bad "j: uninstall rc $un_rc: $(tail -n 8 "$X/un.out")"
   there "j: a cleaner that stays in the crontab keeps its lock file" "$HOME/himmel_tmp/locks/tmp-reap-cadence.lock"
   gone "j: the cleaner's log still goes" "$HOME/.himmel/tmp-reap.log"
+  gone "j: a list that himmel made goes when nothing else is in it" "$phi"
 fi
 STUB_BIN=""
 
