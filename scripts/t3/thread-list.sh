@@ -549,8 +549,8 @@ def every_thread(con):
     unfinished = ACTIVE + ("queued", "waiting")
     return con.execute(
         THREADS + "WHERE deleted_at IS NULL AND ((archived_at IS NULL AND " + UNSETTLED + ") OR thread_id IN "
-        "(SELECT thread_id FROM orchestration_v2_projection_runs WHERE status IN (" + ",".join("?" * len(unfinished)) + ")))",
-        unfinished).fetchall()
+        "(SELECT thread_id FROM orchestration_v2_projection_runs WHERE status IN (" + ",".join("?" * len(unfinished)) + "))) "
+        "ORDER BY updated_at DESC, thread_id", unfinished).fetchall()
 
 
 def census(con, rows):
@@ -744,8 +744,10 @@ def record(con, tid):
 
 def open_threads(con):
     out = {}
-    for t in census(con, every_thread(con)):
-        for name in sorted({used for used, session in t["usedInstances"] if session == t["threadId"]}):
+    rows = every_thread(con)
+    for t, (tid, _, _, _, payload) in zip(census(con, rows), rows):
+        used = t["usedInstances"] if is_working(t) else used_instances(tid, json.loads(payload), [], [], [])[0]
+        for name in sorted({name for name, session in used if session == tid}):
             out.setdefault(name, []).append("%s (%s)" % (t["title"], t["threadId"]))
     return {"instances": out}
 
