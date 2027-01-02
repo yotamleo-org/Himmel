@@ -120,12 +120,12 @@ write_yml_embed() {
     else
         printf 'models:\n  embed: %s\n' "$uri" >"$tmp" || return 1
     fi
-    jina_gate_ok "$tmp" "$db" "$rw" || { rm -f "$tmp"; return 2; }
+    egress_gate_ok "$tmp" "$db" "$rw" || { rm -f "$tmp"; return 2; }
     # prim-ok: after the index swap, publish the validated stage without atomic_write's second allocation.
     mv -f "$tmp" "$file"
 }
 
-jina_gate_ok() {
+egress_gate_ok() {
     local remote=0
     case "${QMD_EMBED_MODEL:-}${QMD_RERANK_MODEL:-}${QMD_GENERATE_MODEL:-}" in *openai:*) remote=1 ;; esac
     if [ "$remote" -eq 0 ] && ! grep -Eqs '^[^#]*(openai:|\\)' "$1"; then return 0; fi
