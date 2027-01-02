@@ -30,7 +30,7 @@ import { parseFrozen } from './version-freeze.js';
 import { specSignerPolicy } from '../../../lib/policy.mjs';
 import { coreCheckBatch, coreGroupLines, loadCoreInputs } from './core-check.js';
 import {
-  ack, apply, bucketCheck, chainFault, clearProposedLabels, coreBypass, coreSnapshot, declare, decisionWords, fold, FORK_LOGS, type ForkLog, freeze, operatorFence, JudgeReplyError, LIVE_LOOKUP_MS, LIVE_READS, leaseAcquire, leaseRelease, operatorDecision, outOfVersion, repin, repairFork, repinReview, pinCheck, OUT_OF_VERSION_MS, PLACEHOLDER, PULL_MAX, pull, readMirror, releaseForProject, reopen, request as releaseRequest, requestWithWords, reviewed, rmRun, rmRunSummary, signSpec, specCheck, specReview, standing, state, takeover, withdraw,
+  ack, apply, bucketCheck, chainFault, clearProposedLabels, coreBypass, coreSnapshot, declare, decisionWords, fold, FORK_LOGS, type ForkLog, freeze, operatorFence, LIVE_LOOKUP_MS, LIVE_READS, leaseAcquire, leaseRelease, operatorDecision, outOfVersion, repin, repairFork, repinReview, pinCheck, OUT_OF_VERSION_MS, PLACEHOLDER, PULL_MAX, pull, readMirror, releaseForProject, reopen, request as releaseRequest, requestWithWords, reviewed, rmRun, rmRunSummary, signSpec, specCheck, specReview, standing, state, takeover, withdraw,
   type ApprovalAlert, type Ctx, type FoldItem, type JiraPort, type Judge, type RunRecord, type StateOut,
 } from '../release/engine.js';
 import { allowance, allowanceStatus, anchorOnly, AnchorError } from '../release/allowance.js';

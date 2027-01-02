@@ -108,9 +108,9 @@ mkdir -p "$tmp/v3b" "$tmp/v3c"
 echo "www.youtube.com/watch?v=$VID skip=local-headless" >"$tmp/v3b/.harvest-backends"
 helper --vault "$tmp/v3b" --from-html "$FIX/watch.html" >/dev/null
 assert "exact-video skip rule still denies with the hl pin" 7 "$?"
-echo "www.youtube.com/watch?v=$VID only=jina" >"$tmp/v3c/.harvest-backends"
+echo "www.youtube.com/watch?v=$VID only=firecrawl" >"$tmp/v3c/.harvest-backends"
 helper --vault "$tmp/v3c" --from-html "$FIX/watch.html" >/dev/null
-assert "exact-video only=jina rule still denies with the hl pin" 7 "$?"
+assert "exact-video only=firecrawl rule still denies with the hl pin" 7 "$?"
 mkdir -p "$tmp/v3d"
 echo "youtube.com skip=local-headless" >"$tmp/v3d/.harvest-backends"
 helper --vault "$tmp/v3d" --from-html "$FIX/watch.html" >/dev/null

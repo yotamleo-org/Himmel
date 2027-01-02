@@ -35,6 +35,10 @@ for s in $SKILLS; do
   [ "$s" = judge ] || same "$OURS/$s/SKILL.md" "$P/.agents/skills/$s/SKILL.md" "$s is where Codex and Antigravity look"
 done
 same "$X/mine" "$P/.agents/skills/judge/SKILL.md" "the user's own skill of the same name stays"
+for place in .claude .agents; do
+  lead="$P/$place/skills/lead/SKILL.md"
+  if [[ "$(grep '^description:' "$lead")" == *"while I am away"* ]] && grep -q '^## While the user is away$' "$lead" && grep -q 'himmelctl ticket list' "$lead"; then ok "$place: the lead covers the time the user is away"; else bad "$place: the lead does not cover the time the user is away"; fi
+done
 if grep -q 'kept .agents/skills/judge/SKILL.md: it is your own' "$X/adopt.out"; then ok "the install says that it kept it"; else bad "the install does not say that it kept the user's skill"; fi
 found="$(cd "$X/home" && find . -path ./proj -prune -o -name SKILL.md -print | grep -E '/(lead|worker|reader|judge)/')"
 if [ -z "$found" ]; then ok "nothing is placed in the home folder"; else bad "in the home folder: $found"; fi

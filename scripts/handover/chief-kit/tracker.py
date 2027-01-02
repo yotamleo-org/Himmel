@@ -1034,7 +1034,7 @@ def note_title(rel):
 def grep_index():
     """key -> [(rel, nkeys)] over the handover tree; dump-like files (>25 keys) are skipped."""
     idx = {}
-    for dp, dn, fn in os.walk(HANDOVERS):
+    for dp, _dn, fn in os.walk(HANDOVERS):
         if skip_re().search(dp + '/'):
             continue
         for f in fn:
@@ -1302,9 +1302,9 @@ def open_prs(path, repo):
                 gh_read_argv() + ['pr', 'list', '--repo', repo, '--state', 'open', '--limit', '300',
                                   '--json', 'number,title,headRefName,headRefOid,isDraft,statusCheckRollup'],
                 capture_output=True, text=True, timeout=60, check=True, env=quiet_gh_env()).stdout)
-    except (OSError, ValueError, subprocess.SubprocessError):
+    except (OSError, ValueError, subprocess.SubprocessError) as err:
         if path:
-            raise SystemExit('tracker: --prs-file %s is unreadable' % path)
+            raise SystemExit('tracker: --prs-file %s is unreadable' % path) from err
         return None
     out = {}
     for pr in prs:
@@ -2185,8 +2185,8 @@ def main():
         try:
             chains = json.load(open(a.chains_file, encoding='utf-8')) if a.chains_file else []
             chains_mtime = os.path.getmtime(a.chains_file) if a.chains_file else None
-        except (OSError, ValueError):
-            raise SystemExit('tracker: --chains-file %s is unreadable' % a.chains_file)
+        except (OSError, ValueError) as err:
+            raise SystemExit('tracker: --chains-file %s is unreadable' % a.chains_file) from err
         drain = ' '.join(c['drain'] for c in chains if isinstance(c, dict) and isinstance(c.get('drain'), str) and 'steps' not in c)
         chains = [c for c in chains if not (isinstance(c, dict) and 'drain' in c and 'steps' not in c)]
         repo = a.repo or origin_repo()
@@ -2363,7 +2363,7 @@ def main():
         if p['kind'] in ('focus', 'future'):
             d.update(BN=[], BOP=None, BUN=None, ACT={})
         blob = json.dumps(d, separators=(',', ':'), ensure_ascii=False).replace('<', '\\u003c')
-        html = re.sub(r'__DATA__|__KANBAN__', lambda m: blob if m.group(0) == '__DATA__' else p['kb'], TEMPLATE)
+        html = re.sub(r'__DATA__|__KANBAN__', lambda m, blob=blob, p=p: blob if m.group(0) == '__DATA__' else p['kb'], TEMPLATE)
         os.makedirs(os.path.dirname(p['path']), exist_ok=True)
         open(p['path'], 'w', encoding='utf-8').write(html)
         if p['path'] == OUT:
