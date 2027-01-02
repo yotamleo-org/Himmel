@@ -739,7 +739,7 @@ _suite_sem_decide_lock() {
     _SQ_DLOCK=0
     while [ "$i" -lt 50 ]; do
         i=$((i + 1))
-        if _suite_sem_claim "$lock"; then  # prim-ok: the decision section mutates this shell's globals, which with_lock's subshell cannot, and it needs a bounded stale reclaim
+        if _suite_sem_claim "$lock"; then
             _SQ_DLOCK=1
             printf 'pid=%s\nidentity=%s\n' "$$" "$_SQ_ID" >"$lock/owner" 2>/dev/null || true
             return 0
@@ -859,7 +859,6 @@ _suite_sem_note_grant() {
         cnt="$newcount $_SQ_OLDEST"
     fi
     tmp="$q/.streak.$_SQ_NONCE"
-    # prim-ok: the streak commit must be one rename of a nonce-named file, with a fault degrading the grant
     if ! { printf '%s\n' "$cnt" >"$tmp" && mv -f "$tmp" "$q/streak"; } 2>/dev/null; then
         rm -f "$tmp" 2>/dev/null
         _suite_sem_degrade 'streak commit failed'

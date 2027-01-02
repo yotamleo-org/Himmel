@@ -91,7 +91,6 @@ shared_branch_lock_acquire() {
     _sbl_a_lockroot="$(dirname "$_sbl_a_lockdir")"
     mkdir -p "$_sbl_a_lockroot" 2>/dev/null
 
-    # prim-ok: non-blocking acquire that the lock dir itself holds until a later release call (rc 11 when held, rc 2 on a real mkdir error); with_lock scopes a lock to one command.
     if _sbl_a_mkerr="$(mkdir "$_sbl_a_lockdir" 2>&1 && claim_file "$_sbl_a_lockdir/owner.json" 2>&1)"; then
         _sbl_a_now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
         _sbl_a_holder_pid="${SHARED_BRANCH_LOCK_HOLDER_PID:-$$}"

@@ -352,7 +352,6 @@ else
     exit 2
   fi
   chmod +x "$REPLACE_TMP"
-  # prim-ok: the staged binary is already chmod +x before the rename; atomic_write publishes mktemp's 0600, which would break the live path
   if ! mv -f "$REPLACE_TMP" "$RTK_BIN_PATH" 2>/dev/null; then
     echo "upgrade-rtk: atomic replace of $RTK_BIN_PATH failed -- restoring the pre-upgrade backup." >&2
     rm -f "$REPLACE_TMP" 2>/dev/null
