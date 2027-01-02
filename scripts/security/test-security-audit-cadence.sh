@@ -325,20 +325,36 @@ class Audit(unittest.TestCase):
         self.assertIn('New: 0; Closed: 0; Moved: 1', self.report())
         self.assertEqual(self.alerts(), 1)
 
-    # A new code finding rings once, a medium one too, and a package finding only from high on.
-    def test_medium_code_finding_rings_once(self):
+    # A medium finding rings nobody, until the second model calls it a danger; then it rings once, like a high one.
+    def test_medium_code_finding_rings_only_as_a_danger(self):
         self.scan(10)
         self.run_once()
         self.scan(11, ('id-1', 'src/a.js', 9, 'warning'))
         self.run_once()
-        self.assertEqual(self.alerts(), 1)
-        self.scan(12, ('id-1', 'src/a.js', 9, 'warning'))
-        self.run_once()
-        self.assertEqual(self.alerts(), 1)
+        self.assertEqual(self.alerts(), 0)
+        kept = self.root / '.himmel/state/snyk-scan/medium.json'
+        kept.parent.mkdir(parents=True)
+        kept.write_text(json.dumps({'last': '2026-10-12', 'seen': {'id-1 mark': {'verdict': 'danger'}}}))
+        for day in (12, 13):
+            self.scan(day, ('id-1', 'src/a.js', 9, 'warning'))
+            self.run_once()
+            self.assertEqual(self.alerts(), 1)
         self.export(rows=[('project', 'src/b.py', '9', 'CWE-79', 'medium', 'open')])
         self.run_once()
         self.assertIn('New: 1; Closed: 0', self.report())
         self.assertEqual(self.alerts(), 1)
+
+    # A damaged file of the second model's answers hides no high finding.
+    def test_damaged_answers_hide_no_high_finding(self):
+        self.scan(10)
+        self.run_once()
+        kept = self.root / '.himmel/state/snyk-scan/medium.json'
+        kept.parent.mkdir(parents=True)
+        for day, damaged in ((11, '{'), (12, '{}'), (13, '[]')):
+            kept.write_text(damaged)
+            self.scan(day, (f'id-{day}', f'src/{day}.js', 9, 'error'))
+            self.assertIn('WARN snyk-code: medium.json cannot be read', self.run_once())
+            self.assertEqual(self.alerts(), day - 10)
 
     # A report that holds only the code part says nothing about packages: none closes, and none is new when they are read again.
     def test_code_only_report_keeps_packages(self):
@@ -360,10 +376,10 @@ class Audit(unittest.TestCase):
     def test_moved_line_promoted(self):
         self.scan(10, ('id-1', 'src/a.js', 9, 'warning'))
         self.run_once()
-        self.assertEqual(self.alerts(), 1)
+        self.assertEqual(self.alerts(), 0)
         self.scan(11, ('id-1', 'src/a.js', 14, 'error'))
         self.run_once()
-        self.assertEqual(self.alerts(), 2)
+        self.assertEqual(self.alerts(), 1)
 
     # So does one that became worse while it moved onto the line of one that was as bad before.
     def test_promoted_onto_another(self):

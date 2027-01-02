@@ -377,7 +377,6 @@ step_of() {
     END { if (hit) printf "%s", buf }'
 }
 unquote() { sed -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'$//"; }
-nodecond="!(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false')"
 other=$(job_block other-js-suites)
 parts=$(sed -n 's/^        pkg: \[\(.*\)\]$/\1/p' <<< "$other" | tr ',' ' ')
 for pair in api:api bun:api judge:judge claude-hud:plugins statechart:plugins; do
@@ -415,11 +414,6 @@ for job in lanes-and-trust-suites observability-and-himmelctl-suites; do
   ldests=$(job_block "$job" | grep -oE -- '--test-reporter-destination=("[^"]*"|[^ ]+)' | sed 's/^[^=]*=//' | unquote | grep -vx stdout)
   if [ -n "$ldests" ] && [ -z "$(sort <<< "$ldests" | uniq -d)" ]; then ok "W1 $job: node --test destinations are pairwise distinct"
   else bad "W1 $job: node --test destinations missing or shared: $(sort <<< "$ldests" | uniq -d | tr '\n' ' ')"; fi
-done
-for s in 'mkdir -p "$RUNNER_TEMP/js-suite-report"' 'scripts/ci/js-suite-manifest.mjs'; do
-  st=$(step_of node-suites "$s")
-  if grep -qF "$nodecond" <<< "$st"; then ok "W1 node-suites: the step holding '$s' carries the run_node_suites condition"
-  else bad "W1 node-suites: the step holding '$s' lacks the run_node_suites condition"; fi
 done
 tstep=$(step_of node-suites 'outputFile.json=')
 if grep -qF 'npm test -- ' <<< "$tstep"; then ok "W1 node-suites: an npm test step writes the report"
@@ -628,7 +622,7 @@ else bad "W4 Bun split coverage or manifest execution failed"; fi
 
 m12_if() { sed -n 's/^[[:space:]]*\(- \)\{0,1\}if:[[:space:]]*//p' <<< "$1" | head -n 1; }
 m12_lines() { job_block node-suites | grep -F -- "$1" | grep -F -- "$2"; }
-m12_gate() { printf "\${{ matrix.pkg == '%s' && !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}" "$1"; }
+m12_gate() { printf "\${{ matrix.pkg == '%s' }}" "$1"; }
 lm_pkg="$ROOT/marketplace/plugins/luna-mcp/package.json"
 lm_test=$(node -p "require('$lm_pkg').scripts.test" 2>/dev/null) || lm_test=""
 if [ "$lm_test" = 'node --test dist/tests/*.test.js && bash tests/test-luna-mcp.sh' ]; then ok "M12a: the luna-mcp test script is the one the job mirrors"
@@ -645,24 +639,24 @@ else bad "M12d: want one run line writing manifest-js-node-suites-luna-mcp.txt, 
 want_lm=$(m12_gate luna-mcp)
 for needle in 'node_modules/.bin/tsc --sourceMap' '--label node-suites/luna-mcp -- node --test' '--label node-suites/luna-mcp-shell'; do
   got=$(m12_if "$(step_of node-suites "$needle")")
-  if [ "$got" = "$want_lm" ]; then ok "M12e: the step holding '$needle' runs only for luna-mcp when run_node_suites is not false"
+  if [ "$got" = "$want_lm" ]; then ok "M12e: the step holding '$needle' runs only for luna-mcp"
   else bad "M12e: the step holding '$needle' has if [$got], want [$want_lm]"; fi
 done
 dstep=$(step_of node-suites 'manifest-js-node-suites-luna-mcp.txt')
-if grep -qF '!cancelled()' <<< "$(m12_if "$dstep")" && grep -qF "matrix.pkg == 'luna-mcp'" <<< "$(m12_if "$dstep")" && grep -qF "$nodecond" <<< "$(m12_if "$dstep")" \
+if grep -qF '!cancelled()' <<< "$(m12_if "$dstep")" && grep -qF "matrix.pkg == 'luna-mcp'" <<< "$(m12_if "$dstep")" \
    && grep -qF '|| echo "::warning title=js-suite-manifest::the writer failed, so these suites go local"' <<< "$dstep"; then
-  ok "M12f: the luna-mcp manifest step runs for luna-mcp under !cancelled() and the gate, and ends in || echo ::warning"
+  ok "M12f: the luna-mcp manifest step runs for luna-mcp under !cancelled(), and ends in || echo ::warning"
 else bad "M12f: the luna-mcp manifest step lacks its guard or its || echo ::warning tail: [$dstep]"; fi
 rep_dest=$(grep -oE -- '--test-reporter-destination="[^"]*node-luna-mcp\.jsonl"' <<< "$b_line" | head -n 1 | sed 's/^[^=]*=//' | unquote)
 rep_read=$(grep -oE -- '--report node ("[^"]*"|[^ ]+)' <<< "$d_line" | sed 's/^--report node //' | unquote)
 if [ -n "$rep_dest" ] && [ "$rep_dest" = "$rep_read" ]; then ok "M12g: the manifest reads the report path the node --test step writes"
 else bad "M12g: report destination [$rep_dest] differs from the manifest's --report path [$rep_read]"; fi
 ustep=$(step_of node-suites 'name: js-suite-manifest-node-suites-${{ matrix.pkg }}')
-want_up="\${{ !cancelled() && $nodecond }}"
+want_up="\${{ !cancelled() }}"
 if [ "$(m12_if "$ustep")" = "$want_up" ] && grep -qxF '          path: js-suite-manifest/' <<< "$ustep"; then
   ok "M12i: the manifest upload step runs for every package of the matrix"
 else bad "M12i: the manifest upload step has if [$(m12_if "$ustep")] or lost its path: [$ustep]"; fi
-for row in "node-suites|readiness-adapter|!cancelled() && matrix.pkg == 'jira' && $nodecond" \
+for row in "node-suites|readiness-adapter|!cancelled() && matrix.pkg == 'jira'" \
     'lanes-and-trust-suites|trust|!cancelled()' 'lanes-and-trust-suites|where-are-we|!cancelled()' \
     'lanes-and-trust-suites|lessons|!cancelled()' 'observability-and-himmelctl-suites|himmelctl|!cancelled()'; do
   IFS='|' read -r job label cond <<< "$row"

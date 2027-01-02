@@ -81,7 +81,9 @@ _load_dotenv_conf_only() {
         unset "$_lc_key" 2>/dev/null || true
         [ "$(_himmel_key_class "$_lc_key")" != policy ] || _lc_pol[${#_lc_pol[@]}]="$_lc_key"
     done
-    if ! _lc_found=$(_himmel_config_layers "$@"); then
+    local _ld_pending=("$@") _ld_station_jira=0
+    _himmel_own_jira || return 0
+    if ! _lc_found=$(_himmel_config_layers "${_ld_pending[@]}"); then
         printf 'himmel: ~/.himmel/config.json is unreadable; its policy keys stay unset\n' >&2
     fi
     while IFS= read -r _lc_line; do
@@ -112,6 +114,8 @@ _load_dotenv_layers() {
         fi
     done
     [ "${#_ld_pending[@]}" -gt 0 ] || return 0
+    local _ld_station_jira=0
+    _himmel_own_jira || return 0
 
     if declare -F _himmel_config_layers >/dev/null 2>&1; then
         local _ld_found _ld_rest=()
@@ -306,7 +310,7 @@ _himmel_project_scope() {
     case "$1" in
         CR_PROFILE|CR_CLAUDE_AGENTS|TICKET_ID_REQUIRED|TICKET_ID_PATTERN|\
         TICKET_ID_EXEMPT_AUTHORS|TRACKER|CONVENTIONAL_COMMITS|JIRA_PROJECT_KEY|JIRA_PROJECTS|\
-        HIMMEL_DOC_FRESHNESS|HIMMEL_MINERVA_GATE)
+        JIRA_BASE_URL|JIRA_EMAIL|HIMMEL_DOC_FRESHNESS|HIMMEL_MINERVA_GATE)
             return 0 ;;
     esac
     return 1
@@ -383,6 +387,41 @@ _himmel_project_conf_own() {
         return 0
     fi
     printf '%s' "$_po_file.local"
+}
+
+_himmel_own_jira() {
+    local _oj_key _oj_shared _oj_file _oj_line _oj_own=0 _oj_rest=()
+    for _oj_key in "${_ld_pending[@]}"; do
+        case "$_oj_key" in JIRA_BASE_URL|JIRA_EMAIL|JIRA_API_TOKEN|CONFLUENCE_API_TOKEN) _oj_own=1 ;; esac
+    done
+    [ "$_oj_own" = 1 ] || return 0
+    _oj_own=0
+    _oj_shared=$(_himmel_project_conf)
+    for _oj_file in "$(_himmel_project_conf_own "$_oj_shared")" "$_oj_shared"; do
+        [ -n "$_oj_file" ] && [ -f "$_oj_file" ] || continue
+        while IFS= read -r _oj_line; do
+            [ -z "$(_load_dotenv_trim "${_oj_line#*=}")" ] || _oj_own=1
+        done < <(_load_dotenv_extract "$_oj_file" JIRA_BASE_URL JIRA_EMAIL)
+    done
+    if [ "$_oj_own" = 0 ]; then
+        _ld_station_jira=1
+        return 0
+    fi
+    for _oj_key in "${_ld_pending[@]}"; do
+        case "$_oj_key" in
+            JIRA_API_TOKEN|CONFLUENCE_API_TOKEN)
+                printf 'himmel: %s is not loaded: this project names a Jira of its own, and only the jira command uses its key\n' "$_oj_key" >&2
+                continue ;;
+            JIRA_BASE_URL|JIRA_EMAIL)
+                if [ -n "${JIRA_API_TOKEN:-}${CONFLUENCE_API_TOKEN:-}" ]; then
+                    printf 'himmel: %s is not loaded: this project names a Jira of its own, and the key in the environment may belong to another one\n' "$_oj_key" >&2
+                    continue
+                fi ;;
+        esac
+        _oj_rest[${#_oj_rest[@]}]="$_oj_key"
+    done
+    [ "${#_oj_rest[@]}" -gt 0 ] || return 1
+    _ld_pending=("${_oj_rest[@]}")
 }
 
 _himmel_policy_strict() {
@@ -500,6 +539,7 @@ _himmel_config_layers() {
             config)
                 ! _himmel_env_only_key "$_hc_key" || continue
                 _hc_cfg[${#_hc_cfg[@]}]="$_hc_key"
+                case "${_ld_station_jira:-0}$_hc_key" in 1JIRA_BASE_URL|1JIRA_EMAIL) continue ;; esac
                 if _himmel_project_scope "$_hc_key"; then
                     _hc_proj[${#_hc_proj[@]}]="$_hc_key"
                 fi

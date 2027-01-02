@@ -94,6 +94,20 @@ luna_check_heartbeats() {
     done
 }
 
+luna_check_night_code_scan() {
+    local id=C159-night-code-scan runner="${HOME:-}/.claude/snyk-scan-cadence/snyk-scan-cadence.sh" f ok_ts since age
+    grep -qs -- '--nightly' "$runner" || { emit OK "$id" "the nightly code scan is not switched on here"; return; }
+    f="$(_luna_jobs_dir)/snyk-scan.json"
+    ok_ts=$(_luna_job_field "$f" last_success_ts)
+    since="${ok_ts:-$(date -r "$runner" +%s)}"
+    age=$(($(_luna_now) - since))
+    if [ "$age" -gt $((36 * 3600)) ]; then
+        emit WARN "$id" "no code scan has finished for $(_luna_hours "$age") (limit 36h), so new findings are not known" "tail -n 40 ~/.claude/snyk-scan-cadence/snyk-scan-cadence.log"
+    else
+        emit OK "$id" "the last code scan finished or was switched on $(_luna_hours "$age") ago"
+    fi
+}
+
 luna_check_clip_relevance() {
     command -v jq >/dev/null 2>&1 || { emit INFO C135-luna-clip-relevance "jq missing — job status file not read"; return; }
     local f now rc status err run_ts age fix here=0

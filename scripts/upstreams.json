@@ -1,5 +1,5 @@
 {
-  "_comment": "Fleet-wide registry of carried upstreams for scripts/check-plugin-drift.sh. Covers the remaining shipped fleet. Each entry names a TRUE upstream and how to detect that it has advanced past what himmel carries, so the goal state 'always sync + additive' (fork deltas stay strictly additive on a current upstream base) is observable. Two detection kinds, each a discriminated union on `kind`: (1) commit_head — compare a local commit to the tracked repo's default-branch HEAD. `mode: pin` takes the commit from `pinned_commit` (full or short SHA; short is resolved via gh). `mode: checkout` takes it from a local git checkout at `checkout_path` ($VAR/${VAR} expanded cross-platform by the script's python emitter; absent checkout -> UNCHECKED, never drift). Use `pin` for vendored copies (the dir is NOT a git checkout of upstream — claude-hud) and `checkout` for editable/installed git checkouts. (2) tag_release — compare a local version to the tracked repo's latest STABLE version tag (highest semver via sort -V, prereleases excluded — same discipline as the qmd fork override). `mode: base` takes the version from `synced_base` (a recorded literal). `mode: probe` runs `version_command` (simple space-separated tokens) and extracts the version via `version_regex` (a pattern matching the bare version, e.g. `[0-9]+\\\\.[0-9]+\\\\.[0-9]+[0-9A-Za-z.-]*`; no capture group — grep -oE prints the whole match). Use `probe` for installed binaries/CLIs whose version is only knowable by running them (rtk). A `mode: base` entry MAY additionally declare `version_pin` — `{file, template}`, where `template` is a LITERAL string carrying a `{version}` placeholder that occurs EXACTLY ONCE in `file` (e.g. `SOME_VERSION:-{version}` in a script that installs the tool). That field is what makes the entry AUTO-BUMPABLE by scripts/upstreams/apply-drift-bump.sh (the nightly drift-fix cadence): the bumper rewrites the in-repo pin literal and `synced_base` together, so the two can never diverge. A `mode: probe` entry has no in-repo pin at all — its drift is repaired by upgrading the INSTALLED tool on this machine, so it MAY instead declare `upgrade` — `{command, unattended, note}`, where `command` is an argv ARRAY (never a shell string: no shell means no injection surface) run from the repo root. `scripts/upstreams/apply-tool-upgrade.sh` runs it, then re-probes and requires the version to have STRICTLY advanced — a command that exits 0 without moving the version is a failure, not a success. `unattended` is the policy gate the nightly cadence enforces structurally: the cadence always passes `--unattended`, which refuses any entry not marked `unattended: true`, so a Tier B tool (rtk) keeps a working one-command upgrader while still requiring an operator to pull the trigger. An entry WITHOUT `version_pin` (base) or `upgrade` (probe) is reported SKIP (manual) and never touched — that is deliberate for qmd, whose in-repo pin is a fork SHA (`_qmd_fork_ref`), not a version: moving its `synced_base` alone would flip the guard to CURRENT while the fork sits unrebased, laundering the very signal the entry exists to raise. `tier` is informational only (A=proactive-adopt, B=reactive-adopt per the audit) and appears in the guard's output so a reader can tell expected-churn (Tier B usually reads BEHIND by design) from a genuine stale pin. Installed marketplaces (openai-codex, claude-video, claude-plugins-official, ...) are NOT listed here: they are discovered dynamically from ~/.claude/plugins/known_marketplaces.json (DRIFT_KNOWN_MARKETPLACES override) so the guard auto-covers any future marketplace install, each checked as a commit_head/checkout against its source repo. Registry forks (qmd) are mechanically rebased and delta-classified by resync-fork.sh; an unattended audit stops without pushing. UPSTREAM_PIN vendored forks retain a manual file-level delta judgment — see the script header.",
+  "_comment": "Fleet-wide registry of carried upstreams for scripts/check-plugin-drift.sh. Covers the remaining shipped fleet. Each entry names a TRUE upstream and how to detect that it has advanced past what himmel carries, so the goal state 'always sync + additive' (fork deltas stay strictly additive on a current upstream base) is observable. Two detection kinds, each a discriminated union on `kind`: (1) commit_head — compare a local commit to the tracked repo's default-branch HEAD. `mode: pin` takes the commit from `pinned_commit` (full or short SHA; short is resolved via gh). `mode: checkout` takes it from a local git checkout at `checkout_path` ($VAR/${VAR} expanded cross-platform by the script's python emitter; absent checkout -> UNCHECKED, never drift). Use `pin` for vendored copies (the dir is NOT a git checkout of upstream — claude-hud); `paths` beside it names the files or folders we carry, and only a change in those counts, so a big upstream repository raises nothing for the rest (a hold then names the `state` of the BEHIND line as its `latest_reviewed`) and `checkout` for editable/installed git checkouts. (2) tag_release — compare a local version to the tracked repo's latest STABLE version tag (highest semver via sort -V, prereleases excluded — same discipline as the qmd fork override). `mode: base` takes the version from `synced_base` (a recorded literal). `mode: probe` runs `version_command` (simple space-separated tokens) and extracts the version via `version_regex` (a pattern matching the bare version, e.g. `[0-9]+\\\\.[0-9]+\\\\.[0-9]+[0-9A-Za-z.-]*`; no capture group — grep -oE prints the whole match). Use `probe` for installed binaries/CLIs whose version is only knowable by running them (rtk). A `mode: base` entry MAY additionally declare `version_pin` — `{file, template}`, where `template` is a LITERAL string carrying a `{version}` placeholder that occurs EXACTLY ONCE in `file` (e.g. `SOME_VERSION:-{version}` in a script that installs the tool). That field is what makes the entry AUTO-BUMPABLE by scripts/upstreams/apply-drift-bump.sh (the nightly drift-fix cadence): the bumper rewrites the in-repo pin literal and `synced_base` together, so the two can never diverge. A `mode: probe` entry has no in-repo pin at all — its drift is repaired by upgrading the INSTALLED tool on this machine, so it MAY instead declare `upgrade` — `{command, unattended, note}`, where `command` is an argv ARRAY (never a shell string: no shell means no injection surface) run from the repo root. `scripts/upstreams/apply-tool-upgrade.sh` runs it, then re-probes and requires the version to have STRICTLY advanced — a command that exits 0 without moving the version is a failure, not a success. `unattended` is the policy gate the nightly cadence enforces structurally: the cadence always passes `--unattended`, which refuses any entry not marked `unattended: true`, so a Tier B tool (rtk) keeps a working one-command upgrader while still requiring an operator to pull the trigger. An entry WITHOUT `version_pin` (base) or `upgrade` (probe) is reported SKIP (manual) and never touched — that is deliberate for qmd, whose in-repo pin is a fork SHA (`_qmd_fork_ref`), not a version: moving its `synced_base` alone would flip the guard to CURRENT while the fork sits unrebased, laundering the very signal the entry exists to raise. `tier` is informational only (A=proactive-adopt, B=reactive-adopt per the audit) and appears in the guard's output so a reader can tell expected-churn (Tier B usually reads BEHIND by design) from a genuine stale pin. Installed marketplaces (openai-codex, claude-video, claude-plugins-official, ...) are NOT listed here: they are discovered dynamically from ~/.claude/plugins/known_marketplaces.json (DRIFT_KNOWN_MARKETPLACES override) so the guard auto-covers any future marketplace install, each checked as a commit_head/checkout against its source repo. Registry forks (qmd) are mechanically rebased and delta-classified by resync-fork.sh; an unattended audit stops without pushing. UPSTREAM_PIN vendored forks retain a manual file-level delta judgment — see the script header.",
   "_fork_checks": "Fork defaults are discovered with gh repo list --fork for yotamleo and for every owner in scripts/guardrails/himmel-adapters.json (each adapter row with an upstream also adds its himmel_branch) and compared to their parent's default branch, independently of release-tag checks. Optional forks: [{fork_repo, branch, hold-reason}] adds pinned branches or holds a fork default when branch is omitted. Entry fork blocks here and in scripts/plugin-upstreams.json accept the same branch and hold-reason fields. A nonempty hold-reason suppresses that branch's fork-behind action row; omit or clear it to resume checks. A row with `exclude: true` drops that whole repo from discovery, adapter rows and every other fork block (no row at all); it keeps the voice add-on's Home Assistant forks out of a himmel version. Repair is gh repo sync only when ahead=0 and branch names match; carried commits or differing upstream/fork branch names require /fork-resync. An archived fork reads ARCHIVED (read-only, not drift). A row whose repository no longer exists reads GONE (drop the row) and the other forks are still checked. These are report-only checks; the guard syncs no fork.",
   "coverage_audit": {
     "_comment": "Zero-gap inventory across marketplace pins, plugin-upstreams overrides, vendored UPSTREAM_PIN files, this registry, and known_marketplaces dynamic discovery. Keep explicit SKIP rows for deliberately untracked carried code so absence never looks accidental.",
@@ -16,7 +16,6 @@
       { "name": "station-only tools (shfmt, bats, installed rtk, higgsfield)", "surface": "station probes in check-plugin-drift.sh; stripped in CI by .github/workflows/fork-drift.yml" }
     ],
     "skips": [
-      { "name": "pstack", "reason": "Tracked in its own place, not by this registry." },
       { "name": "claude-statusline", "reason": "Archived rollback-only subtree superseded by claude-hud; re-vendor path deliberately closed (scripts/statusline/VENDORED.md)." },
       { "name": "luna optional plugin pointers", "reason": "Templater, Excalidraw, Thino, and Charts are documentation-only suggestions, not bundled assets; user-managed Obsidian installs own their updates." },
       { "name": "scripts/cr/floor-reviewer.md", "reason": "Adapted from the Apache-2.0 pr-review-toolkit code-reviewer agent (attribution in THIRD-PARTY-NOTICES.md); it is himmel's own reviewer prompt now, loaded by claude-floor-review.sh, and is deliberately not tracked for upstream drift." }
@@ -204,6 +203,107 @@
       "pinned_commit": "932c5de9578b182f025b781665eb745c1b4cd6f0",
       "tier": "A",
       "note": "Vendored at marketplace/plugins/claude-hud (VENDORED.md); pin = 932c5de, v0.23.1 (previously v0.14.1 83e98cf; cf95a32 v0.13.1 plus two docs commits; v0.13.0 3bb6835; v0.12.0 a759168; v0.11.3 5621429; v0.11.2 02d73c4; v0.11.1 45b5885). The local vendored-tree drift (our own edits) is separately guarded by scripts/statusline/check-hud-drift.sh (himmel-dev pre-commit); this entry guards UPSTREAM advance. Not in marketplace.json by design — it is the statusline renderer (wired via node), not a marketplace plugin."
+    },
+    {
+      "name": "pstack",
+      "kind": "commit_head",
+      "mode": "pin",
+      "tracked_repo": "cursor/plugins",
+      "pinned_commit": "0b46ec399d55f2829e88822998f53b84944837d3",
+      "paths": [
+        "pstack/LICENSE",
+        "pstack/docs/harness/claude-code.md",
+        "pstack/skills/arena",
+        "pstack/skills/benchmark-checklist",
+        "pstack/skills/blast-radius",
+        "pstack/skills/correct",
+        "pstack/skills/create-formal-verification-skill",
+        "pstack/skills/create-verification-skill",
+        "pstack/skills/in-your-own-words",
+        "pstack/skills/maintain-formal-verification-skill",
+        "pstack/skills/maintain-verification-skill",
+        "pstack/skills/principle-explain-the-number",
+        "pstack/skills/sharpen",
+        "pstack/skills/statechart"
+      ],
+      "tier": "B",
+      "note": "Vendored at marketplace/plugins/pstack (VENDORED.md and vendor-hashes.json record the same commit)."
+    },
+    {
+      "name": "pstack-reframe",
+      "kind": "commit_head",
+      "mode": "pin",
+      "tracked_repo": "cursor/plugins",
+      "pinned_commit": "ee0b0d82edfc0b352f78943a4703b7866d0f98e6",
+      "paths": [
+        "pstack/skills/reframe"
+      ],
+      "tier": "B",
+      "note": "One skill of marketplace/plugins/pstack with a pin of its own (VENDORED.md)."
+    },
+    {
+      "name": "pstack-writing",
+      "kind": "commit_head",
+      "mode": "pin",
+      "tracked_repo": "cursor/plugins",
+      "pinned_commit": "a5edb84a705ff364f9892d4489bde657e4a99cfe",
+      "paths": [
+        "pstack/agents/comment-sicko.md",
+        "pstack/skills/no-comments",
+        "pstack/skills/technical-writing",
+        "pstack/skills/unslop"
+      ],
+      "tier": "B",
+      "note": "Vendored at .claude/skills (unslop, technical-writing, no-comments) and .claude/agents/comment-sicko.md; each file names the same commit."
+    },
+    {
+      "name": "domain-modeling",
+      "kind": "commit_head",
+      "mode": "pin",
+      "tracked_repo": "mattpocock/skills",
+      "pinned_commit": "558baad362af1352fb24c7998d758ba15ed8d581",
+      "paths": [
+        "skills/engineering/domain-modeling"
+      ],
+      "tier": "B",
+      "note": "Vendored at marketplace/plugins/domain-modeling (VENDORED.md)."
+    },
+    {
+      "name": "writing-for-agents",
+      "kind": "commit_head",
+      "mode": "pin",
+      "tracked_repo": "mattpocock/skills",
+      "pinned_commit": "49dd158d1076134a641b33efb035946536778336",
+      "paths": [
+        "skills/productivity/writing-for-agents"
+      ],
+      "tier": "B",
+      "note": "Vendored at .claude/skills/writing-for-agents; its header names the commit."
+    },
+    {
+      "name": "validate-ai-first",
+      "kind": "commit_head",
+      "mode": "pin",
+      "tracked_repo": "eugeniughelbur/obsidian-second-brain",
+      "pinned_commit": "25aa4ec41f8a45bc851abdfd6b13072443aa3d16",
+      "paths": [
+        "hooks/validate-ai-first.sh"
+      ],
+      "tier": "B",
+      "note": "Vendored at marketplace/plugins/obsidian-triage/hooks/validate-ai-first.sh, compared with v0.24.2; the plugin README names what we take and leave out."
+    },
+    {
+      "name": "codex-hook-schemas",
+      "kind": "commit_head",
+      "mode": "pin",
+      "tracked_repo": "openai/codex",
+      "pinned_commit": "cc8ab2ea5654c15673ca3095fee461c88429a0c3",
+      "paths": [
+        "codex-rs/hooks/schema/generated/permission-request.command.output.schema.json",
+        "codex-rs/hooks/schema/generated/pre-tool-use.command.output.schema.json"
+      ],
+      "tier": "B",
+      "note": "Copied to scripts/hooks/fixtures/codex-hook-schemas, from 0.180.0."
     },
     {
       "name": "rtk",

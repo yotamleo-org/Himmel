@@ -1386,6 +1386,23 @@ run_test "(47) a profile with no usable weekly percentage cannot veto the readin
   done;
 '
 
+run_test "a reading rounded up to 100 counts as 99 while something is left" '
+  W=$(mktemp -d "$TMPDIR/usage-cache-producer-exact.XXXXXX") || exit 1; export HOME="$W/home"; mkdir -p "$HOME";
+  export CLAUDE_USAGE_CACHE="$W/cache.json" HUD_USAGE_SNAPSHOT="$W/hud.json" USAGE_OAUTH_CMD="$W/stub.sh" USAGE_FORCE_REFRESH=1;
+  printf "%s\n" "#!/usr/bin/env bash" "cat \"$W/answer\"" > "$W/stub.sh"; chmod +x "$W/stub.sh";
+  while read -r whole exact want; do
+    jq -n --argjson w "$whole" --argjson e "$exact" "{five_hour: {utilization: 5}, seven_day: {utilization: \$w, utilization_precise: \$e}}" > "$W/answer";
+    printf "{}" | bash "$PRODUCER";
+    got=$(jq -r .seven_day.utilization "$CLAUDE_USAGE_CACHE");
+    [ "$got" = "$want" ] || { echo "$whole with $exact exact: stored $got, expected $want"; exit 1; };
+  done <<< "100 99.9 99
+100 100 100
+100 null 100
+100 40 100
+99 100 99
+62 61.4 62";
+'
+
 if [ "$_failures" -eq 0 ]; then
   echo "OK: all cases passed"
   exit 0
