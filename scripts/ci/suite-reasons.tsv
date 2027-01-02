@@ -78,6 +78,7 @@ tool	scripts/hooks/test-check-hook-file-parse.sh	its own guard exits 0 without j
 tool	scripts/hooks/test-crlf-boundary.sh	its own guard exits 0 without jq; runs wherever jq exists, loud-skips where it does not
 skip	scripts/evidence/test-compose.sh	skipped off-Linux only — station-side Linux tool suite: it refuses off Linux with rc 2 (GNU find/stat/date); macOS evidence runs in a Tart clone driven from the station
 skip	scripts/evidence/test-gate.sh	skipped off-Linux only — station-side Linux tool suite: it refuses off Linux with rc 2 (GNU find/stat/date); macOS evidence runs in a Tart clone driven from the station
+skip	scripts/evidence/test-gate-b.sh	skipped off-Linux only — station-side Linux tool suite: it refuses off Linux with rc 2 (GNU find/stat/date); macOS evidence runs in a Tart clone driven from the station
 skip	scripts/evidence/test-prove.sh	skipped off-Linux only — station-side Linux tool suite: it refuses off Linux with rc 2 (GNU find/stat/date); macOS evidence runs in a Tart clone driven from the station
 skip	scripts/evidence/test-publish.sh	skipped off-Linux only — station-side Linux tool suite: it refuses off Linux with rc 2 (GNU find/stat/date); macOS evidence runs in a Tart clone driven from the station
 skip	scripts/evidence/test-record.sh	skipped off-Linux only — station-side Linux tool suite: it refuses off Linux with rc 2 (GNU find/stat/date); macOS evidence runs in a Tart clone driven from the station
