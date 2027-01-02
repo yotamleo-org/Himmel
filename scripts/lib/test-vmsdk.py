@@ -29,7 +29,7 @@ import tempfile
 
 _KSTUB_DIR = tempfile.mkdtemp(prefix="test-vmsdk-kstub.")
 atexit.register(shutil.rmtree, _KSTUB_DIR, ignore_errors=True)
-_KSTUB_SECRET_TOOL = r'''#!/usr/bin/env bash
+_KSTUB_LOOKUP = r'''#!/usr/bin/env bash
 printf 'secret-tool %s\n' "$*" >>"$KSTUB_LOG"
 verb="$1"; shift
 [ "${1:-}" = --all ] && shift
@@ -56,7 +56,7 @@ _KSTUB_BUSCTL = r'''#!/usr/bin/env bash
 printf 'busctl %s\n' "$*" >>"$KSTUB_LOG"
 case "$*" in *" Locked") echo "b false" ;; esac
 '''
-for _n, _body in (("secret-tool", _KSTUB_SECRET_TOOL), ("busctl", _KSTUB_BUSCTL)):
+for _n, _body in (("secret-tool", _KSTUB_LOOKUP), ("busctl", _KSTUB_BUSCTL)):
     _p = Path(_KSTUB_DIR) / _n
     _p.write_text(_body)
     _p.chmod(0o755)
