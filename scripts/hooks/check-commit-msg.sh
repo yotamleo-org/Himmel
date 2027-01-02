@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Validates commit message format.
-# Required: conventional commit  type[(scope)]: message
+# Required: conventional commit  type[(scope)]: message, when project_mode_conventional says so
 # Skips: merge commits and revert commits. fixup/squash skip only the shape check.
 
 # Resolve the message file, and FAIL CLOSED when there is not one.
@@ -22,10 +22,12 @@
 # (scripts/ci/check-commit-range.sh) run without it and only warn.
 TICKET_OPTIONAL=0
 ATTEST_REFUSE=0
+TITLE_OF=commit
 while [ $# -gt 0 ]; do
   case "$1" in
     --ticket-optional) TICKET_OPTIONAL=1; shift ;;
     --attest-refuse) ATTEST_REFUSE=1; shift ;;
+    --pull-request) TITLE_OF=pull-request; shift ;;
     *) break ;;
   esac
 done
@@ -52,7 +54,7 @@ SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../lib/load-dotenv.sh
 # shellcheck disable=SC1091
 if . "$SCRIPT_DIR/../lib/load-dotenv.sh" 2>/dev/null; then
-  load_dotenv TICKET_ID_REQUIRED TICKET_ID_PATTERN TICKET_ID_EXEMPT_AUTHORS JIRA_PROJECT_KEY TRACKER || true
+  load_dotenv TICKET_ID_REQUIRED TICKET_ID_PATTERN TICKET_ID_EXEMPT_AUTHORS JIRA_PROJECT_KEY TRACKER CONVENTIONAL_COMMITS || true
 fi
 
 warn_negative_existence_claims() {
@@ -125,7 +127,7 @@ warn_nonconforming_attestation_trailers() {
 }
 warn_nonconforming_attestation_trailers "${COMMIT_MSG}" || true
 
-if git rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1; then
+if [ "$TITLE_OF" = commit ] && git rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1; then
   exit 0
 fi
 
@@ -153,13 +155,13 @@ if printf '%s\n' "${FIRST_LINE}" | grep -Eq '^Revert ".+"$'; then
     fi
   fi
 fi
-case "${FIRST_LINE}" in
-  fixup!*|squash!*) SKIP_CONVENTIONAL=1 ;;
+case "${TITLE_OF}:${FIRST_LINE}" in
+  commit:fixup!*|commit:squash!*) SKIP_CONVENTIONAL=1 ;;
   *) SKIP_CONVENTIONAL=0 ;;
 esac
 
 STRIPPED=$(printf '%s\n' "${COMMIT_MSG}" | sed '/^#/d' | sed '/^[[:space:]]*$/d')
-if [ -z "${STRIPPED}" ]; then
+if [ "$TITLE_OF" = commit ] && [ -z "${STRIPPED}" ]; then
   exit 0
 fi
 
@@ -189,9 +191,18 @@ if [ "${SKIP_CONVENTIONAL}" -eq 0 ]; then
   fi
 fi
 
+PROJECT_MODE_LIB="$SCRIPT_DIR/../lib/project-mode.sh"
+# shellcheck source=../lib/project-mode.sh
+# shellcheck disable=SC1091
+if ! { [ -r "$PROJECT_MODE_LIB" ] && . "$PROJECT_MODE_LIB"; } 2>/dev/null; then
+  echo "COMMIT REJECTED: the ticket gate's resolver is missing: ${PROJECT_MODE_LIB}" >&2
+  echo "  Re-run himmel's scripts/adopt.sh on this repo to install it beside this hook." >&2
+  exit 1
+fi
+
 CONVENTIONAL_RE='^(feat|fix|chore|docs|refactor|test|style|perf|ci|build|revert)(\([^)]+\))?!?:[[:space:]]+[^[:space:]].+'
 
-if [ "${SKIP_CONVENTIONAL}" -eq 0 ] && ! printf '%s\n' "${FIRST_LINE}" | grep -Eq "${CONVENTIONAL_RE}"; then
+if [ "${SKIP_CONVENTIONAL}" -eq 0 ] && project_mode_conventional "$TITLE_OF" && ! printf '%s\n' "${FIRST_LINE}" | grep -Eq "${CONVENTIONAL_RE}"; then
   echo ""
   echo "COMMIT REJECTED: message does not match conventional commit format."
   echo ""
@@ -199,6 +210,11 @@ if [ "${SKIP_CONVENTIONAL}" -eq 0 ] && ! printf '%s\n' "${FIRST_LINE}" | grep -E
   echo "  Ticket:    required once you chose a ticket system; TICKET_ID_REQUIRED=0 opts out"
   echo ""
   echo "  Types: feat fix chore docs refactor test style perf ci build revert"
+  echo "  This is Conventional Commits, the common standard: the history stays clear"
+  echo "  and release notes can be made from it. Switch it off for this project:"
+  echo "    himmelctl config set commit.conventional off"
+  echo "  or keep it for pull requests only:"
+  echo "    himmelctl config set commit.conventional pull-requests"
   echo ""
   echo "  Examples:"
   echo "    feat(auth): [#12] add JWT validation"
@@ -210,14 +226,6 @@ if [ "${SKIP_CONVENTIONAL}" -eq 0 ] && ! printf '%s\n' "${FIRST_LINE}" | grep -E
   exit 1
 fi
 
-PROJECT_MODE_LIB="$SCRIPT_DIR/../lib/project-mode.sh"
-# shellcheck source=../lib/project-mode.sh
-# shellcheck disable=SC1091
-if ! { [ -r "$PROJECT_MODE_LIB" ] && . "$PROJECT_MODE_LIB"; } 2>/dev/null; then
-  echo "COMMIT REJECTED: the ticket gate's resolver is missing: ${PROJECT_MODE_LIB}" >&2
-  echo "  Re-run himmel's scripts/adopt.sh on this repo to install it beside this hook." >&2
-  exit 1
-fi
 if ! PROJECT_MODE=$(project_mode_env); then
   echo "COMMIT REJECTED: the project mode is invalid (message above, from scripts/lib/project-mode.sh)." >&2
   exit 1
@@ -284,6 +292,12 @@ rc=$?
 if [ "$rc" -ne 0 ]; then
   if [ "$rc" -eq 2 ]; then
     echo "COMMIT REJECTED: invalid TICKET_ID_PATTERN regex: ${TICKET_PATTERN}" >&2
+  elif [ "${PM_TRACKER}" = github ] && [ "${TICKET_PATTERN}" = "$(TICKET_ID_PATTERN='' TRACKER=github project_mode_id_pattern)" ]; then
+    echo "Commit refused: it names no ticket." >&2
+    echo "Your tickets are the GitHub issues of this project. Name one, like this:" >&2
+    echo "  fix: the player no longer falls through the floor (#12)" >&2
+    echo "No ticket yet? Ask your agent to make one." >&2
+    ! agent_session || echo 'For the agent: "gh issue list" shows the open tickets, "gh issue create" makes a new one.' >&2
   else
     echo "COMMIT REJECTED: no ticket reference matched: ${TICKET_PATTERN}" >&2
     echo "  That is the only pattern in force. It is chosen in this order:" >&2

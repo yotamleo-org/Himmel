@@ -66,7 +66,7 @@ requests() { cat "$T/verbs" 2>/dev/null | grep -c '^run-request$'; }
 filed_argv() { [ -r "$T/calls/run-request" ] && tr '\0' '|' < "$T/calls/run-request"; }
 files() {
     local label="$1" want
-    want="run-request|--session|S-1|--ticket|${6:-DEMO-77}|--blocked-by|classifier|--cwd|${5:-$T/wt}|--why|classifier refused: Unauthorized Persistence|--|$4"
+    want="run-request|--session|S-1|--ticket|${6:-DEMO-77}|--blocked-by|classifier|--cwd|${5:-$T/wt}|--why=classifier refused: Unauthorized Persistence|--|$4"
     run "$2" "$3" "${5:-$T/wt}"
     if [ "$(requests)" = 1 ] && [ "$(filed_argv)" = "$want" ]; then ok "$label"; else bad "$label (requests=$(requests) got: $(filed_argv))"; fi
 }

@@ -80,11 +80,11 @@ if git -C "${TK_GIT_REPO:-$SRC}" cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; t
     git -C "${TK_GIT_REPO:-$SRC}" archive "$BASE_SHA" scripts | tar -x -C "$BASE" && HAVE_BASE=1
 fi
 edit_pinned_copy_like_tick() {
-    sed -e '451,459d' -e '2211s/ newest=""$/ newest="" last/' -e '2218s/\(.*"\$newest" \]\)/\1 \&\& [ -r "$newest" ]/' \
+    sed -e '451,459d' -e '871s/"CLOUD", //' -e '2211s/ newest=""$/ newest="" last/' -e '2218s/\(.*"\$newest" \]\)/\1 \&\& [ -r "$newest" ]/' \
         -e '2219s/^    \(grep .* tail -n 1\) .*/    last="$(\1)" || return 1/' -e "2219a\\    [[ \$last == *'\"type\":\"continued-in\"'* ]]" \
         -e '2344s/FINDING) \(worker_[^|]*[^ |]\) | \(grep .* owes.\) .*/FINDING) hold_bullet="$(\1)" \&\& \2 <<< "$hold_bullet" \&\& hold_age=1 ;;/' \
         -e '2357,2359s/printf [^|]* | \(grep .*["'\'']\)/\1 <<< "$newest_bullet"/' -e '2358,2359s/  # pipefail-ok: .*//' \
-        -e '2804,2811d' -e '3075,3080d' -e '3784s/leg_owner_keys/owner_keys/' -e '5175d' -e '5255d' "$1"
+        -e '2804,2811d' -e '3075,3080d' -e '3784s/leg_owner_keys/owner_keys/' -e '5175d' -e '5255d' -e 's/; `drift-brief.py [a-z]*` writes the worker brief for those rows//' "$1"
 }
 BASE_SUT="$BASE/scripts/handover/chief-kit/tick.sh"
 if [ "$HAVE_BASE" = 1 ]; then
