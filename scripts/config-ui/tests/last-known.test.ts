@@ -12,10 +12,9 @@ afterEach(() => { while (cleanups.length) cleanups.pop()!(); });
 
 /** A reader of the judges' papers that says what stands in the file, and waits while the file "wait" is there. */
 function home() {
-  const dir = mkdtempSync(join(tmpdir(), "last-known-")), cli = join(dir, "reader.mjs"), none = join(dir, "none"), wait = join(dir, "wait"), asked = join(dir, "asked");
+  const dir = mkdtempSync(join(tmpdir(), "last-known-")), cli = join(dir, "reader.mjs"), none = join(dir, "none"), wait = join(dir, "wait");
   cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
-  const says = (pr: number, numbers = true) => writeFileSync(cli, `import { existsSync, writeFileSync } from "node:fs";
-    if (existsSync(${JSON.stringify(wait)})) writeFileSync(${JSON.stringify(asked)}, "");
+  const says = (pr: number, numbers = true) => writeFileSync(cli, `import { existsSync } from "node:fs";
     if (process.argv[2] !== "list" && !${numbers}) process.exit(1);
     while (existsSync(${JSON.stringify(wait)})) await new Promise((r) => setTimeout(r, 20));
     console.log(process.argv[2] === "list" ? '[{"id":"p","pr":${pr},"branch":"quiet-harbour-77","points":[]}]' : '{"go":1,"nogo":0,"weeks":[],"reasons":[],"models":[]}');`);
@@ -27,7 +26,7 @@ function home() {
       return { kept: r.headers.get("x-himmel-last-known"), pr: ((await r.json()) as { papers?: { pr: number }[] }).papers?.[0].pr };
     };
   };
-  return { dir, start, says, hold: () => writeFileSync(wait, ""), go: () => rmSync(wait, { force: true }), asked: () => existsSync(asked) };
+  return { dir, start, says, hold: () => writeFileSync(wait, ""), go: () => rmSync(wait, { force: true }) };
 }
 
 test("after a restart an empty page gets the last known answer while the fresh one is read, and the next question gets the fresh one", async () => {
@@ -50,8 +49,8 @@ test("a last known answer with a value that is secret now is not given out", asy
   await h.start()("/api/judges");
   h.hold();
   const ask = h.start({ SHOP_PASSWORD: "quiet-harbour-77" })("/api/judges", LAST);
-  while (!h.asked()) await Bun.sleep(20);
-  await Bun.sleep(600);
+  /** Asked later and not told about the secret: once it has the last known answer, the first one would have it too. */
+  expect((await h.start()("/api/judges", LAST)).pr).toBe(7);
   h.go();
   expect((await ask).kept).toBe(null);
 });
