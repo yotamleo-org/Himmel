@@ -79,7 +79,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 Added 2026-09-17 (re-synced to the pinned commit below), the first single-file skill vendored outside
 `marketplace/plugins/*`. Lives at `.claude/skills/unslop/SKILL.md`, sourced
 from `cursor/plugins` (pstack) at pinned commit
-`99743e9c151c8537cbbf1f98bb38f34ef3368453`, path
+`a5edb84a705ff364f9892d4489bde657e4a99cfe`, path
 `pstack/skills/unslop/SKILL.md`. No `node_modules`/npm involvement: a
 single vendored markdown file, MIT-licensed. Decision record:
 `specs/adr/adr-unslop-skill.md` in the handover state repo.
@@ -116,7 +116,7 @@ SOFTWARE.
 
 Added 2026-10-27. Lives at
 `.claude/skills/technical-writing/SKILL.md`, sourced from `cursor/plugins`
-(pstack) at pinned commit `99743e9c151c8537cbbf1f98bb38f34ef3368453`, path
+(pstack) at pinned commit `a5edb84a705ff364f9892d4489bde657e4a99cfe`, path
 `pstack/skills/technical-writing/SKILL.md`. A single vendored markdown file:
 the upstream body verbatim under one header naming the source and pin, with
 the frontmatter `description` shortened to the skill cap. The
@@ -136,7 +136,7 @@ mapping, sourced from `cursor/plugins` at pinned commit
 `ee0b0d82edfc0b352f78943a4703b7866d0f98e6` (unchanged license). The inventory and
 per-file hashes in `marketplace/plugins/pstack/VENDORED.md` record the pin and
 deviations. The separate `unslop`, `no-comments` and `comment-sicko` copies
-above remain at `99743e9c`. Never
+above are at `a5edb84a`. Never
 sourced from the `michael-denyer/pstack-claude` fork. Opt-in, off in every worker
 profile.
 The [principles digest](../../docs/tool-adoption/pstack-principles-digest.md) restates
@@ -209,7 +209,7 @@ SOFTWARE.
 
 Added 2026-10-17. `marketplace/plugins/domain-modeling/`, one
 skill (`domain-modeling`) sourced from `mattpocock/skills` at pinned commit
-`49dd158d1076134a641b33efb035946536778336`, path
+`558baad362af1352fb24c7998d758ba15ed8d581`, path
 `skills/engineering/domain-modeling/`. The `SKILL.md` header names the pin and
 its deviations (output retargeted at `docs/glossary.md`). On in the `design`
 profile only.
@@ -307,9 +307,9 @@ Regenerate and check with `node scripts/docs/generate-credits.mjs` and
 | plugin:shadcn-mcp | https://github.com/shadcn-ui/ui | shadcn / yotamleo (wrapper) | — | [Runtime pin](../marketplace/plugins/shadcn-mcp/.mcp.json) |
 | skill:gemini-frontend-design | https://github.com/google-gemini/demolab | Google | Apache-2.0 | cd0c1f8540c0186ec9592af972a0700fa20909d4 |
 | skill:remotion-create + remotion-render | https://github.com/remotion-dev/skills | Remotion | None declared; Remotion itself is under the Remotion License | 10b5cd071dbddba63e0cf14f651a0dea529eae53 |
-| skill:unslop | https://github.com/cursor/plugins/tree/main/pstack | Lauren Tan | MIT | 99743e9c151c8537cbbf1f98bb38f34ef3368453 |
-| skill:technical-writing | https://github.com/cursor/plugins/tree/main/pstack | Lauren Tan | MIT | 99743e9c151c8537cbbf1f98bb38f34ef3368453 |
-| skill:no-comments + comment-sicko | https://github.com/cursor/plugins/tree/main/pstack | Lauren Tan | MIT | 99743e9c151c8537cbbf1f98bb38f34ef3368453 |
+| skill:unslop | https://github.com/cursor/plugins/tree/main/pstack | Lauren Tan | MIT | a5edb84a705ff364f9892d4489bde657e4a99cfe |
+| skill:technical-writing | https://github.com/cursor/plugins/tree/main/pstack | Lauren Tan | MIT | a5edb84a705ff364f9892d4489bde657e4a99cfe |
+| skill:no-comments + comment-sicko | https://github.com/cursor/plugins/tree/main/pstack | Lauren Tan | MIT | a5edb84a705ff364f9892d4489bde657e4a99cfe |
 | skill:writing-for-agents | https://github.com/mattpocock/skills | Matt Pocock | MIT | 49dd158d1076134a641b33efb035946536778336 |
 | fork:yotamleo-org/qmd | — | Tobi Lütke | MIT | — |
 | fork:yotamleo-org/graphify | — | Graphify-Labs | Apache-2.0 | — |
@@ -334,7 +334,7 @@ Regenerate and check with `node scripts/docs/generate-credits.mjs` and
 | Keep the credit when taking over a PR (tstack modernize, takeover) | https://github.com/t3dotgg/tstack/tree/7de017b3fc9d50c03cf3ecb98fb71e0ca65a78bd | Theo Browne | MIT | inspired by | docs/handover/worker-brief-template.md |
 | Keep the credit when taking over a PR, generated brief text (tstack modernize, takeover) | https://github.com/t3dotgg/tstack/tree/7de017b3fc9d50c03cf3ecb98fb71e0ca65a78bd | Theo Browne | MIT | inspired by | scripts/handover/chief-kit/gen-briefs.py |
 | Callout format and comment style for agent-authored PR comments (tstack leaving-pr-comments) | https://github.com/t3dotgg/tstack/tree/7de017b3fc9d50c03cf3ecb98fb71e0ca65a78bd | Theo Browne | MIT | inspired by | docs/handover/worker-sections/shell-and-tests.md |
-| AI-first vault rule hook, ported with two added lines (obsidian-second-brain validate-ai-first.sh, v0.18.1) | https://github.com/eugeniughelbur/obsidian-second-brain | Eugeniu Ghelbur | MIT | vendored | marketplace/plugins/obsidian-triage/hooks/validate-ai-first.sh |
+| AI-first vault rule hook, ported with changes (obsidian-second-brain validate-ai-first.sh, v0.18.1 and the logs folder rule of v0.24.2) | https://github.com/eugeniughelbur/obsidian-second-brain | Eugeniu Ghelbur | MIT | vendored | marketplace/plugins/obsidian-triage/hooks/validate-ai-first.sh |
 | The /read-link command's UX, from /x-read in obsidian-second-brain | https://github.com/eugeniughelbur/obsidian-second-brain | Eugeniu Ghelbur | MIT | inspired by | marketplace/plugins/obsidian-triage/commands/read-link.md |
 | Status line renderer (claude-hud), with himmel's additions | https://github.com/jarrodwatts/claude-hud | Jarrod Watts | MIT | vendored | marketplace/plugins/claude-hud/VENDORED.md |
 | Spare status line (claude-statusline), with himmel's additions | https://github.com/nilbuild/claude-statusline | Kamran Ahmed | MIT | vendored | scripts/statusline/VENDORED.md |

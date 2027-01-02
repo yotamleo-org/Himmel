@@ -400,7 +400,7 @@ check "control: the frame 1 fixture differs from a sidebar with one entry moved"
 check "IA v5: Plugins lists himmel-guard and handover only" is "$(sidebar_of "$(route_of getting-started.md)" Plugins | paste -sd'|' -)" "himmel-guard|handover"
 check "IA v5: Internals… is collapsed on a page outside it" grep -qE '<details( data-[a-z0-9-]+(="[^"]*")?)*><summary[^>]*><span class="group-label[^"]*"[^>]*><span class="large[^"]*"[^>]*>Internals…<' "$(route_of getting-started.md)"
 check "control: an open group does not match the collapsed pattern" fails grep -qE '<details( data-[a-z0-9-]+(="[^"]*")?)*><summary[^>]*><span class="group-label[^"]*"[^>]*><span class="large[^"]*"[^>]*>Start<' "$(route_of getting-started.md)"
-for r in setup/new-machine launchers setup/codex jarvis-subsystems orchestration-patterns security/npm-policy security/python-policy tool-adoption/rubric tool-adoption/lane-adoption-playbook; do
+for r in setup/new-machine launchers setup/codex orchestration-patterns security/npm-policy security/python-policy tool-adoption/rubric tool-adoption/lane-adoption-playbook; do
   check "IA v5: /$r/, moved under Internals…, still resolves at its old URL" test -f "$dist/$r/index.html"
 done
 home="$dist/index.html"
@@ -444,6 +444,8 @@ check "J1: /adoption-trail.html served" test -f "$dist/adoption-trail.html"
 check "J1: the old address /guide/dev-graph.html leads to How a change ships" grep -qF 'content="0; url=how-a-change-ships.html"' "$dist/guide/dev-graph.html"
 check "J1: the sidebar lists How a change ships" grep -q 'href="/Himmel/guide/how-a-change-ships"' "$(route_of getting-started.md)"
 check "J1: the sidebar's extensionless how-a-change-ships path redirects to the page" grep -q 'guide/how-a-change-ships\.html' "$dist/guide/how-a-change-ships/index.html"
+check "the old address /why-himmel leads to the start page" grep -q 'url=/Himmel/"' "$dist/why-himmel/index.html"
+check "the old address /jarvis-subsystems leads to The chief and its workers" grep -q 'url=/Himmel/handover/running-a-chief/' "$dist/jarvis-subsystems/index.html"
 check "J1: the old address /guide/dev-graph leads there too" grep -q 'guide/how-a-change-ships\.html' "$dist/guide/dev-graph/index.html"
 for raw in setup/install.md setup/settings-template.json setup/profiles/operator.install-profile.json; do
   check "J1: raw $raw byte-identical" cmp "$repo/docs/$raw" "$dist/$raw"
