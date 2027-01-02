@@ -58,8 +58,8 @@ function readOwn({ name, path }) {
 }
 
 /** The user's own form for this kind, { name, form }, or null while Himmel's counts. */
-export function ownForm(vault, kind) {
-  for (const place of kind ? ownPlaces(vault, kind) : []) {
+export function ownForm(vault, kind, places = kind ? ownPlaces(vault, kind) : []) {
+  for (const place of places) {
     const form = readOwn(place);
     if (form) return { name: place.name, form };
   }

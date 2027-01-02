@@ -3,7 +3,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { randomBytes, randomInt } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { boot, type Harness } from "./fixtures";
@@ -292,8 +292,13 @@ test("J7. Settings: a form typed into its field waits for Save, is written into 
   await shot(page, "form");
   await does(page, "save").click();
   await seen(page.locator(".keep")).toContainText("Saved");
+  console.log("DEBUG", await page.locator(".keep").innerText(), readdirSync(vault, { recursive: true }), fileOf(h.home, ".himmel", "himmel.conf"), await page.evaluate(() => fetch("/api/settings/history").then((r) => r.text())), await field.inputValue());
   expect(form()).toBe("# {{title}}\n{{link}}\n");
+  await field.fill("");
+  await does(page, "box").click();
+  await seen(field).toHaveValue("");
   await field.fill("something else");
+  await seen(page.locator(".behind")).toHaveCount(0);
   await does(page, "box").click();
   await does(page, "back:0").click();
   await seen(field).toHaveValue("# {{title}}\n{{link}}");
@@ -457,7 +462,7 @@ test("J7. Settings: the search is used by keyboard, opens the page and marks wha
   await page.keyboard.press("Escape");
   await seen(page.locator("#set-name")).toHaveText("Tickets");
   await page.locator('.set-list a[href*="set=history"]').click();
-  await page.locator(".set-list summary").first().click();
+  for (const group of ["Links and clips", "Tickets and commits"]) await page.locator(`.set-list details[data-group="${group}"][open] > summary`).click();
   await seen(page.locator(".set-list details[open]")).toHaveCount(0);
   await seek(page, "commit");
   await page.locator('[data-do^="more:"]').first().press("Enter");

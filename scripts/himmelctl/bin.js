@@ -5655,7 +5655,7 @@ const isClipPath = (dotted) => CLIP_PAGES.some((page) => page.path === dotted);
 const NO_VAULT = 'No vault is set. Choose one first.';
 
 function clipVault() {
-  const vault = readConfigVar('LUNA_VAULT_PATH').value;
+  const vault = confValue('LUNA_VAULT_PATH').value;
   return vault && fs.existsSync(vault) ? vault : null;
 }
 
@@ -5675,9 +5675,9 @@ async function withClips(verb, dotted, run) {
 }
 
 async function changeClip(vault, name, dryRun, write) {
-  const before = await clipConfigLib.read(vault, name);
+  const from = (await clipConfigLib.own(vault, name)) || null;
   const file = await write();
-  if (!dryRun) settingsHistoryLib.record([{ name, layer: 'vault', from: before.value, to: (await clipConfigLib.read(vault, name)).value }]);
+  if (!dryRun) settingsHistoryLib.record([{ name, layer: 'vault', vault, from, to: await clipConfigLib.own(vault, name) }]);
   return file;
 }
 
@@ -5694,13 +5694,13 @@ async function clipRow(name) {
 function clipPage(name, got) {
   const page = PAGE_SETTINGS.get(name);
   const options = page.options && page.options.map((o) => (got.blocked ? { ...o, blocked: got.blocked } : o));
-  return { page: { ...page, ...(options ? { options } : {}), ...(got.default ? { default: got.default } : {}), ...(got.from ? { from: got.from } : {}) }, choice: got.value };
+  return { page: { ...page, ...(options ? { options } : {}), ...(got.default ? { default: got.default } : {}), ...(got.from ? { from: got.from } : {}), ...(got.blocked && !options ? { blocked: got.blocked } : {}) }, choice: got.value };
 }
 
 async function addClips(match, add, json) {
   for (const { path: name, explanation } of CLIP_PAGES.filter((page) => match(page.path))) {
     const got = await clipRow(name);
-    if (!got.blocked || !clipConfigLib.isForm(name)) add(name, got.value, got.layer, { explanation, ...(json ? clipPage(name, got) : {}) });
+    add(name, got.value, got.layer, { explanation, ...(json ? clipPage(name, got) : { blocked: got.blocked }) });
   }
 }
 
@@ -5786,6 +5786,7 @@ function printConfigRow(row) {
   const guard = row.tier ? ` tier=${row.tier} mustRun=${row.mustRun}` : '';
   console.log(`${row.path}: ${shown(row.value === null ? undefined : row.value)} (layer: ${row.layer})${guard}${row.protected || row.operatorOnly ? ' [operator-only]' : ''}`);
   if (row.explanation) console.log(`    ${row.explanation}`);
+  if (row.blocked) console.log(`    ${row.blocked}`);
 }
 
 function unsetMeans(name) {
@@ -5981,13 +5982,11 @@ function cmdConfigSetAny(keys, text, args) {
     }
     return writeConfigVar('HIMMEL_INITIATIVE', text, args, confTargets('HIMMEL_INITIATIVE', args)) ? 0 : 1;
   }
-  if (isBehaviourPath(keys)) {
-    if (args.json) {
-      console.error(`himmelctl: config set: --json does not apply to ${dotted}`);
-      return 2;
-    }
-    return cmdConfigSet(keys, text, args);
+  if (args.json && (isBehaviourPath(keys) || isClipPath(dotted))) {
+    console.error(`himmelctl: config set: --json does not apply to ${dotted}`);
+    return 2;
   }
+  if (isBehaviourPath(keys)) return cmdConfigSet(keys, text, args);
   if (isClipPath(dotted)) {
     return withClips('set', dotted, async (vault) => {
       const file = await changeClip(vault, dotted, args.dryRun, () => clipConfigLib.set(vault, dotted, text, args));
@@ -6034,7 +6033,7 @@ function cmdConfigReset(keys, args) {
   }
   if (isClipPath(dotted)) {
     return withClips('reset', dotted, async (vault) => {
-      if ((await clipConfigLib.read(vault, dotted)).value === null) return `${dotted} is not set`;
+      if ((await clipConfigLib.own(vault, dotted)) === null) return `${dotted} is not set`;
       if (args.dryRun) return `DRY: remove ${dotted}`;
       return `${dotted} removed (from ${await changeClip(vault, dotted, false, () => clipConfigLib.reset(vault, dotted))})`;
     });
@@ -6069,7 +6068,7 @@ async function printChoices(withOptions) {
   for (const [name, page] of PAGE_SETTINGS) {
     if (page.section !== section) {
       section = page.section;
-      console.log(`\n${section}, for the project in this folder`);
+      console.log(`\n${section}, ${isClipPath(name) ? 'for every project that uses your vault' : 'for the project in this folder'}`);
     }
     printConfigRow({ path: name, ...(isClipPath(name) ? { ...await clipRow(name), explanation: page.explanation } : { ...confValue(CONF_GET_KEYS[name]), ...confFacts(CONF_GET_KEYS[name]) }) });
     for (const o of withOptions ? page.options || [] : []) console.log(`      ${o.value}: ${o.label}. ${o.help}`);
@@ -6100,24 +6099,25 @@ async function cmdConfigHandoff() {
   return 0;
 }
 
-function putBackProblem(line, name) {
+function putBackProblem(line, name, vault = clipVault()) {
   if (line.secret) return 'a key or password is never written down, so the old one is not here; save it again';
   if (line.tooLong) return 'the old value was too long to be written down';
   if (line.project && !fs.existsSync(line.project)) return `the project ${line.project} is not there any more`;
   if (line.layer === 'lanes') return line.from ? '' : 'a lane has no reset; switch it on or off';
-  if (line.layer === 'vault') return isClipPath(name) ? '' : 'Himmel does not offer this setting any more';
+  if (line.layer === 'vault' && isClipPath(name)) return line.vault === vault ? '' : `it belongs to the vault ${line.vault}, which is not the one that is set now`;
   const known = line.layer === 'config' ? line.name !== 'version' && lunaConfigLib.pathSpec(line.keys) : behaviourConfigLib.LAYERS.includes(line.layer) && confKeyOf(name.split('.'));
   return known ? '' : 'Himmel does not offer this setting any more';
 }
 
 function historyRows() {
+  const vault = clipVault();
   return settingsHistoryLib.read().map((line) => {
     const name = PATH_OF.get(line.name) || line.name;
     const { title, section, item, options = [], input } = PAGE_SETTINGS.get(name) || {};
     const label = (value) => input === 'lines' ? (value ? 'Your own' : undefined) : options.find((o) => o.value === choiceOf(name, value))?.label;
     const { keys, ts, ...facts } = line;
     return { ...facts, time: ts, path: name, title, section, item, fromLabel: label(line.from), toLabel: label(line.to),
-      protected: line.layer === 'config' && lunaConfigLib.isProtectedPath(line.name), canPutBack: putBackProblem(line, name) === '' };
+      protected: line.layer === 'config' && lunaConfigLib.isProtectedPath(line.name), canPutBack: putBackProblem(line, name, vault) === '' };
   });
 }
 

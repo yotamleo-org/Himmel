@@ -1,7 +1,7 @@
 // settings.js: the settings as the page holds them until Save, and the one way every setup page saves them.
 // The page knows no single setting: names, words and choices come from the server, which reads `himmelctl config list`.
 const isForm = (row) => row?.page.input === "lines";
-const formLabel = (row, value) => (value !== null && value !== row.page.default ? "Your own" : row.page.from ?? "Himmel's own");
+const formLabel = (row, value) => (row.page.blocked ? "Not available" : value !== null && value !== row.page.default ? "Your own" : row.page.from ?? "Himmel's own");
 export const labelOf = (row, value) => isForm(row) ? formLabel(row, value) : (row.page.options || []).find((o) => o.value === value)?.label ?? value ?? "Not set";
 /** What holds now: the saved value, else the default. */
 export const holds = (row) => row.choice ?? row.page.default ?? null;

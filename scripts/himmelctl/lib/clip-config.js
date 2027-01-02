@@ -12,13 +12,25 @@ const isForm = (name) => name.startsWith(FORM);
 const kindOf = (name) => name.slice(FORM.length);
 const sourceOf = (name) => name.slice('clips.'.length);
 
+const isLink = (file) => Boolean(fs.lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink());
+
+function refuseLink(file) {
+  if (isLink(file)) throw new Error(`${path.basename(file)} is a link and stays as it is; change the file it leads to`);
+}
+
 function replaceFile(file, text) {
   const tmp = `${file}.tmp-${process.pid}`;
+  const fd = fs.openSync(tmp, 'wx');
   try {
-    fs.writeFileSync(tmp, text, { flag: 'wx' });
+    try {
+      fs.writeFileSync(fd, text);
+    } finally {
+      fs.closeSync(fd);
+    }
     fs.renameSync(tmp, file);
-  } finally {
+  } catch (e) {
     fs.rmSync(tmp, { force: true });
+    throw e;
   }
 }
 
@@ -26,28 +38,46 @@ function readText(file) {
   try {
     return fs.readFileSync(file, 'utf8');
   } catch (e) {
-    if (e.code === 'ENOENT') return null;
+    if (e.code === 'ENOENT' && !isLink(file)) return null;
     throw new Error(`${path.basename(file)} cannot be read (${e.code || e.message})`);
   }
 }
 
-async function read(vault, name) {
+async function own(vault, name) {
   if (!isForm(name)) {
     const value = (await settings()).loadSources(vault)[sourceOf(name)];
-    return value === undefined ? { value: null, layer: 'default' } : { value: value ? 'on' : 'off', layer: 'vault' };
+    return value === undefined ? null : value ? 'on' : 'off';
   }
   const lib = await forms();
+  const text = readText(lib.ownPlaces(vault, kindOf(name))[0].path);
+  return text === null ? null : lib.cleanForm(text);
+}
+
+function widerForm(lib, vault, kind, value) {
+  try {
+    return lib.ownForm(vault, kind, lib.ownPlaces(vault, kind).slice(1));
+  } catch (e) {
+    if (value === null) throw e;
+    return null;
+  }
+}
+
+async function read(vault, name) {
+  const value = await own(vault, name);
+  const layer = value === null ? 'default' : 'vault';
+  if (!isForm(name)) return { value, layer };
+  const lib = await forms();
   const kind = kindOf(name);
-  const text = readText(lib.ownPlaces(vault, kind)[0].path);
-  if (text !== null) return { value: lib.cleanForm(text), layer: 'vault', default: lib.himmelForm(kind) };
-  const wider = lib.ownForm(vault, kind);
-  return { value: null, layer: 'default', default: wider ? wider.form : lib.himmelForm(kind), ...(wider ? { from: wider.name } : {}) };
+  if (value === '') throw new Error(`${lib.ownPlaces(vault, kind)[0].name} is empty`);
+  const wider = widerForm(lib, vault, kind, value);
+  return { value, layer, default: wider ? wider.form : lib.himmelForm(kind), ...(wider ? { from: wider.name } : {}) };
 }
 
 async function writeSources(vault, change) {
   const lib = await settings();
   const sources = { ...lib.loadSources(vault) };
   const file = path.join(vault, lib.SETTINGS_FILE);
+  refuseLink(file);
   const doc = JSON.parse(readText(file) || '{}');
   change(sources);
   replaceFile(file, `${JSON.stringify({ ...doc, sources }, null, 2)}\n`);
@@ -60,7 +90,7 @@ async function set(vault, name, text, { dryRun = false } = {}) {
     const form = lib.cleanForm(text);
     const place = lib.ownPlaces(vault, kindOf(name))[0];
     lib.checkForm(place.name, form);
-    readText(place.path);
+    refuseLink(place.path);
     if (dryRun) return place.path;
     fs.mkdirSync(path.dirname(place.path), { recursive: true });
     replaceFile(place.path, `${form}\n`);
@@ -74,8 +104,9 @@ async function set(vault, name, text, { dryRun = false } = {}) {
 async function reset(vault, name) {
   if (!isForm(name)) return writeSources(vault, (sources) => { delete sources[sourceOf(name)]; });
   const file = (await forms()).ownPlaces(vault, kindOf(name))[0].path;
+  refuseLink(file);
   fs.rmSync(file, { force: true });
   return file;
 }
 
-module.exports = { isForm, read, set, reset };
+module.exports = { isForm, own, read, set, reset };

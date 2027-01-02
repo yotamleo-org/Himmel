@@ -265,6 +265,7 @@ test("Undo brings back the own value, and does not write down one that came from
   const ok = [{ path: "a.b", ok: true }, { path: "a.c", ok: true }];
   expect(undoOf(rows, [{ ...rows[0], layer: "project.conf" }, { ...rows[1], choice: "/b" }], ok)).toEqual({ "a.b": null, "a.c": "/a" });
   expect(undoOf(rows, [{ ...rows[1], layer: "project.conf", choice: "/b" }], [ok[1]])).toEqual({ "a.c": null });
+  expect(undoOf(rows, [{ ...rows[1], layer: "default", choice: null }], [ok[1]])).toEqual({ "a.c": "/a" });
 });
 
 for (const [start, pick, layer, tracker, must] of [["", "local", "default", null, null], ["TRACKER=jira\nTICKET_ID_REQUIRED=0\n", "none", "project.conf", "jira", "off"]]) {
@@ -304,6 +305,15 @@ test("a clip source and a form of one's own are saved in the vault, stand in the
   expect(gone).toMatchObject({ path: "clips.form.x", layer: "vault", source: "page", from: form, to: null, fromLabel: "Your own", canPutBack: true });
   expect(row((await h.save({ project: "*", putBack: [gone.id] })).j, "clips.form.x").choice).toBe(form);
   for (const word of ["--json", "-h"]) expect((await h.save({ changes: [all("clips.form.x", word)] })).status).toBe(400);
+  const key = `ghp_${"a1B2".repeat(9)}`;
+  await h.save({ project: "*", changes: [all("clips.form.x", `{{title}} ${key}`)] });
+  expect(readFileSync(join(h.home, ".himmel", "state", "config-ui", "actions.jsonl"), "utf8")).not.toContain(key);
+  const long = '"'.repeat(2990) + "{{title}}";
+  await h.save({ project: "*", changes: [all("clips.form.reddit", long)] });
+  await h.save({ project: "*", changes: [all("clips.form.reddit", null)] });
+  expect((await h.history())[0]).toMatchObject({ path: "clips.form.reddit", from: long, canPutBack: true });
+  rmSync(vault, { recursive: true });
+  expect((await h.history()).filter((line: { layer: string }) => line.layer === "vault").some((line: { canPutBack: boolean }) => line.canPutBack)).toBe(false);
 });
 
 test("a form has a field with lines, and the list of changes says whose it is instead of printing it", () => {
@@ -312,6 +322,9 @@ test("a form has a field with lines, and the list of changes says whose it is in
   const draw = (r: unknown, ui = {}) => renderSettings({ project: null, projects: [], own: {}, rows: [r] }, { ...newUi(), section: "form", open: true, ...ui });
   expect(draw(himmel)).toContain("as it comes</textarea>");
   expect(draw(own)).toContain("one\ntwo</textarea>");
+  expect(draw(own, { typed: { "a.d": "" }, changes: choose([], own, null, null, "Form") })).toContain(">\n</textarea>");
+  const broken = draw({ ...himmel, page: { ...page, default: undefined, blocked: "x.md is empty. Repair the file first." } });
+  expect([broken.includes(" disabled>\n</textarea><p>x.md is empty."), broken.includes("Not available")]).toEqual([true, true]);
   const first = choose([], himmel, null, typedForm(himmel, "<b>mine\n"), "Form");
   expect(first).toMatchObject([{ from: "Himmel's own", to: "Your own", value: "<b>mine\n" }]);
   expect(draw(himmel, { changes: first }).split("&lt;b&gt;mine").length).toBe(2);

@@ -39,7 +39,7 @@ function dayOf(time, now) {
   return ago === 0 ? "Today" : ago === 1 ? "Yesterday" : at.toLocaleDateString("en-GB", { day: "numeric", month: "long", ...(at.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }) });
 }
 
-export const newUi = () => ({ view: null, section: null, changes: [], open: false, state: "", say: "", undo: null, gone: null, leave: null });
+export const newUi = () => ({ view: null, section: null, changes: [], open: false, state: "", say: "", undo: null, gone: null, leave: null, typed: {} });
 
 /** The things of the list, in the order of their groups: [{group, name, id, rows}]. A project shows only what it can have for itself, unless it can have nothing. */
 function itemsOf(model) {
@@ -88,7 +88,7 @@ function question(model, ui, item, row, off) {
   const p = model.project, { path, title, help, options } = row.page, face = FACES[item.name] ?? {}, is = shown(row, p, ui.changes), fixed = p !== null && (!row.perProject || is.person);
   const others = p === null ? model.projects.filter((x) => shownOwn(model, ui, x, path)) : [];
   const whom = p === null ? (others.length ? `All projects except ${others.length > 2 ? others.length : others.join(", ")}` : "All projects") : is.own ? whose({ person: is.person, project: p }) : fixed ? "All projects" : AS_ALL;
-  if (row.page.input === "lines") return section(title, whom, `${help && !face.lead ? `<p>${esc(help)}</p>` : ""}<textarea data-setting="${esc(path)}" rows="9" aria-label="${esc(title)}" spellcheck="false"${fixed ? " disabled" : ""}>\n${esc(is.value ?? "")}</textarea>`, false, row.name);
+  if (row.page.input === "lines") return section(title, whom, `${help && !face.lead ? `<p>${esc(help)}</p>` : ""}<textarea data-setting="${esc(path)}" rows="9" aria-label="${esc(title)}" spellcheck="false"${fixed || row.page.blocked ? " disabled" : ""}>\n${esc(ui.typed[path] ?? is.value ?? "")}</textarea>${row.page.blocked ? `<p>${esc(row.page.blocked)}</p>` : ""}`, false, row.name);
   const offered = face.power === path ? options.filter((o) => o.value !== "off") : options;
   const rows = offered.map((o) => `<label class="opt${o.blocked ? " no-go" : ""}"><input class="input" type="radio" name="${esc(path)}" data-setting="${esc(path)}" value="${esc(o.value)}"${o.value === is.value ? " checked" : ""}${o.blocked || fixed || off ? " disabled" : ""}>
     <b>${logo(o.logo)}${esc(o.label)}</b>${o.value === row.page.default ? "<em>default</em>" : ""}<small>${esc([o.help, o.ask, o.blocked].filter(Boolean).join(" "))}</small></label>`).join("");
@@ -108,7 +108,7 @@ function historyPage(model, ui, history) {
   if (!rows.length) return '<div class="set-wide"><p class="none">Nothing was changed yet.</p></div>';
   const now = new Date(), days = Map.groupBy ? Map.groupBy(rows, (r) => dayOf(r.time, now)) : rows.reduce((m, r) => { const d = dayOf(r.time, now); return m.set(d, [...(m.get(d) ?? []), r]); }, new Map());
   const say = (r, side) => r[`${side}Label`] ?? r[side] ?? (r.projectName ? AS_ALL : "Himmel's default");
-  const change = (r) => (r.secret ? { to: r.secret === "replaced" ? "Replaced" : "Removed" } : r.tooLong ? { to: "Changed, too long to show" } : { from: String(say(r, "from")), to: String(say(r, "to")) });
+  const change = (r) => (r.secret ? { to: { replaced: "Replaced", removed: "Removed" }[r.secret] ?? "Saved" } : r.tooLong ? { to: "Changed, too long to show" } : { from: String(say(r, "from")), to: String(say(r, "to")) });
   const line = (r) => `<li><time datetime="${esc(r.time)}">${clock(r.time)}</time><div><b>${esc(r.item ?? r.title ?? r.path)}</b><small>${esc(whose({ person: r.layer === "project-local", project: r.projectName }))}</small></div>${turned(change(r))}<small>${r.source === "page" ? "In the browser" : "By command"}</small>${r.canPutBack ? button("Put back", `put:${r.id}`, "", ui.changes.some((c) => c.id === r.id)) : "<i></i>"}</li>`;
   return `<div class="set-wide"${ui.state === "saving" ? " inert" : ""}><div class="hist">${[...days].map(([day, of]) => section(day, "", `<ol class="rows">${of.map(line).join("")}</ol>`)).join("")}</div></div>`;
 }
@@ -219,19 +219,20 @@ export function settingsPage({ get, post, paint, open, login }) {
     const r = await saveChanges(post, model, changes);
     if (ui !== from) { load(); return false; }
     model = r.model;
-    Object.assign(ui, { changes: undoing ? before : r.left, state: r.error ? "failed" : "saved", say: r.error ?? "", undo: undoing ? null : r.undo });
+    Object.assign(ui, { changes: undoing ? before : r.left, state: r.error ? "failed" : "saved", say: r.error ?? "", undo: undoing ? null : r.undo, typed: {} });
     if (ui.view !== view) { load(); return !r.error; }
     draw();
     history = await read("/api/settings/history", "the history could not be read");
     draw();
     return !r.error;
   }
-  const set = (changes, more = {}) => { Object.assign(ui, { changes, state: "", undo: null }, more); if (!changes.length) ui.open = false; redraw(); };
+  const set = (changes, more = {}) => { Object.assign(ui, { changes, state: "", undo: null, typed: {} }, more); if (!changes.length) ui.open = false; redraw(); };
   const pick = (path, value) => { const row = model.rows.find((r) => r.path === path), item = itemsOf(model).find((i) => i.rows.includes(row)); set(choose(ui.changes, row, model.project, value, titleOf(item, row))); };
   /** Keeps what is typed without drawing the field again; only the bar with Save follows. */
   const typeForm = (field) => {
     const row = model.rows.find((r) => r.path === field.dataset.setting), item = itemsOf(model).find((i) => i.rows.includes(row));
-    Object.assign(ui, { changes: choose(ui.changes, row, model.project, typedForm(row, field.value), titleOf(item, row)), state: "", undo: null, open: false });
+    Object.assign(ui, { changes: choose(ui.changes, row, model.project, typedForm(row, field.value), titleOf(item, row)), state: "", undo: null, open: false, typed: { ...ui.typed, [row.path]: field.value } });
+    document.querySelector(".behind")?.remove();
     document.querySelector(".keep").outerHTML = saveBar(ui, login());
   };
   const discard = () => { const gone = ui.changes; set([]); Object.assign(ui, { gone, state: "undone" }); paint(); };
@@ -270,7 +271,7 @@ export function settingsPage({ get, post, paint, open, login }) {
     const el = placeOf(hit.t), fresh = !hit.until;
     if (fresh) {
       hit.until = Date.now() + MARKED_MS;
-      (hit.t.n < 0 ? document.querySelector("#set-name") : el.querySelector("input:not(:disabled), button, a") ?? el.closest("a, button") ?? document.querySelector("#set-name")).focus({ preventScroll: true });
+      (hit.t.n < 0 ? document.querySelector("#set-name") : el.querySelector("input:not(:disabled), textarea:not(:disabled), button, a") ?? el.closest("a, button") ?? document.querySelector("#set-name")).focus({ preventScroll: true });
       el.scrollIntoView({ block: hit.t.n < 0 ? "nearest" : "center" });
       setTimeout(() => { document.querySelector(".set .here")?.classList.remove("here"); }, MARKED_MS);
     }
@@ -337,6 +338,7 @@ export function settingsPage({ get, post, paint, open, login }) {
     /** The address names the thing and the project. */
     route(query) {
       const view = query.get("for"), section = query.get("set"), moved = section !== ui.section, other = view !== ui.view;
+      if (moved || other) ui.typed = {};
       if (moved) { find.close(); hit = hit?.until ? null : hit; }
       if (section) back = null;
       if (moved) held = back && !section ? "#find" : section ? "#set-name" : `.set-list a[href="${addressOf(ui.section, view)}"]`;
