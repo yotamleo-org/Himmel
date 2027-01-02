@@ -37,7 +37,7 @@ done
 echo "the other programs in that row: still guarded ($n paths)"
 
 mkdir -p "$D/home" "$D/one" "$D/two" || fail "no fixture folders"
-export HOME="$D/home" WORKSPACE_TRUST_CONFIG="$D/home/.claude.json" TRUST_WRITE_JITTER_MS=0
+export HOME="$D/home" WORKSPACE_TRUST_CONFIG="$D/trust.json" TRUST_WRITE_JITTER_MS=0
 printf '{"keep":1}\n' > "$WORKSPACE_TRUST_CONFIG"
 TRUST_WRITE_PAUSE_MARKER="$D/pause" bash scripts/lib/ensure-workspace-trust.sh "$D/one" > "$D/said-one" 2>&1 & first=$!
 for _ in $(seq 100); do [ ! -e "$D/pause.reached.1" ] || break; sleep 0.1; done
