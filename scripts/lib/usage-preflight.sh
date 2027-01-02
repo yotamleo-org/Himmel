@@ -336,6 +336,7 @@ _fleet_admit_stamp_or_fail() {
   date +%s > "$1/acquired" 2>/dev/null
 }
 _fleet_claim_dir() {
+  # prim-ok: the winner is the one who creates the pid file, in one step with its number; inline because copies of this program run without prim.sh
   local rc=0
   mkdir "$1" 2>/dev/null || return 1
   ( set -C; { printf '%s\n' "$2" || exit 2; } > "$1/pid" ) 2>/dev/null || rc=$?
