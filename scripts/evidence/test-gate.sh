@@ -362,9 +362,7 @@ work o5; cp "$MEDIA/rec.mp4" "$W/before-after.mp4"; resync "$W"; run_gate "$W"; 
 work o6; printf 'x' >> "$W/before-after.mp4"; run_gate "$W"; finding "(o) a changed before-after.mp4 byte gives hash-mismatch" hash-mismatch before-after.mp4
 work o7; rm -f "$W/before-after.mp4"; run_gate "$W"; finding "(o) a before-after.mp4 listed in the manifest but missing gives hash-mismatch" hash-mismatch before-after.mp4
 work o8; node -e 'const fs = require("node:fs"); const p = process.argv[1]; const m = JSON.parse(fs.readFileSync(p, "utf8")); delete m.assets["before-after.mp4"]; fs.writeFileSync(p, JSON.stringify(m, null, 2) + "\n");' "$W/manifest.json"; run_gate "$W"; finding "(o) a before-after.mp4 the manifest does not list gives hash-mismatch" hash-mismatch before-after.mp4
-fi
 
-if _part b; then
 work p1; printf 'x' >> "$W/before/screenshot.png"; run_gate "$W"; finding "(p) one changed byte in an asset gives hash-mismatch" hash-mismatch before/screenshot.png
 work p2; printf '# one more\n' >> "$W/driver.sh"; run_gate "$W"; finding "(p) a changed driver.sh gives hash-mismatch" hash-mismatch driver.sh
 for side in before after; do
@@ -382,7 +380,9 @@ if [ "$RC" -eq 1 ] && ! grep -qF -e "$KEY" -e "canary-operator-name" -e "canaryu
 
 work s1; printf '%s\n' "$KEY" > "$W/before/frames/00001.txt"$'\nd\tbefore'; run_gate "$W"; finding "(s) a file name with a newline and a tab gives stray-file, never ok" stray-file '<unsafe-name>'
 work s2; printf '%s\n' "$KEY" > "$W/after/final.txt"$'\t'; run_gate "$W"; finding "(s) a file name ending in a tab gives stray-file, never ok" stray-file '<unsafe-name>'
+fi
 
+if _part b; then
 work t1; ln -s "$SUITE/outside.json" "$W/gate.json"; run_gate "$W" --report "$W/gate.json"
 if [ "$RC" -eq 2 ] && grep -q "EVIDENCE-REFUSED report-unwritable" <<< "$OUT" && [ ! -e "$SUITE/outside.json" ]; then pass "(t) a gate.json symlink in the bundle is refused and its target is not written"; else bad "(t) gate.json symlink (rc=$RC)"; fi
 work t2; before_sum="$(cksum < "$W/driver.sh")"; ln -s "$W/driver.sh" "$SUITE/report-link.json"; run_gate "$W" --report "$SUITE/report-link.json"

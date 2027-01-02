@@ -18,10 +18,10 @@ import score
 
 build, src = score.apply_problem, score.toplevel()
 with open(key) as fh:
-    based = [cid for cid, case in json.load(fh)["cases"].items() if case.get("base")]
+    based = [(fixtures, key, cid, src) for cid, case in json.load(fh)["cases"].items() if case.get("base")]
 with ThreadPoolExecutor(4) as pool:
-    built = dict(zip(based, pool.map(lambda cid: build(fixtures, key, cid, src), based)))
-score.apply_problem = lambda _fixtures, _key, cid, _src: built[cid]
+    built = dict(zip(based, pool.map(lambda args: build(*args), based)))
+score.apply_problem = lambda *args: built[args]
 sys.exit(score.main(["lint", "--fixtures", fixtures, "--key", key, "--min-real", "60"]))
 PY
 ); rc=$?

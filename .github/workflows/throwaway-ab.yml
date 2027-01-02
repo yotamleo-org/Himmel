@@ -12,11 +12,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {side: before, suite: 'scripts/eval/review-panel/test-review-panel-b.sh', name: 'test-review-panel-b'}
           - {side: after, suite: 'scripts/eval/review-panel/test-review-panel-b.sh', name: 'test-review-panel-b'}
           - {side: red, suite: 'scripts/eval/review-panel/test-review-panel-b.sh', name: 'test-review-panel-b'}
-          - {side: red, suite: 'scripts/evidence/test-gate.sh', name: 'test-gate'}
-          - {side: red, suite: 'scripts/evidence/test-gate-b.sh', name: 'test-gate-b'}
     runs-on: ubuntu-24.04
     container:
       image: ${{ format('ghcr.io/{0}/himmel-ci@sha256:9afdaacda9c8c72b0f422a10a19fe1be4954ec0fcb8d007c01783fc56f082d43', github.repository_owner) }}
@@ -31,7 +28,7 @@ jobs:
       SUITE: ${{ matrix.suite }}
       SIDE: ${{ matrix.side }}
       NAME: ${{ matrix.name }}
-      BEFORE: a6983a072c33f25145c3edee28e384eb5f3b81e2
+      BEFORE: 9131aa1d180f331a32f49cfc98cc003a48e00650
     defaults:
       run:
         shell: bash {0}
