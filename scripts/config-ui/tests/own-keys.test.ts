@@ -92,6 +92,11 @@ test("a key of one project goes before the one for all, and no other project get
   renameSync(shop, `${shop}-old`);
   symlinkSync(blog, shop);
   expect((await save("SHOP_STATS_KEY", "shop-value", password, "shop")).status).toBe(409);
+  rmSync(shop);
+  mkdirSync(shop);
+  writeFileSync(join(shop, ".git"), `gitdir: ${join(blog, ".git")}\n`);
+  expect((await save("SHOP_STATS_KEY", "shop-value", password, "shop")).status).toBe(409);
+  expect((await fetch(`${base}/api/keys?project=shop`, { headers: { "x-himmel-token": PAGE } })).status).toBe(409);
   expect(ring()).toBe(start);
 });
 

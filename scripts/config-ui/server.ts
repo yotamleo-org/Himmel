@@ -299,9 +299,9 @@ export function stationRoot(checkout: string): string {
   const common = gitCommonDir(checkout);
   return common && basename(common) === ".git" ? dirname(common) : checkout;
 }
-function gitCommonDir(checkout: string): string {
+function gitCommonDir(checkout: string, env: Env = withoutGitEnv(process.env)): string {
   try {
-    return execFileSync("git", ["-C", checkout, "rev-parse", "--path-format=absolute", "--git-common-dir"], { encoding: "utf8", timeout: 5000, stdio: ["ignore", "pipe", "ignore"], env: withoutGitEnv(process.env) }).trim();
+    return execFileSync("git", ["-C", checkout, "rev-parse", "--path-format=absolute", "--git-common-dir"], { encoding: "utf8", timeout: 5000, stdio: ["ignore", "pipe", "ignore"], env }).trim();
   } catch { return ""; }
 }
 function withoutGitEnv<T extends Record<string, string | undefined>>(env: T) {
@@ -634,7 +634,10 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
 
   const here = stationRoot(projectRoot);
   const projectsNow = () => readProjects(env, here);
-  const isItself = (path: string): boolean => { try { return realpathSync(path) === path; } catch { return false; } };
+  /** The key tool keeps a project's keys under the checkout that git names, so that has to be this folder. */
+  const isItself = (path: string): boolean => {
+    try { return realpathSync(path) === path && realpathSync(dirname(gitCommonDir(path, setupOpts.env))) === path; } catch { return false; }
+  };
   type FeedRun = {
     startedAt: number; done: boolean; body?: string; error?: string; at: number; promise: Promise<void>;
     epoch: number; progress: Progress | null; waiters: (() => void)[];
@@ -1168,7 +1171,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       if (path === "/api/keys" && req.method === "GET") {
         const asked = new URL(req.url).searchParams.get("project"), project = projectsNow().list.find((p) => p.name === asked);
         if (asked !== null && !project) return json({ error: "unknown project" }, 400);
-        if (project && !isItself(project.path)) return json({ error: "the folder of this project is gone or leads to another place; set the project up again" }, 409);
+        if (project && !isItself(project.path)) return json({ error: "the folder of this project is gone, has no Git or leads to another place; set the project up again" }, 409);
         return json(redactOut(await keyList(keyOpts, project)));
       }
       if (path === "/api/vm" && req.method === "GET") { const v = readVm(); return json(redactOut(v.body), v.status); }
@@ -1200,7 +1203,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         if (path === "/api/config/key") {
           const asked = (b as Record<string, unknown>).project, project = projectsNow().list.find((p) => p.name === asked);
           if (asked !== undefined && !project) return json({ error: "unknown project" }, 400);
-          if (project && !isItself(project.path)) return json({ error: "the folder of this project is gone or leads to another place; set the project up again" }, 409);
+          if (project && !isItself(project.path)) return json({ error: "the folder of this project is gone, has no Git or leads to another place; set the project up again" }, 409);
           const held = project ? await keyringNames(project.path, setupOpts.env, undefined, ["--project"]) : await keyringNames(setupOpts.himmelRoot, setupOpts.env);
           return setupWriteRoute(() => {
             const r = keyWrite(b as Record<string, unknown>, setupOpts, held, project);
