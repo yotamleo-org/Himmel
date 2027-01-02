@@ -223,7 +223,6 @@ short for `overlays.critics`. Nothing reads `overlays.critics` or
 | `jira.sectorAreas` | Your own list of areas, once you change the recommended ones. | a list of texts with `--json` | not set |
 | `overlays.critics` | Account-level review critic overrides. | an object with `--json`, or one entry as `overlays.critics.<name>` | not set |
 | `policy.peer_taint_scope` | Which sessions the peer-taint gate binds. | `off`, `all`, or a list of projects with `--json` | not set |
-| `policy.specSignerPolicy` | Who signs routine specs: chief-default, explicit-only or always-operator. | `chief-default`, `explicit-only`, `always-operator` | not set |
 | `t3` | T3 Code instance settings. | an object with `--json`, or one entry as `t3.<name>` | see its parts |
 | `t3.instance_allowlist` | Part of `t3`. | a list of texts with `--json` | not set |
 | `t3.instance_narrow` | Part of `t3`. | a list of texts with `--json` | not set |
