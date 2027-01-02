@@ -9,6 +9,7 @@ import sys
 import time
 
 TREE = {}
+WORD = re.compile(r"[\w./+@-]+")
 LOAD = re.compile(r"source=|(?:^|[\s;&|({!])(?:\.|source)\s")
 CACHE = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "himmel")
 
@@ -17,8 +18,8 @@ def loaded(path):
     with open(path, encoding="utf-8", errors="surrogateescape") as stream:
         text = stream.read().replace("\\\n", " ")
     for line in filter(LOAD.search, text.split("\n")):
-        for word in re.findall(r"[\w./+@-]+", line):
-            yield from TREE.get(os.path.basename(word), ())
+        for word in WORD.findall(line):
+            yield from TREE.get(os.path.basename(word).lower(), ())
 
 
 def stored(run, options, path):
@@ -73,7 +74,9 @@ def main():
     found = []
     for folder, _, names in os.walk("."):
         for name in names:
-            TREE.setdefault(name, []).append(os.path.normpath(os.path.join(folder, name)))
+            path = os.path.normpath(os.path.join(folder, name))
+            if os.path.isfile(path):
+                TREE.setdefault((WORD.findall(name.lower()) or [name])[-1], []).append(path)
     for path in files:
         clean = stored(run, options, path)
         if os.path.exists(clean):

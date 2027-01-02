@@ -92,9 +92,9 @@ mkdir "$FAR/.himmel-shellcheck.old" "$FAR/.himmel-shellcheck.new" && touch -t 20
 bash "$away" open "$t/d" > /dev/null; [ ! -e "$FAR/.himmel-shellcheck.old" ] && [ -e "$FAR/.himmel-shellcheck.new" ]; say "a copy that a killed check left is removed after a day, a newer one stays"
 bash "$away" close "$t/d"; rmdir "$FAR/.himmel-shellcheck.new"
 
-echo ". \"\$here/a.sh\"" > lib/c.sh && echo "# lib/a.sh" > lib/d.sh && commit && bash "$away" open "$t/k" > /dev/null && "$t/k/shellcheck" -- "$t/work/lib/c.sh" "$t/work/lib/d.sh" > /dev/null; bash "$away" close "$t/k"
-echo 'ok 2' > lib/a.sh && commit && bash "$away" open "$t/l" > /dev/null; rm "$t/called"
-"$t/l/shellcheck" -- "$t/work/lib/d.sh" > /dev/null && [ ! -e "$t/called" ] && "$t/l/shellcheck" -- "$t/work/lib/c.sh" > /dev/null && [ -e "$t/called" ]; say "a file is read again when one that it loads changed, and only then"
+echo ". \"\$here/My A.sh\"" > lib/c.sh && echo ok > "lib/my a.sh" && ln -s nowhere a.sh && echo "# lib/a.sh" > lib/d.sh && commit && bash "$away" open "$t/k" > /dev/null && "$t/k/shellcheck" -- "$t/work/lib/c.sh" "$t/work/lib/d.sh" > /dev/null; bash "$away" close "$t/k"
+echo 'ok 2' > "lib/my a.sh" && commit && bash "$away" open "$t/l" > /dev/null; rm "$t/called"
+"$t/l/shellcheck" -- "$t/work/lib/d.sh" > /dev/null && [ ! -e "$t/called" ] && "$t/l/shellcheck" -- "$t/work/lib/c.sh" > /dev/null && [ -e "$t/called" ]; say "a file is read again when one that it loads changed, and only then, also with a space, other capitals and a dead link of that name"
 bash "$away" close "$t/l"
 echo broken > lib/a.sh && commit && echo ok > lib/a.sh
 bash "$away" open "$t/b" > /dev/null; out=$("$t/b/shellcheck" -- "$t/work/lib/a.sh"); [ "$?:$(jq -r '.[0].file' <<< "$out")" = "1:$t/work/lib/a.sh" ]; say "a finding comes back with the path of this checkout, from what is committed, also when the checkout holds a file named like the runner"
