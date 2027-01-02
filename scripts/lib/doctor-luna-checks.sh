@@ -150,12 +150,13 @@ _luna_pending_scan() {
                 /^pending_stages: *[^[ ]/ { p = 1 }
                 /^pending_stages: *\[ *[^] ]/ { p = 1 }
                 /^pending_stages: *$/ { inps = 1; next }
+                /^pending_stages:/ { s = substr($0, 16); gsub(/media/, "", s); if (s ~ /[a-z]/) more = 1 }
                 /^terminal_reason: *"?thread_unreadable/ { unread = 1 }
                 /^evidence_pending: *true|^pending_stages:.*evidence/ { ev = 1 }
-                inps && /^[ ]*- / { p = 1; if (/thread/) th = 1; if (/media/) me = 1; if (/evidence/) ev = 1; next }
+                inps && /^[ ]*- / { p = 1; if (/thread/) th = 1; if (/media/) me = 1; if (/evidence/) ev = 1; if (!/- *"?media"? *$/) more = 1; next }
                 /^[^ ]/ { inps = 0 }
                 END { if (dead && unread && (me || ev)) { dead = 0; th = 0 }
-                      if (p && !dead) print f "\t" (th ? "t" : "") (me ? "m" : "") (me && tried && !th && !ev ? "r" : "") "-\t" (t != "" ? t : d) }' "$f"
+                      if (p && !dead) print f "\t" (th ? "t" : "") (me ? "m" : "") (me && tried && !th && !ev && !more ? "r" : "") "-\t" (t != "" ? t : d) }' "$f"
         done
 }
 

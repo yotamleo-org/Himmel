@@ -191,6 +191,22 @@ clip r 7000 "x_media_pending: true
 needs_thread: true
 media_enrichment_status: deferred"
 contains "4 a failed media try does not hide a thread that is never fetched" "$(doctor C136)" "FAIL C136-luna-enrichment-sla"
+for stages in " [media, visual_digest]" " visual_digest" "
+  - media
+  - visual_digest"; do
+    clip r 7000 "x_media_pending: true
+pending_stages:$stages
+media_enrichment_status: deferred"
+    contains "4 a failed media try does not hide another stage that waits:$stages" "$(doctor C136)" "FAIL C136-luna-enrichment-sla"
+done
+for stages in " [media]" "
+  - media"; do
+    clip r 7000 "x_media_pending: true
+pending_stages:$stages
+media_enrichment_status: deferred"
+    out="$(doctor C136)"
+    contains "4 a clip whose only stage is its media does not count as stuck:$stages" "$out" "3 notes still enriching"
+done
 rm -f "$LUNA_VAULT_PATH/Clippings/r.md" "$LUNA_VAULT_PATH/Clippings/s.md"
 enriching() { doctor C136 | sed -n 's/.* \([0-9][0-9]*\) notes still enriching.*/\1/p'; }
 before_evidence="$(enriching)"
