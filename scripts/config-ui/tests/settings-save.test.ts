@@ -8,7 +8,9 @@ import { join, resolve } from "node:path";
 import { startServer } from "../server";
 import { SettingsError, readChanges, type Page } from "../settings";
 // @ts-ignore plain browser ES module, no types
-import { changesOf, newUi, renderSettings, undoOf } from "../public/settings.js";
+import { choose, putBack, saveChanges, shown, undoOf } from "../public/settings.js";
+// @ts-ignore plain browser ES module, no types
+import { newUi, renderSettings } from "../public/settings-page.js";
 
 const TOKEN = "t".repeat(64);
 const cleanups: (() => void)[] = [];
@@ -105,7 +107,7 @@ test("a save stands in the history as a change from the page, and is put back in
   const h = boot();
   await h.save({ set: { "commit.conventional": "off" } });
   const [line] = await h.history();
-  expect(line).toMatchObject({ path: "commit.conventional", layer: "project", project: realpathSync(h.game), source: "page", from: null, to: "0", title: "Conventional Commits", toLabel: "Off", canPutBack: true });
+  expect(line).toMatchObject({ path: "commit.conventional", layer: "project", project: realpathSync(h.game), source: "page", from: null, to: "0", title: "Conventional Commits", toLabel: "Off", canPutBack: true, projectName: (await h.ask()).j.current });
   const r = await h.save({ putBack: [line.id] });
   expect(r.j.results).toEqual([{ project: null, path: line.id, ok: true }]);
   expect(h.conf()).not.toContain("CONVENTIONAL_COMMITS");
@@ -151,17 +153,57 @@ test("a choice with a question is saved only after the answer, a folder only as 
 
 const rows = [{ path: "a.b", layer: "default", protected: false, choice: null, page: { ...big, default: "off" } }, { path: "a.c", layer: "himmel.conf", protected: false, choice: "/a", page: folder }];
 
-test("the page draws any setting of the list, and says what changed, what was saved and what not", () => {
-  const model = { project: "game", projects: ["game"], rows };
-  const ui = { ...newUi(), draft: { "a.b": "local", "a.c": "/a" } };
-  expect(changesOf(rows, ui.draft).map((c: any) => c.value)).toEqual(["local"]);
-  expect(renderSettings(model, ui)).toContain("1 change, not saved yet:");
-  expect(renderSettings(model, newUi())).toContain("Nothing to save.");
-  const titles = { "a.b": "Search", "a.c": "Folder" };
-  const part = { ...newUi(), titles, results: [{ path: "a.b", ok: true }, { path: "a.c", ok: false, error: "no <b>room</b>" }] };
-  expect(renderSettings(model, part)).toContain("Saved, except: Folder.");
-  expect(renderSettings(model, part)).toContain("no &lt;b&gt;room&lt;/b&gt;");
-  expect(renderSettings(model, { ...newUi(), titles, results: [{ path: "a.c", ok: false, error: "x" }] })).toContain("Nothing was saved.");
+const yes: any = { path: "a.d", layer: "default", protected: false, choice: null, perProject: true, page: { path: "a.d", section: "S", item: "Titles", title: "Titles?", options: [{ value: "on", label: "On" }, { value: "off", label: "Off" }], default: "on" } };
+const mine: any = { ...yes, layer: "project.conf", choice: "off", common: null };
+
+test("a choice is one change, and one that brings back what is saved is none", () => {
+  const off = choose([], yes, null, "off", "Titles");
+  expect(off).toMatchObject([{ project: null, path: "a.d", value: "off", back: null, from: "On", to: "Off" }]);
+  expect(choose(off, yes, null, "on", "Titles")).toEqual([]);
+});
+
+test("a project follows all projects until it has its own value, also one that waits for Save", () => {
+  const here = { ...yes, common: null }, all = choose([], yes, null, "off", "Titles");
+  expect(shown(here, "game", [])).toEqual({ value: "on", common: "on", own: false });
+  expect(shown(here, "game", all)).toEqual({ value: "off", common: "off", own: false });
+  expect(shown(mine, "game", [])).toEqual({ value: "off", common: "on", own: true });
+  expect(choose([], mine, "game", "on", "Titles")).toMatchObject([{ project: "game", value: null, back: "off", to: "As for all projects" }]);
+  expect(choose(all, here, "game", "on", "Titles").at(-1)).toMatchObject({ project: "game", value: "on", back: null });
+});
+
+test("an old value of the history waits as a change and goes out by its id", async () => {
+  const line = { id: "0123456789ab", path: "a.d", item: "Titles", projectName: "game", from: "1", fromLabel: "On", to: "0", toLabel: "Off" };
+  const back = putBack([], line, mine);
+  expect(back).toMatchObject([{ id: line.id, project: "game", value: "on", from: "Off", to: "On" }]);
+  let sent: any;
+  const r = await saveChanges(async (_: string, body: any) => { sent = body; return { ok: true, j: { results: [{ project: null, path: line.id, ok: true }], rows: [] } }; }, { project: "game", rows: [mine] }, back);
+  expect(sent).toMatchObject({ project: "game", changes: [], putBack: [line.id] });
+  expect(r).toMatchObject({ left: [], undo: null, error: "" });
+});
+
+test("after a Save only what was not saved waits on, and the saved ones can be undone in their own place", async () => {
+  const other = { ...yes, path: "a.e", page: { ...yes.page, path: "a.e" } };
+  const model = { project: null, rows: [yes, other] }, changes = choose(choose([], yes, null, "off", "Titles"), other, null, "off", "Titles");
+  const answer = { results: [{ project: null, path: "a.d", ok: true }, { project: null, path: "a.e", ok: false, error: "no room" }], rows: [{ ...yes, layer: "himmel.conf", choice: "off" }, other] };
+  const r = await saveChanges(async () => ({ ok: true, j: answer }), model, changes);
+  expect(r.left.map((c: any) => c.path)).toEqual(["a.e"]);
+  expect(r.error).toBe("no room");
+  expect(r.undo).toEqual([{ project: null, path: "a.d", value: null }]);
+});
+
+test("the page draws any setting of the list, and no text of a setting or a project becomes markup", () => {
+  const model = { project: null, projects: ["<b>x</b>"], own: { "<b>x</b>": ["a.d"] }, rows: [yes, { ...rows[0], perProject: true }] };
+  const html = renderSettings(model, { ...newUi(), section: "titles", state: "failed", say: "no <b>room</b>" });
+  expect(html).toContain("All projects except &lt;b&gt;x&lt;/b&gt;");
+  expect(html).toContain("No &lt;b&gt;room&lt;/b&gt;");
+  expect(html).not.toMatch(/<b>(x|room)/);
+  expect(html).toContain('<input class="input" type="radio" name="a.d" data-setting="a.d" value="on" checked>');
+});
+
+test("a project that cannot have a value of its own shows what counts for all and offers no change", () => {
+  const html = renderSettings({ project: "clone", projects: ["clone"], own: {}, rows: [{ ...yes, perProject: false }] }, { ...newUi(), view: "clone", section: "titles" });
+  expect(html).toContain("clone cannot have settings of its own.");
+  expect(html.match(/type="radio"[^>]*disabled/g)).toHaveLength(2);
 });
 
 test("Undo brings back the own value, and does not write down one that came from elsewhere", () => {
