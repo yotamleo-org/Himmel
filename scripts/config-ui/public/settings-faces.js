@@ -20,5 +20,7 @@ export const FACES = {
       "Himmel reads the title when your agent merges. The commits in it may be called anything.", TITLE_TAKES) : side(log("main", [["a41f0c2", "fix: book refund once"], ["77be310", "feat: refund reasons"], ["51d2aa8", "docs: refund rules"]], "refund stuff", "Refused: no kind of change in front"),
       "Himmel reads every title before the commit is made. Your agent corrects a refused one by itself.", TITLE_TAKES),
   },
+  Clips: { also: "bookmarks web clipper links", lead: "Which pages and posts become notes in your vault. The choices belong to the vault, so they count for every project that uses it." },
+  "Form of a note": { also: "template clip", lead: "How a saved link looks as a note. Himmel fills in {{title}}, {{link}}, {{date}}, {{sent}} (all you sent), {{why}} (the same without the link) and {{text}} (the text that was read). A note in your own form stays as it is: nothing is added to it at night. Empty a field to take your own form away." },
   Tickets: { also: "issues tracker", near: "linear trello asana monday clickup youtrack", lead: "Where your work is written down, and whether a commit must name its ticket." },
 };

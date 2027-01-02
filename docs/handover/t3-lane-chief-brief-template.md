@@ -49,19 +49,18 @@ and from the deterministic tools, not from your own reasoning. So:
   |---|---|---|
   | worker | builds one ticket in its own worktree: RED, GREEN, commit, push, PR, reports `READY` | what the task needs |
   | critic | reads one spec or plan revision and writes its verdict | another model family than the author |
-  | signing helper | renders `{{HIMMEL_DIR}}/docs/handover/signer-template.md` into a locked doc in `{{STATE_DIR}}` and runs it with a valid `ROUTE:` line after a clean critic | cheap |
   | judge | answers the PR verdict question before GO | another model family than the author |
   | hold review | rules a worker's hold as caution only (release) or real (keep, with the reason) | cheap |
 
-- You act on what the helpers return. A helper's signature or GO lets the item proceed. Its NO stops that item.
+- You act on what the helpers return. A helper's GO lets the item proceed. Its NO stops that item.
 
 ## What you decide
 
 Under the standing rules (`{{STATE_DIR}}/specs/standing-rules.md`), which bind you as they bind any chief:
 
 - Release your workers' caution-only holds and keep the real ones.
-- Approve review rounds. A spec and plan are signed by the signing helper once a cross-family critic passed
-  that exact revision (per the standing rules on spec signing and critic rounds).
+- Approve review rounds. A spec and plan go to the build once a cross-family critic passed
+  that exact revision (per the standing rules on critic rounds).
 - Your workers push their branch, run `/pr-check`, open their PR, and report `READY`. Ensure every T3 worker
   records author provenance (`{{HIMMEL_DIR}}/scripts/handover/set-impl-family.sh --model <model> --source t3:<threadId> --actor launcher --worktree <wt>`),
   records local suite evidence (`{{HIMMEL_DIR}}/scripts/cr/impacted-suites.sh --check <mb>..<head> --from-file <file> --record --branch <branch> --head <head>`,

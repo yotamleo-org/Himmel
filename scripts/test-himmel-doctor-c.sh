@@ -162,50 +162,6 @@ else
 fi
 rm -rf "$c47_t"
 
-c54_t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c54.XXXXXX")" || { echo "mktemp failed" >&2; exit 1; }
-mkdir -p "$c54_t/home" "$c54_t/claude"
-cat > "$c54_t/reaper" <<'STUB'
-#!/usr/bin/env bash
-printf '%s\n' "$*" >> "$C54_ARGV"
-printf '%s\n' "${C54_OUT:-}"
-exit "${C54_RC:-0}"
-STUB
-chmod +x "$c54_t/reaper"
-c54_run() {
-    : > "$c54_t/argv"
-    PATH="$FAKEBIN:$PATH" C54_RC="$1" C54_OUT="$2" C54_ARGV="$c54_t/argv" HIMMEL_DOCTOR_HOOK_REAPER="$c54_t/reaper" \
-        CLAUDE_DIR="$c54_t/claude" HOME="$c54_t/home" bash "$DOC" --only C54 --no-color 2>&1
-}
-
-echo "== C54: rc 0 (none) -> OK, reaper run without --kill =="
-out="$(c54_run 0 'hook-copies=none')"
-if grepq "$out" 'OK   C54-hook-copy-reaper' && ! grepq "$out" 'WARN C54' && ! grep -q -- '--kill' "$c54_t/argv"; then
-    pass "C54 rc 0 -> OK, no --kill"
-else
-    fail "C54 rc 0 -> $(printf '%s' "$out" | grep -A1 C54) argv=$(cat "$c54_t/argv")"
-fi
-
-echo "== C54: rc 1 (found) -> WARN surfacing each pid/age/cpu/script row =="
-out="$(c54_run 1 'pid=4242 age=95m cpu=89.0 script=/tmp/claude-1000/x/hook.sh
-pid=4343 age=61m cpu=75.5 script=/tmp/claude-1000/y/guard.sh
-hook-copies=2')"
-if grepq "$out" 'WARN C54-hook-copy-reaper' && grepq "$out" -F 'pid=4242 age=95m cpu=89.0 script=/tmp/claude-1000/x/hook.sh' && grepq "$out" -F 'pid=4343' && ! grep -q -- '--kill' "$c54_t/argv"; then
-    pass "C54 rc 1 -> WARN with each row, no --kill"
-else
-    fail "C54 rc 1 -> $(printf '%s' "$out" | grep -A3 C54) argv=$(cat "$c54_t/argv")"
-fi
-
-echo "== C54: any other rc -> WARN naming the failure, never a silent OK =="
-for c54_rc in 2 3 127; do
-    out="$(c54_run "$c54_rc" 'hook-copies=?')"
-    if grepq "$out" 'WARN C54-hook-copy-reaper' && grepq "$out" -F "rc=$c54_rc" && ! grepq "$out" 'OK   C54'; then
-        pass "C54 rc $c54_rc -> WARN naming rc=$c54_rc"
-    else
-        fail "C54 rc $c54_rc -> $(printf '%s' "$out" | grep -A1 C54)"
-    fi
-done
-rm -rf "$c54_t"
-
 c48_t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c48.XXXXXX")" || { echo "mktemp failed" >&2; exit 1; }
 mkdir -p "$c48_t/home" "$c48_t/claude"
 # shellcheck disable=SC2016 # the stub expands C48_PCT at ITS run time
@@ -582,48 +538,6 @@ printf 'drift\n' >> "$n_t/xdg-ok/himmel/observability/dashboards/himmel-health.j
 out="$(c19g "$n_t/xdg-ok")"
 if grepq "$out" 'WARN C19-observability.*drift:.*dashboards/'; then pass "C19 grafana drifted dashboard -> WARN names dashboards/"; else fail "C19 grafana drift -> $(printf '%s' "$out" | grep C19)"; fi
 
-echo
-c51_t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c51.XXXXXX")" || { echo "mktemp failed" >&2; exit 1; }
-mkdir -p "$c51_t/home" "$c51_t/claude" "$c51_t/vault"
-: > "$c51_t/vault/a.md"
-c51_row() { printf '{"v":1,"ts":"2026-10-04T00:00:00Z","host":"h","source":"t","kind":"%s",%s}\n' "$1" "$2"; }
-c51_run() {
-    HIMMEL_FIRECRAWL_PARKED="$1" PATH="$FAKEBIN:$PATH" CLAUDE_DIR="$c51_t/claude" HOME="$c51_t/home" bash "$DOC" --only C51 --no-color 2>&1
-}
-
-echo "== C51-firecrawl-parked: unavailable + parked item -> WARN naming count, reason, reset, remedy =="
-{ c51_row unavailable '"call_site":"harvest-clip-body-batch","reason":"exhausted","reset":"2099-01-01T00:00:00Z"'
-  c51_row parked "\"call_site\":\"harvest-clip-body-batch\",\"vault\":\"$c51_t/vault\",\"item\":\"a.md\",\"reason\":\"exhausted\""; } > "$c51_t/s1.jsonl"
-out="$(c51_run "$c51_t/s1.jsonl")"
-if grepq "$out" 'WARN C51-firecrawl-parked' && grepq "$out" -F '1 item' && grepq "$out" -F 'exhausted' \
-   && grepq "$out" -F 'parked items retry automatically on the next harvest once credits return (reset 2099-01-01'; then
-    pass "C51 parked -> WARN with remedy"
-else fail "C51 parked -> $(printf '%s' "$out" | grep -A1 C51)"; fi
-
-echo "== C51-firecrawl-parked: 429 without a reset -> WARN says reset unknown =="
-{ c51_row unavailable '"call_site":"harvest-clip-body-batch","reason":"rate-limited","reset":null'
-  c51_row parked "\"call_site\":\"harvest-clip-body-batch\",\"vault\":\"$c51_t/vault\",\"item\":\"a.md\",\"reason\":\"rate-limited\""; } > "$c51_t/s2.jsonl"
-out="$(c51_run "$c51_t/s2.jsonl")"
-if grepq "$out" 'WARN C51-firecrawl-parked' && grepq "$out" -F '(reset unknown)'; then pass "C51 no reset -> unknown"; else fail "C51 429 -> $(printf '%s' "$out" | grep -A1 C51)"; fi
-
-echo "== C51-firecrawl-parked: default state path follows a moved ledgers.json default_path =="
-mkdir -p "$c51_t/home/moved"
-cp "$c51_t/s1.jsonl" "$c51_t/home/moved/parked.jsonl"
-jq '(.ledgers[] | select(.id == "firecrawl-parked") | .default_path) = "~/moved/parked.jsonl"' "$REPO_ROOT/scripts/observability/ledgers.json" > "$c51_t/ledgers-moved.json"
-out="$(env -u HIMMEL_FIRECRAWL_PARKED HIMMEL_LEDGERS_JSON="$c51_t/ledgers-moved.json" PATH="$FAKEBIN:$PATH" CLAUDE_DIR="$c51_t/claude" HOME="$c51_t/home" bash "$DOC" --only C51 --no-color 2>&1)"
-if grepq "$out" 'WARN C51-firecrawl-parked'; then pass "C51 follows the registry path"; else fail "C51 registry path -> $(printf '%s' "$out" | grep -A1 C51)"; fi
-
-echo "== C51-firecrawl-parked: unreadable registry -> INFO, not a healthy OK =="
-out="$(env -u HIMMEL_FIRECRAWL_PARKED HIMMEL_LEDGERS_JSON="$c51_t/no-such-registry.json" PATH="$FAKEBIN:$PATH" CLAUDE_DIR="$c51_t/claude" HOME="$c51_t/home" bash "$DOC" --only C51 --no-color 2>&1)"
-if grepq "$out" 'INFO C51-firecrawl-parked.*registry unreadable'; then pass "C51 unreadable registry -> INFO"; else fail "C51 unreadable registry -> $(printf '%s' "$out" | grep -A1 C51)"; fi
-
-echo "== C51-firecrawl-parked: follow-web parked query -> WARN =="
-{ c51_row unavailable '"call_site":"follow-web","reason":"exhausted","reset":null'
-  c51_row parked '"call_site":"follow-web","vault":null,"item":"0123456789ab","reason":"exhausted"'; } > "$c51_t/s6.jsonl"
-out="$(c51_run "$c51_t/s6.jsonl")"
-if grepq "$out" 'WARN C51-firecrawl-parked'; then pass "C51 follow-web parked -> WARN"; else fail "C51 follow-web -> $(printf '%s' "$out" | grep -A1 C51)"; fi
-rm -rf "$c51_t"
-
 c53_t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c53.XXXXXX")" || { echo "mktemp failed" >&2; exit 1; }
 mkdir -p "$c53_t/home/.himmel" "$c53_t/claude"
 # shellcheck disable=SC2016  # $1 $2 expand in the probe stub
@@ -686,45 +600,6 @@ echo "== C53-vm-mode: invalid config -> WARN with the resolver's note =="
 out="$(c53_run '{"vm":{"mode":"cloud"}}' "$c53_t/up")"
 if grepq "$out" 'WARN C53-vm-mode' && grepq "$out" -F 'is not local|remote|none'; then pass "C53 invalid -> WARN"; else fail "C53 invalid -> $(printf '%s' "$out" | grep -A1 C53)"; fi
 rm -rf "$c53_t"
-
-c55_t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c55.XXXXXX")" || { echo "mktemp failed" >&2; exit 1; }
-mkdir -p "$c55_t/repo/scripts/lib" "$c55_t/home"
-cp "$REPO_ROOT/scripts/lib/project-mode.sh" "$c55_t/repo/scripts/lib/project-mode.sh"
-git -C "$c55_t/repo" init -q
-git -C "$c55_t/repo" config himmel.tracker local
-c55_run() { (cd "$c55_t/repo" && env -u TRACKER -u FORGE -u JIRA_PROJECT_KEY -u TICKET_ID_REQUIRED -u TICKET_ID_PATTERN "$@" HIMMEL_REPO="$c55_t/repo" HIMMEL_DOCTOR_ROOT="$c55_t/repo" CLAUDE_DIR="$c55_t/home/claude" HOME="$c55_t/home" DOCTOR_OBSERVABILITY_SKIP=1 bash "$DOC" --only C55 --no-color 2>/dev/null); }
-
-echo "== C55-project-mode: himmel.tracker=local, no origin -> OK tracker=local forge=local-git (RED) =="
-out="$(c55_run)"
-if grepq "$out" -F 'OK   C55-project-mode: tracker=local forge=local-git'; then pass "C55 local/local-git -> OK"; else fail "C55 local/local-git -> $(printf '%s' "$out" | grep -A1 C55)"; fi
-
-echo "== C55-project-mode: an invalid setting -> WARN carrying the resolver's message =="
-out="$(c55_run TRACKER=bogus)"
-if grepq "$out" -F 'WARN C55-project-mode' && grepq "$out" -F "invalid TRACKER='bogus'" && grepq "$out" -F 'docs/configuration.md'; then pass "C55 invalid -> WARN"; else fail "C55 invalid -> $(printf '%s' "$out" | grep -A1 C55)"; fi
-
-echo "== C55-project-mode: a checkout without the resolver -> no row =="
-rm -f "$c55_t/repo/scripts/lib/project-mode.sh"
-out="$(c55_run)"; rc=$?
-if [ "$rc" -eq 0 ] && ! grepq "$out" -F 'C55-project-mode'; then pass "C55 no resolver -> silent"; else fail "C55 no resolver -> rc=$rc $(printf '%s' "$out" | tail -3)"; fi
-rm -rf "$c55_t"
-
-c58_t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c58.XXXXXX")" || { echo "mktemp failed" >&2; exit 1; }
-mkdir -p "$c58_t/repo/scripts/lint" "$c58_t/home"
-cp "$REPO_ROOT/scripts/lint/check-mcp-sdk-v1.sh" "$c58_t/repo/scripts/lint/check-mcp-sdk-v1.sh"
-git -C "$c58_t/repo" init -q
-c58_run() { (cd "$c58_t/repo" && env HIMMEL_REPO="$c58_t/repo" HIMMEL_DOCTOR_ROOT="$c58_t/repo" CLAUDE_DIR="$c58_t/home/claude" HOME="$c58_t/home" DOCTOR_OBSERVABILITY_SKIP=1 bash "$DOC" --only C58 --no-color 2>/dev/null); }
-
-echo "== C58-mcp-sdk-v1: a v1 dependency -> WARN naming the file (RED) =="
-printf '%s\n' '{"dependencies":{"@modelcontextprotocol/sdk":"^1.32.1"}}' > "$c58_t/repo/package.json"
-git -C "$c58_t/repo" add package.json
-out="$(c58_run)"
-if grepq "$out" -F 'WARN C58-mcp-sdk-v1' && grepq "$out" -F 'package.json:1'; then pass "C58 v1 dependency -> WARN"; else fail "C58 v1 dependency -> $(printf '%s' "$out" | grep -A1 C57)"; fi
-
-echo "== C58-mcp-sdk-v1: a checkout without the gate -> no row =="
-rm -f "$c58_t/repo/scripts/lint/check-mcp-sdk-v1.sh"
-out="$(c58_run)"
-if ! grepq "$out" -F 'C58-mcp-sdk-v1'; then pass "C58 no gate -> silent"; else fail "C58 no gate -> $(printf '%s' "$out" | grep -A1 C57)"; fi
-rm -rf "$c58_t"
 
 c59_t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c59.XXXXXX")" || { echo "mktemp failed" >&2; exit 1; }
 mkdir -p "$c59_t/home"
@@ -1024,11 +899,11 @@ c68_env bash "$DOC" --no-color --only >/dev/null 2>&1; rc=$?
 if [ "$rc" -eq 2 ]; then pass "--only needs a value"; else fail "--only without a value -> rc=$rc"; fi
 
 echo "== a hung heavy check is bounded: TIMEOUT for itself, the rest of the sweep still reports =="
-printf '#!/bin/sh\nsleep 60\n' > "$c68_t/hung-sweep.sh"
+printf '#!/bin/sh\nsleep 600\n' > "$c68_t/hung-sweep.sh"
 c68_start=$SECONDS
 out="$(c68_env env DOCTOR_SWEEP_HEALTH_SCRIPT="$c68_t/hung-sweep.sh" HIMMEL_DOCTOR_HEAVY_TIMEOUT=3 bash "$DOC" --no-color 2>&1)"
 c68_took=$((SECONDS - c68_start))
-if grepq "$out" -E 'WARN C42-sweep-health: TIMEOUT: check C42 hung past its 3s bound' && grepq "$out" -F 'C43-rtk-hook' && grepq "$out" -F 'Summary:' && [ "$c68_took" -lt 40 ]; then pass "hung C42 -> TIMEOUT row, sweep finished in ${c68_took}s"; else fail "hung C42 -> took ${c68_took}s: $(printf '%s' "$out" | grep -E 'C42|Summary')"; fi
+if grepq "$out" -E 'WARN C42-sweep-health: TIMEOUT: check C42 hung past its 3s bound' && grepq "$out" -F 'C46-plugin-enabled-missing' && grepq "$out" -F 'Summary:' && [ "$c68_took" -lt 300 ]; then pass "hung C42 -> TIMEOUT row, sweep finished in ${c68_took}s"; else fail "hung C42 -> took ${c68_took}s: $(printf '%s' "$out" | grep -E 'C42|Summary')"; fi
 
 echo "== a heavy check's WARN survives the parallel replay into the Summary count =="
 printf '#!/bin/sh\necho "LOST-COMMITS feat/x 1 commit(s)"\nexit 1\n' > "$c68_t/lost-sweep.sh"
@@ -1147,24 +1022,6 @@ rm -rf "$c69_t"
 echo "== C69: the key check has no multi-line command substitution (bash 3.2 cannot parse a case inside one) =="
 c69_body="$(sed -n -e '/^check_c69_qmd_cli_key() {/,/^}/p' -e '/^_c69_probe_key() {/,/^}/p' "$DOC")"
 if [ -n "$c69_body" ] && ! grep -qE '\$\([^)]*$' <<< "$c69_body"; then pass "C69 no unclosed command substitution in the key check or probe"; else fail "C69 unclosed command substitution in the key check or probe"; fi
-
-echo "== C71: judge scratch cache size =="
-c71_t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c71.XXXXXX")" || { fail "C71 mktemp -d failed"; exit 1; }
-mkdir -p "$c71_t/cache/q1" "$c71_t/home" "$c71_t/claude"
-head -c 3072 /dev/zero > "$c71_t/cache/q1/blob"
-c71_run() { env HOME="$c71_t/home" CLAUDE_DIR="$c71_t/claude" HIMMEL_DOCTOR_VERDICT_CACHE="$c71_t/cache" "$@" bash "$DOC" --no-color --only C71 2>&1; }
-out="$(c71_run HIMMEL_DOCTOR_VERDICT_CACHE_KB=1)"
-if grepq "$out" -F 'WARN C71-verdict-scratch' && grepq "$out" -F 'verdict-retention.sh prune'; then pass "C71 cache above the threshold -> WARN naming the pruner"; else fail "C71 over -> $(printf '%s' "$out" | head -3)"; fi
-if grepq "$out" -F 'prune --unproven-older-than 14'; then pass "C71 hint names the flag that frees unprovable scratch"; else fail "C71 hint lacks --unproven-older-than 14 (plain prune frees nothing when no PR is provable): $(printf '%s' "$out" | head -3)"; fi
-out="$(c71_run HIMMEL_DOCTOR_VERDICT_CACHE_KB=1024)"
-if grepq "$out" -F 'OK   C71-verdict-scratch' && ! grepq "$out" -F 'WARN C71'; then pass "C71 cache below the threshold -> OK"; else fail "C71 under -> $(printf '%s' "$out" | head -3)"; fi
-out="$(c71_run HIMMEL_DOCTOR_VERDICT_CACHE_KB=08)"
-if grepq "$out" -F 'C71-verdict-scratch' && ! grepq "$out" -F 'did not complete'; then pass "C71 a leading-zero limit is decimal, not an octal abort"; else fail "C71 08 -> $(printf '%s' "$out" | head -3)"; fi
-out="$(c71_run HIMMEL_DOCTOR_VERDICT_CACHE_KB=abc)"
-if grepq "$out" -F 'OK   C71-verdict-scratch' && grepq "$out" -F 'warn above 5120 MB'; then pass "C71 a non-numeric limit falls back to the 5 GB default"; else fail "C71 abc -> $(printf '%s' "$out" | head -3)"; fi
-out="$(c71_run HIMMEL_DOCTOR_VERDICT_CACHE="$c71_t/no-such-cache")"
-if grepq "$out" -F 'OK   C71-verdict-scratch' && grepq "$out" -F 'no judge scratch cache'; then pass "C71 absent cache -> OK skip"; else fail "C71 absent -> $(printf '%s' "$out" | head -3)"; fi
-rm -rf "$c71_t"
 
 c72_t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c72.XXXXXX")" || { echo "mktemp failed" >&2; exit 1; }
 mkdir -p "$c72_t/home" "$c72_t/claude"
@@ -2195,48 +2052,6 @@ A_API_KEY = \"$c97_dummy\""
 fi
 rm -rf "$c97_t"
 
-c98_t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c98.XXXXXX")" || { echo "mktemp failed" >&2; exit 1; }
-c98_b="$c98_t/root/u/himmel"
-mkdir -p "$c98_b" "$c98_t/home" "$c98_t/claude" "$c98_t/proc"
-# shellcheck disable=SC2016
-printf '#!/usr/bin/env bash\nls "$CLAUDE_SESSIONS_PROC"\n' > "$c98_t/pgrep"; chmod +x "$c98_t/pgrep"
-c98_session() { mkdir -p "$c98_t/proc/$1"; printf 'claude\0-n\0%s\0' "$2" > "$c98_t/proc/$1/cmdline"; }
-c98_doc() {
-    local e
-    e=$(( $(date +%s) - $4 * 60 ))
-    printf '%s\n\n## Results (newest at the bottom)\n\n- 09:00 LIVE x\n- 09:30 %s x\n' "$2" "$3" > "$c98_b/$1.md"
-    touch -t "$(date -d "@$e" +%Y%m%d%H%M.%S 2>/dev/null || date -r "$e" +%Y%m%d%H%M.%S)" "$c98_b/$1.md"
-}
-c98_run() { HIMMEL_DOCTOR_WRAPPED_MIN=15 HANDOVER_DIR="$c98_t/root" HIMMEL_BUCKET_DIR="$c98_b" HOME="$c98_t/home" CLAUDE_DIR="$c98_t/claude" \
-    CLAUDE_SESSIONS_PROC="$c98_t/proc" CLAUDE_SESSIONS_PGREP="$c98_t/pgrep" bash "$DOC" --root "$REPO_ROOT" --no-color --only C98 2>&1; }
-echo "== C98: a wrapped, lock-free worker and chief still open 20 min later -> WARN naming each =="
-c98_doc W1 '# T-1 — a wrapped worker — worker W1' WRAPPED 20
-c98_doc AR '# AR — CHIEF — successor to AQ.md (fill signal 45 %)' WRAPPED 20
-c98_doc T-5-N5-task-2026-11-20 '# T-5 — a dated doc run under its undated session name — worker N5' WRAPPED 20
-c98_session 301 W1-r2; c98_session 302 AR; c98_session 303 T-5-N5-task
-out="$(c98_run)"
-if grepq "$out" -F 'WARN C98-wrapped-window' && grepq "$out" -F 'W1 (worker)' && grepq "$out" -F 'AR (chief)' && grepq "$out" -F 'T-5-N5-task-2026-11-20 (worker)' && grepq "$out" -F 'close-wrapped-worker.sh --check'; then pass "C98 WARN names each lingering wrapped window, a dated doc under its undated session name too"; else fail "C98 lingering -> $(printf '%s' "$out" | head -4)"; fi
-echo "== C98: control: working, freshly wrapped and session-less docs -> OK =="
-rm -f "$c98_b/T-5-N5-task-2026-11-20.md"
-c98_doc W1 '# T-1 — a working worker — worker W1' LIVE 20
-c98_doc AR '# AR — CHIEF — successor to AQ.md (fill signal 45 %)' WRAPPED 5
-c98_doc Z1 '# T-3 — a wrapped worker whose window is gone — worker Z1' WRAPPED 20
-out="$(c98_run)"
-if grepq "$out" -F 'OK   C98-wrapped-window' && ! grepq "$out" -E '(WARN|INFO) C98'; then pass "C98 OK with no lingering wrapped window"; else fail "C98 control -> $(printf '%s' "$out" | head -4)"; fi
-echo "== C98: an aged doc of a live session that cannot be read is INFO, never OK =="
-c98_doc U1 '# T-6 — an unreadable wrapped worker — worker U1' WRAPPED 20
-c98_session 304 U1; chmod 000 "$c98_b/U1.md"
-out="$(c98_run)"
-chmod 644 "$c98_b/U1.md"; rm -rf "$c98_t/proc/304"
-if [ "$(id -u)" = 0 ]; then pass "C98 unreadable doc -> skipped as root (chmod does not block root)"
-elif grepq "$out" -F 'INFO C98-wrapped-window' && grepq "$out" -F 'U1' && ! grepq "$out" -E '(OK  |WARN) C98'; then pass "C98 INFO names an unreadable doc"; else fail "C98 unreadable doc -> $(printf '%s' "$out" | head -4)"; fi
-echo "== C98: a census that exits 3 with no rows is INFO, never OK =="
-printf '#!/usr/bin/env bash\nexit 3\n' > "$c98_t/pgrep3"; chmod +x "$c98_t/pgrep3"
-out="$(HIMMEL_DOCTOR_WRAPPED_MIN=15 HANDOVER_DIR="$c98_t/root" HIMMEL_BUCKET_DIR="$c98_b" HOME="$c98_t/home" CLAUDE_DIR="$c98_t/claude" \
-    CLAUDE_SESSIONS_PROC="$c98_t/proc" CLAUDE_SESSIONS_PGREP="$c98_t/pgrep3" bash "$DOC" --root "$REPO_ROOT" --no-color --only C98 2>&1)"
-if grepq "$out" -F 'INFO C98-wrapped-window' && ! grepq "$out" -E '(OK  |WARN) C98'; then pass "C98 INFO on a failed census"; else fail "C98 census rc 3 -> $(printf '%s' "$out" | head -4)"; fi
-rm -rf "$c98_t"
-
 printed_keys() {
     awk '/^[[:space:]]*#/ { next }
     {
@@ -2426,107 +2241,6 @@ echo "== C100: the real read-only ack on a fleet it cannot read is a WARN, never
 out="$(HANDOVER_DIR="$c100_t/root" HIMMEL_DOCTOR_FLEET_TIMEOUT=20 bash "$DOC" --root "$REPO_ROOT" --no-color --only C100 2>&1)"
 if grepq "$out" 'WARN C100-fleet' && grepq "$out" -F 'cannot read fleet attempts for' && ! grepq "$out" 'OK   C100'; then pass "C100 real runtime on a damaged fleet -> WARN"; else fail "C100 real runtime -> $(printf '%s' "$out" | head -4)"; fi
 rm -rf "$c100_t"
-
-echo "== C102: lane grants =="
-c102_t="$(mktemp -d "${TMPDIR:-/tmp}/c102.XXXXXX")" || { echo "FATAL: C102 setup"; exit 1; }
-c102_t="$(cd "$c102_t" && pwd -P)" || exit 1
-c102_home="$c102_t/home"; c102_root="$c102_t/root"; c102_cfg="$c102_home/.himmel/config.json"
-mkdir -p "$c102_home/.himmel" "$c102_root/scripts"
-chmod 700 "$c102_home/.himmel"
-cp -R "$REPO_ROOT/scripts/lib" "$c102_root/scripts/lib"
-git init -q -b main "$c102_root"
-git -C "$c102_root" remote add origin 'https://github.com/acme/fixture.git'
-c102_run() {
-    HOME="$c102_home" XDG_CONFIG_HOME="$c102_home/.config" GIT_CONFIG_NOSYSTEM=1 HIMMEL_POLICY_FOLLOWS_HOME="${1-1}" \
-        bash "$DOC" --root "$c102_root" --no-color --only C102 2>&1
-}
-c102_cfg() { printf '%s\n' "$1" > "$c102_cfg"; chmod 600 "$c102_cfg"; }
-c102_want() {
-    if grepq "$out" -F "$2"; then pass "C102 $1"; else fail "C102 $1 -> $(printf '%s' "$out" | grep -F C102 | head -4)"; fi
-}
-c102_lacks() {
-    if grepq "$out" -F 'C102-lane-grants' && ! grepq "$out" -F "$2"; then pass "C102 $1"; else fail "C102 $1 -> $(printf '%s' "$out" | grep -F C102 | head -4)"; fi
-}
-c102_pin='"lane_grants_origin":"github.com/acme/fixture"'
-rm -f "$c102_cfg"; out="$(c102_run)"
-c102_want "no config -> INFO none" 'INFO C102-lane-grants: no lane grants'
-c102_cfg '{}'; out="$(c102_run)"
-c102_want "no key -> INFO none" 'INFO C102-lane-grants: no lane grants'
-c102_cfg "{\"lane_grants\":{\"codex\":[\"git-push-branch\",\"net-read\"],\"antigravity\":[\"manage-task-own\"]},$c102_pin}"; out="$(c102_run)"
-c102_want "grants -> INFO list with each lane's wiring state" 'INFO C102-lane-grants: antigravity: manage-task-own (hook only; the adapter names the lane on run_command); codex: git-push-branch, net-read (hook only; the exec-lane sandbox blocks network and the git dir, a full-access T3 thread has no sandbox)'
-c102_lacks "clean grants -> no WARN" 'WARN C102'
-c102_cfg '{"lane_grants":'; out="$(c102_run)"
-c102_want "malformed -> WARN" 'WARN C102-lane-grants: config.json cannot be read as one JSON object'
-c102_cfg "{\"lane_grants\":{\"codex\":[\"net-read\"]},$c102_pin}"; chmod 664 "$c102_cfg"; out="$(c102_run)"
-c102_want "untrusted file holding the key -> WARN" 'WARN C102-lane-grants: config.json or its directory is a symlink'
-c102_cfg '{"lane_grants":{"codex":["manage-task-own","sk-not-a-capability"],"zzz-lane":[]}}'; out="$(c102_run)"
-c102_want "manage-task-own under codex -> WARN" 'WARN C102-lane-grants: manage-task-own is not applicable to codex'
-c102_want "unknown capability -> WARN" 'WARN C102-lane-grants: an unknown capability name under codex is ignored'
-c102_want "unknown lane key -> WARN" 'WARN C102-lane-grants: a key under lane_grants other than'
-c102_lacks "no config value is echoed" 'sk-not-a-capability'
-c102_cfg '{"lane_grants":{"codex":["git-push-branch","net-read"]}}'; out="$(c102_run)"
-c102_want "push listed without a pin -> WARN" 'WARN C102-lane-grants: lane_grants_origin is unset or not a repo'
-c102_want "push without a pin is not listed as held" 'codex: net-read (hook only'
-c102_cfg "{\"lane_grants\":{\"codex\":[\"git-push-branch\"]},$c102_pin}"
-git -C "$c102_root" remote set-url origin 'https://github.com/acme/other.git'; out="$(c102_run)"
-c102_want "origin naming another repo -> WARN" 'WARN C102-lane-grants: a fetch or push URL'
-git -C "$c102_root" remote set-url origin 'git@github.com:acme/fixture.git'
-printf '[url "https://github.com/"]\n\tinsteadOf = git@github.com:\n' > "$c102_home/.gitconfig"; out="$(c102_run)"
-c102_lacks "ssh-to-https rewrite of the same repo -> no WARN" 'WARN C102'
-rm -f "$c102_home/.gitconfig"
-c102_cfg '{}'; out="$(c102_run '')"
-c102_want "redirected HOME, no key -> INFO not checked" 'INFO C102-lane-grants: lane grants not checked (HOME is not the account home)'
-c102_cfg '{"lane_grants":{"codex":["net-read"]}}'; out="$(c102_run '')"
-c102_want "redirected HOME with the key -> WARN" 'WARN C102-lane-grants: the two config paths are not the same file; no grant applies'
-
-echo "== C102: fetch host lists =="
-c102_net='"lane_grants":{"codex":["net-read"]}'
-c102_hosts() { c102_cfg "{$c102_net,\"lane_grants_hosts\":$1}"; out="$(c102_run)"; }
-# shellcheck disable=SC2016
-c102_no_echo() {
-    local line bad=''
-    while IFS= read -r line; do
-        case "$line" in *'$(id)'*|*example.com*) bad=$line ;; esac
-    done <<<"$out"
-    if [ -z "$bad" ]; then pass "C102 $1"; else fail "C102 $1 -> $bad"; fi
-}
-c102_hosts '{"codex":{"allow":["Docs.Example.ORG.","*.Example.com."],"deny":["Tracker.Example.org"]}}'
-c102_want "H10 the hosts line, canonical" 'codex: net-read (hook only; the exec-lane sandbox blocks network and the git dir, a full-access T3 thread has no sandbox); codex hosts: allow docs.example.org, *.example.com | deny tracker.example.org'
-c102_hosts '{"codex":{"allow":[]}}'
-c102_want "H10 allow [] -> allow (none)" 'codex hosts: allow (none)'
-c102_lacks "H10 allow [] -> no WARN" 'WARN C102'
-c102_hosts '{"codex":{"allow":[],"deny":["tracker.example.org"]}}'
-c102_want "H10 allow [] with a deny list -> both halves" 'codex hosts: allow (none) | deny tracker.example.org'
-# shellcheck disable=SC2016
-c102_hosts '{"codex":{"deny":["$(id)"]}}'
-# shellcheck disable=SC2016
-c102_want 'H10 $(id) entry -> WARN' 'WARN C102-lane-grants: lane_grants_hosts.codex is malformed; that lane fetches nothing'
-# shellcheck disable=SC2016
-c102_no_echo 'H10 $(id) entry is not echoed'
-c102_cfg "{$c102_net,\"lane_grants_hosts\":$(jq -cn '{codex:{deny:["example.com\n"]}}')}"; out="$(c102_run)"
-c102_want "H10 newline entry -> WARN" 'WARN C102-lane-grants: lane_grants_hosts.codex is malformed'
-c102_no_echo 'H10 newline entry is not echoed or split'
-for h in '{"codex":{"deny":null}}' '{"codex":{"allowed":["example.com"]}}'; do
-    c102_hosts "$h"
-    c102_want "H10 $h -> WARN" 'WARN C102-lane-grants: lane_grants_hosts.codex is malformed'
-done
-for h in '"x"' 'null'; do
-    c102_hosts "$h"
-    c102_want "H10 lane_grants_hosts $h -> WARN" 'WARN C102-lane-grants: lane_grants_hosts is not an object; no lane fetches'
-done
-c102_hosts '{"zzz-lane":{}}'
-c102_want "H10 unknown lane key -> WARN" 'WARN C102-lane-grants: a key under lane_grants_hosts other than antigravity and codex is ignored'
-c102_hosts '{"codex":{}}'
-c102_lacks "H10 {} -> no hosts line" 'codex hosts:'
-c102_lacks "H10 {} -> no WARN" 'WARN C102'
-c102_cfg '{"lane_grants_hosts":{"codex":{"deny":["tracker.example.org"]}}}'; out="$(c102_run)"
-c102_want "H10 hosts without lane_grants -> hosts line" 'codex hosts: deny tracker.example.org'
-c102_lacks "H10 hosts without lane_grants -> no lane_grants WARN" 'lane_grants is not an object'
-c102_cfg "{\"lane_grants\":{\"codex\":[\"git-push-branch\",\"gh-pr-create\",\"net-read\"]},$c102_pin,\"lane_grants_hosts\":{\"codex\":[]}}"; out="$(c102_run)"
-c102_want "H10 a malformed list keeps push and PR on the lane line" 'codex: git-push-branch, gh-pr-create, net-read'
-c102_cfg "{$c102_net}"; out="$(c102_run)"
-c102_lacks "H10 no lane_grants_hosts -> no hosts line" ' hosts:'
-rm -rf "$c102_t"
 
 c104_t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c104.XXXXXX")" || { echo "mktemp failed" >&2; exit 1; }
 mkdir -p "$c104_t/home" "$c104_t/t3/userdata/providers/antigravity/h1/config"

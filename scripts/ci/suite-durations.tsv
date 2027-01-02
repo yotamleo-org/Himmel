@@ -1300,7 +1300,6 @@ scripts/handover/chief-kit/test-owe.sh	30
 scripts/handover/chief-kit/test-proof-completion.sh	331
 scripts/handover/chief-kit/test-readiness.sh	5
 scripts/handover/chief-kit/test-spec-cc.sh	0
-scripts/handover/chief-kit/test-spec-signer-alert.sh	0
 scripts/handover/chief-kit/test-t4-event-fixes.sh	54
 scripts/handover/chief-kit/test-tick-mon.sh	5
 scripts/handover/chief-kit/test-tick-parked.sh	43
@@ -1662,7 +1661,6 @@ scripts/handover/test-worker-start.sh	2
 scripts/handover/test-worker-subagent-teaching-docs.sh	0
 scripts/harnesses/test-harness-registry.sh	1
 scripts/himmel/test-config-sdk-resolve.sh	0
-scripts/himmel/test-controlplane.sh	0
 scripts/himmel/test-core-integrity-closure-parity.sh	0
 scripts/himmel/test-core-regex-parity.sh	0
 scripts/himmel/test-core-shell-parity.sh	0
@@ -1672,15 +1670,10 @@ scripts/himmel/test-go-chain.sh	4
 scripts/himmel/test-go-phase.sh	2
 scripts/himmel/test-go-ports-keep-up.sh	2
 scripts/himmel/test-launcher.sh	1
-scripts/himmel/test-ledger-telemetryread.sh	0
-scripts/himmel/test-memory-classify.sh	0
-scripts/himmel/test-memory-guardprompt.sh	0
-scripts/himmel/test-memory-ticket.sh	0
 scripts/himmel/test-phase-entry.sh	156
 scripts/himmel/test-phase-program.sh	3
 scripts/himmel/test-phase-watch.sh	5
 scripts/himmel/test-phase-twice.sh	1
-scripts/himmel/test-route-replay.sh	0
 scripts/himmel/test-runtime-install.sh	3
 scripts/himmel/test-runtime-release-pack.sh	2
 scripts/himmel/test-sync-refuses-ff-on-install-failure.sh	5
