@@ -51,32 +51,32 @@ cat > "$t/issue" <<'MD'
 | owner/repo | fork: UNREGISTERED | - | - | add a row |
 | owner/fork@main | fork-behind | behind=8 ahead=2 | up/fork@main | auto-sync |
 MD
-[ "$(bump rows < "$t/issue")" = "one-skill"$'\t'1111111$'\t'2222222 ]; say $? "only a row that a commit number repairs is taken"
+bump rows < "$t/issue" | cmp -s - <(printf 'one-skill\t1111111\t2222222\n'); say $? "only a row that a commit number repairs is taken"
 
 bump write one-skill 1111111 2222222 "$t/body"; say $? "an outdated skill is changed"
 ! git grep -q "${old:0:10}" -- marketplace docs && [ "$(git grep -l "${new:0:10}" -- marketplace docs | wc -l)" -eq 3 ]; say $? "its number moves in every file, the short form too"
 git grep -q "$kept" -- docs/credits.md && git diff --quiet -- scripts/upstreams/pin-holds.json; say $? "another skill and the list of held versions stay"
 grep -qF "https://github.com/maker/skill/compare/$old...$new" "$t/body" && grep -qF 'skills/one/SKILL.md' "$t/body" && grep -qF 'it sent files away' "$t/body" && ! grep -q '@somebody' "$t/body"; say $? "the text names what to read and why it was held, and calls nobody"
-bump write one-skill 1111111 2222222 "$t/body"; [ "$?" = 1 ]; say $? "a skill that is current already changes nothing"
+bump write one-skill 1111111 2222222 "$t/body"; rc=$?; [ "$rc" = 1 ] && git grep -q "$new" -- marketplace; say $? "a skill that is current already changes nothing"
 
 again
 bump write second 1111111 2222222 "$t/body" && grep -q "$new" scripts/plugin-upstreams.json; say $? "a skill that is only listed is changed there"
 again
 for row in 'ours 1111111 2222222' 'missing 1111111 2222222' 'one-skill 4444444 2222222' 'one-skill 1111111 5555555'; do
     read -r name current target <<< "$row"
-    bump write "$name" "$current" "$target" "$t/body" 2> "$t/refusal"; [ "$?" = 2 ] && [ -s "$t/refusal" ] && git diff --quiet; say $? "refused without a change: $row"
+    bump write "$name" "$current" "$target" "$t/body" 2> "$t/refusal"; rc=$?; [ "$rc" = 2 ] && [ -s "$t/refusal" ] && git diff --quiet; say $? "refused without a change: $row"
 done
 
 printf 'one-skill\t1111111\t2222222\nmissing\t1111111\t2222222\nsecond\t1111111\t2222222\n' > "$t/rows"
 : > "$t/prs"; : > "$t/created"
-bump open "$t/out" < "$t/rows" > "$t/log" 2>&1; [ "$?" = 1 ] && [ "$(wc -l < "$t/created")" -eq 2 ]; say $? "one pull request for each outdated skill; a row that fails is an error and stops no other"
+bump open "$t/out" < "$t/rows" > "$t/log" 2>&1; rc=$?; [ "$rc" = 1 ] && [ "$(wc -l < "$t/created")" -eq 2 ] && grep -q chore/update-second-2222222 "$t/created"; say $? "one pull request for each outdated skill; a row that fails is an error and stops no other"
 grep -qF -- '--head chore/update-one-skill-2222222 --title chore(deps): [ABC-7] one-skill moves to 2222222' "$t/created"; say $? "its title names the skill, the version and a ticket"
 [ "$(git -C "$t/origin.git" diff --name-only main chore/update-second-2222222)" = "$(printf '%s\n' docs/catalog.md docs/credits.md marketplace/.claude-plugin/marketplace.json scripts/plugin-upstreams.json)" ] && [ "$(git -C "$t/origin.git" rev-list --count main..chore/update-second-2222222)" = 1 ]; say $? "each starts from main and holds its own change"
 
 while IFS='=' read -r prs want what; do
     printf '%b' "$prs" > "$t/prs"; : > "$t/created"
     git push -q origin --delete chore/update-one-skill-2222222 2> "$t/refusal"
-    printf 'one-skill\t1111111\t2222222\n' | bump open "$t/out" > "$t/log" 2>&1; [ "$?" = 0 ] && [ "$(wc -l < "$t/created")" -eq "$want" ]; say $? "$what"
+    printf 'one-skill\t1111111\t2222222\n' | bump open "$t/out" > "$t/log" 2>&1; rc=$?; [ "$rc" = 0 ] && [ "$(wc -l < "$t/created")" -eq "$want" ]; say $? "$what"
 done <<'CASES'
 chore/update-one-skill-9999999\tOPEN\n=0=an open proposal stays as its reader knows it
 chore/update-one-skill-2222222\tCLOSED\n=0=a version somebody closed is not proposed again
@@ -84,5 +84,5 @@ chore/update-one-skill-9999999\tMERGED\n=1=the next version is proposed once the
 chore/update-one-skill-two-9999999\tOPEN\n=1=a skill with a longer name does not stand in the way
 CASES
 : > "$t/prs"; : > "$t/refuse"; git push -q origin --delete chore/update-one-skill-2222222
-printf 'one-skill\t1111111\t2222222\n' | bump open "$t/out" > "$t/log" 2>&1; [ "$?" = 1 ] && [ -z "$(git ls-remote origin 'refs/heads/chore/update-one-skill-*')" ]; say $? "when GitHub refuses the pull request, its branch goes too, so the next night can try again"
+printf 'one-skill\t1111111\t2222222\n' | bump open "$t/out" > "$t/log" 2>&1; rc=$?; [ "$rc" = 1 ] && [ -z "$(git ls-remote origin 'refs/heads/chore/update-one-skill-*')" ]; say $? "when GitHub refuses the pull request, its branch goes too, so the next night can try again"
 exit "$bad"

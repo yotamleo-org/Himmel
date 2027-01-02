@@ -1,9 +1,6 @@
 #!/usr/bin/env bash
 # scripts/upstreams/propose-bump.sh - turn one outdated skill of the nightly issue into a change of its own.
-# Usage: propose-bump.sh rows (issue text on stdin, prints "name<TAB>current<TAB>target" for each row a commit number can repair) |
-#        write <name> <current> <target> <body-file> (changes the files of this checkout and writes the pull request's text) |
-#        open <scratch folder> (what rows printed on stdin; opens one pull request for each, in a checkout nobody works in)
-# Exit 0 done, 1 nothing to change, 2 refused; open: 1 when a row could not be proposed. Needs gh for write and open.
+# Usage: propose-bump.sh rows | write <name> <current> <target> <body-file> | open <scratch folder>
 set -uo pipefail
 
 die() { echo "propose-bump: $*" >&2; exit 2; }
@@ -52,7 +49,7 @@ write() {
         printf '## Release note\n\n- update: the skill %s is current\n\n' "$name"
         printf '## Read this first\n\nA robot made this pull request. Agents obey the text of a skill, so somebody reads what is new before it goes in: https://github.com/%s/compare/%s...%s\n\n' "$repo" "$sha" "$new"
         [ -z "$reason" ] || printf 'An earlier version was held back, because %s. Check whether that still holds.\n\n' "$reason"
-        printf 'Its checks start when the reader closes this pull request and opens it again. If the new version must not go in, give it a row in `%s` and close this.\n\n' "$holds"
+        printf 'Its checks start when the reader closes this pull request and opens it again. If the new version must not go in, give it a row in %s and close this.\n\n' "$holds"
         printf 'Files the maker changed (%s):\n\n%s\n\n' "$count" "$(head -n 60 <<< "$changed" | tr -d '`@<>')"
         printf '## Proof\n\nThe checks of this pull request. Before/after: not needed, because only the number of the version changes here.\n'
     } > "$body"
@@ -89,5 +86,5 @@ case "${1:-}:$#" in
     rows:1) rows ;;
     write:5) write "$2" "$3" "$4" "$5" ;;
     open:2) open_all "$2" ;;
-    *) die "usage: propose-bump.sh rows | write <name> <current> <target> <body-file> | open <scratch folder>" ;;
+    *) die "usage: rows (nightly issue on stdin, prints name, commit and newer commit) | write <name> <current> <target> <body-file> (changes this checkout; 1: nothing to change) | open <scratch folder> (rows on stdin, one pull request each)" ;;
 esac
