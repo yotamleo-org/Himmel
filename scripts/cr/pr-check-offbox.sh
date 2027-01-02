@@ -330,7 +330,7 @@ judge_js() {
             for (i = 1; i < n; i++) if (word[i] ~ /^[0-9]+$/ && word[i + 1] ~ /^[a-z]/) sum += word[i]
             if (match($0, /\([0-9]+\) *$/) && substr($0, RSTART + 1) + 0 == sum) ended = 1; else short = 1
         }
-        END { print failed ? "failed" : (ended != 1 || short) ? "early" : skipped ? "skipped" : "good" }
+        END { print failed ? "failed" : (sign != "script" && ended != 1 || short) ? "early" : skipped ? "skipped" : "good" }
     ' "$log")
     case "$found" in
         good) row "$name" pass 0 - "" ;;
@@ -593,7 +593,7 @@ sign_of() {
         *.sh) echo sh; return ;;
         *.test.*) ;;
         test-*.mjs | test-*.js | */test-*.mjs | */test-*.js)
-            if [ -f "$1" ] && ! grep -q -- "[\"']\(node\|bun\):test[\"']" "$1"; then echo sh; return; fi ;;
+            if [ -f "$1" ] && ! grep -q -- "[\"']\(node\|bun\):test[\"']" "$1"; then echo script; return; fi ;;
     esac
     case "$(bash "$HIMMEL_REPO/scripts/cr/impacted-suites.sh" --runner "$1")" in
         *vitest\ run*) echo vitest ;;

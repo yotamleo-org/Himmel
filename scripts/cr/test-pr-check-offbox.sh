@@ -891,7 +891,7 @@ answer_here() {
     local kind name sign
     rm -rf "$CASE/sent" "$CASE/judged" && mkdir "$CASE/sent" || exit 1
     while IFS=$'\t' read -r kind name; do
-        case "$kind:$name" in js:*vitest*) sign=vitest ;; js:*bun*) sign=bun ;; js:*) sign=node ;; *) sign="" ;; esac
+        case "$kind:$name" in js:*vitest*) sign=vitest ;; js:*bun*) sign=bun ;; js:*/test-plain.mjs) sign=script ;; js:*) sign=node ;; *) sign="" ;; esac
         printf '%s\t%s%s\n' "$kind" "$name" "${sign:+$'\t'$sign}"
     done <"$CASE/jobs" >"$CASE/sent/jobs"
     printf '%s=%s\n' nonce 11112222333344445555666677778888 head "$BASE" tree "$BASE" >"$CASE/sent/meta"
@@ -995,8 +995,10 @@ case_plain_script_sign() {
     left_out_on
     jobs_are test-plain.mjs test-cases.mjs good.test.mjs good-bun.test.ts
     ask boat
-    check "plain-script-sign: only a plain script is judged like a shell suite" test "$(cut -f 3 "$STUB/sent/jobs" | paste -sd ' ' -)" = "sh node node bun"
+    check "plain-script-sign: only a plain script is sent without a runner" test "$(cut -f 3 "$STUB/sent/jobs" | paste -sd ' ' -)" = "script node node bun"
     check "plain-script-sign: its exit 0 is a pass" says test-plain.mjs pass 0
+    answer_here 'body() { printf "# pass 1\n# fail 1\n"; }'
+    check "plain-script-sign: its exit 0 with a counted failure is red" says test-plain.mjs red 125 "exit 0, but a summary line counts a failure"
 }
 case_stopped_early_signs() {
     jobs_are good.test.mjs good-bun.test.ts good-vitest.test.ts
