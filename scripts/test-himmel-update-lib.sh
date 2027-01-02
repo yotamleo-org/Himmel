@@ -282,6 +282,11 @@ printf '#!/bin/sh\necho "# 15 06 * * * /x/d.sh # HIMMEL-DriftFix"\necho "09 08 *
 out=$(drift_env report_cadence_stale apply 2>&1)
 if [ -z "$out" ] && [ ! -s "$rr/arm.log" ]; then echo "ok: the old runner of a switched-off drift-fix is not called stale, and it stays off"; else echo "FAIL: switched-off drift-fix judged or armed: $out"; cat "$rr/arm.log"; fail=1; fi
 printf '#!/bin/sh\n# himmel-cadence-runner-format: 1\n    /bin/claude --model haiku do\\ it < /dev/null\n' > "$tmp/rr-drift/fork-resync.sh"
+cp "$tmp/rr-crons/crontab-drift" "$tmp/rr-crons/resync-only"
+printf '#!/bin/sh\nexit 0\n' > "$tmp/rr-crons/crontab-drift"
+out=$(drift_env report_cadence_stale check 2>&1; drift_env report_cadence_stale apply 2>&1)
+if [ -z "$out" ] && [ ! -s "$rr/arm.log" ]; then echo "ok: with both fork jobs switched off nothing is called stale and nothing is armed"; else echo "FAIL: both fork jobs off, judged or armed: $out"; cat "$rr/arm.log"; fail=1; fi
+cp "$tmp/rr-crons/resync-only" "$tmp/rr-crons/crontab-drift"
 out=$(drift_env report_cadence_stale check 2>&1)
 check "the hint for the one that runs leaves the other off" "drift-fix-cadence.sh arm --force .*--only fork-resync" "$out"
 out=$(drift_env report_cadence_stale apply 2>&1)
