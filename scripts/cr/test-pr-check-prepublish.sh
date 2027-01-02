@@ -71,7 +71,7 @@ case "$work" in
     hours) echo 'OFFBOX none: no result from a test machine (boat: admission refused: included-hours)' >&2; exit 75 ;;
     noticket) echo "OFFBOX none: no result from a test machine (boat: this change may not go to Boat: its ticket can't be told)" >&2; exit 75 ;;
     internal) echo 'OFFBOX none: no result from a test machine (boat: boat refused: vm.places keeps internal changes off Boat)' >&2; exit 75 ;;
-    fenced) echo 'OFFBOX none: the diff holds the fenced path a/b' >&2; exit 75 ;;
+    fenced) echo 'OFFBOX none: the diff holds the fenced path a/b' >&2; exit 4 ;;
     setoff) echo 'pr-check-offbox: the order boat needs the setting PREPUBLISH_LEFT_OUT, and it is off' >&2; exit 3 ;;
     busy)
         echo again >> "$state/busy.tries"
