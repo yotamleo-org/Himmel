@@ -48,7 +48,7 @@ test("Save writes the choices into that project, not into the computer's setting
   const h = boot();
   const r = await h.save({ set: { "commit.conventional": "off", "commit.tracker": "github" } });
   expect(r.status).toBe(200);
-  expect(r.j.results).toEqual([{ path: "commit.tracker", ok: true }, { path: "commit.conventional", ok: true }]);
+  expect(r.j.results).toMatchObject([{ path: "commit.tracker", ok: true }, { path: "commit.conventional", ok: true }]);
   expect(row(r.j, "commit.tracker").choice).toBe("github");
   expect(row(r.j, "commit.ticketIdRequired").page.default).toBe("on");
   expect(row(r.j, "commit.conventional").choice).toBe("off");
@@ -75,8 +75,8 @@ test("a project that is not on GitHub is told why it cannot choose GitHub issues
 test("a choice that cannot be saved does not hold up the other one", async () => {
   const h = boot("https://example.invalid/game.git");
   const r = await h.save({ set: { "commit.tracker": "github", "commit.conventional": "off" } });
-  expect(r.j.results[0]).toEqual({ path: "commit.tracker", ok: false, error: expect.stringContaining("on GitHub") });
-  expect(r.j.results[1]).toEqual({ path: "commit.conventional", ok: true });
+  expect(r.j.results[0]).toMatchObject({ path: "commit.tracker", ok: false, error: expect.stringContaining("on GitHub") });
+  expect(r.j.results[1]).toMatchObject({ path: "commit.conventional", ok: true });
   expect(h.conf()).not.toContain("TRACKER");
 });
 
@@ -107,10 +107,35 @@ test("a save stands in the history as a change from the page, and is put back in
   const [line] = await h.history();
   expect(line).toMatchObject({ path: "commit.conventional", layer: "project", project: realpathSync(h.game), source: "page", from: null, to: "0", title: "Conventional Commits", toLabel: "Off", canPutBack: true });
   const r = await h.save({ putBack: [line.id] });
-  expect(r.j.results).toEqual([{ path: line.id, ok: true }]);
+  expect(r.j.results).toEqual([{ project: null, path: line.id, ok: true }]);
   expect(h.conf()).not.toContain("CONVENTIONAL_COMMITS");
   expect((await h.history()).map((l) => [l.from, l.to])).toEqual([["0", null], [null, "0"]]);
   expect((await h.save({ putBack: ["--json"] })).status).toBe(400);
+});
+
+test("one Save holds changes for all projects and for one, and each place knows what the other says", async () => {
+  const h = boot();
+  const all = { project: null, path: "commit.conventional", value: "off" }, one = { project: "game", path: "commit.conventional", value: "on" };
+  const name = (await h.ask()).j.current;
+  const r = await h.save({ project: "*", changes: [all, { ...one, project: name }, { project: name, path: "commit.tracker", value: "local" }] });
+  expect(r.j.results.map((x: any) => [x.project, x.path, x.ok])).toEqual([[null, "commit.conventional", true], [name, "commit.tracker", true], [name, "commit.conventional", true]]);
+  expect(r.j).toMatchObject({ project: null, own: { [name]: expect.arrayContaining(["commit.tracker", "commit.conventional"]) } });
+  expect(row(r.j, "commit.conventional").choice).toBe("off");
+  expect(row(r.j, "commit.tracker").choice).toBeNull();
+  expect(readFileSync(join(h.home, ".himmel", "himmel.conf"), "utf8")).toContain("CONVENTIONAL_COMMITS=0");
+  expect(h.conf()).toContain("CONVENTIONAL_COMMITS=1");
+  const back = (await h.save({ project: name, changes: [{ ...one, project: name, value: null }] })).j;
+  expect(row(back, "commit.conventional")).toMatchObject({ choice: "off", common: "off", perProject: true, layer: "himmel.conf" });
+  expect(back.own[name]).not.toContain("commit.conventional");
+});
+
+test("a Save with one change that is not offered writes none of them", async () => {
+  const h = boot();
+  const fine = { project: null, path: "commit.conventional", value: "off" };
+  for (const wrong of [{ ...fine, path: "policy.ARMAUTOMERGE" }, { ...fine, value: "perhaps" }, { ...fine, project: 7 }, null]) expect((await h.save({ changes: [fine, wrong] })).status).toBe(400);
+  expect((await h.save({ changes: [fine, { ...fine, project: "../other" }] })).status).toBe(404);
+  expect((await h.save({ changes: [] })).status).toBe(400);
+  expect(existsSync(join(h.home, ".himmel", "himmel.conf"))).toBe(false);
 });
 
 const big: Page = { path: "a.b", section: "S", item: "I", title: "Search?", options: [{ value: "off", label: "Off" }, { value: "local", label: "Here", ask: "Downloads about 3 GB." }] };
@@ -152,7 +177,7 @@ for (const [start, pick, layer, tracker, must] of [["", "local", "default", null
     writeFileSync(join(h.game, ".himmel", "project.conf"), start);
     const before = [{ path: "commit.tracker", choice: tracker, layer }, { path: "commit.ticketIdRequired", choice: must, layer }];
     const saved = (await h.save({ set: { "commit.tracker": pick } })).j;
-    expect(saved.results).toEqual([{ path: "commit.tracker", ok: true }]);
+    expect(saved.results).toMatchObject([{ path: "commit.tracker", ok: true }]);
     const back = (await h.save({ set: undoOf(before, saved.rows, saved.results) })).j;
     expect(back.results.every((r: any) => r.ok)).toBe(true);
     for (const was of before) expect(row(back, was.path)).toMatchObject(was);

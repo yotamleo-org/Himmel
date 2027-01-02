@@ -161,10 +161,10 @@ function writeTarget(key) {
   return profileParsed && profileParsed[key] ? local : confPath();
 }
 
-function explain(key, legacyEnvFile, options) {
+function explain(key, legacyEnvFile, options, { own = true } = {}) {
   const local = confLocalPath(options);
   const conf = confPath(options);
-  const project = PROJECT_KEYS.has(key) ? projectConfPath() : null;
+  const project = own && PROJECT_KEYS.has(key) ? projectConfPath() : null;
   if (project && sets(project, key)) return { value: readConf(project)[key], layer: 'project.conf', file: project };
   for (const { file, read } of layers(options, key, legacyEnvFile)) {
     const parsed = read();
@@ -242,4 +242,4 @@ function confPathOk(v) {
   return CONF_PATH_RE.test(v) && path.posix.normalize(v) === v;
 }
 
-module.exports = { confPath, confLocalPath, configFiles, readConfigVar, envOrConf, layersSetting, profileLayer, writeTarget, upsertConfEntries, confPathOk, explain, sets, LAYERS, layersOf, layerFile, valueFits };
+module.exports = { confPath, confLocalPath, configFiles, readConfigVar, envOrConf, layersSetting, profileLayer, writeTarget, upsertConfEntries, confPathOk, explain, sets, projectConfPath, LAYERS, layersOf, layerFile, valueFits };

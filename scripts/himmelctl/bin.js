@@ -5648,8 +5648,8 @@ function inspectConfig() {
   }
 }
 
-function confValue(key) {
-  const got = behaviourConfigLib.explain(key, envFilePath());
+function confValue(key, which) {
+  const got = behaviourConfigLib.explain(key, envFilePath(), undefined, which);
   return { value: got.value, layer: got.layer };
 }
 
@@ -5712,12 +5712,14 @@ function choiceOf(name, value) {
 function pageOf(name, value) {
   const page = PAGE_SETTINGS.get(name);
   if (!page) return {};
+  const key = RESET_KEYS[name];
   const blocked = {};
   if (name === 'commit.tracker' && !projectOnGithub()) blocked.github = 'This project\'s address is not on GitHub.';
   if (name === 'commit.ticketIdRequired' && confValue('TRACKER').value === 'none') blocked.on = 'There is no ticket to name. Choose where the tickets are first.';
   const unset = unsetMeans(name);
   const options = page.options && page.options.map((o) => (blocked[o.value] ? { ...o, blocked: blocked[o.value] } : o));
-  return { page: { ...page, ...(options ? { options } : {}), ...(unset ? { default: unset } : {}) }, choice: choiceOf(name, value) };
+  return { page: { ...page, ...(options ? { options } : {}), ...(unset ? { default: unset } : {}) }, choice: choiceOf(name, value),
+    ...(behaviourConfigLib.layersOf(key).includes('project') ? { perProject: true, common: choiceOf(name, confValue(key, { own: false }).value) } : {}) };
 }
 
 
