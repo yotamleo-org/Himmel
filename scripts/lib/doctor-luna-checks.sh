@@ -288,9 +288,8 @@ luna_check_index_freshness() {
     fi
     if [ "$lag" -gt 3600 ]; then
         emit FAIL C138-himmel-index-freshness "qmd index is $((lag / 60))m behind origin/main (limit 60m)" "$remedy"
-    # 30m: the folder moves every 15m and the index follows up to 5m later, so 20m is normal; one missed run is not yet a fault.
     elif [ "$lag" -gt 1800 ]; then
-        emit WARN C138-himmel-index-freshness "qmd index is $((lag / 60))m behind origin/main (limit 30m)" "$remedy"
+        emit WARN C138-himmel-index-freshness "qmd index is $((lag / 60))m behind origin/main (limit 30m: the folder moves every 15m, the index follows up to 5m later)" "$remedy"
     else
         emit OK C138-himmel-index-freshness "qmd index is $((lag / 60))m behind origin/main"
     fi
