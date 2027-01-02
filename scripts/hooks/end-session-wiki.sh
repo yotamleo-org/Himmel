@@ -14,7 +14,7 @@
 #   - Repo config:  $CLAUDE_PROJECT_DIR/.claude/end-session-wiki.json
 #                   { enabled, dry_run, min_duration_seconds }
 #   - Dry-run:      renders note to log file instead of the vault.
-#   - Min duration: sessions shorter than min_duration_seconds are skipped.
+#   - Min duration: sessions shorter than min_duration_seconds are skipped; without the setting none is.
 #   - Error isol.:  set +e + EXIT trap; any failure logs + EXITS 0.
 #   - Log:          ~/.claude/logs/end-session-wiki/<project-slug>.log
 #                   (per-machine, OUTSIDE any repo). Rotates to
@@ -265,7 +265,7 @@ fi
 
 CFG_ENABLED="true"
 CFG_DRY_RUN="false"
-CFG_MIN_DUR=60
+CFG_MIN_DUR=0
 CFG_CRYSTALLIZE="true"
 CFG_CRYSTALLIZE_MODEL=""
 CFG_CRYSTALLIZE_RULES=""
@@ -274,7 +274,7 @@ if [ -r "$CONFIG_PATH" ]; then
         [
             (if has("enabled") then .enabled else true end | tostring),
             (if has("dry_run") then .dry_run else false end | tostring),
-            (if has("min_duration_seconds") then .min_duration_seconds else 60 end | tostring),
+            (if has("min_duration_seconds") then .min_duration_seconds else 0 end | tostring),
             (if has("crystallize") then .crystallize else true end | tostring),
             (if has("crystallize_model") then .crystallize_model else "" end | tostring),
             (if has("crystallize_rules") then .crystallize_rules else "" end | tostring)
@@ -481,7 +481,7 @@ NOW_EPOCH="$(date -u +%s)"
 NOW_ISO="$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
 
 ENDED="$NOW_EPOCH"
-if [ "$TRANSCRIPT_FORMAT" = t3 ]; then
+if [ "$TRANSCRIPT_FORMAT" != claude ] && [ -n "$LAST_TS" ]; then
     ENDED="$(jq -rn --arg t "$LAST_TS" '$t | sub("\\.[0-9]+"; "") | fromdate')" || ENDED="$NOW_EPOCH"
 fi
 compute_duration "$FIRST_TS" "$ENDED"

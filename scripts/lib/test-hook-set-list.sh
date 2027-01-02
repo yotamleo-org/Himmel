@@ -46,7 +46,8 @@ check "codex_pats_spare_a_changed_entry" "$(jq --arg p "$codex_pat" '[.[] | ("my
 
 antigravity=$(bash -c '. "$1"; wire_antigravity_spec' _ "$wire")
 check "antigravity_spec_equal_list" \
-  "$(jq -c '[.PreToolUse[].hooks[].command | scan("\u0027([^\u0027=]+)=([^\u0027=]+[.]sh)\u0027") | {basename: .[1], matcher: .[0]}]' <<<"$antigravity")" "$trio"
+  "$(jq -c '[.PreToolUse[].hooks[].command | scan("\u0027([^\u0027=]+)=([^\u0027=]+[.]sh)\u0027") | {basename: .[1], matcher: .[0]}]' <<<"$antigravity")" \
+  "$(jq -c '[.[] | {basename: (.name + ".sh"), matcher}]' <<<"$list")"
 check "antigravity_key_is_the_unwired_key" \
   "$(bash -c '. "$1"; printf "%s" "$WIRE_ANTIGRAVITY_KEY"' _ "$wire")" \
   "$(bash -c '. "$1"; printf "%s" "$_UNWIRE_ANTIGRAVITY_KEY"' _ "$here/unwire-pretooluse-hooks.sh")"

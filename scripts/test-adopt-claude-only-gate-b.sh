@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Promise: installing again, with codex or without, renews the reviewer list himmel wrote and keeps the one you wrote (a part of test-adopt-claude-only-gate.sh).
+# selector: names test-adopt-claude-only-gate.sh scripts/test-adopt-claude-only-gate.sh adopt.sh settings-template.json hermetic-path.sh ci-trust-paths.txt settings.json block-unresolved-cr-merge.sh critics.json record-review.sh code-review.sh critics-config.sh review-merge-gate.sh scripts/adopt.sh docs/setup/settings-template.json scripts/himmelctl/test/fixtures/bundle-lint/base/docs/setup/settings-template.json scripts/lib/hermetic-path.sh scripts/ci/ci-trust-paths.txt .claude/settings.json templates/luna-second-brain/_profiles/salus/.claude/settings.json scripts/hooks/block-unresolved-cr-merge.sh scripts/handover/critics.json scripts/handover/record-review.sh scripts/handover/code-review.sh scripts/lib/critics-config.sh scripts/lib/review-merge-gate.sh .claude/commands/pr-check.md
+set -uo pipefail
+exec bash "$(dirname "$0")/test-adopt-claude-only-gate.sh" --part b

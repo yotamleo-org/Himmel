@@ -183,8 +183,8 @@ _gate4_bounded() {
     shift 2
     "$@" >"$out" 2>"${_gate4_err:-/dev/null}" &
     pid=$!
-    while [ "$ticks" -lt $((secs * 5)) ] && kill -0 "$pid" 2>/dev/null; do
-        sleep 0.2
+    while [ "$ticks" -lt $((secs * 20)) ] && kill -0 "$pid" 2>/dev/null; do
+        sleep 0.05
         ticks=$((ticks + 1))
     done
     if kill -0 "$pid" 2>/dev/null; then

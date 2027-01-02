@@ -43,7 +43,7 @@ done
 for needle in \
   "## Your role: operations, not judgement" \
   "delegate_task" \
-  "signing helper" \
+  "go to the build once a cross-family critic passed" \
   "OPERATOR-ASK" \
   "reversing an operator ruling" \
   "marked for the operator to sign" \

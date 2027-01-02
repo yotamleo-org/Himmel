@@ -7,11 +7,11 @@ if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/l
 
 warn() { echo "guard-t3-route: $*" >&2; }
 
-input=$(cat 2>/dev/null || true)  # swallow-ok: an unreadable stdin is an empty payload, which allows
+input=$(cat 2>/dev/null || true)
 command -v jq >/dev/null 2>&1 || exit 0
 [ -n "$input" ] || exit 0
 
-tool=$(printf '%s' "$input" | jq -r '.tool_name | strings' 2>/dev/null) || exit 0  # swallow-ok: an unreadable payload is not a launch the check can read, so it allows
+tool=$(printf '%s' "$input" | jq -r '.tool_name | strings' 2>/dev/null) || exit 0
 native_subagent=0
 case "$tool" in
     Agent | spawn_agent)
@@ -26,7 +26,7 @@ case "$tool" in
     *) exit 0 ;;
 esac
 
-repo="$(cd "$(dirname "$0")/../.." 2>/dev/null && pwd)"  # swallow-ok: a missing repo path makes the router missing, which allows with an unchecked row
+repo="$(cd "$(dirname "$0")/../.." 2>/dev/null && pwd)"
 route_js="$repo/scripts/lanes/route.mjs"
 t3_settings="${T3CODE_HOME:-${HOME:-/nonexistent}/.t3}/userdata/settings.json"
 
@@ -60,7 +60,7 @@ flush_launches() {
     local path rows="$launch_rows"
     [ -n "$rows" ] || return 0
     if [ -n "$denials" ]; then
-        rows=$(printf '%s' "$rows" | jq -c 'if .outcome == "allowed" or .outcome == "unchecked" then .outcome = "refused" | .reason = "another thread of the call was refused" else . end' 2>/dev/null) || return 0  # swallow-ok: the rows are a trace, a failed rewrite never changes the answer
+        rows=$(printf '%s' "$rows" | jq -c 'if .outcome == "allowed" or .outcome == "unchecked" then .outcome = "refused" | .reason = "another thread of the call was refused" else . end' 2>/dev/null) || return 0
     fi
     path=$(ledger_file)
     mkdir -p "$(dirname "$path")" 2>/dev/null || return 0
@@ -71,7 +71,7 @@ emit_deny_and_exit() {
     local msg reason_json
     msg="guard-t3-route: T3 launch DENIED ($tool):
 ${denials}Routes: node scripts/lanes/route.mjs routes. $over"
-    reason_json=$(printf '%s' "$msg" | jq -Rs . 2>/dev/null) || reason_json='"guard-t3-route: T3 launch off its route DENIED (ROUTE_GUARD_OK=1 to override)"'  # swallow-ok: a failed encode falls back to the short message
+    reason_json=$(printf '%s' "$msg" | jq -Rs . 2>/dev/null) || reason_json='"guard-t3-route: T3 launch off its route DENIED (ROUTE_GUARD_OK=1 to override)"'
     printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":%s}}\n' "$reason_json"
     printf '%s\n' "$msg" >&2
     exit 2
@@ -123,11 +123,11 @@ run_bounded() {
     errf=$(mktemp -t guard-t3-route.XXXXXX) || { rm -f "$outf"; return 1; }
     "$@" <&0 >"$outf" 2>"$errf" &
     pid=$!
-    ( i=0; while [ "$i" -lt "$limit" ] && kill -0 "$pid" 2>/dev/null; do sleep 0.1; i=$((i + 1)); done; kill "$pid" 2>/dev/null ) >/dev/null 2>&1 &  # swallow-ok: the watchdog only stops a hung child
+    ( i=0; while [ "$i" -lt "$limit" ] && kill -0 "$pid" 2>/dev/null; do sleep 0.1; i=$((i + 1)); done; kill "$pid" 2>/dev/null ) >/dev/null 2>&1 &
     dog=$!
     wait "$pid" 2>/dev/null; bounded_rc=$?
     kill "$dog" 2>/dev/null; wait "$dog" 2>/dev/null
-    bounded_out=$(cat "$outf" 2>/dev/null); bounded_err=$(cat "$errf" 2>/dev/null); rm -f "$outf" "$errf"  # swallow-ok: an unreadable answer is read as no answer
+    bounded_out=$(cat "$outf" 2>/dev/null); bounded_err=$(cat "$errf" 2>/dev/null); rm -f "$outf" "$errf"
     return 0
 }
 
@@ -182,7 +182,7 @@ worktree_in_use_denial
 drivers='{}'
 if [ -f "$t3_settings" ] && [ -r "$t3_settings" ] && [ ! -L "$t3_settings" ]; then
     # read-sink-ok: reads only providerInstances[id].driver strings from T3 settings to map custom instance IDs to their driver; never executed or sent anywhere
-    drivers=$(jq -c '(.providerInstances // {}) | if type == "object" then with_entries(.value |= (if type == "object" and (.driver | type == "string") then .driver else null end)) else {} end' "$t3_settings" 2>/dev/null) || drivers='{}'  # swallow-ok: unreadable optional settings file falls back to empty driver map
+    drivers=$(jq -c '(.providerInstances // {}) | if type == "object" then with_entries(.value |= (if type == "object" and (.driver | type == "string") then .driver else null end)) else {} end' "$t3_settings" 2>/dev/null) || drivers='{}'
 fi
 
 inherited_raw="$caller_hint"
@@ -298,7 +298,7 @@ keep_unchecked() {
             run_bounded 50 bash "$repo/scripts/guardrails/graphify-fence.sh" --classify-walkup "$payload_cwd" \
                 && [ "$bounded_rc" = "0" ] && class=${bounded_out%%$'\n'*}
         fi
-        verdict=$(jq -r --arg c "$class" 'first(.rules[] | select(.corpus == $c and .provider == "*" and (.purpose == "*" or .purpose == "inference"))) | .verdict' "$repo/scripts/guardrails/egress-matrix.json" 2>/dev/null)  # swallow-ok: an unreadable matrix is no allow, so the launch is denied
+        verdict=$(jq -r --arg c "$class" 'first(.rules[] | select(.corpus == $c and .provider == "*" and (.purpose == "*" or .purpose == "inference"))) | .verdict' "$repo/scripts/guardrails/egress-matrix.json" 2>/dev/null)
         case "$verdict" in
             allow|allow+log) ;;
             *)
@@ -336,9 +336,9 @@ roles_for_kind() {
     esac
 }
 
-profile_map=$(jq -c '{map: (.claude_instances // empty), kinds: [.rows[].kinds[]]}' "$repo/scripts/lanes/routing-table.json" 2>/dev/null) || profile_map=""  # swallow-ok: an unreadable map refuses the bare instance below
+profile_map=$(jq -c '{map: (.claude_instances // empty), kinds: [.rows[].kinds[]]}' "$repo/scripts/lanes/routing-table.json" 2>/dev/null) || profile_map=""
 
-retired_map=$(jq -nr --slurpfile c "$repo/scripts/lanes/plugin-profiles.json" --slurpfile a "$repo/scripts/t3/antigravity-profiles.json" '({claudeAgent: $c[0], antigravity: $a[0]} | to_entries[]) | .key as $h | .value.profiles | to_entries[] | select(.value == null or ((.value | type) == "object" and .value.t3Entry == false)) | "\($h)_\(.key)=\(if .value.replacedBy then "\($h)_\(.value.replacedBy)" else "" end)"' 2>/dev/null) || retired_map=""  # swallow-ok: an unreadable registry names no retired entry, T3 itself refuses a launch on a removed one
+retired_map=$(jq -nr --slurpfile c "$repo/scripts/lanes/plugin-profiles.json" --slurpfile a "$repo/scripts/t3/antigravity-profiles.json" '({claudeAgent: $c[0], antigravity: $a[0]} | to_entries[]) | .key as $h | .value.profiles | to_entries[] | select(.value == null or ((.value | type) == "object" and .value.t3Entry == false)) | "\($h)_\(.key)=\(if .value.replacedBy then "\($h)_\(.value.replacedBy)" else "" end)"' 2>/dev/null) || retired_map=""
 
 check_retired() {
     local row
@@ -366,7 +366,7 @@ check_profile() {
         [ "$bare" = 0 ] || profile_hard="cannot be checked: claude_instances in scripts/lanes/routing-table.json cannot be read, so the bare or unnamed claudeAgent instance is refused."
         return 0
     fi
-    allowed=$(printf '%s' "$profile_map" | jq -r --arg k "$kind" '.kinds as $all | if .map[$k] then .map[$k] | join(" ") elif ($all | index($k)) then "any" else "" end' 2>/dev/null)  # swallow-ok: no answer refuses the bare instance
+    allowed=$(printf '%s' "$profile_map" | jq -r --arg k "$kind" '.kinds as $all | if .map[$k] then .map[$k] | join(" ") elif ($all | index($k)) then "any" else "" end' 2>/dev/null)
     case "$allowed" in
         any) return 0 ;;
         '')
@@ -526,7 +526,7 @@ while IFS=$'\037' read -r route_line model effort instance role knob pfam verify
     case "$keep_line:$route_rc" in
         'keep: refuse '*:*|*:3)
             detail=${keep_line#keep: refuse }
-            [ -n "$detail" ] || detail=$(printf '%s' "$json" | jq -r '.route.refusal + " " + .route.next' 2>/dev/null)  # swallow-ok: the deny stands without its detail
+            [ -n "$detail" ] || detail=$(printf '%s' "$json" | jq -r '.route.refusal + " " + .route.next' 2>/dev/null)
             denials="$denials- $label: DENIED by a KEEP rule ($detail); a reason does not lift it (budget or egress block)."$'\n'
             record_launch refused "$key" "$kind" "$model" "$effort" "$instance" "$role" keep
             continue
@@ -576,7 +576,7 @@ while IFS=$'\037' read -r route_line model effort instance role knob pfam verify
             ;;
     esac
     if [ -n "$gap" ]; then
-        why=$(printf '%s' "$json" | jq -r 'if .reason_error then " The reason given was not counted (\(.reason_error))." else "" end' 2>/dev/null)  # swallow-ok: the deny stands without the detail
+        why=$(printf '%s' "$json" | jq -r 'if .reason_error then " The reason given was not counted (\(.reason_error))." else "" end' 2>/dev/null)
         denials="$denials- $label $gap$why To launch anyway add a line REASON: <why> to the first message."$'\n'
         record_launch refused "$key" "$kind" "$model" "$effort" "$instance" "$role" "$gap_code"
         continue

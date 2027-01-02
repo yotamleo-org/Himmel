@@ -480,6 +480,12 @@ GH_STUB_MODE=clean GH_STUB_PRVIEW=hang t lookup-timeout-denies 2 Bash "gh pr mer
 grep -q "cannot resolve the PR" "$TMP/err-lookup-timeout-denies" || { echo "FAIL lookup-timeout deny names no lookup reason"; fail=$((fail+1)); }
 GH_STUB_MODE=clean GH_STUB_PRVIEW=fail t lookup-fail-pr-view-passthrough 0 Bash "gh pr view 42"
 GH_STUB_MODE=clean GH_STUB_PRVIEW=fail t merge-help-fails-closed 2 Bash "gh pr merge 42 --help"
+mkdir -p "$TMP/naps-bin"
+: > "$TMP/naps"
+printf '#!/usr/bin/env bash\necho "%s" >> "%s"\nexec "%s" "%s"\n' "\$1" "$TMP/naps" "$(type -P sleep)" "\$1" > "$TMP/naps-bin/sleep"
+chmod +x "$TMP/naps-bin/sleep"
+PATH="$TMP/naps-bin:$PATH" GH_STUB_MODE=clean t merge-waits-in-short-steps 0 Bash "gh pr merge 42 --squash --match-head-commit abc123"
+if [ -s "$TMP/naps" ] && awk '$1 > 0.05 { exit 1 }' "$TMP/naps"; then pass=$((pass+1)); echo "ok   merge-goes-on-soon-after-github-answers"; else fail=$((fail+1)); echo "FAIL merge-waits-in-short-steps: the hook slept $(sort "$TMP/naps" | uniq -c | tr '\n' ' ')"; fi
 GH_STUB_MODE=clean GH_STUB_PRVIEW=fail t merge-short-help-fails-closed 2 Bash "gh pr merge 42 -h"
 grep -q "gh help pr merge" "$TMP/err-merge-help-fails-closed" || { echo "FAIL deny text does not point at gh help pr merge"; fail=$((fail+1)); }
 GH_STUB_MODE=clean GH_STUB_PRVIEW=fail t gh-help-pr-merge-allowed 0 Bash "gh help pr merge"
