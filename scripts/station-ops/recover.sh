@@ -118,7 +118,7 @@ echo "recover: $status"
 
 chat=$(python3 -I -c 'import json, sys
 print(int(json.load(open(sys.argv[1])).get("operator_id") or 0) or "")' "$RR/etc/himmel/afk-sudo.json" 2>/dev/null)
-token=$(bash "$m_repo/scripts/lib/himmel-secrets" get --bridge TELEGRAM_BOT_TOKEN 2>/dev/null)
+token=$(bash "$m_repo/scripts/lib/himmel-secrets" get --bridge TELEGRAM_BOT_TOKEN)
 token=${token#*=}
 if [ "$rc" -ne 0 ]; then kind=recover-failed; else kind=recover-ok; fi
 sent=0

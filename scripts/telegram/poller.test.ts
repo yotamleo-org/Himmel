@@ -2255,7 +2255,7 @@ test("loadBridgeEnv takes the bot's key from the keyring, needs no file, and wai
     setTimeout(k.unlock, 300);
     expect((await loadBridgeEnv({ wait: true, retryMs: 200 })).TELEGRAM_BOT_TOKEN).toBe("1:keyring");
   } finally { apply(saved); }
-}, 60_000);
+});
 
 test("loadBridgeEnv: NO process TELEGRAM_BOT_TOKEN can override the bridge file's", async () => {
   const dir = mk("bridgecfg-");

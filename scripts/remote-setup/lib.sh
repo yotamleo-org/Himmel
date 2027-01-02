@@ -362,7 +362,7 @@ rs_json_edit() {
 
 rs_stored_token() {
     local held
-    held=$(bash "$RS_ROOT/scripts/lib/himmel-secrets" get --bridge TELEGRAM_BOT_TOKEN 2>/dev/null)
+    held=$(bash "$RS_ROOT/scripts/lib/himmel-secrets" get --bridge TELEGRAM_BOT_TOKEN)
     printf '%s' "${held#*=}"
 }
 
