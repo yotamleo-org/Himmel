@@ -191,7 +191,7 @@ done
 cat > "$q/bin/gh" <<'GH'
 #!/usr/bin/env bash
 case "$*" in
-    "pr view "*) echo '{"number":42,"headRefOid":"abc123","changedFiles":1,"reviewDecision":"","url":"https://github.com/acme/repo/pull/42"}' ;;
+    "pr view "*) echo '{"number":42,"title":"fix: a softer jump","headRefOid":"abc123","changedFiles":1,"reviewDecision":"","url":"https://github.com/acme/repo/pull/42"}' ;;
     "api graphql "*"reviews(last:"*) echo '{"data":{"repository":{"pullRequest":{"reviews":{"totalCount":0,"nodes":[]}}}}}' ;;
     "api graphql "*) echo '{"data":{"repository":{"pullRequest":{"reviewThreads":{"pageInfo":{"hasNextPage":false},"nodes":[]}}}}}' ;;
     *"/check-runs"*) echo '{"check_runs":[{"name":"tests","status":"completed","conclusion":"success"}]}' ;;
