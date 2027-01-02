@@ -110,8 +110,7 @@ case "$1 $2" in
       other-author) echo '{"data":{"repository":{"pullRequest":{"reviewThreads":{"pageInfo":{"hasNextPage":false},"nodes":[{"isResolved":false,"comments":{"nodes":[{"author":{"login":"someuser"}}]}}]}}}}}' ;;
       *) echo '{"data":{"repository":{"pullRequest":{"reviewThreads":{"pageInfo":{"hasNextPage":false},"nodes":[{"isResolved":true,"comments":{"nodes":[{"author":{"login":"coderabbitai"}}]}}]}}}}}' ;;
     esac ;;
-  # CodeRabbit posts NO check-run — these carry only the
-  # tests/lint/build signal the CI gate reads.
+  # The tests/lint/build signal the CI gate reads.
   "api repos/"*"/commits/abc123/check-runs"*)
     case "$(repo_mode "$*")" in
       cr-ci-api-error) exit 1 ;;
@@ -128,6 +127,7 @@ case "$1 $2" in
   # CodeRabbit's real signal: a commit STATUS with creator identity. Glob the
   # tail — the gates query `/statuses?per_page=100`, and an exact-match arm
   # silently falls through to the `*)` catch-all and degrades the gate open.
+  "api repos/"*"/commits/abc123/check-suites"*) echo '{"check_suites":[{"created_at":"2026-07-16T19:00:00Z"}]}' ;;
   "api repos/"*"/commits/abc123/statuses"*)
     case "${GH_STUB_CRSTATUS:-}" in
       skipped) echo '[{"context":"CodeRabbit","state":"success","description":"Review skipped","created_at":"2026-07-16T19:10:05Z","creator":{"id":136622811,"login":"coderabbitai[bot]","type":"Bot"}}]'; exit 0 ;;
@@ -172,8 +172,8 @@ case "$1 $2" in
       cr-ci-api-error|body-api-error) exit 1 ;;
     esac
     echo '[]' ;;
-  "api repos/o/r/pulls/42")
-    echo 'abc123|1' ;;
+  "api repos/o/r/pulls/42"|"api repos/x/y/pulls/42")
+    case "$*" in *--jq*) echo 'abc123|1' ;; *) echo '{"created_at":"2026-07-16T19:00:00Z"}' ;; esac ;;
   "repo view")
     case "$GH_STUB_MODE" in
       repo-view-timeout) sleep 30 ;;

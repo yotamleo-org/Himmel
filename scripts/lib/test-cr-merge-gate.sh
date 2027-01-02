@@ -50,6 +50,9 @@ case "$1 $2" in
   "api repos/o/r/commits/"*)
     case "$2" in
       */statuses*) ;;
+      */check-runs*) [ "$GH_STUB_MODE" = api-error ] && exit 1
+         echo '{"check_runs":[]}'
+         exit 0 ;;
       *) [ "$GH_STUB_MODE" = api-error ] && exit 1
          printf '{"sha":"%s","commit":{"committer":{"date":"%s"}}}\n' "${GH_STUB_HEAD:-abc123}" "${GH_STUB_COMMIT_DATE:-2026-10-19T19:30:00Z}"
          exit 0 ;;
@@ -177,6 +180,7 @@ case "$1 $2" in
   # yet at this head) keeps every UNRELATED test case above reaching this
   # point rc-0/all-zero, so their assertions stay exactly as they were before
   # this gate existed.
+  "api repos/o/r/pulls/42") echo '{"created_at":"2026-07-16T19:00:00Z"}' ;;
   "api repos/o/r/pulls/42/reviews"*)
     case "$GH_STUB_MODE" in
       body-outside) echo '[{"user":{"id":136622811,"login":"coderabbitai[bot]"},"commit_id":"abc123","body":"Outside diff range comments (2)"}]' ;;
@@ -266,9 +270,9 @@ GH_STUB_MODE=clean        t resolved-threads-allow 0
 GH_STUB_MODE=other-author t other-author-unresolved-allows 0
 GH_STUB_MODE=paged        t incomplete-page-blocks 2
 GH_STUB_MODE=inflight      t cr-status-pending-allows 0
-grep -q "^NOTE: CodeRabbit pending" "$TMP/out-cr-status-pending-allows" || { echo "FAIL cr-status-pending NOTE missing"; fail=$((fail+1)); }
+grep -q "^NOTE: CodeRabbit has not reviewed commit abc123 of PR #42: it does not answer" "$TMP/out-cr-status-pending-allows" || { echo "FAIL cr-status-pending NOTE missing"; fail=$((fail+1)); }
 GH_STUB_MODE=cr-absent     t cr-status-absent-allows 0
-grep -q "^NOTE: CodeRabbit absent" "$TMP/out-cr-status-absent-allows" || { echo "FAIL cr-status-absent NOTE missing"; fail=$((fail+1)); }
+grep -q "^NOTE: CodeRabbit has not reviewed" "$TMP/out-cr-status-absent-allows" || { echo "FAIL cr-status-absent NOTE missing"; fail=$((fail+1)); }
 grep -q "^BLOCK:" "$TMP/out-cr-status-absent-allows" && { echo "FAIL cr-status-absent-allows unexpectedly BLOCKed"; fail=$((fail+1)); }
 GH_STUB_MODE=cr-skipped    t cr-status-skipped-allows 0
 GH_STUB_MODE=cr-completed  t cr-status-completed-allows 0
@@ -279,7 +283,7 @@ GH_STUB_MODE=cr-superseded t cr-status-superseded-pending-allows 0
 GH_STUB_MODE=cr-paged       t cr-status-page-limit-allows 0
 GH_STUB_MODE=cr-paged-found t cr-status-found-on-full-page-allows 0
 GH_STUB_MODE=cr-ratelimited t cr-status-ratelimited-allows 0
-grep -q "^NOTE: CodeRabbit rate_limited" "$TMP/out-cr-status-ratelimited-allows" || { echo "FAIL cr-status-ratelimited NOTE missing"; fail=$((fail+1)); }
+grep -q "^NOTE: CodeRabbit has not reviewed commit abc123 of PR #42: its review limit is used up" "$TMP/out-cr-status-ratelimited-allows" || { echo "FAIL cr-status-ratelimited NOTE missing"; fail=$((fail+1)); }
 grep -q "^BLOCK:" "$TMP/out-cr-status-ratelimited-allows" && { echo "FAIL cr-status-ratelimited-allows unexpectedly BLOCKed"; fail=$((fail+1)); }
 GH_STUB_MODE=cr-skipped       t cr-status-autoreviews-disabled-allows 0
 GH_STUB_MODE=cr-skipped-other t cr-status-other-skip-wording-allows 0
@@ -312,7 +316,7 @@ unset CR_APP
 
 git -C "$TMP/repo" config --local --unset himmel.coderabbit
 GH_STUB_MODE=unresolved t unarmed-repo-allows 0
-grep -qE 'statuses|api graphql' "$TMP/calls-unarmed-repo-allows.log" && { echo "FAIL unarmed repo made a CodeRabbit call"; fail=$((fail+1)); }
+grep -q "^NOTE: CodeRabbit: 1 unresolved .*does not hold a merge here" "$TMP/out-unarmed-repo-allows" || { echo "FAIL unarmed repo does not show CodeRabbit's finding"; fail=$((fail+1)); }
 git -C "$TMP/repo" config --local himmel.coderabbit true
 
 GH_STUB_LOG="$TMP/calls-foreign.log"; : > "$GH_STUB_LOG"
@@ -528,7 +532,7 @@ rl_rc=0; rl_out=$(GH_STUB_MODE=cr-completed GH_STUB_LOG="$TMP/calls-rl0d.log" cr
 if [ "$rl_rc" = 0 ] && [ -z "$rl_out" ]; then pass=$((pass+1)); echo "ok   RL0d-completed-not-rate-limited"
 else fail=$((fail+1)); echo "FAIL RL0d-completed-not-rate-limited (rc=$rl_rc out=[$rl_out])"; fi
 GH_STUB_MODE=cr-absent GH_STUB_COMMENTS_FILE="$RL_COMMENTS" rg RL1-comment-rate-limited-relaxed-go 0
-has "$TMP/err-RL1-comment-rate-limited-relaxed-go" 'coderabbit best-effort relaxed\(rate_limited\)' "RL1 state line names rate_limited"
+has "$TMP/err-RL1-comment-rate-limited-relaxed-go" 'coderabbit hold unavailable' "RL1 state line"
 
 GH_STUB_MODE=followup t resolved-cr-followup 2
 has "$TMP/out-resolved-cr-followup" 'src/a.sh:17 thread PRRT_7 .*follow-up' "resolved follow-up names path, id and reason"
@@ -548,7 +552,7 @@ GH_STUB_MODE=paged-error t second-page-failure-blocks 2
 GH_STUB_MODE=paged-stuck t stuck-cursor-blocks 2
 
 GH_STUB_MODE=clean rg M1-all-clean-go 0
-has "$TMP/err-M1-all-clean-go" 'codex hard pass · claude hard pass · coderabbit best-effort pass' "M1 state line"
+has "$TMP/err-M1-all-clean-go" 'codex hard pass · claude hard pass · coderabbit hold pass' "M1 state line"
 GH_STUB_MODE=clean t M1-merge-all-clean-allows 0
 printf '%s\n' 'process.stderr.write("(node) warning noise\n");' > "$TMP/noise.js"
 NODE_OPTIONS="--require $TMP/noise.js" GH_STUB_MODE=clean rg resolver-stderr-kept-apart-go 0
@@ -568,7 +572,7 @@ a1=$(alerts "$TMP/err-M3-claude-unavailable-holds"); a2=$(alerts "$TMP/err-M3-se
 if [ "$a1" = 1 ] && [ "$a2" = 0 ]; then pass=$((pass+1)); echo "ok   M3 alert once per head"; else fail=$((fail+1)); echo "FAIL M3 alert once per head (first=$a1 second=$a2)"; fi
 led "$CRIT_OK"
 GH_STUB_MODE=cr-ratelimited rg M4-coderabbit-rate-limited-go 0
-has "$TMP/err-M4-coderabbit-rate-limited-go" 'relaxed\(rate_limited\)' "M4 relaxed(rate_limited)"
+has "$TMP/err-M4-coderabbit-rate-limited-go" 'coderabbit hold unavailable' "M4 state line"
 GH_STUB_MODE=unresolved rg M5-coderabbit-finding-holds 1
 has "$TMP/out-M5-coderabbit-finding-holds" '^HOLD: .*unresolved CodeRabbit review thread' "M5 HOLD names the thread"
 GH_STUB_MODE=clean rg M5-resolved-go 0
@@ -650,7 +654,7 @@ has "$TMP/out-M12-mode-soft-config-error" '^cr-reviewer-gate: config error: .*m1
 led "$(av abc123m13 codex ok)" "$(av abc123m13 claude ok)"
 cfg "$TMP/m13.json" '{"panel":[{"slug":"coderabbit","mode":"hard"}]}'
 CRITICS_LOCAL_JSON="$TMP/m13.json" GH_STUB_HEAD=abc123m13 GH_STUB_MODE=cr-ratelimited rg M13-fieldwise-hard-coderabbit-holds 1
-has "$TMP/err-M13-fieldwise-hard-coderabbit-holds" 'coderabbit hard unavailable\(rate_limited\)' "M13 coderabbit hard unavailable(rate_limited)"
+has "$TMP/err-M13-fieldwise-hard-coderabbit-holds" 'coderabbit hold-and-wait unavailable' "M13 state line"
 led "$CRIT_OK"
 CR_PROFILE=none GH_STUB_MODE=unresolved rg M14-cr-profile-none-go 0
 has "$TMP/out-M14-cr-profile-none-go" 'no_code_review' "M14 NOTE names no_code_review"
@@ -674,8 +678,8 @@ has "$TMP/out-M19-overlay-syntax-config-error" 'm19\.json: does not parse' "M19 
 CRITICS_LOCAL_JSON="$TMP/m19.json" GH_STUB_MODE=clean t M19-merge-blocks 2
 CRITICS_LOCAL_JSON="$TMP/m13.json" GH_STUB_MODE=cr-absent rg M21-hard-coderabbit-no-status-holds 1
 GH_STUB_MODE=inflight rg M22-best-effort-pending-relaxed 0
-has "$TMP/out-M22-best-effort-pending-relaxed" '^NOTE: CodeRabbit pending' "M22 NOTE"
-has "$TMP/err-M22-best-effort-pending-relaxed" 'relaxed\(in-progress\)' "M22 relaxed(in-progress)"
+has "$TMP/out-M22-best-effort-pending-relaxed" '^NOTE: CodeRabbit has not reviewed' "M22 NOTE"
+has "$TMP/err-M22-best-effort-pending-relaxed" 'coderabbit hold unavailable' "M22 state line"
 GH_STUB_MODE=api-error rg M23-api-error-degraded 3
 GH_STUB_MODE=api-error t M23-merge-allows-degraded 0
 has "$TMP/err-M23-merge-allows-degraded" 'degraded' "M23 merge degraded note"
@@ -824,7 +828,9 @@ has "$TMP/err-unarmed-no-ledger-fails-open" 'degraded' "unarmed no-ledger degrad
 GH_STUB_MODE=error t unarmed-gh-error-fails-open 3
 led "$CRIT_OK"
 GH_STUB_MODE=unresolved t unarmed-clean-ledger-allows 0
-hasnt "$TMP/calls-unarmed-clean-ledger-allows.log" 'statuses|api graphql' "unarmed makes no CodeRabbit call"
+GH_STUB_MODE=cr-absent t unarmed-no-coderabbit-allows 0
+hasnt "$TMP/calls-unarmed-no-coderabbit-allows.log" 'api graphql' "unarmed reads no threads where CodeRabbit left nothing"
+hasnt "$TMP/out-unarmed-no-coderabbit-allows" 'CodeRabbit' "and says nothing about it"
 git -C "$TMP/repo" config --local himmel.coderabbit true
 
 led "$CRIT_OK"
@@ -847,12 +853,12 @@ rgr() {
   else fail=$((fail+1)); echo "FAIL $name (rc=$rc want=$want)"; sed 's/^/  out: /' "$TMP/out-$name"; sed 's/^/  err: /' "$TMP/err-$name"; fi
 }
 GH_STUB_MODE=inflight rgr G1-release-coderabbit-in-progress-relaxed 0
-has "$TMP/out-G1-release-coderabbit-in-progress-relaxed" '^NOTE: CodeRabbit pending' "G1 release mode relaxes the in-progress review with the NOTE"
+has "$TMP/out-G1-release-coderabbit-in-progress-relaxed" '^NOTE: CodeRabbit has not reviewed' "G1 release mode relaxes the in-progress review with the NOTE"
 hasnt "$TMP/out-G1-release-coderabbit-in-progress-relaxed" '^HOLD:' "G1 release mode: no HOLD line"
 GH_STUB_MODE=unresolved rgr G1b-release-posted-finding-holds 1
 has "$TMP/out-G1b-release-posted-finding-holds" '^HOLD: [0-9]+ unresolved CodeRabbit review thread' "G1b release mode: a posted CodeRabbit finding still holds"
 GH_STUB_MODE=inflight rg G2-merge-mode-in-progress-relaxed 0
-has "$TMP/out-G2-merge-mode-in-progress-relaxed" '^NOTE: CodeRabbit pending' "G2 merge mode keeps the NOTE"
+has "$TMP/out-G2-merge-mode-in-progress-relaxed" '^NOTE: CodeRabbit has not reviewed' "G2 merge mode keeps the NOTE"
 GH_STUB_MODE=cr-ratelimited rgr G3-release-rate-limited-relaxed 0
 GH_STUB_MODE=clean rgr G3b-release-clean-go 0
 GH_STUB_MODE=cr-absent rgr G3c-release-absent-relaxed 0

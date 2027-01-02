@@ -90,7 +90,7 @@ async function coderabbit(o: SetupOpts) {
     if (/^\d+$/.test(n)) installed = Number(n) > 0 ? "installed" : "not-installed";
   } catch { }
   let armed = false;
-  try { armed = (await run("git", ["config", "--local", "--bool", "--get", "himmel.coderabbit"])) === "true"; } catch { }
+  try { armed = /^(true|yes|on|1|hold|hold-and-wait)$/i.test(await run("git", ["config", "--local", "--get", "himmel.coderabbit"])); } catch { }
   return {
     requirement: "optional",
     what: "CodeRabbit is a GitHub App that reviews each pull request after it opens. himmel works without it; with it, its review is one more reviewer in the review gate.",

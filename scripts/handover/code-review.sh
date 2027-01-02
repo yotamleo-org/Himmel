@@ -8,13 +8,17 @@ usage() {
 usage: code-review.sh settings
        code-review.sh set review cross-family|cross-family-only|off|<model>
        code-review.sh set judge auto|always|never
-       code-review.sh set coderabbit off|best-effort|required
+       code-review.sh set coderabbit show|hold|hold-and-wait|off
+       code-review.sh coderabbit-state <pull request>
        code-review.sh setting
        code-review.sh next <model that wrote the change> [<model tried already>...]
        code-review.sh record <branch> <full commit> <model that read it> <model that wrote it>
 
 settings  all settings as one JSON line; "from" is default, project or computer (an older setting of this computer that counts over the project)
-set       writes into the project's git config as himmel.*; not set means cross-family, auto and off
+set       writes into the project's git config as himmel.*; not set means cross-family, auto and show
+coderabbit  show: its findings are shown and no merge waits. hold: an open finding holds the merge; without an answer (limit used up, not reachable) it goes on.
+          hold-and-wait: without an answer it waits. off: CodeRabbit is not read
+coderabbit-state  what CodeRabbit says about the pull request now, as one JSON line
 setting   the review setting in one word
 next      "off", or "<model> <other family|same family>"
 record    notes for the merge check that the reader left no open finding
@@ -59,16 +63,36 @@ setting() {
   fi
 }
 
-flag_on() {
-  local value rc=0
-  value="$(git config --local --bool --get "$1")" || rc=$?
-  [ "$rc" -le 1 ] || { echo "code-review: the setting $1 cannot be read" >&2; return 2; }
-  [ "$value" = true ] && echo yes
-  return 0
+rabbit_setting() {
+  local mode row
+  # shellcheck source=../lib/coderabbit-available.sh
+  . "$here/../lib/coderabbit-available.sh" || return 2
+  mode="$(cr_hold_mode "$PWD")"
+  if [ "$mode" = broken ]; then echo "code-review: himmel.coderabbit is neither show, hold, hold-and-wait nor off" >&2; return 2; fi
+  # shellcheck source=../lib/critics-config.sh
+  . "$here/../lib/critics-config.sh" || return 2
+  row="$(critics_config_resolve "$here/../cr" | jq -r '[.panel[] | select(.slug == "coderabbit") | .mode][0] // "none"')" || row=unknown
+  case "$mode:$row" in
+    off:*|unset:none|hold:none) mode=off ;;
+    unset:*) mode=show ;;
+    hold:hard) mode=hold-and-wait ;;
+  esac
+  printf '%s\n' "$mode"
+}
+
+rabbit_state() {
+  local url owner name num head answer rest
+  case "$1" in ''|*[!0-9]*) usage ;; esac
+  # shellcheck source=../lib/coderabbit-signal.sh
+  . "$here/../lib/coderabbit-signal.sh" || return 2
+  url="$(gh pr view "$1" --json url,headRefOid --jq '"\(.url) \(.headRefOid)"')" || { echo "code-review: pull request $1 cannot be read" >&2; return 2; }
+  head="${url#* }"; url="${url%% *}"; num="${url##*/}"; rest="${url%/pull/*}"; name="${rest##*/}"; rest="${rest%/*}"; owner="${rest##*/}"
+  answer="$(cr_answer "$owner" "$name" "$num" "$head")" || answer='unreadable|||GitHub reads are paused to save quota'
+  jq -cn --arg a "$answer" '($a | split("|")) as $p | {state: $p[0], reason: ($p[3:] | join("|")), until: (if $p[1] == "" then null else $p[1] end)}'
 }
 
 settings() {
-  local own old review from=default judge rc=0 rabbit=off on must
+  local own old review from=default judge rc=0 rabbit
   own="$(own_setting)" || return 2
   old="$(older_settings)" || return 2
   review="$(setting)" || return 2
@@ -79,21 +103,17 @@ settings() {
   judge="$(git config --local --get himmel.codeReviewJudge)" || rc=$?
   [ "$rc" -le 1 ] || { echo "code-review: the setting himmel.codeReviewJudge cannot be read" >&2; return 2; }
   case "${judge:=auto}" in auto|always|never) ;; *) echo "code-review: himmel.codeReviewJudge is neither auto, always nor never" >&2; return 2 ;; esac
-  on="$(flag_on himmel.coderabbit)" || return 2
-  must="$(flag_on himmel.coderabbitRequired)" || return 2
-  if [ -n "$on" ]; then rabbit=best-effort; [ -z "$must" ] || rabbit=required; fi
+  rabbit="$(rabbit_setting)" || return 2
   printf '{"review":"%s","from":"%s","judge":"%s","coderabbit":"%s"}\n' "$review" "$from" "$judge" "$rabbit"
 }
 
 set_one() {
-  local rabbit=true must=false
   case "$1:$2" in
     review:*) model_ok "$2" || usage; git config --local himmel.codeReview "$2" || return 2 ;;
     judge:auto|judge:always|judge:never) git config --local himmel.codeReviewJudge "$2" || return 2 ;;
-    coderabbit:off|coderabbit:best-effort|coderabbit:required)
-      [ "$2" != off ] || rabbit=false
-      [ "$2" != required ] || must=true
-      git config --local himmel.coderabbit "$rabbit" && git config --local himmel.coderabbitRequired "$must" || return 2 ;;
+    coderabbit:show|coderabbit:hold|coderabbit:hold-and-wait|coderabbit:off)
+      git config --local himmel.coderabbit "$2" || return 2
+      git config --local --unset himmel.coderabbitRequired || [ "$?" -eq 5 ] || return 2 ;;
     *) usage ;;
   esac
   settings
@@ -135,6 +155,7 @@ record() {
 case "${1:-}" in
   settings) [ "$#" -eq 1 ] || usage; settings ;;
   set) [ "$#" -eq 3 ] || usage; set_one "$2" "$3" ;;
+  coderabbit-state) [ "$#" -eq 2 ] || usage; rabbit_state "$2" ;;
   setting) [ "$#" -eq 1 ] || usage; setting ;;
   next) [ "$#" -ge 2 ] || usage; shift; next_model "$@" ;;
   record) [ "$#" -eq 5 ] || usage; shift; record "$@" ;;

@@ -726,34 +726,42 @@ annotated [`.env.example`](../../.env.example); it is the single source of
 truth (the complete operator flag map) and every entry there
 carries its own inline guidance.
 
-### CodeRabbit App gates (optional, per clone)
+### CodeRabbit (optional, per clone)
 
-The gates are off by default. If your repository does not use CodeRabbit and
-tracks no `.coderabbit.yaml` or `.coderabbit.yml`, do nothing. If it still tracks
-one (a fork, or a removed App), opt out with
-`git config --local himmel.coderabbit false`, or delete the file. If it uses the
-CodeRabbit GitHub App, arm each clone once. This is a repo-local git config key,
-not an env var, and a value in `~/.gitconfig` is ignored:
+One setting says whether a merge waits for the CodeRabbit GitHub App. It is a repo-local git config key,
+and a value in `~/.gitconfig` is ignored:
 
 ```bash
-git config --local himmel.coderabbit true
+git config --local himmel.coderabbit hold
 ```
 
-Use a git boolean (`true`, `1`, `yes` or `on`). `cr_app_state` in
-`scripts/lib/coderabbit-available.sh` puts the clone in one of four states:
-
-| State | How you get there | Effect |
+| Value | An open finding | CodeRabbit gives no answer |
 |---|---|---|
-| `armed` | the key is true, or `CR_APP=1` | `scripts/check-ci.sh` reads CodeRabbit's status and findings; a finding it posted and nobody handled blocks |
-| `not-configured` | the key is unset | gates off and silent. If `HEAD` tracks `.coderabbit.yaml` or `.coderabbit.yml`, `check-ci.sh` prints `CR-UNARMED` and exits `2` |
-| `disabled` | the key is false, `CR_APP=0`, or `CR_PROFILE=none` | gates off and silent |
-| `broken` | the key holds a value git cannot read as a boolean | gates off; `check-ci.sh` prints a warning and does not block |
+| `show` (also when nothing is set) | is shown, the merge goes on | the merge goes on |
+| `hold` | holds the merge | the merge goes on without it and says so |
+| `hold-and-wait` | holds the merge | the merge is held, until the time CodeRabbit names if it names one |
+| `off` | is not read | is not read |
 
-`CR_PROFILE=none` wins over `CR_APP`, and `CR_APP` wins over the key.
-`scripts/handover/merge-on-green.sh` records the state as `cr=<state>` in its
-audit log.
+With `hold` and `hold-and-wait`, a review that is still running holds the merge too. Himmel finds out by itself
+why there is no answer, and the merge check names the reason:
 
----
+| Reason | With `hold-and-wait` |
+|---|---|
+| its review limit is used up | held |
+| it does not answer: no sign of it 5 minutes after the push, or a review that runs for more than 25 minutes | held |
+| its review ended with an error | held |
+| it skipped the change, but can be asked: reviews are paused or off, the pull request is a draft | held, with the comment that asks it |
+| it skipped the change for good: too many files, or no files for it to review | goes on |
+| the app is not installed on this repository | goes on |
+
+The two times come from measured reviews of Himmel's own pull requests: the first sign took at most 3 minutes, the
+longest review 22.
+
+Older settings still count: `true` is `hold`, `true` together with `himmel.coderabbitRequired true` is `hold-and-wait`,
+and `false` is `off`. A value Himmel does not know holds the merge until it is repaired. `CR_PROFILE=none` and
+`CR_APP=0` read as `off` for one shell.
+
+To see what CodeRabbit says about a pull request now: `bash scripts/handover/code-review.sh coderabbit-state <number>`.
 
 ---
 

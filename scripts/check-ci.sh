@@ -69,7 +69,7 @@ exit codes: 0 = checks green + all blocking review threads resolved
             --max-wait below --settle is a usage error (64).
             --no-wait: one fresh read, zero sleeps; pending is 7, never 5. With an explicit --settle above 0 and a green first read: one settle and a second fresh read.
 env: CR_PROFILE=none skips reading CodeRabbit's status + body findings entirely (repos without CodeRabbit)
-     CR_APP=1|0 forces that same read on/off, overriding the automatic probe (see scripts/lib/coderabbit-available.sh)
+     CR_APP=1|0 forces that same read on/off, overriding the setting (see scripts/lib/coderabbit-available.sh)
      CHECK_CI_SLEEP_CMD replaces the command every wall-clock wait runs (default sleep; hermetic suites set it to :)
      CHECK_CI_MAX_WAIT sets --max-wait's default (default 900 seconds, 0 = unbounded)
      CHECK_CI_DISTINCT_DEADLINE=1 makes a DEADLINE-PENDING verdict exit 7 instead of 2
@@ -83,18 +83,13 @@ env: CR_PROFILE=none skips reading CodeRabbit's status + body findings entirely 
        cadence — the GitHub GraphQL budget is shared by every worker on the box
      GraphQL budget exhausted: check-ci sleeps until X-Ratelimit-Reset (bounded by --max-wait) instead of failing; exit
        codes keep their meaning (a reset beyond what is left of --max-wait is exit 2). GH_BUDGET_PREFLIGHT=0 skips the one preflight call.
-note: "armed" above means CodeRabbit's status + body findings are read at the head — DISARMED by default. On a
-      repo that has the CodeRabbit App, arm it once:  git config --local himmel.coderabbit true
-      CR_APP=1|0 overrides; CR_PROFILE=none outranks both. On a disarmed repo the CodeRabbit-conditional
-      clauses above simply do not apply, and exit 0 requires no CodeRabbit status at all. The
-      thread gate blocks every unresolved thread by default. --coderabbit-advisory or
-      CHECK_CI_CODERABBIT_ADVISORY=1 makes threads opened by the CodeRabbit bot advisory.
-      A repo that never arms is SILENT about CodeRabbit — nothing was configured, so nothing is
-      missing, and an adopter who does not use CodeRabbit is never told about it. The ONE exception
-      is a marker set to a value git cannot parse as a boolean: that repo meant to have
-      the gates, silently lost them, and would otherwise certify greens asserting a review nobody
-      checked for. It gets a loud WARNING naming the fix — and still exits 0, because a config typo
-      must not wedge a merge.
+note: one setting of the project says whether a merge waits for CodeRabbit: git config --local himmel.coderabbit
+      show (also when nothing is set): its findings are notes here, its threads never block.
+      hold, hold-and-wait: "armed" above; an open finding blocks. What happens when it gives no answer is the
+      merge check's part (scripts/lib/review-merge-gate.sh); here it is a note with the reason.
+      off: it is not read. CR_APP=1|0 overrides; CR_PROFILE=none outranks both.
+      --coderabbit-advisory or CHECK_CI_CODERABBIT_ADVISORY=1 makes its threads notes for one run.
+      A value Himmel does not know gets a WARNING here and exits 0; the merge check holds until it is set.
       MACHINE-GENERATED PRs tolerate an ABSENT App review, and only that: a dependabot-authored
       PR, or one whose every changed path is a tracked graphify-out artifact. The App never reviews that class,
       so silence is its expected state — but a FAILED or PENDING App status, any body finding the App does
@@ -396,21 +391,15 @@ _refused_clear
 CR_ARMED=0
 CR_STATE=$(cr_app_state "$PWD")
 [ "$CR_STATE" = armed ] && CR_ARMED=1
+CR_MODE=$(cr_hold_mode "$PWD")
+case "$CR_MODE" in show|unset|off) CODERABBIT_ADVISORY=1 ;; esac
 
 # shellcheck source=scripts/lib/merge-block-alert.sh
 # shellcheck disable=SC1091  # sourced at runtime; checked standalone by pre-commit
 . "$(cd "$(dirname "$0")" && pwd)/lib/merge-block-alert.sh"
 
 if [ "$CR_STATE" = broken ]; then
-    echo "check-ci: WARNING - this repo's himmel.coderabbit marker holds a value git cannot parse as a boolean, so the CodeRabbit gates are DISARMED and any green below certifies a CodeRabbit review that was never checked for. If this repo HAS CodeRabbit: git config --local himmel.coderabbit true. If it does not: git config --local --unset himmel.coderabbit." >&2
-fi
-
-if [ "$CR_STATE" = not-configured ]; then
-    cr_repo_root=$(git rev-parse --show-toplevel 2>/dev/null) || cr_repo_root="$PWD"
-    if git -C "$cr_repo_root" cat-file -e HEAD:.coderabbit.yaml 2>/dev/null || git -C "$cr_repo_root" cat-file -e HEAD:.coderabbit.yml 2>/dev/null; then
-        echo "check-ci: CR-UNARMED - this repo carries .coderabbit.yaml/.yml (it expects CodeRabbit) but no clone has ever armed the gate, so no green here can certify a CodeRabbit review. Arm it: git config --local himmel.coderabbit true. If this repo genuinely has no CodeRabbit App, bypass for this run with CR_APP=0." >&2
-        exit 2
-    fi
+    echo "check-ci: WARNING - himmel.coderabbit has a value Himmel does not know, so CodeRabbit is not read here and the merge check holds until it is set: git config --local himmel.coderabbit show (or hold, hold-and-wait, off)." >&2
 fi
 
 if [ "$CR_ARMED" -eq 1 ]; then
@@ -1271,20 +1260,16 @@ silent_resolved_gate
 cr_signal_gate() {
     [ "$CR_ARMED" -eq 1 ] || return 0
 
-    local state
-    state=$(cr_signal_state "$owner" "$repo" "$head0") || state=unreadable
-    if [ "$state" = skipped ]; then
-        local rl_desc
-        rl_desc=$(cr_signal_description "$owner" "$repo" "$head0") || rl_desc=""
-        if grep -qiE 'rate.?limit' <<< "$rl_desc"; then state=rate-limited; fi
+    local state why answer
+    answer=$(cr_answer "$owner" "$repo" "$num" "$head0") || answer="unreadable|||GitHub reads are paused to save quota"
+    state=${answer%%|*}; why=${answer##*|}
+    if [ "$state" != reviewed ]; then
+        case "$CR_MODE:$state" in
+            show:*|hold:limit|hold:down|hold:failed|*:not-installed) why="$why. This check does not wait for it" ;;
+            *) why="$why. The merge check decides by himmel.coderabbit ($CR_MODE)" ;;
+        esac
+        echo "check-ci: NOTE — CodeRabbit has not reviewed head $head0 of PR #$num ($state): $why." >&2
     fi
-    case "$state" in
-        success) : ;;
-        rate-limited)
-            echo "check-ci: NOTE — CodeRabbit rate-limited on head $head0 of PR #$num: NO review at this head (not a review); best effort, not gating; thread + body-findings gates still apply. Re-request once when capacity returns: comment \`@coderabbitai review\` (costs 1 review; \`@coderabbitai rate limit\` is free and reports when)." >&2 ;;
-        *)
-            echo "check-ci: NOTE — CodeRabbit $state on head $head0 of PR #$num: best effort, not gating; thread + body-findings gates still apply." >&2 ;;
-    esac
     local act
     if act=$(_cr_actionable) && [ "$act" -gt 0 ]; then
         echo "check-ci: CodeRabbit $state on head $head0 of PR #$num posted $act actionable comment(s): $act finding(s), not a clean pass; the thread gate below decides" >&2
@@ -1333,6 +1318,11 @@ cr_body_gate() {
     [ "$CR_ARMED" -eq 1 ] || return 0
 
     _cr_body_read
+    if [ "$CR_MODE" = show ]; then
+        body_outside_note=""; body_nitpick="$_cbg_nitpick"; body_additional="$_cbg_additional"
+        [ "$_cbg_outside" -eq 0 ] || echo "check-ci: NOTE — CodeRabbit's review text names $_cbg_outside finding(s) outside the changed lines of PR #$num (not blocking: himmel.coderabbit is show)" >&2
+        return 0
+    fi
 
     if [ "$_cbg_prior_outside" -gt 0 ] && [ "$_cbg_substantive" -eq 0 ] && [ "$_cbg_outside" -eq 0 ]; then
         _cr_prior_outside_gate

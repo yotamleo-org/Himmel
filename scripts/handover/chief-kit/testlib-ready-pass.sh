@@ -117,6 +117,7 @@ case "$*" in
     # prints nothing. Unanswered, a suite whose own gh stub sits in front of this one
     # bounces the call between the two stubs until row 15's 20 s deadline.
     "api repos/"*"/commits/"*"/statuses"*) printf '[]\n'; exit 0 ;;
+    "api repos/"*"/commits/"*"/check-runs"*) printf '{"check_runs":[]}\n'; exit 0 ;;
     *"commits(first:100)"*) exit 0 ;;
     *"api graphql"*) printf '0 false null\n'; exit 0 ;;
     *"api --paginate"*"/files"*'{filename'*) printf '{"filename":"scripts/x.sh","status":"modified"}\n'; exit 0 ;;

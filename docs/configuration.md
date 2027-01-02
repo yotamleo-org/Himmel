@@ -64,7 +64,7 @@ review works: [Review by a second model](guide/second-model-review.md).
 | Setting | Scope · store | Takes effect | Verify | Reverse | Read by |
 |---|---|---|---|---|---|
 | Critic tier of the review panel: `free` or `paid`. No free reviewer is listed today, so both use the paid Codex reviewer where Codex is set up. A panel you start directly treats `none` like `free`: to spend nothing outside Claude, do not start it | machine · `CR_PROFILE=<tier>` in `~/.himmel/himmel.conf` | next start of the panel | `bash scripts/cr/critic-panel.sh --check` probes the critics of the selected tier | remove the line (tier `free`) | `scripts/cr/critic-panel.sh` |
-| CodeRabbit App gates for this clone (default unset, gates off; states in [setup](setup/new-machine.md#coderabbit-app-gates-optional-per-clone)) | clone · `git config --local himmel.coderabbit true` | next `scripts/check-ci.sh` | `bash -c '. scripts/lib/coderabbit-available.sh; cr_app_state'` prints `armed`, `not-configured`, `disabled` or `broken` | `git config --local himmel.coderabbit false` | `scripts/lib/coderabbit-available.sh` |
+| Whether a merge waits for CodeRabbit (default `show`: its findings are shown and nothing waits; the choices are in [setup](setup/new-machine.md#coderabbit-optional-per-clone)) | clone · `git config --local himmel.coderabbit <show, hold, hold-and-wait or off>` | next merge check and next `scripts/check-ci.sh` | `bash scripts/handover/code-review.sh settings` | `git config --local --unset himmel.coderabbit` | `scripts/lib/coderabbit-available.sh` |
 | Require at least one non-Claude critic | machine · `"CR_REQUIRE_CROSS_MODEL": "1"` under `"policy"` in `~/.himmel/config.json` (the shell cannot set it) | next merge that Claude starts in your project | the merge is held until a recorded `/pr-check` has one answer from a model that is not Claude | remove the key | `scripts/lib/review-merge-gate.sh` |
 | Your own forks that a session may merge into with `gh pr merge`. The default is empty: merges into the project's own repository still work, and any other repository is refused | machine · `"HIMMEL_MERGE_OWN_FORKS": "<owner>/<name>"` under `"policy"` in `~/.himmel/config.json`, several separated by commas (the shell cannot set it) | next `gh pr merge` | a merge into a fork you did not list stops with `not the project repo`; a listed one goes on to [the merge checks that apply to a fork](internals/enforcement.md#block-unresolved-cr-mergesh--coderabbit-merge-remark-gate) | remove the key | `scripts/hooks/block-unresolved-cr-merge.sh` |
 | Start no model check of `model-check-report.sh` with a model id on this computer (default: it may start). The check before the upload never starts a test here, with or without this key | machine · `"PREPUBLISH_TESTS_HERE": "off"` under `"policy"` in `~/.himmel/config.json` (the shell cannot set it). One of the two files is enough: the one in the current home or the one in the account's own home. A file that cannot be read, or a value other than `on` and `off`, stops the program too | next `model-check-report.sh`, after `himmelctl config set policy.PREPUBLISH_TESTS_HERE off` | `bash scripts/cr/pr-check-offbox.sh tests-here` prints `off` | `himmelctl config set policy.PREPUBLISH_TESTS_HERE on` | `scripts/handover/chief-kit/model-check-report.sh`, `scripts/cr/pr-check-offbox.sh` |
@@ -857,7 +857,7 @@ starts ([Review by a second model](#review-by-a-second-model)).
 | Knob | Default | Set in | Effect |
 |---|---|---|---|
 | `CR_PROFILE` | unset (see Effect) | `himmel.conf` | which critic tier the review panel uses when you start it yourself. `/pr-check` starts no panel and does not read this setting. Unset → tier `free`, which (with no free critic row in `scripts/handover/critics.json` today) falls back to the paid codex anchor *where that lane is configured*. A panel you start directly treats `none` like unset, so to spend nothing outside Claude, do not start it. Set to `none` in the process environment it turns off the CodeRabbit App gates (next row) and the reviewer part of the merge gate; both read the environment, not `himmel.conf`. |
-| `himmel.coderabbit` (git config, not an env var) | unset | `git config --local` | arms the CodeRabbit App gates for this clone (`scripts/lib/coderabbit-available.sh`); a value in `~/.gitconfig` is ignored. States: `armed`, `not-configured`, `disabled`, `broken` ([what each does](setup/new-machine.md#coderabbit-app-gates-optional-per-clone)). `CR_APP=1` or `CR_APP=0` overrides it for one shell. |
+| `himmel.coderabbit` (git config, not an env var) | unset, the same as `show` | `git config --local` | whether a merge waits for CodeRabbit: `show`, `hold`, `hold-and-wait` or `off` ([what each does](setup/new-machine.md#coderabbit-optional-per-clone)). A value in `~/.gitconfig` is ignored. `CR_APP=0` reads as `off` for one shell, `CR_APP=1` as `hold` where nothing is set |
 | `CR_CLAUDE_AGENTS` | OFF | `himmel.conf` | belongs to the older review panel. `/pr-check` does not read it: it always starts one reader and one judge |
 | `CR_REQUIRE_CROSS_MODEL` | OFF | `config.json` `.policy` | in your project: the merge gate holds a merge until a recorded `/pr-check` has one answer from a model that is not Claude. Read with `load_policy`; a live-env value is ignored |
 | `CRITIC_TIMEOUT_SECS` / `CRITIC_PARALLEL` / `CRITIC_PANEL_TIERS` / `CR_TRIVIALITY_OVERRIDE` / `CR_USAGE_LOG` | 240s / sequential / `free` / heuristic / off | env | panel cost/scope tuning (`scripts/cr/critic-panel.sh`, `.claude/commands/pr-check.md`) |
@@ -874,7 +874,7 @@ check) holds each one to it at the PR's head:
 | Field | Values | Default | Effect |
 |---|---|---|---|
 | `mode` | `hard` | every row except a `github-app` one | must **pass** at the head: anything else (in progress, not yet run, rate limited, unavailable, an open finding) holds the merge, and an unavailable hard reviewer raises one `ALERT` per head |
-| `mode` | `best-effort` | a `provider: "github-app"` row (CodeRabbit) | holds only on a posted, open finding (an unresolved review thread, an undisposed outside-diff body finding, a critic's open crit/imp finding); any other state prints a NOTE and is `relaxed` |
+| `mode` | `best-effort` | a `provider: "github-app"` row (CodeRabbit) | holds only on an open crit/imp finding; any other state prints a NOTE and is `relaxed`. For CodeRabbit the setting `himmel.coderabbit` decides; its row counts only where that setting still has the older value `true` |
 | `mode` | `advisory` | — | a critic row's open findings print a NOTE (kept in the CR ledger) and any other non-pass state is `relaxed`, until the row's `precision` reaches the top-level `advisory_precision_floor` (shipped `0.60`); from then on the resolver treats the row as `hard` |
 | `precision` | a number | unset | an advisory row's measured precision, compared with `advisory_precision_floor` |
 | `required` | `true` / `false` | `false` | `true` keeps the row in the set even when it is **absent** on this machine (it is then `unavailable`, which holds a hard row) |
@@ -883,7 +883,7 @@ check) holds each one to it at the PR's head:
 A reviewer's state at the head is one of `pass`, `findings-open`,
 `in-progress`, `not-yet-run`, `unavailable(<why>)` (rate limited, out of credit,
 a failed run), `absent(<why>)` (cannot run on this machine: no key or CLI, the
-CodeRabbit app is not armed) and `not-selected` (tier-
+CodeRabbit setting is `off`) and `not-selected` (tier-
 excluded for this PR). Absent and not-selected rows leave the effective set.
 A set with **no hard reviewer left is a config error**, unless the config says
 `"review": "no_code_review"`: the gate refuses with
@@ -891,9 +891,9 @@ A set with **no hard reviewer left is a config error**, unless the config says
 that does not parse or a `mode` other than the three above. A config error always
 blocks; a failed read (the critic ledger, a GitHub query) is *degraded*: the
 merge gate fails open on it with a note, the release check never does. The one
-exception is a clone armed for CodeRabbit: there an unreadable critic ledger
+exception is a clone where `himmel.coderabbit` is set and not `off`: there an unreadable critic ledger
 (a torn line, a missing file) holds every hard or required critic, and a
-failed CodeRabbit read holds a hard CodeRabbit row, as `unreadable(<why>)`.
+failed CodeRabbit read holds the merge where `himmel.coderabbit` is `hold-and-wait`.
 
 The base is `scripts/handover/critics.json` as committed on `main` in the primary
 checkout, so a branch's own edit to it never decides its own gate (it governs
@@ -913,13 +913,7 @@ sends a loud alert to Telegram and the chief every time. The Claude API lane is
 used only in the eval. The overlay changes the panel rows per machine, field by
 field. The floor and the Claude pair reviewer name `opus`: Himmel's model list on `main`
 decides the version. An exact version stays as you wrote it. A `claude_floor` in the overlay replaces the whole floor object, so it must
-carry its full configuration. This `critics.local.json` makes CodeRabbit a hard reviewer:
-
-```json
-{ "panel": [
-  { "slug": "coderabbit", "mode": "hard" }
-] }
-```
+carry its full configuration.
 
 Re-adding a `claude` row is the adopter's own choice. It runs as a panel member as
 configured, with no per-run alert, and the floor stays off:

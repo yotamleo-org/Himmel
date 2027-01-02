@@ -34,6 +34,7 @@ case "$1 ${2:-}" in
   "api repos/acme/widgets/rules/branches/main") : ;;
   "api repos/acme/widgets/branches/main/protection/required_status_checks") echo "gh: Branch not protected (HTTP 404)" >&2; exit 1 ;;
   "api repos/acme/widgets/commits/abc123/statuses?per_page=100"|"api repos/acme/widgets/pulls/7/reviews") echo '[]' ;;
+  "api repos/acme/widgets/commits/abc123/check-runs"*) echo '{"check_runs":[]}' ;;
   "api -i") printf 'X-Ratelimit-Remaining: 4000\nX-Ratelimit-Reset: 9999999999\n' ;;
   *) echo "unhandled: $*" >&2; exit 1 ;;
 esac
