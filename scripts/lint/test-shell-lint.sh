@@ -943,7 +943,7 @@ PRIM_BAD="$TMP_ROOT/prim_bad.sh"
 cat > "$PRIM_BAD" <<'PRIMEOF'
 #!/usr/bin/env bash
 set -uo pipefail
-t=$(mktemp -d "${TMPDIR:-/tmp}/x.XXXXXX")
+t=$(mktemp -d --suffix=.d "${TMPDIR:-/tmp}/x.XXXXXX")
 mkdir "$LOCKDIR" || exit 1
 flock -x 9
 mv -f "$tmpfile" "$dest"
@@ -967,7 +967,7 @@ printf 'x\n' | atomic_write "$t/out"
 here=$(canon_path "$0")
 mkdir -p "$t/locks"
 # prim-ok: the scratch dir is the fixture under test
-d=$(mktemp -d "${TMPDIR:-/tmp}/y.XXXXXX")
+d=$(mktemp -d --suffix=.d "${TMPDIR:-/tmp}/y.XXXXXX")
 PRIMEOF
 OUT15Q="$(bash "$LINT" "$PRIM_OK" 2>&1)"
 if grepq "$OUT15Q" -F '[prim-'; then fail "15p lib calls and a prim-ok line must be clean" "$OUT15Q"; else pass "15p lib calls, mkdir -p and prim-ok are clean"; fi
@@ -990,13 +990,23 @@ printf '%s\tprim-tmpdir\t1\n%s\tprim-lock\t2\n%s\tprim-atomic\t2\n%s\tprim-canon
 OUT15T="$(bash "$LINT" --baseline "$PRIM_BASE" "$PRIM_BAD" 2>&1)"
 if grepq "$OUT15T" -F '[prim-'; then fail "15p baselined findings must be accepted" "$OUT15T"; else pass "15p baselined findings are accepted"; fi
 cat >> "$PRIM_BAD" <<'PRIMEOF'
-d2=$(mktemp -d "${TMPDIR:-/tmp}/z.XXXXXX")
+d2=$(mktemp -d --suffix=.d "${TMPDIR:-/tmp}/z.XXXXXX")
 PRIMEOF
 OUT15U="$(bash "$LINT" --baseline "$PRIM_BASE" "$PRIM_BAD" 2>&1)"
 if grepq "$OUT15U" -F '[prim-tmpdir]'; then pass "15p one new ad-hoc tmpdir over the baseline is refused"; else fail "15p a new finding over the baseline must be refused" "$OUT15U"; fi
 # shellcheck disable=SC2016  # the forms are fixture text, not expansions
 for _f in \
-    'prim-tmpdir|t=$(mktemp -d "${TMPDIR:-/tmp}/x.XXXXXX")' \
+    'prim-tmpdir|t=$(mktemp -d --suffix=.d "$TMPDIR/x.XXXXXX")' \
+    'prim-tmpdir|t=$(mktemp -d --tmpdir x.XXXXXX)' \
+    'prim-tmpdir|t=$(mktemp -d -p "$TMPDIR" x.XXXXXX)' \
+    'prim-tmpdir|t=$(mktemp -d -u "$TMPDIR/x.XXXXXX")' \
+    'prim-tmpdir|t=$(mktemp -d "$TMPDIR/x.XXXXXX.d")' \
+    'prim-tmpdir|t=$(mktemp -d "$TMPDIR/x.XX")' \
+    'prim-tmpdir|t=$(mktemp -d "$TMPDIR/x")' \
+    'prim-tmpdir|t=$(mktemp -d -t x)' \
+    'prim-tmpdir|t=$(mktemp -d -t "$TMPDIR/x.XXXXXX")' \
+    'prim-tmpdir|t=$(mktemp -d "$TMPDIR/x.XXXXXX" "$TMPDIR/y.XXXXXX")' \
+    'prim-tmpdir|t=$(mktemp -d "$TMPDIR/x.XXXXXX"); u=$(mktemp -d -t y)' \
     'prim-lock|mkdir "$LOCKDIR" || exit 1' \
     'prim-lock|flock -x 9' \
     'prim-atomic|mv -f "$tmpfile" "$dest"' \
@@ -1009,6 +1019,19 @@ for _f in \
     OUT15O="$(bash "$LINT" "$PRIM_ONE" 2>&1)"
     if grepq "$OUT15O" -F "[$_t] line 3:"; then pass "15p alone, '$_form' is flagged as $_t"; else fail "15p alone, '$_form' must be flagged as $_t" "$OUT15O"; fi
 done
+PRIM_PLAIN="$TMP_ROOT/prim_plain.sh"
+cat > "$PRIM_PLAIN" <<'PRIMEOF'
+#!/usr/bin/env bash
+set -uo pipefail
+t=$(mktemp -d "${TMPDIR:-/tmp}/x.XXXXXX") || exit 1
+t="$(mktemp -d "$(dirname "$dir")/.seed.XXXXXX")" || exit 1
+t=$(mktemp -d -t x.XXXXXX 2>/dev/null) || exit 1
+t=$(mktemp -dq "$TMPDIR"/x.XXXXXXXX) || exit 1
+t=`mktemp -d '/var/x.XXXXXX'`; u=$(mktemp -d "$t/y.XXXXXX") || exit 1
+mktemp -d "$TMPDIR/x.XXXXXX"
+PRIMEOF
+OUT15X="$(bash "$LINT" "$PRIM_PLAIN" 2>&1)"
+if grepq "$OUT15X" -F '[prim-'; then fail "15p a plain temporary folder with a name pattern is no finding" "$OUT15X"; else pass "15p a plain temporary folder with a name pattern is no finding"; fi
 PRIM_PROBE_F="$TMP_ROOT/prim_probe.sh"
 cat > "$PRIM_PROBE_F" <<'PRIMEOF'
 #!/usr/bin/env bash
