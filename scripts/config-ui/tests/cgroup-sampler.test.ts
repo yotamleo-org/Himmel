@@ -1090,6 +1090,38 @@ linux("a thousand starts a second for five minutes give one line an hour with th
   expect(line().length).toBe(2);
 });
 
+linux("a program the kernel killed is told at once: which agent, when, and that its thread has to be woken", () => {
+  const b = busy(5);
+  let now = Date.parse(T0);
+  const counted = (n: number) => b.f.files.set("/proc/vmstat", `pgfault 9\noom_kill ${n}\n`);
+  const slice = HOME_SLICE.replace("/sys/fs/cgroup", "");
+  const line = (after: number, group: string, task: string) => `${(now + after) / 1000} host kernel: oom-kill:constraint=CONSTRAINT_NONE,nodemask=(null),cpuset=session.slice,mems_allowed=0,global_oom,task_memcg=${group},task=${task},pid=77,uid=1000`;
+  const minute = (kills: number, log: string[] | null, over = {}) => {
+    counted(kills);
+    const row = b.pass(1, { kernelLog: () => log && `${log.join("\n")}\n`, ...over });
+    now = Date.parse(row.ts);
+    return lines(b.h.events).filter((e) => e.cause === "memory-kill");
+  };
+  const clock = (after: number) => new Date(now + after).toTimeString().slice(0, 8);
+  expect(minute(2, [line(1000, `${slice}/${W}`, "claude")])).toEqual([]);
+  expect(minute(2, [line(1000, `${slice}/${W}`, "claude")])).toEqual([]);
+  expect(b.told).toEqual([]);
+
+  const at = clock(41_000), gone = "t3code-claude-ab12.scope";
+  const old = line(-1000, `${slice}/${C}`, "claude");
+  const seen = minute(6, [old, line(41_000, `${slice}/${W}`, "claude"), line(41_000, `${slice}/${gone}`, "claude"), line(41_000, `${slice}/${W}`, "bun"), line(41_000, `${ROOT}/app.slice/call the chief.service`, "x")],
+    { ownersBefore: { [gone]: [{ id: "thread-g", title: "e21-parity: same everywhere" }] } });
+  const woken = "Its turn and its background commands ended: wake it with a message to its thread.";
+  expect(seen.map((e) => [e.unit, e.threads, e.reason])).toEqual([
+    [W, ["thread-w"], `The kernel killed the agent "e21-worktrees" (thread-w) at ${at} to get memory. ${woken}`],
+    [gone, ["thread-g"], `The kernel killed the agent "e21-parity" (thread-g) at ${at} to get memory. ${woken}`],
+    [W, ["thread-w"], `The kernel killed a command of the agent "e21-worktrees" (thread-w) at ${at} to get memory. The agent itself runs on.`],
+    ["station", [], `The kernel killed a program that belongs to no agent at ${at} to get memory.`],
+  ]);
+  expect(b.told).toEqual([seen.map((e) => e.reason).join(" ")]);
+  expect(minute(7, null).at(-1).reason).toBe("The kernel killed 1 program to get memory in the last minute, and its log does not say which.");
+});
+
 test("the look at new programs counts each once, by who owns it and what started it", async () => {
   const f = fake();
   let now = 0;

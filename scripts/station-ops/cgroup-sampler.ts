@@ -22,7 +22,7 @@ export type Procs = Record<string, Proc[]>;
 type Owners = Record<string, { id: string; title: string }[]>;
 export type Starts = { unit: string; name: string; share: number }[];
 export type Alert = { cause: "overload" | "scans" | "machine" | "starts"; command?: string; unit: string; text: string };
-export type Options = { cpus?: number; procs?: Procs; starts?: Starts; tellChief?: (text: string) => void; lagMs?: number | null; env: Env; probes?: Probes; notify?: (argv: string[]) => void; stopped?: string[]; journal?: (unit: string, since: string) => string | null; fleet?: boolean | null; peak?: Peak };
+export type Options = { cpus?: number; procs?: Procs; starts?: Starts; tellChief?: (text: string) => void; lagMs?: number | null; env: Env; probes?: Probes; notify?: (argv: string[]) => void; stopped?: string[]; journal?: (unit: string, since: string) => string | null; kernelLog?: (since: string) => string | null; ownersBefore?: Owners; fleet?: boolean | null; peak?: Peak };
 
 const SOURCE = "sampler";
 const UI_UNIT = "himmel-ui.service";
@@ -363,11 +363,34 @@ export function collectSample(p: Probes, classes: Record<string, Class>, before:
     desktop_top: desktopTop(p, desktop, desktop_cpu_us, prev?.boot_id === boot_id ? prev : undefined, p.now()),
     desktop_out: pushedOut(p, desktop),
     ...startsSince(p, prev, boot_id),
+    oom_kills: oomKills(p),
     heavy: Object.fromEntries(running(procs).map((c) => [c.name, c.total])),
     groups,
     counts,
     cron: readCron(p),
   };
+}
+
+function oomKills(p: Probes): number | null {
+  const n = /^oom_kill (\d+)$/m.exec(p.readText("/proc/vmstat") ?? "")?.[1];
+  return n === undefined ? null : Number(n);
+}
+
+const KILL = /^(\d+\.\d+) \S+ kernel: oom-kill:.*,task_memcg=([^,]*),task=(.*),pid=\d+,uid=\d+$/;
+const AGENT_SCOPE = /\/app-t3code-agents\.slice\/[^/]+\/(t3code-([a-z]+)-[0-9a-z]+\.scope)$/;
+
+function killed(prev: Row | undefined, cur: Row, owners: Owners, log: (since: string) => string | null): { unit: string; text: string }[] {
+  const n = prev?.boot_id === cur.boot_id && typeof prev.oom_kills === "number" && typeof cur.oom_kills === "number" ? cur.oom_kills - prev.oom_kills : 0;
+  if (n <= 0) return [];
+  const found = (log(prev!.ts) ?? "").split("\n").map((l) => KILL.exec(l)).filter((m): m is RegExpExecArray => m !== null && Number(m[1]) * 1000 > Date.parse(prev!.ts));
+  if (!found.length) return [{ unit: "station", text: `The kernel killed ${n} ${n === 1 ? "program" : "programs"} to get memory in the last minute, and its log does not say which.` }];
+  return found.map(([, at, group, task]) => {
+    const when = `at ${new Date(Number(at) * 1000).toTimeString().slice(0, 8)} to get memory`;
+    const [, unit, agent] = AGENT_SCOPE.exec(group) ?? [];
+    if (!unit) return { unit: "station", text: `The kernel killed a program that belongs to no agent ${when}.` };
+    if (task !== agent) return { unit, text: `The kernel killed a command of the agent ${ownerOf(owners, unit)} ${when}. The agent itself runs on.` };
+    return { unit, text: `The kernel killed the agent ${ownerOf(owners, unit)} ${when}. Its turn and its background commands ended: wake it with a message to its thread.` };
+  });
 }
 
 const LINTER = /^(shellcheck-pr-range\.sh|shell-lint(-batch\.py|\.sh))$/;
@@ -675,6 +698,11 @@ function readJournal(unit: string, since: string): string | null {
   return r.status === 0 ? r.stdout : null;
 }
 
+function readKernelLog(since: string): string | null {
+  const r = spawnSync("journalctl", ["--dmesg", `--since=@${Math.floor(Date.parse(since) / 1000)}`, "--grep=^oom-kill:", "--output=short-unix", "--no-pager"], { encoding: "utf8", timeout: 5000 });
+  return r.status === 0 ? r.stdout : null;
+}
+
 function keptAsNews(env: Env, ts: string, text: string): boolean {
   if (!existsSync(newsFile(env))) return false;
   try {
@@ -705,6 +733,10 @@ export function tick(o: Options): Row {
     if (top) {
       lines.push(`Memory is short on this computer: ${a.reason}. The agent that holds most is ${ownerOf(owners, top[0])} with ${((top[1].current ?? 0) / 1024 ** 3).toFixed(1)} GB.`);
     }
+  }
+  for (const k of killed(prev, row, { ...o.ownersBefore, ...owners }, o.kernelLog ?? readKernelLog)) {
+    append(eventsFile(o.env), { v: 1, ts: row.ts, host: hostname(), source: SOURCE, kind: "cgroup-event", unit: k.unit, class: prev?.groups[k.unit]?.class ?? "unknown", cause: "memory-kill", threads: (owners[k.unit] ?? o.ownersBefore?.[k.unit])?.map((t) => t.id) ?? [], reason: k.text });
+    lines.push(k.text);
   }
   const fresh = [...loadAlerts(prev, row, o.procs ?? {}, procs, owners, o.cpus ?? cpus().length), ...manyStarts(history, row, owners)].filter((a) =>
     !events.some((e) => e.cause === a.cause && e.command === a.command && Date.parse(row.ts) - Date.parse(e.ts) < (a.cause === "starts" ? STARTS_AGAIN_MS : DEDUP_MS)));
@@ -743,6 +775,7 @@ export async function main(o: { env: Env; once?: boolean }): Promise<number> {
   }
   let nextDue: number | null = null;
   let startsPerS = 0;
+  let ownersBefore: Owners = {};
   for (let n = 0; ; n++) {
     const woke = advanceDeadline(nextDue, Math.trunc(performance.now()));
     nextDue = woke.nextDue;
@@ -752,8 +785,9 @@ export async function main(o: { env: Env; once?: boolean }): Promise<number> {
       const window = o.once || n === 0 ? 0 : STOP_WINDOW_MS;
       const starts = startsPerS > STARTS_LOOK ? await watchStarts(defaultProbes(), window) : undefined;
       if (!starts) await Bun.sleep(window);
-      const row = tick({ env: o.env, stopped: Object.keys(procs), procs, starts, fleet: await fleetAnswers(o.env), lagMs: o.once ? null : woke.lagMs });
+      const row = tick({ env: o.env, stopped: Object.keys(procs), procs, starts, ownersBefore, fleet: await fleetAnswers(o.env), lagMs: o.once ? null : woke.lagMs });
       startsPerS = Number(row.starts_per_s) || 0;
+      ownersBefore = readOwners(o.env);
     } catch (e) {
       console.error(`cgroup-sampler: sample failed: ${e instanceof Error ? e.message : e}`);
     }
