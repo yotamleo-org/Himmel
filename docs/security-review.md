@@ -2,6 +2,9 @@
 
 The `security-reviewed` pre-push hook (`scripts/hooks/check-security-reviewed.sh`) gates pushes on a `Security reviewed: <token>` attestation in the body of a non-merge commit of the branch whenever the diff vs `origin/main` touches non-docs code. The hook does NOT run the review itself, because that would introduce a new headless-Claude call against the same subscription usage budget the [Claude invocation billing rule](internals/enforcement.md#claude-invocation-billing) governs. The operator runs the review on demand using whichever mechanism fits the change, then attests the result.
 
+The gate **Security review** on the Status page is something else: a third agent that reads a pull request which changes a hook, a guard or a merge check,
+and says whether the protection is still as strong as before. This page is about the attestation before a push.
+
 This file is the recommended playbook for picking a review method and writing the attestation line. For *after* something sensitive has already been committed/pushed (token, bot username, chat/user id, PII), see the leak-scrub runbook.
 
 ## When does the gate fire?

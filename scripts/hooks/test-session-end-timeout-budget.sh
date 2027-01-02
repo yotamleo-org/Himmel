@@ -238,7 +238,7 @@ if [ -f "$CODEX_HOOKS" ]; then
             [.hooks.SessionEnd // [] | .[] | .hooks[] | select(.type == "command")]
             | to_entries[]
             | "\(.key)\t\(.value.command // "")\t\(.value.commandWindows // "")"
-        ' "$CODEX_HOOKS" 2>/dev/null)"
+        ' <<< "$(node "$REPO_ROOT/scripts/codex/hook-chains.mjs" "$CODEX_HOOKS")")"
         codex_lifecycle_chains=""
         if [ -z "$codex_entries" ]; then
             fail "codex session-end coverage: $CODEX_HOOKS declares $codex_declared_count SessionEnd command hook(s) but none could be enumerated for per-entry --lifecycle extraction"
