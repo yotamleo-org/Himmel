@@ -46,7 +46,7 @@ Graph-extraction data egress is fenced by `scripts/guardrails/egress-matrix.json
 - [docs/getting-started.md](docs/getting-started.md) — first steps: install to first reviewed change.
 - [docs/daily-loop.md](docs/daily-loop.md) — one full loop, worktree to handover, each gate explained where it fires.
 - [docs/architecture.md](docs/architecture.md) · [docs/system-design.md](docs/system-design.md) — the diagrams and the design narrative.
-- [docs/guide/quality-gate.md](docs/guide/quality-gate.md) — the project's own lint, tests and secret scan for each change; the agent proposes the commands, the user keeps them.
+- [docs/guide/quality-gate.md](docs/guide/quality-gate.md) — lint, tests and secret scan per change.
 - [docs/handover/afk-mode.md](docs/handover/afk-mode.md) — unattended end-to-end execution of a scoped ticket.
 - [docs/commands-catalog.md](docs/commands-catalog.md) · [docs/tooling-catalog.md](docs/tooling-catalog.md) — the slash commands, and every tool/script/plugin in use.
 - [docs/ui.md](docs/ui.md) — the UI surfaces: the `himmelctl ui` config UI (needs bun), the chief board (`board.mjs`), the roadmap tracker (`tracker.py`).
