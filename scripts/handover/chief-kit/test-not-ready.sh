@@ -217,7 +217,7 @@ r_round_cap() {
 }
 
 r_held() {
-    newcase; snap "$(d "$P-8020" 'listed LOCAL')" "$(d "$P-9432" 'listed RESUME')" "$(d "$P-9816" 'listed CLOUD')"
+    newcase; snap "$(d "$P-8020" 'listed LOCAL')" "$(d "$P-9432" 'listed RESUME')" "$(d "$P-9816" 'listed LOCAL')"
     keys $KP-8020 $KP-9432 $KP-9816
     tick_says '# pool-parked '"$KP"'-8020' '# readiness-held c '"$KP"'-9432 blocker=123 age=2h' \
         '# pool-unresolved unchecked '"$KP"'-9816 no holds file: '"$KP"'-9816 park x'
@@ -275,7 +275,7 @@ r_chain() {
 }
 
 r_dispatch() {
-    local -a words=(blocker blocker partial-merge resume-brief proof label type platform residual-depth classifier classifier owed stackable unowned live-status)
+    local -a words=(blocker blocker partial-merge resume-brief proof label type platform residual-depth owed stackable unowned live-status)
     local -a texts=(
         'blocker '"$KP"'-1 (To Do, live)'
         'blocker '"$KP"'-1 (To Do, live); blocker-unknown '"$KP"'-2'
@@ -286,8 +286,6 @@ r_dispatch() {
         'type Epic'
         'platform (dropped-platform title)'
         'residual-depth 2 (no residual-must line, no admissions-ledger row)'
-        'classification BLOCKED: x'
-        'classification BLOCKED'
         'owned next step: chief'
         'stackable on L1 (1/3)'
         'unowned In Progress (no worker, no open PR; not listed: held, blocked, parked or unread)'
@@ -299,8 +297,7 @@ r_dispatch() {
     ks+=("$KP-200"); ds+=("$(d "$P-200" 'listed RESUME')" 'NEEDS-CHIEF-NOTE '"$KP"'-200: merged PR #5 has no Remaining: line')
     snap "${ds[@]}"; keys "${ks[@]}"; bucket_in "${ks[@]}"; run_case
     for i in "${!texts[@]}"; do expect "HIMMEL-$((101 + i))" "dispatch:${words[$i]}" "${texts[$i]:0:60}"; done
-    expect $KP-111 dispatch:classifier
-    expect $KP-112 dispatch:owed chief
+    expect $KP-110 dispatch:owed chief
     expect $KP-200 dispatch:needs-chief-note 'NEEDS-CHIEF-NOTE '"$KP"'-200:'
 }
 
@@ -308,7 +305,6 @@ r_unknown() {
     local -a texts=(
         'owner unknown: a named worker source could not be fully read (see the # owner unknown line)'
         'core-unknown (not in the mirror: neither core nor a bypass can be proven)'
-        'classification none (cloud-route gave no verdict)'
         'below --top 1000'
         'unknown (no drop reason recorded)'
         'frobnicated now'
@@ -490,9 +486,9 @@ except (OSError, AttributeError, ValueError, SyntaxError) as e:
 FILES = {'dispatcher': 'scripts/handover/chief-kit/next-dispatchable.sh', 'tick': 'scripts/handover/chief-kit/tick.sh',
          'bucket': 'scripts/jira/src/release/operator-acts.ts', 'rounds': 'scripts/telegram/chief-route.ts'}
 WANT = '''owner-unknown blocker-unknown open-prs-unknown status-unreadable core-check-failed core-unknown
-spec-signer-unknown classification-none below-top unknown-reason owned-by in-flight listed merged-not-closed done-pending
+spec-signer-unknown below-top unknown-reason owned-by in-flight listed merged-not-closed done-pending
 needs-chief-note blocker partial-merge resume-brief proof-missing label type platform residual-depth
-classification-blocked live-status owed-step stackable unowned spec-needs-operator design-row lane-local lane-cloud lane-resume
+live-status owed-step stackable unowned spec-needs-operator design-row lane-local lane-resume
 lane-series lane-design hold-live-worker hold-open-pr hold-held-list hold-series hold-listed overlap overlap-unknown
 warn-names warn warn-upper summary summary-resume summary-live summary-prs summary-merged dropped-from owner-unknown-line
 quota-pause gh-stall pool-timeout pool-parked readiness-held pool-unchecked readiness-blind counts-blind counts bucket-failed
