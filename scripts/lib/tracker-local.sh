@@ -7,7 +7,7 @@ _TRACKER_LOCAL_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$_TRACKER_LOCAL_DIR/prim.sh" || return 1
 
 _tracker_local_store() {
-    local root slug common bucket
+    local root slug common bucket main
     if [ -n "${TRACKER_STORE:-}" ]; then
         printf '%s\n' "$TRACKER_STORE"
         return 0
@@ -24,9 +24,18 @@ _tracker_local_store() {
         . "$_TRACKER_LOCAL_DIR/load-dotenv.sh" 2>/dev/null &&
             load_dotenv --root "$(_load_dotenv_primary_for "$PWD" 2>/dev/null)" HANDOVER_DIR USER_SLUG >/dev/null 2>&1 || true
     fi
-    root=$(handover_root) || { echo "tracker(local): no handover root (set TRACKER_STORE or HANDOVER_DIR)" >&2; return 2; }
     slug=$(user_slug 2>/dev/null) || { echo "tracker(local): cannot resolve the user slug (set USER_SLUG or TRACKER_STORE)" >&2; return 2; }
     common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || { echo "tracker(local): not in a git repo (set TRACKER_STORE)" >&2; return 2; }
+    if [ -n "${HANDOVER_DIR:-}" ]; then
+        root=$(handover_root) || { echo "tracker(local): no handover root (set TRACKER_STORE or HANDOVER_DIR)" >&2; return 2; }
+    else
+        if [ "$(git rev-parse --absolute-git-dir)" = "$common" ]; then
+            main=$(git rev-parse --show-toplevel) || return 2
+        else
+            main=$(git -C "$(dirname "$common")" rev-parse --show-toplevel) && [ "$common" = "$main/.git" ] || { echo "tracker(local): cannot find the main folder of this project (set HANDOVER_DIR)" >&2; return 2; }
+        fi
+        root="$main/handovers"
+    fi
     bucket=$(basename "$(dirname "$common")" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//')
     printf '%s/%s/%s/tracker\n' "$root" "$slug" "$bucket"
 }

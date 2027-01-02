@@ -345,6 +345,29 @@ for _folder in "$SESSION_CWD" "$PROJECT_DIR"; do
     fi
 done
 
+t3_job_reads_it() {
+    local starter main list="$HOME/.himmel/state/t3-session-notes/covered"
+    [ -f "$list" ] && [ -r "$list" ] && [ -n "$(find "$list" -mmin -60)" ] || return 1
+    if [ "${CLAUDE_CODE_ENTRYPOINT:-}" != t3-code ]; then
+        [ -r "$TRANSCRIPT_PATH" ] || return 1
+        starter="$(head -n 1 "$TRANSCRIPT_PATH" | jq -Rr 'fromjson? | .payload?.originator? // empty')"
+        [ "$starter" = "T3 Code" ] || return 1
+    fi
+    main="$SESSION_CWD"
+    if git -C "$SESSION_CWD" rev-parse --git-dir >/dev/null 2>&1; then
+        main="$(git -C "$SESSION_CWD" rev-parse --path-format=absolute --git-common-dir)" || return 1
+        main="${main%/.git}"
+    fi
+    [ -d "$main" ] || return 1
+    main="$(CDPATH='' cd -P -- "$main" && pwd)" || return 1
+    grep -qxF -- "$main" "$list"
+}
+if t3_job_reads_it; then
+    log_msg "skipped: the T3 Code job writes the note of this thread"
+    HOOK_OK=1
+    exit 0
+fi
+
 STOP_NOTE_RECORD=""
 STOP_SUFFIX=""
 if [ "$HOOK_EVENT" = "Stop" ] && [ -n "$SESSION_ID" ]; then
@@ -427,8 +450,11 @@ parse_session_transcript "$TRANSCRIPT_PATH"
 FILES_RAW=""
 COMMITS_RAW=""
 case "$TRANSCRIPT_FORMAT" in
-    codex|antigravity)
+    codex|antigravity|t3)
         FILES_RAW="$(git_or_empty diff --name-only HEAD)"
+        if [ "$TRANSCRIPT_FORMAT" = t3 ] && [ -n "$FIRST_TS" ]; then
+            COMMITS_RAW="$(git_or_empty log -n 20 --first-parent --since="$FIRST_TS" --format='%h %s')"
+        fi
         ;;
     *)
         while IFS= read -r _edited; do
@@ -454,7 +480,11 @@ fi
 NOW_EPOCH="$(date -u +%s)"
 NOW_ISO="$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
 
-compute_duration "$FIRST_TS" "$NOW_EPOCH"
+ENDED="$NOW_EPOCH"
+if [ "$TRANSCRIPT_FORMAT" = t3 ]; then
+    ENDED="$(jq -rn --arg t "$LAST_TS" '$t | sub("\\.[0-9]+"; "") | fromdate')" || ENDED="$NOW_EPOCH"
+fi
+compute_duration "$FIRST_TS" "$ENDED"
 
 if [ -n "$FIRST_TS" ] && [ "$DURATION_SECONDS" -lt "$CFG_MIN_DUR" ] 2>/dev/null; then
     log_msg "skipped: duration ${DURATION_SECONDS}s < min ${CFG_MIN_DUR}s"

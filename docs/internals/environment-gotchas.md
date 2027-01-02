@@ -936,7 +936,7 @@ modified.
 
 A local shellcheck binary at 0.11.0 does not have `SC2317` at all — it was
 renamed to `SC2329` ("this function is never invoked") in that release. The
-lint on GitHub pins shellcheck-py 0.11.0.1, while a distro package can still
+lint on GitHub pins shellcheck-py 0.12.0.1, while a distro package can still
 be 0.10.x or older (the CI image's apt shellcheck is 0.9.0, shadowed on PATH
 by the pinned one), so a bare local run can disagree with the gate. This is
 version skew, not a severity difference — both codes report at the same

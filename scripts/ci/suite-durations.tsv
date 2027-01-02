@@ -480,7 +480,12 @@ scripts/handover/chief-kit/test-worker-event.sh	47
 scripts/handover/chief-kit/test-worker-jira-status.sh	128
 scripts/handover/chief-kit/test-live-state.sh	23
 scripts/handover/chief-kit/test-live-subagents.sh	3
-scripts/handover/chief-kit/test-next-dispatchable.sh	814
+scripts/handover/chief-kit/test-next-dispatchable.sh	130
+scripts/handover/chief-kit/test-next-dispatchable-b.sh	130
+scripts/handover/chief-kit/test-next-dispatchable-c.sh	140
+scripts/handover/chief-kit/test-next-dispatchable-d.sh	110
+scripts/handover/chief-kit/test-next-dispatchable-e.sh	150
+scripts/handover/chief-kit/test-next-dispatchable-f.sh	160
 scripts/handover/chief-kit/test-ops-run.sh	1
 scripts/handover/chief-kit/test-orphan-loops.sh	0
 scripts/handover/chief-kit/test-orphan-pr-check.sh	15
@@ -1341,8 +1346,8 @@ scripts/test-worktree-resume.sh	14
 scripts/handover/chief-kit/test-file-slices.sh	31
 scripts/test-fixture-root-guard.sh	3
 scripts/eval/deps/test-deps.sh	5
-scripts/evidence/test-gate.sh	115
-scripts/evidence/test-gate-b.sh	135
+scripts/evidence/test-gate.sh	145
+scripts/evidence/test-gate-b.sh	100
 scripts/evidence/test-mutate-targets.sh	10
 scripts/evidence/test-parity.sh	3
 scripts/evidence/test-publish.sh	190

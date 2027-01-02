@@ -42,7 +42,7 @@ SCAN_LINES = 2000
 def parse_launches(logs_dir, since, until, lane):
     """{session name: {"profile", "lane", "sids": set, "launched"}} for launches from `since` to `until`.
     A name whose in-window lines disagree on profile or lane is dropped."""
-    out, dropped = {}, set()
+    out = {}
     try:
         names = sorted(os.listdir(logs_dir))
     except OSError:

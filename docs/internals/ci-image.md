@@ -39,7 +39,7 @@ row (bison, gcc and libc6-dev for the bwk awk build, cron, python-is-python3 for
 two pinned + sha256); jq 1.8.2 (pinned + sha256, in /usr/local/bin ahead of apt's 1.7,
 which cannot compile the bash-ast engine's jq programs); node (one exact nodejs.org release, sha256
 pinned in the Dockerfile), bun (pinned to `.bun-version`, sha256), gitleaks (pinned +
-sha256), pre-commit 4.7.0, shellcheck-py 0.11.0.1 first on PATH. A `runner` user, uid/gid
+sha256), pre-commit 4.7.0, shellcheck-py 0.12.0.1 first on PATH. A `runner` user, uid/gid
 1001 like the hosted runner's, with passwordless sudo, so jobs need not run as root.
 
 ## Pinning decisions
