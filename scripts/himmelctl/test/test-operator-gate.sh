@@ -317,6 +317,11 @@ PTY_INPUT=$'y\n' at_pty set telegram.project /work/shop
 eq "(k) a yes writes it" "0 /work/shop" "$rc $(jq -r '.telegram.project' "$CFG")"
 at_pty reset telegram.project
 eq "(k) taking it back needs no question" "0 null" "$rc $(jq -r '.telegram.project' "$CFG")"
+PTY_INPUT=$'\n' at_pty set telegram.bots.family.on true
+eq "(l) a further bot is not switched on without a yes" "3 null" "$rc $(jq -r '.telegram.bots.family.on' "$CFG")"
+has "(l) and the risk is named before the question" "read the files on this computer" "${out%%"[y/N]"*}"
+PTY_INPUT=$'y\n' at_pty set telegram.bots.family.on true
+eq "(l) a yes switches it on" "0 true" "$rc $(jq -r '.telegram.bots.family.on' "$CFG")"
 
 reset_cfg
 at_pty set policy.limits.subagentCaps.spawnDepth 3
