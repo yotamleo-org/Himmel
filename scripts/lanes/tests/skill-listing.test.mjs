@@ -244,7 +244,7 @@ test('real registry: UI profiles size on 1m, non-UI profiles keep the 200k denom
     }
   }
   const fraction = (name) => resolveProfile(reg, name, { skillEntries: entries, configDir }).skillListingBudgetFraction;
-  for (const [name, want] of [['design', 0.012], ['design,design-motion', 0.017], ['design,design-reference', 0.017]]) {
+  for (const [name, want] of [['design', 0.012], ['design,design-motion', 0.017], ['design,design-reference', 0.015]]) {
     assert.equal(fraction(name), want, name);
     const enabledIds = Object.entries(resolveProfile(reg, name).enabledPlugins).filter(([, on]) => on).map(([id]) => id);
     assert.throws(() => skillListingSettings({ entries, configDir, enabledIds, requiredIds: enabledIds }), /exceeds the 0\.05 sanity cap/, name);

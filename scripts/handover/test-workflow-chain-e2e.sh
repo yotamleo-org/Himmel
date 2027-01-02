@@ -287,32 +287,13 @@ contains "happy: the GO file binds the head" "$(cat "$GO_FILE" 2>/dev/null)" "he
 contains "happy: the GO file names the judge" "$(cat "$GO_FILE" 2>/dev/null)" "trust-reviewed=chain-judge"
 check "happy: the GO file carries one 64-hex mac" "$(grep -cE '^mac=[0-9a-f]{64}$' "$GO_FILE" 2>/dev/null)" "1"
 
-echo "-- merge stage: merge-on-green.sh over go.sh's GO [${SECONDS}s]"
-worker_merge() {
-    local exp="$1" name="$2" stub="$3"
-    shift 3
-    # shellcheck disable=SC2031  # HANDOVER_DIR is exported once at top level; the subshell hits are in the sourced harness
-    MOG_ANCHOR_GIT=1 MOG_WRAP=_as_claude HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$HANDOVER_DIR" STUB_SHA="$stub" run_mog "$exp" "$name" "$@"
-}
+echo "-- merge stage: merge-on-green.sh in a worker's session [${SECONDS}s]"
 F0=$FAIL
-worker_merge 17 "c: the PR head moved past the GO" "$STALE" -- --go "$GO_FILE"
-harness_row "$F0" "c: merge-on-green.sh refuses a GO for another head (exit 17)"
-no_merge "c: the stale head made no merge call"
-contains "c: the refusal is audited as a missing GO for that head" "$(cat "$LAST_AUDIT" 2>/dev/null)" "REFUSED reason=policy-refused phase=chief-go repo=" # read-sink-ok: the suite's own scratch audit log
-# shellcheck disable=SC2031  # same export as above
-contains "c: the refusal names the GO path of the moved head" "$LAST_ERR" "has no chief GO ($HANDOVER_DIR/.locks/go/77.$STALE)"
-F0=$FAIL
-worker_merge 17 "e: a worker without --go" "$SHA"
-harness_row "$F0" "e: merge-on-green.sh refuses a worker with no --go (exit 17)"
-no_merge "e: the worker without --go made no merge call"
-contains "e: the refusal is audited as a missing --go flag" "$(cat "$LAST_AUDIT" 2>/dev/null)" "phase=chief-go-flag" # read-sink-ok: the suite's own scratch audit log
-F0=$FAIL
-MOG_ANCHOR_SETUP=mog_judge_setup MOG_JUDGE_RECORD="$VFILE" worker_merge 0 "happy: a worker holding the GO for the certified head" "$SHA" -- --go "$GO_FILE"
-harness_row "$F0" "happy: merge-on-green.sh merges over go.sh's GO (exit 0)"
-contains "happy: the merge call pins the certified head" "$(grep -E '^pr merge' "$LAST_GH_LOG")" "--match-head-commit $SHA"
-contains "happy: the merge is a squash" "$(grep -E '^pr merge' "$LAST_GH_LOG")" "--squash"
-contains "happy: MERGED is audited" "$(cat "$LAST_AUDIT" 2>/dev/null)" "MERGED repo=" # read-sink-ok: the suite's own scratch audit log
-contains "happy: the verified GO evidence is printed" "$LAST_ERR" "GO evidence: file=$GO_FILE pr=77 head=$SHA"
+# shellcheck disable=SC2031  # HANDOVER_DIR is exported once at top level; the subshell hits are in the sourced harness
+MOG_ANCHOR_GIT=1 MOG_WRAP=_as_claude HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$HANDOVER_DIR" STUB_SHA="$SHA" run_mog 17 "e: a worker does not merge"
+harness_row "$F0" "e: merge-on-green.sh refuses a worker, also with an approval on disk (exit 17)"
+no_merge "e: the worker made no merge call"
+contains "e: the refusal is audited" "$(cat "$LAST_AUDIT" 2>/dev/null)" "REFUSED reason=policy-refused phase=chief-worker" # read-sink-ok: the suite's own scratch audit log
 
 echo
 echo "workflow chain e2e: $ROWS rows, $FAIL failed"

@@ -51,7 +51,7 @@ else
     load_dotenv --root "$(_load_dotenv_primary_for "$HERE/../../.." 2>/dev/null)" HANDOVER_DIR USER_SLUG 2>/dev/null || true # swallow-ok: an unreadable .env leaves USER_SLUG unset, which exits 3 below
     if [ -z "${USER_SLUG:-}" ]; then
         RD_ROOT_ERR="USER_SLUG is set in no layer (environment, ~/.himmel/himmel.conf, the primary checkout's .env) and HIMMEL_RELEASE_STATE_DIR is unset: no release root"
-    elif RD_HR="$(cd "$RD_PRIMARY" && handover_root 2>/dev/null)"; then # swallow-ok: a failed resolve takes the else branch below, which exits 3 with its own message
+    elif RD_HR="$(cd "$RD_PRIMARY" && handover_root 2>/dev/null)"; then
         RD_ROOT="$RD_HR/$USER_SLUG/$(basename "$RD_PRIMARY")/release"
     else
         RD_ROOT_ERR="the handover root cannot be resolved from $RD_PRIMARY: no release root"

@@ -1,10 +1,19 @@
 # shellcheck shell=bash
 # preflight-adopter.sh — shared adopter preflight checks.
 #
-# Sourced by scripts/adopt.sh and scripts/preflight-adopter.sh; each check returns 0 when clean, or warns on stderr and returns 1, and the caller sets severity.
+# Sourced by scripts/adopt.sh, scripts/himmelctl/bootstrap.sh and scripts/preflight-adopter.sh; each check returns 0 when clean, or warns on stderr and returns 1, and the caller sets severity.
 
 preflight_warn() {
   printf 'WARN: %s\n' "$*" >&2
+}
+
+# https://keith.github.io/xcode-man-pages/xcode-select.1.html: without the developer tools, /usr/bin/git and /usr/bin/python3 only open an install window; -p opens none.
+preflight_have() {
+  local file tools
+  file=$(type -P "$1") || return 1
+  case "$file" in /usr/bin/git | /usr/bin/python3) ;; *) return 0 ;; esac
+  [ "$(uname -s)" = Darwin ] || return 0
+  tools=$(xcode-select -p 2>&1) && [ -x "$tools$file" ]
 }
 
 preflight_check_uv_pipx() {
@@ -42,7 +51,9 @@ preflight_cfg_value() {
 preflight_jira_enabled() {
   local t
   t=$(preflight_cfg_value TRACKER)
-  [ -n "$t" ] || t=$(git config --get himmel.tracker 2>/dev/null) || t=""
+  if preflight_have git; then
+    [ -n "$t" ] || t=$(git config --get himmel.tracker 2>/dev/null) || t=""
+  fi
   if [ -n "$t" ]; then [ "$t" = jira ]; return; fi
   [ -n "$(preflight_cfg_value JIRA_PROJECT_KEY)" ]
 }

@@ -372,7 +372,7 @@ ts_now() {
 _ts_date_ok() {
     local e
     [[ "$1" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || return 1
-    e=$(date -u -d "$1" +%s 2>/dev/null || date -u -j -f %Y-%m-%d "$1" +%s 2>/dev/null) || return 1 # swallow-ok: the BSD form follows
+    e=$(date -u -d "$1" +%s 2>/dev/null || date -u -j -f %Y-%m-%d "$1" +%s 2>/dev/null) || return 1
     [ "$(date -u -d "@$e" +%Y-%m-%d 2>/dev/null || date -u -r "$e" +%Y-%m-%d 2>/dev/null)" = "$1" ] # swallow-ok: the BSD form follows
 }
 
@@ -416,7 +416,7 @@ ts_await_due() {
         due=$((se + ttl))
     fi
     [ "$due" -le $((se + max)) ] || due=$((se + max))
-    TZ=UTC date -u -d "@$due" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || TZ=UTC date -u -r "$due" +%Y-%m-%dT%H:%M:%SZ # swallow-ok: the BSD form follows
+    TZ=UTC date -u -d "@$due" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || TZ=UTC date -u -r "$due" +%Y-%m-%dT%H:%M:%SZ
 }
 
 ts_worker_state() {
@@ -581,11 +581,11 @@ ts_owner_rows() {
             | ("D6n", "D5c") as $r
             | ([$g[$a:][] | select(.rule == $r)] | first) as $f
             | select($f != null)
-            | ["park", $g[0].key, $r, ($f.ts | ok(tsre))] | join("\u001f"))' 2>/dev/null # swallow-ok: unreadable rows are no rows, so no wait is named
+            | ["park", $g[0].key, $r, ($f.ts | ok(tsre))] | join("\u001f"))' 2>/dev/null
 }
 
 ts_park_since_rows() {
-    ts_merge_rows "$1" 2>/dev/null | ts_owner_rows | awk -F'\037' '$1 == "park" && $4 != "" { print $2 "\t" $3 "\t" $4 }' # swallow-ok: an unreadable log has no park start
+    ts_merge_rows "$1" 2>/dev/null | ts_owner_rows | awk -F'\037' '$1 == "park" && $4 != "" { print $2 "\t" $3 "\t" $4 }'
 }
 
 ts_owner() {
@@ -747,7 +747,7 @@ _ts_no_write() { TS_DERIVED="no-write"; TS_RESULT="$1"; TS_RULE="$2"; TS_STAGE="
 
 _ts_remainder_owner() {
     local keys
-    keys=$(printf '%s\n' "$2" | grep -oE '([Oo]wner:[[:space:]]*|→[[:space:]]*|->[[:space:]]*)[A-Z][A-Z0-9]*-[0-9]+([^[:alnum:]-]|$)' | grep -oE '[A-Z][A-Z0-9]*-[0-9]+' | grep -vxF "$1" | sort -u | paste -sd, - | sed 's/,/, /g') || keys=""  # swallow-ok: no key in the text is the empty answer
+    keys=$(printf '%s\n' "$2" | grep -oE '([Oo]wner:[[:space:]]*|→[[:space:]]*|->[[:space:]]*)[A-Z][A-Z0-9]*-[0-9]+([^[:alnum:]-]|$)' | grep -oE '[A-Z][A-Z0-9]*-[0-9]+' | grep -vxF "$1" | sort -u | paste -sd, - | sed 's/,/, /g') || keys=""
     if [ -n "$keys" ]; then printf '%s' "$keys"; return 0; fi
     if grep -qiE 'chief[ -](step|run)' <<<"$2"; then printf 'chief step'; return 0; fi
     return 1
@@ -782,7 +782,7 @@ ts_owed_chief_paths() {
     case "$owed" in chief-owed=*) owed=${owed#chief-owed=} ;; *) return 3 ;; esac
     while IFS= read -r text; do
         [ -n "$text" ] || continue
-        paths=$(printf '%s\n' "$text" | grep -oE "$re" | sed -E 's/^[^A-Za-z0-9_./]//; s/[^A-Za-z0-9_/]$//' | sort -u | paste -sd, - | sed 's/,/, /g') || paths=""  # swallow-ok: no path in the line is the empty answer
+        paths=$(printf '%s\n' "$text" | grep -oE "$re" | sed -E 's/^[^A-Za-z0-9_./]//; s/[^A-Za-z0-9_/]$//' | sort -u | paste -sd, - | sed 's/,/, /g') || paths=""
         [ -n "$paths" ] || continue
         printf '%s\t%s\n' "$paths" "$text"
         found=0

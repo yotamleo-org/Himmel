@@ -26,7 +26,7 @@ sys.path.insert(0, str(HERE))
 from status_marker import parse as status_marker_parse
 from proof_wake import is_proof_row
 
-KEY = r'[A-Z][A-Z0-9]+-\d+'
+TICKET = r'[A-Z][A-Z0-9]+-\d+'
 UNMET = r'(?:NOT\s+MET|OWED|SKIP\w*|ERRORS?|FAIL\w*)'
 NOT_DUE = r'(?:PENDING|WAITING|TBD|AWAITING|BLOCKED|NOT[\s-]+YET[\s-]+DUE|NOT[\s-]+RUN)(?![A-Za-z0-9])'
 UNMET_CELL = re.compile(r'\|\s*' + UNMET + r'\b[^|]*\|', re.I)
@@ -546,7 +546,7 @@ def record(opt):
     markers = [line for line in result_lines if status_marker_parse(line)]
     tail = markers[-1] if markers else ''
     header = re.findall(r'^> \*\*Proof leg:\*\* (.+)$', source, re.M)
-    proof = bool(re.search(r'^(?:- (?:\d{1,2}:\d{2}[ \t]+)?)?(?:(?:N\d+[a-z]*|' + KEY + r')[ \t]+)*(?:\*\*)?WRAPPED\b[^\n]*\bproof\s+' + KEY,
+    proof = bool(re.search(r'^(?:- (?:\d{1,2}:\d{2}[ \t]+)?)?(?:(?:N\d+[a-z]*|' + TICKET + r')[ \t]+)*(?:\*\*)?WRAPPED\b[^\n]*\bproof\s+' + TICKET,
                            tail + '\n' + message, re.I | re.M)
                  or header)
     if not proof:
@@ -556,10 +556,10 @@ def record(opt):
         m = re.search(r'-(?:leg)?(N\d+[a-z]*)(?:-|\.)', Path(doc).name)
         origin = m[1] if m else str(Path(doc).resolve())
     declaration = tail + '\n' + message
-    groups = re.findall(r'\bproof\s+((?:' + KEY + r'[ ,]*)+)', declaration, re.I)
-    keys = sorted(set(re.findall(KEY, ' '.join(groups + header))))
+    groups = re.findall(r'\bproof\s+((?:' + TICKET + r'[ ,]*)+)', declaration, re.I)
+    keys = sorted(set(re.findall(TICKET, ' '.join(groups + header))))
     if not keys:
-        keys = sorted(set(re.findall(KEY, Path(doc).name if doc else '')))
+        keys = sorted(set(re.findall(TICKET, Path(doc).name if doc else '')))
     if not keys:
         raise ValueError('recognized proof has no ticket identity')
     paths = []
