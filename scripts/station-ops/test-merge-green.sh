@@ -145,6 +145,7 @@ has "a stack: asked the other way at the noted version" "$(cat "$T/gh/merged")" 
 
 look() { printf '{"data":{"repository":{"pullRequest":{"id":"PR_7","isInMergeQueue":%s,"timelineItems":{"nodes":[%s]}}}}}\n' "$1" "${2:+{\"createdAt\":\"$2\",\"reason\":\"$3\"\}}" > "$T/gh/look"; }
 line() { cat "$T/gh/line" 2>/dev/null; }
+waited() { [ ! -e "$Q/7" ] && bash "$S" wait 7; }
 inline() { fresh; : > "$Q/github-queue"; look false; round; look "${1:-true}" "${2:-}" "${3:-}"; : > "$T/gh/line"; }
 fresh; : > "$Q/github-queue"; look false; round
 has "GitHub's queue on: put in at the noted version" "$(line)" "-f i=PR_7 -f h=$H "
@@ -157,7 +158,7 @@ inline false 2027-01-02T10:05:00Z failed_checks
 echo '{"workflow_runs":[{"id":54,"html_url":"u54","head_branch":"gh-readonly-queue/main/pr-70-abc","created_at":"2027-01-02T10:02:00Z"},{"id":55,"html_url":"u55","head_branch":"gh-readonly-queue/main/pr-7-abc","created_at":"2027-01-02T10:01:00Z"}]}' > "$T/gh/runs"
 echo '{"jobs":[{"name":"lint","conclusion":"success"},{"name":"tests 3/5","conclusion":"failure"}]}' > "$T/gh/jobs"
 comes_back "put out by red checks" "failed together with main in GitHub's queue: tests 3/5, see u55"
-has "put out by red checks: the builder's wait says why" "$(bash "$S" wait 7)" "7 came back: failed together with main in GitHub's queue: tests 3/5, see u55"
+has "put out by red checks: the builder's wait says why" "$(waited)" "7 came back: failed together with main in GitHub's queue: tests 3/5, see u55"
 inline false 2027-01-02T10:05:00Z failed_checks; comes_back "put out, the run cannot be found" "failed together with main in GitHub's queue"
 inline false 2027-01-02T10:05:00Z failed_checks
 echo '{"workflow_runs":[{"id":55,"html_url":"u55","head_branch":"gh-readonly-queue/main/pr-7-old","created_at":"2027-01-01T10:00:00Z"}]}' > "$T/gh/runs"
@@ -179,8 +180,8 @@ inline; echo '[{"name":"tests","bucket":"pass"},{"name":"y","bucket":"pending"},
 fresh; echo '{"data":{"repository":{"mergeQueue":{"id":"MQ_1"}}}}' > "$T/gh/queue"; comes_back "main has a queue and the switch is off" "switch for it is off"
 fresh; rm "$T/gh/queue"; waits "nobody says whether main has a queue" 75
 fresh; look false; merges "without the switch"; is "without the switch: the queue is not asked" "$(line)" ""
-fresh; view MERGED; round; has "the builder's wait: on main" "$(bash "$S" wait 7)" "7 is on main"
-fresh; (MERGE_GREEN_LOOK=1 bash "$S" wait 7 > "$T/waited") & view CLOSED; round; wait; has "the builder's wait ends when it comes back" "$(cat "$T/waited")" "7 came back: is closed"
+fresh; view MERGED; round; has "the builder's wait: on main" "$(waited)" "7 is on main"
+fresh; (MERGE_GREEN_LOOK=1 bash "$S" wait 7 > "$T/waited") & view CLOSED; round; rm -f "$Q/7"; wait; has "the builder's wait ends when it comes back" "$(cat "$T/waited")" "7 came back: is closed"
 
 ended() { SERVICE_RESULT="$1" EXIT_STATUS="$2" bash "$S" ended; }
 said() { grep -c . "$INBOX" 2>/dev/null; }
