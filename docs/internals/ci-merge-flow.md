@@ -60,6 +60,7 @@ GitHub lets an entry read only the saved ShellCheck results of main, never those
 | `ci-image.yml` build, digest-bump | Not run: they publish the image from main |
 | `core-release.yml` build, release | Not run: a tag starts them |
 | `release.yml` tarball | Not run: a tag starts it |
+| `throwaway-ab.yml` ab | Not run: a throwaway measuring run of a test branch |
 
 ## CI on main, and why PRs never update-branch
 
