@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# evidence: a project still set to Bitbucket gets one plain sentence and is then found as if nothing were set, in the shell program and the JavaScript one, and the handover merge says it once; Himmel's GitHub plugin asks gh alone, also in a project whose address is on bitbucket.org, and names no Bitbucket key; Luna keeps a bitbucket.org link as an ordinary page, calls that source GitHub, still refuses a GitHub link when it is switched off, and no text or program of the two plugins names Bitbucket
+# evidence: a project still set to Bitbucket gets one plain sentence and is then found as if nothing were set, in the shell program and the JavaScript one, and the handover merge says it once; Himmel's GitHub plugin asks gh alone, also in a project whose address is on bitbucket.org, and names no Bitbucket key; Luna keeps a bitbucket.org link as an ordinary page, calls that source GitHub, still refuses a GitHub link when it is switched off, no text or program of the two plugins names Bitbucket; the installer and the settings offer no Bitbucket tool or key, and the set-up removes the build the old tool left behind
 # verify: fix
-# mutate: scripts/lib/project-mode.sh::''|bitbucket) _project_mode_detect_forge $quiet; return 0 ;;
-# mutate-with: '') _project_mode_detect_forge $quiet; return 0 ;;
+# mutate: scripts/setup.sh::rm -rf "$tool/dist" "$tool/node_modules" "$tool/bun.lock"
+# mutate-with: rm -rf "$tool/dist" "$tool/bun.lock"
 # not-shown: a real sign-in with gh, a reply or resolve on a real pull request, and a whole nightly run over saved links
 set -u
 
@@ -49,7 +49,7 @@ case $? in
     0) echo "named in: $(printf '%s\n' "$hits" | sed 's#.*/##' | sort | paste -sd' ' -)"; fail "a file of the two plugins still names Bitbucket" ;;
     *) fail "the plugins cannot be read" ;;
 esac
-sentence="Himmel no longer works with Bitbucket and ignores this setting. To stop this line, remove FORGE=bitbucket or run git config --unset himmel.forge."
+sentence="Himmel no longer works with Bitbucket and ignores this setting. To stop this line, remove FORGE=bitbucket or run git config --unset himmel.forge (with --global if it is set for all projects)."
 git -C "$box/project" config himmel.forge bitbucket || fail "no setting"
 in_project() { (cd "$box/project" && HOME="$box" "$@" 2>&1); }
 . scripts/lib/forge.sh || fail "the host layer does not load"
@@ -69,4 +69,19 @@ out="$(in_project bash "$himmel/scripts/handover/pr-merge.sh" --dry-run)"; rc=$?
 echo "the handover merge (rc=$rc): $out"
 [ "$(printf '%s\n' "$out" | grep -cF "$sentence")" = 1 ] || fail "the handover merge does not say the sentence once"
 [ ! -e scripts/lib/forge-bitbucket.sh ] || fail "the Bitbucket backend is still there"
+[ ! -e scripts/bitbucket/package.json ] || fail "the Bitbucket tool is still there"
+offers="$(node -e '
+const items = require(process.argv[1]).items.map((i) => i.id);
+const { secrets } = require(process.argv[2]);
+console.log([...items, ...secrets.map((s) => s.name)].filter((n) => /bitbucket/i.test(n)).join(" "));
+' "$himmel/scripts/install/manifest.json" "$himmel/scripts/himmelctl/lib/secrets-manifest.json")" || fail "the lists of the installer cannot be read"
+echo "offered by the installer and the settings: ${offers:-nothing of Bitbucket}"
+[ -z "$offers" ] || fail "the installer or the settings still offer Bitbucket"
+mkdir -p "$box/checkout/scripts/bitbucket/dist" "$box/checkout/scripts/bitbucket/node_modules/dep" || fail "no made-up checkout"
+: > "$box/checkout/scripts/bitbucket/dist/index.js"
+sed -n '/^remove_old_bitbucket_build() {/,/^remove_old_bitbucket_build$/p' scripts/setup.sh > "$box/clean-up.sh" || fail "the set-up cannot be read"
+[ -s "$box/clean-up.sh" ] || fail "the set-up has no clean-up"
+REPO_ROOT="$box/checkout" bash "$box/clean-up.sh" || fail "the clean-up fails"
+[ ! -e "$box/checkout/scripts/bitbucket" ] && [ -d "$box/checkout/scripts" ] || fail "the clean-up leaves the old build"
+echo "the old build: removed"
 echo "EVIDENCE-CLAIM holds"

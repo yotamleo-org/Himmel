@@ -209,7 +209,7 @@ def render_safety_layers():
         header_left="Four layers of protection",
         header_right="Enforced by software · never forgotten in chat",
         footer_left="Mistakes stop at the lowest layer possible — before they reach your repo or your inbox.",
-        footer_right="GitHub + Bitbucket Cloud",
+        footer_right="GitHub",
         body="".join(parts),
     )
 
