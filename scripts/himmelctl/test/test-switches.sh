@@ -160,7 +160,7 @@ mkdir -p "$HOME/.himmel/state/cp" "$HOME/.himmel/state/holds"
 printf '{"policy":{"guards":{"block-git-stash":"off","guard-worker-wakeup":"warn","worktree-ceiling":"warn","rogue-schedule":"enforce"},"HIMMEL_FLEET_CAP":"50"}}' > "$HOME/.himmel/config.json"
 cp "$HOME/.himmel/config.json" "$W/config.orig"
 check "a guard shows its set value" is guard:worktree-ceiling state warn
-for id in implementor-lane-steering guard-worker-wakeup leaf-non-delegation; do
+for id in guard-worker-wakeup pull_request_create; do
     check "a mode that no started program reads is not offered: $id" is "guard:$id" state '<none>'
 done
 check "every listed mode reader reads its key and is started" node -e '

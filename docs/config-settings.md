@@ -292,13 +292,10 @@ What the guards do for you is on [Every guardrail](every-guardrail.md).
 | `policy.guards.agy-manage-task-input` | `enforce`, `warn`, `off` | `off` | `policy.workflowGuards.antigravity_orchestration` |
 | `policy.guards.agy-subagent-registry` | `enforce`, `warn`, `off` | `off` | `policy.workflowGuards.antigravity_orchestration` |
 | `policy.guards.agy-subagent-type` | `enforce`, `warn`, `off` | `off` | `policy.workflowGuards.antigravity_orchestration` |
-| `policy.guards.leaf-non-delegation` | `enforce`, `warn`, `off` | `enforce` | none; nothing reads the mode today |
-| `policy.guards.route-discipline` | `enforce`, `warn`, `off` | `enforce` | none; nothing reads the mode today |
 | `policy.guards.pull_request_create` | `enforce`, `warn`, `off` | `enforce` | none; nothing reads the mode today |
 | `policy.guards.pull_request_review` | `enforce`, `warn`, `off` | `enforce` | none; nothing reads the mode today |
 | `policy.guards.t3-non-fresh-bound-interval` | `enforce`, `warn`, `off` | `enforce` | none; nothing reads the mode today |
 | `policy.guards.worktree-ceiling` | `enforce`, `warn`, `off` | `off` | `policy.workflowGuards.worktree_ceiling` |
-| `policy.guards.implementor-lane-steering` | `enforce`, `warn`, `off` | `off` | `policy.workflowGuards.implementor_lane_steering` |
 | `policy.guards.rogue-codex-exec` | `enforce`, `warn`, `off` | `off` | `policy.workflowGuards.rogue_codex_exec` |
 
 These take one value only, so there is nothing to change: `policy.guards.block-edit-on-main`, `policy.guards.block-git-stash`, `policy.guards.block-whole-disk-search`, `policy.guards.check-write-hold`, `policy.guards.guard-worker-context-handoff`, `policy.guards.stop-chief-ask-mirror`, `policy.guards.stop-chief-idle-guard`, `policy.guards.stop-chief-telegram-reply`.
