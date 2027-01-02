@@ -63,7 +63,7 @@ script or git call, so you can run any of them yourself too.
 Slash commands in an adopted repo: `/cr-scores`, `/cr-tune`,
 `/cr-learnings-refresh`, `/afk-shift`, `/stop` and
 `/handover-resume` (copied in by the install), and the commands of the
-`himmel-ops` plugin (`/chief`, `/himmel-doctor` and the rest). `/handover` and
+`himmel-ops` plugin (`/himmel-doctor` and the rest). `/chief` is there too. `/handover` and
 `/handover-setup` need the `handover` plugin ([how to add it](setup/install.md)).
 `/worktree`, `/clean` and `/check-ci` are not among them; steps 1, 5 and 7 above are their scripts. The bare
 `/pr-check` is not there either, but the `himmel-ops` plugin carries a

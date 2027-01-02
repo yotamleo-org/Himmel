@@ -22,6 +22,11 @@ The chief writes no code itself. It runs in the Himmel checkout while recording
 
 ## Start, recover, and lock
 
+In a project with Himmel, `/chief` with one of these words makes a handover page or
+goes on with one. With anything else the thread itself becomes the chief, without a page:
+see [The chief and the workers](../guide/lead-and-worker.md). In a folder without Himmel
+tell the agent: "Start a chief with a handover page."
+
 ```bash
 /chief new                        # write a handover page, take its lock, print the launch line
 /chief start <page>               # start a chief on an existing page (refuses if already held)

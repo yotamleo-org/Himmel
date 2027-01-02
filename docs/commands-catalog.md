@@ -19,7 +19,8 @@ with the `lean` plugin set, see [setup/install.md](setup/install.md)).
 | Resume a tracked handover item | `/handover-resume` | Checkout, and an adopted repo (copied in by the install) |
 | Recover a scheduled-launch session | `/handover-resume-armed` | Checkout only |
 | Run the session-end consolidation sweep | `/handover-flush` | Checkout only |
-| Run a chief that dispatches workers | `/chief` | Plugin `himmel-ops`, in the `lean` set |
+| Lead a job with other agents | `/chief`, or write "Chief, ..." | The project, put there by the install |
+| Run a chief with a handover page | `/chief new`, `start`, `recover`, `next` | Plugin `himmel-ops`, in the `lean` set |
 | Check the harness for known problems | `/himmel-doctor` | Plugin `himmel-ops`, in the `lean` set |
 | Update himmel and its vault | `/himmel-ops:himmel-update`, `/himmel-ops:himmel-update-all` | Plugin `himmel-ops`, in the `lean` set |
 | Turn an idea into a reviewed spec and plan | `/minerva` | Plugin `himmel-ops`, in the `lean` set |

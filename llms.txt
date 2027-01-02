@@ -13,7 +13,7 @@ This file is for an assistant that answers questions about himmel. Open a linked
 
 ## How a change ships
 
-1. Your idea. In a T3 Code thread of the project: "You are the lead agent of this project. I want: ...". That agent is now the chief; any of the four agents can be it.
+1. Your idea. In a T3 Code thread of the project: "Chief, I want: ...". That agent is now the chief; any of the four agents can be it.
 2. The chief splits the job into parts and tells you how.
 3. A worker takes each part, in a git worktree and branch of its own, so workers do not disturb each other or your checkout.
 4. Build and prove: for a bug, a test that fails before the change and passes after it.
@@ -21,7 +21,7 @@ This file is for an assistant that answers questions about himmel. Open a linked
 6. Upload, then the checks of your project run on GitHub. himmel does not write tests or CI for you; it waits for what your project has.
 7. Merge: only when you said so, or the rules of your project do. Workers do not merge, unless you give one that task.
 
-While you are away: write "Work through my open tickets while I am away." Tickets can live in Jira, GitHub issues or a local list. The chief shows its plan once, starts after your yes, puts tickets aside that need a decision, and leaves one report. The computer has to stay on. Detail: [lead agent and workers](https://raw.githubusercontent.com/yotamleo-org/Himmel/main/docs/guide/lead-and-worker.md).
+While you are away: write "Work through my open tickets while I am away." Tickets can live in Jira, GitHub issues or a local list. The chief shows its plan once, starts after your yes, puts tickets aside that need a decision, and leaves one report. The computer has to stay on. Detail: [the chief and the workers](https://raw.githubusercontent.com/yotamleo-org/Himmel/main/docs/guide/lead-and-worker.md).
 
 ## What it stops, and what not
 
