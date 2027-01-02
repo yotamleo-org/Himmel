@@ -193,7 +193,8 @@ commands:
                             reports.*, ...) are listed by config list; a
                             protected one is set only from your own terminal.
                             Exit: 0 done, 1 write failed, 2 bad path or value,
-                            3 operator-only refusal, 4 written but unaudited
+                            3 operator-only refusal or your own no,
+                            4 written but unaudited
                           the switches below take on|off:
                           get/set paths: initiative.<step>, lanes.<id>
                           set-only: commit.tracker <jira|local|none>,
@@ -5628,16 +5629,19 @@ function dropLeaf(doc, keys) {
   if (isObject(parent)) delete parent[keys[keys.length - 1]];
 }
 
-function writeConfigDoc(verb, dotted, mutator, args, done) {
+async function writeConfigDoc(verb, dotted, mutator, args, done) {
   const exitFor = (e) => {
     console.error(`himmelctl: config ${verb}: ${e.message}`);
     return e.code === 'EINVALID_CONFIG' ? 2 : e.code === 'EOPERATOR' ? 3 : 1;
   };
+  let changed;
   try {
-    lunaConfigLib.preview(mutator);
+    ({ changed } = lunaConfigLib.preview(mutator));
   } catch (e) {
     return exitFor(e);
   }
+  const toConfirm = verb === 'set' ? lunaConfigLib.sections().filter((entry) => entry.confirm && changed.includes(entry.path)) : [];
+  for (const entry of toConfirm) console.log(`${entry.path}: ${entry.explanation}`);
   if (args.dryRun) {
     console.log(`DRY: ${done} (would write to ${lunaConfigLib.configReadPath()})`);
     return 0;
@@ -5649,6 +5653,10 @@ function writeConfigDoc(verb, dotted, mutator, args, done) {
       console.error('  run it in your own terminal, not through a session or a ! prefix.');
       return 3;
     }
+  }
+  if (toConfirm.length > 0 && !/^y(es)?$/i.test((await askLineSafe(`${done}? [y/N] `)).trim())) {
+    console.error(`himmelctl: config ${verb}: not confirmed, nothing written`);
+    return 3;
   }
   let result;
   try {

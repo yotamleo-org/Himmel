@@ -88,6 +88,7 @@
     { "path": "egress.openrouter_salus_blocked", "protected": true, "owner": "scripts/lib/salus-model-blocklist.mjs", "kind": "schema", "explanation": "Model vendors, or full vendor/model names, that never see salus content through OpenRouter. Empty by default." },
     { "path": "graphify", "protected": true, "owner": "scripts/himmelctl/lib/graph-choices.js", "kind": "schema", "explanation": "Consents and repos the graphify egress fence reads." },
     { "path": "telegram", "protected": true, "owner": "scripts/telegram/routes.ts", "kind": "record", "explanation": "Telegram chats and routing." },
+    { "path": "telegram.project", "protected": true, "owner": "scripts/telegram/routes.ts", "kind": "schema", "confirm": true, "explanation": "The one project your private chat with the Telegram bot reads, as a full path. The bot itself only reads. Commands this project starts by itself in Claude Code (hooks) run here too, and its environment settings count, without a further question. Pick only a project you trust." },
     { "path": "api_lane", "protected": true, "owner": "scripts/api-lane/station-fallback.mjs", "kind": "schema", "explanation": "Station owner's API spend grants." },
     { "path": "models", "protected": true, "owner": "scripts/lib/supported-models.cjs", "kind": "schema", "explanation": "Preferred model per family." },
     { "path": "lane_grants", "protected": true, "owner": "scripts/lib/lane-grants.sh", "kind": "schema", "explanation": "Capabilities granted to each lane." },
