@@ -178,13 +178,14 @@ next_model() {
 }
 
 models() {
-  local setting family list all=""
+  local setting family list line rest all=""
   setting="$(setting)" || return 2
   if [ "$setting" != off ]; then
-    for family in $(awk -F'\t' '!/^#/ && $1 != "*" { print $1 }' "$here/reader-models.tsv"); do
+    while IFS=$'\t' read -r family rest; do
+      case "$family" in '#'*|'*'|'') continue ;; esac
       list="$(order "$family" "$setting")" || return 2
-      all+="$(sed "s/^/$family /" <<< "$list")"$'\n'
-    done
+      while read -r line; do all+="$family $line"$'\n'; done <<< "$list"
+    done < "$here/reader-models.tsv"
   fi
   python3 "$here/own-review.py" models <<< "$all"
 }

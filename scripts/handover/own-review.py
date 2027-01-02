@@ -199,7 +199,7 @@ def models():
     order = {}
     for line in sys.stdin:
         family, *rest = line.split() or [""]
-        if rest:
+        if len(rest) > 1:
             own = rest[0] == "own"
             model = rest[own]
             order.setdefault(family, []).append({"model": model, "own": own, "family": rest[own + 1], "here": model in here if offered else None})
