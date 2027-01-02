@@ -154,7 +154,7 @@ The accepted value depends on the path:
 | `luna.vaultPath` | an existing absolute directory | `LUNA_VAULT_PATH` |
 | `himmel.repo` | an existing absolute directory | `HIMMEL_REPO` |
 | `clips.all`, `clips.browser`, `clips.telegram`, `clips.x`, `clips.reddit`, `clips.repos` | `on` / `off` | Which clips are saved and read, written to `.clip-settings.json` in the vault (`luna.vaultPath`). All are on until you switch one off |
-| `clips.template` | a text | Your own form for a note the Telegram bot saves, written to `.clip-template.md` in the vault; `config reset` brings Himmel's own form back |
+| `clips.form.page`, `clips.form.x`, `clips.form.reddit`, `clips.form.repos` | a text | Your own form for the note of this kind of link, written to `.clip-templates/<kind>.md` in the vault; `config reset` brings the former form back. The words you can use: [the clip forms](../marketplace/plugins/obsidian-triage/README.md) |
 | `jira.testProject` | a Jira project key (`^[A-Z][A-Z0-9]+$`) the live-test verb accepts | `JIRA_TEST_PROJECT`, the project live tests and audits write to; read back to confirm |
 
 Every path except `lanes.<id>`, `hooks.plugin.<name>` and `clips.*` writes

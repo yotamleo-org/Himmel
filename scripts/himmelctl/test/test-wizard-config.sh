@@ -913,7 +913,7 @@ run_cfg "$fxA" set clips.x off
 grepq "$CFG_OUT" -F 'No vault is set' || fail "caseU: the refusal should say that no vault is set (got: $CFG_OUT)"
 run_cfg "$repo_root" list --json; CFG_OUT=$(grep "^{" <<< "$CFG_OUT")
 jq -e '[.rows[] | select(.path | startswith("clips."))] | length == 6 and all(.[].page.options[]; .blocked)' <<< "$CFG_OUT" >/dev/null \
-  || fail "caseU: without a vault the six switches should be listed as blocked, and the form not at all (got: $CFG_OUT)"
+  || fail "caseU: without a vault the six switches should be listed as blocked, and the forms not at all (got: $CFG_OUT)"
 run_cfg "$fxA" set luna.vaultPath "$vaultU"
 printf '{"note": "mine", "sources": {"reddit": false}}\n' > "$vaultU/.clip-settings.json"
 run_cfg "$fxA" set clips.x off
@@ -925,21 +925,27 @@ run_cfg "$fxA" reset clips.x
 jq -e '. == {note: "mine", sources: {reddit: false}}' "$vaultU/.clip-settings.json" >/dev/null || fail "caseU: reset may take out only clips.x (got: $(cat "$vaultU/.clip-settings.json"))"
 run_cfg "$fxA" set clips.x maybe
 [ "$CFG_RC" -eq 2 ] || fail "caseU: a value other than on or off should exit 2 (got rc=$CFG_RC): $CFG_OUT"
-run_cfg "$fxA" set clips.template $'---\r\n# {{title}}\r\n-- {{link}}\r\n'
+run_cfg "$fxA" set clips.form.x $'---\r\n# {{title}}\r\n-- {{link}}\r\n'
 [ "$CFG_RC" -eq 0 ] || fail "caseU: a form that starts with --- should be saved (got rc=$CFG_RC): $CFG_OUT"
-[ "$(cat "$vaultU/.clip-template.md")" = $'---\n# {{title}}\n-- {{link}}' ] || fail "caseU: the form should be saved with plain line ends (got: $(cat "$vaultU/.clip-template.md"))"
+[ "$(cat "$vaultU/.clip-templates/x.md")" = $'---\n# {{title}}\n-- {{link}}' ] || fail "caseU: the form should be saved with plain line ends (got: $(cat "$vaultU/.clip-templates/x.md"))"
 run_cfg "$repo_root" list --json; CFG_OUT=$(grep "^{" <<< "$CFG_OUT")
-jq -e '.rows[] | select(.path == "clips.template") | .choice == "---\n# {{title}}\n-- {{link}}" and .layer == "vault"' <<< "$CFG_OUT" >/dev/null || fail "caseU: list should hold the form (got: $CFG_OUT)"
-run_cfg "$fxA" set clips.template 'See {{titel}}'
+jq -e '.rows[] | select(.path == "clips.form.x") | .choice == "---\n# {{title}}\n-- {{link}}" and .layer == "vault"' <<< "$CFG_OUT" >/dev/null || fail "caseU: list should hold the form (got: $CFG_OUT)"
+run_cfg "$fxA" set clips.form.x 'See {{titel}}'
 [ "$CFG_RC" -eq 2 ] || fail "caseU: a form with an unknown word should exit 2 (got rc=$CFG_RC): $CFG_OUT"
 grepq "$CFG_OUT" -F '{{titel}} is not known' || fail "caseU: the refusal should name the word (got: $CFG_OUT)"
-ln -sf .clip-template.md "$vaultU/.clip-template.md"
-run_cfg "$fxA" set clips.template '# {{title}}'
-[ "$CFG_RC" -eq 2 ] && [ -L "$vaultU/.clip-template.md" ] || fail "caseU: a form that cannot be read must stay as it is (got rc=$CFG_RC): $CFG_OUT"
+ln -sf x.md "$vaultU/.clip-templates/x.md"
+run_cfg "$fxA" set clips.form.x '# {{title}}'
+[ "$CFG_RC" -eq 2 ] && [ -L "$vaultU/.clip-templates/x.md" ] || fail "caseU: a form that cannot be read must stay as it is (got rc=$CFG_RC): $CFG_OUT"
+rm "$vaultU/.clip-templates/x.md"
+run_cfg "$fxA" set clips.form.x '# {{title}}'
+run_cfg "$fxA" reset clips.form.x
+printf 'mine: {{title}}\n' > "$vaultU/.clip-template.md"
+run_cfg "$repo_root" list --json; CFG_OUT=$(grep "^{" <<< "$CFG_OUT")
+jq -e '[.rows[] | select(.path | startswith("clips.form.")) | [.choice, .page.default, .page.from]] == [range(4) | [null, "mine: {{title}}", ".clip-template.md"]]' <<< "$CFG_OUT" >/dev/null || fail "caseU: the form for all kinds should show as the one that holds (got: $CFG_OUT)"
 rm "$vaultU/.clip-template.md"
-run_cfg "$fxA" set clips.template '# {{title}}'
-run_cfg "$fxA" reset clips.template
-[ ! -e "$vaultU/.clip-template.md" ] || fail "caseU: reset should bring the built-in form back"
+run_cfg "$repo_root" list --json; CFG_OUT=$(grep "^{" <<< "$CFG_OUT")
+jq -e '[.rows[] | select(.path | startswith("clips.form.")) | .page.default | contains("{{link}}")] == [true, true, true, true]' <<< "$CFG_OUT" >/dev/null || fail "caseU: Himmel's own forms should show (got: $CFG_OUT)"
+[ ! -e "$vaultU/.clip-templates/x.md" ] || fail "caseU: reset should bring the built-in form back"
 printf '{' > "$vaultU/.clip-settings.json"
 run_cfg "$repo_root" list --json; CFG_OUT=$(grep "^{" <<< "$CFG_OUT")
 jq -e '.rows[] | select(.path == "clips.x") | .page.options | all(.blocked | contains("not valid JSON"))' <<< "$CFG_OUT" >/dev/null || fail "caseU: a broken file should block the switches and say why (got: $CFG_OUT)"

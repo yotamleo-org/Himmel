@@ -4,9 +4,12 @@ const fs = require('fs');
 const path = require('path');
 const { pathToFileURL } = require('url');
 
-const SETTINGS = path.join(__dirname, '..', '..', '..', 'marketplace', 'plugins', 'obsidian-triage', 'tools', 'lib', 'clip-settings.mjs');
-const settings = () => import(pathToFileURL(SETTINGS).href);
-const TEMPLATE = 'clips.template';
+const LIB = path.join(__dirname, '..', '..', '..', 'marketplace', 'plugins', 'obsidian-triage', 'tools', 'lib');
+const settings = () => import(pathToFileURL(path.join(LIB, 'clip-settings.mjs')).href);
+const forms = () => import(pathToFileURL(path.join(LIB, 'clip-template.mjs')).href);
+const FORM = 'clips.form.';
+const isForm = (name) => name.startsWith(FORM);
+const kindOf = (name) => name.slice(FORM.length);
 const sourceOf = (name) => name.slice('clips.'.length);
 
 function replaceFile(file, text) {
@@ -29,10 +32,16 @@ function readText(file) {
 }
 
 async function read(vault, name) {
-  const lib = await settings();
-  const value = name === TEMPLATE ? readText(path.join(vault, lib.TEMPLATE_FILE)) : lib.loadSources(vault)[sourceOf(name)];
-  if (value === null || value === undefined) return { value: null, layer: 'default' };
-  return { value: name === TEMPLATE ? lib.cleanTemplate(value) : value ? 'on' : 'off', layer: 'vault' };
+  if (!isForm(name)) {
+    const value = (await settings()).loadSources(vault)[sourceOf(name)];
+    return value === undefined ? { value: null, layer: 'default' } : { value: value ? 'on' : 'off', layer: 'vault' };
+  }
+  const lib = await forms();
+  const kind = kindOf(name);
+  const text = readText(lib.ownPlaces(vault, kind)[0].path);
+  if (text !== null) return { value: lib.cleanForm(text), layer: 'vault', default: lib.himmelForm(kind) };
+  const wider = lib.ownForm(vault, kind);
+  return { value: null, layer: 'default', default: wider ? wider.form : lib.himmelForm(kind), ...(wider ? { from: wider.name } : {}) };
 }
 
 async function writeSources(vault, change) {
@@ -46,26 +55,27 @@ async function writeSources(vault, change) {
 }
 
 async function set(vault, name, text, { dryRun = false } = {}) {
-  const lib = await settings();
-  if (name === TEMPLATE) {
-    const template = lib.cleanTemplate(text);
-    lib.checkTemplate(template);
-    const file = path.join(vault, lib.TEMPLATE_FILE);
-    readText(file);
-    if (!dryRun) replaceFile(file, `${template}\n`);
-    return file;
+  if (isForm(name)) {
+    const lib = await forms();
+    const form = lib.cleanForm(text);
+    const place = lib.ownPlaces(vault, kindOf(name))[0];
+    lib.checkForm(place.name, form);
+    readText(place.path);
+    if (dryRun) return place.path;
+    fs.mkdirSync(path.dirname(place.path), { recursive: true });
+    replaceFile(place.path, `${form}\n`);
+    return place.path;
   }
   if (text !== 'on' && text !== 'off') throw new Error(`${name} must be 'on' or 'off' (got '${text}')`);
-  if (dryRun) return path.join(vault, lib.SETTINGS_FILE);
+  if (dryRun) return path.join(vault, (await settings()).SETTINGS_FILE);
   return writeSources(vault, (sources) => { sources[sourceOf(name)] = text === 'on'; });
 }
 
 async function reset(vault, name) {
-  const lib = await settings();
-  if (name !== TEMPLATE) return writeSources(vault, (sources) => { delete sources[sourceOf(name)]; });
-  const file = path.join(vault, lib.TEMPLATE_FILE);
+  if (!isForm(name)) return writeSources(vault, (sources) => { delete sources[sourceOf(name)]; });
+  const file = (await forms()).ownPlaces(vault, kindOf(name))[0].path;
   fs.rmSync(file, { force: true });
   return file;
 }
 
-module.exports = { TEMPLATE, read, set, reset };
+module.exports = { isForm, read, set, reset };

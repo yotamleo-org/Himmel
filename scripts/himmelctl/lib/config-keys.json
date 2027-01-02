@@ -182,14 +182,13 @@
     { "path": "tracker.teamMode", "protected": false, "owner": "scripts/himmelctl/bin.js", "kind": "behaviour", "explanation": "Team mode for the tracker board." },
     { "path": "status.operatorView", "protected": false, "owner": "scripts/himmelctl/bin.js", "kind": "behaviour", "explanation": "Operator view of the Status page." },
     { "path": "jira.testProject", "protected": false, "owner": "scripts/himmelctl/bin.js", "kind": "behaviour", "explanation": "Jira project the live tests may write to." },
-    { "path": "clips", "protected": false, "owner": "scripts/himmelctl/lib/clip-config.js", "kind": "clips", "explanation": "Which clips are saved and the form of a note, kept in the vault.",
+    { "path": "clips", "protected": false, "owner": "scripts/himmelctl/lib/clip-config.js", "kind": "clips", "explanation": "Which clips are saved and the form of their notes, kept in the vault.",
       "pages": [
         {
           "path": "clips.all",
           "section": "Luna",
           "item": "Clips",
           "title": "Save clips",
-          "line": "on: pages and posts become notes in the vault. off: nothing new is saved or fetched.",
           "help": "These choices belong to the vault, so they also count for other projects that use the same one.",
           "options": [
             {
@@ -204,14 +203,14 @@
             }
           ],
           "default": "on",
-          "effect": "your next clip"
+          "effect": "your next clip",
+          "explanation": "on: pages and posts become notes in the vault. off: nothing new is saved or fetched."
         },
         {
           "path": "clips.browser",
           "section": "Luna",
           "item": "Clips",
           "title": "Clips from the browser",
-          "line": "on: Himmel completes what the browser saved. off: it leaves those notes as they are.",
           "options": [
             {
               "value": "on",
@@ -225,14 +224,14 @@
             }
           ],
           "default": "on",
-          "effect": "your next clip"
+          "effect": "your next clip",
+          "explanation": "on: Himmel completes what the browser saved. off: it leaves those notes as they are."
         },
         {
           "path": "clips.telegram",
           "section": "Luna",
           "item": "Clips",
           "title": "Links sent to the bot",
-          "line": "on: a link sent to the Telegram bot becomes a note. off: the bot says that it did not save it.",
           "options": [
             {
               "value": "on",
@@ -246,14 +245,14 @@
             }
           ],
           "default": "on",
-          "effect": "your next clip"
+          "effect": "your next clip",
+          "explanation": "on: a link sent to the Telegram bot becomes a note. off: the bot says that it did not save it."
         },
         {
           "path": "clips.x",
           "section": "Luna",
           "item": "Clips",
           "title": "Posts on X",
-          "line": "on: posts on X are saved and read. off: neither.",
           "options": [
             {
               "value": "on",
@@ -267,14 +266,14 @@
             }
           ],
           "default": "on",
-          "effect": "your next clip"
+          "effect": "your next clip",
+          "explanation": "on: posts on X are saved and read. off: neither."
         },
         {
           "path": "clips.reddit",
           "section": "Luna",
           "item": "Clips",
           "title": "Reddit",
-          "line": "on: posts on Reddit are saved and read. off: neither.",
           "options": [
             {
               "value": "on",
@@ -288,14 +287,14 @@
             }
           ],
           "default": "on",
-          "effect": "your next clip"
+          "effect": "your next clip",
+          "explanation": "on: posts on Reddit are saved and read. off: neither."
         },
         {
           "path": "clips.repos",
           "section": "Luna",
           "item": "Clips",
-          "title": "GitHub and Bitbucket",
-          "line": "on: code projects are saved and looked up. off: neither.",
+          "title": "GitHub",
           "options": [
             {
               "value": "on",
@@ -309,15 +308,46 @@
             }
           ],
           "default": "on",
+          "effect": "your next clip",
+          "explanation": "on: code projects are saved and looked up. off: neither."
+        },
+        {
+          "path": "clips.form.page",
+          "section": "Luna",
+          "item": "Form of a note",
+          "title": "A note of a page",
+          "explanation": "Your own form for the note of a page that the Telegram bot saves. Unset means Himmel's own form.",
+          "help": "Himmel fills in {{title}}, {{link}}, {{date}}, {{sent}} (all you sent), {{why}} (the same without the link) and {{text}} (the text that was read). A note in your own form stays as it is: nothing is added to it at night. Empty the field to get the former form back.",
+          "input": "lines",
           "effect": "your next clip"
         },
         {
-          "path": "clips.template",
+          "path": "clips.form.x",
           "section": "Luna",
-          "item": "Form of a clip",
-          "title": "What a note from the bot looks like",
-          "line": "Your own form for a note the Telegram bot saves. Unset means Himmel's own form.",
-          "help": "Write the note as you want it. Himmel fills in {{title}}, {{link}}, {{date}}, {{why}} (the words you sent with the link) and {{text}} (the text of a post on X). Coming soon: a summary, tags and pictures. Empty the field to get Himmel's own form back. The form belongs to the vault, so it also counts for other projects that use the same one.",
+          "item": "Form of a note",
+          "title": "A note of a post on X",
+          "explanation": "Your own form for the note of a post on X that the Telegram bot saves. Unset means Himmel's own form.",
+          "help": "Himmel fills in {{title}}, {{link}}, {{date}}, {{sent}} (all you sent), {{why}} (the same without the link) and {{text}} (the text that was read). A note in your own form stays as it is: nothing is added to it at night. Empty the field to get the former form back.",
+          "input": "lines",
+          "effect": "your next clip"
+        },
+        {
+          "path": "clips.form.reddit",
+          "section": "Luna",
+          "item": "Form of a note",
+          "title": "A note of a post on Reddit",
+          "explanation": "Your own form for the note of a post on Reddit that the Telegram bot saves. Unset means Himmel's own form.",
+          "help": "Himmel fills in {{title}}, {{link}}, {{date}}, {{sent}} (all you sent), {{why}} (the same without the link) and {{text}} (the text that was read). A note in your own form stays as it is: nothing is added to it at night. Empty the field to get the former form back.",
+          "input": "lines",
+          "effect": "your next clip"
+        },
+        {
+          "path": "clips.form.repos",
+          "section": "Luna",
+          "item": "Form of a note",
+          "title": "A note of a code project",
+          "explanation": "Your own form for the note of a code project on GitHub that the Telegram bot saves. Unset means Himmel's own form.",
+          "help": "Himmel fills in {{title}}, {{link}}, {{date}}, {{sent}} (all you sent), {{why}} (the same without the link) and {{text}} (the text that was read). A note in your own form stays as it is: nothing is added to it at night. Empty the field to get the former form back.",
           "input": "lines",
           "effect": "your next clip"
         }

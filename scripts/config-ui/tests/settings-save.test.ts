@@ -109,15 +109,15 @@ test("a clip source and a form of one's own are saved in the vault and taken bac
   mkdirSync(join(h.home, ".himmel"), { recursive: true });
   writeFileSync(join(h.home, ".himmel", "himmel.conf"), `LUNA_VAULT_PATH=${vault}\n`);
   const form = "---\n# {{title}}\n{{link}}";
-  const r = await h.save({ set: { "clips.x": "off", "clips.template": form } });
-  expect(r.j.results).toEqual([{ path: "clips.x", ok: true }, { path: "clips.template", ok: true }]);
-  expect(row(r.j, "clips.template").choice).toBe(form);
+  const r = await h.save({ set: { "clips.x": "off", "clips.form.x": form } });
+  expect(r.j.results).toEqual([{ path: "clips.x", ok: true }, { path: "clips.form.x", ok: true }]);
+  expect(row(r.j, "clips.form.x").choice).toBe(form);
   expect(JSON.parse(readFileSync(file(".clip-settings.json"), "utf8"))).toEqual({ sources: { x: false } });
-  const back = await h.save({ set: { "clips.x": null, "clips.template": null } });
+  const back = await h.save({ set: { "clips.x": null, "clips.form.x": null } });
   expect(back.j.results.every((x: any) => x.ok)).toBe(true);
   expect(row(back.j, "clips.x").choice).toBeNull();
-  expect(existsSync(file(".clip-template.md"))).toBe(false);
-  for (const word of ["--json", "-h"]) expect((await h.save({ set: { "clips.template": word } })).status).toBe(400);
+  expect([existsSync(file(".clip-templates/x.md")), row(back.j, "clips.form.x").page.default.includes("{{sent}}")]).toEqual([false, true]);
+  for (const word of ["--json", "-h"]) expect((await h.save({ set: { "clips.form.x": word } })).status).toBe(400);
 });
 
 test("a long text has a field with lines, and the list of changes does not print it", () => {
@@ -127,6 +127,9 @@ test("a long text has a field with lines, and the list of changes does not print
   expect(renderSettings(model, newUi())).toContain("one\ntwo</textarea>");
   const changed = renderSettings(model, { ...newUi(), draft: { "a.d": "one\nthree" } });
   expect(changed).toContain("<div>changed</div>");
+  const himmel = [{ ...own[0], choice: null, page: { ...lines, default: "as it comes" } }];
+  expect(renderSettings({ ...model, rows: himmel }, newUi())).toContain("as it comes</textarea>");
+  expect(renderSettings({ ...model, rows: himmel }, { ...newUi(), draft: { "a.d": null } })).toContain("Nothing to save.");
   expect(changed.split("one\nthree").length).toBe(2);
 });
 

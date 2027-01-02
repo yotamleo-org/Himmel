@@ -5656,7 +5656,7 @@ async function clipRow(name) {
 function clipPage(name, got) {
   const page = PAGE_SETTINGS.get(name);
   const options = page.options && page.options.map((o) => (got.blocked ? { ...o, blocked: got.blocked } : o));
-  return { page: { ...page, ...(options ? { options } : {}) }, choice: got.value };
+  return { page: { ...page, ...(options ? { options } : {}), ...(got.default ? { default: got.default } : {}), ...(got.from ? { from: got.from } : {}) }, choice: got.value };
 }
 
 function guardRegistry() {
@@ -5823,7 +5823,7 @@ async function cmdConfigList(prefix, args) {
     if (section.kind === 'clips') {
       for (const { path: name } of section.pages.filter((page) => match(page.path))) {
         const got = await clipRow(name);
-        if (!got.blocked || name !== clipConfigLib.TEMPLATE) add(name, got.value, got.layer, args.json ? clipPage(name, got) : {});
+        if (!got.blocked || !clipConfigLib.isForm(name)) add(name, got.value, got.layer, { explanation: PAGE_SETTINGS.get(name).explanation, ...(args.json ? clipPage(name, got) : {}) });
       }
       continue;
     }
@@ -6040,7 +6040,7 @@ async function printChoices(withOptions) {
       section = page.section;
       console.log(`\n${section}, for the project in this folder`);
     }
-    printConfigRow({ path: name, ...(isClipPath(name) ? await clipRow(name) : { ...confValue(CONF_GET_KEYS[name]), ...confFacts(CONF_GET_KEYS[name]) }) });
+    printConfigRow({ path: name, ...(isClipPath(name) ? { ...await clipRow(name), explanation: page.explanation } : { ...confValue(CONF_GET_KEYS[name]), ...confFacts(CONF_GET_KEYS[name]) }) });
     for (const o of withOptions ? page.options || [] : []) console.log(`      ${o.value}: ${o.label}. ${o.help}`);
   }
 }

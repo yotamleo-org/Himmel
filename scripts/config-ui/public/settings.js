@@ -4,13 +4,13 @@ import { esc } from "./render.js";
 import { logo } from "./logos.js";
 
 const button = (act, label, cls = "", off = false) => `<button class="w21-btn ${cls}" type="button" data-act="${act}"${off ? " disabled" : ""}>${label}</button>`;
-const labelOf = (row, value) => row.page.input === "lines" ? (value === null ? "Himmel's own" : "Your own") : (row.page.options || []).find((o) => o.value === value)?.label ?? value ?? "not set";
+const labelOf = (row, value) => row.page.input === "lines" ? (value !== null && value !== row.page.default ? "Your own" : row.page.from ?? "Himmel's own") : (row.page.options || []).find((o) => o.value === value)?.label ?? value ?? "not set";
 /** What holds now: the saved value, else the default. */
 export const holds = (row) => row.choice ?? row.page.default ?? null;
 
 /** The changes of a draft: path to value, without what holds already. */
 export function changesOf(rows, draft) {
-  return rows.filter((r) => Object.hasOwn(draft, r.path) && draft[r.path] !== holds(r)).map((r) => ({ row: r, value: draft[r.path] }));
+  return rows.filter((r) => Object.hasOwn(draft, r.path) && draft[r.path] !== holds(r) && !(draft[r.path] === null && r.choice === null)).map((r) => ({ row: r, value: draft[r.path] }));
 }
 
 /** What brings the rows back to how they stood before, also one that changed along with a saved one. A value that came from elsewhere is not written down again. */
@@ -50,7 +50,7 @@ function question(row, ui) {
   const value = Object.hasOwn(ui.draft, p.path) ? ui.draft[p.path] : holds(row);
   const head = `<h3 id="${id}">${esc(p.title)}</h3>${p.help ? `<p>${esc(p.help)}</p>` : ""}`;
   if (row.protected) return `<section class="q">${head}<p>${esc(labelOf(row, value))}. It is changed only in your own terminal.</p></section>`;
-  if (p.input === "lines") return `<section class="q">${head}<div class="fld"><textarea data-setting="${esc(p.path)}" rows="12" aria-labelledby="${id}" spellcheck="false">${esc(value ?? "")}</textarea></div></section>`;
+  if (p.input === "lines") return `<section class="q">${head}<div class="fld"><textarea data-setting="${esc(p.path)}" rows="12" aria-labelledby="${id}" spellcheck="false">${esc(value ?? p.default ?? "")}</textarea></div></section>`;
   if (!p.options) return `<section class="q">${head}<div class="fld"><input type="text" data-setting="${esc(p.path)}" value="${esc(value ?? "")}" aria-labelledby="${id}" spellcheck="false" autocomplete="off"></div></section>`;
   const options = p.options.map((o) => `<label class="opt${o.blocked ? " no-go" : ""}"><input type="radio" name="${esc(p.path)}" data-setting="${esc(p.path)}" value="${esc(o.value)}"${o.value === value ? " checked" : ""}${o.blocked ? " disabled" : ""}>
       <span><b>${o.logo ? logo(o.logo) : ""}${esc(o.label)}</b><small>${esc([o.help, o.ask].filter(Boolean).join(" "))}</small>${o.blocked ? `<small>${esc(o.blocked)}</small>` : ""}</span></label>`).join("");
