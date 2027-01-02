@@ -117,7 +117,7 @@ test("a clip source and a form of one's own are saved in the vault and taken bac
   expect(back.j.results.every((x: any) => x.ok)).toBe(true);
   expect(row(back.j, "clips.x").choice).toBeNull();
   expect(existsSync(file(".clip-template.md"))).toBe(false);
-  expect((await h.save({ set: { "clips.template": "--json" } })).status).toBe(400);
+  for (const word of ["--json", "-h"]) expect((await h.save({ set: { "clips.template": word } })).status).toBe(400);
 });
 
 test("a long text has a field with lines, and the list of changes does not print it", () => {
@@ -160,6 +160,7 @@ test("Undo brings back the own value, and does not write down one that came from
   const ok = [{ path: "a.b", ok: true }, { path: "a.c", ok: true }];
   expect(undoOf(rows, [{ ...rows[0], layer: "project.conf" }, { ...rows[1], choice: "/b" }], ok)).toEqual({ "a.b": null, "a.c": "/a" });
   expect(undoOf(rows, [{ ...rows[1], layer: "project.conf", choice: "/b" }], [ok[1]])).toEqual({ "a.c": null });
+  expect(undoOf(rows, [{ ...rows[1], layer: "default", choice: null }], [ok[1]])).toEqual({ "a.c": "/a" });
 });
 
 for (const [start, pick, layer, tracker, must] of [["", "local", "default", null, null], ["TRACKER=jira\nTICKET_ID_REQUIRED=0\n", "none", "project.conf", "jira", "off"]]) {

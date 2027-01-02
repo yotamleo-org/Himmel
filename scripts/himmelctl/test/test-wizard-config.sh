@@ -933,6 +933,11 @@ jq -e '.rows[] | select(.path == "clips.template") | .choice == "---\n# {{title}
 run_cfg "$fxA" set clips.template 'See {{titel}}'
 [ "$CFG_RC" -eq 2 ] || fail "caseU: a form with an unknown word should exit 2 (got rc=$CFG_RC): $CFG_OUT"
 grepq "$CFG_OUT" -F '{{titel}} is not known' || fail "caseU: the refusal should name the word (got: $CFG_OUT)"
+rm "$vaultU/.clip-template.md"; mkdir "$vaultU/.clip-template.md"
+run_cfg "$fxA" set clips.template '# {{title}}'
+[ "$CFG_RC" -eq 2 ] && [ -d "$vaultU/.clip-template.md" ] || fail "caseU: a form that cannot be read must stay as it is (got rc=$CFG_RC): $CFG_OUT"
+rmdir "$vaultU/.clip-template.md"
+run_cfg "$fxA" set clips.template '# {{title}}'
 run_cfg "$fxA" reset clips.template
 [ ! -e "$vaultU/.clip-template.md" ] || fail "caseU: reset should bring the built-in form back"
 printf '{' > "$vaultU/.clip-settings.json"

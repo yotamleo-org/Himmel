@@ -20,7 +20,7 @@ export function undoOf(before, after, results) {
   for (const was of before) {
     const now = after.find((r) => r.path === was.path);
     if (!now || (!saved.includes(was.path) && now.choice === was.choice && now.layer === was.layer)) continue;
-    undo[was.path] = was.choice !== null && (was.layer === now.layer || written.includes(was.layer)) ? was.choice : null;
+    undo[was.path] = was.choice !== null && (now.choice === null || was.layer === now.layer || written.includes(was.layer)) ? was.choice : null;
   }
   return undo;
 }

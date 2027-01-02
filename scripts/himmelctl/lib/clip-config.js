@@ -51,6 +51,7 @@ async function set(vault, name, text, { dryRun = false } = {}) {
     const template = lib.cleanTemplate(text);
     lib.checkTemplate(template);
     const file = path.join(vault, lib.TEMPLATE_FILE);
+    readText(file);
     if (!dryRun) replaceFile(file, `${template}\n`);
     return file;
   }

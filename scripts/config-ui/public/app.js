@@ -287,7 +287,7 @@ function paint() {
   const focusJ = currentPage.id === "judges" ? captureJudgesFocus() : null;
   if (currentPage.id === "judges") judgesView.focused = focusJ?.id ?? null;
   const setupOpen = [...document.querySelectorAll("#main details[data-setup][open]")].map((d) => d.dataset.setup);
-  const typing = [...document.querySelectorAll("input[data-secret],input[data-path],input[data-account],textarea[data-setting]")].map((i) => ({ sel: ["secret", "path", "account", "setting"].map((a) => (i.dataset[a] !== undefined ? `[data-${a}="${i.dataset[a]}"]` : "")).find(Boolean), value: i.value, edited: i.value !== i.defaultValue, had: i === document.activeElement, from: i.selectionStart, to: i.selectionEnd }));
+  const typing = [...document.querySelectorAll("input[data-secret],input[data-path],input[data-account],textarea[data-setting]")].map((i) => ({ sel: ["secret", "path", "account", "setting"].map((a) => (i.dataset[a] !== undefined ? `${i.localName}[data-${a}="${i.dataset[a]}"]` : "")).find(Boolean), value: i.value, edited: i.value !== i.defaultValue, had: i === document.activeElement, from: i.selectionStart, to: i.selectionEnd }));
   if (unmountPage) { unmountPage(); unmountPage = null; }
   try { $("#main").innerHTML = currentPage.render(feed); } finally { if (currentPage.id === "judges") judgesView.focused = null; }
   if (currentPage.afterPaint) unmountPage = currentPage.afterPaint();

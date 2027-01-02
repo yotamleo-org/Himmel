@@ -12,14 +12,14 @@ export type Saved = { path: string; ok: boolean; error?: string };
 
 const PAGES: Page[] = [...(configKeys.keys as { page?: Page }[]).flatMap((k) => (k.page ? [k.page] : [])), ...(configKeys.sections as { pages?: Page[] }[]).flatMap((s) => s.pages ?? [])];
 const TEXT_OK = /^(?!--)[^\u0000-\u001f\u007f]{1,500}$/;
-const LINES_OK = /^(?!--(?!-)\S*$)[^\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]{1,4000}$/;
+const LINES_OK = /^(?!--?(?!-)\S*$)[^\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]{1,4000}$/;
 
 export class SettingsError extends Error {}
 
 function refusal(page: Page, value: unknown, yes: boolean): string | null {
   if (value === null) return null;
   if (typeof value !== "string") return "the value must be text";
-  if (page.input === "lines") return LINES_OK.test(value) ? null : "can have up to 4000 characters";
+  if (page.input === "lines") return LINES_OK.test(value) ? null : "cannot be saved like this; write up to 4000 characters, and more than one word with a dash in front";
   if (!page.options) return (page.input === "folder" ? confPathOk(value) : TEXT_OK.test(value)) ? null : page.input === "folder" ? "write the whole path of the folder, from / on" : "this text cannot be saved";
   const option = page.options.find((o) => o.value === value);
   if (!option) return `choose one of: ${page.options.map((o) => o.label).join(", ")}`;
