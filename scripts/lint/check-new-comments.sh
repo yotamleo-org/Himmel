@@ -365,6 +365,7 @@ with open(paths, encoding="utf-8", errors="surrogateescape") as names, open(blob
         with open(os.path.join(top, name), "wb") as out:
             out.write(content)
 ' "$W/tip" "$W/paths" "$W/blobs" || die "cannot unpack the files at the tip"
+count_of none.sh /dev/null "$classifier" > "$W/none" || exit 2
 if [ -d "$W/tip" ]; then
     (cd "$W/tip" && find . -type f -print0 | xargs -0 awk -f "$classifier" -v mode=tree) | sed 's|^\./||' > "$W/found" || die "the classifier failed"
 else

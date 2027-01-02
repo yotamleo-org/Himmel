@@ -681,6 +681,15 @@ scan_one() {
     esac
 }
 
+scan_naming_git() {
+    local f listed rc=0
+    listed=$(LC_ALL=C grep -alF git -- "$@") || rc=$?
+    [ "$rc" -le 1 ] || { echo "check-git-env-scrub: a file cannot be read" >&2; exit 2; }
+    while IFS= read -r f; do
+        [ -z "$f" ] || scan_one "$f" "$f"
+    done <<<"$listed"
+}
+
 if [ "$MODE" = staged ]; then
     tmp_list=$(mktemp "${TMPDIR:-/tmp}/git-env-scrub-list.XXXXXX") || exit 2
     trap 'rm -f "$tmp_list"' EXIT
@@ -715,7 +724,7 @@ else
                 fi
             done
         fi
-        for p in ${trusted[@]+"${trusted[@]}"}; do scan_one "$p" "$p"; done
+        [ "${#trusted[@]}" -eq 0 ] || scan_naming_git "${trusted[@]}"
     elif [ "${#TREE_PATHS[@]}" -gt 0 ]; then
         for p in "${TREE_PATHS[@]}"; do
             if [ -f "$p" ]; then
@@ -735,18 +744,19 @@ else
             exit 2
         }
         FULL_SCAN=1
-        scanned=0
+        scanned=0 trusted=()
         while IFS= read -r f; do
             [ -z "$f" ] && continue
             scannable "$f" || continue
             is_trust_path "$f" || continue
             scanned=$((scanned + 1))
-            scan_one "$f" "$f"
+            trusted+=("$f")
         done <<<"$tree_list"
         if [ "$scanned" -eq 0 ]; then
             echo "check-git-env-scrub: 0 trust-path files scanned — refusing to report clean" >&2
             exit 2
         fi
+        scan_naming_git "${trusted[@]}"
     fi
 fi
 

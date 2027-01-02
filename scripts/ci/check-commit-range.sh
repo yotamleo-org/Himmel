@@ -63,7 +63,7 @@ fi
 # shellcheck source=scripts/lib/load-dotenv.sh
 . "$SCRIPT_DIR/../lib/load-dotenv.sh" && load_dotenv TICKET_ID_REQUIRED TICKET_ID_PATTERN TICKET_ID_EXEMPT_AUTHORS JIRA_PROJECT_KEY TRACKER
 # shellcheck source=scripts/lib/project-mode.sh
-. "$SCRIPT_DIR/../lib/project-mode.sh" && COMMIT_GATE_MODE=$(project_mode_env 2>/dev/null) || COMMIT_GATE_MODE=""
+. "$SCRIPT_DIR/../lib/project-mode.sh" && mode=$(project_mode_env) || mode=""
 
 fails=0
 tmp="$(mktemp -d)" || { echo "ERR commit-range: no scratch folder" >&2; exit 2; }
@@ -74,7 +74,7 @@ while IFS= read -r -d '' entry || [ -n "$entry" ]; do
   printf '%s\n' "${entry#*$'\n'}" > "$tmp/msg"
   if ! (
     set +u +o pipefail
-    export TICKET_ID_AUTHOR="${entry%%$'\n'*}" TICKET_ID_TRUSTED_AUTHOR="${TICKET_ID_TRUSTED_AUTHOR:-}"
+    export COMMIT_GATE_MODE="$mode" TICKET_ID_AUTHOR="${entry%%$'\n'*}" TICKET_ID_TRUSTED_AUTHOR="${TICKET_ID_TRUSTED_AUTHOR:-}"
     # shellcheck source=scripts/hooks/check-commit-msg.sh
     . "$CHECK_MSG" ${ticket_args[@]+"${ticket_args[@]}"} "$tmp/msg"
   ) > /dev/null 2>&1 < /dev/null; then
