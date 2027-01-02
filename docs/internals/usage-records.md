@@ -238,6 +238,29 @@ hourly station job runs it. `--ticket KEY-1` prints one ticket.
   run reads 35 days back, in several runs if its time does not suffice (`filling`).
 - **Limits.** A turn counts when it is finished. Sessions that T3 Code did not start are missing.
 
+## Estimates (`ticket-estimates.jsonl`)
+
+`scripts/config-ui/ticket-estimate.ts` runs in the same hourly step, after the use per ticket
+is collected. It says what a running ticket will probably use, and how often that was right.
+
+- **Estimate.** One line per ticket, for the moment it had used its first dollar: the middle and a
+  range for dollars (list prices, not a bill) and for hours with work. It rests on the last
+  30 tickets that were finished before that moment, from the 6th to the 94th of 100; under 20 finished tickets there is none.
+  A line is never changed. `at` is the moment it speaks for, `written` the
+  moment it was stored; for work from before the first run the two are far apart, but the rule
+  and the tickets it may use are the same.
+- **Result.** One line at the closing, with the real dollars and hours, or `dropped`. A
+  ticket that is opened again gets `reopened`, and its last closing counts.
+- **One piece of work.** Tickets that one merge names together count under the first.
+- **How often right.** `hitRate` counts the results of the last 30 days: inside the first range, below it and
+  above it. Dropped tickets are only a number. Work with a turn that has no price is left
+  out of the dollars.
+- **Why this rule.** Tried backwards on 1,101 tickets merged from 23 December 2026 to
+  2 January 2027, the dollars were inside the range in 79 of 100 and the hours in 73. The type and
+  the sector of the ticket did not make it better. Counting running tickets as "at least so
+  much" made it worse.
+- **Limits.** The closing comes from the Jira copy on this computer; another tracker gets no estimates yet.
+
 ## Call state, corrected usage and old states
 
 The phase-cost pass runs in Node: `scripts/usage/phase-call-state.mjs` folds one

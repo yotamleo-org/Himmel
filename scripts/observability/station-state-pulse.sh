@@ -387,7 +387,7 @@ step_ticket_use() {
     use=("${PULSE_TICKET_USE:-}")
     if [ -z "${use[0]}" ]; then
         if ! bun="$(resolve_bun)"; then step_skip ticket_use "no-bun"; return 0; fi
-        use=("$bun" run "$repo/scripts/config-ui/ticket-use.ts")
+        use=("$bun" run "$repo/scripts/config-ui/ticket-estimate.ts")
     fi
     step_run ticket_use 60 env HIMMEL_USAGE_STORE="${HIMMEL_USAGE_STORE:-$STATE_DIR/usage}" nice -n 10 "${use[@]}" --budget-seconds 30
 }
