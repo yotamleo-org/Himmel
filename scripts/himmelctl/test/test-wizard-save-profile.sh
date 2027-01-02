@@ -61,9 +61,10 @@ make_fixture() {
   chmod +x "$_d/scripts/adopt.sh"
 }
 
-stage() {
-  printf '%s\n' "$1"
-  sleep 0.5
+answer_when() {
+  local _i
+  for _i in $(seq 1 600); do grep -q -e "$1" "$wizard_log" 2>/dev/null && break; sleep 0.1; done
+  printf '%s\n' "$2"
 }
 
 BASE_ANSWERS=(starter project none inline none no none no no "" none no)
@@ -80,14 +81,15 @@ profiles1_posix="$work/case1-profiles"
 profiles1_node="$profiles1_posix"
 fixture1="$work/case1-fixture"; make_fixture "$fixture1"
 set +e
+wizard_log="$work/wizard-1.log"
 out1=$(
-  ( for a in "${BASE_ANSWERS[@]}"; do stage "$a"; done
-    stage y
-    stage myprofile
+  ( printf '%s\n' "${BASE_ANSWERS[@]}"
+    answer_when 'Proceed? \[Y/n\]' y
+    answer_when 'save this install profile' myprofile
   ) | PATH="$p1" HIMMEL_PROVENANCE_DIR="$work/prov1" HOME="$h1" HIMMELCTL_INTERACTIVE=1 \
       HIMMELCTL_CACHE_DIR="$cache1_node" HIMMEL_LUNA_CONFIG_PATH="$cache1_node-luna-config.json" \
       HIMMELCTL_PROFILES_DIR="$profiles1_node" HIMMELCTL_REPO_ROOT="$fixture1" \
-      "$node_bin" "$wizard" install 2>&1
+      "$node_bin" "$wizard" install 2>&1 | tee "$wizard_log"
 )
 rc1=$?
 set -e
@@ -119,14 +121,15 @@ profiles2_posix="$work/case2-profiles"
 profiles2_node="$profiles2_posix"
 fixture2="$work/case2-fixture"; make_fixture "$fixture2"
 set +e
+wizard_log="$work/wizard-2.log"
 out2=$(
-  ( for a in "${BASE_ANSWERS[@]}"; do stage "$a"; done
-    stage y
-    stage ""
+  ( printf '%s\n' "${BASE_ANSWERS[@]}"
+    answer_when 'Proceed? \[Y/n\]' y
+    answer_when 'save this install profile' ""
   ) | PATH="$p2" HIMMEL_PROVENANCE_DIR="$work/prov2" HOME="$h2" HIMMELCTL_INTERACTIVE=1 \
       HIMMELCTL_CACHE_DIR="$cache2_node" HIMMEL_LUNA_CONFIG_PATH="$cache2_node-luna-config.json" \
       HIMMELCTL_PROFILES_DIR="$profiles2_node" HIMMELCTL_REPO_ROOT="$fixture2" \
-      "$node_bin" "$wizard" install 2>&1
+      "$node_bin" "$wizard" install 2>&1 | tee "$wizard_log"
 )
 rc2=$?
 set -e
@@ -204,13 +207,14 @@ profiles5_posix="$work/case5-profiles"
 profiles5_node="$profiles5_posix"
 fixture5="$work/case5-fixture"; make_fixture "$fixture5" 1
 set +e
+wizard_log="$work/wizard-5.log"
 out5=$(
-  ( for a in "${BASE_ANSWERS[@]}"; do stage "$a"; done
-    stage y
+  ( printf '%s\n' "${BASE_ANSWERS[@]}"
+    answer_when 'Proceed? \[Y/n\]' y
   ) | PATH="$p5" HOME="$h5" HIMMELCTL_INTERACTIVE=1 \
       HIMMELCTL_CACHE_DIR="$cache5_node" HIMMEL_LUNA_CONFIG_PATH="$cache5_node-luna-config.json" \
       HIMMELCTL_PROFILES_DIR="$profiles5_node" HIMMELCTL_REPO_ROOT="$fixture5" \
-      "$node_bin" "$wizard" install 2>&1
+      "$node_bin" "$wizard" install 2>&1 | tee "$wizard_log"
 )
 rc5=$?
 set -e
@@ -229,14 +233,15 @@ profiles6_posix="$work/case6-profiles-dir/nested"; mkdir -p "$profiles6_posix"
 profiles6_node="$profiles6_posix"
 fixture6="$work/case6-fixture"; make_fixture "$fixture6"
 set +e
+wizard_log="$work/wizard-6.log"
 out6=$(
-  ( for a in "${BASE_ANSWERS[@]}"; do stage "$a"; done
-    stage y
-    stage "../evil"
+  ( printf '%s\n' "${BASE_ANSWERS[@]}"
+    answer_when 'Proceed? \[Y/n\]' y
+    answer_when 'save this install profile' "../evil"
   ) | PATH="$p6" HOME="$h6" HIMMELCTL_INTERACTIVE=1 \
       HIMMELCTL_CACHE_DIR="$cache6_node" HIMMEL_LUNA_CONFIG_PATH="$cache6_node-luna-config.json" \
       HIMMELCTL_PROFILES_DIR="$profiles6_node" HIMMELCTL_REPO_ROOT="$fixture6" \
-      "$node_bin" "$wizard" install 2>&1
+      "$node_bin" "$wizard" install 2>&1 | tee "$wizard_log"
 )
 rc6=$?
 set -e
@@ -303,15 +308,14 @@ run_case7a_attempt() {
   local _profiles_posix="$work/profiles7a-$_n"
   local _profiles_node; _profiles_node="$_profiles_posix"
   set +e
+  wizard_log="$work/wizard-7a-$_n.log"
   CASE7A_OUT=$(
-    ( sleep 1.5
-      printf 'y\n'
-      sleep 1.5
-      printf 'ensured\n'
+    ( answer_when 'Proceed? \[Y/n\]' y
+      answer_when 'save this install profile' ensured
     ) | ( cd "$_target" && HIMMELCTL_REPO_ROOT="$repo7" HIMMELCTL_CACHE_DIR="$_cache" \
           HIMMEL_LUNA_CONFIG_PATH="$_cache-luna-config.json" HOME="$work/home7a-$_n" \
           HIMMELCTL_PROFILES_DIR="$_profiles_node" HIMMELCTL_INTERACTIVE=1 \
-          "$node_bin" "$wizard" ensure 2>&1 )
+          "$node_bin" "$wizard" ensure 2>&1 ) | tee "$wizard_log"
   )
   CASE7A_RC=$?
   set -e
@@ -382,16 +386,16 @@ fixture8="$work/case8-fixture"; make_fixture "$fixture8"
 dest8="$profiles8_posix/existing.install-profile.json"
 printf 'OLD-CONTENT-PLACEHOLDER' > "$dest8"
 set +e
+wizard_log="$work/wizard-8.log"
 out8=$(
-  ( for a in "${BASE_ANSWERS[@]}"; do stage "$a"; done
-    stage y
-    stage existing
-    sleep 1.5
-    stage y
+  ( printf '%s\n' "${BASE_ANSWERS[@]}"
+    answer_when 'Proceed? \[Y/n\]' y
+    answer_when 'save this install profile' existing
+    answer_when 'overwrite?' y
   ) | PATH="$p8" HIMMEL_PROVENANCE_DIR="$work/prov8" HOME="$h8" HIMMELCTL_INTERACTIVE=1 \
       HIMMELCTL_CACHE_DIR="$cache8_node" HIMMEL_LUNA_CONFIG_PATH="$cache8_node-luna-config.json" \
       HIMMELCTL_PROFILES_DIR="$profiles8_node" HIMMELCTL_REPO_ROOT="$fixture8" \
-      "$node_bin" "$wizard" install 2>&1
+      "$node_bin" "$wizard" install 2>&1 | tee "$wizard_log"
 )
 rc8=$?
 set -e
@@ -435,16 +439,16 @@ else
   dest9="$profiles9_posix/symtarget.install-profile.json"
   node -e 'require("fs").symlinkSync(process.argv[1], process.argv[2], "file")' "$outside9" "$dest9"
   set +e
+  wizard_log="$work/wizard-9.log"
   out9=$(
-    ( for a in "${BASE_ANSWERS[@]}"; do stage "$a"; done
-      stage y
-      stage symtarget
-      sleep 1.5
-      stage y
+    ( printf '%s\n' "${BASE_ANSWERS[@]}"
+      answer_when 'Proceed? \[Y/n\]' y
+      answer_when 'save this install profile' symtarget
+      answer_when 'overwrite?' y
     ) | PATH="$p9" HOME="$h9" HIMMELCTL_INTERACTIVE=1 \
         HIMMELCTL_CACHE_DIR="$cache9_node" HIMMEL_LUNA_CONFIG_PATH="$cache9_node-luna-config.json" \
         HIMMELCTL_PROFILES_DIR="$profiles9_node" HIMMELCTL_REPO_ROOT="$fixture9" \
-        "$node_bin" "$wizard" install 2>&1
+        "$node_bin" "$wizard" install 2>&1 | tee "$wizard_log"
   )
   rc9=$?
   set -e
@@ -489,18 +493,18 @@ require('module').syncBuiltinESMExports();
 JS
 
 set +e
+wizard_log="$work/wizard-10.log"
 out10=$(
-  ( for a in "${BASE_ANSWERS[@]}"; do stage "$a"; done
-    stage y
-    stage existing
-    sleep 1.5
-    stage y
+  ( printf '%s\n' "${BASE_ANSWERS[@]}"
+    answer_when 'Proceed? \[Y/n\]' y
+    answer_when 'save this install profile' existing
+    answer_when 'overwrite?' y
   ) | PATH="$p10" HOME="$h10" HIMMELCTL_INTERACTIVE=1 \
       HIMMELCTL_CACHE_DIR="$cache10_node" HIMMEL_LUNA_CONFIG_PATH="$cache10_node-luna-config.json" \
       HIMMELCTL_PROFILES_DIR="$profiles10_node" HIMMELCTL_REPO_ROOT="$fixture10" \
       DENY_PROFILE_SAVE_TMP_DIR="$profiles10_node" \
       NODE_OPTIONS="--require=$denyTmp10" \
-      "$node_bin" "$wizard" install 2>&1
+      "$node_bin" "$wizard" install 2>&1 | tee "$wizard_log"
 )
 rc10=$?
 set -e
@@ -545,18 +549,18 @@ require('module').syncBuiltinESMExports();
 JS
 
 set +e
+wizard_log="$work/wizard-11.log"
 out11=$(
-  ( for a in "${BASE_ANSWERS[@]}"; do stage "$a"; done
-    stage y
-    stage existing
-    sleep 1.5
-    stage y
+  ( printf '%s\n' "${BASE_ANSWERS[@]}"
+    answer_when 'Proceed? \[Y/n\]' y
+    answer_when 'save this install profile' existing
+    answer_when 'overwrite?' y
   ) | PATH="$p11" HOME="$h11" HIMMELCTL_INTERACTIVE=1 \
       HIMMELCTL_CACHE_DIR="$cache11_node" HIMMEL_LUNA_CONFIG_PATH="$cache11_node-luna-config.json" \
       HIMMELCTL_PROFILES_DIR="$profiles11_node" HIMMELCTL_REPO_ROOT="$fixture11" \
       DENY_PROFILE_SAVE_RENAME_DIR="$profiles11_node" \
       NODE_OPTIONS="--require=$denyRename11" \
-      "$node_bin" "$wizard" install 2>&1
+      "$node_bin" "$wizard" install 2>&1 | tee "$wizard_log"
 )
 rc11=$?
 set -e

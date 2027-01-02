@@ -726,6 +726,7 @@ same 'acts= is absent for a worker with no actionable bullet' "$(acts6292)" ''
 fi
 
 if _part c; then
+printf '%s\n' '# chief' '' '## Live state' '' 'queue: none' 'last GO: none' 'acked: none' '' '## Results' > "$W/handover/chief.md"
 pk_rows="$W/pool-series.rows"
 printf 'SERIES\tLOCAL\t'"$KP"'-801,'"$KP"'-802\tHigh\tv1\tfiles=a.sh\n%s\n%s\n%s\n%s\n%s\n' \
     'STACKABLE '"$KP"'-803 scripts/lib/a.sh' \
