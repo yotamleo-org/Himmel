@@ -77,7 +77,6 @@ if [ "${1:-}" = "--cancel" ]; then
   [ "$#" -eq 2 ] || usage "--cancel needs exactly one task id"
   seg_ok "$2" || usage "task id must be a path segment"
   if [ ! -f "$ROOT/bulk-$2.lock" ] || ! exec 9<"$ROOT/bulk-$2.lock"; then echo "bulk-call: no running task $2" >&2; exit 3; fi
-  # prim-ok: a non-blocking probe (flock -n) of a lock another process holds for its whole life; with_lock blocks and scopes to one command
   RID="$(run_id "$ROOT/bulk-$2")"
   rc=0; himmel_flock -n 9 || rc=$?
   case "$rc" in
@@ -148,7 +147,6 @@ chmod 700 "$ROOT" || usage "cannot restrict $ROOT to this user"
 lock="$ROOT/bulk-$TASK.lock"
 if [ -L "$lock" ] || { [ -e "$lock" ] && [ ! -f "$lock" ]; }; then usage "the lock path $lock must be a regular file"; fi
 exec 9>>"$lock" || usage "cannot open the task lock"
-# prim-ok: fail-fast (flock -n) and held on fd 9 until the process exits; with_lock blocks and scopes to one command
 himmel_flock -n 9 || usage "task $TASK is already running"
 rm -rf "$WORK" 9>&-
 mkdir -p "$WORK/cwd" 9>&- || usage "cannot create $WORK"

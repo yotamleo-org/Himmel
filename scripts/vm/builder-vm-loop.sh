@@ -165,7 +165,7 @@ slot_claim() {
     holder_self
     tmp="$sf.$$"
     if printf 'session=%s\npid=%s\nidentity=%s\nstarted=%s\nlimit=%s\n' "$2" "$H_PID" "$H_ID" "$now" "$3" > "$tmp" \
-        && mv -f "$tmp" "$sf"; then # prim-ok: the temp sits beside the session file in the same slot directory, so the rename is atomic
+        && mv -f "$tmp" "$sf"; then
         return 0
     fi
     rm -f "$tmp"

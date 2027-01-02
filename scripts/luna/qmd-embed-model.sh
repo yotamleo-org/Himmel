@@ -121,7 +121,6 @@ write_yml_embed() {
         printf 'models:\n  embed: %s\n' "$uri" >"$tmp" || return 1
     fi
     egress_gate_ok "$tmp" "$db" "$rw" || { rm -f "$tmp"; return 2; }
-    # prim-ok: after the index swap, publish the validated stage without atomic_write's second allocation.
     mv -f "$tmp" "$file"
 }
 
