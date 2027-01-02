@@ -125,24 +125,21 @@ def start(branch, commit, request, writer):
         stop(f"{writer} is no exact model name of the one who wrote the change")
     path = find(name)
     text, model = read_file(path, config("himmel.reviewerModel"))
-    known = family_of(model)
-    family = "same" if (known or model.split("-")[0]) == (family_of(writer) or writer.split("-")[0]) else "other"
+    known, wrote = family_of(model), family_of(writer)
+    family = "same" if (known or model.split("-")[0]) == (wrote or writer.split("-")[0]) else "other"
     rule = subprocess.run(["bash", str(HERE / "code-review.sh"), "setting"], capture_output=True, text=True, check=False)
     if rule.returncode:
         stop(rule.stderr.strip())
-    if (family == "same" or not known) and rule.stdout.strip() == "cross-family-only":
-        stop(f"{model} is {'of the same family as ' + writer if known else 'of no family Himmel knows'}, and himmel.codeReview is cross-family-only, so its review would not count")
+    if (family == "same" or not known or not wrote) and rule.stdout.strip() == "cross-family-only":
+        stop(f"{model} is {'of the same family as ' + writer if family == 'same' else 'not known to be of another family than ' + writer}, and himmel.codeReview is cross-family-only, so its review would not count")
     base = git("merge-base", main_branch(), commit)
     changed = [(common().parent / p).resolve() for p in git("diff", "--name-only", "--no-renames", "-z", base, commit).split("\0") if p]
     if path in changed:
         stop("this change edits the reviewer's own file, so that reviewer cannot review it. Take the next model of Himmel's list")
     asked = Path(request).read_text(encoding="utf-8").strip()
     for old in (common() / "himmel-review").glob("*/state.json"):
-        other = json.loads(old.read_text())["branch"]
-        if other == branch:
+        if json.loads(old.read_text())["branch"] == branch:
             stop(f"review {old.parent.name} of this branch has no answer yet. Read its answer, or give it up: own-review.py drop {old.parent.name}", 4)
-        if not git("rev-parse", "--verify", "-q", f"refs/heads/{other}", ok=(0, 1)):
-            clear(old.parent)
     number = secrets.token_hex(4)
     room = common() / "himmel-review" / number
     room.mkdir(parents=True)

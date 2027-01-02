@@ -138,29 +138,29 @@ set_one() {
   settings
 }
 
-family_of() { node "$here/../lib/model-family.cjs" family "$1" 2>/dev/null; }
+families() {
+  node -e 'const { familyOf } = require(process.argv[1]); for (const m of process.argv.slice(2)) { const id = m.replace(/^own:/, ""), f = familyOf(id); console.log(m, f || id.split("-")[0], f ? "known" : "unknown"); }' "$here/../lib/model-family.cjs" "$@"
+}
 
 order() {
-  local family="$1" setting="$2" own row="" key models m kind known wrote
+  local writer="$1" setting="$2" own row="" key models m list wrote="" sure=known family known kind names
   own="$(own_setting)" || return 2
   while IFS=$'\t' read -r key models; do
-    if [ "$key" = "$family" ] || { [ "$key" = '*' ] && [ -z "$row" ]; }; then row="$models"; fi
+    if [ "$key" = "${writer%%-*}" ] || { [ "$key" = '*' ] && [ -z "$row" ]; }; then row="$models"; fi
   done < "$here/reader-models.tsv"
   [ -n "$row" ] || { echo "code-review: no list of models in $here/reader-models.tsv" >&2; return 2; }
   case "$own" in ''|cross-family|cross-family-only|off) ;; *) row=" $row "; row="$own ${row/ $own / }" ;; esac
   m="$(git config --local --get himmel.reviewerModel)"
   if [ -n "$m" ] && [ "$(git config --local --get himmel.reviewerFor)" = reader ]; then row="own:$m $row"; fi
-  for m in $row; do
+  read -r -a names <<< "$row"
+  list="$(families "$writer" "${names[@]}")" || return 2
+  while read -r m family known; do
+    if [ -z "$wrote" ]; then wrote="$family" sure="$known"; continue; fi
     kind="other family"
-    key="${m#own:}"
-    if [ "$key" = "$m" ]; then known="${m%%-*}" wrote="$family"
-    else known="$(family_of "$key")" wrote="$(family_of "$family")"
-    fi
-    [ "${known:-${key%%-*}}" != "${wrote:-$family}" ] || kind="same family"
-    [ "$setting$known" != cross-family-only ] || continue
-    [ "$setting $kind" != "cross-family-only same family" ] || continue
-    case "$m" in own:*) echo "own $key $kind" ;; *) echo "$m $kind" ;; esac
-  done
+    [ "$family" != "$wrote" ] || kind="same family"
+    [ "$setting" != cross-family-only ] || [ "$kind $known $sure" = "other family known known" ] || continue
+    case "$m" in own:*) echo "own ${m#own:} $kind" ;; *) echo "$m $kind" ;; esac
+  done <<< "$list"
 }
 
 next_model() {
@@ -168,7 +168,7 @@ next_model() {
   shift
   setting="$(setting)" || return 2
   if [ "$setting" = off ]; then echo off; return 0; fi
-  list="$(order "${writer%%-*}" "$setting")" || return 2
+  list="$(order "$writer" "$setting")" || return 2
   while read -r line; do
     [ -n "$line" ] || continue
     case " $* " in *" ${line%% *} "*) continue ;; esac

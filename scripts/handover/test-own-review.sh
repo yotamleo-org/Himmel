@@ -135,9 +135,11 @@ git config --local himmel.codeReview cross-family-only
 has "and does not count when only another family may" "$(own start work "$head" "$tmp/request" claude-a-1)" "its review would not count"
 cr own agents/strict.md anthropic/claude-b-1 reader > /dev/null
 has "the family is the one the merge check sees" "$(cr next claude-a-1)" "gpt-6.2-sol other family"
+has "also for a writer named with its maker" "$(cr next openrouter/claude-a-1)" "gpt-6.2-sol other family"
 has "also at the start" "$(own start work "$head" "$tmp/request" claude-a-1)" "of the same family as claude-a-1"
 cr own agents/strict.md my-model-1 reader > /dev/null
-has "a family the merge check does not know does not count either" "$(own start work "$head" "$tmp/request" claude-a-1)" "of no family Himmel knows"
+has "a family the merge check does not know does not count either" "$(own start work "$head" "$tmp/request" claude-a-1)" "not known to be of another family"
+has "nor one for a writer it does not know" "$(cr own agents/strict.md gpt-9-y reader > /dev/null; own start work "$head" "$tmp/request" my-model-2)" "not known to be of another family"
 git config --local --unset himmel.codeReview
 cr own agents/strict.md gpt-9-y reader > /dev/null
 
