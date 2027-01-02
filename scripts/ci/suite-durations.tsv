@@ -321,6 +321,7 @@ scripts/cr/test-pr-check-collect.sh	1
 scripts/cr/test-pr-check-context.sh	212
 scripts/cr/test-pr-check-env.sh	1
 scripts/cr/test-pr-check-finish.sh	1
+scripts/cr/test-pr-check-lint-away.sh	8
 scripts/cr/test-pr-check-outside.sh	5
 scripts/cr/test-pr-check-pair.sh	2
 scripts/cr/test-pr-check-prepublish.sh	117
@@ -1436,7 +1437,6 @@ scripts/handover/chief-kit/test-worker-token.sh	92
 scripts/handover/chief-kit/test-write-verdict-t3.sh	11
 scripts/handover/test-compact-restore.sh	21
 scripts/handover/test-merge-on-green-interaction.sh	107
-scripts/handover/test-pr-merge-bitbucket.sh	15
 scripts/handover/test-workflow-chain-e2e.sh	23
 scripts/himmelctl/test/test-adopt-guard-optin.sh	292
 scripts/himmelctl/test/test-adopt-shared-file-clean.sh	105

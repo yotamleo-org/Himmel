@@ -5,9 +5,6 @@ _FORGE_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/lib/forge-github.sh
 # shellcheck disable=SC1091  # sourced at runtime; checked standalone by pre-commit
 . "$_FORGE_LIB_DIR/forge-github.sh"
-# shellcheck source=scripts/lib/forge-bitbucket.sh
-# shellcheck disable=SC1091
-. "$_FORGE_LIB_DIR/forge-bitbucket.sh"
 # shellcheck source=scripts/lib/project-mode.sh
 # shellcheck disable=SC1091
 . "$_FORGE_LIB_DIR/project-mode.sh"
@@ -43,12 +40,11 @@ _forge_origin_host() {
 
 forge_detect() {
     local f explicit="" origin
-    if [ -n "${FORGE:-}" ] || [ -n "$(git config --get himmel.forge 2>/dev/null)" ]; then
-        explicit=1
-    fi
+    case "${FORGE:-}" in ''|bitbucket) ;; *) explicit=1 ;; esac
+    case "$(git config --get himmel.forge)" in ''|bitbucket) ;; *) explicit=1 ;; esac
     f=$(project_mode_forge --quiet) || return 2
     case "$f" in
-        github|bitbucket) printf '%s\n' "$f"; return 0 ;;
+        github) printf '%s\n' "$f"; return 0 ;;
     esac
     if [ -n "$explicit" ]; then
         printf '%s\n' "$f"
@@ -56,9 +52,10 @@ forge_detect() {
     fi
     origin=$(git remote get-url origin 2>/dev/null) || origin=""
     if [ -z "$origin" ]; then
-        echo "forge_detect: cannot determine forge — set FORGE=github|bitbucket|local-git|none or add a github.com/bitbucket.org origin" >&2
+        echo "forge_detect: cannot determine forge — set FORGE=github|local-git|none or add a github.com origin" >&2
     else
-        echo "forge_detect: origin ($origin) is neither github.com nor bitbucket.org — set FORGE=github|bitbucket|local-git|none" >&2
+        origin=$(_forge_origin_host "$origin")
+        echo "forge_detect: origin (${origin:-no host}) is not on github.com — set FORGE=github|local-git|none" >&2
     fi
     return 3
 }
@@ -111,7 +108,6 @@ _forge_route() {
     f=$(forge_detect) || return $?
     case "$f" in
         github)    fn="gh_${verb}" ;;
-        bitbucket) fn="bb_${verb}" ;;
         local-git) fn="lg_${verb}" ;;
         none)      fn="none_${verb}" ;;
     esac
