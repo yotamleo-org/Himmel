@@ -417,15 +417,15 @@ function starts_next(h, f, named, filled,    g) {
   g = f; gsub(/\./, "\\.", g)
   if (!named && filled !~ ("(>|(^|[;&|({ \t\n])(tee|cp|mv|ln|install|rsync)[ \t]([^\n;&|]*[ \t])?)[ \t]*[\"]?([^ \t\n;&|\"]*/)?" g "([^A-Za-z0-9_.-]|$)")) return 0
   sub(/^.*[\n;&|]/, "&\n", h); sub(/^.*\n/, "\n", h)
-  return h ~ /(^|[^A-Za-z0-9_.-])((ba|z|da|k|a|fi|c|tc)?sh|source|node|bun|perl|ruby)(([ \t]+([-+][oO]|--(rcfile|init-file)))?[ \t]+[^ \t\n;&|<"\047][^ \t\n;&|]*)*[ \t]*<[ \t]*["]?[^ \t\n;&|]*$/ ||
-    h ~ /(^|[^A-Za-z0-9_.-])((ba|z|da|k|a|fi|c|tc)?sh|source|node|bun|perl|ruby)([ \t]+([-+][oO]|--(rcfile|init-file))[ \t]+[^ \t\n;&|]+|[ \t]+[-+][^ \t\n;&|]*)*[ \t]+["]?[^- \t\n;&|][^ \t\n;&|]*$|(^|[^A-Za-z0-9_.-])((ba|z|da|k|a|fi|c|tc)?sh|source|node|bun|perl|ruby)([ \t]+([-+][oO]|--(rcfile|init-file))[ \t]+[^ \t\n;&|]+|[ \t]+[-+][^ \t\n;&|]*)*[ \t]+["]?$/ ||
+  return h ~ /(^|[^A-Za-z0-9_.-])((ba|z|da|k|a|fi|c|tc)?sh|source|node|bun|perl|ruby)(([ \t]+([-+][A-Za-z]*[oO]|--(rcfile|init-file)))?[ \t]+[^ \t\n;&|<"\047][^ \t\n;&|]*)*[ \t]*<[ \t]*["]?[^ \t\n;&|]*$/ ||
+    h ~ /(^|[^A-Za-z0-9_.-])((ba|z|da|k|a|fi|c|tc)?sh|source|node|bun|perl|ruby)([ \t]+([-+][A-Za-z]*[oO]|--(rcfile|init-file))[ \t]+[^ \t\n;&|]+|[ \t]+[-+][^ \t\n;&|]*)*[ \t]+["]?[^- \t\n;&|][^ \t\n;&|]*$|(^|[^A-Za-z0-9_.-])((ba|z|da|k|a|fi|c|tc)?sh|source|node|bun|perl|ruby)([ \t]+([-+][A-Za-z]*[oO]|--(rcfile|init-file))[ \t]+[^ \t\n;&|]+|[ \t]+[-+][^ \t\n;&|]*)*[ \t]+["]?$/ ||
     h ~ (at_start() "[.][ \t]+[\"]?[^ \t\n;&|]*$") || h ~ (at_start() "[\"]?[.~\/][^ \t\n;&|]*$")
 }
 function runs_unknown(t,    at, last, opt) {
   gsub(/(ba|z)?sh[ \t]+-n[ \t]+[^-+ \t\n][^ \t\n;&|]*/, "", t)
   gsub(/node[ \t]+--check[ \t]+[^- \t\n][^ \t\n;&|]*/, "", t)
   at = at_start()
-  opt = "([ \t]+-[oO][ \t]+[^ \t\n]+|[ \t]+-[^ \t\n]*)*[ \t]+(<[ \t]*)?"
+  opt = "([ \t]+[-+][A-Za-z]*[oO][ \t]+[^ \t\n]+|[ \t]+[-+][^ \t\n]*)*[ \t]+(<[ \t]*)?"
   last = "[\"]?[^ \t\n;&|\"]*[$*?\140[{][^ \t\n;&|\"/]*([ \t\n;&|)\"]|$)"
   return t ~ ("(^|[^A-Za-z0-9_.-])(ba|z|da|k|a|fi|c|tc)?sh" opt last) ||
     t ~ ("(^|[;&|({/ \t\n])([.]|source|python[0-9.]*|node|bun|perl|ruby)" opt last) ||
@@ -435,8 +435,12 @@ function runs_unknown(t,    at, last, opt) {
     t ~ /[ \t]-(exec|ok)(dir)?[ \t]/ ||
     t ~ /[|]&?[ \t]*((sudo|env|command|exec|nohup|time|ssh)[ \t][^|;&\n]*)?([^ \t|;&]*[\/])?((ba|z|da|k|a|fi|c|tc)?sh|python[0-9.]*|node|perl|ruby)[ \t]*([-<>;&|)}"\n]|[\/]dev|$)/
 }
+function loaded_by_name(f, t) {
+  if (!sub(/[.](py|js|mjs|cjs|ts)$/, "", f)) return 0
+  return t ~ ("(python[0-9.]*[ \t]([^\n;&|]*[ \t])?-[A-Za-z]*m[ \t]*|(^|[^A-Za-z0-9_])(import|from|require)[^A-Za-z0-9_\n]([^\n;]*[^A-Za-z0-9_\n])?)([A-Za-z0-9_]+[.])*" f "([^A-Za-z0-9_-]|$)")
+}
 function runs_by_itself(f, whole, t) {
-  if (f !~ /[.]/ || whole ~ /(^|[\/"])[.][A-Za-z]/ || f ~ /^(package[.]json|conftest[.]py|setup[.]py|sitecustomize[.]py)$/) return 1
+  if (f !~ /[.]/ || whole ~ /(^|[\/"])[.][A-Za-z]/ || f ~ /^(package[.]json|conftest[.]py|setup[.]py|sitecustomize[.]py|__[a-z]+__[.]py)$/ || loaded_by_name(f, t)) return 1
   return f !~ /[.](md|txt|json|jsonl|diff|patch|html|csv|log)$/ && t ~ /(^|[;&|(){}! \t\n])(npm|npx|pnpm|yarn|bun|deno|pytest|unittest|cargo|go|docker|podman|just|bats|vitest)[ \t]/
 }
 function can_start(t) {

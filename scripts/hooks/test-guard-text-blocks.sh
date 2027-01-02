@@ -48,6 +48,9 @@ row 0 block-destructive-commands 'a written Python program that replaces text' $
 row 2 block-read-secrets 'a Python program that prints its environment' $'python3 - <<\'E\'\nprint(open("/proc/self/environ").read())\nE'
 
 both 2 'written, then started' $'cat > r.sh <<\'E\'\nLINE\nE\nbash r.sh'
+both 2 'a module started by its name' $'cat > tool.py <<\'E\'\nimport os\nos.system("LINE")\nE\npython3 -m tool'
+both 2 'a module that another program loads' $'cat > tool.py <<\'E\'\nimport os\nos.system("LINE")\nE\npython3 -c "import tool"'
+both 2 'a module that Node loads' $'cat > tool.js <<\'E\'\nrequire("child_process").execSync("LINE")\nE\nnode -e "require(\'./tool\')"'
 both 2 'written, then started by its path' $'cat > d/r.sh <<\'E\'\nLINE\nE\nchmod +x d/r.sh && ./d/r.sh'
 both 2 'written, then sourced' $'cat > r.sh <<\'E\'\nLINE\nE\n. ./r.sh'
 both 2 'started by a pattern in a loop' $'cat > r.sh <<\'E\'\nLINE\nE\nfor f in *.sh; do bash "$f"; done'
@@ -76,6 +79,8 @@ row 2 block-destructive-commands 'Python writes a script that is started' $'pyth
 row 2 block-destructive-commands 'Python writes a script without an ending' $'python3 - <<\'E\'\nopen("run", "w").write("git tag -d v1")\nE\nbash run'
 row 2 block-destructive-commands 'Python writes a program that is started by its path' $'python3 - <<\'E\'\nopen("run", "w").write("git tag -d v1")\nE\nchmod +x run && ./run'
 row 2 block-destructive-commands 'the shell has an option of two words' $'python3 - <<\'E\'\nopen("r.sh", "w").write("git tag -d v1")\nE\nbash -o pipefail r.sh'
+row 2 block-destructive-commands 'the two-word option stands in a group' $'python3 - <<\'E\'\nopen("r.sh", "w").write("git tag -d v1")\nE\nbash -euo pipefail r.sh'
+both 2 'a grouped option before a name' $'F=r.sh\ncat > r.sh <<\'E\'\nLINE\nE\nbash -euo pipefail $F'
 row 2 block-destructive-commands 'what Python prints goes into a script that is started' $'cat > ed.py <<\'E\'\nprint("git tag -d v1")\nE\npython3 ed.py > r.sh && bash r.sh'
 row 2 block-destructive-commands 'a second block starts what Python writes' $'python3 - <<\'E\'\nopen("r.sh", "w").write("git tag -d v1")\nE\nbash <<\'F\'\nbash r.sh\nF'
 row 0 block-destructive-commands 'another script runs after the Python program' $'cd /srv/open && python3 - <<\'E\'\ns = open("a").read().replace("git tag -d v1", "x")\nE\nbash tools/check.sh'

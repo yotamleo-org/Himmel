@@ -1803,7 +1803,7 @@ def rf_once: . as $tree
          | rf_tilde | {n: .Name.Value, at: (.Name.Pos.Offset // 0), v: rf_value} | select(.v != null)] end)
     | map(select(. as $a | ($a.n | test("^[A-Za-z][A-Za-z0-9_]*$"))
         and ($a.n | IN("path", "cdpath", "fpath", "manpath", "mailpath", "module_path", "psvar", "fignore", "watch", "dirstack", "argv", "options", "status",
-            "PATH", "PWD", "OLDPWD", "CDPATH", "IFS", "RANDOM", "SRANDOM", "SECONDS", "LINENO", "UID", "EUID", "GID", "EGID", "PPID", "SHLVL", "BASHPID", "HISTCMD", "EPOCHSECONDS", "OPTIND") | not)
+            "PATH", "PWD", "OLDPWD", "CDPATH", "IFS", "RANDOM", "SRANDOM", "SECONDS", "LINENO", "UID", "EUID", "GID", "EGID", "PPID", "SHLVL", "BASHPID", "HISTCMD", "EPOCHSECONDS", "EPOCHREALTIME", "OPTIND", "OPTARG", "OPTERR", "REPLY", "MAPFILE", "MATCH", "COPROC", "DIRSTACK", "HOSTNAME", "COLUMNS", "LINES", "TTYIDLE", "USERNAME") | not)
         and ([$texts[] | select(test("\\b" + $a.n + "\\b"))] | length) == 1
         and all($uses[] | select(.Param.Value? == $a.n); rf_plain and (.Pos.Offset // 0) > $a.at)))
     | map({key: .n, value: .v}) | from_entries as $vals
