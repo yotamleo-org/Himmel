@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Promise: an entry of a merge queue that touches Go, the config page, the Arch package or the built program runs their checks.
+# Promise: a change that touches Go, the config page, the Arch package, the built program or a lint program runs their checks.
 set -uo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)" || exit 1
@@ -18,7 +18,7 @@ echo x | tee "$T/core/a/old.go" "$T/docs/page.md" > /dev/null
 g() { git -C "$T" -c user.name=t -c user.email=t@example.com "$@"; }
 g init -q && g add -A && g commit -qm start || exit 1
 start="$(g rev-parse HEAD)"
-all="core controlplane config-ui-e2e arch program"
+all="core controlplane config-ui-e2e arch program lint-tools"
 after() {
   local what="$1" want="$2" got; shift 2
   (cd "$T" && "$@") || { echo "FAIL - $what: no change was made" >&2; fails=$((fails + 1)); return; }
@@ -38,6 +38,11 @@ after 'a file listed by its full name, for two of them' 'core=true controlplane=
 after 'the config page' 'config-ui-e2e=true' add scripts/config-ui/public/app.js
 after 'the Arch package' 'arch=true' add packaging/aur/PKGBUILD
 after 'the digests of the built program' 'core=true program=true' sh -c 'echo "export PHASE_PIN_PROGRAM=2" > scripts/hooks/lib/phase-pin.sh'
+after 'a raised ShellCheck' 'lint-tools=true' add .pre-commit-config.yaml
+after 'the rules of ShellCheck in a folder' 'lint-tools=true' add docs/.shellcheckrc
+after 'a raised ruff' 'lint-tools=true' add .github/ci-image/requirements-ruff.txt
+after 'a raised oxlint' 'lint-tools=true' add scripts/lint/landmines/package.json
+after 'another lint script does not' '' add scripts/lint/check-other.sh
 
 refused() { local rc=0; (cd "$T" && bash scripts/ci/touched.sh "${@:2}") > /dev/null 2>&1 || rc=$?; is "$1" 2 "$rc"; }
 refused 'an unknown base is no answer' nix core

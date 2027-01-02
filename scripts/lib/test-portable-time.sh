@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Promise: the file-time helpers break silent-go-merge on stock macOS if they stop working on either userland.
+# Promise: the file-time helpers break the programs that age files on stock macOS if they stop working on either userland.
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=./portable-time.sh
