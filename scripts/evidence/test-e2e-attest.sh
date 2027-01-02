@@ -52,9 +52,9 @@ check "pass rule: a missing test is refused" refused basic.e2e.ts "no such test"
 attest "$REPORT" not-a-sha 42 2 >/dev/null 2>"$TMP/err"
 check "attest: a bad head is a usage error" test $? -eq 2
 attest "$TMP/missing.json" "$H" 42 2 >"$TMP/none" 2>/dev/null
-check "attest: an unreadable report exits 2 with no attestation" test "$? $(wc -c <"$TMP/none")" = "2 0"
+check "attest: an unreadable report exits 2 with no attestation" test "$? $(($(wc -c <"$TMP/none")))" = "2 0"
 GITHUB_WORKSPACE=/elsewhere node "$ATT" "$REPORT" "$H" 42 2 >"$TMP/none" 2>/dev/null
-check "attest: a spec outside the workspace is refused" test "$? $(wc -c <"$TMP/none")" = "2 0"
+check "attest: a spec outside the workspace is refused" test "$? $(($(wc -c <"$TMP/none")))" = "2 0"
 
 WF="$HERE/../../.github/workflows/config-ui-e2e.yml"
 for want in 'ref: ${{ github.event.pull_request.head.sha }}' 'bunx playwright test --reporter=list,json' \
