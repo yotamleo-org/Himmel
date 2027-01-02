@@ -92,31 +92,31 @@ question, so your yes is the answer. Pick only a project you trust.
 
 ### More than one bot
 
-One bot already serves many groups and projects. A second one is for a second person, or to keep work and
+One bot already serves many groups and projects. A second one keeps, for example, work and
 private apart. Each further bot has a name, a key, a list of people, chats and messages of its own. Give it a
-name of small letters and digits; here it is `family`.
+name of small letters and digits; here it is `work`.
 
 Whoever may write to a bot can have it read the files on this computer, except the messages and the key file of
 your other bots. A chat in `telegram.bots.<name>.bridgeLegacyChats` has no limits at all, so it can read those
 too. Switch on only bots whose people you trust.
 
 1. Make the bot with **@BotFather** and store its key. The command asks for it and shows nothing:
-   `bash scripts/lib/himmel-secrets put TELEGRAM_BOT_TOKEN_FAMILY`
-2. Switch it on: `himmelctl config set telegram.bots.family.on true`
+   `bash scripts/lib/himmel-secrets put TELEGRAM_BOT_TOKEN_WORK`
+2. Switch it on: `himmelctl config set telegram.bots.work.on true`
    Run it in your own terminal. It tells you the risk and writes only after your yes.
 3. Let its people write to it once. The bot answers nobody yet. This lists who wrote, with their numbers:
-   `bun scripts/telegram/routes.ts seen --bot family`
+   `bun scripts/telegram/routes.ts seen --bot work`
 4. Put the numbers of those it may answer into
-   `~/.claude/channels/telegram/bots/family/access.json`, in the same form as the file of your first bot:
+   `~/.claude/channels/telegram/bots/work/access.json`, in the same form as the file of your first bot:
    `{"allowFrom":["<number>"],"groups":{"<group number>":{"requireMention":true}}}`
    Then switch the bot off, wait ten seconds and switch it on again.
 
 Good to know:
 
-- `himmelctl config set telegram.bots.family.on false` stops only this bot, within a few seconds. The others
+- `himmelctl config set telegram.bots.work.on false` stops only this bot, within a few seconds. The others
   go on. Nothing needs a restart.
 - Your first bot keeps its files and its key as they are. Its `telegram` settings do not count for a further bot,
-  which has `telegram.bots.family.project` and `telegram.bots.family.chats.clippings` instead.
+  which has `telegram.bots.work.project` and `telegram.bots.work.chats.clippings` instead.
 - Commands that steer Himmel (`/chief`, `/restart`, approvals) and all warnings stay with your first bot. It also
   tells you when a further bot does not start.
 - `/lockdown` in your first bot stops every bot.
