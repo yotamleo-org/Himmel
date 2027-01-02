@@ -12,7 +12,7 @@ let hidden = [];
 
 function stop(message) {
   for (const word of hidden) message = message.replaceAll(word, '***');
-  console.error(`himmel-secrets: ${store}: ${message}`);
+  console.error(`himmel-secrets: ${store} says: ${message}`);
   process.exit(1);
 }
 

@@ -168,8 +168,17 @@ _provread_ptr_path() {
         '$p | if . == "" then [] else (ltrimstr("/") | split("/") | map(gsub("~1";"/") | gsub("~0";"~"))) end'
 }
 
+_provread_nested_projects() {
+    jq -r --arg root "$1" '(.path // "") | select(startswith($root + "/"))' | sed 's|/[^/]*$||' | LC_ALL=C sort -u | while IFS= read -r d; do
+        while [ "${d#"$1"/}" != "$d" ]; do
+            [ ! -e "$d/.git" ] || printf '%s\n' "$d"
+            d="${d%/*}"
+        done
+    done | LC_ALL=C sort -u | jq -R -s -c 'split("\n") | map(select(. != ""))'
+}
+
 prov_read_load() {
-    PROV_READ_STATE="" PROV_READ_REASON="" PROV_READ_ROWS=0 PROV_READ_BAD_ROWS=0 PROV_READ_PARTIAL=0
+    PROV_READ_STATE="" PROV_READ_REASON="" PROV_READ_ROWS=0 PROV_READ_BAD_ROWS=0 PROV_READ_PARTIAL=0 PROV_READ_PROJECT="${1:-}"
     command -v jq >/dev/null 2>&1 || { _provread_err "jq required"; return 1; }
     PROV_READ_FOLD=$(mktemp "${TMPDIR:-/tmp}/prov-read-fold.XXXXXX") || { _provread_err "mktemp failed"; return 1; }
     : > "$PROV_READ_FOLD"
@@ -205,8 +214,12 @@ prov_read_load() {
     PROV_READ_PARTIAL=$(printf '%s' "$header" | jq -r '.partial')
 
     if [ "$PROV_READ_STATE" = "ok" ]; then
-        local _fold_rc0 _fold_rc1 _fold_rc2
-        tail -n +2 "$out" | jq -c 'select(.op as $o | (["create","replace","insert","append","register","link","noop"] | index($o)) != null)' \
+        local _fold_rc0 _fold_rc1 _fold_rc2 _nested='[]'
+        [ -z "${PROV_READ_PROJECT:-}" ] || _nested=$(tail -n +2 "$out" | _provread_nested_projects "$PROV_READ_PROJECT")
+        tail -n +2 "$out" | jq -c --arg root "${PROV_READ_PROJECT:-}" --argjson nested "${_nested:-null}" '
+            select(.op as $o | (["create","replace","insert","append","register","link","noop"] | index($o)) != null)
+            | select($root == "" or ((.path // "") as $p | ($p | startswith($root + "/")) and ([$nested[] as $n | $p | startswith($n + "/")] | any | not))
+                or (.manifest_row == "workspace-trust" and ((.unit // "") | split("/") | index($root | gsub("~";"~0") | gsub("/";"~1"))) != null))' \
             | jq -s -c "$_PROVREAD_FOLD_JQ" > "$PROV_READ_FOLD" 2>/dev/null
         _fold_rc0="${PIPESTATUS[0]}" _fold_rc1="${PIPESTATUS[1]}" _fold_rc2="${PIPESTATUS[2]}"
         if [ "$_fold_rc0" -ne 0 ] || [ "$_fold_rc1" -ne 0 ] || [ "$_fold_rc2" -ne 0 ]; then
@@ -739,7 +752,7 @@ prov_read_session_begin() {
     _prov_append "$(jq -nc --arg t "$(_prov_now)" --arg iid "$_PROV_READ_IID" --argjson argv "$argv" \
         --arg mode "$mode" --argjson rows "${PROV_READ_ROWS:-0}" --argjson bad "${PROV_READ_BAD_ROWS:-0}" \
         --argjson unknown "${PROV_READ_UNKNOWN_ROWS:-0}" \
-        '{t:$t,iid:$iid,op:"uninstall-begin",argv:$argv,mode:$mode,ledger_rows:$rows,ledger_bad_rows:$bad,ledger_unknown_rows:$unknown}')" || return 1
+        --arg op "${PROV_READ_PROJECT:+project-}uninstall-begin" '{t:$t,iid:$iid,op:$op,argv:$argv,mode:$mode,ledger_rows:$rows,ledger_bad_rows:$bad,ledger_unknown_rows:$unknown}')" || return 1
 }
 
 prov_read_outcome() {
@@ -791,7 +804,7 @@ prov_read_session_end() {
         _prov_append "$(jq -nc --arg t "$(_prov_now)" --arg iid "$_PROV_READ_IID" --arg status "$status" \
             --argjson removed "$PROV_READ_N_REMOVED" --argjson restored "$PROV_READ_N_RESTORED" \
             --argjson kept "$PROV_READ_N_KEPT" --argjson failed "$PROV_READ_N_FAILED" \
-            '{t:$t,iid:$iid,op:"uninstall-end",status:$status,removed:$removed,restored:$restored,kept:$kept,failed:$failed}')" || return 1
+            --arg op "${PROV_READ_PROJECT:+project-}uninstall-end" '{t:$t,iid:$iid,op:$op,status:$status,removed:$removed,restored:$restored,kept:$kept,failed:$failed}')" || return 1
     fi
     PROV_READ_LAST_IID="${_PROV_READ_IID:-}"
     _PROV_READ_IID=""
