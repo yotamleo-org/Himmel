@@ -95,6 +95,7 @@ echo "ok: node-without-npm + bun present -> soft warn, adopt proceeds (rc=0)"
 bjbin="$work/bjbin"; mkdir -p "$bjbin"
 printf '#!/usr/bin/env bash\necho "$*" >> "%s"\n' "$work/npm-calls" > "$bjbin/npm"; chmod +x "$bjbin/npm"
 bjhome="$work/bjhome"; mkdir -p "$bjhome"
+git_clean -C "$repo_root" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -qm fixture || fail "fixture: the private repo copy has no commit"
 set +e
 out=$(PATH="$bjbin:$work/bin:$qmd_free_path" HOME="$bjhome" bash "$adopt" \
       --profile core --with-qmd --with-jira --scope user --target "$work/ign-bj" 2>&1); rc=$?
@@ -109,6 +110,9 @@ echo "ok: build_jira_cli success path (stub npm) reports built, adopt exits 0"
 grep -q '^ci ' "$work/npm-calls" || fail "build_jira_cli: the build must use npm ci (got: $(cat "$work/npm-calls"))"
 if grep -q '^install' "$work/npm-calls"; then fail "build_jira_cli: npm install rewrites the lock file, and the next update then refuses"; fi
 echo "ok: build_jira_cli uses npm ci, which leaves the lock file alone"
+want=$(HIMMEL_UPDATE_LIB=1 bash -c '. "$1/scripts/himmel-update.sh"; _rs_source_stamp jira_cli' _ "$repo_root")
+[ "$(cat "$bjhome/.himmel/state/jira_cli-built-tree")" = "$want" ] || fail "build_jira_cli: what the jira CLI was built from is not noted (wanted $want)"
+echo "ok: build_jira_cli notes what the jira CLI was built from"
 
 bfbin="$work/bfbin"; mkdir -p "$bfbin"
 printf '#!/usr/bin/env bash\nexit 1\n' > "$bfbin/npm"; chmod +x "$bfbin/npm"
