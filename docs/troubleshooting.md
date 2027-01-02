@@ -30,8 +30,9 @@ go on.
 | `block-edit-on-main: refusing to edit` | The agent tried to edit a file in the primary checkout of your project. Switching the branch there does not help. | Create a worktree, as in the first row, and let the agent work there. |
 | `block-read-secrets: refusing` | The agent tried to read a file that may contain credentials, such as `.env`, or the check could not rule that out. | For a file with credentials, nothing: give the agent the non-secret facts it needs. For another command, let the agent follow the message, for example split the command. |
 
-The two `block-` checks work with Claude Code and Codex. Codex runs them only after you have
-opened `codex` in the project, typed `/hooks` and approved them.
+The two `block-` checks work with Claude Code, Gemini and Codex. Codex runs them only after you
+have opened `codex` in the project, typed `/hooks` and approved them. Grok has only
+`block-edit-on-main`, and only in a thread with full access.
 
 A command that deletes or overwrites is under
 [When the delete check stops your agent](#when-the-delete-check-stops-your-agent).
