@@ -60,11 +60,11 @@ else
 fi
 
 date -d 1970-01-01T00:00:00Z +%s >/dev/null 2>&1 || boat_epoch() { # gnu-ok: a probe; without GNU date the jq form below replaces it
-    jq -rne --arg d "$1" '$d
+    jq -rne '$ARGS.positional[]
         | capture("^(?<b>[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2})([.][0-9]+)?(?<z>Z|[+-][0-9]{2}:[0-9]{2})$")
         | ((.b + "Z") | fromdate) as $t
         | if .z == "Z" then $t else ((.z[1:3] | tonumber) * 3600 + (.z[4:6] | tonumber) * 60) as $o
-            | if .z[0:1] == "+" then $t - $o else $t + $o end end' 2>/dev/null
+            | if .z[0:1] == "+" then $t - $o else $t + $o end end' --args "$@" 2>/dev/null
 }
 
 now() {
@@ -1038,8 +1038,11 @@ stage_files() (
     [ "$#" -gt 0 ] || { echo "it holds no file"; exit 1; }
     for name in "$@"; do
         ! secret_path "$dir/$name" || { printf 'it holds the fenced name %q' "$name"; exit 1; }
-        { [ -f "$name" ] && [ ! -L "$name" ] && cp -P "./$name" "$stage/" && [ ! -L "$stage/$name" ]; } ||
-            { printf '%q is not a plain file or cannot be copied' "$name"; exit 1; }
+        { [ -f "$name" ] && [ ! -L "$name" ]; } || { printf '%q is not a plain file' "$name"; exit 1; }
+    done
+    cp -P "${@/#/./}" "$stage/" || { echo "its files cannot be copied"; exit 1; }
+    for name in "$@"; do
+        { [ -f "$stage/$name" ] && [ ! -L "$stage/$name" ]; } || { printf '%q is not a plain file' "$name"; exit 1; }
     done
     printf '%s\0' "$@" >"$stage.list" || { echo "its file list cannot be written"; exit 1; }
 )
