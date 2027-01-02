@@ -82,6 +82,7 @@ Removes ONLY the fixed target set listed in scripts/install/uninstall-manifest.t
   $HOME/.claude/himmel             (or $HIMMELCTL_CACHE_DIR)         [code]
   $HOME/.himmel/observability.json (or $HIMMEL_OBSERVABILITY_CONFIG) [code]
   $HOME/.himmel/{himmel.conf,himmel.conf.local,config.json}          [state]
+  $HOME/.himmel/state/settings-history.jsonl                         [state]
   plus the other manifest-listed cadence dirs, shims, caches, leftovers,
   himmel-matching qmd boot unit, qmd fork (if confirmed), provenance
   ledger/backups, and standalone uninstaller.
@@ -277,7 +278,7 @@ load_manifest() {
       workspace-trust)  _want="file path 6" ;;
       marketplaces)     _want="marketplaces - 7" ;;
       himmelctl-cache)  _want="dir path 8" ;;
-      himmel-conf|himmel-conf-local|himmel-config-json|project-conf) _want="file path 8" ;;
+      himmel-conf|himmel-conf-local|himmel-config-json|settings-history|project-conf) _want="file path 8" ;;
       *)              _want="" ;;
     esac
     if [ -n "$_want" ]; then
@@ -377,6 +378,7 @@ _ix_qmdunit=$(m_index qmd-boot-unit) || exit 2
 _ix_conf=$(m_index himmel-conf) || exit 2
 _ix_conf_local=$(m_index himmel-conf-local) || exit 2
 _ix_conf_json=$(m_index himmel-config-json) || exit 2
+_ix_history=$(m_index settings-history) || exit 2
 _ix_pconf=$(m_index project-conf) || exit 2
 _ix_ca_backups=$(m_index config-audit-backups) || exit 2
 _ix_agy=$(m_index agy-skills-cache) || exit 2
@@ -1088,7 +1090,7 @@ remove_review_settings() {
   [ -e "$HOOKS_REPO_ROOT/.git" ] || return 0
   f="$(git -C "$HOOKS_REPO_ROOT" rev-parse --git-path config)" || return 1
   case "$f" in /*) ;; *) f="$HOOKS_REPO_ROOT/$f" ;; esac
-  for key in himmel.codeReview himmel.codeReviewJudge himmel.coderabbit himmel.coderabbitRequired; do
+  for key in himmel.codeReview himmel.codeReviewJudge himmel.reviewerFile himmel.reviewerModel himmel.reviewerFor himmel.coderabbit himmel.coderabbitRequired; do
     rc=0
     git config --file "$f" --get-all "$key" >/dev/null || rc=$?
     [ "$rc" -ne 1 ] || continue
@@ -2393,6 +2395,7 @@ if [ "$LEDGER_OK" -eq 1 ] && [ "$HALTED" -eq 0 ] && [ "$SKIP_PLUGINS" -eq 0 ] &&
   if _ledger_owned=$(mktemp "${TMPDIR:-/tmp}/himmel-uninstall-ledger-owned.XXXXXX"); then
     trap 'prov_read_cleanup; rm -f "${_ledger_owned:-}"' EXIT
     prov_read_owned "$_ledger_owned"
+    prov_read_units --kind marketplace | jq -r 'select(.unit == "himmel" and .ours == false) | "marketplace-before\t" + .unit' | sort -u >> "$_ledger_owned"
   else
     _ledger_owned=""
     fail_step "[4/8] Claude plugins: could not create the ledger-owned handoff file"
@@ -2892,6 +2895,28 @@ drop_project_marketplaces() {
   done <<EOF
 $(prov_read_units --kind marketplace | jq -c 'select(.ours == true)')
 EOF
+}
+
+drop_sources_of_removed_project() {
+  local f="$1" ours out
+  case "$f" in */.claude/settings.local.json) ;; *) return 0 ;; esac
+  [ -f "$f" ] && [ ! -L "$f" ] && [ ! -L "$(dirname -- "$f")" ] || return 0
+  ours=$(prov_read_units --kind marketplace | jq -sc '[.[] | select(.ours == true and .scope == "project") | .unit] | unique') || return 1
+  jq -e --argjson ours "$ours" '(.extraKnownMarketplaces | type == "object" and (has("himmel") | not)) and ($ours | index("himmel")) != null' "$f" >/dev/null 2>&1 || return 0
+  out=$(jq --arg f "$f" --argjson ours "$ours" --argjson kept "$_kept_settings" --arg here "$REPO_ROOT" --arg real "$(canon_path_native "$REPO_ROOT")" --slurpfile template "$REPO_ROOT/docs/setup/settings-template.json" "$_OWN_SOURCE_JQ"'
+    def unaddressed: del(.source.source, .source.repo, .source.url, .source.path);
+    . as $file | reduce ($ours[] | select(. as $n | $file.extraKnownMarketplaces | has($n))) as $n (.;
+      if himmels($file; $n) and ($file.extraKnownMarketplaces[$n] | unaddressed) == ($template[0].extraKnownMarketplaces[$n] | unaddressed) and (any($kept[]; .path == $f and .group == "extraKnownMarketplaces" and .key == $n) | not)
+      then del(.extraKnownMarketplaces[$n]) else . end)
+    | if . == $file then empty else . end' "$f") || return 1
+  [ -n "$out" ] || return 0
+  if [ "$DRY_RUN" -eq 1 ]; then
+    echo "DRY: would remove the plugin sources himmel added from $f"
+  elif printf '%s\n' "$out" | _provread_atomic_write "$f"; then
+    echo "  removed the plugin sources himmel added from $f"
+  else
+    return 1
+  fi
 }
 
 drop_created_local_settings() {
@@ -3416,6 +3441,9 @@ if [ "$HALTED" -eq 0 ] && [ "$LEDGER_OK" -eq 1 ]; then
   while IFS= read -r _mp; do
     [ -n "$_mp" ] || continue
     if rh_helper_ok "ledger /extraKnownMarketplaces drop" "$_mp"; then
+      if [ "$SKIP_PLUGINS" -eq 0 ] && [ "$ONLY_PROJECT" -eq 0 ] && class_removes "$_ix_mkt"; then
+        drop_sources_of_removed_project "$_mp" || { fail_step "[7/8] Claude marketplaces: could not remove himmel's plugin sources from $_mp"; break; }
+      fi
       drop_empty_block "[7/8]" "$_mp" extraKnownMarketplaces ${_drop_args[@]+"${_drop_args[@]}"}
     fi
   done <<EOF
@@ -3801,6 +3829,11 @@ else
     _stamps="$(m_path "$_ix_stamps")"
     for _stamp in marketplace jira_cli config-ui; do remove_own_file "${_stamps%/*}/$_stamp-built-tree"; done
     for _ext in "${_stamps%/*}"/external-refresh*; do [[ ${_ext##*/} =~ ^external-refresh(-[0-9]+)?\.tsv(\.[0-9]+)?$ ]] || continue; remove_own_file "$_ext"; done
+    _history="$(m_path "$_ix_history")"
+    if class_removes "$_ix_history"; then
+      remove_own_file "$_history"
+      remove_own_file "$_history.1"
+    fi
     remove_if_empty "$(m_path "$_ix_calocks")"
     _reap="$(m_path "$_ix_reap")"
     _htmp="$(m_path "$_ix_htmp")"
@@ -4564,19 +4597,23 @@ fi
 if [ "$DRY_RUN" -eq 0 ]; then
   for _mi in "${!M_ID[@]}"; do
     case "${M_KIND[$_mi]}:${M_ID[$_mi]}" in
-      dir:*|file:himmel-conf|file:himmel-conf-local|file:himmel-config-json) ;;
+      dir:*|file:himmel-conf|file:himmel-conf-local|file:himmel-config-json|file:settings-history) ;;
       *) continue ;;
     esac
     class_removes "$_mi" || continue
     step_skipped "${M_STEP[$_mi]}" && continue
     _mp="$(strip_trailing_slash "$(m_path "$_mi")")"
     case $'\n'"$_INDEX_KEPT" in *$'\n'"$_mp"$'\n'*) continue ;; esac
-    if [ -e "$_mp" ] || [ -L "$_mp" ]; then
-      echo "  ERROR: $_mp is still present after uninstall" >&2
-      STEPS_INCOMPLETE+=("read-back: ${M_ID[$_mi]} $_mp still present")
-    else
-      echo "  verified: absent $_mp"
-    fi
+    _older=""
+    [ "${M_ID[$_mi]}" != settings-history ] || _older="$_mp.1"
+    for _rb in "$_mp" ${_older:+"$_older"}; do
+      if [ -e "$_rb" ] || [ -L "$_rb" ]; then
+        echo "  ERROR: $_rb is still present after uninstall" >&2
+        STEPS_INCOMPLETE+=("read-back: ${M_ID[$_mi]} $_rb still present")
+      else
+        echo "  verified: absent $_rb"
+      fi
+    done
   done
   if [ "${#STEPS_INCOMPLETE[@]}" -gt 0 ]; then
     echo "Uninstall INCOMPLETE — read-back found residue:" >&2

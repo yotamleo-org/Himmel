@@ -5,6 +5,15 @@
 # shellcheck disable=SC2329,SC2016,SC2012  # the ranked-entry row helpers are invoked indirectly (rq_until, rq_pass_row)
 set -uo pipefail
 
+PART=a
+if [ "${1:-}" = --part ]; then
+    case "${2:-}" in
+        a|b|c) PART="$2" ;;
+        *) echo "test-suite-semaphore.sh: --part takes a, b or c" >&2; exit 1 ;;
+    esac
+fi
+_part() { [ "$PART" = "$1" ]; }
+
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 # shellcheck source=portable-time.sh
 . "$REPO_ROOT/scripts/lib/portable-time.sh" || exit 1
@@ -73,6 +82,7 @@ stop_holder() {
     wait "$HOLDER" 2>/dev/null || true
 }
 
+if _part a; then
 new_sem
 start_holder "$SEM" one HIMMEL_SUITE_SLOTS=1
 ERR=$(qr "$SEM" HIMMEL_SUITE_SLOTS=1 -- true 2>&1 >/dev/null); RC=$?
@@ -499,7 +509,7 @@ if [ "$SEAM_DIR" = "$SCRATCH/seam" ]; then
 else
     fail "HIMMEL_SUITE_SEMAPHORE_DIR ignored, got [$SEAM_DIR]"
 fi
-
+fi
 
 SQ_LIB="$REPO_ROOT/scripts/lib/suite-semaphore.sh"
 SQ_DRV="$SCRATCH/ranked-waiter.sh"
@@ -1732,6 +1742,7 @@ sq14f() {
 }
 
 echo "== ranked acquire (suite_sem_acquire_ranked) =="
+if _part a; then
 rq_pass_row "SQ1 rank order: A before L, both ranked" sq1
 rq_pass_row "SQ2a queue_order: rank, streak, stale oldest, equal ranks, no side effect" sq2a
 rq_pass_row "SQ2b/SQ2c real aging: A1-A4, then L aged, then A5; streak 1..4 then 0 -" sq2c
@@ -1745,6 +1756,9 @@ rq_control SQ2f commit-before-granted sq2fb "$MUT_EARLY"
 rq_pass_row "SQ2g nobody decides while a live holder is paused" sq2g
 rq_pass_row "SQ2h a slot lost to the inherited reclaim writes nothing" sq2h
 rq_control SQ2h no-owner-recheck sq2h "$MUT_NOCHECK"
+fi
+
+if _part b; then
 sq3c() { sq3_variant c; }
 sq3d() { sq3_variant d; }
 sq3a() { sq3_variant a; }
@@ -1801,7 +1815,9 @@ rq_pass_row "SQ12b a delayed claimant across a prune never reuses a number" sq12
 rq_pass_row "SQ13a a recreated queue falls back" sq13a
 rq_pass_row "SQ13b a recreated queue never touches another attempt's ticket" sq13b
 rq_pass_row "SQ13c a replaced queue while holding degrades and leaves the other ticket" sq13c
+fi
 
+if _part c; then
 HR="$SCRATCH/hint replay"
 mkdir -p "$HR"
 HR_CMD=$(printf 'bash %q' "$HR/retry.sh")
@@ -2565,6 +2581,7 @@ left_guard killed
 find "$d/slot-1.reclaim" -exec touch -t 202001010000 {} +
 left_guard replaced
 if grep -qx new "$d/slot-1.reclaim/claim"; then pass "left guard: a new one in its place stays"; else fail "left guard: a new one in its place stays"; fi
+fi
 
 if [ "$FAILED" -eq 0 ]; then
     echo "OK: all $CASES cases passed"

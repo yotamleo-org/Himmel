@@ -254,7 +254,7 @@ jira_cli_only_verdict() {
     case "$suffix" in
         executeWrite|executeRead|executeDestructive)
             is_wrapper=1
-            wrapped=$(printf '%s' "$input" | jq -r 'if (.tool_input | type) == "object" and (.tool_input.name | type) == "string" then .tool_input.name else empty end') || wrapped=""  # swallow-ok: an unreadable name is denied just below
+            wrapped=$(printf '%s' "$input" | jq -r 'if (.tool_input | type) == "object" and (.tool_input.name | type) == "string" then .tool_input.name else empty end') || wrapped=""
             wrapped="${wrapped//[$' \t\r\n']/}"
             if [ -z "$wrapped" ]; then
                 deny_wrapped jira "$bypass_var" "$suffix has no readable string tool_input.name"
@@ -308,7 +308,7 @@ EOF
         } >&2
         return 2
     fi
-    commands=$(invoke_cli "$cli_bin") || commands=""  # swallow-ok: an unlistable CLI is denied just below
+    commands=$(invoke_cli "$cli_bin") || commands=""
     if [ -z "$commands" ]; then
         {
             printf 'block-backend-tier: refusing MCP call "%s": the Jira CLI at %s did not list its verbs (node missing or CLI broken).\n\n' "$tool_name" "$cli_bin"
@@ -420,7 +420,7 @@ evaluate_service() {
     suffix="${tool_name#"${matched_prefix}"}"
     case "$suffix" in
         executeWrite|executeRead|executeDestructive)
-            wrapped=$(printf '%s' "$input" | jq -r 'if (.tool_input | type) == "object" and (.tool_input.name | type) == "string" then .tool_input.name else empty end') || wrapped=""  # swallow-ok: an unreadable name is denied just below
+            wrapped=$(printf '%s' "$input" | jq -r 'if (.tool_input | type) == "object" and (.tool_input.name | type) == "string" then .tool_input.name else empty end') || wrapped=""
             wrapped="${wrapped//[$' \t\r\n']/}"
             if [ -z "$wrapped" ]; then
                 deny_wrapped "$matched_service" "$bypass_var" "$suffix has no readable string tool_input.name"

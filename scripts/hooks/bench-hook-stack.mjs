@@ -59,8 +59,6 @@ export const SLO_P95_MS = 1000;
 export const MIN_TIMEOUT_HEADROOM = 3;
 
 export const SKIP = [
-  'trigger-cr-on-pr-create.sh',
-  'trigger-cr-on-push.sh',
   'telegram-notification.sh',
   'telegram-session-end.sh',
   'jira-nudge-on-end.sh',

@@ -204,7 +204,6 @@ class StreamFixture(unittest.TestCase):
                         CHIEF_WAIT_STREAM_ADOPT_SEC='2', CHIEF_WAIT_STREAM_REAP_MAX_SEC='3',
                         CHIEF_WAIT_STREAM_KILL_GRACE_SEC='0.2', HOUSEKEEPING_DIGEST_SECS='0',
                         CHIEF_WAIT_FAIL_WAKE='1000', WAIT_SWEEP_SEC='99999',
-                        HIMMEL_FLAG_AUTO_GO=os.environ.get('T4_STREAM_AUTO_GO', '0'), HIMMEL_FLAG_SILENT_GO='0',
                         CHIEF_WAIT_OPERATOR_GRACE_SEC='.2',
                         HIMMEL_TEST_FIXTURE='1')
         self.script('usage', 'echo PROCEED\n')
@@ -217,7 +216,7 @@ class StreamFixture(unittest.TestCase):
                         CHIEF_WAIT_BUDGET=str(self.root / 'off'),
                         WAIT_SWEEP_CMD=str(self.root / 'off'), WAIT_FOCUS_CMD=str(self.root / 'off'),
                         CHIEF_WAIT_DISPATCH=str(self.root / 'absent'))
-        self.env['CHIEF_WAIT_SILENT_GO'] = self.script('silent-off', 'exit 1\n')
+        self.script('silent-off', 'exit 1\n')
         self.env['CHIEF_WAIT_SIZE'] = self.root.joinpath('silent-off').as_posix()
         self.env['CHIEF_WAIT_RMLEASE'] = self.root.joinpath('silent-off').as_posix()
         self.env['CHIEF_WAIT_GH'] = self.root.joinpath('silent-off').as_posix()
@@ -281,6 +280,22 @@ class StreamFixture(unittest.TestCase):
         self.script('tick', f'touch "{entered}"\nn=0\nwhile [ ! -e "{gate}" ] && [ "$n" -lt 600 ]; do sleep .1; n=$((n + 1)); done\n'
                     'echo "TICK workers=0 livestate=0 prs=none tails=none acts=none workerset=0 board=ok tracker=ok denials=0 capacity=FULL"\n')
         return entered, gate
+
+    def hand_over_busy(self, env, entered, before=lambda: None):
+        clock, begun = self.root / 'clock', time.monotonic()
+
+        def set_clock(at):
+            tmp = self.root / 'clock.tmp'
+            tmp.write_text(str(at))
+            os.replace(tmp, clock)
+        set_clock(begun)
+        p, out = self.start(env=dict(env, CHIEF_WAIT_STREAM_TEST_CLOCK=str(clock)))
+        self.until(entered.exists, seconds=20)
+        before()
+        set_clock(max(time.monotonic(), begun + float(env['CHIEF_WAIT_STREAM_HARD_SEC']) + .1))
+        self.assertEqual(p.wait(timeout=30 * load_scale()), 0)
+        self.assertIn('child=busy', out.read_text())
+        return p, out
 
     def wake_rows(self):
         return [l for l in self.path('wakes').read_text().splitlines() if l.startswith('W\t')]
@@ -398,7 +413,7 @@ class Stream(StreamFixture):
             self.fail('the stream armed: ' + out.read_text())
         self.assertEqual(code, 2)
         self.assertIn('STREAM-REFUSED no-worker-wakes', out.read_text())
-        for name in ('worker-doc-missing', 'worker-ready', 'worker-blocked', 'worker-finding', 'drop --stream'):
+        for name in ('worker-doc-missing', 'worker-blocked', 'worker-finding', 'drop --stream'):
             self.assertIn(name, out.read_text())
         self.assertFalse(self.path('stream').exists())
         self.assertFalse(self.path('stream.lock').exists())
@@ -523,11 +538,7 @@ echo 'HANDLED close-wrapped'
     def test_busy_handoff_adoption_preserves_identity_and_safe_clock(self):
         entered, gate = self.gated_tick()
         env = dict(self.env, CHIEF_WAIT_STREAM_SOFT_SEC='.3', CHIEF_WAIT_STREAM_HARD_SEC='1')
-        p, out = self.start(env=env)
-        self.assertEqual(p.wait(timeout=5 * load_scale()), 0)
-        self.assertIn('child=busy', out.read_text())
-        self.until(entered.exists)
-        self.until(lambda: self.state().get('child', '0') != '0')
+        self.hand_over_busy(env, entered)
         before = self.state()
         again, adopted = self.start()
         self.until(lambda: self.state().get('sup') == str(again.pid) and self.state().get('child', '0') != '0')
@@ -955,21 +966,20 @@ echo 'HANDLED close-wrapped'
         self.stop(p)
 
     def test_watchdog_bounds_unadopted_busy_child_and_replays_hang_once(self):
-        self.script('tick', 'sleep 4\n')
+        entered, gate = self.gated_tick()
         env = dict(self.env, CHIEF_WAIT_STREAM_SOFT_SEC='.2', CHIEF_WAIT_STREAM_HARD_SEC='.6',
                    CHIEF_WAIT_STREAM_ADOPT_SEC='0.001', CHIEF_WAIT_STREAM_REAP_MAX_SEC='1')
-        p, out = self.start(env=env)
-        self.assertEqual(p.wait(timeout=4), 0)
-        self.assertIn('child=busy', out.read_text())
-        child = self.state()['child']
-        for fd in Path(f'/proc/{child}/fd').glob('*'):
-            try:
-                self.assertNotEqual(os.readlink(fd), str(self.path('stream.lock')))
-            except FileNotFoundError:
-                pass
-        self.until(lambda: self.path('stream.hung').exists(), seconds=4)
+
+        def child_holds_no_lock():
+            for fd in Path(f"/proc/{self.state()['child']}/fd").glob('*'):
+                try:
+                    self.assertNotEqual(os.readlink(fd), str(self.path('stream.lock')))
+                except FileNotFoundError:
+                    pass
+        self.hand_over_busy(env, entered, before=child_holds_no_lock)
+        self.until(lambda: self.path('stream.hung').exists(), seconds=20)
         again, replay = self.start()
-        self.assertEqual(again.wait(timeout=4), 1)
+        self.assertEqual(again.wait(timeout=30 * load_scale()), 1)
         self.assertIn('waiter-error kind=hung', replay.read_text())
         self.assertFalse(self.path('stream.hung').exists())
         self.script('tick', 'exit 1\n')
@@ -1027,9 +1037,7 @@ echo 'HANDLED close-wrapped'
         entered, gate = self.gated_tick()
         env = dict(self.env, CHIEF_WAIT_STREAM_SOFT_SEC='.3', CHIEF_WAIT_STREAM_HARD_SEC='1',
                    CHIEF_WAIT_STREAM_ADOPT_SEC='120', CHIEF_WAIT_STREAM_REAP_MAX_SEC='240')
-        p, out = self.start(env=env)
-        self.until(entered.exists, seconds=20)
-        self.assertEqual(p.wait(timeout=30), 0)
+        p, out = self.hand_over_busy(env, entered)
         self.assertIn('REARM since=0 wakes=0 child=busy', out.read_text())
         child = self.state()['child']
         self.path('stop').touch()
@@ -1057,10 +1065,7 @@ echo 'HANDLED close-wrapped'
         entered, gate = self.gated_tick()
         env = dict(self.env, CHIEF_WAIT_STREAM_SOFT_SEC='.3', CHIEF_WAIT_STREAM_HARD_SEC='1',
                    CHIEF_WAIT_STREAM_ADOPT_SEC='120', CHIEF_WAIT_STREAM_REAP_MAX_SEC='240')
-        first, out = self.start(env=env)
-        self.until(entered.exists, seconds=20)
-        self.assertEqual(first.wait(timeout=30), 0)
-        self.assertIn('child=busy', out.read_text())
+        self.hand_over_busy(env, entered)
         child = self.state()['child']
         again, answer = self.driven('adopted', TICK_GATE=str(gate), CHIEF_WAIT_STREAM_ADOPT_SEC='120',
                                     CHIEF_WAIT_STREAM_REAP_MAX_SEC='240')
@@ -1077,12 +1082,9 @@ echo 'HANDLED close-wrapped'
         entered, gate = self.gated_tick()
         env = self.unsampleable_sleep_env(CHIEF_WAIT_STREAM_SOFT_SEC='.3', CHIEF_WAIT_STREAM_HARD_SEC='1',
                                           CHIEF_WAIT_STREAM_ADOPT_SEC='.5', CHIEF_WAIT_STREAM_REAP_MAX_SEC='120')
-        p, out = self.start(env=env)
-        self.until(entered.exists, seconds=20)
-        self.assertEqual(p.wait(timeout=30), 0)
-        self.assertIn('child=busy', out.read_text())
+        self.hand_over_busy(env, entered)
         child = self.state()['child']
-        self.until(lambda: time.time() > float(self.state()['handoff']) + 2, seconds=20)
+        self.until(lambda: self.path('reap').exists(), seconds=20)
         self.assertFalse(self.gone(child), 'the busy child was ended inside its step')
         self.assertFalse(self.path('stop').exists())
         gate.touch()
@@ -1096,9 +1098,7 @@ echo 'HANDLED close-wrapped'
         entered, gate = self.gated_tick()
         env = self.unsampleable_sleep_env(CHIEF_WAIT_STREAM_SOFT_SEC='.3', CHIEF_WAIT_STREAM_HARD_SEC='1',
                                           CHIEF_WAIT_STREAM_ADOPT_SEC='.5', CHIEF_WAIT_STREAM_REAP_MAX_SEC='120')
-        p, out = self.start(env=env)
-        self.until(entered.exists, seconds=20)
-        self.assertEqual(p.wait(timeout=30), 0)
+        self.hand_over_busy(env, entered)
         child, dog = self.state()['child'], int(self.state()['dog'])
         self.until(lambda: self.path('reap').exists(), seconds=20)
         self.assertFalse(self.path('stop').exists())
@@ -1593,7 +1593,7 @@ class StreamBounds(StreamFixture):
         self.assertFalse(Path(str(inbox) + '.wait.stream.hung').exists())
 
 
-GO_AUDIT_EVENT = r'''line=$(cat)
+RELAY_AUDIT_EVENT = r'''line=$(cat)
 echo "$(date +%s.%N) $line" >> "$TEST_ROOT/events"
 label=${line%% *}
 [ ! -e "$TEST_ROOT/slow-$label" ] || exec sleep "$(cat "$TEST_ROOT/slow-$label")"
@@ -1601,8 +1601,8 @@ case "$line" in
 *\ READY\ *)
     set -- $(printf '%s\n' "$line" | sed -nE 's/.* READY #?([0-9]+) ([0-9a-f]{40}).*/\1 \2/p')
     [ -n "${2:-}" ] || { echo 'ESCALATE marker-READY'; exit 10; }
-    if ! grep -qx "GO-SENT $1 $2" "$TEST_ROOT/audit" 2>/dev/null; then echo "GO-SENT $1 $2" >> "$TEST_ROOT/audit"; fi
-    echo 'HANDLED auto-go'; exit 0;;
+    if ! grep -qx "RELAYED $1 $2" "$TEST_ROOT/audit" 2>/dev/null; then echo "RELAYED $1 $2" >> "$TEST_ROOT/audit"; fi
+    echo 'HANDLED relayed'; exit 0;;
 *)
     if [ -e "$TEST_ROOT/refuse-cleanup" ]; then echo 'ESCALATE wrap-merged-failed rc=4 worker still alive'; exit 10; fi
     echo 'HANDLED wrap-merged'; exit 0;;
@@ -1612,21 +1612,21 @@ esac
 REFUSAL_EVENT = r'''line=$(cat)
 echo "$(date +%s.%N) $line" >> "$TEST_ROOT/events"
 case "$line" in
-*\ READY\ *) echo 'HANDLED auto-go'; exit 0;;
+*\ READY\ *) echo 'HANDLED relayed'; exit 0;;
 *) cat "$TEST_ROOT/refusal"; exit 10;;
 esac
 '''
 
 
 class StackedWorker(StreamFixture):
-    """Stacked-series and returning-worker service rows, with auto_go ON (the production setting of the relay)."""
+    """Stacked-series and returning-worker service rows."""
     H = {n: str(n) * 40 for n in range(1, 10)}
 
     def setUp(self):
         super().setUp()
-        self.env.update(HIMMEL_FLAG_AUTO_GO='1', CHIEF_WAIT_SERVICE_RETRY_SEC='1',
+        self.env.update(CHIEF_WAIT_SERVICE_RETRY_SEC='1',
                         CHIEF_WAIT_STREAM_MAX_PER_MIN='100', CHIEF_WAIT_STREAM_REPEAT_SEC='0.001')
-        self.env['CHIEF_WAIT_WORKER_EVENT'] = self.script('event', GO_AUDIT_EVENT)
+        self.env['CHIEF_WAIT_WORKER_EVENT'] = self.script('event', RELAY_AUDIT_EVENT)
 
     def worker(self, label, *lines):
         doc = self.root / f'{label}.md'
@@ -1675,7 +1675,7 @@ class StackedWorker(StreamFixture):
         self.stop(p)
         self.assertEqual([text for _, text in self.events()],
                          [f'N1 READY #1 {self.H[1]}', 'N1 MERGED #1', f'N1 READY #2 {self.H[2]}'])
-        self.assertEqual(self.audit(), [f'GO-SENT 1 {self.H[1]}', f'GO-SENT 2 {self.H[2]}'])
+        self.assertEqual(self.audit(), [f'RELAYED 1 {self.H[1]}', f'RELAYED 2 {self.H[2]}'])
 
     def test_a_refused_cleanup_is_retried_on_the_backoff_and_never_hides_the_next_ready(self):
         (self.root / 'refuse-cleanup').touch()
@@ -1693,7 +1693,7 @@ class StackedWorker(StreamFixture):
         time.sleep(2.2)
         self.assertEqual(len(self.seen('N1 MERGED #1')), settled, 'a superseded MERGED is not retried')
         self.stop(p)
-        self.assertEqual(self.audit(), [f'GO-SENT 1 {self.H[1]}', f'GO-SENT 2 {self.H[2]}'])
+        self.assertEqual(self.audit(), [f'RELAYED 1 {self.H[1]}', f'RELAYED 2 {self.H[2]}'])
 
     def test_a_label_returning_with_a_shorter_document_gets_its_unhandled_ready_relayed(self):
         self.worker('N1', *[f'- 09:{n:02d} LIVE step {n}' for n in range(37)], self.ready('N1', 1))
@@ -1708,7 +1708,7 @@ class StackedWorker(StreamFixture):
         self.until(lambda: self.seen(f'N1 READY #9 {self.H[9]}'), seconds=8)
         time.sleep(.6)
         self.stop(p)
-        self.assertEqual(self.audit(), [f'GO-SENT 1 {self.H[1]}', f'GO-SENT 9 {self.H[9]}'])
+        self.assertEqual(self.audit(), [f'RELAYED 1 {self.H[1]}', f'RELAYED 9 {self.H[9]}'])
         self.assertEqual(len(self.seen('N1 READY #9')), 1)
 
     def test_a_label_returning_with_a_longer_different_document_gets_its_unhandled_ready_relayed(self):
@@ -1724,7 +1724,7 @@ class StackedWorker(StreamFixture):
         self.until(lambda: self.seen(f'N1 READY #9 {self.H[9]}'), seconds=8)
         time.sleep(.6)
         self.stop(p)
-        self.assertEqual(self.audit(), [f'GO-SENT 1 {self.H[1]}', f'GO-SENT 9 {self.H[9]}'])
+        self.assertEqual(self.audit(), [f'RELAYED 1 {self.H[1]}', f'RELAYED 9 {self.H[9]}'])
         self.assertEqual(len(self.seen('N1 READY #9')), 1)
 
     def test_a_torn_read_ending_at_a_handled_merged_never_relays_a_ready_twice(self):
@@ -1743,7 +1743,7 @@ class StackedWorker(StreamFixture):
         time.sleep(1.0)
         self.stop(p)
         self.assertEqual(len(self.seen('N1 READY #2')), 1)
-        self.assertEqual(self.audit(), [f'GO-SENT 1 {self.H[1]}', f'GO-SENT 2 {self.H[2]}'])
+        self.assertEqual(self.audit(), [f'RELAYED 1 {self.H[1]}', f'RELAYED 2 {self.H[2]}'])
         self.assertTrue(torn.exists())
 
     def test_a_refused_cleanup_is_retried_on_a_growing_ladder_and_holds_at_the_top(self):
@@ -1921,7 +1921,7 @@ class StackedWorker(StreamFixture):
         self.assertLess(gap, 4.0, 'and is served right after it, not after another full tick')
         self.stop(p)
         self.assertEqual(len(self.seen('N1 WRAPPED')), 1)
-        self.assertEqual(self.audit(), [f'GO-SENT 2 {self.H[2]}'])
+        self.assertEqual(self.audit(), [f'RELAYED 2 {self.H[2]}'])
 
     def test_cleanup_beyond_its_bound_is_killed_reported_once_and_does_not_starve_peers(self):
         shim = self.root / 'shim'
@@ -1945,7 +1945,7 @@ class StackedWorker(StreamFixture):
         self.stop(p)
         self.assertEqual(out.read_text().count('relay-timeout N1'), 1)
         self.assertEqual(len(self.seen('N1 WRAPPED')), 1, 'a bounded-out cleanup is reported, not rerun')
-        self.assertEqual(self.audit(), [f'GO-SENT 2 {self.H[2]}'])
+        self.assertEqual(self.audit(), [f'RELAYED 2 {self.H[2]}'])
 
     def test_successor_chief_replays_each_worker_once_through_the_relay(self):
         self.worker('N1', self.ready('N1', 1))
@@ -1954,7 +1954,7 @@ class StackedWorker(StreamFixture):
         p, _ = self.start()
         self.until(lambda: self.seen(f'N1 READY #1 {self.H[1]}') and self.seen(f'N2 READY #2 {self.H[2]}'))
         self.stop(p)
-        self.assertEqual(self.audit(), [f'GO-SENT 1 {self.H[1]}', f'GO-SENT 2 {self.H[2]}'])
+        self.assertEqual(self.audit(), [f'RELAYED 1 {self.H[1]}', f'RELAYED 2 {self.H[2]}'])
         self.add('N2', self.ready('N2', 3))
         successor = self.root / 'consoles/chief-b.md'
         successor.touch()
@@ -1974,8 +1974,8 @@ class StackedWorker(StreamFixture):
         self.assertEqual(len(self.seen(f'N1 READY #1 {self.H[1]}')), 2)
         self.assertEqual(len(self.seen(f'N2 READY #2 {self.H[2]}')), 1)
         self.assertEqual(len(self.seen(f'N2 READY #3 {self.H[3]}')), 1)
-        self.assertEqual(self.audit(), [f'GO-SENT 1 {self.H[1]}', f'GO-SENT 2 {self.H[2]}',
-                                        f'GO-SENT 3 {self.H[3]}'])
+        self.assertEqual(self.audit(), [f'RELAYED 1 {self.H[1]}', f'RELAYED 2 {self.H[2]}',
+                                        f'RELAYED 3 {self.H[3]}'])
         self.assertEqual(output.read_text().count('succession complete'), 1)
 
     def test_the_successor_replay_leaves_no_writer_behind_for_tearDown_on_two_runs(self):
@@ -2145,7 +2145,7 @@ class StackedWorker(StreamFixture):
         time.sleep(1.5)
         self.stop(p)
         self.assertEqual(self.wake_text().count(f'WAKE t3-relay ask-ready {self.ASK}'), 1, self.wake_text())
-        self.assertEqual(self.events(), [], 'worker-event (and so auto-go) was called for an ask row')
+        self.assertEqual(self.events(), [], 'worker-event was called for an ask row')
         self.assertEqual(self.audit(), [])
 
     def test_a_blocked_resolve_on_an_ask_row_wakes_ask_resolve_and_no_resolve_wake(self):
@@ -2180,9 +2180,9 @@ class IdlePoll(StreamFixture):
         (shim / 'sleep').write_text(f'#!/bin/sh\necho "$(date +%s.%N) $1" >> "$TEST_ROOT/sleeps"\nexec {shutil.which("sleep")} "$@"\n')
         (shim / 'sleep').chmod(0o755)
         self.env['PATH'] = f'{shim}:{self.env["PATH"]}'
-        self.env.update(HIMMEL_FLAG_AUTO_GO='1', CHIEF_WAIT_POLL_SEC='0.05', CHIEF_WAIT_IDLE_POLL_SEC='0.5',
+        self.env.update(CHIEF_WAIT_POLL_SEC='0.05', CHIEF_WAIT_IDLE_POLL_SEC='0.5',
                         CHIEF_WAIT_IDLE_PASSES='5')
-        self.env['CHIEF_WAIT_WORKER_EVENT'] = self.script('event', 'echo "$(date +%s.%N)" >> "$TEST_ROOT/events"\ncat > /dev/null\necho HANDLED auto-go\n')
+        self.env['CHIEF_WAIT_WORKER_EVENT'] = self.script('event', 'echo "$(date +%s.%N)" >> "$TEST_ROOT/events"\ncat > /dev/null\necho HANDLED relayed\n')
         self.doc1 = self.root / 'N1.md'
         self.doc1.write_text('# N1\n## Results\n- 09:00 LIVE start\n')
         self.fleet.write_text(json.dumps(dict(workers=[dict(label='N1', doc=str(self.doc1))])))
@@ -2245,7 +2245,7 @@ class IdlePoll(StreamFixture):
     def test_the_poll_backs_off_in_handover_mode_after_an_event(self):
         marker = self.inbox.parent / (self.inbox.name + '.handover')
         self.env['CHIEF_WAIT_WORKER_EVENT'] = self.script(
-            'event', f'echo "$(date +%s.%N)" >> "$TEST_ROOT/events"\ncat > /dev/null\ntouch "{marker}"\necho HANDLED auto-go\n')
+            'event', f'echo "$(date +%s.%N)" >> "$TEST_ROOT/events"\ncat > /dev/null\ntouch "{marker}"\necho HANDLED relayed\n')
         p, _ = self.start()
         self.until(self.slow(2))
         self.post_ready()

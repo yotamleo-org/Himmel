@@ -41,7 +41,6 @@
     { "name": "worktree", "source": ".claude/commands/worktree.md", "share": "generated", "antigravity": true },
     { "name": "no-comments", "source": ".claude/skills/no-comments/SKILL.md", "share": "claude-only", "reason": "claude-tool", "why": "its review step spawns the comment-sicko agent with the Agent tool" },
     { "name": "technical-writing", "source": ".claude/skills/technical-writing/SKILL.md", "share": "generated", "antigravity": false, "why": "listing room" },
-    { "name": "test-audit", "source": ".claude/skills/test-audit/SKILL.md", "share": "generated", "antigravity": true },
     { "name": "unslop-prose", "source": ".claude/skills/unslop/SKILL.md", "share": "generated", "antigravity": false, "why": "listing room" },
     { "name": "writing-for-agents", "source": ".claude/skills/writing-for-agents/SKILL.md", "share": "generated", "antigravity": false, "why": "listing room" },
     { "name": "handover", "source": "marketplace/plugins/handover/skills/handover/SKILL.md", "share": "generated", "antigravity": true, "description": "Handover: new epic/task, wrap up, status, log a bug, lessons, init, resume. Use to start, wrap or resume tracked work." },
