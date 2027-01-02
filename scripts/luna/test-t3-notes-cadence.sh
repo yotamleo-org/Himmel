@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # test-t3-notes-cadence.sh — every T3 Code thread that finished a turn leaves one note in the vault, whichever agent did the work.
+# Promise: a turn of any agent in T3 Code leaves one scanned note, and a private folder, a sub-agent or an unconnected project leaves none.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -11,7 +12,7 @@ fail() { echo "FAIL $1"; FAILED=1; }
 check() { local rc=$?; if [ "$rc" -eq 0 ]; then pass "$1"; else fail "$1"; fi; }
 
 command -v gitleaks >/dev/null 2>&1 || export PATH="$ROOT/scripts/hooks/testdata/scanner:$PATH"
-TMP="$(mktemp -d "${TMPDIR:-/tmp}/t3-notes.XXXXXX")" || exit 1
+TMP="$(mktemp -d -t t3-notes.XXXXXX)" || exit 1
 TMP="$(cd "$TMP" && pwd -P)"
 trap 'rm -rf "$TMP"' EXIT
 export HOME="$TMP/home" GIT_CONFIG_GLOBAL="$TMP/gitconfig" GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid
@@ -41,11 +42,11 @@ fi
 EOF
 chmod +x "$TMP/bin/crontab" "$TMP/bin/t3"
 
-project() { # <name> <vault or ""> -> a repository with one commit, connected to the vault
+project() {
     mkdir -p "$TMP/$1/.claude" && git init -q -b main "$TMP/$1" && git -C "$TMP/$1" commit -q --allow-empty -m "chore: start"
     [ -z "$2" ] || jq -n --arg v "$2" '{env:{LUNA_VAULT_PATH:$v}}' > "$TMP/$1/.claude/settings.local.json"
 }
-thread() { # <project> <thread id> <run> <status> <agent> <reply> [worktree]
+thread() {
     local list now
     list="$TMP/t3/list-$(printf %s "$TMP/$1" | tr / _).json"
     now="$(date -u +%Y-%m-%dT%H:%M:%S.999Z)"
@@ -108,7 +109,7 @@ PATH="$TMP/noscan:$PATH" run
 [ "$RC" -eq 1 ] && [ -z "$(note_with "Written after the scan works.")" ]; check "e: without a working secret scan nothing is saved, and the run says so"
 run; [ "$RC" -eq 0 ] && [ -n "$(note_with "Written after the scan works.")" ]; check "e: the next run saves it"
 
-hook() { # <session id> <first line of the transcript> -> what the agent's own hook does in the game project
+hook() {
     { printf '%s\n' "$2"; printf '{"timestamp":"2026-06-17T00:00:00Z","message":{"role":"assistant","content":[{"type":"text","text":"own hook %s"}]}}\n' "$1"; } > "$TMP/$1.jsonl"
     jq -n --arg s "$1" --arg t "$TMP/$1.jsonl" --arg c "$TMP/game" '{hook_event_name:"SessionEnd",session_id:$s,transcript_path:$t,cwd:$c}' |
         CLAUDE_PROJECT_DIR="$TMP/game" LUNA_VAULT_PATH="$V" bash "$HOOK" >/dev/null 2>&1

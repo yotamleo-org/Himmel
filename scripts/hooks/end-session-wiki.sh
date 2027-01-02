@@ -347,14 +347,19 @@ done
 
 t3_job_reads_it() {
     local starter main list="$HOME/.himmel/state/t3-session-notes/covered"
-    [ -n "$(find "$list" -mmin -60 2>/dev/null)" ] || return 1
+    [ -f "$list" ] && [ -n "$(find "$list" -mmin -60)" ] || return 1
     if [ "${CLAUDE_CODE_ENTRYPOINT:-}" != t3-code ]; then
-        starter="$(head -n 1 "$TRANSCRIPT_PATH" 2>/dev/null | jq -r '.payload.originator? // empty' 2>/dev/null)"
+        [ -r "$TRANSCRIPT_PATH" ] || return 1
+        starter="$(head -n 1 "$TRANSCRIPT_PATH" | jq -Rr 'fromjson? | .payload?.originator? // empty')"
         [ "$starter" = "T3 Code" ] || return 1
     fi
-    main="$(git -C "$SESSION_CWD" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || main=""
-    main="${main%/.git}"
-    main="$(CDPATH='' cd -P -- "${main:-$SESSION_CWD}" 2>/dev/null && pwd)" || return 1
+    main="$SESSION_CWD"
+    if git -C "$SESSION_CWD" rev-parse --git-dir >/dev/null 2>&1; then
+        main="$(git -C "$SESSION_CWD" rev-parse --path-format=absolute --git-common-dir)" || return 1
+        main="${main%/.git}"
+    fi
+    [ -d "$main" ] || return 1
+    main="$(CDPATH='' cd -P -- "$main" && pwd)" || return 1
     grep -qxF -- "$main" "$list"
 }
 if t3_job_reads_it; then

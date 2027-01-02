@@ -20,8 +20,8 @@ STATE_DIR="${HOME:-}/.himmel/state/t3-session-notes"
 
 resolve_primary() {
     local common
-    common="$(git -C "$SCRIPT_DIR" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || return 1
-    (cd "$(dirname "$common")" 2>/dev/null && pwd)
+    common="$(git -C "$SCRIPT_DIR" rev-parse --path-format=absolute --git-common-dir)" || return 1
+    (cd "$(dirname "$common")" && pwd)
 }
 
 cron_read() {
