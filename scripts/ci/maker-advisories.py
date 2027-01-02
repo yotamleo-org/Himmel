@@ -237,6 +237,13 @@ def place(line):
     return line.split(" | ")[0], LINK.search(line)[1]
 
 
+def unchecked(line, failed):
+    """True when this run could not look at the maker or the folder of an old line."""
+    names = line.split(" | ")[0].split(", ")
+    maker = line.split("https://github.com/")[1].split("/security/")[0]
+    return any(f" ({maker}): " in text or text.startswith(tuple(f"{name}/" for name in names)) for text in failed)
+
+
 def keep_issue(lines, failed):
     asked = gh("issue", "list", "--app", "github-actions", "--label", LABEL, "--state", "open",
                "--limit", "1", "--json", "number,body")
@@ -251,9 +258,8 @@ def keep_issue(lines, failed):
         return True
     before = is_open[0]["body"].replace("\r\n", "\n").strip() if issue else ""
     told = [line[2:-2] for line in before.split("\n") if LINK.search(line)]
-    if failed:
-        here = {place(line) for line in lines}
-        lines = lines + [line for line in told if place(line) not in here]
+    here = {place(line) for line in lines}
+    lines = lines + [line for line in told if place(line) not in here and unchecked(line, failed)]
     body = "\n".join([
         "| What | Severity | Advisory | We carry | Affected | First fixed | Reaches us |",
         "|---|---|---|---|---|---|---|",

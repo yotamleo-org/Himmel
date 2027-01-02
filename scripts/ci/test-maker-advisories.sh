@@ -190,10 +190,15 @@ echo 'Copied from somewhere.' > "$HUD/VENDORED.md"
 ask
 yes "a carried folder that names no maker is reported" '[ "$rc" = 1 ] && grep -q "^not checked: marketplace/plugins/claude-hud/VENDORED.md: names no maker" "$W/out"'
 yes "with something not checked and nothing new, the same issue says so" '[ "$rc" = 1 ] && [ "$(writes edit.7)" = 1 ] && [ "$(writes create)" = 0 ] && grep -q "Not checked: marketplace" "$W/writes"'
-jq '.[0].body |= (gsub("GHSA-25hg-g83m-4w35"; "GHSA-aaaa-bbbb-cccc") | gsub("claude-hud[^|]* \\| high \\| https://github.com/jarrodwatts/claude-hud/security/advisories/GHSA-aaaa"; "other | high | https://github.com/some/other/security/advisories/GHSA-aaaa"))' "$W/open" > "$W/open.new"
-mv "$W/open.new" "$W/open"
+row() { printf '| %s | high | https://github.com/%s/security/advisories/%s | 1.0 | `< 2` | `2` | yes |\n' "$1" "$2" "$3"; }
+{ row other some/other GHSA-aaaa-bbbb-cccc; row claude-hud jarrodwatts/claude-hud GHSA-dddd-eeee-ffff; row marketplace/plugins/claude-hud old/maker GHSA-gggg-hhhh-jjjj; } > "$W/body"
+still_open
+jq '.entries += [{name: "other", tracked_repo: "some/other", pinned_commit: "1.0"}]' "$R/scripts/upstreams.json" > "$W/upstreams"
+mv "$W/upstreams" "$R/scripts/upstreams.json"
+touch "$W/answers/some_other" "$W/answers/some_other.fails"
 ask
-yes "a fresh issue keeps the faults of a maker that was not checked" '[ "$rc" = 1 ] && [ "$(writes create)" = 1 ] && [ "$(writes close.7)" = 1 ] && grep -q "^| other | high | .*GHSA-aaaa-bbbb-cccc" "$W/body" && grep -q GHSA-25hg "$W/body"'
+yes "a fresh issue keeps the faults of a maker and of a folder that were not checked" '[ "$rc" = 1 ] && [ "$(writes create)" = 1 ] && [ "$(writes close.7)" = 1 ] && grep -q "^| other | high | .*GHSA-aaaa-bbbb-cccc" "$W/body" && grep -q GHSA-gggg-hhhh-jjjj "$W/body" && grep -q GHSA-25hg "$W/body"'
+yes "and drops the one of a maker that answered and names it no more" '! grep -q GHSA-dddd-eeee-ffff "$W/body"'
 
 [ "$fails" -eq 0 ] || { echo "$fails check(s) failed"; exit 1; }
 echo "all cases passed"
