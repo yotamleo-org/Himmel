@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# selector: tree-scan
 # Unit test for scripts/lib/doc-guard-map.sh (dgm_rows). Exit 0 if all pass.
 set -uo pipefail
 LIB="$(cd "$(dirname "$0")" && pwd)/doc-guard-map.sh"
