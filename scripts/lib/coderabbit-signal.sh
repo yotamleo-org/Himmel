@@ -104,7 +104,7 @@ cr_signal_rate_limit() {
     case "$pr" in *[!0-9]*) return 1 ;; esac
 
     desc=$(cr_signal_description "$owner" "$name" "$sha") || return 1
-    if grep -qiE 'rate.?limit' <<<"$desc"; then
+    if grep -qiE 'rate.?limit' < <(printf '%s' "$desc"); then
         printf 'rate_limited\n'; return 0
     fi
 

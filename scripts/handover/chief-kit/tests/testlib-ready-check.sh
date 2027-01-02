@@ -329,7 +329,7 @@ success|shell-unit (ubuntu-latest)}" \
     "api repos/${STUB_NWO:-acme/repo}/commits/${STUB_HEAD:-no-head}/check-runs?check_name=CodeRabbit"*) printf '{"check_runs":[]}\n' ;;
     "api repos/${STUB_NWO:-acme/repo}/commits/${STUB_HEAD:-no-head}/statuses"*)
         # check 15: the CodeRabbit commit status of THIS repo and head only; STUB_CR_DESC unset = unreadable
-        [ -z "${STUB_CR_SLEEP:-}" ] || sleep 40
+        [ -z "${STUB_CR_SLEEP:-}" ] || { echo begun >> "$STUB_CR_SLEEP"; sleep 40; echo ended >> "$STUB_CR_SLEEP"; }
         [ -z "${STUB_CR_STATUSES:-}" ] || { printf '%s\n' "$STUB_CR_STATUSES"; exit 0; }
         [ -n "${STUB_CR_DESC+x}" ] || exit 1
         jq -n --arg d "$STUB_CR_DESC" --arg st "${STUB_CR_STATE:-success}" '[{context:"CodeRabbit",state:$st,description:$d,created_at:"2026-11-02T18:44:07Z",creator:{id:136622811,login:"coderabbitai[bot]",type:"Bot"}}]' ;;
