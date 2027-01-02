@@ -3,6 +3,7 @@
 # enough to be trusted, and say so LOUDLY when it is not.
 # Exit: 0 fresh, 1 usage, 2 no qmd, 3 stale, 4 incomplete, 5 both, 6 status unreadable, 7 status failed, 8 required collection absent, 9 collection shrunk.
 set -euo pipefail
+if ! { [ -r "${BASH_SOURCE[0]%/*}/../hooks/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/../hooks/lib/hook-jq.sh"; } 2>/dev/null; then echo "qmd-staleness: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 
 MAX_AGE_HOURS=36
 QUIET=0

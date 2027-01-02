@@ -68,8 +68,9 @@ if [ -n "$ci_hours" ]; then
   trap 'rm -rf "$got"' EXIT
   since="$(date -u -d "$ci_hours hours ago" +%Y-%m-%dT%H:%M:%SZ)"
   not_cancelled_or_skipped_ids='.[] | select(.event != "pull_request" and .conclusion != "cancelled" and .conclusion != "skipped") | .databaseId'
-  if ci_ids="$(gh run list --workflow ci.yml --branch main --status completed --created ">=$since" --limit 500 --json databaseId,conclusion,event --jq "$not_cancelled_or_skipped_ids")"; then
-    for id in $ci_ids; do
+  recent() { gh run list --workflow ci.yml --status completed --created ">=$since" --json databaseId,conclusion,event --jq "$not_cancelled_or_skipped_ids" "$@"; }
+  if main_ids="$(recent --branch main --limit 500)" && queue_ids="$(recent --event merge_group --limit 50)"; then
+    for id in $(printf '%s\n' "$main_ids" "$queue_ids" | sort -u); do
       mkdir -p "$got/$id"
       if names="$(gh api "repos/{owner}/{repo}/actions/runs/$id/artifacts?per_page=100" --paginate --jq '.artifacts[].name')" &&
         { ! grep -q '^cap-alerts-' <<< "$names" || gh run download "$id" --pattern 'cap-alerts-*' --dir "$got/$id" > /dev/null; } &&
