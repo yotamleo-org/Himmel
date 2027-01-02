@@ -315,7 +315,7 @@ c138_git init -q -b main; c138_git commit -q --allow-empty -m one; c138_git comm
 c138_git update-ref refs/remotes/origin/main HEAD; c138_git reset -q --hard HEAD~1
 c138_git rev-parse HEAD > "$PMR_STATE/qmd_head_sha"
 c138_row() (
-    REPO_ROOT="$c138_repo"
+    REPO_ROOT="$c138_repo" SELF_DIR="$ROOT/scripts"
     emit() { printf '%s\n' "$*"; }
     . "$ROOT/scripts/lib/doctor-luna-checks.sh" && luna_check_index_freshness
 )
