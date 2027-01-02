@@ -951,6 +951,7 @@ cp_crgate_deps "$RED_NOTB_ROOT/scripts/lib"
 cp "$SCRIPT_DIR/../lib/ci-green-gate.sh" "$RED_NOTB_ROOT/scripts/lib/ci-green-gate.sh"
 cp "$SCRIPT_DIR/../lib/handover-path.sh" "$RED_NOTB_ROOT/scripts/lib/handover-path.sh"
 cp "$SCRIPT_DIR/../lib/go-gate.sh" "$RED_NOTB_ROOT/scripts/lib/go-gate.sh"
+printf 'go_gate() { return 0; }\ngo_mac() { :; }\n' >> "$RED_NOTB_ROOT/scripts/lib/go-gate.sh"
 cp "$SCRIPT_DIR/../lib/timeout-bin.sh" "$RED_NOTB_ROOT/scripts/lib/timeout-bin.sh"
 cp "$SCRIPT_DIR/fixtures/red-control/block-unresolved-cr-merge.pre-gen2.sh" \
     "$RED_NOTB_ROOT/scripts/hooks/block-unresolved-cr-merge.sh"
@@ -1158,7 +1159,6 @@ export HANDOVER_DIR="$GOROOT"
 mkdir -p "$HK/scripts/handover/chief-kit"
 cp -R "$SCRIPT_DIR/../lib" "$HK/scripts/lib"
 cp_crgate_deps "$HK/scripts/lib"
-: > "$HK/scripts/handover/chief-kit/chief-wait.sh"
 printf '#!/usr/bin/env bash\necho called >> "%s"\n' "$HKLOG" > "$HK/scripts/handover/chief-kit/current-base-interaction.sh"
 git -C "$HK" init -q
 git -C "$HK" remote add origin https://github.com/o/r.git
@@ -1172,6 +1172,12 @@ hk_err_has() {
 hk_err_lacks() {
     if grep -q -- "$2" "$TMP/err-$1"; then fail=$((fail+1)); echo "FAIL $1: stderr has '$2': $(cat "$TMP/err-$1")"; else pass=$((pass+1)); echo "ok   $1-omits-$2"; fi
 }
+
+: > "$HK/scripts/handover/chief-kit/chief-wait.sh"
+hk_phase shadow
+HIMMEL_REPO="$HK" GH_STUB_MODE=clean t HK0-a-whole-kit-refuses-in-shadow-too 2 Bash "$HKPIN"
+hk_err_has HK0-a-whole-kit-refuses-in-shadow-too "GitHub merges it once its checks are green"
+rm "$HK/scripts/handover/chief-kit/chief-wait.sh"
 
 hk_phase enforce
 HIMMEL_REPO="$HK" GH_STUB_MODE=clean t HK1-enforce-denies-raw-himmel-main-merge 2 Bash "$HKPIN"
@@ -1196,10 +1202,10 @@ cp_crgate_deps "$HK_AD/scripts/lib"
 rm -f "$HK_AD/scripts/lib/interaction-call.sh"
 git -C "$HK_AD" init -q
 git -C "$HK_AD" remote add origin https://github.com/o/r.git
+: > "$HK/scripts/handover/chief-kit/chief-wait.sh"
 HOOK="$HK_AD/scripts/hooks/block-unresolved-cr-merge.sh"
 HIMMEL_REPO="$HK" GH_STUB_MODE=clean t HK4-library-unreadable-denies-on-a-harness-anchor 2 Bash "$HKPIN"
-hk_err_has HK4-library-unreadable-denies-on-a-harness-anchor "GitHub once its checks are green"
-hk_err_has HK4-library-unreadable-denies-on-a-harness-anchor "library cannot be loaded"
+hk_err_has HK4-library-unreadable-denies-on-a-harness-anchor "GitHub merges it once its checks are green"
 git -C "$HK" remote set-url origin https://github.com/h/elsewhere.git
 HIMMEL_REPO="$HK" GH_STUB_MODE=clean t HK4-library-unreadable-allows-when-the-pr-repo-differs-from-the-anchor-origin 0 Bash "$HKPIN"
 git -C "$HK" remote set-url origin https://github.com/o/r.git
@@ -1208,6 +1214,7 @@ HIMMEL_REPO="$HK" GH_STUB_MODE=clean t HK4-library-unreadable-allows-on-a-non-ha
 mv "$HK/scripts/handover/kit.off" "$HK/scripts/handover/chief-kit"
 GH_STUB_MODE=clean t HK4-adopted-anchor-without-the-library-and-go-allows 0 Bash "$HKPIN"
 HOOK="$MAIN_HOOK"
+rm "$HK/scripts/handover/chief-kit/chief-wait.sh"
 
 hk_phase enforce
 HIMMEL_REPO="$HK" GH_STUB_BASE="" GH_STUB_MODE=clean t HK5-enforce-unreadable-base-denies 2 Bash "$HKPIN"

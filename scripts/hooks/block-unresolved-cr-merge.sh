@@ -568,18 +568,6 @@ if [ "$ic_loaded" -eq 1 ]; then
             _deny "$ic_msg (target=$IC_TARGET phase=$ic_phase)"
         fi
     fi
-elif [ -n "$ic_anchor" ] && holds_chief_kit "$ic_anchor"; then
-    ic_url=$(git -C "$ic_anchor" config --local --get remote.origin.url 2>/dev/null || true)  # swallow-ok: an unreadable origin counts as the harness repo and denies
-    ic_url=${ic_url%/}; ic_url=${ic_url%.git}
-    case "$ic_url" in
-        https://github.com/*) ic_onwo=${ic_url#https://github.com/} ;;
-        ssh://git@github.com/*) ic_onwo=${ic_url#ssh://git@github.com/} ;;
-        git@github.com:*) ic_onwo=${ic_url#git@github.com:} ;;
-        *) ic_onwo="" ;;
-    esac
-    if [ -z "$ic_onwo" ] || [ "$(printf '%s' "$ic_onwo" | tr '[:upper:]' '[:lower:]')" = "$(printf '%s' "$go_nwo" | tr '[:upper:]' '[:lower:]')" ]; then
-        _deny "$ic_msg (the interaction library cannot be loaded from $SCRIPT_DIR/../lib)"
-    fi
 fi
 
 exit 0

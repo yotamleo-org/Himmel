@@ -45,7 +45,7 @@ else
   fail=1
 fi
 
-if jq -e '(.autoMode.environment // []) | any(.[]; test("append-results\\.sh") and test("qmd-bounded\\.sh") and test("never covers writing an approval \\(go\\.sh, write-verdict\\.sh\\), lifting a guard or a bypass flag, or launching a bypass session")) and all(.[]; (test("scripts, run from") | not))' "$TEMPLATE" >/dev/null 2>&1; then
+if jq -e '(.autoMode.environment // []) | any(.[]; test("append-results\\.sh") and test("qmd-bounded\\.sh") and test("never covers writing an approval \\(write-verdict\\.sh\\), lifting a guard or a bypass flag, or launching a bypass session")) and all(.[]; (test("scripts, run from") | not))' "$TEMPLATE" >/dev/null 2>&1; then
   echo "PASS: template autoMode.environment names the two scripts and excludes approvals and bypasses"
 else
   echo "FAIL: template autoMode.environment trusts scripts broadly or leaves approvals and bypasses unexcluded"

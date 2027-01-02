@@ -309,7 +309,7 @@ new_case rn37; manifest "N1;x" N3; doc "N1;x" "$READY1"; doc N3 "$READY3"
 run 0; run 30; check "rn37 bad label dropped" "$(wake_go N3 30 1 "$ID3" 5667 "$H3")" "$RN"
 checkno "rn37 no state row for it" "N1;x" "$(STATE)"
 
-new_case rn22; manifest N1=ask; doc N1 "$READY1"; go_file 5666 "$H1"
+new_case rn22; manifest N1=ask; doc N1 "$READY1"
 run 0; run 30; check "rn22 t3=ask" "$(wake_go N1 30 1 "$ID1" 5666 "$H1" " t3=ask")" "$RN"
 
 new_case rn24; manifest N1; B="- 10:00 READY 5666 $H1"; doc N1 "$B"
@@ -429,7 +429,7 @@ new_case rn46; manifest N0 N1; doc N0 "$READY1"; doc N1
 run 0
 B="- 10:05 BLOCKED — b"; bul N1 "$B"
 run 5
-go_file 5666 "$H1"
+manifest N1
 run 30; check "rn46 +30m none" "" "$RN"
 run 40; check "rn46 +40m none" "" "$RN"
 run 60; check "rn46 +60m N1" "$(wake_ask N1 55 1 "N1:ask:BLOCKED:$(gen "$B")")" "$RN"

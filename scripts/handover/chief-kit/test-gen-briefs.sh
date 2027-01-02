@@ -550,7 +550,7 @@ done
 [ "$pb" = 2 ] && pass "preface and brief agree: READY never a message" || fail "preface and brief agree: READY never a message (both must say bullet and never a message; $pb of 2 do)"
 
 hd="$HERE/../../../docs/handover"
-grep -qF 'dispatch the judge now, before any GO' "$hd/chief-sections/merges.md" && pass "merges: READY fallback dispatches the judge" || fail "merges: READY fallback does not say to dispatch the judge now, before any GO"
+grep -qF 'at READY means dispatch a judge now' "$hd/chief-sections/merges.md" && pass "merges: READY fallback dispatches the judge" || fail "merges: READY fallback does not say to dispatch a judge now"
 
 # shellcheck disable=SC2016  # the backticks are literal characters in the value under test
 for bad in partial maybe yess '"no"' '`yes`'; do
