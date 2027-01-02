@@ -130,7 +130,7 @@ ECHO_FLAG='(^|[^[:alnum:]_-])echo[[:space:]]+-[A-Za-z]*[en][A-Za-z]*'
 LANG_FORK='^\$\([[:space:]]*([^()|]*[;&{][[:space:]]*)?([A-Za-z_][A-Za-z0-9_]*=[^[:space:];|&()]*[[:space:]]+)*(LC_[A-Z]+|LANG)=[^[:space:];|&()]*[[:space:]]+[^()|;&[:space:]][^()|]*(\|\||&&|;|[<>][^()|]*(\)|$))'
 
 PRIM_TMPDIR='(^|[^[:alnum:]_-])mktemp[[:space:]]+(-[A-Za-z]*d|-[A-Za-z]+[[:space:]]+-d)'
-PLAIN_TMPDIR='(^|[^[:alnum:]_-])mktemp([[:space:]]+-[dqt]+)+[[:space:]]+("[^"]*"|'"'"'[^'"'"']*'"'"'|[^][:space:]"'"'"';|&()<>])*("[^"]*XXX+\\?"|'"'"'[^'"'"']*XXX+'"'"'|XXX+)([[:space:]]+([0-9]+[<>]|#)|[[:space:]]*([<>;|&)`"'"'"']|$))'
+PLAIN_TMPDIR='(^|[^[:alnum:]_-])mktemp([[:space:]]+-[dqt]+)+[[:space:]]+("[^"]*"|'"'"'[^'"'"']*'"'"'|[^][:space:]"'"'"';|&()<>])*("[^"]*XXX+\\?"|'"'"'[^'"'"']*XXX+'"'"'|XXX+)([`"'"'"']|[[:space:]]+([0-9]+[<>]|#)|[[:space:]]*([<>;|&)]|$))'
 PRIM_LOCK='(^|[^[:alnum:]_-])mkdir[[:space:]]+["'"'"']?[^-"'"'"'|;&[:space:]][^|;&[:space:]]*[Ll][Oo][Cc][Kk]|(^|[^[:alnum:]_./-])flock[[:space:]]'
 PRIM_ATOMIC='(^|[^[:alnum:]_-])(mv[[:space:]]+(-[A-Za-z]+[[:space:]]+)*["'"'"']?\$[{]?[A-Za-z_]*([Tt][Mm][Pp]|[Tt][Ee][Mm][Pp])|sed[[:space:]]+-i)'
 PRIM_CANON='(^|[^[:alnum:]_-])(readlink[[:space:]]+-f|realpath)([[:space:]]|$)'
