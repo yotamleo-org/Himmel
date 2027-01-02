@@ -550,6 +550,8 @@ loop; run a long wait with `run_in_background`.
 
 ### config.json sections
 
+[Every setting of `himmelctl config`](config-settings.md) lists each one with its values and its default.
+
 `himmelctl config list` shows every setting with its value and where the value
 comes from; `config get`, `config set` and `config reset` work on one path. A
 path marked protected is changed only from your own terminal: a command run by
