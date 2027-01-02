@@ -108,12 +108,13 @@ test("a service that gives no clear answer, or cannot be reached, says neither y
 });
 
 test("a Firecrawl key for a server of your own is not sent to Firecrawl", async () => {
-  hold("FIRECRAWL_API_KEY", "fc-value");
   stop?.();
   b = await boot({ FIRECRAWL_BASE_URL: "https://fc.example.invalid" });
+  hold("FIRECRAWL_API_KEY", "fc-value");
   expect((await b.check("FIRECRAWL_API_KEY")).works).toBe("unknown");
   stop?.();
   b = await boot();
+  hold("FIRECRAWL_API_KEY", "fc-value");
   for (const config of ['{"version":1,"egress":{"firecrawl_base_url":"https://fc.example.invalid"}}', '{"egress":']) {
     writeFileSync(join(home, ".himmel", "config.json"), config);
     t += 61_000;
