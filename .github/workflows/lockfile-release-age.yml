@@ -52,7 +52,7 @@ jobs:
   started-results:
     name: results of a started run
     needs: [lockfile-release-age]
-    if: ${{ always() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fix/robot-checks-count' }}
+    if: ${{ always() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/chore/phase-program' }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
