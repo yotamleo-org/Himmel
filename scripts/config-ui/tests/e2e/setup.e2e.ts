@@ -225,7 +225,10 @@ test("J7. Project settings: a choice is listed before the click, Save writes it,
   await off.check();
   await expect(box).toContainText("1 change, not saved yet");
   expect(h.argv().some((l) => l.includes("config set")), h.argv().join("\n")).toBe(false);
+  const answer = () => page.waitForResponse((r) => r.url().endsWith("/api/settings") && r.request().method() === "POST");
+  const saved = answer();
   await box.locator('button[data-act="settings-save"]').click();
+  await saved;
   await expect(box).toContainText("Saved.");
   await expect(off).toBeChecked();
   const conf = () => readFileSync(join(h.home, ".himmel", "himmel.conf"), "utf8");
@@ -239,9 +242,20 @@ test("J7. Project settings: a choice is listed before the click, Save writes it,
   await expect(page.locator(".set-back")).toBeVisible();
   expect(await page.locator("#login-state").evaluate((el) => getComputedStyle(el).position)).toBe("static");
   if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/project-settings-phone.png` });
+  const undone = answer();
   await box.locator('button[data-act="settings-undo"]').click();
+  await undone;
   await expect(off).not.toBeChecked();
   expect(conf()).not.toContain("CONVENTIONAL_COMMITS");
+});
+
+test("J7. Project settings: a server that is not ready yet is asked again, without a reload", async ({ page }) => {
+  let asked = 0;
+  await page.route("**/api/settings", (route) => (asked++ ? route.continue() : route.fulfill({ status: 503, json: { error: "not ready yet: the keyring has not answered." } })));
+  await open(page, "TICKET_ID_REQUIRED=1\n", "project");
+  await expect(page.locator("#not-ready")).toBeVisible();
+  await page.locator(".set-list a", { hasText: "Commit titles" }).waitFor();
+  await expect(page.locator("#not-ready")).toHaveCount(0);
 });
 
 test("J7. Project settings: Discard drops the choice and nothing is written", async ({ page }) => {
