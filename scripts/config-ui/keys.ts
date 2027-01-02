@@ -87,7 +87,7 @@ function keep(file: string, name: string, result: Tested | null): void {
 export const forgetTest = (o: { results: string }, name: string): void => { if (results(o.results)[name]) keep(o.results, name, null); };
 
 const chosenStore = (): string => (inspectFull().raw as { keys?: { store?: string } })?.keys?.store ?? "keyring";
-const PLACES: Record<string, string> = { env: "environment", credentials: "environment", "live-env": "environment", dotenv: "file", store: "file" };
+const PLACES: Record<string, string> = { env: "environment", credentials: "environment", "live-env": "environment", dotenv: "file", store: "file", op: "1password" };
 
 export async function keyList(o: KeyOpts, project?: Project): Promise<Record<string, unknown>> {
   const ctx = ctxOf(o), chosen = chosenStore();
@@ -117,7 +117,8 @@ export async function keyList(o: KeyOpts, project?: Project): Promise<Record<str
 
 async function askService(k: Key, o: KeyOpts): Promise<Found> {
   if (k.name === "FIRECRAWL_API_KEY" && (await keyLayers(o.himmelRoot, ["FIRECRAWL_BASE_URL"], o.env)).layers.FIRECRAWL_BASE_URL !== "unset") return "server";
-  const held = await (inBridge(k) ? bridgeKeysAsync([k.name], o.env) : resolveSecretsAsync(o.himmelRoot, [k.name, ...(k.with ?? [])], o.env)) as Record<string, string>;
+  const given = o.env[k.name];
+  const held = await (inBridge(k) ? (given ? { [k.name]: given } : bridgeKeysAsync([k.name], o.env)) : resolveSecretsAsync(o.himmelRoot, [k.name, ...(k.with ?? [])], o.env)) as Record<string, string>;
   const key = held[k.name];
   if (!key) return "unread";
   if (!store.validate(k.name, key).ok) return "shape";
@@ -157,6 +158,7 @@ export async function vaultConnect(b: Record<string, unknown>, o: KeyOpts): Prom
   const copy = names(TO_VAULT), replace = names(FROM_VAULT), fetch = names(ONLY_VAULT);
   if (r.rc === 0) return { status: 200, body: { store: chosen, copied: copy, taken: [...r.stdout.matchAll(/^took (\w+) from the vault$/gm)].map((m) => m[1]) } };
   if (!yes && copy.length + replace.length + fetch.length > 0) return { status: 428, body: { error: "keys are copied or replaced only after your yes", confirm: { copy, replace, fetch } } };
-  const said = r.stderr.trim().split("\n").pop()!.replace(/^himmel-secrets: /, "");
+  const lines = r.stderr.trim().split("\n");
+  const said = (lines.find((l) => /^himmel-secrets: \w+ says: /.test(l)) ?? lines.pop()!).replace(/^himmel-secrets: /, "");
   return { status: 409, body: { error: r.timedOut ? `${chosen} did not answer in time` : said || "the vault could not be connected" } };
 }
