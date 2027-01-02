@@ -25,7 +25,7 @@ facts() {
 }
 
 look_at() {
-    local host="$1" said now asked answered behind=0 silent=0 since_behind=0 since_silent=0 told=no why="" file
+    local host="$1" said now asked answered behind=0 silent=0 since_behind=0 since_silent=0 told=no why="" todo file
     case "$host" in -*|*[!A-Za-z0-9._-]*) echo "phase-watch: not a host name: $host" >&2; return 1 ;; esac
     if [ -z "$host" ]; then said="$(facts)"
     else said="$(ssh -o BatchMode=yes -o ConnectTimeout=3 "$host" bash "${root#"$HOME"/}/scripts/himmel/phase-watch.sh" facts < /dev/null)"; fi
@@ -42,12 +42,14 @@ look_at() {
     [ "$((behind + silent))" != 0 ] || told=no
     if [ "$silent" = 1 ] && [ "$((now - since_silent))" -ge "$lasts" ]; then
         why="it answered no check for $(((now - answered) / 60)) minutes although commands run"
+        todo="In the Himmel folder there, bash scripts/himmel/phase-program.sh count names the cause."
     fi
     if [ "$behind" = 1 ] && [ "$((now - since_behind))" -ge "$lasts" ]; then
         why="${why:+$why, and }the placed one is not the one main names"
+        todo="Run himmel-update there; it places the right program."
     fi
     if [ -n "$why" ] && [ "$told" != yes ]; then
-        if bash "$root/scripts/audits/chief-alert.sh" "The built safety program is not at work on ${host:-this computer}: $why. Commands are still checked, but slowly, with very many processes. Run himmel-update there; it places the right program." < /dev/null; then told=yes
+        if bash "$root/scripts/audits/chief-alert.sh" "The built safety program is not at work on ${host:-this computer}: $why. Commands are still checked, but slowly, with very many processes. $todo" < /dev/null; then told=yes
         else echo "phase-watch: not sent, the next look tries again" >&2; fi
     fi
     echo "$since_behind $since_silent $told" | atomic_write "$file"

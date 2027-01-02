@@ -69,6 +69,7 @@ fresh
 for m in 0 5 10 15 20; do look $((t + m * 60)) $((t + m * 60)) $((t - 60)); done
 ok "checks asked and none answered, right program: told once" "$(sent)" 1
 ok "the line gives the minutes without an answer" "$(grep -c 'answered no check for 11 minutes' "$SENT")" 1
+ok "the line names the look at the cause, as an update would change nothing" "$(grep -c 'phase-program.sh count' "$SENT") $(grep -c himmel-update "$SENT")" "1 0"
 look $((t + 1500)) $((t + 1500)) $((t + 1500))
 for m in 30 35 40; do look $((t + m * 60)) $((t + m * 60)) $((t + 1500)); done
 ok "it worked again and stopped again: told again" "$(sent)" 2
