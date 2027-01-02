@@ -960,7 +960,7 @@ report_drift() {
         DRIFT_PID=""
         json="$(cat "$UPD_FIFO_DIR/drift")" || status_rc=$?
     else
-        json="$(_drift_ctl status --json 2>/dev/null)" || status_rc=$?  # swallow-ok: status_rc keeps the failure and is read right below
+        json="$(_drift_ctl status --json 2>/dev/null)" || status_rc=$?
     fi
     if [ "$status_rc" -eq 0 ] && rows="$(printf '%s' "$json" | _drift_rows)"; then
         [ "$mode" != apply ] || UPD_DRIFT_RAN=1
@@ -5566,6 +5566,8 @@ UPD_STEP=6
 for step in "${UPD_TAIL[@]}"; do
     upd_run_step "$step"
 done
+
+rm -f "${HIMMEL_DOCTOR_STATE_DIR:-${HOME:-}/.himmel/state/doctor-cadence}/report.json"
 
 _note_services
 print_status_table

@@ -123,4 +123,9 @@ for name in "${lints[@]}"; do
         red=1
     fi
 done
+pages=scripts/docs/pages-for-change.py
+if [ "$#" -le 3 ] && git cat-file -e "$rules:$pages" 2> /dev/null; then
+    gate=$tmp/rules/pages
+    from_rules "$pages" && python3 -I "$gate/$pages" "$base"
+fi
 exit "$red"

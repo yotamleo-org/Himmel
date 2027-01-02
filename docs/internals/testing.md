@@ -281,7 +281,7 @@ changed test, a test named after a changed file, a changed package, and the rows
 `scripts/ci/pick-tests.tsv` and `scripts/ci/tree-invariant-suites.txt`. A scan of the whole tree names no
 changed file, so no such rule finds it: the scans of `scripts/ci/final-check-scans.txt` run on every pull request,
 up to the seconds that `PICK_WIDE` in `pr.yml` gives. A longer one runs there only when a rule picks it. `scripts/ci/linked-tests.py` adds the tests that reach a
-changed file through a library, a copied folder or a program they name. The shell tests are split over as many runners as
+changed file through a variable, a library, a copied folder or a program they name. The shell tests are split over as many runners as
 `plan-shards.sh` finds worth it. The Go tests of a changed module run in a job
 beside them, after staticcheck (bugs and unused code); `core.yml` and `controlplane.yml` add the race detector, format and build. A changed file without a test of its own is
 named in the log. Everything else runs in the full run on main.
@@ -315,12 +315,11 @@ still: in a watched repo that holds the list, its `cadence=` field reads
 `selector-miss-ledger` artifact. Those rows name the red suites a PR run
 would not have selected.
 
-The short checks (`secret-scan`, `bwk-awk-mktemp-gate`, `unchecked-mktemp-range`,
+The short checks (`secret-scan`, `bwk-awk-mktemp-gate`,
 `commit-lint`, `jira-cli-smoke`, `claude-startup`, `guardrail-matrices`,
-`doc-invariants`) run as step groups of one job, `ci-quick`. A
-gated group skips its own steps. Each old job name stays as a sentinel. It
+`doc-invariants`) run as step groups of one job, `ci-quick`. Each old job name stays as a sentinel. It
 carries the required context. It is skipped (green) when ci-quick reports its
-group as `pass`, or when the run was cancelled (`!cancelled()`: eight runners
+group as `pass`, or when the run was cancelled (`!cancelled()`: seven runners
 would only paint a dead run red). Otherwise it runs `exit 1`. That includes a
 timed-out or skipped ci-quick, and a failed shared step. A red group fails only
 its own sentinel. `scripts/ci/test-ci-quick.sh` pins the shape.
@@ -639,7 +638,10 @@ worker never types `ssh`; `launch-guest.sh` is the one exception, because it
 runs the session over its own known_hosts-pinned ssh. It launches
 `claude -p --permission-mode acceptEdits` on the guest, never a skip-permissions
 flag, after a usage preflight; a `SKIPPED-*` verdict refuses with exit 2 and no
-session. A quota or 429 stops the run; there is no retry. Add `--dry-run` to
+session. The session runs on OpenRouter with the `OPENROUTER_TEST_API_KEY` of this
+computer, which is the first line of ssh's input and is on no command line, in no
+log and in no guest file; without the key it refuses with exit 2, and a Claude
+login stored in the guest stops it with exit 4. A quota or 429 stops the run; there is no retry. Add `--dry-run` to
 print the command without any preflight. Every launch pins ssh to
 `~/.himmel/vm/known_hosts/<vm>`. The unit rows are in
 `scripts/vm/test-launch-guest.sh`.

@@ -303,14 +303,14 @@ ledger="${HIMMEL_ADMISSIONS_LEDGER:-}"
 # shellcheck disable=SC1091
 if [ -z "$ledger" ] && . "$REPO/scripts/lib/load-dotenv.sh" 2>/dev/null; then load_dotenv HANDOVER_DIR 2>/dev/null || true; fi
 if [ -z "$ledger" ] && . "$REPO/scripts/lib/handover-path.sh" 2>/dev/null; then
-    root="$(handover_root 2>/dev/null)" && ledger="$root/admissions-ledger.jsonl"  # swallow-ok: no handover root means no ledger, so no residual is admitted by it
+    root="$(handover_root 2>/dev/null)" && ledger="$root/admissions-ledger.jsonl"
 fi
 nd_fo_default=""; nd_fo_none=0
 if [ -z "$fill_order" ]; then
     # shellcheck source=scripts/lib/load-dotenv.sh
     # shellcheck disable=SC1091
     if . "$REPO/scripts/lib/load-dotenv.sh" 2>/dev/null; then load_dotenv USER_SLUG 2>/dev/null || true; fi
-    nd_fo_default="$(GH_CMD=false bash "$HERE/priority.sh" path 2>/dev/null)" || nd_fo_default=""  # swallow-ok: no path prints `# fill-order absent none`
+    nd_fo_default="$(GH_CMD=false bash "$HERE/priority.sh" path 2>/dev/null)" || nd_fo_default=""
     [ -n "$nd_fo_default" ] || nd_fo_none=1
 fi
 export ND_FO_DEFAULT="$nd_fo_default" ND_FO_NONE="$nd_fo_none"
@@ -2129,11 +2129,15 @@ def stamp_epoch(stamp):
     except ValueError:
         return None
 
-def newest_cite_epoch(key):
-    r = subprocess.run(['git', '-C', os.environ['ND_GIT_DIR'], 'log', os.environ['ND_MAIN_REF'], '--fixed-strings', '--grep=[%s]' % key, '--max-count=50', '--format=%ct'],
+def cited_after(key, at):
+    r = subprocess.run(['git', '-C', os.environ['ND_GIT_DIR'], 'log', os.environ['ND_MAIN_REF'], '--fixed-strings', '--grep=[%s]' % key, '--max-count=50', '--format=%ct %H'],
                        capture_output=True, text=True, timeout=60, check=True)
-    times = [int(t) for t in r.stdout.split()]
-    return max(times) if times else 0
+    commits = [line.split() for line in r.stdout.splitlines()]
+    if not commits or any(int(t) > at for t, _ in commits):
+        return bool(commits)
+    landed = subprocess.run(['bash', os.path.join(os.environ['ND_REPO'], 'scripts/lib/landed-at.sh'), os.environ['ND_GIT_DIR'], commits[0][1], str(int(at))],
+                            capture_output=True, text=True, timeout=60, check=True).stdout
+    return int(landed) > at
 
 def proof_verdict_hold(i):
     blocks = re.split(r'^### ', i['comments'], flags=re.M)[1:]
@@ -2148,7 +2152,7 @@ def proof_verdict_hold(i):
         if verdict == 'CLOSE' or n != len(blocks) - 1 or at is None or now_s - at >= proof_hide_secs:
             return None
         try:
-            if newest_cite_epoch(i['key']) > at:
+            if cited_after(i['key'], at):
                 return None
         except (OSError, ValueError, subprocess.SubprocessError):
             return None

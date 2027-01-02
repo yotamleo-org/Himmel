@@ -8,15 +8,6 @@
 # that matches NO line (not even `benign`) is an unknown diff and makes every
 # gate true (fail closed). Over-listing a path is safe (the job just runs);
 # under-listing is the bug, so when a job starts reading a new directory, add it.
-#
-# Group names become the `run_<group>` outputs the `plan` job exposes. The
-# aggregator-less jobs gated on them report `skipped` (a pass) when false. The
-# matrix jobs (node_suites, bun_suites) stay started and skip their steps so
-# their required check names still report.
-#
-# Jobs with no group always run: leak-classes, secret-scan (a secret can land
-# in any file), commit-lint, doc-invariants, unchecked-mktemp-range and the
-# shell-unit shards (they select for themselves).
 
 benign          ^docs/
 benign          ^templates/
@@ -33,9 +24,9 @@ benign          ^\.gitignore$
 benign          ^\.gitattributes$
 benign          ^\.github/(CODEOWNERS|ISSUE_TEMPLATE/|PULL_REQUEST_TEMPLATE)
 
-# node-suites matrix (jira, bitbucket, himmel-run, himmel-gh,
+# node-suites matrix (jira, himmel-run, himmel-gh,
 # himmel-jira, luna-mcp): each package's own dir plus what it imports.
-node_suites     ^scripts/(jira|bitbucket|himmel-run|telegram|guardrails|lanes)/
+node_suites     ^scripts/(jira|himmel-run|telegram|guardrails|lanes)/
 node_suites     ^scripts/handover/
 node_suites     ^scripts/himmelctl/lib/secret-store\.js$
 node_suites     ^plugins/(himmel-gh|himmel-jira)/
