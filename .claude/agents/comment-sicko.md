@@ -8,7 +8,7 @@ tools: Read, Edit, Bash, WebFetch, WebSearch
 
 <!--
 Vendored, pinned to a commit. Source: cursor/plugins (pstack),
-commit 99743e9c151c8537cbbf1f98bb38f34ef3368453, path pstack/agents/comment-sicko.md.
+commit a5edb84a705ff364f9892d4489bde657e4a99cfe, path pstack/agents/comment-sicko.md.
 License: MIT, (c) 2026 Lauren Tan (.claude/skills/no-comments/LICENSE).
 Deviations from upstream: frontmatter model/effort/tools added; tools gain WebFetch,
 WebSearch; the /how and /why

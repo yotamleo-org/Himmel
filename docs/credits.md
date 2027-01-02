@@ -64,10 +64,10 @@ How used: vendored, or fetched from the pin into a Gemini profile of T3 Code.
 | Name | Source | Author | Licence | Pin / tracking |
 |---|---|---|---|---|
 | gemini-frontend-design | https://github.com/google-gemini/demolab | Google | Apache-2.0 | cd0c1f8540c0186ec9592af972a0700fa20909d4 |
-| no-comments + comment-sicko | https://github.com/cursor/plugins/tree/main/pstack | Lauren Tan | MIT | 99743e9c151c8537cbbf1f98bb38f34ef3368453 |
+| no-comments + comment-sicko | https://github.com/cursor/plugins/tree/main/pstack | Lauren Tan | MIT | a5edb84a705ff364f9892d4489bde657e4a99cfe |
 | remotion-create + remotion-render | https://github.com/remotion-dev/skills | Remotion | None declared; Remotion itself is under the Remotion License | 10b5cd071dbddba63e0cf14f651a0dea529eae53 |
-| technical-writing | https://github.com/cursor/plugins/tree/main/pstack | Lauren Tan | MIT | 99743e9c151c8537cbbf1f98bb38f34ef3368453 |
-| unslop | https://github.com/cursor/plugins/tree/main/pstack | Lauren Tan | MIT | 99743e9c151c8537cbbf1f98bb38f34ef3368453 |
+| technical-writing | https://github.com/cursor/plugins/tree/main/pstack | Lauren Tan | MIT | a5edb84a705ff364f9892d4489bde657e4a99cfe |
+| unslop | https://github.com/cursor/plugins/tree/main/pstack | Lauren Tan | MIT | a5edb84a705ff364f9892d4489bde657e4a99cfe |
 | writing-for-agents | https://github.com/mattpocock/skills | Matt Pocock | MIT | 49dd158d1076134a641b33efb035946536778336 |
 
 ## Forks

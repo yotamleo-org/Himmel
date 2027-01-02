@@ -79,7 +79,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 Added 2026-09-17 (re-synced to the pinned commit below), the first single-file skill vendored outside
 `marketplace/plugins/*`. Lives at `.claude/skills/unslop/SKILL.md`, sourced
 from `cursor/plugins` (pstack) at pinned commit
-`99743e9c151c8537cbbf1f98bb38f34ef3368453`, path
+`a5edb84a705ff364f9892d4489bde657e4a99cfe`, path
 `pstack/skills/unslop/SKILL.md`. No `node_modules`/npm involvement: a
 single vendored markdown file, MIT-licensed. Decision record:
 `specs/adr/adr-unslop-skill.md` in the handover state repo.
@@ -116,7 +116,7 @@ SOFTWARE.
 
 Added 2026-10-27. Lives at
 `.claude/skills/technical-writing/SKILL.md`, sourced from `cursor/plugins`
-(pstack) at pinned commit `99743e9c151c8537cbbf1f98bb38f34ef3368453`, path
+(pstack) at pinned commit `a5edb84a705ff364f9892d4489bde657e4a99cfe`, path
 `pstack/skills/technical-writing/SKILL.md`. A single vendored markdown file:
 the upstream body verbatim under one header naming the source and pin, with
 the frontmatter `description` shortened to the skill cap. The
@@ -209,7 +209,7 @@ SOFTWARE.
 
 Added 2026-10-17. `marketplace/plugins/domain-modeling/`, one
 skill (`domain-modeling`) sourced from `mattpocock/skills` at pinned commit
-`49dd158d1076134a641b33efb035946536778336`, path
+`558baad362af1352fb24c7998d758ba15ed8d581`, path
 `skills/engineering/domain-modeling/`. The `SKILL.md` header names the pin and
 its deviations (output retargeted at `docs/glossary.md`). On in the `design`
 profile only.
@@ -344,9 +344,9 @@ Regenerate and check with `node scripts/docs/generate-credits.mjs` and
 | plugin:shadcn-mcp | https://github.com/shadcn-ui/ui | shadcn / yotamleo (wrapper) | — | [Runtime pin](../marketplace/plugins/shadcn-mcp/.mcp.json) |
 | skill:gemini-frontend-design | https://github.com/google-gemini/demolab | Google | Apache-2.0 | cd0c1f8540c0186ec9592af972a0700fa20909d4 |
 | skill:remotion-create + remotion-render | https://github.com/remotion-dev/skills | Remotion | None declared; Remotion itself is under the Remotion License | 10b5cd071dbddba63e0cf14f651a0dea529eae53 |
-| skill:unslop | https://github.com/cursor/plugins/tree/main/pstack | Lauren Tan | MIT | 99743e9c151c8537cbbf1f98bb38f34ef3368453 |
-| skill:technical-writing | https://github.com/cursor/plugins/tree/main/pstack | Lauren Tan | MIT | 99743e9c151c8537cbbf1f98bb38f34ef3368453 |
-| skill:no-comments + comment-sicko | https://github.com/cursor/plugins/tree/main/pstack | Lauren Tan | MIT | 99743e9c151c8537cbbf1f98bb38f34ef3368453 |
+| skill:unslop | https://github.com/cursor/plugins/tree/main/pstack | Lauren Tan | MIT | a5edb84a705ff364f9892d4489bde657e4a99cfe |
+| skill:technical-writing | https://github.com/cursor/plugins/tree/main/pstack | Lauren Tan | MIT | a5edb84a705ff364f9892d4489bde657e4a99cfe |
+| skill:no-comments + comment-sicko | https://github.com/cursor/plugins/tree/main/pstack | Lauren Tan | MIT | a5edb84a705ff364f9892d4489bde657e4a99cfe |
 | skill:writing-for-agents | https://github.com/mattpocock/skills | Matt Pocock | MIT | 49dd158d1076134a641b33efb035946536778336 |
 | fork:yotamleo-org/qmd | — | Tobi Lütke | MIT | — |
 | fork:yotamleo-org/graphify | — | Graphify-Labs | Apache-2.0 | — |

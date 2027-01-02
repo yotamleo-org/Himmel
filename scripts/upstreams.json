@@ -253,7 +253,7 @@
       "kind": "commit_head",
       "mode": "pin",
       "tracked_repo": "cursor/plugins",
-      "pinned_commit": "99743e9c151c8537cbbf1f98bb38f34ef3368453",
+      "pinned_commit": "a5edb84a705ff364f9892d4489bde657e4a99cfe",
       "paths": [
         "pstack/agents/comment-sicko.md",
         "pstack/skills/no-comments",
@@ -268,7 +268,7 @@
       "kind": "commit_head",
       "mode": "pin",
       "tracked_repo": "mattpocock/skills",
-      "pinned_commit": "49dd158d1076134a641b33efb035946536778336",
+      "pinned_commit": "558baad362af1352fb24c7998d758ba15ed8d581",
       "paths": [
         "skills/engineering/domain-modeling"
       ],
@@ -292,12 +292,12 @@
       "kind": "commit_head",
       "mode": "pin",
       "tracked_repo": "eugeniughelbur/obsidian-second-brain",
-      "pinned_commit": "73776c6eaf74c3d297765c84fde9cf271075ffc7",
+      "pinned_commit": "25aa4ec41f8a45bc851abdfd6b13072443aa3d16",
       "paths": [
         "hooks/validate-ai-first.sh"
       ],
       "tier": "B",
-      "note": "Vendored at marketplace/plugins/obsidian-triage/hooks/validate-ai-first.sh, from v0.18.1."
+      "note": "Vendored at marketplace/plugins/obsidian-triage/hooks/validate-ai-first.sh, compared with v0.24.2; its header names what we leave out."
     },
     {
       "name": "codex-hook-schemas",

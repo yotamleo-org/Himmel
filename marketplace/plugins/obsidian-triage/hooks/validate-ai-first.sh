@@ -3,8 +3,11 @@
 # validate-ai-first.sh - Enforce the AI-first vault rule on Write/Edit
 # =============================================================================
 # Ported into obsidian-triage from eugeniughelbur/obsidian-second-brain
-# (hooks/validate-ai-first.sh, v0.18.1) when that plugin was removed from
-# himmel. The body below is upstream's, plus two lines that load lib/hook-jq.sh.
+# (hooks/validate-ai-first.sh, v0.18.1, compared with v0.24.2) when that plugin
+# was removed from himmel. The body below is upstream's v0.18.1, plus two lines
+# that load lib/hook-jq.sh, plus v0.24.2's exemption of the vault's own logs/
+# folder. Left out of v0.24.2: Codex and Cursor payloads, the strict
+# command-line mode, the opt-in status check and the Python setting.
 #
 # MIT License
 #
@@ -111,7 +114,7 @@ case "$FILE" in
 esac
 
 case "$FILE" in
-  */raw/*|*/templates/*|*/_export/*|"$VAULT"/.obsidian/*|*/.git/*|*/.trash/*|*/.claude/*|*/.claude-memory/*|*/boards/*|*/Boards/*|*/Logs/*|*/_CLAUDE.md|*/Home.md|*/index.md|*/log.md|*/catchup.md)
+  */raw/*|*/templates/*|*/_export/*|"$VAULT"/.obsidian/*|*/.git/*|*/.trash/*|*/.claude/*|*/.claude-memory/*|*/boards/*|*/Boards/*|*/Logs/*|"$VAULT"/logs/*|*/_CLAUDE.md|*/Home.md|*/index.md|*/log.md|*/catchup.md)
     exit 0 ;;
 esac
 
