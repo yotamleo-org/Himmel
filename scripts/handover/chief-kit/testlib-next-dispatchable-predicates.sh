@@ -2740,7 +2740,7 @@ has "11391 R10: the empty build slots go to the proofs" "$P_OUT" "# proof=4/6"
 
 row91() { printf '%s\tHIMMEL-%s\tMedium\t%s\tt%s\tfiles=scripts/lib/f69-%s.sh' "$1" "$2" "$3" "$2" "$2"; [ "$1" != RESUME ] || printf '\tstatus=In Progress\tlast=-'; printf '\n'; }
 warn91() { local key; for key in "$@"; do printf '# warn: HIMMEL-%s names scripts/lib/f69-%s.sh (not in the repo: a new file, or the collision check is blind)\n' "$key" "$key"; done; }
-head91="$(printf '%s\n' '# WARN CORE-CHECK-BATCH-FALLBACK exit' '# next-dispatchable: 3 To Do candidate(s), 3 collision-free, 3 RESUME (in work, no worker, no open PR)')"
+head91="$(printf '%s\n' '# next-dispatchable: 3 To Do candidate(s), 3 collision-free, 3 RESUME (in work, no worker, no open PR)')"
 gold91_plain="$(printf '%s\n' "$head91"; row91 RESUME 6901 -; row91 RESUME 6902 -; row91 'LOCAL?' 6904 -; printf '# resume=2\n'; warn91 6901 6902 6904)"
 gold91_pool="$(printf '%s\n' "$head91"; row91 RESUME 6931 v1.0.1; row91 RESUME 6932 v1.0.1; row91 'LOCAL?' 6934 v1.0.1; row91 'LOCAL?' 6935 v1.0.1; printf '# pool-budget build=1/20 parked=1/30\n# pool=4/4\n'; warn91 6931 6932 6934 6935; printf '# dropped from v1.0.1: 1 of 3 To Do (below 1)\n')"
 check "11391 R11: one band and no proof row: the plain output is the base output" "$gold91_plain" "$(r69 "$MP69" --no-classify --top 3 | grep -v '^# source ')"
