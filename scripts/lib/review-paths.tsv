@@ -71,6 +71,7 @@ scripts/observability/session-run-hook.ts
 scripts/observability/session-run-ledger.ts
 scripts/harnesses/antigravity-checks.sh
 scripts/codex/dispatch-codex-exec.sh
+scripts/codex/bot-limits.mjs
 scripts/codex/codex-arg-filter.sh
 scripts/codex/companion-liveness.sh
 scripts/codex/reap-mcp-fleet.sh

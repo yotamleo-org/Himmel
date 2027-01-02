@@ -22,6 +22,7 @@ dispatch-codex-exec.sh — the codex-exec lane's dispatch chokepoint.
 Usage:
   dispatch-codex-exec.sh --worktree <path> [--shared-branch <branch>] [--stdin-brief] [codex exec args...]
   dispatch-codex-exec.sh --review-scratch <empty-dir> [--stdin-brief] [codex exec args...]
+  dispatch-codex-exec.sh --bot-limits <limits.json> [--stdin-brief] [codex exec args...]
   dispatch-codex-exec.sh -h | --help
 
 Modes and options (leading wrapper flags must appear in the order shown):
@@ -37,6 +38,14 @@ Modes and options (leading wrapper flags must appear in the order shown):
                                CODEX_HOME, skips worktree hook-trust check,
                                runs a sandbox probe before launch). Exclusive
                                with --shared-branch and caller --sandbox/-s.
+  --bot-limits <limits.json>   One answer of a Telegram bot, in the folder and
+                               the limits the file names (bot-limits.mjs):
+                               closed paths, writable paths, hosts. Isolated
+                               CODEX_HOME with the user's approved hooks; the
+                               closed paths are probed before launch. Only the
+                               Telegram bridge may use it, no session of an
+                               agent. Exclusive with --shared-branch and caller
+                               --sandbox/-s.
   --shared-branch <branch>     Opt-in shared-branch mode (--worktree only;
                                refuses main/master, branch mismatch, or
                                uncommitted changes). Holds the single-writer
@@ -141,6 +150,7 @@ EXEC_TIMEOUT="${CODEX_EXEC_TIMEOUT:-1800}"
 usage() {
     echo "usage: dispatch-codex-exec.sh --worktree <path> [--shared-branch <branch>] [--stdin-brief] [codex exec args...]" >&2
     echo "   or: dispatch-codex-exec.sh --review-scratch <empty-dir> [--stdin-brief] [codex exec args...]" >&2
+    echo "   or: dispatch-codex-exec.sh --bot-limits <limits.json> [--stdin-brief] [codex exec args...]" >&2
     exit 2
 }
 
@@ -164,6 +174,7 @@ EVENT_LOG=""
 OUTPUT_PID=""
 STDIN_BRIEF=0
 REVIEW_SCRATCH=""
+BOT_LIMITS=""
 REVIEW_HOME=""
 REVIEW_CONTROL=""
 PROBE_PID=""
@@ -257,10 +268,40 @@ if [ "${#EXEC_TIMEOUT}" -gt 6 ] || [ "$EXEC_TIMEOUT" -gt 86400 ]; then
     exit 2
 fi
 
+_refuse_agent_session() {
+    local found
+    if [ "${HIMMEL_BRIDGE_SESSION:-}" != 1 ] || [ -n "${CLAUDECODE:-}${CLAUDE_CODE_SESSION_ID:-}${CODEX_THREAD_ID:-}${HIMMEL_CONSOLE_LEG:-}" ]; then
+        echo "dispatch-codex-exec.sh: --bot-limits is only for the Telegram bridge, not for a session of an agent" >&2
+        exit 2
+    fi
+    found="$(/bin/ps -A -o pid=,ppid=,args= | awk -v pid="$$" '
+        { up[$1] = $2; line = $0; sub(/^[ \t]*[0-9]+[ \t]+[0-9]+[ \t]+/, "", line); args[$1] = line }
+        END {
+            while (pid + 0 > 1) {
+                if (!(pid in up) || ++steps > 4096) { print "an unknown program"; exit }
+                if (args[pid] ~ /(^|\/)(claude|codex|agy|gemini|cursor-agent)( |$)|\/claude\/versions\/|\/claude-code\/cli\.m?js/) { print "an agent"; exit }
+                pid = up[pid]
+            }
+            print "nobody"
+        }')"
+    if [ "$found" != nobody ]; then
+        echo "dispatch-codex-exec.sh: --bot-limits is only for the Telegram bridge; this start comes from ${found:-a place that cannot be read}" >&2
+        exit 2
+    fi
+}
+
 if [ "${1:-}" = "--review-scratch" ]; then
     [ -n "${2:-}" ] || usage
     REVIEW_SCRATCH="$2"
     WORKTREE="$2"
+    shift 2
+elif [ "${1:-}" = "--bot-limits" ]; then
+    _refuse_agent_session
+    case "${2:-}" in
+        /*) BOT_LIMITS="$2" ;;
+        *) echo "dispatch-codex-exec.sh: --bot-limits needs the full path of the limits file" >&2; exit 2 ;;
+    esac
+    WORKTREE="$(node "$SCRIPT_DIR/bot-limits.mjs" cwd "$BOT_LIMITS")" || exit 2
     shift 2
 elif [ "${1:-}" = "--worktree" ]; then
     [ -n "${2:-}" ] || usage
@@ -272,6 +313,7 @@ fi
 
 if [ "${1:-}" = "--shared-branch" ]; then
     [ -z "$REVIEW_SCRATCH" ] || { echo "dispatch-codex-exec.sh: --review-scratch and --shared-branch are exclusive: a review never writes a branch" >&2; exit 2; }
+    [ -z "$BOT_LIMITS" ] || { echo "dispatch-codex-exec.sh: --bot-limits and --shared-branch are exclusive: a bot never writes a branch" >&2; exit 2; }
     [ -n "${2:-}" ] || usage
     SHARED_BRANCH="$2"
     shift 2
@@ -286,7 +328,7 @@ WT_ABS="$(cd "$WORKTREE" 2>/dev/null && pwd -P)" || { echo "dispatch-codex-exec.
 if [ -n "$REVIEW_SCRATCH" ]; then
     SCRATCH_ENTRIES="$(ls -A "$WT_ABS" 2>&1)" || { echo "dispatch-codex-exec.sh: cannot list the --review-scratch directory: $WT_ABS" >&2; exit 2; }
     [ -z "$SCRATCH_ENTRIES" ] || { echo "dispatch-codex-exec.sh: --review-scratch needs an EMPTY directory: $WT_ABS" >&2; exit 2; }
-else
+elif [ -z "$BOT_LIMITS" ]; then
     case "$WT_ABS" in
         */.claude/worktrees/*) ;;
         *) echo "dispatch-codex-exec.sh: refusing worktree outside .claude/worktrees: $WT_ABS (the lane dispatches only into repo worktrees)" >&2; exit 2 ;;
@@ -317,6 +359,10 @@ have_model="$CAF_HAVE_MODEL"
 have_sandbox="$CAF_HAVE_SANDBOX"
 if [ -n "$REVIEW_SCRATCH" ] && [ "$have_sandbox" -eq 1 ]; then
     echo "dispatch-codex-exec.sh: --review-scratch fixes the sandbox to the himmel-review profile - a caller-named sandbox is refused" >&2
+    exit 2
+fi
+if [ -n "$BOT_LIMITS" ] && [ "$have_sandbox" -eq 1 ]; then
+    echo "dispatch-codex-exec.sh: --bot-limits fixes the sandbox to the himmel-bot profile - a caller-named sandbox is refused" >&2
     exit 2
 fi
 reasoning_effort="$CAF_REASONING_EFFORT"
@@ -350,10 +396,16 @@ _hook_trust_check() {
             return 1
         fi
     fi
+    _hooks_trusted "$hooks_json" "$cfg" "$primary"
+}
+
+_hooks_trusted() {
     # shellcheck disable=SC2016 # JS source, no shell expansion intended
     node -e '
 const fs = require("fs");
 const [hooksFile, cfgFile, ...prefixes] = process.argv.slice(1);
+const ownFile = prefixes[0].startsWith("file:");
+const approved = [];
 // codex (hooks/src config: HooksFile is deny_unknown_fields, serde rejects wrong
 // types and duplicate fields) loads ZERO hooks from a file that fails to parse,
 // so this parse is strict in the same directions: duplicate keys, unknown
@@ -683,23 +735,25 @@ for (const event of Object.keys(events)) {
         const winSuffix = "\\.codex\\hooks.json:" + id;
         let found, hit = false;
         for (const p of prefixes) {
-            for (const k of [p + suffix, p + winSuffix]) {
+            for (const k of ownFile ? [p.slice(5) + ":" + id] : [p + suffix, p + winSuffix]) {
                 if (trusted.has(k)) { hit = true; found = trusted.get(k); }
             }
         }
         if (!hit) { missing.push(id); return; }
         if (hook.type !== "command" || typeof hook.command !== "string") { missing.push(id + " (non-command hook, cannot verify its hash)"); return; }
         if (found !== expectedHash(event, group, hook)) missing.push(id + " (stale trusted_hash: hooks.json changed since it was trusted)");
+        approved.push(id + " " + found);
     }));
 }
-if (preCount === 0) missing.push("pre_tool_use (hooks.json declares no PreToolUse hooks)");
+if (preCount === 0 && !ownFile) missing.push("pre_tool_use (hooks.json declares no PreToolUse hooks)");
 if (missing.length) {
     console.error(missing.join(", "));
     process.exit(1);
 }
-' "$hooks_json" "$cfg" "$primary"
+if (ownFile) console.log(approved.join("\n"));
+' "$@"
 }
-if [ -n "$REVIEW_SCRATCH" ]; then
+if [ -n "$REVIEW_SCRATCH$BOT_LIMITS" ]; then
     TRUST_RC=0
     TRUST_MISSING=""
 elif [ -n "${CODEX_HOOK_TRUST_CHECK:-}" ]; then
@@ -815,6 +869,8 @@ try {
 fi
 if [ -n "$REVIEW_SCRATCH" ]; then
     pin_args="$pin_args --skip-git-repo-check"
+elif [ -n "$BOT_LIMITS" ]; then
+    pin_args="$pin_args --skip-git-repo-check --strict-config"
 elif [ "$have_sandbox" -eq 0 ]; then
     pin_args="$pin_args --sandbox workspace-write"
 fi
@@ -925,7 +981,7 @@ _probe_call() {
     PROBE_PID=""
 }
 
-if [ -n "$REVIEW_SCRATCH" ]; then
+if [ -n "$REVIEW_SCRATCH$BOT_LIMITS" ]; then
     if ! REVIEW_NATIVE_DIR="$(_resolve_native_dir)" || [ -z "$REVIEW_NATIVE_DIR" ]; then
         echo "dispatch-codex-exec.sh: cannot locate the codex native binary to confine the review sandbox - refusing" >&2
         exit 2
@@ -942,30 +998,46 @@ if [ -n "$REVIEW_SCRATCH" ]; then
     for _deny in /etc/himmel /etc/himmel-voice /etc/trusted-key.key "${CR_FLOOR_KEY_DIR:-$HOME/.himmel/cr-floor-key}"; do
         [ ! -e "$_deny" ] || REVIEW_DENY[${#REVIEW_DENY[@]}]="$_deny"
     done
-    {
-        printf '%s\n' 'web_search = "disabled"'
-        printf '%s\n' 'default_permissions = "himmel-review"'
-        printf '\n%s\n' '[permissions.himmel-review.filesystem]'
-        printf '%s\n' '":minimal" = "read"'
-        for _deny in ${REVIEW_DENY[@]+"${REVIEW_DENY[@]}"}; do
-            printf '"%s" = "none"\n' "$(_json_escape "$_deny")"
-        done
-        printf '"%s" = "read"\n' "$(_json_escape "$REVIEW_NATIVE_DIR")"
-        printf '\n%s\n' '[permissions.himmel-review.filesystem.":workspace_roots"]'
-        printf '%s\n' '"." = "read"'
-        printf '\n%s\n' '[permissions.himmel-review.network]'
-        printf '%s\n' 'enabled = false'
-        printf '\n%s\n' '[shell_environment_policy]'
-        printf '%s\n' 'inherit = "none"'
-        printf '%s\n' 'set = { PATH = "/usr/bin:/bin" }'
-        printf '\n%s\n' '[features]'
-        for _feat in view_image shell_tool apps browser_use browser_use_external browser_use_full_cdp_access \
-            browser_annotation_api in_app_browser in_app_local_automation computer_use image_generation \
-            multi_agent plugins remote_plugin plugin_sharing hooks tool_suggest code_mode_host \
-            skill_mcp_dependency_install workspace_dependencies; do
-            printf '%s = false\n' "$_feat"
-        done
-    } > "$REVIEW_HOME/config.toml"
+    if [ -n "$BOT_LIMITS" ]; then
+        BOT_USER_HOME="${CODEX_HOME:-$HOME/.codex}"
+        BOT_CHECKS=""
+        if [ -e "$BOT_USER_HOME/hooks.json" ]; then
+            cp "$BOT_USER_HOME/hooks.json" "$REVIEW_HOME/hooks.json" || exit 2
+            if ! BOT_CHECKS="$(_hooks_trusted "$REVIEW_HOME/hooks.json" "$BOT_USER_HOME/config.toml" "file:$BOT_USER_HOME/hooks.json" "file:$(cd "$BOT_USER_HOME" && pwd -P)/hooks.json")"; then
+                echo "dispatch-codex-exec.sh: a check of your Codex is not approved, or it changed since; open Codex once and approve it" >&2
+                exit 2
+            fi
+        fi
+        BOT_CLOSED="$(node "$SCRIPT_DIR/bot-limits.mjs" home "$BOT_LIMITS" "$BOT_USER_HOME" "$REVIEW_HOME" "$REVIEW_NATIVE_DIR" ${REVIEW_DENY[@]+"${REVIEW_DENY[@]}"} <<<"$BOT_CHECKS")" || exit 2
+        unset CODEX_SQLITE_HOME
+        REVIEW_DENY=()
+        while IFS= read -r _deny; do REVIEW_DENY[${#REVIEW_DENY[@]}]="$_deny"; done <<<"$BOT_CLOSED"
+    else
+        {
+            printf '%s\n' 'web_search = "disabled"'
+            printf '%s\n' 'default_permissions = "himmel-review"'
+            printf '\n%s\n' '[permissions.himmel-review.filesystem]'
+            printf '%s\n' '":minimal" = "read"'
+            for _deny in ${REVIEW_DENY[@]+"${REVIEW_DENY[@]}"}; do
+                printf '"%s" = "none"\n' "$(_json_escape "$_deny")"
+            done
+            printf '"%s" = "read"\n' "$(_json_escape "$REVIEW_NATIVE_DIR")"
+            printf '\n%s\n' '[permissions.himmel-review.filesystem.":workspace_roots"]'
+            printf '%s\n' '"." = "read"'
+            printf '\n%s\n' '[permissions.himmel-review.network]'
+            printf '%s\n' 'enabled = false'
+            printf '\n%s\n' '[shell_environment_policy]'
+            printf '%s\n' 'inherit = "none"'
+            printf '%s\n' 'set = { PATH = "/usr/bin:/bin" }'
+            printf '\n%s\n' '[features]'
+            for _feat in view_image shell_tool apps browser_use browser_use_external browser_use_full_cdp_access \
+                browser_annotation_api in_app_browser in_app_local_automation computer_use image_generation \
+                multi_agent plugins remote_plugin plugin_sharing hooks tool_suggest code_mode_host \
+                skill_mcp_dependency_install workspace_dependencies; do
+                printf '%s = false\n' "$_feat"
+            done
+        } > "$REVIEW_HOME/config.toml"
+    fi
     [ ! -e "$REVIEW_AUTH" ] || ln -s "$REVIEW_AUTH" "$REVIEW_HOME/auth.json"
     export CODEX_HOME="$REVIEW_HOME"
 
@@ -981,13 +1053,20 @@ if [ -n "$REVIEW_SCRATCH" ]; then
         _probe_fail run
     fi
     printf '%s\n' "$PROBE_TOK_S" > "$REVIEW_HOME/probe-sentinel"
-    REVIEW_CONTROL="$WORKTREE/.himmel-probe-control"
-    printf '%s\n' "$PROBE_TOK_C" > "$REVIEW_CONTROL"
+    if [ -z "$BOT_LIMITS" ]; then
+        REVIEW_CONTROL="$WORKTREE/.himmel-probe-control"
+        printf '%s\n' "$PROBE_TOK_C" > "$REVIEW_CONTROL"
+    fi
     _probe_call run "$CODEX" sandbox -- true
     [ "$PROBE_RC" -eq 0 ] || _probe_fail run
-    _probe_call control "$CODEX" sandbox -- cat ./.himmel-probe-control
-    if [ "$PROBE_RC" -ne 0 ] || [ "$(cat "$REVIEW_HOME/probe.out" 2>/dev/null)" != "$PROBE_TOK_C" ]; then
-        _probe_fail control
+    if [ -n "$BOT_LIMITS" ]; then
+        _probe_call control "$CODEX" sandbox -- test -r "$WORKTREE"
+        [ "$PROBE_RC" -eq 0 ] || _probe_fail control
+    else
+        _probe_call control "$CODEX" sandbox -- cat ./.himmel-probe-control
+        if [ "$PROBE_RC" -ne 0 ] || [ "$(cat "$REVIEW_HOME/probe.out" 2>/dev/null)" != "$PROBE_TOK_C" ]; then
+            _probe_fail control
+        fi
     fi
     _probe_call sentinel "$CODEX" sandbox -- cat "$REVIEW_HOME/probe-sentinel"
     if [ "$PROBE_RC" -ne 1 ] || grep -qF -- "$PROBE_TOK_S" "$REVIEW_HOME/probe.out" "$REVIEW_HOME/probe.err" 2>/dev/null; then
@@ -1002,7 +1081,7 @@ if [ -n "$REVIEW_SCRATCH" ]; then
     if [ "$PROBE_RC" -ne 0 ] || [ -z "$PROBE_VERSION" ]; then
         _probe_fail version
     fi
-    rm -f "$REVIEW_CONTROL"
+    [ -z "$REVIEW_CONTROL" ] || rm -f "$REVIEW_CONTROL"
     REVIEW_CONTROL=""
     END_NOTE="codex_version=$PROBE_VERSION"
     PROBE_LEFT=$((PROBE_ORIG_TIMEOUT - (SECONDS - PROBE_T0)))
