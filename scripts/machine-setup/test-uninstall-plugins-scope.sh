@@ -254,7 +254,7 @@ assert_has "full run: mp1 removed at this run's scope" "plugin marketplace remov
 assert_has "full run: mp2 removed at the PRIOR run's persisted project scope" "plugin marketplace remove mp2 --scope project" "$log"
 assert_has "full run: mp2 also tries the install-profile scope" "plugin marketplace remove mp2 --scope user" "$log"
 map_scopes=$(cat "$TMP/scope-map-prior")
-if printf '%s\n' "$map_scopes" | grep -qx "$(printf 'mp2\tproject\t%s' "$(pwd -P)")"; then
+if grep -qx "$(printf 'mp2\tproject\t%s' "$(pwd -P)")" <<< "$map_scopes"; then
     echo "PASS full run: prior scope-map row survives"
 else
     echo "FAIL full run: prior scope-map row lost"; FAILED=$((FAILED + 1))
