@@ -21,18 +21,52 @@ const CONF_CLASS_KEYS = new Set(
   require('./config-keys.json').keys.filter((k) => k.class === 'config' && !k.envOnly).map((k) => k.name),
 );
 const PROJECT_KEYS = new Set(require('./config-keys.json').keys.filter((k) => k.project).map((k) => k.name));
-const LAYERS = ['computer', 'local', 'project'];
+const PERSON_KEYS = new Set(require('./config-keys.json').keys.filter((k) => k.project || k.person).map((k) => k.name));
+const LAYERS = ['computer', 'local', 'project', 'project-local'];
 
+const projectConfPaths = new Map();
 function projectConfPath(cwd = process.cwd()) {
+  if (!projectConfPaths.has(cwd)) projectConfPaths.set(cwd, findProjectConf(cwd));
+  return projectConfPaths.get(cwd);
+}
+
+function findProjectConf(cwd) {
   const r = spawnSync('git', ['rev-parse', '--git-common-dir'], { cwd, encoding: 'utf8' });
   const common = r.status === 0 ? r.stdout.replace(/\n$/, '') : '';
   return common ? path.join(path.resolve(cwd, common), '..', '.himmel', 'project.conf') : null;
 }
 
-const layersOf = (key) => LAYERS.filter((layer) => layer !== 'project' || PROJECT_KEYS.has(key));
+const layersOf = (key) => LAYERS.filter((layer) => (layer === 'project' ? PROJECT_KEYS : layer === 'project-local' ? PERSON_KEYS : CONF_CLASS_KEYS).has(key));
+
+const gitEnv = () => ({ PATH: process.env.PATH, HOME: process.env.HOME });
+
+function ownConfProblem(file) {
+  const root = path.dirname(path.dirname(file));
+  const r = spawnSync('git', ['ls-files', '--', ':(icase).himmel'], { cwd: root, encoding: 'utf8', env: gitEnv() });
+  if (r.status !== 0) return 'git cannot say whether it is shared';
+  return /^\.himmel(\/project\.conf\.local)?$/im.test(r.stdout) ? 'git tracks it, and this file is for one person only (git rm --cached takes it out)' : '';
+}
+
+function keepOwnConfOut(file) {
+  const root = path.dirname(path.dirname(file));
+  const opts = { cwd: root, encoding: 'utf8', env: gitEnv() };
+  const keptOut = () => spawnSync('git', ['check-ignore', '-q', '.himmel/project.conf.local'], opts).status === 0;
+  if (keptOut()) return;
+  const r = spawnSync('git', ['rev-parse', '--git-path', 'info/exclude'], opts);
+  if (r.status !== 0) throw new Error(`git names no exclude file: ${r.stderr.trim()}`);
+  const exclude = path.resolve(root, r.stdout.trim());
+  fs.mkdirSync(path.dirname(exclude), { recursive: true });
+  const old = fs.existsSync(exclude) ? fs.readFileSync(exclude, 'utf8') : '';
+  fs.appendFileSync(exclude, `${old && !old.endsWith('\n') ? '\n' : ''}/.himmel/project.conf.local\n`);
+  if (!keptOut()) throw new Error('a rule in a .gitignore of this project lets git share this file; take the rule out first');
+}
 
 function layerFile(layer, options) {
   if (layer === 'project') return projectConfPath();
+  if (layer === 'project-local') {
+    const shared = projectConfPath();
+    return shared && `${shared}.local`;
+  }
   return layer === 'local' ? confLocalPath(options) : confPath(options);
 }
 
@@ -164,6 +198,8 @@ function writeTarget(key) {
 function explain(key, legacyEnvFile, options, { own = true } = {}) {
   const local = confLocalPath(options);
   const conf = confPath(options);
+  const mine = own && PERSON_KEYS.has(key) ? layerFile('project-local') : null;
+  if (mine && sets(mine, key) && !ownConfProblem(mine)) return { value: readConf(mine)[key], layer: 'project.conf.local', file: mine };
   const project = own && PROJECT_KEYS.has(key) ? projectConfPath() : null;
   if (project && sets(project, key)) return { value: readConf(project)[key], layer: 'project.conf', file: project };
   for (const { file, read } of layers(options, key, legacyEnvFile)) {
@@ -242,4 +278,4 @@ function confPathOk(v) {
   return CONF_PATH_RE.test(v) && path.posix.normalize(v) === v;
 }
 
-module.exports = { confPath, confLocalPath, configFiles, readConfigVar, envOrConf, layersSetting, profileLayer, writeTarget, upsertConfEntries, confPathOk, explain, sets, projectConfPath, LAYERS, layersOf, layerFile, valueFits };
+module.exports = { confPath, confLocalPath, configFiles, readConfigVar, envOrConf, layersSetting, profileLayer, writeTarget, upsertConfEntries, confPathOk, explain, sets, projectConfPath, LAYERS, layersOf, layerFile, valueFits, ownConfProblem, keepOwnConfOut };
