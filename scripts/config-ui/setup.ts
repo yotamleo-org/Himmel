@@ -31,8 +31,6 @@ const entries = listed.map((e) => (e.name === "FIRECRAWL_API_KEY" ? { ...e, coll
 const savable: Entry[] = [...listed, ...(manifest.stationSecrets as Entry[]).filter((e) => e.collect)];
 
 const EXAMPLES: Record<string, string> = {
-  BITBUCKET_API_TOKEN: "<app password from Bitbucket settings>",
-  BITBUCKET_EMAIL: "you@example.com",
   TELEGRAM_BOT_TOKEN: "<token from @BotFather, digits:letters>",
   TELEGRAM_MONITOR_BOT_TOKEN: "<token of a second bot from @BotFather, digits:letters>",
   TELEGRAM_MONITOR_CHAT_ID: "-1001234567890",

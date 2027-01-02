@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import argparse
-import base64
 import importlib.util
 import json
 import os
@@ -223,7 +222,7 @@ def probe_github(
 
 
 def primary_repo_root() -> Path:
-    """Resolve the primary checkout, matching scripts/bitbucket/src/env.ts."""
+    """Resolve the primary checkout."""
     try:
         completed = subprocess.run(
             ["git", "rev-parse", "--git-common-dir"],
@@ -253,14 +252,14 @@ def _clean_dotenv_value(raw: str) -> str:
 
 
 DOTENV_KEYS = frozenset({
-    "BITBUCKET_EMAIL", "BITBUCKET_API_TOKEN", "FIRECRAWL_API_KEY", "FIRECRAWL_BASE_URL",
+    "FIRECRAWL_API_KEY", "FIRECRAWL_BASE_URL",
     "HIMMEL_FETCH_HEALTH_STATE", "HIMMEL_FIRECRAWL_LEDGER", "HIMMEL_IG_PROBE_CACHE", "HIMMEL_IG_PROBE_TTL_S",
     "FETCH_HEALTH_REDDIT_URL", "FETCH_HEALTH_FXTWITTER_URL", "FETCH_HEALTH_INSTAGRAM_EMBED_URL",
     "IG_SCRAPLING_PYTHON", "X_SCRAPLING_PYTHON", "YT_SCRAPLING_PYTHON",
 })
 
 
-SECRET_KEYS = ("BITBUCKET_EMAIL", "BITBUCKET_API_TOKEN", "FIRECRAWL_API_KEY")
+SECRET_KEYS = ("FIRECRAWL_API_KEY",)
 
 
 def load_repo_env(env: dict[str, str], repo_root: Path) -> dict[str, str]:
@@ -291,31 +290,6 @@ def load_repo_env(env: dict[str, str], repo_root: Path) -> dict[str, str]:
         if not loaded.get(key, ""):
             loaded[key] = value
     return loaded
-
-
-def probe_bitbucket(env: dict[str, str], http: Callable[..., HttpResult]) -> ProbeResult:
-    email = env.get("BITBUCKET_EMAIL", "").rstrip()
-    token = env.get("BITBUCKET_API_TOKEN", "").rstrip()
-    if not email or not token:
-        return ProbeResult("auth-or-cookie-expired", "Bitbucket credentials missing")
-    auth = base64.b64encode(f"{email}:{token}".encode()).decode()
-    try:
-        result = http(
-            "https://api.bitbucket.org/2.0/user",
-            headers={"Accept": "application/json", "Authorization": f"Basic {auth}", "User-Agent": USER_AGENT},
-            allowed_auth_hosts={"api.bitbucket.org"},
-        )
-    except (OSError, urllib.error.URLError, TimeoutError):
-        return ProbeResult("transport-fail", "Bitbucket request failed")
-
-    def valid(body: bytes) -> bool:
-        try:
-            data = _json(body)
-            return bool(data.get("uuid") or data.get("account_id"))
-        except (ValueError, AttributeError):
-            return False
-
-    return classify_http(result, auth_required=True, valid_body=valid)
 
 
 def firecrawl_ledger_append(env: dict[str, str], endpoint: str, credits: int, ok: bool = True) -> None:
@@ -589,8 +563,6 @@ def active_sources(env: dict[str, str]) -> set[str]:
     )
     if shutil.which("gh", path=env.get("PATH")):
         active.add("github")
-    if has("BITBUCKET_EMAIL") or has("BITBUCKET_API_TOKEN"):
-        active.add("bitbucket")
     if has("FIRECRAWL_API_KEY"):
         active.add("firecrawl")
     return active
@@ -616,7 +588,6 @@ def build_probe_registry(
         "instagram-embed": lambda: probe_instagram_embed(effective, http),
         **{source: scrapling(source) for source in SCRAPLING_PYTHON_OVERRIDE},
         "github": lambda: probe_github(effective, command, child_env=child_env),
-        "bitbucket": lambda: probe_bitbucket(effective, http),
         "firecrawl": lambda: probe_firecrawl(effective, http),
         "harvest-article-fetch": lambda: probe_harvest_article_fetch(effective),
     }

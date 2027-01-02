@@ -34,7 +34,6 @@ updates:
       prefix: "chore(deps)"
     directories:
       - "/scripts/jira"
-      - "/scripts/bitbucket"
       - "/scripts/himmel-run"
       - "/scripts/hooks"
       - "/scripts/hooks/license-scanner"

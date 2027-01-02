@@ -204,7 +204,8 @@ failure) — not a code defect, re-run when fixed.
 **NON-GATING** — this probe is not wired into pre-push / pre-commit / PR CI.
 An LLM-in-the-loop, VM-dependent, billing-consuming test must never block a
 merge. Run manually on demand to dogfood the `/luna-upgrade` skill end-to-end.
-The `drive_claude` primitive keeps the invocation non-headless and billing-safe
+The `drive_claude` primitive runs on OpenRouter with this computer's
+`OPENROUTER_TEST_API_KEY`, never on a login in the guest, and keeps the invocation non-headless
 (root `CLAUDE.md`, Claude invocation billing).
 
 ## Central SDK primitives — `sync_repo`, `install_plugin` and `drive_claude` on the `VM` class in `scripts/lib/vmsdk.py`, which the e2e harness uses; their docstrings state each step. `drive_claude` runs a positional-prompt (non-headless, billing-safe) session, never `-p`/`--print`.

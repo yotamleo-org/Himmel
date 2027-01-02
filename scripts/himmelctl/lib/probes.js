@@ -12,7 +12,7 @@ const lunaConfig = require('./luna-config.js');
 const bridgePersistence = require('./bridge-persistence.js');
 const botRoles = require('./bot-roles.js');
 
-const REPO_ROOT_FILE_EXISTS_IDS = new Set(['jira-cli-dist-build', 'bitbucket-cli-build']);
+const REPO_ROOT_FILE_EXISTS_IDS = new Set(['jira-cli-dist-build']);
 
 function probeFileExists(item, ctx) {
   const raw = item.probe.path;

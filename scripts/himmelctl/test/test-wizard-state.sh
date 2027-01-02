@@ -41,13 +41,13 @@ console.log(JSON.stringify(state.deriveTarget(manifest, answers)));
 
 echo "$out" | jq -e '.profile == "all"' >/dev/null || fail "caseA: profile should be 'all' (got: $out)"
 echo "$out" | jq -e '.scope == "project"' >/dev/null || fail "caseA: scope should be 'project' (got: $out)"
-for id in pre-commit-hooks wiring-pretooluse wiring-statusline jira-cli-dist-build bitbucket-cli-build guardrail-scope; do
+for id in pre-commit-hooks wiring-pretooluse wiring-statusline jira-cli-dist-build guardrail-scope; do
   echo "$out" | jq -e --arg id "$id" '.items[$id].enabled == true' >/dev/null \
     || fail "caseA: golden item '$id' should be enabled:true (got: $out)"
 done
 echo "$out" | jq -e '.items["handover-wiring"].enabled == true' >/dev/null \
   || fail "caseA: handover-wiring should be enabled:true when handover.mode=external (got: $out)"
-echo "ok: caseA golden-six items + handover-wiring(external) all enabled:true"
+echo "ok: caseA golden-five items + handover-wiring(external) all enabled:true"
 
 outNone=$(cd "$caseA_dir" && HOME="$homeA" HIMMELCTL_CACHE_DIR="$cacheA" "$node_bin" -e "
 const state = require('$state_lib_w');

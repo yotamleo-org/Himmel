@@ -369,8 +369,6 @@ function featureGroup(feature) {
 }
 
 const PRESENCE_SOURCES = {
-  BITBUCKET_API_TOKEN: { kind: 'repo-env' },
-  BITBUCKET_EMAIL: { kind: 'repo-env' },
   FIRECRAWL_API_KEY: { kind: 'repo-env' },
   FIRECRAWL_BASE_URL: { kind: 'process-env' },
   GEMINI_API_KEY: { kind: 'process-env' },
