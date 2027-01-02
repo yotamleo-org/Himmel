@@ -42,15 +42,15 @@ CONFIG="${AFK_SUDO_CONFIG:-/etc/himmel/afk-sudo.json}"
 command -v jq >/dev/null 2>&1 || exit 0
 
 input=''
-IFS= read -r -d '' input 2>/dev/null || true  # swallow-ok: read -d '' ends at EOF with rc 1
+IFS= read -r -d '' input 2>/dev/null || true
 [ -n "$input" ] || exit 0
 
 if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "approval-grant-request.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
-tool=$(jq -r '.tool_name // ""' <<<"$input" 2>/dev/null) || exit 0  # swallow-ok: fail-open tap, no request on error
+tool=$(jq -r '.tool_name // ""' <<<"$input" 2>/dev/null) || exit 0
 [ "$tool" = Bash ] || exit 0
-has=$(jq -r '.tool_input.command | type == "string" and length > 0' <<<"$input" 2>/dev/null) || exit 0  # swallow-ok: fail-open tap
+has=$(jq -r '.tool_input.command | type == "string" and length > 0' <<<"$input" 2>/dev/null) || exit 0
 [ "$has" = true ] || exit 0
-session=$(jq -r '.session_id // ""' <<<"$input" 2>/dev/null) || exit 0  # swallow-ok: fail-open tap
+session=$(jq -r '.session_id // ""' <<<"$input" 2>/dev/null) || exit 0
 cwd=$(jq -r '.cwd // ""' <<<"$input" 2>/dev/null) || exit 0  # swallow-ok: fail-open tap
 reason=$(jq -r '.reason // ""' <<<"$input" 2>/dev/null) || exit 0  # swallow-ok: fail-open tap
 [ -n "$session" ] && [ -n "$cwd" ] || exit 0
@@ -65,7 +65,7 @@ detach_lib="$HERE/../lib/detach.sh"
 { [ -r "$detach_lib" ] && . "$detach_lib"; } 2>/dev/null || exit 0
 grants_on() {
     local mode
-    mode=" $(sudo -n "$HELPER" mode 2>/dev/null) "  # swallow-ok: no answer reads as grants off, so nothing is sent
+    mode=" $(sudo -n "$HELPER" mode 2>/dev/null) "
     case "$mode" in *" enabled=true "*) ;; *) return 1 ;; esac
     case "$mode" in *" grant_enabled=true "*) return 0 ;; *) return 1 ;; esac
 }
@@ -138,7 +138,7 @@ command_head() {
 }
 notify() {
     local op inbox=''
-    op=$(jq -r '.operator_id // empty' "$CONFIG" 2>/dev/null | grep -E '^-?[0-9]{1,20}$' | head -1)  # swallow-ok: no readable operator id means no send
+    op=$(jq -r '.operator_id // empty' "$CONFIG" 2>/dev/null | grep -E '^-?[0-9]{1,20}$' | head -1)
     name_ok "${2:-}" && inbox="$CONSOLES/$2.md"
     [ -n "$op" ] || [ -n "$inbox" ] || return 0
     # shellcheck disable=SC2016
@@ -152,7 +152,7 @@ sname=''
 lib="$HERE/../lib/session-name.sh"
 # shellcheck source=scripts/lib/session-name.sh
 if { [ -r "$lib" ] && . "$lib"; } 2>/dev/null; then
-    sname=$(current_session_name 2>/dev/null) || sname=''  # swallow-ok: an unresolvable name is not a chief
+    sname=$(current_session_name 2>/dev/null) || sname=''
 fi
 who=${sname:-$session}
 head=$(command_head "$(jq -r '.tool_input.command' <<<"$input")")
@@ -173,12 +173,12 @@ redact_lib="$HERE/../lib/redact.sh"
 unset -f redact 2>/dev/null
 # shellcheck source=scripts/lib/redact.sh
 { [ -r "$redact_lib" ] && . "$redact_lib"; } 2>/dev/null || true
-line=$(jq -r '.tool_input.description // "" | tostring' <<<"$input" 2>/dev/null | head -n 1 | perl -CSD -pe "$drop_invisible" 2>/dev/null)  # swallow-ok: a missing description reads as empty and the card omits the line
+line=$(jq -r '.tool_input.description // "" | tostring' <<<"$input" 2>/dev/null | head -n 1 | perl -CSD -pe "$drop_invisible" 2>/dev/null)
 desc=''
 if [ -n "$line" ] && [ "$(type -t redact)" = function ]; then
-    red=$(redact "$line") && [ -n "$red" ] && desc=$(printf '%s' "$red" | cut -c1-200 | iconv -c -f UTF-8 -t UTF-8 2>/dev/null)  # swallow-ok: a failed redaction leaves the description empty, never unredacted
+    red=$(redact "$line") && [ -n "$red" ] && desc=$(printf '%s' "$red" | cut -c1-200 | iconv -c -f UTF-8 -t UTF-8 2>/dev/null)
 fi
-cmd1=$(jq -r '.tool_input.command' <<<"$input" 2>/dev/null | head -n 1 | perl -CSD -pe "$drop_invisible" 2>/dev/null | cut -c1-300 | iconv -c -f UTF-8 -t UTF-8 2>/dev/null)  # swallow-ok: a missing command line reads as empty and the card omits the line
+cmd1=$(jq -r '.tool_input.command' <<<"$input" 2>/dev/null | head -n 1 | perl -CSD -pe "$drop_invisible" 2>/dev/null | cut -c1-300 | iconv -c -f UTF-8 -t UTF-8 2>/dev/null)
 
 reply=$(jq -j '.tool_input.command' <<<"$input" 2>/dev/null |
     sudo -n "$HELPER" grant-request --session="$session" --cwd="$cwd" --why="$reason" --desc="$desc" 2>/dev/null)
@@ -194,7 +194,7 @@ case "$result" in
         id=$(field id) expires=$(field expires) op=$(field operator)
         detach_run bash "$REQ" --card "$id" --operator "$op" --session "$who" --desc "$desc" --cmd "$cmd1"
         detach_run bash "$REQ" --watch "$id" --expires "$expires" --operator "$op" --session "$who" --for "\`$head\` [$category]"
-        until=$(date -d "@$expires" +%H:%M 2>/dev/null || date -r "$expires" +%H:%M 2>/dev/null)  # swallow-ok: GNU date, then BSD date; no time reads as empty
+        until=$(date -d "@$expires" +%H:%M 2>/dev/null || date -r "$expires" +%H:%M 2>/dev/null)
         # shellcheck disable=SC2016
         name_ok "$chief" && detach_run bash -c '. "$1" || exit 0; _mba_append_if_exists "$2" "- $(date +%H:%M) [afk-grant-request] $3"' \
             afk-grant-request "$MBA" "$CONSOLES/$chief.md" \
@@ -211,7 +211,7 @@ case "$result" in
             '') why="the approval helper did not answer" ;;
             *) why="the approval helper refused it ($result)" ;;
         esac
-        case "$(jq -r '.tool_input.command' <<<"$input" 2>/dev/null)" in  # swallow-ok: an unreadable command reads as not billed, so the old text stands
+        case "$(jq -r '.tool_input.command' <<<"$input" 2>/dev/null)" in
             *HIMMEL_BILLED_O[K]*)
                 why="$why. Only the operator can run a billed command, in a terminal of their own: the worker must wrap at once with a resume brief and report its path" ;;
         esac

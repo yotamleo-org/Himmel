@@ -28,6 +28,7 @@ dry-run first, then, once confirmed, runs the `himmelctl` command printed under 
 | Auto-ship steps | `HIMMEL_INITIATIVE` in `~/.himmel/himmel.conf` (or `himmel.conf.local` when that file sets the key), through `himmelctl config set initiative.<step>` | the next Claude Code or Codex session |
 | Scheduled jobs | the job's crontab entry, through its `*-cadence.sh arm` or `disarm` | at the next scheduled run |
 | Tickets and commits (Configure, Project settings tile) | `.himmel/project.conf` of the chosen project, or the setting for all projects, through `himmelctl config set` or `reset` in its folder; only names and values from the settings list are taken | your next commit |
+| Links and clips (Configure, Project settings tile) | `.clip-settings.json` and `.clip-templates/<kind>.md` in your vault, through `himmelctl config set` or `reset` | your next clip |
 | Folders: handover notes and the luna vault (Configure, Project scope tile) | `HANDOVER_DIR` and `LUNA_VAULT_PATH` in `~/.himmel/himmel.conf`, through `himmelctl config set handover.root` or `luna.vaultPath`; an absolute path with no `.` or `..` part, quote, `#`, `$`, backslash or control character | the next command or session that reads it |
 | Worker limit (Configure, Project scope tile) | The row is read-only. It shows the current and default limits. To change the limit, edit `~/.himmel/config.json` `.policy.HIMMEL_FLEET_CAP`; a legacy `.env` line still applies until that key is set, and a value exported in the shell that launches a worker is ignored | the next worker launch |
 | VM mode (Configure, Project scope tile) | the `vm` section of the himmel config file in `~/.himmel`: `local`, `remote` (ssh target, port, identity) or `none`; validated before the write | the next VM proof run |
@@ -135,6 +136,12 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
   it is installed from; only the worktree's own `bin.js` serves the worktree). It serves GET and HEAD only,
   every other request gets 403, it builds nothing, and it binds `127.0.0.1` on a free port. A start with
   `--port`, `--agui` or `--service`, or without `--read-only`, is still refused there.
+- **A picture of the running page, for an agent: `himmelctl ui --look 'status?view=workflow' --to workflow.png`.** The view is what
+  stands after `#/` in the address. The command signs in by itself with a sign-in that may only look, and that
+  sign-in ends with the picture, at the latest after five minutes. The server refuses every change with it, and every
+  address that is not on its list: the conversations of the agents and the whole Fleet page are not on it. It sees the
+  names of secrets, never their values, and it starts no check. Nothing secret stands in the command or in a log. It is off until the operator
+  sets `himmelctl config set features.ui_look on` in their own terminal.
 - **The token** rides the URL fragment (`#t=<hex>`), so it is never sent in a
   request line. Open the printed URL as is; a new launch means a new token. Every page takes the token
   out of the address bar at once and keeps it for the tab. The links between the pages hold none, so an address you copy

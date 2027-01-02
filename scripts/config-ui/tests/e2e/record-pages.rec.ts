@@ -1,6 +1,7 @@
 // record-pages.sh runs it.
 import { test } from "@playwright/test";
 import { execFileSync } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { bootAgui } from "./agui-fixtures";
 import { boot } from "./fixtures";
@@ -10,8 +11,14 @@ const SIZES = { wide: { width: 1280, height: 900 }, phone: { width: 390, height:
 
 test.use({ launchOptions: { executablePath: process.env.CHROMIUM }, colorScheme: "dark" });
 
-const config = (operatorView: string) => boot({}, { jiraCopy: true, seedState: (dir) =>
+const config = async (operatorView: string) => {
+  const h = await boot({}, { jiraCopy: true, seedState: (dir) =>
   ({ ...JSON.parse(execFileSync(process.execPath, [FIXTURE, dir, "top"], { encoding: "utf8" })).env, HIMMEL_STATUS_OPERATOR_VIEW: operatorView }) });
+  const vault = join(h.home, "vault"), conf = join(h.home, ".himmel");
+  for (const dir of [vault, conf]) mkdirSync(dir, { recursive: true });
+  writeFileSync(join(conf, "himmel.conf"), `LUNA_VAULT_PATH=${vault}\n`, { flag: "a" });
+  return h;
+};
 
 for (const address of process.env.RECORD_PAGES!.split("\n")) {
   test(`pictures of ${address}`, async ({ page }) => {

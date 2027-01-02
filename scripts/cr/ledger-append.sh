@@ -516,7 +516,7 @@ fi
 
 if [ "$kind" = "preflight" ]; then
   [ -n "$head" ] || { echo "ledger-append.sh: preflight requires --head" >&2; exit 2; }
-  [ -n "$branch" ] || branch=$(git symbolic-ref --short -q HEAD 2>/dev/null || true) # swallow-ok: empty is refused on the next line
+  [ -n "$branch" ] || branch=$(git symbolic-ref --short -q HEAD 2>/dev/null || true)
   [ -n "$branch" ] || { echo "ledger-append.sh: preflight needs --branch (no current branch to stamp: detached HEAD or not a repo) - NOTHING was written" >&2; exit 2; }
   if [ -n "$duration_secs" ] && ! [[ "$duration_secs" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
     echo "ledger-append.sh: preflight --duration-secs must be a non-negative number (got '$duration_secs')" >&2; exit 2
@@ -539,7 +539,7 @@ fi
 
 if [ "$kind" = "blast" ]; then
   [ -n "$head" ] || { echo "ledger-append.sh: blast requires --head" >&2; exit 2; }
-  [ -n "$branch" ] || branch=$(git symbolic-ref --short -q HEAD 2>/dev/null || true) # swallow-ok: empty is refused on the next line
+  [ -n "$branch" ] || branch=$(git symbolic-ref --short -q HEAD 2>/dev/null || true)
   [ -n "$branch" ] || { echo "ledger-append.sh: blast needs --branch (no current branch to stamp: detached HEAD or not a repo) - NOTHING was written" >&2; exit 2; }
   [ -n "$status" ] || status=ran
   case "$status" in
@@ -554,7 +554,7 @@ fi
 
 if [ "$kind" = "comments" ]; then
   [ -n "$head" ] || { echo "ledger-append.sh: comments requires --head" >&2; exit 2; }
-  [ -n "$branch" ] || branch=$(git symbolic-ref --short -q HEAD 2>/dev/null || true) # swallow-ok: empty is refused on the next line
+  [ -n "$branch" ] || branch=$(git symbolic-ref --short -q HEAD 2>/dev/null || true)
   [ -n "$branch" ] || { echo "ledger-append.sh: comments needs --branch (no current branch to stamp: detached HEAD or not a repo) - NOTHING was written" >&2; exit 2; }
   case "$status" in
     ok) expr "$count_n" : '^[0-9][0-9]*$' >/dev/null 2>&1 || { echo "ledger-append.sh: comments --status ok needs --count <n>, the findings the review reported (got '$count_n') - NOTHING was written" >&2; exit 2; } ;;
@@ -624,7 +624,7 @@ if [ "$kind" = "security-audit" ]; then
   case "$model" in [Cc][Ll][Aa][Uu][Dd][Ee]*) _la9050_die "the audit model may not be a Claude model (got '$model')" ;; esac
   _la9050_hex 64 "$persp_sha" || _la9050_die "--perspective-sha256 must be 64 hex"
   _la9050_hex 64 "$report_sha" || _la9050_die "--report-sha256 must be 64 hex"
-  _la9050_gcd=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || _la9050_die "cannot resolve the git common dir"  # swallow-ok: a failed read refuses the row
+  _la9050_gcd=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || _la9050_die "cannot resolve the git common dir"
   _la9050_base="$_la9050_gcd/outside-audits/$pr-$head-"
   case "$report" in "$_la9050_base"*.md) ;; *) _la9050_die "--report must be $_la9050_base<YYYYMMDDTHHMMSSZ>.md (got '$report')" ;; esac
   _la9050_ts="${report#"$_la9050_base"}"; _la9050_ts="${_la9050_ts%.md}"

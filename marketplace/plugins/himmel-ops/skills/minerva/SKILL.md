@@ -17,8 +17,7 @@ stage — you decide when each critic runs and when to advance.
 / "build / design / implement X" / `/minerva` all land here when X is a new
 idea or feature that is more than a small change and has no approved plan, a
 draft of any size to stress-test, or work that a brief, a repo rule or the user
-sends to minerva (a himmel core ticket, bug fixes included, builds only after a
-signed spec). With an approved spec and no plan, start at Stage 3. Anything else
+sends to minerva. With an approved spec and no plan, start at Stage 3. Anything else
 (a bug fix, a small change, work with an approved plan) goes straight to
 implementation. The grilling
 stance is minerva's Stage 1a, not a second skill: when
@@ -295,8 +294,8 @@ section, then run `bash "$S/minerva-spec-gate.sh" <spec-file>`. A non-zero exit
 means the spec lacks the estimate record, alternatives or definition of done:
 it names what is missing — fix the spec (back to 1a/1b), re-run the gate, and
 only dispatch the critic once it prints `ok`. The gate also runs `sign-shape`: a
-`SIGN-SHAPE REFUSED` line names a tickets line or a residual line the signer
-cannot read. Re-run the gate before every re-critic, after you write that round's
+`SIGN-SHAPE REFUSED` line names a tickets line or a residual line the round
+ledger cannot read. Re-run the gate before every re-critic, after you write that round's
 dispositions. Never skip it, and in `autonomous`
 mode the gate still applies (the answers go to ASSUMPTIONS, the record path stays
 in the spec). The critic reads the estimate record and may challenge sigma.
@@ -340,14 +339,13 @@ stands with `bun <himmel>/scripts/telegram/chief-route.ts round-status <KEY> --s
   This holds for every closure round past the cap, whatever opened it.
 - **Closure round recipe.** One closure round (round 6 and on, both kinds when both are
   open) runs from the leg that ran round 5 when it is live, from an operator-launched T3
-  design thread that owns the ticket, or else from the signing chief. It runs no fleet
+  design thread that owns the ticket, or else from the chief. It runs no fleet
   worker. The running session writes no line of the spec or plan: its own writes are the
   page, the scope record, the seals and the ledger rows. Aim for at most 10 runner calls
   for one kind and at most 15 for both kinds with a page. `<specs>` is `<bucket>/specs`;
   every `chief-route.ts` call below is `bun <himmel>/scripts/telegram/chief-route.ts`
   with `--specs <specs>`.
-  1. Refuse the key, before anything is written, when `round-status <KEY>` reports
-     `next=signed`, when `node <himmel>/scripts/jira/dist/index.js get <KEY>`
+  1. Refuse the key, before anything is written, when `node <himmel>/scripts/jira/dist/index.js get <KEY>`
      reads the ticket as Done or Won't Do, or when
      `python3 -I <himmel>/scripts/lib/fleet_runtime.py key-held <KEY> --bucket <bucket>`
      exits 0 for another live worker (it prints every holder; a live round-5 leg proceeds only
@@ -387,8 +385,6 @@ stands with `bun <himmel>/scripts/telegram/chief-route.ts round-status <KEY> --s
      critic corrects it and you seal again. On any other
      refusal stop and ask the chief: seal nothing more, send no critic out again and put no
      file back.
-  9. A live leg or T3 thread writes its `READY-TO-SIGN` line as Stage 2 does. The signing
-     chief runs `sign-check` (Stage 2's Sign check) and signs.
 
   Round 8 and on are the chief's call under standing decision 1656, recorded in a
   decision file that quotes it.
@@ -407,7 +403,7 @@ stands with `bun <himmel>/scripts/telegram/chief-route.ts round-status <KEY> --s
 - **Minors and mediums never buy a round.** The ledger keeps every finding.
   `chief-route.ts fold-list --spec <spec>` prints the ones no later round
   answered; the chief puts them into the build brief. Coverage is kind-scoped: `spec:F1` and `plan:F1`
-  are separate. After a minors-only round 5, use the signing route below: do not
+  are separate. After a minors-only round 5 do not
   ask for round 6.
 - **Past round 6.** Write the verbatim-decision file and
   run `round-critical <KEY> --decision <d> --quote "<operator words>" --closure --finding <list> [--round <spec|plan>:<n>] --specs <bucket>/specs`
@@ -420,14 +416,14 @@ stands with `bun <himmel>/scripts/telegram/chief-route.ts round-status <KEY> --s
   `reverses-ruling`), goes to the operator, not to a round. It stays open until the
   chief records the operator's ruling with
   `round-critical <KEY> --finding <id> --decision <d> --quote "<operator words>" --specs <bucket>/specs`.
-  Add `--no-round` when the ruling needs no revision (for example "sign it as it
+  Add `--no-round` when the ruling needs no revision (for example "build it as it
   stands"); without it the record opens one further writer round. While any such
-  finding is open the signature is refused, naming it.
+  finding is open, no build starts.
   A `reverses-ruling` finding that says it reverses a ruling on record, and whose
   fix restores that ruling, goes instead to a check with
   `round-critical <KEY> --finding <id> --decision <d> --quote "<the ruling's words>" --restores --specs <bucket>/specs`.
   This records an owed check and opens no round: the finding's kind's next round must
-  already be open to it (within the cap, or by a record), and the signature is refused while
+  already be open to it (within the cap, or by a record), and no build starts while
   the check is owed. Paste the
   `RESTORE-CHECK` block `round-status` prints into that round's critic brief (a
   closure pack carries it already); the critic answers `RESTORE-HOLDS` or
@@ -468,7 +464,7 @@ node <himmel>/scripts/jira/dist/index.js release core-check --paths <the build's
 Type it bare, never inside `$(…)` or a pipe: a guard refuses that shape when a
 path holds a `handover/` segment. Read its last output line. Write no page only
 when that line is exactly `NOT-CORE <ticket>`. Any other line writes the page:
-`CORE`, `REVIEW`, `BYPASS`, and `UNKNOWN`, which comes back when the ticket has
+`CORE`, `REVIEW` and `UNKNOWN`, which comes back when the ticket has
 no mirror file yet or the CLI finds no project key (it reads `JIRA_PROJECT_KEY`
 from the shell, `~/.himmel/himmel.conf` or its own checkout's `.env`). An error,
 no output or a refused command writes the page too. When the page is due, or the
@@ -514,16 +510,13 @@ the return into your own context to save it. Read the file only to fix findings
 the verdict line the critic handed back. A missing file, or any other last line,
 is an unreliable return: ask the same critic to write the file again and check
 again; if it cannot, run the round again. Never append to or edit the critic's
-text. `jira release operator spec`
-signs the spec with the last round's file and hashes it. It refuses a last line
-in any other form. The normal `FINDINGS` path requires the spec's
-`## Critic rounds` section to give each residual one line that names the round
+text. After a `FINDINGS` return the spec's
+`## Critic rounds` section gives each residual one line that names the round
 and the finding id as the critic wrote it:
 `- R<round>-<id>: fixed|ASSUMPTION|ceiling|deferred → HIMMEL-<n>`, for example
 `- R3-F27: deferred → HIMMEL-<n>`. Use `P` for a plan finding (`- P3-P17: fixed`),
 and write one id per line; a line listing several ids is refused. Advisory panel
-rows are not critic findings: write them as `- advisory <id>: <disposition>`. If that check fails
-on frozen capped artifacts, the frozen nonblocking carry route below may apply.
+rows are not critic findings: write them as `- advisory <id>: <disposition>`.
 
 **Seal each return to the bytes the critic read.** Straight after saving a return,
 before any fix and whatever its verdict, run one command per file under review,
@@ -552,9 +545,9 @@ A refused seal names its cause, and each has one next step:
 - `last line`: ask the critic to write its file again, as above, then type every
   seal for that file once more, the earlier ones too.
 - `already seals`: that file is done; go on to the next.
-- `needs a blocking finding in round 5`: round 5 left no blockers; use the
-  frozen nonblocking carry route below if eligible. If a ruling ordered the
-  bytes changed after the seal, the carry no longer matches: stop for the chief,
+- `needs a blocking finding in round 5`: round 5 left no blockers, so the
+  files stay as they are. If a ruling ordered the
+  bytes changed after the seal, stop for the chief,
   who opens round 6 with the `round-critical … --closure --finding <list>` line
   the refusal prints.
 - `is a closure check`: the return lacks the pack's marker line, or read a file
@@ -570,53 +563,10 @@ round of the spec critic and of the plan critic, which sealed it too. Write a
 round's dispositions in the fix the next round reads. An agreed panel finding on a
 `CLEAN` return is a fix like any other, and the next round reads it.
 
-**Frozen nonblocking carry.** Existing `CLEAN` and inline-disposition signing
-continue to work. When the normal residual-disposition check fails, the existing
-`jira release operator spec` and `jira release operator spec-review` commands
-automatically try the real `capped-fold` verifier. Use one ticket, an explicit
-canonical `--spec <spec>` and distinct canonical `--plan <plan>`, and exactly two
-`--verdict` inputs: the actual latest paired SPEC and PLAN returns at their
-canonical paths. The `spec` command keeps its normal operator approval/decision
-and verbatim evidence; `spec-review` remains a review record, not a signature.
-Lint requirements remain. No new signing flag is needed, and zero inline
-dispositions can qualify without editing the frozen artifacts. Use the existing
-recorded approval and its verbatim evidence; the carry route adds neither a new
-approval request nor a waiver. For a noncritical spec already approved under an
-applicable standing decision, the normal signing call is:
-
-```bash
-node <himmel>/scripts/jira/dist/index.js release operator spec <release> --keys <KEY> --spec <canonical-spec> --plan <canonical-plan> --verdict <latest-spec-return> --verdict <latest-plan-return> --decision <approved-decision> --verbatim-file <operator-words-file>
-```
-
-The chief signs by default. For a spec the operator marked as his, he signs it
-with `--signer operator --words "<his exact words>"` in place of
-`--verbatim-file`; `jira release signer-check <KEY…>` says who signs.
-
-Each findings-bearing kind must have reached its refused cap; an under-cap
-findings return cannot qualify even if the other kind is capped. The paired
-returns must carry the required genuine artifact seals, with only minor/medium
-residuals, no blocking or critical tags in those returns, and no unresolved
-historical operator-critical finding.
-Verification checks provenance, not whether the critic reviewed the subject
-adequately: partial semantic coverage is still a reason to hold. A refused,
-missing or incompatible verifier remains refused. Keep frozen bytes and history
-unchanged; do not add dispositions, reset rounds or invent `CLEAN` to make it pass.
-Use remaining normal rounds when available; otherwise hold for the actual owner
-or operator's existing authority route, including `round-critical` for criticals.
-
-For read-only diagnosis, run
-`bun <himmel>/scripts/telegram/chief-route.ts capped-fold --key <KEY> --spec <canonical spec> --plan <distinct canonical plan> --spec-return <actual latest SPEC return> --plan-return <actual latest PLAN return>`.
-Its JSON grants no signing authority and repairs no coverage. The signing
-checkout needs current Bun (the repo's `.bun-version`) and compatible Jira
-source/built dist plus verifier dependencies. Retain that recording checkout
-while signatures depend on it: file bytes, ledger, manifest or decision filename
-selection drift can stale them; a changed file time alone does not. Carry each residual into the build
-brief and give each kind-scoped id its own Ticket coverage disposition.
-
 **At the cap.** Once a critic has had round 5, whatever its verdict, the files it
 read change only to answer an open blocking finding, and only the files round 5
 sealed: round 6 checks exactly that diff. When round 5 of either kind left no
-blocking finding, they are not edited at all: use the signing route above, and the
+blocking finding, they are not edited at all, and the
 minors go to the build. Stages 3 and 4 still run on a frozen spec, because
 `send-file --sign` refuses a page with no plan critic file, or one neither `PLAN CLEAN` nor
 at its own round 5 in the ledger. The plan alone may still be fixed while its
@@ -758,20 +708,8 @@ from the target repo before any hand-off. A non-zero exit names each gap:
 
 Do not hand off until it prints `ok`, in either mode. After the last
 dispositions are written, re-run the gate on the spec too: `bash
-"$S/minerva-spec-gate.sh" <spec-file>`, so a residual line the signer cannot
-read is fixed before the signing.
-
-**Sign check before READY-TO-SIGN.** A design leg that hands its files to the
-chief for signing runs the signer's byte checks after the last round, on the files
-it will name (`JIRA_PROJECT_KEY` set; add `--route spec-review` when that verb
-records it): `node <himmel>/scripts/jira/dist/index.js release sign-check --keys
-<K[,K]> --spec <spec> --plan <plan> --verdict <spec return> --verdict <plan
-return>`. It ends with a worker-doc bullet that `append-results.sh` checks the
-same way, quoting the two shas `sign-check` printed: `LIVE — READY-TO-SIGN
-spec=<abs> plan=<abs> spec-return=<abs> plan-return=<abs> keys=<K[,K]>
-spec-sha=<64 hex> plan-sha=<64 hex>` (plus `route=spec-review` for that route).
-When `sign-check` refuses, write `BLOCKED` with its text instead, in words that
-do not contain the upper-case ready token.
+"$S/minerva-spec-gate.sh" <spec-file>`, so a residual line the ledger cannot
+read is fixed.
 
 - If mode is `autonomous` (see Mode (gates)) **and** the output contains `execute`: do not
   stop — **invoke `lean-skills:subagent-driven-development`** on the hardened plan

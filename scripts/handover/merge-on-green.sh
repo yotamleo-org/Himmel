@@ -324,7 +324,7 @@ for _mog_a in "$@"; do case "$_mog_a" in -h|--help) _mog_wrap=0 ;; esac; done
 if [ "$_mog_wrap" = 1 ]; then
     _mog_sink="${MERGE_ON_GREEN_LOG:-}"
     if [ -z "$_mog_sink" ]; then
-        _mog_gd=$(git rev-parse --git-dir 2>/dev/null || true)  # swallow-ok: no git dir only means no run log, and the gate then prints its whole transcript
+        _mog_gd=$(git rev-parse --git-dir 2>/dev/null || true)
         [ -z "$_mog_gd" ] || _mog_sink="$_mog_gd/merge-on-green.log"
     fi
     case "$_mog_sink" in
@@ -968,10 +968,10 @@ if [ "$meta_shape_ok" -ne 1 ] || [ -z "$head_branch" ]; then
 fi
 
 if [ "$DRY_RUN" -eq 0 ]; then
-    mog_lock_dir=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || mog_lock_dir="$HOME/.himmel/state"  # swallow-ok: outside a checkout the lock lives in the state dir, and a failed open refuses below
+    mog_lock_dir=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || mog_lock_dir="$HOME/.himmel/state"
     mog_lock="$mog_lock_dir/merge-on-green.$owner-$name.$pr_num.lock"
     if ! { mkdir -p "$mog_lock_dir" && exec 7>>"$mog_lock" && himmel_flock -n 7; } 2>/dev/null; then
-        mog_holder=$(head -n 1 "$mog_lock" 2>/dev/null) || mog_holder=""  # swallow-ok: only names the holder in the refusal
+        mog_holder=$(head -n 1 "$mog_lock" 2>/dev/null) || mog_holder=""
         echo "merge-on-green: not pressing PR #$pr_num now: another press holds it (${mog_holder:-holder unknown}), or $mog_lock cannot be opened." >&2
         audit "SKIPPED reason=press-held repo=$nwo pr=#$pr_num sha=$sha"
         exit 28
@@ -1911,7 +1911,6 @@ _partial_remainder_gate() {
             partial_body=""
             partial_gh_rc=0
             partial_reader_rc=0
-            # swallow-ok: a failed read sets partial_gh_rc, which refuses below (exit 26), so no plausible value reaches the decision
             partial_body=$("$GH_READ_BIN" pr view "$pr_num" --repo "$nwo" --json body -q .body 2>/dev/null) || partial_gh_rc=$?
             partial_ans=""
             if [ "$partial_gh_rc" -eq 0 ]; then partial_ans=$(_pr_remainder_answer "$partial_key" "$partial_body") || partial_reader_rc=$?; fi
@@ -2014,7 +2013,7 @@ fi
 
 _late_stop_gate() {
     local am="" stop="" why="" reason=""
-    am=$("$GH_READ_BIN" pr view "$pr_num" --repo "$nwo" --json autoMergeRequest --jq 'if .autoMergeRequest == null then "off" else "armed" end' 2>/dev/null) || am=""  # swallow-ok: an empty answer refuses below
+    am=$("$GH_READ_BIN" pr view "$pr_num" --repo "$nwo" --json autoMergeRequest --jq 'if .autoMergeRequest == null then "off" else "armed" end' 2>/dev/null) || am=""
     case "$am" in
         off) ;;
         armed) reason=auto-merge-armed; why="GitHub auto-merge is armed on it" ;;
@@ -2452,7 +2451,7 @@ trigger_station_post_merge() {
         STATION_RESULT="skip-no-script"; return 0
     fi
     slog="${MOG_STATION_LOG:-$HOME/.himmel/state/station-sync.out}"
-    mkdir -p "$(dirname "$slog")" 2>/dev/null || true  # swallow-ok: the redirect below reports an unusable log dir
+    mkdir -p "$(dirname "$slog")" 2>/dev/null || true
     if command -v setsid >/dev/null 2>&1; then
         local scope=()
         if timeout 5 systemd-run --user --scope --quiet --collect true >/dev/null 2>&1 </dev/null; then
@@ -2468,14 +2467,14 @@ trigger_station_post_merge() {
 
 _jira_fold_request() {
     local repo_root="$1" key="$2" jcur="$3" pr_num="$4" pr_sha="$5" what="$6" out rc=0 req decls rel cur
-    decls=$(cd "$repo_root" && node scripts/jira/dist/index.js release for-project "${key%%-*}" --json 2>/dev/null) || rc=$?  # swallow-ok: rc is read below
+    decls=$(cd "$repo_root" && node scripts/jira/dist/index.js release for-project "${key%%-*}" --json 2>/dev/null) || rc=$?
     if [ "$rc" -ne 0 ]; then
         echo "merge-on-green: WARN $key closed unplaced ($what); the declared release of ${key%%-*} could not be read (rc=$rc), so no Done-fold request was filed" >&2
         JIRA_AUTO_TRANSITION_RESULT="$JIRA_AUTO_TRANSITION_RESULT fold-request=failed"
         return 0
     fi
-    rel=$(printf '%s' "$decls" | jq -r 'if type == "array" and length == 1 then (.[0].release // "") else "" end' 2>/dev/null) || rel=""  # swallow-ok: unparsed output reads as no release
-    cur=$(printf '%s' "$decls" | jq -r 'if type == "array" and length == 1 then (.[0].current // "") else "" end' 2>/dev/null) || cur=""  # swallow-ok: unparsed output reads as no current
+    rel=$(printf '%s' "$decls" | jq -r 'if type == "array" and length == 1 then (.[0].release // "") else "" end' 2>/dev/null) || rel=""
+    cur=$(printf '%s' "$decls" | jq -r 'if type == "array" and length == 1 then (.[0].current // "") else "" end' 2>/dev/null) || cur=""
     if [ -z "$rel" ] || [ -z "$cur" ]; then
         echo "merge-on-green: WARN $key closed unplaced ($what); no single declared release names ${key%%-*} (Jira current ${jcur:-none}): place it by hand" >&2
         JIRA_AUTO_TRANSITION_RESULT="$JIRA_AUTO_TRANSITION_RESULT fold-request=none"
@@ -2496,7 +2495,7 @@ _jira_fold_request() {
 
 _jira_intake_to_current() {
     local repo_root="$1" key="$2" json="$3" pr_num="$4" pr_sha="$5" versions_out pick cur from out rc=0 req
-    versions_out=$(cd "$repo_root" && node scripts/jira/dist/index.js versions --project "${key%%-*}" 2>/dev/null) || return 0  # swallow-ok: an unread version list files no request
+    versions_out=$(cd "$repo_root" && node scripts/jira/dist/index.js versions --project "${key%%-*}" 2>/dev/null) || return 0
     pick=$(printf '%s' "$json" | node -e '
         try {
             const d = JSON.parse(require("fs").readFileSync(0, "utf8"));
@@ -2647,7 +2646,6 @@ _jira_close_on_merge() {
         fi
         local remaining todo
         local pr_body
-        # swallow-ok: the merge already landed; an unreadable body makes the breadcrumb say "not recorded", it decides nothing
         pr_body=$("$GH_READ_BIN" pr view "$pr_num" --repo "$nwo" --json body -q .body 2>/dev/null)
         remaining=$(_pr_remainder_answer "$key" "$pr_body" | awk -F'\t' 'NF > 1 { print "Remaining: " $NF }') || remaining=""
         [ -n "$remaining" ] || remaining="Remaining: not recorded in the PR body, see PR #$pr_num."
@@ -2683,7 +2681,7 @@ $remaining")
         JIRA_AUTO_TRANSITION_RESULT="ok key=$key status=$target_status"
         local versions_out fold_to fold_json="$issue_type_json" fresh_json
         if [ "$transition_rc" -eq 0 ]; then
-            fresh_json=$(cd "$repo_root" && node scripts/jira/dist/index.js get "$key" --json 2>/dev/null) || fresh_json=""  # swallow-ok: an unread ticket keeps the pre-transition copy
+            fresh_json=$(cd "$repo_root" && node scripts/jira/dist/index.js get "$key" --json 2>/dev/null) || fresh_json=""
             [ -n "$fresh_json" ] && fold_json=$fresh_json
         fi
         versions_out=$(cd "$repo_root" && node scripts/jira/dist/index.js versions --project "${key%%-*}" 2>/dev/null)
@@ -2739,7 +2737,7 @@ $remaining")
 _merge_pre_row() {
     local title key
     declare -F status_event >/dev/null && declare -F ticket_key_from_title >/dev/null || return 0
-    title=$("$GH_READ_BIN" pr view "$2" --repo "$1" --json title -q .title 2>/dev/null) || return 0  # swallow-ok: an unread title writes no pre-Jira row; the row after the Jira step still records the merge
+    title=$("$GH_READ_BIN" pr view "$2" --repo "$1" --json title -q .title 2>/dev/null) || return 0
     key=$(ticket_key_from_title "$title") || return 0
     [ -n "$key" ] || return 0
     _merge_contract

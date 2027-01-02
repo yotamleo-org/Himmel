@@ -1330,6 +1330,13 @@ chmod +x "$T/nodeshim/node"
     bash_case "o control: tee onto the link -> block" block "tee $T/cfg"
     bash_case "o control: cat of the link -> allow" allow "cat $T/cfg"
     file_case "o control: an Edit of the literal passwd-home config -> block" block Edit "$PW_HOME/.himmel/config.json"
+    mkdir -p "$T/noconf" "$T/otherhome/.himmel"
+    printf '#!/bin/sh\ncase "$*" in *policy-home.cjs*) exit 1 ;; esac\nexec "%s" "$@"\n' "$(command -v node)" > "$T/noconf/node"
+    chmod +x "$T/noconf/node"
+    ln -s "$T/otherhome/.himmel/config.json" "$T/othercfg"
+    PATH="$T/noconf:$PATH" file_case "o an Edit through the link while the account's config path cannot be read -> block" block Edit "$T/cfg"
+    PATH="$T/noconf:$PATH" file_case "o control: another file while the path cannot be read -> allow" allow Edit "$T/other/config.json"
+    file_case "o control: a link to the config of another home -> allow" allow Edit "$T/othercfg"
     : > "$T/spawns"
     PATH="$T/nodeshim:$PATH" bash_case "cost: ls /usr -> allow" allow 'ls /usr'
     PATH="$T/nodeshim:$PATH" bash_case "cost: git status -> allow" allow 'git status'

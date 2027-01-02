@@ -45,8 +45,8 @@ The agent asks you:
 - **Which projects get himmel?** Each is a git repository with at least one
   commit.
 - **Do you want a short note of each session in a notes folder?** You choose the
-  folder for each project, or none. In T3 Code every agent's sessions get a note,
-  outside of it only those of Claude Code.
+  folder for each project, or none. Every agent's sessions get a note, in T3 Code
+  and in a terminal.
 - **Do you want the local search?** It asks this only if you named a notes
   folder. The search downloads about 3 GB and keeps a small server running. You
   can add it later with `--with-search`.
@@ -222,7 +222,7 @@ git push -u origin feat/try-himmel
 | understand a refusal | [When a guardrail stops you](internals/stuck-playbook.md) |
 | understand another message | [Troubleshooting](troubleshooting.md) |
 | see a whole working day | [The daily loop](daily-loop.md) |
-| change a setting | [Settings](configuration.md) |
+| change a setting | [Settings](guide/settings.md) |
 | update himmel | [Updating](setup/updating.md) |
 | take himmel out again | [Undo the install](setup/updating.md#undo-the-install) |
 

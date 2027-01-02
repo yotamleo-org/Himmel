@@ -23,6 +23,7 @@ import { acquireLock, groupAlive, lockLive, runChild, type Busy, type Lock } fro
 import { readFreshness, recordUiBuild } from "./freshness";
 import { readBank, readDesk, readMode, readMonitoring, readPromptCache, readStateHealth } from "./health-sources";
 import { readRagEvalRows } from "./rag-eval";
+import { lookOn, looks, mayLook } from "./look";
 import { createMask } from "./mask";
 import { readQuota } from "./quota-sources";
 import { givenPaths, isProtected, loadFeed, readProjects, saveFeed, summarize, wholeFeed } from "./projects";
@@ -84,6 +85,8 @@ const POSTS = new Set(["/api/settings", "/api/step/preview", "/api/step/run", "/
 const LITERALS_WAIT_MS = 1_500;
 /** So long a page without content waits for the fresh Status before it gets the last known one. */
 const LAST_KNOWN_AFTER_MS = 300;
+/** Whether it is finished before the last known answer is given instead. */
+const soon = (p: Promise<unknown>): Promise<boolean> => Promise.race([p.then(() => true, () => true), new Promise<boolean>((r) => { setTimeout(() => r(false), LAST_KNOWN_AFTER_MS); })]);
 /** No source of Cost or Tool health failed or is only partly read. */
 const isWhole = (b: any): boolean => ![b.state, b.t3?.state, b.chain?.state, b.guard_fp?.state, b.coverage?.t3?.state, b.coverage?.rtk?.state].some((s) => s === "error" || s === "incomplete");
 /** A Status that took so long the last time is not even begun before the last known one is out. */
@@ -295,7 +298,7 @@ export type ServerOpts = {
   port?: number; token?: string; tokenFromFile?: boolean; hostname?: string; env?: Env; onIdle?: () => void;
   root?: string; projectRoot?: string; now?: () => number; actionTimeoutMs?: number; reprobeBudgetMs?: number; feedWaitMs?: number; feedTimeoutMs?: number; verifyTimeoutMs?: number; remoteTimeoutMs?: number; keyFetch?: typeof fetch; keyTool?: string;
   noIdle?: boolean; fleetTtlMs?: number; fleetMaxAgeMs?: number;
-  readOnly?: boolean; steps?: Step[];
+  readOnly?: boolean; lookOn?: () => boolean; steps?: Step[];
   fleetScript?: string; aguiPollMs?: number; aguiIdleMs?: number; aguiMaxMs?: number; aguiDist?: string; aguiWeb?: string;
 };
 type Preview = Resolved & { expires: number };
@@ -640,7 +643,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         for (const { project, changes, inView } of places) for (const c of changes) {
           const r = await settingsChild(c.argv, inView ? folder : folderOf(project)!, lock);
           results.push({ project, path: c.path, ...(r.rc === 0 ? { ok: true } : { ok: false, error: reasonOf(r) }) });
-          appendAudit(auditPath, { time: new Date(now()).toISOString(), action: "settings.save", target: c.path, value: c.value, argv: c.argv, rc: r.rc, before: null, after: null });
+          appendAudit(auditPath, redactOut({ time: new Date(now()).toISOString(), action: "settings.save", target: c.path, value: c.value, argv: c.argv, rc: r.rc, before: null, after: null }));
         }
       } finally { lock.release(); invalidateLiterals(); dropFeed(); }
       return json(redactOut({ results, ...(await shownNow()) }));
@@ -890,11 +893,13 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       cancel: (why) => reader.cancel(why),
     });
   };
-  async function feedRoute(): Promise<Response> {
-    const run = feedStart();
+  /** looking: whoever may only look gets the last report and starts no check. */
+  async function feedRoute(req: Request, looking: boolean): Promise<Response> {
+    if (!looking && new URL(req.url).searchParams.get("refresh") === "1") dropFeed();
+    const run = looking ? null : feedStart();
     const last = feedLast;
     if (last) return feedBody(last.body);
-    if (!run) return json({ state: "read-only", reason: "there is no report yet, and a read-only page starts no check; open the page without --read-only once" }, 502);
+    if (!run) return json({ state: "read-only", reason: looking ? "there is no report yet, and this sign-in may only look" : "there is no report yet, and a read-only page starts no check; open the page without --read-only once" }, 502);
     let t: ReturnType<typeof setTimeout> | undefined;
     await Promise.race([run.promise, new Promise<void>((r) => { run.waiters.push(r); }), new Promise((r) => { t = setTimeout(r, opts.feedWaitMs ?? FEED_WAIT_MS); })]);
     clearTimeout(t);
@@ -980,6 +985,8 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   };
   type FleetSnap = { fleet: Fleet; paths: string[]; stamp: string; at: number; checked: number; restUntil: number; asOf: number };
   let fleetSnap: FleetSnap | null = null;
+  /** The first reading after a start opens every running session's log from its beginning; once it ended, also without a list, nobody gets the last known one. */
+  let fleetRead = false;
   let fleetSnapRun: Promise<FleetSnap> | null = null;
   const readSnapshot = async (): Promise<FleetSnap> => {
     const held = fleetSnap, t = performance.now();
@@ -999,6 +1006,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     const rest = Math.min(FLEET_REST_PER_BUILD * (done - t), FLEET_MAX_AGE_MS);
     const snap = { fleet, paths, stamp, at: t, checked: done, restUntil: rest > FLEET_TTL_MS ? done + rest : 0, asOf: fleet.generatedAt };
     fleetSnap = fleet.census === "unavailable" ? null : snap;
+    fleetRead = true;
     return snap;
   };
   type Served = { from: unknown; redaction: string; body: string; etag: string };
@@ -1006,12 +1014,16 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   async function fleetRoute(req: Request): Promise<Response> {
     const url = new URL(req.url);
     if (url.searchParams.get("part") === "chiefs") return json(redactOut(await chiefsOnce()));
-    const { fleet, asOf } = await (fleetSnapRun ??= readSnapshot().finally(() => { fleetSnapRun = null; }));
+    const reading = (fleetSnapRun ??= readSnapshot().finally(() => { fleetSnapRun = null; }));
+    const last = lastOf.get("fleet")!, old = fleetRead ? null : last.read(lastAbout(), undefined);
+    if (old && !(await soon(reading))) return new Response(old.body, { headers: { "content-type": "application/json", "cache-control": "no-store", "x-himmel-age-ms": String(now() - Date.parse(old.at)) } });
+    const { fleet, asOf } = await reading;
     const key = url.search;
     let hit = fleetServed.get(key);
     if (!hit || hit.from !== fleet || hit.redaction !== redaction()) {
       const body = maskLiterals(JSON.stringify(fleet));
       hit = remember(fleetServed, key, { from: fleet, redaction: redaction(), body, etag: weakEtag(url, body.replace(`"generatedAt":${fleet.generatedAt}`, "")) });
+      if (fleet.census === "ok") last.write({ of: lastAbout(), version: "", at: new Date(asOf).toISOString(), times: {}, took: 0, body });
     }
     const { etag, body } = hit;
     const res = cached(req, etag, () => body);
@@ -1073,24 +1085,25 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     if (!old) return status.read(version);
     if (old.took < SLOW_STATUS_MS) {
       const reading = status.read(version);
-      if (await Promise.race([reading.then(() => true, () => true), new Promise<boolean>((r) => { setTimeout(() => r(false), LAST_KNOWN_AFTER_MS); })])) return reading;
+      if (await soon(reading)) return reading;
     }
     return new Response(old.body, { headers: { "content-type": "application/json", "cache-control": "no-store", "x-himmel-last-known": old.at, "x-himmel-sources-at": JSON.stringify(old.times) } });
   }
-  const lastOf = new Map(["toolhealth", "cost", "judges"].map((view) => [view, keptStatus(env.HOME, now, secretLiterals, !readOnly, view)]));
+  const lastOf = new Map(["toolhealth", "cost", "judges", "fleet"].map((view) => [view, keptStatus(env.HOME, now, secretLiterals, !readOnly, view)]));
+  const lastAbout = (): string => JSON.stringify([projectsNow().current, trackerRoot, operatorViewOn(statusEnv()), jiraBase()]);
   /** Answers of Judges for which one of the readings failed; the body does not say so. */
   const partial = new WeakSet<Response>();
   /** The whole view without a choice of its own: the last known answer for a page without content when the fresh one is slow. The fresh one goes on, and the page's next question gets it. */
   async function lastOrFresh(req: Request, view: string, answer: () => Promise<Response>): Promise<Response> {
     if (new URL(req.url).search) return answer();
-    const kept = lastOf.get(view)!, about = JSON.stringify([projectsNow().current, trackerRoot, operatorViewOn(statusEnv()), jiraBase()]), from = now();
+    const kept = lastOf.get(view)!, about = lastAbout(), from = now();
     const old = req.headers.has("x-himmel-last-known") ? kept.read(about, undefined) : null;
     const fresh = answer().then(async (r) => {
       const body = r.status === 200 ? await r.clone().text() : "";
       if (body && !partial.has(r) && isWhole(JSON.parse(body))) kept.write({ of: about, version: "", at: new Date(now()).toISOString(), times: {}, took: now() - from, body });
       return r;
     });
-    if (!old || await Promise.race([fresh.then(() => true, () => true), new Promise<boolean>((r) => { setTimeout(() => r(false), LAST_KNOWN_AFTER_MS); })])) return fresh;
+    if (!old || await soon(fresh)) return fresh;
     return new Response(old.body, { headers: { "content-type": "application/json", "cache-control": "no-store", "x-himmel-last-known": old.at } });
   }
   /** Only a whole answer about the running version is kept. */
@@ -1196,6 +1209,13 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     return res;
   }
   const gated = new WeakSet<Request>();
+  /** Who asks: the operator, or somebody with the sign-in that may only look. Nobody else gets in. */
+  function admit(req: Request): { session: boolean; looking: boolean } | Response {
+    const session = auth.session(req.headers.get("cookie")) !== null, key = req.headers.get("x-himmel-token");
+    if (session || holds(key)) return { session, looking: false };
+    if (!looks(env, key, now(), opts.lookOn ?? lookOn)) return new Response("unauthorized", { status: 401 });
+    return mayLook(req) ? { session, looking: true } : new Response("this sign-in may only look", { status: 403 });
+  }
   async function route(req: Request): Promise<Response> {
     const origin = `http://${LOOPBACK}:${server.port}`;
     if (req.headers.get("host") === `localhost:${server.port}` && req.method === "GET" && !new URL(req.url).pathname.startsWith("/api/")) {
@@ -1215,11 +1235,12 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       return new Response(JSON.stringify({ token: newToken() }), { headers: { "content-type": "application/json", "cache-control": "no-store", "referrer-policy": "no-referrer" } });
     }
     if (path.startsWith("/api/")) {
-      const signedAt = loginStamp(), session = auth.session(req.headers.get("cookie")) !== null;
-      if (!session && !holds(req.headers.get("x-himmel-token"))) return new Response("unauthorized", { status: 401 });
+      const signedAt = loginStamp(), who = admit(req);
+      if (who instanceof Response) return who;
+      const { session, looking } = who;
       signedIn.set(req, false);
       bump();
-      if (req.method === "GET" && path === "/api/mode") return new Response(JSON.stringify({ readOnly: !!opts.readOnly }), { headers: { "content-type": "application/json", "cache-control": "no-store", "x-himmel-session": session ? "1" : "0" } });
+      if (req.method === "GET" && path === "/api/mode") return new Response(JSON.stringify({ readOnly: looking || !!opts.readOnly }), { headers: { "content-type": "application/json", "cache-control": "no-store", "x-himmel-session": session ? "1" : "0" } });
       await freshLiterals();
       signedIn.set(req, storeUnread());
       if (!literalsKnown) {
@@ -1241,8 +1262,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         return c ? feedBody(c.body) : json({ state: "not-checked", project: other }, 404);
       }
       if (req.method === "GET" && path === "/api/feed") {
-        if (new URL(req.url).searchParams.get("refresh") === "1") dropFeed();
-        return feedRoute();
+        return feedRoute(req, looking);
       }
       if (path === "/api/tool-health") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });

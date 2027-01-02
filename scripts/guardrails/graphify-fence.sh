@@ -365,7 +365,8 @@ _GF_VIEW=0
 _GF_LOGGED=""
 
 _GF_MAX_CMD_BYTES=32768
-_GF_CMD_BYTES=$(LC_ALL=C printf '%s' "$CMD" | wc -c)
+_gf_count_bytes() { local LC_ALL=C; _GF_CMD_BYTES=${#CMD}; }
+_gf_count_bytes
 if [ "$_GF_CMD_BYTES" -gt "$_GF_MAX_CMD_BYTES" ]; then
     deny "routed command is ${_GF_CMD_BYTES} bytes, over the ${_GF_MAX_CMD_BYTES}-byte fence cap (fail-closed: a command this size cannot be scanned within the hook timeout)"
 fi
@@ -387,7 +388,23 @@ _gf_deny_on_endpoint_override() {
     deny "command-local endpoint-selector assignment ($_GF_ENDPOINT_OVERRIDE=...) in front of graphify - a per-call VAR=x prefix or env VAR=x changes which provider this extraction actually reaches, and this fence process's own environment cannot see it. Set it in the launching shell (export, or a persistent env) where fence classification can see it, or drop the prefix."
 }
 
-_lc() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
+_GF_V=""
+_gf_chomp() { while [ "${_GF_V%$'\n'}" != "$_GF_V" ]; do _GF_V="${_GF_V%$'\n'}"; done; }
+
+_gf_plain() { local LC_ALL=C; case "$1" in *[!\ -~]*) return 1 ;; esac; }
+_gf_ascii_lower() {
+    if [ "${BASH_VERSINFO[0]}" -ge 4 ]; then
+        local LC_ALL=C
+        _GF_V="${1,,}"
+    else
+        _GF_V="$(printf '%s' "$1" | LC_ALL=C tr '[:upper:]' '[:lower:]')"
+    fi
+}
+_lc_v() {
+    _gf_ascii_lower "$1"
+    _gf_plain "$1" || _GF_V="$(printf '%s' "$_GF_V" | tr '[:upper:]' '[:lower:]')"
+}
+_lc() { _lc_v "$1"; printf '%s' "$_GF_V"; }
 
 _strip_to_st() {
     st="${1%\"}"; st="${st#\"}"
@@ -433,8 +450,12 @@ _wrapper_base() {
     printf '%s' "${t##*/}"
 }
 
-_abs() {
-    local p; p="$(_strip_wrap "$1")"
+_abs() { _abs_v "$1"; printf '%s' "$_GF_V"; }
+
+_abs_v() {
+    local p st
+    _strip_to_st "$1"
+    _GF_V="$st"; _gf_chomp; p="$_GF_V"
     p="${p//\\//}"
     # shellcheck disable=SC2088 # the "~/" is a literal case-pattern, not an expansion
     case "$p" in
@@ -447,7 +468,7 @@ _abs() {
         [A-Za-z]:*)  p="$TOOL_CWD/${p#?:}" ;;
         *)           p="$TOOL_CWD/$p" ;;
     esac
-    printf '%s' "$p"
+    _GF_V="$p"; _gf_chomp
 }
 
 _is_abs_target() {
@@ -498,7 +519,9 @@ _exists_under_cwd() {
     [ -e "$TOOL_CWD/$1" ]
 }
 
-_normalize() {
+_normalize() { _normalize_v "$1"; printf '%s' "$_GF_V"; }
+
+_normalize_v() {
     local p="$1"
     p="${p//\\//}"
     local prefix=""
@@ -517,7 +540,7 @@ _normalize() {
             *)    result="$result/$seg" ;;
         esac
     done
-    printf '%s%s' "$prefix" "${result:-/}"
+    _GF_V="$prefix${result:-/}"; _gf_chomp
 }
 
 _drive_of() {
@@ -529,8 +552,9 @@ _drive_of() {
 }
 
 _cross_drive_relative() {
-    local t tdrive bdrive
-    t="$(_strip_wrap "${1:-}")"
+    local t tdrive bdrive st
+    _strip_to_st "${1:-}"
+    _GF_V="$st"; _gf_chomp; t="$_GF_V"
     t="${t//\\//}"
     case "$t" in
         [A-Za-z]:/*) return 1 ;;
@@ -546,35 +570,51 @@ _cross_drive_relative() {
 
 _under_root() {
     local p r
-    p="$(_lc "$(_normalize "$1")")"
-    r="$(_lc "$(_normalize "$2")")"
+    _normalize_v "$1"; _lc_v "$_GF_V"; p="$_GF_V"
+    _normalize_v "$2"; _lc_v "$_GF_V"; r="$_GF_V"
     [ -n "$r" ] || return 1
     r="${r%/}"
     case "$p/" in "$r/"*) return 0 ;; esac
     return 1
 }
 
-_resolve() {
-    local r p
-    r="$(_guard_phi_canon "$1")"
-    p="$r"
+_GF_CANON_SEEN=$'\n'
+_canon_v() {
+    case "$1" in *$'\n'*|*$'\t'*) _GF_V="$(_guard_phi_canon "$1")"; return ;; esac
+    case "$_GF_CANON_SEEN" in
+        *$'\n'"$1"$'\t'*)
+            _GF_V="${_GF_CANON_SEEN#*$'\n'"$1"$'\t'}"
+            _GF_V="${_GF_V%%$'\n'*}"
+            return ;;
+    esac
+    _GF_V="$(_guard_phi_canon "$1")"
+    case "$_GF_V" in *$'\n'*) ;; *) _GF_CANON_SEEN="$_GF_CANON_SEEN$1"$'\t'"$_GF_V"$'\n' ;; esac
+}
+
+_resolve() { _resolve_v "$1" || return 1; printf '%s' "$_GF_V"; }
+
+_resolve_v() {
+    local p
+    _canon_v "$1"
+    p="$_GF_V"
     while [ -n "$p" ]; do
         [ ! -L "$p" ] || return 1
         case "$p" in */*) p="${p%/*}" ;; *) p="" ;; esac
     done
-    printf '%s' "$r"
 }
 
-_view_path() {
+_view_path() { _view_path_v "$1" || return 1; printf '%s' "$_GF_V"; }
+
+_view_path_v() {
     case "$_GF_VIEW" in
-        1) _resolve "$1" ;;
-        2) _resolve "$(_normalize "$1")" ;;
-        *) printf '%s' "$1" ;;
+        1) _resolve_v "$1" ;;
+        2) _normalize_v "$1"; _resolve_v "$_GF_V" ;;
+        *) _GF_V="$1"; _gf_chomp ;;
     esac
 }
 
-_view_root() {
-    if [ "$_GF_VIEW" = 0 ] || [ -z "$1" ]; then printf '%s' "$1"; else _guard_phi_canon "$1"; fi
+_view_root_v() {
+    if [ "$_GF_VIEW" = 0 ] || [ -z "$1" ]; then _GF_V="$1"; _gf_chomp; else _canon_v "$1"; fi
 }
 
 _views_differ() {
@@ -661,12 +701,13 @@ _graphify_backend_marker() {
 }
 
 _under_any_list() {
+    _GF_LIST=miss
     local p="$1" listfile="$2" root
     if [ ! -e "$listfile" ] && [ ! -L "$listfile" ]; then
-        if _guard_phi_dir_provable "${listfile%/*}"; then echo miss; else echo unreadable; fi
+        _guard_phi_dir_provable "${listfile%/*}" || _GF_LIST=unreadable
         return
     fi
-    _guard_file_readable "$listfile" || { echo unreadable; return; }
+    _guard_file_readable "$listfile" || { _GF_LIST=unreadable; return; }
     while IFS= read -r root || [ -n "$root" ]; do
         root="${root%$'\r'}"
         root="${root#"${root%%[![:space:]]*}"}"
@@ -676,38 +717,42 @@ _under_any_list() {
         root="${root%/}"; root="${root%\\}"
         [ -n "$root" ] || continue
         if [ "${3:-}" = below ]; then
-            if _under_root "$root" "$p" || _under_root "$(_guard_phi_canon "$root")" "$p"; then echo hit; return; fi
-        elif _under_root "$p" "$root" || _under_root "$p" "$(_guard_phi_canon "$root")"; then echo hit; return; fi
+            if _under_root "$root" "$p" || { _canon_v "$root"; _under_root "$_GF_V" "$p"; }; then _GF_LIST=hit; return; fi
+        elif _under_root "$p" "$root" || { _canon_v "$root"; _under_root "$p" "$_GF_V"; }; then _GF_LIST=hit; return; fi
     done < "$listfile"
-    echo miss
 }
 
-classify() {
-    local apfs ap name rc mk rest mcorpus mdir luna handover himmel
+classify() { _classify_v "$1"; printf '%s\n' "$_GF_CLASS"; }
+
+_classify_v() {
+    local apfs ap name mk rest mcorpus mdir luna handover himmel
+    _GF_CLASS=""
     if _cross_drive_relative "$1" "$TOOL_CWD"; then
-        printf '__cross_drive__\t%s' "$1"; return
+        _GF_CLASS="__cross_drive__"$'\t'"$1"; return
     fi
-    apfs="$(_view_path "$(_abs "$1")")" || { printf '__unresolved__\t%s' "$1"; return; }
-    ap="$(_normalize "$apfs")"
-    luna="$(_view_root "$LUNA_ROOT")"
-    handover="$(_view_root "$HANDOVER_ROOT")"
-    himmel="$(_view_root "$HIMMEL_ROOT")"
-    if _salus_marked "$apfs"; then echo salus; return; fi
+    _abs_v "$1"
+    _view_path_v "$_GF_V" || { _GF_CLASS="__unresolved__"$'\t'"$1"; return; }
+    apfs="$_GF_V"
+    _normalize_v "$apfs"; ap="$_GF_V"
+    _view_root_v "$LUNA_ROOT"; luna="$_GF_V"
+    _view_root_v "$HANDOVER_ROOT"; handover="$_GF_V"
+    _view_root_v "$HIMMEL_ROOT"; himmel="$_GF_V"
+    if _salus_marked "$apfs"; then _GF_CLASS=salus; return; fi
     for name in phi-roots egress-denylist; do
-        rc="$(_under_any_list "$ap" "$PHI_CONFIG_DIR/$name")"
-        if [ "$rc" = unreadable ]; then echo "__unreadable__"; return; fi
-        if [ "$rc" = hit ]; then echo salus; return; fi
+        _under_any_list "$ap" "$PHI_CONFIG_DIR/$name"
+        if [ "$_GF_LIST" = unreadable ]; then _GF_CLASS=__unreadable__; return; fi
+        if [ "$_GF_LIST" = hit ]; then _GF_CLASS=salus; return; fi
     done
     if [ -n "$luna" ] && _under_root "$ap" "$luna"; then
         if _under_root "$ap" "$luna/Clippings"; then
-            echo luna-clippings
+            _GF_CLASS="luna-clippings"
         else
-            echo luna-personal
+            _GF_CLASS="luna-personal"
         fi
         return
     fi
-    if [ -n "$handover" ] && _under_root "$ap" "$handover"; then echo handover-state; return; fi
-    if [ -n "$himmel" ] && _under_root "$ap" "$himmel"; then echo himmel-code; return; fi
+    if [ -n "$handover" ] && _under_root "$ap" "$handover"; then _GF_CLASS="handover-state"; return; fi
+    if [ -n "$himmel" ] && _under_root "$ap" "$himmel"; then _GF_CLASS="himmel-code"; return; fi
     if [ -n "$LUNA_ROOT" ]; then
         mk="$(_graphify_corpus_marker "$apfs")"
         case "$mk" in
@@ -715,29 +760,33 @@ classify() {
                 rest="${mk#declared$'\t'}"
                 mcorpus="${rest%%$'\t'*}"
                 mdir="${rest#*$'\t'}"
-                printf '%s@declared\t%s' "$mcorpus" "$mdir"
-                return ;;
-            __marker_unreadable__*)  echo "$mk"; return ;;
-            __marker_bad__*)         echo "$mk"; return ;;
+                _GF_CLASS="$mcorpus@declared"$'\t'"$mdir" ;;
+            __marker_unreadable__*|__marker_bad__*) _GF_CLASS="$mk" ;;
         esac
     fi
-    echo ""
 }
 
-_rank() {
+_rank() { _rank_v "$1"; echo "$_GF_V"; }
+
+_rank_v() {
     case "$1" in
-        salus)          echo 5 ;;
-        luna-personal)  echo 4 ;;
-        luna-clippings) echo 3 ;;
-        handover-state) echo 2 ;;
-        himmel-code)    echo 1 ;;
-        adopter-repo)   echo 1 ;;
-        *)              echo 0 ;;
+        salus)          _GF_V=5 ;;
+        luna-personal)  _GF_V=4 ;;
+        luna-clippings) _GF_V=3 ;;
+        handover-state) _GF_V=2 ;;
+        himmel-code)    _GF_V=1 ;;
+        adopter-repo)   _GF_V=1 ;;
+        *)              _GF_V=0 ;;
     esac
 }
 
-_strongest() {
-    if [ "$(_rank "${2:-}")" -gt "$(_rank "${1:-}")" ]; then echo "$2"; else echo "${1:-}"; fi
+_strongest() { _strongest_v "${1:-}" "${2:-}"; echo "$_GF_V"; }
+
+_strongest_v() {
+    local one
+    _rank_v "$1"; one="$_GF_V"
+    _rank_v "$2"
+    if [ "$_GF_V" -gt "$one" ]; then _GF_V="$2"; else _GF_V="$1"; fi
 }
 
 _dir_marked() {
@@ -755,42 +804,44 @@ _classify_tree() {
     local best=""
     for _GF_VIEW in 0 1 2; do
         _classify_tree_view "$1"
-        best="$(_strongest "$best" "$CLASSIFY_TREE_CLASS")"
+        _strongest_v "$best" "$CLASSIFY_TREE_CLASS"; best="$_GF_V"
     done
     _GF_VIEW=0
     CLASSIFY_TREE_CLASS="$best"
 }
 
 _classify_tree_view() {
-    local t="$1" c apfs ap best found line name rc luna himmel
+    local t="$1" c apfs ap best found line name luna himmel
     CLASSIFY_TREE_CLASS=""
-    c="$(classify "$t")"
+    _classify_v "$t"; c="$_GF_CLASS"
     _deny_on_classify_sentinel "$c"
     best="${c%%@declared*}"
-    apfs="$(_view_path "$(_abs "$t")")" || deny "a link on the way to $t does not resolve (fail-closed)"
-    ap="$(_normalize "$apfs")"
-    luna="$(_view_root "$LUNA_ROOT")"
-    himmel="$(_view_root "$HIMMEL_ROOT")"
-    if _dir_marked "$apfs" .obsidian; then best="$(_strongest "$best" luna-personal)"; fi
+    _abs_v "$t"
+    _view_path_v "$_GF_V" || deny "a link on the way to $t does not resolve (fail-closed)"
+    apfs="$_GF_V"
+    _normalize_v "$apfs"; ap="$_GF_V"
+    _view_root_v "$LUNA_ROOT"; luna="$_GF_V"
+    _view_root_v "$HIMMEL_ROOT"; himmel="$_GF_V"
+    if _dir_marked "$apfs" .obsidian; then _strongest_v "$best" luna-personal; best="$_GF_V"; fi
     if [ -d "$apfs" ]; then
         found="$(find "$apfs" \( -name .salus -o -name .obsidian \) -print 2>/dev/null)" \
             || deny "a directory under $apfs cannot be read through, so a .salus or .obsidian below it cannot be ruled out (fail-closed)"
         while IFS= read -r line; do
             case "${line##*/}" in
-                .salus)    best="$(_strongest "$best" salus)" ;;
-                .obsidian) best="$(_strongest "$best" luna-personal)" ;;
+                .salus)    _strongest_v "$best" salus; best="$_GF_V" ;;
+                .obsidian) _strongest_v "$best" luna-personal; best="$_GF_V" ;;
             esac
         done <<< "$found"
     fi
     for name in phi-roots egress-denylist; do
-        rc="$(_under_any_list "$ap" "$PHI_CONFIG_DIR/$name" below)"
-        case "$rc" in
-            hit)        best="$(_strongest "$best" salus)" ;;
+        _under_any_list "$ap" "$PHI_CONFIG_DIR/$name" below
+        case "$_GF_LIST" in
+            hit)        _strongest_v "$best" salus; best="$_GF_V" ;;
             unreadable) deny "a PHI root list under $PHI_CONFIG_DIR is not readable or not reachable (fail-closed)" ;;
         esac
     done
-    if [ -n "$luna" ] && _under_root "$luna" "$ap"; then best="$(_strongest "$best" luna-personal)"; fi
-    if [ -n "$himmel" ] && _under_root "$himmel" "$ap"; then best="$(_strongest "$best" himmel-code)"; fi
+    if [ -n "$luna" ] && _under_root "$luna" "$ap"; then _strongest_v "$best" luna-personal; best="$_GF_V"; fi
+    if [ -n "$himmel" ] && _under_root "$himmel" "$ap"; then _strongest_v "$best" himmel-code; best="$_GF_V"; fi
     CLASSIFY_TREE_CLASS="$best"
 }
 

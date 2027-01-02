@@ -211,14 +211,12 @@ current by upstream; himmel's vendored copy is a frozen release snapshot.
 Prefer disabling the vendored skills (or the whole upstream plugin) rather
 than trying to reconcile two copies.
 
-This is enforced by a detector, not just documented:
+A detector finds it:
 `scripts/lanes/vendored-skill-dupes.mjs` (`--json` for machine output; exit
 0 no overlap, 10 overlap found, 2 an unreadable settings layer) walks the
 effective-enabled plugin set across every `.claude/settings.json` /
 `settings.local.json` layer and reports which vendored skills collide with
-which enabled upstream plugin. `himmel-doctor`'s `C37-vendored-skill-dupes`
-check runs it advisory-only (WARN on overlap, never FAIL) as part of a normal
-`bash scripts/himmel-doctor.sh` pass.
+which enabled upstream plugin. Run it by hand after you enable one.
 
 ## Files
 

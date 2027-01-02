@@ -16,7 +16,6 @@ jobs:
     timeout-minutes: 10
     outputs:
       core: ${{ steps.pick.outputs.core }}
-      controlplane: ${{ steps.pick.outputs.controlplane }}
       config-ui-e2e: ${{ steps.pick.outputs.config-ui-e2e }}
       arch: ${{ steps.pick.outputs.arch }}
       program: ${{ steps.pick.outputs.program }}
@@ -29,7 +28,7 @@ jobs:
       - name: Compare the entry with what stands before it
         id: pick
         run: |
-          bash scripts/ci/touched.sh "$BASE" core controlplane config-ui-e2e arch program > "$RUNNER_TEMP/touched"
+          bash scripts/ci/touched.sh "$BASE" core config-ui-e2e arch program > "$RUNNER_TEMP/touched"
           tee -a "$GITHUB_OUTPUT" < "$RUNNER_TEMP/touched"
       - name: Does it touch code that a formal model describes
         id: models
@@ -39,11 +38,6 @@ jobs:
     needs: pick
     if: ${{ needs.pick.outputs.core == 'true' }}
     uses: ./.github/workflows/core.yml
-
-  controlplane:
-    needs: pick
-    if: ${{ needs.pick.outputs.controlplane == 'true' }}
-    uses: ./.github/workflows/controlplane.yml
 
   config-ui-e2e:
     needs: pick

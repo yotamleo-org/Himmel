@@ -1,6 +1,6 @@
 """t3-inv-offenders.py BASE ALLOW ALLOW_DIRS [ALLOW_PKGS]: read invdiff.py output on stdin, print the paths ALLOW
 does not cover and the packages that differ. ALLOW_DIRS covers a path only when it is a directory in every inventory it
-appears in. ALLOW_PKGS covers an added or changed package by name, never a removed one. A line this reader cannot
+appears in. A user's crontab that is there but empty holds no job, so it is not an offender. ALLOW_PKGS covers an added or changed package by name, never a removed one. A line this reader cannot
 parse exits 4, so a path is never dropped because of its spelling."""
 import ast, re, sys
 base, allow, allow_dirs = sys.argv[1:4]
@@ -24,6 +24,12 @@ def meta(label, name):
     except OSError as e:
         die("cannot read %s %s: %s" % (label, name, e))
     return d
+def empty_crontab(path):
+    if not re.fullmatch(r"/var/spool/cron/(crontabs/)?[^/\n]+", path):
+        return False
+    with open("%s/inv-uninstalled/sys.meta" % base, errors="replace", newline="\n") as fh:
+        rows = [ln.rstrip("\n").split("\t") for ln in fh]
+    return [r[2] for r in rows if len(r) >= 4 and r[0] == "f" and r[3] == path] == ["0"]
 def kind(d, p, default=""):
     return d[p][0] if p in d else default
 def describe(t):
@@ -81,8 +87,9 @@ for line in sys.stdin.buffer.read().decode("utf-8", "replace").split("\n"):
                 out.append("== /etc: added=%r removed=%r changed=%r" % (added, removed, changed))
             continue
         if name != "tmp.meta":
-            if any(vals):
-                out.append(line)
+            added = [p for p in vals[0] if not empty_crontab(p)]
+            if added or vals[1] or vals[2]:
+                out.append("== sys.meta: added=%r removed=%r meta-changed=%r" % (added, vals[1], vals[2]))
             continue
         for p in vals[0]:
             emit(p, [kind(tmp_b, p)])

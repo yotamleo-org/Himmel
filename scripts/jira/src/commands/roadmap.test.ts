@@ -362,10 +362,9 @@ describe('syncSprints', () => {
   });
 });
 
-describe('readiness presentation (declared, linked, verified, stale, unknown)', () => {
+describe('readiness presentation (declared, linked, unknown)', () => {
   const GET = `GET /issue/ACME-1?fields=${Object.values(IDS).join(',')}`;
   const getWith = (fields: Record<string, unknown>) => stub({ 'GET /field': FIELD_LIST, [GET]: { fields } });
-  const specLine = (line: string, warnings: string[] = []) => () => ({ lines: [line], ok: line.startsWith('SPEC ok '), warnings });
   const evidenceLine = (out: string) => out.split('\n').find((l) => l.startsWith('Readiness evidence')) ?? '';
 
   it('readiness 3 with no evidence is declared, with its source', async () => {
@@ -385,36 +384,8 @@ describe('readiness presentation (declared, linked, verified, stale, unknown)', 
     expect(evidenceLine(out)).toBe('Readiness evidence: declared readiness 4 (source jira); evidence linked');
   });
 
-  it('a passing specCheck makes it verified', async () => {
-    const out = await roadmapGet('ACME-1', getWith({ customfield_10171: 3 }).req, specLine('SPEC ok ACME-1 /s/spec.md r1'));
-    expect(evidenceLine(out)).toBe('Readiness evidence: declared readiness 3 (source jira); evidence verified');
-  });
-
-  it('a spec whose artifact changed is stale, even with an audit URL', async () => {
-    const out = await roadmapGet('ACME-1', getWith({ customfield_10171: 3, customfield_10178: 'https://example.test/a' }).req, specLine('SPEC-STALE ACME-1 /s/spec.md r1'));
-    expect(evidenceLine(out)).toContain('evidence stale');
-  });
-
-  it('NO-SPEC leaves the declared or linked state alone', async () => {
-    const out = await roadmapGet('ACME-1', getWith({ customfield_10171: 3, customfield_10178: 'https://example.test/a' }).req, specLine('NO-SPEC ACME-1'));
-    expect(evidenceLine(out)).toContain('evidence linked');
-  });
-
-  it('an unbound plan is not verified and its warning is shown', async () => {
-    const out = await roadmapGet('ACME-1', getWith({ customfield_10171: 3 }).req,
-      specLine('SPEC ok ACME-1 /s/spec.md r1', ['ACME-1 plan unbound: the record r1 signed plan p.md without its hash']));
-    expect(evidenceLine(out)).toContain('evidence declared');
-    expect(out).toContain('plan unbound');
-  });
-
-  it('a verifier that cannot read its records is unknown', async () => {
-    const boom = () => { throw new Error('records unreadable'); };
-    const out = await roadmapGet('ACME-1', getWith({ customfield_10171: 3 }).req, boom);
-    expect(evidenceLine(out)).toContain('evidence unknown');
-  });
-
-  it('an unset readiness is unknown, not zero, even with a passing specCheck', async () => {
-    const out = await roadmapGet('ACME-1', getWith({}).req, specLine('SPEC ok ACME-1 /s/spec.md r1'));
+  it('an unset readiness is unknown, not zero', async () => {
+    const out = await roadmapGet('ACME-1', getWith({}).req);
     expect(evidenceLine(out)).toBe('Readiness evidence: readiness unknown (source jira); evidence unknown');
   });
 
