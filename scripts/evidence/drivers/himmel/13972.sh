@@ -3,6 +3,7 @@
 # verify: fix
 # mutate: scripts/himmelctl/lib/luna-config.js::if (moved) throw
 set -u
+unset HIMMEL_POLICY_FOLLOWS_HOME
 # not-shown: a real account's settings file (https://github.com/yotamleo-org/Himmel); the account here is made up
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
@@ -10,7 +11,13 @@ setup() { echo "setup: $1"; exit 2; }
 
 real="$(node -e 'process.stdout.write(require("os").userInfo().homedir)')" || setup "the account cannot be read"
 [ -n "$real" ] || setup "the account cannot be read"
-[ -z "$(ls -A "$real" 2>/dev/null)" ] || setup "the real home folder is visible, so this does not run here"
+held=""
+[ ! -d "$real" ] || held="$(ls -A "$real")" || setup "the home folder of the account cannot be read"
+if [ -n "$held" ]; then
+    if [ -n "${EV_HOME_HIDDEN:-}" ] || ! command -v bwrap >/dev/null; then setup "the real home folder is visible, so this does not run here"; fi
+    case "$PWD/:$0" in "$real"/* | *:"$real"/*) setup "the checkout lies in the home folder that has to be hidden" ;; esac
+    EV_HOME_HIDDEN=1 exec bwrap --die-with-parent --dev-bind / / --tmpfs "$real" bash "$0"
+fi
 
 w="$(mktemp -d "${TMPDIR:?}/ev-13972.XXXXXX")" || setup "no scratch directory" # prim-ok: the driver runs alone in the sandbox
 trap 'rm -rf "$w"' EXIT
