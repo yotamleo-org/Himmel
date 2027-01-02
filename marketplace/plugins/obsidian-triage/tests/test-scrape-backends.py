@@ -690,6 +690,9 @@ for label, r, wants in (
     glyph, msg, _ = mod.process_clip(p, False, chain, mod.UrlRules())
     check(f"login: {label} is not fetched again", glyph == "o" and "needs a login" in msg and r.calls == [])
 t = login_clip.read_text(encoding="utf-8")
+glyph, msg, _ = mod.process_clip(login_clip, False, None, mod.UrlRules())
+check("login: a run that may not fetch leaves the note as it is",
+      glyph == "o" and "needs a login" in msg and login_clip.read_text(encoding="utf-8") == t)
 login_clip.write_text(t.replace("harvest_status: needs_login\n", ""), encoding="utf-8", newline="\n")
 install_local(FetchRecorder())
 check("login: with the status line taken out the note is fetched again",

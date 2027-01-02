@@ -1943,12 +1943,13 @@ def process_clip(path: Path, dry_run: bool, chain=None, url_rules=None, park=Non
             return ("~", f"{msg}{flag_suffix}", injection_hits)
         return ("x", f"failed (G-3): thin-body frontmatter mark altered body; reverted{flag_suffix}", injection_hits)
 
-    if chain is not None and firecrawl_eligible(canonical) and (junk or is_thin_body(body) or flagged_thin_article(fm)):
+    needs_text = junk or is_thin_body(body) or flagged_thin_article(fm)
+    if needs_text and fm.get("harvest_status") == "needs_login":
+        return flagged_early("o", f"skipped (needs a login, not read): {canonical}")
+    if chain is not None and firecrawl_eligible(canonical) and needs_text:
         denied = url_gate(canonical, url_rules)
         if denied:
             return flagged_early("o", f"skipped (sensitivity): {denied}{_stamp_skipped(path, text, fm_raw, body, canonical, dry_run, 'refused_sensitivity')}")
-        if fm.get("harvest_status") == "needs_login":
-            return flagged_early("o", f"skipped (needs a login, not read): {canonical}")
         if dry_run:
             return ("v", f"would fetch via the scrape chain (thin-body escalation): {canonical} [dry-run]{flag_suffix}", injection_hits)
         if chain.remaining <= 0:
