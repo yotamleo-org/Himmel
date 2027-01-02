@@ -263,6 +263,7 @@ out=$(cron_env bash "$CADENCE" arm --force --only fork-resync --resync-time 07:4
 if [ "$rc" -eq 0 ]; then pass "--only fork-resync exits 0"; else fail "--only fork-resync rc=$rc: $out"; fi
 tab=$(cat "$state/tab")
 assert_has "$tab" "45 07 * * *" "--only fork-resync re-armed it at its time"
+if [ "$(grep -v '^#' "$state/tab" | grep -c '# HIMMEL-ForkResync')" -eq 1 ]; then pass "--only fork-resync leaves one fork row, not the old one beside the new"; else fail "--only fork-resync left more or less than one fork row: $tab"; fi
 if [ "$(grep -v '^#' "$state/tab" | grep -c 'HIMMEL-DriftFix')" -eq 0 ]; then pass "the switched-off drift worker stays off"; else fail "--only fork-resync armed the drift worker: $tab"; fi
 assert_has "$tab" "# 30 06 * * * /x/d.sh # HIMMEL-DriftFix" "the commented drift row is kept"
 if cmp -s "$state/drift.before" "$state/bat/drift-fix.sh"; then pass "the drift runner is untouched"; else fail "--only fork-resync rewrote the drift runner"; fi

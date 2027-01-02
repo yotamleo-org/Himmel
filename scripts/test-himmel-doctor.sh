@@ -917,7 +917,8 @@ c8_resync_only() {
         bash "$DOC" --only C8 --root "$REPO_ROOT" --no-color 2>&1)"
 }
 c8_resync_only "$CADENCE_VER"
-if grepq "$out" 'OK   C8-cadence: drift-fix-cadence runners current'; then
+if grepq "$out" 'OK   C8-cadence: drift-fix-cadence runners current' \
+    && ! grepq "$out" 'WARN C8-cadence: drift-fix-cadence'; then
     pass "C8 -> OK (the old runner belongs to the job that is switched off)"
 else
     fail "C8 -> $(printf '%s' "$out" | grep C8)"

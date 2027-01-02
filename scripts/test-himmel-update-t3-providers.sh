@@ -275,6 +275,7 @@ RC=0
 (cd "$CLONE" && bash scripts/t3/antigravity-profiles.sh --check --profile design >/dev/null 2>&1) || RC=$?
 check_eq  "the renewed home passes --check" 0 "$RC"
 run --only agy_profiles
+check_eq  "a run with nothing to renew exits 0" 0 "$RC"
 check_has "a current home is left alone" "agy_profiles *skipped" "$OUT"
 cp "$TMP/agy-registry.keep" "$agy_reg"
 
