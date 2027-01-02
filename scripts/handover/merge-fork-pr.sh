@@ -95,7 +95,7 @@ LC_ALL=C awk -v top="$NWO $PR $SHA" '
 }
 # shellcheck source=scripts/lib/handover-path.sh
 # shellcheck disable=SC1091
-if ! . "$HERE/../lib/handover-path.sh" || ! ROOT=$(go_resolve_root "$ANCHOR") || ! SCOPE=$(go_verdict_scope "$ANCHOR" "$NWO"); then
+if ! . "$HERE/../lib/handover-path.sh" || ! ROOT=$(go_resolve_root "$ANCHOR") || [ -z "$ROOT" ] || ! SCOPE=$(go_verdict_scope "$ANCHOR" "$NWO"); then
     echo "merge-fork-pr: refusing $NWO PR #$PR at $SHA - the folder of the judges' records is not known, so a NO-GO there cannot be ruled out. Nothing merged." >&2
     exit 8
 fi
