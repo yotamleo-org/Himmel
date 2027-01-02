@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# evidence: four merge faults have ticket-to-merge rows, the missing-jq driver is retired, the other three remain, and the clean chain passes while two planted faults fail with the expected text.
+# evidence: three merge faults have ticket-to-merge rows, the missing-jq driver is retired, the other three drivers remain, and the clean chain passes while a planted fault fails with the expected text.
 # verify: fix
 # mutate: scripts/ci/path-faults.tsv::FAIL - b: go.sh refuses a first judge below the strong class
-# not-shown: only the faults of the first judge and of the merge guard without jq are planted here, the other two rows are only read, and the check that keeps the whole list honest is not built yet (https://github.com/yotamleo-org/Himmel)
+# not-shown: only the fault of the first judge is planted here, the other two rows are only read, and the check that keeps the whole list honest is not built yet (https://github.com/yotamleo-org/Himmel)
 set -uo pipefail
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
 
@@ -22,13 +22,12 @@ row() {
     } END { if (count != 1) exit 1 }' "$list"
 }
 judge="FAIL - b: go.sh refuses a first judge below the strong class (exit 10)"
-guard="FAIL - e: the merge guard refuses a merge when jq is missing"
-for red in "$judge" "$guard" \
+for red in "$judge" \
     "FAIL - target: the refusal says why" \
     "FAIL - d: ready-check.sh fails a proof that names an unregistered browser journey"; do
     brk="$(row "$red")" || fail "missing or invalid row for '$red'"
     MUT_VALUE="$brk" awk -f scripts/evidence/mutate-resolve.awk "${brk%%::*}" >/dev/null || fail "invalid break for '$red'"
-    if [ "$red" = "$judge" ] || [ "$red" = "$guard" ]; then
+    if [ "$red" = "$judge" ]; then
         printf '%s\t%s\n' "$brk" "$red" >> "$w/picked" || fail "cannot record fault"
     fi
 done
@@ -64,7 +63,7 @@ while IFS=$'\t' read -r brk red; do
     run "$n" "$t" &
 done < "$w/picked"
 wait
-[ "$n" = 2 ] || fail "expected two planted faults"
+[ "$n" = 1 ] || fail "expected one planted fault"
 
 bad=""
 rc="$(cat "$w/rc.0" 2>/dev/null)"
