@@ -122,7 +122,7 @@ cp scripts/cr/anchor-handoff.sh "$f/scripts/cr/"
 cp scripts/handover/merge-fork-pr.sh "$f/scripts/handover/"
 git init -q "$f"
 git -C "$f" remote add origin https://github.com/acme/repo.git
-: > "$w/none/.env"
+export HIMMEL_SECRETS_KEYRING=off
 cat > "$w/forkbin/gh" <<'GH'
 #!/usr/bin/env bash
 state=OPEN
@@ -140,7 +140,7 @@ fork_merge() {
     printf '%s\n' "$@" > "$w/lines"
     : > "$w/merges"
     rc=0
-    (cd "$f" && PATH="$w/forkbin:$PATH" HOME="$w/home" HIMMEL_CONFIG_DIR="$w/none" GH_READ_ENV_ROOT="$w/none" HIMMEL_SECRETS_KEYRING=off MERGES="$w/merges" \
+    (cd "$f" && PATH="$w/forkbin:$PATH" HOME="$w/home" HIMMEL_CONFIG_DIR="$w/none" GH_READ_ENV_ROOT="$w/none" MERGES="$w/merges" \
         bash "$f/scripts/handover/merge-fork-pr.sh" --lines "$w/lines" acme/fork 7 "$head") > "$w/out" 2>&1 || rc=$?
 }
 fork_refused() {
