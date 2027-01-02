@@ -32,7 +32,7 @@ split_tab() {
 sha256() { { sha256sum 2>/dev/null || shasum -a 256; } | cut -c1-64; }
 
 check_row() {
-    local w=$1 f=$2 a=$3 c=$4 t=$5 k=$6 s=$7 n=$8 p=$9 cap=${10} v
+    local w=$1 f=$2 a=$3 c=$4 t=$5 k=$6 s=$7 n=$8 p=$9 cap=${10} v hits
     for v in "$f" "$a" "$c" "$t" "$k" "$s" "$n" "$p"; do
         case "$v" in *$'\t'*|*$'\n'*|*$'\r'*) refuse "$w: a field holds a tab or a newline"; return ;; esac
     done
@@ -49,7 +49,7 @@ check_row() {
     if [ -n "$f" ] && [ -n "$a" ]; then
         if ! git cat-file -e "HEAD:$f" 2>/dev/null; then
             refuse "$w: file '$f' does not exist at HEAD of $(pwd)"
-        elif ! git grep -qF -e "$a" HEAD -- ":(top,literal)$f" 2>/dev/null; then
+        elif ! hits=$(git show "HEAD:$f" 2>/dev/null | grep -cF -- "$a") || [ "$hits" -eq 0 ]; then
             refuse "$w: anchor '$a' is not in $f at HEAD"
         fi
     fi
