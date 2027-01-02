@@ -32,6 +32,10 @@ check "soon" "$((took < 50))" 1
 start=$(date +%s)
 if [ $(($(date +%s) - start)) -lt 12 ]; then ok; fi
 by=10; [ "$took" -le "$by" ] || exit 1
+if [ "$took" -gt 5 ]; then
+    echo "slow"; exit 1
+fi
+[ $((SECONDS - t0)) -gt 5 ] && { echo FAIL; exit 1; }
 EOF
 cat > test-plain.sh <<'EOF'
 SECONDS=0
@@ -41,12 +45,13 @@ took=$SECONDS
 [ "$SECONDS" -lt 9 ] || exit 1
 EOF
 cat > a.test.ts <<'EOF'
+const bit = 1 << size;
 const from = performance.now(), found = read(), took = performance.now() - from;
 expect(took).toBeLessThan(1_000);
 expect(Date.now() - t0).toBeLessThan(8_000);
 assert.ok(Date.now() - t0 < 1600, `late`);
 EOF
-judge; [ "$?" = 1 ] && [ "$(named test-old.sh)" = '3 5 6 7 9 10 ' ] && [ "$(named test-plain.sh)" = '4 5 ' ] && [ "$(named a.test.ts)" = '2 3 4 ' ]
+judge; [ "$?" = 1 ] && [ "$(named test-old.sh)" = '3 5 6 7 9 10 11 14 ' ] && [ "$(named test-plain.sh)" = '4 5 ' ] && [ "$(named a.test.ts)" = '3 4 5 ' ]
 say $? "each new row that measures is named with its line, the old one is not"
 grep -qF 'Wait for the event' "$t/out" && grep -qF 'suite-tiers.tsv' "$t/out"; say $? "the answer says what to do"
 
@@ -57,7 +62,13 @@ t0=$SECONDS
 while kill -0 "$pid" && [ $((SECONDS - t0)) -lt 60 ]; do sleep 0.1; done
 until [ -s "$file" ] || [ $((SECONDS - t0)) -ge 60 ]; do sleep 0.1; done
 sleep "$((until - SECONDS < 60 ? until - SECONDS : 60))"
+for n in 1 2; do SECONDS=0; while [ "$SECONDS" -lt 20 ]; do sleep 0.1; done; done
+while :; do
+    if [ $((SECONDS - t0)) -ge 30 ]; then echo FAIL; exit 1; fi
+done
 [ $((SECONDS - t0)) -lt 300 ] || exit 1
+[ $((SECONDS - t0)) -lt $((5 * 60)) ] || exit 1
+if [ $((SECONDS - t0)) -ge 8 ]; then echo ok; else echo FAIL; fi
 [ $((SECONDS - t0)) -ge 8 ] || exit 1
 [ "$count" -lt 5 ] || exit 1
 # [ $((SECONDS - t0)) -lt 5 ]
@@ -70,7 +81,7 @@ t0=$SECONDS
 [ $((SECONDS - t0)) -lt 5 ]
 EOF
 cp test-speed.sh program.sh
-printf 'const t0 = Date.now();\nexpect(Date.now() - t0).toBeLessThan(300_000);\nexpect(items.length).toBeLessThan(5);\n' > a.test.ts
+printf 'const t0 = Date.now();\nexpect(Date.now() - t0).toBeLessThan(5 * 60_000);\nexpect(items.length).toBeLessThan(5);\n' > a.test.ts
 judge; say $? "wait loops, wide and lower limits, counts, comments, other programs' text, programs and timing tests are fine"
 
 git checkout -q -b moved base && git mv test-old.sh test-moved.sh || exit 2
