@@ -23,7 +23,13 @@ const PROJECT_KEYS = new Set(require('./config-keys.json').keys.filter((k) => k.
 const PERSON_KEYS = new Set(require('./config-keys.json').keys.filter((k) => k.project || k.person).map((k) => k.name));
 const LAYERS = ['computer', 'local', 'project', 'project-local'];
 
+const projectConfPaths = new Map();
 function projectConfPath(cwd = process.cwd()) {
+  if (!projectConfPaths.has(cwd)) projectConfPaths.set(cwd, findProjectConf(cwd));
+  return projectConfPaths.get(cwd);
+}
+
+function findProjectConf(cwd) {
   const r = spawnSync('git', ['rev-parse', '--git-common-dir'], { cwd, encoding: 'utf8' });
   const common = r.status === 0 ? r.stdout.replace(/\n$/, '') : '';
   return common ? path.join(path.resolve(cwd, common), '..', '.himmel', 'project.conf') : null;
@@ -31,7 +37,7 @@ function projectConfPath(cwd = process.cwd()) {
 
 const layersOf = (key) => LAYERS.filter((layer) => (layer === 'project' ? PROJECT_KEYS : layer === 'project-local' ? PERSON_KEYS : CONF_CLASS_KEYS).has(key));
 
-const gitEnv = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => !['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE'].includes(k)));
+const gitEnv = () => ({ PATH: process.env.PATH, HOME: process.env.HOME });
 
 function ownConfProblem(file) {
   const root = path.dirname(path.dirname(file));

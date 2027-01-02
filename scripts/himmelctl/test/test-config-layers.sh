@@ -93,8 +93,9 @@ has "reset clears only the own file" "CR_PROFILE: none (layer: project.conf)" "$
 run set CR_PROFILE free --layer project-local > /dev/null
 git -C "$tmp/project" add -f .himmel/project.conf.local
 is "a file that git shares is not read" none "$(load CR_PROFILE)"
+is "nor with git's own switches in the environment" none "$(GIT_LITERAL_PATHSPECS=1 load CR_PROFILE)"
 has "and the loader says why" "git tracks it" "$(cat "$tmp/load.err")"
-has "the command neither" "CR_PROFILE: none (layer: project.conf)" "$(run get CR_PROFILE)"
+has "the command neither" "CR_PROFILE: none (layer: project.conf)" "$(GIT_LITERAL_PATHSPECS=1 run get CR_PROFILE)"
 run set CR_PROFILE paid --layer project-local > /dev/null
 is "nor written" 2 "$?"
 git -C "$tmp/project" rm -q --cached .himmel/project.conf.local

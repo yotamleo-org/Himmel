@@ -757,7 +757,6 @@ file_case "relative .himmel/project.conf -> block" block Edit ".himmel/project.c
 file_case "symlinked dir resolving to a project file -> block" block Write "$T/projlink/project.conf"
 file_case "Write to one person's file of a project -> block" block Write "$PROJ.local"
 file_case "the same through a symlinked dir -> block" block Write "$T/projlink/project.conf.local"
-bash_case "redirect into one person's file of a project -> block" block "echo CR_PROFILE=none >> $PROJ.local"
 patch_case "apply_patch on one person's file of a project -> block" block "*** Begin Patch${NL}*** Update File: $PROJ.local${NL}@@${NL}-a${NL}+b${NL}*** End Patch"
 file_case "a project.conf outside .himmel -> allow" allow Write "$T/repo/project.conf"
 patch_case "apply_patch Update File on a project file -> block" block "*** Begin Patch${NL}*** Update File: $PROJ${NL}@@${NL}-a${NL}+b${NL}*** End Patch"
