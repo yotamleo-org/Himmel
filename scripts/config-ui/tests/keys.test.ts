@@ -112,7 +112,17 @@ test("a Firecrawl key for a server of your own is not sent to Firecrawl", async 
   stop?.();
   b = await boot({ FIRECRAWL_BASE_URL: "https://fc.example.invalid" });
   expect((await b.check("FIRECRAWL_API_KEY")).works).toBe("unknown");
+  stop?.();
+  b = await boot();
+  for (const config of ['{"version":1,"egress":{"firecrawl_base_url":"https://fc.example.invalid"}}', '{"egress":']) {
+    writeFileSync(join(home, ".himmel", "config.json"), config);
+    t += 61_000;
+    expect((await b.check("FIRECRAWL_API_KEY")).works).toBe("unknown");
+  }
   expect(calls).toEqual([]);
+  rmSync(join(home, ".himmel", "config.json"));
+  t += 61_000;
+  expect((await b.check("FIRECRAWL_API_KEY")).works).toBe("yes");
 });
 
 test("text that somebody wrote into the file of results is not shown", async () => {

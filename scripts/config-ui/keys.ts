@@ -100,6 +100,11 @@ function chosenStore(): string {
   return named === "1password" ? named : "keyring";
 }
 
+/** True when the protected setting names a Firecrawl server of your own, or cannot be read. */
+function protectedFirecrawl(): boolean {
+  try { return ((inspectFull().raw as { egress?: { firecrawl_base_url?: unknown } } | null)?.egress?.firecrawl_base_url ?? null) !== null; } catch { return true; }
+}
+
 const PLACES: Record<string, string> = { env: "environment", credentials: "environment", "live-env": "environment", dotenv: "file", store: "file", op: "1password" };
 
 export async function keyList(o: KeyOpts, project?: Project): Promise<Record<string, unknown>> {
@@ -148,7 +153,7 @@ export async function lostKeys(env: KeyOpts["env"], isGone: (folder: string) => 
 }
 
 async function askService(k: Key, o: KeyOpts): Promise<Found> {
-  if (k.name === "FIRECRAWL_API_KEY" && (await keyLayers(o.himmelRoot, ["FIRECRAWL_BASE_URL"], o.env)).layers.FIRECRAWL_BASE_URL !== "unset") return "server";
+  if (k.name === "FIRECRAWL_API_KEY" && (protectedFirecrawl() || (await keyLayers(o.himmelRoot, ["FIRECRAWL_BASE_URL"], o.env)).layers.FIRECRAWL_BASE_URL !== "unset")) return "server";
   const held = await (inBridge(k) ? bridgeKeysAsync([k.name], o.env) : resolveSecretsAsync(o.himmelRoot, [k.name, ...(k.with ?? [])], o.env)) as Record<string, string>;
   const key = held[k.name];
   if (!key) return "unread";
