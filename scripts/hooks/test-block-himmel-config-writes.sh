@@ -434,10 +434,11 @@ bash_case "13092 redirect into the list -> block" block "echo '{}' > $HELPERS"
 bash_case "13092 copy over the list -> block" block "cp $T/mine.json ~/.himmel/approved-helpers.json"
 bash_case "13092 reading the list -> allow" allow "cat $HELPERS"
 for c in "himmel-secrets approve-helper x $T/x.sh --keys A_KEY" "bash scripts/lib/himmel-secrets revoke-helper x" "env -u CLAUDECODE scripts/lib/himmel-secrets 'approve-helper' x $T/x.sh --keys A_KEY" \
-    "HIMMEL_APPROVED_HELPERS_FILE=$T/mine.json himmel-secrets run-helper x" "export HIMMEL_APPROVED_HELPERS_FILE=$T/mine.json" "HIMMEL_CONFIG_DIR=$T/mine himmel-secrets run-helper x"; do
+    "himmel-secrets 2>/dev/null approve-helper x" "himmel-secrets>/dev/null 2>&1 revoke-helper x" "himmel-secrets &> $T/out < /dev/null approve-helper x" \
+    "HIMMEL_CONFIG_DIR=$T/mine himmel-secrets 2>/dev/null run-helper x" "HIMMEL_APPROVED_HELPERS_FILE=$T/mine.json himmel-secrets run-helper x" "export HIMMEL_APPROVED_HELPERS_FILE=$T/mine.json" "HIMMEL_CONFIG_DIR=$T/mine himmel-secrets run-helper x"; do
     bash_case "13092 ${c//$T/T} -> block" block "$c"
 done
-for c in "himmel-secrets run-helper x" "himmel-secrets run-helper approve-helper" "himmel-secrets run-helper x -- revoke-helper" "HIMMEL_CONFIG_DIR=$T/mine bash tools/run-helper.sh" "scripts/lib/himmel-secrets run-helper x -- --dry-run" "himmel-secrets list-helpers" "himmel-secrets status" "HIMMEL_CONFIG_DIR=$T/mine bash scripts/himmel-doctor.sh"; do
+for c in "himmel-secrets run-helper x" "himmel-secrets run-helper approve-helper" "himmel-secrets run-helper x -- revoke-helper" "himmel-secrets 2>/dev/null run-helper approve-helper" "HIMMEL_CONFIG_DIR=$T/mine bash tools/run-helper.sh" "scripts/lib/himmel-secrets run-helper x -- --dry-run" "himmel-secrets list-helpers" "himmel-secrets status" "HIMMEL_CONFIG_DIR=$T/mine bash scripts/himmel-doctor.sh"; do
     bash_case "13092 ${c//$T/T} -> allow" allow "$c"
 done
 
