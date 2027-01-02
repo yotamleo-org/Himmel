@@ -251,7 +251,6 @@ seam() {
   fi
 }
 lock_claim() {
-  # prim-ok: the winner is the one who creates the pid file, in one step with its number (claim_file leaves it empty at first); the callers below hold the folder past one command, and with_lock scopes a lock to one command.
   mkdir "$1" 2>/dev/null || return 1
   ( set -C; printf '%s' "$$" > "$1/pid" ) 2>/dev/null && return 0
   rmdir "$1" 2>/dev/null
@@ -277,7 +276,6 @@ reclaim_marker_release() {
 reclaim_stale_lock() {
   if reclaim_use_flock; then
     (
-      # prim-ok: non-blocking try-lock (-n) on a fd the surrounding subshell owns; with_lock only blocks and closes fd 9 for the command.
       flock -n 9 || { rc=$?; [ "$rc" -eq 1 ] && exit 0; exit "$rc"; }
       if [ -d "$ADMISSION_LOCK" ] && lock_is_stale; then
         seam reclaim-prerm
@@ -287,7 +285,6 @@ reclaim_stale_lock() {
     ) 9>"$ADMISSION_LOCK.flock" 2>/dev/null || die "cannot take $ADMISSION_LOCK.flock (lock call exit $?)"
     return 0
   fi
-  # prim-ok: fail-open try-lock whose pid marker is displaced by steal_stale_reclaim_lock; with_lock waits and fails closed on a dead owner.
   lock_claim "$RECLAIM_LOCK" || return 0
   if [ -d "$ADMISSION_LOCK" ] && lock_is_stale && [ "$(cat "$RECLAIM_LOCK/pid" 2>/dev/null || true)" = "$$" ]; then
     seam reclaim-prerm
@@ -311,7 +308,6 @@ steal_stale_reclaim_lock() {
     rm -rf "$moved" 2>/dev/null || true
   else
     seam steal-restore
-    # prim-ok: atomic create-if-absent that restores a displaced marker; this is the lock protocol itself, not a held critical section.
     if mkdir "$RECLAIM_LOCK" 2>/dev/null; then
       ( set -C; cat "$moved/pid" > "$RECLAIM_LOCK/pid" ) 2>/dev/null || rmdir "$RECLAIM_LOCK" 2>/dev/null || true
     fi
@@ -320,7 +316,6 @@ steal_stale_reclaim_lock() {
 }
 lock_acquire() {
   local tries=0 stale_checked=0 marker_checked=0
-  # prim-ok: admission lock covers the count and dispatch-row write, then lock_release runs before the later claude launch; it records a pid and supports bounded stale reclaim, and with_lock scopes a lock to one command.
   while ! lock_claim "$ADMISSION_LOCK"; do
     tries=$((tries + 1))
     if [ "$tries" -eq 20 ] && [ "$stale_checked" = "0" ]; then

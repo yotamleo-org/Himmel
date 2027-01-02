@@ -61,16 +61,18 @@ def table():
 
 
 def caller():
-    """the sshd process this run hangs on, or None for a run that was not started over ssh"""
+    """the sshd process this run hangs on, 0 when that is gone already, or None for a run that was not started over ssh"""
     given = os.environ.get("HIMMEL_MAC_RUN_CALLER")
     if given:
         return int(given)
-    rows, pid = table(), os.getpid()
-    while pid in rows:
+    rows, only_shells = table(), True
+    pid = rows[os.getpid()][0]
+    while pid in rows and pid != 1:
         if rows[pid][2].startswith("sshd"):
             return pid
+        only_shells = only_shells and rows[pid][2].lstrip("-") in ("sh", "bash", "zsh")
         pid = rows[pid][0]
-    return None
+    return 0 if only_shells and pid == 1 and os.environ.get("SSH_CONNECTION") else None
 
 
 def alive(pid):
@@ -242,12 +244,17 @@ def run(ticket, argv, since=None):
     if os.environ.get("HIMMEL_MAC_RUN"):
         os.execvp(argv[0], argv)
 
-    def stop(signum, _frame):
-        raise Ended("signal %d" % signum)
-
+    asked = []
     for s in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
-        signal.signal(s, stop)
+        signal.signal(s, lambda signum, _frame: asked.append(signum))
     boss = caller()
+
+    def go_on():
+        if asked:
+            raise Ended("signal %d" % asked[0])
+        if boss is not None and not (boss and alive(boss)):
+            raise Ended("the ssh connection is gone")
+
     turn, child, known, rc = Turn(ticket, min(since or time.time(), time.time())), None, {}, 143
     try:
         said = -NOTE_S
@@ -257,22 +264,21 @@ def run(ticket, argv, since=None):
                 said = waited
                 print("mac-run: %s waits for its turn, %d s so far; %s" % (ticket, waited, summary()), file=sys.stderr, flush=True)
             time.sleep(1)
-            if boss and not alive(boss):
-                raise Ended("the ssh connection is gone")
+            go_on()
         turn.idle.stop()
+        go_on()
         if shutil.which("taskpolicy"):
             argv = ["taskpolicy", "-c", "utility"] + argv
         child = subprocess.Popen(argv, start_new_session=True, env=dict(os.environ, HIMMEL_MAC_RUN=ticket))
         known = {child.pid: None}
         while rc == 143:
+            go_on()
             try:
                 code = child.wait(timeout=1)
                 rc = code if code >= 0 else 128 - code
                 break
             except subprocess.TimeoutExpired:
                 known = followed(known)
-                if boss and not alive(boss):
-                    raise Ended("the ssh connection is gone") from None
     except Ended as e:
         try:
             print("mac-run: %s ended: %s" % (ticket, e), file=sys.stderr, flush=True)

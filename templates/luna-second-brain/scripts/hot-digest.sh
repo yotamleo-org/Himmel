@@ -44,4 +44,4 @@ END {
 }
 ' "$hot" > "$tmp" || exit 1
 
-cmp -s "$tmp" "$hot" || mv "$tmp" "$hot" # prim-ok: the vault ships no scripts/lib/prim.sh; tmp is a same-directory cp -p copy, so the rename is atomic and keeps the mode
+cmp -s "$tmp" "$hot" || mv "$tmp" "$hot"

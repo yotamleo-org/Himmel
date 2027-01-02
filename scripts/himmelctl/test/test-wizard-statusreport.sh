@@ -793,8 +793,8 @@ echo "$outM1" | jq -e '.summary.red == 0 and .summary.na == 3' >/dev/null \
   || fail "case m1: a clean starter (no .env, no bitbucket build, no handovers/ yet) must read 0 red / 3 n/a (got: $(echo "$outM1" | jq -c '.summary + {items: [.items[] | {id, severity}]}'))"
 echo "$outM1" | jq -e '.items[] | select(.id=="jira-env-keys") | .detail | test("opt-in.*Jira"; "i")' >/dev/null \
   || fail "case m1: jira-env-keys n/a detail must name it opt-in Jira (got: $outM1)"
-echo "$outM1" | jq -e '.items[] | select(.id=="bitbucket-cli-build") | .detail | test("opt-in.*Bitbucket"; "i")' >/dev/null \
-  || fail "case m1: bitbucket-cli-build n/a detail must name it opt-in Bitbucket (got: $outM1)"
+echo "$outM1" | jq -e '.items[] | select(.id=="bitbucket-cli-build") | .detail | test("no longer works with Bitbucket"; "i")' >/dev/null \
+  || fail "case m1: bitbucket-cli-build n/a detail must say that Bitbucket is no longer used (got: $outM1)"
 echo "$outM1" | jq -e '.items[] | select(.id=="handover-wiring") | .detail | test("not initialized yet"; "i")' >/dev/null \
   || fail "case m1: handover-wiring n/a detail must say the inline dir is not initialized yet (got: $outM1)"
 echo "ok: case m1 — clean starter: jira-env-keys, bitbucket-cli-build, handover-wiring all read n/a (0 red)"
@@ -830,41 +830,12 @@ repoM3b=$(new_repoM 3b)
 git -C "$targetM" remote add origin https://github.com/acme/widgets.git
 outM3g=$(run_m "$repoM3b" "$answersM_inline")
 [ "$(sev_m "$outM3g" bitbucket-cli-build)" = n/a ] || fail "case m3b: an unbuilt bitbucket CLI on a GitHub origin must read n/a (got: $outM3g)"
-outM3f=$(run_m "$repoM3b" "$answersM_inline" FORGE=bitbucket)
-[ "$(sev_m "$outM3f" bitbucket-cli-build)" = red ] || fail "case m3b: FORGE=bitbucket with an unbuilt CLI must stay red (got: $outM3f)"
 git -C "$targetM" remote set-url origin git@bitbucket.org:acme/widgets.git
 outM3b=$(run_m "$repoM3b" "$answersM_inline")
-[ "$(sev_m "$outM3b" bitbucket-cli-build)" = red ] || fail "case m3b: a Bitbucket Cloud origin with an unbuilt CLI must stay red (got: $outM3b)"
-[ "$(doctor_bad_m "$outM3b")" = "red/bitbucket-cli-build" ] || fail "case m3b: the doctor's C16 selector must surface it (got: $(doctor_bad_m "$outM3b"))"
+[ "$(sev_m "$outM3b" bitbucket-cli-build)" = n/a ] || fail "case m3b: an unbuilt bitbucket CLI on a bitbucket.org origin must read n/a (got: $outM3b)"
 git -C "$targetM" remote remove origin
-echo "ok: case m3b — an unbuilt bitbucket CLI is red for a Bitbucket origin or FORGE=bitbucket, n/a for a GitHub origin"
+echo "ok: case m3b — an unbuilt bitbucket CLI is n/a for every origin"
 
-origins_tsv="$repo_root/scripts/lib/fixtures/forge-origins.tsv"
-[ -f "$origins_tsv" ] || fail "case m3c: $origins_tsv not found"
-n_m3c=0
-while IFS=$'\t' read -r want url; do
-  case "$want" in ''|'#'*) continue ;; esac
-  git -C "$targetM" remote add origin "$url"
-  sev_c=$(sev_m "$(run_m "$repoM3b" "$answersM_inline")" bitbucket-cli-build)
-  forge_c=$(cd "$targetM" && env -u FORGE bash -c ". \"\$1/scripts/lib/forge.sh\"; forge_detect 2>/dev/null" _ "$repo_root") || true
-  git -C "$targetM" remote remove origin
-  [ -n "$forge_c" ] || forge_c=none
-  if [ "$want" = bitbucket ]; then want_sev=red; else want_sev="n/a"; fi
-  [ "$sev_c" = "$want_sev" ] \
-    || fail "case m3c: origin '$url' (a $want origin) with an unbuilt bitbucket CLI must read $want_sev (got '$sev_c')"
-  [ "$forge_c" = "$want" ] \
-    || fail "case m3c: forge_detect for '$url' must say $want (got '$forge_c')"
-  if [ "$want_sev" = red ] && [ "$forge_c" != bitbucket ]; then fail "case m3c: status probe says Bitbucket but forge_detect says '$forge_c' for '$url'"; fi
-  if [ "$want_sev" != red ] && [ "$forge_c" = bitbucket ]; then fail "case m3c: forge_detect says Bitbucket but status probe reads '$sev_c' for '$url'"; fi
-  n_m3c=$((n_m3c+1))
-done < "$origins_tsv"
-[ "$n_m3c" -ge 30 ] || fail "case m3c: only $n_m3c origin cases were read from $origins_tsv"
-echo "ok: case m3c — targetUsesBitbucket and forge_detect agree on all $n_m3c origin shapes (host-anchored: real Bitbucket/GitHub shapes kept, path-segment + hostname-suffix look-alikes rejected)"
-
-git -C "$targetM" config himmel.forge bitbucket
-outM3d=$(run_m "$repoM3b" "$answersM_inline")
-git -C "$targetM" config --unset himmel.forge
-[ "$(sev_m "$outM3d" bitbucket-cli-build)" = red ] || fail "case m3d: git config himmel.forge=bitbucket with an unbuilt CLI must stay red (got: $outM3d)"
 repoM3t=$(new_repoM 3t)
 printf 'JIRA_BASE_URL=http://127.0.0.1:1\nJIRA_PROJECT_KEY=HIMMEL\n' > "$repoM3t/.env"
 outM3t=$(run_m "$repoM3t" "$answersM_inline" TRACKER=none)
@@ -875,7 +846,7 @@ git -C "$targetM" config --unset himmel.tracker
 [ "$(sev_m "$outM3l" jira-env-keys)" = n/a ] || fail "case m3d: git config himmel.tracker=local must make jira-env-keys opt-in (got: $outM3l)"
 outM3j=$(run_m "$repoM3t" "$answersM_inline" TRACKER=jira)
 [ "$(sev_m "$outM3j" jira-env-keys)" = red ] || fail "case m3d: TRACKER=jira keeps a half-filled .env red (got: $outM3j)"
-echo "ok: case m3d — git config himmel.forge and an explicit non-jira tracker steer the bitbucket and Jira rows"
+echo "ok: case m3d — an explicit non-jira tracker steers the Jira row"
 
 repoM4=$(new_repoM 4)
 outM4a=$(run_m "$repoM4" "$answersM_inline" HANDOVER_DIR="$work/does-not-exist")

@@ -81,7 +81,7 @@ function forgeRow(c, plain = false) {
   if (plain) {
     return `<div class="srow"><span class="id">Source code host</span>
     <span class="det">${f.error ? esc(f.error) : `detected: ${esc(f.value)}`}</span>
-    <p class="why">Where your repository lives: GitHub, Bitbucket, local git with no host, or none. Bitbucket sign-in details are entered in the <a href="#/config?tile=secrets">Secrets tab</a>, like every other secret.</p>
+    <p class="why">Where your repository lives: GitHub, local git with no host, or none.</p>
     <span class="ro">Read-only here; <a class="learn" href="${docsHref("/configuration/")}" target="_blank" rel="noopener">learn how to change it</a>.</span></div>`;
   }
   return `<div class="srow"><span class="id">Forge</span>

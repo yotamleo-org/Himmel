@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # evidence: codex-profiles.sh installs the Antigravity design skills once in the shared Codex home and leaves its sign-in file alone, and provider-instances.sh adds codex_design with launch arguments only, once the installed skills check OK.
-# mutate: scripts/codex/codex-profiles.sh::mv "$out/skills/$n" "$WORK/shared/$n"
+# mutate: scripts/codex/codex-profiles.sh::mv "${owned[@]}" "$WORK/shared/"
 # not-shown: a real codex process listing the skills (test-codex-skill-switch.sh does that), and a running T3 Code (https://github.com/pingdotgg/t3code)
 set -u
 

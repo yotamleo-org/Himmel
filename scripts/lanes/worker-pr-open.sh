@@ -521,8 +521,7 @@ else
     forge=$(forge_detect)
     nwo=$(forge_repo_nwo)
     case "$forge" in
-        github)    url="https://github.com/${nwo}/pull/${number}" ;;
-        bitbucket) url="https://bitbucket.org/${nwo}/pull-requests/${number}" ;;
+        github) url="https://github.com/${nwo}/pull/${number}" ;;
     esac
 fi
 

@@ -6,11 +6,12 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { mayExist } from "../state/open-readonly.mjs";
 import { t3Nodes, t3StoreFile, t3TicketRuns } from "./agui/fleet";
+import { gateTurns } from "./gate-turns";
 import { inHandoverRoot, newestChiefDoc, readLedger, readPrs, repoSlug, type OwedItem } from "./board";
 import { runningVersion } from "./roadmap";
 import { pointerThere } from "../state/chief-order.mjs";
 import { resolveRoot } from "../state/db.mjs";
-import { readBranches, readDbFacts, readTicketRuns } from "./status-db";
+import { readBranches, readDbFacts, readTicketRuns, type GateAnswer } from "./status-db";
 import { readGithub, readMainCiRuns, readPrChecks, type GhMainCiRun } from "./status-github";
 import { createHistory } from "./status-history";
 import { createMirror, readPromises } from "./status-jira";
@@ -33,7 +34,7 @@ export type StatusReader = {
   ticket(key: string): Promise<TicketMore | null>; needs(): Promise<OperatorPart | { userView: true }>;
 };
 
-const REUSE_MS = 5_000, HOUR = 3_600_000, GITHUB_MS = 60_000, PR_CHECKS_MS = 1_800_000, QUESTIONS_MS = 120_000, QUESTIONS_LIMIT_MS = 30_000, ORDER_MS = 30_000, KEEP_MS = 60_000;
+const REUSE_MS = 5_000, HOUR = 3_600_000, GITHUB_MS = 60_000, PR_CHECKS_MS = 1_800_000, QUESTIONS_MS = 120_000, QUESTIONS_LIMIT_MS = 30_000, ORDER_MS = 30_000, TURNS_MS = 600_000, KEEP_MS = 60_000;
 const stampOf = (paths: (string | false | null | undefined)[]) => paths.map((p) => { try { const s = p ? statSync(p, { throwIfNoEntry: false }) : undefined; return s ? [s.mtimeMs, s.size].join(":") : "-"; } catch { return "?"; } }).join("|");
 const turn = () => new Promise<void>((r) => setImmediate(r));
 const PRIORITY = join(import.meta.dir, "../handover/chief-kit/priority.sh");
@@ -456,6 +457,7 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
   }
   const plain = (s: unknown) => noPaths(o.redact(String(s)));
   const unshare = () => { shared = null; };
+  const allTurns = gateTurns(() => t3Opts(), o.now), readTurns = behind<GateAnswer[]>(TURNS_MS, o.now, async () => ({ value: await allTurns() }), unshare);
   const readQuestions = behind<Questions>(QUESTIONS_MS, o.now, () => new Promise((done, fail) => {
     const { env } = settings();
     execFile(process.execPath, [ASKS], { env: Object.fromEntries(ASKS_ENV.map((k) => [k, env[k]])) as NodeJS.ProcessEnv, timeout: QUESTIONS_LIMIT_MS, maxBuffer: 16 * 1024 * 1024 }, (err, out) => {
@@ -575,7 +577,7 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     const sources: Record<SrcId, Src> = { ...early, db: db.src(), t3: t3.src(), workers: workers.src(), promises: promised.src() };
     const mainUnavailable = mr.state === "reading" || mr.state === "error";
     const mainCi = readMainCi(env, slug, plain, mr.value, mainUnavailable);
-    return { f: { userView: !operator, branches: reuse("branches", () => readBranches(o.env)), jira: j, tracker: kind, db: d, git: tied ? new Map([...(g?.of ?? []), ...tied]) : g?.of ?? null, recent: g?.recent, mainCi, prChecks: pc.value, redact: o.redact, plain, t3: s, workers: w, promises: p, owed: l?.rows ?? null, questions: l?.questions, outsideMissing: l?.outsideMissing, outsideReading: l?.outsideReading, specsRead: l?.specsRead, waits, github: h, handedIn: readHandedIn(env), order, sources, slug }, version, reading: ordered.state === "reading" || !!l?.outsideReading || Object.values(sources).some((x) => x.state === "reading") };
+    return { f: { userView: !operator, branches: reuse("branches", () => readBranches(o.env)), jira: j, tracker: kind, db: d, git: tied ? new Map([...(g?.of ?? []), ...tied]) : g?.of ?? null, recent: g?.recent, mainCi, prChecks: pc.value, redact: o.redact, plain, t3: s, workers: w, promises: p, owed: l?.rows ?? null, questions: l?.questions, outsideMissing: l?.outsideMissing, outsideReading: l?.outsideReading, specsRead: l?.specsRead, waits, github: h, handedIn: readHandedIn(env), order, sources, slug, turns: await readTurns().then((t) => t.value, () => null) }, version, reading: ordered.state === "reading" || !!l?.outsideReading || Object.values(sources).some((x) => x.state === "reading") };
   }
   const runsOf = (key: string): TicketRuns | null => {
     try {
