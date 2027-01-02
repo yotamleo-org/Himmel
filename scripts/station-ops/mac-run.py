@@ -9,7 +9,7 @@
   mac-run.py --load-unsaid              the last --load line did not arrive: say it again at the next look
   mac-run.py --load                     asked once a minute: one line when memory is short, when no processor was free for ten minutes and a run
                                         has waited a quarter of an hour, or when work outside the line took a third of the processors for
-                                        ten minutes; each of these reasons at most once an hour
+                                        ten minutes; each of these reasons at most once an hour; it names the programs that work and those that hold the most memory
 
 Room is: macOS does not call memory short, the system itself took at most 35 % of the processors over the last minute, and at least one
 processor did nothing, both over that minute and since the last start. While fewer runs than a third of the processors work, only
@@ -45,6 +45,7 @@ SHELL_LINE = ("[[ -n $SSH_CONNECTION && -z $HIMMEL_MAC_RUN && ! $ZSH_EXECUTION_S
               "|(^|[;&|[:cntrl:]]) *([A-Za-z0-9_]+=[^ ;|&[:cntrl:]]* +|(env|nice|timeout|gtimeout|caffeinate|exec)( +(-[a-z]+|[0-9]+[smh]?))* +)*"
               "([^ ;|&]*(test|prove|suite|lint|mut)[^ /;|&]*[.](sh|py|mjs)|([^ ;|&]*/)?(py|vi)test|([^ ;|&]*/)?python[0-9.]* -m (pytest|unittest))([ ;|&[:cntrl:]]|$)' ]] && "
               "exec /usr/bin/python3 -I %s --auto $ZSH_EXECUTION_STRING  # test runs take turns: mac-run.py")
+GUEST = re.compile(r"/\.?tart/vms/([^/]+)/")
 FOLDER = re.compile(r"/(?:inner_tmp|himmel_tmp)(?:\.noindex)?/([^/\s'\";]+)")
 NAMED = re.compile(r"mac-run(?:\.py)?\s+(?:--since\s+(\d+)\s+)?([^-\s]\S*)\s+--\s")
 
@@ -350,9 +351,33 @@ def keep(name, what):
         json.dump(what, f)
 
 
+def most_memory(top):
+    """the programs in top's last list: name, gigabytes, and the guest, the work folder or the first file they belong to"""
+    held = {int(pid): float(n) / {"K": 1 << 20, "M": 1 << 10, "G": 1}[unit] for pid, n, unit in re.findall(r"^(\d+) +([\d.]+)([KMG])", top, re.M)}
+    pids = ",".join(map(str, held))
+
+    def told(*argv):
+        return subprocess.run(argv, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, universal_newlines=True).stdout.splitlines()
+
+    path, args = (dict(x.split(None, 1) for x in told("ps", "-wwo", "pid=,%s=" % what, "-p", pids)) for what in ("comm", "args"))
+    opened = collections.defaultdict(str)
+    for line in told("lsof", "-p", pids, "-Fpn"):
+        if line[0] == "p":
+            pid = line[1:]
+        elif line[0] == "n":
+            opened[pid] += line[1:] + "/\n"
+
+    def whose(pid):
+        given = args.get(pid, "")[len(path[pid]):].split()
+        owner = GUEST.search(opened[pid]) or FOLDER.search(opened[pid])
+        return owner.group(1) if owner else next((a for a in given if re.fullmatch(r"[\w.][\w.-]*/[\w./-]+", a)), "process " + pid)
+
+    return ", ".join("%s %.1f GB (%s)" % (os.path.basename(path[p]), gb, whose(p)) for p, gb in ((str(p), gb) for p, gb in held.items()) if p in path) or "unknown"
+
+
 def load_line():
     cpus, now, where = os.cpu_count(), time.time(), folders()
-    top = subprocess.run(["top", "-l", "2", "-n", "0", "-s", "2"], stdout=subprocess.PIPE, universal_newlines=True).stdout
+    top = subprocess.run(["top", "-l", "2", "-n", "4", "-o", "mem", "-s", "2", "-stats", "pid,mem"], stdout=subprocess.PIPE, universal_newlines=True).stdout
     used = [s for s in map(shares, top.splitlines()) if s][-1]
     looks = [x for x in kept("looks", []) if now - x[0] <= LONG_S + 30] + [[now, used[2], sum(c[0] for c in where[False].values())]]
     keep("looks", looks)
@@ -375,8 +400,8 @@ def load_line():
         return ", ".join("%s (%d %% of a processor, %d processes)" % (n, cpu, count) for n, (cpu, count) in first) or "none"
 
     print("The Mac is overloaded: %s. Right now %d %% of the processors work for programs, %d %% for the system (starting and ending programs, files), %d %% do nothing."
-          " Outside the waiting line: %s. In it: %s. Turns: %s."
-          % ("; ".join(why.values()), *used, names({n: c for n, c in where[False].items() if c[0] >= MIN_OUTSIDE_PERCENT}), names(where[True]), summary()))
+          " Most memory: %s. Outside the waiting line: %s. In it: %s. Turns: %s."
+          % ("; ".join(why.values()), *used, most_memory(top.rpartition("CPU usage")[2]), names({n: c for n, c in where[False].items() if c[0] >= MIN_OUTSIDE_PERCENT}), names(where[True]), summary()))
     keep("said", {**said, **dict.fromkeys(why, now)})
 
 
