@@ -31,7 +31,7 @@ unset HIMMEL_BUCKET_DIR HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_JUDGE HIMMEL_CONSOLE_J
 export HOME="$D/home" HANDOVER_DIR="$D/root" USER_SLUG=tester HIMMEL_TMP_ROOT="$D/scratch"
 export HIMMEL_VERDICT_MODEL="claude-sonnet-5-6" HIMMEL_VERDICT_EFFORT="high"
 export HIMMEL_CEILINGS_LEDGER="$D/none.tsv"
-scope="$(. scripts/lib/go-gate.sh && go_verdict_scope "$root")" || fail "the verdict folder cannot be worked out"
+scope="$(bash -c '. scripts/lib/go-gate.sh && go_verdict_scope "$1"' _ "$root")" || fail "the verdict folder cannot be worked out"
 mkdir -p "$D/root/$scope/judge-desk" || fail "no fixture folders"
 echo desk-session > "$D/root/$scope/judge-desk/sessions"
 printf 'class: option-parsing\n\n## Evidence checked\n\n- 1. read the parser\n' > "$ev/evidence.md"
