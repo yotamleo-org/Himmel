@@ -23,12 +23,16 @@ ONE_LINE = re.compile(r"(?:^|[;&{(]|\b(?:do|then|else)\b)\s*(?:while|until|for|s
 RED = r"(?:(?:fail|bad|no|die|throw|process\.exit|(?:exit|return) [1-9])\b|(?:echo|printf)\b[^;]*?[\"']\s*FAIL)"
 HEREDOC = re.compile(r"(?<!<)<<(-?)\s*(['\"\\]?)([A-Za-z_]\w*)\2(?!<)")
 ROOM = 120
-QUOTED = re.compile(r"'[^']*'|\"(?:[^\"$\\]|\\.|\$(?!\())*\"")
-JS_START = re.compile(
-    r"(?:^|[;&|({!]|\b(?:then|do|else|if|while|until|exec)\b)\s*(?:(?:env|time|timeout\s+\S+|\w+=\S*)\s+)*"
-    r"(?:node(?:\s+(?:(?:--import|--require|--loader|-r)\s+\S+|-\S+))*?\s+--test|bun\s+test)(?![\w-])"
-)
+TAKES_VALUE = {
+    "env": {"-u", "--unset", "-C", "--chdir"},
+    "timeout": {"-k", "--kill-after", "-s", "--signal"},
+    "nice": {"-n"},
+    "node": {"-r", "--require", "--import", "--loader", "--env-file", "-C", "--conditions", "--test-reporter", "--test-reporter-destination", "--test-name-pattern"},
+    "bun": {"--cwd", "-c", "--config", "--env-file", "-r", "--preload"},
+}
+BEFORE = {"if", "then", "elif", "else", "while", "until", "do", "!", "{", "time", "exec", "command", "nohup"}
 OWN_START = {
+    "scripts/ci/test-bun-subfolder-home.sh": "tests what a plain bun test does to the home folder",
     "scripts/ci/test-js-suite-manifest.sh": "tests the program that reads the end of each file",
     "scripts/ci/test-root-vitest-sandbox.sh": "tests what a plain bun test does to the home folder",
     "scripts/ci/test-run-bun-tests-flake.sh": "counts the result of a plain bun test itself",
@@ -146,11 +150,117 @@ def findings(text, shell=True):
                 break
 
 
+def commands(text, at=0, end="", found=None):
+    """The simple commands of a shell text from `at` up to `end`, each as (place, words), and the place after it."""
+    found = [] if found is None else found
+    words, word, start = [], None, at
+
+    def inner(i, close):
+        return commands(text, i, close, found)[1]
+
+    def braces(i):
+        depth = 0
+        for part in re.compile(r"\\.|'}'|\$\{|}", re.S).finditer(text, i):
+            depth += {"${": 1, "}": -1}.get(part[0], 0)
+            if not depth:
+                return part.end()
+        return len(text)
+
+    while at < len(text):
+        c, two = text[at], text[at:at + 2]
+        if c == end:
+            at += 1
+            break
+        if c == "#" and word is None:
+            at = (text + "\n").index("\n", at)
+        elif c in " \t\n;&|()<>":
+            if word is not None:
+                words.append(word)
+            word = None
+            if c in "<>":
+                at += len(re.match(r"[<>]+&?", text[at:at + 4])[0])
+                continue
+            if c not in " \t":
+                found.append((start, words))
+                words = []
+            at += 1
+        else:
+            if not words and word is None:
+                start = at
+            if two == "\\\n":
+                at += 2
+                continue
+            word = word or ""
+            if c == "\\":
+                word += text[at + 1:at + 2]
+                at += 2
+            elif c == "'":
+                close = (text + "'").index("'", at + 1)
+                word += text[at + 1:close]
+                at = close + 1
+            elif c == '"':
+                at += 1
+                while at < len(text) and text[at] != '"':
+                    if text[at] == "\\":
+                        word += text[at + 1:at + 2]
+                        at += 2
+                    elif text[at:at + 2] == "$(" and text[at:at + 3] != "$((":
+                        at = inner(at + 2, ")")
+                    elif text[at] == "`":
+                        at = inner(at + 1, "`")
+                    else:
+                        close = braces(at) if text[at:at + 2] == "${" else at + 1
+                        word += text[at:close]
+                        at = close
+                at += 1
+            elif two == "$(" and text[at:at + 3] != "$((":
+                at = inner(at + 2, ")")
+            elif two == "${":
+                close = braces(at)
+                word += text[at:close]
+                at = close
+            elif c == "`":
+                at = inner(at + 1, "`")
+            else:
+                word += c
+                at += 1
+    if word is not None:
+        words.append(word)
+    found.append((start, words))
+    return found, at
+
+
+def after_options(name, words):
+    """The words after the options of a program."""
+    while words and words[0].startswith("-"):
+        words = words[2 if words[0] in TAKES_VALUE[name] else 1:]
+    return words
+
+
+def starts_js_tests(words):
+    while words and (words[0] in BEFORE or words[0] in ("env", "timeout", "nice") or re.match(r"\w+=", words[0])):
+        name, words = words[0], words[1:]
+        if name in TAKES_VALUE:
+            words = after_options(name, words)[name == "timeout":]
+    if not words:
+        return False
+    name, words = words[0].rsplit("/", 1)[-1], words[1:]
+    if name in ("bash", "sh", "zsh"):
+        script = next((n for n, word in enumerate(words) if re.fullmatch(r"-\w*c", word)), None)
+        return script is not None and any(starts_js_tests(inner) for _, inner in commands("".join(words[script + 1:script + 2]))[0])
+    named = re.match(r"\$\{?\w*?(node|bun)(?![a-z])", name, re.I)
+    name = named[1].lower() if named else name
+    if name == "bun":
+        return after_options(name, words)[:1] == ["test"]
+    return name == "node" and "--test" in words[:len(words) - len(after_options(name, words))]
+
+
 def bare_starts(text):
     """Yield (number, line) for each start of node --test or bun test that nobody asks for its end."""
-    for number, line in enumerate(own(text), 1):
-        if not line.lstrip().startswith("#") and JS_START.search(QUOTED.sub('""', line)):
-            yield number, line.strip()
+    lines = own(text)
+    text = "\n".join(lines)
+    for number in sorted({text.count("\n", 0, at) for at, words in commands(text)[0] if starts_js_tests(words)}):
+        yield number + 1, lines[number].strip()
 
 
 def main(argv):
