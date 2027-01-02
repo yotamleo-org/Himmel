@@ -275,7 +275,7 @@ robot_changes() {
 
 robot_runs() {
     local named
-    named="$("$GH_READ_BIN" api "repos/$REPO/contents/.github/dependabot.yml" --jq '.content | gsub("\n"; "") | @base64d
+    named="$("$GH_READ_BIN" api "repos/$REPO/contents/.github/dependabot.yml?ref=main" --jq '.content | gsub("\n"; "") | @base64d
         | [split("\n")[] | capture("^\\s*(-|directory:)\\s*[\"\u0027]?(?<d>/[^\"\u0027\\s]*)").d] | tojson')" && [ "${named:-[]}" != "[]" ] || return 1
     "$GH_READ_BIN" api "repos/$REPO/actions/runs?event=dynamic&per_page=100" --jq '[.workflow_runs[]
         | select(.path == "dynamic/dependabot/dependabot-updates" and .status == "completed")

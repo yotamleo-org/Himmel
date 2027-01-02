@@ -40,7 +40,7 @@ chmod +x "$W/bin/gh"
 : > "$W/.env"
 export GH_READ_ENV_ROOT="$W" GH_READ_QUIET=1 HIMMEL_QUOTA_DIR="$W/quota"
 export GH_STAND="$W/gh" PATH="$W/bin:$PATH" CP_STATE_DIR="$W/cp" RED_MAIN_SLUG=o/r RED_MAIN_SEND="$W/bin/send"
-printf '%s\n' '# not "/gone"' '      - "/a"' "      - '/b/c'" '      - /d' '      - "/gone+more"' '    directory: "/x"' '    directory: "/"' | jq -Rs '{content: (@base64 | .[:20] + "\n" + .[20:])}' > "$W/gh/contents__github_dependabot_yml"
+printf '%s\n' '# not "/gone"' '      - "/a"' "      - '/b/c'" '      - /d' '      - "/gone+more"' '    directory: "/x"' '    directory: "/"' | jq -Rs '{content: (@base64 | .[:20] + "\n" + .[20:])}' > "$W/gh/contents__github_dependabot_yml_ref_main"
 
 SHA=1111111111111111111111111111111111111111
 GOOD=2222222222222222222222222222222222222222
@@ -107,13 +107,13 @@ listed ci_yml 1
 red look
 yes "the first look only remembers what is there" '[ "$rc" = 0 ] && [ "$(sends)" = 0 ] && [ "$(state ".seen | length")" = 1 ]'
 red look
-yes "a pass with nothing new makes eight reads and sends nothing" '[ "$rc" = 0 ] && [ "$(sends)" = 0 ] && [ "$(wc -l < "$W/gh/calls" | tr -d " ")" = 8 ]'
+yes "a pass with nothing new makes nine reads and sends nothing" '[ "$rc" = 0 ] && [ "$(sends)" = 0 ] && [ "$(wc -l < "$W/gh/calls" | tr -d " ")" = 9 ]'
 run 2 lint
 listed ci_yml 1 2
 red look
 yes "a new red run is one message to the chief" '[ "$rc" = 0 ] && [ "$(sends)" = 1 ] && says "chief-1 - | red main e1: main is red since run 2 at 111111111. Failing: lint."'
 red look
-yes "the next pass is eight reads and no message" '[ "$(sends)" = 0 ] && [ "$(wc -l < "$W/gh/calls" | tr -d " ")" = 8 ]'
+yes "the next pass is nine reads and no message" '[ "$(sends)" = 0 ] && [ "$(wc -l < "$W/gh/calls" | tr -d " ")" = 9 ]'
 run 3 lint
 listed ci_yml 1 2 3
 red look
@@ -138,7 +138,7 @@ yes "and not again" '[ "$(sends)" = 0 ]'
 printf '{"repository":{"full_name":"o/r"}}\n' > "$W/gh/actions_runs_7"
 printf '{"workflow_runs":[{"id":7,"run_attempt":1,"event":"push","conclusion":"success"},{"id":8,"run_attempt":1,"event":"pull_request","conclusion":"failure"}]}\n' > "$W/gh/actions_workflows_ci_yml_runs_branch_main_status_completed_per_page_50"
 red look
-yes "a green run and a pull request's run are not looked at" '[ "$rc" = 0 ] && [ "$(wc -l < "$W/gh/calls" | tr -d " ")" = 8 ]'
+yes "a green run and a pull request's run are not looked at" '[ "$rc" = 0 ] && [ "$(wc -l < "$W/gh/calls" | tr -d " ")" = 9 ]'
 run 9 late
 listed ci_yml 9
 mv "$W/gh/actions_runs_9_attempts_1_jobs_per_page_30" "$W/jobs"
@@ -440,7 +440,7 @@ yes "a failed read of the alerts is an error and forgets nothing" '[ "$rc" = 1 ]
 echo "# old chief-kit/red-main.sh forwards to scripts/handover/red-main.sh"
 fresh
 SCRIPT="$HERE/red-main.sh" red look
-yes "old chief-kit/red-main.sh runs look through the forwarder" '[ "$rc" = 0 ] && [ "$(wc -l < "$W/gh/calls" | tr -d " ")" = 8 ]'
+yes "old chief-kit/red-main.sh runs look through the forwarder" '[ "$rc" = 0 ] && [ "$(wc -l < "$W/gh/calls" | tr -d " ")" = 9 ]'
 mkdir -p "$W/fwd/chief-kit"
 cp "$HERE/red-main.sh" "$W/fwd/chief-kit/red-main.sh"
 printf '%s\n' 'printf "here=%s|forwarded:%s" "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)" "$#"; printf "|%s" "$@"; exit 7' > "$W/fwd/red-main.sh"
