@@ -9,7 +9,7 @@ export type Page = { path: string; section: string; item: string; title: string;
 export type Row = { path: string; layer: string; protected: boolean; choice: string | null; page: Page };
 export type Change = { path: string; value: string | null; argv: string[] };
 export type Saved = { path: string; ok: boolean; error?: string };
-export type HistoryRow = { id: string; time: string; path: string; layer: string; project?: string; source: "page" | "command"; from?: unknown; to?: unknown; secret?: "replaced" | "removed"; tooLong?: boolean; canPutBack: boolean };
+export type HistoryRow = { id: string; time: string; path: string; layer: string; project?: string; source: "page" | "command"; from?: unknown; to?: unknown; secret?: "saved" | "replaced" | "removed"; tooLong?: boolean; canPutBack: boolean };
 
 const PAGES: Page[] = (configKeys.keys as { page?: Page }[]).flatMap((k) => (k.page ? [k.page] : []));
 const TEXT_OK = /^(?!--)[^\u0000-\u001f\u007f]{1,500}$/;
@@ -29,7 +29,7 @@ function refusal(page: Page, value: unknown, yes: boolean): string | null {
 function putBacks(ids: unknown, himmelctl: string): Change[] {
   if (ids === undefined) return [];
   if (!Array.isArray(ids) || !ids.every((id) => typeof id === "string" && /^[0-9a-f]{12}$/.test(id))) throw new SettingsError("the history has no such line");
-  return [...new Set(ids as string[])].map((id) => ({ path: id, value: null, argv: ["node", himmelctl, "config", "put-back", id] }));
+  return [...new Set(ids as string[])].map((id) => ({ path: id, value: null, argv: ["node", himmelctl, "config", "put-back", id, "--yes"] }));
 }
 
 /** The commands for the asked changes, in the order of the settings list. Nothing is run when one of them is not offered. */

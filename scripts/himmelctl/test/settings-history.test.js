@@ -25,7 +25,8 @@ function station() {
   const ctl = (args, cwd = home) => spawnSync(process.execPath, [BIN, 'config', ...args], { cwd, env, encoding: 'utf8' });
   const ok = (args, cwd) => { const r = ctl(args, cwd); assert.equal(r.status, 0, r.stderr); return r.stdout; };
   const script = (body, ...args) => execFileSync(process.execPath, ['-e', body, LIB, ...args], { cwd: home, env, encoding: 'utf8' });
-  return { home, game, ctl, ok, script, file: path.join(home, '.himmel', 'state', 'settings-history.jsonl'), rows: () => JSON.parse(ok(['history', '--json'])).rows };
+  const key = (...args) => execFileSync(process.execPath, [path.join(LIB, 'settings-history.js'), 'key', ...args], { cwd: home, env, stdio: 'pipe' });
+  return { home, game, ctl, ok, script, key, file: path.join(home, '.himmel', 'state', 'settings-history.jsonl'), rows: () => JSON.parse(ok(['history', '--json'])).rows };
 }
 const short = (rows) => rows.map((r) => [r.path, r.layer, r.from, r.to]);
 
@@ -45,31 +46,42 @@ test('an old value comes back where it stood, for a project, for the computer an
   const s = station();
   s.ok(['set', 'commit.conventional', 'off'], s.game);
   s.ok(['set', 'commit.conventional', 'on'], s.game);
-  s.ok(['put-back', s.rows()[0].id]);
+  s.ok(['put-back', s.rows()[0].id, '--yes']);
   assert.match(s.ok(['get', 'commit.conventional'], s.game), /: 0 \(layer: project\.conf\)/);
   s.ok(['set', 'initiative.pr', 'on']);
-  s.ok(['put-back', s.rows()[0].id]);
+  s.ok(['put-back', s.rows()[0].id, '--yes']);
   assert.deepEqual(short(s.rows())[0], ['initiative', 'computer', 'pr', null]);
   s.ok(['set', 'reports.report_day', 'utc']);
   const line = s.rows()[0];
   assert.deepEqual([line.path, line.layer, line.to], ['reports.report_day', 'config', 'utc']);
-  s.ok(['put-back', line.id]);
+  s.ok(['put-back', line.id, '--yes']);
   assert.match(s.ok(['get', 'reports.report_day']), /layer: default/);
   assert.equal(s.ctl(['put-back', '0123456789ab']).status, 2);
 });
 
-test('a key is in the history only as replaced or removed', () => {
+test('a key is in the history only as saved, replaced or removed', () => {
   const s = station();
   const key = ['made', 'up', 'key', '123456789'].join('-');
-  s.script(`const store = require(process.argv[1] + '/secret-store.js');
-    const ctx = { home: process.env.HOME, himmelRoot: process.env.HOME, projectRoot: process.env.HOME, env: process.env };
-    store.write('TELEGRAM_BOT_TOKEN', '12345:' + process.argv[2].padEnd(35, 'x'), ctx);
-    store.remove('TELEGRAM_BOT_TOKEN', ctx);
-    store.remove('TELEGRAM_BOT_TOKEN', ctx);`, key);
-  s.script("const b = require(process.argv[1] + '/behaviour-config.js'); b.upsertConfEntries(b.confPath(), [['SOMEBODYS_OWN_NAME', process.argv[2]]]);", key);
-  assert.deepEqual(s.rows().map((r) => [r.path, r.secret, r.canPutBack]), [['SOMEBODYS_OWN_NAME', 'replaced', false], ['TELEGRAM_BOT_TOKEN', 'removed', false], ['TELEGRAM_BOT_TOKEN', 'replaced', false]]);
+  const own = (value) => s.script("const b = require(process.argv[1] + '/behaviour-config.js'); b.upsertConfEntries(b.confPath(), [['SOMEBODYS_OWN_NAME', process.argv[2]]]);", value);
+  own(key);
+  own(`${key}0`);
+  s.key('TELEGRAM_BOT_TOKEN', 'removed');
+  for (const wrong of [['TELEGRAM_BOT_TOKEN', key], [`12345:${key}`.padEnd(70, 'x'), 'saved'], ['TELEGRAM_BOT_TOKEN']]) assert.throws(() => s.key(...wrong));
+  assert.deepEqual(s.rows().map((r) => [r.path, r.secret, r.canPutBack]), [['TELEGRAM_BOT_TOKEN', 'removed', false], ['SOMEBODYS_OWN_NAME', 'replaced', false], ['SOMEBODYS_OWN_NAME', 'saved', false]]);
   assert.ok(!fs.readFileSync(s.file, 'utf8').includes(key));
   assert.match(s.ctl(['put-back', s.rows()[1].id]).stderr, /never written down/);
+});
+
+test('putting back asks first, and a line that somebody changed in the file is no line', () => {
+  const s = station();
+  s.ok(['set', 'initiative.pr', 'on']);
+  s.ok(['set', 'initiative.merge', 'on']);
+  const r = s.ctl(['put-back', s.rows()[0].id]);
+  assert.equal(r.status, 3);
+  assert.match(r.stdout, /initiative goes back to pr, for this computer/);
+  assert.equal(s.rows().length, 2);
+  fs.writeFileSync(s.file, fs.readFileSync(s.file, 'utf8').replace('"from":"pr"', '"from":"public"'));
+  assert.equal(s.rows().length, 1);
 });
 
 test('only the user can read the file, and it does not grow without an end', () => {
