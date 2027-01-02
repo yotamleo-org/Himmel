@@ -51,7 +51,7 @@ Both use the same dry-run box. Enter your Jira details on the Secrets tile under
 The Secrets tile starts with an Account step. On a fresh install it creates the login the always-on UI asks
 for: a user name and a password of at least 8 characters, kept only as a hash. It does this once, from an
 ad-hoc `himmelctl ui` or the UI `himmelctl install` starts. The always-on service cannot create it, and a
-login that is already set changes only with `--set-login` in your own terminal. A login file the page
+login that is already set changes only with `--set-login` in your own terminal, T3 Code's included. A login file the page
 cannot read (a symlink, not mode 600, or malformed) is left as it is, and the page sends you to
 `--set-login` too.
 
@@ -69,7 +69,7 @@ On the Project scope tile, open **Folders: handover notes and the luna vault**. 
 **luna vault path** fields are prefilled from
 `~/.himmel/himmel.conf` (or marked `not set yet`). Select **preview** to see a dry run before you
 confirm. The vault path must be a folder that exists. **Source code host** shows the detected host
-(GitHub, Bitbucket, local git with no host, or none). To change it, set `FORGE` or `git config himmel.forge`
+(GitHub, local git with no host, or none). To change it, set `FORGE` or `git config himmel.forge`
 in the terminal. **Plugin set** and **Auto-ship steps** are on this tile.
 **Models and tools for handed-out work** is on the Review tile.
 
@@ -114,7 +114,7 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
 - **Link forms.** `himmelctl config` prints the Configure link, `http://127.0.0.1:47391/#t=<token>&page=config`,
   when the always-on service is installed (47391 is the service's default port; `--port N` changes it),
   and otherwise says how to start the UI; it never opens a browser. An ad-hoc `himmelctl ui` picks a free
-  port, so its link changes each launch. It opens Status, or Configure while no project is set up yet. Every link carries `#t=<token>`; without it the page is refused.
+  port, so its link changes each launch. It opens Status, or Configure while no project is set up yet. Every printed link carries `#t=<token>`; without it a browser that is not signed in is refused.
 - **Run it yourself, from a terminal outside Claude.** It refuses to start
   inside a Claude session, except the read-only start below; an agent cannot open the writable UI
   for you. The server runs in the foreground and exits on Ctrl-C or after 30 minutes idle.
@@ -125,7 +125,10 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
   every other request gets 403, it builds nothing, and it binds `127.0.0.1` on a free port. A start with
   `--port`, `--agui` or `--service`, or without `--read-only`, is still refused there.
 - **The token** rides the URL fragment (`#t=<hex>`), so it is never sent in a
-  request line. Open the printed URL as is; a new launch means a new token.
+  request line. Open the printed URL as is; a new launch means a new token. Every page takes the token
+  out of the address bar at once and keeps it for the tab. The links between the pages hold none, so an address you copy
+  or picture opens nothing for anybody else. A link opened in a new tab gets the token from another open tab of these pages,
+  or from your login.
 - **Always on.** `himmelctl ui --service install` installs `himmel-ui.service`, a systemd
   user unit that serves the same pages on a fixed `127.0.0.1` port (47391, or `--port N`)
   with no idle exit, restarts on failure and rebuilds `agui-web/dist` at start when its
@@ -215,8 +218,8 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
   (it needs bun and takes about a minute); if that build fails, the
   other pages still work, and you can build this one by hand with
   `cd scripts/config-ui/agui-web && bun install && bun run build`.
-- **The Chief board on the Fleet page.** Start `himmelctl ui` with `HANDOVER_DIR` set and open
-  `/agui/#t=<token>&console=<chief doc name>`. The page then shows the
+- **The Chief board on the Fleet page.** Start `himmelctl ui` with `HANDOVER_DIR` set, open
+  the address it prints, and then `/agui/#console=<chief doc name>` in the same browser. The page then shows the
   chief's board (the `board.mjs --json` output, served read-only and redacted at the
   token-gated `GET /api/agui/board?console=<name>`, read from the board JSON file beside the doc). **Fleet** tab: verb-led
   rows for what needs you, and on each running row its goal, six stage dots (dispatch,
@@ -324,7 +327,8 @@ next), **Waves** (open tickets ordered by what blocks them) and **Workflow** (ho
 open pull request marked at the step where it stands; its steps come from one list that a test compares with the workflow files). Above its chart stand the **quality gates** between the code
 and main: what each one checks, who does it, how long it takes, how often it fails and what waits there now. A number is shown only where
 one is measured: the time from upload to merged comes from the state database, the time and the failures of the GitHub checks from the
-newest pushes to pull requests that are at least an hour old, read every half hour. Everything else says "no number yet". Where the database holds work rows, Live and Waves show them in the same form as tickets: a row
+newest pushes to pull requests that are at least an hour old, read every half hour. Lint and secret scan, and the proof, count what the check before an upload
+(`scripts/cr/pr-check-prepublish.sh`) wrote into the state database in the last seven days; a check that got no answer counts neither way. Everything else says "no number yet". Where the database holds work rows, Live and Waves show them in the same form as tickets: a row
 joins the ticket it names, any other row is an entry of its own, and the counts are rows plus the tickets on no row.
 Waves draws what is tied to something else, with the card that holds back the most on top, and keeps three waiting cards
 beside each blocker. **Show more** opens the rest and says how much it stands for. What is tied to nothing stands below
@@ -334,6 +338,10 @@ line under the heading gives the age of the Jira copy. The page does not wait fo
 when neither has a recent answer it shows the rest, says which of the two is still being read, puts a dash on every
 number that depends on it (with a step picked that is still being read, the groups of the list and **Show more** give no
 count either), and asks again after two seconds.
+
+Most people see the Status page without the part that is only for the operator of an install: no **Needs you** and no bell, no
+promises, no owed proofs and no Fleet health. The server leaves these out of its answer, and Breakdown starts from the epics and areas.
+`himmelctl config set status.operatorView on` switches the operator's part on; not set means off.
 
 **Needs you** (`#/status?view=needs`) shows your own list where the state database holds it: every point in its order,
 with its number, under its heading, and each line to run with a **Copy** button. A line whose end is

@@ -248,7 +248,7 @@ func (c *Checker) inRecorded(r *Record, args ...string) (string, bool, error) {
 // Include the runtime's executed helpers alongside its guards and data.
 var pinnedDirs = []string{
 	"scripts/chokepoints.json", "scripts/hooks", "scripts/guardrails", "scripts/lib", "scripts/handover", "scripts/lanes/lib",
-	"marketplace/plugins/himmel-ops/hooks", "marketplace/plugins/himmel-bus/lib", "scripts/harnesses",
+	"marketplace/plugins/himmel-ops/hooks", "scripts/harnesses",
 	"scripts/himmelctl/lib", "scripts/himmel", "registry", "scripts/context-fill.sh", "scripts/qmd/vocab-expand.py",
 }
 

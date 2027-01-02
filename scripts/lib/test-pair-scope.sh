@@ -24,10 +24,10 @@ anchor_copy() {
     case "$f" in */test-*) continue ;; esac
     [ -f "$f" ] && cp "$f" "$dst/scripts/lib/"
   done
-  for f in blast-scope.cjs critic-pair.cjs ledger-amend-auth.js finding-fingerprint.js; do
+  for f in ledger-amend-auth.js finding-fingerprint.js; do
     [ -f "$SCRIPTS/cr/$f" ] && cp "$SCRIPTS/cr/$f" "$dst/scripts/cr/"
   done
-  cp "$SCRIPTS"/handover/known-findings.json "$SCRIPTS"/handover/critics.json "$dst/scripts/handover/"
+  cp "$SCRIPTS"/handover/known-findings.json "$SCRIPTS"/handover/critics.json "$SCRIPTS"/handover/blast-scope.cjs "$SCRIPTS"/handover/critic-pair.cjs "$dst/scripts/handover/"
   cp "$SCRIPTS"/ci/ci-trust-paths.txt "$SCRIPTS"/ci/ci-trust-paths-core.txt "$dst/scripts/ci/"
 }
 new_fixture() {
@@ -155,7 +155,7 @@ set_registry "$R1" "{ \"pair_scope\": \"blast\", $REG_BASE }"
 HS=$(branch "$R1" feat/s7 scripts/hooks/y.sh) || die "branch"
 BS=$(base_of "$R1" "$HS")
 WT7="$W/wt-feat-s7"
-printf 'module.exports = { inScope: () => false };\n' > "$WT7/scripts/cr/blast-scope.cjs"
+printf 'module.exports = { inScope: () => false };\n' > "$WT7/scripts/handover/blast-scope.cjs"
 printf '{ %s }\n' "$REG_BASE" > "$WT7/scripts/handover/critics.json"
 git -C "$WT7" add -A
 git -C "$WT7" commit -q -m "branch shrinks its own scope and drops pair_scope"

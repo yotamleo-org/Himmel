@@ -3,6 +3,16 @@
 # scripts/handover/chief/test-chief-c.sh — RED/GREEN suite for chief.sh
 # Platform guard: POSIX bash 3.2+; exercises chief.sh, whose --arm launches through konsole (Linux/KDE) or the konsole-macos.sh shim on macOS.
 set -uo pipefail
+chief_part=a
+if [ "${1:-}" = --part ]; then
+    case "${2:-}" in
+        a|b|c|d) chief_part="$2" ;;
+        *) echo "test-chief-c.sh: --part takes a, b, c or d" >&2; exit 2 ;;
+    esac
+    shift 2
+fi
+_part() { [ "$chief_part" = "$1" ]; }
+
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=testlib-chief.sh
 . "$HERE/testlib-chief.sh"
@@ -14,6 +24,108 @@ item95() {
     printf '# MARKER95 heading\n\nMARKER95 body\n' > "$f"
     [ -z "${3:-}" ] || touch -t "$(hours_ago95 "$3")" "$f"
 }
+owe="$fixture_repo/scripts/handover/chief-kit/owe.sh"
+export OWED_SHIFT_SECS=21600
+ow_add() { local meta='{}'; [ "$3" != proof ] || meta='{"due":"2099-01-01"}'; OWE_NOW_EPOCH="$(( $(date +%s) - $2 ))" bash "$owe" add --bucket "$root/tester/$1" --chief ZZ --kind "$3" --text "$4" --metadata "$meta" >/dev/null; }
+ow_handoff() { printf '%s' "$root/tester/$1/DEMO-nextleg-${today}B-chief-HANDOFF.md"; }
+mk10877() {
+    local b="$1" i w rows="" t
+    T10877=""
+    A10877="$root/tester/$b/DEMO-nextleg-${today}A-chief.md"
+    W10877="$root/tester/$b"
+    TA10877="$(token_of "$(chief new --bucket "$b")")"
+    for i in 1 2 3 4 5 6 7; do
+        w="$W10877/DEMO-$i-N$i-worker.md"
+        printf '%s\n' '# worker' '## Results' '- 10:00 LIVE — fixture' > "$w"
+        t="$(token_of "$(HANDOVER_DIR="$root" bash "$QL" acquire "$w" 2>/dev/null)")"
+        T10877="$T10877 $w=$t"
+        [ "$i" -gt 5 ] || rows="$rows{\"label\":\"N$i\",\"doc\":\"$w\"},"
+    done
+    printf '%s\n' '# worker' '## Results' '- 09:00 LIVE — fixture' '- 09:30 WRAPPED — PR 77 merged later' > "$W10877/DEMO-9-N9-worker.md"
+    printf '%s\n' '# resume brief' > "$W10877/DEMO-9-N9-worker-RESUME.md"
+    rows="$rows{\"label\":\"N9\",\"doc\":\"$W10877/DEMO-9-N9-worker.md\"}"
+    printf '{"schema":1,"workers":[%s]}\n' "$rows" > "${A10877%.md}.fleet.json"
+    awk '/^workers:/ { print "workers: `N1:nonce-1:lock-1:11` `N2:nonce-2:lock-2:22`"; next } { print }' "$A10877" > "$A10877.new" && mv "$A10877.new" "$A10877"
+}
+rel10877() {
+    local pair
+    for pair in $T10877; do HANDOVER_DIR="$root" bash "$QL" release "${pair%%=*}" "${pair#*=}" >/dev/null 2>&1; done
+    HANDOVER_DIR="$root" bash "$QL" release "$A10877" "$TA10877" >/dev/null 2>&1
+}
+mir10877="$tmp/mirror10877"; mkdir -p "$mir10877"
+printf '{"lastSync":"2026-11-24T00:00:00.000Z"}\n' > "$mir10877/.cursor.json"
+mk_mirror10877() {
+    printf '%s\n' '---' "key: \"$1\"" 'type: "Task"' 'status: "To Do"' 'statusCategory: "To Do"' 'priority: "High"' "labels: $3" 'fixVersions: ["v1.1.3"]' "created: \"$2T10:00:00.000+0100\"" '---' '' "# $1: the $1 ticket" > "$mir10877/$1.md"
+}
+mk_mirror10877 DEMO-31 "$today" '["operator-directed","standalone"]'
+mk_mirror10877 DEMO-32 2020-01-01 '["operator-directed"]'
+mk_mirror10877 DEMO-33 "$today" '["standalone"]'
+tok11277=CJ-N9-0a1b2c3d
+mk11277() {
+    local w="$root/tester/$1" rows
+    D11277="$w"; T11277=()
+    A11277="$w/DEMO-nextleg-${today}A-chief.md"
+    TA11277="$(token_of "$(chief new --bucket "$1")")"
+    N9doc11277="$w/DEMO-9-N9-worker.md"
+    printf '%s\n' '# worker' '## Results' '- 10:00 LIVE — fixture' > "$w/DEMO-1-N1-worker.md"
+    {
+        printf '%s\n' '# worker'
+        # shellcheck disable=SC2016  # the backticks are the RETASK line's literal markers
+        [ -z "$3" ] || printf '> **RETASK:** your nonce is `%s`.\n' "$3"
+        printf '%s\n' '## Results' '- 10:00 LIVE — fixture'
+        [ -z "${5:-}" ] || printf '%s\n' "$5"
+    } > "$N9doc11277"
+    lock11277 "$w/DEMO-1-N1-worker.md"; lock11277 "$N9doc11277"
+    rows="{\"label\":\"N1\",\"doc\":\"$w/DEMO-1-N1-worker.md\"}"
+    [ "$2" = off ] || rows="$rows,{\"label\":\"N9\",\"doc\":\"$N9doc11277\"}"
+    printf '{"schema":1,"workers":[%s]}\n' "$rows" > "${A11277%.md}.fleet.json"
+    # shellcheck disable=SC2016  # the backticks are literal span delimiters
+    W11277='workers: `N1:nonce-1:lock-1:11`'"${4:+ $4}" awk '/^workers:/ { print ENVIRON["W11277"]; next } { print }' "$A11277" > "$A11277.new" && mv "$A11277.new" "$A11277"
+}
+lock11277() {
+    T11277+=("$1=$(token_of "$(HANDOVER_DIR="$root" bash "$QL" acquire "$1" 2>/dev/null)")")
+}
+add11277() {
+    # shellcheck disable=SC2016  # the backticks are the RETASK line's literal markers
+    printf '%s\n' '# worker' "> **RETASK:** your nonce is \`$3\`." '## Results' '- 10:00 LIVE — fixture' > "$D11277/$1"
+    lock11277 "$D11277/$1"
+    jq --arg d "$D11277/$1" --arg l "$2" '.workers += [{label: $l, doc: $d}]' "${A11277%.md}.fleet.json" > "$tmp/add.fleet11277" \
+        && cp "$tmp/add.fleet11277" "${A11277%.md}.fleet.json"
+}
+nx11277() {
+    OUT11277="$tmp/$1.out"; ERR11277="$tmp/$1.err"; RC11277=0
+    chief next --bucket "$3" --doc "$2" >"$OUT11277" 2>"$ERR11277" || RC11277=$?
+    S11277="$root/tester/$3/DEMO-nextleg-${today}${4:-B}-chief.md"
+}
+live11277() { awk '$0 == "## Live state" { f = 1; next } f && /^## / { exit } f' "$1" 2>/dev/null; }
+# shellcheck disable=SC2016  # the backticks are literal span delimiters
+spans11277() { live11277 "$1" | grep -oE '`'"$2"':[^`]*`' | tr '\n' ' ' | sed 's/ $//'; }
+# shellcheck disable=SC2016  # the backticks are literal span delimiters
+shape11277() { spans11277 "$1" "$2" | sed -E 's/`([^:`]*:[^:`]*):[^`]*`/\1/g'; }
+rel11277() {
+    local pair
+    for pair in "${T11277[@]}"; do HANDOVER_DIR="$root" bash "$QL" release "${pair%%=*}" "${pair#*=}" >/dev/null 2>&1; done
+    HANDOVER_DIR="$root" bash "$QL" release "$A11277" "$TA11277" >/dev/null 2>&1
+}
+tokgrep11277() {
+    local tok="$1" dirs=() f
+    shift
+    while [ "$1" != -- ]; do dirs+=("$1"); shift; done
+    shift
+    { find "${dirs[@]}" -type f ! -name 'DEMO-*-N*-worker*.md' 2>/dev/null; printf '%s\n' "$@"; } | while IFS= read -r f; do
+        awk -v f="$f" '
+            /^workers:/ { b = 1; next }
+            b && (/^[[:space:]]*$/ || /^[A-Za-z][A-Za-z ]*:/ || /^[[:space:]]*([-*+]|[0-9]+[.)])[[:space:]]/ || /^[[:space:]]*[>#]/) { b = 0 }
+            !b { print f ": " $0 }
+        ' "$f" | grep -F -- "$tok"
+    done
+}
+clean11277() { check "11277 $1 no token outside a workers: block" "$(tokgrep11277 "${2:-$tok11277}" "$D11277" "$(dirname "$S11277")" -- "$OUT11277" "$ERR11277")" ""; }
+warn11277='next: warning: go-deliver.sh failed; workers without a usable span are carried as NONCE-UNKNOWN'
+seeded11277="next: seeded N9 from its brief's RETASK line"
+relayed11277='next: N9 kept NONCE-UNKNOWN: its doc records a SUCCESSION accepted'
+
+if _part a; then
 next95() { chief next --bucket "${1}dst" --doc "$root/tester/$1/DEMO-nextleg-${today}A-chief.md" >/dev/null 2>&1; }
 handoff95() { printf '%s' "$root/tester/$1/DEMO-nextleg-${today}A-chief-HANDOFF.md"; }
 heading95='^## Start, plan and design in flight$'
@@ -149,10 +261,6 @@ CLAUDE_CONFIG_DIR="$cfg97" CLAUDE_CODE_SESSION_ID="0a1b2c3d-4e5f-4a6b-8c7d-00000
 check "97 a session with no judge child says none owed" "$(grep -c '^JUDGE-OWED: none$' "$root/tester/p97none/DEMO-nextleg-${today}B-chief.md")" "1"
 HANDOVER_DIR="$root" bash "$QL" release "$root/tester/p97none/DEMO-nextleg-${today}A-chief.md" "$(token_of "$out97n")" >/dev/null 2>&1
 
-owe="$fixture_repo/scripts/handover/chief-kit/owe.sh"
-export OWED_SHIFT_SECS=21600
-ow_add() { local meta='{}'; [ "$3" != proof ] || meta='{"due":"2099-01-01"}'; OWE_NOW_EPOCH="$(( $(date +%s) - $2 ))" bash "$owe" add --bucket "$root/tester/$1" --chief ZZ --kind "$3" --text "$4" --metadata "$meta" >/dev/null; }
-ow_handoff() { printf '%s' "$root/tester/$1/DEMO-nextleg-${today}B-chief-HANDOFF.md"; }
 ow_plain1=' || (XA 02:1xZ; MERGED 5001) 5051 echo foxtrot'
 ow_owed=' || (XB 03:1xZ; MERGED 5002) 5052 the lost proof ticket is owed'
 ow_hold=' || (XC 04:1xZ; MERGED 5003) 5053 charlie HOLD until 9001'
@@ -337,30 +445,6 @@ check "10906 same-name: last GO is carried as written" "$(grep -m1 '^last GO: ' 
 HANDOVER_DIR="$root" bash "$QL" release "$lean10906doc" "$tok10906lean" >/dev/null 2>&1
 
 
-mk10877() {
-    local b="$1" i w rows="" t
-    T10877=""
-    A10877="$root/tester/$b/DEMO-nextleg-${today}A-chief.md"
-    W10877="$root/tester/$b"
-    TA10877="$(token_of "$(chief new --bucket "$b")")"
-    for i in 1 2 3 4 5 6 7; do
-        w="$W10877/DEMO-$i-N$i-worker.md"
-        printf '%s\n' '# worker' '## Results' '- 10:00 LIVE — fixture' > "$w"
-        t="$(token_of "$(HANDOVER_DIR="$root" bash "$QL" acquire "$w" 2>/dev/null)")"
-        T10877="$T10877 $w=$t"
-        [ "$i" -gt 5 ] || rows="$rows{\"label\":\"N$i\",\"doc\":\"$w\"},"
-    done
-    printf '%s\n' '# worker' '## Results' '- 09:00 LIVE — fixture' '- 09:30 WRAPPED — PR 77 merged later' > "$W10877/DEMO-9-N9-worker.md"
-    printf '%s\n' '# resume brief' > "$W10877/DEMO-9-N9-worker-RESUME.md"
-    rows="$rows{\"label\":\"N9\",\"doc\":\"$W10877/DEMO-9-N9-worker.md\"}"
-    printf '{"schema":1,"workers":[%s]}\n' "$rows" > "${A10877%.md}.fleet.json"
-    awk '/^workers:/ { print "workers: `N1:nonce-1:lock-1:11` `N2:nonce-2:lock-2:22`"; next } { print }' "$A10877" > "$A10877.new" && mv "$A10877.new" "$A10877"
-}
-rel10877() {
-    local pair
-    for pair in $T10877; do HANDOVER_DIR="$root" bash "$QL" release "${pair%%=*}" "${pair#*=}" >/dev/null 2>&1; done
-    HANDOVER_DIR="$root" bash "$QL" release "$A10877" "$TA10877" >/dev/null 2>&1
-}
 printf '#!/usr/bin/env bash\necho "#77 [DEMO-9] the wrapped worker pr (fix/demo-9-thing)"\necho "#78 [DEMO-1] the live worker pr (fix/demo-1-thing)"\n' > "$tmp/prs10877.sh"
 mk10877 m10877
 B10877="$root/tester/m10877dst/DEMO-nextleg-${today}B-chief.md"
@@ -403,14 +487,6 @@ check "10877 an over-budget HANDOFF still prints every open-PR row" "$(grep -cE 
 check "10877 an over-budget HANDOFF no longer points the worker rows at a command" "$(grep -c 'over the HANDOFF size budget — run: bash .*handoff-facts.sh workers' "$ho10877")" "0"
 rel10877
 
-mir10877="$tmp/mirror10877"; mkdir -p "$mir10877"
-printf '{"lastSync":"2026-11-24T00:00:00.000Z"}\n' > "$mir10877/.cursor.json"
-mk_mirror10877() {
-    printf '%s\n' '---' "key: \"$1\"" 'type: "Task"' 'status: "To Do"' 'statusCategory: "To Do"' 'priority: "High"' "labels: $3" 'fixVersions: ["v1.1.3"]' "created: \"$2T10:00:00.000+0100\"" '---' '' "# $1: the $1 ticket" > "$mir10877/$1.md"
-}
-mk_mirror10877 DEMO-31 "$today" '["operator-directed","standalone"]'
-mk_mirror10877 DEMO-32 2020-01-01 '["operator-directed"]'
-mk_mirror10877 DEMO-33 "$today" '["standalone"]'
 printf '#!/usr/bin/env bash\nprintf "RESUME\\tDEMO-40\\tIn Progress, no worker\\n"\n' > "$tmp/resume-rows10877.sh"
 tokq10877="$(token_of "$(chief new --bucket q10877)")"
 Aq10877="$root/tester/q10877/DEMO-nextleg-${today}A-chief.md"
@@ -461,7 +537,9 @@ check "10877 an unknown lock state is said as an incomplete read, never as a doc
 check "10877 an unknown lock state tells the chief not to relaunch until a complete read" "$(printf '%s\n' "$mustc10877" | grep -c 'do not relaunch until a complete read')" "1"
 for i in 1 2; do HANDOVER_DIR="$root" bash "$QL" release "$Wc10877/DEMO-$i-N$i-worker.md" "${tokw10877[i]}" >/dev/null 2>&1; done
 HANDOVER_DIR="$root" bash "$QL" release "$Ac10877" "$tokc10877" >/dev/null 2>&1
+fi
 
+if _part b; then
 tab11333="$(printf '\t')"
 iso_ago11333() { date -u -d "$1 hours ago" '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null || date -u -v-"$1"H '+%Y-%m-%dT%H:%M:%SZ'; }  # gnu-ok: GNU date -d is paired with BSD date -v on this line
 seam11333() { { printf '#!/usr/bin/env bash\ncat <<'"'"'SEAM_EOF'"'"'\n'; printf '%b\n' "$2"; printf 'SEAM_EOF\n'; } > "$1"; }
@@ -770,72 +848,9 @@ check "10728 two nexts: both finish with exit 0 (control)" "$rct10728 $(cat "$tm
 check "10728 two nexts: no worker is listed in both successor manifests" "$(printf '%s\n' "$both10728" | jq -rs '[.[].workers[].label] | sort | join(",")')" "N1,N2,N3,N4,N5,N70"
 rel10877
 mv "$fm10728.real" "$fm10728"
+fi
 
-tok11277=CJ-N9-0a1b2c3d
-mk11277() {
-    local w="$root/tester/$1" rows
-    D11277="$w"; T11277=()
-    A11277="$w/DEMO-nextleg-${today}A-chief.md"
-    TA11277="$(token_of "$(chief new --bucket "$1")")"
-    N9doc11277="$w/DEMO-9-N9-worker.md"
-    printf '%s\n' '# worker' '## Results' '- 10:00 LIVE — fixture' > "$w/DEMO-1-N1-worker.md"
-    {
-        printf '%s\n' '# worker'
-        # shellcheck disable=SC2016  # the backticks are the RETASK line's literal markers
-        [ -z "$3" ] || printf '> **RETASK:** your nonce is `%s`.\n' "$3"
-        printf '%s\n' '## Results' '- 10:00 LIVE — fixture'
-        [ -z "${5:-}" ] || printf '%s\n' "$5"
-    } > "$N9doc11277"
-    lock11277 "$w/DEMO-1-N1-worker.md"; lock11277 "$N9doc11277"
-    rows="{\"label\":\"N1\",\"doc\":\"$w/DEMO-1-N1-worker.md\"}"
-    [ "$2" = off ] || rows="$rows,{\"label\":\"N9\",\"doc\":\"$N9doc11277\"}"
-    printf '{"schema":1,"workers":[%s]}\n' "$rows" > "${A11277%.md}.fleet.json"
-    # shellcheck disable=SC2016  # the backticks are literal span delimiters
-    W11277='workers: `N1:nonce-1:lock-1:11`'"${4:+ $4}" awk '/^workers:/ { print ENVIRON["W11277"]; next } { print }' "$A11277" > "$A11277.new" && mv "$A11277.new" "$A11277"
-}
-lock11277() {
-    T11277+=("$1=$(token_of "$(HANDOVER_DIR="$root" bash "$QL" acquire "$1" 2>/dev/null)")")
-}
-add11277() {
-    # shellcheck disable=SC2016  # the backticks are the RETASK line's literal markers
-    printf '%s\n' '# worker' "> **RETASK:** your nonce is \`$3\`." '## Results' '- 10:00 LIVE — fixture' > "$D11277/$1"
-    lock11277 "$D11277/$1"
-    jq --arg d "$D11277/$1" --arg l "$2" '.workers += [{label: $l, doc: $d}]' "${A11277%.md}.fleet.json" > "$tmp/add.fleet11277" \
-        && cp "$tmp/add.fleet11277" "${A11277%.md}.fleet.json"
-}
-nx11277() {
-    OUT11277="$tmp/$1.out"; ERR11277="$tmp/$1.err"; RC11277=0
-    chief next --bucket "$3" --doc "$2" >"$OUT11277" 2>"$ERR11277" || RC11277=$?
-    S11277="$root/tester/$3/DEMO-nextleg-${today}${4:-B}-chief.md"
-}
-live11277() { awk '$0 == "## Live state" { f = 1; next } f && /^## / { exit } f' "$1" 2>/dev/null; }
-# shellcheck disable=SC2016  # the backticks are literal span delimiters
-spans11277() { live11277 "$1" | grep -oE '`'"$2"':[^`]*`' | tr '\n' ' ' | sed 's/ $//'; }
-# shellcheck disable=SC2016  # the backticks are literal span delimiters
-shape11277() { spans11277 "$1" "$2" | sed -E 's/`([^:`]*:[^:`]*):[^`]*`/\1/g'; }
-rel11277() {
-    local pair
-    for pair in "${T11277[@]}"; do HANDOVER_DIR="$root" bash "$QL" release "${pair%%=*}" "${pair#*=}" >/dev/null 2>&1; done
-    HANDOVER_DIR="$root" bash "$QL" release "$A11277" "$TA11277" >/dev/null 2>&1
-}
-tokgrep11277() {
-    local tok="$1" dirs=() f
-    shift
-    while [ "$1" != -- ]; do dirs+=("$1"); shift; done
-    shift
-    { find "${dirs[@]}" -type f ! -name 'DEMO-*-N*-worker*.md' 2>/dev/null; printf '%s\n' "$@"; } | while IFS= read -r f; do
-        awk -v f="$f" '
-            /^workers:/ { b = 1; next }
-            b && (/^[[:space:]]*$/ || /^[A-Za-z][A-Za-z ]*:/ || /^[[:space:]]*([-*+]|[0-9]+[.)])[[:space:]]/ || /^[[:space:]]*[>#]/) { b = 0 }
-            !b { print f ": " $0 }
-        ' "$f" | grep -F -- "$tok"
-    done
-}
-clean11277() { check "11277 $1 no token outside a workers: block" "$(tokgrep11277 "${2:-$tok11277}" "$D11277" "$(dirname "$S11277")" -- "$OUT11277" "$ERR11277")" ""; }
-warn11277='next: warning: go-deliver.sh failed; workers without a usable span are carried as NONCE-UNKNOWN'
-seeded11277="next: seeded N9 from its brief's RETASK line"
-relayed11277='next: N9 kept NONCE-UNKNOWN: its doc records a SUCCESSION accepted'
-
+if _part c; then
 mkdir -p "$tmp/self11277"
 printf 'a note naming %s\n' "$tok11277" > "$tmp/self11277/note.md"
 # shellcheck disable=SC2016  # the backticks are literal span delimiters
@@ -940,7 +955,9 @@ else
     check "11277 CN5d an unreadable doc counts as relayed" "$(relayed_rc11277 "$d11277/locked.md")" "0"
 fi
 chmod 600 "$d11277/locked.md"
+fi
 
+if _part d; then
 gdl11277="$fixture_repo/scripts/handover/chief-kit/go-deliver.sh"
 cp "$gdl11277" "$tmp/go-deliver.saved11277"
 unset UNSET_11277
@@ -1157,5 +1174,6 @@ check "14606 branch-owners failure retry hint points to scripts/handover/branch-
 check "14606 branch-owners failure retry hint does not name chief-kit" \
     "$(grep -c 'chief-kit/branch-owners\.py' "$tmp/s14606bo.err")" "0"
 rel10877
+fi
 
 [ "$fails" -eq 0 ] && echo "ALL PASS" || { echo "$fails FAILED"; exit 1; }

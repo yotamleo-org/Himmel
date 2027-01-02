@@ -83,7 +83,7 @@ bump merges while the host still runs the old build.
 fast-forwards the default branch is safe: HEAD lands on the anchor tip and
 hook-integrity re-pins cleanly. The risk is narrower: inside a Claude session,
 a pull that changes a hook-pinned path (`scripts/hooks`, `scripts/guardrails`,
-`scripts/lib`, `scripts/handover`, `marketplace/plugins/himmel-bus/lib`) AND
+`scripts/lib`, `scripts/handover`) AND
 leaves HEAD off the default branch's remote tip (an active release channel, or
 a detached-tag checkout) leaves THIS session unable to work: hook-integrity
 refuses to re-pin a checkout that is not the anchor tip, so every later Bash

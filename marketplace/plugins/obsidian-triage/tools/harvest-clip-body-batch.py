@@ -72,6 +72,7 @@ from urllib.parse import urlparse, urlunparse, parse_qsl, urlencode, unquote, qu
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
 import clip_queue  # noqa: E402
+import clip_settings  # noqa: E402
 from render_data import fetched_span, strip_render_data  # noqa: E402
 
 if hasattr(sys.stdout, "reconfigure"):
@@ -1870,6 +1871,21 @@ def _stamp_skipped(path: Path, text: str, fm_raw: str, body: str, canonical: str
     return f" [harvest_status: {status} written]"
 
 
+def switched_off(clips, sources) -> dict:
+    """{clip: words} for the unharvested clips that are left alone: the source is off, or the
+    note has the user's own form."""
+    off = {}
+    for clip in sorted(clips):
+        try:
+            fm, fm_raw, body, present = parse_frontmatter(clip.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError):
+            continue
+        why = clip_settings.off_reason(sources, fm) if present and reharvest_due(fm_raw, fm, body) else None
+        if why:
+            off[clip] = why
+    return off
+
+
 def process_clip(path: Path, dry_run: bool, chain=None, url_rules=None, park=None) -> tuple[str, str, list]:
     """Return (glyph, message, injection_hits) per logging contract.
 
@@ -2661,6 +2677,11 @@ def main():
         sys.exit(run_reflag_silent_partials(args.vault, args.dry_run, args.limit))
     if args.rescan_flags:
         sys.exit(run_rescan_flags(clips, args.vault, args.dry_run))
+    try:
+        sources = clip_settings.load_sources(args.vault)
+    except ValueError as e:
+        print(f"harvest-clip-body-batch: {e}", file=sys.stderr)
+        sys.exit(2)
     if args.extract_body_repos:
         _tools_dir = str(Path(__file__).resolve().parent)
         if _tools_dir not in sys.path:
@@ -2677,7 +2698,7 @@ def main():
         rep = extract_and_rank_clip_body_repos(
             args.vault,
             extract_clips,
-            resolve=args.resolve_redirects,
+            resolve=args.resolve_redirects and not clip_settings.repos_off(sources),
             api_budget=args.api_budget,
             limit=args.limit if args.limit > 0 else 25,
             stamp_limit=args.stamp_limit,
@@ -2723,6 +2744,8 @@ def main():
     ev_retry, ev_partials = evidence_clips(clippings)
     in_scan = set(clips)
     clips = clips + [p for p in ev_retry if p not in in_scan]
+    off_clips = switched_off(clips, sources)
+    clips = [p for p in clips if p not in off_clips]
     clips = sorted(clips, key=retry_order)
     scanned = set(clips)
     report_extra = [p for p in ev_partials if p not in scanned]
@@ -2765,7 +2788,10 @@ def main():
             newly_parked.append(it)
 
     newly_parked = []
-    ok = partial = failed = skipped = 0
+    ok = partial = failed = 0
+    for clip, why in off_clips.items():
+        print(f"SKIP {clip.relative_to(args.vault).as_posix()} -- skipped (left alone): {why}")
+    skipped = len(off_clips)
     processed_count = 0
     flagged = []
     advisory = []

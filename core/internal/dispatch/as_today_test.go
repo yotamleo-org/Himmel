@@ -9,7 +9,7 @@ import (
 
 const (
 	modeReader     = "block-subagent-park.sh"
-	mustModeReader = "block-rogue-claude-schedule.sh"
+	mustModeReader = "guard-worker-wakeup.sh"
 	modeIgnorer    = "read-clamp.sh"
 )
 
