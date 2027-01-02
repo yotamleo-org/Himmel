@@ -387,11 +387,13 @@ function killedLine([, at, group, task]: string[], owners: Owners): Killed {
 function killed(p: Probes, prev: Row | undefined, cur: Row, owners: Owners, log: (since: string) => string | null): { kills: Kills | null; lines: Killed[] } {
   const was = prev?.boot_id === cur.boot_id ? (prev.kills as Kills | null | undefined) : undefined;
   const count = () => Number(/^oom_kill (\d+)$/m.exec(p.readText("/proc/vmstat") ?? "")?.[1] ?? NaN);
-  const seen = count();
-  if (Number.isNaN(seen)) return { kills: was ?? null, lines: [] };
-  if (!was) return { kills: { told: seen, at: Date.parse(cur.ts) / 1000 }, lines: [] };
-  if (seen <= was.told) return { kills: { told: seen, at: Math.max(was.at, Date.parse(prev!.ts) / 1000) }, lines: [] };
-  const text = log(new Date(was.at * 1000).toISOString()), total = count(), n = total - was.told;
+  const total = count();
+  if (Number.isNaN(total)) return { kills: was ?? null, lines: [] };
+  if (!was) return { kills: { told: total, at: Date.parse(cur.ts) / 1000 }, lines: [] };
+  const n = total - was.told;
+  if (n <= 0) return { kills: { told: total, at: Math.max(was.at, Date.parse(prev!.ts) / 1000) }, lines: [] };
+  const text = log(new Date(was.at * 1000).toISOString());
+  if (count() !== total) return { kills: was, lines: [] };
   const found = (text ?? "").split("\n").map((l) => KILL.exec(l)).filter((m): m is RegExpExecArray => m !== null && Number(m[1]) > was.at).slice(0, n);
   const lines = found.map((m) => killedLine(m, owners)), missing = n - found.length, at = Number(found.at(-1)?.[1] ?? was.at);
   if (!missing) return { kills: { told: total, at }, lines };
