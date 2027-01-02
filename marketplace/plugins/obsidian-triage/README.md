@@ -731,7 +731,7 @@ Run: `bash marketplace/plugins/obsidian-triage/tests/test-triage-invariants.sh`
 Tracked in the operator's private handover repo (the clip-ingest next-session notes). Calibration-on-real-clips will tighten these:
 
 - **Phase 3 tag inference is heuristic.** Conservative ≥80% confidence threshold + "prefer existing vault tags" rule, but real-world false-positive rate unknown until calibration. Tune in command body if needed.
-- **Phase 4 Related Notes proximity is grep-based.** Falls back to a comment when the vault has >1000 notes. Quality depends on vault link-graph density.
+- **Phase 4 Related Notes come from a word index on this computer** (`tools/related-notes.py`): no outside search, no note text leaves for it. It reads `30-Resources/`, `60-Maps/` and the person pages in `20-Areas/`, and leaves out private, medical and archived pages. The reading picks at most three of its finds.
 - **Concurrency with Obsidian's auto-save.** Documented at top of `/triage-clips` runbook. There is no cross-platform IPC to detect Obsidian holding a file open — the contract is "don't run while editing Clippings/ or today's daily note in Obsidian." The Phase 7 stale-read guard catches the race after the fact, but the work in Phases 2-6 is wasted if it fires.
 
 ## Follow-list scorer

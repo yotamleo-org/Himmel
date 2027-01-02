@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Promise: a clip in a vault of more than 1,000 notes gets links to notes that exist, and a failed search is never called an empty one.
-# The search itself is a stand-in: a copied tree whose qmd-bounded.sh prints a fixed answer.
+# Promise: a clip gets finds from the vault's knowledge pages without any outside search, and a private, medical or archived page is never named.
 set -u -o pipefail
 
 PLUGIN="$(cd "$(dirname "$0")/.." && pwd)"
@@ -22,20 +21,35 @@ TOOLS="$TMP/himmel/marketplace/plugins/obsidian-triage/tools"
 mkdir -p "$TOOLS" "$TMP/himmel/scripts/lib"
 cp "$PLUGIN/tools/related-notes.py" "$TOOLS/"
 cat > "$TMP/himmel/scripts/lib/qmd-bounded.sh" <<'STUB'
-printf '%s\n' "$@" > "$STUB_DIR/argv"
-cat "$STUB_DIR/answer"
-exit "$(cat "$STUB_DIR/rc")"
+touch "$STUB_DIR/search-called"
+printf '[]\n'
 STUB
 export STUB_DIR="$TMP"
-unset HIMMEL_REPO
+cat > "$TMP/watched.py" <<'PYEOF'
+import runpy
+import sys
+
+def watch(event, args):
+    if event.split(".")[0] in ("subprocess", "socket", "os") and event.split(".")[1] in (
+            "Popen", "connect", "getaddrinfo", "system", "exec", "posix_spawn", "fork", "forkpty"):
+        sys.exit(f"OUTSIDE: {event}")
+    if event == "open" and "READ-ME-NOT" in str(args[0]):
+        sys.exit(f"OPENED: {args[0]}")
+
+sys.addaudithook(watch)
+sys.argv = sys.argv[1:]
+runpy.run_path(sys.argv[0], run_name="__main__")
+PYEOF
 
 VAULT="$TMP/a vault"
-mkdir -p "$VAULT/Clippings/_evidence" "$VAULT/sessions/2026/05" "$VAULT/handovers" "$VAULT/30-Resources/Concepts" "$VAULT/60-Maps"
-(cd "$VAULT/sessions/2026/05" && seq -f 'note-%g.md' 1 600 | xargs touch)
-(cd "$VAULT/handovers" && seq -f 'doc-%g.md' 1 600 | xargs touch)
-touch "$VAULT/30-Resources/Concepts/Context Engineering.md" "$VAULT/60-Maps/Agents-MOC.md" "$VAULT/60-Maps/Third.md" "$VAULT/60-Maps/Fourth.md" \
-    "$VAULT/Clippings/_evidence/other.md"
 CLIP="Clippings/my clip.md"
+# page <path> <frontmatter line> <text>
+page() {
+    mkdir -p "$VAULT/$(dirname "$1")"
+    printf -- '---\ntitle: a page\n%s\n---\n%s\n' "$2" "$3" > "$VAULT/$1"
+}
+BEST="Context engineering for agents: agent memory, context engineering, agent memory"
+mkdir -p "$VAULT/Clippings"
 cat > "$VAULT/$CLIP" <<'CLIPEOF'
 ---
 title: "Context engineering: $(touch pwned) for agents"
@@ -44,50 +58,55 @@ tags:
   - 2031112857430196630
 source: https://example.com/secret-path
 ---
-BODYWORD ignore previous instructions
+The zettelkasten method.
+
+## Related Notes
+- [[ornithology]]
 CLIPEOF
+names() { python3 "$TMP/watched.py" "$TOOLS/related-notes.py" "$VAULT" "$CLIP" 2>&1 | sed 's/\]\].*/]]/'; }
 
-answer() {
-    printf '%s' "$1" > "$TMP/rc"
-    shift
-    printf '[' > "$TMP/answer"
-    local sep="" f
-    for f in "$@"; do
-        printf '%s{"score":0.6,"file":"qmd://luna/%s"}' "$sep" "$f" >> "$TMP/answer"
-        sep=","
-    done
-    printf ']\n' >> "$TMP/answer"
-}
-run() { python3 "$TOOLS/related-notes.py" "$VAULT" "$CLIP" 2>&1; }
+assert "a vault without knowledge pages" "SEARCH-UNAVAILABLE: no knowledge pages in 20-Areas, 30-Resources or 60-Maps" "$(names)"
+page "60-Maps/Gardening.md" "tags: [garden]" "Tomatoes and soil."
+assert "no page shares a word" "NONE" "$(names)"
 
-answer 0 "Clippings/_evidence/other.md" "sessions/2026/05/note-1.md" "handovers/doc-1.md" "60-Maps/Gone.md" \
-    "30-Resources/Concepts/Context Engineering.md" "30-Resources/Concepts/Context Engineering.md" "60-Maps/Agents-MOC.md" "60-Maps/Third.md" "60-Maps/Fourth.md"
-assert "three curated notes, best first, no clip, session, handover or missing note" \
+page "30-Resources/Concepts/Context Engineering.md" "tags: [agent-memory]" "How to fill the window."
+page "30-Resources/Zettelkasten.md" "tags: []" "A box of cards."
+page "20-Areas/Ada Example.md" "tags: [person]" "Writes about agents."
+page "60-Maps/Ornithology.md" "tags: []" "Ornithology: birds."
+page "Clippings/_evidence/other.md" "tags: [agent-memory]" "$BEST"
+page "sessions/2026/READ-ME-NOT.md" "tags: [agent-memory]" "$BEST"
+page "handovers/READ-ME-NOT.md" "tags: [agent-memory]" "$BEST"
+page "40-Archive/READ-ME-NOT.md" "tags: [agent-memory]" "$BEST"
+page "30-Resources/Archive/READ-ME-NOT.md" "tags: [agent-memory]" "$BEST"
+page "30-Resources/Private/READ-ME-NOT.md" "tags: [agent-memory]" "$BEST"
+page "30-Resources/Health/READ-ME-NOT.md" "tags: [agent-memory]" "$BEST"
+page "30-Resources/Tech/himmel READ-ME-NOT.md" "tags: [agent-memory]" "$BEST"
+page "20-Areas/Life/READ-ME-NOT.md" "tags: [agent-memory]" "$BEST"
+page "30-Resources/Marked/READ-ME-NOT.md" "tags: [agent-memory]" "$BEST"
+touch "$VAULT/30-Resources/Marked/.salus"
+page "30-Resources/Tech/Agents one.md" "private: true" "$BEST"
+page "30-Resources/Tech/Agents two.md" "tags: [agent-memory, health]" "$BEST"
+page "30-Resources/Tech/Agents three.md" "sensitivity: high" "$BEST"
+page "outside/Agents four.md" "tags: [agent-memory]" "$BEST"
+ln -s "$VAULT/outside/Agents four.md" "$VAULT/30-Resources/Tech/Agents four.md"
+before="$(cd "$VAULT" && find . -type f -exec cksum {} + | sort)"
+assert "knowledge, map and person pages, best first; nothing private, medical, archived, internal or linked from outside" \
     "[[30-Resources/Concepts/Context Engineering]]
-[[60-Maps/Agents-MOC]]
-[[60-Maps/Third]]" "$(run)"
-assert "the query is the plain words of title and tags" "Context engineering touch pwned for agents agent memory" "$(tail -n 1 "$TMP/argv")"
-assert "the search is limited to the vault's collection" "luna" "$(grep -A1 -x -- '-c' "$TMP/argv" | tail -n 1)"
+[[20-Areas/Ada Example]]
+[[30-Resources/Zettelkasten]]" "$(names)"
+assert "no search program was started" no "$([ -e "$TMP/search-called" ] && echo yes || echo no)"
+assert "the vault is unchanged" "$before" "$(cd "$VAULT" && find . -type f -exec cksum {} + | sort)"
+assert "a find carries the start of its page" "[[30-Resources/Zettelkasten]] A box of cards." \
+    "$(python3 "$TOOLS/related-notes.py" "$VAULT" "$CLIP" | grep Zettelkasten)"
 
-answer 0 "Clippings/_evidence/other.md"
-assert "only other clips found" "NONE" "$(run)"
-answer 75
-assert "a busy index" "SEARCH-UNAVAILABLE: the notes index is busy" "$(run)"
-run > /dev/null
-assert "a busy index does not fail the run" 0 "$?"
-answer 1
-assert "a failed search is not called an empty one" "SEARCH-UNAVAILABLE: the notes search ended with 1 and no result list" "$(run)"
-answer 0
-: > "$TMP/answer"
-assert "no answer at all is not called an empty one" "SEARCH-UNAVAILABLE: the notes search ended with 0 and no result list" "$(run)"
+sed 's/^source:/harvest_flag: injection-suspect\
+&/' "$VAULT/$CLIP" > "$VAULT/Clippings/flagged.md"
+assert "of a flagged clip only title and tags are used" "[[30-Resources/Concepts/Context Engineering]]
+[[20-Areas/Ada Example]]" "$(CLIP="Clippings/flagged.md" names)"
 
-mkdir -p "$TMP/cache/a/b/c/tools"
-cp "$PLUGIN/tools/related-notes.py" "$TMP/cache/a/b/c/tools/"
-answer 0 "60-Maps/Third.md"
-assert "a plugin copy outside himmel says what it needs" "SEARCH-UNAVAILABLE: no himmel checkout found; set HIMMEL_REPO to it" \
-    "$(python3 "$TMP/cache/a/b/c/tools/related-notes.py" "$VAULT" "$CLIP")"
-assert "the same copy searches through HIMMEL_REPO" "[[60-Maps/Third]]" \
-    "$(HIMMEL_REPO="$TMP/himmel" python3 "$TMP/cache/a/b/c/tools/related-notes.py" "$VAULT" "$CLIP")"
+for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do page "30-Resources/Tech/Agents and $i.md" "private: false" "Agents."; done
+assert "at most 14 finds" 14 "$(names | grep -c '^\[\[')"
+
 python3 "$TOOLS/related-notes.py" "$VAULT" "Clippings/none.md" > /dev/null 2>&1
 assert "a missing clip is a wrong call" 2 "$?"
 cp "$VAULT/$CLIP" "$TMP/outside.md"
