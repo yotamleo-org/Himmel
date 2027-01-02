@@ -36,7 +36,9 @@ else
         (cd "$HOME" && "$VBOXMANAGE" modifyvm "$CLONE_NAME" --nat-localhostreachable1 off)
     }
     localhost_unreachable() {
-        (cd "$HOME" && "$VBOXMANAGE" showvminfo "$CLONE_NAME" --machinereadable) | grep -qx 'localhostReachable="0"'
+        local info
+        info=$(cd "$HOME" && "$VBOXMANAGE" showvminfo "$CLONE_NAME" --machinereadable) || return 1
+        grep -qx 'localhostReachable="0"' < <(printf '%s\n' "$info")
     }
     clipboard_dnd_off() {
         (cd "$HOME" && "$VBOXMANAGE" modifyvm "$CLONE_NAME" --clipboard-mode disabled --drag-and-drop disabled)
@@ -44,11 +46,13 @@ else
     clipboard_dnd_disabled() {
         local info
         info=$(cd "$HOME" && "$VBOXMANAGE" showvminfo "$CLONE_NAME" --machinereadable) || return 1
-        printf '%s\n' "$info" | grep -qx 'clipboard="disabled"' && printf '%s\n' "$info" | grep -qx 'draganddrop="disabled"'
+        grep -qx 'clipboard="disabled"' < <(printf '%s\n' "$info") && grep -qx 'draganddrop="disabled"' < <(printf '%s\n' "$info")
     }
     vm_poweroff() {
+        local info
         vbox_py 'vbox.power_off(sys.argv[1], graceful=False)' "$CLONE_NAME" >/dev/null 2>&1
-        (cd "$HOME" && "$VBOXMANAGE" showvminfo "$CLONE_NAME" --machinereadable) | grep -qx 'VMState="poweroff"'
+        info=$(cd "$HOME" && "$VBOXMANAGE" showvminfo "$CLONE_NAME" --machinereadable) || return 1
+        grep -qx 'VMState="poweroff"' < <(printf '%s\n' "$info")
     }
 fi
 fail() { die "$1"; }
