@@ -35,7 +35,7 @@
       "rank": [["off"], ["warn"], ["enforce"]],
       "cases": [
         { "name": "the overlay raises a lowered mode", "scope": "project-shared", "key": "modes.block-edit-on-main", "engine": "warn", "overlay": "enforce", "effective": "enforce", "applied": true, "reported": false },
-        { "name": "the overlay raises off to warn", "scope": "project-shared", "key": "modes.guard-subagent-model", "engine": "off", "overlay": "warn", "effective": "warn", "applied": true, "reported": false },
+        { "name": "the overlay raises off to warn", "scope": "project-shared", "key": "modes.block-edit-on-main", "engine": "off", "overlay": "warn", "effective": "warn", "applied": true, "reported": false },
         { "name": "the overlay cannot lower a mode", "scope": "project-shared", "key": "modes.block-read-secrets", "engine": "enforce", "overlay": "off", "effective": "enforce", "applied": false, "reported": true },
         { "name": "the overlay cannot lower warn to off", "scope": "project-shared", "key": "modes.block-edit-on-main", "engine": "warn", "overlay": "off", "effective": "warn", "applied": false, "reported": true },
         { "name": "an equal value is no change", "scope": "project-shared", "key": "modes.block-read-secrets", "engine": "enforce", "overlay": "enforce", "effective": "enforce", "applied": false, "reported": false }
