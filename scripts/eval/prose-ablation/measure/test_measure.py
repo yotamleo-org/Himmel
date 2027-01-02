@@ -281,7 +281,8 @@ class LeakAuditTest(unittest.TestCase):
         self.assertEqual(other["unadjudicated_unclear"], [])
 
     def test_system_paths_and_relative_paths_are_not_leaks(self):
-        r = self.audit([ev_tool("Read", file_path="/usr/lib/foo.txt"), ev_tool("Read", file_path="docs/kept.md")])
+        r = self.audit([ev_tool("Read", file_path="/usr/lib/foo.txt"), ev_tool("Read", file_path="docs/kept.md"),
+                        ev_tool("Glob", path=self.RUN)])
         self.assertEqual(r["leaks"], [])
 
     def test_hook_refusals_are_counted(self):

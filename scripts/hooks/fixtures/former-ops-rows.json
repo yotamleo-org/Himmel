@@ -23,19 +23,9 @@
         "himmelScope": true
       },
       {
-        "script": "block-merged-pr-commit.sh",
-        "himmelScope": true,
-        "windowS": 60
-      },
-      {
         "script": "block-unresolved-cr-merge.sh",
         "himmelScope": true,
         "windowS": 60
-      },
-      {
-        "script": "block-worker-write-fence.sh",
-        "failClosedWhen": "HIMMEL_WORKER=1",
-        "himmelScope": true
       },
       {
         "script": "block-graphify-egress.sh",
@@ -51,11 +41,6 @@
         "himmelScope": true
       },
       {
-        "script": "guard-chief-foreground.sh",
-        "failClosedWhen": "HIMMEL_CONSOLE=1",
-        "himmelScope": true
-      },
-      {
         "script": "guard-chief-kill.sh",
         "failClosedWhen": "HIMMEL_CONSOLE=1",
         "himmelScope": true
@@ -66,19 +51,9 @@
         "himmelScope": false
       },
       {
-        "script": "guard-judge-writes.sh",
-        "source": "plugin",
-        "himmelScope": false
-      },
-      {
         "script": "guard-rm-writes.sh",
         "source": "plugin",
         "himmelScope": false
-      },
-      {
-        "script": "block-busy-loop.sh",
-        "source": "plugin",
-        "himmelScope": true
       },
       {
         "script": "block-vault-sweep.sh",
@@ -105,18 +80,7 @@
   },
   {
     "event": "PreToolUse",
-    "script": "block-merged-pr-commit.sh",
-    "himmelScope": true
-  },
-  {
-    "event": "PreToolUse",
     "script": "block-unresolved-cr-merge.sh",
-    "himmelScope": true
-  },
-  {
-    "event": "PreToolUse",
-    "script": "block-worker-write-fence.sh",
-    "failClosedWhen": "HIMMEL_WORKER=1",
     "himmelScope": true
   },
   {
@@ -153,18 +117,7 @@
   },
   {
     "event": "PreToolUse",
-    "script": "guard-retask-channel.sh",
-    "himmelScope": true
-  },
-  {
-    "event": "PreToolUse",
     "script": "block-agent-native-egress.sh",
-    "source": "plugin",
-    "himmelScope": false
-  },
-  {
-    "event": "PreToolUse",
-    "script": "guard-judge-writes.sh",
     "source": "plugin",
     "himmelScope": false
   },
@@ -290,11 +243,6 @@
     "script": "phi-read-mark.sh",
     "source": "plugin",
     "himmelScope": false
-  },
-  {
-    "event": "PostToolUse",
-    "script": "guard-retask-channel.sh",
-    "himmelScope": true
   },
   {
     "event": "PostToolUseFailure",

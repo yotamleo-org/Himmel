@@ -465,9 +465,7 @@ scripts/handover/chief-kit/test-grant-round.sh	41
 scripts/handover/chief-kit/test-handoff-facts.sh	1
 scripts/handover/chief-kit/test-himmel-gate.sh	1
 scripts/handover/chief-kit/test-hook-copy-reaper.sh	0
-scripts/handover/chief-kit/test-inbox-audit.sh	0
 scripts/handover/chief-kit/test-inbox-follow.sh	1
-scripts/handover/chief-kit/test-inbox-send.sh	1
 scripts/handover/chief-kit/test-json-writers-final-newline.sh	1
 scripts/handover/chief-kit/test-judge-ladder.sh	11
 scripts/handover/chief-kit/test-worker-budget.sh	2
@@ -1423,7 +1421,6 @@ scripts/handover/chief-kit/test-ready-check-ledger-differential.sh	52
 scripts/handover/chief-kit/test-ready-check-live.sh	67
 scripts/handover/chief-kit/test-ready-check-fetch.sh	23
 scripts/handover/chief-kit/test-red-main-postmortem.sh	11
-scripts/handover/chief-kit/test-sign-launch.sh	14
 scripts/handover/chief-kit/test-silent-worker-act.sh	13
 scripts/handover/chief-kit/test-stop-worker-processes.sh	10
 scripts/handover/chief-kit/test-tick-cpu-caches.sh	74

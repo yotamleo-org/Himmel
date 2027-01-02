@@ -62,7 +62,7 @@ if [ "$key" != "$sha" ] || grep -q '^manifest=' "$prov" || [ -e "$manifest" ] ||
 fi
 { [ "${#sha}" -eq 64 ] && grep -qxF "sha256=$sha" "$prov"; } || fault "runtime file does not match its digest"
 
-work=$(mktemp -d "$home/.launch.XXXXXX") || fault "no scratch directory" # prim-ok: scratch must sit under the runtime home, on its filesystem
+work=$(mktemp -d "$home/.launch.XXXXXX") || fault "no scratch directory"
 trap 'rm -rf "$work"' EXIT
 cat > "$work/in" || fault "cannot read the payload"
 "$target" "$@" < "$work/in" > "$work/out"

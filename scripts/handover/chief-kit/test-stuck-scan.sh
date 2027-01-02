@@ -88,7 +88,7 @@ cat > "$WORK/prs.json" <<'JSON'
  {"number":3206,"title":"feat(y): [@@KP@@-6000] other","headRefName":"feat/acme-6000-b","body":"mentions @@KP@@-9001 only in passing"}
 ]
 JSON
-sed -i.kpbak "s/@@KP@@/$KP/g" "$WORK/prs.json"; rm -f "$WORK/prs.json".kpbak  # prim-ok: test fixture placeholder fill
+sed -i.kpbak "s/@@KP@@/$KP/g" "$WORK/prs.json"; rm -f "$WORK/prs.json".kpbak
 printf '1234 claude --session x -n '"$KP"'-9002-N2900-thing-2026-10-19\n1235 claude -n HIMMEL-nextleg-2026-10-19AA-roadmap-chief\n' > "$WORK/pgrep.txt"
 
 export PATH="$WORK/bin:$PATH"

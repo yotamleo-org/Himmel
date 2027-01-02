@@ -194,7 +194,7 @@ or busy host is reproduced by a deadline or timing seam in the test (inject the
 clock or the budget), by a CI run, or on a test VM. Busy loops in any language,
 `taskset`/`numactl` pinning, stress tools and memory hogs are not a repro on
 the station: they stall every session on it (operator decision, 2026-11-23).
-`block-busy-loop.sh` refuses the common shapes; the rule covers the rest.
+No check refuses a bare busy loop.
 
 An observation meant to be "clean" runs through `scripts/lib/clean-sandbox.sh
 [--keep VAR]... -- <cmd>` (`env -i`, prints the env it passed), never a

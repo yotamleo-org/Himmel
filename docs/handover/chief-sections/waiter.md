@@ -205,7 +205,7 @@ Retained wake rows/blocks still govern replay and `GAP` reconciliation.
     send each SENDMESSAGE line first (n counts them), then the `RELAYED` line to
     the successor, naming every worker still unrelayed. A batch that fails or
     times out wakes `relay-failed rc=<n>` with its partial output and no
-    `RELAYED` line, and is never re-run. On `relay-failed`, relay by hand every worker with no `SENDMESSAGE` or `SENT-INBOX` line,
+    `RELAYED` line, and is never re-run. On `relay-failed`, relay by hand every worker a message can reach that has no `SENDMESSAGE` line,
     then send `RELAYED <n> of <m>` yourself (n the delivered lines). If relay-batch printed a `RELAYED` line, copy its ` t3-waiting=…` suffix
     onto the hand-sent line: the suffix is a snapshot at the hand-over, so a named thread wakes the successor only if it is still eligible once past the idle floor.
     If it printed none, the successor's own wake names the threads. A `T3-WAITING-UNREAD rc=<n>` line is sent with `RELAYED` as it stands: the successor's own wake covers the threads.
@@ -463,7 +463,7 @@ Retained wake rows/blocks still govern replay and `GAP` reconciliation.
     "<absolute worker doc>" --lane <lane>` (`--lane` is required: the lane
     the worker was launched on:
     native, claudex, openrouter or deepseek; `relay-batch.sh` relays only native
-    and claudex rows); on each wrap, `… remove "<manifest>" <N-label>`.
+    rows); on each wrap, `… remove "<manifest>" <N-label>`.
     The tick re-reads the manifest every sample and the waiter takes a silent
     baseline when its worker set changes, so neither needs a re-start; the
     `workerset=`/`unwatched=` checks above then compare against the manifest.
@@ -800,7 +800,7 @@ recorded included. An ask on settings or `.github/`
 - `proof-wake <KEY> <ids>`: woken proof rows whose wake fired (staged rows left out). Printed only: the chief starts a read-only proof worker in T3 for them.
 - `silent-owed`: a `SILENT-ACT <worker> live-silent` bullet in the chief doc with no `SILENT-ACTED <worker> unblocked|relaunched|closed` bullet after it. The row quotes the worker's last words and the bullet that clears it; `chief.sh next` refuses while one is listed.
 - `subchief-successor-owed`: the newest `SUBCHIEF-RETIRING handoff=<path>` Results bullet (written by a retiring lane sub-chief, see `t3-lane-chief-brief-template.md`) has no `SUBCHIEF-STARTED <thread id>` bullet after it, and no unsettled thread whose title matches `sub-chief` or `lane-chief` (`CHIEF_DUTY_SWEEP_SUBCHIEF_TITLE` overrides the pattern) was created after the handoff file's mtime (the retiring thread, still running, does not count; an unreadable handoff file counts every thread as older, so only the `SUBCHIEF-STARTED` bullet clears it). It wakes at once, and a running successor clears it. An unreadable thread list prints `DUTY? subchief-threads unread`, never the duty. Launch the successor from the handoff, then append `SUBCHIEF-STARTED <thread id>`.
-- `guard-refusal`: a new (guard, rule, instance) class in the `guard-refusals` ledger. The line names those three fields only and is printed once, so act on it when you see it; a row of that class dated inside 24 h of the wake folds into it, and a later one wakes again. The doctor's `C101-guard-refusals` keeps warning while no open ticket names the guard and rule.
+- `guard-refusal`: a new (guard, rule, instance) class in the `guard-refusals` ledger. The line names those three fields only and is printed once, so act on it when you see it; a row of that class dated inside 24 h of the wake folds into it, and a later one wakes again. The doctor's `C101-guard-refusals` warns while the class has a row from the last 7 days and no open ticket names the guard and rule.
 
 An input the sweep cannot read prints `DUTY? <source> unread` and the kinds that depend on it are left out; an unread input never adds an item. The one exception: judge-pending markers that cannot be read print `DUTY? judge-pending unread`, and the PR still lists the `judge-owed` or `go-owed` it would list without them.
 

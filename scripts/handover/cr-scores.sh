@@ -50,7 +50,7 @@ read_ledger="$ledger"
 merged_ledger=""
 trap '[ -z "$merged_ledger" ] || rm -f "$merged_ledger"' EXIT
 if [ -n "$ledger" ]; then
-  merged_ledger="$(mktemp -t cr-scores-merged.XXXXXX)" || { echo "cr-scores.sh: mktemp failed" >&2; exit 2; } # prim-ok: standalone script, the template form is portable
+  merged_ledger="$(mktemp -t cr-scores-merged.XXXXXX)" || { echo "cr-scores.sh: mktemp failed" >&2; exit 2; }
   # shellcheck disable=SC2016  # JS in single quotes
   LEDGER="$ledger" MERGED="$merged_ledger" node -e '
 const fs = require("fs"), path = require("path"), cp = require("child_process");
