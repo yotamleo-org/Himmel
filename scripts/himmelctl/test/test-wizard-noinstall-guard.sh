@@ -125,14 +125,14 @@ url"
 echo "ok: caseD bin.js requires only node builtins (fs/os/path/readline/child_process/url) -- zero npm deps"
 
 started() { grep -hoF "$1" "${script_exec_files[@]}" | grep -c .; }
-if [ "$(started ticket.sh)" -ne 1 ] || ! grep -qF "'ticket.sh'), 'list'], {" "$wizard"; then
-  fail "caseE: bin.js may name ticket.sh once, and only to start it with 'list'"
+if [ "$(started ticket.sh)" -ne 2 ] || ! grep -qF "'ticket.sh'), 'list'], {" "$wizard" || ! grep -qF "ticket: 'ticket.sh'" "$wizard"; then
+  fail "caseE: bin.js may name ticket.sh twice: to start it with 'list', and as the script behind 'himmelctl ticket'"
 fi
 asked=$(grep -hoE 'projectMode\([^,)]*' "${script_exec_files[@]}" | sed 's/.*(//' | LC_ALL=C sort -u | tr '\n' ' ')
 [ "$asked" = "'commit-rule' 'forge' 'pattern' verb " ] \
   || fail "caseE: project-mode.mjs may only be asked commit-rule, forge and pattern -- got: $asked"
 [ "$(started project-mode.mjs)" -eq 1 ] \
   || fail "caseE: bin.js may start project-mode.mjs only through projectMode()"
-echo "ok: caseE both are started only to read: 'ticket.sh list' shows whether the local list already holds tickets, project-mode.mjs says whether the project is on GitHub, which ticket numbers fit and whether it has its own commit rule"
+echo "ok: caseE the installer starts both only to read: 'ticket.sh list' shows whether the local list already holds tickets, project-mode.mjs says whether the project is on GitHub, which ticket numbers fit and whether it has its own commit rule"
 
 echo "PASS"

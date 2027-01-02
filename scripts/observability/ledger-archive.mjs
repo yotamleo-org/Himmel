@@ -4,7 +4,7 @@ import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import {
   closeSync, constants, existsSync, fchmodSync, fchownSync, fstatSync, fsyncSync, linkSync, lstatSync,
-  mkdirSync, openSync, readFileSync, readSync, readdirSync,
+  openSync, readFileSync, readSync, readdirSync,
   realpathSync, renameSync, rmSync, statSync, statfsSync, unlinkSync, writeFileSync,
 } from 'node:fs';
 import { homedir, userInfo } from 'node:os';
