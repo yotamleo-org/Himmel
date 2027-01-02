@@ -150,7 +150,7 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
   reaches the page within about 5 s; with no such file the route answers HTTP 503 (no board file for this chief).
 - **Top bar**: the same on every page and on the AG-UI run view. A click on an area opens its first
   page; the second row lists only the pages of the open area. Docs and the light theme switch are
-  always there. On the right, **Needs you** counts the items that are ready for you and opens them on
+  on every page. On the right, **Needs you** counts the items that are ready for you and opens them on
   the Status page, the bell counts those you have not marked as seen, and **View settings**
   holds the display choices of the Status page. A count reads `?` when the owed ledger cannot be
   read, never zero. The counts are read again every minute while the tab is visible.
@@ -262,8 +262,8 @@ Fleet say so 30 seconds after the last answer of a server that is silent, with t
 pause, such as a hidden tab, the 30 seconds run from the first question.
 
 Where the state database holds work rows, the page opens on **Now**: how much is done, runs, waits or has nobody, and what
-needs you. Under that stand the alerts of the scheduled jobs, one row per cause with how often and since when, those that
-need you first; what ended within a day is folded ([how alerts are told](cadences.md#when-a-cadence-fails)).
+needs you. Under that stand the alerts of the scheduled jobs that need you, one row per cause with how often and since when;
+what ended within a day is folded. The alerts the chief has stand in Fleet health; a page without Fleet health lists them here too ([how alerts are told](cadences.md#when-a-cadence-fails)).
 
 Then comes the open work **By phase**. On the left is what is stuck, by what holds it: a red check, a clash with main, a
 hold, your approval, an answer or another change, or nobody has it. On the right is what is under way, by the phase it is
