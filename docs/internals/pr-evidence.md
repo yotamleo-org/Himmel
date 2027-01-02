@@ -6,6 +6,8 @@ A behaviour PR shows what it changes with a Before | After recording of one comm
 
 The separate, public tool [before-after](https://github.com/yotamleo-org/before-after) runs one command on the old and on the new version and puts the two results side by side on the pull request: pictures, a video, or what the command printed. It carries the proof of a page and of code. What counts as proof, and who judges it, stays here: [the table of proofs](../handover/worker-sections/shell-and-tests.md#tests). The recorder described below is the older way.
 
+Get it once: clone the repository and run `npm link` in the clone, or start `node <clone>/bin/before-after.mjs` in place of `before-after`. Its README lists the programs it needs.
+
 Commit first, then record, then attach once the pull request is open. A new commit needs a new recording.
 
 **A page.** A ready command takes pictures of the web pages you name, wide and on a phone, with made-up data:
