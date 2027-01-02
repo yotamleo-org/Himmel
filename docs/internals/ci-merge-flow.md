@@ -46,9 +46,9 @@ GitHub lets an entry read only the saved ShellCheck results of main, never those
 | `pr.yml` pick, part, tests | `ci.yml`, all tests instead of the picked ones. Not there: the long tests of `full-run-leaves-out.txt`, which run once a day |
 | `pr.yml` go | `queue-touched.yml` core and controlplane. Not there: staticcheck and a change to the Go linters alone (`scripts/lint/staticcheck/`, `scripts/lint/gohygiene/`). Only a pull request runs these, and main does not repeat them after a merge either |
 | `pr.yml` arch-package, program, model-run, models | `queue-touched.yml` arch-package, program, models |
-| `core.yml` plan, race, test, build | `queue-touched.yml` core |
+| `core.yml` plan, race, test, packages, build | `queue-touched.yml` core |
 | `controlplane.yml` controlplane-test | `queue-touched.yml` controlplane |
-| `config-ui-e2e.yml` e2e | `queue-touched.yml` config-ui-e2e |
+| `config-ui-e2e.yml` part, e2e | `queue-touched.yml` config-ui-e2e |
 | `codeowner-review-gate.yml` gate | Skipped, counts as passed: a review belongs to the pull request |
 | `lockfile-release-age.yml` lockfile-release-age | Skipped, counts as passed: it reads only the packages the change itself adds |
 | `socket-scan.yml` scan | Not run: it reads only the packages the change itself adds, and every scan costs quota |
