@@ -345,6 +345,9 @@ eq "qmd adapter: per-collection rows are not run metrics" "$(python3 -c 'import 
 if python3 "$LIB" validate "$QL" >/dev/null 2>&1; then pass "qmd adapter: the row is valid"; else fail "qmd adapter: the row is invalid"; fi
 python3 "$LIB" qmd-quality "$TMP/empty-dir" --ledger "$QL" --golden "$TMP/golden.jsonl" --modes lex >/dev/null 2>&1; rc=$?
 if [ "$rc" -ne 0 ]; then pass "qmd adapter: a dir with no scores.tsv is refused"; else fail "qmd adapter: accepted a dir with no scores.tsv"; fi
+mkdir "$TMP/short" && printf 'mode\tcollection\tn\nlex\tALL\n' > "$TMP/short/scores.tsv"
+short=$(python3 "$LIB" qmd-quality "$TMP/short" --ledger "$QL" --golden "$TMP/golden.jsonl" --modes lex 2>&1); rc=$?
+if [ "$rc" -ne 0 ] && grep -q 'row 1 has 2 columns, not 3' <<< "$short"; then pass "qmd adapter: a row with a missing column is refused"; else fail "qmd adapter: accepted a row with a missing column"; fi
 
 printf 'corpus-one' >"$TMP/idx1.sqlite"; printf 'corpus-two' >"$TMP/idx2.sqlite"; cp "$TMP/idx1.sqlite" "$TMP/idx1-copy.sqlite"
 QI="$TMP/qidx.jsonl"
