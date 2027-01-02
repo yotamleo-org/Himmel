@@ -575,6 +575,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     try { return json(redactOut({ rows: historyOf(await settingsChild(["node", himmelctl, "config", "history", "--json"], projectRoot)) })); }
     catch (e) { if (e instanceof SettingsError) return json(redactOut({ error: e.message }), 400); throw e; }
   }
+  const settingsGet = (path: string, project: string | null, session: boolean) => (path === "/api/settings/history" ? settingsHistory() : settingsRoute(project, null, session));
   async function settingsRoute(name: unknown, b: Record<string, unknown> | null, session: boolean): Promise<Response> {
     const { current, list } = projectsNow();
     const project = list.find((p) => p.name === (name ?? current));
@@ -1204,8 +1205,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         return remoting.then((b) => json(b), () => json({ unavailable: { kind: "spawn" } }));
       }
       if (path === "/api/step" && req.method === "GET") { const r = steps.read(new URL(req.url).searchParams.get("run")); return json(redactOut(r.body), r.status); }
-      if (path === "/api/settings" && req.method === "GET") return settingsRoute(new URL(req.url).searchParams.get("project"), null, session);
-      if (path === "/api/settings/history" && req.method === "GET") return settingsHistory();
+      if (/^\/api\/settings(\/history)?$/.test(path) && req.method === "GET") return settingsGet(path, new URL(req.url).searchParams.get("project"), session);
       if (path === "/api/vm" && req.method === "GET") { const v = readVm(); return json(redactOut(v.body), v.status); }
       if (path === "/api/review-gate" && req.method === "GET") { const g = readGate(env); return json(redactOut(g.body), g.status); }
       if (path === "/api/fleet-cap" && req.method === "GET") { const c = readCap(capEnvFile(), env); return json(redactOut(c.body), c.status); }
