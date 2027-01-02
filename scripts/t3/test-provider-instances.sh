@@ -166,6 +166,8 @@ out="$(bash "$GEN" --settings-file "$S" 2>&1)"
 expect_eq "a list that lacks one id: only that id is printed" "$(sed '1,/^# add to /d' <<<"$out")" mine
 set_cfg "$(jq -Rsc '{t3:{instance_narrow:split("\n")}}' <<<"$offered")"
 expect_fail "a list that holds every id: nothing is said about it" grep -q 'instance_narrow' <<<"$(bash "$GEN" --settings-file "$S" 2>&1)"
+printf '{' > "$CFG"
+expect_ok "a config that cannot be read is named, not taken for no list" grep -q 'config.json cannot be read; the ids missing from .t3.instance_narrow are not named' <<<"$(bash "$GEN" --settings-file "$S" 2>&1)"
 set_cfg '{}'
 N="$T/narrow.json"
 cat > "$N" <<'JSON'

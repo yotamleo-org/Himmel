@@ -1042,7 +1042,11 @@ narrow_ids() {
       | select(. != "antigravity_worker" or ($agy | has("antigravity_worker")))
       | select(. as $k | $copies | map(. + "_relay") | index($k) | not)'
 }
-NARROW="$(jq -c '.t3.instance_narrow | arrays' "$CFG" 2>/dev/null)" || NARROW=""
+NARROW=""
+if [ -f "$CFG" ]; then
+    NARROW="$(jq -c '.t3.instance_narrow | arrays' "$CFG")" \
+        || echo "provider-instances: warning: $CFG cannot be read; the ids missing from .t3.instance_narrow are not named" >&2
+fi
 if [ -n "$NARROW" ]; then
     MISSING="$(narrow_ids | jq -Rr --argjson have "$NARROW" 'select(. as $id | $have | index($id) | not)')"
     [ -z "$MISSING" ] || printf '\n%s\n%s\n' "# add to .t3.instance_narrow in ~/.himmel/config.json (operator-only):" "$MISSING"

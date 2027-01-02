@@ -1381,7 +1381,7 @@ run_env_migration() {
 }
 
 sync_agy_profiles() {
-    local file="${T3CODE_HOME:-$HOME/.t3}/userdata/settings.json" script="$ROOT/scripts/t3/antigravity-profiles.sh" out rc=0 names ready sep p narrow missing=""
+    local file="${T3CODE_HOME:-$HOME/.t3}/userdata/settings.json" script="$ROOT/scripts/t3/antigravity-profiles.sh" out rc=0 names ready sep p narrow="" missing=""
     if [ ! -f "$script" ]; then
         echo "==> Antigravity profiles: skipped (scripts/t3/antigravity-profiles.sh is not in this checkout)"
         STATUS_agy_profiles="skipped"; DETAIL_agy_profiles="script missing"
@@ -1427,7 +1427,10 @@ sync_agy_profiles() {
     for p in $names; do
         if bash "$script" --check --profile "$p" >/dev/null 2>&1; then ready="$ready $p"; else echo "    antigravity_$p is not ready (run --check --profile $p to see why)"; fi
     done
-    narrow=$(jq -c '.t3.instance_narrow | arrays' "$HOME/.himmel/config.json" 2>/dev/null) || narrow=""
+    if [ -f "$HOME/.himmel/config.json" ]; then
+        narrow=$(jq -c '.t3.instance_narrow | arrays' "$HOME/.himmel/config.json") \
+            || echo "    ~/.himmel/config.json cannot be read, so the ids missing from .t3.instance_narrow are not named"
+    fi
     if [ -n "$narrow" ]; then
         for p in $ready; do jq -e --arg id "antigravity_$p" 'index($id)' <<< "$narrow" >/dev/null || missing="$missing $p"; done
     fi
