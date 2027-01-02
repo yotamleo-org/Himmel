@@ -426,7 +426,8 @@ for (const corpus of ["luna-personal", "luna-clippings", "salus", "voice-audio"]
     `${corpus} DeepSeek inference stays denied`);
 }
 
-for (const p of ["firecrawl", "jina-reader"]) {
+assert(!providers.includes("jina-reader"), "Jina Reader is not supported");
+for (const p of ["firecrawl"]) {
   assert(providers.includes(p), `provider ${p} must be declared`);
   const { effective, rule } = evaluate("luna-clippings", p, "enrichment");
   assert(effective === "allow" && rule?.verdict === "allow+log" &&

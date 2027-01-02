@@ -10,7 +10,7 @@ code,pre,kbd,.bhead,.row-head,.kv,.hrow .id,.hrow .ro{font-family:var(--font-mon
 .nav button[aria-current="true"]{color:var(--fg);background:var(--panel)}
 .nav button:focus-visible,.btn:focus-visible,.row-head:focus-visible,.chip:focus-visible,input:focus-visible{outline:1px solid var(--accent);outline-offset:1px}
 .nav kbd{font:11px var(--mono);color:var(--dim)}
-main{padding:var(--s4) var(--s4) var(--s5);min-width:0}
+main{padding:var(--s4) var(--g) var(--s5);min-width:0}
 section{margin-bottom:var(--s5)}
 h2{font:600 var(--fs-md)/1.3 var(--font-ui);margin:0 0 var(--s1)}
 .sub{color:var(--dim);font-size:var(--fs-xs);margin:0 0 var(--s3)}
@@ -70,7 +70,6 @@ body[data-read-only] :disabled{cursor:not-allowed;opacity:.5}
 .toast{position:fixed;right:16px;bottom:calc(16px + env(safe-area-inset-bottom,0px));background:var(--panel);border:1px solid var(--line);padding:8px 12px;font-size:12px}
 @media (max-width:760px){
   .nav{flex-direction:row;flex-wrap:wrap}
-  main{padding-inline:16px}
   .row-head{grid-template-columns:74px minmax(0,1fr) auto;grid-template-areas:"st id slot" "kind det det"}
   .row-head .st{grid-area:st}.row-head .id{grid-area:id}.row-head .slot{grid-area:slot}.row-head .kind{grid-area:kind}.row-head .det{grid-area:det}
   .body{padding-left:4px}

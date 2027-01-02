@@ -231,11 +231,13 @@ short for `overlays.critics`. Nothing reads `overlays.critics` or
 | `egress.google_private_corpora_ok` | Part of `egress`. | `on` or `off` | not set |
 | `egress.openrouter_salus_blocked` | Model vendors, or full vendor/model names, that never see salus content through OpenRouter. Empty by default. | a list of names with `--json` | not set |
 | `egress.firecrawl_base_url` | Part of `egress`. | an `https` address | not set |
+| `egress.x_api_posts_per_month` | Part of `egress`. | a whole number from 1 to 10000 | not set |
 | `graphify` | Consents and repos the graphify egress fence reads. | an object with `--json` | see its parts |
 | `graphify.salus_ollama_cloud_ok` | Part of `graphify`. | `on` or `off` | not set |
 | `graphify.semantic_api_ok` | Part of `graphify`. | `on` or `off` | not set |
 | `graphify.choices` | Part of `graphify`. | an object with `--json` | not set |
 | `telegram` | Telegram chats and routing. | an object with `--json`, or one entry as `telegram.<name>` | not set |
+| `telegram.bots` | Further Telegram bots beside your first one. Each has a name, a key and a list of people of its own. Whoever may write to a bot can have it read the files on this computer, so switch on only bots whose people you trust. | text; `config set` asks you first | not set |
 | `telegram.project` | The one project your private chat with the Telegram bot reads, as a full path. The bot itself only reads. Commands this project starts by itself in Claude Code (hooks) run here too, and its environment settings count, without a further question. Pick only a project you trust. | text; `config set` asks you first | not set |
 | `api_lane` | Station owner's API spend grants. | an object with `--json` | see its parts |
 | `api_lane.judge_subscription_fallback_ok` | Part of `api_lane`. | `on` or `off` | not set |

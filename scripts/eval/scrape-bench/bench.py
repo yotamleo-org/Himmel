@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Scrape-provider benchmark runner.
 
-  python3 bench.py --provider jina --out results/jina.jsonl
   FIRECRAWL_API_KEY=... python3 bench.py --provider firecrawl --max-calls 45 --out results/firecrawl.jsonl
   python3 bench.py --provider cmd --name agent-reach --cmd 'agent-reach read {url}' --out ar.jsonl
   python3 render.py results/*.jsonl
@@ -62,7 +61,7 @@ def run(provider, fixture, out_path, delay=0.0, categories=None, ids=None, sleep
 
 def main(argv=None):
     ap = argparse.ArgumentParser()
-    ap.add_argument("--provider", required=True, choices=["jina", "firecrawl", "cmd"])
+    ap.add_argument("--provider", required=True, choices=["firecrawl", "cmd"])
     ap.add_argument("--fixture", default=str(HERE / "fixtures" / "urls.json"))
     ap.add_argument("--out", required=True)
     ap.add_argument("--max-calls", type=int, default=45)
@@ -72,9 +71,7 @@ def main(argv=None):
     ap.add_argument("--name", default="cmd")
     ap.add_argument("--cmd")
     a = ap.parse_args(argv)
-    if a.provider == "jina":
-        p = providers.JinaProvider()
-    elif a.provider == "firecrawl":
+    if a.provider == "firecrawl":
         p = providers.FirecrawlProvider(a.max_calls)
     else:
         if not a.cmd:

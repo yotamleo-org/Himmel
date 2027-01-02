@@ -308,7 +308,7 @@ const SCHEMA = {
     }, { upperScalars: true })),
     features: section(REGISTRY),
     t3: section(optionalObject({ instance_allowlist: STRINGS, instance_narrow: STRINGS }, { open: true })),
-    egress: section(optionalObject({ google_private_corpora_ok: BOOLEAN, openrouter_salus_blocked: { type: 'salusBlocklist' }, firecrawl_base_url: { type: 'httpsUrl' } })),
+    egress: section(optionalObject({ google_private_corpora_ok: BOOLEAN, openrouter_salus_blocked: { type: 'salusBlocklist' }, firecrawl_base_url: { type: 'httpsUrl' }, x_api_posts_per_month: { type: 'int', min: 1, max: 10000 } })),
     graphify: section(optionalObject({
       salus_ollama_cloud_ok: BOOLEAN,
       semantic_api_ok: BOOLEAN,
