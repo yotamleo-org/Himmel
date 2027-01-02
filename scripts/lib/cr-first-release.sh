@@ -95,7 +95,7 @@ _crf_do_release() {
     common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null || git rev-parse --git-common-dir 2>/dev/null || true)
     if command -v himmel_flock >/dev/null 2>&1 && [ -n "$common" ]; then
         lock="$common/cr-first-release.$pr.lock"
-        ( himmel_flock -w 60 9 || exit 4; _crf_release_locked "$repo" "$pr" "$head" "$reason" "$state" "$settled" ) 9>"$lock" || rc=$?  # prim-ok: guarded by command -v himmel_flock with an unlocked fallback below
+        ( himmel_flock -w 60 9 || exit 4; _crf_release_locked "$repo" "$pr" "$head" "$reason" "$state" "$settled" ) 9>"$lock" || rc=$?
     else
         _crf_release_locked "$repo" "$pr" "$head" "$reason" "$state" "$settled" || rc=$?
     fi

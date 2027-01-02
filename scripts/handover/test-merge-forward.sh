@@ -5,7 +5,7 @@ set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 MF="$HERE/merge-forward.sh"
 LIB="$HERE/../lib/version-bump-only.sh"
-W="$(mktemp -d -t merge-forward-test.XXXXXX)" || { echo "test-merge-forward: mktemp -d failed" >&2; exit 1; }  # prim-ok: standalone test, no scripts/lib
+W="$(mktemp -d -t merge-forward-test.XXXXXX)" || { echo "test-merge-forward: mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$W"' EXIT
 REAL_GIT="$(command -v git)"
 export REAL_GIT

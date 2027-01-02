@@ -90,7 +90,7 @@ if [ "$OP" = "cr-grant-delta" ]; then
     for SUFFIX in round head delta; do
         FILE="$STATE.$SUFFIX"
         if [ -e "$FILE" ] || [ -L "$FILE" ]; then
-            [ -f "$FILE" ] && [ "$(realpath "$FILE")" = "$FILE" ] || exit 3  # prim-ok: a leaf symlink must be refused, and canon_path takes a directory only
+            [ -f "$FILE" ] && [ "$(realpath "$FILE")" = "$FILE" ] || exit 3
         elif [ "$SUFFIX" != "delta" ]; then
             echo "ERR auto-action: missing branch .$SUFFIX state" >&2
             exit 3
@@ -206,7 +206,7 @@ else
         echo "ERR auto-action: path not found: $ARG" >&2
         exit 3
     fi
-    if ! _real=$(realpath "$ARG" 2>/dev/null) || [ -z "$_real" ]; then  # prim-ok: ARG may be a file whose leaf symlink must resolve for containment; canon_path takes a directory only
+    if ! _real=$(realpath "$ARG" 2>/dev/null) || [ -z "$_real" ]; then
         echo "ERR auto-action: could not canonicalize path (containment unverifiable): $ARG" >&2
         exit 3
     fi
