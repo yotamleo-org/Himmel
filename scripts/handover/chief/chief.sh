@@ -516,7 +516,7 @@ cmd_overflow() {
     [ -f "$doc" ] || { echo "console: no chief doc $doc" >&2; exit 1; }
     dir="$(dirname "$doc")"
     for d in "$dir/specs/decisions" "$dir/specs/history"; do
-        [ ! -d "$d" ] || [ -r "$d" ] || { echo "console: cannot list $d" >&2; exit 1; }
+        [ ! -d "$d" ] || { [ -r "$d" ] && [ -x "$d" ]; } || { echo "console: cannot list $d" >&2; exit 1; }
     done
     for f in "$dir"/specs/decisions/chief-history-*.md "$dir"/specs/history/chief-live-state-*.md; do
         [ ! -e "$f" ] || hist[${#hist[@]}]="$f"

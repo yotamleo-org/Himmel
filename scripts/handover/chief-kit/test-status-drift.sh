@@ -702,6 +702,10 @@ check "3b: a contract-no merge row is not a MERGE-MISMATCH" "$(dcount MERGE-MISM
 reset "In Review"; logrow merge "$K" miss 7 yes; echo 5 >> "$LOG"
 drift
 contains "3b: a log row that cannot be read is said, not taken for no mismatch" "$(drows HEALTH)" "MERGE-MISMATCH was not checked"
+reset "In Review"; logrow merge "$K" miss 7 yes; echo '{"event":"merge","key":' >> "$LOG"
+drift
+contains "3b: a log row that is no JSON is counted" "$(drows HEALTH)" "log: 1 of the last 500 rows are no JSON"
+contains "3b: and the other rows are still checked" "$(drows MERGE-MISMATCH)" "MERGE-MISMATCH $K"
 
 reset "In Review"; logrow merge "$K" miss 7 yes
 printf '{"ts":"2026-10-21T10:00:05Z","event":"merge","key":"%s","result":"noop","rule":"D3","from":"In Review"}\n' "$K" >> "$LOG"

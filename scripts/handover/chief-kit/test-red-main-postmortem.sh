@@ -112,6 +112,10 @@ out="$(run_sut)"
 if [ -z "$out" ] && rc_zero; then pass 'a green main prints nothing'; else fail "green main printed: $out (rc $(cat "$W/rc"))"; fi
 out="$(RED_MAIN_GH=false run_sut)"
 if [ "$out" = 'red-main run unknown: the run list could not be read' ] && [ "$(cat "$W/rc")" = 2 ]; then pass 'an unreadable run list is not a green main'; else fail "unreadable run list printed: $out (rc $(cat "$W/rc"))"; fi
+out="$(RED_MAIN_GH=false run_sut)"
+if [ -z "$out" ] && [ "$(cat "$W/rc")" = 2 ]; then pass 'an unreadable run list is said once in a row'; else fail "second unreadable run list printed: $out (rc $(cat "$W/rc"))"; fi
+run_sut >/dev/null; out="$(RED_MAIN_GH=false run_sut)"
+if [ -n "$out" ]; then pass 'and again after a read that worked'; else fail 'a new unreadable run list after a good read printed nothing'; fi
 
 printf '900\t%s\tfailure\n899\t%s\tsuccess\n' "$head" "$base" > "$W/runs"
 printf 'scripts/test-b.sh\n' > "$W/red-900"

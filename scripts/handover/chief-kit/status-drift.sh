@@ -109,6 +109,8 @@ fi
 logtail=""
 if [ -f "$LOG" ]; then
     logtail=$(tail -n 500 "$LOG" 2>/dev/null | ts_merge_rows 2>/dev/null | jq -Rc 'fromjson? // empty' 2>/dev/null)
+    logbad=$(tail -n 500 "$LOG" 2>/dev/null | jq -Rr 'select(test("[^ \t]")) | . as $l | try (fromjson | empty) catch $l' 2>/dev/null | grep -c .)
+    [ "$logbad" = 0 ] || add HEALTH - "log: $logbad of the last 500 rows are no JSON and were left out" - "check $LOG"
 fi
 partials=""
 lastmerge=""

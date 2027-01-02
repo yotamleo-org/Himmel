@@ -2539,7 +2539,7 @@ intake_file="$inbox.wait.intake"
 intake_at_file="$inbox.wait.intake.at"
 intake_clock() {
     local first
-    case "$1" in ''|0|*[!0-9]*) rm -f "$intake_file" "$intake_at_file"; return 1 ;; esac
+    case "$1" in ''|0|*[!0-9]*) rm -f "$intake_file" "$intake_at_file" "$intake_file.unread"; return 1 ;; esac
     first="$(sed -n 1p "$intake_file" 2>/dev/null)"
     case "$first" in ''|*[!0-9]*) printf '%s\n0\n' "$(date +%s)" > "$intake_file" 2>/dev/null ;; esac
 }
@@ -2579,8 +2579,8 @@ except Exception:
     pass
 ' 2>/dev/null)"
     if [ -z "$held" ]; then
-        [ ! -e "$intake_file.unread" ] || return 1
-        : > "$intake_file.unread"
+        ! grep -qxF -- "$rel" "$intake_file.unread" 2>/dev/null || return 1
+        printf '%s\n' "$rel" > "$intake_file.unread"
         printf 'WAKE rm-intake INTAKE=%s: whether release %s is held could not be read, so no intake run is asked for\n' "$n" "$rel"
         return 0
     fi
@@ -2943,7 +2943,7 @@ sweep_wake() {
     printf '%s\n' "$now" > "$sweep_file" 2>/dev/null
     out="$(TICKET_STATUS_SWEEP_BUDGET=50 TICKET_STATUS_SWEEP_GRACE=5 timeout -k 2 "$sweep_timeout" bash "$sweep_cmd" 2>/dev/null 9>&-)" || src=$?  # gnu-ok: Linux-only kit
     case "$src" in
-        0) rm -f "$sweep_file.failed" ;;
+        0) case "$out" in *'status-sweep: busy '*) ;; *) rm -f "$sweep_file.failed" ;; esac ;;
         124|137) out="" ;;
         *)  out=""
             if [ ! -e "$sweep_file.failed" ]; then
@@ -3674,10 +3674,15 @@ prwatch_read_again() {
     grep -qxF -- "$1" "$prwatch_unread_file" 2>/dev/null || return 0
     awk -v k="$1" '$0 != k' "$prwatch_unread_file" > "$prwatch_unread_file.tmp" && mv -f "$prwatch_unread_file.tmp" "$prwatch_unread_file"
 }
+prwatch_forget_gone() {
+    [ -e "$prwatch_unread_file" ] || return 0
+    printf '%s\n' "$1" | awk -F'\t' 'NR == FNR { watched[$5 "#" $1] = 1; next } $0 in watched' - "$prwatch_unread_file" > "$prwatch_unread_file.tmp" && mv -f "$prwatch_unread_file.tmp" "$prwatch_unread_file"
+}
 pr_watch_wake() {
     local rows now last pr head com rev repo st pj rj unread nh nc nr ns detail repo_arg repo_tag gh_cmd="${CHIEF_WAIT_GH:-$GH_READ_BIN}"
     [ -n "$legs_from" ] && [ -r "$legs_from" ] || return 1
     rows="$(jq -r '(.watch // [])[]? | [.pr, (.head // "-"), (.comments // "-"), (.reviews // "-"), (.repo // "{owner}/{repo}"), (.state // "-")] | @tsv' "$legs_from" 2>/dev/null)" || return 1
+    prwatch_forget_gone "$rows"
     [ -n "$rows" ] || return 1
     now="$(date +%s)"
     last="$(cat "$prwatch_at_file" 2>/dev/null)"; case "$last" in ''|*[!0-9]*) last=0 ;; esac
