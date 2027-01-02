@@ -319,6 +319,12 @@ commands:
                           URL for that session instead (latest: the newest
                           ~/.claude/projects transcript); with no id, the fleet
                           page itself
+                          --look <view> --to <file.png> takes a picture of one
+                          view of the always-on page; <view> is what stands after
+                          #/ in its address, such as 'status?view=workflow'. It
+                          uses a sign-in that may only look and ends with the
+                          picture. Agents may run it. Off until the operator sets
+                          features.ui_look to on
                           --service install|uninstall|status|url runs it as an
                           always-on systemd user unit (himmel-ui.service) on a fixed
                           port with a stable token; url prints the bookmarkable URL
@@ -399,7 +405,7 @@ const ALLOWED_OPTIONS = {
   update: ['dryRun', 'verbose', 'noColor', 'noSudo'],
   status: ['items', 'json'],
   report: ['items', 'json', 'deep'],
-  ui: ['port', 'allowAgentSession', 'readOnly', 'agui', 'service', 'dryRun'],
+  ui: ['port', 'allowAgentSession', 'readOnly', 'agui', 'service', 'look', 'to', 'dryRun'],
   projects: ['json', 'guard'],
   ensure: ['items', 'profile', 'yes', 'dryRun', 'prune', 'noNetwork', 'writeTracked'],
   scope: ['yes', 'dryRun'],
@@ -428,6 +434,8 @@ const OPTION_FLAGS = {
   readOnly: '--read-only',
   agui: '--agui',
   service: '--service',
+  look: '--look',
+  to: '--to',
   verbose: '--verbose',
   noColor: '--no-color',
   noSudo: '--no-sudo',
@@ -447,6 +455,8 @@ const OPTION_DEFAULTS = {
   readOnly: false,
   agui: null,
   service: null,
+  look: null,
+  to: null,
   project: null,
   verbose: false,
   noColor: false,
@@ -495,6 +505,8 @@ function parseArgs(argv) {
     readOnly: false,
     agui: null,
     service: null,
+    look: null,
+    to: null,
     project: null,
     verbose: false,
     noColor: false,
@@ -578,6 +590,17 @@ function parseArgs(argv) {
           return args;
         }
         args.service = v;
+        break;
+      }
+      case '--look':
+      case '--to': {
+        const v = argv[++i];
+        if (!v || v.startsWith('-')) {
+          console.error(`himmelctl: ${a} requires a value`);
+          process.exitCode = 2;
+          return args;
+        }
+        args[a.slice(2)] = v;
         break;
       }
       case '--agui': {
@@ -4138,7 +4161,22 @@ function cmdProjects(args) {
   return 0;
 }
 
+function cmdUiLook(args) {
+  const port = uiServiceLib.installedPort();
+  if (!args.look || !args.to || args.port !== null || args.agui || args.service || args.readOnly) {
+    console.error("himmelctl: ui: a picture needs --look <view> and --to <file.png>, and nothing else, such as: himmelctl ui --look 'status?view=workflow' --to workflow.png");
+    return 2;
+  }
+  if (port === null || !which('bun')) {
+    console.error(`himmelctl: ui: ${port === null ? 'the always-on page is not installed (himmelctl ui --service install)' : 'bun is required (https://bun.sh)'}`);
+    return 1;
+  }
+  const r = spawnSync('bun', [path.join(repoRoot(), 'scripts', 'config-ui', 'look.ts'), String(port), args.look, args.to], { stdio: 'inherit' });
+  return r.status === null ? 1 : r.status;
+}
+
 function cmdUi(args) {
+  if (args.look || args.to) return cmdUiLook(args);
   if (args.service && args.readOnly) {
     console.error('himmelctl: ui: --read-only does not apply to --service: the installed unit would start the server without it. Run `himmelctl ui --read-only` in the foreground.');
     return 2;
