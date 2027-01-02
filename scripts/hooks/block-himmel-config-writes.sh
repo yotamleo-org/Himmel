@@ -918,7 +918,7 @@ config_path_open() {
 }
 
 check_config_segment() {
-    local seg="$1" w base seg_cut=0 first=1 position=1 previous="" invoker=0 seen=0 verb="" path="" dry=0 yes=0 layer=""
+    local seg="$1" w base seg_cut=0 first=1 position=1 previous="" invoker=0 seen=0 verb="" path="" dry=0 yes=0 layer="" hidden=0
     case "$seg" in *$'\001'*) seg_cut=1; seg="${seg//$'\001'/}" ;; esac
     for w in $seg; do
         if [ "$seen" = 0 ]; then
@@ -955,8 +955,10 @@ check_config_segment() {
             --yes) yes=1 ;;
             --layer) layer=next ;;
             -*'$'*) layer=project ;;
+            -*[!a-z0-9=_-]*) hidden=1 ;;
             -*) ;;
-            *) if [ -z "$verb" ]; then verb="$w"; elif [ -z "$path" ]; then path="$w"; fi ;;
+            *) if [ -z "$verb" ]; then verb="$w"; elif [ -z "$path" ]; then path="$w"
+               else case "$w" in *'$'*|*'*'*|*'?'*|*'['*|*'{'*|*'('*) hidden=1 ;; esac; fi ;;
         esac
     done
     [ "$seen" = 1 ] || return 0
@@ -974,6 +976,7 @@ check_config_segment() {
     [ -n "$path" ] || return 0
     case "$path" in *'$'*|*'*'*|*'?'*|*'['*|*'{'*|*'('*) deny_cli "a himmelctl config path that the guard cannot read" ;; esac
     [ -z "$layer" ] || deny_cli "himmelctl config $verb --layer on the file of a project"
+    case "$path" in commit|commit.*|luna.vaultpath) [ "$hidden$seg_cut" = 00 ] || deny_cli "a part of himmelctl config $verb that the guard cannot read; write it out, without a variable, a file pattern, braces or a command substitution" ;; esac
     config_path_open "$path" || deny_cli "himmelctl config $verb on a protected path ($path)"
 }
 
