@@ -848,10 +848,13 @@ git -C "$t/repo" branch feat/landed-earlier HEAD~1
 git -C "$t/repo" checkout -q main
 make_gh_stub "$t/stub" "feat/landed:MERGED:301:$landed"
 mkdir -p "$t/bin" "$t/home"
-printf '#!/bin/sh\necho "$*" >> "%s"\nexec "%s" "$@"\n' "$t/git.log" "$(command -v git)" > "$t/bin/git"; chmod +x "$t/bin/git"
+printf '#!/bin/sh\necho "$*" >> "%s"\n[ "$1" != diff-tree ] || { tee -a "%s" | "%s" "$@"; exit; }\nexec "%s" "$@"\n' "$t/git.log" "$t/git.log" "$(command -v git)" "$(command -v git)" > "$t/bin/git"; chmod +x "$t/bin/git"
 plain() { (cd "$t/repo" && GH_CMD="$t/stub/gh" bash "$SCRIPT" --base main "$@" 2>&1); }
 again() { : > "$t/git.log"; : > "$t/stub/calls.log"; : > "$t/stub/args.log"; (cd "$t/repo" && HOME="$t/home" PATH="$t/bin:$PATH" UNLANDED_REMEMBER=1 GH_CMD="$t/stub/gh" bash "$SCRIPT" --base main "$@" 2>&1); }
-compared() { sed -n 's/^diff --binary main\.\.\.//p' "$t/git.log" | sort | paste -sd, -; }
+compared() {
+    { sed -n 's/^diff --binary main\.\.\.//p' "$t/git.log"
+      sed -n 's/^\([0-9a-f]\{40\}\) [0-9a-f]\{40\}$/\1/p' "$t/git.log" | while read -r c; do git -C "$t/repo" for-each-ref --format='%(refname:short)' --points-at "$c" refs/heads; done; } | sort | paste -sd, -
+}
 want="$(plain --tsv)"
 if [ "$(UNLANDED_BUDGET_SECS=0 again --tsv)" = 'PARTIAL 0 5' ]; then pass "remember: a spent budget says PARTIAL"; else fail "remember: spent budget"; fi
 out="$(again --tsv)"
@@ -878,6 +881,10 @@ if [ "$first" = "$fork" ] && [ "$(searched)" = "$seen" ] && [ "$out" = "$(plain 
 seen="$(git -C "$t/repo" rev-parse main)"; commit_dated "$t/repo" 18 late.md five "chore: late"
 out="$(again --tsv)"
 if [ "$(searched)" = "$seen" ] && [ "$out" = "$(plain --tsv)" ] && grepq "$(tsv_row "$out" feat/late)" 'patch-id matches'; then pass "remember: a patch found earlier stays found"; else fail "remember found: $(searched), want $seen -> $out"; fi
+git -C "$t/repo" checkout -q -b feat/pair main; commit_dated "$t/repo" 17 late.md six; commit_dated "$t/repo" 17 pair.md pair; git -C "$t/repo" checkout -q main
+commit_dated "$t/repo" 16 late.md seven "chore: late"; out="$(again --tsv)"
+commit_dated "$t/repo" 15 late.md eight "chore: late"; out="$(again --tsv)"
+if [ "$(compared)" = feat/late,feat/pair ] && ! grep -q 'log --no-merges -p .* pair\.md' "$t/git.log" && ! grep -q '^merge-base main feat/pair\|^diff .*feat/pair' "$t/git.log" && [ "$out" = "$(plain --tsv)" ]; then pass "remember: no search when no new commit has all files of the branch, and one program reads all differences"; else fail "remember pair: $(compared) -> $out"; fi
 jq -n --arg o "$(git -C "$t/repo" rev-parse feat/moved)" '[{headRefName:"feat/moved",number:302,state:"OPEN",headRefOid:$o,baseRefName:"main"}]' > "$t/stub/news.json"
 out="$(again --tsv)"
 if grepq "$(tsv_row "$out" feat/moved)" '^ACTIVE.*open PR #302'; then pass "remember: a pull request opened since the last run is seen"; else fail "remember news -> $out"; fi
@@ -895,6 +902,12 @@ out="$(again --tsv)"; first="$(tsv_row "$out" feat/undone | cut -f1)"
 git -C "$t/repo" merge -q --ff-only "$undone"
 out="$(again --tsv)"
 if [ "$first" = LANDED-ELSEWHERE ] && [ "$(tsv_row "$out" feat/undone)" = "$(tsv_row "$(plain --tsv)" feat/undone)" ] && ! grepq "$(tsv_row "$out" feat/undone)" '^LANDED'; then pass "remember: a base that took a part of a branch -> the branch is compared again"; else fail "remember undone: $first -> $out"; fi
+git -C "$t/repo" checkout -q -b feat/behind main; commit_dated "$t/repo" 14 behind.md one; git -C "$t/repo" checkout -q --detach; commit_dated "$t/repo" 13 behind.md two
+behind="$(git -C "$t/repo" rev-parse feat/behind)"; head="$(git -C "$t/repo" rev-parse HEAD)"; git -C "$t/repo" checkout -q main
+jq -n --arg o "$head" '[{headRefName:"feat/behind",number:303,state:"MERGED",headRefOid:$o,baseRefName:"main"}]' > "$t/stub/news.json"
+counted() { grep -c "^rev-list --count $behind \^$head" "$t/git.log"; }
+out="$(again --health)"; first="$(counted)"; out="$out$(again --health)"
+if [ "$first" = 1 ] && [ "$(counted)" = 0 ] && [ -z "$out" ]; then pass "remember: a branch that lies inside its merged pull request is counted once"; else fail "remember inside: $first then $(counted) -> $out"; fi
 rm -rf "$t"
 
 echo "== --health cannot combine with --tsv/--class =="
