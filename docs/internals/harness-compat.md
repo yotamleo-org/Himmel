@@ -283,10 +283,8 @@ emits it; a live Codex runtime probe of the auto-relaunch path (does Codex honou
 additionalContext on PostToolUse end-to-end) is still pending. The adapter's
 `emit_context` re-emits such an exit 2 as `additionalContext` with the inbound
 `hookEventName` (unrecognised events normalise to PostToolUse so the
-`hookEventName` const stays valid), exit 0. `auto-arm-on-subagent-cap.sh` (the
-lone PostToolUse guardrail) needs this: it writes a snapshot
-during execution, then exits 2 only to feed its "write a handover now" message
-to the model.
+`hookEventName` const stays valid), exit 0. A PostToolUse check that exits 2 only
+to feed the model a message needs this.
 
 **Warn-only SessionStart/UserPromptSubmit wiring.** Three warn-only
 SessionStart hooks (`inject-initiative`, `inject-where-are-we`,
@@ -392,8 +390,8 @@ bug but **not** the exit-2-vs-JSON one — the adapter translation is required
 regardless of delivery mechanism. Project-file delivery + adapter was chosen as
 the smaller change.
 
-The converse also bit: two SECURITY guards that *do* ship via the `himmel-ops`
-plugin `hooks.json` — `block-docker-privesc.sh` and `block-merged-pr-commit.sh`
+The converse also bit: two SECURITY guards that shipped via the `himmel-ops`
+plugin `hooks.json` — `block-docker-privesc.sh` and a merged-PR commit guard that is gone now
 — resolve their script via `$CLAUDE_PROJECT_DIR`, which Codex injects for
 **neither** plugin nor project hooks (plugin hooks get `CLAUDE_PLUGIN_ROOT`
 instead — see §1), so under Codex the wrapper's `[ -f "$h" ]` was false and the
@@ -529,9 +527,7 @@ from the patch's `*** Add/Update/Delete File:` lines. `Bash`-matched guards *do*
 
 **Claude ↔ Codex hook alignment (2026-08-21 audit):** Claude-side hooks with no
 Codex wiring and why — `shadow-ledger.mjs` ×7 + `session-run-hook.ts` ×4
-(observability, Claude-only events/plumbing), `block-jira-compound-write`,
-`orchestrator-inline-guard` (candidates to mirror through the platform wrappers — each
-needs the tool-name audit above first), `qmd-staleness-notice`
+(observability, Claude-only events/plumbing), `qmd-staleness-notice`
 (warn-only; cheap to mirror), and — the two the
 original audit omitted — `telegram-notification.sh`, which is
 **runtime-impossible** (Codex has no `Notification` event, see the matrix above),
