@@ -386,15 +386,16 @@ function killedLine([, at, group, task]: string[], owners: Owners): Killed {
 /** The kills since the last ones told, oldest first. A kill the log does not hold yet is looked for once more at the next sample. */
 function killed(p: Probes, prev: Row | undefined, cur: Row, owners: Owners, log: (since: string) => string | null): { kills: Kills | null; lines: Killed[] } {
   const was = prev?.boot_id === cur.boot_id ? (prev.kills as Kills | null | undefined) : undefined;
-  const total = Number(/^oom_kill (\d+)$/m.exec(p.readText("/proc/vmstat") ?? "")?.[1] ?? NaN);
-  if (Number.isNaN(total)) return { kills: was ?? null, lines: [] };
-  if (!was) return { kills: { told: total, at: Date.parse(cur.ts) / 1000 }, lines: [] };
-  const n = total - was.told;
-  if (n <= 0) return { kills: { told: total, at: Math.max(was.at, Date.parse(prev!.ts) / 1000) }, lines: [] };
-  const found = (log(new Date(was.at * 1000).toISOString()) ?? "").split("\n").map((l) => KILL.exec(l)).filter((m): m is RegExpExecArray => m !== null && Number(m[1]) > was.at).slice(0, n);
+  const count = () => Number(/^oom_kill (\d+)$/m.exec(p.readText("/proc/vmstat") ?? "")?.[1] ?? NaN);
+  const seen = count();
+  if (Number.isNaN(seen)) return { kills: was ?? null, lines: [] };
+  if (!was) return { kills: { told: seen, at: Date.parse(cur.ts) / 1000 }, lines: [] };
+  if (seen <= was.told) return { kills: { told: seen, at: Math.max(was.at, Date.parse(prev!.ts) / 1000) }, lines: [] };
+  const text = log(new Date(was.at * 1000).toISOString()), total = count(), n = total - was.told;
+  const found = (text ?? "").split("\n").map((l) => KILL.exec(l)).filter((m): m is RegExpExecArray => m !== null && Number(m[1]) > was.at).slice(0, n);
   const lines = found.map((m) => killedLine(m, owners)), missing = n - found.length, at = Number(found.at(-1)?.[1] ?? was.at);
   if (!missing) return { kills: { told: total, at }, lines };
-  if (!was.late) return { kills: { told: was.told + found.length, at, late: true }, lines };
+  if (text !== null && !was.late) return { kills: { told: was.told + found.length, at, late: true }, lines };
   lines.push({ unit: "station", text: `The kernel killed ${missing} ${missing === 1 ? "program" : "programs"} to get memory in the last minutes, and its log does not say which.` });
   return { kills: { told: total, at: Date.parse(cur.ts) / 1000 }, lines };
 }
@@ -749,7 +750,7 @@ export function tick(o: Options): Row {
       lines.push(`Memory is short on this computer: ${a.reason}. The agent that holds most is ${ownerOf(owners, top[0])} with ${((top[1].current ?? 0) / 1024 ** 3).toFixed(1)} GB.`);
     }
   }
-  lines.push(...noteKills(o, p, prev, row, { ...o.ownersBefore, ...owners }));
+  lines.push(...noteKills(o, p, prev, row, { ...o.ownersBefore, ...Object.fromEntries(Object.entries(owners).filter(([, t]) => t.length)) }));
   const fresh = [...loadAlerts(prev, row, o.procs ?? {}, procs, owners, o.cpus ?? cpus().length), ...manyStarts(history, row, owners)].filter((a) =>
     !events.some((e) => e.cause === a.cause && e.command === a.command && Date.parse(row.ts) - Date.parse(e.ts) < (a.cause === "starts" ? STARTS_AGAIN_MS : DEDUP_MS)));
   for (const a of fresh) {
