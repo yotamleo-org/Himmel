@@ -6,6 +6,11 @@ each one has a wired reason (a per-suite cwd rule, a quiet reporter, a runner
 that both runs suites and reports the plan) — so this doc states them once,
 here, rather than re-deriving them per session.
 
+## Showing what a change does
+
+[One table](../handover/worker-sections/shell-and-tests.md#tests) says which kind of change needs which proof.
+[Before and after on a pull request](pr-evidence.md) says how to record it, for a page and for code.
+
 ## Writing or reviewing a test
 
 Use the `test-audit` skill (`.claude/skills/test-audit/SKILL.md`, adapted from
