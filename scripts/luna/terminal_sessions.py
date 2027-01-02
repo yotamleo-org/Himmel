@@ -12,6 +12,8 @@ import stat
 import tempfile
 import urllib.parse
 
+NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+
 
 def codex_files():
     home = os.getenv("CODEX_HOME") or os.path.expanduser("~/.codex")
@@ -39,7 +41,8 @@ def gemini_files():
         rows = known.execute("SELECT conversation_id, workspace_uris FROM conversation_summaries WHERE parent_conversation_id = '' AND non_top_level = 0").fetchall()
     finally:
         known.close()
-    found = [(os.path.join(home, "brain", os.path.basename(session), ".system_generated", "logs", "transcript.jsonl"), (session, folders)) for session, folders in rows]
+    found = [(os.path.join(home, "brain", session, ".system_generated", "logs", "transcript.jsonl"), (session, folders)) for session, folders in rows
+             if isinstance(session, str) and NAME.fullmatch(session)]
     return [(path, about) for path, about in found if os.path.isfile(path)]
 
 
@@ -57,7 +60,10 @@ def grok_files():
 
 
 def grok_summary(path):
-    with open(os.path.join(os.path.dirname(path), "summary.json"), encoding="utf-8") as file:
+    summary = os.path.join(os.path.dirname(path), "summary.json")
+    if not stat.S_ISREG(os.lstat(summary).st_mode):
+        raise ValueError("its summary.json is no regular file")
+    with open(summary, encoding="utf-8") as file:
         return json.load(file)
 
 
@@ -94,7 +100,7 @@ def session_of(agent, path, known):
     if found is None:
         return None
     session, folders = found
-    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", session) or not folders or not all(re.fullmatch(r"/[^\0\r\n]*", folder) for folder in folders):
+    if not NAME.fullmatch(session) or not folders or not all(re.fullmatch(r"/[^\0\r\n]*", folder) for folder in folders):
         raise ValueError("it names no session and folder that can be used")
     return session, folders
 
