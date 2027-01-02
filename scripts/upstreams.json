@@ -219,6 +219,7 @@
       "tracked_repo": "rtk-ai/rtk",
       "version_command": "rtk --version",
       "version_regex": "[0-9]+\\.[0-9]+\\.[0-9]+[0-9A-Za-z.-]*",
+      "installed_pin": { "file": "scripts/machine-setup/installer-pins.sh", "template": "RTK_VERSION=\"{version}\"" },
       "tier": "B",
       "upgrade": {
         "command": ["bash", "scripts/machine-setup/upgrade-rtk.sh"],
