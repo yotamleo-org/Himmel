@@ -12,20 +12,29 @@ deny() {
     exit 2
 }
 
+LOW=""
 lower_str() {
-    printf '%s' "$1" | LC_ALL=C tr '[:upper:]' '[:lower:]'
+    if [ "${BASH_VERSINFO[0]}" -ge 4 ]; then
+        local LC_ALL=C
+        LOW="${1,,}"
+        while [ "${LOW%$'\n'}" != "$LOW" ]; do LOW="${LOW%$'\n'}"; done
+    else
+        LOW="$(printf '%s' "$1" | LC_ALL=C tr '[:upper:]' '[:lower:]')"
+    fi
 }
 
+CANON=""
 canon_path() {
     local p="$1" out=""
+    CANON=""
     [ -n "$p" ] || return 1
     if out=$(realpath -m -- "$p" 2>/dev/null) && [ -n "$out" ]; then
-        printf '%s' "${out%/}"
+        CANON="${out%/}"
         return 0
     fi
     if command -v python3 >/dev/null 2>&1; then
         if out=$(python3 -I -c 'import sys,pathlib;print(pathlib.Path(sys.argv[1]).resolve(strict=False).as_posix())' "$p" 2>/dev/null) && [ -n "$out" ]; then
-            printf '%s' "${out%/}"
+            CANON="${out%/}"
             return 0
         fi
     fi
@@ -45,13 +54,14 @@ if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/l
 command -v jq >/dev/null 2>&1 || deny "jq not on PATH — fail closed"
 
 INPUT="$(cat)"
-printf '%s' "$INPUT" | jq -e 'type == "object"' >/dev/null 2>&1 || deny "malformed hook stdin JSON — fail closed"
+jq -e 'type == "object"' <<<"$INPUT" >/dev/null 2>&1 || deny "malformed hook stdin JSON — fail closed"
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+case "${BASH_SOURCE[0]}" in */*) SCRIPT_DIR="${BASH_SOURCE[0]%/*}" ;; *) SCRIPT_DIR=. ;; esac
+SCRIPT_DIR="$(cd "${SCRIPT_DIR:-/}" && pwd -P)"
 CLASSIFY="$SCRIPT_DIR/../guardrails/graphify-classify.sh"
 
 # shellcheck disable=SC2016
-META="$(printf '%s' "$INPUT" | jq -r '
+META="$(jq -r '
     def s: if . == null then "" elif type == "string" then . else error("type") end;
     [
         ((.tool_name // .toolCall.name) | s),
@@ -62,7 +72,7 @@ META="$(printf '%s' "$INPUT" | jq -r '
         ((.tool_input.Uri // .toolCall.args.Uri) | s)
     ] as $v
     | @sh "TOOL_NAME=\($v[0]) AGENT_CWD=\($v[1]) PAYLOAD_ART=\($v[2]) FILE_PATH=\($v[3]) CMD_LINE=\($v[4]) RES_URI=\($v[5])"
-' 2>/dev/null)" || deny "malformed tool metadata — fail closed"
+' 2>/dev/null <<<"$INPUT")" || deny "malformed tool metadata — fail closed"
 
 TOOL_NAME="" AGENT_CWD="" PAYLOAD_ART="" FILE_PATH="" CMD_LINE="" RES_URI=""
 eval "$META"
@@ -75,32 +85,34 @@ RES_URI="${RES_URI//$'\r'/}"
 
 HOME_REAL=""
 if [ -n "${HOME:-}" ]; then
-    HOME_REAL="$(canon_path "$HOME")" || HOME_REAL=""
+    canon_path "$HOME" || :
+    HOME_REAL="$CANON"
 fi
 
 T3_HOME_1=""
 [ -n "$HOME_REAL" ] && T3_HOME_1="$HOME_REAL/.t3"
 T3_HOME_2=""
 if [ -n "${T3CODE_HOME:-}" ]; then
-    T3_HOME_2="$(canon_path "$T3CODE_HOME")" || T3_HOME_2=""
+    canon_path "$T3CODE_HOME" || :
+    T3_HOME_2="$CANON"
 fi
 
 TMPDIR_REAL=""
 if [ -n "${TMPDIR:-}" ]; then
-    TMPDIR_REAL="$(canon_path "$TMPDIR")" || TMPDIR_REAL=""
+    canon_path "$TMPDIR" || :
+    TMPDIR_REAL="$CANON"
 fi
 
 RAW_ART="${HIMMEL_ANTIGRAVITY_ARTIFACT_DIR:-$PAYLOAD_ART}"
 ARTIFACT_REAL=""
 if [ -n "$RAW_ART" ]; then
-    if _ar="$(canon_path "$RAW_ART")"; then
-        case "$_ar" in
+    if canon_path "$RAW_ART"; then
+        case "$CANON" in
             */userdata/providers/antigravity/*/antigravity-acp/brain/*)
-                ARTIFACT_REAL="$_ar"
+                ARTIFACT_REAL="$CANON"
                 ;;
         esac
     fi
-    unset _ar
 fi
 
 OWN_MCP_REAL=""
@@ -114,7 +126,8 @@ if [ -n "$ARTIFACT_REAL" ]; then
             *)
                 for _t3h in "$T3_HOME_1" "$T3_HOME_2"; do
                     [ -n "$_t3h" ] || continue
-                    _prov="$(canon_path "$_t3h/userdata/providers/antigravity")" || continue
+                    canon_path "$_t3h/userdata/providers/antigravity" || continue
+                    _prov="$CANON"
                     [ "${_home%/*}" != "$_prov" ] || OWN_MCP_REAL="$_acp/mcp"
                 done
                 ;;
@@ -145,7 +158,7 @@ in_own_worktree() {
     local real_lc="$1" raw="${2:-}" own_lc="" cid=""
     [ -n "$OWN_WT_REAL" ] || return 1
     case "$raw/" in */../*) return 1 ;; esac
-    own_lc="$(lower_str "$OWN_WT_REAL")"
+    lower_str "$OWN_WT_REAL"; own_lc="$LOW"
     case "$real_lc" in
         "$own_lc"/*) ;;
         *) return 1 ;;
@@ -160,7 +173,7 @@ strip_own_worktrees() {
     local rest="$1" out="" pfx="" cid="" nxt="" tok=""
     STRIPPED="$rest"
     [ -n "$OWN_WT_REAL" ] || return 0
-    pfx="$(lower_str "$OWN_WT_REAL")/"
+    lower_str "$OWN_WT_REAL"; pfx="$LOW/"
     while :; do
         case "$rest" in *"$pfx"*) ;; *) break ;; esac
         out="$out${rest%%"$pfx"*}"
@@ -196,7 +209,8 @@ deny_own_mcp_symlink() {
         if [ "$part" = "$rest" ]; then rest=""; else rest="${rest#*/}"; fi
         case "$part" in ''|.) continue ;; esac
         if [ "$inside" -eq 0 ] && [ "$part" = mcp ]; then
-            parent="$(canon_path "${cur:-/}")" || deny "cannot canonicalize an mcp/ parent — fail closed"
+            canon_path "${cur:-/}" || deny "cannot canonicalize an mcp/ parent — fail closed"
+            parent="$CANON"
             [ "$parent/mcp" != "$OWN_MCP_REAL" ] || inside=1
         fi
         cur="$cur/$part"
@@ -228,12 +242,13 @@ is_own_mcp_schema_read() {
         */mcp/"$rel") ;;
         *) return 1 ;;
     esac
-    [ "$(canon_path "${raw%/mcp/"$rel"}")/mcp" = "$OWN_MCP_REAL" ] && [ -f "$real" ]
+    canon_path "${raw%/mcp/"$rel"}" || :
+    [ "$CANON/mcp" = "$OWN_MCP_REAL" ] && [ -f "$real" ]
 }
 
 check_forbidden_homes() {
     local real="$1" raw="${2:-}" real_lc=""
-    real_lc="$(lower_str "$real")"
+    lower_str "$real"; real_lc="$LOW"
 
     case "$real_lc" in
         *antigravity-oauth-token*)
@@ -243,7 +258,7 @@ check_forbidden_homes() {
 
     if [ -n "$HOME_REAL" ]; then
         local home_lc
-        home_lc="$(lower_str "$HOME_REAL")"
+        lower_str "$HOME_REAL"; home_lc="$LOW"
         if is_under_dir "$real_lc" "$home_lc/.gemini/config" || [ "$real_lc" = "$home_lc/.gemini/settings.json" ]; then
             deny "denies reading ~/.gemini/config ($real)"
         fi
@@ -258,10 +273,10 @@ check_forbidden_homes() {
     is_own_mcp_schema_read "$raw" "$real" && return 0
 
     local art_lc="" t3h t3_lc
-    [ -n "$ARTIFACT_REAL" ] && art_lc="$(lower_str "$ARTIFACT_REAL")"
+    [ -n "$ARTIFACT_REAL" ] && { lower_str "$ARTIFACT_REAL"; art_lc="$LOW"; }
     for t3h in "$T3_HOME_1" "$T3_HOME_2"; do
         [ -n "$t3h" ] || continue
-        t3_lc="$(lower_str "$t3h")/userdata/providers/antigravity"
+        lower_str "$t3h"; t3_lc="$LOW/userdata/providers/antigravity"
         if is_under_dir "$real_lc" "$t3_lc"; then
             if [ -n "$art_lc" ] && is_under_dir "$real_lc" "$art_lc"; then
                 return 0
@@ -298,26 +313,28 @@ check_read_path() {
             full="$AGENT_CWD/$raw"
             ;;
     esac
-    real="$(canon_path "$full")" || deny "cannot canonicalize path '$raw' — fail closed"
+    canon_path "$full" || deny "cannot canonicalize path '$raw' — fail closed"
+    real="$CANON"
 
     deny_own_mcp_symlink "$full"
     check_forbidden_homes "$real" "$full"
 
-    real_lc="$(lower_str "$real")"
+    lower_str "$real"; real_lc="$LOW"
     if is_under_dir "$real_lc" "/tmp" || is_under_dir "$real_lc" "/private/tmp"; then
         return 0
     fi
-    if [ -n "$TMPDIR_REAL" ] && is_under_dir "$real_lc" "$(lower_str "$TMPDIR_REAL")"; then
+    if [ -n "$TMPDIR_REAL" ] && { lower_str "$TMPDIR_REAL"; is_under_dir "$real_lc" "$LOW"; }; then
         return 0
     fi
     local t3h
     for t3h in "$T3_HOME_1" "$T3_HOME_2"; do
         [ -n "$t3h" ] || continue
-        if is_under_dir "$real_lc" "$(lower_str "$t3h")/userdata/antigravity-tmp"; then
+        lower_str "$t3h"
+        if is_under_dir "$real_lc" "$LOW/userdata/antigravity-tmp"; then
             return 0
         fi
     done
-    if [ -n "$ARTIFACT_REAL" ] && is_under_dir "$real_lc" "$(lower_str "$ARTIFACT_REAL")"; then
+    if [ -n "$ARTIFACT_REAL" ] && { lower_str "$ARTIFACT_REAL"; is_under_dir "$real_lc" "$LOW"; }; then
         return 0
     fi
     in_own_worktree "$real_lc" "$full" && return 0
@@ -355,7 +372,8 @@ expand_cmd_token() {
 check_own_worktree_cmd_tokens() {
     local cwd_real="$1" toks="" tk="" real="" b="" known="" want_dir=0 i=0 n=0
     local -a bases=()
-    in_own_worktree "$(lower_str "$cwd_real")" "" || return 0
+    lower_str "$cwd_real"
+    in_own_worktree "$LOW" "" || return 0
     bases[0]="$cwd_real"
     local scan="" dir_re="" unsafe_re=""
     scan="${CMD_LINE//[\"\'\\]/}"
@@ -386,10 +404,11 @@ check_own_worktree_cmd_tokens() {
                 case "$TOK_FULL" in
                     *\$*) set +f; deny "cannot resolve the directory change '$tk' from an own worktree — fail closed" ;;
                 esac
-                if ! real="$(canon_path "$TOK_FULL")"; then
+                if ! canon_path "$TOK_FULL"; then
                     set +f
                     deny "cannot canonicalize a directory change '$tk' — fail closed"
                 fi
+                real="$CANON"
                 known=0
                 for b in "${bases[@]}"; do
                     [ "$b" = "$real" ] && known=1
@@ -414,10 +433,11 @@ check_own_worktree_cmd_tokens() {
         esac
         for b in "${bases[@]}"; do
             expand_cmd_token "$tk" "$b"
-            if ! real="$(canon_path "$TOK_FULL")"; then
+            if ! canon_path "$TOK_FULL"; then
                 set +f
                 deny "cannot canonicalize a command token '$tk' — fail closed"
             fi
+            real="$CANON"
             check_forbidden_homes "$real" "$TOK_FULL"
         done
     done
@@ -469,7 +489,7 @@ check_read_text_one() {
         *providers/antigravity*)
             if [ -n "$ARTIFACT_REAL" ]; then
                 local art_lc art_dir rest sep
-                art_lc="$(lower_str "$ARTIFACT_REAL")"
+                lower_str "$ARTIFACT_REAL"; art_lc="$LOW"
                 art_dir="$art_lc/"
                 rest="${text//"$art_dir"/__artifact_dir__/}"
                 for sep in ' ' $'\t' ';' '|' '&' '<' '>' '(' ')'; do
@@ -496,7 +516,7 @@ check_read_text_one() {
 check_read_text() {
     local raw_text="$1" stripped="" lc=""
     stripped="${raw_text//[\"\'\\]/}"
-    lc="$(lower_str "$stripped")"
+    lower_str "$stripped"; lc="$LOW"
     check_read_text_one "$lc"
     normalize_cmd_paths "$lc"
     if [ "$NORM_TEXT" != "$lc" ]; then
@@ -512,7 +532,8 @@ case "$TOOL_NAME" in
         ;;
     Bash|run_command)
         if [ -n "$AGENT_CWD" ]; then
-            _cwd_real="$(canon_path "$AGENT_CWD")" || deny "cannot resolve the command's working folder — fail closed"
+            canon_path "$AGENT_CWD" || deny "cannot resolve the command's working folder — fail closed"
+            _cwd_real="$CANON"
             check_forbidden_homes "$_cwd_real"
             check_own_worktree_cmd_tokens "$_cwd_real"
             unset _cwd_real
@@ -534,7 +555,7 @@ case "$TOOL_NAME" in
                     ;;
             esac
         fi
-        if ! RAW_ARGS="$(printf '%s' "$INPUT" | jq -c '.tool_input // .toolCall.args // {}')"; then
+        if ! RAW_ARGS="$(jq -c '.tool_input // .toolCall.args // {}' <<<"$INPUT")"; then
             deny "malformed resource args — fail closed"
         fi
         check_read_text "$RAW_ARGS"
