@@ -188,7 +188,6 @@ scripts/lib/afk-sudo-request	run	scripts/hooks/approval-grant-request.sh:194
 scripts/guardrails/lesson-write-fence.sh	run	scripts/hooks/block-lesson-enforcement-writes.sh:68
 scripts/cr/impacted-suites.sh	run	scripts/hooks/check-cr-before-push.sh:355
 scripts/cr/review-round.sh	run	scripts/lib/review-merge-gate.sh:290
-scripts/handover/merge-on-green.sh	text	scripts/hooks/guard-t3-thread-tools.sh:127
 scripts/lanes/worker-pr-open.sh	text	scripts/hooks/guard-t3-thread-tools.sh:116
 scripts/lanes/worker-pr-open.sh	text	scripts/lib/lane-grants.sh:458
 scripts/lib/outside-issue-search.sh	run	scripts/hooks/guard-outside-issue-create.sh:329

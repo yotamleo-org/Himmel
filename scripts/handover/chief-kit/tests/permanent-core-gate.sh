@@ -8,10 +8,10 @@ check_permanent_core_gate() {
     retired_output=$(HIMMEL_FLAG_CORE_GATE=0 runcg "$1") || return 1
 
     has "(8592) no flag set: a core ticket with no signed spec is a DESIGN row" "$default_output" "DESIGN${TAB}HIMMEL-901${TAB}NO-SPEC${TAB}"
-    if [ "$default_output" = "$retired_output" ]; then
+    if [ "$(without_age "$default_output")" = "$(without_age "$retired_output")" ]; then
         pass "(8592) the old flag variable set to 0 changes nothing (the gate is permanent)"
     else
-        fail "(8592) HIMMEL_FLAG_CORE_GATE=0 changed the output"
+        fail "(8592) HIMMEL_FLAG_CORE_GATE=0 changed the output: $(diff <(printf '%s\n' "$default_output") <(printf '%s\n' "$retired_output") | head -5)"
     fi
     if [ "$called" = 1 ]; then
         pass "(8592) the CLI is asked with no flag set"

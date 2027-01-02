@@ -13,7 +13,7 @@ export const ROLE_REQUIRES = {
   'design-diagram': ['diagram-design@himmel', 'archify@himmel', 'builder-visual@himmel'],
   'design-slides': ['frontend-slides@himmel'],
   'design-reference': ['taste-skill-core@himmel', 'design-dna@himmel', 'anydesign@himmel',
-    'anthropic-design-skills@himmel', 'popular-web-designs@himmel', 'design-md@himmel', 'hermes-artifact-design@himmel'],
+    'anthropic-design-skills@himmel'],
   'design-trial': ['hallmark@himmel'],
   creative: ['plannotator-effective-html@himmel', 'frontend-design@claude-plugins-official', 'ui-ux-pro-max@himmel',
     'impeccable@himmel', 'higgsfield-skills@himmel', 'gsap-skills@himmel', 'threejs-skills@himmel',

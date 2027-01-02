@@ -1669,12 +1669,43 @@ EOF
         cp "$CLEAN" "$TMP_ROOT/parallel-files/pad-$idx.sh"
         PAR_ARGS+=("$TMP_ROOT/parallel-files/pad-$idx.sh")
     done
-    if SC_MARKERS="$TMP_ROOT/parallel-markers" PATH="$TMP_ROOT/parallel-bin:$PATH" bash "$LINT" "${PAR_ARGS[@]}" > "$TMP_ROOT/parallel.out" 2>&1 &&
+    if CI=true SC_MARKERS="$TMP_ROOT/parallel-markers" PATH="$TMP_ROOT/parallel-bin:$PATH" bash "$LINT" "${PAR_ARGS[@]}" > "$TMP_ROOT/parallel.out" 2>&1 &&
         (set -- "$TMP_ROOT/parallel-markers/"*; [ "$#" -eq 2 ] && [ -f "$1" ] && [ -f "$2" ]); then
         pass "independent ShellCheck batches overlap"
     else
         fail "independent ShellCheck batches did not overlap" "$(cat "$TMP_ROOT/parallel.out")"
     fi
+fi
+if python3 -c 'import fcntl' 2>/dev/null; then
+    mkdir -p "$TMP_ROOT/place-bin" "$TMP_ROOT/place-home/.himmel/locks"
+    cat > "$TMP_ROOT/place-bin/shellcheck" <<'EOF'
+#!/usr/bin/env bash
+echo ran >> "$SC_RAN"
+EOF
+    chmod +x "$TMP_ROOT/place-bin/shellcheck"
+    place_lint() { env CI="$1" HOME="$2" SC_RAN="$TMP_ROOT/place-ran" PATH="$TMP_ROOT/place-bin:$PATH" bash "$LINT" "$CLEAN"; }
+    python3 - "$TMP_ROOT/place-home/.himmel/locks" <<'PY' &
+import fcntl, os, pathlib, sys, time
+folder = pathlib.Path(sys.argv[1])
+held = [(folder / f"shellcheck-{n}").open("a") for n in range(os.cpu_count() or 1)]
+for lock in held:
+    fcntl.flock(lock, fcntl.LOCK_EX)
+(folder / "held").touch()
+time.sleep(600)
+PY
+    PLACE_HOLDER=$!
+    while [ ! -e "$TMP_ROOT/place-home/.himmel/locks/held" ] && kill -0 "$PLACE_HOLDER" 2>/dev/null; do sleep 0.1; done
+    if place_lint true "$TMP_ROOT/place-home" > "$TMP_ROOT/place-ci.out" 2>&1 && [ -e "$TMP_ROOT/place-ran" ] && ! grep -q waiting "$TMP_ROOT/place-ci.out"; then pass "with CI set ShellCheck waits for no other run"; else fail "with CI set ShellCheck did not run"; fi
+    rm -f "$TMP_ROOT/place-ran"
+    place_lint '' "$TMP_ROOT/place-home" > "$TMP_ROOT/place.out" 2>&1 &
+    PLACE_RUN=$!
+    while ! grep -q 'waiting' "$TMP_ROOT/place.out" && kill -0 "$PLACE_RUN" 2>/dev/null; do sleep 0.1; done
+    if grep -q 'waiting' "$TMP_ROOT/place.out" && [ ! -e "$TMP_ROOT/place-ran" ]; then pass "ShellCheck waits while other runs hold all places"; else fail "ShellCheck ran although other runs hold all places" "$(cat "$TMP_ROOT/place.out")"; fi
+    kill "$PLACE_HOLDER" 2>/dev/null
+    wait "$PLACE_HOLDER" 2>/dev/null
+    if wait "$PLACE_RUN" && [ -e "$TMP_ROOT/place-ran" ]; then pass "it goes on when a run that held them is killed"; else fail "the waiting run did not finish" "$(cat "$TMP_ROOT/place.out")"; fi
+    : > "$TMP_ROOT/no-folder"
+    if place_lint '' "$TMP_ROOT/no-folder" >/dev/null 2>&1; then pass "a home that can't hold the locks does not stop the lint"; else fail "a home that can't hold the locks stops the lint"; fi
 fi
 if command -v shellcheck >/dev/null 2>&1; then
     SC_FMT_DIR="$TMP_ROOT/sc-fmt"
@@ -2001,7 +2032,7 @@ EOF
     for reader in 1 2 3 4 5 6; do cp "$SRC/plain.sh" "$SRC/more$reader.sh"; done
     echo ':' >> "$SRC/lib/quiet"
     sources_commit "six files and the library"
-    CI="" SHELL_LINT_JOBS="" SC_CALLS="$TMP_ROOT/few-calls" PATH="$TMP_ROOT/few-bin:$PATH" sources_lint --with-sources
+    CI="" HOME="$TMP_ROOT/few-home" SHELL_LINT_JOBS="" SC_CALLS="$TMP_ROOT/few-calls" PATH="$TMP_ROOT/few-bin:$PATH" sources_lint --with-sources
     if [ "$SRC_RC" -eq 0 ] && [ "$(wc -l < "$TMP_ROOT/few-calls")" -ge 4 ] && ! grep -q together "$TMP_ROOT/few-calls"; then pass "21z outside CI one ShellCheck runs at a time"; else fail "21z ShellChecks ran side by side, or not at all (exit $SRC_RC)" "$(sort "$TMP_ROOT/few-calls" | uniq -c)"; fi
     if [ "$(grep -c '^[1-4]$' "$TMP_ROOT/few-calls")" -eq "$(wc -l < "$TMP_ROOT/few-calls")" ]; then pass "21z changed files go out in small groups too"; else fail "21z a ShellCheck got a long list" "$(sort "$TMP_ROOT/few-calls" | uniq -c)"; fi
 fi

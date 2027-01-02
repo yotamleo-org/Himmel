@@ -356,6 +356,8 @@ export function stuckNotes(file: string, now: number): StatusModel["notes"] {
   } catch { return note("the report could not be read"); }
 }
 
+export const operatorViewOn = (env: Env): boolean => env.HIMMEL_STATUS_OPERATOR_VIEW?.trim().toLowerCase() === "on";
+
 export function createStatusReader(o: ReaderOpts): StatusReader {
   let shared: { what: string; key: string; at: number; until: number; out: Promise<ReturnType<typeof buildStatus>> } | null = null;
   const jira = new Source<Facts["jira"] & {}>(HOUR, o), db = new Source<Facts["db"] & {}>(HOUR, o), git = new Source<GitRead>(24 * HOUR, o);
@@ -372,7 +374,7 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
   };
   const project = o.project ?? o.repo;
   const settings = () => reuse("settings", () => { const env = o.senv(); const copy = jiraCopy(env, project); return { env, slug: repoSlug(env, o.repo) ?? null, copy, named: trackerKind(env, project, !!copy) }; });
-  const forOperator = () => settings().env.HIMMEL_STATUS_OPERATOR_VIEW?.trim().toLowerCase() === "on";
+  const forOperator = () => operatorViewOn(settings().env);
   const notShown = { value: null, reason: "only the operator's view shows it" };
   let ticketsFrom = "";
   let mirror: { id: string; read: ReturnType<typeof createMirror>["read"] } | null = null;
