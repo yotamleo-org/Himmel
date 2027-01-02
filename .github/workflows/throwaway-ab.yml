@@ -12,20 +12,25 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {side: after, suite: 'scripts/ci/test-impacted-selection.sh', name: 'test-impacted-selection'}
+          - {side: after, suite: 'scripts/handover/chief-kit/test-next-dispatchable.sh', name: 'test-next-dispatchable'}
+          - {side: red, suite: 'scripts/handover/chief-kit/test-next-dispatchable.sh', name: 'test-next-dispatchable'}
+          - {side: after, suite: 'scripts/handover/chief-kit/test-next-dispatchable-b.sh', name: 'test-next-dispatchable-b'}
+          - {side: red, suite: 'scripts/handover/chief-kit/test-next-dispatchable-b.sh', name: 'test-next-dispatchable-b'}
+          - {side: after, suite: 'scripts/handover/chief-kit/test-next-dispatchable-c.sh', name: 'test-next-dispatchable-c'}
+          - {side: red, suite: 'scripts/handover/chief-kit/test-next-dispatchable-c.sh', name: 'test-next-dispatchable-c'}
+          - {side: after, suite: 'scripts/handover/chief-kit/test-next-dispatchable-d.sh', name: 'test-next-dispatchable-d'}
+          - {side: red, suite: 'scripts/handover/chief-kit/test-next-dispatchable-d.sh', name: 'test-next-dispatchable-d'}
+          - {side: after, suite: 'scripts/handover/chief-kit/test-next-dispatchable-e.sh', name: 'test-next-dispatchable-e'}
+          - {side: red, suite: 'scripts/handover/chief-kit/test-next-dispatchable-e.sh', name: 'test-next-dispatchable-e'}
+          - {side: after, suite: 'scripts/handover/chief-kit/test-next-dispatchable-f.sh', name: 'test-next-dispatchable-f'}
+          - {side: red, suite: 'scripts/handover/chief-kit/test-next-dispatchable-f.sh', name: 'test-next-dispatchable-f'}
           - {side: after, suite: 'scripts/ci/test-ledger-drift.sh', name: 'test-ledger-drift'}
           - {side: after, suite: 'scripts/ci/test-pick-parts.sh', name: 'test-pick-parts'}
           - {side: after, suite: 'scripts/ci/test-pick-tests.sh', name: 'test-pick-tests'}
           - {side: after, suite: 'scripts/ci/test-run-shell-tests-ledger-fresh.sh', name: 'test-run-shell-tests-ledger-fresh'}
-          - {side: after, suite: 'scripts/ci/test-run-shell-tests.sh', name: 'test-run-shell-tests'}
           - {side: after, suite: 'scripts/ci/test-suite-no-row.sh', name: 'test-suite-no-row'}
           - {side: after, suite: 'scripts/ci/test-suite-tiers.sh', name: 'test-suite-tiers'}
-          - {side: after, suite: 'scripts/handover/chief-kit/test-next-dispatchable-b.sh', name: 'test-next-dispatchable-b'}
-          - {side: after, suite: 'scripts/handover/chief-kit/test-next-dispatchable-c.sh', name: 'test-next-dispatchable-c'}
-          - {side: after, suite: 'scripts/handover/chief-kit/test-next-dispatchable-d.sh', name: 'test-next-dispatchable-d'}
-          - {side: after, suite: 'scripts/handover/chief-kit/test-next-dispatchable-e.sh', name: 'test-next-dispatchable-e'}
-          - {side: after, suite: 'scripts/handover/chief-kit/test-next-dispatchable-f.sh', name: 'test-next-dispatchable-f'}
-          - {side: after, suite: 'scripts/handover/chief-kit/test-next-dispatchable.sh', name: 'test-next-dispatchable'}
+          - {side: after, suite: 'scripts/ci/test-impacted-selection.sh', name: 'test-impacted-selection'}
           - {side: after, suite: 'scripts/ci/test-daily-suites.sh', name: 'test-daily-suites'}
     runs-on: ubuntu-24.04
     container:
@@ -41,7 +46,7 @@ jobs:
       SUITE: ${{ matrix.suite }}
       SIDE: ${{ matrix.side }}
       NAME: ${{ matrix.name }}
-      BEFORE: 115d4baef03
+      BEFORE: 3e5f4d701ead195969618640e82b96336dc30f39
     defaults:
       run:
         shell: bash {0}
