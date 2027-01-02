@@ -51,7 +51,7 @@ vault() {
   export LUNA_STATE_DIR="$V.state"
   : > "$ASKED"
 }
-note() { printf -- '---\ntitle: t\nsource: https://x.com/%s\ntype: tweet\nprocessed: true\n%s---\n\n# t\n\nshort.\n' "$2" "${3:-}" > "$V/Clippings/$1.md"; }
+note() { printf -- '---\ntitle: t\nsource: https://x.com/%s\ntype: tweet\nprocessed: true\n%s---\n\n# t\n' "$2" "${3:-}" > "$V/Clippings/$1.md"; }
 chosen() { printf '{"version": 1, "egress": {"x_api_posts_per_month": %s}}\n' "$1" > "$HOME/.himmel/config.json"; }
 TOOLS="marketplace/plugins/obsidian-triage/tools"
 enrich() { out="$(NODE_OPTIONS="--import=$tmp/fetch.mjs" node "$tmp/$1/$TOOLS/fxtwitter-enrich.mjs" --vault "$V" 2>&1)"; }
@@ -86,7 +86,7 @@ enrich row
 text="$(cat "$V/Clippings/post.md")"
 assert "only X is asked, once, with the key" "api.x.com/2/tweets/111 Bearer made-up-key" "$(cat "$ASKED")"
 assert "the whole post is in the note, with its links" yes "$(has "and all the rest of it & a link https://example.com/rest" "$text")"
-assert "the note names the way" yes "$(has "enrichment_source: x-api" "$text")"
+assert "the note names the way" "yes no" "$(has "enrichment_source: x-api" "$text") $(has fxtwitter "$text")"
 assert "the spending is written down, without the key" "1 no" "$(lines) $(has made-up "$(cat "$LEDGER")")"
 vault gone; note post paylane/status/404; before="$(sum)"
 enrich row; after="$(sum)"

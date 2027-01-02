@@ -1220,9 +1220,9 @@ function renderQuoteSection(tweet, clipName = "") {
  * @param {string} text - the tweet's raw text.
  * @returns {string} a markdown section string (no trailing newline).
  */
-export function renderIdeaSection(text) {
+export function renderIdeaSection(text, via = "fxtwitter") {
   const t = String(text || "").trim();
-  return ["## The Idea", `<!-- enriched ${TODAY} via fxtwitter (text) -->`, "", t || "_(no tweet text)_"].join("\n");
+  return ["## The Idea", `<!-- enriched ${TODAY} via ${via} (text) -->`, "", t || "_(no tweet text)_"].join("\n");
 }
 
 /**
@@ -1471,7 +1471,7 @@ async function enrichClip(clipPath, vault, dryRun, opts) {
     if (!tweetText) {
       return { glyph: "~", message: `${rel} -- partial (tweet_unavailable: empty text)` };
     }
-    section = renderIdeaSection(tweet.text);
+    section = renderIdeaSection(tweet.text, limit === null ? "fxtwitter" : "x-api");
     didBodyFill = true;
     if (!fm.author) bodyFill.author = [`@${tweet.author?.screen_name || ""}`];
     if (isTelegramTitlePlaceholder(fm.title)) {

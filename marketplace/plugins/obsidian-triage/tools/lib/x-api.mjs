@@ -7,7 +7,7 @@
  * or above the limit, it is not sent.
  */
 import { spawnSync } from "node:child_process";
-import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -21,7 +21,8 @@ const FIELDS = "created_at,note_post,article_title,entities,attachments,public_m
 
 /** The monthly limit, or null while X's interface is not chosen. */
 export function xApiLimit() {
-  const file = createRequire(import.meta.url)(join(ROOT, "scripts/lib/policy-home.cjs")).policyConfigPath();
+  const home = join(ROOT, "scripts/lib/policy-home.cjs");
+  const file = existsSync(home) ? createRequire(import.meta.url)(home).policyConfigPath() : join(homedir(), ".himmel", "config.json");
   let text;
   try {
     text = readFileSync(file, "utf8");

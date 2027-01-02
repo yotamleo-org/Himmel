@@ -80,7 +80,9 @@ def x_api_chosen():
     asks FxTwitter. Also True when that cannot be read."""
     try:
         home = Path(__file__).resolve().parents[5] / "scripts" / "lib" / "policy-home.cjs"
-        path = Path(subprocess.run(["node", str(home), "path"], capture_output=True, text=True, check=True, timeout=20).stdout.strip())
+        path = Path.home() / ".himmel" / "config.json"
+        if home.exists():
+            path = Path(subprocess.run(["node", str(home), "path"], capture_output=True, text=True, check=True, timeout=20).stdout.strip())
         if not path.exists():
             return False
         return "x_api_posts_per_month" in (json.loads(path.read_text(encoding="utf-8")).get("egress") or {})
