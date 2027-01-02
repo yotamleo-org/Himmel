@@ -89,12 +89,20 @@ cp "$src_scripts/tmp-reap.sh" "$CLONE/scripts/tmp-reap.sh"
 echo "--only tmp_reap: a crontab write that is refused or gets no answer reads skipped"
 printf '0 3 * * * echo keep-me\n' > "$CSTATE/crontab"
 before="$(cksum < "$CSTATE/crontab")"
+cat > "$TMP/crontab-refused.sh" <<'STUB'
+#!/bin/sh
+[ "$1" = -l ] && exec cat "$STUB_TAB"
+echo "crontab: Operation not permitted" >&2
+exit 1
+STUB
+cat > "$TMP/crontab-unanswered.sh" <<'STUB'
+#!/bin/sh
+[ "$1" = -l ] && exec cat "$STUB_TAB"
+exec sleep 30
+STUB
+chmod +x "$TMP/crontab-refused.sh" "$TMP/crontab-unanswered.sh"
 for kind in refused unanswered; do
-    { printf '#!/bin/sh\n[ "$1" = -l ] && exec cat "%s"\n' "$CSTATE/crontab"
-      if [ "$kind" = refused ]; then echo 'echo "crontab: Operation not permitted" >&2; exit 1'; else echo 'exec sleep 30'; fi
-    } > "$TMP/crontab-$kind.sh"
-    chmod +x "$TMP/crontab-$kind.sh"
-    HIMMEL_TMP_ROOT="$TMP/scratch" TMP_REAP_CADENCE_CRONTAB="$TMP/crontab-$kind.sh" CRONTAB_WRITE_TIMEOUT=2 run --only tmp_reap
+    STUB_TAB="$CSTATE/crontab" HIMMEL_TMP_ROOT="$TMP/scratch" TMP_REAP_CADENCE_CRONTAB="$TMP/crontab-$kind.sh" CRONTAB_WRITE_TIMEOUT=2 run --only tmp_reap
     check_eq  "$kind: exit 0" 0 "$RC"
     check_has "$kind: status row reads skipped with the reason" "tmp_reap *skipped .*refused or got no answer; the next update tries again" "$OUT"
     check_eq  "$kind: crontab bytes unchanged" "$before" "$(cksum < "$CSTATE/crontab")"
