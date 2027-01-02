@@ -106,7 +106,7 @@ instabox_stop() {
         now
         if [ "$NOW" -ge "$last" ] || ! jq -e '.error.code == "operation_conflict"' <<<"$answer" >/dev/null 2>&1; then
             log "cannot delete $INSTA_ID; server expiry still applies"
-            return
+            return 1
         fi
         pause 2
     done

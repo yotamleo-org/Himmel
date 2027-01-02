@@ -1146,7 +1146,7 @@ on_exit() {
     trap '' INT TERM
     trap - EXIT
     INSTA_ID=${INSTA_ID:-${INSTA_PENDING:-}}
-    if [ -n "$INSTA_ID" ]; then instabox_stop; fi
+    if [ -n "$INSTA_ID" ]; then instabox_stop || [ "$MAC" = 0 ] || USED=""; fi
     # shellcheck disable=SC2046
     kill $(jobs -p) 2>/dev/null
     for id in $HELD; do settle "$id"; done

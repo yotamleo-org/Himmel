@@ -4009,6 +4009,12 @@ SH
     jq -cn --argjson at "$((now - 86401))" '{machine: "never-ended", $at, most: 18}' >"$CASE/pool/mac-starts.jsonl"
     run --mac -- true
     check "a Mac of the day before does not count" rc_is 0
+    touch "$F/kept"
+    run --mac -- true
+    rm "$F/kept"
+    check "a Mac that could not be deleted: the run succeeds" rc_is 0
+    run --mac --timeout 1020 -- true
+    check "a Mac that could not be deleted counts with all its minutes" said "13 of 30 Mac minutes are used in the last 24 hours, and this run may take 20"
     places boat
     rent_macs
     run --mac -- true

@@ -78,6 +78,7 @@ case "$1" in
         esac ;;
     delete-after) [ -f "$f/there" ] && [ "$*" = "delete-after $(cat "$f/there") 12m --yes" ] ;;
     rm)
+        if [ -f "$f/kept" ]; then echo '{"error":{"code":"internal"}}'; exit 1; fi
         if [ -f "$f/busy" ]; then
             [ "$(grep -c '^rm ' "$f/second")" -lt "$(cat "$f/busy")" ] || rm "$f/busy"
             echo '{"error":{"code":"operation_conflict","message":"machine has an active create operation"}}'
