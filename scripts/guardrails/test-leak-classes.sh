@@ -15,11 +15,8 @@ SCRIPT="$REPO_ROOT/scripts/guardrails/leak-classes.sh"
 . "$REPO_ROOT/scripts/lib/red-control.sh"
 
 failures=0
-skips=0
 pass() { printf '  PASS  %s\n' "$1"; }
 fail() { printf '  FAIL  %s\n' "$1"; failures=$((failures+1)); }
-skip() { printf '  SKIP  %s\n' "$1"; skips=$((skips+1)); }
-is_windows_ntfs() { case "$(uname -s 2>/dev/null || echo x)" in MINGW*|MSYS*|CYGWIN*) return 0 ;; *) return 1 ;; esac; }
 
 if ! WS="$(mktemp -d "${TMPDIR:-/tmp}/leak-classes-test.XXXXXX")"; then
     echo "test-leak-classes: mktemp -d failed" >&2
@@ -172,7 +169,7 @@ else
 fi
 
 r=$(new_repo)
-if ! MSYS=winsymlinks:nativestrict ln -s "/home/alexphantom/outside-repo-secret" "$r/link-to-home" 2>/dev/null || [ ! -L "$r/link-to-home" ]; then  # leak-allow: home-path test fixture
+if ! ln -s "/home/alexphantom/outside-repo-secret" "$r/link-to-home" 2>/dev/null || [ ! -L "$r/link-to-home" ]; then  # leak-allow: home-path test fixture
     echo "  SKIP T1d: this host cannot create symlinks"
 else
 git -C "$r" add link-to-home
@@ -739,9 +736,6 @@ else
     fail "T9i --staged quoted-path space exemption (rc=$SCAN_RC) out=$SCAN_OUT"
 fi
 
-if is_windows_ntfs; then
-    skip "T9j (windows: NTFS filename)"
-else
 r=$(new_repo)
 printf 'home path /home/alexphantom/leak here\n' > "$r/weird\"quote.txt"  # leak-allow: home-path test fixture
 git -C "$r" add .
@@ -752,11 +746,7 @@ if [ "$SCAN_RC" -eq 1 ] && grepq "$SCAN_OUT" -F 'weird"quote.txt:1' \
 else
     fail "T9j --staged quoted-path finding attribution (rc=$SCAN_RC) out=$SCAN_OUT"
 fi
-fi
 
-if is_windows_ntfs; then
-    skip "T9k (windows: NTFS filename)"
-else
 r=$(new_repo)
 printf 'short.txt\n' > "$r/.leak-classes-ignore"
 nlname=$'short.txt\n'
@@ -768,11 +758,7 @@ if [ "$SCAN_RC" -eq 1 ] && grepq "$SCAN_OUT" -F "home-path"; then
 else
     fail "T9k --staged trailing-newline sentinel (rc=$SCAN_RC) out=$SCAN_OUT"
 fi
-fi
 
-if is_windows_ntfs; then
-    skip "T9l (windows: NTFS filename)"
-else
 r=$(new_repo)
 printf '%s\n' 'weird\ttab.txt' > "$r/.leak-classes-ignore"
 tabname=$'weird\ttab.txt'
@@ -784,11 +770,7 @@ if [ "$SCAN_RC" -eq 1 ] && grepq "$SCAN_OUT" -F "home-path"; then
 else
     fail "T9l --staged embedded-tab decode (rc=$SCAN_RC) out=$SCAN_OUT"
 fi
-fi
 
-if is_windows_ntfs; then
-    skip "T9m (windows: NTFS filename)"
-else
 r=$(new_repo)
 printf '%s\n' 'weird\rcr.txt' > "$r/.leak-classes-ignore"
 crname=$'weird\rcr.txt'
@@ -799,7 +781,6 @@ if [ "$SCAN_RC" -eq 1 ] && grepq "$SCAN_OUT" -F "home-path"; then
     pass "T9m --staged: a decoded name's embedded \\r escape becomes a real CR byte, not a literal backslash-r collision with an unrelated exact-file ignore entry"
 else
     fail "T9m --staged embedded-cr decode (rc=$SCAN_RC) out=$SCAN_OUT"
-fi
 fi
 
 echo "== #1: a leak-shaped FILE PATH itself, not just its content =="
@@ -1559,11 +1540,7 @@ fi
 
 echo "== summary =="
 if [ "$failures" -eq 0 ]; then
-    if [ "$skips" -gt 0 ]; then
-        echo "ALL PASS ($skips skipped)"
-    else
-        echo "ALL PASS"
-    fi
+    echo "ALL PASS"
     exit 0
 else
     echo "$failures FAILURE(S)"
