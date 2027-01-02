@@ -480,6 +480,7 @@ quiet "S15 a guest account is no test machine" Proof 'Log in as a guest on your 
 warned "S16 clauses joined by a semicolon are quoted whole" Proof 'Run claude auth login; then start the suite on the test VM.' 'Run claude auth login; then start the suite on the test VM.'
 warned "S17 a sentence with control characters" Proof $'Run claude auth login \e[2K on the test VM.' 'Run claude auth login'
 hasnt "S17 no control character reaches the output" "$out" $'\e'
+warned "S18 the step is quoted, not the word login before it" Proof 'The login page of the test VM is open. Run claude auth login there.' 'Run claude auth login there.'
 }
 signin Proof 'Sign in to Claude on the test VM.'
 run Epic "$td/s-Proof.md" "$q" --sector X
