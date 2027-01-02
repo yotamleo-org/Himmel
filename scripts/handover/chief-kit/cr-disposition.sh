@@ -319,7 +319,7 @@ judge_ruled() {
         fi
         if [ "${3:-}" != d1 ]; then
             [ "${3:-}" != pb ] || ! grep -qx 'delta: no-op' <<< "$text" || continue
-            grep -qxF -e "$2" -e "- $2" < <(printf '%s\n' "$text" | awk '/^## / { if (!seen && /^## Verdict[[:space:]]*$/) { p = 1; seen = 1; next } p = 0 } p') && return 0
+            line=$(printf '%s\n' "$text" | awk '/^## / { if (!seen && /^## Verdict[[:space:]]*$/) { p = 1; seen = 1; next } p = 0 } p') && grep -qxF -e "$2" -e "- $2" < <(printf '%s' "$line") && return 0
             continue
         fi
         ! grep -qx 'delta: no-op' < <(printf '%s\n' "$text") || continue

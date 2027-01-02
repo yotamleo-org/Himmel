@@ -996,7 +996,7 @@ if [ -n "$SUPERSEDES" ]; then
             sup_n=${sup_l% *}; sup_n=${sup_n##*/}; sup_n=${sup_n%.md}
             grep -qxF -- "$sup_q $sup_n" < <(printf '%s' "$sup_named") || sup_refuse "${sup_l% *} is another NO-GO of $sup_q for head $HEAD that the GO does not name"
         done <<< "$sup_recs"
-        grep -qxF -- "$sup_q" < <(tr -c 'A-Za-z0-9._-' '\n' < "$EVIDENCE") || sup_refuse "the evidence does not name $sup_q; say why its NO-GO no longer holds at this head"
+        { sup_words=$(tr -c 'A-Za-z0-9._-' '\n' < "$EVIDENCE") && grep -qxF -- "$sup_q" < <(printf '%s' "$sup_words"); } || sup_refuse "the evidence does not name $sup_q; say why its NO-GO no longer holds at this head"
     done <<< "$sup_uq"
 fi
 

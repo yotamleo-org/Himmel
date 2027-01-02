@@ -49,7 +49,7 @@ check_row() {
     if [ -n "$f" ] && [ -n "$a" ]; then
         if ! git cat-file -e "HEAD:$f" 2>/dev/null; then
             refuse "$w: file '$f' does not exist at HEAD of $(pwd)"
-        elif ! grep -qF -- "$a" < <(git show "HEAD:$f" 2>/dev/null); then
+        elif ! git grep -qF -e "$a" HEAD -- ":(top,literal)$f" 2>/dev/null; then
             refuse "$w: anchor '$a' is not in $f at HEAD"
         fi
     fi

@@ -174,7 +174,7 @@ while IFS=$'\t' read -r PR HEADSHA _base DRAFT <&3; do
     WHY=""
     if grep -qF 'the chief runs an opus judge before GO' "$WDOC" 2>/dev/null; then
         WHY="the brief asks for a judge"
-    elif ! grep -qvE '^(docs/|.*\.md$)' < <(jq -r --argjson n "$PR" '.[] | select(.number == $n) | .files[]?.path' "$WORK/prs.json" | awk 'NF'); then
+    elif ! { PATHS=$(jq -r --argjson n "$PR" '.[] | select(.number == $n) | .files[]?.path' "$WORK/prs.json" | awk 'NF') && grep -qvE '^(docs/|.*\.md$)' < <(printf '%s' "$PATHS"); }; then
         WHY="a docs PR"
     fi
     NOGO=$(nogo_recorded "$PR" "$HEADSHA")

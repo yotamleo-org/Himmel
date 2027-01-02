@@ -391,7 +391,8 @@ esac
 if [ -z "$NEED" ]; then
     [ "$FILES_ERR" -eq 0 ] || fail 5 "cannot list PR $PR's changed files, so whether it is a docs PR (needing the docs judge) is unknown"
     NONDOCS_RC=0
-    grep -qvE '^(docs/|.*\.md$)' < <(printf '%s\n' "$FILES" | tr '\t' '\n' | awk 'NF') || NONDOCS_RC=$?
+    PATHS=$(printf '%s\n' "$FILES" | tr '\t' '\n' | awk 'NF') || fail 5 "cannot read PR $PR's changed files"
+    grep -qvE '^(docs/|.*\.md$)' < <(printf '%s' "$PATHS") || NONDOCS_RC=$?
     case "$NONDOCS_RC" in
         0) ;;
         1) NEED="docs PR (every changed file is under docs/ or is a .md file)" ;;
