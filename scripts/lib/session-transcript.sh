@@ -19,6 +19,7 @@ parse_session_transcript() {
         format="$(jq -Rnrc '
             first(inputs | fromjson? | objects)
             | if .type == "session_meta" and (.payload | type) == "object" then "codex"
+            elif .type == "t3_thread" then "t3"
             elif (.step_index | type) == "number" and (.created_at | type) == "string" then "antigravity"
             else "claude" end
         ' "$transcript_path" 2>/dev/null)"

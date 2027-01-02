@@ -670,9 +670,12 @@ for label, r, wants in (
         ("HTTP 401 with a sign-in window", FetchRecorder(exc=RuntimeError("Page.goto: net::ERR_INVALID_AUTH_CREDENTIALS at x")), True),
         ("a redirect to a login address", text_page(LONG, url="https://example.com/users/sign_in?next=/post"), True),
         ("a redirect to another login host", text_page(LONG, url="https://accounts.example.org/login.php"), True),
+        ("a redirect to a sign-on step", text_page(LONG, url="https://id.example.org/oauth2/v2.0/authorize?client_id=1"), True),
+        ("a redirect to a short sign-on page", text_page("# Example\n\nChoose an account.\n", url="https://example.com/sso"), True),
         ("a short text that asks to log in", text_page("# Members\n\nPlease log in to continue.\n"), True),
         ("control: a long article that mentions signing in", text_page(LONG), False),
-        ("control: a redirect to an article about signing in", text_page(LONG, url="https://example.com/how-to-sign-in"), False)):
+        ("control: a redirect to an article about signing in", text_page(LONG, url="https://example.com/how-to-sign-in"), False),
+        ("control: a redirect to an article in a folder named oauth2", text_page(LONG, url="https://example.com/docs/oauth2/"), False)):
     install_local(r)
     paid = PaidBackend()
     chain = mod.ScrapeChain([mod.LocalHeadlessClient(), paid], 5)
@@ -705,10 +708,18 @@ t = login_clip.read_text(encoding="utf-8")
 glyph, msg, _ = mod.process_clip(login_clip, False, None, mod.UrlRules())
 check("login: a run that may not fetch leaves the note as it is",
       glyph == "o" and "needs a login" in msg and login_clip.read_text(encoding="utf-8") == t)
-login_clip.write_text(t.replace("harvest_status: needs_login\n", ""), encoding="utf-8", newline="\n")
+again = t.replace("harvest_status: needs_login", "harvest_status: partial")
 install_local(FetchRecorder())
-check("login: with the status line taken out the note is fetched again",
-      mod.process_clip(login_clip, False, mod.ScrapeChain([mod.LocalHeadlessClient()], 5), mod.UrlRules())[0] == "v")
+for label, note in (("a new note", again),
+                    ("a note with an earlier harvest stamp",
+                     again.replace("harvest_status:", "harvested_at: 2026-10-01\nharvest_skill: clip-body\nharvest_status:"))):
+    with tempfile.TemporaryDirectory() as tmp:
+        kept = Path(tmp) / "_evidence" / "a.md"
+        kept.parent.mkdir()
+        kept.write_text(note, encoding="utf-8", newline="\n")
+        check(f"login: {label} in _evidence, set back to partial, is taken up again", mod.evidence_clips(Path(tmp))[0] == [kept])
+        check(f"login: {label}, set back to partial, is fetched again",
+              mod.process_clip(kept, False, mod.ScrapeChain([mod.LocalHeadlessClient()], 5), mod.UrlRules())[0] == "v")
 uninstall_local()
 
 
