@@ -96,11 +96,15 @@ export function mirroredProjects(env: Env): JiraProject[] {
 const cacheFile = (env: Env, name: string, checkout?: string) => join(feedsDir(env), checkout ? `at-${createHash("sha1").update(checkout).digest("hex").slice(0, 12)}.json` : `${name}.json`);
 export const himmelTree = (path?: string) => !!path && existsSync(join(path, "scripts", "hooks", "wire-hook-bash.mjs"));
 const judges = (name: string, path: string | undefined, repo: unknown) => typeof repo !== "string" || !repo || name === repo || name.startsWith(`${repo}.`) || (repo === "himmel" && himmelTree(path));
+/** `rows` are the ones that count for this project; the others stand beside them, for the page that shows the whole report. */
 export function saveFeed(env: Env, name: string, body: string, checkout?: string): void {
   if (!NAME.test(name)) return;
   try {
     const feed = JSON.parse(body);
-    if (Array.isArray(feed.rows)) body = JSON.stringify({ ...feed, checkout, rows:feed.rows.filter((r: { repo?: unknown } | null) => !r || judges(name, checkout, r.repo)) });
+    if (Array.isArray(feed.rows)) {
+      const own = (r: { repo?: unknown } | null) => !r || judges(name, checkout, r.repo), others = feed.rows.filter((r: { repo?: unknown } | null) => !own(r));
+      body = JSON.stringify({ ...feed, checkout, rows: feed.rows.filter(own), ...(others.length ? { others } : {}) });
+    }
   } catch { }
   try {
     mkdirSync(feedsDir(env), { recursive: true });
@@ -108,6 +112,11 @@ export function saveFeed(env: Env, name: string, body: string, checkout?: string
     writeFileSync(tmp, body);
     renameSync(tmp, file);
   } catch { }
+}
+/** The whole report that saveFeed kept. */
+export function wholeFeed(body: string): string {
+  const { others, ...feed } = JSON.parse(body);
+  return others ? JSON.stringify({ ...feed, rows: [...feed.rows, ...others] }) : body;
 }
 export function loadFeed(env: Env, list: Project[], name: string): { body: string; at: string } | null {
   const owner = list.find((p) => p.name === name);
