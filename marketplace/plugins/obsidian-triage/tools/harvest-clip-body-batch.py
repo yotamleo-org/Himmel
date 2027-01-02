@@ -1157,14 +1157,13 @@ class LocalHeadlessClient:
 
         def sent_to(path_re):
             return path_re.search(final.path) and not path_re.search(urlparse(url).path)
-        # Documentation has folders named oauth2 and sso too, so that name alone is no login.
-        sign_on = sent_to(_SIGN_ON_PATH_RE)
-        if status == 401 or sent_to(_LOGIN_PATH_RE) or (sign_on and (final.query or status >= 400)):
+        perhaps_sign_on = sent_to(_SIGN_ON_PATH_RE)
+        if status == 401 or sent_to(_LOGIN_PATH_RE) or (perhaps_sign_on and (final.query or status >= 400)):
             raise NeedsLogin()
         if status >= 400:
             raise RuntimeError(f"local-headless: HTTP {status}")
         md = to_markdown(page)
-        if sign_on and len(re.findall(r"\w+", md)) <= BOT_CHECK_MAX_WORDS:
+        if perhaps_sign_on and len(re.findall(r"\w+", md)) <= BOT_CHECK_MAX_WORDS:
             raise NeedsLogin()
         if not md.strip():
             raise RuntimeError("local-headless returned empty markdown")
