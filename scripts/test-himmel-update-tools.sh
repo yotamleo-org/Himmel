@@ -74,8 +74,8 @@ mkdir -p "$STATE" "$BIN" || exit 1
 for t in alpha beta; do
     printf '#!/bin/sh\ncat "%s/%s"\n' "$STATE" "$t" > "$BIN/$t"
     # shellcheck disable=SC2016 # $STUB_LATEST must expand when the stub runs
-    printf '#!/bin/sh\necho "%s-up ran" >> "%s"\n[ -f "%s/%s.stdin" ] && cat >/dev/null\n[ -f "%s/%s.fail" ] && exit 1\nprintf "%%s\\n" "$STUB_LATEST" > "%s/%s"\n' \
-        "$t" "$LOG" "$STATE" "$t" "$STATE" "$t" "$STATE" "$t" > "$BIN/$t-up"
+    printf '#!/bin/sh\necho "%s-up ran" >> "%s"\n[ -f "%s/%s.stdin" ] && cat >/dev/null\n[ -f "%s/%s.fail" ] && exit 1\n[ -f "%s/%s.young" ] && { echo "eligible at 2027-01-05T00:00:00Z"; exit 5; }\nprintf "%%s\\n" "$STUB_LATEST" > "%s/%s"\n' \
+        "$t" "$LOG" "$STATE" "$t" "$STATE" "$t" "$STATE" "$t" "$STATE" "$t" > "$BIN/$t-up"
     chmod +x "$BIN/$t" "$BIN/$t-up"
 done
 
@@ -111,7 +111,7 @@ EOF
 }
 
 reset() {
-    rm -f "$STATE"/*.fail "$STATE"/*.stdin "$LOG"
+    rm -f "$STATE"/*.fail "$STATE"/*.stdin "$STATE"/*.young "$LOG"
     printf '%s\n' "$1" > "$STATE/alpha"
     printf '%s\n' "$2" > "$STATE/beta"
 }
@@ -166,6 +166,14 @@ check_has "beta still upgraded after alpha failed" 'beta .*updated' "$OUT"
 check_eq  "both upgrade commands ran" "alpha-up ran
 beta-up ran" "$(ran)"
 check_eq  "--only reports the failure in its exit code" 1 "$RC"
+
+echo "a release that is still too young is skipped, not failed"
+reset 1.0.0 1.0.0
+: > "$STATE/alpha.young"
+run --only tools
+check_has "alpha skipped row names the eligible time" 'alpha .*skipped.*eligible at 2027-01-05T00:00:00Z' "$OUT"
+check_has "beta still upgraded" 'beta .*updated' "$OUT"
+check_eq  "rc 0" 0 "$RC"
 
 echo "an upgrader that reads stdin does not swallow the remaining tools"
 write_registry true true
