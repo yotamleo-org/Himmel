@@ -18,7 +18,8 @@ Usage: thread-list.sh [one of]
   --record <threadId>          the record of one thread
   --working <userdata folder>  how many sessions a change of T3's settings would cut off, per instance
   --guard <userdata folder>    --working, but all 0 when the folder has no database
-  --open <userdata folder>     the threads that are not settled, per instance
+  --open <userdata folder>     the threads that are not settled or still work, per instance, also the
+                               one a live run started on
 
 A thread's state is running, waiting, blocked or settled; waitingOn is thread or reply while it waits, else null.
 A process belongs to a thread by its folder, T3's process registry or its session id; otherwise thread is null.
@@ -548,8 +549,8 @@ def every_thread(con):
     unfinished = ACTIVE + ("queued", "waiting")
     return con.execute(
         THREADS + "WHERE deleted_at IS NULL AND ((archived_at IS NULL AND " + UNSETTLED + ") OR thread_id IN "
-        "(SELECT thread_id FROM orchestration_v2_projection_runs WHERE status IN (" + ",".join("?" * len(unfinished)) + ")))",
-        unfinished).fetchall()
+        "(SELECT thread_id FROM orchestration_v2_projection_runs WHERE status IN (" + ",".join("?" * len(unfinished)) + "))) "
+        "ORDER BY updated_at DESC, thread_id", unfinished).fetchall()
 
 
 def census(con, rows):
@@ -743,12 +744,11 @@ def record(con, tid):
 
 def open_threads(con):
     out = {}
-    for tid, title, _, _, payload in con.execute(
-            THREADS + "WHERE deleted_at IS NULL AND archived_at IS NULL AND " + UNSETTLED + " ORDER BY updated_at DESC, thread_id"):
-        thread = json.loads(payload)
-        selection = thread.get("modelSelection") or {}
-        for name in {thread.get("providerInstanceId"), selection.get("instanceId") or selection.get("provider")} - {None, ""}:
-            out.setdefault(name, []).append("%s (%s)" % (title, tid))
+    rows = every_thread(con)
+    for t, (tid, _, _, _, payload) in zip(census(con, rows), rows):
+        used = t["usedInstances"] if is_working(t) else used_instances(tid, json.loads(payload), [], [], [])[0]
+        for name in sorted({name for name, session in used if session == tid}):
+            out.setdefault(name, []).append("%s (%s)" % (t["title"], t["threadId"]))
     return {"instances": out}
 
 
