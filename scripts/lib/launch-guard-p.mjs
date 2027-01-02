@@ -110,7 +110,7 @@ async function adoptedCheck(dir) {
   chain.forEach((spec, i) => checkCoverage(spec, sharedEntries[i], matcherMatches));
   const scripts = wireLib(['--print-hook-set']).map((e) => e.script);
   const needed = [
-    ...scripts.map((s) => join(dir, s)),
+    ...[...scripts, ...wireLib(['--print-starter-files'])].map((s) => join(dir, s)),
     ...[...scripts, 'scripts/hooks/guardrail-skip-in-himmel.js'].map((s) => join(anchor, s)),
   ];
   for (const script of needed) {

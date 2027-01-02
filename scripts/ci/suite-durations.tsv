@@ -1421,7 +1421,6 @@ scripts/handover/chief-kit/test-ready-check-ledger-differential.sh	52
 scripts/handover/chief-kit/test-ready-check-live.sh	67
 scripts/handover/chief-kit/test-ready-check-fetch.sh	23
 scripts/handover/chief-kit/test-red-main-postmortem.sh	11
-scripts/handover/chief-kit/test-sign-launch.sh	14
 scripts/handover/chief-kit/test-silent-worker-act.sh	13
 scripts/handover/chief-kit/test-stop-worker-processes.sh	10
 scripts/handover/chief-kit/test-tick-cpu-caches.sh	74
@@ -1436,7 +1435,6 @@ scripts/handover/chief-kit/test-worker-token.sh	92
 scripts/handover/chief-kit/test-write-verdict-t3.sh	11
 scripts/handover/test-compact-restore.sh	21
 scripts/handover/test-merge-on-green-interaction.sh	107
-scripts/handover/test-pr-merge-bitbucket.sh	15
 scripts/handover/test-workflow-chain-e2e.sh	23
 scripts/himmelctl/test/test-adopt-guard-optin.sh	292
 scripts/himmelctl/test/test-adopt-shared-file-clean.sh	105

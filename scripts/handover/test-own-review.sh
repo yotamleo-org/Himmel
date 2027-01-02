@@ -5,7 +5,7 @@ root="$(cd "$(dirname "$0")/../.." && pwd)" || exit 1
 # shellcheck source=../lib/fixture-tempdir.sh
 # shellcheck disable=SC1091
 . "$root/scripts/lib/fixture-tempdir.sh" || exit 1
-tmp="$(cd "$(mktemp -d -t own-review.XXXXXX)" && pwd -P)" || exit 1
+tmp="$(mktemp -d -t own-review.XXXXXX)" && tmp="$(cd "$tmp" && pwd -P)" || exit 1
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/p" && fixture_enter_git_init_dir "$tmp/p" || exit 1
 git init -q -b main . && git config user.name t && git config user.email t@t || exit 1
