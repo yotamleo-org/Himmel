@@ -52,7 +52,7 @@ Enter your Jira details on the Secrets tile under **Jira · where tickets live**
 The Secrets tile starts with an Account step. On a fresh install it creates the login the always-on UI asks
 for: a user name and a password of at least 8 characters, kept only as a hash. It does this once, from an
 ad-hoc `himmelctl ui` or the UI `himmelctl install` starts. The always-on service cannot create it, and a
-login that is already set changes only with `--set-login` in your own terminal. A login file the page
+login that is already set changes only with `--set-login` in your own terminal, T3 Code's included. A login file the page
 cannot read (a symlink, not mode 600, or malformed) is left as it is, and the page sends you to
 `--set-login` too.
 

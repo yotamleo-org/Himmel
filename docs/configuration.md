@@ -556,7 +556,7 @@ loop; run a long wait with `run_in_background`.
 comes from, and what each setting of `himmel.conf` does; `config get`, `config set` and `config reset` work on one path.
 `himmelctl config help` lists every choice of the project you are in, with its
 values. The Configure page saves the same choices under **Project settings**. A
-path marked protected is changed only from your own terminal: a command run by
+path marked protected is changed only from your own terminal, T3 Code's included: a command run by
 an agent session is refused, and so is one typed behind a `!` prefix. Anything
 not under an unprotected path below is protected.
 

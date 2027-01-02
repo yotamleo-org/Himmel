@@ -47,15 +47,12 @@ case "$*" in
     *) exit 1 ;;
 esac
 EOF
-cat > "$WORK/classify" <<'EOF'
-#!/usr/bin/env bash
-for k in "$@"; do printf '%s\tLOCAL-NATIVE\tstub\n' "$k"; done
-EOF
-chmod +x "$WORK/gh" "$WORK/classify"
+MIRROR_JIRA="$HERE/fixtures/jira-from-mirror.sh"
+chmod +x "$WORK/gh"
 export PR_ROWS="$WORK/prs.tsv"
 printf '7\tfeat: [%s-901] a parked slice\tfeat/x\tfalse\t2026-11-01T00:00:00Z\n8\tchore: no key at all\tchore/y\tfalse\t2026-11-01T00:00:00Z\n' "$KP" > "$PR_ROWS"
 
-run() { NEXT_DISPATCH_MIRROR="$M" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify" bash "$SUT" --classify "$@" 2>/dev/null; }
+run() { NEXT_DISPATCH_MIRROR="$M" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_JIRA_CMD="$MIRROR_JIRA" bash "$SUT" "$@" 2>/dev/null; }
 pool() { run --priority-pool-only --owners "$KP-900 $KP-901" "$@"; }
 budget() { printf '%s\n' "$1" | grep '^# pool-budget' || true; }
 rows() { printf '%s\n' "$1" | grep -v '^#' || true; }
