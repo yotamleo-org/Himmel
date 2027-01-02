@@ -1,8 +1,7 @@
 #!/usr/bin/env node
 // Turns the limits of one Telegram bot run into a Codex home of its own, for dispatch-codex-exec.sh --bot-limits.
 // Usage: bot-limits.mjs cwd <limits.json> | home <limits.json> <the user's Codex home> <new empty home> <Codex's program folder> [<more closed path>]...
-// limits.json: {"cwd": folder, "closed": [paths], "write": [paths], "hosts": [names]}. "home" prints each closed path
-// and reads the approved checks ("<check> <hash>" per line) from its input.
+// limits.json: {"cwd": folder, "closed": [paths], "write": [paths], "hosts": [names]}. "home" reads "<check> <approved hash>" lines and prints each closed path.
 import { existsSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 

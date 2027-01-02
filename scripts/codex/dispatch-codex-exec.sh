@@ -268,7 +268,6 @@ if [ "${#EXEC_TIMEOUT}" -gt 6 ] || [ "$EXEC_TIMEOUT" -gt 86400 ]; then
     exit 2
 fi
 
-# --bot-limits takes its limits from its caller, so only the Telegram bridge may call it: an agent could name wider limits than its own.
 _refuse_agent_session() {
     local found
     if [ "${HIMMEL_BRIDGE_SESSION:-}" != 1 ] || [ -n "${CLAUDECODE:-}${CLAUDE_CODE_SESSION_ID:-}${CODEX_THREAD_ID:-}${HIMMEL_CONSOLE_LEG:-}" ]; then
@@ -400,8 +399,6 @@ _hook_trust_check() {
     _hooks_trusted "$hooks_json" "$cfg" "$primary"
 }
 
-# _hooks_trusted <hooks.json> <config.toml> <prefix>...: 0 when every check is approved and unchanged. A prefix is a
-# checkout, or "file:<path>" for a hooks.json outside one; then each check and its approval is printed.
 _hooks_trusted() {
     # shellcheck disable=SC2016 # JS source, no shell expansion intended
     node -e '
