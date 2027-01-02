@@ -26,14 +26,14 @@ done
 echo "== not-ready.sh on a capped pass (what the status page shows)"
 w="$(mktemp -d "${TMPDIR:?}/ev-12984.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
-mkdir -p "$w/mirror/HIMMEL" "$w/state" "$w/specs"
+mkdir -p "$w/mirror/HIMMEL" "$w/state"
 printf '# chief\n\n## Live state\n' > "$w/doc.md"
 printf '%s-8020\n' HIMMEL > "$w/keys"
 snap="$w/state/tick-pool-$(printf '%s\n%s' "$w/doc.md" "$w/mirror" | cksum | cut -d' ' -f1)"
 printf '# pool-timeout POOL-TIMEOUT next-dispatchable ran past cap=300s nothing-was-judged 2026-11-28T04:18:00Z\n' > "$snap.rows"
 printf 'timeout\n' > "$snap.fp"
 nr="$(HIMMEL_TEST_FIXTURE=1 NOT_READY_STATE_DIR="$w/state" NOT_READY_PRIMARY="$w" \
-    bash scripts/handover/chief-kit/not-ready.sh --doc "$w/doc.md" --keys "$w/keys" --version v1.1.3 --mirror "$w/mirror" --specs "$w/specs" 2>&1)"
+    bash scripts/handover/chief-kit/not-ready.sh --doc "$w/doc.md" --keys "$w/keys" --version v1.1.3 --mirror "$w/mirror" 2>&1)"
 printf '%s\n' "$nr" | sed -n '1,2p'
 printf '%s\n' "$nr" | grep -qF 'banner=# pool-timeout POOL-TIMEOUT next-dispatchable ran past cap=300s' || bad="$bad [not-ready banner]"
 
