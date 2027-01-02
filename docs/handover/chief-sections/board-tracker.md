@@ -15,7 +15,7 @@ Read on demand from `chief-template.md` step 12. `<kit>` is the kit path in step
 
     **The board json.** `board.mjs --doc <chief doc> [--workers "<worker doc> ..."] [--repo <dir>]` writes
     `<doc stem>.board.json`; `--json <path>` writes it elsewhere and `--changed` prints `CHANGED <path>` or
-    `UNCHANGED <path>` (the callers `verdict-go.sh` and `wrap-merged.sh` use it). Its timer: `board.mjs` asks
+    `UNCHANGED <path>` (the caller `wrap-merged.sh` uses it). Its timer: `board.mjs` asks
     tick.sh for its fast mode (`TICK_FAST=1`, which skips the worktree sweep, queue latency, the rm queue,
     leaks, versionless-done and vmismatch, and changes no board-fp input). It holds:
     - `needs_you`: each item has a verb (`go`, `unblock`, `decide` or `act`); a
