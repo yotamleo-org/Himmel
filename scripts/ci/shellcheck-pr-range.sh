@@ -73,10 +73,10 @@ subset=""
 serial_sweep() {
   if [ -n "$subset" ]; then
     set -o pipefail
-    printf '%s\n' "$subset" | tr '\n' '\0' | xargs -0 pre-commit run shellcheck --show-diff-on-failure --files
+    printf '%s\n' "$subset" | tr '\n' '\0' | xargs -0 pre-commit run shellcheck --show-diff-on-failure --hook-stage manual --files
     exit $?
   fi
-  exec pre-commit run shellcheck --all-files --show-diff-on-failure
+  exec pre-commit run shellcheck --all-files --show-diff-on-failure --hook-stage manual
 }
 shell_typed() {
   local py pc sb a b cands=""
@@ -354,7 +354,7 @@ sweep_lint() {
   [ "$nobins" = 0 ] || { stage_t sweep_lint; return 0; }
   for i in "$sd"/bin.*; do
     k=${i##*/bin.}
-    ( set -o pipefail; tb=$SECONDS; { cat "$i"; [ ! -f "$sd/fill.$k" ] || cat "$sd/fill.$k"; } | tr '\n' '\0' | xargs -0 pre-commit run shellcheck --show-diff-on-failure --files > "$i.out" 2>&1; echo $? > "$i.rc"; echo "shellcheck-pr-range: bin $k took $((SECONDS - tb))s over $(wc -l < "$i" | tr -d " ") inputs" >&2 ) &
+    ( set -o pipefail; tb=$SECONDS; { cat "$i"; [ ! -f "$sd/fill.$k" ] || cat "$sd/fill.$k"; } | tr '\n' '\0' | xargs -0 pre-commit run shellcheck --show-diff-on-failure --hook-stage manual --files > "$i.out" 2>&1; echo $? > "$i.rc"; echo "shellcheck-pr-range: bin $k took $((SECONDS - tb))s over $(wc -l < "$i" | tr -d " ") inputs" >&2 ) &
     running=$((running + 1))
     [ "$running" -lt "$jobs" ] || { wait; running=0; }
   done

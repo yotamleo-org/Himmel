@@ -53,7 +53,6 @@ Map of the main pages under `docs/`. New here? Start at **[getting-started.md](g
 - [troubleshooting.md](troubleshooting.md) — something is wrong: three steps, then the messages himmel can show, why they appear, and what to do.
 - [cadences.md](cadences.md) — every recurring job you can schedule: what it does, when the wizard offers it, how to schedule it, read its status and remove it.
 - [launchers.md](launchers.md) — the `claude-openrouter` and `claude-deepseek` launchers, their gates and exit codes.
-- [himmel-bus.md](himmel-bus.md) — **early.** The local session-to-session message bus: CLI, MCP tools, identity, delivery guarantees.
 - [jarvis-subsystems.md](jarvis-subsystems.md) — adopter usage map of the optional agentic-OS subsystems (the web pages, a chief with its workers, the usage gauge, the status line).
 - [operator-conventions.md](operator-conventions.md) — durable operator working-habits.
 - [contributing.md](contributing.md) — the contribution workflow.

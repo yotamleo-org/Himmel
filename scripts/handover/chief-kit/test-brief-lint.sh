@@ -440,12 +440,18 @@ if (a[0] === 'mirror') {
 } else { console.error('stub jira: unknown command ' + a.join(' ')); process.exit(2); }
 STUBEOF
 cat > "$HL/holder.py" <<'HOLDEOF'
-import fcntl, sys, time
+import fcntl, os, sys, time
 lock, ready, cursor = sys.argv[1], sys.argv[2], sys.argv[3]
 f = open(lock, 'a')
 fcntl.flock(f, fcntl.LOCK_EX)
 open(ready, 'w').write('1')
 if cursor != '-':
+    first_look = 'mirror --status --json ' + os.path.dirname(cursor) + '\n'
+    for _ in range(600):
+        if first_look in open(sys.argv[4]).read():
+            break
+        time.sleep(0.1)
+    open(ready, 'w').write(str(int(time.time())))
     time.sleep(2)
     open(cursor, 'w').write('{"lastSync":"2026-11-26T16:33:57.000Z","total":1,"project":"QQQ"}\n')
 time.sleep(60)
@@ -594,11 +600,10 @@ hl_lint m14 bash "$LINT" "$tmp/hl_mixed.md"
     && ok "BL14 two prefixes on one root are not healed" || bad "BL14 rc=$rc: $err"
 
 hl_mirror m15 "$HL_INC"
-python3 -I "$HL/holder.py" "$HL/m15.lock" "$HL/m15.ready" "$HL/m15/.cursor.json" & hold15=$!
+python3 -I "$HL/holder.py" "$HL/m15.lock" "$HL/m15.ready" "$HL/m15/.cursor.json" "$HLLOG" & hold15=$!
 for _ in 1 2 3 4 5 6 7 8 9 10; do [ -e "$HL/m15.ready" ] && break; sleep 0.5; done
-t0=$SECONDS
 hl_lint m15 BRIEF_LINT_HEAL_BUDGET=10 bash "$LINT" "$tmp/hl_brief.md"
-took=$((SECONDS - t0))
+took=$(($(date +%s) - $(cat "$HL/m15.ready")))
 kill "$hold15" 2>/dev/null; wait "$hold15" 2>/dev/null
 { [ "$rc" -eq 0 ] && [ "$took" -lt 8 ] && [ "$(hl_n 'mirror --repair')" -eq 0 ] && grep -Fq 'was healed by another run' <<< "$err"; } \
     && ok "BL15 a launch during a focus-refresh-shaped sync waits for it and passes" || bad "BL15 rc=$rc took=$took: $err"

@@ -57,7 +57,7 @@ resolve_version() {
     _p="$1"
     version_manifest_path "$_p" || return 1
     [ "$(git ls-files -u -- "$_p" | awk '{print $1 " " $3}' | sort | tr '\n' ' ')" = "100644 1 100644 2 100644 3 " ] || return 1
-    rm -f "$W"/*
+    rm -f "${W:?}"/*
     git show ":1:$_p" > "$W/base" 2>/dev/null && git show ":2:$_p" > "$W/branch" 2>/dev/null \
         && git show ":3:$_p" > "$W/main" 2>/dev/null || return 1
     _vb="$(plugin_version "$W/base")" && _vbr="$(plugin_version "$W/branch")" && _vm="$(plugin_version "$W/main")" || return 1

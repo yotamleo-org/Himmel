@@ -10,8 +10,8 @@
 #   K2  every job names the same default ref, pinned by digest
 #   K7  that ref is the rebuilt CI image digest
 #   K3  the image expression is EVALUATED (python3 translation of the GitHub
-#       expression subset): push, schedule, dispatch and a same-repo PR get the
-#       image or the vars.CI_IMAGE override; a fork PR, a dependabot[bot] run
+#       expression subset): push, schedule, dispatch and a same-repo PR, a
+#       dependabot[bot] one too, get the image or the vars.CI_IMAGE override; a fork PR
 #       and a shell-unit shard on a self-hosted route get '' (the host path)
 #   K4  the old `<fork> && '' || <image>` form lets a fork through ('' is
 #       falsy); the evaluator must see that, so K3 is not vacuous
@@ -35,7 +35,7 @@ bad() { echo "FAIL - $1" >&2; fails=$((fails + 1)); }
 JOBS="ci-quick lint lanes-and-trust-suites hook-lib-suites observability-and-himmelctl-suites bun-suites security-scan shell-unit-shard"
 PRIVILEGED="ci-quick shell-unit-shard"
 SELF_HOSTED="shell-unit-shard"
-FORK="github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]'"
+FORK="github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository"
 ROUTES=" || vars.HIMMEL_VM_RUNNER == 'on' || vars.CI_GCP == 'on'"
 REF_RE='^ghcr\.io/yotamleo-org/himmel-ci@sha256:[0-9a-f]{64}$'
 
@@ -143,8 +143,8 @@ for j in $JOBS; do
   chk "vars.CI_IMAGE overrides the default"      "$O"   pull_request      yotamleo-org/Himmel yotamleo "$O" "" ""
   chk "fork PR runs on the host"                 ""     pull_request      someone/Himmel      someone  "" "" ""
   chk "fork PR ignores vars.CI_IMAGE"            ""     pull_request      someone/Himmel      someone  "$O" "" ""
-  chk "dependabot[bot] PR runs on the host"      ""     pull_request      yotamleo-org/Himmel 'dependabot[bot]' "" "" ""
-  chk "dependabot[bot] push runs on the host"    ""     push              ""                  'dependabot[bot]' "" "" ""
+  chk "dependabot[bot] PR gets the image"        "$ref" pull_request      yotamleo-org/Himmel 'dependabot[bot]' "" "" ""
+  chk "dependabot[bot] push gets the image"      "$ref" push              ""                  'dependabot[bot]' "" "" ""
   if in_list "$j" "$SELF_HOSTED"; then
     chk "HIMMEL_VM_RUNNER on runs on the host"   ""     pull_request      yotamleo-org/Himmel yotamleo "" on ""
     chk "CI_GCP on runs on the host"             ""     workflow_dispatch ""                  yotamleo "" "" on

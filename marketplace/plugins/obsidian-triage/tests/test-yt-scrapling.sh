@@ -186,7 +186,7 @@ assert "control: captions present, no speech-to-text" "0 yt-dlp-captions" \
   "$(python3 "$tmp/stt.py" "$TOOLS_DIR/yt-watch.py" "$tmp/429.json" "$tmp/ev2")"
 
 mkdir -p "$tmp/tools/node_modules/js-yaml"
-cp -r "$TOOLS_DIR/playwright-crawl-youtube.mjs" "$TOOLS_DIR/fxtwitter-enrich.mjs" "$TOOLS_DIR/lib" "$tmp/tools/"
+cp -R "$TOOLS_DIR/playwright-crawl-youtube.mjs" "$TOOLS_DIR/fxtwitter-enrich.mjs" "$TOOLS_DIR/lib" "$tmp/tools/"
 echo '{"name":"js-yaml","version":"0.0.0","type":"module","main":"index.js"}' >"$tmp/tools/node_modules/js-yaml/package.json"
 echo 'export function load(s) { return s; } export default { load };' >"$tmp/tools/node_modules/js-yaml/index.js"
 CRAWL="$tmp/tools/playwright-crawl-youtube.mjs"

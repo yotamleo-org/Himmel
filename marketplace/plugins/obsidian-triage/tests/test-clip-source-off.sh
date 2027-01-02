@@ -57,7 +57,7 @@ send_off() {
 }
 send_off x https://x.com/a/status/111 "posts on X are switched off"
 send_off reddit https://old.reddit.com/r/a/comments/1 "Reddit is switched off"
-send_off repos https://bitbucket.org/a/b "GitHub and Bitbucket are switched off"
+send_off repos https://github.com/a/b "GitHub is switched off"
 send_off telegram https://example.com/post "clips from Telegram are switched off"
 send_off all "a note without a link" "clips are switched off"
 
@@ -86,7 +86,7 @@ out="$(node "$TOOLS/fxtwitter-enrich.mjs" --vault "$V" 2>&1)"
 assert "the post is not read" "0 yes" "$(fetched) $(has "posts on X are switched off" "$out")"
 out="$(python3 -IB "$TOOLS/harvest-clip-body-batch.py" "$V" 2>&1)"; rc=$?
 assert "the nightly run ends well" 0 "$rc"
-for w in "post.md -- skipped (left alone): posts on X" "repo.md -- skipped (left alone): GitHub and Bitbucket" "sent.md -- skipped (left alone): clips from Telegram"; do
+for w in "post.md -- skipped (left alone): posts on X" "repo.md -- skipped (left alone): GitHub" "sent.md -- skipped (left alone): clips from Telegram"; do
   assert "it names $w" yes "$(has "$w" "$out")"
 done
 assert "no note is changed" "$before" "$(sum)"
@@ -94,7 +94,7 @@ out="$(python3 -IB "$TOOLS/x-media-fetch.py" "$V" --live 2>&1)"; rc=$?
 assert "no media is fetched" "0 yes" "$rc $(has "posts on X are switched off" "$out")"
 printf '[{"repo": "a/b"}]\n' > "$V/.harvest-body-repos.jsonl"
 out="$(GH_BIN="$tmp/bin/gh" python3 -IB "$TOOLS/ingest-clip-repos.py" "$V" 2>&1)"
-assert "no project is looked up" "0 yes" "$(fetched) $(has '"off": "GitHub and Bitbucket are switched off"' "$out")"
+assert "no project is looked up" "0 yes" "$(fetched) $(has '"off": "GitHub is switched off"' "$out")"
 
 echo "blogs"
 vault blogs '{"sources": {"all": false}}'
@@ -103,7 +103,7 @@ out="$(node "$TOOLS/feed-clip.mjs" --vault "$V" --feeds "$tmp/feeds.txt" 2>&1)";
 assert "no blog is read while clips are off" "0 yes" "$rc $(has "clips are switched off" "$out")"
 vault releases '{"sources": {"repos": false}}'
 out="$(node "$TOOLS/feed-clip.mjs" --vault "$V" --feeds "$tmp/feeds.txt" 2>&1)"; rc=$?
-assert "a feed on a site that is off is not read" "0 yes yes" "$rc $(has "Releases: GitHub and Bitbucket are switched off" "$out") $(has "0 of 0 feeds read" "$out")"
+assert "a feed on a site that is off is not read" "0 yes yes" "$rc $(has "Releases: GitHub is switched off" "$out") $(has "0 of 0 feeds read" "$out")"
 
 echo "a YouTube clip"
 vault video '{"sources": {"browser": false}}'

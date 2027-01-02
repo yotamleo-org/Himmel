@@ -51,7 +51,7 @@ Both use the same dry-run box. Enter your Jira details on the Secrets tile under
 The Secrets tile starts with an Account step. On a fresh install it creates the login the always-on UI asks
 for: a user name and a password of at least 8 characters, kept only as a hash. It does this once, from an
 ad-hoc `himmelctl ui` or the UI `himmelctl install` starts. The always-on service cannot create it, and a
-login that is already set changes only with `--set-login` in your own terminal. A login file the page
+login that is already set changes only with `--set-login` in your own terminal, T3 Code's included. A login file the page
 cannot read (a symlink, not mode 600, or malformed) is left as it is, and the page sends you to
 `--set-login` too.
 
@@ -69,7 +69,7 @@ On the Project scope tile, open **Folders: handover notes and the luna vault**. 
 **luna vault path** fields are prefilled from
 `~/.himmel/himmel.conf` (or marked `not set yet`). Select **preview** to see a dry run before you
 confirm. The vault path must be a folder that exists. **Source code host** shows the detected host
-(GitHub, Bitbucket, local git with no host, or none). To change it, set `FORGE` or `git config himmel.forge`
+(GitHub, local git with no host, or none). To change it, set `FORGE` or `git config himmel.forge`
 in the terminal. **Plugin set** and **Auto-ship steps** are on this tile.
 **Models and tools for handed-out work** is on the Review tile.
 
@@ -338,6 +338,10 @@ line under the heading gives the age of the Jira copy. The page does not wait fo
 when neither has a recent answer it shows the rest, says which of the two is still being read, puts a dash on every
 number that depends on it (with a step picked that is still being read, the groups of the list and **Show more** give no
 count either), and asks again after two seconds.
+
+Most people see the Status page without the part that is only for the operator of an install: no **Needs you** and no bell, no
+promises, no owed proofs and no Fleet health. The server leaves these out of its answer, and Breakdown starts from the epics and areas.
+`himmelctl config set status.operatorView on` switches the operator's part on; not set means off.
 
 **Needs you** (`#/status?view=needs`) shows your own list where the state database holds it: every point in its order,
 with its number, under its heading, and each line to run with a **Copy** button. A line whose end is
