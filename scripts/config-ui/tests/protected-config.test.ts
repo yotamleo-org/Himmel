@@ -83,27 +83,41 @@ test("a server that an agent started refuses also with the password", async () =
   const r = await b.save({ path: PATH, value: 2, seen: 3, password: b.password });
   expect(r.status).toBe(403);
   expect((await r.json()).error).toContain("operator-only");
+  expect((await b.save({ path: PATH, value: 3, seen: 3, password: b.password })).status).toBe(403);
   expect(bytes()).toBe(before);
 });
 
-test("a setting that asks for a yes is explained first, also through the section above it", async () => {
-  const b = boot(), before = bytes(), password = b.password, list = sections(), kept = [...list];
-  const asks = [PATH, "telegram.project"].map((path) => ({ path, protected: true, confirm: true, explanation: `what ${path} opens` }));
-  list.splice(0, list.length, ...asks, ...kept.filter((s: { path: string }) => s.path !== "telegram.project"));
+function asksFirst(path: string) {
+  const list = sections(), kept = [...list];
+  list.splice(0, list.length, { path, protected: true, confirm: true, explanation: `what ${path} opens` }, ...kept.filter((s: { path: string }) => s.path !== path));
+  return () => list.splice(0, list.length, ...kept);
+}
+
+test("a setting that asks for a yes is explained first, and removing it asks nothing", async () => {
+  const b = boot(), before = bytes(), change = { path: PATH, value: 2, seen: 3, password: b.password }, undo = asksFirst(PATH);
   try {
-    const one = { path: PATH, value: 2, seen: 3, password }, above = { path: "telegram", value: { project: "/work/shop" }, seen: null, password };
-    for (const [change, path] of [[one, PATH], [above, "telegram.project"]] as const) {
-      for (const more of [{}, { confirmed: "yes" }]) {
-        const r = await b.save({ ...change, ...more });
-        expect({ status: r.status, confirm: (await r.json()).confirm }).toEqual({ status: 428, confirm: [{ path, explanation: `what ${path} opens` }] });
-      }
-    }
+    const r = await b.save(change);
+    expect({ status: r.status, confirm: (await r.json()).confirm }).toEqual({ status: 428, confirm: [{ path: PATH, explanation: `what ${PATH} opens` }] });
     expect(bytes()).toBe(before);
-    expect((await b.save({ ...one, confirmed: true })).status).toBe(200);
-    expect((await b.save({ ...above, confirmed: true })).status).toBe(200);
-    expect([doc().policy.limits.fleetCap, doc().telegram.project]).toEqual([2, "/work/shop"]);
-    expect((await b.save({ path: PATH, value: null, seen: 2, password })).status).toBe(200);
-  } finally { list.splice(0, list.length, ...kept); }
+    expect((await b.save({ ...change, confirmed: true })).status).toBe(200);
+    expect((await b.save({ ...change, value: null, seen: 2 })).status).toBe(200);
+  } finally { undo(); }
+  const undoGroup = asksFirst("policy.limits");
+  try {
+    const r = await b.save({ ...change, seen: null });
+    expect({ status: r.status, confirm: (await r.json()).confirm }).toEqual({ status: 428, confirm: [{ path: "policy.limits", explanation: "what policy.limits opens" }] });
+  } finally { undoGroup(); }
+});
+
+test("the yes is asked also when the change comes through the section above, and only true is a yes", async () => {
+  const b = boot(), before = bytes(), change = { path: "telegram", value: { project: "/work/shop" }, seen: null, password: b.password }, undo = asksFirst("telegram.project");
+  try {
+    const r = await b.save({ ...change, confirmed: "yes" });
+    expect({ status: r.status, confirm: (await r.json()).confirm }).toEqual({ status: 428, confirm: [{ path: "telegram.project", explanation: "what telegram.project opens" }] });
+    expect(bytes()).toBe(before);
+    expect((await b.save({ ...change, confirmed: true })).status).toBe(200);
+    expect(doc().telegram.project).toBe("/work/shop");
+  } finally { undo(); }
 });
 
 test("a setting that was changed meanwhile is not overwritten", async () => {

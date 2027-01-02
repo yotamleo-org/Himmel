@@ -594,6 +594,7 @@ own_file, mod.__file__ = mod.__file__, str(checkout / "a/b/c/d/tool.py")
 base = {"PATH": os.environ["PATH"]}
 check("the Firecrawl key himmel keeps is used", mod.with_saved_key(base)["FIRECRAWL_API_KEY"] == "saved=key")
 check("a Firecrawl key in the environment wins", mod.with_saved_key({**base, "FIRECRAWL_API_KEY": "own"})["FIRECRAWL_API_KEY"] == "own")
+check("another server never gets the saved Firecrawl key", "FIRECRAWL_API_KEY" not in mod.with_saved_key({**base, "FIRECRAWL_BASE_URL": "https://fc.example"}))
 mod.__file__ = own_file
 
 log = []

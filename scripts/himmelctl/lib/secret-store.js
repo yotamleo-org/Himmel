@@ -166,6 +166,8 @@ function fileWrite(name, value, ctx) {
   const file = e && storeFile(legacyStore(e), ctx);
   if (!file) refuse('secret has no writable file store (card entry)');
   const held = value === null && usable(keyringValue(e, ctx));
+  const lib = value === null && !held && keyringStored(e, ctx) && keyringLib();
+  if (lib && lib.keyringLocked(ctx.himmelRoot, ctx.env)) refuse('the OS keyring is locked and may hold this key too; unlock it, then retry');
   if (held && !putKeyring(name, null, ctx)) refuse('the OS keyring holds this key and is locked; unlock it, then retry');
   if (value !== null && keyringStored(e, ctx) && putKeyring(name, value, ctx)) {
     if (bridgeKeyOf(e, ctx)) fileEdit(name, null, file, ctx);

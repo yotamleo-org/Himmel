@@ -610,11 +610,11 @@ function scrapeDenyList(env) {
   return names;
 }
 
-/** env plus the Firecrawl key himmel keeps (scripts/lib/himmel-secrets); a key in env wins. */
+/** env plus the Firecrawl key himmel keeps (scripts/lib/himmel-secrets); a key in env wins, and a server of your own gets only that one. */
 export function withSavedKey(env, here = fileURLToPath(new URL("../../../../../", import.meta.url))) {
   const name = "FIRECRAWL_API_KEY";
   const root = [here, env.HIMMEL_REPO].find((r) => r && existsSync(join(r, "scripts/lib/himmel-secrets")));
-  if (env[name] || !root) return env;
+  if (env[name] || (env.FIRECRAWL_BASE_URL || "").trim() || !root) return env;
   const r = spawnSync("bash", [join(root, "scripts/lib/himmel-secrets"), "get", "--root", root, name], { env, encoding: "utf8", timeout: 10_000 });
   return { ...env, [name]: (r.stdout || "").trim().replace(/^[^=]*=?/, "") };
 }
