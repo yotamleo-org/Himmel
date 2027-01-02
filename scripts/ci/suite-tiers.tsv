@@ -192,7 +192,6 @@ scripts/codex/test-reap-mcp-fleet.sh	local	behaviour suite, 0 catches in the 400
 scripts/codex/test-sanitize-plugin-hooks.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/codex/test-startup-health.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/config-ui/tests/test-status-page-flow.sh	flow	flow:status-page
-scripts/config-ui/tests/test-workers.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/chief/test-base-status.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/chief/test-sweep-cr-threads.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/copilot/test-dispatch-copilot.sh	local	behaviour suite, 0 catches in the 400-PR audit window

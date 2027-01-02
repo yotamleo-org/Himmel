@@ -2,6 +2,7 @@
 # Promise: a clip source the user switched off in <vault>/.clip-settings.json is neither saved nor fetched, and without that file nothing changes
 # Tests: marketplace/plugins/obsidian-triage/tools/lib/clip-settings.mjs, marketplace/plugins/obsidian-triage/tools/lib/clip_settings.py
 set -u -o pipefail
+export HARVEST_PAGE_LOOK=off
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TOOLS="$(cd "$SCRIPT_DIR/../tools" && pwd)"

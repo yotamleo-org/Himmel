@@ -25,6 +25,9 @@ done
 
 node "$LISTING" --json >"$TMP/live.json" 2>"$TMP/live.err"
 eq "listing: the live inventory renders" "$?" "0"
+ln -s "$REPO" "$TMP/linked"
+node "$TMP/linked/scripts/eval/routing/listing.mjs" --json >"$TMP/linked.json"
+eq "listing: a start through a linked folder prints the same" "$(cmp "$TMP/live.json" "$TMP/linked.json" 2>&1 && echo same)" "same"
 eq "listing: owned skill, plugin skill, agent and MCP tool are listed" "$(python3 -c 'import json,sys
 n={e["name"] for e in json.load(open(sys.argv[1]))["entries"]}
 print(all(x in n for x in ("check-ci","himmel-ops:pr-check","judge","mcp__qmd__query")))' "$TMP/live.json")" "True"

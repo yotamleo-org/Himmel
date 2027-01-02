@@ -44,7 +44,7 @@ STUB
 chmod +x "$scratch/gh"
 for row in 108000:false:OK 108001:false:WARN 111600:false:WARN :false:WARN :true:INFO :unknown:INFO; do
     IFS=: read -r age fork level <<< "$row"
-    out=$(AGE="$age" FORK="$fork" HIMMEL_DOCTOR_GH="$scratch/gh" bash scripts/himmel-doctor.sh --root "$repo" --only C150 2>&1)
+    out=$(AGE="$age" FORK="$fork" HIMMEL_DOCTOR_GH="$scratch/gh" HIMMEL_DOCTOR_STATE_DIR="$scratch/doctor" bash scripts/himmel-doctor.sh --root "$repo" --only C150 2>&1)
     if grep -Eq "^$level.*C150-proofs-night" <<< "$out"; then echo "ok   nightly age $row"; else echo "FAIL nightly age $row: $out"; fail=1; fi
 done
 exit "$fail"

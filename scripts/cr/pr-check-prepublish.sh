@@ -93,7 +93,8 @@ fail() {
     esac
 }
 pass() { printf 'PASS %s\n' "$1"; }
-tmp=$(tmpdir) || die "no scratch directory"
+tmp=$(tmpdir) && mkfifo "$tmp/tick" || die "no scratch directory"
+rest() { read -r -t 1 <> "$tmp/tick" || :; }
 # shellcheck disable=SC2329
 cleanup() {
     if [ -n "$machine_pid" ]; then kill "$machine_pid" 2> /dev/null; fi
@@ -315,7 +316,7 @@ github_runs() {
 end_machine() {
     local n=0
     kill "$machine_pid" 2> /dev/null
-    while kill -0 "$machine_pid" 2> /dev/null && [ "$n" -lt 10 ]; do sleep 1; n=$((n + 1)); done
+    while kill -0 "$machine_pid" 2> /dev/null && [ "$n" -lt 10 ]; do rest; n=$((n + 1)); done
     kill -KILL "$machine_pid" 2> /dev/null
     wait "$machine_pid" 2> /dev/null
     machine_pid=""
@@ -344,7 +345,7 @@ run_tests() {
             no_answer "$why ($(tail -n 1 "$tmp/machine" | cut -c1-200))"
             return
         fi
-        sleep 1
+        rest
         waited=$((waited + 1))
     done
     wait "$machine_pid" || rc=$?
