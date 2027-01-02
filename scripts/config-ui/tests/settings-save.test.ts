@@ -34,13 +34,17 @@ function boot(origin = "https://github.com/someone/game.git", opts: Record<strin
 }
 const row = (j: Record<string, any>, path: string) => j.rows.find((r: any) => r.path === path);
 
-test("the settings of a project come with their words, and Save writes them into that project", async () => {
+test("the settings of a project come with their words and what holds while nobody chose", async () => {
   const h = boot();
   const first = (await h.ask()).j;
   expect(row(first, "commit.tracker").page.options.map((o: any) => o.label)).toEqual(["Jira", "GitHub issues", "A local list", "No tickets"]);
   expect(row(first, "commit.conventional").choice).toBeNull();
   expect(row(first, "commit.conventional").page.default).toBe("on");
   expect(row(first, "commit.ticketIdRequired").page.default).toBe("off");
+});
+
+test("Save writes the choices into that project, not into the computer's settings", async () => {
+  const h = boot();
   const r = await h.save({ set: { "commit.conventional": "off", "commit.tracker": "github" } });
   expect(r.status).toBe(200);
   expect(r.j.results).toEqual([{ path: "commit.tracker", ok: true }, { path: "commit.conventional", ok: true }]);
@@ -50,20 +54,30 @@ test("the settings of a project come with their words, and Save writes them into
   expect(h.conf()).toContain("TRACKER=github");
   expect(h.conf()).toContain("CONVENTIONAL_COMMITS=0");
   expect(existsSync(join(h.home, ".himmel", "himmel.conf"))).toBe(false);
+});
+
+test("a choice taken back is gone from the project", async () => {
+  const h = boot();
+  mkdirSync(join(h.game, ".himmel"));
+  writeFileSync(join(h.game, ".himmel", "project.conf"), "CONVENTIONAL_COMMITS=0\n");
   const undone = await h.save({ set: { "commit.conventional": null } });
   expect(row(undone.j, "commit.conventional").choice).toBeNull();
   expect(h.conf()).not.toContain("CONVENTIONAL_COMMITS");
-}, 60_000);
+});
 
-test("a project that is not on GitHub cannot choose GitHub issues, and the answer says why", async () => {
+test("a project that is not on GitHub is told why it cannot choose GitHub issues", async () => {
   const h = boot("https://example.invalid/game.git");
   const github = row((await h.ask()).j, "commit.tracker").page.options.find((o: any) => o.value === "github");
   expect(github.blocked).toContain("on GitHub");
+});
+
+test("a choice that cannot be saved does not hold up the other one", async () => {
+  const h = boot("https://example.invalid/game.git");
   const r = await h.save({ set: { "commit.tracker": "github", "commit.conventional": "off" } });
   expect(r.j.results[0]).toEqual({ path: "commit.tracker", ok: false, error: expect.stringContaining("on GitHub") });
   expect(r.j.results[1]).toEqual({ path: "commit.conventional", ok: true });
   expect(h.conf()).not.toContain("TRACKER");
-}, 60_000);
+});
 
 test("only names and values of the list are saved, only for a known project, and not for another page", async () => {
   const h = boot();

@@ -52,8 +52,8 @@ test("a step that fails says why, and two never run at once", async () => {
   const h = boot();
   const a = await previewStep(h.post, undefined, "vault.connect", { vault: "/full" });
   const b = await previewStep(h.post, undefined, "vault.connect", { vault: "/notes" });
-  const first = runStep(h.post, h.get, undefined, a.previewId, () => {}, 50);
-  await Bun.sleep(100);
+  let first: ReturnType<typeof runStep> | undefined;
+  await new Promise<void>((running) => { first = runStep(h.post, h.get, undefined, a.previewId, () => running(), 50); });
   expect((await runStep(h.post, h.get, undefined, b.previewId)).error).toContain("still running");
   expect(await first).toEqual({ ok: false, result: { error: "The disk is full." }, error: "The disk is full." });
 });

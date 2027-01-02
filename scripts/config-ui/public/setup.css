@@ -69,7 +69,7 @@ html:has(.save[data-state=changed]){scroll-padding-bottom:160px}html:has(.save d
 .steps code{display:block;margin:6px 0 0;border:1px solid var(--rule);border-radius:8px;padding:10px 14px;background:var(--code);font:15px/1.5 var(--font-mono);overflow-wrap:anywhere}
 @media (max-width:1020px){.two2{grid-template-columns:minmax(0,1fr);gap:0}.two2 aside{position:static}}
 @media (max-width:700px){.yn{grid-template-columns:1fr}.two2{padding:24px 16px 32px}.opt{margin-inline:-8px;padding-inline:7px}.opt code{float:none;display:block;margin:2px 0}.know>div{grid-template-columns:1fr}.fld{margin-left:0}.path{flex-wrap:wrap}.w21-status .path input{flex-basis:100%}.save li{grid-template-columns:minmax(0,1fr)}.save{margin-inline:-8px;padding:14px}.save[data-state=clean]{padding:0 7px}}
-.logo{width:20px;height:20px;margin:-2px 8px 0 0;vertical-align:middle;color:var(--ink)}
+.logo{width:20px;height:20px;margin:-2px 8px 0 0;vertical-align:middle;color:var(--logo)}
 .set{display:grid;grid-template-columns:330px minmax(0,1fr);align-items:stretch}
 .set-list{border-right:1px solid var(--rule);padding:18px 12px 32px}
 .set-list>div{position:sticky;top:12px;max-height:calc(100vh - 24px);overflow-y:auto}

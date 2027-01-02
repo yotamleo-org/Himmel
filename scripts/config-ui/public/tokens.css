@@ -25,6 +25,7 @@
   --fs-xs:12px; --fs-sm:13.5px; --fs-base:15px; --fs-md:17px; --fs-lg:21px; --fs-xl:27px; --fs-2xl:35px;
   --s1:4px; --s2:8px; --s3:12px; --s4:16px; --s5:24px; --s6:32px; --s7:48px; --s8:64px;
   --radius:6px;
+  --logo:#FFFFFF; --logo-firecrawl:#FA5D19;
   color-scheme: dark;
 }
 :root[data-theme="light"] {
@@ -33,6 +34,6 @@
   --camp:var(--l-camp); --camp-soft:var(--l-camp-soft); --ship:var(--l-ship); --ship-soft:var(--l-ship-soft); --beta:var(--l-beta); --beta-soft:var(--l-beta-soft);
   --road:var(--l-road); --road-soft:var(--l-road-soft); --alpha:var(--l-alpha); --alpha-soft:var(--l-alpha-soft); --note:var(--l-note); --note-soft:var(--l-note-soft); --code:var(--l-code); --contour:var(--l-contour); --crit:var(--l-crit); --crit-soft:var(--l-crit-soft);
   --step-todo:var(--l-step-todo); --step-agent:var(--l-step-agent); --step-built:var(--l-step-built); --step-review:var(--l-step-review); --step-checks:var(--l-step-checks); --step-go:var(--l-step-go); --step-done:var(--l-step-done);
-
+  --logo:#000000;
   color-scheme: light;
 }
