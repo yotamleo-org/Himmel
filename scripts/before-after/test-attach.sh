@@ -4,7 +4,7 @@
 # Nearest test: scripts/himmelctl/test/test-wizard-config.sh sets the setting and sends nothing.
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-W="$(mktemp -d)"
+W="$(mktemp -d)" || exit 1
 trap 'rm -rf "$W"' EXIT
 conf="$W/home/.himmel/himmel.conf"
 mkdir -p "$W/bin" "$W/home/.himmel" "$W/out/both" "$W/out/before" "$W/out/after"
@@ -12,8 +12,15 @@ echo picture > "$W/out/both/page.png.png"
 echo old > "$W/out/before/output.txt"
 echo new > "$W/out/after/output.txt"
 echo '{"items":[{"side":"both","file":"both/page.png.png"},{"side":"before","file":"before/output.txt"},{"side":"after","file":"after/output.txt"}]}' > "$W/out/record.json"
-printf '#!/bin/sh\necho "pr $*" >> "%s/log"; exit "$PR_RC"\n' "$W" > "$W/bin/before-after"
-printf '#!/bin/sh\nexit "$SCAN_RC"\n' > "$W/bin/gitleaks"
+cat > "$W/bin/before-after" <<'SH'
+#!/bin/sh
+echo "pr $*" >> "$(dirname "$0")/../log"
+exit "$PR_RC"
+SH
+cat > "$W/bin/gitleaks" <<'SH'
+#!/bin/sh
+exit "$SCAN_RC"
+SH
 chmod +x "$W/bin/before-after" "$W/bin/gitleaks"
 cat > "$W/jira.js" <<'JS'
 const fs = require('fs');
