@@ -10,6 +10,7 @@ import { TOOL_OUTCOMES } from "../../config-ui/agui/events.ts";
 import type { AgentInfo, AguiEvent, ToolOutcome } from "../../config-ui/agui/events.ts";
 import { denyLinesByCall, memberOfGuardClass, readChainLogs, rollupChain } from "./chain-incidents.mjs";
 import { cacheReadWeight } from "../../lib/burn-weights.mjs";
+import runner from "../../hooks/run-hook-with-bash.js";
 
 const { spawnSync } = Bun;
 const DIGEST_SCHEMA = 4;
@@ -220,7 +221,7 @@ function args(argv: string[]) {
 const lines = (path: string) => { try { return readFileSync(path, "utf8").split("\n"); } catch { return []; } };
 
 function hookNames(): Set<string> | null {
-  try { return new Set(readdirSync(join(REPO, "scripts/hooks")).filter((n) => n.endsWith(".sh")).map((n) => n.slice(0, -3))); }
+  try { return new Set([...readdirSync(join(REPO, "scripts/hooks")), ...runner.REMOVED_CHECKS].filter((n) => n.endsWith(".sh")).map((n) => n.slice(0, -3))); }
   catch { return null; }
 }
 
