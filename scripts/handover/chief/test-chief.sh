@@ -1582,16 +1582,26 @@ check "77 (10901) a RESUME row whose doc carries its own marker is carried uncha
     "$(jq -r '.workers[1].doc' "${doc77D%.md}.fleet.json" 2>/dev/null)" "$ownres77"
 HANDOVER_DIR="$root" bash "$QL" release "$doc77A" "$token77" >/dev/null 2>&1
 
-before78="$(find "$root" -type f -not -path "$root/.locks/*" | sort)"
-rc78n=0; out78n="$(chief new --bucket nosuffix78 --name roadmap 2>&1)" || rc78n=$?
-check "78 new --name roadmap (no -chief suffix) exits non-zero" "$([ "$rc78n" -ne 0 ] && echo yes)" "yes"
-check "78 new refusal names the suffix" "$(printf '%s\n' "$out78n" | grep -c -- '-chief')" "1"
-rc78x=0; chief next --bucket nosuffix78 --name roadmap >/dev/null 2>&1 || rc78x=$?
-check "78 next --name roadmap (no -chief suffix) exits non-zero" "$([ "$rc78x" -ne 0 ] && echo yes)" "yes"
-check "78 refusal writes nothing" "$(find "$root" -type f -not -path "$root/.locks/*" | sort)" "$before78"
-rc78ok=0; out78ok="$(chief new --bucket nosuffix78 --name roadmap-chief 2>&1)" || rc78ok=$?
-check "78 new --name roadmap-chief is accepted" "$rc78ok" "0"
-HANDOVER_DIR="$root" bash "$QL" release "$root/tester/nosuffix78/DEMO-nextleg-${today}A-roadmap-chief.md" "$(token_of "$out78ok")" >/dev/null 2>&1
+root78="$tmp/root78"; mkdir -p "$root78"
+doc78A="$root78/tester/acme73/ACME73-nextleg-${today}A-anna-chief.md"
+rc78a=0; out78a="$(HANDOVER_REGISTRY="$reg73" chief_root "$root78" new --project "$foreignproj73" --name Anna 2>&1)" || rc78a=$?
+check "78 new --name Anna starts a chief" "$rc78a" "0"
+check "78 Anna's page is anna-chief" "$([ -f "$doc78A" ] && echo yes)" "yes"
+check "78 the launch line names Anna's page" "$(printf '%s\n' "$out78a" | grep -cE -- "-n [^ ]*A-anna-chief " | sed 's/^[1-9][0-9]*$/yes/')" "yes"
+HANDOVER_DIR="$root78" bash "$QL" release "$doc78A" "$(token_of "$out78a")" >/dev/null 2>&1
+doc78W="$root78/tester/work78/DEMO-nextleg-${today}A-roadmap.md"; mkdir -p "${doc78W%/*}"; cp "$doc78A" "$doc78W"
+before78="$(find "$root78" -type f -not -path "$root78/.locks/*" | sort)"
+rc78x=0; out78x="$(HANDOVER_REGISTRY="$reg73" chief_root "$root78" next --doc "$doc78W" 2>&1)" || rc78x=$?
+check "78 next --doc <a page that is no chief's> exits non-zero" "$([ "$rc78x" -ne 0 ] && echo yes)" "yes"
+check "78 the refusal says the page is not a chief's" "$(printf '%s\n' "$out78x" | grep -c "'roadmap' is not a chief's")" "1"
+rc78w=0; HANDOVER_REGISTRY="$reg73" chief_root "$root78" next --name roadmap >/dev/null 2>&1 || rc78w=$?
+check "78 next --name roadmap does not go on from a page that is no chief's" "$([ "$rc78w" -ne 0 ] && echo yes)" "yes"
+rc78s=0; HANDOVER_REGISTRY="$reg73" chief_root "$root78" start --doc "$doc78A" --name anna >/dev/null 2>&1 || rc78s=$?
+check "78 start, which takes no name, still refuses --name anna" "$([ "$rc78s" -ne 0 ] && echo yes)" "yes"
+check "78 the refusals write nothing" "$(find "$root78" -type f -not -path "$root78/.locks/*" | sort)" "$before78"
+rc78b=0; HANDOVER_REGISTRY="$reg73" chief_root "$root78" next --name anna >/dev/null 2>&1 || rc78b=$?
+check "78 next --name anna, without a folder, goes on with Anna" "$rc78b" "0"
+check "78 Anna's next page follows the first, in its folder" "$([ -f "$root78/tester/acme73/ACME73-nextleg-${today}B-anna-chief.md" ] && echo yes)" "yes"
 
 fx120="$tmp/fx11658"; mkdir -p "$fx120"
 sid120="0a1b2c3d-4e5f-4a6b-8c7d-000000011658"
