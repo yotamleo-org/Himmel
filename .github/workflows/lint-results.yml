@@ -3,6 +3,7 @@ name: lint-results
 on:
   push:
     branches: [main]
+  workflow_call:
   workflow_dispatch:
 
 permissions:
@@ -15,7 +16,7 @@ concurrency:
 
 jobs:
   refill:
-    name: keep the ShellCheck results of main
+    name: lint of every file
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     container:
@@ -59,3 +60,11 @@ jobs:
         with:
           path: ${{ runner.temp }}/shellcheck-result-cache
           key: shellcheck-result-${{ runner.os }}-${{ job.container.id && 'image' || 'host' }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: oxlint and ruff (all files)
+        if: ${{ !cancelled() && github.event_name != 'push' }}
+        run: |
+          python3 -m pip install --disable-pip-version-check --require-hashes --only-binary=:all: --target "$RUNNER_TEMP/ruff-pinned" -r .github/ci-image/requirements-ruff.txt
+          rc=0
+          node scripts/lint/check-oxlint.mjs --all || rc=1
+          PATH="$RUNNER_TEMP/ruff-pinned/bin:$PATH" node scripts/lint/check-ruff.mjs --all || rc=1
+          exit "$rc"
