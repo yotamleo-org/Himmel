@@ -11,11 +11,13 @@ const NO_JOB = /(^|\/)(gen-[^/]*|[^/]*preflight[^/]*|cadence-cron\.sh)$/;
 const HOOK = /^(scripts\/hooks|marketplace\/plugins\/[^/]+\/hooks)\/[^/]+(?<!-lib)\.(sh|mjs|js)$/;
 const firstOfStore = (path, old) => path.endsWith('.sql') && /schema/i.test(folder(path)) && !old.some((p) => p.endsWith('.sql') && folder(p) === folder(path));
 
-// a file whose name already stood elsewhere only moved
+// 'runs': something new that runs again and again; 'store': a new place for data. A file whose name already stood elsewhere only moved.
 function newPart(paths, ref) {
   const old = git('ls-tree', '-r', '--name-only', '-z', '--full-tree', ref);
   const names = new Set(old.map(name));
-  return paths.some((p) => isProgram(p) && !names.has(name(p)) && ((JOB.test(p) && !NO_JOB.test(p)) || HOOK.test(p) || firstOfStore(p, old)));
+  const fresh = paths.filter((p) => isProgram(p) && !names.has(name(p)));
+  if (fresh.some((p) => (JOB.test(p) && !NO_JOB.test(p)) || HOOK.test(p))) return 'runs';
+  return fresh.some((p) => firstOfStore(p, old)) ? 'store' : '';
 }
 
 export const newPartNamed = (paths) => newPart(paths, 'HEAD');

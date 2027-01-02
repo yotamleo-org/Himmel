@@ -110,6 +110,7 @@ function missingOf(o, level, extra) {
   return { missing, page, reading };
 }
 
+const stillOpen = (kind, inWords) => (kind ? onlyWhen.filter((q) => (q.only ?? kind) === kind && !inWords?.[q.name]) : []);
 const needed = (list) => list.map((q) => `- --${q.name} "...": ${q.words} (${q.help})`).join('\n');
 
 function raisedBy(answers) {
@@ -132,7 +133,7 @@ function start() {
   };
   const before = readRecord();
   const inWords = { ...before?.inWords, ...Object.fromEntries(onlyWhen.filter((q) => o[q.name]?.trim()).map((q) => [q.name, o[q.name].trim()])) };
-  const open = onlyWhen.filter((q) => !inWords[q.name] && newPartNamed(o.files));
+  const open = stillOpen(newPartNamed(o.files), inWords);
   if (open.length) throw new Wrong(`this ticket adds a part of its own, so answer these too, in words:\n${needed(open)}`);
   const alarms = (does) => questions.filter((q) => q.does === does && answers[q.name] === q.alarm);
   const stops = alarms('stop');
@@ -173,7 +174,7 @@ function check() {
   let open;
   try {
     files = diffFiles(o.base ?? 'origin/HEAD');
-    open = newPartIn(o.base ?? 'origin/HEAD') ? onlyWhen.filter((q) => !record?.inWords?.[q.name]) : [];
+    open = stillOpen(newPartIn(o.base ?? 'origin/HEAD'), record?.inWords);
   } catch {
     throw new Wrong(`git does not know ${o.base ?? 'origin/HEAD'} here; name the main branch with --base`);
   }

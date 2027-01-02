@@ -12,6 +12,7 @@ const START = [
 
 // Answered in words, and only asked when a program finds that they fit (fits.mjs).
 const ONLY_WHEN = [
+  { name: 'often', inWords: true, only: 'runs', words: 'How often does this run, and what does it start each time?', help: 'each piece is fine, together they started 1,300 programs a second. Too much: name the one place that does it once for all' },
   { name: 'nearest', inWords: true, words: 'What does nearly the same today, and why is that one not extended?', help: 'two people empty the same letter box. None: say where you looked' },
   { name: 'leaves', inWords: true, words: 'What goes away because of this, when, and who does it?', help: 'the new sofa stands there, and the old one too. Name the event and the ticket' },
   { name: 'switched-on', inWords: true, words: 'Who switches it on, and when? If nobody does, when is it deleted?', help: 'a machine still in its box after a year. Name both events' },

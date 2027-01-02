@@ -849,12 +849,13 @@ about how many new lines, and answers five questions:
 | What is the idea of the cause, or of the way to build it, based on: seen, read or assumed? | `basis` | `stop` when it is only assumed |
 | Does it add something that stands on its own and has never run here before? A new screen; a background job. | `new` | `try` |
 
-Three more are asked only when they fit. A program decides that from the files named at the
+Four more are asked only when they fit. A program decides that from the files named at the
 start, and once more from the finished change in `minerva check`. They are answered in words:
 
 | Question | Name | Asked when |
 |---|---|---|
-| What does nearly the same today, and why is that one not extended? | `nearest` | a timer, a service or the first table of a store is new; in Himmel itself also a hook |
+| How often does this run, and what does it start each time? Each piece is fine, together they slow the computer down. | `often` | a timer or a service is new; in Himmel itself also a hook or a scheduled job |
+| What does nearly the same today, and why is that one not extended? | `nearest` | a timer, a service or the first table of a store is new; in Himmel itself also a hook or a scheduled job |
 | What goes away because of this, when, and who does it? | `leaves` | the same |
 | Who switches it on, and when? If nobody does, when is it deleted? | `switched-on` | the same |
 
