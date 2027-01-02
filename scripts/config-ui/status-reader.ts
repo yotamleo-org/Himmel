@@ -179,7 +179,7 @@ export function failedJobNotes(file: string): StatusModel["notes"] {
     const failed = rows.filter((row) => row[1] === "failed").length;
     if (failed) { n = failed; text = failed + (failed === 1 ? " job" : " jobs") + " failed on the last run; see systemctl --user --failed"; }
     else if (!rows.some((row) => row[0] === "unreadable")) return [];
-  } catch { /* the text above says it */ }
+  } catch { n = 1; }
   return [{ id: "failed-jobs", kind: "audit", tone: "bad", text: "Timer jobs of this computer — " + text, n, refs: [] }];
 }
 
