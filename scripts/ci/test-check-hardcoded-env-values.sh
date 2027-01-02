@@ -78,6 +78,14 @@ run_case "comment-only line" 0 scripts/note.sh "# measured on someone.github.io 
 # shellcheck disable=SC2016
 run_case "no literal at all" 0 scripts/clean.sh 'echo "${JIRA_BASE_URL%/}/browse/X"'
 
+echo "== the project's own public address: right in pages for readers outside, refused elsewhere =="
+OWN_LINE='See https://raw.githubusercontent.com/yotamleo-org/Himmel/main/docs/README.md and https://yotamleo-org.github.io/Himmel/'
+run_case "own address in llms.txt" 0 llms.txt "$OWN_LINE"
+run_case "own address on the site" 0 site/src/page.html "$OWN_LINE"
+run_case "own address in a script" 1 scripts/own.sh "$OWN_LINE"
+run_case "another repository in llms.txt" 1 llms.txt "https://github.com/yotamleo-org/Himmel-private"
+run_case "another owner's pages address in llms.txt" 1 llms.txt "https://someone.github.io/Himmel/"
+
 echo "== marker without a reason is refused =="
 run_case "bare marker" 1 scripts/gate3.sh "$SLUG_LINE # env-literal-ok:"
 
