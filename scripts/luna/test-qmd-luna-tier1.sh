@@ -39,6 +39,8 @@ run() { bash "$SCRIPT" "$@" --vault "$VAULT" --state-dir "$STATE" --qmd-bin "$TM
 echo "- idle run does not call qmd"
 run tier1 >/dev/null
 check "no qmd call when nothing dirty" "$([ -f "$CALLS" ] && echo called || echo none)" none
+run tier2 >/dev/null
+check "tier-2 rests before the first refresh" "$([ -f "$CALLS" ] && echo called || echo none)" none
 check "no watermark when nothing dirty" "$([ -f "$STATE/qmd-luna-watermark.json" ] && echo yes || echo no)" no
 
 echo "- queued path triggers a collection update and a watermark"
@@ -116,6 +118,12 @@ run tier2 >/dev/null
 rm -f "$CALLS"
 run tier2 >/dev/null
 check "nothing new, no qmd" "$([ -f "$CALLS" ] && echo called || echo none)" none
+touch "$TMP/fail"
+bash "$SCRIPT" enqueue "$VAULT/Clippings/c.md" --state-dir "$STATE"
+run tier1 >/dev/null 2>&1
+rm -f "$TMP/fail"
+run tier2 >/dev/null
+check "a failed refresh does not wake tier-2" "$(grep -c embed "$CALLS")" 0
 
 echo "- watermark keeps its tier-2 fields across a tier-1 run"
 bash "$SCRIPT" enqueue "$VAULT/Clippings/c.md" --state-dir "$STATE"

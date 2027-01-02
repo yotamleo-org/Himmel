@@ -73,12 +73,12 @@ write_watermark() {
     jq -n --arg wm "$wm_ts" --arg run "$(iso "$(date +%s)")" --arg st "$status" \
         --argjson rc "$rc" --argjson q "$queued" --argjson n "$newer" \
         --arg t2ts "$(watermark_field tier2_last_run_ts)" --arg t2d "$(watermark_field tier2_max_docs)" \
-        --arg t2b "$(watermark_field tier2_backlog)" \
+        --arg t2b "$(watermark_field tier2_backlog)" --arg t2c "$(watermark_field tier2_covers)" \
         '{schema:1, watermark_ts:$wm, last_run_ts:$run, last_run_status:$st, last_run_rc:$rc,
           queued_paths:$q, newer_paths:$n,
           tier2_backlog:(if $t2b=="" then null else ($t2b|tonumber) end),
           tier2_last_run_ts:(if $t2ts=="" then null else $t2ts end),
-          tier2_max_docs:(if $t2d=="" then 0 else ($t2d|tonumber) end)}' >"$tmp" && mv "$tmp" "$WATERMARK" || wrc=1
+          tier2_max_docs:(if $t2d=="" then 0 else ($t2d|tonumber) end), tier2_covers:$t2c}' >"$tmp" && mv "$tmp" "$WATERMARK" || wrc=1
     exec 7>&-
     return "$wrc"
 }
@@ -156,7 +156,7 @@ tier2() {
     lock_tier 8 qmd-luna-tier2 || return 2
     local rc=0 tmp covered out
     covered=$(watermark_field watermark_ts)
-    if [ -n "$covered" ] && [ "$(watermark_field tier2_covers)" = "$covered" ]; then
+    if [ "$(watermark_field tier2_covers)" = "$covered" ]; then
         echo "qmd-luna-tier2: nothing new to embed"
         return 0
     fi
