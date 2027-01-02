@@ -93,9 +93,8 @@ for os in linux darwin; do
   [ "$got" = "$want" ] || fail "a: on $os the vaults are $got"
 done
 mkdir -p "$work/broken/obsidian" && printf '{"vaults":' > "$work/broken/obsidian/obsidian.json"
-got=$(node -p 'JSON.stringify(require(process.argv[1]).knownVaults({ platform: "linux", env: { XDG_CONFIG_HOME: process.argv[2] } }))' "$vaults_js" "$work/broken" 2> "$work/out")
-[ "$got" = "[]" ] || fail "a: a broken list gave $got"
-said "Obsidian's list of vaults could not be read" "a: a broken list looks like no vaults"
+got=$(node -p 'JSON.stringify(require(process.argv[1]).knownVaults({ platform: "linux", env: { XDG_CONFIG_HOME: process.argv[2] } }))' "$vaults_js" "$work/broken")
+[ "$got" = null ] || fail "a: a broken list looks like $got"
 ok "a: Obsidian's own list is read on Linux and on a Mac, last used first, without a vault that is gone"
 
 p1="$work/p1"; new_repo "$p1"

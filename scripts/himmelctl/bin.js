@@ -1282,8 +1282,12 @@ async function askNumberedEnum(ask, title, opts, defaultVal, helpMap, labels) {
   }
 }
 
+const UNREAD_LIST = "Obsidian's list of vaults could not be read, so some may be missing. Name the folder yourself.";
+
 async function askOwnVault(ask) {
-  const known = vaultsLib.knownVaults().map((v) => v.path);
+  const listed = vaultsLib.knownVaults();
+  if (!listed) console.log(UNREAD_LIST);
+  const known = (listed || []).map((v) => v.path);
   if (known.length > 0) console.log(`Obsidian knows these vaults:\n${known.map((v) => `  ${v}`).join('\n')}`);
   const first = known[0] || '~/Documents/luna';
   return askPath(ask, `? vault path (default: ${first})\n> `, first);
@@ -4270,7 +4274,8 @@ function cmdVault(args) {
       console.error(`himmelctl: ${found.error}.`);
       return tell(1, found);
     }
-    if (!args.json) for (const v of found.vaults) console.log(`${v.name}  ${v.path}`);
+    const lines = [...(found.unread ? [UNREAD_LIST] : []), ...found.vaults.map((v) => `${v.name}  ${v.path}`)];
+    if (!args.json) for (const line of lines) console.log(line);
     if (!args.json && found.vaults.length === 0) console.log('No vault was found on this computer. Name the folder yourself: himmelctl vault connect <folder>');
     return tell(0, found);
   }
