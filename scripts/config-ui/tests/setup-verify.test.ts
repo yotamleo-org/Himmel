@@ -61,14 +61,10 @@ test("POST /api/setup/verify runs the doctor read-only and answers a summary and
   expect(readFileSync(argvFile, "utf8").trim().split("\n")).toEqual(["--json --no-color"]);
 });
 
-test("the doctor publishes no state: its state dir is a throwaway that is removed after the run", async () => {
+test("the run counts as the last full run: the doctor keeps its answers where it always does", async () => {
   const { verify, argvFile } = boot();
   await verify();
-  const dirs = readFileSync(`${argvFile}.state`, "utf8").trim().split("\n");
-  expect(dirs).toHaveLength(1);
-  expect(dirs[0]).not.toBe("");
-  expect(dirs[0]).not.toContain(".himmel");
-  expect(existsSync(dirs[0])).toBe(false);
+  expect(readFileSync(`${argvFile}.state`, "utf8")).toBe("\n");
 });
 
 test("a planted secret reaches neither the answer, the audit file, the server's output nor a stderr echo", async () => {
