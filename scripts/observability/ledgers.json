@@ -1214,6 +1214,29 @@
       "grandfathered": false
     },
     {
+      "id": "review-record",
+      "class": "state",
+      "bound": "upsert",
+      "default_path": "~/.himmel/state/review-record.jsonl",
+      "override_env": "",
+      "writer": "scripts/eval/review-record.py",
+      "readers": [
+        "scripts/eval/review-record.py"
+      ],
+      "format": "jsonl",
+      "rotation": "none",
+      "retention": "one row per look of a reviewer, upserted by thread and run",
+      "schema_version": 1,
+      "envelope": [
+        "v",
+        "ts",
+        "host",
+        "source",
+        "kind"
+      ],
+      "grandfathered": false
+    },
+    {
       "id": "keyword-lag",
       "class": "state",
       "bound": "days:30",

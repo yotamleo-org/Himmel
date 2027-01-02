@@ -29,8 +29,10 @@ pass() { PASS=$((PASS + 1)); echo "PASS $1"; }
 fail() { FAIL=$((FAIL + 1)); echo "FAIL $1"; }
 eq() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1: expected '$3', got '$2'"; fi; }
 
+NAMES="$TMP/names"
+mkdir -p "$NAMES/scripts/hooks" && : > "$NAMES/scripts/hooks/guard-pr-check-literal.sh" || exit 1
 OUT="$TMP/out.json"
-python3 -I "$FRICTION" --repo "$REPO" --now 2026-10-08T00:00:00Z --days 7 \
+python3 -I "$FRICTION" --repo "$NAMES" --now 2026-10-08T00:00:00Z --days 7 \
   --projects "$TMP/rec/proj" --docs "$FIX/docs" --json "$OUT" --md "$TMP/out.md" >/dev/null 2>"$TMP/err"
 eq "runs clean" "$?" "0"
 
