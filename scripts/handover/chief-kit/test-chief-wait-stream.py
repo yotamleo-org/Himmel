@@ -767,7 +767,7 @@ echo 'HANDLED close-wrapped'
                 self.path('next-tick').unlink(missing_ok=True)
                 p, out = self.start(('--since', '0'))
                 try:
-                    self.until(lambda: f' {kind} ' in out.read_text(), seconds=5)
+                    self.until(lambda kind=kind, out=out: f' {kind} ' in out.read_text(), seconds=5)
                     self.assertIn(detail, self.path('wake-' + str(self.state()['seq'])).read_text())
                     self.assertIsNone(p.poll())
                 finally:
@@ -838,7 +838,7 @@ echo 'HANDLED close-wrapped'
             set_clock(1794800000 + minute * 60)
             with self.inbox.open('a') as f:
                 f.write(f'busy consumer event {minute}\n')
-            self.until(lambda: f'WAKE#{minute + 1} telegram' in out.read_text())
+            self.until(lambda minute=minute: f'WAKE#{minute + 1} telegram' in out.read_text())
             self.assertIsNone(p.poll())
         self.assertNotIn('REARM', out.read_text())
         set_clock(1794800000 + 1440 + 60)
@@ -853,7 +853,7 @@ echo 'HANDLED close-wrapped'
         for n in range(3):
             with self.inbox.open('a') as f:
                 f.write(str(n) + '\n')
-            self.until(lambda: f'WAKE#{n + 1} ' in out.read_text())
+            self.until(lambda n=n: f'WAKE#{n + 1} ' in out.read_text())
         self.stop(p)
         env = dict(self.env, CHIEF_WAIT_STREAM_KEEP='2')
         again, replay = self.start(('--since', '0'), env=env)
@@ -877,7 +877,7 @@ echo 'HANDLED close-wrapped'
         advertised = []
         for _ in range(3):
             again, replay = self.start(('--since', '0'))
-            self.until(lambda: 'REPLAY seqs=1-1' in replay.read_text())
+            self.until(lambda replay=replay: 'REPLAY seqs=1-1' in replay.read_text())
             advertised.append(re.search(r'index=(\S+)', replay.read_text())[1])
             self.stop(again)
         self.assertEqual([Path(index).exists() for index in advertised], [False, True, True])

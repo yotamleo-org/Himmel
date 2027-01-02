@@ -25,9 +25,9 @@ def load(path):
         with open(path, encoding="utf-8") as f:
             data = json.load(f)
     except FileNotFoundError:
-        raise Refused(1, "ledger not found: %s" % path)
+        raise Refused(1, "ledger not found: %s" % path) from None
     except (ValueError, OSError) as e:
-        raise Refused(1, "ledger unreadable (%s): %s" % (e, path))
+        raise Refused(1, "ledger unreadable (%s): %s" % (e, path)) from e
     if (not isinstance(data, dict) or not isinstance(data.get("writer"), str)
             or not isinstance(data.get("passes"), list) or not isinstance(data.get("items"), list)
             or not all(isinstance(i, dict) and isinstance(i.get("key"), str) for i in data["items"])):
@@ -183,7 +183,7 @@ def manifest_label(manifest, doc):
         with open(manifest, encoding="utf-8") as f:
             data = json.load(f)
     except (ValueError, OSError) as e:
-        raise Refused(1, "manifest unreadable (%s): %s" % (e, manifest))
+        raise Refused(1, "manifest unreadable (%s): %s" % (e, manifest)) from e
     rows = data.get("workers") if isinstance(data, dict) else None
     if not isinstance(rows, list):
         raise Refused(1, "manifest is not a fleet manifest: %s" % manifest)
@@ -201,7 +201,7 @@ def cmd_find(a):
     except FileNotFoundError:
         return
     except OSError as e:
-        raise Refused(1, "series directory unreadable (%s): %s" % (e, series))
+        raise Refused(1, "series directory unreadable (%s): %s" % (e, series)) from e
     doc = os.path.realpath(a.doc)
     hits = {"writer": [], "from": []}
     for n in names:
