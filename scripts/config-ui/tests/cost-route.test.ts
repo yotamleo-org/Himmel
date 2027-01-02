@@ -113,7 +113,7 @@ test("cost route: a slow cost read does not hold up another route", async () => 
       probes++;
     }
     await cost;
-    expect(turns).toBeGreaterThan(ledger.length / (1 << 20) / 2);
+    expect(turns).toBeGreaterThan(10);
     expect(last - first).toBeGreaterThan(3);
   } finally {
     JSON.parse = parse;
