@@ -468,7 +468,6 @@ replace_file() {
     done
     tmp="$dest.migrate.$$"
     migtmp=$tmp
-    # prim-ok: cp -p keeps the file's mode, which atomic_write would reset to 600
     if cp -p "$dest" "$tmp" && cat "$1" > "$tmp" && mv -f "$tmp" "$dest"; then migtmp=""; return 0; fi  # read-sink-ok: $1 is always a scratch file this script built
     rm -f "$tmp"; migtmp=""
     return 1

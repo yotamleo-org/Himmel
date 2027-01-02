@@ -364,6 +364,8 @@ Higgsfield egress fence yet, and the `higgsfield` CLI is on PATH for both.
 
 - `--dry-run` prints the instance id, home, whether the backstop key is present, any pinned
   fetch it would do, and the `skills.json` it would write. It creates and fetches nothing.
+- `--check --each <folder>` and `--resolve --each <folder>` answer for every profile (or each `--profile`) in one run,
+  each as its own run would: `<profile>.rc`, `.out` and `.err` in that folder. The lists and plugins are read once.
 - `--check` writes and fetches nothing: rc 0 only when the backstop key is present, `skills.json` (and
   `mcp_config.json`, when the profile manages MCP servers) equals what `--apply` would write now with mode
   600, and the login is shared when the bare login exists; otherwise it says why (rc 1).

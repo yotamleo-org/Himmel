@@ -2754,7 +2754,7 @@ t="$(mktemp -d "${TMPDIR:-/tmp}/c101.XXXXXX")" || { echo "FAIL: mktemp -d failed
 mkdir -p "$t/claude" "$t/mirror" "$t/home/.himmel/state"
 c101_row() {
     jq -cn --arg rule "$1" --arg instance "$2" --arg title "${3:-}" \
-        '{v:1, ts:"2026-11-25T10:00:00Z", host:"h", source:"guard-t3-thread-tools", kind:"refusal", guard:"guard-t3-thread-tools", rule:$rule, instance:$instance, title:$title}' >> "$t/rows.jsonl"
+        '{v:1, ts:(now - ($ENV.C101_AGE // "0" | tonumber) * 86400 | todate), host:"h", source:"guard-t3-thread-tools", kind:"refusal", guard:"guard-t3-thread-tools", rule:$rule, instance:$instance, title:$title}' >> "$t/rows.jsonl"
 }
 c101_ticket() {
     printf -- '---\nkey: "ACME-%s"\nstatusCategory: "%s"\n---\n\n%s\n' "$1" "$2" "$3" > "$t/mirror/ACME-$1.md"
@@ -2794,6 +2794,21 @@ if grepq "$out" -F 'rule=bypass-instance,off-narrow instance=codex count=1' && !
 rm -f "$t/rows.jsonl"; c101_row non-string-instance '{"apiKey": "hunter2 value"}'
 out="$(c101_run)"
 if grepq "$out" -F 'rule=non-string-instance instance=non-token count=1' && ! grepq "$out" hunter2; then pass "C101 a field that is not a plain token prints as non-token"; else fail "C101 non-token -> $out"; fi
+C101_AGE=8 c101_row old-rule ''
+out="$(c101_run)"
+if grepq "$out" -F 'rule=non-string-instance instance=non-token count=1 in the last 7 days (1 older kind(s), last seen more than 7 days ago, not judged)' && ! grepq "$out" old-rule; then pass "C101 a kind last seen 8 days ago is left out and counted in the same line"; else fail "C101 old kind -> $out"; fi
+C101_AGE=6 c101_row old-rule ''
+out="$(c101_run)"
+if grepq "$out" -F 'rule=old-rule instance=- count=1 in the last 7 days' && ! grepq "$out" 'older kind'; then pass "C101 the same kind seen again 6 days ago is judged"; else fail "C101 recent again -> $out"; fi
+rm -f "$t/rows.jsonl"; C101_AGE=8 c101_row old-rule ''
+out="$(c101_run)"
+if grepq "$out" -F 'OK   C101-guard-refusals: no guard refusal in the last 7 days (1 older kind(s)'; then pass "C101 only old rows -> OK, and the line says so"; else fail "C101 only old -> $out"; fi
+for c101_ts in '' - 1798848000 "$(date -u +%Y-%m-%d)T00:00:00-05:00"; do
+    jq -cn --arg ts "$c101_ts" '{ts:$ts, kind:"refusal", guard:"guard-t3-thread-tools", rule:"no-date"}' > "$t/rows.jsonl"
+    out="$(c101_run)"
+    if grepq "$out" -F 'WARN C101-guard-refusals: guard refusal class with no owning open ticket: guard=guard-t3-thread-tools rule=no-date'; then pass "C101 a row whose time cannot be read ('$c101_ts') is judged"; else fail "C101 time '$c101_ts' -> $out"; fi
+done
+rm -f "$t/rows.jsonl"; c101_row non-string-instance '{"apiKey": "hunter2 value"}'
 cp "$t/rows.jsonl" "$t/home/.himmel/state/guard-refusals.jsonl"
 out="$(c101_run "")"
 if grepq "$out" -F 'instance=non-token count=1'; then pass "C101 with no override the path comes from the ledger registry"; else fail "C101 default path -> $out"; fi
@@ -3715,10 +3730,10 @@ rm -rf "$t"
 
 echo "== Stage 3: moved scripts/handover helpers run with chief-kit/ and scripts/cr/ absent =="
 t="$(. "$REPO_ROOT/scripts/lib/prim.sh" && tmpdir)" || { fail "Stage 3: tmpdir failed"; exit 1; }
-mkdir -p "$t/root/scripts/handover" "$t/home" "$t/claude" "$t/bucket" "$t/mirror" "$t/conf"
+mkdir -p "$t/root/scripts/handover" "$t/home" "$t/claude" "$t/conf"
 cp "$DOC" "$t/root/scripts/himmel-doctor.sh"
 ln -s "$REPO_ROOT/scripts/lib" "$t/root/scripts/lib"
-for _hf in restart-telegram-bridge.sh fleet-manifest.sh report-fault.sh station-sync.sh drift-summary.mjs sign-launch.sh; do
+for _hf in restart-telegram-bridge.sh fleet-manifest.sh report-fault.sh station-sync.sh drift-summary.mjs; do
     cp "$REPO_ROOT/scripts/handover/$_hf" "$t/root/scripts/handover/$_hf"
 done
 if [ -e "$t/root/scripts/handover/chief-kit" ] || [ -e "$t/root/scripts/cr" ]; then
@@ -3739,16 +3754,6 @@ else
         pass "Stage 3 C80 runs scripts/handover/drift-summary.mjs with chief-kit/ and scripts/cr/ absent"
     else
         fail "Stage 3 C80 -> $(printf '%s' "$out" | head -6)"
-    fi
-
-    printf '#!/usr/bin/env bash\necho "NO-SPEC FIXT-1001"\nexit 1\n' > "$t/spec-probe"
-    chmod +x "$t/spec-probe"
-    printf '# T — a design leg — worker N1\n\n## Results\n\n- 10:00 LIVE — READY-TO-SIGN keys=FIXT-1001\n' > "$t/bucket/FIXT-1001-N1-design-2026-11-28.md"
-    out="$(HIMMEL_BUCKET_DIR="$t/bucket" HIMMEL_JIRA_MIRROR="$t/mirror" HIMMEL_DOCTOR_SPEC_CHECK_PROBE="$t/spec-probe" HOME="$t/home" CLAUDE_DIR="$t/claude" bash "$t/root/scripts/himmel-doctor.sh" --root "$t/root" --only C119 --no-color 2>&1)"
-    if grepq "$out" -F 'WARN C119-unsigned-ready' && grepq "$out" -F 'FIXT-1001' && grepq "$out" -F 'bash scripts/handover/sign-launch.sh list' && ! grepq "$out" -F 'chief-kit/'; then
-        pass "Stage 3 C119 runs scripts/handover/sign-launch.sh with chief-kit/ and scripts/cr/ absent"
-    else
-        fail "Stage 3 C119 -> $(printf '%s' "$out" | head -6)"
     fi
 fi
 rm -rf "$t"

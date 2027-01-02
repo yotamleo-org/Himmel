@@ -293,6 +293,7 @@
       "_comment_contextBudget": "Audit 2026-10-02: n=0 attributable merged workers in PR bodies (#643-#1604, merged 2026-09-12 to 2026-10-02 UTC); keep contextBudget under n<3. No existing profile-specific measurement; see docs/internals/lane-calibration.md."
     },
     "design-motion": {
+      "t3Entry": false,
       "purpose": "UI motion & animation add-on (GSAP, Lottie, Emil) — NOT Minerva specs",
       "uiProfile": true,
       "artifact": true,
@@ -310,6 +311,7 @@
       "_comment_contextBudget": "Audit 2026-10-02: n=0 attributable merged workers in PR bodies (#643-#1604, merged 2026-09-12 to 2026-10-02 UTC); keep contextBudget under n<3. Existing observations and source PRs, if any, are recorded in the registry-level _comment_contextBudget and docs/internals/lane-calibration.md."
     },
     "design-3d": {
+      "t3Entry": false,
       "purpose": "Three.js & React Three Fiber 3D add-on — NOT Minerva specs",
       "uiProfile": true,
       "artifact": true,
@@ -322,6 +324,7 @@
       "_comment_contextBudget": "Audit 2026-10-02: n=0 attributable merged workers in PR bodies (#643-#1604, merged 2026-09-12 to 2026-10-02 UTC); keep contextBudget under n<3. Existing observations and source PRs, if any, are recorded in the registry-level _comment_contextBudget and docs/internals/lane-calibration.md."
     },
     "design-imagegen": {
+      "t3Entry": false,
       "purpose": "Higgsfield & AI image/video generation add-on — NOT Minerva specs",
       "uiProfile": true,
       "artifact": true,
@@ -337,6 +340,7 @@
       "_comment_contextBudget": "Audit 2026-10-02: n=0 attributable merged workers in PR bodies (#643-#1604, merged 2026-09-12 to 2026-10-02 UTC); keep contextBudget under n<3. Existing observations and source PRs, if any, are recorded in the registry-level _comment_contextBudget and docs/internals/lane-calibration.md."
     },
     "design-a11y": {
+      "t3Entry": false,
       "purpose": "Platform accessibility & UI polish add-on — NOT Minerva specs",
       "uiProfile": true,
       "artifact": true,
@@ -349,6 +353,7 @@
       "_comment_contextBudget": "Audit 2026-10-02: n=0 attributable merged workers in PR bodies (#643-#1604, merged 2026-09-12 to 2026-10-02 UTC); keep contextBudget under n<3. Existing observations and source PRs, if any, are recorded in the registry-level _comment_contextBudget and docs/internals/lane-calibration.md."
     },
     "design-diagram": {
+      "t3Entry": false,
       "purpose": "Visual diagramming add-on — NOT Minerva specs",
       "uiProfile": true,
       "artifact": true,
@@ -363,6 +368,7 @@
       "_comment_contextBudget": "Audit 2026-10-02: n=0 attributable merged workers in PR bodies (#643-#1604, merged 2026-09-12 to 2026-10-02 UTC); keep contextBudget under n<3. Existing observations and source PRs, if any, are recorded in the registry-level _comment_contextBudget and docs/internals/lane-calibration.md."
     },
     "design-slides": {
+      "t3Entry": false,
       "purpose": "HTML slide deck add-on — NOT Minerva specs",
       "uiProfile": true,
       "artifact": true,
@@ -375,6 +381,7 @@
       "_comment_contextBudget": "Audit 2026-10-02: n=0 attributable merged workers in PR bodies (#643-#1604, merged 2026-09-12 to 2026-10-02 UTC); keep contextBudget under n<3. Existing observations and source PRs, if any, are recorded in the registry-level _comment_contextBudget and docs/internals/lane-calibration.md."
     },
     "design-reference": {
+      "t3Entry": false,
       "purpose": "UI reference & taste exploration add-on — NOT Minerva specs",
       "uiProfile": true,
       "artifact": true,
@@ -390,6 +397,7 @@
       "_comment_contextBudget": "Audit 2026-10-02: n=0 attributable merged workers in PR bodies (#643-#1604, merged 2026-09-12 to 2026-10-02 UTC); keep contextBudget under n<3. Existing observations and source PRs, if any, are recorded in the registry-level _comment_contextBudget and docs/internals/lane-calibration.md."
     },
     "design-trial": {
+      "t3Entry": false,
       "purpose": "Experimental UI hallmark trial add-on — NOT Minerva specs",
       "uiProfile": true,
       "artifact": true,
@@ -436,6 +444,7 @@
       "contextMode": "standard"
     },
     "code": {
+      "t3Entry": false,
       "purpose": "Interactive coding kit add-on",
       "nativeDrop": ["lean-skills@himmel"],
       "_comment": "opt-in code kit (resource-map): language servers (typescript-lsp, pyright-lsp: the server binary must exist on the machine) plus code-simplifier, ~0.2k listing in all. Stacks on base only. Compose per task with `--profile worker-impl,code`. The CLIs of this kit (ast-grep, shfmt, bats) are not plugins: scripts/machine-setup/install-code-kit-clis.sh. No other profile enables these.",
@@ -603,6 +612,7 @@
       "_comment_contextBudget": "2026-12-08: new profile, n=0 attributable merged workers; contextBudget set to the lane-review figure and kept under n<3."
     },
     "lane-content": {
+      "t3Entry": false,
       "purpose": "Vault & content lane worker",
       "gateAllow": true,
       "enable": [
@@ -625,6 +635,7 @@
       "_comment_contextBudget": "Audit 2026-10-02: n=0 attributable merged workers in PR bodies (#643-#1604, merged 2026-09-12 to 2026-10-02 UTC); keep contextBudget under n<3. Existing observations and source PRs, if any, are recorded in the registry-level _comment_contextBudget and docs/internals/lane-calibration.md."
     },
     "bare": {
+      "t3Entry": false,
       "purpose": "Minimal floor-only Claude session",
       "enable": [],
       "contextBudget": 45000,
@@ -632,6 +643,7 @@
       "_comment_contextBudget": "Audit 2026-10-02: n=0 attributable merged workers in PR bodies (#643-#1604, merged 2026-09-12 to 2026-10-02 UTC); keep contextBudget under n<3. Existing observations and source PRs, if any, are recorded in the registry-level _comment_contextBudget and docs/internals/lane-calibration.md."
     },
     "chief-relay": {
+      "t3Entry": false,
       "purpose": "Headed chief bus relay",
       "gateAllow": true,
       "_comment": "Sonnet relay of a split chief. No plugins, no MCP servers. drop removes every non-floor id registry.base now carries (lean-skills@himmel as of the lean-skills change -- a relay has no business brainstorming/TDD-ing, it only forwards) so this profile resolves to floor-only, same shape as bare but with gateAllow. Its write-deny hook (guard-relay-writes.sh) keys off HIMMEL_CONSOLE_RELAY, not this profile.",
