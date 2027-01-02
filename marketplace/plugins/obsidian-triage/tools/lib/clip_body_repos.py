@@ -287,19 +287,10 @@ def _stamp_clip(
     return True
 
 
-def extract_and_rank_clip_body_repos(
+def _scan_clips_for_body_repos(
     vault: Path,
     clips: list[Path],
-    *,
-    resolve: bool = False,
-    api_budget: int = 20,
-    limit: int = 25,
-    stamp_limit: int = 50,
-    dry_run: bool = True,
-    gh_bin: str = "gh",
-    lock_fn=None,
-) -> dict:
-    by_source, by_slug = index_existing_vault_repos(vault)
+) -> tuple[dict[str, dict], dict[str, dict], dict[str, int], list[tuple[Path, str, list[str], bytes]], tuple[int, int, int]]:
     raw_candidates: dict[str, dict] = {}
     prior_mentions: dict[str, dict] = {}
     clip_verdicts: dict[str, int] = {}
@@ -344,6 +335,16 @@ def extract_and_rank_clip_body_repos(
                 entry["authors"].add(author)
         clip_records.append((clip, rel, repos, raw_bytes))
 
+    return raw_candidates, prior_mentions, clip_verdicts, clip_records, (scanned, skipped_extracted, skipped_unharvested)
+
+
+def _resolve_candidate_slugs(
+    order_slugs: list[str],
+    by_source: dict[str, str],
+    by_slug: dict[str, str],
+    api_budget: int,
+    gh_bin: str,
+) -> tuple[int, set[str], set[str], dict[str, str], dict[str, str], dict[str, int]]:
     api_used = 0
     unresolved_slugs: set[str] = set()
     not_found_slugs: set[str] = set()
@@ -351,82 +352,41 @@ def extract_and_rank_clip_body_repos(
     slug_display: dict[str, str] = {}
     slug_stars: dict[str, int] = {}
 
-    empty_prior: dict[str, set[str]] = {"authors": set(), "clips": set()}
-    order_slugs = sorted(
-        raw_candidates,
-        key=lambda s: (
-            -len(raw_candidates[s]["authors"] | prior_mentions.get(s, empty_prior)["authors"]),
-            -len(raw_candidates[s]["clips"] | prior_mentions.get(s, empty_prior)["clips"]),
-            s,
-        ),
-    )
     for slug in order_slugs:
         canonical = slug
         display_name = slug
         stars = 0
-        if resolve:
-            if api_used < api_budget:
-                info = resolve_github_repo(slug, gh_bin=gh_bin)
-                api_used += 1
-                if info["status"] == "ok":
-                    canonical = info["canonical"]
-                    display_name = info["full_name"]
-                    stars = info.get("stars", 0)
-                elif info["status"] == "not_found":
-                    if not _match_existing(slug, by_source, by_slug):
-                        not_found_slugs.add(slug)
-                else:
-                    unresolved_slugs.add(slug)
+        if api_used < api_budget:
+            info = resolve_github_repo(slug, gh_bin=gh_bin)
+            api_used += 1
+            if info["status"] == "ok":
+                canonical = info["canonical"]
+                display_name = info["full_name"]
+                stars = info.get("stars", 0)
+            elif info["status"] == "not_found":
+                if not _match_existing(slug, by_source, by_slug):
+                    not_found_slugs.add(slug)
             else:
                 unresolved_slugs.add(slug)
+        else:
+            unresolved_slugs.add(slug)
         slug_to_canon[slug] = canonical
         slug_display[slug] = display_name
         slug_stars[slug] = stars
 
-    merged: dict[str, dict] = {}
-    for slug in sorted(raw_candidates):
-        if slug in not_found_slugs:
-            continue
-        canon = slug_to_canon[slug]
-        entry = raw_candidates[slug]
-        bucket = merged.setdefault(canon, {
-            "aliases": [],
-            "clips": set(),
-            "authors": set(),
-            "display_name": slug_display[slug],
-            "stars": 0,
-        })
-        bucket["aliases"].append(slug)
-        bucket["clips"].update(entry["clips"])
-        bucket["authors"].update(entry["authors"])
-        for prior_key in (slug, canon):
-            if prior_key in prior_mentions:
-                bucket["clips"].update(prior_mentions[prior_key]["clips"])
-                bucket["authors"].update(prior_mentions[prior_key]["authors"])
-        if slug_stars[slug] >= bucket["stars"]:
-            bucket["stars"] = slug_stars[slug]
-        if slug_display[slug].lower() == canon and slug_display[slug] != canon:
-            bucket["display_name"] = slug_display[slug]
+    return api_used, unresolved_slugs, not_found_slugs, slug_to_canon, slug_display, slug_stars
 
+
+def _classify_merged_buckets(
+    merged: dict[str, dict],
+    raw_candidates: dict[str, dict],
+    clip_verdicts: dict[str, int],
+    by_source: dict[str, str],
+    by_slug: dict[str, str],
+) -> tuple[list[dict], list[dict], set[str]]:
     existing_out: list[dict] = []
-    renamed_out: list[dict] = []
     missing_all: list[dict] = []
     existing_canons: set[str] = set()
-
-    for slug in sorted(raw_candidates):
-        if slug in not_found_slugs:
-            continue
-        canon = slug_to_canon[slug]
-        if canon != slug:
-            note = _match_existing(canon, by_source, by_slug) or _match_existing(slug, by_source, by_slug)
-            renamed_out.append({
-                "mentioned": slug,
-                "canonical": canon,
-                "display_name": slug_display[slug],
-                "existing_note": note,
-                "mentions": len(raw_candidates[slug]["clips"]),
-                "clips": sorted(raw_candidates[slug]["clips"]),
-            })
 
     for canon in sorted(merged):
         bucket = merged[canon]
@@ -460,6 +420,107 @@ def extract_and_rank_clip_body_repos(
             "clips": clips_sorted,
         })
 
+    return existing_out, missing_all, existing_canons
+
+
+def _eligible_canon_repos(
+    repos: list[str],
+    unresolved_slugs: set[str],
+    not_found_slugs: set[str],
+    slug_to_canon: dict[str, str],
+    known_canons: set[str],
+) -> list[str] | None:
+    if any(s in unresolved_slugs for s in repos):
+        return None
+    live_repos = [s for s in repos if s not in not_found_slugs]
+    canon_repos = sorted({slug_to_canon[s] for s in live_repos})
+    if any(c not in known_canons for c in canon_repos):
+        return None
+    return canon_repos
+
+
+def extract_and_rank_clip_body_repos(
+    vault: Path,
+    clips: list[Path],
+    *,
+    resolve: bool = False,
+    api_budget: int = 20,
+    limit: int = 25,
+    stamp_limit: int = 50,
+    dry_run: bool = True,
+    gh_bin: str = "gh",
+    lock_fn=None,
+) -> dict:
+    by_source, by_slug = index_existing_vault_repos(vault)
+    raw_candidates, prior_mentions, clip_verdicts, clip_records, counts = _scan_clips_for_body_repos(vault, clips)
+    scanned, skipped_extracted, skipped_unharvested = counts
+
+    empty_prior: dict[str, set[str]] = {"authors": set(), "clips": set()}
+    order_slugs = sorted(
+        raw_candidates,
+        key=lambda s: (
+            -len(raw_candidates[s]["authors"] | prior_mentions.get(s, empty_prior)["authors"]),
+            -len(raw_candidates[s]["clips"] | prior_mentions.get(s, empty_prior)["clips"]),
+            s,
+        ),
+    )
+    if resolve:
+        api_used, unresolved_slugs, not_found_slugs, slug_to_canon, slug_display, slug_stars = _resolve_candidate_slugs(
+            order_slugs, by_source, by_slug, api_budget, gh_bin,
+        )
+    else:
+        api_used = 0
+        unresolved_slugs = set()
+        not_found_slugs = set()
+        slug_to_canon = {slug: slug for slug in order_slugs}
+        slug_display = {slug: slug for slug in order_slugs}
+        slug_stars = {slug: 0 for slug in order_slugs}
+
+    merged: dict[str, dict] = {}
+    for slug in sorted(raw_candidates):
+        if slug in not_found_slugs:
+            continue
+        canon = slug_to_canon[slug]
+        entry = raw_candidates[slug]
+        bucket = merged.setdefault(canon, {
+            "aliases": [],
+            "clips": set(),
+            "authors": set(),
+            "display_name": slug_display[slug],
+            "stars": 0,
+        })
+        bucket["aliases"].append(slug)
+        bucket["clips"].update(entry["clips"])
+        bucket["authors"].update(entry["authors"])
+        for prior_key in (slug, canon):
+            if prior_key in prior_mentions:
+                bucket["clips"].update(prior_mentions[prior_key]["clips"])
+                bucket["authors"].update(prior_mentions[prior_key]["authors"])
+        if slug_stars[slug] >= bucket["stars"]:
+            bucket["stars"] = slug_stars[slug]
+        if slug_display[slug].lower() == canon and slug_display[slug] != canon:
+            bucket["display_name"] = slug_display[slug]
+
+    renamed_out: list[dict] = []
+    for slug in sorted(raw_candidates):
+        if slug in not_found_slugs:
+            continue
+        canon = slug_to_canon[slug]
+        if canon != slug:
+            note = _match_existing(canon, by_source, by_slug) or _match_existing(slug, by_source, by_slug)
+            renamed_out.append({
+                "mentioned": slug,
+                "canonical": canon,
+                "display_name": slug_display[slug],
+                "existing_note": note,
+                "mentions": len(raw_candidates[slug]["clips"]),
+                "clips": sorted(raw_candidates[slug]["clips"]),
+            })
+
+    existing_out, missing_all, existing_canons = _classify_merged_buckets(
+        merged, raw_candidates, clip_verdicts, by_source, by_slug,
+    )
+
     missing_all.sort(key=lambda r: (-r["distinct_authors"], -r["mentions"], -r["stars"], -r["verdict_score"], r["repo"]))
     capped = missing_all[:limit] if limit > 0 else missing_all
     emitted_canons = {r["repo"] for r in capped}
@@ -476,15 +537,14 @@ def extract_and_rank_clip_body_repos(
             if capped:
                 with open(vault / ".harvest-body-repos.jsonl", "a", encoding="utf-8") as fh:
                     fh.write(json.dumps(capped) + "\n")
+            known_canons = existing_canons | emitted_canons
             for clip, rel, repos, raw_bytes in clip_records:
                 if not repos:
                     continue
-                if any(s in unresolved_slugs for s in repos):
-                    deferred_stamp_clips += 1
-                    continue
-                live_repos = [s for s in repos if s not in not_found_slugs]
-                canon_repos = sorted({slug_to_canon[s] for s in live_repos})
-                if any(c not in existing_canons and c not in emitted_canons for c in canon_repos):
+                canon_repos = _eligible_canon_repos(
+                    repos, unresolved_slugs, not_found_slugs, slug_to_canon, known_canons,
+                )
+                if canon_repos is None:
                     deferred_stamp_clips += 1
                     continue
                 if stamped_clips >= stamp_limit:

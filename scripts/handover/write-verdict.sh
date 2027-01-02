@@ -833,7 +833,6 @@ TARGET="$dir/$NAME.md"
 lockd="$dir/.write-verdict.lock"
 tmpf=""
 tries=0
-# prim-ok: a bounded ~5 s try with an owner record and a recovery line at exit 5; with_lock waits without a deadline
 until { mkdir "$lockd" && { ( set -C; : > "$lockd/owner" ) || { rmdir "$lockd"; false; }; }; } 2>/dev/null; do
     tries=$((tries + 1))
     if [ "$tries" -ge 50 ]; then
@@ -879,7 +878,6 @@ while [ -f "$TARGET" ] && [ ! -L "$TARGET" ]; do
         if [ -e "$archive" ]; then
             cmp -s "$tmpf" "$archive" && rm -f "$tmpf" || exit 4
         else
-            # prim-ok: publish the signed veto before lane.md can be replaced
             mv "$tmpf" "$archive" || exit 5
         fi
         break
@@ -1051,7 +1049,6 @@ else
     echo "write-verdict: cannot sign the verdict - no readable GO key at $(go_key_file) (worker-token.sh makes it with the chief's first worker), or openssl is missing; nothing written" >&2
     exit 3
 fi
-# prim-ok: the verdict is staged in a file because the mac signs its bytes, then the mac line is appended before the rename
 if { [ "$SIGNED" -ne 1 ] || printf 'mac: %s\n' "$MAC" >> "$tmpf"; } && mv -f "$tmpf" "$TARGET"; then
     :
 else

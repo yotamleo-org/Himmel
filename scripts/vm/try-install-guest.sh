@@ -131,7 +131,7 @@ for c in "$@"; do
 done
 [ -f "$TREE/scripts/adopt.sh" ] || no_verdict "$TREE is no himmel tree"
 for t in git jq node npm python3; do command -v "$t" >/dev/null 2>&1 || no_verdict "$t is missing"; done
-WORK="$(mktemp -d "$HOME/try-install.XXXXXX")" || no_verdict "cannot make a folder in $HOME" # prim-ok: the logs stay on the machine after the run
+WORK="$(mktemp -d "$HOME/try-install.XXXXXX")" || no_verdict "cannot make a folder in $HOME"
 NODE_BIN="$(dirname "$(command -v node)")"
 prepare_claudes
 echo "The plugin list is shortened to himmel's own floor and one on-demand plugin; third-party marketplaces are not tried."
