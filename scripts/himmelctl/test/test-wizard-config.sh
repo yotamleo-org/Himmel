@@ -912,7 +912,7 @@ run_cfg "$fxA" set clips.x off
 [ "$CFG_RC" -eq 2 ] || fail "caseU: without a vault a set should exit 2 (got rc=$CFG_RC): $CFG_OUT"
 grepq "$CFG_OUT" -F 'No vault is set' || fail "caseU: the refusal should say that no vault is set (got: $CFG_OUT)"
 run_cfg "$repo_root" list --json; CFG_OUT=$(grep "^{" <<< "$CFG_OUT")
-jq -e '[.rows[] | select(.path | startswith("clips."))] | length == 6 and all(.page.options[]; .blocked)' <<< "$CFG_OUT" >/dev/null \
+jq -e '[.rows[] | select(.path | startswith("clips."))] | length == 6 and all(.[].page.options[]; .blocked)' <<< "$CFG_OUT" >/dev/null \
   || fail "caseU: without a vault the six switches should be listed as blocked, and the form not at all (got: $CFG_OUT)"
 run_cfg "$fxA" set luna.vaultPath "$vaultU"
 printf '{"note": "mine", "sources": {"reddit": false}}\n' > "$vaultU/.clip-settings.json"
