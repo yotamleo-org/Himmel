@@ -975,7 +975,7 @@ for (const type of ["click", "auxclick"]) document.addEventListener(type, (e) =>
 });
 
 const ACTS = {
-  logout, "setup-verify": runVerify,
+  logout, "setup-verify": runVerify, "refresh-toolhealth": () => loadToolHealth(true),
   "settings-save": () => writeSettings(Object.fromEntries(changesOf(settings.rows, settingsUi.draft).map((c) => [c.row.path, c.value]))),
   "settings-undo": () => writeSettings(settingsUi.undo, true),
   "settings-discard": () => { settingsUi = { ...newUi(), project: settingsUi.project, section: settingsUi.section }; paint(); },
@@ -984,9 +984,7 @@ const TILE_LOADS = { remote: loadRemote, project: loadSettings };
 document.addEventListener("click", (e) => {
   const b = e.target.closest("[data-act],[data-f],[data-luna],[data-luna-at],[data-luna-dir],[data-power]");
   if (!b) return;
-  if (b.dataset.power && luna.flip(settingsUi.section ?? "luna", b.dataset.power)) return void document.querySelector(`[data-power="${b.dataset.power}"]`)?.focus();
-  if (luna.click(b)) return;
-  if (b.dataset.act === "refresh-toolhealth") return void loadToolHealth(true);
+  if (luna.click(b, settingsUi.section)) return;
   if (b.dataset.act && b.dataset.act.startsWith("th-")) return void toolHealthClick(b);
   if (b.dataset.act === "vm-save") return void saveVm();
   if (b.dataset.act === "review-gate-save") return void saveReviewGate();

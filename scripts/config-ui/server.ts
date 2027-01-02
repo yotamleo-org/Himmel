@@ -1007,6 +1007,20 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     const { body, etag } = await (judgesInFlight ??= read().finally(() => { judgesInFlight = null; }));
     return cached(req, etag, () => body);
   }
+  async function vaultRoute(req: Request, path: string): Promise<Response> {
+    if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
+    const ask = new URL(req.url).searchParams, at = ask.get("at");
+    const typed = at || path === "/api/folders" ? listFolders(env, at) : null;
+    if (typed && "error" in typed) return json(typed, 400);
+    if (path === "/api/folders") return json(typed);
+    const { current, list } = projectsNow();
+    const project = list.find((p) => p.name === (ask.get("project") ?? current));
+    if (!project) return json({ error: "no such project" }, 404);
+    const r = await runChild(["node", himmelctl, "vault", "list", ...(typed ? [typed.at] : []), "--json"], { cwd: project.path, env, timeoutMs: reprobeMs });
+    if (r.rc !== 0) return json({ error: "The vaults on this computer could not be read." }, 503);
+    const found = JSON.parse(r.stdout);
+    return json({ ...found, home: env.HOME, vaults: withFolders(found.vaults) });
+  }
   const gated = new WeakSet<Request>();
   async function route(req: Request): Promise<Response> {
     const origin = `http://${LOOPBACK}:${server.port}`;
@@ -1215,25 +1229,10 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       if (path === "/api/step" && req.method === "GET") { const r = steps.read(new URL(req.url).searchParams.get("run")); return json(redactOut(r.body), r.status); }
       if (path === "/api/settings" && req.method === "GET") return settingsRoute(new URL(req.url).searchParams.get("project"), null, session);
       if (path === "/api/settings/history" && req.method === "GET") return settingsHistory();
-      if (path === "/api/folders") {
-        if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
-        const found = listFolders(env, new URL(req.url).searchParams.get("at"));
-        return json(found, "error" in found ? 400 : 200);
-      }
-      if (path === "/api/vault") {
-        if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
-        const ask = new URL(req.url).searchParams, { current, list } = projectsNow(), at = ask.get("at");
-        const project = list.find((p) => p.name === (ask.get("project") ?? current));
-        if (!project) return json({ error: "no such project" }, 404);
-        const typed = at ? listFolders(env, at) : null;
-        if (typed && "error" in typed) return json(typed, 400);
-        const r = await runChild(["node", himmelctl, "vault", "list", ...(typed ? [typed.at] : []), "--json"], { cwd: project.path, env, timeoutMs: reprobeMs });
-        if (r.rc !== 0) return json({ error: "The vaults on this computer could not be read." }, 503);
-        const found = JSON.parse(r.stdout);
-        return json({ ...found, home: env.HOME, vaults: withFolders(found.vaults) });
-      }
-      if (path === "/api/vm" && req.method === "GET") { const v = readVm(); return json(redactOut(v.body), v.status); }
-      if (path === "/api/review-gate" && req.method === "GET") { const g = readGate(env); return json(redactOut(g.body), g.status); }
+      if (path === "/api/folders" || path === "/api/vault") return vaultRoute(req, path);
+      const reads: Record<string, () => { status: number; body: unknown }> = { "/api/vm": readVm, "/api/review-gate": () => readGate(env) };
+      const read = req.method === "GET" && reads[path];
+      if (read) { const r = read(); return json(redactOut(r.body), r.status); }
       if (path === "/api/fleet-cap" && req.method === "GET") { const c = readCap(capEnvFile(), env); return json(redactOut(c.body), c.status); }
       if (path === "/api/api-roles" && req.method === "GET") { const r = await readRoles(env); return json(redactOut(r.body), r.status); }
       if (!POSTS.has(path)) return new Response("not found", { status: 404 });
