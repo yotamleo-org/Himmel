@@ -741,7 +741,7 @@ The value of the project wins. `himmelctl config list review` shows which one co
 | Value | An open comment | CodeRabbit gives no answer, or is still reviewing |
 |---|---|---|
 | `best-effort` (also when nothing is set) | holds the merge | the merge goes on without it and says so |
-| `wait` | holds the merge | the merge is held, until the time CodeRabbit names if it names one |
+| `wait` | holds the merge | the merge is held until it has reviewed; the message names the time when its limit is free again, if CodeRabbit gives one |
 | `off` | is not read | is not read |
 
 A comment is dealt with when it is repaired, or answered with a reason, and its thread is resolved. The check runs on
@@ -751,7 +751,7 @@ Himmel finds out by itself why there is no answer, and the merge check names the
 
 | Reason | With `wait` |
 |---|---|
-| its review limit is used up | held |
+| its review limit is used up | held; once the limit is free again, the message names the comment that asks for the review |
 | it does not answer: no sign of it 5 minutes after the push, or a review that runs for more than 25 minutes | held |
 | its review ended with an error | held |
 | it skipped the change, but can be asked: reviews are paused or off, the pull request is a draft | held, with the comment that asks it |

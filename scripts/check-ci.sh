@@ -1257,14 +1257,14 @@ review_state_gate
 silent_resolved_gate
 
 cr_signal_gate() {
-    [ "$CR_ARMED" -eq 1 ] || return 0
+    [ "$CR_ARMED" -eq 1 ] || { [ "$CR_MODE" = unset ] && cr_here "$owner" "$repo" "$head0"; } || return 0
 
     local state why answer
     answer=$(cr_answer "$owner" "$repo" "$num" "$head0") || answer="unreadable|||GitHub reads are paused to save quota"
     state=${answer%%|*}; why=${answer##*|}
     if [ "$state" != reviewed ]; then
         case "$CR_MODE:$state" in
-            best-effort:*|*:not-installed) why="$why. This check goes on without it" ;;
+            best-effort:*|unset:*|*:not-installed) why="$why. This check goes on without it" ;;
             *) why="$why. The merge check decides by review.coderabbit ($CR_MODE)" ;;
         esac
         echo "check-ci: NOTE — CodeRabbit has not reviewed head $head0 of PR #$num ($state): $why." >&2

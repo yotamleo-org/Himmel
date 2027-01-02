@@ -138,9 +138,19 @@ _crs_limit_until() {
         | $at + . | strftime("%Y-%m-%dT%H:%MZ")' 2>/dev/null || true
 }
 
+_crs_suites() { _crs_gh api "repos/$1/$2/commits/$3/check-suites?per_page=100" 2>/dev/null; }
+
+_crs_installed() { printf '%s' "$1" | jq -e --argjson app "$_CRS_APP_ID" 'any(.check_suites[]?; .app.id == $app)' >/dev/null 2>&1; }
+
+cr_here() {
+    local rows
+    rows=$(_crs_rows "$1" "$2" "$3") || return 0
+    [ "$rows" = "[]" ] || return 0
+    _crs_installed "$(_crs_suites "$1" "$2" "$3")"
+}
+
 _crs_silent_for() {
-    local suites pr
-    suites=$(_crs_gh api "repos/$1/$2/commits/$4/check-suites?per_page=100" 2>/dev/null) || return 1
+    local suites="$4" pr
     pr=$(_crs_gh api "repos/$1/$2/pulls/$3" 2>/dev/null) || return 1
     printf '%s\n%s' "$suites" "$pr" | jq -rs '
         ([.[0].check_suites[]?.created_at] | min) as $push
@@ -152,7 +162,7 @@ _crs_seen_lately() {
 }
 
 cr_answer() {
-    local owner="$1" name="$2" pr="$3" sha="$4" rows rc=0 state at desc age comments body word
+    local owner="$1" name="$2" pr="$3" sha="$4" rows rc=0 state at desc age comments body word suites
     rows=$(_crs_rows "$owner" "$name" "$sha") || rc=$?
     [ "$rc" -ne 75 ] || return 75
     if [ "$rc" -ne 0 ]; then printf 'unreadable|||its answer could not be read from GitHub\n'; return 0; fi
@@ -204,12 +214,13 @@ cr_answer() {
             return 0 ;;
     esac
 
-    age=$(_crs_silent_for "$owner" "$name" "$pr" "$sha") || age=""
+    age=""
+    suites=$(_crs_suites "$owner" "$name" "$sha") && age=$(_crs_silent_for "$owner" "$name" "$pr" "$suites")
     case "$age" in
         ''|*[!0-9]*) printf 'unreadable|||its answer could not be read from GitHub\n'; return 0 ;;
     esac
     if [ "$age" -le "$_CRS_FIRST_SIGN_S" ]; then printf 'working|||it has not started yet (the commit is %s minutes old on GitHub)\n' "$((age / 60))"; return 0; fi
-    if [ "$(_crs_seen_lately "$owner" "$name")" = 0 ]; then
+    if ! _crs_installed "$suites" && [ "$(_crs_seen_lately "$owner" "$name")" = 0 ]; then
         printf 'not-installed|||the CodeRabbit app is not installed on this repository, as far as can be seen: nothing from it on any pull request of the last 30 days\n'
     else
         printf 'down||yes|it does not answer: no sign of it %s minutes after the commit came to GitHub\n' "$((age / 60))"

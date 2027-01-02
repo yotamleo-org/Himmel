@@ -46,6 +46,7 @@ status() { jq -n --arg s "$1" --arg d "$2" --arg t "$(ago "${3:-30}")" '[{contex
 run() { jq -n --arg s "$1" --arg c "$2" --arg d "$3" --arg t "$(ago "${4:-30}")" --argjson app "${5:-347564}" '{check_runs: [{name: "CodeRabbit", app: {id: $app}, status: $s, conclusion: (if $c == "" then null else $c end), output: {title: $d}, started_at: $t}]}' > "$S/runs"; }
 comment() { jq -n --arg b "$1" --arg t "$(ago "${2:-10}")" '[{user: {id: 136622811}, body: $b, created_at: $t, updated_at: $t}]' > "$S/comments"; }
 thread() { echo '{"data":{"repository":{"pullRequest":{"reviewThreads":{"pageInfo":{"hasNextPage":false},"nodes":[{"id":"T1","path":"a.sh","line":7,"isResolved":false,"comments":{"nodes":[{"author":{"login":"coderabbitai"}}]}}]}}}}}' > "$S/threads"; }
+installed() { jq -n --arg t "$(ago 60)" '{check_suites: [{app: {id: 347564}, status: "queued", created_at: $t}]}' > "$S/suites"; }
 conf="$HOME/.himmel/himmel.conf"
 set_to() { rm -f "$conf"; [ -z "$1" ] || echo "CODERABBIT=$1" > "$conf"; }
 older() { set_to ""; git config --local --unset himmel.coderabbit; git config --local --unset himmel.coderabbitRequired; [ -z "$1" ] || git config --local himmel.coderabbit "$1"; }
@@ -80,11 +81,13 @@ fresh; run in_progress "" "Review in progress" 10
 is "still reviewing (check run)" "$(state)" "working"
 fresh; status success "Review rate limited"; comment "$limit_text"
 is "limit used up" "$(state) $(each)" "limit goes goes waits goes"
-is "the time is CodeRabbit's own" "$(state 2)" "$(jq -rn 'now - 600 + 3120 | strftime("%Y-%m-%dT%H:%MZ")')"
+is "the time is CodeRabbit's own" "$(state 2)" "$(jq -r '.[0].updated_at | fromdateiso8601 + 3120 | strftime("%Y-%m-%dT%H:%MZ")' "$S/comments")"
 set_to best-effort; has "best-effort says that it went on without a review" "$(merge)" "NOTE: CodeRabbit has not reviewed commit abc123 of PR #42: its review limit is used up, by its own words until about"
 set_to wait; has "wait says until when" "$(merge)" "The merge waits until then"
 comment "$limit_text" 90
-has "and when the time is over" "$(merge)" "That time is over"
+said="$(merge)"
+has "and when the time is over it still waits for a review" "$said" "rc 2 BLOCK:"
+has "and says how to ask for one" "$said" "That time is over (review.coderabbit is wait). To ask it again: comment '@coderabbitai full review' on the PR."
 fresh; run completed neutral "Review rate limited"
 is "limit used up (check run)" "$(state)" "limit"
 fresh; comment "$limit_text"
@@ -98,6 +101,11 @@ ago 2 > "$S/opened"
 is "no sign of it right after the push" "$(state)" "working"
 fresh; echo 0 > "$S/seen"
 is "not installed" "$(state) $(each)" "not-installed goes goes goes goes"
+installed
+is "installed but silent, also where it never wrote a comment" "$(state) $(each)" "down goes goes waits goes"
+set_to ""; has "not set: the reason is named where the app is installed" "$(merge)" "NOTE: CodeRabbit has not reviewed commit abc123 of PR #42: it does not answer"
+comment "$limit_text"
+has "also a limit said only in a comment" "$(merge)" "its review limit is used up"
 fresh; status success "Internal error occurred during review"
 is "ended with an error" "$(state) $(each)" "failed goes goes waits goes"
 fresh; run completed cancelled "Review cancelled"
@@ -150,6 +158,9 @@ older true; echo '{"panel":[{"slug":"coderabbit","mode":"hard"}]}' > "$tmp/local
 is "the older row in the reviewer list waits too" "$(verdict)" "waits"
 set_to best-effort
 is "a new choice counts over the older row" "$(verdict)" "goes"
+git config --local himmel.coderabbitRequired ture
+is "and over an older value nobody knows" "$(verdict)" "goes"
+git config --local --unset himmel.coderabbitRequired
 echo '{"panel":[{"slug":"coderabbit","drop":true}]}' > "$tmp/local.json"
 fresh; status success "Review completed"; thread
 older true; is "a dropped row stays dropped" "$(verdict)" "goes"

@@ -334,7 +334,7 @@ _crg_alert() {
 _crg_coderabbit() {
     local owner="$1" name="$2" num="$3" head="$4" threads page cursor="" sent pages=0 cargs answer st_rc=0 st until asked why
     _CRG_CR_STATE=""; _CRG_CR_DETAIL=""; _CRG_CR_HOLD=""; _CRG_CR_DEG=""; _CRG_CR_ASKED=""; _CRG_CR_UNTIL=""
-    if [ "$_CRG_CR_MODE" = unset ] && [ "$(_crs_rows "$owner" "$name" "$head" </dev/null)" = "[]" ]; then
+    if [ "$_CRG_CR_MODE" = unset ] && ! cr_here "$owner" "$name" "$head" </dev/null; then
         answer="absent|||nothing from CodeRabbit"
     else
         answer=$(cr_answer "$owner" "$name" "$num" "$head" </dev/null) || st_rc=$?
