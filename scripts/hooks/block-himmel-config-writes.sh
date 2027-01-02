@@ -362,9 +362,8 @@ passwd_cfg_lookup() {
     [ "$PASSWD_DONE" = 0 ] || return 0
     PASSWD_DONE=1
     local raw
-    raw=$(node "${BASH_SOURCE[0]%/*}/../lib/policy-home.cjs" path 2>/dev/null) || raw="" # swallow-ok: an empty result leaves the $HOME comparison, which already ran
-    [ -n "$raw" ] || return 0
-    raw=$(hook_resolve_m "$raw" 2>/dev/null) || return 0
+    raw=$(node "${BASH_SOURCE[0]%/*}/../lib/policy-home.cjs" path 2>/dev/null) || deny "the config path of this account could not be read (fail-closed)"
+    raw=$(hook_resolve_m "$raw" 2>/dev/null) || deny "the config path of this account could not be resolved (fail-closed)"
     fold_to "$raw"; PASSWD_CFG="$FOLDED"
 }
 is_passwd_cfg() {

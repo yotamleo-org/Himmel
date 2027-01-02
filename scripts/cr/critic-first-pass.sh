@@ -331,7 +331,7 @@ _cfp_claude_effort() {
         _cce_reg="$( . "$SCRIPT_DIR/../lib/critics-config.sh" 2>/dev/null && critics_config_resolve "$SCRIPT_DIR" 2>/dev/null )" || _cce_reg=""
         if [ -z "$_cce_reg" ]; then
             # read-sink-ok: CRITICS_BASE_JSON is the test seam for the base registry; only the claude row's effort is read from it
-            _cce_reg="$(cat "${CRITICS_BASE_JSON:-$SCRIPT_DIR/../handover/critics.json}" 2>/dev/null || true)"  # swallow-ok: unreadable row falls to the medium default
+            _cce_reg="$(cat "${CRITICS_BASE_JSON:-$SCRIPT_DIR/../handover/critics.json}")" || echo "critic-first-pass.sh: the list of reviewers could not be read, the effort falls back to medium" >&2
         fi
         _cce_e="$(printf '%s' "$_cce_reg" | node -e '
           try { const r = (JSON.parse(require("fs").readFileSync(0, "utf8")).panel || []).find(x => x && x.slug === "claude" && !x.drop);
