@@ -40,6 +40,10 @@ function readEnvKey(file, key) {
   return '';
 }
 
+function bridgeKeyring(key, env) {
+  try { return require('../../lib/resolve-secrets.mjs').bridgeKey(key, env); } catch (_e) { return ''; }
+}
+
 function homeOf(opts) {
   return opts.home || (opts.env && opts.env.HOME) || os.homedir();
 }
@@ -73,7 +77,7 @@ function readPublished(opts) {
 function readRoleIds(opts) {
   const o = opts || {};
   const published = readPublished(o);
-  const main = idFromToken(readEnvKey(mainEnvFile(o), 'TELEGRAM_BOT_TOKEN'));
+  const main = idFromToken(bridgeKeyring('TELEGRAM_BOT_TOKEN', { ...(o.env || {}), HOME: homeOf(o) }) || readEnvKey(mainEnvFile(o), 'TELEGRAM_BOT_TOKEN'));
   const relay = o.repoRoot ? idFromToken(readEnvKey(path.join(o.repoRoot, '.env'), 'TELEGRAM_BOT_TOKEN')) : '';
   return {
     main: main || undefined,
@@ -85,4 +89,4 @@ function readRoleIds(opts) {
   };
 }
 
-module.exports = { ROLES, idFromToken, roleConflict, readRoleIds, readPublished, mainEnvFile, botsFile };
+module.exports = { bridgeKeyring, ROLES, idFromToken, roleConflict, readRoleIds, readPublished, mainEnvFile, botsFile };

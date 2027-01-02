@@ -57,6 +57,18 @@ is "a name on the list of non-tests is never picked" "" scripts/a/fixtures/test-
 is "not beside a changed script either" "scripts/a/tests/test-run-extra.sh " scripts/a/run.sh
 tree=$(git -C "$fx" write-tree)
 if got=$(cd "$fx" && PICK_TREE="$tree" PICK_TABLE="$fx/table.tsv" bash "$pick" scripts/a/fixtures/test-made-up.mjs 2>/dev/null) && [ -z "$got" ]; then pass "nor in a named tree"; else fail "a named tree picked '$got'"; fi
+mk scripts/p/data.txt; mk scripts/p/test-long.sh; mk scripts/p/test-other.sh
+start() { printf "%s \"\$(dirname \"\$0\")/%s.sh\"%s\n" "$2" "$3" "${4:-}" > "$fx/scripts/$1"; }
+start p/test-long-b.sh "exec bash" test-long " --part b"; start p/test-long-c.sh . test-long; start p/test-long-d.sh "exec bash" test-long-c " two"
+start a/test-long-b.sh "exec bash" test-long " --part b"; start p/test-other-b.sh "exec bash" test-other " --part b"; start p/test-borrows.sh . test-long
+printf '^scripts/p/data\\.txt$\tscripts/p/test-long.sh\n' >> "$fx/table.tsv"
+git -C "$fx" add -A
+all="scripts/p/test-long-b.sh scripts/p/test-long-c.sh scripts/p/test-long-d.sh scripts/p/test-long.sh "
+is "a picked test brings its parts, and nothing else that loads it or has such a name" "$all" scripts/p/data.txt
+is "a part that is picked already comes once" "$all" scripts/p/data.txt scripts/p/test-long-b.sh
+is "a part alone does not bring the others" "scripts/p/test-long-b.sh " scripts/p/test-long-b.sh
+tree=$(git -C "$fx" write-tree)
+if got=$(cd "$fx" && PICK_TREE="$tree" PICK_TABLE="$fx/table.tsv" bash "$pick" scripts/p/data.txt 2>/dev/null | cut -f1 | LC_ALL=C sort | tr '\n' ' ') && [ "$got" = "$all" ]; then pass "a named tree brings them too"; else fail "a named tree picked '$got'"; fi
 
 printf '^scripts/.*\\.sh$\tscripts/h/test-shared-user.sh\twide\n^scripts/pkg$\tno-test-command\n' > "$fx/table.tsv"
 is "a wide row still adds its suite" "scripts/h/test-shared-user.sh " scripts/lib/shared.sh
@@ -166,6 +178,9 @@ scripts/hooks/initiative-runbook.md scripts/hooks/test-inject-initiative.sh
 scripts/lib/provenance-read.sh scripts/test-uninstall-provenance.sh
 scripts/cr/test-impacted-suites.sh scripts/cr/test-impacted-suites-b.sh
 scripts/evidence/drivers/himmel/14349.sh scripts/evidence/test-driver-key-store.sh
+scripts/config-ui/public/app.js scripts/evidence/test-driver-key-store.sh
+scripts/config-ui/tests/fixtures/agui/happy-path.jsonl scripts/evidence/test-driver-key-store.sh
+scripts/docs/check-llms-links.sh scripts/ci/test-protected-limits.sh
 scripts/jira/src/release/chief-thread.ts scripts/cr/test-cr-guarded-closure.sh
 scripts/luna/qmd-reindex.sh scripts/cr/test-cr-guarded-closure.sh
 scripts/jira/src/client.ts scripts/handover/chief-kit/test-proof-transition.py
@@ -311,7 +326,130 @@ scripts/ci/run-shell-tests.sh scripts/cr/test-pr-check-offbox.sh scripts/cr/test
 scripts/lib/critics-config.sh scripts/handover/test-pr-merge.sh
 scripts/lib/himmel-tmp.sh scripts/audits/test-dropped-work.sh scripts/audits/test-own-limits.sh
 docs/setup/settings-template.json scripts/test-adopt.sh scripts/test-adopt-qmd-jira.sh scripts/test-adopt-user-luna.sh
+docs/handover/worker-sections/succession.md scripts/handover/test-succession-docs.sh
+scripts/himmelctl/lib/secret-store.js scripts/himmelctl/test/test-secret-store.sh
+scripts/qa/model-registry.json scripts/qa/scorecard.test.mjs
 ROWS
+
+reads="$fx/reads"
+mkdir -p "$reads/docs/pages" "$reads/docs/groups" "$reads/docs/outer" "$reads/docs/many" "$reads/scripts/lib" "$reads/scripts/t"
+for f in docs/one.md docs/two.md docs/three.md docs/pages/a.txt docs/pages/b.txt docs/groups/c.txt docs/outer/d.txt top.cfg docs/rooted.md docs/handed.md docs/Plainfile scripts/lib/tool.py scripts/lib/other.py scripts/lib/inside.py; do : > "$reads/$f"; done
+for i in $(seq 31); do : > "$reads/docs/many/$i.txt"; done
+cat > "$reads/scripts/lib/where.sh" << 'TEXT'
+LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+TEXT
+cat > "$reads/scripts/t/test-default.sh" << 'TEXT'
+HERE="$(cd "$(dirname "$0")" && pwd)"
+DOCS="${DOCS:-$HERE/../../docs}"
+cat "$DOCS/one.md" "$DOCS/gone.md"
+TEXT
+cat > "$reads/scripts/t/test-list.sh" << 'TEXT'
+root=$(git rev-parse --show-toplevel)
+for page in two.md; do cat "$root/docs/$page"; done
+cat "$root/docs/pages"/*.txt "$root/docs/groups/"*.txt $root/docs/outer/*.txt "$root/docs/many/"*.txt "$root"/*.cfg
+TEXT
+cat > "$reads/scripts/t/test-loaded.sh" << 'TEXT'
+. "$(dirname "$0")/../lib/where.sh"
+python3 "$LIB_DIR/tool.py"
+TEXT
+cat > "$reads/scripts/lib/pages.sh" << 'TEXT'
+PAGES="$START/../../docs"
+copy=$(sed 's,a,a,' <<< "$START")
+TEXT
+cat > "$reads/scripts/t/test-handed-over.sh" << 'TEXT'
+START="$(cd "$(dirname "$0")" && pwd)"
+. "$START/../lib/pages.sh"
+cat "$PAGES/handed.md"
+copy=$(mktemp -d -t copy.XXXXXX) || exit 1
+echo > "$copy/c.txt"
+TEXT
+cat > "$reads/scripts/t/test-beside.sh" << 'TEXT'
+TOOL="$(cd "$(dirname "$0")/.." && pwd)/lib/where.sh"
+LIBS="$(dirname "$TOOL")"
+python3 "$LIBS/other.py"
+TEXT
+cat > "$reads/scripts/t/test-rooted.sh" << 'TEXT'
+ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
+DOCS="$ROOT/docs"
+cat "$DOCS/rooted.md"
+TEXT
+cat > "$reads/scripts/t/test-inside.sh" << 'TEXT'
+python3 - << 'CODE'
+open(root + 'scripts/lib' + '/' + 'inside.py')
+CODE
+TEXT
+cat > "$reads/scripts/t/test-thrown-away.sh" << 'TEXT'
+copy=$(mktemp -d -t copy.XXXXXX) || exit 1
+echo > "$copy/three.md"; echo > "$copy/pages/a.txt"
+TEXT
+git -C "$reads" init -q && git -C "$reads" add -A || exit 2
+readers_of() { (cd "$reads" && python3 -I "$here/linked-tests.py" "" "" <<< "$1" | cut -f1 | tr '\n' ' '); }
+while read -r path want; do
+    got=$(readers_of "$path")
+    if [ "$got" = "${want:+scripts/t/$want }" ]; then pass "a change to $path starts ${want:-nothing}"; else fail "a change to $path starts '$got' and not '$want'"; fi
+done << 'ROWS'
+docs/one.md test-default.sh
+docs/gone.md test-default.sh
+docs/two.md test-list.sh
+docs/three.md
+docs/pages/b.txt test-list.sh
+docs/groups/c.txt test-list.sh
+docs/outer/d.txt test-list.sh
+top.cfg test-list.sh
+docs/rooted.md test-rooted.sh
+docs/handed.md test-handed-over.sh
+docs/many/7.txt
+scripts/lib/tool.py test-loaded.sh
+scripts/lib/other.py test-beside.sh
+scripts/lib/inside.py test-inside.sh
+ROWS
+mkdir -p "$reads/js/lib" "$reads/pack" "$reads/quiet" "$reads/scripts/ci"
+printf '^quiet$\tno-test-command\n' > "$reads/scripts/ci/pick-tests.tsv"
+echo "readFileSync('./data.json');" > "$reads/quiet/in.test.mjs"
+echo "import { shared } from './rows.test.mjs';" > "$reads/js/second.test.mjs"
+echo "import { rows } from './lib/rows.mjs';" > "$reads/js/rows.test.mjs"
+printf "import './deeper';\nconst at = join(HERE, 'rows.json');\n" > "$reads/js/lib/rows.mjs"
+echo "const common = new URL('../common.json', import.meta.url);" > "$reads/js/lib/deeper.ts"
+echo "const other = join(HERE, 'alone.json');" > "$reads/js/lib/alone.mjs"
+for f in js/common.json js/lib/rows.json js/lib/alone.json pack/package.json pack/data.json quiet/package.json quiet/data.json; do echo '{}' > "$reads/$f"; done
+echo "readFileSync('data.json');" > "$reads/pack/in.test.mjs"
+for i in $(seq 21); do echo "import './hub.mjs';" > "$reads/js/h$i.test.mjs"; done
+echo > "$reads/js/hub.mjs"
+git -C "$reads" add -A
+while read -r path want; do
+    got=$(readers_of "$path")
+    if [ "$got" = "${want:+$want }" ]; then pass "a change to $path starts ${want:-no test by its imports}"; else fail "a change to $path starts '$got' and not '$want'"; fi
+done << 'ROWS'
+js/lib/rows.mjs js/rows.test.mjs js/second.test.mjs
+js/lib/rows.json js/rows.test.mjs js/second.test.mjs
+js/lib/deeper.ts js/rows.test.mjs js/second.test.mjs
+js/common.json js/rows.test.mjs js/second.test.mjs
+js/rows.test.mjs js/second.test.mjs
+quiet/data.json quiet/in.test.mjs
+js/lib/alone.json
+js/hub.mjs
+pack/data.json
+ROWS
+unclear() { (cd "$1" && python3 -I "$here/linked-tests.py" --unclear ""); }
+if got=$(unclear "$reads") && [ -z "$got" ]; then pass "a test whose paths can be followed is not reported"; else fail "reported without a reason: $got"; fi
+cat > "$reads/scripts/t/test-odd.sh" << 'TEXT'
+HERE="$(cd "$(dirname "$0")" && pwd)"
+odd=$(sed 's,/t$,,' <<< "$HERE")
+further="$odd/lib"
+cat "$odd/pages/a.txt" "$further/pages/b.txt" "$odd/two.md" "$odd/Plainfile" "$odd/top.cfg"
+TEXT
+git -C "$reads" add -A
+want=$(printf 'scripts/t/test-odd.sh\t%s\t%s\n' "\$further/pages/b.txt" docs/pages/b.txt "\$odd/Plainfile" docs/Plainfile "\$odd/pages/a.txt" docs/pages/a.txt "\$odd/top.cfg" top.cfg "\$odd/two.md" docs/two.md)
+if got=$(unclear "$reads") && [ "$got" = "$want" ]; then pass "a new test that reads a file in a way the picker cannot follow is reported"; else fail "a path that cannot be followed gave '$got'"; fi
+if got=$(unclear "$repo") && [ -z "$got" ]; then
+    pass "no test reads a file in a way the picker cannot follow"
+else
+    fail "a change to these files would not start the test that reads them; set the variable with \$(dirname ...) or from another folder variable, or write the path from the root: $got"
+fi
+got=$(cd "$repo" && PICK_WIDE=0 bash "$pick" scripts/config-ui/public/app.js 2> /dev/null | cut -f1)
+if grep -qxF bun:scripts/config-ui <<< "$got" && ! grep '^scripts/config-ui/.*\.ts$' <<< "$got"; then pass "a folder of Bun tests that is picked starts none of them a second time"; else fail "a folder of Bun tests is picked together with single tests of it"; fi
+got=$(cd "$repo" && PICK_WIDE=0 bash "$pick" scripts/lib/provenance-read.sh scripts/luna-vitals/package.json 2> /dev/null | cut -f1)
+if grep -qxF package:scripts/luna-vitals <<< "$got" && grep '^scripts/luna-vitals/.*test-pull-cadence-arm\.sh$' <<< "$got" > /dev/null; then pass "a shell test in a picked package still starts"; else fail "a picked package hides its shell test"; fi
 # shellcheck disable=SC2016
 if grep -qF 'PICK_BASE=HEAD^1 bash scripts/ci/pick-tests.sh <' "$repo/.github/workflows/pr.yml" && grep -qF 'PICK_BASE="$mb" PICK_TREE="$tip" bash "$pick"' "$repo/scripts/cr/pr-check-prepublish.sh"; then
     pass "the pull request and the upload check name the base"

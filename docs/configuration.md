@@ -174,8 +174,8 @@ layers:
 
 - **git and pull-request gates** (`.pre-commit-config.yaml` at pre-commit
   and `.github/workflows/pr.yml` in PR CI; [§3.1](#31-git-and-pull-request-gates))
-  run three checks locally on each commit (`gitleaks`,
-  `artifact-leakage`, `leak-classes`), and run secret/leak/security scans,
+  run four checks locally on each commit (`gitleaks`,
+  `artifact-leakage`, `leak-classes`, `recorded-sessions`), and run secret/leak/security scans,
   changed-file lints (`scripts/ci/lint-changed.sh`), generated catalog checks,
   and affected test suites on every pull request.
 - **Claude Code hooks** (`.claude/settings.json` and plugin hooks → `scripts/hooks/`) gate what
@@ -203,7 +203,7 @@ cutover) — there is no propagation tail.
 flowchart TD
     T["Jira ticket<br/>(scripts/jira CLI)"] --> W["/worktree type/slug<br/>isolated branch + worktree"]
     W --> B["build with Claude<br/>(optionally delegated to lanes)"]
-    B --> C["git commit<br/>pre-commit: gitleaks,<br/>artifact-leakage, leak-classes"]
+    B --> C["git commit<br/>pre-commit: gitleaks,<br/>artifact-leakage, leak-classes,<br/>recorded-sessions"]
     C --> V["proof + end-to-end check"]
     V --> R["reader (other model family where there is one) + judge<br/>side by side, read-only"]
     R -->|findings| B
@@ -220,7 +220,7 @@ Step-by-step, with the enforcing file:
 |---|---|---|
 | Branch | `/worktree <type>/<slug>` | branch must be `type/slug`; refuses branches with a merged PR (`scripts/_new-worktree.sh`) |
 | Edit | any Edit/Write | `scripts/hooks/block-edit-on-main.sh`, only where the installer added it — must be in a worktree, never `main` |
-| Commit | `git commit` | pre-commit hooks in `.pre-commit-config.yaml`: `gitleaks`, `artifact-leakage`, `leak-classes` |
+| Commit | `git commit` | pre-commit hooks in `.pre-commit-config.yaml`: `gitleaks`, `artifact-leakage`, `leak-classes`, `recorded-sessions` |
 | Proof | proof + end-to-end check | run the proof and touched tests once where tests may run, and show the change works end to end (`AGENTS.md`) |
 | Review | reader + judge sub-agents side by side | read-only cross-model reader (`.claude/agents/reader.md`) and judge (`.claude/agents/judge.md`) before pushing (`AGENTS.md`) |
 | Push & open PR | `git push` and `gh pr create` | `.github/workflows/pr.yml` (secret/leak/security scans, `scripts/ci/lint-changed.sh`, generated catalog checks, affected test suites) and branch protection on `main` |
@@ -371,6 +371,7 @@ the local hooks; CI still runs the pull-request checks.
 | `shellcheck` | before the upload, and CI | HARD | fix the script |
 | `artifact-leakage` — blocks stray generated files (`scripts/hooks/check-artifact-leakage.sh`) | pre-commit | HARD | remove or unstage the artifact |
 | `leak-classes` — home-path, MAC, private LAN IP, hostname, Telegram token (`scripts/guardrails/leak-classes.sh`) | pre-commit and PR CI | HARD | fix the finding; inline `# leak-allow: <class> <reason>` on the same line, or a path prefix in `.leak-classes-ignore` |
+| `recorded-sessions` — the record of an agent's session (`scripts/hooks/check-recorded-sessions.py`) | pre-commit, pre-push and PR CI | HARD | take the file out of the commit; a made-up session of a test gets a line in `scripts/hooks/recorded-sessions-allowed.tsv` |
 | Changed-file lints (`scripts/ci/lint-changed.sh`): `history-comments`, `new-ticket-ids`, `new-comments`, `go-comments`, `env-values`, `platform-dropped`, `no-tmp-literal`, `no-npx-test-tools`, `skill-size`, `oxlint`, `test-honesty`, `shell-lint`, `flag-parity`, `exit-parity`, `pip-hashes`, `test-ratchet`, `git-env-scrub`, `ruff` (Python) | PR CI | HARD | fix the finding; `flag-parity`, `exit-parity` and `shell-lint` read shrink-only baseline files under `scripts/lint/` |
 | Generated catalog and invariant checks (`gen-commands-catalog.mjs`, `gen-secrets-doc.mjs`, `gen-tooling-catalog.sh`, `gen-profiles-catalog.sh`, `check-test-honesty.sh`) and affected test suites | PR CI | HARD | regenerate the page or fix the failing check |
 | Test-record check (`scripts/qa/qa-test-record.mjs`) | QA / release check | HARD when run | add or update the feature record for the test |
@@ -608,6 +609,7 @@ install it starts leaves out the commit rules and names the command for you.
 | `policy.workflowGuards` | yes | `scripts/lib/policy.mjs` | Optional workflow guards, on or off. |
 | `policy.peer_taint_scope` | yes | `scripts/hooks/peer-taint-gate.sh` | Which sessions the peer-taint gate binds. |
 | `policy.specSignerPolicy` | yes | `scripts/lib/policy.mjs` | Who signs routine specs. |
+| `keys.store` | yes | `scripts/lib/himmel-secrets` | Where your keys live: the keyring or 1Password ([secrets.md](internals/secrets.md#a-password-vault-as-the-home-of-your-keys)). |
 | `features` | yes | `scripts/lib/policy.mjs` | Operator feature switches. |
 | `t3` | yes | `scripts/hooks/guard-t3-thread-tools.sh` | T3 Code instance settings. |
 | `egress` | yes | `scripts/guardrails/egress-matrix-eval.mjs` | Egress consents and endpoints. |
@@ -750,7 +752,7 @@ sites are changed here.
 | Worktree creators, T3 and Agent worktree launches, worktree sweep | `HIMMEL_WORKTREE_CEILING` (default 100) and `HIMMEL_WORKTREE_ALARM` (default 70). Himmel reads the `.policy` section of `~/.himmel/config.json` first, then the environment variable, then the default. With `.policy.workflowGuards.worktree_ceiling: true` (default OFF), Himmel refuses to create a worktree once the live worktrees under `.claude/worktrees` and `~/.t3/worktrees` reach the ceiling. This holds for a Claude worker, a T3 launch, and a `delegate_task` or `Agent` call with worktree isolation. The config UI shows both limits and the live count, read-only. `himmel-doctor` reports them too |
 | Daily doctor and hourly state chores (worktree clean-up) | `DOCTORCAD_WORKTREE_PRUNE` (default on). To stop both jobs from removing worktrees on one computer, set `"DOCTORCAD_WORKTREE_PRUNE": "off"` by hand in the `.policy` section of `~/.himmel/config.json`; arming a job again does not change it. `off` in the environment stops one run. The environment cannot turn the clean-up back on against the file, and a file that cannot be read stops the clean-up |
 | Updater | `HIMMEL_UPDATE_AUTOSTASH`, `LUNA_VAULT_PATH` |
-| Telegram bridge (`poller.ts`, dedicated bridge file) | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_AUTO_ACTIONS`, `TELEGRAM_MONITOR_BOT_TOKEN`, `TELEGRAM_MONITOR_CHAT_ID` (only actions allow a process-env override) |
+| Telegram bridge (`poller.ts`, dedicated bridge file; the keyring wins for the two tokens) | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_AUTO_ACTIONS`, `TELEGRAM_MONITOR_BOT_TOKEN`, `TELEGRAM_MONITOR_CHAT_ID` (only actions allow a process-env override) |
 | Telegram session-status / luna-sync-alert (dedicated bridge file) | `TELEGRAM_BOT_TOKEN`; the session hooks name no chat, the router picks it. They send only while the monitoring chat is configured (`TELEGRAM_MONITOR_CHAT_ID`); `HIMMEL_SESSION_STATUS=0`, or a `TELEGRAM_GROUP_CHAT_ID` set empty, turns them off |
 | Jira-nudge hook | `HIMMEL_JIRA_NUDGE`, `HIMMEL_INITIATIVE`, `HIMMEL_INITIATIVE_AFK`, `HIMMEL_AFK`, `JIRA_PROJECT_KEY` |
 | Upstream watcher | none: it sends through the bridge router |
@@ -780,7 +782,7 @@ for the future API lane and is not exported by these loaders.
 | `USER_SLUG` | Git host login, else `git config user.name`, slugified | `himmel.conf` | names your folder of handover files; worktrees do not use it (`scripts/lib/user-slug.sh`) |
 | `HANDOVER_DIR` | inline `<repo>/handovers/`, once that folder exists | `himmel.conf` | `scripts/lib/handover-path.sh` — external handover state repo (Mode B) |
 | `HANDOVER_DIRECT_MAIN` / `HANDOVER_PR_AUTO` / `HANDOVER_PR_BASE` | branched-PR flow ON | env | handover PR flow (`.claude/commands/handover-pr-open.md`) |
-| `JIRA_BASE_URL` | — | `himmel.conf` (or active station profile / `.local`; `.env` fallback for one release) | the Jira / Confluence CLI's destination; only set operator-trusted URLs, since requests send credentials there |
+| `JIRA_BASE_URL` | — | `himmel.conf` (or active station profile / `.local`; `.env` fallback for one release) | the Jira / Confluence CLI's destination; only set operator-trusted URLs, since requests send credentials there. A project can name its own in `.himmel/project.conf` or `.himmel/project.conf.local`, with its own email and a key saved for it ([how](internals/jira-plugin.md)) |
 | `JIRA_API_TOKEN` | — | OS keyring or legacy `.env` | the Jira CLI (`scripts/jira/`); with the URL and two identifiers below, these four are all it needs — no cloud ID |
 | `JIRA_EMAIL` / `JIRA_PROJECT_KEY` | — | `himmel.conf` | the Jira CLI's non-secret identifiers |
 | `JIRA_PROJECTS`, `JIRA_CLOUD_ID` | optional | `himmel.conf` | Jira CLI extras; `JIRA_CLOUD_ID` only for the optional Atlassian MCP |
@@ -1089,7 +1091,7 @@ each push, and every thread it posts must be resolved before GitHub merges.
 |---|---|---|---|
 | `AUTO_ARM_DISABLE` | unset | shell | `1` switches the cap watchdog (`scripts/hooks/auto-arm-on-cap.sh`) off, only where the Mac setup script added it; elsewhere nothing starts it |
 | `AUTO_ARM_THRESHOLD` (+ `AUTO_ARM_CHECK_INTERVAL`, `AUTO_ARM_CACHE`, `AUTO_ARM_STATE_DIR`, `AUTO_ARM_STALE_*`) | 90% five-hour, 100% week (60s, …) | env | the usage at which the watchdog blocks one tool call; outside T3 Code it also writes a snapshot and asks for a handover and a wind-down. It schedules nothing. Must be 0-100; a non-numeric or out-of-range value falls back to the defaults silently |
-| `CADENCE_USAGE_BURST_CAP` | 3 percentage points | launching shell | When the five-hour reading is unavailable, bank preflight refuses a weekly usage rise above this cap within the last hour. Set `CADENCE_USAGE_BURST_CAP=off` to skip this hourly check. `0` refuses any rise. An invalid value emits a warning and uses the default. |
+| `CADENCE_USAGE_BURST_CAP` | 3 percentage points | launching shell | When the five-hour reading is unavailable, bank preflight refuses a weekly usage rise of the same account above this cap within the last hour. Set `CADENCE_USAGE_BURST_CAP=off` to skip this hourly check. `0` refuses any rise. An invalid value emits a warning and uses the default. |
 | Recurring vault cadence | — | `scripts/luna/pipeline-cadence.sh arm` | daily harvest/synthesize + weekly health runs, per-job cheap model pins, `HIMMEL-Pipeline-*` dedup |
 
 
@@ -1102,7 +1104,7 @@ each push, and every thread it posts must be resolved before GitHub merges.
 | `LANES_REGISTRY` | unset | env | full registry-path override (test/CI; skips the local overlay) |
 | `HIMMEL_IMPL_LANE` | registry/overlay `defaultImplLane` | env | preferred implementation lane for `scripts/telegram/dispatch-lane.sh`; an explicit `--lane` still wins, and an unavailable selection is refused rather than substituted |
 | `CLAUDE_LANE_AUTO_RESEED` | ON | shell | `0` stops the lane config dirs (`~/.claude-openrouter`, `~/.claude-deepseek`) auto-reseeding from `~/.claude` |
-| `HIMMEL_QUOTA_GAUGE_LEDGER` | `~/.himmel/quota-gauge.jsonl` | env | cross-lane quota observation ledger path |
+| `HIMMEL_QUOTA_GAUGE_LEDGER` | `~/.himmel/quota-gauge.jsonl` | env | path of the file that notes how much quota each lane has left. It only records: it never picks, starts or blocks a lane, and a failed write never breaks a session |
 | `CODEX_EXTERNAL_WRITES_OK` | unset | shell | `1` lets `scripts/evidence/publish.sh` publish from a session it recognizes as a worker lane; it also bypasses `scripts/hooks/block-terminal-write-fence.sh`, which no hook list starts today |
 
 Implementation chunks run as native subagents (the Agent tool, with a named
@@ -1119,9 +1121,9 @@ change; token and access config live *outside* the repo):
 
 | Knob | Default | Set in | Effect |
 |---|---|---|---|
-| `TELEGRAM_BOT_TOKEN` | — | `~/.claude/channels/telegram/.env` (path override `TELEGRAM_ENV`) | bot auth. A *separate* copy in the repo `.env` feeds only the opt-in jira-nudge / session-status relays |
+| `TELEGRAM_BOT_TOKEN` | — | the keyring (as `TELEGRAM_BRIDGE_BOT_TOKEN`), then `~/.claude/channels/telegram/.env` (`TELEGRAM_ENV` names one file that replaces both) | bot auth. A *separate* copy in the repo `.env` feeds only the opt-in jira-nudge / session-status relays |
 | `access.json` (`TELEGRAM_ACCESS_PATH`) | — | `~/.claude/channels/telegram/access.json` | the allowlist: `allowFrom` (DM senders), `groups` (chat-id keys), per-group `allowFrom`/`vault`, `defaultVault`. Fails closed |
-| `TELEGRAM_MONITOR_BOT_TOKEN` | unset | bridge .env only | token of a second bot that posts monitor-class lines to the monitoring group. It must differ from `TELEGRAM_BOT_TOKEN` (the same token is refused). Unset or refused: monitor lines stay on the station in `<bridge root>/monitor/outbox.jsonl`, and escalations still reach the operator. The poller logs `monitoring: ok`, `unset` or `refused <reason>` at start. Set it and the chat id together with `bash scripts/remote-setup/remote-setup.sh monitor`, never by hand: it asks for both without showing them, checks that the bot works and can read the group, writes neither unless both pass, and ends with `monitoring: ok <group>` or the reason. Restart the bridge after it. See [message classes](internals/telegram-bridge.md#message-classes) |
+| `TELEGRAM_MONITOR_BOT_TOKEN` | unset | the keyring, then the bridge .env | token of a second bot that posts monitor-class lines to the monitoring group. It must differ from `TELEGRAM_BOT_TOKEN` (the same token is refused). Unset or refused: monitor lines stay on the station in `<bridge root>/monitor/outbox.jsonl`, and escalations still reach the operator. The poller logs `monitoring: ok`, `unset` or `refused <reason>` at start. Set it and the chat id together with `bash scripts/remote-setup/remote-setup.sh monitor`, never by hand: it asks for both without showing them, checks that the bot works and can read the group, writes neither unless both pass, and ends with `monitoring: ok <group>` or the reason. Restart the bridge after it. See [message classes](internals/telegram-bridge.md#message-classes) |
 | `TELEGRAM_MONITOR_CHAT_ID` | unset | bridge .env only | the monitoring group's chat id (a group or supergroup, negative; a channel or private chat is refused). Needs `TELEGRAM_MONITOR_BOT_TOKEN` too, and is set with it by `remote-setup.sh monitor` |
 | `TELEGRAM_AUTO_ACTIONS` | OFF | bridge .env *or* process env (process wins) | enables privileged bridge ops one by one, e.g. `/arm` (`arm-resume`, which sends the handover to the T3 chief thread), `/restart` (`restart`), `/mergepub` (`merge-public`) and the break-glass ops; the full op list is in the [bridge guide](telegram-bridge.md#emergency-lockdown) and [`scripts/telegram/README.md`](../scripts/telegram/README.md#break-glass-ops). The whole-value aliases `1`/`all`/`on`/`yes`/`true` enable only `arm-resume` + `restart`; every other op, `merge-public` included, must be named explicitly. An unrecognized token parses to nothing (the poller warns at startup, naming the dropped tokens) |
 | `TELEGRAM_CLAUDE_MODEL` | `route.mjs`, kind `telegram-run` | own .env | model pin for bounded bridge runs (never inherits your default) |

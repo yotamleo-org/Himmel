@@ -608,6 +608,12 @@ setr "$RU\tfailure\n" "$RU\tfailure\n" "$RU\tsuccess\n" '' ''
 run "rollup red with no red shard on the PR run: REFUSE" 1 'REFUSE.*shell-unit \(ubuntu-latest\).*no shell-unit-shard'
 setr "$SH\tfailure\n$RU\tfailure\n" "$SH\tfailure\n$RU\tfailure\n" "$SH\tsuccess\n$RU\tfailure\n" 'shell-unit-shard (ubuntu-latest)\tcaseA\n' 'shell-unit-shard (ubuntu-latest)\tcaseA\n'
 run "rollup red on the PR and base, its shard green on latest, the rollup itself red on latest: REFUSE" 1 'REFUSE.*shell-unit \(ubuntu-latest\).*not proven fixed'
+setr "$SH\tfailure\n$RU\tfailure\n" '' "$SH\tsuccess\n$RU\tsuccess\n" 'shell-unit-shard (ubuntu-latest)\tcaseA\n' ''
+printf '%s\tsuccess\n%s\tsuccess\n' "$SH" "$RU" > "$tmp/cover"
+mklocal "$CS" 'shell-unit-shard (ubuntu-latest)\tcaseA\t1\n'
+runcov "rollup red, its shard's case reproduced at the merge-base: ALLOW" 0 'ALLOW.*shell-unit \(ubuntu-latest\)' "${fixed[@]}" --base-cases-local "$tmp/local-cases"
+mklocal "$CS" 'shell-unit-shard (ubuntu-latest)\tother\t1\n'
+runcov "rollup red, its shard's case not reproduced at the merge-base: REFUSE both" 1 'REFUSE.*shell-unit-shard \(ubuntu-latest\).*shell-unit \(ubuntu-latest\) \(base: success — not inherited' "${fixed[@]}" --base-cases-local "$tmp/local-cases"
 
 bash "$MF" --pr "$tmp/pr" --main "$tmp/pr" >/dev/null 2>&1
 rc=$?

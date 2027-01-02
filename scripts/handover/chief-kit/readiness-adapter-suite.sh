@@ -59,7 +59,7 @@ adapter_fact() {
 check "every top-level group of the adapter suite ran and passed (the credential, port and adoption rows included)" "$(adapter_fact groups "$HERE/readiness-tools.test.mjs" "$tmp/envelope.out")" "none"
 check "no group, test or todo of the adapter suite was skipped, at any depth" "$(adapter_fact skips "$HERE/readiness-tools.test.mjs" "$tmp/envelope.out")" "0"
 check "the adapter suite passed at least as many rows as the file declares" "$(adapter_fact rows "$HERE/readiness-tools.test.mjs" "$tmp/envelope.out")" "enough"
-check "the adapter suite's named prerequisite is present: the built primary Jira CLI (no PREREQUISITE-ABSENT in the run)" "$(grep -c 'PREREQUISITE-ABSENT' "$tmp/envelope.out" || true)" "0"  # swallow-ok: grep -c exits 1 when it counts zero lines; the printed count is the value compared
+check "the adapter suite's named prerequisite is present: the built primary Jira CLI (no PREREQUISITE-ABSENT in the run)" "$(grep -c 'PREREQUISITE-ABSENT' "$tmp/envelope.out" || true)" "0"
 rc=0
 env -i PATH="$PATH" HOME="$HOME" TMPDIR="$tmp" READINESS_PRIMARY_CLI="$tmp/no-such-build/index.js" node --test --test-reporter=spec --test-name-pattern='C0 fixture sanity' "$HERE/readiness-tools.test.mjs" > "$tmp/prereq.out" 2>&1 || rc=$?
 check "prerequisite control: with no build the sanity row fails (rc != 0) and names PREREQUISITE-ABSENT and the missing path" "$([ "$rc" -ne 0 ] && echo failed):$(grep -c "PREREQUISITE-ABSENT: the built primary Jira CLI is required at $tmp/no-such-build/index.js" "$tmp/prereq.out" | sed 's/^[1-9][0-9]*$/named/')" "failed:named"

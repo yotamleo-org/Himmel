@@ -44,7 +44,6 @@ origin_slug() { git -C "$HERE" remote get-url origin | sed -E 's#^.*[:/]([^/:]+/
 [ -n "$repo" ] || repo=$(env_value HIMMEL_REPO origin_slug) || { echo "pr-stall: cannot resolve the himmel repo; pass --repo <owner/repo>" >&2; exit 2; }
 
 if [ -n "${PR_STALL_NOW:-}" ]; then
-    # swallow-ok: stderr only; a failed date exits through usage
     now="$(date -u -d "$PR_STALL_NOW" +%s 2>/dev/null || date -u -j -f '%Y-%m-%dT%H:%M:%SZ' "$PR_STALL_NOW" +%s 2>/dev/null)" || usage  # gnu-ok: GNU -d paired with the BSD -j -f fallback
 else
     now="$(date -u +%s)"
@@ -57,19 +56,14 @@ for q_bucket in graphql core; do
 done
 
 fields="number,headRefName,headRefOid,mergeable,mergeStateStatus,statusCheckRollup,updatedAt,createdAt"
-# swallow-ok: stderr only; every failed read below exits 3 through unknown
 list="$(gh pr list -R "$repo" --state open --limit 1000 --json "$fields" 2>/dev/null)" || unknown  # gh-main-ok: permission-dependent answer
-# swallow-ok: stderr only; a failed read exits 3 through unknown
 runs="$(GH_READ_NO_MAIN_FALLBACK=1 "$GH_READ_BIN" run list -R "$repo" --limit 50 --json status 2>/dev/null)" || unknown
-# swallow-ok: stderr only; a failed read exits 3 through unknown
 queue="$(printf '%s' "$runs" | jq '[.[] | select(.status == "queued" or .status == "in_progress")] | length' 2>/dev/null)" || unknown
-# swallow-ok: stderr only; a failed read exits 3 through unknown
 numbers="$(printf '%s' "$list" | jq -r '.[].number' 2>/dev/null)" || unknown
 
 worker_for() {
     [ -n "$manifest" ] && [ -r "$manifest" ] || return 0
     local doc label rows
-    # swallow-ok: an unreadable manifest leaves the PR unmapped (worker -), never mapped wrongly
     rows="$(jq -r "$JQ_W"'W[]? | [.doc, (.label // "-")] | @tsv' "$manifest" 2>/dev/null)"
     while IFS="$TAB" read -r doc label; do
         [ -r "$doc" ] || continue
@@ -113,8 +107,8 @@ check_runs as $runs
     (if ($failed | length) > 0 then ["failing", "\($failed | length) check(s) failed: \($failed | join(", ")) head=\(.headRefOid[0:9]) action=read the failed job log, then fix and push or rerun the job"] else empty end),
     (if $unread then ["unknown", "GitHub did not hand out all its checks head=\(.headRefOid[0:9]) action=none, the next run reads them again"] else empty end),
     (if ($runs | length) == 0 and ($unread | not) and (conflicting | not) and .mergeable != "UNKNOWN" and $age_min >= $noci then ["no-ci", "0 check runs \($age_min)m after the push head=\(.headRefOid[0:9]) action=empty re-push or workflow re-run"] else empty end),
-    (if ($busy | length) > 0 and ($busy | max) >= $slow then ["ci-slow", "\($busy | length) check(s) in flight, oldest \($busy | max)m queue=\($queue)"] else empty end),
-    (if $age_min >= ($idle * 60) then ["idle", "no update for \($age_min / 60 | floor)h"] else empty end)
+    (if ($busy | length) > 0 and ($busy | max) >= $slow then ["ci-slow", "\($busy | length) check(s) in flight, oldest \($busy | max)m queue=\($queue) head=\(.headRefOid[0:9])"] else empty end),
+    (if $age_min >= ($idle * 60) then ["idle", "no update for \($age_min / 60 | floor)h head=\(.headRefOid[0:9])"] else empty end)
   ] as $c
 | if ($c | length) == 0 then empty
   else "\($c | map(.[0]) | join(","))\t\($c[0][1])"
@@ -123,10 +117,8 @@ check_runs as $runs
 TAB="$(printf '\t')"
 stuck=0
 for n in $numbers; do
-    # swallow-ok: stderr only; a failed select exits 3 through unknown
     pr="$(printf '%s' "$list" | jq -c --argjson n "$n" '.[] | select(.number == $n)' 2>/dev/null)" || unknown
     unread=false
-    # swallow-ok: a row jq cannot read skips the re-read; the classify step below fails closed
     if [ "$(printf '%s' "$pr" | jq '.mergeable == "UNKNOWN" or (.statusCheckRollup // [] | length) >= 100' 2>/dev/null)" = true ]; then
         if full="$(gh pr view "$n" -R "$repo" --json "$fields" 2>/dev/null)"; then  # gh-main-ok: permission-dependent answer
             pr="$full"
@@ -137,14 +129,12 @@ for n in $numbers; do
     fi
     head="$(printf '%s' "$pr" | jq -r '.headRefOid')"
     workflows=null
-    # swallow-ok: a rollup jq cannot read skips the look-up; the classify step below fails closed
     hidden="$(printf '%s' "$pr" | jq -c "$JQ_CHECKS$JQ_HIDDEN_RUNS" 2>/dev/null)" || hidden="[]"
     if [ "$hidden" != "[]" ]; then
         workflows="$(GH_READ_NO_MAIN_FALLBACK=1 "$GH_READ_BIN" run list -R "$repo" --commit "$head" --limit 1000 --json databaseId,workflowDatabaseId 2>/dev/null \
             | jq -ce --argjson hidden "$hidden" 'map({key: (.databaseId | tostring), value: .workflowDatabaseId}) | from_entries
                 | if all($hidden[] as $r | .[$r]; . != null) then . else empty end' 2>/dev/null)" || { workflows=null; unread=true; }
     fi
-    # swallow-ok: stderr only; a failed classify exits 3 through unknown
     res="$(printf '%s' "$pr" | jq -r --argjson workflows "$workflows" --argjson unread "$unread" --argjson now "$now" --argjson noci "$noci_min" --argjson slow "$slow_min" --argjson idle "$idle_h" --argjson queue "$queue" "$JQ_CHECKS$JQ_CLASSIFY" 2>/dev/null)" || unknown
     [ -n "$res" ] || continue
     classes="${res%%"$TAB"*}"; detail="${res#*"$TAB"}"

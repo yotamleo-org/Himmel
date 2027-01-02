@@ -1,0 +1,57 @@
+{
+  "format": 1,
+  "groups": [
+    {
+      "id": "agy-shell-outside",
+      "event": "PreToolUse",
+      "matcher": "Bash",
+      "harnesses": [
+        "antigravity"
+      ],
+      "members": [
+        {
+          "script": "scripts/hooks/block-antigravity-read-fence.sh",
+          "guard": "block-antigravity-read-fence",
+          "order": 0,
+          "timeout_ms": 9500
+        },
+        {
+          "script": "scripts/hooks/block-read-secrets.sh",
+          "guard": "block-read-secrets",
+          "order": 1,
+          "timeout_ms": 9500
+        },
+        {
+          "script": "scripts/hooks/block-agy-salus-egress.sh",
+          "guard": "block-agy-salus-egress",
+          "order": 2,
+          "timeout_ms": 9500
+        },
+        {
+          "script": "scripts/hooks/block-destructive-commands.sh",
+          "guard": "block-destructive-commands",
+          "order": 3,
+          "timeout_ms": 9500
+        },
+        {
+          "script": "scripts/hooks/block-docker-privesc.sh",
+          "guard": "block-docker-privesc",
+          "order": 4,
+          "timeout_ms": 9500
+        },
+        {
+          "script": "scripts/hooks/block-infra-destroy.sh",
+          "guard": "block-infra-destroy",
+          "order": 5,
+          "timeout_ms": 9500
+        },
+        {
+          "script": "scripts/hooks/peer-taint-gate.sh",
+          "guard": "peer-taint-gate",
+          "order": 6,
+          "timeout_ms": 9500
+        }
+      ]
+    }
+  ]
+}

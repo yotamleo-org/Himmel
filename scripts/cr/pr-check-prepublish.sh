@@ -93,7 +93,8 @@ fail() {
     esac
 }
 pass() { printf 'PASS %s\n' "$1"; }
-tmp=$(tmpdir) || die "no scratch directory"
+tmp=$(tmpdir) && mkfifo "$tmp/tick" || die "no scratch directory"
+rest() { read -r -t 1 <> "$tmp/tick" || :; }
 # shellcheck disable=SC2329
 cleanup() {
     if [ -n "$machine_pid" ]; then kill "$machine_pid" 2> /dev/null; fi
@@ -197,7 +198,10 @@ choose_tests() {
                 for (name in named) if (name != "" && index("-" stem($0) "-", "-" name "-")) { job($0); hit[p] }
         }
         END { for (p in package) if (!(p in hit)) print "package:" substr(p, 1, length(p) - 1) > rest }
-    ' "$tmp/changed" "$tmp/durations" "$tmp/picked" "$tmp/tree"
+    ' "$tmp/changed" "$tmp/durations" "$tmp/picked" "$tmp/tree" &&
+        awk -F '\t' 'FILENAME == ARGV[1] { changed[$0]; next } FILENAME == ARGV[2] { secs[$1] = $2; next }
+            { printf "%d\t%s\n", ($2 in changed) ? -1 : secs[$2], $0 }' "$tmp/changed" "$tmp/durations" "$tmp/jobs" |
+        LC_ALL=C sort -s -n -k1,1 | cut -f2- > "$tmp/ordered" && cp "$tmp/ordered" "$tmp/jobs"
 }
 left_to_github() { printf 'NOTE tests: %s; GitHub runs them on the pull request or at night\n' "$1"; }
 lint_open() { lint_why="$lint_why${lint_why:+; }$1"; }
@@ -305,10 +309,15 @@ github_runs() {
 end_machine() {
     local n=0
     kill "$machine_pid" 2> /dev/null
-    while kill -0 "$machine_pid" 2> /dev/null && [ "$n" -lt 10 ]; do sleep 1; n=$((n + 1)); done
+    while kill -0 "$machine_pid" 2> /dev/null && [ "$n" -lt 10 ]; do rest; n=$((n + 1)); done
     kill -KILL "$machine_pid" 2> /dev/null
     wait "$machine_pid" 2> /dev/null
     machine_pid=""
+}
+copy_refused() {
+    local text
+    text=$(sed -n 's/^OFFBOX none: \(the himmel copy in use has changed or staged files: .*\)/\1/p' "$tmp/machine" | tail -n 1)
+    [ -n "$text" ] && broke tests "NOT RUN, and the upload waits for them: $text, and run this check again"
 }
 run_tests() {
     local rc=0 waited=0 name verdict code why=""
@@ -331,16 +340,18 @@ run_tests() {
         elif [ "$waited" = 60 ] && ! grep -qE '^boat-pool: (starting|started|reused) ' "$tmp/machine"; then why="no machine was free within a minute"; fi
         if [ -n "$why" ]; then
             end_machine
+            if copy_refused; then return; fi
             no_answer "$why ($(tail -n 1 "$tmp/machine" | cut -c1-200))"
             return
         fi
-        sleep 1
+        rest
         waited=$((waited + 1))
     done
     wait "$machine_pid" || rc=$?
     machine_pid=""
     if [ "$rc" = 2 ]; then broke tests "the program that asks for a machine did not run: $(tail -n 1 "$tmp/machine")"; return; fi
     if [ "$rc" != 0 ]; then
+        if copy_refused; then return; fi
         if [ "$tests_at" = github ] && grep -qE 'ask again after the push|[(]rule: guard[)]' "$tmp/machine" &&
             [ -z "$(git for-each-ref --contains "$tip" refs/remotes/origin)" ]; then push_first=1; fi
         no_answer "no result from a rented machine ($(tail -n 1 "$tmp/machine" | cut -c1-300))"
