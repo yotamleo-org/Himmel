@@ -38,6 +38,9 @@ jobs:
           - {side: after, suite: 'scripts/test-uninstall-standalone.sh', name: 'test-uninstall-standalone'}
           - {side: after, suite: 'scripts/test-himmel-update-chain.sh', name: 'test-himmel-update-chain'}
           - {side: after, suite: 'scripts/lib/test-a29-pre-m2.sh', name: 'test-a29-pre-m2'}
+          - {side: after, suite: 'scripts/test-adopt-only-hooks.sh', name: 'test-adopt-only-hooks'}
+          - {side: after, suite: 'scripts/test-adopt-hooks-gates.sh', name: 'test-adopt-hooks-gates'}
+          - {side: after, suite: 'scripts/test-adopt-hooks-chain.sh', name: 'test-adopt-hooks-chain'}
     runs-on: ubuntu-24.04
     container:
       image: ${{ format('ghcr.io/{0}/himmel-ci@sha256:9afdaacda9c8c72b0f422a10a19fe1be4954ec0fcb8d007c01783fc56f082d43', github.repository_owner) }}
