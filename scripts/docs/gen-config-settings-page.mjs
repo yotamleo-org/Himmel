@@ -124,13 +124,13 @@ function configJson(isProtected) {
     if (!TYPES[node.type]) fail(`${path} has a type this program has no words for: ${node.type}`);
     const [over] = sections.filter((s) => s.kind !== 'behaviour' && (path === s.path || path.startsWith(`${s.path}.`)))
       .sort((a, b) => b.path.length - a.path.length);
-    if (!over) fail(`${path} has no entry in config-keys.json`);
-    if (over.path !== path && !grouped.has(over.path)) {
+    if (over && over.path !== path && !grouped.has(over.path)) {
       grouped.add(over.path);
       const more = lib.pathSpec(over.path.split('.')).open ? `, or one entry as ${code(`${over.path}.<name>`)}` : '';
       row(over.path, cell(over.explanation), `an object ${JSON_FLAG}${more}`, 'see its parts');
     }
-    row(path, over.path === path ? cell(over.explanation) : `Part of ${code(over.path)}.`, TYPES[node.type](node, path), preset(path));
+    const part = over ? `Part of ${code(over.path)}.` : 'Himmel does not describe it yet.';
+    row(path, over?.path === path ? cell(over.explanation) : part, TYPES[node.type](node, path), preset(path));
   }
   return table(['Setting', 'What it does', 'Values', 'Default'], rows);
 }

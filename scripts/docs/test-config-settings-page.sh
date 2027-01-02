@@ -27,7 +27,7 @@ fi
 
 COPY="$TMP/himmel"
 mkdir -p "$COPY/scripts" "$COPY/docs"
-for dir in himmelctl lib lanes guardrails machine-setup; do cp -R "$ROOT/scripts/$dir" "$COPY/scripts/" || exit 1; done
+for dir in himmelctl lib lanes guardrails machine-setup hooks models; do cp -R "$ROOT/scripts/$dir" "$COPY/scripts/" || exit 1; done
 cp "$ROOT/$PAGE" "$COPY/docs/" || exit 1
 for source in scripts/lanes/lanes.json scripts/machine-setup/full-plugin-enable.json scripts/lib/flags.tsv; do
     [ -s "$COPY/$source" ] || bad "the names on the page come from $source"
