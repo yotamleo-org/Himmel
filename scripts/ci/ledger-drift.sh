@@ -14,7 +14,8 @@ Usage: ledger-drift.sh [--no-row] [--logs <dir>] [--ledger <file>] [--tiers <fil
 --shards     default: the highest shard index in the logs, else 8
 --threshold  slowest bin over the best possible split (default 1.3)
 --runs       runs to read (default 3; 5 with --renew)
---renew      write a renewed duration list to <file>
+--renew      write a renewed duration list to <file>, without the tests that are gone
+--tracked    the files of the repository, one per line (default: git ls-files)
 Exit: 0 balanced (with --renew: the list was written), 1 drift, 2 no usable input, a list that cannot
 be written, or usage.
 EOF
@@ -73,12 +74,15 @@ case "$threshold" in ''|*[!0-9.]*|.|*.*.*) usage ;; esac
 tmp=$(tmpdir) || exit 2
 trap 'rm -rf "$tmp"' EXIT
 
+tracked_list() {
+  [ -z "$tracked" ] || return 0
+  git -C "$here/../.." ls-files > "$tmp/tracked" && tracked="$tmp/tracked"
+}
+
 no_row_report() {
-  local list="$tracked"
-  if [ -z "$list" ]; then
-    list="$tmp/tracked"
-    git -C "$here/../.." ls-files > "$list" || { echo "ledger-drift: no-row list not computed: git ls-files failed"; return 2; }
-  fi
+  local list
+  tracked_list || { echo "ledger-drift: no-row list not computed: git ls-files failed"; return 2; }
+  list="$tracked"
   if [ ! -r "$list" ] || [ ! -r "$tiers" ]; then
     echo "ledger-drift: no-row list not computed: $list or $tiers is not readable"
     return 2
@@ -164,8 +168,9 @@ IFS= read -r -d '' timings <<'AWK'
 AWK
 
 renew_list() {
-  LC_ALL=C awk -F'\t' -v ledger="$ledger" -v keep="$1" -v out="$tmp/renewed" -v header="$2" "$timings"'
+  LC_ALL=C awk -F'\t' -v ledger="$ledger" -v keep="$1" -v out="$tmp/renewed" -v header="$2" -v tracked="$tracked" "$timings"'
     END {
+      while ((getline line < tracked) > 0) there[line] = 1
       for (k in seen) {
         split(k, p, SUBSEP)
         if (p[2] !~ /\.sh$/) continue
@@ -180,13 +185,17 @@ renew_list() {
         row[++rows] = line
         if (line ~ /^[[:space:]]*#/) continue
         split(line, f, "\t")
-        if (f[1] != "" && f[2] ~ /^[0-9]+$/) old[f[1]] = f[2] + 0
+        if (f[1] != "" && f[2] ~ /^[0-9]+$/) {
+          if (f[1] in there) old[f[1]] = f[2] + 0
+          else { printf "ledger-drift: renew gone %s old=%s\n", f[1], f[2]; rows-- }
+        }
       }
       if (got < 0) { print "ledger-drift: renew: the ledger cannot be read" > "/dev/stderr"; exit 2 }
       close(ledger)
       changed = 0
       for (i = 1; i <= n; i++) {
         s = name[i]; c = nv[s]
+        if (!(s in there)) continue
         if (c < 3) { printf "ledger-drift: renew too-few %s values=%d\n", s, c; continue }
         for (x = 1; x <= c; x++) { v = val[s, x]; j = x - 1; while (j >= 1 && a[j] > v) { a[j + 1] = a[j]; j-- }; a[j + 1] = v }
         raw = (c % 2) ? a[(c + 1) / 2] : (a[c / 2] + a[c / 2 + 1]) / 2
@@ -299,6 +308,10 @@ if [ -n "$renew" ]; then
     id=${f##*/}; id=${id%.log}
     ids="$ids ${id#run-}"
   done
+  if ! tracked_list || [ ! -s "$tracked" ]; then
+    echo "ledger-drift: renew: the files of the repository cannot be listed" >&2
+    exit 2
+  fi
   header="#   Renewed $(date -u +%Y-%m-%d) by ledger-drift.sh --renew: a row off by more than 25% and 15 s carries the median of runs$ids."
   case22w_inputs || { echo "ledger-drift: renew: the Case 22w inputs beside this script cannot be read" >&2; exit 2; }
   renew_list "" "$header" > "$tmp/report" || exit 2

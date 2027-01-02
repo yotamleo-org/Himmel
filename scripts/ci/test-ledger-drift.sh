@@ -202,7 +202,9 @@ for i in 1 2 3; do
     printf '%s [FLAKE] scripts/x/test-retry.sh (first run rc=1, passed on retry, 90s)\n' "$job"; } > "$RH/logs/run-$i.log"
 done
 printf 'scripts/x/test-other.sh\t100\n' > "$RH/ledger.tsv"
-out=$(bash "$LD" --renew "$RH/new.tsv" --logs "$RH/logs" --ledger "$RH/ledger.tsv" 2>&1); rc=$?
+names_of() { cat "$@" 2>/dev/null | grep -oE 'scripts/[^[:space:]]+\.(sh|mjs)' | sort -u; }
+names_of "$RH/ledger.tsv" "$RH/logs"/*.log > "$RH/tracked"
+out=$(bash "$LD" --tracked "$RH/tracked" --renew "$RH/new.tsv" --logs "$RH/logs" --ledger "$RH/ledger.tsv" 2>&1); rc=$?
 got=$(grep -E '^scripts/x/test-(neither|quar|retry)\.sh' "$RH/new.tsv" 2>/dev/null)
 if [ "$rc" -eq 0 ] && grep -q '^#   bash scripts/ci/ledger-drift\.sh --renew ' "$SRC_ROOT/scripts/ci/suite-durations.tsv" \
    && [ "$got" = "$(printf 'scripts/x/test-neither.sh\t7\nscripts/x/test-quar.sh\t499\nscripts/x/test-retry.sh\t90')" ]; then
@@ -219,7 +221,8 @@ out=$(bash "$LD" --logs "$FX11" --ledger "$FX11/stale-ledger.tsv" 2>&1); rc_stal
 . "$SRC_ROOT/scripts/lib/prim.sh"
 dir11=$(tmpdir) || { fail "LD11: no scratch directory"; rst_tally; }
 now11="$dir11/ledger.tsv"
-bash "$LD" --renew "$now11" --logs "$FX11" --ledger "$FX11/stale-ledger.tsv" > /dev/null 2>&1 || fail "LD11: the ledger was not renewed from the runs"
+names_of "$FX11/stale-ledger.tsv" "$FX11"/*.log > "$dir11/tracked"
+bash "$LD" --tracked "$dir11/tracked" --renew "$now11" --logs "$FX11" --ledger "$FX11/stale-ledger.tsv" > /dev/null 2>&1 || fail "LD11: the ledger was not renewed from the runs"
 out_now=$(bash "$LD" --logs "$FX11" --ledger "$now11" 2>&1); rc_now=$?
 rm -rf "$dir11"
 ratio_now=$(sed -n 's/.*slowest\/floor=\([0-9.]*\).*/\1/p' <<< "$out_now")
@@ -283,7 +286,11 @@ rn_logs() {
     printf 'shell-unit-shard (ubuntu-latest, 1)\trun\t2026-01-01T00:00:00Z [PASS] %s (%ss)\n' "$path" "$sec" >> "$dir/run-$i.log"
   done
 }
-renew() { bash "$LD" --renew "$1" --logs "$2" --ledger "$3" 2>&1; }
+renew() {
+  names_of "$3" "$2"/*.log > "$RN/tracked"
+  [ -z "${4:-}" ] || sed -i.bak "\\|^$4\$|d" "$RN/tracked"
+  bash "$LD" --tracked "$RN/tracked" --renew "$1" --logs "$2" --ledger "$3" 2>&1
+}
 
 echo "== LD13: --renew gives a row three times too low its median =="
 out=$(renew "$RN/new.tsv" "$FXR" "$FXR/ledger.tsv"); rc=$?
@@ -313,6 +320,16 @@ if [ "$rc" -eq 0 ] && grepq "$out" -x 'ledger-drift: renew changed-rows=0' && [ 
   pass "LD13: a second run over the same logs changes no row"
 else
   fail "LD13: the second run moved a row; rc=$rc out: $out"
+fi
+
+echo "== LD24: a test that is gone leaves the renewed list, and its old times do not bring it back =="
+out=$(renew "$RN/gone.tsv" "$FXR" "$FXR/ledger.tsv" scripts/x/test-steady.sh); rc=$?
+if [ "$rc" -eq 0 ] && [ -z "$(row_of "$RN/gone.tsv" scripts/x/test-steady.sh)" ] \
+   && [ "$(rows_of "$RN/gone.tsv")" = "$(rows_of "$RN/new.tsv" | grep -v '^scripts/x/test-steady\.sh')" ] \
+   && grepq "$out" -x 'ledger-drift: renew gone scripts/x/test-steady.sh old=200'; then
+  pass "LD24: the gone test has no row and is named, all other rows stand"
+else
+  fail "LD24: rc=$rc out: $out"
 fi
 
 echo "== LD14: two values are too few =="
@@ -415,7 +432,8 @@ rn_logs "$RN/cap" scripts/x/test-low.sh 1000 1000 1000
 rn_logs "$RN/cap" "$LD7_PANEL_SUITE" 1500 1500 1500
 { mkdir -p "$RN/limits/ci" && ln -s "$SRC_ROOT/scripts/lib" "$RN/limits/lib" && cp "$LD" "$RST_FIXTURE_DIR/run-shell-tests.sh" "$RST_FIXTURE_DIR/parallel-deny.txt" "$RN/limits/ci/" &&
   awk -F'\t' -v k="$LD7_PANEL_SUITE" '$1 != k' "$RST_FIXTURE_DIR/test-run-shell-tests-ledger-fresh.sh" > "$RN/limits/ci/test-run-shell-tests-ledger-fresh.sh"; } || fail "LD18: cannot make the copy without the panel's row"
-out=$(bash "$RN/limits/ci/ledger-drift.sh" --renew "$RN/cap.tsv" --logs "$RN/cap" --ledger "$RN/table.tsv" 2>&1); rc=$?
+names_of "$RN/table.tsv" "$RN/cap"/*.log > "$RN/tracked"
+out=$(bash "$RN/limits/ci/ledger-drift.sh" --tracked "$RN/tracked" --renew "$RN/cap.tsv" --logs "$RN/cap" --ledger "$RN/table.tsv" 2>&1); rc=$?
 if [ "$rc" -eq 0 ] && [ "$(row_of "$RN/cap.tsv" scripts/x/test-low.sh)" = "$LD7_CEILING" ] \
    && [ "$(row_of "$RN/cap.tsv" "$LD7_PANEL_SUITE")" = "$LD7_PANEL_CEILING" ] \
    && grepq "$out" -x "ledger-drift: renew above-limit scripts/x/test-low.sh median=1000 limit=900 row=900" \
