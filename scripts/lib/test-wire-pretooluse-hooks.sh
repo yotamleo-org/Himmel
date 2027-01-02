@@ -153,7 +153,7 @@ bash "$wire" "$s8g" '$CLAUDE_PROJECT_DIR' >/dev/null
 # shellcheck disable=SC2016  # the literal, UNEXPANDED $CLAUDE_PROJECT_DIR is the assertion
 check "project scope: unexpanded \$CLAUDE_PROJECT_DIR kept verbatim" \
   "$(jq -r '.hooks.PreToolUse[0].hooks[0].command' "$s8g")" \
-  "$(hookcmd_expect '$CLAUDE_PROJECT_DIR/scripts/hooks/auto-approve-safe-bash.sh')"
+  "$(hookcmd_expect '$CLAUDE_PROJECT_DIR/scripts/hooks/auto-approve-safe-bash.sh' | sed 's#then bash \("[^"]*"\);#then if [ -f "$CLAUDE_PROJECT_DIR/scripts/hooks/lib/project-check.sh" ]; then bash "$CLAUDE_PROJECT_DIR/scripts/hooks/lib/project-check.sh" \1; else echo "himmel: $CLAUDE_PROJECT_DIR/scripts/hooks/lib/project-check.sh is missing, so the call was refused. Run the himmel install for this project again." >\&2; exit 2; fi;#')"
 s8g2="$td/s8g2.json"
 # shellcheck disable=SC2016  # the literal, UNEXPANDED $CLAUDE_PROJECT_DIR is the assertion
 ( . "$wire"; wire_sessionstart_hook "$s8g2" '$CLAUDE_PROJECT_DIR' "inject-initiative.sh" 0 >/dev/null )
@@ -168,6 +168,10 @@ bash "$wire" --user "$u" "$clone" >/dev/null; first="$(cat "$u")"; bash "$wire" 
 check "user: each hook once, all through the wrapper" \
   "$(jq -r '[.hooks[][].hooks[].command] | "\(length) \(map(select(contains("guardrail-skip-in-himmel.js"))) | length) \(map(select(contains("/old/"))) | length)"' "$u")" "4 4 0"
 check "user: a second run changes nothing" "$(cat "$u")" "$first"
+mkdir -p "$td/links"; real="$(node -p 'process.execPath.split(path.sep).join("/")')"; ln -s "$real" "$td/links/node"
+PATH="$td/links:$PATH" bash "$wire" --user "$td/links.json" "$clone" >/dev/null
+check "user: a link to node is written as the program behind it" \
+  "$(jq -r '[.hooks[][].hooks[].command | capture("^if \\[ -x \"(?<n>[^\"]+)\"").n] | unique | join(",")' "$td/links.json")" "$real"
 mkdir -p "$td/names/.claude" "$td/silent/.claude" "$td/fake/scripts/hooks/lib"
 echo '{"hooks":"inject-initiative.sh block-edit-on-main.sh"}' > "$td/names/.claude/settings.json"; echo '{}' > "$td/silent/.claude/settings.json"
 cp "$clone/scripts/hooks/guardrail-skip-in-himmel.js" "$td/fake/scripts/hooks/"; cp -R "$clone/scripts/hooks/lib/." "$td/fake/scripts/hooks/lib/"
@@ -306,6 +310,23 @@ check "repair: the linked case starts narrow" "$(edit_matcher "$d/real.json")" "
 repair "$d/l.json" >/dev/null 2>&1; rc=$?
 check "repair: a linked settings file is refused" "$([ "$rc" -ne 0 ] && echo refused || echo written)" "refused"
 check "repair: a linked settings file and its target stay as they were" "$([ -L "$d/l.json" ] && [ "$(cat "$d/real.json")" = "$before" ] && echo same || echo changed)" "same"
+
+d="$td/project-matcher"; mkdir -p "$d"
+# shellcheck disable=SC2016  # the settings keep $CLAUDE_PROJECT_DIR as text
+project='$CLAUDE_PROJECT_DIR'
+rspecs="$(bash -c '. "$1" && wire_chain_specs "$2"' _ "$wire" "$project")"
+all='Delete Edit EditNotebook MultiEdit NotebookEdit StrReplace Write'
+for older in 'Edit|Write' 'Edit|Write|MultiEdit|NotebookEdit|apply_patch'; do
+  bash "$wire" "$d/p.json" "$project" >/dev/null 2>&1
+  jq --arg m "$older" '(.hooks.PreToolUse[] | select(.hooks[0].command | test("block-edit-on-main")) | .matcher) = $m' "$d/p.json" > "$d/o.json"; cat "$d/o.json" > "$d/p.json"
+  bash "$wire" "$d/p.json" "$project" >/dev/null 2>&1
+  check "project: a further install adds the tools of Grok Build to $older" "$(edit_matcher "$d/p.json")" "$older|StrReplace|Delete|EditNotebook"
+  cp "$d/p.json" "$d/once.json"; bash "$wire" "$d/p.json" "$project" >/dev/null 2>&1
+  check "project: and does it once for $older" "$(cmp "$d/once.json" "$d/p.json" && echo same)" "same"
+done
+jq '(.hooks.PreToolUse[] | select(.hooks[0].command | test("block-edit-on-main")) | .matcher) = "Edit|Write|StrReplace"' "$d/p.json" > "$d/r.json"
+repair "$d/r.json" >/dev/null 2>&1
+check "project: the repair names every edit tool, also those of Grok Build" "$(edit_matcher "$d/r.json" | tr '|' '\n' | sort | paste -sd ' ' -)" "$all"
 
 printf '{"hooks":[]}\n' > "$td/nojson.json"
 errj="$(bash "$wire" --sessionend "$td/nojson.json" /opt/himmel 2>&1 >/dev/null)"

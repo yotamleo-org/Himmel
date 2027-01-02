@@ -177,7 +177,7 @@ eq "WT7: two concurrent current calls append exactly one confirm row" "$(nev con
 
 bucket; t1="$(wt mint "$D" Y-N1)"; mkdoc "$D"; t2="$(wt rotate "$D" --to "$S")"; sent "$D" "$S"; bullet "$D" "$S"
 rm -f "$WORK/held" "$WORK/release"
-( exec 7>>"$REC.lock"; flock 7; : > "$WORK/held"; while [ ! -e "$WORK/release" ]; do sleep 0.1; done ) & holder=$!  # prim-ok: the row proves worker-token.sh waits on this lock
+( exec 7>>"$REC.lock"; flock 7; : > "$WORK/held"; while [ ! -e "$WORK/release" ]; do sleep 0.1; done ) & holder=$!
 i=0; while [ ! -e "$WORK/held" ] && [ "$i" -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
 bash "$SUT" current "$D" > "$WORK/wt7b.out" 2>/dev/null & p1=$!
 sleep 1

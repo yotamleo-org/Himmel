@@ -23,7 +23,6 @@ unset CLAUDE_GLM_CONFIG_DIR HIMMEL_CONFIG_DIR
 # shellcheck disable=SC1091
 . "$HOOKS/lib-fixture-root.sh"
 _FROOT="$(fixture_root)" || exit 1
-# prim-ok: the fixture must sit outside every temp path or the main-checkout fence exempts it
 TMP="$(mktemp -d "$_FROOT/.himmel-agy-salus-egress-XXXXXX")" || exit 1
 trap 'rm -rf "$TMP"' EXIT
 

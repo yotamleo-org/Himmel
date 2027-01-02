@@ -52,7 +52,7 @@ const SYSTEM_BIN = new Set(["/usr/bin", "/bin", "/usr/local/bin", "/opt/homebrew
 const INSTALLER_GUARD = /^if \[ -f "([^"$`\\\r\n]+)" \]; then bash "\1"; else echo "himmel: hook script missing \(\1\) -- re-run the install \(himmelctl install\) or unwire it \(himmelctl uninstall\)" >&2; exit 0; fi$/;
 const USER_GUARD = /^if \[ -x "([^"$`\\\r\n]+)" \] && \[ -f "([^"$`\\\r\n]+\/guardrail-skip-in-himmel\.js)" \]; then GUARDRAIL_BASH="([^"$`\\\r\n]+)" "\1" "\2" "([^"$`\\\r\n]+)"; el(if \[ -f "\4" \]; .+)$/;
 
-const isProgram = (file, name) => path.basename(file) === name && (SYSTEM_BIN.has(path.dirname(file)) || file === process.execPath);
+const isProgram = (file, name) => (path.basename(file) === name && SYSTEM_BIN.has(path.dirname(file))) || (name === "node" && file === process.execPath.split(path.sep).join("/"));
 
 function invokesApproved(command, repoRoot) {
   const wrapped = USER_GUARD.exec(command);

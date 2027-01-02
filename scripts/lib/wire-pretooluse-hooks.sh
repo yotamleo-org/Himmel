@@ -22,6 +22,13 @@ WIRE_HOOK_CMD_JQ='
     (shesc($pfx) + "/scripts/hooks/guardrail-skip-in-himmel.js") as $skip
     | "if [ -x \"" + shesc($node) + "\" ] && [ -f \"" + $skip + "\" ]; then GUARDRAIL_BASH=\"" + shesc($bash) + "\" \""
       + shesc($node) + "\" \"" + $skip + "\" \"" + shesc($pfx) + "/scripts/hooks/" + shesc($rel) + "\"; el" + hookcmd($pfx; $rel);
+  def started($check):
+    "$CLAUDE_PROJECT_DIR/scripts/hooks/lib/project-check.sh" as $starter
+    | "if [ -f \"" + $starter + "\" ]; then bash \"" + $starter + "\" " + $check
+      + "; else echo \"himmel: " + $starter + " is missing, so the call was refused. Run the himmel install for this project again.\" >&2; exit 2; fi";
+  def projectcmd($rel):
+    hookcmd("$CLAUDE_PROJECT_DIR"; $rel)
+    | sub("then bash (?<check>\"[^\"]+\");"; "then " + started(.check) + ";");
 '
 
 WIRE_HOOK_SET_JSON='[
@@ -31,17 +38,29 @@ WIRE_HOOK_SET_JSON='[
   {"name":"block-unresolved-cr-merge","matcher":"Bash","script":"scripts/hooks/block-unresolved-cr-merge.sh","aliases":[]}
 ]'
 WIRE_MERGE_GATE_NAME=block-unresolved-cr-merge
+WIRE_STARTER_FILES_JSON='[
+  "scripts/hooks/lib/project-check.sh",
+  "scripts/hooks/lib/hook-jq.sh",
+  "scripts/hooks/lib/project-check.js",
+  "scripts/hooks/lib/harness-tool-translate.js",
+  "scripts/hooks/lib/harness-tool-map.json",
+  "scripts/lib/resolve-node.sh"
+]'
 
 # shellcheck disable=SC2016  # a jq program: $set/$gate/$pfx/$e/$cmd are jq bindings
 WIRE_CHAIN_SPECS_JQ='
   def ownpat($e): "scripts/hooks/(" + (([$e.name] + $e.aliases) | join("|")) + ")[.]sh";
   def gatecmd($s):
-    "if [ -r \"$CLAUDE_PROJECT_DIR/" + $s + "\" ]; then bash \"$CLAUDE_PROJECT_DIR/" + $s
-    + "\"; else echo \"himmel: merge gate missing -- re-run adopt.sh\" >&2; exit 2; fi";
-  [ $set[] as $e
-    | (if $e.name == $gate then gatecmd($e.script) else hookcmd($pfx; $e.name + ".sh") end) as $cmd
-    | { name: $e.name, pat: ownpat($e), cmd: $cmd,
-        stanza: { matcher: $e.matcher,
+    "if [ -r \"$CLAUDE_PROJECT_DIR/" + $s + "\" ]; then " + started("\"$CLAUDE_PROJECT_DIR/" + $s + "\"")
+    + "; else echo \"himmel: merge gate missing -- re-run adopt.sh\" >&2; exit 2; fi";
+  ($pfx == "$CLAUDE_PROJECT_DIR") as $project
+  | [ $set[] as $e
+    | (if $e.name == $gate then gatecmd($e.script)
+       elif $project then projectcmd($e.name + ".sh")
+       else hookcmd($pfx; $e.name + ".sh") end) as $cmd
+    | (if $project and $e.name == "block-edit-on-main" then "StrReplace|Delete|EditNotebook" else "" end) as $more
+    | { name: $e.name, pat: ownpat($e), cmd: $cmd, more: $more,
+        stanza: { matcher: ($e.matcher + (if $more == "" then "" else "|" + $more end)),
                   hooks: [ { type: "command", command: $cmd }
                            + (if $e.name == $gate then { timeout: 120 } else {} end) ] } } ]
 '
@@ -119,6 +138,14 @@ wire_antigravity_spec() {
 
 # shellcheck disable=SC2016  # a jq program: $spec/$st/$h/$r/$acc/$m/$specs are jq bindings, not shell expansions
 WIRE_PRETOOLUSE_MERGE_JQ='
+  def current($spec):
+    def ours: (.command // "") | test($spec.pat);
+    ((.matcher // "") | split("|")) as $has
+    | (($spec.more // "" | split("|")) - $has) as $missing
+    | if $missing != [] and any($has[]; . == "Edit" or . == "Write") and any(.hooks[]; ours)
+    then (select(any(.hooks[]; ours | not)) | .hooks |= map(select(ours | not))),
+      (.hooks |= map(select(ours)) | .matcher += "|" + ($missing | join("|")))
+    else . end;
   def wire($spec):
     (reduce .[] as $st ({seen: [], out: []};
        ($st.matcher) as $m
@@ -131,7 +158,7 @@ WIRE_PRETOOLUSE_MERGE_JQ='
             else {seen: .seen, hooks: (.hooks + [$h])}
             end)) as $r
        | {seen: $r.seen,
-          out: (.out + (if ($r.hooks | length) > 0 then [$st | .hooks = $r.hooks] else [] end))}
+          out: (.out + (if ($r.hooks | length) > 0 then [$st | .hooks = $r.hooks | current($spec)] else [] end))}
      )) as $acc
     | if ($acc.seen | length) > 0 then $acc.out else ($acc.out + [$spec.stanza]) end;
   .hooks = (.hooks // {})
@@ -249,6 +276,10 @@ wire_user_hooks() {
   local settings="$1" clone="$2" dry_run="${3:-0}" node bashp specs
   command -v jq >/dev/null 2>&1 || { echo "wire-pretooluse-hooks: jq required" >&2; return 1; }
   node="$(command -v node || true)"; bashp="$(command -v bash || true)"
+  case "$node" in
+    ''|/usr/bin/node|/bin/node|/usr/local/bin/node|/opt/homebrew/bin/node) ;;
+    *) node="$("$node" -p 'process.execPath.split(path.sep).join("/")' 2>/dev/null || true)" ;;
+  esac
   if [[ -z "$node" ]]; then
     wire_pretooluse_hooks "$settings" "$clone" "$dry_run" || return 1
     wire_sessionstart_hook "$settings" "$clone" inject-initiative.sh "$dry_run"
@@ -334,6 +365,7 @@ _wire_pretooluse_specs() {
     # shellcheck disable=SC2016  # a jq program: $pre/$specs/$spec/$st/$old are jq bindings
     rows=$(jq -c --argjson pre "$base" --argjson specs "$specs" '
       def carries($spec): (.hooks // []) | any(.[]; ((.command // "") | test($spec.pat)));
+      def older($spec): all(.hooks[]; (.command // "") | test($spec.pat) and contains("\"$CLAUDE_PROJECT_DIR/scripts/hooks/"));
       ($pre.hooks.PreToolUse // []) as $pre_arr
       | ($pre.hooks.PreToolUse == null) as $cc
       | (.hooks.PreToolUse // []) as $post_arr
@@ -341,7 +373,8 @@ _wire_pretooluse_specs() {
           | $post_arr[] | select(carries($spec)) as $st
           | ($pre_arr | map(select(carries($spec) and (.matcher == $st.matcher))) | .[0]) as $old
           | { pre: $old, post: $st, cc: $cc,
-              op: (if $old == null then "insert" elif $old == $st then "noop" else "replace" end) } ]
+              op: (if $old == null then "insert" elif $old == $st then "noop"
+                   elif ($old | older($spec)) then "insert" else "replace" end) } ]
       | unique_by(.post) | .[]
     ' "$settings") \
       && _wire_hooks_record_container "$settings" "$base" \
@@ -459,6 +492,8 @@ wire_sessionend_hook() {
 if [ "${BASH_SOURCE[0]}" = "${0}" ]; then
   if [ "${1:-}" = "--print-hook-set" ]; then
     printf '%s\n' "$WIRE_HOOK_SET_JSON" | jq -c .
+  elif [ "${1:-}" = "--print-starter-files" ]; then
+    printf '%s\n' "$WIRE_STARTER_FILES_JSON" | jq -c .
   elif [ "${1:-}" = "--print-chain" ]; then
     [ "$#" -eq 2 ] || { echo "usage: wire-pretooluse-hooks.sh --print-chain <prefix>" >&2; exit 2; }
     wire_chain_specs "$2" | jq -c .
