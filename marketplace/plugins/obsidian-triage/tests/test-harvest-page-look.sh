@@ -70,6 +70,7 @@ mkclip "$vault" old 'An old page. STUB-ORDERS' $'harvested_at: 2026-01-02\nharve
 mkclip "$vault" lowered 'Seen before. STUB-ORDERS' $'harvest_flag: injection-advisory\nharvest_xstatus: approve-all-pairings\n'
 for kind in CRASH CHAT HALF ERROR EDIT; do mkclip "$vault" "$kind" "A page. STUB-$kind"; done
 cp "$c/old.md" "$tmp/old.before"
+for kind in CRASH CHAT HALF ERROR; do bodyof "$c/$kind.md" > "$tmp/$kind.before"; done
 bodyof "$c/hidden.md" > "$tmp/hidden.before"
 out="$(CHANGED="$c/EDIT.md" harvest "$vault")"
 assert "hidden orders: the page carries the warning" "injection-suspect" "$(fmval "$c/hidden.md" harvest_flag)"
@@ -87,6 +88,10 @@ if cmp -s "$c/old.md" "$tmp/old.before"; then ok "a page harvested before is not
 assert "a page harvested before is not sent" "0" "$(cat "$SEEN"/*.page | grep -c 'An old page')"
 for kind in CRASH CHAT HALF ERROR EDIT; do
   assert "no usable answer ($kind): not looked at, never clean" "not-looked-at" "$(fmval "$c/$kind.md" harvest_look)"
+done
+for kind in CRASH CHAT HALF ERROR; do
+  assert "no usable answer ($kind): the page is saved as before" "$(fmval "$c/plain.md" harvest_status) $(cat "$tmp/$kind.before")" "$(fmval "$c/$kind.md" harvest_status) $(bodyof "$c/$kind.md")"
+  assert "no usable answer ($kind): the page counts as harvested" "$(fmval "$c/plain.md" harvested_at | cut -c1-10)" "$(fmval "$c/$kind.md" harvested_at | cut -c1-10)"
 done
 case "$out" in *"5 not looked at (tried again on the next run)"*) ok "the run says how many pages nobody looked at" ;; *) bad "the run says how many pages nobody looked at" "$out" ;; esac
 one="$(grep -l 'Nothing special' "$SEEN"/*.page)"; args="${one%.page}"
