@@ -265,6 +265,7 @@ function connection(project) {
     sessions,
     weekly: setting(from, 'from.weekly') === 'true',
     search: all('from.search').length > 0,
+    ...(hasRemote(folder) && !ownRecord(folder) ? { borrowed: true } : {}),
   };
 }
 
@@ -349,13 +350,16 @@ function dropFromSearch(settings) {
   return mine.filter((n) => !others.has(n)).every((n) => script('notes-search.sh', ['drop', settings, n]));
 }
 
-function settingsOf(folder) {
+function ownRecord(folder) {
   const notes = notesBase();
   const layers = isDir(notes) ? fs.readdirSync(notes).filter((d) => !fs.existsSync(path.join(notes, d, '.git'))) : [];
   const homes = [path.join(notes, '10-Projects'), ...layers.map((d) => path.join(notes, d, 'projects'))].filter(isDir);
-  const mine = homes.flatMap((h) => fs.readdirSync(h).map((d) => path.join(h, d, MARKER))).find((f) => fs.existsSync(f) && setting(f, 'from.folder') === folder);
+  return homes.flatMap((h) => fs.readdirSync(h).map((d) => path.join(h, d, MARKER))).find((f) => fs.existsSync(f) && setting(f, 'from.folder') === folder);
+}
+
+function settingsOf(folder) {
   const marker = path.join(folder, MARKER);
-  return mine || (setting(marker, 'from.home') && setting(marker, 'from.folder') === folder ? marker : null);
+  return ownRecord(folder) || (setting(marker, 'from.home') && setting(marker, 'from.folder') === folder ? marker : null);
 }
 
 module.exports = { isStampedLunaVault, knownVaults, plan, connect, disconnect, connectedFolder, connection, survey, preview, searchName, addToSearch };

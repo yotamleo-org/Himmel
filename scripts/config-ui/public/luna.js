@@ -58,6 +58,7 @@ export function lunaChanges(data, c) {
   if (!w.ready) return [];
   const list = (v) => (v.length ? v.join(", ") : "none"), flag = (v) => (v ? "on" : "off");
   const rows = [
+    ...(c.again ? [["Settings", "From the vault", "Yours"]] : []),
     ["Vault", now ? w.short(now.vault) : "Off", c.place === "new" ? `${NOTES}, new` : w.vault],
     ["Folders agents may read", list(now?.read ?? []), list(c.read)],
     ["Other projects they may read", list(now?.also ?? []), list(c.also)],
@@ -107,7 +108,8 @@ function vaultMain(data, c, w) {
     opt("place", "folder", c.place === "folder", data.vaults.length ? "Another folder" : "A folder on this computer", "An Obsidian vault or any folder with Markdown files."),
     opt("place", "address", c.place === "address", "GitHub repository, not on this computer yet", "Himmel puts it in ~/Notes, with your own git sign-in. If git may not read it, nothing is made.", { sign: "GitHub" })];
   const more = c.place === "folder" ? chooser(w, c) : c.place === "address" ? field("address", "Address, like github.com/our-team/notes", c.address) : "";
-  return ask("Where is your vault?", rows("Where is your vault?", places) + more) + (invites(data, c) ? ask("Ready?", `<p>${button("Switch Luna on", "on", "primary")}</p>`, "Nothing is made or changed before you click Save.") : "") + vaultInside(c, w);
+  const lent = data.connected?.borrowed && !c.again ? `<section class="ask"><p class="none" role="status">These settings come from the vault, your own record is missing. Connect again to make them yours.</p>${button("Connect again", "again")}</section>` : "";
+  return lent + ask("Where is your vault?", rows("Where is your vault?", places) + more) + (invites(data, c) ? ask("Ready?", `<p>${button("Switch Luna on", "on", "primary")}</p>`, "Nothing is made or changed before you click Save.") : "") + vaultInside(c, w);
 }
 
 function vaultInside(c, w) {
@@ -162,7 +164,7 @@ const checkSide = () => side(talk(["The report says", "Home links to “Level id
   "Once a week Himmel looks through the vault and writes a report. It changes no note.", { "Leaves this computer": "Nothing", Cost: NO_MODEL, "To undo it": "Switch it off. Reports that are there stay." });
 
 const SWITCH = { "Session notes": "sessions", "Team notes": "pull", "Weekly check": "weekly" };
-const LINES = { Vault: ["Vault", "Folders"], Projects: ["Other projects"], "Session notes": ["Session notes"], Search: ["Search"], "Team notes": ["Git pull"], "Weekly check": ["Weekly"] };
+const LINES = { Vault: ["Vault", "Folders", "Settings"], Projects: ["Other projects"], "Session notes": ["Session notes"], Search: ["Search"], "Team notes": ["Git pull"], "Weekly check": ["Weekly"] };
 const KINDS = {
   Vault: { lead: "Your agents forget a session when it ends. With Luna, their second brain, the next one can look up what was done and why.", main: vaultMain, side: vaultSide,
     now: (data, c, w) => (!c.on ? (data.vaults.length ? "Not connected" : "No vault yet") : w.ready ? w.vault : "Not picked yet") },

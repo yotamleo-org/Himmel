@@ -232,7 +232,13 @@ grep -qF "$work/evil" "$work/out" && fail "l: a setting in the team's file was f
 { record=$(grep -lF "$team/Himmel/projects/p4" "$HOME"/Notes/Himmel/projects/*/.himmel) && mv "$record" "$work/record"; } || fail "l: the user's own record is not in the user's notes"
 hint "$p4" l
 [ ! -s "$work/out" ] || fail "l: without the user's own record the team's file was followed: $(cat "$work/out")"
+git config --file "$theirs" from.folder "$team/Himmel/projects/p4"
+in_project "$p4" vault list --json || fail "l: the list failed"
+tail -n 1 "$work/out" | jq -e '.connected.borrowed == true' >/dev/null || { cat "$work/out" >&2; fail "l: the page is not told that the settings come from the vault"; }
+git config --file "$theirs" --unset from.folder
 mv "$work/record" "$record"
+in_project "$p4" vault list --json || fail "l: the second list failed"
+tail -n 1 "$work/out" | jq -e '.connected | has("borrowed") | not' >/dev/null || fail "l: the user's own record is taken for the vault's"
 printf 'not yours to read\n' > "$work/evil/secret"
 { mv "$team/Himmel/projects/p4/About.md" "$work/about" && ln -s "$work/evil/secret" "$team/Himmel/projects/p4/About.md"; } || fail "l: cannot link the page"
 hint "$p4" l

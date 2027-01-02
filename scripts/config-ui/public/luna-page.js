@@ -45,7 +45,7 @@ export function lunaPage({ get, post, paint, address, every = RUNS_EVERY_MS }) {
     return done.ok ? null : `${name}: ${done.error}`;
   }
 
-  const DO = { on: () => put({ on: true }), pick: () => (is().c.pick ? put({ pick: null }) : open("~")), at: open, take };
+  const DO = { on: () => put({ on: true }), again: () => put({ again: true }), pick: () => (is().c.pick ? put({ pick: null }) : open("~")), at: open, take };
   return {
     async load(name, all) {
       project = name; projects = all;

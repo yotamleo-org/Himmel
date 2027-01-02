@@ -229,3 +229,14 @@ test("two projects with one folder name each keep their own pick", async () => {
   ui.discard("game.1a2b");
   expect(ui.changes().map((c: { project: string }) => c.project)).toEqual(["game"]);
 });
+
+test("settings that come from the vault are named, and Connect again makes them the user's own", () => {
+  const now = { vault: `${HOME}/Team`, folder: "", read: [], also: [], team: true, pull: true, sessions: true, weekly: false, search: false };
+  const data = (more: object) => page([vault(`${HOME}/Team`, { shared: true, pulls: true })], "game", { ...now, ...more });
+  expect(text(data({}), lunaChoice(data({})), "vault")).not.toContain("come from the vault");
+  const lent = data({ borrowed: true }), c = lunaChoice(lent);
+  expect(text(lent, c, "vault")).toContain("These settings come from the vault, your own record is missing. Connect again to make them yours.");
+  expect(lunaWaits(lent, c)).toBeNull();
+  expect(lunaWaits(lent, { ...c, again: true })).toMatchObject({ to: "Settings: Yours." });
+  expect(argv(lent, { ...c, again: true })).toEqual(["vault", "connect", `${HOME}/Team`, "--team", "--pull"]);
+});
