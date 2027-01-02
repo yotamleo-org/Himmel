@@ -11,6 +11,7 @@ import { behaviourKey, handoverRoot } from "../jira/src/handover-root";
 import { stationJiraBaseUrl } from "../jira/src/env-file";
 import { hostNsFile } from "../jira/src/release/fence-ancestry";
 import { releaseRoot } from "../jira/src/release/paths";
+import { botSection, firstRoot } from "./bots";
 import { defaultRoot } from "./bus";
 import { gitDir, projectSettingsFiles } from "./routes";
 import { NOTE_MAX_BYTES, UNPROFILED_TOOLS, type Profile } from "./profiles";
@@ -91,7 +92,7 @@ export function isLegacyBridgeChat(chat: number | null, himmelDir: string = proc
   let list: unknown;
   try {
     if (!existsSync(path)) return false;
-    list = JSON.parse(readFileSync(path, "utf8"))?.telegram?.bridgeLegacyChats;
+    list = (botSection(JSON.parse(readFileSync(path, "utf8"))) as Record<string, unknown> | undefined)?.bridgeLegacyChats;
   } catch (e) {
     console.error(`bridge envelope: cannot read telegram.bridgeLegacyChats from ${path} (${e instanceof Error ? e.message : e}); every chat keeps the envelope`);
     return false;
@@ -176,7 +177,10 @@ function releaseDenies(o: EnvelopeSeams): string[] {
 function bridgeRootDenies(bRoot: string, own: string): string[] {
   const sessions = join(bRoot, "sessions");
   const others = existsSync(sessions) ? readdirSync(sessions).map((n) => canonPath(join(sessions, n))).filter((p) => p !== own) : [];
-  return [...BRIDGE_ROOT_DENIES.map((n) => canonPath(join(bRoot, n))), ...others];
+  const first = firstRoot(bRoot);
+  const bots = first === bRoot ? [join(bRoot, "bots")].filter((p) => existsSync(p))
+    : [...[...BRIDGE_ROOT_DENIES, "sessions", "outgoing"].map((n) => join(first, n)), ...readdirSync(dirname(bRoot)).map((n) => join(dirname(bRoot), n)).filter((p) => p !== bRoot)];
+  return [...[...BRIDGE_ROOT_DENIES.map((n) => join(bRoot, n)), ...bots].map(canonPath), ...others];
 }
 
 const SESSION_WRITABLE = ["outbox.jsonl", "context.md"];
@@ -228,7 +232,7 @@ export function bridgeEnvelope(bridge: BridgeRun, settings?: string, mcpConfig?:
   const vault = !sp.routed && cwd !== primary ? cwd : null;
   const vaultGit = vault ? gitDir(["rev-parse", "--path-format=absolute", "--git-common-dir"], vault) : null;
   const granted = sp.releaseWrite && !sp.routed;
-  const tg = readJson(join(himmelDir, "config.json"), "the himmel config")?.telegram;
+  const tg = botSection(readJson(join(himmelDir, "config.json"), "the himmel config"));
   refuseVaultNarrowing(tg);
 
   const denies = [

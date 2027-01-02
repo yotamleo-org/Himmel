@@ -90,6 +90,37 @@ question, so your yes is the answer. Pick only a project you trust.
   as before and the answer says why. The same holds for a chat in `telegram.bridgeLegacyChats`.
 - Back to before: `himmelctl config reset telegram.project`.
 
+### More than one bot
+
+One bot already serves many groups and projects. A second one is for a second person, or to keep work and
+private apart. Each further bot has a name, a key, a list of people, chats and messages of its own. Give it a
+name of small letters and digits; here it is `family`.
+
+Whoever may write to a bot can have it read the files on this computer. Switch on only bots whose people you
+trust.
+
+1. Make the bot with **@BotFather** and store its key. The command asks for it and shows nothing:
+   `bash scripts/lib/himmel-secrets put TELEGRAM_BOT_TOKEN_FAMILY`
+2. Switch it on: `himmelctl config set telegram.bots.family.on true`
+   Run it in your own terminal. It tells you the risk and writes only after your yes.
+3. Let its people write to it once. The bot answers nobody yet. This lists who wrote, with their numbers:
+   `bun scripts/telegram/routes.ts seen --bot family`
+4. Put the numbers of those it may answer into
+   `~/.claude/channels/telegram/bots/family/access.json`, in the same form as the file of your first bot:
+   `{"allowFrom":["<number>"],"groups":{"<group number>":{"requireMention":true}}}`
+   Then switch the bot off and on again.
+
+Good to know:
+
+- `himmelctl config set telegram.bots.family.on false` stops only this bot, within a few seconds. The others
+  go on. Nothing needs a restart.
+- Your first bot keeps its files and its key as they are. Its `telegram` settings do not count for a further bot,
+  which has `telegram.bots.family.project` and `telegram.bots.family.chats.clippings` instead.
+- Commands that steer Himmel (`/chief`, `/restart`, approvals) and all warnings stay with your first bot. It also
+  tells you when a further bot does not start.
+- `/lockdown` in your first bot stops every bot.
+- Two bots cannot share one key: the second one does not start, and the log says why.
+
 <a id="messaging-a-running-chief"></a>
 
 ## Messaging a running chief
