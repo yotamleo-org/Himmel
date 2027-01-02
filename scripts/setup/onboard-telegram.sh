@@ -28,7 +28,9 @@ if ! mkdir -p "$CHANNEL_DIR"; then
 fi
 echo "  channel dir: $CHANNEL_DIR"
 
-if [ -f "$CHANNEL_DIR/.env" ]; then
+if [ -z "${TELEGRAM_CHANNEL_DIR:-}" ] && bash "$(dirname "${BASH_SOURCE[0]}")/../lib/himmel-secrets" get --bridge --no-dotenv TELEGRAM_BOT_TOKEN >/dev/null 2>&1; then
+  echo "  bot token: in the keyring"
+elif [ -f "$CHANNEL_DIR/.env" ]; then
   if grep -qE '^TELEGRAM_BOT_TOKEN=..*' "$CHANNEL_DIR/.env" 2>/dev/null; then
     echo "  .env: present (token set)"
   else

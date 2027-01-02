@@ -177,6 +177,30 @@ run_node_launcher() {
     node "$launcher" "$@"
 }
 
+program_entry() {
+    local g="" list="" f="" pin=""
+    PROGRAM_ENTRY=""
+    [ -e "${HOME:-}/.himmel/phase/himmel" ] && [ -f "$PRIMARY_ROOT/scripts/himmel/phase-entry.sh" ] || return 1
+    { pin="$(<"$PRIMARY_ROOT/scripts/hooks/lib/phase-pin.sh")"; } 2>/dev/null || return 1
+    for g in "$@"; do list="$list${list:+$'\n'}$g"; done
+    for f in "$PRIMARY_ROOT"/scripts/himmel/phase/agy-*.checks; do
+        [ -f "$f" ] && [ "$(<"$f")" = "$list" ] || continue
+        f="${f##*/}"
+        PROGRAM_ENTRY="${f%.checks}"
+        [[ "$pin" == *"export PHASE_PIN_ENTRY='$PROGRAM_ENTRY "* ]]
+        return
+    done
+    return 1
+}
+
+program_silent() {
+    local payload="$1" said=""
+    shift
+    program_entry "$@" || return 1
+    said="$(printf '%s' "$payload" | HIMMEL_ENTRY_VERDICT=1 bash -p "$PRIMARY_ROOT/scripts/himmel/phase-entry.sh" PostToolUse "$PROGRAM_ENTRY" 30 'exit 75' 2>&1)"
+    [ "$?" = 90 ] && [ -z "$said" ]
+}
+
 run_chain_with_payload() {
     local mode="$1" payload="$2"
     shift 2
@@ -211,8 +235,20 @@ run_chain_with_payload() {
         return 0
     fi
 
-    captured="$( { printf '%s' "$payload" | run_node_launcher --chain "${paths[@]}" 2>&1; printf 'EXIT:%s' "${PIPESTATUS[1]}"; } )"
-    code="${captured##*EXIT:}"
+    if [ "$mode" = gate ] && program_entry "$@"; then
+        # shellcheck disable=SC2016
+        local today='command -p sh "$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh" "$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js" --chain'
+        for g in "$@"; do today="$today \"\$CLAUDE_PROJECT_DIR/scripts/hooks/$g\""; done
+        captured="$( { printf '%s' "$payload" | HIMMEL_ENTRY_VERDICT=1 bash -p "$PRIMARY_ROOT/scripts/himmel/phase-entry.sh" PreToolUse "$PROGRAM_ENTRY" 60 "$today" 2>&1; printf 'EXIT:%s' "${PIPESTATUS[1]}"; } )"
+        case "${captured##*EXIT:}" in
+            90) code=0 ;;
+            2) code=2 ;;
+        esac
+    fi
+    if [ -z "$code" ]; then
+        captured="$( { printf '%s' "$payload" | run_node_launcher --chain "${paths[@]}" 2>&1; printf 'EXIT:%s' "${PIPESTATUS[1]}"; } )"
+        code="${captured##*EXIT:}"
+    fi
     out="${captured%EXIT:*}"
     out="${out%$'\n'}"; out="${out%$'\r'}"
 
@@ -304,10 +340,14 @@ resolve_deferred_taint() {
         # shellcheck disable=SC2016
         payload="$(step_lines "$tr" "$step" "$art" "$nok" | jq -nRc --argjson s "$step" --arg sid "$sid" --arg k "$STEP_NONCE" --argjson nok "$nok" "$STEP_JQ"'
             collect($s; $nok; $k) | select(.found)
-            | {hook_event_name: "PostToolUse", session_id: $sid, tool_name: "", tool_input: {},
+            | {session_id: $sid, hook_event_name: "PostToolUse", tool_name: "transcript", tool_input: {},
                tool_response: {stdout: .text, error: ""}}')" || continue
         [ -n "$payload" ] || continue
         [ -f "$PRIMARY_ROOT/scripts/hooks/peer-taint-mark.sh" ] || continue
+        if program_silent "$payload" peer-taint-mark.sh detect-token-in-output.sh; then
+            rm -f -- "$f"
+            continue
+        fi
         captured="$( { printf '%s' "$payload" | run_node_launcher --chain "$PRIMARY_ROOT/scripts/hooks/peer-taint-mark.sh" 2>&1; printf 'EXIT:%s' "${PIPESTATUS[1]}"; } )"
         if [ -n "${captured%EXIT:*}" ]; then printf '%s\n' "${captured%EXIT:*}" >&2; fi
         [ "${captured##*EXIT:}" = 0 ] && rm -f -- "$f"
@@ -363,11 +403,15 @@ sweep_new_rows() {
             [inputs | fromjson? | select(type == "object" and .content != null and .type != "USER_INPUT" and .type != "PLANNER_RESPONSE")
              | .content | if type == "string" then . else tojson end] as $t
             | if ($t | length) > 0 then
-                {hook_event_name: "PostToolUse", session_id: $sid, tool_name: "", tool_input: {},
+                {session_id: $sid, hook_event_name: "PostToolUse", tool_name: "transcript", tool_input: {},
                  tool_response: {stdout: ($t | join("\n")), error: ""}}
               else empty end')" || { assume_peer_taint "$sid" "the transcript rows after byte $off could not be read for a scan" ""; return 0; }
         if [ -n "$payload" ]; then
             [ -f "$PRIMARY_ROOT/scripts/hooks/peer-taint-mark.sh" ] || return 0
+            if program_silent "$payload" peer-taint-mark.sh detect-token-in-output.sh; then
+                off=$((off + used))
+                continue
+            fi
             captured="$( { printf '%s' "$payload" | run_node_launcher --chain "$PRIMARY_ROOT/scripts/hooks/peer-taint-mark.sh" 2>&1; printf 'EXIT:%s' "${PIPESTATUS[1]}"; } )"
             if [ -n "${captured%EXIT:*}" ]; then printf '%s\n' "${captured%EXIT:*}" >&2; fi
             if [ "${captured##*EXIT:}" != 0 ]; then
@@ -408,8 +452,8 @@ run_post_markers() {
            elif $mt == "Read" then {file_path: ($a.Path // "")}
            else $a end) as $ti
         | $c.found, {
-            hook_event_name: "PostToolUse",
             session_id: ($in.conversationId // ""),
+            hook_event_name: "PostToolUse",
             tool_use_id: ($in.toolCall.id // ""),
             tool_name: $mt,
             tool_input: $ti,
@@ -422,6 +466,10 @@ run_post_markers() {
     if [ "$found" != "true" ]; then
         why="no finished transcript record for this step in '$tr' (file missing or unreadable, no record, or the record is still running with no task log or output file to read)"
     fi
+    case "$tool" in
+        edit_file | write_file) ;;
+        *) if [ -z "$why" ] && program_silent "$payload" phi-read-mark.sh peer-taint-mark.sh detect-token-in-output.sh; then return 0; fi ;;
+    esac
     run_chain_with_payload post "$payload" phi-read-mark.sh
     case "$tool" in
         edit_file | write_file) return 0 ;;
@@ -1039,8 +1087,8 @@ build_claude_payload() {
            elif $mode == "lazy" then ($a.Arguments // {})
            else $a end) as $ti
         | {
-            hook_event_name: "PreToolUse",
             session_id: ($in.conversationId // ""),
+            hook_event_name: "PreToolUse",
             tool_use_id: ($in.toolCall.id // ""),
             tool_name: $mt,
             tool_input: $ti,
