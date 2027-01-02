@@ -172,9 +172,9 @@ def live_remainder(key):
         for line in eff.stdout.splitlines():
             try:
                 r = json.loads(line)
-            except ValueError:
+            except ValueError as err:
                 if line.strip() and key.upper() in line.upper():
-                    raise OSError('a line that names %s is not JSON' % key)
+                    raise OSError('a line that names %s is not JSON' % key) from err
                 continue
             if not isinstance(r, dict) or r.get('event') != 'merge' or r.get('contract') not in ('yes', 'no') or str(r.get('key', '')).upper() != key.upper():
                 continue
@@ -415,7 +415,7 @@ def decision(opt):
                                 '--identity', digest([row['identity'], 'close-reconciliation', earlier]), '--metadata-stdin'], json.dumps(metadata))
                     owned = made in {r['id'] for r in json.loads(owe(['list', '--bucket', opt.bucket, '--json']))}
                 except RuntimeError as exc:
-                    raise ValueError('could not write the reconciliation step (%s): %s' % (exc, '; '.join(names)))
+                    raise ValueError('could not write the reconciliation step (%s): %s' % (exc, '; '.join(names))) from exc
                 if not owned:
                     raise ValueError('the reconciliation step %s is already closed and the CLOSE is still blocked by: %s' % (made, '; '.join(names)))
                 print(json.dumps({'id': row['id'], 'closed': False, 'reconciliation': made, 'status': current.get('status'), 'remainder': names}))

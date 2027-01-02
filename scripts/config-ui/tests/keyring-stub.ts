@@ -1,6 +1,6 @@
 // A stub keyring for the himmel-secrets resolver: secret-tool, busctl and, on macOS, security first on PATH, items in a TSV file.
 // Every login test that touches the vault passes this env, so none reaches the real keyring.
-import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
 
@@ -159,7 +159,7 @@ export function stubKeyring(dir: string) {
   if (mac) {
     env.HOME = join(dir, "home");
     stubKeychain(env.HOME);
-    if (Bun.which("security", { PATH: env.PATH }) !== join(bin, "security")) throw new Error("security does not resolve to the stand-in");
+    if (env.PATH.split(":").find((d) => existsSync(join(d, "security"))) !== bin) throw new Error("security does not resolve to the stand-in");
   }
   const get = (key: string): string | null => {
     for (const line of readFileSync(store, "utf8").split("\n")) {
