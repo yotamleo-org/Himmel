@@ -374,22 +374,22 @@ for t in json.load(sys.stdin):
     payload = {"settledOverride": "settled" if t.get("settled") else None,
                "settledAt": t.get("settledAt"),
                "modelSelection": {"instanceId": "i", "model": "m"},
-               "pullRequests": t.get("prs", []), "activeProviderThreadId": None, "worktreePath": t.get("wt"),
+               "pullRequests": t.get("prs", []), "activeProviderThreadId": "pt-" + tid if t.get("providerOn") else None, "worktreePath": t.get("wt"),
                "lineage": {"parentThreadId": t.get("sub"), "relationshipToParent": "subagent" if t.get("sub") else None}}
     c.execute("INSERT INTO orchestration_v2_projection_threads VALUES (?,?,?,?,?,?,?,?)",
               (tid, t.get("project", "p"), t["title"], when, when, when if t.get("archived") else None,
                when if t.get("deleted") else None, json.dumps(payload)))
     for n, status in enumerate(t.get("runs", [])):
         c.execute("INSERT INTO orchestration_v2_projection_runs VALUES (?,?,?,?,?)",
-                  ("run-%s-%d" % (tid, n), tid, n, status, json.dumps({"startedAt": when})))
+                  ("run-%s-%d" % (tid, n), tid, n, status, json.dumps({"startedAt": when, "providerInstanceId": t.get("ranOn")})))
     for n, item in enumerate(t.get("items", [])):
         c.execute("INSERT INTO orchestration_v2_projection_turn_items VALUES (?,?,?,?,?,?)",
                   ("item-%s-%d" % (tid, n), tid, "run-%s-%d" % (tid, item.get("run", 0)), item["type"], item["status"], json.dumps(item)))
-    if t.get("providerTasks"):
+    if t.get("providerTasks") or t.get("providerOn"):
         sid = "ps-" + tid
         c.execute("INSERT INTO orchestration_v2_projection_provider_sessions VALUES (?,?)", (sid, t.get("providerSession", "running")))
         c.execute("INSERT INTO orchestration_v2_projection_provider_threads VALUES (?,?,?,?)",
-                  ("pt-" + tid, tid, sid, json.dumps({"pendingBackgroundTasks": t["providerTasks"]})))
+                  ("pt-" + tid, tid, sid, json.dumps({"pendingBackgroundTasks": t.get("providerTasks", []), "providerInstanceId": t.get("providerOn")})))
 c.commit()
 PY
 python3 -I "$T/fixture.py" "$T/db/statev2.sqlite" "$T/proj" <<'JSON'
@@ -436,6 +436,16 @@ expect_jq "O1 --open names the unsettled threads of every project by instance" '
 expect_rc "O2 --open with no database answers" 0 bash "$LIST" --open "$T/nodb"
 expect_jq "O2 --open with no database names no thread" '.instances' '{}'
 CU="$T/dbsym" expect_rc "O3 --open refuses a symlinked database" 4 bash "$LIST" --open "$T/dbsym"
+mkdir -p "$T/dbsw"
+python3 -I "$T/fixture.py" "$T/dbsw/statev2.sqlite" "$T/proj" <<'JSON'
+[
+  {"id": "sw", "title": "Switched while it runs", "runs": ["completed", "running"], "ranOn": "a"},
+  {"id": "sw-done", "title": "Switched after the run", "runs": ["completed"], "ranOn": "b", "providerOn": "b", "providerSession": "ready"},
+  {"id": "sw-set", "title": "Settled while it runs", "settled": true, "runs": ["running"], "ranOn": "c"}
+]
+JSON
+expect_rc "O4 --open answers for switched threads" 0 bash "$LIST" --open "$T/dbsw"
+expect_jq "O4 --open names a working thread under the instance its run started on, and no ended run" '.instances | map_values([.[] | capture("[(](?<id>[^()]*)[)]$").id] | sort) | to_entries | sort_by(.key) | from_entries' '{"a":["sw"],"c":["sw-set"],"i":["sw","sw-done","sw-set"]}'
 cat > "$T/record.py" <<'PY'
 import json, sqlite3, sys
 c = sqlite3.connect(sys.argv[1])

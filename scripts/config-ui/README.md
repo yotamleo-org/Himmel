@@ -298,7 +298,8 @@ live Claude session (chief, worker, judge or interactive) with its ticket and PR
 state (running, idle, waiting for GO, wrapped), latest tool call and its age,
 subagent counts and failure count. Wrapped workers sit in a closed section, never
 in the live list. Clicking a row's name opens that session's run page. The page polls
-`GET /api/agui/fleet` (token-gated, GET only, read-only, `agui/fleet.ts`),
+`GET /api/agui/fleet` (token-gated, GET only, read-only, `agui/fleet.ts`; the other
+pages ask `?part=chiefs`, which opens no session log),
 whose census is `fleet.sh`: `claude_sessions` plus each worker doc's last marker
 (`worker_tail_status`). A session whose journal has been quiet for an hour is left
 out.

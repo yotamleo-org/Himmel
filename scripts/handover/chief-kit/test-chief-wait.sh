@@ -126,10 +126,19 @@ ws_fleet() {
 }
 ws_tick() {
     tick_line "N1:FRESH" "ok"
-    sed -i "s/ denials=none/${1:+ wakerstate=$1} denials=none/" "$STUB/tick.line"  # gnu-ok: Linux-only kit
+}
+ws_run() {
+    # shellcheck disable=SC2016  # the stub body expands when the stub runs
+    printf '#!/usr/bin/env bash\ncat "$STUB/ws-succ.out"\n' > "$STUB/ws-tracker.sh"
+    printf 'N1 missing\nINCOMPLETE 0/1 (waiting on: N1)\n' > "$STUB/ws-succ.out"
+    printf '#!/usr/bin/env bash\nexit 11\n' > "$STUB/ws-lock.sh"
+    CHIEF_WAIT_LOCK_STATUS="$STUB/ws-lock.sh" CHIEF_WAIT_TRACKER="$STUB/ws-tracker.sh" CHIEF_WAIT_SUCCESSION_SEC=1 start "$I" "$1" --doc "$WD" --succession S2 --silent-min 0 --workers-from "$WM"
+    wait_exit "$WPID"
+    if [ "$rc" = running ]; then stop_waiter "$WPID"; fi
+    grep -A1 '^WAKE worker-silent' "$1" > "$1.silent" || true
 }
 ws_pages() { cat "$STUB/pages" 2>/dev/null | grep -c . || true; }  # pipefail-ok: none set; a missing file counts 0
-ws_bullets() { grep -c '^- [0-9:]* WORKER-SILENT N1 signal=capped-waker' "$WD" 2>/dev/null || true; }
+ws_bullets() { grep -c '^- [0-9:]* WORKER-SILENT N1 signal=succession-partial' "$WD" 2>/dev/null || true; }
 ws_acts() { grep -c . "$STUB/silent-act.log" 2>/dev/null || true; }
 
 tl_line() {
@@ -200,133 +209,80 @@ if [ "${1:-}" = --ticklog-only ]; then
 fi
 w_ws1() {
 ws_fleet ws1 "2 hours ago"
-ws_tick "N1:capped"
+ws_tick
 printf 'SILENT-ACT N1 stub-ran\n' > "$STUB/silent-act.next"
-CHIEF_WAIT_WORKER_SILENT_MIN=30 start "$I" "$WORK/ws1.out" --doc "$WD" --workers-from "$WM"
-wait_exit "$WPID"
-check "(ws1) a capped waker on a doc quiet past the bound ends the wait" "0" "$rc"
-check "(ws1) the wake names the worker and the signal" "WAKE worker-silent N1 signal=capped-waker" "$(head -n1 "$WORK/ws1.out" | cut -d' ' -f1-4)"
+ws_run "$WORK/ws1.out"
+check "(ws1) a worker the tally waits on ends the wait" "0" "$rc"
+check "(ws1) the wake names the worker and the signal" "WAKE worker-silent N1 signal=succession-partial" "$(head -n1 "$WORK/ws1.out.silent" | cut -d' ' -f1-4)"
 check "(ws1) exactly one worker-silent line for the worker" "1" "$(grep -c '^WAKE worker-silent' "$WORK/ws1.out")"
-check "(ws1) the tick line follows it" "1" "$(grep -c '^TICK ' "$WORK/ws1.out")"
 check "(ws1) the operator alert went out once" "1" "$(ws_pages)"
-check "(ws1) and names the worker and the signal" "1" "$(grep -c 'WORKER-SILENT N1 signal=capped-waker' "$STUB/pages" 2>/dev/null)"
+check "(ws1) and names the worker and the signal" "1" "$(grep -c 'WORKER-SILENT N1 signal=succession-partial' "$STUB/pages" 2>/dev/null)"
 check "(ws1) the chief doc got one bullet naming the action" "1" "$(ws_bullets)"
-check "(ws1) the exit reason is logged" "yes" "$(grep -q 'exit=wake-worker-silent' "$I.wait" && echo yes)"
-check "(ws1) the acting helper ran once for the worker, with its signal and silent minutes" "1" "$(grep -cE -- "--doc $WD --fleet $WM --bucket $WORK/ws1 --chief chief --signal capped-waker N1 1[12][0-9]$" "$STUB/silent-act.log" 2>/dev/null || true)"
-check "(ws1) its result line follows the wake line" "SILENT-ACT N1 stub-ran" "$(sed -n 2p "$WORK/ws1.out")"
-if [ "$rc" = running ]; then stop_waiter "$WPID"; fi
+check "(ws1) the acting helper ran once for the worker, with its signal and silent minutes" "1" "$(grep -cE -- "--doc $WD --fleet $WM --bucket $WORK/ws1 --chief chief --signal succession-partial N1 1[12][0-9]$" "$STUB/silent-act.log" 2>/dev/null || true)"
+check "(ws1) its result line follows the wake line" "SILENT-ACT N1 stub-ran" "$(sed -n 2p "$WORK/ws1.out.silent")"
 }
 side w_ws1
 KIT="$(cd "$(dirname "$WAIT")" && pwd)"
 w_ws1n() {
 ws_fleet ws1n "2 hours ago"
-ws_tick "N1:capped"
+ws_tick
 printf 'SILENT-ACT N1 live-silent owed=o7 last="the hook data file is stale; run bash fix.sh"\n' > "$STUB/silent-act.next"
-CHIEF_WAIT_WORKER_SILENT_MIN=30 start "$I" "$WORK/ws1n.out" --doc "$WD" --workers-from "$WM"
-wait_exit "$WPID"
-if [ "$rc" = running ]; then stop_waiter "$WPID"; fi
-ws1n_wake="$(head -n1 "$WORK/ws1n.out")"
-check "(ws1n) the wake line still names the worker and the signal first" "WAKE worker-silent N1 signal=capped-waker" "$(printf '%s\n' "$ws1n_wake" | cut -d' ' -f1-4)"
+ws_run "$WORK/ws1n.out"
+ws1n_wake="$(head -n1 "$WORK/ws1n.out.silent")"
+check "(ws1n) the wake line still names the worker and the signal first" "WAKE worker-silent N1 signal=succession-partial" "$(printf '%s\n' "$ws1n_wake" | cut -d' ' -f1-4)"
 check "(ws1n) the wake line quotes the worker's last words" "1" "$(printf '%s\n' "$ws1n_wake" | grep -cF 'last="the hook data file is stale; run bash fix.sh"')"
 check "(ws1n) the wake line names the next command: the worker's doc and the chief doc bullet that records the act" "1" "$(printf '%s\n' "$ws1n_wake" | grep -cF -e " next: read $(printf '%q' "$WL"), check its blocked step against its brief, do it, then bash $(printf '%q' "$KIT")/append-results.sh $(printf '%q' "$WD") \"SILENT-ACTED N1 unblocked|relaunched|closed: <what you did>\"")"
-check "(ws1n) the SILENT-ACT result line still follows the wake line" "1" "$(sed -n 2p "$WORK/ws1n.out" | grep -c '^SILENT-ACT N1 live-silent')"
+check "(ws1n) the SILENT-ACT result line still follows the wake line" "1" "$(sed -n 2p "$WORK/ws1n.out.silent" | grep -c '^SILENT-ACT N1 live-silent')"
 }
 side w_ws1n
 w_ws1q() {
 ws_fleet "ws1q dir" "2 hours ago"
-ws_tick "N1:capped"
+ws_tick
 printf 'SILENT-ACT N1 live-silent owed=o7 last="stuck"\n' > "$STUB/silent-act.next"
-CHIEF_WAIT_WORKER_SILENT_MIN=30 start "$I" "$WORK/ws1q.out" --doc "$WD" --workers-from "$WM"
-wait_exit "$WPID"
-if [ "$rc" = running ]; then stop_waiter "$WPID"; fi
-check "(ws1q) a path with a space is shell-quoted in the next command, for the worker doc and the chief doc" "1" "$(head -n1 "$WORK/ws1q.out" | grep -cF -e " next: read $(printf '%q' "$WL"), check its blocked step against its brief, do it, then bash $(printf '%q' "$KIT")/append-results.sh $(printf '%q' "$WD") \"SILENT-ACTED N1")"
+ws_run "$WORK/ws1q.out"
+check "(ws1q) a path with a space is shell-quoted in the next command, for the worker doc and the chief doc" "1" "$(head -n1 "$WORK/ws1q.out.silent" | grep -cF -e " next: read $(printf '%q' "$WL"), check its blocked step against its brief, do it, then bash $(printf '%q' "$KIT")/append-results.sh $(printf '%q' "$WD") \"SILENT-ACTED N1")"
 }
 side w_ws1q
 w_ws1m() {
 ws_fleet ws1m "2 hours ago"
-ws_tick "N1:capped"
+ws_tick
 printf 'SILENT-ACT N1 nudged\n' > "$STUB/silent-act.next"
-CHIEF_WAIT_WORKER_SILENT_MIN=30 start "$I" "$WORK/ws1m.out" --doc "$WD" --workers-from "$WM"
-wait_exit "$WPID"
-if [ "$rc" = running ]; then stop_waiter "$WPID"; fi
-check "(ws1m) a nudged worker's wake line carries no next command" "0" "$(head -n1 "$WORK/ws1m.out" | grep -c ' next: ')"
-check "(ws1m) nor last words" "0" "$(head -n1 "$WORK/ws1m.out" | grep -c ' last=')"
-CHIEF_WAIT_WORKER_SILENT_MIN=30 arm 3 "$WORK/ws2.out" "$I" --doc "$WD" --workers-from "$WM"
-check "(ws2) a re-arm on an unchanged silent worker keeps waiting" "124" "$rc"
-check "(ws2) and prints no worker-silent line" "0" "$(grep -c 'worker-silent' "$WORK/ws2.out")"
+ws_run "$WORK/ws1m.out"
+check "(ws1m) a nudged worker's wake line carries no next command" "0" "$(head -n1 "$WORK/ws1m.out.silent" | grep -c ' next: ')"
+check "(ws1m) nor last words" "0" "$(head -n1 "$WORK/ws1m.out.silent" | grep -c ' last=')"
+ws_run "$WORK/ws2.out"
+check "(ws2) a second wait on an unchanged silent worker prints no worker-silent line" "0" "$(grep -c 'worker-silent' "$WORK/ws2.out")"
 check "(ws2) and pages nothing more" "1" "$(ws_pages)"
 check "(ws2) and writes no second bullet" "1" "$(ws_bullets)"
 check "(ws2) and asks the acting helper again, which has nothing to do" "yes" "$([ "$(ws_acts)" -ge 2 ] && echo yes)"
 printf 'SILENT-ACT N1 relaunched DEMO-RESUME\n' > "$STUB/silent-act.next"
-CHIEF_WAIT_WORKER_SILENT_MIN=30 start "$I" "$WORK/ws2c.out" --doc "$WD" --workers-from "$WM"
-wait_exit "$WPID"
-check "(ws2c) a keyed worker the helper later relaunches wakes the chief with a WAKE line" "WAKE worker-silent N1 signal=capped-waker" "$(head -n1 "$WORK/ws2c.out" | cut -d' ' -f1-4)"
-check "(ws2c) and the helper's result rides under it" "SILENT-ACT N1 relaunched DEMO-RESUME" "$(sed -n 2p "$WORK/ws2c.out")"
+ws_run "$WORK/ws2c.out"
+check "(ws2c) a keyed worker the helper later relaunches wakes the chief with a WAKE line" "WAKE worker-silent N1 signal=succession-partial" "$(head -n1 "$WORK/ws2c.out.silent" | cut -d' ' -f1-4)"
+check "(ws2c) and the helper's result rides under it" "SILENT-ACT N1 relaunched DEMO-RESUME" "$(sed -n 2p "$WORK/ws2c.out.silent")"
 check "(ws2c) with no second page" "1" "$(ws_pages)"
-if [ "$rc" = running ]; then stop_waiter "$WPID"; fi
 printf '2\n' > "$STUB/silent-act.rc"
-CHIEF_WAIT_WORKER_SILENT_MIN=30 start "$I" "$WORK/ws2d.out" --doc "$WD" --workers-from "$WM"
-wait_exit "$WPID"
-check "(ws2d) a helper that exits non-zero wakes the chief with a WAKE line" "WAKE worker-silent N1 signal=capped-waker" "$(head -n1 "$WORK/ws2d.out" | cut -d' ' -f1-4)"
-check "(ws2d) and names the failure under it" "SILENT-ACT N1 helper-failed rc=2" "$(sed -n 2p "$WORK/ws2d.out")"
-if [ "$rc" = running ]; then stop_waiter "$WPID"; fi
-CHIEF_WAIT_WORKER_SILENT_MIN=30 arm 3 "$WORK/ws2e.out" "$I" --doc "$WD" --workers-from "$WM"
-check "(ws2e) the same failure is named once per doc write: a re-arm keeps waiting" "124" "$rc"
+ws_run "$WORK/ws2d.out"
+check "(ws2d) a helper that exits non-zero wakes the chief with a WAKE line" "WAKE worker-silent N1 signal=succession-partial" "$(head -n1 "$WORK/ws2d.out.silent" | cut -d' ' -f1-4)"
+check "(ws2d) and names the failure under it" "SILENT-ACT N1 helper-failed rc=2" "$(sed -n 2p "$WORK/ws2d.out.silent")"
+ws_run "$WORK/ws2e.out"
+check "(ws2e) the same failure is named once per doc write" "0" "$(grep -c 'worker-silent' "$WORK/ws2e.out")"
 rm -f "$STUB/silent-act.rc"
 touch -d "90 minutes ago" "$WL"  # gnu-ok: Linux-only kit
-CHIEF_WAIT_WORKER_SILENT_MIN=30 start "$I" "$WORK/ws2b.out" --doc "$WD" --workers-from "$WM"
-wait_exit "$WPID"
-check "(ws2b) a worker that wrote and went quiet again wakes again" "WAKE worker-silent N1 signal=capped-waker" "$(head -n1 "$WORK/ws2b.out" | cut -d' ' -f1-4)"
+ws_run "$WORK/ws2b.out"
+check "(ws2b) a worker that wrote and went quiet again wakes again" "WAKE worker-silent N1 signal=succession-partial" "$(head -n1 "$WORK/ws2b.out.silent" | cut -d' ' -f1-4)"
 check "(ws2b) with a second alert" "2" "$(ws_pages)"
-if [ "$rc" = running ]; then stop_waiter "$WPID"; fi
 }
 side w_ws1m
 
-w_ws3() {
-reset_stub
-ws_acts_before="$(ws_acts)"
-ws_fleet ws3 "1 minute ago"
-ws_tick "N1:capped"
-CHIEF_WAIT_WORKER_SILENT_MIN=30 arm 3 "$WORK/ws3.out" "$I" --doc "$WD" --workers-from "$WM"
-check "(ws3) a fresh bullet inside the bound keeps waiting" "124" "$rc"
-check "(ws3) and prints no worker-silent wake" "0" "$(grep -c 'worker-silent' "$WORK/ws3.out")"
-check "(ws3) and sends no alert" "0" "$(ws_pages)"
-reset_stub
-ws_fleet ws4 "2 hours ago"
-ws_tick
-CHIEF_WAIT_WORKER_SILENT_MIN=30 arm 3 "$WORK/ws4.out" "$I" --doc "$WD" --workers-from "$WM"
-check "(ws4) a quiet doc with no capped waker keeps waiting" "124" "$rc"
-check "(ws4) and prints no worker-silent wake" "0" "$(grep -c 'worker-silent' "$WORK/ws4.out")"
-check "(ws3, ws4) a worker kept out of the silent set never reaches the acting helper" "$ws_acts_before" "$(ws_acts)"
-}
-side w_ws3
-w_ws5() {
-reset_stub
-ws_fleet ws5 "20 minutes ago"
-ws_tick "N1:capped"
-arm 3 "$WORK/ws5a.out" "$I" --doc "$WD" --workers-from "$WM"
-check "(ws5) 20 quiet minutes are inside the default bound" "0" "$(grep -c 'worker-silent' "$WORK/ws5a.out")"
-CHIEF_WAIT_WORKER_SILENT_MIN=10 start "$I" "$WORK/ws5b.out" --doc "$WD" --workers-from "$WM"
-wait_exit "$WPID"
-check "(ws5) CHIEF_WAIT_WORKER_SILENT_MIN=10 makes them a silent worker" "WAKE worker-silent N1 signal=capped-waker" "$(head -n1 "$WORK/ws5b.out" | cut -d' ' -f1-4)"
-if [ "$rc" = running ]; then stop_waiter "$WPID"; fi
-}
-side w_ws5
 w_ws6() {
 reset_stub
 ws_fleet ws6 "1 minute ago"
 ws_tick
-# shellcheck disable=SC2016  # the stub body expands when the stub runs
-printf '#!/usr/bin/env bash\ncat "$STUB/ws-succ.out"\n' > "$STUB/ws-tracker.sh"
-printf 'N1 missing\nINCOMPLETE 0/1 (waiting on: N1)\n' > "$STUB/ws-succ.out"
-printf '#!/usr/bin/env bash\nexit 11\n' > "$STUB/ws-lock.sh"
-CHIEF_WAIT_LOCK_STATUS="$STUB/ws-lock.sh" CHIEF_WAIT_TRACKER="$STUB/ws-tracker.sh" CHIEF_WAIT_SUCCESSION_SEC=1 start "$I" "$WORK/ws6.out" --doc "$WD" --succession S2 --silent-min 0 --workers-from "$WM"
-wait_exit "$WPID"
+ws_run "$WORK/ws6.out"
 check "(ws6) the partial wake still comes first" "WAKE succession partial 0/1 silent 0 min" "$(head -n1 "$WORK/ws6.out")"
 check "(ws6) the worker it names gets one worker-silent line" "1" "$(grep -c '^WAKE worker-silent N1 signal=succession-partial' "$WORK/ws6.out")"
 check "(ws6) and one operator alert" "1" "$(ws_pages)"
 check "(ws6) a succession-partial worker reaches the acting helper with its signal" "1" "$(grep -c -- '--signal succession-partial N1 ' "$STUB/silent-act.log" 2>/dev/null || true)"
-if [ "$rc" = running ]; then stop_waiter "$WPID"; fi
 rm -f "$STUB/pages"
 }
 side w_ws6

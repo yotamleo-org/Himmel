@@ -2079,6 +2079,11 @@ import sqlite3
 import sys
 con = sqlite3.connect(sys.argv[1])
 con.execute("CREATE TABLE orchestration_v2_projection_threads (thread_id, title, created_at, updated_at, payload_json, deleted_at, archived_at)")
+con.executescript("""
+CREATE TABLE orchestration_v2_projection_runs (run_id, thread_id, ordinal, status, payload_json);
+CREATE TABLE orchestration_v2_projection_provider_threads (provider_thread_id, thread_id, payload_json);
+CREATE TABLE orchestration_v2_projection_turn_items (turn_item_id, thread_id, run_id, type, status, payload_json);
+""")
 con.execute("INSERT INTO orchestration_v2_projection_threads VALUES ('t-open', 'still open', '', '', '{\"providerInstanceId\":\"claudeAgent_worker-bus\"}', NULL, NULL)")
 con.execute("INSERT INTO orchestration_v2_projection_threads VALUES ('t-done', 'done', '', '', '{\"providerInstanceId\":\"claudeAgent_worker-gcp\",\"settledOverride\":\"settled\"}', NULL, NULL)")
 con.commit()
@@ -2148,6 +2153,11 @@ import sqlite3
 import sys
 con = sqlite3.connect(sys.argv[1])
 con.execute("CREATE TABLE orchestration_v2_projection_threads (thread_id, title, created_at, updated_at, payload_json, deleted_at, archived_at)")
+con.executescript("""
+CREATE TABLE orchestration_v2_projection_runs (run_id, thread_id, ordinal, status, payload_json);
+CREATE TABLE orchestration_v2_projection_provider_threads (provider_thread_id, thread_id, payload_json);
+CREATE TABLE orchestration_v2_projection_turn_items (turn_item_id, thread_id, run_id, type, status, payload_json);
+""")
 con.execute("INSERT INTO orchestration_v2_projection_threads VALUES ('t-open', 'still open', '', '', '{\"providerInstanceId\":\"claudeAgent_worker-bus\"}', NULL, NULL)")
 con.commit()
 PY
@@ -2218,6 +2228,11 @@ import sqlite3
 import sys
 con = sqlite3.connect(sys.argv[1])
 con.execute("CREATE TABLE orchestration_v2_projection_threads (thread_id, title, created_at, updated_at, payload_json, deleted_at, archived_at)")
+con.executescript("""
+CREATE TABLE orchestration_v2_projection_runs (run_id, thread_id, ordinal, status, payload_json);
+CREATE TABLE orchestration_v2_projection_provider_threads (provider_thread_id, thread_id, payload_json);
+CREATE TABLE orchestration_v2_projection_turn_items (turn_item_id, thread_id, run_id, type, status, payload_json);
+""")
 con.execute("INSERT INTO orchestration_v2_projection_threads VALUES ('t-open', 'still open', '', '', '{\"providerInstanceId\":\"codex_studio\"}', NULL, NULL)")
 con.commit()
 PY

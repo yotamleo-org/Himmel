@@ -113,6 +113,10 @@ if [ "$HAVE_BASE" = 1 ]; then
     { sed -n 1p "$BASE_SUT"; echo "# shellcheck shell=bash extended-analysis=false"; sed -n '2,$p' "$BASE_SUT"; } > "$BASE_SUT.directive" && cat "$BASE_SUT.directive" > "$BASE_SUT"
     edit_locks_like_tick "$BASE_SUT" > "$BASE_SUT.locks" && cat "$BASE_SUT.locks" > "$BASE_SUT" || { echo "FAIL - TK8 the pinned copy took no lock edits"; exit 1; }
     sed -e '/^busedge_tail=""$/,/^fi$/d' -e '/^    \[ -z "\$busedge_tail" \]/d' -e 's/\$busedge_tail//' "$BASE_SUT" > "$BASE_SUT.nobus" && cat "$BASE_SUT.nobus" > "$BASE_SUT"
+    sed -e '/^wakerstate_tail=""$/,/^fi$/d' -e '/^    \[ -z "\$wakerstate_tail" \]/d' -e 's/\$wakerstate_tail//' \
+        -e '/^        if \[ -f "\$root\/inbox\/\.cursor\/\$inbox_name" \]; then$/,/^        else$/d' \
+        -e '/^            tick_read_text cursor "\$inbox_file\.cursor"/,/^        fi$/{/^        fi$/d;s/^    //;}' \
+        -e 's/"\$((10#\$cursor))"/"$cursor"/' -e 's/\$((10#\$cursor + 1))/$((cursor + 1))/' "$BASE_SUT" > "$BASE_SUT.nohook" && cat "$BASE_SUT.nohook" > "$BASE_SUT"
     awk 'NR == FNR { now[$0] = 1; next }
         $0 in now || !/swallow-ok:/ { print; next }
         {
@@ -885,7 +889,7 @@ text = text.replace("\n" + new, "\n" + old, 1)
 sys.stdout.write(text)
 ' <(tk8_unpart "$1") "$SCR/tk8-pool" "$SCR/tk8-bg" "$SCR/tk8-lock/tk8-pool" "$SCR/tk8-livestate"
 }
-TK8_ARMREF_PIN=3df6979a15e0ba77adf6df5edfc46bec5b77c5b505fd4e55e35637b25d2aebd8
+TK8_ARMREF_PIN=d3e33490e69c75bda6ffbbee45cb4e5ca1394630e89b5a48617f38d2b5148b6c
 tk8_armref_sum() {
     sed -n '/^armed-refused=<job>@<fired>/,/^$/p' "$1" > "$2-help"
     sed -n '/^armref_tail=""$/,/^stall_tail=""$/{/^stall_tail=""$/!p;}' "$1" > "$2-scan"
