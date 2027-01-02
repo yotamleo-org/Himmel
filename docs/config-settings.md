@@ -191,7 +191,8 @@ Nothing reads `reports` or `overlays.lanes` today.
 ### Only from your own terminal
 
 These are protected. `config set` and `config reset` refuse them with exit code 3
-when an agent runs them, and also behind a `!` in an agent's chat. `critics` is
+when an agent runs them, and also behind a `!` in an agent's chat. The terminal in
+T3 Code that you open and type in yourself counts as your own. `critics` is
 short for `overlays.critics`. Nothing reads `overlays.critics` or
 `egress.firecrawl_base_url` today.
 
