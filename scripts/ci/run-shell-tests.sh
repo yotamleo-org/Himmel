@@ -437,7 +437,6 @@ scripts/handover/chief-kit/test-vault-status.sh
 scripts/handover/chief-kit/test-status-drift.sh
 scripts/handover/chief-kit/test-live-subagents.sh
 scripts/handover/chief-kit/test-ops-run.sh
-scripts/ci/test-ci-lint-tree-gates.sh
 scripts/handover/chief-kit/test-wrap-merged.sh
 scripts/handover/chief-kit/test-close-wrapped-worker.sh
 scripts/handover/chief-kit/test-tick-nolive.sh

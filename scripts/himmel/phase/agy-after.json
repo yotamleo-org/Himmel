@@ -1,0 +1,35 @@
+{
+  "format": 1,
+  "groups": [
+    {
+      "id": "agy-after",
+      "event": "PostToolUse",
+      "harnesses": [
+        "antigravity"
+      ],
+      "members": [
+        {
+          "script": "scripts/hooks/phi-read-mark.sh",
+          "guard": "phi-read-mark",
+          "order": 0,
+          "timeout_ms": 9500,
+          "go_only": true
+        },
+        {
+          "script": "scripts/hooks/peer-taint-mark.sh",
+          "guard": "peer-taint-mark",
+          "order": 1,
+          "timeout_ms": 9500,
+          "go_only": true
+        },
+        {
+          "script": "scripts/hooks/detect-token-in-output.sh",
+          "guard": "detect-token-in-output",
+          "order": 2,
+          "timeout_ms": 9500,
+          "go_only": true
+        }
+      ]
+    }
+  ]
+}

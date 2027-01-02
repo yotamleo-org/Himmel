@@ -1,9 +1,10 @@
 // Promise: the Judges page shows each pull request's newest paper in plain words with its open points, and only a paper the database holds can be read.
-import { test, expect, afterEach } from "bun:test";
+import { test, expect, afterEach, spyOn } from "bun:test";
 import { Database } from "bun:sqlite";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync, readFileSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { judgesT3Stamp } from "../judges";
 import { renderJudges, ticketOf } from "../public/judges.js";
 import { startServer } from "../server";
 import { judgesDbFile } from "../../state/verdicts.mjs";
@@ -343,6 +344,18 @@ test("/api/judges does not cache partial responses when threads or numbers exits
   const r6 = await get({ "X-Himmel-Token": TOKEN, "If-None-Match": etag5 });
   expect(r6.status).toBe(304);
   expect(count()).toBe(12);
+});
+
+test("the page's own thread reads none of the judges' threads: it stays free while T3 Code's store is read", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "judges-t3-thread-")), file = join(dir, "statev2.sqlite"), t3 = new Database(file);
+  dirs.push(dir);
+  t3.exec(`CREATE TABLE orchestration_v2_projection_threads(thread_id TEXT PRIMARY KEY, title TEXT, updated_at TEXT, payload_json TEXT);
+    CREATE TABLE orchestration_v2_projection_turn_items(thread_id TEXT, ordinal INTEGER, type TEXT, updated_at TEXT, payload_json TEXT);`);
+  t3.close();
+  const asked = spyOn(Database.prototype, "query");
+  stops.push(() => asked.mockRestore());
+  expect(await judgesT3Stamp(file)).toMatch(/^t3:sql:0:/);
+  expect(asked).toHaveBeenCalledTimes(0);
 });
 
 test("/api/judges ignores unrelated T3 SQLite WAL writes and invalidates on judge thread updates", async () => {

@@ -174,8 +174,8 @@ layers:
 
 - **git and pull-request gates** (`.pre-commit-config.yaml` at pre-commit
   and `.github/workflows/pr.yml` in PR CI; [§3.1](#31-git-and-pull-request-gates))
-  run three checks locally on each commit (`gitleaks`,
-  `artifact-leakage`, `leak-classes`), and run secret/leak/security scans,
+  run four checks locally on each commit (`gitleaks`,
+  `artifact-leakage`, `leak-classes`, `recorded-sessions`), and run secret/leak/security scans,
   changed-file lints (`scripts/ci/lint-changed.sh`), generated catalog checks,
   and affected test suites on every pull request.
 - **Claude Code hooks** (`.claude/settings.json` and plugin hooks → `scripts/hooks/`) gate what
@@ -203,7 +203,7 @@ cutover) — there is no propagation tail.
 flowchart TD
     T["Jira ticket<br/>(scripts/jira CLI)"] --> W["/worktree type/slug<br/>isolated branch + worktree"]
     W --> B["build with Claude<br/>(optionally delegated to lanes)"]
-    B --> C["git commit<br/>pre-commit: gitleaks,<br/>artifact-leakage, leak-classes"]
+    B --> C["git commit<br/>pre-commit: gitleaks,<br/>artifact-leakage, leak-classes,<br/>recorded-sessions"]
     C --> V["proof + end-to-end check"]
     V --> R["reader (other model family where there is one) + judge<br/>side by side, read-only"]
     R -->|findings| B
@@ -220,7 +220,7 @@ Step-by-step, with the enforcing file:
 |---|---|---|
 | Branch | `/worktree <type>/<slug>` | branch must be `type/slug`; refuses branches with a merged PR (`scripts/_new-worktree.sh`) |
 | Edit | any Edit/Write | `scripts/hooks/block-edit-on-main.sh`, only where the installer added it — must be in a worktree, never `main` |
-| Commit | `git commit` | pre-commit hooks in `.pre-commit-config.yaml`: `gitleaks`, `artifact-leakage`, `leak-classes` |
+| Commit | `git commit` | pre-commit hooks in `.pre-commit-config.yaml`: `gitleaks`, `artifact-leakage`, `leak-classes`, `recorded-sessions` |
 | Proof | proof + end-to-end check | run the proof and touched tests once where tests may run, and show the change works end to end (`AGENTS.md`) |
 | Review | reader + judge sub-agents side by side | read-only cross-model reader (`.claude/agents/reader.md`) and judge (`.claude/agents/judge.md`) before pushing (`AGENTS.md`) |
 | Push & open PR | `git push` and `gh pr create` | `.github/workflows/pr.yml` (secret/leak/security scans, `scripts/ci/lint-changed.sh`, generated catalog checks, affected test suites) and branch protection on `main` |
@@ -371,6 +371,7 @@ the local hooks; CI still runs the pull-request checks.
 | `shellcheck` | before the upload, and CI | HARD | fix the script |
 | `artifact-leakage` — blocks stray generated files (`scripts/hooks/check-artifact-leakage.sh`) | pre-commit | HARD | remove or unstage the artifact |
 | `leak-classes` — home-path, MAC, private LAN IP, hostname, Telegram token (`scripts/guardrails/leak-classes.sh`) | pre-commit and PR CI | HARD | fix the finding; inline `# leak-allow: <class> <reason>` on the same line, or a path prefix in `.leak-classes-ignore` |
+| `recorded-sessions` — the record of an agent's session (`scripts/hooks/check-recorded-sessions.py`) | pre-commit, pre-push and PR CI | HARD | take the file out of the commit; a made-up session of a test gets a line in `scripts/hooks/recorded-sessions-allowed.tsv` |
 | Changed-file lints (`scripts/ci/lint-changed.sh`): `history-comments`, `new-ticket-ids`, `new-comments`, `go-comments`, `env-values`, `platform-dropped`, `no-tmp-literal`, `no-npx-test-tools`, `skill-size`, `oxlint`, `test-honesty`, `shell-lint`, `flag-parity`, `exit-parity`, `pip-hashes`, `test-ratchet`, `git-env-scrub`, `ruff` (Python) | PR CI | HARD | fix the finding; `flag-parity`, `exit-parity` and `shell-lint` read shrink-only baseline files under `scripts/lint/` |
 | Generated catalog and invariant checks (`gen-commands-catalog.mjs`, `gen-secrets-doc.mjs`, `gen-tooling-catalog.sh`, `gen-profiles-catalog.sh`, `check-test-honesty.sh`) and affected test suites | PR CI | HARD | regenerate the page or fix the failing check |
 | Test-record check (`scripts/qa/qa-test-record.mjs`) | QA / release check | HARD when run | add or update the feature record for the test |
@@ -1089,7 +1090,7 @@ each push, and every thread it posts must be resolved before GitHub merges.
 |---|---|---|---|
 | `AUTO_ARM_DISABLE` | unset | shell | `1` switches the cap watchdog (`scripts/hooks/auto-arm-on-cap.sh`) off, only where the Mac setup script added it; elsewhere nothing starts it |
 | `AUTO_ARM_THRESHOLD` (+ `AUTO_ARM_CHECK_INTERVAL`, `AUTO_ARM_CACHE`, `AUTO_ARM_STATE_DIR`, `AUTO_ARM_STALE_*`) | 90% five-hour, 100% week (60s, …) | env | the usage at which the watchdog blocks one tool call; outside T3 Code it also writes a snapshot and asks for a handover and a wind-down. It schedules nothing. Must be 0-100; a non-numeric or out-of-range value falls back to the defaults silently |
-| `CADENCE_USAGE_BURST_CAP` | 3 percentage points | launching shell | When the five-hour reading is unavailable, bank preflight refuses a weekly usage rise above this cap within the last hour. Set `CADENCE_USAGE_BURST_CAP=off` to skip this hourly check. `0` refuses any rise. An invalid value emits a warning and uses the default. |
+| `CADENCE_USAGE_BURST_CAP` | 3 percentage points | launching shell | When the five-hour reading is unavailable, bank preflight refuses a weekly usage rise of the same account above this cap within the last hour. Set `CADENCE_USAGE_BURST_CAP=off` to skip this hourly check. `0` refuses any rise. An invalid value emits a warning and uses the default. |
 | Recurring vault cadence | — | `scripts/luna/pipeline-cadence.sh arm` | daily harvest/synthesize + weekly health runs, per-job cheap model pins, `HIMMEL-Pipeline-*` dedup |
 
 

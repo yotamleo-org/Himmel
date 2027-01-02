@@ -73,7 +73,7 @@ case "$min" in '' | *[!0-9]*) usage ;; esac
 [ -d "$mirror" ] || { printf 'STUCK-UNKNOWN mirror missing\n'; exit 3; }
 
 prs="$("$GH_READ_BIN" pr list ${repo:+--repo "$repo"} --state open --limit "${STUCK_SCAN_PR_LIMIT:-1000}" --json number,title,headRefName 2>/dev/null)" || { printf 'STUCK-UNKNOWN gh failed\n'; exit 3; }
-alive="$(pgrep -af 'claude .*-n HIMMEL-' 2>/dev/null)"  # swallow-ok: rc is checked on the next line
+alive="$(pgrep -af 'claude .*-n HIMMEL-' 2>/dev/null)"
 [ "$?" -le 1 ] || { printf 'STUCK-UNKNOWN pgrep failed\n'; exit 3; }
 
 SS_PR_LIMIT="${STUCK_SCAN_PR_LIMIT:-1000}" SS_MIRROR="$mirror" SS_VERSION="$version" SS_MIN="$min" SS_PRS="$prs" SS_ALIVE="$alive" SS_NOW="${STUCK_SCAN_NOW:-}" python3 -I - <<'PY'

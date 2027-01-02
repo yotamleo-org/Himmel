@@ -25,17 +25,17 @@ live_sums() {
     ' <(echo "$list") -
 }
 
-plugin_lines() {
-    local name file sums _
-    [ -f "$lists/plugin" ] || return 0
-    while read -r _ name; do
+asked_lines() {
+    local name file sums _ list=$1
+    [ -f "$list" ] || return 0
+    while read -r _ name _; do
         sums=''
         for file in "$lists/$name.json" "$lists/$name.checks"; do
             if command -v sha256sum > /dev/null 2>&1; then file=$(sha256sum < "$file"); else file=$(shasum -a 256 < "$file"); fi || return
             sums="$sums ${file%% *}"
         done
         echo "export PHASE_PIN_ENTRY='$name$sums'"
-    done < "$lists/plugin"
+    done < "$list"
 }
 
 case "${1:-}" in
@@ -58,7 +58,7 @@ case "${1:-}" in
         commit=$(git rev-parse --verify --quiet "$3^{commit}") || die "no commit $3 here"
         ! grep -qvE '^(darwin|linux)_(amd64|arm64)=[0-9a-f]{64}$' "$2" || die "$2 has a line of another form"
         [ "$(cut -d= -f1 "$2" | LC_ALL=C sort | xargs)" = 'darwin_arm64 linux_amd64 linux_arm64' ] || die "$2 does not name each system once"
-        entries=$(plugin_lines && sed -n "/^export PHASE_PIN_ENTRY='himmel-ops-/d; /^export PHASE_PIN_ENTRY=/p" "$pin") || die "cannot read the plugin's entries"
+        entries=$(asked_lines "$lists/plugin" && asked_lines "$lists/antigravity" && sed -n "/^export PHASE_PIN_ENTRY='himmel-ops-/d; /^export PHASE_PIN_ENTRY='agy-/d; /^export PHASE_PIN_ENTRY=/p" "$pin") || die "cannot read the entries of the plugin and of Antigravity"
         entries=$(printf '%s\n' "$entries" | LC_ALL=C sort)
         general=$(sed -n 's/^linux_amd64=//p' "$2")
         {
