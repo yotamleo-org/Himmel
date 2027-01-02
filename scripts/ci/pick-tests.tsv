@@ -25,7 +25,8 @@
 ^scripts/handover/chief-kit/test-tick-state-db\.sh$	scripts/handover/chief-kit/test-tick-state-db-b.sh scripts/handover/chief-kit/test-tick-state-db-c.sh
 ^scripts/handover/chief-kit/test-chief-wait-r0\.sh$	scripts/handover/chief-kit/test-chief-wait-r0-b.sh scripts/handover/chief-kit/test-chief-wait-r0-c.sh scripts/handover/chief-kit/test-chief-wait-r0-d.sh
 ^scripts/evidence/test-gate\.sh$	scripts/evidence/test-gate-b.sh
-^scripts/cr/test-impacted-suites\.sh$	scripts/cr/test-impacted-suites-b.sh scripts/cr/test-impacted-suites-c.sh scripts/cr/test-impacted-suites-d.sh
+^scripts/lib/test-interaction-call\.sh$	scripts/lib/test-interaction-call-b.sh scripts/lib/test-interaction-call-c.sh scripts/lib/test-interaction-call-d.sh
+^scripts/cr/test-impacted-suites\.sh$	scripts/cr/test-impacted-suites-b.sh
 ^scripts/ci/run-shell-tests\.sh$	scripts/ci/test-run-shell-tests*.sh
 ^scripts/ci/pick-tests\.tsv$	scripts/ci/test-pick-tests.sh scripts/cr/test-pr-check-prepublish.sh
 ^scripts/ci/(check-pr-body-local|dev-contract)\.sh$	scripts/lib/test-dev-receipt.sh
@@ -41,6 +42,7 @@
 ^(\.claude|(marketplace/)?plugins/[^/]+)/((commands|agents)/[^/]+|skills/[^/]+/SKILL)\.md$|^(marketplace/)?plugins/[^/]+/\.claude-plugin/plugin\.json$|^scripts/eval/routing/.*\.jsonl?$	scripts/eval/routing/test-score.sh	wide
 (^|/)test[-_][^/]*\.sh$|\.(test|spec)\.(mjs|cjs|js|ts|tsx)$|(^|/)package\.json$	scripts/ci/test-check-double-start.sh	wide
 ^scripts/config-ui/public/nav\.js$|^docs/ui\.md$	scripts/docs/test-check-llms-links.sh
+^site/src/(styles/tokens\.css|trail/[^/]+)$|^docs/assets/flows\.svg$	scripts/docs/test-adoption-trail.sh
 ^scripts/ci/(suite-durations\.tsv|run-shell-tests\.sh)$	scripts/ci/test-ledger-drift.sh
 ^scripts/cr/[^/]*\.sh$	scripts/cr/test-pr-check-run.sh	wide
 ^scripts/handover/(cr-scores|cr-tune|standards-cadence|install-cr-gate|set-impl-family|single-family|known-findings)\.sh$	scripts/cr/test-pr-check-run.sh	wide

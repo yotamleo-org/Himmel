@@ -8,8 +8,8 @@ set -uo pipefail
 impacted_part=a
 if [ "${1:-}" = --part ]; then
     case "${2:-}" in
-        a|b|c|d) impacted_part="$2" ;;
-        *) echo "test-impacted-suites.sh: --part takes a, b, c or d" >&2; exit 2 ;;
+        a|b) impacted_part="$2" ;;
+        *) echo "test-impacted-suites.sh: --part takes a or b" >&2; exit 2 ;;
     esac
     shift 2
 fi
@@ -112,11 +112,8 @@ change() {
     range="$(git -C "$FX" rev-parse HEAD~1)..$(git -C "$FX" rev-parse HEAD)"
 }
 run_is() { ( cd "$FX" && bash "$IS" "$@" 2>/dev/null ); }
-fl_expect() {
-    if grepq "$out" -E "$2"; then pass "$1"; else fail "$1: $out"; fi
-}
 
-TV="" TC="" LX="" LT="" LS="" FLX="" FLN=""
+TV="" TC="" LX="" LT="" LS=""
 TI_MANIFEST="$REPO_ROOT/scripts/ci/tree-invariant-suites.txt"
 lx_old() {
     local days="$1" e st; shift
@@ -2513,6 +2510,9 @@ printf 'exit 0\n' >> "$FLX/scripts/test-fl-changed.sh"
 git -C "$FLX" commit -qam 'fix: change fixture'
 fl_head=$(git -C "$FLX" rev-parse HEAD)
 fl_plan() { (cd "$FLX" && bash "$IS" --plan "$1..HEAD" 2>&1); }
+fl_expect() {
+    if grepq "$out" -E "$2"; then pass "$1"; else fail "$1: $out"; fi
+}
 out=$(fl_plan "$fl_base")
 fl_expect 'FL1a fast shell suite' '^LOCAL-FAST scripts/test-fl-fast\.sh '
 fl_expect 'FL1b slow shell suite' '^CI scripts/test-fl-slow\.sh$'
@@ -2735,14 +2735,12 @@ ff_is --fast-local "$ff_base..HEAD" --state-dir "$FFH/state" --lock-dir "$FFH/mu
 if [ "$rc" -eq 1 ] && grepq "$out" 'FAST-LOCAL SUMMARY: pass=2 fail=3 '; then pass 'FA5 a break the added contract suites check is red in --fast-local, before push'; else fail "FA5 planted contract break rc=$rc out=$out"; fi
 rm -rf "$FFL" "$FFH"
 
-fi
-
-if ! _part a; then
 echo "== fast-local runner and record =="
 FLR="$(fixture_mktemp_dir)" || exit 1
 FLH="$(fixture_mktemp_dir)" || exit 1
 FLH=$(cd "$FLH" && pwd -P) || exit 1
 FLA="$(fixture_mktemp_dir)" || exit 1
+rm -rf "$FFL" "$FFH"
 trap 'rm -rf "$FX" "$TV" "$TC" "$LX" "$LT" "$LS" "$FLX" "$FLN" "$FLR" "$FLH" "$FLA"' EXIT
 (
     fixture_enter_git_init_dir "$FLR" || exit 1
@@ -3038,23 +3036,6 @@ flr_row() {
 flr_header() {
     if grepq "$record" -E "^$1[[:space:]]+$2([[:space:]]|$)"; then pass "$3"; else fail "$3: rc=$rc record=$record out=$out"; fi
 }
-flr_hold_mutex() {
-    local ready="$1" duration="$2" release="${3:-}"
-    . "$REPO_ROOT/scripts/lib/suite-semaphore.sh"
-    local HIMMEL_SUITE_SEMAPHORE_DIR="$FLH/mutex" HIMMEL_SUITE_SLOTS=1
-    export -n HIMMEL_SUITE_SEMAPHORE_DIR HIMMEL_SUITE_SLOTS
-    suite_sem_acquire fixture fixture || exit 1
-    trap suite_sem_release EXIT
-    : > "$ready"
-    if [ -z "$release" ]; then
-        sleep "$duration"
-    else
-        until [ -e "$release" ] || ! kill -0 "$$" 2>/dev/null; do sleep .1; done
-    fi
-}
-fi
-
-if _part b; then
 flr_case reds
 flr_run
 if [ "$rc" -eq 1 ]; then pass 'FL3a red run rc 1'; else fail "FL3a red run rc=$rc out=$out"; fi
@@ -3187,6 +3168,20 @@ if [ "$rc" -eq 2 ] && [ ! -e "$flr_rec" ]; then pass 'FL3o wrong head refused'; 
 flr_case bad-head
 flr_head=not-a-commit; flr_rec="$FLR/.git/fast-local/$flr_head.tsv"; flr_run
 if [ "$rc" -eq 2 ] && [ ! -e "$flr_rec" ]; then pass 'FL3i unresolved head refused'; else fail "FL3i unresolved head rc=$rc"; fi
+flr_hold_mutex() {
+    local ready="$1" duration="$2" release="${3:-}"
+    . "$REPO_ROOT/scripts/lib/suite-semaphore.sh"
+    local HIMMEL_SUITE_SEMAPHORE_DIR="$FLH/mutex" HIMMEL_SUITE_SLOTS=1
+    export -n HIMMEL_SUITE_SEMAPHORE_DIR HIMMEL_SUITE_SLOTS
+    suite_sem_acquire fixture fixture || exit 1
+    trap suite_sem_release EXIT
+    : > "$ready"
+    if [ -z "$release" ]; then
+        sleep "$duration"
+    else
+        until [ -e "$release" ] || ! kill -0 "$$" 2>/dev/null; do sleep .1; done
+    fi
+}
 flr_case mutex
 (flr_hold_mutex "$FLH/mutex-ready" 8) &
 flr_holder=$!
@@ -3350,9 +3345,6 @@ rm -f "$FLV"
 out=$(cd "$FLX" && HOME="$FLH" bash "$FLI" --fast-local "$fl_untrusted..HEAD" 2>&1); rc=$?
 if [ "$rc" -eq 2 ] && grepq "$out" 'FAST-LOCAL UNAVAILABLE (untrusted-base-ref' && [ ! -e "$FLX/sentinel" ]; then pass 'FL3i3 untrusted base refused'; else fail "FL3i3 untrusted base: rc=$rc out=$out"; fi
 
-fi
-
-if _part c; then
 echo "== fast-local check =="
 flr_phase() {
     sed "s/^FAST_LOCAL_PHASE=.*/FAST_LOCAL_PHASE=$1/; s/^FL_LOCK_WAIT=1800$/FL_LOCK_WAIT=2/" "$IS" > "$FLI"
@@ -3831,10 +3823,6 @@ wait "$flr_holder"; flr_holder_rc=$?
 if [ -e "$FLH/lw-live-ready" ] && [ "$flr_holder_rc" -eq 0 ] && [ "$rc" -eq 0 ] && flr_lw_is_within_elapsed_jitter "$(cat "$flr_lw_log")" 60; then pass 'FL-LW6 SUITE_LOCK_WAIT=60 waits past 1s default for held mutex and succeeds'; else fail "FL-LW6 live mutex wait with SUITE_LOCK_WAIT=60: rc=$rc got=$(cat "$flr_lw_log") out=$out"; fi
 flr_header status complete 'FL-LW6 live wait completes run instead of lock-wait-expired'
 
-fi
-
-if _part d; then
-sed 's/^FL_LOCK_WAIT=1800$/FL_LOCK_WAIT=1/' "$IS" > "$FLI" || exit 1
 flq_t=HIMMEL-; flq_b=himmel-
 echo "== fast-local ranked queue and per-attempt lock telemetry =="
 FLQ_BAR="$FLH/bar"
@@ -4522,7 +4510,7 @@ if [ "$rc" -eq 2 ]; then pass "DM11 --strict outside --direct-match is refused";
 
 fi
 
-if _part c; then
+if _part b; then
 esc_fn="$(sed -n '/^ere_escape() {$/,/^}$/p' "$IS")"
 esc_cases=('.' '[' $'\\' '*' '^' '$' '+' '?' '(' ')' '{' '}' '|' ']' '-' '/' ' ' $'\t' 'h'$'\xc3\xa9''llo '$'\xe2\x98\x83' '' 'a.b[c]\d*e^f$g+h?i(j)k{l}m|n' '\\.' 'scripts/lib/a+b-c.sh')
 esc_bad=""
@@ -4706,7 +4694,7 @@ mkf scripts/test-replace-env.sh '[ -z "${GIT_NO_REPLACE_OBJECTS+set}" ]'
 if ( cd "$FX" && bash "$IS" --run scripts/test-replace-env.sh >/dev/null 2>&1 ); then pass "14067 a suite that --run starts reads replacement objects as git does by default"; else fail "14067 --run handed GIT_NO_REPLACE_OBJECTS to the suite it started"; fi
 fi
 
-if _part c; then
+if _part b; then
 
 PX="$(fixture_mktemp_dir)" || exit 1
 rm -rf "$FLX" "$FLR" "$FLH" "$FLA" "$NH" "$NHS" "$NB"

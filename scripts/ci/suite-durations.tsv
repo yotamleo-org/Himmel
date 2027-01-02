@@ -1357,7 +1357,10 @@ scripts/handover/chief-kit/test-tick-state-db.sh	33
 scripts/handover/chief-kit/test-tick-state-db-b.sh	50
 scripts/handover/chief-kit/test-tick-state-db-c.sh	141
 scripts/hooks/test-harness-tool-translation.sh	53
-scripts/lib/test-interaction-call.sh	355
+scripts/lib/test-interaction-call.sh	110
+scripts/lib/test-interaction-call-b.sh	110
+scripts/lib/test-interaction-call-c.sh	110
+scripts/lib/test-interaction-call-d.sh	140
 scripts/models/test-prompt-targets.sh	4
 scripts/models/test-check-wording-sites.sh	3
 marketplace/plugins/obsidian-triage/tests/test-visual-digest.sh	31
@@ -1370,9 +1373,7 @@ scripts/codex/test-codex-profiles.sh	52
 scripts/cr/test-clear-review-marker-shellcheck.sh	17
 scripts/cr/test-critic-pair.sh	55
 scripts/cr/test-critic-panel-pair.sh	336
-scripts/cr/test-impacted-suites-b.sh	120
-scripts/cr/test-impacted-suites-c.sh	110
-scripts/cr/test-impacted-suites-d.sh	130
+scripts/cr/test-impacted-suites-b.sh	295
 scripts/cr/test-pr-check-offbox.sh	60
 scripts/cr/test-pr-check-offbox-b.sh	160
 scripts/cr/test-pr-check-offbox-c.sh	150

@@ -12,11 +12,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {side: before, suite: 'scripts/cr/test-impacted-suites-b.sh', name: 'test-impacted-suites-b'}
-          - {side: after, suite: 'scripts/cr/test-impacted-suites.sh', name: 'test-impacted-suites'}
-          - {side: after, suite: 'scripts/cr/test-impacted-suites-b.sh', name: 'test-impacted-suites-b'}
-          - {side: after, suite: 'scripts/cr/test-impacted-suites-c.sh', name: 'test-impacted-suites-c'}
-          - {side: after, suite: 'scripts/cr/test-impacted-suites-d.sh', name: 'test-impacted-suites-d'}
+          - {side: before, suite: 'scripts/lib/test-interaction-call.sh', name: 'test-interaction-call'}
+          - {side: after, suite: 'scripts/lib/test-interaction-call.sh', name: 'test-interaction-call'}
+          - {side: after, suite: 'scripts/lib/test-interaction-call-b.sh', name: 'test-interaction-call-b'}
+          - {side: after, suite: 'scripts/lib/test-interaction-call-c.sh', name: 'test-interaction-call-c'}
+          - {side: after, suite: 'scripts/lib/test-interaction-call-d.sh', name: 'test-interaction-call-d'}
     runs-on: ubuntu-24.04
     container:
       image: ${{ format('ghcr.io/{0}/himmel-ci@sha256:9afdaacda9c8c72b0f422a10a19fe1be4954ec0fcb8d007c01783fc56f082d43', github.repository_owner) }}
@@ -31,7 +31,7 @@ jobs:
       SUITE: ${{ matrix.suite }}
       SIDE: ${{ matrix.side }}
       NAME: ${{ matrix.name }}
-      BEFORE: 3e5f4d701ead195969618640e82b96336dc30f39
+      BEFORE: f4a06b9f61ff5f7e66ed3df0b25ac9c7b03201fa
     defaults:
       run:
         shell: bash {0}
