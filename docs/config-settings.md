@@ -89,6 +89,7 @@ except a single step, a lane or a plugin: there, set `on` or `off`.
 | `handover.root` | Directory holding task handover state. | an absolute path with no '.' or '..' part, quote, '#', '$', backslash or control character | `HANDOVER_DIR` | no |
 | `luna.vaultPath` | Absolute path of your luna vault. | an absolute path with no '.' or '..' part, quote, '#', '$', backslash or control character; the folder must exist | `LUNA_VAULT_PATH` | no |
 | `himmel.repo` | Absolute path of the himmel checkout. | an absolute path with no '.' or '..' part, quote, '#', '$', backslash or control character; the folder must exist | `HIMMEL_REPO` | no |
+| `minerva.gate` | Minerva, before the first line of code: on or off (default on). | `on` or `off` | `HIMMEL_MINERVA_GATE` | yes |
 | `tracker.teamMode` | Team mode for the tracker board: on or off (default off). | `on` or `off` | `HIMMEL_TRACKER_TEAM_MODE` | no |
 | `status.operatorView` | Operator view of the Status page: on or off (default off). | `on` or `off` | `HIMMEL_STATUS_OPERATOR_VIEW` | no |
 | `jira.testProject` | The one Jira project the live tests may write to, such as HTEST. | a Jira project key (`^[A-Z][A-Z0-9]+$`) | `JIRA_TEST_PROJECT` | no |
@@ -151,6 +152,7 @@ code 3.
 | `TELEGRAM_GROUP_CHAT_ID` | Telegram group that receives group notifications. | no |
 | `TELEGRAM_ALERTS_CHAT_ID` | Telegram group for security and station alerts: a negative Telegram group id; anything else goes to your DM. | no |
 | `TELEGRAM_STATUS_CHAT_ID` | Telegram group for status reports: a negative Telegram group id; anything else goes to your DM. | no |
+| `WHISPER_MODEL` | Full path of the Whisper model file. | no |
 
 <!-- config-lines:end -->
 
@@ -162,7 +164,7 @@ means the file holds no value and the program that reads it uses its own.
 
 ### You or an agent can change these
 
-Nothing reads `reports` or `overlays.lanes` today.
+Nothing reads `reports` today.
 
 <!-- config-open:start -->
 
@@ -191,7 +193,6 @@ Nothing reads `reports` or `overlays.lanes` today.
 | `reports.shift_idle_min` | Part of `reports`. | a whole number from 1 to 1440 | not set |
 | `reports.shift_cuts` | Part of `reports`. | a list of two times, the earlier one first, with `--json` | not set |
 | `reports.shift_min_run_h` | Part of `reports`. | a number of hours above 0, up to 24 | not set |
-| `overlays.lanes` | Account-level lane overrides. | an object with `--json`, or one entry as `overlays.lanes.<name>` | not set |
 
 <!-- config-open:end -->
 
@@ -199,9 +200,8 @@ Nothing reads `reports` or `overlays.lanes` today.
 
 These are protected. `config set` and `config reset` refuse them with exit code 3
 when an agent runs them, and also behind a `!` in an agent's chat. The terminal in
-T3 Code that you open and type in yourself counts as your own. `critics` is
-short for `overlays.critics`. Nothing reads `overlays.critics` or
-`egress.firecrawl_base_url` today.
+T3 Code that you open and type in yourself counts as your own.
+`egress.firecrawl_base_url` goes before `FIRECRAWL_BASE_URL`.
 
 <!-- config-protected:start -->
 
@@ -228,7 +228,6 @@ short for `overlays.critics`. Nothing reads `overlays.critics` or
 | `bridge.whisper.model` | Part of `bridge.whisper`. | text | not set |
 | `bridge.whisper.modelPath` | Part of `bridge.whisper`. | text | not set |
 | `jira.sectorAreas` | Your own list of areas, once you change the recommended ones. | a list of texts with `--json` | not set |
-| `overlays.critics` | Account-level review critic overrides. | an object with `--json`, or one entry as `overlays.critics.<name>` | not set |
 | `policy.peer_taint_scope` | Which sessions the peer-taint gate binds. | `off`, `all`, or a list of projects with `--json` | not set |
 | `policy.specSignerPolicy` | Who signs routine specs: chief-default, explicit-only or always-operator. | `chief-default`, `explicit-only`, `always-operator` | not set |
 | `t3` | T3 Code instance settings. | an object with `--json`, or one entry as `t3.<name>` | see its parts |

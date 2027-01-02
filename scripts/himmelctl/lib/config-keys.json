@@ -96,6 +96,27 @@
         ],
         "effect": "your next commit"
       } },
+    { "name": "HIMMEL_MINERVA_GATE", "class": "config", "project": true, "explanation": "Minerva, before the first line of code: on or off (default on).", "effect": "On: an agent runs `himmelctl minerva start` before a ticket may be set to In Progress, and a large or risky one needs a short plan first. Off: nothing is asked.",
+      "page": {
+        "path": "minerva.gate",
+        "section": "Tickets and commits",
+        "item": "Minerva",
+        "title": "Ask before the first line of code?",
+        "help": "Before the first line of code Himmel looks at how large and how risky a ticket is. A small one starts at once. A large or risky one needs a short plan that another model has read.",
+        "options": [
+          {
+            "value": "on",
+            "label": "Yes",
+            "help": "A large or risky ticket does not start without its plan."
+          },
+          {
+            "value": "off",
+            "label": "No",
+            "help": "Every ticket starts at once."
+          }
+        ],
+        "effect": "the next ticket that starts"
+      } },
     { "name": "HIMMEL_TRACKER_TEAM_MODE", "class": "config", "explanation": "Team mode for the tracker board: on or off (default off).", "effect": "Off: any real status-drift row is a doctor warning. On: fresh, readable real status-drift rows are shown as information; unknown, stale, or unreadable drift data remains a doctor warning." },
     { "name": "HIMMEL_STATUS_OPERATOR_VIEW", "class": "config", "explanation": "Operator view of the Status page: on or off (default off).", "effect": "Marks this install as the operator's own, for the Status page view; not set means off." },
     { "name": "JIRA_EMAIL", "class": "config", "explanation": "Atlassian account email paired with your Jira token.", "effect": "Jira requests authenticate as this account; the token stays in the secret store." },
@@ -127,8 +148,8 @@
     { "name": "TELEGRAM_GROUP_CHAT_ID", "class": "config", "explanation": "Telegram group that receives group notifications.", "effect": "Telegram hooks send group messages to this chat." },
     { "name": "TELEGRAM_ALERTS_CHAT_ID", "class": "config", "explanation": "Telegram group for security and station alerts: a negative Telegram group id; anything else goes to your DM.", "effect": "The bridge sends alert lines to this group; unset or invalid, they go to your DM. Routing reads himmel.conf.local and himmel.conf only, never the process environment or .env." },
     { "name": "TELEGRAM_STATUS_CHAT_ID", "class": "config", "explanation": "Telegram group for status reports: a negative Telegram group id; anything else goes to your DM.", "effect": "The bridge sends status lines to this group; unset or invalid, they go to your DM. Routing reads himmel.conf.local and himmel.conf only, never the process environment or .env." },
-    { "name": "FIRECRAWL_BASE_URL", "class": "config", "envOnly": true, "explanation": "Firecrawl server URL.", "effect": "Web fetches use this server; the API key stays in the secret store. Set it in .env or the process environment: no himmel.conf layer is read for it." },
-    { "name": "WHISPER_MODEL", "class": "config", "envOnly": true, "explanation": "Full path of the Whisper model file.", "effect": "Voice-note transcription loads this model instead of the default under ~/.himmel/whisper. Set it in the process environment of the Telegram poller, read once at its start: neither .env nor a himmel.conf layer is read for it." },
+    { "name": "FIRECRAWL_BASE_URL", "class": "config", "envOnly": true, "explanation": "Firecrawl server URL.", "effect": "Web fetches use this server; the API key stays in the secret store. Set it in .env or the process environment: no himmel.conf layer is read for it. egress.firecrawl_base_url in config.json goes before it." },
+    { "name": "WHISPER_MODEL", "class": "config", "explanation": "Full path of the Whisper model file.", "effect": "Voice-note transcription loads this model instead of the default under ~/.himmel/whisper. The Telegram poller reads it once at its start." },
     { "name": "CR_IMPL_FAMILY_SINCE", "class": "policy", "explanation": "UTC cutover date for cross-family review.", "effect": "A YYYY-MM-DD date enables family review for stamped branches and branches cut on or after that date. Operator-only: set the station policy by hand; the wizard never writes it." },
     { "name": "CR_REQUIRE_CROSS_MODEL", "class": "policy", "explanation": "Require a non-Claude reviewer.", "effect": "A true value refuses a Claude-only review panel. Operator-only: edit ~/.himmel/config.json policy by hand; the wizard never writes it." },
     { "name": "CR_FLOOR_FALLBACK", "class": "policy", "explanation": "Fallback when cross-model review cannot run.", "effect": "claude-only permits the Claude-only fallback. Operator-only: edit ~/.himmel/config.json policy by hand; the wizard never writes it." },
@@ -152,8 +173,6 @@
     { "path": "jira.sectorField", "protected": false, "owner": "scripts/jira/src/commands/sector.ts", "kind": "schema", "explanation": "Jira custom field that holds the sector." },
     { "path": "jira.sectorAreas", "protected": true, "owner": "scripts/jira/src/commands/sector-areas.ts", "kind": "schema", "explanation": "Your own list of areas, once you change the recommended ones." },
     { "path": "reports", "protected": false, "owner": "scripts/himmelctl/lib/config-keys.json", "kind": "schema", "explanation": "Report day zone and shift cut rule." },
-    { "path": "overlays.lanes", "protected": false, "owner": "scripts/lanes/resolve.mjs", "kind": "record", "explanation": "Account-level lane overrides." },
-    { "path": "overlays.critics", "protected": true, "owner": "scripts/cr/critics-config.sh", "kind": "record", "explanation": "Account-level review critic overrides." },
     { "path": "policy", "protected": true, "owner": "scripts/lib/load-dotenv.sh", "kind": "upperScalars", "explanation": "Gate policy scalars." },
     { "path": "policy.FUNDED_MAX_PCT_CODEX", "protected": true, "owner": "scripts/lanes/funded-max-pct.mjs", "kind": "upperScalars", "explanation": "Used percent at which the Codex bank counts as spent, 1 to 100 (default 100)." },
     { "path": "policy.guards", "protected": true, "owner": "scripts/lib/policy.mjs", "kind": "registry", "explanation": "Mode of each registered guard." },
@@ -182,6 +201,7 @@
     { "path": "handover.root", "protected": false, "owner": "scripts/himmelctl/bin.js", "kind": "behaviour", "explanation": "Directory holding handover state." },
     { "path": "luna.vaultPath", "protected": false, "owner": "scripts/himmelctl/bin.js", "kind": "behaviour", "explanation": "Absolute path of the luna vault." },
     { "path": "himmel.repo", "protected": false, "owner": "scripts/himmelctl/bin.js", "kind": "behaviour", "explanation": "Absolute path of the himmel checkout." },
+    { "path": "minerva.gate", "protected": false, "owner": "scripts/himmelctl/bin.js", "kind": "behaviour", "explanation": "Before the first line of code." },
     { "path": "tracker.teamMode", "protected": false, "owner": "scripts/himmelctl/bin.js", "kind": "behaviour", "explanation": "Team mode for the tracker board." },
     { "path": "status.operatorView", "protected": false, "owner": "scripts/himmelctl/bin.js", "kind": "behaviour", "explanation": "Operator view of the Status page." },
     { "path": "jira.testProject", "protected": false, "owner": "scripts/himmelctl/bin.js", "kind": "behaviour", "explanation": "Jira project the live tests may write to." }

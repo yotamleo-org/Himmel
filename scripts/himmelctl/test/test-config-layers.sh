@@ -43,6 +43,10 @@ has "the list says it in the terminal too" "$(jq -r '.keys[] | select(.name == "
 is "a setting of a project can stand in four places" "computer,local,project,project-local" "$(jq -r '.rows[] | select(.key == "CR_PROFILE") | .layers | join(",")' <<< "$rows")"
 is "a setting of the computer in two" "computer,local" "$(jq -r '.rows[] | select(.key == "USER_SLUG") | .layers | join(",")' <<< "$rows")"
 
+for gone in overlays.lanes overlays.critics critics; do
+    has "$gone, which nothing ever read, is no setting" "unknown path '$gone'" "$(run set "$gone" '{}' --json --dry-run)"
+done
+
 run set CR_PROFILE free > /dev/null
 is "set writes himmel.conf" 1 "$(line CR_PROFILE=free "$conf/himmel.conf")"
 run set CR_PROFILE paid --layer local > /dev/null
