@@ -1072,7 +1072,7 @@ const NOT_WITHOUT_NOTES = 'This list lies in your notes, and no notes vault is c
 
 function listNeedsNotes() {
   const project = commitProjectConf();
-  return project !== null && readConfigVar('TRACKER').value !== 'local' && !vaultsLib.connectedFolder(projectTargetDir());
+  return project !== null && confValue('TRACKER').value !== 'local' && !vaultsLib.connectedFolder(projectTargetDir());
 }
 
 const listPrefixEnv = (prefix) => (prefix ? { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'himmel.trackerPrefix', GIT_CONFIG_VALUE_0: prefix } : {});
@@ -1104,7 +1104,7 @@ function localTickets() {
 }
 
 function keepTicketsInNotes(rc = 0) {
-  if (rc !== 0 || commitProjectConf() === null || readConfigVar('TRACKER').value !== 'local') return rc;
+  if (rc !== 0 || commitProjectConf() === null || confValue('TRACKER').value !== 'local') return rc;
   const git = (...args) => spawnSync('git', ['config', ...args], { cwd: projectTargetDir(), encoding: 'utf8' });
   const folder = localTickets() === '' ? vaultsLib.ticketsFolder(projectTargetDir()) : null;
   if (folder) {
