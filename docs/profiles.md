@@ -88,6 +88,7 @@ You don't need to choose these. They are listed so that you know a name when you
 |---|---|---|
 | `console-judge` | Judges a pull request | Claude |
 | `release-manager` | Prepares a release in Jira | Claude |
+| `signer` | An old name that nothing starts any more | Claude |
 | `readiness` | A locked-down check with two tools | Claude |
 | `telegram` | The session that answers on Telegram | Claude |
 | `maintainer-hooks` | Work on Himmel's own guard files. Only you or a chief can start it | Claude |

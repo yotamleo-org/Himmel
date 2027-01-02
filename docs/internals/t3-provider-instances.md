@@ -174,7 +174,7 @@ Every himmel profile instance is a worker unless its profile is exempt. A worker
   `homePath`, and the part of the id after `claudeAgent_` or `codex_`; case does not matter. A new profile is a worker by default. Built-in `claudeAgent` and `codex`, ids of other drivers and hand-made
   ids that run no himmel profile get no mark.
 - **Exempt profiles:** `auditor`, `chief`, `chief-relay`, `console-judge`, `operator`, `readiness`, `release-manager`,
-  `t3-relay`, `telegram`, `user`, `maintainer-hooks`, `maintainer-billed`, and `antigravity_chief`. The list is `MARK_EXEMPT` in the
+  `signer`, `t3-relay`, `telegram`, `user`, `maintainer-hooks`, `maintainer-billed`, and `antigravity_chief`. The list is `MARK_EXEMPT` in the
   script and a test pins it. Only the operator adds a name: an exempt thread can sign a GO and merge without one.
   `auditor` is on it because judges run there and the verdict writer refuses a worker.
 - **Codex.** On a marked Codex thread `go.sh`, `merge-on-green.sh`, `merge-fork-pr.sh` and `worker-token.sh` refuse with exit 96, also
