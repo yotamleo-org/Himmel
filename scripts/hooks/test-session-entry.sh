@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Promise: the end of a turn with nothing to do starts at most 5 programs, and a turn that owes an answer is still held, so many agents at once do not slow down the person's computer.
+# Promise: on Linux the end of a turn with nothing to do starts at most 5 programs, and a turn that owes an answer is still held, so many agents at once do not slow down the person's computer.
 # Usage: bash scripts/hooks/test-session-entry.sh
 set -uo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)

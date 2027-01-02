@@ -4609,16 +4609,19 @@ with the three scripts below as arguments. That program reads the hook's input o
 without starting anything, which of them has work:
 
 - `stop-chief-idle-guard.sh`: a file in `$XDG_RUNTIME_DIR/himmel-queue-lock/`. Without that variable
-  (on a Mac) it always starts.
+  (on a Mac) it always starts, as before this entry: the lock then lies in the shared temp folder, where
+  the entry does not look.
 - `stop-chief-ask-mirror.sh`: a `Needs you:` line in the reply, in a T3 thread or beside such a file.
 - `stop-chief-telegram-reply.sh`: in the main checkout (or with `HIMMEL_CONSOLE_DOC`), a Telegram
   line in the last 8 MiB of the transcript or in an output file it names, or a question in
-  the reply of the thread that `~/.himmel/state/cp/chief-target.json` names as a chief.
+  the reply of the thread that `~/.himmel/state/cp/chief-target.json` names as a chief. Without
+  `T3CODE_THREAD_ID` the look cannot tell whose thread it is, so there every question starts it.
 
 Only those start, side by side, through `run-node.sh` and `run-hook-with-bash.js`, which check
 them as before. Each script still decides itself; the look only skips a start that would end
 without a word. A script it has no rule for always starts, and input it cannot read starts all. Two refusals become one, joined by
-`ALSO:`; notices pass through and never hold the turn. A turn with nothing to do starts 2 programs, the shell and node. Spec:
+`ALSO:`; notices pass through and never hold the turn. On Linux a turn with nothing to do starts 2 programs, the shell and node; on a Mac the idle guard's own
+programs come on top, so the limit of 5 is for Linux only. Spec:
 `scripts/hooks/test-session-entry.sh`.
 
 ### `stop-chief-idle-guard.sh` — a chief may not go structurally dead
