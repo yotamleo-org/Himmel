@@ -311,6 +311,20 @@ were inherited, the record names Claude even if Codex created the tree.
 A record is a lead for finding the owner. Its presence or absence never
 authorizes removal.
 
+### Own work folders
+
+`bash scripts/worktree.sh scratch new <name>` makes a folder in the scratch
+place (`HIMMEL_TMP_ROOT`, default `~/himmel_tmp`) and writes a record into it:
+who, when and where. `scratch done <folder>` removes it again, for the same
+session only; `--dry-run` only shows path, size and number of files. An agent
+that gives its commands no session id cannot use it. Everything without a
+record is refused, so older folders stay. So is a folder that a program uses,
+that holds another session's folder, or with a repository whose work is not
+committed and either pushed or merged. A program that nobody can look into and
+that started after the folder was made also refuses; an older one does not.
+A stopped removal leaves `<folder>.going`; the same command finishes it.
+It opens no delete command: the guards refuse what they refused before.
+
 ### `check-main-ref-transaction.sh` — main-branch reference-transaction guard
 
 This is a **git** `reference-transaction` hook, not a Claude PreToolUse hook —
