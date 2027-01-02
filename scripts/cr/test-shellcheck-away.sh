@@ -30,6 +30,7 @@ program() {
 #!/usr/bin/env bash
 if [ "\$1" = --version ]; then echo "version: $2"; exit 0; fi
 printf '%s\n' "\$PWD" "\$@" > "$t/called"
+if grep -q slowly "\${!#}"; then echo one >> "$t/slow"; sleep 2; fi
 if grep -q broken lib/a.sh; then echo '[{"file":"lib/a.sh","line":1,"code":1,"message":"from there"}]'; exit 1; fi
 if grep -q dies lib/a.sh; then exit 137; fi
 if grep -q full lib/a.sh; then echo one >> "$t/tries"; echo "ShellCheck waits for a free place, 30 s so far" >&2; exit 75; fi
@@ -72,13 +73,23 @@ machine "$other"
 out=$("$t/a/shellcheck" --format=json -- "$t/work/lib/a.sh"); [ "$?:$out" = '0:[]' ]; say "a clean file passes"
 [ "$(sed 1d "$t/called" | paste -sd ' ' -)" = '--format=json -- lib/a.sh' ] && case "$(head -n 1 "$t/called")" in */.himmel-shellcheck.*) ;; *) false ;; esac; say "it ran in the copy over there"
 hold() { python3 -I -c 'import fcntl, sys, time; f = open(sys.argv[1], "a"); fcntl.flock(f, fcntl.LOCK_EX); time.sleep(20)' "$FAR/.cache/himmel/shellcheck-slot.$1" & }
-forget() { rm -rf "$FAR/.cache/himmel/shellcheck-clean"; }
+forget() { rm -rf "$FAR/.cache/himmel/shellcheck-answers"; }
 rm "$t/called"; out=$("$t/a/shellcheck" --format=json -- "$t/work/lib/a.sh"); [ "$?:$out" = '0:[]' ] && [ ! -e "$t/called" ]; say "the same content is not read a second time when it was clean"
 "$t/a/shellcheck" --other -- "$t/work/lib/a.sh" > /dev/null; [ -e "$t/called" ]; say "but again with other options"
 forget; hold 0
 sleep 1; SECONDS=0
 "$t/a/shellcheck" -- "$t/work/lib/a.sh" > /dev/null && [ "$SECONDS" -lt 10 ]; say "with one place taken it takes the free one"
-forget; echo 400000 > "$t/pages"
+{ echo slowly && head -c 200000 /dev/zero | tr '\0' '#'; } > lib/big.sh && commit && bash "$away" open "$t/m" > /dev/null
+for n in $(jobs -p); do kill "$n"; done
+hold 0
+sleep 1; "$t/m/shellcheck" -- "$t/work/lib/big.sh" > /dev/null & waits=$!
+sleep 3; kill -0 "$waits" 2> /dev/null && [ ! -e "$t/slow" ]; say "a big file does not take it: only one of them is read at a time"
+for n in $(jobs -p); do kill "$n"; done
+"$t/m/shellcheck" -- "$t/work/lib/big.sh" > /dev/null & waits=$!
+"$t/m/shellcheck" -- "$t/work/lib/big.sh" > /dev/null; wait "$waits"; [ "$(cat "$t/slow")" = one ]; say "two checks that want the same big file at once read it one time"
+bash "$away" close "$t/m"; git rm -qf lib/big.sh && commit
+forget; hold 0
+sleep 1; echo 400000 > "$t/pages"
 "$t/a/shellcheck" -- "$t/work/lib/a.sh" > /dev/null & waits=$!
 sleep 3; kill -0 "$waits" 2> /dev/null; say "with less than 8 GB free there is one place"
 echo 700000 > "$t/pages"; wait "$waits"; say "and it goes on when memory is free again"
@@ -98,7 +109,11 @@ echo 'ok 2' > "lib/my a.sh" && commit && bash "$away" open "$t/l" > /dev/null; r
 bash "$away" close "$t/l"
 echo broken > lib/a.sh && commit && echo ok > lib/a.sh
 bash "$away" open "$t/b" > /dev/null; out=$("$t/b/shellcheck" -- "$t/work/lib/a.sh"); [ "$?:$(jq -r '.[0].file' <<< "$out")" = "1:$t/work/lib/a.sh" ]; say "a finding comes back with the path of this checkout, from what is committed, also when the checkout holds a file named like the runner"
+rm "$t/called"; again=$("$t/b/shellcheck" -- "$t/work/lib/a.sh"); [ "$?:$again" = "1:$out" ] && [ ! -e "$t/called" ]; say "a finding is not looked for a second time either, and stays a finding"
 bash "$away" close "$t/b"
+echo ok > lib/a.sh && echo '. lib/a.sh' > lib/e.sh && commit && bash "$away" open "$t/p" > /dev/null && out=$("$t/p/shellcheck" -- "$t/work/lib/e.sh"); first="$?:$out"; bash "$away" close "$t/p"
+echo broken again > lib/a.sh && commit && bash "$away" open "$t/q" > /dev/null; "$t/q/shellcheck" -- "$t/work/lib/e.sh" > /dev/null; [ "$first:$?" = '0:[]:1' ]; say "a clean file turns red when a file that it loads changed"
+bash "$away" close "$t/q"; git rm -qf lib/e.sh && commit
 echo dies > lib/a.sh && commit
 bash "$away" open "$t/c" > /dev/null; "$t/c/shellcheck" -- "$t/work/lib/a.sh" > /dev/null; [ "$?" = 137 ]; say "a ShellCheck that dies there is no pass"
 bash "$away" close "$t/c"
