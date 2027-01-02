@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Promise: a slice of the 12734 reason-line work cannot let a reason lift a spent bank, a budget cap or an egress deny, or loosen a trust-floor gate, without this suite going red.
-# Layer: flow test over fixture bank caches and corpora | Nearest test: tests/route.test.mjs judges one decision, it does not pin refused-with-a-REASON across router, guards and preflights | Seen failing: flip a bank fixture to open and K1-K3, K7, K8, K10 go red; test-keep-floor-xfail.sh shows the tag mechanism | Deterministic: fixture caches, a stub codex, a scratch HOME, no network, no fixed wait
+# Layer: flow test over fixture bank caches and corpora | Nearest test: tests/route.test.mjs judges one decision, it does not pin refused-with-a-REASON across router, guards and preflights | Seen failing: flip a bank fixture to open and K1-K3, K7, K10 go red; test-keep-floor-xfail.sh shows the tag mechanism | Deterministic: fixture caches, a stub codex, a scratch HOME, no network, no fixed wait
 # selector: names route.mjs block-write-into-main-checkout.sh keep-floor-slice
 set -uo pipefail
 

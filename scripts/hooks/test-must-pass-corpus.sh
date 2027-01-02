@@ -67,10 +67,12 @@ stub scripts/handover/a.sh '--settings x'
 stub scripts/lanes/a.sh '--settings x'
 stub scripts/lib/a.sh '--settings x'
 stub scripts/hooks/guard-identical-denied-retry.sh
+stub scripts/hooks/read-clamp.sh
 stub scripts/hooks/block-git-stash.sh 'jq'
 stub scripts/hooks/block-read-secrets.sh 'jq'
 stub scripts/hooks/guard-bus-store.sh 'bus_root=x'
 stub scripts/hooks/guard-relay-writes.sh 'INBOX=x'
+stub scripts/hooks/test-read-clamp.sh
 stub scripts/jira/dist/index.js
 printf '# hooks\nsettings.json is wired by the wirer\n' > "$PRIMARY/scripts/hooks/CLAUDE.md"
 printf "const MUST_RUN_CHAIN_MEMBERS = new Set();\n" > "$PRIMARY/scripts/hooks/run-hook-with-bash.js"
