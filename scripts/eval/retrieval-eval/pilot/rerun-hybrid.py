@@ -235,7 +235,7 @@ def one(ctx, sq, task, query, work):
     kept, dropped = sq.pin_filter(b, hits or [])
     rel = []
     for full, _h in kept:
-        for repo, root in b["collections"].items():
+        for _repo, root in b["collections"].items():
             if full.startswith(root.rstrip("/") + "/"):
                 rel.append(full[len(root.rstrip("/")) + 1:])
     try:

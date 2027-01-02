@@ -346,12 +346,32 @@ sort -u "$W/touched" > "$W/touched.u" || die "sort failed"
 judged "$W/touched.u" "$W/paths"
 
 : > "$W/counts"
-while IFS= read -r p; do
-    if ! has_at "$tiprev" "$p"; then printf '%s\t0\n' "$p" >> "$W/counts"; continue; fi
-    git show "$tipspec$p" > "$W/blob" || die "cannot read $p at the tip"
-    n="$(count_of "$p" "$W/blob" "$classifier")" || exit 2
-    printf '%s\t%s\n' "$p" "$n" >> "$W/counts"
-done < "$W/paths"
+awk -v at="$tipspec" '{ print at $0 }' "$W/paths" > "$W/specs" || die "awk failed"
+git cat-file --batch < "$W/specs" > "$W/blobs" || die "cannot read the files at the tip"
+python3 -I -c '
+import os, sys
+top, paths, blobs = sys.argv[1:]
+with open(paths, encoding="utf-8", errors="surrogateescape") as names, open(blobs, "rb") as packed:
+    for name in names:
+        name = name.rstrip("\n")
+        head = packed.readline().split()
+        if head[-1] == b"missing":
+            continue
+        if head[-2] != b"blob":
+            sys.exit(name + " is no file at the tip")
+        content = packed.read(int(head[-1]))
+        packed.read(1)
+        os.makedirs(os.path.join(top, os.path.dirname(name)), exist_ok=True)
+        with open(os.path.join(top, name), "wb") as out:
+            out.write(content)
+' "$W/tip" "$W/paths" "$W/blobs" || die "cannot unpack the files at the tip"
+count_of none.sh /dev/null "$classifier" > "$W/none" || exit 2
+if [ -d "$W/tip" ]; then
+    (cd "$W/tip" && find . -type f -print0 | xargs -0 awk -f "$classifier" -v mode=tree) | sed 's|^\./||' > "$W/found" || die "the classifier failed"
+else
+    : > "$W/found"
+fi
+awk -F'\t' 'FILENAME == ARGV[1] { n[$1] = $2; next } { print $1 "\t" n[$1] + 0 }' "$W/found" "$W/paths" > "$W/counts" || die "awk failed"
 
 awk -F'\t' -v has_base="$has_base" -v merge="${#parents[@]}" '
     FILENAME == ARGV[1] { if (!merge) from[$1] = $2; next }

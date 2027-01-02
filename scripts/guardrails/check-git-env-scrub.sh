@@ -666,9 +666,10 @@ scan_js_file() {
 }
 
 is_trust_path() {
-    local m
-    m=$(printf '%s' "$1" | grep -E '^scripts/handover/|^scripts/lanes/|^scripts/hooks/|^scripts/cr/|^scripts/lib/go-gate\.sh$') || true
-    [ -n "$m" ]
+    case "$1" in
+        scripts/handover/* | scripts/lanes/* | scripts/hooks/* | scripts/cr/* | scripts/lib/go-gate.sh) return 0 ;;
+    esac
+    return 1
 }
 
 scan_one() {
@@ -678,6 +679,15 @@ scan_one() {
         *.mjs|*.js|*.cjs|*.ts) scan_js_file "$f" "$src" ;;
         *.py) scan_filelevel_file "$f" "$src" ;;
     esac
+}
+
+scan_naming_git() {
+    local f listed rc=0
+    listed=$(LC_ALL=C grep -alF git -- "$@") || rc=$?
+    [ "$rc" -le 1 ] || { echo "check-git-env-scrub: a file cannot be read" >&2; exit 2; }
+    while IFS= read -r f; do
+        if [ -n "$f" ]; then scan_one "$f" "$f"; fi
+    done <<<"$listed"
 }
 
 if [ "$MODE" = staged ]; then
@@ -696,6 +706,7 @@ if [ "$MODE" = staged ]; then
     done < "$tmp_list"
 else
     if [ "$FILES_MODE" -eq 1 ]; then
+        trusted=()
         for p in ${TREE_PATHS[@]+"${TREE_PATHS[@]}"}; do
             scannable "$p" || continue
             is_trust_path "$p" || continue
@@ -703,12 +714,17 @@ else
                 echo "check-git-env-scrub: --files path does not exist: $p" >&2
                 exit 2
             fi
-            if ! git ls-files --error-unmatch -- ":(literal)$p" > /dev/null 2>&1; then
-                echo "check-git-env-scrub: --files path is not tracked: $p" >&2
-                exit 2
-            fi
-            scan_one "$p" "$p"
+            trusted+=("$p")
         done
+        if [ "${#trusted[@]}" -gt 0 ] && ! git --literal-pathspecs ls-files --error-unmatch -- "${trusted[@]}" > /dev/null 2>&1; then
+            for p in "${trusted[@]}"; do
+                if ! git --literal-pathspecs ls-files --error-unmatch -- "$p" > /dev/null 2>&1; then
+                    echo "check-git-env-scrub: --files path is not tracked: $p" >&2
+                    exit 2
+                fi
+            done
+        fi
+        if [ "${#trusted[@]}" -gt 0 ]; then scan_naming_git "${trusted[@]}"; fi
     elif [ "${#TREE_PATHS[@]}" -gt 0 ]; then
         for p in "${TREE_PATHS[@]}"; do
             if [ -f "$p" ]; then
@@ -728,18 +744,19 @@ else
             exit 2
         }
         FULL_SCAN=1
-        scanned=0
+        scanned=0 trusted=()
         while IFS= read -r f; do
             [ -z "$f" ] && continue
             scannable "$f" || continue
             is_trust_path "$f" || continue
             scanned=$((scanned + 1))
-            scan_one "$f" "$f"
+            trusted+=("$f")
         done <<<"$tree_list"
         if [ "$scanned" -eq 0 ]; then
             echo "check-git-env-scrub: 0 trust-path files scanned — refusing to report clean" >&2
             exit 2
         fi
+        scan_naming_git "${trusted[@]}"
     fi
 fi
 
