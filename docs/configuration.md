@@ -838,7 +838,10 @@ Commits and pull request titles have the form `type: what changed`. This is
 the history stays clear and release notes can be made from it. It is on by
 default, which means: when nobody chose. A choice for the whole computer counts for
 new projects too, and a project can choose otherwise. Switch it off with
-`himmelctl config set commit.conventional off` in the folder of the project. A project with its own commit rule (commitlint or
+`himmelctl config set commit.conventional off` in the folder of the project, or
+keep it for pull requests only with `himmelctl config set commit.conventional pull-requests`:
+commits may then have any title, and the title of a pull request is checked before
+an agent merges it, because a squash merge makes that title the commit. A project with its own commit rule (commitlint or
 gitlint) keeps that rule: Himmel then does not check the form, unless you turn
 it on.
 

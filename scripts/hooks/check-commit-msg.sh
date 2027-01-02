@@ -22,10 +22,12 @@
 # (scripts/ci/check-commit-range.sh) run without it and only warn.
 TICKET_OPTIONAL=0
 ATTEST_REFUSE=0
+TITLE_OF=commit
 while [ $# -gt 0 ]; do
   case "$1" in
     --ticket-optional) TICKET_OPTIONAL=1; shift ;;
     --attest-refuse) ATTEST_REFUSE=1; shift ;;
+    --pull-request) TITLE_OF=pull-request; shift ;;
     *) break ;;
   esac
 done
@@ -125,7 +127,7 @@ warn_nonconforming_attestation_trailers() {
 }
 warn_nonconforming_attestation_trailers "${COMMIT_MSG}" || true
 
-if git rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1; then
+if [ "$TITLE_OF" = commit ] && git rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1; then
   exit 0
 fi
 
@@ -153,13 +155,13 @@ if printf '%s\n' "${FIRST_LINE}" | grep -Eq '^Revert ".+"$'; then
     fi
   fi
 fi
-case "${FIRST_LINE}" in
-  fixup!*|squash!*) SKIP_CONVENTIONAL=1 ;;
+case "${TITLE_OF}:${FIRST_LINE}" in
+  commit:fixup!*|commit:squash!*) SKIP_CONVENTIONAL=1 ;;
   *) SKIP_CONVENTIONAL=0 ;;
 esac
 
 STRIPPED=$(printf '%s\n' "${COMMIT_MSG}" | sed '/^#/d' | sed '/^[[:space:]]*$/d')
-if [ -z "${STRIPPED}" ]; then
+if [ "$TITLE_OF" = commit ] && [ -z "${STRIPPED}" ]; then
   exit 0
 fi
 
@@ -200,7 +202,7 @@ fi
 
 CONVENTIONAL_RE='^(feat|fix|chore|docs|refactor|test|style|perf|ci|build|revert)(\([^)]+\))?!?:[[:space:]]+[^[:space:]].+'
 
-if [ "${SKIP_CONVENTIONAL}" -eq 0 ] && project_mode_conventional && ! printf '%s\n' "${FIRST_LINE}" | grep -Eq "${CONVENTIONAL_RE}"; then
+if [ "${SKIP_CONVENTIONAL}" -eq 0 ] && project_mode_conventional "$TITLE_OF" && ! printf '%s\n' "${FIRST_LINE}" | grep -Eq "${CONVENTIONAL_RE}"; then
   echo ""
   echo "COMMIT REJECTED: message does not match conventional commit format."
   echo ""
@@ -211,6 +213,8 @@ if [ "${SKIP_CONVENTIONAL}" -eq 0 ] && project_mode_conventional && ! printf '%s
   echo "  This is Conventional Commits, the common standard: the history stays clear"
   echo "  and release notes can be made from it. Switch it off for this project:"
   echo "    himmelctl config set commit.conventional off"
+  echo "  or keep it for pull requests only:"
+  echo "    himmelctl config set commit.conventional pull-requests"
   echo ""
   echo "  Examples:"
   echo "    feat(auth): [#12] add JWT validation"
