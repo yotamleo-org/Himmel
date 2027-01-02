@@ -84,6 +84,8 @@ const POSTS = new Set(["/api/settings", "/api/step/preview", "/api/step/run", "/
 const LITERALS_WAIT_MS = 1_500;
 /** So long a page without content waits for the fresh Status before it gets the last known one. */
 const LAST_KNOWN_AFTER_MS = 300;
+/** No source of Cost or Tool health failed or is only partly read. */
+const isWhole = (b: any): boolean => ![b.state, b.t3?.state, b.chain?.state, b.guard_fp?.state, b.coverage?.t3?.state, b.coverage?.rtk?.state].some((s) => s === "error" || s === "incomplete");
 /** A Status that took so long the last time is not even begun before the last known one is out. */
 const SLOW_STATUS_MS = 1_000;
 const SECRET_NAMES = [...secretsManifest.secrets, ...secretsManifest.stationSecrets].map((s: { name: string }) => s.name);
@@ -1075,6 +1077,22 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     }
     return new Response(old.body, { headers: { "content-type": "application/json", "cache-control": "no-store", "x-himmel-last-known": old.at, "x-himmel-sources-at": JSON.stringify(old.times) } });
   }
+  const lastOf = new Map(["toolhealth", "cost", "judges"].map((view) => [view, keptStatus(env.HOME, now, secretLiterals, !readOnly, view)]));
+  /** Answers of Judges for which one of the readings failed; the body does not say so. */
+  const partial = new WeakSet<Response>();
+  /** The whole view without a choice of its own: the last known answer for a page without content when the fresh one is slow. The fresh one goes on, and the page's next question gets it. */
+  async function lastOrFresh(req: Request, view: string, answer: () => Promise<Response>): Promise<Response> {
+    if (new URL(req.url).search) return answer();
+    const kept = lastOf.get(view)!, about = JSON.stringify([projectsNow().current, trackerRoot, operatorViewOn(statusEnv()), jiraBase()]), from = now();
+    const old = req.headers.has("x-himmel-last-known") ? kept.read(about, undefined) : null;
+    const fresh = answer().then(async (r) => {
+      const body = r.status === 200 ? await r.clone().text() : "";
+      if (body && !partial.has(r) && isWhole(JSON.parse(body))) kept.write({ of: about, version: "", at: new Date(now()).toISOString(), times: {}, took: now() - from, body });
+      return r;
+    });
+    if (!old || await Promise.race([fresh.then(() => true, () => true), new Promise<boolean>((r) => { setTimeout(() => r(false), LAST_KNOWN_AFTER_MS); })])) return fresh;
+    return new Response(old.body, { headers: { "content-type": "application/json", "cache-control": "no-store", "x-himmel-last-known": old.at } });
+  }
   /** Only a whole answer about the running version is kept. */
   function keepStatus(of: string, model: StatusModel, times: Record<string, string>, body: string): void {
     const version = model.version?.name ?? "";
@@ -1125,7 +1143,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       throw e;
     }
   }
-  let judgesInFlight: Promise<{ body: string; etag: string }> | null = null;
+  let judgesInFlight: Promise<{ body: string; etag: string; clean: boolean }> | null = null;
   let judgesServed: { stamp: string; key: string; body: string; etag: string } | null = null;
   const judgesDbStamp = async (file: string): Promise<string> =>
     stateDbJudgesWatermark(Database, file) ?? `db:raw:${await judgesFilesStamp([file, `${file}-wal`])}`;
@@ -1170,10 +1188,12 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       judgesServed = clean && fpBefore.t3 === fpAfter.t3 && dbBeforeRead === fpAfter.db && fpBefore.files === fpAfter.files && keyBefore === keyAfter
         ? { stamp: fpAfter.full, key: keyAfter, body, etag }
         : null;
-      return { body, etag };
+      return { body, etag, clean };
     };
-    const { body, etag } = await (judgesInFlight ??= read().finally(() => { judgesInFlight = null; }));
-    return cached(req, etag, () => body);
+    const { body, etag, clean } = await (judgesInFlight ??= read().finally(() => { judgesInFlight = null; }));
+    const res = cached(req, etag, () => body);
+    if (!clean) partial.add(res);
+    return res;
   }
   const gated = new WeakSet<Request>();
   async function route(req: Request): Promise<Response> {
@@ -1226,8 +1246,10 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       }
       if (path === "/api/tool-health") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
-        const { status, body } = await toolHealthRunner.read(env, env.HIMMEL_REPO || stationRoot(root), new URL(req.url).searchParams, now());
-        return json(redactOut(body), status);
+        return lastOrFresh(req, "toolhealth", async () => {
+          const { status, body } = await toolHealthRunner.read(env, env.HIMMEL_REPO || stationRoot(root), new URL(req.url).searchParams, now());
+          return json(redactOut(body), status);
+        });
       }
       if (path === "/api/agent-setup") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
@@ -1317,7 +1339,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       }
       if (path === "/api/judges" || path === "/api/judges/paper") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
-        if (path === "/api/judges") return judgesRoute(req);
+        if (path === "/api/judges") return lastOrFresh(req, "judges", () => judgesRoute(req));
         const run = spawnJudges(env.CONFIG_UI_JUDGES_CLI || join(env.HIMMEL_REPO || stationRoot(root), "scripts", "state", "verdicts.mjs"), env);
         const paper = await readJudgePaper(run, new URL(req.url).searchParams.get("id") ?? "");
         return paper ? json(redactOut(paper)) : json({ error: "no such paper" }, 404);
@@ -1330,7 +1352,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
         const day = new URL(req.url).searchParams.get("day") || undefined;
         if (day && !/^\d{4}-\d{2}-\d{2}$/.test(day)) return new Response("bad day", { status: 400 });
-        return json(redactOut(await readCostAsync(env, day)));
+        return lastOrFresh(req, "cost", async () => json(redactOut(await readCostAsync(env, day))));
       }
       if (path === "/api/reviewers") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
