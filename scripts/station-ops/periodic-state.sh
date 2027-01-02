@@ -121,7 +121,6 @@ FETCH_CMD=(git -C "$PRIMARY" fetch --quiet origin main); [ -z "${PS_FETCH:-}" ] 
 WAITER_CMD="${PS_WAITER_LIVE:-}"
 
 mkdir -p "$STATE_DIR" 2>/dev/null || { echo "periodic-state: no state dir $STATE_DIR" >&2; exit 2; }
-# prim-ok: a pass only tries the lock; a pass in flight owns the run, so this one skips
 exec 9>"$STATE_DIR/station-periodic.lock"
 lock_rc=0
 himmel_flock -n 9 || lock_rc=$?

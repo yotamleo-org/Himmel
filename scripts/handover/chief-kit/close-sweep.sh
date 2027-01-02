@@ -86,7 +86,7 @@ mkdir -p "$STATE/pending" "$STATE/done" "$STATE/failed" || { echo "close-sweep: 
 exec 9>"$STATE/sweep.lock"
 take_sweep_lock() {
     local rc=0
-    himmel_flock -n 9 || rc=$? # prim-ok: hold fd 9 across the drain, releasing it between scans
+    himmel_flock -n 9 || rc=$?
     [ "$rc" -ne 1 ] || exit 0
     [ "$rc" -eq 0 ] || { echo "close-sweep: cannot take $STATE/sweep.lock (lock call exit $rc)" >&2; exit 1; }
 }
@@ -112,7 +112,7 @@ rec_set() {
         filter="$filter | .[\$k$n] = \$v$n"
         n=$((n + 1))
     done
-    jq "${args[@]}" "$filter" "$f" > "$tmp" && mv "$tmp" "$f" # prim-ok: tmp is in the per-run dir on the state filesystem, the mv is atomic
+    jq "${args[@]}" "$filter" "$f" > "$tmp" && mv "$tmp" "$f"
 }
 rec_set_num() {
     jq --arg k "$2" --argjson v "$3" '.[$k] = $v' "$1" > "$RUN_DIR/rec.tmp" && mv "$RUN_DIR/rec.tmp" "$1"
@@ -459,7 +459,7 @@ while :; do
         : > "$CLOSE_SWEEP_TEST_PAUSE_FILE.blocked"
         while [ -e "$CLOSE_SWEEP_TEST_PAUSE_FILE" ]; do sleep 0.2; done
     fi
-    himmel_flock -u 9 # prim-ok: release between scans, see the lock above
+    himmel_flock -u 9
     [ -n "$(unseen)" ] || break
     take_sweep_lock
 done

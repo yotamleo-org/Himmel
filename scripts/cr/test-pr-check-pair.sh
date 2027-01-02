@@ -71,6 +71,14 @@ for brief in reader judge; do
     assert_has_icase "$f" "$brief: stops at a large repair" 'more than a small repair inside the files of the diff'
 done
 assert_has_icase "$ROOT/.claude/agents/reader.md" "reader: another model, of another family when there is one" 'another model than the one who made it, of another family when one is available'
+for f in "$ROOT/.claude/agents/reader.md" "$ROOT/templates/project-skills/reader/SKILL.md"; do
+    assert_has_icase "$f" "${f#"$ROOT"/}: takes every changed line once more" 'every changed line once more.*without being asked for is a plain finding'
+    assert_has_icase "$f" "${f#"$ROOT"/}: names everything, then sorts it" 'sorting comes after, and leaves nothing out'
+    assert_has_icase "$f" "${f#"$ROOT"/}: only left over lines are no reason to stop" 'write `none` first'
+    assert_has_icase "$f" "${f#"$ROOT"/}: a place the change forgot stops it, also in another file" 'had to follow this change and did not is a plain line, also in a file the change does not touch'
+    assert_has_icase "$f" "${f#"$ROOT"/}: a test that proves nothing and a loosened limit stop it" 'takes out or loosens that nobody asked for, and a test of this change that waits for seconds, shares a file with another, or has no row that would fail without this change'
+done
+assert_has_icase "$ROOT/.claude/agents/reader.md" "reader: the other spellings of a guard stop the change" 'other spellings of a guard an agent would type, from above, stay plain'
 
 if diff -u "$CLAUDE_DRIVER" <(sed '/^name: pr-check$/d' "$CODEX_SKILL"); then
     pass "Codex and Claude give the same instructions"
