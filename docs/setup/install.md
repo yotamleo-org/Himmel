@@ -47,8 +47,8 @@ Show me what it leaves. Move it to ~/himmel-leftovers only after I agree, and de
 
 2. Ask me about my projects. Each is a git repository with at least one commit.
 a) Which projects get Himmel?
-b) Only if I have Claude Code, for each one: should a short note of every Claude Code session go into a notes vault (an Obsidian folder)? Which folder, or none? Two projects can have two vaults. Do not guess one.
-c) Only if I named a notes vault in b), once: do I want a local search that can find things in my notes? It downloads about 3 GB and keeps a small server running on this computer. If I say yes, add --with-search to the install command in step 5, and after the install run ~/.local/bin/qmd collection add <the vault> --name <name> once for each vault, with a name of its own, such as notes. It only reads the vault. If I name no vault, leave the search out and tell me that --with-search adds it later.
+b) Only if I have Claude Code, for each one: should a short note of every Claude Code session of a minute or more go into a notes vault (an Obsidian folder)? Which folder, or none? Two projects can have two vaults. Do not guess one.
+c) Only if I named a notes vault in b), once: do I want a local search for words in my notes? It downloads about 3 GB and keeps a small server running on this computer. If I say yes, add --with-search to the install command in step 5, and after the install run ~/.local/bin/qmd collection add <the vault> --name <name> once for each vault, with a name of its own, such as notes. New notes are found after ~/.local/bin/qmd update.
 Show me the answers as a table and let me confirm them.
 
 3. Get the tools that are missing: node, jq, python3, gitleaks, shfmt. On a Mac, with Homebrew (if it is missing, show me how to install it from https://brew.sh first):
@@ -65,7 +65,7 @@ If git has no user.name or user.email yet, ask me for both and set them.
     cd <your-project>
 Preview, and tell me in two sentences what it will change:
     node ~/himmel/scripts/himmelctl/bin.js install --scope project --dry-run
-After my yes, install. The first time can take a quarter of an hour: run it in the background and wait for its end.
+After my yes, install. It takes about half a minute, with --with-search much longer: then run it in the background.
     node ~/himmel/scripts/himmelctl/bin.js install --scope project
 Only if this project has a vault:
     bash ~/himmel/scripts/lib/wire-luna-vault.sh "$PWD/.claude/settings.local.json" <your-vault>
@@ -79,7 +79,7 @@ No remote: finish with the next two lines. With a remote: push the branch and op
 
 6. Check each project and show me every line that is red:
     node ~/himmel/scripts/himmelctl/bin.js status
-Then tell me how to see it work. With Claude Code: I start it in a project and ask it to change a file there. It must refuse and name a worktree. With any other agent, Himmel checks my commits in this project, not yet each step of the agent: I ask it to commit something on main or master, and git must refuse. If the project's main branch has another name, tell me that this protection does not cover it. A project with its own .pre-commit-config.yaml checks only what that file lists: then tell me that, and that this page names the Himmel hooks to add.
+Then tell me how to see it work. With Claude Code: I start it in a project and ask it to change a tracked file there with its Edit tool. It must refuse and name a worktree. With Codex: I open codex there, type /hooks and approve the checks, so that its tool calls are checked too. With every agent git checks my commits: I ask it to commit something on main or master, and git must refuse. If the project's main branch has another name, tell me that this protection does not cover it. In a project with its own .pre-commit-config.yaml git runs only that list, unless the installer said "falling back to native gates": tell me that, and that this page names the Himmel hooks to add.
 End with a short table: project, vault or none, committed or waiting for my merge, anything red.
 ```
 
@@ -569,7 +569,7 @@ or the bare T3 `antigravity` provider home). Only the homes of himmel's own T3 i
 no Antigravity hooks unless you ran `--enable-global` or work in one of those himmel instances; a medical vault needs one
 of the two before Antigravity opens it. `himmel-update` refreshes a global entry that is already in `~/.gemini` or in a
 T3 account folder, until you opt out. To opt in for every Antigravity session on the
-machine, run `bash scripts/antigravity/install-antigravity-backstop.sh --enable-global`; to opt out again, run it with
+machine, run `bash ~/himmel/scripts/antigravity/install-antigravity-backstop.sh --enable-global`; to opt out again, run it with
 `--disable-global`, which removes only himmel's entry and leaves your own hooks.
 
 ## Lifecycle
@@ -591,7 +591,7 @@ himmel install rather than a fresh one: [migrating.md](migrating.md).
 **Use `himmelctl install`.** This sequence exists for one situation: the
 installer cannot run and you need the portable core anyway. If you end up here,
 that is a bug worth reporting, not a supported second path, and
-`/himmel-doctor` is the first thing to try instead.
+`/himmel-ops:himmel-doctor` is the first thing to try instead.
 
 The portable core needs `bash` 3.2+, `git`, `jq`, `python3`. Copy every file
 named in the `PORTABLE_FILES` array of `scripts/adopt.sh` from the himmel clone
@@ -620,8 +620,7 @@ Make the scripts executable, then wire the three hooks into your repo's
 `CLAUDE_PROJECT_DIR` is set by Claude Code to the directory holding
 `.claude/settings.json`, so that directory must be your repo root. Verify with
 the four steps under [Verify](#verify) above, then run
-`node ~/himmel/scripts/himmelctl/bin.js status` as soon as the installer works again. It
-will tell you what the manual copy missed.
+the [install](#install) as soon as the installer works again. It adds what the manual copy missed.
 
 ## Where to go next
 
