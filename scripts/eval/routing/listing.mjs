@@ -1,9 +1,10 @@
 // scripts/eval/routing/listing.mjs - render the routing listing the eval shows a model.
 //   node listing.mjs [--repo DIR] [--inventory FILE] [--seed-broken A,B] [--json]
 import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isMain } from '../../lib/is-main.mjs';
 import { readSkillFrontmatter } from '../../lanes/skill-cost.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -118,7 +119,7 @@ function main(argv) {
   process.stdout.write(`${JSON.stringify({ entries, tokens: tokens(entries), sha }, null, 1)}\n`);
 }
 
-if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url)) {
   try {
     main(process.argv.slice(2));
   } catch (e) {
