@@ -80,7 +80,7 @@ PY
 if grepq "$reg_probe" 'qmd|tobi/qmd|tag_release|base'; then ok "qmd entry -> true upstream tobi/qmd, tag_release/base"; else bad "qmd registry entry wrong/missing: $(printf '%s' "$reg_probe" | grep '^qmd')"; fi
 
 audit_out="$(python3 - "$ROOT" "$REG" "$UPS" <<'PY' 2>&1
-import json, pathlib, subprocess, sys
+import json, pathlib, re, subprocess, sys
 root = pathlib.Path(sys.argv[1])
 reg = json.load(open(sys.argv[2], encoding='utf-8'))
 ups = json.load(open(sys.argv[3], encoding='utf-8'))
@@ -109,13 +109,15 @@ assert 'version_pin' not in qmd
 files = lambda *args: subprocess.run(['git', '-C', str(root), *args], capture_output=True, text=True, check=True).stdout.split()
 copies = files('ls-files', '*VENDORED.md') + files('grep', '-l', 'Vendored, pinned to a commit', '--', '.claude', ':!*VENDORED.md')
 assert len(copies) >= 11, copies
-refs = {u['ref'] for u in ups.values() if isinstance(u, dict) and u.get('ref')}
-left_out = [row['name'] for row in reg['coverage_audit']['skips']]
+pinned = [e for e in entries.values() if e.get('kind') == 'commit_head' and e.get('mode') == 'pin']
+sources = {(u.get('upstream_repo'), u.get('ref') if u.get('track') == 'head' else u.get('synced_base', '').lstrip('v')) for u in ups.values() if isinstance(u, dict)}
+left_out = ' '.join(row['reason'] for row in reg['coverage_audit']['skips'])
 for copy in copies:
     text = (root / copy).read_text(encoding='utf-8')
-    watched = any(e.get('pinned_commit') and e['pinned_commit'] in text and e['tracked_repo'] in text and (not e.get('paths') or any(p in text for p in e['paths'])) for e in entries.values())
-    assert watched or any(r in text for r in refs) or any(n in text for n in left_out), copy + ' names no commit and path of the watch'
-pstack = [p for e in entries.values() if e.get('tracked_repo') == 'cursor/plugins' for p in e['paths']]
+    watched = any(e['pinned_commit'] in text and e['tracked_repo'] in text and (not e.get('paths') or any(p in text for p in e['paths'])) for e in pinned)
+    from_line = re.findall(r'^vendored_from=(\S+)@(\S+)', text, re.M)
+    assert watched or (from_line and set(from_line) <= sources) or copy in left_out, copy + ' names no commit and path of the watch'
+pstack = [p for e in pinned if e['tracked_repo'] == 'cursor/plugins' for p in e['paths']]
 for name in json.loads((root / 'marketplace/plugins/pstack/vendor-hashes.json').read_text(encoding='utf-8'))['files']:
     assert any(('pstack/' + name + '/').startswith(p + '/') for p in pstack), 'pstack/' + name + ' is carried and not watched'
 # Forks himmel does not use are excluded from the drift inventory.
