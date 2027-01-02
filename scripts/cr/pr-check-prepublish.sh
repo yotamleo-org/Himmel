@@ -30,11 +30,11 @@ if [ "$*" = active ]; then
     exit 0
 fi
 
-verb=${1:-} title="" body="" branch="" asked=""
+verb=${1:-} title="" body="" branch="" asked="" opening=""
 [ "$#" = 0 ] || shift
 while [ "$#" -gt 0 ]; do
     case "$1" in
-        --record-only) shift; continue ;;
+        --record-only) opening=1; shift; continue ;;
         --title-file | --body-file | --branch | --tip | --base | --tests) [ "$#" -ge 2 ] || die "$1 needs a value" ;;
         *) die "unknown argument $1" ;;
     esac
@@ -61,13 +61,17 @@ done
 [ ! -L "$cert" ] && [ ! -d "$cert" ] || die "unsafe record"
 
 verify() {
-    local form="" of="" head="" t="" b=""
+    local form="" of="" head="" t="" b="" ran=""
     [ "$asked" = "$tip" ] || die "the tip must be HEAD"
     if [ -f "$cert" ]; then
-        { IFS= read -r form; read -r _ of; read -r _ head; read -r _ t b; } < "$cert"
+        { IFS= read -r form; read -r _ of; read -r _ head; read -r _ t b; read -r _ ran _; } < "$cert"
     fi
     if [ "$form" != "short 2" ] || [ "$of" != "$branch" ] || [ "$head" != "$tip" ]; then
         echo "FAIL upload: the check has not passed for this version -> run pr-check-prepublish.sh check --title-file FILE --body-file FILE"
+        exit 1
+    fi
+    if [ "$opening:$ran" = 1:branch ]; then
+        echo "FAIL upload: this check allowed the branch alone, its tests have not run -> run the check again now that the branch is pushed"
         exit 1
     fi
     [ -n "$title$body" ] || exit 0
@@ -78,8 +82,8 @@ verify() {
 if [ "$verb" = verify ]; then verify; fi
 [ "$verb" = check ] || die "expected active, check or verify"
 
-failed=0 tests_at=none tested=0 linted=0 lint_why="" lint_secs="" small_red=0 cause="" tests_red=0 before_tests=0 recorded=0 machine_pid="" tail_pid="" push_first=""
-broke() { printf 'FAIL %s: %s\n' "$1" "$2"; failed=1; }
+failed=0 tests_at=none tested=0 linted=0 lint_why="" lint_secs="" small_red=0 cause="" tests_red=0 before_tests=0 recorded=0 machine_pid="" tail_pid="" push_first="" github_why="" spent="" first=""
+broke() { printf 'FAIL %s: %s\n' "$1" "$2"; failed=1; first=${first:-"$1: $2"}; }
 fail() {
     broke "$1" "$2"
     if [ "$1" = tests ]; then tests_red=1; return; fi
@@ -184,7 +188,10 @@ choose_tests() {
         END { for (p in package) if (!(p in hit)) print "package:" substr(p, 1, length(p) - 1) > rest }
     ' "$tmp/changed" "$tmp/durations" "$tmp/picked" "$tmp/tree"
 }
-left_to_github() { printf 'NOTE tests: %s; GitHub runs them on the pull request or at night\n' "$1"; }
+left_to_github() {
+    printf 'NOTE tests: %s; GitHub runs them on the pull request or at night\n' "$1"
+    github_why="$github_why${github_why:+; }${2:-$1}"
+}
 lint_open() { lint_why="$lint_why${lint_why:+; }$1"; }
 failed_lints() {
     awk '/^PASS /{show=0} /^FAIL /{show=1} /^OFFBOX-/{show=0} show' "$1" | head -n 200 | sed "s#$tmp/merged/##g; s/^/    /"
@@ -250,10 +257,6 @@ shellcheck_away() {
         *) lint_open "$(tail -n 1 "$tmp/away.said")" ;;
     esac
 }
-no_answer() {
-    [ "$tests_at" != github ] || left_to_github "$1"
-    [ "$linted" = 1 ] || lint_open "$1"
-}
 judge_lint() {
     local log=$tmp/out/logs/changed-lines.log
     case "$1:$2" in
@@ -295,16 +298,56 @@ end_machine() {
     wait "$machine_pid" 2> /dev/null
     machine_pid=""
 }
-copy_refused() {
-    local text
-    text=$(sed -n 's/^OFFBOX none: \(the himmel copy in use has changed or staged files: .*\)/\1/p' "$tmp/machine" | tail -n 1)
-    [ -n "$text" ] && broke tests "NOT RUN, and the upload waits for them: $text, and run this check again"
+tests_wait() { broke tests "NOT RUN, and the upload waits for them: $1"; }
+no_machine() {
+    local said kind=""
+    said=$(sed -n 's/^OFFBOX none: //p' "$tmp/machine" | tail -n 1)
+    said=$(printf '%s\n' "${said:-$(tail -n 1 "$tmp/machine")}" | cut -c1-700)
+    case "$1:$said" in
+        *"himmel copy in use"*) kind=refuse ;;
+        started:*) kind=refuse said="the rented machine gave no answer within ten minutes" ;;
+        *"ask again after the push"* | *"(rule: guard)"*) [ -n "$(git for-each-ref --contains "$tip" refs/remotes/origin)" ] || kind=push ;;
+    esac
+    [ -n "$kind" ] || case "$1:$said" in
+        *"ended with exit"* | *"start unclear"* | *"copy failed"*) kind=refuse ;;
+        *wallet-empty* | *starts-used-up* | *included-starts-used* | *local-day-budget* | *remote-window-day* | *" hours left, and "*) kind=github spent=1 ;;
+        76:* | late:* | *"only busy"*) return 1 ;;
+        3:* | *"holds the fenced path"* | *"(rule: "*) kind=github ;;
+        *) kind=refuse ;;
+    esac
+    [ "$linted" = 1 ] || lint_open "no result from a rented machine ($said)"
+    [ "$tests_at" = github ] || return 0
+    case "$kind" in
+        refuse)
+            case "$said" in *" -> "*) said="$said, and" ;; *) said="$said ->" ;; esac
+            tests_wait "$said run this check again" ;;
+        *) left_to_github "no result from a rented machine ($said)" "$said"; [ "$kind" = github ] || push_first=1 ;;
+    esac
+}
+ask_machine() {
+    local waited=0 rc=0 started=late
+    bash "$anchor/cr/pr-check-offbox.sh" run --mode all --order boat --base "$mb" --head "$tip" --main "$newest" --jobs-file "$tmp/jobs" --at-github "$tmp/at-github" --jobs 8 --js-jobs 4 \
+        --boat-secs 520 --out "$tmp/out" < /dev/null > "$tmp/machine" 2>&1 &
+    machine_pid=$!
+    while kill -0 "$machine_pid" 2> /dev/null; do
+        if [ "$waited" -ge 600 ]; then
+            if grep -qE '^boat-pool: (starting|started|reused) ' "$tmp/machine"; then started=started; fi
+            end_machine
+            answer=$started
+            return
+        fi
+        sleep 1
+        waited=$((waited + 1))
+    done
+    wait "$machine_pid" || rc=$?
+    machine_pid=""
+    answer=$rc
 }
 run_tests() {
-    local rc=0 waited=0 name verdict code why=""
-    : > "$tmp/jobs" && : > "$tmp/rest" && : > "$tmp/open" && : > "$tmp/nocopy" && choose_tests || { tests_at=github; broke tests "the tests of this change cannot be chosen"; return; }
+    local name verdict code why="" answer="" asked=""
+    : > "$tmp/jobs" && : > "$tmp/rest" && : > "$tmp/open" && : > "$tmp/lost" && : > "$tmp/nocopy" && choose_tests || { tests_at=github; broke tests "the tests of this change cannot be chosen"; return; }
     [ ! -s "$tmp/untested" ] || printf 'NOTE tests: %s changed files have no test of their own\n' "$(awk 'END { print NR }' "$tmp/untested")"
-    [ ! -s "$tmp/rest" ] || left_to_github "not on a rented machine: $(paste -sd ' ' "$tmp/rest")"
+    [ ! -s "$tmp/rest" ] || left_to_github "not on a rented machine: $(paste -sd ' ' "$tmp/rest")" "$(awk 'END { print NR }' "$tmp/rest") too long or not made for a rented machine"
     if [ -s "$tmp/jobs" ]; then
         tests_at=github
         printf 'NOTE tests: this change starts %s\n' "$(cut -f2 "$tmp/jobs" | paste -sd ' ' -)"
@@ -313,31 +356,15 @@ run_tests() {
     sed -n 's/^\([^ ]*[.]sh\) (long)$/\1/p' "$tmp/rest" > "$tmp/at-github" || { broke tests "cannot list what is left to GitHub"; return; }
     if [ "$linted" = 0 ]; then printf 'lint\tchanged-lines\n' >> "$tmp/jobs" || { broke lint "cannot ask for it"; return; }; fi
     [ -s "$tmp/jobs" ] || return 0
-    bash "$anchor/cr/pr-check-offbox.sh" run --mode all --order boat --base "$mb" --head "$tip" --main "$newest" --jobs-file "$tmp/jobs" --at-github "$tmp/at-github" --jobs 8 --js-jobs 4 \
-        --boat-secs 520 --out "$tmp/out" < /dev/null > "$tmp/machine" 2>&1 &
-    machine_pid=$!
-    while kill -0 "$machine_pid" 2> /dev/null; do
-        if [ "$waited" -ge 600 ]; then why="the rented machine gave no answer within ten minutes"
-        elif [ "$waited" = 60 ] && ! grep -qE '^boat-pool: (starting|started|reused) ' "$tmp/machine"; then why="no machine was free within a minute"; fi
-        if [ -n "$why" ]; then
-            end_machine
-            if copy_refused; then return; fi
-            no_answer "$why ($(tail -n 1 "$tmp/machine" | cut -c1-200))"
-            return
-        fi
-        sleep 1
-        waited=$((waited + 1))
+    mkfifo "$tmp/pause" && exec 8<> "$tmp/pause" || { broke tests "cannot wait for a machine"; return; }
+    while ask_machine && [ "$answer" != 0 ]; do
+        if [ "$answer" = 2 ]; then broke tests "the program that asks for a machine did not run: $(tail -n 1 "$tmp/machine")"; return; fi
+        if no_machine "$answer"; then return; fi
+        [ -n "$asked" ] || echo "NOTE tests: every rented machine is busy, this check waits for one and asks again every minute"
+        asked=1
+        rm -rf "$tmp/out"
+        read -r -t 60 -u 8 _
     done
-    wait "$machine_pid" || rc=$?
-    machine_pid=""
-    if [ "$rc" = 2 ]; then broke tests "the program that asks for a machine did not run: $(tail -n 1 "$tmp/machine")"; return; fi
-    if [ "$rc" != 0 ]; then
-        if copy_refused; then return; fi
-        if [ "$tests_at" = github ] && grep -qE 'ask again after the push|[(]rule: guard[)]' "$tmp/machine" &&
-            [ -z "$(git for-each-ref --contains "$tip" refs/remotes/origin)" ]; then push_first=1; fi
-        no_answer "no result from a rented machine ($(tail -n 1 "$tmp/machine" | cut -c1-300))"
-        return
-    fi
     [ "$tests_at" != github ] || tests_at=machine
     while IFS=$'\t' read -r name verdict code _ why; do
         if [ "$name" = changed-lines ]; then judge_lint "$verdict" "$code" "$why"; continue; fi
@@ -345,8 +372,9 @@ run_tests() {
             pass:*) tested=$((tested + 1)) ;;
             red:125)
                 case "$why" in
-                    "it was skipped there"* | "no log" | "not readable" | twice | "another head" | "the runner ended"* | "the log "* | "the skip list"* | "the list of finished"* | "no line of the log"*)
-                        printf '%s\n' "$name" >> "$tmp/open" ;;
+                    "it was skipped there"*) printf '%s\n' "$name" >> "$tmp/open" ;;
+                    "no log" | "not readable" | twice | "another head" | "the runner ended"* | "the log "* | "the skip list"* | "the list of finished"* | "no line of the log"*)
+                        printf '%s\n' "$name" >> "$tmp/lost" ;;
                     *) fail tests "$name is red (${why:-exit 125}):"; show_red "$name" ;;
                 esac ;;
             red:*)
@@ -356,7 +384,8 @@ run_tests() {
         esac
     done < "$tmp/out/verdicts"
     [ ! -s "$tmp/nocopy" ] || printf 'NOTE tests: NOT RUN, the rented machine cannot give a writable git copy: %s\n' "$(paste -sd ' ' "$tmp/nocopy")"
-    [ ! -s "$tmp/open" ] || left_to_github "no result there for $(paste -sd ' ' "$tmp/open")"
+    [ ! -s "$tmp/open" ] || left_to_github "no result there for $(paste -sd ' ' "$tmp/open")" "$(awk 'END { print NR }' "$tmp/open") without a result on the rented machine"
+    [ ! -s "$tmp/lost" ] || tests_wait "the run broke off for $(paste -sd ' ' "$tmp/lost") -> run this check again"
     [ "$failed" != 0 ] || [ "$tested" = 0 ] || pass "tests ($tested green on a rented machine)"
 }
 
@@ -395,19 +424,23 @@ before_tests=$SECONDS
 [ "$linted" = 0 ] || lint_secs=$SECONDS
 [ "$failed" != 0 ] || run_tests
 [ "$failed$linted" != 00 ] || broke lint "ShellCheck has NOT RUN, and the upload waits for it: $lint_why -> run this check again when one of them answers"
+if [ "$failed$github_why" = 0 ] && { [ "$tests_at" = github ] || [ -s "$tmp/open" ] || [ -s "$tmp/rest" ]; }; then
+    tests_wait "the check knows no reason for it -> run this check again"
+fi
 record_answers
 if [ "$failed" = 0 ]; then
+    [ -z "$push_first" ] || tests_at=branch
     [ "$(git rev-parse HEAD)" = "$tip" ] || die "the branch moved during the check"
     mkdir -p "${cert%/*}" && printf '%s\n' 'short 2' "branch $branch" "head $tip" "inputs $title_sum $body_sum" "tests $tests_at $tested" |
         atomic_write "$cert" || die "cannot save the record"
     word=GREEN
-    if [ "$tests_at" = github ] || [ -s "$tmp/open" ] || [ -s "$tmp/rest" ]; then
+    if [ -n "$github_why" ]; then
         word="UPLOAD ALLOWED, TESTS NOT RUN:"
         [ "$tested" = 0 ] || word="UPLOAD ALLOWED, SOME TESTS NOT RUN:"
     fi
     [ -z "$push_first" ] || word="UPLOAD ALLOWED FOR THE BRANCH ALONE, TESTS NOT RUN: push it, open no pull request, and run this check again, then a rented machine takes the tests:"
-    echo "$word $branch at ${tip:0:12} in ${SECONDS}s"
+    echo "$word $branch at ${tip:0:12} in ${SECONDS}s${github_why:+; GitHub runs these tests: $github_why}${spent:+ -> say so in the pull request in one line, and ask reader and judge when the tests on GitHub are green}"
 else
-    echo "RED $branch at ${tip:0:12} in ${SECONDS}s"
+    echo "RED $branch at ${tip:0:12} in ${SECONDS}s; $first"
 fi
 exit "$failed"
