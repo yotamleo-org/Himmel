@@ -3,11 +3,12 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-USAGE='Usage: worker-folder.sh <type/short-name> <claude|codex|other> [--tools "<Tool, Tool>"] [--read <commit>]
+USAGE='Usage: worker-folder.sh <type/short-name> <claude|codex|cursor|grok|other> [--tools "<Tool, Tool>"] [--read <commit>]
 
 Makes a worktree with the branch <type/short-name> and prints its folder.
   --tools   what the worker may use, with the names Claude Code uses. Claude gets exactly these.
             Codex gets no agents of its own, and web search only when WebSearch is in the list.
+            Cursor and Grok are refused the shell, writing, the web and tool servers that are not in the list.
             For other agents it changes nothing.
   --read    for a worker that only reads: no branch, the folder shows <commit>, and a second line
             names a file with its whole difference to the main branch'
@@ -23,9 +24,9 @@ while [ "$#" -gt 0 ]; do
     *) echo "$USAGE" >&2; exit 2 ;;
   esac
 done
-case "$agent" in claude|codex|other) ;; *) echo "$USAGE" >&2; exit 2 ;; esac
+case "$agent" in claude|codex|cursor|grok|other) ;; *) echo "$USAGE" >&2; exit 2 ;; esac
 case "$tools" in *[!A-Za-z0-9_,\ *:-]*) die "a tool name has only letters, digits, _, -, : and *" ;; esac
-[ "$agent" != claude ] || [ -n "$tools" ] || die "name the tools of a Claude worker with --tools"
+case "$agent" in claude|cursor|grok) [ -n "$tools" ] || die "name the tools of this worker with --tools" ;; esac
 
 main="$(git worktree list --porcelain | sed -n '1s/^worktree //p')"
 [ -n "$main" ] || die "this is not a Git project"
@@ -57,6 +58,14 @@ own_file() {
   printf '%s\n' .gitignore "${1##*/}" > "$dir/.gitignore"
   cat > "$folder/$1"
 }
+settings="$folder/.claude/settings.local.json"
+change_settings() {
+  local now='{}'
+  mkdir -p "$folder/.claude"
+  [ ! -s "$settings" ] || now="$(cat "$settings")"
+  jq "$@" <<< "$now" > "$settings"
+}
+has() { case ",${tools// /}," in *,"$1"*) return 0 ;; *) return 1 ;; esac; }
 case "$agent" in
   claude)
     own_file .claude/agents/himmel-worker.md <<F
@@ -67,13 +76,22 @@ tools: $tools
 ---
 You do the one task you are given, in this folder.
 F
-    settings="$folder/.claude/settings.local.json"
-    now="$(if [ -s "$settings" ]; then cat "$settings"; else echo '{}'; fi)"
-    jq '.agent = "himmel-worker"' <<< "$now" > "$settings"
+    change_settings '.agent = "himmel-worker"'
+    ;;
+  cursor|grok)
+    # Both obey the deny rules of Claude Code. A rule on Edit refuses Write and Delete too, so either name keeps all three.
+    deny=()
+    has Bash || deny+=(Bash)
+    has Edit || has Write || deny+=(Edit Write)
+    has WebSearch || deny+=(WebSearch)
+    has WebFetch || deny+=(WebFetch)
+    has mcp__ || deny+=('mcp__*')
+    # shellcheck disable=SC2016
+    [ "${#deny[@]}" -eq 0 ] || change_settings '.permissions.deny = ((.permissions.deny // []) + $ARGS.positional | unique)' --args "${deny[@]}"
     ;;
   codex)
     web=disabled
-    case ", $tools," in *[\ ,]WebSearch,*) web=live ;; esac
+    ! has WebSearch || web=live
     own_file .codex/config.toml <<F
 web_search = "$web"
 [agents]

@@ -48,8 +48,14 @@ check "Codex has no web search and no agents of its own" "$(grep -c -e '^web_sea
 check "Codex's file stays out of the commits" "$(git -C "$d" status --porcelain)" ""
 d="$(make feat/codex-web codex --tools "Read, WebSearch")" || fail "no folder for Codex with the web"
 check "Codex keeps the web search when it is named" "$(grep '^web_search' "$d/.codex/config.toml")" 'web_search = "live"'
+d="$(make feat/grok grok --tools "Read, Edit, Bash")" || fail "no folder for Grok"
+check "Grok is refused what is not named" "$(jq -c .permissions.deny "$d/.claude/settings.local.json")" '["WebFetch","WebSearch","mcp__*"]'
+d="$(make read/cursor cursor --tools "Read, Grep, Glob" --read main)" || fail "no folder for Cursor"
+d="$(sed -n 1p <<< "$d")"
+check "a Cursor reader has no shell and cannot write" "$(jq -c .permissions.deny "$d/.claude/settings.local.json")" '["Bash","Edit","WebFetch","WebSearch","Write","mcp__*"]'
+check "its folder is clean" "$(git -C "$d" status --porcelain)" ""
 d="$(make feat/other other)" || fail "no folder for another agent"
-check "another agent gets a plain folder" "$([ -e "$d/.claude/agents" ] || [ -e "$d/.codex/config.toml" ] || echo plain)" plain
+check "another agent gets a plain folder" "$([ -e "$d/.claude/agents" ] || grep -q deny "$d/.claude/settings.local.json" 2>/dev/null || [ -e "$d/.codex/config.toml" ] || echo plain)" plain
 
 make feat/none claude
 check "a Claude worker without a list of tools is refused" "$? $([ -e "$P/.claude/worktrees/feat+none" ] && echo there)" "1 "

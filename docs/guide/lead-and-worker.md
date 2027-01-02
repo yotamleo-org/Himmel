@@ -5,7 +5,7 @@ Audience: anyone who works in T3 Code on a project that has Himmel.
 A chief talks with you, splits a job and hands the parts to other agents, the workers.
 Each worker makes its change in a folder and a branch of its own. Another agent reads
 the change before you get it. Any agent in T3 Code can be the chief or a worker:
-Claude, Codex, Gemini or Grok.
+Claude, Codex, Cursor, Gemini or Grok.
 
 ## Start
 
@@ -37,7 +37,8 @@ How firmly the tools are limited depends on the agent of the worker:
 |---|---|---|
 | Claude | every tool the chief did not name. A reader has no shell and no way to change a file | |
 | Codex, in a project it trusts | the web search, unless the task needs it, and agents of its own | that a reader changes nothing |
-| Gemini, Grok | nothing | everything |
+| Cursor, Grok | the shell, writing, the web and tool servers, each unless the task needs it. The agent still sees the tool and is refused | |
+| Gemini | nothing | everything |
 | a helper in the chief's own thread | nothing, it has the chief's tools | everything |
 
 Codex reads the settings of a folder only when you trust the project. Open

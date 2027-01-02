@@ -21,24 +21,24 @@ You write for each worker, when you start it, who it is, what it may do and whic
 - One part, one worker, one branch. Parts that do not need each other start together. A part that builds on another waits for it.
 - The first message is all a worker gets. Write in it: who it is and how it works (your role text, or the full path of the one in `roles` and what is different this time), what should be different at the end and why, where to look, what stays as it is, how to show that it works, and what to report.
 - Name the model in every start. Without a name the agent's own default runs, and that can be the most expensive one. Take the model the user asked for, otherwise one that is good enough, and tell the user which.
-- Do not wait in a loop. End your turn; the answer of a worker wakes you.
+- Do not wait in a loop. End your turn; the answer of a worker wakes you. A worker that says it still waits, for a test in a queue for example, is not finished: it goes on by itself, so end your turn again.
 
 **The normal way: a folder made for this worker.** The user sees it as a thread of its own and can write to it.
 
-1. `bash scripts/worker-folder.sh <type/short-name> <agent> --tools "<tools>"` makes a branch in a folder of its own and prints the folder. The agent is `claude`, `codex` or `other`. Add `--read <commit>` for somebody who only reads: the folder then shows that commit, and a second line names a file with its whole difference to the main branch.
+1. `bash scripts/worker-folder.sh <type/short-name> <agent> --tools "<tools>"` makes a branch in a folder of its own and prints the folder. The agent is `claude`, `codex`, `cursor`, `grok` or `other`. Add `--read <commit>` for somebody who only reads: the folder then shows that commit, and a second line names a file with its whole difference to the main branch.
 2. `t3_thread_launch` with `workspaceStrategy` `{"type": "existing_worktree", "worktreePath": "<the folder>"}`, a title that says role and task, the plain entry of the agent, the model, `notifyOnCompletion` true and your first message.
 3. Afterwards write to the same thread with `t3_thread_send`. When its branch is merged, or a reader is done, `git worktree remove <the folder>`.
 
 Give only the tools the task needs:
 
-| Work | Tools for Claude |
+| Work | Tools |
 |---|---|
 | builds | `Read, Edit, Write, Bash` |
 | reads or judges | `Read, Grep, Glob`. No `Bash`: with a shell it could write, commit and reach the internet |
 | looks something up | `Read, Grep, Glob, WebSearch, WebFetch` |
 | needs a skill or a tool server | the above and `Skill` or the name of the tool, `mcp__<server>__<tool>` |
 
-With Claude this is a real limit: every other tool is missing. With Codex only the web search and agents of its own are switched off, and only in a project it trusts; and with `other` nothing is. There "change nothing" is a request in your text. So look yourself, with `git status` and `git log`, whether a reader left something behind.
+With Claude this is a real limit: every other tool is missing. Cursor and Grok are refused the shell, writing, the web and tool servers you did not name. With Codex only the web search and agents of its own are switched off, and only in a project it trusts; with `other` (Gemini too) nothing is. There "change nothing" is a request in your text. So look yourself, with `git status` and `git log`, whether a reader left something behind.
 
 **For a short job: a helper of your own** (the Agent tool, or `delegate_task`). It costs no folder, but it has your tools, and the user can read it and not write to it.
 
