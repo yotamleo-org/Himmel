@@ -38,7 +38,7 @@ stub() {
     printf '#!/usr/bin/env bash\necho "%s $*" >> "$PULSE_CALLS"\n[ -z "${%s:-}" ] || exit "$%s"\nexit 0\n' "$1" "$2" "$2" > "$W/$1"
     chmod +x "$W/$1"
 }
-stub sync SYNC_RC; stub owed OWED_RC; stub sweep SWEEP_RC; stub usage USAGE_RC; stub chiefload CL_RC; stub board BOARD_RC; stub branches BRANCHES_RC; stub coderabbit CODERABBIT_RC
+stub sync SYNC_RC; stub owed OWED_RC; stub sweep SWEEP_RC; stub usage USAGE_RC; stub ticketuse TICKET_USE_RC; stub chiefload CL_RC; stub board BOARD_RC; stub branches BRANCHES_RC; stub coderabbit CODERABBIT_RC
 cat > "$W/jira" <<'EOF'
 #!/usr/bin/env bash
 echo "jira $JIRA_PROJECT_KEY $*" >> "$PULSE_CALLS"
@@ -65,7 +65,7 @@ esac
 exit 0
 EOF
 chmod +x "$W/alert" "$W/git"
-export PULSE_SYNC="$W/sync" PULSE_OWED="$W/owed" PULSE_SWEEP="$W/sweep" PULSE_USAGE="$W/usage" PULSE_CHIEF_LOAD="$W/chiefload" PULSE_JIRA="$W/jira" PULSE_BOARD="$W/board" PULSE_BRANCHES="$W/branches" PULSE_CODERABBIT="$W/coderabbit" PULSE_ALERT="$W/alert" PULSE_GIT="$W/git"
+export PULSE_SYNC="$W/sync" PULSE_OWED="$W/owed" PULSE_SWEEP="$W/sweep" PULSE_USAGE="$W/usage" PULSE_TICKET_USE="$W/ticketuse" PULSE_CHIEF_LOAD="$W/chiefload" PULSE_JIRA="$W/jira" PULSE_BOARD="$W/board" PULSE_BRANCHES="$W/branches" PULSE_CODERABBIT="$W/coderabbit" PULSE_ALERT="$W/alert" PULSE_GIT="$W/git"
 export PULSE_HEAD_FILE="$W/head" PULSE_DIFF_FILE="$W/difflist"
 echo aaa > "$W/head"; : > "$W/difflist"
 
@@ -81,13 +81,14 @@ EOF
 chmod +x "$W/drift"
 export PULSE_DRIFT="$W/drift"
 
-fresh() { rm -rf "$PULSE_STATE_DIR/daily" "$PULSE_STATE_DIR/health" "$PULSE_STATE_DIR/state-pulse-head" "$PULSE_STATE_DIR/station-sync.state" "$PULSE_STATE_DIR/state-pulse.lock" "$PULSE_STATE_DIR/state-pulse-retry"; : > "$PULSE_CALLS"; unset SYNC_RC OWED_RC SWEEP_RC USAGE_RC CL_RC JIRA_RC VER_RC VER_OUT BOARD_RC BRANCHES_RC FETCH_RC ALERT_RC; }
+fresh() { rm -rf "$PULSE_STATE_DIR/daily" "$PULSE_STATE_DIR/health" "$PULSE_STATE_DIR/state-pulse-head" "$PULSE_STATE_DIR/station-sync.state" "$PULSE_STATE_DIR/state-pulse.lock" "$PULSE_STATE_DIR/state-pulse-retry"; : > "$PULSE_CALLS"; unset SYNC_RC OWED_RC SWEEP_RC USAGE_RC TICKET_USE_RC CL_RC JIRA_RC VER_RC VER_OUT BOARD_RC BRANCHES_RC FETCH_RC ALERT_RC; }
 run_pulse() { out="$(bash "$SCRIPT" run 2>&1)"; rc=$?; calls="$(cat "$PULSE_CALLS")"; }
 
 fresh; run_pulse
 check "1 a first run exits 0" "$rc" 0
 check "1 and prints nothing" "$out" ""
 contains "1 the usage build is called with its budget" "$calls" "usage --budget-seconds 90"
+contains "1 the use per ticket is collected with its budget" "$calls" "ticketuse --budget-seconds 30"
 contains "1 the checkpoint gets the chief's bucket" "$calls" "chiefload --bucket $W/bucket --live-checkpoint"
 contains "1 the board gets the newest active chief doc" "$calls" "board --doc $W/bucket/chief-a.md"
 contains "1 the owed events read the spool beside the state" "$calls" "--spool $PULSE_STATE_DIR/owe-spool.jsonl"
@@ -96,7 +97,7 @@ now_arg="$(printf '%s\n' "$calls" | sed -n 's/^owed .*--now \([^ ]*\) .*/\1/p')"
 check "1 the owed events get the time as a whole number" "$(printf '%s' "$now_arg" | grep -cE '^[0-9]+$')" 1
 contains "1 the branch list of the primary checkout gets its daily start" "$calls" "branches collect --background --repo $REPO_ROOT"
 lacks "1 a quiet pass sends no failure alert" "$calls" "alert fail"
-for id in station_sync jira_copy owe_spool usage chief_load board_json branch_list; do
+for id in station_sync jira_copy owe_spool usage ticket_use chief_load board_json branch_list; do
     contains "1 $id has its own health record, rc 0" "$(cat "$H/$id.json" 2>/dev/null)" '"last_rc":0'
 done
 contains "1 the first run only baselines the station head" "$(cat "$H/station_sync.json")" "skipped:baseline"
@@ -217,6 +218,8 @@ mkdir -p "$COPY"; : > "$COPY/.cursor.json"
 fresh; BOARD_RC=1 JIRA_RC=1 run_pulse
 contains "4 two failures are both named" "$out" "jira_copy rc=1; board_json rc=1"
 rm -rf "$HOME/.himmel/state/jira-mirror"
+fresh; TICKET_USE_RC=7 run_pulse
+contains "4 a use per ticket that could not be collected is named" "$out" "ticket_use rc=7"
 fresh; BRANCHES_RC=6 run_pulse
 contains "4 a branch list that could not be started is named" "$out" "branch_list rc=6"
 
@@ -837,6 +840,10 @@ fresh; DRIFT_RC=124 run_pulse; unknown_day "a ticket check cut off by its time l
 fresh; DRIFT_RC=1 run_pulse; unknown_day "a ticket check that died without rows" ticket_drift yes
 fresh; PULSE_RUN_LIMIT=0 run_pulse; unknown_day "a run with too little time left" ticket_drift no
 lacks "35 and that run starts no ticket check" "$calls" "run-drift "
+lacks "35 nor the use per ticket, which never makes a run longer" "$calls" "ticketuse"
+contains "35 and it says why" "$(cat "$H/ticket_use.json" 2>/dev/null)" "skipped:too-little-time"
+fresh; run_pulse
+check "35 the use per ticket starts only after the ticket check" "$(printf '%s\n' "$calls" | grep -oE '^(run-drift|ticketuse) ' | tr -d ' ' | tr '\n' ' ')" "run-drift ticketuse "
 fresh; ALERT_RC=1 DRIFT_RC=1 DRIFT_OUT="$WRONG" run_pulse
 check "35 a finding that was not delivered does not use up the day" "$rc:$([ -e "$D/ticket_drift.day" ] && echo yes || echo no)" "1:no"
 limit="$(sed -n 's/^RUN_LIMIT=.*:-\([0-9]*\)}"$/\1/p' "$SCRIPT")"

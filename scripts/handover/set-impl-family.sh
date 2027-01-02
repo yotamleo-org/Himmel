@@ -85,7 +85,7 @@ case "$family" in
     ""|*[!a-z0-9_.]*) echo "usage: set-impl-family.sh <family> [<branch>]  (family: lowercase a-z 0-9 _ .)" >&2; exit 10 ;;
 esac
 branch="${2:-$(git rev-parse --abbrev-ref HEAD 2>/dev/null)}" # swallow-ok: an empty branch is refused two lines below
-gd=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || { echo "set-impl-family: not in a git repo" >&2; exit 12; } # swallow-ok: failure exits 12 here
+gd=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || { echo "set-impl-family: not in a git repo" >&2; exit 12; }
 case "$branch" in ""|HEAD|*..*|/*) echo "set-impl-family: bad branch '$branch'" >&2; exit 12 ;; esac
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd) || exit 12
 if [ -f "$here/../lib/load-dotenv.sh" ]; then

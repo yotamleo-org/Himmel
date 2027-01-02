@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # evidence: a change to a core script with no signed plan is listed as work, gets its brief, starts its worker, opens its pull request and passes the ready check, nothing asks Jira for a signature, and neither the doctor nor the station pulse reports a design as unsigned; a finished ticket, a worker in the main folder and a title without a ticket key are still refused
 # verify: fix
-# mutate: scripts/observability/station-state-pulse.sh::STEPS="node_health station_sync station_heal jira_copy owe_spool usage chief_load board_json branch_list ticket_drift"
-# mutate-with: STEPS="unsigned_designs node_health station_sync station_heal jira_copy owe_spool usage chief_load board_json branch_list ticket_drift"
+# mutate: scripts/observability/station-state-pulse.sh::STEPS="node_health station_sync station_heal jira_copy owe_spool usage chief_load board_json branch_list ticket_drift ticket_use"
+# mutate-with: STEPS="unsigned_designs node_health station_sync station_heal jira_copy owe_spool usage chief_load board_json branch_list ticket_drift ticket_use"
 # not-shown: GitHub, Jira, the model router and the worktree step, which stubs answer; the signing commands, which stay until the next pull request
 set -Euo pipefail
 trap 'echo "fixture error at $LINENO"; exit 2' ERR
