@@ -133,6 +133,9 @@ for n in 1 2 3 4; do
 done
 wait
 assert "only one is sent" "api.x.com/2/tweets/111 " "$(asked)"
+chosen 2
+for n in 1 2 3 4; do V="$tmp/race$n"; LUNA_STATE_DIR="$V.state" enrich row; done
+assert "the ones not sent do not count: with one more allowed, one more is sent" "api.x.com/2/tweets/111 api.x.com/2/tweets/111 " "$(asked)"
 
 echo "the other steps"
 cat > "$tmp/fxt" <<'EOF'

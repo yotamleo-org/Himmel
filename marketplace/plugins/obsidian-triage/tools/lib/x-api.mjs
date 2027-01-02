@@ -55,13 +55,20 @@ function book(id, limit) {
   const dir = join(dirname(configFile()), "state");
   const file = join(dir, "x-api-ledger.jsonl");
   const ts = new Date().toISOString();
-  const month = () => (existsSync(file) ? readFileSync(file, "utf8") : "").split("\n").filter((l) => l.startsWith(`{"ts":"${ts.slice(0, 7)}`));
+  const write = (row) => appendFileSync(file, `${JSON.stringify(row)}\n`);
+  const month = () => {
+    const rows = (existsSync(file) ? readFileSync(file, "utf8") : "").split("\n").filter((l) => l.startsWith(`{"ts":"${ts.slice(0, 7)}`)).map((l) => JSON.parse(l));
+    const back = new Set(rows.map((r) => r.unsent));
+    return rows.filter((r) => r.n && !back.has(r.n)).map((r) => r.n);
+  };
   if (month().length >= limit) return false;
-  const line = JSON.stringify({ ts, post: id, usd: 0.005, n: randomUUID() });
+  const n = randomUUID();
   mkdirSync(dir, { recursive: true });
-  appendFileSync(file, `${line}\n`);
-  const place = month().indexOf(line);
-  return place >= 0 && place < limit;
+  write({ ts, post: id, usd: 0.005, n });
+  const place = month().indexOf(n);
+  if (place >= 0 && place < limit) return true;
+  write({ ts, unsent: n });
+  return false;
 }
 
 function plainText(post) {
