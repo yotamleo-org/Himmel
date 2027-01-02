@@ -165,10 +165,10 @@ Every himmel profile instance is a worker unless its profile is exempt. A worker
 `HIMMEL_CONSOLE_LEG`: `t3` on `claudeAgent` and `codex`, `1` on `antigravity`.
 
 - **What it does.** The GO writer, `merge-on-green.sh`, the merge hook and the grant scripts treat a thread with any
-  `HIMMEL_CONSOLE_LEG` value as a worker. The worker write fence, the station load guard,
+  `HIMMEL_CONSOLE_LEG` value as a worker. The station load guard,
   `jira release operator` and `stop-worker-processes.sh` also read `t3`.
   The value is `t3` and not `1` because about twelve hooks for unattended headed workers read exactly `1`; they stay off.
-- **Not `HIMMEL_WORKER=1`.** The fence is registered to fail closed on it when its script is missing, so a worker thread
+- **Not `HIMMEL_WORKER=1`.** Older hook lists fail closed on it when a check's script is missing, so a worker thread
   in the vault would lose every shell call.
 - **Which instances.** The profile is the settings file named in `launchArgs`, the old folder under `codex-profiles` in
   `homePath`, and the part of the id after `claudeAgent_` or `codex_`; case does not matter. A new profile is a worker by default. Built-in `claudeAgent` and `codex`, ids of other drivers and hand-made

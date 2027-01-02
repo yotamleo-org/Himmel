@@ -1647,6 +1647,8 @@ build_jira_cli() {
     ( cd "$jira_dir" && bun install && bun run build ) || ok=0
   fi
   if [[ $ok -eq 1 ]]; then
+    ( HIMMEL_UPDATE_LIB=1 . "$HIMMEL_ROOT/scripts/himmel-update.sh" && _rs_stamp_built jira_cli "$(_rs_source_stamp jira_cli)" ) \
+      || echo "  WARNING: could not note what the jira CLI was built from; the page Health will ask for a rebuild." >&2
     echo "  jira CLI built. Invoke: node $HIMMEL_ROOT/scripts/jira/dist/index.js --help"
   else
     echo "  WARNING: jira CLI build failed — continuing (the preflight flagged this too)." >&2

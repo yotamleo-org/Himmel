@@ -183,6 +183,8 @@ if command -v node &>/dev/null; then
       && npm ci --silent \
       && npm run build --silent \
       && NPM_CONFIG_PREFIX="$HOME/.local" npm link)
+    ( HIMMEL_UPDATE_LIB=1 . "$REPO_ROOT/scripts/himmel-update.sh" && _rs_stamp_built jira_cli "$(_rs_source_stamp jira_cli)" ) \
+      || echo "  WARNING: could not note what the jira CLI was built from; the page Health will ask for a rebuild." >&2
     echo "  jira CLI installed. Run: jira --help"
   fi
 else
