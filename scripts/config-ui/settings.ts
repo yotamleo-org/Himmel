@@ -7,7 +7,7 @@ import type { ChildResult } from "./lock";
 
 type Option = { value: string; label: string; help?: string; logo?: string; ask?: string; blocked?: string };
 export type Page = { path: string; section: string; item: string; title: string; help?: string; options?: Option[]; input?: "folder" | "text"; default?: string; effect?: string };
-export type Row = { path: string; layer: string; protected: boolean; choice: string | null; perProject?: boolean; common?: string | null; page: Page };
+export type Row = { path: string; layer: string; protected: boolean; choice: string | null; perProject?: boolean; common?: string | null; name?: string; page: Page };
 export type Change = { path: string; value: string | null; argv: string[] };
 /** project null: the whole computer. `inView`: old values go back from the folder of the project that is shown. */
 export type Place = { project: string | null; changes: Change[]; inView?: boolean };
@@ -16,6 +16,7 @@ export type HistoryRow = { id: string; time: string; path: string; layer: string
 
 const PAGES: Page[] = (configKeys.keys as { page?: Page }[]).flatMap((k) => (k.page ? [k.page] : []));
 const PER_PROJECT = (configKeys.keys as { name: string; project?: boolean; page?: Page }[]).flatMap((k) => (k.project && k.page ? [{ name: k.name, path: k.page.path }] : []));
+const NAME_OF = new Map((configKeys.keys as { name: string; page?: Page }[]).flatMap((k) => (k.page ? [[k.page.path, k.name] as const] : [])));
 const TEXT_OK = /^(?!--)[^\u0000-\u001f\u007f]{1,500}$/;
 
 export class SettingsError extends Error {}
@@ -99,5 +100,5 @@ export const historyOf = (r: ChildResult): HistoryRow[] => answerOf<HistoryRow>(
 
 export function rowsOf(r: ChildResult): Row[] {
   return answerOf<Partial<Row>>(r).filter((row): row is Row => !!row.page)
-    .map(({ path, layer, protected: p, choice, perProject, common, page }) => ({ path, layer, protected: p, choice, perProject, common, page }));
+    .map(({ path, layer, protected: p, choice, perProject, common, page }) => ({ path, layer, protected: p, choice, perProject, common, name: NAME_OF.get(page.path), page }));
 }

@@ -364,6 +364,104 @@ test("J7. Settings: a phone shows the list or one setting, and a page drawn agai
   await shot(page, "phone-list");
 });
 
+const seek = async (page: Page, q: string) => { await page.locator("#find").fill(q); };
+const hits = (page: Page) => page.locator(".hit");
+
+test("J7. Settings: the search finds every thing the pages show", async ({ page }) => {
+  await openList(page);
+  await power(page).uncheck();
+  await does(page, "save").click();
+  await seen(page.locator(".keep")).toContainText("Saved");
+  const shownBy = () => page.locator(".set").evaluate((set) => [...set.querySelectorAll(":is(.set-main, .set-side, .set-wide) :is(.ask h3, .opt b, label, dt, .hist b), .select > button:not(#set-for-t)")].map((el) => (el.getAttribute("aria-label") ?? el.querySelector("b")?.textContent ?? el.textContent ?? "").trim()));
+  const pages = await page.locator(".set-list li a[href*='set=']").evaluateAll((all) => all.map((a) => a.getAttribute("href")!));
+  expect(pages.length).toBeGreaterThan(2);
+  let things = 0;
+  for (const to of pages) {
+    await page.evaluate((at) => { location.hash = at; }, to);
+    const name = (await page.locator(`.set-list a[href="${to}"] b`).textContent())!;
+    await seen(page.locator("#set-name")).toHaveText(name);
+    const all = [...new Set([name, ...await shownBy()])].filter((title) => !/^(Today|Yesterday)$/.test(title));
+    for (const title of all) {
+      things++;
+      await seek(page, title);
+      await seen(page.locator(`.hit[href="${to}"] > span:first-child > b`, { hasText: title }).first(), `${name}: ${title}`).toBeAttached();
+      await page.keyboard.press("Escape");
+      await seen(page.locator("#set-name")).toHaveText(name);
+    }
+  }
+  expect(things).toBeGreaterThan(pages.length * 2);
+});
+
+test("J7. Settings: the search is used by keyboard, opens the page and marks what was found, and Esc gives the old view back", async ({ page }) => {
+  await openList(page);
+  await page.keyboard.press("/");
+  await seen(page.locator("#find")).toBeFocused();
+  await page.keyboard.type("ticket commit must");
+  await seen(hits(page).first()).toContainText("Must a commit name a ticket?");
+  await seen(page.locator("#find")).toBeFocused();
+  expect(await page.locator("#find").inputValue()).toBe("ticket commit must");
+  await seek(page, "jria");
+  await seen(page.locator(".hit mark").first()).toHaveText("Jira");
+  await shot(page, "find");
+  await page.keyboard.press("ArrowDown");
+  await seen(hits(page).first()).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("Enter");
+  await seen(page.locator("#set-name")).toHaveText("Tickets");
+  await seen(page.locator(".set .here")).toContainText("Jira");
+  await seen(page.locator(".set .here")).toBeInViewport();
+  await shot(page, "find-opened");
+  await seen(page.locator(".set .here")).toHaveCount(0);
+  await seek(page, "slack");
+  await seen(page.locator("#set-name")).toHaveText("Nothing found");
+  await seen(hits(page).first()).toBeVisible();
+  await shot(page, "find-nothing");
+  await page.keyboard.press("Escape");
+  await seen(page.locator("#set-name")).toHaveText("Tickets");
+  await seen(page.locator("#find")).toHaveValue("");
+});
+
+test("J7. Settings: the search takes a regular expression only when asked, and one that never ends is stopped", async ({ page }) => {
+  await openList(page);
+  await seek(page, "jira(");
+  await seen(hits(page).first()).toContainText("Jira");
+  await page.locator("#find-pattern").click();
+  await seen(page.locator("#set-name")).toHaveText("Not a full pattern yet");
+  await seen(page.locator("#find")).toBeFocused();
+  await seek(page, "^(tracker|conv.*commits)$");
+  await seen(hits(page)).toHaveCount(2);
+  await seen(page.locator(".hit code mark")).toHaveText(["TRACKER", "CONVENTIONAL_COMMITS"]);
+  await shot(page, "find-pattern");
+  await seek(page, "([a-z ]+)+\u00a7$");
+  await seen(page.locator("#set-name")).toHaveText("This takes too long");
+  const stopped = await page.evaluate(async () => {
+    const at: string = "/settings-find.js", { seek: look, indexed } = await import(at);
+    return new Promise((done) => look([indexed({ id: "a", name: "a", group: "" }, { title: `${"a".repeat(5_000)}!` })], "(a+)+$", (r: { odd?: string }) => done(r.odd)));
+  });
+  expect(stopped).toBe("long");
+  await page.keyboard.press("Escape");
+  await seen(page.locator("#find-pattern")).toHaveAttribute("aria-pressed", "false");
+});
+
+test("J7. Settings: the search works on a phone, from the list and from a page", async ({ page }) => {
+  await openList(page);
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.locator(".find-go").click();
+  await seen(page.locator("#find")).toBeFocused();
+  await seek(page, "jira");
+  await seen(hits(page).first()).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await shot(page, "find-phone");
+  await page.keyboard.press("Escape");
+  await seen(page.locator("#set-name")).toHaveText("Commit titles");
+  await seen(page.locator(".set-list")).toBeHidden();
+  await page.locator(".find-go").click();
+  await seek(page, "jira");
+  await hits(page).first().click();
+  await seen(page.locator("#set-name")).toHaveText("Tickets");
+  await seen(page.locator(".set .here")).toBeInViewport();
+});
+
 test("J8. a handover-root change shows its dry-run first and only confirm runs it", async ({ page }) => {
   await open(page, undefined, "scope");
   await page.locator('details[data-cat="folders"] > summary').click();
