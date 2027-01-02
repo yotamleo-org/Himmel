@@ -558,19 +558,11 @@ function parseArgs(argv) {
         if (!setSubcommand('status')) return args;
         break;
       case 'ensure':
-        if (!setSubcommand('ensure')) return args;
-        break;
       case 'gaps':
-        if (!setSubcommand('gaps')) return args;
-        break;
       case 'report':
-        if (!setSubcommand('report')) return args;
-        break;
       case 'ui':
-        if (!setSubcommand('ui')) return args;
-        break;
       case 'projects':
-        if (!setSubcommand('projects')) return args;
+        if (!setSubcommand(a)) return args;
         break;
       case '--port': {
         const raw = argv[++i];
