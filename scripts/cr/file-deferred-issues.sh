@@ -86,8 +86,8 @@ else
         exit 2
     fi
     case "$PM_FORGE" in
-        github|bitbucket) TRACKER_MODE=forge ;;
-        *)                TRACKER_MODE=none ;;
+        github) TRACKER_MODE=forge ;;
+        *)      TRACKER_MODE=none ;;
     esac
 fi
 echo "tracker=${TRACKER_MODE}"
