@@ -15,7 +15,6 @@ import {
   VALID_READ, proofFixture, REAL_STATE, needsOwnHome,
 } from './testlib-claude-api.mjs';
 
-const SELECTOR_INPUTS = ['supported-models.json'];
 const chain = (f, value, extra = {}) => launch(keyFiles(f), { HIMMEL_API_ACCOUNT: 'auto', HIMMEL_API_CHAIN: value,
   HIMMEL_API_KIND: 'bulk', HIMMEL_API_JOB_ID: 'job-chain', ...extra });
 

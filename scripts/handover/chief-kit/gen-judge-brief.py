@@ -27,7 +27,7 @@ setting such as opus[1m] is refused. A Haiku, Fable or non-delta Sonnet judge ne
 escalation_reason) that passes scripts/lanes/routing-table.json reason_rules, rendered as its
 REASON line; a reason on an Opus judge is refused.
 
---no-persist (with --dispatch-json only; the judge desk's brief) drops the persist step: the prompt
+--no-persist (with --dispatch-json only) drops the persist step: the prompt
 says not to run judge-dir.sh or write-verdict.sh and to write no file, since the reply is the
 verdict, and its result contract asks for a `class:` line on a NO-GO and one `finding:` line per
 finding, the shape delta-class.sh --verdict-file reads. The ROUTE line and the model stay.
@@ -1209,7 +1209,7 @@ def main():
             die('supersedes is refused on the headed RESUME brief: only --dispatch-json renders the judge\'s '
                 'write-verdict.sh line that carries the pin')
         if a.no_persist:
-            die('supersedes is refused with --no-persist (the judge desk): that judge writes no verdict, so it '
+            die('supersedes is refused with --no-persist: that judge writes no verdict, so it '
                 'cannot carry the pin')
         spec['_supersedes'] = resolve_supersedes(spec)
     head_gate(spec)
