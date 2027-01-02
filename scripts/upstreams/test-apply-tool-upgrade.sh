@@ -76,6 +76,8 @@ printf '%s' "$2" > "$state_dir/$1.version"
 SH
   chmod +x "$root/bin/bump"
 
+  printf '#!/usr/bin/env bash\necho "eligible at 2027-01-05T00:00:00Z"\nexit 5\n' > "$root/bin/wait"
+
   cat > "$root/bin/recorder" <<'SH'
 #!/usr/bin/env bash
 # records every argv element it received, one per line, for inspection.
@@ -114,6 +116,14 @@ SH
       "version_command": "verprobe unchanged",
       "version_regex": "[0-9]+\\.[0-9]+\\.[0-9]+",
       "upgrade": { "command": ["bash", "bin/bump", "unchanged", "1.0.0"], "unattended": true }
+    },
+    {
+      "name": "tooyoung",
+      "kind": "tag_release",
+      "mode": "probe",
+      "version_command": "verprobe unchanged",
+      "version_regex": "[0-9]+\\.[0-9]+\\.[0-9]+",
+      "upgrade": { "command": ["bash", "bin/wait"], "unattended": true }
     },
     {
       "name": "backwards",
@@ -256,6 +266,10 @@ else
   fail "unchanged+target case — expected rc=4 got $rc: $out"
 fi
 assert_contains "$out" "target was 1.1.0" "names the target it failed to reach"
+
+out=$(run_upgrade "$root" tooyoung 1.1.0 --unattended 2>&1); rc=$?
+if [ "$rc" -eq 3 ]; then pass "a release that is still too young is rc=3 (SKIP), not a failure"; else fail "too young — expected rc=3 got $rc: $out"; fi
+case "$out" in *"eligible at 2027-01-05T00:00:00Z") pass "the last line names the time it becomes eligible" ;; *) fail "the last line names the time it becomes eligible — got: $out" ;; esac
 
 out=$(run_upgrade "$root" unchanged 2>&1); rc=$?
 if [ "$rc" -eq 1 ]; then
