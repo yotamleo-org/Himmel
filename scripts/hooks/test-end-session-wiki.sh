@@ -1251,6 +1251,7 @@ left_out_transcript() {
             {created_at:"2026-06-17T00:00:02Z",type:"PLANNER_RESPONSE",source:"MODEL",status:"DONE",step_index:2,content:$t}' --args "$@" ;;
     esac > "$SB/transcript.jsonl"
 }
+left_out_line="This session also worked in a private folder. Its name is left out here on purpose."
 for agent in Claude Codex Antigravity; do
     left_out_sandbox || { fail "$agent: no sandbox for the left-out folders"; continue; }
     left_out_transcript "$agent"
@@ -1268,8 +1269,222 @@ for agent in Claude Codex Antigravity; do
     else
         fail "$agent: the note lost something else: $(cat "$NOTE" 2>&1)"
     fi
+    if [ -f "$NOTE" ] && [ "$(grep -Fxc "$left_out_line" "$NOTE")" = 1 ]; then
+        pass "$agent: the note says once that the session also worked in a private folder"
+    else
+        fail "$agent: the note does not say once that a private folder was left out"
+    fi
     rm -rf "$SB"
 done
+
+SB="$(make_repo_sandbox)"
+git -C "$SB/proj" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m "start"
+jq -cn '
+    {timestamp:"2026-06-17T00:00:00Z",type:"user",message:{role:"user",content:"start"}},
+    {timestamp:"2026-06-17T00:02:00Z",type:"assistant",message:{role:"assistant",content:[{type:"tool_use",name:"Edit",input:{file_path:"marked/a.md"}},{type:"text",text:"All done."}]}}' > "$SB/transcript.jsonl"
+mkdir -p "$SB/proj/marked" && : > "$SB/proj/marked/.salus"
+run_hook "$SB" Stop >/dev/null
+NOTE="$(find "$SB/vault" -name '*.md' -print)"
+if [ -f "$NOTE" ] && grep -Fxq "$left_out_line" "$NOTE" && grep -Fxq 'files_touched: 0' "$NOTE" && ! grep -q marked "$NOTE"; then
+    pass "a private folder that stood only in the file list is mentioned without its name"
+else
+    fail "a private folder that stood only in the file list left no word: $(cat "$NOTE" 2>&1)"
+fi
+rm "$SB/proj/marked/.salus" && rm -r "$SB/vault/sessions"
+run_hook "$SB" Stop >/dev/null
+NOTE="$(find "$SB/vault" -name '*.md' -print)"
+if [ -f "$NOTE" ] && ! grep -Fq "$left_out_line" "$NOTE" && grep -Fxq -- "- \`marked/a.md\`" "$NOTE"; then
+    pass "a note without a private folder says nothing about one"
+else
+    fail "a note without a private folder is wrong: $(cat "$NOTE" 2>&1)"
+fi
+rm -rf "$SB"
+
+SB="$(make_repo_sandbox)"
+for folder in health 'R&D' 'patient(2024)' 'Smith,John' 'Befunde-Ärzte' "Mum's letters" open/deep/inner worktree lessons crystallized '📁 mine'; do
+    mkdir -p "$SB/proj/$folder" && : > "$SB/proj/$folder/.salus"
+done
+mkdir -p "$SB/proj/open/health-check" "$SB/far/away/Listed One"
+filtered() {
+    HOME="$SB/home" python3 -I -B "$(dirname "$HOOK")/../lib/left_out_paths.py" "${KNOWN:-1}" "$SB/far/away/Listed One
+$SB/home/at home
+$SB/Gone Dir
+$SB/lost/deep dir
+$SB/proj/open/listed-here" "${SESSION:-$SB/proj}" "$@"
+}
+ln -s "$SB/proj" "$SB/link" && ln -s "$SB" "$SB/round about"
+while IFS= read -r line; do
+    if [ "$(printf '%s\n' "$line" | filtered)" = "(folder left out)" ]; then
+        pass "left out: $line"
+    else
+        fail "a private folder is named: $line"
+    fi
+done <<EOF
+wrote health/x.md
+wrote **health/x.md**
+wrote *health/x.md*
+wrote _health/x.md_
+wrote **health**/x.md
+see @health/x.md
+wrote $(printf '\342\200\236')health/x.md$(printf '\342\200\234')
+wrote «health/x.md»
+wrote …health/x.md
+wrote (health)
+wrote [x](health/x.md)
+wrote [[health]]
+--out=health/x.md
+wrote HEALTH/x.md
+wrote ./open/../health/x.md
+wrote open//deep/inner/x.md
+the folder health is done
+wrote R&D/x.md
+wrote R&amp;D/x.md
+wrote R%26D/x.md
+wrote R\\&D/x.md
+wrote patient(2024)/x.md
+wrote patient\\(2024\\)/x.md
+wrote Smith,John/x.md
+"Befunde-\\303\\204rzte/x.md"
+{"text":"wrote Befunde-\\u00c4rzte/x.md"}
+{"text":"done\\nhealth/x.md"}
+wrote Befunde-$(printf 'A\314\210')rzte/x.md
+wrote befunde–ärzte/x.md
+wrote Mum’s letters/x.md
+wrote Mum's\\ letters/x.md
+wrote open\\deep\\inner\\x.md
+wrote $SB/proj/health/x.md
+wrote $SB/far/away/Listed One/x.md
+wrote away/listed one
+wrote hea$(printf '\342\200\213')lth/x.md
+wrote 📁 mine/x.md
+{"text":"wrote \\ud83d\\udcc1 mine/x.md"}
+{"text":"done\\n~/at home/x.md"}
+wrote ~/at%20home
+wrote _~/at home/x.md_
+{"path":"~\\/at home"}
+wrote ../Gone Dir/x.md
+wrote ../lost/./deep dir/x.md
+wrote ../round about/Gone Dir/x.md
+wrote $SB/link/open/listed-here/x.md
+wrote lessons/x.md
+EOF
+while IFS= read -r line; do
+    if [ "$(printf '%s\n' "$line" | filtered)" = "$line" ]; then
+        pass "stays: $line"
+    else
+        fail "a line without a private folder is gone: $line"
+    fi
+done <<EOF
+wrote open/x.md
+wrote **open/health-check/x.md** in _one_ go
+see @someone about healthy food, 50% of it
+cat "open/deep/x.md" && git status --short
+wrote my-health/x.md and health.md
+> [!note]- Raw conversation
+type: session
+worktree: $SB/proj
+ai-first: true
+crystallized: false
+duration_minutes: 12
+## Lessons
+open/%00 and open/\\ud83d\\ude00 and open/\\000
+EOF
+if [ "$(printf 'wrote listed-here/x.md\nwrote plan.md\n' | SESSION="$SB/link/open" filtered)" = "(folder left out)
+wrote plan.md" ]; then
+    pass "a session that came through a link still leaves the listed folder out"
+else
+    fail "a session that came through a link names a listed folder"
+fi
+mkdir -p "$SB/work/proj/work" && : > "$SB/work/proj/work/.salus" && git init -q "$SB/work/proj"
+if [ "$(printf 'worktree: %s\nwrote work/x.md\n' "$SB/work/proj" | SESSION="$SB/work/proj" filtered)" = "worktree: $SB/work/proj
+(folder left out)" ]; then
+    pass "the folder of the session stays when a private folder in it has the name of a folder above"
+else
+    fail "the folder of the session is lost"
+fi
+while IFS= read -r line; do
+    if [ "$(printf '%s\n' "$line" | KNOWN=0 filtered)" = "(folder left out)" ]; then
+        pass "with unreadable lists left out: $line"
+    else
+        fail "with unreadable lists this path stays: $line"
+    fi
+done <<'EOF'
+cat /_secret
+cd ../_secret
+cat "patient(2024)/.env"
+cat 'patient 2024'/'.env'
+cat "/📁 mine"
+cat "a-/-b"
+cat notes_.txt
+EOF
+if [ "$(printf 'written by the hook (epic 7 / task 26)\n' | KNOWN=0 filtered)" = "written by the hook (epic 7 / task 26)" ]; then
+    pass "with unreadable lists a stroke between two words is no path"
+else
+    fail "with unreadable lists a stroke between two words is taken for a path"
+fi
+mkdir -p "$SB/wt/main/.git" "$SB/wt/tree/sub" && : > "$SB/wt/main/.salus" && ln -s "$SB/wt/tree/sub" "$SB/proj/shortcut"
+for main in "$SB/wt/main" ../main; do
+    printf 'gitdir: %s/.git/worktrees/x\n' "$main" > "$SB/wt/tree/.git"
+    if [ "$(printf 'wrote shortcut/x.md\nfine\n' | filtered)" = "(folder left out)
+fine" ]; then
+        pass "a link into a worktree of a private folder is left out"
+    else
+        fail "a link into a worktree of a private folder is named ($main)"
+    fi
+done
+mkdir -p "$SB/other/📁" "$SB/other/decoy" "$SB/proj/way∕📁" && : > "$SB/other/📁/.salus" && ln -s "$SB/other" "$SB/proj/way"
+if [ "$(printf 'wrote way/📁/x.md\nwrote way/decoy/x.md\n' | filtered)" = "(folder left out)
+wrote way/decoy/x.md" ]; then
+    pass "a folder with a slash-like sign in its name does not stand in for a private one"
+else
+    fail "a folder with a slash-like sign in its name stands in for a private one"
+fi
+ln -s "$SB/proj/open" "$SB/inner"
+if [ "$(printf 'wrote lessons/x.md\nwrote plan.md\n' | SESSION="$SB/inner" filtered)" = "(folder left out)
+wrote plan.md" ]; then
+    pass "a session that came through a link into a folder of the project finds the project"
+else
+    fail "a session that came through a link into a folder of the project does not find the project"
+fi
+mkdir -p "$SB/proj/odd/deep" "$SB/proj/loop" && ln -s . "$SB/proj/loop/a" && ln -s . "$SB/proj/loop/a$(printf '\342\200\213')"
+python3 -c 'print("gitdir: /" + "a/" * 1000 + ".git/worktrees/x")' > "$SB/proj/odd/deep/.git"
+if [ "$(python3 -c 'print("wrote loop/" + "a/" * 18 + "x.md\nfine")' | filtered | tail -n 1)" = fine ]; then
+    pass "a git file that leads very deep and links in a circle do not stop the filter"
+else
+    fail "a git file that leads very deep or links in a circle stop the filter"
+fi
+mkdir -p "$SB/proj/odd/sub" "$SB/proj/odd/round" && ln -s "$SB/no-such-file" "$SB/proj/odd/sub/.git"
+printf 'gitdir: %s/.git/worktrees/x\n' "$SB/proj/odd/round" > "$SB/proj/odd/round/.git"
+if [ "$(python3 -c 'print("open/../" * 30000); print("\\" * 200000 + "x"); print("fine")' | filtered | tail -n 1)" = fine ]; then
+    pass "a planted git file and very long lines do not stop the filter"
+else
+    fail "a planted git file or a very long line stops the filter"
+fi
+seconds_for() {
+    local began=$SECONDS
+    python3 -c "print(('open/../' * $1 + 'zz ') * $2)" | filtered > /dev/null
+    echo $((SECONDS - began))
+}
+short="$(seconds_for 1 99000)"
+long="$(seconds_for 99 1000)"
+if [ "$long" -le $((short * 2 + 3)) ]; then
+    pass "a line of long ways back and forth takes no longer than one of short ways"
+else
+    fail "a line of long ways back and forth takes $long s, one of short ways $short s"
+fi
+talk="$(printf '## Summary\n\nThe filter writes (folder left out).\n')"
+if [ "$(printf '%s\n' "$talk" | filtered note)" = "$talk" ]; then
+    pass "a note that only talks about the filter does not say that a private folder was left out"
+else
+    fail "a note that only talks about the filter says that a private folder was left out"
+fi
+if [ "$(printf 'see /usr\nwrote %s/x.md\n' "$SB/far/away/Listed One" | python3 -I -B "$(dirname "$HOOK")/../lib/left_out_paths.py" 1 "$SB/far/away/Listed One" "")" = "see /usr
+(folder left out)" ]; then
+    pass "without a session folder the listed folders are still left out"
+else
+    fail "without a session folder the filter does not work"
+fi
+rm -rf "$SB"
 
 no_note_line="no session note: this session ran inside a folder marked to stay out of the notes"
 for agent in Claude Codex Antigravity; do

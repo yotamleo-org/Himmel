@@ -17,11 +17,12 @@ luna runs one loop: capture, ingest, link, recall.
 
 1. **Capture.** Once a project is
    [connected to your vault](../setup/install.md#a-notes-vault-for-this-project-optional),
-   each of its sessions in T3 Code gets a note, whichever agent did the
-   work: what it did, what it decided, what comes next. Outside T3 Code the
-   [end-session hook](end-session-wiki.md) writes it, for Claude Code only. You do
-   nothing; a session shorter than the configured minimum
-   (`min_duration_seconds`, default 60) is skipped. To
+   each of its sessions gets a note, whichever agent did the work: what it
+   did, what it decided, what comes next. In T3 Code, and for Codex, Gemini
+   and Grok Build in a terminal,
+   [a job](end-session-wiki.md#sessions-in-t3-code-and-in-a-terminal) writes
+   it; for Claude Code in a terminal the
+   [end-session hook](end-session-wiki.md) does. You do nothing. To
    add the sessions you ran before luna, run `/luna-backfill --dry-run`
    to see how many there are, then `/luna-backfill`. A backfill can
    cost many tokens, so run a large one in batches.
