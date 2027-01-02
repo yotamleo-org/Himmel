@@ -277,7 +277,7 @@ load_manifest() {
       workspace-trust)  _want="file path 6" ;;
       marketplaces)     _want="marketplaces - 7" ;;
       himmelctl-cache)  _want="dir path 8" ;;
-      himmel-conf|himmel-conf-local|himmel-config-json) _want="file path 8" ;;
+      himmel-conf|himmel-conf-local|himmel-config-json|project-conf) _want="file path 8" ;;
       *)              _want="" ;;
     esac
     if [ -n "$_want" ]; then
@@ -377,6 +377,7 @@ _ix_qmdunit=$(m_index qmd-boot-unit) || exit 2
 _ix_conf=$(m_index himmel-conf) || exit 2
 _ix_conf_local=$(m_index himmel-conf-local) || exit 2
 _ix_conf_json=$(m_index himmel-config-json) || exit 2
+_ix_pconf=$(m_index project-conf) || exit 2
 _ix_ca_backups=$(m_index config-audit-backups) || exit 2
 _ix_agy=$(m_index agy-skills-cache) || exit 2
 _ix_hcache=$(m_index himmel-cache) || exit 2
@@ -3730,6 +3731,27 @@ remove_profile_files() {
   remove_if_empty "$base"
 }
 
+write_project_rest() { printf '%s\n' "$_project_rest" > "$2"; }
+
+strip_project_tickets() {
+  local f="$1"
+  [ -f "$f" ] && [ ! -L "$f" ] && [ ! -L "$(dirname -- "$f")" ] || return 0
+  grep -Eq '^[[:space:]]*(TRACKER|TICKET_ID_REQUIRED|TICKET_ID_PATTERN|CONVENTIONAL_COMMITS)[[:space:]]*=' "$f" || return 0
+  ! keep_for_index "$f" || return 0
+  if ! _project_rest="$(sed -E '/^[[:space:]]*(TRACKER|TICKET_ID_REQUIRED|TICKET_ID_PATTERN|CONVENTIONAL_COMMITS)[[:space:]]*=/d' "$f")"; then
+    fail_step "[8/8] project tickets: $f could not be read"
+  elif [ -z "$_project_rest" ]; then
+    remove_own_file "$f"
+    remove_if_empty "$(dirname -- "$f")"
+  elif [ "$DRY_RUN" -eq 1 ]; then
+    echo "DRY: would take the ticket choice out of $f"
+  elif guarded write_project_rest -- "$f"; then
+    echo "  ticket choice removed: $f"
+  else
+    fail_step "[8/8] project tickets: $f could not be changed"
+  fi
+}
+
 remove_own_file() {
   [ -f "$1" ] || [ -L "$1" ] || [ -p "$1" ] || return 0
   ! keep_for_index "$1" || return 0
@@ -3743,6 +3765,12 @@ remove_own_file() {
 if [ "$HALTED" -eq 1 ]; then
   STEPS_INCOMPLETE+=("[8/8] leftovers: skipped — halted after an earlier failure")
 else
+  if class_removes "$_ix_pconf"; then
+    strip_project_tickets "$(m_path "$_ix_pconf")"
+    if git -C "$PWD" config --local --get himmel.trackerPrefix >/dev/null 2>&1; then
+      run git -C "$PWD" config --local --unset-all himmel.trackerPrefix || fail_step "[8/8] project tickets: himmel.trackerPrefix could not be removed"
+    fi
+  fi
   if [ "$ONLY_PROJECT" -eq 0 ]; then
     _agy="$(strip_trailing_slash "$(m_path "$_ix_agy")")"
     if [ -d "$_agy" ] && [ ! -L "$_agy" ]; then

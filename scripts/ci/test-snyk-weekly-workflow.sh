@@ -40,7 +40,7 @@ gate="$(awk '
   /^      - name: Gate on the token/ { g=1; next }
   g && /^      - / { exit }
   g && /^        run: \|/ { r=1; next }
-  g && r { sub(/^          /, ""); print }' <<< "$s" | sed 's/\${{ github.repository }}/o\/r/g')"
+  g && r { sub(/^          /, ""); print }' <<< "$s" | sed 's/[$]{{ github.repository }}/o\/r/g')"
 out="$(mktemp "${TMPDIR:-/tmp}/snyk-gate.XXXXXX")" || { bad "mktemp for the gate run failed"; out=""; }
 if [ -n "$gate" ] && [ -n "$out" ]; then
   : > "$out"
@@ -99,7 +99,7 @@ for inp in missing_ref_probe report_only; do
   if [ "$dflt" = "false" ]; then ok "dispatch input $inp defaults to false"; else bad "dispatch input $inp defaults to false (got '$dflt')"; fi
 done
 # shellcheck disable=SC2016  # regex: literal $RUNNER_TEMP and $GITHUB_STEP_SUMMARY
-if awk '/if \[ "\$REPORT_ONLY" = "true" \]; then/ {exit} {print}' <<< "$main_step" | grep -Eq 'summary\.md >> "\$GITHUB_STEP_SUMMARY"'; then ok "main scan: summary is written to the job summary on every path"; else bad "main scan: summary is written to the job summary on every path"; fi
+if grep -Eq 'summary\.md >> "\$GITHUB_STEP_SUMMARY"' < <(awk '/if \[ "\$REPORT_ONLY" = "true" \]; then/ {exit} {print}' <<< "$main_step"); then ok "main scan: summary is written to the job summary on every path"; else bad "main scan: summary is written to the job summary on every path"; fi
 
 run_body() {
   awk '/^        run: \|/ {r=1; next} r {sub(/^          /, ""); print}' <<< "$1"
