@@ -714,6 +714,13 @@ function keptAsNews(env: Env, ts: string, text: string): boolean {
   }
 }
 
+function noteKills(o: Options, prev: Row | undefined, row: Row, owners: Owners): string[] {
+  return killed(prev, row, owners, o.kernelLog ?? readKernelLog).map(({ unit, text }) => {
+    append(eventsFile(o.env), { v: 1, ts: row.ts, host: hostname(), source: SOURCE, kind: "cgroup-event", unit, class: prev?.groups[unit]?.class ?? "unknown", cause: "memory-kill", threads: owners[unit]?.map((t) => t.id) ?? [], reason: text });
+    return text;
+  });
+}
+
 export function tick(o: Options): Row {
   const p = o.probes ?? defaultProbes();
   const history = readSampleHistory<Row>(samplesFile(o.env), Math.max(cgroup.loadValues().class_values.gate.psi_samples, 2 * (FLEET_SILENT_MS / INTERVAL_MS) + 2, CRON_HISTORY_ROWS));
@@ -734,10 +741,7 @@ export function tick(o: Options): Row {
       lines.push(`Memory is short on this computer: ${a.reason}. The agent that holds most is ${ownerOf(owners, top[0])} with ${((top[1].current ?? 0) / 1024 ** 3).toFixed(1)} GB.`);
     }
   }
-  for (const k of killed(prev, row, { ...o.ownersBefore, ...owners }, o.kernelLog ?? readKernelLog)) {
-    append(eventsFile(o.env), { v: 1, ts: row.ts, host: hostname(), source: SOURCE, kind: "cgroup-event", unit: k.unit, class: prev?.groups[k.unit]?.class ?? "unknown", cause: "memory-kill", threads: (owners[k.unit] ?? o.ownersBefore?.[k.unit])?.map((t) => t.id) ?? [], reason: k.text });
-    lines.push(k.text);
-  }
+  lines.push(...noteKills(o, prev, row, { ...o.ownersBefore, ...owners }));
   const fresh = [...loadAlerts(prev, row, o.procs ?? {}, procs, owners, o.cpus ?? cpus().length), ...manyStarts(history, row, owners)].filter((a) =>
     !events.some((e) => e.cause === a.cause && e.command === a.command && Date.parse(row.ts) - Date.parse(e.ts) < (a.cause === "starts" ? STARTS_AGAIN_MS : DEDUP_MS)));
   for (const a of fresh) {
