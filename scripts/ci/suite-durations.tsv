@@ -486,7 +486,10 @@ scripts/handover/chief-kit/test-priority-prune.sh	2
 scripts/handover/chief-kit/test-queue-prune.sh	3
 scripts/handover/chief-kit/test-read-version.sh	60
 scripts/handover/chief-kit/test-ready-check-b.sh	213
-scripts/handover/chief-kit/test-ready-check-c.sh	585
+scripts/handover/chief-kit/test-ready-check-c.sh	150
+scripts/handover/chief-kit/test-ready-check-c-b.sh	150
+scripts/handover/chief-kit/test-ready-check-c-c.sh	150
+scripts/handover/chief-kit/test-ready-check-c-d.sh	130
 scripts/handover/chief-kit/test-ready-check-d.sh	150
 scripts/handover/chief-kit/test-ready-check-e.sh	481
 scripts/handover/chief-kit/test-ready-check-h.sh	400
