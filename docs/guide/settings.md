@@ -50,7 +50,7 @@ close it.
 
 - GitHub needs a project that is on GitHub, and the `gh` program, signed in
   with `gh auth login`.
-- Jira needs your address, your project key and a token:
+- Jira needs the address of your site, your email, your project key and a token:
   [how to set up Jira](../setup/install.md#minimal-config).
 - Once you chose a ticket system, every commit has to name a ticket. To keep
   the tickets without that rule:
@@ -71,8 +71,9 @@ An agent of another model family reads each change before an agent merges it.
 You can choose another rule, or a reviewer of your own, for each project:
 [Cross-family code review](lead-and-worker.md#cross-family-code-review).
 
-If your project uses CodeRabbit, this makes its open remarks count too. Claude
-and Codex cannot merge before they are answered:
+If your project uses CodeRabbit, run this in the folder of your project. Its
+open remarks then count too: Claude and Codex cannot merge before they are
+answered.
 
 ```bash
 bash ~/himmel/scripts/handover/code-review.sh set coderabbit best-effort
