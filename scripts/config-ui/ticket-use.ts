@@ -105,6 +105,25 @@ function addTurn(to: Sums, turn: T3Turn, usd: number | null, items: Item[], star
 export type Collected = { state: "ok" | "filling" | "nostore"; until: string };
 
 type Key = { id: string; row: number; began: string | null; ended: string | null };
+const UNREADABLE = "T3 Code's store is there but could not be read; nothing was counted";
+
+/** The late turns with the first page of new ones, then page by page; each page in the order its turns ended. */
+function* pagesOf(db: Database, env: Env, store: Store): Generator<[Key, T3Turn | undefined][]> {
+  const key = `SELECT provider_turn_id AS id, rowid AS row, started_at AS began, completed_at AS ended FROM ${TURNS}`;
+  const last = db.query(`${key} WHERE provider_turn_id = ?`).get(store.last.id) as Key | null;
+  if (last) store.last.row = last.row;
+  const next = db.query(`${key} WHERE rowid > ? ORDER BY rowid LIMIT ${PAGE}`);
+  let more = next.all(last ? last.row : store.last.row - 1) as Key[];
+  let page = [...(db.query(`${key} WHERE provider_turn_id IN (SELECT value FROM json_each(?))`).all(JSON.stringify(store.late)) as Key[]), ...more];
+  while (page.length) {
+    const read = readT3Turns(env, page.map((k) => k.id));
+    if (!read) throw new Error(UNREADABLE);
+    const turns = new Map(read.map((t) => [t.id, t]));
+    page.sort((a, b) => (a.ended ?? "~").localeCompare(b.ended ?? "~") || a.row - b.row);
+    yield page.map((k) => [k, k.ended ? turns.get(k.id) : undefined]);
+    page = more = more.length ? (next.all(more.at(-1)!.row) as Key[]) : [];
+  }
+}
 
 export function collectTicketUse(env: Env, budgetMs = Infinity, now = Date.now()): Collected {
   const stop = performance.now() + budgetMs;
@@ -115,31 +134,18 @@ export function collectTicketUse(env: Env, budgetMs = Infinity, now = Date.now()
   const first = new Date(now - FIRST_DAYS * 24 * HOUR).toISOString(), closeUntil = new Date(now - OPEN).toISOString();
   const named = { ...store.named }, late = new Set(store.late), open = empty(), spent = new Map<string, number>();
   for (const r of Object.values(store.closed.rows)) spent.set(r.ticket, (spent.get(r.ticket) ?? 0) + r.usd);
-  const unreadable = "T3 Code's store is there but could not be read; nothing was counted";
+  let inTime = true;
   const db = openReadOnly(Database, t3File(env)) as Database;
   try {
-    if (!readT3Turns(env, [])) throw new Error(unreadable);
-    const items = itemsByRun(db), key = `SELECT provider_turn_id AS id, rowid AS row, started_at AS began, completed_at AS ended FROM ${TURNS}`;
-    const last = db.query(`${key} WHERE provider_turn_id = ?`).get(store.last.id) as Key | null;
-    if (last) store.last.row = last.row;
-    const next = db.query(`${key} WHERE rowid > ? ORDER BY rowid LIMIT ${PAGE}`);
-    let after = last ? last.row : store.last.row - 1, inTime = true;
-    let page = db.query(`${key} WHERE provider_turn_id IN (SELECT value FROM json_each(?))`).all(JSON.stringify(store.late)) as Key[];
-    for (;;) {
-      const more = next.all(after) as Key[];
-      page.push(...more);
-      if (!page.length) break;
-      after = more.at(-1)?.row ?? after;
-      const read = readT3Turns(env, page.map((k) => k.id));
-      if (!read) throw new Error(unreadable);
-      const turns = new Map(read.map((t) => [t.id, t]));
-      for (const k of page.sort((a, b) => (a.ended ?? "~").localeCompare(b.ended ?? "~") || a.row - b.row)) {
+    if (!readT3Turns(env, [])) throw new Error(UNREADABLE);
+    const items = itemsByRun(db);
+    for (const page of pagesOf(db, env, store)) {
+      for (const [k, t] of page) {
         if (k.row >= store.last.row) store.last = { id: k.id, row: k.row };
         late.add(k.id);
         inTime &&= performance.now() <= stop;
         if (!inTime) continue;
-        const t = k.ended ? turns.get(k.id) : undefined, seen = k.ended ?? k.began;
-        if ((seen && seen < first) || (k.ended && !t)) late.delete(k.id);
+        if ((k.ended ?? k.began ?? first) < first || (k.ended && !t)) late.delete(k.id);
         else if (t) {
           const closing = t.ended <= closeUntil;
           const start = named[t.thread] ?? name(t.title, true) ?? NO_TICKET;
@@ -150,8 +156,7 @@ export function collectTicketUse(env: Env, budgetMs = Infinity, now = Date.now()
           if (t.ended > store.until) store.until = t.ended;
         }
       }
-      if (!inTime || !more.length) break;
-      page = [];
+      if (!inTime) break;
     }
     store.open = open;
     store.late = [...late];
