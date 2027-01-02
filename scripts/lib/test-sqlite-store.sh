@@ -5,7 +5,7 @@ set -uo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")" || exit 1
 scratch="${HIMMEL_TMP_ROOT:-$HOME/himmel_tmp/sqlite-store-tests}"
 mkdir -p "$scratch" || exit 1
-root="$(mktemp -d "$scratch/sqlite-store-suite.XXXXXX")" || exit 1 # prim-ok: isolated SQLite fixture root
+root="$(mktemp -d "$scratch/sqlite-store-suite.XXXXXX")" || exit 1
 trap 'rm -rf -- "$root"' EXIT
 mkdir "$root/tmp" || exit 1
 export TMPDIR="$root/tmp" SQLITE_TMPDIR="$root/tmp"

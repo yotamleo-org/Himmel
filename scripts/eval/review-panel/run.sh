@@ -436,7 +436,7 @@ panel_call() {
 
 admit_lock() {
     local i=0
-    while ! mkdir "$out/.admit-lock" 2>/dev/null; do  # prim-ok: the run's own bounded mkdir lock on its out dir, named in the README
+    while ! mkdir "$out/.admit-lock" 2>/dev/null; do
         i=$((i + 1))
         [ "$i" -le 50 ] || return 1
         sleep 0.1

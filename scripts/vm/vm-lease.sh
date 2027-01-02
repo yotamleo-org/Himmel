@@ -347,7 +347,6 @@ write_kv() {
 
 lock_dir() {
     { exec 9>>"$1/.lock"; } 2>/dev/null || return 1
-    # prim-ok: a bounded wait (-w) on a fd the caller keeps for its whole update; with_lock scopes a lock to one command and has no deadline
     "${HIMMEL_FLOCK_BIN:-flock}" -w "$READ_BOUND" 9 2>/dev/null
 }
 
@@ -440,7 +439,6 @@ cmd_tick() {
     local why rc=0 i vms="" orph="" stamp keep f entry now
     mkdir -p "$LEASES" 2>/dev/null || { say "tick: cannot write $LEASES"; return 1; }
     { exec 8>>"$LEASES/.tick.lock"; } 2>/dev/null || { say "tick: cannot open the tick lock"; return 1; }
-    # prim-ok: a non-blocking try-lock (-n): a tick that finds another running does nothing; with_lock only blocks
     "${HIMMEL_FLOCK_BIN:-flock}" -n 8 || rc=$?
     [ "$rc" -ne 1 ] || return 0
     [ "$rc" -eq 0 ] || { say "tick: cannot take the tick lock (lock call exit $rc)"; return 1; }

@@ -15,26 +15,16 @@ const PRE_CASES = {
   'guard-readiness-tools': () => ({ no: 'ls', env: { HIMMEL_READINESS: '1' } }),
   'block-docker-privesc': () => ({ no: words('docker', 'run', '--privileged', 'alpine') }),
   'block-infra-destroy': () => ({ no: infraDeny }),
-  'block-merged-pr-commit': (dir) => {
-    git(join(dir, 'repo'), 'init', '-q', '-b', 'feat/x');
-    git(join(dir, 'repo'), 'commit', '-q', '--allow-empty', '-m', 'init');
-    return { no: 'git commit -m x', yes: 'git status', env: { FORGE: 'github', GH_CMD: put(join(dir, 'gh1'), '#!/bin/sh\necho 1\n', 0o755) } };
-  },
   'block-unresolved-cr-merge': (dir) => {
     put(join(dir, 'bin/gh'), '#!/bin/sh\nexit 1\n', 0o755);
     return { no: 'gh pr merge 42 --squash --match-head-commit abc123', yes: 'gh pr checks 42', env: { PATH: `${join(dir, 'bin')}:${process.env.PATH}` } };
   },
-  'block-worker-write-fence': () => ({ no: 'git update-ref refs/remotes/origin/main deadbeef', env: { HIMMEL_WORKER: '1' } }),
   'block-graphify-egress': (dir) => ({ no: `graphify extract ${dir}/repo/x --backend openai`, yes: 'echo graphify' }),
   'block-rogue-codex-exec': (dir) => {
     put(join(dir, 'cfg/config.json'), '{"policy":{"workflowGuards":{"rogue_codex_exec":true}}}\n');
     return { no: 'codex exec do-it', yes: 'codex --version', env: { HIMMEL_CONFIG_DIR: join(dir, 'cfg') } };
   },
   'block-lesson-enforcement-writes': () => ({ no: 'cp /x CLAUDE.md', env: { HIMMEL_LESSON_LOOP: '1' } }),
-  'guard-chief-foreground': (dir) => ({
-    no: 'bash scripts/handover/chief-kit/wrap-merged.sh --pr 12',
-    env: { HIMMEL_CONSOLE_DOC: '/x/N-chief.md', CLAUDE_PID: '1', SESSION_NAME_CMDLINE_FILE: put(join(dir, 'cmdline'), 'claude\0-n\0N-chief\0') },
-  }),
   'guard-chief-kill': (dir) => {
     const proc = (pid, comm, ppid, argv) => {
       put(join(dir, 'proc', String(pid), 'stat'), `${pid} (${comm}) S ${ppid} 0 0 0 0\n`);
@@ -53,9 +43,7 @@ const PRE_CASES = {
     };
   },
   'block-agent-native-egress': () => ({ no: 'higgsfield generate salus' }),
-  'guard-judge-writes': () => ({ no: 'git push', env: { HIMMEL_CONSOLE_JUDGE: '1' } }),
   'guard-rm-writes': () => ({ no: 'echo x > /w/release/1.2/release.json' }),
-  'block-busy-loop': (dir) => ({ no: words('while', 'true;', 'do', 'true;', 'done'), env: { BUSY_LOOP_LOG: join(dir, 'busy.jsonl') } }),
   'block-vault-sweep': (dir) => ({
     no: 'grep -rl "meeting notes" /home/u/Documents/luna',
     env: { HIMMEL_VAULT_SWEEP_DENY: '1', HIMMEL_VAULT_SWEEP_DIR: join(dir, 'sweep'), HIMMEL_VAULT_SWEEP_LOG: join(dir, 'sweep.jsonl') },
@@ -108,17 +96,6 @@ for (const { name } of PRE.members) {
     assert.deepEqual(yes[1], yes[0], `${name}: the passing case changed in the chain`);
   });
 }
-test('before: a guard that could not check says so beside the pass, as in its own entry', async () => {
-  const name = 'block-merged-pr-commit';
-  const [lone, chained] = await Promise.all([loneFor(PRE.members.find((m) => m.name === name)), PRE.command()].map(async (command) => {
-    const dir = freshDir();
-    const { no, env } = PRE_CASES[name](dir);
-    const GH_CMD = put(join(dir, 'gh-down'), '#!/bin/sh\nexit 1\n', 0o755);
-    return seen(await run(command, payloadOf('PreToolUse', dir, no), { dir, env: { ...env, GH_CMD } }), dir);
-  }));
-  assert.match(lone.stderr, /forge unreachable/);
-  assert.deepEqual(chained, lone);
-});
 test('before: a guard taken out of the chain is named by the comparison', async () => {
   const lost = await Promise.all(PRE.members.map(async ({ name }) => {
     const [old, now] = await comparePre(name, 'no', PRE.command(PRE.members.filter((m) => m.name !== name)));
@@ -165,7 +142,7 @@ test('the lone command used above is the entry the wirer writes', { skip: !OLD_R
 const HANG = 'cat >/dev/null; sleep 30';
 const KEPT = ['block-docker-privesc', 'block-infra-destroy', 'block-graphify-egress', 'block-agent-native-egress', 'peer-taint-gate'];
 const oneSecond = (command) => command.replace(/--window-s=\d+ /g, '').replace(/ (?=(?:--himmel-scope |--optional |--fail-closed-when "[^"]+" )*"(?:\$CLAUDE_PROJECT_DIR|\$\{CLAUDE_PLUGIN_ROOT\})\/(?:scripts\/)?hooks\/)/g, (space, at, all) => (/(--himmel-scope|--optional|"[A-Z_]+=1")$/.test(all.slice(0, at)) || all.slice(0, at).endsWith('run-node.sh"') || !all.slice(0, at).includes('--each') ? space : ' --window-s=1 '));
-test('before: a guard after sixteen hung ones still refuses, and a hung guard alone lets the call run as today', async () => {
+test('before: a guard after many hung ones still refuses, and a hung guard alone lets the call run as today', async () => {
   const last = PRE.members.at(-1).name;
   const dir = freshDir();
   const t = stubTree(dir, PRE, (m) => (m.name === last ? say(m) : KEPT.includes(m.name) ? 'cat >/dev/null' : HANG));
@@ -220,7 +197,7 @@ test('before: a refusal after an allow wins, and an allow alone is relayed uncha
   const results = [];
   for (const denies of [true, false]) {
     const dir = freshDir();
-    const t = stubTree(dir, PRE, (m) => (m.name === 'block-busy-loop' ? `cat >/dev/null; printf '%s\\n' '${allow}'` : m.name === 'peer-taint-gate' && denies ? say(m) : 'cat >/dev/null'));
+    const t = stubTree(dir, PRE, (m) => (m.name === 'guard-rm-writes' ? `cat >/dev/null; printf '%s\\n' '${allow}'` : m.name === 'peer-taint-gate' && denies ? say(m) : 'cat >/dev/null'));
     results.push(await run(PRE.command(), { ...payloadOf('PreToolUse', dir, 'ls'), cwd: t.project }, { dir, ...t }));
   }
   assert.deepEqual([results[0].status, results[0].stdout], [2, '']);
@@ -325,7 +302,7 @@ async function ending(name, body, members) {
 }
 for (const [label, body, overflow] of ENDINGS) {
   test(`ending: ${label}`, async () => {
-    await Promise.all(['block-vault-sweep', 'block-busy-loop'].map(async (name) => {
+    await Promise.all(['block-vault-sweep', 'guard-rm-writes'].map(async (name) => {
       const s = label.startsWith('a child') ? 2 : 60;
       const [chained, lone] = await Promise.all([ending(name, body, windowed(PRE.members, name, s)), overflow ? null : ending(name, body)]);
       if (overflow) assert.deepEqual([chained.status, chained.stdout, overflow.test(chained.stderr)], [2, '', true], JSON.stringify(chained).slice(0, 300));
@@ -341,7 +318,7 @@ for (const [label, body, overflow] of ENDINGS) {
 test('before: a guard that failed allows nothing, and what it asks still asks', async () => {
   for (const decision of ['allow', 'ask']) {
     const answer = { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: decision, permissionDecisionReason: 'half done' } };
-    const r = await ending('block-busy-loop', `${json(answer)}; echo crashed >&2; exit 1`, PRE.members);
+    const r = await ending('guard-rm-writes', `${json(answer)}; echo crashed >&2; exit 1`, PRE.members);
     assert.equal(r.status, 0, JSON.stringify(r));
     assert.equal(jsonOf(r.stdout)?.hookSpecificOutput?.permissionDecision, decision === 'ask' ? 'ask' : undefined, r.stdout);
     assert.match(shown(r).user, /crashed/);
@@ -376,7 +353,7 @@ test('before: a guard that must run gets no pass for an exit 0 after its time, a
   }));
 });
 async function ended(kind, body, window) {
-  const name = kind === 'must-run' ? 'guard-readiness-tools' : 'block-busy-loop';
+  const name = kind === 'must-run' ? 'guard-readiness-tools' : 'guard-rm-writes';
   const last = PRE.members.at(-1).name;
   const members = [name, last].map((n) => PRE.members.find((m) => m.name === n));
   const dir = freshDir();

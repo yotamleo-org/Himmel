@@ -209,7 +209,7 @@ each agent has in this project:
 | Claude Code | The checks are on | Nothing |
 | Codex | The same checks, when Codex or a `.codex` folder is there and Node.js is installed | Open `codex` in the project once, type `/hooks` and approve them. Until then Codex runs without them |
 | Antigravity | The same checks, except the one before a merge | Nothing |
-| Grok Build | Nothing of its own. In T3 Code threads with full access it runs the checks of Claude Code: an edit on your main branch is refused, but reading a secrets file and merging are not | Nothing to approve; the git hooks still check your commits |
+| Grok Build | The same checks, in T3 Code threads with full access. They need Node.js | Nothing |
 | Copilot | No Himmel checks | Nothing to approve; the git hooks still check your commits |
 
 One thing is set up for Claude Code only: harmless commands run without a
@@ -593,7 +593,7 @@ that comes with a plugin has no entry there: use its switch if it has one, or tu
   `.claude/`. The
   [plugin README](../../marketplace/plugins/himmel-guard/README.md#optional-how-to-turn-it-on)
   lists the guards and how to keep it on across a reconcile. If you relied on
-  `himmel-ops` for the busy-loop or web-token guard outside himmel, enable
+  `himmel-ops` for the web-token guard outside himmel, enable
   `himmel-guard` to keep it.
 
 **5. Optional subsystems: skip these on a first install.** None of them is part of

@@ -130,7 +130,8 @@ write_local() {
 
 add_scripts() {
   local dir="$1" s
-  for s in $(bash "$anchor/scripts/lib/wire-pretooluse-hooks.sh" --print-hook-set | jq -r '.[].script'); do
+  for s in $(bash "$anchor/scripts/lib/wire-pretooluse-hooks.sh" --print-hook-set | jq -r '.[].script') \
+    $(bash "$anchor/scripts/lib/wire-pretooluse-hooks.sh" --print-starter-files | jq -r '.[]'); do
     mkdir -p "$(dirname "$dir/$s")"
     printf '#!/usr/bin/env bash\nexit 0\n' > "$dir/$s"
     chmod 755 "$dir/$s"

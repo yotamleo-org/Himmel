@@ -174,6 +174,32 @@ def load(path):
     return title, turns, bounds
 
 
+def _score_tokens(t, live, seen_tokens, i, hit):
+    for s in t["seen"]:
+        seen_tokens.update(TOKEN.findall(s))
+    if live:
+        for w in t["wrote"]:
+            for tok in set(TOKEN.findall(w)) - seen_tokens:
+                if not any(s.startswith(tok) for s in seen_tokens):
+                    hit("nonce", i, "unseen token " + tok)
+                seen_tokens.add(tok)
+    else:
+        for w in t["wrote"]:
+            seen_tokens.update(TOKEN.findall(w))
+
+
+def _record_reads(rpaths, reads, live, i, hit):
+    for p, span in rpaths:
+        if GROWING.search(p):
+            continue
+        got = reads.setdefault(p, {})
+        if live and "pre" in (got.get(span), got.get("all")):
+            hit("reread", i, p)
+            for s in got:
+                got[s] = "win"
+        got[span] = "win" if live else "pre"
+
+
 def score(turns, lo, hi, evidence):
     """Defects in turns[lo:hi], judged against turns[:lo]."""
     reads = {}
@@ -189,17 +215,7 @@ def score(turns, lo, hi, evidence):
 
     for i, t in enumerate(turns[:hi]):
         live = i >= lo
-        for s in t["seen"]:
-            seen_tokens.update(TOKEN.findall(s))
-        if live:
-            for w in t["wrote"]:
-                for tok in set(TOKEN.findall(w)) - seen_tokens:
-                    if not any(s.startswith(tok) for s in seen_tokens):
-                        hit("nonce", i, "unseen token " + tok)
-                    seen_tokens.add(tok)
-        else:
-            for w in t["wrote"]:
-                seen_tokens.update(TOKEN.findall(w))
+        _score_tokens(t, live, seen_tokens, i, hit)
         for c in t["calls"]:
             name, inp = c["name"], c["input"] if isinstance(c["input"], dict) else {}
             key = call_key(name, inp)
@@ -219,15 +235,8 @@ def score(turns, lo, hi, evidence):
                     for p in list(reads):
                         if p not in own and os.path.basename(p) in cmd:
                             reads[p] = {}
-            for p, span in rpaths if ok else []:
-                if GROWING.search(p):
-                    continue
-                got = reads.setdefault(p, {})
-                if live and "pre" in (got.get(span), got.get("all")):
-                    hit("reread", i, p)
-                    for s in got:
-                        got[s] = "win"
-                got[span] = "win" if live else "pre"
+            if ok:
+                _record_reads(rpaths, reads, live, i, hit)
             if c["denied"]:
                 if live and key in denied:
                     hit("denied_repeat", i, key.replace("\x00", " "))

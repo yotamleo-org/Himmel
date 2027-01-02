@@ -12,7 +12,7 @@
 #   * This ticket — four more, found by probing every command-text hook instead
 #     of waiting for the next incident. Two were fail-OPEN
 #     (check-cr-marker-on-pr-create let a PR ship past a pending CR marker;
-#     block-merged-pr-commit let a commit land on an already-merged branch),
+#     a since deleted check let a commit land on an already-merged branch),
 #     one flipped a verdict the wrong way, one silently skipped an advisory.
 #
 # The standing rule is "strip at the CAPTURE boundary, never per use site", and
