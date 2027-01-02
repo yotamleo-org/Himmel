@@ -114,8 +114,8 @@ goes "also when the join is committed by hand" git commit -m join
 goes "a push after a join of main goes through" git push -q origin joins
 
 check() { python3 -I scripts/hooks/check-recorded-sessions.py "$@"; }
-refused "the pull request check is red for a session" middle.jsonl check --range main pushes~1
-goes "and green without one" check --range main~1 joins
+refused "the pull request check is red for a session" middle.jsonl check --range main~1 pushes~1
+goes "and green without one" check --range main joins
 refused "a state that cannot be read lets nothing through" "could not look" check --range main nowhere
 goes "the pull request's checks ask it" grep -F 'check-recorded-sessions.py --range HEAD^1 HEAD' "$ROOT/.github/workflows/pr.yml"
 
