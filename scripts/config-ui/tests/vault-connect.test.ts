@@ -46,7 +46,7 @@ afterEach(() => {
 
 async function boot(keyTool: string) {
   const login = sessionStub(dir);
-  const s = startServer({ onIdle: () => {}, port: 0, token: PAGE, keyTool, env: { CONFIG_UI_IDLE_MS: "60000", HIMMEL_CONFIG_DIR: join(home, ".himmel"), ...login.env, HOME: home, HIMMEL_SECRETS_KEYRING: "" } });
+  const s = startServer({ onIdle: () => {}, port: 0, token: PAGE, keyTool, env: { CONFIG_UI_IDLE_MS: "60000", HIMMEL_CONFIG_DIR: join(home, ".himmel"), ...login.env, HOME: home, HIMMEL_SECRETS_KEYRING: "", HIMMEL_POLICY_FOLLOWS_HOME: "" } });
   stop = () => s.stop();
   const base = `http://127.0.0.1:${s.port}`;
   while ((await fetch(`${base}/api/none`, { headers: { "x-himmel-token": PAGE } })).status === 503) await Bun.sleep(50);
