@@ -564,9 +564,13 @@ if [ "$have_gitleaks" = 1 ]; then
   t="$work/pk-default"
   printf 'ticket\n' > "$t/ticket.txt"
   HOME="$pchome" git -C "$t" add ticket.txt
-  HOME="$pchome" PATH="$work/bin:$native_free_path" git -C "$t" -c commit.gpgsign=false commit -q -m "feat: add a thing" >/dev/null 2>&1; rc=$?
-  [ "$rc" -ne 0 ] || fail "native install: a message with no ticket id landed although the README says it is asked for"
-  lout="$(TICKET_ID_REQUIRED=0 HOME="$pchome" PATH="$work/bin:$native_free_path" git -C "$t" -c commit.gpgsign=false commit -q -m "feat: add a thing" 2>&1)" \
+  HOME="$pchome" PATH="$work/bin:$native_free_path" git -C "$t" -c commit.gpgsign=false commit -q -m "feat: add a thing" >/dev/null 2>&1 \
+    || fail "native install: with no ticket system chosen a message without a ticket was refused"
+  printf 'more\n' >> "$t/ticket.txt"
+  HOME="$pchome" git -C "$t" add ticket.txt
+  TRACKER=local HOME="$pchome" PATH="$work/bin:$native_free_path" git -C "$t" -c commit.gpgsign=false commit -q -m "feat: add a thing" >/dev/null 2>&1; rc=$?
+  [ "$rc" -ne 0 ] || fail "native install: a message with no ticket id landed although a ticket system is chosen"
+  lout="$(TRACKER=local TICKET_ID_REQUIRED=0 HOME="$pchome" PATH="$work/bin:$native_free_path" git -C "$t" -c commit.gpgsign=false commit -q -m "feat: add a thing" 2>&1)" \
     || fail "native install: the README's switch did not turn the ticket question off: $lout"
   grep -q 'TICKET_ID_REQUIRED=0' "$here/README.md" || fail "README does not name the switch for the ticket question"
   ! grep -q 'himmel\.conf' "$here/README.md" || fail "README names a file a native hooks-only install does not read"
