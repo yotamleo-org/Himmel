@@ -27,10 +27,9 @@ The first run gave the reader of ten changes the code from before the fault. Fiv
 This takes a full clone of Himmel and a signed-in `claude`; it reads 96 changes and then grades them.
 
 ```bash
-R="--repo . --rev origin/main --work scratch/work --out scratch/claude-opus-5-6"
-python3 scripts/eval/review-panel/reader_run.py $R --model claude-opus-5-6
-python3 scripts/eval/review-panel/reader_grade.py $R --model claude-fable-5-2
-python3 scripts/eval/review-panel/reader_table.py scratch/claude-opus-5-6
+python3 scripts/eval/review-panel/reader_run.py --repo . --rev origin/main --work ../reader-trial/work --out ../reader-trial/opus-new --model claude-opus-5-6
+python3 scripts/eval/review-panel/reader_grade.py --repo . --rev origin/main --work ../reader-trial/work --out ../reader-trial/opus-new --model claude-fable-5-2
+python3 scripts/eval/review-panel/reader_table.py ../reader-trial/opus-new
 ```
 
-For the older text, put `--rev 486d121b12f` in place of `--rev origin/main`.
+Each row needs its own `--out` folder, because answers that are already there are kept. For the older text, put `486d121b12f` in place of `origin/main` in both commands and name another folder.
