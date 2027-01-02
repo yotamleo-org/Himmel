@@ -301,6 +301,17 @@ A merge made another way, in your Git host's web UI or with a raw
 Git host too, turn on the optional branch rules (CODEOWNERS and a required review
 for the listed paths).
 
+## Code review before a merge
+
+Cross-family code review is on after the install: before an agent merges a change, a model of another
+family than the author reviews the diff. To switch it off for this project, run this in its folder:
+
+```bash
+bash ~/himmel/scripts/handover/code-review.sh set review off
+```
+
+The other choices are in [Lead and worker](../guide/lead-and-worker.md#cross-family-code-review).
+
 ## A notes vault for this project (optional)
 
 With a vault, each Claude session in the project leaves a short note in it when it ends. Run this

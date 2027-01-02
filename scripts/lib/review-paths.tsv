@@ -19,6 +19,8 @@ scripts/lanes/model-price.mjs
 scripts/lanes/lib/model-prices.tsv
 scripts/eval/cr-ledger/cr_ledger_eval.py
 scripts/eval/lib/eval_runs.py
+scripts/handover/code-review.sh
+scripts/handover/record-review.sh
 scripts/handover/cr-scores.sh
 scripts/handover/cr-tune.sh
 scripts/handover/coderabbit-count.mjs
