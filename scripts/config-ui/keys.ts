@@ -136,8 +136,7 @@ export async function lostKeys(env: KeyOpts["env"], isGone: (folder: string) => 
 
 async function askService(k: Key, o: KeyOpts): Promise<Found> {
   if (k.name === "FIRECRAWL_API_KEY" && (await keyLayers(o.himmelRoot, ["FIRECRAWL_BASE_URL"], o.env)).layers.FIRECRAWL_BASE_URL !== "unset") return "server";
-  const given = o.env[k.name];
-  const held = await (inBridge(k) ? (given ? { [k.name]: given } : bridgeKeysAsync([k.name], o.env)) : resolveSecretsAsync(o.himmelRoot, [k.name, ...(k.with ?? [])], o.env)) as Record<string, string>;
+  const held = await (inBridge(k) ? bridgeKeysAsync([k.name], o.env) : resolveSecretsAsync(o.himmelRoot, [k.name, ...(k.with ?? [])], o.env)) as Record<string, string>;
   const key = held[k.name];
   if (!key) return "unread";
   const shape = store.validate(k.name, key);
