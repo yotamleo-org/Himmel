@@ -105,7 +105,8 @@ check=$HIMMEL_REPO/scripts/cr/pr-check-prepublish.sh
 mkdir "$t/seed" && cd "$t/seed" && git init -q && mkdir -p scripts/ci scripts/cr scripts/handover/chief-kit scripts/x &&
     cp -R "$root/scripts/guardrails" "$root/scripts/lib" scripts/ && rm -rf scripts/lib/__pycache__ scripts/lib/test-* &&
     cp "$root/scripts/handover/chief-kit/bucket-gitleaks.sh" scripts/handover/chief-kit/ &&
-    cp "$root/scripts/ci/suite-durations.tsv" scripts/ci/ && printf 'scripts/x/test-bar.sh\t61\n' >> scripts/ci/suite-durations.tsv &&
+    cp "$root/scripts/ci/suite-durations.tsv" scripts/ci/ && printf 'scripts/x/test-%s.sh\t%s\n' bar 61 foo 50 map 40 zip 1 >> scripts/ci/suite-durations.tsv &&
+    for w in map zip; do printf '#!/usr/bin/env bash\necho 1\n' | tee "scripts/x/$w.sh" > "scripts/x/test-$w.sh"; done &&
     printf '#!/usr/bin/env bash\necho 1\n' | tee scripts/x/bar.sh > scripts/x/test-bar.sh && mkdir -p scripts/vm/boat && cp scripts/x/bar.sh scripts/vm/boat/boat-run.sh && cp scripts/x/bar.sh scripts/vm/boat/test-boat-run.sh && cp "$root/.gitleaks.toml" "$root/.leak-classes-ignore" . &&
     cat > scripts/ci/run-shell-tests.sh <<'FAKE' &&
 #!/usr/bin/env bash
@@ -174,6 +175,8 @@ make norun
 make stopped
 make partly
 cp scripts/x/test-foo.sh scripts/x/test-two.sh && git add -A && git commit -qm "test(x): $id one more" -m "$model" || exit 2
+make order
+echo 'echo 2' | tee -a scripts/x/map.sh >> scripts/x/zip.sh && git commit -qam "fix(x): $id two more counts" -m "$model" || exit 2
 make silent
 make starting
 mkdir "$t/quick" && printf '#!/bin/sh\nexec /bin/sleep 0.01\n' > "$t/quick/sleep" && chmod +x "$t/quick/sleep" || exit 2
@@ -184,7 +187,7 @@ mkdir "$t/unlock" && printf '#!/bin/sh\nrm -f "%s"\nexec /bin/sleep "$@"\n' "$t/
 make long
 echo 'echo 2' | tee -a scripts/vm/boat/boat-run.sh >> scripts/x/bar.sh && git commit -qam "fix(x): $id the other count" -m "$model" || exit 2
 newer=$(git -C "$t/origin.git" commit-tree "main^{tree}" -p main -m newer) && git -C "$t/origin.git" update-ref refs/heads/main "$newer" || exit 2
-runs="long clean secret private lint lintlate lintkilled lintbroke lintclash lintcut lintslow lintother light tool heavy alone alonebad alonebroke alonered farclean farred fargone notests red hang dirty nocopy nocopynorun othercopy nomachine unpushed guarded pushed nochoice norun stopped partly"
+runs="long clean secret private lint lintlate lintkilled lintbroke lintclash lintcut lintslow lintother light tool heavy alone alonebad alonebroke alonered farclean farred fargone notests red hang dirty nocopy nocopynorun othercopy nomachine unpushed guarded pushed nochoice norun stopped partly order"
 [ "$#" != 0 ] || { make busy; runs="$runs busy"; }
 for w in $runs; do run "$w" & done
 run text "$t/badtitle" "$t/badbody" &
@@ -239,6 +242,7 @@ ended nomachine 0 && told nomachine 'GitHub runs them on the pull request' && to
 ended unpushed 0 && told unpushed 'UPLOAD ALLOWED FOR THE BRANCH ALONE, TESTS NOT RUN: push it, open no pull request, and run this check again' && ! told nomachine 'BRANCH ALONE'; say $? "a change the machine takes only after the push is told to push the branch and ask again" unpushed
 told guarded 'BRANCH ALONE' && ended pushed 0 && ! told pushed 'BRANCH ALONE' && told pushed 'UPLOAD ALLOWED, TESTS NOT RUN:'; say $? "so is one the guard policy refuses, but not when it is pushed already" pushed
 told unpushed 'NOTE tests: this change starts scripts/x/test-foo.sh'; say $? "the tests of the change are named before a machine is asked" unpushed
+told order 'this change starts scripts/x/test-foo.sh scripts/x/test-zip.sh scripts/x/test-map.sh'; say $? "a test that the change touches starts first, then the shortest, so that the end of the time takes the fewest" order
 [ "$#" != 0 ] || { ended silent 0 && told silent 'the rented machine gave no answer within ten minutes' && told silent 'TESTS NOT RUN'; say $? "a machine that never answers does not hold the upload" silent; }
 [ "$#" != 0 ] || { ended busy 0 && told busy 'no machine was free within a minute' && told busy 'TESTS NOT RUN'; say $? "the check waits a minute at most for a machine" busy; }
 [ "$#" != 0 ] || { ended starting 0 && told starting '1 green on a rented machine'; say $? "a machine that is being started may take longer than that" starting; }

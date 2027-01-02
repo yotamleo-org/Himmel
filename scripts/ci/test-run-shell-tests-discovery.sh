@@ -683,4 +683,16 @@ fi
 rm -rf "$sb26"
 fi
 
+echo "== Case 27: --only-list runs the suites in the order of the list =="
+sb27=$(mktemp -d "${TMPDIR:-/tmp}/rst-case27.XXXXXX") || { fail "27: mktemp failed"; sb27=""; }
+if [ -n "$sb27" ]; then
+mkdir -p "$sb27/scripts"
+for n in a b c d; do printf '#!/usr/bin/env bash\necho %s >> "%s/ran"\n' "$n" "$sb27" > "$sb27/scripts/test-$n.sh"; done
+printf 'scripts/test-%s.sh\n' c a d > "$sb27/list"
+out27=$(cd "$sb27" && env -u SUITE_TIER_MODE SUITE_JOBS=1 bash "$RUNNER" --only-list "$sb27/list" scripts 2>&1)
+if [ "$(paste -sd ' ' "$sb27/ran")" = "c a d" ]; then pass "27: c, a, d ran in that order, b did not run"
+else fail "27: ran '$(paste -sd ' ' "$sb27/ran")'; output: $out27"; fi
+rm -rf "$sb27"
+fi
+
 rst_tally
