@@ -51,7 +51,7 @@ vault() {
   export LUNA_STATE_DIR="$V.state"
   : > "$ASKED"
 }
-note() { printf -- '---\ntitle: t\nsource: https://x.com/%s\ntype: tweet\n%s---\n\n# t\n\nshort.\n' "$2" "${3:-}" > "$V/Clippings/$1.md"; }
+note() { printf -- '---\ntitle: t\nsource: https://x.com/%s\ntype: tweet\nprocessed: true\n%s---\n\n# t\n\nshort.\n' "$2" "${3:-}" > "$V/Clippings/$1.md"; }
 chosen() { printf '{"version": 1, "egress": {"x_api_posts_per_month": %s}}\n' "$1" > "$HOME/.himmel/config.json"; }
 TOOLS="marketplace/plugins/obsidian-triage/tools"
 enrich() { out="$(NODE_OPTIONS="--import=$tmp/fetch.mjs" node "$tmp/$1/$TOOLS/fxtwitter-enrich.mjs" --vault "$V" 2>&1)"; }
@@ -101,7 +101,7 @@ cat > "$tmp/fxt" <<'EOF'
 echo "fxtwitter $*" >> "$ASKED"
 EOF
 chmod +x "$tmp/fxt"
-media() { X_MEDIA_FXT_CMD="$tmp/fxt" python3 -IB "$tmp/row/$TOOLS/x-media-fetch.py" "$V" --reprobe-no-video > "$tmp/media.out" 2>&1; }
+media() { X_MEDIA_FXT_CMD="$tmp/fxt" python3 -IB "$tmp/row/$TOOLS/x-media-fetch.py" "$V" --reprobe-no-video --live > "$tmp/media.out" 2>&1; }
 vault steps; note post paylane/status/111 $'enriched_at: 2026-12-01\nneeds_thread: true\nmedia_probe_at: 2026-12-01\nmedia_probe_result: no-video\n'
 NODE_OPTIONS="--import=$tmp/fetch.mjs" node "$tmp/row/$TOOLS/x-thread-backfill.mjs" --vault "$V" --apply > "$tmp/thread.out" 2>&1
 media
