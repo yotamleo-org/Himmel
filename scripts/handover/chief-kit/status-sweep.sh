@@ -125,7 +125,6 @@ take_mkdir_lock() {
             stale=1
         done
         if [ "$stale" = 0 ]; then
-            # swallow-ok: GNU/BSD stat fallback; an unreadable age refuses the lock
             stamp=$(stat -c %Y "$lock_dir" 2>/dev/null || stat -f %m "$lock_dir" 2>/dev/null) || return 1
             [ $((clock - stamp)) -ge 300 ] || return 1
         fi
@@ -245,9 +244,9 @@ read_overflow_checks() {
     local head out
     head=$(jq -r --argjson n "$1" '.[] | select(.number == $n) | .headRefOid // empty' "$snap/prs.json") || return 1
     [ -n "$head" ] || return 1
-    out=$(GH_READ_QUIET=1 GH_READ_NO_MAIN_FALLBACK=1 bounded 30 "$GH_READ_BIN" pr checks "$1" --json bucket,name 2>&1) # swallow-ok: gh exits non-zero on a red or pending check; the JSON parse below is the check
+    out=$(GH_READ_QUIET=1 GH_READ_NO_MAIN_FALLBACK=1 bounded 30 "$GH_READ_BIN" pr checks "$1" --json bucket,name 2>&1)
     jq -r '.[] | "\(.bucket)\t\(.name)"' <<<"$out" > "$snap/rows-$1.tsv" 2>/dev/null || return 1
-    out=$(GH_READ_NO_MAIN_FALLBACK=1 bounded 30 "$GH_READ_BIN" api "repos/{owner}/{repo}/commits/$head/check-runs?per_page=100" --paginate 2>/dev/null) || return 1 # swallow-ok: stderr only; a failed read returns 1 and the caller marks the sweep unknown
+    out=$(GH_READ_NO_MAIN_FALLBACK=1 bounded 30 "$GH_READ_BIN" api "repos/{owner}/{repo}/commits/$head/check-runs?per_page=100" --paginate 2>/dev/null) || return 1
     jq -r '.check_runs[] | if .id == null then error("check-run with no id") else "\(if .status != "completed" then "pending" elif (.conclusion == "success" or .conclusion == "neutral" or .conclusion == "skipped") then "pass" elif .conclusion == "cancelled" then "cancel" else "fail" end)\t\(.name)\t\(.app.id // "")\t\(.started_at // "")\t\(.id)" end' \
         <<<"$out" > "$snap/prows-$1.tsv" 2>/dev/null || return 1
     [ "$(GH_READ_NO_MAIN_FALLBACK=1 bounded 30 "$GH_READ_BIN" pr view "$1" --json headRefOid -q .headRefOid 2>/dev/null)" = "$head" ] # swallow-ok: an unreadable head is a mismatch, so the caller marks the sweep unknown
