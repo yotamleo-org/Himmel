@@ -16,7 +16,7 @@ export const MAX_FAILS = 5;
 export const FAIL_WINDOW_MS = 15 * 60 * 1000;
 const KEYLEN = 64;
 const HEX = /^[0-9a-f]+$/;
-const KEY = "HIMMEL_UI_LOGIN";
+const LOGIN_ITEM = "HIMMEL_UI_LOGIN";
 const SECRETS = resolve(import.meta.dir, "../lib/himmel-secrets");
 
 export type Login = { user: string; salt: string; hash: string };
@@ -40,7 +40,7 @@ function keychainHoldsItem(env: Env): boolean {
     if (code === "ENOENT" || code === "ENOTDIR") return false;
     throw new Error(`the keyring could not be searched, so the login cannot be read: ${code}`);
   }
-  const r = spawnSync("security", ["find-generic-password", "-s", "himmel", "-a", KEY, kc], { env: childEnv(env), cwd: CWD, stdio: "ignore", timeout: 3_000 });
+  const r = spawnSync("security", ["find-generic-password", "-s", "himmel", "-a", LOGIN_ITEM, kc], { env: childEnv(env), cwd: CWD, stdio: "ignore", timeout: 3_000 });
   if ((r.error as NodeJS.ErrnoException | undefined)?.code === "ENOENT") return false;
   if (!r.error && r.status === 44) return false;
   if (r.error || r.status !== 0) throw new Error(`the keyring could not be searched, so the login cannot be read: ${r.error?.message ?? `exit ${r.status}`}`);
@@ -50,17 +50,17 @@ function keychainHoldsItem(env: Env): boolean {
 function keyringHoldsItem(env: Env): boolean {
   if (env.HIMMEL_SECRETS_KEYRING === "off" || testKeyringOff(env, true)) return false;
   if (process.platform === "darwin") return keychainHoldsItem(env);
-  const r = spawnSync("secret-tool", ["search", "--all", "service", "himmel", "key", KEY, "scope", "user"], { env: childEnv(env), cwd: CWD, encoding: "utf8", timeout: 5_000 });
+  const r = spawnSync("secret-tool", ["search", "--all", "service", "himmel", "key", LOGIN_ITEM, "scope", "user"], { env: childEnv(env), cwd: CWD, encoding: "utf8", timeout: 5_000 });
   if ((r.error as NodeJS.ErrnoException | undefined)?.code === "ENOENT") return false;
   const silentNoMatch = r.status === 1 && !r.stdout.trim() && !r.stderr.trim();
   if (r.error || (r.status !== 0 && !silentNoMatch)) throw new Error(`the keyring could not be searched, so the login cannot be read: ${r.error?.message ?? `exit ${r.status}`}`);
-  return `${r.stdout}\n${r.stderr}`.split("\n").some((l) => l.trim() === `attribute.key = ${KEY}`);
+  return `${r.stdout}\n${r.stderr}`.split("\n").some((l) => l.trim() === `attribute.key = ${LOGIN_ITEM}`);
 }
 
 function vaultGet(env: Env): string | null {
-  const r = spawnSync("bash", [SECRETS, "get", "--no-dotenv", KEY], { env: childEnv(env, [KEY, "CREDENTIALS_DIRECTORY"]), cwd: CWD, encoding: "utf8", timeout: 15_000 });
+  const r = spawnSync("bash", [SECRETS, "get", "--no-dotenv", LOGIN_ITEM], { env: childEnv(env, [LOGIN_ITEM, "CREDENTIALS_DIRECTORY"]), cwd: CWD, encoding: "utf8", timeout: 15_000 });
   if (r.error) throw new Error(`the keyring could not be read: ${r.error.message}`);
-  if (r.status === 0) return r.stdout.slice(KEY.length + 1).replace(/\n$/, "");
+  if (r.status === 0) return r.stdout.slice(LOGIN_ITEM.length + 1).replace(/\n$/, "");
   if (r.status === 1 && /keyring (locked|did not answer)/.test(r.stderr)) throw new Error(`the keyring is locked or not answering, so the login cannot be read; unlock it and retry`);
   if (r.status === 1) {
     if (keyringHoldsItem(env)) throw new Error(`the keyring lookup failed although it holds a login, so the login cannot be read; retry`);
@@ -70,7 +70,7 @@ function vaultGet(env: Env): string | null {
 }
 
 function vaultPut(env: Env, line: string): void {
-  const r = spawnSync("bash", [SECRETS, "put", "--stdin", KEY], { env: childEnv(env), cwd: CWD, input: line, encoding: "utf8", timeout: 15_000 });
+  const r = spawnSync("bash", [SECRETS, "put", "--stdin", LOGIN_ITEM], { env: childEnv(env), cwd: CWD, input: line, encoding: "utf8", timeout: 15_000 });
   if (r.error) throw new Error(`the keyring could not be written: ${r.error.message}`);
   if (r.status !== 0) throw new Error(`the keyring could not be written: ${r.stderr.trim().replace(/^himmel-secrets: /, "") || `exit ${r.status}`}`);
 }
@@ -123,7 +123,7 @@ function migrate(path: string, line: string, env: Env, keyringErr: Error | null)
   }
   if (!moved && noticed.has(path)) return;
   noticed.add(path);
-  console.error(`himmelctl: ui: ${path} is deprecated; the login lives in the OS keyring (${KEY}) now. ` +
+  console.error(`himmelctl: ui: ${path} is deprecated; the login lives in the OS keyring (${LOGIN_ITEM}) now. ` +
     (moved ? "It was moved there and the file removed." : `It was not moved yet (${why}); it is tried again on the next read.`));
 }
 
@@ -131,7 +131,7 @@ export function readLogin(path: string, env: Env = process.env): Login | null {
   let line: string | null = null;
   let keyringErr: Error | null = null;
   try { line = vaultGet(env); } catch (e) { keyringErr = e as Error; }
-  if (line !== null) return parse(line, `the keyring item ${KEY}`);
+  if (line !== null) return parse(line, `the keyring item ${LOGIN_ITEM}`);
   const raw = readPrivateFile(path, "login file", "set the login again");
   if (raw === null) {
     if (keyringErr) throw keyringErr;

@@ -269,8 +269,7 @@ gathering, per the rule below.>
 > quoted flag values, nested `bash -c` to depth 4, assignment prefixes, `eval`,
 > `--`, backslash-newline, heredoc, and padding for timing) apply to any seed.
 > The deny-side **families reachable through `--seeds-file`** are
-> primary-write (via `@PRIMARY@`), graphify egress and
-> live-settings writes. The **destructive-command**
+> primary-write (via `@PRIMARY@`) and graphify egress. The **destructive-command**
 > family (`rm -rf`, `find -delete`) is intentionally NOT seedable from any
 > committed file here: the classifier stopped its authoring during the
 > generator's own build, so it was dropped rather than routed around. A judge

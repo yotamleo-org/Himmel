@@ -1020,14 +1020,19 @@ STUB
 #!/usr/bin/env bash
 case "\$*" in
     "variable get CI_GO_GATE"*) [ -z "\${CUT_CRF_SLEEP:-}" ] || sleep "\$CUT_CRF_SLEEP"; echo on ;;
-    "api repos/acme/repo/pulls/3101") echo '{"state":"open","head":{"sha":"deadbeef01","repo":{"full_name":"acme/repo","fork":false}},"base":{"repo":{"full_name":"acme/repo"}}}' ;;
+    "api repos/acme/repo/pulls/3101") [ -z "\${CUT_CRF_FAIL:-}" ] || exit 1; echo '{"state":"open","head":{"sha":"deadbeef01","repo":{"full_name":"acme/repo","fork":false}},"base":{"repo":{"full_name":"acme/repo"}}}' ;;
     "api repos/acme/repo/commits/deadbeef01") printf '{"commit":{"committer":{"date":"%s"}}}\n' "\$(date -u +%Y-%m-%dT%H:%M:%SZ)" ;;
     "api --paginate repos/acme/repo/commits/deadbeef01/check-runs"*) echo '{"check_runs":[{"id":1,"name":"lint","status":"completed","conclusion":"failure","completed_at":"2026-10-23T10:03:00Z"}]}' ;;
     "api --paginate repos/acme/repo/issues/3101/events"*) echo '[]' ;;
     *) exec "$W/bin/gh" "\$@" ;;
 esac
 STUB
-    chmod +x "$W/cut-bin/python3" "$W/cut/rmq-sleep.sh" "$W/cut/rmq-fail.sh" "$W/cut/rmq-ok.sh" "$W/cut-bin/gh"
+    cat > "$W/cut-bin/timeout" <<STUB
+#!/usr/bin/env bash
+case "\$*" in *cr_first_sweep*) [ -z "\${CUT_LIMIT:-}" ] || echo "\$3" > "\$CUT_LIMIT" ;; esac
+exec "$(command -v timeout)" "\$@"
+STUB
+    chmod +x "$W/cut-bin/timeout" "$W/cut-bin/python3" "$W/cut/rmq-sleep.sh" "$W/cut/rmq-fail.sh" "$W/cut/rmq-ok.sh" "$W/cut-bin/gh"
     git -C "$W/repo" init -q 2>/dev/null
     git -C "$W/repo" remote add origin https://github.com/acme/repo.git
     printf '# chief\nrelease: R8843\n' > "$W/handover/cut-chief.md"
@@ -1064,9 +1069,13 @@ STUB
     cut_crf="$(CUT_CRF_SLEEP=1.5 TICK_CRFIRST_FLOOR_SEC=1 TICK_DEADLINE_SEC=2 cut_tick)"
     cut_exit 'a tick whose CI-release sweep the bound cuts'
     contains '(8843) a CI-release sweep the bound cuts prints crfirst=?' "$cut_crf" ' crfirst=?'
-    cut_crf="$(CUT_CRF_SLEEP=1.5 TICK_DEADLINE_SEC=2 cut_tick)"
-    cut_exit 'a tick whose sweep is reached with the deadline already past'
-    contains '(8843) a sweep reached with the deadline already past still finishes and prints its heads' "$cut_crf" ' crfirst=#3101:cheap-red:'
+    cut_crf="$(CUT_LIMIT="$W/cut/limit" TICK_CRFIRST_FLOOR_SEC=50 cut_tick)"
+    cut_exit 'a tick whose sweep gets its floor'
+    contains '(8843) a sweep whose share of the time left is under its floor gets the floor' "limit=$(cat "$W/cut/limit")." 'limit=50.'
+    contains '(8843) and prints its heads' "$cut_crf" ' crfirst=#3101:cheap-red:'
+    cut_crf="$(CUT_CRF_FAIL=1 cut_tick)"
+    cut_exit 'a tick whose sweep cannot read the pull request'
+    contains '(14878) a sweep that cannot read a pull request prints crfirst=?' "$cut_crf" ' crfirst=?'
     cut_crf="$(STUB_PR_FAIL=1 cut_tick)"
     cut_exit 'a tick whose pr read fails'
     not_contains '(8843) a failed pr read leaves crfirst= off' "$cut_crf" 'crfirst='

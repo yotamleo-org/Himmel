@@ -142,16 +142,15 @@ function findEnvFile(startDir: string): string | undefined {
  * Sync read + sync write: both must succeed or neither takes effect (write is last).
  */
 function updateEnvFile(envPath: string, refreshToken: string): void {
-  const KEY = 'GOOGLE_HEALTH_REFRESH_TOKEN';
-  const newLine = `${KEY}=${refreshToken}`;
+  const newLine = `GOOGLE_HEALTH_REFRESH_TOKEN=${refreshToken}`;
 
   let content = '';
   if (existsSync(envPath)) {
     content = readFileSync(envPath, 'utf-8');
   }
 
-  if (new RegExp(`^${KEY}=`, 'm').test(content)) {
-    content = content.replace(new RegExp(`^${KEY}=.*$`, 'm'), newLine);
+  if (/^GOOGLE_HEALTH_REFRESH_TOKEN=/m.test(content)) {
+    content = content.replace(/^GOOGLE_HEALTH_REFRESH_TOKEN=.*$/m, newLine);
   } else {
     if (content && !content.endsWith('\n')) content += '\n';
     content += newLine + '\n';

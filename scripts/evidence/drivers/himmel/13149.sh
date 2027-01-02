@@ -11,6 +11,7 @@ fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 tree=$PWD
 work=$(mktemp -d "${TMPDIR:?}/repair.XXXXXX") || exit 2 # prim-ok: private fixture sandbox
 trap 'rm -rf "$work"' EXIT
+unset GIT_CONFIG_GLOBAL
 export GIT_CONFIG_NOSYSTEM=1 HOME="$work/home"
 mkdir -p "$HOME" "$work/out" || exit 2
 

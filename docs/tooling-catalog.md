@@ -21,7 +21,7 @@ All tools, scripts, plugins, skills, hooks, and integrations in active use.
 <!-- BEGIN GENERATED permissions -->
 _Generated from `.claude/settings.json` by `scripts/docs/gen-tooling-catalog.sh`. Edit those files, not this table._
 
-`permissions.deny` (58 entries, always blocked; entries for platforms himmel no longer supports are left out):
+`permissions.deny` (60 entries, always blocked; entries for platforms himmel no longer supports are left out):
 
 ```text
 Bash(git push --force)
@@ -67,6 +67,8 @@ Bash(rm -r *)
 Bash(rm -R *)
 Bash(rm -rf *)
 Bash(rm -Rf *)
+Edit(~/.claude/settings.json)
+Edit(~/Documents/github/himmel/.claude/settings.json)
 Edit(.claude/worktrees/**/.env)
 Edit(.claude/worktrees/**/.env.local)
 Edit(.claude/worktrees/**/.env.*.local)
