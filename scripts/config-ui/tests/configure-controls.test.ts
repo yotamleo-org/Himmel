@@ -222,11 +222,10 @@ test("the Forge row is labelled and explained as the source code host", () => {
   expect(text).toContain("detected: github");
 });
 
-test("GitHub and Bitbucket sit together in one category", () => {
+test("GitHub is named in one category only, and Bitbucket in none", () => {
   const holding = cats(scope()).filter((c) => /GitHub|Bitbucket/.test(visible(c)));
   expect(holding).toHaveLength(1);
-  expect(visible(holding[0])).toMatch(/GitHub/);
-  expect(visible(holding[0])).toMatch(/Bitbucket/);
+  expect(visible(holding[0])).not.toMatch(/Bitbucket/);
 });
 
 test("no secret field renders outside the Secrets tile, and the Secrets tile holds every one", () => {

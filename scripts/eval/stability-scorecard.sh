@@ -160,7 +160,6 @@ cmd_run() {
     mkdir -p "$(dirname "$tsv")" || return 1
     locked=0
     for _ in $(seq 1 30); do
-        # prim-ok: the wait is bounded at 30 s and each early return releases it; with_lock waits unbounded and cannot return from this function
         if mkdir "$tsv.lock" 2>/dev/null && claim_file "$tsv.lock/owner"; then
             locked=1
             break

@@ -14,8 +14,8 @@ export type MainCiRun = { id: number; workflow: string; status: string; conclusi
 export type RedMainItem = { id: string; runId: number | null; workflow: string; commit: string; checks: string[] };
 /** What the checks of the newest pushes to pull requests did: how many failed, the middle time and what nine of ten stayed under. */
 export type PrChecks = { pushes: number; failed: number; minutes: number; within: number };
-/** What a gate that writes its own answers said in the last seven days. The times are seconds. */
-export type GateRuns = { runs: number; failed: number; middle: number; within: number };
+/** What a gate said in one span of time. The times are seconds, null where none is known. since: the first answer, where the span is longer than what was written down. causes: how often each cause made it fail. */
+export type GateRuns = { runs: number; failed: number; middle: number | null; within: number | null; since?: string; causes?: Record<string, number> };
 export type MainCi = { running: MainCiRun[]; red: RedMainItem[]; last?: MainCiRun };
 export type MergedPr = { number: number; day: string; title: string; at?: number };
 export type Session = { threadId: string; title: string; kind: "chief" | "build" | "review" | "design" | "other"; role: string; model: string | null; since: number | null };
@@ -110,8 +110,8 @@ export type StatusModel = {
   mainCi?: MainCi | null;
   /** null = not read, or too few pushes for a number. */
   prChecks: PrChecks | null;
-  /** By the id of the gate. A gate without an answer is not in it. */
-  gateRuns?: Record<string, GateRuns>;
+  /** The last 24 hours and the last seven days, by the id of the gate. A gate without an answer is not in it. While the reviews and merges are not counted yet, reading is true. */
+  gateRuns?: { reading?: true; day: Record<string, GateRuns>; week: Record<string, GateRuns> };
   otherLive?: OtherLive[];
   promises: { n: number; part: string; text: string; shown: boolean }[];
   offTrackBlockers?: OffTrackBlocker[];

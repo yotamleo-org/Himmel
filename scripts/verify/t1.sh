@@ -153,7 +153,7 @@ run_leg() {
     while IFS= read -r -d '' entry; do
         if [ -L "$tree/$entry" ]; then
             [ -f "$tree/$entry" ] || continue
-            target=$(readlink -f "$tree/$entry") || die "cannot resolve the symlink $tree/$entry" # gnu-ok: t1 is Linux-only # prim-ok: canon_path resolves directories only
+            target=$(readlink -f "$tree/$entry") || die "cannot resolve the symlink $tree/$entry" # gnu-ok: t1 is Linux-only
         else
             target="$tree/$entry"
         fi
