@@ -52,6 +52,7 @@ import { listClipFiles } from "./lib/clip-lookup.mjs";
 import { fmScalar, frontmatterBounds } from "./lib/frontmatter.mjs";
 import { replaceIfUnchanged, trackClipWrite, undoClipWrite } from "./lib/clip-queue.mjs";
 import { loadSources, noteOff } from "./lib/clip-settings.mjs";
+import { cutTitle } from "./lib/telegram-clip.mjs";
 import { readPostViaXApi, xApiLimit } from "./lib/x-api.mjs";
 
 const TODAY = new Date().toISOString().slice(0, 10);
@@ -1262,7 +1263,7 @@ function insertCrawledSection(body, sectionMarkdown) {
 function renderArticleSection(tweet, { legacy = false } = {}) {
   const article = tweet.article || {};
   const rawTitle = article.title || tweet.text || "(untitled article)";
-  const title = String(rawTitle).replace(/\s+/g, " ").trim().slice(0, 80) || "(untitled article)";
+  const title = cutTitle(String(rawTitle).replace(/\s+/g, " ").trim()) || "(untitled article)";
   const content = article.content || {};
   let md = draftJsToMarkdown(content, article.media_entities, legacy ? { legacy } : { headingOffset: 3 });
   if (!legacy) {
@@ -1657,7 +1658,7 @@ async function enrichClip(clipPath, vault, dryRun, opts) {
       didBodyFill = true;
       if (!fm.author) bodyFill.author = [`@${tweet.author?.screen_name || ""}`];
       if (isTelegramTitlePlaceholder(fm.title)) {
-        bodyFill.title = ownText.replace(/\s+/g, " ").trim().slice(0, 80);
+        bodyFill.title = cutTitle(ownText.replace(/\s+/g, " ").trim());
       }
     } else if (thinBody) {
       quoteOnlyNoOwnText = true;
@@ -1683,7 +1684,7 @@ async function enrichClip(clipPath, vault, dryRun, opts) {
     didBodyFill = true;
     if (!fm.author) bodyFill.author = [`@${tweet.author?.screen_name || ""}`];
     if (isTelegramTitlePlaceholder(fm.title)) {
-      bodyFill.title = tweet.text.replace(/\s+/g, " ").trim().slice(0, 80);
+      bodyFill.title = cutTitle(tweet.text.replace(/\s+/g, " ").trim());
     }
   }
 

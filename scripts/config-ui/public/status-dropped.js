@@ -1,7 +1,7 @@
 // The Dropped work section of Now: every piece of the audits in one state, with counts, a search and filters.
 import { btn, fmt, list, make, pick, press } from "./status.js";
 import { field } from "./status-breakdown.js";
-import { ageWords, block, more, writtenLine } from "./status-now.js";
+import { ageWords, block, more, noLedger, writtenLine } from "./status-now.js";
 
 const STATES = { nobody: ["Nobody on it", "nobody on it"], working: ["Being worked on", "being worked on"], waits: ["Has an owner and waits", "waits"], part: ["Part on main", "part on main"], main: ["On main", "on main"], letgo: ["Let go", "let go"] };
 const NOTED = { main: "On main with ", letgo: "Let go: " };
@@ -73,7 +73,7 @@ export function droppedBlock(work, ui, go, now) {
     ...(state || q || ui.dw || da ?[make("p", "", shown.length ? `${fmt(shown.length)} ${shown.length === 1 ? "piece matches" : "pieces match"}.` : "No piece matches.")] : []),
   ];
   return block({ id: "pieces", title: "Dropped work", count: open.length, lead: `Every piece worth something in ${audits.length > 1 ? "the audits" : "the audit"} ${audits.map((a) => dated(a, now)).join(", ")}. A piece leaves the open part only when it is on main or let go with a reason. What was let go is closed, not done, and shows under Let go.`,
-    written: [writtenLine(work, "ledger", now), bar, ...said], rows: shown.map(rowOf), all: ui.all, go });
+    written: [...(noLedger(work) ? [] : [writtenLine(work, "ledger", now)]), bar, ...said], rows: shown.map(rowOf), all: ui.all, go });
 }
 
 /** The pieces on no row of the order join its list, unless a search or a ticket filter puts them in their own blocks. */
