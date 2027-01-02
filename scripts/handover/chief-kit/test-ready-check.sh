@@ -13,7 +13,7 @@ set -uo pipefail
 reset_stubs
 rs_home="$tmp/rs-home"; rs_mk="$tmp/rs-mac-keys"; rs_ok="$tmp/rs-ov-keys"; rs_mac="$tmp/rs-mac"
 mkdir -p "$rs_home/.himmel" "$rs_mac" || exit 1
-FL="$HERE/../../cr/claude-floor.mjs"; LAR="$HERE/../../cr/ledger-append.sh"
+FL="$HERE/../claude-floor.mjs"; LAR="$HERE/../../cr/ledger-append.sh"
 export HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_TEST_FIXTURE=1
 rs_st() { printf '{"station":{"id":"%s"},"policy":{}}\n' "$1" > "$rs_home/.himmel/config.json"; }
 rs_st overlord
