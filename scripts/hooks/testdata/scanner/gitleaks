@@ -1,4 +1,5 @@
 #!/bin/sh
 cat >/dev/null
+printf %s "${GITLEAKS_STUB_ERR:-}" >&2
 printf %s "${GITLEAKS_STUB_OUT:-}"
 exit "${GITLEAKS_STUB_RC:-0}"
