@@ -188,7 +188,7 @@ test('the pull request run asks for the models, and only clear makes the job "fo
   const text = readFileSync(join(REPO, '.github/workflows/pr.yml'), 'utf8');
   const job = (name) => text.match(new RegExp(`^  ${name}:\\n(?:(?:    .*)?\\n)+`, 'm'))[0];
   assert.match(job('pick'), /id: models\n +run: node scripts\/qa\/qa-pr-models\.mjs pick --base HEAD\^1 --head HEAD\n/);
-  assert.match(job('model-run'), /\n    if: \$\{\{ needs\.pick\.outputs\.models == 'true' \}\}\n/);
+  assert.match(job('model-run'), /\n    if: \$\{\{ needs\.pick\.outputs\.models == 'true' && github\.event_name != 'merge_group' \}\}\n/);
   assert.match(job('model-run'), /id: run\n +run: node scripts\/qa\/qa-pr-models\.mjs run --base HEAD\^1 --head HEAD --require-box\n/);
   assert.match(job('model-run'), /said: \$\{\{ steps\.run\.outputs\.said \}\}/);
   assert.match(job('models'), /\n    if: \$\{\{ needs\.model-run\.outputs\.said == 'clear' \|\| needs\.model-run\.outputs\.said == 'broken' \|\| needs\.model-run\.outputs\.said == 'old' \}\}\n/);

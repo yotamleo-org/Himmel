@@ -1814,7 +1814,7 @@ if [ -n "$impacted_from_base" ]; then
 ${pr_cap_set}
 "
 fi
-[ "${GITHUB_EVENT_NAME:-}" != pull_request ] || pr_cap_set="$pr_cap_set$only_list_nl"
+case "${GITHUB_EVENT_NAME:-}" in pull_request | merge_group) pr_cap_set="$pr_cap_set$only_list_nl" ;; esac
 if [ -n "$manifest_path" ]; then
   mkdir -p "$(dirname "$manifest_path")"
   if [ "$shard_total" -gt 0 ]; then _mf_shard="$((shard_offset + 1))/$shard_total"; else _mf_shard="1/1"; fi
@@ -3334,7 +3334,7 @@ _suite_account() {
 ${suite_key#"$manifest_root"/}
 "*)
           _cap_alert=0
-          printf 'CAP-FAIL %s (ran %ss, cap %ss, rc=%s) — a pull-request run fails on a suite that its list names or its diff changes or impacts, when it hits its cap twice\n' \
+          printf 'CAP-FAIL %s (ran %ss, cap %ss, rc=%s) — a run of a pull request or a merge queue fails on a suite that its list names or its diff changes or impacts, when it hits its cap twice\n' \
             "$suite" "$dur" "$suite_timeout" "$rc"
           ;;
       esac

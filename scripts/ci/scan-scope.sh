@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # What the scans of a pull request read: its changed files, or the whole tree when a scan's own rules change or the change cannot be worked out.
-# Usage: scan-scope.sh <out dir>, from the top of a checkout of GitHub's merge commit with its parents.
+# Usage: scan-scope.sh <out dir>, from the top of a checkout of GitHub's merge commit with its parents, or of a merge queue's entry, which has one.
 # Prints for GITHUB_OUTPUT: secrets= and shell= all | files | none, packages= true | false. For files, <out dir>/tree is a git repository of the changed files alone.
 set -uo pipefail
 [ "$#" = 1 ] || { echo "usage: scan-scope.sh <out dir>" >&2; exit 2; }
@@ -18,7 +18,7 @@ absent() {
     [ "$?" = 1 ]
 }
 changed_tree() {
-    git rev-parse -q --verify 'HEAD^2^{commit}' > /dev/null \
+    { [ "${GITHUB_EVENT_NAME:-}" = merge_group ] || git rev-parse -q --verify 'HEAD^2^{commit}' > /dev/null; } \
         && git diff --name-only -z --no-renames HEAD^1 HEAD > "$out/touched" \
         && git diff --name-only -z --diff-filter=ACMRT HEAD^1 HEAD > "$out/changed" \
         && git checkout-index -z --stdin --prefix="$tree/" < "$out/changed" \

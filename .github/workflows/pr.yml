@@ -3,6 +3,8 @@ name: Pull request
 on:
   pull_request:
     types: [opened, synchronize, reopened]
+  merge_group:
+    types: [checks_requested]
   workflow_dispatch:
 
 permissions:
@@ -281,6 +283,7 @@ jobs:
           python -m pip install --disable-pip-version-check --require-hashes --only-binary=:all: --target "$RUNNER_TEMP/ruff-pinned" -r "$RUNNER_TEMP/requirements-ruff.txt"
           echo "$RUNNER_TEMP/ruff-pinned/bin" >> "$GITHUB_PATH"
       - name: lints of the changed lines
+        if: ${{ github.event_name != 'merge_group' }}
         run: |
           git rev-parse -q --verify HEAD^2 > /dev/null || { echo "the checkout is not a merge commit, cannot tell the PR's own lines" >&2; exit 2; }
           rev="$(awk '/repo:.*shellcheck-py/ {f=1; next} f && /rev:/ {sub(/^.*rev:[ ]*v?/, ""); print; exit}' .pre-commit-config.yaml)"
@@ -610,7 +613,7 @@ jobs:
   model-run:
     name: "formal models started, answer: see formal models"
     needs: pick
-    if: ${{ needs.pick.outputs.models == 'true' }}
+    if: ${{ needs.pick.outputs.models == 'true' && github.event_name != 'merge_group' }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -667,9 +670,13 @@ jobs:
           echo "formal models: $SAID"
           [ "$SAID" = clear ]
 
+  queue-touched:
+    if: ${{ github.event_name == 'merge_group' }}
+    uses: ./.github/workflows/queue-touched.yml
+
   tests:
     name: tests
-    needs: [pick, part, go, whole-lint, arch-package, program]
+    needs: [pick, part, go, whole-lint, arch-package, program, queue-touched]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     permissions: {}
@@ -688,14 +695,16 @@ jobs:
           PACKAGE: ${{ needs.pick.outputs.arch }}
           PROGRAM: ${{ needs.program.result }}
           DIGESTS: ${{ needs.pick.outputs.program }}
+          QUEUE: ${{ needs.queue-touched.result }}
         run: |
-          echo "pick: $PICK, parts: $PART $PARTS, go: $GO $MODULES, whole lint: $LINT $LINT_TOOLS, arch package: $ARCH $PACKAGE, program: $PROGRAM $DIGESTS"
+          echo "pick: $PICK, parts: $PART $PARTS, go: $GO $MODULES, whole lint: $LINT $LINT_TOOLS, arch package: $ARCH $PACKAGE, program: $PROGRAM $DIGESTS, only in a queue: $QUEUE"
           [ "$PICK" = success ]
           [ "$PART" = success ] || [ "$PART $PARTS" = 'skipped []' ]
           [ "$GO" = success ] || [ "$GO $MODULES" = 'skipped ' ]
           [ "$LINT" = success ] || [ "$LINT $LINT_TOOLS" = 'skipped ' ]
           [ "$ARCH" = success ] || [ "$ARCH $PACKAGE" = 'skipped ' ]
           [ "$PROGRAM" = success ] || [ "$PROGRAM $DIGESTS" = 'skipped ' ]
+          [ "$QUEUE" = success ] || { [ "$QUEUE" = skipped ] && [ "$GITHUB_EVENT_NAME" != merge_group ]; }
 
   started-results:
     name: results of a started run

@@ -120,7 +120,7 @@ got=$(left_to_floor)
 is "and starts the one itself that no part runs" 'scripts/hooks/test-hook-rewrite-integrity.sh '
 if [ "$(job tests | sed -n 's/^    if: //p')" = "\${{ always() }}" ]; then pass "the job tests always runs: GitHub takes a skipped check for a passed one"; else fail "the job tests can be skipped, and GitHub takes that for passed"; fi
 gate=$(job tests | sed -n 's/^          \(\[ .*\)$/\1/p')
-verdict() { PICK=$1 PART=$2 PARTS=$3 GO=${4:-skipped} MODULES=${5:-} ARCH=${6:-skipped} PACKAGE=${7:-} PROGRAM=${8:-skipped} DIGESTS=${9:-} LINT=${10:-skipped} LINT_TOOLS=${11:-} bash -e -c "$gate"; }
+verdict() { PICK=$1 PART=$2 PARTS=$3 GO=${4:-skipped} MODULES=${5:-} ARCH=${6:-skipped} PACKAGE=${7:-} PROGRAM=${8:-skipped} DIGESTS=${9:-} LINT=${10:-skipped} LINT_TOOLS=${11:-} QUEUE=skipped GITHUB_EVENT_NAME=pull_request bash -e -c "$gate"; }
 if verdict success success '["1/1"]' && verdict success skipped '[]' && verdict success skipped '[]' success core; then pass "the job tests is green when all parts are, or nothing is picked"; else fail "the job tests is red without a reason"; fi
 for bad in 'failure skipped []' 'cancelled skipped []' 'success failure ["1/1"]' 'success cancelled ["1/1"]' 'success skipped ["1/1"]' 'success skipped [] failure core' 'success skipped [] cancelled core' 'success skipped [] skipped core'; do
     read -r a b c d e <<< "$bad"

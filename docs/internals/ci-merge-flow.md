@@ -26,11 +26,10 @@ elsewhere: the suite runner in [testing.md](testing.md), what to do when a merge
 
 `merge_group` is the event GitHub sends for an entry of a merge queue. Without a queue it never comes, so these parts do nothing today:
 
-- `ci.yml` runs in full for the entry. Its last job `tests` passes on the verdict of `ci-gate`, and the three scans and `lint` report under their own names.
-- That run leaves the titles out. `lint` of `pr.yml` checks the title before, by the account that opened the pull request: dependabot needs no ticket, another robot or an outside contributor needs the shape only. A commit's author name plays no part. After a title was changed, start that job again.
-- `queue-touched.yml` runs the checks that only some files need, when the entry touches them. `scripts/ci/touched.sh` reads the files of the first three from their own workflows.
+- `pr.yml` runs for the entry as it does for a pull request: it picks the tests of the changed files, but on main plus everything that stands before the entry. So the queue stops two changes that clash, and not a fault whose test nobody picked. The full run on main after the merge finds that one.
+- It leaves out the lints of the change's own lines and the title. The entry's only commit carries the text of the pull request, not its commit messages, and the pull request already passed both. The title is checked by the account that opened it: dependabot needs no ticket, another robot or an outside contributor needs the shape only. After a title was changed, start that job again.
+- `queue-touched.yml` runs the checks that only some files need, when the entry touches them. `scripts/ci/touched.sh` reads those files from the workflows of these checks.
 - `codeowner-review-gate.yml` and `lockfile-release-age.yml` start with their job skipped, which counts as passed: the pull request already passed both.
-- `pr.yml` must not get the event: it compares the two parents of a pull request's merge commit.
 
 A new required check needs the event too. One that never reports fails every merge of the queue.
 
@@ -42,12 +41,10 @@ GitHub lets an entry read only the saved ShellCheck results of main, never those
 
 | Today | In the queue |
 |---|---|
-| `pr.yml` secret-scan, leak-classes, security-scan | `ci.yml`, jobs of the same names, over the whole tree |
-| `pr.yml` lint | `ci.yml` lint over the whole tree. Not again: the lints that compare one change's lines with what was there before, and the title. They depend on the change alone, and it already passed them |
-| `pr.yml` pick, part, tests | `ci.yml`, all tests instead of the picked ones. Not there: the long tests of `full-run-leaves-out.txt`, which run once a day |
-| `pr.yml` go | `queue-touched.yml` core and controlplane. Not there: staticcheck and a change to the Go linters alone (`scripts/lint/staticcheck/`, `scripts/lint/gohygiene/`). Only a pull request runs these, and main does not repeat them after a merge either |
-| `pr.yml` whole-lint | `ci.yml` lint over the whole tree. A pull request runs it only when it raises a lint program or changes its rules |
-| `pr.yml` arch-package, program, model-run, models | `queue-touched.yml` arch-package, program, models |
+| `pr.yml` secret-scan, leak-classes, security-scan | The same jobs. leak-classes reads the whole tree there, the other two the files of the entry |
+| `pr.yml` lint | The same job, its cheap checks of the whole tree. Not again: the lints of the change's own lines and the title, which the pull request already passed |
+| `pr.yml` pick, part, go, whole-lint, arch-package, program, queue-touched, tests | The same jobs. `queue-touched` runs only there |
+| `pr.yml` model-run, models | Not run: they are no required check, so they could not stop an entry. The pull request already showed their answer |
 | `pr.yml` started-results | Not run: it writes the results of the checks that the robot started for its own proposal as commit statuses, because the merge rule does not count a run started with `workflow_dispatch` |
 | `core.yml` plan, race, test, packages, build | `queue-touched.yml` core |
 | `controlplane.yml` controlplane-test | `queue-touched.yml` controlplane |
@@ -58,7 +55,7 @@ GitHub lets an entry read only the saved ShellCheck results of main, never those
 | `lockfile-release-age.yml` started-results | Not run: see `pr.yml` started-results |
 | `socket-scan.yml` scan | Not run: it reads only the packages the change itself adds, and every scan costs quota |
 | `test-record.yml` record, missing | Not run: a pull request runs them only to try the nightly recording after an edit to it |
-| `main-tree-checks.yml` tree-checks | `ci.yml`: its tests are part of the full run |
+| `main-tree-checks.yml` tree-checks | Not run as a whole: an entry runs those of its tests that it picks |
 | `main-full.yml` count | Not run: it only starts `ci.yml` |
 | `lint-results.yml` refill | Not run: it renews what the queue reads, on main |
 | `ci-image.yml` build, digest-bump | Not run: they publish the image from main |

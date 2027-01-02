@@ -14,8 +14,6 @@ on:
         type: choice
         options: [use, ignore]
         default: use
-  merge_group:
-    types: [checks_requested]
 
 permissions:
   contents: read
@@ -186,7 +184,7 @@ jobs:
         run: bash scripts/ci/run-unchecked-mktemp-under-bwk.sh
       - id: commit-lint
         name: Lint commit messages in the PR range
-        if: ${{ !cancelled() && github.event_name != 'merge_group' }}
+        if: ${{ !cancelled() }}
         timeout-minutes: 10
         env:
           TICKET_ID_REQUIRED: '1'
@@ -1957,12 +1955,8 @@ jobs:
           if-no-files-found: ignore
           retention-days: 90
 
-  queue-touched:
-    if: ${{ github.event_name == 'merge_group' }}
-    uses: ./.github/workflows/queue-touched.yml
-
   ci-gate:
-    needs: [bun-suites-result, claude-startup, commit-lint, doc-invariants, git-env-scrub, guardrail-matrices, lanes-and-trust-suites, hook-lib-suites, observability-and-himmelctl-suites, leak-classes, lint, node-suites, other-js-suites, secret-scan, security-scan, shell-unit, bwk-awk-mktemp-gate, ci-quick, jira-cli-smoke, plan, queue-touched]
+    needs: [bun-suites-result, claude-startup, commit-lint, doc-invariants, git-env-scrub, guardrail-matrices, lanes-and-trust-suites, hook-lib-suites, observability-and-himmelctl-suites, leak-classes, lint, node-suites, other-js-suites, secret-scan, security-scan, shell-unit, bwk-awk-mktemp-gate, ci-quick, jira-cli-smoke, plan]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -1972,7 +1966,7 @@ jobs:
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}
           REQUIRED: bun-suites-result claude-startup commit-lint doc-invariants git-env-scrub guardrail-matrices lanes-and-trust-suites hook-lib-suites observability-and-himmelctl-suites leak-classes lint node-suites other-js-suites secret-scan security-scan shell-unit
-          OPTIONAL: bwk-awk-mktemp-gate ci-quick jira-cli-smoke plan queue-touched
+          OPTIONAL: bwk-awk-mktemp-gate ci-quick jira-cli-smoke plan
         run: |
           rc=0
           for job in $REQUIRED $OPTIONAL; do
@@ -1984,19 +1978,6 @@ jobs:
           done
           [ "$rc" != 0 ] || echo "green full run: $GITHUB_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
           exit "$rc"
-
-  tests:
-    name: ${{ github.event_name == 'merge_group' && 'tests' || 'tests (merge queue only)' }}
-    needs: ci-gate
-    if: ${{ always() && github.event_name == 'merge_group' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions: {}
-    steps:
-      - name: The full run is green
-        env:
-          GATE: ${{ needs.ci-gate.result }}
-        run: '[ "$GATE" = success ]'
 
   main-sweep-report:
     needs: ci-gate
