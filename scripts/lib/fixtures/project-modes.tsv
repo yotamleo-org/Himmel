@@ -2,7 +2,7 @@
 # case per line, read by BOTH resolvers so they cannot drift apart:
 # scripts/lib/test-project-mode.sh (project-mode.sh) and
 # scripts/lib/project-mode.test.mjs (project-mode.mjs). Both ALSO walk every
-# origin of forge-origins.tsv (github/bitbucket as listed, none -> local-git).
+# origin of forge-origins.tsv (github as listed, none -> local-git).
 #
 # Columns (TAB-separated):
 #   fn        tracker | forge | forge-guard | pattern | required | phases | env
@@ -67,21 +67,23 @@ forge	NOGIT	-	-	none
 forge	-	-	-	local-git
 forge	https://gitea.example.com/o/r.git	-	-	local-git
 forge	https://gitea.example.com/o/r.git	FORGE=github	-	github
-forge	https://gitea.example.com/o/r.git	-	himmel.forge=bitbucket	bitbucket
+forge	https://gitea.example.com/o/r.git	-	himmel.forge=bitbucket	local-git
+forge	https://bitbucket.org/o/r	FORGE=bitbucket	-	local-git
+forge	https://gitea.example.com/o/r.git	FORGE=bitbucket	himmel.forge=github	github
 forge	-	FORGE=none	-	none
 forge	-	-	himmel.forge=none	EXIT2
 forge	-	FORGE=gitlab	-	EXIT2
 forge	-	-	himmel.forge=gitlab	EXIT2
-forge	https://github.com/o/r	FORGE=bitbucket	-	bitbucket
+forge	https://github.com/o/r	FORGE=bitbucket	-	github
 forge	https://github.com/o/r	-	himmel.forge=github	github
-# --- I8: local-git is never selected on a github.com / bitbucket.org origin
+# --- I8: local-git is never selected on a github.com origin
 forge	https://github.com/o/r	FORGE=local-git	-	EXIT2
 forge	https://github.com/o/r	-	himmel.forge=local-git	EXIT2
-forge	https://bitbucket.org/o/r	FORGE=local-git	-	EXIT2
-forge	https://bitbucket.org/o/r	-	himmel.forge=local-git	EXIT2
+forge	https://bitbucket.org/o/r	FORGE=local-git	-	local-git
+forge	https://bitbucket.org/o/r	-	himmel.forge=local-git	local-git
 # --- I8: --for-guard reads detection only; env and git config never steer it
 forge-guard	https://github.com/o/r	FORGE=local-git	-	github
-forge-guard	https://bitbucket.org/o/r	-	himmel.forge=local-git	bitbucket
+forge-guard	https://bitbucket.org/o/r	-	himmel.forge=local-git	local-git
 forge-guard	NOGIT	FORGE=github	-	none
 forge-guard	-	-	himmel.forge=none	local-git
 forge-guard	-	-	himmel.forge=github	local-git
@@ -97,6 +99,6 @@ forge-guard	https://gitea.example.com/o/r.git	FORGE=github	-	local-git
 forge-guard	https://gitea.example.com/o/r.git	FORGE=bitbucket	-	local-git
 # --- phase sets by forge (spec section 4)
 phases	https://github.com/o/r	-	-	LIVE PR-OPEN CI READY GO MERGED WRAPPED
-phases	https://bitbucket.org/o/r	-	-	LIVE PR-OPEN CI READY GO MERGED WRAPPED
+phases	https://bitbucket.org/o/r	-	-	LIVE READY GO MERGED WRAPPED
 phases	-	-	-	LIVE READY GO MERGED WRAPPED
 phases	NOGIT	-	-	LIVE READY WRAPPED
