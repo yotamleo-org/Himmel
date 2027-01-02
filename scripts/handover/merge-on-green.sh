@@ -345,7 +345,7 @@ if [ "$_mog_wrap" = 1 ]; then
         fi
         trap - TERM INT HUP
         if [ "$_mog_rc" -eq 0 ]; then
-            _mog_pat='merged PR #|already merged|MAIN-RED advisory|^LEAK|DRYRUN|dry-run|nothing to merge|no PR'
+            _mog_pat='merged PR #|MAIN-RED advisory|^LEAK|DRYRUN|dry-run|nothing to merge|no PR'
             _mog_max=9
         else
             _mog_pat='^merge-on-green: |^check-ci: |MERGE-BLOCKED|REFUSED|INDETERMINATE|FAILED|failing'
