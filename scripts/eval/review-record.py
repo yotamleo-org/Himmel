@@ -114,6 +114,7 @@ def findings(text):
         elif ITEM.match(line):
             found.append({"file": None, "line": None, "text": line.strip()})
     if said:
+        found.sort(key=lambda f: not f["file"])  # a list line without a place may be only a note
         return found[:sum(said)] if found or not sum(said) else None
     if empty and not any(f["file"] for f in found):
         return []
@@ -198,10 +199,11 @@ def changed(old, new):
 
 
 def same(a, b):
-    """The same finding at the same place: a repair often brings a new one there, so half of the words must come back."""
+    """The same finding at the same place: a repair often brings a new one there, so half of the words must come back, those
+    of the file's name not counted."""
     if a["file"] != b["file"] or abs(a["line"] - b["line"]) > NEAR:
         return False
-    one, two = (set(re.findall(r"[a-z_]{4,}", re.sub(r"\(/[^)]*\)", "", f["text"].lower()))) for f in (a, b))
+    one, two = (set(re.findall(r"[a-z_]{4,}", re.sub(r"\S*(?:/|:\d)\S*", "", f["text"].lower()))) for f in (a, b))
     return 2 * len(one & two) >= min(len(one), len(two))
 
 

@@ -11,7 +11,7 @@ is() { if [ "$2" = "$3" ]; then echo "ok - $1"; else echo "FAIL - $1: [$2] is no
 export HOME="$T/home" T3CODE_HOME="$T/t3" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid
 W="$T/repo" DB="$T/t3/userdata/statev2.sqlite" REC="$HOME/.himmel/state/review-record.jsonl"
-mkdir -p "$HOME" "$W/scripts/eval" "$W/src"
+mkdir -p "$HOME" "$W/scripts/eval" "$W/src/number/start"
 cp "$HERE/review-record.py" "$W/scripts/eval/" || exit 1
 run() { python3 -I "$W/scripts/eval/review-record.py" "$@" 2>&1; }
 
@@ -19,9 +19,9 @@ is "without T3 Code nothing is written" "$(run update) $(ls "$REC" 2>/dev/null)"
 
 commit() { git -C "$W" add -A && git -C "$W" commit -q -m "$1" && git -C "$W" rev-parse HEAD; }
 git -C "$W" init -q -b main || exit 1
-seq 1 40 > "$W/src/a.txt"; seq 1 40 > "$W/src/b.txt"
+seq 1 40 > "$W/src/a.txt"; seq 1 40 > "$W/src/b.txt"; seq 1 40 > "$W/src/number/start/letter.txt"
 ONE="$(commit one)" || exit 1
-sed 's/^20$/twenty/' "$W/src/a.txt" > "$T/a" && cp "$T/a" "$W/src/a.txt"
+sed 's/^20$/twenty/' "$W/src/a.txt" > "$T/a" && cp "$T/a" "$W/src/a.txt" && cp "$T/a" "$W/src/number/start/letter.txt"
 TWO="$(commit two)" || exit 1
 
 mkdir -p "$T/t3/userdata"
@@ -55,8 +55,8 @@ thread("j2", "Judge again", "claude-1", (f"Judge {two}", "1. The proof cannot fa
 thread("j3", "Judge: proven", "claude-1", (f"Judge {one}", f"- step one: done in src/a.txt:20\n- src/b.txt:3 shows it\n{one} judge: none"))
 thread("j4", "Judge: named again", "claude-1", (f"Judge {one}", f"src/a.txt:20: still wrong\n{one} judge: 1 findings"),
        (f"Repaired in {two}", f"src/a.txt:20: still wrong\n{two} judge: 1 findings"), builder="b3")
-thread("j5", "Judge: a new fault there", "claude-1", (f"Judge {one}", f"src/a.txt:20: number missing here\n{one} judge: 1 findings"),
-       (f"Repaired in {two}", f"src/a.txt:20: should start with capital letter\n{two} judge: 1 findings"), builder="b4")
+thread("j5", "Judge: a new fault there", "claude-1", (f"Judge {one}", f"- I read the change\nsrc/number/start/letter.txt:20: nothing said here\n{one} judge: 1 findings"),
+       (f"Repaired in {two}", f"src/number/start/letter.txt:20: wrong capital\n{two} judge: 1 findings"), builder="b4")
 thread("g1", "Guard reader: a change", "gpt-1", (f"Read {two}", "src/a.txt:20: a gap"), builder="b2")
 thread("r2", "reader: stopped", "gpt-1", (f"Read {two}", "I will read the change now."), builder="b2")
 thread("r3", "reader: odd places", "gpt-1", (f"Read {one}", "../a/b.txt:3: outside\nsrc/b.txt:20: lost line"), (f"Repaired in {two}", "I look at src/b.txt:3 first."), builder="b5")
@@ -75,7 +75,7 @@ is "a finding without a place is said to have none" "$(came j2)" "judge, claude-
 is "places named as proof above a closing none are no findings" "$(came j3)" "judge, claude-1, none"
 is "a changed place that is named again is not repaired" "$(came j4)" "judge, claude-1, findings, src/a.txt:20 not repaired
 judge, claude-1, findings, src/a.txt:20 unknown"
-is "a new fault at the repaired place is another finding" "$(came j5 | head -n 1)" "judge, claude-1, findings, src/a.txt:20 repaired"
+is "a note is no finding, and a new fault at the repaired place is another one" "$(came j5 | head -n 1)" "judge, claude-1, findings, src/number/start/letter.txt:20 repaired"
 is "without a newer look it stays unknown" "$(came g1)" "guard reader, gpt-1, findings, src/a.txt:20 unknown"
 is "an answer that cannot be read is counted as such" "$(came r2)" "reader, gpt-1, unreadable"
 is "a place outside the repository stops nothing, a work note with a place is no finding" "$(came r3)" \
