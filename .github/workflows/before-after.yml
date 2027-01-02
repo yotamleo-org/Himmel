@@ -1,0 +1,63 @@
+name: before-after
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, edited]
+  merge_group:
+    types: [checks_requested]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  before-after:
+    if: github.event.repository.fork == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Get the tool
+        id: tool
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository_owner }}/before-after
+          ref: 7f2a667d0f296ed6ff541c2340af6e08f201ca29
+          path: .before-after
+          persist-credentials: false
+      - name: Is a before and after attached (reports only, never red)
+        if: steps.tool.outcome == 'success'
+        continue-on-error: true
+        uses: ./.before-after
+        with:
+          paths: |
+            site/**
+            scripts/**/*.html
+            scripts/**/*.css
+            scripts/**/*.tsx
+            scripts/**/*.ts
+            scripts/**/*.js
+            scripts/**/*.mjs
+            scripts/**/*.cjs
+            scripts/**/*.py
+            scripts/**/*.sh
+            marketplace/**/*.ts
+            marketplace/**/*.js
+            marketplace/**/*.mjs
+            marketplace/**/*.cjs
+            marketplace/**/*.py
+            marketplace/**/*.sh
+            core/**/*.go
+            controlplane/**/*.go
+            scripts/**/*.go
+            plugins/**/*.mjs
+            templates/**/*.sh
+            !**/test-*
+            !**/test_*
+            !**/*.test.*
+            !**/*_test.go
+            !**/tests/**
+            !**/test/**
+            !**/fixtures/**
+            !**/testdata/**
+            !scripts/evidence/drivers/**
