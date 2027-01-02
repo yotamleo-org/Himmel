@@ -1553,6 +1553,12 @@ sync_tmp_reap() {
     case "$rc" in
         0) ;;
         2) STATUS_tmp_reap="skipped"; DETAIL_tmp_reap="$(_last_line_trimmed "$out")"; return 0 ;;
+        4)
+            if [[ "$out" == *"crontab install failed"* ]]; then
+                STATUS_tmp_reap="skipped"; DETAIL_tmp_reap="the crontab write was refused or got no answer; the next update tries again"
+                return 0
+            fi
+            STATUS_tmp_reap="failed"; DETAIL_tmp_reap="see the report above"; return 1 ;;
         *) STATUS_tmp_reap="failed"; DETAIL_tmp_reap="see the report above"; return 1 ;;
     esac
     case "$out" in

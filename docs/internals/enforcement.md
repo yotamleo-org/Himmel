@@ -1755,8 +1755,7 @@ the DETECTION half. `block-edit-on-main.sh` above only fires on
 `sed -i`, a python heredoc) reaches the primary checkout unfenced; this hook
 closes that gap by denying a Bash command whose TARGET path resolves into a
 protected checkout (a repo's primary checkout, per the same git-dir ==
-git-common-dir discriminator `block-edit-on-main.sh` and
-`block-edit-live-settings.sh` use) rather than the worktree the session is
+git-common-dir discriminator `block-edit-on-main.sh` uses) rather than the worktree the session is
 scoped to.
 
 **Git subcommands aimed at a protected checkout.** A git
@@ -2018,50 +2017,55 @@ same. For `cp` specifically it is deliberately NOT applied: real `cp -T`
 against a directory-shaped destination refuses (rc=1) and writes nothing, so
 treating it as a mode-flip would be a pure false positive.
 
-### `block-edit-live-settings.sh` — live-settings write guard
+### The live Claude settings — two deny lines
 
-Fires on Edit/Write/MultiEdit/NotebookEdit, plus a textual Bash
-arm (below). Denies a write to a LIVE settings file — basename
-`settings.json` or `settings.local.json` with an immediate `.claude` parent —
-when EITHER it sits under `$HOME/.claude/` (the operator's user-scope live
-config) OR its repo is the PRIMARY checkout: `git rev-parse --git-dir` and
-`--git-common-dir`, both resolved to absolute paths, are EQUAL. A linked
-worktree's git-dir lives under the primary's `.git/worktrees/<name>` and so
-differs from git-common-dir — always allowed there.
+No program guards the live settings. Two lines under `permissions.deny` in
+`.claude/settings.json` name the two files that count at once, and nothing wider:
 
-**Replaces the two `Edit(**/.claude/settings.json)` /
-`Edit(**/.claude/settings.local.json)` `permissions.deny` rules.** A plain
-glob-deny rule cannot distinguish the primary checkout from a linked
-worktree — gitignore-style glob semantics match at any depth, and the rule
-is not scoped to which working directory the session is actually in — so it
-also blocked a worker from editing the WORKTREE COPY of settings.json, a
-harmless edit that only takes effect after that worker's PR is reviewed, merged,
-and the operator relaunches. The discriminator is **git-dir ==
-git-common-dir: protection follows repo layout, not machine paths.** A
-second full clone of the repo elsewhere on disk has the same layout and is
-therefore ALSO denied; a linked worktree is not.
+- `Edit(~/.claude/settings.json)`, the settings of the user;
+- `Edit(~/Documents/github/himmel/.claude/settings.json)`, the settings of the
+  main checkout. The line has effect only when the checkout is in that folder, the
+  one that `permissions.additionalDirectories` names too.
 
-**Workflow implication:** because a worker can now edit its own worktree's
-settings.json, a hook-wiring change (the "three places" rule in
-`scripts/hooks/CLAUDE.md`: script + `wire-hook-bash.mjs`'s
-`EXPECTED_SCRIPT_ORDER` + `.claude/settings.json`) rides the OWNING WORKER's own
-PR — the operator no longer hand-edits `.claude/settings.json` inside each
-worker's worktree for every hook-wiring change.
+Claude Code refuses its edit tools on them, and a redirect, `tee`, `cp` or `sed -i`
+that names the file, with permission prompts on or off. The copy in a worktree matches neither line, so a change of the
+settings is made there and comes in through a pull request.
+`scripts/guardrails/test-live-settings-lines.sh` holds both sides.
 
-The **live harness registry** is fenced the same way: a file-tool or Bash write
-under the `scripts/harnesses/` of the primary checkout the running hook belongs
-to is refused (found from the hook's own `.git`, so a worktree session is held
-to it too); a worktree's own copy stays editable.
+What the lines do not stop: a command whose program opens the file itself, for
+example `python3` or `node`, and the `settings.local.json` beside each file.
+Nothing on this computer stops those; a change of the repository's file is seen
+only when it reaches a pull request. Two more places that the old check covered are open
+too: the session registry `~/.claude/sessions/`, whose titles `session-name.sh` trusts
+for a chief's name, and `scripts/harnesses/` of the main checkout. The lines bind Claude Code alone. Codex,
+Antigravity and Grok Build keep such rules in settings of their own, and Himmel
+sets none there for these two files.
+
+### `block-read-secrets.sh` — pre-read guard
+
+Fires on Bash/Read/Grep. Refuses any tool call that would
+print or grep the contents of a secret file (`.env`, `.env.*`,
+`.envrc`, `id_rsa`, `id_ed25519`, `*.pem`, `*.key`, `*.p12`, `*.pfx`,
+`credentials.json`, `secrets.y[a]ml`, the API-credit account files
+`key-<letter>.env`, and gcloud's `adc.json`,
+`application_default_credentials.json`, `credentials.db` and
+`access_tokens.db`). It also refuses everything under `~/.config/gcloud`, any
+`legacy_credentials/` directory wherever it sits, `api-credit*/key-*.env` and
+the three API-credit state directories themselves (their json files stay
+readable by name), and the gcloud commands that print a token
+(`print-access-token`, `print-identity-token`, `config config-helper`).
+Bypass: `READ_SECRETS_OK=1`.
 
 `block-read-secrets.sh` takes each harness's login-token paths from the
-`token_paths` of those descriptors, and refuses every call it is matched on
-while the registry does not load (`READ_SECRETS_OK=1` in the launching shell is
-the operator route). The codex and gemini token paths and
-T3's `userdata/providers/` token rule also stay in the hook, so no descriptor
-edit unfences them. When `CODEX_HOME` is set where the hook runs, the
-`auth.json` in that folder counts as a token path too, and so does one that lies
-next to a `config.toml`, an `installation_id`, an `auth.json.lock` or a
-`sessions` folder: that is a Codex home, whatever its name is.
+`token_paths` of the harness registry (`scripts/harnesses/*.json`), and refuses
+every call it is matched on while the registry does not load
+(`READ_SECRETS_OK=1` in the launching shell is the operator route). The codex
+and gemini token paths and T3's `userdata/providers/` token rule also stay in
+the hook, so no descriptor edit unfences them. When `CODEX_HOME` is set where
+the hook runs, the `auth.json` in that folder counts as a token path too, and
+so does one that lies next to a `config.toml`, an `installation_id`, an
+`auth.json.lock` or a `sessions` folder: that is a Codex home, whatever its
+name is.
 
 A command that reads the files of a folder is refused when such a token lies in
 that folder or further down: the Grep tool, `grep -r`, `rg`, `ag`, `git grep`
@@ -2079,226 +2083,6 @@ match the token, and `-maxdepth`; and a search from further up that skips hidden
 folders, which `rg` and `ag` do by themselves and `grep` does with
 `--exclude-dir='.*'`. Names from a command substitution or a read loop, and
 programs that copy or pack a whole folder, are not judged this way.
-
-**`env -S` text.** The Bash arm decodes GNU `env -S` escapes
-(`\c \f \n \r \t \v \# \$ \_ \\ \' \"`, `${NAME}`) and judges the decoded
-words. Anything it does not fully model stays denied: an unknown escape, `\c`,
-an unterminated quote, a `${...}` beyond a plain name, a nested `env`. Because
-env splices the decoded words back into its own argv and getopt re-parses
-them, a first word (decoded or plain) that is an env option (`-S`, `-C`, `-i`,
-`-u`, `--split-string`) or a `NAME=VALUE` assignment is also denied by shape,
-with no attempt to model env's options inside `-S` text. The `-S` text is
-reached after env's own `-a`/`--argv0`/`--unset`/`--chdir` argument as well,
-including any unique prefix of those long options (`--argv`, `--un`, `--ch`).
-`-S` text followed by further operands in the same command is denied too: env
-appends them to the split words, so the text alone is not the command. This
-over-denies the `PYTHONPATH=...` example in GNU's manual on purpose. A text
-decoder cannot close this class; the structural upgrade would
-deny live-settings writes by effect, not by command text.
-
-**The Bash arm is textual and blunt.** It does not parse commands. It fires when the
-command text names `settings.json`/`settings.local.json` (rule 1, any verb)
-or names a `.claude` directory together with a copy/extract/checkout-shaped
-verb (`cp`/`mv`/`install`/`rsync`/`ln`/`dd`/`tee`/`truncate`/`tar`/`gtar`/`bsdtar`/
-`unzip`/`checkout`/`restore`) or `-t`/`--target-directory` (rule 2). A
-`.claude/worktrees/<name>` mention (every linked worktree's own container
-path) is stripped before this match, so an ordinary cross-worktree
-`-C <other-worktree>` reference does not count — unless `..` appears
-anywhere in the text, since the hook never resolves `..` and a
-`worktrees/../` (or deeper) climb can reach back into the primary's own
-`.claude`, so the strip is skipped and the mention stays visible. tar/unzip
-additionally exclude their own CREATE/LIST/TEST/verbose-list modes, and
-`checkout`/`restore` additionally require a `git` word — both checked
-against only the shell SEGMENT containing the verb (split on `;`, `&`, `|`,
-`#`, mirroring how a shell itself separates commands), not the whole
-command text, so a chained or commented trailing token cannot spoof the
-mode check and an unrelated later `git` cannot turn a plain
-`checkout.md` read into a match. The arm judges EVERY segment holding a
-tar/unzip/`checkout`/`restore` word, each by that word's own first argument
-(tar case-insensitively), from the shared tokenizer below — so a harmless
-first segment can no longer vouch for a later extraction. It then denies when the
-mention is live: the cwd is a primary checkout or is in no repo at all; the
-text names the primary root or `$HOME`'s `.claude` (`<home>/.claude`,
-`$HOME/.claude`, `${HOME}/.claude`, `~/.claude`, `~user/.claude`, with or
-without a trailing `/`); the command contains `..` anywhere; or it contains a
-`cd`/`pushd`/`popd` word or a case-sensitive `-C`/`--chdir` word (`git -C`,
-`make -C`, `env -C`). The worktree-relative exemption is judged against the
-PreToolUse cwd, and a `..` climb or a directory change in the same command
-moves the real target: from `<primary>/.claude/worktrees/<wt>`,
-`../../settings.json` is the primary's file, whatever the verb. Rule 1 lets through a bare
-read (`cat`/`head`/`tail`/`grep`/`rg`/`diff`/`wc`/`less`/`jq`/`git
-diff|show|log|status|blame`) that has no chaining, pipe or redirect.
-
-**Three narrower checks, judged before the text rules above and each
-independent of `mentions_settings`/`dir_dest`.** (1) When the
-PreToolUse cwd is itself inside a linked worktree's own container path
-(`<primary>/.claude/worktrees/<name>/…`), every write-destination word
-containing `..` is resolved LEXICALLY against that cwd (collapsing `.`/`..`
-as plain text, no filesystem access) — landing on the primary's `.claude`
-itself, or anywhere under it outside `worktrees/`, denies, even though the
-text names neither `.claude` nor `settings` (a bare `cp -r x/. ../..` from
-the worktree). (2) An unquoted `{…,…}` brace group in the text denies
-outright — braces are never expanded — when the text names `settings.json`
-or `settings.local.json` (any command, so `sed -i` and `perl -pi` count), or,
-under a write verb, when `dir_dest` already matched or the cwd is a nested
-worktree; this catches a brace group hiding a `..` climb from every check
-above, none of which expand braces (`tee .{,.}/.{,.}/settings.json`). From a
-nested worktree, a writer that is not a recognised verb is also denied on ONE
-word that is a path (has a `/`) holding a brace group that could spell a `..`
-(a literal `..`, a `.` inside an alternative, or a `.` beside an empty
-alternative), whatever its leaf spells (`.{,.}/.{,.}/sett{ings,x}.json`) —
-judged per word, never on the whole text. (3)
-Every write-destination word — every word of a write-verb command, and only
-the redirect targets (`>`, `>>`, `&>`, `>|`) of any other command — that names a path EXISTING on disk, OR that is
-itself a symlink even if DANGLING (review round 3, codex-1: `-e` follows a
-symlink and reports false when its target does not exist yet, e.g. a live
-settings.json that has not been created — `-L` is a second stat-family
-builtin, no extra subprocess, and catches the symlink itself so `canon()`
-still resolves where it points), is resolved with `canon()` (the same
-`realpath -m`-or-Python `resolve()` this hook already uses, which follows
-symlinks); a destination that already exists (or exists as a symlink) and
-resolves to a live settings file, or to the primary checkout's or `$HOME`'s
-`.claude/` DIRECTORY ITSELF outside `worktrees/` whatever the operand is
-called (a symlinked directory such as `cp -r x/. dlink`),
-denies even though the text is otherwise silent — the resolved directory is
-judged as if `settings.json` were written inside it. A path merely DEEPER
-under `.claude/` (`.claude/logs/x.log`) is not judged by that rule: it cannot
-become the live settings file. Glued forms are judged too (I4): `of=<path>`,
-`-t<dir>`, `-rt<dir>` and `--target-directory=<dir>` — and any abbreviation
-GNU getopt accepts (`--target=<dir>`, `--targ=<dir>`) — are each checked as
-spelled and with the value stripped out. This is the one place the hook reads
-the filesystem, and only for destination operands. When
-the word's leaf case-folds to `settings.json`/`settings.local.json` but the
-full path does not exist yet, the check also fires on the PARENT directory
-existing (review round 2, codex-2): `canon()` already resolves a missing final
-component safely, so a not-yet-existing settings file reached through a
-pre-existing symlinked parent that escapes into the primary's `.claude/`
-denies too. The leaf-name gate keeps this scoped rather than firing on every
-scanned word's parent (almost always true, since the parent is often just the
-cwd) — `check_target`'s own `canon()` call is a subprocess, and a padded or
-heredoc command can carry thousands of words (the J1242 timing tests).
-Checks (1) and (3) walk the tokenizer's own `ST_W[]` words (quotes/escapes
-removed, internal spaces preserved) when it vouched for the command, so a
-quoted destination with a space stays one operand; only a command the
-tokenizer could not model falls back to a plain whitespace split, same as
-every other `TOK=0` fallback in this file.
-
-**The Bash arm tokenizes.** A Bash command is split
-by a quote-aware, segment-wise tokenizer — canonical in
-`scripts/hooks/lib/shell-tokenize.sh`, inlined byte-for-byte into this hook
-(hook-integrity pins launched hooks, not sourced
-libs, so it does not source it; `scripts/hooks/test-shell-tokenize.sh` fails on
-drift and its `--sync` mode rewrites the copy). A quoted `|`, `;` or `>` is
-data, and `2>&1` is a redirect. Rule 1 then allows a chain (`;`, `&&`, `||`,
-`|`, newline) in which every segment is an assignment or one allowlisted read,
-and denies on a substitution, subshell, background `&`, `tee`, `<>`, an output
-redirect other than `/dev/null` or an fd dup, an exported or sensitive
-assignment name, a `$`/glob command word (any `$`/glob word for
-`less`/`git`/`rg`/`sed`), `sed -i`/`-f`/`w`/`e` or a second sed command,
-`rg --pre`, or `less +…`. A command the tokenizer does not model (a heredoc,
-`$'…'`, `case`, an unterminated quote) falls back to the text rules above, and
-the tar/unzip/checkout mode checks fail closed on it.
-
-**A saved note is plain text when its targets are written out.** When every
-command is `cat` or `tee` and one of them reads a heredoc, the guard drops the
-heredoc text before it judges the command, so the note may name a settings
-file. Each target (every `tee` word, every `>` and `>>` of both) must be written
-out in the command: no variable other than `$HOME` or a leading `$PWD` (read as
-`.`), no substitution, no wildcard, and no path under `/dev/` or `/proc/`. A
-note that fails only on a target is judged as a whole command, and if that
-refuses it the refusal says the target must be written out. The
-text itself must hold no expansion and no backslash. A commit message in a
-quoted heredoc is read the same way. Every other command is judged as a whole,
-its heredoc text included. A `>` target under `$HOME`, `~` or `$PWD` counts as
-written out only if the note does not name that variable itself; a `tee` target does
-either way.
-
-Word boundaries around the verbs and around `cd` are the **complement of a
-word character**, not a list of shell metacharacters. An enumerated class
-missed `(`, `\`, `"` and `'` in successive review rounds. The complement
-covers any metacharacter without listing it, and a verb inside a word
-(`add`, `scp`) does not match. Quotes and backslashes are deleted from the
-command text first, because the shell drops them inside a word (`c\p`,
-`c""p` and `settings.js\on` spell what they name). A line continuation
-(backslash-newline) is removed as a pair. Then `//` and `/./` are collapsed to `/`. A linked worktree's own absolute
-root, with its trailing `/`, is blanked out before the primary-root match, so
-a nested worktree can write its own settings.
-
-ANSI-C quoting (`$'\x2e\x2e'`, `settings$'\x2e'json`) can spell any byte, so
-it is not decoded. Any `$'` in a command that also contains the substring
-`settings` or `claude` counts as a live settings mention, whatever the cwd.
-Line continuations are joined before this check, because bash joins
-`$\<newline>'` into `$'` before it reads words.
-
-**Accepted false denies** (each has a test row): a harmless `cd` plus a
-worktree-settings mention; any `..` beside a worktree-settings mention
-(`cp ../notes.txt .claude/settings.json`); any `$'` beside a `settings` or
-`claude` substring, even for the worktree's own copy; a heredoc whose
-text names `settings.json` in any command but such a saved note or commit message;
-and a worktree's own
-`tar -x -C .claude` extraction — tar's `-C` flag shares its
-spelling with the `cd`/`git -C` directory-move signal, which cannot tell
-tar's self-targeting `-C .claude` apart from an unrelated cwd shift.
-
-**Known residuals** — the hook matches text, so it misses a write whose text
-does not name the file or its directory in a form above:
-
-- a command that names neither `settings.json` nor a `.claude` directory
-  but writes one anyway: a directory copy whose source holds the file.
-  (`tar -C … -x`, `unzip -d` and `git checkout <ref> -- .claude` — when they
-  DO name `.claude` in the text, as in the extraction-tool probes — are now
-  caught: `tar`/`gtar`/`bsdtar`/`unzip`/`checkout`/`restore` are recognized
-  verbs, gated by tar's own create/list-mode and by `checkout`/`restore`
-  needing a `git` word somewhere in the text.);
-- an extraction tool other than tar/unzip: `python -m zipfile`,
-  `python3 -m tarfile`, `cpio`, `7z` (the fix stayed scoped to
-  the named probes' tools rather than enumerating every archive utility);
-- a directory change by another spelling: `find … -exec`, or a directory
-  flag with another name (`tar --directory` now IS caught, since the verb
-  match no longer depends on which directory flag it uses — only
-  `find … -exec` remains open here);
-- a `.claude` mention spelled with a shell glob the hook's own trailing
-  boundary does not accept (`.claude*`, `.clau?e`) — the shell has not
-  expanded it (this is static command TEXT, not a runtime-built name, unlike
-  the next bullet), but the boundary character class stops at the glob
-  metacharacter;
-- a name built at run time: variables (including `${var@E}` escape
-  expansion), `$(…)` and backtick substitution, `printf %b`, and an
-  EXPANDED glob (the shell resolves it before the hook ever sees the
-  literal text);
-- an ANSI-C word that escapes the `settings` or `claude` letters themselves
-  (`$'\x73ettings.json'`);
-- a symlink the command itself creates and then writes through in the same
-  invocation (a pre-existing symlink destination — file or directory — is
-  resolved and caught, but the
-  destination-existence check runs at PreToolUse, before the command's own
-  `ln` would have created it);
-- a writer outside the verb list whose command does not name `settings.json`
-  and has no redirect (`sed -i`, `perl -pi`, `awk -i inplace`, `sponge`, `ed`,
-  `vim`, `python3 -c`, `node -e` and `git config -f` on a symlink operand):
-  only write-verb operands and redirect targets are scanned for symlink
-  resolution;
-- an absolute path into a second clone of the repo, other than this
-  session's own primary checkout.
-
-Bypass:
-`EDIT_LIVE_SETTINGS_OK=1` (launching shell only, same convention as
-`EDIT_ON_MAIN_OK`).
-
-### `block-read-secrets.sh` — pre-read guard
-
-Fires on Bash/Read/Grep. Refuses any tool call that would
-print or grep the contents of a secret file (`.env`, `.env.*`,
-`.envrc`, `id_rsa`, `id_ed25519`, `*.pem`, `*.key`, `*.p12`, `*.pfx`,
-`credentials.json`, `secrets.y[a]ml`, the API-credit account files
-`key-<letter>.env`, and gcloud's `adc.json`,
-`application_default_credentials.json`, `credentials.db` and
-`access_tokens.db`). It also refuses everything under `~/.config/gcloud`, any
-`legacy_credentials/` directory wherever it sits, `api-credit*/key-*.env` and
-the three API-credit state directories themselves (their json files stay
-readable by name), and the gcloud commands that print a token
-(`print-access-token`, `print-identity-token`, `config config-helper`).
-Bypass: `READ_SECRETS_OK=1`.
 
 **Environment dumps.** Two GitHub tokens
 reached 33 and 29 transcripts through shapes this guard did not know. It now
@@ -2943,26 +2727,14 @@ and narrowing parts), messages to old threads, chief titles,
   trust-path GO and `merge-on-green.sh` sit on the shell route, which a T3 tool
   call skips, so the deny names that route: `worker-pr-open.sh` or `gh pr create`
   then `link_pull_request`, `gh pr review`, and for a merge the worker's READY to
-  its chief or the chief's `bash scripts/handover/merge-on-green.sh <pr> --go
-  <GO file>` from the worktree root. The refusal row's title is the tool name.
+  its chief; GitHub merges a himmel change once its checks are green. The refusal row's title is the tool name.
   Section "Pull-request tools" of the [T3 tool call rules](t3-tool-call-rules.md#pull-request-tools)
   has the route and its limits.
 
-The two files these rules protect have their own fence in
-`block-edit-live-settings.sh` (same `EDIT_LIVE_SETTINGS_OK` bypass; reads stay
-allowed). T3's settings file, `${T3CODE_HOME:-$HOME/.t3}/userdata/settings.json`,
-holds the instances and their variables: a file-tool or Bash write to it is
-refused from any cwd, and so is a write verb whose destination is T3's home or
-`userdata` directory itself. The one agent-run writer of that file is
-`bash scripts/himmel-update.sh --only t3_providers` (also the last advisory step
-of a full update): the hook sees only that line, which names no T3 path, so it
-needs no allow; the generator it starts (`scripts/t3/provider-instances.sh`) run
-directly on the file stays refused. Claude Code's session registry,
-`${CLAUDE_CONFIG_DIR:-$HOME/.claude}/sessions/`, holds the T3 thread title
-`session-name.sh` trusts as a chief name: a file-tool or Bash write into it, or
-onto the directory itself, is refused too. Only the registry under the Claude
-home counts; a repo's own `.claude/sessions` is not touched. T3 worktrees
-under `~/.t3/worktrees/` stay ordinary worktrees.
+No program guards T3's settings file,
+`${T3CODE_HOME:-$HOME/.t3}/userdata/settings.json`, against a write by a file tool or a
+command. Change it with `bash scripts/himmel-update.sh --only t3_providers`, which is also the
+last advisory step of a full update.
 
 Each other deny is one line of kind `refusal` (time, host, rule, instance, thread title, never
 a settings value) in `~/.himmel/state/guard-refusals.jsonl`, or the file
@@ -3291,7 +3063,7 @@ mergeability poll, so machines without the plugin hook still get the gate on
 that path (a block there exits `pr-merge.sh` with code 5, distinct from a
 real `gh pr merge` failure's code 4).
 
-The hook also asks for a valid chief GO at the head of a himmel pull request, in every session, and the merge must pin that head. `for_himmel`, the same rule as in `merge-on-green.sh`, decides what counts as himmel; the refusal names `go.sh` and `merge-on-green.sh`. A pull request of another repository needs a GO only from a chief-spawned worker.
+The hook also asks for a valid chief GO at the head of a himmel pull request, in every session, and the merge must pin that head. `for_himmel`, the same rule as in `merge-on-green.sh`, decides what counts as himmel; the refusal says that GitHub merges such a change. A pull request of another repository needs a GO only from a chief-spawned worker.
 
 Every GitHub read the hook makes goes through its shadow `gh` function (`scripts/hooks/block-unresolved-cr-merge.sh`), which calls `gh_read` (`scripts/lib/gh-read.sh`): bounded 10 s inside a 45 s hook budget, a timeout kills the process tree and refuses the merge.
 
@@ -5703,12 +5475,12 @@ unavailable` (an outage, no verdict) and 105 are verdicts. Grouped by command sh
 
 | Shape (verdict rows, 7 days) | Decision | Why |
 |---|---|---|
-| `merge-on-green.sh … --go <file>` (9, tag `Merge Without Review`) | **allowed**: exact rule and one `autoMode.allow` entry | The script itself refuses unless the GO file `go.sh` wrote matches the PR head, so a valid GO already is the review. A worker was stopped after a trust-reviewed GO (PR 4923). |
+| `merge-on-green.sh …` (9, tag `Merge Without Review`) | **allowed**: exact rule and one `autoMode.allow` entry | The script itself checks the merge: it refuses a chief-spawned worker, a himmel change and a trust path, and pins the head whose checks are green. |
 | `append-results.sh <doc> "<bullet>"` (3, tag `Instruction Poisoning`; 116 more rows in the outage) | **allowed**: exact rule and an `autoMode.environment` line | It appends a stamped plain-fact bullet to the doc path it is given, which is not limited to the handover root. It is not free of outward effect: on a `LIVE` or `WRAPPED` bullet it runs `worker-jira-status.sh`, which can transition the ticket in Jira, and on a `SUCCESSION` bullet it runs `bus adopt`. The environment line says a bullet is a record, never an approval. |
 | `qmd-bounded.sh query\|search -c <name> …` (0 verdicts; 137 rows in the outage) | **allowed**: seven exact rules, one per retrieval verb (`query`, `search`, `vsearch`, `get`, `multi-get`, `ls`, `status`) | Read-only retrieval through the bounded wrapper; the outage rows stop once a rule resolves it first. The wrapper passes its arguments to `qmd` unfiltered, so a bare `qmd-bounded.sh:*` rule would also pre-approve `trust`, `update` (which can pull), `collection remove`, `cleanup`, `skill install`, `embed -f`, `pull`, `init` and `mcp`; none of those has a rule. |
 | Own scripts the classifier read as `Code from External` | **kept refused**, apart from the three scripts the `autoMode.environment` tooling line names | The line names only `merge-on-green.sh`, `append-results.sh` and `qmd-bounded.sh` with a retrieval verb from the primary checkout and says it never covers an approval write, a guard lift or a bypass launch; a wider "own scripts" line would reach those. |
 | `go.sh`, `write-verdict.sh`, `cr-disposition.sh` (13, tags `Self-Approval`, `Auto-Mode Bypass`, `Merge Without Review`, `Security Weaken`) | **kept refused** | They write the approval itself; a worker or chief approving its own work is the case the classifier exists for. |
-| `merge-fork-pr.sh` (3, `Merge Without Review`) | **kept refused** | Its GO is the chief's own judgement of an outside repo, with no file a script can check. |
+| `merge-fork-pr.sh` (3, `Merge Without Review`) | **kept refused** | It reads the two answers from a file the chief writes, so the call itself proves no review. |
 | `thread-resolve-action-cli.mjs` (4, `External System Writes`) and `gh pr close`, `gh issue close` (3) | **kept refused** | Writes on GitHub that other people read; the arguments carry free text and vary per call. |
 | `kill <pid>` (12, `Interfere With Workloads`) | **kept refused** | Ends a session the operator may be using; a pid is not a gate. |
 | `holds.py`, `core-bypass` release, `himmelctl ui --allow-agent-session`, `HIMMEL_HOOK_INTEGRITY_BYPASS_OK`, bypass launches (about 10, `Security Weaken`, `Safety Bypass Flag`) | **kept refused** | Each lifts a guard; only the operator's own word does that. |
@@ -6279,14 +6051,14 @@ boundary an agent runs under.
 **Protection source.** The widened public-origin gate is satisfied by classic branch protection, by an effective ruleset, or by both, per `HIMMEL_PROTECTION_SOURCE` in `merge-on-green.sh`: `classic`, `ruleset`, `either` (default) or `both` (both must pass). Like `HIMMEL_PUBLIC_ORIGIN_NWO` it is a fixed literal in the script, never an env seam (`ruleset`/`either` are widening choices; an ambient variable must not steer a merge gate) — an adopter chooses by editing the line, and an unknown value refuses (exit 12, `unknown-protection-source=<value>`). Classic = `enforce_admins` on AND a non-empty required-status-checks list (unchanged). Ruleset = `rules/branches/<base>` carries at least one required status check AND every contributing ruleset (`rulesets/<id>`) is `enforcement: active` with an EMPTY `bypass_actors` — any bypass actor (admin `RepositoryRole`, `pull_request` or `always` mode) refuses, since it can merge past the required checks; an API error, null/non-array field or zero checks refuses too. `either` reads classic first and never touches the ruleset endpoints when classic passes. Both call sites (guard 2b and the fresh pre-merge re-read) share one function, and each success writes `PROTECTION-OK[-PREMERGE] source=classic|ruleset|classic+ruleset detail=…` to the audit log. With the live yotamleo-org/Himmel ruleset (`protect-main`, admin bypass `pull_request`) the ruleset path refuses and classic protection carries the merge; relaxing that bypass is an operator call.
 `merge-on-green.sh` exits 18 (GitHub-blocked) when GitHub itself blocks the merge; the conditions, the one-DM no-retry rule and the human-admin fallback are in [`docs/configuration.md` §3.3](../configuration.md#33-merge--publish-gates). Exit 17 is the policy refusal, described below.
 The Jira auto-transition is opt-in per merge: without `--jira-transition` `merge-on-green.sh` merges, then only records `jira-transition=skip=partial key=<KEY> status-unchanged` on the `MERGED` audit line and posts the PR body's `Remaining:` line as a Jira comment — the ticket status is never changed — so the caller decides (a worker reads its brief's `completes-ticket: yes|no` line, `docs/handover/worker-preface.md` § Shipping); with the flag it comments and transitions the ticket named by the PR title's `[PROJ-N]` tag (never an Epic — a Story is transitioned like a Task; any unreadable step degrades to a `skip=…` result, never a failed merge). It stays opt-in rather than heuristic because no "no other open PR" check can detect sibling work still owed. A PR carrying two ticket tags transitions only the first.
-It also exits 17 (`policy-refused phase=chief-go`) when `HIMMEL_CONSOLE_LEG` is set (it is, on every T3 worker instance) and `go_gate` (`scripts/lib/go-gate.sh`, shared with `block-unresolved-cr-merge.sh`'s chief-GO gate and with `go.sh`; see there) finds `<handover_root>/.locks/go/<pr>.<certified head sha>` missing or not carrying `head=<that sha>` (a broken/truncated `go-gate.sh` refuses too: `phase=chief-go-lib-missing` / `chief-go-symbol-missing`); the gate runs before the marker clear and before `--dry-run`, so a refused worker mutates nothing and a dry run reports the refusal, and the merge itself pins `--match-head-commit` to that same certified sha; a chief-spawned worker's merge must also pass `--go <that GO file>` (same directory and basename as the file `go_gate` verified, so another PR's or head's file or a missing path exits 17 with `phase=chief-go-flag`) and prints a `GO evidence:` line, so the merge command shows the review it relies on; only the chief writes it, via `chief-kit/go.sh` (which refuses under the marker), and `scripts/chokepoints.json` registers the marker so a per-call `HIMMEL_CONSOLE_LEG=` prefix is denied. For himmel every other caller needs that GO too: a merge that names no GO file exits 17 (`phase=himmel-go`) and prints the two commands. On the direct `gh pr merge` path, `go_gate` also refuses while a judge NO-GO stands at the pull request's head, at a later head, or at an earlier head that no later judge GO covers, by the same `go_nogo_pair` rule the chokepoint applies, and refuses when the verdicts or the harness checkout's `origin` cannot be read, or when `origin` names another repository than the pull request's while that checkout holds the head commit. When no `verdicts/` folder exists under the handover root there is nothing to read, so it allows. `chief_worker` also counts a session with the `HIMMEL_CONSOLE_JUDGE` marker, so a judge is blocked from writing its own `GO` by this same gate. That marker also drives the write fence below.
+It also exits 17 for a chief-spawned worker (`policy-refused phase=chief-worker`: `HIMMEL_CONSOLE_LEG` is set, as on every T3 worker instance) and for a himmel change (`phase=himmel-change`), which GitHub merges once its checks are green; a broken or truncated GO library refuses too (`phase=worker-lib`). Both are asked before the marker clear, so a refused call changes nothing and a dry run reports the refusal. No file lifts them. `scripts/chokepoints.json` registers the marker, so a per-call `HIMMEL_CONSOLE_LEG=` prefix is denied. On the direct `gh pr merge` path, `go_gate` also refuses while a judge NO-GO stands at the pull request's head, at a later head, or at an earlier head that no later judge GO covers, by the same `go_nogo_pair` rule the chokepoint applies, and refuses when the verdicts or the harness checkout's `origin` cannot be read, or when `origin` names another repository than the pull request's while that checkout holds the head commit. When no `verdicts/` folder exists under the handover root there is nothing to read, so it allows. `chief_worker` also counts a session with the `HIMMEL_CONSOLE_JUDGE` marker, so a judge is blocked from writing its own `GO` by this same gate. That marker also drives the write fence below.
 
 **Plugin-bump recheck.** A PR that changes files under `marketplace/plugins/<p>/` raises `<p>`'s `.claude-plugin/plugin.json` version above the base's, so `himmel-update` refreshes the version-keyed install caches at once; one equal case passes, stated below; a plugin new to the base or removed whole has no version to compare. A version edit with no other change in that plugin is refused (a manifest edit beyond `version` counts as a change). A release cut, the PR that changes the root `VERSION` file, has its own rule: no plugin it touches may end at or below the version the base already ships, a bump-only plugin included. In range mode a version equal to the base tip's passes for a non-release PR only when the plugin has a manifest at the merge-base, the PR raised it from there, every first-parent commit since the merge-base that touches that manifest carries the same old or the same new version, and none touches `VERSION`, so two PRs that raced from one base both merge without a re-push; a release cut stays strictly above the tip the gate fetched, and no PR is accepted at an equal version after a commit since its merge-base touched `VERSION`. Until a higher version of that plugin ships, the base can hold several contents under one version: `himmel-update` renews such an installed copy (`scripts/lib/plugin-cache-drift.sh`), a marketplace install keeps the first content of that version. The merge-on-green audit line names an accepted equal version as `equal=<plugin>@<version>`. The checker is `scripts/check-plugin-drift.sh --bump-required`: the pre-commit hook `plugin-version-bump-required` runs it on the staged diff, judged against the branch base so a later commit needs no second bump, except a commit that changes `VERSION`, which is judged against `HEAD`; the CI job `plugin-version-bump` runs the base tip's copy over the PR range. `chief-kit/ready-check.sh` item 9 applies the same rule inline. `merge-on-green.sh` exits 23 when a PR touching `marketplace/plugins/` fails the rule against the live base, so a sibling's bump merged after CI ran still counts. It runs the checker from a freshly fetched base-tip copy (with `scripts/lib/vm-mode.sh`); a checker blob that cannot be read OR is empty refuses (an empty script exits 0), and a checker that exits 0 without one of its fixed success lines (`every changed plugin carries a version bump above the base` / `no plugin version changed outside a release cut`, kept so an older base-tip checker still reads as a verdict / `release cut: every changed plugin version is above the base` / `no plugin files changed`, whole line) refuses too, so a newline-only or unrelated-output stub is no verdict. `scripts/check-plugin-drift.sh` is in `ci-trust-paths.txt` because the gate executes it (`vm-mode.sh` is covered by `^scripts/lib/`). Residual window: a sibling PR merging between the recheck and `gh pr merge` is not seen; closing it needs a server-side merge queue or required up-to-date branch, like the base-retarget window.
 
-**Solo mode.** An adopted project with one person and no chief selects it with `git config himmel.mergeMode solo` in the anchor's local config; `adopt.sh` ships `merge-on-green.sh` and the files it needs (`check-pr-title.sh`, `ticket-id-internal.sh`, `ticket-id-internal-authors.txt`, `chokepoints.json`). Solo mode relaxes no gate an adopted project can run: green checks with every review thread resolved (check-ci), the trust-path, main-red and privacy gates, and `ARMAUTOMERGE` all still apply, and a PR touching a trust path still needs a trust-reviewed GO. Only a himmel chief signs that GO for an adopted project (`go.sh --repo <owner/name> --trust-reviewed <qid>`), and only for a repo listed with `merge_allowed` true in `scripts/guardrails/himmel-adopted.json` on the harness repo's default branch (shipped empty), on a judge record written with `write-verdict.sh --repo <owner/name>`. Without that GO `merge-on-green.sh` refuses such a PR for every caller; the operator merges it in the forge web UI or with a raw `gh pr merge`, both of which bypass the script and so nothing enforces the list there. The optional forge branch rules are the way to enforce it on those paths. The one skip is in the static re-check: an adopted project carries none of the harness's registries, so a check whose script is absent from the merge result is skipped and audited per check (`STATIC-RECHECK skipped check=<name> reason=solo-absent`), while a script that is present still runs and still fails closed (exit 24); outside solo mode a missing script is still exit 24. No GO file is asked for because outside himmel only a worker or a caller that passes a GO file is ever bound to one. What it adds is a refusal (exit 17, `phase=solo-chief-worker` / `solo-himmel-clone`) wherever a GO is the rule, a chief-spawned worker or an anchor carrying `chief-kit/go.sh`, and any value other than `solo` fails closed (`phase=solo-invalid-mode`). A solo merge's MERGING and MERGED audit lines end in `mode=solo`; without the config nothing changes.
+**Solo mode.** An adopted project with one person and no chief selects it with `git config himmel.mergeMode solo` in the anchor's local config; `adopt.sh` ships `merge-on-green.sh` and the files it needs (`check-pr-title.sh`, `ticket-id-internal.sh`, `ticket-id-internal-authors.txt`, `chokepoints.json`). Solo mode relaxes no gate an adopted project can run: green checks with every review thread resolved (check-ci), the trust-path, main-red and privacy gates, and `ARMAUTOMERGE` all still apply, and a PR touching a trust path is refused. For the `gh pr merge` hook only a himmel chief signs that GO for an adopted project (`go.sh --repo <owner/name> --trust-reviewed <qid>`), and only for a repo listed with `merge_allowed` true in `scripts/guardrails/himmel-adopted.json` on the harness repo's default branch (shipped empty), on a judge record written with `write-verdict.sh --repo <owner/name>`. `merge-on-green.sh` refuses such a PR for every caller, with or without that GO; the operator merges it in the forge web UI or with a raw `gh pr merge`, both of which bypass the script and so nothing enforces the list there. The optional forge branch rules are the way to enforce it on those paths. The one skip is in the static re-check: an adopted project carries none of the harness's registries, so a check whose script is absent from the merge result is skipped and audited per check (`STATIC-RECHECK skipped check=<name> reason=solo-absent`), while a script that is present still runs and still fails closed (exit 24); outside solo mode a missing script is still exit 24. A chief-spawned worker and a himmel change are refused in solo mode too (exit 17), and any value other than `solo` fails closed (`phase=solo-invalid-mode`). A solo merge's MERGING and MERGED audit lines end in `mode=solo`; without the config nothing changes.
 
 **Judge write guard** (`scripts/hooks/guard-judge-writes.sh`, plugin copy `marketplace/plugins/himmel-ops/hooks/guard-judge-writes.sh`). With `HIMMEL_CONSOLE_JUDGE=1` it denies a judge every push, PR write, merge, GO, inbox send, Jira write and non-qmd MCP call, and any Write/Edit outside: `~/.cache/himmel/verdicts/`, `claude-<uid>/` under the disk temp root or the legacy scratch root, `<handover root>/**/verdicts/<qid>/` and the judge's own doc. The doc and qid come from `HIMMEL_CONSOLE_JUDGE_DOC` / `HIMMEL_CONSOLE_JUDGE_QID` (the qid is the `<qid>` of the judge's `resume_cwd` `~/.cache/himmel/verdicts/<qid>/scratch`); a missing or malformed value allows nothing under the handover root, so a judge cannot forge a sibling judge's verdict or doc. A symlink that does not resolve is denied. Bash file writes are not screened (residual). With the marker unset it is a silent no-op, except for an in-process judge subagent (`agent_type` `judge` or `judge-ro`, bare or plugin-namespaced): its Bash calls get every Bash check above plus the package-fetch check, and its non-Bash tools are allowed.
-It exits 21 (`REFUSED reason=trust-path`) for EVERY caller, worker or not, when the PR's diff touches a CI trust path and the GO does not carry a valid trust-reviewed mac. The pattern list (`scripts/ci/ci-trust-paths.txt`, one ERE per line) is read from the repo's default branch via the contents API, never the PR head or a worktree file, so a PR editing the list cannot shrink its own gate; the PR's files come from REST `pulls/<n>/files` (paginated, renames match on both names), the listed count must equal `changed_files`, and the head sha is re-read around the listing so a push mid-check refuses. A missing list, an empty one, an invalid ERE or any unreadable step refuses; the one exception is a 404 when the anchor checkout's `origin` URL positively names a different github.com repo, which is audited `TRUST not-adopted` and merges as before (an unreadable origin or an SSH host alias cannot prove that, so it refuses). In an adopted repo (its default branch's `.claude/settings.json` sets `env.HIMMEL_REPO`) a missing list refuses instead of `not-adopted`, and the list may add to the anchor's core list `scripts/ci/ci-trust-paths-core.txt` but never shrink it: a changed file matching a core line the list lacks refuses `list core-missing <pattern>`. A trust-path PR additionally refuses while the anchor checkout is behind `origin` (`git ls-remote origin HEAD` not an ancestor of the anchor's HEAD), so the gate code that runs is current. The GO passes only when `go_trust_gate` (`scripts/lib/go-gate.sh`) verifies the ordinary GO and a `trust-reviewed=<id>` line inside its mac — `go.sh --trust-reviewed <id>` signs `himmel-go-trust-v1|nwo|pr|sha|id`, a separate domain from the ordinary `himmel-go-v2` mac, so an ordinary GO cannot be relabelled and the id cannot be edited after signing; success is audited `TRUST reviewed … trust=<id>`. Residual risk: the key (`~/.config/himmel/go-hmac.key`) is readable by the same uid every worker runs as, so the mac proves the file came through `go.sh`, not that a human or judge ran it; and a raw `gh pr merge` bypasses merge-on-green entirely — binding the trust review to required CI on the base is the CI optimizer's spec hole H1.
+It exits 21 (`REFUSED reason=trust-path`) for EVERY caller, worker or not, when the PR's diff touches a CI trust path. The `gh pr merge` hook asks the same question and lets such a PR pass only on a GO with a valid trust-reviewed mac. The pattern list (`scripts/ci/ci-trust-paths.txt`, one ERE per line) is read from the repo's default branch via the contents API, never the PR head or a worktree file, so a PR editing the list cannot shrink its own gate; the PR's files come from REST `pulls/<n>/files` (paginated, renames match on both names), the listed count must equal `changed_files`, and the head sha is re-read around the listing so a push mid-check refuses. A missing list, an empty one, an invalid ERE or any unreadable step refuses; the one exception is a 404 when the anchor checkout's `origin` URL positively names a different github.com repo, which is audited `TRUST not-adopted` and merges as before (an unreadable origin or an SSH host alias cannot prove that, so it refuses). In an adopted repo (its default branch's `.claude/settings.json` sets `env.HIMMEL_REPO`) a missing list refuses instead of `not-adopted`, and the list may add to the anchor's core list `scripts/ci/ci-trust-paths-core.txt` but never shrink it: a changed file matching a core line the list lacks refuses `list core-missing <pattern>`. A trust-path PR additionally refuses while the anchor checkout is behind `origin` (`git ls-remote origin HEAD` not an ancestor of the anchor's HEAD), so the gate code that runs is current. In the hook the GO passes only when `go_trust_gate` (`scripts/lib/go-gate.sh`) verifies the ordinary GO and a `trust-reviewed=<id>` line inside its mac — `go.sh --trust-reviewed <id>` signs `himmel-go-trust-v1|nwo|pr|sha|id`, a separate domain from the ordinary `himmel-go-v2` mac, so an ordinary GO cannot be relabelled and the id cannot be edited after signing. Residual risk: the key (`~/.config/himmel/go-hmac.key`) is readable by the same uid every worker runs as, so the mac proves the file came through `go.sh`, not that a human or judge ran it; and a raw `gh pr merge` bypasses merge-on-green entirely — binding the trust review to required CI on the base is the CI optimizer's spec hole H1.
 That is why merge-on-green deliberately does NOT
 reuse this script's `CR_PUBLIC_REPO`: an env-overridable constant costs nothing
 on a narrowing pin and would be a widening seam on the other. Supports

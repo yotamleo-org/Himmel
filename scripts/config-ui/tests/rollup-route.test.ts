@@ -24,7 +24,7 @@ const ROWS: Row[] = [
   version("v1.1.0", { merges: 30, cost_eq_per_ticket: 150, red_main: 1 }, { merges: -10, cost_eq_per_ticket: -50, red_main: -2 }),
 ];
 
-function boot(rows?: Row[], stubStatusBody?: string) {
+function boot(rows?: Row[], stubStatusBody?: string, view = "on") {
   const dir = mkdtempSync(join(tmpdir(), "rollup-route-"));
   const home = join(dir, "home"), root = join(dir, "root"), cad = join(dir, "cad");
   mkdirSync(home); mkdirSync(root);
@@ -34,7 +34,7 @@ function boot(rows?: Row[], stubStatusBody?: string) {
     mkdirSync(join(cad, "scripts", "eval"), { recursive: true });
     writeFileSync(join(cad, "scripts", "eval", "rollup-cadence.sh"), `#!/usr/bin/env bash\n${stubStatusBody}\n`);
   }
-  const s = startServer({ onIdle: () => {}, port: 0, token: TOKEN, env: { PATH: process.env.PATH, CONFIG_UI_HIMMELCTL: STUB, CONFIG_UI_IDLE_MS: "60000", HOME: home, HANDOVER_DIR: root, WEEKLY_ROLLUP_FILE: file, HIMMEL_REPORT_CADENCE_ROOT: cad } });
+  const s = startServer({ onIdle: () => {}, port: 0, token: TOKEN, env: { PATH: process.env.PATH, CONFIG_UI_HIMMELCTL: STUB, CONFIG_UI_IDLE_MS: "60000", HOME: home, HANDOVER_DIR: root, WEEKLY_ROLLUP_FILE: file, HIMMEL_REPORT_CADENCE_ROOT: cad, HIMMEL_STATUS_OPERATOR_VIEW: view } });
   cleanups.push(() => { s.stop(); rmSync(dir, { recursive: true, force: true }); });
   return Object.assign(s, { dir });
 }
@@ -92,6 +92,14 @@ test("rollup: an absent file is state absent; the route is token-gated and read-
   expect((await get(s.port, { "X-Himmel-Token": TOKEN }, "POST")).status).toBe(405);
 });
 
+test("rollup: without the operator's view there is no answer and no Trends section on Health, whatever the file holds", async () => {
+  for (const view of ["off", ""]) {
+    const rollup = await (await get(boot(ROWS, undefined, view).port)).json();
+    expect(rollup).toEqual({ state: "off" });
+    expect(renderHealth(null, { ...{ bank: { state: "absent" }, workers: { state: "absent" }, monitoring: { state: "absent" }, mode: { state: "absent" } }, rollup })).not.toContain("Trends");
+  }
+});
+
 test("Health page: the Trends section shows the three cards, a sparkline and the sentence", async () => {
   const s = boot(ROWS);
   const rollup = await (await get(s.port)).json();
@@ -111,7 +119,7 @@ test("Health page: unknown roll-up job renders a How to fill it link to cadences
 });
 
 test("Health page: no roll-up shows 'no data yet' in the Trends section; strings are escaped", () => {
-  expect(renderHealth(null, null)).toContain("no data yet");
+  expect(renderHealth(null, { bank: { state: "absent" }, workers: { state: "absent" }, monitoring: { state: "absent" }, mode: { state: "absent" } })).toContain("no data yet");
   const evil = `<img src=x onerror=alert(1)>`;
   const html = renderHealth(null, { bank: { state: "absent" }, workers: { state: "absent" }, monitoring: { state: "absent" }, mode: { state: "absent" }, rollup: { state: "ok", cards: [{ id: "velocity", title: evil, metric: evil, unit: evil, state: "ok", spark: [], week: null, version: null, sentence: evil }] } });
   expect(html).not.toContain("<img");

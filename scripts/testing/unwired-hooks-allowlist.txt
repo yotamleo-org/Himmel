@@ -35,7 +35,6 @@ approval-grant-request.sh|taken out of the hook lists on purpose, the program st
 auto-arm-on-cap.sh|taken out of the hook lists on purpose, the program stays
 auto-arm-on-subagent-cap.sh|taken out of the hook lists on purpose, the program stays
 block-backend-tier.sh|taken out of the hook lists on purpose, the program stays
-block-edit-live-settings.sh|taken out of the hook lists on purpose, the program stays
 block-edit-on-main.sh|taken out of the hook lists on purpose, the program stays
 block-fork-sync-pr.sh|taken out of the hook lists on purpose, the program stays
 block-himmel-config-writes.sh|taken out of the hook lists on purpose, the program stays
