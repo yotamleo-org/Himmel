@@ -174,7 +174,7 @@ while IFS=$'\t' read -r PR HEADSHA _base DRAFT <&3; do
     WHY=""
     if grep -qF 'the chief runs an opus judge before GO' "$WDOC" 2>/dev/null; then
         WHY="the brief asks for a judge"
-    elif ! jq -r --argjson n "$PR" '.[] | select(.number == $n) | .files[]?.path' "$WORK/prs.json" | awk 'NF' | grep -vE '^(docs/|.*\.md$)' > /dev/null; then
+    elif ! { PATHS=$(jq -r --argjson n "$PR" '.[] | select(.number == $n) | .files[]?.path' "$WORK/prs.json" | awk 'NF') && grep -qvE '^(docs/|.*\.md$)' < <(printf '%s' "$PATHS"); }; then
         WHY="a docs PR"
     fi
     NOGO=$(nogo_recorded "$PR" "$HEADSHA")
@@ -235,7 +235,7 @@ while IFS=$'\t' read -r pr head label wdoc contract tok cwhy _qid; do
     { read -r rc; read -r qid; GOOUT=$(cat); } < "$WORK/res.$pr"
     h8="${head:0:8}"
     if [ "$rc" -ne 0 ]; then
-        why=$(grep -m1 -E '^go: ' <<< "$GOOUT") || why=$(printf '%s\n' "$GOOUT" | tail -n 1)
+        why=$(grep -m1 -E '^go: ' < <(printf '%s\n' "$GOOUT")) || why=$(printf '%s\n' "$GOOUT" | tail -n 1)  # swallow-ok: no go: line falls back to the last output line
         printf 'HOLD %s %s go.sh exit %s: %s\n' "$pr" "$h8" "$rc" "$(printf '%s' "$why" | cut -c1-240)"
         HELD=$((HELD + 1)); continue
     fi

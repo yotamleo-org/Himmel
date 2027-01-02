@@ -565,7 +565,7 @@ if [ -n "$dispo" ]; then
             mf="$mirror/$key.md"
             [ -f "$mf" ] || continue
             grep -qE '^status: "To Do"' "$mf" 2>/dev/null || continue
-            grep -E '^labels:' "$mf" 2>/dev/null | grep '"operator-directed"' > /dev/null || continue
+            grep -qE '^labels:.*"operator-directed"' "$mf" 2>/dev/null || continue
             printf 'DUTY dispatch-owed %s :: operator-directed To Do ticket, the dispatcher says %s :: next: bash %s/next-dispatchable.sh --doc %s --workers-from %s --why, then dispatch it\n' "$key" "$rest" "$(q "$kit")" "$(q "$doc")" "$(q "$from")"
         done)
         items="$items$dispatch_lines"$'\n'
