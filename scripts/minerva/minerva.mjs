@@ -2,6 +2,7 @@
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join, posix } from 'node:path';
+import { changedFiles, fitting, namedFiles } from './fits.mjs';
 import { diffFiles, isProgram, workLevel } from './level.mjs';
 import { limitsOf, questionsOf } from './questions.mjs';
 
@@ -12,7 +13,7 @@ const MODEL = 'The model of the two that meet';
 const NEEDS_PLAN = 3;
 
 const [verb, dir, ticket, out, ...args] = process.argv.slice(2);
-const { questions, wrong: wrongQuestions } = questionsOf(process.env.HIMMEL_MINERVA_QUESTIONS);
+const { questions, onlyWhen, wrong: wrongQuestions } = questionsOf(process.env.HIMMEL_MINERVA_QUESTIONS);
 const { limits, wrong: wrongLines } = limitsOf(process.env.HIMMEL_MINERVA_LINES);
 const file = join(dir ?? '', `${encodeURIComponent(ticket)}.json`);
 
@@ -113,12 +114,14 @@ function missingOf(o, level, extra) {
   return { missing, page, reading };
 }
 
+const needed = (list) => list.map((q) => `- --${q.name} "...": ${q.words} (${q.help})`).join('\n');
+
 function raisedBy(answers) {
   return questions.filter((q) => answers[q.name] === q.alarm && q.does.startsWith('level')).map((q) => [Number(q.does.slice(5)), q.words]);
 }
 
 function start() {
-  const o = options(['lines', ...questions.map((q) => q.name), 'check', 'today', 'docs', 'level', 'because', 'page', 'reading', 'reader']);
+  const o = options(['lines', ...[...questions, ...onlyWhen].map((q) => q.name), 'check', 'today', 'docs', 'level', 'because', 'page', 'reading', 'reader']);
   if (!o.files.length) throw new Wrong('name the files you will change');
   const here = read('git', 'rev-parse', '--show-prefix').trim();
   o.files = o.files.map((f) => posix.join(here, f));
@@ -129,6 +132,10 @@ function start() {
     today: said(o, 'today', 'what that check shows now, before the change'),
     docs: said(o, 'docs', 'the page for users that changes with it, or half a sentence why none does'),
   };
+  const before = readRecord();
+  const inWords = { ...before?.inWords, ...Object.fromEntries(onlyWhen.filter((q) => o[q.name]?.trim()).map((q) => [q.name, o[q.name].trim()])) };
+  const open = fitting(onlyWhen, namedFiles(o.files)).filter((q) => !inWords[q.name]);
+  if (open.length) throw new Wrong(`this ticket adds something that runs again and again or stands on its own, so answer these too, in words:\n${needed(open)}`);
   const alarms = (does) => questions.filter((q) => q.does === does && answers[q.name] === q.alarm);
   const stops = alarms('stop');
   if (stops.length) {
@@ -136,10 +143,9 @@ function start() {
     console.error('Settle that first: read the code, or try the smallest version that runs in a scratch folder. Then run this again.');
     return NEEDS_PLAN;
   }
-  const before = readRecord();
   const found = chiefsWord(o, workLevel({ files: o.files.map((f) => [f, 0]), lines: Number(o.lines), raised: raisedBy(answers), limits }), before);
   const { missing, page, reading } = missingOf(o, found.level, [...(alarms('try').length ? [TRIED] : []), ...(answers['same-time'] === 'yes' ? [MODEL] : [])]);
-  const record = { ticket, level: found.level, programSaid: found.programSaid, raisedTo: found.raisedTo, why: found.why, lines: Number(o.lines), answers, ...shown, reader: o.reader, late: before && !before.missing ? before.late : Math.max(before?.late ?? 0, alreadyChanged()) };
+  const record = { ticket, level: found.level, programSaid: found.programSaid, raisedTo: found.raisedTo, why: found.why, lines: Number(o.lines), answers, inWords, ...shown, reader: o.reader, late: before && !before.missing ? before.late : Math.max(before?.late ?? 0, alreadyChanged()) };
   mkdirSync(dir, { recursive: true });
   console.log(`Level ${found.level}: ${found.why}.`);
   if (missing.length) {
@@ -148,7 +154,7 @@ function start() {
     return NEEDS_PLAN;
   }
   const plan = page ? `\n${page.trim()}\n\n## Read once by ${o.reader}\n\n${reading}\n` : '';
-  writeFileSync(out, `Level ${found.level}: ${found.why}.\n\nThe check: ${shown.check}\nToday it shows: ${shown.today}\nDocs: ${shown.docs}\n${record.late ? `${lateLine(record)}\n` : ''}${plan}`);
+  writeFileSync(out, `Level ${found.level}: ${found.why}.\n\nThe check: ${shown.check}\nToday it shows: ${shown.today}\nDocs: ${shown.docs}\n${onlyWhen.filter((q) => inWords[q.name]).map((q) => `${q.words} ${inWords[q.name]}\n`).join('')}${record.late ? `${lateLine(record)}\n` : ''}${plan}`);
   save({ ...record, missing: ['the note on the ticket'] });
   return 0;
 }
@@ -164,13 +170,19 @@ function check() {
   const o = options(['base']);
   const record = readRecord();
   let files;
+  let open;
   try {
     files = diffFiles(o.base ?? 'origin/HEAD');
+    open = fitting(onlyWhen, changedFiles(o.base ?? 'origin/HEAD')).filter((q) => !record?.inWords?.[q.name]);
   } catch {
     throw new Wrong(`git does not know ${o.base ?? 'origin/HEAD'} here; name the main branch with --base`);
   }
   const real = workLevel({ files, raised: raisedBy(record?.answers ?? {}), limits });
   console.log(`The change is level ${real.level}: ${real.why}.`);
+  if (open.length) {
+    console.error(`The finished change runs something again and again or adds a part of its own. Run "himmelctl minerva start" once more with:\n${needed(open)}`);
+    return NEEDS_PLAN;
+  }
   if (record && !record.missing && real.level <= Math.max(record.level, record.programSaid)) return 0;
   if (!record && real.level === 1) return 0;
   console.error(`${record ? `It was planned as level ${record.level}` : 'No plan is on record'}. Write the plan now with "himmelctl minerva start" and give it to the reviewers with the change.`);
@@ -190,6 +202,7 @@ function started() {
 function ask() {
   const list = questions.map((q) => `  --${q.name} ${q.answers.join('|')}\n      ${q.words}${q.help ? `\n      (${q.help})` : ''}`);
   console.log(`The questions, each answered with one word:\n${list.join('\n')}`);
+  if (onlyWhen.length) console.log(`Asked only when it fits, answered in words (a program decides it from the files and the finished change):\n${needed(onlyWhen)}`);
   return 0;
 }
 

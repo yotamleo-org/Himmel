@@ -10,23 +10,33 @@ const START = [
   { name: 'new', does: 'try', words: 'Does it add something that stands on its own and has never run here before?', help: 'yes: a new screen, a background job, a first connection to a service. no: one more field or option' },
 ];
 
+// Answered in words, and only asked when a program finds that they fit (fits.mjs).
+const ONLY_WHEN = [
+  { name: 'often', when: 'again', words: 'How often does this run, and what does it start each time?', help: 'each piece is fine, together they started 1,300 programs a second. Too much: name the one place that does it once for all' },
+  { name: 'nearest', when: 'part', words: 'What does nearly the same today, and why is that one not extended?', help: 'two people empty the same letter box. None: say where you looked' },
+  { name: 'leaves', when: 'part', words: 'What goes away because of this, when, and who does it?', help: 'the new sofa stands there, and the old one too. Name the event and the ticket' },
+  { name: 'switched-on', when: 'part', words: 'Who switches it on, and when? If nobody does, when is it deleted?', help: 'a machine still in its box after a year. Name both events' },
+];
+
 const OWN_NAME = /^[a-z][a-z0-9-]{1,30}$/;
 const TAKEN = ['lines', 'check', 'today', 'docs', 'level', 'because', 'page', 'reading', 'reader', 'base'];
 
 export function questionsOf(setting) {
   const wrong = [];
-  const list = START.map((q) => ({ answers: ['yes', 'no'], alarm: 'yes', ...q }));
+  const list = [...START.map((q) => ({ answers: ['yes', 'no'], alarm: 'yes', ...q })), ...ONLY_WHEN.map((q) => ({ ...q, does: 'nothing' }))];
   for (const entry of (setting ?? '').split(';').map((e) => e.trim()).filter(Boolean)) {
     const [, name, does, words] = /^([^=:\s]+)\s*=\s*([a-z0-9]+)\s*(?::\s*(.+))?$/.exec(entry) ?? [];
     const at = list.findIndex((q) => q.name === name);
     if (!name) wrong.push(`"${entry}" is not name=what or name=what: words`);
     else if (!DOES.includes(does)) wrong.push(`"${entry}": "${does}" is none of ${DOES.join(', ')}`);
+    else if (list[at]?.when && !['off', 'nothing'].includes(does)) wrong.push(`"${entry}": this question is answered in words, so it can only be off or nothing`);
     else if (at >= 0) list[at] = { ...list[at], does, ...(words && { words, help: '' }) };
     else if (!OWN_NAME.test(name) || TAKEN.includes(name)) wrong.push(`"${entry}": the name "${name}" cannot be used`);
     else if (!words) wrong.push(`"${entry}": a question of your own needs its words after a colon`);
     else list.push({ name, does, words, answers: ['yes', 'no'], alarm: 'yes' });
   }
-  return { questions: list.filter((q) => q.does !== 'off'), wrong };
+  const on = list.filter((q) => q.does !== 'off');
+  return { questions: on.filter((q) => !q.when), onlyWhen: on.filter((q) => q.when), wrong };
 }
 
 export function limitsOf(setting) {
