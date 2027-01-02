@@ -53,7 +53,7 @@ lower_to_low() {
 
 gnu_canon() {
     # prim-ok: fail-closed adapter canonicalizer must not source external libs
-    realpath -m "$@" 2>/dev/null
+    realpath -m "$@" 2>/dev/null || return 1
 }
 
 canon_path() {
@@ -437,13 +437,13 @@ run_post_markers() {
 
 HOME_REAL=""
 if [ -n "${HOME:-}" ]; then
-    HOME_REAL="$(canon_path "$HOME")" || HOME_REAL="" # swallow-ok: empty HOME_REAL skips optional home-dir match while .agents and literal rules still run
+    HOME_REAL="$(canon_path "$HOME")" || HOME_REAL=""
 fi
 T3_HOME_1=""
 [ -n "$HOME_REAL" ] && { T3_HOME_1="$(canon_path "$HOME_REAL/.t3")" || T3_HOME_1=""; }
 T3_HOME_2=""
 if [ -n "${T3CODE_HOME:-}" ]; then
-    T3_HOME_2="$(canon_path "$T3CODE_HOME")" || T3_HOME_2="" # swallow-ok: empty T3_HOME_2 falls back to T3_HOME_1 and literal checks
+    T3_HOME_2="$(canon_path "$T3CODE_HOME")" || T3_HOME_2=""
 fi
 
 place_artifact() {
@@ -715,13 +715,13 @@ project_agent_refs_only() {
     case "$cmd" in *[\$\`\~*?[\{\\]*) return 1 ;; esac
     c="$(lower_str "${cmd//[\"\']/}")"
     case "$c" in *expanduser* | *homedir* | *.home\(* | *environ* | *getenv*) return 1 ;; esac
-    top="$(git -C "$AGENT_CWD" rev-parse --show-toplevel 2>/dev/null)" || return 1 # swallow-ok: an unread checkout keeps the refusal
+    top="$(git -C "$AGENT_CWD" rev-parse --show-toplevel 2>/dev/null)" || return 1
     top="$(canon_path "$top")" || return 1
     [ -n "$top" ] || return 1
     top_lc="$(lower_str "$top")"
     home_lc="$(lower_str "$HOME_REAL")"
     ! is_under_dir "$home_lc" "$top_lc" && ! in_user_agent_dirs "$top_lc" || return 1
-    words="$(python3 -I -c "$AGY_PATH_WORDS" "$cmd" 2>/dev/null)" || return 1 # swallow-ok: an unreadable command keeps the refusal
+    words="$(python3 -I -c "$AGY_PATH_WORDS" "$cmd" 2>/dev/null)" || return 1
     while IFS= read -r tk; do
         [ -n "$tk" ] || continue
         case "$tk" in /*) real="$tk" ;; *) real="$AGENT_CWD/$tk" ;; esac

@@ -263,14 +263,14 @@ func (c *Checker) verifyUnbypassed(script string) Verdict {
 				queue = append(queue, found)
 			}
 		}
-		executed = append(executed, siblingHelpers(next.body, next.path, root, r.Pins)...)
+		executed = append(executed, siblingHelpers(next.body, next.path, root, r.Pins, isFile)...)
 	}
 	for failed == nil && len(executed) > 0 {
 		found, walk := add(executed[0])
 		executed = executed[1:]
 		if walk {
 			executed = append(executed, sourcedClosure(found.body, found.path, root, isFile).Libs...)
-			executed = append(executed, siblingHelpers(found.body, found.path, root, r.Pins)...)
+			executed = append(executed, siblingHelpers(found.body, found.path, root, r.Pins, isFile)...)
 		}
 	}
 	if failed != nil {

@@ -273,7 +273,7 @@ _himmel_key_class() {
         HIMMEL_WHERE_ARE_WE|HIMMEL_WHERE_ARE_WE_STALE_HOURS|\
         HIMMEL_WORKTREE_NUDGE|HIMMEL_UPDATE_AUTOSTASH|CR_PROFILE|\
         CR_CLAUDE_AGENTS|TICKET_ID_REQUIRED|TICKET_ID_PATTERN|\
-        TICKET_ID_EXEMPT_AUTHORS|TRACKER|CONVENTIONAL_COMMITS|HIMMEL_TRACKER_TEAM_MODE|HIMMEL_STATUS_OPERATOR_VIEW|\
+        TICKET_ID_EXEMPT_AUTHORS|TRACKER|CONVENTIONAL_COMMITS|HIMMEL_TRACKER_TEAM_MODE|HIMMEL_STATUS_OPERATOR_VIEW|HIMMEL_MINERVA_GATE|\
         JIRA_EMAIL|JIRA_PROJECTS|JIRA_PROJECT_KEY|JIRA_TEST_PROJECT|JIRA_CLOUD_ID|FLEET_ASSIGNEES|\
         GCP_CI_PROJECT_ID|SNYK_ORG_ID|SNYK_ORG_SLUG|\
         VERCEL_TEAM_ID|VERCEL_USER_ID|ANTHROPIC_API_ORG_ID_A|ANTHROPIC_API_ORG_ID_B|ANTHROPIC_API_ORG_ID_C|ANTHROPIC_API_ORG_ID_D|\
@@ -290,7 +290,7 @@ _himmel_key_class() {
 
 _himmel_env_only_key() {
     case "$1" in
-        FIRECRAWL_BASE_URL|WHISPER_MODEL) return 0 ;;
+        FIRECRAWL_BASE_URL) return 0 ;;
     esac
     return 1
 }
@@ -306,7 +306,7 @@ _himmel_project_scope() {
     case "$1" in
         CR_PROFILE|CR_CLAUDE_AGENTS|TICKET_ID_REQUIRED|TICKET_ID_PATTERN|\
         TICKET_ID_EXEMPT_AUTHORS|TRACKER|CONVENTIONAL_COMMITS|JIRA_PROJECT_KEY|JIRA_PROJECTS|\
-        HIMMEL_DOC_FRESHNESS)
+        HIMMEL_DOC_FRESHNESS|HIMMEL_MINERVA_GATE)
             return 0 ;;
     esac
     return 1
@@ -364,6 +364,25 @@ _himmel_project_conf() {
     [ -n "$_pc_common" ] || return 0
     _pc_root=$(cd "$_pc_common/.." 2>/dev/null && pwd) || return 0
     printf '%s/.himmel/project.conf' "$_pc_root"
+}
+
+_himmel_person_scope() {
+    [ "$1" = LUNA_VAULT_PATH ] || _himmel_project_scope "$1"
+}
+
+_himmel_project_conf_own() {
+    local _po_file="$1" _po_root _po_git
+    [ -n "$_po_file" ] && [ -f "$_po_file.local" ] || return 0
+    _po_root="${_po_file%/.himmel/project.conf}"
+    if ! _po_git=$(env -i PATH="$PATH" HOME="$HOME" git -C "$_po_root" ls-files -- ':(icase).himmel' 2>/dev/null); then
+        printf 'himmel: ignoring %s: git cannot say whether it is shared\n' "$_po_file.local" >&2
+        return 0
+    fi
+    if grep -Eiq '^\.himmel(/project\.conf\.local)?$' <<< "$_po_git"; then
+        printf 'himmel: ignoring %s: git tracks it, and this file is for one person only (git rm --cached takes it out)\n' "$_po_file.local" >&2
+        return 0
+    fi
+    printf '%s' "$_po_file.local"
 }
 
 _himmel_policy_strict() {
@@ -473,8 +492,8 @@ _himmel_policy_json() {
 }
 
 _himmel_config_layers() {
-    local _hc_dir _hc_key _hc_line _hc_val _hc_file _hc_found=" " _hc_first=1
-    local _hc_cfg=() _hc_pol=() _hc_proj=() _hc_keys=()
+    local _hc_dir _hc_key _hc_line _hc_val _hc_file _hc_shared _hc_found=" " _hc_nth=0
+    local _hc_cfg=() _hc_pol=() _hc_proj=() _hc_own=() _hc_keys=()
     _hc_dir=$(_himmel_config_dir)
     for _hc_key in "$@"; do
         case "$(_himmel_key_class "$_hc_key")" in
@@ -483,19 +502,24 @@ _himmel_config_layers() {
                 _hc_cfg[${#_hc_cfg[@]}]="$_hc_key"
                 if _himmel_project_scope "$_hc_key"; then
                     _hc_proj[${#_hc_proj[@]}]="$_hc_key"
+                fi
+                if _himmel_person_scope "$_hc_key"; then
+                    _hc_own[${#_hc_own[@]}]="$_hc_key"
                 fi ;;
             policy) _hc_pol[${#_hc_pol[@]}]="$_hc_key" ;;
         esac
     done
     if [ "${#_hc_cfg[@]}" -gt 0 ]; then
-        for _hc_file in "$(_himmel_project_conf)" "$_hc_dir/himmel.conf.local" "$(_himmel_profile_conf)" "$_hc_dir/himmel.conf"; do
-            if [ "$_hc_first" = 1 ]; then
-                _hc_first=0
-                [ "${#_hc_proj[@]}" -gt 0 ] || continue
-                _hc_keys=("${_hc_proj[@]}")
-            else
-                _hc_keys=("${_hc_cfg[@]}")
-            fi
+        _hc_shared=$(_himmel_project_conf)
+        for _hc_file in "$([ "${#_hc_own[@]}" = 0 ] || _himmel_project_conf_own "$_hc_shared")" "$_hc_shared" "$_hc_dir/himmel.conf.local" "$(_himmel_profile_conf)" "$_hc_dir/himmel.conf"; do
+            _hc_nth=$((_hc_nth + 1))
+            case "$_hc_nth" in
+                1) [ "${#_hc_own[@]}" -gt 0 ] || continue
+                    _hc_keys=("${_hc_own[@]}") ;;
+                2) [ "${#_hc_proj[@]}" -gt 0 ] || continue
+                    _hc_keys=("${_hc_proj[@]}") ;;
+                *) _hc_keys=("${_hc_cfg[@]}") ;;
+            esac
             [ -n "$_hc_file" ] && [ -f "$_hc_file" ] || continue
             while IFS= read -r _hc_line || [ -n "$_hc_line" ]; do
                 _hc_key="${_hc_line%%=*}"

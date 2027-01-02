@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
-# evidence: A full run leaves 18 slow suites to a daily job, a pull request that touches one still runs it, and the job reports a listed suite that turns red on main (https://github.com/yotamleo-org/Himmel).
+# evidence: A full run leaves the listed slow suites to a daily job, a pull request that touches one still runs it, and the job reports a listed suite that turns red on main (https://github.com/yotamleo-org/Himmel).
 # verify: fix
 # mutate: scripts/ci/daily-suites.sh::named no red suite
-# not-shown: scripts/ci/full-run-leaves-out.txt changes its header lines only
 # not-shown: the missed-day check reading the run time, which rows of scripts/ci/test-daily-suites.sh cover
 # not-shown: the rented machine, the crontab and the Telegram message, where stand-ins take their place
 set -u
@@ -55,10 +54,14 @@ red_rc=$?
 daily "$w/quiet.sh" "$w/seen-quiet"
 quiet_rc=$?
 
-slow="next-dispatchable chief chief-b chief-c tick-b tick-rmqueue tick-state-db chief-wait-stream chief-wait-r0 chief-wait-duty-b headed-arm adopt adopt-features adopt-sequences adopt-provenance adopt-adopted-cmds adopt-native-gates wizard-save-profile"
 list="$(sed -n "s/^ *SUITE_LEAVE_OUT_LIST: .*!= 'pull_request' && '\([^']*\)'.*/\1/p" .github/workflows/ci.yml)"
 [ "$(grep -c . <<<"$list")" -eq 2 ] || list=""
 list="$(sort -u <<<"$list")"
+slow="$(sed -n '/^#/!s#^.*/test-\(.*\)\.sh$#\1#p' "$list")"
+[ -n "$slow" ] || fail "the workflow names no list of slow suites"
+touched="$(grep -m1 '/test-.*\.sh$' "$list")"
+one="${touched##*/test-}"
+one="${one%.sh}"
 
 plan() { HIMMEL_RUNTIME_PREFLIGHT=0 SUITE_TIER_MODE="$1" SUITE_LEAVE_OUT_LIST="$2" SUITE_CHANGED_SINCE="$3" bash scripts/ci/run-shell-tests.sh --list scripts 2>&1; }
 starts() { grep -cE "^\[RUN \] (.*/)?test-$2\.sh$" <<<"$1"; }
@@ -79,12 +82,12 @@ mkdir "$w/tree" || fail "no folder for the copy"
     cd "$w/tree" || exit 1
     git -c init.defaultBranch=main init -q . && git add -A &&
         git -c user.name=d -c user.email=d commit -qm base &&
-        echo true >>scripts/handover/chief/test-chief.sh &&
+        echo true >>"$touched" &&
         git -c user.name=d -c user.email=d commit -qam change
 ) >/dev/null 2>&1 || fail "no stand-in pull request"
 pull="$(cd "$w/tree" && plan impacted "" HEAD~1)" || fail "the pull request run could not be planned"
-echo "pull request that touches the chief suite: it starts it $(starts "$pull" chief) time(s)"
-[ "$(starts "$pull" chief)" -eq 1 ] || fail "a pull request that touches the suite does not run it"
+echo "pull request that touches the $one suite: it starts it $(starts "$pull" "$one") time(s)"
+[ "$(starts "$pull" "$one")" -eq 1 ] || fail "a pull request that touches the suite does not run it"
 
 cat "$w/seen-red"
 echo "daily job ended with $red_rc"

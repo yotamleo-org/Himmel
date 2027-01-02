@@ -136,6 +136,7 @@ div.tile{cursor:default}.tiles.three{grid-template-columns:repeat(3,minmax(0,1fr
 /* The mockup main column: one grid at the mockup body size (a page opts in with <div class="pg">); an unboxed
    section whose h2 is the muted section line; the group panel, with the group colour (--gc) as its left edge. */
 .pg{display:grid;gap:var(--s3);align-content:start;min-width:0;font-size:var(--fs-base)}
+.pg+.box{margin-top:var(--s3)}
 .pg>.ph,.pg>.tiles,.pg>p,.pg>section,.sec>.tiles,.sec>.sub,.p>.sub{margin:0}
 .sec{display:grid;gap:var(--s2);min-width:0}
 .sec>h2,.p>h2,.p-h>h2{font:700 11px var(--font-mono);letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin:0}
@@ -235,7 +236,7 @@ div.tile{cursor:default}.tiles.three{grid-template-columns:repeat(3,minmax(0,1fr
 .sform{display:flex;gap:6px;align-items:center;margin:0}
 .sform input{background:var(--bg);color:var(--fg);border:1px solid var(--line);font:12px var(--mono);padding:4px 6px;width:min(260px,100%)}
 /* Configure page: six group tiles (one open), the Check this install strip, the open panel. Shared tokens.css tokens; the group colour rides --gc. */
-.g-secrets,#tile-secrets{--gc:var(--note)}.g-review,#tile-review{--gc:var(--road)}.g-tracker,#tile-tracker{--gc:var(--camp)}.g-scope,#tile-scope{--gc:var(--accent)}.g-remote,#tile-remote{--gc:var(--ok)}.g-project{--gc:var(--accent)}.w21-setup .proj{margin:var(--s4)}body:has(.w21-setup) #login-state{position:static;width:fit-content;margin:var(--s3)}.tiles:has(.g-remote){grid-template-columns:repeat(3,minmax(0,1fr))}
+.g-secrets,#tile-secrets{--gc:var(--note)}.g-review,#tile-review{--gc:var(--road)}.g-tracker,#tile-tracker{--gc:var(--camp)}.g-scope,#tile-scope{--gc:var(--accent)}.g-remote,#tile-remote{--gc:var(--ok)}.g-project{--gc:var(--accent)}body:has(.w21-setup) #login-state{right:auto;left:var(--s3)}@media (max-width:820px){body:has(.keep:not([data-state="clean"])) #login-state{display:none}}.tiles:has(.g-remote){grid-template-columns:repeat(3,minmax(0,1fr))}
 #h-configure{font:600 var(--fs-lg)/1.25 var(--font-ui);letter-spacing:0;text-transform:none;margin:0}
 #h-configure+.sub{font:var(--fs-sm)/1.5 var(--font-ui);margin:2px 0 var(--s3)}
 .tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--s2);margin:0 0 var(--s3);font-family:var(--font-ui)}

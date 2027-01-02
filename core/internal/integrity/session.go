@@ -36,8 +36,25 @@ type SessionRecord struct {
 type reading struct {
 	Identity
 	digest  string
+	code    string // the sum of its code, once asked for
 	closure *Closure
 	looked  map[string]bool // what the scan found to be a file, and what not
+	starts  *startedFiles
+}
+
+// startedFiles is what a file starts, with what was found to be a file then.
+type startedFiles struct {
+	helpers []string
+	looked  map[string]bool
+}
+
+func asBefore(looked map[string]bool) bool {
+	for path, was := range looked {
+		if isFile(path) != was {
+			return false
+		}
+	}
+	return true
 }
 
 // settled is the age from which a later edit surely has another change time.
@@ -67,14 +84,8 @@ func (s *SessionRecord) open(path string) (*reading, error) {
 }
 
 func (r *reading) sources(root string) Closure {
-	if r.closure != nil {
-		same := true
-		for path, was := range r.looked {
-			same = same && isFile(path) == was
-		}
-		if same {
-			return *r.closure
-		}
+	if r.closure != nil && asBefore(r.looked) {
+		return *r.closure
 	}
 	r.looked = map[string]bool{}
 	cl := sourcedClosure(r.body, r.Path, root, func(path string) bool {
@@ -83,6 +94,17 @@ func (r *reading) sources(root string) Closure {
 	})
 	r.closure = &cl
 	return cl
+}
+
+func (r *reading) helpers(root string, pins map[string]string) []string {
+	if r.starts == nil || !asBefore(r.starts.looked) {
+		looked := map[string]bool{}
+		r.starts = &startedFiles{looked: looked, helpers: siblingHelpers(r.body, r.Path, root, pins, func(path string) bool {
+			looked[path] = isFile(path)
+			return looked[path]
+		})}
+	}
+	return r.starts.helpers
 }
 
 func OpenSessionRecord(dir, project, session string) (*SessionRecord, error) {
@@ -161,6 +183,21 @@ func (s *SessionRecord) file(path string, needsPin bool) (*reading, error) {
 	return r, nil
 }
 
+// SameCode compares the sum that codeSum makes of a project file, for a file
+// whose bytes are others than the compared ones.
+func (s *SessionRecord) SameCode(rel, want string, codeSum func([]byte) (string, error)) (Identity, bool) {
+	r, err := s.file(filepath.Join(s.project, rel), false)
+	if err != nil || want == "" {
+		return Identity{}, false
+	}
+	if r.code == "" {
+		if r.code, err = codeSum(r.body); err != nil {
+			r.code = "none"
+		}
+	}
+	return r.Identity, r.code == want
+}
+
 // Same reports whether a project file has these bytes, by the sum that the
 // comparison with the session record computes.
 func (s *SessionRecord) Same(rel, blob string) (Identity, bool) {
@@ -188,6 +225,8 @@ func (s *SessionRecord) ReadRecorded(rel string) ([]byte, error) {
 	return r.body, nil
 }
 
+// VerifyCheck holds a check, what it sources and what it starts to the session
+// record, as today's runner does before it starts the check.
 func (s *SessionRecord) VerifyCheck(script string) ([]Identity, error) {
 	member, err := s.file(script, false)
 	if err != nil {
@@ -202,7 +241,24 @@ func (s *SessionRecord) VerifyCheck(script string) ([]Identity, error) {
 		return nil, err
 	}
 	seen := map[string]bool{member.Path: true}
+	add := func(path string) (*reading, error) {
+		path = filepath.Clean(path)
+		if seen[path] {
+			return nil, nil
+		}
+		seen[path] = true
+		if len(seen) > maxClosureFiles {
+			return nil, fmt.Errorf("%s reaches more than %d files", script, maxClosureFiles)
+		}
+		found, err := s.file(path, true)
+		if err != nil {
+			return nil, err
+		}
+		files = append(files, found.Identity)
+		return found, nil
+	}
 	queue := []*reading{member}
+	var started []string
 	for len(queue) > 0 {
 		from := queue[0]
 		queue = queue[1:]
@@ -211,22 +267,28 @@ func (s *SessionRecord) VerifyCheck(script string) ([]Identity, error) {
 			return nil, fmt.Errorf("%s has an unresolved source statement: %s", from.Path, line)
 		}
 		for _, lib := range cl.Libs {
-			resolved, err := realPath(lib)
+			found, err := add(lib)
 			if err != nil {
 				return nil, err
 			}
-			if seen[resolved] {
-				continue
+			if found != nil {
+				queue = append(queue, found)
 			}
-			seen[resolved] = true
-			if len(seen) > maxClosureFiles {
-				return nil, fmt.Errorf("%s sources more than %d files", script, maxClosureFiles)
-			}
-			found, err := s.file(lib, true)
-			if err != nil {
-				return nil, err
-			}
-			files, queue = append(files, found.Identity), append(queue, found)
+		}
+		started = append(started, from.helpers(root, s.pins)...)
+	}
+	for len(started) > 0 {
+		found, err := add(started[0])
+		if err != nil {
+			return nil, err
+		}
+		started = started[1:]
+		if found == nil {
+			continue
+		}
+		if ext := filepath.Ext(found.Path); ext == ".sh" || ext == "" {
+			started = append(started, found.sources(root).Libs...)
+			started = append(started, found.helpers(root, s.pins)...)
 		}
 	}
 	data, err := s.guardData()

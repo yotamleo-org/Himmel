@@ -93,10 +93,16 @@ test("failing checks and conflicts come from GitHub, not from the worker records
 });
 
 test("14822: the answers of a gate count for the shown project only, with the middle time and what nine of ten stay under", () => {
-  const db = facts().db!, answer = (gate: string, seconds: number, failed = false, repo = "example/repo") => ({ gate, repo, failed, seconds });
+  const db = facts().db!, answer = (gate: string, seconds: number | null, failed = false, repo: string | null = "example/repo", hours = 1, cause?: string) => ({ gate, repo, failed, seconds, at: NOW - hours * 3_600_000, ...(cause ? { cause } : {}) });
   db.gates = [answer("small", 30), answer("small", 10, true), answer("small", 20), answer("proof", 200), answer("small", 999, true, "other/repo")];
-  expect(build({ db }).gateRuns).toEqual({ small: { runs: 3, failed: 1, middle: 20, within: 30 }, proof: { runs: 1, failed: 0, middle: 200, within: 200 } });
-  expect(build({ db, slug: null }).gateRuns).toEqual({});
+  const since = new Date(NOW - 3_600_000).toISOString(), small = { runs: 3, failed: 1, middle: 20, within: 30, since }, proof = { runs: 1, failed: 0, middle: 200, within: 200, since };
+  expect(build({ db }).gateRuns).toEqual({ day: { small, proof }, week: { small, proof } });
+  expect(build({ db, slug: null }).gateRuns).toEqual({ day: {}, week: {} });
+  db.gates = [answer("small", 10, true, undefined, 2, "text"), answer("small", 50, true, undefined, 30, "lint"), answer("small", 70, false, undefined, 167.5)];
+  const turns = [answer("judge", 9, true, null, 100), answer("merge", null, true, undefined, 3, "conflict")], runs = build({ db, turns }).gateRuns!;
+  expect(runs.day).toEqual({ small: { runs: 1, failed: 1, middle: 10, within: 10, causes: { text: 1 } }, merge: { runs: 1, failed: 1, middle: null, within: null, since: new Date(NOW - 3 * 3_600_000).toISOString(), causes: { conflict: 1 } } });
+  expect(runs.week).toMatchObject({ small: { runs: 3, failed: 2, middle: 50, causes: { text: 1, lint: 1 } }, judge: { runs: 1, failed: 1 } });
+  expect([runs.week.small.since, runs.reading, build({ db, turns: null }).gateRuns!.reading]).toEqual([undefined, undefined, true]);
 });
 
 test("without an answer from GitHub a pull request is not known, never waiting for review, and nothing found is no zero", () => {
@@ -154,14 +160,14 @@ test("13230: a card holds the step, the reason and what else is open on its tick
   const rows = [ruling("o1"), step("o2", { key: "PROJ-7", answers: "o1" }), notice("o3", "o1"), notice("o4", "o2"), notice("o5", "PROJ-7"),
     { op: "add", id: "o6", kind: "proof", actor: "chief", key: "PROJ-3", text: "Prove the import" }, notice("o7", "o6"), notice("o8", "o6")];
   const finding = { ...FINDING, key: "PROJ-7" }, chief: OwedItem = { ...FINDING, actor: "chief", key: "PROJ-4" };
-  const questions = [finding, chief, outsideAsk("unsigned spec", "PROJ-6", "Sign the week view"), outsideAsk("handoff", null, "Send the form"),
+  const questions = [finding, chief, outsideAsk("chief doc", "PROJ-6", "Rule on the week view"), outsideAsk("handoff", null, "Send the form"),
     outsideAsk("pool hold", "PROJ-7", "Held on your words"), outsideAsk("owed ledger", "PROJ-5", "Counted already")];
   const got = items(rows, questions, (key) => `Title of ${key}`);
   expect(got.ready).toEqual([{ id: "o2", key: "PROJ-7", title: "Title of PROJ-7", text: "Check it", due: "2027-02-01", todo: "Send the message", why: REASONS["own-account"],
     covers: ["o1", "PROJ-7", "operator-critical finding: PROJ-7"], also: ["Rule on one open review finding: H12 (spend-grant)"] }]);
   expect(got.notReady).toEqual([
     { id: "o6", key: "PROJ-3", text: "Prove the import", reason: "a step row" },
-    { id: "unsigned spec: PROJ-6", key: "PROJ-6", text: "Sign the week view", reason: "a step row" },
+    { id: "chief doc: PROJ-6", key: "PROJ-6", text: "Rule on the week view", reason: "a step row" },
     { id: "handoff: Send the form", key: null, text: "Send the form", reason: "a step row" },
   ]);
   expect(items(rows, null).notReady.map((n) => n.id)).toEqual(["o6"]);

@@ -68,6 +68,7 @@ review works: [Review by a second model](guide/second-model-review.md).
 | Require at least one non-Claude critic | machine · `"CR_REQUIRE_CROSS_MODEL": "1"` under `"policy"` in `~/.himmel/config.json` (the shell cannot set it) | next merge that Claude starts in your project | the merge is held until a recorded `/pr-check` has one answer from a model that is not Claude | remove the key | `scripts/lib/review-merge-gate.sh` |
 | Your own forks that a session may merge into with `gh pr merge`. The default is empty: merges into the project's own repository still work, and any other repository is refused | machine · `"HIMMEL_MERGE_OWN_FORKS": "<owner>/<name>"` under `"policy"` in `~/.himmel/config.json`, several separated by commas (the shell cannot set it) | next `gh pr merge` | a merge into a fork you did not list stops with `not the project repo`; a listed one goes on to [the merge checks that apply to a fork](internals/enforcement.md#block-unresolved-cr-mergesh--coderabbit-merge-remark-gate) | remove the key | `scripts/hooks/block-unresolved-cr-merge.sh` |
 | Start no model check of `model-check-report.sh` with a model id on this computer (default: it may start). The check before the upload never starts a test here, with or without this key | machine · `"PREPUBLISH_TESTS_HERE": "off"` under `"policy"` in `~/.himmel/config.json` (the shell cannot set it). One of the two files is enough: the one in the current home or the one in the account's own home. A file that cannot be read, or a value other than `on` and `off`, stops the program too | next `model-check-report.sh`, after `himmelctl config set policy.PREPUBLISH_TESTS_HERE off` | `bash scripts/cr/pr-check-offbox.sh tests-here` prints `off` | `himmelctl config set policy.PREPUBLISH_TESTS_HERE on` | `scripts/handover/chief-kit/model-check-report.sh`, `scripts/cr/pr-check-offbox.sh` |
+| Run the light lints of the check before the upload on a machine of your own (default off: they run here). For Himmel's own repository. The joined change goes there over `ssh` as one commit without its author; the secret scan stays here, and a change with a commit by another mail address than your `git config user.email`, such as one from a fork or a robot account, is not sent. Some lints start helper scripts of the change itself, and these then run on that machine under that account. The machine needs `git`, `python3` and the tools of the lints, and keeps its own copy in `~/.cache/himmel/lint`. When it gives no whole answer, the check says so and the lints run here | machine · `"PREPUBLISH_LINT_AT": "<ssh name>"` under `"policy"` in `~/.himmel/config.json` (the shell cannot set it); it counts only when the config file in the account's own home says the same | next `bash scripts/cr/pr-check-prepublish.sh check` | `bash scripts/cr/pr-check-offbox.sh lint-at` prints the name | remove the key | `scripts/cr/pr-check-lint-away.sh`, `scripts/cr/pr-check-offbox.sh` |
 | Run the tests of the touched piece, and ShellCheck when `vm.places` names InstaBox, on a rented machine in the check before the upload (default off). For Himmel's own repository. The scans and lints of the change run first, and nothing is sent when one of them is red. When the key is off, no machine is free within a minute, or the change may not be sent, the check says so and the tests run on GitHub with the pull request. The key is also the billing consent the sandbox pool asks for (`--billed`); a start that would cost money is refused. When a machine ends a run without a result, its raw output stays in `~/.himmel/state/offbox-lost/` (at most 20 runs). The changed files leave the station before they reach GitHub | machine · `"PREPUBLISH_LEFT_OUT": "boat"` under `"policy"` in `~/.himmel/config.json` (the shell cannot set it); it counts only when the config file in the account's own home says the same, and a symlinked file means off | next `bash scripts/cr/pr-check-prepublish.sh check`, after `himmelctl config set policy.PREPUBLISH_LEFT_OUT boat` | the check prints how many tests were green on a rented machine | remove the key | `scripts/cr/pr-check-prepublish.sh`, `scripts/cr/pr-check-offbox.sh` |
 | How long a run of the shell suites queues for a busy suite slot (default `0`, refuse at once). The value is a nominal budget for each of two waits in turn, the machine lock and then the station semaphore, so a busy station can queue about twice as long; a spent wait on either ends the run without a result. In the station semaphore wait a batch with a budget stands in the ranked slot queue at rank 5, or at rank 4 when `SUITE_FINAL_CHECK=1` marks it as the final check (any other value counts as unset, and no suite inherits it). The host suite lock wait (`SUITE_HOST_LOCK` row) is separate: `SUITE_LOCK_WAIT` does not limit it, it has no deadline of its own | shell · `SUITE_LOCK_WAIT=<seconds>` | next `bash scripts/ci/run-shell-tests.sh` | `bash scripts/ci/test-run-shell-tests.sh`; a spent wait for the machine lock prints `LOCK-WAIT EXPIRED` and exits 5 | unset the variable | `scripts/ci/run-shell-tests.sh`, `scripts/lib/suite-semaphore.sh` |
 | How many sandboxed shell-suite runs hold a slot at once (default `4` with 20 or more CPUs and 24 GiB or more RAM available, else `3` with 20 or more CPUs and 16 GiB, else `2` with 12 or more CPUs and 12 GiB, else `1`; one run still runs at most 4 suites at once unless `SUITE_JOBS` says otherwise). With a pool above 1 a run of 5 suites or fewer takes one separate fast-lane slot; at 1 there is no fast lane. A pool above 1 needs a usable host suite lock: with no system `flock` (`/usr/bin/flock` or `/bin/flock`) `SUITE_SLOTS` is clamped to 1 with a warning, and with one that cannot be probed or no lock path the runner refuses | shell · `SUITE_SLOTS=<n>` | next `bash scripts/ci/run-shell-tests.sh` | `bash scripts/ci/test-run-shell-tests.sh` | unset the variable | `scripts/ci/run-shell-tests.sh` |
@@ -571,11 +572,15 @@ below, such as `commit.tracker` for `TRACKER`. `--layer` says where the value st
 - `project`: `.himmel/project.conf` of the project you are in, for everybody who
   works on it. It wins over both, and only settings that belong to a project
   allow it.
+- `project-local`: `.himmel/project.conf.local` beside it, for you in this
+  project. It wins over the other three, takes the same settings and your Luna
+  vault path, and is never shared: the command tells git to leave it out, and a
+  copy that git tracks is not read.
 
-Without `--layer` the value goes where your own value stands now, else to
+Without `--layer` the value goes where it stands on this computer now, else to
 `computer`, and `config reset` clears it on this computer. The ticket system and the
 commit rules (`commit.*`) are the exception: in the folder of a project they are
-set and cleared for that project. `config list --json`
+set and cleared for that project, in the file everybody shares. `config list --json`
 names the places each setting allows, and marks with `operatorOnly` the ones an
 agent session cannot set. It cannot change the file of a project either: an
 install it starts leaves out the commit rules and names the command for you.
@@ -590,14 +595,13 @@ install it starts leaves out the commit rules and names the command for you.
 | `vm.mode` | no | `scripts/config-ui/vm-config.ts` | Where test VMs run: local, remote or none. |
 | `vm.places` | yes | `scripts/lib/vm-places.sh` | Where tests may run, in order; see [test places](setup/vm-mode.md#test-places). |
 | `vm.pool` | yes | `scripts/lib/vm-mode.sh` | Clone pool: source VM, baseline snapshot, clone name prefix and how many clones. |
+| `vm.rentedMac` | yes | `scripts/vm/boat/boat-pool.sh` | Rented Macs: your own image and the most minutes in 24 hours; see [a Mac when your own is busy](setup/vms.md#a-mac-when-your-own-is-busy). |
 | `vm.registry` | yes | `scripts/lib/vmsdk.py` | Extra test VMs, by name, with their OS and SSH port. |
 | `vm.remote` | yes | `scripts/config-ui/vm-config.ts` | SSH target, port and key of the remote VM host. |
 | `station.heal` | no | `scripts/observability/station-state-pulse.sh` | Whether the station pulse may heal a station that is behind: `on` (default) or `off`. |
 | `jira.sectorField` | no | `scripts/jira/src/commands/sector.ts` | Jira custom field that holds the sector. |
 | `jira.sectorAreas` | yes | `scripts/jira/src/commands/sector-areas.ts` | Your own list of areas, once you change the recommended ones. |
 | `reports` | no | `scripts/himmelctl/lib/config-keys.json` | Report day zone and shift cut rule. |
-| `overlays.lanes` | no | `scripts/lanes/resolve.mjs` | Account-level lane overrides. |
-| `overlays.critics` | yes | `scripts/cr/critics-config.sh` | Account-level review critic overrides. |
 | `policy` | yes | `scripts/lib/load-dotenv.sh` | Gate policy scalars. |
 | `policy.FUNDED_MAX_PCT_CODEX` | yes | `scripts/lanes/funded-max-pct.mjs` | Used percent at which the Codex bank counts as spent, 1 to 100. |
 | `policy.guards` | yes | `scripts/lib/policy.mjs` | Mode of each registered guard. |
@@ -626,6 +630,7 @@ install it starts leaves out the commit rules and names the command for you.
 | `handover.root` | no | `scripts/himmelctl/bin.js` | Directory holding handover state. |
 | `luna.vaultPath` | no | `scripts/himmelctl/bin.js` | Absolute path of the luna vault. |
 | `himmel.repo` | no | `scripts/himmelctl/bin.js` | Absolute path of the himmel checkout. |
+| `minerva.gate` | no | `scripts/himmelctl/bin.js` | Before the first line of code. |
 | `tracker.teamMode` | no | `scripts/himmelctl/bin.js` | Team mode for the tracker board. |
 | `status.operatorView` | no | `scripts/himmelctl/bin.js` | Operator view of the Status page. |
 | `jira.testProject` | no | `scripts/himmelctl/bin.js` | Jira project the live tests may write to. |
@@ -740,6 +745,7 @@ sites are changed here.
 | Handover tools, graphify fence, overnight report, config-ui fleet/workers, statusline, lane-cost rows | `HANDOVER_DIR`; hop and worker-timeline additionally `USER_SLUG`; chief additionally `JIRA_PROJECT_KEY` |
 | GO gate, user-slug setup probe | `USER_SLUG` (GO gate separately reads `HANDOVER_DIR`) |
 | Chief ready-check | `TICKET_ID_PATTERN`, `JIRA_PROJECT_KEY` |
+| What a ticket needs first (`scripts/minerva/minerva.sh`) | `HIMMEL_MINERVA_GATE`, `TRACKER`, `JIRA_PROJECT_KEY` |
 | Commit-message hook | `TICKET_ID_REQUIRED`, `TICKET_ID_PATTERN`, `TICKET_ID_EXEMPT_AUTHORS`, `JIRA_PROJECT_KEY`, `TRACKER`, `CONVENTIONAL_COMMITS` |
 | Session injection hooks | Initiative: `HIMMEL_INITIATIVE`, `HIMMEL_AFK`, `HIMMEL_INITIATIVE_AFK`; freshness: `HIMMEL_DOC_FRESHNESS`; position: `HIMMEL_WHERE_ARE_WE`, `HIMMEL_WHERE_ARE_WE_STALE_HOURS`; worktree nudge: `HIMMEL_WORKTREE_NUDGE` |
 | Bank preflight | `HIMMEL_FLEET_CAP` (default 4): gate policy, set by hand in `~/.himmel/config.json` `.policy.HIMMEL_FLEET_CAP`. An exported or launcher-line value is ignored; a legacy `.env` line still applies, with a `DEPRECATED` notice. The config UI shows it read-only |
@@ -831,6 +837,43 @@ Every commit and the title of the pull request name the issue, like
 `fix: the player no longer falls through the floor (#12)`. The text of the pull
 request says `Fixes #12`: GitHub then links the two and closes the issue at the
 merge.
+
+#### Minerva: before the first line of code
+
+Before the first line of code an agent tells Himmel which files it will change and
+about how many new lines, and answers four questions: do two programs write the same
+record, does putting the old version back undo it, how does it know that the plan is
+right (seen, read or a guess), is it something that does not exist yet? It also writes
+down the check: how one sees, from end to end, that the change does what the ticket
+asks, and what that check shows today. A fault is made to happen first, and
+nothing starts on a guess. Himmel answers with a level:
+
+| Level | When | What happens |
+|---|---|---|
+| 1 | everything else | the agent goes on at once |
+| 2 | 200 new lines or more; or 50 when it touches installing, setting up or updating, or when two programs write the same record | a plan of at most a page, read once by another model |
+| 3 | 200 new lines or more, and also ten files in three folders, 300 lines of a page that users see, or something that putting the old version back does not undo | the same, after a small try when it is something new |
+
+When two programs write the same record or one waits for the other, the plan also has
+a small TLA+ model of it, or the bad orders walked through by hand where no checker
+is there. The plan also says what could stop the ticket later: a place to test, a sign-in, a
+decision that only you can take, another open change on the same files. The agent asks
+for those before it builds, not at the end.
+
+```bash
+himmelctl minerva                     # what to answer
+himmelctl minerva start 12 --lines 40 --two-writers no --undo yes --sure seen --new no \
+  --check "walk over the gap: the player jumps" --today "the player falls" src/player.js
+himmelctl minerva check 12            # has the change become larger than you said?
+himmelctl minerva show 12             # level, answers and the check, as JSON
+```
+
+`minerva start` writes the level, the check, the plan and the answer of the other model on the
+ticket and sets it to `In Progress`. Without it `himmelctl ticket status 12 "In Progress"`
+says what is missing. Tests and docs do not count as program code. It is on by
+default. Switch it off on the Configuration page, or with
+`himmelctl config set minerva.gate off`: in the folder of a project for that project
+only, elsewhere for the whole computer.
 
 #### Conventional Commits
 
@@ -1085,7 +1128,7 @@ change; token and access config live *outside* the repo):
 | `TELEGRAM_AUTO_ACTIONS` | OFF | bridge .env *or* process env (process wins) | enables privileged bridge ops one by one, e.g. `/arm` (`arm-resume`, which sends the handover to the T3 chief thread), `/restart` (`restart`), `/mergepub` (`merge-public`) and the break-glass ops; the full op list is in the [bridge guide](telegram-bridge.md#emergency-lockdown) and [`scripts/telegram/README.md`](../scripts/telegram/README.md#break-glass-ops). The whole-value aliases `1`/`all`/`on`/`yes`/`true` enable only `arm-resume` + `restart`; every other op, `merge-public` included, must be named explicitly. An unrecognized token parses to nothing (the poller warns at startup, naming the dropped tokens) |
 | `TELEGRAM_CLAUDE_MODEL` | `route.mjs`, kind `telegram-run` | own .env | model pin for bounded bridge runs (never inherits your default) |
 | `TELEGRAM_MAX_CONCURRENT_RUNS` / `TELEGRAM_RETRY_MS` / `TELEGRAM_MAX_RETRIES` / `RUN_TIMEOUT_MS` | 2 / 15min / 3 / 30min | own .env | run concurrency/retry/deadline |
-| `WHISPER_MODEL` (+ `WHISPER_DIR`, `WHISPER_CLI`, `FFMPEG_BIN`, `TRANSCRIBE_TIMEOUT_MS`) | `ggml-small.bin` inside `WHISPER_DIR` (default `~/.himmel/whisper`) | environment of the bridge process (its `.env` file does not set it) | local voice transcription (whisper.cpp — audio never leaves the machine) |
+| `WHISPER_MODEL` (+ `WHISPER_DIR`, `WHISPER_CLI`, `FFMPEG_BIN`, `TRANSCRIBE_TIMEOUT_MS`) | `ggml-small.bin` inside `WHISPER_DIR` (default `~/.himmel/whisper`) | environment of the bridge process (its `.env` file does not set it); `WHISPER_MODEL` also in `himmel.conf` | local voice transcription (whisper.cpp — audio never leaves the machine) |
 | `TELEGRAM_ATTACHMENT_RETENTION_MS` | 7 days | own .env | attachment GC age |
 | `BRIDGE_ROOT` | `~/.claude/handover/bridge` | env | bridge session-state root |
 | `CR_PUBLIC_REPO` | `yotamleo-org/Himmel` | env | the pinned public repo `/mergepub` may merge into |

@@ -229,7 +229,6 @@ cp -p "$SETTINGS" "$TMP" 2>/dev/null || cp "$SETTINGS" "$TMP" || {
   exit 1
 }
 if jq --argjson ep "$NEW_EP" '.enabledPlugins = $ep' "$SETTINGS" > "$TMP"; then
-  # prim-ok: the temp is a cp -p copy of the target, so the replace keeps its mode; atomic_write would reset it to 0600
   mv "$TMP" "$SETTINGS"
   echo "    reconciled: enabledPlugins written to $SETTINGS"
 else

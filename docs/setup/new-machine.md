@@ -44,8 +44,8 @@ The tool floors are the table in [§1](#1-required-environment); `scripts/instal
 | `node` | 18+ to build · **20.17+ to push** · **22.18+ for the status line** | Jira plugin build + plugin-install workflow, status line. On an older node the status line shows only a line that asks for 22.18. The pre-push signature gate needs npm 11, whose own engine floor is `^20.17.0 \|\| >=22.9.0`, so a node-18 box can build and commit but cannot push. |
 | `npm` | 11+ (needs node `^20.17.0 \|\| >=22.9.0`) | Lockfile audit hooks + plugin install. NOT bundled on Debian/Ubuntu, and apt's own `npm` is 9.2 — old enough that its expired registry key fails `npm audit signatures` on every push. See the Linux table. |
 | `bun` | 1.0+ | Runs the handover armed-resume resolver, the qmd search index, the Telegram bridge, and the obsidian-triage tools. Install: `curl -fsSL https://bun.sh/install \| bash` |
-| `python3` | 3.10+ | `realpath -m` fallback (macOS) + JSON helpers. PEP 668 (Ubuntu 24.04+) blocks system pip — use `uv` or `pipx` for pre-commit. |
-| `python3` (scrapling venv) | 3.11.5+ | The optional `~/.himmel/scrapling-venv` (`requirements-scrapling.txt`, the `local-headless` scrape backend) needs a higher floor than the 3.10+ above: its hashed lock does not install on 3.10 (`cssselect` 1.6.0 needs 3.11+, `soupsieve` 4.0 needs 3.11.5). Build that venv with a 3.11.5+ python (e.g. `python3.12 -m venv --clear ~/.himmel/scrapling-venv`; `--clear` matters over an old 3.10 venv, whose `bin/python` would otherwise keep pointing at 3.10); on a 3.10 box the harvest cannot read a thin article and says so in its run line. |
+| `python3` | 3.9+ | `realpath -m` fallback (macOS) + JSON helpers. PEP 668 (Ubuntu 24.04+) blocks system pip — use `uv` or `pipx` for pre-commit. |
+| `python3` (scrapling venv) | 3.11.5+ | The optional `~/.himmel/scrapling-venv` (`requirements-scrapling.txt`, the `local-headless` scrape backend) needs a higher floor than the 3.9+ above: its hashed lock does not install on 3.10 (`cssselect` 1.6.0 needs 3.11+, `soupsieve` 4.0 needs 3.11.5). Build that venv with a 3.11.5+ python (e.g. `python3.12 -m venv --clear ~/.himmel/scrapling-venv`; `--clear` matters over an old 3.10 venv, whose `bin/python` would otherwise keep pointing at 3.10); on an older python the harvest cannot read a thin article and says so in its run line. |
 | `jq` | 1.6+ | Hook input parsing (all Claude PreToolUse hooks) |
 | `gh` | 2.x | Issue + PR + CR workflows |
 | `mktemp` | BSD or GNU (both fine) | Safe temp files |
@@ -154,8 +154,8 @@ These steps set up a machine for working on himmel itself: the clone gets the
 contributor checks, and himmel is installed into one project of yours. If you only
 want to protect a project, follow [Getting started](../getting-started.md) instead.
 
-You also need [T3 Code](https://t3.codes): a chief and its workers run as T3 Code threads. The
-installer does not check for it, and the guards and commit checks work without it.
+You also need [T3 Code](https://t3.codes): a chief and its workers run as T3 Code threads. A new
+install stops without it and names it, before it changes anything.
 
 The Ubuntu path. Steps 1-3 are the standard installs of uv, pre-commit, bun and the claude CLI, listed so the sequence is complete. Where himmel's own tooling cannot do a step, the text says so and gives the workaround.
 
@@ -330,8 +330,8 @@ These steps set up a Mac for working on himmel itself: the clone gets the
 contributor checks, and himmel is installed into one project of yours. If you only
 want to protect a project, follow [Getting started](../getting-started.md) instead.
 
-You also need [T3 Code](https://t3.codes): a chief and its workers run as T3 Code threads. The
-installer does not check for it, and the guards and commit checks work without it.
+You also need [T3 Code](https://t3.codes): a chief and its workers run as T3 Code threads. A new
+install stops without it and names it, before it changes anything.
 
 **Step 1. Install Homebrew.** Its installer also installs the Xcode command line tools.
 
@@ -460,12 +460,10 @@ node scripts/himmelctl/bin.js status
 You should see `state = running` in the first output. In the second, the `bridge-persistence` row is
 green and says the LaunchAgent is loaded.
 
-**Known issue.** On a Mac, the `bridge-health` row can show red while the bridge is running.
-If `launchctl print` says `state = running`, the service is up, but that does not prove the bridge
-works. Read the text of the red row first. If it names the token (`getMe`), `access.json` or a
-`poller-count` other than 1, fix that cause: a revoked token, a missing file or a second poller
-all break the bridge while the service stays up. If it names none of these, send your bot a
-message to check that it answers.
+In the first 20 seconds after a start or a login the `bridge-health` row can show red, because the
+bridge is still starting. If it stays red, read the text of the row and fix the cause it names: a
+revoked token (`getMe`), a missing `access.json`, or a second poller (`poller-count` other than 1).
+Each of these breaks the bridge while `launchctl print` still says `state = running`.
 
 **To stop the bridge**, run:
 
@@ -909,8 +907,8 @@ adopter should know about the answers:
   medical vault path, himmelctl adds it to the list of protected folders that §4d
   names and, when you confirm and the folder exists, creates a `.salus` file in it.
 - **Telegram bridge** (vault is not `none`, default `off`): see [§8.6](#86-telegram-bridge-onboarding).
-  The persistence question is asked only on Linux, where it installs a systemd `--user`
-  unit plus linger; elsewhere himmelctl prints a notice to enable persistence by hand.
+  The persistence question installs a systemd `--user` unit plus linger on Linux, and a
+  LaunchAgent on a Mac.
 - **Disarm cadence** is asked only when you declined a cadence; `yes` runs each declined
   unit's own `disarm`, `no` leaves it armed and the summary says so.
 
@@ -1258,7 +1256,9 @@ hand-fix command (`cp <file> <file>.hand-fix.bak && $EDITOR <file>`).
   whisper folder.
 
 `WHISPER_CLI`, `WHISPER_MODEL` and `WHISPER_DIR` are read from the environment of
-the bridge process. A line in the bridge's `.env` file does not set them.
+the bridge process. `WHISPER_MODEL` can also stand in `~/.himmel/himmel.conf`:
+`himmelctl config set WHISPER_MODEL <full path>`, then restart the bridge. A line
+in the bridge's `.env` file does not set them.
 `himmelctl` checks them from its own environment.
 
 ### 4a. Optional — single-writer opt-out

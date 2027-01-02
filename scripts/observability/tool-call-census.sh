@@ -211,7 +211,6 @@ mkdir -p "$(dirname "$OUT")"
 
 lock_path="$OUT.lock"
 lock_tries=0
-# prim-ok: preserve the 50-attempt directory-lock refusal and external recovery path; with_lock would block on a different record.
 until mkdir "$lock_path" 2>/dev/null && claim_file "$lock_path/owner"; do
     if [ "$?" -eq 2 ]; then
         rmdir "$lock_path" 2>/dev/null || true

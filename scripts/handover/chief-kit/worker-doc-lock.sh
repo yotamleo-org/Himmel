@@ -8,7 +8,6 @@ doc_lock() {
     command -v himmel_flock >/dev/null 2>&1 || return 3
     command -v realpath >/dev/null 2>&1 && command -v sha256sum >/dev/null 2>&1 || return 3
     [ -e "$1" ] || { printf '%s: cannot lock %s: no such file\n' "$2" "$1" >&2; return 1; }
-    # prim-ok: canon_path resolves directories only; the lock key must follow the doc file's own symlink so every writer shares one lock
     _dl_doc="$(realpath -- "$1")" || return 1
     _dl_dir="${TMPDIR:-/tmp}/himmel-inbox-doc-$UID"
     # shellcheck disable=SC2174 # Only the final, per-user directory is ours.
@@ -19,7 +18,6 @@ doc_lock() {
     chmod 700 "$_dl_dir" || { printf '%s: cannot secure doc lock directory\n' "$2" >&2; return 1; }
     _dl_key="$(printf '%s' "$_dl_doc" | sha256sum)" || return 1
     _dl_key="${_dl_key%% *}"
-    # prim-ok: doc_lock/doc_unlock split acquire from release across the caller's code; with_lock wraps one synchronous command and closes fd 9
     if ! { exec 9>"$_dl_dir/$_dl_key.lock"; } || ! himmel_flock -x 9; then
         exec 9>&-
         printf '%s: cannot lock %s\n' "$2" "$1" >&2
@@ -49,7 +47,7 @@ worker_doc_add_session_id() {
         && grep -q "^session_ids:.*$_ls_sid" "$_ls_tmp" &&
         # read-sink-ok: the handover doc the caller holds the lock on
         [ "$(cksum < "$_ls_doc" 2>/dev/null)" = "$_ls_sum" ] \
-        && mv -f "$_ls_tmp" "$_ls_doc"; then  # prim-ok: the temp is cp -p'd from the doc to keep its mode and the cksum re-check gates the rename; atomic_write would publish 0600
+        && mv -f "$_ls_tmp" "$_ls_doc"; then
         _ls_rc=0
     fi
     [ -n "$_ls_tmp" ] && rm -f "$_ls_tmp" 2>/dev/null

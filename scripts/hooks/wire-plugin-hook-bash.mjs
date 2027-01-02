@@ -21,6 +21,7 @@ export const EXPECTED_HOOKS = Object.freeze([
   {
     event: 'PreToolUse',
     entryTimeoutS: 400,
+    asks: 'himmel-ops-before',
     each: [
       { script: 'block-docker-privesc.sh', himmelScope: true },
       { script: 'block-infra-destroy.sh', himmelScope: true },
@@ -38,7 +39,7 @@ export const EXPECTED_HOOKS = Object.freeze([
   { event: 'SessionEnd', script: 'telegram-session-end.sh' , himmelScope: true },
   { event: 'Notification', script: 'telegram-notification.sh' , himmelScope: true },
   { event: 'PostToolUse', script: 'peer-taint-mark.sh', source: 'plugin' , himmelScope: false, gate: PEER_BRIDGE_GATE },
-  { event: 'PostToolUse', script: 'phi-read-mark.sh', source: 'plugin' , himmelScope: false },
+  { event: 'PostToolUse', entryTimeoutS: 15, asks: 'himmel-ops-after', script: 'phi-read-mark.sh', source: 'plugin' , himmelScope: false },
   { event: 'PostToolUseFailure', script: 'peer-taint-mark.sh', source: 'plugin' , himmelScope: false, gate: PEER_BRIDGE_GATE },
   { event: 'PostToolUseFailure', script: 'phi-read-mark.sh', source: 'plugin' , himmelScope: false },
 ]);
@@ -195,10 +196,17 @@ function eachMemberWords(member) {
   return `${window}${member.himmelScope ? '--himmel-scope ' : ''}${launchWords(member)}`;
 }
 
+function chainCommand(expected) {
+  return `${LAUNCHER} --chain --entry-timeout-s=${expected.entryTimeoutS} --each ${expected.each.map(eachMemberWords).join(' ')}`;
+}
+
+function askedCommand(expected) {
+  return expected.each ? chainCommand(expected) : ungatedWiredCommand(expected);
+}
+
 export function wiredCommand(expected) {
-  if (expected.each) {
-    return `${LAUNCHER} --chain --entry-timeout-s=${expected.entryTimeoutS} --each ${expected.each.map(eachMemberWords).join(' ')}`;
-  }
+  if (expected.asks) return `command -p sh "${GUARD_DIR}/ask-program.sh" ${expected.event} ${expected.asks} ${expected.entryTimeoutS} '${askedCommand(expected)}'`;
+  if (expected.each) return chainCommand(expected);
   if (!expected.himmelScope) return `${expected.gate ?? ''}${ungatedWiredCommand(expected)}`;
   const skipArg = expected.failClosedWhen ? ` ${expected.failClosedWhen}` : '';
   const gate = `if command -p sh ${SCOPE_LIB} skip${skipArg}; then exit 0; fi; `;
@@ -260,6 +268,7 @@ export function rewritePluginHooksText(text) {
       if (expected.each && entry.hook.onFailure !== 'block') fail(`${entry.path} onFailure must be block`);
       return { expected, wired: true };
     }
+    if (expected.asks && entry.hook.command === askedCommand(expected)) return { expected, wired: false };
     if (expected.each) fail(`${entry.path} command inventory mismatch: expected the Bash chain, found ${entry.hook.command}`);
     if (entry.hook.command === ungatedWiredCommand(expected)) return { expected, wired: false };
     if (entry.hook.command === unwiredCommand(expected)) return { expected, wired: false };

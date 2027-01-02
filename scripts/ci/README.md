@@ -77,15 +77,15 @@ jobs into one result.
 | `secret-scan` | `scripts/ci/check-no-secrets.sh` — asserts no `${{ secrets.* }}` interpolation appears in `.github/workflows/` beyond the six lines it allows (`snyk-weekly.yml`, `socket-scan.yml`, `model-nightly.yml`, three in `jira-live.yml`). Enforces the secret-free rail (see below). Also `scripts/ci/check-actions-pinned.sh` — every non-local `uses:` must be pinned to a full 40-hex commit SHA (a trailing `# vX.Y.Z` comment is the convention Dependabot maintains; the check enforces only the SHA). |
 | `secret-scan` (feature flags) | The same step group also runs `scripts/ci/check-flags.sh`: every row of `scripts/lib/flags.tsv` is well formed, has a reader, and is inside its 14-day expiry (an expired flag turns main red too). |
 | `lint` | The pre-commit `shellcheck` hook itself (pinned `shellcheck-py`, default severity, `.shellcheckrc`, the hook's own excludes): over every tracked file (`scripts/ci/shellcheck-pr-range.sh`), and it runs only there: a commit starts no ShellCheck, the check before the upload does. On a pull request the `lint` job of `pr.yml` runs the lints of the changed lines, among them ShellCheck on the changed shell files; the check of every file runs on main. They are one list, `scripts/ci/lint-changed.sh`; it shows every finding at once. The list itself and the lints that a change must not weaken (history comments, ticket ids, new comments, Go comments, fixed values, dropped platforms, scratch folder, test tools, pip hashes) come from the base; the others run from the change, as before. |
-| `node-suites` | Matrix of package suites, each installed with `npm ci --ignore-scripts`: `scripts/{jira,bitbucket,himmel-run}`, `plugins/himmel-{gh,jira}`, the `luna-mcp` plugin, and a Node 22 floor run of `scripts/jira`. |
+| `node-suites` | Matrix of package suites, each installed with `npm ci --ignore-scripts`: `scripts/{jira,himmel-run}`, `plugins/himmel-{gh,jira}`, the `luna-mcp` plugin, and a Node 22 floor run of `scripts/jira`. |
 | `bun-suites` / `bun-suites-result` | Two Bun parts: telegram; config-ui + luna-vitals, vault, luna-correlate, telegram-himmel and observability. Each part first runs the sandbox witness. The aggregate preserves the required `bun-suites (ubuntu-latest)` check. |
 | `shell-unit` | `scripts/ci/run-shell-tests.sh` — discovers and runs all hermetic `test-*.sh` suites under `scripts/`, skipping the SKIP_LIST entries (see below). |
 | `shell-unit` (honeytoken HOME) | Each shard runs through `scripts/ci/home-canary.sh`: `HOME` points at a temp dir holding a honeytoken `.env`, and the shard fails if the token reaches the output or the file's access time moves (a suite read `$HOME/.env`). Ceiling: a hard-coded real-home path is not seen. |
 | `shell-unit` (decoy station home) | Under that canary the runner moves each suite's `HOME` to a decoy laid out like the station (`scripts/ci/live-witness.sh`: seeded `~/.himmel/himmel.conf`, `config.json`, `~/.claude/settings.json`, `~/.claude.json`, `~/.codex/config.toml`, `~/.config/go/telemetry/mode` (`off`), a decoy handover root) and unsets `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`. A suite that writes, edits or deletes in a watched root fails, with the suite and path named, unless `scripts/ci/live-write-exempt.txt` quarantines it (`<glob> <reason>`). On a GitHub-hosted runner each shard also fails if a suite wrote the runner account's passwd home (`.himmel`, `.claude`, `.local/share/himmel`, `.local/state/himmel`). Every shard prints `live-witness: on, <n> suites watched, <h> hard, <w> warn`; home-canary fails a shard without it. |
 | `unchecked-mktemp-range` (read sinks) | The `ci-quick` group also runs `scripts/ci/check-host-file-read-sinks.sh`, which flags newly added shell that reads an argv/env-named file with no allowlist (escape: `# read-sink-ok: <why>`). |
 | `lint` (test ratchet) | `scripts/ci/lint-changed.sh` also runs `scripts/ci/check-test-ratchet.sh`: a PR that adds a test file, or raises the total in `suite-durations.tsv` (read, never edited), needs a `Promise:` line of three or more words in the new file's first 20 lines or in a commit message. A move or a delete never trips it. |
-| `lint` (swallowed errors) | `scripts/ci/lint-changed.sh` also runs `scripts/lint/check-swallowed-errors.sh --range` with the copy of the rule on main: a `.sh` or `.mjs` program under `scripts/` that the PR touches may not hold a swallowed error on a line that was not there before, and no count in `scripts/lint/swallowed-errors-baseline.txt` may grow. A line that is right as it stands carries `swallow-ok: <reason>`. Tests and fixtures are not judged. |
-| `lint` (measured seconds in a test) | `scripts/ci/lint-changed.sh` also runs `scripts/lint/check-timed-test-row.py --range` with the copy of the rule on main: a new row in a test (`test-*.sh`, `*.test.ts` and the like) may not hold measured time against a limit under two minutes, because a slow runner then turns it red for a change that did nothing wrong. Wait for the event instead. Where speed is the subject, give the row a shell test of its own with the tier `daily` in `suite-tiers.tsv`; those run in the timing pipeline and are not judged. A limit around a wait loop is fine. There is no exception by comment. |
+| `lint` (swallowed errors) | `scripts/ci/lint-changed.sh` also runs `scripts/lint/check-swallowed-errors.sh --range` with the copy of the rule on main: in a shell, JavaScript or TypeScript program under `scripts/` that the PR touches, no line that was not there before may hold a failed read whose empty answer the next lines take for "nothing there". A line that is right as it stands carries `swallow-ok: <reason>`; a note may go from an old line. Tests, fixtures and the folders `evidence`, `eval` and `testing` are not judged. |
+| `lint` (measured seconds in a test, JavaScript tests without an end) | `scripts/ci/lint-changed.sh` also runs `scripts/lint/check-timed-test-row.py --range` with the copy of the rule on main: a new row in a test (`test-*.sh`, `*.test.ts` and the like) may not hold measured time against a limit under two minutes, because a slow runner then turns it red for a change that did nothing wrong. Wait for the event instead. Where speed is the subject, give the row a shell test of its own with the tier `daily` in `suite-tiers.tsv`; those run in the timing pipeline and are not judged. A limit around a wait loop is fine. There is no exception by comment. The same program refuses a new `node --test` or `bun test` in a shell test that does not go through `scripts/lib/js-tests-end.sh`, because a test file that stops halfway with exit code 0 stays green there. The few tests that must start them plainly stand in `OWN_START` in that program, each with its reason. |
 
 ---
 
@@ -94,6 +94,7 @@ jobs into one result.
 `run-shell-tests.sh` prints `START` when a suite begins, so the one that hangs
 is named while the job still runs. That line has no brackets: a mark in brackets
 is a verdict to the programs that read this log. The runner shows the last 100 lines of a failed suite's output.
+Failing lines further up (`FAIL`, `FAILED`, `not ok`, 40 at most) stand above them, under `----- earlier failing lines -----`.
 In this shortened example, `test-fail.sh` printed `1 FAILURES`. The row
 of dashes ends its log. The next verdict belongs to `test-pass.sh`.
 
@@ -240,10 +241,10 @@ absent still loud-skips on the tool, even in `extended` mode — tier only
 decides whether a suite is *offered* to the later filters, not whether it
 ultimately runs.
 
-The production table currently carries one `extended` entry
-(`SUITE_TIER_DEFAULT` in `run-shell-tests.sh`, reason in `suite-reasons.tsv`),
-assigned from measured per-suite cost under the >300s rule:
-`scripts/test-check-ci.sh` (559s). Env-overridable
+The production table currently carries three `extended` entries
+(`SUITE_TIER_DEFAULT` in `run-shell-tests.sh`, reasons in `suite-reasons.tsv`),
+assigned from measured cost under the >300s rule: `scripts/test-check-ci.sh`
+and its parts `-b` and `-c` (together 442s). Env-overridable
 (`SUITE_TIER`), the same seam `SUITE_REQUIRE_TOOL` exposes, so the runner
 self-test can drive fast/extended deterministically without touching the
 production table.

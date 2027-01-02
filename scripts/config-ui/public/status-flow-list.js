@@ -46,7 +46,7 @@ export const STEPS = [
  * waits: [the box whose number waits here, what that number counts]; a text alone when another gate counts it.
  */
 export const GATES = [
-  { id: "small", rows: ["build.small", "upload.pre"], state: "build", t: "Lint and secret scan", d: "Linters, secret scan and private words on the changed lines.", who: "A script on the author’s machine, and again on GitHub" },
+  { id: "small", rows: ["build.small", "upload.pre"], state: "build", t: "Lint and secret scan", d: "Linters, secret scan and private words on the changed lines.", who: "A script on the author’s machine, and again on GitHub", waits: "counted with the proof" },
   { id: "proof", rows: ["build.run", "build.show"], state: "build", t: "Proof", d: "The test fails before the change and passes after it. A recording shows it end to end.", who: "The author, on a test machine", waits: ["build", "in progress or being proven"] },
   { id: "review", rows: ["read.reader"], state: "review", t: "Code review", d: "Reviews the diff for bugs. Cross-family: a different model family than the author.", who: "A reviewer agent, read-only", waits: ["review", "being reviewed"] },
   { id: "judge", rows: ["read.judge"], state: "review", t: "Judge", d: "Does the diff do what the ticket asks, and does the proof show it?", who: "A second agent, read-only", waits: "counted with the code review" },
@@ -82,9 +82,9 @@ export const ENDS = [
 
 /** Every workflow file: the step it belongs to with what starts it and its jobs ("job<the jobs it waits for"; none named: every test there is), or why it stands beside the way. */
 export const WORKFLOWS = {
-  "pr.yml": { at: "checks", starts: "pull_request workflow_dispatch", jobs: "secret-scan leak-classes security-scan lint pick go<pick part<pick arch-package<pick program<pick model-run<pick models<model-run tests<pick,part,go,arch-package,program" },
+  "pr.yml": { at: "checks", starts: "pull_request workflow_dispatch", jobs: "secret-scan leak-classes security-scan lint pick go<pick part<pick whole-lint<pick arch-package<pick program<pick model-run<pick models<model-run tests<pick,part,go,whole-lint,arch-package,program started-results<secret-scan,leak-classes,security-scan,lint,tests" },
   "codeowner-review-gate.yml": { at: "checks", starts: "pull_request pull_request_review merge_group", jobs: "gate" },
-  "lockfile-release-age.yml": { at: "checks", starts: "pull_request merge_group workflow_dispatch", jobs: "lockfile-release-age" },
+  "lockfile-release-age.yml": { at: "checks", starts: "pull_request merge_group workflow_dispatch", jobs: "lockfile-release-age started-results<lockfile-release-age" },
   "config-ui-e2e.yml": { at: "checks", starts: "pull_request workflow_call workflow_dispatch schedule", jobs: "part e2e<part" },
   "socket-scan.yml": { at: "checks", starts: "pull_request workflow_dispatch", jobs: "scan" },
   "core.yml": { at: "checks", starts: "pull_request workflow_call workflow_dispatch schedule", jobs: "plan race<plan test<plan packages<plan,race build" },
@@ -94,8 +94,9 @@ export const WORKFLOWS = {
   "main-tree-checks.yml": { at: "full", starts: "push:main workflow_dispatch", jobs: "tree-checks" },
   "main-sweep-red.yml": { at: "full", starts: "workflow_run:CI workflow_dispatch", jobs: "main-sweep-red rerun-once<main-sweep-red" },
   "release.yml": { at: "release", starts: "push:v*", jobs: "tarball" },
+  "before-after.yml": { beside: "says on each pull request whether a before and after is attached, and stops nothing" },
   "core-release.yml": { beside: "publishes the program himmel on its own tag" },
-  "lint-results.yml": { beside: "keeps the lint results of main for the next full run" },
+  "lint-results.yml": { beside: "keeps the lint results of main for the next full run, and reads every file when a change raises a lint program" },
   "queue-touched.yml": { beside: "only for a merge queue, and none is switched on" },
   "workflow-red.yml": { beside: "opens the alarm when a run beside the way is red" },
   "os-verify.yml": { beside: "by hand, a test on a Mac of GitHub" },

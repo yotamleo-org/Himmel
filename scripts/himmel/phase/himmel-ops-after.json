@@ -1,0 +1,22 @@
+{
+  "format": 1,
+  "groups": [
+    {
+      "id": "himmel-ops:PostToolUse:1",
+      "event": "PostToolUse",
+      "matcher": "Read|NotebookRead|Grep|Glob|Bash|Monitor",
+      "harnesses": [
+        "claude"
+      ],
+      "members": [
+        {
+          "script": "scripts/hooks/phi-read-mark.sh",
+          "guard": "phi-read-mark",
+          "order": 0,
+          "timeout_ms": 4500,
+          "go_only": true
+        }
+      ]
+    }
+  ]
+}

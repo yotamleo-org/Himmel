@@ -17,7 +17,7 @@ no-session scripts/ci/knockout-gate.sh
 no-session scripts/cr/coderabbit-green.mjs
 no-session scripts/cr/coderabbit-local.mjs
 no-session scripts/cr/impacted-suites.sh
-no-session scripts/evidence/drivers/himmel/10318.sh
+no-session scripts/cr/pr-check-lint-there.py
 no-session scripts/evidence/drivers/himmel/10568.sh
 no-session scripts/evidence/drivers/himmel/10667.sh
 no-session scripts/evidence/drivers/himmel/11096.sh

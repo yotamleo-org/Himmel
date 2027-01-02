@@ -18,14 +18,6 @@
       "remedy": "BRANCH_NAME_OK=1 git push ...   # a per-call prefix reaches the pre-push hook"
     },
     {
-      "name": "BUSY_LOOP_BYPASS",
-      "hooks": [
-        "marketplace/plugins/himmel-ops/hooks/block-busy-loop.sh"
-      ],
-      "bypasses": "Skips the busy-loop guard (marketplace/plugins/himmel-ops/hooks/block-busy-loop.sh).",
-      "remedy": "BUSY_LOOP_BYPASS=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
-    },
-    {
       "name": "BWIMC_ENGINE",
       "hooks": [
         "scripts/hooks/block-write-into-main-checkout.sh"
@@ -36,10 +28,10 @@
     {
       "name": "CHIEF_CTL_ROLE_OK",
       "hooks": [
-        "scripts/hooks/guard-chief-ctl-role.sh"
+        "scripts/handover/chief-target.sh"
       ],
-      "bypasses": "Proves the chief role for chief-ctl authority verbs, chief-target.sh register and retire, and chief.sh new|next (scripts/hooks/guard-chief-ctl-role.sh).",
-      "remedy": "CHIEF_CTL_ROLE_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
+      "bypasses": "Lets the operator register or retire a chief with scripts/handover/chief-target.sh without the primary chief's proof.",
+      "remedy": "CHIEF_CTL_ROLE_OK=1 bash scripts/handover/chief-target.sh register ...   # the operator sets it for that one call"
     },
     {
       "name": "CHIEF_DISPATCH_DISABLE",
@@ -64,14 +56,6 @@
       ],
       "bypasses": "Skips the \"guard chief dispatch\" guard (scripts/hooks/guard-chief-dispatch.sh).",
       "remedy": "CHIEF_DISPATCH_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
-    },
-    {
-      "name": "CHIEF_FG_OK",
-      "hooks": [
-        "scripts/hooks/guard-chief-foreground.sh"
-      ],
-      "bypasses": "Skips the \"guard chief foreground\" guard (scripts/hooks/guard-chief-foreground.sh).",
-      "remedy": "CHIEF_FG_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
     },
     {
       "name": "CHIEF_KILL_OK",
@@ -138,14 +122,6 @@
       "remedy": "DOC_GUARD_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
     },
     {
-      "name": "EDIT_LIVE_SETTINGS_OK",
-      "hooks": [
-        "scripts/hooks/block-edit-live-settings.sh"
-      ],
-      "bypasses": "Skips the \"block edit live settings\" guard (scripts/hooks/block-edit-live-settings.sh).",
-      "remedy": "EDIT_LIVE_SETTINGS_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
-    },
-    {
       "name": "EDIT_ON_MAIN_OK",
       "hooks": [
         "scripts/hooks/block-edit-on-main.sh",
@@ -200,10 +176,9 @@
     {
       "name": "HIMMEL_HOOK_INTEGRITY_BYPASS_OK",
       "hooks": [
-        "scripts/hooks/block-worker-write-fence.sh",
         "scripts/hooks/hook-integrity.js"
       ],
-      "bypasses": "Skips the \"block worker write fence\" guard (scripts/hooks/block-worker-write-fence.sh).",
+      "bypasses": "Lets a session in a linked worktree run a check that was changed since the session began (scripts/hooks/hook-integrity.js).",
       "remedy": "HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
     },
     {
@@ -271,36 +246,12 @@
       "remedy": "INFRADESTROYOK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
     },
     {
-      "name": "INLINE_IMPL_OK",
-      "hooks": [
-        "scripts/hooks/orchestrator-inline-guard.sh"
-      ],
-      "bypasses": "Skips the \"orchestrator inline guard\" guard (scripts/hooks/orchestrator-inline-guard.sh).",
-      "remedy": "INLINE_IMPL_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
-    },
-    {
       "name": "INPLACE_OK",
       "hooks": [
         "scripts/hooks/lib/shell-tokenize.sh"
       ],
       "bypasses": "Not a bypass: an internal variable of shell-tokenize.sh, listed so the registry covers every name the scan finds.",
       "remedy": "none (internal variable; nothing to set)"
-    },
-    {
-      "name": "JIRA_COMPOUND_WRITE_OK",
-      "hooks": [
-        "scripts/hooks/block-jira-compound-write.sh"
-      ],
-      "bypasses": "Skips the \"block jira compound write\" guard (scripts/hooks/block-jira-compound-write.sh).",
-      "remedy": "JIRA_COMPOUND_WRITE_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
-    },
-    {
-      "name": "JUDGE_WRITE_SCOPE_OK",
-      "hooks": [
-        "scripts/hooks/guard-judge-write-scope.sh"
-      ],
-      "bypasses": "Lets a judge-ro subagent write anything but a .md/.txt file directly in a judge dir judge-dir.sh made (scripts/hooks/guard-judge-write-scope.sh).",
-      "remedy": "JUDGE_WRITE_SCOPE_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
     },
     {
       "name": "LANES_GUARD_OK",
@@ -357,38 +308,6 @@
       ],
       "bypasses": "Skips the \"block backend tier\" guard (scripts/hooks/block-backend-tier.sh).",
       "remedy": "MCP_JIRA_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
-    },
-    {
-      "name": "MERGED_PR_COMMIT_OK",
-      "hooks": [
-        "scripts/hooks/block-merged-pr-commit.sh"
-      ],
-      "bypasses": "Skips the \"block merged pr commit\" guard (scripts/hooks/block-merged-pr-commit.sh).",
-      "remedy": "MERGED_PR_COMMIT_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
-    },
-    {
-      "name": "MILESTONE_MESSAGE_OK",
-      "hooks": [
-        "scripts/hooks/guard-worker-milestone-message.sh"
-      ],
-      "bypasses": "Skips the worker milestone-message refusal (scripts/hooks/guard-worker-milestone-message.sh).",
-      "remedy": "MILESTONE_MESSAGE_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
-    },
-    {
-      "name": "NEW_COMMENT_EDIT_OK",
-      "hooks": [
-        "scripts/hooks/block-new-comment-edit.sh"
-      ],
-      "bypasses": "Skips the \"block new comment edit\" check: an Edit, Write or MultiEdit that adds a code comment the pre-commit gate would refuse goes through (scripts/hooks/block-new-comment-edit.sh); the commit-time gate still judges it.",
-      "remedy": "NEW_COMMENT_EDIT_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
-    },
-    {
-      "name": "ORCH_GUARD_DISABLE",
-      "hooks": [
-        "scripts/hooks/orchestrator-inline-guard.sh"
-      ],
-      "bypasses": "Skips the orchestrator inline guard (scripts/hooks/orchestrator-inline-guard.sh), the same guard as INLINE_IMPL_OK.",
-      "remedy": "ORCH_GUARD_DISABLE=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
     },
     {
       "name": "OUTSIDE_ISSUE_SEARCH_OK",
@@ -465,14 +384,6 @@
       "remedy": "SUBAGENT_MODEL_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
     },
     {
-      "name": "RETASK_GUARD_OK",
-      "hooks": [
-        "scripts/hooks/guard-retask-channel.sh"
-      ],
-      "bypasses": "Skips the \"guard retask channel\" guard: an Agent or T3 delegate_task call with no RETASK block, or one reusing a nonce, goes through, and no record row is written (scripts/hooks/guard-retask-channel.sh).",
-      "remedy": "RETASK_GUARD_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
-    },
-    {
       "name": "ROUTE_GUARD_OK",
       "hooks": [
         "scripts/hooks/guard-subagent-model.sh"
@@ -487,22 +398,6 @@
       ],
       "bypasses": "Lets a subagent park on a background Bash call or a Monitor (scripts/hooks/block-subagent-park.sh).",
       "remedy": "SUBAGENT_PARK_GUARD_DISABLE=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
-    },
-    {
-      "name": "SUBAGENT_RELEASE_OPERATOR_GUARD_DISABLE",
-      "hooks": [
-        "scripts/hooks/block-subagent-release-operator.sh"
-      ],
-      "bypasses": "Lets a subagent write an operator-chain row (jira release operator ...) (scripts/hooks/block-subagent-release-operator.sh).",
-      "remedy": "SUBAGENT_RELEASE_OPERATOR_GUARD_DISABLE=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
-    },
-    {
-      "name": "T3CODE_UNWATCH_OK",
-      "hooks": [
-        "scripts/hooks/block-t3code-unwatch-open-pr.sh"
-      ],
-      "bypasses": "Lets the agent call the T3 Code unwatch_pull_request tool on a PR that is still OPEN (an operator-directed stop; the allow is printed to stderr).",
-      "remedy": "T3CODE_UNWATCH_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
     },
     {
       "name": "T3_THREAD_TOOLS_OK",
@@ -527,14 +422,6 @@
       ],
       "bypasses": "Skips the \"check unchecked mktemp\" guard (scripts/hooks/check-unchecked-mktemp.sh).",
       "remedy": "UNCHECKED_MKTEMP_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
-    },
-    {
-      "name": "UNEXPANDED_FILE_PATH_OK",
-      "hooks": [
-        "scripts/hooks/block-unexpanded-file-path.sh"
-      ],
-      "bypasses": "Skips the unexpanded file path guard (scripts/hooks/block-unexpanded-file-path.sh), which also reopens the raw-path gap of every file guard behind it.",
-      "remedy": "UNEXPANDED_FILE_PATH_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
     },
     {
       "name": "WORKER_RESTORE_GATE_OK",

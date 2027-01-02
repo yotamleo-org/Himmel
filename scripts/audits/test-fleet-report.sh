@@ -206,4 +206,39 @@ Path("records").rename("away")
 bad = run(days=22)
 assert set(bad["missing"]) >= {"T3", "origin/main", "recordings"}, bad
 assert not bad["complete"] and bad["tokens_per_merge"] is None
+
+Path("later/scripts/audits").mkdir(parents=True)
+Path("later/scripts/luna").mkdir()
+shutil.copy(here / "nightly.py", "later/scripts/audits")
+Path("later/scripts/luna/cadence-alert.sh").write_text('printf "%s\\n" "$*" >> "$HOME/rings"\n')
+Path("later/scripts/audits/fleet-report.py").write_text("""
+import json, os, sys
+from pathlib import Path
+with (Path.home() / "asked").open("a") as out:
+    out.write("x")
+busy = os.environ["LOAD"] != "0"
+print(json.dumps(dict(count=0, complete=not busy, missing=["busy"] if busy else [])))
+sys.exit(2 if busy else 0)
+""")
+Path("home").mkdir()
+Path("sitecustomize.py").write_text("import os, time\ntime.time = lambda: 1735776000 + int(os.environ['HOURS']) * 3600\n")
+
+def audit(how, hours, busy):
+    for name in ("rings", "asked"):
+        Path("home", name).unlink(missing_ok=True)
+    sp.run([sys.executable, "later/scripts/audits/nightly.py", how], check=True,
+           env=dict(env, HOME=str(root / "home"), LOAD="1" if busy else "0", HOURS=str(hours)))
+    return [Path("home", name).read_text().strip() if Path("home", name).exists() else "" for name in ("rings", "asked")]
+
+audit("--run", 0, False)
+rings, asked = audit("--run", 24, True)
+assert asked == "x" and not rings, "a busy computer rings: " + rings
+assert audit("--watch", 24, True) == ["", ""], "asked again at once"
+assert audit("--watch", 25, True) == ["", "x"], "not asked again after an hour"
+rings, asked = audit("--watch", 26, False)
+assert asked == "x" and rings.startswith("clear "), "the report is not made later the same day"
+assert audit("--watch", 28, False)[1] == "", "a finished report is made again"
+audit("--run", 48, True)
+rings, asked = audit("--watch", 75, True)
+assert "no complete run in two days" in rings, "two days without a report do not ring: " + rings
 PY

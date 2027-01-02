@@ -17,7 +17,7 @@ const RUNNABLE_INSTALL_TYPES = ['adopt', 'setup', 'wire', 'plugins', 'qmd', 'dep
 
 const INSTALL_TARGETS = {
   wire: ['statusline', 'pretooluse-hooks'],
-  build: ['jira-cli', 'bitbucket-cli'],
+  build: ['jira-cli'],
   observability: ['stack', 'grafana'],
 };
 
@@ -56,8 +56,8 @@ function buildEntry(item, ctx, diagnosticState) {
       if (install.target === 'statusline') {
         return { cmd: 'bash', args: [path.join(scriptsDir, 'lib', 'wire-statusline.sh'), settings, ctx.repoRoot] };
       }
-      const prefix = ctx.scope === 'user' ? ctx.repoRoot : '$CLAUDE_PROJECT_DIR';
-      return { cmd: 'bash', args: [path.join(scriptsDir, 'lib', 'wire-pretooluse-hooks.sh'), settings, prefix] };
+      const target = ctx.scope === 'user' ? ['--user', settings, ctx.repoRoot] : [settings, '$CLAUDE_PROJECT_DIR'];
+      return { cmd: 'bash', args: [path.join(scriptsDir, 'lib', 'wire-pretooluse-hooks.sh'), ...target] };
     }
     case 'plugins':
       return {
@@ -81,7 +81,7 @@ function buildEntry(item, ctx, diagnosticState) {
       return { cmd: 'bash', args: ['-c', '. "$1" && qmd_install && qmd_register_collection "$2" himmel && qmd_register_collection "$3" luna && bash "$4"', 'himmel-qmd', resolverPath, himmelPath, lunaPath, path.join(scriptsDir, 'skill-index', 'ensure-skill-index.sh')] };
     }
     case 'build': {
-      const dir = install.target === 'jira-cli' ? path.join(scriptsDir, 'jira') : path.join(scriptsDir, 'bitbucket');
+      const dir = path.join(scriptsDir, 'jira');
       return {
         cmd: 'bash',
         args: ['-c', 'cd "$1" && (if command -v bun >/dev/null 2>&1; then bun install && bun run build; else npm ci && npm run build; fi)', 'himmel-build', dir],

@@ -21,13 +21,13 @@ plugin `himmel-guard` comes from Himmel's marketplace:
 
 | Guardrail | Claude | Codex | Gemini | Grok |
 |---|---|---|---|---|
-| [Secrets are not read](#secrets-are-not-read) | yes | yes | no | no |
+| [Secrets are not read](#secrets-are-not-read) | yes | yes | yes | with full access |
 | [No key in a web search](#no-key-in-a-web-search) | if switched on | no | no | no |
 | [No secret in a commit](#no-secret-in-a-commit) | yes | yes | yes | yes |
 | [Nothing is destroyed](#nothing-is-destroyed) | if switched on | no | no | no |
-| [No edit on main](#no-edit-on-main) | yes | yes | no | with full access |
+| [No edit on main](#no-edit-on-main) | yes | yes | yes | with full access |
 | [Main is safe](#main-is-safe) | yes | yes | yes | yes |
-| [No merge with open findings](#no-merge-with-open-findings) | yes | yes | no | no |
+| [No merge with open findings](#no-merge-with-open-findings) | yes | yes | no | with full access |
 | [No half-finished merge](#no-half-finished-merge) | yes | yes | yes | yes |
 | [Commit text in the agreed form](#commit-text-in-the-agreed-form) | yes | yes | yes | yes |
 | [Private folders stay here](#private-folders-stay-here) | partly | if switched on | no | no |
@@ -48,7 +48,7 @@ An agent cannot open or print the files that usually hold passwords and keys.
 - **Without it:** An agent can copy your keys into a chat, a log or a file without noticing.
 - **Not covered:** It knows the files by their name and place, for example .env. A password inside an ordinary note is not noticed.
 - **Runs:** before a tool call
-- **Agents:** Claude yes, Codex yes, Gemini no, Grok no
+- **Agents:** Claude yes, Codex yes, Gemini yes, Grok with full access
 - **For a new user:** on. Start the agent with `READ_SECRETS_OK=1` to switch it off for that session.
 
 ### No edit on main
@@ -60,7 +60,7 @@ An agent does not edit files while your project is on its main version.
 - **Without it:** Unfinished work of an agent can land in your main version.
 - **Not covered:** It looks at the tools that edit files, not at a command that writes one. Files that git ignores can still be changed.
 - **Runs:** before a tool call
-- **Agents:** Claude yes, Codex yes, Gemini no, Grok with full access
+- **Agents:** Claude yes, Codex yes, Gemini yes, Grok with full access
 - **For a new user:** on. Start the agent with `EDIT_ON_MAIN_OK=1` to switch it off for that session.
 
 ### Private folders stay here
@@ -147,7 +147,7 @@ An agent cannot merge a change while a check is red or its review is not settled
 - **Without it:** An agent can merge a change that somebody has already found a fault in.
 - **Not covered:** It reads the remarks of CodeRabbit. An open remark of a person alone does not stop the merge. A merge that you click on GitHub is not checked.
 - **Runs:** on a merge
-- **Agents:** Claude yes, Codex yes, Gemini no, Grok no
+- **Agents:** Claude yes, Codex yes, Gemini no, Grok with full access
 - **For a new user:** on. Start the agent with `CR_MERGE_GATE_OK=1` and `CI_MERGE_GATE_OK=1` to switch it off for that session.
 
 ## Off until you switch it on
@@ -317,6 +317,16 @@ A change from somebody who may not write to the project is merged only after the
 - **Example:** A stranger opens a pull request. It waits until the owner has approved it.
 - **When it stops you:** Wait for the approval. A new commit needs a new one. The message says `codeowner-review-gate`.
 - **Without it:** A change from outside can be merged without a look at it.
+- **Runs:** on a pull request
+
+#### A change shows that it works
+
+A change to a page or to code is merged only when its pull request shows it before and after, or says why that makes no sense.
+
+- **Example:** A change to a page comes without pictures. It waits until they are attached.
+- **When it stops you:** Attach a before and after of the newest commit, or write the line "Before/after: not needed, because" and your reason into the pull request. The message says `before-after`.
+- **Without it:** A change can be merged although nobody has seen that it works.
+- **Not covered:** It sees that something is attached, not whether that shows the change. A person or another agent still has to look.
 - **Runs:** on a pull request
 
 #### No brand-new or known-bad package

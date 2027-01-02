@@ -8,7 +8,7 @@
 #
 # READINESS CONTEXT: the environment variable HIMMEL_READINESS is exactly 1 (the value the signed supervisor/delivery
 # protocol uses). Anything else - unset, empty, 0, yes, "1 ", 01 - is the GENERIC context: this hook exits 0 at once,
-# reads nothing, prints nothing and has no effect, the existing protocol for a marker-gated guard (guard-judge-writes.sh).
+# reads nothing, prints nothing and has no effect, the existing protocol for a marker-gated guard.
 # WIRING: the himmel-ops plugin's hooks.json runs this project copy through the runner's lone `--optional
 # --fail-closed-when HIMMEL_READINESS=1` protocol: with the marker a missing script fails closed, without it the hook is
 # silent.
@@ -17,7 +17,7 @@
 # JSON document, so ActRequest semantics stay the adapter's job and no new tool is granted here. No credential, lease
 # token, config or file is read or written; the only external program is jq.
 #
-# PROTOCOL (the existing PreToolUse hook protocol, as guard-judge-writes.sh):
+# PROTOCOL (the existing PreToolUse hook protocol):
 #   allow : exit 0, no output.
 #   deny  : exit 2; stdout is one JSON line {"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":
 #           "deny","permissionDecisionReason":"readiness tool-deny: <code> (<detail>) - ..."}}; stderr stays empty. The
@@ -56,7 +56,7 @@ GUARD_DONE=0
 
 deny() {
     GUARD_DONE=1
-    printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"readiness tool-deny: %s (%s) - the readiness role may call only mcp__readiness__inspect and mcp__readiness__act"}}\n' "$1" "$2" 2>/dev/null # swallow-ok: a closed stdout must not change the exit code
+    printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"readiness tool-deny: %s (%s) - the readiness role may call only mcp__readiness__inspect and mcp__readiness__act"}}\n' "$1" "$2" 2>/dev/null
     exit 2
 }
 trap '[ "$GUARD_DONE" = 1 ] || deny guard-failure "the guard exited or was signalled unexpectedly"' EXIT HUP INT QUIT TERM
@@ -64,7 +64,7 @@ trap '[ "$GUARD_DONE" = 1 ] || deny guard-failure "the guard exited or was signa
 command -v jq >/dev/null 2>&1 || deny guard-failure "jq is not on PATH"
 
 input=""
-IFS= read -r -d '' -n $((MAX_BYTES + 1)) input 2>/dev/null # swallow-ok: EOF and a read error both leave input short and are judged below
+IFS= read -r -d '' -n $((MAX_BYTES + 1)) input 2>/dev/null
 read_rc=$?
 if [ "${#input}" -gt "$MAX_BYTES" ]; then
     deny oversize-input "stdin is over $MAX_BYTES bytes"
@@ -75,7 +75,7 @@ fi
 verdict=$(printf '%s' "$input" 2>/dev/null | HOME=/dev/null jq -esj '
     if length == 1 and (.[0] | type) == "object" and (.[0].tool_name | type) == "string"
     then (if (.[0].tool_name | IN("mcp__readiness__inspect", "mcp__readiness__act")) then "allow" else "name" end)
-    else empty end' 2>/dev/null) # swallow-ok: jq's status and verdict are classified right below
+    else empty end' 2>/dev/null)
 jq_rc=$?
 case "$jq_rc:$verdict" in
     0:allow)

@@ -352,6 +352,7 @@ function resolveGuardRoots(env) {
     '. ./load-dotenv.sh || exit 12',
     'dotenv_file="$(_load_dotenv_envfile)"',
     'if [ -n "$dotenv_file" ] && [ -e "$dotenv_file" ] && [ ! -r "$dotenv_file" ]; then echo "dotenv is unreadable" >&2; exit 13; fi',
+    '_himmel_project_conf_own() { :; }',
     'load_dotenv LUNA_VAULT LUNA_VAULT_PATH HANDOVER_DIR >/dev/null 2>&1 || exit 14',
     '. ./handover-path.sh || exit 15',
     '. ./vault-resolve.sh || exit 16',

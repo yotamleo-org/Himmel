@@ -84,7 +84,7 @@ if [ -n "$READ_MODE" ]; then
         exit 1
     fi
     if [ -z "$READ_ROOT" ]; then
-        if common=$(git rev-parse --git-common-dir 2>/dev/null); then # swallow-ok: not in a git repo takes the else branch, a script-relative root
+        if common=$(git rev-parse --git-common-dir 2>/dev/null); then
             READ_ROOT="$(cd "$common/.." && pwd)"
         else
             READ_ROOT="$SCRIPT_DIR/../.."
@@ -141,7 +141,7 @@ if [ "$INLINE" -eq 0 ]; then
 fi
 
 if [ -z "$ENV_FILE" ]; then
-    if common=$(git rev-parse --git-common-dir 2>/dev/null); then # swallow-ok: not in a git repo takes the else branch, a script-relative .env
+    if common=$(git rev-parse --git-common-dir 2>/dev/null); then
         ENV_FILE="$(cd "$common/.." && pwd)/.env"
     else
         ENV_FILE="$SCRIPT_DIR/../../.env"
@@ -177,7 +177,6 @@ if grep -qE '^[[:space:]]*HANDOVER_DIR=' "$ENV_FILE"; then
         !done && /^[[:space:]]*HANDOVER_DIR=/ { print repl; done=1; next }
         { print }
     ' "$ENV_FILE" > "$tmp"
-    # prim-ok: the original .env mode is copied onto $tmp above; atomic_write would reset it to 0600 and drop the EXIT-trap cleanup shape.
     mv "$tmp" "$target"
     trap - EXIT
     echo "OK set-handover-dir: updated HANDOVER_DIR=$HDIR in $ENV_FILE"

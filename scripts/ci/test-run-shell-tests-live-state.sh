@@ -59,7 +59,7 @@ SHEOF
 cat > "$sb/scripts/test-g-env-seen.sh" <<'SHEOF'
 #!/usr/bin/env bash
 # Prints what a suite inherits; fails if any caller value got through.
-for v in HIMMEL_CONSOLE_DOC HIMMEL_CONSOLE_NAME HIMMEL_CONSOLE_RELAY HIMMEL_CONSOLE_WORKDIR HIMMEL_INBOX_SEND HANDOVER_DIR CLAUDE_CONFIG_DIR CODEX_HOME; do
+for v in HIMMEL_CONSOLE_DOC HIMMEL_CONSOLE_NAME HIMMEL_CONSOLE_RELAY HIMMEL_CONSOLE_WORKDIR HANDOVER_DIR CLAUDE_CONFIG_DIR CODEX_HOME; do
   eval "val=\${$v-unset}"
   printf 'seen %s=%s\n' "$v" "$val"
   case "$val" in "$RST_LIVE_CALLER"*|caller-*) echo "caller value reached the suite: $v"; exit 1 ;; esac
@@ -86,7 +86,7 @@ chmod +x "$sb/scripts/"*.sh
 out=$(PATH="$sb/outerbin:$PATH" RST_LIVE_CALLER="$sb/live" \
   HIMMEL_CONSOLE_DOC="$sb/live/chief.md" HIMMEL_CONSOLE_NAME=caller-chief \
   HIMMEL_CONSOLE_RELAY=caller-relay HIMMEL_CONSOLE_WORKDIR="$sb/live/workdir" \
-  HIMMEL_INBOX_SEND=caller-send HANDOVER_DIR="$sb/live/handovers" \
+  HANDOVER_DIR="$sb/live/handovers" \
   CLAUDE_CONFIG_DIR="$sb/live/claude" CODEX_HOME="$sb/live/codex" \
   SUITE_TIMEOUT=60 env -u SUITE_TIER_MODE bash "$RUNNER" "$sb/scripts" 2>&1)
 rc=$?

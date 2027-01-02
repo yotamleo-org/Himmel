@@ -115,7 +115,13 @@ assert "never for a health folder below the clips" "" "$(asked)"
 
 echo "an installed copy of the plugin"
 mkdir -p "$tmp/cache/a/b/c/d"; cp -R "$tmp/row/$TOOLS" "$tmp/cache/a/b/c/d/tools"
-installed() { NODE_OPTIONS="--import=$tmp/fetch.mjs" HIMMEL_REPO="$1" node "$tmp/cache/a/b/c/d/tools/fxtwitter-enrich.mjs" --vault "$V" > "$tmp/installed.out" 2>&1; }
+cat > "$tmp/account.mjs" <<'EOF'
+import os from "node:os";
+import { syncBuiltinESMExports } from "node:module";
+os.userInfo = () => ({ homedir: process.env.HOME });
+syncBuiltinESMExports();
+EOF
+installed() { NODE_OPTIONS="--import=$tmp/account.mjs --import=$tmp/fetch.mjs" HIMMEL_REPO="$1" node "$tmp/cache/a/b/c/d/tools/fxtwitter-enrich.mjs" --vault "$V" > "$tmp/installed.out" 2>&1; }
 vault lost; note post paylane/status/111
 installed ""
 assert "without Himmel's folder nobody is asked" " yes" "$(asked) $(has "set HIMMEL_REPO to it" "$(cat "$tmp/installed.out")")"

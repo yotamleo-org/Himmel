@@ -158,11 +158,23 @@ hil_pid_liveness() {
     printf 'alive\n'
 }
 
+_hil_remove_left_over() {
+    local changed
+    changed=$(stat -c %Y "$1" || stat -f %m "$1") || return 1
+    case "$changed" in
+        ''|*[!0-9]*) return 1 ;;
+    esac
+    [ $(($(date +%s) - changed)) -gt 5 ] && rmdir "$1"
+}
+
 hil_lock_reclaim() {
     local record="$1" lock="${1}.lock" our_ns live_start graveyard
     local seen_pid seen_ns seen_start
     our_ns=$(hil_pid_namespace)
-    hil_read_owner "$lock" || return 1
+    if ! hil_read_owner "$lock"; then
+        _hil_remove_left_over "$lock"
+        return
+    fi
     [ "$HIL_OWNER_NS" = "$our_ns" ] || return 1
     if [ "$(hil_pid_liveness "$HIL_OWNER_PID")" = "alive" ]; then
         [ -n "$HIL_OWNER_START" ] || return 1

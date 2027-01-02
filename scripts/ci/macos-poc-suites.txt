@@ -44,12 +44,15 @@ scripts/lib/test-flow-run-ledger-path.sh
 scripts/lib/test-git-test-env.sh
 scripts/lib/test-impacted-suites-runner.sh
 scripts/lib/test-override-env.sh
+scripts/lib/test-python39.sh
 scripts/lib/test-red-control-extraction-lint.sh
 scripts/lib/test-red-control-lint.sh
 scripts/lib/test-resolve-user-home.sh
 scripts/lib/test-runtime-preflight.sh
 scripts/lib/test-setup-wire.sh
 scripts/lib/test-suite-semaphore.sh
+scripts/lib/test-suite-semaphore-b.sh
+scripts/lib/test-suite-semaphore-c.sh
 scripts/lib/test-unwire-pretooluse-hooks.sh
 scripts/lib/test-vm-guest-excludes.sh
 scripts/lib/test-wire-luna-vault.sh
@@ -66,6 +69,9 @@ scripts/handover/chief-kit/test-go-c.sh
 scripts/handover/chief-kit/test-go-d.sh
 scripts/handover/chief-kit/test-ready-check-b.sh
 scripts/handover/chief-kit/test-ready-check-c.sh
+scripts/handover/chief-kit/test-ready-check-c-b.sh
+scripts/handover/chief-kit/test-ready-check-c-c.sh
+scripts/handover/chief-kit/test-ready-check-c-d.sh
 scripts/handover/chief-kit/test-ready-check-d.sh
 scripts/handover/chief-kit/test-ready-check-e.sh
 scripts/handover/chief-kit/test-ready-check-i.sh
@@ -76,7 +82,9 @@ scripts/handover/test-handover-root-dotenv.sh
 scripts/handover/test-worker-handoff-threshold-docs.sh
 scripts/handover/test-merge-forward-check.sh
 scripts/handover/test-merge-on-green-b.sh
+scripts/handover/test-merge-on-green-d.sh
 scripts/handover/test-merge-on-green.sh
+scripts/handover/test-merge-on-green-c.sh
 scripts/handover/test-pr-merge.sh
 scripts/handover/test-suite-coverage.sh
 

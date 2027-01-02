@@ -8,7 +8,7 @@ The separate, public tool [before-after](https://github.com/yotamleo-org/before-
 
 Get it once: clone the repository and run `npm link` in the clone, or start `node <clone>/bin/before-after.mjs` in place of `before-after`. Its README lists the programs it needs.
 
-Commit first, then record, then attach once the pull request is open. A new commit needs a new recording.
+Commit first, then record, then attach once the pull request is open. A new commit needs a new recording. The check `before-after` is red until the text holds a recording of the newest commit, and neither the merge service nor an agent merges a change with a red check. It asks for one when a change touches a page or code; the list of paths stands in `.github/workflows/before-after.yml`.
 
 **A page.** A ready command takes pictures of the web pages you name, wide and on a phone, with made-up data:
 
@@ -18,7 +18,7 @@ before-after run --on instabox --with scripts/config-ui/tests/e2e -- \
 before-after attach --pr <number>
 ```
 
-A change that shows only after a click needs a script of its own; the tool's example is a start. Look at the pictures before you attach them: they must show the change.
+`fleet` and `'fleet?tab=trends'` name the Fleet page, and `plain:` before a name (`plain:health`) shows the page as an install without the operator's view sees it. A change that shows only after a click needs a script of its own; the tool's example is a start. Look at the pictures before you attach them: they must show the change.
 
 **Code.** The command is the one test that fails before the change and passes after it. `--with` lays the new test over the old version, `--git` gives the copy a repository:
 
@@ -105,7 +105,7 @@ compose.mjs build ... --before <dir>/before --after <dir>/after --boat-record <d
 
 Before the script rents a machine, it asks `boat-pool.sh scan`, the secret scan of every other rented run, about the folder it sends, the command and, for a recording with a pin, the commits that are not on `main`. A finding, or a scan that could not run, ends the recording as `scan-refused`, and nothing is sent.
 
-The machine keeps a record of the one command it ran, and `build` accepts such a recording only with that record and only when it fits both sides (`boat-unproven` otherwise). The script deletes the machine only after the record and the fetched files agree; otherwise it names the machine, which ends on its own, and the record with it.
+The machine keeps a record of the one command it ran, and `build` accepts such a recording only with that record and only when it fits both sides (`boat-unproven` otherwise). The script deletes the machine only after the record and the fetched files agree; otherwise it names the machine, which ends on its own, and the record with it. On Boat the command may take 20 minutes, enough for three sides of five minutes; Boat's record then gets its end up to half a minute late, so the script asks for a minute. InstaBox allows ten minutes.
 
 Before the first side the same command puts Node and Bun on the machine, in the versions and with the checksums that `scripts/vm/ci-runner/check25-tools.sh` names at the `main` commit of the recording. The recorder runs with these, and so does the driver, on every side. It stops before any side with `tool-download`, `tool-checksum`, `tool-unpack`, `tool-version` or `tool-install` and the tool's name; pins that cannot be read refuse as `tool-pin-unreadable`. The bundle's `manifest.json` names both versions under `boat.tools`, or `instabox.tools` for a recording made on InstaBox. A driver that uses `node` needs no `# tools:` line. One that uses `bun` must name it: without the line it gets the machine's own `bun` or none. `npm` and `npx` stay the machine's own.
 
@@ -222,7 +222,7 @@ The proof stands in the PR body under `## Proof`: before and after, or one sente
 
 A pull request is judged by the drivers it adds or changes and by the safety drivers. A driver is a safety driver when the file its `# mutate:` line names is on `scripts/ci/ci-trust-paths.txt` or in a hook or guardrail folder, when it names none, or when the merge base's rules say so (`scripts/evidence/driver-class.py`). `test-mutate-targets.sh` defers only unchanged ordinary drivers directly under `scripts/evidence/drivers/himmel/` with a regular file, a simple ASCII name and an `# evidence:` line.
 
-The workflow `proofs-nightly` scans that directory once a night and writes one list into the run summary and the `proofs-list` artifact. It counts skipped files separately. It files nothing. himmel-doctor's C150 shows the age of its last successful run and warns after 30 hours. To switch it off: `gh workflow disable proofs-nightly.yml`.
+The workflow `proofs-nightly` scans that directory once a night and writes one list into the run summary and the `proofs-list` artifact. It counts skipped files separately. On main it compares that list with the one of the last good run (`scripts/evidence/proofs-new.sh`): proofs that newly fail get one GitHub issue that names them, which reaches a running chief as one line. Known failures open nothing. An issue closes when none of its proofs fails any more. himmel-doctor's C150 shows the age of its last successful run and warns after 30 hours. To switch it off: `gh workflow disable proofs-nightly.yml`.
 
 ```bash
 bash scripts/evidence/rerun-drivers.sh [--dir <path>] [--driver <path>] [--limit <N>] [--timeout <sec>] [--report <file>] [--report-only] [--shard <i>/<n>]
