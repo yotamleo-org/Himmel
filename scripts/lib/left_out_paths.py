@@ -23,6 +23,7 @@ class Folders:
         self.left_out = functools.lru_cache(maxsize=None)(self._left_out)
         self.names_one = functools.lru_cache(maxsize=None)(self._names_one)
         self.spaced = functools.lru_cache(maxsize=None)(self._spaced)
+        self.goes_on = functools.lru_cache(maxsize=None)(self._goes_on)
         self.is_folder = functools.lru_cache(maxsize=None)(os.path.isdir)
         listed = [os.path.expanduser(line) for line in listed.split('\n') if line]
         self.listed = {f for line in listed for f in (line, os.path.realpath(line))}
@@ -35,16 +36,22 @@ class Folders:
             self.bases.append(top)
 
     def _left_out(self, folder):
-        if folder in self.listed or any(os.path.lexists(os.path.join(folder, m)) for m in ('.salus', '.salus-profile')):
+        up = os.path.dirname(folder)
+        if folder in self.listed or (up != folder and self.left_out(up)):
             return True
+        if not self.is_folder(up):
+            return False
+        if any(os.path.lexists(os.path.join(folder, mark)) for mark in ('.salus', '.salus-profile')):
+            return True
+        if os.path.islink(folder):
+            real = os.path.realpath(folder)
+            return not os.path.islink(real) and self.left_out(real)
         git = os.path.join(folder, '.git')
         if os.path.isfile(git):
             with open(git, encoding='utf-8', errors='replace') as link:
-                main, found, _ = link.read().partition('/.git/worktrees/')
-            if found and self.left_out(os.path.normpath(main.removeprefix('gitdir: '))):
-                return True
-        up = os.path.dirname(folder)
-        return up != folder and self.left_out(up)
+                main_folder, found, _ = link.read().partition('/.git/worktrees/')
+            return bool(found) and self.left_out(os.path.normpath(main_folder.removeprefix('gitdir: ')))
+        return False
 
     def _names_one(self, word):
         word = re.sub(r'\\+ ', ' ', word).rstrip('.,!?')
@@ -55,10 +62,10 @@ class Folders:
         if not self.known:
             return bool(like_a_path)
         for base in [''] if word.startswith('/') else self.bases:
-            path = os.path.normpath(os.path.join(base, word))
+            path = '/'.join(os.path.normpath(os.path.join(base, word)).split('/')[:100])
             if not like_a_path and not os.path.isdir(path):
                 continue
-            if self.left_out(path) or self.left_out(os.path.realpath(path)):
+            if self.left_out(path):
                 return True
         return False
 
@@ -68,6 +75,14 @@ class Folders:
                 return sorted((e.name for e in found if ' ' in e.name and e.is_dir()), key=len, reverse=True)
         except OSError:
             return []
+
+    def _goes_on(self, word):
+        """True when the word can be the start of a folder name with a space in it."""
+        for base in [''] if word.startswith('/') else self.bases:
+            folder, _, start = os.path.join(base, word).rpartition('/')
+            if any(n.startswith(start) for n in self.spaced(os.path.normpath(folder or '/'))):
+                return True
+        return False
 
     def starts_with_one(self, text, start):
         """True when a path through a left-out folder starts there; its names may hold spaces."""
@@ -85,7 +100,7 @@ class Folders:
                 at += len(name)
                 if not self.is_folder(folder):
                     break
-                if self.left_out(folder) or self.left_out(os.path.realpath(folder)):
+                if self.left_out(folder):
                     return True
                 if not text.startswith('/', at):
                     break
@@ -97,10 +112,12 @@ class Folders:
         for text in {line, re.sub(r'\\+[nrt]', ' ', line), re.sub(r'\\+', '/', line)}:
             if any(f.search(text) for f in self.in_text):
                 return True
-            words = TOKEN.findall(text) + [q[2] for q in QUOTED.finditer(text) if '/' in q[2]]
+            words = {q[2] for q in QUOTED.finditer(text) if '/' in q[2]}
+            words.update(TOKEN.findall(text))
             if any(self.names_one(w) for w in words):
                 return True
-            if ' ' in text and any(self.starts_with_one(text, t.start()) for t in TOKEN.finditer(text)):
+            if any(self.goes_on(w) for w in words) and any(
+                    self.starts_with_one(text, t.start()) for t in TOKEN.finditer(text) if self.goes_on(t[0])):
                 return True
         return False
 
