@@ -11,8 +11,9 @@ usage() { echo "usage: afk-sudo-request --session S --ticket T -- ARGV... | --ca
 label() { printf '%s' "$1" | tr -cd 'A-Za-z0-9._-' | cut -c1-80; }
 
 telegram_bridge_bot_token() {
-    sed -n 's/^TELEGRAM_BOT_TOKEN[[:space:]]*=[[:space:]]*//p' "${TELEGRAM_ENV:-$HOME/.claude/channels/telegram/.env}" 2>/dev/null \
-        | tr -d '"'"'"' \r' | grep -m1 .
+    local held
+    held=$(bash "${BASH_SOURCE[0]%/*}/himmel-secrets" get --bridge TELEGRAM_BOT_TOKEN 2>/dev/null)
+    printf '%s' "${held#*=}"
 }
 
 bridge_send() {

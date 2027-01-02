@@ -7,6 +7,7 @@ import { homedir } from "node:os";
 import { runGitDivergence, configPath, readConfig, type GitRunner, type GitDivergenceResult } from "./flow-exporter";
 import { sendMessage } from "../telegram/telegram-api";
 import { loadAccess, defaultAccessPath } from "../telegram/gate";
+import { bridgeKey } from "../lib/resolve-secrets.mjs";
 
 export const DEFAULT_COOLDOWN_MS = 6 * 60 * 60 * 1000;
 
@@ -198,6 +199,8 @@ export async function checkLunaSync(opts: {
 }
 
 function loadToken(env: Record<string, string | undefined>): string {
+  const held = bridgeKey("TELEGRAM_BOT_TOKEN", env);
+  if (held) return held;
   const envPath = env.TELEGRAM_ENV ?? join(homedir(), ".claude", "channels", "telegram", ".env");
   const txt = readFileSync(envPath, "utf8");
   const m = txt.match(/^TELEGRAM_BOT_TOKEN\s*=\s*(.+)$/m);

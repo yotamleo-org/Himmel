@@ -898,7 +898,8 @@ if os.path.exists(reg_path) and os.path.getsize(reg_path) > 0:
         repo = e.get('tracked_repo', '')
         tier = e.get('tier', '')
         if kind == 'commit_head' and mode == 'pin':
-            line(e['name'], 'commit_head', repo, 'pin', e.get('pinned_commit', ''), '', tier)
+            paths = e.get('paths') or []
+            line(e['name'], 'commit_head', repo, 'pin', e.get('pinned_commit', ''), json.dumps(paths) if paths else '', tier, str(len(paths)))
         elif kind == 'commit_head' and mode == 'checkout':
             line(e['name'], 'commit_head', repo, 'checkout', expand(e.get('checkout_path', '')), '', tier)
         elif kind == 'tag_release' and mode == 'base':
@@ -982,6 +983,33 @@ PY
               echo "  $name: ? cannot resolve local ref '$local_ref' on $repo — UNCHECKED"
               incomplete=1; continue
             fi
+          fi
+          if [ "$mode" = "pin" ] && [ -n "$v2" ]; then
+            tree_q="if .truncated then error(\"truncated\") else .tree[] | select(.path | IN(${v2}[])) | \"\(.path) \(.sha)\" end"
+            ours="$(gh_read api "repos/$repo/git/trees/$local_sha?recursive=1" --jq "$tree_q" 2>/dev/null)"; ours_rc=$?
+            theirs="$(gh_read api "repos/$repo/git/trees/HEAD?recursive=1" --jq "$tree_q" 2>/dev/null)"; api_rc=$?
+            if [ "$ours_rc" -ne 0 ] || [ "$api_rc" -ne 0 ]; then
+              echo "  $name: ? the file list of $repo cannot be read — UNCHECKED"
+              incomplete=1; continue
+            fi
+            if [ "$(grep -cE ' [0-9a-f]{40}$' <<< "$ours")" -ne "$latest_src" ]; then
+              echo "  $name: ? a listed path does not exist in $repo at ${local_sha:0:7} — UNCHECKED (fix scripts/upstreams.json)"
+              incomplete=1; continue
+            fi
+            changed="$(grep -vxFf <(printf '%s\n' "$theirs") <<< "$ours" | sed 's/ [0-9a-f]*$//' | paste -sd' ' -)"
+            state="$(git hash-object --stdin <<< "$theirs")"
+            if [ -z "$changed" ]; then
+              echo "  $name: CURRENT  ($repo @ ${local_sha:0:7}, $latest_src carried path(s) unchanged)${tier_note}"
+              continue
+            fi
+            hold_reason="$(pin_hold_reason upstream "$name" "$local_sha" "$state")"
+            if [ -n "$hold_reason" ]; then
+              echo "  $name: HELD     ($repo, state $state reviewed and held back: $hold_reason)${tier_note}"
+            else
+              echo "  $name: BEHIND   ($repo changed what we carry since ${local_sha:0:7}: $changed; state $state)${tier_note}"
+              drift=1
+            fi
+            continue
           fi
           head="$(gh_read api "repos/$repo/commits/HEAD" --jq '.sha' 2>/dev/null)"; api_rc=$?
           if [ "$api_rc" -ne 0 ] || ! grep -qE '^[0-9a-f]{40}$' <<< "$head"; then

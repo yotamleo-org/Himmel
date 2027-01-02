@@ -15,6 +15,15 @@ const KNOWN = new Set(('a abbr b blockquote br code dd del details div dl dt em 
 export const slugOf = (rel) =>
   rel === 'README.md' ? 'docs-map' : rel.replace(/\.md$/, '').replace(/(^|\/)README$/, '').replace(/\/$/, '') || 'index';
 
+const DARK = '(prefers-color-scheme: dark)';
+
+function byTheme(picture) {
+  const dark = picture.replaceAll(` and ${DARK}`, '').replaceAll(DARK, 'all');
+  const light = picture.replace(/ *<source [^>]*>\n?/g, (tag) => (tag.includes(DARK) ? '' : tag));
+  const only = (html, hidden) => html.replace('<picture>', `<picture class="${hidden}:sl-hidden">`).replace('<img ', '<img loading="lazy" ');
+  return only(dark, 'light') + '\n' + only(light, 'dark');
+}
+
 function walk(node, fn, parent = null) {
   fn(node, parent);
   if (node.children) for (const c of [...node.children]) walk(c, fn, node);
@@ -63,6 +72,7 @@ export function remarkDocs(opts) {
       if (node.type === 'html') {
         const t = node.value.trim().match(/^<\/?([A-Za-z][\w-]*)\s*\/?>$/);
         if (t && !KNOWN.has(t[1].toLowerCase())) node.type = 'text';
+        if (node.value.startsWith('<picture>') && node.value.includes(DARK)) node.value = byTheme(node.value);
       }
     });
   };

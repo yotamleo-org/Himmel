@@ -11,6 +11,11 @@ staleness lint asserts each row's script still exists and still exposes
 `arm`, `status` and `disarm`. The table below is generated from that file by
 `bash scripts/docs/gen-cadence-table.sh`.
 
+The same file holds a second list, `ownJobs`: every other job, timer and service
+of himmel that the installer does not offer. Each row in both lists says what starts
+the job, how often, what it reads and writes, which other one does nearly the same,
+and what takes it out.
+
 ## The common interface
 
 Every cadence script takes the same three verbs:
@@ -95,16 +100,16 @@ sent the API credit alert. `doctor` sends it now, so without a scheduled `doctor
 there is no alert: run `bash scripts/doctor-cadence.sh arm`. `himmel-update` names
 both as drift while the old line is there.
 
-`history-archive` (`scripts/history/transcript-archive-cadence.sh`) is not in
-the registry, so the install wizard does not offer it, and nothing
+`history-archive` (`scripts/history/transcript-archive-cadence.sh`) is not one
+of the jobs the install wizard offers, and nothing
 schedules it for you. `arm --dest <folder> [--older-than <days>] [--time HH:MM]`
 installs a daily 03:30 local copy of old session transcripts (it only copies;
 no Claude session, no network). It also accepts `run`. `himmel-doctor` warns when
 the last successful copy is older than the retention minus the copy age. Setup and the arithmetic:
 [setup/session-history.md](setup/session-history.md).
 
-`backlog-reconcile` (`scripts/jira/reconcile-backlog-cadence.sh`) is not in the registry
-either. It reads himmel's own commits and makes proposals only for a project that has a
+`backlog-reconcile` (`scripts/jira/reconcile-backlog-cadence.sh`) is not one of the jobs
+the wizard offers either. It reads himmel's own commits and makes proposals only for a project that has a
 `targetStatus` in `scripts/jira/reconcile-config.json` (today `HIMMEL`). Switch it on by hand:
 `arm --project <KEY> [--day 0-6] [--time HH:MM] [--limit N]` (default Monday 07:00 local,
 10,000 tickets; a run that reaches the limit warns). It runs `reconcile-backlog.mjs --dry-run`,
@@ -112,7 +117,7 @@ changes no ticket and calls no model, and writes `reconcile-<date>.jsonl` and `l
 under `~/.himmel/state/reconcile-backlog/`. A failed run keeps the last `latest.jsonl`;
 `status` shows the exit code of the last run.
 
-`state-feed` (`scripts/state/state-feed-cadence.sh`) is also not in the registry: it
+`state-feed` (`scripts/state/state-feed-cadence.sh`) is also not offered by the wizard: it
 feeds the Linux station's state database. Every 5 minutes it reads the open pull
 requests into `observe.sh --ingest-now`, releases expired date holds
 (`hold-auto-release.sh`), looks for new red runs of main, new issues and package updates (`red-main.sh look`),
@@ -125,6 +130,8 @@ line naming it. It stays open when the text has a line `completes-ticket: no` or
 another open pull request, or when it carries an operator label; what Jira refuses is tried again on the next run. A failed pull request read is tried once more in the same run; the
 alert rings only after `STATE_FEED_ALARM_AFTER` runs in a row without an answer
 (default 3; `arm` carries the setting into the runner).
+`arm --force` keeps the settings of the runner it replaces when the shell does not name them, and says which
+ones it kept; name one with an empty value to take it out.
 The same run records the pull requests GitHub reports as merged, with one call, from
 30 December 2026 22:08 (Europe/Berlin) on. A pull request that already has a record keeps it;
 only a record from GitHub gives way to a later one from the status log, and keeps its merge commit.
@@ -154,8 +161,15 @@ nothing. Each finding goes once to the running chief's T3 thread (the active
 primary T3 chief in `chief-target.sh`'s registry, sent with `t3-send.sh`), again
 only when it changes or comes back, and a second message says when it is over.
 What cannot be sent is kept, tried again, and shown by `himmel-doctor`;
-a finding that clears before it could be sent is only logged. A
-check that cannot be read
+a finding that clears before it could be sent is only logged.
+
+A stuck pull request goes first to the T3 thread that made it. The chief hears of it
+only when that thread is settled or gone, or when it is still stuck on the same
+version after 60 minutes, and then of all of them in one message. Another trouble on
+the same version is no new message, and only a chief who had heard of it is told when
+it is over.
+
+A check that cannot be read
 three times in a row is a finding of its own. The Google check needs
 `GCP_WORKER_PROJECT` set in the shell that runs `arm`, and it cannot tell a
 machine in use from a forgotten one, so it names every long-running machine with

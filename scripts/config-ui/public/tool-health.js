@@ -51,12 +51,14 @@ export function toolHealthLoader({ get, now = Date.now, onChange = () => {}, lim
       state.loading = true;
       onChange();
       let data, error = null;
-      try { data = await withLimit(Promise.resolve(get(query)), limitMs); } catch (e) { error = String((e && e.message) || e || "error"); }
+      try { data = await withLimit(Promise.resolve(get(query, !state.data)), limitMs); } catch (e) { error = String((e && e.message) || e || "error"); }
       if (mine !== gen) return;
-      state.loading = false;
+      const kept = !error && data?.keptAt;
+      state.loading = !!kept;
       if (error) state.error = error;
-      else { state.data = data; state.error = null; state.loadedAt = now(); }
+      else { state.data = data; state.error = null; state.loadedAt = kept ? Date.parse(kept) : now(); }
       onChange();
+      if (kept) return this.load(query);
     },
   };
 }

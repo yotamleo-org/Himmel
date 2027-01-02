@@ -131,9 +131,16 @@ test.each([
   ["an empty allowFrom", { dmPolicy: "allowlist", allowFrom: [] }],
   ["an allowFrom that is a bare string", { dmPolicy: "allowlist", allowFrom: "111" }],
   ["a negative allowFrom id", { dmPolicy: "allowlist", allowFrom: ["-100500"] }],
-  ["no dmPolicy", { allowFrom: ["111"] }],
+  ["a dmPolicy that is null", { dmPolicy: null, allowFrom: ["111"] }],
+  ["no dmPolicy and two ids", { allowFrom: ["111", "222"] }],
+  ["no dmPolicy and no id", {}],
 ])("T6b: %s refuses", async (_n, body) => {
   expect(await refusal(900000001, { root: rootWithFixtureLog(), accessPath: accessFile(body) })).toBe("the bridge's DMs are not limited to the operator");
+});
+
+test("the access file of the setup pages, one id and no dmPolicy, is accepted", async () => {
+  const accessPath = accessFile({ allowFrom: ["111"] });
+  expect((await verify(900000001, { root: rootWithFixtureLog(), accessPath })).update_id).toBe(900000001);
 });
 
 test("T6b: an unreadable access file refuses", async () => {
