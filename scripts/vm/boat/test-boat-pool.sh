@@ -1618,7 +1618,7 @@ payloads() {
     echo two >"$CASE/payload/two.txt"
     payload -- sh -c 'cat two.txt; ls -A'
     check "payload-runs: a second payload reuses the sandbox" said "reused bx_fake1 (0 starts)"
-    check "payload-runs: it finds only its own files" test "$(cat "$CASE/out")" = "$(printf 'two\ntwo.txt')"
+    check "payload-runs: it finds only its own files" test "$(jq -r .stdout "$CASE/out")" = "$(printf 'two\ntwo.txt')"
 
     run -- true
     check "payload-own-sandbox: a worktree run after a payload run starts its own" said "started bx_fake2"
@@ -3115,13 +3115,13 @@ paid20_rows() {
 }
 
 cut_rows() {
-    local said='echo one; echo two; echo warn >&2; echo x >>"$0"; exit 7' starts
+    long_run() { printf '%s\n' "echo one; echo two; echo warn >&2; echo x >>'$CASE/started'; exit 7"; }
     echo "== a run whose connection breaks is read again =="
     starts() { wc -l <"$CASE/started" | tr -d ' '; }
     new_case cut-twice
-    echo lines >"$F/json"
+    : >"$F/frames"
     echo 2 >"$F/cuts"
-    run -- bash -c "$said" "$CASE/started"
+    run -- bash -c "$(long_run)"
     check "cut twice: the run's own code" rc_is 7
     check "cut twice: the whole output once" test "$(cat "$CASE/out")" = $'one\ntwo'
     check "cut twice: its error output" said warn
@@ -3130,33 +3130,33 @@ cut_rows() {
     check "cut twice: the machine is free again" state_is '[.sandboxes[].busy] | tostring' '[null]'
 
     new_case ends-141
-    echo lines >"$F/json"
+    : >"$F/frames"
     run -- bash -c 'echo one; exit 141'
     check "a command that ends with 141: its code" rc_is 141
     check "a command that ends with 141: nothing is read again" not_said "connection"
 
     new_case cut-payload
     mkdir "$CASE/payload" && echo one >"$CASE/payload/one.txt"
-    echo lines >"$F/json"
+    : >"$F/frames"
     echo 1 >"$F/cuts"
     payload -- sh -c 'cat one.txt'
     check "a cut upload run: exit 0" rc_is 0
     check "a cut upload run: every line can be read, the output stands there once" test "$(jq -rj 'select(.type == "stdout") | .data' "$CASE/out")" = one
 
     new_case cut-lost
-    echo lines >"$F/json"
+    : >"$F/frames"
     echo 1 >"$F/cuts"
     : >"$F/lost"
-    run -- bash -c "$said" "$CASE/started"
+    run -- bash -c "$(long_run)"
     check "a run that is gone: no result" rc_is 125
     check "a run that is gone: it is said" said "gave no result"
     check "a run that is gone: not started again" test "$(starts)" = 1
     check "a run that is gone: its machine is deleted" gone bx_fake1
 
     new_case cut-for-good
-    echo lines >"$F/json"
+    : >"$F/frames"
     echo 1000000 >"$F/cuts"
-    run --timeout 1 -- bash -c "$said" "$CASE/started"
+    run --timeout 601 -- bash -c "$(long_run)"
     check "never read again in its time: no result" rc_is 125
     check "never read again in its time: its machine is deleted" gone bx_fake1
 }
@@ -3192,8 +3192,8 @@ green_rows() {
     check "a red run: its code" rc_is 7
     ask -- bash scripts/t/test-red.sh; runs "a red run again"
     check "a red run again: its code" rc_is 7
-    pool run --billed --payload "$WT/scripts" -- true; runs "an upload"
-    pool run --billed --payload "$WT/scripts" -- true; runs "the same upload again"
+    pool run --billed --payload "$WT/scripts/t" -- true; runs "an upload"
+    pool run --billed --payload "$WT/scripts/t" -- true; runs "the same upload again"
 }
 warm_rows() {
     local busy

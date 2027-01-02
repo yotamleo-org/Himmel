@@ -1067,7 +1067,7 @@ remote() {
         left=$((until - NOW))
         [ "$left" -gt 0 ] || break
         log "the connection to $id broke (exit $rc); reading the same run again"
-        pause 2
+        pause 5
         CLI_LONG_SECS="$left" boat_cli exec "$id" --json --attach "$pid" </dev/null >"$frames.again"
         rc=$?
         [ "$(head -c 1 "$frames.again")" != "{" ] || mv "$frames.again" "$frames"
