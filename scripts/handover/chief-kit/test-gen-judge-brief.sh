@@ -742,7 +742,7 @@ sspec s3 '["bad/qid"]'; srefused "a malformed qid is refused" s3
 sspec s4 '["js301"]'; srefused "the spec's own qid is refused" s4
 sspec s5 '"jk301"'; srefused "a supersedes that is not a list is refused" s5
 sspec s6 '["jk301"]' -; srefused "supersedes without pr and head is refused" s6
-srefused "supersedes with --no-persist (the judge desk) is refused" s1 --no-persist
+srefused "supersedes with --no-persist is refused" s1 --no-persist
 python3 "$SUT" "$WORK/s1.json" --chief "$CHIEF" --bucket "$WORK/sbucket" --date 2026-10-13 --handover-root "$WORK/handovers" --scratch-root "$WORK/sverdicts" >/dev/null 2>"$WORK/s.err"; rc=$?
 if [ "$rc" = 1 ] && [ ! -e "$WORK/sbucket" ] && grep -q 'supersedes' "$WORK/s.err" && ! grep -q 'unknown spec key' "$WORK/s.err"; then pass "supersedes: the headed RESUME brief refuses the key and writes nothing"; else fail "supersedes headed rc=$rc: $(cat "$WORK/s.err")"; fi
 sspec s7 '["je301"]'; srefused "a qid holding no NO-GO for this head and PR is refused" s7
