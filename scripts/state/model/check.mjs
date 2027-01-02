@@ -11,7 +11,7 @@ const CLAIM_MS = 20 * 60 * 1000;
 const HELD = '      if (held) refuse(`held by ${cur.owner} until ${cur.claim_until}`);\n';
 
 const MODELS = {
-  WorkList: { constant: 'Fault', good: 'none', file: 'db.mjs', drive: driveList, faults: {
+  WorkList: { constant: 'Fault', good: 'none', file: 'state/db.mjs', drive: driveList, faults: {
     claim: ['HolderKeeps', [`${HELD}      change('row.claim'`, "      change('row.claim'", 1]],
     release: ['HolderKeeps', [`${HELD}      change('row.set', 'open')`, "      change('row.set', 'open')", 1]],
     answer: ['HolderKeeps', [`${HELD}      if (!data.answer)`, '      if (!data.answer)', 1], [`${HELD}      change('row.set', 'answered'`, "      change('row.set', 'answered'", 1]],
@@ -19,14 +19,14 @@ const MODELS = {
     version: ['NamedVersion', ['if (prev !== undefined && prev !== cur.event_id) refuse', 'if (false) refuse', 1]],
     forever: ['ComesFree', [' && Date.parse(cur.claim_until) > Date.parse(now())', '', 1]],
   } },
-  DbStateIngest: { constant: 'Guard', good: 'window', file: 'ingest.mjs', drive: driveIngest, faults: {
+  DbStateIngest: { constant: 'Guard', good: 'window', file: 'state/ingest.mjs', drive: driveIngest, faults: {
     none: ['NoStaleIngest', ['newest.lo <= win.hi', 'false', 1], ['win && e.lo <= win.hi', 'false', 1], ['e.lo > repoWin.hi', 'true', 2]],
     lo: ['NoStaleIngest', ['SELECT hi FROM scope_obs', 'SELECT lo AS hi FROM scope_obs', 3]],
     ge: ['NoStaleIngest', ['.lo <= win.hi', '.lo < win.hi', 2], ['e.lo > repoWin.hi', 'e.lo >= repoWin.hi', 2]],
   } },
 };
 
-await pathCheck({ here: HERE, code: path.dirname(HERE), copied: ['.'], models: MODELS, more: [chart] });
+await pathCheck({ here: HERE, code: path.resolve(HERE, '../..'), copied: ['lib', 'state'], models: MODELS, more: [chart] });
 
 async function chart({ say, noAnswer }) {
   const dir = fs.mkdtempSync(path.join(TMP, 'chart.'));
@@ -41,7 +41,7 @@ async function chart({ say, noAnswer }) {
   say(fs.existsSync(kept) && fs.readFileSync(kept, 'utf8') === text, 'WorkList.mmd is the drawing of this model', `the new WorkList.mmd:\n${text}`);
 }
 
-async function world(state) {
+async function world(scripts) {
   const root = fs.mkdtempSync(path.join(TMP, 'world.'));
   const home = path.join(root, 'home');
   fs.mkdirSync(home, { mode: 0o700 });
@@ -49,7 +49,7 @@ async function world(state) {
   process.env.HIMMEL_STATE_DB_DIR = path.join(root, 'db');
   const at = (ms) => { process.env.HIMMEL_STATE_NOW = new Date(ms).toISOString(); };
   at(BASE);
-  const D = await import(pathToFileURL(path.join(state, 'db.mjs')).href);
+  const D = await import(pathToFileURL(path.join(scripts, 'state/db.mjs')).href);
   const R = D.resolveRoot({ create: true });
   const db = D.openWriter(R.dbPath, { create: true });
   D.migrate(db);
@@ -57,8 +57,8 @@ async function world(state) {
   return { D, R, db, at };
 }
 
-async function driveList(state, steps) {
-  const { D, db, at } = await world(state);
+async function driveList(scripts, steps) {
+  const { D, db, at } = await world(scripts);
   const read = {};
   let id;
   const real = () => D.listRows(db, { id })[0];
@@ -93,9 +93,9 @@ async function driveList(state, steps) {
   }
 }
 
-async function driveIngest(state, steps) {
-  const { D, R, db, at } = await world(state);
-  const load = (f) => import(pathToFileURL(path.join(state, f)).href);
+async function driveIngest(scripts, steps) {
+  const { D, R, db, at } = await world(scripts);
+  const load = (f) => import(pathToFileURL(path.join(scripts, 'state', f)).href);
   const I = await load('ingest.mjs'), S = await load('shadow.mjs');
   const iso = new Date(BASE).toISOString();
   D.transact(db, (tx) => tx.cache("INSERT INTO cache_meta(key,value) VALUES ('epoch',?)", [iso]), { lifecycle: true });

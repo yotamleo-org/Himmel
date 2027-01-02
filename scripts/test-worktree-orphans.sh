@@ -222,7 +222,8 @@ WT_OPEN=$(mk_wt openpr open/live 1) || exit 1
 WT_LOCKED=$(mk_wt locked fix/locked 1) || exit 1
 git -C "$REPO" worktree lock "$WT_LOCKED" >/dev/null 2>&1
 WT_RESUME=$(mk_wt resumed fix/resumed 1) || exit 1
-printf -- '---\nresume_cwd: %s\n---\n\n# resume\n' "$WT_RESUME" > "$HANDOVER_ROOT/ACME-1-N1b-x-RESUME.md"
+ln -s "$TMP_ROOT" "$TMP_ROOT/link" || exit 1
+printf -- '---\nresume_cwd: %s\n---\n\n# resume\n' "$TMP_ROOT/link${WT_RESUME#"$TMP_ROOT"}" > "$HANDOVER_ROOT/ACME-1-N1b-x-RESUME.md"
 WT_OLDRESUME=$(mk_wt oldresume fix/old-resume 1) || exit 1
 printf -- '---\nresume_cwd: %s\n---\n' "$WT_OLDRESUME" > "$HANDOVER_ROOT/ACME-2-N2b-x-RESUME.md"
 age_ts() { date -d "$1" +%Y%m%d%H%M 2>/dev/null || date -v"$2" +%Y%m%d%H%M; } # gnu-ok: BSD date -v is the fallback
