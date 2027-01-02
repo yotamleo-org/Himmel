@@ -72,7 +72,7 @@ elif [ "$read_rc" -eq 0 ]; then
     deny bad-envelope "stdin holds a NUL byte"
 fi
 
-verdict=$(printf '%s' "$input" 2>/dev/null | jq -esj '
+verdict=$(printf '%s' "$input" 2>/dev/null | HOME=/dev/null jq -esj '
     if length == 1 and (.[0] | type) == "object" and (.[0].tool_name | type) == "string"
     then (if (.[0].tool_name | IN("mcp__readiness__inspect", "mcp__readiness__act")) then "allow" else "name" end)
     else empty end' 2>/dev/null) # swallow-ok: jq's status and verdict are classified right below
