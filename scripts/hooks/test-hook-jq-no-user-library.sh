@@ -95,7 +95,6 @@ scripts/hooks/block-jira-compound-write.sh	reach:pre-bash-stash	-	-
 scripts/hooks/block-lesson-enforcement-writes.sh	pending	-	-
 scripts/hooks/block-merged-pr-commit.sh	reach:pre-bash-stash	-	-
 scripts/hooks/block-new-comment-edit.sh	pending	-	-
-scripts/hooks/block-pr-check-args.sh	pre-bash-stash	-	-
 scripts/hooks/block-read-secrets.sh	reach:pre-bash-stash	-	-
 scripts/hooks/block-rogue-codex-exec.sh	reach:pre-bash-stash	-	-
 scripts/hooks/block-station-load-test.sh	pending	-	-

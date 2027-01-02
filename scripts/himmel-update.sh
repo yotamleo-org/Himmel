@@ -3756,12 +3756,12 @@ _write_plugin_copy() {
     while IFS= read -r line; do
         case "$line" in "D "?*|"M "?*) rel="${line#? }" ;; *) continue ;; esac
         dst="$copy/$rel"; dir="${dst%/*}"; new="$dir/.himmel-new.$$"
-        if [ -d "$dst" ] && [ ! -L "$dst" ]; then rmdir "$dst" || return 1; fi
+        case "${rel##*/}" in package.json|package-lock.json|bun.lock) rm -rf "$dir/node_modules" || return 1 ;; esac
+        if [ -d "$dst" ] && [ ! -L "$dst" ]; then find "$dst" -depth -type d -exec rmdir {} + || return 1; fi
         if ! { mkdir -p "$dir" && cp -p "$tree/$rel" "$new" && mv -f "$new" "$dst"; }; then
             rm -f "$new"
             return 1
         fi
-        case "${rel##*/}" in package.json|package-lock.json|bun.lock) rm -rf "$dir/node_modules" || return 1 ;; esac
     done <<<"$3"
 }
 

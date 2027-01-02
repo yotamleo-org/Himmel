@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: Status asks again when remounted with an unfinished answer and retries after two seconds while the read is pending.
 # verify: fix
-# mutate: scripts/config-ui/public/status-page.js::if (answer.owed?.reading) load();
+# mutate: scripts/config-ui/public/status-page.js::if (reading()) load();
 # tools: bun
 # not-shown: a real browser and server. The page runs under Bun with a stand-in document, timer and responses (https://bun.sh).
 set -u
