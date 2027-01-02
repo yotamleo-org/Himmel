@@ -552,8 +552,8 @@ loop; run a long wait with `run_in_background`.
 
 `himmelctl config list` shows every setting with its value and where the value
 comes from; `config get`, `config set` and `config reset` work on one path.
-`himmelctl config help` explains the ticket system and the commit rules of the
-project you are in. A
+`himmelctl config help` lists every choice of the project you are in, with its
+values. The Configure page saves the same choices under **Project settings**. A
 path marked protected is changed only from your own terminal: a command run by
 an agent session is refused, and so is one typed behind a `!` prefix. Anything
 not under an unprotected path below is protected.

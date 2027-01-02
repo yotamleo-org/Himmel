@@ -22,7 +22,7 @@ function sessionStub(dir: string) {
 let h: Harness;
 test.afterEach(async () => { await h?.stop(); });
 
-const TILES = ["Secrets", "Review", "Tracker", "Project scope", "Remote setup"];
+const TILES = ["Project settings", "Secrets", "Review", "Tracker", "Project scope", "Remote setup"];
 const SCOPE_GROUPS = ["Auto-ship steps", "Plugins", "Scheduled jobs", "Your install answers"];
 const SETUP_WAIT = { timeout: 20_000 };
 

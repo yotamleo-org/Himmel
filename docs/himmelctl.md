@@ -132,6 +132,7 @@ settings the UI shows are read and written with:
 ```bash
 himmelctl config get <path>
 himmelctl config set <path> <value>
+himmelctl config help
 himmelctl config list [<prefix>] [--json]
 himmelctl config reset <path> [--yes]
 ```

@@ -28,7 +28,6 @@ const CADENCE_TIMEOUT_MS = 120_000;
 const HIMMELCTL_TIMEOUT_MS = 60_000;
 const ID_RE = /^[a-z0-9@._-]+$/;
 const VALUES: readonly string[] = Object.freeze(["on", "off"]);
-const TRACKERS: readonly string[] = Object.freeze(["jira", "local", "none"]);
 const PATH_KEYS: Readonly<Record<string, string>> = Object.freeze({ "handover-root": "handover.root", "luna-vault": "luna.vaultPath" });
 export const FLOOR: readonly string[] = Object.freeze(["handover@himmel", "himmel-ops@himmel", "qmd@himmel"]);
 const INITIATIVE: readonly string[] = Object.freeze(["execute", "prcheck", "pr", "ticket", "handover"]);
@@ -92,11 +91,6 @@ export function buildTable(ctx: Ctx): Table {
     }],
     ["config.lanes", config("lanes", ctx.lanes, "lane")],
     ["config.initiative", config("initiative", INITIATIVE, "initiative")],
-    ["config.commitRules", {
-      targets: ["tracker", "ticket-id-required"], argv: (t, v) => h("config", "set", t === "tracker" ? "commit.tracker" : "commit.ticketIdRequired", v as string), consent: "plain",
-      cwd: ctx.root, timeoutMs: HIMMELCTL_TIMEOUT_MS, effect: "your next commit", bank: none,
-      needsValue: true, values: (t) => (t === "tracker" ? TRACKERS : VALUES), rowIds: () => [],
-    }],
     ["config.tracker", {
       targets: ["team-mode"], argv: (_t, v) => h("config", "set", "tracker.teamMode", v as string), consent: "plain",
       cwd: ctx.root, timeoutMs: HIMMELCTL_TIMEOUT_MS, effect: "the next read of your tickets and the next doctor run", bank: none,

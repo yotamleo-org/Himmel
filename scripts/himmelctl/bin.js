@@ -185,6 +185,7 @@ commands:
   config                  prints the link to the UI Configure page, where himmel
                           capabilities (initiative steps, delegation lanes, opt-in
                           hooks) are toggled without hand-editing files; scripts use:
+                            config help   every choice, its values and what it does
                             config list [<prefix>] [--json]
                             config get <path>
                             config set <path> <value> [--json] [--dry-run]
@@ -942,11 +943,10 @@ const ALWAYS_ON_HELP = {
 };
 
 const TRACKERS = ['jira', 'github', 'local', 'none'];
-const TRACKER_LABELS = { jira: 'Jira', github: 'GitHub issues', local: 'A local list', none: 'No tickets' };
-const TRACKER_HELP = {
-  github: 'the issues of this project on GitHub; commits name one like #12',
-  none: 'a commit needs no ticket number',
-};
+const PAGE_SETTINGS = new Map(require('./lib/config-keys.json').keys.filter((k) => k.page).map((k) => [k.page.path, k.page]));
+const TRACKER_OPTIONS = PAGE_SETTINGS.get('commit.tracker').options;
+const TRACKER_LABELS = Object.fromEntries(TRACKER_OPTIONS.map((o) => [o.value, o.label]));
+const TRACKER_HELP = Object.fromEntries(TRACKER_OPTIONS.map((o) => [o.value, o.help]));
 
 const CONVENTIONAL_TEXT = `  Commits and pull request titles follow Conventional Commits, like "fix: the player no longer falls through the floor":
   the common standard, so the history stays clear and release notes can be made from it.
@@ -5494,11 +5494,6 @@ function cmdConfigSet(pathParts, value, args) {
 const COMMIT_KEYS = ['TRACKER', 'TICKET_ID_REQUIRED', 'CONVENTIONAL_COMMITS'];
 const CONF_GET_KEYS = { ...CONFIG_PATH_KEYS, 'jira.testProject': 'JIRA_TEST_PROJECT', 'commit.tracker': 'TRACKER', 'commit.ticketIdRequired': 'TICKET_ID_REQUIRED', 'commit.conventional': 'CONVENTIONAL_COMMITS' };
 const RESET_KEYS = { ...CONF_GET_KEYS, 'tracker.teamMode': 'HIMMEL_TRACKER_TEAM_MODE', 'status.operatorView': 'HIMMEL_STATUS_OPERATOR_VIEW', initiative: 'HIMMEL_INITIATIVE' };
-const COMMIT_EXPLAINED = {
-  'commit.tracker': 'Where the tickets are: jira, github (the GitHub issues of this project), local (a local list) or none.',
-  'commit.ticketIdRequired': 'on (1): a commit must name a ticket. off (0): it may leave it out.',
-  'commit.conventional': 'on (1): commit and pull request titles start with words like fix: or feat: (Conventional Commits). off (0): any title is fine. Unset means on, unless the project has a commit rule of its own.',
-};
 const REGISTRY_PREFIXES = { guard: 'policy.guards', limit: 'policy.limits', feature: 'features' };
 
 function isBehaviourPath(keys) {
@@ -5592,8 +5587,21 @@ async function cmdConfigGetPath(keys) {
 function printConfigRow(row) {
   const guard = row.tier ? ` tier=${row.tier} mustRun=${row.mustRun}` : '';
   console.log(`${row.path}: ${shown(row.value === null ? undefined : row.value)} (layer: ${row.layer})${guard}${row.protected ? ' [operator-only]' : ''}`);
-  if (COMMIT_EXPLAINED[row.path]) console.log(`    ${COMMIT_EXPLAINED[row.path]}`);
+  if (PAGE_SETTINGS.has(row.path)) console.log(`    ${PAGE_SETTINGS.get(row.path).line}`);
 }
+
+// What a settings page shows for one row: the words, the option chosen now, and the options that cannot be chosen here.
+function pageOf(name, value) {
+  const page = PAGE_SETTINGS.get(name);
+  if (!page) return {};
+  const onOff = (page.options || []).some((o) => o.value === 'on');
+  const blocked = {};
+  if (name === 'commit.tracker' && !projectOnGithub()) blocked.github = NOT_ON_GITHUB;
+  if (name === 'commit.ticketIdRequired' && readCommitVar('TRACKER').value === 'none') blocked.on = 'There is no ticket to name. Choose where the tickets are first.';
+  const options = page.options && page.options.map((o) => (blocked[o.value] ? { ...o, blocked: blocked[o.value] } : o));
+  return { page: { ...page, ...(options ? { options } : {}) }, choice: (onOff && { 1: 'on', 0: 'off' }[value]) || value || null };
+}
+
 
 async function cmdConfigList(prefix, args) {
   const keys = prefix ? configKeys(prefix) : [];
@@ -5651,7 +5659,7 @@ async function cmdConfigList(prefix, args) {
       for (const name of names.filter(match)) {
         const key = RESET_KEYS[name];
         const got = key ? confValue(key) : { value: null, layer: 'external' };
-        add(name, got.value, got.layer);
+        add(name, got.value, got.layer, args.json ? pageOf(name, got.value) : {});
       }
       continue;
     }
@@ -5823,9 +5831,16 @@ function cmdConfigReset(keys, args) {
   return writeConfigDoc('reset', dotted, (doc) => { dropLeaf(doc, keys); }, args, `${dotted} removed`);
 }
 
-function printCommitChoices() {
-  console.log('\nTickets and commits in this folder. Change one with `himmelctl config set <name> <value>`:');
-  for (const name of Object.keys(COMMIT_EXPLAINED)) printConfigRow({ path: name, ...confValue(CONF_GET_KEYS[name]) });
+function printChoices(withOptions) {
+  let section = '';
+  for (const [name, page] of PAGE_SETTINGS) {
+    if (page.section !== section) {
+      section = page.section;
+      console.log(`\n${section}, for the project in this folder`);
+    }
+    printConfigRow({ path: name, ...confValue(CONF_GET_KEYS[name]) });
+    for (const o of withOptions ? page.options || [] : []) console.log(`      ${o.value}: ${o.label}. ${o.help}`);
+  }
 }
 
 function cmdConfigHelp() {
@@ -5833,7 +5848,7 @@ function cmdConfigHelp() {
 himmelctl config get <name>             one setting
 himmelctl config set <name> <value>     change it
 himmelctl config reset <name>           back to what Himmel comes with`);
-  printCommitChoices();
+  printChoices(true);
   return 0;
 }
 
@@ -5845,7 +5860,8 @@ function cmdConfigHandoff() {
     console.log('Configure himmel in the UI. Open it with `himmelctl ui` (prints the link), or keep it running with `himmelctl ui --service install`.');
   }
   console.log('Scripts can still use `himmelctl config list|get|set|reset`; they read and write the same settings the UI shows.');
-  printCommitChoices();
+  console.log('What each choice means: `himmelctl config help`');
+  printChoices();
   return 0;
 }
 
@@ -5897,7 +5913,7 @@ async function cmdConfig(argv) {
     }
     return cmdConfigReset(configKeys(positional[1]), args);
   }
-  console.error(`himmelctl: config: unknown action '${action}' (expected 'list', 'get', 'set' or 'reset')`);
+  console.error(`himmelctl: config: unknown action '${action}' (expected 'help', 'list', 'get', 'set' or 'reset')`);
   return 2;
 }
 

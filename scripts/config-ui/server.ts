@@ -14,6 +14,7 @@ import { redact, redactDeep, envValues } from "../himmelctl/lib/redact.js";
 import { parseDotEnv } from "../himmelctl/lib/probes.js";
 import { resolveSecretsAsync } from "../lib/resolve-secrets.mjs";
 import secretsManifest from "../himmelctl/lib/secrets-manifest.json";
+import { SettingsError, readChanges, reasonOf, rowsOf, type Saved } from "./settings";
 import { ActionError, buildTable, loadRegistries, resolveAction, type Resolved } from "./actions";
 // @ts-ignore plain browser ES module, no types
 import { shellLine } from "./public/render.js";
@@ -69,6 +70,7 @@ const FEED_WAIT_MS = 8_000;
 const FEED_CACHE_MS = 900_000, FEED_RETRY_MS = 300_000;
 const FLEET_TTL_MS = 3_000, FLEET_MAX_AGE_MS = 30_000, FLEET_REST_PER_BUILD = 4, SNAPSHOTS_KEPT = 16, LOOKUP_TTL_MS = 5 * 60_000, LOOKUPS_KEPT = 2_000;
 const LITERALS_TTL_MS = 5_000;
+const SETTINGS_TIMEOUT_MS = 60_000;
 const LITERALS_WAIT_MS = 1_500;
 const SECRET_NAMES = [...secretsManifest.secrets, ...secretsManifest.stationSecrets].map((s: { name: string }) => s.name);
 const PROBE_LINE = "himmel-probe ";
@@ -124,6 +126,9 @@ const STATIC: Record<string, [string, string]> = {
   "/fonts/OFL-familjen-grotesk.txt": ["fonts/OFL-familjen-grotesk.txt", "text/plain; charset=utf-8"],
   "/fonts/OFL-ibm-plex.txt": ["fonts/OFL-ibm-plex.txt", "text/plain; charset=utf-8"],
   "/setup.js": ["setup.js", "application/javascript; charset=utf-8"],
+  "/logos.js": ["logos.js", "application/javascript; charset=utf-8"],
+  "/settings.js": ["settings.js", "application/javascript; charset=utf-8"],
+  "/setup.css": ["setup.css", "text/css; charset=utf-8"],
   "/login": ["login.html", "text/html; charset=utf-8"],
   "/login.js": ["login.js", "application/javascript; charset=utf-8"],
   "/app.css": ["app.css", "text/css; charset=utf-8"],
@@ -559,6 +564,30 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     invalidateLiterals();
     await freshLiterals();
     return json(redactOut({ rc: r.rc, timedOut: r.timedOut, command: shellLine(p.argv), output: r.stdout + r.stderr, before: before.probe, after: after.probe, reprobe: reprobeState, audit }));
+  }
+
+  const settingsChild = (argv: string[], cwd: string, lock?: Lock) => runChild(argv, { cwd, env: stationEnv, timeoutMs: opts.actionTimeoutMs ?? SETTINGS_TIMEOUT_MS, onSpawn: lock?.setGroup });
+  const settingsRows = async (cwd: string) => rowsOf(await settingsChild(["node", himmelctl, "config", "list", "--json"], cwd));
+  async function settingsRoute(name: unknown, b: Record<string, unknown> | null, session: boolean): Promise<Response> {
+    const { current, list } = projectsNow();
+    const project = list.find((p) => p.name === (name ?? current));
+    if (!project) return json({ error: "no such project" }, 404);
+    try {
+      if (!b) return json(redactOut({ project: project.name, projects: list.map((p) => p.name), rows: await settingsRows(project.path) }));
+      if (opts.noIdle && !session) return json({ error: "log in first, then save again" }, 403);
+      const changes = readChanges(b, himmelctl);
+      const lock = writeLock();
+      if ("busy" in lock) return json({ error: lock.busy }, 409);
+      const results: Saved[] = [];
+      try {
+        for (const c of changes) {
+          const r = await settingsChild(c.argv, project.path, lock);
+          results.push(r.rc === 0 ? { path: c.path, ok: true } : { path: c.path, ok: false, error: reasonOf(r) });
+          appendAudit(auditPath, { time: new Date(now()).toISOString(), action: "settings.save", target: c.path, value: c.value, argv: c.argv, rc: r.rc, before: null, after: null });
+        }
+      } finally { lock.release(); invalidateLiterals(); dropFeed(); }
+      return json(redactOut({ results, rows: await settingsRows(project.path) }));
+    } catch (e) { if (e instanceof SettingsError) return json(redactOut({ error: e.message }), 400); throw e; }
   }
 
   let remoting: Promise<Record<string, unknown>> | null = null;
@@ -1152,11 +1181,12 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
           .finally(() => { remoting = null; });
         return remoting.then((b) => json(b), () => json({ unavailable: { kind: "spawn" } }));
       }
+      if (path === "/api/settings" && req.method === "GET") return settingsRoute(new URL(req.url).searchParams.get("project"), null, session);
       if (path === "/api/vm" && req.method === "GET") { const v = readVm(); return json(redactOut(v.body), v.status); }
       if (path === "/api/review-gate" && req.method === "GET") { const g = readGate(env); return json(redactOut(g.body), g.status); }
       if (path === "/api/fleet-cap" && req.method === "GET") { const c = readCap(capEnvFile(), env); return json(redactOut(c.body), c.status); }
       if (path === "/api/api-roles" && req.method === "GET") { const r = await readRoles(env); return json(redactOut(r.body), r.status); }
-      if (path !== "/api/preview" && path !== "/api/run" && path !== "/api/vm" && path !== "/api/review-gate" && path !== "/api/api-roles" && path !== "/api/fleet-cap" && path !== "/api/setup/secret" && path !== "/api/setup/account" && path !== "/api/setup/telegram-group" && path !== "/api/setup/verify") return new Response("not found", { status: 404 });
+      if (path !== "/api/settings" && path !== "/api/preview" && path !== "/api/run" && path !== "/api/vm" && path !== "/api/review-gate" && path !== "/api/api-roles" && path !== "/api/fleet-cap" && path !== "/api/setup/secret" && path !== "/api/setup/account" && path !== "/api/setup/telegram-group" && path !== "/api/setup/verify") return new Response("not found", { status: 404 });
       if (req.method !== "POST") return new Response("method not allowed", { status: 405 });
       if (req.headers.get("origin") !== origin) return new Response("bad origin", { status: 403 });
       if ((req.headers.get("content-type") || "").split(";")[0].trim().toLowerCase() !== "application/json") return new Response("json only", { status: 415 });
@@ -1166,6 +1196,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       let b: unknown;
       try { b = JSON.parse(text); } catch { return json({ error: "bad json" }, 400); }
       if (!b || typeof b !== "object" || Array.isArray(b)) return json({ error: "bad json" }, 400);
+      if (path === "/api/settings") return settingsRoute((b as Record<string, unknown>).project, b as Record<string, unknown>, session);
       if (path === "/api/review-gate") return locked(() => saved(writeGate(env, b as Record<string, unknown>)));
       if (path === "/api/api-roles") return locked(async () => saved(await saveRoles(b as Record<string, unknown>, env)));
       if (path === "/api/fleet-cap") return locked(() => saved(writeCap(capEnvFile(), env, b as Record<string, unknown>)));

@@ -62,6 +62,14 @@ The config UI serves two typefaces from `scripts/config-ui/public/fonts/`, both 
 - **IBM Plex Mono**, © 2017 IBM Corp., with the reserved font name "Plex". The style sheet
   names it "Himmel Mono". Licence text: `scripts/config-ui/public/fonts/OFL-ibm-plex.txt`.
 
+## Product logos in the web UI
+
+`scripts/config-ui/public/logos.js` holds the logos of Telegram, GitHub, Jira and
+Obsidian as paths from [Simple Icons](https://github.com/simple-icons/simple-icons)
+16.42.0 (**CC0-1.0**). They only name the product a setting is about. The logos
+and names are trademarks of their owners; himmel is not made, endorsed or
+sponsored by them. Every other sign in that file is himmel's own.
+
 ## Vendored skill content
 
 `marketplace/plugins/lean-skills` copies skill directories

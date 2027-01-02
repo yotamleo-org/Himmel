@@ -288,7 +288,7 @@ const CADENCE_PATH = {
 const EFFECT = {
   "cadence.arm": "at the next scheduled run", "cadence.disarm": "at the next scheduled run",
   "plugin.enable": "the next Claude Code session (Claude Code only)", "plugin.disable": "the next Claude Code session (Claude Code only)", "profile.set": "the next Claude Code session (Claude Code only)",
-  "config.lanes": "next time work is handed to a lane", "config.initiative": "the next Claude Code or Codex session", "config.commitRules": "your next commit", "config.tracker": "the next read of your tickets and the next doctor run",
+  "config.lanes": "next time work is handed to a lane", "config.initiative": "the next Claude Code or Codex session", "config.tracker": "the next read of your tickets and the next doctor run",
   "config.paths": "the next command or session that reads it",
 };
 const PATH_KEYS = { "handover-root": "handover.root", "luna-vault": "luna.vaultPath" };
@@ -302,7 +302,7 @@ export function settingsCommand({ action, target, script }, root = HIMMEL_HOME, 
   if (ns === "plugin") return shellLine([...ctl, "profile", verb, target]);
   if (action === "profile.set") return shellLine([...ctl, "profile", target]);
   if (!value) return ["on", "off"].map((v) => settingsCommand({ action, target }, root, v)).join("\n");
-  const key = action === "config.tracker" ? "tracker.teamMode" : action === "config.commitRules" ? (target === "tracker" ? "commit.tracker" : "commit.ticketIdRequired")
+  const key = action === "config.tracker" ? "tracker.teamMode"
     : action === "config.paths" ? PATH_KEYS[target] : `${verb}.${target}`;
   return shellLine([...ctl, "config", "set", key, value]);
 }
