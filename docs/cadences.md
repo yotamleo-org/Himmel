@@ -11,6 +11,11 @@ staleness lint asserts each row's script still exists and still exposes
 `arm`, `status` and `disarm`. The table below is generated from that file by
 `bash scripts/docs/gen-cadence-table.sh`.
 
+The same file holds a second list, `ownJobs`: every other job, timer and service
+of himmel that the installer does not offer. Each row in both lists says what starts
+the job, how often, what it reads and writes, which other one does nearly the same,
+and what takes it out.
+
 ## The common interface
 
 Every cadence script takes the same three verbs:
