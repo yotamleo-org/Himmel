@@ -69,7 +69,8 @@ The builder waits for the end with `merge-green.sh wait <pr>`: it says "is on ma
 
 All of this at exactly the noted version: the change is open and goes to main, no check is red or running, `tests` (or
 `ci-gate`) and `lint` passed, no review asks for changes, the reader and judge lines are there, and for a protected
-path, or 3000 changed files and more (GitHub lists no more), the guard reader line too.
+path, or 300 changed files and more (GitHub lists no more), the guard reader line too. The checks and the changed files
+are read by the version itself, not by the number of the pull request.
 
 - **Handed back**, with one line in `~/.himmel/state/chief-inbox.tsv`: a missing line, a red check, a new version,
   a hold, a clash, another base, a refusal from GitHub.

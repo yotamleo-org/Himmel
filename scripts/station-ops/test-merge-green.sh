@@ -36,11 +36,12 @@ case "$all" in
     *"mergeQueue(branch:"*) give queue ;;
     *"runs?event=merge_group"*) give runs ;;
     *runs/55/jobs*) give jobs ;;
-    "pr checks "*) give "checks.$n" ;;
+    *statusCheckRollup*) echo "$all" > "$GH_DIR/asked"
+        [ -f "$GH_DIR/checks.7" ] && jq '{data: {repository: {object: {statusCheckRollup: {contexts: {nodes: [.[] | if .bucket then {name, status: (if .bucket == "pending" then "IN_PROGRESS" else "COMPLETED" end), conclusion: {pass: "SUCCESS", fail: "FAILURE", cancel: "CANCELLED", skipping: "SKIPPED"}[.bucket]} else . end]}}}}}}' "$GH_DIR/checks.7" | jq -r "$jq" ;;
     "pr merge "*) echo "$all" >> "$GH_DIR/merged"; [ ! -f "$GH_DIR/no.$n" ] || { cat "$GH_DIR/no.$n" >&2; exit 1; } ;;
     *merge-async*) echo "$all" >> "$GH_DIR/merged" ;;
     *ci-trust-paths.txt*) cat "$GH_DIR/trust" ;;
-    *pulls/*/files*) n="${all#*pulls/}"; give "files.${n%%/*}" ;;
+    *compare/main...*) echo "$all" > "$GH_DIR/asked-files"; [ -f "$GH_DIR/files.7" ] && jq '{files: .}' "$GH_DIR/files.7" | jq -r "$jq" ;;
     *) echo "unexpected: $all" >&2; exit 91 ;;
 esac
 GH
@@ -70,7 +71,7 @@ H=1111111111111111111111111111111111111111
 N=2222222222222222222222222222222222222222
 LINES=$'reader m1: none\njudge m2: none'
 GREEN='[{"name":"tests","bucket":"pass"},{"name":"lint","bucket":"pass"},{"name":"docs","bucket":"skipping"}]'
-view() { printf '{"state":"%s","headRefOid":"%s","mergeable":"%s","baseRefName":"%s","updatedAt":"%s","reviewDecision":"%s"}\n' "${1:-OPEN}" "${2:-$H}" "${3:-MERGEABLE}" "${4:-main}" "${6:-t1}" "${5:-}" > "$T/gh/view.7"; }
+view() { printf '{"state":"%s","headRefOid":"%s","mergeable":"%s","baseRefName":"%s","reviewDecision":"%s"}\n' "${1:-OPEN}" "${2:-$H}" "${3:-MERGEABLE}" "${4:-main}" "${5:-}" > "$T/gh/view.7"; }
 fresh() {
     rm -rf "$Q" "$INBOX" "$T/gh/merged" "$T/gh/no.7" "$T/gh/during" "$T/gh/line" "$T/gh/line-no" "$T/gh/stuck" "$T/gh/runs" "$HOME/.himmel/state/cp/off.pr-7"
     mkdir -p "$Q"; : > "$Q/holds"; : > "$T/gh/merged"
@@ -98,6 +99,17 @@ waits() {
 
 fresh; merges "green"
 stays "green, until GitHub says merged"
+has "the checks are read by the noted version itself, all pages" "$(cat "$T/gh/asked")" "--paginate -f o=o -f r=r -f h=$H "
+has "the changed files too" "$(cat "$T/gh/asked-files")" "compare/main...$H "
+run_of() { printf '{"name":"tests","status":"COMPLETED","conclusion":"%s","startedAt":"2027-01-02T10:0%s:00Z","checkSuite":{"workflowRun":{"event":"%s","workflow":{"name":"CI"}}}}' "$1" "$2" "${3:-push}"; }
+LINT='{"name":"lint","bucket":"pass"}'
+fresh; echo "[$(run_of SUCCESS 5),$(run_of FAILURE 1),$LINT]" > "$T/gh/checks.7"; merges "red once, green when it ran again"
+fresh; echo "[$(run_of FAILURE 5),$(run_of SUCCESS 1),$LINT]" > "$T/gh/checks.7"; comes_back "green once, red when it ran again" "1 checks are red"
+fresh; echo "[$(run_of FAILURE 5),$(run_of SUCCESS 5),$LINT]" > "$T/gh/checks.7"; comes_back "green and red in the same second" "1 checks are red"
+fresh; echo "[$(run_of SUCCESS 5),$(run_of FAILURE 1 merge_group),$LINT]" > "$T/gh/checks.7"; comes_back "two checks of one name from two starts" "1 checks are red"
+fresh; echo "[$(run_of SUCCESS 5),$LINT,{\"context\":\"x\",\"state\":\"ERROR\",\"createdAt\":\"2027-01-02T10:00:00Z\"}]" > "$T/gh/checks.7"; comes_back "a red word of another service" "1 checks are red"
+fresh; echo "[$(run_of SUCCESS 1),$(run_of "" 1 | jq -c '.status = "QUEUED" | .startedAt = null'),$LINT]" > "$T/gh/checks.7"; waits "asked to run again, not started yet"
+fresh; rm "$T/gh/checks.7"; waits "the checks cannot be read" 75
 view MERGED; round; there "merged: lies in done" "$Q/done/7"
 fresh; echo 'guard reader m3: none' >> "$Q/7"; echo '[{"filename":"hooks/a.sh"}]' > "$T/gh/files.7"; merges "protected file with a guard reader"
 fresh; echo 7 > "$Q/only"; merges "on the only list"
@@ -117,17 +129,15 @@ fresh; echo '[{"name":"tests","bucket":"pass"},{"name":"lint","bucket":"pass"},{
 fresh; echo '[{"name":"tests","bucket":"pass"}]' > "$T/gh/checks.7"; comes_back "no lint job" "older than the lint job"
 fresh; echo '[{"filename":"hooks/a.sh"}]' > "$T/gh/files.7"; comes_back "protected file" "protected file hooks/a.sh"
 fresh; echo '[{"filename":"b.sh","previous_filename":"hooks/a.sh"}]' > "$T/gh/files.7"; comes_back "protected file moved away" "protected file hooks/a.sh"
-fresh; jq -n '[range(3000) | {filename: "f\(.)"}]' > "$T/gh/files.7"; comes_back "as many files as GitHub lists at most" "more files than GitHub lists"
+fresh; jq -n '[range(300) | {filename: "f\(.)"}]' > "$T/gh/files.7"; comes_back "as many files as GitHub lists at most" "more files than GitHub lists"
 fresh; echo 'GraphQL: no rights' > "$T/gh/no.7"; round; has "refused by GitHub: told" "$(cat "$INBOX")" "GitHub refused: GraphQL: no rights"
 
 during() { echo "$1" > "$T/gh/during-what"; cat > "$T/gh/during"; }
 fresh; view OPEN "$N"; during "pr view" <<< "printf '%s\n%s\n' $N '$LINES' > '$Q/7'"; round
 stays "handed in again during the round"; is "handed in again during the round: the new version lies there" "$(head -n 1 "$Q/7")" "$N"
 rm "$T/gh/during"; round; has "and the next round merges it" "$(cat "$T/gh/merged")" "--match-head-commit $N"
-view OPEN "$H" MERGEABLE main "" t2; cp "$T/gh/view.7" "$T/gh/pushed"
-fresh; during "pr checks" <<< "cp '$T/gh/pushed' '$T/gh/view.7'"; waits "pushed and pushed back while its checks were read"; merges "and the next round"
 fresh; view MERGED; during "pr view" <<< "printf '%s\n%s\n' $N '$LINES' > '$Q/7'"; round; stays "handed in again, the old version is merged"
-fresh; during "pr checks" <<< "echo 7 > '$Q/holds'"; comes_back "a hold set during the round" "hold list"
+fresh; during "api graphql" <<< "echo 7 > '$Q/holds'"; comes_back "a hold set during the round" "hold list"
 
 fresh; echo '[{"name":"tests","bucket":"pass"},{"name":"lint","bucket":"pending"},{"name":"x","bucket":"fail"}]' > "$T/gh/checks.7"; waits "a check still runs"
 fresh; echo '[{"name":"lint","bucket":"pass"}]' > "$T/gh/checks.7"; waits "no test result yet"
@@ -175,7 +185,7 @@ fresh; : > "$Q/github-queue"; look false; echo 'GraphQL: no rights' > "$T/gh/lin
 fresh; : > "$Q/github-queue"; look false; echo 'Pull request is not mergeable' > "$T/gh/line-no"; round; stays "not mergeable yet, with the queue"
 fresh; : > "$Q/github-queue"; look false; echo 'API rate limit exceeded' > "$T/gh/line-no"; round; stays "GitHub's rate limit, with the queue"
 fresh; : > "$Q/github-queue"; rm "$T/gh/look"; waits "the queue does not answer" 75
-inline; mv "$T/gh/look" "$T/gh/later"; rm -f "$T/gh/seen"; during "pr view" <<< "[ ! -e '$T/gh/seen' ] || mv '$T/gh/later' '$T/gh/look'; : > '$T/gh/seen'"; round
+inline; mv "$T/gh/look" "$T/gh/later"; during "api -H" <<< "mv '$T/gh/later' '$T/gh/look'"; round
 is "the queue is silent for a moment: not put in again" "$(line)" ""; is "the queue is silent for a moment: the round's code" "$rc" 75
 inline; echo '[{"name":"tests","bucket":"pass"},{"name":"lint","bucket":"pass"},{"name":"x","bucket":"fail"}]' > "$T/gh/checks.7"; comes_back "a check turns red in the queue" "1 checks are red"; is "a check turns red in the queue: taken out" "$(line)" "out"
 inline; echo '[{"name":"tests","bucket":"pass"},{"name":"y","bucket":"pending"},{"name":"x","bucket":"fail"}]' > "$T/gh/checks.7"; comes_back "red in the queue while another check still runs" "1 checks are red"

@@ -119,8 +119,17 @@ protected() {
     return "$rc"
 }
 
+checks_of() {
+    gh api graphql --paginate -f o="${R%/*}" -f r="${R#*/}" -f h="$1" -f query="query(\$o:String!,\$r:String!,\$h:GitObjectID!,\$endCursor:String){repository(owner:\$o,name:\$r){object(oid:\$h){... on Commit{statusCheckRollup{
+        contexts(first:100,after:\$endCursor){pageInfo{hasNextPage endCursor} nodes{... on StatusContext{context state createdAt} ... on CheckRun{name status conclusion startedAt checkSuite{workflowRun{event workflow{name}}}}}}}}}}}" \
+        --jq '.data.repository.object.statusCheckRollup.contexts.nodes[]?|(.context // .name) as $name|(if .context then .state elif .status=="COMPLETED" then .conclusion else "" end) as $word
+            |[.startedAt // .createdAt // "9", "\($name)/\(.checkSuite.workflowRun|"\(.workflow.name)/\(.event)")",
+              (if $word=="SUCCESS" then "1 pass" elif $word=="SKIPPED" or $word=="NEUTRAL" then "0 skip" elif $word|IN("FAILURE","ERROR","TIMED_OUT","ACTION_REQUIRED","STARTUP_FAILURE","CANCELLED") then "3 red" else "2 open" end), $name]|@tsv' \
+        | LC_ALL=C sort | awk -F'\t' '{ is[$2] = $3; name[$2] = $4 } END { for (k in is) { red += is[k] == "3 red"; open += is[k] == "2 open"; if (is[k] == "1 pass") { good += name[k] == "ci-gate" || name[k] == "tests"; lint += name[k] == "lint" } } print red + 0, open + 0, good + 0, lint + 0 }'
+}
+
 one() {
-    local pr="$1" note="$Q/$1" head who line state now merge base stamp review counts red open good lint list files out text rc=0
+    local pr="$1" note="$Q/$1" head who line state now merge base review counts red open good lint list files out text rc=0
     text="$(cat "$note")" || return 0
     head="$(head -n 1 <<< "$text" | tr -d '[:space:]')"
     [[ $head =~ ^[0-9a-f]{40}$ ]] || { back "$pr" - "the note does not start with a full version"; return; }
@@ -130,9 +139,9 @@ one() {
     if held "$pr"; then back "$pr" "$head" "stands on the hold list"; return; fi
     if [ -s "$Q/only" ] && ! grep -qx "$pr" "$Q/only"; then return; fi
 
-    line="$(gh pr view "$pr" --repo "$R" --json state,headRefOid,mergeable,baseRefName,updatedAt,reviewDecision \
-        --jq '[.state,.headRefOid,.mergeable,.baseRefName,.updatedAt,.reviewDecision]|join(" ")')" || { unread=1; return; }
-    read -r state now merge base stamp review <<< "$line"
+    line="$(gh pr view "$pr" --repo "$R" --json state,headRefOid,mergeable,baseRefName,reviewDecision \
+        --jq '[.state,.headRefOid,.mergeable,.baseRefName,.reviewDecision]|join(" ")')" || { unread=1; return; }
+    read -r state now merge base review <<< "$line"
     case "$state" in
         OPEN) ;;
         MERGED) away "$pr" "done" && say "$pr MERGED"; return ;;
@@ -144,13 +153,8 @@ one() {
     [ "$review" != CHANGES_REQUESTED ] || { back "$pr" "$head" "a review asks for changes"; return; }
     [ "$merge" != CONFLICTING ] || { back "$pr" "$head" "clashes with main, join and hand the new version in"; return; }
 
-    counts="$(gh pr checks "$pr" --repo "$R" --json name,bucket --jq '[
-        ([.[]|select(.bucket=="fail" or .bucket=="cancel")]|length),
-        ([.[]|select(.bucket=="pending")]|length),
-        ([.[]|select((.name=="ci-gate" or .name=="tests") and .bucket=="pass")]|length),
-        ([.[]|select(.name=="lint" and .bucket=="pass")]|length)]|join(" ")')"
+    counts="$(checks_of "$head")" || { unread=1; return; }
     read -r red open good lint <<< "$counts"
-    [[ $lint =~ ^[0-9]+$ ]] || return 0
     [ "$open" = 0 ] || { [ "$red" != 0 ] && [ -e "$Q/queued/$pr" ]; } || return 0
     [ "$red" = 0 ] || { back "$pr" "$head" "$red checks are red"; return; }
     if queue_on && queue_waits "$pr" "$head"; then return; fi
@@ -159,10 +163,10 @@ one() {
 
     if ! grep -qE '^guard reader [A-Za-z0-9][^:]*: none$' <<< "$text"; then
         list="$(gh api -H 'Accept: application/vnd.github.raw' "repos/$R/contents/$TRUST?ref=main")" \
-            && files="$(gh api --paginate "repos/$R/pulls/$pr/files" --jq '.[]|.filename,(.previous_filename//empty)')" \
-            && [ -n "$files" ] || { unread=1; say "$pr waits: the protected paths or its files could not be read"; return; }
-        [ "$(grep -c . <<< "$files")" -lt 3000 ] || { back "$pr" "$head" "has more files than GitHub lists, so it needs the line 'guard reader <model>: none'"; return; }
-        protected "$list" <<< "$files" || rc=$?
+            && files="$(gh api "repos/$R/compare/main...$head" --jq '(.files|length),(.files[]|.filename,(.previous_filename//empty))')" \
+            && [ "${files%%$'\n'*}" -gt 0 ] || { unread=1; say "$pr waits: the protected paths or its files could not be read"; return; }
+        [ "${files%%$'\n'*}" -lt 300 ] || { back "$pr" "$head" "has more files than GitHub lists, so it needs the line 'guard reader <model>: none'"; return; }
+        protected "$list" <<< "${files#*$'\n'}" || rc=$?
         case "$rc" in
             0) back "$pr" "$head" "changes the protected file $HIT, the line 'guard reader <model>: none' is missing"; return ;;
             1) ;;
@@ -171,7 +175,6 @@ one() {
     fi
 
     if held "$pr"; then back "$pr" "$head" "stands on the hold list"; return; fi
-    [ "$(gh pr view "$pr" --repo "$R" --json updatedAt --jq .updatedAt)" = "$stamp" ] || { say "$pr moved while it was read, next round"; return; }
     if queue_on; then queue_put "$pr" "$head"; return; fi
     out="$(queue_id)" && [ -n "$out" ] || { unread=1; return; }
     [ "$out" = none ] || { back "$pr" "$head" "main has a merge queue, and the service's switch for it is off"; return; }
