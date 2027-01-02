@@ -146,6 +146,8 @@ function broken_tmpdir(s,   found) {
         found = substr(s, RSTART, RLENGTH)
         if (found ~ /[[:space:]]-[dq]*t/ && found ~ /\//) return 1
         s = substr(s, 1, RSTART - 1) " " substr(s, RSTART + RLENGTH)
+        while (sub(/mktemp[[:space:]]+-[dqt]+[[:space:]]+/, "mktemp ", found)) {}
+        if (found ~ /mktemp ["']?-/) return 1
     }
     return s ~ ENVIRON["PRIM_TMPDIR"]
 }

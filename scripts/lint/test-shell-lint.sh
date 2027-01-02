@@ -1001,6 +1001,12 @@ for _f in \
     'prim-tmpdir|t=$(mktemp -d -p "$TMPDIR" x.XXXXXX)' \
     'prim-tmpdir|t=$(mktemp -d -u "$TMPDIR/x.XXXXXX")' \
     'prim-tmpdir|t=$(mktemp -d "$TMPDIR/x.XXXXXX.d")' \
+    'prim-tmpdir|t=$(mktemp -d "$TMPDIR/x.XXXXXX"".d")' \
+    'prim-tmpdir|t=$(mktemp -d "$TMPDIR"/x.XXXXXX"$ext")' \
+    'prim-tmpdir|t=$(mktemp -d "$TMPDIR/x.XXXXXX" 2>/dev/null --suffix=.d)' \
+    'prim-tmpdir|t=$(mktemp -d $TMPDIR/x.XXXXXX`date +%s`)' \
+    'prim-tmpdir|t=$(mktemp -d --tmpdir="$TMPDIR"/x.XXXXXX)' \
+    'prim-tmpdir|t=$(mktemp -d -p"$TMPDIR"/x.XXXXXX)' \
     'prim-tmpdir|t=$(mktemp -d "$TMPDIR/x.XX")' \
     'prim-tmpdir|t=$(mktemp -d "$TMPDIR/x")' \
     'prim-tmpdir|t=$(mktemp -d -t x)' \
