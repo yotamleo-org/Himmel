@@ -107,8 +107,8 @@ exec "$REALSTUB" "$@"
 EOF
 chmod +x "$WORK/gh-tmp"
 env -u TMPDIR HIMMEL_TMP_ROOT="$DISK/root" TMPSEEN="$WORK/tmpseen" REALSTUB="$WORK/gh" \
-    NEXT_DISPATCH_MIRROR="$M" NEXT_DISPATCH_GH_CMD="$WORK/gh-tmp" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify" \
-    bash "$SUT" --classify --workers-from "$WORK/fleet.json" >/dev/null 2>&1
+    NEXT_DISPATCH_MIRROR="$M" NEXT_DISPATCH_GH_CMD="$WORK/gh-tmp" \
+    bash "$SUT" --no-classify --workers-from "$WORK/fleet.json" >/dev/null 2>&1
 tmpseen="$(cat "$WORK/tmpseen")"
 has "no TMPDIR: the output buffer is in the disk temp folder" "$tmpseen" "next-dispatch-out."
 has "no TMPDIR: the flags file is in the disk temp folder" "$tmpseen" "next-dispatch-flags."
