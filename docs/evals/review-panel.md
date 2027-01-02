@@ -240,7 +240,9 @@ Add `--json` for the full structure (per critic, per severity, critic ×
 severity, deferral classes, re-raise counts, taxonomy). Drop `--until` for the
 current ledger. `--sample 80 --seed 4482` prints the sample that was coded
 (locally only: that output carries finding and verdict text). `--ledger PATH`
-or `CR_LEDGER` points it at another ledger. The script makes no model or
+or `CR_LEDGER` points it at another ledger. The ledger is read together with
+its compacted `.jsonl.zst` archives in the same folder, which needs `zstd`; an
+archive that cannot be read stops the run. The script makes no model or
 network call and writes nothing. Its suite is
 `scripts/eval/cr-ledger/test-cr-ledger.sh`, on a fixture ledger.
 
