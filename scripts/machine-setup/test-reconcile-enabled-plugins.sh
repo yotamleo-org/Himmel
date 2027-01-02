@@ -260,7 +260,7 @@ STUB
 cat > "$tmp/nojq/jq" <<'STUB'
 #!/usr/bin/env bash
 for a in "$@"; do
-  if [ "$a" = "$JQ_FAIL" ]; then
+  if [[ "$a" == *"$JQ_FAIL"* ]]; then
     if [ "$JQ_SKIP" = 1 ] && [ ! -e "$JQ_SEEN" ]; then
       : > "$JQ_SEEN"
     else
@@ -295,10 +295,10 @@ unread() {
 }
 fresh; installed gone@mkt 2026-01-01T10:05:00Z
 unread 'the list of recorded plugins cannot be read' "$tmp" '["plugin"]' 1
-unread 'a recorded plugin name cannot be read' "$tmp" '.unit // ""' 1
-unread 'an install time verdict cannot be read' "$tmp" ".[\$k]" 0
+unread 'a recorded plugin name cannot be read' "$tmp" '"\(.k)\t\(.u | tojson)"' 0
+unread 'an install time verdict cannot be read' "$tmp" "\$late[\$k]" 0
 fresh; cp "$ledger" "$b/plugins/installed_plugins.json"
-unread 'the reason for another settings file cannot be read' "$b" ".elsewhere[\$k]" 0
+unread 'the reason for another settings file cannot be read' "$b" "\$lines.elsewhere[\$k]" 0
 
 record 'keep@mkt|false'
 printf '%s\n' '{ "enabledPlugins": { "keep@mkt": true } }' > "$tmp/settings.json"

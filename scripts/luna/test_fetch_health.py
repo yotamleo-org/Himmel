@@ -707,12 +707,12 @@ class FetchHealthTests(RedactedCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / ".env").write_text(
-                "FIRECRAWL_API_KEY=first\nFIRECRAWL_API_KEY=second\nFIRECRAWL_BASE_URL=from-file\nHIMMEL_IG_PROBE_TTL_S=7\n",
+                "FIRECRAWL_API_KEY=first\nFIRECRAWL_API_KEY=second\nIG_SCRAPLING_PYTHON=from-file\nHIMMEL_IG_PROBE_TTL_S=7\n",
                 encoding="utf-8",
             )
-            loaded = fetch_health.load_repo_env({"FIRECRAWL_BASE_URL": "", "HIMMEL_IG_PROBE_TTL_S": "live"}, root)
+            loaded = fetch_health.load_repo_env({"IG_SCRAPLING_PYTHON": "", "HIMMEL_IG_PROBE_TTL_S": "live"}, root)
             self.assertEqual(loaded["FIRECRAWL_API_KEY"], "first")
-            self.assertEqual(loaded["FIRECRAWL_BASE_URL"], "from-file")
+            self.assertEqual(loaded["IG_SCRAPLING_PYTHON"], "from-file")
             self.assertEqual(loaded["HIMMEL_IG_PROBE_TTL_S"], "live")
 
     def test_load_repo_env_treats_a_whitespace_only_process_value_as_present(self):
@@ -774,6 +774,14 @@ class KeyringReaderTests(RedactedCase):
         (self.root / ".env").write_text("FIRECRAWL_API_KEY=dummy-from-dotenv\n")
         loaded = fetch_health.load_repo_env({}, self.root)
         self.assertEqual(loaded["FIRECRAWL_API_KEY"], "dummy-from-keyring")
+        other = fetch_health.load_repo_env({"FIRECRAWL_BASE_URL": "https://fc.example.invalid"}, self.root)
+        self.assertNotIn("FIRECRAWL_API_KEY", other)
+        (self.root / ".env").write_text("FIRECRAWL_BASE_URL=https://fc.example.invalid\nFIRECRAWL_API_KEY=dummy-from-dotenv\n")
+        self.assertNotIn("FIRECRAWL_API_KEY", fetch_health.load_repo_env({}, self.root))
+        (self.root / ".env").write_text("FIRECRAWL_API_KEY=dummy-from-dotenv\n")
+        for setting in ("https://fc.example.invalid", "no address"):
+            with patch.object(fetch_health.clip_settings, "_egress", lambda url=setting: {"firecrawl_base_url": url}):
+                self.assertNotIn("FIRECRAWL_API_KEY", fetch_health.load_repo_env({}, self.root))
 
     def test_a_live_process_value_still_wins(self):
         _kput("FIRECRAWL_API_KEY", "dummy-from-keyring")

@@ -64,10 +64,10 @@ How used: vendored, or fetched from the pin into a Gemini profile of T3 Code.
 | Name | Source | Author | Licence | Pin / tracking |
 |---|---|---|---|---|
 | gemini-frontend-design | https://github.com/google-gemini/demolab | Google | Apache-2.0 | cd0c1f8540c0186ec9592af972a0700fa20909d4 |
-| no-comments + comment-sicko | https://github.com/cursor/plugins/tree/main/pstack | Lauren Tan | MIT | 99743e9c151c8537cbbf1f98bb38f34ef3368453 |
+| no-comments + comment-sicko | https://github.com/cursor/plugins/tree/main/pstack | Lauren Tan | MIT | a5edb84a705ff364f9892d4489bde657e4a99cfe |
 | remotion-create + remotion-render | https://github.com/remotion-dev/skills | Remotion | None declared; Remotion itself is under the Remotion License | 10b5cd071dbddba63e0cf14f651a0dea529eae53 |
-| technical-writing | https://github.com/cursor/plugins/tree/main/pstack | Lauren Tan | MIT | 99743e9c151c8537cbbf1f98bb38f34ef3368453 |
-| unslop | https://github.com/cursor/plugins/tree/main/pstack | Lauren Tan | MIT | 99743e9c151c8537cbbf1f98bb38f34ef3368453 |
+| technical-writing | https://github.com/cursor/plugins/tree/main/pstack | Lauren Tan | MIT | a5edb84a705ff364f9892d4489bde657e4a99cfe |
+| unslop | https://github.com/cursor/plugins/tree/main/pstack | Lauren Tan | MIT | a5edb84a705ff364f9892d4489bde657e4a99cfe |
 | writing-for-agents | https://github.com/mattpocock/skills | Matt Pocock | MIT | 49dd158d1076134a641b33efb035946536778336 |
 
 ## Forks
@@ -92,7 +92,7 @@ grants no permission to copy, and nothing was copied.
 
 | What | Source | Author | Licence | How used | Where |
 |---|---|---|---|---|---|
-| AI-first vault rule hook, ported with two added lines (obsidian-second-brain validate-ai-first.sh, v0.18.1) | https://github.com/eugeniughelbur/obsidian-second-brain | Eugeniu Ghelbur | MIT | vendored | marketplace/plugins/obsidian-triage/hooks/validate-ai-first.sh |
+| AI-first vault rule hook, ported with changes (obsidian-second-brain validate-ai-first.sh, v0.18.1 and the logs folder rule of v0.24.2) | https://github.com/eugeniughelbur/obsidian-second-brain | Eugeniu Ghelbur | MIT | vendored | marketplace/plugins/obsidian-triage/hooks/validate-ai-first.sh |
 | Animation frequency rule | https://x.com/emilkowalski/status/2110429909160264027 | Emil Kowalski | Not established | inspired by | marketplace/plugins/shadcn-mcp/skills/motion-budget/SKILL.md |
 | Base and graft, minerva Stage 1 | https://github.com/cursor/plugins/tree/99743e9c151c8537cbbf1f98bb38f34ef3368453/pstack/skills/arena | Lauren Tan | MIT | inspired by | marketplace/plugins/himmel-ops/skills/minerva/SKILL.md |
 | Callout format and comment style for agent-authored PR comments (tstack leaving-pr-comments) | https://github.com/t3dotgg/tstack/tree/7de017b3fc9d50c03cf3ecb98fb71e0ca65a78bd | Theo Browne | MIT | inspired by | docs/handover/worker-sections/shell-and-tests.md |
