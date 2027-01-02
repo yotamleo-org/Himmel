@@ -14,10 +14,32 @@ function row(id, warn, text, small) {
   return li;
 }
 
-/** The heading with its lines, and what the closed box says of them. Null without a fresh sample. */
-export function deskLines({ desk }) {
-  if (!desk) return null;
-  const { processor, memory, startsPerS, from, pushedOut } = desk, rows = [], early = [];
+const than = ({ perS, before }) => (before === null ? "" : perS === before ? "As many as a day ago. " : `${whole(Math.abs(perS - before))} ${perS > before ? "more" : "fewer"} than a day ago. `);
+
+/** What starts the small programs, the largest cause first, or that nothing was recorded for an hour. */
+function causeList({ at, perS, goal, rows }) {
+  const title = make("h3", "", "What starts the small programs"), list = make("ul");
+  if (!rows.length) {
+    list.append(row("causes", true, "Nothing was recorded in the last hour", `The last record is from ${new Date(at).toLocaleString("en-GB", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })}.`));
+    return [title, list];
+  }
+  list.append(row("causes", perS >= goal, `${whole(perS)} a second on average in the last hour`, `The goal is under ${whole(goal)}.`), ...rows.map((c) => {
+    const li = row("cause", false, `${c.cause} · ${whole(c.perS)} a second · ${c.share}%`, `${than(c)}${c.most.length ? `Mostly ${c.most.join(", ")}.` : ""}`), bar = make("span", "w21-gbar"), fill = make("i");
+    fill.style.setProperty("width", `${c.share}%`);
+    bar.append(fill);
+    li.append(bar);
+    return li;
+  }));
+  return [title, list];
+}
+
+/** The headings with their lines, and what the closed box says of them. Null without a fresh sample and without a record of the causes. */
+export function deskLines({ desk, causes = null }) {
+  const own = desk && feltLines(desk);
+  return own || causes ? { rows: [...(own?.rows ?? []), ...(causes ? causeList(causes) : [])], early: own?.early ?? "" } : null;
+}
+function feltLines({ processor, memory, startsPerS, from, pushedOut }) {
+  const rows = [], early = [];
   const add = (id, warn, text, small) => {
     rows.push(row(id, warn, text, small));
     if (warn) early.push(`${text}.`);
