@@ -16,14 +16,15 @@ REAL_NODE=$(command -v node)
 # shellcheck source=fixtures/keyring-stub.sh
 . "$SRC/lib/fixtures/keyring-stub.sh"
 export HIMMEL_CONFIG_DIR="$TMP/conf" HIMMEL_LUNA_CONFIG_PATH="$TMP/conf/config.json" REAL_NODE NODE_LOG="$TMP/node.log" VAULT="$TMP/vault.json"
-REPO="$TMP/repo"; mkdir -p "$REPO" "$HIMMEL_CONFIG_DIR" "$TMP/tree/himmelctl"; git -C "$REPO" init --quiet
-cp -R "$SRC/lib" "$TMP/tree/lib"
-cp -R "$SRC/himmelctl/lib" "$TMP/tree/himmelctl/lib"
+REPO="$TMP/repo"; mkdir -p "$REPO" "$HIMMEL_CONFIG_DIR" "$TMP/tree/scripts/himmelctl"; git -C "$REPO" init --quiet
+cp -R "$SRC/lib" "$TMP/tree/scripts/lib"
+cp -R "$SRC/himmelctl/lib" "$TMP/tree/scripts/himmelctl/lib"
 cp -R "$SRC/himmelctl/test/fixtures/operator-proc-clean" "$TMP/operator"
 cp -R "$TMP/operator" "$TMP/agent"
 printf '{"CLAUDECODE":"1"}\n' >"$TMP/agent/environ.json"
+printf "gitdir: none\n" >"$TMP/tree/.git"
 export HIMMELCTL_OPERATOR_PROC="$TMP/operator"
-STORES="$TMP/tree/lib/key-stores"
+STORES="$TMP/tree/scripts/lib/key-stores"
 cat >"$KBIN/node" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"$NODE_LOG"
@@ -89,7 +90,7 @@ exports.BitwardenClient = class {
 };
 JS
 
-hs() { (cd "$REPO" && env -u CLAUDECODE "$TMP/tree/lib/himmel-secrets" "$@" 2>&1); }
+hs() { (cd "$REPO" && env -u CLAUDECODE "$TMP/tree/scripts/lib/himmel-secrets" "$@" 2>&1); }
 put() { printf '%s' "$2" | hs put --stdin "$1"; }
 val() { hs get --no-dotenv "$1" | sed -n "s/^$1=//p"; }
 vault() { "$REAL_NODE" "$TMP/list.js"; }
