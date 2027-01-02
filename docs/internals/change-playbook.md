@@ -31,6 +31,16 @@ In the commands, `TESTS` stands for `'*/test-*' '*.test.*' scripts/evidence/driv
 Repair it in the same change. Where a test copies a value, it is better to let the test read the value from its one
 source than to write the new one down.
 
+## When you write or change a test
+
+Most tests that fail once and pass again ask the clock or share a file. Ask two questions of each row:
+
+- **Which event does this row wait for?** A file, a line of output, the end of a process. "It is surely done after two
+  seconds" is no event: on a busy machine it is not. Where speed is the subject, the row gets a shell test of its own
+  with the tier `daily` in `scripts/ci/suite-tiers.tsv`.
+- **Who else writes this file?** Another test that runs at the same time, a program the test left running, or the home
+  of the user. Give each test its own folder, and wait for the end of what it started.
+
 ## Before you build a new check
 
 Write down two things: what it costs in seconds on a normal pull request, and a real fault it would have caught. Without

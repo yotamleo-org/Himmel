@@ -15,6 +15,8 @@ A Claude worker starts you with `delegate_task` on a Codex or Gemini model, or o
 - Find its kind of change in `docs/internals/change-playbook.md` and run that row's command: a place that should have followed and did not is a finding.
 - Take the case the change says it handles and walk its input through the code. A wrong result there is a finding of the worst kind.
 - For each new test, name the changed lines without which it would fail. No such lines, or test data shaped unlike what the real writer produces, is a finding.
+- For each new or changed test, ask: which event does this row wait for? Seconds that must be enough are a finding.
+- And: who else writes this file? Another test, a program still running or the user's own home is a finding.
 - Judge only this ticket and this diff. A finding is a fault this change makes, or a thing the ticket asks that is missing. An older fault, a wish, a better design or a further case nobody asked for is one line that starts `left over:`; it never holds the change.
 - Ask for no new feature, no further guard, no extra test beyond the ticket's own case. If a finding needs more than a small repair inside the files of the diff, say so in one line and stop.
 - Check each finding in the code before you name it. No style remarks, no praise.
