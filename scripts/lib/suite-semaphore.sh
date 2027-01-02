@@ -8,6 +8,7 @@ _SUITE_SEM_LIB_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=proc-tree.sh
 # shellcheck disable=SC1091
 . "$_SUITE_SEM_LIB_DIR/proc-tree.sh"
+if type -P jq >/dev/null 2>&1; then jq() { HOME=/dev/null command jq "$@"; }; fi
 
 SUITE_SEM_SLOT=''
 SUITE_SEM_OLD_SLOT=''
@@ -365,7 +366,7 @@ _suite_sem_heavy_slots() {
     local v="${HIMMEL_HEAVY_LINT_SLOTS:-}" cfg
     cfg="${HIMMEL_CONFIG_JSON:-${HOME:-}/.himmel/config.json}"
     if [ -z "$v" ] && [ -r "$cfg" ] && command -v jq >/dev/null 2>&1; then
-        v=$(HOME=/dev/null jq -r '.policy.HIMMEL_HEAVY_LINT_SLOTS // empty' "$cfg" 2>/dev/null) || v=''
+        v=$(jq -r '.policy.HIMMEL_HEAVY_LINT_SLOTS // empty' "$cfg" 2>/dev/null) || v=''
     fi
     _suite_sem_uint "$v" 2
 }
