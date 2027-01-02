@@ -43,8 +43,9 @@ luna runs one loop: capture, ingest, link, recall.
 ## What a note holds, and how to keep a session out
 
 A session note says what the session did, what it decided, which files it
-touched and what comes next. It is scanned for secrets before it is written,
-and no model is called.
+touched and what comes next. It is scanned for secrets before it is written. A
+model rewrites it only when your shell is set up for
+[paid API calls](end-session-wiki.md#crystallization-llm-upgrade).
 
 - **Choose the vault.** Each project can have its own:
   [A notes vault for this project](../setup/install.md#a-notes-vault-for-this-project-optional).

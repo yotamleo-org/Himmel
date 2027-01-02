@@ -34,8 +34,8 @@ harm.
 
 `/pipeline-cadence arm` puts these into your computer's scheduler: a look for new
 clips without a model, then harvest and triage, synthesize and archive, and the
-health run. Each job names a cheap model of its own, so it never uses your
-default one. `/pipeline-cadence arm --dry-run` shows the jobs first, and
+health run. Each job that calls a model names a cheap one of its own, so it
+never uses your default. `/pipeline-cadence arm --dry-run` shows the jobs first, and
 `/pipeline-cadence status` shows when each ran last.
 
 ## Seed your vault with historical sessions
@@ -48,8 +48,8 @@ vault, in the same form, with `source: claude-backfill`.
 3. To find them at once, run `qmd update` and `qmd embed`. To link them, run
    `scripts/sessions-reindex.sh`.
 
-It uses no model. Only `--recrystallize` does, one call for each note: count with
-`--dry-run` first and use `--limit`. All flags:
+It uses no model. Only `--reheal` and `--recrystallize` do, one call for each note:
+count with `--dry-run` first. `--limit` caps `--recrystallize` only. All flags:
 [`/luna-backfill`](../../.claude/commands/luna-backfill.md).
 
 ## A second loop: auto-memory → vault

@@ -4,7 +4,7 @@ Every session of a project with a notes vault leaves a note. What that gives you
 
 ## What it does
 
-Two writers make the same note. For Claude Code in a terminal it is a hook, `scripts/hooks/end-session-wiki.sh`, which runs when a session ends. For everything else it is [the job for T3 Code and terminals](#sessions-in-t3-code-and-in-a-terminal). A vault install wires the hook. The note goes to `<vault>/sessions/YYYY/MM/YYYY-MM-DD-HHMM-<repo>-<branch>.md`, straight to disk: no web call, no API key, and no model unless you [switch that on](#crystallization-llm-upgrade). The hook is silent when it worked and never holds up the end of a session.
+Two writers make the same note. For Claude Code in a terminal it is a hook, `scripts/hooks/end-session-wiki.sh`, which runs when a session ends. Codex runs the same hook after each turn, once you have approved it there. For everything else it is [the job for T3 Code and terminals](#sessions-in-t3-code-and-in-a-terminal), which needs no approval and covers Codex too. A vault install wires the hook. The note goes to `<vault>/sessions/YYYY/MM/YYYY-MM-DD-HHMM-<repo>-<branch>.md`, straight to disk: no web call and no API key. A model touches it only when your shell is set up for [paid API calls](#crystallization-llm-upgrade). The hook is silent when it worked and never holds up the end of a session.
 
 A note has frontmatter and six sections: Summary, Decisions, Files Touched, Commands, Follow-ups, Raw Conversation ([every field](end-session-wiki-schema.md)). What to expect, so that a thin note does not look like a fault:
 
@@ -37,16 +37,17 @@ A model can rewrite Summary, Decisions, Files Touched and Follow-ups of a note, 
 | You want | Do this |
 |---|---|
 | it off in your repo | `"crystallize": false` in `.claude/end-session-wiki.json` |
-| it on | remove the key or set `true`. Each note then costs one model call |
+| it on | remove the key or set `true` (the default), and set the two variables below. Each note then costs one model call |
 | another model | `"crystallize_model"`, or `CRYSTALLIZE_MODEL` for one session |
 
 **When it runs at the end of a session.** Only with `HIMMEL_API_LANE=on` and `HIMMEL_API_ACCOUNT` set to A, B, C or D in the shell that started `claude`. Otherwise the plain note stays and the log gets one line, `crystallizer skipped: API lane not ready`. It runs in the background and never holds up the session. A worker closed by `close-wrapped-worker.sh` is written by the chief's process, so the chief's environment counts.
 
-**What it runs on.** `CRYSTALLIZE_BACKEND` decides: `claude-cli` is your subscription, `claude-api` is API credit, and any other value is refused with exit 2. Without it, `HIMMEL_API_LANE=on` means API credit, else the subscription. `scripts/luna/crystallize-note.sh` does the work:
+**What it runs on.** `CRYSTALLIZE_BACKEND` decides: `claude-cli` (or `cli`) is your subscription, `claude-api` (or `api`) is API credit, and any other value is refused with exit 2. Without it, `HIMMEL_API_LANE=on` means API credit, else the subscription. `scripts/luna/crystallize-note.sh` does the work:
 
 - On the subscription it looks at your usage first and skips quietly unless there is room. It removes every provider and API key variable from the call, and refuses when one is left.
-- On API credit it needs the lane and the account above, else it exits 2. It never falls back because the lane is off; an empty account falls back to the subscription.
-- The model gets the tools Read and Edit only. One call ends at `CRYSTALLIZE_MAX_BUDGET_USD` (1.00) or `CRYSTALLIZE_TIMEOUT_SECS` (600, needs a `timeout` program). At most `CRYSTALLIZE_MAX_CONCURRENCY` (2) run at once.
+- On API credit it needs the lane, the account above and the launcher `scripts/api-lane/claude-api.sh`, else it exits 2. A failed call goes to the subscription only if you set `HIMMEL_API_FALLBACK=on`.
+- When it only skips a note (too many at once, no room in your usage, already rewritten), it exits 0.
+- The model gets the tools Read and Edit only. One call ends at `CRYSTALLIZE_MAX_BUDGET_USD` (1.00), and on the subscription also after `CRYSTALLIZE_TIMEOUT_SECS` (600, needs a `timeout` program). At most `CRYSTALLIZE_MAX_CONCURRENCY` (2) run at once.
 - The script, not the model, sets `crystallized: true`, and only when the text really changed. The rest of the frontmatter and the raw conversation stay as they are.
 - It starts its own session with `CLAUDE_END_SESSION_WIKI=0` and `HIMMEL_WHERE_ARE_WE=0`, so that session writes no note and refreshes nothing.
 
@@ -54,7 +55,7 @@ A model can rewrite Summary, Decisions, Files Touched and Follow-ups of a note, 
 
 `scripts/luna/backfill-sessions.sh` has two sweeps. They ignore the `crystallize` key, and running one again changes no finished note. All flags: [`/luna-backfill`](../../.claude/commands/luna-backfill.md).
 
-- `--reheal` repairs **empty** notes ("Transcript unavailable", no files) whose transcript can still be found. Without a model it writes the plain note again, if the session had a last answer. It has no limit.
+- `--reheal` repairs **empty** notes ("Transcript unavailable", no files) whose transcript can still be found. With a model each note costs one call, and it has no limit, so count with `--reheal --dry-run` first. Without a model it writes the plain note again, if the session had a last answer.
 - `--recrystallize` rewrites every note with content that is still `crystallized: false`. It needs a model. Run `--recrystallize --dry-run` first: it counts the notes, and each costs one call. `--limit N` caps a run; it stops by itself when usage runs out.
 
 ## How to opt out
