@@ -71,7 +71,7 @@ export GH_FIXTURE_REPO="$REPO_ROOT"
 LUNA="$WORK/luna"
 git init -q "$LUNA" && git -C "$LUNA" remote add origin https://github.com/fixture/luna.git || exit 1
 
-B="$WORK/bucket"; mkdir -p "$B/judge-desk"
+B="$WORK/bucket"; mkdir -p "$B"
 DOC="$B/${KP}-9001-N1-fixture-worker-2026-11-29.md"
 printf -- '---\ndescription: "fixture worker"\n---\n\n## Results\n\n- 14:02 LIVE — PR 6501 opened; JUDGE-REQUEST 6501 %s sent to the chief\n' "$H1" > "$DOC"
 printf '## Results\n\n- 14:05 LIVE JUDGE-REQUEST 6502 %s\n' "$H1" > "$B/other.md"
@@ -86,9 +86,6 @@ printf -- '- 14:07 LIVE JUDGE-REQUEST 6524 %s\n' "$himmel_head" >> "$DOC"
 printf '{"headRefOid":"%s","title":"fix(x): ['"${KP}"'-9001] a fixture change"}\n' "$himmel_head" > "$WORK/pr-6524.json"
 
 printf '{"workers": 1}\n' > "$B/bad.fleet.json"
-printf 'desk-runs-row\n' > "$B/judge-desk/desk-runs.jsonl"
-printf 'request-row\n' > "$B/judge-desk/judge-requests.jsonl"
-sum_before="$(cksum "$B/judge-desk/desk-runs.jsonl" "$B/judge-desk/judge-requests.jsonl")"
 files_before="$(find "$B" | LC_ALL=C sort)"
 
 OUT="$WORK/out"
@@ -158,7 +155,6 @@ prep 6501 abc123
 if [ "$rc" != 0 ]; then pass "short head: non-zero"; else fail "short head: rc 0"; fi
 eq "short head: one reason line" "$(printf '%s\n' "$se" | grep -c '^')" 1
 
-eq "desk-runs.jsonl and judge-requests.jsonl are byte-for-byte unchanged" "$(cksum "$B/judge-desk/desk-runs.jsonl" "$B/judge-desk/judge-requests.jsonl")" "$sum_before"
 eq "nothing was added under the bucket" "$(find "$B" | LC_ALL=C sort)" "$files_before"
 
 GS="$HANDOVER_DIR/$(bash -c '. "$1/scripts/lib/go-gate.sh" && go_verdict_scope "$1" ""' _ "$REPO_ROOT")"

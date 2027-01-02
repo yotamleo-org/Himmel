@@ -348,9 +348,9 @@
         <p class="intro">This question sets how commits name their work: which tracker you use and whether every commit must carry a ticket ID. Nothing is installed until you say yes.</p>
         <div class="term"><pre aria-label="What the terminal shows"><span class="q">? Where are the tickets of this project?</span>
 <span>  1) Jira</span>
-<span>  2) GitHub issues — the issues of this project on GitHub; commits name one like #12</span>
+<span>  2) GitHub issues — The issues of this project on GitHub. Commits name one like #12.</span>
 <span>  3) A local list</span>
-<span>  4) No tickets (recommended — press Enter) — a commit needs no ticket number</span>
+<span>  4) No tickets (recommended — press Enter) — A commit needs no ticket number.</span>
 <span class="in">&gt; 1</span>
 <span class="q">? ticket ID required [yes|no] (default: yes)</span>
 <span>  1) yes (recommended — press Enter) — the commit-msg gate refuses a commit that names no ticket</span>
@@ -649,7 +649,7 @@
     { id: 'commit', short: 'Commit rules', sub: 'tracker and ticket IDs', kind: 'ask',
       intro: 'This question sets how commits name their work: which tracker you use and whether every commit must carry a ticket ID. Nothing is installed until you say yes.',
       term: function () {
-        var t = [['q', '? Where are the tickets of this project?'], ['', '  1) Jira'], ['', '  2) GitHub issues — the issues of this project on GitHub; commits name one like #12'], ['', '  3) A local list'], ['', '  4) No tickets (recommended — press Enter) — a commit needs no ticket number']].concat(answer('1'));
+        var t = [['q', '? Where are the tickets of this project?'], ['', '  1) Jira'], ['', '  2) GitHub issues — The issues of this project on GitHub. Commits name one like #12.'], ['', '  3) A local list'], ['', '  4) No tickets (recommended — press Enter) — A commit needs no ticket number.']].concat(answer('1'));
         t = t.concat(menu('ticket ID required', ['yes', 'no'], 'yes', help.ticketRequired)).concat(answer('yes'));
         t = t.concat([['q', '? ticket ID pattern (regex; blank = the commit gate\'s own default)'], ['in', '> ']]);
         return t.concat([['q', '? write these commit rules to ~/game/.himmel/project.conf now (TRACKER=jira, TICKET_ID_REQUIRED=1; consented, --dry-run shows it) [yes|no] (default: no)'], ['in', '> yes']]);

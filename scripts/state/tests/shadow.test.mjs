@@ -39,7 +39,6 @@ const min = (n) => ORIGIN + 10 * 3600000 + n * 60000;
 const isoOf = (ms) => new Date(ms).toISOString();
 const cs = (ms) => Math.round((ms - ORIGIN) / 10);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');
 const rows = (db, sql, p = []) => db.prepare(sql).all(...p).map((r) => ({ ...r }));
 const one = (db, sql, p = []) => rows(db, sql, p)[0];
 const count = (db, sql, p = []) => Object.values(db.prepare(sql).get(...p))[0];

@@ -151,6 +151,10 @@ commands:
                           path (default: here). Stage 1 static + OSV by default;
                           --stage2 adds the AI review via an API key only.
                           exit 0 clean, 1 findings, 2 not scanned, 4 blocked
+  ticket new|get|status|comment|list
+                          the tickets of the project you stand in, the same for
+                          Jira, GitHub issues and the local list; 'ticket' alone
+                          explains each
   t3-compact vacuum       Linux: compact the T3 database through T3's own offline
                           doctor, after a holder probe and a cold backup
   t3-compact plan         write a plan of long-settled childless threads, print its sha
@@ -187,6 +191,7 @@ commands:
   config                  prints the link to the UI Configure page, where himmel
                           capabilities (initiative steps, delegation lanes, opt-in
                           hooks) are toggled without hand-editing files; scripts use:
+                            config help   every choice, its values and what it does
                             config list [<prefix>] [--json]
                             config get <path>
                             config set <path> <value> [--json] [--layer <l>] [--dry-run]
@@ -954,11 +959,10 @@ const ALWAYS_ON_HELP = {
 };
 
 const TRACKERS = ['jira', 'github', 'local', 'none'];
-const TRACKER_LABELS = { jira: 'Jira', github: 'GitHub issues', local: 'A local list', none: 'No tickets' };
-const TRACKER_HELP = {
-  github: 'the issues of this project on GitHub; commits name one like #12',
-  none: 'a commit needs no ticket number',
-};
+const PAGE_SETTINGS = new Map(require('./lib/config-keys.json').keys.filter((k) => k.page).map((k) => [k.page.path, k.page]));
+const TRACKER_OPTIONS = PAGE_SETTINGS.get('commit.tracker').options;
+const TRACKER_LABELS = Object.fromEntries(TRACKER_OPTIONS.map((o) => [o.value, o.label]));
+const TRACKER_HELP = Object.fromEntries(TRACKER_OPTIONS.map((o) => [o.value, o.help]));
 
 const CONVENTIONAL_TEXT = `  Commits and pull request titles follow Conventional Commits, like "fix: the player no longer falls through the floor":
   the common standard, so the history stays clear and release notes can be made from it.
@@ -5692,6 +5696,26 @@ function printConfigRow(row) {
   if (row.explanation) console.log(`    ${row.explanation}`);
 }
 
+function unsetMeans(name) {
+  if (name === 'commit.conventional') return projectMode('commit-rule') ? 'off' : 'on';
+  if (name !== 'commit.ticketIdRequired') return null;
+  const chosen = Object.fromEntries(['TRACKER', 'JIRA_PROJECT_KEY', 'TICKET_ID_PATTERN'].map((key) => [key, confValue(key).value || '']));
+  return projectMode('required', { ...chosen, TICKET_ID_REQUIRED: '' }) === '1' ? 'on' : 'off';
+}
+
+function pageOf(name, value) {
+  const page = PAGE_SETTINGS.get(name);
+  if (!page) return {};
+  const onOff = (page.options || []).some((o) => o.value === 'on');
+  const blocked = {};
+  if (name === 'commit.tracker' && !projectOnGithub()) blocked.github = 'This project\'s address is not on GitHub.';
+  if (name === 'commit.ticketIdRequired' && confValue('TRACKER').value === 'none') blocked.on = 'There is no ticket to name. Choose where the tickets are first.';
+  const unset = unsetMeans(name);
+  const options = page.options && page.options.map((o) => (blocked[o.value] ? { ...o, blocked: blocked[o.value] } : o));
+  return { page: { ...page, ...(options ? { options } : {}), ...(unset ? { default: unset } : {}) }, choice: (onOff && { 1: 'on', 0: 'off' }[value]) || value || null };
+}
+
+
 async function cmdConfigList(prefix, args) {
   const keys = prefix ? configKeys(prefix) : [];
   const want = keys.join('.');
@@ -5711,11 +5735,8 @@ async function cmdConfigList(prefix, args) {
     ...featureNames().map((name) => ({ path: `${REGISTRY_PREFIXES.feature}.${name}`, kind: 'feature', name })),
   ].filter((entry) => match(entry.path));
   if (registered.length > 0) {
-    const policy = await policyModule();
-    for (const entry of registered) {
-      const got = policy.explain(entry.kind, entry.name);
-      add(entry.path, got.value, got.layer, entry.extra);
-    }
+    const found = (await policyModule()).explainAll(registered);
+    registered.forEach((entry, i) => add(entry.path, found[i].value, found[i].layer, entry.extra));
   }
   const hardGuards = !want || match(REGISTRY_PREFIXES.guard) || want === REGISTRY_PREFIXES.guard
     ? registry.guards.length - workflow.length : 0;
@@ -5748,7 +5769,7 @@ async function cmdConfigList(prefix, args) {
       for (const name of names.filter(match)) {
         const key = RESET_KEYS[name];
         const got = key ? confValue(key) : { value: null, layer: 'external' };
-        add(name, got.value, got.layer, key && confFacts(key));
+        add(name, got.value, got.layer, { ...(key && confFacts(key)), ...(args.json ? pageOf(name, got.value) : {}) });
       }
       continue;
     }
@@ -5945,9 +5966,16 @@ function cmdConfigReset(keys, args) {
   return writeConfigDoc('reset', dotted, (doc) => { dropLeaf(doc, keys); }, args, `${dotted} removed`);
 }
 
-function printCommitChoices() {
-  console.log('\nTickets and commits in this folder. Change one with `himmelctl config set <name> <value>`:');
-  for (const key of COMMIT_KEYS) printConfigRow({ path: PATH_OF.get(key), ...confValue(key), ...confFacts(key) });
+function printChoices(withOptions) {
+  let section = '';
+  for (const [name, page] of PAGE_SETTINGS) {
+    if (page.section !== section) {
+      section = page.section;
+      console.log(`\n${section}, for the project in this folder`);
+    }
+    printConfigRow({ path: name, ...confValue(CONF_GET_KEYS[name]), ...confFacts(CONF_GET_KEYS[name]) });
+    for (const o of withOptions ? page.options || [] : []) console.log(`      ${o.value}: ${o.label}. ${o.help}`);
+  }
 }
 
 function cmdConfigHelp() {
@@ -5955,7 +5983,7 @@ function cmdConfigHelp() {
 himmelctl config get <name>             one setting
 himmelctl config set <name> <value>     change it
 himmelctl config reset <name>           back to what Himmel comes with`);
-  printCommitChoices();
+  printChoices(true);
   return 0;
 }
 
@@ -5967,7 +5995,8 @@ function cmdConfigHandoff() {
     console.log('Configure himmel in the UI. Open it with `himmelctl ui` (prints the link), or keep it running with `himmelctl ui --service install`.');
   }
   console.log('Scripts can still use `himmelctl config list|get|set|reset`; they read and write the same settings the UI shows.');
-  printCommitChoices();
+  console.log('What each choice means: `himmelctl config help`');
+  printChoices();
   return 0;
 }
 
@@ -6032,7 +6061,7 @@ async function cmdConfig(argv) {
     const keys = configKeys(positional[1]);
     return cmdConfigReset(keys, commitLayer(keys, args));
   }
-  console.error(`himmelctl: config: unknown action '${action}' (expected 'list', 'get', 'set' or 'reset')`);
+  console.error(`himmelctl: config: unknown action '${action}' (expected 'help', 'list', 'get', 'set' or 'reset')`);
   return 2;
 }
 
@@ -6224,6 +6253,8 @@ async function cmdDeps(args) {
   return cmdDepsUpgrade(args);
 }
 
+const SCRIPT_VERBS = { ticket: 'ticket.sh', 't3-update-compare': path.join('t3', 't3-update-compare.sh') };
+
 async function main() {
   const argv = process.argv.slice(2);
   if (argv.length === 0 || argv.indexOf('-h') !== -1 || argv.indexOf('--help') !== -1) {
@@ -6268,9 +6299,8 @@ async function main() {
   if (argv[0] === 'skill-scan') {
     return require('./lib/skill-scan.js').runSkillScan(argv.slice(1), { repoRoot: repoRoot() });
   }
-  if (argv[0] === 't3-update-compare') {
-    const script = path.join(repoRoot(), 'scripts', 't3', 't3-update-compare.sh');
-    return runSpawn({ argv: [resolveBash(), script, ...argv.slice(1)] });
+  if (Object.hasOwn(SCRIPT_VERBS, argv[0])) {
+    return runSpawn({ argv: [resolveBash(), path.join(repoRoot(), 'scripts', SCRIPT_VERBS[argv[0]]), ...argv.slice(1)] });
   }
   if (argv[0] === 't3-compact') {
     return require('./lib/t3-compact.js').run(argv.slice(1));
