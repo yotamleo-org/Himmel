@@ -3,6 +3,7 @@ set -uo pipefail
 here="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)" || exit 1
 # shellcheck source=../lib/git-clean.sh
 . "$here/../lib/git-clean.sh" && git_env_scrub || exit 2
+if type -P jq >/dev/null 2>&1; then jq() { HOME=/dev/null command jq "$@"; }; fi
 usage() {
   cat >&2 <<'EOF'
 usage: code-review.sh settings

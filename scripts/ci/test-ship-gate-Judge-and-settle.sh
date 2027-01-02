@@ -6,8 +6,8 @@ cd "$root" || exit 1
 . "$root/scripts/lib/fixture-tempdir.sh" || exit 1
 tmp=$(fixture_mktemp_dir) || exit 1
 trap 'rm -rf "$tmp"' EXIT
-export PATH="$tmp:$PATH" HOME="$tmp" HIMMEL_QUOTA_DIR="$tmp/quota" CR_APP=1 GH_BUDGET_PREFLIGHT=0
-unset AUTHOR PAGED DECISION CHECK_CI_MAX_WAIT CHECK_CI_SETTLE CHECK_CI_CODERABBIT_ADVISORY
+export PATH="$tmp:$PATH" HOME="$tmp" HIMMEL_QUOTA_DIR="$tmp/quota" GH_BUDGET_PREFLIGHT=0
+unset CR_APP CR_PROFILE CODERABBIT AUTHOR PAGED DECISION CHECK_CI_MAX_WAIT CHECK_CI_SETTLE CHECK_CI_CODERABBIT_ADVISORY
 
 cat > "$tmp/gh" <<'STUB'
 #!/usr/bin/env bash
@@ -28,6 +28,7 @@ case "$1 $2" in
 esac
 STUB
 chmod +x "$tmp/gh" || exit 1
+mkdir "$tmp/project" && fixture_enter_git_init_dir "$tmp/project" && git init -q || exit 1
 fails=0
 expect() {
     local want=$1 label=$2 msg=$3 rc=0
