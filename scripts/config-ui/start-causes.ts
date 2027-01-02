@@ -4,8 +4,8 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 
 const HOUR = 3_600_000, DAY = 24 * HOUR;
-/** A day and an hour of lines, each up to 4 KB. */
-const TAIL = 2 * 1024 * 1024;
+/** A day and an hour of lines, each up to 6 KB. */
+const TAIL = 4 * 1024 * 1024;
 /** What the normal fleet should stay under. */
 const GOAL = 300, SCRIPTS = 3;
 
@@ -32,7 +32,7 @@ function average(lines: Line[]): Map<string, { perS: number; most: Map<string, n
     const was = of.get(c.cause) ?? { perS: 0, most: new Map<string, number>() };
     was.perS += c.starts_per_s / lines.length;
     for (const [name, n] of Object.entries(c.most ?? {})) {
-      const script = name.slice(name.lastIndexOf(" ") + 1);
+      const script = name.replace(/^\S+: /, "");
       was.most.set(script, (was.most.get(script) ?? 0) + n);
     }
     of.set(c.cause, was);
@@ -47,7 +47,7 @@ export function readStartCauses(env: Record<string, string | undefined>, now: nu
   const hour: Line[] = [], before: Line[] = [];
   let at = "";
   for (const line of text) {
-    const time = /^\{"time":\s*"([^"]+)"/.exec(line)?.[1] ?? "", age = now - Date.parse(time);
+    const time = /^\{"time":\s*"([^"]+)".*\}$/.exec(line)?.[1] ?? "", age = now - Date.parse(time);
     if (!Number.isFinite(age)) continue;
     at = time;
     const into = age < HOUR ? hour : age >= DAY && age < DAY + HOUR ? before : null;
