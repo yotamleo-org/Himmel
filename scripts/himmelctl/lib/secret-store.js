@@ -18,7 +18,7 @@ const CONFIG_SETTINGS = [
   { name: 'JIRA_EMAIL', obtain: 'The Atlassian account email the JIRA_API_TOKEN was created under.', feature: 'core', required: 'optional', collect: 'file', validate: 'email', store: 'himmel-conf', legacy: 'himmel-env' },
   { name: 'JIRA_PROJECT_KEY', obtain: 'The key prefix of your Jira project: the capital letters before the dash in an issue key.', feature: 'core', required: 'optional', collect: 'file', validate: 'project-key', store: 'himmel-conf', legacy: 'project-env' },
 ];
-const entryOf = (name) => manifest.secrets.find((s) => s.name === name) || CONFIG_SETTINGS.find((s) => s.name === name);
+const entryOf = (name) => manifest.secrets.find((s) => s.name === name) || manifest.stationSecrets.find((s) => s.name === name && s.store) || CONFIG_SETTINGS.find((s) => s.name === name);
 const confSetting = (name) => name === 'JIRA_BASE_URL' || CONFIG_SETTINGS.some((s) => s.name === name);
 const legacyStore = (e) => (e.store === 'himmel-conf' ? e.legacy : e.store);
 

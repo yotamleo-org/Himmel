@@ -26,6 +26,7 @@ export type SecretResult = { status: number; body: Record<string, unknown>; audi
 type Entry = { name: string; collect: string; feature?: string; required?: string };
 const settings = store.CONFIG_SETTINGS as Entry[];
 const entries: Entry[] = (manifest.secrets as Entry[]).flatMap((e) => e.name === "JIRA_BASE_URL" ? [e, ...settings] : [e]);
+const savable: Entry[] = [...entries, ...(manifest.stationSecrets as Entry[]).filter((e) => e.collect)];
 
 const EXAMPLES: Record<string, string> = {
   BITBUCKET_API_TOKEN: "<app password from Bitbucket settings>",
@@ -46,14 +47,14 @@ const gitCheckIgnore = (file: string): boolean => {
   try { execFileSync("git", ["check-ignore", "-q", file], { cwd: dirname(file), stdio: "ignore", timeout: 10_000 }); return true; }
   catch { return false; }
 };
-const ctxOf = (o: SetupOpts) => ({ home: o.home, himmelRoot: o.himmelRoot, projectRoot: o.projectRoot, env: o.env, gitCheckIgnore });
+export const ctxOf = (o: SetupOpts) => ({ home: o.home, himmelRoot: o.himmelRoot, projectRoot: o.projectRoot, env: o.env, gitCheckIgnore });
 
 function secretState(name: string, ctx: ReturnType<typeof ctxOf>) {
   const { status, source } = store.detect(name, ctx);
   return { status, source: source ?? null, stored: status === "set" };
 }
 
-const confOf = (o: SetupOpts) => readConfLayers({ HOME: o.home, HIMMEL_CONFIG_DIR: o.env?.HIMMEL_CONFIG_DIR, HIMMEL_PROFILE: o.env?.HIMMEL_PROFILE });
+export const confOf = (o: SetupOpts) => readConfLayers({ HOME: o.home, HIMMEL_CONFIG_DIR: o.env?.HIMMEL_CONFIG_DIR, HIMMEL_PROFILE: o.env?.HIMMEL_PROFILE });
 
 function commitRules(o: SetupOpts) {
   const kv = confOf(o);
@@ -210,8 +211,8 @@ export function accountCreate(b: Record<string, unknown>, o: AccountOpts): Secre
   return { status: 200, body: { status: "set", user: b.user }, audit: { action: "login.create", target: "ui-login", ok: true } };
 }
 
-export function secretWrite(b: Record<string, unknown>, o: SetupOpts & { serviceMode: boolean; session?: boolean }): SecretResult {
-  const e = entries.find((x) => x.name === b.name);
+export function secretWrite(b: Record<string, unknown>, o: SetupOpts & { serviceMode: boolean; session?: boolean }, list = entries): SecretResult {
+  const e = list.find((x) => x.name === b.name);
   if (!e || e.collect !== "file") return fail(400, "not a secret this page can set");
   if (b.op !== "set" && b.op !== "remove") return fail(400, "op must be set or remove");
   const set = b.op === "set";
@@ -240,8 +241,9 @@ export function keyWrite(b: Record<string, unknown>, o: SetupOpts): SecretResult
   const gate = operatorCheck({ requireTty: false });
   if (!gate.ok) return fail(403, `a key is operator-only: ${gate.reasons.join("; ")}`);
   const change = b.value === null ? { name: b.name, op: "remove" } : { name: b.name, op: "set", value: b.value };
-  const r = secretWrite(change, { ...o, serviceMode: false });
+  const had = secretState(b.name, ctxOf(o)).stored;
+  const r = secretWrite(change, { ...o, serviceMode: false }, savable);
   if (r.status !== 200) return r;
   const { stored, source } = secretState(b.name, ctxOf(o));
-  return { ...r, body: { name: b.name, stored, store: source === "store" ? "file" : source } };
+  return { ...r, body: { name: b.name, stored, store: source === "store" ? "file" : source, done: b.value === null ? "removed" : had ? "replaced" : "saved" } };
 }

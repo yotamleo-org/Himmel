@@ -52,6 +52,7 @@ import { trackerKind } from "./status-tracker";
 import { jiraBin, readHistory } from "./ticket-history";
 import { readVm, writeVm } from "./vm-config";
 import { writeProtected } from "./protected-config";
+import { forgetTest, keyList, keyTest } from "./keys";
 import { readGate, writeGate } from "./review-gate";
 import { readRoles, saveRoles } from "./api-roles-settings";
 import { readConfLayers } from "./conf-layers";
@@ -267,7 +268,7 @@ function aguiFile(dist: string, path: string, web = AGUI_WEB): Response {
 type Env = Record<string, string | undefined>;
 export type ServerOpts = {
   port?: number; token?: string; tokenFromFile?: boolean; hostname?: string; env?: Env; onIdle?: () => void;
-  root?: string; projectRoot?: string; now?: () => number; actionTimeoutMs?: number; reprobeBudgetMs?: number; feedWaitMs?: number; feedTimeoutMs?: number; verifyTimeoutMs?: number; remoteTimeoutMs?: number;
+  root?: string; projectRoot?: string; now?: () => number; actionTimeoutMs?: number; reprobeBudgetMs?: number; feedWaitMs?: number; feedTimeoutMs?: number; verifyTimeoutMs?: number; remoteTimeoutMs?: number; keyFetch?: typeof fetch;
   noIdle?: boolean; fleetTtlMs?: number; fleetMaxAgeMs?: number;
   readOnly?: boolean;
   legsScript?: string; legsTimeoutMs?: number; fleetScript?: string; aguiPollMs?: number; aguiIdleMs?: number; aguiMaxMs?: number; aguiDist?: string; aguiWeb?: string;
@@ -367,6 +368,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   const lockPath = join(stateDir, "write.lock");
   const auditPath = join(stateDir, "actions.jsonl");
   const rebuildLockPath = join(stateDir, "rebuild.lock");
+  const keyOpts = { ...setupOpts, results: join(stateDir, "key-tests.json"), fetch: opts.keyFetch ?? fetch, now };
   const locked = async (write: () => Response | Promise<Response>): Promise<Response> => {
     const lock = writeLock();
     if ("busy" in lock) return json({ error: lock.busy }, 409);
@@ -1158,11 +1160,12 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
           .finally(() => { remoting = null; });
         return remoting.then((b) => json(b), () => json({ unavailable: { kind: "spawn" } }));
       }
+      if (path === "/api/keys" && req.method === "GET") return json(redactOut(await keyList(keyOpts)));
       if (path === "/api/vm" && req.method === "GET") { const v = readVm(); return json(redactOut(v.body), v.status); }
       if (path === "/api/review-gate" && req.method === "GET") { const g = readGate(env); return json(redactOut(g.body), g.status); }
       if (path === "/api/fleet-cap" && req.method === "GET") { const c = readCap(capEnvFile(), env); return json(redactOut(c.body), c.status); }
       if (path === "/api/api-roles" && req.method === "GET") { const r = await readRoles(env); return json(redactOut(r.body), r.status); }
-      if (path !== "/api/preview" && path !== "/api/run" && path !== "/api/vm" && path !== "/api/config/protected" && path !== "/api/config/key" && path !== "/api/review-gate" && path !== "/api/api-roles" && path !== "/api/fleet-cap" && path !== "/api/setup/secret" && path !== "/api/setup/account" && path !== "/api/setup/telegram-group" && path !== "/api/setup/verify") return new Response("not found", { status: 404 });
+      if (path !== "/api/preview" && path !== "/api/run" && path !== "/api/vm" && path !== "/api/config/protected" && path !== "/api/config/key" && path !== "/api/keys/test" && path !== "/api/review-gate" && path !== "/api/api-roles" && path !== "/api/fleet-cap" && path !== "/api/setup/secret" && path !== "/api/setup/account" && path !== "/api/setup/telegram-group" && path !== "/api/setup/verify") return new Response("not found", { status: 404 });
       if (req.method !== "POST") return new Response("method not allowed", { status: 405 });
       if (req.headers.get("origin") !== origin) return new Response("bad origin", { status: 403 });
       if ((req.headers.get("content-type") || "").split(";")[0].trim().toLowerCase() !== "application/json") return new Response("json only", { status: 415 });
@@ -1183,9 +1186,14 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
           if (no.status === 429) r.headers.set("retry-after", String(no.retryAfterS));
           return r;
         }
-        if (path === "/api/config/key") return setupWriteRoute(() => keyWrite(b as Record<string, unknown>, setupOpts));
+        if (path === "/api/config/key") return setupWriteRoute(() => {
+          const r = keyWrite(b as Record<string, unknown>, setupOpts);
+          if (r.status === 200) forgetTest(keyOpts, String(r.body.name));
+          return r;
+        });
         return locked(async () => saved(await writeProtected(b as Record<string, unknown>, configRows)));
       }
+      if (path === "/api/keys/test") { const r = await keyTest(b as Record<string, unknown>, keyOpts); return json(redactOut(r.body), r.status); }
       if (path === "/api/setup/secret") return setupWriteRoute(() => secretWrite(b as Record<string, unknown>, { ...setupOpts, serviceMode: !!opts.noIdle, session }));
       if (path === "/api/setup/telegram-group") return setupWriteRoute(() => telegramGroupWrite(b as Record<string, unknown>, { env, home: setupOpts.home, session }));
       if (path === "/api/setup/account") return setupWriteRoute(() => accountCreate(b as Record<string, unknown>, accountOpts));

@@ -100,7 +100,8 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
 | Review gate reviewers | `/api/review-gate` | `scripts/config-ui/review-gate.ts` |
 | Worker limit (read-only, writes return 405) | `/api/fleet-cap` | `writeCap` in `scripts/config-ui/fleet-cap.ts` |
 | One protected setting of `~/.himmel/config.json`: the setting, its new value, the value the page showed and the page's password, in every request. Refused when the value changed meanwhile, or when an agent's session started the server. A setting marked `confirm` in `config-keys.json` answers 428 with its explanation first and is saved when the request comes again with `confirmed: true` | `/api/config/protected` | `scripts/config-ui/protected-config.ts` |
-| Save or remove one key or password: its name, the new value (`null` removes it) and the page's password, in every request. The answer says whether a key is stored and where, never the value | `/api/config/key` | `keyWrite` in `scripts/config-ui/setup.ts` |
+| Save or remove one key or password: its name, the new value (`null` removes it) and the page's password, in every request. The answer says whether a key is stored and where, and `done`: saved, replaced or removed, never the value | `/api/config/key` | `keyWrite` in `scripts/config-ui/setup.ts` |
+| Test one key: its service is asked a question that costs nothing, at most once a minute for each key. The result goes into `~/.himmel/state/config-ui/key-tests.json` without the key. `GET /api/keys` lists every key: what uses it, whether it is there, where it is kept and its last test | `/api/keys/test` | `scripts/config-ui/keys.ts` |
 | VM mode | `/api/vm` | `scripts/config-ui/vm-config.ts` |
 | Role map for the API accounts (Configure, Secrets, Multi accounts) | `/api/api-roles` | `saveRoles` in `scripts/config-ui/api-roles-settings.ts` |
 

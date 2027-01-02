@@ -99,6 +99,13 @@ export async function keyringState(root, env) {
   return /^keyring: (\S+)$/m.exec(stdout)?.[1] ?? '';
 }
 
+/** Where each name is kept, never its value: the keyring's state, and per name env, credentials, keyring, keyring-project, dotenv or unset. */
+export async function keyLayers(root, names, env) {
+  const { stdout } = await runAsync(['status', '--root', root, ...names], env);
+  const { keyring: state = '', ...layers } = Object.fromEntries([...stdout.matchAll(/^(\w+): (\S+)$/gm)].map(([, name, layer]) => [name, layer]));
+  return { state, layers };
+}
+
 /** Store one value in the keyring through `put --stdin`; true on success. Call only when unlocked. */
 export function putSecret(root, name, value, env, flags = []) {
   return run(['put', '--root', root, ...flags, '--stdin', name], value, env).status === 0;

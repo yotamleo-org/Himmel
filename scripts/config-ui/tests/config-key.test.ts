@@ -48,7 +48,7 @@ const ring = () => readFileSync(join(dir, "keyring.tsv"), "utf8");
 test("the right password saves a key into the keyring, and only that it is stored is said", async () => {
   writeFileSync(file, `${NAME}=${bot(1)}\nTELEGRAM_AUTO_ACTIONS=x\n`);
   const r = await b.save({ name: NAME, value: bot(2), password: b.password });
-  expect({ status: r.status, body: JSON.parse(r.text) }).toEqual({ status: 200, body: { name: NAME, stored: true, store: "keyring" } });
+  expect({ status: r.status, body: JSON.parse(r.text) }).toEqual({ status: 200, body: { name: NAME, stored: true, store: "keyring", done: "replaced" } });
   expect(ring()).toContain(`key=TELEGRAM_BRIDGE_BOT_TOKEN scope=user\t${bot(2)}`);
   expect(readFileSync(file, "utf8")).toBe("TELEGRAM_AUTO_ACTIONS=x\n");
   const log = readFileSync(b.log, "utf8");
@@ -81,7 +81,7 @@ test("a server that an agent started refuses also with the password", async () =
 test("null removes a key", async () => {
   writeFileSync(file, `${NAME}=${bot(1)}\n`);
   const r = await b.save({ name: NAME, value: null, password: b.password });
-  expect({ status: r.status, body: JSON.parse(r.text) }).toEqual({ status: 200, body: { name: NAME, stored: false, store: null } });
+  expect({ status: r.status, body: JSON.parse(r.text) }).toEqual({ status: 200, body: { name: NAME, stored: false, store: null, done: "removed" } });
   expect(readFileSync(file, "utf8")).not.toContain(NAME);
 });
 
