@@ -133,9 +133,11 @@ for n in 1 2 3 4; do
 done
 wait
 assert "only one is sent" "api.x.com/2/tweets/111 " "$(asked)"
-chosen 2
-for n in 1 2 3 4; do V="$tmp/race$n"; LUNA_STATE_DIR="$V.state" enrich row; done
-assert "the ones not sent do not count: with one more allowed, one more is sent" "api.x.com/2/tweets/111 api.x.com/2/tweets/111 " "$(asked)"
+now="$(date -u +%Y-%m-%dT%H:%M:%S.000Z)"
+printf '{"ts":"%s","post":"1","usd":0.005,"n":"late"}\n{"ts":"%s","unsent":"late"}\n' "$now" "$now" > "$LEDGER"
+vault late; note post paylane/status/111
+enrich row
+assert "a run that came too late and sent nothing does not count" "api.x.com/2/tweets/111 " "$(asked)"
 
 echo "the other steps"
 cat > "$tmp/fxt" <<'EOF'
