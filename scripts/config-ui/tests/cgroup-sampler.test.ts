@@ -5,7 +5,7 @@ import { join } from "node:path";
 
 import cgroup, { gate, groupDelta, print } from "../../himmelctl/lib/cgroup.js";
 import { verbArgs } from "../../telegram/chief-route";
-import { nameOf, readProcs, abortSignals, append, collectSample, fleetAnswers, main, prune, telegramArgv, tick, advanceDeadline, windowPeak } from "../../station-ops/cgroup-sampler";
+import { nameOf, readProcs, watchStarts, abortSignals, append, collectSample, fleetAnswers, main, prune, telegramArgv, tick, advanceDeadline, windowPeak } from "../../station-ops/cgroup-sampler";
 import { readSampleHistory, type Probes } from "../station-pressure";
 
 const scratchDirs: string[] = [];
@@ -1064,4 +1064,58 @@ test("PSI total deltas stay null when boot_id is unreadable on both samples", ()
   expect(prev.boot_id).toBeNull();
   const cur = collectSample(blind({ ...noBoot, "/proc/pressure/cpu": psiText(160, 20) }), {}, [], undefined, prev);
   expect(cur.psi_total_delta_us.cpu).toEqual({ some: null, full: null });
+});
+
+linux("a thousand starts a second for five minutes give one line an hour with the owner, a calmer minute starts the count again", () => {
+  const b = busy(5);
+  let started = 1_000_000;
+  const by = [{ unit: W, name: "check-many.sh", share: 0.46 }, { unit: "himmel-station-pulse.service", name: "pulse.sh", share: 0.1 }];
+  const minute = (perS: number) => {
+    started += perS * 60;
+    b.f.files.set("/proc/stat", `cpu 1 2\nprocesses ${started}\nprocs_running 3\n`);
+    return b.pass(1, { starts: by });
+  };
+  const line = () => lines(b.h.events).filter((e) => e.cause === "starts");
+  expect(minute(2000).starts_per_s).toBeNull();
+  for (let i = 0; i < 4; i++) expect(minute(1200).starts_per_s).toBe(1200);
+  minute(999);
+  for (let i = 0; i < 4; i++) minute(1200);
+  expect(line()).toEqual([]);
+  minute(2300);
+  expect(line().map((e) => e.threads)).toEqual([["thread-w"]]);
+  expect(line()[0].reason).toBe('This computer starts 2300 programs a second, for 5 minutes now; over 1000 can make it slow while processor and memory look fine. Most of those seen: "e21-worktrees" (thread-w) with 46 %, mostly from check-many.sh; himmel-station-pulse.service with 10 %, mostly from pulse.sh.');
+  for (let i = 0; i < 59; i++) minute(2300);
+  expect(line().length).toBe(1);
+  minute(2300);
+  expect(line().length).toBe(2);
+});
+
+test("the look at new programs counts each once, by who owns it and what started it", async () => {
+  const f = fake();
+  let now = 0;
+  const born = (pid: number, unit: string, parent: number) => {
+    proc(f, pid, parent, "x", 1);
+    f.files.set(`/proc/${pid}/cgroup`, `0::/user.slice/a.slice/${unit}\n`);
+  };
+  const newest = (pid: number) => f.files.set("/proc/loadavg", `1 1 1 1/9 ${pid}\n`);
+  proc(f, 50, 1, "bash /w/scripts/check-many.sh --token hidden", 1);
+  proc(f, 51, 1, "/opt/stop all agents", 1);
+  newest(100);
+  const steps = [
+    () => { born(101, W, 50); born(102, W, 50); newest(103); },
+    () => { born(104, C, 51); born(105, W, 51); newest(105); },
+    () => {},
+  ];
+  const seen = await watchStarts(probes(f, () => now), 3, async () => { steps[now++](); });
+  expect(seen).toEqual([{ unit: W, name: "check-many.sh", share: 0.75 }, { unit: C, name: "stop", share: 0.25 }]);
+});
+
+test("a row names the desktop program with most pushed out and how long it takes to come back", () => {
+  const f = fake();
+  station(f);
+  const app = `${ROOT}/app.slice`;
+  f.dirs.set(app, [...f.dirs.get(app)!, "app-com.example.chat.slice"]);
+  group(f, `${app}/app-com.example.chat.slice`, 20, { "memory.swap.current": String(2000 * 1024 ** 2) });
+  group(f, `${app}/app-t3code.slice`, 4, { "memory.swap.current": String(9000 * 1024 ** 2) });
+  expect(collectSample(probes(f, () => NOW), {}, []).desktop_out).toEqual({ name: "chat", mb: 2000, back_ms: 2300 });
 });
