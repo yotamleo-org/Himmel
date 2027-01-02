@@ -478,7 +478,7 @@ function runs_unknown(t,    at, last, opt) {
 }
 function loaded_by_name(f, t) {
   if (!sub(/[.](py|js|mjs|cjs|ts)$/, "", f)) return 0
-  return t ~ ("(python[0-9.]*[ \t]([^\n;&|]*[ \t])?-[A-Za-z]*m[ \t]*|(^|[^A-Za-z0-9_])(import|from|require)[^A-Za-z0-9_\n]([^\n;]*[^A-Za-z0-9_\n])?)([A-Za-z0-9_]+[.])*" f "([^A-Za-z0-9_-]|$)")
+  return t ~ ("(python[0-9.]*[ \t]([^\n;&|]*[ \t])?-[A-Za-z]*m[ \t]*[\"\047]?|(^|[^A-Za-z0-9_])(import|from|require)[^A-Za-z0-9_\n]([^\n;]*[^A-Za-z0-9_\n])?)([A-Za-z0-9_]+[.])*" f "([^A-Za-z0-9_-]|$)")
 }
 function runs_by_itself(f, whole, t) {
   if (f !~ /[.]/ || whole ~ /(^|[\/"])[.][A-Za-z]/ || f ~ /^(package[.]json|conftest[.]py|setup[.]py|sitecustomize[.]py|__[a-z]+__[.]py)$/ || loaded_by_name(f, t)) return 1

@@ -1918,8 +1918,9 @@ rs_ast_prove() {
                 | select(test("^(bash|sh|zsh|dash|ksh|mksh|ash|yash|posh)([.].*)?$") or IN("eval", "env"))
                 | "the word " + . + " in a command that changes the cwd, which can start a body this model does not read"),
                (.opaque // empty),
-               ((if .prog == "echo" or .prog == "printf" then empty else .argv[] end), (.redirs[] | .w // empty)
-                | select(.t != "lit" and (.t != "dyn" or (.raw | gsub("[$]([A-Za-z_][A-Za-z0-9_]*|[0-9?#!$@*-]|[(]…[)])"; "") | test("[*?{\\[]"))))
+               (any(.argv[], (.redirs[] | .w // empty); .t == "lit" and .g) as $beside
+                | (if .prog == "echo" or .prog == "printf" then empty else .argv[] end), (.redirs[] | .w // empty)
+                | select(.t != "lit" and ($beside or .t != "dyn" or (.raw | gsub("[$]([A-Za-z_][A-Za-z0-9_]*|[0-9?#!$@*-]|[(]…[)])"; "") | test("[*?{\\[]"))))
                 | "the expansion " + .raw),
                ((.argv[], (.redirs[] | .w // empty)) | select(.t == "lit" and .g)
                 | select(((.raw | test("^(~/|--(include|exclude|exclude-dir)=)?[A-Za-z0-9._/*?+@%,:{}-]+$"))

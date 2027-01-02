@@ -49,6 +49,7 @@ row 2 block-read-secrets 'a Python program that prints its environment' $'python
 
 both 2 'written, then started' $'cat > r.sh <<\'E\'\nLINE\nE\nbash r.sh'
 both 2 'a module started by its name' $'cat > tool.py <<\'E\'\nimport os\nos.system("LINE")\nE\npython3 -m tool'
+both 2 'a module whose name stands in quotes' $'cat > tool.py <<\'E\'\nimport os\nos.system("LINE")\nE\npython3 -m "tool"'
 both 2 'a module that another program loads' $'cat > tool.py <<\'E\'\nimport os\nos.system("LINE")\nE\npython3 -c "import tool"'
 both 2 'a module that Node loads' $'cat > tool.js <<\'E\'\nrequire("child_process").execSync("LINE")\nE\nnode -e "require(\'./tool\')"'
 both 2 'written, then started by its path' $'cat > d/r.sh <<\'E\'\nLINE\nE\nchmod +x d/r.sh && ./d/r.sh'
