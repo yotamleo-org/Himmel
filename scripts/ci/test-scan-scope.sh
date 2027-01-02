@@ -2,7 +2,7 @@
 # selector: tree-scan
 # Promise: a pull request's scans read exactly its changed files, and the whole tree whenever a rule of a scan or the way to list the files is in doubt.
 set -uo pipefail
-unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GITHUB_EVENT_NAME
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd) || exit 1
 repo=$(cd "$here/../.." && pwd) || exit 1
@@ -59,6 +59,11 @@ start; put .github/workflows/pr.yml changed; scope
 is "a change to pr.yml runs everything whole" "secrets=all shell=all packages=true "
 g checkout -q main; n=$((n + 1)); got=$(cd "$fx/r" && bash "$here/scan-scope.sh" "$fx/out$n" 2> /dev/null | tr '\n' ' ')
 is "without a merge commit everything is whole" "secrets=all shell=all packages=true "
+
+start; put docs/entry.md; g add -A; g commit -qm entry; n=$((n + 1))
+got=$(cd "$fx/r" && GITHUB_EVENT_NAME=merge_group bash "$here/scan-scope.sh" "$fx/out$n" 2> /dev/null | tr '\n' ' ')
+is "an entry of a merge queue has one parent and is read by its own files" "secrets=files shell=none packages=false "
+if [ "$(git -C "$fx/out$n/tree" ls-files)" = docs/entry.md ]; then pass "and by them alone"; else fail "the entry's tree holds something else"; fi
 
 if command -v gitleaks > /dev/null 2>&1; then
     key="1234567890:$(printf 'Ab1_-%.0s' 1 2 3 4 5 6 7)"

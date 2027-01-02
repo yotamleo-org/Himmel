@@ -83,7 +83,7 @@ else:
 
 all_jobs = re.findall(r"^  ([A-Za-z0-9_-]+):\s*(?:#.*)?$", ci.split("\njobs:\n", 1)[1], re.M)
 covered_by_aggregator = {"shell-unit-shard", "bun-suites"}
-excluded = {"main-sweep-report", "ci-gate", "tests"} | covered_by_aggregator
+excluded = {"main-sweep-report", "ci-gate"} | covered_by_aggregator
 unlisted = sorted(j for j in all_jobs if not j.startswith("fail-fast-") and j not in excluded and j not in needs_list)
 if unlisted:
     bad("C4 jobs neither gated by ci-gate nor excluded: " + " ".join(unlisted))
@@ -145,25 +145,29 @@ else:
     else:
         ok("C6 ci-gate is green only when every required job succeeded and no optional job failed, was cancelled or went missing")
 
-tests = job_block(ci, "tests") or ""
-one_line = re.search(r"^        run: '(.*)'$", tests, re.M)
-problems = []
-if field(tests, "needs") != "ci-gate" or field(tests, "if") != "${{ always() && github.event_name == 'merge_group' }}":
-    problems.append("it must wait for ci-gate and run on every outcome, for a merge queue only")
-if field(tests, "name") != "${{ github.event_name == 'merge_group' && 'tests' || 'tests (merge queue only)' }}":
-    problems.append("a skipped job with the plain name writes a green `tests` on a branch")
-for result, want in (("success", 0), ("failure", 1), ("cancelled", 1), ("skipped", 1)):
-    if not one_line or subprocess.run(["bash", "-c", one_line.group(1)], env={"PATH": os.environ["PATH"], "GATE": result}).returncode != want:
-        problems.append("ci-gate=%s gives the wrong verdict" % result)
+workflows = os.path.dirname(ci_yml)
+pr = read(os.environ.get("PR_YML") or os.path.join(workflows, "pr.yml")) or ""
+tests = job_block(pr, "tests") or ""
+script, problems = run_script(tests), []
+if "queue-touched" not in re.split(r"[\[\], ]+", field(tests, "needs") or "") or field(tests, "if") != "${{ always() }}":
+    problems.append("it must wait for queue-touched and run on every outcome")
+if field(job_block(pr, "queue-touched") or "", "if") != "${{ github.event_name == 'merge_group' }}":
+    problems.append("queue-touched must run for a merge queue, and only there")
+green = {"PATH": os.environ["PATH"], "PICK": "success", "PART": "success", "PARTS": '["1/1"]', "GO": "skipped", "MODULES": "", "LINT": "skipped",
+         "LINT_TOOLS": "", "ARCH": "skipped", "PACKAGE": "", "PROGRAM": "skipped", "DIGESTS": ""}
+for event, want in (("merge_group", ("success",)), ("pull_request", ("success", "skipped"))):
+    for result in ("success", "failure", "cancelled", "skipped"):
+        rc = subprocess.run(["bash", "-eo", "pipefail", "-c", script or "exit 9"], env=dict(green, GITHUB_EVENT_NAME=event, QUEUE=result), capture_output=True).returncode
+        if (rc == 0) != (result in want):
+            problems.append("queue-touched=%s gives the wrong verdict for %s" % (result, event))
 if problems:
-    bad("C7 tests: " + "; ".join(problems))
+    bad("C7 tests of pr.yml: " + "; ".join(problems))
 else:
-    ok("C7 tests reports the verdict of ci-gate to a merge queue, and nowhere else")
+    ok("C7 tests of pr.yml counts the checks that only a merge queue adds")
 
 # The required checks of main's ruleset. A merge queue waits for each, and one that never reports fails the merge.
 ruleset = ["leak-classes", "secret-scan", "security-scan", "lint", "tests", "codeowner-review-gate", "lockfile-release-age"]
 found = {c: [] for c in ruleset}
-workflows = os.path.dirname(ci_yml)
 for f in sorted(os.listdir(workflows)):
     head, _, jobs = (read(os.path.join(workflows, f)) or "").partition("\njobs:\n")
     if not re.search(r"^  merge_group:", head, re.M):
@@ -171,7 +175,7 @@ for f in sorted(os.listdir(workflows)):
     for j in re.findall(r"^  ([A-Za-z0-9_-]+):\s*(?:#.*)?$", jobs, re.M):
         name = field(job_block(jobs, j), "name") or j
         for c in ruleset:
-            if name == c or name.startswith("${{ github.event_name == 'merge_group' && '%s' " % c):
+            if name == c:
                 found[c].append(f)
 wrong = ["%s: %s" % (c, ", ".join(v) or "no workflow") for c, v in found.items() if len(v) != 1]
 if wrong:
@@ -179,11 +183,12 @@ if wrong:
 else:
     ok("C8 each required check reports to a merge queue from exactly one workflow")
 
-step = re.search(r"^      - id: commit-lint\n(?:        .*\n)+", ci, re.M)
-if step and "        if: ${{ !cancelled() && github.event_name != 'merge_group' }}\n" in step.group(0):
-    ok("C9 a merge queue takes a change without a ticket from dependabot or from outside")
+lint = job_block(pr, "lint") or ""
+runs = {n: (re.search(r"^      - name: %s\n        if: (.*)$" % re.escape(n), lint, re.M) or [None, None])[1] for n in ("lints of the changed lines", "The title is one that main can take")}
+if runs == {"lints of the changed lines": "${{ github.event_name != 'merge_group' }}", "The title is one that main can take": "${{ !cancelled() && github.event_name == 'pull_request' }}"}:
+    ok("C9 a merge queue repeats neither the lints of a change's own lines nor the title")
 else:
-    bad("C9 commit-lint runs in a merge queue, where no author is named")
+    bad("C9 the lint of pr.yml reads commit messages or a title in a merge queue: %r" % runs)
 
 # A check that the queue leaves out needs its line and its reason on the page.
 page = read(os.path.join(workflows, "../../docs/internals/ci-merge-flow.md")) or ""
