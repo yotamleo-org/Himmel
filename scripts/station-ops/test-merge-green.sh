@@ -175,10 +175,13 @@ fresh; : > "$Q/github-queue"; look false; echo 'GraphQL: no rights' > "$T/gh/lin
 fresh; : > "$Q/github-queue"; look false; echo 'Pull request is not mergeable' > "$T/gh/line-no"; round; stays "not mergeable yet, with the queue"
 fresh; : > "$Q/github-queue"; look false; echo 'API rate limit exceeded' > "$T/gh/line-no"; round; stays "GitHub's rate limit, with the queue"
 fresh; : > "$Q/github-queue"; rm "$T/gh/look"; waits "the queue does not answer" 75
+inline; mv "$T/gh/look" "$T/gh/later"; rm -f "$T/gh/seen"; during "pr view" <<< "[ ! -e '$T/gh/seen' ] || mv '$T/gh/later' '$T/gh/look'; : > '$T/gh/seen'"; round
+is "the queue is silent for a moment: not put in again" "$(line)" ""; is "the queue is silent for a moment: the round's code" "$rc" 75
 inline; echo '[{"name":"tests","bucket":"pass"},{"name":"lint","bucket":"pass"},{"name":"x","bucket":"fail"}]' > "$T/gh/checks.7"; comes_back "a check turns red in the queue" "1 checks are red"; is "a check turns red in the queue: taken out" "$(line)" "out"
 inline; echo '[{"name":"tests","bucket":"pass"},{"name":"y","bucket":"pending"},{"name":"x","bucket":"fail"}]' > "$T/gh/checks.7"; comes_back "red in the queue while another check still runs" "1 checks are red"
 fresh; echo '{"data":{"repository":{"mergeQueue":{"id":"MQ_1"}}}}' > "$T/gh/queue"; comes_back "main has a queue and the switch is off" "switch for it is off"
 fresh; rm "$T/gh/queue"; waits "nobody says whether main has a queue" 75
+fresh; : > "$T/gh/queue"; waits "an empty answer whether main has a queue" 75
 fresh; look false; merges "without the switch"; is "without the switch: the queue is not asked" "$(line)" ""
 fresh; view MERGED; round; has "the builder's wait: on main" "$(waited)" "7 is on main"
 fresh; (MERGE_GREEN_LOOK=1 bash "$S" wait 7 > "$T/waited") & view CLOSED; round; rm -f "$Q/7"; wait; has "the builder's wait ends when it comes back" "$(cat "$T/waited")" "7 came back: is closed"
