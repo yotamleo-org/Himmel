@@ -63,7 +63,7 @@ See it first without changing anything: `node ~/himmel/scripts/himmelctl/bin.js 
 
 ## Results so far
 
-Counted in himmel's own repository, which is built with himmel, for 26 December 2026 to 1 January 2027: 1,567 pull requests merged; 524 of them (one in three) had at least one red check on GitHub on the way. This is one project of its maker, not a promise for yours. No comparison with other tools has been measured.
+Counted in himmel's own repository, which is built with himmel, for 26 December 2026 to 1 January 2027: 1,566 pull requests merged into main, more than half of them repairs. 95 of 100 code changes (1,186 of 1,250) also changed a test. The checks on a pull request answer in about 6 minutes, 25 before, because only the tests a change can reach run there; all tests run after the merge. So some faults are found late: from 28 December to 1 January 47 of 1,176 merges broke a test on main. This is one project of its maker, not a promise for yours. No comparison with other tools has been measured.
 
 ## Extras, all optional
 
