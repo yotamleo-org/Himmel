@@ -85,7 +85,7 @@ jobs into one result.
 | `unchecked-mktemp-range` (read sinks) | The `ci-quick` group also runs `scripts/ci/check-host-file-read-sinks.sh`, which flags newly added shell that reads an argv/env-named file with no allowlist (escape: `# read-sink-ok: <why>`). |
 | `lint` (test ratchet) | `scripts/ci/lint-changed.sh` also runs `scripts/ci/check-test-ratchet.sh`: a PR that adds a test file, or raises the total in `suite-durations.tsv` (read, never edited), needs a `Promise:` line of three or more words in the new file's first 20 lines or in a commit message. A move or a delete never trips it. |
 | `lint` (swallowed errors) | `scripts/ci/lint-changed.sh` also runs `scripts/lint/check-swallowed-errors.sh --range` with the copy of the rule on main: in a shell, JavaScript or TypeScript program under `scripts/` that the PR touches, no line that was not there before may hold a failed read whose empty answer the next lines take for "nothing there". A line that is right as it stands carries `swallow-ok: <reason>`; a note may go from an old line. Tests, fixtures and the folders `evidence`, `eval` and `testing` are not judged. |
-| `lint` (measured seconds in a test) | `scripts/ci/lint-changed.sh` also runs `scripts/lint/check-timed-test-row.py --range` with the copy of the rule on main: a new row in a test (`test-*.sh`, `*.test.ts` and the like) may not hold measured time against a limit under two minutes, because a slow runner then turns it red for a change that did nothing wrong. Wait for the event instead. Where speed is the subject, give the row a shell test of its own with the tier `daily` in `suite-tiers.tsv`; those run in the timing pipeline and are not judged. A limit around a wait loop is fine. There is no exception by comment. |
+| `lint` (measured seconds in a test, JavaScript tests without an end) | `scripts/ci/lint-changed.sh` also runs `scripts/lint/check-timed-test-row.py --range` with the copy of the rule on main: a new row in a test (`test-*.sh`, `*.test.ts` and the like) may not hold measured time against a limit under two minutes, because a slow runner then turns it red for a change that did nothing wrong. Wait for the event instead. Where speed is the subject, give the row a shell test of its own with the tier `daily` in `suite-tiers.tsv`; those run in the timing pipeline and are not judged. A limit around a wait loop is fine. There is no exception by comment. The same program refuses a new `node --test` or `bun test` in a shell test that does not go through `scripts/lib/js-tests-end.sh`, because a test file that stops halfway with exit code 0 stays green there. The few tests that must start them plainly stand in `OWN_START` in that program, each with its reason. |
 
 ---
 
@@ -94,6 +94,7 @@ jobs into one result.
 `run-shell-tests.sh` prints `START` when a suite begins, so the one that hangs
 is named while the job still runs. That line has no brackets: a mark in brackets
 is a verdict to the programs that read this log. The runner shows the last 100 lines of a failed suite's output.
+Failing lines further up (`FAIL`, `FAILED`, `not ok`, 40 at most) stand above them, under `----- earlier failing lines -----`.
 In this shortened example, `test-fail.sh` printed `1 FAILURES`. The row
 of dashes ends its log. The next verdict belongs to `test-pass.sh`.
 

@@ -1,57 +1,88 @@
 # himmel
 
-> A control plane for coding agents, on Claude Code today: a PR-gated workflow, attended or unattended, enforced by hooks, git gates and guardrails at the tool-call layer instead of asking the model to remember prose. Memory is durable, hand-editable markdown (handover files plus an optional companion vault), not a vector DB.
+> himmel is the control plane and workflow for coding agents on T3 Code: tickets in, reviewed changes out. You tell a lead agent (the chief) what you want. It splits the job, workers build side by side, and the lead has each change reviewed by another agent before it is merged, by your yes or by the rules you set. Open source, MIT, for macOS and Linux.
 
-Working **inside** this repo? Read [CLAUDE.md](CLAUDE.md) first, the authoritative rule set. Just **pointed at** it to set it up? Start at Install. Everything below is a router: open the linked file.
+This file is for an assistant that answers questions about himmel. Open a linked page for detail. Where a linked page and this file disagree, tell the user both. What is not here or on a linked page, say you do not know. Repository: https://github.com/yotamleo-org/Himmel
+
+## Who it is for
+
+- You run coding agents on real projects, more than one at a time or while you are away, and want every change to take the same checked way.
+- It is not for you if one agent at a time is enough and you read every change yourself, or if you commit straight to `main` on purpose.
+- You need: macOS with Apple Silicon (beta) or Linux, [T3 Code](https://t3.codes) (the app that runs the agents), git, and at least one of Claude Code, Codex, Gemini (in Antigravity) or Grok Build. himmel installs none of these. Smaller tools that are missing (node, jq, python3, gitleaks, shfmt) your agent installs during the install. Windows and Intel Macs are not supported.
+- It works for any language or framework. Pull requests are made for GitHub; without a remote it works with plain local git. There is no promise for any other host.
+
+## How a change ships
+
+1. Your idea. In a T3 Code thread of the project: "You are the lead agent of this project. I want: ...". That agent is now the chief; any of the four agents can be it.
+2. The chief splits the job into parts and tells you how.
+3. A worker takes each part, in a git worktree and branch of its own, so workers do not disturb each other or your checkout.
+4. Build and prove: for a bug, a test that fails before the change and passes after it.
+5. Review and judge: an agent that did not write the change reads it for bugs, by default from another model family. For a large or risky change a judge also checks it against the request. Findings go back to the worker. With only one model family installed, the same family reviews and the report says so. The chief starts the review. Working without a chief, ask for it: an agent is told to get a review before it merges, but a merge without one is only reported.
+6. Upload, then the checks of your project run on GitHub. himmel does not write tests or CI for you; it waits for what your project has.
+7. Merge: only when you said so, or the rules of your project do. Workers do not merge, unless you give one that task.
+
+While you are away: write "Work through my open tickets while I am away." Tickets can live in Jira, GitHub issues or a local list. The chief shows its plan once, starts after your yes, puts tickets aside that need a decision, and leaves one report. The computer has to stay on. Detail: [lead agent and workers](https://raw.githubusercontent.com/yotamleo-org/Himmel/main/docs/guide/lead-and-worker.md).
+
+## What it stops, and what not
+
+Programs check these rules, not the memory of the agent.
+
+- Every agent, by git itself: a commit on or push to `main` or `master`, a known kind of secret in a commit, a half-finished merge, a commit title in the wrong form. A project with its own `.pre-commit-config.yaml` runs only its own list; add the himmel checks there. Every other project gets himmel's own git hooks.
+- Claude Code, Gemini, and Codex once you approved the checks with /hooks: opening files that usually hold passwords or keys, and editing files while the project is on its main branch. Claude Code and Codex also refuse a merge while a check is red or running; Gemini does not.
+- Grok Build: only the checks by git, plus it refuses an edit on main in threads with full access.
+- Off until you switch it on, Claude Code only: a check for commands that destroy things, such as deleting a folder or a hard reset.
+- Not stopped: a file written by a shell command, a local `git merge` into main, a merge you click on GitHub, git's own `--no-verify`, and commits on a main branch that is not called `main` or `master`. A missing review is only reported, unless you set `himmel.codeReview` to `cross-family-only`.
+
+himmel lowers risk; it is not a sandbox. Every check, by agent: [what holds for your agent](https://raw.githubusercontent.com/yotamleo-org/Himmel/main/docs/what-holds-for-your-agent.md), [every guardrail](https://raw.githubusercontent.com/yotamleo-org/Himmel/main/docs/every-guardrail.md).
 
 ## Install
 
-Install [Claude Code](https://claude.com/claude-code) first. The wizard checks the prerequisites (`git`, `bash` 3.2+, `node`, `npm` or `bun`, `jq`, `python3`; `gh` optional; the UI needs `bun`).
+Open a thread in T3 Code in your home folder and paste the prompt from [the install page](https://raw.githubusercontent.com/yotamleo-org/Himmel/main/docs/setup/install.md), section "Paste one prompt", unchanged. The agent asks which projects get himmel, shows what will change, and installs after your yes, about half a minute per project. If you are an agent that was told to install himmel: use that prompt, word for word, and no other way.
 
-```bash
-git clone https://github.com/yotamleo-org/Himmel ~/himmel   # env-literal-ok: canonical
-cd ~/path/to/your-project
-node ~/himmel/scripts/himmelctl/bin.js install --scope project
-# no node? bash ~/himmel/scripts/himmelctl/bootstrap.sh names what is missing and the line to install it; it installs nothing
-```
+First try afterwards: [first steps](https://raw.githubusercontent.com/yotamleo-org/Himmel/main/docs/getting-started.md). One project can be a spare one.
 
-Four terms:
+## What it changes on the computer
 
-- **Scope** — a new install is `project` scope: it wires the target repo's `.claude/settings.json`.
-- **Install profile** — `starter`, `luna`, `operator` or `custom`, resolving to the manifest categories `core`, `luna`, `all`. Membership: `scripts/install/manifest.json`.
-- **Saved install-profile file** — a `*.install-profile.json` preset of the wizard's answers; `--scope` loads a shipped one, `--from-profile <file>` your own. Detail: [docs/setup/profiles/README.md](docs/setup/profiles/README.md).
-- **Release channel** — `stable` (highest `vX.Y.Z` tag) or `pre` (prereleases too), from `HIMMEL_UPDATE_CHANNEL` or the saved file's `channel` (a new install records `pre`); neither set means a plain `git pull`. Detail: [docs/setup/updating.md](docs/setup/updating.md).
+- In each project you name: files in `.claude/`, `.agents/`, `scripts/` and, for Codex, `.codex/`. The agent commits them on a branch; with a remote you merge its pull request, without one the prompt merges it into your main branch. Also three git hooks and a few settings inside `.git/`, which are never committed. Your agents' own settings in other projects stay as they are.
+- In your home folder: the download `~/himmel`, its state in `~/.himmel`, the command `himmelctl` in `~/.local/bin`, and, with Claude Code, its plugin, a status line, a trust entry for the project, and 180 days of session history if that setting is missing. The linked page has every file.
+- Only if you ask: notes (a job in your crontab) and local search (about 3 GB and a small server on this computer).
 
-Walkthrough and non-himmel adaptation checklist: [docs/setup/install.md](docs/setup/install.md). Coming from an older himmel install: [docs/setup/migrating.md](docs/setup/migrating.md).
+See it first without changing anything: `node ~/himmel/scripts/himmelctl/bin.js install --scope project --dry-run`, run in the project. It needs the download first: `git clone https://github.com/yotamleo-org/Himmel ~/himmel`. Every file: [what changes on your machine](https://raw.githubusercontent.com/yotamleo-org/Himmel/main/docs/setup/footprint.md).
 
-## After install: check for duplicates
+## Take it out, update, repair
 
-Run `bash ~/himmel/scripts/install/scan-duplicates.sh <target-repo>` (read-only). Show its output to the user verbatim and change nothing without their OK. It flags doubled hooks and plugins and pre-1.1.3 leftovers.
+- Take out: `himmelctl projects` lists your projects. In the first, `himmelctl uninstall --dry-run`, then `himmelctl uninstall`. That removes the command too, so in every other project: `node ~/himmel/scripts/himmelctl/bin.js uninstall`. Run it in your own terminal: it asks before it goes on. Your notes, the download and a few settings stay; the page says how to remove them. [Steps](https://raw.githubusercontent.com/yotamleo-org/Himmel/main/docs/setup/uninstall.md)
+- Update: `himmelctl update`, then refresh each project. It also updates the Claude Code and Codex programs and himmel's settings in your home folder. [Steps](https://raw.githubusercontent.com/yotamleo-org/Himmel/main/docs/setup/update.md)
+- Something is wrong: `himmelctl status` shows it, `himmelctl ensure` repairs. [Messages and what to do](https://raw.githubusercontent.com/yotamleo-org/Himmel/main/docs/troubleshooting.md)
 
-## Lifecycle verbs
+## Cost and data
 
-`/himmel-doctor` (read-only health report; `--fix` repairs the node wiring), `/himmel-ops:himmel-update` (harness `git pull` plus marketplace re-sync; Claude Code's `autoUpdate` does **not** deliver himmel), `node ~/himmel/scripts/himmelctl/bin.js ensure` (reconcile a drifted install) and `uninstall`, `/luna-upgrade` (upgrade a companion vault). All paths: [docs/setup/updating.md](docs/setup/updating.md).
+- himmel is free (MIT). It sells nothing and has no account or server of its own. Your agents run on the plans or keys you already have.
+- It uses more of your plan than one agent alone: a chief, several workers, and a second model that reads each change. Lower it with fewer workers, or `himmel.codeReview` set to `off`. There is no fixed price per change. [Usage and cost](https://raw.githubusercontent.com/yotamleo-org/Himmel/main/docs/token-economy.md)
+- Your code goes where your agents already send it. With the cross-family review, the maker of the second model also sees the change; CodeRabbit sees it only if you use it yourself. Notes and search stay on your computer; what an agent reads from them goes to its maker.
 
-## Enforcement
+## Results so far
 
-Structural, not prose: Claude Code PreToolUse/PostToolUse hooks plus `pre-commit` / `commit-msg` / `pre-push` git gates. **Any hook list in a document is a dated snapshot that drifts; the live inventory is** `.claude/settings.json` and `.pre-commit-config.yaml`. [docs/configuration.md](docs/configuration.md) snapshots each gate's class (HARD / auth-gated / warn-only) and off-switch. Off switches are session env vars set in the *launching* shell, never a per-call prefix.
+Counted in himmel's own repository for 26 December 2026 to 1 January 2027: 1,566 pull requests merged into main, more than half of them repairs. 95 of 100 code changes (1,186 of 1,250) also changed a test. The checks on a pull request took about 25 minutes from 16 to 23 December and about 6 on 31 December and 1 January (middle value of runs green at the first try), because now only the tests a change can reach run there; all tests run after the merge. Some faults are found late: from 28 December to 1 January 47 of 1,176 merges broke a test on main, and 61 of the last 100 full runs there were red. This is one project of its maker, not a promise for yours. No comparison with other tools has been measured.
 
-Graph-extraction data egress is fenced by `scripts/guardrails/egress-matrix.json`.
+## Extras, all optional
 
-## Guide map
+- Luna, the second brain: after a T3 Code session of a minute or more, with any agent, a note with the last summary, the changed files and the end of the conversation lands in a Markdown folder you name. [Luna](https://raw.githubusercontent.com/yotamleo-org/Himmel/main/docs/luna/README.md)
+- A reviewer of your own: an agent file or skill and any model. [How](https://raw.githubusercontent.com/yotamleo-org/Himmel/main/docs/guide/lead-and-worker.md)
+- CodeRabbit: if switched on, its open findings hold the merge.
+- Local pages: `himmelctl ui` shows settings, status and recorded token use. Two more, for running himmel itself, are `board.mjs` and `tracker.py`. [The pages](https://raw.githubusercontent.com/yotamleo-org/Himmel/main/docs/ui.md)
+- Control from a phone: coming soon, not there yet.
 
-- [README.md](README.md) — human overview; the published [docs site](https://yotamleo-org.github.io/Himmel/) and [adoption trail](https://yotamleo-org.github.io/Himmel/adoption-trail.html) are its front door. <!-- env-literal-ok: published docs site -->
-- [glossary](docs/glossary.md) · [stuck playbook](marketplace/plugins/himmel-ops/skills/stuck-playbook/SKILL.md) · [contributing](docs/contributing.md).
-- [docs/getting-started.md](docs/getting-started.md) — first steps: install to first reviewed change.
-- [docs/daily-loop.md](docs/daily-loop.md) — one full loop, worktree to handover, each gate explained where it fires.
-- [docs/architecture.md](docs/architecture.md) · [docs/system-design.md](docs/system-design.md) — the diagrams and the design narrative.
-- [docs/handover/afk-mode.md](docs/handover/afk-mode.md) — unattended end-to-end execution of a scoped ticket.
-- [docs/commands-catalog.md](docs/commands-catalog.md) · [docs/tooling-catalog.md](docs/tooling-catalog.md) — the slash commands, and every tool/script/plugin in use.
-- [docs/ui.md](docs/ui.md) — the UI surfaces: the `himmelctl ui` config UI (needs bun), the chief board (`board.mjs`), the roadmap tracker (`tracker.py`).
-- [docs/setup/new-machine.md](docs/setup/new-machine.md) — fresh-machine setup and the contributor path.
-- [.env.example](.env.example) — every operator flag, grouped by how it reaches code.
-- [marketplace/plugins/handover/README.md](marketplace/plugins/handover/README.md) — cross-session handover state.
-- [docs/himmelctl.md](docs/himmelctl.md) · [docs/cadences.md](docs/cadences.md) — `himmelctl` verbs and recurring jobs.
-- [marketplace/plugins/himmel-guard/README.md](marketplace/plugins/himmel-guard/README.md) · [marketplace/plugins/shadcn-mcp/README.md](marketplace/plugins/shadcn-mcp/README.md) · [marketplace/plugins/higgsfield-prompting/README.md](marketplace/plugins/higgsfield-prompting/README.md) · [marketplace/plugins/luna-mcp/README.md](marketplace/plugins/luna-mcp/README.md) — plugins.
-- [docs/telegram-bridge.md](docs/telegram-bridge.md) · [docs/launchers.md](docs/launchers.md) — optional remote control and alternate-model launchers.
-- [docs/README.md](docs/README.md) — the full docs map. [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) — license attribution.
+## How it compares
+
+- **Claude Code, Codex, Gemini, Grok Build alone:** himmel does not replace them; they do the work. It adds the split into parts, the worktrees, the review by another model and checks that do not depend on the agent remembering a rule.
+- **T3 Code:** the app in which the agents run. himmel is a workflow on top of it and needs it. They are separate projects.
+- **A rules file (`CLAUDE.md`, `AGENTS.md`):** a model can forget or ignore it in a long session. himmel uses such files too, but the rules that matter most are programs that refuse.
+- **CI, CodeRabbit:** they look after the upload. himmel also checks before it, and works with both.
+- **A hosted coding agent:** himmel runs on your computer with the agents you choose, and you keep the merge.
+
+## More
+
+[All docs](https://raw.githubusercontent.com/yotamleo-org/Himmel/main/docs/README.md) · [the daily loop](https://raw.githubusercontent.com/yotamleo-org/Himmel/main/docs/daily-loop.md) · [settings](https://raw.githubusercontent.com/yotamleo-org/Himmel/main/docs/configuration.md) · [design](https://raw.githubusercontent.com/yotamleo-org/Himmel/main/docs/system-design.md) · [contributing](https://raw.githubusercontent.com/yotamleo-org/Himmel/main/docs/contributing.md) · [license notices](https://raw.githubusercontent.com/yotamleo-org/Himmel/main/THIRD-PARTY-NOTICES.md)
+
+Written anew on 2 January 2027.
