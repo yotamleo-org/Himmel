@@ -12,7 +12,7 @@ kit=scripts/handover/chief-kit
 for p in judge-desk.sh judge-queue.sh test-judge-desk.sh test-judge-queue.sh fixtures/judge-desk fixtures/judge-queue; do
     [ ! -e "$kit/$p" ] || { echo "still present: $p"; fail "a part of the judge desk is still there"; }
 done
-hits="$(grep -rnE '(^|[^_])judge-(desk|queue)\.sh' docs/handover marketplace/plugins/himmel-ops scripts/ci/final-check-scans.txt scripts/ci/suite-durations.tsv "$kit" scripts/evidence/drivers/himmel/13897.sh)"
+hits="$(grep -rnE '(^|[^_])judge-(desk|queue)\.sh' docs/handover marketplace/plugins/himmel-ops scripts/ci/final-check-scans.txt scripts/ci/suite-durations.tsv scripts/models/fixed-model-names.tsv "$kit" scripts/evidence/drivers/himmel/13897.sh)"
 case $? in
     0) printf '%s\n' "$hits" | cut -c1-200; fail "a live file still names the judge desk's programs" ;;
     1) ;;
@@ -28,8 +28,9 @@ root="$(pwd -P)"
 ev="$D/scratch/claude-$(id -u)"
 (umask 077; mkdir -p "$D/home" "$D/root" "$ev") || fail "no fixture folders"
 unset HIMMEL_BUCKET_DIR HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_JUDGE HIMMEL_CONSOLE_JUDGE_NOVERDICT HIMMEL_CONSOLE_JUDGE_QID HIMMEL_CONSOLE_RELAY
-export HOME="$D/home" HANDOVER_DIR="$D/root" USER_SLUG=tester HIMMEL_SECRETS_KEYRING=off HIMMEL_TMP_ROOT="$D/scratch"
-export HIMMEL_VERDICT_MODEL=claude-opus-5-6 HIMMEL_VERDICT_EFFORT=high HIMMEL_CEILINGS_LEDGER="$D/none.tsv"
+export HOME="$D/home" HANDOVER_DIR="$D/root" USER_SLUG=tester HIMMEL_TMP_ROOT="$D/scratch"
+export HIMMEL_VERDICT_MODEL="claude-sonnet-5-6" HIMMEL_VERDICT_EFFORT="high"
+export HIMMEL_CEILINGS_LEDGER="$D/none.tsv"
 scope="$(. scripts/lib/go-gate.sh && go_verdict_scope "$root")" || fail "the verdict folder cannot be worked out"
 mkdir -p "$D/root/$scope/judge-desk" || fail "no fixture folders"
 echo desk-session > "$D/root/$scope/judge-desk/sessions"
