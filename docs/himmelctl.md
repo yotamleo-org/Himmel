@@ -136,6 +136,8 @@ himmelctl config set <path> <value>
 himmelctl config help
 himmelctl config list [<prefix>] [--json]
 himmelctl config reset <path> [--yes]
+himmelctl config history [--json]
+himmelctl config put-back <id> [--yes] [--dry-run]
 ```
 
 The accepted value depends on the path:
@@ -158,6 +160,14 @@ The accepted value depends on the path:
 Every path except `lanes.<id>` and `hooks.plugin.<name>` writes
 `~/.himmel/himmel.conf`, or `himmel.conf.local` when that file already sets the
 key.
+
+`config history` lists the settings that were changed, the newest first: the time, the setting, its old and new
+value, whether it counts for this computer or for one project, and whether it came from the page or from
+`himmelctl config`. A key or password stands there only as `saved`, `replaced` or `removed`. The list is the file
+`~/.himmel/state/settings-history.jsonl`; only you can read it, it never leaves this computer, and the oldest lines go
+once it is larger than half a megabyte. `config put-back <id>` shows the old value of one line, asks (`--yes`
+skips the question), and writes it again, which is a new line in the history; a protected setting asks for the same permission as `config set`. The plugin switches
+(`hooks.plugin.<name>`) belong to Claude Code and are not in the list, and neither is a change you make in the files yourself.
 
 `hooks.improveOnSubmit` is a launching-shell env var, not settable here, and
 `config get` does not report hook state (exit 2).

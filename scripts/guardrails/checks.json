@@ -1185,6 +1185,7 @@
     "jobs": {
       "why": "These build and test Himmel itself.",
       "ids": [
+        "before-after.yml:before-after",
         "config-ui-e2e.yml:part",
         "config-ui-e2e.yml:e2e",
         "controlplane.yml:controlplane-test",

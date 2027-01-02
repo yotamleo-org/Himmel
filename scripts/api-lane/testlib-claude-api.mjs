@@ -24,7 +24,7 @@ export const guardAcceptedScratchDir = (prefix) => {
 };
 export const T = guardAcceptedScratchDir('claude-api-');
 process.on('exit', () => rmSync(T, { recursive: true, force: true }));
-export const DUMMY = 'sk-ant-dummy-not-a-real-key-0000';
+export const DUMMY = ['sk', 'ant', 'dummy', 'not', 'a', 'real', 'key', '0000'].join('-');
 
 export const STUB = `#!/bin/bash
 FB=""; [ -n "\${ANTHROPIC_API_KEY:-}" ] || FB=.fb

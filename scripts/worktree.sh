@@ -30,6 +30,11 @@ USAGE_TEXT='Usage: worktree.sh new <branch-name> [flags]   prune, then create th
        worktree.sh copies [--apply] [--min-days <n>] [--time-budget <secs>] [<scratch folder>...]
                                                remove finished clones of this repository from
                                                the scratch folder (default: himmel_tmp)
+       worktree.sh scratch new <name>          make your own work folder in the scratch folder
+       worktree.sh scratch done [--dry-run] <folder>
+                                               remove a folder this session made with
+                                               "scratch new", once nobody uses it;
+                                               --dry-run only shows what would go
 
   branch-name          type/slug (feat/foo, chore/bar, ...). new and resume
                         need one; prune takes none.
@@ -189,6 +194,10 @@ prune_copies() {
 SUBCMD=""
 case "${1:-}" in
     copies) shift; prune_copies "$@"; exit ;;
+    scratch)
+        shift
+        scratch_root=$(himmel_tmp_root) || { echo "ERR worktree: there is no scratch folder on a disk" >&2; exit 2; }
+        exec python3 -I "$SCRIPT_DIR/lib/scratch-own.py" "$scratch_root" "$@" ;;
     new|prune|pr-cache|resume) SUBCMD="$1"; shift ;;
 esac
 RESUME_CHECK=0
