@@ -1360,7 +1360,7 @@ awk '
     step && /^        run: \|$/ { body = 1; next }
     body && !/^          / { exit }
     body { print substr($0, 11) }
-' "$REPO_ROOT/.github/workflows/ci.yml" > "$WS/leak-pr-step.sh"
+' "$REPO_ROOT/.github/workflows/pr.yml" > "$WS/leak-pr-step.sh"
 ci_out=$(cd "$r" && RUNNER_TEMP="$WS" HIMMEL_LEAK_DENYLIST="$WS/no-such-denylist.txt" bash "$WS/leak-pr-step.sh" 2>&1)
 ci_rc=$?
 if [ "$ci_rc" -eq 1 ] && grepq "$ci_out" -Fx 'leak-classes scope: files' &&
