@@ -608,7 +608,7 @@ What is off is neither saved nor fetched, and the bot's answer and the nightly r
 
 ## Your own form for a note
 
-Put a file `.clip-template.md` at the top of the vault, and each link you send to the bot is saved in that form:
+Put a file `.clip-template.md` at the top of the vault, and each link you send to the bot is saved in that form. A message without a link, and a post on X that could not be read whole at once, keep the usual form, so nothing is lost:
 
 ```markdown
 # {{title}}

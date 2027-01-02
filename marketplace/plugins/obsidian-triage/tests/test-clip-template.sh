@@ -20,7 +20,9 @@ export HOME="$tmp/home" XDG_STATE_HOME="$tmp/xdg" HARVEST_SCRAPE_DENY=all TELEGR
 mkdir -p "$HOME"
 cat > "$tmp/fetch.mjs" <<'EOF'
 const json = (o) => new Response(JSON.stringify(o), { headers: { "content-type": "application/json" } });
-globalThis.fetch = async (url) => String(url).includes("/thread/")
+globalThis.fetch = async (url) => String(url).includes("/999")
+  ? new Response("down", { status: 500 })
+  : String(url).includes("/thread/")
   ? json({ code: 200, thread: [], status: null })
   : json({ code: 200, tweet: { text: "Signed webhooks arrive in March, and {{why}} is only a word here.", author: { name: "Pay", screen_name: "paylane" } } });
 EOF
@@ -50,6 +52,12 @@ assert "nothing stands behind the form" no "$(has "## Source" "$(body "$note")")
 before="$(cat "$V"/Clippings/*.md | cksum)"
 night="$(node "$TOOLS/fxtwitter-enrich.mjs" --vault "$V" 2>&1; python3 -IB "$TOOLS/harvest-clip-body-batch.py" "$V" 2>&1)"
 assert "the nightly run leaves the notes as they are" "$before yes" "$(cat "$V"/Clippings/*.md | cksum) $(has "your own form" "$night")"
+
+vault usual; printf '{{title}}\n{{link}}\n{{text}}\n' > "$V/.clip-template.md"
+send 5 "$(printf 'A thought\nand its second line')"
+assert "a message without a link keeps all its words" "yes " "$(has "and its second line" "$(body "$note")") $(value "$note" clip_form)"
+send 6 https://x.com/paylane/status/999
+assert "a post that could not be read stays open for the nightly run" "yes " "$(has "## Source" "$(body "$note")") $(value "$note" clip_form)"
 
 for bad in 'See {{titel}}' ''; do
   vault bad; printf '%s' "$bad" > "$V/.clip-template.md"

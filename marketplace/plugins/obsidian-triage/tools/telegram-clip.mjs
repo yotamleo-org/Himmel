@@ -276,10 +276,13 @@ async function main() {
   queueClipNote(dest);
   process.stdout.write(`✓ telegram-clip: wrote Clippings/${fname} (type=${type}, source=${source || "none"})\n`);
 
+  let complete = source !== null;
   if (type === "tweet") {
+    complete = false;
     try {
       const { processClip } = await import("./fxtwitter-enrich.mjs");
       const res = await processClip(dest, vault, false, { skipRateLimit: true });
+      complete = res?.glyph === "v" && !/^needs_thread:\s*true\s*$/m.test(frontmatterOf(readFileSync(dest, "utf8")));
       if (res && (res.glyph === "x" || res.glyph === "~")) {
         process.stderr.write(`telegram-clip: WARN inline enrich incomplete (clip kept as stub): ${res.message}\n`);
       }
@@ -287,7 +290,7 @@ async function main() {
       process.stderr.write(`telegram-clip: WARN inline enrich skipped (clip kept as stub): ${e.message}\n`);
     }
   }
-  if (template) {
+  if (template && complete) {
     try {
       if (!applyTemplate(dest, template, { link: source, sent: text, date: TODAY })) throw new Error("the note was changed meanwhile");
       queueClipNote(dest);
