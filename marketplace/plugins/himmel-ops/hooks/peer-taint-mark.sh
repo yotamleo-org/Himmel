@@ -40,7 +40,7 @@ KEY="$C/hmac.key"
 [ -f "$KEY" ] || exit 0
 if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "peer-taint-mark.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 
-if ! sid=$(jq -r '.session_id // "" | if type == "string" then . else error("type") end' <<<"$input" 2>/dev/null); then # swallow-ok: a failed read exits 2 below
+if ! sid=$(jq -r '.session_id // "" | if type == "string" then . else error("type") end' <<<"$input" 2>/dev/null); then
     echo "peer-taint-mark: unreadable hook input" >&2
     exit 2
 fi
