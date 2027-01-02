@@ -191,9 +191,12 @@ for APPLE in "" "$work/gone"; do
     if [ "$rc" -ne 1 ] || ! grep -qF 'Nothing was installed. Install git (xcode-select --install), and python3 (brew install python3);' <<<"$out"; then fail "$label: want the stop, got $rc: $out"; fi
     not_called "$label"
   done
-  rc=0; out=$(PATH="$mac_path:$work/tools:$bare" HOME="$work/bare-home" CLAUDE_CONFIG_DIR="" without_apple bash "$repo_root/scripts/adopt.sh" --profile core --scope project --target "$work/adopter" 2>&1 </dev/null) || rc=$?
-  if [ "$rc" -ne 1 ] || ! grep -qF 'missing required tools: git python3' <<<"$out" || ! grep -qF 'xcode-select --install' <<<"$out"; then fail "adopt.sh on a Mac without Apple's tools: want the stop, got $rc: $out"; fi
-  not_called "adopt.sh on a Mac without Apple's tools"
+  for hooks in "" --only-hooks; do
+    label="adopt.sh $hooks on a Mac without Apple's tools"
+    rc=0; out=$(PATH="$mac_path:$work/tools:$bare" HOME="$work/bare-home" CLAUDE_CONFIG_DIR="" without_apple bash "$repo_root/scripts/adopt.sh" --profile core --scope project --target "$work/adopter" ${hooks:+"$hooks"} 2>&1 </dev/null) || rc=$?
+    if [ "$rc" -ne 1 ] || ! grep -qF 'missing required tools: git' <<<"$out" || ! grep -qF 'xcode-select --install' <<<"$out"; then fail "$label: want the stop, got $rc: $out"; fi
+    not_called "$label"
+  done
 done
 echo "ok: on a Mac without Apple's tools git and python3 are named and not started"
 APPLE=$work/apple NODE_OPTIONS="-r $work/darwin.js" goes_on "a Mac with Apple's tools" "$mac_path"

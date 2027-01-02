@@ -536,9 +536,9 @@ wire_merge_gate() {
     || echo "  warning: merge-gate provenance record failed (the hook is wired; uninstall will keep it)" >&2
 }
 
-require_tools() {
+require_commands() {
   local missing=() t
-  for t in bash git jq python3; do
+  for t in "$@"; do
     preflight_have "$t" || missing+=("$t")
   done
   if [[ ${#missing[@]} -gt 0 ]]; then
@@ -547,6 +547,10 @@ require_tools() {
     echo "  see $HIMMEL_ROOT/docs/setup/new-machine.md (Required environment)" >&2
     exit 1
   fi
+}
+
+require_tools() {
+  require_commands bash git jq python3
   if ! command -v claude >/dev/null 2>&1; then
     CLAUDE_AVAILABLE=0
     echo "WARN: 'claude' not found — installing the harness-agnostic core only;" >&2
@@ -2291,6 +2295,7 @@ if [[ $REPAIR_MATCHERS -eq 1 ]]; then
   exit 0
 fi
 if [[ $ONLY_HOOKS -eq 1 ]]; then
+  require_commands git
   install_precommit_hooks || exit $?
   copy_refused_exit
   echo "──── Done ────"
