@@ -136,7 +136,6 @@ _Generated from `marketplace/.claude-plugin/marketplace.json`, `scripts/lanes/pl
 | `builder-visual` | Builder.io skills: all upstream skills load, including visual-plan and visual-recap. strict:true because upstream ships a plugin.json: strict:false plus a marketplace skills list is a manifest conflict that loads nothing. | `BuilderIO/skills` sha `19f45ceeab` | ON-DEMAND | `creative`, `design`, `design-diagram` |
 | `cook` | Cook Loop: long autonomous iteration of a visual build against reference images with a quality bar (single root SKILL.md, one local node script, no network). | `Leonxlnx/cook` sha `b23cac6fd9` | ON-DEMAND | `creative`, `design` |
 | `design-dna` | Design-DNA extraction from reference URLs/screenshots (local node scripts). | `zanwei/design-dna` sha `593e39bc9e` | ON-DEMAND | `design-reference` |
-| `design-md` | Hermes-bundled design skill design-md: author, lint and export Google's DESIGN.md token spec (the spec is Apache-2.0, google-labs-code/design.md; the skill is Hermes-authored MIT). | `NousResearch/hermes-agent` tag `v2026.9.24`, path `skills/creative/design-md` | ON-DEMAND | `design-reference` |
 | `diagram-design` | Diagram design skill + 5 slash commands (upstream plugin manifest). | `cathrynlavery/diagram-design` sha `d11bed3ec1` | ON-DEMAND | `creative`, `design-diagram` |
 | `domain-modeling` | One skill from mattpocock/skills, pinned at 49dd158d1076134a641b33efb035946536778336 (domain-modeling: keep docs/glossary.md to one definition per term). | in this repo: `marketplace/plugins/domain-modeling/` | ON-DEMAND | `creative`, `design` |
 | `emilkowalski-skills` | Emil Kowalski's design-engineering and animation skills: all 18 upstream skills load (the web ones, including improve-animations, plus animate-expo, mobile-native, write-swift; a marketplace skills list cannot exclude any). | `emilkowalski/skills` sha `68bb9f8d35` | ON-DEMAND | `creative`, `design-motion` |
@@ -145,7 +144,6 @@ _Generated from `marketplace/.claude-plugin/marketplace.json`, `scripts/lanes/pl
 | `gsap-skills` | Official GreenSock GSAP skills (core, timeline, ScrollTrigger, plugins, utils, react, frameworks, performance). strict:true because upstream ships a plugin.json (strict:false plus a marketplace skills list is a manifest conflict that loads nothing). | `greensock/gsap-skills` sha `aed9cfd327` | ON-DEMAND | `creative`, `design-motion` |
 | `hallmark` | Hallmark design skill (90 MB clone). | `Nutlope/hallmark` sha `04977e15f3` | ON-DEMAND | `design-trial` |
 | `handover` | Handover tracking system — manages epics, tasks, standalones, and session handovers | in this repo: `marketplace/plugins/handover/` | ALWAYS (floor) | all |
-| `hermes-artifact-design` | Hermes-bundled design skill claude-design: one-off HTML design artifacts (landing, deck, prototype) in CLI/API mode, by BadTechBandit. | `NousResearch/hermes-agent` tag `v2026.9.24`, path `skills/creative/claude-design` | ON-DEMAND | `design-reference` |
 | `higgsfield-prompting` | Himmel-authored Higgsfield general and per-model prompting guide (Seedance, Kling, MAGI-2, HappyWan/Wan, Cinema Studio/Soul, Nano Banana, Veo, Grok, FLUX, Seedream). | in this repo: `marketplace/plugins/higgsfield-prompting/` | ON-DEMAND | `creative`, `design-imagegen` |
 | `higgsfield-skills` | Higgsfield image and video generation skills; they drive the `higgsfield` CLI through Bash (the operator installs the CLI and signs in: `bash scripts/machine-setup/install-higgsfield.sh`, `higgsfield auth login`); the skills' own `curl \| sh` CLI bootstrap is unpinned and must never be run, install only by that script. | `higgsfield-ai/skills` sha `2700040207` | ON-DEMAND | `creative`, `design-imagegen` |
 | `himmel-guard` | Standalone himmel safety guards, installable with no himmel checkout. | in this repo: `marketplace/plugins/himmel-guard/` | ON-DEMAND | none |
@@ -159,7 +157,6 @@ _Generated from `marketplace/.claude-plugin/marketplace.json`, `scripts/lanes/pl
 | `obsidian-triage` | Autonomous triage + cross-clip synthesis for Obsidian Web Clipper output. | in this repo: `marketplace/plugins/obsidian-triage/` | ON-DEMAND | `lane-content`, `telegram` |
 | `plannotator-effective-html` | Effective HTML annotation/plugin tooling. | `plannotator/effective-html` sha `f285e00857` | ON-DEMAND | `creative`, `design` |
 | `platform-design-skills` | Platform design guidelines skills (all 8 upstream platforms load; a marketplace skills list cannot subset them). | `ehmo/platform-design-skills` sha `571fd52e2d` | ON-DEMAND | `design-a11y` |
-| `popular-web-designs` | Hermes-bundled design skill popular-web-designs: 54 brand design systems (Stripe, Linear, Vercel, ...) as HTML/CSS, templates sourced from VoltAgent/awesome-design-md (MIT). | `NousResearch/hermes-agent` tag `v2026.9.24`, path `skills/creative/popular-web-designs` | ON-DEMAND | `design-reference` |
 | `pstack` | Thirteen opt-in skills from cursor/plugins pstack, including /reframe, /sharpen, /statechart, /create-formal-verification-skill and /maintain-formal-verification-skill. | in this repo: `marketplace/plugins/pstack/` | ON-DEMAND | `user` |
 | `qmd` | Local markdown search plugin re-pointed at a SHARED HTTP MCP server (http://localhost:8181/mcp) instead of a per-session stdio server, so every Claude session addresses ONE qmd index runtime. | in this repo: `marketplace/plugins/qmd/` | ALWAYS (floor) | all |
 | `shadcn-mcp` | shadcn/ui registry MCP server for the design profile. | in this repo: `marketplace/plugins/shadcn-mcp/` | ON-DEMAND | `creative`, `design` |
@@ -174,7 +171,7 @@ Evaluated for the design kit and NOT added (static review only: the
 usage POC was not run, because external code runs VM-first and no VM was free):
 `alchaincyf/huashu-design` v3.0.0 (MIT; Chinese-language skill, HTML prototypes,
 decks and MP4/GIF/PPTX export that need Playwright, pptxgenjs and sharp installed;
-overlaps `impeccable`, `frontend-design` and `hermes-artifact-design`) and
+overlaps `impeccable` and `frontend-design`) and
 `alchaincyf/huashu-motion` v0.3.1 (MIT; motion-graphics skill whose `bin/om` runs
 the repo's own `cli/om.js`, needs Node 22, Chrome and ffmpeg, bundles GSAP under its
 no-charge licence, one unlicensed cartoon likeness, macOS-tested only; a `git-subdir`

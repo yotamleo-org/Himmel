@@ -288,6 +288,32 @@ bus_case() {
 }
 bus_removals() { grep 'uninstall\|marketplace remove' "$1/calls.log"; }
 
+echo "== the three design guides: gone while switched off, asked when switched on =="
+for _name in popular-web-designs design-md hermes-artifact-design; do
+    _spec="$_name@himmel"
+    for _on in false true list; do
+        d="$TMP/$_name-$_on"; make_claude "$d" "$_spec"$'\nmine@himmel'
+        _row="$_on"
+        [ "$_on" != list ] || { _row=false; printf '[{"id":"%s","scope":"user","enabled":true}]\n' "$_spec" > "$d/list.json"; }
+        printf '{"enabledPlugins":{"%s":%s,"mine@himmel":true}}\n' "$_spec" "$_row" > "$d/settings.json"
+        cp "$d/settings.json" "$d/before"
+        out="$(HIMMEL_UPDATE_CLAUDE_BIN="$d/claude" CLAUDE_USER_SETTINGS="$d/settings.json" HIMMEL_RETIRED_PLUGIN_ASSUME_TTY=1 bash "$SCRIPT" <<< '' 2>&1)"; rc=$?
+        _calls="$(grep 'uninstall\|marketplace remove' "$d/calls.log")"
+        if [ "$_on" = false ]; then
+            if [ "$rc" -eq 0 ] && [ "$_calls" = "plugin uninstall --scope user $_spec" ] && ! grepq "$out" 'Remove now?' \
+                && ! grepq "$out" 'message log' && [ "$(jq -c . "$d/settings.json")" = '{"enabledPlugins":{"mine@himmel":true}}' ]; then
+                pass "$_spec off -> only that plugin and its settings row go"
+            else
+                fail "$_spec off -> rc=$rc, out: $out; calls: $_calls; settings: $(cat "$d/settings.json")"
+            fi
+        elif [ "$rc" -eq 0 ] && grepq "$out" -F '[y/N]' && ! grepq "$out" 'Obsidian' && [ -z "$_calls" ] && cmp -s "$d/before" "$d/settings.json"; then
+            pass "$_spec on ($_on) -> asked and kept"
+        else
+            fail "$_spec on ($_on) -> rc=$rc, out: $out; calls: $_calls"
+        fi
+    done
+done
+
 echo "== himmel-bus@himmel: removed without a terminal and without a question =="
 for _arg in '' --obsidian-only; do
     d="$TMP/bus-gone$_arg"

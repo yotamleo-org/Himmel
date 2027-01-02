@@ -70,9 +70,6 @@
     "anydesign": "native @ v0.6.0",
     "frontend-slides": "native @ v2.1.0",
     "motion-lexicon": "native @ v6.0.0",
-    "ai-image-prompts": "native @ db76a5f7",
-    "popular-web-designs": "native @ v2026.9.24",
-    "design-md": "native @ v2026.9.24",
-    "hermes-artifact-design": "native @ v2026.9.24"
+    "ai-image-prompts": "native @ db76a5f7"
   }
 }

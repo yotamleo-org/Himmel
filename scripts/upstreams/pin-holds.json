@@ -5,9 +5,6 @@
     "ubuntu": "a release jump is a deliberate Dockerfile change"
   },
   "holds": [
-    {"eco": "plugin", "key": "popular-web-designs", "current": "v2026.9.24", "latest_reviewed": "v0.23.4", "reason": "upstream switched tag streams from date tags to semver, and the skill content changed since the pin (ad5e44daa, 183b5ddd5), so a bump needs a content review", "release": "content-review"},
-    {"eco": "plugin", "key": "design-md", "current": "v2026.9.24", "latest_reviewed": "v0.23.4", "reason": "upstream switched tag streams from date tags to semver, and 183b5ddd5 moved skills/creative/design-md to optional-skills/creative/design-md, so a bump needs a path change and a content review", "release": "content-review"},
-    {"eco": "plugin", "key": "hermes-artifact-design", "current": "v2026.9.24", "latest_reviewed": "v0.23.4", "reason": "upstream switched tag streams from date tags to semver, and 183b5ddd5 changed skills/creative/claude-design, so a bump needs a content review", "release": "content-review"},
     {"eco": "npm", "key": "@interfere/landmines", "current": "0.1.1", "latest_reviewed": "0.5.0", "reason": "every release from 0.2.0 to 0.5.0 ships no dist/testing.mjs, which scripts/lint/check-test-honesty.sh resolves; the bump needs that gate rewritten", "release": "gate-adapt"},
     {"eco": "plugin", "key": "motion-lexicon", "current": "v6.0.0", "latest_reviewed": "v8.13.0", "reason": "upstream rebranded to Motionboard and the new SKILL.md runs npx, npm install and remote fetches, so a bump needs a content review", "release": "content-review"},
     {"eco": "plugin", "key": "coderabbit", "current": "ccdf8e7ddf54988b559377586f6591b077bf94a8", "latest_reviewed": "e021108f605c30133b8700cdb53cc79aa1838555", "reason": "the new head adds a connection to a hosted service with write, review and setup scopes", "release": "operator"},

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# remove-retired-plugin.sh — remove himmel-bus@himmel, and offer to remove the other plugins himmel once installed and no longer ships.
+# remove-retired-plugin.sh — remove the retired plugins nobody has switched on, and offer to remove the other plugins himmel once installed and no longer ships.
 # Usage: bash remove-retired-plugin.sh [--advisory-only | --obsidian-only]
 set -uo pipefail
 # shellcheck source=scripts/lib/settings-write.sh
@@ -62,7 +62,7 @@ offer() {
     if [ -n "$MARKETPLACE" ]; then
         echo "    himmel recommends removing it."
     else
-        echo "    it gets no updates. You can keep it. Your Obsidian app and your vaults stay as they are."
+        echo "    it gets no updates. You can keep it.$3"
     fi
 
     if [ "$ADVISORY_ONLY" -eq 1 ] || [ "$interactive" -eq 0 ]; then
@@ -147,7 +147,7 @@ remove_own() {
     [ "$installed" = 1 ] || has_key || return 0
 
     echo ""
-    echo "==> retired plugin: $spec is no longer part of himmel, and nothing starts it"
+    echo "==> retired plugin: $spec is no longer part of himmel, and nothing uses it"
     if [ "$ADVISORY_ONLY" -eq 1 ]; then
         echo "    the next 'himmel update' removes it. To remove it yourself: claude plugin uninstall --scope user $spec"
         return 0
@@ -164,12 +164,26 @@ remove_own() {
     fi
     echo "    removed."
     case "$state" in /*) ;; *) state="$HOME/.local/state" ;; esac
-    [ ! -d "$state/himmel/bus" ] || echo "    its message log stays in $state/himmel/bus"
+    [ "$spec" != himmel-bus@himmel ] || [ ! -d "$state/himmel/bus" ] || echo "    its message log stays in $state/himmel/bus"
     return 0
 }
 
+remove_unless_on() {
+    if "$CLAUDE_BIN" plugin list --json 2>/dev/null \
+            | jq -e --arg s "$1" 'any(.[]; .id == $s and .scope == "user" and .enabled == true)' >/dev/null 2>&1 \
+        || jq -e --arg s "$1" '.enabledPlugins[$s] == true' "$SETTINGS" >/dev/null 2>&1; then
+        offer "$1" '' ''
+    else
+        remove_own "$1"
+    fi
+}
+
 remove_own himmel-bus@himmel
+for spec in popular-web-designs design-md hermes-artifact-design; do
+    remove_unless_on "$spec@himmel"
+done
 [ "${1:-}" = "--obsidian-only" ] || offer caveman@caveman caveman
-offer claude-obsidian@himmel ''
-offer obsidian-second-brain@himmel ''
+obsidian=' Your Obsidian app and your vaults stay as they are.'
+offer claude-obsidian@himmel '' "$obsidian"
+offer obsidian-second-brain@himmel '' "$obsidian"
 exit 0
