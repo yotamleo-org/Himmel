@@ -347,7 +347,7 @@ START="$(cd "$(dirname "$0")" && pwd)"
 . "$START/../lib/pages.sh"
 cat "$PAGES/handed.md"
 copy=$(mktemp -d -t copy.XXXXXX) || exit 1
-echo > "$copy/three.md"
+echo > "$copy/c.txt"
 TEXT
 cat > "$reads/scripts/t/test-beside.sh" << 'TEXT'
 TOOL="$(cd "$(dirname "$0")/.." && pwd)/lib/where.sh"
