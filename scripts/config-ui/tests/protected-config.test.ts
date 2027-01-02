@@ -102,11 +102,6 @@ test("a setting that asks for a yes is explained first, and removing it asks not
     expect((await b.save({ ...change, confirmed: true })).status).toBe(200);
     expect((await b.save({ ...change, value: null, seen: 2 })).status).toBe(200);
   } finally { undo(); }
-  const undoGroup = asksFirst("policy.limits");
-  try {
-    const r = await b.save({ ...change, seen: null });
-    expect({ status: r.status, confirm: (await r.json()).confirm }).toEqual({ status: 428, confirm: [{ path: "policy.limits", explanation: "what policy.limits opens" }] });
-  } finally { undoGroup(); }
 });
 
 test("the yes is asked also when the change comes through the section above, and only true is a yes", async () => {
@@ -117,6 +112,15 @@ test("the yes is asked also when the change comes through the section above, and
     expect(bytes()).toBe(before);
     expect((await b.save({ ...change, confirmed: true })).status).toBe(200);
     expect(doc().telegram.project).toBe("/work/shop");
+  } finally { undo(); }
+});
+
+test("the yes is asked also when the whole group is marked and one setting in it changes", async () => {
+  const b = boot(), before = bytes(), undo = asksFirst("policy.limits");
+  try {
+    const r = await b.save({ path: PATH, value: 2, seen: 3, password: b.password });
+    expect({ status: r.status, confirm: (await r.json()).confirm }).toEqual({ status: 428, confirm: [{ path: "policy.limits", explanation: "what policy.limits opens" }] });
+    expect(bytes()).toBe(before);
   } finally { undo(); }
 });
 
