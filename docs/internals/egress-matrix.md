@@ -413,6 +413,8 @@ For a change that a registered model covers, `scripts/cr/pr-check-offbox.sh` als
   the GLM lane are de-listed** for vault/handover egress (explicit `deny`), and stay
   `allow` on `himmel-code` only; no bulk pipelines over handover-state for any
   provider outside the six T3 harnesses above.
+- `jina` is refused for every corpus and purpose by one row; nothing of Himmel uses it. The row
+  stands before the `himmel-code` wildcard allow, which would open public code to it.
 - `openrouter` (US) is the remote qmd embedder and reranker (operator
   ruling 2026-10-15, blind A/B winner `qwen3-embedding-8b`
   plus `cohere/rerank-4-fast`): `embedding` and `rerank` only, via explicit

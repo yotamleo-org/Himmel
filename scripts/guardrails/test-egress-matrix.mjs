@@ -305,7 +305,9 @@ for (const c of ["luna-personal", "luna-clippings", "salus"]) {
     assert(evaluate(c, p, "inference").effective === "deny", `${c} x ${p} x inference must stay deny (only codex was ruled in)`);
 }
 
-assert(!m.providers.jina && !m.rules.some(r => r.provider === "jina"), "Jina is no provider and has no rule");
+assert(m.rules.filter(r => r.provider === "jina").length === 1, "Jina has one row only, the refusal");
+for (const c of Object.keys(m.corpora)) for (const u of purposes)
+  assert(evaluate(c, "jina", u).effective === "deny", `${c} x jina x ${u} must be refused`);
 const qmdOtherCorpora = ["operator-repos", "jira-mirror", "roadmap-plan", "skill-index"];
 for (const c of qmdOtherCorpora) assert(m.corpora[c], `corpus ${c} must be declared (qmd collection mapping)`);
 
