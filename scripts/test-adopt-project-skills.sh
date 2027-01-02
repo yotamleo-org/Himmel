@@ -60,7 +60,7 @@ if grep -q 'kept .agents/skills/chief/roles/judge.md: it is your own' "$X/adopt.
 found="$(cd "$X/home" && find . -path ./proj -prune -o -path '*/skills/*' -name '*.md' -print | grep -E '/(chief|lead|worker|reader|judge)/')"
 if [ -z "$found" ]; then ok "nothing is placed in the home folder"; else bad "in the home folder: $found"; fi
 open="$(git -C "$P" status --porcelain -- .claude/skills .agents/skills)"
-if [ -z "$open" ]; then ok "the install commit holds the new skill, and that the older ones are gone"; else bad "not committed: $open"; fi
+if [ "$open" = " M .claude/skills/reader/SKILL.md" ]; then ok "the install commit holds the new skill, and that the older ones are gone, and leaves the one the user changed to the user"; else bad "not committed: $open"; fi
 
 printf 'an older text\n<!-- placed by the Himmel install; a new install replaces this file -->\n' > "$P/.claude/skills/chief/SKILL.md"
 older_sum="$(sum_of .claude/skills/chief/SKILL.md)"
