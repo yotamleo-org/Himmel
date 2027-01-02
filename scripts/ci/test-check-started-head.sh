@@ -17,8 +17,11 @@ mkdir -p "$tmp/bin" "$tmp/p"
 cat > "$tmp/bin/gh" <<'GH'
 #!/bin/sh
 head=$(git rev-parse HEAD)
-[ -n "$ANSWERS" ] && [ "$*" = "api repos/o/r/compare/$head...main --jq .merge_base_commit.sha" ] || exit 1
+[ -n "$ANSWERS" ] && [ "$*" = "api repos/o/r/compare/$head...main --jq .merge_base_commit.sha, (.files | length), .files[].filename" ] || exit 1
 git merge-base "$head" main
+git diff --name-only "$head...main" > "$0.files"
+echo "${MANY:-$(grep -c . "$0.files")}"
+cat "$0.files"
 GH
 chmod +x "$tmp/bin/gh"
 g() { git -C "$tmp/p" -c user.name=t -c user.email=t@invalid "$@"; }
@@ -37,7 +40,16 @@ check "the robot's two files, joined onto main: the checks may run" "$(ask)" "0"
 check "GitHub does not answer: refused" "$(ask '')" "1"
 g switch -q main
 add other
-check "main went on meanwhile: the checks may run" "$(g switch -q robot; ask)" "0"
+g switch -q robot
+check "main went on meanwhile: the checks may run" "$(ask)" "0"
+check "main went on so far that the list of files is cut off: refused" "$(MANY=300 ask)" "1"
+for f in .github/workflows/pr.yml scripts/ci/check-phase-program.sh scripts/ci/check-started-head.sh scripts/himmel/build-phase-program.sh; do
+    g switch -q main
+    add "$f"
+    g switch -q robot
+    check "main has a newer $f: refused" "$(ask)" "1"
+    g update-ref refs/heads/main main~1
+done
 
 g switch -q -c more main
 add "${two[@]}" third
@@ -68,6 +80,8 @@ for started in pr.yml lockfile-release-age.yml; do
     check "$started can be started" "$(grep -c '^  workflow_dispatch:$' "$ROOT/.github/workflows/$started")" "1"
     check "the robot starts $started" "$(grep -c "gh workflow run $started --ref \"[$]BRANCH\"" "$ROOT/.github/workflows/phase-program.yml")" "1"
 done
+check "the robot proposes on the newest main" "$(grep -A1 'git fetch -q origin main$' "$ROOT/.github/workflows/phase-program.yml" | grep -c 'git switch -q -C "[$]BRANCH" FETCH_HEAD$')" "1"
+check "the robot proposes again after a newer check" "$(grep -c 'git diff --quiet "[$]tip^1" HEAD -- .github/workflows/pr.yml scripts/ci/check-phase-program.sh scripts/ci/check-started-head.sh scripts/himmel/build-phase-program.sh || rc=0' "$ROOT/.github/workflows/phase-program.yml")" "1"
 check "the robot may start workflows" "$(grep -c '^      actions: write$' "$ROOT/.github/workflows/phase-program.yml")" "1"
 
 [ "$fails" -eq 0 ] || { echo "$fails failed"; exit 1; }

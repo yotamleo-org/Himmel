@@ -8,8 +8,11 @@ die() { echo "started checks: $*" >&2; exit 1; }
 git rev-parse --verify --quiet 'HEAD^2^{commit}' > /dev/null || die "the head is no merge commit, so its last commit could hide the others"
 base=$(git rev-parse --verify --quiet 'HEAD^1^{commit}') || die "the first parent of the head is missing"
 head=$(git rev-parse HEAD) || die "no head"
-left=$(gh api "repos/$GITHUB_REPOSITORY/compare/$head...main" --jq .merge_base_commit.sha) || die "cannot ask where $head left main"
+answer=$(gh api "repos/$GITHUB_REPOSITORY/compare/$head...main" --jq '.merge_base_commit.sha, (.files | length), .files[].filename') || die "cannot ask where $head left main"
+{ read -r left; read -r many; newer=$(cat); } <<< "$answer"
 [ "$left" = "$base" ] || die "the head left main at $left, not at its first parent $base"
+[ "$many" -lt 300 ] || die "main is too far ahead of $base to see what changed"
+! grep -qxE '[.]github/workflows/pr[.]yml|scripts/ci/check-(phase-program|started-head)[.]sh|scripts/himmel/build-phase-program[.]sh' <<< "$newer" || die "main has a newer check of the checksums than $base; the robot has to propose again"
 files=$(git diff --name-only --no-renames "$base" "$head") || die "cannot read the change"
 case "$files" in
     scripts/himmel/phase-program.commit$'\n'scripts/hooks/lib/phase-pin.sh) echo "started checks: the robot's two files, read against $base of main" ;;
