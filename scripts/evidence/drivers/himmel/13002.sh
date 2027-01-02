@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# evidence: the five chief-kit gate scripts each refuse, with exit 96, a seam override carried by a session that has no claude ancestor
+# evidence: the four chief-kit gate scripts each refuse, with exit 96, a seam override carried by a session that has no claude ancestor
 # not-shown: the other trust-path closures (relay-write, chief-kill, pr-check-literal, ci-trust-paths), and a seam mismatch against a live claude ancestor
-# mutate: scripts/handover/chief-kit/go-batch.sh::chokepoint_seam_guard scripts/handover/chief-kit/go-batch.sh || exit 96
+# mutate: scripts/handover/chief-kit/grant-delta.sh::chokepoint_seam_guard scripts/handover/chief-kit/grant-delta.sh || exit 96
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
@@ -15,7 +15,7 @@ cp -R scripts/handover/chief-kit "$fx/repo/scripts/handover/chief-kit" || fail "
 cp scripts/chokepoints.json "$fx/repo/scripts/chokepoints.json" || fail "cannot copy the seam registry"
 git -c init.defaultBranch=main init -q "$fx/repo" || fail "cannot init the fixture repo"
 
-for row in go-batch:GO_BATCH_GH grant-delta:GRANT_DELTA_GH grant-round:GRANT_ROUND_GH \
+for row in grant-delta:GRANT_DELTA_GH grant-round:GRANT_ROUND_GH \
     wrap-merged:WM_GH write-verdict:WV_JIRA_CMD; do
     name="${row%%:*}"
     seam="${row#*:}"

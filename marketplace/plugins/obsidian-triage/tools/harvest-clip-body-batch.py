@@ -52,6 +52,8 @@ Cross-platform paths via pathlib. macOS and Linux both work.
 
 Batch tooling. Triage stage stays LLM-driven via /triage-clips.
 """
+from __future__ import annotations
+
 import argparse
 import contextlib
 import fcntl
@@ -1104,6 +1106,37 @@ def _block_private_requests(page, state):
     state["armed"] = True
 
 
+REDDIT_POST_RE = re.compile(r"^https://www\.reddit\.com/(?:(?:r/\w+/|user/[\w-]+/)?comments|r/\w+/s)/\w+")
+
+
+def _load_reddit_reader():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        "reddit_scrapling", Path(__file__).with_name("reddit-scrapling.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def as_spelled(source: str, canonical: str) -> str:
+    """The same Reddit address in the clip's own spelling: lowercased, a share
+    link (/r/<sub>/s/<id>) leads to the group instead of the post."""
+    spelled = "https://www.reddit.com" + urlparse(source).path.rstrip("/")
+    return spelled if spelled.lower() == canonical.lower() else canonical
+
+
+def read_reddit_post(url: str) -> str:
+    """The post with its comments. Reddit answers the headless browser with a 403."""
+    reader = _load_reddit_reader()
+    try:
+        out = reader.read_page(reader.fetch(url))
+    except ImportError as e:
+        raise BackendNotImplemented("scrapling is not installed") from e
+    if out["status"] != "ok":
+        raise RuntimeError(out["detail"])
+    return out["markdown"]
+
+
 class LocalHeadlessClient:
     """Local headless fetch via Scrapling's stealth fetcher.
     Optional dependency, pinned in tools/requirements-scrapling.txt: when
@@ -1130,6 +1163,8 @@ class LocalHeadlessClient:
         return StealthyFetcher.fetch, to_markdown
 
     def scrape(self, url: str) -> str:
+        if REDDIT_POST_RE.match(url):
+            return read_reddit_post(url)
         try:
             fetch, to_markdown = self._load()
         except ImportError as err:
@@ -1982,7 +2017,7 @@ def process_clip(path: Path, dry_run: bool, chain=None, url_rules=None, park=Non
         if chain.remaining <= 0:
             return waiting_partial("partial (thin-body): scrape budget exhausted this run; re-run to retry")
         try:
-            md = chain.scrape(canonical)
+            md = chain.scrape(as_spelled(source, canonical))
             reason = unusable_fetch_reason(md)
             if reason:
                 raise RuntimeError(reason)
