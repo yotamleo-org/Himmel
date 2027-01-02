@@ -2038,6 +2038,25 @@ EOF
     sources_lint --with-sources
     assert_contains "21z a library without .sh and shebang counts too" "/plain.sh:" "$SRC_OUT"
     assert_contains "21z a library between the two with another ending and no shebang counts too" "/bridged.sh:" "$SRC_OUT"
+    mkdir "$TMP_ROOT/few-bin"
+    cat > "$TMP_ROOT/few-bin/shellcheck" <<'EOF'
+#!/usr/bin/env bash
+mkdir "$SC_CALLS.busy" 2> /dev/null || echo together >> "$SC_CALLS"
+while [ "$1" != -- ]; do shift; done
+shift
+printf '%s\n' "$#" >> "$SC_CALLS"
+sleep 0.2
+rmdir "$SC_CALLS.busy" 2> /dev/null || true
+EOF
+    chmod +x "$TMP_ROOT/few-bin/shellcheck"
+    for reader in 1 2 3 4 5 6; do cp "$SRC/plain.sh" "$SRC/later$reader.sh"; done
+    sources_commit "more files that load it"
+    for reader in 1 2 3 4 5 6; do cp "$SRC/plain.sh" "$SRC/more$reader.sh"; done
+    echo ':' >> "$SRC/lib/quiet"
+    sources_commit "six files and the library"
+    CI="" SHELL_LINT_JOBS="" SC_CALLS="$TMP_ROOT/few-calls" PATH="$TMP_ROOT/few-bin:$PATH" sources_lint --with-sources
+    if [ "$SRC_RC" -eq 0 ] && [ "$(wc -l < "$TMP_ROOT/few-calls")" -ge 4 ] && ! grep -q together "$TMP_ROOT/few-calls"; then pass "21z outside CI one ShellCheck runs at a time"; else fail "21z ShellChecks ran side by side, or not at all (exit $SRC_RC)" "$(sort "$TMP_ROOT/few-calls" | uniq -c)"; fi
+    if [ "$(grep -c '^[1-4]$' "$TMP_ROOT/few-calls")" -eq "$(wc -l < "$TMP_ROOT/few-calls")" ]; then pass "21z changed files go out in small groups too"; else fail "21z a ShellCheck got a long list" "$(sort "$TMP_ROOT/few-calls" | uniq -c)"; fi
 fi
 OUT21X="$(bash "$LINT" --with-sources "$CLEAN" 2>&1)"; EC21X=$?
 if [ "$EC21X" -eq 2 ]; then pass "21x --with-sources without a range exits 2"; else fail "21x expected exit 2, got $EC21X" "$OUT21X"; fi
