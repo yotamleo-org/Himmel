@@ -610,6 +610,7 @@ install it starts leaves out the commit rules and names the command for you.
 | `egress.openrouter_salus_blocked` | yes | `scripts/lib/salus-model-blocklist.mjs` | Model vendors or models that never see salus content through OpenRouter. |
 | `graphify` | yes | `scripts/himmelctl/lib/graph-choices.js` | Consents and repos the graphify egress fence reads. |
 | `telegram` | yes | `scripts/telegram/routes.ts` | Telegram chats and routing. |
+| `telegram.bots` | yes | `scripts/telegram/bots.ts` | Further Telegram bots beside your first one. `telegram.bots.<name>.on` switches one on or off; `config set` asks first. See [More than one bot](telegram-bridge.md#more-than-one-bot). |
 | `telegram.project` | yes | `scripts/telegram/routes.ts` | The one project your private chat with the bot reads, as a full path. The bot itself only reads, but the project's own Claude Code hooks run and its environment settings count, so pick only a project you trust; `config set` asks first. See [The bot knows your project](telegram-bridge.md#the-bot-knows-your-project). |
 | `api_lane` | yes | `scripts/api-lane/station-fallback.mjs` | Station owner's API spend grants. |
 | `models` | yes | `scripts/lib/supported-models.cjs` | Preferred model per family. |
@@ -837,7 +838,10 @@ Commits and pull request titles have the form `type: what changed`. This is
 the history stays clear and release notes can be made from it. It is on by
 default, which means: when nobody chose. A choice for the whole computer counts for
 new projects too, and a project can choose otherwise. Switch it off with
-`himmelctl config set commit.conventional off` in the folder of the project. A project with its own commit rule (commitlint or
+`himmelctl config set commit.conventional off` in the folder of the project, or
+keep it for pull requests only with `himmelctl config set commit.conventional pull-requests`:
+commits may then have any title, and the title of a pull request is checked before
+an agent merges it, because a squash merge makes that title the commit. A project with its own commit rule (commitlint or
 gitlint) keeps that rule: Himmel then does not check the form, unless you turn
 it on.
 
