@@ -276,6 +276,120 @@ else
     fail "own plugins -> rc=$rc, out: $out; calls: $(cat "$d/calls.log")"
 fi
 
+BUS=himmel-bus@himmel
+BUS_ROWS='{"model":"x","enabledPlugins":{"zeta@other":true,"himmel-bus@himmel":true,"alpha@himmel":false},"hooks":{"Stop":[]},"n":1.50}'
+bus_case() {
+    local d="$1" scope="$2" un_rc="$3" settings="$4"; shift 4
+    [ -e "$d/claude" ] || make_claude "$d" $'himmel-bus@himmel\nmy-himmel-bus@himmel' "$un_rc" "$scope"
+    [ -e "$d/settings.json" ] || printf '%s\n' "$settings" > "$d/settings.json"
+    mkdir -p "$d/state/himmel/bus"; printf 'log\n' > "$d/state/himmel/bus/chain.jsonl"
+    HIMMEL_UPDATE_CLAUDE_BIN="$d/claude" CLAUDE_USER_SETTINGS="$d/settings.json" XDG_STATE_HOME="$d/state" \
+    HIMMEL_RETIRED_PLUGIN_ASSUME_TTY=0 bash "$SCRIPT" "$@" </dev/null 2>&1
+}
+bus_removals() { grep 'uninstall\|marketplace remove' "$1/calls.log"; }
+
+echo "== himmel-bus@himmel: removed without a terminal and without a question =="
+for _arg in '' --obsidian-only; do
+    d="$TMP/bus-gone$_arg"
+    out="$(bus_case "$d" user 0 "$BUS_ROWS" ${_arg:+"$_arg"})"; rc=$?
+    if [ "$rc" -eq 0 ] && [ "$(bus_removals "$d")" = "plugin uninstall --scope user $BUS" ] && ! grepq "$out" 'Remove now?'; then
+        pass "bus '$_arg' -> only that user-scope plugin is uninstalled"
+    else
+        fail "bus '$_arg' -> rc=$rc, out: $out; calls: $(cat "$d/calls.log")"
+    fi
+    want="$(jq . <<< "${BUS_ROWS/\"himmel-bus@himmel\":true,/}")"
+    if [ "$(cat "$d/settings.json")" = "$want" ]; then pass "bus '$_arg' -> every other settings key and the order stay"; else fail "bus '$_arg' -> settings: $(cat "$d/settings.json")"; fi
+    if grepq "$out" -F "stays in $d/state/himmel/bus" && [ "$(cat "$d/state/himmel/bus/chain.jsonl")" = log ]; then
+        pass "bus '$_arg' -> the message log stays and is named"
+    else
+        fail "bus '$_arg' -> log line: $out"
+    fi
+done
+
+echo "== himmel-bus@himmel: a second run does nothing =="
+d="$TMP/bus-gone"
+printf '[{"id":"my-himmel-bus@himmel","scope":"user"}]\n' > "$d/list.json"; : > "$d/calls.log"
+cp "$d/settings.json" "$d/before"
+out="$(bus_case "$d" user 0 '')"; rc=$?
+if [ "$rc" -eq 0 ] && [ -z "$out" ] && [ -z "$(bus_removals "$d")" ] && cmp -s "$d/before" "$d/settings.json"; then
+    pass "second run -> silent, settings byte for byte the same"
+else
+    fail "second run -> rc=$rc, out: $out"
+fi
+
+echo "== himmel-bus@himmel: a project-scope install stays =="
+d="$TMP/bus-project"
+out="$(bus_case "$d" project 0 '{"enabledPlugins":{"a@himmel":true}}')"; rc=$?
+if [ "$rc" -eq 0 ] && [ -z "$out" ] && [ -z "$(bus_removals "$d")" ] && [ "$(cat "$d/settings.json")" = '{"enabledPlugins":{"a@himmel":true}}' ]; then
+    pass "project scope -> silent, nothing removed"
+else
+    fail "project scope -> rc=$rc, out: $out; calls: $(cat "$d/calls.log")"
+fi
+
+echo "== himmel-bus@himmel: --advisory-only only names it =="
+d="$TMP/bus-advisory"
+out="$(bus_case "$d" user 0 "$BUS_ROWS" --advisory-only)"; rc=$?
+if [ "$rc" -eq 0 ] && grepq "$out" -F "uninstall --scope user $BUS" && [ -z "$(bus_removals "$d")" ] && [ "$(cat "$d/settings.json")" = "$BUS_ROWS" ]; then
+    pass "advisory -> named, nothing removed"
+else
+    fail "advisory -> rc=$rc, out: $out; calls: $(cat "$d/calls.log")"
+fi
+
+echo "== himmel-bus@himmel: a failed uninstall is one warning, rc 0 =="
+d="$TMP/bus-fails"
+out="$(bus_case "$d" user 1 "$BUS_ROWS")"; rc=$?
+if [ "$rc" -eq 0 ] && [ "$(grep -c 'warn:' <<< "$out")" = 1 ] && ! grepq "$out" 'removed\.' && [ "$(cat "$d/settings.json")" = "$BUS_ROWS" ]; then
+    pass "failed uninstall -> one warning, settings untouched"
+else
+    fail "failed uninstall -> rc=$rc, out: $out"
+fi
+
+echo "== himmel-bus@himmel: the settings file is replaced whole, never cut and written again =="
+d="$TMP/bus-whole"; mkdir -p "$d"
+printf '%s\n' "$BUS_ROWS" > "$d/settings.json"; ln "$d/settings.json" "$d/old"; chmod 640 "$d/settings.json"
+bus_case "$d" user 0 "$BUS_ROWS" >/dev/null
+if [ "$(cat "$d/old")" = "$BUS_ROWS" ] && ! grep -q '"himmel-bus@himmel"' "$d/settings.json" && [ -n "$(find "$d/settings.json" -perm 640)" ]; then
+    pass "whole file -> the old text was never cut, the new file keeps its mode"
+else
+    fail "whole file -> old: $(cat "$d/old"); new: $(ls -l "$d/settings.json")"
+fi
+
+echo "== himmel-bus@himmel: a linked settings file stays a link =="
+d="$TMP/bus-link"; mkdir -p "$d/dots"; make_claude "$d" absent
+printf '%s\n' "$BUS_ROWS" > "$d/dots/real.json"; ln -s real.json "$d/dots/mid.json"; ln -s "$d/dots/mid.json" "$d/settings.json"
+out="$(bus_case "$d" user 0 "$BUS_ROWS")"; rc=$?
+if [ "$rc" -eq 0 ] && [ -L "$d/settings.json" ] && [ -L "$d/dots/mid.json" ] && ! grep -q '"himmel-bus@himmel"' "$d/dots/real.json" \
+    && ! grepq "$out" 'warn:' && [ -z "$(bus_case "$d" user 0 '')" ]; then
+    pass "linked settings -> the row leaves the real file, and a second run is silent"
+else
+    fail "linked settings -> rc=$rc, out: $out; $(ls -l "$d" "$d/dots")"
+fi
+
+echo "== himmel-bus@himmel: a claude that cannot list its plugins =="
+for _record in none user; do
+    d="$TMP/bus-nolist-$_record"; make_claude "$d" absent
+    sed 's/^  "plugin list").*/  "plugin list") exit 1 ;;/' "$d/claude" > "$d/claude.new" && cat "$d/claude.new" > "$d/claude"
+    mkdir -p "$d/plugins"
+    [ "$_record" = none ] || printf '{"version":2,"plugins":{"%s":[{"scope":"%s"}]}}\n' "$BUS" "$_record" > "$d/plugins/installed_plugins.json"
+    want=''; [ "$_record" = none ] || want="plugin uninstall --scope user $BUS"
+    out="$(bus_case "$d" user 0 "$BUS_ROWS")"; rc=$?
+    if [ "$rc" -eq 0 ] && [ "$(bus_removals "$d" | grep -F "$BUS")" = "$want" ] && ! grepq "$out" "warn:.*$BUS" && ! grep -q '"himmel-bus@himmel"' "$d/settings.json"; then
+        pass "no list, install record $_record -> the row goes, uninstall only where the record names it"
+    else
+        fail "no list, install record $_record -> rc=$rc, out: $out; calls: $(cat "$d/calls.log")"
+    fi
+done
+
+echo "== himmel-bus@himmel: settings that are no JSON are left alone =="
+d="$TMP/bus-badjson"
+out="$(bus_case "$d" user 0 '{"enabledPlugins":')"; rc=$?
+if [ "$rc" -eq 0 ] && [ "$(grep -c 'warn:' <<< "$out")" = 1 ] && [ "$(cat "$d/settings.json")" = '{"enabledPlugins":' ] \
+    && [ "$(bus_removals "$d")" = "plugin uninstall --scope user $BUS" ]; then
+    pass "broken settings -> uninstalled, file left as it is, one line"
+else
+    fail "broken settings -> rc=$rc, out: $out"
+fi
+
 echo ""
 if [ "$failures" -eq 0 ]; then
     echo "ALL PASS"

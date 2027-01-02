@@ -235,6 +235,7 @@ jobs:
     permissions:
       contents: read
       packages: read
+      pull-requests: read
     timeout-minutes: 30
     env:
       LANG: C.UTF-8
@@ -288,6 +289,19 @@ jobs:
             lint="$RUNNER_TEMP/lint-changed.sh"
           fi
           bash "$lint" "$RUNNER_TEMP/lint-changed" HEAD^1
+      - name: The title is one that main can take
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          ACCOUNT: ${{ github.event.pull_request.user.login }}
+          TICKET_ID_REQUIRED: '1'
+          JIRA_PROJECT_KEY: HIMMEL
+        run: |
+          mkdir -p "$RUNNER_TEMP/main"
+          git archive HEAD^1 scripts/lib scripts/hooks scripts/ci | tar -x -C "$RUNNER_TEMP/main"
+          title="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .title)"
+          TICKET_ID_AUTHOR="$ACCOUNT" TICKET_ID_TRUSTED_AUTHOR="$ACCOUNT" bash "$RUNNER_TEMP/main/scripts/lib/check-pr-title.sh" "$title"
       - name: cheap checks of the whole tree
         if: ${{ !cancelled() }}
         run: |
@@ -350,7 +364,7 @@ jobs:
           CI_MAX_SHARDS: ${{ vars.CI_MAX_SHARDS }}
         run: |
           git diff --name-only -z --no-renames HEAD^1 HEAD > "$RUNNER_TEMP/changed-z"
-          if grep -qzE '^(packaging/aur/|scripts/release/build-tarball\.sh$|\.github/workflows/pr\.yml$)' "$RUNNER_TEMP/changed-z"; then echo arch=true >> "$GITHUB_OUTPUT"; fi
+          bash scripts/ci/touched.sh HEAD^1 arch >> "$GITHUB_OUTPUT"
           rc=0; bash scripts/ci/check-phase-program.sh needed HEAD^1 || rc=$?
           if [ "$rc" = 1 ] && [ "${GITHUB_BASE_REF:-main}" != main ]; then rc=0; fi
           [ "${GITHUB_BASE_REF:-main}" = main ] || bash scripts/ci/check-phase-program.sh same HEAD^2

@@ -42,7 +42,6 @@ updates:
       - "/marketplace/plugins/obsidian-triage/tools"
       - "/plugins/himmel-gh"
       - "/plugins/himmel-jira"
-      - "/marketplace/plugins/himmel-bus"
       - "/marketplace/plugins/luna-mcp"
       - "/site"
     schedule:

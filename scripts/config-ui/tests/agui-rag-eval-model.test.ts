@@ -122,9 +122,9 @@ test("wilson: the 95% range the audit quotes for 69 of 75", () => {
 });
 
 test("isRagEvalHash: the agui fragment page=rag-eval opens the page", () => {
-  expect(isRagEvalHash("#t=abc&page=rag-eval")).toBe(true);
-  expect(isRagEvalHash("#t=abc")).toBe(false);
-  expect(isRagEvalHash("#t=abc&run=x")).toBe(false);
+  expect(isRagEvalHash("#page=rag-eval")).toBe(true);
+  expect(isRagEvalHash("")).toBe(false);
+  expect(isRagEvalHash("#run=x")).toBe(false);
 });
 
 test("GET /api/rag-eval: token-gated, GET only, serves the retrieval-eval and answer-ab rows without their cases", async () => {

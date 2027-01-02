@@ -808,9 +808,7 @@ test('a timed-out job takes its whole process TREE with it', async () => {
   const started = [];
   try {
     const pidFile = join(dir, 'grandchild.pid');
-    const grandchildOpts = JSON.stringify(process.platform === 'win32'
-      ? { stdio: 'ignore', detached: true, windowsHide: true }
-      : { stdio: 'ignore' });
+    const grandchildOpts = JSON.stringify({ stdio: 'ignore' });
     enqueue(dir, {
       name: 'tree',
       payload: '',
@@ -839,9 +837,7 @@ test('a job that FINISHED but left a pipe-holding survivor is recorded as ran, n
   const started = [];
   try {
     const pidFile = join(dir, 'holder.pid');
-    const holderOpts = JSON.stringify(process.platform === 'win32'
-      ? { stdio: ['ignore', 'ignore', 'inherit'], detached: true, windowsHide: true }
-      : { stdio: ['ignore', 'ignore', 'inherit'] });
+    const holderOpts = JSON.stringify({ stdio: ['ignore', 'ignore', 'inherit'] });
     enqueue(dir, {
       name: 'holder',
       payload: '',
@@ -866,9 +862,7 @@ test('a job that FINISHED but left a pipe-holding survivor is recorded as ran, n
   }
 });
 
-test('a job terminated by an external signal is retained, not deleted as done', {
-  skip: process.platform === 'win32' ? 'no signals on Windows — a terminated child reports a code, never a signal' : false,
-}, async () => {
+test('a job terminated by an external signal is retained, not deleted as done', async () => {
   const dir = scratch();
   try {
     enqueue(dir, { name: 'doomed', payload: '', argv: [process.execPath, '-e', 'process.kill(process.pid, "SIGKILL")'] });
@@ -908,7 +902,7 @@ test('a job resolves its command against the enqueuing session PATH', async () =
   try {
     const marker = join(dir, 'path.txt');
     const original = process.env.PATH;
-    process.env.PATH = `${original}${process.platform === 'win32' ? ';' : ':'}/enqueuer-marker`;
+    process.env.PATH = `${original}:/enqueuer-marker`;
     enqueue(dir, {
       name: 'j',
       argv: [process.execPath, '-e', `require("fs").writeFileSync(${JSON.stringify(marker)}, process.env.PATH)`],
@@ -1623,9 +1617,7 @@ test('a credential under a name the denylist cannot match still never reaches a 
 test('the allowlist base carries the system names and drops everything unnamed', () => {
   const env = jobEnv({}, {
     PATH: '/bin', HOME: '/h',
-    SYSTEMROOT: 'C:\\Windows', ComSpec: 'C:\\Windows\\system32\\cmd.exe',
-    PATHEXT: '.COM;.EXE', 'ProgramFiles(x86)': 'C:\\PF86', windir: 'C:\\Windows',
-    MSYSTEM: 'MINGW64', LANG: 'en_US.UTF-8', LC_ALL: 'en_US.UTF-8', TZ: 'UTC',
+    LANG: 'en_US.UTF-8', LC_ALL: 'en_US.UTF-8', TZ: 'UTC',
     NVM_DIR: '/n', XDG_CONFIG_HOME: '/x',
     GGS_MQTT_PASS: 'shibboleth', LUNA_VAULT_PATH: '/v', JAVA_HOME: '/j',
     XDG_MQTT_PASS: 'shibboleth', NVM_MQTT_PASS: 'shibboleth',
@@ -1635,15 +1627,14 @@ test('the allowlist base carries the system names and drops everything unnamed',
     assert.ok(name in env, `${name} must reach the job — the interpreter half of the base`);
   }
   for (const name of ['GGS_MQTT_PASS', 'LUNA_VAULT_PATH', 'JAVA_HOME', 'SSH_AUTH_SOCK',
-    'XDG_MQTT_PASS', 'NVM_MQTT_PASS', 'SYSTEMROOT', 'ComSpec', 'PATHEXT',
-    'ProgramFiles(x86)', 'windir', 'MSYSTEM']) {
+    'XDG_MQTT_PASS', 'NVM_MQTT_PASS']) {
     assert.equal(env[name], undefined, `${name} crossed from the worker's session`);
   }
 });
 
 test('a snapshotted entry inherits nothing at all from the worker', () => {
   const env = jobEnv({ PATH: '/b/bin', HOME: '/b' }, {
-    PATH: '/a/bin', HOME: '/a', SYSTEMROOT: 'C:\\Windows', PATHEXT: '.EXE',
+    PATH: '/a/bin', HOME: '/a',
     TZ: 'UTC', LANG: 'en_US.UTF-8', XDG_CONFIG_HOME: '/a/.config', NVM_DIR: '/a/nvm',
     GGS_MQTT_PASS: 'shibboleth',
   });
@@ -1651,7 +1642,7 @@ test('a snapshotted entry inherits nothing at all from the worker', () => {
 });
 
 test('the allowlist admits no name it does not spell out', () => {
-  for (const name of ['XDG_MQTT_PASS', 'LC_MQTT_PASS', 'MSYS_MQTT_PASS', 'NVM_MQTT_PASS',
+  for (const name of ['XDG_MQTT_PASS', 'LC_MQTT_PASS', 'NVM_MQTT_PASS',
     'FNM_MQTT_PASS', 'VOLTA_MQTT_PASS', 'ASDF_MQTT_PASS']) {
     assert.equal(snapshotOwns(name), false, `${name} is admitted by a wildcard, not by name`);
   }

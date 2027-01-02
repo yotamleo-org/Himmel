@@ -860,7 +860,7 @@ assert_gh_lacks() {
     if grep -qF -- "$2" "$LAST_GH_LOG"; then fail "$1 (gh log unexpectedly has '$2')"; else pass; fi
 }
 assert_audit_has() {
-    if grep -qF -- "$2" "$LAST_AUDIT" 2>/dev/null; then pass; else fail "$1 (audit log lacks '$2')"; fi
+    if grep -qF -- "$2" "$LAST_AUDIT" 2>/dev/null; then pass; else fail "$1 (audit log lacks '$2', it ends with: $(tail -n 1 "$LAST_AUDIT" 2>/dev/null | cut -c1-300))"; fi
 }
 assert_audit_lacks() {
     if grep -qF -- "$2" "$LAST_AUDIT" 2>/dev/null; then fail "$1 (audit log unexpectedly has '$2')"; else pass; fi

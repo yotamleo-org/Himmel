@@ -27,7 +27,7 @@ jobs:
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
-      options: --init --user 1001
+      options: --init --user 1001 --privileged
     env:
       LANG: C.UTF-8
       LC_ALL: C.UTF-8
@@ -40,13 +40,17 @@ jobs:
         with:
           go-version-file: core/go.mod
           cache-dependency-path: core/go.sum
+      - name: Allow unprivileged user namespaces (bwrap sandbox)
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          bwrap --die-with-parent --unshare-pid --unshare-net --ro-bind / / --dev /dev --proc /proc true || { echo "::error::the sandbox can't be opened (bwrap)"; exit 1; }
       - name: Install strace (proof 14480 records what a test reads)
         timeout-minutes: 7
         run: bash .github/scripts/apt-install.sh strace
       - name: Run this part of the proof drivers
         env:
           SHARD: ${{ matrix.shard }}/8
-        run: bash scripts/evidence/rerun-drivers.sh --shard "$SHARD" --report-only --report "proofs-${{ matrix.shard }}.tsv"
+        run: bash scripts/evidence/rerun-drivers.sh --shard "$SHARD" --timeout 300 --report-only --report "proofs-${{ matrix.shard }}.tsv"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: proofs-part-${{ matrix.shard }}
