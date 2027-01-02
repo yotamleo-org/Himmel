@@ -175,7 +175,7 @@ scripts/jira/src/commands/transition.ts scripts/ci/test-pr-plan.sh
 scripts/jira/src/commands/release.test.ts scripts/ci/test-pr-plan.sh
 scripts/bitbucket/src/client.ts scripts/ci/test-pr-plan.sh
 scripts/himmel-run/src/gc.ts scripts/ci/test-pr-plan.sh
-plugins/himmel-gh/lib/forge/bitbucket-cli.mjs scripts/ci/test-pr-plan.sh
+plugins/himmel-gh/lib/repo-context-cli.mjs scripts/ci/test-pr-plan.sh
 plugins/himmel-jira/lib/check-env.mjs scripts/ci/test-pr-plan.sh
 marketplace/plugins/himmel-bus/lib/a2a.mjs scripts/ci/test-pr-plan.sh
 marketplace/plugins/luna-mcp/scripts/land-merge.sh scripts/ci/test-pr-plan.sh
