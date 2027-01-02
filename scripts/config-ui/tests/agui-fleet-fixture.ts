@@ -56,31 +56,14 @@ export function customConfig(fx: FleetFixture): string {
 export type FleetFixture = {
   env: Record<string, string>; dir: string; home: string; pgrep: string;
   journal: (m: Member) => string; append: (m: Member, record: Record<string, unknown>) => void;
-  gh: { calls: string; reply: string; rc: string };
 };
 
-export const CLOUD = {
-  shepherd: { pid: 4105, name: "ACME-905-N9005-cloud-shepherd-2026-10-07", run: "1a000000-0000-4000-8000-000000000005", model: "sonnet", status: "busy",
-    head: ["", "> **You are N9005.** Your console is **`HIMMEL-nextleg-2026-10-07ZZ-roadmap-chief`**."], doc: ["- 10:00 LIVE — shepherding PR 1905"] } satisfies Member,
-  url: "https://claude.ai/code/session_01AbCdEfGhIjKlMnOpQrStUv",
-};
-const HOUR = 60 * 60 * 1000;
-const routed = (ticket: string, cls: string, ago: number, brief: string | null) =>
-  JSON.stringify({ ticket, class: cls, reason: "x", brief, time: new Date(Date.now() - ago).toISOString() }) + "\n";
-const prNode = (number: number, ticket: string, state: string, comments: string[]) =>
-  ({ number, state, title: `feat: [${ticket}] cloud work`, comments: { nodes: comments.map((body) => ({ body })) } });
-export const GH_REPLY = { data: {
-  t0: { nodes: [prNode(1880, "ACME-9050", "OPEN", [`CLOUD-DONE ${CLOUD.url}`]), prNode(1905, "ACME-905", "OPEN", ["looks fine", `CLOUD-DONE ${CLOUD.url}\n\nHead SHA: abc`])] },
-  t1: { nodes: [] },
-  t2: { nodes: [prNode(1907, "ACME-907", "MERGED", ["CLOUD-DONE https://claude.ai/code/session_07\nok"])] },
-} };
-
-export function fleetFixture(dir: string, opts: { cloud?: boolean } = {}): FleetFixture {
+export function fleetFixture(dir: string): FleetFixture {
   const home = join(dir, "home"), proc = join(dir, "proc"), root = join(dir, "handover");
   const slug = join(home, ".claude", "projects", "fleet-project");
   const sessions = join(home, ".claude", "sessions");
   for (const d of [slug, sessions, proc, join(root, "yotam", "himmel")]) mkdirSync(d, { recursive: true });
-  const members: Member[] = [...Object.values(FLEET), ...(opts.cloud ? [CLOUD.shepherd] : [])];
+  const members: Member[] = Object.values(FLEET);
   const pgrep = join(dir, "pgrep");
   writeFileSync(pgrep, `#!/bin/sh\nprintf '%s\\n' ${members.map((m) => m.pid).join(" ")}\n`);
   chmodSync(pgrep, 0o755);
@@ -97,33 +80,13 @@ export function fleetFixture(dir: string, opts: { cloud?: boolean } = {}): Fleet
     }
     if (m.doc) writeFileSync(join(root, "yotam", "himmel", `${m.name}.md`), `# ${m.name} ${(m.head ?? []).join("\n")}\n\n## Results (newest at the bottom)\n\n${m.doc.join("\n")}\n`);
   }
-  const gh = { calls: join(dir, "gh-calls"), reply: join(dir, "gh-reply.json"), rc: join(dir, "gh-rc") };
-  writeFileSync(join(dir, "gh"), `#!/bin/sh\nprintf '%s\\n' "$*" >> '${gh.calls}'\ncat '${gh.reply}'\nexit "$(cat '${gh.rc}')"\n`);
-  chmodSync(join(dir, "gh"), 0o755);
-  writeFileSync(gh.reply, JSON.stringify(GH_REPLY));
-  writeFileSync(gh.rc, "0");
   const orphans = join(dir, "orphan-loops.sh");
   writeFileSync(orphans, "#!/bin/sh\nexit 0\n");
   chmodSync(orphans, 0o755);
-  if (opts.cloud) {
-    const bucket = join(root, "yotam", "himmel");
-    for (const t of ["ACME-905", "ACME-906", "ACME-907"])
-      writeFileSync(join(bucket, `cloud-brief-${t}.md`), `the line \`cloud-pilot: ${t} (console ${FLEET.console.name})\`, the line\n`);
-    writeFileSync(join(bucket, "cloud-route.jsonl"), [
-      routed("ACME-909", "CLOUD-OK", 100 * HOUR, join(bucket, "cloud-brief-ACME-909.md")),
-      routed("ACME-910", "CLOUD-OK", 2 * HOUR, null),
-      routed("ACME-905", "CLOUD-OK", HOUR, join(bucket, "cloud-brief-ACME-905.md")),
-      routed("ACME-906", "CLOUD-OK", HOUR, join(bucket, "cloud-brief-ACME-906.md")),
-      routed("ACME-907", "CLOUD-OK", HOUR, join(bucket, "cloud-brief-ACME-907.md")),
-      routed("ACME-908", "LOCAL-NATIVE", HOUR, null),
-      routed("ACME-910", "BLOCKED", HOUR / 2, null),
-      "{not json\n",
-    ].join(""));
-  }
   return {
-    env: { HOME: home, HANDOVER_DIR: root, CLAUDE_SESSIONS_PGREP: pgrep, CLAUDE_SESSIONS_PROC: proc, CONFIG_UI_GH: join(dir, "gh"),
+    env: { HOME: home, HANDOVER_DIR: root, CLAUDE_SESSIONS_PGREP: pgrep, CLAUDE_SESSIONS_PROC: proc,
       CONFIG_UI_ORPHAN_LOOPS: orphans, CONFIG_UI_GITHUB_REPO: "acme/widgets" },
-    dir, home, pgrep, journal: path, gh,
+    dir, home, pgrep, journal: path,
     append: (m, record) => appendFileSync(path(m), rec(m, record)),
   };
 }

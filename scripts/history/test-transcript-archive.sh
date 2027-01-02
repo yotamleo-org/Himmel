@@ -275,7 +275,7 @@ out="$(run --kind codex --source "$CSRC" --dest "$CDEST")"; rc=$?
 ok=1
 for rel in rollout-2026-10-01T10-00-00-aaaa rollout-2026-10-02T10-00-00-bbbb 2026/10/03/rollout-2026-10-03T10-00-00-cccc 2026/10/04/rollout-2026-10-04T10-00-00-dddd; do
     z="$CDEST/$rel.jsonl.zst"
-    [ -f "$z" ] && "$REAL_ZSTD" -t -q "$z" && "$REAL_ZSTD" -dc "$z" | grep -q "\"file\":\"$rel.jsonl\"" || { ok=0; echo "    bad copy: $rel"; }
+    [ -f "$z" ] && "$REAL_ZSTD" -t -q "$z" && grep -q "\"file\":\"$rel.jsonl\"" < <("$REAL_ZSTD" -dc "$z") || { ok=0; echo "    bad copy: $rel"; }
 done
 [ "$ok" -eq 1 ] && pass "plain and compressed, top-level and nested, each passes zstd -t" || fail "a codex copy is wrong"
 cmp -s "$CSRC/rollout-2026-10-02T10-00-00-bbbb.jsonl.zst" "$CDEST/rollout-2026-10-02T10-00-00-bbbb.jsonl.zst" && pass "a .jsonl.zst is copied byte for byte" || fail "compressed file was re-encoded"
@@ -297,12 +297,12 @@ build_codex
 a="rollout-2026-10-01T10-00-00-aaaa"
 out="$(run --kind codex --source "$CSRC" --dest "$CDEST")"; rc=$?
 [ "$rc" -eq 0 ] && "$REAL_ZSTD" -t -q "$CDEST/$a.jsonl.zst" || fail "setup: the first copy failed (rc=$rc): $out"
-"$REAL_ZSTD" -dc "$CDEST/$a.jsonl.zst" | grep -q late && fail "setup: late turn already archived"
+grep -q late < <("$REAL_ZSTD" -dc "$CDEST/$a.jsonl.zst") && fail "setup: late turn already archived"
 printf '{"n":999,"late":"appended turn"}\n' >> "$CSRC/$a.jsonl"
 "$REAL_ZSTD" -q --rm "$CSRC/$a.jsonl" -o "$CSRC/$a.jsonl.zst"
 days_ago 50 "$CSRC/$a.jsonl.zst"
 out="$(run --kind codex --source "$CSRC" --dest "$CDEST")"; rc=$?
-[ "$rc" -eq 0 ] && grep -q "copied $a.jsonl.zst" <<< "$out" && cmp -s "$CSRC/$a.jsonl.zst" "$CDEST/$a.jsonl.zst" && "$REAL_ZSTD" -dc "$CDEST/$a.jsonl.zst" | grep -q late && pass "the updated .zst replaced the older shorter copy" || fail "updated zst not re-copied (rc=$rc): $out"
+[ "$rc" -eq 0 ] && grep -q "copied $a.jsonl.zst" <<< "$out" && cmp -s "$CSRC/$a.jsonl.zst" "$CDEST/$a.jsonl.zst" && grep -q late < <("$REAL_ZSTD" -dc "$CDEST/$a.jsonl.zst") && pass "the updated .zst replaced the older shorter copy" || fail "updated zst not re-copied (rc=$rc): $out"
 out="$(run --kind codex --source "$CSRC" --dest "$CDEST")"
 grep -q 'nothing to copy' <<< "$out" && pass "and then it is stable" || fail "re-copied again: $out"
 
@@ -313,7 +313,7 @@ printf '{"n":999,"late":"appended turn"}\n' >> "$CSRC/$a.jsonl"
 mkc "$a.jsonl" 60
 days_ago 50 "$CSRC/$a.jsonl.zst"
 out="$(run --kind codex --source "$CSRC" --dest "$CDEST")"; rc=$?
-[ "$rc" -eq 0 ] && "$REAL_ZSTD" -dc "$CDEST/$a.jsonl.zst" | grep -q late && pass "the newer file wins" || fail "the older twin was copied (rc=$rc): $out"
+[ "$rc" -eq 0 ] && grep -q late < <("$REAL_ZSTD" -dc "$CDEST/$a.jsonl.zst") && pass "the newer file wins" || fail "the older twin was copied (rc=$rc): $out"
 out="$(run --kind codex --source "$CSRC" --dest "$CDEST")"
 grep -q 'nothing to copy' <<< "$out" && pass "and the two files do not take turns" || fail "copied again: $out"
 
@@ -456,7 +456,7 @@ for shape in 'usage() { echo "Usage: x" >&2; curl x; exit 2; }' 'usage() { echo 
 done
 [ -z "$missed" ] && pass "the guard check catches every command position" || fail "the guard check misses:$missed"
 # shellcheck disable=SC2016 # literal script text, never expanded
-! printf '%s\n' 'src="$HOME/.codex/sessions"' | guard_hits | grep -q . && pass "a directory name is not a command" || fail "directory name flagged"
+[ -z "$(guard_hits <<< 'src="$HOME/.codex/sessions"')" ] && pass "a directory name is not a command" || fail "directory name flagged"
 
 echo
 if [ "$failures" -eq 0 ]; then echo "ALL PASS"; exit 0; fi

@@ -3,11 +3,9 @@
 // (agui-fleet.test.ts) drives the same fields end to end.
 import { test, expect } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { CADENCE_IDS, cadenceOf, graphOf, usageOf } from "../agui/fleet";
-import { CLOUD_COMMENT_WINDOW, CLOUD_PR_PAGE, CLOUD_RECENT_MS, cloudPrs, cloudQuery, cloudRoutes, GH_TTL_MS, readCloudPrs } from "../agui/fleet-cloud";
 
 const CHIEF = "HIMMEL-nextleg-2026-10-07BN-roadmap-chief";
 const PRIOR = "HIMMEL-nextleg-2026-10-07BM-roadmap-chief";
@@ -78,6 +76,16 @@ test("usage sums each API call once (a call's records share its message id), pri
   });
 });
 
+test("a forked session does not count the calls it copied from its parent, and they still fill its context", () => {
+  const parent = turn("m1", { input_tokens: 10, output_tokens: 100, cache_read_input_tokens: 49000, cache_creation_input_tokens: 990 });
+  const copy = JSON.stringify({ ...JSON.parse(parent), forkedFrom: { sessionId: "parent" } });
+  const own = turn("m2", { input_tokens: 2, output_tokens: 40, cache_read_input_tokens: 50000, cache_creation_input_tokens: 998 });
+  const on = { autocompact: "", model: "opus" };
+  expect(usageOf([copy, own], on)).toMatchObject({ calls: 1, input: 2, output: 40, cacheRead: 50000, cacheCreate: 998, fill: 5.1 });
+  expect(usageOf([own, copy], on)).toMatchObject({ calls: 1, resident: 50000 });
+  expect(usageOf([copy], on)).toMatchObject({ calls: 0, cacheRead: 0, resident: 50000, fill: 5 });
+});
+
 test("the ceiling: the model's real window (1m for [1m], Fable, the aliases and Claude 5 or later, 200k for an older model), never --autocompact", () => {
   const lines = [turn("m1", { input_tokens: 1, output_tokens: 1, cache_read_input_tokens: 99999, cache_creation_input_tokens: 0 })];
   expect(usageOf(lines, { autocompact: "auto", model: "claude-opus-5-5[1m]" })).toMatchObject({ ceiling: 1000000, ceilingFrom: "window", fill: 10 });
@@ -104,125 +112,4 @@ test("the ceiling: a declared window wins; an unknown model or a fill past 100 %
 
 test("a journal with no usage records is not measured, never zero", () => {
   expect(usageOf([rec({ type: "user", message: { role: "user", content: "hi" } })], { autocompact: "", model: "" })).toBeNull();
-});
-
-const H = 60 * 60 * 1000, NOW = Date.parse("2026-10-07T12:00:00Z");
-const route = (ticket: string, cls: string, ago: number) => rec({ ticket, class: cls, reason: "x", brief: null, time: new Date(NOW - ago).toISOString() });
-
-test("cloud routes: each ticket's newest routing decides; only a CLOUD-OK inside the window is a cloud session", () => {
-  const lines = [
-    route("ACME-1", "CLOUD-OK", 2 * H), route("ACME-1", "BLOCKED", H),
-    route("ACME-2", "BLOCKED", 2 * H), route("ACME-2", "CLOUD-OK", H),
-    route("ACME-3", "CLOUD-OK", CLOUD_RECENT_MS + H),
-    route("ACME-4", "LOCAL-NATIVE", H),
-    route("bad ticket; x", "CLOUD-OK", H),
-    "{not json", "",
-  ];
-  expect(cloudRoutes([{ lines, bucket: "/b" }], NOW).map((r) => r.ticket)).toEqual(["ACME-2"]);
-});
-
-test("cloud routes: the newest routing across every bucket decides, and names the bucket it came from", () => {
-  const got = cloudRoutes([
-    { lines: [route("ACME-5", "CLOUD-OK", 2 * H), route("ACME-6", "CLOUD-OK", 2 * H)], bucket: "/a" },
-    { lines: [route("ACME-5", "LOCAL-NATIVE", H), route("ACME-6", "CLOUD-OK", H)], bucket: "/b" },
-  ], NOW);
-  expect(got.map((r) => [r.ticket, r.bucket])).toEqual([["ACME-6", "/b"]]);
-});
-
-const pr = (number: number, title: string, state: string, comments: string[]) => ({ number, title, state, comments: { nodes: comments.map((body) => ({ body })) } });
-
-test("cloud PRs: the PR whose title cites the ticket; its newest CLOUD comment sets the phase; only a claude.ai session URL is kept", () => {
-  const reply = { data: {
-    t0: { nodes: [pr(10, "feat: [ACME-1] x", "OPEN", ["CLOUD-DONE https://claude.ai/code/session_01A\nhead"]), pr(11, "feat: [ACME-10] y", "OPEN", [])] },
-    t1: { nodes: [pr(20, "fix: [ACME-2] z", "OPEN", ["CLOUD-DONE https://claude.ai/code/session_02", "CLOUD-BLOCKED https://claude.ai/code/session_02\nwhich file?"])] },
-    t2: { nodes: [pr(30, "fix: [ACME-3] z", "CLOSED", ["CLOUD-DONE javascript:alert(1)"])] },
-    t3: { nodes: [] },
-  } };
-  const got = cloudPrs(reply, ["ACME-1", "ACME-2", "ACME-3", "ACME-4"]);
-  expect(got?.get("ACME-1")).toEqual({ pr: 10, phase: "done", url: "https://claude.ai/code/session_01A" });
-  expect(got?.get("ACME-2")).toEqual({ pr: 20, phase: "blocked", url: "https://claude.ai/code/session_02" });
-  expect(got?.get("ACME-3")).toEqual({ pr: 30, phase: "closed", url: null });
-  expect(got?.get("ACME-4")).toEqual({ pr: null, phase: "working", url: null });
-  expect(cloudPrs({ errors: [{ message: "rate limited" }] }, ["ACME-1"])).toBeNull();
-});
-
-test("cloud PRs: the newest PR citing the ticket decides; a missing or malformed alias is unknown, not working", () => {
-  const reply = { data: {
-    t0: { nodes: [pr(10, "feat: [ACME-1] x", "MERGED", ["CLOUD-DONE https://claude.ai/code/session_01A"]), pr(12, "feat: [ACME-1] again", "OPEN", [])] },
-    t1: null,
-    t2: { nodes: "oops" },
-  } };
-  const got = cloudPrs(reply, ["ACME-1", "ACME-2", "ACME-3", "ACME-4"]);
-  expect(got?.get("ACME-1")).toEqual({ pr: 12, phase: "working", url: null });
-  for (const t of ["ACME-2", "ACME-3", "ACME-4"]) expect(got?.get(t)).toEqual({ pr: null, phase: "unknown", url: null });
-});
-
-test("cloud GitHub read: a slow read past waitMs answers null now and fills the cache for the next poll", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "fleet-cloud-"));
-  try {
-    const gh = join(dir, "gh");
-    writeFileSync(gh, `#!/bin/sh\nsleep 1\necho '{"data":{"t0":{"nodes":[]}}}'\n`);
-    chmodSync(gh, 0o755);
-    const opts = { gh, env: { PATH: process.env.PATH }, now: NOW + 10 * GH_TTL_MS, waitMs: 100 };
-    const t0 = Date.now();
-    expect(await readCloudPrs(["ACME-7"], opts)).toBeNull();
-    expect(Date.now() - t0).toBeLessThan(800);
-    await Bun.sleep(1500);
-    expect((await readCloudPrs(["ACME-7"], opts))?.get("ACME-7")).toMatchObject({ phase: "working" });
-  } finally { rmSync(dir, { recursive: true, force: true }); }
-});
-
-test("cloud GitHub read: one call per ticket set per TTL window; a failure is cached as unknown too", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "fleet-cloud-"));
-  try {
-    const log = join(dir, "calls"), rc = join(dir, "rc"), gh = join(dir, "gh");
-    writeFileSync(rc, "0");
-    writeFileSync(gh, `#!/bin/sh\necho x >> '${log}'\necho '{"data":{"t0":{"nodes":[]}}}'\nexit "$(cat '${rc}')"\n`);
-    chmodSync(gh, 0o755);
-    const calls = () => readFileSync(log, "utf8").trim().split("\n").length;
-    const opts = (now: number) => ({ gh, env: { PATH: process.env.PATH }, now });
-    expect((await readCloudPrs(["ACME-1"], opts(NOW)))?.get("ACME-1")).toMatchObject({ phase: "working" });
-    await readCloudPrs(["ACME-1"], opts(NOW + GH_TTL_MS - 1));
-    expect(calls()).toBe(1);
-    writeFileSync(rc, "1");
-    expect(await readCloudPrs(["ACME-1"], opts(NOW + GH_TTL_MS))).toBeNull();
-    expect(await readCloudPrs(["ACME-1"], opts(NOW + GH_TTL_MS + 1))).toBeNull();
-    expect(calls()).toBe(2);
-  } finally { rmSync(dir, { recursive: true, force: true }); }
-});
-
-test("cloud PRs: the search asks for newest-first; an open PR whose comments did not come back is unknown, not working", () => {
-  expect(cloudQuery(["ACME-1"])).toContain("is:pr in:title ACME-1 sort:created-desc");
-  const reply = { data: {
-    t0: { nodes: [{ number: 10, title: "feat: [ACME-1] x", state: "OPEN", comments: null }] },
-    t1: { nodes: [{ number: 20, title: "feat: [ACME-2] x", state: "MERGED" }] },
-  } };
-  const got = cloudPrs(reply, ["ACME-1", "ACME-2"]);
-  expect(got?.get("ACME-1")).toEqual({ pr: 10, phase: "unknown", url: null });
-  expect(got?.get("ACME-2")).toEqual({ pr: 20, phase: "merged", url: null });
-});
-
-test("cloud PRs: a full search page with no exact title match is unknown (truncated), a short page stays working", () => {
-  const other = (n: number) => pr(n, `feat: [HIMMEL-${n + 100}] x`, "OPEN", []);
-  const full = Array.from({ length: CLOUD_PR_PAGE }, (_, i) => other(i + 1));
-  const got = cloudPrs({ data: { t0: { nodes: full }, t1: { nodes: full.slice(1) }, t2: { nodes: [...full.slice(1), pr(99, "feat: [ACME-3] x", "OPEN", [])] } } }, ["ACME-1", "ACME-2", "ACME-3"]);
-  expect(got?.get("ACME-1")).toEqual({ pr: null, phase: "unknown", url: null });
-  expect(got?.get("ACME-2")).toEqual({ pr: null, phase: "working", url: null });
-  expect(got?.get("ACME-3")).toMatchObject({ pr: 99, phase: "working" });
-  expect(cloudQuery(["ACME-1"])).toContain(`first:${CLOUD_PR_PAGE}`);
-});
-
-test("cloud PRs: a full comment window with no CLOUD report is unknown, not working; a report in it still decides", () => {
-  const filler = Array.from({ length: CLOUD_COMMENT_WINDOW }, (_, i) => `chatter ${i}`);
-  const got = cloudPrs({ data: {
-    t0: { nodes: [pr(10, "feat: [ACME-1] x", "OPEN", filler)] },
-    t1: { nodes: [pr(20, "feat: [ACME-2] x", "OPEN", filler.slice(1))] },
-    t2: { nodes: [pr(30, "feat: [ACME-3] x", "OPEN", [...filler.slice(1), "CLOUD-DONE https://claude.ai/code/session_03"])] },
-    t3: { nodes: [pr(40, "feat: [ACME-4] x", "MERGED", filler)] },
-  } }, ["ACME-1", "ACME-2", "ACME-3", "ACME-4"]);
-  expect(got?.get("ACME-1")).toEqual({ pr: 10, phase: "unknown", url: null });
-  expect(got?.get("ACME-2")).toEqual({ pr: 20, phase: "working", url: null });
-  expect(got?.get("ACME-3")).toEqual({ pr: 30, phase: "done", url: "https://claude.ai/code/session_03" });
-  expect(got?.get("ACME-4")).toEqual({ pr: 40, phase: "merged", url: null });
-  expect(cloudQuery(["ACME-1"])).toContain(`last:${CLOUD_COMMENT_WINDOW}`);
 });

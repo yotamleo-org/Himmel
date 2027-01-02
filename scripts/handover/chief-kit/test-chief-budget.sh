@@ -21,8 +21,8 @@ trap 'rm -rf "$tmp"' EXIT
 fails=0
 unset CHIEF_TURN_BUDGET CHIEF_CACHE_READ_BUDGET_M
 check()   { [ "$2" = "$3" ] && echo "ok - $1" || { echo "FAIL - $1: [$2]!=[$3]"; fails=$((fails+1)); }; }
-contains() { printf '%s' "$2" | grep -qF -e "$3" && echo "ok - $1" || { echo "FAIL - $1: output does not contain [$3]"; fails=$((fails+1)); }; }
-lacks()    { printf '%s' "$2" | grep -qF -e "$3" && { echo "FAIL - $1: output unexpectedly contains [$3]"; fails=$((fails+1)); } || echo "ok - $1"; }
+contains() { grep -qF -e "$3" <<< "$2" && echo "ok - $1" || { echo "FAIL - $1: output does not contain [$3]"; fails=$((fails+1)); }; }
+lacks()    { grep -qF -e "$3" <<< "$2" && { echo "FAIL - $1: output unexpectedly contains [$3]"; fails=$((fails+1)); } || echo "ok - $1"; }
 
 row() {
     printf '{"type":"assistant","requestId":"%s"%s,"message":{"usage":{"input_tokens":3,"cache_creation_input_tokens":10,"cache_read_input_tokens":%s,"output_tokens":5}}}\n' "$1" "${3:-}" "$2"

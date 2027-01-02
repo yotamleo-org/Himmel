@@ -256,9 +256,10 @@ needed: version, status and resolution names may be your own. The state database
 the T3 sessions and the worker records say which step an open ticket is in, and the fetched main branch names its
 merged pull requests. The page of a Jira ticket lists under **Stages in Jira** who moved it from which stage to which and when; it is
 asked from Jira each time the page of the ticket is opened. `gh` tells, at most once a minute, whether the checks of an open pull request pass and whether
-it conflicts; without it the page says "CI not known" instead of a zero. The line under the heading names each source
-that is missing or old. A list that people keep by hand, such as what the version promises, is not called old because nobody changed it. Status and
-Fleet give up on a read after 30 seconds without an answer, say so with the time of the last good answer, and ask again.
+it conflicts; without it the page says "CI not known" instead of a zero. The line under the heading gives the age of each source,
+names the ones that are missing or old, and says when the server last answered. A list that people keep by hand, such as what the version promises, is not called old because nobody changed it. Status and
+Fleet say so 30 seconds after the last answer of a server that is silent, with the time of that answer, and ask again. After a
+pause, such as a hidden tab, the 30 seconds run from the first question.
 
 Where the state database holds work rows, the page opens on **Now**: how much is done, runs, waits or has nobody, and what
 needs you. Under that stand the alerts of the scheduled jobs, one row per cause with how often and since when, those that
@@ -323,7 +324,8 @@ next), **Waves** (open tickets ordered by what blocks them) and **Workflow** (ho
 open pull request marked at the step where it stands; its steps come from one list that a test compares with the workflow files). Above its chart stand the **quality gates** between the code
 and main: what each one checks, who does it, how long it takes, how often it fails and what waits there now. A number is shown only where
 one is measured: the time from upload to merged comes from the state database, the time and the failures of the GitHub checks from the
-newest pushes to pull requests that are at least an hour old, read every half hour. Everything else says "no number yet". Where the database holds work rows, Live and Waves show them in the same form as tickets: a row
+newest pushes to pull requests that are at least an hour old, read every half hour. Lint and secret scan, and the proof, count what the check before an upload
+(`scripts/cr/pr-check-prepublish.sh`) wrote into the state database in the last seven days; a check that got no answer counts neither way. Everything else says "no number yet". Where the database holds work rows, Live and Waves show them in the same form as tickets: a row
 joins the ticket it names, any other row is an entry of its own, and the counts are rows plus the tickets on no row.
 Waves draws what is tied to something else, with the card that holds back the most on top, and keeps three waiting cards
 beside each blocker. **Show more** opens the rest and says how much it stands for. What is tied to nothing stands below

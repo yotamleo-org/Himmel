@@ -49,6 +49,8 @@ has the details.
 
 Since 2026-12-25 the `claude-pair` critic and the Claude floor run `claude-opus-5-6`,
 a newer model than before. Do not compare `claude` numbers across that day as one reviewer.
+Since January 2027 both rows name `opus` and move with the default Opus; the model each
+review ran on stands in its record.
 
 Intervals are 95% percentile bootstrap intervals (2,000 resamples, seed 0,
 `bootstrap_ci` in `scripts/eval/lib/eval_runs.py`) that **resample whole PRs**,
@@ -238,7 +240,9 @@ Add `--json` for the full structure (per critic, per severity, critic ×
 severity, deferral classes, re-raise counts, taxonomy). Drop `--until` for the
 current ledger. `--sample 80 --seed 4482` prints the sample that was coded
 (locally only: that output carries finding and verdict text). `--ledger PATH`
-or `CR_LEDGER` points it at another ledger. The script makes no model or
+or `CR_LEDGER` points it at another ledger. The ledger is read together with
+its compacted `.jsonl.zst` archives in the same folder, which needs `zstd`; an
+archive that cannot be read stops the run. The script makes no model or
 network call and writes nothing. Its suite is
 `scripts/eval/cr-ledger/test-cr-ledger.sh`, on a fixture ledger.
 
