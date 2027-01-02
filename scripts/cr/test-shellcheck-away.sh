@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Promise: ShellCheck runs on the shared rented machine or the other machine in the pinned version, its findings come back with the paths of this checkout, its copy is removed, and no answer is never a pass.
-# selector: names shellcheck-away.sh shellcheck-away-there.sh pinned-shellcheck.sh requirements-shellcheck.txt
+# selector: names shellcheck-away.sh shellcheck-away-there.sh shellcheck-away-run.py pinned-shellcheck.sh requirements-shellcheck.txt
 set -uo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
 # shellcheck source=scripts/lib/prim.sh
@@ -10,7 +10,7 @@ t=$(cd "$(tmpdir)" && pwd -P) || exit 2
 trap 'rm -rf "$t"' EXIT
 export HOME="$t/home" FAR="$t/far" RENTED="$t/rented" HIMMEL_REPO="$t/tool" HIMMEL_MACHINES_CONFIG="$t/machines.json"
 mkdir -p "$HOME" "$t/bin" "$t/work/lib" || exit 2
-mkdir -p "$t/tool/scripts/cr" "$t/tool/scripts/vm/boat" && cp -R "$root/scripts/lib" "$t/tool/scripts/" && cp "$root"/scripts/cr/{shellcheck-away,shellcheck-away-there,pinned-shellcheck}.sh "$t/tool/scripts/cr/" || exit 2
+mkdir -p "$t/tool/scripts/cr" "$t/tool/scripts/vm/boat" && cp -R "$root/scripts/lib" "$t/tool/scripts/" && cp "$root"/scripts/cr/{shellcheck-away.sh,shellcheck-away-there.sh,shellcheck-away-run.py,pinned-shellcheck.sh} "$t/tool/scripts/cr/" || exit 2
 cat > "$t/tool/scripts/vm/boat/boat-pool.sh" <<'FAKE'
 #!/usr/bin/env bash
 printf '%s\n' "$*" > "$RENTED.asked"
@@ -45,7 +45,12 @@ if [ "\$1" = delete-after ]; then echo "\$*" > "$t/renewed"; exit 0; fi
 cd "$t/box" && HOME=$t/box exec sh -c "\$7"
 FAKE
 printf '#!/usr/bin/env bash\nshift 3\nexec "$@"\n' > "$t/bin/timeout"
-chmod +x "$t/bin/ssh" "$t/bin/instabox" "$t/bin/timeout" && program "$t/box/.cache/himmel/shellcheck-$version" "${version%.*}" && program "$FAR/.cache/himmel/shellcheck-$version" "${version%.*}" || exit 2
+cat > "$t/bin/vm_stat" <<FAKE && echo 700000 > "$t/pages" || exit 2
+#!/usr/bin/env bash
+echo "Mach Virtual Memory Statistics: (page size of 16384 bytes)"
+echo "Pages free:    \$(cat "$t/pages")."
+FAKE
+chmod +x "$t/bin/vm_stat" "$t/bin/ssh" "$t/bin/instabox" "$t/bin/timeout" && program "$t/box/.cache/himmel/shellcheck-$version" "${version%.*}" && program "$FAR/.cache/himmel/shellcheck-$version" "${version%.*}" || exit 2
 export PATH="$t/bin:$PATH"
 machine() { printf '{"machines":[{"id":"me","sshAlias":"localhost","capabilities":["shell"],"enabled":true}%s]}\n' "$1" > "$HIMMEL_MACHINES_CONFIG"; }
 other=',{"id":"off","sshAlias":"dead","capabilities":["shell"],"enabled":false},{"id":"m","sshAlias":"mac","capabilities":["shell"],"enabled":true}'
@@ -66,21 +71,30 @@ machine "$other"
 out=$("$t/a/shellcheck" --format=json -- "$t/work/lib/a.sh"); [ "$?:$out" = '0:[]' ]; say "a clean file passes"
 [ "$(sed 1d "$t/called" | paste -sd ' ' -)" = '--format=json -- lib/a.sh' ] && case "$(head -n 1 "$t/called")" in */.himmel-shellcheck.*) ;; *) false ;; esac; say "it ran in the copy over there"
 hold() { python3 -I -c 'import fcntl, sys, time; f = open(sys.argv[1], "a"); fcntl.flock(f, fcntl.LOCK_EX); time.sleep(20)' "$FAR/.cache/himmel/shellcheck-slot.$1" & }
-if ! command -v free > /dev/null || [ "$(free -g | awk 'NR == 2 { print $7 }')" -ge 5 ]; then
-    hold 0
-    sleep 1; SECONDS=0
-    "$t/a/shellcheck" -- "$t/work/lib/a.sh" > /dev/null && "$t/a/shellcheck" -- "$t/work/lib/a.sh" > /dev/null && [ "$SECONDS" -lt 10 ]; say "with one place taken it takes the free one"
-    hold 1
-    sleep 1; "$t/a/shellcheck" -- "$t/work/lib/a.sh" > /dev/null & waits=$!
-    sleep 3; kill -0 "$waits" 2> /dev/null; say "with both places taken it waits"
-    for n in $(jobs -p); do kill "$n"; done
-fi
+forget() { rm -rf "$FAR/.cache/himmel/shellcheck-clean"; }
+rm "$t/called"; out=$("$t/a/shellcheck" --format=json -- "$t/work/lib/a.sh"); [ "$?:$out" = '0:[]' ] && [ ! -e "$t/called" ]; say "the same content is not read a second time when it was clean"
+"$t/a/shellcheck" --other -- "$t/work/lib/a.sh" > /dev/null; [ -e "$t/called" ]; say "but again with other options"
+forget; hold 0
+sleep 1; SECONDS=0
+"$t/a/shellcheck" -- "$t/work/lib/a.sh" > /dev/null && [ "$SECONDS" -lt 10 ]; say "with one place taken it takes the free one"
+forget; echo 400000 > "$t/pages"
+"$t/a/shellcheck" -- "$t/work/lib/a.sh" > /dev/null & waits=$!
+sleep 3; kill -0 "$waits" 2> /dev/null; say "with less than 8 GB free there is one place"
+echo 700000 > "$t/pages"; wait "$waits"; say "and it goes on when memory is free again"
+forget; hold 1
+sleep 1; "$t/a/shellcheck" -- "$t/work/lib/a.sh" > /dev/null & waits=$!
+sleep 3; kill -0 "$waits" 2> /dev/null; say "with both places taken it waits"
+for n in $(jobs -p); do kill "$n"; done
 there=$(head -n 1 "$t/called"); [ "$(cd "$there" && find . -type f | sort | paste -sd ' ' -)" = './.shellcheckrc ./away/scripts/cr/shellcheck-away-there.sh ./lib/a.sh ./tool' ]; say "only shell files and the settings of ShellCheck are copied"
 bash "$away" close "$t/a"; [ "$(copies)" = 0 ]; say "the copy is removed"
 mkdir "$FAR/.himmel-shellcheck.old" "$FAR/.himmel-shellcheck.new" && touch -t 202001010000 "$FAR/.himmel-shellcheck.old"
 bash "$away" open "$t/d" > /dev/null; [ ! -e "$FAR/.himmel-shellcheck.old" ] && [ -e "$FAR/.himmel-shellcheck.new" ]; say "a copy that a killed check left is removed after a day, a newer one stays"
 bash "$away" close "$t/d"; rmdir "$FAR/.himmel-shellcheck.new"
 
+echo ". \"\$root/lib/a.sh\"" > lib/c.sh && echo "# lib/a.sh" > lib/d.sh && commit && bash "$away" open "$t/k" > /dev/null && "$t/k/shellcheck" -- "$t/work/lib/c.sh" "$t/work/lib/d.sh" > /dev/null; bash "$away" close "$t/k"
+echo 'ok 2' > lib/a.sh && commit && bash "$away" open "$t/l" > /dev/null; rm "$t/called"
+"$t/l/shellcheck" -- "$t/work/lib/d.sh" > /dev/null && [ ! -e "$t/called" ] && "$t/l/shellcheck" -- "$t/work/lib/c.sh" > /dev/null && [ -e "$t/called" ]; say "a file is read again when one that it loads changed, and only then"
+bash "$away" close "$t/l"
 echo broken > lib/a.sh && commit && echo ok > lib/a.sh
 bash "$away" open "$t/b" > /dev/null; out=$("$t/b/shellcheck" -- "$t/work/lib/a.sh"); [ "$?:$(jq -r '.[0].file' <<< "$out")" = "1:$t/work/lib/a.sh" ]; say "a finding comes back with the path of this checkout, from what is committed, also when the checkout holds a file named like the runner"
 bash "$away" close "$t/b"
@@ -111,10 +125,10 @@ out=$("$t/i/shellcheck" -- "$t/work/lib/a.sh"); [ "$?:$(jq -r '.[0].file' <<< "$
 bash "$away" close "$t/i"; [ "$(boxed)" = 0 ]; say "its copy is removed"
 
 rm "$RENTED"; git checkout -q -b change && echo ok > lib/a.sh && echo ok > lib/é.sh && commit && git checkout -q - && echo '. lib/a.sh' > lib/b.sh && commit && git -c user.name=t -c user.email=t@localhost merge -q -m join change
-bash "$away" open "$t/j" > /dev/null 2>&1; rm -f "$t/called"
+bash "$away" open "$t/j" > /dev/null 2>&1; rm -f "$t/called"; forget
 out=$("$t/j/shellcheck" -- "$t/work/lib/b.sh"); [ "$?:$out" = '0:[]' ] && [ ! -e "$t/called" ] && [ -s "$t/j/left" ]; say "the other machine does not read a file the change does not touch, and it is noted"
 "$t/j/shellcheck" -- "$t/work/lib/a.sh" > /dev/null && [ -e "$t/called" ]; say "a file the change touches is read"
-rm -f "$t/called"; "$t/j/shellcheck" -- "$t/work/lib/é.sh" > /dev/null && [ -e "$t/called" ]; say "also when git would quote its name"
+rm -f "$t/called"; forget; "$t/j/shellcheck" -- "$t/work/lib/é.sh" > /dev/null && [ -e "$t/called" ]; say "also when git would quote its name"
 bash "$away" close "$t/j"
 
 cat > "$t/bin/python3" <<'FAKE'
