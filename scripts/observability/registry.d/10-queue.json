@@ -60,7 +60,7 @@
       "bound": "unbounded",
       "default_path": "~/.himmel/state/upkeep-requests.jsonl",
       "override_env": "",
-      "writer": "scripts/hooks/block-worker-write-fence.sh",
+      "writer": "scripts/hooks/hook-integrity.js",
       "readers": [],
       "format": "jsonl",
       "rotation": "none",
