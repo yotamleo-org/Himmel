@@ -153,9 +153,11 @@ The accepted value depends on the path:
 | `handover.root` | an absolute directory | `HANDOVER_DIR`, created if missing |
 | `luna.vaultPath` | an existing absolute directory | `LUNA_VAULT_PATH` |
 | `himmel.repo` | an existing absolute directory | `HIMMEL_REPO` |
+| `clips.all`, `clips.browser`, `clips.telegram`, `clips.x`, `clips.reddit`, `clips.repos` | `on` / `off` | Which clips are saved and read, written to `.clip-settings.json` in the vault (`luna.vaultPath`). All are on until you switch one off |
+| `clips.template` | a text | Your own form for a note the Telegram bot saves, written to `.clip-template.md` in the vault; `config reset` brings Himmel's own form back |
 | `jira.testProject` | a Jira project key (`^[A-Z][A-Z0-9]+$`) the live-test verb accepts | `JIRA_TEST_PROJECT`, the project live tests and audits write to; read back to confirm |
 
-Every path except `lanes.<id>` and `hooks.plugin.<name>` writes
+Every path except `lanes.<id>`, `hooks.plugin.<name>` and `clips.*` writes
 `~/.himmel/himmel.conf`, or `himmel.conf.local` when that file already sets the
 key.
 

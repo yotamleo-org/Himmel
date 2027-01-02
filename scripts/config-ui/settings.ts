@@ -5,19 +5,21 @@ import { confPathOk } from "../himmelctl/lib/behaviour-config.js";
 import type { ChildResult } from "./lock";
 
 type Option = { value: string; label: string; help?: string; logo?: string; ask?: string; blocked?: string };
-export type Page = { path: string; section: string; item: string; title: string; help?: string; options?: Option[]; input?: "folder" | "text"; default?: string; effect?: string };
+export type Page = { path: string; section: string; item: string; title: string; help?: string; options?: Option[]; input?: "folder" | "text" | "lines"; default?: string; effect?: string };
 export type Row = { path: string; layer: string; protected: boolean; choice: string | null; page: Page };
 export type Change = { path: string; value: string | null; argv: string[] };
 export type Saved = { path: string; ok: boolean; error?: string };
 
-const PAGES: Page[] = (configKeys.keys as { page?: Page }[]).flatMap((k) => (k.page ? [k.page] : []));
+const PAGES: Page[] = [...(configKeys.keys as { page?: Page }[]).flatMap((k) => (k.page ? [k.page] : [])), ...(configKeys.sections as { pages?: Page[] }[]).flatMap((s) => s.pages ?? [])];
 const TEXT_OK = /^(?!--)[^\u0000-\u001f\u007f]{1,500}$/;
+const LINES_OK = /^(?!--(?!-)\S*$)[^\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]{1,4000}$/;
 
 export class SettingsError extends Error {}
 
 function refusal(page: Page, value: unknown, yes: boolean): string | null {
   if (value === null) return null;
   if (typeof value !== "string") return "the value must be text";
+  if (page.input === "lines") return LINES_OK.test(value) ? null : "can have up to 4000 characters";
   if (!page.options) return (page.input === "folder" ? confPathOk(value) : TEXT_OK.test(value)) ? null : page.input === "folder" ? "write the whole path of the folder, from / on" : "this text cannot be saved";
   const option = page.options.find((o) => o.value === value);
   if (!option) return `choose one of: ${page.options.map((o) => o.label).join(", ")}`;

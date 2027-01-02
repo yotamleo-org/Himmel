@@ -627,6 +627,7 @@ install it starts leaves out the commit rules and names the command for you.
 | `tracker.teamMode` | no | `scripts/himmelctl/bin.js` | Team mode for the tracker board. |
 | `status.operatorView` | no | `scripts/himmelctl/bin.js` | Operator view of the Status page. |
 | `jira.testProject` | no | `scripts/himmelctl/bin.js` | Jira project the live tests may write to. |
+| `clips` | no | `scripts/himmelctl/lib/clip-config.js` | Which clips are saved and the form of a note, kept in the vault. |
 
 ### 4.1 `.env` — the file-based config
 

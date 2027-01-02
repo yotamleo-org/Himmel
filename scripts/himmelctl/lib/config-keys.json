@@ -181,6 +181,146 @@
     { "path": "himmel.repo", "protected": false, "owner": "scripts/himmelctl/bin.js", "kind": "behaviour", "explanation": "Absolute path of the himmel checkout." },
     { "path": "tracker.teamMode", "protected": false, "owner": "scripts/himmelctl/bin.js", "kind": "behaviour", "explanation": "Team mode for the tracker board." },
     { "path": "status.operatorView", "protected": false, "owner": "scripts/himmelctl/bin.js", "kind": "behaviour", "explanation": "Operator view of the Status page." },
-    { "path": "jira.testProject", "protected": false, "owner": "scripts/himmelctl/bin.js", "kind": "behaviour", "explanation": "Jira project the live tests may write to." }
+    { "path": "jira.testProject", "protected": false, "owner": "scripts/himmelctl/bin.js", "kind": "behaviour", "explanation": "Jira project the live tests may write to." },
+    { "path": "clips", "protected": false, "owner": "scripts/himmelctl/lib/clip-config.js", "kind": "clips", "explanation": "Which clips are saved and the form of a note, kept in the vault.",
+      "pages": [
+        {
+          "path": "clips.all",
+          "section": "Luna",
+          "item": "Clips",
+          "title": "Save clips",
+          "line": "on: pages and posts become notes in the vault. off: nothing new is saved or fetched.",
+          "help": "These choices belong to the vault, so they also count for other projects that use the same one.",
+          "options": [
+            {
+              "value": "on",
+              "label": "On",
+              "help": "Pages and posts you send or clip become notes in your vault."
+            },
+            {
+              "value": "off",
+              "label": "Off",
+              "help": "Nothing new is saved or fetched. Your notes stay."
+            }
+          ],
+          "default": "on",
+          "effect": "your next clip"
+        },
+        {
+          "path": "clips.browser",
+          "section": "Luna",
+          "item": "Clips",
+          "title": "Clips from the browser",
+          "line": "on: Himmel completes what the browser saved. off: it leaves those notes as they are.",
+          "options": [
+            {
+              "value": "on",
+              "label": "On",
+              "help": "Himmel completes what the browser saved."
+            },
+            {
+              "value": "off",
+              "label": "Off",
+              "help": "Himmel leaves them as they are. The browser still saves them."
+            }
+          ],
+          "default": "on",
+          "effect": "your next clip"
+        },
+        {
+          "path": "clips.telegram",
+          "section": "Luna",
+          "item": "Clips",
+          "title": "Links sent to the bot",
+          "line": "on: a link sent to the Telegram bot becomes a note. off: the bot says that it did not save it.",
+          "options": [
+            {
+              "value": "on",
+              "label": "On",
+              "help": "A link you send to the Telegram bot becomes a note."
+            },
+            {
+              "value": "off",
+              "label": "Off",
+              "help": "The bot says that it did not save the link."
+            }
+          ],
+          "default": "on",
+          "effect": "your next clip"
+        },
+        {
+          "path": "clips.x",
+          "section": "Luna",
+          "item": "Clips",
+          "title": "Posts on X",
+          "line": "on: posts on X are saved and read. off: neither.",
+          "options": [
+            {
+              "value": "on",
+              "label": "On",
+              "help": "Posts are saved and read."
+            },
+            {
+              "value": "off",
+              "label": "Off",
+              "help": "Posts are neither saved nor read."
+            }
+          ],
+          "default": "on",
+          "effect": "your next clip"
+        },
+        {
+          "path": "clips.reddit",
+          "section": "Luna",
+          "item": "Clips",
+          "title": "Reddit",
+          "line": "on: posts on Reddit are saved and read. off: neither.",
+          "options": [
+            {
+              "value": "on",
+              "label": "On",
+              "help": "Posts are saved and read."
+            },
+            {
+              "value": "off",
+              "label": "Off",
+              "help": "Posts are neither saved nor read."
+            }
+          ],
+          "default": "on",
+          "effect": "your next clip"
+        },
+        {
+          "path": "clips.repos",
+          "section": "Luna",
+          "item": "Clips",
+          "title": "GitHub and Bitbucket",
+          "line": "on: code projects are saved and looked up. off: neither.",
+          "options": [
+            {
+              "value": "on",
+              "label": "On",
+              "help": "Code projects are saved and looked up."
+            },
+            {
+              "value": "off",
+              "label": "Off",
+              "help": "They are neither saved nor looked up."
+            }
+          ],
+          "default": "on",
+          "effect": "your next clip"
+        },
+        {
+          "path": "clips.template",
+          "section": "Luna",
+          "item": "Form of a clip",
+          "title": "What a note from the bot looks like",
+          "line": "Your own form for a note the Telegram bot saves. Unset means Himmel's own form.",
+          "help": "Write the note as you want it. Himmel fills in {{title}}, {{link}}, {{date}}, {{why}} (the words you sent with the link) and {{text}} (the text of a post on X). Empty the field to get Himmel's own form back. The form belongs to the vault, so it also counts for other projects that use the same one.",
+          "input": "lines",
+          "effect": "your next clip"
+        }
+      ] }
   ]
 }

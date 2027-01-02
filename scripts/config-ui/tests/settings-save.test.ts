@@ -102,6 +102,34 @@ test("a page that runs as a service saves only after the login", async () => {
   expect(h.conf()).toBe("");
 });
 
+test("a clip source and a form of one's own are saved in the vault and taken back", async () => {
+  const h = boot();
+  const vault = join(h.home, "vault"), file = (name: string) => join(vault, name);
+  mkdirSync(vault);
+  mkdirSync(join(h.home, ".himmel"), { recursive: true });
+  writeFileSync(join(h.home, ".himmel", "himmel.conf"), `LUNA_VAULT_PATH=${vault}\n`);
+  const form = "---\n# {{title}}\n{{link}}";
+  const r = await h.save({ set: { "clips.x": "off", "clips.template": form } });
+  expect(r.j.results).toEqual([{ path: "clips.x", ok: true }, { path: "clips.template", ok: true }]);
+  expect(row(r.j, "clips.template").choice).toBe(form);
+  expect(JSON.parse(readFileSync(file(".clip-settings.json"), "utf8"))).toEqual({ sources: { x: false } });
+  const back = await h.save({ set: { "clips.x": null, "clips.template": null } });
+  expect(back.j.results.every((x: any) => x.ok)).toBe(true);
+  expect(row(back.j, "clips.x").choice).toBeNull();
+  expect(existsSync(file(".clip-template.md"))).toBe(false);
+  expect((await h.save({ set: { "clips.template": "--json" } })).status).toBe(400);
+});
+
+test("a long text has a field with lines, and the list of changes does not print it", () => {
+  const lines: Page = { path: "a.d", section: "S", item: "Form", title: "Form", input: "lines" };
+  const own = [{ path: "a.d", layer: "vault", protected: false, choice: "one\ntwo", page: lines }];
+  const model = { project: "game", projects: ["game"], rows: own };
+  expect(renderSettings(model, newUi())).toContain("one\ntwo</textarea>");
+  const changed = renderSettings(model, { ...newUi(), draft: { "a.d": "one\nthree" } });
+  expect(changed).toContain("<div>changed</div>");
+  expect(changed.split("one\nthree").length).toBe(2);
+});
+
 const big: Page = { path: "a.b", section: "S", item: "I", title: "Search?", options: [{ value: "off", label: "Off" }, { value: "local", label: "Here", ask: "Downloads about 3 GB." }] };
 const folder: Page = { path: "a.c", section: "S", item: "I", title: "Folder", input: "folder" };
 

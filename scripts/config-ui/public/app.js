@@ -287,7 +287,7 @@ function paint() {
   const focusJ = currentPage.id === "judges" ? captureJudgesFocus() : null;
   if (currentPage.id === "judges") judgesView.focused = focusJ?.id ?? null;
   const setupOpen = [...document.querySelectorAll("#main details[data-setup][open]")].map((d) => d.dataset.setup);
-  const typing = [...document.querySelectorAll("input[data-secret],input[data-path],input[data-account]")].map((i) => ({ sel: ["secret", "path", "account"].map((a) => (i.dataset[a] !== undefined ? `input[data-${a}="${i.dataset[a]}"]` : "")).find(Boolean), value: i.value, edited: i.value !== i.defaultValue, had: i === document.activeElement, from: i.selectionStart, to: i.selectionEnd }));
+  const typing = [...document.querySelectorAll("input[data-secret],input[data-path],input[data-account],textarea[data-setting]")].map((i) => ({ sel: ["secret", "path", "account", "setting"].map((a) => (i.dataset[a] !== undefined ? `[data-${a}="${i.dataset[a]}"]` : "")).find(Boolean), value: i.value, edited: i.value !== i.defaultValue, had: i === document.activeElement, from: i.selectionStart, to: i.selectionEnd }));
   if (unmountPage) { unmountPage(); unmountPage = null; }
   try { $("#main").innerHTML = currentPage.render(feed); } finally { if (currentPage.id === "judges") judgesView.focused = null; }
   if (currentPage.afterPaint) unmountPage = currentPage.afterPaint();
@@ -862,8 +862,8 @@ document.addEventListener("change", (e) => {
   }
   if (e.target.dataset.setting) {
     settingsUi.open = !!document.querySelector(".save details[open]");
-    Object.assign(settingsUi, { results: null, error: null, undo: null }).draft[e.target.dataset.setting] = e.target.value;
-    const again = e.target.type === "radio" ? `input[name="${e.target.name}"]:checked` : `input[data-setting="${e.target.dataset.setting}"]`;
+    Object.assign(settingsUi, { results: null, error: null, undo: null }).draft[e.target.dataset.setting] = e.target.matches("textarea") ? e.target.value.trim() || null : e.target.value;
+    const again = e.target.type === "radio" ? `input[name="${e.target.name}"]:checked` : `[data-setting="${e.target.dataset.setting}"]`;
     paint();
     return void document.querySelector(again)?.focus();
   }

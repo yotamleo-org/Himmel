@@ -4,7 +4,7 @@ import { esc } from "./render.js";
 import { logo } from "./logos.js";
 
 const button = (act, label, cls = "", off = false) => `<button class="w21-btn ${cls}" type="button" data-act="${act}"${off ? " disabled" : ""}>${label}</button>`;
-const labelOf = (row, value) => (row.page.options || []).find((o) => o.value === value)?.label ?? value ?? "not set";
+const labelOf = (row, value) => row.page.input === "lines" ? (value === null ? "Himmel's own" : "Your own") : (row.page.options || []).find((o) => o.value === value)?.label ?? value ?? "not set";
 /** What holds now: the saved value, else the default. */
 export const holds = (row) => row.choice ?? row.page.default ?? null;
 
@@ -37,7 +37,7 @@ function saveBox(ui, changes) {
     return box("failed", `<p role="status"><b>${head}</b> ${esc(ui.error || bad.map((r) => r.error).join(" "))}</p>`, button("settings-save", some ? "Try again" : "Save again", "pri", changes.length === 0) + button("settings-discard", "Discard"));
   }
   if (changes.length) {
-    const rows = changes.map((c) => `<li><span>${esc(c.row.page.title)}</span><div><s>${esc(labelOf(c.row, holds(c.row)))}</s> → ${esc(labelOf(c.row, c.value))}</div></li>`).join("");
+    const rows = changes.map((c) => `<li><span>${esc(c.row.page.title)}</span><div>${c.row.page.input === "lines" && c.value !== null ? "changed" : `<s>${esc(labelOf(c.row, holds(c.row)))}</s> → ${esc(labelOf(c.row, c.value))}`}</div></li>`).join("");
     return box("changed", `<details${ui.open ? " open" : ""}><summary><b>${changes.length} ${changes.length === 1 ? "change" : "changes"}, not saved yet:</b> ${names(changes)}</summary><ul>${rows}</ul></details>`,
       button("settings-save", "Save", "pri") + button("settings-discard", "Discard"));
   }
@@ -50,6 +50,7 @@ function question(row, ui) {
   const value = Object.hasOwn(ui.draft, p.path) ? ui.draft[p.path] : holds(row);
   const head = `<h3 id="${id}">${esc(p.title)}</h3>${p.help ? `<p>${esc(p.help)}</p>` : ""}`;
   if (row.protected) return `<section class="q">${head}<p>${esc(labelOf(row, value))}. It is changed only in your own terminal.</p></section>`;
+  if (p.input === "lines") return `<section class="q">${head}<div class="fld"><textarea data-setting="${esc(p.path)}" rows="12" aria-labelledby="${id}" spellcheck="false">${esc(value ?? "")}</textarea></div></section>`;
   if (!p.options) return `<section class="q">${head}<div class="fld"><input type="text" data-setting="${esc(p.path)}" value="${esc(value ?? "")}" aria-labelledby="${id}" spellcheck="false" autocomplete="off"></div></section>`;
   const options = p.options.map((o) => `<label class="opt${o.blocked ? " no-go" : ""}"><input type="radio" name="${esc(p.path)}" data-setting="${esc(p.path)}" value="${esc(o.value)}"${o.value === value ? " checked" : ""}${o.blocked ? " disabled" : ""}>
       <span><b>${o.logo ? logo(o.logo) : ""}${esc(o.label)}</b><small>${esc([o.help, o.ask].filter(Boolean).join(" "))}</small>${o.blocked ? `<small>${esc(o.blocked)}</small>` : ""}</span></label>`).join("");

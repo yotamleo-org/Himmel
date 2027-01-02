@@ -22,6 +22,7 @@ const depsEngineLib = require('./lib/deps-engine.js');
 const adopterProfileLib = require('./lib/adopter-profile.js');
 const contributorProfileLib = require('./lib/contributor-profile.js');
 const lunaConfigLib = require('./lib/luna-config.js');
+const clipConfigLib = require('./lib/clip-config.js');
 const bridgePersistenceLib = require('./lib/bridge-persistence.js');
 const uiServiceLib = require('./lib/ui-service.js');
 const cadenceEmitLib = require('./lib/cadence-emit.js');
@@ -959,7 +960,8 @@ const ALWAYS_ON_HELP = {
 };
 
 const TRACKERS = ['jira', 'github', 'local', 'none'];
-const PAGE_SETTINGS = new Map(require('./lib/config-keys.json').keys.filter((k) => k.page).map((k) => [k.page.path, k.page]));
+const CLIP_PAGES = require('./lib/config-keys.json').sections.find((s) => s.kind === 'clips').pages;
+const PAGE_SETTINGS = new Map([...require('./lib/config-keys.json').keys.filter((k) => k.page).map((k) => k.page), ...CLIP_PAGES].map((page) => [page.path, page]));
 const TRACKER_OPTIONS = PAGE_SETTINGS.get('commit.tracker').options;
 const TRACKER_LABELS = Object.fromEntries(TRACKER_OPTIONS.map((o) => [o.value, o.label]));
 const TRACKER_HELP = Object.fromEntries(TRACKER_OPTIONS.map((o) => [o.value, o.help]));
@@ -5616,7 +5618,46 @@ function configKeys(text) {
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const dig = (doc, keys) => keys.reduce((node, key) => (isObject(node) && Object.prototype.hasOwnProperty.call(node, key) ? node[key] : undefined), doc);
-const shown = (value) => (value === undefined || value === '' ? '(unset)' : typeof value === 'string' ? value : JSON.stringify(value));
+const shown = (value) => (value === undefined || value === '' ? '(unset)' : typeof value === 'string' && !value.includes('\n') ? value : JSON.stringify(value));
+
+const isClipPath = (dotted) => CLIP_PAGES.some((page) => page.path === dotted);
+const NO_VAULT = 'No vault is set. Choose one first.';
+
+function clipVault() {
+  const vault = readConfigVar('LUNA_VAULT_PATH').value;
+  return vault && fs.existsSync(vault) ? vault : null;
+}
+
+async function withClips(verb, dotted, run) {
+  const vault = clipVault();
+  if (!vault) {
+    console.error(`himmelctl: config ${verb}: ${NO_VAULT} himmelctl config set luna.vaultPath <folder>`);
+    return 2;
+  }
+  try {
+    console.log(await run(vault));
+    return 0;
+  } catch (e) {
+    console.error(`himmelctl: config ${verb}: ${e.message}`);
+    return 2;
+  }
+}
+
+async function clipRow(name) {
+  const vault = clipVault();
+  if (!vault) return { value: null, layer: 'default', blocked: NO_VAULT };
+  try {
+    return await clipConfigLib.read(vault, name);
+  } catch (e) {
+    return { value: null, layer: 'vault', blocked: `${e.message}. Repair the file first.` };
+  }
+}
+
+function clipPage(name, got) {
+  const page = PAGE_SETTINGS.get(name);
+  const options = page.options && page.options.map((o) => (got.blocked ? { ...o, blocked: got.blocked } : o));
+  return { page: { ...page, ...(options ? { options } : {}) }, choice: got.value };
+}
 
 function guardRegistry() {
   return JSON.parse(fs.readFileSync(path.join(repoRoot(), 'scripts', 'guardrails', 'guards.json'), 'utf8'));
@@ -5670,6 +5711,12 @@ async function cmdConfigGetPath(keys) {
     const got = confValue(confKeyOf(keys));
     console.log(`${dotted}: ${shown(got.value)} (layer: ${got.layer})`);
     return 0;
+  }
+  if (isClipPath(dotted)) {
+    return withClips('get', dotted, async (vault) => {
+      const got = await clipConfigLib.read(vault, dotted);
+      return `${dotted}: ${shown(got.value ?? undefined)} (layer: ${got.layer})`;
+    });
   }
   if (isBehaviourPath(keys)) return cmdConfigGet(keys);
   const target = await registryTarget(keys);
@@ -5770,6 +5817,13 @@ async function cmdConfigList(prefix, args) {
         const key = RESET_KEYS[name];
         const got = key ? confValue(key) : { value: null, layer: 'external' };
         add(name, got.value, got.layer, { ...(key && confFacts(key)), ...(args.json ? pageOf(name, got.value) : {}) });
+      }
+      continue;
+    }
+    if (section.kind === 'clips') {
+      for (const { path: name } of section.pages.filter((page) => match(page.path))) {
+        const got = await clipRow(name);
+        if (!got.blocked || name !== clipConfigLib.TEMPLATE) add(name, got.value, got.layer, args.json ? clipPage(name, got) : {});
       }
       continue;
     }
@@ -5903,6 +5957,12 @@ function cmdConfigSetAny(keys, text, args) {
     }
     return cmdConfigSet(keys, text, args);
   }
+  if (isClipPath(dotted)) {
+    return withClips('set', dotted, async (vault) => {
+      const file = await clipConfigLib.set(vault, dotted, text, args);
+      return `${args.dryRun ? 'DRY: ' : ''}${dotted} -> ${shown(text)} (${args.dryRun ? 'would write' : 'written'} to ${file})`;
+    });
+  }
   const spec = lunaConfigLib.pathSpec(keys);
   if (!spec) {
     console.error(`himmelctl: config set: unknown path '${dotted}'`);
@@ -5941,6 +6001,13 @@ function cmdConfigReset(keys, args) {
     }
     return 0;
   }
+  if (isClipPath(dotted)) {
+    return withClips('reset', dotted, async (vault) => {
+      if ((await clipConfigLib.read(vault, dotted)).value === null) return `${dotted} is not set`;
+      if (args.dryRun) return `DRY: remove ${dotted}`;
+      return `${dotted} removed (from ${await clipConfigLib.reset(vault, dotted)})`;
+    });
+  }
   if (isBehaviourPath(keys)) {
     console.error(`himmelctl: config reset: ${dotted} has no reset; use 'himmelctl config set'`);
     return 2;
@@ -5966,28 +6033,28 @@ function cmdConfigReset(keys, args) {
   return writeConfigDoc('reset', dotted, (doc) => { dropLeaf(doc, keys); }, args, `${dotted} removed`);
 }
 
-function printChoices(withOptions) {
+async function printChoices(withOptions) {
   let section = '';
   for (const [name, page] of PAGE_SETTINGS) {
     if (page.section !== section) {
       section = page.section;
       console.log(`\n${section}, for the project in this folder`);
     }
-    printConfigRow({ path: name, ...confValue(CONF_GET_KEYS[name]), ...confFacts(CONF_GET_KEYS[name]) });
+    printConfigRow({ path: name, ...(isClipPath(name) ? await clipRow(name) : { ...confValue(CONF_GET_KEYS[name]), ...confFacts(CONF_GET_KEYS[name]) }) });
     for (const o of withOptions ? page.options || [] : []) console.log(`      ${o.value}: ${o.label}. ${o.help}`);
   }
 }
 
-function cmdConfigHelp() {
+async function cmdConfigHelp() {
   console.log(`himmelctl config list [<prefix>]        every setting, its value and where the value comes from
 himmelctl config get <name>             one setting
 himmelctl config set <name> <value>     change it
 himmelctl config reset <name>           back to what Himmel comes with`);
-  printChoices(true);
+  await printChoices(true);
   return 0;
 }
 
-function cmdConfigHandoff() {
+async function cmdConfigHandoff() {
   const r = uiServiceLib.url('config');
   if (r.ok) {
     console.log(`Configure himmel in the UI: ${r.lines[0]}`);
@@ -5996,7 +6063,7 @@ function cmdConfigHandoff() {
   }
   console.log('Scripts can still use `himmelctl config list|get|set|reset`; they read and write the same settings the UI shows.');
   console.log('What each choice means: `himmelctl config help`');
-  printChoices();
+  await printChoices();
   return 0;
 }
 
@@ -6014,7 +6081,7 @@ async function cmdConfig(argv) {
     const a = words.shift();
     if (a === '--dry-run') { args.dryRun = true; continue; }
     if (a === '--layer') args.layer = words.shift() || '';
-    if (a.indexOf('--') === 0) { seen.push(a); continue; }
+    if (/^--(?!-)\S*$/.test(a)) { seen.push(a); continue; }
     positional.push(a);
   }
   const action = positional[0];
