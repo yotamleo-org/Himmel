@@ -14,6 +14,7 @@ fail() { echo "FAIL: $1" >&2; exit 1; }
 ok() { echo "ok: $1"; }
 command -v node >/dev/null 2>&1 || fail "node required"
 command -v jq >/dev/null 2>&1 || fail "jq required"
+command -v gitleaks >/dev/null 2>&1 || fail "gitleaks required"
 [ -n "$_SHA256_CMD" ] || fail "sha256sum or shasum required"
 node_bin=$(command -v node)
 
@@ -34,6 +35,7 @@ unset HIMMEL_REPO HANDOVER_DIR HIMMELCTL_REPO_ROOT LUNA_VAULT_PATH HIMMEL_CONFIG
 core_bin="$work/core-bin"
 mkdir -p "$core_bin" || fail "cannot create $core_bin"
 ln -s "$node_bin" "$core_bin/node" || fail "cannot link node"
+ln -s "$(command -v gitleaks)" "$core_bin/gitleaks" || fail "cannot link gitleaks"
 cat > "$core_bin/claude" <<'STUB' || fail "cannot write the claude stub"
 #!/usr/bin/env bash
 case "$*" in
