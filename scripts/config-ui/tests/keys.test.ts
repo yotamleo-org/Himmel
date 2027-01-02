@@ -15,9 +15,9 @@ let dir = "", home = "", results = "", t = 1_000_000_000_000;
 let stop: (() => void) | null = null;
 let calls: { url: string; headers: Headers }[] = [];
 let answer: () => Response = () => new Response("{}");
-let b: ReturnType<typeof boot>;
+let b: Awaited<ReturnType<typeof boot>>;
 
-beforeEach(() => {
+beforeEach(async () => {
   before = Object.fromEntries(SEAMS.map((k) => [k, process.env[k]]));
   dir = mkdtempSync(join(tmpdir(), "keys-"));
   home = join(dir, "home");
@@ -26,7 +26,7 @@ beforeEach(() => {
   Object.assign(process.env, { HIMMELCTL_OPERATOR_PROC: OPERATOR_CLEAN, HIMMEL_LUNA_CONFIG_PATH: join(home, ".himmel", "config.json") });
   calls = [];
   answer = () => new Response("{}");
-  b = boot();
+  b = await boot();
 });
 afterEach(() => {
   stop?.(); stop = null;
@@ -34,12 +34,13 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-function boot(more: Record<string, string> = {}) {
+async function boot(more: Record<string, string> = {}) {
   const login = sessionStub(dir);
   const keyFetch = (async (url: string, init: RequestInit) => { calls.push({ url, headers: new Headers(init.headers) }); return answer(); }) as unknown as typeof fetch;
   const s = startServer({ onIdle: () => {}, port: 0, token: TOKEN, now: () => t, keyFetch, env: { CONFIG_UI_IDLE_MS: "60000", HIMMEL_CONFIG_DIR: join(home, ".himmel"), ...login.env, HOME: home, HIMMEL_SECRETS_KEYRING: "", ...more } });
   stop = () => s.stop();
   const base = `http://127.0.0.1:${s.port}`;
+  while ((await fetch(`${base}/api/none`, { headers: { "x-himmel-token": TOKEN } })).status === 503) await Bun.sleep(50);
   const post = async (path: string, body: Record<string, unknown>) => {
     const r = await fetch(`${base}${path}`, { method: "POST", headers: { "x-himmel-token": TOKEN, "content-type": "application/json", origin: base }, body: JSON.stringify(body) });
     return { status: r.status, text: await r.text() };
@@ -99,7 +100,7 @@ test("a service that gives no clear answer, or cannot be reached, says neither y
 test("a Firecrawl key for a server of your own is not sent to Firecrawl", async () => {
   hold("FIRECRAWL_API_KEY", "fc-value");
   stop?.();
-  b = boot({ FIRECRAWL_BASE_URL: "https://fc.example.invalid" });
+  b = await boot({ FIRECRAWL_BASE_URL: "https://fc.example.invalid" });
   expect((await b.check("FIRECRAWL_API_KEY")).works).toBe("unknown");
   expect(calls).toEqual([]);
 });
