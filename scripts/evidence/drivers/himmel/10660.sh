@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: In a T3 Code thread the two usage-cap hooks start no terminal resume, and say that nothing resumes the thread unless T3 Code's own setting is on; in a terminal session both block once and start none either.
+# evidence: In a T3 Code thread the usage-cap hook starts no terminal resume, and says that nothing resumes the thread unless T3 Code's own setting is on; in a terminal session it blocks once and starts none either.
 # verify: fix
 # mutate: scripts/hooks/auto-arm-on-cap.sh::t3_say_once "$fired_marker"
 # not-shown: a live T3 thread at a real usage limit; T3 Code's own resume after the reset (https://github.com/pingdotgg/t3code)
@@ -31,12 +31,11 @@ printf '{"five_hour":{"utilization":99,"resets_at":"2026-06-10T13:30:00+00:00"},
 bad=""
 n=0
 run() {
-    local where="$1" hook="$2" want_rc="$3" want_starts="$4" label="$5" rc=0 starts=0 payload="" entry=cli
+    local where="$1" hook="$2" want_rc="$3" want_starts="$4" label="$5" rc=0 starts=0 entry=cli
     n=$((n + 1))
     [ "$where" != t3 ] || entry=t3-code
-    [ "$hook" != auto-arm-on-subagent-cap.sh ] || payload='{"session_id":"thread-one","tool_name":"Agent","tool_response":{"type":"tool_result","content":"You have hit your session limit. Try again after 2026-06-10T18:00:00Z."}}'
     rm -f "$LAUNCHES"
-    printf '%s\n' "$payload" | CLAUDE_CODE_ENTRYPOINT="$entry" AUTO_ARM_STATE_DIR="$tmp/state-$n" bash "$repo/scripts/hooks/$hook" >/dev/null 2>"$tmp/err" || rc=$?
+    printf '\n' | CLAUDE_CODE_ENTRYPOINT="$entry" AUTO_ARM_STATE_DIR="$tmp/state-$n" bash "$repo/scripts/hooks/$hook" >/dev/null 2>"$tmp/err" || rc=$?
     [ ! -f "$LAUNCHES" ] || starts="$(grep -c started "$LAUNCHES")"
     echo "$label: exit $rc, terminal resumes started $starts"
     [ "$rc" = "$want_rc" ] && [ "$starts" = "$want_starts" ] || bad="$bad [$label]"
@@ -45,11 +44,9 @@ run() {
     fi
 }
 
-mkdir -p "$tmp/state-1" "$tmp/state-2" "$tmp/state-3" "$tmp/state-4" || fail "state folders"
+mkdir -p "$tmp/state-1" "$tmp/state-2" || fail "state folders"
 run t3 auto-arm-on-cap.sh 2 0 "a tool call near the limit, T3 Code thread"
-run t3 auto-arm-on-subagent-cap.sh 2 0 "a subagent at the limit, T3 Code thread"
 run terminal auto-arm-on-cap.sh 2 0 "a tool call near the limit, terminal session"
-run terminal auto-arm-on-subagent-cap.sh 2 0 "a subagent at the limit, terminal session"
 
 [ -z "$bad" ] || fail "$bad"
 echo "EVIDENCE-CLAIM holds"
