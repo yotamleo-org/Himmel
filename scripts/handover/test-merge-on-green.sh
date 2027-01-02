@@ -2676,7 +2676,7 @@ if [ "${HIMMEL_1495_SELF:-0}" != "1" ]; then
     rm -f "$_armed_log"
 
     rc2_unset_line='unset ARMAUTOMERGE CR_MERGE_GATE_OK'
-    rc2_mutant="$SCRIPT_DIR/.test-merge-on-green.rc2-mutant.$$.sh"
+    rc2_mutant="$SCRIPT_DIR/.test-merge-on-green.rc2-mutant.$$"
     awk -v line="$rc2_unset_line" '$0 != line' "$SCRIPT_DIR/test-merge-on-green.sh" > "$rc2_mutant"
     rc2_pre=$(grep -Fxc -- "$rc2_unset_line" "$SCRIPT_DIR/test-merge-on-green.sh")
     rc2_post=$(grep -Fxc -- "$rc2_unset_line" "$rc2_mutant")
@@ -2716,7 +2716,7 @@ if [ "${HIMMEL_1495_SELF:-0}" != "1" ] && [ "${HIMMEL_6079_SELF:-0}" != "1" ]; t
     fi
 
     cd_unset_line='unset HIMMEL_CONSOLE_DOC HIMMEL_CONSOLE_NAME'
-    cd_mutant="$SCRIPT_DIR/.test-merge-on-green.cd-mutant.$$.sh"
+    cd_mutant="$SCRIPT_DIR/.test-merge-on-green.cd-mutant.$$"
     awk -v line="$cd_unset_line" '$0 != line' "$SCRIPT_DIR/test-merge-on-green.sh" > "$cd_mutant"
     cd_pre=$(grep -Fxc -- "$cd_unset_line" "$SCRIPT_DIR/test-merge-on-green.sh")
     cd_post=$(grep -Fxc -- "$cd_unset_line" "$cd_mutant")
