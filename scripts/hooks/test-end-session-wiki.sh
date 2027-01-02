@@ -105,7 +105,7 @@ test_unreadable_scan_report() {
 test_unreadable_scan_report
 
 test_no_scan_no_note() {
-    local sb said bin dir tool why dirs
+    local sb said bin dir tool why dirs log
     for why in "gitleaks is not installed" "the secret scan by gitleaks failed"; do
         sb="$(make_sandbox)"
         bin="$sb/bin"
@@ -117,17 +117,17 @@ test_no_scan_no_note() {
             done
         done
         [ "$why" = "the secret scan by gitleaks failed" ] && ln -s "$(dirname "$HOOK")/testdata/scanner/gitleaks" "$bin/"
-        said="$(PATH="$bin" GITLEAKS_STUB_RC=1 GITLEAKS_STUB_ERR="the rules file is broken" run_hook "$sb" 2>&1 >/dev/null)"
+        said="$(PATH="$bin" GITLEAKS_STUB_RC=1 GITLEAKS_STUB_ERR=$'the text it was given\nunable to load gitleaks config: the rules file is broken\n' run_hook "$sb" 2>&1 >/dev/null)"
         if [ -z "$(find "$sb/vault" -name '*.md' -print)" ]; then pass "no note is saved: $why"; else fail "a note was saved unscanned: $why"; fi
         case "$said" in
             *$'\n'*) fail "more than one line is said: $said" ;;
             *"session note was NOT saved: $why"*) pass "one line says so: $why" ;;
             *) fail "the line does not name the cause '$why' (got: $said)" ;;
         esac
-        [ "$why" = "gitleaks is not installed" ] || if grep -q "the rules file is broken" "$(log_path_for "$sb/home" "$sb/proj")"; then
-            pass "the log holds the words of the scanner"
+        [ "$why" = "gitleaks is not installed" ] || if log="$(cat "$(log_path_for "$sb/home" "$sb/proj")")"; [[ "$log" == *"the rules file is broken"* && "$log" != *"the text it was given"* ]]; then
+            pass "the log says what is wrong with the rules file, and nothing else the scanner wrote"
         else
-            fail "the log does not say what the scanner said"
+            fail "the log does not hold just the scanner's words about the rules file"
         fi
         rm -rf "$sb"
     done
