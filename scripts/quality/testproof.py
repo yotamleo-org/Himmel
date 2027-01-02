@@ -7,7 +7,13 @@ Usage: testproof.py run   --base <commit> --head <commit> --test '<command>' [--
 run    Each new or changed test must be green on the new code and red on the code from before. The older version of each
        changed or removed test runs on the new code. In <command>, {files} stands for one test file and {base} for the
        base commit; without {files} the command runs once for all tests together. --setup runs first in each copy.
-lines  Starts nothing. Lists the checks that went out of older tests, which is also the end of what run prints.
+lines  Starts nothing. Names each new unit test without a reason, and lists the checks that went out of older tests. Run
+       it before the reviews; run prints the same at its end.
+
+A new unit test is a new case in a test file that loads the project's code and nowhere starts a program or a server, asks
+an address or opens a page. It needs a line "Unit test, because <reason>" in a commit message of the change, and the
+approval of the chief, or of the user where there is no chief. Not seen: a unit case in a file that also has real tests;
+a shell test; a language other than JavaScript, TypeScript, Python and Go.
 
 It reports and never says "good": a test is "shown" or "not shown" with the reason.
 Exit: 0 it could look, whatever it found; 2 it could not.
@@ -38,6 +44,12 @@ NOT_OURS = re.compile(r"(^|/)(node_modules|vendor|testdata|[^/]*fixtures?|__fixt
 CHECK = re.compile(r"(?i)(^|[^a-z])(assert|expect|should|must|require|verify|check|contains|equals?|refuse[sd]?|fail|t\.(error|fatal)|has|hasnt|ok|bad)[a-z_]*\b")
 COMMENT = re.compile(r"\s*(#|//|/\*|\*|--|<!--)")
 SHOW = 30
+SCRIPT = (r"(?<![.\w])(spawn|spawnSync|exec|execSync|execFile|execFileSync|fork)\s*\(|Bun\.(spawn|\$)|\$`|\bfetch\(|https?\.(get|request)\b|\bpage\.|playwright|startServer|createServer|\.listen\(|supertest",
+          r"^\s*(test|it)(\.\w+)*\s*\(", r"(from|require\(|import\(?)\s*[\"']\.")
+PYTHON = (r"subprocess\.|os\.system|Popen|urlopen|http\.client|requests\.|\bmain\(|TestClient|test_client|runpy|playwright", r"^\s*(async )?def test", r"^\s*(import|from)\s")
+GO = (r"exec\.Command|httptest\.|http\.(Get|Post)\b|\bmain\(\)|\brun\(", r"^func Test", r"^package ")
+UNIT = {end: [re.compile(x, re.M) for x in rules] for ends, rules in (("js mjs cjs jsx ts mts cts tsx", SCRIPT), ("py", PYTHON), ("go", GO)) for end in ends.split()}
+REASON = re.compile(r"^Unit test, because\s+\S", re.M)
 
 
 def stop(why):
@@ -139,6 +151,28 @@ def gone_lines(change):
             if near:
                 fresh.remove(near[0])
             out.append({"file": block["file"], "line": line, "text": text.strip()[:300], "now": near[0] if near else None})
+    return out
+
+
+def unit_tests(change):
+    """The new cases of test files that only call the project's own functions; none when a commit message gives a reason."""
+    if REASON.search(git("log", "--format=%B", f"{change.base}..{change.head}")):
+        return []
+    gone = {bare(text) for block in blocks_of(change)[0] for _, text in block["old"]}
+    was = {new: old for old, new in change.pairs.items() if new}
+    out = []
+    for path in change.new_tests():
+        real, case, loads = UNIT.get(path.rsplit(".", 1)[-1], (None, None, None))
+        text = git("show", f"{change.head}:{path}") if real else ""
+        if not real or real.search(text) or not loads.search(text):
+            continue
+        old = git("show", f"{change.base}:{was[path]}").split("\n") if path in was else []
+        before = {bare(x) for x in old}
+        kept = {bare(x) for x in text.split("\n")}
+        renamed = sum(bool(case.search(x)) and bare(x) not in kept for x in old)
+        cases = [n for n, x in enumerate(text.split("\n"), 1) if case.search(x) and bare(x) not in before | gone]
+        if len(cases) > renamed:
+            out.append({"file": path, "line": cases[0], "cases": len(cases) - renamed})
     return out
 
 
@@ -304,13 +338,18 @@ def run(change, args):
     rows = [(f, *answer(new[f], old[f])) for f in fresh]
     old_rows = [(f, *answer_old(now[f], before.get(f, (None,))[0], went[f], change.pairs[f] is None)) for f in older]
     named = [[dict(zip(("file", "answer", "why"), row)) for row in some] for some in (rows, old_rows)]
-    return {"tests": named[0], "old": named[1], "gone": gone, "seconds": round(time.monotonic() - began, 1)}
+    return {"tests": named[0], "old": named[1], "gone": gone, "unit": unit_tests(change), "seconds": round(time.monotonic() - began, 1)}
 
 
 def say(found):
     for t in [*found.get("tests", []), *found.get("old", [])]:
         if t["answer"] != "same":
             print(f"{t['answer']}: {t['file']}: {t['why']}")
+    for u in found["unit"]:
+        print(f"new unit test, no reason given: {u['file']}:{u['line']} ({u['cases']} new cases)")
+    if found["unit"]:
+        print('  Show the thing with the real command, hook or page instead. Where nothing else can show it, write "Unit test, because <reason>"\n'
+              "  in a commit message and ask for approval: the chief approves, or the user where there is no chief.")
     by_file = {}
     for g in found["gone"]:
         by_file.setdefault(g["file"], []).append(g)
@@ -320,7 +359,7 @@ def say(found):
             print(f"  {path}:{g['line']}: {g['text']}" + (f"\n      now: {g['now']}" if g["now"] else ""))
         if len(rows) > SHOW:
             print(f"  and {len(rows) - SHOW} more; --json <file> keeps them all")
-    end = f"{len(found['gone'])} checks of older tests went or changed"
+    end = f"{len(found['gone'])} checks of older tests went or changed; {len(found['unit'])} files with a new unit test and no reason"
     if "tests" in found:
         shown = sum(t["answer"] == "shown" for t in found["tests"])
         end = f"{shown} of {len(found['tests'])} new or changed tests shown; {end}; {found['seconds']} s"
@@ -342,7 +381,7 @@ def main():
     kept = Path(args.json).absolute() if args.json else None
     os.chdir(git("rev-parse", "--show-toplevel").strip())
     change = Change(args.base, args.head)
-    found = run(change, args) if args.what == "run" else {"gone": gone_lines(change)}
+    found = run(change, args) if args.what == "run" else {"gone": gone_lines(change), "unit": unit_tests(change)}
     if kept:
         kept.write_text(json.dumps(found, indent=1) + "\n", encoding="utf-8")
     say(found)

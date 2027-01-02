@@ -94,6 +94,37 @@ says "a command without {files} answers for all tests" "shown: test-empty.sh: re
 proof run --base HEAD~1 --head HEAD --test 'bash {files}' --setup 'echo no network; exit 1' --seconds 100
 says "a set-up that fails shows nothing, with its words" "not shown: test-add.sh: the command could not run it: the set-up failed: no network"
 
+cat > sum.mjs <<'S'
+export const sum = (a, b) => a + b;
+S
+cat > sum.test.mjs <<'S'
+import test from "node:test";
+import { sum } from "./sum.mjs";
+test("adds", () => sum(1, 2));
+S
+cat > real.test.mjs <<'S'
+import { spawnSync } from "node:child_process";
+import test from "node:test";
+import { sum } from "./sum.mjs";
+test("runs", () => spawnSync("bash", ["add.sh"], sum));
+S
+commit unit
+proof lines --base HEAD~1 --head HEAD
+says "a new test that only calls a function is named" "new unit test, no reason given: sum.test.mjs:3 (1 new cases)"
+says "with who approves it" "the chief approves, or the user where there is no chief"
+silent "a test that starts a program is not" "real.test.mjs"
+git -c user.name=t -c user.email=t@invalid -c commit.gpgsign=false commit -q --allow-empty -m "a reason" -m "Unit test, because no command reaches the sum" || exit 1
+proof lines --base HEAD~2 --head HEAD
+silent "a reason in a commit message is enough" "no reason given"
+git mv sum.test.mjs total.test.mjs && echo 'test("adds more", () => sum(3, 4));' >> total.test.mjs
+commit moved
+proof lines --base HEAD~1 --head HEAD
+says "a moved case is not new, one added beside it is" "no reason given: total.test.mjs:4 (1 new cases)"
+sed -i.old 's/adds more/adds much more/' total.test.mjs && rm total.test.mjs.old
+commit renamed
+proof lines --base HEAD~1 --head HEAD
+silent "a case with a new name is not new" "no reason given"
+
 echo 'echo 5' > add.sh
 cat > test-hang.sh <<S
 echo \$\$ >> "$t/pids"

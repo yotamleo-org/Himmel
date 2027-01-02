@@ -9,6 +9,15 @@ summary of its run. It says "shown" or "not shown" with the reason, and names th
 judge decides about those; `testproof.py lines --base <commit> --head <commit>` lists them without starting a test.
 `run-one-test.sh` is how it starts one test file of Himmel.
 
+The same command, run before the reviews, says "new unit test, no reason given" for a new case in a test file that loads
+the project's code and nowhere starts a program or a server, asks an address or opens a page. Show the thing with the real
+command, hook or page instead. Where nothing else can, put the line `Unit test, because <reason>` in a commit message; the
+chief approves it, or the user where there is no chief. Three things it does not see:
+
+- a unit case in a file that also has real tests;
+- a unit test written in shell, because Himmel's shell tests nearly always run the real script;
+- a unit test in a language other than JavaScript, TypeScript, Python and Go.
+
 ---
 
 ## Trigger
