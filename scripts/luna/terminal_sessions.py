@@ -1,6 +1,6 @@
 """The sessions that Codex, Gemini and Grok Build keep on disk when the user starts them in a terminal.
 
-Left out: sessions of T3 Code, sub-agents, and runs of a script without a person (codex exec, grok in headless mode).
+Left out: sessions of T3 Code, sub-agents, and runs of a script without a person (codex exec, agy -p, grok in headless mode).
 Claude Code is not here, its own hook writes the note.
 """
 import glob
@@ -27,7 +27,7 @@ def codex(path, _):
         about = json.loads(file.readline())["payload"]
     if about.get("originator") == "T3 Code" or about.get("source") == "exec" or about.get("thread_source", "user") != "user":
         return None
-    return about["id"], about["cwd"]
+    return about["id"], [about["cwd"]]
 
 
 def gemini_files():
@@ -37,7 +37,7 @@ def gemini_files():
         return []
     known = sqlite3.connect(f"file:{urllib.parse.quote(index)}?mode=ro", uri=True, timeout=10)
     try:
-        rows = known.execute("SELECT conversation_id, workspace_uris FROM conversation_summaries WHERE parent_conversation_id = ''").fetchall()
+        rows = known.execute("SELECT conversation_id, workspace_uris FROM conversation_summaries WHERE parent_conversation_id = '' AND non_top_level = 0").fetchall()
     finally:
         known.close()
     found = [(os.path.join(home, "brain", session, ".system_generated", "logs", "transcript.jsonl"), (session, folders)) for session, folders in rows]
@@ -46,8 +46,8 @@ def gemini_files():
 
 def gemini(_, about):
     session, folders = about
-    folders = json.loads(folders)
-    return (session, urllib.parse.unquote(urllib.parse.urlsplit(folders[0]).path)) if folders else None
+    folders = [urllib.parse.unquote(urllib.parse.urlsplit(folder).path) for folder in json.loads(folders)]
+    return (session, folders) if folders else None
 
 
 def grok_files():
@@ -64,11 +64,11 @@ def grok(path, _):
     about = grok_summary(path)
     if about.get("session_kind") in ("headless", "subagent") or str(about.get("request_id")).startswith("t3-"):
         return None
-    return about["info"]["id"], about["info"]["cwd"]
+    return about["info"]["id"], [about["info"]["cwd"]]
 
 
 def changed_since(since, problems):
-    """(agent, session, folder, file, mark) of each session that went on after <since>, in seconds."""
+    """(agent, session, folders, file, mark) of each session that went on after <since>, in seconds."""
     for name, files, about in (("codex", codex_files, codex), ("gemini", gemini_files, gemini), ("grok", grok_files, grok)):
         try:
             found = files()
@@ -96,7 +96,7 @@ def grok_messages(path):
             text = row.get("content")
             if isinstance(text, list):
                 text = "\n".join(part.get("text", "") for part in text)
-            if row.get("type") in ("user", "assistant") and text and "synthetic_reason" not in row:
+            if row.get("type") in ("user", "assistant") and text:
                 said.append((row["type"], text))
     return about["created_at"], said, about["updated_at"]
 

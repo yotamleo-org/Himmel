@@ -100,33 +100,40 @@ def text_of(path):
         return ""
 
 
-def project_around(folder, vaults):
-    """The project of the list that the folder lies in, or whose worktree it is; None for any other folder."""
-    places = [os.path.realpath(folder)]
-    git = subprocess.run(["git", "-C", folder, "rev-parse", "--path-format=absolute", "--git-common-dir"], capture_output=True, text=True, timeout=60)
-    if git.returncode == 0 and os.path.basename(git.stdout.strip()) == ".git":
-        places.append(os.path.realpath(os.path.dirname(git.stdout.strip())))
-    around = [project for project in vaults for place in places if os.path.commonpath([project, place]) == project]
-    return max(around, key=len, default=None)
+def project_around(folder, projects):
+    """The innermost project of the list around the folder; a folder in a worktree counts as the same folder of its main checkout."""
+    place = os.path.realpath(folder)
+    git = subprocess.run(["git", "-C", place, "rev-parse", "--path-format=absolute", "--git-common-dir", "--show-toplevel"], capture_output=True, text=True, timeout=60)
+    shared, top = (git.stdout.splitlines() + ["", ""])[:2]
+    if git.returncode == 0 and os.path.basename(shared) == ".git":
+        place = os.path.normpath(os.path.join(os.path.realpath(os.path.dirname(shared)), os.path.relpath(place, os.path.realpath(top))))
+    return max((project for project in projects if os.path.commonpath([project, place]) == project), key=len, default=None)
 
 
-def terminals(vaults, state, since, problems):
+def write_terminal(agent, session, folders, path, projects, vaults):
+    """Nothing is written for a session in a private folder, or one whose project has no vault."""
+    if not os.path.isdir(folders[0]):
+        return
+    project = project_around(folders[0], projects)
+    if project not in vaults or any(private(folder) for folder in folders):
+        return
+    if agent == "grok":
+        with terminal_sessions.as_thread(*terminal_sessions.grok_messages(path)) as file:
+            write_note(project, vaults[project], session, folders[0], file.name)
+    else:
+        write_note(project, vaults[project], session, folders[0], path)
+
+
+def terminals(projects, vaults, state, since, problems):
     began = datetime.datetime.strptime(since, "%Y-%m-%dT%H:%M:%S.%fZ").replace(tzinfo=datetime.timezone.utc).timestamp()
-    for agent, session, folder, path, now in terminal_sessions.changed_since(began, problems):
+    for agent, session, folders, path, now in terminal_sessions.changed_since(began, problems):
         mark = mark_of(state, f"{agent} {session}")
-        if text_of(mark) == now or not os.path.isdir(folder):
-            continue
-        project = project_around(folder, vaults)
-        if not project or private(folder):
+        if text_of(mark) == now:
             continue
         try:
-            if agent == "grok":
-                with terminal_sessions.as_thread(*terminal_sessions.grok_messages(path)) as file:
-                    write_note(project, vaults[project], session, folder, file.name)
-            else:
-                write_note(project, vaults[project], session, folder, path)
+            write_terminal(agent, session, folders, path, projects, vaults)
         except (RuntimeError, OSError, ValueError, KeyError, subprocess.TimeoutExpired) as error:
-            problems.append(f"{project}: {error}")
+            problems.append(f"{folders[0]}: {error}")
             continue
         with open(mark, "w", encoding="utf-8") as file:
             file.write(now)
@@ -184,8 +191,8 @@ def main():
         before = []
     problems, read = [], []
     projects = [os.path.realpath(target["path"]) for target in json.load(sys.stdin)]
-    vaults = {project: setting_of(project, "LUNA_VAULT_PATH") for project in projects}
-    terminals({project: vault for project, vault in vaults.items() if vault and os.path.isdir(project) and not private(project)}, state, since, problems)
+    vaults = {project: setting_of(project, "LUNA_VAULT_PATH") for project in projects if os.path.isdir(project)}
+    terminals(projects, {project: vault for project, vault in vaults.items() if vault}, state, since, problems)
     for project in projects:
         try:
             if one_project(project, state, since, before, problems):

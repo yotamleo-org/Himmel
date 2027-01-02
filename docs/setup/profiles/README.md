@@ -75,7 +75,8 @@ only when you run it with `--contribute` from a git clone of himmel.
   machine that runs jobs while you are away; it does not change the machine
   itself.
 - **Scheduled jobs:** `pipeline`, `qmd` and `t3-notes` picked: the notes
-  pipeline, the search index and a note for each session in T3 Code.
+  pipeline, the search index and a note for each session in T3 Code or in a
+  terminal.
 - **Telegram bridge:** `on`.
 
 Every answer is a setting you can change later. The

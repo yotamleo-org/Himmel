@@ -88,7 +88,7 @@ Then tell me how to see it work. With Claude Code: I start it in a project and a
 End with a short table: project, vault or none, committed or waiting for my merge, anything red.
 ```
 
-Session notes come from every agent in T3 Code, outside of it from Claude Code only, and a project without a vault writes none. Nothing in the prompt sets a vault for the whole
+Session notes come from every agent in T3 Code, and from Claude Code, Codex, Gemini and Grok Build in a terminal; a project without a vault writes none. Nothing in the prompt sets a vault for the whole
 computer.
 
 ## Before you start

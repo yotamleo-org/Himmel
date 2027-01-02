@@ -18,7 +18,7 @@ trap 'rm -rf "$TMP"' EXIT
 export HOME="$TMP/home" GIT_CONFIG_GLOBAL="$TMP/gitconfig" GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid
 export GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid HIMMELCTL_CACHE_DIR="$TMP/cache"
 export HIMMEL_CRONTAB_LOCK="$TMP/crontab.lock" T3_NOTES_CRONTAB="$TMP/bin/crontab" T3_SEND_BIN="$TMP/bin/t3"
-unset CLAUDE_CODE_ENTRYPOINT CLAUDE_PROJECT_DIR LUNA_VAULT_PATH CLAUDE_END_SESSION_WIKI HIMMEL_CONFIG_DIR
+unset CLAUDE_CODE_ENTRYPOINT CLAUDE_PROJECT_DIR LUNA_VAULT_PATH CLAUDE_END_SESSION_WIKI HIMMEL_CONFIG_DIR CODEX_HOME GROK_HOME
 : > "$GIT_CONFIG_GLOBAL"
 STATE="$HOME/.himmel/state/t3-session-notes"
 V="$TMP/vault"
@@ -155,18 +155,18 @@ gemini_session() {
     local home="$HOME/.gemini/antigravity-cli"
     mkdir -p "$home/brain/$1/.system_generated/logs"
     jq -nc --arg t "$3" --arg at "$(ago 10)" '{step_index:0,type:"USER_INPUT",source:"USER_EXPLICIT",created_at:$at,content:"please do it"}, {step_index:1,type:"PLANNER_RESPONSE",source:"MODEL",status:"DONE",created_at:$at,content:$t}' > "$home/brain/$1/.system_generated/logs/transcript.jsonl"
-    python3 -I - "$home/conversation_summaries.db" "$1" "file://$2" "$4" <<'E'
+    python3 -I - "$home/conversation_summaries.db" "$1" "file://$2" "$4" "${5:-0}" "${6:+file://$6}" <<'E'
 import json, sqlite3, sys
 with sqlite3.connect(sys.argv[1]) as known:
-    known.execute("CREATE TABLE IF NOT EXISTS conversation_summaries (conversation_id, workspace_uris, parent_conversation_id)")
-    known.execute("INSERT INTO conversation_summaries VALUES (?, ?, ?)", (sys.argv[2], json.dumps([sys.argv[3].replace(" ", "%20")]), sys.argv[4]))
+    known.execute("CREATE TABLE IF NOT EXISTS conversation_summaries (conversation_id, workspace_uris, parent_conversation_id, non_top_level)")
+    known.execute("INSERT INTO conversation_summaries VALUES (?, ?, ?, ?)", (sys.argv[2], json.dumps([name.replace(" ", "%20") for name in (sys.argv[3], sys.argv[6]) if name]), sys.argv[4], int(sys.argv[5])))
 E
 }
 grok_session() {
     local home="$HOME/.grok/sessions/folder/$1"
     mkdir -p "$home"
     jq -n --arg id "$1" --arg cwd "$2" --arg from "$(ago 20)" --arg to "$(ago 10)" --argjson more "$4" '{info:{id:$id,cwd:$cwd},created_at:$from,updated_at:$to} + $more' > "$home/summary.json"
-    jq -nc --arg t "$3" '{type:"system",content:"rules"}, {type:"user",synthetic_reason:"x",content:[{type:"text",text:"made by the program"}]}, {type:"user",content:[{type:"text",text:"please do it"}]}, {type:"assistant",content:$t}' > "$home/chat_history.jsonl"
+    jq -nc --arg t "$3" '{type:"system",content:"rules"}, {type:"user",content:[{type:"text",text:"please do it"}]}, {type:"assistant",content:$t}' > "$home/chat_history.jsonl"
 }
 project "a game" "$V"; set_up "a game"
 mkdir -p "$TMP/game/part"
@@ -180,6 +180,10 @@ codex_session c-else "$TMP/outer" "Codex in a folder without Himmel." '{}'
 codex_session c-side "$TMP/side" "Codex in a worktree." '{}'
 gemini_session g-hand "$TMP/a game" "Gemini by hand." ""
 gemini_session g-sub "$TMP/game" "Gemini as a helper." g-hand
+gemini_session g-script "$TMP/game" "Gemini in a script." "" 1
+gemini_session g-beside "$TMP/game" "Gemini beside a private folder." "" 0 "$TMP/secret"
+project game/inside "" && set_up game/inside
+codex_session c-inside "$TMP/game/inside" "Codex in a project without a vault inside one with a vault." '{}'
 grok_session k-hand "$TMP/game/part" "Grok by hand." '{"request_id":"1b2c"}'
 grok_session k-t3 "$TMP/game" "Grok from T3 Code." '{"request_id":"t3-xai-prompt-1"}'
 grok_session k-script "$TMP/game" "Grok in a script." '{"session_kind":"headless"}'
@@ -191,9 +195,10 @@ for who in "Codex by hand." "Codex in a worktree." "Gemini by hand." "Grok by ha
     [ "$(note_with "$who" | wc -l)" -eq 1 ]; check "i: one note: $who"
 done
 for who in "Codex from T3 Code." "Codex in a script." "Codex as a helper." "Codex in a private folder." "Codex without a vault." "Codex in a folder without Himmel." \
-    "Codex from before the job." "Gemini as a helper." "Grok from T3 Code." "Grok in a script." "made by the program"; do
+    "Codex from before the job." "Gemini as a helper." "Grok from T3 Code." "Grok in a script." "Gemini in a script." "Gemini beside a private folder." "Codex in a project without a vault inside one with a vault."; do
     [ -z "$(note_with "$who")" ]; check "i: no note: $who"
 done
+[ -f "$STATE/threads/$(python3 -I -c 'import hashlib; print(hashlib.sha256(b"codex c-else").hexdigest()[:20])')" ]; check "i: a session that gets no note is looked at once, not every five minutes"
 says "Codex goes on." 5 >> "$HOME/.codex/sessions/2027/01/02/rollout-c-hand.jsonl"
 echo broken > "$HOME/.codex/sessions/2027/01/02/rollout-broken.jsonl"
 run; [ "$(grep -rl '^session_id: c-hand$' "$V/sessions" | wc -l)" -eq 1 ] && [ -n "$(note_with "Codex goes on.")" ]; check "i: the next turn updates the same note"
