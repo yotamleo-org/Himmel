@@ -26,7 +26,6 @@ jobs:
           - { name: test-check-diagram-paths.sh, path: scripts/docs/test-check-diagram-paths.sh, page: 2 pages }
           - { name: test-check-doc-terms.sh, path: scripts/docs/test-check-doc-terms.sh, page: docs/setup/profiles/README.md }
           - { name: test-check-llms-links.sh, path: scripts/docs/test-check-llms-links.sh, page: 7 pages }
-          - { name: test-dev-graph.sh, path: scripts/docs/test-dev-graph.sh, page: 2 pages }
           - { name: test-docs-dropped-terms.sh, path: scripts/docs/test-docs-dropped-terms.sh, page: 23 pages }
           - { name: test-footprint-page.sh, path: scripts/docs/test-footprint-page.sh, page: 2 pages }
           - { name: test-how-a-change-ships.sh, path: scripts/docs/test-how-a-change-ships.sh, page: 2 pages }

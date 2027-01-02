@@ -55,7 +55,7 @@ class Collector(stream_tests.StreamFixture):
     def test_unread_worker_warns_once_per_streak_while_peer_relay_progresses(self):
         self.workers([b'- READY #101 a\n', b'- LIVE work\n'])
         (self.root / 'N2.md').unlink()
-        self.env['CHIEF_WAIT_WORKER_EVENT'] = self.script('event', 'cat >> "$TEST_ROOT/events"\necho HANDLED auto-go\n')
+        self.env['CHIEF_WAIT_WORKER_EVENT'] = self.script('event', 'cat >> "$TEST_ROOT/events"\necho HANDLED relayed\n')
         proc, output = self.start()
         self.until(lambda: 'worker-doc-unread' in output.read_text())
         self.until(lambda: (self.root / 'events').exists())
@@ -917,7 +917,7 @@ class RelayWindows(stream_tests.StreamFixture):
         self.shim.mkdir()
         self.real = {name: subprocess.run(['bash', '-c', f'command -v {name}'], capture_output=True,
                                           text=True).stdout.strip() for name in ('grep', 'mv', 'awk', 'python3')}
-        self.env.update(HIMMEL_FLAG_AUTO_GO='1', CHIEF_WAIT_STREAM_SERVICE='1', T4_INBOX=str(self.inbox),
+        self.env.update(CHIEF_WAIT_STREAM_SERVICE='1', T4_INBOX=str(self.inbox),
                         PATH=str(self.shim) + ':' + self.env['PATH'], CHIEF_WAIT_STREAM_MAX_PER_MIN='100')
         self.n1 = self.root / 'N1.md'
         self.n1.write_text(f'# N1\n- 09:00 LIVE start\n- 10:00 READY #1 {self.H1}\n')
@@ -948,7 +948,7 @@ class RelayWindows(stream_tests.StreamFixture):
     def test_relay_skips_a_line_that_stopped_being_a_ready_and_self_heals(self):
         self.env['CHIEF_WAIT_WORKER_EVENT'] = self.script('event', r'''line=$(cat)
 echo "$line" >> "$TEST_ROOT/events"
-case "$line" in N1\ READY\ *) echo 'HANDLED auto-go N1'; exit 0;; esac
+case "$line" in N1\ READY\ *) echo 'HANDLED relayed N1'; exit 0;; esac
 echo 'ESCALATE marker-LIVE'; exit 10
 ''')
         self.shim_for('python3', 'out=$(' + self.real['python3'] + ' "$@"); rc=$?\n'
@@ -967,7 +967,7 @@ echo 'ESCALATE marker-LIVE'; exit 10
 
     def run_killed(self, at):
         self.env['CHIEF_WAIT_WORKER_EVENT'] = self.script('event', r'''cat >> "$TEST_ROOT/events"
-echo 'ESCALATE auto-go 3 not-ready'; exit 10
+echo 'ESCALATE other-reason 3 x'; exit 10
 ''')
         body = self.kill_waiter()
         if at == 'grep':
@@ -986,7 +986,6 @@ echo 'ESCALATE auto-go 3 not-ready'; exit 10
         second.wait(timeout=6)
         wakes = first_out.read_text().count('WAKE worker-event') + second_out.read_text().count('WAKE worker-event')
         self.detail = f'first={first_out.read_text()!r} second={second_out.read_text()!r} calls={self.calls()}'
-        self.assertFalse((self.root / 'audit').exists(), 'no GO record on a refused READY')
         return wakes, len(self.calls())
 
     def test_kill_after_the_cursor_write_before_the_wake_never_loses_the_wake(self):
@@ -1009,7 +1008,7 @@ echo 'ESCALATE auto-go 3 not-ready'; exit 10
                           '  for f in /proc/$$/fd/*; do t=$(readlink "$f"); case "$t" in *.wait.lock)\n'
                           '    echo "$* holds $t" >> "$TEST_ROOT/fdlog";; esac; done;; esac\n'
                           f'exec {self.real["python3"]} "$@"\n')
-        self.env['CHIEF_WAIT_WORKER_EVENT'] = self.script('event', 'cat >/dev/null\necho "HANDLED auto-go N1"\n')
+        self.env['CHIEF_WAIT_WORKER_EVENT'] = self.script('event', 'cat >/dev/null\necho "HANDLED relayed N1"\n')
         self.env.update(CHIEF_WAIT_INTERVAL='1')
         self.script('tick', 'echo "TICK workers=0 livestate=0 prs=none tails=none acts=none workerset=0 board=ok tracker=ok denials=0 capacity=FULL station=BEHIND:pending"\n')
         p, out = self.direct('out')
@@ -1065,7 +1064,7 @@ echo 'ESCALATE auto-go 3 not-ready'; exit 10
     def test_a_hung_pending_pass_is_no_events_this_pass_and_the_waiter_retries(self):
         self.hang_on_a_fifo()
         self.env['CHIEF_WAIT_PENDING_TIMEOUT'] = '1'
-        self.env['CHIEF_WAIT_WORKER_EVENT'] = self.script('event', 'cat >> "$TEST_ROOT/events"\necho "HANDLED auto-go N1"\n')
+        self.env['CHIEF_WAIT_WORKER_EVENT'] = self.script('event', 'cat >> "$TEST_ROOT/events"\necho "HANDLED relayed N1"\n')
         digest = hashlib.sha256(f'- 10:00 READY #1 {self.H1}'.encode()).hexdigest()
         self.path('ready').write_text('N1\t3\n')
         self.path('ready-docs').write_text(json.dumps(dict(N1=dict(ready=[[3, digest]]))))
@@ -1111,7 +1110,7 @@ echo 'ESCALATE auto-go 3 not-ready'; exit 10
         self.fleet.write_text(json.dumps(dict(workers=[dict(label='N1', doc=str(self.n1)), dict(label='N2', doc=str(n2))])))
         self.hang_on_a_fifo()
         self.env.update(CHIEF_WAIT_PENDING_TIMEOUT='20', CHIEF_WAIT_PENDING_DOC_TIMEOUT='1')
-        self.env['CHIEF_WAIT_WORKER_EVENT'] = self.script('event', 'cat >> "$TEST_ROOT/events"\necho "HANDLED auto-go N2"\n')
+        self.env['CHIEF_WAIT_WORKER_EVENT'] = self.script('event', 'cat >> "$TEST_ROOT/events"\necho "HANDLED relayed N2"\n')
         p, out = self.direct('out')
         self.until(lambda: any('READY #2' in c for c in self.calls()), seconds=8)
         self.assertEqual(p.wait(timeout=8), 0, out.read_text())
@@ -1123,7 +1122,7 @@ echo 'ESCALATE auto-go 3 not-ready'; exit 10
         self.assertNotIn('WAKE', again_out.read_text())
 
     def test_a_ready_after_a_lone_cr_is_relayed_not_stalled(self):
-        self.env['CHIEF_WAIT_WORKER_EVENT'] = self.script('event', 'cat >> "$TEST_ROOT/events"\necho "HANDLED auto-go N1"\n')
+        self.env['CHIEF_WAIT_WORKER_EVENT'] = self.script('event', 'cat >> "$TEST_ROOT/events"\necho "HANDLED relayed N1"\n')
         self.n1.write_bytes(f'# N1\n- 09:00 LIVE progress 10%\r100%\n- 10:00 READY #1 {self.H1}\n- 10:01 LIVE after\n'.encode())
         p, out = self.direct('out')
         self.until(lambda: self.path('ready').exists() and self.path('ready').read_text() == 'N1\t3\n')
@@ -1136,7 +1135,7 @@ echo 'ESCALATE auto-go 3 not-ready'; exit 10
         h2, h3 = '2' * 40, '3' * 40
         self.env['CHIEF_WAIT_WORKER_EVENT'] = self.script('event', r'''line=$(cat)
 echo "$line" >> "$TEST_ROOT/events"
-case "$line" in N1\ READY\ *) echo 'HANDLED auto-go N1'; exit 0;; esac
+case "$line" in N1\ READY\ *) echo 'HANDLED relayed N1'; exit 0;; esac
 echo 'ESCALATE x'; exit 10
 ''')
         self.shim_for('python3', 'out=$(' + self.real['python3'] + ' "$@"); rc=$?\n'

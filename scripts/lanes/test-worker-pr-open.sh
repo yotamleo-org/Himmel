@@ -1391,7 +1391,7 @@ copen() {
     c_rc=0
     c_out=$(cd "$C" && FORGE=github CR_APP=0 GH_CMD="$GH_STUB" ARGV_LOG="$ARGV_LOG" HEAD_SHA_STUB="$(git rev-parse HEAD)" \
         JIRA_PROJECT_KEY=ACME WORKER_SESSION_JIRA_STATUS=0 HIMMEL_REPO="$CH" ASKED="$TMP_ROOT/c-asked" \
-        bash "$SUT" "$@" "$BODY_FILE" 2>&1) || c_rc=$?
+        bash "$SUT" "$1" "$BODY_FILE" "${@:2}" 2>&1) || c_rc=$?
 }
 copen "$TITLE_FILE"
 assert_eq "core: the open succeeds: $c_out" "0" "$c_rc"
@@ -1402,6 +1402,14 @@ printf 'chore: ACME-3 named without brackets\n' > "$TMP_ROOT/c-title"
 copen "$TMP_ROOT/c-title"
 assert_eq "a title whose ticket key has no brackets is refused" "1" "$c_rc"
 contains "a title whose ticket key has no brackets: says so" "$c_out" "no ticket key in the title"
+git -C "$C" checkout -q -b old-base main
+git -C "$C" rm -q scripts/ci/core-paths.txt
+git -C "$C" commit -qm "a base without the list"
+git -C "$C" push -q origin old-base
+git -C "$C" checkout -q feat/acme-3031-core
+copen "$TMP_ROOT/c-title" --base old-base
+assert_eq "no ticket key, a base without the list: main's list still asks for it" "1" "$c_rc"
+contains "no ticket key, a base without the list: says so" "$c_out" "no ticket key in the title"
 not_contains "a title whose ticket key has no brackets: no PR" "$(cat "$ARGV_LOG")" "pr create"
 
 echo "TEST: a new PR is measured against the base as origin has it now"

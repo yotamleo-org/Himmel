@@ -2,6 +2,7 @@
 # cr-trigger-ledger.sh: the per-head CI-release ledger (not the CodeRabbit trigger ledger).
 # git-env-ok: read-only rev-parse of the caller's own repo, no GIT_* value is written or trusted
 set -u
+if type -P jq >/dev/null 2>&1; then jq() { HOME=/dev/null command jq "$@"; }; fi
 # shellcheck source=../lib/flock.sh
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/flock.sh" || exit 2
 

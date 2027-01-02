@@ -288,6 +288,10 @@ rows = [x.split('\t') for x in r.stdout.splitlines() if re.match(KEY_RE + '\t', 
 if len(rows) >= 500:
     refuse_run('the search returned %d rows; the list may be cut' % len(rows))
 
+head = [l for l in re.split(r'^## ', text, maxsplit=1, flags=re.M)[0].split('\n') if l.startswith(('# ', 'tickets:', '**Spec:**'))]
+if not re.search(r'(?<![A-Z0-9])%s(?![0-9])' % re.escape(parent), '\n'.join([plan_file] + head)):
+    refuse_run('the plan does not name its parent %s; is it the plan of another ticket?' % parent)
+
 print('file-slices: plan %s parent %s (%s, Sector "%s")%s' % (
     plan, parent, ptype, sector, ' proposed-version %s' % version if version else ''))
 if revision is None:

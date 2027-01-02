@@ -17,9 +17,11 @@ check(){ [ "$2" = "$3" ] && ok "$1" || bad "$1: [$2]!=[$3]"; }
 [ -f "$tool" ] || { bad "mark-deferred-escape.sh exists"; echo "1 failed"; exit 1; }
 
 printf '%s\n' '#!/usr/bin/env bash' 'echo "$*" >>"$MARK_FIX/calls"' \
-  'case "$*" in "get ACME-20") printf "ACME-20\tTask\tTo Do\tr\n\nLabels: residual, class-fail-open, residual-depth-1, class-quoting\n" ;;' \
-  '"get ACME-21") printf "ACME-21\tTask\tTo Do\tr\n\nLabels: residual\n" ;;' \
-  '"get ACME-22") exit 1 ;; esac' >"$td/jira.sh"
+  'case "$*" in "get ACME-20 --json") echo "{\"fields\":{\"labels\":[\"residual\",\"class-fail-open\",\"residual-depth-1\",\"class-quoting\"]}}" ;;' \
+  '"get ACME-21 --json") echo "{\"fields\":{\"description\":\"Labels: class-made-up\",\"labels\":[\"residual\"]}}" ;;' \
+  '"get ACME-21") printf "ACME-21\tTask\tTo Do\tr\n\nLabels: class-made-up\nLabels: residual\n" ;;' \
+  '"get ACME-23 --json") echo "no data" ;;' \
+  '"get ACME-22"*) exit 1 ;; esac' >"$td/jira.sh"
 export MARK_FIX="$td" MARK_ESCAPE_JIRA_CMD="bash \"$td/jira.sh\""
 
 out="$(bash "$tool" "${_TK}10" "${_TK}20" 2>&1)"; rc=$?
@@ -38,6 +40,11 @@ printf '%s' "$out" | grep -q 'WARN.*no class-' && ok "missing class warns" || ba
 bash "$tool" ACME-12 ACME-22 >/dev/null 2>&1; rc=$?
 check "unreadable residual exits 1" "$rc" 1
 grep -q -e '^link' -e '^edit' "$td/calls" && bad "unreadable residual writes nothing" || ok "unreadable residual writes nothing"
+
+: >"$td/calls"
+bash "$tool" ACME-12 ACME-23 >/dev/null 2>&1; rc=$?
+check "an answer that is not the ticket's data exits 1" "$rc" 1
+grep -q -e '^link' -e '^edit' "$td/calls" && bad "and writes nothing" || ok "and writes nothing"
 
 bash "$tool" ACME-10 >/dev/null 2>&1; rc=$?
 check "one key is a usage error" "$rc" 64

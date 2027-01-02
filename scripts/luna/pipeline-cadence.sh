@@ -602,6 +602,7 @@ emit_runner() {
     printf 'export BASH_DEFAULT_TIMEOUT_MS=600000 CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1\n'
     if [ "$flow" = pipeline-harvest ]; then
         printf 'export X_MEDIA_BUDGET_S=%s BASH_MAX_TIMEOUT_MS=%s\n' "$X_MEDIA_BUDGET_S" "$X_MEDIA_TOOL_TIMEOUT_MS"
+        printf 'export HIMMEL_REPO=%q\n' "$HIMMEL_ROOT"
     fi
     cadence_oauth_token_lines
     printf 'log=%s\n' "$q_log"

@@ -17,7 +17,7 @@ Usage:
 Positional arguments:
   name          Session name (alphanumeric plus . _ -; max 200 chars).
   profile       Profile name (lowercase alphanumeric plus -; max 41 chars).
-  lane          One of: native, claudex, codex, openrouter, cloud, t3,
+  lane          One of: native, claudex, codex, openrouter, t3,
                 antigravity-t3, codex-t3, claude-t3, cursor-t3, grok-t3, copilot-t3.
   role          Role name (lowercase alphanumeric plus -; max 31 chars).
   session_id    Optional UUID or t3:<threadId> (required as t3:* for T3 judges).
@@ -74,7 +74,7 @@ case "${BASH_SOURCE[0]}" in */*) _lr_dir="${BASH_SOURCE[0]%/*}" ;; *) _lr_dir=. 
 bad=""
 [[ "$name" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$ ]] || bad="name"
 [[ "$profile" =~ ^[a-z0-9][a-z0-9-]{0,40}$ ]] || bad="profile"
-case "$lane" in native|claudex|codex|openrouter|cloud|t3|antigravity-t3|codex-t3|claude-t3|cursor-t3|grok-t3|copilot-t3) ;; *) bad="lane" ;; esac
+case "$lane" in native|claudex|codex|openrouter|t3|antigravity-t3|codex-t3|claude-t3|cursor-t3|grok-t3|copilot-t3) ;; *) bad="lane" ;; esac
 [[ "$role" =~ ^[a-z][a-z0-9-]{0,30}$ ]] || bad="role"
 if [ -n "$sid" ]; then
     if [[ "$sid" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]]; then

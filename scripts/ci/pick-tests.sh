@@ -47,7 +47,7 @@ picked=$(NO_TESTS=$no_tests awk -v tree="${PICK_TREE:-}" '
     function base(p) { sub(/.*\//, "", p); return p }
     function is_test(p,    b) {
         b = base(p)
-        return b ~ /^test[-_].*\.(sh|ps1|py|mjs|js)$/ || b ~ /\.(test|spec)\.(mjs|js|ts|tsx)$/
+        return b ~ /^test[-_].*\.(sh|py|mjs|js)$/ || b ~ /\.(test|spec)\.(mjs|js|ts|tsx)$/
     }
     function reader(p) { return is_test(p) && !(p in no_test) && p !~ /(^|\/)fixtures\// }
     function glob(g) { gsub(/\./, "\\.", g); gsub(/\*/, "[^/]*", g); return "^" g "$" }
@@ -112,8 +112,8 @@ picked=$(NO_TESTS=$no_tests awk -v tree="${PICK_TREE:-}" '
         if (path ~ /^(core|controlplane)\//) { split(path, part, "/"); pick("go:" part[1], "go code changed: " path) }
         if (pkg != "") pick("package:" pkg, "in this package: " path)
         if (is_test(path)) {
-            if (path in in_tree) { if (pkg == "" || name ~ /\.(sh|ps1|py)$/) pick(path, "changed test") }
-        } else if (name ~ /\.(sh|bash|ps1|py|mjs|js|ts)$/) {
+            if (path in in_tree) { if (pkg == "" || name ~ /\.(sh|py)$/) pick(path, "changed test") }
+        } else if (name ~ /\.(sh|bash|py|mjs|js|ts)$/) {
             stem = name; sub(/\.[^.]*$/, "", stem)
             gsub(/\./, "\\.", stem)
             word = "(^|[-_.])" stem "([-_.]|$)"
@@ -121,9 +121,9 @@ picked=$(NO_TESTS=$no_tests awk -v tree="${PICK_TREE:-}" '
             found = split(tests[d] tests[prefix "tests"] tests[prefix "test"], list, "\n")
             for (i = 1; i <= found; i++) {
                 if (list[i] == "") continue
-                t = base(list[i]); sub(/\.(sh|ps1|py|mjs|js|ts|tsx)$/, "", t); sub(/^test[-_]/, "", t); sub(/\.(test|spec)$/, "", t)
+                t = base(list[i]); sub(/\.(sh|py|mjs|js|ts|tsx)$/, "", t); sub(/^test[-_]/, "", t); sub(/\.(test|spec)$/, "", t)
                 if (t !~ word) continue
-                if (pkg != "" && list[i] !~ /\.(sh|ps1|py)$/ && index(list[i], pkg "/") == 1) hit = 1
+                if (pkg != "" && list[i] !~ /\.(sh|py)$/ && index(list[i], pkg "/") == 1) hit = 1
                 else pick(list[i], "named for " path)
             }
         }

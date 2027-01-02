@@ -42,6 +42,7 @@ make_vault() {
         printf -- '---\ndate: 2026-05-25\n---\n\n## Actions from clips\n'
         printf -- '- [ ] do thing (from [[Clippings/2026-05/%s]])\n' "$ID"
         printf -- '- see [[Clippings/2026-05/%s.md|alias]]\n' "$ID"
+        printf -- '- bare alias [[Clippings/2026-05/%s|the thread]]\n' "$ID"
         printf -- '- heading [[Clippings/2026-05/%s#Heading]]\n' "$ID"
         printf -- '- plain md [[Clippings/2026-05/%s.md]]\n' "$ID"
         printf -- '- md heading [[Clippings/2026-05/%s.md#Heading]]\n' "$ID"
@@ -98,13 +99,14 @@ assert "evidence_origin cleared at the commit point" "no" "$(grep -q '^evidence_
 DN="$V/50-Journal/Daily/2026-05-25.md"
 assert "plain backref rewritten" "yes" "$(grep -qF "[[Clippings/_evidence/$ID]]" "$DN" && echo yes || echo no)"
 assert ".md alias form rewritten" "yes" "$(grep -qF "[[Clippings/_evidence/$ID.md|alias]]" "$DN" && echo yes || echo no)"
+assert "alias form without an ending rewritten" "yes" "$(grep -qF "[[Clippings/_evidence/$ID|the thread]]" "$DN" && echo yes || echo no)"
 assert "#heading form rewritten" "yes" "$(grep -qF "[[Clippings/_evidence/$ID#Heading]]" "$DN" && echo yes || echo no)"
 assert "plain .md form rewritten" "yes" "$(grep -qF "[[Clippings/_evidence/$ID.md]]" "$DN" && echo yes || echo no)"
 assert ".md#heading form rewritten" "yes" "$(grep -qF "[[Clippings/_evidence/$ID.md#Heading]]" "$DN" && echo yes || echo no)"
 assert "prefix sibling untouched" "yes" "$(grep -qF "[[Clippings/2026-05/$ID-extra]]" "$DN" && echo yes || echo no)"
 assert "self-ref remapped in the moved clip" "yes" "$(grep -qF "[[Clippings/_evidence/$ID]]" "$DEST" && echo yes || echo no)"
-case "$out" in *" 6 links rewritten"*) r=ok ;; *) r="$out" ;; esac
-assert "reports the rewritten-link count (daily x5 + self-ref)" "ok" "$r"
+case "$out" in *" 7 links rewritten"*) r=ok ;; *) r="$out" ;; esac
+assert "reports the rewritten-link count (daily x6 + self-ref)" "ok" "$r"
 fm_end=$(awk 'NR>1 && /^---[[:space:]]*$/ {print NR; exit}' "$DEST")
 tags_line=$(grep -n '^tags:' "$DEST" | cut -d: -f1)
 proc_line=$(grep -n '^processed: true$' "$DEST" | cut -d: -f1)

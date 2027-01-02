@@ -18,7 +18,7 @@ done
 command -v python3 >/dev/null 2>&1 || { echo "gen-team-page: python3 required" >&2; exit 2; }
 
 python3 -I - "$root" "$mode" <<'PY'
-import glob, json, os, re, sys
+import glob, os, re, sys
 
 root, mode = sys.argv[1], sys.argv[2]
 PAGE = "docs/team.md"
@@ -86,11 +86,11 @@ ROLES = [
         "title": "The reviewers",
         "claims": ["docs/guide/second-model-review.md", ".claude/agents/reader.md"],
         "job": s("docs/guide/second-model-review.md", "Every change is reviewed twice"),
-        "tier": ("critics", "scripts/handover/critics.json"),
-        "may": [s("docs/guide/second-model-review.md", "Critical and Important findings block"),
-                s("docs/guide/second-model-review.md", "reviewer must pass at the pull request's head")],
-        "never": [s("docs/guide/second-model-review.md", "zero responders is a missing review")],
-        "runs": [s("docs/guide/second-model-review.md", "The install copies in the merge gate's reviewer check"),
+        "tier": s("docs/guide/second-model-review.md", "come from another model family"),
+        "may": [s("docs/guide/second-model-review.md", "A reader looks for faults in the change"),
+                s("docs/guide/second-model-review.md", "The review is over when both answer")],
+        "never": [s("docs/guide/second-model-review.md", "both only read")],
+        "runs": [s("docs/guide/second-model-review.md", "reviews the branch you are on"),
                  s("docs/guide/second-model-review.md", "command ships with the himmel checkout")],
     },
     {
@@ -187,26 +187,6 @@ def frontmatter(path, key):
         return None
     return v.group(1).strip()
 
-def critics(path):
-    text = read(path)
-    if text is None:
-        problems.append(f"missing source {path}")
-        return None
-    rows = []
-    for row in json.loads(text).get("panel", []):
-        if row.get("model"):
-            model = f"`{row['model']}`"
-        elif row.get("provider"):
-            model = f"provider `{row['provider']}`"
-        else:
-            problems.append(f"panel row {row.get('slug')} has no model or provider in {path}")
-            continue
-        rows.append(f"{row['slug']}: {model} ({row.get('mode', 'hard')})")
-    if not rows:
-        problems.append(f"no panel rows in {path}")
-        return None
-    return "; ".join(rows)
-
 def clean(text):
     for k, v in PLACEHOLDERS.items():
         text = text.replace(k, v)
@@ -240,8 +220,6 @@ def extract(spec):
         v = ", ".join(seen)
         if spec[2] == "description":
             v = re.split(r"(?<=[.!?])\s+", v)[0]
-    else:
-        return critics(spec[1])
     return None if v is None else clean(v)
 
 def sources(role):

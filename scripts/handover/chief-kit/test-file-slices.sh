@@ -191,6 +191,13 @@ if [ -n "$(body S3)" ]; then pass "R1b a body after the NEW row"; else fail "R1b
 has "R1b a dependency on a skipped id links nothing and is noted" "$(body S3)" 'S1 is skipped'
 has "R1b a dependency on a FILED id resolves to its key" "$(body S3)" ''"$KP"'-77 blocks S3 (hard)'
 
+sed 's/10314/10315/g' "$F/base.md" > "$F/other-parent.md"
+sed -i.orig "s/^Depends on: none\./Depends on: none. $P lands first./" "$F/other-parent.md"; rm -f "$F/other-parent.md.orig"
+has "R1c the plan of another ticket mentions the parent in a slice" "$(cat "$F/other-parent.md")" "$P lands first."
+row r1c; run "$F/other-parent.md" --parent "$P" --apply
+check "R1c the plan of another ticket exits 1" 1 "$RC"; has "R1c names the parent" "$OUT" "the plan does not name its parent $P"
+check "R1c no write verb" 0 "$(writes)"
+
 row r2; run "$F/no-red.md" --parent "$P"
 check "R2 no RED line exits 1" 1 "$RC"; has "R2 names the missing RED line (I3)" "$OUT" 'REFUSED S2: no RED: line'
 row r2b; run "$F/base.md" --parent "$P"; check "R2b control: RED restored exits 0" 0 "$RC"

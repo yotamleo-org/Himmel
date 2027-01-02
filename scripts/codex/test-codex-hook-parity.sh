@@ -60,6 +60,13 @@ if [ ! -f ".claude/settings.json" ]; then
   exit 1
 fi
 
+# shellcheck source=../lib/prim.sh
+. scripts/lib/prim.sh
+codex_dir="$(tmpdir)" || exit 1
+trap 'rm -rf "$codex_dir"' EXIT
+export CODEX_FULL="$codex_dir/hooks.json"
+node scripts/codex/hook-chains.mjs .codex/hooks.json > "$CODEX_FULL"
+
 fails=0
 assert_empty() {
   if [ -z "${2//[[:space:]]/}" ]; then
@@ -123,7 +130,7 @@ const scriptBasenames = (command) =>
 
 // Codex side: command selects the Unix .sh wrapper. One entry may CHAIN several
 // guardrails into a single adapter invocation.
-const codexJson = read(".codex/hooks.json");
+const codexJson = read(process.env.CODEX_FULL);
 const codex = new Set();
 const unparsed = [];
 const dupes = [];
@@ -243,7 +250,7 @@ assert_empty "every Claude end-side hook is mirrored to Codex or declared exempt
 assert_empty "no stale CLAUDE_END_ONLY allowlist entry" "$(field STALE-CLAUDE-END-ALLOW)"
 
 lifecycle="$(node -e '
-const h = require(process.cwd() + "/.codex/hooks.json").hooks;
+const h = require(process.env.CODEX_FULL).hooks;
 const out = [];
 const nogate = ["SessionStart", "UserPromptSubmit", "Stop", "SessionEnd"];
 for (const ev of Object.keys(h))
@@ -280,7 +287,7 @@ assert_empty "no permission-gate Codex hook is marked --lifecycle" "$(lc_field B
 page="$(node -e '
 const fs = require("fs");
 const wired = new Set();
-for (const b of JSON.parse(fs.readFileSync(".codex/hooks.json", "utf8")).hooks.PreToolUse)
+for (const b of JSON.parse(fs.readFileSync(process.argv[1], "utf8")).hooks.PreToolUse)
   for (const h of b.hooks)
     for (const s of h.command.match(/([\w.+-]+\.sh)\s*$/)[1].split("+")) wired.add(s.slice(0, -3));
 const text = fs.readFileSync("docs/setup/codex.md", "utf8");
@@ -289,7 +296,7 @@ const named = new Set(list.split(/[\s,]+/).map((w) => w.replace(/\x60/g, "").rep
 for (const s of wired) if (!named.has(s)) console.log("UNNAMED " + s);
 for (const s of named) if (!wired.has(s)) console.log("UNWIRED " + s);
 for (const s of new Set(text.match(/\bblock-[\w-]*\w|(?<=\u26d4\s*\x60?)\w[\w-]*/g))) if (!wired.has(s)) console.log("NEVER-SEEN " + s);
-' || echo "UNNAMED the comparison did not run")"
+' "$CODEX_FULL" || echo "UNNAMED the comparison did not run")"
 page_field() { printf '%s\n' "$page" | sed -n "s/^$1 //p" | tr '\n' '|'; }
 assert_empty "docs/setup/codex.md names every check before a tool call" "$(page_field UNNAMED)"
 assert_empty "docs/setup/codex.md names no check Codex does not start" "$(page_field UNWIRED)"
@@ -299,7 +306,7 @@ command -v jq >/dev/null 2>&1 || { echo "FAIL: jq required"; exit 1; }
 unset GIT_STASH_OK
 chain_deny() {
   local label="$1" matcher="$2" tool="$3" cmd="$4" want="${5:-}" chain payload out
-  chain="$(jq -r --arg m "$matcher" '.hooks.PreToolUse[] | select(.matcher == $m) | .hooks[0].command' .codex/hooks.json \
+  chain="$(jq -r --arg m "$matcher" '.hooks.PreToolUse[] | select(.matcher == $m) | .hooks[0].command' "$CODEX_FULL" \
     | sed -n 's/.*run-hook\.sh --sandbox \([^ ]*\).*/\1/p')"
   payload="$(jq -cn --arg t "$tool" --arg c "$cmd" --arg d "$PWD" \
     '{hook_event_name:"PreToolUse",tool_name:$t,tool_input:{command:$c},cwd:$d}')"

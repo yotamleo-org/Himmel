@@ -68,6 +68,7 @@ for path in \
     .claude/settings.json \
     .claude/settings.local.json \
     .codex/hooks.json \
+    .codex/hook-chains.conf \
     scripts/guardrails/lib.sh \
     tools/nightly-cadence-runner.sh \
     scripts/luna/pipeline-cadence.sh \

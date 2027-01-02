@@ -58,7 +58,9 @@ for f in "${CLAUDE_SRC[@]}"; do
 done
 names_of < "$T/claude.raw" > "$T/claude.txt"
 
-codex_cmds="$(jq -r '.hooks.PreToolUse[]?.hooks[]?.command // empty' "$CODEX_SRC")" \
+node "$HERE/../codex/hook-chains.mjs" "$CODEX_SRC" > "$T/codex.json" \
+    || { echo "lane-parity-check: cannot read the checks of $CODEX_SRC" >&2; exit 2; }
+codex_cmds="$(jq -r '.hooks.PreToolUse[]?.hooks[]?.command // empty' "$T/codex.json")" \
     || { echo "lane-parity-check: unreadable json: $CODEX_SRC" >&2; exit 2; }
 printf '%s\n' "$codex_cmds" | sed 's/.*--sandbox//' | tr '+' '\n' | names_of > "$T/codex.txt"
 
@@ -71,7 +73,7 @@ for f in "${CLAUDE_SRC[@]}"; do
     jq -r '.hooks.PostToolUse[]?.hooks[]?.command // empty' "$f" >> "$T/claude.post.raw" || { echo "lane-parity-check: unreadable json: $f" >&2; exit 2; }
 done
 names_of < "$T/claude.post.raw" > "$T/claude.post.txt"
-jq -r '.hooks.PostToolUse[]?.hooks[]?.command // empty' "$CODEX_SRC" | sed 's/.*--sandbox//' | tr '+' '\n' | names_of > "$T/codex.post.txt"
+jq -r '.hooks.PostToolUse[]?.hooks[]?.command // empty' "$T/codex.json" | sed 's/.*--sandbox//' | tr '+' '\n' | names_of > "$T/codex.post.txt"
 if jq -e '[.[]?.PostToolUse[]?] | length > 0 and all(.matcher == "*" and ([.hooks[]?.command] | length > 0 and all(contains("antigravity-hook-adapter.sh") and contains("--event PostToolUse"))))' "$AGY_HOOKS" >/dev/null 2>&1; then
     sed -n '/^run_post_markers() {/,/^}/p' "$ADAPTER" | sed -e 's/^[[:space:]]*#.*//' -e 's/[[:space:]]#.*//' | names_of > "$T/antigravity.post.txt"
 else

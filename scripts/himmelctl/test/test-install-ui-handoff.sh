@@ -35,7 +35,7 @@ cat > "$work/fake-server.js" <<'JS'
 const net = require('net');
 const token = require('crypto').randomBytes(32).toString('hex');
 const srv = net.createServer((s) => s.end());
-srv.listen(0, '127.0.0.1', () => { console.log(`http://127.0.0.1:${srv.address().port}/#t=${token}`); });
+srv.listen(0, '127.0.0.1', () => { console.log(`http://127.0.0.1:${srv.address().port}/#t=${token}&page=config`); });
 setInterval(() => {}, 1000);
 JS
 

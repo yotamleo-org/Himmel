@@ -192,10 +192,10 @@
 <span class="in">$ git clone https://github.com/yotamleo-org/Himmel ~/himmel</span>
 <span class="in">$ cd ~/path/to/your-project</span>
 <span class="in">$ node ~/himmel/scripts/himmelctl/bin.js install</span>
-<span class="d"># no Node yet? run this instead: it installs Node and starts the installer</span>
+<span class="d"># no Node yet? this names what is missing and the line to install it</span>
 <span class="in">$ bash ~/himmel/scripts/himmelctl/bootstrap.sh</span></pre></div>
         <div class="means">
-          <div><h3>What you see</h3><ul><li>A hard check for bash, git, jq and python3, plus npm or bun (npm is the one it recommends).</li><li>A missing tool stops the run before the first question, with the command to install it.</li></ul></div>
+          <div><h3>What you see</h3><ul><li>A check for T3 Code, git and at least one agent, then for jq, python3, gitleaks, shfmt and npm or bun.</li><li>A missing tool stops the run before the first question, with the command to install it.</li></ul></div>
           <div><h3>What it does</h3><ul><li>Nothing yet. No question has been answered, and nothing on your machine has changed.</li></ul></div>
         </div>
       </details>
@@ -545,8 +545,8 @@
     // source: scripts/himmelctl/bin.js HARD_GATE_TOOLS; docs/getting-started.md §1; docs/setup/new-machine.md
     { id: 'pre', short: 'Prerequisites', sub: 'tools + one command', kind: 'info',
       intro: 'himmel runs on top of Claude Code, so Claude Code comes first. The installer then checks a handful of tools before it asks anything, and stops with an install hint if one is missing.',
-      term: function () { return [['d', '# 1. Claude Code itself (Linux/macOS)'], ['in', '$ curl -fsSL https://claude.ai/install.sh | bash'], ['d', '# 2. clone himmel once, then run the installer from the repo you want it in'], ['in', '$ git clone https://github.com/yotamleo-org/Himmel ~/himmel'], ['in', '$ cd ~/path/to/your-project'], ['in', '$ node ~/himmel/scripts/himmelctl/bin.js install'], ['d', '# no Node yet? run this instead: it installs Node and starts the installer'], ['in', '$ bash ~/himmel/scripts/himmelctl/bootstrap.sh']]; },
-      means: function () { return { see: ['A hard check for bash, git, jq and python3, plus npm or bun (npm is the one it recommends).', 'A missing tool stops the run before the first question, with the command to install it.'], does: ['Nothing yet. No question has been answered, and nothing on your machine has changed.'] }; } },
+      term: function () { return [['d', '# 1. Claude Code itself (Linux/macOS)'], ['in', '$ curl -fsSL https://claude.ai/install.sh | bash'], ['d', '# 2. clone himmel once, then run the installer from the repo you want it in'], ['in', '$ git clone https://github.com/yotamleo-org/Himmel ~/himmel'], ['in', '$ cd ~/path/to/your-project'], ['in', '$ node ~/himmel/scripts/himmelctl/bin.js install'], ['d', '# no Node yet? this names what is missing and the line to install it'], ['in', '$ bash ~/himmel/scripts/himmelctl/bootstrap.sh']]; },
+      means: function () { return { see: ['A check for T3 Code, git and at least one agent, then for jq, python3, gitleaks, shfmt and npm or bun.', 'A missing tool stops the run before the first question, with the command to install it.'], does: ['Nothing yet. No question has been answered, and nothing on your machine has changed.'] }; } },
     { id: 'profile', short: 'Profile', sub: 'how much to set up', kind: 'ask',
       intro: 'The first question picks a starting point. A profile only fills in the default answers for the questions after it. A first install on a computer asks only the main ones; run it with --ask-all to be asked every one.',
       term: function () { return menu('profile', ['starter', 'luna', 'custom'], 'starter', help.profile).concat(answer(p.profile)); },

@@ -10,7 +10,7 @@ for (const tracker of ["jira", "local", "github", "none"] as TrackerKind[]) {
   test(`with the ${tracker} tracker the bar names no Board, and the old Kanban address opens the Breakdown of Status`, async ({ page }) => {
     h = await boot({}, { tracker });
     await page.goto(h.url);
-    await expect.poll(() => railLabels(page)).toEqual(["Status", "Configure", "Fleet", "Health", "Judges", "Agent setup", "Docs"]);
+    await expect.poll(() => railLabels(page)).toEqual(["Status", "Configure", "Fleet", "Health", "Checks", "Judges", "Agent setup", "Docs"]);
     await eachAreaShowsOnlyItsLinks(page);
     await page.goto("about:blank");
     await page.goto(`${h.url}&page=kanban`);

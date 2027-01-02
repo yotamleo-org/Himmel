@@ -21,7 +21,7 @@ _sbl_common_dir() {
         return 1
     fi
     case "$_sbl_out" in
-        /*|[A-Za-z]:/*|[A-Za-z]:\\*)
+        /*)
             printf '%s\n' "$_sbl_out"
             return 0
             ;;
@@ -249,7 +249,7 @@ shared_branch_lock_release() {
 
     rm -rf "$_sbl_r_lockdir" 2>/dev/null
     if [ -d "$_sbl_r_lockdir" ]; then
-        echo "shared-branch-lock: failed to remove lock dir '$_sbl_r_lockdir' -- it still exists (likely an open handle on Windows, or a permission problem); the lock is NOT released" >&2
+        echo "shared-branch-lock: failed to remove lock dir '$_sbl_r_lockdir' -- it still exists (likely a permission problem); the lock is NOT released" >&2
         return 3
     fi
     return 0

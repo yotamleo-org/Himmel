@@ -268,6 +268,19 @@ const GIT_COMMIT = /(?:^|[;&|(\n])\s*(?:(?:if|then|do|else|elif|while|until|sudo
 const isSearch = (n: string) => n === "Grep" || n === "Glob" || n === "WebSearch" || n === "WebFetch" || n.startsWith("mcp__qmd__");
 const BASH_READ = /^(?:cat|head|tail|sed|less|bat)\b/;
 const BASH_SEARCH = /^(?:grep|egrep|rg|ugrep|find|ls|tree)\b|^git\s+(?:grep|ls-files)\b|^bash\s+scripts\/graphify\/(?:leg|worker)-graph\.sh\b/;
+function classifyExplorationCall(c: any, calls: Set<string>): "edit" | "commit" | "read" | "search" | null {
+  if (c?.type !== "tool_use" || typeof c.name !== "string") return null;
+  const cmd = typeof c.input?.command === "string" ? c.input.command : "";
+  if (EDIT_TOOLS.has(c.name)) return "edit";
+  if (c.name === "Bash" && GIT_COMMIT.test(cmd)) return "commit";
+  if (calls.has(c.id)) return null;
+  calls.add(c.id);
+  const bash = c.name === "Bash" ? cmd.trim() : "";
+  if (c.name === "Read" || BASH_READ.test(bash)) return "read";
+  if (isSearch(c.name) || BASH_SEARCH.test(bash)) return "search";
+  return null;
+}
+
 function exploration(lines: string[]) {
   const w = (u: Record<string, unknown>, model: unknown) => ["input_tokens", "cache_creation_input_tokens", "output_tokens"]
     .reduce((s, k) => s + (typeof u[k] === "number" ? u[k] as number : 0), 0)
@@ -284,17 +297,10 @@ function exploration(lines: string[]) {
     if (u && typeof u === "object") (side ? sub : main).set(id, w(u, r.message.model));
     if (side || cut !== null || !Array.isArray(r.message.content)) continue;
     for (const c of r.message.content) {
-      if (c?.type !== "tool_use" || typeof c.name !== "string") continue;
-      const cmd = typeof c.input?.command === "string" ? c.input.command : "";
-      if (EDIT_TOOLS.has(c.name)) cut = "edit";
-      else if (c.name === "Bash" && GIT_COMMIT.test(cmd)) cut = "commit";
-      else if (!calls.has(c.id)) {
-        calls.add(c.id);
-        const bash = c.name === "Bash" ? cmd.trim() : "";
-        if (c.name === "Read" || BASH_READ.test(bash)) reads++;
-        else if (isSearch(c.name) || BASH_SEARCH.test(bash)) searches++;
-      }
-      if (cut !== null) { cutId = id; break; }
+      const kind = classifyExplorationCall(c, calls);
+      if (kind === "read") reads++;
+      else if (kind === "search") searches++;
+      else if (kind) { cut = kind; cutId = id; break; }
     }
   }
   const sum = (m: Map<string, number>) => Math.round([...m.values()].reduce((s, n) => s + n, 0));
@@ -306,36 +312,43 @@ function inconclusive(session: string, reason: string) {
     reason, model: null, metrics: {}, agents: [], failures: [], stats: {} };
 }
 
-async function main() {
-  const o = args(process.argv.slice(2));
+type ToolHealthRow = {
+  agent: Agent; lane: string; profile: string; day: string | null; tool: string; calls: number; failures: number; errors: number; denials: number;
+  outcomes: Record<ToolOutcome, number>; denied_calls: [string, string, number | null][]; denied_calls_captured: number; denied_calls_omitted: number;
+  classes: Record<string, number>; bash_calls?: ([string, string, string | null] | [string, string, string | null, number])[];
+  timing?: { single: number[]; batched: number[]; missing: number; capped?: true };
+};
+
+async function loadJournal(o: ReturnType<typeof args>) {
   let journal = o.transcript && resolve(o.transcript);
   if (!journal) {
     const r = await resolveJournal(homedir(), o.session!);
-    if (!("path" in r)) return inconclusive(o.session!, `journal ${r.status}`);
+    if (!("path" in r)) return { inconclusive: inconclusive(o.session!, `journal ${r.status}`) };
     journal = r.path;
   }
   const session = basename(journal, ".jsonl");
   if (o.session && o.session !== session) usage("--session does not name the --transcript");
   let size: number;
-  try { size = statSync(journal).size; } catch { return inconclusive(session, "no-journal"); }
+  try { size = statSync(journal).size; } catch { return { inconclusive: inconclusive(session, "no-journal") }; }
   const { paths, capped } = await sessionFiles(journal);
   for (const p of paths.slice(1)) { try { size += statSync(p).size; } catch {} }
-  if (size > o.maxBytes) return inconclusive(session, "too-big");
+  if (size > o.maxBytes) return { inconclusive: inconclusive(session, "too-big") };
+  return { journal, session, paths, capped };
+}
 
-  const mapper = createJournalMapper({ threadId: session });
-  const events: AguiEvent[] = [];
-  const merged = await mergeJournalFiles(paths);
+function collectForkedCalls(mergedLines: string[], session: string): Set<string> {
   const forkedCalls = new Set<string>();
-  for (const l of merged.lines) {
+  for (const l of mergedLines) {
     if (!l.includes('"forkedFrom"')) continue;
     let r: any;
     try { r = JSON.parse(l); } catch { continue; }
     if (r?.type !== "assistant" || typeof r.forkedFrom?.sessionId !== "string" || !r.forkedFrom.sessionId || r.forkedFrom.sessionId === session || !Array.isArray(r.message?.content)) continue;
     for (const b of r.message.content) if (b?.type === "tool_use" && typeof b.id === "string") forkedCalls.add(b.id);
   }
-  for (const l of merged.lines) events.push(...mapper.pushLine(l));
-  events.push(...mapper.flush());
+  return forkedCalls;
+}
 
+function loadLookups(journal: string, ledgerPath: string, session: string) {
   const trajOut = trajectory(journal);
   const traj = trajOut ?? {};
   const denials = new Map<string, Denial>(((traj.denials as Denial[]) ?? []).map((d) => [d.tool_call_id, d]));
@@ -352,9 +365,61 @@ async function main() {
   const tests = names?.tests ?? new Set<string>();
   const scripts = names?.scripts ?? new Set<string>();
   const agentNames = names?.agents ?? new Set<string>();
-  const ledger = ledgerRows(o.ledger, session);
+  const ledger = ledgerRows(ledgerPath, session);
   const registry = exitCodes();
   if (!registry) lookupsFailed.push("exit-codes");
+  return { trajOut, traj, denials, lookupsFailed, hooks, chain, chainDeny, tests, scripts, agentNames, ledger, registry };
+}
+
+function joinDenialsAndRefusals(rows: Map<string, Row>, denials: Map<string, Denial>, chain: ReturnType<typeof readChainLogs> | null) {
+  for (const r of rows.values()) {
+    if (r.failure !== "denied" || r.agent.id !== "main") continue;
+    const ds = (allIds.get(r) ?? []).map((id) => denials.get(id)).filter((d): d is Denial => !!d);
+    if (ds.length === 0) continue;
+    r.identical_retry = ds.reduce((n, d) => n + d.identical, 0);
+    r.recovered = ds.every((d) => d.recovered);
+    r.stopped = ds.some((d) => !d.got_past);
+  }
+  let refusalOf: (id: string, member: string) => string | null = () => null;
+  try { if (chain) refusalOf = denyLinesByCall(chain); } catch {}
+  for (const r of rows.values()) {
+    if (r.failure !== "denied") continue;
+    r.refusal_line = null;
+    const member = r.class === "denied/other" || r.class === "denied/permission-prompt" || r.class.startsWith("denied/classifier:") ? null : memberOfGuardClass(r.class);
+    if (!member) continue;
+    for (const id of allIds.get(r) ?? []) { const line = refusalOf(id, member); if (line) { r.refusal_line = line; break; } }
+  }
+}
+
+function buildFailures(session: string, mainAgent: Agent, rows: Map<string, Row>, traj: Record<string, unknown>): Row[] {
+  const failures = [...rows.values()];
+  const trajRow = (cls: string, count: number) => failures.push({ session, agent: mainAgent, class: cls, failure: "traj", count,
+    identical_retry: null, recovered: null, first_ts: null, last_ts: null, tool_call_ids: [] });
+  if (traj.red_before_green === false) trajRow("traj/red-before-green", 1);
+  if (traj.verify_before_claim === false) trajRow("traj/claim-unverified", 1);
+  const idr = typeof traj.identical_denied_retries === "number" ? traj.identical_denied_retries : 0;
+  if (idr >= 1) trajRow("traj/identical-retry", idr);
+  return failures;
+}
+
+const runErrorClass = (code: string | undefined) => `run_error/${code && RUN_ERRORS.has(code) ? code : "other"}`;
+const digestStatus = (malformed: number, capped: boolean, skipped: number, trajOut: unknown, lookupsFailed: string[]) =>
+  malformed > 0 || capped || skipped > 0 || trajOut === null || lookupsFailed.length > 0 ? "partial" : "ok";
+
+async function main() {
+  const o = args(process.argv.slice(2));
+  const loaded = await loadJournal(o);
+  if ("inconclusive" in loaded) return loaded.inconclusive;
+  const { journal, session, paths, capped } = loaded;
+
+  const mapper = createJournalMapper({ threadId: session });
+  const events: AguiEvent[] = [];
+  const merged = await mergeJournalFiles(paths);
+  const forkedCalls = collectForkedCalls(merged.lines, session);
+  for (const l of merged.lines) events.push(...mapper.pushLine(l));
+  events.push(...mapper.flush());
+
+  const { trajOut, traj, denials, lookupsFailed, hooks, chain, chainDeny, tests, scripts, agentNames, ledger, registry } = loadLookups(journal, o.ledger, session);
   const designed = new Map<string, { script: string; rc: string; class: string; count: number }>();
 
   const agents = new Map<string, Agent>();
@@ -371,7 +436,7 @@ async function main() {
   const failuresByTool: Record<string, number> = Object.create(null);
   const callDay = new Map<string, string | null>();
   const callStart = new Map<string, number>(), callEnd = new Map<string, number>(), callApi = new Map<string, string>();
-  const health = new Map<string, { agent: Agent; lane: string; profile: string; day: string | null; tool: string; calls: number; failures: number; errors: number; denials: number; outcomes: Record<ToolOutcome, number>; denied_calls: [string, string, number | null][]; denied_calls_captured: number; denied_calls_omitted: number; classes: Record<string, number>; bash_calls?: ([string, string, string | null] | [string, string, string | null, number])[]; timing?: { single: number[]; batched: number[]; missing: number; capped?: true } }>();
+  const health = new Map<string, ToolHealthRow>();
   const toolRow = (agent: Agent, tool: string, day: string | null) => {
     const key = `${agent.id}\0${day}\0${tool}`;
     let r = health.get(key);
@@ -385,6 +450,28 @@ async function main() {
     if (a.id === "main" && a.model) mainModel = a.model;
     return agents.get(a.id)!;
   };
+  const recordDeniedCall = (h: ToolHealthRow, id: string, cls: string, ts: number | undefined) => {
+    h.denials++;
+    const ids = (deniedSeen.get(h) ?? new Set<string>()); deniedSeen.set(h, ids);
+    if (ids.has(id)) return;
+    ids.add(id);
+    const tuple: [string, string, number | null] = [id, cls, ts ?? null], bytes = (deniedBytes.get(h) ?? 2) + JSON.stringify(tuple).length + 1;
+    if (h.denied_calls.length < MAX_DENIED_CALLS && bytes <= MAX_DENIED_BYTES) { h.denied_calls.push(tuple); h.denied_calls_captured++; deniedBytes.set(h, bytes); }
+    else h.denied_calls_omitted++;
+  };
+  const recordCallFailure = (agent: Agent, id: string, cls: string, failure: string, ts: number | undefined) => {
+    const tool = callKey(id);
+    if (tool === "Bash" && !callCause.has(id)) callCause.set(id, bashCause(cls));
+    failuresByTool[tool] = (failuresByTool[tool] ?? 0) + 1;
+    const h = toolRow(agent, tool, callDay.get(id) ?? null);
+    h.failures++;
+    h.classes[cls] = (h.classes[cls] ?? 0) + 1;
+    if (failure === "error" || failure === "suite") h.errors++;
+    if (failure === "denied") recordDeniedCall(h, id, cls, ts);
+    if (failure === "error" || failure === "suite") callOutcome.set(id, "error");
+    else if (failure === "denied") callOutcome.set(id, "denied");
+    else if (failure === "blocked") callOutcome.set(id, callOutcome.get(id) === "error" ? "error" : "ok_blocked");
+  };
   const add = (agent: Agent, cls: string, failure: string, id: string | undefined, ts: number | undefined): Row => {
     const key = `${agent.id}\0${cls}`;
     let r = rows.get(key);
@@ -395,28 +482,7 @@ async function main() {
     }
     r.agent = agents.get(agent.id) ?? agent;
     r.count++;
-    if (id && callName.has(id)) {
-      const tool = callKey(id);
-      if (tool === "Bash" && !callCause.has(id)) callCause.set(id, bashCause(cls));
-      failuresByTool[tool] = (failuresByTool[tool] ?? 0) + 1;
-      const h = toolRow(agent, tool, callDay.get(id) ?? null);
-      h.failures++;
-      h.classes[cls] = (h.classes[cls] ?? 0) + 1;
-      if (failure === "error" || failure === "suite") h.errors++;
-      if (failure === "denied") {
-        h.denials++;
-        const ids = (deniedSeen.get(h) ?? new Set<string>()); deniedSeen.set(h, ids);
-        if (!ids.has(id)) {
-          ids.add(id);
-          const tuple: [string, string, number | null] = [id, cls, ts ?? null], bytes = (deniedBytes.get(h) ?? 2) + JSON.stringify(tuple).length + 1;
-          if (h.denied_calls.length < MAX_DENIED_CALLS && bytes <= MAX_DENIED_BYTES) { h.denied_calls.push(tuple); h.denied_calls_captured++; deniedBytes.set(h, bytes); }
-          else h.denied_calls_omitted++;
-        }
-      }
-      if (failure === "error" || failure === "suite") callOutcome.set(id, "error");
-      else if (failure === "denied") callOutcome.set(id, "denied");
-      else if (failure === "blocked") callOutcome.set(id, callOutcome.get(id) === "error" ? "error" : "ok_blocked");
-    }
+    if (id && callName.has(id)) recordCallFailure(agent, id, cls, failure, ts);
     if (ts !== undefined) { r.first_ts ??= ts; r.last_ts = ts; }
     if (id && r.tool_call_ids.length < MAX_IDS) r.tool_call_ids.push(id);
     if (id) { const all = allIds.get(r) ?? []; all.push(id); allIds.set(r, all); }
@@ -493,116 +559,103 @@ async function main() {
     return opened(rest) ?? (name && hooks.has(name) ? name : "other");
   };
 
+  const handleRunFinished = (e: Extract<AguiEvent, { type: "RUN_FINISHED" }>) => {
+    const cut = e.outcome?.type === "cancelled";
+    if (cut) m.interrupts++;
+    for (const [id, a] of callAgent) {
+      if (callEnd.has(id) || settled.has(id) || a.id !== "main") continue;
+      settled.add(id);
+      if (cut && callOutcome.get(id) === "unknown") callOutcome.set(id, "interrupted");
+    }
+  };
+  const handleTextStart = (e: Extract<AguiEvent, { type: "TEXT_MESSAGE_START" }>) => {
+    const a = seen(agentOf(e.agent));
+    if (e.failure === "blocked") { m.fail_blocked++; add(a, "blocked/-", "blocked", undefined, e.timestamp); }
+    else if (e.failure === "error") { m.run_errors++; add(a, "run_error/other", "run_error", undefined, e.timestamp); }
+  };
+  const handleToolStart = (e: Extract<AguiEvent, { type: "TOOL_CALL_START" }>) => {
+    m.tool_calls++;
+    const a = seen(agentOf(e.agent));
+    callAgent.set(e.toolCallId, a);
+    callName.set(e.toolCallId, e.toolCallName);
+    if (!callOutcome.has(e.toolCallId)) callOutcome.set(e.toolCallId, "unknown");
+    const day = typeof e.timestamp === "number" && Number.isFinite(e.timestamp) ? new Date(e.timestamp).toISOString().slice(0, 10) : null;
+    callDay.set(e.toolCallId, day);
+    if (typeof e.timestamp === "number" && Number.isFinite(e.timestamp)) callStart.set(e.toolCallId, e.timestamp);
+    if (typeof e.apiMessageId === "string") callApi.set(e.toolCallId, e.apiMessageId);
+  };
+  const handleToolError = (e: Extract<AguiEvent, { type: "TOOL_CALL_RESULT" }>, a: Agent, cmd: string) => {
+    const tool = callName.get(e.toolCallId) ?? "";
+    if (tool === "TaskStop" && STOP_NOOP.test(e.content.slice(0, 500))) { m.ok_noop_stop++; callOutcome.set(e.toolCallId, "ok"); return; }
+    const sub = tool === "Bash" ? bashErrorSub(cmd, e.content) : "";
+    if (sub === null) { m.ok_no_match++; callOutcome.set(e.toolCallId, "ok"); return; }
+    if (MISSING_TOOL.test(e.content.slice(0, 300))) {
+      callOutcome.set(e.toolCallId, "unknown");
+      const key = callKey(e.toolCallId), cls = `unavailable/${key}`, h = toolRow(a, key, callDay.get(e.toolCallId) ?? null);
+      h.classes[cls] = (h.classes[cls] ?? 0) + 1;
+      return;
+    }
+    if (tool === "Edit") { const hit = EDIT_INPUT.find(([, re]) => re.test(e.content.slice(0, 500))); if (hit) editInput[hit[0]]++; }
+    if (tool === "Bash" && SEPARATOR_ERROR.test(e.content.slice(0, 2000))) separatorErrors++;
+    m.fail_error++;
+    if (tool === "Bash") keepExit(e.toolCallId, e.content);
+    add(a, `error/${tool.startsWith("mcp__") ? "mcp" : errorTool(tool)}${sub}`, "error", e.toolCallId, e.timestamp);
+  };
+  const handleToolResult = (e: Extract<AguiEvent, { type: "TOOL_CALL_RESULT" }>) => {
+    if (typeof e.timestamp === "number" && Number.isFinite(e.timestamp) && !callEnd.has(e.toolCallId)) callEnd.set(e.toolCallId, e.timestamp);
+    if (e.subagent) seen(agentOf(e.subagent));
+    const a = callAgent.get(e.toolCallId) ?? seen(agentOf(undefined));
+    const cmd = command(e.toolCallId);
+    const member = chainDeny.get(e.toolCallId);
+    const failure = e.failure === "error" && (member || HOOK_ANY.test(e.content.slice(0, 2000))) ? "denied" : e.failure;
+    callOutcome.set(e.toolCallId, e.outcome ?? (e.isError ? (failure === "denied" ? "denied" : "error") : failure === "blocked" ? "ok_blocked" : "ok"));
+    if (!failure) {
+      if (SUITE.test(cmd)) { const s = suiteLast.get(suiteKey(a, cmd)); if (s) s.red = false; }
+      return;
+    }
+    const by = (failure === "suite" || failure === "error") && callName.get(e.toolCallId) === "Bash" && registry
+      ? byDesign(registry, cmd, e.content) : null;
+    if (by) {
+      callOutcome.set(e.toolCallId, "ok");
+      if (by.cls === "result") m.ok_result++; else m.ok_retry++;
+      const d = designed.get(`${by.script}\0${by.rc}`) ?? { script: by.script, rc: by.rc, class: by.cls, count: 0 };
+      d.count++;
+      designed.set(`${by.script}\0${by.rc}`, d);
+      return;
+    }
+    if (failure === "denied") {
+      m.fail_denied++;
+      if (a.id === "main") mapperDenied.add(e.toolCallId);
+      add(a, `denied/${deniedSub(e.content, e.timestamp, callName.get(e.toolCallId) ?? "", member)}`, "denied", e.toolCallId, e.timestamp);
+    } else if (failure === "suite") {
+      m.fail_suite++;
+      keepExit(e.toolCallId, e.content);
+      const sub = suiteSub(cmd);
+      suiteLast.set(suiteKey(a, cmd), { row: add(a, `suite/${sub}`, "suite", e.toolCallId, e.timestamp), red: true });
+    } else if (failure === "blocked") {
+      m.fail_blocked++;
+      add(a, "blocked/-", "blocked", e.toolCallId, e.timestamp);
+    } else {
+      handleToolError(e, a, cmd);
+    }
+  };
+
   for (const e of events) {
     if ("toolCallId" in e && forkedCalls.has(e.toolCallId)) continue;
     switch (e.type) {
       case "RUN_STARTED": m.turns++; break;
-      case "RUN_FINISHED": {
-        const cut = e.outcome?.type === "cancelled";
-        if (cut) m.interrupts++;
-        for (const [id, a] of callAgent) {
-          if (callEnd.has(id) || settled.has(id) || a.id !== "main") continue;
-          settled.add(id);
-          if (cut && callOutcome.get(id) === "unknown") callOutcome.set(id, "interrupted");
-        }
-        break;
-      }
-      case "RUN_ERROR": {
-        m.run_errors++;
-        add(seen(agentOf(undefined)), `run_error/${e.code && RUN_ERRORS.has(e.code) ? e.code : "other"}`, "run_error", undefined, e.timestamp);
-        break;
-      }
-      case "TEXT_MESSAGE_START": {
-        const a = seen(agentOf(e.agent));
-        if (e.failure === "blocked") { m.fail_blocked++; add(a, "blocked/-", "blocked", undefined, e.timestamp); }
-        else if (e.failure === "error") { m.run_errors++; add(a, "run_error/other", "run_error", undefined, e.timestamp); }
-        break;
-      }
-      case "TOOL_CALL_START": {
-        m.tool_calls++;
-        const a = seen(agentOf(e.agent));
-        callAgent.set(e.toolCallId, a);
-        callName.set(e.toolCallId, e.toolCallName);
-        if (!callOutcome.has(e.toolCallId)) callOutcome.set(e.toolCallId, "unknown");
-        const day = typeof e.timestamp === "number" && Number.isFinite(e.timestamp) ? new Date(e.timestamp).toISOString().slice(0, 10) : null;
-        callDay.set(e.toolCallId, day);
-        if (typeof e.timestamp === "number" && Number.isFinite(e.timestamp)) callStart.set(e.toolCallId, e.timestamp);
-        if (typeof e.apiMessageId === "string") callApi.set(e.toolCallId, e.apiMessageId);
-        break;
-      }
+      case "RUN_FINISHED": handleRunFinished(e); break;
+      case "RUN_ERROR": m.run_errors++; add(seen(agentOf(undefined)), runErrorClass(e.code), "run_error", undefined, e.timestamp); break;
+      case "TEXT_MESSAGE_START": handleTextStart(e); break;
+      case "TOOL_CALL_START": handleToolStart(e); break;
       case "TOOL_CALL_ARGS": callArgs.set(e.toolCallId, (callArgs.get(e.toolCallId) ?? "") + e.delta); break;
-      case "TOOL_CALL_RESULT": {
-        if (typeof e.timestamp === "number" && Number.isFinite(e.timestamp) && !callEnd.has(e.toolCallId)) callEnd.set(e.toolCallId, e.timestamp);
-        if (e.subagent) seen(agentOf(e.subagent));
-        const a = callAgent.get(e.toolCallId) ?? seen(agentOf(undefined));
-        const cmd = command(e.toolCallId);
-        const member = chainDeny.get(e.toolCallId);
-        const failure = e.failure === "error" && (member || HOOK_ANY.test(e.content.slice(0, 2000))) ? "denied" : e.failure;
-        callOutcome.set(e.toolCallId, e.outcome ?? (e.isError ? (failure === "denied" ? "denied" : "error") : failure === "blocked" ? "ok_blocked" : "ok"));
-        if (!failure) {
-          if (SUITE.test(cmd)) { const s = suiteLast.get(suiteKey(a, cmd)); if (s) s.red = false; }
-          break;
-        }
-        const by = (failure === "suite" || failure === "error") && callName.get(e.toolCallId) === "Bash" && registry
-          ? byDesign(registry, cmd, e.content) : null;
-        if (by) {
-          callOutcome.set(e.toolCallId, "ok");
-          if (by.cls === "result") m.ok_result++; else m.ok_retry++;
-          const d = designed.get(`${by.script}\0${by.rc}`) ?? { script: by.script, rc: by.rc, class: by.cls, count: 0 };
-          d.count++;
-          designed.set(`${by.script}\0${by.rc}`, d);
-          break;
-        }
-        if (failure === "denied") {
-          m.fail_denied++;
-          if (a.id === "main") mapperDenied.add(e.toolCallId);
-          add(a, `denied/${deniedSub(e.content, e.timestamp, callName.get(e.toolCallId) ?? "", member)}`, "denied", e.toolCallId, e.timestamp);
-        } else if (failure === "suite") {
-          m.fail_suite++;
-          keepExit(e.toolCallId, e.content);
-          const sub = suiteSub(cmd);
-          suiteLast.set(suiteKey(a, cmd), { row: add(a, `suite/${sub}`, "suite", e.toolCallId, e.timestamp), red: true });
-        } else if (failure === "blocked") {
-          m.fail_blocked++;
-          add(a, "blocked/-", "blocked", e.toolCallId, e.timestamp);
-        } else {
-          const tool = callName.get(e.toolCallId) ?? "";
-          if (tool === "TaskStop" && STOP_NOOP.test(e.content.slice(0, 500))) { m.ok_noop_stop++; callOutcome.set(e.toolCallId, "ok"); break; }
-          const sub = tool === "Bash" ? bashErrorSub(cmd, e.content) : "";
-          if (sub === null) { m.ok_no_match++; callOutcome.set(e.toolCallId, "ok"); break; }
-          if (MISSING_TOOL.test(e.content.slice(0, 300))) {
-            callOutcome.set(e.toolCallId, "unknown");
-            const key = callKey(e.toolCallId), cls = `unavailable/${key}`, h = toolRow(a, key, callDay.get(e.toolCallId) ?? null);
-            h.classes[cls] = (h.classes[cls] ?? 0) + 1;
-            break;
-          }
-          if (tool === "Edit") { const hit = EDIT_INPUT.find(([, re]) => re.test(e.content.slice(0, 500))); if (hit) editInput[hit[0]]++; }
-          if (tool === "Bash" && SEPARATOR_ERROR.test(e.content.slice(0, 2000))) separatorErrors++;
-          m.fail_error++;
-          if (tool === "Bash") keepExit(e.toolCallId, e.content);
-          add(a, `error/${tool.startsWith("mcp__") ? "mcp" : errorTool(tool)}${sub}`, "error", e.toolCallId, e.timestamp);
-        }
-        break;
-      }
+      case "TOOL_CALL_RESULT": handleToolResult(e); break;
     }
   }
   const apiCalls = new Map<string, number>();
   const sessionOutcomes = zeroOutcomes();
   const judgeCalls = { marked: 0, unmarked: 0 };
-  for (const api of callApi.values()) apiCalls.set(api, (apiCalls.get(api) ?? 0) + 1);
-  for (const [id, agent] of callAgent) {
-    const tool = callKey(id);
-    callsByTool[tool] = (callsByTool[tool] ?? 0) + 1;
-    const h = toolRow(agent, tool, callDay.get(id) ?? null);
-    h.calls++;
-    const outcome = callOutcome.get(id) ?? "unknown";
-    h.outcomes[outcome]++;
-    sessionOutcomes[outcome]++;
-    const name = callName.get(id);
-    if (name === "Agent" || name === "Task") {
-      const type = argsOf(id).subagent_type, prompt = argsOf(id).prompt;
-      if (typeof type === "string" && JUDGE_TYPE.test(type)) judgeCalls[typeof prompt === "string" && JUDGE_BRIEF.test(prompt) ? "marked" : "unmarked"]++;
-    }
+  const recordCallTiming = (h: ToolHealthRow, id: string) => {
     const t = (h.timing ??= { single: [], batched: [], missing: 0 });
     const start = callStart.get(id), end = callEnd.get(id), api = callApi.get(id);
     if (start === undefined || end === undefined || end < start || api === undefined) t.missing++;
@@ -610,41 +663,38 @@ async function main() {
       const list = apiCalls.get(api)! > 1 ? t.batched : t.single;
       if (list.length < MAX_TIMED) list.push(Math.round(end - start)); else t.capped = true;
     }
-    if (tool !== "Bash") continue;
-    const bc = (h.bash_calls ??= []);
-    const rc = callExit.get(id);
-    if (bc.length < MAX_BASH_CALLS) bc.push(rc === undefined ? [id, commandHead(command(id)), callCause.get(id) ?? null] : [id, commandHead(command(id)), callCause.get(id) ?? null, rc]);
-  }
+  };
+  const tallyIssuedCalls = () => {
+    for (const api of callApi.values()) apiCalls.set(api, (apiCalls.get(api) ?? 0) + 1);
+    for (const [id, agent] of callAgent) {
+      const tool = callKey(id);
+      callsByTool[tool] = (callsByTool[tool] ?? 0) + 1;
+      const h = toolRow(agent, tool, callDay.get(id) ?? null);
+      h.calls++;
+      const outcome = callOutcome.get(id) ?? "unknown";
+      h.outcomes[outcome]++;
+      sessionOutcomes[outcome]++;
+      const name = callName.get(id);
+      if (name === "Agent" || name === "Task") {
+        const type = argsOf(id).subagent_type, prompt = argsOf(id).prompt;
+        if (typeof type === "string" && JUDGE_TYPE.test(type)) judgeCalls[typeof prompt === "string" && JUDGE_BRIEF.test(prompt) ? "marked" : "unmarked"]++;
+      }
+      recordCallTiming(h, id);
+      if (tool !== "Bash") continue;
+      const bc = (h.bash_calls ??= []);
+      const rc = callExit.get(id);
+      if (bc.length < MAX_BASH_CALLS) bc.push(rc === undefined ? [id, commandHead(command(id)), callCause.get(id) ?? null] : [id, commandHead(command(id)), callCause.get(id) ?? null, rc]);
+    }
+  };
+  tallyIssuedCalls();
   m.subagents = [...agents.keys()].filter((id) => id !== "main").length;
   for (const { row } of suiteLast.values()) row.final_red = false;
   for (const { row, red } of suiteLast.values()) if (red) row.final_red = true;
 
-  for (const r of rows.values()) {
-    if (r.failure !== "denied" || r.agent.id !== "main") continue;
-    const ds = (allIds.get(r) ?? []).map((id) => denials.get(id)).filter((d): d is Denial => !!d);
-    if (ds.length === 0) continue;
-    r.identical_retry = ds.reduce((n, d) => n + d.identical, 0);
-    r.recovered = ds.every((d) => d.recovered);
-    r.stopped = ds.some((d) => !d.got_past);
-  }
-  let refusalOf: (id: string, member: string) => string | null = () => null;
-  try { if (chain) refusalOf = denyLinesByCall(chain); } catch {}
-  for (const r of rows.values()) {
-    if (r.failure !== "denied") continue;
-    r.refusal_line = null;
-    const member = r.class === "denied/other" || r.class === "denied/permission-prompt" || r.class.startsWith("denied/classifier:") ? null : memberOfGuardClass(r.class);
-    if (!member) continue;
-    for (const id of allIds.get(r) ?? []) { const line = refusalOf(id, member); if (line) { r.refusal_line = line; break; } }
-  }
+  joinDenialsAndRefusals(rows, denials, chain);
   const main = agents.get("main") ?? seen(agentOf(undefined));
   const bool = (v: unknown) => (v === true ? 1 : v === false ? 0 : null);
-  const failures = [...rows.values()];
-  const trajRow = (cls: string, count: number) => failures.push({ session, agent: main, class: cls, failure: "traj", count,
-    identical_retry: null, recovered: null, first_ts: null, last_ts: null, tool_call_ids: [] });
-  if (traj.red_before_green === false) trajRow("traj/red-before-green", 1);
-  if (traj.verify_before_claim === false) trajRow("traj/claim-unverified", 1);
-  const idr = typeof traj.identical_denied_retries === "number" ? traj.identical_denied_retries : 0;
-  if (idr >= 1) trajRow("traj/identical-retry", idr);
+  const failures = buildFailures(session, main, rows, traj);
 
   const divergence = [
     ...[...mapperDenied].filter((id) => !denials.has(id)).map((id) => ({ tool_call_id: id, only: "mapper" })),
@@ -654,8 +704,7 @@ async function main() {
     trajectory_failed: trajOut === null, lookups_failed: lookupsFailed, denial_divergence: divergence };
   return {
     digest_v: DIGEST_SCHEMA, mapper_v: MAPPER_SCHEMA, trajectory_v: traj.trajectory_v ?? null, session,
-    status: mapper.stats.malformed > 0 || capped || merged.skipped > 0 || trajOut === null || lookupsFailed.length > 0
-      ? "partial" : "ok",
+    status: digestStatus(mapper.stats.malformed, capped, merged.skipped, trajOut, lookupsFailed),
     model: mainModel, lane, profile: o.profile,
     started_ts: events.find((e) => typeof e.timestamp === "number")?.timestamp ?? null,
     tool_health: [...health.values()].map((r) => ({ ...r, agent: agents.get(r.agent.id) ?? r.agent })),

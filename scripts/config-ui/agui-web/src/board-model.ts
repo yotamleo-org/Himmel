@@ -58,16 +58,35 @@ const isNonNegInt = (v: unknown): v is number => typeof v === "number" && Number
 const isPosInt = (v: unknown): v is number => isNonNegInt(v) && v >= 1;
 const incompleteQueue = (): BoardQueue => ({ version: "", total: 0, doc: "", pline: "", state: "unavailable", reason: "incomplete", incoming_total: 0, incoming: [] });
 
+function unavailableQueue(q: Record<string, unknown>, emptyIncoming: boolean): BoardQueue {
+  if (q.version !== "" || q.doc !== "" || q.pline !== "" || q.total !== 0 || !emptyIncoming) return incompleteQueue();
+  if (typeof q.reason !== "string" || !q.reason.trim()) return incompleteQueue();
+  return { version: "", total: 0, doc: "", pline: "", state: "unavailable", reason: q.reason.trim(), incoming_total: 0, incoming: [] };
+}
+
+function parseQueueItems(rawItems: unknown[], total: number): QueueItem[] | null {
+  const seenKeys = new Set<string>();
+  const seenNums = new Set<number>();
+  const incoming: QueueItem[] = [];
+  for (const item of rawItems as any[]) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) return null;
+    if (!isPosInt(item.n) || item.n > total || seenNums.has(item.n)) return null;
+    if (typeof item.key !== "string" || !item.key.trim() || seenKeys.has(item.key)) return null;
+    if (typeof item.title !== "string") return null;
+    if (item.priority !== undefined && item.priority !== null && typeof item.priority !== "string") return null;
+    seenNums.add(item.n);
+    seenKeys.add(item.key);
+    incoming.push({ n: item.n, key: item.key, priority: typeof item.priority === "string" ? item.priority : "", title: item.title });
+  }
+  return incoming;
+}
+
 function queueOf(raw: unknown): BoardQueue | undefined {
   if (raw === undefined) return undefined;
   if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return incompleteQueue();
   const q = raw as Record<string, unknown>;
   const emptyIncoming = q.incoming_total === 0 && Array.isArray(q.incoming) && q.incoming.length === 0;
-  if (q.state === "unavailable") {
-    if (q.version !== "" || q.doc !== "" || q.pline !== "" || q.total !== 0 || !emptyIncoming) return incompleteQueue();
-    if (typeof q.reason !== "string" || !q.reason.trim()) return incompleteQueue();
-    return { version: "", total: 0, doc: "", pline: "", state: "unavailable", reason: q.reason.trim(), incoming_total: 0, incoming: [] };
-  }
+  if (q.state === "unavailable") return unavailableQueue(q, emptyIncoming);
   if (q.state !== "ok" && q.state !== "unknown") return incompleteQueue();
   if (typeof q.version !== "string" || typeof q.doc !== "string" || typeof q.pline !== "string" || q.reason !== "" || !isNonNegInt(q.total)) return incompleteQueue();
   const { version, doc, pline, total } = q as { version: string; doc: string; pline: string; total: number };
@@ -76,20 +95,8 @@ function queueOf(raw: unknown): BoardQueue | undefined {
   if (!isNonNegInt(count) || count > total || !Array.isArray(q.incoming)) return incompleteQueue();
   const len = q.incoming.length;
   if (count <= QUEUE_DISPLAY_MAX ? len !== count : len < QUEUE_DISPLAY_MAX || len > count) return incompleteQueue();
-  const seenKeys = new Set<string>();
-  const seenNums = new Set<number>();
-  const incoming: QueueItem[] = [];
-  for (const item of q.incoming as any[]) {
-    if (!item || typeof item !== "object" || Array.isArray(item)) return incompleteQueue();
-    if (!isPosInt(item.n) || item.n > total || seenNums.has(item.n)) return incompleteQueue();
-    if (typeof item.key !== "string" || !item.key.trim() || seenKeys.has(item.key)) return incompleteQueue();
-    if (typeof item.title !== "string") return incompleteQueue();
-    if (item.priority !== undefined && item.priority !== null && typeof item.priority !== "string") return incompleteQueue();
-    seenNums.add(item.n);
-    seenKeys.add(item.key);
-    incoming.push({ n: item.n, key: item.key, priority: typeof item.priority === "string" ? item.priority : "", title: item.title });
-  }
-  return { version, total, doc, pline, state: "ok", reason: "", incoming_total: count, incoming };
+  const incoming = parseQueueItems(q.incoming, total);
+  return incoming ? { version, total, doc, pline, state: "ok", reason: "", incoming_total: count, incoming } : incompleteQueue();
 }
 
 export function incomingQueueView(queue: BoardQueue | undefined, boardError: string | null = null): IncomingQueueView | null {

@@ -99,7 +99,7 @@ run_hook() {
     printf '%s' "$CASE_PAYLOAD" > "$pf"
     out="$(env -u JIRA_PROJECT_KEY \
         -u HIMMEL_INITIATIVE -u HIMMEL_INITIATIVE_AFK -u HIMMEL_AFK \
-        HOME="$CASE_HOME" USERPROFILE="$CASE_HOME" PATH="$STUB_DIR:$PATH" \
+        HOME="$CASE_HOME" PATH="$STUB_DIR:$PATH" \
         HIMMEL_JIRA_NUDGE="$gate" HIMMEL_INITIATIVE="$initiative" \
         JIRA_NUDGE_RELAY_CMD="$RELAY_CMD" \
         bash "$HOOK" __himmel_detached "$pf" 2>/dev/null)"
@@ -178,7 +178,7 @@ CURLEOF
     _t0=$(date +%s)
     printf '%s' "$CASE_PAYLOAD" | "$_TIMEOUT_BIN" 15 env -u JIRA_PROJECT_KEY \
         -u HIMMEL_INITIATIVE -u HIMMEL_INITIATIVE_AFK -u HIMMEL_AFK \
-        HOME="$CASE_HOME" USERPROFILE="$CASE_HOME" PATH="$STUB_DIR:$PATH" \
+        HOME="$CASE_HOME" PATH="$STUB_DIR:$PATH" \
         TMPDIR="$TMPDIR_8B" HIMMEL_STOP_QUEUE_OFF=1 \
         HIMMEL_JIRA_NUDGE=1 BRIDGE_ROOT="$ROOT_TMP/bridge-8b" \
         bash "$HOOK" >/dev/null 2>&1
@@ -212,7 +212,7 @@ printf '%s' "$CASE_PAYLOAD" > "$PF_8C"
 OUT="$(env -u JIRA_PROJECT_KEY \
     -u HIMMEL_INITIATIVE -u HIMMEL_INITIATIVE_AFK -u HIMMEL_AFK \
     -u JIRA_NUDGE_RELAY_CMD -u TELEGRAM_BOT_TOKEN -u TELEGRAM_CHAT_ID \
-    HOME="$CASE_HOME" USERPROFILE="$CASE_HOME" PATH="$STUB_DIR:$PATH" \
+    HOME="$CASE_HOME" PATH="$STUB_DIR:$PATH" \
     HIMMEL_JIRA_NUDGE=1 bash "$HOOK" __himmel_detached "$PF_8C" 2>/dev/null)"
 assert_nudge "neither-channel still nudges stdout (child mode)" "$OUT"
 if [ ! -f "$PF_8C" ]; then pass "child deletes its payload temp file"; else fail "child deletes its payload temp file"; fi
@@ -222,7 +222,7 @@ if [ -n "$_TIMEOUT_BIN" ]; then
     _t0=$(date +%s)
     printf '%s' "$CASE_PAYLOAD" | "$_TIMEOUT_BIN" 15 env -u JIRA_PROJECT_KEY \
         -u HIMMEL_INITIATIVE -u HIMMEL_INITIATIVE_AFK -u HIMMEL_AFK \
-        HOME="$CASE_HOME" USERPROFILE="$CASE_HOME" PATH="$STUB_DIR:$PATH" \
+        HOME="$CASE_HOME" PATH="$STUB_DIR:$PATH" \
         HIMMEL_JIRA_NUDGE=0 JIRA_NUDGE_TEST_DELAY=12 HIMMEL_STOP_QUEUE_OFF=1 \
         bash "$HOOK" >/dev/null 2>&1
     _rc=$?
@@ -241,7 +241,7 @@ EMPTY_TMPDIR="$ROOT_TMP/empty-tmpdir"
 mkdir -p "$EMPTY_TMPDIR"
 printf '' | env -u JIRA_PROJECT_KEY \
     -u HIMMEL_INITIATIVE -u HIMMEL_INITIATIVE_AFK -u HIMMEL_AFK \
-    HOME="$CASE_HOME" USERPROFILE="$CASE_HOME" PATH="$STUB_DIR:$PATH" \
+    HOME="$CASE_HOME" PATH="$STUB_DIR:$PATH" \
     TMPDIR="$EMPTY_TMPDIR" HIMMEL_JIRA_NUDGE=1 JIRA_NUDGE_TEST_DELAY=12 \
     JIRA_NUDGE_RELAY_CMD="$RELAY_CMD" \
     bash "$HOOK" >/dev/null 2>&1

@@ -171,7 +171,7 @@ interaction_target_state() {
     case "$nwo" in ''|*/*/*|*[!A-Za-z0-9._/-]*) return 0 ;; esac
     case "$nwo" in */*) ;; *) return 0 ;; esac
     case "$nwo" in /*|*/) return 0 ;; esac
-    if [ ! -e "$(_ic_anchor)/scripts/handover/chief-kit/go.sh" ]; then IC_TARGET=no; return 0; fi
+    if [ ! -d "$(_ic_anchor)/scripts/handover/chief-kit" ]; then IC_TARGET=no; return 0; fi
     lnwo=$(printf '%s' "$nwo" | LC_ALL=C tr '[:upper:]' '[:lower:]')
     url=$(_ic_git config --local --get remote.origin.url 2> /dev/null) || url=""
     if [ -n "$url" ] && onwo=$(_ic_url_nwo "$url"); then

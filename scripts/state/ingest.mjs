@@ -218,7 +218,6 @@ export function readEntry(dir) {
     prsTsv: get('prs.tsv', ENTRY_FILE_MAX, false),
     queueLine: get('queue.line', 16 * KB, false).replace(/\n$/, ''),
     ownerKeys: toks(get('owner_keys', 256 * KB, false)),
-    cloudKeys: toks(get('cloud_keys', 256 * KB, false)),
     tickUnowned: toks(get('tick_unowned', 256 * KB, false)),
   };
 }
@@ -1332,7 +1331,7 @@ export function run({ db, root, budgetMs = 120000, shareMs = 10000, assess = {} 
       obs: e.obs, run: runId, doc: e.doc, repo: e.repo, repoDir: m.repo_dir, snapDir: snap?.dir ?? null, snapSha: snap?.sha ?? null,
       dbUnowned, lo: e.lo, boot: m.boot, mono0: num(m.mono0), mono1: num(m.mono1), mono2: num(m.mono2),
       prsComplete: !!prs.complete, queueComplete: !!snap, tickUnowned: e.entry.tickUnowned, ownerKeys: e.entry.ownerKeys,
-      cloudKeys: e.entry.cloudKeys, grace: num(m.grace), generation: g, unassessable: !snap, recovered,
+      grace: num(m.grace), generation: g, unassessable: !snap, recovered,
     };
   }
 

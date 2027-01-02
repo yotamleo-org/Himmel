@@ -31,7 +31,7 @@
 # for the chief to send by hand (the only printed line that carries the token). Delivery never
 # changes the exit code and never refuses or undoes the GO: the file is written first.
 # --doc and --no-deliver belong to a himmel merge GO: either with --repo or --fix-main-red is
-# exit 2. go-batch.sh and auto-go.sh pass --no-deliver: they send themselves.
+# exit 2.
 # Seams (tests): GO_DELIVER_BUS replaces the himmel-bus CLI, GO_DELIVER_CENSUS the process census
 # (a script printing claude_sessions rows).
 #
@@ -694,7 +694,7 @@ if [ "$TRUST_SET" -eq 1 ]; then
 fi
 
 # a `delta: no-op` verdict (write-verdict.sh --delta-noop) stands in for a judge only
-# while go-gate.sh's go_noop_carry (the one carry rule auto-go.sh runs too) holds and
+# while go-gate.sh's go_noop_carry holds and
 # the delta of every hop of its chain is still a clean merge of main that classifies none. A real GO at the head is
 # vetoed by any judge's NO-GO at or after it (go_nogo_after). The PR's commits are read
 # in $GITDIR, where delta-class.sh reads them too; a trust or finding delta, a NO-GO

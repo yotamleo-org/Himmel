@@ -203,7 +203,7 @@ check "node: POSIX backslash filename is recorded as given" "$(grep -v install- 
 
 rm -rf "$tmp/pu" "$tmp/drv"; mkdir -p "$tmp/drv/C:"
 ( cd "$tmp/drv" && "$node_bin" "$jsw" record register mcp 'C:/' --unit m --post-json '"x"' )
-check "node: drive root 'C:/' is recorded as the root itself" "$(grep -v install- "$tmp/pu/provenance.jsonl" | jq -r .path)" "$(cd "$tmp/drv/C:" && pwd -P)/"
+check "node: a folder named 'C:' is recorded as an ordinary folder" "$(grep -v install- "$tmp/pu/provenance.jsonl" | jq -r .path)" "$(cd "$tmp/drv" && pwd -P)/C:"
 
 rm -rf "$tmp/pu"; mkdir -p "$tmp/pu"; : > "$tmp/pu/provenance.jsonl"; chmod 644 "$tmp/pu/provenance.jsonl"
 "$node_bin" "$jsw" record register mcp - --unit m --post-json '"x"'

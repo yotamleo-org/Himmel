@@ -4,6 +4,7 @@
 #   gemini-quota-probe.sh                 probe `agy usage --json` (GEMINI_QUOTA_GROUP picks the pool)
 #   gemini-quota-probe.sh --record "<line>"
 set -uo pipefail
+if type -P jq >/dev/null 2>&1; then jq() { HOME=/dev/null command jq "$@"; }; fi
 
 if [ "${GEMINI_QUOTA_TEST_MODE:-}" != 1 ]; then
     unset GEMINI_QUOTA_NOW
