@@ -85,10 +85,13 @@ has "a comment arrives" 'The roses are dry.' "$(state 's.issues[0].comments.join
 ticket status '#1' Done
 eq "done: the issue is closed" 'CLOSED' "$(state 's.issues[0].state')"
 eq "done: its label is off" '' "$(state 's.issues[0].labels.join()')"
+state 's.issues[0].labels=["in review"],""'
+ticket status '#1' Done
+eq "closed by the merge: Done still takes the label off" '' "$(state 's.issues[0].labels.join()')"
 
 state 's.labels=["bug","Status: Doing","Needs review"],""'
 eq "a second ticket" '#2' "$(ticket new 'Cut the grass')"
-ticket status '#2' 'In Progress'
+has "begun: it says how a pull request names the issue" 'Write "Fixes #2"' "$(ticket status '#2' 'In Progress' 2>&1)"
 eq "a label of the project that means it is used" 'Status: Doing' "$(state 's.issues[1].labels.join()')"
 ticket status '#2' 'In Review'
 eq "the same for review" 'Needs review' "$(state 's.issues[1].labels.join()')"

@@ -95,7 +95,7 @@ never the project file. Outside a git repo there is no project file.
 
 - **Behaviour keys**: the project file serves project-scope keys only:
   `CR_PROFILE`, `CR_CLAUDE_AGENTS`, `TICKET_ID_REQUIRED`, `TICKET_ID_PATTERN`,
-  `TICKET_ID_EXEMPT_AUTHORS`, `TRACKER`, `JIRA_PROJECT_KEY`, `JIRA_PROJECTS`
+  `TICKET_ID_EXEMPT_AUTHORS`, `TRACKER`, `CONVENTIONAL_COMMITS`, `JIRA_PROJECT_KEY`, `JIRA_PROJECTS`
   and `HIMMEL_DOC_FRESHNESS`. They beat `himmel.conf.local` and
   `himmel.conf`; the process environment still beats the project file.
   Station-scope keys (`HANDOVER_DIR`, `LUNA_VAULT_PATH`, `USER_SLUG`,
@@ -407,7 +407,7 @@ Behaviour config (`himmel.conf`): `HANDOVER_DIR`, `USER_SLUG`,
 `HIMMEL_WHERE_ARE_WE_STALE_HOURS`, `HIMMEL_WORKTREE_NUDGE`,
 `HIMMEL_UPDATE_AUTOSTASH`, `CR_PROFILE`, `CR_CLAUDE_AGENTS`,
 `TICKET_ID_REQUIRED`, `TICKET_ID_PATTERN`, `TICKET_ID_EXEMPT_AUTHORS`,
-`TRACKER`, and the plain settings `HIMMEL_REPO`,
+`TRACKER`, `CONVENTIONAL_COMMITS`, and the plain settings `HIMMEL_REPO`,
 `CLAUDE_HUD_ALLOW_EXTRA_CMD`, `HIMMEL_WHERE_ARE_WE_ROLLUP_TTL`,
 `HIMMEL_WHERE_ARE_WE_SEG_TIMEOUT`, `HIMMEL_JIRA_NUDGE`, `CR_APP`,
 `CR_PUBLIC_REPO`, `CLAUDE_END_SESSION_WIKI` and `SKILL_INDEX_DIR`.

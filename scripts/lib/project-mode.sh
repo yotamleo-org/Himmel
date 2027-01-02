@@ -126,7 +126,7 @@ project_mode_id_pattern() {
             ;;
         local)
             prefix=$(git config --get himmel.trackerPrefix 2>/dev/null) || prefix=""
-            [ -n "$prefix" ] || prefix=LOCAL
+            [ -n "$prefix" ] || { printf '%s\n' '(^|[^0-9A-Za-z_])(#|LOCAL-)[0-9]+([^0-9A-Za-z_]|$)'; return 0; }
             case "$prefix" in
                 [A-Z]*) ;;
                 *) prefix="" ;;
@@ -137,10 +137,26 @@ project_mode_id_pattern() {
                     return 2
                     ;;
             esac
-            printf '(^|[^0-9A-Za-z_])(#|%s-)[0-9]+([^0-9A-Za-z_]|$)\n' "$prefix"
+            printf '(^|[^0-9A-Za-z_])%s-[0-9]+([^0-9A-Za-z_]|$)\n' "$prefix"
             ;;
         github) printf '%s\n' '(^|[^0-9A-Za-z_])#[0-9]+([^0-9A-Za-z_]|$)' ;;
         none) printf '\n' ;;
+    esac
+}
+
+project_mode_commit_rule() {
+    local top f
+    top=$(git rev-parse --show-toplevel 2>/dev/null) || return 0
+    for f in "$top"/commitlint.config.* "$top"/.commitlintrc* "$top"/.gitlint "$top"/.czrc "$top"/.cz.* "$top"/cz.*; do
+        [ ! -f "$f" ] || { printf '%s\n' "${f##*/}"; return 0; }
+    done
+    ! grep -Eq '^[[:space:]]*"commitlint"[[:space:]]*:' "$top/package.json" 2>/dev/null || printf 'package.json\n'
+}
+
+project_mode_conventional() {
+    case "$(printf '%s' "${CONVENTIONAL_COMMITS:-}" | tr '[:upper:]' '[:lower:]')" in
+        0|false|off|no) return 1 ;;
+        '') [ -z "$(project_mode_commit_rule)" ] ;;
     esac
 }
 

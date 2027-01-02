@@ -37,9 +37,9 @@ tracker	-	TRACKER=jira	-	EXIT2
 tracker	-	-	himmel.tracker=jira	EXIT2
 tracker	-	TRACKER=notion	-	EXIT2
 tracker	-	-	himmel.tracker=bogus	EXIT2
-# --- ID pattern: override > jira key > local prefix alternated with #N > none
+# --- ID pattern: override > jira key > the list's own prefix > #N or LOCAL-N when it has none > none
 pattern	-	-	-	(^|[^0-9A-Za-z_])(#|LOCAL-)[0-9]+([^0-9A-Za-z_]|$)
-pattern	-	-	himmel.trackerPrefix=ACME	(^|[^0-9A-Za-z_])(#|ACME-)[0-9]+([^0-9A-Za-z_]|$)
+pattern	-	-	himmel.trackerPrefix=ACME	(^|[^0-9A-Za-z_])ACME-[0-9]+([^0-9A-Za-z_]|$)
 pattern	-	-	himmel.trackerPrefix=acme	EXIT2
 pattern	-	JIRA_PROJECT_KEY=A.B	-	A\.B-[0-9]+
 pattern	-	JIRA_PROJECT_KEY=HIMMEL TICKET_ID_PATTERN=X-[0-9]+	-	X-[0-9]+

@@ -97,7 +97,7 @@ The step vocabulary and the AFK step set: **Initiative & autonomy** in
 |---|---|---|---|---|---|
 | Require a ticket ID in every commit subject (on by default) | machine · `TICKET_ID_REQUIRED=0` in `~/.himmel/himmel.conf` (older installs: the repo's `.env`), or a `TICKET_ID_REQUIRED=0 git commit …` prefix | next commit | a commit with no ticket reference is accepted | remove the line | `scripts/hooks/check-commit-msg.sh` |
 | Your own ticket ID shape | machine · `TICKET_ID_PATTERN=<extended regex>` in `~/.himmel/himmel.conf` (older installs: the repo's `.env`) | next commit | a subject without a match is refused, one with a match passes | remove the line (back to `<KEY>-<number>`, or `#<number>` with no `JIRA_PROJECT_KEY`) | `scripts/hooks/check-commit-msg.sh` |
-| Ticket tracker: `jira`, `local` or `none`. A `TRACKER` line in `~/.himmel/himmel.conf` applies to every repo and wins over this one | repo · `git config himmel.tracker <tracker>` | next command that asks the resolver | the `/himmel-doctor` project-mode row | `git config --unset himmel.tracker` (back to detection) | `scripts/lib/project-mode.sh` |
+| Ticket tracker: `jira`, `github`, `local` or `none` | repo · `himmelctl config set commit.tracker <tracker>` in the folder of the project (it writes `TRACKER` to the project's `.himmel/project.conf`, which wins over `~/.himmel/himmel.conf`) | next command that asks the resolver | `himmelctl config get commit.tracker` there | `himmelctl config reset commit.tracker` there | `scripts/lib/project-mode.sh` |
 | Allow edits on the default branch in a single-writer repo | checkout · a `.single-writer` file at the repo root (gitignored) | next edit | an edit on `main` proceeds | delete the file | `scripts/hooks/block-edit-on-main.sh` |
 
 More tracker and forge keys: [Tracker and forge](#tracker-and-forge).
@@ -715,7 +715,7 @@ sites are changed here.
 | Handover tools, graphify fence, overnight report, config-ui fleet/workers, statusline, lane-cost rows | `HANDOVER_DIR`; hop and worker-timeline additionally `USER_SLUG`; chief additionally `JIRA_PROJECT_KEY` |
 | GO gate, user-slug setup probe | `USER_SLUG` (GO gate separately reads `HANDOVER_DIR`) |
 | Chief ready-check | `TICKET_ID_PATTERN`, `JIRA_PROJECT_KEY` |
-| Commit-message hook | `TICKET_ID_REQUIRED`, `TICKET_ID_PATTERN`, `TICKET_ID_EXEMPT_AUTHORS`, `JIRA_PROJECT_KEY`, `TRACKER` |
+| Commit-message hook | `TICKET_ID_REQUIRED`, `TICKET_ID_PATTERN`, `TICKET_ID_EXEMPT_AUTHORS`, `JIRA_PROJECT_KEY`, `TRACKER`, `CONVENTIONAL_COMMITS` |
 | Session injection hooks | Initiative: `HIMMEL_INITIATIVE`, `HIMMEL_AFK`, `HIMMEL_INITIATIVE_AFK`; freshness: `HIMMEL_DOC_FRESHNESS`; position: `HIMMEL_WHERE_ARE_WE`, `HIMMEL_WHERE_ARE_WE_STALE_HOURS`; worktree nudge: `HIMMEL_WORKTREE_NUDGE` |
 | Bank preflight | `HIMMEL_FLEET_CAP` (default 4): gate policy, set by hand in `~/.himmel/config.json` `.policy.HIMMEL_FLEET_CAP`. An exported or launcher-line value is ignored; a legacy `.env` line still applies, with a `DEPRECATED` notice. The config UI shows it read-only |
 | Worktree creators, T3 and Agent worktree launches, worktree sweep | `HIMMEL_WORKTREE_CEILING` (default 100) and `HIMMEL_WORKTREE_ALARM` (default 70). Himmel reads the `.policy` section of `~/.himmel/config.json` first, then the environment variable, then the default. With `.policy.workflowGuards.worktree_ceiling: true` (default OFF), Himmel refuses to create a worktree once the live worktrees under `.claude/worktrees` and `~/.t3/worktrees` reach the ceiling. This holds for a Claude worker, a T3 launch, and a `delegate_task` or `Agent` call with worktree isolation. The config UI shows both limits and the live count, read-only. `himmel-doctor` reports them too |
@@ -772,15 +772,52 @@ and the config UI's Health page show the resolved pair.
 
 | Knob | Default | Set in | Effect |
 |---|---|---|---|
-| `TRACKER=jira\|local\|none` | detected: `jira` when `JIRA_PROJECT_KEY` is set, else `local` | env, `himmel.conf` | the tracker for this run, or for every repo when it stands in `himmel.conf`; beats `himmel.tracker` either way. `jira` without `JIRA_PROJECT_KEY` is refused |
+| `TRACKER=jira\|github\|local\|none` | detected: `jira` when `JIRA_PROJECT_KEY` is set, else `local` | env, the project's `.himmel/project.conf`, `himmel.conf` | the tracker for this run, for one project (`project.conf`), or for every repo (`himmel.conf`); beats `himmel.tracker` in each case. `github` takes the issues of the project on GitHub as its tickets: see [GitHub issues as tickets](#github-issues-as-tickets). `jira` without `JIRA_PROJECT_KEY` is refused |
 | `FORGE=github\|bitbucket\|local-git\|none` | detected from the origin host: `github.com` → `github`, `bitbucket.org` → `bitbucket`, any other origin (or none) inside a work tree → `local-git`, outside one → `none` | env | the Git host for this run; beats `himmel.forge`. `local-git` on a github.com / bitbucket.org origin is refused |
-| `himmel.tracker` | unset (detected) | `git config` (per repo) | the persistent `TRACKER` choice: `jira`, `local` or `none` |
+| `himmel.tracker` | unset (detected) | `git config` (per repo) | the persistent `TRACKER` choice: `jira`, `github`, `local` or `none` |
 | `himmel.forge` | unset (detected) | `git config` (per repo) | the persistent `FORGE` choice: `github`, `bitbucket` or `local-git` (`none` is env-only) |
-| `himmel.trackerPrefix` | `LOCAL` | `git config` (per repo) | the ID prefix for `tracker=local` (`LOCAL-12`); an uppercase letter, then `A-Z`/`0-9`. `#N` is always accepted too |
+| `himmel.trackerPrefix` | `LOCAL` | `git config` (per repo) | the ID prefix for `tracker=local` (`LOCAL-12`); an uppercase letter, then `A-Z`/`0-9`. With one set, a commit names `GAME-12` only; without one, `#N` is accepted too. Choosing the local list with `himmelctl` in a project sets it from the folder's name |
 | `himmel.localCheck` | unset — **no default** | `git config` (per repo) | planned, nothing uses it yet: the test command for `forge=local-git` |
 
 To clear a choice back to detection: `git config --unset himmel.tracker` (or
 `himmel.forge`).
+
+#### GitHub issues as tickets
+
+With `TRACKER=github` the issues of the project on GitHub are its tickets, and a
+commit names one like `#12`. Himmel uses the sign-in of GitHub's own tool
+(`gh auth login`) and stores no key. If the project is public, everyone can read
+its issues. Work with them in the folder of the project:
+
+```bash
+T="$HIMMEL_REPO/scripts/ticket.sh"
+bash "$T" new "The player falls through the floor"
+bash "$T" list
+bash "$T" get 12
+bash "$T" comment 12 "The floor has an edge now"
+bash "$T" status 12 "In Progress"
+bash "$T" status 12 Done
+```
+
+An issue in work carries the label `in progress`, one that waits for a look the
+label `in review`. A project that already has labels with that meaning keeps its
+own; otherwise Himmel makes the two the first time. `Done` closes the issue and
+takes the label off.
+
+Every commit and the title of the pull request name the issue, like
+`fix: the player no longer falls through the floor (#12)`. The text of the pull
+request says `Fixes #12`: GitHub then links the two and closes the issue at the
+merge.
+
+#### Conventional Commits
+
+Commits and pull request titles have the form `type: what changed`. This is
+[Conventional Commits](https://www.conventionalcommits.org), the common standard:
+the history stays clear and release notes can be made from it. It is on for a new
+project. Switch it off with `himmelctl config set commit.conventional off` in the
+folder of the project. A project with its own commit rule (commitlint, gitlint or
+commitizen) keeps that rule: Himmel then does not check the form, unless you turn
+it on.
 
 **`tracker=none` and CI.** With no tracker the resolver prints
 `TICKET_ID_REQUIRED=0`, so commits need no ticket ID. Forcing it back on

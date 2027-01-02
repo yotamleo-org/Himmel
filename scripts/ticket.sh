@@ -37,7 +37,12 @@ fi
 case "${1:-}:$#" in
     new:2|new:3) run tracker_id_new Task "${@:2}" ;;
     get:2) run tracker_get "$2" ;;
-    status:3) run tracker_transition "$2" "$3" --allow-back ;;
+    status:3)
+        if [ "$kind:$3" = "github:In Progress" ]; then
+            n="${2#\#}"
+            printf 'Name the issue in each commit and in the title of the pull request, like (#%s).\nWrite "Fixes #%s" in the text of the pull request: GitHub links the two and closes the issue at the merge.\n' "$n" "$n" >&2
+        fi
+        run tracker_transition "$2" "$3" --allow-back ;;
     comment:3) run tracker_comment "$2" "$3" ;;
     list:1|list:2) run tracker_query "${@:2}" ;;
     *) usage >&2; exit 2 ;;

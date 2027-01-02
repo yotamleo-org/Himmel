@@ -196,9 +196,12 @@ commands:
                             3 operator-only refusal, 4 written but unaudited
                           the switches below take on|off:
                           get/set paths: initiative.<step>, lanes.<id>
-                          set-only: commit.tracker <jira|local|none>,
-                            commit.ticketIdRequired <on|off> (write the commit
-                            rules to ~/.himmel/himmel.conf)
+                          commit.tracker <jira|github|local|none>,
+                            commit.ticketIdRequired <on|off>,
+                            commit.conventional <on|off>: the commit rules.
+                            Run in the folder of a project they count for that
+                            project only (its .himmel/project.conf), elsewhere
+                            for the whole computer (~/.himmel/himmel.conf)
                           set-only: handover.root <dir> (HANDOVER_DIR, created
                             if missing), luna.vaultPath <dir> (LUNA_VAULT_PATH,
                             an existing directory), himmel.repo <dir>
@@ -938,27 +941,58 @@ const ALWAYS_ON_HELP = {
   no: 'skip the unattended-run note and print a one-line pointer instead',
 };
 
+const TRACKERS = ['jira', 'github', 'local', 'none'];
+const TRACKER_LABELS = { jira: 'Jira', github: 'GitHub issues', local: 'A local list', none: 'No tickets' };
 const TRACKER_HELP = {
-  jira: 'commits name a ticket like ABC-123; the Jira secrets are in the secrets walk-through, which every profile gets',
-  local: 'commits name a ticket from your local ticket files; the secrets walk-through is still offered',
-  none: 'no ticket tracker; a commit needs no ticket ID',
+  github: 'the issues of this project on GitHub; commits name one like #12',
+  none: 'a commit needs no ticket number',
 };
+
+const CONVENTIONAL_TEXT = `  Commits and pull request titles follow Conventional Commits, like "fix: the player no longer falls through the floor":
+  the common standard, so the history stays clear and release notes can be made from it.
+  Switch it off: himmelctl config set commit.conventional off`;
 
 const TICKET_REQUIRED_HELP = {
   yes: 'the commit-msg gate refuses a commit that names no ticket',
   no: 'a commit may omit the ticket ID',
 };
 
+const NOT_ON_GITHUB = 'GitHub issues need a project whose address is on GitHub; run this in the folder of that project, or choose another ticket system';
+
+function projectMode(verb, env = {}, flags = []) {
+  const r = spawnSync(process.execPath, [path.join(__dirname, '..', 'lib', 'project-mode.mjs'), verb, ...flags],
+    { cwd: projectTargetDir(), env: { ...process.env, ...env }, encoding: 'utf8' });
+  return r.status === 0 ? r.stdout.trim() : '';
+}
+
+function commitProjectConf() {
+  const git = gitCommonDir(projectTargetDir());
+  return git && !projectTargetIsHimmelCheckout() ? path.join(path.dirname(git), '.himmel', 'project.conf') : null;
+}
+
+function projectOnGithub() {
+  return commitProjectConf() !== null && projectMode('forge', {}, ['--for-guard']) === 'github';
+}
+
 function commitRulesPath() {
-  return behaviourConfigLib.confPath();
+  return commitProjectConf() || behaviourConfigLib.confPath();
+}
+
+function readCommitVar(key) {
+  const project = commitProjectConf();
+  const own = (project && behaviourConfigLib.readConf(project)) || {};
+  return own[key] ? { value: own[key], layer: 'project.conf', file: project } : behaviourConfigLib.explain(key, envFilePath());
 }
 
 function commitRulesEntries(cr) {
   const entries = [['TRACKER', cr.tracker]];
+  const inherited = (key) => commitProjectConf() !== null && readConfigVar(key).value !== '';
   if (cr.tracker !== 'none') {
     entries.push(['TICKET_ID_REQUIRED', cr.ticketIdRequired ? '1' : '0']);
-    if (cr.ticketIdPattern) entries.push(['TICKET_ID_PATTERN', cr.ticketIdPattern]);
-  }
+    const pattern = cr.ticketIdPattern
+      || (inherited('TICKET_ID_PATTERN') ? projectMode('pattern', { TRACKER: cr.tracker, TICKET_ID_PATTERN: '' }) : '');
+    if (pattern) entries.push(['TICKET_ID_PATTERN', pattern]);
+  } else if (inherited('TICKET_ID_REQUIRED')) entries.push(['TICKET_ID_REQUIRED', '0']);
   return entries;
 }
 
@@ -971,43 +1005,72 @@ function commitRulesPatternOk(p) {
   return typeof p === 'string' && p.trim() !== '' && !/[\r\n\0]/.test(p) && commitRulesPatternCompiles(p);
 }
 
+function newListPrefix(cr) {
+  const project = commitProjectConf();
+  if (!project || cr.tracker !== 'local' || readCommitVar('TRACKER').value === 'local') return '';
+  const set = spawnSync('git', ['config', '--get', 'himmel.trackerPrefix'], { cwd: projectTargetDir(), encoding: 'utf8' });
+  if (set.status === 0) return '';
+  return path.basename(path.dirname(path.dirname(project))).toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/^[0-9]+/, '').slice(0, 8);
+}
+
 function previewCommitRules(answers) {
   if (!answers.commitRules) return;
   const kv = commitRulesEntries(answers.commitRules).map(([k, v]) => `${k}=${v}`).join(', ');
   console.log(`himmelctl: would write ${kv} to ${commitRulesPath()}`);
+  const prefix = newListPrefix(answers.commitRules);
+  if (prefix) console.log(`himmelctl: would name the tickets ${prefix}-1, ${prefix}-2 and so on`);
 }
 
 function applyCommitRulesStep(answers) {
   if (!answers.commitRules) return { rc: 0 };
+  if (answers.commitRules.tracker === 'github' && !projectOnGithub()) {
+    console.error(`himmelctl: ${NOT_ON_GITHUB}`);
+    return { rc: 1 };
+  }
   const file = commitRulesPath();
-  try {
-    const entries = commitRulesEntries(answers.commitRules);
-    const omitted = ['TRACKER', 'TICKET_ID_REQUIRED', 'TICKET_ID_PATTERN'].filter((k) => !entries.some(([ek]) => ek === k));
-    const byFile = new Map([[file, []]]);
-    for (const e of entries) {
-      const target = behaviourConfigLib.writeTarget(e[0]);
-      byFile.set(target, [...(byFile.get(target) || []), e]);
+  const entries = commitRulesEntries(answers.commitRules);
+  const prefix = newListPrefix(answers.commitRules);
+  if (prefix) {
+    const r = spawnSync('git', ['config', 'himmel.trackerPrefix', prefix], { cwd: projectTargetDir(), encoding: 'utf8' });
+    if (r.status !== 0) {
+      console.error(`himmelctl: could not save the short name of the tickets: ${(r.stderr || '').trim()}`);
+      return { rc: 1 };
     }
-    const local = behaviourConfigLib.confLocalPath();
-    if (!byFile.has(local) && fs.existsSync(local)) byFile.set(local, []);
-    const env = envFilePath();
-    if (omitted.some((k) => behaviourConfigLib.layersSetting(k, env).includes(env))) byFile.set(env, []);
+    console.log(`himmelctl: the tickets are named ${prefix}-1, ${prefix}-2 and so on`);
+  }
+  try {
+    const omitted = ['TRACKER', 'TICKET_ID_REQUIRED', 'TICKET_ID_PATTERN'].filter((k) => !entries.some(([ek]) => ek === k));
+    const project = commitProjectConf();
+    const byFile = new Map([[file, project ? entries : []]]);
+    if (!project) {
+      for (const e of entries) {
+        const target = behaviourConfigLib.writeTarget(e[0]);
+        byFile.set(target, [...(byFile.get(target) || []), e]);
+      }
+      const local = behaviourConfigLib.confLocalPath();
+      if (!byFile.has(local) && fs.existsSync(local)) byFile.set(local, []);
+      const env = envFilePath();
+      if (omitted.some((k) => behaviourConfigLib.layersSetting(k, env).includes(env))) byFile.set(env, []);
+    }
     for (const [target, list] of byFile) behaviourConfigLib.upsertConfEntries(target, list, omitted);
   } catch (e) {
     console.error(`himmelctl: could not write commit rules to ${file}: ${e.message}`);
     return { rc: 1 };
   }
-  console.log(`himmelctl: wrote ${commitRulesEntries(answers.commitRules).map(([k]) => k).join(', ')} to ${file}`);
+  console.log(`himmelctl: wrote ${entries.map(([k]) => k).join(', ')} to ${file}`);
   return { rc: 0 };
 }
 
 async function askCommitRules(ask, other = ask) {
   const trackerDefault = (process.env.JIRA_PROJECT_KEY || '').trim() === '' ? 'none' : 'jira';
-  const tracker = await askNumberedEnum(other, 'tracker', ['jira', 'local', 'none'], trackerDefault, TRACKER_HELP);
+  const offered = TRACKERS.filter((t) => t !== 'github' || projectOnGithub());
+  const tracker = await askNumberedEnum(other, 'Where are the tickets of this project?', offered, trackerDefault, TRACKER_HELP, TRACKER_LABELS);
   const cr = { tracker: tracker };
+  const own = projectMode('commit-rule');
+  console.log(own ? `  This project has its own commit rule (${own}). Himmel keeps it.` : CONVENTIONAL_TEXT);
   if (tracker !== 'none') {
     cr.ticketIdRequired = (await askNumberedEnum(other, 'ticket ID required', ['yes', 'no'], 'yes', TICKET_REQUIRED_HELP)) === 'yes';
-    for (;;) {
+    while (tracker !== 'github') {
       const p = await askPath(other, "? ticket ID pattern (regex; blank = the commit gate's own default)\n> ", '');
       if (p === '') break;
       if (commitRulesPatternOk(p)) { cr.ticketIdPattern = p; break; }
@@ -1103,14 +1166,16 @@ async function askEnum(ask, prompt, opts, defaultVal) {
   }
 }
 
-async function askNumberedEnum(ask, title, opts, defaultVal, helpMap) {
-  const menu = opts.map((o, i) => `  ${i + 1}) ${o}${o === defaultVal ? ' (recommended — press Enter)' : ''}${helpMap && helpMap[o] ? ` — ${helpMap[o]}` : ''}`).join('\n');
-  const prompt = `? ${title} [${opts.join('|')}] (default: ${defaultVal})\n${menu}\n> `;
+async function askNumberedEnum(ask, title, opts, defaultVal, helpMap, labels) {
+  const menu = opts.map((o, i) => `  ${i + 1}) ${labels ? labels[o] : o}${o === defaultVal ? ' (recommended — press Enter)' : ''}${helpMap && helpMap[o] ? ` — ${helpMap[o]}` : ''}`).join('\n');
+  const prompt = `? ${title}${labels ? '' : ` [${opts.join('|')}] (default: ${defaultVal})`}\n${menu}\n> `;
   for (;;) {
     const ans = await ask(prompt);
     const t = (ans || '').trim();
     if (t === '') return defaultVal;
     if (opts.indexOf(t) !== -1) return t;
+    const named = labels && opts.find((o) => labels[o].toLowerCase() === t.toLowerCase());
+    if (named) return named;
     if (/^[0-9]+$/.test(t)) {
       const idx = Number(t) - 1;
       if (idx >= 0 && idx < opts.length) return opts[idx];
@@ -1512,7 +1577,7 @@ function loadProfile(p, persist = false) {
   if (obj.commitRules !== undefined) {
     const cr = obj.commitRules;
     if (!cr || typeof cr !== 'object' || Array.isArray(cr)) profileError(p, "field 'commitRules' must be an object");
-    checkEnum('commitRules.tracker', cr.tracker, ['jira', 'local', 'none']);
+    checkEnum('commitRules.tracker', cr.tracker, TRACKERS);
     if (cr.tracker !== 'none' && typeof cr.ticketIdRequired !== 'boolean') {
       profileError(p, `field 'commitRules.ticketIdRequired' must be a boolean (got ${JSON.stringify(cr.ticketIdRequired)})`);
     }
@@ -5292,14 +5357,22 @@ function cmdConfigGet(pathParts) {
 
 function cmdConfigSetCommit(rest, value, args) {
   const key = rest.length === 1 ? rest[0] : '';
-  if (key !== 'tracker' && key !== 'ticketIdRequired') {
+  if (key !== 'tracker' && key !== 'ticketIdRequired' && key !== 'conventional') {
     console.error(`himmelctl: config set: unknown path 'commit.${rest.join('.')}'`);
     return 2;
+  }
+  if (key === 'conventional') {
+    if (value !== 'on' && value !== 'off') {
+      console.error(`himmelctl: config set: value must be 'on' or 'off' (got '${value}')`);
+      return 2;
+    }
+    const target = commitProjectConf() || behaviourConfigLib.writeTarget('CONVENTIONAL_COMMITS');
+    return writeConfigVar('CONVENTIONAL_COMMITS', value === 'on' ? '1' : '0', args, [target]) ? 0 : 1;
   }
   const kv = {};
   try {
     for (const k of ['TRACKER', 'TICKET_ID_REQUIRED', 'TICKET_ID_PATTERN']) {
-      const v = readConfigVar(k).value;
+      const v = readCommitVar(k).value;
       if (v) kv[k] = v;
     }
   } catch (e) { if (e.code !== 'ENOENT') { console.error(`himmelctl: config set: could not read ${e.path || commitRulesPath()}: ${e.message}`); return 1; } }
@@ -5309,9 +5382,17 @@ function cmdConfigSetCommit(rest, value, args) {
     ...(commitRulesPatternOk(kv.TICKET_ID_PATTERN) ? { ticketIdPattern: kv.TICKET_ID_PATTERN } : {}),
   };
   if (key === 'tracker') {
-    if (!['jira', 'local', 'none'].includes(value)) {
-      console.error(`himmelctl: config set: commit.tracker must be 'jira', 'local' or 'none' (got '${value}')`);
+    if (!TRACKERS.includes(value)) {
+      console.error(`himmelctl: config set: commit.tracker must be 'jira', 'github', 'local' or 'none' (got '${value}')`);
       return 2;
+    }
+    if (value === 'github' && !projectOnGithub()) {
+      console.error(`himmelctl: config set: ${NOT_ON_GITHUB}`);
+      return 2;
+    }
+    if (value !== cr.tracker && commitProjectConf()) {
+      delete cr.ticketIdPattern;
+      if (cr.tracker === 'none') cr.ticketIdRequired = true;
     }
     cr.tracker = value;
   } else {
@@ -5320,8 +5401,8 @@ function cmdConfigSetCommit(rest, value, args) {
       return 2;
     }
     if (cr.tracker === 'none') {
-      if (value === 'off') return writeConfigVar('TICKET_ID_REQUIRED', '0', args, [behaviourConfigLib.writeTarget('TICKET_ID_REQUIRED')]) ? 0 : 1;
-      console.error("himmelctl: config set: commit.ticketIdRequired needs a tracker; set commit.tracker to 'jira' or 'local' first");
+      if (value === 'off') return writeConfigVar('TICKET_ID_REQUIRED', '0', args, [commitProjectConf() || behaviourConfigLib.writeTarget('TICKET_ID_REQUIRED')]) ? 0 : 1;
+      console.error("himmelctl: config set: commit.ticketIdRequired needs a tracker; set commit.tracker to 'jira', 'github' or 'local' first");
       return 2;
     }
     cr.ticketIdRequired = value === 'on';
@@ -5407,7 +5488,8 @@ function cmdConfigSet(pathParts, value, args) {
   return 2;
 }
 
-const CONF_GET_KEYS = { ...CONFIG_PATH_KEYS, 'jira.testProject': 'JIRA_TEST_PROJECT', 'commit.tracker': 'TRACKER', 'commit.ticketIdRequired': 'TICKET_ID_REQUIRED' };
+const COMMIT_KEYS = ['TRACKER', 'TICKET_ID_REQUIRED', 'CONVENTIONAL_COMMITS'];
+const CONF_GET_KEYS = { ...CONFIG_PATH_KEYS, 'jira.testProject': 'JIRA_TEST_PROJECT', 'commit.tracker': 'TRACKER', 'commit.ticketIdRequired': 'TICKET_ID_REQUIRED', 'commit.conventional': 'CONVENTIONAL_COMMITS' };
 const RESET_KEYS = { ...CONF_GET_KEYS, 'tracker.teamMode': 'HIMMEL_TRACKER_TEAM_MODE', 'status.operatorView': 'HIMMEL_STATUS_OPERATOR_VIEW', initiative: 'HIMMEL_INITIATIVE' };
 const REGISTRY_PREFIXES = { guard: 'policy.guards', limit: 'policy.limits', feature: 'features' };
 
@@ -5457,7 +5539,7 @@ function inspectConfig() {
 }
 
 function confValue(key) {
-  const got = behaviourConfigLib.explain(key, envFilePath());
+  const got = COMMIT_KEYS.includes(key) ? readCommitVar(key) : behaviourConfigLib.explain(key, envFilePath());
   return { value: got.value, layer: got.layer };
 }
 
@@ -5551,7 +5633,7 @@ async function cmdConfigList(prefix, args) {
       continue;
     }
     if (section.kind === 'behaviour') {
-      const names = section.path === 'commit' ? ['commit.tracker', 'commit.ticketIdRequired'] : [section.path];
+      const names = section.path === 'commit' ? ['commit.tracker', 'commit.ticketIdRequired', 'commit.conventional'] : [section.path];
       for (const name of names.filter(match)) {
         const key = RESET_KEYS[name];
         const got = key ? confValue(key) : { value: null, layer: 'external' };
@@ -5687,7 +5769,8 @@ function cmdConfigReset(keys, args) {
   const dotted = keys.join('.');
   if (Object.prototype.hasOwnProperty.call(RESET_KEYS, dotted)) {
     const key = RESET_KEYS[dotted];
-    const targets = behaviourConfigLib.layersSetting(key, envFilePath());
+    const own = COMMIT_KEYS.includes(key) ? readCommitVar(key) : {};
+    const targets = own.layer === 'project.conf' ? [own.file] : behaviourConfigLib.layersSetting(key, envFilePath());
     if (targets.length === 0) console.log(`${dotted} is not set`);
     for (const target of targets) {
       if (args.dryRun) {

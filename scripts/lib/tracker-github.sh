@@ -85,8 +85,8 @@ _tracker_github_transition() {
     raw=$(_tracker_github_view "$1") || return $?
     cur=$(printf '%s' "$raw" | _tracker_github_node normalize-github | _tracker_github_node field status)
     [ "$target" != "IN CI" ] || target="In Review"
-    _tracker_should_move "$cur" "$target" "$back" || return 0
-    if [ "$target" = Done ]; then _tracker_github_run issue close "$n" >/dev/null || return 1; fi
+    [ "$cur $target" = "Done Done" ] || _tracker_should_move "$cur" "$target" "$back" || return 0
+    if [ "$target" = Done ] && [ "$cur" != Done ]; then _tracker_github_run issue close "$n" >/dev/null || return 1; fi
     labels=$(_tracker_github_run label list --limit 1000 --json name) || return 1
     plan=$(printf '%s\n%s\n' "$raw" "$labels" | _tracker_github_node github-labels "$target") || return 1
     { IFS= read -r add; IFS= read -r make; IFS= read -r drop; } <<EOF

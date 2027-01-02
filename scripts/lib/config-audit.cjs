@@ -31,7 +31,7 @@ const stagedStrict = (id, file, next, action, script) => run(['staged', id || ''
 
 const strictEnv = (file) => ({
   ...process.env,
-  HIMMEL_CONFIG_DIR: path.dirname(file),
+  ...(path.basename(file) === 'project.conf' ? {} : { HIMMEL_CONFIG_DIR: path.dirname(file) }),
   PATH: [process.env.PATH, path.dirname(process.execPath), '/usr/bin', '/bin'].filter(Boolean).join(path.delimiter),
 });
 
