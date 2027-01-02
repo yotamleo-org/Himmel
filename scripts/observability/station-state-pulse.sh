@@ -146,13 +146,13 @@ station_setting() {
 heal_setting() { station_setting heal; }
 
 follow_reason() {
-    local repo="$1" head="$2" v rc=0
+    local repo="$1" head="$2" harness=claude v rc=0
     v="$(station_setting follow)"
     case "$v" in on) ;; off) echo "station.follow is off"; return 0 ;; *) echo "$v"; return 0 ;; esac
     v="$(_resolve_update_channel 2>&1)" || { echo "the update channel cannot be read"; return 0; }
     [ -z "$v" ] || { echo "this computer follows the $v releases"; return 0; }
-    chain_floor_check claude "${HIMMEL_UPDATE_CLAUDE_BIN:-}" || rc=$?
-    case "$rc" in 1|2) chain_floor_message claude; return 0 ;; esac
+    chain_floor_check "$harness" "${HIMMEL_UPDATE_CLAUDE_BIN:-}" || rc=$?
+    case "$rc" in 1|2) chain_floor_message "$harness"; return 0 ;; esac
     v="$("${PULSE_GIT:-git}" -C "$repo" symbolic-ref -q --short HEAD)" || v="no branch"
     [ "$v" = main ] || { echo "the folder is on $v, not on main"; return 0; }
     v="$("${PULSE_GIT:-git}" -C "$repo" status --porcelain --untracked-files=no 2>&1)" || { echo "git status failed"; return 0; }
