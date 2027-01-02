@@ -31,7 +31,14 @@ if command -v node >/dev/null 2>&1; then
 fi
 
 absent=""
-command -v t3 >/dev/null 2>&1 || [ -e "${T3CODE_HOME:-$HOME/.t3}" ] || absent="T3 Code (https://t3.codes), and "
+t3_there() {
+  local place
+  ! command -v t3 >/dev/null 2>&1 || return 0
+  if [ -n "${T3CODE_HOME:-}" ]; then [ -e "$T3CODE_HOME" ]; return; fi
+  for place in "$HOME/.t3" /Applications/T3\ Code*.app "$HOME"/Applications/T3\ Code*.app; do [ ! -e "$place" ] || return 0; done
+  return 1
+}
+t3_there || absent="T3 Code (https://t3.codes), and "
 command -v git >/dev/null 2>&1 || absent="${absent}git (https://git-scm.com/downloads), and "
 agent=0
 for bin in claude codex agy gemini grok; do ! command -v "$bin" >/dev/null 2>&1 || agent=1; done

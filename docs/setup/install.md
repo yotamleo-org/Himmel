@@ -36,7 +36,7 @@ Rules for the whole job:
 - Change nothing inside a notes vault. Never print a password, key or token, and never open a .env file.
 - When a command needs my password, give me the line to run in my own terminal and wait.
 - When a command fails or shows something you did not expect, stop, show me the exact output and wait.
-- Himmel needs T3 Code, git and at least one agent on this computer, and installs none of them. You are the agent. If git cannot be started from the command line, or T3 Code is not there (no ~/.t3 folder and no t3 command), tell me what to install and where (https://git-scm.com/downloads, https://t3.codes), and stop.
+- Himmel needs T3 Code, git and at least one agent on this computer, and installs none of them. You are the agent. If git cannot be started from the command line, or T3 Code is not there (no ~/.t3 folder, no t3 command and, on a Mac, no T3 Code app in the Applications folder), tell me what to install and where (https://git-scm.com/downloads, https://t3.codes), and stop.
 
 1. Look for an earlier Himmel. Only look: ~/himmel, ~/.himmel, ~/.claude/himmel, and lines that name himmel in ~/.claude/settings.json, ~/.claude/CLAUDE.md and ~/.codex/config.toml.
 Found nothing: go on. Found something: show me what, and ask whether to keep it or to take it out. Keep it: stop here and help me with docs/setup/updating.md of that folder instead.
