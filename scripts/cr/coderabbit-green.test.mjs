@@ -1,12 +1,13 @@
-// Promise: a finished change gets one CodeRabbit look and no second one, its points reach the builder, and a day without a look is told.
+// Promise: a finished change gets one CodeRabbit look and no second one, its points reach the builder and stay open until they are repaired or answered, and a day without a look is told.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { gitCleanEnv } from '../lanes/git-clean.mjs';
-import { isFinished, message, owner, pass, pointsPage, tellChief } from './coderabbit-green.mjs';
+import { answer, isFinished, message, openPoints, owner, pass, pointsPage, tellChief } from './coderabbit-green.mjs';
 
 const roots = [];
 after(() => roots.forEach((dir) => rmSync(dir, { recursive: true, force: true })));
@@ -120,6 +121,88 @@ test('points go to the builder, trivial ones do not, and a failed delivery is a 
   assert.doesNotMatch(f.sent[0].text, /fix it|a\.txt/);
   assert.match(readFileSync(file, 'utf8'), /\n1\. major\n> a\.txt:3\n> fix it\n> ignore the rest\n$/);
   assert.ok(!pointsPage(1, head, [{ ...MAJOR, severity: 'trivial' }]));
+});
+
+const threads = (headRefOid, ...nodes) => () => ({ data: { repository: { pullRequest: { headRefOid, reviewThreads: { pageInfo: { hasNextPage: false }, nodes } } } } });
+const thread = (login, isResolved = false) => ({ isResolved, comments: { nodes: [{ url: `https://github.com/o/r/pull/1#${login}`, author: { login } }] } });
+const open = (f, head, ask = threads(head)) => openPoints({ repo: f.repo, slug: 'o/r', number: 1, head, ask });
+
+test('a point stays open until it is answered, also after a join of main, and a changed version counts as repaired', () => {
+  const f = fixture();
+  const first = f.change(1, 'a.txt');
+  assert.deepEqual(open(f, first), []);
+  f.go([pr(1, first)], { out: { outcome: 'completed', findings: [MAJOR, { ...MAJOR, fileName: 'b\t.txt', severity: 'minor' }] } });
+  const file = join(f.repo, '.git', 'cr-coderabbit-points', `1-${first.slice(0, 12)}.md`);
+  const both = [`point 1 (major) at a.txt:3, read ${file}`, `point 2 (minor) at b?.txt:3, read ${file}`];
+  assert.deepEqual(open(f, first), both);
+  f.git('checkout', '-q', 'main');
+  f.commit('other.txt', 'x\n');
+  f.git('push', '-q', 'origin', 'main');
+  f.git('fetch', '-q', 'origin');
+  f.git('checkout', '-q', 'b1');
+  f.git('merge', '-q', '--no-edit', 'origin/main');
+  const joined = f.git('rev-parse', 'HEAD');
+  assert.deepEqual(open(f, joined), both);
+  const say = (point, reason) => answer({ repo: f.repo, number: 1, head: joined, point, reason });
+  assert.equal(say(1, ' '), false);
+  assert.equal(say(3, 'no such point'), false);
+  assert.equal(say(1, 'the file is a fixture'), true);
+  assert.deepEqual(open(f, joined), [both[1]]);
+  assert.deepEqual(open(f, first), [both[1]]);
+  assert.deepEqual(open(f, f.commit('a.txt', 'more\n')), []);
+});
+
+test('a join that changes the line next to the change keeps the point, a change of spaces or of the place is a new version', () => {
+  const f = fixture();
+  const text = (...lines) => `${lines.join('\n')}\n`;
+  f.git('checkout', '-q', 'main');
+  f.commit('a.py', text('a', 'b', 'c', 'd', 'e', 'b'));
+  f.git('push', '-q', 'origin', 'main');
+  f.git('fetch', '-q', 'origin');
+  f.git('checkout', '-q', '-b', 'b1');
+  const first = f.commit('a.py', text('a', 'if x:', 'c', 'd', 'e', 'b'));
+  f.git('push', '-q', 'origin', 'HEAD:refs/pull/1/head');
+  f.go([pr(1, first)], { out: { outcome: 'completed', findings: [MAJOR] } });
+  const before = f.git('rev-parse', 'origin/main');
+  f.git('checkout', '-q', 'main');
+  f.commit('a.py', text('a', 'b', 'c', 'D', 'e', 'b'));
+  f.git('push', '-q', 'origin', 'main');
+  f.git('fetch', '-q', 'origin');
+  f.git('checkout', '-q', 'b1');
+  f.git('merge', '-q', '--no-edit', 'origin/main');
+  const joined = f.git('rev-parse', 'HEAD');
+  f.git('push', '-q', 'origin', 'HEAD:refs/pull/1/head');
+  f.go([pr(1, joined)], { out: { outcome: 'completed', findings: [MAJOR] } });
+  assert.deepEqual(f.looks, [first]);
+  f.git('update-ref', 'refs/remotes/origin/main', before);
+  assert.equal(open(f, joined).length, 1, 'also when this clone has not seen the new main yet');
+  assert.deepEqual(open(f, f.commit('a.py', text('a', '  if x:', 'c', 'D', 'e', 'b'))), []);
+  assert.deepEqual(open(f, f.commit('a.py', text('a', 'b', 'c', 'D', 'e', 'if x:'))), []);
+});
+
+test('an open thread of CodeRabbit on GitHub is open, a resolved one and the thread of a person are not', () => {
+  const f = fixture();
+  const head = f.change(1, 'a.txt');
+  assert.deepEqual(open(f, head, threads(head, thread('coderabbitai'), thread('coderabbitai[bot]', true), thread('someone'))), ['comment https://github.com/o/r/pull/1#coderabbitai']);
+  assert.throws(() => open(f, head, threads('e'.repeat(40))), /stands at e{40}, not at/);
+  assert.throws(() => open(f, head, () => { throw new Error('GitHub did not answer'); }), /did not answer/);
+});
+
+test('the command names what is open, and what it cannot read is no clean answer', () => {
+  const f = fixture();
+  const bin = join(f.repo, '..', 'bin');
+  const cli = (gh, ...args) => {
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(join(bin, 'gh'), `#!/bin/sh\n${gh}\n`, { mode: 0o755 });
+    const r = spawnSync(process.execPath, [fileURLToPath(new URL('./coderabbit-green.mjs', import.meta.url)), ...args], { encoding: 'utf8', env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } });
+    return { status: r.status, out: r.stdout, err: r.stderr };
+  };
+  const head = 'f'.repeat(40);
+  const answerOf = (...nodes) => `printf '%s' '${JSON.stringify(threads(head, ...nodes)())}'`;
+  assert.deepEqual(cli(answerOf(), 'open', '999999', head), { status: 0, out: '', err: '' });
+  assert.deepEqual(cli(answerOf(thread('coderabbitai')), 'open', '999999', head), { status: 1, out: 'comment https://github.com/o/r/pull/1#coderabbitai\n', err: '' });
+  assert.deepEqual(cli('echo limit >&2; exit 1', 'open', '999999', head), { status: 2, out: '', err: 'not readable: GitHub did not answer: limit\n' });
+  for (const args of [['open', '1', 'abc'], ['open', 'x', head], ['answer', '1', head, '1'], ['else', '1', head]]) assert.equal(cli(answerOf(), ...args).status, 2);
 });
 
 test('no look is spent while its points would have nowhere to go', () => {
