@@ -90,6 +90,10 @@ export function keyringUnlocked(root, env) {
   return /^keyring: unlocked$/m.test(stdout);
 }
 
+export function keyringLocked(root, env) {
+  return /^keyring: locked$/m.test(run(['keyring-state', '--root', root], undefined, env).stdout);
+}
+
 export async function keyringState(root, env) {
   const { stdout } = await runAsync(['keyring-state', '--root', root], env);
   return /^keyring: (\S+)$/m.exec(stdout)?.[1] ?? '';
