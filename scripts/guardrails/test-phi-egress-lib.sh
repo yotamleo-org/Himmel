@@ -44,7 +44,7 @@ if chmod 000 "$WS/unreadable.txt" 2>/dev/null && [ ! -r "$WS/unreadable.txt" ]; 
     fi
     chmod 644 "$WS/unreadable.txt"
 else
-    echo "  SKIP  existing-but-unreadable case (chmod 000 did not deny read on this fs/user, e.g. root or Windows ACL passthrough)"
+    echo "  SKIP  existing-but-unreadable case (chmod 000 did not deny read on this fs/user, e.g. root)"
 fi
 
 echo "== _guard_endpoint_host =="

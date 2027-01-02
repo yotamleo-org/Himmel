@@ -12,10 +12,10 @@
 #
 # PLATFORM GUARD: session
 # resolution here is via scripts/lib/session-name.sh, which itself reads
-# /proc/<pid>/cmdline (Linux-only). On macOS/Windows session-name.sh
+# /proc/<pid>/cmdline (Linux-only). On macOS session-name.sh
 # resolves to empty, this hook then finds no chief doc, and — same as the
 # "not a chief session" case below — prints nothing. Safe no-op, never a
-# wrong re-injection. This now also means a genuine macOS/Windows chief
+# wrong re-injection. This now also means a genuine macOS chief
 # gets no reinject either: its own identity cannot be proven
 # without /proc, so it fails closed like everything else unresolvable —
 # a missed convenience, never a leak.

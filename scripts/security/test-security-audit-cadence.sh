@@ -325,14 +325,45 @@ class Audit(unittest.TestCase):
         self.assertIn('New: 0; Closed: 0; Moved: 1', self.report())
         self.assertEqual(self.alerts(), 1)
 
+    # A new code finding rings once, a medium one too, and a package finding only from high on.
+    def test_medium_code_finding_rings_once(self):
+        self.scan(10)
+        self.run_once()
+        self.scan(11, ('id-1', 'src/a.js', 9, 'warning'))
+        self.run_once()
+        self.assertEqual(self.alerts(), 1)
+        self.scan(12, ('id-1', 'src/a.js', 9, 'warning'))
+        self.run_once()
+        self.assertEqual(self.alerts(), 1)
+        self.export(rows=[('project', 'src/b.py', '9', 'CWE-79', 'medium', 'open')])
+        self.run_once()
+        self.assertIn('New: 1; Closed: 0', self.report())
+        self.assertEqual(self.alerts(), 1)
+
+    # A report that holds only the code part says nothing about packages: none closes, and none is new when they are read again.
+    def test_code_only_report_keeps_packages(self):
+        self.scan(10, os_ids=('SNYK-1',))
+        self.run_once()
+        self.assertEqual(self.alerts(), 1)
+        self.scan(11, ('id-1', 'src/a.js', 9, 'error'))
+        file = self.root / 'snyk' / '2026-10-11.json'
+        file.write_text(json.dumps(dict(json.loads(file.read_text()), open_source=None)))
+        self.assertIn('SKIP snyk:', self.run_once())
+        self.assertIn('New: 1; Closed: 0', self.report())
+        self.assertEqual(self.alerts(), 2)
+        self.scan(12, ('id-1', 'src/a.js', 9, 'error'), os_ids=('SNYK-1',))
+        self.run_once()
+        self.assertIn('New: 0; Closed: 0', self.report())
+        self.assertEqual(self.alerts(), 2)
+
     # A moved row that became worse still alerts.
     def test_moved_line_promoted(self):
         self.scan(10, ('id-1', 'src/a.js', 9, 'warning'))
         self.run_once()
-        self.assertEqual(self.alerts(), 0)
+        self.assertEqual(self.alerts(), 1)
         self.scan(11, ('id-1', 'src/a.js', 14, 'error'))
         self.run_once()
-        self.assertEqual(self.alerts(), 1)
+        self.assertEqual(self.alerts(), 2)
 
     # So does one that became worse while it moved onto the line of one that was as bad before.
     def test_promoted_onto_another(self):
