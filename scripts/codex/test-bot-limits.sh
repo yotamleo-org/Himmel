@@ -12,7 +12,9 @@ fail() { echo "  FAIL: $1" >&2; fails=$((fails + 1)); }
 has() { if grep -qxF -- "$2" "$3" 2>/dev/null; then pass "$1"; else fail "$1: no line [$2]"; fi; }
 hasnt() { if [ -s "$3" ] && ! grep -qF -- "$2" "$3"; then pass "$1"; else fail "$1: found [$2], or nothing was written"; fi; }
 
-T="$(mktemp -d "${TMPDIR:-/tmp}/bot-limits.XXXXXX")" || exit 1
+# shellcheck source=../lib/himmel-tmp.sh
+. "$SCRIPT_DIR/../lib/himmel-tmp.sh" || exit 1
+T="$(himmel_tmp_mkdir bot-limits)" || exit 1
 trap 'rm -rf "$T"' EXIT
 T="$(cd "$T" && pwd -P)"
 WORK="$T/work"; CLOSED="$T/bridge/bots"; OUTBOX="$T/bridge/outbox.jsonl"; USER_HOME="$T/user-codex"; SEEN="$T/seen"
