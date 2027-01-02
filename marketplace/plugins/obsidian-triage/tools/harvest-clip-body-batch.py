@@ -711,9 +711,9 @@ def _clip_lock(path: Path, expect: str | None = None, wait: float = CLIP_LOCK_WA
             try:
                 fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 locked = True
-            except BlockingIOError:
+            except BlockingIOError as err:
                 if time.monotonic() >= deadline:
-                    raise TimeoutError(f"clip lock busy for {wait:.0f}s: {path.name}")
+                    raise TimeoutError(f"clip lock busy for {wait:.0f}s: {path.name}") from err
                 time.sleep(0.05)
         if expect is not None and path.read_text(encoding="utf-8") != expect:
             raise ClipChanged("the clip changed since it was read")
@@ -1029,7 +1029,8 @@ class NeedsLogin(Exception):
         return "needs a login, not read"
 
 
-_LOGIN_PATH_RE = re.compile(r"/(?:wp-)?(?:log[-_]?in|sign[-_]?in|sso|oauth2?|authwall|servicelogin)(?:[/.]|$)", re.IGNORECASE)
+_LOGIN_PATH_RE = re.compile(r"/(?:wp-)?(?:log[-_]?in|sign[-_]?in|authwall|servicelogin)(?:[/.]|$)", re.IGNORECASE)
+_SIGN_ON_PATH_RE = re.compile(r"/(?:sso|oauth2?)(?:[/.]|$)", re.IGNORECASE)
 _LOGIN_TEXT_RE = re.compile(
     r"\b(?:log|sign) ?in to (?:continue|view|read|see|access)\b|\bplease (?:log|sign) ?in\b"
     r"|\byou (?:must|need to|have to) (?:be (?:logged|signed) in|(?:log|sign) in)\b|\blog-?in (?:is )?required\b",
@@ -1131,8 +1132,8 @@ class LocalHeadlessClient:
     def scrape(self, url: str) -> str:
         try:
             fetch, to_markdown = self._load()
-        except ImportError:
-            raise BackendNotImplemented("scrapling is not installed")
+        except ImportError as err:
+            raise BackendNotImplemented("scrapling is not installed") from err
         state = {"armed": False, "resolved": {}}
         try:
             page = fetch(url, headless=True, timeout=self.TIMEOUT_MS,
@@ -1152,12 +1153,18 @@ class LocalHeadlessClient:
         if refused:
             raise RuntimeError(f"local-headless: redirected to a private host, {refused}")
         status = getattr(page, "status", 200)
-        final_path = urlparse(str(getattr(page, "url", "") or url)).path
-        if status == 401 or (_LOGIN_PATH_RE.search(final_path) and not _LOGIN_PATH_RE.search(urlparse(url).path)):
+        final = urlparse(str(getattr(page, "url", "") or url))
+
+        def sent_to(path_re):
+            return path_re.search(final.path) and not path_re.search(urlparse(url).path)
+        perhaps_sign_on = sent_to(_SIGN_ON_PATH_RE)
+        if status == 401 or sent_to(_LOGIN_PATH_RE) or (perhaps_sign_on and (final.query or status >= 400)):
             raise NeedsLogin()
         if status >= 400:
             raise RuntimeError(f"local-headless: HTTP {status}")
         md = to_markdown(page)
+        if perhaps_sign_on and len(re.findall(r"\w+", md)) <= BOT_CHECK_MAX_WORDS:
+            raise NeedsLogin()
         if not md.strip():
             raise RuntimeError("local-headless returned empty markdown")
         return _trim_blank_lines(md)
@@ -2362,7 +2369,7 @@ def _replace_keeping(clip: Path, expect: bytes, new_text: str, keep: Path) -> Pa
     except BaseException as e:
         moved = aside is not None and aside.stat().st_size > 0
         if moved and isinstance(e, FileExistsError):
-            raise ClipKept(f"the note was saved while it was written; the earlier text is kept in {_put_by(aside, keep)}")
+            raise ClipKept(f"the note was saved while it was written; the earlier text is kept in {_put_by(aside, keep)}") from e
         if moved:
             try:
                 os.link(aside, clip)
