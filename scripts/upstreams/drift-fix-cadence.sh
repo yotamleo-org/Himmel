@@ -427,7 +427,7 @@ cmd_arm() {
     newtab=$(mktemp -t drift-fix-cadence.cron.XXXXXX)
     printf '%s\n' "$CRON_TAB" > "$newtab"
     for worker in "${ARM_WORKERS[@]}"; do
-        others="$(grep -vF "# $worker" "$newtab" || true)"
+        others="$(awk -v tag="# $worker" 'index($0, tag) == 0' "$newtab")" || { echo "ERR drift-fix-cadence: the crontab copy cannot be read" >&2; rm -f "$newtab"; exit 1; }
         printf '%s\n' "$others" > "$newtab"
     done
 

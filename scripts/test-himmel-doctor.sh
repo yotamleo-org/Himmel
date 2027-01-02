@@ -886,8 +886,10 @@ if grepq "$out" 'OK   C8-cadence: drift-fix-cadence runners current' \
 else
     fail "C8 -> $(printf '%s' "$out" | grep C8)"
 fi
-# One of the two fork jobs is switched off: its old runner is not reported, and the advice never switches it on.
-printf '#!/bin/sh\n[ "${1:-}" != -l ] || echo "30 5 * * * bash fork-resync.sh # HIMMEL-ForkResync"\n' > "$t/crontab"
+cat > "$t/crontab" <<'EOF'
+#!/bin/sh
+[ "${1:-}" != -l ] || echo "30 5 * * * bash fork-resync.sh # HIMMEL-ForkResync"
+EOF
 chmod +x "$t/crontab"
 c8_resync_only() {
     printf '#!/bin/sh\n# himmel-cadence-runner-format: %s\n' "$STALE_CADENCE_VER" > "$t/df/drift-fix.sh"

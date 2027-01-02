@@ -54,7 +54,6 @@ cadence_oauth_token_lines() {
     printf '%s\n' 'fi'
 }
 
-# The one of the two fork jobs that is switched off while the other runs: its old runner never fires.
 cadence_driftfix_idle() {
     local tab drift="" resync=""
     tab="$("${DRIFTFIX_CRONTAB:-crontab}" -l 2>/dev/null | grep -v '^[[:space:]]*#')" || return 0
