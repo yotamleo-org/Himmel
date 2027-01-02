@@ -27,6 +27,17 @@ if grepq "$sub_out" 'Summary:' && [ ! -e "$t/sub/counts" ]; then pass "subset ru
 out="$(RESOLVE_NODE_PROBE_DIRS="$FAKENODE" CLAUDE_DIR="$t/claude" HOME="$t/home" HIMMEL_DOCTOR_STATE_DIR="$t/full" DOCTOR_OBSERVABILITY_SKIP=0 DOCTOR_ORPHAN_SCAN_SKIP=0 bash "$DOC" --no-color 2>&1)"
 want="$(printf '%s\n' "$out" | sed -n -E 's/^Summary: ([0-9]+) FAIL +([0-9]+) WARN.*/fail=\1 warn=\2/p')"
 if [ -n "$want" ] && [ "$(cat "$t/full/counts" 2>/dev/null)" = "$want" ]; then pass "full run writes counts matching its Summary ($want)"; else fail "full run counts '$(cat "$t/full/counts" 2>/dev/null)' != '$want'"; fi
+echo "== report.json: every answer of a full run, and a run of single checks renews only its own =="
+if [ ! -e "$t/sub/report.json" ]; then pass "a subset run (SKIP seams set) saves no answers"; else fail "a subset run saved answers"; fi
+saved_ids() { jq -r '.rows[] | "\(.sev) \(.id)"' "$1" | sort; }
+if [ -n "$want" ] && [ "$(saved_ids "$t/full/report.json")" = "$(printf '%s\n' "$out" | sed -n -E 's/^(OK|INFO|WARN|FAIL) +([^ :]+):.*/\1 \2/p' | sort)" ]; then pass "a full run saves every answer it prints"; else fail "the saved answers are not the printed ones"; fi
+jq '.at = "2020-01-01T00:00:00Z" | .rows |= map(.at = "2020-01-01T00:00:00Z" | .msg = "old" | .remedy = "x" * 9000)' "$t/full/report.json" > "$t/r" && mv "$t/r" "$t/full/report.json"
+before_ids="$(saved_ids "$t/full/report.json")"
+one_check() { RESOLVE_NODE_PROBE_DIRS="$FAKENODE" CLAUDE_DIR="$t/claude" HOME="$t/home" HIMMEL_DOCTOR_STATE_DIR="$1" DOCTOR_OBSERVABILITY_SKIP=0 DOCTOR_ORPHAN_SCAN_SKIP=0 bash "$DOC" --only C39 --no-color >/dev/null 2>&1; }
+one_check "$t/full"
+if [ "$(jq -r '[.rows[] | select(.msg != "old") | .id] | unique | join(" ")' "$t/full/report.json")" = C39-gtimeout-darwin ] && [ "$(jq -r .at "$t/full/report.json")" = 2020-01-01T00:00:00Z ] && [ "$(saved_ids "$t/full/report.json")" = "$before_ids" ]; then pass "--only renews its own answer and leaves the others and the time of the full run"; else fail "--only changed more or less than its own answer"; fi
+one_check "$t/none"
+if [ ! -e "$t/none/report.json" ]; then pass "--only without a full run before it saves nothing"; else fail "--only alone made a report"; fi
 tsv_agrees_with_run() {
     local d="$1" run="$2" nl nd ne wl rows ids
     rows="$(grep '^FAIL \|^WARN ' "$d/last.tsv" | sort)"; nl="$(printf '%s\n' "$rows" | grep -c .)"

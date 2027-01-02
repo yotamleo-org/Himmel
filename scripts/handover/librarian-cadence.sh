@@ -151,7 +151,7 @@ cmd_status() {
     entry=${entries%%$'\n'*}
     if [ -n "$entry" ]; then echo "ARMED      $TASK_NAME ($(printf '%s' "$entry" | awk '{print $1, $2, $3, $4, $5}'))"
     else echo "not armed  $TASK_NAME"; fi
-    [ -f "$RUNNER_DIR/librarian.log" ] && echo "  last run   $(date -r "$RUNNER_DIR/librarian.log" '+%Y-%m-%d %H:%M' 2>/dev/null)"  # swallow-ok: a display-only timestamp, the line just omits it
+    [ -f "$RUNNER_DIR/librarian.log" ] && echo "  last run   $(date -r "$RUNNER_DIR/librarian.log" '+%Y-%m-%d %H:%M' 2>/dev/null)"
     return 0
 }
 

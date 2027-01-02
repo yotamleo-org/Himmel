@@ -230,15 +230,15 @@ Retained wake rows/blocks still govern replay and `GAP` reconciliation.
     `usage-preflight.sh` verdict word. `board=` is in no key: it never wakes a chief. Heartbeat, procs, fill, fleet, gql and
     orphans never wake (`capacity=` wakes only through `WAKE underfilled`). An idle chief therefore takes **zero** turns.
 
-    **`doctor <new ids>`**: the tick runs `himmel-doctor.sh`
-    about every 30 min (cached; `TICK_DOCTOR_TTL_MIN`, 0 = off) and reports the
+    **`doctor <new ids>`**: the tick reads the answers the last
+    doctor run saved (a full one once a day; `TICK_DOCTOR_TTL_MIN=0` = off) and reports the
     WARN/FAIL check ids as `doctor=<id,id>`. When that set gains an id it has not
     shown you, the waiter queues a `doctor <new ids>` line (just the new ones) that
     shows in the `look-only since last wake:` block of your next wake exit; it does
     not wake you by itself (`HOUSEKEEPING_DIGEST_SECS=0` restores `WAKE doctor`). An
     unchanged or shrinking set queues nothing, an id that leaves and comes back is new
     again, and an id that left `<inbox>.wait.doctor` before the block prints is not shown.
-    `doctor=?` (the doctor failed with nothing cached) keeps the saved set. A WARN
+    `doctor=?` (no full run for 26 hours or since the last update, or unreadable answers) keeps the saved set. A WARN
     usually means a real issue, so work each new id the turn it reaches you: **fix
     it, ticket it, or record a ruling** that it is acceptable. Never leave it
     unread because the next wake will not repeat it. A FAIL waits for your next wake

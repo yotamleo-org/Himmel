@@ -86,6 +86,7 @@ No remote: finish with the next two lines. With a remote: push the branch and op
 6. Check each project and show me every line that is red:
     node ~/himmel/scripts/himmelctl/bin.js status
 Then tell me how to see it work. With Claude Code: I start it in a project and ask it to change a tracked file with its Edit tool. It must refuse and name a worktree. With Codex: I open it there, type /hooks and approve the checks. With every agent git checks my commits: I ask it to commit something on main or master, and git must refuse. If the project's main branch has another name, tell me that this protection does not cover it. In a project with its own .pre-commit-config.yaml git runs only that list, unless the installer said "falling back to native gates": tell me that, and that this page names the Himmel hooks to add.
+If the install said that my main branch is not protected, or that no check is required, tell me so and give me the page it named.
 End with a short table: project, vault or none, committed or waiting for my merge, anything red.
 ```
 
@@ -304,6 +305,14 @@ bash ~/himmel/scripts/handover/code-review.sh set review off
 ```
 
 The other choices are in [Lead and worker](../guide/lead-and-worker.md#cross-family-code-review).
+
+## A merge at GitHub itself
+
+The checks above run on your computer. A click on **Merge** at GitHub passes them by. Whether GitHub refuses a
+change with a red test is your own setting there, and Himmel does not change it. It tells you when nothing
+protects your main branch, or when no check is required: once at the end of the install, and then in
+`bash ~/himmel/scripts/himmel-doctor.sh --only C158` and on the Health page. The message names the page at GitHub
+where you can change it. For private projects GitHub offers this only with a paid plan.
 
 ## A notes vault for this project (optional)
 

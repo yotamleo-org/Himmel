@@ -12,7 +12,7 @@ if [ "${HIMMEL_TEST_FIXTURE:-}" = "1" ] && [ -z "${BRIDGE_ROOT:-}" ]; then
     exit 77
 fi
 
-title="$(sed -n '/^# /{s/^# *//p;q;}' "$spec" 2>/dev/null | tr '\t\r' '  ' | cut -c1-200)" # swallow-ok: an unreadable spec is listed by its file name
+title="$(sed -n '/^# /{s/^# *//p;q;}' "$spec" 2>/dev/null | tr '\t\r' '  ' | cut -c1-200)"
 [ -n "$title" ] || title="$(basename "$spec")"
 case "$spec" in *[Ss][Aa][Ll][Uu][Ss]*) title="$title [salus]" ;; esac
 list="${BRIDGE_ROOT:-$HOME/.claude/handover/bridge}/consoles/spec-day.tsv"
