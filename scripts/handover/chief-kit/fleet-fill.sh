@@ -32,7 +32,7 @@ LEDGER="$BUCKET/fill-ledger.jsonl"
 
 PLAN_CMD=(python3 -I "$KIT/fill_plan.py")
 [ -z "${FLEET_FILL_PLAN_CMD:-}" ] || read -r -a PLAN_CMD <<< "$FLEET_FILL_PLAN_CMD"
-PRIMARY="$(git -C "$KIT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"  # swallow-ok: an empty primary is refused by fill_plan.py's usage check (exit 2)
+PRIMARY="$(git -C "$KIT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"
 PRIMARY="${PRIMARY%/*}"
 MIRROR_DIR="${NEXT_DISPATCH_MIRROR:-${HIMMEL_JIRA_MIRROR:-${HOME:-}/.himmel/state/jira-mirror/${JIRA_PROJECT_KEY:-HIMMEL}}}"
 COMMON=(--doc "$DOC" --manifest "$MANIFEST" --bucket "$BUCKET" --primary "$PRIMARY" --kit "$KIT")

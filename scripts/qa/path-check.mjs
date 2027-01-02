@@ -73,7 +73,7 @@ function keeps({ here, models }, name) {
 }
 
 function breaks(set, name, fault) {
-  return async ({ say, note, notChecked, noAnswer }) => {
+  return async ({ say, note, old, noAnswer }) => {
     const model = set.models[name];
     const [rule, ...edits] = model.faults[fault];
     const out = await tlc(set.here, name, model, fault);
@@ -88,9 +88,10 @@ function breaks(set, name, fault) {
     let copy;
     try { copy = plant(name, fault, set, model.file, edits); } catch (e) {
       if (e.code !== 'ERR_ASSERTION') throw e;
-      return notChecked(`OLD - ${name}, fault "${fault}": ${e.message}`);
+      return old(`OLD - ${name}, fault "${fault}": ${e.message}`);
     }
     const planted = await drive(name, copy, file);
+    if (![0, LET_THROUGH].includes(planted.code)) return noAnswer(`${name}, fault "${fault}": the planted copy did not run to the end of the path`, planted.out);
     say(planted.code === LET_THROUGH, `${name}, fault "${fault}": planted in the real code, it lets the path through`, planted.out);
   };
 }
@@ -106,10 +107,10 @@ export async function pathCheck({ here, code, copied, models, more = [] }) {
   jobs.push(...more);
   let bad = 0;
   let unchecked = 0;
+  let moved = 0;
   await Promise.all(Array.from({ length: Math.max(1, Math.min(4, os.availableParallelism() - 1)) }, async () => {
     for (let job = jobs.shift(); job; job = jobs.shift()) {
       const lines = [];
-      const notChecked = (...text) => { unchecked++; lines.push(...text); };
       await job({
         say(ok, text, detail) {
           if (!ok) bad++;
@@ -117,11 +118,11 @@ export async function pathCheck({ here, code, copied, models, more = [] }) {
           return ok;
         },
         note: (text) => lines.push(text),
-        notChecked,
-        noAnswer: (text, out) => notChecked(`NO ANSWER - ${text}`, out.slice(-4000)),
+        old(text) { moved++; lines.push(text); },
+        noAnswer(text, out) { unchecked++; lines.push(`NO ANSWER - ${text}`, out.slice(-4000)); },
       });
       console.log(lines.join('\n'));
     }
   }));
-  process.exit(bad ? 1 : unchecked ? 3 : 0);
+  process.exit(bad ? 1 : moved ? 4 : unchecked ? 3 : 0);
 }

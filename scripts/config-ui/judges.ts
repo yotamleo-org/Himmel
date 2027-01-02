@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { stat } from "node:fs/promises";
+import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
 import { Database } from "bun:sqlite";
 import { mayExist, openReadOnly } from "../state/open-readonly.mjs";
 
@@ -111,7 +112,16 @@ function readT3JudgesWatermark(file: string): string | null {
   }
 }
 
+/** In a thread of its own: the judges' messages can lie cold on the disk, and the page's own thread would answer nobody while it waits for them. */
+const watermarkApart = (file: string) => new Promise<string | null>((done) => {
+  const w = new Worker(new URL(import.meta.url), { workerData: { judgesT3: file } });
+  w.once("message", done);
+  w.once("error", () => done(null));
+  w.once("exit", () => done(null));
+});
 export async function judgesT3Stamp(file: string): Promise<string> {
-  const sql = readT3JudgesWatermark(file);
+  const sql = await watermarkApart(file);
   return sql ?? `t3:raw:${await judgesFilesStamp([file, `${file}-wal`])}`;
 }
+
+if (!isMainThread && workerData?.judgesT3 !== undefined) parentPort!.postMessage(readT3JudgesWatermark(workerData.judgesT3));
