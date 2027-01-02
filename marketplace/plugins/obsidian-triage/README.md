@@ -608,7 +608,21 @@ What is off is neither saved nor fetched, and the bot's answer and the nightly r
 
 ## Your own form for a note
 
-Put a file `.clip-template.md` at the top of the vault, and each link you send to the bot is saved in that form. A message without a link, and a post on X that could not be read whole at once, keep the usual form, so nothing is lost:
+Himmel has one form for each kind of link: `page`, `x`, `reddit` and `repos` (GitHub and Bitbucket). They are the files in `tools/clip-templates/`, and every note the bot saves is made from them. To use your own, copy one and change it:
+
+```bash
+node tools/clip-form.mjs copy page --vault <vault>   # for this vault
+node tools/clip-form.mjs copy page                  # for all vaults
+node tools/clip-form.mjs show page --vault <vault>   # a made-up note in the form that counts
+```
+
+| Your form | Counts for |
+|---|---|
+| `<vault>/.clip-templates/<kind>.md` | This kind, in this vault |
+| `<vault>/.clip-template.md` | Each kind, in this vault |
+| `~/.himmel/clip-templates/<kind>.md` | This kind, in all vaults |
+
+The first one that exists is used. Delete it, and the next one counts, in the end Himmel's. Each link you send to the bot is then saved in that form. A message without a link, and a post on X that could not be read whole at once, keep the usual form, so nothing is lost. An example:
 
 ```markdown
 # {{title}}
@@ -624,6 +638,7 @@ Put a file `.clip-template.md` at the top of the vault, and each link you send t
 |---|---|
 | `{{title}}` `{{link}}` `{{date}}` | Title, address and day |
 | `{{why}}` | The words you sent with the link |
+| `{{sent}}` | Your whole message, with the link |
 | `{{text}}` | The text of the post, for posts on X. Empty for other pages |
 
 The block at the top of a note, between the two `---`, always stays: Himmel finds the clip by it. A note in your own form is finished, so the nightly run adds nothing to it. Notes that exist stay as they are, and the browser's Web Clipper has templates of its own. With an unknown word in the file nothing is saved, and the bot says which one. `tests/test-clip-template.sh` covers this.

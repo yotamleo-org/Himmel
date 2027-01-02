@@ -20,8 +20,8 @@
  *       or --dry-run printed the clip
  *   1 — bad usage / missing required arg (--msg-id, --text/--text-file)
  *   2 — env unusable (vault missing / missing .obsidian/ marker, no --sender,
- *       path-safety violation, unusable .clip-settings.json or
- *       .clip-template.md)
+ *       path-safety violation, unusable .clip-settings.json or an
+ *       unusable form of the user's, see clip-form.mjs)
  *   3 — not written: the user switched this source off (.clip-settings.json)
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync, readdirSync, statSync } from "node:fs";
@@ -32,7 +32,7 @@ import { unquote } from "./lib/url-canonical.mjs";
 import { clipUrlKeys, matchesUrl } from "./lib/clip-lookup.mjs";
 import { queueClipNote } from "./lib/clip-queue.mjs";
 import { loadSources, offReason } from "./lib/clip-settings.mjs";
-import { applyTemplate, loadTemplate } from "./lib/clip-template.mjs";
+import { applyTemplate, kindOf, ownForm } from "./lib/clip-template.mjs";
 
 const TODAY = process.env.TELEGRAM_CLIP_TODAY || new Date().toISOString().slice(0, 10);
 
@@ -221,9 +221,9 @@ async function main() {
   const clippings = join(vault, "Clippings");
 
   const { type, source } = classifyMessage({ text });
-  let off, template;
+  let off, own;
   try {
-    template = loadTemplate(vault);
+    own = ownForm(vault, kindOf(source));
     off = offReason(loadSources(vault), { source, via: "telegram" });
   } catch (e) {
     die(2, e.message);
@@ -290,9 +290,9 @@ async function main() {
       process.stderr.write(`telegram-clip: WARN inline enrich skipped (clip kept as stub): ${e.message}\n`);
     }
   }
-  if (template && complete) {
+  if (own && complete) {
     try {
-      if (!applyTemplate(dest, template, { link: source, sent: text, date: TODAY })) throw new Error("the note was changed meanwhile");
+      if (!applyTemplate(dest, own.form, { link: source, sent: text, date: TODAY })) throw new Error("the note was changed meanwhile");
       queueClipNote(dest);
     } catch (e) {
       process.stderr.write(`telegram-clip: WARN saved in the usual form: ${e.message}\n`);
