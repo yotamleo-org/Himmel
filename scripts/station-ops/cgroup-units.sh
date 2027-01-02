@@ -31,7 +31,6 @@ cu_value() {
 
 cu_lock() {
   exec 9< "$CU_DIR" || cu_die "cannot open $CU_DIR"
-  # prim-ok: non-blocking lock on the unit dir itself, held to exit; a lock file would be left behind after disarm
   flock -n 9 || cu_die "another cgroup-units run holds $CU_DIR: nothing changed"
 }
 

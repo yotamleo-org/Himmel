@@ -142,7 +142,7 @@ and their rows are paraphrased one-liners rather than verbatim frontmatter
 
 | Command | Description | Notes |
 |---|---|---|
-| /chief | Himmel checkout; start or recover a chief from its handover page. Use when asked to run, start, or hand over a chief session. | A chief dispatches implementation workers as separate sessions, rules on their questions via the revision channel, gates merges with GO, and launches its successor when its turn or cache budget is spent — it implements nothing itself. `new` writes the chief doc from the chief template and acquires the queue lock on it; `next` writes the successor stub + this session's HANDOFF skeleton. Distinct from /afk-shift (one session, in-process subagents, no lock or successor). Also shipped by the himmel-ops plugin so it runs from any repo (`--project`). |
+| /chief | Himmel checkout; start or recover a chief. Use when asked to run or hand over a chief session. | A chief dispatches implementation workers as separate sessions, rules on their questions via the revision channel, gates merges with GO, and launches its successor when its turn or cache budget is spent — it implements nothing itself. `new` writes the chief doc from the chief template and acquires the queue lock on it; `next` writes the successor stub + this session's HANDOFF skeleton. Distinct from /afk-shift (one session, in-process subagents, no lock or successor). Also shipped by the himmel-ops plugin so it runs from any repo (`--project`). |
 | /handover-commit | Commit *.md changes in an external handover root. |  |
 | /handover-flush | Session-end sweep across handover/* branches. Use when ending a session with handover work open. |  |
 | /handover-link | Show where handover state is read and written. Use when handover state looks missing or misrouted. |  |
@@ -224,7 +224,6 @@ slash alias exists).
 | stuck-playbook (himmel-ops) | Load-on-trigger guardrail-recovery escape-hatches — fires on a denial/friction symptom (auto-mode Bash/Jira write denied, hung permission prompt, blocked merge). Surfaces escape-hatches kept out of the always-on root CLAUDE.md. |
 | vm (himmel-ops) | Lean-invoke VM lifecycle + e2e runbook — front door to the central VM-control SDK (`scripts/lib/vmsdk.py`); covers up/down/snapshot/restore/baseline/clone/provision/e2e verbs, the engine pass + skill pass probes, and the `sync_repo`/`install_plugin`/`drive_claude` SDK primitives. |
 | /memory-compound (himmel-ops) | Use when memory nears the first 200 lines or 25 KB, whichever comes first — compound it into qmd notes |
-| test-audit (repo skill) | Authoring gate plus audit for low-value or coupled tests; invoke when writing, changing, reviewing or sweeping tests. Source: `.claude/skills/test-audit/SKILL.md`. |
 | /unslop (repo skill) | Cut AI tells from any writing. Typed by the operator (`disable-model-invocation: true`). Source: `.claude/skills/unslop/SKILL.md`. |
 | /no-comments (repo skill) | Run the `comment-sicko` agent and fix its findings. Typed by the operator. Source: `.claude/skills/no-comments/SKILL.md`. |
 | /technical-writing (repo skill) | The docs, PR and commit writing standard. Typed by the operator. Source: `.claude/skills/technical-writing/SKILL.md`. |

@@ -39,15 +39,10 @@ SHELL:scripts/handover/resume.sh
 SHELL:scripts/handover/set-handover-dir.sh
 SHELL:scripts/hooks/auto-approve-safe-bash.sh
 SHELL:scripts/hooks/auto-arm-on-cap.sh
-SHELL:scripts/hooks/auto-arm-on-subagent-cap.sh
 SHELL:scripts/hooks/block-backend-tier.sh
 SHELL:scripts/hooks/block-destructive-commands.sh
-SHELL:scripts/hooks/block-edit-live-settings.sh
 SHELL:scripts/hooks/block-edit-on-main.sh
 SHELL:scripts/hooks/block-git-stash.sh
-SHELL:scripts/hooks/block-worker-write-fence.sh
-SHELL:scripts/hooks/block-jira-compound-write.sh
-SHELL:scripts/hooks/block-merged-pr-commit.sh
 SHELL:scripts/hooks/block-unresolved-cr-merge.sh
 SHELL:scripts/hooks/block-write-into-main-checkout.sh
 SHELL:scripts/hooks/check-agents-md-fresh.sh
@@ -91,7 +86,6 @@ SHELL:scripts/hooks/inject-where-are-we.sh
 SHELL:scripts/hooks/install-cr-pre-push-legacy.sh
 SHELL:scripts/hooks/install-main-ref-transaction.sh
 SHELL:scripts/hooks/jira-nudge-on-end.sh
-SHELL:scripts/hooks/orchestrator-inline-guard.sh
 SHELL:scripts/hooks/record-hook-integrity.sh
 SHELL:scripts/hooks/record-primary-baseline.sh
 SHELL:scripts/hooks/refresh-statusline-caches-periodic.sh

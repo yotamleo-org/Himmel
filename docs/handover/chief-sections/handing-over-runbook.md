@@ -37,15 +37,14 @@ you relay each worker to it from your own session, never by hand: `next` leaves 
 --successor <it>` once. Either run removes the marker, so the waiter never runs the batch a
 second time. That run starts no model call. It prints one `SENDMESSAGE` line per native worker in Live
 state, naming the successor and quoting the worker's token: send it from your own session, in the
-worker's T3 thread or, without one, with SendMessage. It sends each claudex worker its inbox relay
-itself. A worker in the fleet manifest but missing from Live state prints `NOT-IN-LIVE-STATE`
+worker's T3 thread or, without one, with SendMessage. A worker in the fleet manifest but missing from Live state prints `NOT-IN-LIVE-STATE`
 unless a fresh token is owed to it: relay it by hand if it is live. `SKIPPED`, `UNRESOLVED` and
-`UNRESOLVED-LANE` lines sent nothing: each needs a relay by hand. So does a `FAILED-INBOX` line (its claudex inbox send
-failed). The
+`UNRESOLVED-LANE` lines sent nothing: each needs a relay by hand, but not a worker on claudex, openrouter
+or deepseek (`UNRESOLVED-LANE` with its lane): no message reaches it, and it reports in its document, whoever reads it. The
 successor's `WAKE succession partial` is the backstop for one that never quotes back. The worker
 session's quote-back is the `SUCCESSION accepted` Results bullet in its own doc (the successor's
 waiter tallies it); it sends a `SendMessage` only on a timeout or a decline. That run is the
-relay: never re-run it (a retry resends the claudex inbox relays). Unless you pass
+relay: never re-run it (a retry resends it). Unless you pass
 `--fresh <label>`, it never carries a fresh token, and a relay with none is
 complete (the worker keeps its own): native and claudex workers are not rotated on a
 succession, and `WAKE relay-on-live` passes no `--fresh`. A successor that wants fresh
@@ -61,16 +60,13 @@ the send, and a rotation already pending to the successor is offered again witho
 fresh token over, the run records the delivery (`worker-token.sh sent <doc> --to <successor>`); if that
 record fails it prints `SENT-UNMARKED <label> (<reason>)`, the worker still has the token, and the
 rotation stays pending until you run that `sent` line yourself. With a fresh
-token, the `SENDMESSAGE` line and the claudex inbox
-relay quote the current token and the fresh one. `FRESH-UNUSED <label>` means no relayed
+token, the `SENDMESSAGE` line quotes the current token and the fresh one. `FRESH-UNUSED <label>` means no relayed
 worker carries that label: relay it by hand. It prints `RELAYED <n> of <m>` last. The count
-includes `SENT-INBOX` deliveries and `SENDMESSAGE` lines. A `SENT-INBOX` worker changes
-no chief by it and needs no relay: its document stays its channel, whoever reads it, so it counts as done. It acts
-on no token either, so for it a fresh token marked as sent changes nothing. Send the
+includes `SENDMESSAGE` lines. Send the
 `SENDMESSAGE` relays first, then that line to the successor,
 naming every worker still unrelayed (n alone does not say which). A batch that fails or
 times out (`WAKE relay-on-live ... relay-failed rc=<n>`) prints its partial output and no
-`RELAYED` line. On `relay-failed`, relay by hand every worker with no `SENDMESSAGE` or `SENT-INBOX` line,
+`RELAYED` line. On `relay-failed`, relay by hand every worker a message can reach that has no `SENDMESSAGE` line,
 then send `RELAYED <n> of <m>` yourself, n the delivered lines. When the batch lists idle T3 threads
 that no manifest watches, its `RELAYED` line ends ` t3-waiting=<TICKET>@<threadId>[,…]`, a snapshot at the hand-over
 (n and m never count threads); copy that suffix onto a hand-sent line. A `T3-WAITING-UNREAD rc=<n>` line is sent with `RELAYED` as it stands:
@@ -78,7 +74,7 @@ the successor's own wake covers the threads.
 The quote-backs are the successor's to tally; you do not wait for them.
 
 **Before any hand relay, run `worker-token.sh gen <doc>`.** With a rotation pending to the
-successor, relay by SendMessage (never by inbox: a file-inbox worker acts on no token) quoting `current` and the pending token
+successor, relay by SendMessage (an openrouter or deepseek worker gets none and acts on no token) quoting `current` and the pending token
 (`worker-token.sh rotate <doc> --to <successor>` prints it again).
 Take the current token from `worker-token.sh current <doc>`, never from the span (the
 span only when `current` exits 1: no usable record).
@@ -101,8 +97,7 @@ reads `pending=<g>:-`). When that bullet appears, run `worker-token.sh set <doc>
 confirms a reissued generation, because the bullet was already in the doc before the token existed.
 
 **A refused quote.** The chief learns of it from the worker's silence after a quoted
-message; for a GO that is `WAKE silent-go` with its `SILENT-WORKER-MERGE`,
-`SILENT-WORKER-MERGE-FAILED` or `SILENT-WORKER-MERGE-HELD` line. Run
+message. Run
 `worker-token.sh tokens <doc>`, send one direct message per listed generation, each
 quoting one token and carrying no revision, asking for a `LIVE — PROBE <g> ok` bullet
 (`PROBE <g>` in the message), then run `worker-token.sh set <doc> <g>` for the

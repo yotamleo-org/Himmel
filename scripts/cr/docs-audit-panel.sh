@@ -98,7 +98,6 @@ GUEOF
     gu_n=0
     while :; do
         gu_rc=0
-        # swallow-ok: a refusal or error keeps the round counted and says nothing; the redirect sits outside $(...) so the abort's parent stays this script, the caller its start recorded
         { gu_out="$(bash "$round_script" abort --unanswered --branch "$branch" --head "$docs_audit_head" ${gu_ev[@]+"${gu_ev[@]}"})"; } 2>/dev/null || gu_rc=$?
         gu_n=$((gu_n + 1))
         [ "$gu_rc" -eq 9 ] && [ "$gu_n" -lt 2 ] || break

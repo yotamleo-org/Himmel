@@ -833,7 +833,6 @@ TARGET="$dir/$NAME.md"
 lockd="$dir/.write-verdict.lock"
 tmpf=""
 tries=0
-# prim-ok: a bounded ~5 s try with an owner record and a recovery line at exit 5; with_lock waits without a deadline
 until { mkdir "$lockd" && { ( set -C; : > "$lockd/owner" ) || { rmdir "$lockd"; false; }; }; } 2>/dev/null; do
     tries=$((tries + 1))
     if [ "$tries" -ge 50 ]; then
@@ -879,7 +878,6 @@ while [ -f "$TARGET" ] && [ ! -L "$TARGET" ]; do
         if [ -e "$archive" ]; then
             cmp -s "$tmpf" "$archive" && rm -f "$tmpf" || exit 4
         else
-            # prim-ok: publish the signed veto before lane.md can be replaced
             mv "$tmpf" "$archive" || exit 5
         fi
         break
@@ -900,10 +898,9 @@ if [ "$CAUSE_SET" -eq 1 ]; then
             # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
             if [ "$CAUSE" != authority ] && [ "$(printf '%s' "$classes" | tr -d '[:blank:]')" != other ]; then
                 cause_why="the class set is not exactly other"
-            elif tr -d '\r' < "$EVIDENCE" | grep -q '^finding:'; then
+            elif grep -q '^finding:' < <(tr -d '\r' < "$EVIDENCE"); then
                 cause_why="the evidence carries a finding: line"
-            elif [ -f "$TARGET" ] && tr -d '\r' < "$TARGET" | awk '/^## Verdict[[:space:]]*$/ { p = 1; next } p && NF { print; exit }' \
-                    | grep -qE '^\*\*NO-GO\*\* for head `'"$HEAD"'`\.?$'; then
+            elif [ -f "$TARGET" ] && grep -qE '^\*\*NO-GO\*\* for head `'"$HEAD"'`\.?$' < <(tr -d '\r' < "$TARGET" | awk '/^## Verdict[[:space:]]*$/ { p = 1; next } p && NF { print; exit }'); then
                 old_cause=$(go_nogo_cause "$SCOPE" "$QID" "$NAME" < "$TARGET")
                 case "$old_cause" in
                     ci|outside-code|thin-question) ;;
@@ -963,7 +960,7 @@ if [ -n "$SUPERSEDES" ]; then
         [ "$sup_q" != "$QID" ] || sup_refuse "'$sup_e' names this record's own qid $QID: a qid never flips its own NO-GO"
         sup_f="$sup_vd/$sup_q/$sup_n.md"
         sup_recs=$(go_nogo_records "$sup_vd/$sup_q" "$PR") || sup_refuse "cannot read the NO-GOs of $sup_q: $sup_recs"
-        printf '%s\n' "$sup_recs" | grep -qxF -- "$sup_f $HEAD" || sup_refuse "$sup_f is not a NO-GO of $sup_q for head $HEAD on PR $PR"
+        grep -qxF -- "$sup_f $HEAD" < <(printf '%s\n' "$sup_recs") || sup_refuse "$sup_f is not a NO-GO of $sup_q for head $HEAD on PR $PR"
         go_verdict_snapshot "$sup_f" || sup_refuse "$sup_f cannot be read whole"
         sup_snap=$GO_VERDICT_SNAP
         [ "$(printf '%s' "$sup_snap" | go_record_sha256)" = "$sup_s" ] \
@@ -995,9 +992,9 @@ if [ -n "$SUPERSEDES" ]; then
             [ -n "$sup_l" ] || continue
             [ "${sup_l##* }" = "$HEAD" ] || continue
             sup_n=${sup_l% *}; sup_n=${sup_n##*/}; sup_n=${sup_n%.md}
-            printf '%s' "$sup_named" | grep -qxF -- "$sup_q $sup_n" || sup_refuse "${sup_l% *} is another NO-GO of $sup_q for head $HEAD that the GO does not name"
+            grep -qxF -- "$sup_q $sup_n" < <(printf '%s' "$sup_named") || sup_refuse "${sup_l% *} is another NO-GO of $sup_q for head $HEAD that the GO does not name"
         done <<< "$sup_recs"
-        tr -c 'A-Za-z0-9._-' '\n' < "$EVIDENCE" | grep -qxF -- "$sup_q" || sup_refuse "the evidence does not name $sup_q; say why its NO-GO no longer holds at this head"
+        { sup_words=$(tr -c 'A-Za-z0-9._-' '\n' < "$EVIDENCE") && grep -qxF -- "$sup_q" < <(printf '%s' "$sup_words"); } || sup_refuse "the evidence does not name $sup_q; say why its NO-GO no longer holds at this head"
     done <<< "$sup_uq"
 fi
 
@@ -1052,7 +1049,6 @@ else
     echo "write-verdict: cannot sign the verdict - no readable GO key at $(go_key_file) (go.sh mints it on the chief's first GO), or openssl is missing; nothing written" >&2
     exit 3
 fi
-# prim-ok: the verdict is staged in a file because the mac signs its bytes, then the mac line is appended before the rename
 if { [ "$SIGNED" -ne 1 ] || printf 'mac: %s\n' "$MAC" >> "$tmpf"; } && mv -f "$tmpf" "$TARGET"; then
     :
 else

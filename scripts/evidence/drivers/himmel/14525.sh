@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: of an entry for every profile, an update removes exactly the four folded Claude ones and nine unused Antigravity ones; the open-thread list answers; the folds add no right
+# evidence: of an entry for every profile, an update removes exactly the four folded and twelve unused Claude ones and twelve Antigravity ones; the open-thread list answers; the folds add no right
 # verify: fix
 # mutate: scripts/t3/provider-instances.sh::[ "${pair%%:*}" != codex ] || continue
 # not-shown: T3's own database, a scratch one stands in; what the installed plugins bring, every plugin here is an empty folder (https://github.com/yotamleo-org/Himmel)
@@ -86,8 +86,8 @@ HOME="$w/h" HIMMEL_TMP_ROOT="$w/disk" T3_PI_PROFILES="worker-impl" bash "$f/scri
     --settings-file "$w/seeded/settings.json" >"$w/update" 2>&1 || { tail -n 5 "$w/update"; fail "the update does not run"; }
 # shellcheck disable=SC2016
 removed="$(jq -r --slurpfile now "$w/seeded/settings.json" '.providerInstances | keys[] | select($now[0].providerInstances[.] == null)' "$w/before.json" | LC_ALL=C sort | tr '\n' ' ')"
-want="antigravity_design-a11y antigravity_design-reference antigravity_design-trial antigravity_lane-content antigravity_lane-impl antigravity_worker-docs antigravity_worker-eval antigravity_worker-gcp antigravity_worker-vm claudeAgent_worker-bus claudeAgent_worker-docs claudeAgent_worker-eval claudeAgent_worker-gcp "
+want="antigravity_code-ui antigravity_design-a11y antigravity_design-reference antigravity_design-trial antigravity_lane-content antigravity_lane-impl antigravity_worker-bus antigravity_worker-docs antigravity_worker-e2e antigravity_worker-eval antigravity_worker-gcp antigravity_worker-vm claudeAgent_bare claudeAgent_chief-relay claudeAgent_code claudeAgent_design-3d claudeAgent_design-a11y claudeAgent_design-diagram claudeAgent_design-imagegen claudeAgent_design-motion claudeAgent_design-reference claudeAgent_design-slides claudeAgent_design-trial claudeAgent_lane-content claudeAgent_worker-bus claudeAgent_worker-docs claudeAgent_worker-eval claudeAgent_worker-gcp "
 [ "$removed" = "$want" ] || fail "the update removes another set: $removed"
-echo "  exactly the four folded Claude entries and nine unused Antigravity ones are removed;"
+echo "  exactly the four folded and twelve unused Claude entries and twelve Antigravity ones are removed;"
 
 echo "EVIDENCE-CLAIM holds"

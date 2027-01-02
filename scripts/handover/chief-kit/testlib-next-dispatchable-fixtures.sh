@@ -1,4 +1,5 @@
 # shellcheck shell=bash
+# shellcheck disable=SC2015  # A && B || C is intentional in the pass/fail reporting lines
 
 # shellcheck source=scripts/lib/result.sh
 . "$HERE/../../lib/result.sh" || return 1
@@ -86,10 +87,15 @@ mkfleet() {
 }
 
 runcg() {
-    runcg_with_cli "$WORK/cg-stub/index.js" "$@"
+    local mir="$1"; shift
+    NEXT_DISPATCH_MIRROR="$mir" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_JIRA_CMD="${NEXT_DISPATCH_JIRA_CMD:-$MIRROR_JIRA}" bash "$SUT" "$@" 2>/dev/null
 }
 
-runcg_with_cli() {
-    local cli="$1" mir="$2"; shift 2
-    NEXT_DISPATCH_JIRA_CLI="$cli" NEXT_DISPATCH_MIRROR="$mir" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_JIRA_CMD="${NEXT_DISPATCH_JIRA_CMD:-$MIRROR_JIRA}" bash "$SUT" "$@" 2>/dev/null
+finish() {
+    require_ok real_hits hold_file_count "$REAL_HOME/.himmel/state/holds" "$WORK" || exit 1
+    real_hits=$RESULT_OUT
+    [ "$real_hits" = 0 ] && pass "no row of this run reached the real ~/.himmel/state/holds" || fail "$real_hits file(s) of the real ~/.himmel/state/holds name this run's temp path"
+
+    printf '\n%d failure(s)\n' "$fails"
+    [ "$fails" -eq 0 ]
 }

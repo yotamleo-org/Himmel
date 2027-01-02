@@ -280,7 +280,8 @@ while [ "$#" -gt 1 ]; do [ "$1" != -u ] || number=$2; shift; done
 mkdir -p "$machine/users/$name" && echo "$number" >>"$machine/numbers" && echo user >>"$machine/order" &&
     printf "%s:x:%s:%s::%s:/bin/bash\n" "$name" "$number" "$number" "$machine/users/$name" >>"$machine/passwd" &&
     printf "[url \"file://'"$WORK"'/public.git\"]\n\tinsteadOf = https://github.com/acme/repo.git\n[protocol \"file\"]\n\tallow = always\n" >"$machine/users/$name/.gitconfig" &&
-    if [ -d "$machine/new-home" ]; then cp -R "$machine/new-home/." "$machine/users/$name" && cat "$machine/new-home/more" >>"$machine/users/$name/.gitconfig"; fi'
+    if [ -d "$machine/new-home" ]; then cp -R "$machine/new-home/." "$machine/users/$name" && cat "$machine/new-home/more" >>"$machine/users/$name/.gitconfig"; fi
+[ ! -e "$machine/break-user" ] || kill -TERM "$PPID"'
     program "$login/userdel" 'machine="$HOME/.machine"
 [ ! -e "$machine/user-stays" ] || exit 1
 [ ! -e "$machine/late-mount" ] || echo "none /srv/late ext4 rw 0 0" >>"$machine/table"
@@ -581,6 +582,28 @@ case_off_is_silent() {
     setting_off "off-is-silent (outside policy)"
     rm "$CASE/home/.himmel/config.json"
     setting_off "off-is-silent (no file)"
+}
+case_relay_starts_nothing() {
+    local pool="$CASE/relay"
+    mkdir "$pool" && printf 'boat-pool: first\nother: no\nboat-pool: in two ' >"$pool/stderr" || return 1
+    (
+        export tmp="$pool" pool_pid=none rounds=0
+        eval "$(sed -n '/^plain()/p; /^relay() {/,/^}/p' "$CLIENT")"
+        for name in wc sed grep tr cut awk head tail cat; do eval "$name() { echo $name >>\"$pool/starts\"; command $name \"\$@\"; }"; done
+        eval 'sleep() {
+            rounds=$((rounds + 1))
+            echo >>"$pool/rounds"
+            case "$rounds" in
+                4) printf "parts\n" >>"$pool/stderr" ;;
+                8) printf "google-pool: last\nboat-pool: not complete" >>"$pool/stderr" ;;
+            esac
+        }
+        kill() { [ "$*" = "-0 none" ] && [ "$rounds" -lt 8 ]; }'
+        relay
+    ) 2>"$pool/told"
+    check "relay-starts-nothing: control: it waited eight rounds" test "$(wc -l <"$pool/rounds")" -eq 8
+    check "relay-starts-nothing: each complete line of a pool once, one written in two parts and one written as the pool ended too" test "$(cat "$pool/told")" = $'boat-pool: first\nboat-pool: in two parts\ngoogle-pool: last'
+    check "relay-starts-nothing: two programs for each line told, none for a round without news" test "$(wc -l <"$pool/starts")" -eq 6
 }
 case_batch_named_second() {
     local -a args
@@ -1670,6 +1693,22 @@ case_left_out_setting() {
     rm "$account" "$used"
     check "left-out-setting: no file: off" left_out_says ""
 }
+lint_at_says() { (cd "$WT" && in_env env HOME="$CASE/moved" "$CLIENT_BASH" "$CLIENT" lint-at) >"$CASE/stdout" 2>"$CASE/err" && [ "$(cat "$CASE/stdout")" = "$1" ] && [ ! -s "$CASE/err" ]; }
+case_lint_at_setting() {
+    local on='{"policy":{"PREPUBLISH_LINT_AT":"my-mac.local"}}' value
+    local account="$CASE/home/.himmel/config.json" used="$CASE/moved/.himmel/config.json"
+    mkdir -p "$CASE/moved/.himmel"
+    echo "$on" | tee "$account" >"$used"
+    check "lint-at-setting: a machine in both files is named" lint_at_says my-mac.local
+    echo '{"policy":{}}' >"$account"
+    check "lint-at-setting: only in the file in use: off" lint_at_says ""
+    echo "$on" >"$account" && echo '{"policy":{"PREPUBLISH_LINT_AT":"other"}}' >"$used"
+    check "lint-at-setting: two different machines: off" lint_at_says ""
+    for value in -oProxyCommand=x 'mac other' 'mac;x' ''; do
+        printf '{"policy":{"PREPUBLISH_LINT_AT":"%s"}}\n' "$value" | tee "$account" >"$used"
+        check "lint-at-setting: '$value' is no machine: off" lint_at_says ""
+    done
+}
 tests_here_says() {
     (cd "$WT" && in_env env HOME="$CASE/moved" "$CLIENT_BASH" "$CLIENT" tests-here) >"$CASE/stdout" 2>"$CASE/err"
     rc=$?
@@ -2751,7 +2790,18 @@ case_next_machine() {
     check "next-machine: the lost one is named" grep -q '^google-pool: the connection to g1 was lost$' "$CASE/err"
     for _ in $(seq 600); do ! clean_machine "$M1" || [ -s "${M1%/*}/.offbox-uid" ] && clean_machine "$M1" && break; sleep 0.2; done
     check "next-machine: the lost one had begun" test -s "${M1%/*}/.offbox-uid"
+    clean_machine "$M1" || find "$M1/passwd" "$M1/users" "$M1"/kept-* "${M1%/*}/.offbox-unclean" -maxdepth 1 -size +0 2>/dev/null
     check "next-machine: the lost one cleans up by itself" clean_machine "$M1"
+}
+case_user_broken_off() {
+    real_places
+    no_boat
+    jobs_are ok
+    : >"$M1/break-user"
+    ask google
+    check "user-broken-off: a run that ends while its user is made doesn't count" rc_is 75
+    check "user-broken-off: the user had been made" test -s "$M1/numbers"
+    check "user-broken-off: the machine is clean" clean_machine "$M1"
 }
 case_shell_isolation() {
     real_places
@@ -3477,15 +3527,15 @@ case_real_boat_program() {
     give_home
 }
 
-STATION_CASES="raw-kept all-busy list-broken raw-kept-patched listed change-over left-out-no-start replay-job shipped-rows-are-sent recorded-session broken-logs start-refused test-variable-refused order code-against-log boat-hours
+STATION_CASES="relay-starts-nothing raw-kept all-busy list-broken raw-kept-patched listed change-over left-out-no-start replay-job shipped-rows-are-sent recorded-session broken-logs start-refused test-variable-refused order code-against-log boat-hours
 left-out-boat-only foreign-code deny-list left-out-answers result-argument-refused raw-key-named rows-are-sound suite-missing plain-script-sign stopped-early-signs js-logs commands-end log-too-large skips fast-record limit-cut late-loss
 boat-not-measured tests-here nothing-leaves off-is-silent batch-named-second env-does-not-enable symlinked-config-is-off login-in-origin branch-row-ignored fenced-quoted-name diff-fails place account-setting second-try
-left-out-setting"
+left-out-setting lint-at-setting"
 STATION_ALONE_CASES="real-account-setting"
 GUEST_CASES="plugin-packages-limit lint-job guest-limit vanishing-folder js-writes timed-jobs unclean-machine setup-git install-guest plugin-packages-guest plugin-packages js-again-limit left-repository js-wave-limit
 js-clean-limit js-wave-cut old-runner-cut js-setup-limit js-restore-limit next-machine plugin-packages-mark shell-look-limit plugin-packages-output programs-way mounted-places machine-tools js-claim machine-refused google-run red-jobs programs-apart programs-copy
 programs-links daily-batch cached-tool-changed shell-stop warm-other-worktree replay-machine edited-suite-stays stopped-early js-one-lane replay-own-box unlisted-stays audit-line interrupted boat-run own-lines js-setup
-js-setup-fails install-fails all-skipped shell-isolation replay-box programs-modes root-guest-refused plugin-packages-fail"
+js-setup-fails install-fails all-skipped shell-isolation replay-box programs-modes root-guest-refused plugin-packages-fail user-broken-off"
 ACCOUNT_CASES="real-machine-list real-boat-program real-home-kept"
 run_cases() {
     local c

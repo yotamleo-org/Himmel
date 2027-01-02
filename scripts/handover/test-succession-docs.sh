@@ -107,7 +107,7 @@ else
 fi
 contains 'a stranded worker keeps working' "$succ" 'keep working'
 contains 'a stranded worker still accepts halt and narrowing' "$succ" 'halt or narrowing'
-contains 'a stranded worker honours a GO only through the GO file' "$succ" 'GO file'
+contains 'a stranded worker merges nothing, whatever a message says' "$succ" 'A worker never merges'
 contains 'a stranded worker declines EXPANSION/REDIRECT rather than going silent' "$succ" 'decline'
 contains 'the preface says the severity is bounded: a stranded worker is not lost' "$succ" 'not lost'
 
@@ -242,7 +242,6 @@ absent 'Handing over step 4 does not say the successor always hands over a fresh
 absent 'Handing over step 4 does not tell a successor to add a token to a native line by hand' "$step4" 'by hand to a native'
 contains 'Handing over step 4: native and claudex workers are not rotated on a succession' "$(flat "$step4")" 'native and claudex workers are not rotated'
 contains 'Handing over step 4: a worker missing from Live state prints NOT-IN-LIVE-STATE' "$(flat "$step4")" "worker, \`NOT-IN-LIVE-STATE\` for one not in it: relay each **yourself**."
-contains 'Handing over step 4: the run itself sends a claudex worker its inbox relay' "$(flat "$step4")" 'claudex worker gets an inbox relay from the run itself'
 
 absent 'running-a-chief Handing over does not say the successor always hands over a fresh token' "$running" "$stale_rotate"
 contains 'running-a-chief Handing over: a relay with no fresh token is complete' "$(flat "$running")" 'a relay with none is complete'
@@ -252,7 +251,7 @@ contains 'running-a-chief Handing over: each native worker gets a printed SendMe
 contains 'running-a-chief Handing over: WAKE succession partial is the backstop' "$(flat "$running")" 'is the backstop for one that never quotes back'
 contains 'running-a-chief Handing over: native and claudex workers are not rotated on a succession' "$(flat "$running")" 'native and claudex workers are not rotated'
 contains 'running-a-chief Handing over: NOT-IN-LIVE-STATE needs a hand relay' "$(flat "$running")" "missing from Live state prints \`NOT-IN-LIVE-STATE\` unless a fresh token is owed to it: relay it by hand if it is live."
-contains 'running-a-chief Handing over: SKIPPED, UNRESOLVED and UNRESOLVED-LANE need a hand relay' "$(flat "$running")" "\`SKIPPED\`, \`UNRESOLVED\` and \`UNRESOLVED-LANE\` lines sent nothing: each needs a relay by hand."
+contains 'running-a-chief Handing over: SKIPPED, UNRESOLVED and UNRESOLVED-LANE need a hand relay' "$(flat "$running")" "\`SKIPPED\`, \`UNRESOLVED\` and \`UNRESOLVED-LANE\` lines sent nothing: each needs a relay by hand, but not a worker on claudex, openrouter or deepseek"
 
 absent 'handoff "How starts" does not tell the successor to rotate nonces' "$starts" "$stale_rotate"
 contains 'handoff "How starts": a relay MAY keep the worker token' "$(flat "$starts")" 'MAY keep'
@@ -334,7 +333,7 @@ contains 'waiter section: the succession wake is informational' "$waiter_doc" 'i
 # shellcheck disable=SC2016  # literal backticks in the needle, nothing to expand
 contains 'waiter section: the relay-on-live wake carries the RELAYED line' "$(flat "$waiter_doc")" '`RELAYED <n> of <m>`'
 # shellcheck disable=SC2016  # literal backticks in the needle, nothing to expand
-contains 'Handing over step 4: FAILED-INBOX and UNRESOLVED are relayed by hand too' "$(flat "$step4")" '`FAILED-INBOX` and `UNRESOLVED` too'
+contains 'Handing over step 4: UNRESOLVED and UNRESOLVED-LANE are relayed by hand too' "$(flat "$step4")" '`UNRESOLVED` and `UNRESOLVED-LANE` (lane unknown) too, a claudex, openrouter or deepseek worker needs none'
 before 'Handing over: the last relay precedes the wrap' "$(flat "$handing")" 'your last relay' 'Wrap at once'
 succ_start="$(flat "$(cat "$DOCS/handover/chief-sections/successor-start.md")")"
 contains 'successor-start: n below m alone names no worker' "$succ_start" 'n below m names nobody'
@@ -343,13 +342,12 @@ contains 'successor-start: a predecessor already gone leaves the token chain to 
 # shellcheck disable=SC2016  # literal backticks in the needle, nothing to expand
 contains 'Handing over step 4: the RELAYED message names each worker still unrelayed' "$(flat "$step4")" '`RELAYED <n> of <m>` naming any still unrelayed'
 # shellcheck disable=SC2016  # literal backticks in the needle, nothing to expand
-contains 'Handing over step 4: on relay-failed each undelivered worker gets a hand relay' "$(flat "$step4")" 'on `relay-failed`, any undelivered'
+contains 'Handing over step 4: on relay-failed each undelivered worker gets a hand relay' "$(flat "$step4")" 'on `relay-failed`, any other undelivered'
 # shellcheck disable=SC2016  # literal backticks in the needle, nothing to expand
-contains 'waiter section: on relay-failed every worker with no delivery line gets a hand relay' "$(flat "$waiter_doc")" 'On `relay-failed`, relay by hand every worker with no `SENDMESSAGE` or `SENT-INBOX` line'
+contains 'waiter section: on relay-failed every worker with no delivery line gets a hand relay' "$(flat "$waiter_doc")" 'On `relay-failed`, relay by hand every worker a message can reach that has no `SENDMESSAGE` line'
 # shellcheck disable=SC2016  # literal backticks in the needle, nothing to expand
-contains 'running-a-chief Handing over: on relay-failed every worker with no delivery line gets a hand relay' "$(flat "$running")" 'On `relay-failed`, relay by hand every worker with no `SENDMESSAGE` or `SENT-INBOX` line'
+contains 'running-a-chief Handing over: on relay-failed every worker with no delivery line gets a hand relay' "$(flat "$running")" 'On `relay-failed`, relay by hand every worker a message can reach that has no `SENDMESSAGE` line'
 # shellcheck disable=SC2016  # literal backticks in the needle, nothing to expand
-contains 'running-a-chief Handing over: a FAILED-INBOX line needs a hand relay' "$(flat "$running")" 'So does a `FAILED-INBOX` line'
 contains 'running-a-chief Handing over: the successor relays a worker RELAYED names as not relayed' "$(flat "$running")" 'the successor sends a worker you named as not relayed the token-chain form itself'
 contains 'running-a-chief Handing over: the outgoing chief waits for no LIVE' "$(flat "$running")" 'You wait for no LIVE'
 
@@ -397,7 +395,6 @@ contains 'running-a-chief: the chain rotates to the successor itself' "$r12" 'ro
 # shellcheck disable=SC2016  # literal backticks in the needle, nothing to expand
 contains 'running-a-chief: gen runs before any hand relay' "$r12" 'Before any hand relay, run `worker-token.sh gen <doc>`'
 recovery="$(flat "$(printf '%s\n' "$running" | awk '/^\*\*A refused quote\.\*\*/ { f = 1 } f && /^[[:space:]]*$/ { exit } f')")"
-contains 'running-a-chief recovery: learned from WAKE silent-go' "$recovery" 'WAKE silent-go'
 contains 'running-a-chief recovery: lists the candidates with tokens' "$recovery" 'worker-token.sh tokens <doc>'
 contains 'running-a-chief recovery: one probe per generation' "$recovery" 'LIVE — PROBE <g> ok'
 contains 'running-a-chief recovery: records the answer with set' "$recovery" 'worker-token.sh set <doc> <g>'
@@ -435,9 +432,6 @@ if [ -z "$handmint" ]; then pass 'recovery pages: no hand-minted token for a wor
 livestate="$(flat "$(cat "$DOCS/handover/chief-sections/live-state.md")")"
 # shellcheck disable=SC2016  # literal backticks in the needle, nothing to expand
 contains 'live-state: chief.sh next writes @record for a worker with a usable record' "$livestate" 'the nonce `@record` when `worker-token.sh gen <doc>` reads `state=ok`'
-gorule="$(flat "$(awk '/^\*\*Many green PRs at once/ { f = 1 } f && /^[[:space:]]*$/ { exit } f' "$DOCS/handover/chief-sections/merges.md")")"
-contains 'merges: the go-batch and auto-go token rule asks the record first' "$gorule" "first the token record's (\`worker-token.sh current <doc>\`)"
-before 'merges: the record comes before the span and the brief' "$gorule" 'worker-token.sh current' 'first backticked value'
 # shellcheck disable=SC2016  # literal backticks in the needle, nothing to expand
 contains 'preface: a probe quoting the current token is answered, any other ignored' "$(flat "$(cat "$PREFACE")")" 'A `PROBE <g>` quoting your token: bullet `LIVE — PROBE <g> ok`; else ignore.'
 

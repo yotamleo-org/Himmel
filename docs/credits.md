@@ -25,7 +25,6 @@ How used: installed from the pin, or vendored in-tree where the pin links a vend
 | builder-visual | https://github.com/BuilderIO/skills | BuilderIO | MIT | 19f45ceeab049e49a6689eee51ff1fe81959f018 |
 | cook | https://github.com/Leonxlnx/cook | Leonxlnx | MIT | b23cac6fd9439dfddcab61b14808e7bf72549b46 |
 | design-dna | https://github.com/zanwei/design-dna | zanwei | MIT | 593e39bc9e3652734653bd75544a333d7d43615e |
-| design-md | https://github.com/NousResearch/hermes-agent | Nous Research | MIT | v2026.9.24 |
 | diagram-design | https://github.com/cathrynlavery/diagram-design | cathrynlavery | MIT | d11bed3ec1e1da14d7c35999b493090a4f28f69a |
 | domain-modeling | https://github.com/mattpocock/skills | Matt Pocock (upstream) / yotamleo (vendor) | MIT | [Vendoring pin](../marketplace/plugins/domain-modeling/VENDORED.md) |
 | emilkowalski-skills | https://github.com/emilkowalski/skills | Emil Kowalski | MIT | 68bb9f8d35d914dc699e2e2e0540ab88d80f3717 |
@@ -34,7 +33,6 @@ How used: installed from the pin, or vendored in-tree where the pin links a vend
 | gsap-skills | https://github.com/greensock/gsap-skills | greensock | MIT | aed9cfd3277740755f6bfc1155c7aa645403b760 |
 | hallmark | https://github.com/Nutlope/hallmark | Nutlope | MIT | 04977e15f3dfd6ee4b74c887dac3eb52665d6c92 |
 | handover | https://github.com/yotamleo-org/Himmel/tree/main/marketplace/plugins/handover | yotamleo | MIT | In-tree |
-| hermes-artifact-design | https://github.com/NousResearch/hermes-agent | Nous Research | MIT | v2026.9.24 |
 | higgsfield-prompting | https://higgsfield.ai/creator-hub/help-center/getting-started/how-do-i-write-a-good-prompt | Higgsfield AI / yotamleo (guide) | MIT | In-tree |
 | higgsfield-skills | https://github.com/higgsfield-ai/skills | Higgsfield AI | MIT | 27000402070db19d958789d05b3b52b6f4718d7c |
 | himmel-guard | https://github.com/yotamleo-org/Himmel/tree/main/marketplace/plugins/himmel-guard | yotamleo | MIT | In-tree |
@@ -48,7 +46,6 @@ How used: installed from the pin, or vendored in-tree where the pin links a vend
 | obsidian-triage | https://github.com/yotamleo-org/Himmel/tree/main/marketplace/plugins/obsidian-triage | yotamleo | MIT | In-tree |
 | plannotator-effective-html | https://github.com/plannotator/effective-html | plannotator | MIT | f285e00857e393b07c3f7bdfddc811161c36d1ec |
 | platform-design-skills | https://github.com/ehmo/platform-design-skills | ehmo | MIT | 571fd52e2d9705253a73b8f919a424ff95ad5bbe |
-| popular-web-designs | https://github.com/NousResearch/hermes-agent | Nous Research | MIT | v2026.9.24 |
 | pstack | https://github.com/cursor/plugins/tree/main/pstack | Lauren Tan (upstream) / yotamleo (vendor) | MIT | [Vendoring pin](../marketplace/plugins/pstack/VENDORED.md) |
 | qmd | https://github.com/tobi/qmd | tobi (upstream) / yotamleo (fork) | MIT | [Fork pin](../scripts/lib/qmd-bin.sh) |
 | shadcn-mcp | https://github.com/shadcn-ui/ui | shadcn / yotamleo (wrapper) | MIT | [Runtime pin](../marketplace/plugins/shadcn-mcp/.mcp.json) |
@@ -70,7 +67,6 @@ How used: vendored, or fetched from the pin into a Gemini profile of T3 Code.
 | no-comments + comment-sicko | https://github.com/cursor/plugins/tree/main/pstack | Lauren Tan | MIT | 99743e9c151c8537cbbf1f98bb38f34ef3368453 |
 | remotion-create + remotion-render | https://github.com/remotion-dev/skills | Remotion | None declared; Remotion itself is under the Remotion License | 10b5cd071dbddba63e0cf14f651a0dea529eae53 |
 | technical-writing | https://github.com/cursor/plugins/tree/main/pstack | Lauren Tan | MIT | 99743e9c151c8537cbbf1f98bb38f34ef3368453 |
-| test-audit | https://github.com/openclaw/openclaw | OpenClaw Foundation | MIT | 1370643e394f956dfae2e42f43ee030b0072434b |
 | unslop | https://github.com/cursor/plugins/tree/main/pstack | Lauren Tan | MIT | 99743e9c151c8537cbbf1f98bb38f34ef3368453 |
 | writing-for-agents | https://github.com/mattpocock/skills | Matt Pocock | MIT | 49dd158d1076134a641b33efb035946536778336 |
 
@@ -83,23 +79,9 @@ source of truth for the shipped revision; no pin is invented for dormant forks.
 
 | Name | Source | Author | Licence | Pin / tracking | Role |
 |---|---|---|---|---|---|
-| yotamleo-org/caveman | https://github.com/JuliusBrussee/caveman | JuliusBrussee | Apache-2.0 | branch main; no pin site registered | upstream-contribution |
-| yotamleo-org/claude-hud | https://github.com/jarrodwatts/claude-hud | Jarrod Watts | MIT | branch main; [pin site](../scripts/upstreams.json) | vendored-source |
-| yotamleo-org/claude-obsidian | https://github.com/AgriciDaniel/claude-obsidian | AgriciDaniel | MIT | branch main; no pin site registered | dormant |
-| yotamleo-org/claude-squad | https://github.com/smtg-ai/claude-squad | smtg-ai | AGPL-3.0 | branch main; no pin site registered | dormant |
-| yotamleo-org/claude-statusline | https://github.com/nilbuild/claude-statusline | Kamran Ahmed | MIT | branch main; [pin site](../scripts/statusline/VENDORED.md) | dormant |
-| yotamleo-org/claude-video | https://github.com/bradautomates/claude-video | bradautomates | MIT | branch main; no pin site registered | dormant |
-| yotamleo-org/codex | https://github.com/openai/codex | OpenAI | Apache-2.0 | branch main; no pin site registered | dormant |
-| yotamleo-org/codex-plugin-cc | https://github.com/openai/codex-plugin-cc | OpenAI | Apache-2.0 | branch main; no pin site registered | upstream-contribution |
 | yotamleo-org/core | https://github.com/home-assistant/core | Home Assistant contributors | Apache-2.0 | branch dev; no pin site registered | upstream-contribution |
-| yotamleo-org/effective-html | https://github.com/plannotator/effective-html | plannotator | MIT | branch himmel-main; [pin site](../marketplace/.claude-plugin/marketplace.json) | runtime-dependency |
-| yotamleo-org/graphify | https://github.com/Graphify-Labs/graphify | Graphify-Labs | Apache-2.0 | branch himmel-main; no pin site registered | dormant |
-| yotamleo-org/hermes-agent | https://github.com/NousResearch/hermes-agent | NousResearch | MIT | branch main; no pin site registered | dormant |
-| yotamleo-org/home-assistant.io | https://github.com/home-assistant/home-assistant.io | Home Assistant contributors | CC-BY-NC-SA-4.0 | branch current; no pin site registered | upstream-contribution |
-| yotamleo-org/obsidian-second-brain | https://github.com/eugeniughelbur/obsidian-second-brain | eugeniughelbur | MIT | branch main; no pin site registered | dormant |
-| yotamleo-org/obsidian-skills | https://github.com/obsidianmd/obsidian-skills | Steph Ango | MIT | branch himmel-main; no pin site registered | dormant |
+| yotamleo-org/graphify | https://github.com/Graphify-Labs/graphify | Graphify-Labs | Apache-2.0 | branch himmel-main; no pin site registered | upstream-contribution |
 | yotamleo-org/qmd | https://github.com/tobi/qmd | Tobi Lütke | MIT | branch main; [pin site](../scripts/lib/qmd-bin.sh) | runtime-dependency |
-| yotamleo-org/twitter-cli | https://github.com/public-clis/twitter-cli | public-clis | Apache-2.0 | branch himmel-main; no pin site registered | dormant |
 
 ## Inspired by and borrowed passages
 
@@ -126,6 +108,8 @@ grants no permission to copy, and nothing was copied.
 | Keep the credit when taking over a PR, generated brief text (tstack modernize, takeover) | https://github.com/t3dotgg/tstack/tree/7de017b3fc9d50c03cf3ecb98fb71e0ca65a78bd | Theo Browne | MIT | inspired by | scripts/handover/chief-kit/gen-briefs.py |
 | Log-normal estimate model | https://erikbern.com/2019/04/15/why-software-projects-take-longer-than-you-think-a-statistical-model.html | Erik Bernhardsson | Not established | inspired by | marketplace/plugins/himmel-ops/skills/effort-assess/SKILL.md |
 | Review grading by the intended case and declining what the goal does not need (tstack sol-loop, babysit-pr) | https://github.com/t3dotgg/tstack/tree/7de017b3fc9d50c03cf3ecb98fb71e0ca65a78bd | Theo Browne | MIT | inspired by | .claude/commands/pr-check.md |
+| Spare status line (claude-statusline), with himmel's additions | https://github.com/nilbuild/claude-statusline | Kamran Ahmed | MIT | vendored | scripts/statusline/VENDORED.md |
+| Status line renderer (claude-hud), with himmel's additions | https://github.com/jarrodwatts/claude-hud | Jarrod Watts | MIT | vendored | marketplace/plugins/claude-hud/VENDORED.md |
 | The /read-link command's UX, from /x-read in obsidian-second-brain | https://github.com/eugeniughelbur/obsidian-second-brain | Eugeniu Ghelbur | MIT | inspired by | marketplace/plugins/obsidian-triage/commands/read-link.md |
 
 ## Licences and regeneration

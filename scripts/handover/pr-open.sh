@@ -162,8 +162,9 @@ else
     echo 'humanizer: optional deterministic humanizer-facts.py --normalize ORIGINAL CANDIDATE; skip keeps original, --humanized-body FILE checks a candidate; no model rewrite' >&2
 fi
 
+project_mode_dropped >&2
 if ! forge=$(forge_detect 2>/dev/null); then
-    echo "pr-open: cannot determine forge (need a github.com or bitbucket.org origin) — skipping (best-effort)" >&2
+    echo "pr-open: cannot determine forge (need a github.com origin) — skipping (best-effort)" >&2
     exit 0
 fi
 

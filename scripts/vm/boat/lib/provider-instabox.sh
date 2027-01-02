@@ -39,10 +39,13 @@ instabox_start() {
     shift 4
     [ "$#" -gt 0 ] || set -- --snapshot "$snapshot" --delete-after "$((TIMEOUT + 900))s"
     instabox_room "$org" "$config" || return 1
+    [ -z "${MODEL_KEY:-}" ] || INSTA_CLI_SECS=60 instabox_cli secrets ls --org "$org" --json </dev/null |
+        jq -e --arg n "$MODEL_KEY" '[.items[] | select(.name == $n)] | length == 1 and .[0].delivery == "proxy" and .[0].hosts == ["openrouter.ai"]' >/dev/null 2>&1 ||
+        { log "instabox refused: the secret $MODEL_KEY is missing, or is not a proxy secret limited to openrouter.ai"; return 1; }
     now
     printf '%s\n' "$NOW" >"$SCRATCH/began"
     INSTA_CLI_SECS=60 instabox_cli create --name "$machine" --org "$org" "$@" \
-        --auto-suspend 0 --no-vault --secrets none --fail-fast --no-wait --json </dev/null >"$SCRATCH/created" || {
+        --auto-suspend 0 --no-vault --secrets "${MODEL_KEY:-none}" --fail-fast --no-wait --json </dev/null >"$SCRATCH/created" || {
         if jq -e '.error.code == "rate_limited"' "$SCRATCH/created" >/dev/null 2>&1 &&
             INSTA_CLI_SECS=60 instabox_cli ls --json </dev/null |
             jq -es --arg n "$machine" 'length == 1 and (.[0] | type == "array" and all(.[]; (.name | type) == "string" and .name != $n))' >/dev/null 2>&1; then
@@ -60,10 +63,40 @@ instabox_start() {
     }
 }
 
+instabox_mac_set() {
+    rented=$(jq -ce '.vm.rentedMac | select((.snapshot | type == "string" and test("^[A-Za-z0-9][A-Za-z0-9_-]*$"))
+        and (.minutesPerDay | type == "number" and . >= 1 and . == floor))' "$HOME/.himmel/config.json") ||
+        { log "instabox refused: no Mac is rented without snapshot and minutesPerDay in vm.rentedMac of your settings"; return 1; }
+    [[ "$(instabox_cli create --help </dev/null)" == *--per-minute* ]] ||
+        { log "instabox refused: the installed instabox program cannot rent a Mac by the minute; run: instabox update"; return 1; }
+}
+
+instabox_start_mac() {
+    local machine="$1" org="$2" snapshot="$3" config="$4" most=$(((TIMEOUT + 239) / 60)) starts="$POOL_ROOT/mac-starts.jsonl" used limit rc
+    limit=$(jq .minutesPerDay <<<"$rented") || return 1
+    now
+    if ! touch "$starts" "$POOL_ROOT/uses.jsonl" || ! used=$(jq -n --argjson now "$NOW" --slurpfile starts "$starts" --slurpfile uses "$POOL_ROOT/uses.jsonl" '
+            ($uses | map({key: .machine, value: .minutes}) | from_entries) as $ended
+            | [$starts[] | select(.at > $now - 86400) | $ended[.machine] // .most] | add // 0 | ceil'); then
+        log "instabox refused: the Mac minutes of the last 24 hours cannot be read"
+        return 1
+    fi
+    [ $((used + most)) -le "$limit" ] ||
+        { log "instabox refused: $used of $limit Mac minutes are used in the last 24 hours, and this run may take $most"; return 1; }
+    instabox_start "$machine" "$org" "" "$config" --snapshot "$snapshot" --per-minute --max-run-minutes "$most" --delete-after "$((most + 5))m"
+    rc=$?
+    if [ "$rc" = 2 ] && jq -e '.error.code == "no_capacity"' "$SCRATCH/created" >/dev/null 2>&1; then
+        log "instabox refused: no Mac is free there now"
+        rc=1
+    fi
+    [ "$rc" = 1 ] || jq -cn --arg machine "$machine" --argjson at "$NOW" --argjson most "$most" '{$machine, $at, $most}' >>"$starts"
+    return "$rc"
+}
+
 instabox_runs() {
     local answer last
     now
-    last=$((NOW + 30))
+    last=$((NOW + (MAC ? 300 : 30)))
     until answer=$(INSTA_CLI_SECS=300 instabox_cli wait "$INSTA_ID" --json </dev/null); do
         now
         [ "$NOW" -lt "$last" ] || return 1
@@ -80,7 +113,7 @@ instabox_stop() {
         now
         if [ "$NOW" -ge "$last" ] || ! jq -e '.error.code == "operation_conflict"' <<<"$answer" >/dev/null 2>&1; then
             log "cannot delete $INSTA_ID; server expiry still applies"
-            return
+            return 1
         fi
         pause 2
     done
@@ -122,7 +155,7 @@ instabox_run() {
     local dest="$1" job answer rc cut truncated=false
     shift
     job=$(instabox_cli exec "$INSTA_ID" --background --json --cwd "$dest" -- sh -c \
-        'exec "$@" >../stdout 2>../stderr' sh "$@" </dev/null | jq -er '.jobId | strings | select(test("^[A-Za-z0-9_-]+$"))') || return 125
+        'mkdir -p ../scratch && TMPDIR="$(cd ../scratch && pwd)" && export TMPDIR && exec "$@" >../stdout 2>../stderr || exit 125' sh "$@" </dev/null | jq -er '.jobId | strings | select(test("^[A-Za-z0-9_-]+$"))') || return 125
     answer=$(INSTA_LONG_SECS=$((TIMEOUT + 60)) instabox_cli jobs wait "$INSTA_ID" "$job" --timeout "${TIMEOUT}s" --json </dev/null)
     rc=$?
     [ "$rc" != 124 ] || jq -e --arg job "$job" '.jobId == $job and .exitCode == 124' <<<"$answer" >/dev/null || return 124
@@ -133,7 +166,7 @@ cd "$1/.." && for f in stdout stderr; do
 done
 CUT
     ) || return 125
-    [[ "$cut" != *cut:* ]] || { truncated=true; log "output cut to the last 16 MiB"; }
+    [[ "$cut" != *cut:* ]] || { truncated=true; : >"$SCRATCH/cut"; log "output cut to the last 16 MiB"; }
     instabox_cli pull "$INSTA_ID" "$dest/../stdout" "$SCRATCH/stdout" </dev/null >/dev/null &&
         instabox_cli pull "$INSTA_ID" "$dest/../stderr" "$SCRATCH/stderr" </dev/null >/dev/null || return 125
     if [ -n "$PAYLOAD" ]; then

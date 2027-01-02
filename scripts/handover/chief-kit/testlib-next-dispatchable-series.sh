@@ -22,10 +22,10 @@ for fixture_tsv in "$PRS_TSV" "$MERGED_TSV"; do
 done
 fixture_mirror="$WORK/jira-mirror/$KP"
 REAL_HOME=$2
-fails=$3
-M=$4
-M5=$5
-WORKER=$6
+fails=0
+M=$3
+M5=$4
+S1FAM=$5
 # shellcheck source=scripts/handover/chief-kit/testlib-next-dispatchable-fixtures.sh
 . "$HERE/testlib-next-dispatchable-fixtures.sh" || exit 1
 
@@ -111,8 +111,6 @@ mk HIMMEL-851 "To Do" High '[]' '["v1.0.1"]' '[]' "wants app.js" "$APP"
 mk HIMMEL-852 "To Do" High '[]' '["v1.0.1"]' '[]' "wants app.js and an open PR file" "Edit scripts/config-ui/app.js and scripts/lib/pr-held.sh."
 mk HIMMEL-853 "To Do" High '[]' '["v1.0.1"]' '[]' "free ticket" "Edit scripts/lib/free-s.sh."
 SM="$M"
-mkdoc "$WORK/HIMMEL-790-N5-series.md" 2 ""
-mkfleet "$WORK/fleet-s.json" "N5:$WORK/HIMMEL-790-N5-series.md"
 st="$(runs "$SM" 1 --workers-from "$WORK/fleet-s.json" --why)"
 has "(8349) a candidate colliding only with a live series worker is STACKABLE" "$st" "STACKABLE HIMMEL-851 $WORK/HIMMEL-790-N5-series.md"
 lacks "(8349) a STACKABLE candidate has no dispatch row" "$st" "LOCAL${TAB}HIMMEL-851${TAB}"
@@ -467,7 +465,6 @@ fam2="$(NEXT_DISPATCH_JIRA_CMD="$WORK/jira-live" LIVE_STATUS="In Progress" runl 
 has "(8529) a sub-task a live worker names still gives its family row (a held file no longer filters it)" "$fam2" "SERIES FAMILY docs/handover HIMMEL-870,HIMMEL-871"
 
 PM_STATE="$WORK/pm"; mkdir -p "$PM_STATE/workers"
-export PR_BODY_DIR="$WORK/prbody"; mkdir -p "$PR_BODY_DIR"
 printf 'Slice one.\n\nRemaining: slice two and the {brace} reader\n' > "$PR_BODY_DIR/5001"
 printf 'Slice one, no tail.\n' > "$PR_BODY_DIR/5002"
 printf 'Remaining: the other half\n' > "$PR_BODY_DIR/5003"
@@ -716,139 +713,7 @@ NEXT_DISPATCH_GIT_DIR="$PMO" NEXT_DISPATCH_MAIN_REF=main NEXT_DISPATCH_MIRROR="$
 pmo=$RESULT_OUT
 lacks "a ref last updated before the 14-day window withholds a candidate with no match (it cannot show absence)" "$pmo" "LOCAL	HIMMEL-82"
 
-CG="$WORK/cg"; mkdir -p "$CG/core" "$CG/spec"
-mkdir -p "$WORK/cg-stub"
-cat > "$WORK/cg-stub/index.js" <<'EOF'
-const fs = require('fs');
-const a = process.argv.slice(2);
-const dir = process.env.CG;
-fs.appendFileSync(dir + '/calls.log', a.join(' ') + ' (cwd ' + process.cwd() + ')\n');
-let mode = '';
-try { mode = fs.readFileSync(dir + '/mode', 'utf8').trim(); } catch (e) { /* no mode: answer normally */ }
-const opt = (n) => { const i = a.indexOf(n); return i < 0 ? null : a[i + 1]; };
-const line = (sub, k) => { try { return fs.readFileSync(dir + '/' + sub + '/' + k, 'utf8').trim(); } catch (e) { return ''; } };
-if (a[0] === 'release' && a[1] === 'core-check') {
-  if (mode === 'exit3') { console.error('boom'); process.exit(3); }
-  if (mode === 'junk') { console.log('this is not a verdict'); process.exit(0); }
-  for (const k of a.slice(a.indexOf('--key') + 1)) console.log(line('core', k) || 'NOT-CORE ' + k);
-} else if (a[0] === 'release' && a[1] === 'spec-check') {
-  if (mode === 'spec3') { console.error('boom'); process.exit(3); }
-  let bad = 0;
-  for (const k of a.slice(a.indexOf('--mirror') + 2)) { const l = line('spec', k); if (!l.startsWith('SPEC ok')) bad = 1; console.log(l || 'NO-SPEC ' + k); }
-  process.exit(bad);
-} else { console.error('stub jira: unknown command ' + a.join(' ')); process.exit(2); }
-EOF
-export CG
-newmir cg
-for n in 901 902 903 904 905 906; do mk "HIMMEL-$n" "To Do" High '[]' '["v1.0.1"]' '[]' "cg $n" "Edit scripts/lib/cg$n.sh please."; done
-printf 'CORE HIMMEL-901 label core\n' > "$CG/core/HIMMEL-901"; printf 'NO-SPEC HIMMEL-901\n' > "$CG/spec/HIMMEL-901"
-printf 'CORE HIMMEL-902 label core\n' > "$CG/core/HIMMEL-902"; printf 'SPEC-STALE HIMMEL-902 core paths changed since the spec\n' > "$CG/spec/HIMMEL-902"
-printf 'CORE HIMMEL-903 label core\n' > "$CG/core/HIMMEL-903"; printf 'SPEC ok HIMMEL-903 specs/designs/x.md abc123\n' > "$CG/spec/HIMMEL-903"
-printf 'BYPASS HIMMEL-904 bug a Bug is not gated\n' > "$CG/core/HIMMEL-904"
-printf 'UNKNOWN HIMMEL-906\n' > "$CG/core/HIMMEL-906"
-CGM="$M"
-cg="$(runcg "$CGM")"
-has "(8591) a core To Do ticket with no signed spec prints DESIGN <KEY> NO-SPEC" "$cg" "DESIGN${TAB}HIMMEL-901${TAB}NO-SPEC${TAB}High${TAB}v1.0.1${TAB}cg 901${TAB}files=scripts/lib/cg901.sh"
-has "(8591) a SPEC-STALE answer prints DESIGN <KEY> SPEC-STALE" "$cg" "DESIGN${TAB}HIMMEL-902${TAB}SPEC-STALE${TAB}"
-lacks "(8591) a core ticket with a signed spec prints no DESIGN row" "$cg" "DESIGN${TAB}HIMMEL-903"
-has "(8591) a core ticket with a signed spec lists as a normal row" "$cg" "LOCAL${TAB}HIMMEL-903${TAB}"
-lacks "(8591) a BYPASS key prints no DESIGN row" "$cg" "DESIGN${TAB}HIMMEL-904"
-has "(8591) a BYPASS key lists as a normal row" "$cg" "LOCAL${TAB}HIMMEL-904${TAB}"
-lacks "(8591) a NOT-CORE key prints no DESIGN row" "$cg" "DESIGN${TAB}HIMMEL-905"
-has "(8591) a NOT-CORE key lists as a normal row" "$cg" "LOCAL${TAB}HIMMEL-905${TAB}"
-lacks "(8591) a ticket with a DESIGN row is not also a dispatch row (no-spec)" "$cg" "LOCAL${TAB}HIMMEL-901"
-lacks "(8591) a ticket with a DESIGN row is not also a dispatch row (stale)" "$cg" "LOCAL${TAB}HIMMEL-902"
-lacks "(8591) an UNKNOWN key is never listed" "$cg" "HIMMEL-906${TAB}"
-cgw="$(runcg "$CGM" --why)"
-has "(8591) an UNKNOWN key is withheld with the core-unknown drop" "$cgw" "# drop HIMMEL-906 core-unknown"
-[ "$(grep -c 'release core-check' "$CG/calls.log")" -ge 1 ] && pass "(8591) the CLI was asked core-check" || fail "(8591) core-check was never called"
-has "(8591) core-check is not told --docs-only" "$(cat "$CG/calls.log")" "release core-check --paths"
-lacks "(8591) core-check is not told --docs-only (flag absent)" "$(cat "$CG/calls.log")" "--docs-only"
-has "(8591) spec-check asks the core keys only" "$(grep 'release spec-check' "$CG/calls.log")" "HIMMEL-901"
-lacks "(8591) spec-check is not asked about a NOT-CORE key" "$(grep 'release spec-check' "$CG/calls.log")" "HIMMEL-905"
-has "(8591) the CLI runs from its own checkout" "$(cat "$CG/calls.log")" "(cwd $(cd "$WORK/cg-stub" && pwd -P))"
-cgt="$(runcg "$CGM" --top 1)"
-[ "$(printf '%s\n' "$cgt" | grep -c "^DESIGN")" = 1 ] && [ "$(printf '%s\n' "$cgt" | grep -c "^LOCAL")" = 0 ] && pass "(8591) a DESIGN row takes a --top slot" || fail "(8591) --top 1 should print exactly the DESIGN row: $cgt"
-mk HIMMEL-907 "To Do" Medium '[]' '["v1.0.1"]' '[]' "shares the DESIGN ticket's file" "Edit scripts/lib/cg901.sh please."
-cgh="$(runcg "$CGM")"
-has "(8591) a DESIGN row holds no files against another candidate" "$cgh" "LOCAL${TAB}HIMMEL-907${TAB}"
-rm -f "$CGM/HIMMEL-907.md"
-
-mk HIMMEL-9640 "To Do" High '[]' '["v1.0.1"]' '[]' "cg 9640" "Edit scripts/lib/cg9640.sh please."
-sed "s/ACME-/$KP-/g" "$HERE/../../jira/src/release/fixtures/bypass-needs-spec.line" > "$CG/core/$KP-9640"
-cgn="$(runcg "$CGM")"
-has "(9564) a BYPASS-NEEDS-SPEC answer prints a DESIGN row and keeps the list" "$cgn" "DESIGN${TAB}HIMMEL-9640${TAB}BYPASS-NEEDS-SPEC${TAB}"
-has "(9564) ... the fixture's other To Do rows still print, HIMMEL-903 among them" "$cgn" "LOCAL${TAB}HIMMEL-903${TAB}"
-lacks "(9564) ... the key is not also a dispatch row" "$cgn" "LOCAL${TAB}HIMMEL-9640"
-lacks "(9564) ... no CORE-CHECK-FAILED header" "$cgn" "CORE-CHECK-FAILED"
-rm -f "$CGM/HIMMEL-9640.md" "$CG/core/HIMMEL-9640"
-
-mk HIMMEL-908 "To Do" High '[]' '["v1.0.1"]' '[]' "cg 908" "Edit scripts/lib/cg908.sh please."
-mk HIMMEL-909 "To Do" High '[]' '["v1.0.1"]' '[]' "cg 909" "Edit scripts/lib/cg909.sh please."
-printf 'CORE HIMMEL-908 label core\n' > "$CG/core/HIMMEL-908"; printf 'SPEC-NEEDS-OPERATOR HIMMEL-908 /state/specs/HIMMEL-908-spec.md C-R1-908 O-M1-908\n' > "$CG/spec/HIMMEL-908"
-printf 'CORE HIMMEL-909 label core\n' > "$CG/core/HIMMEL-909"; printf 'SPEC-SIGNER-UNKNOWN HIMMEL-909 C-R1-909 release v1.1.3 chain unreadable\n' > "$CG/spec/HIMMEL-909"
-cgs="$(ND_WHY=1 runcg "$CGM" --why)"
-has "a SPEC-NEEDS-OPERATOR key prints the # drop line naming the governing record" "$cgs" "# drop HIMMEL-908 spec-needs-operator O-M1-908"
-lacks "a SPEC-NEEDS-OPERATOR key prints no DESIGN, LOCAL, LOCAL?, RESUME or SERIES row" "$cgs" "$KP-908${TAB}"
-has "a SPEC-SIGNER-UNKNOWN key prints the # drop line naming the why" "$cgs" "# drop HIMMEL-909 spec-signer-unknown release v1.1.3 chain unreadable"
-lacks "a SPEC-SIGNER-UNKNOWN key prints no row of any kind" "$cgs" "HIMMEL-909${TAB}"
-lacks "the new spec-check verbs are no CORE-CHECK-FAILED" "$cgs" "CORE-CHECK-FAILED"
-has "the other To Do rows still print beside the dropped keys" "$cgs" "LOCAL${TAB}HIMMEL-903${TAB}"
-cgst="$(runcg "$CGM" --top 2)"
-[ "$(printf '%s\n' "$cgst" | grep -c "^DESIGN")" = 2 ] && pass "a dropped SPEC-NEEDS-OPERATOR or SPEC-SIGNER-UNKNOWN key takes no --top slot" || fail "--top 2 should print the two DESIGN rows: $cgst"
-for sk in 908 909; do
-    case "$sk" in
-        908) what="naming the governing record"; exp="needs the operator's own signature (O-M1-908)" ;;
-        *) what="with signer records unreadable and the why"; exp='signer records unreadable: release v1.1.3 chain unreadable' ;;
-    esac
-    has "--why-ticket on the $sk key prints GATE core-no-spec $what" "$(runcg "$CGM" --why-ticket "HIMMEL-$sk")" "GATE HIMMEL-$sk core-no-spec: $exp"
-done
-rm -f "$CGM/HIMMEL-908.md" "$CGM/HIMMEL-909.md" "$CG/core/HIMMEL-908" "$CG/core/HIMMEL-909" "$CG/spec/HIMMEL-908" "$CG/spec/HIMMEL-909"
-
-mk HIMMEL-9477 "To Do" High '[]' '["v1.0.1"]' '[]' "cg 9477" "Edit scripts/lib/cg9477.sh please."
-printf 'CORE HIMMEL-9477 label core\n' > "$CG/core/HIMMEL-9477"
-n=0
-while IFS=$'\t' read -r want line; do
-    n=$((n + 1)); printf '%s\n' "$line" > "$CG/spec/HIMMEL-9477"
-    o="$(ND_WHY=1 runcg "$CGM" --why)"
-    case "$want" in
-        none) exp='# WARN CORE-CHECK-FAILED spec-check printed no parseable line for HIMMEL-9477' ;;
-        'SPEC ok '*) exp="LOCAL${TAB}HIMMEL-9477${TAB}" ;;
-        SPEC-STALE\ *|NO-SPEC\ *) exp="DESIGN${TAB}HIMMEL-9477${TAB}${want%% *}${TAB}" ;;
-        SPEC-NEEDS-OPERATOR\ *) exp="# drop HIMMEL-9477 spec-needs-operator ${want#* governing=}" ;;
-        SPEC-SIGNER-UNKNOWN\ *) exp="# drop HIMMEL-9477 spec-signer-unknown ${want#* why=}" ;;
-        *) exp="no such answer: $want" ;;
-    esac
-    has "fixture line $n parses to its answer: $want" "$o" "$exp"
-done < <(sed "s/@@KP@@/$KP/g" "$HERE/fixtures/spec-check-lines.txt")
-[ "$n" -ge 11 ] && pass "every line of fixtures/spec-check-lines.txt parses to its expected answer, the spaced path included; a cut line is no answer ($n lines)" \
-    || fail "the fixture held $n lines, want at least 11"
-rm -f "$CGM/HIMMEL-9477.md" "$CG/core/HIMMEL-9477" "$CG/spec/HIMMEL-9477"
-
-for how in missing exit3 junk spec3; do
-    : > "$CG/calls.log"; rm -f "$CG/mode"
-    cg_cli="$WORK/cg-stub/index.js"
-    case "$how" in
-        missing) cg_cli="$WORK/no-such-cli.js" ;;
-        *) printf '%s\n' "$how" > "$CG/mode" ;;
-    esac
-    cgf="$(runcg_with_cli "$cg_cli" "$CGM")" || exit 1
-    has "(8591) a CLI that cannot run ($how) prints CORE-CHECK-FAILED" "$cgf" "# WARN CORE-CHECK-FAILED"
-    [ "$(printf '%s\n' "$cgf" | grep -c "CORE-CHECK-FAILED")" = 1 ] && pass "(8591) ($how) exactly one CORE-CHECK-FAILED header" || fail "(8591) ($how) CORE-CHECK-FAILED header count is not 1"
-    lacks "(8591) a CLI that cannot run ($how) lists no To Do row" "$cgf" "LOCAL${TAB}HIMMEL-905"
-    lacks "(8591) a CLI that cannot run ($how) prints no DESIGN row" "$cgf" "DESIGN${TAB}"
-    lacks "(8591) a CLI that cannot run ($how) lists no normal row at all" "$cgf" "LOCAL${TAB}"
-done
-rm -f "$CG/mode"
-
-: > "$CG/calls.log"
-runcg "$CGM" --resume-only > /dev/null
-[ ! -s "$CG/calls.log" ] && pass "(8591) --resume-only never calls the CLI" || fail "(8591) --resume-only called the CLI: $(cat "$CG/calls.log")"
-
-# shellcheck source=scripts/handover/chief-kit/tests/permanent-core-gate.sh
-. "$HERE/tests/permanent-core-gate.sh" || exit 1
-check_permanent_core_gate "$CGM" || exit 1
-
+without_age() { sed -E 's/^# source mirror_age_min=-?[0-9]+$/# source mirror_age_min=N/' <<< "$1"; }
 RG_DOC="$WORK/HIMMEL-9500-N9500-resume-RESUME.md"
 printf '# resume doc\n\n## Results\n- 10:00 LIVE - go\n' > "$RG_DOC"
 printf '{"schema":1,"workers":[{"doc":"%s","label":"N9500"}]}\n' "$RG_DOC" > "$WORK/fleet-rg.json"
@@ -1290,11 +1155,11 @@ searches HIMMEL-9602; n_s9602="$SEARCHED"
 [ "$n_s9602" = 1 ] && pass "9438: the ticket not on local main is searched once" || fail "9438: the ticket not on local main is searched once (got $n_s9602)"
 has "9438: a ticket named only in another commit's body is not called merged by it" "$loc9" "RESUME	HIMMEL-9603"
 gh9="$(run9 "$WORK/no-such-git" main "$WORK/merged9.tsv")"
-printf '%s\n' "$loc9" > "$WORK/loc9.out"; printf '%s\n' "$gh9" > "$WORK/gh9.out"
+without_age "$loc9" > "$WORK/loc9.out"; without_age "$gh9" > "$WORK/gh9.out"
 cmp -s "$WORK/loc9.out" "$WORK/gh9.out" && pass "9438: output with local git is byte-identical to the GitHub-only output" || fail "9438: output with local git is byte-identical to the GitHub-only output"
 printf '4300\tfix(x): [HIMMEL-9602] altered\tfix/himmel-9602-m\n' > "$WORK/merged9-alt.tsv"
 alt9="$(run9 "$WORK/no-such-git" main "$WORK/merged9-alt.tsv")" || exit 1
-printf '%s\n' "$alt9" > "$WORK/alt9.out" || exit 1
+without_age "$alt9" > "$WORK/alt9.out" || exit 1
 cmp_rc=0
 cmp -s "$WORK/loc9.out" "$WORK/alt9.out" || cmp_rc=$?
 case "$cmp_rc" in
@@ -1310,7 +1175,6 @@ lacks "9438: an unknown merge is not called merged" "$unk9" "MERGED-NOT-CLOSED"
 lacks "9438: an unknown merge is not dispatched on a guess" "$unk9" "RESUME	HIMMEL-960"
 
 PM9="$WORK/pm9438"; mkdir -p "$PM9/workers"
-export PR_BODY_DIR="$WORK/prbody"; mkdir -p "$PR_BODY_DIR"
 printf 'Slice.\n\nRemaining: the second half in scripts/lib/g3.sh\n' > "$PR_BODY_DIR/9611"
 printf 'Slice, no tail.\n' > "$PR_BODY_DIR/9612"
 M9B="$WORK/m9438b/HIMMEL"; mkdir -p "$M9B"
@@ -1332,7 +1196,7 @@ CACHE9="$WORK/body-cache9438.json"; rm -f "$CACHE9"; : > "$GH_ARGS"
 b1="$(run9b "$CACHE9" X=1)" || exit 1
 b2="$(run9b "$CACHE9" X=1)" || exit 1
 has "9438: a partial merge with a remainder is a RESUME row" "$b1" "RESUME	HIMMEL-9611"
-printf '%s\n' "$b1" > "$WORK/b1.out"; printf '%s\n' "$b2" > "$WORK/b2.out"
+without_age "$b1" > "$WORK/b1.out"; without_age "$b2" > "$WORK/b2.out"
 cmp -s "$WORK/b1.out" "$WORK/b2.out" && pass "9438: the second run's output is byte-identical to the first" || fail "9438: the second run's output is byte-identical to the first"
 check_views "9438: a merged PR body with a remainder is read once over two runs" 9611 1
 check_views "9438: a body with no remainder is never cached (read on both runs)" 9612 2
@@ -1404,13 +1268,6 @@ has "S1: an unreadable PR files read still lists the To Do rows" "$s1u_out" "HIM
 has "S1: an unreadable PR files read still lists the RESUME row" "$s1u_out" "RESUME	HIMMEL-9701"
 has "S1: an unreadable PR files read prints overlap unknown for that PR" "$s1u_out" "# overlap unknown for PR 5002"
 lacks "S1: an unreadable PR files read does not mark every open PR unknown" "$s1u_out" "open PRs unknown"
-cat > "$WORK/holds-log.py" <<'EOF'
-import os, runpy, sys
-with open(os.environ['HOLDS_LOG'], 'a') as f:
-    f.write(sys.argv[1] + '\n')
-sys.argv = [os.environ['STUB_REAL_HOLDS']] + sys.argv[1:]
-runpy.run_path(os.environ['STUB_REAL_HOLDS'], run_name='__main__')
-EOF
 S1P="$WORK/s1p"; mkdir -p "$S1P"
 printf '5301\tfix(x): three\tfix/three\n' > "$S1P/prs.tsv"
 printf 'scripts/s1/pr-three.sh\n' > "$S1P/files-5301"
@@ -1420,17 +1277,11 @@ has "S1: control: the holds.py shim ran (parse of the live worker's doc)" "$(cat
 lacks "S1: the dispatcher calls no holds.py sync-prs" "$(cat "$HOLDS_LOG")" "sync-prs"
 lacks "S1: the dispatcher calls no holds.py gc" "$(cat "$HOLDS_LOG")" "gc"
 lacks "S1: the dispatcher calls no holds.py read" "$(cat "$HOLDS_LOG")" "read"
-printf '# live\nno scope named here\n' > "$WORK/HIMMEL-795-N10-noscope.md"
-mkfleet "$WORK/fleet-s10.json" "N5:$WORK/HIMMEL-790-N5-series.md" "N10:$WORK/HIMMEL-795-N10-noscope.md"
 sk="$(runs "$SM" 1 --workers-from "$WORK/fleet-s10.json" --why)"
 has "S1: a scope-less live worker no longer removes the STACKABLE note" "$sk" "STACKABLE HIMMEL-851 $WORK/HIMMEL-790-N5-series.md"
 has "S1: and the scope-less worker is named overlap unknown" "$sk" "# overlap unknown for live worker N10"
 has "S1: the header still says live workers unknown (tick reads it)" "$sk" "live workers unknown"
-newmir s1fam
-mk HIMMEL-870 "To Do" High '[]' '["v1.0.1"]' '[]' "a sub-task in docs/handover" "Edit docs/handover/fa-85.md."
-mk HIMMEL-871 "To Do" High '[]' '["v1.0.1"]' '[]' "another sub-task in docs/handover" "Edit docs/handover/sub/fb-85.md."
-for k in 870 871; do retype "$M/HIMMEL-$k.md" "Sub-task"; reparent "$M/HIMMEL-$k.md" HIMMEL-860; done
-S1FAM="$M"
+M="$S1FAM"
 sf1="$(runs "$S1FAM" 1 --workers-from "$WORK/fleet-s10.json" --why)"
 has "S1: a scope-less live worker no longer removes the SERIES FAMILY row" "$sf1" "SERIES FAMILY docs/handover HIMMEL-870,HIMMEL-871"
 has "S1: the family run names the scope-less worker overlap unknown" "$sf1" "# overlap unknown for live worker N10"
@@ -1478,5 +1329,13 @@ printf '5201\tfix(x): [HIMMEL-9710] a change from outside\tfork/q8\ttrue\t%s\n' 
 NEXT_DISPATCH_NOW="$S1NOW" DD_DIR="$S1Q" NEXT_DISPATCH_MIRROR="$S1QM" NEXT_DISPATCH_GH_CMD="$WORK/gh-dd" NEXT_DISPATCH_JIRA_CMD="$MIRROR_JIRA" require_ok q8_dis bash "$SUT" --top 20 --dispositions || exit 1
 q8_dis=$RESULT_OUT
 has "10378 X4: the disposition line carries the idle days" "$q8_dis" "# disposition HIMMEL-9710 owned by open PR 5201 (idle 8d)"
+M="$S1QM"; mk "$KP-9711" "To Do" High '[]' '["v1.0.1"]' '[]' "a write path outside" "Writes: scripts/../../other/a.sh"; M="$M_SAVE"
+q8_out="$(q8run true 8)"
+has "a write path outside the repository is held back with its reason" "$q8_out" "# drop $KP-9711 writes outside the repository: scripts/../../other/a.sh"
+lacks "and the ticket is not listed" "$q8_out" "LOCAL	$KP-9711"
+q8_why="$(NEXT_DISPATCH_NOW="$S1NOW" DD_DIR="$S1Q" NEXT_DISPATCH_MIRROR="$S1QM" NEXT_DISPATCH_GH_CMD="$WORK/gh-dd" NEXT_DISPATCH_JIRA_CMD="$MIRROR_JIRA" bash "$SUT" --why-ticket "$KP-9711" 2>&1)"
+has "and --why-ticket names the same reason" "$q8_why" "GATE $KP-9711 drop: writes outside the repository: scripts/../../other/a.sh"
+lacks "and --why-ticket does not call it ready" "$q8_why" "READY $KP-9711"
+rm -f "$S1QM/$KP-9711.md"
 
-exec bash "$HERE/testlib-next-dispatchable-predicates.sh" "$WORK" "$REAL_HOME" "$fails" "$M" "$CGM" "$WORKER" "$sf1"
+finish

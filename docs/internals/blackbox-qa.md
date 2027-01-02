@@ -28,7 +28,7 @@ No model is called. The same paths always give the same answer, with the rule, t
 | Q2 | Rerun the model and replay it on real code | A source path in `model-registry.json` |
 | Q3 | Run the proof in a real session, daemon or VM before the go | `qa-triggers.json` and `scripts/verify/live-targets.json` |
 
-A change can need several levels. `level` is the highest and `levels` lists them all. The selector misses some bugs: on the frozen benchmark it reaches 13 of 21, and the manifest marks the eight it misses.
+A change can need several levels. `level` is the highest and `levels` lists them all. The selector misses some bugs: on the frozen benchmark it reaches 12 of 21, and the manifest marks the nine it misses.
 
 ## The verdict contract
 
@@ -58,15 +58,15 @@ Before a fix starts, run the reported failure on unpatched code.
 node scripts/qa/qa-reproduce.mjs --ticket <KEY> --rev <rev> --expected <text> --symptom <regex> --class <class> --out <new dir> [--cwd <dir>] [--timeout <s>] [--json] -- <command...>
 ```
 
-The command runs twice, each time in its own clean checkout of the commit with its own home and scratch, and uncommitted edits never reach it. `--class` is the caller's reading of the kind of bug. `--symptom` is matched against the whole output, so it may span lines, and `^` and `$` match at each line. CRLF line ends are read as plain ones, so a symptom cannot match their carriage return, and an empty match at the very end of the output does not count. For a pattern made of a bare newline, the line the verdict quotes is the next one. Without `bwrap` the command runs with the caller's own access.
+The command runs twice, each time in its own clean checkout of the commit with its own empty home folder and `/tmp`, which are deleted afterwards. The real home folder cannot be read, and uncommitted edits never reach the run. `--class` is the caller's reading of the kind of bug. `--symptom` is matched against the whole output, so it may span lines, and `^` and `$` match at each line. CRLF line ends are read as plain ones, so a symptom cannot match their carriage return, and an empty match at the very end of the output does not count. For a pattern made of a bare newline, the line the verdict quotes is the next one. Without `bwrap` the command runs with the caller's own access.
 
 | Exit | Verdict | What the worker does |
 |---|---|---|
 | 0 | `PREEXISTING`, with `base` and `head` both that commit | The bug is real there and a fix may start. The root cause is not diagnosed |
 | 1 | `NOT-REPRODUCED` | Stop and write no fix |
-| 2 | `INCONCLUSIVE`, or an error | Flaky, cannot start, killed, out of time or no suite slot. Never read it as not reproduced |
+| 2 | `INCONCLUSIVE`, or an error | Flaky, failed without the symptom, cannot start, killed, out of time or no suite slot. Never read it as not reproduced |
 
-A command that fails for a reason other than the symptom, such as a wrong path given to it, still counts as finished and ends as `NOT-REPRODUCED`. The verdict then says so, and its logs must be read before it is accepted. Exit 126 or 127, or a kill, is `INCONCLUSIVE`.
+A command that fails without the symptom, for example because of a wrong path, is `INCONCLUSIVE`: it may never have reached the bug. Read its logs, repair the command and run it again. `NOT-REPRODUCED` needs two runs that end with exit code 0.
 
 ## Model replay
 

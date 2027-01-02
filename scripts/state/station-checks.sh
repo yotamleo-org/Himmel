@@ -8,6 +8,8 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 # shellcheck source=../lib/prim.sh
 . "$ROOT/scripts/lib/prim.sh" || exit 1
+# shellcheck source=../lib/flock.sh
+. "$ROOT/scripts/lib/flock.sh" || exit 1
 STATE_DIR="${STATION_CHECK_STATE_DIR:-${HOME:?}/.himmel/state/station-checks}"
 GH="${STATION_CHECK_GH:-$ROOT/scripts/lib/gh-read.sh}"
 POSTMORTEM="${STATION_CHECK_POSTMORTEM:-$ROOT/scripts/handover/chief-kit/red-main-postmortem.sh}"
@@ -316,8 +318,7 @@ if [ $# -gt 0 ]; then
 fi
 mkdir -p "$STATE_DIR" || exit 1
 exec 9>"$STATE_DIR/lock" || exit 1
-# prim-ok: a non-blocking try-lock held for the whole run; with_lock blocks and wraps one command
-flock -n -E 75 9 || {
+himmel_flock -n -E 75 9 || {
     [ $? -eq 75 ] || { echo "station-checks: cannot take the lock" >&2; exit 1; }
     echo "station-checks: another run is in progress"; exit 0
 }

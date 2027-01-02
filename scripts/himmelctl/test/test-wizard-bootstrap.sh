@@ -130,11 +130,22 @@ set -e
 [ "$(sed -n 's/^himmelctl: \(Himmel needs.*overview)\).*/\1/p' <<<"$ctl")" = "$said" ] || fail "$label: the installer and the bootstrap must say the same (got: $ctl)"
 echo "ok: $label -> one sentence, the installer's own, nothing installed"
 
+mkdir "$work/empty-home/.t3"
+label="caseH the folder of T3 Code"; T3_PLACES='' without_node "$no_node"
+if [ "$rc" -ne 1 ] || ! grepq "$out" -F 'Nothing was installed. Install git ('; then fail "$label: got rc=$rc: $out"; fi
+rmdir "$work/empty-home/.t3"
+echo "ok: $label -> T3 Code is not named as missing"
+
 mkdir -p "$work/empty-home/Applications/T3 Code (Beta).app"
 label="caseF the app of T3 Code on a Mac, never opened"; T3_PLACES='' without_node "$no_node"
 if [ "$rc" -ne 1 ] || ! grepq "$out" -F 'Nothing was installed. Install git ('; then fail "$label: got rc=$rc: $out"; fi
 rmdir "$work/empty-home/Applications/T3 Code (Beta).app" "$work/empty-home/Applications"
 echo "ok: $label -> T3 Code is not named as missing"
+
+mkdir "$work/mac"; printf '#!/bin/sh\necho Darwin\n' > "$work/mac/uname"; chmod +x "$work/mac/uname"
+label="caseG a Mac without git"; without_node "$work/mac:$no_node"
+if [ "$rc" -ne 1 ] || ! grepq "$out" -F 'and git (xcode-select --install), and '; then fail "$label: got rc=$rc: $out"; fi
+echo "ok: $label -> Apple's own line for git"
 
 rm "$stub/apt-get" "$stub/brew"
 label="caseE no package manager that we know"; without_node "$needs:$(scrub_path "$no_node" apt-get brew)"

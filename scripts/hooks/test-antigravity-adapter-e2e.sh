@@ -229,6 +229,24 @@ assert_pass "READ_SECRETS_OK=1 lets a read of .env through" \
 assert_deny "READ_SECRETS_OK=1 opens no write to the hook list" "self-protect" \
     "$(make_pre write_file "$(jq -cn --arg p "$WT_REPO/.agents/hooks.json" '{Path:$p,Content:"{}"}')")" READ_SECRETS_OK=1
 
+mkdir -p "$TMP/count-bin"
+cnt_progs=(realpath python3 jq)
+# shellcheck disable=SC2016
+[ "$(bash -c 'echo "${BASH_VERSINFO[0]}"')" -lt 4 ] || cnt_progs+=(tr)
+for cnt_p in "${cnt_progs[@]}"; do
+    cnt_real="$(type -P "$cnt_p")" || continue
+    printf '#!/bin/sh\necho %s >> "%s"\nexec "%s" "$@"\n' "$cnt_p" "$TMP/count" "$cnt_real" > "$TMP/count-bin/$cnt_p"
+    chmod +x "$TMP/count-bin/$cnt_p"
+done
+cnt_words() {
+    : > "$TMP/count"
+    run_adapter "$(make_pre run_command "$(jq -cn --arg c "echo $1 lnk-gemini/hooks.json" '{CommandLine: $c}')" "$WT_REPO")" PATH="$TMP/count-bin:$PATH" > "$TMP/last.out"
+    grep -q 'self-protect' "$TMP/last.out" || printf 'not refused '
+    grep -c . "$TMP/count"
+}
+cnt_few="$(cnt_words 'a b')"; cnt_many="$(cnt_words "$(printf 'w%s ' {1..60})")"
+if [ "$cnt_few" = "$cnt_many" ] && [[ "$cnt_few" =~ ^[0-9]+$ ]]; then ok "a command of 60 words starts as many programs as one of 2, and a protected last word is refused"; else bad "a command of 2 words started $cnt_few programs, one of 60 words $cnt_many"; fi
+
 echo "== 5. Both-home and .agents/** self-protect =="
 assert_deny "edit_file on worktree .agents/hooks.json denied" "self-protect" \
     "$(make_pre edit_file "$(jq -cn --arg p "$WT_REPO/.agents/hooks.json" '{Path:$p,Target:"a",Replacement:"b"}')")"
@@ -496,6 +514,15 @@ if [ "$dd_total" -eq 2 ]; then ok "a distinct toolCall.id still runs the chain";
 run_adapter "$(dd_post call_dd_same)" HOME="$DD_HOME" >"$TMP/last.out"
 if [ "$(cat "$TMP/last.out")" = "{}" ]; then ok "the repeat still answers {}"; else bad "the repeat answered <$(cat "$TMP/last.out")>"; fi
 
+dd_old="$DD_HOME/.himmel/state/agy-call-dedupe/conv.call_dd_old"
+mkdir "$dd_old"
+touch -t 202001010000 "$dd_old"
+run_adapter "$(dd_post call_dd_third)" HOME="$DD_HOME" >"$TMP/last.out"
+if [ -d "$dd_old" ]; then ok "a tool call does not clean up old call marks"; else bad "a tool call searched the call marks and removed an old one"; fi
+run_adapter "$(jq --arg c "$WT_REPO" '.cwd = $c' "$FIX/session-start.json")" HOME="$DD_HOME" >"$TMP/last.out"
+dd_left="$(find "$DD_HOME/.himmel/state/agy-call-dedupe" -name '*call_dd_*' | grep -c .)"
+if [ ! -d "$dd_old" ] && [ "$dd_left" -eq 3 ] && [ ! -s "$TMP/last.out" ]; then ok "a session's start removes the old call marks and keeps the new ones"; else bad "after a session's start $dd_left call marks are left, wanted the 3 new ones"; fi
+
 DD_BAD="$TMP/dd-bad-home"
 mkdir -p "$DD_BAD/.himmel/peer-bridge" "$DD_BAD/.config/himmel/peer-bridge"
 printf 'k\n' > "$DD_BAD/.config/himmel/peer-bridge/hmac.key"
@@ -537,6 +564,9 @@ for _dd_i in 1 2; do
     [ ! -s "$TMP/last.out" ] || dd_pre_rc=1
 done
 if [ "$dd_pre_rc" -eq 0 ]; then ok "a repeated PreToolUse is not deduped and still passes"; else bad "a repeated PreToolUse changed"; fi
+
+run_adapter "$(dd_post call_dd_odd | jq -c '.toolCall.name = 5')" HOME="$DD_HOME" >"$TMP/last.out"
+if [ "$(dd_count)" -eq 1 ]; then ok "a Post payload whose tool name is a number still writes the taint mark"; else bad "a Post payload whose tool name is a number wrote no taint mark"; fi
 
 run_adapter "$(cat "$FIX/stop.json")" >"$TMP/last.out"; rc_stop=$?
 if [ "$rc_stop" -eq 0 ] && [ ! -s "$TMP/last.out" ]; then ok "Stop exits 0 cleanly"; else bad "Stop (rc=$rc_stop out=<$(cat "$TMP/last.out")>)"; fi
@@ -1190,7 +1220,7 @@ assert_deny "D7 the list behind a symlinked claude-glm, edited at its target" "s
 assert_deny "D7 run_command rm .salus in the vault" "self-protect" "$(make_pre run_command "$(cmd_args 'rm .salus')" "$SALUS_VAULT")"
 assert_deny "D7 run_command mv ~/.config/claude-glm ~/old" "self-protect" "$(make_pre run_command "$(cmd_args 'mv ~/.config/claude-glm ~/old')")"
 
-inbox_cmd='bash scripts/handover/chief-kit/inbox-send.sh chief "Handoff / next steps"'
+inbox_cmd='bash scripts/handover/chief-kit/append-results.sh chief "Handoff / next steps"'
 assert_pass "D8 inbox send with a slash in its message" \
     "$(make_pre run_command "$(cmd_args "$inbox_cmd")")" HOME="$HD7"
 assert_deny "D8 a configured scope directory at / still matches by name" '(/;' \

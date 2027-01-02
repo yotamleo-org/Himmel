@@ -112,21 +112,10 @@ sleep 0.5
 check "5c live-state.sh waits while the lock is held" "$(grep -c '^workers: none old$' "$d5")" "0"
 : > "$tmp/release"; wait "$hp"; wait "$lp"
 check "5d live-state.sh rewrites once it is released" "$(grep -c '^workers: none old$' "$d5")" "1"
-d6="$tmp/d6.md"; mkdoc "$d6"
-mkdir -p "$tmp/root"
-rm -f "$tmp/held" "$tmp/release"; hold "$d6"; hp=$!
-wait_held
-HANDOVER_DIR="$tmp/root" bash "$HERE/inbox-send.sh" worker-six "ruling held" --doc "$d6" >/dev/null 2>&1 & ip=$!
-sleep 0.5
-check "5e inbox-send.sh --doc waits while the lock is held" "$(grep -c 'ruling held' "$d6")" "0"
-: > "$tmp/release"; wait "$hp"; wait "$ip"; ip_rc=$?
-check "5f inbox-send.sh --doc mirrors once it is released (rc 0)" "$ip_rc:$(grep -c 'ruling held' "$d6")" "0:1"
 
 fmsids() {
-    python3 -I -c 'import sys,yaml
-t=open(sys.argv[1],encoding="utf-8").read().split("\n---\n")[0].lstrip("-\n")
-try: print(yaml.safe_load(t)["session_ids"],end="")
-except Exception: print("PARSE-ERROR",end="")' "$1"
+    awk 'NR > 1 && /^---$/ { exit } NR > 1' "$1" > "$tmp/front.yml"
+    bash "$HERE/../../lib/testlib-yaml-to-json.sh" "$tmp/front.yml" | jq -j .session_ids
 }
 u1="$(sid 71)"; u2="$(sid 72)"
 d7="$tmp/d7.md"; printf -- '---\ntemplate_version: 3\nsession_ids:\n---\n\n# worker\n' > "$d7"

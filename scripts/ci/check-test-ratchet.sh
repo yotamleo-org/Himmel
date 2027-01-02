@@ -173,7 +173,7 @@ mocked_lines() {
 
 stub_files() {
   git -c core.quotePath=false grep --no-color --threads=1 --full-name -anF -e '#!' "$1" -- > "$found" || [ $? -eq 1 ] || return 1
-  awk -v rev="$1:" '
+  LC_ALL=C awk -v rev="$1:" '
     { s = substr($0, length(rev) + 1); if (match(s, /:[0-9]+:/) && !(substr(s, RSTART + 1, 2) == "1:" && substr(s, RSTART + RLENGTH) ~ /^#!/)) print substr(s, 1, RSTART - 1) }' "$found" | sort -u
 }
 found="$(mktemp -t check-test-ratchet.XXXXXX)" || { echo "check-test-ratchet: no scratch file (fail-closed)" >&2; exit 2; }

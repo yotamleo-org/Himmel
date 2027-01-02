@@ -83,7 +83,7 @@ assert_eq "exact admitted set of the actual files" "$(printf '%s\n' "${positive[
 GATE_SRC="$REPO/scripts/qmd/qmd-jina-gate.mjs"
 S="$W/scratch/scripts"; mkdir -p "$S/qmd" "$S/guardrails" "$S/lib"
 cp "$GATE_SRC" "$S/qmd/"
-cp "$REPO/scripts/lib/salus-model-blocklist.mjs" "$REPO/scripts/lib/salus-blocklist-entry.cjs" "$S/lib/"
+cp "$REPO/scripts/lib/salus-model-blocklist.mjs" "$REPO/scripts/lib/salus-blocklist-entry.cjs" "$HELPER" "$S/lib/"
 cp "$REPO/scripts/guardrails/egress-matrix-eval.mjs" "$REPO/scripts/guardrails/egress-matrix.json" "$S/guardrails/"
 corpus() {
     python3 -I -c '
@@ -94,11 +94,11 @@ for name in drop:
     data["collections"].pop(name, None)
 json.dump(data, open(dst, "w"))' "$REPO/scripts/qmd/qmd-collection-corpus.json" "$S/qmd/qmd-collection-corpus.json" "$@"
 }
-JINA='openai:jina-embeddings-v3'
+REMOTE='openai:qwen/qwen3-embedding-8b'
 gate_cfg() {
     local f="$1"; shift
     { echo "collections:"; local c; for c in "$@"; do printf '  %s:\n    path: /nonexistent/%s\n    pattern: "**/*.md"\n' "$c" "$c"; done
-      printf 'models:\n  embed: %s\n  openai_base_url: https://api.jina.ai/v1\n' "$JINA"; } >"$f"
+      printf 'models:\n  embed: %s\n  openai_base_url: https://openrouter.ai/api/v1\n' "$REMOTE"; } >"$f"
 }
 DB="$W/phase.sqlite"
 gate() { env -u QMD_EMBED_MODEL -u QMD_RERANK_MODEL -u QMD_GENERATE_MODEL node "$S/qmd/qmd-jina-gate.mjs" "$1" "$DB" 2>"$W/gate.err"; }
@@ -145,6 +145,8 @@ CALLS="$W/calls"; : >"$CALLS"
 printf '#!/bin/sh\necho "$*" >> "%s"\nexit 0\n' "$CALLS" >"$W/bin/qmd"; chmod +x "$W/bin/qmd"
 printf '#!/bin/sh\necho curl >> "%s.net"\nexit 0\n' "$CALLS" >"$W/bin/curl"; chmod +x "$W/bin/curl"
 cp "$W/unmapped.yml" "$XDG_CONFIG_HOME/qmd/index.yml"
+mkdir -p "$HOME/.himmel/state"
+printf 'QMD_OPENAI_API_KEY=sk-test-fixture\n' >"$HOME/.himmel/state/qmd-daemon.env"; chmod 600 "$HOME/.himmel/state/qmd-daemon.env"
 sqlite3 "$XDG_CACHE_HOME/qmd/index.sqlite" "CREATE TABLE content_vectors(hash TEXT, seq INT, model TEXT); CREATE TABLE documents(collection TEXT, active INTEGER); INSERT INTO documents VALUES('himmel',1),('mystery-unmapped',1);"
 rc=0; out=$(PATH="$W/bin:$PATH" bash "$REINDEX" --qmd-bin "$W/bin/qmd" 2>&1) || rc=$?
 assert_rc "runner refuses an unmapped collection rc 10" 10 "$rc"

@@ -86,7 +86,7 @@ if [ "${#_missing[@]}" -gt 0 ]; then
       node)    echo "    node      — https://nodejs.org (need v18+; nvm or fnm also works)" >&2 ;;
       npm)     echo "    npm       — bundled with node 18+; if missing, reinstall node" >&2 ;;
       bun)     echo "    bun       — https://bun.sh (runs handover armed-resume, qmd search, the Telegram bridge, obsidian-triage tools)" >&2 ;;
-      python3) echo "    python3   — 3.10+; system python on most distros, brew install python on macOS" >&2 ;;
+      python3) echo "    python3   — 3.9+; system python on most distros and macOS, or brew install python" >&2 ;;
       jq)      echo "    jq        — brew install jq (macOS) | install jq with your Linux package manager" >&2 ;;
       gh)      echo "    gh        — https://cli.github.com (GitHub CLI v2.x)" >&2 ;;
       mktemp)  echo "    mktemp    — usually bundled with coreutils; reinstall coreutils" >&2 ;;
@@ -183,6 +183,8 @@ if command -v node &>/dev/null; then
       && npm ci --silent \
       && npm run build --silent \
       && NPM_CONFIG_PREFIX="$HOME/.local" npm link)
+    ( HIMMEL_UPDATE_LIB=1 . "$REPO_ROOT/scripts/himmel-update.sh" && _rs_stamp_built jira_cli "$(_rs_source_stamp jira_cli)" ) \
+      || echo "  WARNING: could not note what the jira CLI was built from; the page Health will ask for a rebuild." >&2
     echo "  jira CLI installed. Run: jira --help"
   fi
 else

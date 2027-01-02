@@ -4,7 +4,6 @@ marketplace/plugins/handover/scripts/test-migrate-v1-to-v2.sh	mktemp	2
 marketplace/plugins/himmel-guard/hooks/block-destructive-commands.sh	errexit	1
 marketplace/plugins/himmel-guard/hooks/fences/hooks/block-docker-privesc.sh	gnu-flag	1	The line compares a mount path with the list of protected folders. It opens nothing in procfs, so it answers the same on every system.
 marketplace/plugins/himmel-guard/test-himmel-guard.sh	mktemp	1
-marketplace/plugins/himmel-ops/hooks/guard-judge-writes.sh	gnu-flag	2
 marketplace/plugins/himmel-ops/hooks/test-block-agent-native-egress.sh	mktemp	1
 marketplace/plugins/himmel-ops/scripts/autonomy-mode.sh	errexit	1
 marketplace/plugins/himmel-ops/scripts/test-autonomy-mode.sh	errexit	1
@@ -180,7 +179,6 @@ scripts/evidence/drivers/himmel/13692.sh	gnu-flag	1	Linux hook ancestry proof re
 scripts/evidence/drivers/himmel/13946.sh	gnu-flag	3	The cleanup proof simulates failure of Linux holder enumeration. The stubs select procfs paths for the failure cases at scripts/evidence/drivers/himmel/13946.sh:158, :210 and :241.
 scripts/evidence/drivers/himmel/14074.sh	gnu-flag	1	The fixture checks the judge directory fallback when procfs is absent. Its mock selects procfs paths at scripts/evidence/drivers/himmel/14074.sh:33 and is used at :43.
 scripts/evidence/drivers/himmel/14444.sh	gnu-flag	1	The Linux Fleet memory proof reads the kernel peak RSS at scripts/evidence/drivers/himmel/14444.sh:98. It requires a positive peak at :99 and stops if the Bun probe fails at :117.
-scripts/evidence/drivers/himmel/6889.sh	bash32	2	pre-existing lint finding on main baselined after main merge regeneration
 scripts/gen-changelog.sh	errexit	1
 scripts/guardrails/check-git-env-scrub.sh	errexit	1
 scripts/guardrails/fixtures/red-control/leak-classes.pre-2831-1.sh	errexit	1
@@ -224,7 +222,6 @@ scripts/handover/chief-kit/test-chief-wait-pool.sh	gnu-flag	1	The timeout diagno
 scripts/handover/chief-kit/test-chief-wait-t3-relay.sh	gnu-flag	2	The relay fixture checks standard input and inherited lock descriptors via Linux procfs. The suite skips other hosts at scripts/handover/chief-kit/test-chief-wait-t3-relay.sh:4.
 scripts/handover/chief-kit/test-close-wrapped-worker.sh	gnu-flag	1	The fixture takes the boot ID from the Linux kernel's own file, so that it shares no source with the code it checks. The check at scripts/handover/chief-kit/test-close-wrapped-worker.sh:374 reads the file only where it exists; other hosts ask fleet_runtime.boot_id().
 scripts/handover/chief-kit/test-go.sh	mktemp	1
-scripts/handover/chief-kit/test-inbox-send.sh	gnu-flag	1
 scripts/handover/chief-kit/test-next-dispatchable.sh	gnu-flag	1
 scripts/handover/chief-kit/test-tick-fields-late-holds.sh	gnu-flag	1	The caller attribution proof needs Linux process status and skips that check when procfs is unreadable at scripts/handover/chief-kit/test-tick-fields-late-holds.sh:365.
 scripts/handover/chief-kit/test-tick-state-db.sh	gnu-flag	11	These fixtures read the Linux boot ID and monotonic uptime to check state observation and drop ordering. The suite skips other platforms at scripts/handover/chief-kit/test-tick-state-db.sh:7.
@@ -238,7 +235,7 @@ scripts/handover/fleet-slice-exec.sh	gnu-flag	1	The Linux fleet launcher verifie
 scripts/handover/flush.sh	errexit	1
 scripts/handover/hop.sh	errexit	1
 scripts/handover/hop.sh	gnu-flag	1	Linux process command-line fallback already on main
-scripts/handover/merge-on-green.sh	gnu-flag	2	The search for a live suite run walks Linux processes. It ends before the walk when procfs is absent at scripts/handover/merge-on-green.sh:2407.
+scripts/handover/merge-on-green.sh	gnu-flag	2	The search for a live suite run walks Linux processes. It ends before the walk when procfs is absent at scripts/handover/merge-on-green.sh:2406.
 scripts/handover/pr-merge.sh	errexit	1
 scripts/handover/pr-open.sh	errexit	1
 scripts/handover/queue-lock.sh	gnu-flag	1	The stale-lock scan supplements command arguments with Linux process environment when readable at scripts/handover/queue-lock.sh:722.
@@ -354,14 +351,11 @@ scripts/himmelctl/test/test-wizard-update.sh	errexit	1
 scripts/himmelctl/test/test-wizard-update.sh	mktemp	1
 scripts/hooks/antigravity-hook-adapter.sh	gnu-flag	1	GNU realpath resolves a path that may not exist. The line tries it on every host and uses the answer only when it succeeds, at scripts/hooks/antigravity-hook-adapter.sh:53. Otherwise python3 is asked when it is there, at scripts/hooks/antigravity-hook-adapter.sh:57; without an answer the function fails and its caller decides.
 scripts/hooks/auto-arm-on-cap.sh	errexit	1
-scripts/hooks/auto-arm-on-subagent-cap.sh	errexit	1
 scripts/hooks/block-antigravity-read-fence.sh	gnu-flag	1	GNU realpath resolves a path that may not exist. The line tries it on every host and uses the answer only when it succeeds, at scripts/hooks/block-antigravity-read-fence.sh:23. Otherwise python3 is asked when it is there, at scripts/hooks/block-antigravity-read-fence.sh:27; without an answer the function fails and its caller decides.
 scripts/hooks/block-backend-tier.sh	errexit	1
 scripts/hooks/block-destructive-commands.sh	errexit	1
 scripts/hooks/block-docker-privesc.sh	errexit	1
 scripts/hooks/block-docker-privesc.sh	gnu-flag	1	The line compares a mount path with the list of protected folders. It opens nothing in procfs, so it answers the same on every system.
-scripts/hooks/block-edit-live-settings.sh	errexit	1
-scripts/hooks/block-edit-live-settings.sh	gnu-flag	3	A set CANON_FORCE names the way to resolve paths at scripts/hooks/block-edit-live-settings.sh:590. Without it the guard tries GNU realpath -m once at :593, takes Python at :596 or :598 when that try fails, and refuses at :601 when there is no Python. The calls at :628 and :681 run only in the realpath mode.
 scripts/hooks/block-edit-on-main.sh	errexit	1
 scripts/hooks/block-edit-on-main.sh	gnu-flag	2	GNU realpath is tried once on every host with a missing path, and is used only when the answer is right at scripts/hooks/block-edit-on-main.sh:85. Otherwise Python resolves the path, chosen at scripts/hooks/block-edit-on-main.sh:87, and without Python the guard refuses at scripts/hooks/block-edit-on-main.sh:92.
 scripts/hooks/block-git-stash.sh	errexit	1
@@ -369,8 +363,6 @@ scripts/hooks/block-himmel-config-writes.sh	bash32	1	pre-existing lint finding o
 scripts/hooks/block-read-secrets.sh	errexit	1	the hook is run, never sourced; its set line is old and was hidden by a here-string in a comment
 scripts/hooks/block-read-secrets.sh	gnu-flag	2	Both lines match the name of a process environment file in text and return the answer; the callers decide what happens. They open nothing in procfs.
 scripts/hooks/block-terminal-write-fence.sh	errexit	1
-scripts/hooks/block-worker-write-fence.sh	errexit	1
-scripts/hooks/block-worker-write-fence.sh	gnu-flag	1	The audit line names the session from the Linux command line of its process. The line reads it only when it is readable, checked in the line itself at scripts/hooks/block-worker-write-fence.sh:156; without it the audit line has no name.
 scripts/hooks/capture-baseline.sh	mktemp	3
 scripts/hooks/check-agents-md-fresh.sh	errexit	1
 scripts/hooks/check-agents-md-fresh.sh	mktemp	1
@@ -398,7 +390,6 @@ scripts/hooks/check-template-version.sh	errexit	1
 scripts/hooks/check-update-available.sh	errexit	1
 scripts/hooks/check-update-available.sh	gnu-flag	1
 scripts/hooks/check-uv-lock.sh	errexit	1
-scripts/hooks/guard-judge-writes.sh	gnu-flag	2
 scripts/hooks/guard-relay-writes.sh	bash32	2	the guard matches the words mapfile and readarray in the command it judges; it runs neither
 scripts/hooks/guard-relay-writes.sh	gnu-flag	5
 scripts/hooks/hook-integrity-lock.sh	gnu-flag	2	The lock owner is matched by its Linux start time, left empty when the process file is not readable at scripts/hooks/hook-integrity-lock.sh:102. A process that kill cannot find is dead; where procfs is there, its folder must be gone too, checked at scripts/hooks/hook-integrity-lock.sh:154.
@@ -414,8 +405,6 @@ scripts/hooks/test-auto-approve-safe-bash.sh	echo-e	3
 scripts/hooks/test-auto-approve-safe-bash.sh	gnu-flag	1
 scripts/hooks/test-auto-approve-safe-bash.sh	mktemp	1
 scripts/hooks/test-auto-arm-on-cap.sh	mktemp	1
-scripts/hooks/test-block-edit-live-settings.sh	gnu-flag	26
-scripts/hooks/test-block-edit-live-settings.sh	regex-class	1
 scripts/hooks/test-block-edit-on-main.sh	mktemp	6
 scripts/hooks/test-block-infra-destroy.sh	mktemp	2
 scripts/hooks/test-block-read-secrets.sh	gnu-flag	4
@@ -451,8 +440,6 @@ scripts/hooks/test-refresh-statusline-caches.sh	mktemp	1
 scripts/hooks/test-refresh-where-are-we-on-end.sh	mktemp	1
 scripts/hooks/test-rtk-hook-guard.sh	errexit	1
 scripts/hooks/test-rtk-hook-guard.sh	mktemp	7
-scripts/hooks/trigger-cr-on-pr-create.sh	errexit	1
-scripts/hooks/trigger-cr-on-push.sh	errexit	1
 scripts/insights/test-session-analyzer.sh	mktemp	1
 scripts/install/test-capture-operator-profile.sh	errexit	1
 scripts/install/test-himmel-ops-plugin-enablement.sh	errexit	1
@@ -765,7 +752,6 @@ templates/luna-second-brain/scripts/test-upgrade-pyresolve.sh	mktemp	1
 templates/luna-second-brain/scripts/test-upgrade.sh	mktemp	3
 templates/luna-second-brain/scripts/test-vault-git.sh	mktemp	1
 templates/luna-second-brain/scripts/upgrade.sh	mktemp	5
-templates/luna-second-brain/scripts/upgrade.sh	prim-atomic	1
 tests/fixtures/quota-gauge/atomicity-probe.sh	errexit	1
 tests/fixtures/quota-gauge/atomicity-probe.sh	mktemp	1
 marketplace/plugins/obsidian-triage/tools/ensure-deps.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
@@ -788,14 +774,12 @@ scripts/evidence/publish.sh	mkdir-claim	1	pre-existing directory creation flagge
 scripts/evidence/record-on-boat.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/evidence/record.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/handover/artifact-sync.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
-scripts/handover/chief-kit/auto-go.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/handover/chief-kit/chief-duty-sweep.sh	mkdir-claim	2	pre-existing directory creation flagged when adding the lock-claim check
 scripts/handover/chief-kit/close-sweep.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/handover/chief-kit/current-base-interaction.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/handover/chief-kit/go.sh	mkdir-claim	2	pre-existing directory creation flagged when adding the lock-claim check
 scripts/handover/chief-kit/judge-ladder.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/handover/chief-kit/plan-index-launch.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
-scripts/handover/chief-kit/pr-stall.sh	mkdir-claim	2	pre-existing directory creation flagged when adding the lock-claim check
 scripts/handover/chief-kit/size-override.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/handover/chief-kit/status-sweep.sh	mkdir-claim	2	pre-existing directory creation flagged when adding the lock-claim check
 scripts/handover/chief-kit/tick.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
@@ -808,8 +792,6 @@ scripts/himmel/phase-program.sh	mkdir-claim	1	pre-existing directory creation fl
 scripts/history/prune-history-copy.sh	mkdir-claim	2	pre-existing directory creation flagged when adding the lock-claim check
 scripts/hooks/antigravity-hook-adapter.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/hooks/end-session-wiki.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
-scripts/hooks/guard-judge-write-scope.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
-scripts/hooks/guard-retask-channel.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/hooks/hook-integrity-lock.sh	mkdir-claim	1	the lock is decided by its owner file, created with noclobber
 scripts/hooks/inject-initiative.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/hooks/qmd-staleness-notice.sh	mkdir-claim	2	pre-existing directory creation flagged when adding the lock-claim check

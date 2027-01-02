@@ -172,11 +172,16 @@ PORTABLE_FILES=(
   scripts/lib/guard-empty-expansion.sh
   scripts/lib/bash-ast.sh
   scripts/hooks/lib/hook-jq.sh
+  scripts/hooks/lib/project-check.sh
+  scripts/hooks/lib/project-check.js
+  scripts/hooks/lib/harness-tool-translate.js
+  scripts/hooks/lib/harness-tool-map.json
   scripts/harnesses/registry.jq
   scripts/harnesses/harness.schema.json
   scripts/harnesses/claude.json
   scripts/harnesses/codex.json
   scripts/harnesses/antigravity.json
+  scripts/harnesses/antigravity-checks.sh
   scripts/harnesses/grok.json
   scripts/harnesses/cursor.json
   scripts/hooks/check-commit-msg.sh
@@ -190,7 +195,6 @@ PORTABLE_FILES=(
   scripts/lib/py-armor.sh
   scripts/lib/forge.sh
   scripts/lib/forge-github.sh
-  scripts/lib/forge-bitbucket.sh
   scripts/lib/coderabbit-trigger-ledger.sh
   scripts/lib/coderabbit-available.sh
   scripts/lib/branch-shipped.sh
@@ -258,6 +262,8 @@ PORTABLE_FILES=(
   scripts/handover/code-review.sh
   scripts/handover/record-review.sh
   scripts/handover/reader-models.tsv
+  scripts/handover/measured-models.tsv
+  scripts/handover/own-review.py
   .claude/commands/cr-scores.md
   .claude/commands/cr-tune.md
   .claude/commands/cr-learnings-refresh.md
@@ -285,6 +291,7 @@ PORTABLE_FILES=(
   scripts/guardrails/guards.json
   scripts/lib/flags.tsv
   scripts/lib/worktree-ceiling.sh
+  scripts/lib/worktree-lookahead.py
   scripts/handover/resume.sh
   scripts/handover/resume-context.sh
   scripts/handover/bug.sh
@@ -371,6 +378,40 @@ place_codex_hooks() {
     || echo "  warning: provenance record failed for $hooks" >&2
 }
 
+ANTIGRAVITY_HOOKS=.agents/hooks.json
+ANTIGRAVITY_STATE=failed
+
+plan_antigravity() {
+  local f="$TARGET/$ANTIGRAVITY_HOOKS"
+  [[ ! "$TARGET" -ef "$HIMMEL_ROOT" ]] || return 0
+  if [[ -L "$TARGET/.agents" || -L "$f" ]] \
+    || { [[ -e "$f" ]] && ! { [[ -f "$f" ]] && jq -es 'length == 1 and (.[0] | type == "object")' "$f" >/dev/null 2>&1; }; }; then
+    ANTIGRAVITY_STATE=unreadable
+  else
+    ANTIGRAVITY_STATE=ready
+    SHARED_FILES+=("$ANTIGRAVITY_HOOKS")
+    WRITTEN_FILES+=("$ANTIGRAVITY_HOOKS")
+  fi
+}
+
+place_antigravity_hooks() {
+  local hooks="$TARGET/$ANTIGRAVITY_HOOKS" f absent=0 made
+  for f in ${COPY_REFUSED[@]+"${COPY_REFUSED[@]}"}; do [[ "$f" != scripts/harnesses/antigravity* ]] || return 1; done
+  [[ -e "$hooks" ]] || absent=1
+  made=$(made_dirs_json "$hooks") || return 1
+  wire_antigravity_hooks "$hooks" "$DRY_RUN" || return 1
+  [[ $absent -eq 1 && $DRY_RUN -eq 0 ]] || return 0
+  prov_record create file "$hooks" --scope project --class code --row project-settings \
+    --writer adopt.sh --pre-absent --post-file "$hooks" --field "made_dirs=$made" \
+    || echo "  warning: provenance record failed for $hooks" >&2
+}
+
+claude_checks_placed() {
+  [[ $DRY_RUN -eq 0 ]] || return 0
+  jq -e '[.hooks.PreToolUse[]?.hooks[]?.command // empty | select(contains("/scripts/hooks/lib/project-check.sh"))] | length >= 3' \
+    "$TARGET/.claude/settings.json" >/dev/null 2>&1
+}
+
 say_agent_checks() {
   local note="" none="Codex: this install set up no checks"
   [[ ! "$TARGET" -ef "$HIMMEL_ROOT" ]] || return 0
@@ -390,7 +431,19 @@ say_agent_checks() {
     unreadable) echo "$none, because $CODEX_HOOKS or its folder is a link, or it is not a valid hook file. It was left as it is; fix it and run this install again." ;;
     *) echo "$none, because a step failed (see above). Run this install again." ;;
   esac
-  echo "Gemini (Antigravity), Grok Build, Copilot: the installer sets up no Himmel checks for them; the git hooks still check every commit."
+  case "$ANTIGRAVITY_STATE" in
+    ready) echo "Antigravity: checks are in place, except the one before a merge." ;;
+    unreadable) echo "Antigravity: this install set up no checks, because $ANTIGRAVITY_HOOKS is a link or not a valid hook file. It was left as it is; fix it and run this install again." ;;
+    *) echo "Antigravity: this install set up no checks, because a step failed (see above). Run this install again." ;;
+  esac
+  if ! claude_checks_placed; then
+    echo "Grok Build: this install set up no checks, because a step failed (see above). Run this install again."
+  elif [[ "${NODE_AVAILABLE:-1}" -eq 0 ]]; then
+    echo "Grok Build: the checks need Node.js. Until you install it, they refuse its calls in T3 Code threads with full access."
+  else
+    echo "Grok Build: checks are on in T3 Code threads with full access. With less access T3 Code does not start them."
+  fi
+  echo "Copilot: the installer sets up no Himmel checks for it; the git hooks still check every commit."
 }
 
 seed_merge_trust_paths() {
@@ -536,16 +589,21 @@ wire_merge_gate() {
     || echo "  warning: merge-gate provenance record failed (the hook is wired; uninstall will keep it)" >&2
 }
 
-require_tools() {
+require_commands() {
   local missing=() t
-  for t in bash git jq python3; do
-    command -v "$t" >/dev/null 2>&1 || missing+=("$t")
+  for t in "$@"; do
+    preflight_have "$t" || missing+=("$t")
   done
   if [[ ${#missing[@]} -gt 0 ]]; then
     echo "ERROR: missing required tools: ${missing[*]}" >&2
+    case "$(uname -s) ${missing[*]} " in Darwin*" git "* | Darwin*" python3 "*) echo "  git and python3 come with: xcode-select --install" >&2 ;; esac
     echo "  see $HIMMEL_ROOT/docs/setup/new-machine.md (Required environment)" >&2
     exit 1
   fi
+}
+
+require_tools() {
+  require_commands bash git jq python3
   if ! command -v claude >/dev/null 2>&1; then
     CLAUDE_AVAILABLE=0
     echo "WARN: 'claude' not found — installing the harness-agnostic core only;" >&2
@@ -1121,13 +1179,20 @@ commit_install() {
     echo "  Commit your edits first, then re-run: bash $(printf '%q' "$HIMMEL_ROOT/scripts/adopt.sh") --scope project --target $(printf '%q' "$TARGET") --commit-install"
     return 0
   fi
-  local -a paths=() codex=()
+  local -a paths=() codex=() antigravity=()
   if [[ "$CODEX_STATE" == ready ]]; then
     if git -C "$TARGET" check-ignore -q -- "$CODEX_HOOKS"; then
       for f in "${!PORTABLE_FILES[@]}"; do [[ "${PORTABLE_FILES[f]}" != .codex/* ]] || unset "PORTABLE_FILES[f]"; done
       echo "  Git ignores $CODEX_HOOKS in this project, so the Codex checks stay out of the install commit."
     else
       codex=("$CODEX_HOOKS")
+    fi
+  fi
+  if [[ "$ANTIGRAVITY_STATE" == ready ]]; then
+    if git -C "$TARGET" check-ignore -q -- "$ANTIGRAVITY_HOOKS"; then
+      echo "  Git ignores $ANTIGRAVITY_HOOKS in this project, so the Antigravity checks stay out of the install commit."
+    else
+      antigravity=("$ANTIGRAVITY_HOOKS")
     fi
   fi
   local ignored=""
@@ -1144,7 +1209,7 @@ commit_install() {
     find_others_edits
     for f in "${PORTABLE_FILES[@]}"; do [[ -e "$TARGET/$f" ]] || note_others_edit "$f"; done
   fi
-  for f in "${PORTABLE_FILES[@]}" .claude/settings.json .worktreeinclude scripts/ci/ci-trust-paths.txt ${codex[@]+"${codex[@]}"}; do
+  for f in "${PORTABLE_FILES[@]}" .claude/settings.json .worktreeinclude scripts/ci/ci-trust-paths.txt ${codex[@]+"${codex[@]}"} ${antigravity[@]+"${antigravity[@]}"}; do
     [[ -e "$TARGET/$f" ]] && paths+=("$f")
   done
   if seeded_critics; then paths+=(scripts/cr/critics.local.json); fi
@@ -1598,6 +1663,8 @@ build_jira_cli() {
     ( cd "$jira_dir" && bun install && bun run build ) || ok=0
   fi
   if [[ $ok -eq 1 ]]; then
+    ( HIMMEL_UPDATE_LIB=1 . "$HIMMEL_ROOT/scripts/himmel-update.sh" && _rs_stamp_built jira_cli "$(_rs_source_stamp jira_cli)" ) \
+      || echo "  WARNING: could not note what the jira CLI was built from; the page Health will ask for a rebuild." >&2
     echo "  jira CLI built. Invoke: node $HIMMEL_ROOT/scripts/jira/dist/index.js --help"
   else
     echo "  WARNING: jira CLI build failed — continuing (the preflight flagged this too)." >&2
@@ -2181,6 +2248,7 @@ do_core() {
   keep_history
   if [[ "$SCOPE" == "project" ]]; then
     plan_codex
+    plan_antigravity
     snapshot_user_edits
     remember_written
     trap 'INSTALL_RC=$?; release_index_lock; [[ $INSTALL_RC -eq 0 ]] || mark_install_pending; end_record "$INSTALL_RC"' EXIT
@@ -2204,6 +2272,7 @@ do_core() {
       writes .claude/settings.json wire_merge_gate "$merge_container_created"
     fi
     if [[ "$CODEX_STATE" == ready ]]; then writes "$CODEX_HOOKS" place_codex_hooks || CODEX_STATE=failed; fi
+    if [[ "$ANTIGRAVITY_STATE" == ready ]]; then writes "$ANTIGRAVITY_HOOKS" place_antigravity_hooks || ANTIGRAVITY_STATE=failed; fi
     local local_absent=0
     [[ -e "$TARGET/.claude/settings.local.json" || -L "$TARGET/.claude/settings.local.json" ]] || local_absent=1
     wire_local_trio
@@ -2290,6 +2359,7 @@ if [[ $REPAIR_MATCHERS -eq 1 ]]; then
   exit 0
 fi
 if [[ $ONLY_HOOKS -eq 1 ]]; then
+  require_commands git
   install_precommit_hooks || exit $?
   copy_refused_exit
   echo "──── Done ────"

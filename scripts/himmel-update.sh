@@ -1554,6 +1554,12 @@ sync_tmp_reap() {
     case "$rc" in
         0) ;;
         2) STATUS_tmp_reap="skipped"; DETAIL_tmp_reap="$(_last_line_trimmed "$out")"; return 0 ;;
+        4)
+            if [[ "$out" == *"crontab install failed"* ]]; then
+                STATUS_tmp_reap="skipped"; DETAIL_tmp_reap="the crontab write was refused or got no answer; the next update tries again"
+                return 0
+            fi
+            STATUS_tmp_reap="failed"; DETAIL_tmp_reap="see the report above"; return 1 ;;
         *) STATUS_tmp_reap="failed"; DETAIL_tmp_reap="see the report above"; return 1 ;;
     esac
     case "$out" in
@@ -1871,7 +1877,7 @@ update_jira_cli() {
     fi
     local rs_pre
     rs_pre=$(_rs_source_stamp jira_cli 2>/dev/null) || rs_pre=""
-    if [ -n "$rs_pre" ] && [ -d "$jira_dir/node_modules" ] && [ -z "$(_rs_dirty jira_cli)" ] && ! _rs_stale_jira_cli; then
+    if [ -n "$rs_pre" ] && [ -d "$jira_dir/node_modules" ] && [ -f "$jira_dir/dist/index.js" ] && [ -z "$(_rs_dirty jira_cli)" ] && ! _rs_stale_jira_cli; then
         STATUS_jira_cli="current"; DETAIL_jira_cli="built from this source"
         return 0
     fi
@@ -2003,7 +2009,7 @@ update_config_ui() {
         fi
     fi
     if [ "$state" = "active" ] || [ "$state" = "activating" ] || [ "$state" = "failed" ]; then
-        systemctl --user reset-failed "$unit" >/dev/null 2>&1 || true  # swallow-ok: nothing to reset on a healthy unit
+        systemctl --user reset-failed "$unit" >/dev/null 2>&1 || true
         if systemctl --user restart "$unit" >/dev/null 2>&1; then
             if config_ui_confirm_up "$unit"; then
                 rm -f "$pending"
@@ -4395,7 +4401,7 @@ _rs_behind_stamp() {
 
 _rs_stale_jira_cli() {
     [ -f "$ROOT/scripts/jira/package.json" ] || return 1
-    [ -f "$ROOT/scripts/jira/dist/index.js" ] || return 0
+    [ -f "$ROOT/scripts/jira/dist/index.js" ] || return 1
     _rs_behind_stamp jira_cli
 }
 
@@ -4509,7 +4515,11 @@ rebuild_stale() {
         return 0
     fi
     _rs_step config_ui update_config_ui
-    _rs_step jira_cli update_jira_cli
+    if [ -f "$ROOT/scripts/jira/dist/index.js" ]; then
+        _rs_step jira_cli update_jira_cli
+    else
+        _rs_row jira_cli skipped "never built here"
+    fi
     _rs_step marketplace update_marketplace
     rm -f "$(_rs_state_dir)/config-ui/write.lock"
     return "$RS_RC"

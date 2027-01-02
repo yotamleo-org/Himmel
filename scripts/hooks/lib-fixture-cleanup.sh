@@ -5,7 +5,7 @@
 
 _fixture_pid_runs_suite() {
     local args
-    kill -0 "$1" 2>/dev/null || return 1  # swallow-ok: a dead pid is the answer, not an error
+    kill -0 "$1" 2>/dev/null || return 1
     args="$(ps -ww -p "$1" -o args= 2>/dev/null)"  # swallow-ok: an empty answer reads as alive below
     [ -n "$args" ] || return 0
     case "$args" in *"$2"*) return 0 ;; esac
@@ -49,6 +49,6 @@ fixture_make_dir() {
     trap 'exit 130' INT
     trap 'exit 143' TERM
     fixture_sweep_stale "$@"
-    FIXTURE_DIR="$(mktemp -d "$1/$2-$$-XXXXXX")" || return 1 # prim-ok: the fixture must sit outside every temp path or the main-checkout fence exempts it
+    FIXTURE_DIR="$(mktemp -d "$1/$2-$$-XXXXXX")" || return 1
     mkdir "$FIXTURE_DIR/.fixture-suite-$3"
 }

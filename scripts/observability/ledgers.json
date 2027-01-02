@@ -60,7 +60,7 @@
       "bound": "unbounded",
       "default_path": "~/.himmel/state/upkeep-requests.jsonl",
       "override_env": "",
-      "writer": "scripts/hooks/block-worker-write-fence.sh",
+      "writer": "scripts/hooks/hook-integrity.js",
       "readers": [],
       "format": "jsonl",
       "rotation": "none",
@@ -150,27 +150,6 @@
         "scripts/handover/chief-kit/chief-duty-sweep.sh",
         "scripts/himmel-doctor.sh"
       ],
-      "format": "jsonl",
-      "rotation": "none",
-      "retention": "unbounded",
-      "schema_version": 1,
-      "envelope": [
-        "v",
-        "ts",
-        "host",
-        "source",
-        "kind"
-      ],
-      "grandfathered": false
-    },
-    {
-      "id": "retask-guard",
-      "class": "audit",
-      "bound": "unbounded",
-      "default_path": "~/.himmel/state/retask-guard.log",
-      "override_env": "HIMMEL_RETASK_GUARD_LOG",
-      "writer": "scripts/hooks/guard-retask-channel.sh",
-      "readers": [],
       "format": "jsonl",
       "rotation": "none",
       "retention": "unbounded",
@@ -538,7 +517,6 @@
       ],
       "grandfathered": false,
       "additional_writers": [
-        "scripts/hooks/block-worker-write-fence.sh",
         "marketplace/plugins/himmel-ops/hooks/hook-integrity.js"
       ]
     },
@@ -596,6 +574,30 @@
         "kind"
       ],
       "grandfathered": false
+    },
+    {
+      "id": "settings-history",
+      "class": "audit",
+      "bound": "max_bytes:524288",
+      "default_path": "~/.himmel/state/settings-history.jsonl",
+      "override_env": "",
+      "writer": "scripts/himmelctl/lib/settings-history.js",
+      "readers": [
+        "scripts/himmelctl/lib/settings-history.js"
+      ],
+      "format": "jsonl",
+      "rotation": "at 256 KB the file becomes settings-history.jsonl.1, which it replaces",
+      "retention": "the newest 256 to 512 KB",
+      "schema_version": 1,
+      "envelope": [
+        "v",
+        "ts",
+        "host",
+        "source",
+        "kind"
+      ],
+      "grandfathered": false,
+      "_note": "One line per saved setting with the old and the new value; a key or password only as saved, replaced or removed. himmelctl config history prints it. It never leaves the computer."
     },
     {
       "id": "flow-runs",

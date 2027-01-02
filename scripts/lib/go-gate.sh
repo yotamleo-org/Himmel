@@ -471,7 +471,8 @@ _go_branch_candidates() {
 }
 
 go_import_branch_nogos() (
-    local files f snap hdr line q name dest target digest import_tmp="" mac
+    local files f snap hdr line q name dest target digest mac
+    import_tmp=""
     set -o pipefail
     if [ "$#" -ge 6 ]; then files=$6
     else files=$(go_branch_records "$1") || exit 2; fi
@@ -775,7 +776,7 @@ go_header_lines() {
     [ -z "$h" ] || printf '%s\n' "$h"
 }
 
-# shellcheck disable=SC2034  # read by auto-go.sh and chief-duty-sweep.sh, which source this file
+# shellcheck disable=SC2034  # read by chief-duty-sweep.sh, which sources this file
 GO_JUDGE_PENDING_STALE_SECS=3600
 
 go_judge_pending_file() {
@@ -1053,7 +1054,8 @@ go_legacy_native_claude_declared() {
 }
 
 go_change_protected() (
-    local LC_ALL=C dir="${1:-$2}" lib own pol="" names="" mb core own_slug dir_slug
+    local LC_ALL=C dir="${1:-$2}" lib own mb core own_slug dir_slug
+    pol="" names=""
     lib=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P) || exit 0
     # shellcheck source=scripts/lib/git-clean.sh
     . "$(dirname "${BASH_SOURCE[0]}")/git-clean.sh" || exit 0
@@ -1196,9 +1198,10 @@ go_trust_policy() (
 # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
 go_delta_anchor_ok() (
     local LC_ALL=C snap="$1" anchor="$2" ghead="$3" checkout="${4:-}" amode="${5:-}" inherited="${6:-}"
-    local lib own route ask j q pr origin_own origin_co root scope qdir pol="" f rsnap rname rl rword rhead rhdr rpr rroute rwhy dc depth ok=0 deep=0
+    local lib own route ask j q pr origin_own origin_co root scope qdir f rsnap rname rl rword rhead rhdr rpr rroute rwhy dc depth ok=0 deep=0
     local -a vfiles=()
-    local sdir="" nsnap=0
+    local nsnap=0
+    pol="" sdir=""
     depth=${GO_DELTA_DEPTH:-0}
     case "$depth" in ''|*[!0-9]*) depth=8 ;; esac
     if [ "$depth" -ge 8 ]; then

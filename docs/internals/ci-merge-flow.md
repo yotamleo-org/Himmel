@@ -13,6 +13,7 @@ elsewhere: the suite runner in [testing.md](testing.md), what to do when a merge
 - The job of `codeowner-review-gate.yml` is skipped only for the owner's own pull requests and in a merge queue, where the pull request already passed it. A skipped job counts as success, so a wider skip would hide a red. It has no checkout step, and it reads its script and `CODEOWNERS` from the base commit, so a pull request edits neither its gate nor its owners.
 - A workflow that provides a required check, like `lockfile-release-age.yml`, has no `paths:` filter, because a required check behind a path filter never reports on a pull request that skips it.
 - `lockfile-release-age.yml` only reads lockfiles as text and asks the npm registry only for publish times; it never installs the dependencies it checks.
+- `before-after.yml` says whether a change of a page or of code has its [before and after](pr-evidence.md) in the text of the pull request. Without one, or with one of an older commit, it is red. The [merge service](merge-service.md) and the check before an agent's merge take no change with a red check, required or not. GitHub itself would: the rule for main does not name this check. Attach the recording, or write the line `Before/after: not needed, because <reason>`; the edit of the text starts the check again. It is red too when the tool cannot be fetched: start the job again. It has no concurrency group, as a cancelled check would count as red too. It runs no code of the pull request: it fetches only the tool, at one fixed commit of `before-after` in the account this repository belongs to. In a fork the job is skipped.
 - `socket-scan.yml` has a `paths:` filter and must not be added to branch protection; every scan it starts costs quota.
 - `workflow-red.yml` and `main-sweep-red.yml` may write issues. Started by `workflow_run`, they run the default branch's copy and check out the default branch. `main-sweep-red.yml` can also be started by hand, with the code of the branch chosen there, so start it only on main. `workflow-red.yml` reads only the run's API record, never files of the commit that triggered it.
 - The concurrency group of `workflow-red.yml` names one workflow and one branch. GitHub keeps one pending run per group and replaces it, so a wider group would drop the report of another workflow or branch.
@@ -45,12 +46,16 @@ GitHub lets an entry read only the saved ShellCheck results of main, never those
 | `pr.yml` lint | `ci.yml` lint over the whole tree. Not again: the lints that compare one change's lines with what was there before, and the title. They depend on the change alone, and it already passed them |
 | `pr.yml` pick, part, tests | `ci.yml`, all tests instead of the picked ones. Not there: the long tests of `full-run-leaves-out.txt`, which run once a day |
 | `pr.yml` go | `queue-touched.yml` core and controlplane. Not there: staticcheck and a change to the Go linters alone (`scripts/lint/staticcheck/`, `scripts/lint/gohygiene/`). Only a pull request runs these, and main does not repeat them after a merge either |
+| `pr.yml` whole-lint | `ci.yml` lint over the whole tree. A pull request runs it only when it raises a lint program or changes its rules |
 | `pr.yml` arch-package, program, model-run, models | `queue-touched.yml` arch-package, program, models |
+| `pr.yml` started-results | Not run: it writes the results of the checks that the robot started for its own proposal as commit statuses, because the merge rule does not count a run started with `workflow_dispatch` |
 | `core.yml` plan, race, test, packages, build | `queue-touched.yml` core |
 | `controlplane.yml` controlplane-test | `queue-touched.yml` controlplane |
 | `config-ui-e2e.yml` part, e2e | `queue-touched.yml` config-ui-e2e |
 | `codeowner-review-gate.yml` gate | Skipped, counts as passed: a review belongs to the pull request |
 | `lockfile-release-age.yml` lockfile-release-age | Skipped, counts as passed: it reads only the packages the change itself adds |
+| `before-after.yml` before-after | The same workflow: it reads the text of the pull request again |
+| `lockfile-release-age.yml` started-results | Not run: see `pr.yml` started-results |
 | `socket-scan.yml` scan | Not run: it reads only the packages the change itself adds, and every scan costs quota |
 | `test-record.yml` record, missing | Not run: a pull request runs them only to try the nightly recording after an edit to it |
 | `main-tree-checks.yml` tree-checks | `ci.yml`: its tests are part of the full run |
@@ -90,7 +95,7 @@ Main-red must stay rare and be fixed fast. The merge gate only makes it visible:
 completed `CI` run on main is red: the merge proceeds and prints one
 `MAIN-RED advisory:` line. Its audit line reads `MAIN-RED main-red-advisory ... via=advisory
 run=<red run id> class=<class> suites=<failed suites>`; a PR that declares the fix
-(`Fixes-main-red:` line or a fix-GO; see the [stuck-playbook](stuck-playbook.md)) is
+(`Fixes-main-red:` line; see the [stuck-playbook](stuck-playbook.md)) is
 audited `via=<declaration>` and a cap-only red `via=cap-only`, as labels only. A red PR is
 still refused by the PR-green gate (exit 14). An unreadable run list, a run being re-run whose
 previous attempt cannot be read, or a window with no completed run at its `--limit 50` cap
@@ -110,7 +115,7 @@ that cannot be read are `unclassified`. An
 `assertion`, `cap-overlap`, `cap-unverified` or `unclassified` red is an advisory merge,
 not a block. A red main never stops all merges: the chief triages it below and the repair
 comes as its own pull request.
-After an advisory merge, or a merge on the declared-fix or fix-GO path, the script dispatches one `ci.yml` run on
+After an advisory merge, or a merge on the declared-fix path, the script dispatches one `ci.yml` run on
 main (`gh workflow run ci.yml --ref main`) and prints `MAIN-RECHECK dispatched run=<id>`,
 so that the re-check has a run to name; a failed dispatch is a WARN
 and never fails the merge. An ordinary merge onto a green main, and a cap-only pass, dispatch nothing.
@@ -153,10 +158,10 @@ The chief's three steps, for the merged PR `<n>`:
 1. `bash scripts/handover/take-back.sh open <n>`: GitHub opens the reversal and prints its
    number and head.
 2. `go.sh --take-back <n> --why "<one line>" <reversal-pr> <head>`.
-3. `merge-on-green.sh <reversal-pr> --go <the file go.sh printed>`.
+3. GitHub merges the reversal once its checks are green.
 
 `take-back.sh prove` works out from Git that the head is the exact reverse of that one merge
-on today's main and holds nothing else; both programs ask it, so no judge, recording or
+on today's main and holds nothing else; step 2 asks it, so no judge, recording or
 upload check is needed. It refuses by name: `not-exact`, `conflicts`, `protected`, `plugin`
 (the version bump check refuses an exact reversal), `nothing-to-take-back`, `not-merged`,
 `not-squash`.
@@ -246,8 +251,7 @@ record. A floor of more than 10 suites, or an estimated 120 seconds from
 (exit 4), and `status` answers `blocked-budget` with a line of advice: the PR merges as it
 is. `replay` measures the classifier on past merges and writes nothing to the anchor.
 `scripts/lib/interaction-gate.sh` (`INTERACTION_GATE=shadow`) returns 0 or 30 and sets the
-audit, reason and next command; `ready-check.sh` item 19 prints them and `ready-go.sh`
-prints the next command. In shadow the gate's answer refuses no merge; a caller still
+audit, reason and next command; `ready-check.sh` item 19 prints them. In shadow the gate's answer refuses no merge; a caller still
 refuses when the base changed or cannot be read, or when the gate library or its phase
 cannot be read.
 

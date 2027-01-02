@@ -241,43 +241,6 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## Vendored skill: `test-audit` (MIT, OpenClaw Foundation)
-
-Added 2026-09-24. Lives at `.claude/skills/test-audit/`
-(`SKILL.md` adapted, with its deviations listed in its own header;
-`CAMPAIGN.md` verbatim), sourced from `openclaw/openclaw` at pinned commit
-`1370643e394f956dfae2e42f43ee030b0072434b`, path
-`.agents/skills/test-audit/`. The GitHub API reports the repo licence as
-`NOASSERTION` because the `LICENSE` file carries a trailing third-party-notices
-line; the file itself is the MIT text. No `node_modules`/npm involvement.
-
-MIT License text as it appeared at that commit (`LICENSE`), reproduced here
-per the license's own attribution requirement:
-
-```text
-MIT License
-
-Copyright (c) 2026 OpenClaw Foundation
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-```
-
 
 ## Vendored clip scanner: `skills_guard` (MIT, Nous Research)
 
@@ -374,9 +337,6 @@ Regenerate and check with `node scripts/docs/generate-credits.mjs` and
 | plugin:frontend-slides | — | — | MIT | — |
 | plugin:design-dna | — | — | MIT | — |
 | plugin:anydesign | — | — | MIT | — |
-| plugin:popular-web-designs | — | — | MIT | — |
-| plugin:design-md | — | — | MIT | — |
-| plugin:hermes-artifact-design | — | — | MIT | — |
 | plugin:anthropic-design-skills | — | — | Mixed: Apache-2.0 design skills; source-available docx/pdf/pptx/xlsx (per-skill LICENSE.txt) | — |
 | plugin:hallmark | — | — | MIT | — |
 | plugin:cook | https://github.com/Leonxlnx/cook | Leonxlnx | MIT | — |
@@ -387,25 +347,10 @@ Regenerate and check with `node scripts/docs/generate-credits.mjs` and
 | skill:unslop | https://github.com/cursor/plugins/tree/main/pstack | Lauren Tan | MIT | 99743e9c151c8537cbbf1f98bb38f34ef3368453 |
 | skill:technical-writing | https://github.com/cursor/plugins/tree/main/pstack | Lauren Tan | MIT | 99743e9c151c8537cbbf1f98bb38f34ef3368453 |
 | skill:no-comments + comment-sicko | https://github.com/cursor/plugins/tree/main/pstack | Lauren Tan | MIT | 99743e9c151c8537cbbf1f98bb38f34ef3368453 |
-| skill:test-audit | https://github.com/openclaw/openclaw | OpenClaw Foundation | MIT | 1370643e394f956dfae2e42f43ee030b0072434b |
 | skill:writing-for-agents | https://github.com/mattpocock/skills | Matt Pocock | MIT | 49dd158d1076134a641b33efb035946536778336 |
 | fork:yotamleo-org/qmd | — | Tobi Lütke | MIT | — |
 | fork:yotamleo-org/graphify | — | Graphify-Labs | Apache-2.0 | — |
-| fork:yotamleo-org/obsidian-skills | — | Steph Ango | MIT | — |
-| fork:yotamleo-org/twitter-cli | — | public-clis | Apache-2.0 | — |
-| fork:yotamleo-org/claude-obsidian | — | AgriciDaniel | MIT | — |
-| fork:yotamleo-org/codex-plugin-cc | — | OpenAI | Apache-2.0 | — |
-| fork:yotamleo-org/effective-html | — | plannotator | MIT | — |
-| fork:yotamleo-org/claude-hud | — | Jarrod Watts | MIT | — |
-| fork:yotamleo-org/claude-statusline | — | Kamran Ahmed | MIT | — |
-| fork:yotamleo-org/claude-squad | — | smtg-ai | AGPL-3.0 | — |
-| fork:yotamleo-org/hermes-agent | — | NousResearch | MIT | — |
-| fork:yotamleo-org/caveman | — | JuliusBrussee | Apache-2.0 | — |
-| fork:yotamleo-org/codex | — | OpenAI | Apache-2.0 | — |
 | fork:yotamleo-org/core | — | Home Assistant contributors | Apache-2.0 | — |
-| fork:yotamleo-org/home-assistant.io | — | Home Assistant contributors | CC-BY-NC-SA-4.0 | — |
-| fork:yotamleo-org/claude-video | — | bradautomates | MIT | — |
-| fork:yotamleo-org/obsidian-second-brain | — | eugeniughelbur | MIT | — |
 <!-- credits-metadata:end -->
 
 <!-- credits-passages:start -->
@@ -428,4 +373,7 @@ Regenerate and check with `node scripts/docs/generate-credits.mjs` and
 | Callout format and comment style for agent-authored PR comments (tstack leaving-pr-comments) | https://github.com/t3dotgg/tstack/tree/7de017b3fc9d50c03cf3ecb98fb71e0ca65a78bd | Theo Browne | MIT | inspired by | docs/handover/worker-sections/shell-and-tests.md |
 | AI-first vault rule hook, ported with two added lines (obsidian-second-brain validate-ai-first.sh, v0.18.1) | https://github.com/eugeniughelbur/obsidian-second-brain | Eugeniu Ghelbur | MIT | vendored | marketplace/plugins/obsidian-triage/hooks/validate-ai-first.sh |
 | The /read-link command's UX, from /x-read in obsidian-second-brain | https://github.com/eugeniughelbur/obsidian-second-brain | Eugeniu Ghelbur | MIT | inspired by | marketplace/plugins/obsidian-triage/commands/read-link.md |
+| Status line renderer (claude-hud), with himmel's additions | https://github.com/jarrodwatts/claude-hud | Jarrod Watts | MIT | vendored | marketplace/plugins/claude-hud/VENDORED.md |
+| Spare status line (claude-statusline), with himmel's additions | https://github.com/nilbuild/claude-statusline | Kamran Ahmed | MIT | vendored | scripts/statusline/VENDORED.md |
+
 <!-- credits-passages:end -->

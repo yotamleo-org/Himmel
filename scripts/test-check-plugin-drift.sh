@@ -91,9 +91,9 @@ for gone in ('claude-obsidian', 'luna-calendar', 'luna-dataview', 'luna-obsidian
              'luna-obsidian-local-rest-api', 'luna-qmd-as-md-obsidian'):
     assert gone not in entries, gone + ' is not bundled and must not be drift-checked'
 
-holds = {f['fork_repo']: f.get('hold-reason', '').strip() for f in reg.get('forks', [])}
-for retired in ('yotamleo/claude-obsidian', 'yotamleo/claude-squad'):
-    assert holds.get(retired), retired + ' needs a hold-reason row in upstreams.json forks'
+rows = {f['fork_repo'].split('/')[-1] for f in reg.get('forks', [])}
+for retired in ('claude-obsidian', 'claude-squad', 'effective-html', 'hermes-agent', 'home-assistant.io', 'obsidian-skills'):
+    assert retired not in rows, retired + ' is a retired fork and must have no row in upstreams.json forks'
 
 qmd = entries['qmd']
 assert qmd['tracked_repo'] == 'tobi/qmd'
@@ -111,9 +111,9 @@ for name in ('humanizer',):
     e = entries[name]
     assert e['kind'] == 'commit_head' and e['mode'] == 'pin', name
     assert e['tracked_repo'] in vend and e['pinned_commit'] in vend, name
-# Forks himmel does not use are excluded from the drift inventory.
+# Forks himmel does not ship are excluded from the drift inventory.
 excluded = {f['fork_repo'] for f in reg.get('forks', []) if f.get('exclude') is True}
-for fork in ('yotamleo-org/core', 'yotamleo-org/home-assistant.io', 'yotamleo-org/graphify', 'yotamleo-org/hermes-agent'):
+for fork in ('yotamleo-org/core', 'yotamleo-org/graphify'):
     assert fork in excluded, fork + ' needs an exclude row in upstreams.json forks'
 
 assert not (root / 'templates/luna-second-brain/.obsidian/plugins').exists()
@@ -1179,7 +1179,6 @@ chmod +x "$W12/bin/curl" "$W12/bin/gh"
 cat > "$W12/state/npm" <<'NPM'
 stale-pkg=1.4.0
 fresh-pkg=2.0.0
-oxlint=2.0.0
 NPM
 cat > "$W12/state/rel" <<'REL'
 owner/hookrepo=v1.3.0
@@ -1231,7 +1230,6 @@ jobs:
           curl -sSfL "https://github.com/mvdan/sh/releases/download/v${ver}/shfmt_v${ver}_linux_amd64" -o "$RUNNER_TEMP/shfmt-bin/shfmt"
 YML
 printf 'gitleaks/gitleaks=v8.30.1\n' >> "$W12/state/rel"
-printf '#!/usr/bin/env bash\nOXLINT_VERSION=1.0.0\n' > "$W12/root/scripts/hooks/h.sh"
 mkdir -p "$W12/root/vend"; printf 'vend-pkg=9.0.0\n' >> "$W12/state/npm"
 printf '{"name":"v","devDependencies":{"vend-pkg":"^1.0.0"}}\n' > "$W12/root/vend/package.json"
 printf '{"lockfileVersion":3,"packages":{"":{},"node_modules/vend-pkg":{"version":"1.0.0"}}}\n' > "$W12/root/vend/package-lock.json"
@@ -1251,7 +1249,6 @@ if grepq "$pin_sec" 'pinned tools and packages'; then ok "pin-scan section prese
 if grepq "$pin_sec" '^  npm:stale-pkg 1\.0\.0 (pkgA): BEHIND'; then ok "pin-scan: stale npm pin -> BEHIND (lockfile version, not the range)"; else bad "stale-pkg not BEHIND; $(printf '%s' "$pin_sec" | grep stale-pkg)"; fi
 if grepq "$pin_sec" '^  npm:fresh-pkg 2\.0\.0 (pkgA): CURRENT'; then ok "pin-scan: current npm pin -> CURRENT"; else bad "fresh-pkg not CURRENT"; fi
 if grepq "$pin_sec" '^  npm:unreach-pkg .*UNCHECKED'; then ok "pin-scan: unreachable registry -> UNCHECKED (never CURRENT)"; else bad "unreach-pkg not UNCHECKED"; fi
-if grepq "$pin_sec" '^  npm:oxlint 1\.0\.0 (scripts/hooks/h\.sh): BEHIND'; then ok "pin-scan: OXLINT_VERSION= literal watched -> BEHIND"; else bad "oxlint literal not BEHIND; $(printf '%s' "$pin_sec" | grep oxlint)"; fi
 if grepq "$pin_sec" '^  gh:owner/hookrepo v1\.0\.0 (\.pre-commit-config\.yaml): BEHIND'; then ok "pin-scan: stale pre-commit rev -> BEHIND"; else bad "hookrepo not BEHIND"; fi
 if grepq "$pin_sec" '^  gh:owner/heldrepo v1\.0\.0 .*: HELD'; then ok "pin-scan: recorded hold -> HELD, not drift"; else bad "heldrepo not HELD"; fi
 if grepq "$pin_sec" 'owner/act'; then bad "pin-scan reported a workflow uses: pin; Dependabot owns those; $(printf '%s' "$pin_sec" | grep owner/act)"; else ok "pin-scan skips workflow uses: pins (Dependabot github-actions owns them)"; fi
@@ -1287,7 +1284,7 @@ while IFS= read -r pj; do
   grepq "$cov_out" -F "$d" || cov_missing="$cov_missing $d"
 done < <(git -C "$ROOT" ls-files '*package.json' | grep -v -e '^node_modules/' -e '/fixtures/')
 if [ -z "$cov_missing" ]; then ok "pin-scan discovers every tracked package.json directory with dependency pins"; else bad "pin-scan missed:$cov_missing"; fi
-if grepq "$cov_out" -F 'scripts/hooks/check-oxlint-complexity.sh' && grepq "$cov_out" -F 'scripts/hooks/check-oxlint-hardening.sh'; then ok "pin-scan discovers both oxlint hook pins"; else bad "oxlint hook pins not discovered"; fi
+if grepq "$cov_out" -E '^  npm:oxlint [0-9.]+ \([^)]*scripts/lint/landmines'; then ok "pin-scan finds oxlint in the package folder both hooks read it from"; else bad "oxlint not found in scripts/lint/landmines; $(printf '%s' "$cov_out" | grep oxlint)"; fi
 if grepq "$cov_out" -E '^  gh:gitleaks/gitleaks v[0-9.]+ \([^)]*\.github/workflows/ci\.yml[^)]*\.pre-commit-config\.yaml'; then ok "pin-scan reads the ci.yml gitleaks literal into the same row as the hook rev"; else bad "ci.yml gitleaks pin not discovered with the hook rev; $(printf '%s' "$cov_out" | grep gitleaks)"; fi
 lit_missing=""
 for lit in 'scripts/machine-setup/installer-pins.sh NVM_TAG gh:nvm-sh/nvm' \
@@ -1478,14 +1475,16 @@ case "$*" in
   'api repos/yotamleo/current/compare/cccccccccccccccccccccccccccccccccccccccc...main')
     echo diverged-pin-compared >> "$(dirname "$0")/pin-calls"
     printf '{"behind_by":2,"ahead_by":5}\n' ;;
+  'api repos/yotamleo/vanished'|'api repos/yotamleo/vanished-pin')
+    echo 'gh: Not Found (HTTP 404)' >&2; exit 1 ;;
   'api repos/yotamleo/'*)
     printf '{"default_branch":"main","parent":{"full_name":"upstream/%s"}}\n' "${2##*/}" ;;
   "api repos/${FORK_OWNER:-none}/obsidian-skills")
     printf '{"default_branch":"main","parent":{"full_name":"kepano/obsidian-skills"}}\n' ;;
   "api repos/${FORK_OWNER:-none}/gone")
     printf '{"default_branch":"main","archived":true,"parent":{"full_name":"upstream/gone"}}\n' ;;
-  "api repos/${FORK_OWNER:-none}/home-assistant.io")
-    printf '{"default_branch":"current","parent":{"full_name":"upstream/home-assistant.io"}}\n' ;;
+  "api repos/${FORK_OWNER:-none}/core")
+    printf '{"default_branch":"dev","parent":{"full_name":"upstream/core"}}\n' ;;
   "api repos/${FORK_OWNER:-none}/"*)
     printf '{"default_branch":"main","parent":{"full_name":"upstream/%s"}}\n' "${2##*/}" ;;
   "api repos/kepano/obsidian-skills/compare/main...${FORK_OWNER:-none}:himmel-main")
@@ -1494,7 +1493,7 @@ case "$*" in
     printf '{"default_branch":"main"}\n' ;;
   "api repos/upstream/disc/compare/trunk...${FORK_OWNER:-none}:main")
     printf '{"behind_by":2,"ahead_by":0}\n' ;;
-  'api repos/upstream/home-assistant.io/compare/'*)
+  'api repos/upstream/core/compare/'*)
     printf '{"behind_by":170,"ahead_by":0}\n' ;;
   'api repos/upstream/'*/compare/*)
     case "$2" in
@@ -1599,9 +1598,8 @@ printf '{"plugins":[]}' > "$W17/m.json"
 python3 - "$ROOT/scripts/guardrails/himmel-adapters.json" "$W17/adapters.json" <<'PY'
 import json, sys
 rows = json.load(open(sys.argv[1]))
-row = next(r for r in rows if r['nwo'].endswith('/obsidian-skills'))
-owner = row['nwo'].split('/')[0]
-rows = [row,
+owner = rows[0]['nwo'].split('/')[0]
+rows = [{'nwo': owner + '/obsidian-skills', 'upstream': 'kepano/obsidian-skills', 'himmel_branch': 'himmel-main', 'role': 'dormant'},
         {'nwo': owner + '/gone', 'upstream': 'upstream/gone', 'himmel_branch': 'main'},
         {'nwo': owner + '/firstparty', 'upstream': None, 'himmel_branch': 'main'}]
 json.dump(rows, open(sys.argv[2], 'w'))
@@ -1640,15 +1638,15 @@ ci['entries'] = []
 if (ci.pop('model_wording') or {}).get('pages'):
     open(w + '/ci-wording', 'w').close()
 json.dump(ci, open(w + '/reg.json', 'w'))
-rows = [r for r in json.load(open(adapters)) if r['nwo'].endswith('/home-assistant.io')]
+rows = [r for r in json.load(open(adapters)) if r['nwo'].endswith('/core')]
 json.dump(rows, open(w + '/ha-adapters.json', 'w'))
 print(rows[0]['nwo'].split('/')[0])
 PY
 )"
 export FORK_OWNER
 if [ -f "$W17/ci-wording" ]; then ok "model wording: the nightly job hands its page list on"; else bad "model wording: the nightly job drops the block"; fi
-fork_out="$(FORK_NAME=home-assistant.io DRIFT_ADAPTERS="$W17/ha-adapters.json" fork_run)"; fork_rc=$?
-if grepq "$fork_out" "== fork branches" && ! grepq "$fork_out" -E 'fork (inventory|registry): .*UNCHECKED' && grepq "$fork_out" 'home-assistant.io: EXCLUDED (' && ! grepq "$fork_out" -E 'home-assistant.io@'; then ok "fork-behind: CI-rebuilt registry reads the Home Assistant fork as excluded, never compared"; else bad "fork-behind: a Home Assistant fork is compared or missing from the report (adapter row and discovery); $fork_out"; fi
+fork_out="$(FORK_NAME=core DRIFT_ADAPTERS="$W17/ha-adapters.json" fork_run)"; fork_rc=$?
+if grepq "$fork_out" "== fork branches" && ! grepq "$fork_out" -E 'fork (inventory|registry): .*UNCHECKED' && grepq "$fork_out" '/core: EXCLUDED (' && ! grepq "$fork_out" -E '/core@'; then ok "fork-behind: CI-rebuilt registry reads the Home Assistant fork as excluded, never compared"; else bad "fork-behind: a Home Assistant fork is compared or missing from the report (adapter row and discovery); $fork_out"; fi
 unset FORK_OWNER
 
 printf '{"plugins":[]}' > "$W17/m.json"
@@ -1686,6 +1684,10 @@ printf '{"entries":[],"forks":[{"fork_repo":"yotamleo/current","hold-reason":"ne
 cov="$(fork_run)"
 order="$(printf '%s\n' "$cov" | grep ': HELD (' | sed 's/^ *\([^@]*\)@.*/\1/' | tr '\n' ' ')"
 if [ "$order" = "yotamleo/held yotamleo/current " ] && ! grepq "$cov" 'HOLD INCOMPLETE'; then ok "coverage: complete holds are listed oldest first"; else bad "coverage: held order '$order'; $cov"; fi
+
+printf '{"entries":[],"forks":[{"fork_repo":"yotamleo/vanished"},{"fork_repo":"yotamleo/vanished-pin","branch":"himmel/pin"},{"fork_repo":"yotamleo/fast","branch":"himmel/pin"}]}' > "$W17/reg.json"
+cov="$(fork_run)"; fork_rc=$?
+if [ "$fork_rc" -eq 2 ] && [ "$(printf '%s\n' "$cov" | grep -cE 'yotamleo/vanished(-pin)?: GONE ')" -eq 2 ] && grepq "$cov" 'yotamleo/fast@himmel/pin: BEHIND' && grepq "$cov" 'yotamleo/current@main: CURRENT' && ! grepq "$cov" -E 'vanished.*UNCHECKED|fork registry: '; then ok "coverage: a fork that no longer exists is one line and the other forks are still checked"; else bad "coverage: a vanished fork stopped the check or went unreported (rc=$fork_rc); $cov"; fi
 
 rm -rf "$W17"
 

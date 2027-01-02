@@ -525,11 +525,11 @@ set_cfg '{}'
 settings_of() { launch_args "$1" "$2" | sed -n 's/^--settings \([^ ]*\).*/\1/p'; }
 artifact_of() { jq -r '(.permissions.deny // []) | index("Artifact") | tostring' "$1" 2>/dev/null || echo unreadable; }
 A="$T/artifact.json"; printf '{"providerInstances":{"claudeAgent":{"driver":"claudeAgent","enabled":true,"config":{"binaryPath":"/opt/claude"}}}}' > "$A"
-env T3_PI_PROFILES="user,code,operator" T3_PI_EMPTY_OK=operator bash "$RGEN" --apply --settings-file "$A" >/dev/null 2>&1
+env T3_PI_PROFILES="user,code-ui,operator" T3_PI_EMPTY_OK=operator bash "$RGEN" --apply --settings-file "$A" >/dev/null 2>&1
 expect_eq "default instance denies Artifact" "$(artifact_of "$(settings_of "$A" claudeAgent)")" 0
 expect_eq "default instance keeps its other config" "$(jq -r '.providerInstances.claudeAgent.config.binaryPath' "$A")" /opt/claude
 expect_eq "the null profile has no instance beside the default one" "$(jq -r '.providerInstances | has("claudeAgent_operator")' "$A")" false
-expect_eq "profile without artifact: true denies Artifact" "$(artifact_of "$(settings_of "$A" claudeAgent_code)")" 0
+expect_eq "profile without artifact: true denies Artifact" "$(artifact_of "$(settings_of "$A" claudeAgent_code-ui)")" 0
 expect_eq "artifact: true profile (user) keeps Artifact" "$(artifact_of "$(settings_of "$A" claudeAgent_user)")" null
 printf '{"providerInstances":{}}' > "$A"
 env T3_PI_PROFILES="user" bash "$RGEN" --apply --settings-file "$A" >/dev/null 2>&1
@@ -2022,7 +2022,7 @@ if pid == 0:
     os._exit(0)
 print(pid, flush=True)
 time.sleep(600)' > "$T/w/ended" & ZPARENT=$!
-i=0; while ! ps -o stat= -p "$(cat "$T/w/ended")" 2>/dev/null | grep -q '^Z' && [ "$i" -lt 200 ]; do sleep 0.1; i=$((i+1)); done
+i=0; while ! grep -q '^Z' < <(ps -o stat= -p "$(cat "$T/w/ended")" 2>/dev/null) && [ "$i" -lt 200 ]; do sleep 0.1; i=$((i+1)); done
 expect_ok "Wf6 the made-up process has ended and is still listed" grep -q '^Z' <<<"$(ps -o stat= -p "$(cat "$T/w/ended")")"
 w_reset working
 printf '{"pid":%s,"startedAt":"2099-01-01T00:00:00.000Z"}\n' "$(cat "$T/w/ended")" > "$W/server-runtime.json"
@@ -2140,7 +2140,7 @@ out="$(bash "$GEN" --apply --close-working-sessions --settings-file "$RT/setting
 expect_eq "Rt every profile seeded: rc 0" "$rc" 0
 expect_eq "Rt the update removes exactly these" \
     "$(jq -r --slurpfile now "$RT/settings.json" '.providerInstances | keys[] | select($now[0].providerInstances[.] == null)' "$RT/seeded.json" | LC_ALL=C sort | tr '\n' ' ')" \
-    "antigravity_design-a11y antigravity_design-reference antigravity_design-trial antigravity_lane-content antigravity_lane-impl antigravity_worker-docs antigravity_worker-eval antigravity_worker-gcp antigravity_worker-vm claudeAgent_worker-bus claudeAgent_worker-docs claudeAgent_worker-eval claudeAgent_worker-gcp "
+    "antigravity_code-ui antigravity_design-a11y antigravity_design-reference antigravity_design-trial antigravity_lane-content antigravity_lane-impl antigravity_worker-bus antigravity_worker-docs antigravity_worker-e2e antigravity_worker-eval antigravity_worker-gcp antigravity_worker-vm claudeAgent_bare claudeAgent_chief-relay claudeAgent_code claudeAgent_design-3d claudeAgent_design-a11y claudeAgent_design-diagram claudeAgent_design-imagegen claudeAgent_design-motion claudeAgent_design-reference claudeAgent_design-slides claudeAgent_design-trial claudeAgent_lane-content claudeAgent_worker-bus claudeAgent_worker-docs claudeAgent_worker-eval claudeAgent_worker-gcp "
 
 rt_seed
 python3 -I - "$RT/statev2.sqlite" <<'PY'

@@ -32,7 +32,6 @@ const GATE_RULES = [
   'Bash(bash "$HIMMEL_REPO/scripts/cr/pr-check-step0.sh")',
   'Bash(bash scripts/handover/queue-lock.sh:*)',
   'Bash(bash scripts/handover/worker-start.sh:*)',
-  'Bash(bash scripts/handover/chief-kit/inbox-send.sh:*)',
   'Bash(bash scripts/cr/write-verdicts.sh:*)',
   'Bash(bash scripts/cr/clear-review-marker.sh:*)',
   'Bash(bash scripts/cr/panel-first-pass.sh:*)',
@@ -606,8 +605,7 @@ const DESIGN_ADDONS = {
   'design-a11y': ['platform-design-skills@himmel'],
   'design-diagram': ['diagram-design@himmel', 'archify@himmel', 'builder-visual@himmel'],
   'design-slides': ['frontend-slides@himmel'],
-  'design-reference': ['taste-skill-core@himmel', 'design-dna@himmel', 'anydesign@himmel', 'anthropic-design-skills@himmel',
-    'popular-web-designs@himmel', 'design-md@himmel', 'hermes-artifact-design@himmel'],
+  'design-reference': ['taste-skill-core@himmel', 'design-dna@himmel', 'anydesign@himmel', 'anthropic-design-skills@himmel'],
   'design-trial': ['hallmark@himmel'],
 };
 
@@ -1386,7 +1384,6 @@ const MARKER_ANCHOR_RULE = 'Bash(bash /home/u/himmel/scripts/cr/clear-review-mar
 const SHIP_STEP_ANCHOR_RULES = [
   'Bash(bash /home/u/himmel/scripts/handover/queue-lock.sh:*)',
   'Bash(bash /home/u/himmel/scripts/handover/worker-start.sh:*)',
-  'Bash(bash /home/u/himmel/scripts/handover/chief-kit/inbox-send.sh:*)',
   'Bash(bash /home/u/himmel/scripts/cr/write-verdicts.sh:*)',
   MARKER_ANCHOR_RULE,
   'Bash(bash /home/u/himmel/scripts/cr/panel-first-pass.sh:*)',
@@ -2105,7 +2102,6 @@ const CAPABILITIES = ['go', 'merge', 'ship', 'fleet', 'release', 'infra', 'house
 const CHIEF_RULES = {
   'Bash(bash scripts/handover/chief-kit/go.sh:*)': 'go',
   'Bash(bash scripts/handover/chief-kit/ready-check.sh:*)': 'go',
-  'Bash(bash scripts/handover/chief-kit/ready-go.sh:*)': 'go',
   'Bash(bash scripts/handover/merge-on-green.sh:*)': 'merge',
   'Bash(bash scripts/handover/merge-fork-pr.sh:*)': 'merge',
 };
@@ -2145,7 +2141,7 @@ test('the chief profile renders chiefAllow', () => {
 
 for (const [shape, rule] of [
   ['a directory glob', 'Bash(bash scripts/handover/chief-kit/*)'],
-  ['a different chief-kit script', 'Bash(bash scripts/handover/chief-kit/auto-go.sh:*)'],
+  ['a different chief-kit script', 'Bash(bash scripts/handover/chief-kit/relay-batch.sh:*)'],
   ['an absolute go path', 'Bash(bash /home/u/himmel/scripts/handover/chief-kit/go.sh:*)'],
   ['the anchor variable form', 'Bash(bash "$HIMMEL_REPO/scripts/handover/chief-kit/go.sh":*)'],
   ['a timeout wrapper', 'Bash(timeout 90 bash scripts/handover/chief-kit/ready-check.sh:*)'],

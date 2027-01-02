@@ -78,11 +78,17 @@ verify() {
 if [ "$verb" = verify ]; then verify; fi
 [ "$verb" = check ] || die "expected active, check or verify"
 
-failed=0 tests_at=none tested=0 linted=0 lint_why="" lint_secs="" small_red=0 tests_red=0 before_tests=0 recorded=0 machine_pid="" tail_pid="" push_first=""
+failed=0 tests_at=none tested=0 linted=0 lint_why="" lint_secs="" small_red=0 cause="" tests_red=0 before_tests=0 recorded=0 machine_pid="" tail_pid="" push_first=""
 broke() { printf 'FAIL %s: %s\n' "$1" "$2"; failed=1; }
 fail() {
     broke "$1" "$2"
-    if [ "$1" = tests ]; then tests_red=1; else small_red=1; fi
+    if [ "$1" = tests ]; then tests_red=1; return; fi
+    small_red=1
+    case "$cause $1" in
+        *" secret-scan" | *" leak-scan" | secret\ *) cause=secret ;;
+        *" lint" | lint\ *) cause=lint ;;
+        *) cause=text ;;
+    esac
 }
 pass() { printf 'PASS %s\n' "$1"; }
 tmp=$(tmpdir) || die "no scratch directory"
@@ -198,9 +204,21 @@ join_main() {
 }
 lint_runs() { (cd "$tmp/merged" && bash "$tmp/lint-changed.sh" "$tmp/lint" HEAD^1 HEAD^1 "$@") < /dev/null > "$tmp/linted" 2>&1; }
 light_lints() {
+    local rc=3 address
     join_main || return
     git show "$newest:scripts/ci/lint-changed.sh" > "$tmp/lint-changed.sh" || { broke lint "main has no scripts/ci/lint-changed.sh"; return; }
-    if SHELL_LINT_SKIP_SHELLCHECK=1 lint_runs; then return; fi
+    address=$(git remote get-url origin)
+    if [ "$failed" = 0 ]; then
+        rc=0
+        (cd "$tmp/merged" && bash "$anchor/cr/pr-check-lint-away.sh" "$address") < /dev/null > "$tmp/linted" 2> "$tmp/there.said" || rc=$?
+    fi
+    case "$rc" in
+        0) return ;;
+        1) ;;
+        *)
+            [ "$rc" = 3 ] || echo "NOTE lint: $(tail -n 1 "$tmp/there.said"); they run here"
+            if SHELL_LINT_SKIP_SHELLCHECK=1 lint_runs; then return; fi ;;
+    esac
     if grep -qE '^FAIL [a-z0-9-]+ \(exit 1\):$' "$tmp/linted"; then show_lint "$tmp/linted"
     elif grep -q '^FAIL ' "$tmp/linted"; then broke lint "a lint could not run:"; failed_lints "$tmp/linted"
     else broke lint "it did not run: $(tail -n 1 "$tmp/linted")"; fi
@@ -295,7 +313,7 @@ run_tests() {
     machine_pid=$!
     while kill -0 "$machine_pid" 2> /dev/null; do
         if [ "$waited" -ge 600 ]; then why="the rented machine gave no answer within ten minutes"
-        elif [ "$waited" -ge 60 ] && ! grep -qE '^boat-pool: (starting|started|reused) ' "$tmp/machine"; then why="no machine was free within a minute"; fi
+        elif [ "$waited" = 60 ] && ! grep -qE '^boat-pool: (starting|started|reused) ' "$tmp/machine"; then why="no machine was free within a minute"; fi
         if [ -n "$why" ]; then
             end_machine
             no_answer "$why ($(tail -n 1 "$tmp/machine" | cut -c1-200))"
@@ -343,7 +361,7 @@ record_answers() {
     if [ "$small_red" = 1 ]; then small=no; fi
     if [ "$tested" = 0 ] || [ -s "$tmp/open" ]; then proof=none; fi
     if [ "$tests_red" = 1 ]; then proof=no; fi
-    set -- "small:$small:${lint_secs:-$SECONDS}"
+    set -- "small:$small:${lint_secs:-$SECONDS}${cause:+:$cause}"
     if [ "$tests_at" != none ]; then set -- "$@" "proof:$proof:$((SECONDS - before_tests))"; fi
     timeout 20 node --no-warnings "$anchor/state/gates.mjs" "$branch" "$tip" "$(git remote get-url origin)" "$@" > /dev/null 2>&1
 }
@@ -354,7 +372,11 @@ if [ ! -f "$title" ] || [ ! -f "$body" ]; then die "supply --title-file and --bo
 cp -- "$title" "$tmp/title" && cp -- "$body" "$tmp/body" || die "cannot read the title or the text"
 title_sum=$(sha256_hex "$tmp/title") && body_sum=$(sha256_hex "$tmp/body") && [ -n "$title_sum" ] && [ -n "$body_sum" ] || die "cannot hash the title and the text"
 cd "$(git rev-parse --show-toplevel)" || exit 2
-timeout 30 git fetch -q origin "+refs/heads/$db:refs/remotes/origin/$db" || die "cannot fetch $db"
+for try in 1 2 3; do
+    if timeout 30 git fetch -q origin "+refs/heads/$db:refs/remotes/origin/$db"; then break; fi
+    [ "$try" != 3 ] || die "cannot fetch $db"
+    sleep "$try"
+done
 newest=$(git rev-parse --verify "$base^{commit}") && mb=$(git merge-base "$newest" "$tip") || die "no merge base"
 git diff -z --name-only --no-renames --diff-filter=d "$mb" "$tip" > "$tmp/heads" || die "cannot read the change"
 rm -f "$cert" || die "cannot take back the old record"

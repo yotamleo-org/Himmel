@@ -17,7 +17,6 @@
 ^scripts/test-quiet-run\.sh$	qr-leak	the row that proves a run does not leak a /tmp fallback to its suite
 ^scripts/test-real-state-guard\.sh$	G1[45] |H5 |for c in "/run/user/	the rows that prove a /tmp or /dev/shm target is treated as real
 ^scripts/test-real-state-guard\.sh$	g14_home=	proves a RAM home is refused; needs a real tmpfs dir
-^scripts/hooks/block-edit-live-settings\.sh$	in /tmp/\* \| /var/tmp/\*	the scratch-copy exception names the system temp dirs it still accepts
 ^scripts/eval/guard-corpus/diff$	^TEMP_ROOTS = 	the temp roots the main-checkout guard exempts, so a scratch primary there is flagged
 ^scripts/eval/guard-corpus/test-guard-corpus\.sh$	/private/var/tmp/\*\)	the row that skips the deny controls when HOME sits under a temp root the guard exempts
 ^scripts/lib/test-sandbox-run\.sh$	--tmpfs /tmp	nested bwrap needs a /tmp mount point in its outer namespace; a private tmpfs, never the host /tmp
@@ -29,9 +28,7 @@
 ^scripts/handover/chief-kit/test-write-verdict\.sh$	--evidence-file /tmp/claude-1000/j1979/evidence\.md	command-string fixture testing write-verdict argument parsing
 ^scripts/hooks/lib-test-write-fence\.sh$	mktemp -d /tmp/acme-2526-bwimc-tmpfix\.XXXXXX	deliberately places a fixture repo inside /tmp to test /tmp-primary fence rules
 ^scripts/hooks/test-auto-approve-safe-bash\.sh$	/tmp/x-acme-31(31|92)-absent	non-existent lookalike path strings passed to the hook classifier
-^scripts/hooks/test-block-edit-live-settings\.sh$	open\('/tmp/claude-1000/x/scratchpad/out\.txt'	command-string fixture piped to the hook classifier
 ^scripts/hooks/test-block-fork-sync-pr\.sh$	--title 'chore\(deps\): \[ACME-8282\] sync core dev from upstream'	command-string fixture piped to the hook classifier
-^scripts/hooks/test-block-jira-compound-write\.sh$	/tmp/(a\.md|c\.md|s|t)	command-string fixtures piped to the hook classifier
 ^scripts/hooks/test-crlf-boundary\.sh$	cat > /tmp/acme-2525-hd-out	command-string fixture piped to the hook classifier
 ^scripts/hooks/test-detect-dirty-primary\.sh$	echo "== row \(codex-6 CR round 3\): .*TMPDIR:-/tmp	test section heading describing the atomic-rename invariant
 ^scripts/hooks/test-record-primary-baseline\.sh$	echo "== row \(codex-9\): .*TMPDIR:-/tmp	test section heading describing the atomic-rename invariant
@@ -65,7 +62,6 @@
 ^scripts/vm/lib/vm-clone\.sh$	^    printf '/tmp\\n'$	Decision 2825: the old slot-lock location, where a run also locks its slot so older copies see it; goes again when no older copy can start any more
 ^scripts/cr/pr-check-offbox-keeper\.sh$	^for folder in /tmp /var/tmp /dev/shm /run/lock /var/crash /var/spool/cron; do \[ ! -d "\$folder" \] \|\| shared\+=\("\$folder"\); done$	the folders the keeper clears of a run's files on the test machine; it uses none of them as scratch
 ^scripts/handover/ask-mirror\.sh$	^token_dir="\$\{XDG_RUNTIME_DIR:-/tmp\}/himmel-queue-lock"$	the queue lock folder, the same fallback as queue-lock.sh; the line moves here with the file
-^scripts/handover/inbox-send\.sh$	^        ledger_base="\$\{TMPDIR:-/tmp\}/himmel-chief-\$\(id -u\)"$	the ledger folder its readers look in too; the line moves here with the file
 ^scripts/handover/known-findings\.sh$	^  DIFF_FILE="\$\(mktemp "\$\{TMPDIR:-/tmp\}/known-findings\.XXXXXX"\)" \|\| \{ echo "known-findings\.sh: mktemp failed" >&2; exit 2; \}$	scratch file; the line moves here with the file
 ^scripts/handover/known-findings\.json$	^      "canonical": "Use `mktemp -d \\"\$\{TMPDIR:-/tmp\}/<name>\.XXXXXX\\"` \(or `mktemp \\"\$\{TMPDIR:-/tmp\}/<name>\.XXXXXX\\"`\), and capture its failure before building paths on the result\. Same regex as shell-lint \[mktemp\], plus a trailing redirect \(`mktemp -d 2>/dev/null`\) as a terminator\.",$	the text of a finding about mktemp; no path is created
 ^scripts/handover/standards-cadence\.sh$	^LADDER="\$\(mktemp "\$\{TMPDIR:-/tmp\}/standards-cadence\.XXXXXX"\)" \|\| exit 2$	scratch file; the line moves here with the file

@@ -20,7 +20,7 @@ fail() { echo "FAIL: $1" >&2; exit 1; }
 
 norm() { jq -rn --arg v "$1" '$v'; }
 
-work=$(mktemp -d) || exit 1 # prim-ok: test fixture shared by the adopt suites, cleaned by the trap below
+work=$(mktemp -d -t adopt-test.XXXXXX) || exit 1
 export HIMMEL_PROVENANCE_DIR="$work/prov"
 cleanup() { rm -rf "$work"; }
 trap cleanup EXIT

@@ -8,13 +8,13 @@ here, rather than re-deriving them per session.
 
 ## Writing or reviewing a test
 
-Use the `test-audit` skill (`.claude/skills/test-audit/SKILL.md`, adapted from
-openclaw) whenever you write, change, review or sweep a test. Before adding a
-test it asks four questions, and it lists the junk patterns to reject (a
-self-comparison, a source grep standing in for behaviour, a negative control
-that fails for an unrelated reason). Before removing a test it requires a
-candidate-evidence record. A new or repaired assertion is shown RED against the
-broken subject before it goes green.
+Before you add a test, name the behavior it protects, the change that would make
+it fail, and why no test does that yet. Show it RED against the broken subject
+before it goes green. Leave out a test that compares the code with itself, reads
+the source in place of the behavior, writes the result it then looks for, or
+would be refused for another reason than the one it names. Before you remove one,
+name what it can catch and which other test catches that.
+See also [test behavior, not implementation](../tool-adoption/pstack-principles-digest.md#test-behavior-not-implementation).
 
 Five traps that pass at home and fail on GitHub:
 
