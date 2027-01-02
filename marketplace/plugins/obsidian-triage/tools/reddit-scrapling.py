@@ -156,7 +156,6 @@ def read_page(html):
 
 def fetch(url):
     from scrapling.fetchers import Fetcher
-    # /r/<sub>/comments/<id> without the title gives an empty page; /comments/<id> always leads to the post.
     post = re.search(r"/comments/(\w+)", url)
     if post:
         url = f"https://www.reddit.com/comments/{post[1]}/"

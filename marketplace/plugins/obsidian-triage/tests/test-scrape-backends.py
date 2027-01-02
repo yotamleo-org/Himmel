@@ -14,6 +14,7 @@ import re
 import socket
 import subprocess
 import sys
+import types
 import tempfile
 import time
 import urllib.request
@@ -263,7 +264,7 @@ for folder in (HOME / ".luna" / "cookies", OLD_SETTING):
 LOGIN_ARGS = {"cookies", "user_data_dir", "storage_state", "real_chrome", "cdp_url", "extra_headers"}
 for env in ({}, {"HARVEST_COOKIE_DIR": str(OLD_SETTING), "HIMMEL_MEDIA_COOKIES": "on"}):
     for url in ("https://www.example.com/a", "https://www.instagram.com/p/x/", "https://x.com/a/status/1",
-                "https://www.youtube.com/watch?v=x", "https://www.reddit.com/r/a/comments/1/t/"):
+                "https://www.youtube.com/watch?v=x", "https://www.reddit.com/r/a/"):
         rec = FetchRecorder()
         install_local(rec)
         md = mod.LocalHeadlessClient.from_env(env, 5).scrape(url)
@@ -272,6 +273,41 @@ for env in ({}, {"HARVEST_COOKIE_DIR": str(OLD_SETTING), "HIMMEL_MEDIA_COOKIES":
               "# Real" in md and not LOGIN_ARGS & (set(kw) | set(kw["additional_args"])))
 check("local-headless: headless stealth fetch, bounded timeout",
       rec.calls[0][1].get("headless") is True and 0 < rec.calls[0][1].get("timeout", 0) <= 120000)
+
+REDDIT_PAGE = (Path(__file__).parent / "fixtures" / "reddit-scrapling" / "post.html").read_text("utf-8")
+
+
+class PlainFetcher:
+    calls, answer = [], REDDIT_PAGE
+
+    @classmethod
+    def get(cls, url, **kw):
+        cls.calls.append((url, kw))
+        return types.SimpleNamespace(status=200, body=cls.answer.encode())
+
+
+real_scrapling = {k: sys.modules.get(k) for k in ("scrapling", "scrapling.fetchers")}
+sys.modules["scrapling"] = types.ModuleType("scrapling")
+sys.modules["scrapling.fetchers"] = types.SimpleNamespace(Fetcher=PlainFetcher)
+browser = FetchRecorder()
+install_local(browser)
+md = mod.LocalHeadlessClient().scrape("https://www.reddit.com/r/trains/comments/abc1/which_train")
+check("reddit: a post is read with its comments by the plain fetch, not by the browser",
+      "## Author's comments" in md and "## Best comments" in md and not browser.calls)
+check("reddit: the plain fetch gets no cookie, account or profile",
+      PlainFetcher.calls == [("https://www.reddit.com/comments/abc1/", {"timeout": 30, "stealthy_headers": True})])
+PlainFetcher.answer = "<html><body>nothing here</body></html>"
+try:
+    mod.LocalHeadlessClient().scrape("https://www.reddit.com/r/trains/comments/abc1/which_train")
+    said = ""
+except RuntimeError as e:
+    said = str(e)
+check("reddit: a page without a post is an error, never an empty note", "no post" in said)
+for k, v in real_scrapling.items():
+    if v is None:
+        del sys.modules[k]
+    else:
+        sys.modules[k] = v
 
 REPO = TOOL.parents[4]
 STARTS = re.compile(r"\b(?:Stealthy|Dynamic|PlayWright)(?:Fetcher|Session)\b|\bscrapling\.fetchers\b|scrapling[\"']\)?,\s*[\"']extract\b")

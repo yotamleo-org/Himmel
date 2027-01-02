@@ -1103,6 +1103,30 @@ def _block_private_requests(page, state):
     state["armed"] = True
 
 
+REDDIT_POST_RE = re.compile(r"^https://www\.reddit\.com/(?:r/\w+/|user/[\w-]+/)?comments/\w+")
+
+
+def _load_reddit_reader():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        "reddit_scrapling", Path(__file__).with_name("reddit-scrapling.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def read_reddit_post(url: str) -> str:
+    """The post with its comments. Reddit answers the headless browser with a 403."""
+    reader = _load_reddit_reader()
+    try:
+        out = reader.read_page(reader.fetch(url))
+    except ImportError as e:
+        raise BackendNotImplemented("scrapling is not installed") from e
+    if out["status"] != "ok":
+        raise RuntimeError(out["detail"])
+    return out["markdown"]
+
+
 class LocalHeadlessClient:
     """Local headless fetch via Scrapling's stealth fetcher.
     Optional dependency, pinned in tools/requirements-scrapling.txt: when
@@ -1129,6 +1153,8 @@ class LocalHeadlessClient:
         return StealthyFetcher.fetch, to_markdown
 
     def scrape(self, url: str) -> str:
+        if REDDIT_POST_RE.match(url):
+            return read_reddit_post(url)
         try:
             fetch, to_markdown = self._load()
         except ImportError:

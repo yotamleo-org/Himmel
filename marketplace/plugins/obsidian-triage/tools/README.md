@@ -64,6 +64,12 @@ that cannot hold hard links is left untouched and named. The
   the logged-in Playwright fallback, `playwright-crawl-x.mjs`,
   `playwright-auth-save.mjs` and the cookie-backed X thread enricher: no tool here sends
   a cookie.
+- **Reddit reader** (`reddit-scrapling.py`) — the post, the author's comments (each
+  below the comment it answers) and the 15 most liked of the others, from one plain
+  Scrapling fetch of the public page: no cookie, no browser. The page carries about 25
+  comments; a last line says how many are missing. The harvest's `local-headless` rung
+  uses it for every address of a Reddit post; `redd.it` and `/s/` links are not resolved.
+  Tests: `tests/test-reddit-scrapling.sh`.
 - **Dedup sweep** (`dedup-sweep.mjs`) — URL-canonical +
   content-hash dupe detection across a luna-style vault. Mutates
   frontmatter only (G-3 body-identity). See "Dedup sweep" section below.
