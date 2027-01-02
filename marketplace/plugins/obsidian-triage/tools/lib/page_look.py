@@ -7,8 +7,8 @@ a timeout or a faulty answer gives "not-looked-at" with the reason as the only p
 answer "orders" that quotes only Claude Code's own block is asked for again, and stands if it stays.
 
 The page goes in on stdin as data, between markers with a random name. The model has no
-tools, no plugins, no hooks, no MCP servers and an empty working folder. No settings file is
-read either: one could hold a key that bills API credit.
+tools, no plugins, no hooks, no MCP servers and an empty working folder. The call goes
+through scripts/lib/plan-claude.sh, which lets no key through that bills API credit.
 
 Two things of our own are taken out of the text first, because the model takes them for
 orders: the fixed words of /triage-clips (OWN_WORDS), never the lines around them, and the
