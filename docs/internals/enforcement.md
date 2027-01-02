@@ -2582,8 +2582,7 @@ either of two co-occurrence pairs, so a subagent cannot run the jira commands
 that write an operator-chain row (the residuals at the end of this section are
 what it cannot see). A pair 1 match that fits one of two allow grammars
 (below) is allowed. Pair 1 is the word `release` together with the word `operator`
-(`jira release operator …`); `spec-review` is one of those verbs, so a critic
-subagent cannot record its own verdict. Pair 2 is, in its basic case (the full
+(`jira release operator …`). Pair 2 is, in its basic case (the full
 rule, below, also reads `=` splits and brace lists), a word that starts with
 `--decision` together with a word that starts with `--words`, the two options
 with which `jira create`, `jira move` and `jira release request` write an
