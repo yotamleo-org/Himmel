@@ -48,3 +48,22 @@ jobs:
           echo "lockfiles changed since the base:"
           git diff --name-only "$base" HEAD | grep -E '(lock(\.json|b)?|pnpm-lock\.yaml)$' || echo "  none"
           node scripts/ci/check-lockfile-release-age.mjs --base "$base"
+
+  started-results:
+    name: results of a started run
+    needs: [lockfile-release-age]
+    if: ${{ always() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/chore/phase-program' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      statuses: write
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Write them where the merge rule counts them
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULTS: ${{ toJSON(needs) }}
+        run: bash scripts/ci/report-started-checks.sh

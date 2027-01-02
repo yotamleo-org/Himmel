@@ -465,20 +465,16 @@ for (const [width, tallest] of [[1280, 120], [390, 180]] as const) {
     const box = (await row.boundingBox())!, cell = (await row.locator(".bd-goalcell").boundingBox())!;
     expect(cell.width).toBeGreaterThanOrEqual(200);
     expect(box.height).toBeLessThanOrEqual(tallest);
-    for (const dot of await row.locator(".bd-dot").all()) {
-      const d = (await dot.boundingBox())!;
-      expect(d.x).toBeGreaterThanOrEqual(box.x);
-      expect(d.x + d.width).toBeLessThanOrEqual(box.x + box.width);
-    }
+    await expect(row.locator(".bd-dot, .bd-chip")).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
   });
 }
 
-test("14. a stage dot opens the drawer that Esc closes", async ({ page }) => {
+test("14. the goal on a running row opens the drawer with the stages, and Esc closes it", async ({ page }) => {
   h = await bootAgui("", { fleet: true });
   await page.goto(h.url);
-  await card(page, FLEET.worker.name).locator(".bd-dot").first().click();
-  await expect(page.locator(".bd-drawer")).toBeVisible();
+  await card(page, FLEET.worker.name).locator(".bd-goalcell .bd-link").click();
+  await expect(page.locator(".bd-drawer .bd-dot")).toHaveCount(6);
   await page.keyboard.press("Escape");
   await expect(page.locator(".bd-drawer")).toHaveCount(0);
 });
