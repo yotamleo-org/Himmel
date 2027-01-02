@@ -25,7 +25,7 @@ if [ "$1" = api ]; then
     file="$STAND/answers/${maker//\//_}"
     if [ -e "$file" ]; then cat "$file"; else echo '[[]]'; fi
     [ ! -e "$file.fails" ] || { echo "gh: private words (HTTP 403)" >&2; exit 1; }
-  elif [[ "$words" = *"/git/trees/v0.14.1:skills/hud?recursive=1" ]]; then cat "$STAND/tree"
+  elif [[ "$words" = *"/git/trees/v0.14.1:skills/"*"?recursive=1" ]]; then cat "$STAND/tree"
   elif [[ "$words" = *"/commits/$OLD_COMMIT"* ]]; then echo '[{"commit": {"committer": {"date": "2026-07-01T00:00:00Z"}}}]'
   elif [[ "$words" = *"/commits/"* ]]; then echo '[{"commit": {"committer": {"date": "2026-12-20T00:00:00Z"}}}]'
   else exit 1; fi
@@ -141,21 +141,26 @@ yes "an advisory that somebody read alerts no more, the other one still does" '[
 touch "$HUD/new.js"
 git -C "$R" add .
 ask
-yes "a file more from that maker, and the same advisory alerts again" '[ "$rc" = 0 ] && grep -q "read before, but we carry something else now: GHSA-f7gq" "$W/out" && grep -q GHSA-f7gq "$W/body"'
+yes "a file more from that maker, and the same advisory alerts again" '[ "$rc" = 0 ] && grep -q "read before, but that list is not what we carry now: GHSA-f7gq" "$W/out" && grep -q GHSA-f7gq "$W/body"'
 git -C "$R" rm -q --cached marketplace/plugins/claude-hud/new.js
 rm "$HUD/new.js"
 jq -n '{plugins: [{name: "hud-skill", source: {source: "git-subdir", url: "https://github.com/jarrodwatts/claude-hud.git", path: "skills/hud", ref: "v0.14.1"}}]}' > "$R/marketplace/.claude-plugin/marketplace.json"
 echo '{"truncated": false, "tree": [{"type": "blob", "path": "SKILL.md"}]}' | jq -s . > "$W/tree"
-jq '.reads[0].carried += ["hud-skill: SKILL.md"]' "$R/scripts/upstreams/advisory-reads.json" > "$W/reads"
+jq '.reads[0].carried += ["hud-skill: skills/hud/SKILL.md"]' "$R/scripts/upstreams/advisory-reads.json" > "$W/reads"
 mv "$W/reads" "$R/scripts/upstreams/advisory-reads.json"
 ask
 yes "a skill taken from the maker counts with its files" '[ "$rc" = 0 ] && grep -q "read before: GHSA-f7gq" "$W/out" && ! grep -q "^FAULT.*GHSA-f7gq" "$W/out"'
+market="$R/marketplace/.claude-plugin/marketplace.json"
+sed -i.hud 's|skills/hud|skills/other|' "$market"
+ask
+yes "the same file from another folder of the maker, and the advisory alerts again" '[ "$rc" = 0 ] && grep -q "^FAULT.*GHSA-f7gq" "$W/out"'
+mv "$market.hud" "$market"
 echo '{"truncated": false, "tree": [{"type": "blob", "path": "SKILL.md"}, {"type": "blob", "path": "run.py"}]}' | jq -s . > "$W/tree"
 ask
 yes "a file more in that skill, and the advisory alerts again" '[ "$rc" = 0 ] && grep -q "^FAULT.*GHSA-f7gq" "$W/out"'
 echo no > "$W/tree"
 ask
-yes "files that GitHub does not list read not checked" '[ "$rc" = 1 ] && grep -q "^not checked: jarrodwatts/claude-hud: GitHub does not list" "$W/out" && ! grep -q "^FAULT.*GHSA-f7gq" "$W/out"'
+yes "files that GitHub does not list read not checked, and the advisory alerts" '[ "$rc" = 1 ] && grep -q "^not checked: jarrodwatts/claude-hud: GitHub does not list" "$W/out" && grep -q "^FAULT.*GHSA-f7gq" "$W/out"'
 echo '{"plugins": []}' > "$R/marketplace/.claude-plugin/marketplace.json"
 echo '{"reads": [{"advisory": "GHSA-f7gq-pcm8-rxr4", "reason": " ", "carried": ["claude-hud"]}]}' > "$R/scripts/upstreams/advisory-reads.json"
 ask

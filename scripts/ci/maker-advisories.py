@@ -178,7 +178,7 @@ def files(maker, parts):
             tree = ask(f"repos/{maker}/git/trees/{ref}{':' + path if path else ''}?recursive=1")[0]
             if tree["truncated"]:
                 return None
-            listed |= {f"{name}: {file['path']}" for file in tree["tree"] if file["type"] != "tree"}
+            listed |= {f"{name}: {path}/{file['path']}" for file in tree["tree"] if file["type"] != "tree"}
         except (ValueError, TypeError, KeyError):
             return None
     return sorted(listed)
@@ -303,11 +303,11 @@ def main():
                     now[maker] = files(maker, parts[maker])
                     if now[maker] is None:
                         failed.append(f"{maker}: GitHub does not list the files we carry")
-                if row and now[maker] in (None, sorted(row["carried"])):
+                if row and now[maker] == sorted(row["carried"]):
                     print(f"read before: {fault['advisory']}: {row['reason']}")
                     continue
                 if row:
-                    print(f"read before, but we carry something else now: {fault['advisory']}")
+                    print(f"read before, but that list is not what we carry now: {fault['advisory']}")
                 lines.append(fault["line"])
             failed += no_answer
     print(f"{len({maker for maker, _ in pins})} makers asked, {len(lines)} published fault(s) reach us")
