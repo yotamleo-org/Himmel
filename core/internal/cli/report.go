@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -11,7 +12,11 @@ import (
 	"himmel/core/internal/dispatch"
 )
 
-const ExitFault = 44
+const (
+	ExitFault = 44
+	// ExitHandedBack is no fault: the caller runs the check's bash file.
+	ExitHandedBack = 45
+)
 
 func asksForReport(args []string) bool {
 	for _, arg := range args {
@@ -37,6 +42,9 @@ func runReported(o dispatch.Options, hio HookIO) int {
 	decided := make(chan outcome, 1)
 	go func() { decided <- decide(o, hio.Stdin) }()
 	d, ok := await(hio.Ending, decided, decidesWithin)
+	if ok && errors.Is(d.err, dispatch.ErrHandedBack) {
+		return ExitHandedBack
+	}
 	if !ok || d.err != nil {
 		writeWhy(hio.Env, hio.Ending.cause(d.err))
 		return fault(hio.Stderr, hio.Ending.cause(d.err))

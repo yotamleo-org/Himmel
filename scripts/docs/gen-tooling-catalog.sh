@@ -286,7 +286,7 @@ def block_hooks(plugin):
             for h in group.get("hooks", []):
                 cmd = h.get("command", "")
                 found = [(base, p) for base, p in re.findall(r"(\$CLAUDE_PROJECT_DIR|\$\{CLAUDE_PLUGIN_ROOT\})/([\w./-]+\.(?:sh|js))", cmd)
-                         if os.path.basename(p) not in ("run-node.sh", "run-hook-with-bash.js")]
+                         if os.path.basename(p) not in ("ask-program.sh", "run-node.sh", "run-hook-with-bash.js")]
                 if not found:
                     problems.append(f"{path}: no hook script in command for {event} {matcher}")
                     continue
