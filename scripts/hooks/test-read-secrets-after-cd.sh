@@ -4,7 +4,9 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-SCRATCH=$(mktemp -d) || exit 1
+# shellcheck source=../lib/prim.sh
+. "$HERE/../lib/prim.sh" || exit 1
+SCRATCH=$(tmpdir) || exit 1
 trap 'rm -rf "$SCRATCH"' EXIT
 unset READ_SECRETS_OK CDPATH
 export HOME="$SCRATCH/home"
