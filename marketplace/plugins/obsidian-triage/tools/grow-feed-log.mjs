@@ -306,7 +306,7 @@ function productHeadingExists(lines, product) {
   const block = findProductsBlock(lines);
   if (!block) return false;
   for (let i = block.headingIdx + 1; i < block.blockEnd; i++) {
-    const said = /^###\s+(.*)$/.exec(stripCR(lines[i]));
+    const said = /^###\s+([\s\S]*)$/.exec(stripCR(lines[i]));
     if (said && said[1].trimEnd() === product) return true;
   }
   return false;
