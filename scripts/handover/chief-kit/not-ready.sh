@@ -54,7 +54,7 @@ fi
 if [ -z "$primary" ]; then
     # shellcheck source=../../lib/git-clean.sh
     . "$LIB/git-clean.sh"
-    common="$(git_clean -C "$HERE" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || common=""  # swallow-ok: no repository falls back to this checkout
+    common="$(git_clean -C "$HERE" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || common=""
     [ -n "$common" ] || common="$HERE/../../../.git"
     primary="$(dirname "$common")"
 fi

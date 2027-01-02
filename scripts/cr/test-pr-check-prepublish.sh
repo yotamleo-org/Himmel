@@ -58,6 +58,10 @@ while [ "$#" -gt 0 ]; do case "$1" in --out) out=$2 ;; --jobs-file) jobs=$2 ;; -
 case "$work" in
     guarded | pushed) echo 'OFFBOX none: no result from a test machine (instabox: shared guard policy or barred list denied the change or is unavailable (rule: guard); use the Mac)' >&2; exit 75 ;;
     unpushed) echo 'OFFBOX none: no result from a test machine (boat: admission refused: wallet-empty; instabox: unpublished change to guard or trust files; use the Mac, or ask again after the push)' >&2; exit 75 ;;
+    staged | stagedlate)
+        echo 'OFFBOX none: the himmel copy in use has changed or staged files: A  amp -> in /x run git restore --staged . (it deletes no file), then git stash if a file is still changed' >&2
+        [ "$work" = staged ] || { : > "$state/$work.said"; exec /bin/sleep 300; }
+        exit 75 ;;
     nomachine | alone*) echo 'OFFBOX none: no machine' >&2; exit 75 ;;
     busy) exec sleep 300 ;;
     norun) exit 2 ;;
@@ -172,6 +176,8 @@ make nocopynorun
 make othercopy
 make text "" "no model here"
 make nomachine
+make staged
+make stagedlate
 make unpushed
 make guarded
 make pushed
@@ -187,6 +193,12 @@ echo 'echo 2' | tee -a scripts/x/map.sh >> scripts/x/zip.sh && git commit -qam "
 make silent
 make starting
 mkdir "$t/quick" && printf '#!/bin/sh\nexec /bin/sleep 0.01\n' > "$t/quick/sleep" && chmod +x "$t/quick/sleep" || exit 2
+mkdir "$t/late" && cat > "$t/late/sleep" <<LATE && chmod +x "$t/late/sleep" || exit 2
+#!/bin/sh
+n=0
+while [ ! -e "$t/stagedlate.said" ] && [ "\$n" -lt 600 ]; do /bin/sleep 0.05; n=\$((n + 1)); done
+exec /bin/sleep 0.01
+LATE
 make locked
 make held
 for w in locked held; do mkdir -p "$t/$w/.git/refs/remotes/origin" && : > "$t/$w/.git/refs/remotes/origin/main.lock" || exit 2; done
@@ -196,14 +208,16 @@ mkdir "$t/unlock" && printf '#!/bin/sh\nrm -f "%s"\nexec /bin/sleep "$@"\n' "$t/
 make long
 echo 'echo 2' | tee -a scripts/vm/boat/boat-run.sh >> scripts/x/bar.sh && git commit -qam "fix(x): $id the other count" -m "$model" || exit 2
 newer=$(git -C "$t/origin.git" commit-tree "main^{tree}" -p main -m newer) && git -C "$t/origin.git" update-ref refs/heads/main "$newer" || exit 2
-runs="long clean secret private lint lintlate lintkilled lintbroke lintclash lintcut lintslow lintother light tool heavy alone alonebad alonebroke alonered farclean farred fargone notests red hang dirty nocopy nocopynorun othercopy nomachine unpushed guarded pushed nochoice norun stopped partly order"
+runs="long clean secret private lint lintlate lintkilled lintbroke lintclash lintcut lintslow lintother light tool heavy alone alonebad alonebroke alonered farclean farred fargone notests red hang dirty nocopy nocopynorun othercopy nomachine staged unpushed guarded pushed nochoice norun stopped partly"
 [ "$#" != 0 ] || make busy
 for w in $runs; do run "$w" & done
 run text "$t/badtitle" "$t/badbody" &
+run order &
 for w in shown unasked; do run "$w" "" "" small & done
 (cd "$t/recorded" && CASE=recorded bash "$check" small --title-file "$t/title" --body-file "$t/body" --recording "$t/recording" > "$t/recorded.out" 2>&1; echo "$?" > "$t/recorded.rc") &
 PATH="$t/unlock:$PATH" run locked &
 PATH="$t/quick:$PATH" run held &
+PATH="$t/late:$PATH" check=$HIMMEL_REPO/scripts/cr/quick-prepublish.sh run stagedlate &
 if [ "$#" = 0 ]; then
     PATH="$t/counted:$PATH" run busy &
     for w in silent starting; do PATH="$t/quick:$PATH" check=$HIMMEL_REPO/scripts/cr/quick-prepublish.sh run "$w" & done
@@ -258,6 +272,9 @@ ended othercopy 1 && told othercopy 'scripts/x/test-foo.sh is red (exit 1)'; say
 ended text 1 && told text 'the title is not' && told text 'User summary' && told text 'the body shows no proof' && told text 'FAIL model-line' && [ ! -e "$t/text.asked" ]
 say $? "everything missing in the text is named at once, before a machine is asked" text
 ended nomachine 0 && told nomachine 'GitHub runs them on the pull request' && told nomachine 'UPLOAD ALLOWED, TESTS NOT RUN:' && ! told nomachine GREEN; say $? "without a machine the tests go to GitHub" nomachine
+for w in staged stagedlate; do
+    ended "$w" 1 && told "$w" 'FAIL tests: NOT RUN, and the upload waits for them: the himmel copy in use has changed or staged files: A  amp -> in /x run git restore --staged .' && ! told "$w" 'UPLOAD ALLOWED'; say $? "changed or staged files in the copy in use stop the upload, with their names and what clears it ($w)" "$w"
+done
 ended unpushed 0 && told unpushed 'UPLOAD ALLOWED FOR THE BRANCH ALONE, TESTS NOT RUN: push it, open no pull request, and run this check again' && ! told nomachine 'BRANCH ALONE'; say $? "a change the machine takes only after the push is told to push the branch and ask again" unpushed
 told guarded 'BRANCH ALONE' && ended pushed 0 && ! told pushed 'BRANCH ALONE' && told pushed 'UPLOAD ALLOWED, TESTS NOT RUN:'; say $? "so is one the guard policy refuses, but not when it is pushed already" pushed
 told unpushed 'NOTE tests: this change starts scripts/x/test-foo.sh'; say $? "the tests of the change are named before a machine is asked" unpushed

@@ -15,7 +15,7 @@ payload=""
 IFS= read -r -t 5 -d '' payload
 [ -n "$payload" ] || exit 0
 if ! { [ -r "${BASH_SOURCE[0]%/*}/../hooks/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/../hooks/lib/hook-jq.sh"; } 2>/dev/null; then echo "ask-mirror.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
-fields="$(printf '%s' "$payload" | jq -r '[(.session_id // ""), (.transcript_path // "")] | @tsv' 2>/dev/null)" || exit 0  # swallow-ok: junk payload posts nothing
+fields="$(printf '%s' "$payload" | jq -r '[(.session_id // ""), (.transcript_path // "")] | @tsv' 2>/dev/null)" || exit 0
 IFS='	' read -r session_id transcript <<EOF
 $fields
 EOF
@@ -27,7 +27,10 @@ if . "$REPO/scripts/lib/load-dotenv.sh" 2>/dev/null; then load_dotenv HANDOVER_D
 . "$REPO/scripts/lib/handover-path.sh" 2>/dev/null || exit 0
 # shellcheck source=../lib/timeout-bin.sh
 . "$REPO/scripts/lib/timeout-bin.sh"
-root="$(handover_root 2>/dev/null)" || exit 0  # swallow-ok: no handover root, no chief to mirror for
+if ! root="$(handover_root 2>/dev/null)"; then
+    [ -z "${HANDOVER_DIR:-}" ] || echo "ask-mirror: HANDOVER_DIR is not a folder, nothing posted" >&2
+    exit 0
+fi
 [ -n "$root" ] || exit 0
 own="${T3CODE_THREAD_ID:-}"
 [ -n "$own" ] || [ -d "$root/.locks/queue" ] || exit 0
@@ -41,7 +44,10 @@ token_dir="${XDG_RUNTIME_DIR:-/tmp}/himmel-queue-lock"
 chief_doc=""
 [ -n "$own" ] || for lockdir in "$root"/.locks/queue/*-console.lock "$root"/.locks/queue/*-chief.lock; do
     [ -f "$lockdir/owner.json" ] || continue
-    doc="$(jq -r '.handover // empty' "$lockdir/owner.json" 2>/dev/null)" || continue  # swallow-ok: an unreadable lock is not ours
+    if ! doc="$(jq -r '.handover // empty' "$lockdir/owner.json" 2>/dev/null)"; then
+        echo "ask-mirror: cannot read $lockdir/owner.json" >&2
+        continue
+    fi
     [ -n "$doc" ] || continue
     digest="$(digest_of "$session_id|$doc")"
     [ -n "$digest" ] || exit 0
@@ -59,7 +65,7 @@ else
     chief="${chief_doc##*/}"; chief="${chief%.md}"
 fi
 
-reply="$(printf '%s' "$payload" | jq -r '.last_assistant_message // empty' 2>/dev/null)"  # swallow-ok: no reply field falls back to the transcript
+reply="$(printf '%s' "$payload" | jq -r '.last_assistant_message // empty' 2>/dev/null)"
 if [ -z "$reply" ] && [ -n "$transcript" ] && [ -r "$transcript" ]; then
     reply="$(jq -R -s -r '
         [split("\n")[] | fromjson? // empty | select(.type == "user" or .type == "assistant")] as $e
@@ -77,7 +83,7 @@ budget=$((10#$budget))
 if [ -n "$own" ]; then
     # shellcheck source=../lib/git-clean.sh
     . "$REPO/scripts/lib/git-clean.sh" && git_env_scrub
-    common="$(git -C "$REPO" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || common="$REPO/.git"  # swallow-ok: no git, this checkout is the primary
+    common="$(git -C "$REPO" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || common="$REPO/.git"
     primary="${common%/*}"
     project="$(printf '%s' "${primary##*/}" | tr '[:upper:]' '[:lower:]')"
     pointer="${BRIDGE_ROOT:-$HOME/.claude/handover/bridge}/consoles/live-chief.json"
