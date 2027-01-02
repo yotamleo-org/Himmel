@@ -17,7 +17,7 @@ setup_repo() {
   mkdir -p "$R/scripts/hooks" "$R/scripts/jira" "$R/docs/internals"
   printf '# strength\ttrigger\tpath-regex\trequired-doc\n'                        >  "$R/scripts/hooks/doc-guard-map.tsv"
   printf 'advise\tmodify\t^scripts/hooks/\tdocs/internals/enforcement.md\n'       >> "$R/scripts/hooks/doc-guard-map.tsv"
-  printf 'advise\tmodify\t^scripts/(jira|bitbucket)/\tdocs/internals/jira-plugin.md\n' >> "$R/scripts/hooks/doc-guard-map.tsv"
+  printf 'advise\tmodify\t^scripts/jira/\tdocs/internals/jira-plugin.md\n' >> "$R/scripts/hooks/doc-guard-map.tsv"
   : > "$R/docs/internals/enforcement.md"
   : > "$R/docs/internals/jira-plugin.md"
   git -C "$R" add -A; git -C "$R" commit -q -m "chore: seed"

@@ -327,14 +327,6 @@
       "remedy": "MCP_ALL_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
     },
     {
-      "name": "MCP_BITBUCKET_OK",
-      "hooks": [
-        "scripts/hooks/block-backend-tier.sh"
-      ],
-      "bypasses": "Skips the \"block backend tier\" guard (scripts/hooks/block-backend-tier.sh).",
-      "remedy": "MCP_BITBUCKET_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
-    },
-    {
       "name": "MCP_CONFLUENCE_OK",
       "hooks": [
         "scripts/hooks/block-backend-tier.sh"

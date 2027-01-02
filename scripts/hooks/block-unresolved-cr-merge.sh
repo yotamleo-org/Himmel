@@ -101,9 +101,9 @@ for _n in "$cmd_norm" "$cmd_sq"; do
             if (w == "api") api = 1; else if (w == "alias") al = 1; else g = 0 } }
         END { exit !f }' && fires=1
 done
-bb_merge_hit=$(_norm "$cmd" ';' | grep -Eo '(^|[;&|(])[[:space:]]*(([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*|env|command|exec|nohup|time|sudo|builtin|setsid|xargs|eval|bash|sh|zsh|-[^[:space:]]+|[0-9]*[<>]+[[:space:]]*[^[:space:];&|]+|[0-9]*>&[0-9]+)[[:space:]]+)*((node[[:space:]]+)?[^[:space:];&|]*bitbucket[^[:space:];&|]*[[:space:]]+(-[^[:space:]]+[[:space:]]+)*pr[[:space:]]+merge|forge_pr_merge([[:space:]]|$))')
-if [ -n "$bb_merge_hit" ] && { [ "${CR_MERGE_GATE_OK:-0}" != "1" ] || [ "${CI_MERGE_GATE_OK:-0}" != "1" ]; }; then
-    _deny "a direct Bitbucket merge skips the reviewer and CI gates. Run scripts/handover/pr-merge.sh instead (it merges at the vetted head). Bypass: CR_MERGE_GATE_OK=1 and CI_MERGE_GATE_OK=1 in the launching shell."
+forge_merge_hit=$(_norm "$cmd" ';' | grep -Eo '(^|[;&|(])[[:space:]]*(([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*|env|command|exec|nohup|time|sudo|builtin|setsid|xargs|eval|bash|sh|zsh|-[^[:space:]]+|[0-9]*[<>]+[[:space:]]*[^[:space:];&|]+|[0-9]*>&[0-9]+)[[:space:]]+)*forge_pr_merge([[:space:]]|$)')
+if [ -n "$forge_merge_hit" ] && { [ "${CR_MERGE_GATE_OK:-0}" != "1" ] || [ "${CI_MERGE_GATE_OK:-0}" != "1" ]; }; then
+    _deny "calling forge_pr_merge directly skips the reviewer and CI gates. Run scripts/handover/pr-merge.sh instead (it merges at the vetted head). Bypass: CR_MERGE_GATE_OK=1 and CI_MERGE_GATE_OK=1 in the launching shell."
 fi
 [ "$fires" = "1" ] || exit 0
 cmd_plain=$(printf '%s' "$cmd" | sed -E -e 's/(--match-head-commit[ =])"([0-9a-fA-F]+)"/\1\2/g' -e "s/(--match-head-commit[ =])'([0-9a-fA-F]+)'/\\1\\2/g")
