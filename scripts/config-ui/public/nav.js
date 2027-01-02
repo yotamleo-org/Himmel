@@ -95,9 +95,10 @@ export function railMarkup({ here = "console", current, layers, run, dots = {}, 
   const worst = (area) => links.filter((l) => l.area === area && dots[l.id]).map((l) => dots[l.id]).sort((x, y) => WORST_FIRST.indexOf(x.cls) - WORST_FIRST.indexOf(y.cls))[0];
   const button = ({ id, label }) => `<button type="button" class="w21-area" data-open-area="${id}"${id === open ? ' aria-current="true"' : ""}>${label}${id === open ? "" : dot(worst(id))}</button>`;
   const alone = (l) => l.area && links.filter((x) => x.area === l.area).length === 1;
+  const docs = links.filter((l) => l.external);
   const a = (l) => `<a href="${l.href}" data-page="${l.id}"${l.area ? ` data-area="${l.area}"` : ""}${l.current ? ' aria-current="page"' : ""}${l.external ? ' target="_blank" rel="noopener noreferrer"' : ""}${l.area && (l.area !== open || alone(l)) ? " hidden" : ""}>${l.label}${dot(dots[l.id])}</a>`;
   return `<div class="w21-areas" role="group" aria-label="Areas">${AREAS.map(button).join("")}</div>`
-    + `<div class="w21-links">${links.map(a).join("")}<button type="button" class="theme-toggle" data-theme-toggle aria-pressed="${theme === "light"}">Light theme</button></div>`;
+    + `<div class="w21-links">${links.filter((l) => !l.external).map(a).join("")}</div><div class="w21-meta">${docs.map(a).join("")}<button type="button" class="theme-toggle" data-theme-toggle aria-pressed="${theme === "light"}">Light theme</button></div>`;
 }
 
 export function openArea(target) {
