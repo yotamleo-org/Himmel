@@ -44,7 +44,7 @@ Refs: HIMMEL-N
 
 `Security reviewed:` is case-insensitive. Whitespace before the token is allowed.
 
-The pre-push gate and CI commit-lint both read the trailer through `scripts/lib/attest-trailers.sh`: any non-merge commit of the branch counts (recovery when it is missing: [stuck-playbook](internals/stuck-playbook.md)).
+The pre-push gate and CI commit-lint both read the trailer through `scripts/lib/attest-trailers.sh`: any non-merge commit of the branch counts (when it is missing, add one more ordinary commit that carries it).
 
 ## Bypass
 
