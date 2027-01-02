@@ -51,6 +51,7 @@ t0=$(date +%s%N)
 t1=$(date +%s%N)
 ms=$(((t1 - t0) / 1000000))
 [ "$ms" -lt 5000 ] || exit 1
+[ $((($(date +%s%N) - t0) / 1000000)) -lt 2000 ] || exit 1
 EOF
 cat > a.test.ts <<'EOF'
 const bit = 1 << size;
@@ -59,7 +60,7 @@ expect(took).toBeLessThan(1_000);
 expect(Date.now() - t0).toBeLessThan(8_000);
 assert.ok(Date.now() - t0 < 1600, `late`);
 EOF
-judge; [ "$?" = 1 ] && [ "$(named test-old.sh)" = '3 5 6 7 9 10 11 14 18 ' ] && [ "$(named test-plain.sh)" = '4 5 9 ' ] && [ "$(named a.test.ts)" = '3 4 5 ' ]
+judge; [ "$?" = 1 ] && [ "$(named test-old.sh)" = '3 5 6 7 9 10 11 14 18 ' ] && [ "$(named test-plain.sh)" = '4 5 9 10 ' ] && [ "$(named a.test.ts)" = '3 4 5 ' ]
 say $? "each new row that measures is named with its line, the old one is not"
 grep -qF 'Wait for the event' "$t/out" && grep -qF 'suite-tiers.tsv' "$t/out"; say $? "the answer says what to do"
 

@@ -106,6 +106,7 @@ def findings(text, shell=True):
     if not re.search(CLOCK, text):
         return
     span, numbers = clocks(lines)
+    span += r"(?:[\s)]*/ *1000000\b)?"
     limit = r"[\"$({\s]*(\w+(?:\s*\*\s*\$?\w+)*)"
     under = re.compile(
         rf"{span}[\s)\"}}]*(?:-l[te]|<=?)\s*{limit}"
