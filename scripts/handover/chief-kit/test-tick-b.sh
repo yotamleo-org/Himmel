@@ -8,6 +8,16 @@
 set -uo pipefail
 KP=HIMMEL
 kp=$(printf '%s' "$KP" | tr '[:upper:]' '[:lower:]')
+tick_part=a
+if [ "${1:-}" = --part ]; then
+    case "${2:-}" in
+        a|b|c) tick_part="$2" ;;
+        *) echo "test-tick-b.sh: --part takes a, b or c" >&2; exit 2 ;;
+    esac
+    shift 2
+fi
+_part() { [ "$tick_part" = "$1" ]; }
+
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=../../lib/portable-time.sh
@@ -19,6 +29,13 @@ if ! { [ -r "$HERE/tick-test-fixture.sh" ] && . "$HERE/tick-test-fixture.sh"; } 
     exit 1
 fi
 iso_ago() { date -u -d "-$1 min" +%Y-%m-%dT%H:%M:%SZ; }
+b3361="${KP}-3361-N361-board-2026-09-21-RESUME"
+printf '%s\n' '# worker' '- 12:00 LIVE — working' > "$W/handover/$b3361.md"
+mkcmdline 361 claude --model claude-sonnet-5 --autocompact 200000 -n $KP-3361-N361-board work
+mk_pgrep_x "$W/bin-3361" 361
+same() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (got '$2', want '$3')"; fi; }
+
+if _part a; then
 u3290="${KP}-3380-N380-unverified-2026-09-22-RESUME"
 printf '%s\n' '# worker' '- 12:00 LIVE — working' '- 12:30 WRAPPED — released' > "$W/handover/$u3290.md"
 contains 'an unattributable lock reads UNVERIFIED, not FREE/WRAPPED/UNKNOWN' "$(bash "$SUT" --workers "$W/handover/$u3290.md" 2>/dev/null)" 'workers=N380:UNVERIFIED '
@@ -29,10 +46,6 @@ out5541="$(bash "$SUT" --workers "$W/handover/$d5541.md" 2>/dev/null)"
 contains 'a past-TTL dead-owner lock reads STALE-DEAD' "$out5541" 'workers=N390:STALE-DEAD '
 not_contains 'a STALE-DEAD lock is not folded into STALE' "$out5541" 'workers=N390:STALE '
 
-b3361="${KP}-3361-N361-board-2026-09-21-RESUME"
-printf '%s\n' '# worker' '- 12:00 LIVE — working' > "$W/handover/$b3361.md"
-mkcmdline 361 claude --model claude-sonnet-5 --autocompact 200000 -n $KP-3361-N361-board work
-mk_pgrep_x "$W/bin-3361" 361
 board3361="$W/handover/chief.board.json"
 rm -f "$board3361"
 # shellcheck disable=SC2016  # backtick worker spans, literal fixture text
@@ -391,7 +404,9 @@ if [ -n "$_TIMEOUT_BIN" ]; then
 else
     skip 'probe timeout rows: no timeout binary'
 fi
+fi
 
+if _part b; then
 if command -v python3 >/dev/null 2>&1; then
     t3933_dir="$W/tracker3933"
     t3933_plan="$t3933_dir/plan"
@@ -695,7 +710,6 @@ contains 'a READY bullet in a later section does not hide a stale READY' "$(tail
 printf '%s\n' '# worker' '## Results' "- 10:41 LIVE — holding at READY 4568 $head4568" '## Resume' '- a later step' > "$d4568"
 contains 'a later section does not hide a LIVE that holds at READY' "$(tail4568)" 'N568:READY'
 
-same() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (got '$2', want '$3')"; fi; }
 d6292="$W/handover/${KP}-6292-N6292-acts-2026-10-19.md"
 head6292=0123456789abcdef0123456789abcdef01234567
 acts6292() { bash "$SUT" --workers "$d6292" 2>/dev/null | sed -n -E 's/.* acts=([^ ]*).*/\1/p'; }
@@ -709,7 +723,9 @@ printf '%s\n' '# worker' '- 10:00 BLOCKED — q1' '- 10:05 RESOLVED — ruling r
 same 'acts= counts a second BLOCKED so it wakes again' "$(acts6292)" 'N6292:BLOCKED#2'
 printf '%s\n' '# worker' '- 10:00 LIVE — working' > "$d6292"
 same 'acts= is absent for a worker with no actionable bullet' "$(acts6292)" ''
+fi
 
+if _part c; then
 pk_rows="$W/pool-series.rows"
 printf 'SERIES\tLOCAL\t'"$KP"'-801,'"$KP"'-802\tHigh\tv1\tfiles=a.sh\n%s\n%s\n%s\n%s\n%s\n' \
     'STACKABLE '"$KP"'-803 scripts/lib/a.sh' \
@@ -1078,6 +1094,7 @@ contains '(9823) tick.sh --help still prints the usage line' "$help_out" 'usage:
 for help_field in 'fleet=<live>/<cap>' 'flakes=<rows>/<suites>' 'parked=<leg>' 'holds=<leg>' 'hreg=<n>/<n>/<n>' 'chains=UNWIRED:<k>' 'review=<date>' 'cadence=<name>' 'pool-stale=<n>' 'wt-orphans=<n|unknown>'; do
     contains "(9823) tick.sh --help still documents $help_field" "$help_out" "$help_field"
 done
+fi
 
 if [ "$fails" -eq 0 ]; then
     printf '%s\n' 'PASS - test-tick-b.sh'
