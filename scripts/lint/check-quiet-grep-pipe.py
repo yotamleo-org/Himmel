@@ -12,9 +12,9 @@ import subprocess
 import sys
 
 PIPEFAIL = re.compile(r"^[^#\n]*\bset\b[^#\n]*pipefail", re.M)
-PIPE = re.compile(r"(?<!\|)\|&?\s*(?:[A-Z_]+=\S* +)*(?:command +)?[efz]?grep((?:\s+--?[A-Za-z][\w=-]*)+)")
-START = re.compile(r"^\s*(?:[A-Z_]+=\S* +)*(?:command +)?[efz]?grep((?:\s+--?[A-Za-z][\w=-]*)+)")
-QUIET = re.compile(r"\s(?:-[A-Za-z]*q|-[A-Za-z]*m\s*1\b|--quiet|--silent|--max-count=1)")
+PIPE = re.compile(r"(?<!\|)\|&?\s*(?:[A-Z_]+=\S* +)*(?:command +)?[efz]?grep((?:\s+--?[A-Za-z][\w=-]*(?:\s+\d+\b)?)+)")
+START = re.compile(r"^\s*(?:[A-Z_]+=\S* +)*(?:command +)?[efz]?grep((?:\s+--?[A-Za-z][\w=-]*(?:\s+\d+\b)?)+)")
+QUIET = re.compile(r"\s(?:-[A-Za-z]*q|-[A-Za-z]*m\s*1\b|--quiet|--silent|--max-count[= ]1\b)")
 FIXED = re.compile(r"(?:^|[;&|({]|\b(?:if|elif|while|until|then|do|else)\b)\s*(?:!\s*)?(?:printf|echo)\b[^$`;&|]*$")
 HEREDOC = re.compile(r"(?<!<)<<(-?)\s*(['\"\\]?)(\w+)\2(?!<)")
 
@@ -47,8 +47,8 @@ def findings(text):
             continue
         if line.lstrip().startswith("#"):
             continue
-        ends = [(tabs, word) for tabs, _, word in HEREDOC.findall(line)]
-        found = PIPE.search(line)
+        ends = [(tabs, word) for tabs, _, word in HEREDOC.findall(re.sub(r"\(\(.*?\)\)", "", line))]
+        found = next((m for m in PIPE.finditer(line) if QUIET.search(m[1])), None)
         writer = line[: found.start()] if found else ""
         if not found and re.search(r"(?<!\|)\|&?\s*\\?$", before):
             found, writer = START.search(line), before.rstrip("\\ ").rstrip("|&")

@@ -26,8 +26,11 @@ program | LC_ALL=C grep -m1 a
 program |
     grep -E -q a
 x="$(program | grep --quiet a && echo yes)"
+y=$((1<<n))
+program | grep -F -m 1 a
+program | grep -v b | grep -q a
 EOF
-judge; [ "$?" = 1 ] && [ "$(sed -n 's/^old.sh:\([0-9]*\):.*/\1/p' "$t/out" | tr '\n' ' ')" = '3 4 5 7 8 ' ]
+judge; [ "$?" = 1 ] && [ "$(sed -n 's/^old.sh:\([0-9]*\):.*/\1/p' "$t/out" | tr '\n' ' ')" = '3 4 5 7 8 10 11 ' ]
 say $? "each new pipe into a quiet grep is named with its line, the old one is not"
 grep -qF 'grep -q word <<< ' "$t/out"; say $? "the answer says how to write it"
 
