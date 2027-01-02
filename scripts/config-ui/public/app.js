@@ -712,16 +712,17 @@ function syncJudgesStatus() {
   if (status) status.textContent = judgesView.err ? "Last good read · retrying" : judgesView.kept ? "Last known · reading the newest" : "Auto-refreshes";
   else paint();
 }
+function judgesHeaders() {
+  const since = judgesEtag ? { "If-None-Match": judgesEtag } : {};
+  return { "X-Himmel-Token": token, ...(judgesModel ? since : LAST_KNOWN) };
+}
 async function loadJudges() {
   const gen = ++judgesGen;
   judgesReading = true;
   let needPaint = false, needStatus = false;
   const refetch = [];
   try {
-    const headers = { "X-Himmel-Token": token };
-    if (judgesModel && judgesEtag) headers["If-None-Match"] = judgesEtag;
-    if (!judgesModel) Object.assign(headers, LAST_KNOWN);
-    const r = await fetch("/api/judges", { headers, cache: "no-store" });
+    const r = await fetch("/api/judges", { headers: judgesHeaders(), cache: "no-store" });
     if (gen !== judgesGen) return;
     if (r.status === 304) {
       if (judgesView.err) { judgesView.err = false; needStatus = true; }
