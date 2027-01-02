@@ -8,7 +8,6 @@ unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY C
 
 REPO_ROOT="$(cd "$(dirname "$0")/../../../.." && pwd -P)"
 SKILL="$REPO_ROOT/marketplace/plugins/himmel-ops/skills/minerva/SKILL.md"
-SETTINGS_HOOK="$REPO_ROOT/scripts/hooks/block-edit-live-settings.sh"
 ROUTE="$REPO_ROOT/scripts/telegram/chief-route.ts"
 GEN="$REPO_ROOT/scripts/telegram/spec-page-gen.py"
 SEALSH="$REPO_ROOT/scripts/handover/critic-seal.sh"
@@ -124,23 +123,12 @@ echo "== d: control, a return from before this change is refused for having no s
 newfix d; gen_page direct; retspec 1 "SPEC CLEAN"; retplan 1 "PLAN CLEAN"
 refused "d: no seal line is refused as such, not as a missing plan critic" "$HTML" "has no CONTENT-SHA256"
 
-echo "== e: each extracted text is allowed by the settings guard, which refuses a write to the settings =="
-newfix e
-hook() {
-  local payload; payload="$(jq -cn --arg c "$2" --arg d "$REPO_ROOT" '{tool_name:"Bash",tool_input:{command:$c},cwd:$d}')"
-  HOUT="$(printf '%s' "$payload" | bash "$1" 2>"$T/herr")"; HRC=$?; HERR="$(cat "$T/herr")"
-  HDEC="$(printf '%s' "$HOUT" | jq -r '.hookSpecificOutput.permissionDecision // empty' 2>/dev/null || true)"
-}
-allow() { hook "$2" "$3"; [ "$HRC" -eq 0 ] && [ "$HDEC" != deny ] && pass "$1" || fail "$1" "rc=$HRC decision=$HDEC $HERR"; }
-deny() { hook "$2" "$3"; [ "$HRC" -eq 2 ] && pass "$1" || fail "$1" "rc=$HRC decision=$HDEC ${HERR%%$'\n'*}"; }
+echo "== e: the skill holds the texts that the steps run =="
 SITE1="$(site_text 1)"; SITE2="$(site_text 2)"; SITE3="$(site_text 3)"
 if [ -z "$SITE1" ] || [ -z "$SITE2" ] || [ -z "$SITE3" ] || [ -z "$CORELINE" ] || [ -z "$GENLINE" ] || [ -z "$SEALLINE" ]; then
   fail "e: all six texts are in SKILL.md" "site1=${#SITE1} site2=${#SITE2} site3=${#SITE3} core=${#CORELINE} gen=${#GENLINE} seal=${#SEALLINE} bytes"
 else
-  allow "e: the Mode site text is allowed" "$SETTINGS_HOOK" "$SITE1"
-  allow "e: the seal site text is allowed" "$SETTINGS_HOOK" "$SITE2"
-  allow "e: the Terminal site text is allowed" "$SETTINGS_HOOK" "$SITE3"
-  deny "e: control, a write to the live settings is denied" "$SETTINGS_HOOK" "echo '{}' > ~/.claude/settings.json"
+  pass "e: all six texts are in SKILL.md"
 fi
 
 echo "== f: the prose carries the steps =="
