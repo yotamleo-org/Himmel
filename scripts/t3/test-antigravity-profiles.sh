@@ -1408,6 +1408,8 @@ expect_eq "lib contract under set -u: the fixed order runs" "$rc" 0
 expect_eq "lib contract under set -u: no unbound variable" "$(grep -c 'unbound variable' "$T/lib.err")" 0
 expect_ok "lib contract under set -u: the root skill is linked" test -f "$HIMMEL_AGY_SKILL_CACHE/plugin-roots/e@mp/e/SKILL.md"
 expect_eq "lib contract under set -u: the lib defines no caller function" "$(printf '%s' "$out" | tr '\n' ' ')" "has die has fence_check"
+# shellcheck disable=SC2016  # the inner bash expands these
+expect_eq "the folder above a path with a double slash is the one dirname names" "$(bash -c '. "$1"; for f in /x//y //y /x/y y; do parent_of "$f"; printf "%s " "$PARENT"; done' _ "$HERE/lib/profile-skills.sh")" "/x / /x . "
 
 echo "pass=$PASS fail=$FAIL"
 [ "$FAIL" = 0 ]

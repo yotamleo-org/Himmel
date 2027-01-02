@@ -61,7 +61,7 @@ ps_list() {
 
 parent_of() {
     case "$1" in
-        */*) PARENT="${1%/*}"; PARENT="${PARENT:-/}" ;;
+        */*) PARENT="${1%/*}"; while [ "${PARENT%/}" != "$PARENT" ]; do PARENT="${PARENT%/}"; done; PARENT="${PARENT:-/}" ;;
         *) PARENT=. ;;
     esac
 }

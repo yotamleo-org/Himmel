@@ -658,6 +658,9 @@ expect_eq "each: a current profile answers 0" "$(cat "$T/each/design.rc")" 0
 printf 'changed\n' >> "$H/gemini-frontend-design/SKILL.md"
 each_same "one skill differs"
 expect_eq "each: only the profile with that skill differs" "$(cat "$T/each/design.rc" "$T/each/creative.rc" | tr '\n' ' ')" "0 1 "
+mv "$CODEX_HOME/config.toml" "$T/real-config"; ln -s "$T/real-config" "$CODEX_HOME/config.toml"
+each_same "a config that cannot be read"
+expect_eq "each: every profile says that config.toml cannot be read" "$(grep -c 'config.toml cannot be read' "$T/each/design.out" "$T/each/creative.out" | sed 's/.*://' | tr '\n' ' ')" "1 1 "
 bash "$CP" --apply --each "$T/each" >/dev/null 2>&1; expect_eq "each goes with --check only" "$?" 2
 
 echo "pass=$PASS fail=$FAIL"

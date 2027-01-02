@@ -42,6 +42,7 @@ while [ $# -gt 0 ]; do
 done
 MODE="${MODE:-dry-run}"
 [ -z "$EACH" ] || [ "$MODE" = check ] || die 2 "--each goes with --check"
+[ -z "$EACH" ] || [ -d "$EACH" ] || die 2 "--each needs a folder that exists: $EACH"
 
 command -v jq >/dev/null 2>&1 || die 2 "jq is required"
 [ -f "$REGISTRY" ] || die 2 "registry not found: $REGISTRY"
@@ -149,6 +150,14 @@ stamp="" installed=""
 if [ "$MODE" != instance ]; then
     if [ -e "$SHARED" ] || [ -L "$SHARED" ]; then installed=yes; fi
     snapshot="$(config snapshot "$BASE_HOME" 2>"$WORK/config.err")" || {
+        if [ -n "$EACH" ]; then
+            for p in $SELECTED; do
+                echo "NOT OK codex_$p${installed:+; installed}; config.toml cannot be read" > "$EACH/$p.out"
+                cp "$WORK/config.err" "$EACH/$p.err"
+                echo 1 > "$EACH/$p.rc" || die 2 "cannot write $EACH/$p.rc"
+            done
+            exit 0
+        fi
         cat "$WORK/config.err" >&2
         if [ "$MODE" = check ] || [ "$MODE" = smoke ]; then
             for p in $SELECTED; do echo "NOT OK codex_$p${installed:+; installed}; config.toml cannot be read"; done
@@ -599,7 +608,6 @@ run_profiles() {
 }
 
 if [ -n "$EACH" ]; then
-    [ -d "$EACH" ] || die 2 "--each needs a folder that exists: $EACH"
     ps_load
     for p in $SELECTED; do
         ( SELECTED="$p" PROFILE_OPTION=yes WORK="$WORK/each-$p"; mkdir "$WORK" || exit 2; run_profiles ) > "$EACH/$p.out" 2> "$EACH/$p.err"
