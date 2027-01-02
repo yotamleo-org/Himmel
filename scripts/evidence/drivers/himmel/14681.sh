@@ -14,7 +14,7 @@ missing() {
     while IFS= read -r f; do
         [ -n "$f" ] || continue
         n=$((n + 1))
-        [ -e "$f" ] || { echo "$what names a missing file: $f"; fail "$what names a missing file"; }
+        [ -e "$f" ] || { echo "$what names a missing file: ${f##*/}"; fail "$what names a missing file"; }
     done
     [ "$n" -gt 0 ] || fail "$what could not be read"
 }
@@ -28,7 +28,7 @@ echo "lists: every named file exists"
 
 hits="$(grep -rlE '/cloud-route|cloud-environment|cloud-brief-template|scripts/cloud/' docs/README.md docs/commands-catalog.md docs/tooling-catalog.md site/astro.config.mjs marketplace/plugins/himmel-ops scripts/models)"
 case $? in
-    0) printf '%s\n' "$hits" | sort; fail "a menu, catalog or prompt list still names the cloud lane" ;;
+    0) echo "named in: $(printf '%s\n' "$hits" | sed 's#.*/##' | sort | paste -sd' ' -) ;"; fail "a menu, catalog or prompt list still names the cloud lane" ;;
     1) ;;
     *) fail "a menu or catalog cannot be read" ;;
 esac
@@ -36,22 +36,22 @@ echo "site menu, catalogs and prompt lists: no cloud lane entry"
 
 for p in scripts/cloud docs/setup/cloud-environment.md docs/handover/cloud-brief-template.md marketplace/plugins/himmel-ops/commands/cloud-route.md \
     scripts/lanes/cloud-route.mjs scripts/lanes/cloud-capabilities.json scripts/lanes/tests/cloud-route.test.mjs; do
-    [ ! -e "$p" ] || { echo "still present: $p"; fail "a cloud lane file is still there"; }
+    [ ! -e "$p" ] || { echo "still present: ${p##*/}"; fail "a cloud lane file is still there"; }
 done
 hits="$(grep -rlE 'cloud-route|cloud-capabilities|CLOUD-OK|DISPATCH_CLASSIFY' scripts/lanes scripts/lib scripts/cr scripts/ci scripts/qa scripts/models scripts/new-file-lists.mjs scripts/handover/librarian.sh scripts/handover/chief-kit/next-dispatchable.sh scripts/handover/chief-kit/not-ready.sh docs/handover docs/internals)"
 case $? in
-    0) printf '%s\n' "$hits" | sort; fail "a live file still names the ticket sorter" ;;
+    0) echo "named in: $(printf '%s\n' "$hits" | sed 's#.*/##' | sort | paste -sd' ' -) ;"; fail "a live file still names the ticket sorter" ;;
     1) ;;
     *) fail "the lanes and the chief's tools cannot be read" ;;
 esac
 echo "cloud lane files: gone"
 
 for p in cloud-liveness.mjs launch-cloud.sh test-launch-cloud.sh shepherd.sh test-shepherd.sh; do
-    [ ! -e "scripts/handover/chief-kit/$p" ] || { echo "still present: $p"; fail "a program that followed cloud sessions is still there"; }
+    [ ! -e "scripts/handover/chief-kit/$p" ] || { echo "still present: ${p##*/}"; fail "a program that followed cloud sessions is still there"; }
 done
 hits="$(grep -rlE 'launch-cloud|cloud-liveness|cloud-sessions|cloud-takeover|chief-kit/shepherd' .claude/settings.json scripts/lanes/plugin-profiles.json scripts/ci/ci-trust-paths.txt docs/handover scripts/handover scripts/state)"
 case $? in
-    0) printf '%s\n' "$hits" | sort; fail "a live file still names the session tracking" ;;
+    0) echo "named in: $(printf '%s\n' "$hits" | sed 's#.*/##' | sort | paste -sd' ' -) ;"; fail "a live file still names the session tracking" ;;
     1) ;;
     *) fail "the chief's tools cannot be read" ;;
 esac
@@ -131,7 +131,7 @@ chmodSync(gh, 0o755);
 const token = "e".repeat(64);
 const s = startServer({
   onIdle: () => {}, port: 0, token,
-  env: { ...process.env, CONFIG_UI_HIMMELCTL: resolve("scripts/config-ui/tests/stub-himmelctl.js"), CONFIG_UI_IDLE_MS: "60000", ...fx.env, CONFIG_UI_GH: gh },
+  env: { PATH: process.env.PATH, CONFIG_UI_HIMMELCTL: resolve("scripts/config-ui/tests/stub-himmelctl.js"), CONFIG_UI_IDLE_MS: "60000", ...fx.env, CONFIG_UI_GH: gh },
 });
 const body = await (await fetch(`http://127.0.0.1:${s.port}/api/agui/fleet`, { headers: { "X-Himmel-Token": token } })).json();
 for (const r of body.sessions) console.log(`${r.role} ${r.name} under ${r.parent ?? "nobody"}`);
@@ -140,7 +140,7 @@ s.stop();
 process.exit(0);
 TS
 bun "$D/page.ts" "$D/fleet" > "$D/page" 2> "$D/page.err" || { tail -5 "$D/page.err"; fail "the fleet page did not answer"; }
-sed 's/^/fleet page: /' "$D/page"
+sed -E 's/(-[^ -]+)-[^ ]*/\1/g; s/^/fleet page: /' "$D/page"
 ! grep -q '^cloud ' "$D/page" || fail "the fleet page still shows a cloud session"
 [ "$(tail -1 "$D/page")" = "github asked: no" ] || fail "the fleet page still asks GitHub about cloud sessions"
 [ "$(grep -c '^worker ACME-90' "$D/page")" = 2 ] || fail "the fleet page no longer lists the local workers"
