@@ -3657,7 +3657,7 @@ _remove_cache_extras() {
     while IFS= read -r line; do
         case "$line" in "X "?*) rel="${line#X }" ;; *) continue ;; esac
         case "/$rel/" in //*|*/../*) continue ;; esac
-        [ -f "$cache/$rel" ] && [ ! -L "$cache/$rel" ] && [ ! -e "$tree/$rel" ] || continue
+        [ -f "$cache/$rel" ] && [ ! -L "$cache/$rel" ] && [ ! -f "$tree/$rel" ] || continue
         rm -f -- "$cache/$rel" || echo "    could not remove $cache/$rel" >&2
     done <<<"$3"
 }
@@ -3742,46 +3742,54 @@ plugin_prune() {
     _prune_dead_project_entries "$mode" "$installed"
 }
 
-_project_enables() {
-    local f v
-    [ "$3" != project ] || jq -e --arg k "$2" '.enabledPlugins[$k] == true' "$1/.claude/settings.json" >/dev/null 2>&1 || return 1
-    for f in "$1/.claude/settings.local.json" "$1/.claude/settings.json"; do
-        [ -f "$f" ] || continue
-        v="$(jq -r --arg k "$2" '(.enabledPlugins // {}) | if has($k) then .[$k] == true else "unset" end' "$f" 2>/dev/null)" || return 1
-        case "$v" in
-            unset) ;;
-            true) return 0 ;;
-            *) return 1 ;;
-        esac
-    done
-    return 1
+_write_plugin_copy() {
+    local tree="$1" copy="$2" line rel dst dir new
+    _remove_cache_extras "$tree" "$copy" "$3"
+    while IFS= read -r line; do
+        case "$line" in "D "?*|"M "?*) rel="${line#? }" ;; *) continue ;; esac
+        dst="$copy/$rel"; dir="${dst%/*}"; new="$dir/.himmel-new.$$"
+        if [ -d "$dst" ] && [ ! -L "$dst" ]; then rmdir "$dst" || return 1; fi
+        if ! { mkdir -p "$dir" && cp -p "$tree/$rel" "$new" && mv -f "$new" "$dst"; }; then
+            rm -f "$new"
+            return 1
+        fi
+        case "${rel##*/}" in package.json|package-lock.json|bun.lock) rm -rf "$dir/node_modules" || return 1 ;; esac
+    done <<<"$3"
 }
 
-_reinstall_project_copy() {
-    local mode="$1" bin="$2" spec="$3" scope="$4" ppath="$5" tree="$6" path="$7" after failed=0
+_refresh_plugin_copy() {
+    local mode="$1" spec="$2" tree="$3" copy="$4" drift="" what="the folder is missing" config="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+    config="${config%/}"
+    if [ -d "$copy" ]; then
+        if ! drift="$(plugin_cache_drift "$tree" "$copy")"; then
+            echo "    ERROR: $spec: $copy cannot be compared with the checkout, so nothing was changed in it" >&2
+            chain_rc=1
+            return 0
+        fi
+        [ -n "$drift" ] || return 1
+        what="$(printf '%s\n' "$drift" | cut -c3- | paste -sd' ' -)"
+    fi
+    if _is_linked_worktree "$ROOT"; then
+        echo "    $spec differs from this checkout, but this is a linked worktree, so the installed copy stays as it is; run the step from the main folder of the repository"
+        return 0
+    fi
+    case "$copy/" in
+        */../*) what="" ;;
+        "$config/plugins/cache/"?*) ;;
+        *) what="" ;;
+    esac
+    if [ -z "$what" ]; then
+        echo "    $spec differs from the checkout, but its copy is not in Claude Code's plugin folder, so it stays as it is: $copy"
+        return 0
+    fi
     if [ "$mode" = "check" ]; then
-        echo "    would reinstall $spec ($scope scope, $ppath: cache differs)"
+        echo "    would renew the installed copy of $spec: $what"
         return 0
     fi
-    echo "    ==> reinstall $spec ($scope scope, $ppath: cache differs from the checkout)"
-    if ! (cd "$ppath" && "$bin" plugin uninstall --keep-data "$spec" --scope "$scope" </dev/null); then
-        echo "    ERROR: uninstall of $spec in $ppath failed; it stays installed with the stale cache." >&2
-        chain_rc=1
-        return 0
-    fi
-    if ! (cd "$ppath" && "$bin" plugin install "$spec" --scope "$scope" </dev/null); then
-        echo "    ERROR: $spec was uninstalled but the reinstall failed — run in $ppath: claude plugin install $spec --scope $scope" >&2
-        chain_rc=1
-        return 0
-    fi
-    if after="$(plugin_cache_drift "$tree" "$path")"; then
-        _remove_cache_extras "$tree" "$path" "$after"
-        after="$(plugin_cache_drift "$tree" "$path")" || failed=1
-    else
-        failed=1
-    fi
-    if [ "$failed" -eq 1 ] || [ -n "$after" ]; then
-        echo "    ERROR: $spec in $ppath still differs from the checkout after the reinstall" >&2
+    echo "    ==> renew the installed copy of $spec: $what"
+    if ! { mkdir -p "$copy" && drift="$(plugin_cache_drift "$tree" "$copy")" && _write_plugin_copy "$tree" "$copy" "$drift" \
+        && drift="$(plugin_cache_drift "$tree" "$copy")" && [ -z "$drift" ]; }; then
+        echo "    ERROR: $spec still differs from the checkout in $copy" >&2
         chain_rc=1
     fi
     return 0
@@ -3790,7 +3798,6 @@ _reinstall_project_copy() {
 refresh_drifted_plugin_caches() {
     local mode="${1:-apply}"
     local claude_bin="${HIMMEL_UPDATE_CLAUDE_BIN:-claude}"
-    local settings="${CLAUDE_USER_SETTINGS:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json}"
     local manifest="$ROOT/marketplace/.claude-plugin/marketplace.json"
     local installed="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/installed_plugins.json"
     echo "==> @himmel plugin version + cache refresh"
@@ -3814,96 +3821,40 @@ refresh_drifted_plugin_caches() {
     # shellcheck source=lib/plugin-cache-drift.sh
     # shellcheck disable=SC1091
     . "$ROOT/scripts/lib/plugin-cache-drift.sh"
-    local name src row have path want tree drift failed after n=0
+    local name src want rows has_user scope have path ppath seen n=0 wt_skipped=0
     _prune_dead_project_entries "$mode" "$installed"
     while IFS=' ' read -r name src; do
         [ -n "$name" ] || continue
-        row="$(jq -r --arg k "$name@himmel" '[.plugins[$k][]? | select(.scope == "user")][0] | "\(.version // "") \(.installPath // "")"' "$installed" 2>/dev/null)" || row=""
-        have="${row%% *}"; path="${row#* }"
-        [ -n "$have" ] || continue
         want="$(jq -r '.version // empty' "$ROOT/marketplace/$src/.claude-plugin/plugin.json" 2>/dev/null)" || want=""
         [ -n "$want" ] || continue
-        if [ "$want" != "$have" ]; then
-            if [ "$(_node_vs_pin "$have" "$want")" != ahead ]; then
-                n=$((n + 1))
-                _update_behind_plugin "$mode" "$claude_bin" "$installed" "$name@himmel" "$have" "$want" user
-            fi
-            continue
-        fi
-        [ -f "$settings" ] || continue
-        jq -e --arg k "$name@himmel" '.enabledPlugins[$k] == true' "$settings" >/dev/null 2>&1 || continue
-        [ -n "$path" ] && [ -d "$path" ] || continue
-        tree="$ROOT/marketplace/$src"
-        failed=0
-        drift="$(plugin_cache_drift "$tree" "$path")" || failed=1
-        [ "$failed" -eq 1 ] || [ -n "$drift" ] || continue
-        n=$((n + 1))
-        if [ "$mode" = "check" ]; then
-            if [ "$failed" -eq 1 ]; then
-                echo "    would reinstall $name@himmel (compare failed)"
-            else
-                echo "    would reinstall $name@himmel (cache differs: $(printf '%s\n' "$drift" | cut -c3- | tr '\n' ' '))"
-            fi
-            continue
-        fi
-        if [ "$failed" -eq 1 ]; then
-            echo "    compare failed for $name@himmel; reinstalling"
-        else
-            echo "    ==> reinstall $name@himmel (cache differs from the checkout at $have)"
-        fi
-        if ! "$claude_bin" plugin uninstall --keep-data "$name@himmel" </dev/null; then
-            echo "    ERROR: uninstall of $name@himmel failed; it stays installed with the stale cache." >&2
+        if ! rows="$(jq -r --arg k "$name@himmel" '.plugins[$k][]? | "\(.scope)|\(.version // "")|\(.installPath // "")|\(.projectPath // "")"' "$installed")"; then
+            echo "    ERROR: $installed cannot be read, so the installed plugins were not compared" >&2
             chain_rc=1
-            continue
+            break
         fi
-        if ! "$claude_bin" plugin install "$name@himmel" </dev/null; then
-            echo "    ERROR: $name@himmel was uninstalled but the reinstall failed — run: claude plugin install $name@himmel" >&2
-            chain_rc=1
-            continue
-        fi
-        failed=0
-        if after="$(plugin_cache_drift "$tree" "$path")"; then
-            _remove_cache_extras "$tree" "$path" "$after"
-            after="$(plugin_cache_drift "$tree" "$path")" || failed=1
-        else
-            failed=1
-        fi
-        if [ "$failed" -eq 1 ] || [ -n "$after" ]; then
-            echo "    ERROR: $name@himmel still differs from the checkout after the reinstall (the marketplace clone may be older) — run: claude plugin marketplace update himmel, then re-run this step" >&2
-            chain_rc=1
-        fi
-    done <<EOF
-$(jq -r '.plugins[]? | select(.source | type == "string") | "\(.name) \(.source)"' "$manifest" 2>/dev/null)
-EOF
-    local scope ppath prow has_user wt_skipped=0
-    while IFS=' ' read -r name src; do
-        [ -n "$name" ] || continue
-        want="$(jq -r '.version // empty' "$ROOT/marketplace/$src/.claude-plugin/plugin.json" 2>/dev/null)" || want=""
-        [ -n "$want" ] || continue
-        prow="$(jq -r --arg k "$name@himmel" '.plugins[$k][]? | select(.scope != "user") | "\(.version // "")|\(.scope)|\(.installPath // "")|\(.projectPath // "")"' "$installed" 2>/dev/null)" || prow=""
         has_user=0
-        jq -e --arg k "$name@himmel" '[.plugins[$k][]? | select(.scope == "user")] | length > 0' "$installed" >/dev/null 2>&1 && has_user=1
-        while IFS='|' read -r have scope path ppath; do
+        case $'\n'"$rows" in *$'\n'"user|"*) has_user=1 ;; esac
+        seen=$'\n'
+        while IFS='|' read -r scope have path ppath; do
             [ -n "$have" ] || continue
-            case "$ppath" in /*) [ -d "$ppath" ] || continue ;; *) continue ;; esac
             if [ "$have" = "$want" ]; then
-                [ "$has_user" -eq 0 ] || continue
-                _project_enables "$ppath" "$name@himmel" "$scope" || continue
                 [ -n "$path" ] || continue
-                tree="$ROOT/marketplace/$src"
-                failed=0
-                drift="$(plugin_cache_drift "$tree" "$path")" || failed=1
-                [ "$failed" -eq 1 ] || [ -n "$drift" ] || continue
-                n=$((n + 1))
-                _reinstall_project_copy "$mode" "$claude_bin" "$name@himmel" "$scope" "$ppath" "$tree" "$path"
+                case "$seen" in *$'\n'"$path"$'\n'*) continue ;; esac
+                seen="$seen$path"$'\n'
+                ! _refresh_plugin_copy "$mode" "$name@himmel" "$ROOT/marketplace/$src" "$path" || n=$((n + 1))
                 continue
             fi
             [ "$(_node_vs_pin "$have" "$want")" != ahead ] || continue
-            if [ "$has_user" -eq 1 ] && _is_linked_worktree "$ppath"; then wt_skipped=$((wt_skipped + 1)); continue; fi
+            if [ "$scope" = user ]; then
+                ppath=""
+            else
+                case "$ppath" in /*) [ -d "$ppath" ] || continue ;; *) continue ;; esac
+                if [ "$has_user" -eq 1 ] && _is_linked_worktree "$ppath"; then wt_skipped=$((wt_skipped + 1)); continue; fi
+            fi
             n=$((n + 1))
             _update_behind_plugin "$mode" "$claude_bin" "$installed" "$name@himmel" "$have" "$want" "$scope" "$ppath"
         done <<EOF
-$prow
+$rows
 EOF
     done <<EOF
 $(jq -r '.plugins[]? | select(.source | type == "string") | "\(.name) \(.source)"' "$manifest" 2>/dev/null)
@@ -4586,8 +4537,8 @@ USAGE
                       drift drift-check (installer-drift pass; -check is read-only)
                       plugin-refresh (update version-behind @himmel plugins in
                       user and project scopes, prune entries for deleted
-                      worktrees, reinstall a same-version plugin cache that
-                      differs from the checkout; exit 1 if one fails)
+                      worktrees, renew an installed copy that differs from
+                      the checkout at the same version; exit 1 if one fails)
                       t3_providers (one T3 Code provider instance per launch
                       profile in T3's settings file; skipped without T3)
                       agy_profiles (Antigravity profile homes before that sync,
