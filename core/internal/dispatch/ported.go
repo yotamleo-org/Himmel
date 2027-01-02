@@ -16,6 +16,8 @@ import (
 	approvalgrant "himmel/core/internal/guards/approval-grant-check"
 	autoapprove "himmel/core/internal/guards/auto-approve-safe-bash"
 	agentnative "himmel/core/internal/guards/block-agent-native-egress"
+	agysalus "himmel/core/internal/guards/block-agy-salus-egress"
+	agyfence "himmel/core/internal/guards/block-antigravity-read-fence"
 	destructive "himmel/core/internal/guards/block-destructive-commands"
 	dockerprivesc "himmel/core/internal/guards/block-docker-privesc"
 	gitstash "himmel/core/internal/guards/block-git-stash"
@@ -54,18 +56,20 @@ var ports = portsOf(map[string]func(guards.Input, string) (guards.Decision, erro
 		a, err := autoapprove.Check(in)
 		return guards.Decision{Stdout: a.Stdout}, err
 	},
-	"block-agent-native-egress.sh":  plain(agentnative.Check),
-	"block-destructive-commands.sh": plain(destructive.Check),
-	"block-docker-privesc.sh":       plain(dockerprivesc.Check),
-	"block-graphify-egress.sh":      plain(graphify.Check),
-	"block-git-stash.sh":            plain(gitstash.Check),
-	"block-infra-destroy.sh":        plain(infradestroy.Check),
-	"peer-taint-gate.sh":            plain(peergate.Check),
-	"peer-taint-mark.sh":            plain(peermark.Check),
-	"phi-read-mark.sh":              plain(phimark.Check),
-	"block-read-secrets.sh":         plain(readsecrets.Check),
-	"block-whole-disk-search.sh":    plain(wholedisk.Check),
-	"detect-token-in-output.sh":     plain(tokenoutput.Check),
+	"block-agent-native-egress.sh":    plain(agentnative.Check),
+	"block-agy-salus-egress.sh":       plain(agysalus.Check),
+	"block-antigravity-read-fence.sh": plain(agyfence.Check),
+	"block-destructive-commands.sh":   plain(destructive.Check),
+	"block-docker-privesc.sh":         plain(dockerprivesc.Check),
+	"block-graphify-egress.sh":        plain(graphify.Check),
+	"block-git-stash.sh":              plain(gitstash.Check),
+	"block-infra-destroy.sh":          plain(infradestroy.Check),
+	"peer-taint-gate.sh":              plain(peergate.Check),
+	"peer-taint-mark.sh":              plain(peermark.Check),
+	"phi-read-mark.sh":                plain(phimark.Check),
+	"block-read-secrets.sh":           plain(readsecrets.Check),
+	"block-whole-disk-search.sh":      plain(wholedisk.Check),
+	"detect-token-in-output.sh":       plain(tokenoutput.Check),
 
 	"block-write-into-main-checkout.sh": func(in guards.Input, _ string) (guards.Decision, error) {
 		res, err := maincheckout.Check(maincheckout.Input{JSON: in.Payload, Env: in.Env, Dir: in.Dir, Scripts: filepath.Dir(in.Script), Output: in.Output})
