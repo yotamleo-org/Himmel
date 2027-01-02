@@ -3,6 +3,7 @@
 # Usage: bash scripts/station-ops/test-gcp-worker.sh   (exit 0 all passed, 1 at least one failed)
 # shellcheck disable=SC2015  # `grep && ok || bad` is the pass/fail line; ok never fails
 set -uo pipefail
+[ "$(uname -s)" = Linux ] || { echo "SKIP: gcp-worker.sh runs on a Linux machine only"; exit 0; }
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 SUT="$ROOT/scripts/station-ops/gcp-worker.sh"

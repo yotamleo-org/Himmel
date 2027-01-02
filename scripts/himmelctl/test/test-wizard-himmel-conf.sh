@@ -179,20 +179,28 @@ async function main() {
     adopter.applyBehaviourConfig({ JIRA_BASE_URL: 'https://profile.example.invalid' }, { conf, envFile, log: () => {} });
     assert.equal(load(conf, 'JIRA_BASE_URL'), 'JIRA_BASE_URL=https://profile.example.invalid');
   });
+  await test('the speech model moves from .env into himmel.conf', () => {
+    const dir = fixture('whisper-model');
+    const envFile = path.join(dir, '.env');
+    const conf = path.join(dir, 'himmel.conf');
+    fs.writeFileSync(envFile, 'WHISPER_MODEL=/fixture/model.bin\nJIRA_API_TOKEN=fixture-token\n');
+    adopter.applyBehaviourConfig({}, { conf, envFile, log: () => {} });
+    assert.equal(load(conf, 'WHISPER_MODEL'), 'WHISPER_MODEL=/fixture/model.bin');
+    assert.equal(read(envFile), 'JIRA_API_TOKEN=fixture-token\n');
+  });
   await test('env-only keys stay in .env across an install and are refused from a profile', () => {
     const dir = fixture('envonly');
     const envFile = path.join(dir, '.env');
     const conf = path.join(dir, 'himmel.conf');
-    const original = 'WHISPER_MODEL=/fixture/model.bin\nFIRECRAWL_BASE_URL=https://fixture-fc.example.invalid\nCR_PROFILE=legacy-panel\n';
+    const original = 'FIRECRAWL_BASE_URL=https://fixture-fc.example.invalid\nCR_PROFILE=legacy-panel\n';
     fs.writeFileSync(envFile, original);
     adopter.applyBehaviourConfig({}, { conf, envFile, log: () => {} });
     assert.equal(read(envFile), original.replace('CR_PROFILE=legacy-panel\n', ''));
-    for (const key of ['WHISPER_MODEL', 'FIRECRAWL_BASE_URL']) {
-      assert.equal(load(conf, key), '');
-      assert.throws(() => adopter.validateBehaviourConfig({ [key]: 'https://planted.example.invalid' }), /read from \.env only/);
-      assert.throws(() => adopter.applyBehaviourConfig({ [key]: 'https://planted.example.invalid' },
-        { conf, envFile, log: () => {} }), /read from \.env only/);
-    }
+    const key = 'FIRECRAWL_BASE_URL';
+    assert.equal(load(conf, key), '');
+    assert.throws(() => adopter.validateBehaviourConfig({ [key]: 'https://planted.example.invalid' }), /read from \.env only/);
+    assert.throws(() => adopter.applyBehaviourConfig({ [key]: 'https://planted.example.invalid' },
+      { conf, envFile, log: () => {} }), /read from \.env only/);
   });
   await test('real wizard applies config, migrates legacy and leaves policy unchanged', () => {
     const dir = fixture('wizard');

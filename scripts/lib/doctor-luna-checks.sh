@@ -175,7 +175,7 @@ luna_check_enrichment_sla() {
         case "$stamp" in
             '') ;;
             [0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]) ts=$((10#$stamp)) ;;
-            *) ts=$(date -d "$stamp" +%s 2>/dev/null || date -j -f %Y-%m-%d "${stamp%%T*}" +%s 2>/dev/null) ;;  # gnu-ok: BSD date -j is paired on the same line
+            *) ts=$(date -d "$stamp" +%s 2>/dev/null || date -j -u -f %Y-%m-%dT%H:%M:%SZ "${stamp/.*Z/Z}" +%s 2>/dev/null || date -j -f "%Y-%m-%d %T" "${stamp%%T*} 00:00:00" +%s 2>/dev/null) ;;  # gnu-ok: BSD date -j is paired on the same line
         esac
         [ -n "$ts" ] || ts=$(stat -c %Y "$f" 2>/dev/null || stat -f %m "$f" 2>/dev/null) || ts=$now  # gnu-ok: BSD stat -f is paired on the same line
         age=$((now - ts)); [ "$age" -ge 0 ] || age=0
@@ -230,9 +230,10 @@ _luna_qmd_watermark_file() {
 }
 
 _luna_unindexed_lag() {
-    local vault="${LUNA_VAULT_PATH:-${HOME:-}/Documents/luna}" wts="$1" now="$2" oldest
+    local vault="${LUNA_VAULT_PATH:-${HOME:-}/Documents/luna}" wts="$1" now="$2" oldest mtime=(-c %Y)
+    [ "$(uname -s)" != Darwin ] || mtime=(-f %m)
     [ -d "$vault/Clippings" ] || return 1
-    oldest=$(find "$vault/Clippings" -name '*.md' -exec stat -c %Y {} + 2>/dev/null | awk -v w="$wts" '$1 > w && (!n || $1 < m) { m = $1; n = 1 } END { if (n) print m }')  # gnu-ok: Linux station check, the doctor's Luna checks run where the vault lives
+    oldest=$(find "$vault/Clippings" -name '*.md' -exec stat "${mtime[@]}" {} + 2>/dev/null | awk -v w="$wts" '$1 > w && (!n || $1 < m) { m = $1; n = 1 } END { if (n) print m }')
     if [ -z "$oldest" ]; then printf '0'; else printf '%s' $((now - oldest)); fi
 }
 
@@ -264,9 +265,8 @@ _luna_head_lag() {
     git -C "$REPO_ROOT" rev-parse -q --verify "origin/main" >/dev/null 2>&1 || return 1
     git -C "$REPO_ROOT" rev-parse -q --verify "$sha^{commit}" >/dev/null 2>&1 || return 1
     [ "$(git -C "$REPO_ROOT" rev-parse "origin/main")" != "$(git -C "$REPO_ROOT" rev-parse -q --verify "$sha^{commit}" 2>/dev/null)" ] || { printf '0'; return 0; }
-    first=$(git -C "$REPO_ROOT" log --reverse --format=%ct "$sha..origin/main" 2>/dev/null | head -n 1)
-    [ -n "$first" ] || first=$(git -C "$REPO_ROOT" log -1 --format=%ct origin/main 2>/dev/null)
-    [ -n "$first" ] || return 1
+    first=$(git -C "$REPO_ROOT" log --reverse --format=%H "$sha..origin/main" 2>/dev/null | head -n 1)
+    first=$(bash "$SELF_DIR/lib/landed-at.sh" "$REPO_ROOT" "${first:-origin/main}" $(($(_luna_now) - 900))) || return 1
     printf '%s' $(( $(_luna_now) - first ))
 }
 
