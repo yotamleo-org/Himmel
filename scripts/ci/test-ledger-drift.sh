@@ -407,15 +407,10 @@ else
   fail "LD17: half second at the bound: rc=$rc out: $out"
 fi
 
-awk '/^cat .*FIXEOF.$/ { f = 1; next } f && /^FIXEOF$/ { exit } f' "$RST_FIXTURE_DIR/test-run-shell-tests-ledger-fresh.sh" > "$RN/table.tsv"
-[ "$(rows_in "$RN/table.tsv")" -gt 100 ] || fail "LD18: the Case 22w table was not read"
-
 echo "== LD18: the upper limits =="
 rn_logs "$RN/cap" scripts/x/test-low.sh 1000 1000 1000
 rn_logs "$RN/cap" "$LD7_PANEL_SUITE" 1500 1500 1500
-{ mkdir -p "$RN/limits/ci" && ln -s "$SRC_ROOT/scripts/lib" "$RN/limits/lib" && cp "$LD" "$RST_FIXTURE_DIR/run-shell-tests.sh" "$RST_FIXTURE_DIR/parallel-deny.txt" "$RN/limits/ci/" &&
-  awk -F'\t' -v k="$LD7_PANEL_SUITE" '$1 != k' "$RST_FIXTURE_DIR/test-run-shell-tests-ledger-fresh.sh" > "$RN/limits/ci/test-run-shell-tests-ledger-fresh.sh"; } || fail "LD18: cannot make the copy without the panel's row"
-out=$(bash "$RN/limits/ci/ledger-drift.sh" --renew "$RN/cap.tsv" --logs "$RN/cap" --ledger "$RN/table.tsv" 2>&1); rc=$?
+out=$(renew "$RN/cap.tsv" "$RN/cap" "$FXR/ledger.tsv"); rc=$?
 if [ "$rc" -eq 0 ] && [ "$(row_of "$RN/cap.tsv" scripts/x/test-low.sh)" = "$LD7_CEILING" ] \
    && [ "$(row_of "$RN/cap.tsv" "$LD7_PANEL_SUITE")" = "$LD7_PANEL_CEILING" ] \
    && grepq "$out" -x "ledger-drift: renew above-limit scripts/x/test-low.sh median=1000 limit=900 row=900" \
@@ -425,15 +420,12 @@ else
   fail "LD18: rc=$rc out: $out"
 fi
 
-echo "== LD19: the Case 22w table keeps its rows when the new list would break its bound =="
-ld19_suite=$(awk -F'\t' '$2 + 0 > most { most = $2 + 0; suite = $1 } END { print suite }' "$RN/table.tsv")
+echo "== LD19: the longest row of the committed ledger follows what was measured =="
+ld19_suite=$(rows_of "$RST_FIXTURE_DIR/suite-durations.tsv" | awk -F'\t' '$2 + 0 > most { most = $2 + 0; suite = $1 } END { print suite }')
 rn_logs "$RN/w" "$ld19_suite" 10 10 10
-rn_logs "$RN/w" scripts/x/test-low.sh 300 300 300
-out=$(renew "$RN/w.tsv" "$RN/w" "$RN/table.tsv"); rc=$?
-if [ "$rc" -eq 0 ] && [ "$(row_of "$RN/w.tsv" "$ld19_suite")" = "$(row_of "$RN/table.tsv" "$ld19_suite")" ] \
-   && [ "$(row_of "$RN/w.tsv" scripts/x/test-low.sh)" = 300 ] \
-   && grepq "$out" -x "ledger-drift: renew kept-case22w $ld19_suite row=$(row_of "$RN/table.tsv" "$ld19_suite") median=10"; then
-  pass "LD19: the table suite keeps its row and is named with both numbers; a suite outside the table still changes"
+out=$(renew "$RN/w.tsv" "$RN/w" "$RST_FIXTURE_DIR/suite-durations.tsv"); rc=$?
+if [ "$rc" -eq 0 ] && [ "$(row_of "$RN/w.tsv" "$ld19_suite")" = 10 ]; then
+  pass "LD19: $ld19_suite carries the measured 10 seconds"
 else
   fail "LD19: rc=$rc out: $out"
 fi

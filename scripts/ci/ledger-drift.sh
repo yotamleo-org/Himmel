@@ -164,7 +164,7 @@ IFS= read -r -d '' timings <<'AWK'
 AWK
 
 renew_list() {
-  LC_ALL=C awk -F'\t' -v ledger="$ledger" -v keep="$1" -v out="$tmp/renewed" -v header="$2" "$timings"'
+  LC_ALL=C awk -F'\t' -v ledger="$ledger" -v out="$tmp/renewed" -v header="$1" "$timings"'
     END {
       for (k in seen) {
         split(k, p, SUBSEP)
@@ -174,7 +174,6 @@ renew_list() {
       n = 0
       for (s in nv) { v = s; j = n++; while (j >= 1 && name[j] > v) { name[j + 1] = name[j]; j-- }; name[j + 1] = v }
       if (n == 0) { print "ledger-drift: renew: no suite timings from shell-unit-shard in the logs" > "/dev/stderr"; exit 2 }
-      if (keep != "") while ((getline line < keep) > 0) { split(line, f, "\t"); kept[f[1]] = 1 }
       while ((got = (getline line < ledger)) > 0) {
         if (line ~ /^#   Renewed [0-9-]+ by ledger-drift\.sh --renew:/) continue
         row[++rows] = line
@@ -199,10 +198,6 @@ renew_list() {
           d = raw - old[s]; if (d < 0) d = -d
           change = (d * 4 > old[s] && d > 15 && target != old[s])
         }
-        if (change && (s in kept)) {
-          printf "ledger-drift: renew kept-case22w %s row=%s median=%d\n", s, was, med
-          change = 0
-        }
         if (med > limit) printf "ledger-drift: renew above-limit %s median=%d limit=%d row=%s\n", s, med, limit, (change ? target : was)
         if (change) {
           printf "ledger-drift: renew changed %s old=%s new=%d\n", s, was, target
@@ -223,70 +218,6 @@ renew_list() {
   ' "$logs"/*.log
 }
 
-case22w_inputs() {
-  local runner="$here/run-shell-tests.sh" table="$here/test-run-shell-tests-ledger-fresh.sh" deny="$here/parallel-deny.txt"
-  local suite glob rest
-  [ -r "$runner" ] && [ -r "$table" ] && [ -r "$deny" ] || return 1
-  awk '/^cat .*FIXEOF.$/ { f = 1; next } f && /^FIXEOF$/ { exit } f' "$table" > "$tmp/22w-table" || return 1
-  awk '/^SKIP_LIST="$/ { f = 1; next } f && /^"$/ { exit } f && /^scripts\// { print $1 }' "$runner" > "$tmp/22w-skip" || return 1
-  awk '/^SKIP_LIST_NON_LINUX="$/ { f = 1; next } f && /^"$/ { exit } f && /^scripts\// { print $1 }' "$runner" > "$tmp/22w-nonlinux" || return 1
-  [ -s "$tmp/22w-table" ] || return 1
-  : > "$tmp/22w-denied"
-  while IFS=$'\t' read -r suite _; do
-    while read -r glob rest; do
-      case "$glob" in ''|'#'*) continue ;; esac
-      # shellcheck disable=SC2254
-      case "/$suite" in $glob) printf '%s\n' "$suite" >> "$tmp/22w-denied"; break ;; esac
-    done < "$deny"
-  done < "$tmp/22w-table"
-}
-
-case22w_over() {
-  LC_ALL=C awk -F'\t' -v ledger="$1" -v dir="$tmp" '
-    BEGIN {
-      while ((getline line < ledger) > 0) {
-        if (line ~ /^[[:space:]]*#/) continue
-        split(line, f, "\t")
-        if (f[1] != "" && f[2] ~ /^[0-9]+$/) { cost[f[1]] = f[2] + 0; vals[++nv] = f[2] + 0 }
-      }
-      for (i = 2; i <= nv; i++) { v = vals[i]; j = i - 1; while (j >= 1 && vals[j] > v) { vals[j + 1] = vals[j]; j-- }; vals[j + 1] = v }
-      med = (nv > 0) ? vals[int((nv + 1) / 2)] : 1
-      while ((getline line < (dir "/22w-table")) > 0) { split(line, f, "\t"); sec[f[1]] = f[2] + 0; suite[++n] = f[1] }
-      while ((getline line < (dir "/22w-skip")) > 0) skip[line] = 1
-      while ((getline line < (dir "/22w-nonlinux")) > 0) nonlinux[line] = 1
-      while ((getline line < (dir "/22w-denied")) > 0) alone[line] = 1
-      for (i = 1; i <= n; i++) {
-        s = suite[i]
-        c = (s in cost) ? cost[s] : med
-        if (c < 1) c = 1
-        if (s in alone) c *= 4
-        v = sprintf("%010d\t%s", 1000000000 - c, s)
-        j = i - 1; while (j >= 1 && key[j] > v) { key[j + 1] = key[j]; j-- }; key[j + 1] = v
-      }
-      for (darwin = 0; darwin <= 1; darwin++) for (notool = 0; notool <= 1; notool++) {
-        for (b = 0; b < 8; b++) { plan[b] = 0; real[b] = 0 }
-        total = 0; longest = 0
-        for (i = 1; i <= n; i++) {
-          split(key[i], kf, "\t"); s = kf[2]
-          if ((s in skip) || (darwin && (s in nonlinux))) continue
-          if (notool && s == "scripts/handover/chief-kit/test-worker-doc-lock.sh") continue
-          best = 0
-          for (b = 1; b < 8; b++) if (plan[b] < plan[best]) best = b
-          plan[best] += 1000000000 - (kf[1] + 0)
-          t = (s in alone) ? sec[s] * 4 : sec[s]
-          real[best] += t; total += t
-          if (t > longest) longest = t
-        }
-        slowest = 0
-        for (b = 0; b < 8; b++) if (real[b] > slowest) slowest = real[b]
-        floor = int(total / 8); if (longest > floor) floor = longest
-        if (slowest > int(floor * 105 / 100)) exit 0
-      }
-      exit 1
-    }
-  '
-}
-
 balance() {
   "$BASH" "$here/ledger-drift.sh" --logs "$logs" --ledger "$2" --shards "$shards" --threshold "$threshold" 2>/dev/null |
     grep -E '^ledger-drift: (logs=|slowest/floor=)' | sed "s|^ledger-drift: |ledger-drift: renew $1 |"
@@ -300,14 +231,7 @@ if [ -n "$renew" ]; then
     ids="$ids ${id#run-}"
   done
   header="#   Renewed $(date -u +%Y-%m-%d) by ledger-drift.sh --renew: a row off by more than 25% and 15 s carries the median of runs$ids."
-  case22w_inputs || { echo "ledger-drift: renew: the Case 22w inputs beside this script cannot be read" >&2; exit 2; }
-  renew_list "" "$header" > "$tmp/report" || exit 2
-  if case22w_over "$tmp/renewed"; then
-    renew_list "$tmp/22w-table" "$header" > "$tmp/report" || exit 2
-    if case22w_over "$tmp/renewed"; then
-      echo "ledger-drift: renew case22w is over its bound with the table rows kept" >> "$tmp/report"
-    fi
-  fi
+  renew_list "$header" > "$tmp/report" || exit 2
   cp "$tmp/renewed" "$renew" || { echo "ledger-drift: renew: cannot write $renew" >&2; exit 2; }
   echo "ledger-drift: renew runs=${ids# }"
   cat "$tmp/report"
