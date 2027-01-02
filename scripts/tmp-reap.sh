@@ -276,7 +276,7 @@ census_darwin_raw() {
     printf '%s\n' "$psout" | tr ' ' '\n' | grep -E "$ENV_GREP" | sed 's/^[^=]*=/@@env /'
 }
 census() {
-    local proc="${TMP_REAP_PROC:-/proc}" me="${TMP_REAP_UID:-$(id -u)}" raw same other det o st
+    local proc="${TMP_REAP_PROC:-/proc}" me="${TMP_REAP_UID:-$(id -u)}" raw same other det o st fl
     if [ "$DARWIN" = 1 ]; then
         raw="$(census_darwin_raw)" || exit 2
         census_finish "$raw"
@@ -297,6 +297,8 @@ census() {
                 [ -d "$p" ] || continue
                 st="$(cat "$p/stat" 2>/dev/null)"; st="${st##*) }"
                 case "$st" in ("Z "*) continue ;; esac
+                read -r _ _ _ _ _ _ fl _ <<< "$st"
+                case "$fl" in (''|*[!0-9]*) ;; (*) [ $((fl & 4)) -eq 0 ] || continue ;; esac
                 o="$(owner "$p")"
                 [ -n "$o" ] || [ -d "$p" ] || continue
                 case "$o" in (''|*[!0-9]*) o="$me" ;; esac

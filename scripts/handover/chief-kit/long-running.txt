@@ -10,7 +10,6 @@
 wrap-merged.sh
 close-wrapped-worker.sh
 ready-check.sh
-verdict-go.sh
 action-zero.sh
 board.mjs
 chief-wait.sh

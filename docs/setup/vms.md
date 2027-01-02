@@ -307,6 +307,47 @@ The sandbox recipe (`scripts/vm/boat/golden-recipe.sh`) installs `nodejs` from N
 Ubuntu's own `npm` package conflicts with it, so do not add it to the package list
 ([NodeSource](https://github.com/nodesource/distributions)).
 
+### A Mac when your own is busy
+
+`boat-pool.sh run --mac` rents a Mac at InstaBox for one run and deletes it afterwards.
+The checks of what may leave your computer are the same as for a Linux machine. It needs
+InstaBox's Pro plan, InstaBox in `vm.places`, an `instabox` program that knows
+`--per-minute`, and a setting of its own; without it no Mac is rented:
+
+```bash
+himmelctl config set vm.rentedMac '{"snapshot": "my-mac", "minutesPerDay": 50}' --json
+```
+
+| Field | Value |
+| --- | --- |
+| `snapshot` | Your own Mac image: clean, with the tools your tests need and no private data |
+| `minutesPerDay` | The most Mac minutes this computer may rent in 24 hours. A running Mac counts with all the minutes it may take |
+
+InstaBox bills by the second, 0.02 dollars a minute for the small size (looked up on
+2 January 2027), so 50 minutes a day are about 1 dollar. A run may take 10 minutes unless
+a `--timeout` follows `--mac`; the machine ends by itself at most four minutes later, also when the caller is gone.
+
+Build the image once, with a small Mac, and look at the price first:
+
+```bash
+instabox create --name mac-image --template macos --per-minute --vcpus 6 --mem-mib 12288 --delete-after 1h --no-vault --secrets none
+instabox exec mac-image --timeout 600 -- brew install bash coreutils flock gawk git gitleaks gnu-sed go jq node oven-sh/bun/bun ripgrep shellcheck shfmt tmux uv
+instabox snapshot save mac-image --name my-mac
+instabox rm mac-image --yes
+```
+
+If you have a Mac of your own whose test runs take turns (`scripts/station-ops/mac-run.py`),
+`mac-test.sh` picks the place. When a run has waited there for 15 minutes, the test goes to a
+rented Mac; otherwise, or when no Mac can be rented, to yours:
+
+```bash
+bash scripts/vm/mac-test.sh <ssh name> <mac-run.py there> '<command on your Mac>' -- <options and command of the run>
+```
+
+What follows the first `--` goes to `boat-pool.sh run --mac`, for example
+`--billed --worktree <worktree> -- /bin/bash <test>`. The exit code is the test's.
+Exit code 125 from the rented side means that it could not run there, and your Mac gets the run.
+
 ### Your own limits on Boat
 
 Boat reports your plan's limits. How much of them himmel may use is written in

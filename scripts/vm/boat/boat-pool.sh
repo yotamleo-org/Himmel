@@ -26,6 +26,7 @@ USAGE="usage: boat-pool.sh acquire [--count N] | run --worktree <wt> | --payload
   options: --billed --pool <name> --max-sandboxes N --idle-ttl-secs S --max-starts-per-day N|place --timeout S
     --type small|default --environment <name> | --from <snapshot> --no-watch --boat-only (run stays off InstaBox) --no-boat (run stays off Boat)
     --again (run --worktree starts a machine although the same command was green for the same files)
+    --mac (run rents a Mac at InstaBox, at most 10 minutes unless a --timeout follows)
   exit: run returns the remote command's exit code (124 on its timeout), or 125 when the pool could not run it;
     a payload run gets the plain files of <dir> as its working folder, and its sandbox is deleted unless the command exits 0;
     lint-machine prints the one InstaBox machine that all ShellChecks share and the commit that may go there, started when there is none and gone after twelve quiet minutes;
@@ -1192,7 +1193,7 @@ on_exit() {
     trap '' INT TERM
     trap - EXIT
     INSTA_ID=${INSTA_ID:-${INSTA_PENDING:-}}
-    if [ -n "$INSTA_ID" ]; then instabox_stop; fi
+    if [ -n "$INSTA_ID" ]; then instabox_stop || [ "$MAC" = 0 ] || USED=""; fi
     # shellcheck disable=SC2046
     kill $(jobs -p) 2>/dev/null
     for id in $HELD; do settle "$id"; done
@@ -1635,10 +1636,13 @@ instabox_entry() {
 }
 
 offer_instabox() {
-    local config org snapshot ticket rc
+    local config org snapshot ticket rc kind="" home rented
     log "starting instabox"
-    instabox_entry && instabox_eligible "$@" || return 1
-    if [ -z "$snapshot" ]; then
+    instabox_entry && { [ "$MAC" = 0 ] || instabox_mac_set; } && instabox_eligible "$@" || return 1
+    if [ "$MAC" = 1 ]; then
+        snapshot=$(jq -r .snapshot <<<"$rented")
+        kind=_mac
+    elif [ -z "$snapshot" ]; then
         snapshot=$TEST_IMAGE
         instabox_has_image "$org" "$snapshot" ||
             { log "instabox refused: no snapshot $snapshot in this workspace; name yours as snapshot on the instabox entry of vm.places"; return 1; }
@@ -1649,17 +1653,20 @@ offer_instabox() {
     (umask 077 && mkdir -p "$POOL_ROOT") || return 1
     INSTA_PENDING=$machine
     USED="instabox $machine $ticket"
-    with_lock "$POOL_ROOT/instabox.lock" instabox_start "$machine" "$org" "$snapshot" "$config"
+    with_lock "$POOL_ROOT/instabox.lock" instabox_start"$kind" "$machine" "$org" "$snapshot" "$config"
     rc=$?
     case "$rc" in
         0) read -r INSTA_ID <"$SCRATCH/id" || exit 125 ;;
         1) ;;
-        *) INSTA_PENDING=""; die 125 "instabox start unclear for $machine; no retry" ;;
+        *) INSTA_PENDING=""; [ "$MAC" = 0 ] || USED=""; die 125 "instabox start unclear for $machine; no retry" ;;
     esac
     INSTA_PENDING=""
     [ "$rc" = 0 ] || { USED=""; return 1; }
     instabox_runs "$machine" || die 125 "instabox start unclear for $machine; no retry"
     log "started instabox-$machine (slot $INSTA_ID)"
+    [ "$MAC" = 1 ] || return 0
+    home=$(instabox_cli exec "$INSTA_ID" -- pwd </dev/null) && [[ "$home" == /* ]] || die 125 "the rented Mac does not name its home folder"
+    dest="$home/$machine"
 }
 
 lint_machine() {
@@ -1705,7 +1712,7 @@ green_file() {
     [ -n "$WT" ] && nothing_hidden "$WT" && changes=$(git -C "$WT" status --porcelain --untracked-files=all) && [ -z "$changes" ] &&
         tree=$(git -C "$WT" rev-parse 'HEAD^{tree}') || return 1
     commits "$WT"
-    GREEN="$POOL_ROOT/green/$(printf '%s\0' "$tree" "$BASE" "$TYPE/$ENVIRONMENT/$FROM" "$@" | sha256sum | cut -c1-64)"
+    GREEN="$POOL_ROOT/green/$(printf '%s\0' "$tree" "$BASE" "$TYPE/$ENVIRONMENT/$FROM/$MAC" "$@" | sha256sum | cut -c1-64)"
     [[ "$GREEN" =~ /[0-9a-f]{64}$ ]]
 }
 answer_from_green() {
@@ -1733,6 +1740,7 @@ cmd_run() {
     [ -n "$PAYLOAD" ] || worktree_root
     read_places
     [ "$BOAT_ONLY" = 0 ] || [ "$PLACED" = 0 ] || { boat_listed; PLACES=boat; }
+    [ "$MAC" = 0 ] || [[ "$PLACES" == *instabox* ]] || die 125 "no Mac is rented: vm.places does not name InstaBox"
     [ "$NO_BOAT" = 0 ] || { [[ "$PLACES" == *instabox* ]] || die 2 "--no-boat needs InstaBox in vm.places"; PLACES=instabox; }
     if [[ "$PLACES" == instabox* ]]; then
         [ "$BILLED" = 1 ] || die 2 "a pool run needs --billed or HIMMEL_BILLED_OK=1"
@@ -2014,7 +2022,7 @@ cmd_drain() {
 BILLED=0
 [ "${HIMMEL_BILLED_OK:-}" != 1 ] || BILLED=1
 POOL_NAME=shared MAX=100 WIDTH=12 IDLE_TTL=1800 IDLE_SET=0 DAY_BUDGET=1000000 TIMEOUT=1800 TYPE=small ENVIRONMENT="" FROM=""
-BOAT_ONLY=0 NO_BOAT=0 AGAIN=0
+BOAT_ONLY=0 NO_BOAT=0 MAC=0 AGAIN=0
 WT="" PAYLOAD="" COMMITS="" SUITES="" JSON=0 WATCH=0 INTERVAL=30 WAIT=3600 WAITED=0 COUNT=1 NOWATCH=0
 int() { [[ "$2" =~ ^(0|[1-9][0-9]{0,6})$ ]] && [ "$2" -ge "$3" ] && [ "$2" -le "$4" ] || die 2 "$1 takes a whole number from $3 to $4"; }
 verb="${1:-}"
@@ -2029,6 +2037,7 @@ while [ "$#" -gt 0 ]; do
         --boat-only) BOAT_ONLY=1; shift; continue ;;
         --no-boat) NO_BOAT=1; shift; continue ;;
         --again) AGAIN=1; shift; continue ;;
+        --mac) MAC=1 NO_BOAT=1 TIMEOUT=600; shift; continue ;;
     esac
     [ "$#" -ge 2 ] || die 2 "$USAGE"
     case "$1" in
@@ -2061,6 +2070,7 @@ LONGEST=$((TIMEOUT + 2 * IDLE_TTL))
 CONFIG="$TYPE/$ENVIRONMENT/$FROM${PAYLOAD:+/payload}"
 POOL="$POOL_ROOT/$POOL_NAME"
 [ -z "$COMMITS" ] || [ "$verb" = scan ] || die 2 "$USAGE"
+[ "$MAC" = 0 ] || [ "$verb" = run ] || die 2 "$USAGE"
 case "$verb" in
     acquire) cmd_acquire ;;
     run) cmd_run "$@" ;;

@@ -60,10 +60,40 @@ instabox_start() {
     }
 }
 
+instabox_mac_set() {
+    rented=$(jq -ce '.vm.rentedMac | select((.snapshot | type == "string" and test("^[A-Za-z0-9][A-Za-z0-9_-]*$"))
+        and (.minutesPerDay | type == "number" and . >= 1 and . == floor))' "$HOME/.himmel/config.json") ||
+        { log "instabox refused: no Mac is rented without snapshot and minutesPerDay in vm.rentedMac of your settings"; return 1; }
+    [[ "$(instabox_cli create --help </dev/null)" == *--per-minute* ]] ||
+        { log "instabox refused: the installed instabox program cannot rent a Mac by the minute; run: instabox update"; return 1; }
+}
+
+instabox_start_mac() {
+    local machine="$1" org="$2" snapshot="$3" config="$4" most=$(((TIMEOUT + 239) / 60)) starts="$POOL_ROOT/mac-starts.jsonl" used limit rc
+    limit=$(jq .minutesPerDay <<<"$rented") || return 1
+    now
+    if ! touch "$starts" "$POOL_ROOT/uses.jsonl" || ! used=$(jq -n --argjson now "$NOW" --slurpfile starts "$starts" --slurpfile uses "$POOL_ROOT/uses.jsonl" '
+            ($uses | map({key: .machine, value: .minutes}) | from_entries) as $ended
+            | [$starts[] | select(.at > $now - 86400) | $ended[.machine] // .most] | add // 0 | ceil'); then
+        log "instabox refused: the Mac minutes of the last 24 hours cannot be read"
+        return 1
+    fi
+    [ $((used + most)) -le "$limit" ] ||
+        { log "instabox refused: $used of $limit Mac minutes are used in the last 24 hours, and this run may take $most"; return 1; }
+    instabox_start "$machine" "$org" "" "$config" --snapshot "$snapshot" --per-minute --max-run-minutes "$most" --delete-after "$((most + 5))m"
+    rc=$?
+    if [ "$rc" = 2 ] && jq -e '.error.code == "no_capacity"' "$SCRATCH/created" >/dev/null 2>&1; then
+        log "instabox refused: no Mac is free there now"
+        rc=1
+    fi
+    [ "$rc" = 1 ] || jq -cn --arg machine "$machine" --argjson at "$NOW" --argjson most "$most" '{$machine, $at, $most}' >>"$starts"
+    return "$rc"
+}
+
 instabox_runs() {
     local answer last
     now
-    last=$((NOW + 30))
+    last=$((NOW + (MAC ? 300 : 30)))
     until answer=$(INSTA_CLI_SECS=300 instabox_cli wait "$INSTA_ID" --json </dev/null); do
         now
         [ "$NOW" -lt "$last" ] || return 1
@@ -80,7 +110,7 @@ instabox_stop() {
         now
         if [ "$NOW" -ge "$last" ] || ! jq -e '.error.code == "operation_conflict"' <<<"$answer" >/dev/null 2>&1; then
             log "cannot delete $INSTA_ID; server expiry still applies"
-            return
+            return 1
         fi
         pause 2
     done

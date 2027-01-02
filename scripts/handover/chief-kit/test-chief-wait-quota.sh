@@ -111,7 +111,7 @@ export HOME="$WORK/home" TMPDIR="$WORK/tmp" GH_TOKEN=maintok STUB_READ_TOKEN=rea
     STUB_FIXDIR="$HERE/testdata/quota" STUB_LOG STUB_MODE_FILE="$MODE" HIMMEL_QUOTA_DIR="$Q" \
     GH_READ_ENV_ROOT="$WORK/envroot" GH_BUDGET_JITTER_MAX=0 STUB_FINAL_GH="$FINALBIN/gh" \
     STUB_NEXT_GH="$READY_BIN/gh" PATH="$STUBBIN:$READY_BIN:$FINALBIN:$PATH" HANDOVER_DIR="$WORK/root" \
-    GHQ_REPO=o/r GHQ_PROBE_TIMEOUT=3 GH_READ_TIMEOUT=4 HIMMEL_FLAG_AUTO_GO=off \
+    GHQ_REPO=o/r GHQ_PROBE_TIMEOUT=3 GH_READ_TIMEOUT=4 \
     CHIEF_WAIT_TICK="$WORK/tick.sh" CHIEF_WAIT_USAGE="$WORK/bank.sh" CHIEF_WAIT_INTERVAL=3600 CHIEF_WAIT_POLL_SEC=0.2 \
     CHIEF_WAIT_DISPATCH="$WORK/none.sh" CHIEF_WAIT_FAIL_WAKE=1000 CHIEF_WAIT_PAGE_CMD="$WORK/off.sh" \
     HIMMEL_DENIAL_ACK_DIR="$WORK/acks" CHIEF_WAIT_BUDGET="$WORK/budget-off.sh" WAIT_SWEEP_CMD="$WORK/off.sh" \
@@ -176,7 +176,7 @@ check "(i4) no claimed copy is left" "" "$(find "$Q/blocked" -name '.claim*' 2>/
 sample "$I" "$M" "$WORK/i4-5.out"
 check "(i4) no second wake on the next sample" "running" "$rc"
 WL="$(grep -m 1 '^WAKE ready' "$WORK/i4-4.out")"
-check "(i4) waiter.md's shape holds before the tail" "yes" "$(printf '%s\n' "${WL% after-quota=*}" | grep -qE '^WAKE ready [0-9]+ [0-9a-f]{40} ready-check=(PASS|FAIL) ci=(GREEN|RED|PENDING|PAUSED) disposition=(ok|open:[0-9?]+) out=[^ ]+$' && echo yes)"
+check "(i4) waiter.md's shape holds before the tail" "yes" "$(grep -qE '^WAKE ready [0-9]+ [0-9a-f]{40} ready-check=(PASS|FAIL) ci=(GREEN|RED|PENDING|PAUSED) disposition=(ok|open:[0-9?]+) out=[^ ]+$' <<< "${WL% after-quota=*}" && echo yes)"
 check "(i4) the out= reader gets the file, not the tail" "$I.wait.ready-77" "$(printf '%s\n' "$WL" | sed -n 's/.* out=\([^ ]*\).*/\1/p')"
 check "(i4) judge.md's disposition= reader reads one value" "1" "$(printf '%s\n' "$WL" | grep -oE 'disposition=(ok|open:[0-9?]+)' | grep -c .)"
 
@@ -206,7 +206,7 @@ lock_hold() { flock -o "$Q/blocked/.lock" sleep 120 & lpid=$!; sleep 0.3; }  # g
 lock_waited() {
     local n=0
     while [ "$n" -lt 600 ]; do
-        ps -eo pid=,ppid=,args= | awk -v root="$1" '{ p[$1] = $2 } /flock -x 9/ { c[$1] = 1 } END { for (k in c) { q = k; while ((q in p) && q != root && q > 1) q = p[q]; if (q == root) { print k; exit } } }' | grep -q . && return 0
+        [ -n "$(ps -eo pid=,ppid=,args= | awk -v root="$1" '{ p[$1] = $2 } /flock -x 9/ { c[$1] = 1 } END { for (k in c) { q = k; while ((q in p) && q != root && q > 1) q = p[q]; if (q == root) { print k; exit } } }')" ] && return 0
         sleep 0.1; n=$((n + 1))
     done
     return 1
