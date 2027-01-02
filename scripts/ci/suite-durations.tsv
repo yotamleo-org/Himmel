@@ -449,9 +449,10 @@ scripts/handover/chief-kit/test-chief-wait-d.sh	210
 scripts/handover/chief-kit/test-chief-wait-e.sh	226
 scripts/handover/chief-kit/test-chief-wait-pool.sh	361
 scripts/handover/chief-kit/test-chief-wait-pool-b.sh	384
-scripts/handover/chief-kit/test-chief-wait-r0.sh	70
-scripts/handover/chief-kit/test-chief-wait-r0-b.sh	100
-scripts/handover/chief-kit/test-chief-wait-r0-c.sh	130
+scripts/handover/chief-kit/test-chief-wait-r0.sh	36
+scripts/handover/chief-kit/test-chief-wait-r0-b.sh	68
+scripts/handover/chief-kit/test-chief-wait-r0-c.sh	100
+scripts/handover/chief-kit/test-chief-wait-r0-d.sh	116
 scripts/handover/chief-kit/test-chief-wait.sh	296
 scripts/handover/chief-kit/test-cut-tag.sh	3
 scripts/handover/chief-kit/test-delta-class.sh	6
@@ -531,8 +532,8 @@ scripts/handover/chief-kit/test-versionless-done.sh	1
 scripts/handover/chief-kit/test-vm-runner.sh	9
 scripts/handover/chief-kit/test-wrap-merged.sh	101
 scripts/handover/chief-kit/test-write-verdict.sh	120
-scripts/handover/chief/test-chief-b.sh	90
-scripts/handover/chief/test-chief-b-b.sh	150
+scripts/handover/chief/test-chief-b.sh	79
+scripts/handover/chief/test-chief-b-b.sh	106
 scripts/handover/chief/test-chief-c.sh	74
 scripts/handover/chief/test-chief-c-b.sh	95
 scripts/handover/chief/test-chief-c-c.sh	47
@@ -636,7 +637,7 @@ scripts/himmelctl/test/test-wizard-qmd-daemon.sh	5
 scripts/himmelctl/test/test-wizard-questions.sh	15
 scripts/himmelctl/test/test-wizard-reconcile.sh	1
 scripts/himmelctl/test/test-wizard-recorded-profile.sh	2
-scripts/himmelctl/test/test-wizard-save-profile.sh	307
+scripts/himmelctl/test/test-wizard-save-profile.sh	21
 scripts/himmelctl/test/test-wizard-scope-switch.sh	2
 scripts/himmelctl/test/test-wizard-state.sh	0
 scripts/himmelctl/test/test-wizard-status-cmd.sh	4
