@@ -369,6 +369,6 @@ $minted
 EOF
         [ "$found" -eq 1 ] || die 4 "generation $want of $stem was never minted under the present key"
         # shellcheck disable=SC2016
-        append '{v:$v, stem:$s, gen:$g, event:"set", by:$by, keyid:$k, at:$at}' \
-            --argjson g "$want" --argjson v "$(version "$want")" --arg by "${HIMMEL_BUS_NAME:--}" ;;
+        append '{v:$v, stem:$s, gen:$g, event:"set", keyid:$k, at:$at}' \
+            --argjson g "$want" --argjson v "$(version "$want")" ;;
 esac
