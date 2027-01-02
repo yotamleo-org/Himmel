@@ -323,8 +323,6 @@ _suite_timeout_for() {
       printf '1200' ;;
     scripts/test-adopt-features.sh|scripts/test-adopt-features-b.sh|*/scripts/test-adopt-features.sh|*/scripts/test-adopt-features-b.sh)
       printf '1200' ;;
-    scripts/test-check-ci.sh|scripts/test-check-ci-[bc].sh|*/scripts/test-check-ci.sh|*/scripts/test-check-ci-[bc].sh)
-      printf '3600' ;;
     scripts/ci/test-suite-concurrency.sh|*/scripts/ci/test-suite-concurrency.sh)
       printf '1500' ;;
     scripts/cr/test-clear-cr-marker.sh|scripts/cr/test-clear-cr-marker-[bc].sh|*/scripts/cr/test-clear-cr-marker.sh|*/scripts/cr/test-clear-cr-marker-[bc].sh)
