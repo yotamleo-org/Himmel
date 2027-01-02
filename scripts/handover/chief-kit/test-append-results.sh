@@ -238,7 +238,7 @@ check "14: with a Chief Rulings section after Results the bullet lands at its en
 
 mkdir -p "$tmp/sep/co/scripts/lib" "$tmp/sep/meta"
 cp "$HERE/../../lib/git-clean.sh" "$HERE/../../lib/jira-cli-path.sh" "$HERE/../../lib/flock.sh" "$HERE/../../lib/prim.sh" "$tmp/sep/co/scripts/lib/" || { echo "FAIL: fixture setup (cp)" >&2; exit 1; }
-cp -r "$HERE/../../lib/flock-fallback" "$tmp/sep/co/scripts/lib/" || { echo "FAIL: fixture setup (cp)" >&2; exit 1; }
+cp -R "$HERE/../../lib/flock-fallback" "$tmp/sep/co/scripts/lib/" || { echo "FAIL: fixture setup (cp)" >&2; exit 1; }
 git init -q --separate-git-dir "$tmp/sep/meta/gitdir" "$tmp/sep/co"
 check "14: the separate-git-dir fixture was built" "$([ -f "$tmp/sep/co/.git" ] && [ -d "$tmp/sep/meta/gitdir" ] && echo built)" built
 # shellcheck disable=SC2016  # $1 expands in the child shell
