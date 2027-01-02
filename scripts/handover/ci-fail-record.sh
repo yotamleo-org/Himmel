@@ -70,7 +70,7 @@ if [ $# -gt 0 ]; then
             sed '/^$/d' "$d/raw" | sort -u > "$d/imp" && selected=1
     fi
     [ "$selected" = 1 ] || : > "$d/imp"
-    common=$(git rev-parse --git-common-dir 2>/dev/null) || common=""
+    common=$(git rev-parse --git-common-dir 2>/dev/null) || common=""  # swallow-ok: advisory; no record means nothing is named
     : > "$d/ran" && : > "$d/add" || exit 0
     has_final_receipt=0
     if [ -n "$common" ]; then

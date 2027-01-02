@@ -120,7 +120,7 @@ wtoken="$HERE/worker-token.sh"
 wt_why=""
 wt_err() {
     local e
-    e="$(tail -n 1 "$rb_dir/err" 2>/dev/null)" || e=""
+    e="$(tail -n 1 "$rb_dir/err" 2>/dev/null)" || e=""  # swallow-ok: no stderr falls back to the stdout line
     [ -n "$e" ] || e="$(printf '%s\n' "$1" | tail -n 1)"
     printf '%s' "$e"
 }

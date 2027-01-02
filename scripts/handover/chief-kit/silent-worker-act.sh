@@ -69,10 +69,10 @@ last_words() {
     files="$(find "$projects" -mindepth 2 -maxdepth 2 -name '*.jsonl' -newer "$wdoc" -exec ls -t -- {} + 2>/dev/null)"
     while IFS= read -r f; do
         [ -n "$f" ] || continue
-        title="$(head -n 20 "$f" 2>/dev/null | jq -rR 'fromjson? | select(.type == "custom-title" or .type == "agent-name") | .customTitle // .agentName // empty' 2>/dev/null)"
+        title="$(head -n 20 "$f" 2>/dev/null | jq -rR 'fromjson? | select(.type == "custom-title" or .type == "agent-name") | .customTitle // .agentName // empty' 2>/dev/null)"  # read-sink-ok: the start of a session file, to match it to this worker's names
         for n in $(printf '%s' "$cands" | tr ',' ' '); do
             case $'\n'"$title"$'\n' in *$'\n'"$n"$'\n'*) ;; *) continue ;; esac
-            text="$(tail -c 1048576 "$f" 2>/dev/null | jq -nrR '[inputs | fromjson? | select(.type == "assistant") | .message.content[]? | select(.type == "text") | .text] | last // empty' 2>/dev/null)"
+            text="$(tail -c 1048576 "$f" 2>/dev/null | jq -nrR '[inputs | fromjson? | select(.type == "assistant") | .message.content[]? | select(.type == "text") | .text] | last // empty' 2>/dev/null)"  # read-sink-ok: the tail of this worker's own transcript, for its last assistant text
             text="$(oneline "$text" 300 | tr '"' "'")"
             text="${text% }"
             [ -z "$text" ] || printf 'last="%s"' "$text"

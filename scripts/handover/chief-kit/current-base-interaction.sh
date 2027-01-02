@@ -725,7 +725,7 @@ inv_overall() {
 suite_state() {
     local dir="$1" s="$2" esc mline mrc skipped
     esc=$(printf '%s' "$s" | sed 's/[.[\*^$+?(){}|]/\\&/g')
-    mline=$(grep -E "^(ran [0-9]+|skip|unrun|notfound) ${esc}\$" "$dir/manifest" 2>/dev/null | head -n 1)
+    mline=$(grep -E "^(ran [0-9]+|skip|unrun|notfound) ${esc}\$" "$dir/manifest" 2>/dev/null | head -n 1)  # swallow-ok: no manifest line is the unrun branch
     mrc=$(printf '%s\n' "$mline" | sed -n 's/^ran \([0-9]*\) .*/\1/p')
     if grep -qE "^CAP-ALERT (\./)?${esc}( |\$)" "$dir/log" || grep -qE "(^|[^A-Za-z0-9_/.-])(\./)?${esc}( |\$)" "$dir/fail/cap-alerts.txt" 2>/dev/null \
         || grep -qE "^\[NO-RETRY\] (\./)?${esc} .*exceeded its [0-9]+s cap" "$dir/log" || grep -qE "^CAP-FAIL (\./)?${esc}( |\$)" "$dir/log" \

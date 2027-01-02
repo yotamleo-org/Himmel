@@ -116,7 +116,7 @@ OWN_ROWS=$(mktemp "${TMPDIR:-/tmp}/status-drift-owner.XXXXXX" 2>/dev/null) || OW
 TS_DISP_FILE="" TS_D5D_FILE="" TS_STATE_CACHE_FILE="" mpar="" TS_MEMO_DIR="" KEY_PAR_DIR="" DV_TMP=""
 trap 'rm -f "$OWN_ROWS" "$TS_DISP_FILE" "$TS_D5D_FILE" "$TS_STATE_CACHE_FILE"; [ -z "$mpar" ] || rm -rf "$mpar"; [ -z "$TS_MEMO_DIR" ] || rm -rf "$TS_MEMO_DIR"; [ -z "$KEY_PAR_DIR" ] || rm -rf "$KEY_PAR_DIR"; [ -z "$DV_TMP" ] || rm -rf "$DV_TMP"' EXIT
 if [ -f "$LOG" ]; then
-    mergeout=$(ts_merge_rows "$LOG" 2>/dev/null)
+    mergeout=$(ts_merge_rows "$LOG" 2>/dev/null) # swallow-ok: an unreadable log names no partial PR and no wait, and the generic fix stands
     partials=$(jq -Rrs '[split("\n")[] | fromjson? | select(type == "object" and .event == "merge" and .key != null and has("contract") and .contract != "")]
         | group_by(.key)[] | select(last.contract == "no")
         | [.[0].key, ("#" + ([.[] | select(.contract == "no") | .pr // empty | tostring] | reduce .[] as $p ([]; if index([$p]) then . else . + [$p] end) | join(", #")))] | @tsv' <<<"$mergeout" 2>/dev/null)
@@ -134,6 +134,7 @@ fi
 
 prs=""
 if ts_scan_gate status-drift graphql core; then
+    # swallow-ok: an unreadable PR list becomes a HEALTH row below, never a plausible count
     prs=$(GH_READ_NO_MAIN_FALLBACK=1 bounded 30 "$GH_READ_BIN" pr list --state open --limit 300 --json number,title,headRefOid,baseRefName,reviewDecision 2>/dev/null) || prs=""
 fi
 npr=$(jq 'length' <<<"$prs" 2>/dev/null)
@@ -230,6 +231,7 @@ MIRROR_DIR="${TICK_TRACKER_MIRROR_DIR:-$HOME/.himmel/state/jira-mirror/${JIRA_PR
 has_label() {
     local line f=$MIRROR_DIR/$1.md
     if [ -r "$f" ]; then
+        # swallow-ok: an unreadable or label-less file leaves the line empty and the ticket is read live below
         line=$(awk '/^---$/ { if (++n == 2) exit; next } n == 1 && /^labels: / { print; exit }' "$f" 2>/dev/null)
         if [ -n "$line" ]; then
             case "$line" in *'"'"$2"'"'*) return 0 ;; *) return 1 ;; esac
@@ -250,6 +252,7 @@ t3_load() {
     [ "$T3_LOADED" = 0 ] || return 0
     T3_LOADED=1
     local out
+    # swallow-ok: an unreadable list leaves T3_LIST empty, so no thread is proven live and the ticket stays stuck
     out=$(bounded "${STATUS_DRIFT_T3_TIMEOUT:-20}" bash "${STATUS_DRIFT_T3_LIST:-$HERE/../../t3/thread-list.sh}" 2>/dev/null) || return 0
     jq -e '.threads | type == "array"' >/dev/null 2>&1 <<<"$out" && T3_LIST=$out
     return 0
@@ -335,7 +338,7 @@ cod_related_epoch() {
 }
 cod_ask() {
     local t
-    t=$(ticket_comments "$1" | grep 'Remaining:' | tail -n 1 | sed 's/^.*Remaining:[[:space:]]*//' | tr -d '|\r' | tr '\t' ' ' | jq -Rr '.[0:120]' 2>/dev/null)
+    t=$(ticket_comments "$1" | grep 'Remaining:' | tail -n 1 | sed 's/^.*Remaining:[[:space:]]*//' | tr -d '|\r' | tr '\t' ' ' | jq -Rr '.[0:120]' 2>/dev/null) # swallow-ok: an unreadable comment leaves the fallback ask
     printf '%s\n' "${t:-$2}"
 }
 cod_raise() {
@@ -742,6 +745,7 @@ if [ -e "$LOG" ] && [ ! -r "$LOG" ]; then
 elif [ -r "$LOG" ]; then
     mr=$(ts_merge_rows "$LOG" 2>/dev/null) && mrows=$(jq -R -r 'fromjson? | select(.event == "merge" and has("contract")) | "\(.key)\t\(.pr // "")"' <<<"$mr" 2>/dev/null) || mlog=unreadable
 fi
+# swallow-ok: without the database the log's rows stand alone, as before
 mdb=$(bounded 20 node "$HERE/../../state/himmel-state.mjs" merges 2>/dev/null)
 mrows="$mrows"$'\n'"$(printf '%s\n' "$mdb" | OPEN="$pr_keys" awk -F'\t' 'BEGIN { n = split(ENVIRON["OPEN"], a, "\n"); for (i = 1; i <= n; i++) { split(a[i], k, "\t"); open[k[1]] = 1 } }
         $3 != "closes" || $1 in open { print $1 "\t" $2 }')"
@@ -829,7 +833,7 @@ vd_newer() {
     r=$(jq -r --arg k "$1" --argjson t "$2" "$VD_EP"'any(.[]; (.title | test("(^|[^A-Za-z0-9-])" + $k + "([^0-9]|$)"))
         and (.mergedAt == null or (.mergedAt | ep) > $t))' <<<"$mprs" 2>/dev/null)
     [ "$r" = false ] || return 0
-    h=$(ts_jira history "$1" --field status 2>/dev/null) || return 0
+    h=$(ts_jira history "$1" --field status 2>/dev/null) || return 0 # swallow-ok: an unreadable history keeps the INTAKE fix
     h=$(printf '%s\n' "$h" | awk 'NF { l = $1 } END { print l }')
     if [ -n "$h" ]; then
         r=$(jq -nr --arg s "$h" --argjson t "$2" "$VD_EP"'$s | ep > $t' 2>/dev/null)

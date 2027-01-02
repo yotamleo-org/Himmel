@@ -2807,7 +2807,7 @@ while IFS=$'\t' read -r u_name u_pid; do
     u_label="$(worker_label "$u_name")"
     [[ $u_label =~ $re_unwatched_label ]] || continue
     if [ -n "$root" ] && [ -n "$u_pid" ]; then
-        u_root="$(tr '\0' '\n' < "${CLAUDE_SESSIONS_PROC:-/proc}/$u_pid/environ" 2>/dev/null | sed -n 's/^HANDOVER_DIR=//p' | head -n 1)" || u_root=""
+        u_root="$(tr '\0' '\n' < "${CLAUDE_SESSIONS_PROC:-/proc}/$u_pid/environ" 2>/dev/null | sed -n 's/^HANDOVER_DIR=//p' | head -n 1)" || u_root=""  # swallow-ok: an unreadable environ keeps the worker listed
         if [ -n "$u_root" ]; then
             u_real="$(cd "$u_root" 2>/dev/null && pwd -P)" || u_real="$u_root"
             root_real="$(cd "$root" 2>/dev/null && pwd -P)" || root_real="$root"
@@ -3092,7 +3092,7 @@ if [ "$dispatch_summary" = none ] && [ -n "$dispatch_runs" ]; then
         d_el=$(( (d_now - d_at) / 60 ))
         d_to="$(awk '/^    timeout-minutes:[[:space:]]*[0-9]+/ { n = $2 + 0; if (n > m) m = n } END { print m + 0 }' "$pr_repo/$d_path" 2>/dev/null)"
         case "$d_to" in ''|*[!0-9]*|0) d_to=360 ;; esac
-        d_jobs_row="$(cd "$pr_repo" 2>/dev/null && ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 2 "$(tick_bound 20)"} "$GH_READ_BIN" api "repos/{owner}/{repo}/actions/runs/$d_run/jobs?per_page=100" --jq '[(.jobs | length), ([.jobs[] | select(.status == "completed")] | length), ([.jobs[] | .started_at, .completed_at] | map(select(. != null)) | max // "")] | @tsv' 2>/dev/null)" || d_jobs_row=""
+        d_jobs_row="$(cd "$pr_repo" 2>/dev/null && ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 2 "$(tick_bound 20)"} "$GH_READ_BIN" api "repos/{owner}/{repo}/actions/runs/$d_run/jobs?per_page=100" --jq '[(.jobs | length), ([.jobs[] | select(.status == "completed")] | length), ([.jobs[] | .started_at, .completed_at] | map(select(. != null)) | max // "")] | @tsv' 2>/dev/null)" || d_jobs_row=""  # swallow-ok: an unreadable jobs read leaves the counts ? and skips the idle test
         IFS=$'\t' read -r d_total d_done d_last <<< "$d_jobs_row"
         d_flags=""; d_reasons=""
         if [ $(( d_el * 100 )) -ge $(( d_to * 80 )) ]; then d_flags="$d_flags:late"; d_reasons="$d_reasons late"; fi
@@ -3613,7 +3613,7 @@ fi
 
 unplaced_f="" serious_later=""
 if [ -n "$rm_rel" ] && [ "${rm_status:-}" = OK ]; then
-    up_state="$(mktemp "${TICK_TMPDIR:-${TMPDIR:-/tmp}}/tick-unplaced-state.XXXXXX" 2>/dev/null)" || up_state=""
+    up_state="$(mktemp "${TICK_TMPDIR:-${TMPDIR:-/tmp}}/tick-unplaced-state.XXXXXX" 2>/dev/null)" || up_state=""  # swallow-ok: no file leaves both fields off
     if [ -n "$up_state" ]; then
         printf '%s' "$rm_json" > "$up_state"
         up_sut="${TICK_UNPLACED_PROBE:-$HERE/intake-backfill.sh}"
@@ -3743,7 +3743,7 @@ except Exception:
         fi
     fi
     if [ "$rp_marker" = 1 ] && [ "${rm_status:-}" = OK ]; then
-        rp_url="$( . "$HERE/../../lib/git-clean.sh" && git_env_scrub && git -C "$REPO" remote get-url origin 2>/dev/null)" || rp_url=""
+        rp_url="$( . "$HERE/../../lib/git-clean.sh" && git_env_scrub && git -C "$REPO" remote get-url origin 2>/dev/null)" || rp_url=""  # swallow-ok: no origin reads as bad-input below
         rp_slug="$(printf '%s' "$rp_url" | sed -E 's#(\.git)?/?$##; s#^.*[:/]([^:/]+/[^:/]+)$#\1#')"
         [[ "$rp_slug" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || rp_slug=""
         if [ -z "$rp_slug" ]; then
@@ -4455,7 +4455,7 @@ fi
 tmp_warn="${TICK_TMP_WARN:-80}"
 case "$tmp_warn" in ''|*[!0-9]*) tmp_warn=80 ;; esac
 tmp_tail=""
-tmp_pct="$("${TICK_DF:-df}" -P "${TICK_TMP_DIR:-/tmp}" 2>/dev/null | awk 'NR == 2 { gsub(/%/, "", $5); if ($5 ~ /^[0-9]+$/) print $5 }')"
+tmp_pct="$("${TICK_DF:-df}" -P "${TICK_TMP_DIR:-/tmp}" 2>/dev/null | awk 'NR == 2 { gsub(/%/, "", $5); if ($5 ~ /^[0-9]+$/) print $5 }')"  # swallow-ok: an unreadable df leaves tmp= absent
 if [ -n "$tmp_pct" ]; then
     tmp_tail=" tmp=$tmp_pct"
     [ "$tmp_pct" -lt "$tmp_warn" ] || tmp_tail="$tmp_tail!"
@@ -4469,7 +4469,7 @@ slot_now="$(date +%s)"
 # shellcheck source=../../lib/suite-semaphore.sh
 . "$HERE/../../lib/suite-semaphore.sh"
 for slot_dir in "$(suite_sem_dir)"/slot-*; do
-    slot_rec="$(cat "$slot_dir/owner" 2>/dev/null)" || continue
+    slot_rec="$(cat "$slot_dir/owner" 2>/dev/null)" || continue  # swallow-ok: a slot released mid-read has no holder to report
     slot_pid="$(printf '%s\n' "$slot_rec" | sed -n 's/^pid=\([0-9][0-9]*\)$/\1/p' | head -n 1)"
     slot_started="$(printf '%s\n' "$slot_rec" | sed -n 's/^started=\([0-9][0-9]*\)$/\1/p' | head -n 1)"
     [ -n "$slot_pid" ] && [ -n "$slot_started" ] || continue
@@ -4549,7 +4549,7 @@ fi
 
 ready_tail=""
 if [ -n "$console_doc" ]; then
-    rm_out="$(ready_mismatch_scan "${console_doc%/*}" 2>/dev/null)" || rm_out=""
+    rm_out="$(ready_mismatch_scan "${console_doc%/*}" 2>/dev/null)" || rm_out=""  # swallow-ok: no readable data omits the advisory field
     rm_count="$(printf '%s\n' "$rm_out" | awk -F'\t' '$1 == "COUNT" { print $2, $3, $4, $5 }')"
     if [ -n "$rm_count" ]; then
         read -r rm_r rm_f rm_j rm_n <<< "$rm_count"
@@ -4681,7 +4681,7 @@ if [ "$doctor_ttl" -gt 0 ] && [ -f "$doctor_cmd" ] && command -v jq >/dev/null 2
         mv "$doctor_cache.rc" "$doctor_claim" 2>/dev/null || return 0
         doctor_rc="$(cat "$doctor_claim" 2>/dev/null)"
         rm -f "$doctor_claim"
-        doctor_rows="$(sed -n '/^{/p' "$doctor_cache.out" 2>/dev/null)"
+        doctor_rows="$(sed -n '/^{/p' "$doctor_cache.out" 2>/dev/null)"  # swallow-ok: a missing output reads as no rows
         case "$doctor_rc" in
             0|1) if [ -n "$doctor_rows" ] && doctor_ids="$(printf '%s\n' "$doctor_rows" | jq -r 'select(type == "object" and (.sev == "WARN" or .sev == "FAIL")) | .id' 2>/dev/null)"; then
                      doctor_val="$(printf '%s\n' "$doctor_ids" | sed '/^$/d' | LC_ALL=C sort -u | paste -sd, -)"
@@ -4716,6 +4716,7 @@ fi
 unsigned_lines=""
 unsigned_cmd="${TICK_UNSIGNED_CMD:-$doctor_cmd}"
 if [ "$doctor_ttl" -gt 0 ] && [ -f "$unsigned_cmd" ] && command -v jq >/dev/null 2>&1; then
+    # swallow-ok: a doctor that errors, times out or prints no rows reads as nothing to say
     unsigned_rows="$(timeout -k 2 "$(tick_bound 20)" bash "$unsigned_cmd" --only C119,C120 --json --no-color </dev/null 2>/dev/null | sed -n '/^{/p')" || unsigned_rows=""  # gnu-ok: console kit is Linux-only
     unsigned_msgs="$(printf '%s\n' "$unsigned_rows" | jq -r 'select(type == "object" and .sev == "WARN" and (.id == "C119-unsigned-ready" or .id == "C120-build-unsigned")) | "\(.id)\t\(.msg)"' 2>/dev/null)" || unsigned_msgs=""
     while IFS=$'\t' read -r unsigned_id unsigned_msg; do
@@ -4786,7 +4787,7 @@ fi
 deadwin_tail=""; dw_closed=""
 dw_grace="${TICK_DEADWIN_GRACE:-30}"
 case "$dw_grace" in ""|*[!0-9]*) dw_grace=30 ;; esac
-dw_ps="$(ps -ww -eo pid=,ppid=,etimes=,args= 2>/dev/null || ps -eo pid=,ppid=,etimes=,args= 2>/dev/null)" || dw_ps=""
+dw_ps="$(ps -ww -eo pid=,ppid=,etimes=,args= 2>/dev/null || ps -eo pid=,ppid=,etimes=,args= 2>/dev/null)" || dw_ps=""  # swallow-ok: an unreadable table reports no dead window, never a false one
 if [ -n "$dw_ps" ]; then
     dw_rows="$(printf '%s\n' "$dw_ps" | awk '
         { ppid_seen[$2] = 1 }
@@ -4914,7 +4915,7 @@ if [ -n "$root" ] && [ -d "$root/inbox" ]; then
             [ "$cursor" -le "$inbox_size" ] || cursor=0
         fi
         [ "$inbox_size" -gt "$((10#$cursor))" ] || continue
-        inbox_unread="$(tail -c +$((10#$cursor + 1)) "$inbox_file" 2>/dev/null; printf x)"
+        inbox_unread="$(tail -c +$((10#$cursor + 1)) "$inbox_file" 2>/dev/null; printf x)"  # swallow-ok: unreadable inboxes are not proven unread and are omitted
         case "$inbox_unread" in *$'\n'*) ;; *) continue ;; esac
         inbox_label="$(worker_label "$inbox_name")"
         inbox_summary="${inbox_summary:+$inbox_summary,}$inbox_label:$inbox_size/$cursor"
@@ -5179,7 +5180,7 @@ if [ -f "$ciguard_probe" ]; then
     ciguard_bound="${TICK_CIGUARD_TIMEOUT:-300}"; case "$ciguard_bound" in '' | *[!0-9]*) ciguard_bound=300 ;; esac
     # shellcheck disable=SC2016  # the inner script expands its own positional arguments
     tick_section_refresh "$ciguard_base" "$ciguard_gap" 'out="$(CIGUARD_SLICE_TIMEOUT=120 timeout -k 2 "$2" bash "$3" 2>/dev/null)" || exit 0; status="$(printf "%s\n" "$out" | grep -E "^ciguard=(ok|unknown|OVER:[a-z0-9,-]*)\$" | head -n 1)"; [ -n "$status" ] || exit 0; printf "%s\n" "$out" | grep "^ALERT [a-z0-9-]*=" >>"$1.alerts"; printf "%s\n" "$status" >"$1.$$" && mv -f "$1.$$" "$1"; rm -f "$1.$$"' _ "$ciguard_base" "$ciguard_bound" "$ciguard_probe"
-    ciguard_status="$(sed -n '1s#^ciguard=\(ok\|unknown\|OVER:[a-z0-9,-]*\)$#\1#p' "$ciguard_base" 2>/dev/null)"
+    ciguard_status="$(sed -n '1s#^ciguard=\(ok\|unknown\|OVER:[a-z0-9,-]*\)$#\1#p' "$ciguard_base" 2>/dev/null)"  # swallow-ok: no cache reads unknown
     if [ -n "$ciguard_status" ]; then
         ciguard_read_age="$(tick_cache_age "$ciguard_base")"
         [ -z "$ciguard_read_age" ] || ciguard_age="${ciguard_read_age}s"

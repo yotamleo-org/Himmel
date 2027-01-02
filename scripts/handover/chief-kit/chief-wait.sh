@@ -1369,13 +1369,13 @@ field() {
 }
 rule_rewake() {
     local minutes
-    minutes="$(awk -F'\t' -v f="$1" '$1 == f { print $4; exit }' "$HERE/wake-rules.tsv" 2>/dev/null)" || minutes=""
+    minutes="$(awk -F'\t' -v f="$1" '$1 == f { print $4; exit }' "$HERE/wake-rules.tsv" 2>/dev/null)" || minutes=""  # swallow-ok: an unreadable table fails the sample in tick_run; 0 keeps this arithmetic alive until then
     printf '%s\n' "${minutes:-0}"
 }
 table_wake_read() {
     local root="${HIMMEL_RELEASE_STATE_DIR:-}" anchor hr
     if [ -z "$root" ] && [ -n "${USER_SLUG:-}" ] && [ -n "$(field repair "$tick_line")" ]; then
-        anchor="$(cd "$REPO" && . "$REPO/scripts/lib/git-clean.sh" && git_env_scrub && git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || anchor=""
+        anchor="$(cd "$REPO" && . "$REPO/scripts/lib/git-clean.sh" && git_env_scrub && git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || anchor=""  # swallow-ok: an unresolved root is reported as an unavailable remedy, never an invented command
         if [ -n "$anchor" ]; then
             hr="$(cd "${anchor%/.git}" && . "$REPO/scripts/lib/handover-path.sh" && handover_root 2>/dev/null)" || hr=""
             [ -z "$hr" ] || root="$hr/$USER_SLUG/$(basename "${anchor%/.git}")/release"
@@ -1846,7 +1846,7 @@ worker_holds_worktree() {
 rc_session_for() {
     local p cwd name
     for p in "${CHIEF_WAIT_PROC:-/proc}"/[0-9]*; do
-        cwd="$(readlink "$p/cwd" 2>/dev/null)" || continue
+        cwd="$(readlink "$p/cwd" 2>/dev/null)" || continue  # swallow-ok: a proc entry that exited or is not ours is skipped
         case "$cwd" in */worktrees/"$1"|*/worktrees/"$1"/*) ;; *) continue ;; esac
         name="$(tr '\0' '\n' < "$p/cmdline" 2>/dev/null | awk 'prev == "--remote-control" { print; exit } { prev = $0 }')"
         case "$name" in ''|*[!A-Za-z0-9._#+-]*) continue ;; esac
@@ -1988,7 +1988,7 @@ idle_disp_sig() {
 }
 idle_drafter_n() {
     local n
-    n="$(grep -cF '"override":"brief-drafter-dispatch"' "${CHIEF_WAIT_DISPATCH_LOG:-${CHIEF_DISPATCH_LOG:-${HOME:-}/.claude/chief-dispatch-guard/overrides.jsonl}}" 2>/dev/null)"
+    n="$(grep -cF '"override":"brief-drafter-dispatch"' "${CHIEF_WAIT_DISPATCH_LOG:-${CHIEF_DISPATCH_LOG:-${HOME:-}/.claude/chief-dispatch-guard/overrides.jsonl}}" 2>/dev/null)"  # swallow-ok: no log reads zero runs
     printf '%s\n' "${n:-0}"
 }
 idle_record() {
@@ -2064,7 +2064,7 @@ underfill_block() {
     if [ -n "$short" ] && [ -z "$declared" ]; then
         heartbeat sampling
         back="$(timeout -k 2 "${CHIEF_WAIT_DISPATCH_TIMEOUT:-420}" bash "$dispatch_cmd" "${pool_lf[@]}" </dev/null 2>/dev/null 9>&-)" || { back=""; back_failed=1; }  # gnu-ok: Linux-only kit; swallow-ok: a failed or timed-out second pass drops its partial rows and the wake line says backlog=unread, the pool list still prints
-        back_summary="$(printf '%s\n' "$back" | DOC='' bash "$HERE/tick.sh" --pool-dispositions 2>/dev/null)" || back_summary=""
+        back_summary="$(printf '%s\n' "$back" | DOC='' bash "$HERE/tick.sh" --pool-dispositions 2>/dev/null)" || back_summary=""  # swallow-ok: no keys reads a series row as an unknown row, never a wrong count
         back_keys="$(printf '%s\n' "$back_summary" | sed -n 's/^# pool-keys //p')"
         back_dispatch="$(printf '%s\n' "$back_summary" | sed -n 's/^# pool-dispatchable //p')"
         [ -n "$back_summary" ] || [ -z "$back" ] || back_failed=1
@@ -2954,7 +2954,7 @@ sweep_wake() {
     fkey="$fstat"
     case "$fstat" in DIRTY:*) fkey=DIRTY ;; FAILED:*) fkey=FAILED ;; esac
     case "$fstat" in WARN:*) fkey="WARN:$(warn_loop_key_set "$fstat")" ;; esac
-    [ "$(cat "$sweep_focus_file" 2>/dev/null)" != "$fkey" ] || return 1
+    [ "$(cat "$sweep_focus_file" 2>/dev/null)" != "$fkey" ] || return 1  # swallow-ok: no marker reads empty, so the first sight wakes
     printf '%s\n' "$fkey" > "$sweep_focus_file" 2>/dev/null
     case "$fstat" in WARN:*) printf 'WAKE focus %s — fix: cut or justify each Blocks edge in the loop, or make the unreadable link readable\n' "$fstat" ;; *) printf 'WAKE focus %s\n' "$fstat" ;; esac
 }
@@ -3042,7 +3042,7 @@ sweep_candidates() {
     done <<< "$rows"
     [ "${#docs[@]}" -gt 0 ] || return 0
     now="$(date +%s)"
-    stats="$(stat --printf '%Y\t%n\n' -- "${docs[@]}" 2>/dev/null)"
+    stats="$(stat --printf '%Y\t%n\n' -- "${docs[@]}" 2>/dev/null)"  # swallow-ok: a doc gone since the census prints no line
     docs=()
     while IFS=$'\t' read -r mt doc; do
         case "$mt" in ''|*[!0-9]*) continue ;; esac
@@ -3334,7 +3334,7 @@ r0_relay() {
             printf '%s %s %s\n' "$label" "${what:-handled}" "${pr:--}" >> "$digest_file"
             break
         fi
-        if [ "${CHIEF_WAIT_STREAM_SERVICE:-0}" != 1 ] && { [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; } && [ "$(cat "$outf.slow" 2>/dev/null)" != "${sum##* }" ]; then
+        if [ "${CHIEF_WAIT_STREAM_SERVICE:-0}" != 1 ] && { [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; } && [ "$(cat "$outf.slow" 2>/dev/null)" != "${sum##* }" ]; then  # swallow-ok: no marker file reads empty, a first timeout
             printf '%s\n' "${sum##* }" > "$outf.slow"
             r0_retry_set "$label" "$marker"
             break
@@ -4381,7 +4381,7 @@ silent_act() {
 succ_row_live() {
     local mf="${legs_from:-${console_doc%.md}.fleet.json}" docs d
     [ -f "$mf" ] || return 0
-    docs="$(jq -r --arg l "$1" "$JQ_W"'[W[]? | select(.label == $l)] | if length == 0 or any(.[]; .lockless == true or (.doc // "") == "") then empty else .[].doc end' "$mf" 2>/dev/null)" || return 0
+    docs="$(jq -r --arg l "$1" "$JQ_W"'[W[]? | select(.label == $l)] | if length == 0 or any(.[]; .lockless == true or (.doc // "") == "") then empty else .[].doc end' "$mf" 2>/dev/null)" || return 0  # swallow-ok: an unreadable manifest proves nothing, so the worker pages
     [ -n "$docs" ] || return 0
     while IFS= read -r d; do
         bash "${CHIEF_WAIT_LOCK_STATUS:-$HERE/../queue-lock.sh}" status "$d" </dev/null >/dev/null 2>&1 9>&- || return 0
@@ -4479,6 +4479,7 @@ while :; do
     elif [ "$rc" -ne 1 ]; then
         exit_reason='inbox-error'; exit 1
     fi
+    # swallow-ok: a missing .woke marker reads empty, so the wake is simply not suppressed
     if [ -n "$succession" ] && [ "$(sed -n 1p "$succ_file.woke" 2>/dev/null)" != "$succession" ] && [ "$(date +%s)" -ge "${next_succ:-0}" ]; then
         next_succ=$(( $(date +%s) + ${CHIEF_WAIT_SUCCESSION_SEC:-15} ))
         [ -s "$succ_file" ] || date +%s > "$succ_file" 2>/dev/null

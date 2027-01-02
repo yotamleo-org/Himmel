@@ -30,7 +30,7 @@ cmd="${1:-}"; [ "$#" -gt 0 ] && shift
 case "$cmd" in
     append)
         f=$(_crl_ledger) || { echo "cr-trigger-ledger: not in a git repository and CR_FIRST_LEDGER unset" >&2; exit 2; }
-        IFS= read -r line || true
+        IFS= read -r line || true  # swallow-ok: an unterminated last line still sets $line, and an empty one fails the jq shape check below
         printf '%s' "$line" | jq -e 'type == "object" and (.pr | type == "number") and (.head | type == "string") and (.reviewers | type == "array")' >/dev/null 2>&1 \
             || { echo "cr-trigger-ledger: append wants one JSON object with pr, head and reviewers" >&2; exit 2; }
         printf '%s\n' "$(printf '%s' "$line" | jq -c .)" >> "$f"

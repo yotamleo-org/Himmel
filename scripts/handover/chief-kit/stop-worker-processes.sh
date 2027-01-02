@@ -89,7 +89,7 @@ if proc_has_procfs; then
         pid=${d#/proc/}
         case $skip in *" $pid "*) continue ;; esac
         [ -O "$d" ] || continue
-        fields=$(sed 's/.*) //' "$d/stat" 2>/dev/null)
+        fields=$(sed 's/.*) //' "$d/stat" 2>/dev/null)  # swallow-ok: a process that exited has no stat and reads as empty
         read -ra sf <<<"$fields"
         [ -n "${sf[19]:-}" ] && [ "${sf[0]}" != Z ] || continue
         pairs="$pairs $pid:${sf[1]}:${sf[19]}"
@@ -100,7 +100,7 @@ if proc_has_procfs; then
 else
     uid=$(id -u)
     table=$(LC_ALL=C TZ=UTC ps -axww -o pid=,ppid=,uid=,state=,lstart=,args=) && [ -n "$table" ] || { echo "stop-worker-processes: ps cannot list processes" >&2; exit 4; }
-    raw=$(lsof -a -u "$uid" -d cwd -Fpn 2>/dev/null) && [ -n "$raw" ] || { echo "stop-worker-processes: lsof cannot list working directories" >&2; exit 4; }
+    raw=$(lsof -a -u "$uid" -d cwd -Fpn 2>/dev/null) && [ -n "$raw" ] || { echo "stop-worker-processes: lsof cannot list working directories" >&2; exit 4; }  # swallow-ok: a failed or empty list exits 4 on this line
     cwds=$(awk '/^p/ { pid = substr($0, 2) } /^n/ { print pid "\t" substr($0, 2) }' <<<"$raw") && [ -n "$cwds" ] || { echo "stop-worker-processes: lsof names no working directory" >&2; exit 4; }
     while read -r pid parent owner state d1 d2 d3 d4 d5 cmdline; do
         case $skip in *" $pid "*) continue ;; esac
