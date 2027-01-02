@@ -548,7 +548,7 @@ if [ -f "$FILE.tmproot" ] && [ ! -L "$FILE.tmproot" ]; then
     TMP_PAST="$(jq -R -s -c 'split("\n") | map(select(startswith("/")))' "$FILE.tmproot")" || die 2 "cannot read $FILE.tmproot"
 fi
 
-MARK_EXEMPT='["auditor","chief","chief-relay","console-judge","operator","readiness","release-manager","t3-relay","telegram","user","maintainer-hooks","maintainer-billed"]'
+MARK_EXEMPT='["auditor","chief","chief-relay","console-judge","operator","readiness","release-manager","signer","t3-relay","telegram","user","maintainer-hooks","maintainer-billed"]'
 # shellcheck disable=SC2016
 MARK_JQ="$ARGS_JQ"'  def is_worker($id): ($id | ascii_downcase | rtrimstr("_relay")) as $b
     | (.driver // ($id | capture("^(?<d>claudeAgent|codex|antigravity)(_|$)").d) // "") as $d

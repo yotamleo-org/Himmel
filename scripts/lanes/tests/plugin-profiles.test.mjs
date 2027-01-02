@@ -1283,6 +1283,19 @@ test('console-judge resolves via resolveProfileByName/resolveProfile to the floo
   assert.ok(!REG.profiles['console-judge'].gateAllow, 'console-judge must not set gateAllow');
 });
 
+test('signer is a retired name and resolves to the floor only: no MCP server, no lean-skills, no allow rules, the listed deny tools', () => {
+  const settings = resolveProfileByName('signer', {}, REGISTRY_PATH);
+  assert.equal(REG.profiles.signer.t3Entry, false);
+  const enabled = Object.entries(settings.enabledPlugins).filter(([, v]) => v).map(([id]) => id);
+  assert.deepEqual(enabled.sort(), [...REG.floor].sort());
+  assert.ok(!enabled.includes('lean-skills@himmel'));
+  assert.deepEqual(mcpServersForProfile(REG, 'signer'), []);
+  assert.equal(settings.permissions?.allow, undefined, 'signer must not emit gateAllow or chiefAllow permissions');
+  assert.deepEqual(settings.permissions.deny, REG.profiles.signer.denyTools);
+  for (const t of ['Edit', 'Agent']) assert.ok(!settings.permissions.deny.includes(t), `${t} is trimmed on the argv, not here`);
+  assert.equal(settings.disableWorkflows, true);
+});
+
 test('release-manager resolves to the floor plus qmd, no gateAllow, and requires himmel-ops', () => {
   const settings = resolveProfileByName('release-manager', {}, REGISTRY_PATH);
   const enabled = Object.entries(settings.enabledPlugins).filter(([, v]) => v).map(([id]) => id);
@@ -1936,7 +1949,7 @@ for (const name of TRIM_PROFILES) {
 test('no shipped profile denies a tool a worker needs, and non-worker profiles carry no trim', () => {
   for (const [name, spec] of Object.entries(REG.profiles)) {
     for (const t of spec?.denyTools ?? []) assert.ok(!TRIM_NEVER.includes(t) || (name === 't3-relay' && t === 'Agent'), `${name} denies ${t}`);
-    if (!TRIM_PROFILES.includes(name) && name !== 'chief' && name !== 't3-relay') {
+    if (!TRIM_PROFILES.includes(name) && name !== 'chief' && name !== 'signer' && name !== 't3-relay') {
       assert.equal(spec?.denyTools, undefined, `${name} must not carry denyTools (the Artifact default is the resolver's)`);
       assert.equal(spec?.disableWorkflows, undefined, `${name} must not carry disableWorkflows`);
     }
@@ -1987,7 +2000,7 @@ test('only a relay-shaped profile may deny Agent or Task; a worker-shaped profil
     reg.profiles[name] = { ...reg.profiles[name], ...spec };
     return validateRegistry(reg);
   };
-  for (const name of ['worker-impl', 'worker-bus', 'chief']) {
+  for (const name of ['worker-impl', 'worker-bus', 'chief', 'signer']) {
     for (const t of ['Agent', 'Task']) assert.ok(errs({ denyTools: [t] }, name).some((e) => new RegExp(`"${name}" denyTools names ${t}`).test(e)), `${name} must not lose ${t}`);
   }
   assert.deepEqual(errs({ denyTools: ['Agent', 'Task'] }, 't3-relay'), []);
@@ -2015,9 +2028,9 @@ test('a profile list unions distinct denies and disables workflows if any member
   const both = resolveProfile(REG, 'worker-impl,worker-bus');
   assert.deepEqual(both.permissions.deny, TRIM_DENY);
   assert.equal(both.disableWorkflows, true);
-  const mixed = resolveProfileByName('t3-relay,code,worker-impl');
+  const mixed = resolveProfileByName('t3-relay,code,signer');
   assert.equal(mixed.disableWorkflows, true);
-  assert.deepEqual(mixed.permissions.deny.toSorted(), [...TRIM_DENY, 'Agent', 'Task'].sort());
+  assert.deepEqual(mixed.permissions.deny.toSorted(), [...TRIM_DENY, 'WebFetch', 'WebSearch', 'Agent', 'Task'].sort());
 });
 
 test('a profile list removes conflicting allows in either order and preserves unrelated grants', () => {
