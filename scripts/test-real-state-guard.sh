@@ -592,6 +592,9 @@ alert_env "$CLAUDE_STUB" bash "$TMP/alert-run.sh" "$MBA"
 eq "M2 a real alert reaches the sender" "$(calls bun)" 1
 has "M2 the sender is told the operator and the alert" "$REC" "reply --kind merge-blocked 555 MERGE-BLOCKED o/r#1 @abc123def"
 reset
+# shellcheck disable=SC2016
+printf '#!/usr/bin/env bash\nprintf "seam %%s\\n" "$*" >>"$REC"\n' >"$TMP/send-stub"
+chmod +x "$TMP/send-stub"
 alert_env MERGE_BLOCK_ALERT_CMD="$TMP/send-stub" bash "$TMP/alert-run.sh" "$MBA"
 eq "M3 a stub sender keeps working for a hermetic test" "$(calls seam)" 1
 mkdir -p "$TMP/mba-noguard" "$TMP/mba-crash"
