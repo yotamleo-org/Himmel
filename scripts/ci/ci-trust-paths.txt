@@ -62,6 +62,11 @@
 ^scripts/telegram/chief-census\.sh$
 ^marketplace/plugins/himmel-bus/bin/bus$
 ^marketplace/plugins/himmel-bus/lib/
+# Programs that approved or merged by themselves. They are gone; a change that brings one back still needs the trust review.
+^scripts/handover/chief-kit/auto-go\.sh$
+^scripts/handover/(chief-kit/)?silent-go-merge\.sh$
+^scripts/handover/chief-kit/test-silent-go-merge\.sh$
+^scripts/handover/(console|chief)-kit/(verdict-go|ready-go|go-batch)\.
 # The merge-forward gate and the flag-free planner and graph it runs (the flag-reading planner wrapper stays off).
 ^scripts/handover/merge-forward-check\.sh$
 ^scripts/handover/chief-kit/chain-plan-core\.sh$

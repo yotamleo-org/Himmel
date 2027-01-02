@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: a worker's READY goes to the chief, and no program answers it with an approval of its own; the chief's duty list names the ready check as the next step; a copy of Himmel that lost one program of its chief folder is still known as Himmel: the merge program refuses when the check against the present main cannot be loaded, and that check still applies to the copy; a folder without the chief folder is no Himmel, and its merge goes on as before
+# evidence: the programs that approved or merged by themselves, their timer and their switch are gone and no live program or page names them; a worker's READY goes to the chief, and no program answers it with an approval of its own; the chief's duty list names the ready check as the next step; a copy of Himmel that lost one program of its chief folder is still known as Himmel: the merge program refuses when the check against the present main cannot be loaded, and that check still applies to the copy; a folder without the chief folder is no Himmel, and its merge goes on as before
 # verify: fix
 # mutate: scripts/handover/chief-kit/chief-duty-sweep.sh::qkit=$(q "$kit") ct=$(doc_contract "$ldoc")
 # mutate-with: qkit=$(q "$kit") ct=""
@@ -11,7 +11,18 @@ unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR HIMMEL_INTERACTION_ANC
 . scripts/lib/prim.sh || exit 2
 w=$(tmpdir) || exit 2
 trap 'rm -rf "$w"' EXIT
-fail() { tail -8 "$w/out"; echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
+fail() { tail -8 "$w/out" | sed -E 's#[^ ]*/##g'; echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
+
+kit='scripts/handover/chief-kit'
+gone=""
+for p in auto-go.sh verdict-go.sh ready-go.sh go-batch.sh silent-go-merge.sh ../silent-go-merge.sh ../merge-list.sh \
+    ../../station-ops/units/himmel-merge-runner.service ../../station-ops/units/himmel-merge-runner.timer; do
+    [ ! -e "$kit/$p" ] || gone="$gone ${p##*/}"
+done
+echo "approval programs still there:${gone:- none}"
+hits=$(grep -rlE --exclude-dir=fixtures --exclude-dir=node_modules '(auto|ready|verdict)-go\.sh|go-batch\.sh|silent-go-merge|merge-list\.sh|himmel-merge-runner|auto_go|AUTO_GO' \
+    scripts/handover scripts/lib scripts/station-ops scripts/lanes docs/handover docs/internals .claude/settings.json) || [ "$?" = 1 ]
+echo "live files that name them: $(printf '%s\n' "${hits:-none}" | sed 's#.*/##' | sort | paste -sd' ' -)"
 
 a="$w/copy"
 mkdir -p "$a/scripts/handover" "$w/home" "$w/bin"
@@ -114,4 +125,6 @@ case "$owed" in
 esac
 echo "the chief's duty list: the ready check and the judge come next"
 
+[ -z "$gone" ] || fail "a program that approves or merges by itself is still there"
+[ -z "$hits" ] || fail "a live program or page still names a removed approval program"
 echo "EVIDENCE-CLAIM holds"
