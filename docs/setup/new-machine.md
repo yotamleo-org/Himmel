@@ -598,8 +598,7 @@ between: a mount over a folder in use hides the files of running sessions.
 
 After the restart `findmnt -T /tmp/claude-<uid>` shows the disk's file system. The folder is
 emptied at every restart, and files older than 10 days are removed, as in `/tmp`. Nothing caps
-its size, and the health check's `/tmp` line no longer counts it; `df -h /tmp/claude-<uid>` shows
-how full the disk under it is.
+its size; the health check has a line of its own for it that says how full the disk under it is.
 
 `nofail` lets the computer start when the mount fails, and `x-systemd.before` means that no
 desktop login, and so no T3 Code, starts before the mount was tried; the user's services that run
@@ -880,7 +879,7 @@ tool (git/jq/python3, or a JS package manager) is auto-fetched via the platform
 package manager when possible, else the wizard fails loud and points you at
 the required-environment table.
 
-With `--ask-all`, or on a computer where the installer has run before, the wizard asks about the profile (`starter`, `luna`, `operator` or `custom`; it only
+With `--ask-all`, or on a computer where the installer has run before, the wizard asks, among others, about the profile (`starter`, `luna`, `operator` or `custom`; it only
 seeds the default answer at each later question), the scope
 (`project` or `user`, asked only on a computer that already has himmel for every project), the vault, the handover mode, lanes, always-on,
 the test VM (only when a scheduled job needs it), cadences, the PHI declaration, the Telegram bridge, the secrets walk and
@@ -980,11 +979,9 @@ inventory. Non-selected optional lanes whose real probes succeed remain visible
 under `suppressed-by-profile`; they are physically available but not routable.
 No `profileAllowlist` means the pre-profile resolver behaviour is unchanged.
 
-**Node-less (clean) machine?** `himmelctl install` itself needs node. Run the
-bootstrap shim first. It installs node (+ bun on macOS via brew; apt has no
-bun package, so Linux gets node + npm and bun stays an optional post-bootstrap
-step) via the platform package manager (brew/apt) then hands off to
-`himmelctl install` (himmelctl's own preflight covers every other tool):
+**Node-less (clean) machine?** `himmelctl install` itself needs node. The
+bootstrap shim starts it when node is there. Without node it names everything
+that is missing, with the line to install it, and stops; it installs nothing:
 
 ```bash
 # your own project: change this path
@@ -999,7 +996,7 @@ bash ~/himmel/scripts/himmelctl/bootstrap.sh
 > toolchain (git, python, jq, shellcheck, gitleaks, nvm+node, uv, the Claude CLI, rtk) but no
 > longer wires himmel or luna itself: it prints a deprecation notice and delegates the
 > wiring to `himmelctl bootstrap` → `himmelctl install`. Prefer `himmelctl install` on a
-> machine that already has node, or the bootstrap shim on one that doesn't.
+> machine that already has node; on one that doesn't, the bootstrap shim names what to install.
 
 What the wizard runs under the hood no longer depends on a role (that
 fork was removed): `scripts/adopt.sh` (the portable-core flow; see

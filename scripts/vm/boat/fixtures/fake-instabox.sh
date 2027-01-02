@@ -52,7 +52,9 @@ case "$1" in
                     *"git init"*) printf '%s\n' "$script" >"$f/copy" ;;
                     *16777216*) [ ! -f "$f/big" ] || echo cut:stdout ;;
                 esac ;;
-            *" --stdin "*) tar -tf - >"$f/received" && printf '%s\n' "${!#}" >"$f/copy" ;;
+            *" index-pack "*) cat >"$f/received.pack" && printf '%s\n' "${!#}" >"$f/copy"
+                if [ -f "$f/no-github" ]; then echo no-github; exit 1; fi ;;
+            *" --stdin "*) tar -tf - >"$f/received" ;;
         esac ;;
     jobs)
         rc=0

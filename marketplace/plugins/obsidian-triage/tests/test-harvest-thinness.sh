@@ -206,7 +206,7 @@ printf -- '---\nsource: "https://www.youtube.com/watch?v=rmvDxxNubIg"\nharvested
 printf -- '---\nsource: "https://x.com/a/status/1"\nenriched_at: 2026-06-02\nenrichment_status: ok\nneeds_thread: true\nharvested_at: 2026-06-02\nharvest_skill: clip-body\nharvest_status: ok\n---\n## The Idea\n\n1/3 first\n\n## Source\nx\n' > "$VR/Clippings/_done/2026-06/x.md"
 cp -r "$VR" "$tmp/vault-reflag-before"
 dry="$(python3 "$tool" "$VR" --reflag-silent-partials --dry-run 2>&1)" || { echo "FAIL (A): --reflag-silent-partials --dry-run failed: $dry"; exit 1; }
-echo "$dry" | grep -q "3 silent partial" || { echo "FAIL (A): dry-run count: $dry"; exit 1; }
+grep -q "3 silent partial" <<< "$dry" || { echo "FAIL (A): dry-run count: $dry"; exit 1; }
 diff -r "$VR" "$tmp/vault-reflag-before" >/dev/null || { echo "FAIL (A): dry-run wrote files"; exit 1; }
 python3 "$tool" "$VR" --reflag-silent-partials >/dev/null 2>&1 || { echo "FAIL (A): --reflag-silent-partials failed"; exit 1; }
 grep -q "harvest_status: partial" "$VR/Clippings/_done/2026-05/tpl.md" || { echo "FAIL (A): template not re-flagged"; exit 1; }

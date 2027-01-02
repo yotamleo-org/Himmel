@@ -179,6 +179,7 @@
 ^scripts/handover/chief-kit/(test-)?size-override\.sh$
 # Hook config files outside the audited dirs.
 ^\.codex/hooks\.json$
+^\.codex/hook-chains\.conf$
 ^marketplace/plugins/[^/]+/hooks/hooks\.json$
 ^scripts/handover/chief-kit/(test-)?close-facts\.sh$
 ^scripts/handover/chief-kit/(test-)?close-sweep\.sh$
@@ -188,3 +189,7 @@
 ^scripts/models/test-supported-models\.sh$
 # The one writer of the record of each worker's current RETASK token: the relay quotes what it derives.
 ^scripts/handover/chief-kit/(test-)?worker-token\.sh$
+# What the station pulse runs by itself for the CodeRabbit looks, and the sender its messages leave by.
+^scripts/observability/station-state-pulse\.sh$
+^scripts/cr/coderabbit-(local|green)\.mjs$
+^scripts/t3/t3-send\.sh$
