@@ -148,7 +148,10 @@ test("the Atlassian key goes to atlassian.net only, whatever address is set", as
   writeFileSync(conf, "JIRA_BASE_URL=https://team.atlassian.net\nJIRA_EMAIL=me@example.invalid\n");
   t += 60_001;
   expect((await b.check("JIRA_API_TOKEN")).works).toBe("yes");
-  expect(calls.map((c) => c.url)).toEqual(["https://team.atlassian.net/rest/api/3/myself"]);
+  hold("CONFLUENCE_API_TOKEN", "pages-value");
+  expect(row((await b.list()).doc, "CONFLUENCE_API_TOKEN")).toMatchObject({ there: true, canTest: true, canSave: false });
+  expect((await b.check("CONFLUENCE_API_TOKEN")).works).toBe("yes");
+  expect(calls.map((c) => c.url)).toEqual(["https://team.atlassian.net/rest/api/3/myself", "https://team.atlassian.net/wiki/rest/api/user/current"]);
 });
 
 test("a model's key is saved only with the password, and the old test result goes", async () => {
