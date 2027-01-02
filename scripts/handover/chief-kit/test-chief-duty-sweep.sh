@@ -227,6 +227,11 @@ printf '%s\n' "$((NOW - 300))" > "$WORK/w/pace"
 CHIEF_DUTY_AUTORUN=0 sweep
 has "ci-masked: drain beats autorun off" "held: drain 5m ago" "$OUT"
 world; masked_runs success cancelled 1
+mkdir "$WORK/w/pace"
+sweep
+has "ci-masked: an unreadable pace file holds the rerun" "held: pace file unread" "$OUT"
+check "ci-masked: an unreadable pace file makes no gh call" "" "$(cat "$STUB/gh-calls")"
+world; masked_runs success cancelled 1
 sweep_env >"$WORK/w/p1" 2>&1 &
 sweep_env >"$WORK/w/p2" 2>&1 &
 wait
@@ -1142,6 +1147,12 @@ OUT=$(CHIEF_DUTY_SWEEP_T3_TIMEOUT=1 HOME="$D1/home" sweep_env 2>/dev/null); RC=$
 rm -f "$STUB/t3-list.sleep"
 check "D1: a thread list that times out exits 0" 0 "$RC"
 has "D1: a thread list that times out prints one visible unstamped line" "DUTY unstamped ? :: the thread list timed out or was killed, so no thread was checked :: next: bash scripts/t3/impl-family-sweep.sh" "$OUT"
+world
+rm -f "$d1_ledger"; mkdir "$d1_ledger"
+printf '{"threads":[{"threadId":"ta","state":"waiting","worktreePath":"%s"}],"owned":[]}\n' "$D1/wt-a" > "$STUB/t3-list.out"
+OUT=$(HOME="$D1/home" sweep_env 2>/dev/null); RC=$?
+rmdir "$d1_ledger"
+check "D1: an unreadable ledger marks cr-ledger unread" "0/DUTY? cr-ledger unread" "$RC/$OUT"
 
 SC_HANDOFF="$WORK/sc-handoff.md"; printf 'handoff\n' > "$SC_HANDOFF"; touch_at "$((NOW - 600))" "$SC_HANDOFF"
 SC_RETIRE="- 10:30 SUBCHIEF-RETIRING handoff=$SC_HANDOFF"
@@ -1273,6 +1284,21 @@ hasnt "shard: approvals are counted per shard, never summed across shards" "PAUS
 world; sc_chief "$SC_RETIRE
 - 10:50 SUBCHIEF-STARTED s1 shard=a"; sweep
 has "shard: a shard-tagged STARTED never closes the unsharded retire duty" "DUTY subchief-successor-owed " "$OUT"
+world; CHIEF="$B/no-such-chief.md"; sweep
+has "shard: an unreadable chief doc marks shard-state unread" "DUTY? shard-state unread" "$OUT"
+FK_SH="$WORK/fk-shard"
+mkdir -p "$FK_SH/scripts/handover/chief-kit"
+for f in "$RROOT"/scripts/*; do b="$(basename "$f")"; [ "$b" = handover ] || ln -s "$f" "$FK_SH/scripts/$b"; done
+for f in "$RROOT"/scripts/handover/*; do b="$(basename "$f")"; [ "$b" = chief-kit ] || ln -s "$f" "$FK_SH/scripts/handover/$b"; done
+for f in "$RROOT"/scripts/handover/chief-kit/*; do b="$(basename "$f")"; case "$b" in chief-duty-sweep.sh | shard_state.py) ;; *) ln -s "$f" "$FK_SH/scripts/handover/chief-kit/$b" ;; esac; done
+for f in "$RROOT"/* "$RROOT"/.claude; do b="$(basename "$f")"; [ "$b" = scripts ] || [ -e "$FK_SH/$b" ] || ln -s "$f" "$FK_SH/$b"; done
+cp "$SWEEP" "$FK_SH/scripts/handover/chief-kit/chief-duty-sweep.sh"
+printf 'import sys\nsys.exit(1)\n' > "$FK_SH/scripts/handover/chief-kit/shard_state.py"
+world; sc_chief "$(sh_ret a "$SH_A")"
+SWEEP_REAL="$SWEEP"; SWEEP="$FK_SH/scripts/handover/chief-kit/chief-duty-sweep.sh"
+sweep
+SWEEP="$SWEEP_REAL"
+check "shard: a failing shard_state.py marks shard-state unread" "DUTY? shard-state unread" "$OUT"
 
 check "no gh call outside the seam" "" "$(cat "$STUB/path-gh-calls")"
 
