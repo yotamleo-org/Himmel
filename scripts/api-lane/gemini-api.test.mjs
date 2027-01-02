@@ -4,7 +4,7 @@ import { shard } from './testlib-shard.mjs';
 const test = shard(nodeTest);
 import assert from 'node:assert/strict';
 import { gitClean } from '../lanes/git-clean.mjs';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -1348,6 +1348,14 @@ test('egress F1-F5: delimiters, home expansions, .salus-profile, dotenv/default 
   const rDotLuna = await f.run(['-p', `open ${join(dotLuna, 'note.md')}`, '--model', MODEL, '--max-budget-usd', '0.01', '--corpus', 'himmel-code', '--purpose', 'inference']);
   assert.equal(rDotLuna.code, 2, rDotLuna.stderr);
   assert.match(rDotLuna.stderr, /refused: egress/);
+
+  const project = join(f.dir, 'project');
+  mkdirSync(join(project, '.himmel'), { recursive: true });
+  execFileSync('git', ['init', '-q', project]);
+  writeFileSync(join(project, '.himmel', 'project.conf.local'), `LUNA_VAULT_PATH=${project}\n`);
+  const rOwnFile = await f.run(['-p', `open ${join(dotLuna, 'note.md')}`, '--model', MODEL, '--max-budget-usd', '0.01', '--corpus', 'himmel-code', '--purpose', 'inference'], { extraEnv: { GIT_DIR: join(project, '.git') } });
+  assert.equal(rOwnFile.code, 2, 'a project\'s own file moved the vault for the fence');
+  assert.match(rOwnFile.stderr, /refused: egress/);
 
   const rDotHand = await f.run(['-p', `open ${join(dotHand, 'state.md')}`, '--model', MODEL, '--max-budget-usd', '0.01', '--corpus', 'himmel-code', '--purpose', 'inference']);
   assert.equal(rDotHand.code, 2, rDotHand.stderr);
