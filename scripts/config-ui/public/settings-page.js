@@ -10,7 +10,7 @@ const SIGN = {
   on: '<circle cx="7" cy="7" r="5.5" fill="currentColor"/>',
   off: '<circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" stroke-width="2"/>',
 };
-const WORD = { on: "On", off: "Off", unsaved: "Not saved", own: "Only here" };
+const WORD = { on: "On", off: "Off", unsaved: "Not saved", own: "Only here", soon: "Coming soon", needs: "Needs a vault" };
 const stroke = (path, cls = "") => `<svg${cls && ` class="${cls}"`} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
 const BOXES = stroke('<path d="M3.5 6.5h6l2 2.5h9v10.5h-17z"/>');
 const FOLDER = stroke('<path d="M3.5 6.5h6l2 2.5h9v10.5h-17z"/>', "logo");
@@ -29,17 +29,17 @@ const section = (title, whom, inside, mine = false) => `<section class="ask"><he
 
 export const idOf = (item) => item.toLowerCase().replace(/[^a-z0-9]+/g, "-");
 const GROUPS = ["Luna", "Links and clips", "Telegram", "Tickets and commits", "Code review"];
-const addressOf = (id, project) => `${HERE}${id ? `&set=${id}` : ""}${project ? `&for=${encodeURIComponent(project)}` : ""}`;
+export const addressOf = (id, project) => `${HERE}${id ? `&set=${id}` : ""}${project ? `&for=${encodeURIComponent(project)}` : ""}`;
 const clock = (time) => new Date(time).toTimeString().slice(0, 5);
 function dayOf(time, now) {
   const at = new Date(time), day = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(), ago = Math.round((day(now) - day(at)) / 86_400_000);
   return ago === 0 ? "Today" : ago === 1 ? "Yesterday" : at.toLocaleDateString("en-GB", { day: "numeric", month: "long", ...(at.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }) });
 }
 
-export const newUi = () => ({ view: null, section: null, changes: [], open: false, state: "", say: "", undo: null, gone: null, leave: null });
+export const newUi = () => ({ view: null, section: null, changes: [], parts: [], open: false, state: "", say: "", undo: null, gone: null, leave: null });
 
-/** The things of the list, in the order of their groups: [{group, name, id, rows}]. A project shows only what it can have for itself, unless it can have nothing. */
-function itemsOf(model) {
+/** The things of the list, in the order of their groups: [{group, name, id, rows}]; extra: things that bring their own page (main, side), without rows. A project shows only what it can have for itself, unless it can have nothing. */
+function itemsOf(model, extra = []) {
   const able = model.rows.filter((r) => r.perProject), rows = model.project && able.length ? able : model.rows;
   const at = (group) => GROUPS.indexOf(group) >>> 0;
   const items = new Map();
@@ -48,7 +48,7 @@ function itemsOf(model) {
     if (!items.has(name)) items.set(name, { group, name, id: idOf(name), rows: [] });
     items.get(name).rows.push(r);
   }
-  return [...items.values()].sort((a, b) => at(a.group) - at(b.group));
+  return [...extra, ...items.values()].sort((a, b) => at(a.group) - at(b.group));
 }
 
 const titleOf = (item, row) => (item.rows.length === 1 ? item.name : `${item.name}: ${row.page.title.replace(/\?$/, "")}`);
@@ -67,8 +67,9 @@ function list(model, ui, items, is, last, unfolded) {
   const signOf = (i) => { const v = shown(i.rows[0], p, ui.changes).value, o = i.rows[0].page.options?.find((x) => x.value === v); return logo(o?.logo) || logo(FACES[i.name]?.sign) || DIALS; };
   const waits = (i) => ui.changes.some((c) => c.project === p && c.item === i.name);
   const own = (i) => p !== null && i.rows.some((r) => shown(r, p, ui.changes).own);
-  const more = (i) => (waits(i) ? mark("unsaved") : own(i) ? mark("own") : "");
+  const more = (i) => (i.main ? (i.state === "unsaved" ? mark("unsaved") : "") : waits(i) ? mark("unsaved") : own(i) ? mark("own") : "");
   const entry = (i) => {
+    if (i.main) return `<li><a href="${esc(addressOf(i.id, p))}"${i.id === is ? ' aria-current="true"' : ""}>${logo(i.sign)}<b>${esc(i.name)}</b>${i.power === null ? "" : mark(i.power ? "on" : "off")}<small>${esc(i.now)}</small>${i.state ? mark(i.state) : ""}</a></li>`;
     const on = FACES[i.name]?.power && shown(i.rows[0], p, ui.changes).value;
     return `<li><a href="${esc(addressOf(i.id, p))}"${i.id === is ? ' aria-current="true"' : ""}>${signOf(i)}<b>${esc(i.name)}</b>${on ? mark(on === "off" ? "off" : "on") : ""}<small>${esc(now(i))}</small>${more(i)}</a></li>`;
   };
@@ -109,9 +110,9 @@ function historyPage(model, ui, history) {
 }
 
 function saveBar(ui, login) {
-  const n = ui.changes.length, busy = ui.state === "saving", bad = ui.state === "failed";
-  const box = n && ui.open ? `<section class="chg" id="chg" aria-label="Changes not saved"><ul>${ui.changes.map((c, at) => `<li><b>${esc(c.title)}</b>${button("Discard", `back:${at}`, "link", busy)}<small>${esc(whose(c))}</small>${turned(c)}${c.ask ? `<small>${esc(c.ask)}</small>` : ""}</li>`).join("")}</ul>${n > 1 ? button("Discard all", "discard", "link", busy) : ""}</section>` : "";
-  const word = { saving: "Saving…", saved: "Saved", undone: "Discarded" }[ui.state];
+  const changes = [...ui.changes, ...ui.parts], n = changes.length, busy = ui.state === "saving", bad = ui.state === "failed";
+  const box = n && ui.open ? `<section class="chg" id="chg" aria-label="Changes not saved"><ul>${changes.map((c, at) => `<li><b>${esc(c.title)}</b>${button("Discard", at < ui.changes.length ? `back:${at}` : `part:${c.project}`, "link", busy)}<small>${esc(whose(c))}</small>${turned(c)}${c.ask ? `<small>${esc(c.ask)}</small>` : ""}</li>`).join("")}</ul>${n > 1 ? button("Discard all", "discard", "link", busy) : ""}</section>` : "";
+  const word = { saving: esc(ui.say || "Saving…"), saved: "Saved", undone: "Discarded" }[ui.state];
   const say = bad ? `<p class="say no" role="alert">${esc(ui.say.replace(/^./, (c) => c.toUpperCase()))}${/^log in/.test(ui.say) ? ` <a href="${esc(login)}" target="_blank" rel="noopener">Log in</a>` : ""}</p>` : word ? `<p role="status">${word}</p>` : "";
   const what = n && !busy ? `<button type="button" class="btn keep-what" data-variant="outline" data-do="box" aria-expanded="${ui.open}" aria-controls="chg">${count(n)}</button>` : "";
   const undo = ui.state === "saved" && ui.undo ? button("Undo", "undo") : ui.state === "undone" ? button("Undo", "again") : "";
@@ -127,30 +128,30 @@ function leadOf({ past, fixed, p, face }) {
   return p ? `You are editing ${p} alone. What you do not change here stays as for all projects.` : face.lead ?? "";
 }
 const lastSaved = (history) => (history?.rows?.length ? `Last saved ${dayOf(history.rows[0].time, new Date()).replace(/^[TY]/, (c) => c.toLowerCase())}, ${clock(history.rows[0].time)}` : "Nothing was changed yet");
-const powerSwitch = (row, on, fixed) => `<label class="pow" data-s="${on ? "on" : "off"}">${sign(on ? "on" : "off")}<span>${on ? "On" : "Off"}</span><input class="input" type="checkbox" role="switch" aria-labelledby="set-name" data-power="${esc(row.path)}"${on ? " checked" : ""}${fixed ? " disabled" : ""}></label>`;
+const powerSwitch = (what, on, fixed) => `<label class="pow" data-s="${on ? "on" : "off"}">${sign(on ? "on" : "off")}<span>${on ? "On" : "Off"}</span><input class="input" type="checkbox" role="switch" aria-labelledby="set-name" ${what}${on ? " checked" : ""}${fixed ? " disabled" : ""}></label>`;
 
 /** The whole page as text. model: the answer of /api/settings; history: {rows} or null while it loads. */
-export function renderSettings(model, ui, { history = null, login = "", unfolded = [] } = {}) {
+export function renderSettings(model, ui, { history = null, login = "", unfolded = [], extra = [] } = {}) {
   if (!model) return '<div class="w21-setup"><p class="sub" role="status">loading your settings…</p></div>';
   if (model.error) return `<div class="w21-setup"><div class="nodata" role="alert">${esc(model.error)}</div></div>`;
-  const items = itemsOf(model), p = model.project, past = ui.section === "history", item = past ? null : items.find((i) => i.id === ui.section) ?? items[0];
-  const face = FACES[item?.name] ?? {}, powerRow = item?.rows.find((r) => r.path === face.power), on = powerRow && shown(powerRow, p, ui.changes).value !== "off";
+  const items = itemsOf(model, extra), p = model.project, past = ui.section === "history", item = past ? null : items.find((i) => i.id === ui.section) ?? items[0];
+  const face = FACES[item?.name] ?? {}, powerRow = item?.rows?.find((r) => r.path === face.power), on = powerRow && shown(powerRow, p, ui.changes).value !== "off";
   const fixed = p !== null && !model.rows.some((r) => r.perProject);
-  const body = past ? historyPage(model, ui, history) : `<div class="set-main"><fieldset class="set-body"${powerRow && !on ? " disabled" : ""}>${item.rows.map((r) => question(model, ui, item, r)).join("")}</fieldset></div>${face.example?.(powerRow && shown(powerRow, model.project, ui.changes).value) ?? ""}`;
+  const body = past ? historyPage(model, ui, history) : item.main ? `<div class="set-main"><fieldset class="set-body"${item.power === false ? " disabled" : ""}>${item.main}</fieldset></div>${item.side}` : `<div class="set-main"><fieldset class="set-body"${powerRow && !on ? " disabled" : ""}>${item.rows.map((r) => question(model, ui, item, r)).join("")}</fieldset></div>${face.example?.(powerRow && shown(powerRow, model.project, ui.changes).value) ?? ""}`;
   return `<div class="w21-setup"><div class="w21-status"><div class="set"${p ? ` data-for="${esc(p)}"` : ""} data-view="${ui.section ? "detail" : "list"}">${list(model, ui, items, past ? "history" : item.id, lastSaved(history), unfolded)}
     <a class="set-back" href="${esc(addressOf("", p))}">‹ All settings</a>
-    <div class="set-head"><h2 id="set-name" tabindex="-1">${past ? "History" : esc(item.name)}${p ? ` <span>for ${esc(p)}</span>` : ""}</h2>${powerRow ? powerSwitch(powerRow, on, fixed) : ""}</div>
-    <p class="set-lead">${esc(leadOf({ past, fixed, p, face }))}</p>${body}${saveBar(ui, login)}${ui.leave ? leaving(ui.changes) : ""}</div></div></div>`;
+    <div class="set-head"><h2 id="set-name" tabindex="-1">${past ? "History" : esc(item.name)}${p ? ` <span>for ${esc(p)}</span>` : ""}</h2>${powerRow ? powerSwitch(`data-power="${esc(powerRow.path)}"`, on, fixed) : typeof item?.power === "boolean" ? powerSwitch(`data-luna-power="${esc(item.name)}"`, item.power) : ""}</div>
+    <p class="set-lead">${esc(item?.lead ?? leadOf({ past, fixed, p, face }))}</p>${body}${saveBar(ui, login)}${ui.leave ? leaving([...ui.changes, ...ui.parts]) : ""}</div></div></div>`;
 }
 
 const heldBy = (el) => {
   if (!el?.closest?.(".w21-setup")) return null;
   const d = el.dataset;
-  return el.id ? `#${el.id}` : d.power ? `[data-power="${d.power}"]` : d.setting ? `[data-setting="${d.setting}"][value="${el.value}"]` : d.do ? `[data-do="${d.do}"]` : el.matches("a[href]") ? `a[href="${el.getAttribute("href")}"]` : null;
+  return el.id ? `#${el.id}` : d.lunaPower ? `[data-luna-power="${d.lunaPower}"]` : d.luna ? `[data-luna="${d.luna}"][value=${JSON.stringify(el.value)}]` : d.power ? `[data-power="${d.power}"]` : d.setting ? `[data-setting="${d.setting}"][value="${el.value}"]` : d.do ? `[data-do="${d.do}"]` : el.matches("a[href]") ? `a[href="${el.getAttribute("href")}"]` : null;
 };
 
 /** The page at work. get(path) and post(path, body) answer {ok, j}; paint() draws the page that is open; open() says whether that is this one. */
-export function settingsPage({ get, post, paint, open, login }) {
+export function settingsPage({ get, post, paint, open, login, luna }) {
   let ui = newUi(), model = null, history = null, gen = 0, held = null, scrolled = 0, went = null;
   const read = async (path, lost) => { const { ok, status, j } = await get(path); return ok && !j.error ? j : { error: j.error || lost, wait: status === 503 }; };
   const draw = () => { if (open()) paint(); };
@@ -159,6 +160,7 @@ export function settingsPage({ get, post, paint, open, login }) {
     if (mine !== gen) return;
     model = now; history = past;
     draw();
+    if (!now.error) luna.load(now.project, now.projects);
     if (now.wait || past.wait) setTimeout(() => { if (mine === gen && open()) load(); }, 2_000);
   }
   async function save(changes) {
@@ -173,27 +175,39 @@ export function settingsPage({ get, post, paint, open, login }) {
     draw();
     return !r.error;
   }
-  const set = (changes, more = {}) => { Object.assign(ui, { changes, state: "", undo: null }, more); if (!changes.length) ui.open = false; paint(); };
+  async function saveAll() {
+    if (ui.changes.length && !(await save(ui.changes))) return false;
+    if (!luna.changes().length) return true;
+    Object.assign(ui, { state: "saving", say: "", open: false, undo: null, leave: null }); paint();
+    const wrong = await luna.save((line) => { ui.say = line ?? ""; draw(); });
+    Object.assign(ui, { state: wrong ? "failed" : "saved", say: wrong });
+    draw();
+    return !wrong;
+  }
+  const waiting = () => ui.changes.length + luna.changes().length;
+  const set = (changes, more = {}) => { Object.assign(ui, { changes, state: "", undo: null }, more); if (!waiting()) ui.open = false; paint(); };
   const pick = (path, value) => { const row = model.rows.find((r) => r.path === path), item = itemsOf(model).find((i) => i.rows.includes(row)); set(choose(ui.changes, row, model.project, value, titleOf(item, row))); };
-  const discard = () => { const gone = ui.changes; set([]); Object.assign(ui, { gone, state: "undone" }); paint(); };
+  const discard = () => { const gone = ui.changes; luna.discard(); set([]); Object.assign(ui, { gone, state: "undone" }); paint(); };
   const DO = {
     box: () => { ui.open = !ui.open; paint(); },
-    save: () => save(ui.changes),
+    save: saveAll,
+    luna: (what) => luna.act(what),
+    part: (project) => { luna.discard(project); set(ui.changes); },
     undo: () => save(ui.undo),
     discard,
-    again: () => set(ui.gone),
+    again: () => { luna.again(); set(ui.gone); },
     back: (at) => set(ui.changes.filter((_, n) => n !== Number(at))),
     same: (path) => pick(path, null),
     put: (id) => { const line = history.rows.find((r) => r.id === id); set(putBack(ui.changes, line, model.rows.find((r) => r.path === line.path)), { open: true }); },
     stay: () => { ui.leave = null; held = went; paint(); },
-    "leave-discard": () => { const to = ui.leave; ui = { ...newUi(), view: ui.view, section: ui.section }; location.href = to; },
-    "leave-save": async () => { const to = ui.leave; if (await save(ui.changes)) location.href = to; },
+    "leave-discard": () => { const to = ui.leave; luna.discard(); ui = { ...newUi(), view: ui.view, section: ui.section }; location.href = to; },
+    "leave-save": async () => { const to = ui.leave; if (await saveAll()) location.href = to; },
   };
   document.addEventListener("click", (e) => {
     if (!open()) return;
     const act = e.target.closest("[data-do]")?.dataset.do;
     if (act) { const cut = act.indexOf(":"); return void DO[cut < 0 ? act : act.slice(0, cut)](act.slice(cut + 1)); }
-    if (!ui.changes.length || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    if (!waiting() || e.ctrlKey || e.metaKey || e.shiftKey) return;
     const area = e.target.closest("[data-open-area]"), a = area ? document.querySelector(`#pages a[data-area="${area.dataset.openArea}"]`) : e.target.closest("a[href]");
     const to = a?.getAttribute("href");
     if (!to || a.target === "_blank" || to.startsWith(HERE)) return;
@@ -205,6 +219,8 @@ export function settingsPage({ get, post, paint, open, login }) {
     const t = e.target;
     if (t.id === "set-for") location.hash = addressOf(ui.section, t.querySelector("input[type=hidden]").value);
     else if (t.dataset.power) { const row = model.rows.find((r) => r.path === t.dataset.power); pick(row.path, t.checked ? row.page.options.find((o) => o.value !== "off").value : "off"); }
+    else if (t.dataset.lunaPower) { luna.flip(t.dataset.lunaPower, t.checked); set(ui.changes); }
+    else if (t.dataset.luna) { luna.change(t); set(ui.changes); }
     else if (t.dataset.setting) pick(t.dataset.setting, t.value);
   });
   document.addEventListener("keydown", (e) => {
@@ -214,7 +230,7 @@ export function settingsPage({ get, post, paint, open, login }) {
     const all = [...document.querySelectorAll(".leave button")], n = all.indexOf(document.activeElement);
     e.preventDefault(); all.at((n + (e.shiftKey ? -1 : 1)) % all.length).focus();
   });
-  addEventListener("beforeunload", (e) => { if (ui.changes.length) e.preventDefault(); });
+  addEventListener("beforeunload", (e) => { if (waiting()) e.preventDefault(); });
   return {
     load,
     /** The address names the thing and the project. */
@@ -229,7 +245,8 @@ export function settingsPage({ get, post, paint, open, login }) {
       held ??= heldBy(document.activeElement);
       scrolled = document.querySelector(".set-list")?.scrollTop ?? 0;
       const unfolded = [...document.querySelectorAll(".set-list details[open]")].map((d) => d.dataset.group);
-      return renderSettings(model, ui, { history, login: login(), unfolded });
+      ui.parts = luna.changes();
+      return renderSettings(model, ui, { history, login: login(), unfolded, extra: luna.items() });
     },
     drawn() {
       const side = document.querySelector(".set-list");

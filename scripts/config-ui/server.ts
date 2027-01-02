@@ -48,6 +48,7 @@ import { answeredInventory } from "./tool-inventory";
 import { scanAgentSetup } from "./agent-setup-scan";
 import { findDoc, readBoardFile, readSectionsFile, scrub, validName } from "./agui/board";
 import { sectionsPathOf } from "../handover/chief-kit/board-section.mjs";
+import { listFolders, withFolders } from "./folders";
 import { readOrCreateToken, readPrivateFile } from "./token-file";
 import { jiraCopy, mergedSettings, settingsEnv } from "./tracker-sources";
 import { trackerKind } from "./status-tracker";
@@ -131,6 +132,8 @@ const STATIC: Record<string, [string, string]> = {
   "/logos.js": ["logos.js", "application/javascript; charset=utf-8"],
   "/settings.js": ["settings.js", "application/javascript; charset=utf-8"],
   "/settings-page.js": ["settings-page.js", "application/javascript; charset=utf-8"],
+  "/luna.js": ["luna.js", "application/javascript; charset=utf-8"],
+  "/luna-page.js": ["luna-page.js", "application/javascript; charset=utf-8"],
   "/settings-faces.js": ["settings-faces.js", "application/javascript; charset=utf-8"],
   "/basecoat.css": ["basecoat.css", "text/css; charset=utf-8"],
   "/basecoat-core.min.js": ["basecoat-core.min.js", "application/javascript; charset=utf-8"],
@@ -1014,6 +1017,20 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     const { body, etag } = await (judgesInFlight ??= read().finally(() => { judgesInFlight = null; }));
     return cached(req, etag, () => body);
   }
+  async function vaultRoute(req: Request, path: string): Promise<Response> {
+    if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
+    const ask = new URL(req.url).searchParams, at = ask.get("at");
+    const typed = at || path === "/api/folders" ? listFolders(env, at) : null;
+    if (typed && "error" in typed) return json(typed, 400);
+    if (path === "/api/folders") return json(typed);
+    const { current, list } = projectsNow();
+    const project = list.find((p) => p.name === (ask.get("project") ?? current));
+    if (!project) return json({ error: "no such project" }, 404);
+    const r = await runChild(["node", himmelctl, "vault", "list", ...(typed ? [typed.at] : []), "--json"], { cwd: project.path, env, timeoutMs: reprobeMs });
+    if (r.rc !== 0) return json({ error: "The vaults on this computer could not be read." }, 503);
+    const found = JSON.parse(r.stdout);
+    return json({ ...found, home: env.HOME, vaults: withFolders(found.vaults) });
+  }
   const gated = new WeakSet<Request>();
   async function route(req: Request): Promise<Response> {
     const origin = `http://${LOOPBACK}:${server.port}`;
@@ -1222,8 +1239,10 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       if (path === "/api/step" && req.method === "GET") { const r = steps.read(new URL(req.url).searchParams.get("run")); return json(redactOut(r.body), r.status); }
       if (path === "/api/settings" && req.method === "GET") return settingsRoute(new URL(req.url).searchParams.get("project"), null, session);
       if (path === "/api/settings/history" && req.method === "GET") return settingsHistory();
-      if (path === "/api/vm" && req.method === "GET") { const v = readVm(); return json(redactOut(v.body), v.status); }
-      if (path === "/api/review-gate" && req.method === "GET") { const g = readGate(env); return json(redactOut(g.body), g.status); }
+      if (path === "/api/folders" || path === "/api/vault") return vaultRoute(req, path);
+      const reads: Record<string, () => { status: number; body: unknown }> = { "/api/vm": readVm, "/api/review-gate": () => readGate(env) };
+      const read = req.method === "GET" && reads[path];
+      if (read) { const r = read(); return json(redactOut(r.body), r.status); }
       if (path === "/api/fleet-cap" && req.method === "GET") { const c = readCap(capEnvFile(), env); return json(redactOut(c.body), c.status); }
       if (path === "/api/api-roles" && req.method === "GET") { const r = await readRoles(env); return json(redactOut(r.body), r.status); }
       if (!POSTS.has(path)) return new Response("not found", { status: 404 });

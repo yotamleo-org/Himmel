@@ -3,7 +3,7 @@
 import { esc } from "./render.js";
 
 const log = (branch, rows, refused, why) => `<div class="show show-log"><div class="show-top">${esc(branch)}</div><div class="refused"><code>${esc(refused)}</code><span>${esc(why)}</span></div><ol>${rows.map(([id, title]) => `<li><code>${esc(id)}</code><code>${esc(title)}</code></li>`).join("")}</ol></div>`;
-const side = (example, does, takes) => `<aside class="set-side" aria-label="Example"><h3>Example</h3>${example}<p class="show-does">${esc(does)}</p><h3>What it takes</h3><dl class="facts">${Object.entries(takes).map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl></aside>`;
+export const side = (example, does, takes) => `<aside class="set-side" aria-label="Example"><h3>Example</h3>${example}<p class="show-does">${esc(does)}</p><h3>What it takes</h3><dl class="facts">${Object.entries(takes).map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl></aside>`;
 
 const TITLE_TAKES = { "Leaves this computer": "Nothing", Cost: "None", "To undo it": "Switch it off." };
 

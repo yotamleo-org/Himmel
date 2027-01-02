@@ -59,6 +59,11 @@ main:has(.w21-setup){padding:0}:root:has(.w21-setup){scroll-padding:81px 0 97px}
 .show-log li::before{content:"";align-self:start;margin-top:8px;width:10px;height:10px;border:2px solid var(--muted);border-radius:50%;box-sizing:border-box}
 .show-log li:not(:last-child)::after{content:"";position:absolute;left:4px;top:29px;height:calc(100% - 16px);border-left:2px solid var(--rule)}
 .show-log code{padding:0;background:none;color:var(--ink);font:var(--small)/26px var(--font-mono)}.show-log li code:first-child{color:var(--muted)}
+.show-talk{display:grid;gap:12px;padding:20px}.show-talk p{justify-self:start;max-width:92%;border:1px solid var(--rule);border-radius:4px var(--r2) var(--r2) var(--r2);padding:10px 14px;background:var(--bg);overflow-wrap:anywhere}
+.show-talk p.me{justify-self:end;border-color:transparent;border-radius:var(--r2) 4px var(--r2) var(--r2);background:var(--accent-soft)}.show-talk b{display:block;color:var(--muted);font-size:var(--small);font-weight:400;line-height:24px}
+.show-tree pre{margin:0;overflow-x:auto;padding:16px 20px;background:none;color:var(--muted);font:var(--small)/26px var(--font-mono)}.show-tree .new{color:var(--ship)}
+.luna-field{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px;margin-top:20px}.luna-field label{grid-column:1/3;color:var(--muted);font-size:var(--small)}
+.luna-dirs{margin-top:20px}.luna-dirs header{display:flex;flex-wrap:wrap;align-items:center;gap:12px}.luna-dirs header b{flex:1;font-weight:600;overflow-wrap:anywhere}
 .set{--bc-radius:10px;--bc-text-sm:var(--small)}
 .w21-status .set .btn,.w21-status .set .select>button,.w21-status .set .input:is([type=text],[type=password]){box-sizing:border-box;height:var(--ctl);border-radius:var(--r);font-family:var(--font-ui);font-size:var(--small);line-height:24px}
 .w21-status .set .btn{padding-inline:16px;border:1px solid transparent}.w21-status .set .btn[data-variant=outline]{border-color:var(--rule-strong);background:var(--surface-2);color:var(--ink)}.w21-status .set .btn[data-variant=outline]:hover{background:var(--rule)}

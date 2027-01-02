@@ -10,7 +10,8 @@ import { statusPage } from "/status-page.js";
 import { bellPanel, loadNeeds, newAsks, settingsPanel } from "/status-notes.js";
 import { renderAgentSetup } from "/agent-setup.js";
 import { apiRolesDraft, renderConfigure as render } from "/setup.js";
-import { settingsPage } from "/settings-page.js";
+import { addressOf, settingsPage } from "/settings-page.js";
+import { lunaPage } from "/luna-page.js";
 import { STALE_LINK, applyTheme, barControls, boardAddress, fleetDot, healthDot, landingPage, navLinks, openArea, parseLanding, railMarkup, scrollLinks, shareKey, storedTheme, themeStorage, toggleTheme } from "/nav.js";
 
 const $ = (s) => document.querySelector(s);
@@ -99,7 +100,7 @@ let checksModel = null, checksErr = false, checksGen = 0;
 const checksOpen = new Set();
 let soaksModel = null, soaksErr = false, soaksGen = 0;
 const onSettings = () => currentPage.id === "config" && state.tile === "project";
-const settings = settingsPage({ get: getJson, post, paint: () => paint(), open: onSettings, login: loginHref });
+const settings = settingsPage({ get: getJson, post, paint: () => paint(), open: onSettings, login: loginHref, luna: lunaPage({ get: getJson, post, paint: () => { if (onSettings()) paint(); }, address: addressOf }) });
 let judgesModel = null, judgesGen = 0, judgesEtag = "", judgesReading = false;
 const JUDGES_REFRESH_MS = 10_000;
 const JUDGES_STEP = 10;
