@@ -131,7 +131,6 @@ FETCH_URL="https://github.com/yotamleo-org/Himmel.git" # leak-allow: hostname th
 # shellcheck disable=SC2088 # a REMOTE path handed to guest_ssh's command
 GUEST_DEST="~/himmel"
 
-# prim-ok: this directory is created on the guest before himmel is staged there; the host's tmpdir cannot create it.
 GUEST_TMP=$(guest_ssh "umask 077 && mktemp -d -t after-report.XXXXXX") \
     || fail "could not create a guest tmp dir for the ephemeral fetch token"
 GUEST_TOKEN_FILE="$GUEST_TMP/token"

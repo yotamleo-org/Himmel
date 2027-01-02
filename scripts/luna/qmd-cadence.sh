@@ -358,7 +358,6 @@ emit_runner() {
     printf '# %s %s\n' "$CADENCE_FORMAT_MARKER" "$CADENCE_RUNNER_FORMAT_VERSION"
     printf 'log=%s\n' "$q_log"
     printf 'lock="$log.lock"\n'
-    # prim-ok: generated POSIX sh must skip live owners and report stale ones; with_lock requires bash and waits.
     printf 'if ! mkdir "$lock" 2>/dev/null; then\n'
     printf '    _prev=$(cat "$lock/pid" 2>/dev/null || echo "")\n'
     printf '    if [ -z "$_prev" ]; then\n'
@@ -545,7 +544,7 @@ cmd_arm() {
         echo "    existing runner file left untouched" >&2
         exit 4
     fi
-    mv -f "$tmp_runner" "$CRON_RUNNER"  # prim-ok: publish the pre-chmod-ed runner after cron succeeds; atomic_write resets executable permissions.
+    mv -f "$tmp_runner" "$CRON_RUNNER"
     cadence_prov_record "$TASK_REINDEX"
 
     cat <<EOF
