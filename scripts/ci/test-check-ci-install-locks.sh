@@ -266,7 +266,7 @@ run_step "$sb/tampered"; rc=$?
 if [ "$rc" -ne 0 ] && [ ! -e "$sb/usr-local-bin/claude" ]; then pass "install step: a wrong sha256 fails the step and installs nothing"; else fail "install step: tampered bytes rc=$rc installed=$([ -e "$sb/usr-local-bin/claude" ] && echo yes || echo no)"; fi
 
 echo "== shellcheck-py =="
-t=$(live sc-drift); sed -i.bak 's/rev: v0\.11\.0\.1/rev: v0.11.0.2/' "$t/.pre-commit-config.yaml"
+t=$(live sc-drift); sed -i.bak 's/rev: v0\.12\.0\.1/rev: v0.12.0.2/' "$t/.pre-commit-config.yaml"
 expect "pre-commit shellcheck-py rev differs from the requirements file" 1 "$t"
 
 echo "== dependabot =="
