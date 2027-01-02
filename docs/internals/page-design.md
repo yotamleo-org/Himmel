@@ -2,7 +2,7 @@
 
 For pages that explain one thing to a person: how a change is checked, how work is planned, what a goal is. The operator chose this look on 2 January 2027 and wants to keep it.
 
-Start from [page-design/example.html](page-design/example.html): copy it with `page.css` and `page.js`, then change the words. The pages of the config UI have their own style sheets, but share the colours and the type.
+Start from [page-design/example.html](page-design/example.html): copy it with `page.css` and `page.js`, then change the words. The example reaches the colours and fonts with `../../../scripts/config-ui/public/`, in `example.html` and at the top of `page.css`. Change these paths when your copy is not three folders deep. The pages of the config UI have their own style sheets, but share the colours and the type.
 
 ## What stands where
 
@@ -21,7 +21,7 @@ Everything stands on the left edge, 1,376 px wide at most. Text runs no longer t
 - Familjen Grotesk, and IBM Plex Mono only for names of commands and settings. Titles 36, 25 and 20 px, text 18 px, text in a box 17 px. Nothing under 16 px.
 - Weight 600 for titles and for the one word that counts. No italics, no capitals for emphasis.
 - Every colour is a name from `scripts/config-ui/public/tokens.css`. Never write a colour value.
-- A colour means something: blue = belongs together, or a share of a number. Green = good. Red = stops or is wrong. Yellow = look here, or a way back. All else is grey.
+- A colour means something: blue = belongs together, a share of a number, or tried. Green = good. Red = stops or is wrong. Yellow = look here, or a way back. All else is grey.
 - A colour never stands alone. There is always a word beside it.
 
 ## Boxes and lines

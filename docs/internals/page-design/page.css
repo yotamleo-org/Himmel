@@ -9,7 +9,8 @@ h1{font-size:36px;line-height:44px;font-weight:600;letter-spacing:-.02em}
 h2{margin:72px 0 4px;font-size:25px;line-height:34px;font-weight:600;letter-spacing:-.01em}
 h3{font-size:20px;line-height:27px;font-weight:600}
 code{font-family:var(--font-mono);font-size:16px}
-main>p{max-width:78ch}
+main p{max-width:78ch}
+b{font-weight:600}
 .lead{margin-top:10px;color:var(--muted)}
 .now{margin-top:20px}
 .foot{margin-top:28px;color:var(--muted);font-size:16px;line-height:24px}
