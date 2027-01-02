@@ -12,28 +12,12 @@ alert() { bash "$ALERT" fail failure-review-route "$1" "$LOG" "$2" "$3" >/dev/nu
 
 refused_as_test() {
     local rc=0
-    bash "$HERE/../../lib/test-run-guard" check --real "$1" || rc=$?
+    bash "$HERE/../../lib/test-run-guard" check "$@" || rc=$?
     [ "$rc" = 77 ]
 }
 
-live_chief() {
-    local line slug age st best="" best_age=-1
-    while IFS= read -r line; do
-        case "$line" in slug=*) ;; *) continue ;; esac
-        slug="${line#slug=}"; slug="${slug%% *}"
-        age="${line#*age=}"; age="${age%%s *}"
-        st="${line##*status=}"
-        case "$slug" in *-console|*-chief) ;; *) continue ;; esac
-        case "$st" in OK|'IDLE-HELD?') ;; *) continue ;; esac
-        [[ "$age" =~ ^[0-9]+$ ]] || continue
-        if [ "$best_age" -lt 0 ] || [ "$age" -lt "$best_age" ]; then best="${slug##*__}"; best_age="$age"; fi
-    done < <(if [ -n "${FAILURE_ROUTE_SWEEP_CMD:-}" ]; then "$FAILURE_ROUTE_SWEEP_CMD" 2>/dev/null
-             else bash "$ROOT/scripts/handover/queue-lock.sh" status --sweep 2>/dev/null; fi)
-    printf '%s' "$best"
-}
-
 cmd_chief() {
-    local text="${1:-}" chief t3_rc=3
+    local text="${1:-}" t3_rc=3 target=(--real failure-route-notify-chief)
     [ -n "$text" ] || { echo "ERR failure-route-notify: chief needs a text" >&2; return 64; }
     # shellcheck source=../../lib/merge-block-alert.sh
     if . "$HERE/../../lib/merge-block-alert.sh"; then
@@ -41,32 +25,19 @@ cmd_chief() {
         MERGE_BLOCK_ALERT_TIMEOUT_SECS=25 chief_alert_t3 "$text" || t3_rc=$?
     fi
     case "$t3_rc" in
-        0) return 0 ;;
+        0|77) return "$t3_rc" ;;
         1) alert "no chief was told: $text" "the T3 send could not be confirmed" "read the digest and the router log"; return 1 ;;
     esac
-    if [ -z "${FAILURE_ROUTE_INBOX_SEND:-}" ] && refused_as_test failure-route-notify-chief; then return 77; fi
-    chief="$(live_chief)"
-    if [ -z "$chief" ]; then
-        alert "no chief is live to tell: $text" "no held *-chief or *-console queue lock" "read the digest and the router log"
-        return 1
-    fi
-    if ! bash "${FAILURE_ROUTE_INBOX_SEND:-$ROOT/scripts/handover/inbox-send.sh}" "$chief" "$text"; then
-        alert "the chief line to $chief was not sent: $text" "inbox-send failed" "read the digest"
-        return 1
-    fi
-}
-
-cmd_live_chief() {
-    local chief
-    chief="$(live_chief)"
-    [ -n "$chief" ] || return 1
-    printf '%s\n' "$chief"
+    [ -z "${BRIDGE_ROOT:-}" ] || target=(failure-route-notify-chief "$BRIDGE_ROOT")
+    if refused_as_test "${target[@]}"; then return 77; fi
+    alert "no chief is live to tell: $text" "no T3 Code thread is registered as the live chief" "read the digest and the router log"
+    return 1
 }
 
 cmd_intake() {
     local key="${1:-}" why="${2:-}" rel jira=() out
     [ -n "$key" ] && [ -n "$why" ] || { echo "ERR failure-route-notify: intake needs a key and a why" >&2; return 64; }
-    if [ -z "${FAILURE_ROUTE_JIRA:-}" ] && refused_as_test failure-route-notify-intake; then return 77; fi
+    if [ -z "${FAILURE_ROUTE_JIRA:-}" ] && refused_as_test --real failure-route-notify-intake; then return 77; fi
     cd "$ROOT" 2>/dev/null || return 1
     # shellcheck disable=SC1091
     if . "$ROOT/scripts/lib/load-dotenv.sh" 2>/dev/null; then load_dotenv HANDOVER_DIR USER_SLUG 2>/dev/null || true; fi
@@ -89,6 +60,5 @@ sub="${1:-}"; [ $# -gt 0 ] && shift
 case "$sub" in
     chief|console) cmd_chief "$@" ;;
     intake) cmd_intake "$@" ;;
-    live-chief) cmd_live_chief ;;
-    *) echo "Usage: failure-route-notify.sh <chief <text> | intake <key> <why> | live-chief>" >&2; exit 64 ;;
+    *) echo "Usage: failure-route-notify.sh <chief <text> | intake <key> <why>>" >&2; exit 64 ;;
 esac

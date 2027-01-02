@@ -464,7 +464,8 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
     const i = k ? issues.get(k) : undefined;
     return i ? versionFor(i) ?? i.fv.at(-1)! : NO_VERSION;
   };
-  const links = { busy: new Set(sessions.keys()), prs: linksPrs, versionOf: rowVersion };
+  const closedTicket = (key: string) => { const i = issues.get(key); return !!i && !isOpen(bucketOf(i)); };
+  const links = { busy: new Set(sessions.keys()), prs: linksPrs, versionOf: rowVersion, closed: closedTicket };
   const work = workOf(db?.rows ?? [], (f.recent ?? []).filter((p) => p.day === today).map((p) => ({ ...p, title: plain(p.title) })), plain, now, links);
   const alerts = alertsOf(db?.rows ?? [], plain);
   for (const p of work?.audit?.pieces ?? []) {

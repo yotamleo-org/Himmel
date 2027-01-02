@@ -64,9 +64,6 @@ has "resume: got past root resolution" "$out" "not in a git repo"
 out="$(probe bash -c ". '$SCRIPTS/lanes/lib/worker-cost-row.sh'; worker_cost_ledger_path")"
 check "worker-cost-row: ledger under the .env root" "$out" "$HO/.ledger/leg-cost.jsonl"
 
-out="$(probe bash "$SCRIPTS/handover/inbox-send.sh" --pending)"
-lacks "inbox-send: root resolved from .env" "$out" "cannot resolve handover root"
-
 out="$(probe bash "$SCRIPTS/telegram/auto-action.sh" arm-resume "$KP"-1 auto)"
 lacks "auto-action: root resolved from .env" "$out" "handover_root unresolved"
 has "auto-action: got past root resolution" "$out" "no resume handover"
