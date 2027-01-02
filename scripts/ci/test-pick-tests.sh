@@ -431,6 +431,8 @@ else
 fi
 got=$(cd "$repo" && PICK_WIDE=0 bash "$pick" scripts/config-ui/public/app.js 2> /dev/null | cut -f1)
 if grep -qxF bun:scripts/config-ui <<< "$got" && ! grep '^scripts/config-ui/.*\.ts$' <<< "$got"; then pass "a folder of Bun tests that is picked starts none of them a second time"; else fail "a folder of Bun tests is picked together with single tests of it"; fi
+got=$(cd "$repo" && PICK_WIDE=0 bash "$pick" scripts/lib/provenance-read.sh scripts/luna-vitals/package.json 2> /dev/null | cut -f1)
+if grep -qxF package:scripts/luna-vitals <<< "$got" && grep '^scripts/luna-vitals/.*test-pull-cadence-arm\.sh$' <<< "$got" > /dev/null; then pass "a shell test in a picked package still starts"; else fail "a picked package hides its shell test"; fi
 # shellcheck disable=SC2016
 if grep -qF 'PICK_BASE=HEAD^1 bash scripts/ci/pick-tests.sh <' "$repo/.github/workflows/pr.yml" && grep -qF 'PICK_BASE="$mb" PICK_TREE="$tip" bash "$pick"' "$repo/scripts/cr/pr-check-prepublish.sh"; then
     pass "the pull request and the upload check name the base"

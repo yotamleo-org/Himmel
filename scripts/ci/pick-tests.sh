@@ -152,6 +152,7 @@ if [ -n "${PICK_WIDE:-}" ]; then
     linked=$(PICKED=$picked awk -F'\t' '
         BEGIN { many = split(ENVIRON["PICKED"], line, "\n"); for (i = 1; i <= many; i++) { split(line[i], f, "\t"); there[f[1]] } }
         function in_folder(test,    d) {
+            if (test !~ /\.(mjs|js|ts|tsx)$/) return 0
             for (d = test; sub(/\/[^\/]*$/, "", d); )
                 if (("package:" d) in there || (test ~ /\.tsx?$/ && ("bun:" d) in there)) return 1
             return 0
