@@ -30,6 +30,7 @@ if [ -n "\${CHECK_REFRESH_LOCK:-}" ]; then
 fi
 [ -f "$TMP/fail" ] && exit 3
 [ -f "$TMP/slow" ] && sleep 2
+cat "$TMP/says" 2>/dev/null
 exit 0
 EOF
 chmod +x "$TMP/qmd"
@@ -38,6 +39,8 @@ run() { bash "$SCRIPT" "$@" --vault "$VAULT" --state-dir "$STATE" --qmd-bin "$TM
 echo "- idle run does not call qmd"
 run tier1 >/dev/null
 check "no qmd call when nothing dirty" "$([ -f "$CALLS" ] && echo called || echo none)" none
+run tier2 >/dev/null
+check "tier-2 rests before the first refresh" "$([ -f "$CALLS" ] && echo called || echo none)" none
 check "no watermark when nothing dirty" "$([ -f "$STATE/qmd-luna-watermark.json" ] && echo yes || echo no)" no
 
 echo "- queued path triggers a collection update and a watermark"
@@ -109,9 +112,31 @@ want_nice=$(( $(nice) + 15 )); [ "$want_nice" -le 19 ] || want_nice=19
 case "$line" in *"nice=$want_nice") ok "runs 15 niceness above the caller" ;; *) bad "nice" "$line" ;; esac
 check "cap recorded" "$(jq .tier2_max_docs "$STATE/qmd-luna-watermark.json")" 50
 
+echo "- tier-2 rests once qmd said that nothing is left, until the next refresh"
+echo "✓ All content hashes already have embeddings." > "$TMP/says"
+run tier2 >/dev/null
+rm -f "$CALLS"
+run tier2 >/dev/null
+check "nothing new, no qmd" "$([ -f "$CALLS" ] && echo called || echo none)" none
+touch "$TMP/fail"
+bash "$SCRIPT" enqueue "$VAULT/Clippings/c.md" --state-dir "$STATE"
+run tier1 >/dev/null 2>&1
+rm -f "$TMP/fail"
+run tier2 >/dev/null
+check "a failed refresh does not wake tier-2" "$(grep -c embed "$CALLS")" 0
+
 echo "- watermark keeps its tier-2 fields across a tier-1 run"
 bash "$SCRIPT" enqueue "$VAULT/Clippings/c.md" --state-dir "$STATE"
 run tier1 >/dev/null
+rm -f "$CALLS"
+touch "$TMP/fail"; run tier2 >/dev/null; rm -f "$TMP/fail"
+for says in "Another embed process is already running." "✓ Done! Embedded 3 chunks from 1 documents in 1s" "✓ All content hashes already have embeddings."; do
+    echo "$says" > "$TMP/says"
+    run tier2 >/dev/null
+done
+run tier2 >/dev/null
+check "after a refresh it runs until nothing is left" "$(calls | tr -d ' ')" 4
+rm -f "$TMP/says"
 check "tier2_max_docs survives" "$(jq .tier2_max_docs "$STATE/qmd-luna-watermark.json")" 50
 
 echo "- a queue claimed by a killed run is picked up again"
@@ -267,6 +292,7 @@ for rel in --vault=rel-vault --state-dir=rel-state --qmd-js=rel.js; do
 done
 printf '#!/bin/sh\nexec %s "$@"\n' "$(command -v date)" > "$TMP/gnubin/date"; chmod +x "$TMP/gnubin/date"
 out=$(PATH="$TMP/gnubin:$PATH" run arm --dry-run)
+check "the armed PATH holds only folders" "$(printf '%s\n' "$out" | sed -n 's/.* PATH=\([^ ]*\) .*/\1/p' | tr ':' '\n' | grep -vc '^/')" 0
 first=$(printf '%s\n' "$out" | sed -n 's/.* PATH=\([^ ]*\) .*/\1/p' | head -n 1 | tr ':' '\n' | grep -xE "$TMP/gnubin|/usr/bin|/bin" | head -n 1)
 check "the armed PATH puts a non-system date ahead of the system directories" "$first" "$TMP/gnubin"
 mkdir -p "$TMP/toolbin"

@@ -32,7 +32,7 @@ fi
 if [ -z "$ROOT" ]; then
     # shellcheck source=../lib/handover-path.sh
     . "$HERE/../lib/handover-path.sh"
-    ROOT="$(handover_root 2>/dev/null)" || ROOT=""  # swallow-ok: an unresolved root becomes /nonexistent, which the python side refuses with exit 2
+    ROOT="$(handover_root 2>/dev/null)" || ROOT=""
 fi
 [ -n "$CHIEF" ] || CHIEF="${BUCKET##*/}"
 

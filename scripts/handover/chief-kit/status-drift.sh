@@ -36,7 +36,7 @@ fi
 # shellcheck source=../../lib/load-dotenv.sh
 # shellcheck disable=SC1091
 . "$HERE/../../lib/load-dotenv.sh"
-load_dotenv --root "$(_load_dotenv_primary_for "$HERE/../../.." 2>/dev/null)" HANDOVER_DIR USER_SLUG 2>/dev/null || true # swallow-ok: an unreadable .env leaves the resolver's own fallback, as before
+load_dotenv --root "$(_load_dotenv_primary_for "$HERE/../../.." 2>/dev/null)" HANDOVER_DIR USER_SLUG 2>/dev/null || true
 
 usage() { echo "usage: status-drift.sh [--repo <owner/repo>] [--docs-dir <dir>] [--snapshot <dir>] [--owed-bucket <dir>]" >&2; exit 2; }
 REPO="" DOCS="" SNAP="" OBUCKET=""
@@ -108,7 +108,9 @@ elif [ ! -e "$LOG" ] && [ -d "$STATE" ] && [ ! -w "$STATE" ]; then
 fi
 logtail=""
 if [ -f "$LOG" ]; then
-    logtail=$(tail -n 500 "$LOG" 2>/dev/null | ts_merge_rows 2>/dev/null | jq -Rc 'fromjson? // empty' 2>/dev/null) # swallow-ok: an unreadable log leaves the log-based classes empty and the health row above stands
+    logtail=$(tail -n 500 "$LOG" 2>/dev/null | ts_merge_rows 2>/dev/null | jq -Rc 'fromjson? // empty' 2>/dev/null)
+    logbad=$(tail -n 500 "$LOG" 2>/dev/null | jq -Rr 'select(test("[^ \t]")) | . as $l | try (fromjson | empty) catch $l' 2>/dev/null | grep -c .)
+    [ "$logbad" = 0 ] || add HEALTH - "log: $logbad of the last 500 rows are no JSON and were left out" - "check $LOG"
 fi
 partials=""
 lastmerge=""
@@ -137,7 +139,6 @@ if ts_scan_gate status-drift graphql core; then
     # swallow-ok: an unreadable PR list becomes a HEALTH row below, never a plausible count
     prs=$(GH_READ_NO_MAIN_FALLBACK=1 bounded 30 "$GH_READ_BIN" pr list --state open --limit 300 --json number,title,headRefOid,baseRefName,reviewDecision 2>/dev/null) || prs=""
 fi
-# swallow-ok: a non-numeric count is the unreadable case the next line turns into a HEALTH row
 npr=$(jq 'length' <<<"$prs" 2>/dev/null)
 case "$npr" in ''|*[!0-9]*)
     add HEALTH - "gh: the open-PR list is unreadable" gh "gh auth status; then rerun this check"
@@ -178,15 +179,19 @@ if [ -e "${rec_files[0]}" ]; then
         rec_live=""
         for f in "${rec_files[@]}"; do
             [ -e "$f" ] || continue
-            rec_live="$rec_live$(jq -r 'select(.state != "wrapped") | .key // empty' "$f" 2>/dev/null)"$'\n' # swallow-ok: an unreadable record is reported by the key's own derive when Jira or a PR names it
+            rec_live="$rec_live$(jq -r 'select(.state != "wrapped") | .key // empty' "$f" 2>/dev/null)"$'\n'
         done
     fi
 fi
 keys=$(printf '%s\n%s\n%s\n' "$(printf '%s' "$pr_keys" | cut -f1)" "$rec_live" "$ladder" | grep -E "$KEY_RE" | sort -u)
 
 docs_all=""
-if [ -z "$DOCS" ]; then DOCS=$(handover_root 2>/dev/null) || DOCS=""; fi # swallow-ok: no handover root means no second-owner scan
-[ -z "$DOCS" ] || [ ! -d "$DOCS" ] || docs_all=$(find "$DOCS" -maxdepth 4 -type f -name '*-N*.md' 2>/dev/null) # swallow-ok: an unreadable tree narrows the TWO-OWNERS scan only
+if [ -z "$DOCS" ]; then DOCS=$(handover_root 2>/dev/null) || DOCS=""; fi
+if [ -n "$DOCS" ] && [ -d "$DOCS" ]; then
+    if ! docs_all=$(find "$DOCS" -maxdepth 4 -type f -name '*-N*.md' 2>/dev/null); then
+        add HEALTH - "docs: $DOCS is unreadable, in whole or in part; a second owner may be missing" - "check the folder, then rerun this check"
+    fi
+fi
 
 preload_docs=$({
     awk -v ks="$(tr '\n' ' ' <<<"$keys")" 'BEGIN { n = split(ks, a, " "); for (i = 1; i <= n; i++) want[a[i]] = 1 }
@@ -202,14 +207,14 @@ ts_preload_live_sessions
 ts_preload_d5d
 # shellcheck disable=SC2034  # read by ticket-status.sh
 TS_GATE_MEMO_SECONDS=30
-TS_STATE_CACHE_FILE=$(mktemp -t status-drift-state.XXXXXX 2>/dev/null) || TS_STATE_CACHE_FILE="" # swallow-ok: no cache file means every doc state is read live
+TS_STATE_CACHE_FILE=$(mktemp -t status-drift-state.XXXXXX 2>/dev/null) || TS_STATE_CACHE_FILE=""
 
 MNR_LIMIT="${TICKET_STATUS_DRIFT_MNR_LIMIT:-1000}"
 case "$MNR_LIMIT" in ''|*[!0-9]*) MNR_LIMIT=1000 ;; esac
 mday() { date -u -d "$1 days ago" +%Y-%m-%d 2>/dev/null || date -u -v-"$1"d +%Y-%m-%d 2>/dev/null; }
 mlist() { GH_READ_NO_MAIN_FALLBACK=1 bounded 20 "$GH_READ_BIN" pr list --state merged --search "$1" --limit "$MNR_LIMIT" --json number,title,mergedAt 2>/dev/null; }
 md14=$(mday 14) md8=$(mday 8) md7=$(mday 7)
-mpar=$(tmpdir 2>/dev/null) || mpar="" # swallow-ok: no directory means the merged lists are read inline
+mpar=$(tmpdir 2>/dev/null) || mpar=""
 mpid=""
 if [ -n "$mpar" ] && [ -n "$md14" ] && [ -n "$md8" ] && [ -n "$md7" ]; then
     { mlist "merged:$md14..$md8" > "$mpar/m1" && mlist "merged:>=$md7" > "$mpar/m2"; echo $? > "$mpar/rc"; } &
@@ -219,7 +224,7 @@ merged_lists_ready() {
     if [ -n "$mpid" ]; then
         wait "$mpid" 2>/dev/null
         mpid=""
-        [ "$(cat "$mpar/rc" 2>/dev/null)" = 0 ] && m1=$(cat "$mpar/m1") && m2=$(cat "$mpar/m2") # swallow-ok: a missing exit status is the unreadable merged list case
+        [ "$(cat "$mpar/rc" 2>/dev/null)" = 0 ] && m1=$(cat "$mpar/m1") && m2=$(cat "$mpar/m2")
     else
         m1=$(mlist "merged:$md14..$md8") && m2=$(mlist "merged:>=$md7")
     fi
@@ -238,7 +243,6 @@ has_label() {
             case "$line" in *'"'"$2"'"'*) return 0 ;; *) return 1 ;; esac
         fi
     fi
-    # swallow-ok: an unreadable ticket is not labelled, so its rows stay
     jq -e --arg l "$2" '(.fields.labels // []) | index($l)' >/dev/null 2>&1 <<<"$(ts_jira get "$1" --json 2>/dev/null)"
 }
 hold_on() {
@@ -266,7 +270,6 @@ thread_state() {
 mirror_done() {
     local st
     [ -r "$MIRROR_DIR/$1.md" ] || return 1
-    # swallow-ok: an unreadable file is not Done, so the hold reads as before
     st=$(awk -F'"' '/^---$/ { if (++n == 2) exit; next } n == 1 && /^status: "/ { print $2; exit }' "$MIRROR_DIR/$1.md" 2>/dev/null)
     [ "$st" = Done ]
 }
@@ -283,7 +286,6 @@ xrepo_open() {
     urls=$(ticket_comments "$1" | grep -oE 'https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/pull/[0-9]+' | sort -u)
     while IFS= read -r u; do
         [ -n "$u" ] || continue
-        # swallow-ok: a failed gh read is not proof the PR is open, so the rows stay
         row=$(GH_READ_NO_MAIN_FALLBACK=1 bounded 20 "$GH_READ_BIN" pr view "$u" --json state,title --jq '.state + "\t" + .title' 2>/dev/null) || continue
         [ "${row%%$'\t'*}" = OPEN ] || continue
         tkey=$(ticket_key_from_title "${row#*$'\t'}") || continue
@@ -295,7 +297,6 @@ xrepo_open() {
 jbatch=""
 while IFS= read -r chunk; do
     [ -n "$chunk" ] || continue
-    # swallow-ok: a failed chunk leaves its keys to the per-key get
     jrows=$(ts_jira list --jql "key in ($chunk)" --limit 300 2>/dev/null) || continue
     jbatch="$jbatch$jrows"$'\n'
 done <<<"$(printf '%s\n' "$keys" | awk 'NF { printf "%s%s", (n++ % 100 ? "," : (n > 1 ? "\n" : "")), $0 } END { print "" }')"
@@ -356,7 +357,7 @@ cod_raise() {
     fi
     while IFS= read -r d; do
         [ -n "$d" ] && [ -f "$d" ] || continue
-        e=$(stat -c %Y "$d" 2>/dev/null || stat -f %m "$d" 2>/dev/null) || continue # swallow-ok: a doc with no readable time is no event
+        e=$(stat -c %Y "$d" 2>/dev/null || stat -f %m "$d" 2>/dev/null) || continue
         case "$e" in ''|*[!0-9]*) continue ;; esac
         [ "$e" -le "$newest" ] || newest=$e
     done <<<"$owners"
@@ -506,7 +507,7 @@ drift_one_key() {
     fi
 }
 
-KEY_PAR_DIR=$(tmpdir 2>/dev/null) || KEY_PAR_DIR="" # swallow-ok: no directory means every key runs serially
+KEY_PAR_DIR=$(tmpdir 2>/dev/null) || KEY_PAR_DIR=""
 KEY_JOBS="${TICKET_STATUS_DRIFT_KEY_JOBS:-12}"
 case "$KEY_JOBS" in ''|*[!0-9]*|0) KEY_JOBS=12 ;; esac
 [ -n "$KEY_PAR_DIR" ] || KEY_JOBS=1
@@ -541,7 +542,7 @@ dv_health() { add HEALTH - "delivered: $1" - "$2"; }
 dv_default_bucket() {
     local hr common
     [ -n "${USER_SLUG:-}" ] || return 1
-    hr=$(handover_root 2>/dev/null) && [ -n "$hr" ] || return 1 # swallow-ok: no handover root is the unbuildable bucket the caller reports
+    hr=$(handover_root 2>/dev/null) && [ -n "$hr" ] || return 1
     common=$(git -C "$HERE" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 1
     printf '%s/%s/%s\n' "$hr" "$USER_SLUG" "$(basename "$(dirname "$common")")"
 }
@@ -568,7 +569,7 @@ dv_run() {
     [ -d "$MIRROR_DIR" ] || return 0
     local k reason ts pr m bucket spool spbad=0 nbad n urls u row t left tk checked open dcom d nown proof earlier detail fix pk rk
     local -a files=()
-    DV_TMP=$(tmpdir 2>/dev/null) || { dv_health "no scratch directory; the class did not run" "check TMPDIR"; return 0; } # swallow-ok: a failed tmpdir is the HEALTH row beside it
+    DV_TMP=$(tmpdir 2>/dev/null) || { dv_health "no scratch directory; the class did not run" "check TMPDIR"; return 0; }
     printf '%s\n' "$dv_cands" > "$DV_TMP/cands.tsv"
     while IFS=$'\t' read -r k _; do
         [ ! -r "$MIRROR_DIR/$k.md" ] || files+=("$MIRROR_DIR/$k.md")
@@ -623,7 +624,6 @@ dv_run() {
     bounded 30 bash "$HERE/owe.sh" list --bucket "$bucket" --all --json > "$DV_TMP/ledger.json" 2>/dev/null || { dv_health "the owed ledger $bucket/owed.jsonl is unreadable; the class did not run" "check $bucket/owed.jsonl"; return 0; }
     spool="$STATE/owe-spool.jsonl"
     if [ -e "$spool" ]; then
-        # swallow-ok: a jq that fails finds no unreadable line; the copy and the read below are the checks that matter
         if ! cp "$spool" "$DV_TMP/spool.jsonl" 2>/dev/null || [ -n "$(jq -R 'select(length > 0 and ((try fromjson catch null) | type) != "object")' "$DV_TMP/spool.jsonl" 2>/dev/null | head -n 1)" ]; then
             spbad=1
             if grep -q $'\towed-closed\t' "$DV_TMP/surv.tsv"; then dv_health "the owed spool $spool is unreadable or has an unreadable line; owed-closed tickets were not checked" "check $spool"; fi
@@ -705,7 +705,6 @@ for line in sys.stdin:
                 if [ "$left" -lt 3 ]; then checked=0; break; fi
                 t=$left
                 [ "$t" -le 20 ] || t=20
-                # swallow-ok: a read that fails or times out leaves the key unchecked: no row, and the overflow HEALTH row names it
                 row=$(GH_READ_NO_MAIN_FALLBACK=1 bounded "$t" "$GH_READ_BIN" pr view "$u" --json state,title --jq '.state + "\t" + .title' 2>/dev/null) || { checked=0; break; }
                 [ "${row%%$'\t'*}" = OPEN ] || continue
                 tk=$(ticket_key_from_title "${row#*$'\t'}") || continue
@@ -732,26 +731,24 @@ for line in sys.stdin:
     fi
 }
 dv_cands=""
-# swallow-ok: an unreadable merge row table leaves no candidate
 [ -z "$lastmerge" ] || dv_cands=$(awk -F'\t' -v p="${JIRA_PROJECT_KEY:-HIMMEL}-" 'index($1, p) == 1 && $1 ~ /^[A-Za-z][A-Za-z0-9]*-[0-9]+$/ && ($4 == "yes" || ($4 == "no" && $5 == "owed"))' <<<"$lastmerge" 2>/dev/null)
 [ -z "$dv_cands" ] || dv_run
 
 mprs=""
 if [ -n "$md14" ] && [ -n "$md8" ] && [ -n "$md7" ] && merged_lists_ready; then
-    n1=$(jq 'length' <<<"$m1" 2>/dev/null) n2=$(jq 'length' <<<"$m2" 2>/dev/null) # swallow-ok: a non-numeric count is the unreadable case below
-    mprs=$(jq -s 'add | sort_by(.number) | reverse' <<<"$m1"$'\n'"$m2" 2>/dev/null) # swallow-ok: an unparsable list is the unreadable case below
+    n1=$(jq 'length' <<<"$m1" 2>/dev/null) n2=$(jq 'length' <<<"$m2" 2>/dev/null)
+    mprs=$(jq -s 'add | sort_by(.number) | reverse' <<<"$m1"$'\n'"$m2" 2>/dev/null)
     case "$n1$n2" in *[!0-9]*) mprs="" ;; esac
     if [ -n "$mprs" ] && { [ "$n1" -ge "$MNR_LIMIT" ] || [ "$n2" -ge "$MNR_LIMIT" ]; }; then
         add HEALTH - "merged-no-row: a 7-day merged-PR slice reached the $MNR_LIMIT-PR limit, so its older merges are not checked" gh "narrow the slice or raise TICKET_STATUS_DRIFT_MNR_LIMIT"
     fi
 fi
-nmp=$(jq 'length' <<<"$mprs" 2>/dev/null) # swallow-ok: a non-numeric count is the unreadable case the next line turns into a HEALTH row
+nmp=$(jq 'length' <<<"$mprs" 2>/dev/null)
 mrows=""
 mlog=ok
 if [ -e "$LOG" ] && [ ! -r "$LOG" ]; then
     mlog=unreadable
 elif [ -r "$LOG" ]; then
-    # swallow-ok: an unreadable log becomes a HEALTH row below, never a row for every merged PR
     mr=$(ts_merge_rows "$LOG" 2>/dev/null) && mrows=$(jq -R -r 'fromjson? | select(.event == "merge" and has("contract")) | "\(.key)\t\(.pr // "")"' <<<"$mr" 2>/dev/null) || mlog=unreadable
 fi
 # swallow-ok: without the database the log's rows stand alone, as before
@@ -769,7 +766,6 @@ mirror_read() {
     local row
     TS_J_STATUS="" TS_J_TYPE=""
     [ -r "$MIRROR_DIR/$1.md" ] || return 1
-    # swallow-ok: an unreadable or unparsable file is rc 1 below and the caller reads the ticket live
     row=$(awk -F'"' '/^---$/ { if (++n == 2) exit; next } n == 1 && /^type: "/ { t = $2 } n == 1 && /^status: "/ { s = $2 } END { if (s != "" && t != "") print t "\t" s }' "$MIRROR_DIR/$1.md" 2>/dev/null)
     [ -n "$row" ] || return 1
     TS_J_TYPE=${row%%$'\t'*}
@@ -824,7 +820,7 @@ vd_rulings() {
         root=$HIMMEL_RELEASE_STATE_DIR
     else
         [ -n "${USER_SLUG:-}" ] || return 1
-        hr=$(handover_root 2>/dev/null) && [ -n "$hr" ] || return 1 # swallow-ok: no handover root is the unreadable store
+        hr=$(handover_root 2>/dev/null) && [ -n "$hr" ] || return 1
         common=$(git -C "$HERE" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 1
         root="$hr/$USER_SLUG/$(basename "$(dirname "$common")")/release"
     fi
@@ -846,11 +842,11 @@ vd_newer() {
     h=$(ts_jira history "$1" --field status 2>/dev/null) || return 0 # swallow-ok: an unreadable history keeps the INTAKE fix
     h=$(printf '%s\n' "$h" | awk 'NF { l = $1 } END { print l }')
     if [ -n "$h" ]; then
-        r=$(jq -nr --arg s "$h" --argjson t "$2" "$VD_EP"'$s | ep > $t' 2>/dev/null) # swallow-ok: an unparsable time prints no false
+        r=$(jq -nr --arg s "$h" --argjson t "$2" "$VD_EP"'$s | ep > $t' 2>/dev/null)
         [ "$r" = false ] || return 0
     fi
     ledger="${HIMMEL_ADMISSIONS_LEDGER:-}"
-    if [ -z "$ledger" ]; then hr=$(handover_root 2>/dev/null) || return 0; ledger="$hr/admissions-ledger.jsonl"; fi # swallow-ok: no handover root keeps the INTAKE fix
+    if [ -z "$ledger" ]; then hr=$(handover_root 2>/dev/null) || return 0; ledger="$hr/admissions-ledger.jsonl"; fi
     [ -e "$ledger" ] || return 1
     r=$(jq -Rr --arg k "$1" --argjson t "$2" "$VD_EP"'select(test("\\S")) | (fromjson? // null)
         | if type != "object" then true elif .key != $k then empty else (.ts | ep) > $t end' "$ledger" 2>/dev/null) || return 0
@@ -907,7 +903,9 @@ if [ -n "$cur" ]; then
 fi
 
 if [ -n "$logtail" ]; then
-    mkeys_all=$(jq -rs '[.[] | select(.event == "merge" and .key != null and has("contract"))] | group_by(.key) | map(last | select(.contract == "yes") | .key) | .[]' <<<"$logtail" 2>/dev/null) # swallow-ok: an unparsable window leaves MERGE-MISMATCH empty
+    if ! mkeys_all=$(jq -rs '[.[] | select(.event == "merge" and .key != null and has("contract"))] | group_by(.key) | map(last | select(.contract == "yes") | .key) | .[]' <<<"$logtail" 2>/dev/null); then
+        add HEALTH - "log: a row in the last 500 rows is unreadable; MERGE-MISMATCH was not checked" - "check $LOG"
+    fi
     mkeys=$(printf '%s\n' "$mkeys_all" | head -n 20)
     nmk=$(printf '%s\n' "$mkeys_all" | grep -c .) || nmk=0
     if [ "$nmk" -gt 20 ]; then
