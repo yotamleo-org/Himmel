@@ -242,8 +242,9 @@ judge_lint() {
 }
 show_red() {
     local log=${1//\//_}.log
-    if [ -f "$tmp/out/logs/$log" ]; then tail -n 40 "$tmp/out/logs/$log"
-    else awk -v s="$1" 'FNR == 1 { show = 0 } /^(\[|== )/ { show = $1 == "[FAIL]" && $2 == s } /^    \| [^ ]+ \(.*log\)$/ { show = $2 == s } show' "$tmp/out"/logs/*.log | tail -n 40; fi | sed 's/^/    /'
+    if [ -f "$tmp/out/logs/$log" ]; then cat "$tmp/out/logs/$log"
+    else awk -v s="$1" 'FNR == 1 { show = 0 } /^(\[|== )/ { show = $1 == "[FAIL]" && $2 == s } /^    \| [^ ]+ \(.*log\)$/ { show = $2 == s } show' "$tmp/out"/logs/*.log; fi |
+        awk '{ line[NR] = $0 } END { for (i = 1; i <= NR; i++) if (i > NR - 40 || (line[i] ~ /(^|[| ])(FAIL|not ok)([: ]|$)/ && ++shown <= 10)) print "    " line[i] }'
 }
 no_git_copy() {
     grep -qF -- "/$1 asks for a writable git copy (suite-sandbox: git-overlay), but bubblewrap cannot mount a writable git copy" "$tmp/out"/logs/*.log
@@ -292,7 +293,8 @@ run_tests() {
     machine_pid=""
     if [ "$rc" = 2 ]; then fail tests "the program that asks for a machine did not run: $(tail -n 1 "$tmp/machine")"; return; fi
     if [ "$rc" != 0 ]; then
-        [ "$tests_at" != github ] || ! grep -qF 'ask again after the push' "$tmp/machine" || push_first=1
+        if [ "$tests_at" = github ] && grep -qE 'ask again after the push|[(]rule: guard[)]' "$tmp/machine" &&
+            [ -z "$(git for-each-ref --contains "$tip" refs/remotes/origin)" ]; then push_first=1; fi
         no_answer "no result from a rented machine ($(tail -n 1 "$tmp/machine" | cut -c1-300))"
         return
     fi

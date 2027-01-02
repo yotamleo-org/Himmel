@@ -40,6 +40,7 @@ if [ "$1" = left-out ]; then [ "$work" != clean ] || echo boat; exit; fi
 echo asked > "$state/$work.asked"
 while [ "$#" -gt 0 ]; do case "$1" in --out) out=$2 ;; --jobs-file) jobs=$2 ;; --main) echo "$2" > "$state/$work.main" ;; --at-github) cp "$2" "$state/$work.at-github" ;; esac; shift; done
 case "$work" in
+    guarded | pushed) echo 'OFFBOX none: no result from a test machine (instabox: shared guard policy or barred list denied the change or is unavailable (rule: guard); use the Mac)' >&2; exit 75 ;;
     unpushed) echo 'OFFBOX none: no result from a test machine (boat: admission refused: wallet-empty; instabox: unpublished change to guard or trust files; use the Mac, or ask again after the push)' >&2; exit 75 ;;
     nomachine | alone*) echo 'OFFBOX none: no machine' >&2; exit 75 ;;
     busy) exec sleep 300 ;;
@@ -74,7 +75,7 @@ while IFS=$'\t' read -r kind name; do
     elif [ "$work" = dirty ]; then printf '%s\tred\t125\t1\tthe checkout there was not the head'"'"'s tree: x\n' "$name"
     elif [ "$work" = red ]; then
         printf '%s\tred\t1\t1\t\n' "$name"
-        printf '    | %s (x.log)\n    | expected 2, got 3\n' "$name" > "$out/logs/batch.log"
+        { printf '    | %s (x.log)\n    | FAIL the count: expected 2, got 3\n' "$name" && seq -f '    | ok %g' 50; } > "$out/logs/batch.log"
         seq -f 'ok %g of another test' 50 > "$out/logs/later.log"
     else printf '%s\tpass\t0\t1\t\n' "$name"; fi
 done < "$jobs" > "$out/verdicts"
@@ -144,13 +145,16 @@ make othercopy
 make text "" "no model here"
 make nomachine
 make unpushed
+make guarded
+make pushed
+git push -q origin HEAD:refs/heads/fix/pushed || exit 2
 make silent
 make starting
 mkdir "$t/quick" && printf '#!/bin/sh\nexec /bin/sleep 0.01\n' > "$t/quick/sleep" && chmod +x "$t/quick/sleep" || exit 2
 make long
 echo 'echo 2' | tee -a scripts/vm/boat/boat-run.sh >> scripts/x/bar.sh && git commit -qam "fix(x): $id the other count" -m "$model" || exit 2
 newer=$(git -C "$t/origin.git" commit-tree "main^{tree}" -p main -m newer) && git -C "$t/origin.git" update-ref refs/heads/main "$newer" || exit 2
-runs="long clean secret private lint lintlate lintkilled lintbroke lintclash lintcut lintslow lintother light tool heavy alone alonebad alonebroke alonered notests red hang dirty nocopy nocopynorun othercopy nomachine unpushed"
+runs="long clean secret private lint lintlate lintkilled lintbroke lintclash lintcut lintslow lintother light tool heavy alone alonebad alonebroke alonered notests red hang dirty nocopy nocopynorun othercopy nomachine unpushed guarded pushed"
 [ "$#" != 0 ] || { make busy; runs="$runs busy"; }
 for w in $runs; do run "$w" & done
 run text "$t/badtitle" "$t/badbody" &
@@ -193,6 +197,7 @@ ended text 1 && told text 'the title is not' && told text 'User summary' && told
 say $? "everything missing in the text is named at once, before a machine is asked" text
 ended nomachine 0 && told nomachine 'GitHub runs them on the pull request' && told nomachine 'UPLOAD ALLOWED, TESTS NOT RUN:' && ! told nomachine GREEN; say $? "without a machine the tests go to GitHub" nomachine
 ended unpushed 0 && told unpushed 'UPLOAD ALLOWED FOR THE BRANCH ALONE, TESTS NOT RUN: push it, open no pull request, and run this check again' && ! told nomachine 'BRANCH ALONE'; say $? "a change the machine takes only after the push is told to push the branch and ask again" unpushed
+told guarded 'BRANCH ALONE' && ended pushed 0 && ! told pushed 'BRANCH ALONE' && told pushed 'UPLOAD ALLOWED, TESTS NOT RUN:'; say $? "so is one the guard policy refuses, but not when it is pushed already" pushed
 told unpushed 'NOTE tests: this change starts scripts/x/test-foo.sh'; say $? "the tests of the change are named before a machine is asked" unpushed
 [ "$#" != 0 ] || { ended silent 0 && told silent 'the rented machine gave no answer within ten minutes' && told silent 'TESTS NOT RUN'; say $? "a machine that never answers does not hold the upload" silent; }
 [ "$#" != 0 ] || { ended busy 0 && told busy 'no machine was free within a minute' && told busy 'TESTS NOT RUN'; say $? "the check waits a minute at most for a machine" busy; }
