@@ -55,10 +55,10 @@ in_project() { (cd "$box/project" && HOME="$box" "$@" 2>&1); }
 . scripts/lib/forge.sh || fail "the host layer does not load"
 shell_says() { (cd "$box/project" && "$1" 2>&1); }
 out="$(shell_says project_mode_forge)"; rc=$?
-echo "the host, asked in the shell (rc=$rc): $out"
+echo "the host, asked in the shell (rc=$rc): $(printf '%s' "$out" | tr '\n' ' ')"
 case "$rc $out" in "0 $sentence"$'\n'local-git) ;; *) fail "the shell program does not say the sentence and go on" ;; esac
 out="$(in_project node "$himmel/scripts/lib/project-mode.mjs" forge)"; rc=$?
-echo "the host, asked in JavaScript (rc=$rc): $out"
+echo "the host, asked in JavaScript (rc=$rc): $(printf '%s' "$out" | tr '\n' ' ')"
 case "$rc $out" in "0 $sentence"$'\n'local-git) ;; *) fail "the JavaScript program does not say the sentence and go on" ;; esac
 out="$(shell_says forge_detect)"; rc=$?
 echo "the host layer (rc=$rc): $out"
