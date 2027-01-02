@@ -13,8 +13,9 @@ command -v node >/dev/null 2>&1 || { echo "setup: node absent"; exit 2; }
 
 w=$(mktemp -d "${TMPDIR:?}/ev-12986.XXXXXX") || { echo "setup: no scratch directory"; exit 2; } # prim-ok: private fixture dir
 trap 'rm -rf "$w"' EXIT
-mkdir -p "$w/home" "$w/t3/userdata" || { echo "setup: no fixture dirs"; exit 2; }
+mkdir -p "$w/home/.himmel" "$w/t3/userdata" || { echo "setup: no fixture dirs"; exit 2; }
 s="$w/t3/userdata/settings.json"
+printf '%s\n' '{"t3":{"instance_narrow":[]}}' >"$w/home/.himmel/config.json"
 printf '%s\n' '{"providerInstances":{"claudeAgent_creative":{"driver":"claudeAgent","displayName":"Claude (creative)","enabled":true}}}' >"$s"
 
 echo "== the registry's creative profile"
