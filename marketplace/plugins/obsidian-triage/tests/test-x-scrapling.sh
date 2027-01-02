@@ -372,7 +372,7 @@ assert "clip stays pending (retryable)" ok "$a"
 echo "Test 7b: HLS playlist entries pass the media-host guard"
 export STUB_JSON="$tmp/hls-ok.json"
 hls_case() {
-  rm -rf "$tmp/hls-$1"; cp -r "$tmp/hls-good" "$tmp/hls-$1"
+  rm -rf "$tmp/hls-$1"; cp -R "$tmp/hls-good" "$tmp/hls-$1"
   sed "$3" "$tmp/hls-good/$2" >"$tmp/hls-$1/$2"
   grep -q "$4" "$tmp/hls-$1/$2" || { echo "  FAIL  control: $1 planted nothing"; fail=$((fail+1)); return; }
   : >"$tmp/calls"; make_vault "$tmp/v7-$1" 7070
