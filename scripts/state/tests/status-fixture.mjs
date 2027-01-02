@@ -134,7 +134,7 @@ export function seedStatusDb(scratch, { populated = true, enabled = true, absent
         ]) tx.append(e);
       }
       for (const [kind, subject, body, at] of events) {
-        const prev = kind === 'row.close' ? { prev: tx.get('SELECT event_id FROM rows WHERE id=?', [subject]).event_id } : {};
+        const prev = kind === 'row.close' || kind === 'row.set' ? { prev: tx.get('SELECT event_id FROM rows WHERE id=?', [subject]).event_id } : {};
         tx.append(ev(kind, subject, { ...body, ...prev }, at));
       }
     }, { fence: { generation: 1, run: 'seed-run' } });

@@ -21,7 +21,7 @@ _ucm_record_block() {
 _ucm_publish_block() (
   local target="$1" payload="$2" original_sum="$3" dir work staged copied_sum live_sum
   dir=$(dirname "$target") || return 1
-  work=$(mktemp -d "$dir/.himmel-user-rules.XXXXXX") || return 1 # prim-ok: link and rename need the destination filesystem
+  work=$(mktemp -d "$dir/.himmel-user-rules.XXXXXX") || return 1
   staged="$work/${target##*/}"
   trap 'rm -f -- "$staged"; rmdir -- "$work"' EXIT
   umask 077

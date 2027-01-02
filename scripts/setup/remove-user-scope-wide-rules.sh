@@ -194,7 +194,7 @@ for i in ${JF[@]+"${!JF[@]}"}; do
         die 2 "$f changed while this ran; nothing more is written (backup: $B)"
     fi
     before="$(jq -r "$ALLOW_N" "$f")"
-    mv "$tmp" "$f" || { rm -f "$tmp"; die 2 "cannot replace $f"; } # prim-ok: keeps the file's own mode, which atomic_write drops, and the hash re-check sits between write and swap
+    mv "$tmp" "$f" || { rm -f "$tmp"; die 2 "cannot replace $f"; }
     while IFS= read -r line; do
         [ -n "$line" ] && printf 'removed %s from %s\n' "${line#allow }" "$f"
     done <<EOF
