@@ -38,7 +38,7 @@ export function pointsPage(number, head, findings) {
 }
 
 export function message(number, head, count, file) {
-  return `CodeRabbit has ${count} point(s) on pull request #${number} at ${head.slice(0, 9)}, read ${file}. Check each one yourself: repair what is real, and answer the rest before the merge with: node scripts/cr/coderabbit-green.mjs answer ${number} ${head} <point> "<why it needs no repair>". It counts neither as reader nor as judge.`;
+  return `CodeRabbit has ${count} point(s) on pull request #${number} at ${head.slice(0, 9)}, read ${file}. Check each one yourself: repair what is real, and answer the rest before the merge with: node scripts/cr/coderabbit-green.mjs answer ${number} ${head} <point> "<why it needs no repair>". What is left: node scripts/cr/coderabbit-green.mjs open ${number} ${head}. It counts neither as reader nor as judge.`;
 }
 
 const gitIn = (repo) => (args, extra = {}) => gitClean(['-C', repo, ...args], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, stdio: ['pipe', 'pipe', 'pipe'], ...extra });
@@ -55,7 +55,10 @@ function pointsOf(git, number, head) {
   if (!pages.length) return [];
   const own = `${number}-${head.slice(0, 12)}.md`;
   const has = (commit) => git(['cat-file', '--batch-check'], { input: `${commit}\n` }).includes(' commit ');
-  if (pages.some((f) => f !== own) && !has(head)) git(['fetch', '-q', 'origin', `refs/pull/${number}/head`]);
+  if (pages.some((f) => f !== own)) {
+    git(['fetch', '-q', 'origin', '+refs/heads/main:refs/remotes/origin/main']);
+    if (!has(head)) git(['fetch', '-q', 'origin', `refs/pull/${number}/head`]);
+  }
   return pages.flatMap((f) => {
     const file = join(dir, f);
     const text = readFileSync(file, 'utf8');
