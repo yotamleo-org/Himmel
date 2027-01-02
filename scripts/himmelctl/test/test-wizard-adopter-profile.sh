@@ -786,6 +786,8 @@ grepq "$ep" -E '(ok|~) +codex' \
   && fail "caseP1: an always-overlay must NOT make an uninstalled lane read present: $ep"
 grepq "$ep" -E 'XX +codex +MISCONFIGURED' \
   || fail "caseP1: forced-on-but-absent should read MISCONFIGURED: $ep"
+grepq "$ep" 'forced ON by scripts/lanes/lanes.local.json' \
+  || fail "caseP1: the row should say the overlay forces the lane on: $ep"
 grepq "$ep" -F "$CODEX_INSTALL_HINT" \
   || fail "caseP1: the install command must survive a bogus override: $ep"
 grepq "$ep" -F "$(nodehint "$wizard") config set lanes.codex-exec off" \
@@ -964,6 +966,12 @@ for _probe in 'null' '{}' '{"kind":""}' '{"kind":"future-thing"}'; do
     && fail "caseT[$_probe]: a degenerate overlay probe must NOT read present: $ep"
   grepq "$ep" 'lanes.local.json' \
     || fail "caseT[$_probe]: the reason should name the overlay: $ep"
+  grepq "$ep" 'but NOT usable' \
+    || fail "caseT[$_probe]: an installed lane with a broken overlay entry should read NOT usable: $ep"
+  rm "$sT/codex"
+  capture "$sT" "$hT" "$fT" --with-codex
+  grepq "$(epilogue "$out")" 'repair or remove that entry in scripts/lanes/lanes.local.json' \
+    || fail "caseT[$_probe]: an absent lane with a broken overlay entry should name the overlay repair: $(epilogue "$out")"
 done
 
 # shellcheck disable=SC2016

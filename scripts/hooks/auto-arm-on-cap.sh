@@ -62,6 +62,7 @@
 #   AUTO_ARM_STALE_MIN_CHECKS   consecutive stale real checks before the
 #                               block fires (default 3)
 set -uo pipefail
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "auto-arm-on-cap.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 
 warn() { echo "auto-arm-on-cap: $*" >&2; }
 

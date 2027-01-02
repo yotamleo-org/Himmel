@@ -252,7 +252,7 @@ one_check() {
 }
 
 record_sum() {
-    jq -r '.pins["scripts/hooks/lib/phase-pin.sh"] // empty' < "$1" # read-sink-ok: the session record; the caller has checked the session id's characters
+    HOME=/dev/null jq -r '.pins["scripts/hooks/lib/phase-pin.sh"] // empty' < "$1" # read-sink-ok: the session record; the caller has checked the session id's characters
 }
 
 renew_sum() (
@@ -282,7 +282,7 @@ pinned_ok() {
     local session dir pin blob want note index held kept='' system
     ! noted || { own_copy "$want" || return 10; return 0; }
     [ "${BASH_VERSINFO[0]}" -lt 4 ] || [ -e "$tick" ] || mkfifo -m 600 "$tick" 2>/dev/null
-    session=$(jq -r '.session_id // empty' < "$work/in")
+    session=$(HOME=/dev/null jq -r '.session_id // empty' < "$work/in")
     case "$session" in ''|*[!A-Za-z0-9_-]*) return 7 ;; esac
     dir=${HIMMEL_HOOK_INTEGRITY_DIR:-${HOME:-}/.claude/himmel/hook-integrity}
     pin=${CLAUDE_PROJECT_DIR:-}/scripts/hooks/lib/phase-pin.sh
@@ -326,7 +326,7 @@ listed_after_a_call() {
 }
 
 one_object() {
-    if command -v jq >/dev/null 2>&1; then jq -es 'length == 1 and (.[0] | type == "object")' < "$1" >/dev/null 2>&1 # read-sink-ok: $1 is this script's own scratch file
+    if command -v jq >/dev/null 2>&1; then HOME=/dev/null jq -es 'length == 1 and (.[0] | type == "object")' < "$1" >/dev/null 2>&1 # read-sink-ok: $1 is this script's own scratch file
     elif command -v node >/dev/null 2>&1; then node -e 'const o = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); process.exit(o && typeof o === "object" && !Array.isArray(o) ? 0 : 1)' "$1" >/dev/null 2>&1
     else
         return 1
@@ -389,7 +389,7 @@ ask() {
         42)
             [ ! -s "$work/out" ] || one_object "$work/out" || return 3
             if ! single && ! grep -q '[^[:space:]]' "$work/err"; then
-                reason=$(jq -r '.hookSpecificOutput.permissionDecisionReason // .reason // empty' < "$work/out" 2>/dev/null)
+                reason=$(HOME=/dev/null jq -r '.hookSpecificOutput.permissionDecisionReason // .reason // empty' < "$work/out" 2> "$work/unread")
                 [ -n "$reason" ] || return 3
                 printf '%s\n' "$reason" > "$work/err"
             fi

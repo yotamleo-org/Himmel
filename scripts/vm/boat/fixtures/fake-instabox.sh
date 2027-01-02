@@ -74,12 +74,13 @@ case "$1" in
             nameless) echo '[{}]' ;;
             *) echo '{"error":{"code":"internal"}}'; exit 1 ;;
         esac ;;
+    delete-after) [ -f "$f/there" ] && [ "$*" = "delete-after $(cat "$f/there") 12m --yes" ] ;;
     rm)
         if [ -f "$f/busy" ]; then
             [ "$(grep -c '^rm ' "$f/second")" -lt "$(cat "$f/busy")" ] || rm "$f/busy"
             echo '{"error":{"code":"operation_conflict","message":"machine has an active create operation"}}'
             exit 1
         fi
-        [[ "$2" = i_demo || "$2" = i_pool-* || "$2" = pool-* ]] && [ "$3" = --yes ] ;;
+        [[ "$2" = i_demo || "$2" = i_pool-* || "$2" = pool-* || "$2" = shellcheck-* ]] && [ "$3" = --yes ] ;;
     *) exit 2 ;;
 esac
