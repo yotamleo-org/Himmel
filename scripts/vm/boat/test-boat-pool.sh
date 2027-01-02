@@ -3229,6 +3229,18 @@ green_rows() {
     check "a red run again: its code" rc_is 7
     pool run --billed --payload "$WT/scripts/t" -- true; runs "an upload"
     pool run --billed --payload "$WT/scripts/t" -- true; runs "the same upload again"
+
+    new_case green-cut
+    execs=0
+    wrap_boat <<SH
+#!/usr/bin/env bash
+[[ "\$1 \$*" == "exec "*" cat a.txt" ]] || exec "$CASE/bin/boat.real" "\$@"
+"$CASE/bin/boat.real" "\$@" | jq -c '.stdoutTruncated = true'
+SH
+    ask -- cat a.txt; runs "output that Boat cut"
+    check "output that Boat cut: it is said" said "the output is not whole: Boat cut it"
+    check "output that Boat cut: what came is printed" printed alpha
+    ask -- cat a.txt; runs "output that Boat cut is never kept"
 }
 warm_rows() {
     local busy

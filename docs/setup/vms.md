@@ -186,7 +186,8 @@ When the connection to a Boat machine breaks during a run with a time limit over
 (the default is 30), the pool connects to the same
 run again until its time is over, and gives its whole output and its exit code; the command
 is never started a second time. A run whose end nobody saw gives exit code 125 or 124, never
-0, and its machine is deleted. The output comes when the command has ended.
+0, and its machine is deleted. The output comes when the command has ended. With a limit of ten
+minutes or less, Boat keeps only 8 MiB of it; the pool then says that the output is not whole.
 
 `run --worktree` keeps the output of a green run for a week. The same command for the same
 files, with nothing uncommitted and the same point where the branch left the default branch,
