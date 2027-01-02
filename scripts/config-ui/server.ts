@@ -54,6 +54,7 @@ import { jiraCopy, mergedSettings, settingsEnv } from "./tracker-sources";
 import { trackerKind } from "./status-tracker";
 import { jiraBin, readHistory } from "./ticket-history";
 import { readVm, writeVm } from "./vm-config";
+import { writeProtected } from "./protected-config";
 import { readGate, writeGate } from "./review-gate";
 import { readRoles, saveRoles } from "./api-roles-settings";
 import { readConfLayers } from "./conf-layers";
@@ -73,7 +74,7 @@ const FEED_CACHE_MS = 900_000, FEED_RETRY_MS = 300_000;
 const FLEET_TTL_MS = 3_000, FLEET_MAX_AGE_MS = 30_000, FLEET_REST_PER_BUILD = 4, SNAPSHOTS_KEPT = 16, LOOKUP_TTL_MS = 5 * 60_000, LOOKUPS_KEPT = 2_000;
 const LITERALS_TTL_MS = 5_000;
 const SETTINGS_TIMEOUT_MS = 60_000;
-const POSTS = new Set(["/api/settings", "/api/step/preview", "/api/step/run", "/api/preview", "/api/run", "/api/vm", "/api/review-gate", "/api/api-roles", "/api/fleet-cap", "/api/setup/secret", "/api/setup/account", "/api/setup/telegram-group", "/api/setup/verify"]);
+const POSTS = new Set(["/api/settings", "/api/step/preview", "/api/step/run", "/api/preview", "/api/run", "/api/vm", "/api/config/protected", "/api/review-gate", "/api/api-roles", "/api/fleet-cap", "/api/setup/secret", "/api/setup/account", "/api/setup/telegram-group", "/api/setup/verify"]);
 const LITERALS_WAIT_MS = 1_500;
 const SECRET_NAMES = [...secretsManifest.secrets, ...secretsManifest.stationSecrets].map((s: { name: string }) => s.name);
 const PROBE_LINE = "himmel-probe ";
@@ -376,6 +377,11 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     const lock = writeLock();
     if ("busy" in lock) return json({ error: lock.busy }, 409);
     try { return await write(); } finally { lock.release(); }
+  };
+  const configRows = async () => {
+    const r = await runChild(["node", himmelctl, "config", "list", "--json"], { cwd: root, env, timeoutMs: 30_000 });
+    if (r.rc !== 0) throw new Error(`the settings could not be listed: ${r.stderr.trim()}`);
+    return JSON.parse(r.stdout).rows;
   };
   const writeLock = (): Lock | Busy => {
     const lock = acquireLock(lockPath);
@@ -682,6 +688,19 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   let feedEpoch = 0;
   const dropFeed = (): void => { feedRun = null; feedLast = null; feedEpoch++; };
   const saved = (r: { status: number; body: unknown }): Response => { if (r.status === 200) dropFeed(); return json(redactOut(r.body), r.status); };
+  const settingWrites: Record<string, (b: Record<string, unknown>, session: boolean) => Response | Promise<Response>> = {
+    "/api/review-gate": (b) => locked(() => saved(writeGate(env, b))),
+    "/api/api-roles": (b) => locked(async () => saved(await saveRoles(b, env))),
+    "/api/fleet-cap": (b) => locked(() => saved(writeCap(capEnvFile(), env, b))),
+    "/api/vm": (b, session) => locked(() => saved(writeVm(b, { session }))),
+    "/api/config/protected": (b) => {
+      const no = auth.confirm(b.password);
+      if (!no) return locked(async () => saved(await writeProtected(b, configRows)));
+      const r = json({ error: no.error }, no.status === 404 ? 412 : no.status);
+      if (no.status === 429) r.headers.set("retry-after", String(no.retryAfterS));
+      return r;
+    },
+  };
   const wake = (run: FeedRun) => { for (const w of run.waiters.splice(0)) w(); };
   function feedStart(force = false): FeedRun | null {
     if (feedRun && !feedRun.done) return feedRun;
@@ -1219,10 +1238,8 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       if (!b || typeof b !== "object" || Array.isArray(b)) return json({ error: "bad json" }, 400);
       if (path === "/api/step/preview" || path === "/api/step/run") return stepRoute(path, b as Record<string, unknown>, session);
       if (path === "/api/settings") return settingsRoute((b as Record<string, unknown>).project, b as Record<string, unknown>, session);
-      if (path === "/api/review-gate") return locked(() => saved(writeGate(env, b as Record<string, unknown>)));
-      if (path === "/api/api-roles") return locked(async () => saved(await saveRoles(b as Record<string, unknown>, env)));
-      if (path === "/api/fleet-cap") return locked(() => saved(writeCap(capEnvFile(), env, b as Record<string, unknown>)));
-      if (path === "/api/vm") return locked(() => saved(writeVm(b as Record<string, unknown>, { session })));
+      const write = settingWrites[path];
+      if (write) return write(b as Record<string, unknown>, session);
       if (path === "/api/setup/secret") return setupWriteRoute(() => secretWrite(b as Record<string, unknown>, { ...setupOpts, serviceMode: !!opts.noIdle, session }));
       if (path === "/api/setup/telegram-group") return setupWriteRoute(() => telegramGroupWrite(b as Record<string, unknown>, { env, home: setupOpts.home }, session));
       if (path === "/api/setup/account") return setupWriteRoute(() => accountCreate(b as Record<string, unknown>, accountOpts));
