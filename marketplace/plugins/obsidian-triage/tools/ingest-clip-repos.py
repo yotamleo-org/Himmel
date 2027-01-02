@@ -15,6 +15,7 @@ from lib.clip_body_repos import (
     index_existing_vault_repos,
     resolve_github_repo,
 )
+from lib.clip_settings import load_sources, repos_off
 
 BATCH_SIZE = 4
 QUEUE = ".harvest-body-repos.jsonl"
@@ -117,7 +118,10 @@ def main():
             pass
 
         result = {"lookups": 0, "urls": [], "not_found": [], "unresolved": []}
-        if args.api_budget:
+        off = repos_off(load_sources(args.vault))
+        if off:
+            result["off"] = off
+        elif args.api_budget:
             try:
                 queue = open_ledger(args.vault / QUEUE)
             except FileNotFoundError:

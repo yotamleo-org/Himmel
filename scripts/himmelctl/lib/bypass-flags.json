@@ -166,14 +166,6 @@
       "remedy": "EDIT_ON_MAIN_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
     },
     {
-      "name": "ENV_PREFIX_GUARD_OK",
-      "hooks": [
-        "scripts/hooks/block-chokepoint-env-prefix.sh"
-      ],
-      "bypasses": "Skips the \"block chokepoint env prefix\" guard (scripts/hooks/block-chokepoint-env-prefix.sh).",
-      "remedy": "ENV_PREFIX_GUARD_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
-    },
-    {
       "name": "FIND_ROOTWALK_OK",
       "hooks": [
         "scripts/hooks/auto-approve-safe-bash.sh"
@@ -441,22 +433,6 @@
       "remedy": "PUSH_FOREIGN_REF_OK=1 git push ...   # a per-call prefix reaches the pre-push hook"
     },
     {
-      "name": "QMD_UNBOUNDED_OK",
-      "hooks": [
-        "scripts/hooks/block-bare-qmd-query.sh"
-      ],
-      "bypasses": "Skips the \"block bare qmd query\" guard (scripts/hooks/block-bare-qmd-query.sh).",
-      "remedy": "QMD_UNBOUNDED_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
-    },
-    {
-      "name": "QUIET_RUN_BYPASS",
-      "hooks": [
-        "scripts/hooks/require-quiet-run.sh"
-      ],
-      "bypasses": "Lets a bare repo test-suite run through instead of requiring scripts/quiet-run.sh.",
-      "remedy": "QUIET_RUN_BYPASS=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
-    },
-    {
       "name": "READ_SECRETS_OK",
       "hooks": [
         "scripts/hooks/block-read-secrets.sh",
@@ -464,14 +440,6 @@
       ],
       "bypasses": "Lets the agent read files the secret-read guard protects (.env and similar).",
       "remedy": "READ_SECRETS_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
-    },
-    {
-      "name": "ROGUE_SCHEDULE_OK",
-      "hooks": [
-        "scripts/hooks/block-rogue-claude-schedule.sh"
-      ],
-      "bypasses": "Skips the \"block rogue claude schedule\" guard (scripts/hooks/block-rogue-claude-schedule.sh).",
-      "remedy": "ROGUE_SCHEDULE_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
     },
     {
       "name": "SKIP_CR",
