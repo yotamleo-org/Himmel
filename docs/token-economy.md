@@ -301,7 +301,7 @@ once.
 
 **What could NOT be demoted is the directive itself.** Each rule that is
 structurally enforced kept its one-line directive and gained the enforcer's
-name (`block-edit-on-main`, `check-push-target`, `orchestrator-inline-guard`, …);
+name (`block-edit-on-main`, `check-push-target`, …);
 only the rationale and recovery detail moved. The session-critical paragraph
 (hook bypass = launching-shell env, `.single-writer`), the revision-channel rule, the
 Jira absolute-path invocation and the qmd `--collections` trap stayed inline

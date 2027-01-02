@@ -28,7 +28,7 @@ test("13824: two askers inside one stamp share one build, and a changed source b
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-test("while an answer is built, and for the same time again, a source that changes all the time starts no second build", async () => {
+test("while an answer is built, and for ten times as long after it, a source that changes all the time starts no second build", async () => {
   const dir = mkdtempSync(join(tmpdir(), "status-shared-"));
   try {
     const bucket = join(dir, "bucket"), ledger = join(bucket, "owed.jsonl");
@@ -47,7 +47,7 @@ test("while an answer is built, and for the same time again, a source that chang
     const built = await first;
     expect(await second).toBe(built);
     change();
-    now += 2_900;
+    now += 29_900;
     expect(await reader.read()).toBe(built);
     now += 200;
     expect(await reader.read()).not.toBe(built);

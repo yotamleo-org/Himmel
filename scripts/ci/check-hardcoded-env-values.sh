@@ -116,6 +116,8 @@ BEGIN {
     cls[k] = "jira-field-id"; re[k++] = "customfield_[0-9]+"
     cls[k] = "jira-project-key"; re[k++] = "jira-mirror/himmel([^a-z0-9_]|$)|project[[:space:]]*=[[:space:]]*[\"\047]?himmel([^a-z0-9_]|$)"
     nclass = k
+    outside = "^(llms\\.txt|README\\.md|site/.*)$"
+    own = "https://((github|raw\\.githubusercontent)\\.com/yotamleo-org|yotamleo-org\\.github\\.io)/Himmel(\\.git)?([^A-Za-z0-9._-]|$)"
 }
 /^diff --git / { inhdr = 1; next }
 inhdr && /^\+\+\+ / {
@@ -131,9 +133,11 @@ inhdr && /^\+\+\+ / {
     if (skip) next
     if (body ~ /^[[:space:]]*(#|\/\/)/) next
     if (body ~ /env-literal-ok:[[:space:]]*[^[:space:]]/) next
+    scanned = body
+    if (file ~ outside) gsub(own, " ", scanned)
     for (c = 0; c < nclass; c++) {
         if (tree && (cls[c] == "repo-slug" || cls[c] == "jira-project-key")) continue
-        scan = body
+        scan = scanned
         if (cls[c] == "jira-project-key") scan = tolower(scan)
         if (cls[c] == "home-path") gsub(/\/home\/runner([^a-z0-9_-]|$)/, " ", scan)
         if (scan ~ re[c]) {

@@ -32,7 +32,6 @@ export const READ_ONLY = [
   'scripts/handover/chief-kit/version-counts-check.sh',
   'scripts/handover/chief-kit/version-status-audit.sh',
   'scripts/handover/chief-kit/worker-jira-status.sh',
-  'scripts/hooks/block-jira-compound-write.sh',
   'scripts/jira/src/commands/get.ts',
   'scripts/jira/src/commands/intake-gate.ts',
   'scripts/jira/src/commands/link.ts',

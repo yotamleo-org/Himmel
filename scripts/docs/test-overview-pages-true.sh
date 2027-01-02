@@ -64,8 +64,8 @@ for page in daily-loop.md configuration.md glossary.md architecture.md system-de
 done
 
 # shellcheck disable=SC2016
-printf 'Before the merge, `guard-judge-writes.sh` looks.\nHimmel requires signed approval before merge.\n' > "$TMP/planted.md"
-if [ "$(named "$TMP/planted.md")" = guard-judge-writes ] && [ -n "$(old_flow "$TMP/planted.md")" ]; then
+printf 'Before the merge, `guard-rm-writes.sh` looks.\nHimmel requires signed approval before merge.\n' > "$TMP/planted.md"
+if [ "$(named "$TMP/planted.md")" = guard-rm-writes ] && [ -n "$(old_flow "$TMP/planted.md")" ]; then
   ok "control: a planted page with both faults is caught"
 else
   bad "control: a planted page with both faults is caught" "named: $(named "$TMP/planted.md"); flow: $(old_flow "$TMP/planted.md")"
