@@ -130,6 +130,17 @@ function leadOf({ past, fixed, p, face }) {
 const lastSaved = (history) => (history?.rows?.length ? `Last saved ${dayOf(history.rows[0].time, new Date()).replace(/^[TY]/, (c) => c.toLowerCase())}, ${clock(history.rows[0].time)}` : "Nothing was changed yet");
 const powerSwitch = (what, on, fixed) => `<label class="pow" data-s="${on ? "on" : "off"}">${sign(on ? "on" : "off")}<span>${on ? "On" : "Off"}</span><input class="input" type="checkbox" role="switch" aria-labelledby="set-name" ${what}${on ? " checked" : ""}${fixed ? " disabled" : ""}></label>`;
 
+function powerOf(item, row, on, fixed) {
+  if (row) return powerSwitch(`data-power="${esc(row.path)}"`, on, fixed);
+  return typeof item?.power === "boolean" ? powerSwitch(`data-luna-power="${esc(item.name)}"`, item.power) : "";
+}
+
+function bodyOf(model, ui, item, row, on) {
+  const main = (inside, off) => `<div class="set-main"><fieldset class="set-body"${off ? " disabled" : ""}>${inside}</fieldset></div>`;
+  if (item.main) return main(item.main, item.power === false && !item.open) + item.side;
+  return main(item.rows.map((r) => question(model, ui, item, r)).join(""), row && !on) + (FACES[item.name]?.example?.(row && shown(row, model.project, ui.changes).value) ?? "");
+}
+
 /** The whole page as text. model: the answer of /api/settings; history: {rows} or null while it loads. */
 export function renderSettings(model, ui, { history = null, login = "", unfolded = [], extra = [] } = {}) {
   if (!model) return '<div class="w21-setup"><p class="sub" role="status">loading your settings…</p></div>';
@@ -137,10 +148,10 @@ export function renderSettings(model, ui, { history = null, login = "", unfolded
   const items = itemsOf(model, extra), p = model.project, past = ui.section === "history", item = past ? null : items.find((i) => i.id === ui.section) ?? items[0];
   const face = FACES[item?.name] ?? {}, powerRow = item?.rows?.find((r) => r.path === face.power), on = powerRow && shown(powerRow, p, ui.changes).value !== "off";
   const fixed = p !== null && !model.rows.some((r) => r.perProject);
-  const body = past ? historyPage(model, ui, history) : item.main ? `<div class="set-main"><fieldset class="set-body"${item.power === false ? " disabled" : ""}>${item.main}</fieldset></div>${item.side}` : `<div class="set-main"><fieldset class="set-body"${powerRow && !on ? " disabled" : ""}>${item.rows.map((r) => question(model, ui, item, r)).join("")}</fieldset></div>${face.example?.(powerRow && shown(powerRow, model.project, ui.changes).value) ?? ""}`;
+  const body = past ? historyPage(model, ui, history) : bodyOf(model, ui, item, powerRow, on);
   return `<div class="w21-setup"><div class="w21-status"><div class="set"${p ? ` data-for="${esc(p)}"` : ""} data-view="${ui.section ? "detail" : "list"}">${list(model, ui, items, past ? "history" : item.id, lastSaved(history), unfolded)}
     <a class="set-back" href="${esc(addressOf("", p))}">‹ All settings</a>
-    <div class="set-head"><h2 id="set-name" tabindex="-1">${past ? "History" : esc(item.name)}${p ? ` <span>for ${esc(p)}</span>` : ""}</h2>${powerRow ? powerSwitch(`data-power="${esc(powerRow.path)}"`, on, fixed) : typeof item?.power === "boolean" ? powerSwitch(`data-luna-power="${esc(item.name)}"`, item.power) : ""}</div>
+    <div class="set-head"><h2 id="set-name" tabindex="-1">${past ? "History" : esc(item.name)}${p ? ` <span>for ${esc(p)}</span>` : ""}</h2>${powerOf(item, powerRow, on, fixed)}</div>
     <p class="set-lead">${esc(item?.lead ?? leadOf({ past, fixed, p, face }))}</p>${body}${saveBar(ui, login)}${ui.leave ? leaving([...ui.changes, ...ui.parts]) : ""}</div></div></div>`;
 }
 

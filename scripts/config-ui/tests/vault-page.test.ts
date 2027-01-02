@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { startServer } from "../server";
 import { VAULT_STEPS } from "../vault-steps";
 // @ts-ignore plain browser ES module, no types
-import { lunaArgs, lunaChanges, lunaChoice, lunaGroup, lunaInput, lunaPower } from "../public/luna.js";
+import { lunaArgs, lunaChanges, lunaChoice, lunaForAll, lunaInput, lunaItems, lunaPower, lunaWaits } from "../public/luna.js";
 // @ts-ignore plain browser ES module, no types
 import { lunaPage } from "../public/luna-page.js";
 
@@ -59,55 +59,79 @@ test("Save turns the choices of the page into one command and refuses everything
 const HOME = "/srv/kim";
 const vault = (path: string, more = {}) => ({ name: path.split("/").pop(), path, notes: 3, more: false, template: false, shared: false, made: false, taken: false, home: `${path}/Himmel`, projects: [], folders: [{ name: "Work", path: `${path}/Work`, notes: 2, more: false }, { name: "Himmel", path: `${path}/Himmel`, notes: 1, more: false }], ...more });
 const page = (vaults: object[], project = "game", connected: object | null = null) => ({ project, home: HOME, connected, vaults });
-const body = (data: object, c: object, id: string) => lunaGroup(data, c).items.find((i: { id: string }) => i.id === id).body as string;
+type Item = { id: string; name: string; state: string; power: boolean | null; main: string; side: string; open?: boolean };
+const items = (data: object, c: object): Item[] => lunaItems(data, c);
+const text = (data: object, c: object, id: string) => { const i = items(data, c).find((x) => x.id === id)!; return i.main + i.side; };
 const argv = (data: object, c: object) => VAULT_STEPS[0].argv(lunaArgs(data, c));
+const on = (c: object) => lunaPower(c, "Vault", true);
+const settled = () => new Promise((done) => setTimeout(done, 30));
 
-test("without a vault the page suggests one, shows its structure and two projects, and has one button that makes it", () => {
-  const data = page([]), c = lunaChoice(data), items = lunaGroup(data, c).items;
+test("without a vault the page suggests one, shows its structure and two projects, and has one button that switches Luna on", () => {
+  const data = page([]), c = lunaChoice(data);
   expect(c.place).toBe("new");
-  expect(body(data, c, "luna")).toContain("Make the vault and switch Luna on");
-  expect(body(data, c, "luna")).toContain("Nothing is made before you click.");
-  expect(items.filter((i: { state: string }) => i.state !== "soon").map((i: { state: string }) => i.state)).toEqual(["off", "vault", "vault", "vault", "vault"]);
-  for (const folder of ["00-Inbox", "10-Projects", "30-Resources", "_Templates"]) expect(body(data, c, "luna")).toContain(folder);
-  for (const one of ["game/", "website/"]) expect(body(data, c, "luna-projects")).toContain(one);
-  expect(argv(data, c)).toEqual(["vault", "connect"]);
+  expect(items(data, c)[0]).toMatchObject({ name: "Vault", power: false, open: true });
+  expect(text(data, c, "vault")).toContain('data-do="luna:on">Switch Luna on</button>');
+  expect(text(data, c, "vault")).toContain("Nothing is made or changed before you click Save.");
+  expect(items(data, c).slice(1).map((i) => i.state)).toEqual(["needs", "needs", "needs", "needs", "soon"]);
+  expect(lunaWaits(data, c)).toBeNull();
+  for (const folder of ["00-Inbox", "10-Projects", "30-Resources", "_Templates"]) expect(text(data, c, "vault")).toContain(folder);
+  for (const one of ["game/", "website/"]) expect(text(data, on(c), "projects")).toContain(one);
+  expect(argv(data, on(c))).toEqual(["vault", "connect"]);
+  expect(lunaWaits(data, on(c))).toMatchObject({ title: "Luna", project: "game", from: "Off", to: "~/Notes, new", ask: expect.stringContaining("New folder: ~/Notes.") });
 });
 
 test("a vault that was found is picked, its own folders are offered and Himmel's is not", () => {
-  const data = page([vault(`${HOME}/Notebook`)]), c = lunaInput({ name: "luna-read", value: "Work", checked: true }, lunaChoice(data));
+  const data = page([vault(`${HOME}/Notebook`)]), c = lunaInput({ luna: "read", value: "Work", checked: true }, lunaChoice(data));
   expect(lunaChanges(data, c).map(([what, , to]: string[]) => [what, to])).toEqual([["Vault", "~/Notebook"], ["Folders agents may read", "Work"], ["Session notes", "on"]]);
-  expect(body(data, c, "luna")).toContain("Only in ~/Notebook/Himmel");
-  expect(body(data, c, "luna")).not.toContain('value="Himmel"');
+  expect(text(data, c, "vault")).toContain("Only in ~/Notebook/Himmel");
+  expect(text(data, c, "vault")).not.toContain('value="Himmel"');
   expect(argv(data, c)).toEqual(["vault", "connect", `${HOME}/Notebook`, "--read", "Work"]);
 });
 
 test("a second project joins the vault and reads the first one only when that is chosen", () => {
-  const data = page([vault(`${HOME}/Notes`, { made: true, home: `${HOME}/Notes`, projects: ["game"] })], "website"), c = lunaChoice(data);
-  expect(body(data, c, "luna")).not.toContain("Make a vault");
+  const data = page([vault(`${HOME}/Notes`, { made: true, home: `${HOME}/Notes`, projects: ["game"] })], "website"), c = on(lunaChoice(data));
+  expect(text(data, c, "vault")).not.toContain("Make a vault");
   expect(argv(data, c)).toEqual(["vault", "connect", `${HOME}/Notes`]);
-  expect(argv(data, lunaInput({ name: "luna-also", value: "game", checked: true }, c))).toEqual(["vault", "connect", `${HOME}/Notes`, "--also", "game"]);
+  expect(argv(data, lunaInput({ luna: "also", value: "game", checked: true }, c))).toEqual(["vault", "connect", `${HOME}/Notes`, "--also", "game"]);
 });
 
 test("a folder Himmel of the user's own asks for another name, and a folder not looked at yet cannot be saved", () => {
-  const data = page([vault(`${HOME}/Notebook`, { taken: true })]), c = lunaChoice(data);
-  expect(body(data, c, "luna")).toContain('id="luna-name"');
+  const data = page([vault(`${HOME}/Notebook`, { taken: true })]), c = on(lunaChoice(data));
+  expect(text(data, c, "vault")).toContain('id="luna-name"');
   expect(argv(data, { ...c, name: "Agents" })).toEqual(["vault", "connect", `${HOME}/Notebook`, "--name", "Agents"]);
-  expect(lunaChanges(data, { ...c, place: "folder", dir: "/srv/x" })).toEqual([]);
+  expect(lunaWaits(data, { ...c, place: "folder", dir: "/srv/x" })).toBeNull();
 });
 
 test("the team sees session notes only when that is chosen, and names from the disk stay text", () => {
   const evil = "<img src=x onerror=alert(1)>";
-  const data = page([vault(`${HOME}/Team`, { shared: true, home: `${HOME}/Notes/Himmel`, folders: [{ name: evil, path: `${HOME}/Team/x`, notes: 0, more: false }] })]), c = lunaChoice(data);
+  const data = page([vault(`${HOME}/Team`, { shared: true, home: `${HOME}/Notes/Himmel`, folders: [{ name: evil, path: `${HOME}/Team/x`, notes: 0, more: false }] })]), c = on(lunaChoice(data));
   expect(argv(data, c)).toEqual(["vault", "connect", `${HOME}/Team`, "--pull"]);
-  expect(body(data, c, "luna-sessions")).toContain("~/Notes/Himmel/projects/game/sessions/");
-  expect(argv(data, lunaInput({ name: "luna-team", value: "on" }, c))).toContain("--team");
-  for (const i of lunaGroup(data, c).items) expect(i.body).not.toContain("<img");
+  expect(text(data, c, "session-notes")).toContain("~/Notes/Himmel/projects/game/sessions/");
+  expect(argv(data, lunaInput({ luna: "team", value: "on" }, c))).toContain("--team");
+  for (const i of items(data, c)) expect(i.main + i.side).not.toContain("<img src=x");
 });
 
-const settled = () => new Promise((done) => setTimeout(done, 30));
+test("what is switched off keeps what was picked, and every thing that can be set shows an example", () => {
+  const now = { vault: `${HOME}/Team`, folder: "", read: [], also: [], team: false, pull: true, sessions: true, weekly: false, search: false };
+  const data = page([vault(`${HOME}/Team`, { shared: true, home: `${HOME}/Notes/Himmel` })], "game", now), c = { ...lunaChoice(data), read: ["Work"], weekly: true };
+  const off = lunaPower(c, "Vault", false);
+  expect(lunaChanges(data, off)).toEqual([["Vault", "~/Team", "Off"]]);
+  expect(items(data, off)[0]).toMatchObject({ power: false, open: false });
+  expect(lunaPower(off, "Vault", true)).toEqual(c);
+  const set = items(data, c).filter((i) => i.state !== "soon");
+  expect(set.map((i) => [i.name, i.power])).toEqual([["Vault", true], ["Projects", null], ["Session notes", true], ["Search", null], ["Team notes", true], ["Weekly check", true]]);
+  for (const i of set) for (const part of ["show-talk", 'class="facts"', "Leaves this computer"]) expect(i.side).toContain(part);
+});
+
+test("for all projects the page leads to the vault of each one", () => {
+  const [only] = lunaForAll(["game", "a&b"], (id: string, p: string) => `#${id}/${p}`);
+  expect(only.main).toContain('href="#vault/game"');
+  expect(only.main).toContain("a&amp;b");
+});
+
 function open(answers: { error?: string } = {}) {
   let connected: object | null = null;
-  const sent: [string, unknown][] = [], painted: string[] = [];
+  const sent: [string, unknown][] = [];
   const at = (path: string) => new URL(path, "http://x").searchParams.get("at");
   const get = async (path: string) => {
     if (path.startsWith("/api/step")) return { ok: true, j: { state: answers.error ? "failed" : "done", result: null, error: answers.error ?? null, lines: [] } };
@@ -119,64 +143,59 @@ function open(answers: { error?: string } = {}) {
     if (path.endsWith("/run") && !answers.error) connected = connected ? null : { vault: `${HOME}/Notebook`, folder: "", read: [], also: [], team: false, pull: false, sessions: true, weekly: false, search: false };
     return { ok: true, j: path.endsWith("/run") ? { runId: "r" } : { previewId: "p", plan: {} } };
   };
-  const ui = lunaPage({ get, post, paint: () => painted.push(ui.group()?.items[0].body ?? ""), every: 1 });
-  return { ui, sent, last: () => painted.at(-1)!, press: (dataset: object) => ui.click({ dataset }) };
+  const ui = lunaPage({ get, post, paint: () => {}, address: () => "", every: 1 });
+  const put = (luna: string, value: string) => ui.change({ dataset: { luna }, value, checked: true });
+  return { ui, sent, put, main: () => ui.items()[0].main + ui.items()[0].side };
 }
 
-test("one click on Save previews and runs the step, and the page then shows what is connected", async () => {
-  const { ui, sent, last, press } = open();
-  await ui.load("game");
-  expect(last()).toContain("Connect Notebook and switch Luna on");
-  expect(press({ luna: "save" })).toBe(true);
-  expect(press({ luna: "save" })).toBe(false);
-  await settled();
+test("Save previews and runs the step, and the page then shows what is connected", async () => {
+  const { ui, sent } = open();
+  await ui.load("game", ["game"]);
+  expect(ui.changes()).toEqual([]);
+  ui.act("on");
+  expect(ui.changes()).toHaveLength(1);
+  expect(await ui.save()).toBe("");
   expect(sent.map(([path]) => path)).toEqual(["/api/step/preview", "/api/step/run"]);
   expect(sent[0][1]).toMatchObject({ project: "game", step: "vault.connect", args: { vault: `${HOME}/Notebook` } });
-  expect(last()).toContain("<b>Saved.</b>");
-  expect(ui.flip("luna-search", "off")).toBe(false);
-  expect(ui.flip("luna", "off")).toBe(true);
-  press({ luna: "save" });
-  await settled();
+  expect(ui.changes()).toEqual([]);
+  expect(ui.items()[0].power).toBe(true);
+  ui.flip("Vault", false);
+  expect(await ui.save()).toBe("");
   expect(sent[2][1]).toMatchObject({ step: "vault.disconnect", args: {} });
-  expect(last()).toContain("Luna is off for game.");
-  press({ luna: "save" });
-  await settled();
-  expect(sent[4][1]).toMatchObject({ step: "vault.connect" });
+  expect(ui.items()[0].power).toBe(false);
 });
 
 test("a step that fails says why and keeps what was picked", async () => {
-  const { ui, last, press } = open({ error: "the folder is full" });
-  await ui.load("game");
-  ui.flip("luna-check", "on");
-  press({ luna: "save" });
-  await settled();
-  expect(last()).toContain("Nothing was saved.");
-  expect(last()).toContain("the folder is full");
-  ui.flip("luna-sessions", "on");
-  expect(last()).toContain("Weekly check");
+  const { ui } = open({ error: "the folder is full" });
+  await ui.load("game", ["game"]);
+  ui.act("on");
+  ui.flip("Weekly check", true);
+  expect(await ui.save()).toBe("game: the folder is full");
+  expect(ui.changes()[0].ask).toContain("Weekly check: on.");
+});
+
+test("Discard takes back what was picked, and Undo brings it back", async () => {
+  const { ui } = open();
+  await ui.load("game", ["game"]);
+  ui.act("on");
+  ui.discard("website");
+  expect(ui.changes()).toHaveLength(1);
+  ui.discard();
+  expect(ui.changes()).toEqual([]);
+  ui.again();
+  expect(ui.changes()).toHaveLength(1);
 });
 
 test("a typed or chosen folder is looked at before it can be saved", async () => {
-  const { ui, last, press } = open();
-  await ui.load("game");
-  ui.change({ name: "luna-place", value: "folder" });
-  ui.change({ name: "", id: "luna-dir", value: `${HOME}/gone` });
+  const { ui, put, main } = open();
+  await ui.load("game", ["game"]);
+  put("place", "folder");
+  put("dir", `${HOME}/gone`);
   await settled();
-  expect(last()).toContain("There is no such folder.");
-  expect(last()).toContain("Choose the folder first.");
-  press({ lunaDir: `${HOME}/Other` });
+  expect(main()).toContain("There is no such folder.");
+  expect(ui.changes()).toEqual([]);
+  ui.act(`take=${HOME}/Other`);
   await settled();
-  expect(last()).toContain("Only in ~/Other/Himmel");
-});
-
-test("what is switched off keeps what was picked, and every topic that can be set shows an example", () => {
-  const now = { vault: `${HOME}/Team`, folder: "", read: [], also: [], team: false, pull: true, sessions: true, weekly: false, search: false };
-  const data = page([vault(`${HOME}/Team`, { shared: true, home: `${HOME}/Notes/Himmel` })], "game", now), c = { ...lunaChoice(data), read: ["Work"], weekly: true };
-  const off = lunaPower(data, c, "luna", false);
-  expect(off.place).toBe("none");
-  expect(lunaChanges(data, off)).toEqual([["Vault", "~/Team", "none"]]);
-  expect(lunaPower(data, off, "luna", true)).toEqual(c);
-  const items = lunaGroup(data, c).items.filter((i: { state: string }) => i.state !== "soon");
-  expect(items.map((i: { name: string; power?: string }) => [i.name, i.power])).toEqual([["Vault", "on"], ["Projects", undefined], ["Session notes", "on"], ["Search", undefined], ["Team notes", "on"], ["Weekly check", "on"]]);
-  for (const i of items) for (const part of ['class="eg-talk"', "What it takes", "Leaves this computer"]) expect(i.body).toContain(part);
+  expect(main()).toContain("Only in ~/Other/Himmel");
+  expect(ui.changes()).toHaveLength(1);
 });

@@ -84,7 +84,7 @@ const talk = (...turns) => `<div class="show show-talk">${turns.map(([who, text,
 const tree = (lines) => `<div class="show show-tree"><pre>${lines.map(([text, fresh, note]) => (fresh ? `<span class="new">${esc(text)}</span>` : esc(text)) + (note ? `   ${esc(note)}` : "")).join("\n")}</pre></div>`;
 const opt = (key, value, on, title, help, { tag = "", soon = false, type = "radio", sign = "" } = {}) => `<label class="opt${soon ? " no-go" : ""}"><input class="input" type="${type}" name="luna-${key}" data-luna="${key}" value="${esc(value)}"${on ? " checked" : ""}${soon ? " disabled" : ""}><b>${logo(sign)}${esc(title)}</b>${soon ? "<em>Coming soon</em>" : tag ? `<em>${esc(tag)}</em>` : ""}${help ? `<small>${esc(help)}</small>` : ""}</label>`;
 const rows = (label, options, role = "radiogroup") => `<div class="rows" role="${role}" aria-label="${esc(label)}">${options.join("")}</div>`;
-const button = (text, act) => `<button class="btn" data-variant="outline" type="button" data-do="${esc(`luna:${act}`)}">${esc(text)}</button>`;
+const button = (text, act, kind = "outline") => `<button class="btn" data-variant="${kind}" type="button" data-do="${esc(`luna:${act}`)}">${esc(text)}</button>`;
 const field = (id, label, value, more = "") => `<div class="luna-field"><label for="luna-${id}">${esc(label)}</label><input class="input" type="text" id="luna-${id}" name="luna-${id}" data-luna="${id}" value="${esc(value)}" spellcheck="false" autocomplete="off">${more}</div>`;
 const NO_MODEL = "None, no model is used", TO_PROVIDER = "Only what your agent opens, to its provider", OFF = "Switch it off. Notes that are there stay.";
 
@@ -95,6 +95,9 @@ function chooser(w, c) {
   return `${field("dir", "Folder", c.dir, button("Choose folder", "pick"))}${c.error ? `<p class="none" role="alert">${esc(c.error)}</p>` : ""}${inside}`;
 }
 
+/** Not connected and not switched on yet: the choices are open all the same. */
+const invites = (data, c) => !data.connected && !c.on;
+
 function vaultMain(data, c, w) {
   const notes = data.vaults.some((v) => w.short(v.path) === NOTES), fresh = !data.connected;
   const places = [
@@ -103,7 +106,7 @@ function vaultMain(data, c, w) {
     opt("place", "folder", c.place === "folder", data.vaults.length ? "Another folder" : "A folder on this computer", "An Obsidian vault or any folder with Markdown files."),
     opt("place", "address", c.place === "address", "GitHub repository, not on this computer yet", "Himmel puts it in ~/Notes, with your own git sign-in. If git may not read it, nothing is made.", { sign: "GitHub" })];
   const more = c.place === "folder" ? chooser(w, c) : c.place === "address" ? field("address", "Address, like github.com/our-team/notes", c.address) : "";
-  return ask("Where is your vault?", rows("Where is your vault?", places) + more) + vaultInside(c, w);
+  return ask("Where is your vault?", rows("Where is your vault?", places) + more) + vaultInside(c, w) + (invites(data, c) ? ask("Ready?", `<p>${button("Switch Luna on", "on", "primary")}</p>`, "Nothing is made or changed before you click Save.") : "");
 }
 
 function vaultInside(c, w) {
@@ -173,7 +176,7 @@ const SOON = { group: "Luna", name: "More jobs", id: "more-jobs", sign: "Luna", 
   main: ask("What comes", facts({ Compounding: "Turns what your agents learned into notes you can keep.", "Daily clips": "Summarises saved pages and finds themes.", "Save and sync": "Commits and pushes the vault by itself.", "Your daily note": "Himmel adds its lines to the note you keep for the day." })) };
 const closed = (why) => `<section class="ask"><p class="none">${esc(why)}</p></section>`;
 
-/** The things of the group Luna for one project. power: true or false where there is a switch, null where there is none. */
+/** The things of the group Luna for one project. power: true or false where there is a switch, null where there is none; open: the choices stay open while it is off. */
 export function lunaItems(data, c) {
   const w = where(data, c), changed = lunaChanges(data, c).map(([what]) => what);
   const item = (name) => {
@@ -181,7 +184,7 @@ export function lunaItems(data, c) {
     const power = needs || fixed ? null : name === "Vault" ? c.on : SWITCH[name] ? c[SWITCH[name]] : null;
     const main = needs ? closed("This works once the project has a vault.") : fixed ? closed("Nothing to set here. This vault was made with Himmel’s template and keeps its own layout.") : kind.main(data, c, w);
     const state = changed.some((what) => LINES[name].some((l) => what.startsWith(l))) ? "unsaved" : needs ? "needs" : "";
-    return { group: "Luna", name, id: name.toLowerCase().replace(" ", "-"), sign: "Luna", lead: kind.lead, now: kind.now(data, c, w), power, state, main, side: kind.side(data, c, w) };
+    return { group: "Luna", name, id: name.toLowerCase().replace(" ", "-"), sign: "Luna", lead: kind.lead, now: kind.now(data, c, w), power, state, main, side: kind.side(data, c, w), open: name === "Vault" && invites(data, c) };
   };
   return [...Object.keys(KINDS).filter((name) => name !== "Team notes" || w.shared).map(item), SOON];
 }
@@ -197,7 +200,8 @@ export function lunaPower(c, name, on) {
   return name === "Vault" ? { ...c, on } : { ...c, [SWITCH[name]]: on };
 }
 
-export function lunaInput({ luna: key, value, checked }, c) {
+export function lunaInput({ luna: key, value, checked }, before) {
+  const c = { ...before, on: true };
   if (key === "read" || key === "also") return { ...c, [key]: checked ? [...c[key], value] : c[key].filter((v) => v !== value) };
   if (key === "place") return { ...c, place: value, read: [], also: [], pick: null, name: "", error: "", pull: true, team: false };
   return { ...c, [key]: ["dir", "address", "name"].includes(key) ? value : value === "on" };
