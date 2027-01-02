@@ -472,6 +472,7 @@ dropped) OR the chat is allowlisted: its chat_id is a key in `groups` in
 
 A non-empty per-group `allowFrom` (the fork's GroupPolicy shape) restricts
 which senders are accepted in that group; a bare key admits every member.
+Accepted means read, not answered: see "Who starts a run" below.
 Text-less service messages and stickers are dropped at ingest (photos are
 ingested as `[photo]`, caption or not).
 
@@ -570,10 +571,16 @@ the chat_id key matches exactly (including the leading `-`) and that the restart
 actually reloaded. A `requireMention` group cannot use this check: the command
 cannot carry the mention.
 
-**Trust warning:** allowing a group trusts EVERY member of it, any member
-can drive the bridge: chat text spawns bounded claude runs (prompt-injection
-risk), and `work on <TICKET>` / `stop <TICKET>` verbs dispatch/halt ticket
-sessions. Only allowlist groups whose full membership you control.
+**Who starts a run:** only the owner, the first `allowFrom` number of the first
+bot, unless `telegram.othersMayAsk` (for a further bot
+`telegram.bots.<name>.othersMayAsk`) is `true`. The poller stamps
+`"owner":true` on the owner's inbox lines; a session whose waiting lines carry
+none starts no run, and the prompt tells a run to answer only those lines.
+An opted-in group's anonymous posts count as the owner's.
+
+**Trust warning:** every member's text still reaches the run that answers the
+owner (prompt-injection risk), and with `othersMayAsk` every member starts runs.
+Only allowlist groups whose full membership you control.
 
 Operator-side requirements:
 

@@ -322,6 +322,13 @@ eq "(l) a further bot is not switched on without a yes" "3 null" "$rc $(jq -r '.
 has "(l) and the risk is named before the question" "read the files on this computer" "${out%%"[y/N]"*}"
 PTY_INPUT=$'y\n' at_pty set telegram.bots.family.on true
 eq "(l) a yes switches it on" "0 true" "$rc $(jq -r '.telegram.bots.family.on' "$CFG")"
+for key in telegram.othersMayAsk telegram.bots.family.othersMayAsk; do
+  PTY_INPUT=$'\n' at_pty set "$key" true
+  eq "(m) $key is not switched on without a yes" "3 null" "$rc $(jq -r ".$key" "$CFG")"
+  has "(m) $key names the providers' terms before the question" "terms mostly allow only you" "${out%%"[y/N]"*}"
+  PTY_INPUT=$'y\n' at_pty set "$key" true
+  eq "(m) a yes switches $key on" "0 true" "$rc $(jq -r ".$key" "$CFG")"
+done
 
 reset_cfg
 at_pty set policy.limits.subagentCaps.spawnDepth 3

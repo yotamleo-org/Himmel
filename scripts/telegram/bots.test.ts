@@ -1,4 +1,4 @@
-// Promise: two bots on one computer each answer only their own people, one switched off leaves the other running, and a further bot gets none of the first one's rights, chats or key.
+// Promise: two bots on one computer each answer only the owner, or their own people when the owner allows it, one switched off leaves the other running, and a further bot gets none of the first one's rights, chats or key.
 import { afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -158,7 +158,7 @@ printf '{"text":"answer of %s%s"}\\n' "\${TELEGRAM_BOT:-first}" "$who" >> "$out"
 `;
 
 describe("two bots at the same time", () => {
-  let home: string, side: { first: string[]; family: string[]; further: number | undefined }, off: { asked: number[]; family: number; first: number }, hostNs: boolean;
+  let home: string, side: { first: string[]; family: string[]; note: string[]; further: number | undefined }, others: string[], off: { asked: number[]; family: number; first: number }, hostNs: boolean;
   beforeAll(async () => {
   home = realpathSync(mkdtempSync(join(tmpdir(), "two-bots-")));
   const sent: { key: string; chat: number; text: string }[] = [], asked: Record<string, number> = {};
@@ -184,29 +184,34 @@ describe("two bots at the same time", () => {
   };
   const log = () => { try { return readFileSync(join(home, "log"), "utf8").slice(-3000); } catch { return ""; } };
   const answers = (key: string) => sent.filter((m) => m.key === key && m.text.includes("answer of")).map((m) => `${m.chat}: ${m.text}`);
-  const settings = (on: boolean) => {
+  const settings = (on: boolean, othersMayAsk?: boolean) => {
     mkdirSync(join(home, ".himmel"), { recursive: true });
-    writeFileSync(join(home, ".himmel", "config.json"), JSON.stringify({ version: 1, telegram: { bridgeLegacyChats: "*", bots: { family: { on, bridgeLegacyChats: "*" } } } }));
+    writeFileSync(join(home, ".himmel", "config.json"), JSON.stringify({ version: 1, telegram: { bridgeLegacyChats: "*", bots: { family: { on, othersMayAsk, bridgeLegacyChats: "*" } } } }));
   };
   const channel = join(home, ".claude", "channels", "telegram"), bin = join(home, "bin");
   for (const d of [join(channel, "bots", "family"), bin, join(home, "handovers")]) mkdirSync(d, { recursive: true });
   writeFileSync(join(channel, ".env"), "TELEGRAM_BOT_TOKEN=1:first\n");
   writeFileSync(join(channel, "access.json"), JSON.stringify({ allowFrom: ["41"] }));
-  writeFileSync(join(channel, "bots", "family", "access.json"), JSON.stringify({ allowFrom: ["42"] }));
+  writeFileSync(join(channel, "bots", "family", "access.json"), JSON.stringify({ allowFrom: ["42", "41"] }));
   writeFileSync(join(home, "telegram.js"), TELEGRAM);
   writeFileSync(join(bin, "claude"), CLAUDE);
   writeFileSync(join(bin, "bun"), `#!/bin/sh\nexec "${process.execPath}" --preload "${join(home, "telegram.js")}" "$@"\n`);
   for (const f of ["claude", "bun"]) chmodSync(join(bin, f), 0o755);
   settings(true);
-  write("1:first", 41); write("2:family", 42); write("2:family", 41);
+  write("1:first", 41); write("2:family", 42); write("2:family", 43); write("2:family", 41);
   const bridge = Bun.spawn([process.execPath, "supervisor.ts"], { cwd: import.meta.dir, stdin: "ignore", stdout: "ignore", stderr: Bun.file(join(home, "log")),
     env: { PATH: `${bin}:${dirname(process.execPath)}:${process.env.PATH}`, HOME: home, LANG: "C.UTF-8", TMPDIR: tmpdir(), HANDOVER_DIR: join(home, "handovers"), HIMMEL_POLICY_FOLLOWS_HOME: "1",
       HIMMEL_SECRETS_KEYRING: "off", TELEGRAM_BOT_TOKEN_FAMILY: "2:family", TELEGRAM_CLAUDE_MODEL: "haiku", MADE_UP_TELEGRAM: `http://127.0.0.1:${server.port}` } });
   const pidfile = join(home, ".claude", "handover", "bridge", "supervisor.pid");
   try {
     await until("both answers", () => answers("1:first").length > 0 && answers("2:family").length > 0);
-    side = { first: answers("1:first"), family: answers("2:family"), further: parsePidfile(readFileSync(pidfile, "utf8"))?.bots?.length };
+    const polls = asked["2:family"];
+    await until("three more looks of the further bot", () => asked["2:family"] > polls + 3);
+    side = { first: answers("1:first"), family: answers("2:family"), note: sent.filter((m) => m.key === "2:family" && m.text.startsWith("I answer only")).map((m) => `${m.chat}: ${m.text}`), further: parsePidfile(readFileSync(pidfile, "utf8"))?.bots?.length };
     hostNs = existsSync(join(dirname(pidfile), "host-ns"));
+    settings(true, true);
+    await until("the answer to somebody else, once the owner allows it", () => answers("2:family").length > 1);
+    others = answers("2:family").slice(1);
     settings(false);
     await until("the further bot to stop", () => parsePidfile(readFileSync(pidfile, "utf8"))?.bots === undefined);
     const before = asked["2:family"];
@@ -223,13 +228,16 @@ describe("two bots at the same time", () => {
     rmSync(home, { recursive: true, force: true });
   }
   }, 120_000);
-  test("each answers only its own people, and only the first bot has an operator", () => {
-    expect(side).toEqual({ first: ["41: answer of first to its operator"], family: ["42: answer of family"], further: 1 });
+  test("each answers only the owner, and only the first bot has an operator", () => {
+    expect(side).toEqual({ first: ["41: answer of first to its operator"], family: ["41: answer of family"], note: ["42: I answer only the owner of this computer."], further: 1 });
+  });
+  test("once the owner allows it, the further bot answers its other people too", () => {
+    expect(others).toEqual(["42: answer of family"]);
   });
   test("the trial writes nothing into the home of the account", () => {
     expect(hostNs).toBe(existsSync("/proc/self/ns/pid"));
   });
   test("one switched off reads nothing more, and the other goes on", () => {
-    expect(off).toEqual({ asked: [off.asked[0], off.asked[0]], family: 1, first: 2 });
+    expect(off).toEqual({ asked: [off.asked[0], off.asked[0]], family: 2, first: 2 });
   });
 });
