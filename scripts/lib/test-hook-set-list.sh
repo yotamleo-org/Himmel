@@ -22,7 +22,7 @@ check "guardrails_equal_list" "$(jq -c . <<<"$got")" "$trio"
 
 check "chain_specs_equal_list" \
   "$(bash "$wire" --print-chain '$CLAUDE_PROJECT_DIR' | jq -c '[.[] | {name, matcher: .stanza.matcher}]')" \
-  "$(jq -c '[.[] | {name, matcher}]' <<<"$list")"
+  "$(jq -c '[.[] | {name, matcher: (.matcher + (if .name == "block-edit-on-main" then "|StrReplace|Delete|EditNotebook" else "" end))}]' <<<"$list")"
 
 check "trio_specs_equal_list" \
   "$(bash "$wire" --print-trio /h | jq -c '[.[] | {basename: (.name + ".sh"), matcher: .stanza.matcher}]')" "$trio"

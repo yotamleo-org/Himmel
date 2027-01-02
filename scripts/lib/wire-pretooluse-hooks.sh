@@ -54,11 +54,11 @@ WIRE_CHAIN_SPECS_JQ='
     | (if $e.name == $gate then gatecmd($e.script)
        elif $project then projectcmd($e.name + ".sh")
        else hookcmd($pfx; $e.name + ".sh") end) as $cmd
-    | { name: $e.name, pat: ownpat($e), cmd: $cmd,
-        stanza: { matcher: $e.matcher,
+    | (if $project and $e.name == "block-edit-on-main" then "StrReplace|Delete|EditNotebook" else "" end) as $more
+    | { name: $e.name, pat: ownpat($e), cmd: $cmd, more: $more,
+        stanza: { matcher: ($e.matcher + (if $more == "" then "" else "|" + $more end)),
                   hooks: [ { type: "command", command: $cmd }
-                           + (if $e.name == $gate then { timeout: 120 } else {} end) ] } }
-      + (if $project and $e.name == "block-edit-on-main" then { more: "StrReplace|Delete|EditNotebook" } else {} end) ]
+                           + (if $e.name == $gate then { timeout: 120 } else {} end) ] } } ]
 '
 
 # shellcheck disable=SC2016  # a jq program: $set/$gate/$anchor/$node/$bash/$e/$cmd are jq bindings
@@ -136,10 +136,11 @@ wire_antigravity_spec() {
 WIRE_PRETOOLUSE_MERGE_JQ='
   def current($spec):
     def ours: (.command // "") | test($spec.pat);
-    def tools: split("|") | sort;
-    if $spec.more and ((.matcher // "") | tools) == ($spec.stanza.matcher | tools) and any(.hooks[]; ours)
+    ((.matcher // "") | split("|")) as $has
+    | (($spec.more // "" | split("|")) - $has) as $missing
+    | if $missing != [] and any($has[]; . == "Edit" or . == "Write") and any(.hooks[]; ours)
     then (select(any(.hooks[]; ours | not)) | .hooks |= map(select(ours | not))),
-      (.hooks |= map(select(ours)) | .matcher += "|" + $spec.more)
+      (.hooks |= map(select(ours)) | .matcher += "|" + ($missing | join("|")))
     else . end;
   def wire($spec):
     (reduce .[] as $st ({seen: [], out: []};
@@ -155,7 +156,7 @@ WIRE_PRETOOLUSE_MERGE_JQ='
        | {seen: $r.seen,
           out: (.out + (if ($r.hooks | length) > 0 then [$st | .hooks = $r.hooks | current($spec)] else [] end))}
      )) as $acc
-    | if ($acc.seen | length) > 0 then $acc.out else ($acc.out + [$spec.stanza | current($spec)]) end;
+    | if ($acc.seen | length) > 0 then $acc.out else ($acc.out + [$spec.stanza]) end;
   .hooks = (.hooks // {})
   | .hooks.PreToolUse = (reduce $specs[] as $spec ((.hooks.PreToolUse // []); wire($spec)))
 '
