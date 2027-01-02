@@ -78,7 +78,7 @@
 # HIMMEL_GATE_SETUP=npm ci
 # HIMMEL_GATE_LINT=npm run lint
 # HIMMEL_GATE_TESTS=npm test
-# HIMMEL_GATE_CHANGE_TESTS=npx vitest related --run {files}
+# HIMMEL_GATE_CHANGE_TESTS=node_modules/.bin/vitest related --run {files}
 
 # Plain settings that once rode along in .env
 # TELEGRAM_CHAT_ID=0
