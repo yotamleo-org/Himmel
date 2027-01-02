@@ -77,7 +77,7 @@ pred_refusal() {
     || { echo "REFUSE-PAIR $key - unreadable"; return 1; }
   for p in $preds; do
     for s in "$@"; do [ "$s" = "$p" ] && continue 2; done
-    out="$(jira get "$p" 2>/dev/null)" || { echo "REFUSE-PAIR $key $p unreadable"; bad=1; continue; }  # swallow-ok: an unread status is the refused pair printed here
+    out="$(jira get "$p" 2>/dev/null)" || { echo "REFUSE-PAIR $key $p unreadable"; bad=1; continue; }
     st="$(awk -F'\t' 'NR == 1 {print $3}' <<< "$out")"
     if [ -z "$st" ]; then
       echo "REFUSE-PAIR $key $p unreadable"; bad=1
@@ -92,9 +92,9 @@ pred_check() {
   local pr="$1" out live state title keys k s lines pairs="" all=() skips at
   refuse() { printf '%s' "$pairs"; echo "REFUSE $1"; exit 1; }
   out="$("$GH_READ_BIN" pr view "$pr" --json headRefOid,state,title 2>/dev/null)" || out=""  # swallow-ok: an unread PR is empty, which REFUSEs below
-  live="$(jq -r '.headRefOid // ""' <<< "$out" 2>/dev/null)" || live=""  # swallow-ok: an unparsable read is empty, which REFUSEs below
-  state="$(jq -r '.state // ""' <<< "$out" 2>/dev/null)" || state=""  # swallow-ok: an unparsable read is empty, which REFUSEs below
-  title="$(jq -r '.title | strings' <<< "$out" 2>/dev/null)" || title=""  # swallow-ok: an unparsable read is empty, which REFUSEs below
+  live="$(jq -r '.headRefOid // ""' <<< "$out" 2>/dev/null)" || live=""
+  state="$(jq -r '.state // ""' <<< "$out" 2>/dev/null)" || state=""
+  title="$(jq -r '.title | strings' <<< "$out" 2>/dev/null)" || title=""
   [ -n "$live" ] || refuse "cannot read PR $pr's head: unknown."
   [ "$state" = OPEN ] || refuse "PR $pr is not open: nothing to GO."
   [ -n "$title" ] || refuse "cannot read PR $pr's title: its ticket keys are unknown."
@@ -122,7 +122,7 @@ pred_check() {
 go_check() {
   local pr="$1" graph="$2" jl gen now age row head key live peers m out hash
   refuse() { echo "REFUSE $1"; exit 1; }
-  jl="$(jq -r '.jira_links // "unknown"' "$graph" 2>/dev/null)" || usage  # swallow-ok: an unreadable graph is a usage error
+  jl="$(jq -r '.jira_links // "unknown"' "$graph" 2>/dev/null)" || usage
   [ "$jl" = ok ] || refuse "the graph's jira_links is $jl: an unread Jira Blocks link may hold PR $pr. Rebuild the graph."
   jq -e '(.nodes | type == "array") and (.edges | type == "array")
          and all(.edges[]; type == "object" and (.kind | IN("H1", "H2", "S1", "S2", "independent"))
@@ -140,9 +140,9 @@ go_check() {
   [ -n "$row" ] || refuse "the graph lists no node #$pr."
   IFS=$'\t' read -r head key <<< "$row"
   out="$("$GH_READ_BIN" pr view "$pr" --json headRefOid,state 2>/dev/null)" || out=""  # swallow-ok: an unread head is empty, which REFUSEs below
-  live="$(jq -r '.headRefOid // ""' <<< "$out" 2>/dev/null)" || live=""  # swallow-ok: an unparsable head is empty, which REFUSEs on the next line
+  live="$(jq -r '.headRefOid // ""' <<< "$out" 2>/dev/null)" || live=""
   [ -n "$live" ] || refuse "cannot read PR $pr's live head: unknown."
-  [ "$(jq -r '.state // ""' <<< "$out" 2>/dev/null)" = OPEN ] || refuse "PR $pr is not open: nothing to GO."  # swallow-ok: an unparsable state is not OPEN, which REFUSEs
+  [ "$(jq -r '.state // ""' <<< "$out" 2>/dev/null)" = OPEN ] || refuse "PR $pr is not open: nothing to GO."
   [ "$live" = "$head" ] || refuse "the graph has PR $pr at $head, but its head is now $live: rebuild the graph."
   [ -n "$key" ] || refuse "node #$pr carries no ticket key: its hard predecessors cannot be read."
   out="$(pred_refusal "$key")" || refuse "$key has an unmerged or unreadable hard predecessor, never cleared: $(printf '%s' "$out" | tr '\n' ';')"
@@ -151,13 +151,13 @@ go_check() {
     || refuse "cannot read the graph's S1 edges: PR $pr's peers are unknown. Rebuild the graph."
   for m in $peers; do
     out="$("$GH_READ_BIN" pr view "$m" --json state 2>/dev/null)" || out=""  # swallow-ok: an unread state is empty, which REFUSEs on the next line
-    [ "$(jq -r '.state // ""' <<< "$out" 2>/dev/null)" = OPEN ] || refuse "S1 peer PR $m is not open (or unreadable): rebuild the graph."  # swallow-ok: an unparsable state is not OPEN, which REFUSEs
+    [ "$(jq -r '.state // ""' <<< "$out" 2>/dev/null)" = OPEN ] || refuse "S1 peer PR $m is not open (or unreadable): rebuild the graph."
     out="$(bash "${CHAIN_PLAN_PUSH_CHECK:-$SCRIPT_DIR/chain-push-check.sh}" --pr "$pr" --peer "$m" 2>&1)" \
       || refuse "chain-push-check.sh --pr $pr --peer $m exited $? (1 conflict, 3 unknown): ${out:0:200}"
     grep -q "^HEADS $pr=$head " <<< "$out" \
       || refuse "chain-push-check.sh --pr $pr --peer $m printed no 'HEADS $pr=$head' line: no per-peer report, unknown."
   done
-  hash="$(sha256_hex "$graph" 2>/dev/null)" || hash=""  # swallow-ok: a failed hasher leaves hash empty, which REFUSEs on the next line
+  hash="$(sha256_hex "$graph" 2>/dev/null)" || hash=""
   [[ "$hash" =~ ^[0-9a-f]{64}$ ]] || refuse "cannot hash the graph (no sha256sum or shasum, or the hasher failed): its identity is unknown."
   echo "GO-CHECK OK $pr head=$head graph=sha256:$hash at=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0

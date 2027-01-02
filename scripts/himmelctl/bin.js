@@ -4314,13 +4314,13 @@ function cmdVault(args) {
   }
   const choice = { plan, source, name, search: args.withSearch };
   console.log(vaultPreview(choice));
-  if (plan.sessions && which('crontab')) console.log('A job in your crontab writes the notes of T3 Code sessions every five minutes, once for all projects.');
+  if (plan.sessions && which('crontab')) console.log('A job in your crontab writes the session notes every five minutes, once for all projects.');
   if (args.dryRun) return tell(0, vaultsLib.preview(project, plan, args.withSearch));
   provOpen(args);
   const rc = connectOwnVault(choice, project);
   const job = plan.sessions && vaultsLib.connectedFolder(project) && which('crontab');
   if (job && spawnSync(resolveBash(), [cadenceScriptPath('t3-notes'), 'arm', '--force'], { stdio: 'inherit' }).status !== 0) {
-    console.error('himmelctl: WARN: the vault is connected, but the job for the notes of T3 Code sessions could not be switched on.');
+    console.error('himmelctl: WARN: the vault is connected, but the job that writes the session notes could not be switched on.');
   }
   const connected = vaultsLib.connection(project);
   if (rc === 0) return tell(0, { connected });

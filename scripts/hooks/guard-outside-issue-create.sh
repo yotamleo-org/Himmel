@@ -2,7 +2,7 @@
 set -o pipefail
 
 case "${BASH_SOURCE[0]}" in
-    */*) GUARD_DIR=$(cd "${BASH_SOURCE[0]%/*}" 2>/dev/null && pwd) || GUARD_DIR=${BASH_SOURCE[0]%/*} ;; # swallow-ok: a missing dir falls back to the unresolved path, which the helper lookup then fails closed on
+    */*) GUARD_DIR=$(cd "${BASH_SOURCE[0]%/*}" 2>/dev/null && pwd) || GUARD_DIR=${BASH_SOURCE[0]%/*} ;;
     *) GUARD_DIR=$(pwd) ;;
 esac
 HELPER="$GUARD_DIR/../lib/outside-issue-search.sh"
@@ -12,7 +12,7 @@ if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/l
 { [ -r "${BASH_SOURCE[0]%/*}/../lib/git-clean.sh" ] && . "${BASH_SOURCE[0]%/*}/../lib/git-clean.sh"; } 2>/dev/null && git_env_scrub
 
 payload=""
-IFS= read -r -d '' payload 2>/dev/null || true # swallow-ok: read -d '' returns 1 at EOF
+IFS= read -r -d '' payload 2>/dev/null || true
 if ! command -v jq >/dev/null 2>&1; then
     echo "guard-outside-issue-create: jq missing, cannot read the call; allowing" >&2
     exit 0 # fail-open-ok: the payload cannot be read, so no create can be recognised
@@ -109,7 +109,7 @@ oic_own_owner() {
     local url nwo
     if [ "$OIC_OWN_DONE" = 0 ]; then
         OIC_OWN_DONE=1
-        url=$(git -C "$GUARD_DIR/../.." config --get remote.origin.url 2>/dev/null) || url="" # swallow-ok: no origin leaves the own owner empty, so every target is outside
+        url=$(git -C "$GUARD_DIR/../.." config --get remote.origin.url 2>/dev/null) || url=""
         if [ -n "$url" ] && nwo=$(_cmg_url_nwo "$url"); then OIC_OWN=${nwo%/*}; fi
     fi
 }
@@ -128,7 +128,7 @@ oic_cwd_origin() {
         else
             _cmg_nwo_eq "$first" "$nwo" || return 1
         fi
-    done <<<"$(git -C "$cwd" config --get-regexp '^remote\..*\.url$' 2>/dev/null)" # swallow-ok: no remotes fails the single-remote check
+    done <<<"$(git -C "$cwd" config --get-regexp '^remote\..*\.url$' 2>/dev/null)"
     [ "$got" = 1 ] || return 1
     OIC_ORIGIN=$first
 }

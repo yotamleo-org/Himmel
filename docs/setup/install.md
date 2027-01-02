@@ -48,7 +48,7 @@ Show me what it leaves. Move it to ~/himmel-leftovers only after I agree, and de
 
 2. Ask me about my projects. Each is a git repository with at least one commit.
 a) Which projects get Himmel?
-b) For each one: should a short note of every session of a minute or more, with any agent in T3 Code, go into a notes vault I already have? Show me the vaults Obsidian knows, with name and folder: they stand in ~/Library/Application Support/obsidian/obsidian.json on a Mac and in ~/.config/obsidian/obsidian.json on Linux. I can also name another folder, or none. Two projects can have two vaults. Before I answer, tell me: Himmel adds one folder named Himmel to the vault, the session notes go in there, and my own notes stay as they are. If the vault already has a folder of that name that is mine, ask me for another name. Then ask which folders of the vault my agents may look into; none is fine.
+b) For each one: should a short note of every session, with any agent, go into a notes vault I already have? Show me the vaults Obsidian knows, with name and folder: they stand in ~/Library/Application Support/obsidian/obsidian.json on a Mac and in ~/.config/obsidian/obsidian.json on Linux. I can also name another folder, or none. Two projects can have two vaults. Before I answer, tell me: Himmel adds one folder named Himmel to the vault, the session notes go in there, and my own notes stay as they are. If the vault already has a folder of that name that is mine, ask me for another name. Then ask which folders of the vault my agents may look into; none is fine.
 c) Only if I picked a vault in b), once: do I want a local search that can find things in my notes? It downloads about 3 GB and keeps a small server running on this computer. It only reads the folders I picked and the session notes. If I say yes, add --with-search to the install command in step 5, and to the command there that connects the vault. If I pick no vault, leave the search out and tell me that --with-search adds it later.
 d) Once, for all projects: do I want the cross-family code review? Tell me this first, in these words: "Before a merge, a model from a different family than the author reviews the diff, for example Codex reviews what Claude wrote. Models of one family tend to miss the same bugs. It runs once per change; after that only the fixes are reviewed again. If you have only one family, or the other one has used up its allowance, a model of the same family reviews instead." If I have no preference, leave it on.
 Show me the answers as a table and let me confirm them.
@@ -73,7 +73,7 @@ Only if I said no to the code review in d):
     bash ~/himmel/scripts/handover/code-review.sh set review off
 Only if this project has a vault:
     node ~/himmel/scripts/himmelctl/bin.js vault connect "<your-vault>"
-Add --read "<folder>" to that line for each folder my agents may look into. It also adds a job to my crontab that writes the notes of T3 Code sessions every five minutes, once for all projects. Commit it. Use the real name of the main branch, and look at the file list first: nothing private in it.
+Add --read "<folder>" to that line for each folder my agents may look into. It also adds a job to my crontab that writes the notes every five minutes, once for all projects. Commit it. Use the real name of the main branch, and look at the file list first: nothing private in it.
     git switch -c chore/install-himmel
     git add -A
     git commit -m "chore: install himmel"
@@ -88,7 +88,7 @@ If the install said that my main branch is not protected, or that no check is re
 End with a short table: project, vault or none, committed or waiting for my merge, anything red.
 ```
 
-Session notes come from every agent in T3 Code, outside of it from Claude Code only, and a project without a vault writes none. Nothing in the prompt sets a vault for the whole
+Session notes come from every agent in T3 Code, and from Claude Code, Codex, Gemini and Grok Build in a terminal; a project without a vault writes none. Nothing in the prompt sets a vault for the whole
 computer.
 
 ## Before you start
@@ -314,8 +314,8 @@ where you can change it. For private projects GitHub offers this only with a pai
 
 ## A notes vault for this project (optional)
 
-With a vault, each session in the project leaves a short note in it: in T3 Code with every agent, outside of it
-with Claude Code. Use the
+With a vault, each session in the project leaves a short note in it: in T3 Code with every agent, in a terminal
+with Claude Code, Codex, Gemini and Grok Build. Use the
 Obsidian vault you already have, or leave `<your-vault>` out: then Himmel makes `~/Notes` with folders for your
 inbox, projects, areas, resources, archive, journal, maps and templates. Run this from the project. `himmelctl vault list` shows
 the vaults on this computer.
@@ -334,8 +334,8 @@ needs the local search from `install --with-search`. With
 `--weekly-check`, Himmel writes a report of links that lead nowhere and notes nothing links to, once a week when
 a session starts.
 
-It also switches on the job that writes the notes of T3 Code sessions, once for all projects
-([more](../luna/end-session-wiki.md#sessions-in-t3-code)). With `--no-sessions`, no notes are written.
+It also switches on the job that writes the notes, once for all projects. Only Claude Code in a terminal writes
+its own ([more](../luna/end-session-wiki.md#sessions-in-t3-code-and-in-a-terminal)). With `--no-sessions`, no notes are written.
 
 To undo it, run `himmelctl vault disconnect` in the project. The vault stays as it is, with the notes
 written so far. An uninstall leaves it alone too.

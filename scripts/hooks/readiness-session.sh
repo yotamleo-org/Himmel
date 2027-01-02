@@ -53,7 +53,7 @@ _rs_fallback_root() {
     local own sc
     [ -f "${CLAUDE_PROJECT_DIR:-}/scripts/handover/queue-lock.sh" ] && [ -f "${CLAUDE_PROJECT_DIR:-}/scripts/lib/detach.sh" ] && [ -f "${CLAUDE_PROJECT_DIR:-}/scripts/lib/timeout-bin.sh" ] && return 0
     case "${HIMMEL_REPO:-}" in /*) ;; *) return 0 ;; esac
-    own="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd -P)" || return 0  # swallow-ok: an unreadable own directory finds no scope library and the project paths refuse
+    own="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd -P)" || return 0
     for sc in "$own/../lib/himmel-scope.sh" "$own/../hooks/lib/himmel-scope.sh"; do
         [ -r "$sc" ] || continue
         command -p sh "$sc" primary-hooked "$HIMMEL_REPO" >/dev/null 2>&1 || return 0
@@ -85,8 +85,8 @@ _rs_hook_read() {
     local raw
     RS_HOOK_SID="" RS_HOOK_TR=""
     raw="$(head -c 65536)" || return 1
-    RS_HOOK_SID="$(printf '%s' "$raw" | HOME=/dev/null jq -r 'select(type == "object") | .session_id // empty' 2>/dev/null)"  # swallow-ok: an unparsable payload reads as no session id and the hook is a no-op
-    RS_HOOK_TR="$(printf '%s' "$raw" | HOME=/dev/null jq -r 'select(type == "object") | .transcript_path // empty | select(type == "string" and (contains("\n") | not))' 2>/dev/null)"  # swallow-ok: an unparsable or non-string path reads empty and refuses at adoption
+    RS_HOOK_SID="$(printf '%s' "$raw" | HOME=/dev/null jq -r 'select(type == "object") | .session_id // empty' 2>/dev/null)"
+    RS_HOOK_TR="$(printf '%s' "$raw" | HOME=/dev/null jq -r 'select(type == "object") | .transcript_path // empty | select(type == "string" and (contains("\n") | not))' 2>/dev/null)"
 }
 _rs_transcript_shape_ok() {
     case "$1" in /*) ;; *) return 1 ;; esac
