@@ -86,6 +86,23 @@ check_eq  "no cron row" 0 "$(rows)"
 cp "$src_scripts/luna/tmp-reap-cadence.sh" "$CLONE/scripts/luna/tmp-reap-cadence.sh"
 cp "$src_scripts/tmp-reap.sh" "$CLONE/scripts/tmp-reap.sh"
 
+echo "--only tmp_reap: a crontab write that is refused or gets no answer reads skipped"
+printf '0 3 * * * echo keep-me\n' > "$CSTATE/crontab"
+before="$(cksum < "$CSTATE/crontab")"
+for kind in refused unanswered; do
+    { printf '#!/bin/sh\n[ "$1" = -l ] && exec cat "%s"\n' "$CSTATE/crontab"
+      if [ "$kind" = refused ]; then echo 'echo "crontab: Operation not permitted" >&2; exit 1'; else echo 'exec sleep 30'; fi
+    } > "$TMP/crontab-$kind.sh"
+    chmod +x "$TMP/crontab-$kind.sh"
+    started=$SECONDS
+    TMP_REAP_CADENCE_CRONTAB="$TMP/crontab-$kind.sh" CRONTAB_WRITE_TIMEOUT=2 run --only tmp_reap
+    check_eq  "$kind: exit 0" 0 "$RC"
+    check_has "$kind: status row reads skipped with the reason" "tmp_reap *skipped .*refused or got no answer; the next update tries again" "$OUT"
+    check_eq  "$kind: crontab bytes unchanged" "$before" "$(cksum < "$CSTATE/crontab")"
+    if [ $((SECONDS - started)) -lt 25 ]; then assert_pass "$kind: the update ends on its own"; else assert_fail "$kind: the update took $((SECONDS - started))s"; fi
+done
+rm -f "$CSTATE/crontab"
+
 echo "--only tmp_reap: arms the hourly reaper row"
 run --only tmp_reap
 check_eq  "exit 0" 0 "$RC"
