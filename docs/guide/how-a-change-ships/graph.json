@@ -685,17 +685,17 @@
           "rows": [
             {
               "k": "reviewer",
-              "q": "Did you record reviews in this clone, and a required reviewer has not passed at this commit?",
+              "q": "Is a recorded finding still open, or do your own settings ask for a review and none is recorded for this commit?",
               "by": "the reviewer gate",
               "outcome": {
                 "kind": "refuse",
                 "text": "Refuse"
               },
-              "next": "Re-run the review, or fix its findings.",
+              "next": "Fix the finding, or run /pr-check on the branch. You can also merge it yourself at your Git host.",
               "source": {
                 "file": "scripts/lib/review-merge-gate.sh",
-                "line": 531,
-                "text": "a hard reviewer must pass at the head"
+                "line": 869,
+                "text": "HOLD: no finished /pr-check is recorded for commit"
               }
             },
             {
@@ -758,7 +758,7 @@
           "try": [
             {
               "hit": "reviewer",
-              "label": "a required reviewer has not passed"
+              "label": "your settings ask for a review and none is recorded"
             },
             {
               "hit": "threads",
