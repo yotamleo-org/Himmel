@@ -4,14 +4,14 @@ description: Sharpen the project domain model. Use when discussing codebase term
 ---
 
 > **Vendored, pinned to a commit.** Source: `mattpocock/skills`,
-> commit `49dd158d1076134a641b33efb035946536778336`, path
+> commit `558baad362af1352fb24c7998d758ba15ed8d581`, path
 > `skills/engineering/domain-modeling/` (`SKILL.md`, `GLOSSARY-FORMAT.md`),
-> fetched 2026-10-16. License: MIT, (c) 2026 Matt Pocock (`LICENSE` beside this file).
+> fetched 2027-01-02. License: MIT, (c) 2026 Matt Pocock (`LICENSE` beside this file).
 > **Deviations from upstream:** (1) output retargeted from a root `GLOSSARY.md` to
 > himmel's `docs/glossary.md`, in its own table format (one definition per term,
 > an alias points at the canonical term); (2) the multi-context `GLOSSARY-MAP.md`
 > structure and the ADR guidance are dropped (`ADR-FORMAT.md` is not vendored,
-> himmel keeps decision records in the state repo); the section "Qualify generic nouns" is taken from commit `688f28b1fffc493a91d0d92f4a41ec1a8a853194`; (3) frontmatter `description`
+> himmel keeps decision records in the state repo); (3) frontmatter `description`
 > trimmed to match; (4) this header. Re-sync by diffing against the pinned path.
 
 # Domain Modeling
