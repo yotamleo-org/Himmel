@@ -8,7 +8,6 @@ import { join, resolve } from "node:path";
 import { readOwed } from "../board";
 import { bucketOf } from "../roadmap";
 const KP = "HIMMEL";
-const PFX_H = "HIMMEL";
 
 const K = (n: number) => "HIMMEL-" + n;
 const ROUTE = resolve(import.meta.dir, "../../telegram/chief-route.ts");
