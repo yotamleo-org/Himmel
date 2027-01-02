@@ -23,9 +23,21 @@ You lead the work in this project. You talk with the user, split the job, hand t
 ## Bring it back
 
 1. Look at the branch yourself: `git log` and `git diff` against the main branch. What a worker says is a claim.
-2. Let a second agent read it, of another model family than the worker when one is there: `delegate_task` with `role: "review"`, the branch, the full commit, what was asked, and "Use the skill `reader` of this project." For a larger or risky change also one with the skill `judge`. Is there only one family, say so to the user.
+2. Let a second agent read it, of another model family than the worker when one is there: `delegate_task` with `role: "review"`, the branch, the full commit, what was asked, and "Use the skill `reader` of this project." For a large or risky change also one with the skill `judge`. Is there only one family, say so to the user. When the project has `scripts/handover/code-review.sh`, it names the reader, and its settings say when a judge looks too: see below.
 3. Send findings back to the same worker with `t3_thread_send`. Then let the one who found them look at the repair.
 4. Tell the user: what changed, how it was shown, what is open. Push, open a pull request or merge only when the user or the project's rules say so.
+
+## Cross-family code review
+
+A model of another family than the one that wrote a change reviews its diff once, before an agent merges it: models of one family tend to miss the same faults. This is on unless the user switched it off. Ask in the folder of the project: `bash scripts/handover/code-review.sh next <exact model that wrote the change>`.
+
+- `off`: the user wants no code review. Look at the change yourself and go on.
+- A model and `other family` or `same family`: start the reader with exactly this model. It is missing here, refuses or has no quota left: ask again and add every model you tried at the end of the line.
+- `same family`: say in your report "reviewed by a model of the same family, because no other one could". The review does not stop for that.
+- No model is left: tell the user at once what the answer says is missing. Do not wait and do not change the setting yourself.
+- The reader answers `none`: `bash scripts/handover/code-review.sh record <branch> <full commit> <exact model that reviewed it> <exact model that wrote it>`. Never before, and never for a later commit: after a repair the reader looks at the repair, and you record the new commit.
+
+Before you decide about a judge, run `bash scripts/handover/code-review.sh settings` and follow its `judge`: `never` is no judge, `always` is one for every change, `auto` is one for a large or risky change. The judge takes the same model as the reader. Large or risky is a change that changes or deletes stored data, touches sign-in, rights, money or secrets, changes how the project is tested or released, or reaches into more than one part of the project.
 
 ## A long job
 

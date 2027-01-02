@@ -18,9 +18,7 @@ new brief. A change of chief needs no message: the worker reports in its
 document, whoever reads it. Merge its PR yourself.
 
 The other way round, worker → chief is the worker's document, or the same script
-addressed to the chief's own session name. A worker with `HIMMEL_BUS_NAME` set also sends
-`JUDGE-REQUEST` over himmel-bus
-([`judge-request.md`](../worker-sections/judge-request.md)). `AskUserQuestion` reaches nobody on a file-inbox worker
+addressed to the chief's own session name. `AskUserQuestion` reaches nobody on a file-inbox worker
 while the operator is away; every such brief must say so and give the worker
 the chief's exact session name.
 

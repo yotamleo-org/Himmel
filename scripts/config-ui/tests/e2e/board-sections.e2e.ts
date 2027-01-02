@@ -30,8 +30,8 @@ const board = (...args: string[]) => execFileSync("node", [WRITER, "--doc", chie
 test("a section the chief writes shows on the open board within 7 s with no page load, and rm takes it off", async ({ page }) => {
   expect(aguiBuilt(), "agui-web/dist is not built: cd scripts/config-ui/agui-web && bun install && bun run build").toBe(true);
   h = await bootAgui("", { fleet: true });
-  let navigations = 0;
-  page.on("framenavigated", (f) => { if (f === page.mainFrame()) navigations++; });
+  let loads = 0;
+  page.on("load", () => { loads++; });
   await page.goto(h.url);
   await expect(page.locator(".bd-goalcell").first()).toBeVisible();
   await expect(page.locator(".bd-notes")).toHaveCount(0);
@@ -49,6 +49,6 @@ test("a section the chief writes shows on the open board within 7 s with no page
   await expect(page.locator(".bd-notes")).toHaveCount(0);
   await shot("board-sections-after-rm");
 
-  console.log(`framenavigated count: ${navigations}`);
-  expect(navigations).toBe(1);
+  console.log(`page loads: ${loads}`);
+  expect(loads).toBe(1);
 });

@@ -287,7 +287,7 @@ fi
 assert_rc "T16 unknown CANON_MODE — fail closed" 2 \
     "$(rc_of "$SANDBOX/mainrepo/src/foo.js" CANON_FORCE=does-not-exist)"
 
-if timeout --version 2>/dev/null | grep -qi coreutils; then
+if grep -qi coreutils < <(timeout --version 2>/dev/null); then
     WEDGE_BIN=$(mktemp -d)
     cat > "$WEDGE_BIN/python3" <<'EOF'
 #!/usr/bin/env bash
