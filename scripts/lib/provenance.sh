@@ -166,7 +166,8 @@ _prov_append() {
     if [ -s "$ledger" ] && [ -n "$(tail -c1 "$ledger")" ]; then
         ( umask 077; printf '\n' >> "$ledger" ) || return 1
     fi
-    if [ "${#row}" -lt "$_PROV_ONE_WRITE" ] && [ -w "$dir" ]; then
+    size=$(LC_ALL=C; printf '%s' "${#row}")
+    if [ "$size" -lt "$_PROV_ONE_WRITE" ] && [ -w "$dir" ]; then
         ( umask 077; printf '%s\n' "$row" >> "$ledger" ) || { _prov_err "cannot append to $ledger"; return 1; }
         return 0
     fi
