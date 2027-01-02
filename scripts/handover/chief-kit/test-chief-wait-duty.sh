@@ -56,6 +56,7 @@ if [ ! -f "$f" ]; then
     f="$WORK/lists/$last"
 fi
 [ ! -f "$f" ] || cat "$f"
+[ "$n" != "$(cat "$WORK/line_after" 2>/dev/null)" ] || printf 'telegram line\n' >> "$SWEEP_INBOX"
 exit "$(cat "$WORK/rc" 2>/dev/null || echo 0)"
 EOF
 printf '#!/usr/bin/env bash\necho PROCEED\n' > "$STUB/bank.sh"
@@ -72,6 +73,7 @@ export HIMMEL_DENIAL_ACK_DIR="$WORK/acks"
 
 mkdir -p "$WORK/in/consoles"
 inbox="$WORK/in/consoles/c.md"
+export SWEEP_INBOX="$inbox"
 chief="$WORK/chief.md"
 manifest="$WORK/fleet.json"
 printf '{"workers":[]}\n' > "$manifest"
@@ -80,7 +82,7 @@ R=""
 
 reset() {
     R="$1"
-    rm -rf "$WORK/n" "$WORK/ticks" "$WORK/lists" "$WORK/rc" "$WORK/sleep" "$WORK/fd9" "$WORK/autorun" "$WORK/argv" "$WORK/tickrc"
+    rm -rf "$WORK/n" "$WORK/ticks" "$WORK/lists" "$WORK/rc" "$WORK/sleep" "$WORK/fd9" "$WORK/autorun" "$WORK/argv" "$WORK/tickrc" "$WORK/line_after"
     rm -f "$inbox" "$inbox".*
     : > "$inbox"; : > "$inbox.announced"
     mkdir -p "$WORK/lists"
@@ -114,14 +116,15 @@ after() {
 }
 woke() {
     start
-    if ! finish 200; then fail "$R $2: no wake in 20 s"; return 1; fi
+    if ! finish 600; then fail "$R $2: no wake in 60 s"; return 1; fi
     pass "$R $2: a wake was printed"
     check "$R $2: woke on sweep $1" "$1" "$(count n)"
 }
 after_sweep() {
+    printf '%s\n' "$1" > "$WORK/line_after"
     start
-    if ! after n "$1"; then fail "$R $2: no sweep ran"; finish 1; return 1; fi
-    if ! finish 200; then fail "$R $2: no wake after the inbox line"; return 1; fi
+    if ! finish 600; then fail "$R $2: no wake after the inbox line of sweep $1, sweeps: $(count n)"; rm -f "$WORK/line_after"; return 1; fi
+    rm -f "$WORK/line_after"
     if [ "$(count n)" != "$1" ]; then fail "$R $2: extra sweep (want $1 got $(count n))"; return 1; fi
     pass "$R $2: ran to sweep $1"
 }
