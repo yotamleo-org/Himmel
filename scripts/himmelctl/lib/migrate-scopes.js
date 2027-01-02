@@ -195,8 +195,8 @@ async function defaultBranchProblems(ctx, need, primary, himmel) {
     return [...off, ...(why ? [why] : []), ...missingPlugins(doc, [...new Set([...ctx.floor, ...need.ids])])];
   }
   const out = [...off, ...await chainProblems(ctx, doc)];
-  for (const { name } of chainSpecs(ctx)) {
-    const script = `scripts/hooks/${name}.sh`;
+  const starter = JSON.parse(bashLibOut(ctx.root, 'wire-pretooluse-hooks.sh', ['--print-starter-files']));
+  for (const script of [...chainSpecs(ctx).map(({ name }) => `scripts/hooks/${name}.sh`), ...starter]) {
     if (!/^100(644|755) /.test(gitOut(primary, ['ls-tree', ref, '--', script]) || '')) out.push(`the committed tree lacks ${script}`);
   }
   for (const row of stationRows(ctx, primary, [ref]).filter((x) => x.where.startsWith(`${ref}:`))) {

@@ -41,6 +41,7 @@ import { t3File } from "./t3-tool-health";
 import { UnknownVersion } from "./status-model";
 import { keptStatus } from "./status-kept";
 import { createStatusReader, noPaths, operatorViewOn } from "./status-reader";
+import { readStartCauses } from "./start-causes";
 import { readStart } from "./status-start";
 import type { StatusModel } from "./status-types";
 import { toolHealthRunner } from "./tool-health-runner";
@@ -369,7 +370,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   const projectRoot = opts.projectRoot ?? process.cwd();
   const trackerRoot = opts.projectRoot ?? opts.root ?? process.cwd();
   const senv = () => settingsEnv(stationRoot(trackerRoot), env);
-  const FLEET_HEALTH: Record<string, () => unknown> = { "/api/machines": machinesReader(env, root, now), "/api/desk": () => readDesk(env, now()) };
+  const FLEET_HEALTH: Record<string, () => unknown> = { "/api/machines": machinesReader(env, root, now), "/api/desk": () => ({ ...readDesk(env, now()), causes: readStartCauses(env, now()) }) };
   const setupOpts = { env, home: env.HOME || homedir(), himmelRoot: root, projectRoot };
   const himmelctl = himmelctlBin(env);
   const stateDir = join(env.HOME || homedir(), ".himmel", "state", "config-ui");

@@ -99,7 +99,6 @@ fi
 [ -n "$out" ] || die "--out <dir> is required"
 mkdir -p "$out" || exit 2
 out="$(cd "$out" && pwd)"
-# prim-ok: a try-lock held for the whole run that refuses a second one; with_lock waits and wraps one command
 if mkdir "$out/.lock" 2>/dev/null && claim_file "$out/.lock/owner"; then
     trap 'rm -rf "$scratch" "$out/.lock"' EXIT
 else

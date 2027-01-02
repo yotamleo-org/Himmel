@@ -68,7 +68,7 @@ else
 fi
 [ -z "$list" ] || { filter=A renames=--no-renames; }
 
-W="$(mktemp -d "${TMPDIR:-.}/check-no-tmp-literal.XXXXXX")" || die "mktemp failed"  # prim-ok: runs alone, without scripts/lib
+W="$(mktemp -d "${TMPDIR:-.}/check-no-tmp-literal.XXXXXX")" || die "mktemp failed"
 trap 'rm -rf "$W"' EXIT
 
 git -c core.quotePath=false diff "${revs[@]}" "$renames" --name-only --diff-filter="$filter" -- scripts > "$W/names" || die "git diff failed"

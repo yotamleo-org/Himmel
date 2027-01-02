@@ -350,10 +350,7 @@ function bumpUpdated(content) {
   return lines.join("\n");
 }
 
-async function main() {
-  const args = parseArgs(process.argv.slice(2));
-  if (args.help) { process.stdout.write(USAGE + "\n"); return; }
-
+function checkStrayTestHooks() {
   if (process.env.GROW_FEED_LOG_TEST_HOOKS !== "1") {
     const stray = ["GROW_FEED_LOG_TODAY", "GROW_FEED_LOG_TMP_SUFFIX", "GROW_FEED_LOG_SIMULATE_LOST_WRITE", "GROW_FEED_LOG_BEFORE_RENAME_APPEND_FILE"]
       .filter((k) => process.env[k] !== undefined);
@@ -361,7 +358,9 @@ async function main() {
       die(2, `test-only env hooks set without GROW_FEED_LOG_TEST_HOOKS=1: ${stray.join(", ")} — refusing a real write with test instrumentation active.`);
     }
   }
+}
 
+function validateArgs(args) {
   args.msgId = requireNonBlank(args.msgId, 1, `--msg-id required.\n${USAGE}`);
   if (!/^[A-Za-z0-9._:-]+$/.test(args.msgId)) {
     die(1, `--msg-id may only contain [A-Za-z0-9._:-] (it is the idempotency key embedded in a whitespace-delimited provenance field; whitespace or markup characters would make that field ambiguous).\n${USAGE}`);
@@ -393,26 +392,34 @@ async function main() {
   }
 
   args.sender = requireNonBlank(args.sender, 2, "refusing to write without --sender (access-gating delegated to telegram:access).");
+  return productName;
+}
 
-  let noteText = "";
+function readNoteText(args) {
   if (args.mode === "feed" && args.noteFile !== undefined) {
     args.noteFile = requireNonBlank(args.noteFile, 1, `--note-file requires a non-blank value.\n${USAGE}`);
     try {
-      noteText = readFileSync(args.noteFile, "utf8");
+      return readFileSync(args.noteFile, "utf8");
     } catch (e) {
       die(e.code === "ENOENT" ? 1 : 2, `--note-file unreadable: ${args.noteFile} (${e.code || e.message})`);
     }
   }
-  let bodyText = "";
+  return "";
+}
+
+function readBodyText(args) {
   if (args.mode === "product") {
     try {
-      bodyText = readFileSync(args.bodyFile, "utf8");
+      return readFileSync(args.bodyFile, "utf8");
     } catch (e) {
       die(e.code === "ENOENT" ? 1 : 2, `--body-file unreadable: ${args.bodyFile} (${e.code || e.message})`);
     }
   }
+  return "";
+}
 
-  const vault = resolveVault(args.vault);
+function resolveTargetFile(vaultArg) {
+  const vault = resolveVault(vaultArg);
   const target = resolve(vault, TARGET_REL);
 
   assertContained(vault, target);
@@ -430,6 +437,72 @@ async function main() {
   assertContained(realVault, realTarget, "symlink escape");
 
   process.stderr.write(`grow-feed-log: target vault=${vault} file=${target}\n`);
+  return realTarget;
+}
+
+function buildFeedInsert(lines, args, productName, noteText, prov) {
+  const table = findLogTable(lines);
+  if (!table) die(2, `no ## Log table found in ${TARGET_REL}`);
+
+  let nutrients = sanitizeCell(args.dose || "");
+  if (productName) {
+    const link = `[[#${productName}]]`;
+    nutrients = nutrients ? `${nutrients} ${link}` : link;
+  }
+
+  const noteParts = [];
+  const ecSan = sanitizeCell(args.ec || "");
+  if (ecSan) noteParts.push(`EC ${ecSan}`);
+  if (noteText.trim()) noteParts.push(sanitizeCell(noteText));
+  const notePrefix = noteParts.join(" — ");
+  const ecNotes = notePrefix ? `${notePrefix} ${prov}` : prov;
+
+  const row = `| ${sanitizeCell(args.date)} | ${sanitizeCell(args.vessel)} | ${sanitizeCell(args.water || "")} | ${nutrients} | ${ecNotes} |`;
+  return { insertLines: [row + crlfOf(lines)], anchorIdx: table.tableEnd, kind: "feed row" };
+}
+
+function buildProductInsert(lines, productName, bodyText, prov) {
+  const block = findProductsBlock(lines);
+  if (!block) die(2, `no ## Products section found in ${TARGET_REL}`);
+
+  const prevBlank = block.blockEnd > 0 && stripCR(lines[block.blockEnd - 1]).trim() === "";
+  const bodyLines = neutralizeHeadings(neutralizeComments(bodyText).replace(/\r\n/g, "\n")).split("\n");
+  while (bodyLines.length && bodyLines[bodyLines.length - 1].trim() === "") bodyLines.pop();
+
+  const section = [];
+  if (!prevBlank) section.push("");
+  section.push(`### ${productName}`);
+  section.push("");
+  section.push(prov);
+  section.push(...bodyLines);
+  section.push("");
+
+  const crlf = crlfOf(lines);
+  return { insertLines: section.map((l) => l + crlf), anchorIdx: block.blockEnd, kind: "product section" };
+}
+
+function tryWriteAtomic(realTarget, newContent, content, attempt, maxAttempts) {
+  try {
+    writeAtomic(realTarget, newContent, content);
+    return true;
+  } catch (e) {
+    if (e.code === "ESTALE" && attempt < maxAttempts) return false;
+    if (e.code === "ESTALE") {
+      die(2, `lost a concurrent-write race: ${TARGET_REL} changed before the atomic replace after ${maxAttempts} attempts — no stale snapshot was written; re-run to retry.`);
+    }
+    die(2, `failed to write ${TARGET_REL}: ${e.code || e.message}`);
+  }
+}
+
+async function main() {
+  const args = parseArgs(process.argv.slice(2));
+  if (args.help) { process.stdout.write(USAGE + "\n"); return; }
+
+  checkStrayTestHooks();
+  const productName = validateArgs(args);
+  const noteText = readNoteText(args);
+  const bodyText = readBodyText(args);
+  const realTarget = resolveTargetFile(args.vault);
 
   const prov = `<!-- tg:${args.msgId} ${args.mode} from:${sanitizeCell(args.sender)} at:${sanitizeCell(args.ts || "")} -->`;
   const msgKeyDisplay = `tg:${args.msgId}`;
@@ -461,52 +534,9 @@ async function main() {
       die(2, `product not found in ## Products: ### ${productName} (run --mode product first)`);
     }
 
-    const crlf = crlfOf(lines);
-    let insertLines;
-    let anchorIdx;
-    let kind;
-
-    if (args.mode === "feed") {
-      const table = findLogTable(lines);
-      if (!table) die(2, `no ## Log table found in ${TARGET_REL}`);
-
-      let nutrients = sanitizeCell(args.dose || "");
-      if (productName) {
-        const link = `[[#${productName}]]`;
-        nutrients = nutrients ? `${nutrients} ${link}` : link;
-      }
-
-      const noteParts = [];
-      const ecSan = sanitizeCell(args.ec || "");
-      if (ecSan) noteParts.push(`EC ${ecSan}`);
-      if (noteText.trim()) noteParts.push(sanitizeCell(noteText));
-      const notePrefix = noteParts.join(" — ");
-      const ecNotes = notePrefix ? `${notePrefix} ${prov}` : prov;
-
-      const row = `| ${sanitizeCell(args.date)} | ${sanitizeCell(args.vessel)} | ${sanitizeCell(args.water || "")} | ${nutrients} | ${ecNotes} |`;
-      insertLines = [row + crlf];
-      anchorIdx = table.tableEnd;
-      kind = "feed row";
-    } else {
-      const block = findProductsBlock(lines);
-      if (!block) die(2, `no ## Products section found in ${TARGET_REL}`);
-
-      const prevBlank = block.blockEnd > 0 && stripCR(lines[block.blockEnd - 1]).trim() === "";
-      const bodyLines = neutralizeHeadings(neutralizeComments(bodyText).replace(/\r\n/g, "\n")).split("\n");
-      while (bodyLines.length && bodyLines[bodyLines.length - 1].trim() === "") bodyLines.pop();
-
-      const section = [];
-      if (!prevBlank) section.push("");
-      section.push(`### ${productName}`);
-      section.push("");
-      section.push(prov);
-      section.push(...bodyLines);
-      section.push("");
-
-      insertLines = section.map((l) => l + crlf);
-      anchorIdx = block.blockEnd;
-      kind = "product section";
-    }
+    const { insertLines, anchorIdx, kind } = args.mode === "feed"
+      ? buildFeedInsert(lines, args, productName, noteText, prov)
+      : buildProductInsert(lines, productName, bodyText, prov);
 
     if (args.dryRun) {
       process.stdout.write(insertLines.map(stripCR).join("\n") + "\n");
@@ -517,15 +547,7 @@ async function main() {
     const newLines = lines.slice(0, anchorIdx).concat(insertLines, lines.slice(anchorIdx));
     const newContent = bumpUpdated(newLines.join("\n"));
 
-    try {
-      writeAtomic(realTarget, newContent, content);
-    } catch (e) {
-      if (e.code === "ESTALE" && attempt < MAX_ATTEMPTS) continue;
-      if (e.code === "ESTALE") {
-        die(2, `lost a concurrent-write race: ${TARGET_REL} changed before the atomic replace after ${MAX_ATTEMPTS} attempts — no stale snapshot was written; re-run to retry.`);
-      }
-      die(2, `failed to write ${TARGET_REL}: ${e.code || e.message}`);
-    }
+    if (!tryWriteAtomic(realTarget, newContent, content, attempt, MAX_ATTEMPTS)) continue;
 
     if (simulatedLossRemaining > 0) {
       simulatedLossRemaining--;

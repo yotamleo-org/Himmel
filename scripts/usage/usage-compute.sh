@@ -128,7 +128,6 @@ if [ "$PRINT" != 1 ]; then
   recover_compaction
   LOCK="$CD/.lock"; n=0
   tries=600
-  # prim-ok: readers share this directory lock and PID claim; preserve the 300-second deadline.
   until mkdir "$LOCK" 2>/dev/null && ( set -C; : > "$LOCK/pid" ) 2>/dev/null; do
     n=$((n + 1))
     if [ "$n" -ge "$tries" ]; then
@@ -146,7 +145,6 @@ if [ "$PRINT" != 1 ]; then
   if command -v flock >/dev/null 2>&1; then
     COLLECT_LOCK="$CF.collect.lock"
     exec 9>>"$COLLECT_LOCK" || die "cannot open $COLLECT_LOCK"
-    # prim-ok: shares the kernel collect lock the ledger archive engine takes; prim.sh has no fd-held primitive.
     flock -w 300 9 || die "store collect lock busy: $COLLECT_LOCK"
   fi
 fi

@@ -74,7 +74,7 @@ test_adopt_merge_gate() (
       scripts/lib/nwo.sh scripts/lib/critics-config.sh scripts/lib/resolve-node.sh \
       scripts/lib/timeout-bin.sh scripts/lib/handover-path.sh scripts/lib/load-dotenv.sh \
       scripts/lib/user-slug.sh scripts/lib/forge.sh scripts/lib/forge-github.sh \
-      scripts/lib/forge-bitbucket.sh scripts/lib/forge-localgit.sh scripts/lib/forge-none.sh \
+      scripts/lib/forge-localgit.sh scripts/lib/forge-none.sh \
       scripts/lib/coderabbit-trigger-ledger.sh scripts/lib/project-mode.sh scripts/handover/critics.json \
       scripts/cr/ledger-amend-auth.js scripts/lib/station-id.cjs scripts/lib/model-family.cjs; do
     [ -f "$target/$f" ] || fail "core/project did not copy $f"

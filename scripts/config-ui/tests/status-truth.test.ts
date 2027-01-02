@@ -93,10 +93,16 @@ test("failing checks and conflicts come from GitHub, not from the worker records
 });
 
 test("14822: the answers of a gate count for the shown project only, with the middle time and what nine of ten stay under", () => {
-  const db = facts().db!, answer = (gate: string, seconds: number, failed = false, repo = "example/repo") => ({ gate, repo, failed, seconds });
+  const db = facts().db!, answer = (gate: string, seconds: number | null, failed = false, repo: string | null = "example/repo", hours = 1, cause?: string) => ({ gate, repo, failed, seconds, at: NOW - hours * 3_600_000, ...(cause ? { cause } : {}) });
   db.gates = [answer("small", 30), answer("small", 10, true), answer("small", 20), answer("proof", 200), answer("small", 999, true, "other/repo")];
-  expect(build({ db }).gateRuns).toEqual({ small: { runs: 3, failed: 1, middle: 20, within: 30 }, proof: { runs: 1, failed: 0, middle: 200, within: 200 } });
-  expect(build({ db, slug: null }).gateRuns).toEqual({});
+  const since = new Date(NOW - 3_600_000).toISOString(), small = { runs: 3, failed: 1, middle: 20, within: 30, since }, proof = { runs: 1, failed: 0, middle: 200, within: 200, since };
+  expect(build({ db }).gateRuns).toEqual({ day: { small, proof }, week: { small, proof } });
+  expect(build({ db, slug: null }).gateRuns).toEqual({ day: {}, week: {} });
+  db.gates = [answer("small", 10, true, undefined, 2, "text"), answer("small", 50, true, undefined, 30, "lint"), answer("small", 70, false, undefined, 167.5)];
+  const turns = [answer("judge", 9, true, null, 100), answer("merge", null, true, undefined, 3, "conflict")], runs = build({ db, turns }).gateRuns!;
+  expect(runs.day).toEqual({ small: { runs: 1, failed: 1, middle: 10, within: 10, causes: { text: 1 } }, merge: { runs: 1, failed: 1, middle: null, within: null, since: new Date(NOW - 3 * 3_600_000).toISOString(), causes: { conflict: 1 } } });
+  expect(runs.week).toMatchObject({ small: { runs: 3, failed: 2, middle: 50, causes: { text: 1, lint: 1 } }, judge: { runs: 1, failed: 1 } });
+  expect([runs.week.small.since, runs.reading, build({ db, turns: null }).gateRuns!.reading]).toEqual([undefined, undefined, true]);
 });
 
 test("without an answer from GitHub a pull request is not known, never waiting for review, and nothing found is no zero", () => {
