@@ -73,6 +73,7 @@ sr_apply() {
             echo 'n-hook.sh|called only from install.sh' >> "$a/scripts/testing/unwired-hooks-allowlist.txt" ;;
         clean-a) mkdir -p "$a/docs" && echo a > "$a/docs/a.txt" ;;
         clean-b) mkdir -p "$a/docs" && echo b > "$a/docs/b.txt" ;;
+        reads)   printf '#!/usr/bin/env bash\ncontent=$(cat "$1")\necho "$content"\n' > "$a/scripts/reads-named-file.sh" ;;
         lint)    printf '#!/usr/bin/env bash\nfor f in $(ls); do echo "$f"; done\n' > "$a/scripts/bad-lint.sh" ;;
         ledgers) mkdir -p "$a/docs" && : > "$a/docs/.fail-ledgers" ;;
         conflict-x) mkdir -p "$a/docs" && echo x > "$a/docs/c.txt" ;;
@@ -183,6 +184,7 @@ MERGE_STATIC_RECHECK=0 SR_SIB=wire SR_PR=allow sr_run 0 "R4: MERGE_STATIC_RECHEC
 SR_SIB=conflict-x SR_PR=conflict-y sr_run 0 "R5: a conflicting pair defers, not refused here"
 assert_audit_has "R5: audited as skipped on a conflict" "STATIC-RECHECK skipped reason=conflict"
 
+SR_SIB=none SR_PR=reads sr_run 0 "R6: a script that reads the file its caller names merges"
 SR_SIB=none SR_PR=ledgers sr_run 24 "R6b: a ledgers-registry failure → exit 24"
 assert_err_has "R6b: stderr names the ledgers check" "test-ledgers-registry"
 if [ -n "$SR_SC_VER" ]; then

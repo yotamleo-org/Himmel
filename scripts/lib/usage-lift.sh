@@ -152,7 +152,7 @@ _usage_lift_cmd() {
       echo "usage-lift: set until $until ($resets)"
       ;;
     show)
-      if [ -f "$f" ]; then cat "$f"; echo; else echo "usage-lift: none"; fi
+      if [ -f "$f" ]; then cat "$f"; echo; else echo "usage-lift: none"; fi # read-sink-ok: show prints the operator's own lift file
       if usage_lift_valid "${2:-}"; then
         if [ "$USAGE_LIFT_FOLLOWED" = true ]; then
           acct=$(jq -r '.account' "$f" 2>/dev/null)
