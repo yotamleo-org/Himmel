@@ -529,6 +529,14 @@ printf 'planted-computer-key' >"$TMP/p7-creds/JIRA_API_TOKEN"
 p7() { ( cd "$PREPO" && unset JIRA_BASE_URL JIRA_API_TOKEN HIMMEL_PROFILE && export CREDENTIALS_DIRECTORY="$TMP/p7-creds" HIMMEL_CONFIG_DIR="$TMP/p-config" && { [ -z "$1" ] || export JIRA_API_TOKEN="$1"; } && load_dotenv JIRA_BASE_URL JIRA_API_TOKEN 2>/dev/null; printf '%s|%s' "${JIRA_BASE_URL:-<unset>}" "${JIRA_API_TOKEN:-<unset>}" ); }
 assert_eq "P7 a project names its own Jira, and the key of the computer is not loaded beside it" "https://project.example.invalid|<unset>" "$(p7 '')"
 assert_eq "P7 a project file cannot choose the destination of a key that is there" "<unset>|planted-shell-key" "$(p7 planted-shell-key)"
+rm -f "$PCONF"
+cat >"$TMP/p7-change.sh" <<'CHANGE'
+eval "$(declare -f _himmel_config_layers | sed '1s/.*/p7_layers ()/')"
+_himmel_config_layers() { printf 'JIRA_BASE_URL=https://project.example.invalid\n' >"$PCONF"; p7_layers "$@"; }
+CHANGE
+# shellcheck source=/dev/null
+got=$( . "$TMP/p7-change.sh"; p7 '' )
+assert_eq "P7 a project file that changes while it is read does not get the key either" "<unset>|planted-computer-key" "$got"
 
 rm -f "$PCONF"
 mkdir -p "$PCONF"

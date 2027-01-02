@@ -81,7 +81,7 @@ _load_dotenv_conf_only() {
         unset "$_lc_key" 2>/dev/null || true
         [ "$(_himmel_key_class "$_lc_key")" != policy ] || _lc_pol[${#_lc_pol[@]}]="$_lc_key"
     done
-    local _ld_pending=("$@")
+    local _ld_pending=("$@") _ld_station_jira=0
     _himmel_own_jira || return 0
     if ! _lc_found=$(_himmel_config_layers "${_ld_pending[@]}"); then
         printf 'himmel: ~/.himmel/config.json is unreadable; its policy keys stay unset\n' >&2
@@ -114,6 +114,7 @@ _load_dotenv_layers() {
         fi
     done
     [ "${#_ld_pending[@]}" -gt 0 ] || return 0
+    local _ld_station_jira=0
     _himmel_own_jira || return 0
 
     if declare -F _himmel_config_layers >/dev/null 2>&1; then
@@ -402,7 +403,10 @@ _himmel_own_jira() {
             [ -z "$(_load_dotenv_trim "${_oj_line#*=}")" ] || _oj_own=1
         done < <(_load_dotenv_extract "$_oj_file" JIRA_BASE_URL JIRA_EMAIL)
     done
-    [ "$_oj_own" = 1 ] || return 0
+    if [ "$_oj_own" = 0 ]; then
+        _ld_station_jira=1
+        return 0
+    fi
     for _oj_key in "${_ld_pending[@]}"; do
         case "$_oj_key" in
             JIRA_API_TOKEN|CONFLUENCE_API_TOKEN)
@@ -535,6 +539,7 @@ _himmel_config_layers() {
             config)
                 ! _himmel_env_only_key "$_hc_key" || continue
                 _hc_cfg[${#_hc_cfg[@]}]="$_hc_key"
+                case "${_ld_station_jira:-0}$_hc_key" in 1JIRA_BASE_URL|1JIRA_EMAIL) continue ;; esac
                 if _himmel_project_scope "$_hc_key"; then
                     _hc_proj[${#_hc_proj[@]}]="$_hc_key"
                 fi
