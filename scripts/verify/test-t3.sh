@@ -305,6 +305,10 @@ done
 for p in .cache/pre-commit/db.db .codex/installation_id .codex/logs_2.sqlite-wal .codex/.tmp/plugins.sync.lock .codex/skills/.system/imagegen/SKILL.md .codex/tmp/arg0-x .local/state/gh/device-id; do
     printf 'f\t644\t1\t/home/h/%s\t\n' "$p" >>"$INV3/inv-uninstalled/home.meta"
 done
+session=claude-1001/-home-h-himmel/00c680ee-9e2f-46d4-b850-536e6b8f0292
+for p in claude-1001/-home-h-himmel "$session" "$session/started"; do
+    printf 'd\t700\t0\t/t''mp/%s\t\n' "$p" >>"$INV3/inv-uninstalled/tmp.meta"
+done
 for p in claude-host-1001 claude-host-1001/command-ca-0a1b.d claude-host-1001/command-ca-0a1b.d/002c0b4f.0 claude-host-1001/command-ca-0a1b.pem claude-host-1001/command-git-0a1b.gitconfig; do
     printf 'f\t644\t1\t/t''mp/%s\t\n' "$p" >>"$INV3/inv-uninstalled/tmp.meta"
 done
@@ -313,12 +317,20 @@ printf 'def  /etc/cups/subscriptions.conf\nabc  /etc/cups/subscriptions.conf.O\n
 check "inventory verdict: what other programs write during the run is allowed" inlib 'o="$(inv_offenders "$1")" && [ -z "$o" ]' "$INV3"
 planted=(.codex/config.toml .codex/hooks.json .codex/skills/himmel-planted .cache/pre-commit/himmel-planted .local/state/gh/himmel-planted .npm/himmel-planted)
 for p in "${planted[@]}"; do printf 'f\t644\t1\t/home/h/%s\t\n' "$p" >>"$INV3/inv-uninstalled/home.meta"; done
-printf 'f\t644\t1\t/t''mp/claude-host-1001/himmel-planted\t\n' >>"$INV3/inv-uninstalled/tmp.meta"
+planted_tmp=(claude-host-1001/himmel-planted claude-1001/-home-h-himmel/himmel-planted "$session/himmel-planted" "$session/started/himmel-planted")
+for p in "${planted_tmp[@]}"; do printf 'f\t644\t1\t/t''mp/%s\t\n' "$p" >>"$INV3/inv-uninstalled/tmp.meta"; done
 printf 'abc  /etc/himmel-planted\n' >>"$INV3/inv-uninstalled/etc.sha"
-for p in "${planted[@]/#//home/h/}" "$TP/claude-host-1001/himmel-planted" /etc/himmel-planted; do
+for p in "${planted[@]/#//home/h/}" "${planted_tmp[@]/#/$TP/}" /etc/himmel-planted; do
     check "inventory verdict: a planted $p is reported beside the allowed paths" inlib 'grep -q -F -- "$2" <<<"$(inv_offenders "$1")"' "$INV3" "$p"
 done
 check "inventory verdict: an emptied /etc allow list allows no /etc path" inlib 'INV_ALLOW_ETC=(); INV_ALLOW="$(inv_allow_default)"; o="$(inv_offenders "$1")"; grep -q -F /etc/himmel-planted <<<"$o" && grep -q -F /etc/cups/subscriptions.conf <<<"$o"' "$INV3"
+for p in claude-1001/-home-h-himmel "$session" "$session/started"; do
+    for kind in f l; do
+        mk_inv3
+        printf '%s\t700\t0\t/t''mp/%s\t\n' "$kind" "$p" >>"$INV3/inv-uninstalled/tmp.meta"
+        check "inventory verdict: a $kind entry named like the session folder $p is an offender" inlib 'grep -q -F -x -- "$2" <<<"$(inv_offenders "$1")"' "$INV3" "$TP/$p"
+    done
+done
 
 mk_inv3
 printf 'abc  /etc/cups/subscriptions.conf\n' >"$INV3/inv-vanilla/etc.sha"
