@@ -8,15 +8,6 @@ if [ -z "$TITLE" ]; then
     echo "Usage: check-pr-title.sh <title>" >&2
     exit 2
 fi
-case "$TITLE" in
-    \#*)
-        echo "check-pr-title: title must not be comment-only (a leading '#' is" >&2
-        echo "stripped as a comment by check-commit-msg.sh, so it would pass" >&2
-        echo "there with nothing left to validate)" >&2
-        exit 1
-        ;;
-esac
-
 if grep -Eq '^Revert ".+"$' <<< "$TITLE"; then
     exit 0
 fi
@@ -39,7 +30,7 @@ TMP="$(mktemp "${TMPDIR:-/tmp}/check-pr-title.XXXXXX")" || { echo "check-pr-titl
 trap 'rm -f "$TMP"' EXIT
 printf '%s\n' "$TITLE" > "$TMP"
 
-if ! OUT=$(bash "$CHECK_MSG" ${ticket_args[@]+"${ticket_args[@]}"} "$TMP" 2>&1); then
+if ! OUT=$(bash "$CHECK_MSG" --pull-request ${ticket_args[@]+"${ticket_args[@]}"} "$TMP" 2>&1); then
     echo "check-pr-title: PR title fails the conventional-commit + ticket gate:" >&2
     printf '%s\n' "$OUT" >&2
     echo "  Got title: ${TITLE}" >&2
