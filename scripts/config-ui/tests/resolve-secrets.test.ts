@@ -16,7 +16,7 @@ function hangable(k: ReturnType<typeof stubKeyring>) {
   const bin = join(dir, "kbin");
   const delayed = (tool: string, only = "true") => {
     const file = join(bin, tool);
-    writeFileSync(file, readFileSync(file, "utf8").replace("\n", `\nif ${only}; then\n[ -e "$KSTUB_STORE.hang" ] && exec sleep 30\nif [ -e "$KSTUB_STORE.slow" ]; then s="$(cat "$KSTUB_STORE.slow")"; rm -f "$KSTUB_STORE.slow"; sleep "\${s:-2}"; fi\nfi\n`));
+    writeFileSync(file, readFileSync(file, "utf8").replace("\n", `\nif ${only}; then\n[ -e "$KSTUB_STORE.hang" ] && exec sleep 30\nif mv "$KSTUB_STORE.slow" "$KSTUB_STORE.slow.$$" 2>/dev/null; then s="$(cat "$KSTUB_STORE.slow.$$")"; sleep "\${s:-2}"; fi\nfi\n`));
   };
   delayed("secret-tool");
   if (process.platform === "darwin") delayed("security", '[ "$1" = find-generic-password ]');
