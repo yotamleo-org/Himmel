@@ -137,7 +137,14 @@ def swap(self, fd, old, new):
     move(self, fd, old, new)
 
 
-real_git = own.git
+real_git, real_tree = own.git, own.check_tree
+
+
+def swap_tree(tree, top, begun):
+    real_tree(tree, top, begun)
+    if sys._getframe(1).f_code.co_name == 'remove_tree':
+        os.rename(tree, tree + '-mine')
+        os.symlink(os.environ['ELSEWHERE'], tree)
 
 
 def cut_git(where, *args):
@@ -156,6 +163,8 @@ if fault.startswith('git-'):
     own.git = cut_git
 elif fault in ('stop', 'fail'):
     os.unlink = fail_unlink
+elif fault == 'swap-tree':
+    own.check_tree = swap_tree
 elif fault == 'swap':
     own.Folder.move = swap
 elif fault == 'blind':
@@ -170,7 +179,13 @@ for how in stop fail; do
 done
 as "$ME" new cut; expect "no new folder while a removal is unfinished" test "$RC" = 2 -a ! -e "$S/cut"
 as thread:test:other-02 "done" cut; expect "another session cannot finish it" refused "$S/cut.going/z-last" "another session made it"
+as thread:test:other-02 new cut.going/theirs; expect "nobody makes a folder in the rest of a removal" test "$RC" = 2 -a ! -e "$S/cut.going/theirs"
+as thread:test:other-02 new theirs; mv "$S/theirs" "$S/cut.going/theirs"
+as "$ME" "done" cut; expect "a folder of another session in the rest keeps it" refused "$S/cut.going/theirs" "another session made"
+mv "$S/cut.going/theirs" "$S/theirs"
 as "$ME" "done" cut; expect "the same command finishes it" removed "$S/cut"
+mkdir "$S/empty.going"
+as "$ME" "done" empty; expect "an empty rest without a record stays" refused "$S/empty.going" "nobody is on record"
 for how in git-stop git-fail; do
     new "$how"
     git -C "$T/main" worktree add -q --detach "$S/$how/wt" main 2>/dev/null || die "worktree $how"
@@ -180,12 +195,23 @@ for how in git-stop git-fail; do
         echo new > "$S/$how/wt/late.txt"
         as "$ME" "done" "$how"; expect "a file written into it afterwards keeps it" refused "$S/$how/wt/late.txt" "has uncommitted work"
         rm "$S/$how/wt/late.txt"
-        echo own.env >> "$T/main/.git/info/exclude"; echo new > "$S/$how/wt/own.env"
+        mkdir -p "$T/main/.git/info"; echo own.env >> "$T/main/.git/info/exclude"; echo new > "$S/$how/wt/own.env"
         as "$ME" "done" "$how"; expect "an ignored file written into it afterwards keeps it" refused "$S/$how/wt/own.env" "first: own.env"
         rm "$S/$how/wt/own.env"
     fi
     as "$ME" "done" "$how"; expect "the same command finishes it ($how)" removed "$S/$how"
 done
+
+new pair
+{ git -C "$T/main" worktree add -q --detach "$S/pair/wt" main 2>/dev/null && git -C "$T/main" worktree add -q --detach "$T/elsewhere" main 2>/dev/null; } || die "worktree pair"
+ADMIN="$(git -C "$S/pair/wt" rev-parse --absolute-git-dir)"
+for row in "thread thread:test:other-02" "session claude 00000000-other"; do
+    echo "$row" > "$ADMIN/himmel-owner"
+    as "$ME" "done" pair; expect "a worktree of another session: $row" refused "$S/pair/wt" "another session made the worktree"
+done
+rm "$ADMIN/himmel-owner"
+ELSEWHERE="$T/elsewhere" fault swap-tree pair
+expect "a worktree exchanged for a link after its check" test "$RC" = 2 -a -e "$T/elsewhere/code.txt" -a -e "$S/pair/wt-mine/code.txt"
 
 new thread
 threads() {
