@@ -1375,7 +1375,7 @@ worktree: $SB/proj
 crystallized: false
 duration_minutes: 12
 ## Lessons
-fine %00 and \\ud83d\\ude00 and \\000/x
+open/%00 and open/\\ud83d\\ude00 and open/\\000
 EOF
 talk="$(printf '## Summary\n\nThe filter writes (folder left out).\n')"
 if [ "$(printf '%s\n' "$talk" | filtered note)" = "$talk" ]; then
