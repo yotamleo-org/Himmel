@@ -3,7 +3,7 @@ import { previewStep, runStep } from "./settings.js";
 
 const RUNS_EVERY_MS = 700;
 
-export function lunaPage({ get, post, paint, every = RUNS_EVERY_MS }) {
+export function lunaPage({ get, post, paint, focus = () => {}, every = RUNS_EVERY_MS }) {
   let project = null, data = null, c = null, status = {}, asked = 0;
 
   async function read(at) {
@@ -67,7 +67,7 @@ export function lunaPage({ get, post, paint, every = RUNS_EVERY_MS }) {
       if (input.id === "luna-dir") void take(c.dir.trim());
       else paint();
       const { id, name, value } = input;
-      document.querySelector(id ? `#${id}` : `input[name="${name}"][value="${CSS.escape(value)}"]`)?.focus({ preventScroll: true });
+      focus(id ? `#${id}` : `input[name="${name}"][value=${JSON.stringify(value)}]`);
       return true;
     },
     flip(id, value) {
@@ -77,7 +77,7 @@ export function lunaPage({ get, post, paint, every = RUNS_EVERY_MS }) {
     },
     click(button, section) {
       const { luna, lunaAt, lunaDir, power } = button.dataset;
-      if (power && this.flip(section ?? "luna", power)) { document.querySelector(`[data-power="${power}"]`)?.focus(); return true; }
+      if (power && this.flip(section ?? "luna", power)) { focus(`[data-power="${power}"]`); return true; }
       if (!c || status.state === "saving" || !(luna || lunaAt || lunaDir)) return false;
       if (luna === "save") void save();
       else if (luna === "discard") { c = lunaChoice(data); status = {}; paint(); }
