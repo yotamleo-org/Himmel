@@ -2,7 +2,7 @@
 # scripts/handover/merge-fork-pr.sh - the chief's one way to merge a PR on a
 # himmel adapter (a fork we own, scripts/guardrails/himmel-adapters.json).
 # Platform guard: POSIX bash 3.2+, same as go.sh.
-# Exit: 0 merged, 1 go-gate, 2 usage, 3 worker or relay, 6 repo not allowed, 7 PR state or merge, 8 no reader and judge lines.
+# Exit: 0 merged, 1 go-gate, 2 usage, 3 worker or relay, 6 repo not allowed, 7 PR state or merge, 8 no reader and judge lines, or a NO-GO at the head.
 set -u
 case "${BASH_SOURCE[0]}" in */*) _ah_d="${BASH_SOURCE[0]%/*}" ;; *) _ah_d=. ;; esac
 . "$_ah_d/../cr/anchor-handoff.sh" || exit 2
@@ -31,7 +31,7 @@ The chief writes <file> after the reader and the judge both answered "none" at t
 stays 0 when it cannot.
 Exit: 0 merged; 1 go-gate.sh unavailable; 2 usage; 3 chief worker or relay;
 6 repo not an allowlisted adapter; 7 PR not open, clean and resolved at that head, or the
-merge failed; 8 the lines are missing, say something else, or name another head.
+merge failed; 8 the lines are missing, say something else, or name another head, or a judge's NO-GO stands at it.
 EOF
   exit 2 ;;
 esac
@@ -58,7 +58,9 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=scripts/lib/go-gate.sh
 # shellcheck disable=SC1091
 if ! . "$HERE/../lib/go-gate.sh" 2>/dev/null || ! declare -F chief_worker >/dev/null 2>&1 \
-        || ! declare -F go_adapter_entry >/dev/null 2>&1 || ! declare -F go_fork_ready >/dev/null 2>&1; then
+        || ! declare -F go_adapter_entry >/dev/null 2>&1 || ! declare -F go_fork_ready >/dev/null 2>&1 \
+        || ! declare -F go_resolve_root >/dev/null 2>&1 || ! declare -F go_verdict_scope >/dev/null 2>&1 \
+        || ! declare -F go_nogo_records >/dev/null 2>&1; then
     echo "merge-fork-pr: cannot load scripts/lib/go-gate.sh - refusing" >&2
     exit 1
 fi
@@ -91,6 +93,23 @@ LC_ALL=C awk -v top="$NWO $PR $SHA" '
     echo "merge-fork-pr: refusing $NWO PR #$PR at $SHA - $LINES_FILE must hold exactly three lines, written by the chief after both answered at this head: '$NWO $PR $SHA', 'reader <model>: none', 'judge <model>: none'. Nothing merged." >&2
     exit 8
 }
+# shellcheck source=scripts/lib/handover-path.sh
+# shellcheck disable=SC1091
+if ! . "$HERE/../lib/handover-path.sh" || ! ROOT=$(go_resolve_root "$ANCHOR") || ! SCOPE=$(go_verdict_scope "$ANCHOR" "$NWO"); then
+    echo "merge-fork-pr: refusing $NWO PR #$PR at $SHA - the folder of the judges' records is not known, so a NO-GO there cannot be ruled out. Nothing merged." >&2
+    exit 8
+fi
+for Q in "$ROOT/$SCOPE/verdicts"/*/; do
+    [ -d "$Q" ] || continue
+    if ! NOGO=$(go_nogo_records "${Q%/}" "$PR"); then
+        echo "merge-fork-pr: refusing $NWO PR #$PR at $SHA - $NOGO. Nothing merged." >&2
+        exit 8
+    fi
+    case "$NOGO" in *" $SHA"*)
+        echo "merge-fork-pr: refusing $NWO PR #$PR at $SHA - a judge's NO-GO stands at this head (${Q%/}). Nothing merged." >&2
+        exit 8 ;;
+    esac
+done
 
 VIEW=$("$GH_READ_BIN" pr view "$PR" --repo "$NWO" --json state,headRefOid,baseRefName 2>/dev/null) || VIEW=""
 LIVE=$(printf '%s' "$VIEW" | jq -r '"\(.state)|\(.headRefOid)|\(.baseRefName)"' 2>/dev/null) || LIVE=""
