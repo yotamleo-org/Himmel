@@ -157,11 +157,18 @@ _crs_silent_for() {
         | [$push // .[1].created_at, .[1].created_at] | max | fromdateiso8601 | now - . | floor' 2>/dev/null
 }
 
+_crs_commented_lately() {
+    _crs_gh api "search/issues?q=repo:$1/$2+type:pr+commenter:app/coderabbitai+updated:%3E$(jq -rn 'now - 2592000 | strftime("%Y-%m-%d")')&per_page=1" --jq .total_count 2>/dev/null
+}
+
+_crs_last_heads() {
+    _crs_gh api "repos/$1/$2/pulls?state=all&sort=updated&direction=desc&per_page=3" --jq '.[].head.sha' 2>/dev/null
+}
+
 _crs_seen_lately() {
-    local found heads head rows
-    found=$(_crs_gh api "search/issues?q=repo:$1/$2+type:pr+commenter:app/coderabbitai+updated:%3E$(jq -rn 'now - 2592000 | strftime("%Y-%m-%d")')&per_page=1" --jq .total_count 2>/dev/null)
-    [ "$found" = 0 ] || return 0
-    heads=$(_crs_gh api "repos/$1/$2/pulls?state=all&sort=updated&direction=desc&per_page=3" --jq '.[].head.sha' 2>/dev/null) || return 0
+    local heads head rows
+    [ "$(_crs_commented_lately "$1" "$2")" = 0 ] || return 0
+    heads=$(_crs_last_heads "$1" "$2") || return 0
     while IFS= read -r head; do
         [ -n "$head" ] || continue
         rows=$(_crs_rows "$1" "$2" "$head" </dev/null) || return 0
