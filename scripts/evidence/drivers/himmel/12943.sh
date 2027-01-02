@@ -84,7 +84,7 @@ unnamed() {
     rc=0
     out="$(ctl "$@")" || rc=$?
     echo "   $* -> exit $rc"
-    if printf '%s\n' "${out//hermes-artifact-design/}" | grep -i hermes; then fail "'$*' names the old tool"; fi
+    if printf '%s\n' "$out" | grep -i hermes; then fail "'$*' names the old tool"; fi
     [ ! -e "$trip" ] || fail "'$*' ran the old tool"
 }
 unnamed status

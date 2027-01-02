@@ -347,7 +347,7 @@ intake_to_current() {
 finish() {
     [ "$EVENT" != live ] || intake_to_current
     if [ -n "${TICKET_STATUS_RULE_FILE:-}" ]; then
-        printf '%s' "${TS_RULE:-}" > "$TICKET_STATUS_RULE_FILE" 2>/dev/null || :  # swallow-ok: an unwritten rule file means no phase step
+        printf '%s' "${TS_RULE:-}" > "$TICKET_STATUS_RULE_FILE" 2>/dev/null || :
     else
         phase_step
     fi
