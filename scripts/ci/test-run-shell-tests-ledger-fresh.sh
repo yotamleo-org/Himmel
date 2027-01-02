@@ -53,7 +53,9 @@ scripts/ci/test-suite-concurrency.sh	166
 scripts/ci/test-suite-lock-brand-gap.sh	71
 scripts/ci/test-suite-lock-orphan-reaper.sh	17
 scripts/ci/test-suite-tiers.sh	56
-scripts/ci/test-tier-replay.sh	381
+scripts/ci/test-tier-replay.sh	60
+scripts/ci/test-tier-replay-b.sh	95
+scripts/ci/test-tier-replay-c.sh	135
 scripts/cloud/test-parity-probe.sh	9
 scripts/codex/test-dispatch-codex-exec.sh	220
 scripts/codex/test-hook-smoke-demo.sh	17
@@ -233,7 +235,9 @@ scripts/lib/test-qmd-bin.sh	19
 scripts/lib/test-qmd-bounded.sh	21
 scripts/lib/test-red-control-lint.sh	12
 scripts/lib/test-sandbox-run.sh	21
-scripts/lib/test-suite-semaphore.sh	335
+scripts/lib/test-suite-semaphore.sh	117
+scripts/lib/test-suite-semaphore-b.sh	124
+scripts/lib/test-suite-semaphore-c.sh	94
 scripts/lib/test-timeout-bin.sh	14
 scripts/lib/test-wire-pretooluse-hooks.sh	11
 scripts/lib/test-wire-statusline.sh	29
