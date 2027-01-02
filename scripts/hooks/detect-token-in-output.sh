@@ -9,7 +9,7 @@ tok_re='(ghs_[0-9A-Za-z_.-]{99,}[0-9A-Za-z_-]|gh[opusr]_[0-9A-Za-z]{36}|github_p
 
 b62="0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
 is_live_token() {
-    local t="$1" body left lead dash="" seen="" ch c i j b n sum="" k prev=-1 run=0
+    local t="$1" body left lead dash="" seen="" ch c i j b n sum="" k prev=-1 run=0 same=0 last="" filler=0 four=0
     case "$t" in
         github_pat_*) body="${t#github_pat_}" ;;
         AIzaSy*) body="${t#AIzaSy}" ;;
@@ -18,7 +18,7 @@ is_live_token() {
     esac
     n=${#body}
     case "$t" in github_pat_*|AIzaSy*|ya29.*) ;; *)
-        if [ "$n" -ne 36 ] || [ "${2:-0}" = 1 ]; then
+        if [ "$n" -ne 36 ]; then
             left=$body
             for ((i = 0; i < 8; i++)); do
                 [ -n "$left" ] || return 1
@@ -32,16 +32,17 @@ is_live_token() {
     for ((i = 0; i < n; i++)); do
         ch="${body:i:1}"
         case "$seen" in *"$ch"*) ;; *) seen="$seen$ch" ;; esac
-        case "$t" in github_pat_*|AIzaSy*|ya29.*) ;; *) continue ;; esac
         k="${b62%%"$ch"*}"
         k=${#k}
         if [ "$k" -lt 62 ] && [ "$prev" -ge 0 ] && [ "$k" = $(((prev + 1) % 62)) ]; then run=$((run + 1)); else run=1; fi
-        [ "$run" -ge 8 ] && return 1
+        if [ "$run" -ge 8 ]; then [ "${t:0:2}" = gh ] || return 1; filler=1; fi
+        if [ "$ch" = "$last" ]; then same=$((same + 1)); else same=1; fi
+        if [ "$same" -ge 4 ]; then four=1; fi
+        last=$ch
         prev=$k
         [ "$k" -lt 62 ] || prev=-1
     done
     case "$t" in github_pat_*|AIzaSy*|ya29.*) [ "$n" -ge 20 ] && [ "${#seen}" -ge 8 ]; return ;; esac
-    body="${t:4:30}"
     c=4294967295
     for ((i = 0; i < 30; i++)); do
         printf -v b '%d' "'${body:i:1}"
@@ -55,7 +56,8 @@ is_live_token() {
         sum="${b62:c%62:1}$sum"
         c=$((c / 62))
     done
-    [ "$sum" = "${t:34}" ]
+    [ "$sum" != "${body:30:6}" ] || return 0
+    [ "${2:-0}" = 1 ] && [ "$filler$four" = 00 ] && [ "${#seen}" -ge 8 ]
 }
 
 tokens=()

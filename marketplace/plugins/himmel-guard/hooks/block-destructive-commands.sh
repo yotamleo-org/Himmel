@@ -66,6 +66,9 @@ if [[ $cmd == *[$'\v\f']* ]] && ! printf '%s' "$cmd" | LC_ALL=C tr '\v\f' '  ' |
     exit 2
 fi
 guard_drop_rtk "$cmd"; cmd=$GU_NO_RTK
+if [ "$tool" = Bash ] && [ "${GUARD_UNWRAP_DEPTH:-0}" = 0 ]; then
+    guard_drop_text "$cmd" all; cmd=$GU_NO_TEXT
+fi
 _rb_git() { env -i PATH="$PATH" HOME="$HOME" LC_ALL=C git -c core.fsmonitor=false -C "$@" 2>/dev/null; }
 _rb_caches=' node_modules bower_components .next .nuxt .svelte-kit .turbo .parcel-cache .cache __pycache__ .pytest_cache .mypy_cache .ruff_cache .tox .nyc_output '
 _rb_outputs=' dist build target coverage htmlcov '

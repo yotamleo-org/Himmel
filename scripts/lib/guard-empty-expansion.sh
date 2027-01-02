@@ -2,7 +2,9 @@
 # guard-empty-expansion.sh — re-read a command with its variable expansions
 # removed.
 # shellcheck disable=SC2016 # sed program text: the `$` is a regex literal
-_GEE_SED='s/(\\[^$])|(^|[^$\\]|\\[^$])\\\$([A-Za-z_][A-Za-z0-9_]*|[0-9@*#?!])(:[A-Za-z]|\[[^]]*\])*(")|\$([A-Za-z_][A-Za-z0-9_]*|[0-9@*#?!])(:[A-Za-z]|\[[^]]*\])*/\1\2\5/g'
+_GEE_SED=$'s/\\\\\\\\/\003/g; s/\\\\\\$([A-Za-z_][A-Za-z0-9_]*|[0-9@*#?!])(:[A-Za-z]|\\[[^]]*\\])*/\002/g; s/\\$([A-Za-z_][A-Za-z0-9_]*|[0-9@*#?!])(:[A-Za-z]|\\[[^]]*\\])*//g'
+_GEE_MARKS=$'s/[$]\002+/$\\\\/g; s/\002//g; s/\003/\\\\\\\\/g'
+_GEE_TARGET=$'s/([<>][ \t]*)([;)\001]|$)/\\1""\\2/g; s/([<>][ \t]+)([|]|&&)/\\1""\\2/g'
 # shellcheck disable=SC2016 # awk program text
 _GEE_AWK='{
   s = $0; out = ""; n = length(s); i = 1; hard = 0; k = 0; eb = 0; chk = 0
@@ -64,7 +66,7 @@ guard_expansion_recheck() {
         fi
     fi
     if ! stripped=$(printf '%s' "$cmd" | LC_ALL=C tr '\n' '\001' \
-        | LC_ALL=C sed -E "$_GEE_SED" | LC_ALL=C awk "$_GEE_AWK" | LC_ALL=C tr '\001' '\n'); then
+        | LC_ALL=C sed -E "$_GEE_SED" | LC_ALL=C awk "$_GEE_AWK" | LC_ALL=C sed -E "$_GEE_MARKS; $_GEE_TARGET" | LC_ALL=C tr '\001' '\n'); then
         echo "guard-empty-expansion: cannot strip expansions - failing closed" >&2
         return 2
     fi

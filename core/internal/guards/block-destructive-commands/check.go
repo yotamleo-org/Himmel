@@ -4,6 +4,7 @@ package destructive
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"runtime"
 	"strings"
 
@@ -18,6 +19,10 @@ const (
 	maxExpansions = 256
 	tooMany       = "more than 256 expansions at command position"
 )
+
+var textOpener = regexp.MustCompile(`(?:cat[ \t]*>>?[ \t]*"?([^"<]*)"?[ \t]*|cat[ \t]*|python[0-9.]*[ \t][-IBEsu \t]*)<<(-?)[ \t]*["']([A-Za-z0-9_]+)["'][ \t]*(?:>>?[ \t]*"?([^"]*)"?)?$`)
+
+var dotName = regexp.MustCompile(`(?:^|/)\.[A-Za-z]`)
 
 type check struct {
 	env    []string
@@ -87,10 +92,31 @@ func Check(input guards.Input) (d guards.Decision, err error) {
 	if !wrapped {
 		d = inspect(input, libs, loc, tool, cmd, unwrap.SettingsFrom(input.Env), &wrapped)
 	}
-	if wrapped {
+	if wrapped || d.Refuse && tool == "Bash" && textBlock(cmd) {
 		return guards.Decision{}, guards.ErrNoAnswer
 	}
 	return d, nil
+}
+
+// textBlock says that the script may leave a heredoc body out of cmd: one with
+// a quoted end word that goes into a file or to Python.
+func textBlock(cmd string) bool {
+	lines := strings.Split(cmd, "\n")
+	for i, line := range lines {
+		m := textOpener.FindStringSubmatch(line)
+		if m == nil || m[1]+m[4] == "" && !strings.Contains(line, "python") || dotName.MatchString(m[1]+m[4]) {
+			continue
+		}
+		for _, end := range lines[i+1:] {
+			if m[2] == "-" {
+				end = strings.TrimLeft(end, "\t")
+			}
+			if end == m[3] {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func request(payload string) (string, error) {

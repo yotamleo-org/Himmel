@@ -1782,7 +1782,34 @@ def rs_norm: walk(if type == "object" then with_entries(select((.value | type) !
         | if (.Parts | type) == "array" then .Parts |= reduce .[] as $p ([];
             if $p.Type == "Lit" and (.[-1].Type? == "Lit") then .[-1].Value += $p.Value else . + [$p] end) else . end
     else . end);
+def rf_plain: (keys - ["Type", "Pos", "End", "Dollar", "Rbrace", "Short", "Param"]) == [];
+def rf_alone: ((.Redirs // []) | length) == 0 and ((.Background // false) or (.Negated // false) | not);
+def rf_first: if .Type? == "BinaryCmd" and .Op == "&&" and (.X | rf_alone) then .X.Cmd | rf_first else . end;
+def rf_text: if .Type == "Lit" or (.Type == "SglQuoted" and (.Dollar // false | not)) then .Value // ""
+    elif .Type == "DblQuoted" and (.Dollar // false | not) then [(.Parts // [])[] | rf_text] | if index(null) then null else join("") end
+    elif .Type == "ParamExp" and .Param.Value? == "HOME" and rf_plain then $ARGS.named.home
+    else null end;
+def rf_value: [(.Value.Parts // [])[] | rf_text]
+    | if length == 0 or index(null) then null else join("") end
+    | if . != null and test("^[A-Za-z0-9_./][A-Za-z0-9_./-]*$") then . else null end;
+def rf_tilde: if (.Value.Parts[0]? | .Type? == "Lit" and (.Value | startswith("~/")))
+    then .Value.Parts[0].Value |= $ARGS.named.home + .[1:] else . end;
+def rf_once: . as $tree
+    | [walk(if type == "object" and .Type? == "ParamExp" then del(.Param) else . end) | .. | strings] as $texts
+    | [.. | objects | select(.Type? == "ParamExp")] as $uses
+    | (if any($texts[]; test("\\bHOME\\b")) then [] else
+        [.Stmts[] | select(rf_alone) | .Cmd | rf_first | select(.Type? == "CallExpr" and ((.Args // []) | length) == 0)
+         | .Assigns[] | select((.Append // false | not) and .Index? == null and .Array? == null and .Value? != null)
+         | rf_tilde | {n: .Name.Value, at: (.Name.Pos.Offset // 0), v: rf_value} | select(.v != null)] end)
+    | map(select(. as $a | ($a.n | test("^[A-Za-z][A-Za-z0-9_]*$"))
+        and ($a.n | IN("path", "cdpath", "fpath", "manpath", "mailpath", "module_path", "psvar", "fignore", "watch", "dirstack", "argv", "options", "status",
+            "PATH", "PWD", "OLDPWD", "CDPATH", "IFS", "RANDOM", "SRANDOM", "SECONDS", "LINENO", "UID", "EUID", "GID", "EGID", "PPID", "SHLVL", "BASHPID", "HISTCMD", "EPOCHSECONDS", "EPOCHREALTIME", "OPTIND", "OPTARG", "OPTERR", "REPLY", "MAPFILE", "MATCH", "COPROC", "DIRSTACK", "HOSTNAME", "COLUMNS", "LINES", "TTYIDLE", "USERNAME") | not)
+        and ([$texts[] | select(test("\\b" + $a.n + "\\b"))] | length) == 1
+        and all($uses[] | select(.Param.Value? == $a.n); rf_plain and (.Pos.Offset // 0) > $a.at)))
+    | map({key: .n, value: .v}) | from_entries as $vals
+    | $tree | walk(if type == "object" and .Type? == "ParamExp" and $vals[.Param.Value? // ""] != null then {Type: "Lit", Value: $vals[.Param.Value]} else . end);
 if $mode == "same" then (.[0] | rs_norm) == (.[1] | rs_norm)
+elif $mode == "fill" then reduce range(4) as $i (.; rf_once)
 elif $mode == "deny" then
     if any(..; rs_loop) | not then null
     else [limit(4; recurse(if any(..; rs_loop) and rs_copies <= $cap then rs_unroll else empty end))] | last
@@ -1796,17 +1823,12 @@ else [.. | select(type == "object" and .Type? == "ForClause")] as $fs
           elif ($fs[0].Loop.Items | length) > $cap then "over"
           else rs_unroll end end end'
 rs_unroll() {
-    local mode=$1 cap=$RS_UNROLL_CAP max=4096 tb tmo tree out back
+    local mode=$1 cap=$RS_UNROLL_CAP max=4096 tmo tree out back
     RS_UNROLLED='' RS_UNROLL_WHY=''
     [ "$mode" = prove ] || { cap=$RS_UNROLL_DENY_CAP max=32768; }
     case "$2" in *for*) ;; *) return 1 ;; esac
     command -v shfmt >/dev/null 2>&1 && command -v jq >/dev/null 2>&1 || return 1
-    case "${BASH_SOURCE[0]}" in
-        */*) tb=${BASH_SOURCE[0]%/*}/../lib/timeout-bin.sh ;;
-        *) tb=../lib/timeout-bin.sh ;;
-    esac
-    # shellcheck source=../lib/timeout-bin.sh
-    tmo=$( { [ -r "$tb" ] && . "$tb"; } 2>/dev/null && printf '%s' "$_TIMEOUT_BIN") # swallow-ok: no bound means no loop render, so the command is judged as written
+    rs_tmo
     [ -n "$tmo" ] || return 1
     tree=$(printf '%s' "$2" | "$tmo" 5 shfmt -ln bash --to-json 2>/dev/null) || return 1 # swallow-ok: a command shfmt cannot read is judged as written
     out=$(printf '%s' "$tree" | HOME=/dev/null "$tmo" 5 jq -c --arg mode "$mode" --argjson cap "$cap" --argjson progs "$RS_UNROLL_PROGS" "$RS_UNROLL_JQ" 2>/dev/null) || # swallow-ok: the failure sets RS_UNROLL_WHY, which denies
@@ -1824,6 +1846,31 @@ rs_unroll() {
         RS_UNROLL_WHY='the loop written out per item does not parse back to itself'
         return 1
     fi
+}
+
+rs_tmo() {
+    local tb
+    case "${BASH_SOURCE[0]}" in
+        */*) tb=${BASH_SOURCE[0]%/*}/../lib/timeout-bin.sh ;;
+        *) tb=../lib/timeout-bin.sh ;;
+    esac
+    # shellcheck source=../lib/timeout-bin.sh
+    tmo=$( { [ -r "$tb" ] && . "$tb"; } 2>/dev/null && printf '%s' "$_TIMEOUT_BIN") # swallow-ok: no bound means no loop render, so the command is judged as written
+}
+
+rs_fill() {
+    local tmo tree out back filled home=${HOME:-}
+    RS_FILLED=$1
+    [[ $1 == *=*\$* && ${#1} -le 32768 ]] && command -v shfmt >/dev/null 2>&1 || return 0
+    rs_tmo
+    [ -n "$tmo" ] || return 0
+    tree=$(printf '%s' "$1" | "$tmo" 5 shfmt -ln bash --to-json 2>&1) &&
+        out=$(printf '%s' "$tree" | HOME=/dev/null "$tmo" 5 jq -c --arg home "$home" --arg mode fill --argjson cap 0 --argjson progs '[]' "$RS_UNROLL_JQ" 2>&1) &&
+        filled=$(printf '%s' "$out" | "$tmo" 5 shfmt -ln bash --from-json 2>&1) &&
+        back=$(printf '%s' "$filled" | "$tmo" 5 shfmt -ln bash --to-json 2>&1) &&
+        back=$(printf '%s\n%s\n' "$out" "$back" | HOME=/dev/null "$tmo" 5 jq -s --arg mode same --argjson cap 0 --argjson progs '[]' "$RS_UNROLL_JQ" 2>&1) &&
+        [ "$back" = true ] && RS_FILLED=$filled
+    return 0
 }
 
 rs_ast_proves_safe() {
@@ -1858,6 +1905,7 @@ rs_ast_prove() {
         RS_AST_WHY=$RS_UNROLL_WHY
         return 1
     fi
+    rs_fill "$src"; src=$RS_FILLED
     pos=$(bash_ast_positions "$src" 2>/dev/null) # swallow-ok: the rc is read next and every nonzero keeps the deny
     case $? in
         0) ;;
@@ -1870,9 +1918,13 @@ rs_ast_prove() {
                 | select(test("^(bash|sh|zsh|dash|ksh|mksh|ash|yash|posh)([.].*)?$") or IN("eval", "env"))
                 | "the word " + . + " in a command that changes the cwd, which can start a body this model does not read"),
                (.opaque // empty),
-               (.argv[], (.redirs[] | .w // empty) | select(.t != "lit") | "the expansion " + .raw),
+               (any(.argv[], (.redirs[] | .w // empty); .t == "lit" and .g) as $beside
+                | (if .prog == "echo" or .prog == "printf" then empty else .argv[] end), (.redirs[] | .w // empty)
+                | select(.t != "lit" and ($beside or .t != "dyn" or (.raw | gsub("[$]([A-Za-z_][A-Za-z0-9_]*|[0-9?#!$@*-]|[(]…[)])"; "") | test("[*?{\\[]"))))
+                | "the expansion " + .raw),
                ((.argv[], (.redirs[] | .w // empty)) | select(.t == "lit" and .g)
-                | select((.raw | test("^[A-Za-z0-9._/*?+@%,:-]+$") | not) or (.raw | contains("**")))
+                | select(((.raw | test("^(~/|--(include|exclude|exclude-dir)=)?[A-Za-z0-9._/*?+@%,:{}-]+$"))
+                    and (.v | test("^(--(include|exclude|exclude-dir)=)?[A-Za-z0-9._/*?+@%,:-]+$")) | not) or (.raw | contains("**")))
                 | "the glob " + .raw),
                (select(any(.argv[], (.redirs[] | .w // empty); .t == "lit" and .g))
                 | (.cwd + .ecwd)[] | select(. == null or any(.[]; test("\n"))) | "a cd target this hook cannot resolve"),
@@ -3412,7 +3464,7 @@ case "$tool" in
             echo "    (denied with its special blanks read as ordinary spaces)" >&2
             exit 2
         fi
-        if [ "$tool" = Bash ] && [[ $cmd == *rtk* ]]; then
+        if [ "$tool" = Bash ] && [[ $cmd == *rtk* || $cmd == *'<<'* ]]; then
             case "${BASH_SOURCE[0]}" in
                 */*) _gu_lib=${BASH_SOURCE[0]%/*}/lib/guard-unwrap.sh ;;
                 *) _gu_lib=lib/guard-unwrap.sh ;;
@@ -3420,6 +3472,9 @@ case "$tool" in
             # shellcheck source=lib/guard-unwrap.sh
             . "$_gu_lib" 2>/dev/null || { echo "block-read-secrets: cannot load $_gu_lib - failing closed" >&2; exit 2; }
             guard_drop_rtk "$cmd"; cmd=$GU_NO_RTK
+            if [ "${GUARD_UNWRAP_DEPTH:-0}${GUARD_EXPANSION_DEPTH:-0}${RS_UNROLL_DEPTH:-0}" = 000 ]; then
+                guard_drop_text "$cmd" file; cmd=$GU_NO_TEXT
+            fi
         fi
         rs_in=${RS_SKIP_CLAUSES:-}
         unset RS_SKIP_CLAUSES
@@ -3477,7 +3532,7 @@ case "$tool" in
             if [ "$GU_CWD_UNKNOWN" = 1 ] && [ "$rs_here" = 0 ] && rs_shift_glob_secret "$cmd" && ! rs_ast_proves_safe "$cmd"; then
                 echo "⛔ block-read-secrets: refusing a secret-shaped glob read after a cwd change (cd/pushd/env -C):" >&2
                 echo "    $cmd" >&2
-                echo "    The glob expands in the new directory, which this hook cannot see. Name the file." >&2
+                echo "    Accepted: no cd, and the full path in front of the pattern: grep -n word /full/path/*.sh" >&2
                 echo "    The shfmt command model could not prove it safe: $RS_AST_WHY" >&2
                 bypass_hint
                 exit 2
@@ -3535,6 +3590,8 @@ EOF
             if [ "${#normalized}" -le 30000 ]; then _rs_skip="${GU_TOKENIZED:-0} $g4_interp"$'\n'$normalized; fi
             _rs_gee=$cmd
             if [ "$tool" = Bash ] && rs_unroll prove "$cmd"; then _rs_gee=$RS_UNROLLED; fi
+            if [ "${GU_CWD_UNKNOWN:-0}" = 1 ]; then rs_fill "$_rs_gee"; _rs_gee=$RS_FILLED; fi
+            if [ "$tool" = Bash ] && [ "${GUARD_UNWRAP_DEPTH:-0}${GUARD_EXPANSION_DEPTH:-0}" = 00 ]; then guard_drop_text "$_rs_gee" all; _rs_gee=$GU_NO_TEXT; fi
             RS_SKIP_CLAUSES=$_rs_skip guard_expansion_recheck "${BASH_SOURCE[0]}" "$input" "$_rs_gee" '\.env|\.pem|\.key|\.p12|\.pfx|id_rsa|id_ed25519|credentials|secrets\.ya?ml|\.netrc|\.npmrc|\.aws|\.kube|hosts\.yml|tfstate|/etc/g?shadow|auth token|docker/config|gcloud|print-access-token|print-identity-token|config-helper|api-credit|access_tokens|adc\.json' || exit 2
         fi
 

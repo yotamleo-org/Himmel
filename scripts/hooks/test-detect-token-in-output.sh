@@ -276,6 +276,22 @@ run_hook "$(j_post "$replay" "${fixtures[0]}" "T=$replay")"
 if is_placeholder "$TMP/out" "$replay" && no_value "$TMP/out" "${fixtures[0]}" && grep -q 'in a unknown tool call or result is' "$TMP/out"; then
     pass "a token-shaped tool or session name is never printed"
 else fail "token-shaped tool/session name: $(head -c 300 "$TMP/out")"; fi
+for k in 37 40; do
+    fill="ghp""_${pat_body:0:16}$(rep 0 $((k - 16)))"
+    run_hook "$(j_post Bash s12 "T=$fill")"
+    if is_placeholder "$TMP/out" "${fill:0:40}" && [ "$(sent_count)" = "$before" ]; then pass "filler letters and zeros, $k signs, are a PLACEHOLDER, not paged"; else fail "filler of $k signs (count=$(sent_count)): $(head -c 300 "$TMP/out")"; fi
+done
+run_hook "$(j_post Bash s12i "T=$fill$TOK_GHP")"
+if grep -q 'TOKEN-IN-OUTPUT LIVE' "$TMP/out" && grep -qF "$(masked "$TOK_GHP")" "$TMP/out" && [ "$(sent_count)" = "$((before + 1))" ]; then
+    pass "the same filler glued to a token of real shape is LIVE, paged once"
+else fail "filler glued to a real token (count=$(sent_count)): $(head -c 300 "$TMP/out")"; fi
+before=$(sent_count)
+four=$(mk_tok "ghp""_" "${pat_body:0:13}0000${pat_body:13:13}")
+run_hook "$(j_post Bash s12j "T=${four}x")"
+if grep -q 'TOKEN-IN-OUTPUT LIVE' "$TMP/out" && shows_only_mask "$TMP/out" "$four" && [ "$(sent_count)" = "$((before + 1))" ]; then
+    pass "a right checksum is LIVE although four equal signs stand in it and one sign follows"
+else fail "right checksum with four equal signs (count=$(sent_count)): $(head -c 300 "$TMP/out")"; fi
+before=$(sent_count)
 ghr_long="ghr""_${pat_body:0:76}"
 run_hook "$(j_post Bash s12c "T=$ghr_long")"
 if grep -q 'TOKEN-IN-OUTPUT LIVE' "$TMP/out" && shows_only_mask "$TMP/out" "$ghr_long" && [ "$(sent_count)" = "$((before + 1))" ]; then

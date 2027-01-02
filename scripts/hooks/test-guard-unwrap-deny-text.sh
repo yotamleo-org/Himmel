@@ -115,9 +115,9 @@ allowed_by_three G5 'grep -n "^load_dotenv()\|^_load_dotenv_primary_for()\|LOAD_
 run "$BRS" 'grep -n '\''^load_dotenv()\|^_load_dotenv_primary_for()\|LOAD_DOTENV\|-z "${!\|already set\|wins'\'' f'
 want_rc "G6 single quotes alone stay denied by the expansion re-read" 2
 
-run "$BRS" 'bash -c "grep -n \"\$X\" f"'
-want_rc "S1 variable in a nested shell" 2
-has_exact "S1 variable in a nested shell" "$P2"
+allowed_by_three "S1 variable in a nested shell" 'bash -c "grep -n \"\$X\" f"'
+run "$BRS" 'bash -c "cat \"\$X\".env"'
+want_rc "S1 variable before a secret name in a nested shell" 2
 allowed_by_three "S1 value spelled out" 'bash -c "grep -n \"x\" f"'
 
 run "$BRS" 'case x in a) bash -c '\''echo hi'\'';; esac'
