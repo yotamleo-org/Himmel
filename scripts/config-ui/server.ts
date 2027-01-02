@@ -69,7 +69,7 @@ const LOOPBACK = "127.0.0.1";
 const DEFAULT_IDLE_MS = 30 * 60 * 1000;
 const FEED_TIMEOUT_MS = 300_000;
 const FEED_WAIT_MS = 8_000;
-const FEED_CACHE_MS = 900_000, FEED_RETRY_MS = 300_000;
+const FEED_CACHE_MS = 900_000, FEED_RETRY_MS = 300_000, FEED_TURN_MS = 1_000;
 const FLEET_TTL_MS = 3_000, FLEET_MAX_AGE_MS = 30_000, FLEET_REST_PER_BUILD = 4, SNAPSHOTS_KEPT = 16, LOOKUP_TTL_MS = 5 * 60_000, LOOKUPS_KEPT = 2_000;
 const LITERALS_TTL_MS = 5_000;
 const SETTINGS_TIMEOUT_MS = 60_000;
@@ -676,18 +676,49 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   let feedRun: FeedRun | null = null;
   let feedLast: { body: string; at: number } | null = null;
   let feedEpoch = 0;
-  const dropFeed = (): void => { feedRun = null; feedLast = null; feedEpoch++; };
+  const dropFeed = (): void => { if (readOnly) return; feedRun = null; feedLast = null; feedEpoch++; ownReportOnly = true; };
   const saved = (r: { status: number; body: unknown }): Response => { if (r.status === 200) dropFeed(); return json(redactOut(r.body), r.status); };
   const wake = (run: FeedRun) => { for (const w of run.waiters.splice(0)) w(); };
-  function feedStart(force = false): FeedRun | null {
+  /** After a change here only a run that began later counts, so a saved report of another server does not. */
+  let ownReportOnly = false;
+  const sharedReport = (): { body: string; at: number } | null => {
+    const { current, list } = projectsNow(), got = ownReportOnly ? null : loadFeed(env, list, current);
+    return got && { body: got.body, at: Date.parse(got.at) };
+  };
+  const recent = (at: number): boolean => now() - at < FEED_CACHE_MS && at - now() < FEED_CACHE_MS;
+  /** One doctor run per computer at a time: who finds another one running waits and takes its report. */
+  async function doctorReport(run: FeedRun, onProgress: (p: Progress) => void): Promise<string> {
+    const limit = opts.feedTimeoutMs ?? FEED_TIMEOUT_MS, lockFile = join(stateDir, "doctor.lock");
+    for (const end = Date.now() + limit; ;) {
+      const lock = acquireLock(lockFile);
+      try {
+        const shared = sharedReport();
+        if (shared && recent(shared.at)) return shared.body;
+        if (!("busy" in lock)) {
+          const body = await runFeed(env, limit, onProgress, redactOut), { current, list } = projectsNow();
+          if (run.epoch === feedEpoch) {
+            saveFeed(env, current, body, list.find((p) => p.name === current)?.path);
+            ownReportOnly = false;
+          }
+          return body;
+        }
+      } finally { if (!("busy" in lock)) lock.release(); }
+      if (Date.now() >= end) throw new Error("another doctor run does not end");
+      await Bun.sleep(FEED_TURN_MS);
+    }
+  }
+  function feedStart(): FeedRun | null {
     if (feedRun && !feedRun.done) return feedRun;
-    if (!force && feedRun?.error && feedRun.epoch === feedEpoch && now() - feedRun.at < FEED_RETRY_MS) return feedRun;
-    if (!force && feedLast && now() - feedLast.at < FEED_CACHE_MS) return null;
+    if (feedRun?.error && feedRun.epoch === feedEpoch && now() - feedRun.at < FEED_RETRY_MS) return feedRun;
+    if (feedLast && now() - feedLast.at < FEED_CACHE_MS) return null;
+    const shared = sharedReport();
+    if (shared && (!feedLast || readOnly || recent(shared.at))) feedLast = shared;
+    if (readOnly || (shared && recent(shared.at))) return null;
     const run: FeedRun = { startedAt: now(), done: false, at: 0, promise: Promise.resolve(), epoch: feedEpoch, progress: null, waiters: [] };
     active++;
     const onProgress = (p: Progress) => { if (!run.progress || p.i > run.progress.i) { run.progress = p; wake(run); } };
-    run.promise = runFeed(env, opts.feedTimeoutMs ?? FEED_TIMEOUT_MS, onProgress, redactOut)
-      .then((b) => { run.body = b; if (run.epoch === feedEpoch) { feedLast = { body: b, at: now() }; if (!opts.readOnly) { const { current, list } = projectsNow(); saveFeed(env, current, b, list.find((p) => p.name === current)?.path); } } }, () => { run.error = "himmelctl report --json failed or timed out"; })
+    run.promise = doctorReport(run, onProgress)
+      .then((b) => { run.body = b; if (run.epoch === feedEpoch) feedLast = { body: b, at: now() }; }, () => { run.error = "himmelctl report --json failed or timed out"; })
       .finally(() => { run.done = true; run.at = now(); wake(run); active--; if (deferred && active === 0) { deferred = false; bump(); } });
     return feedRun = run;
   }
@@ -741,10 +772,10 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     });
   };
   async function feedRoute(): Promise<Response> {
-    const last = feedLast;
     const run = feedStart();
+    const last = feedLast;
     if (last) return feedBody(last.body);
-    if (!run) return json({ state: "error", reason: "no report" }, 502);
+    if (!run) return json({ state: "error", reason: "there is no report yet, and a read-only page starts no check; open the page without --read-only once" }, 502);
     let t: ReturnType<typeof setTimeout> | undefined;
     await Promise.race([run.promise, new Promise<void>((r) => { run.waiters.push(r); }), new Promise((r) => { t = setTimeout(r, opts.feedWaitMs ?? FEED_WAIT_MS); })]);
     clearTimeout(t);
@@ -902,7 +933,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   const status = createStatusReader({ env, senv: statusEnv, repo: statusRepo, project: trackerRoot, now, redact: (s) => String(redactOut(s)) });
   const changed = new Map<string, { content: string; at: string }>();
   const statusServed = new Map<string, Served>();
-  const lastStatus = keptStatus(env.HOME, now, secretLiterals);
+  const lastStatus = keptStatus(env.HOME, now, secretLiterals, !readOnly);
   const jiraBase = (): string | null => {
     try { const u = new URL(statusEnv().JIRA_BASE_URL ?? ""); return /^https?:$/.test(u.protocol) ? (u.origin + u.pathname).replace(/\/+$/, "") : null; } catch { return null; }
   };
