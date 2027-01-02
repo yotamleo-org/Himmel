@@ -39,6 +39,11 @@ test("a calm computer warns of nothing", () => {
   ]);
 });
 
+test("figures that differ only a little give the same answer, so the page is not drawn again", () => {
+  const near = sample({ startsPerS: 2312, pushedOut: { name: "chat", mb: 2013, back_ms: 2315 } });
+  expect(readDesk({}, NOW, pressure(near))).toEqual(readDesk({}, NOW, pressure(sample())));
+});
+
 test("no sample, or one older than five minutes, shows nothing", () => {
   for (const desk of [null, undefined, sample({ ts: "2027-01-08T11:54:00Z" })]) expect(shown(desk)).toBeNull();
 });
