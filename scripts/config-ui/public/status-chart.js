@@ -57,16 +57,23 @@ const bridgeWord = (b, counts) => {
   return b.at === "checks" && red != null && clash != null ? `${fmt(red)} red, ${fmt(clash)} clash` : b.word;
 };
 
+/** One dash is enough for a step whose numbers cannot be read. */
+const said = (lives) => lives.filter((l, i) => !l.why || i === 0);
+const liveText = (live) => {
+  const el = make("i", "", live.text);
+  if (live.why) el.title = live.why;
+  return el;
+};
+
 /** lives: by step, the words of what stands there now. jump: opens a step in the full chart. */
 export function shortVersion(lives, counts, change, jump) {
   const list = make("ol", "w21-way-short"), wrap = box("div", "w21-way-wrap", layer("w21-way-arcs"), list);
-  list.style.setProperty("--n", String(STEPS.length));
   for (const s of STEPS) {
     const bridge = BRIDGES.find((b) => b.at === s.id), card = btn("w21-way-card", null, () => jump(s.id));
     card.dataset.jump = s.id;
     const back = bridge && make("em", "w21-way-back", bridge.at === "checks" && counts["red-check"] != null && counts.conflict != null ? `${bridgeWord(bridge, counts)}: back to the worker` : bridge.say);
     if (bridge?.bad) back.dataset.bad = "1";
-    card.append(...[make("b", "", s.t), badge(s.id, change), make("span", "", s.s), ...lives[s.id].filter((l) => !l.why).map((l) => make("i", "", l.text)), s.fix && repaired(), back, gateWords(s.id)].filter(Boolean));
+    card.append(...[make("b", "", s.t), badge(s.id, change), make("span", "", s.s), ...said(lives[s.id]).map(liveText), s.fix && repaired(), back, gateWords(s.id)].filter(Boolean));
     list.append(box("li", "", mark(card, s.id, change)));
   }
   onLayout(wrap, () => drawBridges(wrap, counts));
@@ -140,7 +147,7 @@ export function fullChart({ lives, at, long, change, ui, go, show }) {
     toggle.setAttribute("aria-expanded", String(open));
     const plus = make("u", "", open ? "–" : "+");
     plus.setAttribute("aria-hidden", "true");
-    sec.append(line(frame, `1 / ${open ? s.ins.length + 3 : 2}`), box("div", "w21-way-head", toggle, badge(s.id, change) ?? make("em"), box("i", "", ...lives[s.id].filter((l, i) => !l.why || i === 0).map((l) => number(l, show)), s.fix && repaired()), plus, make("span", "", s.s)));
+    sec.append(line(frame, `1 / ${open ? s.ins.length + 3 : 2}`), box("div", "w21-way-head", toggle, badge(s.id, change) ?? make("em"), box("i", "", ...said(lives[s.id]).map((l) => number(l, show)), s.fix && repaired()), plus, make("span", "", s.s)));
     if (open) {
       const facts = [["Who", s.who], ["Where", s.where], ["How long", long[s.id] ?? (s.long && `${s.long} (measured on 1 January)`)], ["Goes on when", s.out]].filter(([, text]) => text);
       sec.append(line(box("dl", "w21-way-facts", ...facts.map(([t, d]) => box("div", "", make("dt", "", t), make("dd", "", d)))), 2));

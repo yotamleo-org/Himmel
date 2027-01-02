@@ -23,7 +23,7 @@ const WENT = { "red-check": "red", conflict: "clash", operator: "approval" };
 export function choices(model) {
   const repo = model.prBase?.split("/").slice(-2).join("/") ?? "";
   const merged = [...(model.work?.merged ?? [])].sort((a, b) => b.number - a.number).slice(0, MERGED).map((p) => ({ ref: `${repo}#${p.number}`, number: p.number, title: p.title, place: "merged" }));
-  const open = (collectOpenPrs(model) ?? []).filter((p) => p.number && PLACES[prBucket(p)]).sort((a, b) => b.number - a.number).map((p) => ({ ref: `${p.repo}#${p.number}`, number: p.number, title: p.title ?? "", place: prBucket(p) }));
+  const open = (collectOpenPrs(model) ?? []).filter((p) => p.number && PLACES[prBucket(p)]).sort((a, b) => b.number - a.number).map((p) => ({ ref: `${p.repo}#${p.number}`, number: p.number, title: p.title ?? "", place: prBucket(p), ci: p.ci }));
   return { merged, open };
 }
 
@@ -33,7 +33,7 @@ export function followed(model, ref, read) {
   if (!pick) return null;
   const events = read?.events ?? null, went = new Set((events ?? []).map((e) => e.went).filter(Boolean));
   if (WENT[pick.place]) went.add(WENT[pick.place]);
-  const unseen = events?.some((e) => e.step === "read") ? [] : ["read"];
+  const unseen = [...(events?.some((e) => e.step === "read") ? [] : ["read"]), ...(pick.place !== "merged" && pick.ci !== "green" ? ["checks"] : [])];
   return { ...pick, ...PLACES[pick.place], stuck: !!PLACES[pick.place].stuck, went: [...went], unseen, events, read };
 }
 
@@ -82,19 +82,20 @@ export function followBar(model, change, go) {
 
 /** Reads the way of the picked change, at most once a minute, and calls changed only when it differs. */
 export function followReader(token, changed) {
-  let ref = "", next = 0, got = null;
+  let ref = "", next = 0, got = null, turn = 0;
+  const read = async (mine) => {
+    const answer = await fetch(`/api/status?${new URLSearchParams({ part: "follow", pr: ref })}`, { headers: { "X-Himmel-Token": token() }, cache: "no-store", signal: AbortSignal.timeout(READ_LIMIT_MS) })
+      .then((r) => (r.ok ? r.json() : { events: null })).catch(() => ({ events: null }));
+    if (mine !== turn || JSON.stringify(answer) === JSON.stringify(got)) return;
+    got = answer;
+    changed();
+  };
   return (wanted) => {
-    if (wanted !== ref) [ref, next, got] = [wanted, 0, null];
+    if (wanted !== ref) [ref, next, got, turn] = [wanted, 0, null, turn + 1];
     if (ref && Date.now() >= next) {
       next = Date.now() + AGAIN_MS;
-      const mine = ref;
-      fetch(`/api/status?${new URLSearchParams({ part: "follow", pr: mine })}`, { headers: { "X-Himmel-Token": token() }, cache: "no-store", signal: AbortSignal.timeout(READ_LIMIT_MS) })
-        .then((r) => (r.ok ? r.json() : { events: null }), () => ({ events: null }))
-        .then((answer) => {
-          if (mine !== ref || JSON.stringify(answer) === JSON.stringify(got)) return;
-          got = answer;
-          changed();
-        });
+      turn += 1;
+      read(turn);
     }
     return got;
   };

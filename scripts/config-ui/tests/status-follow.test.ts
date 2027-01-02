@@ -3,7 +3,9 @@ import { test, expect, afterEach } from "bun:test";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { eventsOf, readFollow, type PullState } from "../status-follow";
+import { followReader } from "../public/status-follow.js";
+import type { PullState } from "../status-db";
+import { eventsOf, readFollow } from "../status-follow";
 // @ts-ignore the fixture is plain ESM
 import { seedStatusDb } from "../../state/tests/status-fixture.mjs";
 
@@ -43,4 +45,25 @@ test("the way is read from the state database of this pull request alone, whatev
 
 test("no database here gives no events and no error", () => {
   expect(readFollow(seedStatusDb(scratch(), { absent: true }).env, "o/n#12")).toEqual({ events: null });
+});
+
+test("a late answer of an earlier pick never replaces the newer one, and an answer that breaks off says that it could not be read", async () => {
+  const real = globalThis.fetch, answers: ((r: unknown) => void)[] = [];
+  let drawn = 0;
+  globalThis.fetch = (() => new Promise((done) => { answers.push(done); })) as unknown as typeof fetch;
+  try {
+    const read = followReader(() => "t", () => { drawn += 1; }), body = (text: string) => ({ ok: true, json: async () => ({ events: [{ text }] }) });
+    read("o/n#1");
+    read("");
+    read("o/n#1");
+    answers[1](body("new"));
+    await Bun.sleep(1);
+    answers[0](body("old"));
+    await Bun.sleep(1);
+    expect([read("o/n#1"), drawn]).toEqual([{ events: [{ text: "new" }] }, 1]);
+    read("o/n#2");
+    answers[2]({ ok: true, json: async () => { throw new Error("cut off"); } });
+    await Bun.sleep(1);
+    expect(read("o/n#2")).toEqual({ events: null });
+  } finally { globalThis.fetch = real; }
 });

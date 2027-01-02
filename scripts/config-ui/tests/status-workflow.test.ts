@@ -192,6 +192,12 @@ test("a followed change marks where it stands, what it went through and what com
   expect(bar.all().filter((e) => e.tag === "li").map((e) => e.children.at(-1))).toEqual([...events.map((e) => e.text), "A repair, then the checks again."]);
 });
 
+test("a change that is held or handed in before its checks are green does not say that they are done", () => {
+  const checks = (over: object) => cardOf(draw({ openPullRequests: [pr(2, over)] }, { wf: followed.ref }), "checks").byClass("w21-way-mark")[0].textContent;
+  expect([checks({ step: "checks/parked", ci: "red" }), checks({ step: "checks/parked", ci: "none", draft: true }), checks({ step: "go/queue", ci: "running" })]).toEqual(["not recorded", "not recorded", "not recorded"]);
+  expect([checks({ step: "checks/parked", ci: "green" }), checks({ step: "go/queue", ci: "green" })]).toEqual(["✓ done", "✓ done"]);
+});
+
 test("a change whose way was not read says so, and one that is not known is not followed", () => {
   const bar = (over: object, wf = followed.ref) => draw(followed.model(over), { wf }).byClass("w21-way-follow")[0];
   expect(bar({ follow: null }).textContent).toContain("Reading what it went through…");
@@ -341,14 +347,16 @@ test("every short-step count equals the exact number of rows opened when clicked
   }
 });
 
-test("a source that cannot be read shows a dash and why, never a zero, and the short version leaves the number out", () => {
+test("a source that cannot be read shows a dash and why, never a zero, in the chart and in the short version", () => {
   const dash = (root: El, ids: string[]) => { for (const id of ids) expect([id, sayOf(root, id), !!(numberOf(root, id) as any)?.title]).toEqual([id, "–", true]); };
   const broken = (id: string) => ({ sources: { ...fixture.model.sources, [id]: { state: "error", stale: false } } });
   const reading = draw({ openPullRequests: null, sources: { ...fixture.model.sources, github: { state: "reading", stale: false } } });
   dash(reading, ["upload", "checks", "red-check", "conflict", "passed", "operator", "hold", "draft"]);
   expect(numberOf(reading, "queue")).toBeUndefined();
   expect(reading.textContent).toContain("The open pull requests are still being read.");
-  expect(cardOf(reading, "checks").textContent).not.toMatch(/–|run now|runs now/);
+  const onCard = (root: El, id: string) => cardOf(root, id).children.filter((e): e is El => e instanceof El && e.tag === "i").map((e) => [e.textContent, (e as any).title]);
+  for (const id of ["upload", "checks", "merge"]) expect([id, onCard(reading, id)]).toEqual([id, [["–", "The open pull requests are still being read."]]]);
+  expect(onCard(draw(broken("t3")), "read")).toEqual([["–", "Live sessions cannot be read here."]]);
   expect(cardOf(reading, "checks").textContent).toContain("Red or a clash: back to the worker");
   dash(draw(broken("t3")), ["review"]);
   dash(draw({ reviewFindings: null, ...broken("db") }), ["finding", "hold"]);
