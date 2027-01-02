@@ -661,6 +661,9 @@ def fetched_clip(url, skill, section_text, status="ok"):
 
 
 JUNK_LINE = "Just a moment... Enable JavaScript and cookies to continue."
+jina_clip = fetched_clip("https://example.com/post", "jina", JUNK_LINE)
+check("a bot-check line that Jina Reader stored earlier is still fetched again",
+      mod.junk_fetch_section({"harvest_skill": "jina", "harvest_status": "ok"}, jina_clip.split("\n---\n", 1)[1]) is not None)
 log = []
 install_backends(log)
 v = vault_of(inbox=[("old.md", fetched_clip("https://example.com/docs/old", "local-headless", JUNK_LINE)),

@@ -1141,6 +1141,8 @@ class LocalHeadlessClient:
             refused = state["resolved"].get((urlparse(url).hostname or "").lower())
             if refused:
                 raise RuntimeError(f"refused, {refused}") from e
+            if "ERR_INVALID_AUTH_CREDENTIALS" in str(e):
+                raise NeedsLogin() from e
             raise
         if not state["armed"]:
             raise RuntimeError("local-headless: private-host guard did not install")

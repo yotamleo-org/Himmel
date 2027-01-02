@@ -666,6 +666,7 @@ def text_page(text, **kw):
 LONG = f"# How to\n\nPlease sign in to your router first. {PAGE_TEXT * 6}\n"
 for label, r, wants in (
         ("HTTP 401", text_page(LONG, status=401), True),
+        ("HTTP 401 with a sign-in window", FetchRecorder(exc=RuntimeError("Page.goto: net::ERR_INVALID_AUTH_CREDENTIALS at x")), True),
         ("a redirect to a login address", text_page(LONG, url="https://example.com/users/sign_in?next=/post"), True),
         ("a redirect to another login host", text_page(LONG, url="https://accounts.example.org/login.php"), True),
         ("a short text that asks to log in", text_page("# Members\n\nPlease log in to continue.\n"), True),
@@ -685,12 +686,14 @@ for label, r, wants in (
           and "harvested_at" not in t and "harvest_defer" not in t and t.endswith("---\nshort.\n"))
     check(f"login: {label} asks no other backend", paid.calls == [])
     r.calls.clear()
+    login_clip = p
     glyph, msg, _ = mod.process_clip(p, False, chain, mod.UrlRules())
     check(f"login: {label} is not fetched again", glyph == "o" and "needs a login" in msg and r.calls == [])
-p.write_text(t.replace("harvest_status: needs_login\n", ""), encoding="utf-8", newline="\n")
+t = login_clip.read_text(encoding="utf-8")
+login_clip.write_text(t.replace("harvest_status: needs_login\n", ""), encoding="utf-8", newline="\n")
 install_local(FetchRecorder())
 check("login: with the status line taken out the note is fetched again",
-      mod.process_clip(p, False, mod.ScrapeChain([mod.LocalHeadlessClient()], 5), mod.UrlRules())[0] == "v")
+      mod.process_clip(login_clip, False, mod.ScrapeChain([mod.LocalHeadlessClient()], 5), mod.UrlRules())[0] == "v")
 uninstall_local()
 
 
@@ -1337,9 +1340,6 @@ mod.process_clip(p, False, mod.ScrapeChain([mod.LocalHeadlessClient()], 5), mod.
 check("render data: the local headless route stores the text only", clip_text(p).endswith(stored(ARTICLE)))
 uninstall_local()
 
-NOTICE = "## Harvested content\n<!-- harvest-clips 2026-10-01 via jina (https://example.com/post) -->\n\nAccess denied\n"
-check("a notice that Jina Reader stored earlier is still fetched again",
-      mod.junk_fetch_section({"harvest_skill": "jina", "harvest_status": "ok"}, NOTICE) is not None)
 p, glyph, msg, hits = harvest(TAIL + "\n")
 check("render data: a page that is only such data is a retryable partial with a reason",
       glyph == "~" and "fetched text is mostly page rendering data" in msg and "harvested_at" not in clip_text(p)
