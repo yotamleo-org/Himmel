@@ -27,7 +27,8 @@ assert "follow-web.mjs parses" ok "$s"
 lib_url="$(node -e 'console.log(require("url").pathToFileURL(process.argv[1]).href)' "$LIB")"
 
 echo "Test 0: the Firecrawl key himmel keeps"
-mkdir -p "$tmpdir/checkout/scripts/lib"
+mkdir -p "$tmpdir/checkout/scripts/lib" "$tmpdir/checkout/scripts/himmelctl/lib"
+echo 'exports.resolveBash = () => "bash";' > "$tmpdir/checkout/scripts/himmelctl/lib/helpers.js"
 # shellcheck disable=SC2016 # the stand-in resolver expands its own arguments
 printf '[ "$1 $2 $4" = "get --root FIRECRAWL_API_KEY" ] && echo FIRECRAWL_API_KEY=saved=key\n' > "$tmpdir/checkout/scripts/lib/himmel-secrets"
 cat > "$tmpdir/saved.mjs" <<EOF

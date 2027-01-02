@@ -4,6 +4,7 @@
 
 import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { createHash } from "node:crypto";
+import { createRequire } from "node:module";
 import { spawnSync } from "node:child_process";
 import { homedir, hostname } from "node:os";
 import { dirname, join, sep } from "node:path";
@@ -615,7 +616,8 @@ export function withSavedKey(env, here = fileURLToPath(new URL("../../../../../"
   const name = "FIRECRAWL_API_KEY";
   const root = [here, env.HIMMEL_REPO].find((r) => r && existsSync(join(r, "scripts/lib/himmel-secrets")));
   if (env[name] || (env.FIRECRAWL_BASE_URL || "").trim() || !root) return env;
-  const r = spawnSync("bash", [join(root, "scripts/lib/himmel-secrets"), "get", "--root", root, name], { env, encoding: "utf8", timeout: 10_000 });
+  const { resolveBash } = createRequire(import.meta.url)(join(root, "scripts/himmelctl/lib/helpers.js"));
+  const r = spawnSync(resolveBash(), [join(root, "scripts/lib/himmel-secrets"), "get", "--root", root, name], { env, encoding: "utf8", timeout: 10_000 });
   return { ...env, [name]: (r.stdout || "").trim().replace(/^[^=]*=?/, "") };
 }
 
