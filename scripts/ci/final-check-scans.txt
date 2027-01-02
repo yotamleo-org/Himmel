@@ -50,7 +50,10 @@ scripts/handover/chief-kit/test-chief-doc-one-read.sh	long	63	over 5 seconds
 scripts/handover/chief-kit/test-fleet-fill.sh	long	31	over 5 seconds
 scripts/handover/chief-kit/test-gen-briefs.sh	long	650	over 5 seconds
 scripts/handover/chief-kit/test-gh-read.sh	long	34	over 5 seconds
-scripts/handover/chief-kit/test-go.sh	long	441	over 5 seconds
+scripts/handover/chief-kit/test-go.sh	long	78	over 5 seconds
+scripts/handover/chief-kit/test-go-b.sh	long	92	over 5 seconds
+scripts/handover/chief-kit/test-go-c.sh	long	97	over 5 seconds
+scripts/handover/chief-kit/test-go-d.sh	long	75	over 5 seconds
 scripts/handover/chief-kit/test-holds.sh	long	119	over 5 seconds
 scripts/handover/chief-kit/test-inbox-audit.sh	run	0
 scripts/handover/chief-kit/test-inbox-send.sh	run	2

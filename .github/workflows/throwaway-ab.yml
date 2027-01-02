@@ -12,22 +12,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {side: before, suite: scripts/test-adopt.sh, name: test-adopt}
-          - {side: after, suite: scripts/test-adopt.sh, name: test-adopt}
-          - {side: before, suite: scripts/test-adopt-features.sh, name: test-adopt-features}
-          - {side: after, suite: scripts/test-adopt-features.sh, name: test-adopt-features}
-          - {side: before, suite: scripts/test-adopt-commit-edits.sh, name: test-adopt-commit-edits}
-          - {side: after, suite: scripts/test-adopt-commit-edits.sh, name: test-adopt-commit-edits}
-          - {side: before, suite: scripts/test-adopt-provenance.sh, name: test-adopt-provenance}
-          - {side: after, suite: scripts/test-adopt-provenance.sh, name: test-adopt-provenance}
-          - {side: after, suite: scripts/lib/test-provenance.sh, name: test-provenance}
-          - {side: after, suite: scripts/lib/test-provenance-read.sh, name: test-provenance-read}
-          - {side: after, suite: scripts/himmelctl/test/test-provenance-js.sh, name: test-provenance-js}
-          - {side: after, suite: scripts/test-uninstall-provenance.sh, name: test-uninstall-provenance}
-          - {side: after, suite: scripts/test-adopt-commit-repeat.sh, name: test-adopt-commit-repeat}
-          - {side: after, suite: scripts/test-adopt-sequences.sh, name: test-adopt-sequences}
-          - {side: after, suite: scripts/lib/test-a29-pre-m2.sh, name: test-a29-pre-m2}
-          - {side: after, suite: scripts/test-himmel-update-chain.sh, name: test-himmel-update-chain}
+          - {side: after, suite: scripts/ci/test-run-shell-tests-ledger-fresh.sh, name: test-run-shell-tests-ledger-fresh}
+          - {side: after, suite: scripts/lanes/tests/test-stop-worker.sh, name: test-stop-worker}
     runs-on: ubuntu-24.04
     container:
       image: ${{ format('ghcr.io/{0}/himmel-ci@sha256:9afdaacda9c8c72b0f422a10a19fe1be4954ec0fcb8d007c01783fc56f082d43', github.repository_owner) }}
@@ -42,7 +28,7 @@ jobs:
       SUITE: ${{ matrix.suite }}
       SIDE: ${{ matrix.side }}
       NAME: ${{ matrix.name }}
-      BEFORE: cfb49ca611bf5ed69eab98de41aef3c661cb5b81
+      BEFORE: 3e4d2aafb453a8f8f18a075f9daa3308fced2c00
     defaults:
       run:
         shell: bash {0}
