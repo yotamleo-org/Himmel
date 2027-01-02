@@ -4646,6 +4646,7 @@ UPD_COLS=0
 UPD_BAR=0
 UPD_STEP=0
 UPD_STEPS=0
+UPD_SECONDS_BEFORE=0
 DRIFT_PID=""
 UPD_AWK_PROG=''
 read -r -d '' UPD_AWK_PROG <<'AWK' || true
@@ -4833,7 +4834,7 @@ upd_filter() {
 upd_step() {
     [ -n "$UPD_MARK" ] || return 0
     UPD_STEP=$((UPD_STEP + 1))
-    printf '%ss %s %s %s %s\n' "$UPD_MARK" "$UPD_STEP" "$UPD_STEPS" "$SECONDS" "$1"
+    printf '%ss %s %s %s %s\n' "$UPD_MARK" "$UPD_STEP" "$UPD_STEPS" "$((UPD_SECONDS_BEFORE + SECONDS))" "$1"
 }
 
 upd_detail() {
@@ -5014,7 +5015,7 @@ if [ -z "${1:-}" ] && [ -n "${HIMMEL_UPDATE_FROM:-}" ]; then
     UPD_MARK="${HIMMEL_UPDATE_MARK:-}"
     UPD_LOG="${HIMMEL_UPDATE_MARK_LOG:-}"
     UPD_FULL="$UPD_VERBOSE"
-    SECONDS="${HIMMEL_UPDATE_SECONDS:-0}"
+    UPD_SECONDS_BEFORE="${HIMMEL_UPDATE_SECONDS:-0}"
 fi
 unset HIMMEL_UPDATE_FROM HIMMEL_UPDATE_PULLED HIMMEL_UPDATE_SESSIONS HIMMEL_UPDATE_MARK HIMMEL_UPDATE_MARK_LOG HIMMEL_UPDATE_SECONDS
 
@@ -5277,6 +5278,7 @@ upd_print_parts() {
     local step id part
     echo ""
     echo "==> what a real run goes through"
+    echo "    - the updater of the new version does the rest (when the pull brought one)"
     echo "    - handover fleet manifest renames (rewrites *.fleet.json, keeps a backup)"
     for step in "${UPD_CHAIN[@]}" "${UPD_MIGRATE[@]}" "${UPD_TAIL[@]}"; do
         IFS='|' read -r _ id _ part _ <<<"$step"

@@ -322,7 +322,8 @@ assert_contains "check: preview lists what a real run goes through" "==> what a 
 for part in "codex plugin re-sync of the default set" "status line wiring in Claude settings" "session history period in Claude settings" \
     "Antigravity profiles in T3" "T3 provider instances" "skill links for other agents" "disk temp cleaner" \
     "gap audit offer" "Codex hook approval check" "restart notice for running sessions" \
-    "projects with older copies of Himmel" "handover fleet manifest renames"; do
+    "projects with older copies of Himmel" "handover fleet manifest renames" \
+    "the updater of the new version does the rest"; do
     assert_contains "check: preview names $part" "    - $part" "$out"
 done
 
@@ -334,7 +335,7 @@ stray=$(awk '
     /^chain_rc=0$/ { run = 1; next }
     run {
         l = $0; sub(/^[ \t]+/, "", l); sub(/^if /, "", l); sub(/^! /, "", l); sub(/[ ;].*/, "", l)
-        if (l in fn && l !~ /^(skipped|upd_step|upd_run_step|is_dirty_tracked|print_status_table|_note_services|gap_audit_offer_safe|check_codex_hook_trust|report_running_sessions|report_session_restart_required|report_codex_hook_trust|report_projects_behind)$/) print l
+        if (l in fn && l !~ /^(skipped|upd_step|upd_run_step|upd_hand_over|is_dirty_tracked|print_status_table|_note_services|gap_audit_offer_safe|check_codex_hook_trust|report_running_sessions|report_session_restart_required|report_codex_hook_trust|report_projects_behind)$/) print l
     }
 ' "$CHECKOUT_DIR/scripts/himmel-update.sh" "$CHECKOUT_DIR/scripts/himmel-update.sh" | tr '\n' ' ')
 assert_eq "every step of the real run is in a list the preview prints" "" "$stray"
