@@ -4,7 +4,7 @@
 # Nearest test: scripts/himmelctl/test/test-wizard-config.sh sets the setting and sends nothing.
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-W="$(mktemp -d "${TMPDIR:-/tmp}/attach-proof.XXXXXX")" || exit 1
+W="$(mktemp -d -t attach-proof.XXXXXX)" || exit 1
 trap 'rm -rf "$W"' EXIT
 conf="$W/home/.himmel/himmel.conf"
 mkdir -p "$W/bin" "$W/home/.himmel" "$W/out/both" "$W/out/before" "$W/out/after"
