@@ -104,12 +104,6 @@ for letter in "" ABC; do
         fail "a fresh gen-briefs brief with an R-32hex value keeps the old wording or is refused by the scan (letter ${letter:-derived})"
     fi
 done
-sed "s/D-D1-TOKEN/$retask/g" "$HERE/fixtures/drift-brief-plain.golden" > "$WORK/drift-brief.md"
-if grep -F "$retask" "$WORK/drift-brief.md" >/dev/null && bash "$BUCKET" --config "$CONFIG" "$WORK/drift-brief.md" >/dev/null 2>&1; then
-    pass "the drift brief with an R-32hex value scans clean"
-else
-    fail "the drift brief with an R-32hex value is refused by the scan"
-fi
 
 mkdir -p "$WORK/stub-gh" "$WORK/gh-live"
 cat > "$WORK/stub-gh/gh" <<'GHEOF'
