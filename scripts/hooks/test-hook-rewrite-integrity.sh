@@ -1509,7 +1509,7 @@ OUT31="$(node "$R31D/drive.js" "$HOOKS_DIR/hook-integrity.js" "$R31D/rec.json")"
 if [ "$(printf '%s' "$OUT31" | jq -r '.threw')" = "true" ] && [ "$(printf '%s' "$OUT31" | jq -r '.exists')" = "true" ]; then
   ok "row 31: a failed publish still leaves a record on disk"
 else
-  bad "row 31: the failed publish left no record (readers would fail open): $OUT31"
+  bad "row 31: the publish left no record (readers would fail open): $OUT31"
 fi
 if [ "$(printf '%s' "$OUT31" | jq -r '.unchanged')" = "true" ]; then
   ok "row 31: the restored record is the incumbent one, byte for byte"

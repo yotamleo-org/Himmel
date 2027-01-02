@@ -12,12 +12,6 @@
       "{\"id\":\"h141\",\"query\":\"how expensive is spawning processes on Windows and how do we reduce it\",\"lex\":\"MSYS spawn economics defork\",\"collections\":[\"himmel\"],\"expect\":[\"himmel/docs/internals/script-runtime-practices.md\"]}"
     ]
   },
-  "scripts/guardrails/git-env-baseline.txt": {
-    "reason": "comment that is still true (history or detector scope)",
-    "lines": [
-      "# Python / PowerShell, file level (extensions newly scanned). PowerShell is windows-parked."
-    ]
-  },
   "scripts/guardrails/leak-classes.sh": {
     "reason": "guard detector: matches a Windows spelling (.exe / pwsh / PowerShell tool) so the guard stays closed",
     "lines": [
@@ -58,12 +52,6 @@
       "(?<!\\bcontext )(?<!\\btime )(?<!\\btoken )(?<!\\brate )(?<!\\bsliding )(?<!\\busage )(?-i:\\b(?:Windows|WINDOWS)\\b)|\\bwsl2?\\b|\\bpowershell\\b|\\bpwsh\\b|\\.ps1\\b|\\bgit[ -]bash\\b|\\bmsys2?\\b|\\bmingw(?:32|64)?\\b|\\bwin32\\b|\\bcmd\\.exe\\b|\\.exe\\b|\\bcygwin(?:_nt)?\\b|\\bMSYS_NO_PATHCONV\\b|\\bMSYS2_ARG_CONV_EXCL\\b"
     ]
   },
-  "scripts/hooks/block-pr-check-args.sh": {
-    "reason": "comment that is still true (history or detector scope)",
-    "lines": [
-      "# (claude.exe 2.1.251 — the published hook docs disagree with the binary on two"
-    ]
-  },
   "scripts/hooks/check-settings-portability.sh": {
     "reason": "the .exe-in-hook-command detector and its selftests",
     "lines": [
@@ -79,19 +67,6 @@
     "reason": "Linux claude --bg sessions run as a process named claude.exe (probe f), not a Windows reference",
     "lines": [
       "        if [ \"$comm\" = claude ] || [ \"$comm\" = claude.exe ] || is_version \"$comm\"; then"
-    ]
-  },
-  "scripts/insights/session-analyzer.sh": {
-    "reason": "names the PowerShell tool for guard coverage or transcript parsing",
-    "lines": [
-      "    /^TOOL:PowerShell/  { bash++; next }",
-      "    printf '| Bash/PowerShell   | %d |\\n' \"$TOOL_BASH\""
-    ]
-  },
-  "scripts/lib/session-transcript.sh": {
-    "reason": "names the PowerShell tool for guard coverage or transcript parsing",
-    "lines": [
-      "                | select(.type == \"tool_use\" and (.name == \"Bash\" or .name == \"PowerShell\"))"
     ]
   },
   "scripts/lib/unchecked-mktemp.sh": {

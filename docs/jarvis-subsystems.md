@@ -37,7 +37,7 @@ steer the fleet by messaging the chief.
   `node scripts/handover/chief-kit/board.mjs --doc <chief doc> --changed`
   renders the fleet size against the cap, each worker's phase, and what waits
   on whom. The Fleet page shows the same board, read-only, at
-  `/agui/#t=<token>&console=<chief doc name>`. Detail:
+  `/agui/#console=<chief doc name>`. Detail:
   [ui.md](ui.md#the-chief-board-and-roadmap-tracker).
 - **Telegram.** `cd scripts/telegram && bun supervisor.ts` runs the bridge.
   `/chiefs` lists the live chiefs, and `/chief <text>` sends a message to the
@@ -69,8 +69,6 @@ steer the fleet by messaging the chief.
 - **The revision channel.** The chief changes a worker's scope only by a direct
   message that quotes the worker's token, and a change never widens the
   worker's permissions: [internals/retask-channel.md](internals/retask-channel.md).
-- **himmel-bus** carries messages between sessions. It is early:
-  [himmel-bus.md](himmel-bus.md).
 
 ## Unattended runs: the driver
 

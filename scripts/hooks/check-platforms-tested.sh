@@ -143,8 +143,7 @@ $(printf '%s\n' "$sensitive" | sed 's/^/     /')
           Platforms tested: linux
    Never \`git commit --amend\`.
    The line must name at least one recognised platform token:
-        linux, macos, ubuntu, debian, fedora, arch, mac,
-        darwin, posix
+        linux, macos, ubuntu, debian, fedora, arch, mac, darwin, posix
    An empty value (\`Platforms tested:\`) or an unrecognised value
    (\`Platforms tested: yes\`) does NOT count.
 

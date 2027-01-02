@@ -8,7 +8,7 @@ import { makeStamper, turnEnded } from "./reducer";
 
 export const AGUI_URL = (run: string) => `/api/agui/${encodeURIComponent(run)}`;
 export const FLEET_URL = "/api/agui/fleet";
-export { runHash, consoleHash, consoleFromHash, fleetToken } from "./fleet-model";
+export { runHash, consoleHash, consoleFromHash } from "./fleet-model";
 
 type Ev = { type: string; timestamp?: number; [k: string]: unknown };
 export type Source = {
@@ -16,10 +16,30 @@ export type Source = {
   start: (onEvent: (e: Ev) => void, onFail: (msg: string) => void, onClose?: () => void) => () => void;
 };
 
-export function sourceFromLocation(hash: string): Source {
-  const p = new URLSearchParams(hash.replace(/^#/, ""));
-  const run = p.get("run");
-  return run ? live(run, p.get("t") ?? "") : replay();
+export function sourceFromLocation(hash: string, token: string): Source {
+  const run = new URLSearchParams(hash.replace(/^#/, "")).get("run");
+  return run ? live(run, token) : replay();
+}
+
+/** Where app.js keeps the key of the tab. */
+const TAB_KEY = "himmel.fleet-token";
+const keptKey = () => { try { return sessionStorage.getItem(TAB_KEY) ?? ""; } catch { return ""; } };
+export const keepKey = (key: string) => { try { sessionStorage.setItem(TAB_KEY, key); } catch { return; } };
+/** The key of a printed link leaves the address for the tab. An address without one: the key the tab has. */
+export function takeKey(): string {
+  const p = new URLSearchParams(location.hash.replace(/^#/, "")), key = p.get("t");
+  if (!key) return keptKey();
+  p.delete("t");
+  keepKey(key);
+  history.replaceState(null, "", location.pathname + (p.size ? `#${p}` : ""));
+  return key;
+}
+/** The key for a tab that is logged in, "" for one that is not. */
+export async function loginKey(): Promise<string> {
+  try {
+    const r = await fetch("/api/fleet-token", { cache: "no-store" });
+    return r.ok ? (await r.json()).token : "";
+  } catch { return ""; }
 }
 
 class RunStreamAgent extends HttpAgent {

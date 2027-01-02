@@ -98,6 +98,7 @@
 #       run-shell-tests.sh closes).
 #
 # bash 3.2-safe (no mapfile, no associative arrays).
+# The whole tree is scanned with three awk invocations total.
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

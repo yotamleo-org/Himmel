@@ -1197,7 +1197,7 @@ for pair in "codex-rollout.jsonl:Codex" "antigravity-steps.jsonl:Antigravity"; d
     cp "$(dirname "$HOOK")/testdata/transcripts/${pair%%:*}" "$SB/transcript.jsonl"
     run_hook "$SB" Stop >/dev/null
     NOTE="$(find "$SB/vault" -name '*.md' -print)"
-    if [ -f "$NOTE" ] && note_section "$NOTE" "Files Touched" | grep -Fxq -- "- \`unrelated.txt\`"; then
+    if [ -f "$NOTE" ] && grep -Fxq -- "- \`unrelated.txt\`" < <(note_section "$NOTE" "Files Touched"); then
         pass "${pair##*:} keeps the working-tree diff for Files Touched"
     else
         fail "${pair##*:} lost the working-tree diff for Files Touched"
@@ -1261,7 +1261,7 @@ for agent in Claude Codex Antigravity; do
     else
         fail "$agent: the note names a left-out folder: $(grep -En 'name(one|two|three|four|five|six|seven)|listed dir|two words|marked' "$NOTE" 2>&1)"
     fi
-    if [ -f "$NOTE" ] && note_section "$NOTE" "Files Touched" | grep -Fxq -- "- \`unrelated.txt\`" && grep -Fxq 'files_touched: 1' "$NOTE" &&
+    if [ -f "$NOTE" ] && grep -Fxq -- "- \`unrelated.txt\`" < <(note_section "$NOTE" "Files Touched") && grep -Fxq 'files_touched: 1' "$NOTE" &&
         grep -Fxq 'git status --short' "$NOTE" && grep -Fxq '> All done.' "$NOTE" && grep -Fxq '> The rest is in docs/plan.md.' "$NOTE" &&
         grep -Fxq "worktree: $SB/proj" "$NOTE"; then
         pass "$agent: the other files, commands and lines stay"

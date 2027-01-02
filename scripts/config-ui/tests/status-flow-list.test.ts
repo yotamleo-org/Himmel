@@ -77,6 +77,12 @@ test("each gate stands in the steps, opens a box of the chart and comes in the o
   expect(order).toEqual([...order].sort((a, b) => a - b));
 });
 
+test("the change is reviewed and judged before it is uploaded, as AGENTS.md says", () => {
+  const rules = readFileSync(join(REPO, "AGENTS.md"), "utf8"), ids = STEPS.map((s) => s.id);
+  expect(rules.indexOf("Start two sub-agents")).toBeLessThan(rules.indexOf("Push, open the pull request"));
+  expect(ids.slice(ids.indexOf("build"), ids.indexOf("merge") + 1)).toEqual(["build", "read", "upload", "checks", "merge"]);
+});
+
 test("the chart draws only what the list holds, in the order of the list", () => {
   expect(STATES.filter((s) => !entry(s.at)).map((s) => s.id)).toEqual([]);
   const order = STATES.filter((s) => s.col === 0).sort((a, b) => a.row - b.row).map((s) => STEPS.findIndex((x) => x.id === s.step));

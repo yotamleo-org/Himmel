@@ -40,7 +40,7 @@ Object.assign(globalThis, {
   renderWorkflow: none, parseWorkflowRoute: () => null, renderCost: none, renderSoaks: none, renderAgentSetup: none,
   apiRolesDraft: () => null, render: none,
   statusPage: () => ({ render: none, mount: () => () => {}, load: async () => {} }), openNotes: () => [], newAsks: () => [], loadNeeds: async () => null, bellPanel: () => null, settingsPanel: () => null,
-  sizeBars: () => {}, barControls: () => ({ set() {}, read() {}, stop() {} }), openArea: () => {}, scrollLinks: () => {},
+  sizeBars: () => {}, barControls: () => ({ set() {}, read() {}, stop() {} }), openArea: () => {}, shareKey: () => {}, scrollLinks: () => {},
   fleetDot: () => ({ cls: "off", title: "" }), healthDot: () => ({ cls: "off", title: "" }),
   navLinks: nav.navLinks, parseLanding: nav.parseLanding, railMarkup: nav.railMarkup, landingPage: nav.landingPage,
   applyTheme: () => "dark", storedTheme: () => "dark", themeStorage: () => null, toggleTheme: () => "dark",
@@ -67,7 +67,7 @@ if (rail().includes("cost") || rail().includes("toolhealth")) fail("a signed-out
 
 signedIn = true;
 const before = asked;
-const link = { getAttribute: () => "/agui/#t=" };
+const link = { getAttribute: () => "/agui/" };
 for (const fn of clicks) fn({ type: "click", preventDefault() {}, target: { closest: (s) => (s === 'a[href^="/agui/"]' ? link : null) } });
 await settle();
 console.log(`2. after signing in -> rail: ${watched()} (layers asked ${asked})`);
