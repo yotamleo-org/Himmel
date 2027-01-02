@@ -113,7 +113,7 @@ refs = {u['ref'] for u in ups.values() if isinstance(u, dict) and u.get('ref')}
 left_out = [row['name'] for row in reg['coverage_audit']['skips']]
 for copy in copies:
     text = (root / copy).read_text(encoding='utf-8')
-    watched = any(e.get('pinned_commit') and e['pinned_commit'] in text and (not e.get('paths') or any(p in text for p in e['paths'])) for e in entries.values())
+    watched = any(e.get('pinned_commit') and e['pinned_commit'] in text and e['tracked_repo'] in text and (not e.get('paths') or any(p in text for p in e['paths'])) for e in entries.values())
     assert watched or any(r in text for r in refs) or any(n in text for n in left_out), copy + ' names no commit and path of the watch'
 pstack = [p for e in entries.values() if e.get('tracked_repo') == 'cursor/plugins' for p in e['paths']]
 for name in json.loads((root / 'marketplace/plugins/pstack/vendor-hashes.json').read_text(encoding='utf-8'))['files']:
