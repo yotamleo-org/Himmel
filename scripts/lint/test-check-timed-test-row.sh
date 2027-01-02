@@ -69,6 +69,11 @@ done
 [ $((SECONDS - t0)) -lt 300 ] || exit 1
 [ $((SECONDS - t0)) -lt $((5 * 60)) ] || exit 1
 if [ $((SECONDS - t0)) -ge 8 ]; then echo ok; else echo FAIL; fi
+[ $((SECONDS - t0)) -ge 2 ] && pass "no early return"
+if [ $((SECONDS - t0)) -ge 2 ]; then ok "it did not fail early"; fi
+if [ -n "$pid" ]; then
+    while kill -0 "$pid" && [ $((SECONDS - t0)) -lt 60 ]; do sleep 0.1; done
+fi
 [ $((SECONDS - t0)) -ge 8 ] || exit 1
 [ "$count" -lt 5 ] || exit 1
 # [ $((SECONDS - t0)) -lt 5 ]
@@ -83,6 +88,15 @@ EOF
 cp test-speed.sh program.sh
 printf 'const t0 = Date.now();\nexpect(Date.now() - t0).toBeLessThan(5 * 60_000);\nexpect(items.length).toBeLessThan(5);\n' > a.test.ts
 judge; say $? "wait loops, wide and lower limits, counts, comments, other programs' text, programs and timing tests are fine"
+
+git checkout -q -b above base || exit 2
+cat > test-old.sh <<'EOF'
+t0=$SECONDS
+late() {
+[ $((SECONDS - t0)) -lt 5 ]
+}
+EOF
+judge; say $? "a new line above an old row does not name the old row"
 
 git checkout -q -b moved base && git mv test-old.sh test-moved.sh || exit 2
 judge; say $? "a test that only moves has no new line"

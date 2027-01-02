@@ -18,7 +18,7 @@ CLOCK = r"(?:\$?\bSECONDS\b|\$?\bEPOCHSECONDS\b|\$\(\s*date \+%s\w*%?\w*\s*\)|\b
 SET = re.compile(r"(?:^|[\s;({])(?:local |const |let |var )?(\w+)(?:: number)?\s*=\s*(?=(.+))")
 WAIT = re.compile(r"(?:^|[;&|{(]|\b(?:do|then|else)\b)\s*(?:while|until)\b.*?(?:;\s*do\b|$)|\bsleep \"?\$\(\(.*?\)\)")
 LOOP = re.compile(r"^\s*(?:while|until|for|select)\b(?!.*\bdone\b)")
-RED = r"(?:fail|FAIL|bad|no|die|throw|process\.exit|(?:exit|return) [1-9])\b"
+RED = r"(?:(?:fail|bad|no|die|throw|process\.exit|(?:exit|return) [1-9])\b|(?:echo|printf)\b[^;]*?[\"']\s*FAIL)"
 HEREDOC = re.compile(r"(?<!<)<<(-?)\s*(['\"\\]?)([A-Za-z_]\w*)\2(?!<)")
 ROOM = 120
 
@@ -82,7 +82,7 @@ def waits(lines):
     """For each line, whether it stands in the body of a loop that waits."""
     loops = []
     for line in lines:
-        if re.match(r"\s*done\b", line) and loops:
+        if re.search(r"(?:^|;)\s*done\b", line) and not re.search(r"\b(?:while|until|for|select)\b", line) and loops:
             loops.pop()
         yield any(loops)
         if LOOP.match(line):
@@ -108,16 +108,19 @@ def findings(text, shell=True):
     under = re.compile(
         rf"{span}[\s)\"}}]*(?:-l[te]|<=?)\s*{limit}"
         rf"|expect\(\s*(?:Math\.\w+\()?{span}[\s)]*\.toBeLessThan(?:OrEqual)?\({limit}"
-        rf"|{span}[\s)\"}}]*(?:-g[te]|>=?)\s*{limit}(?P<red>(?:(?!\|\||\belse\b).)*?(?:&&|\bthen\b|\))(?:(?!\|\||\belse\b).)*?\b{RED})?"
+        rf"|{span}[\s)\"}}]*(?:-g[te]|>=?)\s*{limit}(?P<red>(?:(?!\|\||\belse\b).)*?(?:&&|\bthen\b|[;{{)])\s*{RED})?"
     )
     room = ROOM * 1000 if re.search(r"%3N" if shell else r"%3N|\.now\(\)", text) else ROOM
     for number, (line, waiting) in enumerate(zip(lines, waits(lines) if shell else [False] * len(lines), strict=True), 1):
         if line.lstrip().startswith(("#", "//")):
             continue
         row = WAIT.sub(" ", line)
+        own_end = len(row)
         if re.search(r"(?:\bthen|\{)\s*$", row) and number < len(lines):
             row += " " + lines[number].strip()
         for found in under.finditer(row):
+            if found.start() >= own_end:
+                break
             upper = found[3] is not None
             if upper and (waiting or not found["red"]):
                 continue
