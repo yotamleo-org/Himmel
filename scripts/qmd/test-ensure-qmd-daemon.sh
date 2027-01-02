@@ -344,11 +344,10 @@ print(s.getsockname()[1])
 s.close()
 PY
 )"
-hold_secs=3
-python3 - "$hold_port" "$hold_secs" <<'PY' &
-import socket, sys, time
+rm -f "$work/port-release" "$work/port-asked"
+python3 - "$hold_port" "$work/port-release" "$work/port-asked" <<'PY' &
+import os, socket, sys, time
 port = int(sys.argv[1])
-hold = float(sys.argv[2])
 s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
 s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
 s.bind(("127.0.0.1", port))
@@ -357,17 +356,21 @@ s.listen(128)
 # once a never-accepting listener's backlog is full, which would read as "port
 # free" to the script under test.
 s.settimeout(0.2)
-end = time.time() + hold
-while time.time() < end:
+end = time.time() + 120
+while time.time() < end and not os.path.exists(sys.argv[2]):
     try:
         s.accept()[0].close()
     except socket.timeout:
-        pass
+        continue
+    with open(sys.argv[3], "a") as asked:
+        asked.write("asked\n")
 s.close()
 PY
 fixture_pid=$!
-sleep 0.5
-bash -c "(exec 3<>/dev/tcp/127.0.0.1/$hold_port) 2>/dev/null" || \
+STUB_PIDS+=("$fixture_pid")
+i=0
+until bash -c "(exec 3<>/dev/tcp/127.0.0.1/$hold_port) 2>/dev/null" || [ "$i" -ge 100 ]; do i=$((i + 1)); sleep 0.1; done
+[ "$i" -lt 100 ] || \
   fail "(j) precondition: fixture on port $hold_port is not actually held"
 
 (
@@ -377,10 +380,14 @@ bash -c "(exec 3<>/dev/tcp/127.0.0.1/$hold_port) 2>/dev/null" || \
     bash "$script" > "$work/j-out.log" 2>&1
 ) &
 ensure_pid=$!
+STUB_PIDS+=("$ensure_pid")
 
-sleep 2
+i=0
+until [ "$(grep -c asked "$work/port-asked" 2>/dev/null)" -ge 3 ] 2>/dev/null || [ -f "$state/qmd-argv.log" ] || [ "$i" -ge 300 ]; do i=$((i + 1)); sleep 0.1; done
+[ "$i" -lt 300 ] || fail "(j) port-held: the script did not ask twice whether the port is still held"
 [ ! -f "$state/qmd-argv.log" ] || \
   fail "(j) port-held: qmd was invoked while the fixture still held the port (raced a dying process)"
+touch "$work/port-release"
 
 wait "$fixture_pid" 2>/dev/null
 wait "$ensure_pid"
@@ -680,7 +687,8 @@ out="$(HOME="$home" PATH="$bin:$safe" QMD_PS="$real_ps" bash "$switch" off 2>&1)
 set -e
 [ "$rc" -eq 0 ] || fail "(x) off: rc $rc ($out)"
 [ -f "$off_flag" ] || fail "(x) off: flag not created"
-sleep 2
+i=0
+while kill -0 "$fake_daemon" 2>/dev/null && [ "$i" -lt 100 ]; do i=$((i + 1)); sleep 0.1; done
 if kill -0 "$fake_daemon" 2>/dev/null; then fail "(x) off: daemon pid $fake_daemon still alive"; fi
 rm -f "$state/alive" "$state/qmd-argv.log"
 set +e
