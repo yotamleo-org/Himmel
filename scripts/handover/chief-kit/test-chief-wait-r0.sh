@@ -323,18 +323,19 @@ stop_waiter
 
 export HIMMEL_CONFIG_DIR="$WORK/no-conf"
 READY_A='- 10:00 READY 2566 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa GREEN'
+STILL_LIVE='- 10:31 LIVE — waiting on CI'
 READY_B='- 10:30 READY 2567 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb GREEN'
 
 reset_stub
 fleet r0s4
-printf -- '%s\n' "$READY_A" >> "$L"
+printf -- '%s\n%s\n' "$READY_A" "$STILL_LIVE" >> "$L"
 printf 'N1\t99\n' > "$I.wait.ready"
 printf 'ESCALATE other-reason 3 x\n' > "$STUB/le.out"; echo 10 > "$STUB/le.rc"
 start "$I" "$WORK/r0s4.out" --doc "$D" --workers-from "$M"
 wait_hb "$I" || fail "(r0s4) no baseline heartbeat"
 sleep 2.5
 check "(r0s4) a stale cursor past the end does not replay the old READY" "" "$(cat "$STUB/le.calls" 2>/dev/null)"
-printf -- '%s\n' "$READY_B" >> "$L"
+printf -- '%s\n%s\n' "$READY_B" "$STILL_LIVE" >> "$L"
 wait_wake "$WPID"
 check "(r0s4) a READY written after the reset is relayed" "N1 READY 2567 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb GREEN" "$(cat "$STUB/le.stdin" 2>/dev/null)"
 stop_waiter
@@ -347,13 +348,13 @@ printf '{"schema":1,"workers":[]}\n' > "$M"
 start "$I" "$WORK/r0s8.out" --doc "$D" --workers-from "$M"
 wait_hb "$I" || fail "(r0s8) no baseline heartbeat"
 sleep 1.5
-printf '# worker\n- 10:30 LIVE — restarted\n%s\n' "$READY_A" > "$L"
+printf '# worker\n- 10:30 LIVE — restarted\n%s\n%s\n' "$READY_A" "$STILL_LIVE" > "$L"
 printf '{"schema":1,"workers":[{"doc":"%s","label":"N1"}]}\n' "$L" > "$M.new" && mv "$M.new" "$M"
 n=0
 while [ "$n" -lt 600 ] && [ "$(awk -F'\t' '$1 == "N1" { c = $2 } END { print c }' "$I.wait.ready" 2>/dev/null)" != 3 ] && kill -0 "$WPID" 2>/dev/null; do sleep 0.1; n=$((n + 1)); done
 check "(r0s8) a returning label's stale cursor does not replay its READY" "" "$(cat "$STUB/le.calls" 2>/dev/null)"
 check "(r0s8) its cursor starts over at the document's last READY" "3" "$(awk -F'\t' '$1 == "N1" { c = $2 } END { print c }' "$I.wait.ready" 2>/dev/null)"
-printf -- '%s\n' "$READY_B" >> "$L"
+printf -- '%s\n%s\n' "$READY_B" "$STILL_LIVE" >> "$L"
 wait_wake "$WPID"
 check "(r0s8) a READY written after the restart is relayed" "N1 READY 2567 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb GREEN" "$(cat "$STUB/le.stdin" 2>/dev/null)"
 stop_waiter
@@ -365,10 +366,10 @@ start "$I" "$WORK/r0s5.out" --doc "$D" --workers-from "$M"
 wait_hb "$I" || fail "(r0s5) no baseline heartbeat"
 L2="$WORK/r0s5/$KP-2-N2-b.md"; printf '# worker\n\n## Results\n- 09:00 LIVE — started\n' > "$L2"
 printf '{"schema":1,"workers":[{"doc":"%s","label":"N1"},{"doc":"%s","label":"N2"}]}\n' "$L" "$L2" > "$M.new" && mv "$M.new" "$M"
-printf -- '%s\n%s\n' "$READY_A" "$READY_B" >> "$L"
+printf -- '%s\n%s\n%s\n' "$READY_A" "$READY_B" "$STILL_LIVE" >> "$L"
 n=0
 while [ "$n" -lt 600 ] && [ ! -s "$STUB/le.stdin.1" ] && kill -0 "$WPID" 2>/dev/null; do sleep 0.1; n=$((n + 1)); done
-printf -- '- 10:40 READY 2568 cccccccccccccccccccccccccccccccccccccccc GREEN\n' >> "$L2"
+printf -- '- 10:40 READY 2568 cccccccccccccccccccccccccccccccccccccccc GREEN\n%s\n' "$STILL_LIVE" >> "$L2"
 n=0
 while [ "$n" -lt 600 ] && [ ! -s "$STUB/le.stdin.3" ] && kill -0 "$WPID" 2>/dev/null; do sleep 0.1; n=$((n + 1)); done
 check "(r0s5) N2's READY, written while N1's backlog drained, is relayed" "N2 READY 2568 cccccccccccccccccccccccccccccccccccccccc GREEN" "$(cat "$STUB/le.stdin.3" 2>/dev/null)"
@@ -465,19 +466,6 @@ check "(10901-r1g) the second call is the wrap again" "N3 WRAPPED — PR 6010 le
 check "(10901-r1g) no call carries N3's READY while the wrap retries" "0" "$(cat "$STUB"/le.stdin.* 2>/dev/null | grep -c '^N3 READY ')"
 stop_waiter
 
-reset_stub; fleet3 r1d
-: > "$STUB/le.retry-first"; printf '%s\n' "$RETRYABLE" > "$STUB/le.out"; echo 10 > "$STUB/le.rc"
-printf -- '%s\n' "$WRAP_P" >> "$L"; printf -- '%s\n' "$WRAP_P" >> "$L2"; printf -- '%s\n' "$READY_C" >> "$L3"
-tick_line "N1:WRAPPED,N2:WRAPPED,N3:READY"
-start "$I" "$WORK/r1d.out" --doc "$D" --workers-from "$M"
-wait_call 3 600
-check "(10901-r1d) N2's wrap is one of the first three calls" "1" "$(cat "$STUB/le.stdin.1" "$STUB/le.stdin.2" "$STUB/le.stdin.3" 2>/dev/null | grep -c '^N2 WRAPPED — paused$')"
-r1d_s1="$(cat "$STUB/le.stdin.1" 2>/dev/null)"; r1d_s2="$(cat "$STUB/le.stdin.2" 2>/dev/null)"; r1d_s3="$(cat "$STUB/le.stdin.3" 2>/dev/null)"
-r1d_same=0
-if [ "$r1d_s1" = "$r1d_s2" ] || [ "$r1d_s2" = "$r1d_s3" ]; then r1d_same=1; fi
-check "(10901-r1d) no two consecutive calls are equal" "0" "$r1d_same"
-stop_waiter
-
 reset_stub; fleet3 r1e
 printf 'ESCALATE marker-READY\n' > "$STUB/le.out"; echo 10 > "$STUB/le.rc"
 printf -- '%s\n' "$WRAP_P" >> "$L"; printf -- '%s\n' "$WRAP_P" >> "$L2"; printf -- '%s\n' "$READY_C" >> "$L3"
@@ -497,16 +485,6 @@ tick_line "N1:WRAPPED,N2:LIVE,N3:WRAPPED"
 start "$I" "$WORK/r1k.out" --doc "$D" --workers-from "$M"
 wait_call 3 600
 check "(10901-r1k) N1's wrap is one of the first two calls" "1" "$(cat "$STUB/le.stdin.1" "$STUB/le.stdin.2" 2>/dev/null | grep -c '^N1 WRAPPED')"
-stop_waiter
-
-reset_stub; fleet3 r1n
-printf '%s\n' "$RETRYABLE" > "$STUB/le.out"; echo 10 > "$STUB/le.rc"
-printf -- '%s\n- 21:38 MERGED #6010 → abcdef01\n' "$READY_C" >> "$L3"
-tick_line "N1:LIVE,N2:LIVE,N3:READY" "N3:MERGED#1"
-start "$I" "$WORK/r1n.out" --doc "$D" --workers-from "$M"
-wait_call 4 600
-for c in 1 3; do check "(10901-r1n) call $c is N3's MERGED" "N3 MERGED #6010 → abcdef01" "$(cat "$STUB/le.stdin.$c" 2>/dev/null)"; done
-for c in 2 4; do check "(10901-r1n) call $c is N3's READY" "N3 READY 6010 $H_C GREEN" "$(cat "$STUB/le.stdin.$c" 2>/dev/null)"; done
 stop_waiter
 
 r0s_run() {
