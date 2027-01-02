@@ -455,6 +455,36 @@
       "endsWhen": "no end planned"
     },
     {
+      "id": "stability-scorecard",
+      "runs": "scripts/eval/stability-scorecard.sh",
+      "startedBy": "cron",
+      "every": "daily",
+      "reads": "CI runs, failed runs on main, refusals, tickets",
+      "writes": "record of review findings, one row in the scorecard",
+      "nearest": "rollup",
+      "endsWhen": "no end planned"
+    },
+    {
+      "id": "nightly-machine-tests",
+      "runs": "scripts/vm/nightly-machine-tests.sh",
+      "startedBy": "cron",
+      "every": "nightly",
+      "reads": "main of the day",
+      "writes": "state file, report when a test fails",
+      "nearest": "daily-suites",
+      "endsWhen": "no end planned"
+    },
+    {
+      "id": "mac-load",
+      "runs": "scripts/station-ops/mac-load-alert.sh",
+      "startedBy": "systemd timer, started by hand",
+      "every": "every minute",
+      "reads": "load of the Mac",
+      "writes": "one line to the chief, at most once an hour",
+      "nearest": "cgroup-sampler",
+      "endsWhen": "no end planned"
+    },
+    {
       "id": "steering-cull",
       "runs": "scripts/cleanup/steering-cull-cadence.sh",
       "startedBy": "cron",
