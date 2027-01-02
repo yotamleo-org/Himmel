@@ -210,6 +210,7 @@ rr_start_outer() {
     (
         sleep "$rr_bound"
         rr_tree "$rr_dir/tree"
+        mv "$rr_dir/code" "$rr_dir/own-code"
         : > "$rr_dir/flag"
         rr_stop_group
         kill -USR1 "$$" 2>/dev/null
@@ -217,7 +218,7 @@ rr_start_outer() {
     rr_wd=$!
     set +m
     trap rr_on_signal TERM INT HUP
-    local w=0 w2 st rc=0
+    local w=0 st rc=0
     while :; do
         wait "$rr_body" 2>/dev/null
         w=$?
@@ -231,9 +232,7 @@ rr_start_outer() {
             continue
         fi
         if [ "$rr_usr1" -eq 1 ] && [ "$w" -gt 128 ]; then
-            wait "$rr_body" 2>/dev/null
-            w2=$?
-            [ "$w2" -eq 127 ] || w="$w2"
+            [ ! -s "$rr_dir/own-code" ] || read -r w < "$rr_dir/own-code"
         fi
         rc="$w"
         break
@@ -641,6 +640,7 @@ if [ "$verb" = "start" ] && [ "${_RR_START_INNER:-}" = 1 ]; then
     rr_c="${_RR_START_CALLER:-}"
     rr_phase_file="${_RR_START_PHASE:-}"
     unset _RR_START_INNER _RR_START_CALLER _RR_START_PHASE
+    [ -z "$rr_phase_file" ] || trap 'echo "$?" > "${rr_phase_file%/*}/code"' EXIT
     # swallow-ok: a failed ps read cannot confirm the caller, and the body then exits 5
     rr_pp="$(ps -o ppid= -p "$PPID" 2>/dev/null)" || rr_pp=""
     rr_pp="${rr_pp//[[:space:]]/}"
