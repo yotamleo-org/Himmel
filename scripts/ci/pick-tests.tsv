@@ -13,6 +13,10 @@
 ^scripts/lib/provenance-read\.sh$	scripts/test-uninstall-provenance*.sh
 ^scripts/lib/go-gate\.sh$	scripts/handover/chief-kit/test-go.sh scripts/handover/chief-kit/test-go-b.sh scripts/handover/chief-kit/test-go-c.sh scripts/handover/chief-kit/test-go-d.sh scripts/handover/test-merge-on-green*.sh
 ^scripts/handover/chief-kit/test-go\.sh$	scripts/handover/chief-kit/test-go-b.sh scripts/handover/chief-kit/test-go-c.sh scripts/handover/chief-kit/test-go-d.sh
+^scripts/test-adopt\.sh$	scripts/test-adopt-b.sh scripts/test-adopt-c.sh
+^scripts/test-adopt-features\.sh$	scripts/test-adopt-features-b.sh
+^scripts/test-uninstall-leftovers\.sh$	scripts/test-uninstall-leftovers-b.sh
+^scripts/test-uninstall-provenance\.sh$	scripts/test-uninstall-provenance-b.sh
 ^scripts/cr/test-impacted-suites\.sh$	scripts/cr/test-impacted-suites-b.sh
 ^scripts/ci/run-shell-tests\.sh$	scripts/ci/test-run-shell-tests*.sh
 ^scripts/ci/pick-tests\.tsv$	scripts/ci/test-pick-tests.sh scripts/cr/test-pr-check-prepublish.sh
