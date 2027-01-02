@@ -116,18 +116,21 @@ if grep -Eq "$PROMISE_RE" <<< "$msgs"; then msg_promise=1; fi
 bad=0
 flag() { printf 'FAIL %s\n' "$1"; bad=$((bad + 1)); }
 
-n_new=0
+added_tests=()
 while IFS= read -r f; do
-  [ -n "$f" ] || continue
-  n_new=$((n_new + 1))
-  [ "$msg_promise" -eq 1 ] && continue
-  hdr="$(git show "HEAD:$f" | sed -n '1,20p')"
-  if ! grep -Eq '^[[:space:]]*(#|//|\*|/\*+)[[:space:]]*Promise:[[:space:]]*[^[:space:]]+([[:space:]]+[^[:space:]]+){2,}' <<< "$hdr"; then
-    flag "new test file without a promise line: $f (add '# Promise: <what would break>' in its first 20 lines, or a 'Promise:' line in a commit message)"
-  fi
+  [ -z "$f" ] || added_tests+=("$f")
 done <<EOF
 $new_files
 EOF
+n_new=${#added_tests[@]}
+if [ "$n_new" -gt 0 ] && [ "$msg_promise" -ne 1 ]; then
+  promised="$(git --literal-pathspecs -c core.quotePath=false grep --no-color --threads=1 --full-name -anE -e '^[[:space:]]*(#|//|\*|/\*+)[[:space:]]*Promise:[[:space:]]*[^[:space:]]+([[:space:]]+[^[:space:]]+){2,}' HEAD -- "${added_tests[@]}")" ||
+    [ $? -eq 1 ] || { echo "check-test-ratchet: cannot read the new test files (fail-closed)" >&2; exit 2; }
+  for f in "${added_tests[@]}"; do
+    [[ $'\n'"$promised" =~ $'\n'"HEAD:$f:"([1-9]|1[0-9]|20): ]] ||
+      flag "new test file without a promise line: $f (add '# Promise: <what would break>' in its first 20 lines, or a 'Promise:' line in a commit message)"
+  done
+fi
 
 if [ "$seconds_rose" -eq 1 ] && [ "$msg_promise" -ne 1 ]; then
   flag "timed suite seconds rose $before -> $after in $TABLE with no 'Promise:' line in any commit message of the range"
@@ -168,20 +171,37 @@ mocked_lines() {
   esac
 }
 
+stub_files() {
+  git -c core.quotePath=false grep --no-color --threads=1 --full-name -anF -e '#!' "$1" -- > "$found" || [ $? -eq 1 ] || return 1
+  awk -v rev="$1:" '
+    { s = substr($0, length(rev) + 1); if (match(s, /:[0-9]+:/) && !(substr(s, RSTART + 1, 2) == "1:" && substr(s, RSTART + RLENGTH) ~ /^#!/)) print substr(s, 1, RSTART - 1) }' "$found" | sort -u
+}
+found="$(mktemp -t check-test-ratchet.XXXXXX)" || { echo "check-test-ratchet: no scratch file (fail-closed)" >&2; exit 2; }
+trap 'rm -f "$found"' EXIT
+stubs_old="$(stub_files "$OLD")" || { echo "check-test-ratchet: cannot search $OLD (fail-closed)" >&2; exit 2; }
+stubs_new="$(stub_files HEAD)" || { echo "check-test-ratchet: cannot search HEAD (fail-closed)" >&2; exit 2; }
+
 mocked_at() {
+  local rev="$1" stubs="$stubs_new"
+  mocked=0
+  [ "$rev" = HEAD ] || stubs="$stubs_old"
   case "$2" in
-    scripts/hooks/test-*) echo 0 ;;
-    *) if is_test "$2"; then git show "$1:$2" | mocked_lines "$2"; else echo 0; fi ;;
+    scripts/hooks/test-*) return ;;
+  esac
+  is_test "$2" || return 0
+  case $'\n'"$stubs"$'\n' in
+    *$'\n'"$2"$'\n'*) mocked="$(git show "$rev:$2" | mocked_lines "$2")" ;;
   esac
 }
 
 net_mocked=0
 while IFS="$(printf '\t')" read -r st p1 p2; do
   case "$st" in
-    A) net_mocked=$((net_mocked + $(mocked_at HEAD "$p1"))) ;;
-    D) net_mocked=$((net_mocked - $(mocked_at "$OLD" "$p1"))) ;;
-    M*|T*) net_mocked=$((net_mocked + $(mocked_at HEAD "$p1") - $(mocked_at "$OLD" "$p1"))) ;;
-    R*|C*) net_mocked=$((net_mocked + $(mocked_at HEAD "$p2") - $(mocked_at "$OLD" "$p1"))) ;;
+    A | M* | T*) mocked_at HEAD "$p1"; net_mocked=$((net_mocked + mocked)) ;;
+    R* | C*) mocked_at HEAD "$p2"; net_mocked=$((net_mocked + mocked)) ;;
+  esac
+  case "$st" in
+    D | M* | T* | R* | C*) mocked_at "$OLD" "$p1"; net_mocked=$((net_mocked - mocked)) ;;
   esac
 done <<EOF
 $status
