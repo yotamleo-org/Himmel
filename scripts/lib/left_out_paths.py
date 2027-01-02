@@ -26,7 +26,7 @@ HOME = os.path.expanduser('~')
 BEFORE = r'(?<![^\W_])(?<![^\W_][-_])'
 AFTER = r'(?![^\W_]|[-_.][^\W_])'
 NOTHING = re.compile(r'(?!)')
-LIKE_A_PATH = re.compile(r'[\w.)\]]/|/[\w.]|[^\W_]\.[^\W_]{1,8}' + AFTER)
+LIKE_A_PATH = re.compile(r'/|\w\.\w{1,8}' + AFTER)
 MOST_STEPS = 200
 SAME = {ord(a): b for group, b in (('\u2044\u2215', '/'), ('\u2010\u2011\u2012\u2013\u2014', '-'), ('\u2018\u2019', "'"),
                                    ('\u00ad\u200b\u200c\u200d\u200e\u200f\u2060\ufeff', '')) for a in group}
@@ -94,18 +94,26 @@ class Folders:
         self.marked = functools.lru_cache(maxsize=None)(self._marked)
         self.real = functools.lru_cache(maxsize=None)(self._real)
         self.inside = functools.lru_cache(maxsize=None)(self._inside)
-        self.is_folder = functools.lru_cache(maxsize=None)(os.path.isdir)
         listed = [os.path.expanduser(line) for line in listed.split('\n') if line]
         self.listed = {os.path.normpath(f) for line in listed for f in (line, os.path.realpath(line))}
+        self.on_the_way = {}
+        for folder in self.listed:
+            while folder != os.path.dirname(folder):
+                self.on_the_way.setdefault(os.path.dirname(folder), set()).add(os.path.basename(folder))
+                folder = os.path.dirname(folder)
         self.given = session
         self.session = os.path.normpath(session) if session else ''
-        top = self.session
-        while top and not os.path.lexists(os.path.join(top, '.git')):
-            top = os.path.dirname(top) if os.path.dirname(top) != top else ''
+        top = self.top_of(self.session) or self.top_of(os.path.realpath(self.session) if session else '')
         self.project = top if top != HOME else ''
         self.bases = list(dict.fromkeys(f for b in (self.session, top) if b for f in (b, os.path.realpath(b))))
         self.names = NOTHING
+        self.followed = set()
         self.starts = []
+
+    def top_of(self, folder):
+        while folder and not os.path.lexists(os.path.join(folder, '.git')):
+            folder = os.path.dirname(folder) if os.path.dirname(folder) != folder else ''
+        return folder
 
     def look_around(self):
         """The names of the left-out folders in the project, and where a path can start."""
@@ -143,8 +151,10 @@ class Folders:
 
     def _left_out(self, folder):
         """Marked or listed, or a git worktree of such a folder."""
-        up = os.path.dirname(folder)
+        up, real = os.path.dirname(folder), self.real(folder)
         if self.marked(folder) or (up != folder and self.left_out(up)):
+            return True
+        if real != folder and self.real(real) == real and self.left_out(real):
             return True
         git = os.path.join(folder, '.git')
         if os.path.islink(git) or not os.path.isfile(git):
@@ -154,7 +164,8 @@ class Folders:
                 main_folder, found, _ = link.read(5000).partition('/.git/worktrees/')
         except OSError:
             return False
-        return bool(found) and self.marked(os.path.normpath(main_folder.removeprefix('gitdir: ')))
+        main_folder = os.path.normpath(os.path.join(folder, main_folder.removeprefix('gitdir: ')))
+        return bool(found) and (main_folder.count('/') > MOST_STEPS or self.marked(main_folder))
 
     def _inside(self, folder):
         """The folders in a folder: a pattern for their names, and their real names."""
@@ -162,21 +173,31 @@ class Folders:
         try:
             with os.scandir(folder) as found:
                 for entry in found:
-                    if entry.is_dir():
-                        real.setdefault(plain(entry.name), []).append(entry.name)
+                    name = plain(entry.name)
+                    if entry.is_dir() and ('/' not in name or self.left_out(entry.path)):
+                        real.setdefault(name, []).append(entry.name)
         except OSError:
             pass
-        for name in (os.path.basename(f) for f in self.listed if f != '/' and os.path.dirname(f) == folder):
+        for name in self.on_the_way.get(folder, ()):
             if name not in real.get(plain(name), []):
                 real.setdefault(plain(name), []).append(name)
         return re.compile(one_of(real) + AFTER), real
 
     def leads_to_one(self, text, at, folder):
-        """True when the path that starts there goes through a left-out folder, or is too long to follow."""
+        """True when the path that starts there goes through a left-out folder, or is too long to follow.
+
+        A place that an earlier path of the same text already went on from is not followed again.
+        """
         here = [folder]
         for _ in range(MOST_STEPS):
             while text.startswith('/', at):
                 at += 1
+            here = list({(self.real(f), self.real(os.path.dirname(f))): f for f in here}.values())
+            if (at, *here) in self.followed:
+                return False
+            if len(self.followed) > 4 * len(text) + MOST_STEPS:
+                return True
+            self.followed.add((at, *here))
             step = re.compile(r'\.\.?(?=/|$)').match(text, at)
             if step:
                 here = [os.path.dirname(f) for f in here] if step[0] == '..' else here
@@ -202,6 +223,7 @@ class Folders:
 
     def in_line(self, line):
         for text in readings(line):
+            self.followed.clear()
             if not self.known and LIKE_A_PATH.search(text):
                 return True
             if self.names.search(text):

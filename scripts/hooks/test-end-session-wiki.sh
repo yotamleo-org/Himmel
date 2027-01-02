@@ -1309,6 +1309,7 @@ filtered() {
     HOME="$SB/home" python3 -I -B "$(dirname "$HOOK")/../lib/left_out_paths.py" "${KNOWN:-1}" "$SB/far/away/Listed One
 $SB/home/at home
 $SB/Gone Dir
+$SB/lost/deep dir
 $SB/proj/open/listed-here" "${SESSION:-$SB/proj}" "$@"
 }
 ln -s "$SB/proj" "$SB/link"
@@ -1362,6 +1363,7 @@ wrote ~/at%20home
 wrote _~/at home/x.md_
 {"path":"~\\/at home"}
 wrote ../Gone Dir/x.md
+wrote ../lost/./deep dir/x.md
 wrote $SB/link/open/listed-here/x.md
 wrote lessons/x.md
 EOF
@@ -1409,13 +1411,60 @@ done <<'EOF'
 cat /_secret
 cd ../_secret
 cat "patient(2024)/.env"
+cat 'patient 2024'/'.env'
+cat "/📁 mine"
+cat "a-/-b"
+cat notes_.txt
 EOF
+mkdir -p "$SB/wt/main/.git" "$SB/wt/tree/sub" && : > "$SB/wt/main/.salus" && ln -s "$SB/wt/tree/sub" "$SB/proj/shortcut"
+for main in "$SB/wt/main" ../main; do
+    printf 'gitdir: %s/.git/worktrees/x\n' "$main" > "$SB/wt/tree/.git"
+    if [ "$(printf 'wrote shortcut/x.md\nfine\n' | filtered)" = "(folder left out)
+fine" ]; then
+        pass "a link into a worktree of a private folder is left out"
+    else
+        fail "a link into a worktree of a private folder is named ($main)"
+    fi
+done
+mkdir -p "$SB/other/📁" "$SB/other/decoy" "$SB/proj/way∕📁" && : > "$SB/other/📁/.salus" && ln -s "$SB/other" "$SB/proj/way"
+if [ "$(printf 'wrote way/📁/x.md\nwrote way/decoy/x.md\n' | filtered)" = "(folder left out)
+wrote way/decoy/x.md" ]; then
+    pass "a folder with a slash-like sign in its name does not stand in for a private one"
+else
+    fail "a folder with a slash-like sign in its name stands in for a private one"
+fi
+ln -s "$SB/proj/open" "$SB/inner"
+if [ "$(printf 'wrote lessons/x.md\nwrote plan.md\n' | SESSION="$SB/inner" filtered)" = "(folder left out)
+wrote plan.md" ]; then
+    pass "a session that came through a link into a folder of the project finds the project"
+else
+    fail "a session that came through a link into a folder of the project does not find the project"
+fi
+mkdir -p "$SB/proj/odd/deep" "$SB/proj/loop" && ln -s . "$SB/proj/loop/a" && ln -s . "$SB/proj/loop/a$(printf '\342\200\213')"
+python3 -c 'print("gitdir: /" + "a/" * 1000 + ".git/worktrees/x")' > "$SB/proj/odd/deep/.git"
+if [ "$(python3 -c 'print("wrote loop/" + "a/" * 18 + "x.md\nfine")' | filtered | tail -n 1)" = fine ]; then
+    pass "a git file that leads very deep and links in a circle do not stop the filter"
+else
+    fail "a git file that leads very deep or links in a circle stop the filter"
+fi
 mkdir -p "$SB/proj/odd/sub" "$SB/proj/odd/round" && ln -s "$SB/no-such-file" "$SB/proj/odd/sub/.git"
 printf 'gitdir: %s/.git/worktrees/x\n' "$SB/proj/odd/round" > "$SB/proj/odd/round/.git"
-if [ "$(python3 -c 'print("open/.." * 30000); print("\\" * 200000 + "x"); print("fine")' | filtered | tail -n 1)" = fine ]; then
+if [ "$(python3 -c 'print("open/../" * 30000); print("\\" * 200000 + "x"); print("fine")' | filtered | tail -n 1)" = fine ]; then
     pass "a planted git file and very long lines do not stop the filter"
 else
     fail "a planted git file or a very long line stops the filter"
+fi
+seconds_for() {
+    local began=$SECONDS
+    python3 -c "print(('open/../' * $1 + 'zz ') * $2)" | filtered > /dev/null
+    echo $((SECONDS - began))
+}
+short="$(seconds_for 1 99000)"
+long="$(seconds_for 99 1000)"
+if [ "$long" -le $((short * 2 + 3)) ]; then
+    pass "a line of long ways back and forth takes no longer than one of short ways"
+else
+    fail "a line of long ways back and forth takes $long s, one of short ways $short s"
 fi
 talk="$(printf '## Summary\n\nThe filter writes (folder left out).\n')"
 if [ "$(printf '%s\n' "$talk" | filtered note)" = "$talk" ]; then
