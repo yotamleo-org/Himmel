@@ -5979,7 +5979,8 @@ one Telegram DM through `merge-block-alert.sh`'s sender, naming the tool, the
 token kind and the variable it was assigned to when the text shows one, never
 the value. The alert says LIVE or PLACEHOLDER and shows only the prefix and the
 last four characters: a 40-char `ghp_`-family value that fails the GitHub CRC32
-checksum, a longer one (an 80-char `ghr_`) with fewer than 8 distinct
+checksum (when more letters or digits follow it, only if the same character also
+stands four times in a row or 8 stand in sequence), a longer one (an 80-char `ghr_`) with fewer than 8 distinct
 characters, or a `github_pat_` body with fewer than 8 distinct characters or a
 run of 8 consecutive alphabet characters, is a PLACEHOLDER (a test fixture) and
 gets one `systemMessage` line, no agent report and no DM; only LIVE pages. A
