@@ -264,8 +264,8 @@ def _load_dotenv_into_env(keys):
         os.environ.setdefault(key, value)
     try:
         from dotenv import dotenv_values
-    except ImportError:
-        raise VMError("missing dependency python-dotenv: " + _DEPS_HINT)
+    except ImportError as err:
+        raise VMError("missing dependency python-dotenv: " + _DEPS_HINT) from err
     values = dotenv_values(_env_path(), interpolate=False)
     for key in keys:
         if values.get(key) is not None:
