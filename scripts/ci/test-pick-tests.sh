@@ -312,7 +312,86 @@ scripts/ci/run-shell-tests.sh scripts/cr/test-pr-check-offbox.sh scripts/cr/test
 scripts/lib/critics-config.sh scripts/handover/test-pr-merge.sh
 scripts/lib/himmel-tmp.sh scripts/audits/test-dropped-work.sh scripts/audits/test-own-limits.sh
 docs/setup/settings-template.json scripts/test-adopt.sh scripts/test-adopt-qmd-jira.sh scripts/test-adopt-user-luna.sh
+docs/handover/worker-sections/succession.md scripts/handover/test-succession-docs.sh
+scripts/himmelctl/lib/secret-store.js scripts/himmelctl/test/test-secret-store.sh
 ROWS
+
+reads="$fx/reads"
+mkdir -p "$reads/docs/pages" "$reads/docs/groups" "$reads/docs/outer" "$reads/docs/many" "$reads/scripts/lib" "$reads/scripts/t"
+for f in docs/one.md docs/two.md docs/three.md docs/pages/a.txt docs/pages/b.txt docs/groups/c.txt docs/outer/d.txt top.cfg docs/rooted.md scripts/lib/tool.py scripts/lib/other.py scripts/lib/inside.py; do : > "$reads/$f"; done
+for i in $(seq 31); do : > "$reads/docs/many/$i.txt"; done
+cat > "$reads/scripts/lib/where.sh" << 'TEXT'
+LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+TEXT
+cat > "$reads/scripts/t/test-default.sh" << 'TEXT'
+HERE="$(cd "$(dirname "$0")" && pwd)"
+DOCS="${DOCS:-$HERE/../../docs}"
+cat "$DOCS/one.md" "$DOCS/gone.md"
+TEXT
+cat > "$reads/scripts/t/test-list.sh" << 'TEXT'
+root=$(git rev-parse --show-toplevel)
+for page in two.md; do cat "$root/docs/$page"; done
+cat "$root/docs/pages"/*.txt "$root/docs/groups/"*.txt $root/docs/outer/*.txt "$root/docs/many/"*.txt "$root"/*.cfg
+TEXT
+cat > "$reads/scripts/t/test-loaded.sh" << 'TEXT'
+. "$(dirname "$0")/../lib/where.sh"
+python3 "$LIB_DIR/tool.py"
+TEXT
+cat > "$reads/scripts/t/test-beside.sh" << 'TEXT'
+TOOL="$(cd "$(dirname "$0")/.." && pwd)/lib/where.sh"
+LIBS="$(dirname "$TOOL")"
+python3 "$LIBS/other.py"
+TEXT
+cat > "$reads/scripts/t/test-rooted.sh" << 'TEXT'
+ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
+DOCS="$ROOT/docs"
+cat "$DOCS/rooted.md"
+TEXT
+cat > "$reads/scripts/t/test-inside.sh" << 'TEXT'
+python3 - << 'CODE'
+open(root + 'scripts/lib' + '/' + 'inside.py')
+CODE
+TEXT
+cat > "$reads/scripts/t/test-thrown-away.sh" << 'TEXT'
+copy=$(mktemp -d -t copy.XXXXXX) || exit 1
+echo > "$copy/three.md"; echo > "$copy/pages/a.txt"
+TEXT
+git -C "$reads" init -q && git -C "$reads" add -A || exit 2
+readers_of() { (cd "$reads" && python3 -I "$here/linked-tests.py" "" "" <<< "$1" | cut -f1 | tr '\n' ' '); }
+while read -r path want; do
+    got=$(readers_of "$path")
+    if [ "$got" = "${want:+scripts/t/$want }" ]; then pass "a change to $path starts ${want:-nothing}"; else fail "a change to $path starts '$got' and not '$want'"; fi
+done << 'ROWS'
+docs/one.md test-default.sh
+docs/gone.md test-default.sh
+docs/two.md test-list.sh
+docs/three.md
+docs/pages/b.txt test-list.sh
+docs/groups/c.txt test-list.sh
+docs/outer/d.txt test-list.sh
+top.cfg test-list.sh
+docs/rooted.md test-rooted.sh
+docs/many/7.txt
+scripts/lib/tool.py test-loaded.sh
+scripts/lib/other.py test-beside.sh
+scripts/lib/inside.py test-inside.sh
+ROWS
+unclear() { (cd "$1" && python3 -I "$here/linked-tests.py" --unclear ""); }
+if got=$(unclear "$reads") && [ -z "$got" ]; then pass "a test whose paths can be followed is not reported"; else fail "reported without a reason: $got"; fi
+cat > "$reads/scripts/t/test-odd.sh" << 'TEXT'
+HERE="$(cd "$(dirname "$0")" && pwd)"
+odd=$(sed 's,/t$,,' <<< "$HERE")
+further="$odd/lib"
+cat "$odd/pages/a.txt" "$further/pages/b.txt" "$odd/two.md"
+TEXT
+git -C "$reads" add -A
+want=$(printf 'scripts/t/test-odd.sh\t%s\tdocs/%s\n' "\$further/pages/b.txt" pages/b.txt "\$odd/pages/a.txt" pages/a.txt "\$odd/two.md" two.md)
+if got=$(unclear "$reads") && [ "$got" = "$want" ]; then pass "a new test that reads a file in a way the picker cannot follow is reported"; else fail "a path that cannot be followed gave '$got'"; fi
+if got=$(unclear "$repo") && [ -z "$got" ]; then
+    pass "no test reads a file in a way the picker cannot follow"
+else
+    fail "a change to these files would not start the test that reads them; set the variable with \$(dirname ...) or from another folder variable, or write the path from the root: $got"
+fi
 # shellcheck disable=SC2016
 if grep -qF 'PICK_BASE=HEAD^1 bash scripts/ci/pick-tests.sh <' "$repo/.github/workflows/pr.yml" && grep -qF 'PICK_BASE="$mb" PICK_TREE="$tip" bash "$pick"' "$repo/scripts/cr/pr-check-prepublish.sh"; then
     pass "the pull request and the upload check name the base"
