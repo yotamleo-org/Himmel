@@ -324,7 +324,8 @@ test('every printed merge-on-green and merge-fork-pr command matches one allow p
   const spans = docSpans(MERGE_SCRIPT, MERGE_SCAN_ROOTS, MERGE_SPAN_EXCLUDES).map((s) => ({ ...s, worker: WORKER_FACING_DOCS.includes(s.where.split(':')[0]) }));
   const printfs = mergePrintfCommands();
   assert.ok(spans.some((s) => !s.worker), 'anti-vacuity: chief-facing doc spans');
-  assert.deepEqual(spans.filter((s) => s.worker), [], 'a worker-facing page prints a merge command, and a worker never merges');
+  const workerPages = new Set(spans.filter((s) => s.worker).map((s) => s.where.split(':')[0]));
+  assert.deepEqual([...workerPages], ['docs/handover/afk-mode.md'], 'only the page on a run in a project of your own prints a merge command; a himmel worker never merges');
   assert.ok(spans.length >= 2, `anti-vacuity: expected the doc spans, got ${spans.length}`);
   assert.equal(printfs.length, 2, 'anti-vacuity: the worker GO message go-deliver.sh words for go.sh, with and without --go');
   const bad = [];

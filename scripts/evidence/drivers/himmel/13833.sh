@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: the ticket-to-merge chain suite is in the flow tier, passes as it is, and goes red with its own text for two of the planted faults that scripts/ci/path-faults.tsv does not mark as not caught.
 # verify: fix
-# mutate: scripts/ci/path-faults.tsv::phase=chief-worker::+1
+# mutate: scripts/ci/path-faults.tsv::FAIL - e: merge-on-green.sh refuses a worker
 # not-shown: only the first and last caught faults in the list are planted here, and a docs-only pull request running the suite and the merge classifier's answer only show after the merge (https://github.com/yotamleo-org/Himmel)
 set -uo pipefail
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
