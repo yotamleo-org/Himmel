@@ -67,6 +67,7 @@ at version; rg merge -q --no-ff --no-edit "$M" > /dev/null 2>&1; pj 1.0.3 > "$R/
 main_adds src/work.sh other; M2=$M
 at conflict; rg merge -q --no-ff --no-edit "$M2" > /dev/null 2>&1; printf 'read\nother\n' > "$R/src/work.sh"; pj 1.0.3 > "$R/$PJ"; N_CONFLICT=$(rci "resolved")
 rg checkout -q --detach "$J"
+: > "$R/.git/cr-critic-scores.jsonl"
 
 V="$RROOT/$VSCOPE/verdicts"
 verdict "$RROOT" J "**GO** for head \`$J\`." "$KP-1-judge-J"

@@ -293,7 +293,7 @@ lacks "ready runs: a note that holds no run list adds no item" "$cb" "READY row 
 has "ready runs: control, the text-note brief was written" "$cb" "j2599c"
 
 lacks "replay: a change no model covers carries no replay item" "$cb" "MODEL REPLAY"
-(cd "$CREPO" && mkdir -p scripts/handover scripts/lib && echo ':' > scripts/handover/merge-on-green.sh && echo ':' > scripts/lib/go-gate.sh && git add -A && git commit -qm merge) || fail "replay fixture commit"
+(cd "$CREPO" && mkdir -p scripts/handover scripts/lib && echo ':' > scripts/handover/pr-merge.sh && echo ':' > scripts/lib/go-gate.sh && git add -A && git commit -qm merge) || fail "replay fixture commit"
 RHEAD="$(git -C "$CREPO" rev-parse HEAD)"
 RBASE="$(git -C "$CREPO" rev-parse origin/main)"
 RKEY="$(git -C "$CREPO" hash-object "$HERE/../../qa/model-registry.json")"
