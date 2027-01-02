@@ -16,7 +16,7 @@ mkdir -p "$repo/scripts/himmel" "$repo/scripts/audits" "$repo/scripts/lib" "$tmp
 cp "$here/phase-watch.sh" "$repo/scripts/himmel/" || exit 1
 cp "$here/../lib/prim.sh" "$here/../lib/portable-timeout.sh" "$repo/scripts/lib/" || exit 1
 cat > "$repo/scripts/himmel/phase-program.sh" <<'STUB'
-[ "$1" = due ] && [ -s "$DUE" ] || exit 3
+[ "$*" = "due refs/remotes/origin/main" ] && [ -s "$DUE" ] || exit 3
 [ "$(cat "$DUE")" != unreadable ] || exit 1
 cat "$DUE"
 STUB
@@ -35,7 +35,7 @@ cat > "$tmp/bin/ssh" <<'STUB'
 [ ! -e "$OTHER.down" ] || exit 255
 while [ "$1" = -o ]; do shift 2; done
 echo "$*" > "$OTHER.asked"
-[ "$1" != hangs ] || { touch "$OTHER.no-limit"; exit 1; }
+[ "$1" != hangs ] || { touch "$OTHER.held-up"; exit 1; }
 shift
 cd "$OTHER" && HOME="$OTHER" DUE="$OTHER/due" exec bash -c "$*"
 STUB
@@ -43,7 +43,12 @@ cat > "$tmp/bin/timeout" <<'STUB'
 #!/usr/bin/env bash
 [ "$1" != --version ] || exit 0
 shift
-case " $* " in *" hangs "*) exit 124 ;; esac
+case " $* " in
+    *" hangs "*)
+        for ((i = 0; i < 100; i++)); do [ ! -e "$OTHER.asked" ] || exit 124; sleep 0.1; done
+        touch "$OTHER.held-up"
+        exit 124 ;;
+esac
 exec "$@"
 STUB
 chmod +x "$tmp/bin/date" "$tmp/bin/ssh" "$tmp/bin/timeout"
@@ -130,7 +135,7 @@ printf 'hangs\nsecond' > "$HOME/.himmel/state/phase-watch.hosts"
 for m in 0 5 10 15; do look $((t + m * 60)) $((t + m * 60)) $((t + m * 60)); done
 ok "the second computer alone is behind: one line, with its name" "$(sent) $(grep -c 'on second:' "$SENT")" "1 1"
 ok "it is asked by its path in the home folder" "$(cat "$OTHER.asked")" 'second bash my\ repo/scripts/himmel/phase-watch.sh facts'
-ok "a computer before it that never replies is asked under a time limit" "$([ -e "$OTHER.no-limit" ] && echo none)" ""
+ok "a computer before it that never replies has a time limit and holds up nobody" "$([ -e "$OTHER.held-up" ] && echo held up)" ""
 touch "$OTHER.down"
 : > "$tmp/err"
 look $((t + 1200)) $((t + 1200)) $((t + 1200))

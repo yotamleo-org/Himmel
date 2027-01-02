@@ -11,7 +11,7 @@ changed_at() { if stat --version > /dev/null 2>&1; then stat -c %Y "$1"; else st
 
 facts() {
     local phase="$HOME/.himmel/phase" log="$HOME/.himmel/log/answered.log" behind="" asked=0 answered=0
-    bash "$here/phase-program.sh" due > /dev/null
+    bash "$here/phase-program.sh" due refs/remotes/origin/main > /dev/null
     case $? in
         0) behind=behind ;;
         3) ;;
@@ -49,19 +49,20 @@ look_at() {
         todo="Run himmel-update there; it places the right program."
     fi
     if [ -n "$why" ] && [ "$told" != yes ]; then
-        if bash "$root/scripts/audits/chief-alert.sh" "The built safety program is not at work on ${host:-this computer}: $why. Commands are still checked, but slowly, with very many processes. $todo" < /dev/null; then told=yes
+        if bash "$root/scripts/audits/chief-alert.sh" "The built safety program needs a look on ${host:-this computer}: $why. Commands are still checked, but that can be slow and start very many processes. $todo" < /dev/null; then told=yes
         else echo "phase-watch: not sent, the next look tries again" >&2; fi
     fi
     echo "$since_behind $since_silent $told" | atomic_write "$file"
 }
 
 look() {
-    local host rc=0
+    local host pid pids="" rc=0
     . "$root/scripts/lib/prim.sh" && . "$root/scripts/lib/portable-timeout.sh" && mkdir -p "$HOME/.himmel/state/phase-watch" || return 1
     look_at "" || rc=1
     [ ! -f "$HOME/.himmel/state/phase-watch.hosts" ] || while read -r host || [ -n "$host" ]; do
-        [ -z "$host" ] || look_at "$host" || rc=1
+        [ -z "$host" ] || { look_at "$host" & pids="$pids $!"; }
     done < "$HOME/.himmel/state/phase-watch.hosts"
+    for pid in $pids; do wait "$pid" || rc=1; done
     return "$rc"
 }
 
