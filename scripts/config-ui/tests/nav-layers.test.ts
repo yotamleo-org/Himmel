@@ -60,7 +60,7 @@ describe("test-nav-layers", () => {
   test("an adopter machine (every maintainer source absent): no Chief or Maintainer entry, no Soaks", async () => {
     const layers = await machine(false)();
     expect(layers).toEqual(ABSENT);
-    const html = n.railMarkup({ token: TOKEN, current: "config", layers });
+    const html = n.railMarkup({ current: "config", layers });
     expect(areasOf(html)).toEqual(AREA_IDS);
     expect(idsOf(html)).toEqual(["status", "config", "health", "checks", "judges", "agentsetup", "docs"]);
     expect(idsOf(html)).not.toContain("soaks");
@@ -69,22 +69,22 @@ describe("test-nav-layers", () => {
   test("a maintainer machine (the sources present): every entry, still no Soaks", async () => {
     const layers = await machine(true)();
     expect(layers).toEqual(PRESENT);
-    const html = n.railMarkup({ token: TOKEN, current: "config", layers });
+    const html = n.railMarkup({ current: "config", layers });
     expect(areasOf(html)).toEqual(AREA_IDS);
     expect(idsOf(html)).toEqual(["status", "config", "fleet", "toolhealth", "cost", "health", "checks", "judges", "agentsetup", "docs"]);
     expect(idsOf(html)).not.toContain("soaks");
   });
 
   test("an entry shows only when present, and no area goes with it", () => {
-    const only = (o: Record<string, boolean>) => n.navLinks({ here: "console", token: TOKEN, current: "config", layers: { ...ABSENT, ...o } }).map((l: { id: string }) => l.id);
+    const only = (o: Record<string, boolean>) => n.navLinks({ here: "console", current: "config", layers: { ...ABSENT, ...o } }).map((l: { id: string }) => l.id);
     expect(only({ cost: true })).toEqual(["status", "config", "cost", "health", "checks", "judges", "agentsetup", "docs"]);
-    expect(areasOf(n.railMarkup({ token: TOKEN, current: "config", layers: { ...ABSENT, fleet: true } }))).toEqual(AREA_IDS);
-    expect(areasOf(n.railMarkup({ token: TOKEN, current: "config" }))).toEqual(AREA_IDS);
+    expect(areasOf(n.railMarkup({ current: "config", layers: { ...ABSENT, fleet: true } }))).toEqual(AREA_IDS);
+    expect(areasOf(n.railMarkup({ current: "config" }))).toEqual(AREA_IDS);
   });
 
   test("no Board, console, config chief or preview label anywhere on the rail", () => {
     for (const here of ["console", "agui"]) {
-      const labels = n.navLinks({ here, token: TOKEN, current: "fleet", run: "r1", layers: PRESENT }).map((l: { label: string }) => l.label);
+      const labels = n.navLinks({ here, current: "fleet", run: "r1", layers: PRESENT }).map((l: { label: string }) => l.label);
       for (const l of [...labels, ...n.GROUPS.map((g: { label: string }) => g.label)]) expect(l).not.toMatch(/board|console|config chief|preview/i);
     }
     expect(n.GROUPS.map((g: { label: string }) => g.label)).toEqual(["Project", "Chief", "Maintainer", "System"]);
@@ -136,15 +136,15 @@ describe("test-nav-layers", () => {
 
   test("the current page stays on the rail while the layers are unknown or say absent", () => {
     for (const layers of [undefined, ABSENT]) {
-      expect(idsOf(n.railMarkup({ token: TOKEN, current: "toolhealth", layers }))).toContain("toolhealth");
-      expect(idsOf(n.railMarkup({ here: "agui", token: TOKEN, current: "fleet", layers }))).toContain("fleet");
-      expect(idsOf(n.railMarkup({ token: TOKEN, current: "config", layers }))).not.toContain("toolhealth");
+      expect(idsOf(n.railMarkup({ current: "toolhealth", layers }))).toContain("toolhealth");
+      expect(idsOf(n.railMarkup({ here: "agui", current: "fleet", layers }))).toContain("fleet");
+      expect(idsOf(n.railMarkup({ current: "config", layers }))).not.toContain("toolhealth");
     }
   });
 
   test("a run page keeps Fleet on the rail while the layers are unknown", () => {
-    expect(idsOf(n.railMarkup({ here: "agui", token: TOKEN, current: "run", run: "r1" }))).toContain("fleet");
-    expect(idsOf(n.railMarkup({ here: "agui", token: TOKEN, current: "run", run: "r1", layers: ABSENT }))).not.toContain("fleet");
+    expect(idsOf(n.railMarkup({ here: "agui", current: "run", run: "r1" }))).toContain("fleet");
+    expect(idsOf(n.railMarkup({ here: "agui", current: "run", run: "r1", layers: ABSENT }))).not.toContain("fleet");
   });
 
   test("the AG-UI Shell keeps the layers unknown when GET /api/layers answers an error", () => {
@@ -158,7 +158,7 @@ const APP_IMPORT_STUBS: Record<string, unknown> = {
   renderHealth: () => "", verdict: () => ({ cls: "off", word: "No data" }), parseView: () => ({ mode: "project", project: null, tab: "broken", row: null }), projectVerdict: () => ({ word: "All clear" }), chiefLiveFor: () => undefined,
   renderToolHealth: () => "", toolHealthLoader: () => ({ state: { data: null, loading: false, error: null }, load: () => {} }), toolHealthHref: () => "",
   boardAddress: () => "",
-  renderCost: () => "", renderChecks: () => "", renderSoaks: () => "", statusPage: () => ({ render: () => "", mount: () => () => {}, load: async () => {} }), newAsks: () => [], loadNeeds: async () => null, bellPanel: () => null, settingsPanel: () => null, sizeBars: () => {}, barControls: () => ({ set() {}, read() {}, stop() {} }), openArea: () => {}, scrollLinks: () => {}, renderAgentSetup: () => "",
+  renderCost: () => "", renderChecks: () => "", renderSoaks: () => "", statusPage: () => ({ render: () => "", mount: () => () => {}, load: async () => {} }), newAsks: () => [], loadNeeds: async () => null, bellPanel: () => null, settingsPanel: () => null, sizeBars: () => {}, barControls: () => ({ set() {}, read() {}, stop() {} }), openArea: () => {}, shareKey: () => {}, scrollLinks: () => {}, renderAgentSetup: () => "",
   apiRolesDraft: () => null, render: () => "",
   fleetDot: () => ({ cls: "off", title: "" }), healthDot: () => ({ cls: "off", title: "" }), navLinks: () => [], parseLanding: n.parseLanding, railMarkup: () => "",
   applyTheme: () => "dark", storedTheme: () => "dark", themeStorage: () => null, toggleTheme: () => "dark", landingPage: n.landingPage,
@@ -235,7 +235,7 @@ describe("test-nav-layers login", () => {
     expect(idsOf(el("#pages").innerHTML)).toContain("fleet");
     expect(idsOf(el("#pages").innerHTML)).not.toContain("cost");
     signedIn = true;
-    const link = { getAttribute: () => "/agui/#t=" };
+    const link = { getAttribute: () => "/agui/" };
     for (const fn of clicks) fn({ type: "click", preventDefault() {}, target: { closest: (s: string) => (s === 'a[href^="/agui/"]' ? link : null) } });
     await settle();
     expect(idsOf(el("#pages").innerHTML)).toContain("cost");
@@ -267,7 +267,7 @@ describe("test-nav-layers login", () => {
     const settle = () => new Promise((r) => setTimeout(r, 20));
     new Function("setInterval", src)(() => 0);
     await settle();
-    const link = { getAttribute: () => "/agui/#t=" };
+    const link = { getAttribute: () => "/agui/" };
     for (const fn of clicks) fn({ type: "click", preventDefault() {}, target: { closest: (s: string) => (s === 'a[href^="/agui/"]' ? link : null) } });
     await settle();
     expect(calls).toBeGreaterThan(1);

@@ -281,7 +281,7 @@ _suite_timeout_for() {
         printf '1800'; return 0 ;;
       scripts/cr/test-pr-check-rounds.sh|scripts/cr/test-pr-check-rounds-[bc].sh|*/scripts/cr/test-pr-check-rounds.sh|*/scripts/cr/test-pr-check-rounds-[bc].sh)
         printf '3400'; return 0 ;;
-      scripts/hooks/test-block-edit-live-settings.sh|*/scripts/hooks/test-block-edit-live-settings.sh)
+      scripts/hooks/test-block-edit-live-settings.sh|scripts/hooks/test-block-edit-live-settings-[bc].sh|*/scripts/hooks/test-block-edit-live-settings.sh|*/scripts/hooks/test-block-edit-live-settings-[bc].sh)
         printf '3600'; return 0 ;;
     esac
     printf '%s' $(( $(_suite_timeout_for "$1" linux) * darwin_cap_mult ))
@@ -431,7 +431,12 @@ scripts/handover/chief-kit/test-tick.sh
 scripts/handover/chief-kit/test-tick-fields.sh
 scripts/handover/chief-kit/test-tick-fields-b.sh
 scripts/handover/chief-kit/test-tick-b.sh
+scripts/handover/chief-kit/test-tick-b-b.sh
+scripts/handover/chief-kit/test-tick-b-c.sh
 scripts/handover/chief-kit/test-chief-wait-r0.sh
+scripts/handover/chief-kit/test-chief-wait-r0-b.sh
+scripts/handover/chief-kit/test-chief-wait-r0-c.sh
+scripts/handover/chief-kit/test-chief-wait-r0-d.sh
 scripts/handover/chief-kit/test-vault-status.sh
 scripts/handover/chief-kit/test-status-drift.sh
 scripts/handover/chief-kit/test-live-subagents.sh
@@ -3658,7 +3663,7 @@ if [ "$list_only" -eq 0 ]; then
   sem_rank=5
   [ "${SUITE_FINAL_CHECK:-}" != 1 ] || sem_rank=4
   unset SUITE_FINAL_CHECK
-  export HIMMEL_SUITE_SLOT_DETAIL="worker=${HIMMEL_BUS_NAME:-${REPO_ROOT##*/}} range=${impacted_range:-all} suites=$slot_suite_count"
+  export HIMMEL_SUITE_SLOT_DETAIL="worker=${REPO_ROOT##*/} range=${impacted_range:-all} suites=$slot_suite_count"
   sem_hint="bash scripts/ci/run-shell-tests.sh <same arguments>"
   if [ "$SUITE_LOCK_WAIT" -gt 0 ]; then
     suite_sem_acquire_ranked run-shell-tests "$sem_hint" "$sem_rank" || sem_rc=$?

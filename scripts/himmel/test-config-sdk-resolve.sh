@@ -106,9 +106,9 @@ if [ "$built" -eq 1 ]; then
 fi
 
 check_variant empty '' ''
-check_variant lowered '{"policy":{"guards":{"guard-worker-wakeup":"off","block-rogue-claude-schedule":"warn","block-read-secrets":"off","afk-denied-to-request":"warn"},"limits":{"fleetCap":7,"worktreeCeiling":0,"usageCapThreshold":101,"subagentCaps":{"spawnDepth":3}}}}' '' '"layer":"config.json:policy.guards"'
-check_variant invalid-values '{"policy":{"guards":{"guard-worker-wakeup":"loud","block-rogue-claude-schedule":1},"workflowGuards":{"rogue_claude_schedule":true,"antigravity_orchestration":false},"limits":{"fleetCap":"5","apiMaxConcurrent":2.5}}}' ''
-check_variant project-raises '{"policy":{"guards":{"guard-worker-wakeup":"off"}}}' $'policy.guards.guard-worker-wakeup = warn # raise\npolicy.guards.block-rogue-claude-schedule="enforce"\npolicy.guards.block-read-secrets=off\npolicy.limits.fleetCap=2\npolicy.limits.worktreeCeiling=500\npolicy.limits.usageCapThreshold=0050\n' '"layer":"project.conf"'
+check_variant lowered '{"policy":{"guards":{"guard-worker-wakeup":"off","guard-chief-dispatch":"warn","block-read-secrets":"off","afk-denied-to-request":"warn"},"limits":{"fleetCap":7,"worktreeCeiling":0,"usageCapThreshold":101,"subagentCaps":{"spawnDepth":3}}}}' '' '"layer":"config.json:policy.guards"'
+check_variant invalid-values '{"policy":{"guards":{"guard-worker-wakeup":"loud","guard-chief-dispatch":1},"workflowGuards":{"chief_dispatch":true,"antigravity_orchestration":false},"limits":{"fleetCap":"5","apiMaxConcurrent":2.5}}}' ''
+check_variant project-raises '{"policy":{"guards":{"guard-worker-wakeup":"off"}}}' $'policy.guards.guard-worker-wakeup = warn # raise\npolicy.guards.guard-chief-dispatch="enforce"\npolicy.guards.block-read-secrets=off\npolicy.limits.fleetCap=2\npolicy.limits.worktreeCeiling=500\npolicy.limits.usageCapThreshold=0050\n' '"layer":"project.conf"'
 check_variant project-lowers '{"policy":{"guards":{"guard-worker-wakeup":"warn"}}}' $'policy.guards.guard-worker-wakeup=off\npolicy.limits.fleetCap=99\npolicy.limits.apiMaxConcurrent=-3\n'
 check_variant null-policy '{"policy":null,"features":{}}' ''
 check_variant bad-policy '{"policy":3}' ''

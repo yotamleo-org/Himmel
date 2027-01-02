@@ -1,18 +1,15 @@
 ---
 name: luna-ingest
-description: Use when saving GitHub repos or issues, or bitbucket.org repos, issues or PRs, as structured luna notes.
+description: Use when saving GitHub repos or issues as structured luna notes.
 argument-hint: "<github-url> [--vault <path>] [--dest <category>] [--limit <N>] [--deep] [--research] [--skill-scan] [--dry-run]"
 ---
 
 # luna-ingest — chain-following triage
 
-Take a github or bitbucket.org URL, follow its README references one hop (github sources only — see below), classify each, and produce a structured tech-ref note in the luna vault.
+Take a github URL, follow its README references one hop, classify each, and produce a structured tech-ref note in the luna vault.
 
-**Scope:** github + bitbucket.org URLs. Twitter (`x.com/...`) and article URLs raise an explicit "not yet" error.
+**Scope:** github URLs. Twitter (`x.com/...`) and article URLs raise an explicit "not yet" error.
 - **github.com:** repo URLs run Phases 1–4; issue URLs (`/issues/<n>`) take the issue branch; PR (`/pull/<n>`) and discussion URLs remain out of scope.
-- **bitbucket.org:** repo, PR (`/pull-requests/<n>`), and issue (`/issues/<n>`) URLs take the **Bitbucket branch** below. They dispatch to the himmel bitbucket CLI (`node scripts/bitbucket/dist/index.js …`) instead of `gh`.
-
-**Forge routing:** the URL **host** selects the path — parallel to how the dev-loop routes on the git origin. `github.com` (or bare `<owner>/<repo>`) → the github Phases below, unchanged. `bitbucket.org` → the **Bitbucket branch**. Everything in Phases 1–4 and the issue branch is the github path; the Bitbucket branch reuses the shared Phase 1.5 safety pre-filter and Phase 3/4 heuristics but swaps the fetch transport.
 
 **Invocation surfaces:**
 
@@ -30,15 +27,11 @@ Parse:
   - `https://github.com/<owner>/<repo>` (+ `/`, `/tree/<branch>`, `/blob/<branch>/<path>`)
   - `https://github.com/<owner>/<repo>/issues/<n>` — routes to the github issue branch
   - bare `<owner>/<repo>` — treated as github
-  - `https://bitbucket.org/<ws>/<repo>` (+ `/`, `/src/<branch>/...`) — routes to the **Bitbucket branch**
-  - `https://bitbucket.org/<ws>/<repo>/pull-requests/<n>` — Bitbucket PR branch
-  - `https://bitbucket.org/<ws>/<repo>/issues/<n>` — Bitbucket issue branch
 - `--vault <path>` — luna vault root. Default: `$HOME/Documents/luna`. Refuse with rc=2 if the dir does not exist or is not a Luna vault (no `.obsidian/` dir).
 - `--dest <category>` — vault destination category override. Default: `30-Resources/Tech`. Validate against the vault's PARA folders (`00-Inbox`, `10-Projects/*`, `20-Areas/*`, `30-Resources/Tech`, `30-Resources/Concepts`, `30-Resources/Components`). Anything else → rc=2.
 - `--limit <N>` — max 1-hop refs to follow. Default `250` (capture all refs by default — the prior `[1,25]` clamp left high-fanout awesome-lists partial and silently dropped sources). No upper clamp; reject `< 1` with rc=1. `250` is a generous safety ceiling for unattended `harvest-clips` dispatch (which passes no `--limit`), not a quality cap — the largest list we have hit is 188 refs. Pass `--limit <N>` to bound a noisy meta-list downward. The rate-limit contract (api_failure verdict + rc=4 resume) is the backstop if a pathological list exceeds the gh-api hourly budget.
 - `--dry-run` — print what would be written + verdicts, touch no files. rc=0.
 - `--allow-unsafe` — opt-in flag to ingest a repo flagged by the safety-keyword pre-filter (Phase 1.5). Without this flag, repos whose name/description/topics match red-flag terms exit rc=6 before fetching the README.
-- `--repo <ws/repo>` is not a luna-ingest flag — it is the bitbucket CLI's own override, set internally by the Bitbucket branch from the parsed URL. Operators pass the bitbucket.org URL, not `--repo`.
 - `--deep` — after classification, run the component scan
   (`tools/component-scan.mjs`) over the source repo (always) and over each
   1-hop ref verdicted `integrate` or `take-parts`. Inventories reusable
@@ -62,19 +55,15 @@ Parse:
   only in MVP (1-hop refs are not researched). The harvest-clips github
   dispatch must not pass `--research` (cost + scope safety).
 
-Reject `x.com/`, `twitter.com/`, or any host that is neither `github.com` nor `bitbucket.org` with:
+Reject `x.com/`, `twitter.com/`, or any other host that is not `github.com` with:
 
 ```
-ERR luna-ingest: only github.com and bitbucket.org URLs supported. Twitter + article inputs are not supported yet.
+ERR luna-ingest: only github.com URLs supported. Twitter + article inputs are not supported yet.
 ```
 
 ## Issue branch — github issue URLs
 
 **Read on demand:** When the URL is a github issue URL (`/issues/<n>`) — before doing anything else for it. Read `<plugin>/references/luna-ingest/issue-branch.md` (`<plugin>` is the plugin root, two directories above this skill's directory) in full and follow it exactly as if it were inlined here; do not work from memory of it.
-
-## Bitbucket branch — bitbucket.org URLs
-
-**Read on demand:** When the URL host is `bitbucket.org` (repo, PR or issue) — before doing anything else for it. Read `<plugin>/references/luna-ingest/bitbucket-branch.md` (`<plugin>` is the plugin root, two directories above this skill's directory) in full and follow it exactly as if it were inlined here; do not work from memory of it.
 
 ## Phase 1 — Source fetch (github URL)
 **Read on demand:** Whenever the source is a github repo URL (every github run); before fetching. Read `<plugin>/references/luna-ingest/phase-1-source-fetch.md` (`<plugin>` is the plugin root, two directories above this skill's directory) in full and follow it exactly as if it were inlined here; do not work from memory of it.
@@ -115,7 +104,7 @@ If the target file already exists: refuse with rc=3 unless `--force` was passed 
 
 ### Trust-tier auto-classification
 
-**Read on demand:** Always, in Phase 4 before the Write step, to compute `trust_tier` and `trust_tier_reason` (the Bitbucket branch's B-repo-3 deltas and the issue branch's I-3 also apply these rules). Read `<plugin>/references/luna-ingest/trust-tier.md` (`<plugin>` is the plugin root, two directories above this skill's directory) in full and follow it exactly as if it were inlined here; do not work from memory of it.
+**Read on demand:** Always, in Phase 4 before the Write step, to compute `trust_tier` and `trust_tier_reason` (the issue branch's I-3 also applies these rules). Read `<plugin>/references/luna-ingest/trust-tier.md` (`<plugin>` is the plugin root, two directories above this skill's directory) in full and follow it exactly as if it were inlined here; do not work from memory of it.
 
 ### Tags derivation
 

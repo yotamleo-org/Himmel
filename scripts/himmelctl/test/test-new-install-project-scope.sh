@@ -113,7 +113,7 @@ mkdir "$work/node"; for t in node npm python3; do ln -s "$(command -v "$t")" "$w
 for t in t3 claude codex agy gemini grok; do mkdir -p "$work/$t"; printf '#!/bin/sh\necho "2.1.400 (Claude Code)"\n' >"$work/$t/$t"; chmod +x "$work/$t/$t"; done
 no_agents=$work/t3:$work/git:$(scrub_path "$PATH" claude codex)
 agent_line='an agent: Claude Code (https://claude.com/claude-code), Codex (https://developers.openai.com/codex/cli), Gemini (https://antigravity.google/product/antigravity-cli) or Grok (https://docs.x.ai/build/overview)'
-bare_ctl() { local path="$1"; shift; ( unset T3CODE_HOME; PATH="$path:${TOOLS-$work/tools}:$bare" ctl_in "$work/bare-home" "$work/adopter" "$@" ); }
+bare_ctl() { local path="$1"; shift; ( T3CODE_HOME="${T3_PLACES-$work/bare-home/.t3}" PATH="$path:${TOOLS-$work/tools}:$bare" ctl_in "$work/bare-home" "$work/adopter" "$@" ); }
 
 stops_without() {
   local label="$1" path="$2" want="$3"
@@ -162,6 +162,9 @@ for t in claude codex agy gemini grok; do goes_on "T3 Code, git and only $t" "$w
 mkdir "$work/bare-home/.t3"
 goes_on "the folder of T3 Code, git and only codex" "$work/git:$work/codex"
 rmdir "$work/bare-home/.t3"
+mkdir -p "$work/bare-home/Applications/T3 Code (Beta).app"
+T3_PLACES='' goes_on "the app of T3 Code on a Mac, never opened, git and only codex" "$work/git:$work/codex"
+rmdir "$work/bare-home/Applications/T3 Code (Beta).app" "$work/bare-home/Applications"
 
 mkdir -p "$work/bare-home/.claude/himmel"
 cp "$repo_root/docs/setup/profiles/adopter-project.install-profile.json" "$work/bare-home/.claude/himmel/install-profile.json"
