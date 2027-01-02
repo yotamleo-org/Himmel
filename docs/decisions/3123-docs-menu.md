@@ -11,8 +11,9 @@ The menu of the docs site had five groups. Help for a new user stood in the four
 - Each page of the former menu stays in the menu, once.
 - The menu names only pages that exist. A new page brings its own entry.
 - This replaces the menu of decision 132.
+- On 2027-01-02 the operator took out three entries: "What himmel is" and "Jarvis subsystems", whose pages are gone, and "Telegram bridge", whose page stays at its address and comes back to the menu when the bridge is ready.
 
 ## Consequences
 
 - `site/astro.config.mjs` holds the menu, and `scripts/docs-site/sidebar-v5-frame1.txt` holds the same menu for the comparison in `scripts/docs-site/test-site-build.sh`. A change to the menu changes both.
-- No page moves: every address stays as it was.
+- No page moves: every address stays as it was. The addresses of the two pages that are gone lead to the start page and to The chief and its workers.

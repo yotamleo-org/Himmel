@@ -389,12 +389,11 @@ have them in use.
 
 ## Entry pages: audience
 
-Who each of the ten user entry pages is written for.
+Who each of the nine user entry pages is written for.
 
 | Page | Audience |
 |---|---|
 | `README.md` | newcomer |
-| `docs/why-himmel.md` | newcomer |
 | `docs/getting-started.md` | newcomer |
 | `docs/setup/install.md` | newcomer |
 | `docs/adoption-trail.html` | newcomer |
