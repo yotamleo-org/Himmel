@@ -78,6 +78,26 @@ wired_by_project() {
     return "$found"
 }
 
+wired_for_user() {
+    local tool file path found
+    case "$(cat "$CLAUDE_PROJECT_DIR/.claude/settings.json" 2>/dev/null)" in *"$1"*) return 1 ;; esac
+    tool=$(printf '%s' "$2" | jq -r '.tool_name | strings' 2>/dev/null) || return 1
+    for file in "$CLAUDE_PROJECT_DIR/.claude/settings.local.json" "${CLAUDE_CONFIG_DIR:-${HOME:-}/.claude}/settings.json"; do
+        [ -f "$file" ] && [ -r "$file" ] || continue
+        found=1
+        while IFS= read -r path; do
+            [ -f "$path" ] && [ -r "$path" ] || { found=1; break; }
+            found=0
+        done < <(jq -r --arg t "$tool" --arg name "${1//./[.]}" '[.hooks.PreToolUse[]?
+            | select((.matcher // "") as $m | $m == "" or $m == "*" or ($t | test("^(" + $m + ")$")))
+            | .hooks[]? | select(has("if") | not) | select(.async != true) | .command | strings
+            | capture("\\AGUARDRAIL_BASH=\"(?<bash>[^\"$`\\\\]+)\" \"(?<node>[^\"$`\\\\]+)\" \"(?<skip>[^\"$`\\\\]+/scripts/hooks/guardrail-skip-in-himmel[.]js)\" \"(?<check>[^\"$`\\\\]+/scripts/hooks/" + $name + ")\"\\z")]
+            | last // empty | .bash, .node, .skip, .check' "$file" 2>/dev/null)
+        [ "$found" = 1 ] || return 0
+    done
+    return 1
+}
+
 himmel_ops_active() {
     local f files=() config="${CLAUDE_CONFIG_DIR:-${HOME:-}/.claude}"
     for f in "$config/settings.json" \
@@ -98,7 +118,7 @@ if [ "${1:-}" = --himmel-skip ]; then
     shift
     name=${1##*/}
     if [ -n "${CLAUDE_PROJECT_DIR:-}" ]; then
-        if wired_by_project "$name" "$input"; then verdict=0; exit 0; fi
+        if wired_by_project "$name" "$input" || wired_for_user "$name" "$input"; then verdict=0; exit 0; fi
         scope=out
         if himmel_ops_active; then scope=$(sh "${0%/*}/lib/himmel-scope.sh" scope "$CLAUDE_PROJECT_DIR"); fi
         case "$scope" in

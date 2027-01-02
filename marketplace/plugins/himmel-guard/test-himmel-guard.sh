@@ -286,6 +286,20 @@ want 1 "$(runs "$adopted" Bash "$(payload_for block-docker-privesc)" block-docke
 d=block-destructive-commands
 jq -n '{hooks:{PreToolUse:[{matcher:"Bash",hooks:[{type:"command",command:"bash block-destructive-commands.sh"}]}]}}' > "$adopted/.claude/settings.json"
 want 0 "$(runs "$adopted" Bash "$(payload_for "$d")" "$d" "$guard_spec")" "project hook for Bash: $d stands down on Bash"
+
+wide="$tmp/wide" wide_user="$tmp/profile-home/.claude/settings.json"
+mkdir -p "$wide/.claude" && git init -q "$wide"
+for place in "$wide/.claude/settings.local.json" "$wide_user"; do
+    bash "$REPO/scripts/lib/wire-pretooluse-hooks.sh" "$place" "$like" >/dev/null || bad "fixture install into ${place##*/}"
+    want 1 "$(runs "$wide" Bash "$(payload_for "$d")" "$d" "$place:$like" "$guard_spec")" "14929 installed through ${place##*/}: $d runs once beside the plugin"
+    want 0 "$(runs "$wide" Bash "$(payload_for "$d")" "$d" "$guard_spec")" "14929 installed through ${place##*/}: the plugin is the one that steps aside"
+    mv "$like/scripts/hooks/$d.sh" "$tmp/$d.kept"
+    want 1 "$(runs "$wide" Bash "$(payload_for "$d")" "$d" "$guard_spec")" "14929 installed through ${place##*/}, its script is gone: the plugin runs $d"
+    mv "$tmp/$d.kept" "$like/scripts/hooks/$d.sh"
+    jq -n '{permissions:{allow:["Bash(bash block-destructive-commands.sh)"]}}' > "$wide/.claude/settings.json"
+    want 1 "$(runs "$wide" Bash "$(payload_for "$d")" "$d" "$place:$like" "$guard_spec")" "14929 installed through ${place##*/}, the project only names $d, so that start steps aside: the plugin runs it"
+    rm "$wide/.claude/settings.json" "$place"
+done
 hook_for() { jq -n --arg c "$1" '{hooks:{PreToolUse:[{matcher:"Bash",hooks:[{type:"command",command:$c}]}]}}' > "${2:-$adopted}/.claude/settings.json"; }
 own_says() {
     local cmd

@@ -38,7 +38,8 @@ and enabled, a guard stays quiet where himmel already runs it: the docker and
 infrastructure guards only where the repo has its own `scripts/hooks/` copy.
 Without `himmel-ops` the guards keep running. A repo whose own
 `.claude/settings.json` wires a guard as a hook for that tool also keeps it quiet,
-so it fires once.
+and so does a himmel install that wired it in `.claude/settings.local.json` or for the whole
+user, so it fires once.
 
 The plugin runs with no himmel checkout. Registering the marketplace takes
 either one clone of the repo (`git clone https://github.com/yotamleo-org/Himmel`)
