@@ -4246,7 +4246,7 @@ probes_src="$repo_root/scripts/himmelctl/lib/probes.js"
 spawnsync_count=$(grep -c 'spawnSync(' "$probes_src")
 [ "$spawnsync_count" -eq 1 ] \
   || fail "probes.js must contain exactly ONE spawnSync( call (the one inside spawnProbeSync, which applies PROBE_TIMEOUT_MS + SIGKILL to the whole family); found $spawnsync_count — a new spawn site is bypassing the shared budget"
-awk '/^function spawnProbeSync/,/^}/' "$probes_src" | grep -q 'spawnSync(' \
+grep -q 'spawnSync(' < <(awk '/^function spawnProbeSync/,/^}/' "$probes_src") \
   || fail "the single spawnSync( call is no longer inside spawnProbeSync — the family budget is not being applied"
 echo "ok: family invariant — every process-spawning probe routes through spawnProbeSync, so PROBE_TIMEOUT_MS applies to all of them"
 

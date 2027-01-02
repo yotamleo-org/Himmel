@@ -513,7 +513,7 @@ reset; w .shellcheckrc 'external-sources=true
 sweep; rc=$?
 [ "$rc" -eq 0 ] && ok "sweep_ok: rc 0 when every shard passes" || bad "sweep_ok: want rc 0, got $rc"
 grep -q 'STUB shard' "$T/sweep.out" && ok "sweep_ok: shard output is preserved" || bad "sweep_ok: no shard output: $(head -3 "$T/sweep.out" | tr '\n' '|')"
-grep -E 'gh-ci-cache.sh' "$T/stub.log" | grep -q 'check-ci-watch.sh' \
+grep -q 'check-ci-watch.sh' < <(grep -E 'gh-ci-cache.sh' "$T/stub.log") \
   && ok "sweep_ok: a lib and its consumer share one shard" || bad "sweep_ok: lib and consumer split: $(tr '\n' '|' < "$T/stub.log")"
 : > "$T/empty.list"; printf '\n\n' > "$T/blank.list"
 for lst in "$T/empty.list" "$T/blank.list" "$T/nolist.txt"; do
@@ -586,7 +586,7 @@ echo "$X"
 sweep4; rc=$?
 [ "$rc" -eq 0 ] && ok "closure_edge: rc 0" || bad "closure_edge: want rc 0, got $rc"
 grep -q 'parallel full sweep over [2-9]' "$T/sweep.out" && ok "closure_edge: the sweep ran with two or more bins" || bad "closure_edge: not a multi-bin sweep: $(head -3 "$T/sweep.out" | tr '\n' '|')"
-grep 'scripts/zzr/a\.sh' "$T/stub.log" | grep -q 'scripts/zzr/lib/b\.sh' \
+grep -q 'scripts/zzr/lib/b\.sh' < <(grep 'scripts/zzr/a\.sh' "$T/stub.log") \
   && ok "closure_edge: a.sh is linted with the lib it sources through \$ROOT/" || bad "closure_edge: a.sh and b.sh split across bins: $(tr '\n' '|' < "$T/stub.log" | cut -c1-300)"
 
 { mkdir -p "$T/n8" && printf '#!/bin/sh\necho 8\n' > "$T/n8/nproc" && chmod +x "$T/n8/nproc"; } || bad "sweep_cap: the nproc shim could not be set up"
@@ -610,7 +610,7 @@ echo "$X"
 '; commit_case closure_shebang_ext; : > "$T/stub.log"
 sweep4; rc=$?
 [ "$rc" -eq 0 ] && ok "closure_shebang_ext: rc 0" || bad "closure_shebang_ext: want rc 0, got $rc"
-grep 'scripts/zzl/run\.lock' "$T/stub.log" | grep -q 'scripts/zzl/lib/c\.sh' \
+grep -q 'scripts/zzl/lib/c\.sh' < <(grep 'scripts/zzl/run\.lock' "$T/stub.log") \
   && ok "closure_shebang_ext: run.lock is linted with the lib it sources" || bad "closure_shebang_ext: run.lock and c.sh split across bins: $(tr '\n' '|' < "$T/stub.log" | cut -c1-300)"
 
 reset; w .shellcheckrc 'external-sources=true
@@ -623,7 +623,7 @@ echo "$X"
 '; commit_case closure_dotfile_ext; : > "$T/stub.log"
 sweep4; rc=$?
 [ "$rc" -eq 0 ] && ok "closure_dotfile_ext: rc 0" || bad "closure_dotfile_ext: want rc 0, got $rc"
-grep 'scripts/zzd/\.json' "$T/stub.log" | grep -q 'scripts/zzd/lib/d\.sh' \
+grep -q 'scripts/zzd/lib/d\.sh' < <(grep 'scripts/zzd/\.json' "$T/stub.log") \
   && ok "closure_dotfile_ext: the dotfile is linted with the lib it sources" || bad "closure_dotfile_ext: .json and d.sh split across bins: $(tr '\n' '|' < "$T/stub.log" | cut -c1-300)"
 
 reset; w .shellcheckrc 'external-sources=true
@@ -635,7 +635,7 @@ echo "$X"
 '; commit_case closure_namepart; : > "$T/stub.log"
 sweep4; rc=$?
 [ "$rc" -eq 0 ] && ok "closure_namepart: rc 0" || bad "closure_namepart: want rc 0, got $rc"
-grep 'scripts/zzp/PKGBUILD\.md' "$T/stub.log" | grep -q 'scripts/zzp/lib/p\.sh' \
+grep -q 'scripts/zzp/lib/p\.sh' < <(grep 'scripts/zzp/PKGBUILD\.md' "$T/stub.log") \
   && ok "closure_namepart: the PKGBUILD.md is linted with the lib it sources" || bad "closure_namepart: PKGBUILD.md and p.sh split across bins: $(tr '\n' '|' < "$T/stub.log" | cut -c1-300)"
 
 w scripts/zzn/notes.md 'notes
@@ -658,7 +658,7 @@ SHELLCHECK_RANGE_KEEP_PLAN="$P" SHELLCHECK_RANGE_PY=/nonexistent/python sweep4; 
 grep -Fxq 'scripts/zzn/notes.md' "$P"/bin.* 2> /dev/null \
   && ok "classify_failsafe: notes.md is treated as shell and binned" || bad "classify_failsafe: notes.md is in no bin, the fallback did not run"
 if grep -Fxq 'scripts/zzn/notes.md' "$P"/fill.* 2> /dev/null; then bad "classify_failsafe: notes.md is still a fill member"; else ok "classify_failsafe: notes.md is not a fill member"; fi
-grep 'scripts/zzp/PKGBUILD\.md' "$T/stub.log" | grep -q 'scripts/zzp/lib/p\.sh' \
+grep -q 'scripts/zzp/lib/p\.sh' < <(grep 'scripts/zzp/PKGBUILD\.md' "$T/stub.log") \
   && ok "classify_failsafe: the PKGBUILD.md keeps its lib without a classifier" || bad "classify_failsafe: PKGBUILD.md and p.sh split across bins: $(tr '\n' '|' < "$T/stub.log" | cut -c1-300)"
 tr ' ' '\n' < "$T/stub.log" | grep -v '^$' | sort -u > "$T/shards.txt"
 git ls-files | sort > "$T/tracked.txt"
