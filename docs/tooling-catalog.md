@@ -1322,7 +1322,8 @@ repair runs locally, not in CI.
   it, "already the newest release" and "the upgrade silently did nothing" are
   indistinguishable from inside the script, so an unchanged version reports rc
   `1` with the claim marked unverified instead of guessing; with it, not
-  reaching the target is a hard rc `4`. `--unattended` — which the cadence always
+  reaching the target is a hard rc `4`, unless the release is still too young (rc
+  `3`). `--unattended` — which the cadence always
   passes — refuses any entry not marked `upgrade.unattended: true`. That is the
   structural gate for the per-entry policy; read the registry for who is gated
   rather than trusting this line. As of 2026-07-28 rtk is

@@ -86,7 +86,7 @@ Test seams (env vars; all unset in production — see test-upgrade-rtk.sh):
                         consulted on the "other" RTK_BIN_OWNER branch).
 
 Exit codes:
-  0  upgraded, already current, or the release is under 72 hours old
+  0  upgraded or already current
   2  environment unusable — no rtk installed, unsupported platform, no
      curl/jq/tar/sha256sum, an unsupported CPU arch for the tarball
      branch, or the release tag is malformed / the release has no readable
@@ -96,6 +96,7 @@ Exit codes:
   4  the downloaded file failed its checksum (the live binary was never
      touched), or the upgrade was attempted and FAILED and the pre-upgrade
      backup was restored (announced explicitly)
+  5  the release is under 72 hours old -- nothing changed
 USAGE
       exit 0
       ;;
