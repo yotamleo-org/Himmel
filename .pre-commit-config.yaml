@@ -31,3 +31,19 @@ repos:
         pass_filenames: false
         always_run: true
         stages: [pre-commit]
+
+      - id: recorded-sessions
+        name: no recorded session in a commit
+        language: system
+        entry: python3 -I scripts/hooks/check-recorded-sessions.py
+        pass_filenames: false
+        always_run: true
+        stages: [pre-commit]
+
+      - id: recorded-sessions-push
+        name: no recorded session in the commits of a push
+        language: system
+        entry: python3 -I scripts/hooks/check-recorded-sessions.py --push
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]

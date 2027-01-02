@@ -70,7 +70,7 @@ The existing `pipeline-cadence` scheduler arms it daily at **03:30** as
 | X media enrichment (`x-scrapling`) | None: the scrapling venv `~/.himmel/scrapling-venv` | `tools/x-scrapling-media.py` against a known tweet |
 | YouTube enrichment (`youtube-scrapling`) | None: the scrapling venv plus `yt-dlp` on PATH | `tools/yt-scrapling-meta.py` for a known video: metadata via Scrapling, transcript via yt-dlp subtitles |
 | GitHub harvest / ingest | Authenticated `gh` CLI | `gh api repos/cli/cli` |
-| Firecrawl article enrichment | `FIRECRAWL_API_KEY` (process env or the primary checkout's `.env`; `FIRECRAWL_BASE_URL` optional) | `POST /v2/scrape` for `https://example.com/` |
+| Firecrawl article enrichment | `FIRECRAWL_API_KEY` (process env, the keyring or the primary checkout's `.env`; a server of your own in `egress.firecrawl_base_url` or `FIRECRAWL_BASE_URL` is optional and gets only a key from the process env) | `POST /v2/scrape` for `https://example.com/` |
 
 Every probe reads the primary checkout's `.env` (keys living only there once read as missing) — the merge
 happens once, at the registry boundary, so the 03:30 cadence run sees the same
@@ -680,8 +680,11 @@ not a vendored fork (no `UPSTREAM_PIN`, no `plugin-upstreams.json` entry).
 
 **Attribution.** `hooks/validate-ai-first.sh` is ported from
 [eugeniughelbur/obsidian-second-brain](https://github.com/eugeniughelbur/obsidian-second-brain)
-v0.18.1 (MIT, Eugeniu Ghelbur) and keeps its MIT licence header. Two added lines
-load `hooks/lib/hook-jq.sh`, so `jq` ignores the user's `~/.jq`. The marketplace
+v0.18.1 (MIT, Eugeniu Ghelbur) and keeps its MIT licence header. From v0.24.2 it
+takes the exemption of the vault's own `logs/` folder, and leaves out the Codex
+and Cursor payloads, the strict command-line mode, the opt-in status check and
+the Python setting. Two added lines load
+`hooks/lib/hook-jq.sh`, so `jq` ignores the user's `~/.jq`. The marketplace
 no longer carries that plugin; this one hook is the only piece himmel still uses.
 
 ## Idempotency

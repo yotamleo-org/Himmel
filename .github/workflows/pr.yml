@@ -17,7 +17,7 @@ jobs:
     name: secret-scan
     runs-on: ubuntu-24.04
     container:
-      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:b359585a42bb00324df58fb3df0ef1e400b88bd62e86c6274ea6d6f7352a1dd9') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
+      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:9708a9775ff681c4f3d52f53b7d9c3eb3a1fdad0999e21f99902c7c3f3e0394c') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -120,12 +120,14 @@ jobs:
           else
             bash scripts/guardrails/leak-classes.sh --tree
           fi
+      - name: no recorded session among the changed files
+        run: python3 -I scripts/hooks/check-recorded-sessions.py --range HEAD^1 HEAD
 
   security-scan:
     name: security-scan
     runs-on: ubuntu-24.04
     container:
-      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:b359585a42bb00324df58fb3df0ef1e400b88bd62e86c6274ea6d6f7352a1dd9') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
+      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:9708a9775ff681c4f3d52f53b7d9c3eb3a1fdad0999e21f99902c7c3f3e0394c') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -227,7 +229,7 @@ jobs:
     name: lint
     runs-on: ubuntu-24.04
     container:
-      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:b359585a42bb00324df58fb3df0ef1e400b88bd62e86c6274ea6d6f7352a1dd9') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
+      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:9708a9775ff681c4f3d52f53b7d9c3eb3a1fdad0999e21f99902c7c3f3e0394c') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -419,7 +421,7 @@ jobs:
         part: ${{ fromJSON(needs.pick.outputs.parts) }}
     runs-on: ubuntu-24.04
     container:
-      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:b359585a42bb00324df58fb3df0ef1e400b88bd62e86c6274ea6d6f7352a1dd9') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
+      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:9708a9775ff681c4f3d52f53b7d9c3eb3a1fdad0999e21f99902c7c3f3e0394c') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
