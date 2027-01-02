@@ -28,6 +28,7 @@ const MOMENTS = {
   'pull-request': 'on a pull request',
   merge: 'on a merge',
 };
+const KNOWN = { default: ['on', 'off'], audience: ['everybody', 'maintainers'] };
 
 const fail = (why) => {
   console.error(`gen-checks-pages: ${why}`);
@@ -58,9 +59,13 @@ function checksByAgent(all) {
   ];
 }
 
-function howToChange({ id, switch: s, default: state }) {
+function howToChange({ id, switch: s, default: state, audience }) {
   if (!s) return 'It has no switch of its own.';
-  if (s.kind === 'env') return `Start the agent with ${s.keys.map((k) => `\`${k}=1\``).join(' and ')} to switch it off for that session.`;
+  if (s.kind === 'env') {
+    const keys = s.keys.map((k) => `\`${k}=1\``).join(' and ');
+    if (audience === 'maintainers') return `In Himmel's own project, start the agent with ${keys} to switch it off for that session.`;
+    return `Start the agent with ${keys} to switch it ${state === 'on' ? 'off' : 'on'} for that session.`;
+  }
   if (s.kind === 'plugin') return `In Claude Code, type \`/plugin ${state === 'on' ? 'disable' : 'install'} ${s.key}\`.`;
   if (s.kind !== 'config') return fail(`${LIST}: ${id}: unknown switch: ${s.kind}`);
   if (s.value) return `Add \`${s.value}\` to \`${s.key}\` in \`.himmel/config.json\` of your project.`;
@@ -80,10 +85,8 @@ function card(c, level) {
   ];
   if (c.limits) lines.push(`- **Not covered:** ${cell(c.limits)}`);
   lines.push(`- **Runs:** ${c.where.map((w) => moment(c, w)).join(', ')}`);
-  if (c.audience === 'everybody') {
-    lines.push(`- **Agents:** ${Object.entries(AGENTS).map(([a, name]) => `${name} ${word(c, a)}`).join(', ')}`);
-    lines.push(`- **For a new user:** ${c.default}. ${howToChange(c)}`);
-  }
+  lines.push(`- **Agents:** ${Object.entries(AGENTS).map(([a, name]) => `${name} ${word(c, a)}`).join(', ')}`);
+  lines.push(`- **For a new user:** ${c.default}. ${howToChange(c)}`);
   return [...lines, ''];
 }
 
@@ -106,6 +109,8 @@ function everyGuardrail(all) {
     '<details>',
     '<summary>Guardrails for people who change Himmel itself</summary>',
     '',
+    `They run in Himmel's own project. The lines "Agents" and "For a new user" are about your own project.`,
+    '',
     ...all.filter((c) => c.audience === 'maintainers').flatMap((c) => card(c, '####')),
     '</details>',
   ];
@@ -116,6 +121,11 @@ const at = args.indexOf('--root');
 const root = at < 0 ? resolve(dirname(fileURLToPath(import.meta.url)), '../..') : resolve(args[at + 1]);
 
 const { checks } = JSON.parse(readFileSync(join(root, LIST), 'utf8'));
+for (const c of checks) {
+  for (const [key, values] of Object.entries(KNOWN)) {
+    if (!values.includes(c[key])) fail(`${LIST}: ${c.id}: unknown ${key}: ${c[key]}`);
+  }
+}
 const stale = PAGES.filter(({ file, mark, make }) => {
   const start = `<!-- ${mark}:start -->`;
   const end = `<!-- ${mark}:end -->`;

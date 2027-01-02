@@ -228,6 +228,8 @@ A commit that adds or changes a very large file, or adds stray spaces at the end
 <details>
 <summary>Guardrails for people who change Himmel itself</summary>
 
+They run in Himmel's own project. The lines "Agents" and "For a new user" are about your own project.
+
 #### Alarm when a key shows up
 
 You hear at once when a key appeared in an output, so that you can replace it.
@@ -236,6 +238,8 @@ You hear at once when a key appeared in an output, so that you can replace it.
 - **What you do:** It stops nothing. Replace the key that the alarm names.
 - **Without it:** A key in an output can stay unnoticed.
 - **Runs:** after a tool call
+- **Agents:** Claude no, Codex no, Gemini no, Grok no
+- **For a new user:** off. It has no switch of its own.
 
 #### No search of the whole disk
 
@@ -245,6 +249,8 @@ A search does not slow down the whole computer.
 - **When it stops you:** Ask the agent to search in one project folder. The message says `block-whole-disk-search`.
 - **Without it:** A single search can keep the disk busy for minutes.
 - **Runs:** before a tool call
+- **Agents:** Claude no, Codex no, Gemini no, Grok no
+- **For a new user:** off. It has no switch of its own.
 
 #### No git stash
 
@@ -254,6 +260,8 @@ Agents that work side by side do not throw away the unsaved work of each other.
 - **When it stops you:** Commit the work on a branch instead. The message says `block-git-stash`.
 - **Without it:** One agent can drop the unsaved work of another.
 - **Runs:** before a tool call
+- **Agents:** Claude no, Codex no, Gemini no, Grok no
+- **For a new user:** off. In Himmel's own project, start the agent with `GIT_STASH_OK=1` to switch it off for that session.
 
 #### Connected tools ask the list first
 
@@ -264,6 +272,8 @@ A connected tool that the list counts as dangerous, for example one that deletes
 - **Without it:** A connected tool can delete or send without a question.
 - **Not covered:** It goes by the list. A tool that the list counts as harmless runs, and the call of an unknown tool is only written down.
 - **Runs:** before a tool call
+- **Agents:** Claude no, Codex no, Gemini no, Grok no
+- **For a new user:** off. It has no switch of its own.
 
 #### The gate for Antigravity
 
@@ -273,6 +283,8 @@ Each call of Antigravity is put into the form that the other checks read.
 - **When it stops you:** Make the change yourself, if it is right. The message says `antigravity-hook-adapter`.
 - **Without it:** The other checks cannot read the calls of Antigravity.
 - **Runs:** before a tool call, after a tool call, at the start of a session, at the end of a turn
+- **Agents:** Claude no, Codex no, Gemini no, Grok no
+- **For a new user:** off. It has no switch of its own.
 
 #### Known gate commands need no click
 
@@ -282,6 +294,8 @@ The workers of Himmel run a fixed list of commands without waiting for a click.
 - **What you do:** It stops nothing.
 - **Without it:** A worker waits for a click on a command that is always allowed.
 - **Runs:** before a tool call
+- **Agents:** Claude no, Codex no, Gemini no, Grok no
+- **For a new user:** off. It has no switch of its own.
 
 #### Fingerprint at the start
 
@@ -291,6 +305,8 @@ A check that was changed during a session is noticed.
 - **What you do:** Look at the change. If it is right, start a new session.
 - **Without it:** A changed check can stay unnoticed.
 - **Runs:** at the start of a session
+- **Agents:** Claude no, Codex no, Gemini no, Grok no
+- **For a new user:** off. It has no switch of its own.
 
 #### End of a turn of the chief
 
@@ -300,6 +316,8 @@ The agent that leads the others does not stop while work, a question or an answe
 - **When it stops you:** It goes on by itself. The message says `stop-chief-idle-guard`.
 - **Without it:** Work can lie still without anybody noticing.
 - **Runs:** at the end of a turn
+- **Agents:** Claude no, Codex no, Gemini no, Grok no
+- **For a new user:** off. It has no switch of its own.
 
 #### No leftovers in the commit
 
@@ -309,6 +327,8 @@ Files that a build or a test left behind are not saved.
 - **When it stops you:** Take the file out of the commit with git restore --staged and its name. It stays on your computer. The message says `ERROR: artifact-leakage`.
 - **Without it:** Files that nobody needs pile up in the project.
 - **Runs:** on a commit
+- **Agents:** Claude no, Codex no, Gemini no, Grok no
+- **For a new user:** off. It has no switch of its own.
 
 #### A change from outside is looked at
 
@@ -318,6 +338,8 @@ A change from somebody who may not write to the project is merged only after the
 - **When it stops you:** Wait for the approval. A new commit needs a new one. The message says `codeowner-review-gate`.
 - **Without it:** A change from outside can be merged without a look at it.
 - **Runs:** on a pull request
+- **Agents:** Claude no, Codex no, Gemini no, Grok no
+- **For a new user:** off. It has no switch of its own.
 
 #### A change shows that it works
 
@@ -328,6 +350,8 @@ A change to a page or to code is merged only when its pull request shows it befo
 - **Without it:** A change can be merged although nobody has seen that it works.
 - **Not covered:** It sees that something is attached, not whether that shows the change. A person or another agent still has to look.
 - **Runs:** on a pull request
+- **Agents:** Claude no, Codex no, Gemini no, Grok no
+- **For a new user:** off. It has no switch of its own.
 
 #### No brand-new or known-bad package
 
@@ -338,6 +362,8 @@ A package that came out in the last three days or has a known fault is noticed b
 - **Without it:** A package that was taken over can get in before anybody has noticed it.
 - **Not covered:** One of the two searches for known faults needs the key of an outside service. On a pull request from a stranger there is no key, so only the public list of faults and the age are checked. That list is asked only for npm packages that are shipped, and of the faults on it only high and critical ones stop the merge. The merge also stops when the list cannot be read. It leaves out Bun projects and packages used only for building.
 - **Runs:** on a pull request
+- **Agents:** Claude no, Codex no, Gemini no, Grok no
+- **For a new user:** off. It has no switch of its own.
 
 </details>
 
