@@ -25,7 +25,7 @@ C="${HOME:-}/.config/himmel/peer-bridge"
 if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "peer-taint-resume.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 
 input=$(cat) || { echo "peer-taint-resume: unreadable hook input" >&2; exit 2; }
-if ! fields=$(jq -r '[.session_id // "", .source // "", .transcript_path // ""] | map(if type == "string" then . else error("type") end) | @sh "sid=\(.[0]) src=\(.[1]) tp=\(.[2])"' <<<"$input" 2>/dev/null); then # swallow-ok: a failed read exits 2 below
+if ! fields=$(jq -r '[.session_id // "", .source // "", .transcript_path // ""] | map(if type == "string" then . else error("type") end) | @sh "sid=\(.[0]) src=\(.[1]) tp=\(.[2])"' <<<"$input" 2>/dev/null); then
     echo "peer-taint-resume: unreadable hook input" >&2
     exit 2
 fi
