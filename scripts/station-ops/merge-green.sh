@@ -17,7 +17,7 @@ unread=0
 
 say() { printf '%s\n' "merge-green: $*"; }
 die() { say "$*" >&2; exit 1; }
-tell() { printf 'news\t%s\t%s\tCHIEF: merge-green: %s\n' "$1" "$2" "$3" >> "$INBOX"; }
+tell() { printf 'news\t%s\t%s\t%s\n' "$1" "$2" "$3" >> "$INBOX"; }
 g() { git -C "$HERE" "$@"; }
 
 repo_name() {
@@ -108,7 +108,7 @@ back() {
     queue_leave "$1" || { unread=1; say "$1 could not be taken out of GitHub's queue, next round"; return 0; }
     away "$1" back || return 0
     printf 'back: %s\n' "$3" >> "$Q/back/$1"
-    tell "#$1" "$2" "$3"
+    tell "#$1" "$2" "merge-green: $3"
     say "$1 back: $3"
 }
 
@@ -221,9 +221,9 @@ ended() {
     if [ "${EXIT_STATUS:-}" = "$GITHUB_SILENT" ]; then
         [ -e "$Q/last-round" ] || touch "$Q/last-round"
         [ -n "$(find "$Q/last-round" -mmin +15)" ] || return 0
-        tell - - "GitHub has not answered fully for 15 minutes, changes may wait (journalctl --user -u himmel-merge-green)"
+        tell - - "CHIEF: merge-green: GitHub has not answered fully for 15 minutes, changes may wait (journalctl --user -u himmel-merge-green)"
     else
-        tell - - "a round failed (${SERVICE_RESULT:-unknown}, ${EXIT_STATUS:-no code}), nothing merges until it is repaired (journalctl --user -u himmel-merge-green)"
+        tell - - "CHIEF: merge-green: a round failed (${SERVICE_RESULT:-unknown}, ${EXIT_STATUS:-no code}), nothing merges until it is repaired (journalctl --user -u himmel-merge-green)"
     fi
     touch "$Q/told-stuck"
 }

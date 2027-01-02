@@ -76,9 +76,10 @@ Right before the merge, or before the change goes into GitHub's queue, the servi
 CodeRabbit (`scripts/cr/coderabbit-green.mjs open`). A point that is neither repaired nor answered hands the change
 back with its address. Points that come later are not waited for.
 
-- **Handed back**, with one line in `~/.himmel/state/chief-inbox.tsv`: a missing line, a red check, a new version,
-  an open point of CodeRabbit, a hold, a clash, another base, a refusal from GitHub.
+- **Handed back**, with one line in `~/.himmel/state/chief-inbox.tsv` that wakes nobody (the builder waits with
+  `wait`): a missing line, a red check, a new version, an open point of CodeRabbit, a hold, a clash, another base, a
+  refusal from GitHub.
 - **Tried again in the next round:** a check still runs, GitHub does not answer, or GitHub says "not mergeable" or
   "rate limit".
-- **Said once, until a round ends well again:** a round that failed or took over 10 minutes, and a GitHub that did
-  not answer fully for 15 minutes.
+- **Said once, in a line that wakes the chief, until a round ends well again:** a round that failed or took over
+  10 minutes, and a GitHub that did not answer fully for 15 minutes.

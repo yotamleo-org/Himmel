@@ -94,6 +94,7 @@ comes_back() {
     is "$1: nothing merged" "$(cat "$T/gh/merged")" ""
     is "$1: told once" "$(grep -c . "$INBOX" 2>/dev/null)" 1
     has "$1: the reason" "$(cat "$INBOX" 2>/dev/null)" "$2"
+    is "$1: a note, the chief is not woken" "$(grep -c CHIEF "$INBOX")" 0
     there "$1: lies in back" "$Q/back/7"
     gone "$1: no longer handed in" "$Q/7"
 }
@@ -215,6 +216,7 @@ ended() { SERVICE_RESULT="$1" EXIT_STATUS="$2" bash "$S" ended; }
 said() { grep -c . "$INBOX" 2>/dev/null; }
 fresh; ended timeout TERM; ended timeout TERM
 is "a failed round is told once" "$(said)" 1
+is "a failed round wakes the chief" "$(cut -f4 "$INBOX" | cut -d' ' -f1,2)" "CHIEF: merge-green:"
 ended success 0; ended exit-code 1; is "and again after a good round between" "$(said)" 2
 fresh; ended success 0; ended exit-code 75; is "GitHub silent for a moment: nothing said" "$(said)" ""
 touch -t 202001010000 "$Q/last-round"; ended exit-code 75; ended exit-code 75; is "GitHub silent for over 15 minutes: told once" "$(said)" 1
