@@ -34,6 +34,14 @@ WIRE_HOOK_SET_JSON='[
   {"name":"block-unresolved-cr-merge","matcher":"Bash","script":"scripts/hooks/block-unresolved-cr-merge.sh","aliases":[]}
 ]'
 WIRE_MERGE_GATE_NAME=block-unresolved-cr-merge
+WIRE_STARTER_FILES_JSON='[
+  "scripts/hooks/lib/project-check.sh",
+  "scripts/hooks/lib/hook-jq.sh",
+  "scripts/hooks/lib/project-check.js",
+  "scripts/hooks/lib/harness-tool-translate.js",
+  "scripts/hooks/lib/harness-tool-map.json",
+  "scripts/lib/resolve-node.sh"
+]'
 
 # shellcheck disable=SC2016  # a jq program: $set/$gate/$pfx/$e/$cmd are jq bindings
 WIRE_CHAIN_SPECS_JQ='
@@ -454,6 +462,8 @@ wire_sessionend_hook() {
 if [ "${BASH_SOURCE[0]}" = "${0}" ]; then
   if [ "${1:-}" = "--print-hook-set" ]; then
     printf '%s\n' "$WIRE_HOOK_SET_JSON" | jq -c .
+  elif [ "${1:-}" = "--print-starter-files" ]; then
+    printf '%s\n' "$WIRE_STARTER_FILES_JSON" | jq -c .
   elif [ "${1:-}" = "--print-chain" ]; then
     [ "$#" -eq 2 ] || { echo "usage: wire-pretooluse-hooks.sh --print-chain <prefix>" >&2; exit 2; }
     wire_chain_specs "$2" | jq -c .
