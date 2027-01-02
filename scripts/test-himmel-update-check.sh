@@ -464,6 +464,56 @@ out=$(GIT_EXEC_PATH="$SHIM_7B" PATH="$SHIM_7B:$PATH" HOME="$th7b_home" \
 assert_eq "7b: --only pull under the injected race: rc 0" "0" "$rc"
 assert_eq "7b: the checkout holds upstream's tip" "$UP7B" "$(git -C "$CHECKOUT_DIR" rev-parse HEAD)"
 
+echo "Test 7d: one update is enough: the updater of the new version does the steps after the pull"
+new_updater() {
+    make_repo_behind 0
+    local work="$CHECKOUT_DIR-work" branch
+    branch="$(git -C "$CHECKOUT_DIR" rev-parse --abbrev-ref HEAD)"
+    git -C "$CHECKOUT_DIR" add scripts
+    git -C "$CHECKOUT_DIR" commit --quiet -m "the version that is installed"
+    git -C "$CHECKOUT_DIR" push --quiet origin "HEAD:$branch" 2>/dev/null
+    OLD_SHA="$(git -C "$CHECKOUT_DIR" rev-parse HEAD)"
+    git clone --quiet "$(git -C "$CHECKOUT_DIR" remote get-url origin)" "$work" 2>/dev/null
+    python3 - "$work/scripts/himmel-update.sh" "$1" <<'PY'
+import sys
+path, kind = sys.argv[1:]
+text = open(path).read()
+if kind == "broken":
+    text = "if then\n"
+else:
+    step = 'brand_new_step() { echo "the new step ran, left out [$UPD_SKIP], verbose $UPD_VERBOSE, from ${PULL_HEAD_BEFORE:-}"; %s; }\n' % ("exit 7" if kind == "failing" else ":")
+    text = text.replace("UPD_TAIL=(\n", step + 'UPD_TAIL=(\n    "hard|-|brand_new_step|the step only the new version has"\n', 1)
+open(path, "w").write(text)
+PY
+    git -C "$work" -c user.email=t@example.invalid -c user.name=T commit --quiet -am "the new version"
+    git -C "$work" push --quiet origin "HEAD:$branch" 2>/dev/null
+}
+new_updater good
+rc=0; out=$(bash "$CHECKOUT_DIR/scripts/himmel-update.sh" -v --skip telegram,tools 2>&1) || rc=$?
+assert_eq "the one update ends with 0" "0" "$rc"
+assert_contains "it does the step only the new version has, with the same options and the version before" "the new step ran, left out \[telegram tools\], verbose 1, from $OLD_SHA" "$out"
+assert_eq "it does that step once" "1" "$(grep -c 'the new step ran' <<< "$out")"
+assert_contains "the status row still names both versions" "pull  *updated  *$OLD_SHA -> " "$out"
+assert_contains "the chain counts on after the pull" "==> \[2/5\]" "$out"
+assert_eq "the checkout is pulled once" "1" "$(grep -c '==> \[1/5\]' <<< "$out")"
+out=$(bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || true
+assert_eq "an update that moves nothing hands over nothing" "0" "$(grep -c 'the updater of the new version' <<< "$out")"
+new_updater good
+out=$(bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --check 2>&1) || true
+assert_eq "--check hands over nothing" "0" "$(grep -cE 'the updater of the new version|the new step ran' <<< "$out")"
+assert_eq "--check moves nothing" "$OLD_SHA" "$(git -C "$CHECKOUT_DIR" rev-parse HEAD)"
+printf 'mine\n' > "$CHECKOUT_DIR/file.txt"
+rc=0; out=$(HIMMEL_UPDATE_AUTOSTASH=1 bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || rc=$?
+assert_eq "changes of the user's own that autostash brought back do not stop the new updater" "0" "$rc"
+assert_contains "and the new step runs" "the new step ran" "$out"
+assert_eq "and the changes are still there" "mine" "$(cat "$CHECKOUT_DIR/file.txt")"
+for kind in broken failing; do
+    new_updater "$kind"
+    rc=0; out=$(bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || rc=$?
+    if [ "$rc" -ne 0 ]; then assert_pass "a $kind new updater fails the run"; else assert_fail "a $kind new updater ended with 0: $out"; fi
+    assert_contains "a $kind new updater: the run says it is not complete and names the command" "NOT complete: .* then run: bash $CHECKOUT_DIR/scripts/himmel-update.sh" "$out"
+done
+
 echo "Test 7c: diverged branch still fails with the unchanged detail"
 make_repo_behind 1
 git -C "$CHECKOUT_DIR" commit --quiet --allow-empty -m "local-only"

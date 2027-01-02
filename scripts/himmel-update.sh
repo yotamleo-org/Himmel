@@ -4941,6 +4941,7 @@ upd_setup_output() {
     trap upd_finish EXIT
 }
 
+UPD_GIVEN=("$@")
 upd_args=()
 upd_skip_given=""
 upd_skip_next=""
@@ -5004,6 +5005,31 @@ if [ -n "$upd_skip_given" ]; then
 fi
 
 [ "${1:-} ${2:-}" != "--only hermes" ] || exit 0
+
+UPD_FROM=""
+if [ -z "${1:-}" ] && [ -n "${HIMMEL_UPDATE_FROM:-}" ]; then
+    UPD_FROM="$HIMMEL_UPDATE_FROM"
+    UPD_PULLED="${HIMMEL_UPDATE_PULLED:-}"
+    UPD_SESSIONS="${HIMMEL_UPDATE_SESSIONS:-}"
+    UPD_MARK="${HIMMEL_UPDATE_MARK:-}"
+    UPD_LOG="${HIMMEL_UPDATE_MARK_LOG:-}"
+    UPD_FULL="$UPD_VERBOSE"
+    SECONDS="${HIMMEL_UPDATE_SECONDS:-0}"
+fi
+unset HIMMEL_UPDATE_FROM HIMMEL_UPDATE_PULLED HIMMEL_UPDATE_SESSIONS HIMMEL_UPDATE_MARK HIMMEL_UPDATE_MARK_LOG HIMMEL_UPDATE_SECONDS
+
+upd_hand_over() {
+    local rc=0 interactive=0
+    ! upd_interactive || interactive=1
+    echo ""
+    echo "==> the updater of the new version does the rest"
+    HIMMEL_UPDATE_FROM="$PULL_HEAD_BEFORE" HIMMEL_UPDATE_PULLED="$DETAIL_pull" HIMMEL_UPDATE_SESSIONS="$SESSION_TABLE" \
+        HIMMEL_UPDATE_MARK="$UPD_MARK" HIMMEL_UPDATE_MARK_LOG="$UPD_LOG" HIMMEL_UPDATE_SECONDS="$SECONDS" \
+        HIMMEL_UPDATE_INTERACTIVE="$interactive" \
+        bash "$ROOT/scripts/himmel-update.sh" ${UPD_GIVEN[@]+"${UPD_GIVEN[@]}"} || rc=$?
+    [ "$rc" -eq 0 ] || printf 'update: himmel update is NOT complete: the new version is there, but its updater ended with %s. Read the lines above, then run: bash %q\n' "$rc" "$ROOT/scripts/himmel-update.sh" >&2
+    exit "$rc"
+}
 
 case "${1:-}" in
     ""|--check|--dry-run|--only|--rebuild-stale)
@@ -5343,8 +5369,8 @@ fi
 
 branch=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "?")
 
-skipped pull || restore_own_lock_change
-if ! skipped pull && is_dirty_tracked "$ROOT"; then
+[ -n "$UPD_FROM" ] || skipped pull || restore_own_lock_change
+if [ -z "$UPD_FROM" ] && ! skipped pull && is_dirty_tracked "$ROOT"; then
     if [ "${HIMMEL_UPDATE_AUTOSTASH:-}" = "1" ]; then
         echo "" >&2
         echo "update: dirty tree — HIMMEL_UPDATE_AUTOSTASH=1, autostashing local changes around the pull." >&2
@@ -5410,11 +5436,16 @@ report_running_sessions() {
 }
 
 chain_rc=0
-SESSION_TABLE="$(_session_table | LC_ALL=C sort)" || SESSION_TABLE=""
 UPD_STEPS=26
-
-upd_step "checkout"
-PULL_HEAD_BEFORE=$(git rev-parse HEAD 2>/dev/null || echo "")
+if [ -n "$UPD_FROM" ]; then
+    SESSION_TABLE="$UPD_SESSIONS"
+    PULL_HEAD_BEFORE="$UPD_FROM"
+    UPD_STEP=1
+else
+    SESSION_TABLE="$(_session_table | LC_ALL=C sort)" || SESSION_TABLE=""
+    upd_step "checkout"
+    PULL_HEAD_BEFORE=$(git rev-parse HEAD 2>/dev/null || echo "")
+fi
 chain_n=0
 for step in "${UPD_CHAIN[@]}"; do
     [ "$chain_rc" -eq 0 ] || break
@@ -5424,11 +5455,17 @@ for step in "${UPD_CHAIN[@]}"; do
         [ "$id" != pull ] || pull_floor_gate || chain_rc=1
         continue
     fi
+    if [ "$id" = pull ] && [ -n "$UPD_FROM" ]; then
+        STATUS_pull="updated"; DETAIL_pull="$UPD_PULLED"
+        continue
+    fi
     [ "$chain_n" -eq 1 ] && part="$part (branch: $branch)" || echo ""
     [ -z "$label" ] || upd_step "$label"
     echo "==> [$chain_n/${#UPD_CHAIN[@]}] $part"
     if ! $cmd; then
         chain_rc=1
+    elif [ "$id" = pull ] && [ "$STATUS_pull" = updated ]; then
+        upd_hand_over
     fi
 done
 

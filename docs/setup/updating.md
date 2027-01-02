@@ -138,6 +138,9 @@ bash ~/himmel/scripts/adopt.sh --profile core --scope project --dry-run
    `skipped`, `failed` or `not-attempted`, and a **DRIFT** block names anything
    the installer could not converge, each with a remedy line. The first line is
    the path of the full log.
+   One run is enough when you update from v1.1.3-pre.5 or newer: as soon as the new
+   version is there, its own updater does the rest of the run. From an older version
+   run the update twice; the second run does the steps the newer version added.
 3. Read the `.env migration` block: it shows where each `.env` key would go
    and moves nothing without `-y`, a flag of `migrate-env.sh` and not of the update: it prints the command to run; after a
    move it names the backup path, and the restore command unless a backup scrub
