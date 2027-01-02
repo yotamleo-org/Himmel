@@ -17,6 +17,9 @@ jobs:
           - {side: after, suite: 'scripts/cr/test-pr-check-offbox-b.sh', name: 'test-pr-check-offbox-b'}
           - {side: after, suite: 'scripts/cr/test-pr-check-offbox-c.sh', name: 'test-pr-check-offbox-c'}
           - {side: after, suite: 'scripts/cr/test-pr-check-offbox-d.sh', name: 'test-pr-check-offbox-d'}
+          - {side: before, suite: 'scripts/cr/test-pr-check-offbox-b.sh', name: 'test-pr-check-offbox-b'}
+          - {side: before, suite: 'scripts/cr/test-pr-check-offbox-c.sh', name: 'test-pr-check-offbox-c'}
+          - {side: before, suite: 'scripts/cr/test-pr-check-offbox-d.sh', name: 'test-pr-check-offbox-d'}
     runs-on: ubuntu-24.04
     container:
       image: ${{ format('ghcr.io/{0}/himmel-ci@sha256:9afdaacda9c8c72b0f422a10a19fe1be4954ec0fcb8d007c01783fc56f082d43', github.repository_owner) }}

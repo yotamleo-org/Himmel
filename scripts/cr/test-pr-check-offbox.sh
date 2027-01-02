@@ -476,6 +476,7 @@ esac'
     swap "$client" '"PATH=/usr/local/bin:' '"PATH=$home/.local/bin:/usr/local/bin:'
     swap "$client" '[ "$alive" = 0 ] || sleep 1' '[ "$alive" = 0 ] || sleep 0.1'
     swap "$ANCHOR/scripts/vm/google/google-pool.sh" $'        sleep 1\n        n=$((n + 1))' $'        sleep 0.1\n        n=$((n + 1))'
+    swap "$ANCHOR/scripts/vm/google/google-pool.sh" 'while IFS= read -r -t 120 _' 'while IFS= read -r -t 30 _'
     swap "$keeper" 'PATH=/usr/local/sbin:' "PATH=$WORK/stand-ins/login:/usr/local/sbin:"
     swap "$keeper" 'system=/usr/local/bin:' "system=\$HOME/.machine/tools:$WORK/stand-ins/system:/usr/local/bin:"
     swap "$keeper" 'kept="/var/lib/' 'kept="$HOME/.machine/kept-'
@@ -3456,14 +3457,15 @@ case_real_boat_program() {
     give_home
 }
 
-STATION_CASES="off-is-silent batch-named-second env-does-not-enable symlinked-config-is-off test-variable-refused result-argument-refused raw-key-named login-in-origin start-refused
-branch-row-ignored fenced-quoted-name recorded-session diff-fails rows-are-sound shipped-rows-are-sent
-place account-setting broken-logs suite-missing code-against-log stopped-early-signs js-logs commands-end log-too-large skips second-try fast-record limit-cut order listed list-broken change-over late-loss raw-kept raw-kept-patched all-busy
-boat-not-measured boat-hours left-out-setting tests-here left-out-boat-only left-out-no-start left-out-answers nothing-leaves foreign-code deny-list replay-job"
+STATION_CASES="raw-kept all-busy list-broken raw-kept-patched listed change-over left-out-no-start replay-job shipped-rows-are-sent recorded-session broken-logs start-refused test-variable-refused order code-against-log boat-hours
+left-out-boat-only foreign-code deny-list left-out-answers result-argument-refused raw-key-named rows-are-sound suite-missing stopped-early-signs js-logs commands-end log-too-large skips fast-record limit-cut late-loss
+boat-not-measured tests-here nothing-leaves off-is-silent batch-named-second env-does-not-enable symlinked-config-is-off login-in-origin branch-row-ignored fenced-quoted-name diff-fails place account-setting second-try
+left-out-setting"
 STATION_ALONE_CASES="real-account-setting"
-GUEST_CASES="unlisted-stays edited-suite-stays warm-other-worktree cached-tool-changed root-guest-refused left-repository audit-line interrupted
-google-run red-jobs lint-job own-lines programs-apart programs-modes programs-copy programs-way programs-links setup-git timed-jobs daily-batch all-skipped stopped-early guest-limit machine-refused unclean-machine vanishing-folder mounted-places next-machine js-setup js-setup-fails js-writes js-claim js-one-lane js-again-limit js-restore-limit js-wave-limit js-clean-limit js-wave-cut old-runner-cut shell-look-limit shell-stop js-setup-limit plugin-packages plugin-packages-fail plugin-packages-limit plugin-packages-output plugin-packages-guest boat-run install-guest install-fails machine-tools shell-isolation
-replay-machine replay-box replay-own-box"
+GUEST_CASES="plugin-packages-limit lint-job guest-limit js-writes timed-jobs next-machine vanishing-folder unclean-machine setup-git install-guest plugin-packages-guest plugin-packages js-again-limit left-repository js-wave-limit
+js-clean-limit js-wave-cut old-runner-cut js-setup-limit js-restore-limit shell-look-limit plugin-packages-output programs-way mounted-places machine-tools js-claim machine-refused google-run red-jobs programs-apart programs-copy
+programs-links daily-batch cached-tool-changed shell-stop warm-other-worktree replay-machine edited-suite-stays stopped-early js-one-lane replay-own-box unlisted-stays audit-line interrupted boat-run own-lines js-setup
+js-setup-fails install-fails all-skipped shell-isolation replay-box programs-modes root-guest-refused plugin-packages-fail"
 ACCOUNT_CASES="real-machine-list real-boat-program real-home-kept"
 run_cases() {
     local c
@@ -3477,26 +3479,25 @@ run_cases() {
     done
 }
 run_lanes() {
-    local lane c n log
-    rm -f "$WORK"/lane[0-3].finished
-    for lane in 0 1 2 3; do
+    local lane c log
+    rm -rf "$WORK"/lane[0-5].finished "$WORK/taken"
+    mkdir "$WORK/taken"
+    for lane in 0 1 2 3 4 5; do
         (
-            n=0
             for c in "$@"; do
-                [ $((n % 4)) != "$lane" ] || run_cases "$c"
-                n=$((n + 1))
+                ! mkdir "$WORK/taken/$c" 2>/dev/null || run_cases "$c"
             done
             : >"$WORK/lane$lane.finished"
         ) >"$WORK/lane$lane.log" 2>&1 &
     done
     wait
-    for lane in 0 1 2 3; do
+    for lane in 0 1 2 3 4 5; do
         log="$WORK/lane$lane.log"
         [ -e "$WORK/lane$lane.finished" ] || echo "FAIL lane $lane did not finish" >>"$log"
         cat "$log"
         PASSED=$((PASSED + $(grep -c '^PASS ' "$log"))) FAILED=$((FAILED + $(grep -c '^FAIL ' "$log"))) SKIPPED=$((SKIPPED + $(grep -c '^SKIP ' "$log")))
     done
-    grep -h '^FAIL ' "$WORK"/lane[0-3].log
+    grep -h '^FAIL ' "$WORK"/lane[0-5].log
 }
 guest_part() {
     local part=$1 n=0 c cases=()
