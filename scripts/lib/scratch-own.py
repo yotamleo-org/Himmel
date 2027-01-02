@@ -237,9 +237,13 @@ def held_mac(pids):
 
 
 def unseen(pids, held, made):
-    """Programs of this account that nobody can look into and that started after the folder was made."""
+    """Programs of this account that nobody can look into, started after the folder was made and not by a login of root's."""
     now = processes()
-    return [p for p in pids if p not in held and p in now and 'Z' not in now[p][2] and now[p][3] >= made - 2]
+
+    def login(pid):
+        parent = now[pid][0]
+        return parent > 1 and parent in now and now[parent][1] == 0
+    return [p for p in pids if p not in held and p in now and 'Z' not in now[p][2] and now[p][3] >= made - 2 and not login(p)]
 
 
 def check_free(places, made):

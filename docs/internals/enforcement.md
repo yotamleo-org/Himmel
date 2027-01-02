@@ -322,7 +322,8 @@ that gives its commands no session id cannot use it. Everything without a
 record is refused, so older folders stay. So is a folder that a program uses,
 that holds another session's folder, or with a repository whose work is not
 committed and either pushed or merged. A program that nobody can look into and
-that started after the folder was made also refuses; an older one does not.
+that started after the folder was made also refuses. An older one does not, and
+neither does one that a root program started, such as the helper of an ssh login.
 A stopped removal leaves `<folder>.going`; the same command finishes it.
 It opens no delete command: the guards refuse what they refused before.
 
