@@ -44,16 +44,11 @@ without_cut_keys() {
 }
 
 _scan_report() {
-    local file rc=0
     if gitleaks stdin --help >/dev/null 2>&1 </dev/null; then
         gitleaks stdin --no-banner --log-level fatal "$@" --report-format json --report-path -
-        return
+    else
+        gitleaks detect --pipe --no-banner --log-level fatal "$@" --report-format json --report-path /dev/stdout
     fi
-    file="$(mktemp -d -t session-note.XXXXXX)" || return 1
-    cat > "$file/note" && gitleaks detect --no-git --source "$file/note" --no-banner --log-level fatal "$@" --report-format json --report-path "$file/report" || rc=$?
-    [ ! -s "$file/report" ] || cat "$file/report"
-    rm -rf "$file"
-    return "$rc"
 }
 
 without_secrets() {
