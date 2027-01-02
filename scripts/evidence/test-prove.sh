@@ -229,7 +229,7 @@ real() { runp bash "$PRV" --bundle "$B" "$@"; }
 ncalls() { if [ -s "$GH/calls.jsonl" ]; then wc -l < "$GH/calls.jsonl"; else echo 0; fi; }
 opcount() { local c; c="$(grep -c "\"op\":\"$1\"" "$GH/calls.jsonl" 2>/dev/null)"; printf '%s' "${c:-0}"; }
 refused() {
-    if [ "$RC" -eq "$2" ] && printf '%s\n' "$OUT" | grep -q "^EVIDENCE-REFUSED $3"; then pass "$1"; else bad "$1 (rc=$RC, wanted $2 $3; got: $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"; fi
+    if [ "$RC" -eq "$2" ] && grep -q "^EVIDENCE-REFUSED $3" <<< "$OUT"; then pass "$1"; else bad "$1 (rc=$RC, wanted $2 $3; got: $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"; fi
 }
 new_real_runs() {
     local now=""
@@ -478,7 +478,7 @@ PY
     printf '> **Proof leg:** TEST-1\nrequirements-sha256 TEST-1=%s\nproof-rows: o1\n\n## Results\n- 02:00 WRAPPED proof TEST-1 evidence=%s verdict=CLOSE\n' "$DG" "$ART" > "$BRIEF"
     mkdir -p "$SUITE/tss"
     OUTV="$(PROOF_MIRROR_DIR="$mirror" TICKET_STATUS_STATE_DIR="$SUITE/tss" python3 "$PVAL" --bucket "$BKT" --doc "$BRIEF" 2>&1)"; RCV=$?
-    if [ "$RCV" -eq 0 ] && [ "$OUTV" = "PROOF-RECORDED TEST-1 o2" ] || { [ "$RCV" -eq 0 ] && printf '%s\n' "$OUTV" | grep -q '^PROOF-RECORDED TEST-1'; }; then pass "(e) proof-validate records the artifact: PROOF-RECORDED TEST-1"; else bad "(e) record (rc=$RCV; $OUTV)"; fi
+    if [ "$RCV" -eq 0 ] && [ "$OUTV" = "PROOF-RECORDED TEST-1 o2" ] || { [ "$RCV" -eq 0 ] && grep -q '^PROOF-RECORDED TEST-1' <<< "$OUTV"; }; then pass "(e) proof-validate records the artifact: PROOF-RECORDED TEST-1"; else bad "(e) record (rc=$RCV; $OUTV)"; fi
     row="$(bash "$OWE" list --bucket "$BKT" --all --json | jq -c '[.[] | select(.action=="validate-proof")] | last')"
     if [ "$(printf '%s' "$row" | jq -r '.binding')" = matched ] && [ "$(printf '%s' "$row" | jq -r '.recommendation')" = CLOSE ] && [ "$(printf '%s' "$row" | jq -c '.owed_refs')" = '["o1"]' ] \
         && [ "$(printf '%s' "$row" | jq -r '[.issues[] | select(. != "positive-controls-unvalidated" and . != "candidate-ancestry-unvalidated" and . != "coverage-unvalidated")] | length')" = 0 ]; then
@@ -493,7 +493,7 @@ PY
  "controls":[{"obligation":"the evidence driver holds at the merge commit","evidence":"| 1 | Before driver at base"}],"ancestry":"main=$MERGE40 is the executed merge commit","rationale":"row 3 holds at the merge commit"}
 JSON
     OUTC="$(printf '{"key":"TEST-1","mirror":%s}' "$(jq -Rs . < "$mirror/TEST-1.md")" | PROOF_MIRROR_DIR="$mirror" TICKET_STATUS_STATE_DIR="$SUITE/tss" python3 "$PVAL" --bucket "$BKT" --check "$VID" --decision "$SUITE/decision.json" --current-stdin 2>&1)"; RCC=$?
-    if [ "$RCC" -eq 0 ] && printf '%s\n' "$OUTC" | grep -q '"verdict": "CLOSE"'; then pass "(f) the check exits 0 and prints verdict CLOSE"; else bad "(f) check (rc=$RCC; $OUTC)"; fi
+    if [ "$RCC" -eq 0 ] && grep -q '"verdict": "CLOSE"' <<< "$OUTC"; then pass "(f) the check exits 0 and prints verdict CLOSE"; else bad "(f) check (rc=$RCC; $OUTC)"; fi
     mkdir -p "$BKT/evidence"; cp "$ART" "$BKT/evidence/"
     JSTUB="$SUITE/jira-stub"
     cat > "$JSTUB" <<'STUB'
@@ -514,7 +514,7 @@ fi
 MEDIA_OK=1
 encoders=""
 command -v ffmpeg >/dev/null 2>&1 && encoders="$(ffmpeg -hide_banner -encoders 2>/dev/null)"
-if command -v ffprobe >/dev/null 2>&1 && printf '%s\n' "$encoders" | grep -q libx264; then :; else MEDIA_OK=0; skip "media-tool-missing"; fi
+if command -v ffprobe >/dev/null 2>&1 && grep -q libx264 <<< "$encoders"; then :; else MEDIA_OK=0; skip "media-tool-missing"; fi
 command -v gitleaks >/dev/null 2>&1 || { MEDIA_OK=0; skip "scanner-tool-missing"; }
 cap_ok=0; sb_ok=0
 script_help="$({ /usr/bin/script --help || /bin/script --help; } 2>&1)"
@@ -541,7 +541,7 @@ rm -rf "$STATE/TEST-1"
     tgh_nr
     art="$STATE/TEST-1/proof-TEST-1-${REVERT40:0:12}.md"
     if [ "$RC" -eq 1 ] && [ -f "$art" ] && grep -q '^| 3 | .* | FAIL |$' "$art" && grep -q '^VERDICT KEEP$' "$art"; then pass "(c) a driver that fails at the merge commit writes row 3 FAIL, VERDICT KEEP and exits 1"; else bad "(c) failing merge (rc=$RC; $(printf '%s' "$OUT" | head -4 | tr '\n' '|'))"; fi
-    ! printf '%s\n' "$OUT" | grep -q invalid-test-gh && pass "(c) the nested record.sh ran against the staged fixture without invalid-test-gh" || bad "(c) invalid-test-gh"
+    ! grep -q invalid-test-gh <<< "$OUT" && pass "(c) the nested record.sh ran against the staged fixture without invalid-test-gh" || bad "(c) invalid-test-gh"
     clean "(c)"
 
     for cfg in tgh tgh_nr tgh_hm; do
@@ -560,7 +560,7 @@ rm -rf "$STATE/TEST-1"
             tgh_hm) runp env GH_TOKEN=x FOO_CANARY=1 XDG_RUNTIME_DIR="/run/user/$(id -u)" env -u EVIDENCE_RUN_DIR -u HIMMEL_TMP_ROOT bash "$PRV" --bundle "$B" --bucket "$BK" --test-gh "$GH" --pin-ref HEAD ;;
         esac
         art="$STATE/TEST-1/proof-TEST-1-${MERGE40:0:12}.md"
-        if [ "$RC" -eq 0 ] && [ -f "$art" ] && printf '%s\n' "$OUT" | grep -q "^PROVE-READY TEST-1 artifact=$art\$"; then pass "(d) $cfg: success prints PROVE-READY and writes the persistent artifact"; else bad "(d) $cfg (rc=$RC; $(printf '%s' "$OUT" | head -5 | tr '\n' '|'))"; fi
+        if [ "$RC" -eq 0 ] && [ -f "$art" ] && grep -q "^PROVE-READY TEST-1 artifact=$art\$" <<< "$OUT"; then pass "(d) $cfg: success prints PROVE-READY and writes the persistent artifact"; else bad "(d) $cfg (rc=$RC; $(printf '%s' "$OUT" | head -5 | tr '\n' '|'))"; fi
         if [ -f "$art" ]; then
             ref_art="$SUITE/ref-art.md"
             fxj artifact-text "$B" "$MERGE40" CLOSE > "$ref_art"
@@ -615,7 +615,7 @@ rm -rf "$STATE/TEST-1"
         fi
         if [ "$okh" -eq 1 ]; then
             runp bash "$FX/scripts/evidence/publish.sh" --bundle "$B" --test-gh "$GH" --pin-ref HEAD
-            [ "$RC" -eq 0 ] && printf '%s\n' "$OUT" | grep -q '^EVIDENCE-PUBLISHED ' || okh=0
+            [ "$RC" -eq 0 ] && grep -q '^EVIDENCE-PUBLISHED ' <<< "$OUT" || okh=0
         fi
         if [ "$okh" -eq 1 ]; then
             printf '{"state":"MERGED","isCrossRepository":false,"baseRefOid":"%s","headRefOid":"%s","mergeCommit":{"oid":"%s"}}\n' "$BASE40" "$HEAD40" "$MERGE40" > "$GH/pr.json"
@@ -623,7 +623,7 @@ rm -rf "$STATE/TEST-1"
             tgh
             art="$STATE/TEST-1/proof-TEST-1-${MERGE40:0:12}.md"
             ops="$(sed -n 's/.*"op":"\([a-z_]*\)".*/\1/p' "$GH/calls.jsonl" | tr '\n' ' ')"
-            if [ "$RC" -eq 0 ] && [ -f "$art" ] && grep -q '^VERDICT CLOSE$' "$art" && ! printf '%s\n' "$OUT" | grep -q invalid-test-gh; then pass "(h) the unwrapped real chain ends with prove.sh VERDICT CLOSE"; else bad "(h) prove (rc=$RC; $(printf '%s' "$OUT" | head -4 | tr '\n' '|'))"; fi
+            if [ "$RC" -eq 0 ] && [ -f "$art" ] && grep -q '^VERDICT CLOSE$' "$art" && ! grep -q invalid-test-gh <<< "$OUT"; then pass "(h) the unwrapped real chain ends with prove.sh VERDICT CLOSE"; else bad "(h) prove (rc=$RC; $(printf '%s' "$OUT" | head -4 | tr '\n' '|'))"; fi
             case "$ops" in *"comment_get pr_view pr_view ") pass "(h) the caller calls.jsonl records publish.sh, then prove.sh's pr_view, then the nested record.sh pr_view in order" ;; *) bad "(h) call order: $ops" ;; esac
         else
             bad "(h) the real record -> build -> publish chain failed (rc=$RC; $(printf '%s' "$OUT" | head -4 | tr '\n' '|'))"
