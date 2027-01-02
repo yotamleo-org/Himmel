@@ -25,16 +25,16 @@ contains "...and the chief sees it" "$out" "NOTE 17. $KP-100 stays open"
 fresh; STUB_ROLLUP='[{"name":"build","status":"COMPLETED","conclusion":"FAILURE"}]'; refused "a red test on GitHub" 2
 fresh; STUB_ROLLUP='[{"name":"build","status":"IN_PROGRESS","conclusion":null}]'; refused "a test still running on GitHub" 2
 fresh; STUB_ROLLUP='[]'; refused "no result on GitHub" 2
-knockout() { printf '{"name":"knockout","workflowName":"Knockout gate","status":"%s","conclusion":%s}' "$1" "$2"; }
+test_proof() { printf '{"name":"test-proof","workflowName":"Test proof","status":"%s","conclusion":%s}' "$1" "$2"; }
 GREEN='{"name":"build","status":"COMPLETED","conclusion":"SUCCESS"}'
 for state in COMPLETED:FAILURE COMPLETED:CANCELLED IN_PROGRESS: QUEUED:; do
-    fresh; STUB_MSS=UNSTABLE; STUB_ROLLUP="[$GREEN,$(knockout "${state%:*}" "\"${state#*:}\"")]"; passes "knockout alone at $state"
+    fresh; STUB_MSS=UNSTABLE; STUB_ROLLUP="[$GREEN,$(test_proof "${state%:*}" "\"${state#*:}\"")]"; passes "test-proof alone at $state"
 done
-fresh; STUB_MSS=UNSTABLE; STUB_ROLLUP="[$GREEN,$(knockout COMPLETED '"FAILURE"'),{\"name\":\"lint\",\"status\":\"COMPLETED\",\"conclusion\":\"FAILURE\"}]"; look
-check "knockout and another red test: refused" "$rc" 1; contains "...by item 2, which names the other one" "$out" "[FAIL] 2. statusCheckRollup: not-green — lint=COMPLETED/FAILURE"
-fresh; STUB_ROLLUP="[$GREEN,$(knockout COMPLETED '"FAILURE"' | sed 's/"knockout"/"knockout-2"/')]"; refused "a red test whose name only begins with knockout" 2
-fresh; STUB_ROLLUP="[$(knockout COMPLETED '"SUCCESS"')]"; refused "no result but knockout's" 2
-check "merging counts every check but knockout" "$(. "$HERE/../../lib/non-gating-contexts.sh"; printf '%s\n' $'fail\tknockout' $'pending\tknockout' $'fail\tknockout-2' $'pending\tlint' | ngc_drop_rows | paste -sd ' ' -)" $'fail\tknockout-2 pending\tlint'
+fresh; STUB_MSS=UNSTABLE; STUB_ROLLUP="[$GREEN,$(test_proof COMPLETED '"FAILURE"'),{\"name\":\"lint\",\"status\":\"COMPLETED\",\"conclusion\":\"FAILURE\"}]"; look
+check "test-proof and another red test: refused" "$rc" 1; contains "...by item 2, which names the other one" "$out" "[FAIL] 2. statusCheckRollup: not-green — lint=COMPLETED/FAILURE"
+fresh; STUB_ROLLUP="[$GREEN,$(test_proof COMPLETED '"FAILURE"' | sed 's/"test-proof"/"test-proof-2"/')]"; refused "a red test whose name only begins with test-proof" 2
+fresh; STUB_ROLLUP="[$(test_proof COMPLETED '"SUCCESS"')]"; refused "no result but test-proof's" 2
+check "merging counts every check but test-proof" "$(. "$HERE/../../lib/non-gating-contexts.sh"; printf '%s\n' $'fail\ttest-proof' $'pending\ttest-proof' $'fail\ttest-proof-2' $'pending\tlint' | ngc_drop_rows | paste -sd ' ' -)" $'fail\ttest-proof-2 pending\tlint'
 fresh; STUB_HEAD=0123456789abcdef0123456789abcdef01234567; look
 check "another head than the approved one: refused" "$rc" 1
 contains "...by item 1" "$out" "[FAIL] 1. head=$STUB_HEAD (want $SHA)"

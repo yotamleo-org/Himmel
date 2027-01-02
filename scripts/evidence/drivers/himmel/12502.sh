@@ -2,8 +2,8 @@
 # verify: feature
 # mutate: scripts/t3/t3-send.sh::|| fallback_allowed
 # tools: bun
-# evidence: an MCP (https://modelcontextprotocol.io) fallback send obeys the escalation policy, a fleet fill obeys a configured build cap, a lane wiring change selects the lane parity suite; the slice 1 reply check and knockout gate still run
-# not-shown: a live T3 server, a live fleet, a live chief reply over Telegram (https://core.telegram.org/bots/api), and live pull_request runs of the lane parity suite and the Knockout gate workflow
+# evidence: an MCP (https://modelcontextprotocol.io) fallback send obeys the escalation policy, a fleet fill obeys a configured build cap, a lane wiring change selects the lane parity suite; the slice 1 reply check still runs
+# not-shown: a live T3 server, a live fleet, a live chief reply over Telegram (https://core.telegram.org/bots/api), and live pull_request runs of the lane parity suite
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
@@ -88,23 +88,5 @@ echo "chief reply path: scope change answered with and without Cost: and Split:"
 out="$(bun test scripts/telegram/chief-route.test.ts -t 'pushback check' 2>&1)" || { printf '%s\n' "$out"; fail "the reply path does not flag the missing lines"; }
 printf '%s\n' "$out" | sed -E 's/ \[[0-9.]+ ?m?s\]$//'
 
-echo "knockout gate through its CI entry: a change no suite notices"
-mkdir -p "$w/repo/scripts/cr" "$w/repo/.github/workflows" || fail "fixture folders"
-cp "$src/scripts/cr/impacted-suites.sh" "$src/scripts/cr/anchor-handoff.sh" "$w/repo/scripts/cr/" || fail "fixture selector"
-cp "$src/.github/workflows/ci.yml" "$w/repo/.github/workflows/" || fail "fixture workflow"
-git init -q "$w/repo" || fail "fixture repo"
-echo broken > "$w/repo/value.txt"
-commit "$w/repo" base || fail "base commit"
-echo fixed > "$w/repo/value.txt"
-echo 'exit 0 # value.txt is not tested' > "$w/repo/test-value.sh"
-commit "$w/repo" vacuous || fail "change commit"
-gate() { (cd "$w/repo" && TMPDIR="$w/tmp" HIMMEL_TMP_ROOT="$w/tmp" bash "$src/scripts/ci/knockout-ci.sh" "$@" HEAD~1..HEAD 2>&1); }
-rc=0; out="$(gate)" || rc=$?
-printf '%s\n' "$out" | grep -E '^knockout-gate:'
-[ "$rc" -eq 1 ] || fail "the gate did not fail a vacuous change (exit $rc)"
-printf '%s\n' "$out" | grep -q 'knockout-gate: all-green' || fail "no suite ran and missed the change"
-out="$(gate --warn)" || fail "report mode did not exit 0"
-printf '%s\n' "$out" | grep -E '^::warning title=knockout gate::' || fail "report mode printed no warning"
-grep -F 'bash scripts/ci/knockout-ci.sh --warn' "$src/.github/workflows/knockout-gate.yml" || fail "the workflow does not run the CI entry"
 echo "EVIDENCE-CLAIM holds"
 exit 0

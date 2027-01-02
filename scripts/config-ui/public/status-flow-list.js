@@ -101,7 +101,7 @@ export const WORKFLOWS = {
   "os-verify.yml": { beside: "by hand, a test on a Mac of GitHub" },
   "proofs-nightly.yml": { beside: "nightly" },
   "install-daily.yml": { beside: "nightly" },
-  "knockout-gate.yml": { beside: "nightly" },
+  "test-proof.yml": { beside: "says on each pull request whether its tests show anything, and stops nothing" },
   "docs-check.yml": { beside: "nightly" },
   "pages.yml": { beside: "publishes the website" },
   "ci-image.yml": { beside: "builds the test machine" },

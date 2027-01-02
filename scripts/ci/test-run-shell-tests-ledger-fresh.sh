@@ -35,7 +35,6 @@ scripts/ci/test-check-ci-install-locks.sh	54
 scripts/ci/test-check-flags.sh	20
 scripts/ci/test-home-canary.sh	42
 scripts/ci/test-impacted-selection.sh	34
-scripts/ci/test-knockout-gate.sh	36
 scripts/ci/test-queue-latency.sh	24
 scripts/ci/test-run-shell-tests-discovery.sh	24
 scripts/ci/test-run-shell-tests-flake.sh	20

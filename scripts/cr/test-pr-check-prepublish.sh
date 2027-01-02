@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Promise: the check before the upload lets a clean change through and refuses a secret, private text, a red test, a red lint and a missing pull request text.
+# Promise: the check before the upload lets a clean change through and refuses a secret, private text, a red test, a red lint, a unit test or a weaker test without a reason and a missing pull request text.
 # Usage: bash scripts/cr/test-pr-check-prepublish.sh [<himmel copy whose scripts are tried>]
 # shellcheck disable=SC2015
 set -uo pipefail
@@ -122,6 +122,7 @@ check=$HIMMEL_REPO/scripts/cr/pr-check-prepublish.sh
 mkdir "$t/seed" && cd "$t/seed" && git init -q && mkdir -p scripts/ci scripts/cr scripts/handover/chief-kit scripts/x &&
     cp -R "$root/scripts/guardrails" "$root/scripts/lib" scripts/ && rm -rf scripts/lib/__pycache__ scripts/lib/test-* &&
     cp "$root/scripts/handover/chief-kit/bucket-gitleaks.sh" scripts/handover/chief-kit/ &&
+    printf 'check one\ncheck two\n' > scripts/x/test-sum.sh &&
     cp "$root/scripts/ci/suite-durations.tsv" scripts/ci/ && printf 'scripts/x/test-%s.sh\t%s\n' bar 61 foo 50 map 40 zip 1 >> scripts/ci/suite-durations.tsv &&
     for w in map zip; do printf '#!/usr/bin/env bash\necho 1\n' | tee "scripts/x/$w.sh" > "scripts/x/test-$w.sh"; done &&
     printf '#!/usr/bin/env bash\necho 1\n' | tee scripts/x/bar.sh > scripts/x/test-bar.sh && mkdir -p scripts/vm/boat && cp scripts/x/bar.sh scripts/vm/boat/boat-run.sh && cp scripts/x/bar.sh scripts/vm/boat/test-boat-run.sh && cp "$root/.gitleaks.toml" "$root/.leak-classes-ignore" . &&
@@ -176,6 +177,16 @@ make lintlate
 make lintkilled
 for w in lintbroke lintclash lintcut lintslow lintother light tool heavy alone alonebad alonebroke alonered farclean farred fargone; do make "$w"; done
 git clone -q "$t/origin.git" "$t/notests" && cd "$t/notests" && git checkout -q -b fix/count && echo more > notes.md && git add -A && git commit -qm "docs(x): $id more notes" -m "$model" || exit 2
+for w in unit unitwhy weak weakwhy; do
+    why=""
+    case "$w" in unitwhy) why="Unit test, because no command reaches it" ;; weakwhy) why="Weaker test, because the second sum is gone" ;; esac
+    make "$w"
+    case "$w" in
+        unit*) echo 'export const one = 1;' > scripts/x/one.mjs && printf 'import { one } from "./one.mjs";\ntest("one", () => one);\n' > scripts/x/one.test.mjs ;;
+        *) echo 'check one' > scripts/x/test-sum.sh ;;
+    esac
+    git add -A && git commit -qm "test(x): $id the sum" -m "$why" -m "$model" || exit 2
+done
 for w in shown unasked recorded; do make "$w"; done
 for w in shown unasked recorded; do cd "$t/$w" && mkdir -p shown/.hooks && echo 'echo 1' > "shown/.hooks/$([ "$w" != unasked ] || echo test-)a.sh" && git add -A && git commit -qm "fix(x): $id shown" -m "$model" || exit 2; done
 mkdir "$t/recording" && printf '{"head":"%s"}\n' "$(git -C "$t/recorded" rev-parse HEAD)" > "$t/recording/record.json"
@@ -224,6 +235,7 @@ newer=$(git -C "$t/origin.git" commit-tree "main^{tree}" -p main -m newer) && gi
 runs="long clean secret private lint lintlate lintkilled lintbroke lintclash lintcut lintslow lintother light tool heavy alone alonebad alonebroke alonered farclean farred fargone notests red hang dirty nocopy nocopynorun othercopy nomachine spent spentbroke brokeoff unpublic fenced setoff scanned hours noticket internal cutoff staged unpushed guarded pushed nochoice norun stopped partly"
 [ "$#" != 0 ] || make busy
 for w in $runs; do run "$w" & done
+for w in unit unitwhy weak weakwhy; do run "$w" & done
 run text "$t/badtitle" "$t/badbody" &
 run order &
 for w in shown unasked; do run "$w" "" "" small & done
@@ -251,6 +263,9 @@ ended locked 0 && told locked GREEN; say $? "a fetch that another worktree block
 ended held 2 && told held 'cannot fetch main' && ! told held ALLOWED && ! told held GREEN; say $? "a main that cannot be fetched gives no permission" held
 ended secret 1 && told secret 'FAIL secret-scan'; say $? "a change with a made-up secret is refused" secret
 ended private 1 && told private 'FAIL leak-scan'; say $? "a change with a private folder name is refused" private
+ended unit 1 && told unit 'no reason given: scripts/x/one.test.mjs:2' && grep -qxF '  Unit test, because <reason>' "$t/unit.out" && [ ! -e "$t/unit.asked" ]; say $? "a new unit test without a reason is refused, with the line to add" unit
+ended weak 1 && told weak 'no reason given: scripts/x/test-sum.sh: ' && grep -qxF '  Weaker test, because <reason>' "$t/weak.out" && [ ! -e "$t/weak.asked" ]; say $? "so is a test that lost a check" weak
+ended unitwhy 0 && ended weakwhy 0 && told weakwhy 'PASS test-reasons'; say $? "with the line both pass" weakwhy
 ended lint 1 && told lint 'FAIL lint: GitHub will refuse' && told lint 'foo.sh:2: a finding' && ! told lint 'PASS one' && ! told lint 'PASS three' && ! told lint ALLOWED; say $? "a red lint is refused and its finding shown" lint
 for w in lintlate lintkilled; do
     ended "$w" 1 && told "$w" 'FAIL lint: GitHub will refuse' && told "$w" 'foo.sh:2: a finding' && ! told "$w" ALLOWED; say $? "a finding counts also when a later lint hangs ($w)" "$w"

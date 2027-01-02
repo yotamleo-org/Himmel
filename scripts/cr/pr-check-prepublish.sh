@@ -119,6 +119,16 @@ texts() {
     if bash "$anchor/ci/check-commit-range.sh" "$mb" > "$tmp/said" 2>&1; then pass commits
     else fail commits "a commit message is not type(scope): [TICKET] text:"; sed 's/^/  /' "$tmp/said"; fi
 }
+test_reasons() {
+    local rc=0
+    python3 "$anchor/quality/testproof.py" lines --refuse --base "$mb" --head "$tip" > "$tmp/said" 2>&1 || rc=$?
+    case "$rc" in
+        0) pass test-reasons ;;
+        1) fail test-reasons "a new unit test or a weaker test has no reason:"
+            sed '/^$/,$d; s/^/  /' "$tmp/said" ;;
+        *) broke test-reasons "it did not run: $(tail -n 1 "$tmp/said")" ;;
+    esac
+}
 on_main() { git cat-file -e "$newest:$1" 2> /dev/null; }
 before_after() {
     local said rc=0
@@ -437,6 +447,7 @@ newest=$(git rev-parse --verify "$base^{commit}") && mb=$(git merge-base "$newes
 git diff -z --name-only --no-renames --diff-filter=d "$mb" "$tip" > "$tmp/heads" || die "cannot read the change"
 [ "$verb" = small ] || rm -f "$cert" || die "cannot take back the old record"
 texts
+test_reasons
 before_after
 scan_range
 light_lints

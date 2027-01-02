@@ -138,6 +138,9 @@ fresh; view OPEN "$H" MERGEABLE main CHANGES_REQUESTED; comes_back "a review ask
 fresh; view OPEN "$H" CONFLICTING; comes_back "a clash" "clashes with main"
 fresh; view CLOSED; comes_back "closed" "is closed"
 fresh; echo '[{"name":"tests","bucket":"pass"},{"name":"lint","bucket":"pass"},{"name":"x","bucket":"fail"},{"name":"y","bucket":"cancel"}]' > "$T/gh/checks.7"; comes_back "red checks" "2 checks are red"
+for word in fail pending; do
+    fresh; echo '[{"name":"tests","bucket":"pass"},{"name":"lint","bucket":"pass"},{"name":"test-proof","bucket":"'"$word"'"}]' > "$T/gh/checks.7"; merges "the check that only reports: $word"
+done
 fresh; echo '[{"name":"tests","bucket":"pass"}]' > "$T/gh/checks.7"; comes_back "no lint job" "older than the lint job"
 fresh; echo '[{"filename":"hooks/a.sh"}]' > "$T/gh/files.7"; comes_back "protected file" "protected file hooks/a.sh"
 fresh; echo '[{"filename":"b.sh","previous_filename":"hooks/a.sh"}]' > "$T/gh/files.7"; comes_back "protected file moved away" "protected file hooks/a.sh"

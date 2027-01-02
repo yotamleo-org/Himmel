@@ -395,7 +395,6 @@ cg_seed() {
     cg_row docs-check.yml completed success '2 hours' 111
     cg_row install-daily.yml completed success '2 hours' 112
     cg_row jira-live.yml completed success '2 hours' 113
-    cg_row knockout-gate.yml completed success '2 hours' 114
     cg_row model-nightly.yml completed success '2 hours' 115
     cg_row proofs-nightly.yml completed success '2 hours' 116
     cg_row timing-daily.yml completed success '2 hours' 117
@@ -406,7 +405,7 @@ cg_tick() { HOME="$cg9247/home" CG_DIR="$cg9247" CI_CADENCE_GH="$cg9247/gh" CI_C
 cadence_of() { sed -nE 's/.* cadence=([^ ]*).*/\1/p'; }
 cg_seed
 cg_line="$(cg_tick | cadence_of)"
-for cg_name in main-full fork-drift pages ci-image snyk-weekly config-ui-e2e core docs-check install-daily jira-live knockout-gate model-nightly phase-program proofs-nightly timing-daily test-record; do
+for cg_name in main-full fork-drift pages ci-image snyk-weekly config-ui-e2e core docs-check install-daily jira-live model-nightly phase-program proofs-nightly timing-daily test-record; do
     contains "cadence= carries $cg_name" "$cg_line" "$cg_name:"
 done
 cg_repo_root="$(cd "$HERE/../../.." && pwd)"
@@ -419,17 +418,17 @@ contains 'verbose labels the field' "$(cg_tick --verbose)" 'ci cadence: main-ful
 cg_n="$(wc -l < "$cg9247/calls" | tr -d ' ')"
 cg_tick >/dev/null
 same 'a second tick inside the interval makes no gh call' "$(wc -l < "$cg9247/calls" | tr -d ' ')" "$cg_n"
-same 'the first read made one call per workflow' "$cg_n" '16'
+same 'the first read made one call per workflow' "$cg_n" '15'
 CI_CADENCE_INTERVAL_SEC=0 CG_DIR="$cg9247" CI_CADENCE_GH="$cg9247/gh" CI_CADENCE_STATE="$cg9247/cache" bash "$SUT" >/dev/null 2>&1
-same 'interval 0 reads again' "$(wc -l < "$cg9247/calls" | tr -d ' ')" '32'
+same 'interval 0 reads again' "$(wc -l < "$cg9247/calls" | tr -d ' ')" '30'
 cg_seed; cg_row pages.yml completed skipped '4 hours' 204
 contains 'a skipped scheduled run reads SKIP' "$(cg_tick | cadence_of)" 'pages:skipped:4h:204:SKIP'
 cg_seed; cg_row snyk-weekly.yml completed success '3 days' 205
 not_contains 'a gated run that concluded success is not flagged' "$(cg_tick | cadence_of)" 'snyk-weekly:success:3d:205:'
 cg_seed; cg_row fork-drift.yml completed success '40 hours' 206
 contains 'a scheduled run older than 1.5 periods reads MISSED' "$(cg_tick | cadence_of)" 'fork-drift:success:40h:206:MISSED'
-cg_seed; cg_row knockout-gate.yml completed success '40 hours' 208
-contains 'a newly covered scheduled workflow older than 1.5 periods reads MISSED' "$(cg_tick | cadence_of)" 'knockout-gate:success:40h:208:MISSED'
+cg_seed; cg_row model-nightly.yml completed success '40 hours' 208
+contains 'a newly covered scheduled workflow older than 1.5 periods reads MISSED' "$(cg_tick | cadence_of)" 'model-nightly:success:40h:208:MISSED'
 cg_mvfail="$cg9247/mvfail"; mkdir -p "$cg_mvfail/bin"
 printf '%s\n' '#!/bin/sh' 'exit 1' > "$cg_mvfail/bin/mv"
 chmod +x "$cg_mvfail/bin/mv"

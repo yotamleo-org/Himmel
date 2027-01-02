@@ -85,7 +85,7 @@ run() {
 }
 red() { : > "$W/gh/calls"; rm -f "$W/gh/sends" "$W/gh/left"; out="$(bash "$SCRIPT" "$@" 2>&1)"; rc=$?; sent=""; [ ! -f "$W/gh/sends" ] || sent="$(cat "$W/gh/sends")"; }
 yes() { if eval "$2"; then ok "$1"; else bad "$1: $sent"; fi; }
-fresh() { rm -f "$W/cp/red-main.json" "$LIST"; green; green_one knockout-gate_yml; listed ci_yml; listed main-tree-checks_yml; listed proofs-nightly_yml; listed knockout-gate_yml; issues; alerts; pulls; dynamic; chief active; red look; }
+fresh() { rm -f "$W/cp/red-main.json" "$LIST"; green; listed ci_yml; listed main-tree-checks_yml; listed proofs-nightly_yml; issues; alerts; pulls; dynamic; chief active; red look; }
 state() { jq -r "$1" "$W/cp/red-main.json"; }
 sends() { grep -c '^--refuse-settled' <<< "$sent"; }
 says() { grep -Fq -- "$1" <<< "$sent"; }
@@ -107,13 +107,13 @@ listed ci_yml 1
 red look
 yes "the first look only remembers what is there" '[ "$rc" = 0 ] && [ "$(sends)" = 0 ] && [ "$(state ".seen | length")" = 1 ]'
 red look
-yes "a pass with nothing new makes nine reads and sends nothing" '[ "$rc" = 0 ] && [ "$(sends)" = 0 ] && [ "$(wc -l < "$W/gh/calls" | tr -d " ")" = 9 ]'
+yes "a pass with nothing new makes eight reads and sends nothing" '[ "$rc" = 0 ] && [ "$(sends)" = 0 ] && [ "$(wc -l < "$W/gh/calls" | tr -d " ")" = 8 ]'
 run 2 lint
 listed ci_yml 1 2
 red look
 yes "a new red run is one message to the chief" '[ "$rc" = 0 ] && [ "$(sends)" = 1 ] && says "chief-1 - | red main e1: main is red since run 2 at 111111111. Failing: lint."'
 red look
-yes "the next pass is nine reads and no message" '[ "$(sends)" = 0 ] && [ "$(wc -l < "$W/gh/calls" | tr -d " ")" = 9 ]'
+yes "the next pass is eight reads and no message" '[ "$(sends)" = 0 ] && [ "$(wc -l < "$W/gh/calls" | tr -d " ")" = 8 ]'
 run 3 lint
 listed ci_yml 1 2 3
 red look
@@ -138,7 +138,7 @@ yes "and not again" '[ "$(sends)" = 0 ]'
 printf '{"repository":{"full_name":"o/r"}}\n' > "$W/gh/actions_runs_7"
 printf '{"workflow_runs":[{"id":7,"run_attempt":1,"event":"push","conclusion":"success"},{"id":8,"run_attempt":1,"event":"pull_request","conclusion":"failure"}]}\n' > "$W/gh/actions_workflows_ci_yml_runs_branch_main_status_completed_per_page_50"
 red look
-yes "a green run and a pull request's run are not looked at" '[ "$rc" = 0 ] && [ "$(wc -l < "$W/gh/calls" | tr -d " ")" = 9 ]'
+yes "a green run and a pull request's run are not looked at" '[ "$rc" = 0 ] && [ "$(wc -l < "$W/gh/calls" | tr -d " ")" = 8 ]'
 run 9 late
 listed ci_yml 9
 mv "$W/gh/actions_runs_9_attempts_1_jobs_per_page_30" "$W/jobs"
@@ -285,18 +285,6 @@ green 45
 close e1 defect
 if [ "$rc" = 0 ]; then ok "a later run that passed the replay ends it, main may stand still"; else bad "a later run that passed the replay ends it, main may stand still"; fi
 
-fresh
-WF=knockout-gate.yml EVENT=schedule run 55 knockout
-listed knockout-gate_yml 55
-green 56
-red look
-yes "a red scheduled Knockout gate run opens an episode and notifies the chief" '[ "$rc" = 0 ] && [ "$(sends)" = 1 ] && says "Failing: knockout."'
-close e1 defect
-yes "a green push does not close a red Knockout gate episode" '[ "$rc" = 2 ]'
-EVENT=schedule green_one knockout-gate_yml 57
-close e1 defect
-yes "a later green scheduled Knockout gate run allows closing the episode" '[ "$rc" = 0 ]'
-
 echo "# new issues"
 fresh
 rm -f "$W/cp/red-main.json"
@@ -440,7 +428,7 @@ yes "a failed read of the alerts is an error and forgets nothing" '[ "$rc" = 1 ]
 echo "# old chief-kit/red-main.sh forwards to scripts/handover/red-main.sh"
 fresh
 SCRIPT="$HERE/red-main.sh" red look
-yes "old chief-kit/red-main.sh runs look through the forwarder" '[ "$rc" = 0 ] && [ "$(wc -l < "$W/gh/calls" | tr -d " ")" = 9 ]'
+yes "old chief-kit/red-main.sh runs look through the forwarder" '[ "$rc" = 0 ] && [ "$(wc -l < "$W/gh/calls" | tr -d " ")" = 8 ]'
 mkdir -p "$W/fwd/chief-kit"
 cp "$HERE/red-main.sh" "$W/fwd/chief-kit/red-main.sh"
 printf '%s\n' 'printf "here=%s|forwarded:%s" "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)" "$#"; printf "|%s" "$@"; exit 7' > "$W/fwd/red-main.sh"

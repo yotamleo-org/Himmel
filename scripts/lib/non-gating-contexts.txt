@@ -8,5 +8,5 @@
 # workflow stays the real scan.
 security/snyk (yotamleo)
 #
-# The knockout gate only reports; it judges no change.
-knockout
+# The check of a change's tests only reports; the judge decides.
+test-proof

@@ -1292,6 +1292,7 @@
         "pr.yml:models",
         "pr.yml:tests",
         "pr.yml:started-results",
+        "test-proof.yml:test-proof",
         "test-record.yml:record",
         "test-record.yml:missing"
       ]

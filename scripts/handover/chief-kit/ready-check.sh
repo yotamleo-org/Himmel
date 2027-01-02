@@ -43,7 +43,7 @@
 #      CheckRun name + workflowName when present, else StatusContext
 #      context. Read via --json, never `gh pr checks` text (a green check
 #      whose name contains a space mislabels under naive text parsing).
-#      The check run named exactly `knockout` only reports: its state never counts (non-gating-contexts.txt).
+#      The check run named exactly `test-proof` only reports: its state never counts (non-gating-contexts.txt).
 #      Every heavy job starts with the push (keep CI_GO_GATE off). With the
 #      CI_GO_GATE repository variable on, a FAIL here also prints the
 #      `CR-FIRST HOLD <reason> <age>` lines of scripts/lib/cr-first-release.sh
@@ -941,7 +941,7 @@ if [ -n "$rollup" ] && [ "$rollup" != "null" ]; then
         | map(select(. as $e | ($e.cancelled and $e.run != null and $e.workflow != "" and
               ($green | any(.workflow == $e.workflow and .run > $e.run))) | not))
         | latest_per_check
-        | map(.listed = (((.is_checkrun | not) or .name == "knockout") and .name != null and (.name as $n | $ng | index($n)) != null))
+        | map(.listed = (((.is_checkrun | not) or .name == "test-proof") and .name != null and (.name as $n | $ng | index($n)) != null))
         | map(.crpend = ((.is_checkrun | not) and (.ok | not) and .name == $crctx and (.detail == "PENDING" or .detail == "IN_PROGRESS")))
         | {total: length,
            gated: (map(select(.listed | not)) | length),

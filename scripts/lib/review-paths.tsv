@@ -7,6 +7,7 @@ scripts/guardrails/lib.sh
 scripts/guardrails/phi-egress-lib.sh
 scripts/check-ci.sh
 scripts/ci/check-pr-body-local.sh
+scripts/quality/testproof.py
 scripts/handover/resolve-active-item.sh
 scripts/ci/home-canary.sh
 scripts/ci/run-shell-tests.sh

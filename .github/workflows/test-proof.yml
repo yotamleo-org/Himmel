@@ -1,0 +1,43 @@
+name: Test proof
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-proof-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  test-proof:
+    runs-on: ubuntu-24.04
+    container:
+      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:9708a9775ff681c4f3d52f53b7d9c3eb3a1fdad0999e21f99902c7c3f3e0394c') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
+      options: --init --user 1001 --privileged
+    permissions:
+      contents: read
+      packages: read
+    timeout-minutes: 8
+    env:
+      LANG: C.UTF-8
+      LC_ALL: C.UTF-8
+    defaults:
+      run:
+        shell: bash -eo pipefail {0}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Do the tests of this change show anything (only reports)
+        continue-on-error: true
+        run: |
+          python3 scripts/quality/testproof.py run --base HEAD^1 --head HEAD --jobs 2 \
+            --test "bash '$GITHUB_WORKSPACE/scripts/ci/run-one-test.sh' {files}" | tee "$RUNNER_TEMP/said"
+          { echo '```text'; head -c 900000 "$RUNNER_TEMP/said"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          echo "::notice title=test proof::$(tail -n 1 "$RUNNER_TEMP/said")"

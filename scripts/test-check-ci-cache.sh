@@ -471,15 +471,15 @@ if [ "$(cat "$CASE_DIR/n4.rc")" -eq 0 ]; then pass "13d a pending listed context
 
 for state in fail pending cancel; do
     new_case
-    printf '%s\tknockout\npass\tunit-tests\n' "$state" > "$CASE_DIR/rows"
+    printf '%s\ttest-proof\npass\tunit-tests\n' "$state" > "$CASE_DIR/rows"
     run_ci "$CASE_DIR/k1" 42 --max-wait 900
-    if [ "$(cat "$CASE_DIR/k1.rc")" -eq 0 ]; then pass "13k knockout alone at $state -> rc 0"; else fail "13k knockout $state" "rc=$(cat "$CASE_DIR/k1.rc") err=$(cat "$CASE_DIR/k1.err")"; fi
+    if [ "$(cat "$CASE_DIR/k1.rc")" -eq 0 ]; then pass "13k test-proof alone at $state -> rc 0"; else fail "13k test-proof $state" "rc=$(cat "$CASE_DIR/k1.rc") err=$(cat "$CASE_DIR/k1.err")"; fi
 done
-for row in lint knockout-2; do
+for row in lint test-proof-2; do
     new_case
-    printf 'fail\tknockout\npass\tunit-tests\nfail\t%s\n' "$row" > "$CASE_DIR/rows"
+    printf 'fail\ttest-proof\npass\tunit-tests\nfail\t%s\n' "$row" > "$CASE_DIR/rows"
     run_ci "$CASE_DIR/k2" 42 --max-wait 900
-    if [ "$(cat "$CASE_DIR/k2.rc")" -eq 1 ]; then pass "13l knockout plus $row -> rc 1"; else fail "13l knockout plus $row" "rc=$(cat "$CASE_DIR/k2.rc") err=$(cat "$CASE_DIR/k2.err")"; fi
+    if [ "$(cat "$CASE_DIR/k2.rc")" -eq 1 ]; then pass "13l test-proof plus $row -> rc 1"; else fail "13l test-proof plus $row" "rc=$(cat "$CASE_DIR/k2.rc") err=$(cat "$CASE_DIR/k2.err")"; fi
 done
 
 new_case
