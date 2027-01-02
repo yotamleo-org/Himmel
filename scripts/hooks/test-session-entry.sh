@@ -69,6 +69,7 @@ if [ "$(jq -s 'map(select(.decision == "block")) | length' "$t/out" 2>/dev/null)
 env -u XDG_RUNTIME_DIR CLAUDE_PROJECT_DIR="$t/linked" bash -c 'printf "{}" | node "$1/hooks/session-entry.mjs" "$1/hooks/stop-chief-idle-guard.sh"' _ "$t/linked/scripts" > "$t/out" 2> "$t/err"
 if [ -s "$t/out" ] || [ -s "$t/err" ]; then ok "without a runtime folder the idle guard always starts"; else no "without a runtime folder the idle guard always starts"; fi
 echo 'echo started' > "$t/main/scripts/hooks/stop-chief-telegram-reply.sh"
+printf '%s\n' '{"type":"user","message":{"role":"user","content":"Repair the page."}}' > "$t/record.jsonl"
 call "Shall I go on?"
 env -u T3CODE_THREAD_ID CLAUDE_PROJECT_DIR="$t/main" node "$t/main/scripts/hooks/session-entry.mjs" "$t/main/scripts/hooks/stop-chief-telegram-reply.sh" < "$t/call" > "$t/out" 2> "$t/err"
 if [ -s "$t/out" ] || [ -s "$t/err" ]; then ok "a question from a session without a T3 thread id is always looked at"; else no "a question from a session without a T3 thread id is always looked at"; fi
