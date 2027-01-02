@@ -867,14 +867,34 @@ if [ "$out" = "$(plain --tsv)" ] && [ "$(compared)" = "fix/${kp}-9300-part" ] &&
 git -C "$t/repo" checkout -q feat/kept; commit_dated "$t/repo" 2 kept.md "more"; git -C "$t/repo" checkout -q main
 out="$(again --tsv)"
 if [ "$out" = "$(plain --tsv)" ] && [ "$(compared)" = feat/kept ]; then pass "remember: a new commit on a branch -> only that branch is compared again"; else fail "remember tip: $(compared) -> $out"; fi
+searched() { sed -n 's/^--literal-pathspecs log --no-merges -p \([^ ]*\)\.\.main -- late\.md$/\1/p' "$t/git.log"; }
+commit_dated "$t/repo" 24 late.md one "chore: late"; fork="$(git -C "$t/repo" rev-parse main)"
+git -C "$t/repo" checkout -q -b feat/late main; commit_dated "$t/repo" 23 late.md two; git -C "$t/repo" checkout -q main
+commit_dated "$t/repo" 22 late.md three "chore: late"
+out="$(again --tsv)"; first="$(searched)"; seen="$(git -C "$t/repo" rev-parse main)"
+commit_dated "$t/repo" 21 late.md one "chore: late"; commit_dated "$t/repo" 20 late.md two "chore: late"; commit_dated "$t/repo" 19 late.md four "chore: late"
+out="$(again --tsv)"
+if [ "$first" = "$fork" ] && [ "$(searched)" = "$seen" ] && [ "$out" = "$(plain --tsv)" ] && grepq "$(tsv_row "$out" feat/late)" 'patch-id matches'; then pass "remember: a branch compared again looks only through the new commits and finds its patch there"; else fail "remember search: $first then $(searched), want $fork then $seen -> $out"; fi
+seen="$(git -C "$t/repo" rev-parse main)"; commit_dated "$t/repo" 18 late.md five "chore: late"
+out="$(again --tsv)"
+if [ "$(searched)" = "$seen" ] && [ "$out" = "$(plain --tsv)" ] && grepq "$(tsv_row "$out" feat/late)" 'patch-id matches'; then pass "remember: a patch found earlier stays found"; else fail "remember found: $(searched), want $seen -> $out"; fi
 jq -n --arg o "$(git -C "$t/repo" rev-parse feat/moved)" '[{headRefName:"feat/moved",number:302,state:"OPEN",headRefOid:$o,baseRefName:"main"}]' > "$t/stub/news.json"
 out="$(again --tsv)"
 if grepq "$(tsv_row "$out" feat/moved)" '^ACTIVE.*open PR #302'; then pass "remember: a pull request opened since the last run is seen"; else fail "remember news -> $out"; fi
+known="$out"
 out="$(again --health)"; rc=$?
 if [ "$rc" -eq 0 ] && [ -z "$out" ]; then pass "remember: --health on sound branches stays silent"; else fail "remember health -> rc=$rc $out"; fi
 echo fail > "$t/stub/mode"
 out="$(again --health)"
 if grepq "$out" '^SWEEP-ERROR (forge)'; then pass "remember: a forge that does not answer is still said"; else fail "remember forge outage -> $out"; fi
+out="$(again --tsv)"; : > "$t/stub/mode"; out="$(again --tsv)"
+if [ "$out" = "$known" ] && [ ! -s "$t/stub/args.log" ] && [ "$(grep -c . "$t/stub/calls.log")" = 1 ]; then pass "remember: a forge outage forgets nothing"; else fail "remember after outage: calls $(grep -c . "$t/stub/calls.log") -> $out"; fi
+git -C "$t/repo" checkout -q -b feat/undone main; commit_dated "$t/repo" 16 undone.md text; undone="$(git -C "$t/repo" rev-parse HEAD)"
+git -C "$t/repo" rm -q undone.md; git -C "$t/repo" commit -q -m "work: undone"; git -C "$t/repo" checkout -q main
+out="$(again --tsv)"; first="$(tsv_row "$out" feat/undone | cut -f1)"
+git -C "$t/repo" merge -q --ff-only "$undone"
+out="$(again --tsv)"
+if [ "$first" = LANDED-ELSEWHERE ] && [ "$(tsv_row "$out" feat/undone)" = "$(tsv_row "$(plain --tsv)" feat/undone)" ] && ! grepq "$(tsv_row "$out" feat/undone)" '^LANDED'; then pass "remember: a base that took a part of a branch -> the branch is compared again"; else fail "remember undone: $first -> $out"; fi
 rm -rf "$t"
 
 echo "== --health cannot combine with --tsv/--class =="

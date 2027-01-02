@@ -135,7 +135,7 @@ forward_applies() {
 }
 
 patch_id_landed() {
-    local branch="$1" mb f branch_pid match_sha=""
+    local branch="$1" mb f branch_pid match_sha="" seen="" old_match=""
     local -a files=()
     PATCH_ID_EVIDENCE=""
     mb="$(git merge-base "$BASE" "$branch" 2>/dev/null)" || return 1
@@ -144,12 +144,15 @@ patch_id_landed() {
     done < <(git -c core.quotePath=false diff --name-only -z "${mb}..${branch}" 2>/dev/null)
     [ "${#files[@]}" -gt 0 ] || return 1
 
+    read -r seen old_match < <(awk -F"$US" -v b="$branch" -v t="$tip" -v m="$mb" '$2 == b && $3 == t && $4 == m { print $5, $6 }' "$work_dir/seen")
     local main_pids="$work_dir/main_pids.$shard"
     : > "$main_pids"
-    git --literal-pathspecs log --no-merges -p "${mb}..${BASE}" -- "${files[@]}" 2>/dev/null | git patch-id --verbatim 2>/dev/null > "$main_pids" || true
+    git --literal-pathspecs log --no-merges -p "${seen:-$mb}..${BASE}" -- "${files[@]}" 2>/dev/null | git patch-id --verbatim 2>/dev/null > "$main_pids" || true
 
     branch_pid="$(git diff "${mb}..${branch}" 2>/dev/null | git patch-id --verbatim 2>/dev/null | awk '{print $1; exit}')"
     [ -n "$branch_pid" ] && match_sha="$(awk -v p="$branch_pid" '$1==p {print $2; exit}' "$main_pids")"
+    [ -n "$match_sha" ] || match_sha="$old_match"
+    [ -z "$STORE" ] || printf '%s\n' "P$US$branch$US$tip$US$mb$US$BASE_OID$US$match_sha" >> "$work_dir/new-seen.$shard"
     if [ -n "$match_sha" ]; then PATCH_ID_EVIDENCE="patch-id matches commit ${match_sha:0:9} on $BASE_BARE; probably landed there, compare before dropping"; return 0; fi
     return 1
 }
@@ -232,24 +235,26 @@ forge_news() {
         [ -n "$more" ] || return 0
         after="$more"
     done
-    return 1
+    return 2
 }
 
 forge_recall() {
-    local since
+    local since rc=0 old="$work_dir/old-prs"
     : > "$work_dir/news"; : > "$work_dir/asked"; : > "$work_dir/known"
-    [ -n "$STORE" ] && [ -f "$STORE.prs" ] || return 0
-    [ "$(head -n 1 "$STORE.prs")" = "$STORE_MARK" ] || return 0
-    since="$(sed -n '2p' "$STORE.prs")"
+    [ -n "$STORE" ] && cp "$STORE.prs" "$old" 2>/dev/null || return 0
+    [ "$(head -n 1 "$old")" = "$STORE_MARK" ] || return 0
+    since="$(sed -n '2p' "$old")"
     case "$since" in ''|*[!0-9]*) return 0 ;; esac
-    if ! forge_news "$since"; then : > "$work_dir/news"; return 0; fi
-    sed -n '3p' "$STORE.prs" > "$work_dir/known"
-    sed '1,3d' "$STORE.prs" > "$work_dir/asked"
+    forge_news "$since" || rc=$?
+    [ "$rc" != 1 ] || return 1
+    if [ "$rc" = 2 ]; then : > "$work_dir/news"; return 0; fi
+    sed -n '3p' "$old" > "$work_dir/known"
+    sed '1,3d' "$old" > "$work_dir/asked"
 }
 
 forge_keep() {
     [ -n "$STORE" ] || return 0
-    { printf '%s\n%s\n%s\n' "$STORE_MARK" "$((now - 600))" "$FORGE_CACHE"; cat "$work_dir/asked"; } | atomic_write "$STORE.prs" || true
+    { printf '%s\n%s\n%s\n' "$STORE_MARK" "$((now - 600))" "$FORGE_CACHE" && cat "$work_dir/asked"; } > "$work_dir/new-prs" && atomic_write "$STORE.prs" < "$work_dir/new-prs" || true
 }
 
 forge_load() {
@@ -257,7 +262,7 @@ forge_load() {
     case "$bs" in ''|*[!0-9]*) bs=100 ;; *) bs=$((10#$bs)); [ "$bs" -gt 0 ] || bs=100 ;; esac
     i=0
     while [ "$i" -lt "${#PAIR_N[@]}" ]; do printf '%s\t%s\n' "${PAIR_N[i]}" "${PAIR_T[i]}"; i=$((i + 1)); done > "$pairs_file"
-    forge_recall
+    forge_recall || return 1
     awk 'NR == FNR { now[$0]; next } $0 in now' "$pairs_file" "$work_dir/asked" > "$work_dir/asked.now" && mv "$work_dir/asked.now" "$work_dir/asked"
     PAIR_N=(); PAIR_T=()
     while IFS=$'\t' read -r name tip; do
@@ -431,12 +436,12 @@ base_log() { git log -m --no-renames --name-only --format='%x01%h%n%B%x02' "$1" 
 
 recall_verdicts() {
     : > "$work_dir/verdicts"; : > "$work_dir/files"
-    [ -n "$STORE" ] && [ -f "$STORE.verdicts" ] || return 0
+    [ -n "$STORE" ] && cp "$STORE.verdicts" "$work_dir/old-verdicts" 2>/dev/null || return 0
     local mark old
-    read -r mark old < <(head -n 1 "$STORE.verdicts")
+    read -r mark old < "$work_dir/old-verdicts"
     [ "$mark" = "$STORE_MARK" ] && git merge-base --is-ancestor "$old" "$BASE_OID" 2>/dev/null || return 0
     base_log "$old..$BASE_OID" > "$work_dir/moved" || return 0
-    awk -F"$US" -v moved="$work_dir/moved" -v verdicts="$work_dir/verdicts" -v files="$work_dir/files" '
+    awk -F"$US" -v moved="$work_dir/moved" -v verdicts="$work_dir/verdicts" -v files="$work_dir/files" -v seen="$work_dir/seen" '
         BEGIN {
             while ((getline l < moved) > 0) {
                 if (l ~ /^\001/) { body = 1; continue }
@@ -446,27 +451,30 @@ recall_verdicts() {
                 } else if (l != "") touched[l]
             }
         }
+        $1 == "P" { print > seen }
         $1 == "F" { if ($4 in touched) gone[$2 FS $3]; line[++n] = $0; next }
         $1 == "V" { if ($6 != "" && ($6 in key)) gone[$2 FS $3]; line[++n] = $0 }
-        END { for (i = 1; i <= n; i++) { split(line[i], a, FS); if (!((a[2] FS a[3]) in gone)) print line[i] > (a[1] == "F" ? files : verdicts) } }' "$STORE.verdicts"
+        END { for (i = 1; i <= n; i++) { split(line[i], a, FS); if (!((a[2] FS a[3]) in gone)) print line[i] > (a[1] == "F" ? files : verdicts) } }' "$work_dir/old-verdicts"
 }
 
 keep_verdicts() {
     [ -n "$STORE" ] || return 0
     cat "$work_dir"/new-verdicts.* >> "$work_dir/verdicts" 2>/dev/null
     cat "$work_dir"/new-files.* >> "$work_dir/files" 2>/dev/null
+    cat "$work_dir"/new-seen.* >> "$work_dir/seen" 2>/dev/null
     {
-        printf '%s %s\n' "$STORE_MARK" "$BASE_OID"
-        awk -F"$US" 'NR == FNR { here[$1 FS $2]; next } ($2 FS $3) in here' "$facts" "$work_dir/files"
-        awk -F"$US" 'NR == FNR { here[$1 FS $2]; next } ($2 FS $3) in here' "$facts" "$work_dir/verdicts"
-    } | atomic_write "$STORE.verdicts" || true
+        printf '%s %s\n' "$STORE_MARK" "$BASE_OID" &&
+        awk -F"$US" 'NR == FNR { here[$1 FS $2]; next } ($2 FS $3) in here' "$facts" "$work_dir/files" &&
+        awk -F"$US" 'NR == FNR { here[$1 FS $2]; next } ($2 FS $3) in here' "$facts" "$work_dir/verdicts" &&
+        awk -F"$US" 'NR == FNR { here[$1 FS $2]; next } ($2 FS $3) in here { last[$2] = $0 } END { for (b in last) print last[b] }' "$facts" "$work_dir/seen"
+    } > "$work_dir/new-store" && atomic_write "$STORE.verdicts" < "$work_dir/new-store" || true
 }
 
 work_list() {
     awk -F"$US" -v OFS="$US" -v facts="$facts" -v forge="$work_dir/forge" -v verdicts="$work_dir/verdicts" -v trees="$work_dir/worktrees" '
         BEGIN {
             while ((getline < facts) > 0) { tip[$1] = $2; ct[$1] = $3; split($4, c, " "); ahead[$1] = c[1] }
-            while ((getline < verdicts) > 0) verdict[$2 FS $3] = $4 FS $5
+            while ((getline < verdicts) > 0) verdict[$2 FS $3 FS $7] = $4 FS $5
             while ((getline < trees) > 0) if (!($1 in tree)) tree[$1] = $2
             while ((getline l < forge) > 0) { split(l, f, "\t"); pr[f[1]] = f[2] FS f[3] "\t" f[4] }
         }
@@ -474,11 +482,11 @@ work_list() {
             key = ""
             if (match(tolower($0), /(himmel|luna|salus)-[0-9]+/)) key = toupper(substr($0, RSTART, RLENGTH))
             split(pr[$0], f, FS)
-            print ++n, $0, tip[$0], ct[$0], ahead[$0], key, (f[1] == tip[$0] || f[2] ~ /^OPEN/ ? f[2] : ""), tree[$0], (($0 FS tip[$0]) in verdict ? verdict[$0 FS tip[$0]] : FS)
+            print ++n, $0, tip[$0], ct[$0], ahead[$0], key, (f[1] == tip[$0] || f[2] ~ /^OPEN/ ? f[2] : ""), tree[$0], (($0 FS tip[$0] FS ahead[$0]) in verdict ? verdict[$0 FS tip[$0] FS ahead[$0]] : FS)
         }' <<< "$branches"
 }
 
-: > "$work_dir/forge"; : > "$work_dir/keys"; : > "$work_dir/key-files"; : > "$work_dir/verdicts"; : > "$work_dir/files"
+: > "$work_dir/forge"; : > "$work_dir/keys"; : > "$work_dir/key-files"; : > "$work_dir/verdicts"; : > "$work_dir/files"; : > "$work_dir/seen"
 if [ -n "$branches" ]; then
     [ "$FORGE_OK" != 1 ] || forge_rows
     recall_verdicts
@@ -576,9 +584,9 @@ while IFS="$US" read -r seq branch tip committed ahead key forge_row wt old_clas
             fi
             if patch_id_landed "$branch"; then class="STALE"; aged=0; evidence="$PATCH_ID_EVIDENCE"; fi
         fi
-        if [ -n "$STORE" ] && [ "$delta_rc" -eq 0 ]; then
-            git diff --no-renames --name-only "${BASE}...${branch}" 2>/dev/null | awk -v OFS="$US" -v b="$branch" -v t="$tip" '{ print "F", b, t, $0 }' >> "$work_dir/new-files.$shard"
-            printf '%s\n' "V$US$branch$US$tip$US$class$US$evidence$US$key" >> "$work_dir/new-verdicts.$shard"
+        if [ -n "$STORE" ] && [ "$delta_rc" -eq 0 ] && names="$(git diff --no-renames --name-only "${BASE}...${branch}" 2>/dev/null)"; then
+            [ -z "$names" ] || awk -v OFS="$US" -v b="$branch" -v t="$tip" '{ print "F", b, t, $0 }' <<< "$names" >> "$work_dir/new-files.$shard"
+            printf '%s\n' "V$US$branch$US$tip$US$class$US$evidence$US$key$US$ahead" >> "$work_dir/new-verdicts.$shard"
         fi
     fi
 
