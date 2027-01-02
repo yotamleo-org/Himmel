@@ -92,7 +92,7 @@ function recordKey(name, word) {
   return true;
 }
 
-module.exports = { read, record, recordConf, recordKey };
+module.exports = { read, record, recordConf, recordKey, stationDir };
 
 if (require.main === module) {
   const [kind, name, word, ...more] = process.argv.slice(2);
