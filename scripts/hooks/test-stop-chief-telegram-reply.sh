@@ -210,7 +210,7 @@ NOJQ="$TMP/nojq-bin"; mkdir -p "$NOJQ"
 for tool in bash env date tail head wc cat timeout grep tr dirname sleep; do
     tp="$(command -v "$tool" 2>/dev/null)" && ln -s "$tp" "$NOJQ/$tool"
 done
-mkpayload "$R1_T"; run_hook PATH="$NOJQ"
+mkpayload "$R1_T"; OUT="$(env -u HIMMEL_CONSOLE_LEG PATH="$NOJQ" bash "$HOOK" < "$P" 2>"$TMP/err")"; RC=$?
 expect_none "R10 jq off PATH"
 real="$(ofile r10real "WAKE telegram" "$BRIDGE_LINE")"
 new_t r10real; u_notif "$real" 10; r1_tail; mkpayload "$T"; run_hook
