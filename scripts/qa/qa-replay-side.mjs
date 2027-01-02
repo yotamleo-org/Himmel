@@ -23,8 +23,8 @@ export function sandbox({ writable, readable, own = null }) {
   const home = homedir();
   const within = (p, dir) => { const r = relative(dir, p); return !r.startsWith('..') && !isAbsolute(r); };
   const tools = (process.env.PATH ?? '').split(':').filter((p) => isAbsolute(p) && !within(home, p) && (within(p, home) || !SYSTEM.some((d) => within(p, d))));
-  // npm is a link out of its bin folder, to the package beside it.
-  const npm = tools.map((p) => join(p, 'npm')).filter((p) => existsSync(p)).map((p) => dirname(dirname(realpathSync(p))));
+  // npm is a link out of its bin folder, to the package beside it. Only that package is shown: a plain file in ~/bin would lead to the whole home.
+  const npm = tools.map((p) => join(p, 'npm')).filter((p) => existsSync(p)).map((p) => dirname(dirname(realpathSync(p)))).filter((p) => p.endsWith('/node_modules/npm'));
   const see = (paths) => paths.flatMap((p) => ['--ro-bind-try', p, p]);
   const args = [...see(SYSTEM), '--dev', '/dev', '--proc', '/proc', '--tmpfs', '/run', ...(own ? ['--bind', own.TMPDIR, SCRATCH, '--bind', own.HOME, home] : ['--tmpfs', home]),
     ...see([...tools, ...npm, ...readable]),
