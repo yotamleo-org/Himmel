@@ -293,6 +293,19 @@ Last line."
 def join($s): "from the user library";
 JQ
     if [ "$(printf 'curl -u %s https://x.example' "$cred" | HOME="$sb" without_secrets "$sb")" = "curl -u (removed by the secret scan) https://x.example" ]; then pass "the jq library of the user is not loaded"; else fail "the jq library of the user is loaded"; fi
+    mkdir -p "$sb/older"
+    cat > "$sb/older/gitleaks" <<EOF
+#!/bin/sh
+[ "\$1" != stdin ] || exit 1
+exec "$(command -v gitleaks)" "\$@"
+EOF
+    chmod +x "$sb/older/gitleaks"
+    given_path="$PATH"; PATH="$sb/older:$PATH"
+    if [ "$(printf 'Hello.\ncurl -u %s https://x.example\n' "$cred" | without_secrets "$sb"; echo "$?")" = $'Hello.\ncurl -u (removed by the secret scan) https://x.example\n0' ]; then pass "a gitleaks without the command stdin scans too"; else fail "with a gitleaks without the command stdin the note was not scanned"; fi
+    printf 'x = [' > "$sb/.gitleaks.toml"
+    if out="$(printf 'plain words' | without_secrets "$sb" 2>/dev/null)"; rc=$?; [ "$rc|$out" = "3|" ]; then pass "and when its scan fails no text comes back"; else fail "text came back after its scan failed"; fi
+    rm -f "$sb/.gitleaks.toml"
+    PATH="$given_path"
     text=$'plain words  \n\n\\ "quotes" $HOME\n\n'
     if [ "$(printf '%s' "$text" | without_secrets "$sb"; printf x)" = "${text}x" ]; then pass "ordinary text is unchanged"; else fail "ordinary text was changed"; fi
 fi

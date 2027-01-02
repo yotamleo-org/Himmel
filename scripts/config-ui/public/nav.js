@@ -28,7 +28,7 @@ const WORST_FIRST = ["fail", "warn", "off", "ok"];
 const LAYERED = ["chief", "maintainer"];
 const LANDS = ["status", "config", "health", "toolhealth", "agentsetup", "cost", "soaks", "checks", "judges"];
 
-export const TILES = ["secrets", "review", "tracker", "scope", "remote"];
+export const TILES = ["project", "secrets", "review", "tracker", "scope", "remote"];
 const OLD_PAGE = { setup: { id: "config", tile: "secrets" }, configure: { id: "config" }, board: { id: "status", q: "view=breakdown" }, roadmap: { id: "status", q: "view=breakdown" }, kanban: { id: "status", q: "view=breakdown" }, workflow: { id: "status", q: "view=workflow" }, shift: { id: "status", q: "view=live" }, report: { id: "status", q: "view=now" } };
 
 export const STALE_LINK = "This link's key no longer works, usually because the page was restarted after the link was made. To open a new one, run himmelctl ui in a terminal (himmelctl ui --service url if the page runs as a service) and open the address it prints, or log in at /login";
@@ -95,9 +95,10 @@ export function railMarkup({ here = "console", current, layers, run, dots = {}, 
   const worst = (area) => links.filter((l) => l.area === area && dots[l.id]).map((l) => dots[l.id]).sort((x, y) => WORST_FIRST.indexOf(x.cls) - WORST_FIRST.indexOf(y.cls))[0];
   const button = ({ id, label }) => `<button type="button" class="w21-area" data-open-area="${id}"${id === open ? ' aria-current="true"' : ""}>${label}${id === open ? "" : dot(worst(id))}</button>`;
   const alone = (l) => l.area && links.filter((x) => x.area === l.area).length === 1;
+  const docs = links.filter((l) => l.external);
   const a = (l) => `<a href="${l.href}" data-page="${l.id}"${l.area ? ` data-area="${l.area}"` : ""}${l.current ? ' aria-current="page"' : ""}${l.external ? ' target="_blank" rel="noopener noreferrer"' : ""}${l.area && (l.area !== open || alone(l)) ? " hidden" : ""}>${l.label}${dot(dots[l.id])}</a>`;
   return `<div class="w21-areas" role="group" aria-label="Areas">${AREAS.map(button).join("")}</div>`
-    + `<div class="w21-links">${links.map(a).join("")}<button type="button" class="theme-toggle" data-theme-toggle aria-pressed="${theme === "light"}">Light theme</button></div>`;
+    + `<div class="w21-links">${links.filter((l) => !l.external).map(a).join("")}</div><div class="w21-meta">${docs.map(a).join("")}<button type="button" class="theme-toggle" data-theme-toggle aria-pressed="${theme === "light"}">Light theme</button></div>`;
 }
 
 export function openArea(target) {

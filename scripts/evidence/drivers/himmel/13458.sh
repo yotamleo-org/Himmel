@@ -29,7 +29,7 @@ for (const [action, spec] of table) {
   if (spec.effect !== row) bad.push(`${action} differs`);
   if (/^(plugin\.|profile\.)/.test(action) && (row !== ONLY || spec.effect !== ONLY)) bad.push(`${action} does not say Claude Code only`);
 }
-if (settingsEffect("config.commitRules") !== "your next commit") { console.log("setup: the control row changed"); process.exit(2); }
+if (settingsEffect("config.tracker") !== "the next read of your tickets and the next doctor run") { console.log("setup: the control row changed"); process.exit(2); }
 if (bad.length) { console.log(`EVIDENCE-CLAIM fails: ${bad.join(", ")}`); process.exit(1); }
 console.log("EVIDENCE-CLAIM holds");
 TS
