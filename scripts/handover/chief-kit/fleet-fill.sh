@@ -47,7 +47,7 @@ case "$VERB" in attach|reap) echo "fleet-fill: $VERB not built (S3)" >&2; exit 2
 if [ "$INNER" != 1 ]; then
     args=(--doc "$DOC" --workers-from "$MANIFEST" --plan-only)
     [ -z "$PARENT" ] || args+=(--parent "$PARENT")
-    flock -n -E 99 -o "$LOCK" "$BASH" "${BASH_SOURCE[0]}" --inner "${args[@]}"
+    flock -n -E 99 -o "$LOCK" "$BASH" "${BASH_SOURCE[0]}" --inner "${args[@]}"  # prim-ok: Linux-only kit, flock serialises the bucket's fills
     rc=$?
     if [ "$rc" = 99 ]; then
         holder=""

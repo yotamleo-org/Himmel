@@ -172,6 +172,7 @@ take_late_row() {
     return 1
 }
 put_back_late_row() (
+    # prim-ok: the manifest writers' own bounded lock on fd 9
     exec 9>>"$1.lock" && himmel_flock -x -w 30 9 || exit 1
     moved="${1%.json}.moved.json"
     jq --arg d "$2" --slurpfile m "$moved" '(.workers // []) as $cur | .workers = $cur + [$m[0].workers[] | select(.doc == $d and (any($cur[]; .doc == $d) | not))]' "$1" > "$1.restore" \

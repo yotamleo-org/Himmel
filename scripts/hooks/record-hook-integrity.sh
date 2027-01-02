@@ -288,6 +288,7 @@ jq -e 'type == "object" and (.pins | type) == "object"' "$tmp" >/dev/null 2>&1 |
 if [ -e "$dest" ]; then
     chmod 600 "$dest" 2>/dev/null || true
 fi
+# prim-ok: the pin writer publishes a jq-validated same-directory temp after a chmod-before-rename, and must not depend on sourcing prim.sh
 mv -f "$tmp" "$dest" 2>/dev/null || exit 0
 chmod 400 "$dest" 2>/dev/null || true
 
