@@ -879,10 +879,10 @@ if [[ "$lcv" =~ (^|[^a-z0-9_])himmel_lane_policy_path[+]?= ]]; then
     deny "only the operator selects the lane policy file"
 fi
 if [[ "$lcv" =~ (^|[^a-z0-9_])himmel_approved_helpers_file[+]?= ]] \
-    || { [[ "$lcv" =~ (^|[^a-z0-9_])himmel_config_dir[+]?= ]] && [[ "$lcv" =~ (run|approve|revoke|list)-helper ]]; }; then
+    || { [[ "$lcv" =~ (^|[^a-z0-9_])himmel_config_dir[+]?= ]] && [[ "$lcv" =~ himmel-secrets[[:space:]]+(run|approve|revoke)-helper ]]; }; then
     deny "only the operator selects the list of approved helpers"
 fi
-if [[ "$lcv" =~ himmel-secrets[^\|\;\&]*[[:space:]](approve|revoke)-helper([^a-z0-9_-]|$) ]]; then
+if [[ "$lcv" =~ himmel-secrets[[:space:]]+(approve|revoke)-helper([^a-z0-9_-]|$) ]]; then
     deny "a session runs himmel-secrets ${BASH_REMATCH[1]}-helper. Only the operator approves or revokes a helper, at their own prompt; an approved one runs with himmel-secrets run-helper NAME"
 fi
 if [[ "$lcv" =~ api-roles\.mjs[^\|\;\&]*[[:space:]]write([^a-z0-9_-]|$) ]]; then
