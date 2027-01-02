@@ -105,6 +105,13 @@ vault releases '{"sources": {"repos": false}}'
 out="$(node "$TOOLS/feed-clip.mjs" --vault "$V" --feeds "$tmp/feeds.txt" 2>&1)"; rc=$?
 assert "a feed on a site that is off is not read" "0 yes yes" "$rc $(has "Releases: GitHub and Bitbucket are switched off" "$out") $(has "0 of 0 feeds read" "$out")"
 
+echo "a YouTube clip"
+vault video '{"sources": {"browser": false}}'
+note talk "https://www.youtube.com/watch?v=abcdefghijk" research $'harvest_skill: clip-body\n'
+before="$(sum)"
+out="$(YT_SCRAPLING_PYTHON=/usr/bin/false node "$TOOLS/playwright-crawl-youtube.mjs" --vault "$V" 2>&1)"
+assert "it is not read" "yes yes" "$(has "talk.md -- skipped (left alone): clips from the browser are switched off" "$out") $([ "$before" = "$(sum)" ] && echo yes)"
+
 echo "a second look for a video"
 vault again '{"sources": {"browser": false}}'
 note post https://x.com/a/status/444 tweet $'media_probe_at: 2026-12-01\nmedia_probe_result: no-video\n'
