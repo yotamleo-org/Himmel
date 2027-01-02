@@ -85,13 +85,26 @@ case "$1 $2" in
 esac
 case "$1" in
   show)
+    case "$2" in
+      v*plugin.json) echo '{"version": "0.1.9"}'; exit 0 ;;
+      *plugin.json) printf '{"version": "%s"}\n' "${CT_PLUGIN_NUMBER:-0.1.10}"; exit 0 ;;
+    esac
     # `git show <sha>:VERSION`: default = the version being cut, so
     # every pre-existing case reads a matching VERSION; CT_SHA_VERSION overrides.
     [ "${CT_SHOW_FAIL:-0}" = "1" ] && exit 128
     printf '%s\n' "${CT_SHA_VERSION:-$CT_WANT_BASE}"
     exit 0 ;;
+  ls-tree)
+    case "$2" in v*) h=aaaa ;; *) h=bbbb ;; esac
+    printf '040000 tree %s\tmarketplace/plugins/demo\n' "$h"
+    exit 0 ;;
 esac
 case "$*" in
+  *" tag --list "*)
+    [ "${CT_TAGS_FAIL:-0}" = "1" ] && exit 1
+    printf '%s' "${CT_LAST_TAGS:-}"
+    exit 0 ;;
+  "rev-parse --show-toplevel") pwd; exit 0 ;;
   "ls-remote --exit-code --tags origin "*)
     [ "${CT_TAG_EXISTS:-0}" = "1" ] && exit 0
     exit 2 ;;
@@ -113,7 +126,8 @@ run() {
         CT_SERIES_TAGS="${CT_SERIES_TAGS:-}" CT_FETCH_FAIL="${CT_FETCH_FAIL:-0}" \
         CT_RUNS_JSON="${CT_RUNS_JSON:-}" CT_STATUS_JSON="${CT_STATUS_JSON:-}" \
         CT_CI_RUNS_JSON="${CT_CI_RUNS_JSON:-}" CT_CI_RUNS_FAIL="${CT_CI_RUNS_FAIL:-0}" \
-        CT_CREATE_FAIL="${CT_CREATE_FAIL:-0}" \
+        CT_CREATE_FAIL="${CT_CREATE_FAIL:-0}" CT_TAGS_FAIL="${CT_TAGS_FAIL:-0}" \
+        CT_LAST_TAGS="${CT_LAST_TAGS:-}" CT_PLUGIN_NUMBER="${CT_PLUGIN_NUMBER:-}" \
         CT_ORIGIN_URL="${CT_ORIGIN_URL:-}" CT_ORIGIN_URL_FAIL="${CT_ORIGIN_URL_FAIL:-0}" \
         CT_NWO_MISMATCH="${CT_NWO_MISMATCH:-0}" CT_SERIES_LS_FAIL="${CT_SERIES_LS_FAIL:-0}" \
         CT_RUNS_FAIL="${CT_RUNS_FAIL:-0}" CT_STATUS_FAIL="${CT_STATUS_FAIL:-0}" \
@@ -122,7 +136,7 @@ run() {
 reset_calls() { : > "$CALLS"; }
 unset CT_ANCESTOR_BAD CT_TAG_EXISTS CT_SERIES_TAGS CT_FETCH_FAIL CT_RUNS_JSON CT_STATUS_JSON CT_CREATE_FAIL
 unset CT_ORIGIN_URL CT_ORIGIN_URL_FAIL CT_NWO_MISMATCH CT_SERIES_LS_FAIL CT_RUNS_FAIL CT_STATUS_FAIL
-unset CT_CI_RUNS_JSON CT_CI_RUNS_FAIL CT_SHA_VERSION CT_SHOW_FAIL
+unset CT_CI_RUNS_JSON CT_CI_RUNS_FAIL CT_SHA_VERSION CT_SHOW_FAIL CT_TAGS_FAIL CT_LAST_TAGS CT_PLUGIN_NUMBER
 
 CLEAN_VERSION="v0.3.0-pre.9"
 CT_SERIES_TAGS_DEFAULT="aaaa1111	refs/tags/v0.3.0-pre.6
@@ -142,6 +156,23 @@ reset_calls
 rc=0; out=$(CT_ANCESTOR_BAD=1 run "$CLEAN_VERSION" "$SHA" 2>&1) || rc=$?
 check "ancestor: rc 3" "$rc" "3"
 contains "ancestor: names the reason" "$out" "not an ancestor"
+
+reset_calls
+rc=0; out=$(CT_SERIES_TAGS="$CT_SERIES_TAGS_DEFAULT" CT_LAST_TAGS=$'v0.3.0-pre.8\nv0.3.0-pre.7' CT_PLUGIN_NUMBER=0.1.9 run "$CLEAN_VERSION" "$SHA" 2>&1) || rc=$?
+check "plugin with its old number: rc 8" "$rc" "8"
+contains "plugin with its old number: named" "$out" "demo changed since v0.3.0-pre.8 and is still 0.1.9"
+contains "plugin with its old number: names the command" "$(tail -n 1 <<< "$out")" "bash scripts/release/plugin-versions.sh raise v0.3.0-pre.8"
+not_contains "plugin with its old number: no tag" "$(cat "$CALLS")" "git/refs -f"
+
+reset_calls
+rc=0; out=$(CT_SERIES_TAGS="$CT_SERIES_TAGS_DEFAULT" CT_LAST_TAGS=v0.3.0-pre.8 run "$CLEAN_VERSION" "$SHA" 2>&1) || rc=$?
+check "plugin with a new number: rc 0" "$rc" "0"
+contains "plugin with a new number: the tag is made" "$(cat "$CALLS")" "git/refs -f"
+
+reset_calls
+rc=0; out=$(CT_SERIES_TAGS="$CT_SERIES_TAGS_DEFAULT" CT_TAGS_FAIL=1 run "$CLEAN_VERSION" "$SHA" 2>&1) || rc=$?
+check "tags unreadable: rc 1" "$rc" "1"
+not_contains "tags unreadable: no tag" "$(cat "$CALLS")" "git/refs -f"
 
 reset_calls
 rc=0; out=$(CT_TAG_EXISTS=1 run "$CLEAN_VERSION" "$SHA" 2>&1) || rc=$?

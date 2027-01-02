@@ -235,6 +235,17 @@ EOF
     fi
 fi
 
+if ! last=$(git -c versionsort.suffix=- tag --list 'v*' --sort=-version:refname); then
+    echo "cut-tag: refusing - cannot read the tags to find the last release" >&2
+    exit 1
+fi
+last="${last%%$'\n'*}"
+if [ -n "$last" ] && ! owed=$(bash "$HERE/../release/plugin-versions.sh" check "$last" "$SHA" 2>&1); then
+    printf '%s\n' "$owed" >&2
+    echo "cut-tag: refusing - a plugin changed since $last without a new number, or a number cannot be read; land the result of: bash scripts/release/plugin-versions.sh raise $last" >&2
+    exit 8
+fi
+
 if ! runs_json=$("$GH_RD" api "repos/$NWO/commits/$SHA/check-runs?per_page=100" --paginate 2>/dev/null); then  # swallow-ok: the failed read is refused below (exit 4)
     echo "cut-tag: refusing - gh api check-runs failed at $SHA" >&2
     exit 4

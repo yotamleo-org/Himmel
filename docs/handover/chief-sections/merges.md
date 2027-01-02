@@ -220,14 +220,11 @@ itself, `main` moved it only from that same old version to that same new one,
 and no commit since the merge-base touched `VERSION`, so two PRs that raced from
 one base both merge with no re-push. A release cut stays strictly above `main`.
 While it lasts, `main` holds several contents under that version until a higher
-one ships: `himmel-update` reinstalls the cache, a marketplace install does not. The
-release-cut PR (the one that changes the root `VERSION` file) raises the
-version of every plugin changed since the last tag
-(`git diff --name-only <last tag> HEAD -- marketplace/plugins/`), each strictly
-above `main`'s, in the same commit as the `VERSION` change (the pre-commit hook
-sees one commit at a time); the gates check that every plugin the cut touches
-is raised above `main`, not that every plugin changed since the last tag is in
-the cut, so the cut's author lists them.
+one ships: `himmel-update` reinstalls the cache, a marketplace install does not. A
+release raises the numbers by program: the pull request that prepares it holds the
+result of `bash scripts/release/plugin-versions.sh raise <last release>`, which raises
+each plugin that changed since that release and still has its number. `cut-tag.sh`
+and `cut-next-pre.sh` stop while one is missing and name it.
 
 To cut a pre-release tag yourself, run `bash scripts/handover/cut-tag.sh <version> <sha>` (`--dry-run` first to see the plan): it creates the tag through the GitHub API, never `git tag`, so it needs no operator `!` step. Its header lists what it refuses and the `--version-override <reason>` case.
 For the next pre-release in one go, run `bash scripts/handover/cut-next-pre.sh <mac-run program> <report file>` (`--dry-run` shows the tag and its notes): it takes the newest green full run of main, tries the install on throwaway Macs, cuts the tag and writes one line to the report file.
