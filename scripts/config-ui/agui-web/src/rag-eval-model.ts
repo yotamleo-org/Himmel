@@ -165,6 +165,51 @@ function cellTable(title: string, cells: Cells) {
   return { title, rows: Object.entries(cells).map(([name, v]) => ({ name, V: kn(v?.V), S: kn(v?.S), Q: kn(v?.Q) })) };
 }
 
+function pilotComparisons(p: PilotRow, arms: PilotArm[], n: number, isVoid: boolean) {
+  const comps = Object.fromEntries((p.comparisons || []).filter((c): c is CompRow => !!c && typeof c === "object").map((c) => [c.contrast, c]));
+  const sv = comparison(comps["S-V"], "S-V"), qv = comparison(comps["Q-V"], "Q-V");
+  if (isVoid) {
+    const noComparison = `No answer comparison: the run ${p.stop_kind === "HARD_STOP" ? "hard-stopped" : "ended"} (${p.reason || "no reason recorded"}) with ${n} common tasks. Only spend and service state are shown.`;
+    return { clauses: null, exploratory: null, noComparison };
+  }
+  if (!sv || !qv || !p.common_cohort_hash) {
+    return { clauses: null, exploratory: null, noComparison: "No answer comparison: the row lacks the S and Q results against V on one common task set." };
+  }
+  const vArm = arms[0];
+  const ci = p.cost_intervals || {};
+  const clauses: PilotClause[] = ([["S", sv], ["Q", qv]] as const).map(([a, c]) => {
+    const me = arms.find((x) => x.arm === a)!;
+    const interval = ci[c.contrast];
+    return {
+      arm: a, comparison: c, loss: c.gainPp < 0, answerClass: CLAUSE, costClass: CLAUSE,
+      answer: `${ARM_NAMES[a]}: ${c.label} ${me.supported ?? "?"} of ${n} supported answers against ${vArm.supported ?? "?"} of ${n} for plain Claude Code; ${pts(c.gainPp)}, raw p ${p3(c.pRaw)}, Holm-adjusted p ${p3(c.pAdjusted)}; ${c.intervalLabel} ${c.interval[0].toFixed(1)} to ${c.interval[1].toFixed(1)} points.`
+        + (c.realHalfGainPp !== null ? ` Real questions alone: ${pts(c.realHalfGainPp)}.` : ""),
+      cost: `${ARM_NAMES[a]} cost: ${usd(me.costUsd)} for the run against ${usd(vArm.costUsd)} for plain Claude Code`
+        + (Array.isArray(interval) && typeof interval[0] === "number" && typeof interval[1] === "number" && typeof interval[2] === "number"
+          ? `; per task ${interval[0] >= 0 ? "+" : ""}$${interval[0].toFixed(3)} (pointwise 95% $${interval[1].toFixed(3)} to $${interval[2].toFixed(3)})` : "")
+        + `; search cash ${usd(me.cashUsd)}.`,
+    };
+  });
+  return { clauses, exploratory: comparison(comps["S-Q"], "S-Q"), noComparison: null };
+}
+
+function pilotLists(lists: PilotRow["lists"]): string[] {
+  if (!lists) return ["Retrieval lists: not run."];
+  const out: string[] = [];
+  if (!lists.complete) out.push("Retrieval lists are incomplete: no full 40-task list comparison.");
+  for (const a of ["S", "Q"] as const) {
+    const l = lists[a];
+    out.push(`${ARM_NAMES[a]} fixed lists: a file holding a required fact in the top five on ${kn(l?.fact_file_at5)} answerable tasks`
+      + (l?.by_stratum ? ` (${Object.entries(l.by_stratum).map(([k, v]) => `${k} ${kn(v)}`).join(", ")})` : "") + ".");
+  }
+  return out;
+}
+
+function pilotJudge(judge: PilotRow["judge"]): string {
+  const j = judge || { completed_rounds: null, discarded_verdicts: null, unjudged: null, ended: null };
+  return `Judge: ${j.completed_rounds ?? 0} complete rounds applied, ${j.discarded_verdicts ?? 0} partial-round verdicts discarded; unjudged V ${j.unjudged?.V ?? 0}, S ${j.unjudged?.S ?? 0}, Q ${j.unjudged?.Q ?? 0} (unjudged counts as not supported)${j.ended ? `; judging ended: ${j.ended}` : ""}.`;
+}
+
 export function pilotModel(rows: LedgerRow[]): Pilot | null {
   const r = rows.filter((x) => x.protocol === PILOT_PROTOCOL && x.eval === "answer-ab" && x.pilot).sort((a, b) => (a.ts < b.ts ? 1 : -1))[0];
   if (!r || !r.pilot) return null;
@@ -173,49 +218,17 @@ export function pilotModel(rows: LedgerRow[]): Pilot | null {
   const isVoid = p.void === true || p.stop_kind === "HARD_STOP" || n < 36;
   const status: Pilot["status"] = isVoid ? "void" : n < 40 || p.finalization_status === "short" ? "short" : "full";
   const arms = (["V", "S", "Q"] as const).map((a) => pilotArm(p, a));
-  const comps = Object.fromEntries((p.comparisons || []).filter((c): c is CompRow => !!c && typeof c === "object").map((c) => [c.contrast, c]));
-  const sv = comparison(comps["S-V"], "S-V"), qv = comparison(comps["Q-V"], "Q-V");
-  let clauses: PilotClause[] | null = null, noComparison: string | null = null;
-  if (isVoid) noComparison = `No answer comparison: the run ${p.stop_kind === "HARD_STOP" ? "hard-stopped" : "ended"} (${p.reason || "no reason recorded"}) with ${n} common tasks. Only spend and service state are shown.`;
-  else if (!sv || !qv || !p.common_cohort_hash) noComparison = "No answer comparison: the row lacks the S and Q results against V on one common task set.";
-  else {
-    const vArm = arms[0];
-    const ci = p.cost_intervals || {};
-    clauses = ([["S", sv], ["Q", qv]] as const).map(([a, c]) => {
-      const me = arms.find((x) => x.arm === a)!;
-      const interval = ci[c.contrast];
-      return {
-        arm: a, comparison: c, loss: c.gainPp < 0, answerClass: CLAUSE, costClass: CLAUSE,
-        answer: `${ARM_NAMES[a]}: ${c.label} ${me.supported ?? "?"} of ${n} supported answers against ${vArm.supported ?? "?"} of ${n} for plain Claude Code; ${pts(c.gainPp)}, raw p ${p3(c.pRaw)}, Holm-adjusted p ${p3(c.pAdjusted)}; ${c.intervalLabel} ${c.interval[0].toFixed(1)} to ${c.interval[1].toFixed(1)} points.`
-          + (c.realHalfGainPp !== null ? ` Real questions alone: ${pts(c.realHalfGainPp)}.` : ""),
-        cost: `${ARM_NAMES[a]} cost: ${usd(me.costUsd)} for the run against ${usd(vArm.costUsd)} for plain Claude Code`
-          + (Array.isArray(interval) && typeof interval[0] === "number" && typeof interval[1] === "number" && typeof interval[2] === "number"
-            ? `; per task ${interval[0] >= 0 ? "+" : ""}$${interval[0].toFixed(3)} (pointwise 95% $${interval[1].toFixed(3)} to $${interval[2].toFixed(3)})` : "")
-          + `; search cash ${usd(me.cashUsd)}.`,
-      };
-    });
-  }
-  const xq = clauses ? comparison(comps["S-Q"], "S-Q") : null;
+  const { clauses, exploratory, noComparison } = pilotComparisons(p, arms, n, isVoid);
   const headline = clauses ? clauses.map((c) => `${ARM_NAMES[c.arm]}: ${c.comparison.label}`).join(" ")
     : "The pilot gives no answer comparison.";
-  const j = p.judge || { completed_rounds: null, discarded_verdicts: null, unjudged: null, ended: null };
-  const lists: string[] = [];
-  if (!p.lists) lists.push("Retrieval lists: not run.");
-  else {
-    if (!p.lists.complete) lists.push("Retrieval lists are incomplete: no full 40-task list comparison.");
-    for (const a of ["S", "Q"] as const) {
-      const l = p.lists[a];
-      lists.push(`${ARM_NAMES[a]} fixed lists: a file holding a required fact in the top five on ${kn(l?.fact_file_at5)} answerable tasks`
-        + (l?.by_stratum ? ` (${Object.entries(l.by_stratum).map(([k, v]) => `${k} ${kn(v)}`).join(", ")})` : "") + ".");
-    }
-  }
+  const lists = pilotLists(p.lists);
   const sp = p.spend || { subscription_equivalent_usd: null, cash_usd: null, total_usd: null };
   return {
     runId: r.run_id, ts: r.ts, status, headline, n,
     stopNote: status === "void" ? "Void" : status === "short" ? `Short pilot: ${n} of 40 tasks scored in all three setups` : "Full pilot: all 40 tasks scored in all three setups",
     counts: `${p.counts?.attempted ?? "?"} tasks attempted, ${p.counts?.completed ?? "?"} completed, ${n} scored in all three setups.`,
-    judge: `Judge: ${j.completed_rounds ?? 0} complete rounds applied, ${j.discarded_verdicts ?? 0} partial-round verdicts discarded; unjudged V ${j.unjudged?.V ?? 0}, S ${j.unjudged?.S ?? 0}, Q ${j.unjudged?.Q ?? 0} (unjudged counts as not supported)${j.ended ? `; judging ended: ${j.ended}` : ""}.`,
-    arms, clauses, exploratory: xq, noComparison,
+    judge: pilotJudge(p.judge),
+    arms, clauses, exploratory, noComparison,
     cells: [cellTable("By kind", p.kinds), cellTable("Real and harder halves", p.halves), cellTable("Doc, code and mixed sources", p.strata)],
     lists, spend: `Spend on every attempted task: ${usd(sp.total_usd)} (subscription equivalent ${usd(sp.subscription_equivalent_usd)}, search cash ${usd(sp.cash_usd)}).`,
     disclosures: [p.exposure, p.coupling].filter((x): x is string => !!x),
