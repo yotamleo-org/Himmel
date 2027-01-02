@@ -5016,8 +5016,9 @@ if [ -z "${1:-}" ] && [ -n "${HIMMEL_UPDATE_FROM:-}" ]; then
     UPD_LOG="${HIMMEL_UPDATE_MARK_LOG:-}"
     UPD_FULL="$UPD_VERBOSE"
     UPD_SECONDS_BEFORE="${HIMMEL_UPDATE_SECONDS:-0}"
+    UPD_TTY_OUT="${HIMMEL_UPDATE_TTY:-0}"
 fi
-unset HIMMEL_UPDATE_FROM HIMMEL_UPDATE_PULLED HIMMEL_UPDATE_SESSIONS HIMMEL_UPDATE_MARK HIMMEL_UPDATE_MARK_LOG HIMMEL_UPDATE_SECONDS
+unset HIMMEL_UPDATE_FROM HIMMEL_UPDATE_PULLED HIMMEL_UPDATE_SESSIONS HIMMEL_UPDATE_MARK HIMMEL_UPDATE_MARK_LOG HIMMEL_UPDATE_SECONDS HIMMEL_UPDATE_TTY
 
 upd_hand_over() {
     local rc=0 interactive=0
@@ -5026,7 +5027,7 @@ upd_hand_over() {
     echo "==> the updater of the new version does the rest"
     HIMMEL_UPDATE_FROM="$PULL_HEAD_BEFORE" HIMMEL_UPDATE_PULLED="$DETAIL_pull" HIMMEL_UPDATE_SESSIONS="$SESSION_TABLE" \
         HIMMEL_UPDATE_MARK="$UPD_MARK" HIMMEL_UPDATE_MARK_LOG="$UPD_LOG" HIMMEL_UPDATE_SECONDS="$SECONDS" \
-        HIMMEL_UPDATE_INTERACTIVE="$interactive" \
+        HIMMEL_UPDATE_INTERACTIVE="$interactive" HIMMEL_UPDATE_TTY="$UPD_TTY_OUT" \
         bash "$ROOT/scripts/himmel-update.sh" ${UPD_GIVEN[@]+"${UPD_GIVEN[@]}"} || rc=$?
     [ "$rc" -eq 0 ] || printf 'update: himmel update is NOT complete: the new version is there, but its updater ended with %s. Read the lines above, then run: bash %q\n' "$rc" "$ROOT/scripts/himmel-update.sh" >&2
     exit "$rc"

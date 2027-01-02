@@ -481,7 +481,7 @@ text = open(path).read()
 if kind == "broken":
     text = "if then\n"
 else:
-    step = 'brand_new_step() { echo "the new step ran, left out [$UPD_SKIP], verbose $UPD_VERBOSE, from ${PULL_HEAD_BEFORE:-}"; %s; }\n' % ("exit 7" if kind == "failing" else ":")
+    step = 'brand_new_step() { echo "the new step ran, left out [$UPD_SKIP], verbose $UPD_VERBOSE, from ${PULL_HEAD_BEFORE:-}, terminal $UPD_TTY_OUT"; %s; }\n' % ("exit 7" if kind == "failing" else ":")
     text = text.replace("UPD_TAIL=(\n", step + 'UPD_TAIL=(\n    "hard|-|brand_new_step|the step only the new version has"\n', 1)
 open(path, "w").write(text)
 PY
@@ -507,6 +507,10 @@ rc=0; out=$(HIMMEL_UPDATE_AUTOSTASH=1 bash "$CHECKOUT_DIR/scripts/himmel-update.
 assert_eq "changes of the user's own that autostash brought back do not stop the new updater" "0" "$rc"
 assert_contains "and the new step runs" "the new step ran" "$out"
 assert_eq "and the changes are still there" "mine" "$(cat "$CHECKOUT_DIR/file.txt")"
+new_updater good
+out=$(TERM=dumb HIMMEL_UPDATE_INTERACTIVE=0 python3 -I -c 'import pty, sys; pty.spawn(sys.argv[1:])' \
+    bash "$CHECKOUT_DIR/scripts/himmel-update.sh" -vvv </dev/null 2>&1) || true
+assert_contains "at a terminal the new updater knows it, so a step that asks there still asks" "the new step ran, .* terminal 1" "$out"
 for kind in broken failing; do
     new_updater "$kind"
     rc=0; out=$(bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || rc=$?
