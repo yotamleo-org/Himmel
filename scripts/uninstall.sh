@@ -2901,9 +2901,12 @@ drop_sources_of_removed_project() {
   ours=$(prov_read_units --kind marketplace | jq -sc '[.[] | select(.ours == true and .scope == "project") | .unit] | unique') || return 1
   jq -e --argjson ours "$ours" '(.extraKnownMarketplaces | type == "object" and (has("himmel") | not)) and ($ours | index("himmel")) != null' "$f" >/dev/null 2>&1 || return 0
   out=$(jq --arg f "$f" --argjson ours "$ours" --argjson kept "$_kept_settings" --arg here "$REPO_ROOT" --arg real "$(canon_path_native "$REPO_ROOT")" --slurpfile template "$REPO_ROOT/docs/setup/settings-template.json" "$_OWN_SOURCE_JQ"'
+    def unaddressed: del(.source.source, .source.repo, .source.url, .source.path);
     . as $file | reduce ($ours[] | select(. as $n | $file.extraKnownMarketplaces | has($n))) as $n (.;
-      if ($file | himmels($file; $n)) and (any($kept[]; .path == $f and .group == "extraKnownMarketplaces" and .key == $n) | not)
-      then del(.extraKnownMarketplaces[$n]) else . end)' "$f") || return 1
+      if himmels($file; $n) and ($file.extraKnownMarketplaces[$n] | unaddressed) == ($template[0].extraKnownMarketplaces[$n] | unaddressed) and (any($kept[]; .path == $f and .group == "extraKnownMarketplaces" and .key == $n) | not)
+      then del(.extraKnownMarketplaces[$n]) else . end)
+    | if . == $file then empty else . end' "$f") || return 1
+  [ -n "$out" ] || return 0
   if [ "$DRY_RUN" -eq 1 ]; then
     echo "DRY: would remove the plugin sources himmel added from $f"
   elif printf '%s\n' "$out" | _provread_atomic_write "$f"; then

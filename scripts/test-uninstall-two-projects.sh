@@ -263,10 +263,11 @@ case_h() {
   new_case
   if install_into "$A" && install_into "$B"; then
     local="$B/.claude/settings.local.json"
-    jq 'del(.extraKnownMarketplaces.himmel) | .extraKnownMarketplaces["openai-codex"].source.url = "https://example.invalid/mine.git"' "$local" > "$X/local.json" && cp "$X/local.json" "$local"
+    jq 'del(.extraKnownMarketplaces.himmel) | .extraKnownMarketplaces["openai-codex"].source.url = "https://example.invalid/mine.git" | .extraKnownMarketplaces["claude-plugins-official"].autoUpdate = false' "$local" > "$X/local.json" && cp "$X/local.json" "$local"
     uninstall_from "$A"
-    if [ "$(jq -c '.extraKnownMarketplaces | map_values(.source.url)' "$local")" = '{"openai-codex":"https://example.invalid/mine.git"}' ]; then ok "h: a plugin source the user changed stays, the others go"; else bad "h: sources in the second project: $(jq -c . "$local")"; fi
-    if grep -F "$local" "$X/un.out" | grep -F /extraKnownMarketplaces > "$X/named"; then ok "h: and it is named"; else bad "h: the changed plugin source is not named: $(tail -n 8 "$X/un.out")"; fi
+    if [ "$(jq -cS '.extraKnownMarketplaces | map_values([.source.url, .autoUpdate])' "$local")" = '{"claude-plugins-official":["anthropics/claude-plugins-official",false],"openai-codex":["https://example.invalid/mine.git",true]}' ]; then ok "h: the plugin sources the user changed stay"; else bad "h: sources in the second project: $(jq -c . "$local")"; fi
+    if grep -F "$local" "$X/un.out" | grep -F /extraKnownMarketplaces > "$X/named"; then ok "h: and they are named"; else bad "h: the changed plugin sources are not named: $(tail -n 8 "$X/un.out")"; fi
+    if grep -F "removed the plugin sources himmel added from $local" "$X/un.out"; then bad "h: it says a plugin source is gone, and none is"; else ok "h: and none is called removed"; fi
   fi
   echo DONE
 }
