@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Promise: the table of docs/what-holds-for-your-agent.md says what scripts/guardrails/checks.json says; a difference is noticed
+# Promise: docs/what-holds-for-your-agent.md and docs/every-guardrail.md say what scripts/guardrails/checks.json says; a difference is noticed
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -7,6 +7,7 @@ ROOT="$(cd "$HERE/../.." && pwd)"
 GEN="$HERE/gen-checks-pages.mjs"
 LIST=scripts/guardrails/checks.json
 PAGE=docs/what-holds-for-your-agent.md
+CARDS=docs/every-guardrail.md
 # shellcheck source=../lib/fixture-tempdir.sh
 . "$HERE/../lib/fixture-tempdir.sh" || exit 1
 TMP=$(fixture_mktemp_dir) || exit 1
@@ -15,11 +16,11 @@ fails=0
 ok() { echo "ok   $1"; }
 bad() { fails=$((fails + 1)); echo "FAIL $1"; [ -z "${2:-}" ] || echo "     $2"; }
 
-if out=$(node "$GEN" --check 2>&1); then ok 'the page says what the list says'; else bad 'the page says what the list says' "$out"; fi
+if out=$(node "$GEN" --check 2>&1); then ok 'the pages say what the list says'; else bad 'the pages say what the list says' "$out"; fi
 
 mkdir -p "$TMP/docs" "$TMP/scripts/guardrails"
 change() {
-    cp "$ROOT/$PAGE" "$TMP/$PAGE"
+    cp "$ROOT/$PAGE" "$ROOT/$CARDS" "$TMP/docs/"
     node -e "const f=require('fs'),d=JSON.parse(f.readFileSync(process.argv[1],'utf8')),c=d.checks.find(c=>c.audience==='everybody');$1;f.writeFileSync(process.argv[2],JSON.stringify(d))" "$ROOT/$LIST" "$TMP/$LIST"
 }
 noticed() {
@@ -29,7 +30,7 @@ noticed() {
         1:*"run: node scripts/docs/gen-checks-pages.mjs"*) ok "noticed: $1" ;;
         *) bad "noticed: $1" "$out"; return ;;
     esac
-    if node "$GEN" --root "$TMP" && node "$GEN" --check --root "$TMP" && grep -qF -- "$3" "$TMP/$PAGE"; then
+    if node "$GEN" --root "$TMP" && node "$GEN" --check --root "$TMP" && grep -qF -- "$3" "$TMP/${4:-$PAGE}"; then
         ok "written: $1"
     else
         bad "written: $1"
@@ -40,9 +41,17 @@ noticed 'another word for an agent' \
     '| **Sample.** It helps. | yes | partly | if switched on | with full access |'
 noticed 'a new check' "d.checks.push({...c,name:'Brand new'})" '**Brand new.**'
 noticed 'another limit' "c.limits='Only on Sundays.'" 'Only on Sundays.'
+noticed 'another example on a card' "c.example='A sample day.'" '- **Example:** A sample day.' "$CARDS"
+noticed 'a check that is switched on for a new user' "c.default='on';c.switch={kind:'plugin',key:'sample'}" \
+    '/plugin disable sample' "$CARDS"
 
 change "d.checks.push({...c,name:'Inside only',audience:'maintainers'})"
-if node "$GEN" --check --root "$TMP"; then ok "a check for Himmel's own work stays off the page"; else bad "a check for Himmel's own work stays off the page"; fi
+node "$GEN" --root "$TMP"
+if ! grep -qF 'Inside only' "$TMP/$PAGE" && grep -qFx '#### Inside only' "$TMP/$CARDS"; then
+    ok "a check for Himmel's own work stands only in the folded part"
+else
+    bad "a check for Himmel's own work stands only in the folded part"
+fi
 
 change "c.agents.grok='maybe'"
 out=$(node "$GEN" --root "$TMP" 2>&1)

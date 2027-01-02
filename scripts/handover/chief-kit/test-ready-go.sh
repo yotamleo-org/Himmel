@@ -28,8 +28,8 @@ export HANDOVER_DIR="$tmp/root"; mkdir -p "$HANDOVER_DIR"
 
 fails=0
 check()    { [ "$2" = "$3" ] && echo "ok - $1" || { echo "FAIL - $1: [$2]!=[$3]"; fails=$((fails+1)); }; }
-contains() { printf '%s' "$2" | grep -qF -e "$3" && echo "ok - $1" || { echo "FAIL - $1: output does not contain [$3]"; fails=$((fails+1)); }; }
-lacks()    { printf '%s' "$2" | grep -qF -e "$3"; case $? in
+contains() { grep -qF -e "$3" <<< "$2" && echo "ok - $1" || { echo "FAIL - $1: output does not contain [$3]"; fails=$((fails+1)); }; }
+lacks()    { grep -qF -e "$3" <<< "$2"; case $? in
                 1) echo "ok - $1" ;;
                 0) echo "FAIL - $1: output contains [$3]"; fails=$((fails+1)) ;;
                 *) echo "FAIL - $1: grep errored"; fails=$((fails+1)) ;;
@@ -108,6 +108,7 @@ export PATH="$tmp/bin:$tmp/ready-bin:$PATH"
 cat > "$tmp/jira" <<'STUB'
 #!/usr/bin/env bash
 [ "${STUB_JIRA_FAIL:-0}" = 1 ] && exit 1
+case " $* " in *" --json "*) printf '{"key":"%s","fields":{"labels":[]}}\n' "$2"; exit 0 ;; esac
 printf '%s\tTask\t%s\tsummary\n' "$2" "${STUB_JIRA_STATUS:-In Review}"
 STUB
 chmod +x "$tmp/jira"

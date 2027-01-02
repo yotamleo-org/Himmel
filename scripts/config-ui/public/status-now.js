@@ -1,7 +1,10 @@
-// The first view of the Status page: top progress drawing, Needs you, named pull requests on hold, and one unified ordered list with filters.
-import { btn, fmt, isMergedPr, link, make, openBlockers, pct, prLink, press, span, stageOf, stepLabel } from "./status.js";
+// The first view of the Status page: top progress drawing, Needs you, and the open work by phase, or in order with its filters and the named pull requests on hold.
+import { btn, fmt, isMergedPr, link, make, openBlockers, pct, plainTitle, prKeyOf, prLink, press, seg, span, stageOf, stepLabel } from "./status.js";
 import { unreadList } from "./status-notes.js";
 import { alertBlock } from "./status-alerts.js";
+import { phaseView } from "./status-phases.js";
+
+export { plainTitle };
 
 const MIN = 60_000, HOUR = 60 * MIN, SHOWN = 25;
 const FRONT_STATES = ["BEING BUILT", "WAITS FOR YOU", "IN REVIEW", "PART ON MAIN", "NOT KNOWN", "LET GO", "MERGING", "WAITING", "BLOCKED", "MERGED", "NOBODY", "WAITS", "NEXT"];
@@ -45,11 +48,6 @@ export function writtenLine(work, id, now) {
 
 const pieces = (n) => `${fmt(n)} ${n === 1 ? "piece" : "pieces"} of work`;
 const isAre = (n) => (n === 1 ? "is" : "are");
-/** "feat(ci): [PROJ-1] the page opens" is "The page opens" */
-export const plainTitle = (title) => {
-  const t = title.replace(/^\w+(?:\([^)]*\))?!?:\s*/, "").replace(/\[?\b[A-Z][A-Z0-9]+-\d+\b\]?[:\s]*/g, "").trim();
-  return t.charAt(0).toUpperCase() + t.slice(1);
-};
 const sentences = (parts) => parts.filter(Boolean).join(" ");
 const placeName = (place) => (place ? `Place ${place}` : "No place");
 export const inPlace = (ui) => (r) => !ui.place || (ui.place === "none" ? !r.place : String(r.place) === ui.place);
@@ -70,7 +68,6 @@ export function totalLine(work, ui) {
 const canRead = (m) => m.sources?.git?.state === "ok" && !!m.sources.git.at;
 const readToday = (m, now) => canRead(m) && new Date(m.sources.git.at).toDateString() === new Date(now).toDateString();
 const hasList = (work, id) => Number.isFinite(Date.parse(work?.lists?.[id] ?? ""));
-const prKeyOf = (repo, number) => `${String(repo ?? "").toLowerCase()}#${number}`;
 const defaultRepoOf = (m) => (m.prBase ? m.prBase.split("/").slice(-2).join("/") : "");
 
 function askWords(m) {
@@ -426,10 +423,14 @@ function remainingVersionTickets(m, ctx) {
   return out;
 }
 
+/** Whether the page shows the version that is being built, so that work on no version belongs to it. */
+function isActiveVersion(m) {
+  const ver = m.version?.name ?? null, runningVer = (m.versions ?? []).find((v) => !v.released && v.name !== "none" && v.total > v.done)?.name ?? null;
+  return !ver || (!m.version?.released && (runningVer !== null ? ver === runningVer : (!(m.versions ?? []).length || ver === "none")));
+}
+
 function buildContext(m) {
-  const work = m.work, ver = m.version?.name ?? null, hasVersions = (m.versions ?? []).length > 0;
-  const runningVer = (m.versions ?? []).find((v) => !v.released && v.name !== "none" && v.total > v.done)?.name ?? null;
-  const activeVer = !ver || (!m.version?.released && (runningVer !== null ? ver === runningVer : (!hasVersions || ver === "none")));
+  const work = m.work, ver = m.version?.name ?? null, activeVer = isActiveVersion(m);
   const inVersion = (v) => !ver || v === ver || ((activeVer || ver === "none") && (v == null || v === "none"));
   const ownById = new Map(), fasterOnly = [];
   if (work) {
@@ -650,13 +651,13 @@ function topDrawing(m, summary, ui, go, now) {
   if (!unreadableOpen && summary.total > 0) {
     for (const b of buckets) {
       if (!b.n) continue;
-      const seg = btn(`w21-now-seg w21-b-${b.id}`, "", () => pickBucket(b.id));
-      seg.style.setProperty("flex", `${b.n} 0 0`);
-      seg.dataset.seg = b.id;
-      seg.setAttribute("aria-label", `${b.label}: ${fmt(b.n)} (${pct(b.n, summary.total)})`);
-      seg.title = `${b.label}: ${fmt(b.n)} (${pct(b.n, summary.total)})`;
-      if (b.active) seg.setAttribute("aria-pressed", "true");
-      bar.append(seg);
+      const part = btn(`w21-now-seg w21-b-${b.id}`, "", () => pickBucket(b.id));
+      part.style.setProperty("flex", `${b.n} 0 0`);
+      part.dataset.seg = b.id;
+      part.setAttribute("aria-label", `${b.label}: ${fmt(b.n)} (${pct(b.n, summary.total)})`);
+      part.title = `${b.label}: ${fmt(b.n)} (${pct(b.n, summary.total)})`;
+      if (b.active) part.setAttribute("aria-pressed", "true");
+      bar.append(part);
     }
   } else {
     bar.append(make("div", "w21-now-bar-empty"));
@@ -695,7 +696,7 @@ function topDrawing(m, summary, ui, go, now) {
   return box;
 }
 
-function actionCards(m, held, go, now) {
+function actionCards(m, held, withHolds, go, now) {
   const row = make("div", "w21-now-cards");
   const { work } = m, asked = askWords(m);
 
@@ -712,6 +713,7 @@ function actionCards(m, held, go, now) {
   if (oldNeeds?.className.includes("w21-warn")) you.append(oldNeeds);
   if (m.asks?.length) you.append(btn("w21-btn", `Open your list (${fmt(asked.total)})`, () => go({ view: "needs" })));
   row.append(you);
+  if (!withHolds) return row;
 
   const holds = make("section", "w21-now-card w21-holds-card");
   holds.dataset.now = "holds";
@@ -962,7 +964,7 @@ function unifiedListBlock(m, items, summary, ui, go, now) {
 }
 
 export function nowView(m, ui, go, now = Date.now()) {
-  const { work } = m, el = make("div", "w21-now");
+  const { work } = m, el = make("div", "w21-now"), ordered = ui.nb === "order" || Boolean(ui.nf || ui.np || ui.nq) || ui.all === "now-list", inOrder = (patch) => go({ nb: "order", ...patch });
   const items = nowItems(m);
   const summary = nowSummary(m, items);
   const held = heldPullRequests(m);
@@ -972,15 +974,16 @@ export function nowView(m, ui, go, now = Date.now()) {
   const shownPrKeys = new Set(items.flatMap((x) => x.prs.map((p) => prKeyOf(p.repo, p.number))));
 
   el.append(
-    topDrawing(m, summary, ui, go, now),
-    actionCards(m, held, go, now),
+    topDrawing(m, summary, ui, inOrder, now),
+    actionCards(m, held, ordered, go, now),
     ...(m.alerts ? [alertBlock(m.alerts, ui, go, now)] : []),
-    unifiedListBlock(m, items, summary, ui, go, now),
+    seg("How the open work is shown", [["", "By phase"], ["order", "In order"]], ordered ? "order" : "", (v) => go({ nb: v, nf: "", np: "", nq: "", all: "" })),
+    ordered ? unifiedListBlock(m, items, summary, ui, inOrder, now) : phaseView(m, items, held, isActiveVersion(m), ui, go, now),
   );
 
   if (work) {
     const remainingOff = work.offRows && work.offRows.filter((n) => !shownPrKeys.has(prKeyOf(defaultRepo, n)));
-    if (remainingOff === null || remainingOff.length > 0) {
+    if (ordered && (remainingOff === null || remainingOff.length > 0)) {
       const off = (remainingOff ?? []).map((n) => {
         const li = make("li"), h = heldByKey.get(prKeyOf(defaultRepo, n)), pr = openByNum.get(n);
         const left = make("div");

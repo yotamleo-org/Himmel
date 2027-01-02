@@ -485,7 +485,7 @@ run_test "(18b) an identity flip DURING the OAuth fetch discards the fetched num
   err=$(printf "%s" "{\"session_id\":\"sess-18b\",\"model\":{}}" | bash "$PRODUCER" 2>&1 >/dev/null);
   [ "$(jq -r ".account" "$CLAUDE_USAGE_CACHE")" = "$acct_first" ] || exit 1;
   [ "$(jq -r ".five_hour.utilization" "$CLAUDE_USAGE_CACHE")" = "10" ] || exit 1;
-  printf "%s" "$err" | grep -q "on-disk account identity changed during the OAuth fetch" || exit 1;
+  grep -q "on-disk account identity changed during the OAuth fetch" <<< "$err" || exit 1;
 '
 
 run_test "(18c) a forced refresh after an account swap ignores the session pin and writes the new account with an empty five_hour; stdin rates stay pinned" '
