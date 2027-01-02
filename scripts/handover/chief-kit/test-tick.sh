@@ -336,7 +336,7 @@ STUB
     prune_snap="$state/tick-wt-prs-$(printf '%s' "$(cd "$repo/.git" && pwd -P)" | cksum | cut -d' ' -f1)"
     prune_tick() {
         (cd "$repo" && PATH="$bin:$PATH" FORGE=github bash scripts/worktree.sh pr-cache > "$prune_snap.new" && mv "$prune_snap.new" "$prune_snap") || exit 1
-        PATH="$bin:$PATH" REPO="$repo" TICK_STATE_DIR="$state" TOKEN='' WORKERS='' DOC='' \
+        PATH="$bin:$PATH" REPO="$repo" TICK_STATE_DIR="$state" HIMMEL_QUOTA_DIR="$state/quota" TOKEN='' WORKERS='' DOC='' \
             FORGE=github WORKTREE_ORPHAN_HOURS=0 bash "$SUT" 2>/dev/null
     }
     out="$(prune_tick)"
