@@ -128,9 +128,9 @@ HOME="$(fresh home)" command node --test a.test.mjs
 case "$tool" in node) node --test a.test.mjs ;; esac
 "$BUN_BIN" test a.test.ts
 "${NODE_BIN:-node}" --test a.test.mjs
-bash -o pipefail -ce "cd x && node --test a.test.mjs"
+bash -euo pipefail -c "cd x && node --test a.test.mjs"
 out="$(n=$((a + b)); node --test a.test.mjs)"
-bash -c "node \
+bash -ce "node \
     --test a.test.mjs"
 node \
     --test a.test.mjs

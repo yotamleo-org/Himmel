@@ -28,12 +28,10 @@ TAKES_VALUE = {
     "timeout": {"-k", "--kill-after", "-s", "--signal"},
     "nice": {"-n"},
     "time": {"-f", "-o"},
-    "bash": {"-o", "+o", "-O", "+O"},
-    "sh": {"-o", "+o"},
-    "zsh": {"-o", "+o"},
     "node": {"-r", "--require", "--import", "--loader", "--env-file", "-C", "--conditions", "--test-reporter", "--test-reporter-destination", "--test-name-pattern"},
     "bun": {"--cwd", "-c", "--config", "--env-file", "-r", "--preload"},
 }
+SHELLS = ("bash", "sh", "zsh")
 BEFORE = {"if", "then", "elif", "else", "while", "until", "do", "!", "{", "exec", "command", "nohup"}
 OWN_START = {
     "scripts/ci/test-bun-subfolder-home.sh": "tests what a plain bun test does to the home folder",
@@ -237,7 +235,8 @@ def commands(text, at=0, end="", found=None):
 def after_options(name, words):
     """The words after the options of a program."""
     while words and words[0][:1] in ("-", "+"):
-        words = words[2 if words[0] in TAKES_VALUE[name] else 1:]
+        takes = re.fullmatch(r"[-+]\w*[oO]", words[0]) if name in SHELLS else words[0] in TAKES_VALUE[name]
+        words = words[2 if takes else 1:]
     return words
 
 
@@ -247,7 +246,7 @@ def starts_js_tests(words):
         name, words = "" if re.match(r"\w+=", words[0]) else words[0].rsplit("/", 1)[-1], words[1:]
         if name in ("env", "timeout", "nice", "time"):
             words = after_options(name, words)[name == "timeout":]
-    if name in ("bash", "sh", "zsh"):
+    if name in SHELLS:
         rest = after_options(name, words)
         asked = any(re.fullmatch(r"-\w*c\w*", word) for word in words[:len(words) - len(rest)])
         return asked and any(starts_js_tests(inner) for _, inner in commands("".join(rest[:1]))[0])
