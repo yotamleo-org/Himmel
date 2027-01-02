@@ -110,7 +110,7 @@ export type StatusModel = {
   mainCi?: MainCi | null;
   /** null = not read, or too few pushes for a number. */
   prChecks: PrChecks | null;
-  /** The last 24 hours and the last seven days, by the id of the gate. A gate without an answer is not in it. reading: the reviews and merges are not counted yet. */
+  /** The last 24 hours and the last seven days, by the id of the gate. A gate without an answer is not in it. While the reviews and merges are not counted yet, reading is true. */
   gateRuns?: { reading?: true; day: Record<string, GateRuns>; week: Record<string, GateRuns> };
   otherLive?: OtherLive[];
   promises: { n: number; part: string; text: string; shown: boolean }[];

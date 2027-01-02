@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { closeT3Stores } from "../agui/fleet";
 import { foundSomething, gateOfTitle, gateTurns, mergeTurns } from "../gate-turns";
 // @ts-ignore the fixture is plain ESM
-import { seedSources, seedStatusDb } from "../../state/tests/status-fixture.mjs";
+import { noStateDb, seedSources, seedStatusDb } from "../../state/tests/status-fixture.mjs";
 
 test("the first words of a title name the gate, with or without a name in front", () => {
   const of = (...titles: string[]) => titles.map(gateOfTitle);
@@ -61,7 +61,7 @@ test("both stores are read for the shown project, a second read counts nothing t
     review("g1", "p", "Guard reader #30", 0, "none");
     expect((await read()).map((a) => a.gate)).toEqual(["review", "judge", "security", "merge"]);
     t3.close();
-    const alone = gateTurns(() => ({ script: join(dir, "a", "b", "fleet.sh"), env: { ...env, HIMMEL_STATE_DB_DIR: join(dir, "none") } }), () => now);
+    const alone = gateTurns(() => ({ script: join(dir, "a", "b", "fleet.sh"), env: { ...env, ...noStateDb(dir) } }), () => now);
     expect((await alone()).map((a) => a.gate).sort()).toEqual(["judge", "review", "security"]);
   } finally {
     closeT3Stores();
