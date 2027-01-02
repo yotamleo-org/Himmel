@@ -239,12 +239,10 @@ contains "name guard: names ci/other" "$out" "ci/other=PENDING"
 reset_stubs
 STUB_MSS=UNSTABLE
 STUB_ROLLUP="[$CRB_OK,$CRB_PEND]"
-crb_t0=$SECONDS
-out="$(STUB_CR_SLEEP=1 STUB_CR_STATE=pending STUB_CR_DESC='Review in progress' run)" || true
-crb_dt=$((SECONDS - crb_t0))
+out="$(STUB_CR_SLEEP="$tmp/cr-stall" STUB_CR_STATE=pending STUB_CR_DESC='Review in progress' run)" || true
 contains "deadline: a stalled confirmation fails item 2 closed" "$out" "[FAIL] 2."
 notcontains "deadline: a stalled confirmation prints no CodeRabbit WARN" "$out" "[WARN] 2. CodeRabbit"
-check "deadline: both stalled status reads are cut at 20 s each, run took ${crb_dt}s, under 50" "$((crb_dt < 50))" "1"
+check "deadline: both stalled status reads are cut before they answer" "$(paste -sd, "$tmp/cr-stall")" "begun,begun"
 
 [ "$fails" -eq 0 ]
 )
