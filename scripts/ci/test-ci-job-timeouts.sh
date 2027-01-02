@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # scripts/ci/test-ci-job-timeouts.sh -- every job in .github/workflows/ci.yml
-# carries an explicit job-level `timeout-minutes:`.
+# carries an explicit job-level `timeout-minutes:`; a job that calls a workflow cannot, its jobs do.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -14,7 +14,7 @@ report="$(awk '
   /^jobs:/ { in_jobs = 1; next }
   in_jobs && /^[^ #]/ { flush(); job = ""; in_jobs = 0 }
   in_jobs && /^  [A-Za-z0-9_-]+:[ ]*(#.*)?$/ { flush(); job = $1; sub(/:$/, "", job); has = 0; next }
-  in_jobs && job != "" && /^    timeout-minutes:[ ]*[^ #]/ { has = 1 }
+  in_jobs && job != "" && /^    (timeout-minutes:[ ]*[^ #]|uses: \.\/)/ { has = 1 }
   END { flush() }
 ' "$CI_YML")"
 

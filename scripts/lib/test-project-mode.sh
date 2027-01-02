@@ -82,6 +82,11 @@ while IFS=$'\t' read -r fn origin envs cfg want; do
 done < "$MODES_TSV"
 [ "$rows" -ge 50 ] || { echo "  FAIL  only $rows rows read from $MODES_TSV"; FAIL=$((FAIL + 1)); }
 
+echo "TEST: a git config that cannot be read is an error, not 'no ticket needed'"
+d=$(make_dir - -) || fixture_fail "unreadable config"
+printf '[himmel\n' > "$d/.git/config"
+check "unreadable git config -> refused" EXIT2 "$(resolve "$d" - required)"
+
 echo "TEST: every origin of fixtures/forge-origins.tsv (none -> local-git inside a work tree)"
 origins=0
 while IFS=$'\t' read -r want url; do
