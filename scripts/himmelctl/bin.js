@@ -924,8 +924,8 @@ function missingWithLine(missing) {
 
 const PROFILE_PRESETS = {
   starter: { vaultMode: 'none', handoverMode: 'inline', alwaysOn: 'no', cadenceIds: [], bridge: 'off' },
-  luna: { vaultMode: 'default-template', handoverMode: 'inline', alwaysOn: 'no', cadenceIds: [], bridge: 'off' },
-  operator: { vaultMode: 'existing', handoverMode: 'external', alwaysOn: 'yes', cadenceIds: ['pipeline', 'qmd'], bridge: 'on' },
+  luna: { vaultMode: 'default-template', handoverMode: 'inline', alwaysOn: 'no', cadenceIds: ['t3-notes'], bridge: 'off' },
+  operator: { vaultMode: 'existing', handoverMode: 'external', alwaysOn: 'yes', cadenceIds: ['pipeline', 'qmd', 't3-notes'], bridge: 'on' },
   custom: { vaultMode: 'none', handoverMode: 'inline', alwaysOn: 'no', cadenceIds: [], bridge: 'off' },
 };
 
@@ -1449,7 +1449,7 @@ async function askQuestions(defaultScope, laneOpts, devOverlay, dryRun, short) {
       try { existingDoc = lunaConfigLib.inspect().doc; } catch (_e) { existingDoc = undefined; }
       vm = await askVm(other, existingDoc && existingDoc.vm);
     }
-    cadences = await askCadences(other, vaultMode, preset.cadenceIds, vm, existingDoc, hideCadenceIds);
+    cadences = await askCadences(other, vaultMode, preset.cadenceIds.filter((id) => id !== 't3-notes' || which('crontab')), vm, existingDoc, hideCadenceIds);
     const declinedIds = Object.keys(cadences).filter((id) => cadences[id] === 'off');
     if (declinedIds.length > 0) {
       const disarmAns = await askEnum(other, `? disarm any existing cadence jobs now for: ${declinedIds.join(', ')} (each unit's own disarm subcommand; consented, --dry-run shows it) [yes|no] (default: no)\n> `, ['yes', 'no'], 'no');
@@ -3662,6 +3662,7 @@ async function cmdUninstallProject(args) {
   const afterRun = (rc) => {
     if (rc !== 0) return;
     const left = stateLib.forgetProject(dir);
+    if (left.length === 0) spawnSync(resolveBash(), [cadenceScriptPath('t3-notes'), 'disarm'], { stdio: 'inherit' });
     console.log(left.length > 0
       ? `himmelctl: himmel is out of ${dir}. It is still in: ${left.join(', ')}`
       : `himmelctl: himmel is out of ${dir}, and no other project is on its list. To take it off this computer too: himmelctl uninstall`);
