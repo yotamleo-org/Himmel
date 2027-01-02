@@ -81,7 +81,7 @@ node ~/himmel/scripts/himmelctl/bin.js install --scope project --dry-run
 node ~/himmel/scripts/himmelctl/bin.js install --scope project
 git switch -c chore/install-himmel
 git add -A
-git commit -m "chore: install himmel #1"
+git commit -m "chore: install himmel"
 git switch main
 git merge --ff-only chore/install-himmel
 ```
@@ -150,7 +150,7 @@ Each change gets a git worktree and a branch of its own, so your main checkout s
 as it is. In the same thread, say:
 
 ```text
-Start a change on the branch feat/try-himmel with scripts/worktree.sh. Add hello.txt there with one line of text and commit it. The ticket reference is #1.
+Start a change on the branch feat/try-himmel with scripts/worktree.sh. Add hello.txt there with one line of text and commit it.
 ```
 
 You should see a new worktree, `.claude/worktrees/feat+try-himmel`, that holds the
@@ -160,8 +160,8 @@ Two rules to know for your own changes:
 
 - The branch is a type and a name: `feat/`, `fix/`, `chore/`, `docs/`,
   `refactor/` or `test/`, then your words.
-- The commit message starts with a type, such as `feat:`, and a ticket reference such as
-  `#1` is in it. You have no tickets? [Switch that rule off](troubleshooting.md#committing).
+- The commit message starts with a type, such as `feat:`. It needs a
+  [ticket only after you chose a ticket system](troubleshooting.md#committing).
 
 **Now the cross-family code review.** A model of another family than the author's
 reads the diff, so it is not the author grading its own work. You start it; it does
@@ -202,7 +202,7 @@ bash scripts/worktree.sh feat/try-himmel
 cd .claude/worktrees/feat+try-himmel
 echo "hello" > hello.txt
 git add hello.txt
-git commit -m "feat: add a greeting #1"
+git commit -m "feat: add a greeting"
 ```
 
 With a remote, push the branch:

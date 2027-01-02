@@ -26,7 +26,8 @@ conventions below keep that working at any team size.
    when a model helped. Claude Code writes that line itself; the `attribution` key in your user-scope
    `~/.claude/settings.json` turns it off.
 
-4. **Check it once:** run the proof of your change and the tests of the piece you touched.
+4. **Check it once:** run the proof of your change and the tests of the piece you touched. Before that, look up your
+   kind of change in [You change this, so look there too](internals/change-playbook.md).
 
 5. **Open the PR** with what the root [`AGENTS.md`](../AGENTS.md) lists under "What you hand in".
 

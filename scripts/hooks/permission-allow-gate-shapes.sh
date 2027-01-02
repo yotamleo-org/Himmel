@@ -52,7 +52,7 @@ own_common="$(git -C "$here" rev-parse --path-format=absolute --git-common-dir 2
 [ "$common" = "$own_common" ] || exit 0
 case "$top" in */.claude/worktrees/*) ;; *) exit 0 ;; esac
 [ "$(cd "$cwd" && pwd -P)" = "$(cd "$top" && pwd -P)" ] || exit 0
-git -C "$cwd" worktree list --porcelain 2>/dev/null | grep -Fxq "worktree $top" || exit 0
+grep -Fxq "worktree $top" < <(git -C "$cwd" worktree list --porcelain 2>/dev/null) || exit 0
 
 default_ref="$(git --git-dir="$own_common" symbolic-ref -q refs/remotes/origin/HEAD 2>/dev/null)" || default_ref="refs/remotes/origin/main"
 shapes="$(git --git-dir="$own_common" show "$default_ref:scripts/hooks/data/gate-shapes.tsv" 2>/dev/null)" || exit 0

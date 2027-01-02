@@ -7,6 +7,7 @@ REPO_ROOT="$(cd "$HERE/../.." && pwd -P)"
 PLUGIN_PROFILES="${T3_PE_PLUGIN_PROFILES:-$REPO_ROOT/scripts/lanes/plugin-profiles.mjs}"
 AGY="${T3_PE_AGY:-$HERE/antigravity-profiles.sh}"
 CODEX="${T3_PE_CODEX:-$REPO_ROOT/scripts/codex/codex-profiles.sh}"
+MCP_STARTS="${T3_PE_MCP_STARTS:-$HERE/mcp-starts.mjs}"
 CODEX_REGISTRY="${T3_PE_CODEX_REGISTRY:-$REPO_ROOT/scripts/codex/codex-profiles.json}"
 QUIET=0
 LANES=codex,antigravity
@@ -32,6 +33,15 @@ first_line() { printf '%s\n' "$1" | grep -v '^$' | tail -n 1; }
 
 out="$(node "$PLUGIN_PROFILES" --validate 2>&1)"; rc=$?
 if [ "$rc" = 0 ]; then pass claude_registry; else fail claude_registry "rc=$rc $(first_line "$out")"; fi
+
+out="$(node "$MCP_STARTS" "${T3CODE_HOME:-$HOME/.t3}/userdata/settings.json" 2>&1)"; rc=$?
+[ "$rc" = 0 ] || fail claude_servers "rc=$rc $(first_line "$out")"
+while read -r state server why; do
+    case "$state" in
+        ok) pass "claude_server_$server" ;;
+        no) fail "claude_server_$server" "$why" ;;
+    esac
+done <<< "$out"
 
 names=""; rc=0
 if chosen antigravity; then names="$(bash "$AGY" --list 2>&1)"; rc=$?; fi

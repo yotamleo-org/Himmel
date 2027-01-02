@@ -27,16 +27,17 @@ You start the review yourself with `/pr-check`, or in your project with
 
 **Before the pull request opens:**
 
-- A finding goes back to the one who wrote the change. It is repaired, and the reader looks again until it answers `none`. <!-- source: .claude/commands/pr-check.md -->
+- A finding goes back to the one who wrote the change. It is repaired, and in your project the reader looks again until it answers `none`. <!-- source: .claude/commands/pr-check.md -->
 - The judge starts after the reader has answered `none`. In Himmel's own repository both start side by side. <!-- source: .claude/commands/pr-check.md, AGENTS.md -->
-- After any edit the reader looks again before the judge does. The review is over when both answer `none` on the same commit. <!-- source: .claude/commands/pr-check.md -->
+- In your project, after any edit the reader looks again before the judge does. The review is over when both answer `none` on the same commit. <!-- source: .claude/commands/pr-check.md -->
+- In Himmel's own repository only the one who found something looks again, and only at the fix. A fix that adds a file or touches a file its finding did not name goes to both once more. <!-- source: AGENTS.md -->
 - A missing answer leaves the review incomplete; it never counts as `none`. <!-- source: .claude/commands/pr-check.md -->
 
 **At the merge, in your project:**
 
 - An open CodeRabbit thread holds a merge that Claude starts, until it is resolved. <!-- source: scripts/hooks/block-unresolved-cr-merge.sh, scripts/lib/review-merge-gate.sh -->
-- The merge gate also reads the reviews that were recorded in your clone. Where there are some, every reviewer with the mode `hard` must pass at the pull request's head. `/pr-check` records nothing there. <!-- source: scripts/lib/review-merge-gate.sh, .claude/commands/pr-check.md -->
-- With no recorded review at all, the gate says so and lets the merge go on. In a clone that is armed for CodeRabbit it holds instead. Then you merge at your Git host, or you set `"review": "no_code_review"`, which leaves the decision to CI. <!-- source: scripts/lib/review-merge-gate.sh, scripts/lib/critics-config.sh -->
+- `/pr-check` ends with a record in your clone: which model was the reader, which was the judge, and the commit for which both answered `none`. The merge gate reads that record. <!-- source: scripts/lib/review-merge-gate.sh, scripts/handover/record-review.sh, .claude/commands/pr-check.md -->
+- With no such record for the newest commit, the gate says so and lets the merge go on. It holds the merge only where your own settings ask for a review ([reviewer modes](../configuration.md#reviewer-modes)). Then you run `/pr-check`, or you merge at your Git host yourself. <!-- source: scripts/lib/review-merge-gate.sh, scripts/lib/critics-config.sh -->
 
 In Himmel's own repository there is no such gate: GitHub merges when its
 required checks are green and every review thread is resolved.

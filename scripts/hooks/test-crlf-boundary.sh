@@ -301,9 +301,6 @@ check_verdict _decide_auto_approve auto-approve-safe-bash ALLOW \
     "$(printf 'echo hello\ncat README.md')" "allow across a benign two-line command"
 
 CADENCE_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
-if command -v cygpath >/dev/null 2>&1; then
-    CADENCE_ROOT="$(cygpath -m "$CADENCE_ROOT")"
-fi
 CADENCE_ENGINE="${CADENCE_ROOT}/marketplace/plugins/obsidian-triage/skills/vault-lint/vault_lint.py"
 # shellcheck disable=SC1003 # '\\' is tr's two-char escape for one backslash
 CADENCE_ENGINE_BS="$(printf '%s' "$CADENCE_ENGINE" | tr '/' '\\')"

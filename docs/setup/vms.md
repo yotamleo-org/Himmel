@@ -265,8 +265,9 @@ directory and list must be yours, no link and not writable by others.
 Without that helper or either list, nothing goes to InstaBox.
 
 An unpublished head can go if the shared policy clears the change. From a
-clean worktree its committed tree is sent; an upload check's pack must also
-match the head and base. A published worktree head is fetched by the machine
+clean worktree only what its committed tree changes on top of the public main is sent,
+without the commits and their messages; the machine fetches the rest from GitHub and
+checks that it has the same tree. An upload check's pack must also match the head and base. A published worktree head is fetched by the machine
 itself. Internal changes (`INTERNAL` in a
 branch name or message) and changes
 that the runner flags as guard code stay off InstaBox. An unpublished change to

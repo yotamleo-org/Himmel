@@ -43,33 +43,24 @@ done
 rm -rf "$lang_dir"
 assert_rc "14008 every check starts with a language" 'C|en_US.UTF-8|unset|' "$lang_seen"
 
+has_no_word_the_guard_refuses() {
+    case "$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')" in
+        *tee* | *dbm* | *bz2* | *eval* | *exec* | *fork* | *gzip* | *lzma* | *mmap* | *vars*) return 1 ;;
+    esac
+}
+has_no_word_the_guard_refuses "${TMPDIR:-}" || unset TMPDIR
 SANDBOX_BASE=${TMPDIR:-/tmp}
-case "$(printf '%s' "$SANDBOX_BASE" | tr '[:upper:]' '[:lower:]')" in
-    *tee*)
-        for _try in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
-            SANDBOX_BASE=$(mktemp -d /tmp/himmel-suite.XXXXXX) || exit 1
-            case "$(printf '%s' "$SANDBOX_BASE" | tr '[:upper:]' '[:lower:]')" in
-                *tee*) rmdir "$SANDBOX_BASE"; SANDBOX_BASE='' ;;
-                *) break ;;
-            esac
-        done
-        [ -n "$SANDBOX_BASE" ] || { echo "FATAL: no TMPDIR clear of 'tee'" >&2; exit 1; }
-        export TMPDIR=$SANDBOX_BASE
-        ;;
-esac
 SANDBOX=''
 for _try in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
     SANDBOX=$(mktemp -d "$SANDBOX_BASE/block-edit-live-settings.XXXXXX") || {
         echo "FATAL: mktemp -d failed" >&2
         exit 1
     }
-    case "$(printf '%s' "$SANDBOX" | tr '[:upper:]' '[:lower:]')" in
-        *tee*) rmdir "$SANDBOX"; SANDBOX='' ;;
-        *) break ;;
-    esac
+    has_no_word_the_guard_refuses "$SANDBOX" && break
+    rmdir "$SANDBOX"; SANDBOX=''
 done
 [ -n "$SANDBOX" ] || {
-    echo "FATAL: no mktemp name clear of 'tee' in 20 draws" >&2
+    echo "FATAL: no mktemp name clear of the guard's words in 20 draws" >&2
     exit 1
 }
 SANDBOX=$(cd -P "$SANDBOX" && pwd -P) || {
@@ -3068,12 +3059,10 @@ ROWS
 SCRATCH=''
 for _try in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
     SCRATCH=$(mktemp -d /tmp/himmel-lsb.XXXXXX) || { echo "FATAL: no /tmp scratch dir" >&2; exit 1; }
-    case "$(printf '%s' "$SCRATCH" | tr '[:upper:]' '[:lower:]')" in
-        *tee*) rmdir "$SCRATCH"; SCRATCH='' ;;
-        *) break ;;
-    esac
+    has_no_word_the_guard_refuses "$SCRATCH" && break
+    rmdir "$SCRATCH"; SCRATCH=''
 done
-[ -n "$SCRATCH" ] || { echo "FATAL: no scratch dir name clear of 'tee' in 20 draws" >&2; exit 1; }
+[ -n "$SCRATCH" ] || { echo "FATAL: no scratch dir name clear of the guard's words in 20 draws" >&2; exit 1; }
 ln -s "$PRIMARY/.claude/settings.json" "$SCRATCH/scratch-link" || { echo "FATAL: ln -s failed" >&2; exit 1; }
 assert_rc "9880 cp onto a /tmp symlink to the live settings denies" 2 \
     "$(bash_rc_of "$NESTED_WT" "cp /tmp/x/a.json $SCRATCH/scratch-link" HOME="$FAKEHOME")"

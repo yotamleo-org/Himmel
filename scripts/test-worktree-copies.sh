@@ -167,6 +167,26 @@ expect "and its borrower still works" git -C "$L/borrows" cat-file -e HEAD:code.
 mv "$L/stopped" "$L/stopped.going"
 run --apply --min-days 0 "$L"
 expect "a clone an older clean-up left aside stays" says "KEEP $L/stopped.going: a clean-up was stopped"
+clone ../last/tmp/beside
+mkdir -p "$L/locked/inner" "$L/empty" "$L/broken/.git"
+chmod 000 "$L/locked" "$L/empty"
+run --apply --min-days 0 "$L"
+expect "a clone stays while a locked folder beside it could borrow its history" test -d "$L/beside/.git"
+expect "and the reason names the locked folder" says "$L/locked/.git"
+expect "a folder with a broken .git stays" says "KEEP $L/broken: "
+expect "and is no failed removal" test "$RC" -eq 0
+chmod 700 "$L/locked"
+mkdir "$T/shut" "$L/viewer"
+ln -s "$T/shut" "$L/viewer/.git"
+chmod 000 "$T/shut"
+run --apply --min-days 0 "$L"
+expect "a clone stays while the .git of a folder beside it is a link to a locked place" test -d "$L/beside/.git"
+chmod 700 "$T/shut"
+rm -r "$L/viewer"
+run --apply --min-days 0 "$L"
+expect "an empty locked folder holds no clone back" gone "$L/beside"
+expect "and stays itself" test -d "$L/empty"
+chmod 700 "$L/empty"
 
 run --apply --min-days 0 "$S"
 expect "it ends well" test "$RC" -eq 0

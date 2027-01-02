@@ -107,7 +107,7 @@ if [ "${#violations[@]}" -gt 0 ]; then
         echo "For agy, prefer the guarded Antigravity T3 thread lane."
         echo "  gemini \"\$prompt\""
         echo "is the preferred form — prefer that when launching from"
-        echo "cron/at/schtasks or any script."
+        echo "cron/at or any script."
         echo ""
         echo "If this call is intentional (billing/quota accepted, or you"
         echo "need stdout for the response), add an opt-in marker on the same"

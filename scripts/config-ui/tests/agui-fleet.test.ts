@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startServer } from "../server";
 import { filterCount, NO_FILTERS } from "../agui-web/src/fleet-model";
-import { CLOUD, customConfig, fleetFixture, FLEET, PRIOR_CHIEF } from "./agui-fleet-fixture";
+import { customConfig, fleetFixture, FLEET, PRIOR_CHIEF } from "./agui-fleet-fixture";
 import { stubKeychain, stubKeyring } from "./keyring-stub";
 
 const STUB = join(import.meta.dir, "stub-himmelctl.js");
@@ -15,9 +15,9 @@ const TOKEN = "t".repeat(64);
 const cleanups: (() => void)[] = [];
 afterEach(() => { while (cleanups.length) cleanups.pop()!(); });
 
-function boot(extra: Record<string, string> = {}, opts: { cloud?: boolean } = {}) {
+function boot(extra: Record<string, string> = {}) {
   const dir = mkdtempSync(join(tmpdir(), "agui-fleet-"));
-  const fx = fleetFixture(dir, opts);
+  const fx = fleetFixture(dir);
   stubKeychain(fx.home);
   const s = startServer({ onIdle: () => {}, port: 0, token: TOKEN, fleetTtlMs: 0, fleetMaxAgeMs: 0, env: { PATH: process.env.PATH, CONFIG_UI_HIMMELCTL: STUB, CONFIG_UI_IDLE_MS: "60000", ...fx.env, ...extra, HOME: fx.home } });
   cleanups.push(() => { s.stop(); rmSync(dir, { recursive: true, force: true }); });
@@ -472,60 +472,6 @@ test("usage: the context percent shown equals context-fill.sh --percent on the s
   expect(r.stdout.trim()).toBe("~4% (est)");
   expect(by[FLEET.worker.name].usage.fill).toBe(Number(/\d+/.exec(r.stdout)![0]));
   expect(by[FLEET.worker.name].usage.resident).toBe(40010);
-});
-
-test("cloud: each recent CLOUD-OK route is a node under its console, from its PR and CLOUD-DONE comment; its shepherd hangs under it", async () => {
-  const { port } = boot({}, { cloud: true });
-  const b = await (await fleet(port)).json();
-  const by = Object.fromEntries(b.sessions.map((s: any) => [s.name, s]));
-  expect(b.sessions.filter((s: any) => s.role === "cloud").map((s: any) => s.name).sort()).toEqual(["cloud-ACME-905", "cloud-ACME-906", "cloud-ACME-907"]);
-  expect(by["cloud-ACME-905"]).toMatchObject({
-    pid: null, run: null, role: "cloud", model: null, ticket: "ACME-905", pr: 1905, state: "idle",
-    parent: FLEET.console.name, predecessor: null, agents: [], usage: null, cloud: { url: CLOUD.url, phase: "done" },
-  });
-  expect(by["cloud-ACME-906"]).toMatchObject({ pr: null, state: "running", parent: FLEET.console.name, cloud: { url: null, phase: "working" } });
-  expect(by["cloud-ACME-907"]).toMatchObject({ pr: 1907, state: "wrapped", cloud: { phase: "merged" } });
-  expect(by[CLOUD.shepherd.name]).toMatchObject({ role: "worker", ticket: "ACME-905", parent: "cloud-ACME-905", cloud: null });
-  expect(by[FLEET.worker.name]).toMatchObject({ parent: FLEET.console.name, cloud: null });
-});
-
-test("a live shepherd whose journal is old remains attached to its cloud session", async () => {
-  const s = boot({}, { cloud: true });
-  const old = (Date.now() - 2 * 60 * 60 * 1000) / 1000;
-  utimesSync(s.journal(CLOUD.shepherd), old, old);
-  const b = await (await fleet(s.port)).json();
-  expect(b.sessions.find((r: any) => r.name === CLOUD.shepherd.name)).toMatchObject({ live: true, parent: "cloud-ACME-905" });
-});
-
-test("cloud: GitHub is read once per cache window, in one batched query naming only the routed tickets", async () => {
-  const s = boot({}, { cloud: true });
-  await fleet(s.port);
-  await fleet(s.port);
-  const calls = readFileSync(s.gh.calls, "utf8").trim().split("\n");
-  expect(calls).toHaveLength(1);
-  expect(calls[0]).toMatch(/^api graphql /);
-  for (const t of ["ACME-905", "ACME-906", "ACME-907"]) expect(calls[0]).toContain(t);
-  for (const t of ["ACME-908", "ACME-909", "ACME-910"]) expect(calls[0]).not.toContain(t);
-});
-
-test("cloud: a failed GitHub read degrades every cloud node to unknown and still serves the fleet", async () => {
-  const s = boot({}, { cloud: true });
-  writeFileSync(s.gh.rc, "1");
-  const r = await fleet(s.port);
-  expect(r.status).toBe(200);
-  const b = await r.json();
-  expect(b.census).toBe("ok");
-  const cloud = b.sessions.filter((x: any) => x.role === "cloud");
-  expect(cloud).toHaveLength(3);
-  for (const c of cloud) expect(c).toMatchObject({ pr: null, state: "unknown", usage: null, cloud: { url: null, phase: "unknown" } });
-  expect(b.sessions.find((x: any) => x.name === CLOUD.shepherd.name).parent).toBe("cloud-ACME-905");
-});
-
-test("cloud: no routed cloud ticket, no GitHub read", async () => {
-  const s = boot();
-  const b = await (await fleet(s.port)).json();
-  expect(b.sessions.some((x: any) => x.role === "cloud")).toBe(false);
-  expect(existsSync(s.gh.calls)).toBe(false);
 });
 
 test("the codex bank row reads CODEX_USAGE_CACHE", async () => {

@@ -1959,8 +1959,9 @@ _ql_sweep_one_root() {
             fi
             continue
         fi
-        local o_raw o_session o_host o_heartbeat hb_epoch age
+        local o_raw o_gen o_session o_host o_heartbeat hb_epoch age
         o_raw=$(cat "$lockdir/owner.json" 2>/dev/null) || o_raw=""
+        o_gen=$(_ql_read_gen "$lockdir")
         o_session=$(_ql_json_field_str "$o_raw" session)
         o_host=$(_ql_json_field_str "$o_raw" host)
         o_heartbeat=$(_ql_json_field_str "$o_raw" heartbeat)
@@ -2001,10 +2002,17 @@ _ql_sweep_one_root() {
                     echo "slug=$slug session=${o_session:-unknown} host=${o_host:-unknown} age=${age}s status=STALE-DEAD reap=failed-log-unwritable$sfx"
                     flagged=1
                 else
-                    _ql_halted_marker "$(_ql_json_field_str "$o_raw" handover)" "$o_session" "status --sweep --reap-dead"
-                    rm -rf "$lockdir" 2>/dev/null
+                    local remove_rc=0 skipped=""
+                    _ql_with_queue_mutation bounded _ql_takeover_remove_if_unchanged "$lockdir" "$o_raw" "$o_gen" "$rtoken" || remove_rc=$?
                     _ql_takeover_claim_release "$rclaim" "$rtoken" || true
-                    if [ -d "$lockdir" ]; then
+                    case "$remove_rc" in
+                        2) skipped="skipped-changed" ;;
+                        4) skipped="skipped-busy" ;;
+                    esac
+                    if [ -n "$skipped" ]; then
+                        echo "slug=$slug session=${o_session:-unknown} host=${o_host:-unknown} age=${age}s status=STALE-DEAD reap=$skipped$sfx"
+                        flagged=1
+                    elif [ "$remove_rc" -ne 0 ]; then
                         printf '%s REAP-FAILED STALE-DEAD session=%s host=%s lock=%s age=%ss (status --sweep --reap-dead, by pid=%s)\n' \
                             "$(_ql_now_iso)" "${o_session:-unknown}" "${o_host:-unknown}" "$lockdir" "$age" "$$" \
                             >> "$qdir/takeovers.log" 2>/dev/null || true
@@ -2015,6 +2023,7 @@ _ql_sweep_one_root() {
                             "$(_ql_now_iso)" "${o_session:-unknown}" "${o_host:-unknown}" "$lockdir" "$age" "$$" \
                             >> "$qdir/takeovers.log" 2>/dev/null || true
                         echo "slug=$slug session=${o_session:-unknown} host=${o_host:-unknown} age=${age}s status=STALE-DEAD reap=released$sfx"
+                        _ql_halted_marker "$(_ql_json_field_str "$o_raw" handover)" "$o_session" "status --sweep --reap-dead"
                     fi
                 fi
             else

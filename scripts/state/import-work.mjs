@@ -148,33 +148,23 @@ export function auditRows(text, audit) {
 const PARTS = { ledger: [ledgerRows, 'ledger:'], needs: [needRows, 'need:'], order: [orderRows, 'order:'] };
 const COUNTED = { 'list:ledger': 'ledger:', 'list:needs': 'need:' };
 
-export function wanted(dir, orderSource) {
-  const rows = [], read = [], failed = [], partial = [], skipped = [];
-  let files;
-  try {
-    files = JSON.parse(fs.readFileSync(path.join(dir, 'work-import.json'), 'utf8'));
-    if (!files || typeof files !== 'object') throw new Error('it holds no lists');
-  } catch (e) { return { rows, read, failed: Object.keys(PARTS).map((name) => `${name}: work-import.json: ${e.message}`), partial, skipped, unlisted: false, damaged: true }; }
-  for (const [name, [rowsOf, prefix]] of Object.entries(PARTS)) {
-    if (!files[name] || (name === 'order' && orderSource && orderSource !== 'file')) continue;
-    try {
-      const file = path.join(dir, files[name]), at = fs.statSync(file).mtime.toISOString(), text = fs.readFileSync(file, 'utf8').replace(/\r\n?/g, '\n'), got = rowsOf(text), seen = new Set();
-      const ranked = name === 'order' && orderSource === 'file' ? parseOrder(text).lines.filter((l) => ['front', 'behind'].includes(l.place)) : null;
-      if (ranked && got.length !== ranked.length) throw new Error('incomplete ranked list');
-      const words = !got.length && name === 'needs' ? allDone(text) : null;
-      if (!got.length && !ranked && words === null) throw new Error('no row was found in it');
-      if (words) skipped.push(`${name}: ${words} ${words === 1 ? 'line that says' : 'lines that say'} there is nothing`);
-      for (const r of got) {
-        while (seen.has(r.src)) r.src += '+';
-        seen.add(r.src);
-      }
-      rows.push(...got, { src: `list:${name}`, type: 'list', state: 'open', data: { text: name, written: at, ...(COUNTED[`list:${name}`] ? { lost: String(got.lost ?? 0) } : {}) } });
-      if (got.bad) partial.push(`${name}: ${got.bad} lines cannot be read`);
-      else read.push(prefix);
-    } catch (e) { failed.push(`${name}: ${e.message}`); }
+function readPartList(dir, fileRel, name, rowsOf, orderSource) {
+  const file = path.join(dir, fileRel), at = fs.statSync(file).mtime.toISOString(), text = fs.readFileSync(file, 'utf8').replace(/\r\n?/g, '\n'), got = rowsOf(text), seen = new Set();
+  const ranked = name === 'order' && orderSource === 'file' ? parseOrder(text).lines.filter((l) => ['front', 'behind'].includes(l.place)) : null;
+  if (ranked && got.length !== ranked.length) throw new Error('incomplete ranked list');
+  const words = !got.length && name === 'needs' ? allDone(text) : null;
+  if (!got.length && !ranked && words === null) throw new Error('no row was found in it');
+  for (const r of got) {
+    while (seen.has(r.src)) r.src += '+';
+    seen.add(r.src);
   }
+  const listRow = { src: `list:${name}`, type: 'list', state: 'open', data: { text: name, written: at, ...(COUNTED[`list:${name}`] ? { lost: String(got.lost ?? 0) } : {}) } };
+  return { got, listRow, words };
+}
+
+function readAuditLists(dir, audits, rows, failed) {
   let whole = true;
-  for (const name of files.audits ?? []) {
+  for (const name of audits) {
     let audit;
     try {
       const file = path.resolve(dir, name);
@@ -185,6 +175,27 @@ export function wanted(dir, orderSource) {
       rows.push(...got, { src: `list:audit:${audit}`, type: 'list', state: 'open', data: { text: `audit:${audit}`, written: at, count: String(got.length) } });
     } catch (e) { failed.push(`${audit ? `audit:${audit}: ` : ''}${name}: ${e.message}`); whole = false; }
   }
+  return whole;
+}
+
+export function wanted(dir, orderSource) {
+  const rows = [], read = [], failed = [], partial = [], skipped = [];
+  let files;
+  try {
+    files = JSON.parse(fs.readFileSync(path.join(dir, 'work-import.json'), 'utf8'));
+    if (!files || typeof files !== 'object') throw new Error('it holds no lists');
+  } catch (e) { return { rows, read, failed: Object.keys(PARTS).map((name) => `${name}: work-import.json: ${e.message}`), partial, skipped, unlisted: false, damaged: true }; }
+  for (const [name, [rowsOf, prefix]] of Object.entries(PARTS)) {
+    if (!files[name] || (name === 'order' && orderSource && orderSource !== 'file')) continue;
+    try {
+      const { got, listRow, words } = readPartList(dir, files[name], name, rowsOf, orderSource);
+      if (words) skipped.push(`${name}: ${words} ${words === 1 ? 'line that says' : 'lines that say'} there is nothing`);
+      rows.push(...got, listRow);
+      if (got.bad) partial.push(`${name}: ${got.bad} lines cannot be read`);
+      else read.push(prefix);
+    } catch (e) { failed.push(`${name}: ${e.message}`); }
+  }
+  const whole = readAuditLists(dir, files.audits ?? [], rows, failed);
   if (whole && files.audits) read.push('piece:', 'list:audit:');
   return { rows, read, failed, partial, skipped, unlisted: !files.audits };
 }

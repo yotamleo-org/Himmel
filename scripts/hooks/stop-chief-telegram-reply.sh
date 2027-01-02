@@ -38,7 +38,7 @@ finish() {
     local sid chief=1 home all
     case "$payload" in
         *[Nn][Ee][Ee][Dd][Ss]' '[Yy][Oo][Uu]*|*'?'*)
-            sid="$(printf '%s' "$payload" | _bounded jq -r '.session_id // "" | tostring' 2>/dev/null)" || sid=""  # swallow-ok: no session id is no chief
+            sid="$(printf '%s' "$payload" | HOME=/dev/null _bounded jq -r '.session_id // "" | tostring' 2>/dev/null)" || sid=""  # swallow-ok: no session id is no chief
             if [ -n "$sid" ] && command -v bun >/dev/null 2>&1; then
                 if [ -n "${NEEDS_YOU_CHIEF_PROBE:-}" ]; then
                     "$NEEDS_YOU_CHIEF_PROBE" "$sid" && chief=0
@@ -49,7 +49,7 @@ finish() {
                 fi
             fi
             if [ "$chief" = 0 ]; then
-                needs_reason="$(printf '%s' "$payload" | _bounded jq -r '.last_assistant_message // ""' 2>/dev/null \
+                needs_reason="$(printf '%s' "$payload" | HOME=/dev/null _bounded jq -r '.last_assistant_message // ""' 2>/dev/null \
                     | _bounded bun "$REPO/scripts/telegram/needs-you.ts" check 2>/dev/null)" || needs_reason=""
             fi
             ;;
@@ -57,11 +57,11 @@ finish() {
     all="$needs_reason${needs_reason:+${reason:+ ALSO: }}$reason"
     [ -n "$all" ] || return 0
     # shellcheck disable=SC2016  # $r belongs to jq
-    jq -cn --arg r "$all" '{decision:"block",reason:$r}' 2>/dev/null
+    HOME=/dev/null jq -cn --arg r "$all" '{decision:"block",reason:$r}' 2>/dev/null
 }
 trap finish EXIT
 
-fields="$(printf '%s' "$payload" | _bounded jq -r '
+fields="$(printf '%s' "$payload" | HOME=/dev/null _bounded jq -r '
     (if ((.last_assistant_message // "") | tostring | contains("Needs you:")) then "1" else "0" end),
     (.transcript_path // "" | tostring)' 2>/dev/null)" || exit 0
 needs_you="${fields%%$'\n'*}"
@@ -127,7 +127,7 @@ records="$(
         tail -c "$WINDOW" "$transcript" 2>/dev/null | tail -n +2
     else
         cat "$transcript" 2>/dev/null
-    fi | _bounded jq -nrR "$JQ_PASS" 2>/dev/null
+    fi | HOME=/dev/null _bounded jq -nrR "$JQ_PASS" 2>/dev/null
 )" || exit 0
 
 OPERATOR_RE='\[telegram from=-?[0-9]+ chat=-?[0-9]+'

@@ -15,7 +15,8 @@ import { waves } from "./status-waves.js";
 import { workflow } from "./status-workflow.js";
 
 const VIEWS = { now: nowView, breakdown, live, waves, workflow };
-const TICK_MS = 10_000, AGAIN_MS = 2_000, READ_LIMIT_MS = 30_000, START_MS = 60_000;
+const SILENT = "The server does not answer.";
+const TICK_MS = 10_000, AGAIN_MS = 2_000, READ_LIMIT_MS = 30_000, PAUSE_MS = 15_000, START_MS = 60_000;
 const today = () => Math.floor(Date.now() / 86_400_000);
 const KEPT = ["v", "view", "t", "sub", "by", "health", "all", "place", "who", "nb", "nf", "np", "nq", "ds", "dq", "dw", "da", ...Object.keys(CLEAR)];
 const LEVEL = ["v", "view", "by", "promise", "group"];
@@ -461,13 +462,24 @@ export function statusPage(page) {
   const refused = (status) => (status === 401 ? (page.token ? `${STALE_LINK}.` : "This tab is not signed in. Open the address that himmelctl ui printed, or log in at /login.")
     : `The status could not be read: the server answered ${status}.`);
 
+  /** A read failed or has no answer yet: what the page shows stays, and it says so. */
+  function lost(why) {
+    const was = failed;
+    failed = why;
+    if (failed === was) redrawAges();
+    else draw();
+    page.onNeeds?.(needsOf());
+  }
+  /** The 30 seconds run from the last answer. After a pause, such as a hidden tab, the read has all of them. */
   async function read(v, gen) {
     let r, next = null;
-    const known = answer && versionOf(answer) === v;
+    const known = answer && versionOf(answer) === v, gap = Date.now() - Date.parse(at.heard ?? "");
+    const silent = gap < PAUSE_MS ? setTimeout(() => { if (gen === reads && host) lost(SILENT); }, READ_LIMIT_MS - gap) : 0;
     try {
       r = await ask(queryOf(v), known && etag ? { "If-None-Match": etag } : {});
       if (r.ok) next = await r.json();
     } catch (_) { r = null; }
+    clearTimeout(silent);
     if (gen !== reads) return;
     if (r?.status === 400 && !known) {
       unknown = `There is no version ${v}. `;
@@ -477,12 +489,7 @@ export function statusPage(page) {
       return;
     }
     const was = failed;
-    if (!r || (!r.ok && r.status !== 304)) {
-      failed = r ? refused(r.status) : "The server does not answer.";
-      if (failed === was) redrawAges();
-      else draw();
-      return page.onNeeds?.(needsOf());
-    }
+    if (!r || (!r.ok && r.status !== 304)) return lost(r ? refused(r.status) : SILENT);
     times(r);
     failed = unknown = "";
     if (r.status === 304) {

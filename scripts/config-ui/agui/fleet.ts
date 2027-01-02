@@ -7,9 +7,9 @@ import { basename, dirname, join } from "node:path";
 import { deserialize, serialize } from "node:v8";
 import { Database } from "bun:sqlite";
 import { openReadOnly } from "../../state/open-readonly.mjs";
+import { isCopied } from "../../usage/copied-calls.mjs";
 import { agentState, initialView, reduceInto, type View } from "../agui-web/src/reducer.ts";
 import type { T3Counts, T3Node, T3Role, T3Tree } from "../agui-web/src/fleet-model.ts";
-import { cloudRoutes, consoleOf, GH_WAIT_MS, readCloudPrs, type CloudPhase, type CloudRoute } from "./fleet-cloud.ts";
 import { createJournalMapper, journalIds, SUITE } from "./journal-mapper.ts";
 import { byTime, sessionFiles, stampLines, type Line } from "./journal-merge.ts";
 import { backendModelOf, codexStartOf, costRowOf, evalRowOf, laneOf, readCodexBank, W, type CodexBank, type CostRow, type EvalRow, type Lane, type LaneFrom } from "./lane.ts";
@@ -40,13 +40,12 @@ function atMost(limit: number) {
 
 export type FleetState = "running" | "idle" | "waiting" | "waiting for GO" | "wrapped" | "unknown";
 export type FleetRow = {
-  run: string | null; pid: number | null; name: string; role: "console" | "worker" | "judge" | "consult" | "interactive" | "cloud"; model: string | null;
+  run: string | null; pid: number | null; name: string; role: "console" | "worker" | "judge" | "consult" | "interactive"; model: string | null;
   ticket: string | null; pr: number | null; state: FleetState;
   activity: { tool: string; summary: string; at: number } | null; lastEventAt: number | null;
   subagents: { total: number; running: number }; failures: number;
   parent: string | null; predecessor: string | null; agents: { name: string; role: string; state: string }[];
   usage: Usage | null;
-  cloud: { url: string | null; phase: CloudPhase } | null;
   runtime: { startedAt: number; endedAt: number | null } | null;
   console: string | null; live: boolean; lock: "held" | "released" | "unknown";
   cadence: string | null;
@@ -66,7 +65,7 @@ export type Usage = {
 };
 export type Fleet = { census: "ok" | "degraded" | "unavailable"; generatedAt: number; sessions: FleetRow[]; processOrphans: ProcessOrphan[] | null; t3Threads: T3Thread[] | null; t3Tree: T3Tree | null; t3Counts: T3Counts | null; banks: { codex: CodexBank | null } };
 type CensusRow = { pid: string; name: string; model: string; doc: string; status: string; autocompact?: string; startedAt?: number | null };
-type Census = { census: Fleet["census"]; sessions: CensusRow[]; cloudRoutes?: string[]; manifests?: string[]; consoleDocs?: string[] };
+type Census = { census: Fleet["census"]; sessions: CensusRow[]; manifests?: string[]; consoleDocs?: string[] };
 
 const SESSION = /^[A-Za-z0-9._+-]{1,160}$/;
 const plain = (s: string | undefined) => (s && SESSION.test(s) ? s : null);
@@ -97,15 +96,18 @@ function tallyAdd(t: Tally, seen: Set<string>, line: string): void {
   const u = r?.type === "assistant" ? r.message?.usage : undefined, id = r?.message?.id;
   if (!u || typeof u !== "object" || typeof id !== "string" || seen.has(id)) return;
   seen.add(id);
-  t.calls++;
-  t.input += count(u.input_tokens); t.output += count(u.output_tokens);
-  t.cacheRead += count(u.cache_read_input_tokens); t.cacheCreate += count(u.cache_creation_input_tokens);
+  if (!isCopied(r)) {
+    t.calls++;
+    t.input += count(u.input_tokens); t.output += count(u.output_tokens);
+    t.cacheRead += count(u.cache_read_input_tokens); t.cacheCreate += count(u.cache_creation_input_tokens);
+  }
   if (r.isSidechain !== true) t.resident = count(u.input_tokens) + count(u.cache_read_input_tokens) + count(u.cache_creation_input_tokens);
 }
+const measured = (t: Tally) => t.calls > 0 || t.resident !== null;
 function tallyOf(lines: string[]): Tally | null {
   const t = emptyTally(), seen = new Set<string>();
   for (const line of lines) tallyAdd(t, seen, line);
-  return t.calls ? t : null;
+  return measured(t) ? t : null;
 }
 
 export type TailState = { ino: number; offset: number; partial: Buffer[]; queue?: Promise<void> };
@@ -970,28 +972,6 @@ async function repoSlugOf(checkout: string, env: Record<string, string | undefin
 }
 const prUrlOf = (slug: string | null, pr: number | null) => (slug && pr !== null ? `https://github.com/${slug}/pull/${pr}` : null);
 
-const CLOUD_STATE: Record<CloudPhase, FleetState> = { working: "running", done: "idle", blocked: "idle", merged: "wrapped", closed: "wrapped", unknown: "unknown" };
-async function cloudRows(logs: string[], env: Record<string, string | undefined>, now: number): Promise<FleetRow[]> {
-  const read: { lines: string[]; bucket: string }[] = [];
-  for (const log of logs) {
-    try { read.push({ lines: (await readFile(log, "utf8")).split("\n"), bucket: dirname(log) }); } catch { }
-  }
-  const routes: CloudRoute[] = cloudRoutes(read, now);
-  if (!routes.length) return [];
-  const prs = await readCloudPrs(routes.map((r) => r.ticket), { gh: env.CONFIG_UI_GH || "gh", env, now, waitMs: GH_WAIT_MS });
-  return Promise.all(routes.map(async (r): Promise<FleetRow> => {
-    const p = prs?.get(r.ticket) ?? { pr: null, phase: "unknown" as const, url: null };
-    return {
-      run: null, pid: null, name: `cloud-${r.ticket}`, role: "cloud", model: null, ticket: r.ticket, pr: p.pr, state: CLOUD_STATE[p.phase],
-      activity: null, lastEventAt: null, subagents: { total: 0, running: 0 }, failures: 0,
-      parent: await consoleOf(r), predecessor: null, agents: [], usage: null, cloud: { url: p.url, phase: p.phase },
-      runtime: p.phase === "merged" || p.phase === "closed" ? null : { startedAt: r.at, endedAt: null },
-      console: await consoleOf(r), live: p.phase !== "merged" && p.phase !== "closed", lock: "unknown", cadence: null, lane: "cloud", laneFrom: null, backendModel: null, cost: null, eval: null,
-      marker: null, lastSeenAt: null, prUrl: null, description: "",
-    };
-  }));
-}
-
 const DESC_TIMEOUT_MS = 10_000;
 const DESC_WAIT_MS = 2_000;
 const DESC_BATCH = 8;
@@ -1274,7 +1254,7 @@ async function foldOnce(journal: string, seam: TailSeam, limit: number, replayLi
     f.view = initialView();
     Object.assign(f.ids, journalIds(), { usage: new Set<string>() });
   } else view = ownCopy(f.view);
-  return { view, tally: f.tally.calls ? { ...f.tally } : null, rounds: [...f.rounds] };
+  return { view, tally: measured(f.tally) ? { ...f.tally } : null, rounds: [...f.rounds] };
 }
 export const resetFolds = (): void => { folds.clear(); logTails.clear(); };
 
@@ -1320,7 +1300,7 @@ export async function readFleet(opts: { script: string; env: Record<string, stri
       }
     } catch { }
   }
-  const orphanListP = startEarly(orphanListOf(opts)), cloudP = startEarly(cloudRows(census.cloudRoutes ?? [], opts.env, opts.now));
+  const orphanListP = startEarly(orphanListOf(opts));
   const archived: [string, string][] = [];
   for (const file of census.consoleDocs ?? []) {
     const name = plain(basename(file, ".md"));
@@ -1337,7 +1317,7 @@ export async function readFleet(opts: { script: string; env: Record<string, stri
         name, role: "console", pid: null, run: null, model: null, ticket: null, pr: null,
         state: wrapped ? "wrapped" : "unknown", activity: null, lastEventAt: null,
         subagents: { total: 0, running: 0 }, failures: 0, ...graphOf("console", doc),
-        agents: [], usage: null, cloud: null, runtime: null, console: name, live: false,
+        agents: [], usage: null, runtime: null, console: name, live: false,
         lock, cadence: null, lane: "native", laneFrom: null, backendModel: null, cost: null, eval: null,
         marker: wrapped ? "WRAPPED" : null, lastSeenAt: s.mtimeMs, prUrl: null, description: "",
       };
@@ -1405,7 +1385,7 @@ export async function readFleet(opts: { script: string; env: Record<string, stri
       ...graph, parent, console: role === "console" ? name : parent, live, lock, cadence: role === "interactive" ? cadenceOf(name, argv) : null,
       lane, laneFrom, backendModel, marker: status || null, lastSeenAt: c.doc && doc ? docAt : null, prUrl: null, description: "",
       agents: subs.map((id) => ({ name: opts.redact(view!.agents[id]?.name ?? id).slice(0, 80), role: view!.agents[id]?.role ?? "subagent", state: agentState(view!, id) })),
-      usage: finish(tally, { autocompact: c.autocompact ?? "", model: c.model, window: launch.CLAUDE_CODE_MAX_CONTEXT_TOKENS, priced: lane === "native" }), cloud: null,
+      usage: finish(tally, { autocompact: c.autocompact ?? "", model: c.model, window: launch.CLAUDE_CODE_MAX_CONTEXT_TOKENS, priced: lane === "native" }),
       cost: tally ? costRowOf({ ...ids, lane, tally, codexStart: codexStartOf(launch), codexNow: null }) : null,
       eval: role === "worker" || role === "judge" ? evalRowOf({ ...ids, lane, rounds, view, doc }) : null,
       runtime: runtimeOf(rec.startedAt ?? c.startedAt, edges.get(c.doc)?.at ?? t0, doc, wrapped, opts.now, docAt),
@@ -1421,13 +1401,8 @@ export async function readFleet(opts: { script: string; env: Record<string, stri
     const text = descOf(f);
     r.description = text === basename(f, ".md") ? text : opts.redact(text);
   }
-  const cloud = await cloudP;
-  for (const r of rows) {
-    const c = r?.role === "worker" && cloud.find((x) => x.ticket === r.ticket);
-    if (r && c && r.console === c.console) r.parent = c.name;
-  }
   for (const journal of folds.keys()) if (!seen.has(journal)) folds.delete(journal);
-  const sessions = [...rows.filter((r): r is FleetRow => r !== null), ...cloud];
+  const sessions = rows.filter((r): r is FleetRow => r !== null);
   const slug = await repoSlugOf(join(dirname(opts.script), "../.."), opts.env);
   for (const r of sessions) { r.prUrl = prUrlOf(slug, r.pr); }
   const t3 = await t3Read(), t3Threads = t3List(t3.read);

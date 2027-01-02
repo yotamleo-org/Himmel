@@ -221,11 +221,10 @@ test("a step without a source is hollow", () => {
 });
 
 test("every step has a label and a meaning, and no live step says that nothing reports it", () => {
-  const tips = CHAIN.tips.steps as unknown as Record<string, [string, string]>;
+  const tips = CHAIN.tips.steps as Record<string, string>;
   for (const s of [...build(world([])).model.stages.flatMap((x) => x.steps), { id: "done/owed", live: true, label: UI.stepLabels["done/owed"] }]) {
-    expect([s.id, typeof s.label, (tips[s.id]?.[1] ?? "").length > 20]).toEqual([s.id, "string", true]);
-    if (s.live) expect(tips[s.id][1]).not.toMatch(/nothing reports|not reported/i);
-    expect(tips[s.id][0]).toBe(s.label);
+    expect([s.id, typeof s.label, (tips[s.id] ?? "").length > 20]).toEqual([s.id, "string", true]);
+    if (s.live) expect(tips[s.id]).not.toMatch(/nothing reports|not reported/i);
   }
 });
 

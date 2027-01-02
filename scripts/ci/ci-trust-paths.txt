@@ -189,3 +189,7 @@
 ^scripts/models/test-supported-models\.sh$
 # The one writer of the record of each worker's current RETASK token: the relay quotes what it derives.
 ^scripts/handover/chief-kit/(test-)?worker-token\.sh$
+# What the station pulse runs by itself for the CodeRabbit looks, and the sender its messages leave by.
+^scripts/observability/station-state-pulse\.sh$
+^scripts/cr/coderabbit-(local|green)\.mjs$
+^scripts/t3/t3-send\.sh$

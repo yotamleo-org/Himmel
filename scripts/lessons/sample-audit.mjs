@@ -135,6 +135,36 @@ See docs/internals/lesson-audit.md for the full runbook.
 `;
 }
 
+function collectEligibleRecords(files, includeAudited) {
+  const eligible = [];
+  for (const f of files) {
+    let extraction;
+    try {
+      extraction = extractRecords(f);
+    } catch (e) {
+      process.stderr.write(`sample-audit sample: cannot read ${f}: ${e.message}\n`);
+      return null;
+    }
+    let idless = 0;
+    let invalid = 0;
+    for (const { record, origin } of extraction.records) {
+      if (!record || typeof record !== 'object' || Array.isArray(record) || !record.id) { idless++; continue; }
+      if (validateRecord(record).length) { invalid++; continue; }
+      if (!ELIGIBLE_STATUSES.includes(record.status)) continue;
+      if (record.audit && !includeAudited) continue;
+      eligible.push({ record, origin });
+    }
+    if (extraction.malformed || idless || invalid) {
+      process.stderr.write(
+        `sample-audit sample: ${f}: skipped ${extraction.malformed} malformed line(s), `
+        + `${idless} id-less record(s), excluded ${invalid} invalid record(s)\n`,
+      );
+    }
+  }
+  eligible.sort(byIdThenFile);
+  return eligible;
+}
+
 function cmdSample(args) {
   const parsed = parseArgs(args, {
     flags: ['include-audited', 'allow-small', 'help'],
@@ -155,32 +185,8 @@ function cmdSample(args) {
     return 2;
   }
 
-  const eligible = [];
-  for (const f of files) {
-    let extraction;
-    try {
-      extraction = extractRecords(f);
-    } catch (e) {
-      process.stderr.write(`sample-audit sample: cannot read ${f}: ${e.message}\n`);
-      return 2;
-    }
-    let idless = 0;
-    let invalid = 0;
-    for (const { record, origin } of extraction.records) {
-      if (!record || typeof record !== 'object' || Array.isArray(record) || !record.id) { idless++; continue; }
-      if (validateRecord(record).length) { invalid++; continue; }
-      if (!ELIGIBLE_STATUSES.includes(record.status)) continue;
-      if (record.audit && !parsed['include-audited']) continue;
-      eligible.push({ record, origin });
-    }
-    if (extraction.malformed || idless || invalid) {
-      process.stderr.write(
-        `sample-audit sample: ${f}: skipped ${extraction.malformed} malformed line(s), `
-        + `${idless} id-less record(s), excluded ${invalid} invalid record(s)\n`,
-      );
-    }
-  }
-  eligible.sort(byIdThenFile);
+  const eligible = collectEligibleRecords(files, parsed['include-audited']);
+  if (!eligible) return 2;
 
   const population = eligible.length;
   if (population < n && !parsed['allow-small']) {
@@ -360,20 +366,7 @@ function readWorksheet(path) {
   return entries;
 }
 
-function cmdApply(args) {
-  const parsed = parseArgs(args, { flags: ['help'], valueFlags: ['verdicts', 'audited-at', 'auditor'] });
-  if (parsed.error) { process.stderr.write(`sample-audit apply: ${parsed.error}\n${usage()}`); return 2; }
-  if (parsed.help) { process.stdout.write(usage()); return 0; }
-  if (!parsed.verdicts) { process.stderr.write(`sample-audit apply: --verdicts <worksheet.jsonl> is required\n${usage()}`); return 2; }
-
-  let entries;
-  try {
-    entries = readWorksheet(parsed.verdicts);
-  } catch (e) {
-    process.stderr.write(`sample-audit apply: cannot read worksheet ${parsed.verdicts}: ${e.message}\n`);
-    return 2;
-  }
-
+function checkWorksheetEntries(entries, defaultAuditor) {
   const seenIds = new Set();
   for (const e of entries) {
     if (!e || !e.id) continue;
@@ -394,100 +387,80 @@ function cmdApply(args) {
     process.stderr.write(`sample-audit apply: invalid verdict(s): ${badVerdict.map((e) => `${e.id}=${e.verdict}`).join(', ')} (expected one of ${AUDIT_VERDICTS.join('|')})\n`);
     return 1;
   }
-  const missingAuditor = entries.filter((e) => !(e.auditor || parsed.auditor));
+  const missingAuditor = entries.filter((e) => !(e.auditor || defaultAuditor));
   if (missingAuditor.length) {
     process.stderr.write(`sample-audit apply: no auditor for: ${missingAuditor.map((e) => e.id).join(', ')} (pass --auditor or set a per-line "auditor" field)\n`);
     return 1;
   }
-  if (!entries.length) { process.stdout.write('sample-audit apply: worksheet is empty, nothing to do\n'); return 0; }
+  return 0;
+}
 
-  const auditedAt = parsed['audited-at'] || nowIso();
-  const byFile = new Map();
-  for (const e of entries) {
-    if (!e.id || !e.origin || !e.origin.file || !e.origin.carrier) {
-      process.stderr.write(`sample-audit apply: worksheet entry missing id/origin: ${JSON.stringify(e)}\n`);
-      return 1;
+function stageFileEdits(file, fileEntries) {
+  let originalText;
+  try {
+    originalText = readText(file);
+  } catch (e) {
+    process.stderr.write(`sample-audit apply: cannot read origin ${file}: ${e.message} (no files were written)\n`);
+    return null;
+  }
+  const present = extractRecordsFromText(file, originalText).records;
+  for (const fe of fileEntries) {
+    const match = present.find((p) => p.record && p.record.id === fe.id && p.origin.carrier === fe.carrier);
+    if (!match) {
+      process.stderr.write(`sample-audit apply: unknown/missing id "${fe.id}" (carrier ${fe.carrier}) at origin ${file} (no files were written)\n`);
+      return null;
     }
-    const auditObj = { audited_at: auditedAt, verdict: e.verdict, auditor: e.auditor || parsed.auditor };
-    const list = byFile.get(e.origin.file) || [];
-    list.push({ id: e.id, claim: e.claim, carrier: e.origin.carrier, auditObj });
-    byFile.set(e.origin.file, list);
+    if ((match.record.claim ?? '') !== (fe.claim ?? '')) {
+      process.stderr.write(`sample-audit apply: origin record does not match sampled record for "${fe.id}" at ${file} — worksheet may point at the wrong file (no files were written)\n`);
+      return null;
+    }
   }
 
-  const staged = [];
   let appliedRecords = 0;
-  for (const [file, fileEntries] of byFile) {
-    let originalText;
-    try {
-      originalText = readText(file);
-    } catch (e) {
-      process.stderr.write(`sample-audit apply: cannot read origin ${file}: ${e.message} (no files were written)\n`);
-      return 1;
+  let lines = splitLinesPreserving(originalText);
+  const fmEntries = fileEntries.filter((e) => e.carrier === 'frontmatter');
+  for (const fe of fmEntries) {
+    const updated = insertAuditIntoFrontmatter(lines, fe.auditObj);
+    if (!updated) {
+      process.stderr.write(`sample-audit apply: could not locate lesson: frontmatter block for "${fe.id}" in ${file} (no files were written)\n`);
+      return null;
     }
-    const present = extractRecordsFromText(file, originalText).records;
-    for (const fe of fileEntries) {
-      const match = present.find((p) => p.record && p.record.id === fe.id && p.origin.carrier === fe.carrier);
-      if (!match) {
-        process.stderr.write(`sample-audit apply: unknown/missing id "${fe.id}" (carrier ${fe.carrier}) at origin ${file} (no files were written)\n`);
-        return 1;
-      }
-      if ((match.record.claim ?? '') !== (fe.claim ?? '')) {
-        process.stderr.write(`sample-audit apply: origin record does not match sampled record for "${fe.id}" at ${file} — worksheet may point at the wrong file (no files were written)\n`);
-        return 1;
-      }
-    }
-
-    let lines = splitLinesPreserving(originalText);
-    const fmEntries = fileEntries.filter((e) => e.carrier === 'frontmatter');
-    for (const fe of fmEntries) {
-      const updated = insertAuditIntoFrontmatter(lines, fe.auditObj);
-      if (!updated) {
-        process.stderr.write(`sample-audit apply: could not locate lesson: frontmatter block for "${fe.id}" in ${file} (no files were written)\n`);
-        return 1;
-      }
-      lines = updated;
-      appliedRecords++;
-    }
-
-    const jsonlEntries = fileEntries.filter((e) => e.carrier === 'jsonl');
-    const bodyEntries = fileEntries.filter((e) => e.carrier === 'body-lessons');
-    if (jsonlEntries.length) {
-      const editsById = new Map(jsonlEntries.map((e) => [e.id, e.auditObj]));
-      const want = editsById.size;
-      applyJsonlLineEditsInRange(lines, editsById, 0, lines.length);
-      if (editsById.size) {
-        process.stderr.write(`sample-audit apply: drain check failed — un-applied id(s) in ${file} (carrier jsonl): ${[...editsById.keys()].join(', ')} (no files were written)\n`);
-        return 1;
-      }
-      appliedRecords += want;
-    }
-    if (bodyEntries.length) {
-      const range = findAuditFenceRange(lines);
-      if (!range) {
-        process.stderr.write(`sample-audit apply: could not locate ## Lessons fenced jsonl block in ${file} (no files were written)\n`);
-        return 1;
-      }
-      const editsById = new Map(bodyEntries.map((e) => [e.id, e.auditObj]));
-      const want = editsById.size;
-      applyJsonlLineEditsInRange(lines, editsById, range.start, range.end);
-      if (editsById.size) {
-        process.stderr.write(`sample-audit apply: drain check failed — un-applied id(s) in ${file} (carrier body-lessons): ${[...editsById.keys()].join(', ')} (no files were written)\n`);
-        return 1;
-      }
-      appliedRecords += want;
-    }
-
-    staged.push({ file, originalText, newText: joinLinesPreserving(lines) });
+    lines = updated;
+    appliedRecords++;
   }
 
-  for (const s of staged) {
-    const invalid = validateFileAtRest(s.file, s.newText);
-    if (invalid) {
-      process.stderr.write(`sample-audit apply: staged validation failed for ${s.file} — no files were written. ${invalid}\n`);
-      return 1;
+  const jsonlEntries = fileEntries.filter((e) => e.carrier === 'jsonl');
+  const bodyEntries = fileEntries.filter((e) => e.carrier === 'body-lessons');
+  if (jsonlEntries.length) {
+    const editsById = new Map(jsonlEntries.map((e) => [e.id, e.auditObj]));
+    const want = editsById.size;
+    applyJsonlLineEditsInRange(lines, editsById, 0, lines.length);
+    if (editsById.size) {
+      process.stderr.write(`sample-audit apply: drain check failed — un-applied id(s) in ${file} (carrier jsonl): ${[...editsById.keys()].join(', ')} (no files were written)\n`);
+      return null;
     }
+    appliedRecords += want;
+  }
+  if (bodyEntries.length) {
+    const range = findAuditFenceRange(lines);
+    if (!range) {
+      process.stderr.write(`sample-audit apply: could not locate ## Lessons fenced jsonl block in ${file} (no files were written)\n`);
+      return null;
+    }
+    const editsById = new Map(bodyEntries.map((e) => [e.id, e.auditObj]));
+    const want = editsById.size;
+    applyJsonlLineEditsInRange(lines, editsById, range.start, range.end);
+    if (editsById.size) {
+      process.stderr.write(`sample-audit apply: drain check failed — un-applied id(s) in ${file} (carrier body-lessons): ${[...editsById.keys()].join(', ')} (no files were written)\n`);
+      return null;
+    }
+    appliedRecords += want;
   }
 
+  return { file, originalText, newText: joinLinesPreserving(lines), appliedRecords };
+}
+
+function commitStagedFiles(staged) {
   const applied = [];
   for (let i = 0; i < staged.length; i++) {
     const { file, originalText, newText } = staged[i];
@@ -516,9 +489,61 @@ function cmdApply(args) {
       }
       process.stderr.write(`sample-audit apply: write failed for ${file}: ${e.message}\n`);
       process.stderr.write(`sample-audit apply: accounting — applied: [${applied.join(', ')}], ${restoreLine}, not-attempted: [${notAttempted.join(', ')}]\n`);
+      return false;
+    }
+  }
+  return true;
+}
+
+function cmdApply(args) {
+  const parsed = parseArgs(args, { flags: ['help'], valueFlags: ['verdicts', 'audited-at', 'auditor'] });
+  if (parsed.error) { process.stderr.write(`sample-audit apply: ${parsed.error}\n${usage()}`); return 2; }
+  if (parsed.help) { process.stdout.write(usage()); return 0; }
+  if (!parsed.verdicts) { process.stderr.write(`sample-audit apply: --verdicts <worksheet.jsonl> is required\n${usage()}`); return 2; }
+
+  let entries;
+  try {
+    entries = readWorksheet(parsed.verdicts);
+  } catch (e) {
+    process.stderr.write(`sample-audit apply: cannot read worksheet ${parsed.verdicts}: ${e.message}\n`);
+    return 2;
+  }
+
+  const checkCode = checkWorksheetEntries(entries, parsed.auditor);
+  if (checkCode) return checkCode;
+  if (!entries.length) { process.stdout.write('sample-audit apply: worksheet is empty, nothing to do\n'); return 0; }
+
+  const auditedAt = parsed['audited-at'] || nowIso();
+  const byFile = new Map();
+  for (const e of entries) {
+    if (!e.id || !e.origin || !e.origin.file || !e.origin.carrier) {
+      process.stderr.write(`sample-audit apply: worksheet entry missing id/origin: ${JSON.stringify(e)}\n`);
+      return 1;
+    }
+    const auditObj = { audited_at: auditedAt, verdict: e.verdict, auditor: e.auditor || parsed.auditor };
+    const list = byFile.get(e.origin.file) || [];
+    list.push({ id: e.id, claim: e.claim, carrier: e.origin.carrier, auditObj });
+    byFile.set(e.origin.file, list);
+  }
+
+  const staged = [];
+  let appliedRecords = 0;
+  for (const [file, fileEntries] of byFile) {
+    const result = stageFileEdits(file, fileEntries);
+    if (!result) return 1;
+    appliedRecords += result.appliedRecords;
+    staged.push(result);
+  }
+
+  for (const s of staged) {
+    const invalid = validateFileAtRest(s.file, s.newText);
+    if (invalid) {
+      process.stderr.write(`sample-audit apply: staged validation failed for ${s.file} — no files were written. ${invalid}\n`);
       return 1;
     }
   }
+
+  if (!commitStagedFiles(staged)) return 1;
 
   process.stdout.write(`sample-audit apply: wrote audit blocks for ${appliedRecords} record(s) across ${staged.length} file(s)\n`);
   return 0;

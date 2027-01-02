@@ -13,10 +13,10 @@ import { needsOf, workOf } from "./status-work";
 import { alertsOf } from "./status-alerts";
 import { offTrackBlockersOf } from "./status-blockers";
 import { stageOf, waitOf } from "../state/order-tables.mjs";
-import type { Base, Closed, MainCi, MergedPr, Note, Order, OrderPlace, OrderState, OtherLive, Outside, Pr, PrChecks, PrHold, ReviewFinding, Session, Src, SrcId, StatusModel, StepId, Ticket, TicketMore, TrackerKind } from "./status-types";
+import type { Base, Closed, GateRuns, MainCi, MergedPr, Note, Order, OrderPlace, OrderState, OtherLive, Outside, Pr, PrChecks, PrHold, ReviewFinding, Session, Src, SrcId, StatusModel, StepId, Ticket, TicketMore, TrackerKind } from "./status-types";
 import type { Read, Waits } from "./status-waits";
 import { branchesOf } from "./status-branches";
-import type { BranchRow } from "./status-db";
+import type { BranchRow, GateAnswer } from "./status-db";
 import { holdMatch, parkedMap, pullRowFor, pullRowsOf, pullStepOf, recordLines, resolveHead, wayOf } from "./status-way";
 
 export type Issue = {
@@ -62,7 +62,7 @@ export type Facts = {
 export class UnknownVersion extends Error {}
 export const NO_VERSION = "none";
 
-const LABELS = UI.stepLabels as Record<string, string>;
+const LABELS = UI.stepLabels as Record<string, string>, OTHER = UI.otherLabels as Record<string, string>;
 const uiStep = (internal: string) => UI.steps.find((s) => s.internal === internal)?.ui ?? internal;
 type Row = [stage: keyof typeof UI.stageLabels, steps: [name: string, live: boolean][]];
 const STAGES: Row[] = [
@@ -408,6 +408,15 @@ function findingsOf(f: Facts, prs: Pr[], tickets: Ticket[], plain: (s: string) =
   return out;
 }
 
+function gateRunsOf(answers: GateAnswer[], slug: string | null): Record<string, GateRuns> {
+  const own = answers.filter((a) => slug && a.repo.toLowerCase() === slug.toLowerCase()), out: Record<string, GateRuns> = {};
+  for (const gate of new Set(own.map((a) => a.gate))) {
+    const of = own.filter((a) => a.gate === gate), took = of.map((a) => a.seconds).sort((a, b) => a - b), at = (share: number) => took[Math.ceil(took.length * share) - 1];
+    out[gate] = { runs: of.length, failed: of.filter((a) => a.failed).length, middle: at(0.5), within: at(0.9) };
+  }
+  return out;
+}
+
 export function buildStatus(f: Facts, version: string | null, now: number): { model: StatusModel; closed: { tag: string; tickets: Closed[] } } {
   const issues = f.jira?.issues ?? new Map<string, Issue>(), list = f.jira?.versions ?? [], db = f.db;
   const versionFor = (i: Issue) => (i.fv.length ? versionOf(i, list) : NO_VERSION);
@@ -609,7 +618,7 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
     "agent/blocked": missed(f.waits?.blocked), "todo/proof": missed(f.waits?.proofs),
     "todo/sign": !f.questions || !f.specsRead || name !== f.jira?.current, "todo/decide": !f.owed || f.sources.owed.state === "error",
   };
-  const gates = CHAIN.tips.gates as unknown as Record<string, [string, string]>;
+  const gates = CHAIN.tips.gates as Record<string, string>;
   const tag = createHash("sha256").update(JSON.stringify(closed)).digest("hex").slice(0, 16);
   const outsideSessions = [...sessions].filter(([k]) => !shown.has(k)).flatMap(([, s]) => s.filter((x) => x.kind !== "chief"));
   const isMerged = (key: string) => { const i = issues.get(key); return f.jira ? !!i && bucketOf(i) === "done" : isClosed.has(key); };
@@ -650,9 +659,10 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
     versions: f.jira ? [...totals].map(([v, t]) => ({ name: v, released: released(v), total: t.total, done: t.done })) : [],
     ...(f.tracker && f.tracker !== "jira" ? { tracker: f.tracker } : {}),
     sources: f.sources,
-    stages: STAGES.map(([id, steps]) => ({ id, label: UI.stageLabels[id], gate: gates[id][0], gateWhy: gates[id][1],
+    owedLabel: LABELS["done/owed"],
+    stages: STAGES.map(([id, steps]) => ({ id, label: UI.stageLabels[id], gate: OTHER[`gate/${id}`], gateWhy: gates[id],
       ...(unreadStages.has(id) ? { unread: true as const } : {}),
-      steps: steps.map(([s, live]) => ({ id: `${id}/${s}` as StepId, label: reading && `${id}/${s}` === "checks/unknown" ? "CI still being read" : LABELS[`${id}/${s}`], live, count: live && !unreadStages.has(id) && (n(`${id}/${s}`) || !blind[`${id}/${s}`]) ? n(`${id}/${s}`) : null })) })),
+      steps: steps.map(([s, live]) => ({ id: `${id}/${s}` as StepId, label: reading && `${id}/${s}` === "checks/unknown" ? OTHER["reading/checks"] : LABELS[`${id}/${s}`], live, count: live && !unreadStages.has(id) && (n(`${id}/${s}`) || !blind[`${id}/${s}`]) ? n(`${id}/${s}`) : null })) })),
     counts: {
       total: all.length - dropped, done: n("done/merged"), dropped, open: tickets.length,
       remainder: tickets.filter((t) => isRemainder(t.labels)).length, residual: tickets.filter((t) => isResidual(t.labels)).length,
@@ -664,6 +674,7 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
     reviewFindings: findingsOf(f, openPullRequests ?? prs, tickets, plain),
     mainCi: f.mainCi === undefined ? { running: [], red: [] } : f.mainCi,
     prChecks: f.prChecks ?? null,
+    gateRuns: gateRunsOf(f.db?.gates ?? [], f.slug),
     ...(f.jira ? { otherLive } : {}),
     shipped: shippedOf(f, now),
     way: db || f.github ? wayOf(db, prs, (key) => issues.get(key)?.title ?? null, { slug: f.slug, github: f.github, ghFresh: f.sources.github.state === "ok", ghAt: f.sources.github.at, merged: mergedPrs, plain }) : null,

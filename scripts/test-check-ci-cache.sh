@@ -206,7 +206,7 @@ new_case
 echo 1000000090 > "$CASE_DIR/rl_reset"; echo 100 > "$CASE_DIR/rl_gql"
 cic_init "" ; cic_get 60 2>"$CASE_DIR/err"; rc=$?
 if [ "$rc" -eq 1 ] && [ ! -s "$CASE_DIR/sleeps.log" ]; then pass '4c low GraphQL plus unreadable REST fails closed without sleep'; else fail '4c budget rotation' "rc=$rc sleeps=$(sleeps)"; fi
-if printf '%s' "$CIC_ERR" | grep -q 'alternate API budget unavailable'; then pass '4d unavailable alternate budget is named'; else fail '4d diagnostic' "$CIC_ERR"; fi
+if grep -q 'alternate API budget unavailable' <<< "$CIC_ERR"; then pass '4d unavailable alternate budget is named'; else fail '4d diagnostic' "$CIC_ERR"; fi
 new_case
 echo 300 > "$CASE_DIR/rl_gql"
 cic_init "" ; cic_get 60 2>/dev/null
@@ -344,7 +344,7 @@ else
     new_case
     echo 1000000090 > "$CASE_DIR/rl_reset"; echo 4321 > "$CASE_DIR/rl_core"
     out=$(bash "$BUDGET" 2>&1); rc=$?
-    if [ "$rc" -eq 0 ] && printf '%s' "$out" | grep -Eq '^gh-api: remaining=4321/5000 reset=[0-9]{2}:[0-9]{2}Z'; then pass "9 prints gh-api: remaining=R/5000 reset=HH:MMZ ($out)"; else fail "9 line" "rc=$rc out=$out"; fi
+    if [ "$rc" -eq 0 ] && grep -Eq '^gh-api: remaining=4321/5000 reset=[0-9]{2}:[0-9]{2}Z' <<< "$out"; then pass "9 prints gh-api: remaining=R/5000 reset=HH:MMZ ($out)"; else fail "9 line" "rc=$rc out=$out"; fi
     if [ "$(grep -vc 'rate_limit' "$CASE_DIR/calls.log")" -eq 0 ]; then pass "9b read-only: only the free rate_limit endpoint is called"; else fail "9b calls" "$(cat "$CASE_DIR/calls.log")"; fi
 fi
 

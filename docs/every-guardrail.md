@@ -131,7 +131,7 @@ Your history stays readable, and each change can be found again.
 - **Example:** The commit text says "fixed stuff". It is refused, and the right form is shown.
 - **When it stops you:** Write the text as type and subject, for example "fix: the login page loads again". The message says `commit message must be a conventional commit`.
 - **Without it:** The history fills with texts that say nothing.
-- **Not covered:** Himmel's own git hooks ask for a ticket number by default. TICKET_ID_REQUIRED=0 turns that off, and so does TRACKER=none unless you require a number yourself. Where only the project pack runs, a number is asked for only if you switched that on. If your project has its own .pre-commit-config.yaml, only that list runs, so this check has to stand in it.
+- **Not covered:** Himmel's own git hooks ask for a ticket number once you chose a ticket system. TICKET_ID_REQUIRED=0 turns that off, and so does TRACKER=none unless you require a number yourself. Where only the project pack runs, a number is asked for only if you switched that on. If your project has its own .pre-commit-config.yaml, only that list runs, so this check has to stand in it.
 - **Runs:** on a commit
 - **Agents:** Claude yes, Codex yes, Gemini yes, Grok yes
 - **For a new user:** on. It has no switch of its own.

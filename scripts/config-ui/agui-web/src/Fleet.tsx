@@ -6,11 +6,11 @@ import { pageHref, STALE_LINK } from "../../public/nav.js";
 import { FLEET_URL } from "./stream";
 import { startPoll } from "./poll";
 import { FleetFilterBar } from "./FleetMenu";
-import { activeBoardName, boardChiefOf, chainKey, chiefCounts, cloudPhase, consoleHash, fleetSections, rowHref, runHash, shortName, t3Board, t3Visible, type Filters, type ProcessOrphan, type Row, type T3Counts, type T3Group, type T3Node, type T3Roll, type T3Thread, type T3Tree } from "./fleet-model";
+import { activeBoardName, boardChiefOf, chainKey, chiefCounts, consoleHash, fleetSections, rowHref, runHash, shortName, t3Board, t3Visible, type Filters, type ProcessOrphan, type Row, type T3Counts, type T3Group, type T3Node, type T3Roll, type T3Thread, type T3Tree } from "./fleet-model";
 import { BoardContext, cardOf, DrawerView, IncomingQueue, Legend, SectionsStrip, StageDots, StateChip, Swatch, Trends, useBoard, useBoardCtx, useDrawerKeys, useRollup, type BoardCtx, type Panel } from "./Board";
 import { joinBoard, needsShown, openAt, parseView, viewHash, type Drawer, type Stage } from "./board-model";
 import { EMPTY_FILTERS, FILTER_KEY, readFilters, type ViewFilters } from "./fleet-filters";
-export { rowHref, orphanReason, visibleRows, consoleGroups, type Row } from "./fleet-model";
+export { rowHref, orphanReason, consoleGroups, type Row } from "./fleet-model";
 type Node = { row: Row; kids: Node[] };
 
 function forest(rows: Row[]): Node[] {
@@ -146,7 +146,7 @@ export function FleetPage({ token, state, console: selected = null }: { token: s
           {counts.orphaned > 0 ? <Jump to="orphans" className="fleet-orphan-count">{`${counts.orphaned} orphaned`}</Jump> : "0 orphaned"}
           {" · "}<Jump to="finished">{`${counts.finished} finished`}</Jump>
           {filtering(filters) && ` · showing ${counts.shown} of ${counts.total} (filters on)`}
-          {` · updated ${ago(now - readAt)}`}
+          {` · updated ${ago(now - readAt)}${heard && !error ? ` · the server answered ${ago(now - heard)}` : ""}`}
         </span>}
       </header>
       <main className="fleet" aria-label="Fleet">
@@ -233,11 +233,10 @@ function ChiefCounts({ counts }: { counts: ReturnType<typeof chiefCounts> }) {
 function ConsoleGroup({ group, all, hops, token, now, counts, selected }: { group: ReturnType<typeof fleetSections>["running"][number]; all: Row[]; hops: Record<string, Row[]>; token: string; now: number; counts: ReturnType<typeof chiefCounts> | null; selected: string | null }) {
   const name = group.console?.name ?? "Other sessions";
   const [open, setOpen] = useOpen(`console:${name}`, true);
-  const cloud = group.rows.filter((r) => r.role === "cloud").length;
   const kids = forest(group.rows);
   return (
     <details className="fleet-chief" open={open} onToggle={(e) => setOpen(e.currentTarget.open)} aria-label={name}>
-      <summary><h2>{name}</h2><span className="fleet-count">{[plural(group.rows.length - cloud, "session"), cloud > 0 && `${cloud} cloud`].filter(Boolean).join(" · ")}</span>
+      <summary><h2>{name}</h2><span className="fleet-count">{plural(group.rows.length, "session")}</span>
         {group.console && counts && <>
           <ChiefCounts counts={counts} />
           <a className="chief-page" href={consoleHash(token, group.console.name)} aria-current={selected === group.console.name ? "page" : undefined} onClick={(e) => e.stopPropagation()}>chief page</a>
@@ -268,7 +267,7 @@ function FleetNode({ node, live, hops, token, now }: { node: Node; live: Row[]; 
 function NameLink({ row, token, className = "" }: { row: Row; token: string; className?: string }) {
   const href = rowHref(token, row);
   const name = <span className="fleet-name" title={row.name}>{shortName(row.name)}</span>;
-  return href ? <a className={`fleet-head ${className}`} href={href} {...(row.run ? {} : { target: "_blank", rel: "noreferrer" })}>{name}</a> : <span className={`fleet-head ${className}`}>{name}</span>;
+  return href ? <a className={`fleet-head ${className}`} href={href}>{name}</a> : <span className={`fleet-head ${className}`}>{name}</span>;
 }
 
 function Attention({ label, items, needs, token, now }: { label: string; items: ReturnType<typeof fleetSections>["attention"]["chief"]; needs: ReturnType<typeof joinBoard>; token: string; now: number }) {
@@ -283,7 +282,7 @@ function Attention({ label, items, needs, token, now }: { label: string; items: 
     {items.map((a) => {
       const at = a.row.activity?.at;
       return <li key={a.row.name} className="fleet-attn">
-        <span className={`fleet-why${a.why === "BLOCKED" || a.why.startsWith("CLOUD-BLOCKED") ? " fail" : ""}`}>{a.why}</span>
+        <span className={`fleet-why${a.why === "BLOCKED" ? " fail" : ""}`}>{a.why}</span>
         {" · "}<NameLink row={a.row} token={token} />
         {a.row.ticket && !shortName(a.row.name).includes(a.row.ticket) && ` · ${a.row.ticket}`}
         {a.row.console && a.row.console !== a.row.name && ` · ${shortName(a.row.console)}`}
@@ -452,7 +451,7 @@ function Finished({ entries, token, now }: { entries: ReturnType<typeof fleetSec
   return <>
     <ul className="fleet-rows fleet-finished" aria-label="Finished sessions">{shown.map(({ row: r, hops }) => {
       const end = r.runtime?.endedAt ?? r.lastSeenAt ?? null;
-      const how = r.cloud ? PHASE[r.cloud.phase] : r.state === "wrapped" ? "wrapped" : r.lock === "released" ? "ended · lock released" : "ended";
+      const how = r.state === "wrapped" ? "wrapped" : r.lock === "released" ? "ended · lock released" : "ended";
       return <li key={r.name} className={`fleet-row finished ${CLS[r.state]}`} id={rowId(r.name)} tabIndex={-1}>
         <span className="fleet-who">
           <NameLink row={r} token={token} />
@@ -506,11 +505,6 @@ function usageText(u: NonNullable<Row["usage"]>): string {
   return `${fill} · ${u.calls} call${u.calls === 1 ? "" : "s"} · in ${k(u.input)} · out ${k(u.output)} · cache read ${k(u.cacheRead)} · cache write ${k(u.cacheCreate)} · cost-eq ${u.costEq === null ? "not priced" : k(u.costEq)}`;
 }
 
-const PHASE: Record<NonNullable<Row["cloud"]>["phase"], string> = {
-  working: "no CLOUD-DONE yet", done: "CLOUD-DONE, shepherd's turn", blocked: "CLOUD-BLOCKED: a question on the PR",
-  merged: "PR merged", closed: "PR closed", unknown: "GitHub status unknown (read failed or throttled)",
-};
-
 const descriptionOf = (row: Row) => (row as Row & { description?: string }).description?.trim() ?? "";
 
 function FleetRow({ row, live, hops, token, now }: { row: Row; live: Row[]; hops: Row[]; token: string; now: number }) {
@@ -518,12 +512,12 @@ function FleetRow({ row, live, hops, token, now }: { row: Row; live: Row[]; hops
   const failed = row.agents.filter((a) => a.state === "failed").length;
   const runtime = row.runtime ? `runtime ${Math.floor(Math.max(0, (row.runtime.endedAt ?? now) - row.runtime.startedAt) / 60000)}m${row.runtime.endedAt !== null ? " (ended)" : ""}` : "runtime not measured";
   const successors = live.filter((x) => x.predecessor === row.name);
-  const state = row.cloud ? cloudPhase(row, live) : row.marker && LOUD.has(row.marker) ? `${row.state} · ${row.marker}` : row.state;
-  const cls = row.marker === "BLOCKED" || row.cloud?.phase === "blocked" ? "blocked" : CLS[row.state];
+  const state = row.marker && LOUD.has(row.marker) ? `${row.state} · ${row.marker}` : row.state;
+  const cls = row.marker === "BLOCKED" ? "blocked" : CLS[row.state];
   const href = rowHref(token, row);
   const bctx = useBoardCtx(), card = cardOf(bctx, row.name);
   const desc = descriptionOf(row);
-  const actText = row.cloud ? PHASE[row.cloud.phase] : row.activity ? `${row.activity.tool} · ${row.activity.summary}` : "no activity yet";
+  const actText = row.activity ? `${row.activity.tool} · ${row.activity.summary}` : "no activity yet";
   return (
     <div className={`fleet-row ${cls}${open ? " open" : ""}`} id={rowId(row.name)} tabIndex={-1}>
       <div className="fleet-line">
@@ -549,21 +543,16 @@ function FleetRow({ row, live, hops, token, now }: { row: Row; live: Row[]; hops
       {open && <div className="fleet-detail">
         <div className="fleet-detail-head">
           <span className="fleet-role">{[roleLabel(row.role), row.model, row.lane && `${row.lane} usage budget`].filter(Boolean).join(" · ")}</span>
-          {href && <a className="fleet-runlink" href={href} {...(row.run ? {} : { target: "_blank", rel: "noreferrer" })}>{row.run ? "open run page →" : "open cloud session →"}</a>}
+          {href && <a className="fleet-runlink" href={href}>open run page →</a>}
         </div>
         <div className="fleet-status">
-          {row.cloud ? (
-            <span className="fleet-activity fleet-cloud-phase">
-              {[row.pr !== null && `PR ${row.pr}`, PHASE[row.cloud.phase]].filter(Boolean).join(" · ")}
-              {row.cloud.url && <>{" · "}<a className="fleet-cloud" href={row.cloud.url} target="_blank" rel="noreferrer">cloud session</a></>}
-            </span>
-          ) : <span className="fleet-activity">
+          <span className="fleet-activity">
             {row.activity ? <><b>{row.activity.tool}</b> {row.activity.summary} <span className="fleet-age">{ago(now - row.activity.at)}</span></> : "no activity yet"}
-          </span>}
+          </span>
           <span className="fleet-meta">
             {runtime}
-            {!row.cloud && <>{" · "}{row.pr !== null ? <PrLink row={row} /> : "no PR"}</>}
-            {!row.cloud && ` · ${row.subagents.total === 0 ? "no subagents" : `${row.subagents.running} of ${row.subagents.total} subagents running`}`}
+            {" · "}{row.pr !== null ? <PrLink row={row} /> : "no PR"}
+            {` · ${row.subagents.total === 0 ? "no subagents" : `${row.subagents.running} of ${row.subagents.total} subagents running`}`}
             {failed > 0 && <span className="fleet-fails">{` · ${failed} failed`}</span>}
             {row.failures > 0 && ` · ${plural(row.failures, "tool error")}`}
           </span>
@@ -576,7 +565,7 @@ function FleetRow({ row, live, hops, token, now }: { row: Row; live: Row[]; hops
           </span>}
           {row.usage?.fill != null
             ? <span className="fleet-context">{`context ${row.usage.fill}% of ${k(row.usage.ceiling)}`}<Meter fill={row.usage.fill} /></span>
-            : <span className="fleet-context">{row.cloud ? "tokens not measured (cloud)" : row.usage ? "context unknown (no trusted window)" : "context not measured"}</span>}
+            : <span className="fleet-context">{row.usage ? "context unknown (no trusted window)" : "context not measured"}</span>}
           {row.role === "worker" && <a className="fleet-link" href={pageHref({ here: "agui", token, id: "health" })}>workers and usage budget on Health</a>}
           <details className="fleet-more">
             <summary>{[row.agents.length > 0 && plural(row.agents.length, "subagent"), "usage"].filter(Boolean).join(" · ")}</summary>
@@ -586,7 +575,7 @@ function FleetRow({ row, live, hops, token, now }: { row: Row; live: Row[]; hops
                 {row.agents.length > 8 && <span className="fleet-agent">{`+${row.agents.length - 8} more`}</span>}
               </span>
             )}
-            <span className="fleet-usage">{row.usage ? usageText(row.usage) : row.cloud ? "tokens not measured: a cloud session keeps no local journal and no source exposes its usage" : "tokens not measured: no usage records in its journal"}</span>
+            <span className="fleet-usage">{row.usage ? usageText(row.usage) : "tokens not measured: no usage records in its journal"}</span>
           </details>
         </div>
         {hops.length > 0 && <div className="fleet-hops">{"previous hops: "}{hops.map((h, i) => <span key={h.name}>{i > 0 && " · "}<HopLink row={h} token={token} />{h.runtime?.endedAt ? ` (ended ${ago(now - h.runtime.endedAt)})` : ""}</span>)}</div>}

@@ -215,6 +215,7 @@ Every message the harness sends to Telegram carries a kind, and `scripts/telegra
 | `cadence:ledger-drift` | monitor | `scripts/handover/chief-kit/ci-cadence.sh` | The ledger-drift scheduled worker reported a failure. |
 | `cadence:daily-suites` | monitor | `scripts/ci/daily-suites.sh` | A suite of the daily run is red or gave no result. |
 | `cadence:daily-suites-missed` | monitor | `scripts/ci/daily-suites.sh` | A day passed without a result for a suite of the daily run. |
+| `cadence:coderabbit-look` | monitor | `scripts/observability/station-state-pulse.sh` | Finished changes waited and CodeRabbit looked at none for a day, or its pass broke. |
 | `cadence:station-pulse` | monitor | `scripts/observability/station-state-pulse.sh` | The station state pulse reported a failure. |
 | `cadence:state-ledger` | monitor | `scripts/state/state-ledger.sh` | The hourly state database backup or export reported a failure. |
 | `cadence:vault-stall` | monitor | `scripts/luna/vault-stall-cadence.sh` | The vault-stall scheduled worker reported a failure. |

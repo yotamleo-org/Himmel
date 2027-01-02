@@ -71,6 +71,7 @@ if [ "$(_cb_git "$_cb_dir" config --local --type=bool --get core.bare)" = true ]
 fi
 
 set -euo pipefail
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "check-update-available.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 
 trap 'exit 0' ERR
 

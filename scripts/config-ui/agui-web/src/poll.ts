@@ -1,5 +1,6 @@
 export const HEARTBEAT_URL = "/api/mode";
-const FAST_MS = 5_000, SLOW_MS = 30_000, HIDDEN_MS = 60_000, IDLE_AFTER_MS = 5 * 60_000, READ_LIMIT_MS = 30_000;
+const FAST_MS = 5_000, SLOW_MS = 30_000, HIDDEN_MS = 60_000, IDLE_AFTER_MS = 5 * 60_000, READ_LIMIT_MS = 30_000, PAUSE_MS = 15_000;
+const SILENT = "the server does not answer";
 
 export type PollEnv = {
   fetch: (url: string, init: RequestInit) => Promise<Response>;
@@ -28,7 +29,7 @@ const browser = (): PollEnv => ({
 export function startPoll<T>(o: {
   url: string; token: string; onData: (data: T, asOf?: number) => void; onFresh: (asOf?: number) => void; onError: (message: string) => void; describe: (status: number) => string;
 }, env: PollEnv = browser()): () => void {
-  let live = true, busy = false, etag: string | null = null, timer: unknown, used = env.now();
+  let live = true, busy = false, etag: string | null = null, timer: unknown, silent: unknown, heard: number | null = null, used = env.now();
   const idle = () => !env.focused() || env.now() - used >= IDLE_AFTER_MS;
   const arm = () => {
     env.clearTimeout(timer);
@@ -42,6 +43,8 @@ export function startPoll<T>(o: {
     try {
       if (env.hidden()) await env.fetch(HEARTBEAT_URL, { headers, cache: "no-store", signal });
       else {
+        const gap = heard === null ? Infinity : env.now() - heard;
+        if (gap < PAUSE_MS) silent = env.setTimeout(() => { if (live) o.onError(SILENT); }, READ_LIMIT_MS - gap);
         const r = await env.fetch(o.url, { headers: etag ? { ...headers, "If-None-Match": etag } : headers, cache: "no-store", signal });
         const age = r.headers.get("x-himmel-age-ms"), asOf = age === null ? undefined : env.now() - Number(age);
         if (r.status === 304) { if (live) o.onFresh(asOf); }
@@ -51,8 +54,10 @@ export function startPoll<T>(o: {
           if (live) o.onData(data, asOf);
           etag = r.headers.get("etag");
         }
+        heard = env.now();
       }
-    } catch (e) { etag = null; if (live) o.onError(String((e as Error).message ?? e)); }
+    } catch (e) { etag = null; if (live) o.onError((e as Error).name === "TimeoutError" ? SILENT : String((e as Error).message ?? e)); }
+    env.clearTimeout(silent);
     busy = false;
     arm();
   };
@@ -65,5 +70,5 @@ export function startPoll<T>(o: {
   const use = () => { const was = idle(); used = env.now(); if (was) wake(); };
   const off = [env.on("visibilitychange", wake), env.on("focus", wake), env.on("blur", rest), env.on("pointerdown", use), env.on("keydown", use)];
   void tick();
-  return () => { live = false; env.clearTimeout(timer); for (const f of off) f(); };
+  return () => { live = false; env.clearTimeout(timer); env.clearTimeout(silent); for (const f of off) f(); };
 }

@@ -215,7 +215,7 @@ git -C "$fx" checkout -q -b runner "$fx_base" && printf '# edit\n' >> "$fx/scrip
 fx_list() {
   fx_out=$(cd "$fx" && git checkout -q "$1" && env SUITE_TIER_MODE="$2" SUITE_IMPACTED_FROM_BASE="${3-$fx_base}" bash scripts/ci/run-shell-tests.sh --list scripts 2>&1); fx_rc=$?
 }
-fx_has() { printf '%s\n' "$fx_out" | grep -qE "$1"; }
+fx_has() { grep -qE "$1" <<< "$fx_out"; }
 
 fx_list trusted impacted
 if [ "$fx_rc" -eq 0 ] && fx_has '^selection: mode impacted' && fx_has '^selection: tier pr$' \

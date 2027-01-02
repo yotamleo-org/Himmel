@@ -282,6 +282,48 @@ function renderCrawledSection(data) {
   return lines.join("\n");
 }
 
+function checkClipEligibility(rel, text) {
+  const { fm, fmRaw, body, present } = parseFrontmatter(text);
+  if (!present) return { skip: { glyph: "o", message: `${rel} -- skipped (frontmatter): no closing ---` } };
+  if (fm.harvest_skill !== "clip-body") return { skip: { glyph: "o", message: `${rel} -- skipped (not clip-body harvest)` } };
+  if (alreadyCrawled(fmRaw)) return { skip: { glyph: "o", message: `${rel} -- skipped (already-crawled)` } };
+
+  const sourceVal = fm.source || "";
+  if (!isYouTubeSource(sourceVal)) return { skip: { glyph: "o", message: `${rel} -- skipped (not youtube source)` } };
+  const url = canonicalYouTubeUrl(fm.harvest_url_canonical || sourceVal) || canonicalYouTubeUrl(sourceVal);
+  if (!url) return { skip: { glyph: "x", message: `${rel} -- failed (canonicalize): ${sourceVal}` } };
+  return { fmRaw, body, url };
+}
+
+function classifyScrapeOutcome(rel, scrape) {
+  if (!scrape.ok && !scrape.final) {
+    if (scrape.skipped) return { early: { glyph: "o", message: `${rel} -- skipped (scrapling route denied)` } };
+    return { early: { glyph: "x", message: `${rel} -- failed (retryable, not marked): ${scrape.error}` } };
+  }
+  if (scrape.ok && !scrape.partial) {
+    return { status: "ok", lastError: null, section: renderCrawledSection(scrape) };
+  }
+  if (scrape.ok && scrape.partial) {
+    return { status: "partial", lastError: scrape.error || "transcript_unavailable", section: renderCrawledSection(scrape) };
+  }
+  return { status: "failed", lastError: scrape.error || "scrape_failed", section: null };
+}
+
+function verifyPostWriteBody(post, origBody, newBody, section) {
+  if (!post.present) return "failed (post-write parse; reverted): no closing ---";
+  if (post.body !== newBody) return "failed (G-3 body-write mismatch; reverted)";
+  if (section) {
+    const stripped = post.body.replace(section, "").replace(/\n{3,}/g, "\n\n");
+    const origNorm = origBody.replace(/\n{3,}/g, "\n\n");
+    if (!stripped.includes(origNorm.trim().slice(0, 200))) {
+      return "failed (G-3 single-section-add; reverted)";
+    }
+  } else if (post.body !== origBody) {
+    return "failed (G-3 body changed without section; reverted)";
+  }
+  return null;
+}
+
 async function processClip(crawler, clipPath, vault, dryRun) {
   const rel = relative(vault, clipPath).split(sep).join("/");
   let text;
@@ -291,39 +333,17 @@ async function processClip(crawler, clipPath, vault, dryRun) {
     return { glyph: "x", message: `${rel} -- failed (read): ${e.message}` };
   }
   const baselineSha = sha256(text);
-  const { fm, fmRaw, body, present } = parseFrontmatter(text);
-  if (!present) return { glyph: "o", message: `${rel} -- skipped (frontmatter): no closing ---` };
-  if (fm.harvest_skill !== "clip-body") return { glyph: "o", message: `${rel} -- skipped (not clip-body harvest)` };
-  if (alreadyCrawled(fmRaw)) return { glyph: "o", message: `${rel} -- skipped (already-crawled)` };
-
-  const sourceVal = fm.source || "";
-  if (!isYouTubeSource(sourceVal)) return { glyph: "o", message: `${rel} -- skipped (not youtube source)` };
-  const url = canonicalYouTubeUrl(fm.harvest_url_canonical || sourceVal) || canonicalYouTubeUrl(sourceVal);
-  if (!url) return { glyph: "x", message: `${rel} -- failed (canonicalize): ${sourceVal}` };
+  const elig = checkClipEligibility(rel, text);
+  if (elig.skip) return elig.skip;
+  const { fmRaw, body, url } = elig;
 
   if (dryRun) return { glyph: "v", message: `${rel} -- would crawl ${url} [dry-run]` };
 
   await jitterSleep();
 
-  const scrape = scrapeViaScrapling(crawler.py, url, vault);
-  if (!scrape.ok && !scrape.final) {
-    if (scrape.skipped) return { glyph: "o", message: `${rel} -- skipped (scrapling route denied)` };
-    return { glyph: "x", message: `${rel} -- failed (retryable, not marked): ${scrape.error}` };
-  }
-  let status, lastError, section;
-  if (scrape.ok && !scrape.partial) {
-    status = "ok";
-    lastError = null;
-    section = renderCrawledSection(scrape);
-  } else if (scrape.ok && scrape.partial) {
-    status = "partial";
-    lastError = scrape.error || "transcript_unavailable";
-    section = renderCrawledSection(scrape);
-  } else {
-    status = "failed";
-    lastError = scrape.error || "scrape_failed";
-    section = null;
-  }
+  const outcome = classifyScrapeOutcome(rel, scrapeViaScrapling(crawler.py, url, vault));
+  if (outcome.early) return outcome.early;
+  const { status, lastError, section } = outcome;
 
   let nowText;
   try {
@@ -335,8 +355,7 @@ async function processClip(crawler, clipPath, vault, dryRun) {
     return { glyph: "~", message: `${rel} -- partial (stale-read): operator-edit detected mid-pass` };
   }
 
-  let newBody = body;
-  if (section) newBody = insertCrawledSection(body, section);
+  const newBody = section ? insertCrawledSection(body, section) : body;
 
   const markers = {
     crawled_at: NOW_ISO,
@@ -361,24 +380,10 @@ async function processClip(crawler, clipPath, vault, dryRun) {
     return { glyph: "x", message: `${rel} -- failed (post-write read; reverted): ${e.message}` };
   }
   const post = parseFrontmatter(diskText);
-  if (!post.present) {
+  const bodyErr = verifyPostWriteBody(post, body, newBody, section);
+  if (bodyErr) {
     writeFileSync(clipPath, text, { encoding: "utf-8" });
-    return { glyph: "x", message: `${rel} -- failed (post-write parse; reverted): no closing ---` };
-  }
-  if (post.body !== newBody) {
-    writeFileSync(clipPath, text, { encoding: "utf-8" });
-    return { glyph: "x", message: `${rel} -- failed (G-3 body-write mismatch; reverted)` };
-  }
-  if (section) {
-    const stripped = post.body.replace(section, "").replace(/\n{3,}/g, "\n\n");
-    const origNorm = body.replace(/\n{3,}/g, "\n\n");
-    if (!stripped.includes(origNorm.trim().slice(0, 200))) {
-      writeFileSync(clipPath, text, { encoding: "utf-8" });
-      return { glyph: "x", message: `${rel} -- failed (G-3 single-section-add; reverted)` };
-    }
-  } else if (post.body !== body) {
-    writeFileSync(clipPath, text, { encoding: "utf-8" });
-    return { glyph: "x", message: `${rel} -- failed (G-3 body changed without section; reverted)` };
+    return { glyph: "x", message: `${rel} -- ${bodyErr}` };
   }
   try {
     const yaml = await import("js-yaml");

@@ -5568,7 +5568,7 @@ check_c140_profile_e2e() {
     fi
     out="$(bash "$prog" "$@" 2>&1)"; rc=$?
     if [ "$rc" -eq 0 ]; then
-        emit OK C140-profile-e2e "$what resolves its declared skills: ${out##*$'\n'}"
+        emit OK C140-profile-e2e "$what resolves its declared skills, and its tool servers start: ${out##*$'\n'}"
         return 0
     fi
     while IFS= read -r line; do

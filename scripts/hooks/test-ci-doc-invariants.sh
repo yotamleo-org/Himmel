@@ -32,9 +32,6 @@ fail=0
 die() { echo "→ test-ci-doc-invariants: $*" >&2; exit 2; }
 
 src="$REPO_ROOT"
-if command -v cygpath >/dev/null 2>&1; then
-    src=$(cygpath -m "$REPO_ROOT") || die "cygpath failed"
-fi
 
 tmpd=$(mktemp -d -t ci-doc-inv-XXXXXX) || die "mktemp failed"
 cleanup() {

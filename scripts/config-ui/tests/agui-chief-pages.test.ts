@@ -7,7 +7,7 @@ const row = (name: string, role: string, console: string | null, extra: any = {}
   name, role, console, parent: console, live: true, lock: "unknown", lane: "native",
   state: "idle", run: `run-${name}`, pid: 1, model: null, ticket: null, pr: null,
   activity: null, lastEventAt: null, agents: [], subagents: { total: 0, running: 0 },
-  failures: 0, usage: null, runtime: null, cloud: null, predecessor: null, ...extra,
+  failures: 0, usage: null, runtime: null, predecessor: null, ...extra,
 });
 const rows = [
   row("roadmap-chief", "console", "roadmap-chief"),
@@ -19,8 +19,6 @@ const rows = [
   row("wrapped-parent-worker", "worker", "wrapped-chief"),
   row("dead-parent-worker", "worker", "gone-chief"),
   row("no-edge-worker", "worker", null),
-  row("cloud-unattended", "cloud", "roadmap-chief", { run: null, cloud: { phase: "working", url: null } }),
-  row("old-cloud", "cloud", "wrapped-chief", { state: "wrapped", live: false, cloud: { phase: "merged", url: null } }),
   row("wrapped-worker", "worker", "roadmap-chief", { state: "wrapped", live: false }),
 ];
 
@@ -28,22 +26,15 @@ test("two console groups retain native, openrouter and judge children; recent ch
   const groups = (page as any).consoleGroups?.(rows);
   expect(groups?.map((g: any) => g.console.name)).toEqual(["project-chief", "roadmap-chief", "wrapped-chief"]);
   expect(groups?.[0].rows.map((r: any) => r.name)).toEqual(["openrouter-worker", "judge"]);
-  expect(groups?.[1].rows.map((r: any) => r.name)).toEqual(["native-worker", "cloud-unattended", "wrapped-worker"]);
+  expect(groups?.[1].rows.map((r: any) => r.name)).toEqual(["native-worker", "wrapped-worker"]);
 });
 
-test("orphans name released console, dead process and absent edge causes; a cloud session without a shepherd is none", () => {
+test("orphans name released console, dead process and absent edge causes", () => {
   const orphan = (page as any).orphanReason;
   expect(orphan?.(rows[6], rows)).toBe("chief wrapped / lock released");
   expect(orphan?.(rows[7], rows)).toBe("chief process gone");
   expect(orphan?.(rows[8], rows)).toBe("no chief edge");
-  expect(orphan?.(rows[9], rows)).toBeNull();
   expect(orphan?.(rows[2], rows)).toBeNull();
-});
-
-test("merged cloud under a retired console is dropped, wrapped workers remain collapsed", () => {
-  const shown = (page as any).visibleRows?.(rows);
-  expect(shown?.map((r: any) => r.name)).not.toContain("old-cloud");
-  expect(shown?.map((r: any) => r.name)).toContain("wrapped-worker");
 });
 
 test("chief deep link selects only its page; menu and fleet use identical run drill-in hashes", () => {

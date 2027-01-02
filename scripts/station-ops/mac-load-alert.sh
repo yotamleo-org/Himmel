@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One line to the chief when the Mac's memory is short or work outside the waiting line overloads it, once per overload, again only when it grew by half or after an hour. Run it once a minute on the station:
+# One line to the chief when the Mac is really overloaded: short memory, no free processor while runs wait long, or much work outside the waiting line; each at most once an hour. Run it once a minute on the station:
 #   systemd-run --user --unit=himmel-mac-load --on-calendar='*:0/1' --slice=himmel.slice -- bash <himmel>/scripts/station-ops/mac-load-alert.sh <ssh name> <mac-run.py there>
 set -uo pipefail
 [ "$#" -eq 2 ] || { echo "usage: mac-load-alert.sh <ssh name> <mac-run.py there>" >&2; exit 2; }

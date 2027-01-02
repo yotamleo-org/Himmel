@@ -75,6 +75,10 @@ def lenders(repos):
                 lent |= {os.path.realpath(os.path.join(c, '.git/objects', line.strip())) for line in f if line.strip()}
         except (FileNotFoundError, NotADirectoryError):
             pass
+        except PermissionError:
+            no_folder_in_it = os.lstat(c).st_nlink == 2
+            if os.path.lexists(os.path.join(c, '.git')) or not no_folder_in_it:
+                raise
     return lent
 
 
@@ -328,7 +332,7 @@ def clean(a):
             if a.apply:
                 remove(a, root, clone, seen, limit)
         except (Keep, OSError) as e:
-            broken = a.apply and not os.path.exists(os.path.join(clone, '.git/HEAD'))
+            broken = a.apply and not os.path.lexists(clone)
             print('%s %s: %s' % ('FAILED' if broken else 'KEEP', clone, e), flush=True)
             failed, kept = failed + broken, kept + (not broken)
             continue

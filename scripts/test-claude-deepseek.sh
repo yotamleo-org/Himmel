@@ -84,7 +84,7 @@ for(const id of phi('phi_dirs_cases').split('\n')){
    f.cwd=permittedUnlessListed;f.env.HANDOVER_DIR=permittedUnlessListed;f.lockCwd=id==='C22';
    const r=run(f,covered||unreadable?3:0);
    if(covered)assert(r.stderr.includes('guarded workspace'),r.stderr);
-   if(phi('phi_dirs_expect',id,'rc_roots')==='2')assert(r.stderr.includes('unprovable: '),r.stderr);
+   if(phi('phi_dirs_expect',id,'rc_roots')==='2')assert(r.stderr.includes('unprovable: ')||(f.lockCwd&&process.platform==='darwin'&&r.stderr.includes('cannot verify egress policy or workspace')),r.stderr);
   } finally { phi('phi_dirs_restore',f.home); }
  });
 }

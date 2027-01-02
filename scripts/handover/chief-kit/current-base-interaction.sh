@@ -681,7 +681,7 @@ caller_refused() {
     return 0
 }
 
-suite_in_side() { sg ls-tree "$1" -- "$2" 2>/dev/null | grep -q .; }
+suite_in_side() { grep -q . < <(sg ls-tree "$1" -- "$2" 2>/dev/null); }
 
 run_inv() {
     local label="$1" commit="$2" list="$3" wait="$4" budget="$5" ct="$6" dir="$LOGDIR/$1" locks

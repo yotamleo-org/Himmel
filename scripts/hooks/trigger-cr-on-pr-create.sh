@@ -188,7 +188,7 @@ if cr_trigger_internal_pr "$repo_path" "$num"; then
 fi
 
 existing=$(gh api "repos/$repo_path/issues/$num/comments" --paginate --jq '.[].body' 2>/dev/null || true)
-if printf '%s\n' "$existing" | grep -qiE '@coderabbitai[[:space:]]+(full[[:space:]]+)?review'; then
+if grep -qiE '@coderabbitai[[:space:]]+(full[[:space:]]+)?review' <<< "$existing"; then
     exit 0
 fi
 

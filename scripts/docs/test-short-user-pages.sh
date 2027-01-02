@@ -8,7 +8,7 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 # shellcheck source=../lib/prim.sh
 . "$ROOT/scripts/lib/prim.sh" || exit 1
-PAGES="docs/setup/update.md"
+PAGES="docs/setup/update.md docs/setup/uninstall.md"
 CTL="$ROOT/scripts/himmelctl/bin.js"
 
 fail=0
