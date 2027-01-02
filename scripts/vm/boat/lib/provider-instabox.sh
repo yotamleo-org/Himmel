@@ -133,7 +133,7 @@ cd "$1/.." && for f in stdout stderr; do
 done
 CUT
     ) || return 125
-    [[ "$cut" != *cut:* ]] || { truncated=true; log "output cut to the last 16 MiB"; }
+    [[ "$cut" != *cut:* ]] || { truncated=true; : >"$SCRATCH/cut"; log "output cut to the last 16 MiB"; }
     instabox_cli pull "$INSTA_ID" "$dest/../stdout" "$SCRATCH/stdout" </dev/null >/dev/null &&
         instabox_cli pull "$INSTA_ID" "$dest/../stderr" "$SCRATCH/stderr" </dev/null >/dev/null || return 125
     if [ -n "$PAYLOAD" ]; then

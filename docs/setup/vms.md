@@ -182,7 +182,8 @@ scanned again. The scan does not use a `.gitleaksignore`; an inline `gitleaks:al
 marker still counts. `scan --payload <dir> -- <words>` asks the same question without a
 start; exit code 0 means nothing was found.
 
-When the connection to a Boat machine breaks during a run, the pool connects to the same
+When the connection to a Boat machine breaks during a run with a time limit over ten minutes
+(the default is 30), the pool connects to the same
 run again until its time is over, and gives its whole output and its exit code; the command
 is never started a second time. A run whose end nobody saw gives exit code 125 or 124, never
 0, and its machine is deleted. The output comes when the command has ended.

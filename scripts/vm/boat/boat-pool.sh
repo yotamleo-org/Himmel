@@ -1074,13 +1074,17 @@ remote() {
     done
     case "$end" in
         '' | lost*)
-            log "the run on $id gave no result (exit $rc); the machine is not used again"
+            log "the run on $id gave no result ($(cli_reason /dev/null "$(tail -n 1 "$frames")" "$rc")); the machine is not used again"
             : >"$SCRATCH/dead.$id"
             [ "$rc" = 124 ] || rc=125 ;;
         timed-out*) rc=124 ;;
-        *) [[ ! "${end##* }" =~ ^[0-9]+$ ]] || rc="${end##* }" ;;
+        *) if [ "$rc" = 124 ]; then :; elif [[ "${end##* }" =~ ^[0-9]+$ ]]; then rc="${end##* }"; else rc=125; fi ;;
     esac
     if [ -n "$PAYLOAD" ]; then cat "$frames"; else
+        if grep -qE '"std(out|err)Truncated":true' "$frames"; then
+            : >"$SCRATCH/cut"
+            log "the output is not whole: Boat cut it"
+        fi
         run_says "$frames" stdout
         run_says "$frames" stderr >&2
     fi
@@ -1706,16 +1710,19 @@ green_file() {
 }
 answer_from_green() {
     local first
+    [ ! -d "$POOL_ROOT/green" ] || find "$POOL_ROOT/green" -type f -mtime +6 -delete
     [ "$AGAIN" = 0 ] && green_file "$@" && [ -f "$GREEN" ] && IFS= read -r first <"$GREEN" || return 1
     log "already green: $first; no machine is started (--again runs it)"
     tail -n +2 "$GREEN"
 }
 keep_green() {
-    local was="$1" said="$2" place="$3" dir="$POOL_ROOT/green"
-    shift 3
-    [ -n "$was" ] && green_file "$@" && [ "$GREEN" = "$was" ] || return 0
+    local code="$1" was="$2" said="$3" place="$4" dir="$POOL_ROOT/green"
+    shift 4
+    [ -n "$was" ] && [ "$code" != 125 ] || return 0
+    rm -f "$was"
+    [ "$code" = 0 ] && [ ! -e "$SCRATCH/cut" ] && green_file "$@" && [ "$GREEN" = "$was" ] || return 0
     now
-    (umask 077 && mkdir -p "$dir" && find "$dir" -type f -mtime +7 -delete &&
+    (umask 077 && mkdir -p "$dir" &&
         { printf 'commit %s on %s, %s, output sha256 %s\n' "$HEAD_ID" "$place" "$(jq -rn --argjson at "$NOW" '$at | todate')" "$(sha256sum <"$said" | cut -c1-64)" &&
             cat "$said"; } >"$GREEN.$$" && mv "$GREEN.$$" "$GREEN") || log "cannot keep the green result in $dir"
 }
@@ -1792,7 +1799,7 @@ cmd_run() {
         rc=125
         if instabox_copy "$dest" "$url" "$head" "$SEND_TREE"; then instabox_run "$dest" "$@"; rc=$?; else log "instabox copy failed"; fi
         log "provider=instabox machine=$machine commit=$head exit=$rc"
-        [ "$rc" != 0 ] || keep_green "$green" "$SCRATCH/stdout" "InstaBox machine $machine" "$@"
+        keep_green "$rc" "$green" "$SCRATCH/stdout" "InstaBox machine $machine" "$@"
         exit "$rc"
     fi
     head=""
@@ -1813,7 +1820,7 @@ cmd_run() {
     [ -z "$head" ] || log "provider=boat machine=$LEASE_ID commit=$head exit=$rc"
     [ "$rc" != 0 ] || SPOILED=0
     [ "$rc" != 125 ] || SPOILED=1
-    [ "$rc" != 0 ] || keep_green "$green" "$SCRATCH/stdout" "Boat machine $LEASE_ID" "$@"
+    keep_green "$rc" "$green" "$SCRATCH/stdout" "Boat machine $LEASE_ID" "$@"
     settle "$LEASE_ID" "$WT"
     exit "$rc"
 }
@@ -1839,7 +1846,7 @@ fanout_worker() {
                 remote "$id" $runner "$suite" >"$SCRATCH/out.$i" 2>&1
                 rc=$?
             fi
-            if [ "$rc" = 125 ]; then
+            if [ "$rc" = 125 ] || [ -e "$SCRATCH/dead.$id" ]; then
                 ready=0
                 : >"$SCRATCH/dead.$id"
             fi

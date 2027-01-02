@@ -3139,11 +3139,29 @@ cut_rows() {
     wrap_boat <<SH
 #!/usr/bin/env bash
 if [[ "\$1 \$*" == "exec "*" too-slow" ]]; then echo '{"exitCode":143,"timedOut":true,"stdout":"part","stderr":""}'; exit 143; fi
+if [[ "\$1 \$*" == "exec "*" too-slow-by-far" ]]; then
+    echo '{"processId":5,"stderrOffset":0,"stdoutOffset":0,"type":"attached"}'
+    echo '{"data":"part","nextOffset":4,"type":"stdout"}'
+    echo '{"exitCode":143,"signal":"SIGTERM","status":"exited","stderrOffset":0,"stdoutOffset":4,"type":"exit"}'
+    exit 124
+fi
 exec "$CASE/bin/boat.real" "\$@"
 SH
     run --timeout 60 -- too-slow
     check "a command stopped at its time limit: exit 124" rc_is 124
     check "a command stopped at its time limit: its output so far" printed part
+    run --timeout 601 -- too-slow-by-far
+    check "a command stopped at a limit over ten minutes: exit 124" rc_is 124
+    check "a command stopped at a limit over ten minutes: its output so far" printed part
+
+    new_case no-code
+    wrap_boat <<SH
+#!/usr/bin/env bash
+if [[ "\$1 \$*" == "exec "*" killed-there" ]]; then echo '{"exitCode":null,"signal":"SIGKILL","status":"exited","type":"exit"}'; exit 0; fi
+exec "$CASE/bin/boat.real" "\$@"
+SH
+    run -- killed-there
+    check "a run that ended without an exit code is not green" rc_is 125
 
     new_case cut-payload
     mkdir "$CASE/payload" && echo one >"$CASE/payload/one.txt"
@@ -3198,6 +3216,13 @@ green_rows() {
     ask -- cat a.txt; runs "an uncommitted line"
     commit -am line
     ask -- cat a.txt; runs "a changed file"
+    ask -- sh -c "! test -e '$CASE/broken'"; runs "a test that can turn red"
+    : >"$CASE/broken"
+    ask --again -- sh -c "! test -e '$CASE/broken'"; runs "it turns red"
+    check "it turns red: its code" rc_is 1
+    ask -- sh -c "! test -e '$CASE/broken'"; runs "after the red run the old green one is gone"
+    touch -t 202601010000 "$CASE"/pool/green/*
+    ask -- cat a.txt; runs "a green run older than a week"
     ask -- bash scripts/t/test-red.sh; runs "a red run"
     check "a red run: its code" rc_is 7
     ask -- bash scripts/t/test-red.sh; runs "a red run again"
