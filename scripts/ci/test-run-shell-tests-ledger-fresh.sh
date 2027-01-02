@@ -113,7 +113,7 @@ scripts/handover/chief-kit/test-close-wrapped-worker.sh	101
 scripts/handover/chief-kit/test-cr-disposition.sh	234
 scripts/handover/chief-kit/test-doc-reader-agreement.sh	111
 scripts/handover/chief-kit/test-fleet.sh	18
-scripts/handover/chief-kit/test-gen-briefs.sh	100
+scripts/handover/chief-kit/test-gen-briefs.sh	125
 scripts/handover/chief-kit/test-gen-briefs-b.sh	105
 scripts/handover/chief-kit/test-gen-briefs-c.sh	100
 scripts/handover/chief-kit/test-gen-briefs-d.sh	85
