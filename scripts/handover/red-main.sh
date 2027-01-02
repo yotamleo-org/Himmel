@@ -34,8 +34,9 @@ tell() {
     [ -n "$e" ] || return 0
     chief="$(chief_thread)"
     [ -n "$chief" ] || { no 1 "no active chief; the message waits for the next pass"; return; }
-    text="$(get --arg e "$e" '([.episodes[] | select(.state == "past") | .id + (if (.tell // []) == [] then "" else " (failed: \(.tell | join(", ")))" end)] | join(", ")) as $owed | .episodes[] | select(.id == $e) | (.tell | join(", ")) as $new
-        | if .told then "red main \($e): also failing as of run \(.runs[-1].id): \($new)"
+    text="$(get --arg e "$e" '([.episodes[] | select(.state == "past") | .id + (if (.tell // []) == [] then "" else " (failed: \(.tell | join(", ")))" end)] | join(", ")) as $owed | .episodes[] | select(.id == $e) | . as $ep
+        | (.tell | map(($ep.in[.] // $ep.runs[-1].id) as $run | if $ep.told or $run != $ep.runs[0].id then "\(.) (run \($run))" else . end) | join(", ")) as $new
+        | if .told then "red main \($e): also failing: \($new)"
           else "red main \($e): main is red since run \(.runs[0].id) at \(.first[0:9]). Failing: \($new). Start or name one worker for it; docs/handover/chief-sections/main-red.md says how it is repaired and closed."
               + (if $owed == "" then "" else " Lesson still owed: \($owed)." end) end')"
     printf '%s\n' "$text" | bash "$SEND" --refuse-settled --idempotency-key "red-main-$e-$(printf '%s' "$text" | cksum | cut -d' ' -f1)" "$chief" - ||
@@ -189,7 +190,7 @@ do_event() {
         return 0
     fi
     upd --arg e "$cur" --argjson new "$new" --argjson id "$run" --argjson att "$attempt" --arg wf "$workflow" --argjson g "$guard" \
-        '.episodes |= map(if .id == $e then .guard = ([.guard // 0, $g] | max) | .tell = ((.tell // []) + ($new - .checks)) | .checks = (.checks + $new | unique)
+        '.episodes |= map(if .id == $e then .guard = ([.guard // 0, $g] | max) | .tell = ((.tell // []) + ($new - .checks)) | .in = ((.in // {}) + ($new - .checks | map({(.): $id}) | add // {})) | .checks = (.checks + $new | unique)
             | .runs += [{id: $id, attempt: $att, wf: $wf}] else . end)'
 }
 

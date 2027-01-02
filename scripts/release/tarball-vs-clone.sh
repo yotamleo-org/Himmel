@@ -3,7 +3,7 @@
 # USAGE:
 #   tarball-vs-clone.sh --work <dir> --tarball <himmel-V-linux.tar.gz> --bundle <git.bundle> [--prebuilt <relpath>]...
 #   --prebuilt: a path the extracted tarball must carry so an adopter never runs npm
-#   (repeatable; default: the jira + bitbucket CLI dist/index.js and node_modules/)
+#   (repeatable; default: the jira CLI dist/index.js and node_modules/)
 #   (<tarball>.sha256 must sit next to the tarball, as a release publishes it)
 # Exit: 0 all assertions passed | 1 an assertion failed | 2 usage
 # shellcheck disable=SC2015  # `A && step_ok || step_fail`: both helpers always return 0, so C never masks a failed A
@@ -22,7 +22,7 @@ done
 [ -f "$tarball" ] && [ -f "$tarball.sha256" ] && [ -f "$bundle" ] || { echo "tarball-vs-clone: tarball, tarball.sha256 or bundle missing" >&2; exit 2; }
 
 CTL="scripts/himmelctl/bin.js"
-[ "${#prebuilt[@]}" -gt 0 ] || prebuilt=(scripts/jira/dist/index.js scripts/jira/node_modules scripts/bitbucket/dist/index.js scripts/bitbucket/node_modules)
+[ "${#prebuilt[@]}" -gt 0 ] || prebuilt=(scripts/jira/dist/index.js scripts/jira/node_modules)
 present() { [ -f "$1" ] || { [ -d "$1" ] && [ -n "$(ls -A -- "$1")" ]; }; }
 name="$(basename -- "$tarball")"
 fails=0

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Usage: pr-check-prepublish.sh check --title-file FILE --body-file FILE | verify --branch BRANCH --tip SHA [--title-file FILE --body-file FILE] | active
+# Usage: pr-check-prepublish.sh small|check --title-file FILE --body-file FILE [--recording FOLDER] | verify --branch BRANCH --tip SHA [--title-file FILE --body-file FILE] | active
+# small: what needs no other machine, for scripts/ci/before-reviews.sh. It records nothing.
 # Exit: 0 green and recorded for this head, 1 something named above is red, 2 it could not run, 3 active only: the default branch has no such check.
 # shellcheck disable=SC2015
 set -uo pipefail
@@ -30,12 +31,12 @@ if [ "$*" = active ]; then
     exit 0
 fi
 
-verb=${1:-} title="" body="" branch="" asked=""
+verb=${1:-} title="" body="" branch="" asked="" recording=""
 [ "$#" = 0 ] || shift
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --record-only) shift; continue ;;
-        --title-file | --body-file | --branch | --tip | --base | --tests) [ "$#" -ge 2 ] || die "$1 needs a value" ;;
+        --title-file | --body-file | --branch | --tip | --base | --tests | --recording) [ "$#" -ge 2 ] || die "$1 needs a value" ;;
         *) die "unknown argument $1" ;;
     esac
     case "$1" in
@@ -43,6 +44,7 @@ while [ "$#" -gt 0 ]; do
         --body-file) body=$2 ;;
         --branch) branch=$2 ;;
         --tip) asked=$2 ;;
+        --recording) recording=$(cd "$2" && pwd) || die "no folder $2" ;;
         *) echo "NOTE $1 $2: not needed any more, ignored" ;;
     esac
     shift 2
@@ -76,7 +78,7 @@ verify() {
     exit 1
 }
 if [ "$verb" = verify ]; then verify; fi
-[ "$verb" = check ] || die "expected active, check or verify"
+[ "$verb" = check ] || [ "$verb" = small ] || die "expected active, small, check or verify"
 
 failed=0 tests_at=none tested=0 linted=0 lint_why="" lint_secs="" small_red=0 cause="" tests_red=0 before_tests=0 recorded=0 machine_pid="" tail_pid="" push_first=""
 broke() { printf 'FAIL %s: %s\n' "$1" "$2"; failed=1; }
@@ -120,6 +122,19 @@ test_reasons() {
         1) fail test-reasons "a new unit test or a weaker test has no reason:"
             sed '/^$/,$d; s/^/  /' "$tmp/said" ;;
         *) broke test-reasons "it did not run: $(tail -n 1 "$tmp/said")" ;;
+    esac
+}
+on_main() { git cat-file -e "$newest:$1" 2> /dev/null; }
+before_after() {
+    local said rc=0
+    on_main scripts/ci/check-before-after.mjs && on_main .github/workflows/before-after.yml || return 0
+    git show "$newest:scripts/ci/check-before-after.mjs" > "$tmp/before-after.mjs" && git show "$newest:.github/workflows/before-after.yml" > "$tmp/before-after.yml" &&
+        git diff --name-only --no-renames "$mb" "$tip" > "$tmp/touched" || die "cannot read the change"
+    said=$(node "$tmp/before-after.mjs" "$tmp/before-after.yml" "$tmp/touched" "$tmp/body" "$tip" "$recording" 2>&1) || rc=$?
+    case "$rc" in
+        0) pass before-after ;;
+        1) fail before-after "$said" ;;
+        *) broke before-after "$said" ;;
     esac
 }
 scan_range() {
@@ -389,11 +404,18 @@ for try in 1 2 3; do
 done
 newest=$(git rev-parse --verify "$base^{commit}") && mb=$(git merge-base "$newest" "$tip") || die "no merge base"
 git diff -z --name-only --no-renames --diff-filter=d "$mb" "$tip" > "$tmp/heads" || die "cannot read the change"
-rm -f "$cert" || die "cannot take back the old record"
+[ "$verb" = small ] || rm -f "$cert" || die "cannot take back the old record"
 texts
 test_reasons
+before_after
 scan_range
 light_lints
+if [ "$verb" = small ]; then
+    recorded=1
+    if [ "$failed" = 0 ]; then echo "SMALL CHECKS GREEN: $branch at ${tip:0:12} in ${SECONDS}s. Next: the proof and the reviews of this version"
+    else echo "RED $branch at ${tip:0:12} in ${SECONDS}s"; fi
+    exit "$failed"
+fi
 [ "$failed" != 0 ] || shellcheck_away
 before_tests=$SECONDS
 [ "$linted" = 0 ] || lint_secs=$SECONDS
