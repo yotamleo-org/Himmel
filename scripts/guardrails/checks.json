@@ -46,7 +46,7 @@
       "agents": {
         "claude": "yes",
         "codex": "yes",
-        "antigravity": "no",
+        "antigravity": "yes",
         "grok": "no"
       },
       "needs": [
@@ -264,7 +264,7 @@
       "agents": {
         "claude": "yes",
         "codex": "yes",
-        "antigravity": "no",
+        "antigravity": "yes",
         "grok": "with-full-access"
       },
       "needs": [
@@ -1062,6 +1062,41 @@
         {
           "kind": "library",
           "path": "scripts/ci/codeowner-review-gate.mjs"
+        }
+      ]
+    },
+    {
+      "id": "change-shows-its-proof",
+      "name": "A change shows that it works",
+      "gives": "A change to a page or to code is merged only when its pull request shows it before and after, or says why that makes no sense.",
+      "example": "A change to a page comes without pictures. It waits until they are attached.",
+      "whenStopped": "Attach a before and after of the newest commit, or write the line \"Before/after: not needed, because\" and your reason into the pull request.",
+      "whenOff": "A change can be merged although nobody has seen that it works.",
+      "limits": "It sees that something is attached, not whether that shows the change. A person or another agent still has to look.",
+      "default": "off",
+      "switch": null,
+      "group": "himmel",
+      "where": [
+        "pull-request"
+      ],
+      "stops": true,
+      "audience": "maintainers",
+      "agents": {
+        "claude": "no",
+        "codex": "no",
+        "antigravity": "no",
+        "grok": "no"
+      },
+      "needs": [],
+      "messages": [
+        "before-after"
+      ],
+      "members": [],
+      "sources": [
+        {
+          "kind": "workflow",
+          "path": ".github/workflows/before-after.yml",
+          "job": "before-after"
         }
       ]
     },

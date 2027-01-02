@@ -24,7 +24,9 @@ scripts/ci/test-run-shell-tests-retry.sh	long	88	over 5 seconds
 scripts/ci/test-run-shell-tests.sh	long	189	over 5 seconds
 scripts/ci/test-scan-scope.sh	run	2
 scripts/ci/test-suite-tiers.sh	long	88	over 5 seconds
-scripts/ci/test-tier-replay.sh	long	381	over 5 seconds
+scripts/ci/test-tier-replay.sh	long	60	over 5 seconds
+scripts/ci/test-tier-replay-b.sh	long	95	over 5 seconds
+scripts/ci/test-tier-replay-c.sh	long	135	over 5 seconds
 scripts/ci/test-timing-daily.sh	long	11	over 5 seconds
 scripts/cr/test-anchor-handoff.sh	run	1
 scripts/cr/test-cr-guarded-closure.sh	long	20	over 5 seconds
@@ -55,8 +57,6 @@ scripts/handover/chief-kit/test-go-b.sh	long	92	over 5 seconds
 scripts/handover/chief-kit/test-go-c.sh	long	97	over 5 seconds
 scripts/handover/chief-kit/test-go-d.sh	long	75	over 5 seconds
 scripts/handover/chief-kit/test-holds.sh	long	119	over 5 seconds
-scripts/handover/chief-kit/test-inbox-audit.sh	run	0
-scripts/handover/chief-kit/test-inbox-send.sh	run	2
 scripts/handover/chief-kit/test-judge-request-prep.sh	long	34	over 5 seconds
 scripts/handover/chief-kit/test-model-check-report.sh	long	19	over 5 seconds
 scripts/handover/chief-kit/test-next-dispatchable.sh	long	135	over 5 seconds

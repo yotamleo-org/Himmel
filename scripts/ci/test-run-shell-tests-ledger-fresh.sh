@@ -53,7 +53,9 @@ scripts/ci/test-suite-concurrency.sh	166
 scripts/ci/test-suite-lock-brand-gap.sh	71
 scripts/ci/test-suite-lock-orphan-reaper.sh	17
 scripts/ci/test-suite-tiers.sh	56
-scripts/ci/test-tier-replay.sh	381
+scripts/ci/test-tier-replay.sh	60
+scripts/ci/test-tier-replay-b.sh	95
+scripts/ci/test-tier-replay-c.sh	135
 scripts/cloud/test-parity-probe.sh	9
 scripts/codex/test-dispatch-codex-exec.sh	220
 scripts/codex/test-hook-smoke-demo.sh	17
@@ -68,7 +70,9 @@ scripts/cr/test-critic-panel-fallback.sh	33
 scripts/cr/test-critic-panel.sh	263
 scripts/cr/test-dependabot-go.sh	9
 scripts/cr/test-finding-reraise.sh	50
-scripts/cr/test-impacted-suites-b.sh	295
+scripts/cr/test-impacted-suites-b.sh	120
+scripts/cr/test-impacted-suites-c.sh	110
+scripts/cr/test-impacted-suites-d.sh	130
 scripts/cr/test-impacted-suites.sh	191
 scripts/cr/test-ledger-append.sh	108
 scripts/cr/test-panel-first-pass.sh	174
@@ -237,7 +241,9 @@ scripts/lib/test-qmd-bin.sh	19
 scripts/lib/test-qmd-bounded.sh	21
 scripts/lib/test-red-control-lint.sh	12
 scripts/lib/test-sandbox-run.sh	21
-scripts/lib/test-suite-semaphore.sh	335
+scripts/lib/test-suite-semaphore.sh	117
+scripts/lib/test-suite-semaphore-b.sh	124
+scripts/lib/test-suite-semaphore-c.sh	94
 scripts/lib/test-timeout-bin.sh	14
 scripts/lib/test-wire-pretooluse-hooks.sh	11
 scripts/lib/test-wire-statusline.sh	29
@@ -267,7 +273,9 @@ scripts/test-adopt-provenance.sh	231
 scripts/test-adopt-sequences.sh	74
 scripts/test-check-ci-cache.sh	66
 scripts/test-check-ci-run.sh	14
-scripts/test-check-ci.sh	330
+scripts/test-check-ci.sh	140
+scripts/test-check-ci-b.sh	155
+scripts/test-check-ci-c.sh	130
 scripts/test-check-plugin-drift.sh	128
 scripts/test-claude-openrouter.sh	37
 scripts/test-clean-garden-accounting.sh	20

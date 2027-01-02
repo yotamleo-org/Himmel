@@ -6,6 +6,7 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 const probesLib = require('./probes.js');
 const configAudit = () => require('../../lib/config-audit.cjs');
+const settingsHistory = require('./settings-history.js');
 
 function confPath({ home = os.homedir(), env = process.env } = {}) {
   return path.join(env.HIMMEL_CONFIG_DIR || path.join(home, '.himmel'), 'himmel.conf');
@@ -194,12 +195,12 @@ function writeTarget(key) {
   return profileParsed && profileParsed[key] ? local : confPath();
 }
 
-function explain(key, legacyEnvFile, options) {
+function explain(key, legacyEnvFile, options, { own = true } = {}) {
   const local = confLocalPath(options);
   const conf = confPath(options);
-  const own = PERSON_KEYS.has(key) ? layerFile('project-local') : null;
-  if (own && sets(own, key) && !ownConfProblem(own)) return { value: readConf(own)[key], layer: 'project.conf.local', file: own };
-  const project = PROJECT_KEYS.has(key) ? projectConfPath() : null;
+  const person = own && PERSON_KEYS.has(key) ? layerFile('project-local') : null;
+  if (person && sets(person, key) && !ownConfProblem(person)) return { value: readConf(person)[key], layer: 'project.conf.local', file: person };
+  const project = own && PROJECT_KEYS.has(key) ? projectConfPath() : null;
   if (project && sets(project, key)) return { value: readConf(project)[key], layer: 'project.conf', file: project };
   for (const { file, read } of layers(options, key, legacyEnvFile)) {
     const parsed = read();
@@ -210,22 +211,23 @@ function explain(key, legacyEnvFile, options) {
   return { value: '', layer: 'default', file: conf };
 }
 
-function upsertConfEntries(link, entries, dropKeys) {
+function upsertConfEntries(link, entries, dropKeys, station) {
   configAudit().lock(link);
   try {
-    rewriteConf(link, entries, dropKeys);
+    rewriteConf(link, entries, dropKeys, station);
   } finally {
     configAudit().unlock(link);
   }
 }
 
-function rewriteConf(link, entries, dropKeys) {
+function rewriteConf(link, entries, dropKeys, station) {
   const file = linkTarget(link);
   const isKey = (l, k) => {
     const eq = l.indexOf('=');
     return eq !== -1 && l.slice(0, eq).replace(BLANKS, '') === k;
   };
   let lines = [];
+  const before = readConf(file) || {};
   try { lines = fs.readFileSync(file, 'utf8').split('\n'); } catch (e) { if (e.code !== 'ENOENT') throw e; }
   if (lines.length > 0 && lines[lines.length - 1] === '') lines.pop();
   const kept = new Set(entries.map(([k]) => k));
@@ -253,6 +255,7 @@ function rewriteConf(link, entries, dropKeys) {
     throw e;
   }
   configAudit().post(auditId, file, 'write', 'himmelctl behaviour-config', recorded);
+  settingsHistory.recordConf(link, before, parseConf(lines.join('\n')), [...new Set([...kept, ...(dropKeys || [])])], station);
 }
 
 function linkTarget(file) {
@@ -275,4 +278,4 @@ function confPathOk(v) {
   return CONF_PATH_RE.test(v) && path.posix.normalize(v) === v;
 }
 
-module.exports = { confPath, confLocalPath, configFiles, readConfigVar, envOrConf, layersSetting, profileLayer, writeTarget, upsertConfEntries, confPathOk, explain, sets, LAYERS, layersOf, layerFile, valueFits, ownConfProblem, keepOwnConfOut };
+module.exports = { confPath, confLocalPath, configFiles, readConfigVar, envOrConf, layersSetting, profileLayer, writeTarget, upsertConfEntries, confPathOk, explain, sets, projectConfPath, LAYERS, layersOf, layerFile, valueFits, ownConfProblem, keepOwnConfOut };

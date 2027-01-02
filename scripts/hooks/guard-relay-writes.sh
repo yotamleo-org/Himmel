@@ -10,12 +10,10 @@
 # chief state — the inbox dir, every worker handover doc, the chief rundir
 # under /run/user or $TMPDIR — and denies the Bash shapes that would defeat
 # Guard B (env-prefix override of the identity/marker vars this worker's own
-# session-name resolution and inbox-send.sh's relay check read) and Guard C
-# (inbox-send.sh --token, reserved for the chief).
+# session-name resolution reads).
 #
 # Platform guard: any POSIX bash 3.2+. The chief relay lane
-# (headed-arm-worker.sh --relay, scripts/handover/chief-kit/) is Linux-only,
-# same as inbox-send.sh's own platform guard.
+# (headed-arm-worker.sh --relay, scripts/handover/chief-kit/) is Linux-only.
 #
 # TRIP CONDITION: HIMMEL_CONSOLE_RELAY=1 in this process's environment AND
 # one of:

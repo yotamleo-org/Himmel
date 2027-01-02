@@ -529,8 +529,7 @@ from the patch's `*** Add/Update/Delete File:` lines. `Bash`-matched guards *do*
 
 **Claude ↔ Codex hook alignment (2026-08-21 audit):** Claude-side hooks with no
 Codex wiring and why — `shadow-ledger.mjs` ×7 + `session-run-hook.ts` ×4
-(observability, Claude-only events/plumbing), `trigger-cr-on-pr-create/push`
-(review-owed marker flow is Claude-driven), `block-jira-compound-write`,
+(observability, Claude-only events/plumbing), `block-jira-compound-write`,
 `orchestrator-inline-guard` (candidates to mirror through the platform wrappers — each
 needs the tool-name audit above first), `qmd-staleness-notice`
 (warn-only; cheap to mirror), and — the two the
@@ -974,8 +973,9 @@ differences (GPT-5 prompting guide + the `everything-codex` migration):
   explicitly**.
 - **Clarity > volume.** Caps/`IMPORTANT` matter less than for Claude; structured
   sections win. XML spec tags help both.
-- **Steerability is param-level** for GPT (`reasoning_effort`, `verbosity`,
-  persistence prompting) — not prose.
+- **Steer GPT with parameters and prose.** Set the default with
+  `reasoning_effort` and `verbosity`; prompt text also steers length, tone,
+  tool use and persistence, and can override `verbosity` for one context.
 - **Migration rule:** "remove Claude-Code-specific references; convert tool
   constraints to behavioral text." References to `.claude/settings.json`, "the
   Skill tool", or "PreToolUse hook" must be reworded as behavior.
