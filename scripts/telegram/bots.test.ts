@@ -83,6 +83,8 @@ test("the people of one bot cannot have the other bots' messages or the key file
   process.env.BRIDGE_ROOT = first;
   process.env.TELEGRAM_ACCESS_PATH = join(home, "channel", "access.json");
   expect(rights().sandbox.filesystem.denyRead).toEqual([join(first, "bots"), join(home, "channel", "bots")]);
+  rmSync(join(first, "bots"), { recursive: true });
+  expect(rights().permissions.deny).toContain(`Read(/${join(first, "bots")}/**)`);
 });
 
 test("the first person of a further bot gets no right to write tickets", async () => {

@@ -186,7 +186,7 @@ function bridgeRootDenies(bRoot: string, own: string): string[] {
 /** What the people of one bot may not have read to them: the other bots' folders and, for a further bot, the key file of the first one. */
 function otherBots(bRoot: string): string[] {
   const channel = dirname(firstAccessPath());
-  if (!botName()) return [join(bRoot, "bots"), join(channel, "bots")].filter((p) => existsSync(p)).map(canonPath);
+  if (!botName()) return [join(bRoot, "bots"), join(channel, "bots")].map(canonMaybe);
   const first = firstRoot(bRoot), bots = dirname(bRoot);
   return [...readdirSync(first).map((n) => join(first, n)).filter((p) => p !== bots),
     ...readdirSync(bots).map((n) => join(bots, n)).filter((p) => p !== bRoot), channel, firstEnvPath()].filter((p) => existsSync(p)).map(canonPath);
@@ -273,7 +273,7 @@ export function bridgeEnvelope(bridge: BridgeRun, settings?: string, mcpConfig?:
     sandbox: {
       enabled: true, failIfUnavailable: true, allowUnsandboxedCommands: false, autoAllowBashIfSandboxed: sp.profile ? sp.profile.autoBash : true,
       excludedCommands: excluded.map((e) => `${e} *`),
-      filesystem: { allowWrite: fileRoots, denyWrite: sandboxDenies, ...(unread.length ? { denyRead: unread } : {}) },
+      filesystem: { allowWrite: fileRoots, denyWrite: sandboxDenies, denyRead: unread.filter((p) => existsSync(p)) },
       network: { allowedDomains: [...(jiraHost ? [jiraHost] : []), "github.com", "api.github.com", ...egressOf(sp.chat, tg)], allowUnixSockets: [] },
     },
   });

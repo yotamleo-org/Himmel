@@ -120,6 +120,8 @@ Good to know:
 - Commands that steer Himmel (`/chief`, `/restart`, approvals) and all warnings stay with your first bot. It also
   tells you when a further bot does not start.
 - `/lockdown` in your first bot stops every bot.
+- After you store another key for a bot, switch it off, wait ten seconds and switch it on again. Until then it
+  works with the old key.
 - Two bots cannot share one key: a further bot whose key another one uses does not start, and the log says why.
 
 <a id="messaging-a-running-chief"></a>
