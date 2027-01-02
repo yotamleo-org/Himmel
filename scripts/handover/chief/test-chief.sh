@@ -1654,6 +1654,9 @@ HANDOVER_DIR="$root" bash "$QL" release "$root/tester/b120n/DEMO-nextleg-${today
 hist120="$(find "$root/tester/b120/specs/decisions" -name 'chief-history-*.md' | head -n 1)"
 q120="$(grep '^queue:' "$docB120")"
 ovf120="$(chief overflow --doc "$docB120")"
+mkdir -p "$tmp/lsbin"; printf '#!/bin/sh\nexit 2\n' > "$tmp/lsbin/ls"; chmod +x "$tmp/lsbin/ls"
+rco120=0; PATH="$tmp/lsbin:$PATH" chief overflow --doc "$docB120" >"$tmp/ovf120.out" 2>"$tmp/ovf120.err" || rco120=$?
+check "120 T4 history files that cannot be listed are an error, not an empty answer" "$rco120:$(grep -c 'cannot list the history files' "$tmp/ovf120.err"):$(grep -c 'no queue segments' "$tmp/ovf120.out")" "1:1:0"
 nshort="$(grep -c '^shortened: ' "$hist120")"; nmoved="$(grep -c '^moved: ' "$hist120")"
 check "120 T4 the line carries one overflow pointer with the counts the history file holds" "$(printf '%s' "$q120" | grep -c "chief.sh next queue overflow: older 0, shortened $nshort, moved $nmoved; list: chief.sh overflow --doc $docB120\$")" "1"
 check "120 T4 something was shortened and something moved" "$([ "$nshort" -gt 0 ] && [ "$nmoved" -gt 0 ] && echo yes)" "yes"

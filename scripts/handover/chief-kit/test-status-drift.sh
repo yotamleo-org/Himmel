@@ -699,6 +699,9 @@ check "3b: a Done ticket after its merge row is not a MERGE-MISMATCH" "$(dcount 
 reset "In Review"; logrow merge "$K" moved 7 no
 drift
 check "3b: a contract-no merge row is not a MERGE-MISMATCH" "$(dcount MERGE-MISMATCH)" 0
+reset "In Review"; logrow merge "$K" miss 7 yes; echo 5 >> "$LOG"
+drift
+contains "3b: a log row that cannot be read is said, not taken for no mismatch" "$(drows HEALTH)" "MERGE-MISMATCH was not checked"
 
 reset "In Review"; logrow merge "$K" miss 7 yes
 printf '{"ts":"2026-10-21T10:00:05Z","event":"merge","key":"%s","result":"noop","rule":"D3","from":"In Review"}\n' "$K" >> "$LOG"
@@ -928,6 +931,11 @@ contains "3b: two live docs for one key are TWO-OWNERS" "$(drows TWO-OWNERS)" "T
 wipe_docs; mkdoc "$tmp/docs/$K-N2-other-2026-10-21.md" PARKED-USAGE
 drift
 contains "3b: a parked second doc with a held lock is TWO-OWNERS" "$(drows TWO-OWNERS)" "TWO-OWNERS $K"
+mkdir -p "$tmp/findbin"
+printf '#!/usr/bin/env bash\ncase "$*" in *-N\\*.md*) exit 1 ;; esac\nexec %q "$@"\n' "$(command -v find)" > "$tmp/findbin/find"
+chmod +x "$tmp/findbin/find"
+PATH="$tmp/findbin:$PATH" bash "$DRIFT" --docs-dir "$tmp/docs" >"$tmp/dout" 2>&1
+contains "3b: a docs folder that cannot be read is said, not taken for one owner" "$(drows HEALTH)" "a second owner may be missing"
 wipe_docs; mkdoc "$tmp/docs/$K-N2-other-2026-10-21.md" WRAPPED
 drift
 check "3b: a wrapped second doc is not an owner" "$(dcount TWO-OWNERS)" 0
@@ -1641,6 +1649,7 @@ reset "Done"
 owned "$KP-901"; printf '{"key":' > "$(rec_of "$KP-100")"
 sweep
 check "3b: a broken worker record hides no other record from the sweep" "$(grep -c "^list .*$KP-901" "$STUB_LOG")" 1
+contains "3b: and the sweep names the record it could not read" "$(cat "$tmp/sout")" "failed=$KP-100.json/sweep/record"
 
 reset "In Progress"; owned "$K"; jl "$K" "In Progress"; pr 7 "[$K] feat" aaa111; checks 7 pass
 rm -rf "$tmp/snap"
