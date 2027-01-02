@@ -1427,9 +1427,9 @@ sync_agy_profiles() {
     for p in $names; do
         if bash "$script" --check --profile "$p" >/dev/null 2>&1; then ready="$ready $p"; else echo "    antigravity_$p is not ready (run --check --profile $p to see why)"; fi
     done
-    if [ -f "$HOME/.himmel/config.json" ]; then
+    if [ -e "$HOME/.himmel/config.json" ]; then
         narrow=$(jq -c '.t3.instance_narrow | arrays' "$HOME/.himmel/config.json") \
-            || echo "    ~/.himmel/config.json cannot be read, so the ids missing from .t3.instance_narrow are not named"
+            || { narrow=""; echo "    ~/.himmel/config.json cannot be read, so the ids missing from .t3.instance_narrow are not named"; }
     fi
     if [ -n "$narrow" ]; then
         for p in $ready; do jq -e --arg id "antigravity_$p" 'index($id)' <<< "$narrow" >/dev/null || missing="$missing $p"; done

@@ -245,10 +245,11 @@ for cfg in '{"t3":{"instance_narrow":["codex","antigravity_design"]}}' '{}'; do
     check_eq  "$cfg: exit 0" 0 "$RC"
     check_eq  "$cfg: nothing is said about the list" 0 "$(grep -c 'instance_narrow' <<< "$OUT")"
 done
-printf '{' > "$HOME/.himmel/config.json"
+printf '{"t3":{"instance_narrow":[]}} {' > "$HOME/.himmel/config.json"
 runon --only agy_profiles
 check_eq  "a config that cannot be read: exit 0" 0 "$RC"
 check_has "a config that cannot be read is named, not taken for no list" "config.json cannot be read, so the ids missing" "$OUT"
+check_eq  "a config that cannot be read: no id is offered" 0 "$(grep -c 'add these ids' <<< "$OUT")"
 rm -f "$HOME/.himmel/config.json"
 
 echo "--only agy_profiles: a bad flag value is a failed row, not a silent off"

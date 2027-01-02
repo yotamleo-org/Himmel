@@ -1043,9 +1043,9 @@ narrow_ids() {
       | select(. as $k | $copies | map(. + "_relay") | index($k) | not)'
 }
 NARROW=""
-if [ -f "$CFG" ]; then
+if [ -e "$CFG" ]; then
     NARROW="$(jq -c '.t3.instance_narrow | arrays' "$CFG")" \
-        || echo "provider-instances: warning: $CFG cannot be read; the ids missing from .t3.instance_narrow are not named" >&2
+        || { NARROW=""; echo "provider-instances: warning: $CFG cannot be read; the ids missing from .t3.instance_narrow are not named" >&2; }
 fi
 if [ -n "$NARROW" ]; then
     MISSING="$(narrow_ids | jq -Rr --argjson have "$NARROW" 'select(. as $id | $have | index($id) | not)')"

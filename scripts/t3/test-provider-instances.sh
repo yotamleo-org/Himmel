@@ -133,6 +133,7 @@ RGEN="$REALREPO/scripts/t3/provider-instances.sh"
 
 CHIEF_ARGS="--settings /x/291b/chief.json --mcp-config /x/m/chief.mcp.json --strict-mcp-config"
 CFG="$HOME/.himmel/config.json"
+narrow_part() { sed -n '/^# add to \.t3\.instance_narrow/,$p' <<<"$1"; }
 set_cfg() { jq -c '.t3.instance_narrow //= []' <<<"$1" > "$CFG"; }
 
 S="$T/settings.json"
@@ -166,8 +167,10 @@ out="$(bash "$GEN" --settings-file "$S" 2>&1)"
 expect_eq "a list that lacks one id: only that id is printed" "$(sed '1,/^# add to /d' <<<"$out")" mine
 set_cfg "$(jq -Rsc '{t3:{instance_narrow:split("\n")}}' <<<"$offered")"
 expect_fail "a list that holds every id: nothing is said about it" grep -q 'instance_narrow' <<<"$(bash "$GEN" --settings-file "$S" 2>&1)"
-printf '{' > "$CFG"
-expect_ok "a config that cannot be read is named, not taken for no list" grep -q 'config.json cannot be read; the ids missing from .t3.instance_narrow are not named' <<<"$(bash "$GEN" --settings-file "$S" 2>&1)"
+printf '{"t3":{"instance_narrow":[]}} {' > "$CFG"
+out="$(bash "$GEN" --settings-file "$S" 2>&1)"
+expect_ok "a config that cannot be read is named, not taken for no list" grep -q 'config.json cannot be read; the ids missing from .t3.instance_narrow are not named' <<<"$out"
+expect_eq "a config that cannot be read: no id is offered" "$(narrow_part "$out")" ""
 set_cfg '{}'
 N="$T/narrow.json"
 cat > "$N" <<'JSON'
@@ -548,7 +551,6 @@ PI_DIR="$HOME/.himmel/launch-profiles"
 sha12() { if command -v sha256sum >/dev/null 2>&1; then printf '%s\n' "$1" | sha256sum | cut -c1-12; else printf '%s\n' "$1" | shasum -a 256 | cut -c1-12; fi; }
 MH_OFF="$T/mh-off"; mkdir -p "$MH_OFF"
 mh_run() { env -u CLAUDECODE T3_PI_PROFILES=user HANDOVER_DIR="${MH_HD:-$MH_OFF}" bash "$RGEN" "$@"; }
-narrow_part() { sed -n '/^# add to \.t3\.instance_narrow/,$p' <<<"$1"; }
 S0_ENTRY='{"driver":"claudeAgent","displayName":"Claude (maintainer-hooks, operator only)","enabled":true,"config":{"launchArgs":"--settings /old/h/maintainer-hooks.json --mcp-config /old/mcp-h/maintainer-hooks.mcp.json --strict-mcp-config","usageLimits":false}}'
 S0_OFF='{"driver":"claudeAgent","displayName":"Claude (maintainer-hooks, operator only)","enabled":false,"config":{"launchArgs":"--settings /old/h/maintainer-hooks.json --mcp-config /old/mcp-h/maintainer-hooks.mcp.json --strict-mcp-config","usageLimits":false}}'
 entry_of() { jq -c --arg id "$MID" '.providerInstances[$id]' "$1"; }
