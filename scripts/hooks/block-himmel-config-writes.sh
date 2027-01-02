@@ -211,6 +211,7 @@ station_path() {
     fold_to "$1"
     case "$FOLDED" in
         */.himmel/state/lane-policy.json|.himmel/state/lane-policy.json|"$F_POLICY_CFG"|"$F_ACCOUNT_POLICY") return 0 ;;
+        */.himmel/project.conf.local|.himmel/project.conf.local) return 0 ;;
         */.himmel/approved-helpers.json|.himmel/approved-helpers.json|"$F_STATION_DIR"/approved-helpers.json|"$F_STATION_DIR_R"/approved-helpers.json) return 0 ;;
         */.himmel/himmel.conf|.himmel/himmel.conf|*/.himmel/himmel.conf.local|.himmel/himmel.conf.local|*/.himmel/profiles/*.conf|.himmel/profiles/*.conf) return 0 ;;
         "$F_STATION_DIR/himmel.conf"|"$F_STATION_DIR/himmel.conf.local"|"$F_STATION_DIR"/profiles/*.conf|"$F_STATION_DIR_R"/himmel.conf|"$F_STATION_DIR_R"/himmel.conf.local|"$F_STATION_DIR_R"/profiles/*.conf|"$F_STATION_CONF"|"$F_STATION_LOCAL"|"$F_STATION_PROFILES"/*.conf) return 0 ;;
