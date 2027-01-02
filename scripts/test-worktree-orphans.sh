@@ -692,6 +692,9 @@ printf 's-land\n' > "$R14/s-land.txt"
 out=$(run14 --include-landed)
 expect "14712: a landed tree no T3 thread names stays" "$out" is_dir "$T14_LAND"
 expect "14712: and the reason is named" "$out" grepq "$out" -E "s-land.*no finished T3 thread names it"
+out=$(run14)
+expect "14712: the reason is named too for a quiet tree with commits on no remote" "$out" grepq "$out" -E "s-land.*no finished T3 thread names it"
+expect "14712: and the tree stays on the list of stuck ones" "$out" grep -q "/s-land	.*no finished T3 thread names it" "$R14/.git/sweep-health/stuck.tsv"
 RP=$(mk_fix_repo repoPacket) || exit 1
 printf 'review-packet.md\nown-notes.txt\n' >> "$RP/.git/info/exclude"
 WT_PK=$(mkw "$RP" pk feat/pk 1) || exit 1

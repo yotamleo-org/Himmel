@@ -68,7 +68,7 @@ def verdict(path, branch, head, state, exact):
         return 'fresh' if merged_secs is not None and ages(path)[0] < merged_secs else None
     saved = head in on_main or (branch and pushed.get(branch) == head)
     if '/.t3/worktrees/' in path or any(under(real, r) for r in roots):
-        return 't3' if branch and (state == 'open' or not saved or ages(path)[0] < orphan_secs) else None
+        return 't3' if branch and (state == 'open' or ages(path)[0] < orphan_secs) else None
     if path.startswith(primary + '/.claude/worktrees/'):
         if not branch:
             return None
