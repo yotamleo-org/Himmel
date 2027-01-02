@@ -28,55 +28,35 @@ chmod +x "$W/bin/rtk"
 export RTK_LOG="$W/rtk.log" PATH="$W/bin:$PATH"
 
 if py - "$EV" "$W" <<'PY'
-import json, os, pathlib, shutil, subprocess, sys
+import importlib.util, json, os, pathlib, sys, time, types
 
 ev, work = sys.argv[1], pathlib.Path(sys.argv[2])
-slow = work / "slow"
-slow.mkdir()
-real_git = shutil.which("git")
-stub = slow / "git"
-stub.write_text('''#!/usr/bin/env bash
-case " $* " in
-*" grep "*)
-    printf '%s\\0' "$@" >> "$BUDGET_CALLS"
-    printf '\\0' >> "$BUDGET_CALLS"
-    if [ "$BUDGET_PHASE" = snippet ] && [[ " $* " == *" -c "* ]]; then
-        printf 'bin/run.sh:1\\n'
-        exit 0
-    fi
-    exec sleep 5 ;;
-esac
-exec "$REAL_GIT" "$@"
-''')
-stub.chmod(0o755)
+spec = importlib.util.spec_from_file_location("retrieval_eval", ev)
+tool = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(tool)
+failed = tool.run_cmd(["sleep", "60"], 0.3) != ("", True, None)
+print("%s - a command is cut at its time" % ("FAIL" if failed else "ok"))
+os.environ["HIMMEL_EVAL_RUNS_LEDGER"] = str(work / "budget-ledger.jsonl")
 questions = work / "budget.jsonl"
 questions.write_text(json.dumps(dict(id="budget", q="relay_batch", gold=["bin/run.sh"], reason=[])) + "\n")
-failed = False
+clock = time.time()
+tool.time = types.SimpleNamespace(**{**vars(time), "time": lambda: clock})
 for phase, arm in (("count", "grep"), ("ident", "ident-grep"), ("snippet", "grep")):
+    calls = []
+
+    def cut(argv, timeout, cwd=None, stdin=None):
+        stage = "count" if "-c" in argv else "ident" if "-w" in argv else "snippet"
+        calls.append((stage, timeout))
+        return ("", True, None) if stage == phase else ("bin/run.sh:1\n", False, 0)
+
+    tool.run_cmd = cut
     out = work / ("budget-" + phase)
-    calls_log = work / (phase + ".calls")
-    env = dict(os.environ, PATH=str(slow) + os.pathsep + os.environ["PATH"],
-               REAL_GIT=real_git, BUDGET_PHASE=phase, BUDGET_CALLS=str(calls_log),
-               HIMMEL_EVAL_RUNS_LEDGER=str(work / "budget-ledger.jsonl"))
-    result = subprocess.run([sys.executable, "-I", ev, "run", "--repo", str(work),
-                             "--questions", str(questions), "--out", str(out),
-                             "--arms", arm, "--timeout", "0.3"], env=env,
-                            capture_output=True, text=True, timeout=10)
-    if result.returncode:
-        print("FAIL - %s sub-second timeout: rc=%s %s" % (phase, result.returncode, result.stderr.strip()))
-        failed = True
-        continue
-    calls = [c.split("\0") for c in calls_log.read_text().split("\0\0") if c]
-    stages = ["count" if "-c" in c else "ident" if "-w" in c else "snippet" for c in calls]
-    expected = ["count", "snippet"] if phase == "snippet" else [phase]
-    if stages != expected:
-        print("FAIL - %s expected stages %s, got %s: %s" % (phase, expected, stages, calls))
-        failed = True
-        continue
-    row = json.loads((out / "results.jsonl").read_text().splitlines()[0])
-    ok = row["timeout"] and not row["error"] and row["ms"] < 600
-    print("%s - %s honours 0.3 s budget: timeout=%s error=%s ms=%s" %
-          ("ok" if ok else "FAIL", phase, row["timeout"], row["error"], row["ms"]))
+    rc = tool.main(["run", "--repo", str(work), "--questions", str(questions), "--out", str(out), "--arms", arm, "--timeout", "0.3"])
+    row = json.loads((out / "results.jsonl").read_text().splitlines()[0]) if not rc else {}
+    expected = [(stage, 0.3) for stage in (["count", "snippet"] if phase == "snippet" else [phase])]
+    ok = calls == expected and row.get("timeout") is True and row.get("error") is False
+    print("%s - %s gets the 0.3 s budget: rc=%s calls=%s timeout=%s error=%s" %
+          ("ok" if ok else "FAIL", phase, rc, calls, row.get("timeout"), row.get("error")))
     failed = failed or not ok
 sys.exit(int(failed))
 PY

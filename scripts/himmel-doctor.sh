@@ -1743,7 +1743,7 @@ _c29_argv_n_value() {
             return 0
         fi
         prev="$cur"
-    done < "$f"
+    done 2>/dev/null < "$f"
 }
 
 _c29_table() {
@@ -1756,11 +1756,11 @@ _c29_table() {
         [ -r "$d/comm" ] || continue
         pid="${d##*/}"
         comm=""
-        IFS= read -r comm < "$d/comm" 2>/dev/null || [ -n "$comm" ] || continue
+        IFS= read -r comm 2>/dev/null < "$d/comm" || [ -n "$comm" ] || continue
         ppid=0
         if [ -r "$d/stat" ]; then
             stat=""
-            IFS= read -r -d '' stat < "$d/stat" 2>/dev/null
+            IFS= read -r -d '' stat 2>/dev/null < "$d/stat"
             read -r _ ppid _ <<< "${stat##*) }"
         fi
         printf '%s %s %s\n' "$pid" "${ppid:-0}" "$comm"
