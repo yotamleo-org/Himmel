@@ -32,7 +32,7 @@ function wakesOf(s: string) {
 }
 
 /** busy: tickets a running session names. prs: the open pull requests, null when they cannot be read. */
-export type Links = { busy: Set<string>; prs: { number: number; ticket: string | null; state?: string }[] | null; versionOf?: (key: string | null, prs: number[]) => string | null };
+export type Links = { busy: Set<string>; prs: { number: number; ticket: string | null; state?: string }[] | null; versionOf?: (key: string | null, prs: number[]) => string | null; closed?: (key: string) => boolean };
 const outsideCode = (s: string, fn: (part: string) => string) => s.split("`").map((part, i) => (i % 2 ? part : fn(part))).join("`");
 
 export function needsOf(rows: DbRow[], redact: (s: string) => string, plain: (s: string) => string): Ask[] {
@@ -47,7 +47,11 @@ export function workOf(rows: DbRow[], merged: Work["merged"], plain: (s: string)
   const lists = Object.fromEntries(rows.filter((r) => r.type === "list").map((r) => [text(r.body.text), text(r.body.written)]));
   if (!rows.some((r) => r.type === "list" || r.type === "work" || r.type === "line")) return null;
   const failed = Object.fromEntries(rows.filter((r) => r.type === "list" && text(r.body.failed)).map((r) => [text(r.body.text), text(r.body.failed)]));
-  const say = (v: unknown) => plain(text(v)), work = rows.filter((r) => r.type === "work" && ["open", "claimed", "running", "waiting"].includes(r.state))
+  const live = rows.filter((r) => r.type === "work" && ["open", "claimed", "running", "waiting"].includes(r.state));
+  /** A list written by hand keeps a row after its tickets are closed. Nobody has to do it any more, so it is not open work. */
+  const isOver = (r: DbRow) => { const keys = text(r.body.where).match(KEY_G); return !!keys && !!links.closed && ["open", "waiting"].includes(r.state) && keys.every(links.closed); };
+  const over = live.filter(isOver).length;
+  const say = (v: unknown) => plain(text(v)), work = live.filter((r) => !isOver(r))
     .map((r) => ({ ...r, state: r.state === "claimed" ? "running" : r.state, body: { ...r.body, who: r.owner ?? r.body.who, since: r.owner ? r.changed : r.body.since || (r.body.src ? "" : r.changed) } }));
   const onRows = new Set<number>();
   const show = (r: DbRow, why?: WorkRow["why"]): WorkRow => {
@@ -74,7 +78,7 @@ export function workOf(rows: DbRow[], merged: Work["merged"], plain: (s: string)
     ...(Object.keys(prState).length ? { prState } : {}),
     ...(Object.keys(failed).length ? { failed } : {}),
     ...(needsLost ? { needsLost } : {}),
-    lists, lost: lostOf("ledger"),
+    lists, lost: lostOf("ledger"), ...(over ? { over } : {}),
     total: dropped.length + unstarted.length + running.length + waiting.length, offRows: links.prs && links.prs.filter((p) => !onRows.has(p.number)).map((p) => p.number),
     dropped, unstarted, running, waiting, faster, merged,
   };

@@ -1548,6 +1548,21 @@ test("Now names every pull request on hold across repos, running CI, otherLive, 
   expect(unreadHolds.textContent).not.toContain("No pull requests on hold.");
 });
 
+test("14991: done and open are counted in tickets, so they add up to the version, and the work without a ticket stands beside them", () => {
+  const ticket = fixture.model.tickets[0], of = (key: string) => ({ ...ticket, key, prs: [] });
+  const m = {
+    ...withWork({ running: [], waiting: [], dropped: [], faster: [], over: 511, unstarted: [piece("a", { key: "PROJ-1", state: "open" }), piece("b", { state: "open" })] }),
+    version: model.version, tickets: ["PROJ-1", "PROJ-2", "PROJ-3"].map(of), order: { title: "The order of work", rows: [{ title: "One line, two tickets", keys: ["PROJ-1", "PROJ-2"], place: "front", state: "waiting" }] },
+    counts: { ...model.counts, done: 6, open: 3, total: 9 }, closed: null,
+  };
+  const s = nowSummary(m);
+  expect([s.done + s.tickets, s.tickets, s.pieces]).toEqual([9, 3, 1]);
+  expect(s.runs + s.waits + s.nobody).toBe(4);
+  const viz = (nowView(m, { all: "", nb: "order" }, () => {}, NOW) as unknown as El).marked("now", "viz")[0];
+  expect(viz.marked("vizLink", "open")[0].textContent).toBe("3 open and 1 piece of work without an open ticket");
+  expect(viz.textContent).toContain("511 rows of that list name only closed tickets, so they are not shown.");
+});
+
 test("every count in the top drawing and filter bar opens the exact number of matching rows and keeps Now place separate from Live", () => {
   const closedDone = Array.from({ length: 6 }, (_, i) => ({ ...fixture.model.tickets[0], key: `PROJ-${80 + i}`, title: `Done item ${i + 1}`, step: "done/merged", merged: [200 + i] }));
   const m = {

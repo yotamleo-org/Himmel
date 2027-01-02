@@ -667,20 +667,31 @@ export function nowItems(m) {
 
 export const doneItems = (m) => (Array.isArray(m.closed) ? m.closed.filter((t) => t.step === "done/merged") : null);
 
-/** Exact counts for the top drawing and filter parity. */
+/** For how much open work a row stands: each open ticket of this version counts once, on the first row that names it, and a row without one counts as one piece. */
+function weigher(m) {
+  const mine = new Set((m.tickets ?? []).filter((t) => stageOf(t.step) !== "done").map((t) => t.key)), left = new Set(mine);
+  return (item) => (item.keys.some((k) => mine.has(k)) ? { tickets: item.keys.filter((k) => left.delete(k)).length, pieces: 0 } : { tickets: 0, pieces: 1 });
+}
+
+/** The counts of the top drawing: done and open are tickets, and the pieces of work without one stand beside them. */
 export function nowSummary(m, items = nowItems(m)) {
+  const weigh = weigher(m);
+  let tickets = 0, pieces = 0;
   const closedDone = doneItems(m);
   const done = closedDone ? closedDone.length : (m.counts?.done ?? 0);
   let runs = 0, waits = 0, nobody = 0, parked = 0;
   for (const item of items) {
-    if (item.bucket === "runs") runs++;
-    else if (item.bucket === "waits") waits++;
-    else if (item.bucket === "nobody") nobody++;
-    else if (item.bucket === "parked") parked++;
+    const of = weigh(item), n = of.tickets + of.pieces;
+    if (item.bucket === "parked") { parked += n; continue; }
+    tickets += of.tickets;
+    pieces += of.pieces;
+    if (item.bucket === "runs") runs += n;
+    else if (item.bucket === "waits") waits += n;
+    else if (item.bucket === "nobody") nobody += n;
   }
   const open = runs + waits + nobody;
   const ledgerUnread = Boolean(m.work && !hasList(m.work, "ledger"));
-  return { done, runs, waits, nobody, parked, open, total: done + open, ledgerUnread };
+  return { done, runs, waits, nobody, parked, open, tickets, pieces, total: done + open, ledgerUnread };
 }
 
 function matchesSearch(item, q) {
@@ -748,11 +759,13 @@ function topDrawingWarnings(m, now) {
   const behind = behindWords(m);
   if (behind) warns.push(behind);
   if (work?.lost) warns.push(leftOut(work.lost));
+  if (work?.over) warns.push(`${fmt(work.over)} ${work.over === 1 ? "row" : "rows"} of that list ${work.over === 1 ? "names" : "name"} only closed tickets, so ${work.over === 1 ? "it is" : "they are"} not shown.`);
   if (work?.audit?.missing) warns.push(`${fmt(work.audit.missing)} ${work.audit.missing === 1 ? "piece" : "pieces"} of the audit could not be taken in and ${work.audit.missing === 1 ? "is" : "are"} not counted here.`);
   if (m.top?.moved === null) warns.push("What moved back is not recorded while a file owns the order of work.");
   return warns;
 }
 
+const openWords = ({ open, tickets, pieces }) => (tickets && pieces ? `${fmt(tickets)} open and ${fmt(pieces)} ${pieces === 1 ? "piece" : "pieces"} of work without an open ticket` : `${fmt(open)} open`);
 function topDrawing(m, summary, ui, go, now) {
   const box = make("section", "w21-now-viz");
   box.dataset.now = "viz";
@@ -771,7 +784,7 @@ function topDrawing(m, summary, ui, go, now) {
   const right = make("div", "w21-now-viz-tot");
   const doneLink = btn("w21-lnk", `${fmt(summary.done)} done`, () => pickBucket("done"));
   doneLink.dataset.vizLink = "done";
-  const openLink = btn("w21-lnk", unreadableOpen ? "– open" : `${fmt(summary.open)} open`, showAllOpen);
+  const openLink = btn("w21-lnk", unreadableOpen ? "– open" : openWords(summary), showAllOpen);
   openLink.dataset.vizLink = "open";
   right.append(doneLink, " · ", openLink);
   if (summary.parked) {
@@ -1110,7 +1123,7 @@ export function nowView(m, ui, go, now = Date.now()) {
   el.append(
     topDrawing(m, summary, ui, inOrder, now),
     actionCards(m, held, ordered, go, now),
-    ...(m.alerts ? [alertBlock(m.alerts, ui, go, now)] : []),
+    ...(m.alerts ? [alertBlock(m.alerts, ui, go, now, !m.userView)] : []),
     seg("How the open work is shown", [["", "By phase"], ["order", "In order"]], ordered ? "order" : "", (v) => go({ nb: v, nf: "", np: "", nq: "", all: "" })),
     ordered ? unifiedListBlock(m, items, summary, ui, inOrder, now) : phaseView(m, items, held, isActiveVersion(m), ui, go, now),
   );

@@ -47,6 +47,13 @@ test("a row that somebody wrote without any copied list is shown all the same", 
   expect([w.lists, ids(w.dropped), ids(w.running)]).toEqual([{}, ["free"], ["a"]]);
 });
 
+test("14991: a row whose tickets are all closed is no open work, unless somebody works on it, and the page is told how many there are", () => {
+  const rows = [list("ledger", 50), row("over", "open", { where: "PROJ-1, feat/x@abc" }), row("both", "open", { where: "PROJ-1, PROJ-2" }), row("busy", "running", { where: "PROJ-1" }), row("free", "waiting")];
+  const w = workOf(rows, [], asIs, NOW, { busy: new Set(), prs: null, closed: (key) => key === "PROJ-1" })!;
+  expect([w.over, ids(w.unstarted), ids(w.running), ids(w.waiting)]).toEqual([1, ["both"], ["busy"], ["free"]]);
+  expect(workOf(rows, [], asIs, NOW)!.over).toBeUndefined();
+});
+
 test("each open piece is in one of dropped, not started, running and waiting, and only one without an owner is dropped", () => {
   const w = workOf([
     list("ledger", 1), row("fresh", "running"), row("late", "running", { since: ago(3.1) }), row("older", "running", { since: ago(2) }), row("queued", "waiting", { waits: "a turn", since: ago(90) }),
