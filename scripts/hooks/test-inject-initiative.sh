@@ -45,7 +45,11 @@ pass=0
 fail=0
 
 TMPII=$(mktemp -d)
-trap 'rm -rf "$TMPII"' EXIT
+DISK=""
+trap 'rm -rf "$TMPII" ${DISK:+"$DISK"}' EXIT
+# shellcheck source=scripts/lib/himmel-tmp.sh
+# shellcheck disable=SC1091
+DISK=$(. "$repo_root/scripts/lib/himmel-tmp.sh" && himmel_tmp_mkdir inject-initiative-test) || { echo "FAIL: no disk folder for the temp folder row"; exit 1; }
 mkdir -p "$TMPII/noenv" "$TMPII/home"
 export HIMMEL_REPO="$TMPII/noenv"
 export HOME="$TMPII/home"
@@ -383,6 +387,16 @@ if [ -z "$out" ]; then
     assert_pass "call after the refresh dedups normally"
 else
     assert_fail "call after the refresh should be silent, got: $out"
+fi
+
+echo "Test 34: without TMPDIR the marker goes to the disk temp folder"
+sid34="sid-dedup-$$-e"
+out=$(printf '{"session_id":"%s"}' "$sid34" | env -u TMPDIR HIMMEL_TMP_ROOT="$DISK/root" HIMMEL_INITIATIVE=1 bash "$hook")
+assert_has "the directive is injected without TMPDIR" "HIMMEL_INITIATIVE is active" "$out"
+if [ -s "$DISK/root/himmel-inject-initiative-${sid34}/ts" ]; then
+    assert_pass "the marker is in the disk temp folder"
+else
+    assert_fail "the marker is not in the disk temp folder"
 fi
 
 echo

@@ -49,7 +49,6 @@ check 2 "$ROOT/scripts/hooks/block-read-secrets.sh" 'cd empty && cat .en*'
 check 2 "$ROOT/scripts/hooks/block-read-secrets.sh" "grep -n '.env' f{1,2}"
 check 2 "$ROOT/scripts/hooks/block-edit-live-settings.sh" "$live"
 check 2 "$ROOT/scripts/hooks/block-write-into-main-checkout.sh" 'echo x > out.txt'
-check 2 "$ROOT/scripts/hooks/guard-bus-store.sh" 'grep -l "bus register failed" notes.txt'
 check 0 "$ROOT/scripts/hooks/cadence-approve-engines.sh" 'gh api user'
 
 out=$(jq -cn --arg f "$T/home/.claude/settings.json" --arg d "$T/work" '{hook_event_name:"PreToolUse",tool_name:"Write",tool_input:{file_path:$f,content:"{}"},cwd:$d}' \

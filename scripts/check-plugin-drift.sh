@@ -766,13 +766,13 @@ PY
         fi
         continue
       fi
-      if ! printf '%s' "$ref" | grep -qE '^[0-9a-f]{40}$'; then
+      if ! grep -qE '^[0-9a-f]{40}$' <<< "$ref"; then
         echo "  $name: ? non-SHA ref '$ref' with no upstream override — UNCHECKED (declare it in scripts/plugin-upstreams.json)"
         incomplete=1
         continue
       fi
       head="$(gh_read api "repos/$repo/commits/HEAD" --jq '.sha' 2>/dev/null)"; api_rc=$?
-      if [ "$api_rc" -ne 0 ] || ! printf '%s' "$head" | grep -qE '^[0-9a-f]{40}$'; then
+      if [ "$api_rc" -ne 0 ] || ! grep -qE '^[0-9a-f]{40}$' <<< "$head"; then
         echo "  $name: ? upstream unreachable ($repo) — UNCHECKED"
         incomplete=1
         continue
@@ -969,17 +969,17 @@ PY
             echo "  $name: ? commit_head mode '$mode' unknown — UNCHECKED (fix scripts/upstreams.json)"
             incomplete=1; continue
           fi
-          if printf '%s' "$local_ref" | grep -qE '^[0-9a-f]{40}$'; then
+          if grep -qE '^[0-9a-f]{40}$' <<< "$local_ref"; then
             local_sha="$local_ref"
           else
             local_sha="$(gh_read api "repos/$repo/commits/$local_ref" --jq '.sha' 2>/dev/null)"; api_rc=$?
-            if [ "$api_rc" -ne 0 ] || ! printf '%s' "$local_sha" | grep -qE '^[0-9a-f]{40}$'; then
+            if [ "$api_rc" -ne 0 ] || ! grep -qE '^[0-9a-f]{40}$' <<< "$local_sha"; then
               echo "  $name: ? cannot resolve local ref '$local_ref' on $repo — UNCHECKED"
               incomplete=1; continue
             fi
           fi
           head="$(gh_read api "repos/$repo/commits/HEAD" --jq '.sha' 2>/dev/null)"; api_rc=$?
-          if [ "$api_rc" -ne 0 ] || ! printf '%s' "$head" | grep -qE '^[0-9a-f]{40}$'; then
+          if [ "$api_rc" -ne 0 ] || ! grep -qE '^[0-9a-f]{40}$' <<< "$head"; then
             echo "  $name: ? upstream unreachable ($repo) — UNCHECKED"
             incomplete=1; continue
           fi
@@ -1069,7 +1069,7 @@ PY
           if [ "$latest_src" = "release" ]; then
             latest="$(gh_read api "repos/$repo/releases/latest" --jq '.tag_name' 2>/dev/null)"; api_rc=$?
             [ -z "$tag_pfx" ] || latest="${latest#"$tag_pfx"}"
-            if [ "$api_rc" -ne 0 ] || ! printf '%s' "$latest" | grep -qE '^v?[0-9]+\.[0-9]+(\.[0-9]+)?$'; then
+            if [ "$api_rc" -ne 0 ] || ! grep -qE '^v?[0-9]+\.[0-9]+(\.[0-9]+)?$' <<< "$latest"; then
               echo "  $name: ? no parseable latest release on $repo (latest_source=release) — UNCHECKED"
               incomplete=1; continue
             fi

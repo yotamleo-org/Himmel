@@ -235,7 +235,7 @@ echo "== 5. old test folders right in the himmel temp root =="
 fresh
 mk prim.aB3xY9 release-engine-Q1w2E3 quiet-run-Zz9a8b prim.dA1y23 himmel-fixture.tReE12 cgroup-host-oPeN12 warden-eN1v23 tmp.aB3xY9
 mk warden-review prim.backup quiet-run-20261225 release-engine-README release-engine-PR1234 prim.Old_v2 warden-Phase2Notes session.plain/prim.aB3xY9 warden-Test42 release-engine-myTest prim.sG1d23
-echo x > "$DK/quiet-run-hardening-ticket.md"; echo x > "$DK/gh-read.aB3xY9"
+echo x > "$DK/quiet-run-hardening-ticket.md"; echo x > "$DK/prim.fI1l23"
 chmod 700 "$DK"/*/
 chmod 2700 "$DK/prim.sG1d23"
 mk warden-Phase2 release-engine-Docker; chmod 755 "$DK/warden-Phase2" "$DK/release-engine-Docker"
@@ -253,7 +253,7 @@ exists "5. a test folder with a registered worktree stays" "$DK/himmel-fixture.t
 exists "5. a test folder with an open file stays" "$DK/cgroup-host-oPeN12"
 exists "5. a test folder named as TMPDIR stays" "$DK/warden-eN1v23"
 exists "5. a link with a test folder's name stays" "$DK/prim.lInK12"
-for n in warden-review prim.backup quiet-run-20261225 release-engine-README release-engine-PR1234 prim.Old_v2 warden-Phase2Notes quiet-run-hardening-ticket.md gh-read.aB3xY9 warden-Phase2 release-engine-Docker warden-Test42 release-engine-myTest; do
+for n in warden-review prim.backup quiet-run-20261225 release-engine-README release-engine-PR1234 prim.Old_v2 warden-Phase2Notes quiet-run-hardening-ticket.md prim.fI1l23 warden-Phase2 release-engine-Docker warden-Test42 release-engine-myTest; do
     exists "5. a file, or a name somebody wrote by hand, stays: $n" "$DK/$n"
 done
 exists "5. a folder with another name stays (control)" "$DK/tmp.aB3xY9"

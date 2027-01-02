@@ -138,6 +138,16 @@ test("pending questions deliver asks already received and keep them if a retry f
 
 const numbers = (html: string) => [/id="w21-bell".*?<\/button>/.exec(html)![0], /id="w21-needs".*?<\/a>/.exec(html)![0]].map((part) => /<b>([^<]*)<\/b>/.exec(part)?.[1] ?? null);
 
+test("13213: without the operator's view there is no bell and no Needs you, and no word about a list", async () => {
+  const before = globalThis.fetch;
+  globalThis.fetch = (async () => Response.json({ userView: true })) as unknown as typeof fetch;
+  try { expect(await loadNeeds("t")).toEqual({ asks: [], notReady: [], notes: [], owed: { state: "off" } }); } finally { globalThis.fetch = before; }
+  const html = barTools({ off: true });
+  expect(html).toContain("View settings");
+  expect(html).not.toMatch(/Needs you|w21-bell|Notifications/);
+  expect(barTools({ open: 0, asks: 0 })).toMatch(/Needs you/);
+});
+
 test("the bar shows a question mark for a failed read, and no number when there is nothing to count", () => {
   expect(numbers(barTools({ open: "?", asks: "?" }))).toEqual(["?", "?"]);
   expect(numbers(barTools({ open: null, asks: null }))).toEqual([null, null]);
@@ -264,7 +274,7 @@ test("the bar counts from what it was given, and keeps the last good list over a
 });
 
 test("no number stands beside the Status tab or the Shift link", () => {
-  const html = railMarkup({ token: "ab", current: "status", layers: { chief: true, maintainer: true }, waiting: 4, needs: 4 });
+  const html = railMarkup({ current: "status", layers: { chief: true, maintainer: true }, waiting: 4, needs: 4 });
   expect(html).not.toContain("sh-badge");
 });
 
