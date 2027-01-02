@@ -1,6 +1,6 @@
 # End-Session Wiki Hook — User Guide
 
-Once the hook is wired and enabled, captures each eligible Claude Code session (at least `min_duration_seconds` long, default 60, and not an empty husk; a transcript with no timestamp skips the duration check) as a structured note in the Luna Obsidian vault. For the on-disk note shape, see [`end-session-wiki-schema.md`](./end-session-wiki-schema.md).
+Once the hook is wired and enabled, captures each eligible Claude Code session (not an empty husk, and at least `min_duration_seconds` long if you set that) as a structured note in the Luna Obsidian vault. For the on-disk note shape, see [`end-session-wiki-schema.md`](./end-session-wiki-schema.md).
 
 ## Quickstart — multi-vault in 30 seconds
 
@@ -20,7 +20,7 @@ Your first capture in a vault is an *orphan* (no inbound links) until you build 
 
 On every `SessionEnd` event, a hook runs `scripts/hooks/end-session-wiki.sh`. It reads the session transcript + git metadata, renders a session note matching the schema, and writes it into the Luna vault at `sessions/YYYY/MM/YYYY-MM-DD-HHMM-<repo>-<branch>.md`. The hook is silent on success and never blocks session end.
 
-**Enabled once wired.** Once a vault install has wired the hook, it runs automatically on every session end it covers, with no other setup, and a stock install writes into `~/Documents/luna`. Opt out per-session or per-repo (see [How to opt out](#how-to-opt-out)); sessions shorter than `min_duration_seconds` (default 60s) are skipped so accidental opens aren't captured. A session in a folder marked to stay out of the notes gets no note either, and the hook says so in one line.
+**Enabled once wired.** Once a vault install has wired the hook, it runs automatically on every session end it covers, with no other setup, and a stock install writes into `~/Documents/luna`. Opt out per-session or per-repo (see [How to opt out](#how-to-opt-out)); to leave short sessions out, set `min_duration_seconds`. A session in a folder marked to stay out of the notes gets no note either, and the hook says so in one line.
 
 **What the note contains.** Frontmatter (repo, branch, worktree, timestamps, `duration_minutes`, `files_touched`, tags) plus six fixed sections: Summary, Decisions, Files Touched, Commands, Follow-ups, Raw Conversation (full shape: [`end-session-wiki-schema.md`](./end-session-wiki-schema.md)). Two things to expect, so a sparse note doesn't read as a bug:
 
@@ -32,19 +32,21 @@ On every `SessionEnd` event, a hook runs `scripts/hooks/end-session-wiki.sh`. It
 
 The hook writes the note straight into the vault folder on disk. It makes no HTTP call and reads no API key.
 
-## Sessions in T3 Code
+## Sessions in T3 Code and in a terminal
 
-The `t3-notes` job writes these notes, the same way for every agent that runs in T3 Code: Claude Code, Codex, Antigravity, Grok, OpenCode and any other. Setup offers the job when you have a vault; to switch it on or off yourself:
+The `t3-notes` job writes these notes, the same way for every agent that runs in T3 Code: Claude Code, Codex, Antigravity, Grok, OpenCode and any other. It does the same for Codex, Gemini (the Antigravity command line, `agy`) and Grok Build when you start them in a terminal. Setup offers the job when you have a vault; to switch it on or off yourself:
 
 ```bash
 bash scripts/luna/t3-notes-cadence.sh arm      # or: disarm, status, run
 ```
 
 - Every five minutes it asks T3 Code which threads have finished a turn. There is one note per thread, updated after each turn. T3 Code has to be running; a turn that ends while the job is off is picked up later.
+- For a terminal it reads the session files that the three agents keep themselves, in `~/.codex/sessions`, `~/.gemini/antigravity-cli` and `~/.grok/sessions`. T3 Code is not needed for that, and nothing has to be approved in Codex. A session counts for the project it was started in, also in one of its worktrees or subfolders. Runs of a script (`codex exec`, `agy -p`, Grok in headless mode) get no note.
 - It reads only projects Himmel is set up in and that have a vault (`LUNA_VAULT_PATH` in the project's or your own Claude settings).
-- No note: threads shorter than `min_duration_seconds` from their start to their last turn, sub-agent threads, threads that have not run since the job was switched on, and threads in a folder marked to stay out of the notes. For those folders the job does not ask T3 Code for the thread's text.
-- The note is the one described above, with the same secret scan and opt-outs, and no model is called. `CLAUDE_END_SESSION_WIKI` counts from `~/.himmel/himmel.conf`, from the `env` block of Claude Code's settings, and from the shell that armed the job (arm it again after a change there). `## Files Touched` lists the working-tree diff against `HEAD` and the commits made since the thread began. `## Commands` is empty, because T3 Code's command line does not hand out the commands an agent ran.
-- While the job runs, the hooks of Claude Code and Codex leave their T3 Code sessions to it, so no session gets two notes. An agent you start yourself in a terminal keeps its hook.
+- No note: sub-agents, sessions that have not run since the job was switched on, sessions in a folder marked to stay out of the notes, and, if you set `min_duration_seconds`, those that are shorter from their start to their last turn. For those folders the job does not ask T3 Code for the thread's text.
+- A session that only touched such a folder keeps its note. Every line that names the folder, in any spelling, is replaced by `(folder left out)`, and the note says once: "This session also worked in a private folder. Its name is left out here on purpose."
+- The note is the one described above, with the same secret scan and opt-outs, and no model is called. `CLAUDE_END_SESSION_WIKI` counts from `~/.himmel/himmel.conf`, from the `env` block of Claude Code's settings, and from the shell that armed the job (arm it again after a change there). `## Files Touched` lists the working-tree diff against `HEAD` and, for T3 Code and Grok Build, the commits made since the session began. `## Commands` is empty for T3 Code and for Grok Build; for Codex and Gemini in a terminal it lists the commands.
+- While the job runs, the hooks of Claude Code and Codex leave their T3 Code sessions to it, so no session gets two notes. Claude Code in a terminal keeps its hook.
 
 ## Flow — three separate pipelines (don't conflate them)
 
@@ -199,7 +201,7 @@ Fields:
 |-------|------|---------|--------|
 | `enabled` | bool | `true` | `false` → hook exits 0 after logging `skipped: config disabled` |
 | `dry_run` | bool | `false` | `true` → render note to log file instead of writing to vault |
-| `min_duration_seconds` | int | `60` | Sessions shorter than this are skipped (prevents capturing accidental opens) |
+| `min_duration_seconds` | int | `0` | Sessions shorter than this are skipped; 0 skips none |
 | `crystallize` | bool | `true` | `false` → never spawn the LLM crystallizer; the mechanical note is the final note. himmel ships `false`. See [Crystallization](#crystallization-llm-upgrade). |
 | `crystallize_model` | string | _(absent)_ | Default model for the crystallizer (a model id string). Absent → the current Opus in the model list (`scripts/models/supported-models.json`). A `CRYSTALLIZE_MODEL` env var set in the launching shell **overrides** the config value (per-session operator switch, e.g. `CRYSTALLIZE_MODEL=claude-sonnet-5-6 claude`). |
 | `crystallize_rules` | string | _(absent)_ | Path (a leading `~/` is expanded) to an operator rules/context file whose content is appended to the crystallizer prompt ("Additionally apply these operator rules…"). The file is **trusted operator input**: its content is interpolated verbatim into the crystallizer prompt, so only point it at a file you control. The content is wrapped between the literal delimiter lines `--- begin operator rules ---` and `--- end operator rules ---`, so a rules file whose own body contains those exact lines could confuse the prompt framing. Unreadable/missing → the crystallizer proceeds with no rules block (fail-open; the hook logs `crystallize_rules not readable`). Exported to the crystallizer as `CRYSTALLIZE_RULES_FILE`. |
@@ -208,7 +210,7 @@ Fields:
 
 A saved `write_order` key (`"disk-first"` or `"rest-first"`) from an older config is ignored: every note is written to disk.
 
-Missing file → defaults applied (`enabled: true`, `dry_run: false`, `min_duration_seconds: 60`); `vault_path`/`vault` absent.
+Missing file → defaults applied (`enabled: true`, `dry_run: false`, `min_duration_seconds: 0`); `vault_path`/`vault` absent.
 
 > **The file must be one valid JSON object.** A syntax error, a comment, an empty file or a non-object value (`null`, an array, a string) makes the hook **fail closed: it skips capture** for this repo. A leading UTF-8 byte-order mark is tolerated. With a `jq` that does not skip a BOM, every field except `vault_path` / `vault` falls back to its default, so `"enabled": false` and `"dry_run": true` would be ignored; save the file without one to be safe.
 

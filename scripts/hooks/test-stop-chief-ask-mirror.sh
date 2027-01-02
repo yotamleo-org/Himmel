@@ -107,6 +107,13 @@ check "R1 the job saw BRIDGE_ROOT and TELEGRAM_ACCESS_PATH" "$(head -1 "$CALLS" 
     "bridge=$BRIDGE_ROOT|access=$TELEGRAM_ACCESS_PATH"
 wait_status 'worker: idle'; check "R1 the job finished" "$?" "0"
 
+echo "R1b: a reply that cannot be read is named"
+printf '{broken' > "$TMP/p1b.json"
+HERR="$(bash "$HOOK" < "$TMP/p1b.json" 2>&1 >/dev/null)"; HRC=$?
+check "R1b rc 0" "$HRC" "0"
+case "$HERR" in *"the reply could not be read"*) HERR=named ;; esac
+check "R1b the error output names it" "$HERR" "named"
+
 echo "R2: a reply without Needs you: writes no queue entry"
 before="$(queue_rows)"
 fixture chief-sid "All merged. Waiting on two workers." "$TMP/p2.json"

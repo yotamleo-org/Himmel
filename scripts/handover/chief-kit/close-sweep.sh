@@ -173,7 +173,7 @@ cost_row() {
     ledger=$(worker_cost_ledger_path "$doc") || { echo "failed:no-ledger"; return; }
     sid=$(transcript_sid "$t")
     if [ -f "$ledger" ] && grep -qF "\"session\":\"$sid\"" "$ledger"; then echo "dedup"; return; fi
-    row=$(worker_cost_row "$t" "$doc" 2>/dev/null) || { echo "failed:burn"; return; } # swallow-ok: a meter failure is the recorded result failed:burn
+    row=$(worker_cost_row "$t" "$doc" 2>/dev/null) || { echo "failed:burn"; return; }
     if mkdir -p "$(dirname "$ledger")" 2>/dev/null && printf '%s\n' "$row" >> "$ledger" 2>/dev/null; then echo "ok"; else echo "failed:write"; fi
 }
 reap_scratch() {

@@ -34,35 +34,35 @@ command -v jq >/dev/null 2>&1 || exit 0
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || exit 0
 { [ -r "$here/../lib/git-clean.sh" ] && . "$here/../lib/git-clean.sh"; } 2>/dev/null || exit 0
 input=""
-IFS= read -r -d '' input 2>/dev/null || true  # swallow-ok: read -d '' ends at EOF with rc 1
+IFS= read -r -d '' input 2>/dev/null || true
 [ -n "$input" ] || exit 0
 
 if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "afk-prompt-to-request.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
-tool="$(printf '%s' "$input" | jq -r '.tool_name // ""' 2>/dev/null)" || exit 0  # swallow-ok: fail-open hook, no decision on error
+tool="$(printf '%s' "$input" | jq -r '.tool_name // ""' 2>/dev/null)" || exit 0
 [ "$tool" = "Bash" ] || exit 0
 cmd="$(printf '%s' "$input" | jq -r '.tool_input.command // ""' 2>/dev/null)" || exit 0  # swallow-ok: fail-open hook, no decision on error
 [ -n "$cmd" ] || exit 0
 
 helper=/usr/local/libexec/himmel/afk-sudo
 [ -e "${AFK_PROMPT_HELPER_PROBE:-$helper}" ] || exit 0
-mode="$(sudo -n "$helper" mode 2>/dev/null | sed -n 1p)" || exit 0  # swallow-ok: no helper or sudo refused = off, the dialog opens
+mode="$(sudo -n "$helper" mode 2>/dev/null | sed -n 1p)" || exit 0
 case " $mode " in *" enabled=true "*) ;; *) exit 0 ;; esac
 case " $mode " in *" run_enabled=true "*) ;; *) exit 0 ;; esac
 
 if [ -r "$here/permission-allow-gate-shapes.sh" ]; then
-    case "$(printf '%s' "$input" | bash "$here/permission-allow-gate-shapes.sh" 2>/dev/null)" in  # swallow-ok: a failed gate-shapes run allows nothing, so the deny stands
+    case "$(printf '%s' "$input" | bash "$here/permission-allow-gate-shapes.sh" 2>/dev/null)" in
         *'"behavior":"allow"'*) exit 0 ;;
     esac
 fi
 
-session="$(printf '%s' "$input" | jq -r '.session_id // ""' 2>/dev/null)" || exit 0  # swallow-ok: fail-open hook, no decision on error
-cwd="$(printf '%s' "$input" | jq -r '.cwd // ""' 2>/dev/null)" || exit 0  # swallow-ok: fail-open hook, no decision on error
+session="$(printf '%s' "$input" | jq -r '.session_id // ""' 2>/dev/null)" || exit 0
+cwd="$(printf '%s' "$input" | jq -r '.cwd // ""' 2>/dev/null)" || exit 0
 [ -n "$session" ] || session=unknown
 [ -n "$cwd" ] || cwd=$PWD
-ticket="$(git_clean -C "$cwd" symbolic-ref --short -q HEAD 2>/dev/null | grep -o '[A-Za-z][A-Za-z0-9]*-[0-9][0-9]*' | sed -n 1p | tr '[:lower:]' '[:upper:]')"  # swallow-ok: no branch or no ticket in it names ticket none
+ticket="$(git_clean -C "$cwd" symbolic-ref --short -q HEAD 2>/dev/null | grep -o '[A-Za-z][A-Za-z0-9]*-[0-9][0-9]*' | sed -n 1p | tr '[:lower:]' '[:upper:]')"
 [ -n "$ticket" ] || ticket=none
 
-lib="$(cd "$here/../lib" 2>/dev/null && pwd)" || exit 0  # swallow-ok: fail-open hook, no decision on error
+lib="$(cd "$here/../lib" 2>/dev/null && pwd)" || exit 0
 why=""
 if { [ -r "$here/../lib/redact.sh" ] && . "$here/../lib/redact.sh"; } 2>/dev/null; then
     why="$(redact "$(printf '%s' "$input" | jq -r '.tool_input.description // "" | tostring | split("\n")[0] // ""')")" && why="$(redact_high "$why")" || why=""
@@ -72,7 +72,7 @@ ask_why=""
 line="$(printf '%q ' "$lib/afk-run" --session "$session" --ticket "$ticket" --blocked-by prompt --cwd "$cwd" --why "$why" --)"
 first=${cmd%% *}
 if [[ $cmd =~ ^[A-Za-z0-9_./:=@%+,-]+(\ [A-Za-z0-9_./:=@%+,-]+)*$ ]] && [[ $first != *=* ]] \
-    && [ "$(type -t -- "$first" 2>/dev/null)" = file ]; then  # swallow-ok: an unknown name is not a file, so it runs as bash -c
+    && [ "$(type -t -- "$first" 2>/dev/null)" = file ]; then
     line="$line$cmd"
     read -r -a argv <<< "$cmd"
 else
@@ -80,7 +80,7 @@ else
     argv=(bash -c "$cmd")
 fi
 case " $mode " in *" mode=allowlist "*)
-    case " $(sudo -n "$helper" mode -- "${argv[@]}" 2>/dev/null | sed -n 1p) " in  # swallow-ok: a helper that cannot answer admits nothing, so the dialog opens
+    case " $(sudo -n "$helper" mode -- "${argv[@]}" 2>/dev/null | sed -n 1p) " in
         *" admits=true "*) ;;
         *) exit 0 ;;
     esac ;;

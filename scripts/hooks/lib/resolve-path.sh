@@ -43,7 +43,7 @@ _hrp_walk() {
 
 _hrp_supports_m() {
     local root
-    root="$(readlink -m -- / 2>/dev/null)" && [ "$root" = / ] # swallow-ok: a failed probe selects the component walk
+    root="$(readlink -m -- / 2>/dev/null)" && [ "$root" = / ]
 }
 
 if _hrp_supports_m; then

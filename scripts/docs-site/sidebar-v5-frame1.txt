@@ -5,6 +5,7 @@ Start
   First steps
   Install on your project
   What holds for your agent
+  Settings
   Update
   Take himmel out
   Something is wrong
@@ -38,6 +39,7 @@ Look things up
   Jira integration
   What changes on your machine
   Install profiles
+  Profiles for a session
   Updating, or undoing the install
   Moving from an older install
   What data leaves your machine

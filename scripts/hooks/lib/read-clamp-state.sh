@@ -70,7 +70,7 @@ rc_state_init() {
     mkdir -p "$RC_DIR/pending" 2>/dev/null || return 1
     [ -d "$RC_DIR/pending" ] || return 1
     if [ -f "$RC_DIR/format" ]; then
-        [ "$(cat "$RC_DIR/format" 2>/dev/null)" = "$RC_FORMAT" ] || return 1  # swallow-ok: an unreadable format marker skips tracking
+        [ "$(cat "$RC_DIR/format" 2>/dev/null)" = "$RC_FORMAT" ] || return 1
     else
         printf '%s\n' "$RC_FORMAT" > "$RC_DIR/format" 2>/dev/null || return 1
     fi
@@ -115,7 +115,7 @@ rc_done_lookup() {
 rc_done_add() {
     local f="$RC_DIR/done.tsv" n
     printf '%s\t%s\t%s\n' "$1" "$2" "$(date '+%H:%M:%S')" >> "$f" 2>/dev/null || return 1
-    n=$(wc -l < "$f" 2>/dev/null | tr -d ' ')  # swallow-ok: an unreadable count skips eviction only
+    n=$(wc -l < "$f" 2>/dev/null | tr -d ' ')
     case "$n" in ''|*[!0-9]*) return 0 ;; esac
     if [ "$n" -gt "$RC_DONE_MAX" ]; then
         tail -n "$RC_DONE_MAX" "$f" > "$f.tmp.$$" 2>/dev/null && mv -f "$f.tmp.$$" "$f" 2>/dev/null
@@ -131,7 +131,7 @@ rc_pending_add() {
     now=$(date +%s)
     for f in "$RC_DIR"/pending/*; do
         [ -f "$f" ] || continue
-        e=$(cut -f3 < "$f" 2>/dev/null)  # swallow-ok: an unreadable record is checked as non-numeric and removed
+        e=$(cut -f3 < "$f" 2>/dev/null)
         case "$e" in
             ''|*[!0-9]*) rm -f "$f"; continue ;;
         esac
