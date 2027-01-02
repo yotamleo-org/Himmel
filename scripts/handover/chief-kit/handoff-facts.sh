@@ -95,13 +95,13 @@ case "$field" in
         if [ -n "$root" ]; then
             for lockdir in "$root"/.locks/queue/*.lock; do
                 [ -f "$lockdir/owner.json" ] || continue
-                ldoc="$(jq -r '.handover // empty' "$lockdir/owner.json" 2>/dev/null)" || ldoc=""  # swallow-ok: an unreadable owner file lists no worker, the manifest rows still print
+                ldoc="$(jq -r '.handover // empty' "$lockdir/owner.json" 2>/dev/null)" || ldoc=""
                 [ -n "$ldoc" ] && [ -f "$ldoc" ] && [ "$(cd "$(dirname "$ldoc")" && pwd -P)" = "$(cd "$(dirname "$doc")" && pwd -P)" ] || continue
                 case "${ldoc##*/}" in *-nextleg-*|*-HANDOFF.md) continue ;; esac
                 listed=""
                 while IFS="$(printf '\t')" read -r _ mdoc; do
                     [ -n "$mdoc" ] || continue
-                    [ "$(cd "$(dirname "$mdoc")" 2>/dev/null && pwd -P)/${mdoc##*/}" != "$(cd "$(dirname "$ldoc")" && pwd -P)/${ldoc##*/}" ] || listed=1  # swallow-ok: a manifest doc whose directory cannot be read compares unequal, so the lock row is still listed
+                    [ "$(cd "$(dirname "$mdoc")" 2>/dev/null && pwd -P)/${mdoc##*/}" != "$(cd "$(dirname "$ldoc")" && pwd -P)/${ldoc##*/}" ] || listed=1
                 done <<EOF_LISTED
 $rows
 EOF_LISTED

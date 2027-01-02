@@ -31,7 +31,7 @@ Programs check these rules, not the memory of the agent.
 - Claude Code, Gemini, and Codex once you approved the checks with /hooks: opening files that usually hold passwords or keys, and editing files while the project is on its main branch. Claude Code and Codex also refuse a merge while a check is red or running; Gemini does not.
 - Grok Build: only the checks by git, plus it refuses an edit on main in threads with full access.
 - Off until you switch it on, Claude Code only: a check for commands that destroy things, such as deleting a folder or a hard reset.
-- Not stopped: a file written by a shell command, a local `git merge` into main, a merge you click on GitHub, git's own `--no-verify`, and commits on a main branch that is not called `main` or `master`. A missing review is only reported, unless you set `himmel.codeReview` to `cross-family-only`.
+- Not stopped: a file written by a shell command, a local `git merge` into main, a merge at GitHub (install and doctor warn), git's `--no-verify`, and commits on a main branch not called `main` or `master`. A missing review is only reported, unless you set `himmel.codeReview` to `cross-family-only`.
 
 himmel lowers risk; it is not a sandbox. Every check, by agent: [what holds for your agent](https://raw.githubusercontent.com/yotamleo-org/Himmel/main/docs/what-holds-for-your-agent.md), [every guardrail](https://raw.githubusercontent.com/yotamleo-org/Himmel/main/docs/every-guardrail.md).
 
