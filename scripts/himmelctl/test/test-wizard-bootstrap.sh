@@ -96,7 +96,7 @@ echo "ok: caseA2 node present, --dry-run -> the installer's own preview"
 without_node() {
   local _path="$1"; shift
   set +e
-  out=$(unset T3CODE_HOME; PATH="$_path" HOME="$work/empty-home" HIMMELCTL_REPO_ROOT="$fixture" "$bash_bin" "$bootstrap_sh" "$@" 2>&1); rc=$?
+  out=$(T3CODE_HOME="${T3_PLACES-$work/empty-home/.t3}" PATH="$_path" HOME="$work/empty-home" HIMMELCTL_REPO_ROOT="$fixture" "$bash_bin" "$bootstrap_sh" "$@" 2>&1); rc=$?
   set -e
   [ ! -e "$stub/install-calls.log" ] || fail "$label: something was installed: $(cat "$stub/install-calls.log")"
   [ ! -e "$fixture/scripts/himmelctl/bin-js-calls.log" ] || fail "$label: the installer was started without node"
@@ -125,10 +125,16 @@ said=$(sed -n 's/^bootstrap: \(Himmel needs.*overview)\).*/\1/p' <<<"$out")
 [ -n "$said" ] || fail "$label: no agent named: $out"
 mkdir -p "$work/shD-project"
 set +e
-ctl=$(unset T3CODE_HOME; cd "$work/shD-project" && PATH="$no_node" HOME="$work/empty-home" HIMMELCTL_CACHE_DIR="$work/shD-cache" HIMMEL_LUNA_CONFIG_PATH="$work/shD-cache/luna-config.json" HIMMEL_USER_SCOPE_INSTALL=0 "$node_bin" "$repo_root/scripts/himmelctl/bin.js" install --scope project </dev/null 2>&1)
+ctl=$(cd "$work/shD-project" && T3CODE_HOME="$work/empty-home/.t3" PATH="$no_node" HOME="$work/empty-home" HIMMELCTL_CACHE_DIR="$work/shD-cache" HIMMEL_LUNA_CONFIG_PATH="$work/shD-cache/luna-config.json" HIMMEL_USER_SCOPE_INSTALL=0 "$node_bin" "$repo_root/scripts/himmelctl/bin.js" install --scope project </dev/null 2>&1)
 set -e
 [ "$(sed -n 's/^himmelctl: \(Himmel needs.*overview)\).*/\1/p' <<<"$ctl")" = "$said" ] || fail "$label: the installer and the bootstrap must say the same (got: $ctl)"
 echo "ok: $label -> one sentence, the installer's own, nothing installed"
+
+mkdir -p "$work/empty-home/Applications/T3 Code (Beta).app"
+label="caseF the app of T3 Code on a Mac, never opened"; T3_PLACES='' without_node "$no_node"
+if [ "$rc" -ne 1 ] || ! grepq "$out" -F 'Nothing was installed. Install git ('; then fail "$label: got rc=$rc: $out"; fi
+rmdir "$work/empty-home/Applications/T3 Code (Beta).app" "$work/empty-home/Applications"
+echo "ok: $label -> T3 Code is not named as missing"
 
 rm "$stub/apt-get" "$stub/brew"
 label="caseE no package manager that we know"; without_node "$needs:$(scrub_path "$no_node" apt-get brew)"

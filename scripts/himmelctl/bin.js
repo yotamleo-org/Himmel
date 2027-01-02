@@ -3265,9 +3265,10 @@ function claudeVersionOk() {
 }
 
 function t3CodeThere() {
-  const apps = ['/Applications', path.join(os.homedir(), 'Applications')].filter((dir) => fs.existsSync(dir));
-  return Boolean(which('t3')) || fs.existsSync(process.env.T3CODE_HOME || path.join(os.homedir(), '.t3'))
-    || apps.some((dir) => fs.readdirSync(dir).some((name) => /^T3 Code.*\.app$/.test(name)));
+  if (which('t3')) return true;
+  if (process.env.T3CODE_HOME) return fs.existsSync(process.env.T3CODE_HOME);
+  return fs.existsSync(path.join(os.homedir(), '.t3')) || ['/Applications', path.join(os.homedir(), 'Applications')]
+    .filter((dir) => fs.existsSync(dir)).some((dir) => fs.readdirSync(dir).some((name) => /^T3 Code.*\.app$/.test(name)));
 }
 
 async function cmdInstall(args) {
