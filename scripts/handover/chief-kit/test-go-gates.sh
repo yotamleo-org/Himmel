@@ -6,6 +6,15 @@
 KP=HIMMEL
 set -uo pipefail
 
+PART=a
+if [ "${1:-}" = --part ]; then
+  case "${2:-}" in
+    a|b|c|d) PART="$2"; shift 2 ;;
+    *) echo "test-go-gates.sh: --part takes a, b, c or d" >&2; exit 1 ;;
+  esac
+fi
+_part() { [ "$PART" = "$1" ]; }
+
 # shellcheck source=scripts/handover/chief-kit/testlib-go.sh
 # shellcheck disable=SC1091
 . "$(dirname "$0")/testlib-go.sh"
@@ -40,6 +49,7 @@ go29() {
   rm -f "$ROOT29/.locks/go/93.$1"
 }
 V29="$ROOT29/$VSCOPE/verdicts"
+if _part a; then
 VEXTRA=$'finding: src/a.txt:3-4\n' verdict "$ROOT29" J "**GO** for head \`$A29\`." "$KP"-1-judge-J
 VEXTRA=$'delta: no-op\ndelta-judged: '"$A29"$'\ndelta-class: none\ndelta-main: '"$M29"$'\n' verdict "$ROOT29" J "**GO** for head \`$B29\`." "delta-noop-$B29"
 check "8732-b0: the no-op GO at B with no NO-GO anywhere is written" "$(go29 "$B29")" "0:go"
@@ -82,6 +92,7 @@ VEXTRA=$'finding: src/a.txt:3-4\n' verdict "$ROOT29" K "**NO-GO** for head \`$A2
 VEXTRA=$'**GO** for head `'"$B29"$'`.\n' verdict "$ROOT29" J "**GO** for head \`$S29\`." "$KP"-1-judge-J-s
 check "8732-h: a J record at another head whose body quotes the GO line for B leaves B a no-op, and K's NO-GO at A vetoes it (exit 10, no GO)" "$(go29 "$B29")" "10:none"
 rm -f "$V29/J/$KP-1-judge-J-s.md" "$V29/K/$KP-1-judge-K.md" "$V29/J/delta-noop-$B29.md"
+fi
 T1_29=2026-11-01T00:00:00Z T2_29=2026-11-02T00:00:00Z T3_29=2026-11-03T00:00:00Z
 hv29() {
   local f="$V29/$1/$2.md"
@@ -102,6 +113,7 @@ go29s() {
   printf '%s:%s' "$r" "$([ -e "$ROOT29/.locks/go/93.$1" ] && echo go || echo none)"
   rm -f "$ROOT29/.locks/go/93.$1"
 }
+if _part a; then
 VEXTRA=$'delta: no-op\ndelta-judged: '"$A29"$'\ndelta-class: none\ndelta-main: '"$M29"$'\n' verdict "$ROOT29" J "**GO** for head \`$B29\`." "delta-noop-$B29"
 hv29 K judge "**NO-GO** for head \`$A29\`." "$T1_29" "nogo-cause: ci"
 hv29 J judge-t2 "**GO** for head \`$A29\`." "$T2_29" ""
@@ -244,7 +256,9 @@ VEXTRA=$'delta: no-op\ndelta-judged: '"$A29"$'\ndelta-class: none\ndelta-main: '
 VEXTRA=$'delta: no-op\ndelta-judged: '"$T29"$'\ndelta-class: none\ndelta-main: '"$M29"$'\n' verdict "$ROOT29" J "**GO** for head \`$D29\`." "delta-noop-$D29"
 check "8732-i: a two-hop no-op chain whose second hop (A to T) is a trust delta is refused (exit 10, no GO)" "$(go29 "$D29")" "10:none"
 VPR=
+fi
 
+if _part b; then
 printf '{}\n' > "$HOME/lane-policy.json" && rm "$HOME/lane-policy.json"
 export HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_LANE_POLICY_PATH="$HOME/lane-policy.json"
 rm -rf "$V29"
@@ -532,8 +546,13 @@ rm -rf "$V29"
 unset HIMMEL_ROUTE_LEDGER T3_SEND_BIN HIMMEL_POLICY_FOLLOWS_HOME HIMMEL_LANE_POLICY_PATH
 export HIMMELCTL_CACHE_DIR=$R29_CACHE
 VPR=
+fi
 
+if _part c || _part d; then
 cd "$READY_REPO" || { echo "FAIL: cd $READY_REPO" >&2; exit 1; }
+fi
+
+if _part c; then
 GDIR30="$GO_TMP/root30"; mkdir -p "$GDIR30"
 KEYED30='fix(x): ['"$KP"'-1] a partial change'
 go30() {
@@ -574,7 +593,9 @@ rc=0; out="$(go30 "$KEYED30" - --contract yes --contract no 77 "$SHA")" || rc=$?
 check    "8918: --contract twice -> exit 2" "$rc" "2"
 rc=0; out="$(go30 "$KEYED30" - --contract no --repo o/f --trust-reviewed J1 77 "$SHA")" || rc=$?
 check    "8918: --contract with --repo -> exit 2" "$rc" "2"
+fi
 
+if _part c || _part d; then
 S31="$GO_TMP/s31"; GDIR31="$GO_TMP/root31"; Q31="$GO_TMP/quota31"
 rm -rf "$S31"; mkdir -p "$S31/scripts/handover/chief-kit" "$S31/scripts/cr"
 git init -q "$S31"
@@ -598,7 +619,9 @@ go31() {
 }
 fresh31() { rm -rf "$GDIR31" "$Q31"; mkdir -p "$GDIR31"; }
 gofiles31() { find "$GDIR31/.locks/go" -type f ! -name '.go.*' 2>/dev/null | wc -l | tr -d ' '; }
+fi
 
+if _part c; then
 fresh31
 rc=0; out=$(STUB_RC_DISP=2 go31 77 "$SHA") || rc=$?
 check    "9479 T3 RED: cr-disposition check rc 2 -> exit 11 (a false finding was exit 9)" "$rc" "11"
@@ -731,7 +754,9 @@ rc=0; out=$(STUB_MKTEMP_MARK="$GO_TMP/mk31" STUB_MKTEMP_SLEEP=20 GO_DEADLINE=8 g
 check    "9479: the run reached the GO write before the cut" "$([ -f "$GO_TMP/mk31" ] && echo yes || echo no)" "yes"
 check    "9479: an older GO at the same path does not stand in for a cut run (exit 11)" "$rc" "11"
 check    "9479: the older GO is left as it was" "$(cmp -s "$GDIR31/.locks/go/77.$SHA" "$GO_TMP/old-go31" && echo same || echo changed)" "same"
+fi
 
+if _part d; then
 victim31="$GO_TMP/victim31"
 fresh31
 printf 'keep\n' > "$victim31"
@@ -842,12 +867,13 @@ check    "11956-G7 control: J's GO at A covers the NO-GO at its parent" "$(go56)
 check    "11956-G7: a NO-GO landing at A during the order question about its parent refuses" "$(PATH="$GO_TMP/shim56:$PATH" go56)" "10:none"
 contains "11956-G7: L landed and is named" "$(cat "$GO_TMP/go56.err")" "verdict L holds a NO-GO for the earlier head ${A29:0:8}"
 rm -rf "$V29"
+fi
 
 echo "---"
 if [ "$fails" -eq 0 ]; then
-  echo "PASS - test-go-gates.sh"
+  echo "PASS - test-go-gates.sh part $PART"
   exit 0
 else
-  echo "FAIL - test-go-gates.sh ($fails failure(s))"
+  echo "FAIL - test-go-gates.sh part $PART ($fails failure(s))"
   exit 1
 fi
