@@ -36,7 +36,10 @@ mkdir -p "$core_bin" || fail "cannot create $core_bin"
 ln -s "$node_bin" "$core_bin/node" || fail "cannot link node"
 cat > "$core_bin/claude" <<'STUB' || fail "cannot write the claude stub"
 #!/usr/bin/env bash
-[ "${1:-}" != --version ] || echo "2.1.357 (Claude Code)"
+case "$*" in
+  --version) echo "2.1.357 (Claude Code)" ;;
+  "plugin list"*) echo "himmel-ops@himmel" ;;
+esac
 STUB
 printf '#!/usr/bin/env bash\nexit 0\n' > "$core_bin/npm"
 printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "%s/qmd.log"\n' "$work" > "$core_bin/qmd"

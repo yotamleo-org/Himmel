@@ -301,10 +301,10 @@ for the listed paths).
 ## A notes vault for this project (optional)
 
 With a vault, each Claude Code session in the project leaves a short note in it when it ends. Use the
-Obsidian vault you already have. Run this from the project; the first line shows the vaults Obsidian knows:
+Obsidian vault you already have. Run this from the project. `himmelctl vault list` shows
+the vaults Obsidian knows.
 
 ```bash
-node ~/himmel/scripts/himmelctl/bin.js vault list
 node ~/himmel/scripts/himmelctl/bin.js vault connect "<your-vault>"
 ```
 
@@ -313,13 +313,8 @@ and deletes nothing else. If you already have a folder of that name, nothing is 
 another one with `--name <folder>`. With `--with-search`, your agents can also search the whole vault; that needs the
 local search from `install --with-search`.
 
-To undo it, in the project:
-
-```bash
-node ~/himmel/scripts/himmelctl/bin.js vault disconnect
-```
-
-The vault stays as it is, with the notes written so far. An uninstall leaves it alone too.
+To undo it, run `himmelctl vault disconnect` in the project. The vault stays as it is, with the notes
+written so far. An uninstall leaves it alone too.
 
 The connection stands in `settings.local.json` in the project's `.claude/` folder, which stays out
 of your commits. A worktree made with `scripts/worktree.sh` gets it too. Every project can have a vault
