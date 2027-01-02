@@ -29,6 +29,7 @@
 ^scripts/lib/test-suite-semaphore\.sh$	scripts/lib/test-suite-semaphore-b.sh scripts/lib/test-suite-semaphore-c.sh
 ^scripts/ci/test-tier-replay\.sh$	scripts/ci/test-tier-replay-b.sh scripts/ci/test-tier-replay-c.sh
 ^scripts/test-adopt-commit-repeat\.sh$	scripts/test-adopt-commit-repeat-b.sh scripts/test-adopt-commit-repeat-c.sh
+^scripts/handover/chief-kit/test-next-dispatchable\.sh$	scripts/handover/chief-kit/test-next-dispatchable-b.sh scripts/handover/chief-kit/test-next-dispatchable-c.sh scripts/handover/chief-kit/test-next-dispatchable-d.sh scripts/handover/chief-kit/test-next-dispatchable-e.sh scripts/handover/chief-kit/test-next-dispatchable-f.sh
 ^scripts/cr/test-impacted-suites\.sh$	scripts/cr/test-impacted-suites-b.sh
 ^scripts/ci/run-shell-tests\.sh$	scripts/ci/test-run-shell-tests*.sh
 ^scripts/ci/pick-tests\.tsv$	scripts/ci/test-pick-tests.sh scripts/cr/test-pr-check-prepublish.sh
