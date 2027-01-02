@@ -228,6 +228,7 @@ if [ "$RC" -eq 0 ] && [ "$OUT" = scripts/other/stays.sh ]; then pass "LG10 --nam
 cp "$T/gone.keep" "$R/scripts/other/gone.sh" || die "$R/scripts/other/gone.sh"
 OUT="$(PATH="$T/shim:$PATH" bash "$LINT" --root "$R" 2>&1)"; RC=$?
 want "LG10 the scan for writers passes over it" 0
+cp "$T/gone.keep" "$R/scripts/other/gone.sh" || die "$R/scripts/other/gone.sh"
 { printf '#!/bin/sh\nrm -f "%s"\n"%s" "$@"\nrc=$?\ncp "%s" "%s"\nexit "$rc"\n' "$R/scripts/other/gone.sh" "$(command -v grep)" "$T/gone.keep" "$R/scripts/other/gone.sh" > "$T/shim/grep"; } || die "$T/shim/grep"
 OUT="$(PATH="$T/shim:$PATH" bash "$LINT" --root "$R" --names 2>&1)"; RC=$?
 if [ "$RC" -eq 0 ] && [ "$OUT" = scripts/other/stays.sh ]; then pass "LG10 --names passes over a file that is back after the search"; else fail "LG10 file back after the search -> rc=$RC: $OUT"; fi
