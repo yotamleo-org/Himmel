@@ -1251,6 +1251,7 @@ left_out_transcript() {
             {created_at:"2026-06-17T00:00:02Z",type:"PLANNER_RESPONSE",source:"MODEL",status:"DONE",step_index:2,content:$t}' --args "$@" ;;
     esac > "$SB/transcript.jsonl"
 }
+left_out_line="This session also worked in a private folder. Its name is left out here on purpose."
 for agent in Claude Codex Antigravity; do
     left_out_sandbox || { fail "$agent: no sandbox for the left-out folders"; continue; }
     left_out_transcript "$agent"
@@ -1268,8 +1269,105 @@ for agent in Claude Codex Antigravity; do
     else
         fail "$agent: the note lost something else: $(cat "$NOTE" 2>&1)"
     fi
+    if [ -f "$NOTE" ] && [ "$(grep -Fxc "$left_out_line" "$NOTE")" = 1 ]; then
+        pass "$agent: the note says once that the session also worked in a private folder"
+    else
+        fail "$agent: the note does not say once that a private folder was left out"
+    fi
     rm -rf "$SB"
 done
+
+SB="$(make_repo_sandbox)"
+git -C "$SB/proj" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m "start"
+jq -cn '
+    {timestamp:"2026-06-17T00:00:00Z",type:"user",message:{role:"user",content:"start"}},
+    {timestamp:"2026-06-17T00:02:00Z",type:"assistant",message:{role:"assistant",content:[{type:"tool_use",name:"Edit",input:{file_path:"marked/a.md"}},{type:"text",text:"All done."}]}}' > "$SB/transcript.jsonl"
+mkdir -p "$SB/proj/marked" && : > "$SB/proj/marked/.salus"
+run_hook "$SB" Stop >/dev/null
+NOTE="$(find "$SB/vault" -name '*.md' -print)"
+if [ -f "$NOTE" ] && grep -Fxq "$left_out_line" "$NOTE" && grep -Fxq 'files_touched: 0' "$NOTE" && ! grep -q marked "$NOTE"; then
+    pass "a private folder that stood only in the file list is mentioned without its name"
+else
+    fail "a private folder that stood only in the file list left no word: $(cat "$NOTE" 2>&1)"
+fi
+rm "$SB/proj/marked/.salus" && rm -r "$SB/vault/sessions"
+run_hook "$SB" Stop >/dev/null
+NOTE="$(find "$SB/vault" -name '*.md' -print)"
+if [ -f "$NOTE" ] && ! grep -Fq "$left_out_line" "$NOTE" && grep -Fxq -- "- \`marked/a.md\`" "$NOTE"; then
+    pass "a note without a private folder says nothing about one"
+else
+    fail "a note without a private folder is wrong: $(cat "$NOTE" 2>&1)"
+fi
+rm -rf "$SB"
+
+SB="$(make_repo_sandbox)"
+for folder in health 'R&D' 'patient(2024)' 'Smith,John' 'Befunde-Ärzte' "Mum's letters" open/deep/inner; do
+    mkdir -p "$SB/proj/$folder" && : > "$SB/proj/$folder/.salus"
+done
+mkdir -p "$SB/proj/open/health-check" "$SB/far/away/Listed One"
+filtered() {
+    python3 -I -B "$(dirname "$HOOK")/../lib/left_out_paths.py" 1 "$SB/far/away/Listed One" "$SB/proj"
+}
+while IFS= read -r line; do
+    if [ "$(printf '%s\n' "$line" | filtered)" = "(folder left out)" ]; then
+        pass "left out: $line"
+    else
+        fail "a private folder is named: $line"
+    fi
+done <<EOF
+wrote health/x.md
+wrote **health/x.md**
+wrote *health/x.md*
+wrote _health/x.md_
+wrote **health**/x.md
+see @health/x.md
+wrote $(printf '\342\200\236')health/x.md$(printf '\342\200\234')
+wrote «health/x.md»
+wrote …health/x.md
+wrote (health)
+wrote [x](health/x.md)
+wrote [[health]]
+--out=health/x.md
+wrote HEALTH/x.md
+wrote ./open/../health/x.md
+wrote open//deep/inner/x.md
+the folder health is done
+wrote R&D/x.md
+wrote R&amp;D/x.md
+wrote R%26D/x.md
+wrote R\\&D/x.md
+wrote patient(2024)/x.md
+wrote patient\\(2024\\)/x.md
+wrote Smith,John/x.md
+"Befunde-\\303\\204rzte/x.md"
+{"text":"wrote Befunde-\\u00c4rzte/x.md"}
+{"text":"done\\nhealth/x.md"}
+wrote Befunde-$(printf 'A\314\210')rzte/x.md
+wrote befunde–ärzte/x.md
+wrote Mum’s letters/x.md
+wrote Mum's\\ letters/x.md
+wrote open\\deep\\inner\\x.md
+wrote $SB/proj/health/x.md
+wrote $SB/far/away/Listed One/x.md
+wrote away/listed one
+wrote hea$(printf '\342\200\213')lth/x.md
+EOF
+while IFS= read -r line; do
+    if [ "$(printf '%s\n' "$line" | filtered)" = "$line" ]; then
+        pass "stays: $line"
+    else
+        fail "a line without a private folder is gone: $line"
+    fi
+done <<EOF
+wrote open/x.md
+wrote **open/health-check/x.md** in _one_ go
+see @someone about healthy food, 50% of it
+cat "open/deep/x.md" && git status --short
+wrote my-health/x.md and health.md
+> [!note]- Raw conversation
+type: session
+EOF
+rm -rf "$SB"
 
 no_note_line="no session note: this session ran inside a folder marked to stay out of the notes"
 for agent in Claude Codex Antigravity; do

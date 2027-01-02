@@ -272,7 +272,7 @@ if [ -n "$HASH_BEFORE" ] && [ -n "$HASH_AFTER" ] && [ "$HASH_BEFORE" != "$HASH_A
     if [ "${CRYSTALLIZE_REFRESH:-}" != "1" ] || _refresh_valid "$NOTE_PATH"; then
         NOW="${CRYSTALLIZE_NOW:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}"
         STAMP_TMP="${VAULT_NOTE}.stamp.$$"
-        if sed -E 's/R-[0-9a-fA-F]{32}/[nonce]/g' "$NOTE_PATH" 2>/dev/null | without_left_out_paths "$SESSION_DIR" | without_secrets "$VAULT_DIR" > "$EDIT_DIR/scanned" && awk -v now="$NOW" '
+        if sed -E 's/R-[0-9a-fA-F]{32}/[nonce]/g' "$NOTE_PATH" 2>/dev/null | without_left_out_paths "$SESSION_DIR" note | without_secrets "$VAULT_DIR" > "$EDIT_DIR/scanned" && awk -v now="$NOW" '
             /^---$/ { fmc++; print; next }
             fmc==1 && /^crystallized: / { print "crystallized: true"; next }
             fmc==1 && /^crystallized_at:/ { print "crystallized_at: " now; next }
