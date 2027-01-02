@@ -243,7 +243,7 @@ const TAKEN = /^(HIMMEL|TELEGRAM_|ANTHROPIC_|CLAUDE_|CODEX_|OPENAI_|OPENROUTER_|
 /** A key under a name of the user's own: one that reads like a key, so that no setting of another program is stored as one. */
 export const ownName = (name: string): boolean => /^[A-Z][A-Z0-9_]{0,56}_(KEY|TOKEN|SECRET|PASSWORD)$/.test(name) && !TAKEN.test(name) && !known.has(name);
 
-/** Keys that belong to one address: for a project they are kept with its host, and the Jira commands send them nowhere else. */
+/** Keys that belong to one address: for a project they are kept with its host in one entry, and the Jira commands send them nowhere else. */
 export const SITE_KEYS = ["JIRA_API_TOKEN", "CONFLUENCE_API_TOKEN"];
 export const projectKeyName = (name: string): boolean => ownName(name) || SITE_KEYS.includes(name);
 
@@ -254,7 +254,8 @@ function keyringWrite(name: string, value: unknown, o: SetupOpts, had = false, p
   if (value !== null && (typeof value !== "string" || !/^\S+$/.test(value) || isRedactedSentinel(value))) return fail(400, `${what} is one word without spaces`);
   const no = (error: string): SecretResult => ({ status: 409, body: { error }, audit: { action: value === null ? "secret.remove" : "secret.set", target, ok: false } });
   if (!keyringUnlocked(o.himmelRoot, o.env)) return no(`${what} is kept only in the keyring, and the keyring is not open; unlock it, then try again`);
-  const done = value === null ? removeSecret(root, name, o.env, flags) : putSecret(root, name, value as string, o.env, flags);
+  const entry = project?.site && SITE_KEYS.includes(name) ? `${project.site} ${value}` : value as string;
+  const done = value === null ? removeSecret(root, name, o.env, flags) : putSecret(root, name, entry, o.env, flags);
   if (!done) return no("the key store did not take the change; nothing was changed");
   return { status: 200, body: { name, ...(project?.gone ? { folder: project.path } : project ? { project: project.name } : {}), stored: value !== null, store: value === null ? null : "keyring", done: value === null ? "removed" : had ? "replaced" : "saved" }, audit: { action: value === null ? "secret.remove" : "secret.set", target, ok: true } };
 }
@@ -264,13 +265,7 @@ function siteWrite(name: string, b: Record<string, unknown>, o: SetupOpts, held:
   if (save && !site) return fail(409, "this project names no Jira of its own yet; save its address and its email first");
   if (save && b.site !== site) return fail(409, `this project names ${site} now, and the key would belong to it; look at the address again`);
   const key = keyringWrite(name, b.value, o, held.includes(name), project);
-  if (key.status !== 200) return key;
-  const at = keyringWrite(`${name}_SITE`, save ? site : null, o, false, project);
-  if (at.status !== 200) {
-    if (save) keyringWrite(name, null, o, false, project);
-    return at;
-  }
-  return { ...key, body: { ...key.body, ...(save ? { site } : {}) } };
+  return key.status === 200 && save ? { ...key, body: { ...key.body, site } } : key;
 }
 
 /** POST /api/config/key, after the page's password: one key saved (value) or removed (null). The answer says whether a key is stored and where, never its value. */

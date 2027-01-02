@@ -112,12 +112,14 @@ test("the Jira key of a project is kept for the address the project names, and a
   expect((await keep("shop.atlassian.net")).status).toBe(409);
   const conf = join(shop, ".himmel", "project.conf");
   mkdirSync(join(shop, ".himmel"));
+  writeFileSync(conf, "JIRA_EMAIL=me@example.invalid\n");
+  expect(await jira()).toMatchObject({ project: "shop", there: false, kept: null, site: null });
   writeFileSync(conf, "JIRA_BASE_URL=https://shop.atlassian.net\nJIRA_EMAIL=me@example.invalid\n");
   expect(await jira()).toMatchObject({ project: "shop", there: false, kept: null, site: "shop.atlassian.net" });
   for (const site of [undefined, "other.atlassian.net"]) expect((await keep(site)).status).toBe(409);
   expect(ring()).not.toContain("shop-value");
   expect((await keep("shop.atlassian.net")).body).toMatchObject({ project: "shop", site: "shop.atlassian.net", done: "saved" });
-  expect(ring()).toContain(`key=JIRA_API_TOKEN_SITE project=${shop}\tshop.atlassian.net`);
+  expect(ring()).toContain(`key=JIRA_API_TOKEN project=${shop}\tshop.atlassian.net shop-value`);
   expect(await jira()).toMatchObject({ project: "shop", there: true, kept: "keyring", works: "unknown" });
   writeFileSync(conf, "JIRA_BASE_URL=https://other.atlassian.net\nJIRA_EMAIL=me@example.invalid\n");
   expect(await jira()).toMatchObject({ there: true, works: "no", site: "other.atlassian.net" });

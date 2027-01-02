@@ -112,6 +112,7 @@ _load_dotenv_layers() {
         fi
     done
     [ "${#_ld_pending[@]}" -gt 0 ] || return 0
+    _himmel_own_jira || return 0
 
     if declare -F _himmel_config_layers >/dev/null 2>&1; then
         local _ld_found _ld_rest=()
@@ -383,6 +384,39 @@ _himmel_project_conf_own() {
         return 0
     fi
     printf '%s' "$_po_file.local"
+}
+
+# A project that names a Jira of its own: never its address beside a key of the computer. Edits _ld_pending.
+_himmel_own_jira() {
+    local _oj_key _oj_shared _oj_file _oj_line _oj_own=0 _oj_rest=()
+    for _oj_key in "${_ld_pending[@]}"; do
+        case "$_oj_key" in JIRA_BASE_URL|JIRA_EMAIL|JIRA_API_TOKEN|CONFLUENCE_API_TOKEN) _oj_own=1 ;; esac
+    done
+    [ "$_oj_own" = 1 ] || return 0
+    _oj_own=0
+    _oj_shared=$(_himmel_project_conf)
+    for _oj_file in "$(_himmel_project_conf_own "$_oj_shared" 2>/dev/null)" "$_oj_shared"; do
+        [ -n "$_oj_file" ] && [ -f "$_oj_file" ] || continue
+        while IFS= read -r _oj_line; do
+            [ -z "$(_load_dotenv_trim "${_oj_line#*=}")" ] || _oj_own=1
+        done < <(_load_dotenv_extract "$_oj_file" JIRA_BASE_URL JIRA_EMAIL)
+    done
+    [ "$_oj_own" = 1 ] || return 0
+    for _oj_key in "${_ld_pending[@]}"; do
+        case "$_oj_key" in
+            JIRA_API_TOKEN|CONFLUENCE_API_TOKEN)
+                printf 'himmel: %s is not loaded: this project names a Jira of its own, and only the jira command uses its key\n' "$_oj_key" >&2
+                continue ;;
+            JIRA_BASE_URL|JIRA_EMAIL)
+                if [ -n "${JIRA_API_TOKEN:-}${CONFLUENCE_API_TOKEN:-}" ]; then
+                    printf 'himmel: %s is not loaded: this project names a Jira of its own, and the key in the environment may belong to another one\n' "$_oj_key" >&2
+                    continue
+                fi ;;
+        esac
+        _oj_rest[${#_oj_rest[@]}]="$_oj_key"
+    done
+    [ "${#_oj_rest[@]}" -gt 0 ] || return 1
+    _ld_pending=("${_oj_rest[@]}")
 }
 
 _himmel_policy_strict() {

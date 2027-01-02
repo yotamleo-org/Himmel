@@ -49,12 +49,12 @@ afterEach(() => {
 });
 
 const names = (host: string): void => writeFileSync(join(shop, '.himmel', 'project.conf'), `JIRA_BASE_URL=http://${host}\nJIRA_EMAIL=shop@example.invalid\n`);
-const keep = (host: string): void => { keys.putProject('JIRA_API_TOKEN', 'shop-key', shop); keys.putProject('JIRA_API_TOKEN_SITE', host, shop); };
+const keep = (host: string): void => keys.putProject('JIRA_API_TOKEN', `${host} shop-key`, shop);
 
-function jira(allow: string, more: Record<string, string> = {}): Promise<string> {
+function jira(allow: string, more: Record<string, string> = {}, command = [process.execPath, CLI, 'get', 'SHOP-1']): Promise<string> {
   const env = { ...keys.env, HOME: join(dir, 'home'), HIMMEL_CONFIG_DIR: join(dir, 'home', '.himmel'), JIRA_TEST_NO_INSTALL_ENV: '1', JIRA_ALLOW_HOST: allow, ...more };
   return new Promise((done) => {
-    const child = spawn(process.execPath, [CLI, 'get', 'SHOP-1'], { cwd: shop, env });
+    const child = spawn(command[0]!, command.slice(1), { cwd: shop, env });
     let said = '';
     child.stdout.on('data', (d) => { said += d; });
     child.stderr.on('data', (d) => { said += d; });
@@ -95,4 +95,35 @@ it('a site that sends the command on to another one does not pass the key on', a
   await jira(theirs.host);
   expect(theirs.got).toContain(basic('shop@example.invalid', 'shop-key'));
   expect(ours.got.filter(Boolean)).toEqual([]);
+});
+
+const LOADER = join(dirname(CLI), '..', '..', 'lib', 'load-dotenv.sh');
+it.each([['no key in the shell', {}], ['a key in the shell', { JIRA_API_TOKEN: 'shell-key' }]])('a script that loads its settings never pairs the address of a project with another key: %s', async (_what, more) => {
+  names(theirs.host);
+  const script = '. "$1"; load_dotenv JIRA_BASE_URL JIRA_EMAIL JIRA_API_TOKEN; exec "$2" "$3" get SHOP-1';
+  expect(await jira(theirs.host, more, ['bash', '-c', script, 'x', LOADER, process.execPath, CLI])).toContain('This project names a Jira of its own');
+  expect([...theirs.got, ...ours.got]).toEqual([]);
+});
+
+it('the key of a project is not taken for the Jira of the computer', async () => {
+  const root = execFileSync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd: dirname(LOADER), encoding: 'utf8' }).trim();
+  keys.putProject('JIRA_API_TOKEN', `${theirs.host} shop-key`, realpathSync(dirname(root)));
+  await jira(ours.host);
+  expect(new Set(ours.got)).toEqual(new Set([basic('our@example.invalid', 'our-key')]));
+});
+
+it('the folder decides which project counts, not GIT_DIR of the environment', async () => {
+  names(theirs.host);
+  keep(theirs.host);
+  const other = join(dir, 'other');
+  execFileSync('git', ['init', '-q', other]);
+  await jira(theirs.host, { GIT_DIR: join(other, '.git') });
+  expect(new Set(theirs.got)).toEqual(new Set([basic('shop@example.invalid', 'shop-key')]));
+  expect(ours.got).toEqual([]);
+});
+
+it('the saved Confluence key does not go to another address of the environment', async () => {
+  keys.put('CONFLUENCE_API_TOKEN', 'our-confluence-key');
+  await jira(theirs.host, { JIRA_BASE_URL: `http://${theirs.host}`, JIRA_EMAIL: 'shell@example.invalid', JIRA_API_TOKEN: 'shell-key' }, [process.execPath, join(dirname(CLI), 'confluence.js'), 'page', 'get', '1']);
+  expect(new Set(theirs.got)).toEqual(new Set([basic('shell@example.invalid', 'shell-key')]));
 });

@@ -4,7 +4,7 @@ import { basename, dirname, join } from 'node:path';
 import { resolveSecrets } from '../../lib/resolve-secrets.mjs';
 import { checkJiraDestination as checkDestination } from '../src/jira-destination.mjs';
 import { envFilePath, profileFilePath, readEnvFile, sameJiraBase, stationJiraBaseUrl, underTest } from './env-file.js';
-import { projectJira, siteOf, type ProjectJira } from './project-jira.js';
+import { keptKey, projectJira, siteOf, type ProjectJira } from './project-jira.js';
 import { isJiraRead, jiraIsLoopback, liveTestGuard, liveTestUploadGuard, testJiraPostRefused } from './live-test-guard.js';
 import { addOnly, mechanismOf, preRead, recordVersionWrite, requestedSet, setOf, versionWriteScope, type Getter, type WriteRequest } from './release/version-writes.js';
 import { withLockAsync } from './release/ledger.js';
@@ -32,10 +32,12 @@ function takeProjectJira(own: ProjectJira): void {
   const env = process.env;
   const site = siteOf(own.url);
   const stray = TOKENS.filter((k) => env[k]);
-  const names = TOKENS.flatMap((k) => [k, `${k}_SITE`]);
-  const held = resolveSecrets(own.top, names, { ...Object.fromEntries(names.map((n) => [n, ''])), CREDENTIALS_DIRECTORY: '' }, ['--project']);
-  const fits = (k: string): boolean => site !== '' && held[`${k}_SITE`] === site;
-  for (const k of TOKENS) env[k] = fits(k) ? held[k] ?? '' : '';
+  const held = resolveSecrets(own.top, TOKENS, { ...Object.fromEntries(TOKENS.map((n) => [n, ''])), CREDENTIALS_DIRECTORY: '' }, ['--project']);
+  const jira = keptKey(held.JIRA_API_TOKEN);
+  for (const k of TOKENS) {
+    const kept = keptKey(held[k]);
+    env[k] = site !== '' && kept.site === site ? kept.key : '';
+  }
   env.JIRA_BASE_URL = own.url;
   env.JIRA_EMAIL = own.email;
   env.CONFLUENCE_EMAIL = env.CONFLUENCE_API_TOKEN ? own.email : '';
@@ -43,7 +45,7 @@ function takeProjectJira(own: ProjectJira): void {
   const missing = [
     ...(own.url ? [] : ['its address (JIRA_BASE_URL)']),
     ...(own.email ? [] : ['its email (JIRA_EMAIL)']),
-    ...(held.JIRA_API_TOKEN ? [] : ['its key (JIRA_API_TOKEN; or the keyring is locked)']),
+    ...(jira.key ? [] : ['its key (JIRA_API_TOKEN; or the keyring is locked)']),
   ];
   if (stray.length > 0) {
     keyRefused = `This project names a Jira of its own, and nobody knows whether ${stray.join(' and ')} of the environment belongs to it. ` +
@@ -51,14 +53,14 @@ function takeProjectJira(own: ProjectJira): void {
   } else if (missing.length > 0) {
     keyRefused = `This project names a Jira of its own, and ${missing.join(' and ')} is missing. ` +
       'The one for the whole computer is not taken instead. Save it for this project on the keys and settings pages of Himmel. Nothing was sent.';
-  } else if (!fits('JIRA_API_TOKEN')) {
-    keyRefused = `The key of this project was saved for ${held.JIRA_API_TOKEN_SITE || 'no address'}, and the project names ${site || own.url} now. ` +
+  } else if (!env.JIRA_API_TOKEN) {
+    keyRefused = `The key of this project was saved for ${jira.site || 'no address'}, and the project names ${site || own.url} now. ` +
       'If that is right, save a key for the new address on the keys page of Himmel. Nothing was sent.';
   }
 }
 
-function resolveFromKeyring(root: string): void {
-  const missing = RESOLVED_KEYS.filter((k) => !process.env[k]);
+function resolveFromKeyring(root: string, names: string[]): void {
+  const missing = names.filter((k) => !process.env[k]);
   if (missing.length === 0) return;
   for (const [k, v] of Object.entries(resolveSecrets(root, missing))) process.env[k] ||= v;
 }
@@ -76,8 +78,9 @@ export function loadEnvFile(envPath: string): void {
     return;
   }
   const station = stationJiraBaseUrl(confDir, { profileFromEnv: true, envPath });
-  if (given.JIRA_BASE_URL && station && !given.JIRA_API_TOKEN && !sameJiraBase(given.JIRA_BASE_URL, station)) {
-    keyRefused = `JIRA_BASE_URL of the environment names ${siteOf(given.JIRA_BASE_URL) || 'no address'}, and the saved key belongs to ${siteOf(station)}. ` +
+  const elsewhere = !!given.JIRA_BASE_URL && !(station && sameJiraBase(given.JIRA_BASE_URL, station));
+  if (elsewhere && station && !given.JIRA_API_TOKEN) {
+    keyRefused = `JIRA_BASE_URL of the environment names ${siteOf(given.JIRA_BASE_URL ?? '') || 'no address'}, and the saved key belongs to ${siteOf(station)}. ` +
       'Set JIRA_EMAIL and JIRA_API_TOKEN for it in the environment too, or take JIRA_BASE_URL out. Nothing was sent.';
   }
   if (station) process.env.JIRA_BASE_URL ||= station;
@@ -87,8 +90,10 @@ export function loadEnvFile(envPath: string): void {
   if (profile) readEnvFile(profile, PROFILE_KEYS);
   readEnvFile(join(confDir, 'himmel.conf'), CONFIG_KEYS);
   if (own) readEnvFile(join(own.top, '.env'), new Set(['JIRA_PROJECT_KEY']));
-  resolveFromKeyring(dirname(envPath));
-  readEnvFile(envPath, DOTENV_KEYS);
+  // The saved Confluence key belongs to the saved address, not to another one of the environment.
+  const mine = (k: string): boolean => !elsewhere || !k.startsWith('CONFLUENCE_');
+  resolveFromKeyring(dirname(envPath), RESOLVED_KEYS.filter(mine));
+  readEnvFile(envPath, new Set([...DOTENV_KEYS].filter(mine)));
 }
 
 export function normalizeEnv(): void {

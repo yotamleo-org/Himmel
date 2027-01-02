@@ -9,7 +9,7 @@ import { check as operatorCheck } from "../himmelctl/lib/operator-gate.js";
 import { readRoles } from "./api-roles-settings";
 import { runChild } from "./lock";
 import type { Project } from "./projects";
-import { projectJira, siteOf } from "../jira/src/project-jira";
+import { keptKey, projectJira, siteOf } from "../jira/src/project-jira";
 import { confOf, ctxOf, ownName, projectKeyName, SITE_KEYS, type SetupOpts } from "./setup";
 
 type Use = { kind: string; id: string; label: string };
@@ -105,8 +105,8 @@ const PLACES: Record<string, string> = { env: "environment", credentials: "envir
 export async function keyList(o: KeyOpts, project?: Project): Promise<Record<string, unknown>> {
   const ctx = ctxOf(o), chosen = chosenStore();
   const [names, projectNames, { state, layers }, roles] = await Promise.all([keyringNames(o.himmelRoot, o.env), project ? keyringNames(project.path, o.env, undefined, ["--project"]) : [], keyLayers(o.himmelRoot, KEYS.filter((k) => !inBridge(k)).map((k) => k.name), o.env), readRoles(o.env)]);
-  const site = project ? siteOf(projectJira(project.path)?.url ?? "") : "";
-  const sites = project ? await resolveSecretsAsync(project.path, SITE_KEYS.filter((n) => projectNames.includes(n)).map((n) => `${n}_SITE`), o.env, undefined, ["--project"]) : {};
+  const jira = project ? projectJira(project.path) : null, site = siteOf(jira?.url ?? ""), namesJira = !!(jira?.url || jira?.email);
+  const saved = project ? await resolveSecretsAsync(project.path, SITE_KEYS.filter((n) => projectNames.includes(n)), { ...o.env, ...Object.fromEntries(SITE_KEYS.map((n) => [n, ""])), CREDENTIALS_DIRECTORY: "" }, undefined, ["--project"]) : {};
   const before = results(o.results);
   const keys = KEYS.map(({ name, service, label, usedBy, getFrom, how, ask, where }) => {
     const held = inBridge({ name }) ? store.detect(name, ctx) : null;
@@ -121,8 +121,8 @@ export async function keyList(o: KeyOpts, project?: Project): Promise<Record<str
   });
   const perProject = keys.map((k) => {
     if (!SITE_KEYS.includes(k.name)) return { ...k, project: null, perProject: false };
-    const there = projectNames.includes(k.name), savedFor = sites[`${k.name}_SITE`] ?? "", more = { perProject: true, forAll: k.there === true, ...(project ? { site: site || null } : {}) };
-    if (!project || (!site && !there)) return { ...k, ...more, project: null };
+    const there = projectNames.includes(k.name), savedFor = keptKey(saved[k.name]).site, more = { perProject: true, forAll: k.there === true, ...(project ? { site: site || null } : {}) };
+    if (!project || (!namesJira && !there)) return { ...k, ...more, project: null };
     const moved = there && savedFor !== site;
     return {
       ...k, ...more, project: project.name, there, kept: there ? "keyring" : null, works: moved ? "no" : "unknown", tested: null, canTest: false, canSave: true, where: "",

@@ -15,13 +15,13 @@ export interface ProjectJira {
   key: string;
 }
 
-const git = (args: string[], cwd: string, env?: NodeJS.ProcessEnv): string =>
-  execFileSync('git', args, { encoding: 'utf8', cwd, env, stdio: ['ignore', 'pipe', 'ignore'] });
+/** Without the environment's GIT_DIR and the like: the folder decides whose settings and key count. */
+const git = (args: string[], cwd: string): string =>
+  execFileSync('git', args, { encoding: 'utf8', cwd, env: { PATH: process.env.PATH, HOME: process.env.HOME }, stdio: ['ignore', 'pipe', 'ignore'] });
 
 function gitShares(root: string): boolean {
   try {
-    const clean = { PATH: process.env.PATH, HOME: process.env.HOME };
-    return /^\.himmel(\/project\.conf\.local)?$/im.test(git(['ls-files', '--', ':(icase).himmel'], root, clean));
+    return /^\.himmel(\/project\.conf\.local)?$/im.test(git(['ls-files', '--', ':(icase).himmel'], root));
   } catch {
     return true;
   }
@@ -53,4 +53,10 @@ export function siteOf(url: string): string {
   } catch {
     return '';
   }
+}
+
+/** A project's key stands in the keyring as `<host> <key>`, one entry, so that the two never come from different saves. */
+export function keptKey(entry = ''): { site: string; key: string } {
+  const at = entry.indexOf(' ');
+  return { site: entry.slice(0, Math.max(at, 0)), key: entry.slice(at + 1) };
 }
