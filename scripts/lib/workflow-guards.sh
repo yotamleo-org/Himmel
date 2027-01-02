@@ -5,7 +5,7 @@
 
 if ! { [ -r "${BASH_SOURCE[0]%/*}/../hooks/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/../hooks/lib/hook-jq.sh"; } 2>/dev/null; then echo "workflow-guards.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 
-_wg_opt_in=(antigravity_orchestration chief_dispatch implementor_lane_steering subagent_park worker_wakeup rogue_claude_schedule rogue_codex_exec worktree_ceiling)
+_wg_opt_in=(antigravity_orchestration chief_dispatch implementor_lane_steering subagent_park worker_wakeup rogue_codex_exec worktree_ceiling)
 _wg_dir=${BASH_SOURCE[0]%/*}
 _wg_ready=0
 if [ -r "$_wg_dir/policy.sh" ] && [ -r "$_wg_dir/policy.mjs" ] \
