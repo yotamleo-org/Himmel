@@ -6,7 +6,7 @@ cd "$root" || exit 1
 . "$root/scripts/lib/fixture-tempdir.sh" || exit 1
 tmp=$(fixture_mktemp_dir) || exit 1
 trap 'rm -rf "$tmp"' EXIT
-export PATH="$tmp:$PATH" HOME="$tmp" HIMMEL_QUOTA_DIR="$tmp/quota" CR_APP=0 GH_BUDGET_PREFLIGHT=0
+export PATH="$tmp:$PATH" HOME="$tmp" HIMMEL_QUOTA_DIR="$tmp/quota" CR_APP=1 GH_BUDGET_PREFLIGHT=0
 unset AUTHOR PAGED DECISION CHECK_CI_MAX_WAIT CHECK_CI_SETTLE CHECK_CI_CODERABBIT_ADVISORY
 
 cat > "$tmp/gh" <<'STUB'
