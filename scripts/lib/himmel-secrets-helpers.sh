@@ -117,7 +117,7 @@ _hs_reg() {
 }
 
 _hs_reg_lock() {
-    if command -v flock >/dev/null 2>&1; then flock -w 10 9 # prim-ok: with_lock has no timeout and leaves a stale lock after a kill on macOS
+    if command -v flock >/dev/null 2>&1; then flock -w 10 9
     else perl -e 'use Fcntl ":flock"; open(my $f, ">>&=", 9) or exit 1; alarm 10; flock($f, LOCK_EX) or exit 1'
     fi
 }
@@ -210,7 +210,7 @@ _hs_helper_snapshot() {
     local _hs_rdir PATH=$_hs_safe_path
     _hs_rdir=$(dirname "$(_hs_reg_file)")
     _hs_private "$_hs_rdir/" || return 1
-    HS_RUN_DIR=$(mktemp -d "$_hs_rdir/run-helper.XXXXXX") || { printf 'himmel-secrets: cannot make a private directory for helper %s; refusing\n' "$1" >&2; return 1; } # prim-ok: the copy must sit in the private registry directory, not a temp root
+    HS_RUN_DIR=$(mktemp -d "$_hs_rdir/run-helper.XXXXXX") || { printf 'himmel-secrets: cannot make a private directory for helper %s; refusing\n' "$1" >&2; return 1; }
     trap 'PATH=$_hs_safe_path; rm -rf -- "$HS_RUN_DIR"' EXIT
     HS_RUN_COPY="$HS_RUN_DIR/${2##*/}"
     if ! cp -- "$2" "$HS_RUN_COPY" || ! chmod 500 "$HS_RUN_COPY"; then

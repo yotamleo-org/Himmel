@@ -1452,6 +1452,10 @@ differences() {
     check "an answer in the envelope of the real CLI: exit 0" rc_is 0
     check "an answer in the envelope of the real CLI: no full copy" not_said "copying the whole checkout"
 
+    two_trees "scratch-$1"
+    run -- sh -c '[ "$TMPDIR" = "$(cd ../scratch && pwd)" ] && [ -w "$TMPDIR" ]'
+    check "the command gets a scratch folder of the machine" rc_is 0
+
     two_trees "linked-root-$1"
     run -- sh -c 'cd .. && mv himmel-wt moved && ln -s moved himmel-wt'
     other -- sh -c 'test ! -L ../himmel-wt && cat a.txt'
@@ -3394,6 +3398,7 @@ POLICY
     check "second service: one result" printed ok-suite
     check "second service: exact head and machine" said "provider=instabox machine=pool-"
     check "second service: exact commit" said "commit=$head exit=0"
+    check "second service: the command gets a scratch folder" grep -q 'export TMPDIR && exec .* bash scripts/t/test-ok.sh$' "$F/second"
     uses="$CASE/pool/uses.jsonl"
     used_by() {
         jq -se --arg head "$head" --arg service "$1" --argjson exit "$2" 'last | .service == $service and .pool == "shared"
@@ -3643,6 +3648,15 @@ POLICY
     wait $!
     check "two starts at once: the second runs" test "$?" = 0
     check "two starts at once: neither waits until the other machine runs" test ! -e "$F/alone"
+    : >"$F/second"
+    touch "$F/unclear-once"
+    (LOG=held- run -- true; exit "$rc") &
+    run -- true
+    first=$rc
+    wait $!
+    check "two starts at once, one unclear: that one does not run, the other does" test "$((first + $?))" = 125
+    check "two starts at once, one unclear: the other does not wait for its delete" test ! -e "$F/alone"
+    check "two starts at once, one unclear: that one is deleted by name" grep -qE '^rm pool-[^ ]+ --yes --json$' "$F/second"
     rm -f "$F/crowd" "$F/alone"
     mv "$CASE/clock.kept" "$CASE/clock"
     cp "$CASE/second.kept" "$F/second"
@@ -4407,6 +4421,11 @@ SH
     pool lint-machine --billed --worktree "$WT"
     check "a machine for ShellCheck that does not come up: refused and deleted" test "$rc:$(grep -c '^rm shellcheck-' "$F/second")" = 125:1
     rm "$F/starting"
+    touch "$F/unclear"
+    : >"$F/second"
+    pool lint-machine --billed --worktree "$WT"
+    check "a machine for ShellCheck with an unclear start: refused and deleted" test "$rc:$(grep -c '^rm shellcheck-' "$F/second")" = 125:1
+    rm "$F/unclear"
     git -C "$WT" reset -q --hard "$head"
     mkdir -p "$WT/scripts/ci" && echo '^listed/' >"$WT/scripts/ci/ci-trust-paths.txt"
     git -C "$WT" add -A && git -C "$WT" -c user.name=t -c user.email=t@localhost commit -qm list || exit 1

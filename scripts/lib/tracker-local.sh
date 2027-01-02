@@ -74,7 +74,6 @@ _tracker_local_pid_alive() {
 _tracker_local_lock() {
     local lock="$1/.lock" tries="${TRACKER_LOCK_TRIES:-200}" owner again
     while :; do
-        # prim-ok: held across the mint until _tracker_local_unlock, bounded by TRACKER_LOCK_TRIES with a dead-owner reclaim; with_lock scopes a lock to one command.
         if mkdir "$lock" 2>/dev/null && claim_file "$lock/owner"; then
             printf '%s\n' "${BASHPID:-$$}" >| "$lock/owner"
             return 0

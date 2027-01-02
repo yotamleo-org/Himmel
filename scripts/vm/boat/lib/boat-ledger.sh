@@ -11,9 +11,9 @@ boat_journal() { printf '%s/%s.journal.jsonl' "$BOAT_ACCOUNTS_DIR" "$BOAT_ACCOUN
 boat_lock() {
     mkdir -p "$(dirname "$BOAT_STATE")" || return 2
     exec 9>"$(dirname "$BOAT_STATE")/boat-account-$BOAT_ACCOUNT.lock" || return 2
-    himmel_flock -w 30 9 || return 2 # prim-ok: the lock spans the caller, not one command
+    himmel_flock -w 30 9 || return 2
 }
-boat_unlock() { himmel_flock -u 9; } # prim-ok: pairs with boat_lock
+boat_unlock() { himmel_flock -u 9; }
 boat_lock_wait() {
     local end=$((SECONDS + $1))
     until boat_lock; do
@@ -124,7 +124,7 @@ boat_ledger_bind() {
         (umask 077 && mkdir -p "$(dirname "$path")") || return 2
         (set -C; : >"$path") 2>/dev/null || return 2
     fi
-    real="$(readlink -f "$path")" || return 2 # prim-ok: the ledger records this exact resolved path # gnu-ok: Linux station only
+    real="$(readlink -f "$path")" || return 2 # gnu-ok: Linux station only
     id="$(boat_ledger_identity "$real")" || return 2
     boat_ledger_ok "$real" "$id" || return 2
     jq -cn --arg p "$real" --arg i "$id" '{path: $p, inode: $i}'
@@ -136,7 +136,7 @@ boat_ledger_rebind() {
     path="$(jq -r '.ledger.path // empty' "$rec")" || path=""
     want="$(jq -r '.ledger.inode // empty' "$rec")" || want=""
     [[ "$want" =~ ^[0-9]+:[0-9]+$ ]] || { echo "the record holds no dev:inode binding"; return 2; }
-    [ -f "$path" ] && [ ! -L "$path" ] && [ "$(readlink -f "$path")" = "$path" ] || { echo "no regular file at the recorded path"; return 2; } # prim-ok: compared with the resolved path the record holds # gnu-ok: Linux station only
+    [ -f "$path" ] && [ ! -L "$path" ] && [ "$(readlink -f "$path")" = "$path" ] || { echo "no regular file at the recorded path"; return 2; } # gnu-ok: Linux station only
     have="$(stat -c '%d:%i' "$path")" || { echo "the ledger is unreadable"; return 2; } # gnu-ok: Linux station only
     [ "${have#*:}" = "${want#*:}" ] || { echo "another inode is at the recorded path"; return 2; }
     id="$(boat_ledger_identity "$path")" && [[ "$id" == fs:* ]] || { echo "the filesystem offers no reboot-stable identity"; return 2; }

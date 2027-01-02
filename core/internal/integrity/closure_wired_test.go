@@ -35,6 +35,7 @@ var launchers = []string{
 	"run-node.sh",
 	"himmel-scope.sh",
 	"phase-entry.sh",
+	"ask-program.sh",
 }
 
 // wiredChecks reads every harness's hook file and every plugin's.

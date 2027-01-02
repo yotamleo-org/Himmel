@@ -24,7 +24,7 @@ import { readFreshness, recordUiBuild } from "./freshness";
 import { readBank, readDesk, readLegs, readMode, readMonitoring, readPromptCache, readStateHealth } from "./health-sources";
 import { readRagEvalRows } from "./rag-eval";
 import { readQuota } from "./quota-sources";
-import { givenPaths, isProtected, loadFeed, readProjects, saveFeed, summarize } from "./projects";
+import { givenPaths, isProtected, loadFeed, readProjects, saveFeed, summarize, wholeFeed } from "./projects";
 import { appendAudit } from "./audit";
 import { journalStream, resolveJournal, resolveJournals } from "./agui/sse";
 import { procRootOf, readFleet, t3StoreFile, type Fleet } from "./agui/fleet";
@@ -39,8 +39,12 @@ import { judgesFilesStamp, judgesT3Stamp, readFaults, readJudgePaper, readJudges
 import { judgesDbFile, stateDbJudgesWatermark } from "../state/verdicts.mjs";
 import { t3File } from "./t3-tool-health";
 import { UnknownVersion } from "./status-model";
+import { keptStatus } from "./status-kept";
 import { createStatusReader, noPaths, operatorViewOn } from "./status-reader";
+import { readStartCauses } from "./start-causes";
 import { readStart } from "./status-start";
+import { readFollow } from "./status-follow";
+import type { StatusModel } from "./status-types";
 import { toolHealthRunner } from "./tool-health-runner";
 import { readReviewers } from "./reviewers";
 import { answeredInventory } from "./tool-inventory";
@@ -69,12 +73,16 @@ const LOOPBACK = "127.0.0.1";
 const DEFAULT_IDLE_MS = 30 * 60 * 1000;
 const FEED_TIMEOUT_MS = 300_000;
 const FEED_WAIT_MS = 8_000;
-const FEED_CACHE_MS = 900_000, FEED_RETRY_MS = 300_000;
+const FEED_CACHE_MS = 900_000, FEED_RETRY_MS = 300_000, FEED_TURN_MS = 1_000;
 const FLEET_TTL_MS = 3_000, FLEET_MAX_AGE_MS = 30_000, FLEET_REST_PER_BUILD = 4, SNAPSHOTS_KEPT = 16, LOOKUP_TTL_MS = 5 * 60_000, LOOKUPS_KEPT = 2_000;
 const LITERALS_TTL_MS = 5_000;
 const SETTINGS_TIMEOUT_MS = 60_000;
 const POSTS = new Set(["/api/settings", "/api/step/preview", "/api/step/run", "/api/preview", "/api/run", "/api/vm", "/api/config/protected", "/api/review-gate", "/api/api-roles", "/api/fleet-cap", "/api/setup/secret", "/api/setup/account", "/api/setup/telegram-group", "/api/setup/verify"]);
 const LITERALS_WAIT_MS = 1_500;
+/** So long a page without content waits for the fresh Status before it gets the last known one. */
+const LAST_KNOWN_AFTER_MS = 300;
+/** A Status that took so long the last time is not even begun before the last known one is out. */
+const SLOW_STATUS_MS = 1_000;
 const SECRET_NAMES = [...secretsManifest.secrets, ...secretsManifest.stationSecrets].map((s: { name: string }) => s.name);
 const PROBE_LINE = "himmel-probe ";
 const PROBE_SOURCE = /^[\w ,.:@-]{1,80}$/;
@@ -117,6 +125,8 @@ const STATIC: Record<string, [string, string]> = {
   "/status-live.js": ["status-live.js", "application/javascript; charset=utf-8"],
   "/status-waves.js": ["status-waves.js", "application/javascript; charset=utf-8"],
   "/status-workflow.js": ["status-workflow.js", "application/javascript; charset=utf-8"],
+  "/status-chart.js": ["status-chart.js", "application/javascript; charset=utf-8"],
+  "/status-follow.js": ["status-follow.js", "application/javascript; charset=utf-8"],
   "/status-gates.js": ["status-gates.js", "application/javascript; charset=utf-8"],
   "/status-flow-list.js": ["status-flow-list.js", "application/javascript; charset=utf-8"],
   "/status.css": ["status.css", "text/css; charset=utf-8"],
@@ -131,6 +141,14 @@ const STATIC: Record<string, [string, string]> = {
   "/setup.js": ["setup.js", "application/javascript; charset=utf-8"],
   "/logos.js": ["logos.js", "application/javascript; charset=utf-8"],
   "/settings.js": ["settings.js", "application/javascript; charset=utf-8"],
+  "/settings-page.js": ["settings-page.js", "application/javascript; charset=utf-8"],
+  "/settings-faces.js": ["settings-faces.js", "application/javascript; charset=utf-8"],
+  "/settings-find.js": ["settings-find.js", "application/javascript; charset=utf-8"],
+  "/settings-seek.js": ["settings-seek.js", "application/javascript; charset=utf-8"],
+  "/basecoat.css": ["basecoat.css", "text/css; charset=utf-8"],
+  "/basecoat-core.min.js": ["basecoat-core.min.js", "application/javascript; charset=utf-8"],
+  "/basecoat-select.min.js": ["basecoat-select.min.js", "application/javascript; charset=utf-8"],
+  "/check.svg": ["check.svg", "image/svg+xml"],
   "/setup.css": ["setup.css", "text/css; charset=utf-8"],
   "/login": ["login.html", "text/html; charset=utf-8"],
   "/login.js": ["login.js", "application/javascript; charset=utf-8"],
@@ -363,7 +381,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   const projectRoot = opts.projectRoot ?? process.cwd();
   const trackerRoot = opts.projectRoot ?? opts.root ?? process.cwd();
   const senv = () => settingsEnv(stationRoot(trackerRoot), env);
-  const FLEET_HEALTH: Record<string, () => unknown> = { "/api/machines": machinesReader(env, root, now), "/api/desk": () => readDesk(env, now()) };
+  const FLEET_HEALTH: Record<string, () => unknown> = { "/api/machines": machinesReader(env, root, now), "/api/desk": () => ({ ...readDesk(env, now()), causes: readStartCauses(env, now()) }) };
   const setupOpts = { env, home: env.HOME || homedir(), himmelRoot: root, projectRoot };
   const himmelctl = himmelctlBin(env);
   const stateDir = join(env.HOME || homedir(), ".himmel", "state", "config-ui");
@@ -574,7 +592,12 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   const settingsChild = (argv: string[], cwd: string, lock?: Lock) => runChild(argv, { cwd, env: stationEnv, timeoutMs: opts.actionTimeoutMs ?? SETTINGS_TIMEOUT_MS, onSpawn: lock?.setGroup });
   const settingsRows = async (cwd: string) => rowsOf(await settingsChild(["node", himmelctl, "config", "list", "--json"], cwd));
   async function settingsHistory(): Promise<Response> {
-    try { return json(redactOut({ rows: historyOf(await settingsChild(["node", himmelctl, "config", "history", "--json"], projectRoot)) })); }
+    try {
+      const { list } = projectsNow(), real = (p: string) => { try { return realpathSync(p); } catch { return p; } };
+      const nameOf = (folder?: string) => folder && (list.find((p) => p.path === folder || real(p.path) === folder)?.name ?? basename(folder));
+      const rows = historyOf(await settingsChild(["node", himmelctl, "config", "history", "--json"], projectRoot));
+      return json(redactOut({ rows: rows.map((r) => ({ ...r, projectName: nameOf(r.project) })) }));
+    }
     catch (e) { if (e instanceof SettingsError) return json(redactOut({ error: e.message }), 400); throw e; }
   }
   const settingsGet = (path: string, project: string | null, session: boolean) => (path === "/api/settings/history" ? settingsHistory() : settingsRoute(project, null, session));
@@ -688,7 +711,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   let feedRun: FeedRun | null = null;
   let feedLast: { body: string; at: number } | null = null;
   let feedEpoch = 0;
-  const dropFeed = (): void => { feedRun = null; feedLast = null; feedEpoch++; };
+  const dropFeed = (): void => { if (readOnly) return; feedRun = null; feedLast = null; feedEpoch++; ownReportOnly = true; };
   const saved = (r: { status: number; body: unknown }): Response => { if (r.status === 200) dropFeed(); return json(redactOut(r.body), r.status); };
   const settingWrites: Record<string, (b: Record<string, unknown>, session: boolean) => Response | Promise<Response>> = {
     "/api/review-gate": (b) => locked(() => saved(writeGate(env, b))),
@@ -704,15 +727,50 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     },
   };
   const wake = (run: FeedRun) => { for (const w of run.waiters.splice(0)) w(); };
-  function feedStart(force = false): FeedRun | null {
+  /** After a change here only a run that began later counts, so a saved report of another server does not. */
+  let ownReportOnly = false;
+  const sharedReport = (): { body: string; at: number } | null => {
+    const { current, list } = projectsNow(), got = ownReportOnly ? null : loadFeed(env, list, current);
+    return got && { body: wholeFeed(got.body), at: Date.parse(got.at) };
+  };
+  const recent = (at: number): boolean => now() - at < FEED_CACHE_MS && at - now() < FEED_CACHE_MS;
+  /** Where the lock cannot be written, the run goes on without one: a page that shows no report helps nobody. */
+  const doctorTurn = (): Pick<Lock, "release"> | Busy => {
+    try { return acquireLock(join(stateDir, "doctor.lock")); } catch { return { release: () => {} }; }
+  };
+  /** One doctor run per computer at a time: who finds another one running waits and takes its report. */
+  async function doctorReport(run: FeedRun, onProgress: (p: Progress) => void): Promise<string> {
+    const limit = opts.feedTimeoutMs ?? FEED_TIMEOUT_MS;
+    for (const end = Date.now() + limit; ;) {
+      const lock = doctorTurn();
+      try {
+        const shared = sharedReport();
+        if (shared && recent(shared.at)) return shared.body;
+        if (!("busy" in lock)) {
+          const body = await runFeed(env, limit, onProgress, redactOut), { current, list } = projectsNow();
+          if (run.epoch === feedEpoch) {
+            saveFeed(env, current, body, list.find((p) => p.name === current)?.path);
+            ownReportOnly = false;
+          }
+          return body;
+        }
+      } finally { if (!("busy" in lock)) lock.release(); }
+      if (Date.now() >= end) throw new Error("another doctor run does not end");
+      await Bun.sleep(FEED_TURN_MS);
+    }
+  }
+  function feedStart(): FeedRun | null {
     if (feedRun && !feedRun.done) return feedRun;
-    if (!force && feedRun?.error && feedRun.epoch === feedEpoch && now() - feedRun.at < FEED_RETRY_MS) return feedRun;
-    if (!force && feedLast && now() - feedLast.at < FEED_CACHE_MS) return null;
+    if (feedRun?.error && feedRun.epoch === feedEpoch && now() - feedRun.at < FEED_RETRY_MS) return feedRun;
+    if (feedLast && now() - feedLast.at < FEED_CACHE_MS) return null;
+    const shared = sharedReport();
+    if (shared && (!feedLast || readOnly || recent(shared.at))) feedLast = shared;
+    if (readOnly || (shared && recent(shared.at))) return null;
     const run: FeedRun = { startedAt: now(), done: false, at: 0, promise: Promise.resolve(), epoch: feedEpoch, progress: null, waiters: [] };
     active++;
     const onProgress = (p: Progress) => { if (!run.progress || p.i > run.progress.i) { run.progress = p; wake(run); } };
-    run.promise = runFeed(env, opts.feedTimeoutMs ?? FEED_TIMEOUT_MS, onProgress, redactOut)
-      .then((b) => { run.body = b; if (run.epoch === feedEpoch) { feedLast = { body: b, at: now() }; if (!opts.readOnly) { const { current, list } = projectsNow(); saveFeed(env, current, b, list.find((p) => p.name === current)?.path); } } }, () => { run.error = "himmelctl report --json failed or timed out"; })
+    run.promise = doctorReport(run, onProgress)
+      .then((b) => { run.body = b; if (run.epoch === feedEpoch) feedLast = { body: b, at: now() }; }, () => { run.error = "himmelctl report --json failed or timed out"; })
       .finally(() => { run.done = true; run.at = now(); wake(run); active--; if (deferred && active === 0) { deferred = false; bump(); } });
     return feedRun = run;
   }
@@ -766,10 +824,10 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     });
   };
   async function feedRoute(): Promise<Response> {
-    const last = feedLast;
     const run = feedStart();
+    const last = feedLast;
     if (last) return feedBody(last.body);
-    if (!run) return json({ state: "error", reason: "no report" }, 502);
+    if (!run) return json({ state: "read-only", reason: "there is no report yet, and a read-only page starts no check; open the page without --read-only once" }, 502);
     let t: ReturnType<typeof setTimeout> | undefined;
     await Promise.race([run.promise, new Promise<void>((r) => { run.waiters.push(r); }), new Promise((r) => { t = setTimeout(r, opts.feedWaitMs ?? FEED_WAIT_MS); })]);
     clearTimeout(t);
@@ -927,13 +985,31 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   const status = createStatusReader({ env, senv: statusEnv, repo: statusRepo, project: trackerRoot, now, redact: (s) => String(redactOut(s)) });
   const changed = new Map<string, { content: string; at: string }>();
   const statusServed = new Map<string, Served>();
+  const lastStatus = keptStatus(env.HOME, now, secretLiterals, !readOnly);
   const jiraBase = (): string | null => {
     try { const u = new URL(statusEnv().JIRA_BASE_URL ?? ""); return /^https?:$/.test(u.protocol) ? (u.origin + u.pathname).replace(/\/+$/, "") : null; } catch { return null; }
   };
+  /** The last known state for a page without content, when the fresh one is slow; else the fresh one. */
+  async function statusOf(req: Request, about: string, version?: string): Promise<Response | StatusModel> {
+    const old = req.headers.has("x-himmel-last-known") ? lastStatus.read(about, version) : null;
+    if (!old) return status.read(version);
+    if (old.took < SLOW_STATUS_MS) {
+      const reading = status.read(version);
+      if (await Promise.race([reading.then(() => true, () => true), new Promise<boolean>((r) => { setTimeout(() => r(false), LAST_KNOWN_AFTER_MS); })])) return reading;
+    }
+    return new Response(old.body, { headers: { "content-type": "application/json", "cache-control": "no-store", "x-himmel-last-known": old.at, "x-himmel-sources-at": JSON.stringify(old.times) } });
+  }
+  /** Only a whole answer about the running version is kept. */
+  function keepStatus(of: string, model: StatusModel, times: Record<string, string>, body: string): void {
+    const version = model.version?.name ?? "";
+    if (version !== (status.running() ?? "") || model.sources.github.state === "reading" || model.owed?.reading) return;
+    lastStatus.write({ of, version, at: model.generatedAt, times, took: status.took(), body });
+  }
   async function statusRoute(req: Request): Promise<Response> {
     const url = new URL(req.url), part = url.searchParams.get("part"), version = url.searchParams.get("version") ?? undefined;
     try {
       if (part === "needs") return json(redactOut(await status.needs()));
+      if (part === "follow") return json(redactOut(readFollow(env, url.searchParams.get("pr") ?? "")));
       if (part === "start") return json(redactOut(await readStart(env, projectsNow(), await status.read(), (s) => noPaths(String(redactOut(s))))));
       if (part === "ticket") {
         const more = await status.ticket(url.searchParams.get("t") ?? "");
@@ -948,7 +1024,10 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       }
       if (part === "closed") { const body = maskLiterals(JSON.stringify(await status.closed(version))); return cached(req, weakEtag(url, body), () => body); }
       if (part !== null) return json({ error: "no such part" }, 400);
-      const model = await status.read(version), base = jiraBase(), held = [redaction(), projectsNow().current, base].join("\0");
+      const about = JSON.stringify([projectsNow().current, trackerRoot, operatorViewOn(statusEnv()), jiraBase()]);
+      const model = await statusOf(req, about, version);
+      if (model instanceof Response) return model;
+      const base = jiraBase(), held = [redaction(), projectsNow().current, base].join("\0");
       let hit = statusServed.get(url.search);
       if (!hit || hit.from !== model || hit.redaction !== held) {
         const { generatedAt, ...rest } = model;
@@ -961,6 +1040,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         hit = remember(statusServed, url.search, { from: model, redaction: held, body, etag: weakEtag(url, steady + base + last.at) });
       }
       const { etag, body } = hit, times = Object.fromEntries(Object.entries(model.sources).flatMap(([id, s]) => (s.at ? [[id, s.at]] : [])));
+      keepStatus(about, model, times, body);
       const res = cached(req, etag, () => body);
       res.headers.set("x-himmel-sources-at", JSON.stringify(times));
       return res;

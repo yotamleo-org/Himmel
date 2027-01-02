@@ -52,14 +52,12 @@ lock_wait=$((10#$lock_wait))
 . "$(dirname "${BASH_SOURCE[0]}")/flock.sh" || exit 1
 [ -n "$HIMMEL_FLOCK_BIN" ] || { echo "gh-pr-snapshot: neither flock nor perl is installed" >&2; exit 1; }
 exec 9>>"$lock" || exit 1
-# prim-ok: a bounded wait that fails closed; with_lock waits without bound
 if ! himmel_flock -w "$lock_wait" 9; then
     holder='?'; IFS= read -r holder 2>/dev/null < "$lock" || holder='?'
     echo "gh-pr-snapshot: $lock still held by pid $holder after ${lock_wait} s" >&2
     exit 1
 fi
 printf '%s\n' "$$" > "$lock"
-# prim-ok: the work dir sits in the cache dir beside the lock so a published snapshot is a same-filesystem mv; tmpdir would use TMPDIR
 work=$(mktemp -d "$dir/.snapshot.XXXXXX") || exit 1
 trap 'rm -rf "$work"' EXIT
 trap 'exit 1' HUP INT TERM

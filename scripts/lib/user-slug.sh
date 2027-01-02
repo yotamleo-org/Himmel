@@ -62,14 +62,14 @@ user_slug_verify() {
 
 Tried (in order):
   1. $USER_SLUG env var: unset or empty.
-  2. Forge username (GitHub login / Bitbucket nickname): forge undetermined
+  2. Forge username (GitHub login): forge undetermined
      (no origin), forge CLI unavailable/unauthenticated, or no login.
   3. git config user.name: missing or empty.
 
 Fix one of these:
   - Set USER_SLUG=<your-kebab-slug> in the shell that launches Claude
     (and persist to .env / your dotfiles).
-  - Authenticate your forge CLI (`gh auth login`, or set BITBUCKET_* env) —
+  - Authenticate your forge CLI (`gh auth login`) —
     the slug becomes your forge username.
   - Set a git identity: `git config --global user.name "Your Name"`
     (gets slugified to lowercase + dashes automatically).

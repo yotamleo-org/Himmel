@@ -33,7 +33,8 @@ export type DbFacts = {
   gates?: GateAnswer[];
   record?: DbRecord;
 };
-export type GateAnswer = { gate: string; repo: string; failed: boolean; seconds: number };
+/** repo: null where it was read for the shown project alone. seconds: null where no time belongs to the answer. cause: why it failed, where that is written down. */
+export type GateAnswer = { gate: string; repo: string | null; failed: boolean; seconds: number | null; at: number; cause?: string };
 export type DbEvent = { at: string; kind: string; doc: string | null; subject: string; actor: string; body: Record<string, unknown> };
 /** The events of one ticket or pull request, the newest first. */
 export type DbRecord = { about: string; events: DbEvent[]; cut: boolean };
@@ -122,9 +123,9 @@ function openVerdicts(db: Db): NonNullable<DbFacts["verdicts"]> {
 
 function gateAnswers(db: Db): GateAnswer[] {
   if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'rows'").all().length) return [];
-  return db.prepare(`SELECT json_extract(body,'$.gate') AS gate, json_extract(body,'$.repo') AS repo, json_extract(body,'$.seconds') AS seconds, state FROM rows
+  return db.prepare(`SELECT json_extract(body,'$.gate') AS gate, json_extract(body,'$.repo') AS repo, json_extract(body,'$.seconds') AS seconds, json_extract(body,'$.cause') AS cause, changed, state FROM rows
     WHERE type = 'gate' AND state IN ('yes','no') AND julianday(changed) > julianday('now','-7 days')`).all()
-    .map((r) => ({ gate: r.gate, repo: r.repo, failed: r.state === "no", seconds: r.seconds }));
+    .map((r) => ({ gate: r.gate, repo: r.repo, failed: r.state === "no", seconds: r.seconds, at: Date.parse(r.changed), ...(r.cause ? { cause: r.cause } : {}) }));
 }
 
 const seenAt = (seen: string, obsLo: unknown) =>
@@ -163,6 +164,18 @@ export function factsOf(db: Db, root?: string, onFile?: (file: string) => void, 
   } finally {
     db.exec("ROLLBACK");
   }
+}
+
+export type PullMove = { id: string; repo: string; ts: string; state: string | null; head: string | null; checks: string | null; conflict: string | null; merged: string | null };
+/** Every change of the pull request rows since then, in order. */
+export function readPullMoves(env: Env, since: string): PullMove[] {
+  const db = openReader(resolveRoot({ env }).dbPath) as Db;
+  try {
+    if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'rows'").all().length) return [];
+    return db.prepare(`SELECT e.subject AS id, json_extract(r.body, '$.repo') AS repo, e.ts AS ts, json_extract(e.body, '$.state') AS state, json_extract(e.body, '$.data.head') AS head,
+        json_extract(e.body, '$.data.checks') AS checks, json_extract(e.body, '$.data.conflict') AS conflict, json_extract(e.body, '$.data.merged_at') AS merged
+      FROM rows r JOIN events e ON e.subject = r.id WHERE r.type = 'pull' AND r.changed > ? AND e.ts > ? AND e.kind IN ('row.open', 'row.set', 'row.close') ORDER BY e.id`).all(since, since) as PullMove[];
+  } finally { db.close(); }
 }
 
 export function readTicketRuns(env: Env, key: string, limit: number): { rows: DbRow[]; total: number } {
@@ -204,5 +217,30 @@ export function readBranches(env: Record<string, string | undefined>): BranchRow
     return waiting(root) as BranchRow[];
   } catch (e) {
     return (e as { code?: string }).code === "bad-call" && /no database/.test(String((e as Error).message)) ? null : "unread";
+  }
+}
+
+export type PullState = { at: string; head: string; checks: string; conflict: string; queued: string; step: string; merged_at: string };
+export type GateLine = { at: string; gate: string; head: string; state: string };
+/** What was written down about one pull request, oldest first. null = nobody knows it here, or the database could not be read. */
+export function pullPast(env: Env, about: string): { created: string; states: PullState[]; gates: GateLine[] } | null {
+  const m = PR_REF.exec(about);
+  if (!m) return null;
+  const repo = m[1].toLowerCase(), number = Number(m[2]);
+  let db: Db | null = null;
+  try {
+    db = openReader(resolveRoot({ env }).dbPath) as Db;
+    const pr = db.prepare("SELECT branch, created_at FROM prs WHERE lower(repo) = ? AND number = ?").all(repo, number)[0];
+    if (!pr) return null;
+    const states = db.prepare(`SELECT ts, body FROM events WHERE kind IN ('row.open','row.set') AND subject IN
+        (SELECT id FROM rows WHERE type = 'pull' AND lower(json_extract(body,'$.repo')) = ? AND CAST(json_extract(body,'$.number') AS INTEGER) = ?) ORDER BY id`).all(repo, number)
+      .map((e) => ({ at: e.ts, ...JSON.parse(e.body).data }));
+    const gates = db.prepare(`SELECT state, changed AS at, json_extract(body,'$.gate') AS gate, json_extract(body,'$.head') AS head FROM rows
+        WHERE type = 'gate' AND json_extract(body,'$.branch') = ? AND lower(json_extract(body,'$.repo')) = ? ORDER BY changed`).all(pr.branch, repo) as GateLine[];
+    return { created: pr.created_at, states, gates };
+  } catch {
+    return null;
+  } finally {
+    db?.close();
   }
 }

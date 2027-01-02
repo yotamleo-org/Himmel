@@ -67,6 +67,7 @@ type portTrial struct {
 	cwd       string
 	chain     []string
 	when      map[string]string
+	more      string
 }
 
 const (
@@ -126,7 +127,7 @@ func (p *portTrial) record() {
 		if w := p.when[name]; w != "" {
 			when = `,"when":` + w
 		}
-		members = append(members, fmt.Sprintf(`{"guard":%q,"script":"scripts/hooks/%s","timeout_ms":%d%s}`, strings.TrimSuffix(name, ".sh"), name, p.limit, when))
+		members = append(members, fmt.Sprintf(`{"guard":%q,"script":"scripts/hooks/%s","timeout_ms":%d%s%s}`, strings.TrimSuffix(name, ".sh"), name, p.limit, when, p.more))
 		list += name + "\n"
 	}
 	index := fmt.Sprintf(`{"format":1,"groups":[{"id":"entry","event":"PreToolUse","members":[%s]}]}`, strings.Join(members, ","))
@@ -207,6 +208,33 @@ func TestPortedCheckAnswersOnlyForTheComparedFiles(t *testing.T) {
 	}
 	p.undecided("no bash file")
 	p.counted(2, 3)
+}
+
+func TestPortedCheckAnswersForTheSameCode(t *testing.T) {
+	p := newPortTrial(t, 5000, func(guards.Input, string) (guards.Decision, error) { return guards.Refuse("from Go\n"), nil })
+	check := ports["ported.sh"]
+	for i, f := range check.files {
+		code, err := shell.CodeSum(p.read(f.Path))
+		if err != nil {
+			t.Fatal(err)
+		}
+		check.files[i].Code = code
+	}
+	for _, rel := range []string{portScript, portLib} {
+		body := string(p.read(rel))
+		p.write(rel, "# another comment\n"+body)
+		p.undecided(rel + " has another comment, the record not")
+		p.record()
+		p.refusedBy(rel+" has another comment", "from Go")
+		p.write(rel, "true\n"+body)
+		p.record()
+		p.refusedBy(rel+" has another command", "from bash")
+		p.write(rel, body)
+		p.record()
+	}
+	p.write(portLib, "part=1 # ) ( \"\n")
+	p.record()
+	p.refusedBy("a comment of odd signs", "from Go")
 }
 
 func TestPortedAllowStandsOnlyForTheComparedFiles(t *testing.T) {
@@ -366,6 +394,51 @@ func TestPortedCheckWithoutAnAnswerRunsItsBashFile(t *testing.T) {
 		if got.Deny != (status == 2) || gotMarks != want || marks() != want {
 			t.Errorf("exit %d: deny %v, ran %q; want %q", status, got.Deny, gotMarks, want)
 		}
+	}
+}
+
+func TestGoOnlyCheckNeverStartsItsBashFile(t *testing.T) {
+	ran := filepath.Join(t.TempDir(), "ran")
+	for _, tc := range []struct {
+		label  string
+		more   string
+		answer func(guards.Input, string) (guards.Decision, error)
+		stale  bool
+		handed bool
+		bash   bool
+	}{
+		{"no answer", `,"go_only":true`, noAnswer, false, true, false},
+		{"another file than the compared one", `,"go_only":true`, noAnswer, true, true, false},
+		{"an answer", `,"go_only":true`, func(guards.Input, string) (guards.Decision, error) { return guards.Decision{}, nil }, false, false, false},
+		{"no answer, not marked", "", noAnswer, false, false, true},
+	} {
+		_ = os.Remove(ran)
+		p := newPortTrial(t, 5000, tc.answer)
+		p.more = tc.more
+		p.write(portScript, ": >'"+ran+"'\n")
+		p.compared(tc.answer)
+		if tc.stale {
+			ports = map[string]port{}
+		}
+		_, err := p.run()
+		if errors.Is(err, ErrHandedBack) != tc.handed || (err != nil) != tc.handed {
+			t.Errorf("%s: %v", tc.label, err)
+		}
+		if _, err := os.Stat(ran); (err == nil) != tc.bash {
+			t.Errorf("%s: the bash file ran: %v, want %v", tc.label, err == nil, tc.bash)
+		}
+	}
+}
+
+func TestAFaultIsNotHiddenByAHandedBackCheck(t *testing.T) {
+	p := newPortTrial(t, 5000, noAnswer)
+	p.more = `,"go_only":true`
+	p.write("scripts/hooks/crash.sh", "exit 3\n")
+	p.chain = []string{"crash.sh", "ported.sh"}
+	p.record()
+	ports["crash.sh"] = port{answer: func(guards.Input, string) (guards.Decision, error) { return guards.Decision{}, errors.New("broken") }, files: []guards.PortedFile{{Path: "scripts/hooks/crash.sh", Blob: integrity.GitBlobSHA1(p.read("scripts/hooks/crash.sh"))}}}
+	if _, err := p.run(); err == nil || errors.Is(err, ErrHandedBack) {
+		t.Errorf("%v; want the fault of the first check", err)
 	}
 }
 
