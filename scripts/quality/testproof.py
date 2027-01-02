@@ -17,9 +17,9 @@ approval of the chief, or of the user where there is no chief. Not seen: a unit 
 a shell test; a language other than JavaScript, TypeScript, Python and Go.
 
 A test got weaker when the tests of the change have fewer lines with a check than before, or an older test is now skipped.
-It needs a line "Weaker test, because <reason>". Checks that
-went need none when the change also removes a program file; a skipped test always does. Not seen: a
-check that is only looser; a check that went while another one came or while some program file was removed; a shell test that skips itself.
+It needs a line "Weaker test, because <reason>". Checks that went need none when the change also removes a program file; a
+skipped test always does. Not seen: a check that is only looser; a check that went while another one came, or while a
+program file was removed; a shell test that skips itself.
 
 It never says "good": a test is "shown" or "not shown" with the reason.
 Exit: 0 it could look, whatever it found; 1 only with --refuse, a reason is missing; 2 it could not look.
@@ -189,8 +189,12 @@ def weaker_tests(change):
         if case:
             out, into = skips.setdefault(block["file"], ([], []))
             out += [bare(x) for x in was if is_skip(x)]
-            fresh = next((n for n, x in enumerate(block["new"]) if case.search(x)), None) if not was else None
-            into += [x for x in block["new"][:fresh] if is_skip(x)]
+            older_cases, is_new = [x.strip() for x in was if case.search(x)], False
+            for x in block["new"]:
+                if case.search(x):
+                    is_new = not difflib.get_close_matches(x.strip(), older_cases, 1, 0.6)
+                if is_skip(x) and not is_new:
+                    into.append(x)
         both = count.setdefault(block["file"], [0, 0])
         both[0] += sum(map(is_check, was))
         both[1] += sum(map(is_check, block["new"]))

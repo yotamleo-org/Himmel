@@ -22,9 +22,10 @@ chief. Three things it does not see:
 - a unit test in a language other than JavaScript, TypeScript, Python and Go.
 
 `Weaker test, because <reason>` is for a change whose tests have fewer lines with a check than before, or that skips an
-older test. A change that also removes a file of the product needs no such line. On 160 merged changes this rule stopped 10:
-three had weakened a test, seven (4 %) had not. It does not see a check that is only looser, a check that went while another
-one came, or a shell test that skips itself; the judge reads the list for those.
+older test. Checks that went need no line when the change also removes a program file; a skipped test always does. On 200
+merged changes this rule stopped 14: five had weakened a test, nine (4.5 %) had not. It does not see a check that is only
+looser, a check that went while another one came or while a program file was removed, or a shell test that skips itself;
+the judge reads the list for those.
 
 ---
 

@@ -170,6 +170,49 @@ commit skipped
 refuse HEAD~1
 refused "a test that is skipped now is refused"
 says "with the line" "real.test.mjs: now skipped: test.skip("
+cat > skips.test.mjs <<'S'
+import { spawnSync } from "node:child_process";
+import test from "node:test";
+test.skip("is off", () => spawnSync("bash", ["add.sh"]));
+test("is on", () => spawnSync("bash", ["add.sh"]));
+S
+cat > test_skips.py <<'S'
+import subprocess
+def test_on():
+    assert subprocess.run(["bash", "add.sh"])
+S
+echo old > notes.md
+commit skips
+skipped() {
+    sed -i.old "$2" "$1" && rm "$1.old"
+    if git diff --quiet; then fail "the fixture did not change: $2"; fi
+    git rm -q notes.md
+    commit skip
+    refuse HEAD~1
+    refused "refused, also when a text goes with it: $2"
+    git reset -q --hard HEAD~1
+}
+skipped skips.test.mjs 's/"is on", /"is on", { skip: true }, /'
+skipped skips.test.mjs 's/"is on", () => /"is on", (t) => t.skip() || /'
+skipped skips.test.mjs 's/^test("is on"/test.skipIf(1)("is on"/'
+skipped skips.test.mjs 's/is off/is still off/; s/^test("is on"/test.skip("is on"/'
+skipped test_skips.py 's/^    assert/    pytest.skip("later"); assert/'
+cat >> skips.test.mjs <<'S'
+// test.skip("is on") stood here
+test("has a folder of its own", (t) => { if (!process.env.HOME) t.skip("no home"); });
+S
+commit not-skipped
+refuse HEAD~1
+passed "a comment, and a skip in a test that is new, are let through"
+cat > spawn.test.mjs <<'S'
+import * as childProcess from "node:child_process";
+import test from "node:test";
+import { sum } from "./sum.mjs";
+test("runs", () => childProcess.spawnSync("bash", ["add.sh"], sum));
+S
+commit spawn
+refuse HEAD~1
+passed "a test that starts a program through a module name is no unit test"
 
 echo 'echo 5' > add.sh
 cat > test-hang.sh <<S
