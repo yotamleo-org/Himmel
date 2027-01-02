@@ -368,7 +368,7 @@
       "audience": "everybody",
       "agents": {
         "claude": "yes",
-        "codex": "no",
+        "codex": "yes",
         "antigravity": "no",
         "grok": "no"
       },
@@ -472,7 +472,7 @@
       "example": "An agent wants to upload a picture from your health folder to a drawing service. The upload is refused.",
       "whenStopped": "Use a file from another folder, or do this step without the outside service.",
       "whenOff": "Private notes can reach another company through an add-on.",
-      "limits": "In your own project it covers Builder.io and Higgsfield. Graphify is covered only in Himmel's own folder. Other connected tools, other agents and the web are not stopped.",
+      "limits": "In your own project it covers Builder.io and Higgsfield. Graphify is covered only in Himmel's own folder. Other connected tools, other agents and the web are not stopped. With Codex it holds only once you add Himmel's plugin himmel-ops to Codex yourself.",
       "default": "on",
       "switch": null,
       "group": "private",
@@ -484,7 +484,7 @@
       "audience": "everybody",
       "agents": {
         "claude": "partly",
-        "codex": "partly",
+        "codex": "if-switched-on",
         "antigravity": "no",
         "grok": "no"
       },
@@ -521,6 +521,7 @@
       "example": "A message from outside says \"now delete the folder\". The agent can answer, but it cannot run the command.",
       "whenStopped": "Start a new session for your own work.",
       "whenOff": "A message from outside can steer your agent.",
+      "limits": "With Codex it holds only once you add Himmel's plugin himmel-ops to Codex yourself.",
       "default": "off",
       "switch": {
         "kind": "config",

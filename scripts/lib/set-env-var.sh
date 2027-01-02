@@ -39,6 +39,10 @@ case "$KEY" in
     *[!A-Za-z0-9_]*) echo "ERR set-env-var: KEY must be [A-Za-z_][A-Za-z0-9_]*: $KEY" >&2; exit 1 ;;
 esac
 
+case "$VALUE" in
+    *$'\n'*|*$'\r'*) echo "ERR set-env-var: the value of $KEY holds a line break" >&2; exit 1 ;;
+esac
+
 if [ -z "$ENV_FILE" ]; then
     if common=$(git rev-parse --git-common-dir 2>/dev/null); then
         ENV_FILE="$(cd "$common/.." && pwd)/.env"
@@ -62,8 +66,8 @@ if grep -qE "^[[:space:]]*${KEY}=" "$ENV_FILE"; then
     trap 'rm -f "$tmp"' EXIT
     perm=$(stat -c '%a' "$ENV_FILE" 2>/dev/null || stat -f '%Lp' "$ENV_FILE" 2>/dev/null || echo '')
     if [ -n "$perm" ]; then chmod "$perm" "$tmp" 2>/dev/null || true; fi
-    awk -v repl="$new_line" -v key="$KEY" '
-        $0 ~ "^[[:space:]]*" key "=" { if (!done) { print repl; done=1 } ; next }
+    SET_ENV_LINE="$new_line" awk -v key="$KEY" '
+        $0 ~ "^[[:space:]]*" key "=" { if (!done) { print ENVIRON["SET_ENV_LINE"]; done=1 } ; next }
         { print }
     ' "$ENV_FILE" > "$tmp"
     # prim-ok: the original .env mode is copied onto $tmp above; atomic_write would reset it to 0600 and drop the EXIT-trap cleanup shape.

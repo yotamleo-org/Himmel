@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Promise: an uninstall in one project is not halted by another project's install.
+# Promise: an uninstall in one project is not halted by another project's install, and with --project it touches that project only.
 set -u
 # shellcheck source=tests/testlib-adopt-sequences.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/tests/testlib-adopt-sequences.sh"
@@ -47,6 +47,8 @@ complete() {
   else bad "$1: rc $un_rc: $(tail -n 8 "$X/un.out")"; fi
 }
 
+review_settings() { git -C "$1" config --local --list | grep -c '^himmel\.code'; }
+
 case_a() {
   new_case
   if install_into "$A"; then
@@ -66,10 +68,19 @@ case_a() {
 case_b() {
   new_case
   if install_into "$A" && install_into "$B"; then
+    git -C "$A" config user.name mine
+    for p in "$A" "$B"; do git -C "$p" config himmel.codeReview off; git -C "$p" config himmel.codeReviewJudge never; git -C "$p" config himmel.coderabbit true; git -C "$p" config himmel.coderabbitRequired true; done
+    ( cd "$B" && env HOME="$X/home" HIMMEL_UNINSTALL_REAL_HOME=1 bash "$R/scripts/uninstall.sh" --dry-run --skip-tasks </dev/null ) > "$X/dry.out" 2>&1
+    if [ "$(grep -c 'DRY: would remove the setting himmel\.' "$X/dry.out")" -eq 4 ] && [ "$(review_settings "$B")" -eq 4 ]; then ok "b: the preview names the four code review settings and keeps them"
+    else bad "b: the preview on the code review settings: $(grep 'himmel\.code' "$X/dry.out" | head -n 4)"; fi
     uninstall_from "$B"
     complete "b: with two projects installed, the second uninstalls first"
+    if [ "$(review_settings "$B")" -eq 0 ] && [ "$(review_settings "$A")" -eq 4 ]; then ok "b: its code review settings are gone, the first project's stay"
+    else bad "b: code review settings left: $(review_settings "$B") in the second, $(review_settings "$A") in the first"; fi
     uninstall_from "$A"
     complete "b: then the first uninstalls"
+    if [ "$(review_settings "$A")" -eq 0 ] && [ "$(git -C "$A" config user.name)" = mine ]; then ok "b: the first project's are gone too, the user's own line stays"
+    else bad "b: git settings of the first project: $(git -C "$A" config --local --list | grep -E '^(himmel|user)\.')"; fi
     gone "b: the first project's files are gone" "$A/scripts/check-ci.sh"
     gone "b: the second project's files are gone" "$B/scripts/check-ci.sh"
     unwired "b: the first project is unwired" "$A/.claude/settings.json"
@@ -147,10 +158,97 @@ STUB
   echo DONE
 }
 
-for c in a b c d; do "case_$c" > "$TMP/$c.out" 2>&1 & done
+files_of() { ( cd "$1" && find . -type f ! -path './.git/objects/*' ! -path './.git/logs/*' ! -path './.git/index' "${@:2}" -exec sha256sum {} + | sort -k2 ); }
+
+case_e() {
+  new_case
+  if install_into "$A" && install_into "$B"; then
+    git -C "$A" config user.name mine
+    for p in "$A" "$B"; do git -C "$p" config himmel.codeReview off; git -C "$p" config himmel.codeReviewJudge never; git -C "$p" config himmel.coderabbit true; git -C "$p" config himmel.coderabbitRequired true; done
+    shared="$A/.claude/settings.local.json"
+    if jq -e '.extraKnownMarketplaces.himmel' "$shared" >/dev/null 2>&1; then ok "e: the install wrote its plugin sources"; else bad "e: no plugin source in $(cat "$shared" 2>&1)"; fi
+    jq '.extraKnownMarketplaces.mine = {"source": {"source": "github", "repo": "me/mine"}}' "$shared" > "$X/s" && mv "$X/s" "$shared"
+    files_of "$B" > "$X/b.installed"
+    files_of "$X/home" ! -path "./proj/*" ! -path "./proj-b/*" ! -path './.himmel/provenance*' ! -path '*/locks/*' > "$X/home.installed"
+    un_rc=0
+    ( cd "$A" && env HOME="$X/home" HIMMEL_UNINSTALL_REAL_HOME=1 bash "$R/scripts/uninstall.sh" --project --dry-run </dev/null ) > "$X/dry.out" 2>&1 || un_rc=$?
+    if [ -s "$X/b.installed" ] && [ -s "$X/home.installed" ]; then ok "e: the file lists are there"; else bad "e: an empty file list compares nothing"; fi
+    if [ "$un_rc" -eq 0 ]; then ok "e: the preview completes"; else bad "e: preview rc $un_rc: $(tail -n 5 "$X/dry.out")"; fi
+    if [ -f "$A/scripts/check-ci.sh" ]; then ok "e: the preview removes nothing"; else bad "e: the preview removed a file"; fi
+    if [ "$(grep -c 'DRY: would remove the setting himmel\.' "$X/dry.out")" -eq 4 ] && [ "$(review_settings "$A")" -eq 4 ]; then ok "e: the preview names the four code review settings and keeps them"
+    else bad "e: the preview on the code review settings: $(grep 'himmel\.code' "$X/dry.out" | head -n 4)"; fi
+    un_rc=0
+    ( cd "$A" && env HOME="$X/home" HIMMEL_UNINSTALL_REAL_HOME=1 bash "$R/scripts/uninstall.sh" --project --yes </dev/null ) > "$X/un.out" 2>&1 || un_rc=$?
+    if [ "$un_rc" -eq 0 ] && grep -q '^Done: himmel is out of this project' "$X/un.out"; then ok "e: one project is taken out"
+    else bad "e: rc $un_rc: $(grep -E '^  - |NOT touched|ERROR|WARN' "$X/un.out" | head -n 8)"; fi
+    gone "e: its copied files are gone" "$A/scripts/check-ci.sh"
+    unwired "e: its settings are unwired" "$A/.claude/settings.json"
+    if jq -e '.extraKnownMarketplaces == {"mine": {"source": {"source": "github", "repo": "me/mine"}}}' "$shared" >/dev/null 2>&1; then ok "e: only himmel's plugin source left its settings"
+    else bad "e: plugin sources: $(cat "$shared" 2>&1)"; fi
+    files_of "$B" > "$X/b.after"
+    same "e: the other project has the same files" "$X/b.installed" "$X/b.after"
+    files_of "$X/home" ! -path "./proj/*" ! -path "./proj-b/*" ! -path './.himmel/provenance*' ! -path '*/locks/*' > "$X/home.after"
+    same "e: the home folder has the same files" "$X/home.installed" "$X/home.after"
+    if grep -qE 'manifest class|telegram|NEVER' "$X/un.out"; then bad "e: the output speaks of parts that stay: $(grep -E 'manifest class|telegram|NEVER' "$X/un.out" | head -n 3)"
+    else ok "e: the output speaks of this project only"; fi
+    if [ "$(review_settings "$A")" -eq 0 ] && [ "$(git -C "$A" config user.name)" = mine ]; then ok "e: its code review settings are gone, the user's own line stays"
+    else bad "e: git settings left: $(git -C "$A" config --local --list | grep -E '^(himmel|user)\.')"; fi
+    if [ "$(review_settings "$B")" -eq 4 ]; then ok "e: the other project keeps its code review settings"; else bad "e: the other project lost code review settings"; fi
+    uninstall_from "$B"
+    complete "e: the whole uninstall still completes from the other project"
+    gone "e: and takes its files out" "$B/scripts/check-ci.sh"
+  fi
+  un_rc=0
+  ( cd "$A" && env HOME="$X/home" HIMMEL_UNINSTALL_REAL_HOME=1 bash "$R/scripts/uninstall.sh" --project --purge-state --yes </dev/null ) > "$X/un.out" 2>&1 || un_rc=$?
+  if [ "$un_rc" -eq 2 ]; then ok "e: one project and the operator's state together are refused"; else bad "e: --project --purge-state rc $un_rc"; fi
+  echo DONE
+}
+
+case_f() {
+  local inner shared
+  new_case
+  inner="$A/inner"
+  mkdir -p "$inner" && git -C "$inner" init -q -b main || exit 1
+  printf 'inner\n' > "$inner/readme"
+  commit_all "$inner" || { echo "fixture commit failed" >&2; exit 1; }
+  if install_into "$A" && install_into "$inner"; then
+    shared="$A/.claude/settings.local.json"
+    jq '.extraKnownMarketplaces.himmel = {"source": {"source": "directory", "path": "/my/fork/marketplace"}}' "$shared" > "$X/s" && mv "$X/s" "$shared"
+    files_of "$inner" > "$X/inner.installed"
+    mkdir -p "$A/sub"
+    git -C "$B" worktree add -q "$X/linked" -b linked || exit 1
+    files_of "$A" > "$X/a.installed"
+    for from in "$A/sub" "$X/linked"; do
+      main="$A"; [ "$from" = "$A/sub" ] || main="$B"
+      un_rc=0
+      ( cd "$from" && env HOME="$X/home" HIMMEL_UNINSTALL_REAL_HOME=1 bash "$R/scripts/uninstall.sh" --project --yes </dev/null ) > "$X/un.out" 2>&1 || un_rc=$?
+      if [ "$un_rc" -eq 2 ] && grep -qF "cd \"$(cd "$main" && pwd -P)\"" "$X/un.out"; then ok "f: from ${from##*/} it is refused and names the project's folder"
+      else bad "f: from ${from##*/} rc $un_rc: $(tail -n 3 "$X/un.out")"; fi
+    done
+    files_of "$A" > "$X/a.after"
+    same "f: the refused runs changed nothing" "$X/a.installed" "$X/a.after"
+    un_rc=0
+    ( cd "$A" && env HOME="$X/home" HIMMEL_UNINSTALL_REAL_HOME=1 bash "$R/scripts/uninstall.sh" --project --yes </dev/null ) > "$X/un.out" 2>&1 || un_rc=$?
+    if [ "$un_rc" -eq 0 ] && grep -q '^Done: himmel is out of this project' "$X/un.out"; then ok "f: a project with another project inside is taken out"
+    else bad "f: rc $un_rc: $(grep -E '^  - |NOT touched|ERROR|WARN' "$X/un.out" | head -n 8)"; fi
+    gone "f: its copied files are gone" "$A/scripts/check-ci.sh"
+    files_of "$inner" > "$X/inner.after"
+    if [ -f "$inner/scripts/check-ci.sh" ]; then ok "f: the project inside has its files"; else bad "f: the project inside lost its files"; fi
+    same "f: the project inside is unchanged" "$X/inner.installed" "$X/inner.after"
+    if jq -e '.extraKnownMarketplaces == {"himmel": {"source": {"source": "directory", "path": "/my/fork/marketplace"}}}' "$shared" >/dev/null 2>&1; then ok "f: a source the user put in under the same name stays"
+    else bad "f: plugin sources: $(cat "$shared" 2>&1)"; fi
+    mkdir "$X/away" && mv "$X/home/.himmel/provenance"* "$X/away/"
+    ( cd "$inner" && env HOME="$X/home" HIMMEL_UNINSTALL_REAL_HOME=1 bash "$R/scripts/uninstall.sh" --project --yes </dev/null ) > "$X/un.out" 2>&1
+    if grep -q 'kept (no ledger): plugins of this project' "$X/un.out" && ! grep -q 'uninstall-plugins.sh' "$X/un.out"; then ok "f: without the install record no plugin of the computer is offered for removal"
+    else bad "f: without the install record: $(grep -iE 'plugin' "$X/un.out" | head -n 4)"; fi
+  fi
+  echo DONE
+}
+
+for c in a b c d e f; do "case_$c" > "$TMP/$c.out" 2>&1 & done
 wait
 failed=0
-for c in a b c d; do
+for c in a b c d e f; do
   cat "$TMP/$c.out"
   grep -qx DONE "$TMP/$c.out" || { bad "$c: the case did not reach its end"; failed=$((failed + 1)); }
   failed=$((failed + $(grep -c '^FAIL ' "$TMP/$c.out")))

@@ -164,10 +164,10 @@ else
     FAILED=$((FAILED + 1))
 fi
 
-if grep -q '^OXLINT_VERSION=1\.99\.0$' "$GATE"; then
-    echo "PASS gate pins OXLINT_VERSION=1.99.0"
+if grep -q '^OXLINT_VERSION=1\.100\.0$' "$GATE"; then
+    echo "PASS gate pins OXLINT_VERSION=1.100.0"
 else
-    echo "FAIL gate must pin OXLINT_VERSION=1.99.0"
+    echo "FAIL gate must pin OXLINT_VERSION=1.100.0"
     FAILED=$((FAILED + 1))
 fi
 
@@ -175,8 +175,8 @@ CLEAN=$(make_fixture) || exit 1; track_cleanup "$CLEAN"
 run_stub_case "$CLEAN" clean
 assert_eq "clean findings JSON → gate passes" "0" "$STUB_RC"
 assert_says "every run reports pinned version/root/cwd" \
-  "check-oxlint-hardening: oxlint 1.99.0 root=$CLEAN cwd=$CLEAN" "$STUB_OUT"
-assert_says "bunx invocation uses the pinned package" "arg=oxlint@1.99.0" "$(cat "$CLEAN/record.txt")"
+  "check-oxlint-hardening: oxlint 1.100.0 root=$CLEAN cwd=$CLEAN" "$STUB_OUT"
+assert_says "bunx invocation uses the pinned package" "arg=oxlint@1.100.0" "$(cat "$CLEAN/record.txt")"
 
 BENIGN=$(make_fixture) || exit 1; track_cleanup "$BENIGN"
 run_stub_case "$BENIGN" benign_stderr
@@ -275,7 +275,7 @@ out=$(cd "$BUNONLY" && PATH="$BUNONLY/bin" \
 assert_eq "bun without bunx → gate passes through bun x" "0" "$rc"
 rec=$(cat "$BUNONLY/record.txt" 2>/dev/null || true)
 assert_says "bun without bunx → invoked as bun x" "arg=x" "$rec"
-assert_says "bun without bunx → pinned package" "arg=oxlint@1.99.0" "$rec"
+assert_says "bun without bunx → pinned package" "arg=oxlint@1.100.0" "$rec"
 rm -f "$BUNONLY/record.txt"
 rc=0
 out=$(cd "$BUNONLY" && PATH="$BUNONLY/bin" \
@@ -293,8 +293,10 @@ out=$(cd "$NOJQ" && PATH="$NOJQ/bin" \
 assert_eq "jq absent with bunx present → gate blocks" "2" "$rc"
 assert_says "jq absent → loud WARN" "WARN check-oxlint-hardening: jq not found" "$out"
 
-NESTED=$(mktemp -d "$SCRIPT_DIR/.oxlint-nested.XXXXXX") || exit 1
-track_cleanup "$NESTED"
+OUTER=$(fixture_mktemp_dir) || exit 1
+track_cleanup "$OUTER"
+git init -q "$OUTER" || exit 1
+NESTED="$OUTER/nested"
 mkdir -p "$NESTED/scripts/lanes" "$NESTED/bin"
 printf '%s\n' 'export const nestedFixture = true;' > "$NESTED/scripts/lanes/input.mjs"
 cp "$CLEAN/bin/bunx" "$NESTED/bin/bunx"
@@ -312,7 +314,7 @@ if command -v bunx >/dev/null 2>&1; then
     rc=0
     out=$(cd "$REAL_CLEAN" && "$BASH_ABS" "$GATE" 2>&1) || rc=$?
     assert_eq "real pinned oxlint → clean fixture passes" "0" "$rc"
-    assert_says "real clean run → reports pinned version" "oxlint 1.99.0" "$out"
+    assert_says "real clean run → reports pinned version" "oxlint 1.100.0" "$out"
 
     REAL_IGNORED=$(fixture_mktemp_dir) || exit 1
     track_cleanup "$REAL_IGNORED"
@@ -320,7 +322,7 @@ if command -v bunx >/dev/null 2>&1; then
     printf '%s\n' 'export const ignoredFixture = true;' > "$REAL_IGNORED/scripts/lanes/fixtures/input.mjs"
     real_probe_rc=0
     real_probe_err="$REAL_IGNORED/probe.err"
-    real_probe=$(cd "$REAL_IGNORED" && bunx oxlint@1.99.0 --format json \
+    real_probe=$(cd "$REAL_IGNORED" && bunx oxlint@1.100.0 --format json \
       --ignore-pattern '**/fixtures/**' scripts/lanes 2>"$real_probe_err") || real_probe_rc=$?
     assert_eq "real pinned oxlint all-ignored probe → refuses instead of returning zero-file success" "1" "$real_probe_rc"
     assert_says "real pinned oxlint all-ignored probe → reports no files on stdout" \
@@ -332,8 +334,7 @@ if command -v bunx >/dev/null 2>&1; then
     out=$(cd "$REAL_IGNORED" && "$BASH_ABS" "$GATE" 2>&1) || rc=$?
     assert_eq "real pinned oxlint → all-ignored fixture blocks as unevaluated" "2" "$rc"
 
-    REAL_NESTED=$(mktemp -d "$SCRIPT_DIR/.oxlint-real-nested.XXXXXX") || exit 1
-    track_cleanup "$REAL_NESTED"
+    REAL_NESTED="$OUTER/real-nested"
     mkdir -p "$REAL_NESTED/scripts/lanes"
     cat > "$REAL_NESTED/scripts/lanes/seeded.mjs" <<'EOF'
 export function seededViolation(value) {

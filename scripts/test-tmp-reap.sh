@@ -63,7 +63,7 @@ build_tree() {
     old "$ROOT/mog-run.old/f" "$ROOT/mog-run.old" "$ROOT/unrelated-dir"
 }
 tree() { local p; echo "$1"; for p in $(pgrep -P "$1"); do tree "$p"; done; }
-view() { local p; rm -rf "$T/view"; mkdir -p "$T/view"; for p in $(tree $$); do [ -d "/proc/$p" ] && ln -s "/proc/$p" "$T/view/$p"; done; echo "$T/view"; }
+view() { local p; rm -rf "$T/view"; mkdir -p "$T/view"; for p in $(tree $$); do [ "$p" != "${BASHPID:-}" ] && [ -d "/proc/$p" ] && ln -s "/proc/$p" "$T/view/$p"; done; echo "$T/view"; }
 reap() { TMP_REAP_PROC="${TMP_REAP_PROC:-$(view)}" TMP_REAP_TMP_ROOT="$ROOT" TMP_REAP_ARCHIVE_ROOT="$ARCH" TMP_REAP_SESSIONS_DIR="$SESS" TMP_REAP_UID="${TMP_REAP_UID:-99998}" bash "$SCRIPT" "$@" 2>&1; }
 
 echo "== 0. a session record with no session id (made-up process table, any host) =="
@@ -984,7 +984,7 @@ for p in $D_PIDS; do pkill -P "$p" 2>/dev/null; kill "$p" 2>/dev/null; done; D_P
 
 echo "== 26. JS test and status-drift families: dry-run changes nothing, --apply keeps held and young =="
 build_tree
-NEW="cgroup-sampler- cgroup-order- cgroup-host- cgroup-reset- telegram-bus- legacy-conf- session-status- ts-d5d. status-drift-state."
+NEW="cgroup-sampler- cgroup-order- cgroup-host- cgroup-reset- telegram-bus- legacy-conf- session-status- ts-d5d. status-drift-state. jira-nudge-payload. telegram-session-end-payload. plugin-profiles-cachebust-"
 for n in $NEW; do
     mkdir -p "$ROOT/${n}old" "$ROOT/${n}young"; printf 'x\n' > "$ROOT/${n}old/f"; old "$ROOT/${n}old/f" "$ROOT/${n}old"
 done
@@ -1003,6 +1003,21 @@ for n in $NEW; do
 done
 exists "26. an old file a process holds open is kept" "$ROOT/status-drift-state.held"
 kill "$HOLD26" 2>/dev/null
+MARK=himmel-inject-initiative-0f8b3c1e-5d2a-4c77-9a10-2b6e4d8f1a35
+fresh_disk plugin-profiles-cachebust-aB3xYz "$MARK"
+chmod 700 "$DK/plugin-profiles-cachebust-aB3xYz"
+mkdir "$DK/himmel-inject-initiative-young"
+for n in jira-nudge-payload telegram-session-end-payload gh-read; do
+    printf 'x\n' > "$DK/$n.aB3xYz"; old "$DK/$n.aB3xYz"; printf 'x\n' > "$DK/$n.young1"
+done
+TMP_REAP_REPO="$WR" dreap --apply >/dev/null
+absent "26. disk root: a left-behind copy of the poller is reaped" "$DK/plugin-profiles-cachebust-aB3xYz"
+absent "26. disk root: the marker folder of an old session is reaped" "$DK/$MARK"
+exists "26. disk root: the marker folder of a new session is kept" "$DK/himmel-inject-initiative-young"
+for n in jira-nudge-payload telegram-session-end-payload gh-read; do
+    absent "26. disk root: a left-behind $n file is reaped" "$DK/$n.aB3xYz"
+    exists "26. disk root: a young $n file is kept" "$DK/$n.young1"
+done
 
 echo "== 27. kept trees of the suite list and the fast step, and copied logs =="
 fresh_disk impacted-suites.old impacted-suites.new impacted-suites.held fast-local/aaaa/old fast-local/aaaa/held tree-logs/old tree-logs/new
