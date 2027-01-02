@@ -1154,7 +1154,9 @@ export async function loadPluginProfilesModule(modulePath: string = join(REPO_RO
   let cached = pluginProfilesModuleCache.get(cacheKey);
   if (!cached) {
     cached = (async () => {
-      const dir = await mkdtemp(join(tmpdir(), "plugin-profiles-cachebust-"));
+      const wanted = process.env.TMPDIR || process.env.HIMMEL_TMP_ROOT || join(homedir(), "himmel_tmp");
+      const tmpRoot = await mkdir(wanted, { recursive: true, mode: 0o700 }).then(() => wanted, () => tmpdir());
+      const dir = await mkdtemp(join(tmpRoot, "plugin-profiles-cachebust-"));
       pluginProfilesTempDirs.set(cacheKey, dir);
       removePluginProfilesTempDirsOnExit();
       const lanes = join(dir, "lanes");

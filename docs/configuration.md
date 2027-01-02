@@ -435,7 +435,7 @@ own (`peer-taint-gate`, `block-agent-native-egress`). Full per-hook behavior:
 | `rogue_codex_exec` | the refusal of a raw `codex exec`, where the Codex shim (`scripts/codex/codex-exec-shim.sh`) is on the `PATH` |
 | `worktree_ceiling` | the worktree ceiling |
 
-All of them default to OFF. Five more keys (`chief_dispatch`, `implementor_lane_steering`, `subagent_park`, `worker_wakeup`, `rogue_claude_schedule`) belong to checks that no hook list starts, so they change nothing today. Any other key is ON. A guard that cannot load `scripts/lib/workflow-guards.sh` enforces. A config file that cannot be parsed leaves every key at its default. `bash scripts/lib/workflow-guards.sh status` prints the effective state.
+All of them default to OFF. Four more keys (`chief_dispatch`, `implementor_lane_steering`, `subagent_park`, `worker_wakeup`) belong to checks that no hook list starts, so they change nothing today. Any other key is ON. A guard that cannot load `scripts/lib/workflow-guards.sh` enforces. A config file that cannot be parsed leaves every key at its default. `bash scripts/lib/workflow-guards.sh status` prints the effective state.
 
 The switches never touch the security fences: patient-data egress, the peer-taint gate, secret reads, merge approval, and the Codex shim's refusal of flags that widen the sandbox, config, profile, hooks or workspace. A session without the shim has no such refusal.
 
@@ -551,10 +551,26 @@ loop; run a long wait with `run_in_background`.
 ### config.json sections
 
 `himmelctl config list` shows every setting with its value and where the value
-comes from; `config get`, `config set` and `config reset` work on one path. A
+comes from, and what each setting of `himmel.conf` does; `config get`, `config set` and `config reset` work on one path. A
 path marked protected is changed only from your own terminal: a command run by
 an agent session is refused, and so is one typed behind a `!` prefix. Anything
 not under an unprotected path below is protected.
+
+Every setting of `himmel.conf` is a path too, by its own name:
+`himmelctl config set CR_PROFILE paid`. A few also have a path in the table
+below, such as `commit.tracker` for `TRACKER`. `--layer` says where the value stands:
+
+- `computer`: `~/.himmel/himmel.conf`, for everything on this computer.
+- `local`: `~/.himmel/himmel.conf.local`, for this computer only and never
+  shared. It wins over `computer`.
+- `project`: `.himmel/project.conf` of the project you are in, for everybody who
+  works on it. It wins over both, and only settings that belong to a project
+  allow it.
+
+Without `--layer` the value goes where your own value stands now, else to
+`computer`, and `config reset` clears it on this computer. `config list --json`
+names the places each setting allows, and marks with `operatorOnly` the ones an
+agent session cannot set. It cannot change the file of a project either.
 
 | Path | Protected | Owner | What it holds |
 |---|---|---|---|
@@ -893,7 +909,9 @@ the commit for which both answered `none`. That record passes the shipped `codex
 with the note `no finished /pr-check is recorded for commit ...`. The merge is held only where
 you asked for a review: a `codex` or `claude` row that you wrote into `critics.local.json`
 needs an answer from that family, and `CR_REQUIRE_CROSS_MODEL` needs one model that is not
-Claude. Then run `/pr-check`, merge on GitHub yourself, or start the session with
+Claude. `git config --local himmel.codeReview` decides for the rest: `cross-family-only` holds
+the merge until a model of another family than the writer has read the commit, `off` leaves the
+note out ([all values](guide/lead-and-worker.md#cross-family-code-review)). Then run `/pr-check`, merge on GitHub yourself, or start the session with
 `CR_MERGE_GATE_OK=1`. An open finding holds the merge as before. In the Himmel repository
 itself the `codex` row needs its own review.
 

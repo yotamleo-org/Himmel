@@ -16,7 +16,7 @@ persisted retry cache).
 Usage:
   bash uninstall-plugins.sh [--dry-run] [--scope SCOPE] [--template PATH]
        [--plugins-only | --marketplaces-only] [--scope-map PATH]
-       [--ledger-owned FILE] [--report-kept]
+       [--ledger-owned FILE] [--report-kept] [--no-kept-notes]
 
 Options:
   --dry-run            Print commands instead of running them.
@@ -36,6 +36,7 @@ Options:
                        known row kind is accepted). Removes each item only at
                        its recorded cli_scope.
   --report-kept        Write kept plugins as JSON on fd 3.
+  --no-kept-notes      Do not list the plugins that stay.
   -h, --help           Show this help and exit 0.
 
 Behaviour:
@@ -55,6 +56,7 @@ DRY_RUN=0
 PLUGINS_ONLY=0
 MARKETPLACES_ONLY=0
 REPORT_KEPT=0
+KEPT_NOTES=1
 SCOPE="user"
 SCOPE_MAP=""
 TEMPLATE="$REPO_ROOT/docs/setup/settings-template.json"
@@ -65,6 +67,7 @@ while [[ $# -gt 0 ]]; do
     --plugins-only)  PLUGINS_ONLY=1; shift ;;
     --marketplaces-only) MARKETPLACES_ONLY=1; shift ;;
     --report-kept) REPORT_KEPT=1; shift ;;
+    --no-kept-notes) KEPT_NOTES=0; shift ;;
     --dry-run)       DRY_RUN=1; shift ;;
     --scope)         [[ $# -ge 2 ]] || { echo "ERROR: $1 requires a value" >&2; exit 2; }; SCOPE="$2"; shift 2 ;;
     --template)      [[ $# -ge 2 ]] || { echo "ERROR: $1 requires a value" >&2; exit 2; }; TEMPLATE="$2"; shift 2 ;;
@@ -372,7 +375,7 @@ EOF_SPECS
       printf '%s\n' "$FOREIGN_ROWS" >&3
     fi
     while IFS=$'\t' read -r ID M PLUGIN_SCOPE PROJECT_PATH; do
-      [[ -n "$ID" ]] || continue
+      [[ -n "$ID" && $KEPT_NOTES -eq 1 ]] || continue
       if [[ -n "$LEDGER_OWNED" ]]; then
         echo "  note: $ID — installed from $M but no ledger row claims it; left installed"
         case "$PLUGIN_SCOPE" in
