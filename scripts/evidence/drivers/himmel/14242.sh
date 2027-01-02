@@ -29,7 +29,7 @@ run() {
 }
 run || fail initial
 run || fail awake
-grep -qx ok "$d/out" || fail output
+{ jq -er .stdout "$d/out" 2>/dev/null || cat "$d/out"; } | grep -qx ok || fail output
 grep -qF 'reused bx_fake1 (0 starts)' "$d/err" || fail awake
 meta="$d/fake/sandboxes/bx_fake1/meta.json"
 jq '.state = "stopped"' "$meta" >"$d/stopped" || fail stop
