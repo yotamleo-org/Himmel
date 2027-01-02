@@ -1349,6 +1349,9 @@ M="$S1QM"; mk "$KP-9711" "To Do" High '[]' '["v1.0.1"]' '[]' "a write path outsi
 q8_out="$(q8run true 8)"
 has "a write path outside the repository is held back with its reason" "$q8_out" "# drop $KP-9711 writes outside the repository: scripts/../../other/a.sh"
 lacks "and the ticket is not listed" "$q8_out" "LOCAL	$KP-9711"
+q8_why="$(NEXT_DISPATCH_NOW="$S1NOW" DD_DIR="$S1Q" NEXT_DISPATCH_MIRROR="$S1QM" NEXT_DISPATCH_GH_CMD="$WORK/gh-dd" NEXT_DISPATCH_JIRA_CMD="$MIRROR_JIRA" bash "$SUT" --why-ticket "$KP-9711" 2>&1)"
+has "and --why-ticket names the same reason" "$q8_why" "GATE $KP-9711 drop: writes outside the repository: scripts/../../other/a.sh"
+lacks "and --why-ticket does not call it ready" "$q8_why" "READY $KP-9711"
 rm -f "$S1QM/$KP-9711.md"
 
 exec bash "$HERE/testlib-next-dispatchable-predicates.sh" "$WORK" "$REAL_HOME" "$fails" "$M" "$WORKER" "$sf1"
