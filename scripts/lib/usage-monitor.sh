@@ -61,8 +61,8 @@ if awk -v value="$seven" 'BEGIN { exit !(value + 0 >= 100) }' \
    || { [ -n "$codex_seven" ] && awk -v value="$codex_seven" 'BEGIN { exit !(value + 0 >= 100) }'; }
 then
     state=WEEKLY-CEILING
-elif awk -v value="$five" 'BEGIN { exit !(value + 0 >= 60) }' \
-     || { [ -n "$codex_five" ] && awk -v value="$codex_five" 'BEGIN { exit !(value + 0 >= 60) }'; }
+elif awk -v value="$five" 'BEGIN { exit !(value + 0 >= 100) }' \
+     || { [ -n "$codex_five" ] && awk -v value="$codex_five" 'BEGIN { exit !(value + 0 >= 100) }'; }
 then
     state=park
 fi

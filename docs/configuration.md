@@ -1088,7 +1088,7 @@ each push, and every thread it posts must be resolved before GitHub merges.
 |---|---|---|---|
 | `AUTO_ARM_DISABLE` | unset | shell | `1` switches the cap watchdog (`scripts/hooks/auto-arm-on-cap.sh`) off, only where the Mac setup script added it; elsewhere nothing starts it |
 | `AUTO_ARM_THRESHOLD` (+ `AUTO_ARM_CHECK_INTERVAL`, `AUTO_ARM_CACHE`, `AUTO_ARM_STATE_DIR`, `AUTO_ARM_STALE_*`) | 90% five-hour, 100% week (60s, …) | env | the usage at which the watchdog blocks one tool call; outside T3 Code it also writes a snapshot and asks for a handover and a wind-down. It schedules nothing. Must be 0-100; a non-numeric or out-of-range value falls back to the defaults silently |
-| `CADENCE_USAGE_BURST_CAP` | 3 percentage points | launching shell | When the five-hour reading is unavailable, bank preflight refuses a weekly usage rise above this cap within the last hour. Set `CADENCE_USAGE_BURST_CAP=off` to skip this hourly check. `0` refuses any rise. An invalid value emits a warning and uses the default. |
+| `CADENCE_USAGE_BURST_CAP` | 3 percentage points | launching shell | When the five-hour reading is unavailable, bank preflight refuses a weekly usage rise of the same account above this cap within the last hour. Set `CADENCE_USAGE_BURST_CAP=off` to skip this hourly check. `0` refuses any rise. An invalid value emits a warning and uses the default. |
 | Recurring vault cadence | — | `scripts/luna/pipeline-cadence.sh arm` | daily harvest/synthesize + weekly health runs, per-job cheap model pins, `HIMMEL-Pipeline-*` dedup |
 
 
