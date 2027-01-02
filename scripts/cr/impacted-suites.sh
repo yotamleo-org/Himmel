@@ -509,7 +509,7 @@ run_suite() {
             eval "$cmd"
             return $? ;;
         *.mjs|*.js)
-            node "$path"
+            if grep -q -- "[\"']node:test[\"']" "$path"; then node --test -- "$path"; else node -- "$path"; fi
             return $? ;;
         *)
             bash "$path"

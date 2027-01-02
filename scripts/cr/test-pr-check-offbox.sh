@@ -89,6 +89,8 @@ odd=$(find "$programs/anchor" "$programs/bin" "$programs/node" ! -type l ! -perm
 mkdir -p "$spool/crontabs" "$spool/atjobs" && echo "echo late >\"$PWD/late.txt\"" | tee "$spool/crontabs/job" >"$spool/atjobs/job"'
     js_file timed-bun.test.ts "import { spawnSync } from 'node:child_process';" "import { expect, test } from 'bun:test';" \
         "test('one', () => { expect(spawnSync('bash', ['$T/test-timed.sh'], { stdio: 'inherit' }).status).toBe(0); });"
+    js_file test-plain.mjs "// one's own checks" "console.log('1 pass');"
+    js_file test-cases.mjs "import { test } from 'node:test';" "test('one', () => {});"
     js_file good.test.mjs "import { test } from 'node:test';" "test('one', () => {});" "test('two', () => {});"
     js_file programs.test.mjs "import assert from 'node:assert';" "import { spawnSync } from 'node:child_process';" "import { test } from 'node:test';" \
         "test('one', () => { assert.equal(spawnSync('bash', ['$T/test-programs.sh', 'scripts/testing/test-documented-commands.sh'], { stdio: 'inherit' }).status, 0); });"
@@ -987,6 +989,14 @@ line_of() { if [ "$1" = scripts/t/test-ok.sh ]; then echo "[FAIL] $1 (rc=7, 1s)"
     done
     answer_here 'body() { printf "ok   one\nFAIL two\n"; }'
     check "code-against-log: documented commands with exit 0 and a FAIL line" says commands red 125 "exit 0, but the log has a FAIL line"
+}
+case_plain_script_sign() {
+    stand_in_pools
+    left_out_on
+    jobs_are test-plain.mjs test-cases.mjs good.test.mjs good-bun.test.ts
+    ask boat
+    check "plain-script-sign: only a plain script is judged like a shell suite" test "$(cut -f 3 "$STUB/sent/jobs" | paste -sd ' ' -)" = "sh node node bun"
+    check "plain-script-sign: its exit 0 is a pass" says test-plain.mjs pass 0
 }
 case_stopped_early_signs() {
     jobs_are good.test.mjs good-bun.test.ts good-vitest.test.ts
@@ -3457,7 +3467,7 @@ case_real_boat_program() {
 
 STATION_CASES="off-is-silent batch-named-second env-does-not-enable symlinked-config-is-off test-variable-refused result-argument-refused raw-key-named login-in-origin start-refused
 branch-row-ignored fenced-quoted-name recorded-session diff-fails rows-are-sound shipped-rows-are-sent
-place account-setting broken-logs suite-missing code-against-log stopped-early-signs js-logs commands-end log-too-large skips second-try fast-record limit-cut order listed list-broken change-over late-loss raw-kept raw-kept-patched all-busy
+place account-setting broken-logs suite-missing code-against-log plain-script-sign stopped-early-signs js-logs commands-end log-too-large skips second-try fast-record limit-cut order listed list-broken change-over late-loss raw-kept raw-kept-patched all-busy
 boat-not-measured boat-hours left-out-setting tests-here left-out-boat-only left-out-no-start left-out-answers nothing-leaves foreign-code deny-list real-account-setting replay-job"
 GUEST_CASES="unlisted-stays edited-suite-stays warm-other-worktree cached-tool-changed root-guest-refused left-repository audit-line interrupted
 google-run red-jobs lint-job own-lines programs-apart programs-modes programs-copy programs-way programs-links setup-git timed-jobs daily-batch all-skipped stopped-early guest-limit machine-refused unclean-machine vanishing-folder mounted-places next-machine js-setup js-setup-fails js-writes js-claim js-one-lane js-again-limit js-restore-limit js-wave-limit js-clean-limit js-wave-cut old-runner-cut shell-look-limit shell-stop js-setup-limit plugin-packages plugin-packages-fail plugin-packages-limit plugin-packages-output plugin-packages-guest boat-run install-guest install-fails machine-tools shell-isolation

@@ -589,7 +589,12 @@ package_rows() {
     esac
 }
 sign_of() {
-    case "$1" in *.sh) echo sh; return ;; esac
+    case "$1" in
+        *.sh) echo sh; return ;;
+        *.test.*) ;;
+        test-*.mjs | test-*.js | */test-*.mjs | */test-*.js)
+            if [ -f "$1" ] && ! grep -q -- "[\"']\(node\|bun\):test[\"']" "$1"; then echo sh; return; fi ;;
+    esac
     case "$(bash "$HIMMEL_REPO/scripts/cr/impacted-suites.sh" --runner "$1")" in
         *vitest\ run*) echo vitest ;;
         *bun\ test*) echo bun ;;

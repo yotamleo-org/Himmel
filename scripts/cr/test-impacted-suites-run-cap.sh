@@ -57,6 +57,15 @@ printf '// a comment bash cannot read\nconsole.log("node ok");\nprocess.exit(4);
 out="$(run bash "$IS" --run test-plain.mjs)"; rc=$?
 if [ "$rc" -eq 4 ] && [ "$out" = "node ok" ]; then pass "a test named test-*.mjs runs with node"; else fail "test-plain.mjs: rc=$rc out='$out'"; fi
 
+mkdir -p "$work/fx/--check"
+cp "$work/fx/test-plain.mjs" "$work/fx/--check/test-plain.mjs"
+out="$(run bash "$IS" --run ./--check/test-plain.mjs)"; rc=$?
+if [ "$rc" -eq 4 ] && [ "$out" = "node ok" ]; then pass "a folder that looks like an option is a path"; else fail "--check/test-plain.mjs: rc=$rc out='$out'"; fi
+
+printf 'import { test } from "node:test";\ntest("one", () => {});\n' > "$work/fx/test-cases.mjs"
+out="$(run bash "$IS" --run test-cases.mjs)"; rc=$?
+if [ "$rc" -eq 0 ] && has "$out" "pass 1"; then pass "a test-*.mjs with node:test cases runs with node --test"; else fail "test-cases.mjs: rc=$rc out='$out'"; fi
+
 for cap in abc 999 0128; do
     run QUIET_RUN_MAX_BYTES="$cap" bash "$IS" --run test-small.sh >/dev/null; rc=$?
     if [ "$rc" -eq 2 ]; then pass "cap $cap is refused"; else fail "cap $cap: rc=$rc"; fi
