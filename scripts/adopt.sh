@@ -539,10 +539,11 @@ wire_merge_gate() {
 require_tools() {
   local missing=() t
   for t in bash git jq python3; do
-    command -v "$t" >/dev/null 2>&1 || missing+=("$t")
+    preflight_have "$t" || missing+=("$t")
   done
   if [[ ${#missing[@]} -gt 0 ]]; then
     echo "ERROR: missing required tools: ${missing[*]}" >&2
+    case "$(uname -s) ${missing[*]} " in Darwin*" git "* | Darwin*" python3 "*) echo "  git and python3 come with: xcode-select --install" >&2 ;; esac
     echo "  see $HIMMEL_ROOT/docs/setup/new-machine.md (Required environment)" >&2
     exit 1
   fi
