@@ -1147,7 +1147,9 @@ scripts/ci/test-check-actions-pinned.sh	1
 scripts/ci/test-ci-quick.sh	11
 scripts/ci/test-rerun-head.sh	3
 scripts/ci/test-suite-tiers.sh	56
-scripts/ci/test-tier-replay.sh	381
+scripts/ci/test-tier-replay.sh	60
+scripts/ci/test-tier-replay-b.sh	95
+scripts/ci/test-tier-replay-c.sh	135
 scripts/cr/test-class-recurrence.sh	4
 scripts/cr/test-critic-first-pass-claude.sh	107
 scripts/cr/test-escape-classes.sh	0
