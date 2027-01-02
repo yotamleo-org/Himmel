@@ -2,6 +2,36 @@
 
 A behaviour PR shows what it changes with a Before | After recording of one committed driver, and the recording is tied to the proof the ticket owes. The Before side runs the driver at the PR base, the After side at the PR head. Both sides run the same driver bytes. A merged PR can be re-recorded at its merge commit to close the owed proof.
 
+## Before and after on a pull request
+
+The separate, public tool [before-after](https://github.com/yotamleo-org/before-after) runs one command on the old and on the new version and puts the two results side by side on the pull request: pictures, a video, or what the command printed. It carries the proof of a page and of code. What counts as proof, and who judges it, stays here: [the table of proofs](../handover/worker-sections/shell-and-tests.md#tests). The recorder described below is the older way.
+
+Commit first, then record, then attach once the pull request is open. A new commit needs a new recording.
+
+**A page.** A ready command takes pictures of the web pages you name, wide and on a phone, with made-up data:
+
+```bash
+before-after run --on instabox --with scripts/config-ui/tests/e2e -- \
+  "bash scripts/config-ui/tests/e2e/record-pages.sh config 'status?view=workflow'"
+before-after attach --pr <number>
+```
+
+A change that shows only after a click needs a script of its own; the tool's example is a start. Look at the pictures before you attach them: they must show the change.
+
+**Code.** The command is the one test that fails before the change and passes after it. `--with` lays the new test over the old version, `--git` gives the copy a repository:
+
+```bash
+before-after run --on instabox --git --with <test file> -- "bash <test file>"
+```
+
+The pull request then says "The command failed before and passes after". Read the old side: it must fail for the reason you expect. One command of a few minutes, no long suite; the output becomes part of the pull request's text, so keep it short.
+
+**Limits**
+
+- `--on instabox` sends the committed code to a rented machine. An unpublished change to a guard or a trust file (`scripts/ci/ci-trust-paths.txt`) never goes there: record it after the push, or on a computer of your own with `--on local`.
+- No scan finds a key inside a picture. Record made-up data only, never a page of your own installation.
+- No before and after makes sense? The pull request says so in one line: `Before/after: not needed, because <reason>`.
+
 ## Invocation
 
 Run every entry point from the primary checkout, so the toolchain is the reviewed one from `main`:
