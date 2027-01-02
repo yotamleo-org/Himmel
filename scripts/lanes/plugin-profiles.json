@@ -72,7 +72,6 @@
   "chiefAllow": [
     "Bash(bash scripts/handover/chief-kit/go.sh:*)",
     "Bash(bash scripts/handover/chief-kit/ready-check.sh:*)",
-    "Bash(bash scripts/handover/chief-kit/ready-go.sh:*)",
     "Bash(bash scripts/handover/merge-on-green.sh:*)",
     "Bash(bash scripts/handover/merge-fork-pr.sh:*)"
   ],
@@ -80,7 +79,6 @@
   "ruleCapabilities": {
     "Bash(bash scripts/handover/chief-kit/go.sh:*)": "go",
     "Bash(bash scripts/handover/chief-kit/ready-check.sh:*)": "go",
-    "Bash(bash scripts/handover/chief-kit/ready-go.sh:*)": "go",
     "Bash(bash scripts/handover/chief-kit/write-verdict.sh:*)": "go",
     "Bash(bash scripts/handover/merge-on-green.sh:*)": "merge",
     "Bash(bash scripts/handover/merge-fork-pr.sh:*)": "merge",
@@ -248,9 +246,6 @@
     "frontend-slides@himmel",
     "design-dna@himmel",
     "anydesign@himmel",
-    "popular-web-designs@himmel",
-    "design-md@himmel",
-    "hermes-artifact-design@himmel",
     "anthropic-design-skills@himmel",
     "hallmark@himmel",
     "unslop-ui@himmel",
@@ -390,9 +385,6 @@
         "taste-skill-core@himmel",
         "design-dna@himmel",
         "anydesign@himmel",
-        "popular-web-designs@himmel",
-        "design-md@himmel",
-        "hermes-artifact-design@himmel",
         "anthropic-design-skills@himmel"
       ],
       "contextBudget": 50000,

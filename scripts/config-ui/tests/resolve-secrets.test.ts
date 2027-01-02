@@ -472,7 +472,7 @@ storing("the roll-up's answer masks a value stored while its job probe ran", asy
     const file = join(d, "weekly.jsonl");
     writeFileSync(file, JSON.stringify({ kind: "week", key: SECRET, partial: false, since: "a", until: "b", delta: { merges: null, cost_eq_per_ticket: null, red_main: null }, merges: 10, cost_eq_per_ticket: 100, red_main: 1 }) + "\n");
     script(join("cad", "scripts", "eval", "rollup-cadence.sh"), GATED_SH("echo ARMED"));
-    return { WEEKLY_ROLLUP_FILE: file };
+    return { WEEKLY_ROLLUP_FILE: file, HIMMEL_STATUS_OPERATOR_VIEW: "on" };
   };
   const b = boot(undefined, {}, rollup);
   await masked(await whileStored(b, () => b.get("/api/rollup")));

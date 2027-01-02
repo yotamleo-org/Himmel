@@ -41,7 +41,7 @@ test("the stage moves of a ticket come back oldest first, and no other change is
 
 test("a key of the wrong shape or of a project the page does not show is refused and starts nothing", async () => {
   const b = boot({}, ["SHOP", "ALPHA"]);
-  for (const q of ["", "&t=", "&t=SHOP", "&t=shop-2", "&t=SHOP-2%20--x", "&t=SHOP-2;ls", "&t=--json", "&t=OTHER-5", "&t=ALPHA-12"]) expect([q, (await b.get(q)).status]).toEqual([q, 400]);
+  for (const q of ["", "&t=", "&t=SHOP", "&t=shop-2", "&t=SHOP-2%20--x", "&t=SHOP-2;ls", "&t=--json", "&t=OTHER-5", "&t=ALPHA-12", "&t=SHOP-1234567890123456"]) expect([q, (await b.get(q)).status]).toEqual([q, 400]);
   expect(b.calls()).toEqual([]);
 });
 

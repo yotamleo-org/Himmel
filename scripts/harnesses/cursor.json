@@ -45,7 +45,6 @@
     "superpowers": "native @ 7.0.2",
     "domain-modeling": "unavailable",
     "writing-for-agents": "via .claude path",
-    "test-audit": "via .claude path",
     "claude-hud": "unavailable",
     "telegram-himmel": "unavailable",
     "qmd": "himmel copy",
@@ -77,9 +76,6 @@
     "anydesign": "via .claude path",
     "frontend-slides": "via .claude path",
     "motion-lexicon": "via .claude path",
-    "ai-image-prompts": "via .claude path",
-    "popular-web-designs": "via .claude path",
-    "design-md": "via .claude path",
-    "hermes-artifact-design": "via .claude path"
+    "ai-image-prompts": "via .claude path"
   }
 }
