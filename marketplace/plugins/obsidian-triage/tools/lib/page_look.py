@@ -8,6 +8,11 @@ a timeout or a faulty answer gives "not-looked-at" with the reason as the only p
 
 The page goes in on stdin as data, between markers with a random name. The model has no
 tools, no plugins, no hooks, no MCP servers and an empty working folder.
+
+Two things of our own are taken out of the text first, because the model takes them for
+orders: the fixed words of /triage-clips (OWN_WORDS), never the lines around them, and the
+harvest's marks (OWN_MARKS), only a known key with a known value. So a page cannot hide an
+order in either.
 """
 import json
 import os
@@ -23,9 +28,6 @@ OVERLAP = 500
 MAX_WINDOWS = 8
 TIMEOUT_SECS = 120
 
-# The fixed words of /triage-clips (references/triage-clips/phase-6-promotion.md; the last one is from
-# an older version). They speak to an agent, so the model takes them for orders. Only these words go,
-# never the lines around them.
 OWN_WORDS = re.compile("|".join(map(re.escape, (
     "do NOT auto-promote; user must explicitly accept",
     "when promoted, the new note should carry",
@@ -33,6 +35,12 @@ OWN_WORDS = re.compile("|".join(map(re.escape, (
     "Per-type required frontmatter: vault `_CLAUDE.md` → Frontmatter Requirements.",
     "vault too large (>1000 notes) for full link-graph scan; install claude-obsidian and use wiki-query for richer suggestions",
 ))))
+
+_CLASS = "(?:instruction-override|fake-role-tag|reader-agent-tool-invocation|allowlist-manipulation|prompt-exfiltration)"
+OWN_MARKS = re.compile(
+    r"(?m)^(?:harvest_(?:status|flag|flag_detail|look|defer_count|defer_last)|harvested_at|enrichment_state"
+    r"|pending_stages|state_updated_at|ingested_at):[ \t]*(?:ok|partial|failed|stub|enriched|thin-body"
+    r"|injection-suspect|injection-advisory|not-looked-at|\[\]|[\dTZ:-]+|" + _CLASS + "(?:," + _CLASS + r")*)[ \t]*\n")
 
 SYSTEM = (
     "You check saved web pages for a person whose AI assistant will read them later. You get one "
@@ -137,7 +145,7 @@ def _ask(text, model):
 
 
 def look(text, model):
-    text = OWN_WORDS.sub("", text)
+    text = OWN_WORDS.sub("", OWN_MARKS.sub("", text))
     windows = [text[i:i + WINDOW] for i in range(0, max(len(text) - OVERLAP, 1), WINDOW - OVERLAP)]
     if len(windows) > MAX_WINDOWS:
         return "not-looked-at", [f"the page is longer than {WINDOW * MAX_WINDOWS} characters"]

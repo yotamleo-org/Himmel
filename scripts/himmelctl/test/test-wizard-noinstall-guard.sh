@@ -129,10 +129,10 @@ if [ "$(started ticket.sh)" -ne 2 ] || ! grep -qF "'ticket.sh'), 'list'], {" "$w
   fail "caseE: bin.js may name ticket.sh twice: to start it with 'list', and as the script behind 'himmelctl ticket'"
 fi
 asked=$(grep -hoE 'projectMode\([^,)]*' "${script_exec_files[@]}" | sed 's/.*(//' | LC_ALL=C sort -u | tr '\n' ' ')
-[ "$asked" = "'commit-rule' 'forge' 'pattern' verb " ] \
-  || fail "caseE: project-mode.mjs may only be asked commit-rule, forge and pattern -- got: $asked"
+[ "$asked" = "'commit-rule' 'forge' 'pattern' 'required' verb " ] \
+  || fail "caseE: project-mode.mjs may only be asked commit-rule, forge, pattern and required -- got: $asked"
 [ "$(started project-mode.mjs)" -eq 1 ] \
   || fail "caseE: bin.js may start project-mode.mjs only through projectMode()"
-echo "ok: caseE the installer starts both only to read: 'ticket.sh list' shows whether the local list already holds tickets, project-mode.mjs says whether the project is on GitHub, which ticket numbers fit and whether it has its own commit rule"
+echo "ok: caseE the installer starts both only to read: 'ticket.sh list' shows whether the local list already holds tickets, project-mode.mjs says whether the project is on GitHub, which ticket numbers fit, whether a commit must name one and whether it has its own commit rule"
 
 echo "PASS"

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Promise: a link sent to the bot is saved in the form of <vault>/.clip-template.md, a broken template is refused, and without the file the note is the same as before
+# Promise: a link sent to the bot is saved in the form the user has for its kind of page, in this vault or in all, a broken form is refused, and without the file the note is the same as before
 # Tests: marketplace/plugins/obsidian-triage/tools/lib/clip-template.mjs
 set -u -o pipefail
 export HARVEST_PAGE_LOOK=off
@@ -72,6 +72,43 @@ send 4 'Read this https://example.com/march'
 assert "without a template the note is the usual one" \
   "$(printf '\n# Read this\n\nRead this https://example.com/march\n\n## Source\n[https://example.com/march](https://example.com/march)')" "$(body "$note")"
 assert "and carries no mark" "" "$(value "$note" clip_form)"
+
+own() { mkdir -p "$1"; printf 'ours for %s: {{title}} {{link}}\n' "$3" > "$1/$2.md"; }
+vault kinds
+own "$HOME/.himmel/clip-templates" reddit "Reddit, everywhere"
+own "$HOME/.himmel/clip-templates" repos "projects, everywhere"
+own "$V/.clip-templates" repos "projects, here"
+send 7 'One https://github.com/example/project'
+assert "the form for this vault goes before the one for all" "ours for projects, here: One https://github.com/example/project" "$(body "$note" | tail -n 1)"
+send 8 'Two https://www.reddit.com/r/example/comments/1/a/'
+assert "a form for all vaults counts" "ours for Reddit, everywhere: Two https://www.reddit.com/r/example/comments/1/a/" "$(body "$note" | tail -n 1)"
+send 9 'Three https://example.com/three'
+assert "another kind keeps Himmel's form" "yes " "$(has "## Source" "$(body "$note")") $(value "$note" clip_form)"
+
+form() { node "$TOOLS/clip-form.mjs" "$@" 2>&1; }
+assert "the preview shows the form that counts" "yes yes yes" "$(has "form: .clip-templates/repos.md" "$(form show repos --vault "$V")") $(has "form: ~/.himmel/clip-templates/reddit.md" "$(form show reddit --vault "$V")") $(has "form: Himmel's" "$(form show page --vault "$V")")"
+assert "a copy of Himmel's form is the user's to change" "$V/.clip-templates/page.md" "$(form copy page --vault "$V")"
+printf 'mine: {{title}}\n' > "$V/.clip-templates/page.md"
+assert "and is never replaced" yes "$(has "you already have a form of your own" "$(form copy page --vault "$V")")"
+assert "the preview shows the change" yes "$(has "mine: Worth a look for the next project" "$(form show page --vault "$V")")"
+send 10 'Ten https://example.com/ten'
+assert "and so does the next note" "mine: Ten" "$(body "$note" | tail -n 1)"
+
+copy="$tmp/tools"; cp -R "$TOOLS" "$copy"; rm -rf "$HOME/.himmel/clip-templates"
+printf 'changed by Himmel: {{title}}\n\n## Source\n{{link}}\n' > "$copy/clip-templates/page.md"
+printf '# {{title}}\n\nA first line by Himmel.\n\n{{sent}}\n\n{{text}}\n\n## Source\n{{link}}\n' > "$copy/clip-templates/x.md"
+vault ours; mkdir "$V/.clip-templates"; printf 'text: {{text}}\n' > "$V/.clip-templates/x.md"
+TOOLS="$copy"
+send 12 'Twelve https://x.com/paylane/status/112'
+text="$(body "$note")"
+assert "the text of a post is only what was read, whatever Himmel's form holds" "yes no no" "$(has "Signed webhooks arrive in March" "$text") $(has "A first line by Himmel" "$text") $(has Twelve "$text")"
+assert "the preview has text only where a note has it" "yes no" "$(has "Here stands the text" "$(form show x --vault "$V")") $(has "Here stands the text" "$(form show reddit --vault "$V")")"
+vault words
+send 13 'Thirteen https://x.com/paylane/status/113'
+assert "a post sent with words of your own is read too" "yes yes" "$(has Thirteen "$(body "$note")") $(has "Signed webhooks arrive in March" "$(body "$note")")"
+send 11 'Eleven https://example.com/eleven'
+assert "Himmel's own file is the one the note is made from" "$(printf '\nchanged by Himmel: Eleven\n\n## Source\nhttps://example.com/eleven')" "$(body "$note")"
+assert "and the one the preview shows" yes "$(has "changed by Himmel: Worth a look" "$(form show page --vault "$V")")"
 
 echo "passed=$pass failed=$fail"
 [ "$fail" -eq 0 ]
