@@ -87,6 +87,23 @@ function ledgerSteps(bucket: string) {
   return ready.map((a) => ({ id: a.id, todo: a.todo, no: "", title: "", was: was.get(a.id)! }));
 }
 
+type Ask = { id: string; todo: string; no: string; title: string; was: string[] };
+function dueSteps(state: State, asks: Ask[], alone: (no: string, title: string) => boolean) {
+  state.delivered.push(...asks.filter((a) => alone(a.no, a.title) && !state.delivered.includes(a.id)).map((a) => a.id));
+  const delivered = new Set(state.delivered);
+  const now = Date.now(), before = state.sent ?? {};
+  const sent: NonNullable<State["sent"]> = {};
+  for (const a of asks) {
+    const ids = [a.id, ...a.was], known = ids.find((id) => before[id]);
+    if (known) sent[a.id] = before[known];
+    else if (ids.some((id) => delivered.has(id))) sent[a.id] = { last: now, count: 1 };
+  }
+  state.sent = sent;
+  const due = (s: { last: number; count: number }) => now - s.last >= WAIT_DAYS[Math.min(s.count, WAIT_DAYS.length) - 1] * DAY;
+  const steps = asks.map((a) => ({ id: a.id, todo: digestLine(a.todo) })).filter((a) => a.todo);
+  return { fresh: steps.filter((a) => !sent[a.id]), open: steps.filter((a) => sent[a.id] && due(sent[a.id])) };
+}
+
 export async function operatorDigest(bucket: string) {
   const chief = readActiveChief(process.env);
   if (!chief?.threadId || !existsSync(bucket)) return;
@@ -101,26 +118,14 @@ export async function operatorDigest(bucket: string) {
     const asks = list?.asks ?? ledgerSteps(bucket);
     if (!state.pending) {
       const alone = sentAlone(root), saved = JSON.stringify(state);
-      state.delivered.push(...asks.filter((a) => alone(a.no, a.title) && !state.delivered.includes(a.id)).map((a) => a.id));
-      const delivered = new Set(state.delivered);
-      const now = Date.now(), before = state.sent ?? {};
-      const sent: NonNullable<State["sent"]> = {};
-      for (const a of asks) {
-        const known = [a.id, ...a.was].find((id) => before[id]);
-        if (known) sent[a.id] = before[known];
-        else if ([a.id, ...a.was].some((id) => delivered.has(id))) sent[a.id] = { last: now, count: 1 };
-      }
-      state.sent = sent;
+      const { fresh, open } = dueSteps(state, asks, alone);
       if (JSON.stringify(state) !== saved) await atomicWrite(file, JSON.stringify(state));
-      const steps = asks.map((a) => ({ id: a.id, todo: digestLine(a.todo) })).filter((a) => a.todo);
-      const fresh = steps.filter((a) => !sent[a.id]);
-      const open = steps.filter((a) => sent[a.id] && now - sent[a.id].last >= WAIT_DAYS[Math.min(sent[a.id].count, WAIT_DAYS.length) - 1] * DAY);
       const batch = [...fresh, ...open];
       if (!batch.length) return;
       const chat = operatorChatId(await loadAccess());
       if (!chat) throw new Error("No operator destination");
       state.pending = { sources: batch.map((a) => a.id), text: message(fresh.map((a) => a.todo), open.map((a) => a.todo)), chat, thread: chief.threadId,
-        ...(open.length ? { rounds: batch.map((a) => sent[a.id]?.count ?? 0) } : {}) };
+        ...(open.length ? { rounds: batch.map((a) => state.sent?.[a.id]?.count ?? 0) } : {}) };
       await atomicWrite(file, JSON.stringify(state));
     }
     const batch = state.pending;
