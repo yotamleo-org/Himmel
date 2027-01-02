@@ -13,6 +13,32 @@ A variable in the environment wins over the keyring. A terminal opened before a 
 changed or moved can therefore still use the old value: the health check (`C75-secrets`) names
 each secret whose value in the environment differs from the one in the keyring, never a value.
 
+## A password vault as the home of your keys
+
+`keys.store` in `~/.himmel/config.json` names one store for all keys: `keyring` (the default),
+`1password` or `bitwarden`. With a vault, the vault is the home and this computer's keyring holds
+a copy. Programs read only the copy, so nothing waits for a network or meets a request limit.
+
+1. In the vault make a place named `Himmel` and an access of its own that reaches only that place:
+   in 1Password a vault and a service account, in Bitwarden (Secrets Manager) a project and a
+   machine account, both with read and write.
+2. Choose it: `himmelctl config set keys.store 1password`. Bitwarden also needs
+   `keys.organization`, and `keys.region eu` when the account is on the European server.
+3. `himmel-secrets connect` installs the maker's own package for that vault, asks for the token of
+   the access, names the keys that are not in the vault yet and copies them there after a yes. When
+   the vault and the computer have different values, the vault's wins; the other one is kept for 7 days.
+
+From then on `put`, `restore` and removing a key change the vault first and then the copy; when the
+vault refuses, nothing changes. `himmel-secrets sync` takes what was changed in the vault. A key
+that was deleted in the vault stays in the copy until it is removed here.
+
+The token stays in the keyring, and no verb hands it out. The page's password, the sudo password
+and keys saved with `--project` belong to this computer and never go to the vault.
+
+A further vault is one folder `scripts/lib/key-stores/<name>/` with its `package.json`, lockfile and a
+`store.mjs` whose `open(token, settings)` gives `all()`, `put(name, value)` and `remove(name)`, and
+its name in the list of `keys.store` in `scripts/himmelctl/lib/luna-config.js`.
+
 ## Slot names
 
 A slot name is letters, digits and `_` only. A name containing `/`, `\`, `..` or a NUL

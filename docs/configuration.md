@@ -601,6 +601,7 @@ agent session cannot set. It cannot change the file of a project either.
 | `policy.workflowGuards` | yes | `scripts/lib/policy.mjs` | Optional workflow guards, on or off. |
 | `policy.peer_taint_scope` | yes | `scripts/hooks/peer-taint-gate.sh` | Which sessions the peer-taint gate binds. |
 | `policy.specSignerPolicy` | yes | `scripts/lib/policy.mjs` | Who signs routine specs. |
+| `keys.store`, `keys.organization`, `keys.region` | yes | `scripts/lib/himmel-secrets` | Where your keys live: the keyring, 1Password or Bitwarden ([secrets.md](internals/secrets.md#a-password-vault-as-the-home-of-your-keys)). |
 | `features` | yes | `scripts/lib/policy.mjs` | Operator feature switches. |
 | `t3` | yes | `scripts/hooks/guard-t3-thread-tools.sh` | T3 Code instance settings. |
 | `egress` | yes | `scripts/guardrails/egress-matrix-eval.mjs` | Egress consents and endpoints. |

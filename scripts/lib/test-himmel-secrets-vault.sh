@@ -1,0 +1,142 @@
+#!/usr/bin/env bash
+# Promise: with 1Password or Bitwarden chosen, a key changes in the keyring but not in the vault, a key is lost or moved without a yes, or the vault's token is handed out.
+set -uo pipefail
+
+SRC="$(cd "$(dirname "$0")/.." && pwd)"
+FAILED=0
+assert_eq() {
+    if [ "$2" = "$3" ]; then echo "PASS $1"; else echo "FAIL $1 — expected '$2', got '$3'"; FAILED=$((FAILED + 1)); fi
+}
+flat() { tr '\n' '|' | sed 's/|$//'; }
+
+. "$SRC/lib/himmel-tmp.sh"
+TMP=$(himmel_tmp_mkdir test-himmel-secrets-vault) || exit 1
+trap 'rm -rf "$TMP"' EXIT
+REAL_NODE=$(command -v node)
+# shellcheck source=fixtures/keyring-stub.sh
+. "$SRC/lib/fixtures/keyring-stub.sh"
+export HIMMEL_CONFIG_DIR="$TMP/conf" HIMMEL_LUNA_CONFIG_PATH="$TMP/conf/config.json" REAL_NODE NODE_LOG="$TMP/node.log" VAULT="$TMP/vault.json"
+REPO="$TMP/repo"; mkdir -p "$REPO" "$HIMMEL_CONFIG_DIR" "$TMP/tree"; git -C "$REPO" init --quiet
+cp -R "$SRC/lib" "$TMP/tree/lib"
+STORES="$TMP/tree/lib/key-stores"
+cat >"$KBIN/node" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$NODE_LOG"
+exec "$REAL_NODE" "$@"
+STUB
+cat >"$TMP/show.sh" <<'SH'
+echo "[${HIMMEL_VAULT_TOKEN-none}]"
+SH
+cat >"$TMP/list.js" <<'JS'
+console.log(JSON.parse(require('fs').readFileSync(process.env.VAULT, 'utf8')).map((i) => `${i.name}=${i.value}`).sort().join('|'));
+JS
+printf '#!/bin/sh\necho Linux\n' >"$KBIN/uname"
+chmod +x "$KBIN/node" "$KBIN/uname"
+
+package() {
+    mkdir -p "$STORES/$1/node_modules/$2"
+    cp "$STORES/$1/package-lock.json" "$STORES/$1/node_modules/.himmel-lock"
+    { cat "$TMP/disk.js"; cat; } >"$STORES/$1/node_modules/$2/index.js"
+}
+cat >"$TMP/disk.js" <<'JS'
+const fs = require('fs');
+const read = () => JSON.parse(fs.readFileSync(process.env.VAULT, 'utf8'));
+const save = (items) => fs.writeFileSync(process.env.VAULT, JSON.stringify(items));
+const enter = (token) => { if (token !== 'tok-good' || process.env.VAULT_DOWN) throw new Error(`refused ${token}`); };
+JS
+package 1password @1password/sdk <<'JS'
+const item = (i) => ({ id: i.name, title: i.name, vaultId: 'v1', fields: [{ id: 'u', fieldType: 'Text', value: 'user' }, { id: 'credential', fieldType: 'Concealed', value: i.value }] });
+const own = (vault) => { if (vault !== 'v1') throw new Error(`wrong vault ${vault}`); };
+module.exports = {
+  ItemFieldType: { Concealed: 'Concealed' }, ItemCategory: { ApiCredentials: 'ApiCredentials' },
+  async createClient({ auth }) {
+    enter(auth);
+    return {
+      vaults: { list: async () => [{ id: 'v0', title: 'Private' }, { id: 'v1', title: 'Himmel' }] },
+      items: {
+        list: async (v) => { own(v); return read().map(item); },
+        getAll: async (v, ids) => { own(v); return { individualResponses: read().filter((i) => ids.includes(i.name)).map((i) => ({ content: item(i) })) }; },
+        get: async (v, id) => { own(v); return item(read().find((i) => i.name === id)); },
+        create: async (p) => { own(p.vaultId); save([...read(), { name: p.title, value: p.fields[0].value }]); },
+        put: async (p) => { own(p.vaultId); save(read().map((i) => (i.name === p.id ? { ...i, value: p.fields[1].value } : i))); },
+        delete: async (v, id) => { own(v); save(read().filter((i) => i.name !== id)); },
+      },
+    };
+  },
+};
+JS
+package bitwarden @bitwarden/sdk-napi <<'JS'
+const own = (org) => { if (org !== 'org-1') throw new Error(`wrong organization ${org}`); };
+const home = (ids) => { if (ids.join() !== 'p1') throw new Error(`wrong project ${ids}`); };
+exports.BitwardenClient = class {
+  constructor(s) { if (s.apiUrl !== 'https://api.bitwarden.eu' || s.identityUrl !== 'https://identity.bitwarden.eu') throw new Error('wrong server'); }
+  auth() { return { loginAccessToken: async (t) => enter(t) }; }
+  projects() { return { list: async (o) => { own(o); return { data: [{ id: 'p0', name: 'Other' }, { id: 'p1', name: 'Himmel' }] }; } }; }
+  secrets() {
+    return {
+      list: async (o) => { own(o); return { data: read().map((i) => ({ id: i.name })) }; },
+      getByIds: async (ids) => ({ data: [{ key: 'TEST_HV_OTHER', value: 'other-project', projectId: 'p0' }, ...read().filter((i) => ids.includes(i.name)).map((i) => ({ id: i.name, key: i.name, value: i.value, note: '', projectId: 'p1' }))] }),
+      create: async (o, key, value, note, p) => { own(o); home(p); save([...read(), { name: key, value }]); },
+      update: async (o, id, key, value, note, p) => { own(o); home(p); save(read().map((i) => (i.name === id ? { ...i, value } : i))); },
+      delete: async (ids) => save(read().filter((i) => !ids.includes(i.name))),
+    };
+  }
+};
+JS
+
+hs() { (cd "$REPO" && env -u CLAUDECODE "$TMP/tree/lib/himmel-secrets" "$@" 2>&1); }
+put() { printf '%s' "$2" | hs put --stdin "$1"; }
+val() { hs get --no-dotenv "$1" | sed -n "s/^$1=//p"; }
+vault() { "$REAL_NODE" "$TMP/list.js"; }
+choose() { printf '{"version":1,"keys":{"store":"%s","organization":"org-1","region":"eu"}}\n' "$1" >"$HIMMEL_LUNA_CONFIG_PATH"; }
+
+for s in 1password bitwarden; do
+    rm -f "$HIMMEL_LUNA_CONFIG_PATH"; kreset; : >"$NODE_LOG"
+    printf '[{"name":"TEST_HV_B","value":"b-vault"},{"name":"TEST_HV_C","value":"c-vault"},{"name":"HIMMEL_UI_LOGIN","value":"login-vault"}]' >"$VAULT"
+    start=$(vault)
+    put TEST_HV_A a-1 >/dev/null; put TEST_HV_C c-here >/dev/null; put HIMMEL_UI_LOGIN login-here >/dev/null
+    assert_eq "$s: without a choice no vault is asked" "$start|" "$(vault)|$(cat "$NODE_LOG")"
+    got=$(hs connect; echo "rc=$?")
+    assert_eq "$s: connect says that no vault is chosen" "rc=2" "${got##*$'\n'}"
+
+    choose "$s"
+    got=$(put TEST_HV_A a-9; echo "rc=$?")
+    assert_eq "$s: without a token nothing is stored" "rc=2|a-1" "${got##*$'\n'}|$(val TEST_HV_A)"
+    put HIMMEL_VAULT_TOKEN tok-good >/dev/null
+    got=$(hs connect </dev/null; echo "rc=$?")
+    assert_eq "$s: connect moves nothing without a yes" "rc=2|$start|" "${got##*$'\n'}|$(vault)|$(val TEST_HV_B)"
+    got=$(hs connect --yes </dev/null; echo "rc=$?")
+    assert_eq "$s: connect ends well" "rc=0" "$(grep '^rc=0$' <<<"$got" || printf '%s' "$got")"
+    assert_eq "$s: the vault has this computer's key, its own stay, the login does not go" "HIMMEL_UI_LOGIN=login-vault|TEST_HV_A=a-1|TEST_HV_B=b-vault|TEST_HV_C=c-vault" "$(vault)"
+    assert_eq "$s: the keyring has the vault's keys, not its login" "a-1|b-vault|c-vault|login-here" "$(val TEST_HV_A)|$(val TEST_HV_B)|$(val TEST_HV_C)|$(val HIMMEL_UI_LOGIN)"
+    assert_eq "$s: the value that lost is kept" "1" "$(grep -c 'service=himmel-previous key=TEST_HV_C.*c-here' "$KSTUB_STORE")"
+
+    put TEST_HV_A a-2 >/dev/null; put TEST_HV_D d-1 >/dev/null
+    assert_eq "$s: put changes both" "1|1|a-2|d-1" "$(vault | grep -c 'TEST_HV_A=a-2')|$(vault | grep -c 'TEST_HV_D=d-1')|$(val TEST_HV_A)|$(val TEST_HV_D)"
+    hs put --remove TEST_HV_D >/dev/null
+    assert_eq "$s: remove takes it out of both" "0|" "$(vault | grep -c TEST_HV_D)|$(val TEST_HV_D)"
+    printf '%s' p-1 | hs put --project --stdin TEST_HV_P >/dev/null
+    assert_eq "$s: a key of one project stays here" "0|p-1" "$(vault | grep -c TEST_HV_P)|$(val TEST_HV_P)"
+
+    got=$(export VAULT_DOWN=1; put TEST_HV_A a-3; echo "rc=$?"; hs put --remove TEST_HV_B; echo "rc=$?")
+    assert_eq "$s: a vault that refuses leaves the keyring as it was" "2|a-2|b-vault" "$(grep -c '^rc=2$' <<<"$got")|$(val TEST_HV_A)|$(val TEST_HV_B)"
+    assert_eq "$s: and its message names neither token nor value" "0" "$(grep -c 'tok-good\|a-3' <<<"$got")"
+
+    "$REAL_NODE" -e 'const fs=require("fs"),f=process.env.VAULT;fs.writeFileSync(f,JSON.stringify(JSON.parse(fs.readFileSync(f,"utf8")).filter((i)=>i.name!=="TEST_HV_C").map((i)=>i.name==="TEST_HV_B"?{...i,value:"b-new"}:i)))'
+    hs sync >/dev/null
+    assert_eq "$s: sync takes the vault's change and deletes nothing here" "b-new|c-vault" "$(val TEST_HV_B)|$(val TEST_HV_C)"
+
+    got=$(hs get HIMMEL_VAULT_TOKEN; hs verify HIMMEL_VAULT_TOKEN; hs exec --keys HIMMEL_VAULT_TOKEN -- sh "$TMP/show.sh")
+    assert_eq "$s: the token is never handed out" "0|1" "$(grep -c tok-good <<<"$got")|$(grep -c '^\[none\]$' <<<"$got")"
+    hs export-env "$TMP/$s.txt" >/dev/null
+    assert_eq "$s: export-env writes the keys without the token" "1|0" "$(grep -c '^TEST_HV_A=a-2$' "$TMP/$s.txt")|$(grep -c tok-good "$TMP/$s.txt")"
+    assert_eq "$s: no argument list has a token or a value" "0" "$(grep -c 'tok-good\|a-2\|d-1\|b-new' "$NODE_LOG")"
+done
+
+choose nowhere
+kreset
+got=$(put TEST_HV_A a-1; echo "rc=$?")
+assert_eq "a store that does not exist stores nothing" "rc=2|" "${got##*$'\n'}|$(val TEST_HV_A)"
+
+echo
+if [ "$FAILED" -eq 0 ]; then echo "All himmel-secrets vault tests passed."; else echo "$FAILED himmel-secrets vault test(s) failed."; exit 1; fi

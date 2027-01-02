@@ -310,6 +310,7 @@ file whose quoted value does not close on its line is refused) and `export-env <
 (writes the keyring's himmel items to a new 0600 dotenv file), and `restore KEY`
 (brings back the value the last store replaced; a kept value is removed after 7
 days by the next `put`, `put-if-absent`, `import-env`, `restore` or `status`).
+`connect` and `sync` belong to a password vault as the store: [secrets.md](secrets.md#a-password-vault-as-the-home-of-your-keys).
 `block-read-secrets.sh` refuses an agent's direct `get`, `put`, `import-env`,
 `restore` and `export-env` commands and direct keyring reads. That is not a full
 barrier: an agent can still reach `get` by sourcing the script

@@ -45,6 +45,8 @@ updates:
       - "/scripts/himmel-run"
       - "/scripts/hooks"
       - "/scripts/hooks/license-scanner"
+      - "/scripts/lib/key-stores/1password"
+      - "/scripts/lib/key-stores/bitwarden"
       - "/scripts/luna-vitals"
       - "/marketplace/plugins/himmel-ops/hooks"
       - "/marketplace/plugins/luna-correlate"
