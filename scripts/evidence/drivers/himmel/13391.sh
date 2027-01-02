@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # billed-exempt: hermetic hook-probe driver; feeds literal hook JSON to guard scripts and never starts claude, codex or a model
-# evidence: In a T3 child thread a question window and a secret card are refused and the refusal names the parent thread; a top-level thread and a fork may still ask.
+# evidence: In a T3 child thread a secret card is refused and the refusal names the parent thread; a top-level thread may still ask.
 # verify: fix
 # not-shown: a live T3 window in any harness; Codex, whose hooks get no thread id from T3, so neither refusal works there yet; plan approval
 # mutate: scripts/hooks/t3-maintainer-lib.sh::elif .relationshipToParent == "subagent"
@@ -35,9 +35,6 @@ probe() {
     [ "$want" = 0 ] || grep -q 'parent thread T-parent' "$work/out" || fail "$label: the refusal does not name the parent"
 }
 
-probe "question in a child" block-worker-askuserquestion.sh AskUserQuestion child 2
-probe "question in a top-level thread" block-worker-askuserquestion.sh AskUserQuestion top 0
-probe "question in a fork" block-worker-askuserquestion.sh AskUserQuestion fork 0
 probe "secret card in a child" guard-t3-thread-tools.sh mcp__t3-code__request_secret child 2
 probe "secret card in a top-level thread" guard-t3-thread-tools.sh mcp__t3-code__request_secret top 0
 

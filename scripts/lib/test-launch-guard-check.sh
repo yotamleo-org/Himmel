@@ -142,6 +142,10 @@ broken; : > "$tmp/adopter/scripts/hooks/block-read-secrets.sh"
 run "$tmp/adopter"; expect "empty_script_refused" 1 "guard script missing: re-run adopt"
 broken; rm "$tmp/adopter/scripts/hooks/block-read-secrets.sh"
 run "$tmp/adopter"; expect "missing_script_refused" 1 "guard script missing: re-run adopt"
+for gone in scripts/hooks/lib/project-check.sh scripts/hooks/lib/project-check.js scripts/lib/resolve-node.sh; do
+  broken; rm "$tmp/adopter/$gone"
+  run "$tmp/adopter"; expect "missing_${gone##*/}_refused" 1 "guard script missing: re-run adopt"
+done
 broken; mkdir -p "$tmp/clone" && cp -R "$W/scripts" "$tmp/clone/" && jset "$LO" "(.. | strings) |= gsub(\"$W/\"; \"$tmp/clone/\")"
 run "$tmp/adopter" HIMMEL_REPO="$tmp/clone"; expect "whole_second_clone_passes" 0 "guarded: project $tmp/adopter"
 for gone in guardrail-skip-in-himmel.js block-read-secrets.sh; do

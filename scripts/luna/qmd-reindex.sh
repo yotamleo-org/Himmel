@@ -369,7 +369,6 @@ write_refresh_stamp() {
         rm -f "$tmp" "$QMD_REFRESH_STAMP" 2>/dev/null || true
         return 0
     fi
-    # prim-ok: the temp is named by PID and takes the umask mode; atomic_write would reset it to 0600
     if ! mv -f "$tmp" "$QMD_REFRESH_STAMP" 2>/dev/null; then
         echo "WARN qmd-reindex: could not install the refresh stamp; qmd-staleness.sh will fall back to its proxy." >&2
         rm -f "$tmp" "$QMD_REFRESH_STAMP" 2>/dev/null || true
@@ -390,7 +389,6 @@ write_reindex_state() {
         rm -f "$tmp" 2>/dev/null || true
         return 0
     fi
-    # prim-ok: the temp is named by PID and takes the umask mode, like the refresh stamp
     if ! mv -f "$tmp" "$QMD_REINDEX_STATE" 2>/dev/null; then
         echo "WARN qmd-reindex: could not install $QMD_REINDEX_STATE; himmel-doctor will not show the embed backlog." >&2
         rm -f "$tmp" 2>/dev/null || true

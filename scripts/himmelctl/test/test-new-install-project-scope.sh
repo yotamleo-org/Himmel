@@ -161,7 +161,8 @@ goes_on() {
 }
 for t in claude codex agy gemini grok; do goes_on "T3 Code, git and only $t" "$work/t3:$work/git:$work/$t"; done
 mkdir "$work/bare-home/.t3"
-goes_on "the folder of T3 Code, git and only codex" "$work/git:$work/codex"
+goes_on "the folder of T3 Code that T3CODE_HOME names, git and only codex" "$work/git:$work/codex"
+T3_PLACES='' goes_on "the folder of T3 Code, git and only codex" "$work/git:$work/codex"
 rmdir "$work/bare-home/.t3"
 mkdir -p "$work/bare-home/Applications/T3 Code (Beta).app"
 T3_PLACES='' goes_on "the app of T3 Code on a Mac, never opened, git and only codex" "$work/git:$work/codex"
