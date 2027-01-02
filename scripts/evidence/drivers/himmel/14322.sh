@@ -12,7 +12,7 @@ src="$PWD"
 w="$(mktemp -d "${TMPDIR:?}/ev-14322.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
 mkdir -p "$w/root/scripts/codex" "$w/t3/userdata" "$w/codex/plugins/cache" "$w/bin" || fail "cannot build fixtures"
-cp -r "$src/scripts/t3" "$src/scripts/lib" "$w/root/scripts/" || fail "cannot copy the scripts"
+cp -R "$src/scripts/t3" "$src/scripts/lib" "$w/root/scripts/" || fail "cannot copy the scripts"
 printf '#!/usr/bin/env bash\necho ran >> %q\n' "$w/installed" > "$w/root/scripts/codex/install-himmel-codex.sh"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$w/bin/codex"
 chmod +x "$w/bin/codex"

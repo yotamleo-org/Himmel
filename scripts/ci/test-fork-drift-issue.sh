@@ -142,7 +142,7 @@ exit 0
 GH
 chmod +x "$fakebin/gh"
 GH_CALL_LOG="$glog" PATH="$fakebin:$PATH" bash "$SCRIPT" 2 "$REP" >/dev/null 2>&1
-if grep '^issue comment' "$glog" | grep -q 'change since last run unavailable'; then ok "failed body read reports unavailable history"; else bad "failed body read must say history unavailable: $(grep '^issue comment' "$glog")"; fi
+if grep -q 'change since last run unavailable' < <(grep '^issue comment' "$glog"); then ok "failed body read reports unavailable history"; else bad "failed body read must say history unavailable: $(grep '^issue comment' "$glog")"; fi
 rm -rf "$fakebin"
 
 forks="$(mktemp "${TMPDIR:-/tmp}/fork-drift-report.XXXXXX")" || exit 1
