@@ -1,4 +1,15 @@
-import re
+import os
+c = "scripts/cr/pr-check-context.sh"
+x = open(c).read()
+new = """        while [ "$d" != "${d%/*}" ]; do
+            d=${d%/*}
+"""
+assert x.count(new) == 1
+if ".." in os.environ["SUITE"]:
+    x = x.replace(new, "        while false; do\n")
+else:
+    x = x.replace(new, """        while d=$(dirname "$d") && [ "$d" != . ]; do\n""")
+open(c, "w").write(x)
 t = open("scripts/test-adopt-claude-only-gate.sh").read()
 cut = t.index('echo "ok: C2')
 t = t[:cut]

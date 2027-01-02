@@ -22,6 +22,12 @@ jobs:
           - {side: prof, suite: 'scripts/cr/test-review-round-b.sh', name: 'test-review-round-b'}
           - {side: prof, suite: 'scripts/handover/chief-kit/test-go-refusals.sh', name: 'test-go-refusals'}
           - {side: prof, suite: 'scripts/cr/test-critic-panel-pair.sh', name: 'test-critic-panel-pair'}
+          - {side: red, suite: 'scripts/cr/test-pr-check-context.sh', name: 'test-pr-check-context'}
+          - {side: red, suite: 'scripts/cr/../cr/test-pr-check-context.sh', name: 'test-pr-check-context'}
+          - {side: before, suite: 'scripts/test-uninstall-two-projects.sh', name: 'test-uninstall-two-projects'}
+          - {side: after, suite: 'scripts/test-uninstall-two-projects.sh', name: 'test-uninstall-two-projects'}
+          - {side: after, suite: 'scripts/test-uninstall-two-projects-b.sh', name: 'test-uninstall-two-projects-b'}
+          - {side: after, suite: 'scripts/test-uninstall-two-projects-c.sh', name: 'test-uninstall-two-projects-c'}
     runs-on: ubuntu-24.04
     container:
       image: ${{ format('ghcr.io/{0}/himmel-ci@sha256:9afdaacda9c8c72b0f422a10a19fe1be4954ec0fcb8d007c01783fc56f082d43', github.repository_owner) }}

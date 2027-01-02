@@ -11,7 +11,7 @@ rm -f .github/workflows/throwaway-ab.yml
 cat > "$w/c.sed" <<'SED'
 s/^check() {.*/check() { if [ "$1" = "$2" ]; then echo "PASS $3"; else echo "FAIL: $3 - got $1 want $2"; fail=1; fi; }/
 SED
-case "$SUITE" in */test-pr-check-context*) sed -i -f "$w/c.sed" scripts/cr/test-pr-check-context.sh; grep -n '^check()' scripts/cr/test-pr-check-context.sh ;; esac
+case "$SUITE" in */test-pr-check-context*) sed -f "$w/c.sed" scripts/cr/test-pr-check-context.sh > "$w/ctx"; cat "$w/ctx" > scripts/cr/test-pr-check-context.sh; grep -n '^check()' scripts/cr/test-pr-check-context.sh ;; esac
 start=$SECONDS
 case "$SUITE" in
   canary/*)

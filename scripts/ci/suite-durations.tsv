@@ -1886,7 +1886,9 @@ scripts/test-uninstall-leftovers-b.sh	95
 scripts/test-uninstall-provenance-qmd-again.sh	58
 scripts/test-uninstall-provenance-qmd-ask.sh	218
 scripts/test-uninstall-provenance-qmd-stays.sh	135
-scripts/test-uninstall-two-projects.sh	288
+scripts/test-uninstall-two-projects.sh	130
+scripts/test-uninstall-two-projects-b.sh	130
+scripts/test-uninstall-two-projects-c.sh	130
 scripts/testing/test-check-live-caller.sh	5
 scripts/testing/test-made-up-home.sh	1
 scripts/testing/test-test-repo.sh	2
