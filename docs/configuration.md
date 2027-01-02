@@ -599,6 +599,7 @@ install it starts leaves out the commit rules and names the command for you.
 | `vm.registry` | yes | `scripts/lib/vmsdk.py` | Extra test VMs, by name, with their OS and SSH port. |
 | `vm.remote` | yes | `scripts/config-ui/vm-config.ts` | SSH target, port and key of the remote VM host. |
 | `station.heal` | no | `scripts/observability/station-state-pulse.sh` | Whether the station pulse may heal a station that is behind: `on` (default) or `off`. |
+| `station.follow` | no | `scripts/observability/station-state-pulse.sh` | Whether the station pulse may move Himmel's own folder to the newest main when it is on main and has no changes: `on` (default) or `off`. |
 | `jira.sectorField` | no | `scripts/jira/src/commands/sector.ts` | Jira custom field that holds the sector. |
 | `jira.sectorAreas` | yes | `scripts/jira/src/commands/sector-areas.ts` | Your own list of areas, once you change the recommended ones. |
 | `reports` | no | `scripts/himmelctl/lib/config-keys.json` | Report day zone and shift cut rule. |

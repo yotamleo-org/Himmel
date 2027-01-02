@@ -309,6 +309,22 @@ if git -C "$ROOT" rev-parse -q --verify origin/main >/dev/null 2>&1 && git -C "$
     contains "6 RED control: a watermark 100 commits behind, 2h after the tip, must FAIL" "$(HIMMEL_DOCTOR_NOW=$((tip + 7200)) doctor C138)" "FAIL C138-himmel-index-freshness: qmd index is"
     git -C "$ROOT" rev-parse origin/main > "$PMR_STATE/qmd_head_sha"
 fi
+c138_repo="$W/c138"; mkdir "$c138_repo"
+c138_git() { git -C "$c138_repo" -c user.name=t -c user.email=t@example.com "$@"; }
+c138_git init -q -b main; c138_git commit -q --allow-empty -m one; c138_git commit -q --allow-empty -m two
+c138_git update-ref refs/remotes/origin/main HEAD; c138_git reset -q --hard HEAD~1
+c138_git rev-parse HEAD > "$PMR_STATE/qmd_head_sha"
+c138_row() (
+    REPO_ROOT="$c138_repo" SELF_DIR="$ROOT/scripts"
+    emit() { printf '%s\n' "$*"; }
+    . "$ROOT/scripts/lib/doctor-luna-checks.sh" && luna_check_index_freshness
+)
+c138_now=$(($(git -C "$c138_repo" log -1 --format=%ct origin/main) + 1860))
+contains "6 a folder that is behind itself: the advice names the job that moves it" "$(HIMMEL_DOCTOR_NOW=$c138_now c138_row)" "station-state-pulse.sh status"
+contains "6 20 minutes behind is the normal rhythm" "$(HIMMEL_DOCTOR_NOW=$((c138_now - 660)) c138_row)" "OK C138-himmel-index-freshness"
+contains "6 31 minutes behind is WARN" "$(HIMMEL_DOCTOR_NOW=$c138_now c138_row)" "WARN C138-himmel-index-freshness"
+c138_git merge -q --ff-only origin/main
+contains "6 a folder that is up to date: the advice names the refresh of the index" "$(HIMMEL_DOCTOR_NOW=$c138_now c138_row)" "post-merge-cadence.sh status"
 git init -q "$W/queue" && ln -s "$ROOT/scripts" "$W/queue/scripts"
 built() { GIT_COMMITTER_DATE="@$1 +0000" git -C "$W/queue" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m "$2"; }
 built $((NOW - 90000)) base; git -C "$W/queue" rev-parse HEAD > "$PMR_STATE/qmd_head_sha"

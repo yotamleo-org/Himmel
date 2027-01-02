@@ -950,4 +950,61 @@ fresh; CODERABBIT_RC=1; run_pulse
 contains "59 a pass that broke is told" "$calls" "alert fail coderabbit-look the run failed"
 unset CODERABBIT_RC
 
+G="$W/follow"; export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+g() { git -C "$G/clone" -c user.name=t -c user.email=t@example.com "$@"; }
+at() { git -C "$1" rev-parse "${2:-HEAD}"; }
+follow_new() {
+    rm -rf "$G"; mkdir -p "$G"
+    git init -q -b main "$G/up" && git -C "$G/up" config user.name t && git -C "$G/up" config user.email t@example.com
+    mkdir -p "$G/up/scripts/hooks"; ln -s "$REPO_ROOT/scripts/lib" "$G/up/scripts/lib"; cp "$REPO_ROOT/scripts/hooks/run-hook-with-bash.js" "$G/up/scripts/hooks/"
+    up one a; git clone -q "$G/up" "$G/clone"
+    fresh; rm -f "$CFG"; at "$G/up" > "$PULSE_STATE_DIR/state-pulse-head"
+}
+up() { echo "$1" > "$G/up/$2"; git -C "$G/up" add -A; git -C "$G/up" commit -q -m "$1"; }
+follow_run() { : > "$PULSE_CALLS"; PULSE_REPO="$G/clone" PULSE_GIT='' PULSE_SYNC="${SYNC:-$W/sync-list}" HIMMEL_UPDATE_CLAUDE_BIN="${CLAUDE_BIN:-$W/no-claude}" run_pulse; note="$(cat "$H/station_follow.json" 2>/dev/null)"; }
+# shellcheck disable=SC2016
+printf '#!/usr/bin/env bash\n[ "$1" != --files ] || { echo "sync-list $(git -C "$PULSE_REPO" rev-parse HEAD) $(paste -sd" " "$2")"; } >> "$PULSE_CALLS"\n' > "$W/sync-list"; chmod +x "$W/sync-list"
+
+follow_new; up two b; echo mine > "$G/clone/untracked"; follow_run
+check "60 a clean folder on main moves to the newest main" "$(at "$G/clone")" "$(at "$G/up")"
+check "60 and the pulse passes" "$rc" 0
+contains "60 the sync starts after the move and gets what changed" "$calls" "sync-list $(at "$G/up") b"
+check "60 once" "$(printf '%s\n' "$calls" | grep -c '^sync-list')" 1
+check "60 a file git does not know stays" "$(cat "$G/clone/untracked")" mine
+follow_run
+contains "60 the next run has nothing to move" "$note" "skipped:up to date"
+lacks "60 and syncs nothing" "$calls" "sync-list"
+
+stays() { check "$1: the folder stays" "$(at "$G/clone")" "$before"; contains "$1: and says why" "$note" "skipped:$2"; check "$1: the pulse passes" "$rc" 0; }
+follow_new; before="$(at "$G/clone")"; up two b
+echo '{"version":1,"station":{"follow":"off"}}' > "$CFG"; follow_run; stays "61 station.follow off" "station.follow is off"
+echo '{"version":1,"station":{"follow":"no"}}' > "$CFG"; follow_run; stays "61 an invalid value" "station.follow is not on or off"
+rm -f "$CFG"; : > "$PULSE_STATE_DIR/station-follow.off"; follow_run; stays "61 the stop file" "stopped by the file $PULSE_STATE_DIR/station-follow.off"
+rm -f "$PULSE_STATE_DIR/station-follow.off"; echo changed > "$G/clone/a"; follow_run; stays "61 a changed file" "the folder has changes that are not committed"
+check "61 and the change is still there" "$(cat "$G/clone/a")" changed
+g checkout -q -- a; HIMMEL_UPDATE_CHANNEL=stable follow_run; stays "61 a release channel" "this computer follows the stable releases"
+printf '#!/bin/sh\necho "1.0.0 (Claude Code)"\n' > "$W/old-claude"; chmod +x "$W/old-claude"
+CLAUDE_BIN="$W/old-claude" follow_run; stays "61 a Claude Code below the minimum" "Claude Code 1.0.0 is too old for himmel-ops"
+g checkout -q -b work; follow_run; stays "61 another branch" "the folder is on work"
+g checkout -q main
+follow_run
+check "62 once nothing holds it, it moves" "$(at "$G/clone")" "$(at "$G/up")"
+contains "62 and what changed while it stood is synced now" "$calls" "sync-list $(at "$G/up") b"
+follow_new; up two b; at "$G/up" > "$PULSE_STATE_DIR/state-pulse-head"; printf '#!/bin/sh\nexit 1\n' > "$W/sync-broken"; chmod +x "$W/sync-broken"
+SYNC="$W/sync-broken" follow_run; follow_run
+contains "62 a sync that broke after the move is done by the next run" "$calls" "sync-list $(at "$G/up") b"
+
+follow_new; mkdir -p "$G/up/scripts/himmel"; up two scripts/himmel/runtime.pointer; before="$(at "$G/clone")"; follow_run
+stays "63 a version with another Go program" "this version brings another Go program"
+g merge -q --ff-only origin/main; up three c; follow_run
+check "63 the next version with the same program moves it" "$(at "$G/clone")" "$(at "$G/up")"
+
+follow_new; echo own > "$G/clone/own"; g add own; g commit -q -m own; before="$(at "$G/clone")"; up two b; follow_run
+stays "64 commits of its own" "main has commits of its own"
+follow_new; before="$(at "$G/clone")"; up two b; echo mine > "$G/clone/b"; follow_run
+check "65 a file git does not know in the way: the folder stays" "$(at "$G/clone")" "$before"
+check "65 the file stays" "$(cat "$G/clone/b")" mine
+check "65 and the pulse fails" "$rc" 1
+contains "65 and names the step" "$out" "station_follow rc="
+
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi

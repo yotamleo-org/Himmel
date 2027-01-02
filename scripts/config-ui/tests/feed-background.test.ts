@@ -1,7 +1,7 @@
 // the feed's probe progress, background loading and stale-while-revalidate, over the real server
 // with the stub reports (stub-himmelctl.js for the feed, stub-recorder.js + stub-cadence.sh for an action).
 import { test, expect, afterEach } from "bun:test";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, unlinkSync, watch, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startServer, type ServerOpts } from "../server";
@@ -36,6 +36,16 @@ async function timed(port: number) {
 async function untilFeed(port: number) {
   for (;;) { const x = await timed(port); if (x.r.status !== 202) return x; }
 }
+
+test("the service reads the report at its start, and the first visitor gets that one", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "cfgui-warm-"));
+  dirs.push(dir);
+  const started = new Promise<void>((done) => { const w = watch(dir, () => { w.close(); done(); }); });
+  const { port } = boot({ STUB_FEED_COUNT: join(dir, "count") }, { warm: true });
+  await started;
+  expect((await untilFeed(port)).r.status).toBe(200);
+  expect(readFileSync(join(dir, "count"), "utf8").split("\n").filter(Boolean).length).toBe(1);
+});
 
 test("a 202 names the step being probed, n of N, and comes back as soon as the step changes", async () => {
   const { port } = boot({ STUB_FEED_SLEEP: "3000", STUB_FEED_STEPS: "3", STUB_FEED_JUNK: "1" }, { feedWaitMs: 6000 });
@@ -228,6 +238,21 @@ test("a keyring-only value in a report is masked in the body served and in the c
   const files = readdirSync(feeds);
   expect(files.length).toBe(1);
   expect(readFileSync(join(feeds, files[0]), "utf8")).not.toContain(kr);
+});
+
+test("the report read at the start of the service is masked in the cache file before any request", async () => {
+  const kr = "kr-only-" + "q7x2".repeat(2);
+  const kdir = mkdtempSync(join(tmpdir(), "cfgui-bg-kr-"));
+  dirs.push(kdir);
+  const k = stubKeyring(kdir);
+  k.put("FIRECRAWL_API_KEY", kr);
+  const { home } = boot({ ...k.env, HIMMEL_SECRETS_KEYRING: "", FIRECRAWL_API_KEY: "", STUB_LEAK: kr }, { warm: true });
+  const feeds = join(home, ".himmel", "state", "config-ui", "feeds");
+  const saved = () => existsSync(feeds) ? readdirSync(feeds).filter((f) => f.endsWith(".json")) : [];
+  while (!saved().length) await sleep(50);
+  const text = readFileSync(join(feeds, saved()[0]), "utf8");
+  expect(text).toContain("stub-row-one");
+  expect(text).not.toContain(kr);
 });
 
 test("a secret the Setup page stores is masked from the next report, not after the reused list expires", async () => {

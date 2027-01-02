@@ -187,6 +187,7 @@ Nothing reads `reports` today.
 | `bridge.enabled` | Whether the Telegram bridge is enabled. | `on` or `off` | `off` |
 | `jira.sectorField` | Jira custom field that holds the sector. | text | not set |
 | `station.heal` | Whether the station pulse may heal a station that is behind: on (default) or off. | `on`, `off` | not set |
+| `station.follow` | Whether the station pulse may move Himmel's own folder to the newest main when it is on main and has no changes: on (default) or off. | `on`, `off` | not set |
 | `reports` | Report day zone and shift cut rule. | an object with `--json` | see its parts |
 | `reports.report_day` | Part of `reports`. | `local`, `utc` | not set |
 | `reports.shift_idle_min` | Part of `reports`. | a whole number from 1 to 1440 | not set |
