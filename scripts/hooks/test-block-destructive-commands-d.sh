@@ -520,9 +520,14 @@ if [ "$(uname -s)" = Linux ]; then
     assert_rc "12444 refuses through a link in the folder" 2 "$_rc"
 fi
 _pad_script="mount() { echo \"box on \$2 type fuse (rw)\"; }; export -f mount; bash \"\$1\" >/dev/null 2>&1; echo \$?"
-for m in "2:$_pad/sub" "2:$_pad/sub/deep/remote" "0:$_pad/other"; do
+for m in "2:$_pad/sub" "2:$_pad/sub/deep/remote" "2:$_pad" "2:${_pad%/*/*}" "0:/srv/other"; do
     _rc=$(printf '%s' "$(sid_json "rm -rf $_pad/sub")" | bash "$(cd "$(dirname "$HOOK")/../lib" && pwd)/sandbox-run.sh" -- bash -c "$_pad_script" _ "$HOOK" "${m#*:}")
     assert_rc "12444 another disk mounted at ${m#*:}" "${m%%:*}" "$_rc"
+done
+_pad_script="mount() { return 1; }; export -f mount; bash \"\$1\" >/dev/null 2>&1; echo \$?"
+for m in "2:$_pad/sub" "0:~/himmel_tmp/x/scratchpad/sub"; do
+    _rc=$(printf '%s' "$(sid_json "rm -rf ${m#*:}")" | bash "$(cd "$(dirname "$HOOK")/../lib" && pwd)/sandbox-run.sh" -- bash -c "$_pad_script" _ "$HOOK")
+    assert_rc "12444 no list of disks: ${m#*:}" "${m%%:*}" "$_rc"
 done
 
 _long="echo$(printf ' a%.0s' {1..4000})"

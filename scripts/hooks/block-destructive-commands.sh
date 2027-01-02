@@ -211,7 +211,7 @@ _rm_scratch_only() {
     [[ $c =~ ^rm(\ [-A-Za-z0-9_./~]+)+$ ]] || return 1
     if [[ $c == */scratchpad/* ]]; then
         session=$(jq -r '.session_id | strings | select(test("^[A-Za-z0-9_-]+\\z"))' <<<"$input") || return 1
-        [ -z "$session" ] || _rb_mounts=$(mount) || return 1
+        [ -z "$session" ] || _rb_mounts=$(mount) || session=""
     fi
     for w in ${c#rm }; do
         if [ "$end_opts" = 0 ]; then
@@ -229,7 +229,7 @@ _rm_scratch_only() {
         local ok=0
         [[ $p =~ ^"$homes"/himmel_tmp/[A-Za-z0-9._-]+(/.*)?$ ]] && ok=1
         [ -n "$session" ] && [[ $p =~ ^(/private)?/tmp/claude-"$UID"/[A-Za-z0-9._-]+/"$session"/scratchpad/[A-Za-z0-9._-]+(/.*)?$ ]] \
-            && ! _rb_mounted "$p " && ! _rb_mounted "$p/" && ok=1
+            && ! _rb_mounted "${p%%/claude-*}/claude-$UID/" && ok=1
         [ "$ok" = 1 ] || return 1
         pre=""
         rem=${p#/}
