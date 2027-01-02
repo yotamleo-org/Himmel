@@ -5,12 +5,11 @@ import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSyn
 import { join } from "node:path";
 
 const NO_NOTE = 10;
-const SLACK_S = 5; // the script reads the clock later than this look does
+const CLOCK_SLACK_S = 5;
 const { HOME: home, CLAUDE_PROJECT_DIR: project } = process.env;
 const logs = join(home, ".claude/logs/end-session-wiki");
 
-// The same number as POSIX cksum: the script names the folder of a captured session with it.
-function cksum(bytes) {
+function posixCksum(bytes) {
   let crc = 0;
   const add = (byte) => {
     crc ^= byte << 24;
@@ -21,8 +20,7 @@ function cksum(bytes) {
   return ~crc >>> 0;
 }
 
-// Only the project's own settings: where they are missing, the script may take those of a folder above.
-function leastSeconds() {
+function ownLeastSeconds() {
   const own = join(project, ".claude/end-session-wiki.json");
   const least = existsSync(own) ? JSON.parse(readFileSync(own, "utf8")).min_duration_seconds : 0;
   return Number.isInteger(least) ? least : 0;
@@ -51,18 +49,18 @@ function whyNoNote(call) {
   if (call.hook_event_name !== "SessionEnd") return "";
   const id = call.session_id;
   if (typeof id !== "string" || !/^[A-Za-z0-9_-]+$/.test(id)) return "";
-  if (existsSync(join(logs, "captured", `${id}-${cksum(Buffer.from(id))}`))) return `skipped: session ${id} already captured`;
+  if (existsSync(join(logs, "captured", `${id}-${posixCksum(Buffer.from(id))}`))) return `skipped: session ${id} already captured`;
   if (!call.cwd) return "ERROR: payload missing 'cwd'";
-  const least = leastSeconds();
+  const least = ownLeastSeconds();
   const seconds = Math.floor(Date.now() / 1000) - Math.floor(firstTime(call.transcript_path) / 1000);
-  return seconds >= 0 && seconds + SLACK_S < least ? `skipped: duration ${seconds}s < min ${least}s` : "";
+  return seconds >= 0 && seconds + CLOCK_SLACK_S < least ? `skipped: duration ${seconds}s < min ${least}s` : "";
 }
 
 let why = "";
 try {
   why = whyNoNote(JSON.parse(readFileSync(0, "utf8")));
 } catch {
-  process.exitCode = 1; // input, settings or record it cannot read: the script looks itself and logs what is wrong
+  process.exitCode = 1;
 }
 if (why) {
   process.umask(0o077);
