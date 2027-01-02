@@ -59,7 +59,8 @@ cp "$ROOT/scripts/handover/chief-kit/bucket-gitleaks.sh" "$FX/scripts/handover/c
 cat > "$FX/scripts/evidence/gate.sh" <<SH
 #!/usr/bin/env bash
 gitleaks() { printf '%s\n' "\${TMPDIR:-}" >> "$FX/gitleaks-tmpdir.log"; command gitleaks "\$@"; }
-export -f gitleaks
+id() { if [ "\$*" = -un ]; then echo canary-login; else command id "\$@"; fi; }
+export -f gitleaks id
 printf 'gate\n' >> "$SUITE/gate-calls.log"
 [ ! -f "$SUITE/gate-hook.sh" ] || . "$SUITE/gate-hook.sh"
 if [ -f "$SUITE/gate-replay" ] && [ ! -f "$SUITE/gate-hook.sh" ]; then
