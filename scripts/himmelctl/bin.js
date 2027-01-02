@@ -3694,7 +3694,8 @@ async function cmdUninstallProject(args) {
 async function cmdUninstall(args) {
   if (args.scope) return cmdUninstallProject(args);
   let offboard = null;
-  const projects = stateLib.listTargets().map((p) => p.path);
+  let projects = [];
+  try { projects = stateLib.listTargets().map((p) => p.path); } catch (_e) { }
   const header = (purgeState) => {
     console.log('himmelctl: this will offboard himmel from this machine —');
     console.log('  plugins, scheduled jobs, git hooks, and settings.json wiring.');
