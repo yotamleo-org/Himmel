@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # state-feed-cadence.sh — the state-database feed every 5 minutes and the hourly chores the old tick did, without a chief tick.
-# run: threads that stand still -> lost-runs.sh --wake, open PRs -> observe.sh --ingest-now, merged PRs -> merge records and their tickets set to Done, hold-auto-release.sh, codex-reset-alert.ts, red-main.sh look, one version count an hour. run-hourly: test run import, worktree inventory and prune, plan index, daily worktree report.
+# run: threads that stand still -> lost-runs.sh --wake, open PRs -> observe.sh --ingest-now, merged PRs -> merge records and their tickets set to Done, hold-auto-release.sh, codex-reset-alert.ts, red-main.sh look, phase-watch.sh look, one version count an hour. run-hourly: test run import, worktree inventory and prune, plan index, daily worktree report.
 # Replaces the station's himmel-state-soak timer. Linux only (observe.sh needs flock and /proc).
 set -uo pipefail
 
@@ -26,6 +26,7 @@ IMPORT_RUNS="${STATE_FEED_IMPORT_RUNS:-$SCRIPT_DIR/import-runs.mjs}"
 TREE_ROWS="${STATE_FEED_TREE_ROWS:-$SCRIPT_DIR/tree-rows.mjs}"
 LINE_PASS="${STATE_FEED_LINE_PASS:-$ROOT/scripts/handover/line-pass.sh}"
 RED_MAIN="${STATE_FEED_RED_MAIN:-$ROOT/scripts/handover/red-main.sh}"
+PHASE_WATCH="${STATE_FEED_PHASE_WATCH:-$ROOT/scripts/himmel/phase-watch.sh}"
 LOST_RUNS="${STATE_FEED_LOST_RUNS:-$ROOT/scripts/t3/lost-runs.sh}"
 PR_JQ='.[] | [.number, .headRefName, .isDraft, .author.login, .isCrossRepository, .updatedAt, 0, (.headRefOid // ""), .createdAt, ""] | @tsv'
 
@@ -162,6 +163,7 @@ cmd_run() {
     timeout -k 5 120 node "$TREE_ROWS" sync --repo "$repo" --kept || echo "WARN state-feed: the branch rows were not brought up to date"
     timeout -k 2 60 bash "$LINE_PASS" || echo "WARN state-feed: line-pass failed"
     timeout -k 5 120 bash "$RED_MAIN" look || echo "WARN state-feed: the look for a red main failed"
+    timeout -k 2 20 bash "$PHASE_WATCH" look || echo "WARN state-feed: the look at the safety program failed"
 
     timeout -k 2 120 bash "$HOLD_RELEASE" || { echo "ERR state-feed: hold-auto-release failed"; rc=1; }
     timeout -k 2 30 bun "$RESET_ALERT" </dev/null || echo "WARN state-feed: codex-reset-alert did not finish"
