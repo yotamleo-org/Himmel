@@ -107,7 +107,7 @@ else
 fi
 contains 'a stranded worker keeps working' "$succ" 'keep working'
 contains 'a stranded worker still accepts halt and narrowing' "$succ" 'halt or narrowing'
-contains 'a stranded worker honours a GO only through the GO file' "$succ" 'GO file'
+contains 'a stranded worker merges nothing, whatever a message says' "$succ" 'A worker never merges'
 contains 'a stranded worker declines EXPANSION/REDIRECT rather than going silent' "$succ" 'decline'
 contains 'the preface says the severity is bounded: a stranded worker is not lost' "$succ" 'not lost'
 

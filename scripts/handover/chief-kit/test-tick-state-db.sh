@@ -80,7 +80,7 @@ if git -C "${TK_GIT_REPO:-$SRC}" cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; t
     git -C "${TK_GIT_REPO:-$SRC}" archive "$BASE_SHA" scripts | tar -x -C "$BASE" && HAVE_BASE=1
 fi
 edit_pinned_copy_like_tick() {
-    sed -e '451,459d' -e '871s/"CLOUD", //' -e '2211s/ newest=""$/ newest="" last/' -e '2218s/\(.*"\$newest" \]\)/\1 \&\& [ -r "$newest" ]/' \
+    sed -e '871s/"CLOUD", //; 871s/, "DESIGN")/)/' -e '451,459d' -e '2211s/ newest=""$/ newest="" last/' -e '2218s/\(.*"\$newest" \]\)/\1 \&\& [ -r "$newest" ]/' \
         -e '2219s/^    \(grep .* tail -n 1\) .*/    last="$(\1)" || return 1/' -e "2219a\\    [[ \$last == *'\"type\":\"continued-in\"'* ]]" \
         -e '2344s/FINDING) \(worker_[^|]*[^ |]\) | \(grep .* owes.\) .*/FINDING) hold_bullet="$(\1)" \&\& \2 <<< "$hold_bullet" \&\& hold_age=1 ;;/' \
         -e '2357,2359s/printf [^|]* | \(grep .*["'\'']\)/\1 <<< "$newest_bullet"/' -e '2358,2359s/  # pipefail-ok: .*//' \
@@ -884,7 +884,7 @@ text = text.replace("\n" + new, "\n" + old, 1)
 sys.stdout.write(text)
 ' <(tk8_unpart "$1") "$SCR/tk8-pool" "$SCR/tk8-bg" "$SCR/tk8-lock/tk8-pool" "$SCR/tk8-livestate"
 }
-TK8_ARMREF_PIN=a5fa15ac450a23b5da60395969d9889f85524a7d62f243acf802e5daddbd98da
+TK8_ARMREF_PIN=3df6979a15e0ba77adf6df5edfc46bec5b77c5b505fd4e55e35637b25d2aebd8
 tk8_armref_sum() {
     sed -n '/^armed-refused=<job>@<fired>/,/^$/p' "$1" > "$2-help"
     sed -n '/^armref_tail=""$/,/^stall_tail=""$/{/^stall_tail=""$/!p;}' "$1" > "$2-scan"

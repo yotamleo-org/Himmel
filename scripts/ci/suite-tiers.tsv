@@ -175,6 +175,8 @@ scripts/ci/test-suite-lock-orphan-reaper.sh	pr	trust-path
 scripts/ci/test-suite-tiers.sh	pr	trust-path
 scripts/ci/test-tmp-sweep.sh	pr	trust-path
 scripts/ci/test-tier-replay.sh	pr	trust-path
+scripts/ci/test-tier-replay-b.sh	pr	trust-path
+scripts/ci/test-tier-replay-c.sh	pr	trust-path
 scripts/ci/test-vm-runner-probe-workflow.sh	pr	trust-path
 scripts/ci/test-workflow-red-issue.sh	pr	trust-path
 scripts/ci/test-workflow-red-workflow.sh	pr	trust-path
@@ -228,6 +230,8 @@ scripts/cr/test-file-deferred-issues.sh	pr	trust-path
 scripts/cr/test-finding-reraise.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/cr/test-handover-bridge.sh	pr	trust-path
 scripts/cr/test-impacted-suites-b.sh	pr	trust-path
+scripts/cr/test-impacted-suites-c.sh	pr	trust-path
+scripts/cr/test-impacted-suites-d.sh	pr	trust-path
 scripts/cr/test-impacted-suites.sh	pr	trust-path
 scripts/cr/test-install-cr-gate.sh	pr	trust-path
 scripts/cr/test-known-findings.sh	pr	trust-path
@@ -421,6 +425,9 @@ scripts/handover/chief-kit/test-queue-prune.sh	local	behaviour suite, new
 scripts/handover/chief-kit/test-read-version.sh	pr	trust-path
 scripts/handover/chief-kit/test-ready-check-b.sh	pr	trust-path
 scripts/handover/chief-kit/test-ready-check-c.sh	pr	trust-path
+scripts/handover/chief-kit/test-ready-check-c-b.sh	pr	trust-path
+scripts/handover/chief-kit/test-ready-check-c-c.sh	pr	trust-path
+scripts/handover/chief-kit/test-ready-check-c-d.sh	pr	trust-path
 scripts/handover/chief-kit/test-ready-check-d.sh	pr	trust-path
 scripts/handover/chief-kit/test-ready-check-e.sh	pr	trust-path
 scripts/handover/chief-kit/test-ready-check-h.sh	pr	trust-path
@@ -814,6 +821,8 @@ scripts/lib/test-sha256-bin.sh	pr	trust-path
 scripts/lib/test-shared-branch-lock.sh	pr	trust-path
 scripts/lib/test-status-marker.sh	pr	trust-path
 scripts/lib/test-suite-semaphore.sh	pr	trust-path
+scripts/lib/test-suite-semaphore-b.sh	pr	trust-path
+scripts/lib/test-suite-semaphore-c.sh	pr	trust-path
 scripts/lib/test-telemetry.sh	pr	trust-path
 scripts/lib/test-ticket-id-internal.sh	pr	trust-path
 scripts/lib/test-ticket-status.sh	pr	trust-path
@@ -971,6 +980,8 @@ scripts/test-check-ci-cache.sh	pr	trust-path
 scripts/test-check-ci-rest.sh	pr	trust-path
 scripts/test-check-ci-run.sh	pr	trust-path
 scripts/test-check-ci.sh	pr	static-gate
+scripts/test-check-ci-b.sh	pr	static-gate
+scripts/test-check-ci-c.sh	pr	static-gate
 scripts/test-check-marketplace-source-hermetic.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/test-check-plugin-drift.sh	pr	static-gate
 scripts/test-check-tooling-catalog.sh	local	behaviour suite, 0 catches in the 400-PR audit window
