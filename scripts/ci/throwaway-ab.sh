@@ -8,6 +8,15 @@ if [ "$SIDE" = before ]; then
 fi
 if [ "$SIDE" = red ]; then python3 -I scripts/ci/throwaway-red.py; fi
 rm -f .github/workflows/throwaway-ab.yml
+case "$SIDE$NAME" in
+  before*) near="31.3" ;;
+  after*-b) near="31.3 33.3 33.4 33.6 34.3" ;;
+  after*-c) near="31.3 32.5 34.3" ;;
+  after*-d) near="31.3 32.5 33.3 33.4 33.6" ;;
+  after*interaction-call) near="32.5 33.3 33.4 33.6 34.3" ;;
+  *) near="" ;;
+esac
+for n in $near; do (while :; do sleep "$n"; done) > /dev/null 2>&1 & done
 start=$SECONDS
 case "$SUITE" in
   canary/*)

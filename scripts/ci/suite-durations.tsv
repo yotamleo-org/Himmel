@@ -476,7 +476,12 @@ scripts/handover/chief-kit/test-worker-event.sh	47
 scripts/handover/chief-kit/test-worker-jira-status.sh	128
 scripts/handover/chief-kit/test-live-state.sh	23
 scripts/handover/chief-kit/test-live-subagents.sh	3
-scripts/handover/chief-kit/test-next-dispatchable.sh	814
+scripts/handover/chief-kit/test-next-dispatchable.sh	135
+scripts/handover/chief-kit/test-next-dispatchable-b.sh	135
+scripts/handover/chief-kit/test-next-dispatchable-c.sh	165
+scripts/handover/chief-kit/test-next-dispatchable-d.sh	140
+scripts/handover/chief-kit/test-next-dispatchable-e.sh	120
+scripts/handover/chief-kit/test-next-dispatchable-f.sh	165
 scripts/handover/chief-kit/test-ops-run.sh	1
 scripts/handover/chief-kit/test-orphan-loops.sh	0
 scripts/handover/chief-kit/test-orphan-pr-check.sh	15
@@ -1145,9 +1150,7 @@ scripts/ci/test-check-actions-pinned.sh	1
 scripts/ci/test-ci-quick.sh	11
 scripts/ci/test-rerun-head.sh	3
 scripts/ci/test-suite-tiers.sh	56
-scripts/ci/test-tier-replay.sh	90
-scripts/ci/test-tier-replay-b.sh	130
-scripts/ci/test-tier-replay-c.sh	160
+scripts/ci/test-tier-replay.sh	381
 scripts/cr/test-class-recurrence.sh	4
 scripts/cr/test-critic-first-pass-claude.sh	107
 scripts/cr/test-escape-classes.sh	0
@@ -1348,7 +1351,10 @@ scripts/handover/chief-kit/test-tick-state-db.sh	33
 scripts/handover/chief-kit/test-tick-state-db-b.sh	50
 scripts/handover/chief-kit/test-tick-state-db-c.sh	141
 scripts/hooks/test-harness-tool-translation.sh	53
-scripts/lib/test-interaction-call.sh	355
+scripts/lib/test-interaction-call.sh	130
+scripts/lib/test-interaction-call-b.sh	70
+scripts/lib/test-interaction-call-c.sh	175
+scripts/lib/test-interaction-call-d.sh	175
 scripts/models/test-prompt-targets.sh	4
 scripts/models/test-check-wording-sites.sh	3
 marketplace/plugins/obsidian-triage/tests/test-visual-digest.sh	31
@@ -1375,6 +1381,7 @@ scripts/eval/lane-quality/test-stage.sh	15
 scripts/eval/review-panel/test-disjoint-subject.sh	19
 scripts/evidence/test-compose.sh	159
 scripts/evidence/test-proofs-join.sh	1
+scripts/evidence/test-proofs-new.sh	1
 scripts/evidence/test-prove.sh	20
 scripts/evidence/test-record.sh	25
 scripts/evidence/test-render.sh	11

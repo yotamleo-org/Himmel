@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015  # A && B || C is intentional in the pass/fail reporting lines, as in test-brief-lint.sh
 # Run: bash scripts/handover/chief-kit/test-next-dispatchable.sh
-# selector: names testlib-next-dispatchable-series.sh testlib-next-dispatchable-predicates.sh testlib-next-dispatchable-fixtures.sh owe.sh readiness.sh status-drift.sh version-status-audit.sh series-ledger.py priority.sh tick.sh waiter.md tracker.py ticket-status.sh platform-dropped.re focus-refresh.sh fleet-manifest.sh queue-lock.sh proof-staging-expected.txt spec-check-lines.txt bypass-needs-spec.line jira-comments-stub.sh
+# selector: names testlib-next-dispatchable-shared.sh testlib-next-dispatchable-series.sh testlib-next-dispatchable-predicates.sh testlib-next-dispatchable-fixtures.sh owe.sh readiness.sh status-drift.sh version-status-audit.sh series-ledger.py priority.sh tick.sh waiter.md tracker.py ticket-status.sh platform-dropped.re focus-refresh.sh fleet-manifest.sh queue-lock.sh proof-staging-expected.txt spec-check-lines.txt bypass-needs-spec.line jira-comments-stub.sh
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SUT="${NEXT_DISPATCH:-$HERE/next-dispatchable.sh}"
@@ -10,6 +10,14 @@ SUT="${NEXT_DISPATCH:-$HERE/next-dispatchable.sh}"
 
 fails=0
 KP=HIMMEL
+
+PART=a
+if [ "${1:-}" = --part ]; then
+    case "${2:-}" in
+        a|b|c|d|e|f) PART="$2" ;;
+        *) echo "test-next-dispatchable.sh: --part takes a to f" >&2; exit 1 ;;
+    esac
+fi
 
 REAL_HOME="$HOME"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/next-dispatch-test.XXXXXX")" || exit 1
@@ -75,6 +83,40 @@ printf '{"schema":1,"workers":[{"doc":"%s","label":"N1"}]}\n' "$WORKER" > "$WORK
 seed HIMMEL-99 N1 "$WORKER" scripts/handover/chief-kit/live-file.sh  # the register, not the doc's scope line, says what N1 writes
 
 run() { NEXT_DISPATCH_MIRROR="$M" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_JIRA_CMD="${NEXT_DISPATCH_JIRA_CMD:-$MIRROR_JIRA}" bash "$SUT" "$@" 2>/dev/null; }
+
+check_fill_order_override() {
+    local mirror=$1 record=$2 rp inv plain overridden absent
+    local -a fo_args
+    if [ -f "$HERE/priority.sh" ]; then
+        require_ok rp env -u HIMMEL_FILL_ORDER USER_SLUG=tester bash "$HERE/priority.sh" path || return 1
+        rp=$RESULT_OUT
+        if [ -n "$rp" ]; then
+            mkdir -p "$(dirname "$rp")" && cp "$record" "$rp" || return 1
+        fi
+    fi
+    for inv in "--top 20 --owners $KP-999" "--top 20 --owners $KP-999 --priority-pool-only" "--owners $KP-999 --resume-only" "--owners $KP-999 --priority-pool-only --resume-only"; do
+        read -r -a fo_args <<< "$inv" || return 1
+        plain=$(unset HIMMEL_FILL_ORDER && fo_run "$mirror" "${fo_args[@]}") || return 1
+        overridden=$(HIMMEL_FILL_ORDER="$record" fo_run "$mirror" "${fo_args[@]}") || return 1
+        check "fill-order-default: the record at the resolved path ranks with no line or flag, as HIMMEL_FILL_ORDER does ($inv)" "$(printf '%s\n' "$overridden" | grep -v '^# fill-order ')" "$(printf '%s\n' "$plain" | grep -v '^# fill-order ')"
+        check "fill-order-default: the header names the record at the resolved path ($inv)" "# fill-order r2 $rp overlay=none" "$(printf '%s\n' "$plain" | grep '^# fill-order ')"
+        mv "$rp" "$rp.off" || return 1
+        absent=$(unset HIMMEL_FILL_ORDER && fo_run "$mirror" "${fo_args[@]}")
+        mv "$rp.off" "$rp" || return 1
+        [ "$(printf '%s\n' "$plain" | grep -v '^# fill-order ')" != "$(printf '%s\n' "$absent" | grep -v '^# fill-order ')" ] \
+            && pass "fill-order-default: the record really moves the order, with no line or flag ($inv)" \
+            || fail "fill-order-default: the record really moves the order, with no line or flag ($inv)"
+    done
+}
+export -f check_fill_order_override
+
+# shellcheck source=scripts/handover/chief-kit/testlib-next-dispatchable-shared.sh
+. "$HERE/testlib-next-dispatchable-shared.sh" || exit 1
+
+case "$PART" in
+    b) bash "$HERE/testlib-next-dispatchable-series.sh" "$WORK" "$REAL_HOME" "$M" "$M5" "$CGM" "$S1FAM"; exit ;;
+    [c-f]) bash "$HERE/testlib-next-dispatchable-predicates.sh" "$WORK" "$REAL_HOME" "$M" "$CGM" "$WORKER" "$S1FAM" "$PART"; exit ;;
+esac
 
 out="$(run --workers-from "$WORK/fleet.json")"
 has "a free To Do ticket is listed" "$out" "HIMMEL-1	"
@@ -193,29 +235,6 @@ rh="$(NEXT_DISPATCH_MIRROR="$M4" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_J
 has "a held root file excludes a ticket naming it: listed, its shared file an overlap" "$rh" "# overlap HIMMEL-40 "
 has "a held plugins/ path excludes a ticket naming it: listed, its shared file an overlap" "$rh" "# overlap HIMMEL-41 "
 
-M5="$WORK/m5/HIMMEL"; mkdir -p "$M5"
-M_SAVE="$M"; M="$M5"
-mk HIMMEL-50 "In Progress" Medium '[]' '[]' '[]' "orphan in progress" "Edit scripts/lib/r1.sh.
-
-## Comments
-
-### Op - 2026-10-15
-
-Slice 2 merged.
-Ticket stays open: slice 3 still owed.
-Unrelated closing remark."
-mk HIMMEL-51 "In Review" Low '[]' '[]' '[]' "orphan in review" "Edit scripts/lib/r2.sh."
-mk HIMMEL-52 "In Progress" High '[]' '[]' '[]' "has an open PR" "Edit scripts/lib/r3.sh."
-mk HIMMEL-53 "In Progress" High '[]' '[]' '[]' "has a live worker" "Edit scripts/lib/r4.sh."
-mk HIMMEL-54 "In Progress" High '[]' '[]' '[]' "an epic" "Edit scripts/lib/r5.sh."
-retype "$M5/HIMMEL-54.md" Epic
-mk HIMMEL-55 "In Progress" High '["parked"]' '[]' '[]' "parked" "Edit scripts/lib/r6.sh."
-mk HIMMEL-56 "To Do" Highest '[]' '[]' '[]' "plain to do" "Edit scripts/lib/r7.sh."
-mk HIMMEL-57 "In Progress" High '["blocked"]' '[]' '[]' "blocked label" "Edit scripts/lib/r8.sh."
-mk HIMMEL-58 "In Progress" High '[]' '[]' '["blocked by HIMMEL-56"]' "unresolved blocker" "Edit scripts/lib/r9.sh."
-M="$M_SAVE"
-LEG5="$WORK/HIMMEL-53-N9-live.md"; printf '> **Writes:** none named\n# live\n' > "$LEG5"
-printf '{"schema":1,"workers":[{"doc":"%s","label":"N9"}]}\n' "$LEG5" > "$WORK/fleet5.json"
 rs="$(NEXT_DISPATCH_MIRROR="$M5" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_JIRA_CMD="$MIRROR_JIRA" bash "$SUT" --workers-from "$WORK/fleet5.json" 2>/dev/null)"
 has "an In Progress ticket with no worker and no PR is listed as RESUME" "$rs" "RESUME	HIMMEL-50"
 has "an In Review orphan is listed as RESUME" "$rs" "RESUME	HIMMEL-51"
@@ -310,18 +329,6 @@ rm -f "$GH_FAIL"
 has "a failed open-PR read is reported on the RESUME read" "$rf" "open PRs unknown"
 lacks "a failed open-PR read lists no RESUME row" "$rf" "RESUME	"
 
-M6="$WORK/m6/HIMMEL"; mkdir -p "$M6"
-M_SAVE="$M"; M="$M6"
-mk HIMMEL-70 "IN CI" Medium '[]' '[]' '[]' "in ci merged pr" "Edit scripts/lib/c1.sh."
-mk HIMMEL-71 "IN CI" Medium '[]' '[]' '[]' "in ci open pr" "Edit scripts/lib/c2.sh."
-mk HIMMEL-72 "IN CI" Medium '[]' '[]' '[]' "in ci no pr" "Edit scripts/lib/c3.sh."
-mk HIMMEL-73 "IN CI" Medium '[]' '[]' '[]' "in ci merged pr live worker" "Edit scripts/lib/c4.sh."
-mk HIMMEL-74 "IN CI" Medium '[]' '[]' '[]' "in ci lookalike merged key only" "Edit scripts/lib/c5.sh."
-mk HIMMEL-75 "IN CI" Medium '[]' '[]' '[]' "in ci story with a merged pr" "Edit scripts/lib/c6.sh."
-retype "$M6/HIMMEL-75.md" Story
-M="$M_SAVE"
-LEG6="$WORK/HIMMEL-73-N9-live.md"; printf '> **Writes:** none named\n# live\n' > "$LEG6"
-printf '{"schema":1,"workers":[{"doc":"%s","label":"N9"}]}\n' "$LEG6" > "$WORK/fleet6.json"
 printf '4300\tfix(x): [HIMMEL-70] merged\tfix/himmel-70-m\n4301\tfix(x): [HIMMEL-73] merged\tfix/himmel-73-m\n4302\tfix(x): [HIMMEL-71] earlier\tfix/himmel-71-e\n4303\tfix(x): [HIMMEL-740] lookalike\tfix/himmel-740-l\n4304\tfix(x): [HIMMEL-75] story merged\tfix/himmel-75-m\n' > "$MERGED_TSV"
 printf '4310\tfix(x): [HIMMEL-71] open\tfix/himmel-71-o\n' > "$PRS_TSV"
 rc6() { NEXT_DISPATCH_MIRROR="$M6" NEXT_DISPATCH_GH_CMD="$WORK/gh" bash "$SUT" --resume-only --workers-from "$WORK/fleet6.json" 2>/dev/null; }
@@ -950,30 +957,13 @@ mk HIMMEL-951 "To Do" Medium '["operator-decision"]' '["v1.0.1"]' '[]' "waits on
 mk HIMMEL-962 "To Do" Medium '[]' '["v1.0.1"]' '[]' "names a directory without its slash" "Tidy the helpers in scripts/lib."
 M="$M_SAVE"
 cp "$WORK/jira-mirror/HIMMEL.versions.tsv" "$WORK/jira-mirror-dd/HIMMEL.versions.tsv"
-cat > "$WORK/gh-dd" <<'EOF'
-#!/usr/bin/env bash
-printf '%s\n' "$*" >> "$DD_DIR/gh.args"
-if [ "$1" = api ]; then
-    for a in "$@"; do case "$a" in */pulls/*/files) p="$a" ;; esac; done
-    n="${p#*/pulls/}"; n="${n%/files}"
-    if [ -f "$DD_DIR/fail-$n" ]; then echo 'gh: HTTP 406: diff exceeded the maximum number of files (300)' >&2; exit 1; fi
-    cat "$DD_DIR/files-$n"; exit 0
-fi
-if [ "$1 $2" = "pr diff" ]; then  # the old read: a PR over 300 files fails
-    if [ -f "$DD_DIR/fail-$3" ]; then echo 'gh: HTTP 406: diff exceeded the maximum number of files (300)' >&2; exit 1; fi
-    cat "$DD_DIR/files-$3"; exit 0
-fi
-if [ "$2" = list ]; then
-    case "$*" in *merged*) ;; *headRefName*) cat "$DD_DIR/prs.tsv" ;; *) cut -f1 "$DD_DIR/prs.tsv" ;; esac
-fi
-EOF
 cat > "$WORK/jira-dd" <<'EOF'
 #!/usr/bin/env bash
 [ "$1" = get ] || exit 2
 st="$(awk -v k="$2" '$1 == k {sub(/^[^ ]+ /, ""); print}' "$DD_DIR/live.txt")"
 printf '%s\tTask\t%s\tlive\n' "$2" "${st:-To Do}"
 EOF
-chmod +x "$WORK/gh-dd" "$WORK/jira-dd"
+chmod +x "$WORK/jira-dd"
 printf '%s Done\n%s In Progress\n' "$KP-910" "$KP-911" > "$DD_DIR/live.txt"
 printf '5001\tfix(x): [HIMMEL-9101] one\tfix/himmel-9101-one\n5002\tfix(x): [HIMMEL-9102] huge\tfix/himmel-9102-huge\n5003\tfix(x): [HIMMEL-9103] three\tfix/himmel-9103-three\n' > "$DD_DIR/prs.tsv"
 printf 'scripts/lib/dd-pr1.sh\n' > "$DD_DIR/files-5001"
@@ -1094,7 +1084,6 @@ has "Done category: a blocker in a Done-category status (wont do) is resolved" "
 printf -- '---\nkey: "HIMMEL-9303"\ntype: "Task"\nstatus: "wont do"\nstatusCategory: "Done"\npriority: "High"\nlabels: []\nfixVersions: ["v1.0.1"]\nparent: null\nlinks:\n  blocks: []\n  blocked_by: []\n  relates: []\n---\n\n# HIMMEL-9303: stale wont do\n\n## Description\n\nEdit scripts/lib/stale.sh.\n' > "$M/HIMMEL-9303.md"
 mk HIMMEL-9304 "To Do" High '[]' '["v1.0.1"]' '["HIMMEL-9303"]' "blocked by a reopened ticket" "Edit scripts/lib/after-reopen.sh."
 # shellcheck disable=SC2016  # the $ names are literal text of the fake Jira CLI, expanded when it runs
-printf '#!/usr/bin/env bash\n[ "$1" = get ] || exit 2\nprintf "%%s\\tTask\\t%%s\\tt\\n" "$2" "$LIVE_STATUS"\n' > "$WORK/jira-live"; chmod +x "$WORK/jira-live"
 reopen_out="$(NEXT_DISPATCH_JIRA_CMD="$WORK/jira-live" LIVE_STATUS="In Progress" run --no-classify)"; reopen_rc=$?
 [ "$reopen_rc" = 0 ] && pass "Done category: reopened live run exits 0" || fail "Done category: reopened live run exited $reopen_rc"
 lacks "Done category: a mirror wont do blocker reopened live still blocks" "$reopen_out" "HIMMEL-9304"
@@ -1265,31 +1254,6 @@ on="$(runn --priority-pool-only --owners "$KP-999" --top 7)"
 has "(8336) with no open version the intake line names the keys and no version" "$on" "# intake 2: HIMMEL-901 HIMMEL-902"
 lacks "(8336) with no open version the intake line never reads 'for no open version'" "$on" "no open version"
 
-check_fill_order_override() {
-    local mirror=$1 record=$2 rp inv plain overridden absent
-    local -a args
-    if [ -f "$HERE/priority.sh" ]; then
-        require_ok rp env -u HIMMEL_FILL_ORDER USER_SLUG=tester bash "$HERE/priority.sh" path || return 1
-        rp=$RESULT_OUT
-        if [ -n "$rp" ]; then
-            mkdir -p "$(dirname "$rp")" && cp "$record" "$rp" || return 1
-        fi
-    fi
-    for inv in "--top 20 --owners $KP-999" "--top 20 --owners $KP-999 --priority-pool-only" "--owners $KP-999 --resume-only" "--owners $KP-999 --priority-pool-only --resume-only"; do
-        read -r -a args <<< "$inv" || return 1
-        plain=$(unset HIMMEL_FILL_ORDER && fo_run "$mirror" "${args[@]}") || return 1
-        overridden=$(HIMMEL_FILL_ORDER="$record" fo_run "$mirror" "${args[@]}") || return 1
-        check "fill-order-default: the record at the resolved path ranks with no line or flag, as HIMMEL_FILL_ORDER does ($inv)" "$(printf '%s\n' "$overridden" | grep -v '^# fill-order ')" "$(printf '%s\n' "$plain" | grep -v '^# fill-order ')"
-        check "fill-order-default: the header names the record at the resolved path ($inv)" "# fill-order r2 $rp overlay=none" "$(printf '%s\n' "$plain" | grep '^# fill-order ')"
-        mv "$rp" "$rp.off" || return 1
-        absent=$(unset HIMMEL_FILL_ORDER && fo_run "$mirror" "${args[@]}")
-        mv "$rp.off" "$rp" || return 1
-        [ "$(printf '%s\n' "$plain" | grep -v '^# fill-order ')" != "$(printf '%s\n' "$absent" | grep -v '^# fill-order ')" ] \
-            && pass "fill-order-default: the record really moves the order, with no line or flag ($inv)" \
-            || fail "fill-order-default: the record really moves the order, with no line or flag ($inv)"
-    done
-}
-export -f check_fill_order_override
 NS="$WORK/ns"; mkdir -p "$NS/bin"
 NS_REAL_NODE="$(command -v node)"
 cat > "$NS/bin/node" <<'EOF'
@@ -1420,4 +1384,4 @@ has "11797: a live Done core ticket gives its slot to the next DESIGN row" "$nsd
 lacks "11797: and prints no DESIGN row itself" "$nsd" "DESIGN	ACME-2201	"
 
 M="$NS_M_SAVE"; printf '%s\n' "$NS_PRS_SAVE" > "$PRS_TSV"
-bash "$HERE/testlib-next-dispatchable-series.sh" "$WORK" "$REAL_HOME" "$fails" "$M" "$M5" "$WORKER"
+finish

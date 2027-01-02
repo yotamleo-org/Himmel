@@ -53,9 +53,7 @@ scripts/ci/test-suite-concurrency.sh	166
 scripts/ci/test-suite-lock-brand-gap.sh	71
 scripts/ci/test-suite-lock-orphan-reaper.sh	17
 scripts/ci/test-suite-tiers.sh	56
-scripts/ci/test-tier-replay.sh	90
-scripts/ci/test-tier-replay-b.sh	130
-scripts/ci/test-tier-replay-c.sh	160
+scripts/ci/test-tier-replay.sh	381
 scripts/cloud/test-parity-probe.sh	9
 scripts/codex/test-dispatch-codex-exec.sh	220
 scripts/codex/test-hook-smoke-demo.sh	17
@@ -121,7 +119,12 @@ scripts/handover/chief-kit/test-handover-token-grammar.sh	29
 scripts/handover/chief-kit/test-holds.sh	112
 scripts/handover/chief-kit/test-judge-ladder.sh	13
 scripts/handover/chief-kit/test-live-state.sh	27
-scripts/handover/chief-kit/test-next-dispatchable.sh	814
+scripts/handover/chief-kit/test-next-dispatchable.sh	135
+scripts/handover/chief-kit/test-next-dispatchable-b.sh	135
+scripts/handover/chief-kit/test-next-dispatchable-c.sh	165
+scripts/handover/chief-kit/test-next-dispatchable-d.sh	140
+scripts/handover/chief-kit/test-next-dispatchable-e.sh	120
+scripts/handover/chief-kit/test-next-dispatchable-f.sh	165
 scripts/handover/chief-kit/test-orphan-pr-check.sh	27
 scripts/handover/chief-kit/test-ready-check-i.sh	361
 scripts/handover/chief-kit/test-ready-check-j.sh	271
