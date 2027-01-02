@@ -73,7 +73,7 @@ eq "its title is read back" 'Water the roses' "$(field '#1' title)"
 has "its text is read back" 'The roses are dry.' "$(field '#1' body)"
 eq "a new ticket is to do" 'To Do' "$(field '#1' status)"
 
-export HIMMEL_PLAN_GATE=off
+export HIMMEL_MINERVA_GATE=off
 ticket status '#1' 'In Progress'
 eq "begun: the status" 'In Progress' "$(field 1 status)"
 eq "begun: a project without such a label gets one" 'bug,in progress' "$(state 's.labels.join()')"

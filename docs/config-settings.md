@@ -85,7 +85,7 @@ except a single step, a lane or a plugin: there, set `on` or `off`.
 | `handover.root` | Directory holding task handover state. | an absolute path with no '.' or '..' part, quote, '#', '$', backslash or control character | `HANDOVER_DIR` | no |
 | `luna.vaultPath` | Absolute path of your luna vault. | an absolute path with no '.' or '..' part, quote, '#', '$', backslash or control character; the folder must exist | `LUNA_VAULT_PATH` | no |
 | `himmel.repo` | Absolute path of the himmel checkout. | an absolute path with no '.' or '..' part, quote, '#', '$', backslash or control character; the folder must exist | `HIMMEL_REPO` | no |
-| `planning.gate` | Planning before building: on or off (default on). | `on` or `off` | `HIMMEL_PLAN_GATE` | yes |
+| `minerva.gate` | Minerva, before the first line of code: on or off (default on). | `on` or `off` | `HIMMEL_MINERVA_GATE` | yes |
 | `tracker.teamMode` | Team mode for the tracker board: on or off (default off). | `on` or `off` | `HIMMEL_TRACKER_TEAM_MODE` | no |
 | `status.operatorView` | Operator view of the Status page: on or off (default off). | `on` or `off` | `HIMMEL_STATUS_OPERATOR_VIEW` | no |
 | `jira.testProject` | The one Jira project the live tests may write to, such as HTEST. | a Jira project key (`^[A-Z][A-Z0-9]+$`) | `JIRA_TEST_PROJECT` | no |

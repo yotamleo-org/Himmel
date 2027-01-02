@@ -95,12 +95,12 @@
         ],
         "effect": "your next commit"
       } },
-    { "name": "HIMMEL_PLAN_GATE", "class": "config", "project": true, "explanation": "Planning before building: on or off (default on).", "effect": "On: an agent asks for the planning level of a ticket before it may be set to In Progress, and a large or risky one needs a short plan first. Off: nothing is asked.",
+    { "name": "HIMMEL_MINERVA_GATE", "class": "config", "project": true, "explanation": "Minerva, before the first line of code: on or off (default on).", "effect": "On: an agent runs `himmelctl minerva start` before a ticket may be set to In Progress, and a large or risky one needs a short plan first. Off: nothing is asked.",
       "page": {
-        "path": "planning.gate",
+        "path": "minerva.gate",
         "section": "Tickets and commits",
-        "item": "Planning",
-        "title": "Plan before building?",
+        "item": "Minerva",
+        "title": "Ask before the first line of code?",
         "help": "Before the first line of code Himmel looks at how large and how risky a ticket is. A small one starts at once. A large or risky one needs a short plan that another model has read.",
         "options": [
           {
@@ -201,7 +201,7 @@
     { "path": "handover.root", "protected": false, "owner": "scripts/himmelctl/bin.js", "kind": "behaviour", "explanation": "Directory holding handover state." },
     { "path": "luna.vaultPath", "protected": false, "owner": "scripts/himmelctl/bin.js", "kind": "behaviour", "explanation": "Absolute path of the luna vault." },
     { "path": "himmel.repo", "protected": false, "owner": "scripts/himmelctl/bin.js", "kind": "behaviour", "explanation": "Absolute path of the himmel checkout." },
-    { "path": "planning.gate", "protected": false, "owner": "scripts/himmelctl/bin.js", "kind": "behaviour", "explanation": "Planning before building." },
+    { "path": "minerva.gate", "protected": false, "owner": "scripts/himmelctl/bin.js", "kind": "behaviour", "explanation": "Before the first line of code." },
     { "path": "tracker.teamMode", "protected": false, "owner": "scripts/himmelctl/bin.js", "kind": "behaviour", "explanation": "Team mode for the tracker board." },
     { "path": "status.operatorView", "protected": false, "owner": "scripts/himmelctl/bin.js", "kind": "behaviour", "explanation": "Operator view of the Status page." },
     { "path": "jira.testProject", "protected": false, "owner": "scripts/himmelctl/bin.js", "kind": "behaviour", "explanation": "Jira project the live tests may write to." }

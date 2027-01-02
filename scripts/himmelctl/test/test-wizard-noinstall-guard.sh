@@ -54,7 +54,7 @@ t3-update-compare.sh
 hook-log-rotate.mjs
 project-mode.mjs
 ticket.sh
-plan.sh
+minerva.sh
 NAMES
 
 extract_script_targets() {

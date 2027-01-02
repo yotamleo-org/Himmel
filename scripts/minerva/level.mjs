@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// How much planning a change needs: 1 nothing extra, 2 a plan first, 3 tried and designed first.
+// What a change needs first: 1 nothing extra, 2 a plan first, 3 tried and designed first.
 // node level.mjs < change.json, or from git: node level.mjs --diff <base> [<commit>]
 import { execFileSync } from 'node:child_process';
 import { readFileSync, realpathSync } from 'node:fs';
@@ -18,7 +18,7 @@ const PAGE = /\.(html|css|scss|tsx|jsx|vue|svelte)$|(^|\/)(public|site|web|[^/]*
 
 export const isProgram = (path) => !TEST.test(path) && !NO_PROGRAM.test(path);
 
-export function planningLevel({ files, lines, twoWriters = false, stays = false }) {
+export function workLevel({ files, lines, twoWriters = false, stays = false }) {
   const program = files.filter(([path]) => isProgram(path));
   const added = program.length && lines !== undefined ? lines : program.reduce((sum, [, n]) => sum + n, 0);
   const folders = new Set(program.map(([path]) => path.split('/').slice(0, -1).slice(0, 2).join('/'))).size;
@@ -51,12 +51,12 @@ export function diffFiles(base, commit) {
 }
 
 function main(argv) {
-  if (argv[0] === '--diff' && argv[1] && argv.length <= 3) return planningLevel({ files: diffFiles(argv[1], argv[2]) });
+  if (argv[0] === '--diff' && argv[1] && argv.length <= 3) return workLevel({ files: diffFiles(argv[1], argv[2]) });
   if (argv.length) throw new Error('usage: level.mjs --diff <base> [<commit>], or a change as JSON on stdin');
   const change = JSON.parse(readFileSync(0, 'utf8'));
   const ok = Array.isArray(change?.files) && change.files.every((f) => Array.isArray(f) && typeof f[0] === 'string' && Number.isInteger(f[1]));
   if (!ok) throw new Error('"files" must be a list of [path, added lines]');
-  return planningLevel(change);
+  return workLevel(change);
 }
 
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {

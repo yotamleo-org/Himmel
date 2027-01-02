@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# plan.sh — how much planning a ticket needs, asked before the first line of code.
+# minerva.sh — what a ticket needs, asked before the first line of code.
 set -uo pipefail
 
 usage() {
     cat <<'TXT'
-usage: himmelctl plan <command>     (run it inside the project)
+usage: himmelctl minerva <command>     (run it inside the project)
   start <ticket> --lines <n> --two-writers yes|no --undo yes|no
         --sure seen|read|guess --new yes|no --check <text> --today <text> <file>...
         before the first line of code: the files you will change, about how many new
@@ -30,7 +30,7 @@ usage: himmelctl plan <command>     (run it inside the project)
         before the reviews: is the real change larger than it was planned?
   show <ticket>              the record as JSON
 The user can switch it off on the Configuration page or with:
-  himmelctl config set planning.gate off
+  himmelctl config set minerva.gate off
 Exit: 0 go on, 1 it failed, 2 wrong use, 3 the plan is missing.
 TXT
 }
@@ -40,7 +40,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/../lib/load-dotenv.sh" || exit 1
 # shellcheck source=scripts/lib/tracker.sh
 . "$HERE/../lib/tracker.sh" || exit 1
-load_dotenv TRACKER JIRA_PROJECT_KEY HIMMEL_PLAN_GATE
+load_dotenv TRACKER JIRA_PROJECT_KEY HIMMEL_MINERVA_GATE
 
 case "${1:-}" in
     ''|--help) usage; exit 0 ;;
@@ -56,25 +56,25 @@ in_progress() {
     [ "$kind" = none ] || bash "$HERE/../ticket.sh" status "$ticket" "In Progress"
 }
 
-case "${HIMMEL_PLAN_GATE:-on}" in
+case "${HIMMEL_MINERVA_GATE:-on}" in
     on|1) ;;
     off|0)
         case "$verb" in
-            start) echo "Planning levels are off in this project."; in_progress; exit $? ;;
-            check) echo "Planning levels are off in this project."; exit 0 ;;
+            start) echo "Minerva is off in this project."; in_progress; exit $? ;;
+            check) echo "Minerva is off in this project."; exit 0 ;;
             started) exit 0 ;;
         esac ;;
-    *) echo "plan: HIMMEL_PLAN_GATE is neither on nor off" >&2; exit 1 ;;
+    *) echo "minerva: HIMMEL_MINERVA_GATE is neither on nor off" >&2; exit 1 ;;
 esac
 
 common=$(git rev-parse --git-common-dir) || exit 1
 common=$(cd "$common" && pwd) || exit 1
-note="$common/himmel-plan/note.$$"
+note="$common/himmel-minerva/note.$$"
 trap 'rm -f "$note"' EXIT
-node "$HERE/plan.mjs" "$verb" "$common/himmel-plan" "$ticket" "$note" "$@" || exit $?
+node "$HERE/minerva.mjs" "$verb" "$common/himmel-minerva" "$ticket" "$note" "$@" || exit $?
 [ "$verb" = start ] || exit 0
 
 kind=$(project_mode_tracker) || exit 1
-[ "$kind" = none ] || tracker_comment "$ticket" "$note" || { echo "plan: the plan could not be written on $ticket, so it does not start; run the same command again" >&2; exit 1; }
-node "$HERE/plan.mjs" written "$common/himmel-plan" "$ticket" "$note" || exit $?
+[ "$kind" = none ] || tracker_comment "$ticket" "$note" || { echo "minerva: the plan could not be written on $ticket, so it does not start; run the same command again" >&2; exit 1; }
+node "$HERE/minerva.mjs" written "$common/himmel-minerva" "$ticket" "$note" || exit $?
 in_progress

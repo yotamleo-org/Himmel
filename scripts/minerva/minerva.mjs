@@ -1,8 +1,8 @@
-// plan.mjs: the part of plan.sh that reads arguments, judges the plan page and keeps the record.
+// minerva.mjs: the part of minerva.sh that reads arguments, judges the plan page and keeps the record.
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join, posix } from 'node:path';
-import { diffFiles, planningLevel } from './level.mjs';
+import { diffFiles, workLevel } from './level.mjs';
 
 const STOPS = 'What could stop it later';
 const PARTS = ['What and where', 'Who else writes or reads it', 'What is already there, and a stop half way', 'What we accept as not solved', 'The chart', STOPS];
@@ -114,7 +114,7 @@ function start() {
     console.error('Do not build on a guess. Read the code, or try the smallest version that runs in a scratch folder, then run this again with --sure read or --sure seen.');
     return NEEDS_PLAN;
   }
-  const found = chiefsWord(o, planningLevel({ files: o.files.map((f) => [f, 0]), lines: Number(o.lines), ...answers }), readRecord());
+  const found = chiefsWord(o, workLevel({ files: o.files.map((f) => [f, 0]), lines: Number(o.lines), ...answers }), readRecord());
   const { missing, page, reading } = missingOf(o, found.level, [...(isNew ? [TRIED] : []), ...(answers.twoWriters ? [MODEL] : [])]);
   const record = { ticket, level: found.level, programSaid: found.programSaid, byHand: found.byHand, why: found.why, lines: Number(o.lines), ...answers, sure, isNew, ...shown, reader: o.reader };
   mkdirSync(dir, { recursive: true });
@@ -125,7 +125,7 @@ function start() {
     return NEEDS_PLAN;
   }
   const plan = page ? `\n${page.trim()}\n\n## Read once by ${o.reader}\n\n${reading}\n` : '';
-  writeFileSync(out, `Planning level ${found.level}: ${found.why}.\n\nThe check: ${shown.check}\nToday it shows: ${shown.today}\n${plan}`);
+  writeFileSync(out, `Level ${found.level}: ${found.why}.\n\nThe check: ${shown.check}\nToday it shows: ${shown.today}\n${plan}`);
   save({ ...record, missing: ['the note on the ticket'] });
   return 0;
 }
@@ -146,18 +146,18 @@ function check() {
   } catch {
     throw new Wrong(`git does not know ${o.base ?? 'origin/HEAD'} here; name the main branch with --base`);
   }
-  const real = planningLevel({ files, twoWriters: record?.twoWriters, stays: record?.stays });
+  const real = workLevel({ files, twoWriters: record?.twoWriters, stays: record?.stays });
   console.log(`The change is level ${real.level}: ${real.why}.`);
   if (record && !record.missing && real.level <= Math.max(record.level, record.programSaid)) return 0;
   if (!record && real.level === 1) return 0;
-  console.error(`${record ? `It was planned as level ${record.level}` : 'No plan is on record'}. Write the plan now with "himmelctl plan start" and give it to the reviewers with the change.`);
+  console.error(`${record ? `It was planned as level ${record.level}` : 'No plan is on record'}. Write the plan now with "himmelctl minerva start" and give it to the reviewers with the change.`);
   return NEEDS_PLAN;
 }
 
 function started() {
   const record = readRecord();
   if (record && !record.missing) return 0;
-  console.error(`${ticket} has ${record ? `level ${record.level} and no finished plan` : 'no planning level'} yet. Before the first line of code: himmelctl plan start ${ticket} ... (himmelctl plan alone explains it).`);
+  console.error(`${ticket} has ${record ? `level ${record.level} and no finished plan` : 'no level'} yet. Before the first line of code: himmelctl minerva start ${ticket} ... (himmelctl minerva alone explains it).`);
   return NEEDS_PLAN;
 }
 
@@ -169,6 +169,6 @@ function show() {
 try {
   process.exitCode = { start, written, check, started, show }[verb]();
 } catch (e) {
-  console.error(`plan: ${e.message}`);
+  console.error(`minerva: ${e.message}`);
   process.exitCode = e instanceof Wrong ? 2 : 1;
 }

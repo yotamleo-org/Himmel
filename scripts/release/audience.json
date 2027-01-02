@@ -16,7 +16,7 @@
     {"glob":"marketplace/plugins/himmel-ops/**","audience":"adopter","why":"plugin served to adopters (v1 contract)"},
     {"glob":"marketplace/plugins/himmel-guard/**","audience":"adopter","why":"standalone guard plugin"},
     {"glob":"scripts/himmel/**","audience":"adopter","why":"runtime"},
-    {"glob":"scripts/planning/**","audience":"adopter","why":"planning levels (himmelctl plan)"},
+    {"glob":"scripts/minerva/**","audience":"adopter","why":"what a ticket needs first (himmelctl minerva)"},
     {"glob":"scripts/himmelctl/**","audience":"adopter","why":"installer and config CLI"},
     {"glob":"scripts/config-ui/**","audience":"adopter","why":"Web Config UI"},
     {"glob":"scripts/harnesses/**","audience":"adopter","why":"harness descriptors"},

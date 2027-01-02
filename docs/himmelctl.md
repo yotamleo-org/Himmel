@@ -40,7 +40,7 @@ ones change something.
 | `migrate-scopes` | `--adopt`, `--remove`, `--undo` (`--dry-run` only prints) | move several projects off a machine-wide install |
 | `cgroup` | see `himmelctl --help` | Linux memory limits for a station |
 | `ticket` | `new`, `status`, `comment`; `list` and `get` only read | [configuration.md](configuration.md#github-issues-as-tickets): the tickets of the project you stand in |
-| `plan` | `start`; `check` and `show` only read | [configuration.md](configuration.md#planning-before-building): how much planning a ticket needs |
+| `minerva` | `start`; `check` and `show` only read | [configuration.md](configuration.md#minerva-before-the-first-line-of-code): what a ticket needs before the first line of code |
 | `t3-compact` | `apply`, `vacuum`; `plan` writes a plan file | Linux: compact the T3 Code database. `apply` refuses every plan, because the usage store it needs is removed |
 | `--version [--all]` | no | |
 
@@ -149,7 +149,7 @@ The accepted value depends on the path:
 | `lanes.<id>` | `on` / `off` | Delegation lanes |
 | `tracker.teamMode` | `on` / `off` | `HIMMEL_TRACKER_TEAM_MODE`, the board's team-mode switch; `config get` prints `on` or `off` |
 | `status.operatorView` | `on` / `off` | `HIMMEL_STATUS_OPERATOR_VIEW`, shows the operator's part of the Status page too (Needs you, promises, owed proofs, Fleet health), the weekly trends on Health and the Reviewers tab of Tool health; not set means `off`; `config get` prints `on` or `off` |
-| `planning.gate` | `on` / `off` | `HIMMEL_PLAN_GATE`, whether a ticket needs a planning level before it may be `In Progress`; not set means `on`; saved in the same place as the commit rules |
+| `minerva.gate` | `on` / `off` | `HIMMEL_MINERVA_GATE`, whether a ticket has to go through `minerva start` before it may be `In Progress`; not set means `on`; saved in the same place as the commit rules |
 | `hooks.plugin.<name>` | `on` / `off` | Opt-in hook plugins; set-only, runs `claude plugin enable` or `disable` |
 | `commit.tracker` | `jira` / `github` / `local` / `none` | The ticket system. In the folder of a project it counts for that project only (`.himmel/project.conf` there), elsewhere for the whole computer; `github` only in a project whose address is on GitHub |
 | `commit.ticketIdRequired` | `on` / `off` | Whether a commit needs a ticket reference; saved in the same place |

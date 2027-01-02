@@ -34,7 +34,7 @@ the decisions that wait for you at the top.
 
 - A large or risky ticket gets a short plan first, which a second model reads
   before anything is built. Small ones start at once
-  ([how](../configuration.md#planning-before-building)).
+  ([how](../configuration.md#minerva-before-the-first-line-of-code)).
 - It works with Jira, GitHub issues and the local ticket list, whichever your
   project uses.
 - It merges only when you said so or the rules of your project do. Otherwise

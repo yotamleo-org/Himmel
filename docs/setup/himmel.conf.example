@@ -22,8 +22,8 @@
 # CONVENTIONAL_COMMITS=1
 # HIMMEL_TRACKER_TEAM_MODE=off
 
-# Planning before building (on unless switched off)
-# HIMMEL_PLAN_GATE=off
+# Minerva, before the first line of code (on unless switched off)
+# HIMMEL_MINERVA_GATE=off
 
 # Status page
 # HIMMEL_STATUS_OPERATOR_VIEW=off
