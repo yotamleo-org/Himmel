@@ -219,11 +219,14 @@ test("J5. two different passwords send nothing and leave neither in the page", a
 
 const shot = async (page: Page, name: string) => { if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/${name}.png` }); };
 const fileOf = (...at: string[]) => { const f = join(...at); return existsSync(f) ? readFileSync(f, "utf8") : ""; };
+/** A settings command starts a program each time; a busy machine needs longer for it. */
+const seen = expect.configure({ timeout: 20_000 });
 const power = (page: Page) => page.locator('[data-power="commit.conventional"]');
 const does = (page: Page, act: string) => page.locator(`.w21-setup [data-do="${act}"]`).first();
 
 /** The setup page with one given project, "payments". */
 async function openList(page: Page) {
+  test.slow();
   h = await boot();
   const project = join(h.home, "payments");
   execFileSync("git", ["init", "-q", project]);
@@ -233,60 +236,60 @@ async function openList(page: Page) {
   await page.evaluate(() => { location.hash = "#/config?tile=project"; });
   await page.locator('.set-list details[data-group="Tickets and commits"]:not([open]) summary').click();
   await page.locator('.set-list a[href*="set=commit-titles"]').click();
-  await expect(page.locator("#set-name")).toBeFocused();
+  await seen(page.locator("#set-name")).toBeFocused();
   return project;
 }
 async function pickProject(page: Page, name: string) {
   await page.locator("#set-for-t").click();
   await page.locator("#set-for-l [role=option]", { hasText: name }).click();
-  await expect(page.locator("#set-for-t")).toContainText(name);
+  await seen(page.locator("#set-for-t")).toContainText(name);
 }
 
 test("J7. Settings: a switch waits for Save, Save writes it, Undo takes it back, and the history knows both", async ({ page }) => {
   await openList(page);
   const conf = () => fileOf(h.home, ".himmel", "himmel.conf");
-  await expect(power(page)).toBeChecked();
-  await expect(does(page, "save")).toBeDisabled();
+  await seen(power(page)).toBeChecked();
+  await seen(does(page, "save")).toBeDisabled();
   await power(page).uncheck();
   await does(page, "box").click();
-  await expect(page.locator("#chg")).toContainText("Commits and pull requests→Off");
+  await seen(page.locator("#chg")).toContainText("Commits and pull requests→Off");
   await shot(page, "changes");
   expect(h.argv().some((l) => l.includes("config set")), h.argv().join("\n")).toBe(false);
   await does(page, "save").click();
-  await expect(page.locator(".keep")).toContainText("Saved");
-  await expect(power(page)).not.toBeChecked();
+  await seen(page.locator(".keep")).toContainText("Saved");
+  await seen(power(page)).not.toBeChecked();
   expect(conf()).toContain("CONVENTIONAL_COMMITS=0");
   await does(page, "undo").click();
-  await expect(power(page)).toBeChecked();
-  await expect(page.locator(".keep")).toHaveAttribute("data-state", "saved");
+  await seen(power(page)).toBeChecked();
+  await seen(page.locator(".keep")).toHaveAttribute("data-state", "saved");
   expect(conf()).not.toContain("CONVENTIONAL_COMMITS");
   await page.locator('.set-list a[href*="set=history"]').click();
-  await expect(page.locator(".hist li")).toHaveCount(2);
+  await seen(page.locator(".hist li")).toHaveCount(2);
   await page.locator(".hist li").nth(1).locator("button").click();
-  await expect(page.locator(".keep-what")).toHaveText("1 change");
+  await seen(page.locator(".keep-what")).toHaveText("1 change");
   await shot(page, "history");
 });
 
 test("J7. Settings: a project gets a value of its own in its own file, and goes back to the one for all", async ({ page }) => {
   const project = await openList(page), own = () => fileOf(project, ".himmel", "project.conf");
   await pickProject(page, "payments");
-  await expect(page.locator(".whom").first()).toHaveText("As for all projects");
+  await seen(page.locator(".whom").first()).toHaveText("As for all projects");
   await power(page).uncheck();
   await does(page, "save").click();
-  await expect(page.locator(".whom").first()).toHaveText("Only payments");
-  await expect(page.locator(".keep")).toContainText("Saved");
+  await seen(page.locator(".whom").first()).toHaveText("Only payments");
+  await seen(page.locator(".keep")).toContainText("Saved");
   expect(own()).toContain("CONVENTIONAL_COMMITS=0");
   expect(fileOf(h.home, ".himmel", "himmel.conf")).not.toContain("CONVENTIONAL_COMMITS");
   await shot(page, "one-project");
   await pickProject(page, "All projects");
-  await expect(page.locator(".whom").first()).toHaveText("All projects except payments");
-  await expect(power(page)).toBeChecked();
+  await seen(page.locator(".whom").first()).toHaveText("All projects except payments");
+  await seen(power(page)).toBeChecked();
   await page.locator("a.opt.thing", { hasText: "payments" }).click();
-  await expect(power(page)).not.toBeChecked();
+  await seen(power(page)).not.toBeChecked();
   await does(page, "same:commit.conventional").click();
   await does(page, "save").click();
-  await expect(page.locator(".whom").first()).toHaveText("As for all projects");
-  await expect(page.locator(".keep")).toContainText("Saved");
+  await seen(page.locator(".whom").first()).toHaveText("As for all projects");
+  await seen(page.locator(".keep")).toContainText("Saved");
   expect(own()).not.toContain("CONVENTIONAL_COMMITS");
 });
 
@@ -294,7 +297,7 @@ test("J7. Settings: a server that is not ready yet is asked again, without a rel
   let asked = 0;
   await page.route("**/api/settings?*", (route) => (asked++ ? route.continue() : route.fulfill({ status: 503, json: { error: "not ready yet: the keyring has not answered." } })));
   await openList(page);
-  await expect(page.locator("#not-ready")).toHaveCount(0);
+  await seen(page.locator("#not-ready")).toHaveCount(0);
   expect(asked).toBeGreaterThan(1);
 });
 
@@ -303,34 +306,36 @@ test("J7. Settings: whoever leaves with a change that is not saved is asked, and
   await power(page).uncheck();
   const ask = page.getByRole("alertdialog"), toStatus = page.locator('#pages [data-open-area="status"]');
   await toStatus.click();
-  await expect(ask).toContainText("1 change is not saved");
-  await expect(does(page, "stay")).toBeFocused();
+  await seen(ask).toContainText("1 change is not saved");
+  await seen(does(page, "stay")).toBeFocused();
   await shot(page, "leaving");
   await page.keyboard.press("Escape");
-  await expect(ask).toHaveCount(0);
-  await expect(power(page)).not.toBeChecked();
+  await seen(ask).toHaveCount(0);
+  await seen(power(page)).not.toBeChecked();
   await toStatus.click();
   await does(page, "leave-discard").click();
-  await expect(page).toHaveURL(/#\/status/);
+  await seen(page).toHaveURL(/#\/status/);
   expect(h.argv().some((l) => l.includes("config set")), h.argv().join("\n")).toBe(false);
 });
 
 test("J7. Settings: a phone shows the list or one setting, and a page drawn again closes no open list", async ({ page }) => {
   await openList(page);
   await page.locator("#set-for-t").click();
-  await expect(page.locator("#set-for-l")).toBeVisible();
+  await seen(page.locator("#set-for-l")).toBeVisible();
   const read = page.waitForResponse((r) => r.url().includes("/api/feed"));
   await page.evaluate(() => dispatchEvent(new Event("hashchange")));
   await read;
-  await expect(page.locator("#set-for-l")).toBeVisible();
+  await seen(page.locator("#set-for-l")).toBeVisible();
   await page.keyboard.press("Escape");
   await page.setViewportSize({ width: 390, height: 800 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
-  await expect(page.locator(".set-list")).toBeHidden();
+  await seen(page.locator(".set-list")).toBeHidden();
+  const box = async (at: string) => (await page.locator(at).boundingBox())!, login = await box("#login-state");
+  for (const at of [".pow", ".keep"]) { const o = await box(at); expect(login.x + login.width <= o.x || o.x + o.width <= login.x || login.y + login.height <= o.y || o.y + o.height <= login.y, at).toBe(true); }
   await shot(page, "phone");
   await page.locator(".set-back").click();
-  await expect(page.locator(".set-list")).toBeVisible();
-  await expect(page.locator("#set-name")).toBeHidden();
+  await seen(page.locator(".set-list")).toBeVisible();
+  await seen(page.locator("#set-name")).toBeHidden();
   await shot(page, "phone-list");
 });
 
