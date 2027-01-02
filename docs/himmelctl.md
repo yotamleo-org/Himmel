@@ -25,6 +25,7 @@ ones change something.
 | `uninstall` | yes | |
 | `scope` | yes (`set`) | |
 | `profile` | yes (`lean`/`full`/`enable`/`disable`) | |
+| `main-rule` | `set`/`remove`, at GitHub | [setup/install.md](setup/install.md#let-github-wait-for-your-checks-optional) |
 | `skill-scan` | no (writes reports) | [skill-scan.md](skill-scan.md) |
 | `config` | yes (`set`) | |
 | `deps` | `ensure`/`upgrade` only | |

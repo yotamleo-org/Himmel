@@ -84,6 +84,9 @@ No remote: finish with the next two lines. With a remote: push the branch and op
 
 6. Check each project and show me every line that is red:
     node ~/himmel/scripts/himmelctl/bin.js status
+For a project on GitHub, run this too, which only looks:
+    node ~/himmel/scripts/himmelctl/bin.js main-rule
+If it names a command that sets a rule, ask me: "Shall GitHub itself refuse a change while a check is red, also when you click Merge yourself?" If I say yes, give me the command for my own terminal. Do not run it yourself.
 Then tell me how to see it work. With Claude Code: I start it in a project and ask it to change a tracked file with its Edit tool. It must refuse and name a worktree. With Codex: I open it there, type /hooks and approve the checks. With every agent git checks my commits: I ask it to commit something on main or master, and git must refuse. If the project's main branch has another name, tell me that this protection does not cover it. In a project with its own .pre-commit-config.yaml git runs only that list, unless the installer said "falling back to native gates": tell me that, and that this page names the Himmel hooks to add.
 End with a short table: project, vault or none, committed or waiting for my merge, anything red.
 ```
@@ -313,6 +316,25 @@ bash ~/himmel/scripts/handover/code-review.sh set review off
 ```
 
 The other choices are in [Lead and worker](../guide/lead-and-worker.md#cross-family-code-review).
+
+## Let GitHub wait for your checks (optional)
+
+The checks above run on your computer. A click on **Merge** at GitHub passes them by. GitHub itself can refuse
+a change while a check is red, whoever merges it. In your project:
+
+```bash
+himmelctl main-rule          # which checks ran on your last changes, and whether GitHub waits for them
+himmelctl main-rule set      # asks you, then sets the rule
+himmelctl main-rule remove   # asks you, then takes it out again
+```
+
+- The install asks the same question once, when your project has checks that GitHub could wait for.
+- The rule asks for a pull request and for the checks that ran on every one of the last five merged pull requests.
+  A check that runs only for some changes is left out, because GitHub would wait for it forever.
+- `set` and `remove` work only in your own terminal and only for an admin of the repository. A rule of your own
+  stays as it is.
+- GitHub offers such rules for public repositories, and for private ones with a paid plan.
+- Uninstalling Himmel leaves the rule in place and names the command that takes it out.
 
 ## A notes vault for this project (optional)
 

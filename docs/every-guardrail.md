@@ -145,7 +145,7 @@ An agent cannot merge a change while a check is red or its review is not settled
 - **Example:** An agent wants to merge although a reviewer asked for a fix. The merge is refused, and the reason is named.
 - **When it stops you:** Fix what is named, or answer the remark and close it. Then merge again. The message says `block-unresolved-cr-merge:`.
 - **Without it:** An agent can merge a change that somebody has already found a fault in.
-- **Not covered:** It reads the remarks of CodeRabbit. An open remark of a person alone does not stop the merge. A merge that you click on GitHub is not checked.
+- **Not covered:** It reads the remarks of CodeRabbit. An open remark of a person alone does not stop the merge. A merge that you click on GitHub is checked only after you let GitHub wait for your checks (himmelctl main-rule set).
 - **Runs:** on a merge
 - **Agents:** Claude yes, Codex yes, Gemini no, Grok no
 - **For a new user:** on. Start the agent with `CR_MERGE_GATE_OK=1` and `CI_MERGE_GATE_OK=1` to switch it off for that session.
