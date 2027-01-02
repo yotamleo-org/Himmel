@@ -176,6 +176,26 @@ def is_skip(line):
     return bool(SKIP.search(line)) and not COMMENT.match(line)
 
 
+def older_skips(block, case, before):
+    """The skips among the new lines that do not stand in a test that is new: one whose name the older file does not have."""
+    lines = block["new"]
+    cases = [n for n, x in enumerate(lines) if case.search(x)]
+    older = [x.strip() for _, x in block["old"] if case.search(x)]
+    out = []
+    for n, line in enumerate(lines):
+        if not is_skip(line):
+            continue
+        if line.strip().startswith("@"):
+            owner = next((c for c in cases if c > n), None)
+        else:
+            owner = max((c for c in cases if c <= n), default=None)
+        head = "" if owner is None else lines[owner]
+        names = [a or b for a, b in re.findall(r"""(?:def|func)\s+(\w+)|(["'`].+?["'`])""", head)]
+        if owner is None or any(re.search(rf"(?<!\w){re.escape(x)}(?!\w)", before) for x in names) or difflib.get_close_matches(head.strip(), older, 1, 0.6):
+            out.append(line)
+    return out
+
+
 def weaker_tests(change):
     """Fewer checks in the tests of the change, or an older test that is now skipped; nothing when a reason is given."""
     if has_reason(change, "Weaker test"):
@@ -189,16 +209,18 @@ def weaker_tests(change):
         if case:
             out, into = skips.setdefault(block["file"], ([], []))
             out += [bare(x) for x in was if is_skip(x)]
-            older_cases, is_new = [x.strip() for x in was if case.search(x)], False
-            for x in block["new"]:
-                if case.search(x):
-                    is_new = not difflib.get_close_matches(x.strip(), older_cases, 1, 0.6)
-                if is_skip(x) and not is_new:
-                    into.append(x)
+            into += older_skips(block, case, git("show", f"{change.base}:{block['file']}"))
         both = count.setdefault(block["file"], [0, 0])
         both[0] += sum(map(is_check, was))
         both[1] += sum(map(is_check, block["new"]))
-    skipped = [{"file": p, "why": f"now skipped: {x.strip()[:200]}"} for p, (out, into) in skips.items() if len(into) > len(out) for x in into if bare(x) not in out]
+    skipped = []
+    for p, (out, into) in skips.items():
+        if len(into) > len(out):
+            for x in into:
+                if bare(x) in out:
+                    out.remove(bare(x))
+                else:
+                    skipped.append({"file": p, "why": f"now skipped: {x.strip()[:200]}"})
     if any(new is None and not test_side(old) and not TEXT.search(old) for old, new in change.pairs.items()):
         return skipped
     moved = set(change.pairs.values())

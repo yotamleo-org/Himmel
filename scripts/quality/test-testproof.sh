@@ -181,6 +181,16 @@ import subprocess
 def test_on():
     assert subprocess.run(["bash", "add.sh"])
 S
+cat > short.test.mjs <<'S'
+import { spawnSync } from "node:child_process";
+import test from "node:test";
+test("login", () => {
+  spawnSync("bash", ["add.sh"]);
+});
+test("no home", (t) => {
+  if (!process.env.HOME) t.skip("no home");
+});
+S
 echo old > notes.md
 commit skips
 skipped() {
@@ -197,6 +207,14 @@ skipped skips.test.mjs 's/"is on", () => /"is on", (t) => t.skip() || /'
 skipped skips.test.mjs 's/^test("is on"/test.skipIf(1)("is on"/'
 skipped skips.test.mjs 's/is off/is still off/; s/^test("is on"/test.skip("is on"/'
 skipped test_skips.py 's/^    assert/    pytest.skip("later"); assert/'
+skipped short.test.mjs 's/^test("login", /test.skipIf(process.platform === "linux")("login", /'
+skipped short.test.mjs 's/^test("login", /test("login", { skip: "flaky on a slow computer" }, /'
+skipped short.test.mjs 's/^  if .*/    if (!process.env.HOME) t.skip("no home");/; s/^  spawnSync.*/  if (!process.env.HOME) t.skip("no home");/'
+printf 'import subprocess\ndef test_new():\n    assert subprocess.run(["true"])\n\n@pytest.mark.skip\ndef test_on():\n    assert subprocess.run(["bash", "add.sh"])\n' > test_skips.py
+commit skip-below-a-new-test
+refuse HEAD~1
+refused "a skip above an older test is refused, also right below a new test"
+git reset -q --hard HEAD~1
 cat >> skips.test.mjs <<'S'
 // test.skip("is on") stood here
 test("has a folder of its own", (t) => { if (!process.env.HOME) t.skip("no home"); });
