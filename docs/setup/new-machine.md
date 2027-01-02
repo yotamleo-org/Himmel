@@ -728,24 +728,28 @@ carries its own inline guidance.
 
 ### CodeRabbit (optional, per clone)
 
-One setting says whether a merge waits for the CodeRabbit GitHub App. It is a repo-local git config key,
-and a value in `~/.gitconfig` is ignored:
+CodeRabbit is best effort: if it has an open comment on your pull request, that comment is dealt with before the
+merge; if it has none, the merge does not wait. One setting changes that, for all your projects or for one:
 
 ```bash
-git config --local himmel.coderabbit hold
+himmelctl config set review.coderabbit wait                   # all projects on this computer
+himmelctl config set review.coderabbit wait --layer project   # only the project you are in
 ```
 
-| Value | An open finding | CodeRabbit gives no answer |
+The value of the project wins. `himmelctl config list review` shows which one counts.
+
+| Value | An open comment | CodeRabbit gives no answer, or is still reviewing |
 |---|---|---|
-| `show` (also when nothing is set) | is shown, the merge goes on | the merge goes on |
-| `hold` | holds the merge | the merge goes on without it and says so |
-| `hold-and-wait` | holds the merge | the merge is held, until the time CodeRabbit names if it names one |
+| `best-effort` (also when nothing is set) | holds the merge | the merge goes on without it and says so |
+| `wait` | holds the merge | the merge is held, until the time CodeRabbit names if it names one |
 | `off` | is not read | is not read |
 
-With `hold` and `hold-and-wait`, a review that is still running holds the merge too. Himmel finds out by itself
-why there is no answer, and the merge check names the reason:
+A comment is dealt with when it is repaired, or answered with a reason, and its thread is resolved. The check runs on
+every merge that an agent starts; a merge you press on GitHub yourself does not go through it.
 
-| Reason | With `hold-and-wait` |
+Himmel finds out by itself why there is no answer, and the merge check names the reason:
+
+| Reason | With `wait` |
 |---|---|
 | its review limit is used up | held |
 | it does not answer: no sign of it 5 minutes after the push, or a review that runs for more than 25 minutes | held |
@@ -757,8 +761,8 @@ why there is no answer, and the merge check names the reason:
 The two times come from measured reviews of Himmel's own pull requests: the first sign took at most 3 minutes, the
 longest review 22.
 
-Older settings still count: `true` is `hold`, `true` together with `himmel.coderabbitRequired true` is `hold-and-wait`,
-and `false` is `off`. A value Himmel does not know holds the merge until it is repaired. `CR_PROFILE=none` and
+The older settings in `git config --local` still count until you set the new one: `himmel.coderabbit true` is
+`best-effort`, together with `himmel.coderabbitRequired true` it is `wait`, and `false` is `off`. A value Himmel does not know holds the merge until it is repaired. `CR_PROFILE=none` and
 `CR_APP=0` read as `off` for one shell.
 
 To see what CodeRabbit says about a pull request now: `bash scripts/handover/code-review.sh coderabbit-state <number>`.

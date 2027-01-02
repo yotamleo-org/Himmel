@@ -8,16 +8,14 @@ usage() {
 usage: code-review.sh settings
        code-review.sh set review cross-family|cross-family-only|off|<model>
        code-review.sh set judge auto|always|never
-       code-review.sh set coderabbit show|hold|hold-and-wait|off
        code-review.sh coderabbit-state <pull request>
        code-review.sh setting
        code-review.sh next <model that wrote the change> [<model tried already>...]
        code-review.sh record <branch> <full commit> <model that read it> <model that wrote it>
 
 settings  all settings as one JSON line; "from" is default, project or computer (an older setting of this computer that counts over the project)
-set       writes into the project's git config as himmel.*; not set means cross-family, auto and show
-coderabbit  show: its findings are shown and no merge waits. hold: an open finding holds the merge; without an answer (limit used up, not reachable) it goes on.
-          hold-and-wait: without an answer it waits. off: CodeRabbit is not read
+set       writes into the project's git config as himmel.*; not set means cross-family and auto
+coderabbit  set with: himmelctl config set review.coderabbit best-effort|wait|off
 coderabbit-state  what CodeRabbit says about the pull request now, as one JSON line
 setting   the review setting in one word
 next      "off", or "<model> <other family|same family>"
@@ -68,14 +66,14 @@ rabbit_setting() {
   # shellcheck source=../lib/coderabbit-available.sh
   . "$here/../lib/coderabbit-available.sh" || return 2
   mode="$(cr_hold_mode "$PWD")"
-  if [ "$mode" = broken ]; then echo "code-review: himmel.coderabbit is neither show, hold, hold-and-wait nor off" >&2; return 2; fi
+  if [ "$mode" = broken ]; then echo "code-review: review.coderabbit is neither best-effort, wait nor off" >&2; return 2; fi
   # shellcheck source=../lib/critics-config.sh
   . "$here/../lib/critics-config.sh" || return 2
   row="$(critics_config_resolve "$here/../cr" | jq -r '[.panel[] | select(.slug == "coderabbit") | .mode][0] // "none"')" || row=unknown
   case "$mode:$row" in
-    off:*|unset:none|hold:none) mode=off ;;
-    unset:*) mode=show ;;
-    hold:hard) mode=hold-and-wait ;;
+    off:*|unset:none|best-effort:none) mode=off ;;
+    unset:*) mode=best-effort ;;
+    best-effort:hard) mode=wait ;;
   esac
   printf '%s\n' "$mode"
 }
@@ -111,9 +109,7 @@ set_one() {
   case "$1:$2" in
     review:*) model_ok "$2" || usage; git config --local himmel.codeReview "$2" || return 2 ;;
     judge:auto|judge:always|judge:never) git config --local himmel.codeReviewJudge "$2" || return 2 ;;
-    coderabbit:show|coderabbit:hold|coderabbit:hold-and-wait|coderabbit:off)
-      git config --local himmel.coderabbit "$2" || return 2
-      git config --local --unset himmel.coderabbitRequired || [ "$?" -eq 5 ] || return 2 ;;
+    coderabbit:*) echo "code-review: CodeRabbit is set with: himmelctl config set review.coderabbit best-effort|wait|off" >&2; return 2 ;;
     *) usage ;;
   esac
   settings

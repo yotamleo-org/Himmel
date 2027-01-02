@@ -27,6 +27,7 @@
 # Code review
 # CR_PROFILE=free,paid
 # CR_CLAUDE_AGENTS=1
+# CODERABBIT=best-effort
 
 # Session hooks
 # HIMMEL_INITIATIVE=prcheck,pr,ticket,handover

@@ -1857,7 +1857,7 @@ assert_rc 3 "56 without CodeRabbit, --threads-only still blocks on unresolved th
 CR_APP_OVERRIDE=0
 THREADS_OVERRIDE=2
 run register-then-green
-assert_rc 0 "56b himmel.coderabbit off: CodeRabbit's own threads do not block"
+assert_rc 0 "56b CodeRabbit off: CodeRabbit's own threads do not block"
 
 CR_APP_OVERRIDE=0
 run cr-absent
@@ -2165,9 +2165,9 @@ assert_rc 3 "2278-k CHANGES_REQUESTED still blocks a machine-generated PR"
 CR_APP_OVERRIDE=""
 run_in_repo "$BROKEN_MARKER_REPO" cr-absent
 assert_rc 0 "2380-a a broken himmel.coderabbit marker warns but never blocks"
-assert_err_has "himmel.coderabbit has a value Himmel does not know" \
+assert_err_has "the setting review.coderabbit has a value Himmel does not know" \
     "2380-a the warning names the actual cause"
-assert_err_has "git config --local himmel.coderabbit show" \
+assert_err_has "himmelctl config set review.coderabbit best-effort" \
     "2380-a the warning carries the fix"
 
 CR_APP_OVERRIDE=""
@@ -2179,24 +2179,28 @@ CR_APP_OVERRIDE=""
 CR_PROFILE_OVERRIDE=none
 run_in_repo "$BROKEN_MARKER_REPO" cr-absent
 assert_rc 0 "2380-c CR_PROFILE=none over a broken marker is still green"
-assert_err_lacks "2380-c an explicit opt-out suppresses the broken-marker warning" "warned anyway: $ERR" -F "himmel.coderabbit has a value"
+assert_err_lacks "2380-c an explicit opt-out suppresses the broken-marker warning" "warned anyway: $ERR" -F "review.coderabbit has a value"
 
 CR_APP_OVERRIDE=""
 run_in_repo "$CR_YAML_UNARMED_REPO" cr-absent
 assert_rc 0 "2769-a a repo with .coderabbit.yaml and no setting is not held: nothing waits unless the user chose it"
+CR_APP_OVERRIDE=""; THREADS_OVERRIDE=2
+run_in_repo "$CR_YAML_UNARMED_REPO" cr-absent
+assert_rc 3 "14921 nothing set: CodeRabbit's open threads block"
 
-for v in show hold hold-and-wait off; do
-    git -C "$CR_YAML_UNARMED_REPO" config --local himmel.coderabbit "$v"
-    case "$v" in hold*) want=3 ;; *) want=0 ;; esac
+mkdir -p "$CR_YAML_UNARMED_REPO/.himmel"
+for v in best-effort wait off; do
+    echo "CODERABBIT=$v" > "$CR_YAML_UNARMED_REPO/.himmel/project.conf"
+    want=3; [ "$v" != off ] || want=0
     CR_APP_OVERRIDE=""; THREADS_OVERRIDE=2
     run_in_repo "$CR_YAML_UNARMED_REPO" cr-completed
-    assert_rc "$want" "14921 himmel.coderabbit $v: CodeRabbit's open threads"
+    assert_rc "$want" "14921 review.coderabbit $v: CodeRabbit's open threads"
     CR_APP_OVERRIDE=""; THREADS_OVERRIDE=2
     BOT_THREADS=0 run_in_repo "$CR_YAML_UNARMED_REPO" cr-completed
-    assert_rc 3 "14921 himmel.coderabbit $v: a person's open threads still block"
+    assert_rc 3 "14921 review.coderabbit $v: a person's open threads still block"
     CR_APP_OVERRIDE=""
     run_in_repo "$CR_YAML_UNARMED_REPO" body-outside
-    assert_rc "$want" "14921 himmel.coderabbit $v: a finding in its review text"
+    assert_rc "$want" "14921 review.coderabbit $v: a finding in its review text"
 done
 
 cat > "$STUBDIR/coderabbit" <<'CRBINEOF'

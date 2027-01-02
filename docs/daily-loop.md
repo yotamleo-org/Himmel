@@ -261,8 +261,8 @@ The review itself is step 6 and is over before the pull request opens. On the
 pull request **CodeRabbit**, a GitHub App, can add its own look: it posts review
 threads. Settle each one: fix it in a commit, or reply with why it is fixed
 elsewhere, moved to a ticket, or wrong, and resolve the thread. An open thread
-or a missing answer holds the merge only when you set `himmel.coderabbit` to do
-so ([the choices](setup/new-machine.md#coderabbit-optional-per-clone)).
+holds the merge. A missing answer holds it only when you set `review.coderabbit`
+to `wait` ([the choices](setup/new-machine.md#coderabbit-optional-per-clone)).
 
 In your own project the merge gate reads each reviewer's **mode** as well:
 `hard`, `best-effort` or `advisory`. What each one holds, and how you change it

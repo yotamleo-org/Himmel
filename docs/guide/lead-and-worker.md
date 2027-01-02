@@ -49,9 +49,8 @@ reviewing agent. You configure it per project with `git config --local`:
 | | `off` | no code review |
 | `himmel.codeReviewJudge` | `auto` (default) | for a large or risky change a second agent also checks the change against the request |
 | | `always`, `never` | for every change, or for none |
-| `himmel.coderabbit` | `show` (default) | CodeRabbit's findings are shown, no merge waits for it |
-| | `hold` | an open finding holds the merge; if CodeRabbit gives no answer, the merge goes on and says so |
-| | `hold-and-wait` | the same, but without an answer the merge is held |
+| `review.coderabbit` | `best-effort` (default) | an open CodeRabbit comment holds the merge; with none, or with its limit used up, the merge goes on |
+| | `wait` | the same, but the merge also waits for its answer |
 | | `off` | CodeRabbit is not read |
 
 ```bash

@@ -124,7 +124,7 @@ cr_trigger_repo_armed() {
     local repo="${1:-}" repo_canon
     [ -n "$repo" ] || return 1
 
-    if ! declare -f _cmg_canon_nwo >/dev/null 2>&1 || ! declare -f cr_app_configured >/dev/null 2>&1; then
+    if ! declare -f _cmg_canon_nwo >/dev/null 2>&1 || ! declare -f cr_app_chosen_here >/dev/null 2>&1; then
         local _ctl_dir
         _ctl_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd) || return 1
         # shellcheck source=scripts/lib/nwo.sh
@@ -140,8 +140,7 @@ cr_trigger_repo_armed() {
 
     _cr_trigger_allowlisted "$repo_canon" && return 0
 
-    # shellcheck disable=SC2119  # no-arg call means "this checkout" (the function defaults $1 to $PWD)
-    cr_app_configured || return 1
+    cr_app_chosen_here || return 1
     _cmg_canon_nwo "$(_cmg_local_nwo || true)" || return 1
     _cmg_nwo_eq "$_CMG_CANON" "$repo_canon"
 }

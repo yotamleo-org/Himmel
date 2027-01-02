@@ -315,8 +315,8 @@ grep -qE 'statuses|api graphql' "$TMP/calls-cr-app-absent-allows.log" && { echo 
 unset CR_APP
 
 git -C "$TMP/repo" config --local --unset himmel.coderabbit
-GH_STUB_MODE=unresolved t unarmed-repo-allows 0
-grep -q "^NOTE: CodeRabbit: 1 unresolved .*does not hold a merge here" "$TMP/out-unarmed-repo-allows" || { echo "FAIL unarmed repo does not show CodeRabbit's finding"; fail=$((fail+1)); }
+GH_STUB_MODE=unresolved t unset-repo-open-comment-blocks 2
+grep -q "^BLOCK: 1 unresolved CodeRabbit" "$TMP/out-unset-repo-open-comment-blocks" || { echo "FAIL unset repo does not name CodeRabbit's comment"; fail=$((fail+1)); }
 git -C "$TMP/repo" config --local himmel.coderabbit true
 
 GH_STUB_LOG="$TMP/calls-foreign.log"; : > "$GH_STUB_LOG"
@@ -654,7 +654,7 @@ has "$TMP/out-M12-mode-soft-config-error" '^cr-reviewer-gate: config error: .*m1
 led "$(av abc123m13 codex ok)" "$(av abc123m13 claude ok)"
 cfg "$TMP/m13.json" '{"panel":[{"slug":"coderabbit","mode":"hard"}]}'
 CRITICS_LOCAL_JSON="$TMP/m13.json" GH_STUB_HEAD=abc123m13 GH_STUB_MODE=cr-ratelimited rg M13-fieldwise-hard-coderabbit-holds 1
-has "$TMP/err-M13-fieldwise-hard-coderabbit-holds" 'coderabbit hold-and-wait unavailable' "M13 state line"
+has "$TMP/err-M13-fieldwise-hard-coderabbit-holds" 'coderabbit wait unavailable' "M13 state line"
 led "$CRIT_OK"
 CR_PROFILE=none GH_STUB_MODE=unresolved rg M14-cr-profile-none-go 0
 has "$TMP/out-M14-cr-profile-none-go" 'no_code_review' "M14 NOTE names no_code_review"
@@ -823,14 +823,13 @@ GH_STUB_MODE=clean rg carry-short-sha-reads-reviewed-head 0
 has "$TMP/err-carry-short-sha-reads-reviewed-head" 'codex hard pass' "short carry SHA resolves to the reviewed head"
 git -C "$TMP/repo" config --local --unset himmel.coderabbit
 rm -f "$LEDGER"
-GH_STUB_MODE=unresolved t unarmed-no-ledger-fails-open 0
+GH_STUB_MODE=clean t unarmed-no-ledger-fails-open 0
 has "$TMP/err-unarmed-no-ledger-fails-open" 'degraded' "unarmed no-ledger degraded note"
 GH_STUB_MODE=error t unarmed-gh-error-fails-open 3
 led "$CRIT_OK"
-GH_STUB_MODE=unresolved t unarmed-clean-ledger-allows 0
+GH_STUB_MODE=clean t unarmed-clean-ledger-allows 0
 GH_STUB_MODE=cr-absent t unarmed-no-coderabbit-allows 0
-hasnt "$TMP/calls-unarmed-no-coderabbit-allows.log" 'api graphql' "unarmed reads no threads where CodeRabbit left nothing"
-hasnt "$TMP/out-unarmed-no-coderabbit-allows" 'CodeRabbit' "and says nothing about it"
+hasnt "$TMP/out-unarmed-no-coderabbit-allows" 'CodeRabbit' "unset says nothing where CodeRabbit left nothing"
 git -C "$TMP/repo" config --local himmel.coderabbit true
 
 led "$CRIT_OK"

@@ -83,11 +83,10 @@ env: CR_PROFILE=none skips reading CodeRabbit's status + body findings entirely 
        cadence — the GitHub GraphQL budget is shared by every worker on the box
      GraphQL budget exhausted: check-ci sleeps until X-Ratelimit-Reset (bounded by --max-wait) instead of failing; exit
        codes keep their meaning (a reset beyond what is left of --max-wait is exit 2). GH_BUDGET_PREFLIGHT=0 skips the one preflight call.
-note: one setting of the project says whether a merge waits for CodeRabbit: git config --local himmel.coderabbit
-      show (also when nothing is set): its findings are notes here, its threads never block.
-      hold, hold-and-wait: "armed" above; an open finding blocks. What happens when it gives no answer is the
-      merge check's part (scripts/lib/review-merge-gate.sh); here it is a note with the reason.
-      off: it is not read. CR_APP=1|0 overrides; CR_PROFILE=none outranks both.
+note: one setting says how CodeRabbit counts: himmelctl config set review.coderabbit best-effort|wait|off
+      best-effort (the default) and wait: "armed" above once set; an open finding blocks. What happens when it gives
+      no answer is the merge check's part (scripts/lib/review-merge-gate.sh); here it is a note with the reason.
+      Not set: its open threads block, and nothing else of it is read here. off: it is not read. CR_APP=1|0 overrides; CR_PROFILE=none outranks both.
       --coderabbit-advisory or CHECK_CI_CODERABBIT_ADVISORY=1 makes its threads notes for one run.
       A value Himmel does not know gets a WARNING here and exits 0; the merge check holds until it is set.
       MACHINE-GENERATED PRs tolerate an ABSENT App review, and only that: a dependabot-authored
@@ -392,14 +391,14 @@ CR_ARMED=0
 CR_STATE=$(cr_app_state "$PWD")
 [ "$CR_STATE" = armed ] && CR_ARMED=1
 CR_MODE=$(cr_hold_mode "$PWD")
-case "$CR_MODE" in show|unset|off) CODERABBIT_ADVISORY=1 ;; esac
+[ "$CR_MODE" != off ] || CODERABBIT_ADVISORY=1
 
 # shellcheck source=scripts/lib/merge-block-alert.sh
 # shellcheck disable=SC1091  # sourced at runtime; checked standalone by pre-commit
 . "$(cd "$(dirname "$0")" && pwd)/lib/merge-block-alert.sh"
 
 if [ "$CR_STATE" = broken ]; then
-    echo "check-ci: WARNING - himmel.coderabbit has a value Himmel does not know, so CodeRabbit is not read here and the merge check holds until it is set: git config --local himmel.coderabbit show (or hold, hold-and-wait, off)." >&2
+    echo "check-ci: WARNING - the setting review.coderabbit has a value Himmel does not know, so CodeRabbit is not read here and the merge check holds until it is set: himmelctl config set review.coderabbit best-effort --layer project (or wait, or off)." >&2
 fi
 
 if [ "$CR_ARMED" -eq 1 ]; then
@@ -1265,8 +1264,8 @@ cr_signal_gate() {
     state=${answer%%|*}; why=${answer##*|}
     if [ "$state" != reviewed ]; then
         case "$CR_MODE:$state" in
-            show:*|hold:limit|hold:down|hold:failed|*:not-installed) why="$why. This check does not wait for it" ;;
-            *) why="$why. The merge check decides by himmel.coderabbit ($CR_MODE)" ;;
+            best-effort:*|*:not-installed) why="$why. This check goes on without it" ;;
+            *) why="$why. The merge check decides by review.coderabbit ($CR_MODE)" ;;
         esac
         echo "check-ci: NOTE — CodeRabbit has not reviewed head $head0 of PR #$num ($state): $why." >&2
     fi
@@ -1318,11 +1317,6 @@ cr_body_gate() {
     [ "$CR_ARMED" -eq 1 ] || return 0
 
     _cr_body_read
-    if [ "$CR_MODE" = show ]; then
-        body_outside_note=""; body_nitpick="$_cbg_nitpick"; body_additional="$_cbg_additional"
-        [ "$_cbg_outside" -eq 0 ] || echo "check-ci: NOTE — CodeRabbit's review text names $_cbg_outside finding(s) outside the changed lines of PR #$num (not blocking: himmel.coderabbit is show)" >&2
-        return 0
-    fi
 
     if [ "$_cbg_prior_outside" -gt 0 ] && [ "$_cbg_substantive" -eq 0 ] && [ "$_cbg_outside" -eq 0 ]; then
         _cr_prior_outside_gate

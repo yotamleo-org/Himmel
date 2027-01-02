@@ -22,7 +22,7 @@ for f in pr-check-outside.sh review-round.sh anchor-handoff.sh base-resolver.sh 
     cp "$HERE/$f" "$A/scripts/cr/$f"
 done
 mkdir -p "$A/scripts/handover" && cp "$HERE/../handover/known-findings.sh" "$HERE/../handover/known-findings.json" "$A/scripts/handover/"
-for f in station-id.cjs policy-home.cjs chokepoint-seam-guard.sh load-dotenv.sh shared-branch-lock.sh prim.sh go-gate.sh outside-contributors.sh timeout-bin.sh git-clean.sh; do
+for f in station-id.cjs policy-home.cjs chokepoint-seam-guard.sh coderabbit-available.sh load-dotenv.sh shared-branch-lock.sh prim.sh go-gate.sh outside-contributors.sh timeout-bin.sh git-clean.sh; do
     cp "$HERE/../lib/$f" "$A/scripts/lib/$f"
 done
 cp "$HERE/../guardrails/lib.sh" "$A/scripts/guardrails/lib.sh"

@@ -3633,9 +3633,9 @@ write_project_rest() { printf '%s\n' "$_project_rest" > "$2"; }
 strip_project_tickets() {
   local f="$1"
   [ -f "$f" ] && [ ! -L "$f" ] && [ ! -L "$(dirname -- "$f")" ] || return 0
-  grep -Eq '^[[:space:]]*(TRACKER|TICKET_ID_REQUIRED|TICKET_ID_PATTERN|CONVENTIONAL_COMMITS)[[:space:]]*=' "$f" || return 0
+  grep -Eq '^[[:space:]]*(TRACKER|TICKET_ID_REQUIRED|TICKET_ID_PATTERN|CONVENTIONAL_COMMITS|CODERABBIT)[[:space:]]*=' "$f" || return 0
   ! keep_for_index "$f" || return 0
-  if ! _project_rest="$(sed -E '/^[[:space:]]*(TRACKER|TICKET_ID_REQUIRED|TICKET_ID_PATTERN|CONVENTIONAL_COMMITS)[[:space:]]*=/d' "$f")"; then
+  if ! _project_rest="$(sed -E '/^[[:space:]]*(TRACKER|TICKET_ID_REQUIRED|TICKET_ID_PATTERN|CONVENTIONAL_COMMITS|CODERABBIT)[[:space:]]*=/d' "$f")"; then
     fail_step "[8/8] project tickets: $f could not be read"
   elif [ -z "$_project_rest" ]; then
     remove_own_file "$f"

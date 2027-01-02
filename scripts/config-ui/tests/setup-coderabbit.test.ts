@@ -36,7 +36,7 @@ test("the step is an optional add-on, says what it is and how to install the App
   expect(cr.requirement).toBe("optional");
   expect(cr.what).toMatch(/review/i);
   expect(cr.steps.join("\n")).toContain("https://github.com/apps/coderabbitai");
-  expect(cr.steps.join("\n")).toContain("git config --local himmel.coderabbit true");
+  expect(cr.steps.join("\n")).toContain("himmelctl config set review.coderabbit best-effort --layer project");
 });
 
 test("installed: CodeRabbit shows on a recent PR", async () => {

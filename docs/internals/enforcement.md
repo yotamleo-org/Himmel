@@ -617,8 +617,9 @@ unchanged; only the launcher's own process count falls.
   does not deny first — don't.
   Both post only on a **himmel-armed** repo (a scope added after the pair
   commented `@coderabbitai review` on an upstream PR opened from this machine):
-  the PR's `owner/repo` must be this clone's armed origin (`git config --local
-  himmel.coderabbit true`, `coderabbit-available.sh`) or be named in `CR_TRIGGER_REPOS`
+  the PR's `owner/repo` must be the origin of a clone that chose CodeRabbit itself
+  (`review.coderabbit` with `--layer project`, or the older `git config --local
+  himmel.coderabbit true`; `cr_app_chosen_here`: a value for the whole computer posts nothing) or be named in `CR_TRIGGER_REPOS`
   (comma-separated `owner/repo` allowlist). Anything else gets a stderr advisory
   and no comment — the sanctioned review path for a foreign diff is the
   codex critic (`scripts/cr/critic-first-pass.sh`). The guard sits in
@@ -1263,7 +1264,7 @@ remote default is `trunk`, despite local `main` and `master` decoys, and verifie
 that the base-skew counts also follow `origin/trunk`.
 **CodeRabbit runs only on an armed repo** — the same predicate
 the trigger hooks are scoped with (`cr_trigger_repo_armed`:
-`git config --local himmel.coderabbit true` on a clone whose origin is that nwo,
+a clone that chose CodeRabbit for itself (`cr_app_chosen_here`) and whose origin is that nwo,
 or the nwo named in `CR_TRIGGER_REPOS`). The `/pr-check` runbook posts no
 CodeRabbit request (it only reads the App's commit status, as a note); the one
 thing that posts `@coderabbitai` is the trigger hook, and on an unarmed repo it
@@ -3527,21 +3528,19 @@ by the worker's uid, so a same-uid forger can still sign; it proves a record cam
 through the writer's format and key, not who ran it. Like the key residual
 below, it belongs to the CI optimizer's spec hole H1.
 
-### CodeRabbit availability — arm it per repo
+### CodeRabbit availability — best effort, set per repo or per computer
 
-**⚠️ Setup step. On a repo that HAS the CodeRabbit App, run this once:**
+On a repo that HAS the CodeRabbit App, the setting is written with:
 
 ```bash
-git config --local himmel.coderabbit true
+himmelctl config set review.coderabbit best-effort --layer project
 ```
 
-**Until you do, the CodeRabbit merge gates are a no-op there.** That is the
-deliberate trade-off below — read it before deciding it is a bug. Since
-CodeRabbit became best effort, the arming decides only whether CodeRabbit's signal is READ at all
-(its NOTE lines and any outside-diff body findings it posts); an unarmed repo
-and an armed repo whose App never answered both pass on CI green + zero
-unresolved threads + the panel, so arming can no longer block a merge on its
-own. The history below explains why it is a config value and not a file.
+The values are `best-effort`, `wait` and `off`. **With nothing set the merge gate behaves like `best-effort`
+and stays quiet where there is no sign of CodeRabbit**: an open comment from it holds the merge, a missing
+answer never does. Setting it adds the NOTE with the reason in every case, the reads in `check-ci.sh`, and, with
+`--layer project`, the one comment that asks CodeRabbit to look at a pull request. The history below explains why
+it is a setting and not inferred from a file.
 
 **Why.** A repo without the CodeRabbit App has NO status on any head, so an
 armed gate blocks every merge there *forever*. The first status gate shipped exactly that:
@@ -3550,7 +3549,7 @@ to discover `CR_PROFILE=none` to work at all. So the gate is now
 **availability-gated** — `scripts/lib/coderabbit-available.sh` answers "is CodeRabbit's
 App configured for THIS repo?", and the gate arms only when it says yes.
 
-**The signal is a repo-scoped, NON-VERSIONED git config value** — deliberately
+**The signal is a Himmel setting** — deliberately
 not a committed `.coderabbit.yaml`. A committed file is evidence of a *config*,
 never of an *installation*, and it is wrong in both directions:
 
@@ -3561,18 +3560,10 @@ never of an *installation*, and it is wrong in both directions:
 - **App without config** — an App on defaults publishes no file, so the gate
   would silently disarm on a repo that really does have CodeRabbit.
 
-A tracked file is also PR-controlled at exactly the moment the gate matters: a
-diff that *deleted* it would disarm the requirement reviewing it. `git config
---local` lives in `.git/config` — outside any tree, so it cannot be inherited by
-a fork, added or deleted by a PR, or copied around. `--local` and not global:
-availability is per-repo, and a `~/.gitconfig` value would arm every repo on the
-machine (the same over-reach, one level up).
-
-**The trade-off, stated plainly:** this **reverses the original fail-closed
-default**. An operator who never arms a repo silently has no CodeRabbit merge
-gate there. That is the accepted cost of never blocking an adopter who has no
-CodeRabbit at all (operator call, 2026-07-17), and it is why arming is a
-documented setup step rather than inferred.
+A `.coderabbit.yaml` is also PR-controlled at exactly the moment the gate matters: a diff that *deleted* it
+would disarm the requirement reviewing it. The setting is read from `~/.himmel/himmel.conf` and from
+`.himmel/project.conf` of the primary checkout, never from the worktree under review, and a hook refuses an
+agent's write to the project file. The older key in `.git/config` still counts while neither file names it.
 
 **Overrides:** `CR_APP=1` arms without the config (shallow CI, or an App on
 defaults); `CR_APP=0` disarms without touching the critic profile;
@@ -3661,7 +3652,7 @@ merge-gate opt-out read here. So choosing claude-only review also silently drops
 this gate. The per-repo arming preserves that coupling rather than widening it; `CR_APP`
 is the unambiguous availability switch.
 
-**Bypass:** `CR_MERGE_GATE_OK=1` set in the shell that LAUNCHED Claude (session-sticky, like the other block-* hooks); arming precedence (`CR_PROFILE=none`, then `CR_APP`, then repo-scoped `himmel.coderabbit`, default disarmed) is in `cr_app_state`, `scripts/lib/coderabbit-available.sh`.
+**Bypass:** `CR_MERGE_GATE_OK=1` set in the shell that LAUNCHED Claude (session-sticky, like the other block-* hooks); arming precedence (`CR_PROFILE=none`, then `CR_APP`, then `CODERABBIT` of the project or the computer, then the older repo-scoped `himmel.coderabbit`; with nothing set only its open comments are read) is in `cr_app_state`, `scripts/lib/coderabbit-available.sh`.
 
 **Delivery:** shipped via the **himmel-ops plugin `hooks.json`** (same
 exec-if-exists `$CLAUDE_PROJECT_DIR` pattern as `block-docker-privesc` /
@@ -3775,9 +3766,8 @@ the opens"; that was the second drift, so the rule became a gate.
    `absent`, `pending`, `paged`, `skipped` (a `success` whose description reads
    `Review skipped: automatic reviews are disabled`) and a stale
    review anchor are all the same thing to the gate: a NOTE naming the state,
-   then the thread gate above. The reader arms only on a repo armed
-   with `git config --local himmel.coderabbit true`; unarmed, it
-   is silent. A `failure` / `error` status is a NOTE too — what the App found
+   then the thread gate above. With nothing set (`review.coderabbit`) and no sign
+   of CodeRabbit on the commit the gate is silent about it. A `failure` / `error` status is a NOTE too — what the App found
    reaches the gate as threads and body findings, not as a status colour.
    <!-- mem:8d778d568d0f -->
 3. **One trigger per head, from CI, never from a session.** `auto_review` is

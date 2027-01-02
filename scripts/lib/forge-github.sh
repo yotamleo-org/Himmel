@@ -16,8 +16,7 @@ if ! declare -f warn >/dev/null 2>&1; then
 fi
 
 _gh_trigger_cr() {
-    # shellcheck disable=SC2119 # optional [<dir>] arg; "$@" would pass the PR ref as the dir
-    cr_app_configured || return 0
+    cr_app_chosen_here || return 0
 
     local meta num sha url repo
     meta=$(_gh pr view "$1" --json number,headRefOid,url \

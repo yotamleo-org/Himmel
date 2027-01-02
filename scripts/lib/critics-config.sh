@@ -116,10 +116,12 @@ critics_config_resolve() {
     local cr_required="" cr_mode="" cr_word=""
     if git rev-parse --git-dir >/dev/null 2>&1; then
         cr_required="$(git config --local --bool --get himmel.coderabbitRequired)" || [ "$?" -eq 1 ] || return 2
-        cr_word="$(git config --local --get himmel.coderabbit)" || [ "$?" -eq 1 ] || return 2
+        # shellcheck source=scripts/lib/coderabbit-available.sh
+        # shellcheck disable=SC1091
+        [ ! -f "$_ccfg_dir/coderabbit-available.sh" ] || cr_word="$(. "$_ccfg_dir/coderabbit-available.sh" && cr_chosen "$PWD")"
         case "$cr_word" in
-            hold-and-wait) cr_mode=hard ;;
-            show|hold) cr_mode=best-effort ;;
+            wait) cr_mode=hard ;;
+            best-effort) cr_mode=best-effort ;;
             *) cr_word=""; [ "$cr_required" != true ] || cr_mode=hard ;;
         esac
     fi

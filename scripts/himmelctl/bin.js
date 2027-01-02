@@ -214,6 +214,9 @@ commands:
                             Run in the folder of a project they count for that
                             project only (its .himmel/project.conf), elsewhere
                             for the whole computer (~/.himmel/himmel.conf)
+                          review.coderabbit <best-effort|wait|off>: whether a
+                            merge waits for CodeRabbit (--layer project: for
+                            this project only)
                           set-only: handover.root <dir> (HANDOVER_DIR, created
                             if missing), luna.vaultPath <dir> (LUNA_VAULT_PATH,
                             an existing directory), himmel.repo <dir>
@@ -5535,6 +5538,11 @@ function cmdConfigSet(pathParts, value, args) {
   if (pathParts[0] === 'commit') return cmdConfigSetCommit(pathParts.slice(1), value, args);
   if (Object.prototype.hasOwnProperty.call(CONFIG_PATH_KEYS, pathParts.join('.'))) return cmdConfigSetPath(pathParts.join('.'), value, args);
   if (pathParts.join('.') === 'jira.testProject') return cmdConfigSetTestProject(value, args);
+  if (pathParts.join('.') === 'review.coderabbit') {
+    if (['best-effort', 'wait', 'off'].includes(value)) return writeConfigVar('CODERABBIT', value, args, confTargets('CODERABBIT', args)) ? 0 : 1;
+    console.error(`himmelctl: config set: review.coderabbit must be 'best-effort', 'wait' or 'off' (got '${value}')`);
+    return 2;
+  }
   if (value !== 'on' && value !== 'off') {
     console.error(`himmelctl: config set: value must be 'on' or 'off' (got '${value}')`);
     return 2;
@@ -5550,7 +5558,7 @@ function cmdConfigSet(pathParts, value, args) {
 }
 
 const COMMIT_KEYS = ['TRACKER', 'TICKET_ID_REQUIRED', 'CONVENTIONAL_COMMITS'];
-const CONF_GET_KEYS = { ...CONFIG_PATH_KEYS, 'jira.testProject': 'JIRA_TEST_PROJECT', 'commit.tracker': 'TRACKER', 'commit.ticketIdRequired': 'TICKET_ID_REQUIRED', 'commit.conventional': 'CONVENTIONAL_COMMITS' };
+const CONF_GET_KEYS = { ...CONFIG_PATH_KEYS, 'jira.testProject': 'JIRA_TEST_PROJECT', 'commit.tracker': 'TRACKER', 'commit.ticketIdRequired': 'TICKET_ID_REQUIRED', 'commit.conventional': 'CONVENTIONAL_COMMITS', 'review.coderabbit': 'CODERABBIT' };
 const RESET_KEYS = { ...CONF_GET_KEYS, 'tracker.teamMode': 'HIMMEL_TRACKER_TEAM_MODE', 'status.operatorView': 'HIMMEL_STATUS_OPERATOR_VIEW', initiative: 'HIMMEL_INITIATIVE' };
 const CONF_KEYS = new Map(require('./lib/config-keys.json').keys.filter((k) => k.class === 'config' && !k.envOnly).map((k) => [k.name, k]));
 const PLAIN_KEYS = new Map([...CONF_KEYS].filter(([name]) => !Object.values(RESET_KEYS).includes(name)));
@@ -5598,7 +5606,7 @@ function isBehaviourPath(keys) {
   const dotted = keys.join('.');
   return ['initiative', 'lanes', 'commit', 'hooks'].includes(keys[0])
     || Object.prototype.hasOwnProperty.call(CONFIG_PATH_KEYS, dotted)
-    || dotted === 'tracker.teamMode' || dotted === 'status.operatorView' || dotted === 'jira.testProject';
+    || dotted === 'tracker.teamMode' || dotted === 'status.operatorView' || dotted === 'jira.testProject' || dotted === 'review.coderabbit';
 }
 
 const PATH_OF = new Map(Object.entries(RESET_KEYS).map(([name, key]) => [key, name]));

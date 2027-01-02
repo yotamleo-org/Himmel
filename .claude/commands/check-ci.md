@@ -92,7 +92,7 @@ Act on the exit code:
 
 - `0` — checks green, all review threads resolved, and no CHANGES_REQUESTED
   review. The success line prints the certified head SHA (`… @ <sha>`). When
-  CodeRabbit is read (`himmel.coderabbit`) and has not reviewed the commit, a
+  CodeRabbit is read (`review.coderabbit`) and has not reviewed the commit, a
   `check-ci: NOTE — CodeRabbit …` line names the reason; it does not change this exit
   code. In an interactive session with merge-on-green agreed: merge pinned to
   that exact commit — `gh pr merge <N> --squash --match-head-commit <sha>`, never
@@ -154,11 +154,10 @@ Act on the exit code:
 `CR_PROFILE=none` / `CR_APP=0` skip reading CodeRabbit's status + body
 findings together (see `scripts/lib/coderabbit-available.sh`).
 
-**Whether a merge waits for CodeRabbit is one setting of the project:**
-`git config --local himmel.coderabbit` is `show` (also when nothing is set),
-`hold`, `hold-and-wait` or `off`. With `show` and `off` its threads never
-block here; with `hold` and `hold-and-wait` an open finding does. What happens
-when it gives no answer is the merge check's part
+**How CodeRabbit counts is one setting:** `review.coderabbit` in
+`himmelctl config` is `best-effort` (also when nothing is set), `wait` or
+`off`. Its open threads block here, except with `off`. What happens when it
+gives no answer is the merge check's part
 (`scripts/lib/review-merge-gate.sh`); here that is a NOTE with the reason. A
 value Himmel does not know prints a WARNING here and holds in the merge check.
 

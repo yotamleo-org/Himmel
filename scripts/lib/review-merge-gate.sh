@@ -335,16 +335,17 @@ _crg_coderabbit() {
     local owner="$1" name="$2" num="$3" head="$4" threads page cursor="" sent pages=0 cargs answer st_rc=0 st until asked why
     _CRG_CR_STATE=""; _CRG_CR_DETAIL=""; _CRG_CR_HOLD=""; _CRG_CR_DEG=""; _CRG_CR_ASKED=""; _CRG_CR_UNTIL=""
     if [ "$_CRG_CR_MODE" = unset ] && [ "$(_crs_rows "$owner" "$name" "$head" </dev/null)" = "[]" ]; then
-        _CRG_CR_STATE=absent; _CRG_CR_DETAIL="nothing from CodeRabbit"
-        return 0
+        answer="absent|||nothing from CodeRabbit"
+    else
+        answer=$(cr_answer "$owner" "$name" "$num" "$head" </dev/null) || st_rc=$?
     fi
-    answer=$(cr_answer "$owner" "$name" "$num" "$head" </dev/null) || st_rc=$?
     if [ "$st_rc" -eq 75 ]; then
         _CRG_CR_PAUSED=1; _CRG_CR_STATE=degraded; _CRG_CR_DETAIL="GitHub reads are paused to save quota"
     else
         IFS='|' read -r st until asked why <<<"$answer"
         _CRG_CR_ASKED="$asked"; _CRG_CR_UNTIL="$until"; _CRG_CR_DETAIL="$why"
         case "$st" in
+            absent) _CRG_CR_STATE=absent ;;
             reviewed) _CRG_CR_STATE=pass; _CRG_CR_DETAIL="" ;;
             working) _CRG_CR_STATE=in-progress ;;
             limit|down|failed) _CRG_CR_STATE=unavailable ;;
@@ -394,6 +395,7 @@ _crg_coderabbit() {
             [ "$_CRG_CR_STATE" = pass ] && { _CRG_CR_STATE=degraded; _CRG_CR_DETAIL="threads parse failed"; }
             return 0
         fi
+        [ "$_CRG_CR_MODE" != unset ] || page=$(grep -v '^Resolved CodeRabbit threads' <<<"$page")
         cursor=${page%%$'\n'*}
         if [ "$page" != "$cursor" ]; then
             _CRG_CR_STATE=findings-open; _CRG_CR_DETAIL="review threads"
@@ -411,34 +413,26 @@ _crg_coderabbit() {
 }
 
 _crg_rabbit_line() {
-    local num="$1" head="$2" says ask=""
+    local num="$1" head="$2" says ask="" go=" To merge without it: himmelctl config set review.coderabbit best-effort --layer project"
     says="CodeRabbit has not reviewed commit $head of PR #$num: $_CRG_CR_DETAIL."
     [ -z "$_CRG_CR_ASKED" ] || ask=" To ask it again: comment '@coderabbitai full review' on the PR."
     case "$_CRG_CR_MODE:$_CRG_CR_STATE" in
-        broken:*|*:pass|*:absent|unset:degraded) return 0 ;;
-        show:findings-open|unset:findings-open)
-            case "$_CRG_CR_HOLD" in *unresolved*) note="${note}NOTE: CodeRabbit: ${_CRG_CR_HOLD%%\]. Fix*}]. It does not hold a merge here (himmel.coderabbit)."$'\n' ;; esac
-            return 0 ;;
-        show:*|unset:*)
-            note="${note}NOTE: $says It does not hold a merge here (himmel.coderabbit)."$'\n'; return 0 ;;
+        broken:*|*:pass|*:absent|unset:degraded|best-effort:degraded) ;;
         *:findings-open)
-            hold="${hold}HOLD: $_CRG_CR_HOLD"$'\n'; return 0 ;;
-        *:in-progress)
-            hold="${hold}HOLD: $says Reviews take 22 minutes at most; try again then."$'\n'; return 0 ;;
-    esac
-    case "$_CRG_CR_STATE:$_CRG_CR_MODE" in
-        no-answer:*)
+            hold="${hold}HOLD: $_CRG_CR_HOLD"$'\n' ;;
+        *:no-answer)
             note="${note}NOTE: $says No answer will come, so the merge goes on without it."$'\n' ;;
-        degraded:hold-and-wait)
-            hold="${hold}HOLD: $says himmel.coderabbit is hold-and-wait, so the merge waits; try again."$'\n' ;;
-        degraded:*) ;;
-        *:hold-and-wait)
+        wait:in-progress)
+            hold="${hold}HOLD: $says Reviews take 22 minutes at most; try again then.$go"$'\n' ;;
+        wait:degraded)
+            hold="${hold}HOLD: $says The setting review.coderabbit is wait, so the merge waits; try again.$go"$'\n' ;;
+        wait:*)
             if [ -z "$_CRG_CR_UNTIL" ]; then
-                hold="${hold}HOLD: $says The merge waits, with no known end (himmel.coderabbit is hold-and-wait).$ask To merge without it: git config --local himmel.coderabbit hold"$'\n'
+                hold="${hold}HOLD: $says The merge waits, with no known end (review.coderabbit is wait).$ask$go"$'\n'
             elif [[ "$_CRG_CR_UNTIL" > "$(date -u +%Y-%m-%dT%H:%MZ)" ]]; then
-                hold="${hold}HOLD: $says The merge waits until then (himmel.coderabbit is hold-and-wait). To merge without it: git config --local himmel.coderabbit hold"$'\n'
+                hold="${hold}HOLD: $says The merge waits until then (review.coderabbit is wait).$go"$'\n'
             else
-                hold="${hold}HOLD: $says That time is over (himmel.coderabbit is hold-and-wait).$ask To merge without it: git config --local himmel.coderabbit hold"$'\n'
+                hold="${hold}HOLD: $says That time is over (review.coderabbit is wait).$ask$go"$'\n'
             fi
             _crg_alert coderabbit "$head" "$says The merge waits." ;;
         *)
@@ -752,7 +746,7 @@ _crg_eval() {
         [ -n "$slug" ] || continue
         if [ "$prov" = github-app ]; then
             cr_row=1
-            [ "$_CRG_CR_MODE:$mode" != hold:hard ] || _CRG_CR_MODE="hold-and-wait"
+            [ "$_CRG_CR_MODE:$mode" != best-effort:hard ] || _CRG_CR_MODE=wait
         else
             crit="$crit $slug"
         fi
@@ -942,8 +936,8 @@ _crg_eval() {
 
     case "$table" in *$'\t'to-read$'\t'*) _crg_coderabbit "$owner" "$name" "$num" "$head" ;; esac
     case "$_CRG_CR_MODE" in
-        show|unset) _CRG_CR_PAUSED=0; _CRG_CR_DEG="" ;;
-        broken) case "$table" in *$'\t'github-app$'\t'*) hold="${hold}HOLD: CodeRabbit: the setting himmel.coderabbit has a value Himmel does not know, so it cannot tell whether a merge waits for CodeRabbit. Set it: git config --local himmel.coderabbit show (or hold, hold-and-wait, off)."$'\n' ;; esac ;;
+        unset) _CRG_CR_PAUSED=0; _CRG_CR_DEG="" ;;
+        broken) case "$table" in *$'\t'github-app$'\t'*) hold="${hold}HOLD: CodeRabbit: the setting review.coderabbit has a value Himmel does not know, so it cannot tell what you want. Set it: himmelctl config set review.coderabbit best-effort --layer project (or wait, or off)."$'\n' ;; esac ;;
     esac
     [ -n "$_CRG_CR_DEG" ] && deg="${deg:+$deg; }$_CRG_CR_DEG"
     [ -z "$fam_hold" ] || hold="$hold$fam_hold"$'\n'
@@ -1120,19 +1114,15 @@ cr_merge_gate() {
 
     local body_mode body_line body_rc outside nitpick prior_outside substantive body_degraded=0 body_nitpick=0 tok
     body_mode=$(cr_hold_mode "$PWD")
-    if [ "$body_mode" = show ]; then
-        body_rc=skip
-        body_line=$(cr_body_findings "$owner" "$name" "$num" "$head") || body_line=""
-        outside=0
-        for tok in $body_line; do case "$tok" in outside=*) outside=${tok#outside=} ;; esac; done
-        case "$outside" in 0|*[!0-9]*) ;; *) echo "NOTE: CodeRabbit's review text on PR #$num names $outside more finding(s) outside the changed lines. It does not hold a merge here (himmel.coderabbit)." >&2 ;; esac
-    elif cr_app_configured "$PWD" \
-        && printf '%s' "$cfg" | jq -e 'any(.panel[]; .provider == "github-app")' >/dev/null 2>&1; then
-        body_line=$(cr_body_findings "$owner" "$name" "$num" "$head")
-        body_rc=$?
-    else
-        body_rc=skip
-    fi
+    case "$body_mode" in off|broken) body_rc=skip ;; *)
+        if printf '%s' "$cfg" | jq -e 'any(.panel[]; .provider == "github-app")' >/dev/null 2>&1; then
+            body_line=$(cr_body_findings "$owner" "$name" "$num" "$head")
+            body_rc=$?
+            case "$body_mode:$body_rc" in unset:0|unset:2) ;; unset:*) body_rc=skip ;; esac
+        else
+            body_rc=skip
+        fi ;;
+    esac
     case "$body_rc" in
         skip) ;;
         0)
