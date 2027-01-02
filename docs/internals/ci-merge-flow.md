@@ -45,6 +45,7 @@ GitHub lets an entry read only the saved ShellCheck results of main, never those
 | `pr.yml` lint | `ci.yml` lint over the whole tree. Not again: the lints that compare one change's lines with what was there before, and the title. They depend on the change alone, and it already passed them |
 | `pr.yml` pick, part, tests | `ci.yml`, all tests instead of the picked ones. Not there: the long tests of `full-run-leaves-out.txt`, which run once a day |
 | `pr.yml` go | `queue-touched.yml` core and controlplane. Not there: staticcheck and a change to the Go linters alone (`scripts/lint/staticcheck/`, `scripts/lint/gohygiene/`). Only a pull request runs these, and main does not repeat them after a merge either |
+| `pr.yml` whole-lint | `ci.yml` lint over the whole tree. A pull request runs it only when it raises a lint program or changes its rules |
 | `pr.yml` arch-package, program, model-run, models | `queue-touched.yml` arch-package, program, models |
 | `pr.yml` started-results | Not run: it writes the results of the checks that the robot started for its own proposal as commit statuses, because the merge rule does not count a run started with `workflow_dispatch` |
 | `core.yml` plan, race, test, packages, build | `queue-touched.yml` core |

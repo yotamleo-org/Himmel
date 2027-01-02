@@ -40,7 +40,7 @@ SH
 }
 
 mkdir "$work/versions"
-for probe in 'git 2.30.9 degraded' 'git 2.31.0 green' 'python3 3.8.0 degraded' 'python3 3.10.0 green'; do
+for probe in 'git 2.30.9 degraded' 'git 2.31.0 green' 'python3 3.8.0 degraded' 'python3 3.9.0 green'; do
   read -r tool version want <<< "$probe"
   write_version_stub "$work/versions" "$tool" "$version"
   got=$(PATH="$work/versions:$PATH" "$node_bin" -e '

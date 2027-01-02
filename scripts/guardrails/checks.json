@@ -1198,6 +1198,7 @@
         "pr.yml:pick",
         "pr.yml:go",
         "pr.yml:part",
+        "pr.yml:whole-lint",
         "pr.yml:arch-package",
         "pr.yml:program",
         "pr.yml:model-run",

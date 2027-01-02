@@ -525,7 +525,8 @@ installer-drift pass and the T3 provider sync. The list in
 
 Writing a scheduled job stops after 60 seconds without an answer, so an update
 does not stand still at the macOS permission question; the crontab entry stays as
-it was.
+it was. If that happens to the hourly `HIMMEL-TmpReap` job, the update shows it as
+`skipped`, goes on, and tries again next time.
 
 ### Which plugins an update calls
 

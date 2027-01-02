@@ -86,6 +86,29 @@ check_eq  "no cron row" 0 "$(rows)"
 cp "$src_scripts/luna/tmp-reap-cadence.sh" "$CLONE/scripts/luna/tmp-reap-cadence.sh"
 cp "$src_scripts/tmp-reap.sh" "$CLONE/scripts/tmp-reap.sh"
 
+echo "--only tmp_reap: a crontab write that is refused or gets no answer reads skipped"
+printf '0 3 * * * echo keep-me\n' > "$CSTATE/crontab"
+before="$(cksum < "$CSTATE/crontab")"
+cat > "$TMP/crontab-refused.sh" <<'STUB'
+#!/bin/sh
+[ "$1" = -l ] && exec cat "$STUB_TAB"
+echo "crontab: Operation not permitted" >&2
+exit 1
+STUB
+cat > "$TMP/crontab-unanswered.sh" <<'STUB'
+#!/bin/sh
+[ "$1" = -l ] && exec cat "$STUB_TAB"
+exec sleep 30
+STUB
+chmod +x "$TMP/crontab-refused.sh" "$TMP/crontab-unanswered.sh"
+for kind in refused unanswered; do
+    STUB_TAB="$CSTATE/crontab" HIMMEL_TMP_ROOT="$TMP/scratch" TMP_REAP_CADENCE_CRONTAB="$TMP/crontab-$kind.sh" CRONTAB_WRITE_TIMEOUT=2 run --only tmp_reap
+    check_eq  "$kind: exit 0" 0 "$RC"
+    check_has "$kind: status row reads skipped with the reason" "tmp_reap *skipped .*refused or got no answer; the next update tries again" "$OUT"
+    check_eq  "$kind: crontab bytes unchanged" "$before" "$(cksum < "$CSTATE/crontab")"
+done
+rm -f "$CSTATE/crontab"
+
 echo "--only tmp_reap: arms the hourly reaper row"
 run --only tmp_reap
 check_eq  "exit 0" 0 "$RC"
