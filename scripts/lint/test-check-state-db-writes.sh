@@ -217,6 +217,25 @@ const db = new Database(path);"
 lint
 want "LG8 scripts/state/ and a test-* file are not scanned by the binding pass" 0
 
+echo "== LG10: a file another program removes while the scan runs =="
+mkroot
+put scripts/other/gone.sh "sqlite3 -readonly $DB \"SELECT 1;\""
+put scripts/other/stays.sh "sqlite3 -readonly $DB \"SELECT 1;\""
+{ mkdir -p "$T/shim" && cp "$R/scripts/other/gone.sh" "$T/gone.keep"; } || die "$T/shim"
+{ printf '#!/bin/sh\nrm -f "%s"\nexec "%s" "$@"\n' "$R/scripts/other/gone.sh" "$(command -v grep)" > "$T/shim/grep" && chmod +x "$T/shim/grep"; } || die "$T/shim/grep"
+OUT="$(PATH="$T/shim:$PATH" bash "$LINT" --root "$R" --names 2>&1)"; RC=$?
+if [ "$RC" -eq 0 ] && [ "$OUT" = scripts/other/stays.sh ]; then pass "LG10 --names passes over it and names the rest"; else fail "LG10 --names -> rc=$RC: $OUT"; fi
+cp "$T/gone.keep" "$R/scripts/other/gone.sh" || die "$R/scripts/other/gone.sh"
+OUT="$(PATH="$T/shim:$PATH" bash "$LINT" --root "$R" 2>&1)"; RC=$?
+want "LG10 the scan for writers passes over it" 0
+cp "$T/gone.keep" "$R/scripts/other/gone.sh" || die "$R/scripts/other/gone.sh"
+{ printf '#!/bin/sh\nrm -f "%s"\n"%s" "$@"\nrc=$?\ncp "%s" "%s"\nexit "$rc"\n' "$R/scripts/other/gone.sh" "$(command -v grep)" "$T/gone.keep" "$R/scripts/other/gone.sh" > "$T/shim/grep"; } || die "$T/shim/grep"
+OUT="$(PATH="$T/shim:$PATH" bash "$LINT" --root "$R" --names 2>&1)"; RC=$?
+if [ "$RC" -eq 0 ] && [ "$OUT" = scripts/other/stays.sh ]; then pass "LG10 --names passes over a file that is back after the search"; else fail "LG10 file back after the search -> rc=$RC: $OUT"; fi
+printf '#!/bin/sh\nexit 2\n' > "$T/shim/grep"
+OUT="$(PATH="$T/shim:$PATH" bash "$LINT" --root "$R" --names 2>&1)"; RC=$?
+if [ "$RC" -eq 2 ] && has "cannot search the targets"; then pass "LG10 a search that fails for another reason is refused"; else fail "LG10 failed search -> rc=$RC: $OUT"; fi
+
 echo "== LG7: impacted selection =="
 cd "$REPO" || exit 1
 SEL="$REPO/scripts/cr/impacted-suites.sh"
