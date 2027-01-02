@@ -2,17 +2,18 @@
 
 Audience: newcomer.
 
-**The task:** protect one git project with himmel, so that a Claude Code
-session's edit tools refuse to change files in your project's own checkout, on
-any branch, and the work moves to a worktree instead. A shell command that
+**The task:** protect one git project with himmel, so that your agent's
+edit tools refuse to change files in your project's own checkout, on
+any branch, and the work moves to a worktree instead.
+[Which agents are checked](#which-agents-are-checked-in-your-project) says what
+each agent gets. A shell command that
 writes a file is a separate door; [Verify](#verify) says what stays open.
 Five steps get you there: preview, install, persist, verify, undo. Read the
 choices, the adapting notes and the recovery path once the first install
 works.
 
-himmel is a control plane for coding agents, running on
-[Claude Code](https://claude.com/claude-code) today: hooks,
-git gates and guardrails that enforce a PR-gated workflow at the tool-call layer
+himmel is a control plane for coding agents, for Claude Code, Codex, Gemini and
+Grok in T3 Code: hooks, git gates and guardrails that enforce a PR-gated workflow at the tool-call layer
 instead of asking the model to remember prose, plus handover files that carry
 context across sessions.
 
@@ -220,7 +221,7 @@ you. If you install Codex or Node.js later, run the same install again.
 
 ## Persist: commit it before you branch
 
-A project-scope install writes `.claude/`, `scripts/` and, for Codex, `.codex/` into the
+A project-scope install writes `.claude/`, `.agents/`, `scripts/` and, for Codex, `.codex/` into the
 working tree and leaves them **untracked**. A worktree is cut from committed
 history, so one created before the install is committed has none of those
 files: no `.claude/settings.json`, no `scripts/hooks/block-edit-on-main.sh`,
@@ -280,24 +281,14 @@ your list lacks is refused (`list core-missing <pattern>`); copy the missing lin
 back from the core file. A list deleted from the default branch refuses every
 merge, including the one that brings it back: restore your last full list from
 git history, so your own lines come back too, add any core line it lacks, and
-land that commit outside Claude, in your Git host's web UI or with a raw `gh pr merge`.
+land that commit outside your agent, in your Git host's web UI or with a raw `gh pr merge`.
 
-Inside a Claude session, a PR touching a listed path needs a trust-reviewed GO.
-Only a himmel chief signs one for your repo, and only once your repo has exactly
-one row in `scripts/guardrails/himmel-adopted.json`, that row sets
-`"merge_allowed": true` (a row with `false` signs nothing), and an independent
-judge has recorded its verdict on that head with
-`write-verdict.sh --repo <owner/name>`; the chief then runs
-`go.sh --repo <owner/name> --trust-reviewed <judge-qid> <pr> <head>`. The file
-ships empty and is read through the GitHub API from the default branch of the
-himmel repo that the signing chief's himmel download names as its `origin`
-remote (your own download only when you are that chief), so a row counts only
-once it is merged there; an edit in a local copy does not count. In solo mode, or
-until then, such a PR does not merge from a session: you merge it in your Git
-host's web UI or with a raw `gh pr merge`, which bypass `merge-on-green.sh`.
+An agent that has the merge check cannot merge a PR that touches a listed path. You
+read such a change and merge it yourself, in your Git host's web UI or with
+`gh pr merge` in your own terminal.
 
-These checks run only inside Claude sessions (the hooks) and in himmel's merge
-script (`merge-on-green.sh`) wherever it is run.
+These checks run only in the sessions of Claude Code, and of Codex once you
+approved them, and in himmel's merge script (`merge-on-green.sh`) wherever it is run.
 A merge made another way, in your Git host's web UI or with a raw
 `gh pr merge`, bypasses them and is not checked. To enforce the list on the
 Git host too, turn on the optional branch rules (CODEOWNERS and a required review
@@ -441,9 +432,9 @@ deal, and most guards have an off switch (see
 | Axis | Choice | What lands | What it requires | What it costs |
 |---|---|---|---|---|
 | **Scope** | `project` | The harness is wired in **this repo's** `.claude/settings.json` | Nothing extra | Everyone who clones the repo inherits it — commit the file deliberately |
-| **Install profile** | `starter` → `core` | 47 items: hooks, git gates, worktree commands, statusline (claude-hud, cache-expiry line on; legacy bash bar stays opt-in/rollback — [tooling-catalog.md](../tooling-catalog.md#claude-statusline-vendored)), marketplace plugins. Opt-in on top: local search (`--with-search`: qmd with small local models, a download of about 3 GB, the himmel search collection and a qmd server left running on port 8181) and the Jira CLI build (`--with-jira`) | `git`, `bash`, `node`, `jq`, `python3`, and `gitleaks` before the first commit; qmd search needs `bun`, which `--with-search` brings if it is missing | When your project has no `.pre-commit-config.yaml`, the plain git hooks the installer places refuse a commit on `main` or `master` and a commit that holds a secret, so commits move to a branch — that is the point, and it is the thing to try on one repo first |
+| **Install profile** | `starter` → `core` | 46 items: hooks, git gates, worktree commands, statusline (claude-hud, cache-expiry line on; legacy bash bar stays opt-in/rollback — [tooling-catalog.md](../tooling-catalog.md#claude-statusline-vendored)), marketplace plugins. Opt-in on top: local search (`--with-search`: qmd with small local models, a download of about 3 GB, the himmel search collection and a qmd server left running on port 8181) and the Jira CLI build (`--with-jira`) | `git`, `bash`, `node`, `jq`, `python3`, and `gitleaks` before the first commit; qmd search needs `bun`, which `--with-search` brings if it is missing | When your project has no `.pre-commit-config.yaml`, the plain git hooks the installer places refuse a commit on `main` or `master` and a commit that holds a secret, so commits move to a branch — that is the point, and it is the thing to try on one repo first |
 | | `luna` | `core` plus the second-brain surface: vault scaffold, qmd index, the clip cadences | `bun`, plus disk for the qmd index | A vault you now have to maintain; the cadences run on a schedule |
-| | `operator` / `custom` | `all` (58 items) / whatever you answer | Everything above | The maintainer's full machine — not an adopter starting point |
+| | `operator` / `custom` | `all` (57 items) / whatever you answer | Everything above | The maintainer's full machine — not an adopter starting point |
 | **Release channel** | unset (no recorded channel) | `git pull --ff-only` on your branch | Nothing | You track the tip, including work in progress — this is the *fallback*, not what a fresh install records |
 | | `stable` | The highest `vX.Y.Z` tag | Nothing | You update only when a release is cut |
 | | `pre` | The highest tag including `-pre.N` | Nothing | Prereleases, so earlier fixes and earlier breakage |

@@ -72,7 +72,7 @@ project_mode_tracker() {
 
 project_mode_dropped() {
     if [ "${FORGE:-}" = bitbucket ] || [ "$(git config --get himmel.forge)" = bitbucket ]; then
-        echo "Himmel no longer works with Bitbucket and ignores this setting. To stop this line, remove FORGE=bitbucket or run git config --unset himmel.forge."
+        echo "Himmel no longer works with Bitbucket and ignores this setting. To stop this line, remove FORGE=bitbucket or run git config --unset himmel.forge (with --global if it is set for all projects)."
     fi
 }
 

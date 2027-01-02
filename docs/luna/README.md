@@ -2,11 +2,11 @@
 
 A second brain that fills itself, then connects itself. luna is a folder
 of plain markdown notes on your disk, kept in git and readable in
-Obsidian. Claude writes notes into it and searches it.
+Obsidian. Your agents write notes into it and search it.
 
 - **Decisions outlive the session.** What was decided, and why, stays
   findable long after the session that decided it has ended.
-- **Less explaining twice.** Claude starts from your notes instead of
+- **Less explaining twice.** An agent can start from your notes instead of
   asking you again or rediscovering it with a dozen searches.
 - **Yours, in plain files.** Markdown in git, on your disk. No tool
   holds it.
@@ -15,9 +15,11 @@ Obsidian. Claude writes notes into it and searches it.
 
 luna runs one loop: capture, ingest, link, recall.
 
-1. **Capture.** Once the [end-session hook](end-session-wiki.md) is
-   wired and enabled, each Claude Code session ends by writing a session
-   note: what it did, what it decided, what comes next. You do
+1. **Capture.** Once a project is
+   [connected to your vault](../setup/install.md#a-notes-vault-for-this-project-optional),
+   each of its sessions in T3 Code gets a note, whichever agent did the
+   work: what it did, what it decided, what comes next. Outside T3 Code the
+   [end-session hook](end-session-wiki.md) writes it, for Claude Code only. You do
    nothing; a session shorter than the configured minimum
    (`min_duration_seconds`, default 60) is skipped. To
    add the sessions you ran before luna, run `/luna-backfill --dry-run`
@@ -34,7 +36,8 @@ luna runs one loop: capture, ingest, link, recall.
    notes that no other note links to and links that point nowhere. It
    changes no note.
 4. **Recall.** qmd searches the vault by words and by meaning, and
-   re-indexes it every day. Claude calls it as a tool.
+   re-indexes it every day. Claude Code calls it as a tool; any other agent
+   can run it as a command.
 
 ## See how your notes connect
 
@@ -65,7 +68,7 @@ returns five notes, best first:
 The session note never says "cache": qmd found it by its meaning, a
 name that stayed on the page after a rename. Each result comes with its
 path and the lines that matched; `qmd get <file>` opens the whole note.
-You rarely type this yourself, because Claude runs the same search when
+You rarely type this yourself, because an agent can run the same search when
 it needs your notes.
 
 ## Where luna works
