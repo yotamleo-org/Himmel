@@ -210,7 +210,7 @@ kill "$spid" 2>/dev/null
 
 printf '#!/bin/sh\necho $$ > "$SLEEP_PID"\nexec sleep 8\n' > "$tmp/bin/ssh"
 cat > "$tmp/late-kill.sh" << 'EOF'
-kill() { builtin kill "$@"; [ "$1" != -TERM ] || sleep 1; }
+kill() { builtin kill "$@" || return; [ "$1" != -TERM ] || sleep 1; }
 EOF
 for sig in INT QUIT; do
     rm -f "$LEDGER" "$SLEEP_PID"
