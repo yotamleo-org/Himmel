@@ -141,20 +141,11 @@ esac
 echo 'GraphQL: API rate limit already exceeded for user ID 1.' >&2
 exit 1
 EOF
-export CLASSIFY_LOG="$WORK/classify.log"; : > "$CLASSIFY_LOG"
-cat > "$WORK/classify" <<'EOF'
-#!/usr/bin/env bash
-for k in "$@"; do printf '%s\tLOCAL-NATIVE\tstub\n' "$k"; done
-EOF
-cat > "$WORK/classify-fail" <<'EOF'
-#!/usr/bin/env bash
-printf '%s\n' "$*" >> "$CLASSIFY_LOG"
-exit 1
-EOF
-chmod +x "$WORK/gh" "$WORK/gh-fail" "$WORK/classify" "$WORK/classify-fail"
+MIRROR_JIRA="$HERE/fixtures/jira-from-mirror.sh"
+chmod +x "$WORK/gh" "$WORK/gh-fail"
 printf '{"schema":1,"workers":[]}\n' > "$WORK/b/fleet.json"
 
-run() { NEXT_DISPATCH_MIRROR="$M" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify" bash "$SUT" --classify --workers-from "$WORK/b/fleet.json" --owners "${KP}-999" "$@" 2>/dev/null; }
+run() { NEXT_DISPATCH_MIRROR="$M" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_JIRA_CMD="$MIRROR_JIRA" bash "$SUT" --workers-from "$WORK/b/fleet.json" --owners "${KP}-999" "$@" 2>/dev/null; }
 rows() { printf '%s\n' "$1" | grep -v '^#' || true; }
 first_row_line() { printf '%s\n' "$1" | grep -n -m1 -v '^#' | cut -d: -f1; }
 
@@ -274,22 +265,21 @@ case "$FO_PATH" in
         rm -f "$FO_PATH" ;;
     *) fail "I23 the path comes from priority.sh path under the fixture handover root and slug (got $FO_PATH); nothing written there" ;;
 esac
-out5="$(NEXT_DISPATCH_MIRROR="$M" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify" HANDOVER_DIR="$WORK/no-such-root" USER_SLUG='' GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null bash "$SUT" --classify --owners ${KP}-999 --top 20 2>/dev/null)"
+out5="$(NEXT_DISPATCH_MIRROR="$M" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_JIRA_CMD="$MIRROR_JIRA" HANDOVER_DIR="$WORK/no-such-root" USER_SLUG='' GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null bash "$SUT" --owners ${KP}-999 --top 20 2>/dev/null)"
 check "I23 with no path that resolves the last line says absent none" "# fill-order absent none" "$(printf '%s\n' "$out5" | tail -n 1)"
 
 : > "$GH_LOG"
-out6="$(NEXT_DISPATCH_MIRROR="$M" NEXT_DISPATCH_GH_CMD="$WORK/gh" GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify" USER_SLUG='' bash "$SUT" --classify --owners ${KP}-999 --top 20 2>/dev/null)"
+out6="$(NEXT_DISPATCH_MIRROR="$M" NEXT_DISPATCH_GH_CMD="$WORK/gh" GH_CMD="$WORK/gh" NEXT_DISPATCH_JIRA_CMD="$MIRROR_JIRA" USER_SLUG='' bash "$SUT" --owners ${KP}-999 --top 20 2>/dev/null)"
 check "I23 with USER_SLUG unset the prelude makes no forge lookup" "0" "$(grep -c -e '^api user' -e 'api user -q' "$GH_LOG")"
 has "I23 the run still names a default record or none" "$(printf '%s\n' "$out6" | tail -n 1)" "# fill-order absent "
 
-: > "$GH_LOG"; : > "$CLASSIFY_LOG"
+: > "$GH_LOG"
 start_s="$(date +%s)"
-stale="$(NEXT_DISPATCH_MIRROR="$M" NEXT_DISPATCH_GH_CMD="$WORK/gh-fail" GH_CMD="$WORK/gh-fail" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify-fail" GHQ_PROBE_TIMEOUT=2 bash "$SUT" --classify --workers-from "$WORK/b/fleet.json" --owners ${KP}-999 --top 20 2>/dev/null)"
+stale="$(NEXT_DISPATCH_MIRROR="$M" NEXT_DISPATCH_GH_CMD="$WORK/gh-fail" GH_CMD="$WORK/gh-fail" NEXT_DISPATCH_JIRA_CMD="$MIRROR_JIRA" GHQ_PROBE_TIMEOUT=2 bash "$SUT" --workers-from "$WORK/b/fleet.json" --owners ${KP}-999 --top 20 2>/dev/null)"
 elapsed=$(( $(date +%s) - start_s ))
 has "I24 the failing gh pauses the run and the stale pass answers on line 2" "$(printf '%s\n' "$stale" | sed -n 2p)" "# stale-gh rows="
 [ "$elapsed" -le 5 ] && pass "I24 the whole paused run, stale pass included, ends within 5 s (${elapsed}s)" || fail "I24 the whole paused run ends within 5 s (${elapsed}s)"
 check "I24 the only non-probe gh call is the one read that tripped the pause: no user-slug lookup, no read in the stale pass" "pr list" "$(grep -v -e rateLimit -e '^api -i user' "$GH_LOG" | cut -c1-7)"
-check "I24 the classifier is never called" "0" "$(grep -c . "$CLASSIFY_LOG")"
 for w in '# overdue-proof' '# close-track' LOST-DEFERRAL MERGED-PROOF-OWED PROOF-FAILED-ON-DONE UNBUILT; do
     lacks "I24 the stale pass prints no $w" "$stale" "$w"
 done

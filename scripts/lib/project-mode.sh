@@ -58,13 +58,13 @@ project_mode_tracker() {
     case "$t" in
         jira)
             if [ -z "${JIRA_PROJECT_KEY:-}" ]; then
-                echo "project-mode: $src=jira but JIRA_PROJECT_KEY is not set — set it, or choose TRACKER=local|none" >&2
+                echo "project-mode: $src=jira but JIRA_PROJECT_KEY is not set — set it, or choose TRACKER=github|local|none" >&2
                 return 2
             fi
             ;;
-        local|none) ;;
+        github|local|none) ;;
         *)
-            echo "project-mode: invalid $src='$t' (expected jira|local|none)" >&2
+            echo "project-mode: invalid $src='$t' (expected jira|github|local|none)" >&2
             return 2
             ;;
     esac
@@ -126,7 +126,7 @@ project_mode_id_pattern() {
             ;;
         local)
             prefix=$(git config --get himmel.trackerPrefix 2>/dev/null) || prefix=""
-            [ -n "$prefix" ] || prefix=LOCAL
+            [ -n "$prefix" ] || { printf '%s\n' '(^|[^0-9A-Za-z_])(#|LOCAL-)[0-9]+([^0-9A-Za-z_]|$)'; return 0; }
             case "$prefix" in
                 [A-Z]*) ;;
                 *) prefix="" ;;
@@ -137,9 +137,27 @@ project_mode_id_pattern() {
                     return 2
                     ;;
             esac
-            printf '(^|[^0-9A-Za-z_])(#|%s-)[0-9]+([^0-9A-Za-z_]|$)\n' "$prefix"
+            printf '(^|[^0-9A-Za-z_])%s-[0-9]+([^0-9A-Za-z_]|$)\n' "$prefix"
             ;;
+        github) printf '%s\n' '(^|[^0-9A-Za-z_])#[0-9]+([^0-9A-Za-z_]|$)' ;;
         none) printf '\n' ;;
+    esac
+}
+
+project_mode_commit_rule() {
+    local top f
+    git rev-parse --git-dir >/dev/null 2>&1 || return 0
+    top=$(git rev-parse --show-toplevel) || return 1
+    for f in "$top"/commitlint.config.* "$top"/.commitlintrc* "$top"/.gitlint; do
+        [ ! -f "$f" ] || { printf '%s\n' "${f##*/}"; return 0; }
+    done
+    ! grep -Eq '^[[:space:]]*"commitlint"[[:space:]]*:' "$top/package.json" 2>/dev/null || printf 'package.json\n'
+}
+
+project_mode_conventional() {
+    case "$(printf '%s' "${CONVENTIONAL_COMMITS:-}" | tr '[:upper:]' '[:lower:]')" in
+        0|false|off|no) return 1 ;;
+        '') [ -z "$(project_mode_commit_rule)" ] ;;
     esac
 }
 

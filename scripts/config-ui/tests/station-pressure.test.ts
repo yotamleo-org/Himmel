@@ -1,6 +1,8 @@
 // Promise: the station pressure snapshot reads Linux PSI, meminfo and cgroup counters (OOM kills included) with zero subprocesses in under 5 ms, and degrades per field instead of failing.
 import { test, expect } from "bun:test";
-import { existsSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { readPressure } from "../health-sources";
 import { readStationPressure,parsePsi, parseMeminfo, parseVmStat, parseSwapUsage, type Probes } from "../station-pressure";
 
@@ -235,4 +237,17 @@ test.skipIf(process.platform !== "linux" || !existsSync("/proc/pressure/memory")
   for (let i = 0; i < 25; i++) { const t = performance.now(); readStationPressure({}); times.push(performance.now() - t); }
   times.sort((a, b) => a - b);
   expect(times[Math.floor(times.length / 2)]).toBeLessThan(5);
+});
+
+test("the newest row of the sampler gives the starts a second and the program pushed out most", () => {
+  const dir = mkdtempSync(join(tmpdir(), "desk-"));
+  const file = join(dir, "samples.jsonl");
+  const { probes } = fakeLinux(LINUX_FILES, LINUX_DIRS);
+  const desk = () => readStationPressure({ HIMMEL_CGROUP_SAMPLES: file }, probes).desk;
+  expect(desk()).toBeNull();
+  const starts = [{ unit: "u", name: "n", share: 1 }];
+  const out = { name: "chat", mb: 2000, back_ms: 2300 };
+  writeFileSync(file, `${JSON.stringify({ ts: "a", starts_per_s: 5 })}\n${JSON.stringify({ ts: "b", starts_per_s: 2300, starts, desktop_out: out })}\n`);
+  expect(desk()).toEqual({ ts: "b", startsPerS: 2300, starts, pushedOut: out });
+  rmSync(dir, { recursive: true });
 });
