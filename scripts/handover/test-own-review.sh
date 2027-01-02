@@ -119,6 +119,20 @@ entry old gemini true 2020-01-01T00:00:00.000Z gem-1-a > "$tmp/t3/caches/old.jso
 echo broken > "$tmp/t3/caches/broken.json"
 is "the models T3 Code offers, each once, and nothing of the account" "$(bash scripts/handover/code-review.sh models | jq -c .offered)" \
   '[{"entry":"codex","name":"N","driver":"codex","models":[{"slug":"gpt-9-y","name":"M","isDefault":true,"isCustom":false}]}]'
+printf 'claude\tgpt-9-y claude-opus-5-6\n*\tgpt-9-y\n' > scripts/handover/reader-models.tsv
+order() { bash scripts/handover/code-review.sh models | jq -r '.order.claude // [] | map(.model + " " + .family + " " + (.here | tostring) + (if .own then " own" else "" end)) | join(", ")'; }
+is "the order that is really used, and who is there" "$(order)" "gpt-9-y other true, claude-opus-5-6 same false"
+git config --local himmel.codeReview claude-opus-5-6
+is "a picked model stands first, and once" "$(order)" "claude-opus-5-6 same false, gpt-9-y other true"
+git config --local himmel.codeReview cross-family-only
+is "only another family" "$(order)" "gpt-9-y other true"
+git config --local himmel.codeReview cross-family
+cr own agents/other.md gem-1-a reader > /dev/null
+is "the own reviewer stands first" "$(order)" "gem-1-a other false own, gpt-9-y other true, claude-opus-5-6 same false"
+cr own off > /dev/null
+git config --local himmel.codeReview off
+is "switched off: no order" "$(order)" ""
+git config --local --unset himmel.codeReview
 rm "$tmp"/t3/caches/*.json
-is "without T3 Code the measured ones are left" "$(bash scripts/handover/code-review.sh models | jq -c '[(.measured | length > 0), .offered]')" '[true,[]]'
+is "without T3 Code the measured ones are left, without numbers" "$(bash scripts/handover/code-review.sh models | jq -c '[.measured, .offered]')" '[["gpt-6.2-sol","claude-opus-5-6"],[]]'
 exit "$bad"

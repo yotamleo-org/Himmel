@@ -4,7 +4,7 @@
 Usage: own-review.py check <file> [<model>]                            what would be used from that file, one JSON line
        own-review.py start <branch> <full commit> <request file>       prepares a review, prints its number, model and task file
        own-review.py answer <number> <thread> <model that wrote it>    reads the answer from T3 Code's record and notes a "none"
-       own-review.py models                                            measured models, and those T3 Code offers here, one JSON line
+       own-review.py models                                            order (read from stdin), measured models, those T3 Code offers, one JSON line
 
 Only the text and the model of the file are used. It is never changed or copied.
 Exit: 0 the reviewer answered none, and it is noted; 1 findings; 2 no review, the reason is printed; 3 unreadable, ask once more.
@@ -178,8 +178,7 @@ def answer(number, thread, writer):
 
 def models():
     with open(HERE / "measured-models.tsv", encoding="utf-8") as f:
-        rows = [x.rstrip("\n").split("\t") for x in f if x.strip() and not x.startswith("#")]
-    measured = [{"model": m, "right_pct": int(p), "findings": int(n), "until": until} for m, p, n, until in rows]
+        measured = [x.split("\t")[0] for x in f if x.strip() and not x.startswith("#")]
     entries = []
     for path in (T3 / "caches").glob("*.json"):
         try:
@@ -196,7 +195,15 @@ def models():
         if fresh:
             offered.append({"entry": d["instanceId"], "name": d.get("displayName"), "driver": d["driver"],
                             "models": [{k: m.get(k) for k in ("slug", "name", "isDefault", "isCustom")} for m in fresh]})
-    print(json.dumps({"measured": measured, "offered": offered}))
+    here = {m["slug"] for d in offered for m in d["models"]}
+    order = {}
+    for line in sys.stdin:
+        family, *rest = line.split() or [""]
+        if rest:
+            own = rest[0] == "own"
+            model = rest[own]
+            order.setdefault(family, []).append({"model": model, "own": own, "family": rest[own + 1], "here": model in here if offered else None})
+    print(json.dumps({"order": order, "measured": measured, "offered": offered}))
 
 
 def check(name, model=""):

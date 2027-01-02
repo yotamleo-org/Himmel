@@ -19,7 +19,7 @@ usage: code-review.sh settings
 settings  all settings as one JSON line; "from" is default, project or computer (an older setting of this computer that counts over the project)
 set       writes into the project's git config as himmel.*; not set means cross-family, auto and off
 own       a reviewer of your own, for this project: an agent file of Claude Code or Codex, or a skill
-models    the measured models and those T3 Code offers here, as one JSON line
+models    one JSON line: the order that is used here for each family that writes, the measured models, and those T3 Code offers here
 setting   the review setting in one word
 next      "off", "<model> <other family|same family>", or "own <model> <other family|same family>"
 record    notes for the merge check that the reader left no open finding
@@ -138,43 +138,55 @@ set_one() {
   settings
 }
 
-next_model() {
-  local writer="$1" setting own family row="" key models m kind
-  shift
-  setting="$(setting)" || return 2
-  if [ "$setting" = off ]; then echo off; return 0; fi
+order() {
+  local family="$1" setting="$2" own row="" key models m kind
   own="$(own_setting)" || return 2
-  family="${writer%%-*}"
-  m="$(git config --local --get himmel.reviewerModel)"
-  if [ -n "$m" ] && [ "$(git config --local --get himmel.reviewerFor)" = reader ]; then
-    case " $* " in
-      *" own "*) ;;
-      *)
-        kind="other family"
-        [ "${m%%-*}" != "$family" ] || kind="same family"
-        if [ "$setting $kind" != "cross-family-only same family" ]; then echo "own $m $kind"; return 0; fi
-        echo "code-review: your own reviewer runs on $m, the same family as the writer, and himmel.codeReview is cross-family-only, so it does not count here" >&2 ;;
-    esac
-  fi
   while IFS=$'\t' read -r key models; do
     if [ "$key" = "$family" ] || { [ "$key" = '*' ] && [ -z "$row" ]; }; then row="$models"; fi
   done < "$here/reader-models.tsv"
   [ -n "$row" ] || { echo "code-review: no list of models in $here/reader-models.tsv" >&2; return 2; }
-  case "$own" in ''|cross-family|cross-family-only|off) ;; *) row="$own $row" ;; esac
+  case "$own" in ''|cross-family|cross-family-only|off) ;; *) row=" $row "; row="$own ${row/ $own / }" ;; esac
+  m="$(git config --local --get himmel.reviewerModel)"
+  if [ -n "$m" ] && [ "$(git config --local --get himmel.reviewerFor)" = reader ]; then row="own:$m $row"; fi
   for m in $row; do
-    case " $* " in *" $m "*) continue ;; esac
     kind="other family"
-    [ "${m%%-*}" != "$family" ] || kind="same family"
+    key="${m#own:}"
+    [ "${key%%-*}" != "$family" ] || kind="same family"
     [ "$setting $kind" != "cross-family-only same family" ] || continue
-    echo "$m $kind"
-    return 0
+    case "$m" in own:*) echo "own $key $kind" ;; *) echo "$m $kind" ;; esac
   done
+}
+
+next_model() {
+  local writer="$1" setting list line
+  shift
+  setting="$(setting)" || return 2
+  if [ "$setting" = off ]; then echo off; return 0; fi
+  list="$(order "${writer%%-*}" "$setting")" || return 2
+  while read -r line; do
+    [ -n "$line" ] || continue
+    case " $* " in *" ${line%% *} "*) continue ;; esac
+    echo "$line"
+    return 0
+  done <<< "$list"
   if [ "$setting" = cross-family-only ]; then
-    echo "code-review: himmel.codeReview is cross-family-only, and no model of another family than $family could review this change. Do not wait: tell the user to add an agent of another family or to change the setting." >&2
+    echo "code-review: himmel.codeReview is cross-family-only, and no model of another family than ${writer%%-*} could review this change. Do not wait: tell the user to add an agent of another family or to change the setting." >&2
   else
     echo "code-review: every model was tried, so nobody has reviewed this change. Do not wait: tell the user." >&2
   fi
   return 1
+}
+
+models() {
+  local setting family list all=""
+  setting="$(setting)" || return 2
+  if [ "$setting" != off ]; then
+    for family in $(awk -F'\t' '!/^#/ && $1 != "*" { print $1 }' "$here/reader-models.tsv"); do
+      list="$(order "$family" "$setting")" || return 2
+      all+="$(sed "s/^/$family /" <<< "$list")"$'\n'
+    done
+  fi
+  python3 "$here/own-review.py" models <<< "$all"
 }
 
 record() {
@@ -186,7 +198,7 @@ case "${1:-}" in
   settings) [ "$#" -eq 1 ] || usage; settings ;;
   set) [ "$#" -eq 3 ] || usage; set_one "$2" "$3" ;;
   own) [ "$#" -eq 4 ] || [ "$*" = "own off" ] || usage; shift; set_own "$@" ;;
-  models) [ "$#" -eq 1 ] || usage; python3 "$here/own-review.py" models ;;
+  models) [ "$#" -eq 1 ] || usage; models ;;
   setting) [ "$#" -eq 1 ] || usage; setting ;;
   next) [ "$#" -ge 2 ] || usage; shift; next_model "$@" ;;
   record) [ "$#" -eq 5 ] || usage; shift; record "$@" ;;
