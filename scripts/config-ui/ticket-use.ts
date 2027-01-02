@@ -47,8 +47,8 @@ export function ticketNamer(keys: string[]): (text: string, fromUser: boolean) =
   const key = `(?:${keys.join("|")})-\\d+`;
   const inPath = new RegExp(`/(${key})`, "g"), anywhere = new RegExp(`\\b(${key})`, "g");
   return (text, fromUser) => {
-    const path = [...text.matchAll(inPath)].at(-1)?.[1];
-    if (path) return path;
+    const paths = [...text.matchAll(inPath)].map((m) => m[1]);
+    if (paths.length && !(fromUser && new Set(paths).size > 1)) return paths.at(-1)!;
     const all = [...text.matchAll(anywhere)].map((m) => m[1]);
     return fromUser && new Set(all).size > 1 ? null : all.at(-1) ?? null;
   };

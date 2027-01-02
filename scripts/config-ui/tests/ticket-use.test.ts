@@ -117,6 +117,9 @@ test("only known projects are tickets, and a message that names several says not
   expect(name("sha SHA-256 and UTF-8", false)).toBeNull();
   expect(name("ACME-1, then ACME-2", false)).toBe("ACME-2");
   expect(name("ACME-1, then ACME-2", true)).toBeNull();
+  expect(name("read /work/ACME-1/a and /work/ACME-2/b", true)).toBeNull();
+  expect(name("read /work/ACME-1/a, it came from ACME-2", true)).toBe("ACME-1");
+  expect(name("diff /work/ACME-1/a /work/ACME-2/b", false)).toBe("ACME-2");
   expect(ticketNamer([])("ACME-1", false)).toBeNull();
 });
 
