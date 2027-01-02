@@ -377,9 +377,9 @@ const KEYED = { FIRECRAWL_API_KEY: "k" };
 console.log("DENY_FC_NULL=" + (makeWebFn({ ...KEYED, HARVEST_SCRAPE_DENY: "firecrawl" }) === null));
 console.log("DENY_FC_REPORTED=" + errs.some((e) => e.includes("search unavailable")));
 console.log("DENY_ALL_NULL=" + (makeWebFn({ ...KEYED, HARVEST_SCRAPE_DENY: "all" }) === null));
-console.log("DENY_JINA_KEEPS_FC=" + (typeof makeWebFn({ ...KEYED, HARVEST_SCRAPE_DENY: "jina" }) === "function"));
+console.log("DENY_LOCAL_KEEPS_FC=" + (typeof makeWebFn({ ...KEYED, HARVEST_SCRAPE_DENY: "local-headless" }) === "function"));
 try { makeWebFn({ ...KEYED, HARVEST_SCRAPE_DENY: "bogus" }); console.log("DENY_UNKNOWN=no-throw"); }
-catch (e) { console.log("DENY_UNKNOWN=" + (/bogus/.test(e.message) && /firecrawl/.test(e.message) && /jina/.test(e.message))); }
+catch (e) { console.log("DENY_UNKNOWN=" + (/bogus/.test(e.message) && /firecrawl/.test(e.message) && /local-headless/.test(e.message))); }
 
 fetches = 0;
 let fn = makeWebFn({ ...KEYED, HARVEST_FIRECRAWL_BUDGET: "1" });
@@ -418,7 +418,7 @@ out11="$(LEDGER_PATH="$tmpdir/ledger11.jsonl" node "$tmpdir/ks.mjs" 2>&1)"
 grep -q 'DENY_FC_NULL=true' <<<"$out11" && r=yes || r=no; assert "kill switch: HARVEST_SCRAPE_DENY=firecrawl turns firecrawl search off" yes "$r"
 grep -q 'DENY_FC_REPORTED=true' <<<"$out11" && r=yes || r=no; assert "kill switch: reports 'search unavailable' clearly" yes "$r"
 grep -q 'DENY_ALL_NULL=true' <<<"$out11" && r=yes || r=no; assert "kill switch: all turns it off" yes "$r"
-grep -q 'DENY_JINA_KEEPS_FC=true' <<<"$out11" && r=yes || r=no; assert "kill switch: denying another backend leaves firecrawl search on" yes "$r"
+grep -q 'DENY_LOCAL_KEEPS_FC=true' <<<"$out11" && r=yes || r=no; assert "kill switch: denying another backend leaves firecrawl search on" yes "$r"
 grep -q 'DENY_UNKNOWN=true' <<<"$out11" && r=yes || r=no; assert "kill switch: unknown name throws naming the valid set" yes "$r"
 grep -q 'CAP_ENV=1' <<<"$out11" && r=yes || r=no; assert "cap: HARVEST_FIRECRAWL_BUDGET caps searches" yes "$r"
 grep -q 'CAP_FOLLOW_WINS=2' <<<"$out11" && r=yes || r=no; assert "cap: FOLLOW_WEB_BUDGET wins over HARVEST_FIRECRAWL_BUDGET" yes "$r"
