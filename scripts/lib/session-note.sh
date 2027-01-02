@@ -123,7 +123,7 @@ render_session_note() {
     fi
 
     local preamble
-    preamble="Auto-captured Claude Code session in repo [[${REPO_NAME}]] on branch \`${BRANCH}\`. Filed by the end-session-wiki hook (epic #7 / task #26)."
+    preamble="Auto-captured session in repo [[${REPO_NAME}]] on branch \`${BRANCH}\`. Filed by the end-session-wiki hook (epic #7 / task #26)."
 
     local files_raw="${FILES_RAW:-}" files_count="${FILES_COUNT:-0}"
     if [ -z "$files_raw" ] && [ -n "${EDITED_PATHS:-}" ]; then

@@ -345,6 +345,24 @@ for _folder in "$SESSION_CWD" "$PROJECT_DIR"; do
     fi
 done
 
+t3_job_reads_it() {
+    local starter main list="$HOME/.himmel/state/t3-session-notes/covered"
+    [ -n "$(find "$list" -mmin -60 2>/dev/null)" ] || return 1
+    if [ "${CLAUDE_CODE_ENTRYPOINT:-}" != t3-code ]; then
+        starter="$(head -n 1 "$TRANSCRIPT_PATH" 2>/dev/null | jq -r '.payload.originator? // empty' 2>/dev/null)"
+        [ "$starter" = "T3 Code" ] || return 1
+    fi
+    main="$(git -C "$SESSION_CWD" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || main=""
+    main="${main%/.git}"
+    main="$(CDPATH='' cd -P -- "${main:-$SESSION_CWD}" 2>/dev/null && pwd)" || return 1
+    grep -qxF -- "$main" "$list"
+}
+if t3_job_reads_it; then
+    log_msg "skipped: the T3 Code job writes the note of this thread"
+    HOOK_OK=1
+    exit 0
+fi
+
 STOP_NOTE_RECORD=""
 STOP_SUFFIX=""
 if [ "$HOOK_EVENT" = "Stop" ] && [ -n "$SESSION_ID" ]; then
@@ -427,8 +445,11 @@ parse_session_transcript "$TRANSCRIPT_PATH"
 FILES_RAW=""
 COMMITS_RAW=""
 case "$TRANSCRIPT_FORMAT" in
-    codex|antigravity)
+    codex|antigravity|t3)
         FILES_RAW="$(git_or_empty diff --name-only HEAD)"
+        if [ "$TRANSCRIPT_FORMAT" = t3 ] && [ -n "$FIRST_TS" ]; then
+            COMMITS_RAW="$(git_or_empty log -n 20 --first-parent --since="$FIRST_TS" --format='%h %s')"
+        fi
         ;;
     *)
         while IFS= read -r _edited; do
