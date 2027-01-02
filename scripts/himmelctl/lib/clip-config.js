@@ -62,15 +62,23 @@ function widerForm(lib, vault, kind, value) {
   }
 }
 
+function faultOf(lib, vault, kind, value) {
+  try {
+    if (value !== null) lib.checkForm(lib.ownPlaces(vault, kind)[0].name, value);
+    return {};
+  } catch (e) {
+    return { broken: e.message };
+  }
+}
+
 async function read(vault, name) {
   const value = await own(vault, name);
   const layer = value === null ? 'default' : 'vault';
   if (!isForm(name)) return { value, layer };
   const lib = await forms();
   const kind = kindOf(name);
-  if (value === '') throw new Error(`${lib.ownPlaces(vault, kind)[0].name} is empty`);
   const wider = widerForm(lib, vault, kind, value);
-  return { value, layer, default: wider ? wider.form : lib.himmelForm(kind), ...(wider ? { from: wider.name } : {}) };
+  return { value, layer, default: wider ? wider.form : lib.himmelForm(kind), ...(wider ? { from: wider.name } : {}), ...faultOf(lib, vault, kind, value) };
 }
 
 async function writeSources(vault, change) {

@@ -339,7 +339,7 @@
           "item": "Form of a note",
           "title": "A note of a page",
           "explanation": "Your own form for the note of a page that the Telegram bot saves. Unset means Himmel's own form.",
-          "help": "Himmel fills in {{title}}, {{link}}, {{date}}, {{sent}} (all you sent), {{why}} (the same without the link) and {{text}} (the text that was read). A note in your own form stays as it is: nothing is added to it at night. Empty the field to get the former form back.",
+          "help": "Himmel fills in {{title}}, {{link}}, {{date}}, {{sent}} (all you sent), {{why}} (the same without the link) and {{text}} (the text that was read). A note in your own form stays as it is: nothing is added to it at night. Empty the field to take your own form away.",
           "input": "lines",
           "effect": "your next clip"
         },
@@ -349,7 +349,7 @@
           "item": "Form of a note",
           "title": "A note of a post on X",
           "explanation": "Your own form for the note of a post on X that the Telegram bot saves. Unset means Himmel's own form.",
-          "help": "Himmel fills in {{title}}, {{link}}, {{date}}, {{sent}} (all you sent), {{why}} (the same without the link) and {{text}} (the text that was read). A note in your own form stays as it is: nothing is added to it at night. Empty the field to get the former form back.",
+          "help": "Himmel fills in {{title}}, {{link}}, {{date}}, {{sent}} (all you sent), {{why}} (the same without the link) and {{text}} (the text that was read). A note in your own form stays as it is: nothing is added to it at night. Empty the field to take your own form away.",
           "input": "lines",
           "effect": "your next clip"
         },
@@ -359,7 +359,7 @@
           "item": "Form of a note",
           "title": "A note of a post on Reddit",
           "explanation": "Your own form for the note of a post on Reddit that the Telegram bot saves. Unset means Himmel's own form.",
-          "help": "Himmel fills in {{title}}, {{link}}, {{date}}, {{sent}} (all you sent), {{why}} (the same without the link) and {{text}} (the text that was read). A note in your own form stays as it is: nothing is added to it at night. Empty the field to get the former form back.",
+          "help": "Himmel fills in {{title}}, {{link}}, {{date}}, {{sent}} (all you sent), {{why}} (the same without the link) and {{text}} (the text that was read). A note in your own form stays as it is: nothing is added to it at night. Empty the field to take your own form away.",
           "input": "lines",
           "effect": "your next clip"
         },
@@ -369,7 +369,7 @@
           "item": "Form of a note",
           "title": "A note of a code project",
           "explanation": "Your own form for the note of a code project on GitHub that the Telegram bot saves. Unset means Himmel's own form.",
-          "help": "Himmel fills in {{title}}, {{link}}, {{date}}, {{sent}} (all you sent), {{why}} (the same without the link) and {{text}} (the text that was read). A note in your own form stays as it is: nothing is added to it at night. Empty the field to get the former form back.",
+          "help": "Himmel fills in {{title}}, {{link}}, {{date}}, {{sent}} (all you sent), {{why}} (the same without the link) and {{text}} (the text that was read). A note in your own form stays as it is: nothing is added to it at night. Empty the field to take your own form away.",
           "input": "lines",
           "effect": "your next clip"
         }

@@ -325,6 +325,8 @@ test("a form has a field with lines, and the list of changes says whose it is in
   expect(draw(own, { typed: { "a.d": "" }, changes: choose([], own, null, null, "Form") })).toContain(">\n</textarea>");
   const cleared = choose([], own, null, null, "Form").map((c: object) => ({ ...c, typed: "" }));
   expect(draw(own, { changes: cleared, state: "failed" })).toContain(">\n</textarea>");
+  const wrong = draw({ ...own, page: { ...page, broken: "x.md: {{titel}} is not known" } });
+  expect([wrong.includes(">\none\ntwo</textarea><p>Himmel cannot use this form: x.md: {{titel}} is not known"), wrong.includes("disabled>\n")]).toEqual([true, false]);
   const broken = draw({ ...himmel, page: { ...page, default: undefined, blocked: "x.md is empty. Repair the file first." } });
   expect([broken.includes(" disabled>\n</textarea><p>x.md is empty."), broken.includes("Not available")]).toEqual([true, true]);
   const first = choose([], himmel, null, typedForm(himmel, "<b>mine\n"), "Form");

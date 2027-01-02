@@ -5694,13 +5694,13 @@ async function clipRow(name) {
 function clipPage(name, got) {
   const page = PAGE_SETTINGS.get(name);
   const options = page.options && page.options.map((o) => (got.blocked ? { ...o, blocked: got.blocked } : o));
-  return { page: { ...page, ...(options ? { options } : {}), ...(got.default ? { default: got.default } : {}), ...(got.from ? { from: got.from } : {}), ...(got.blocked && !options ? { blocked: got.blocked } : {}) }, choice: got.value };
+  return { page: { ...page, ...(options ? { options } : {}), ...(got.default ? { default: got.default } : {}), ...(got.from ? { from: got.from } : {}), ...(got.broken ? { broken: got.broken } : {}), ...(got.blocked && !options ? { blocked: got.blocked } : {}) }, choice: got.value };
 }
 
 async function addClips(match, add, json) {
   for (const { path: name, explanation } of CLIP_PAGES.filter((page) => match(page.path))) {
     const got = await clipRow(name);
-    add(name, got.value, got.layer, { explanation, ...(json ? clipPage(name, got) : { blocked: got.blocked }) });
+    add(name, got.value, got.layer, { explanation, ...(json ? clipPage(name, got) : { blocked: got.blocked ?? got.broken }) });
   }
 }
 
@@ -5760,7 +5760,7 @@ async function cmdConfigGetPath(keys) {
   if (isClipPath(dotted)) {
     return withClips('get', dotted, async (vault) => {
       const got = await clipConfigLib.read(vault, dotted);
-      return `${dotted}: ${shown(got.value ?? undefined)} (layer: ${got.layer})`;
+      return `${dotted}: ${shown(got.value ?? undefined)} (layer: ${got.layer})${got.broken ? `\n    ${got.broken}` : ''}`;
     });
   }
   if (isBehaviourPath(keys)) return cmdConfigGet(keys);

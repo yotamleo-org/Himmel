@@ -84,11 +84,16 @@ function list(model, ui, items, is, last, unfolded, find) {
   return `<nav class="set-list" aria-label="Settings">${findField(find)}${picker(model)}${groups}${alone && `<ul class="alone">${alone}</ul>`}</nav>`;
 }
 
+function formField(ui, { path, title, help, blocked, broken }, is, fixed, lead) {
+  const text = ui.typed[path] ?? ui.changes.find((c) => c.path === path)?.typed ?? is.value ?? "", fault = blocked ?? (broken && `Himmel cannot use this form: ${broken}`);
+  return `${help && !lead ? `<p>${esc(help)}</p>` : ""}<textarea data-setting="${esc(path)}" rows="9" aria-label="${esc(title)}" spellcheck="false"${fixed || blocked ? " disabled" : ""}>\n${esc(text)}</textarea>${fault ? `<p>${esc(fault)}</p>` : ""}`;
+}
+
 function question(model, ui, item, row, off) {
   const p = model.project, { path, title, help, options } = row.page, face = FACES[item.name] ?? {}, is = shown(row, p, ui.changes), fixed = p !== null && (!row.perProject || is.person);
   const others = p === null ? model.projects.filter((x) => shownOwn(model, ui, x, path)) : [];
   const whom = p === null ? (others.length ? `All projects except ${others.length > 2 ? others.length : others.join(", ")}` : "All projects") : is.own ? whose({ person: is.person, project: p }) : fixed ? "All projects" : AS_ALL;
-  if (row.page.input === "lines") return section(title, whom, `${help && !face.lead ? `<p>${esc(help)}</p>` : ""}<textarea data-setting="${esc(path)}" rows="9" aria-label="${esc(title)}" spellcheck="false"${fixed || row.page.blocked ? " disabled" : ""}>\n${esc(ui.typed[path] ?? ui.changes.find((c) => c.path === path)?.typed ?? is.value ?? "")}</textarea>${row.page.blocked ? `<p>${esc(row.page.blocked)}</p>` : ""}`, false, row.name);
+  if (row.page.input === "lines") return section(title, whom, formField(ui, row.page, is, fixed, face.lead), false, row.name);
   const offered = face.power === path ? options.filter((o) => o.value !== "off") : options;
   const rows = offered.map((o) => `<label class="opt${o.blocked ? " no-go" : ""}"><input class="input" type="radio" name="${esc(path)}" data-setting="${esc(path)}" value="${esc(o.value)}"${o.value === is.value ? " checked" : ""}${o.blocked || fixed || off ? " disabled" : ""}>
     <b>${logo(o.logo)}${esc(o.label)}</b>${o.value === row.page.default ? "<em>default</em>" : ""}<small>${esc([o.help, o.ask, o.blocked].filter(Boolean).join(" "))}</small></label>`).join("");

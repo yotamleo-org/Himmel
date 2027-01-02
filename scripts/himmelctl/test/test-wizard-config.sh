@@ -954,6 +954,11 @@ run_cfg "$repo_root" history --json; CFG_OUT=$(grep "^{" <<< "$CFG_OUT")
 jq -e '.rows[0] | .path == "clips.form.x" and .from == "# {{title}}" and .to == null and .canPutBack' <<< "$CFG_OUT" >/dev/null || fail "caseU: the form that was reset should stand in the history (got: $CFG_OUT)"
 run_cfg "$fxA" set clips.form.x '# {{title}}'
 [ "$CFG_RC" -eq 0 ] || fail "caseU: a broken form for all kinds should not stop a set (got rc=$CFG_RC): $CFG_OUT"
+printf 'See {{titel}}\n' > "$vaultU/.clip-templates/x.md"
+run_cfg "$fxA" get clips.form.x
+grepq "$CFG_OUT" -F '{{titel}} is not known' || fail "caseU: get should name what is wrong with a form written by hand (got: $CFG_OUT)"
+run_cfg "$repo_root" list clips.form.x --json; CFG_OUT=$(grep "^{" <<< "$CFG_OUT")
+jq -e '.rows[0] | .choice == "See {{titel}}" and (.page.broken | contains("{{titel}} is not known")) and .page.blocked == null' <<< "$CFG_OUT" >/dev/null || fail "caseU: a broken form should be shown with what is wrong (got: $CFG_OUT)"
 printf ' \n' > "$vaultU/.clip-templates/x.md"
 run_cfg "$repo_root" list clips.form.x
 grepq "$CFG_OUT" -F 'x.md is empty' || fail "caseU: an empty form should be named (got: $CFG_OUT)"

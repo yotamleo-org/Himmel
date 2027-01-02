@@ -6,7 +6,7 @@ import { confPathOk, ownConfProblem, projectConfPath, sets } from "../himmelctl/
 import type { ChildResult } from "./lock";
 
 type Option = { value: string; label: string; help?: string; logo?: string; ask?: string; blocked?: string };
-export type Page = { path: string; section: string; item: string; title: string; help?: string; options?: Option[]; input?: "folder" | "text" | "lines"; default?: string; from?: string; blocked?: string; effect?: string };
+export type Page = { path: string; section: string; item: string; title: string; help?: string; options?: Option[]; input?: "folder" | "text" | "lines"; default?: string; from?: string; blocked?: string; broken?: string; effect?: string };
 export type Row = { path: string; layer: string; protected: boolean; choice: string | null; perProject?: boolean; common?: string | null; name?: string; page: Page };
 export type Change = { path: string; value: string | null; argv: string[] };
 /** project null: the whole computer. `inView`: old values go back from the folder of the project that is shown. */
