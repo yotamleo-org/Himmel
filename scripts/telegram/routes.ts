@@ -51,6 +51,23 @@ export function readKindGroupKeys(dir = configDir()): KindGroupKeys {
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
+function listedChats(listed: Record<string, unknown> | undefined): Routes["chats"] {
+  const chats: Routes["chats"] = {};
+  for (const key of botName() ? (["clippings"] as const) : CHAT_KEYS) {
+    const e = listed?.[key];
+    if (e === undefined || e === null) continue;
+    if (!isObject(e)) { chats[key] = { value: `not an object: ${JSON.stringify(e)}`, from: "config.json" }; continue; }
+    if (e.id === undefined || e.id === null || e.id === "") continue;
+    chats[key] = {
+      value: typeof e.id === "number" || typeof e.id === "string" ? String(e.id) : JSON.stringify(e.id),
+      ...(typeof e.state === "string" ? { state: e.state } : {}),
+      ...(typeof e.profile === "string" ? { profile: e.profile } : {}),
+      from: "config.json",
+    };
+  }
+  return chats;
+}
+
 export function readRoutes(dir = configDir()): Routes {
   const none = (problem: string): Routes => {
     console.error(`[routes] ${problem}, so no group is set and every line goes to the DM`);
@@ -65,19 +82,7 @@ export function readRoutes(dir = configDir()): Routes {
   if (section !== undefined && !isObject(section)) return none("config.json: telegram is not an object");
   const listed = isObject(section) ? section.chats : undefined;
   if (listed !== undefined && !isObject(listed)) return none("config.json: telegram.chats is not an object");
-  const chats: Routes["chats"] = {};
-  for (const key of botName() ? (["clippings"] as const) : CHAT_KEYS) {
-    const e = listed?.[key];
-    if (e === undefined || e === null) continue;
-    if (!isObject(e)) { chats[key] = { value: `not an object: ${JSON.stringify(e)}`, from: "config.json" }; continue; }
-    if (e.id === undefined || e.id === null || e.id === "") continue;
-    chats[key] = {
-      value: typeof e.id === "number" || typeof e.id === "string" ? String(e.id) : JSON.stringify(e.id),
-      ...(typeof e.state === "string" ? { state: e.state } : {}),
-      ...(typeof e.profile === "string" ? { profile: e.profile } : {}),
-      from: "config.json",
-    };
-  }
+  const chats = listedChats(listed);
   const old = botName() ? {} : readKindGroupKeys(dir);
   for (const [group, key] of Object.entries(OLD_KEYS) as [RouteGroup, OldKey][]) {
     if (!chats[group] && old[key]) chats[group] = { value: old[key]!, from: key };
