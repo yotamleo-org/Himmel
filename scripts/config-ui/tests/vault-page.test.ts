@@ -1,3 +1,4 @@
+// Promise: the page for the vault lists only folders of the home folder, and Save runs only the vault command.
 import { test, expect, afterEach } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

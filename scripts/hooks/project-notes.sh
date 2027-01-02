@@ -50,8 +50,12 @@ if [ -n "$(value "$settings" from.search)" ] && [ -r "$lib/detach.sh" ] && . "$l
 fi
 if [ "$(value "$settings" from.weekly)" = true ]; then
   report="$home/Weekly check of ${vault##*/}.md"
-  [ ! -f "$report" ] || echo "- Weekly check of the user's notes: $report"
-  if [ -z "$(find "$report" -mtime -7 2>/dev/null)" ] && [ -r "$lib/detach.sh" ] && . "$lib/detach.sh"; then
+  fresh=""
+  if [ -f "$report" ]; then
+    echo "- Weekly check of the user's notes: $report"
+    fresh=$(find "$report" -mtime -7)
+  fi
+  if [ -z "$fresh" ] && [ -r "$lib/detach.sh" ] && . "$lib/detach.sh"; then
     detach_run python3 -I "$lib/vault_check.py" "$vault" "$report"
   fi
 fi
