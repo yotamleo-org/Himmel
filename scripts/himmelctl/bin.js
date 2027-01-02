@@ -1031,6 +1031,12 @@ function previewCommitRules(answers) {
 
 function applyCommitRulesStep(answers) {
   if (!answers.commitRules) return { rc: 0 };
+  const gate = commitProjectConf() ? require('./lib/operator-gate.js').check() : { ok: true };
+  if (!gate.ok) {
+    console.error(`himmelctl: the ticket system and the commit rules of a project are operator-only, so they were not written: ${gate.reasons.join('; ')}`);
+    console.error(`  run it in your own terminal, in the folder of the project: himmelctl config set commit.tracker ${answers.commitRules.tracker}`);
+    return { rc: 3 };
+  }
   if (answers.commitRules.tracker === 'github' && !projectOnGithub()) {
     console.error(`himmelctl: ${NOT_ON_GITHUB}`);
     return { rc: 1 };
