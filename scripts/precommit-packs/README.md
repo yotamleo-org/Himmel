@@ -14,7 +14,7 @@ it with your hooks, so that other clones can run them.
 | Pack | Stage | Needs | Checks |
 |---|---|---|---|
 | `core` (default) | pre-commit | bash, git, gitleaks | `gitleaks git --pre-commit --staged --redact`, conflict markers (Markdown-safe), `core.hooksPath` sanity |
-| `core` | commit-msg | bash | conventional commit; ticket id only when `ticketRequired` |
+| `core` | commit-msg | bash | conventional commit (off with `CONVENTIONAL_COMMITS=0` or when the project has its own commit rule); ticket id only when `ticketRequired` |
 | `core` | pre-push | bash, git | refuse direct push, force-push and deletion on protected branches (less under pre-commit, see Git plumbing) |
 | `hygiene` | pre-commit | git | staged blobs over the size limit (object database sizes, no `stat`), whitespace |
 | `shell` | pre-commit | shellcheck | staged `.sh`/`.bash`; `--extended-analysis=false` only above 32 KiB or when configured |

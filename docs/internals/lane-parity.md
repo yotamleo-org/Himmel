@@ -173,6 +173,14 @@ Notes on the cells:
   `.codex/hooks.json` lists still run.
 - Any deny-guard with no lane proving test is `GAP` by construction.
 
+### Cursor threads in T3 Code
+
+With full access Cursor reads the project's settings, so all checks of the project run. With auto-accept
+edits T3 Code leaves the project's settings out, and only the checks in the user's own
+`~/.claude/settings.json` can run. `scripts/hooks/guardrail-skip-in-himmel.js` therefore steps aside for
+a project that names the same check only when the call does not come from Cursor. In full access such a
+check runs twice. Every other check of the project does not hold in a Cursor thread with auto-accept edits.
+
 ## Web read per lane
 
 Whether a lane can read a live page, and the fence on it. The walled-host

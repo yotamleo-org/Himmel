@@ -24,7 +24,7 @@ ic_setup() {
         rm -f "$a/scripts/lib/interaction-call.sh"
     else
         for w in interaction-call himmel-tmp timeout-bin handover-path flock; do cp "$SCRIPT_DIR/../lib/$w.sh" "$a/scripts/lib/$w.sh" || return 1; done
-        cp -r "$SCRIPT_DIR/../lib/flock-fallback" "$a/scripts/lib/" || return 1
+        cp -R "$SCRIPT_DIR/../lib/flock-fallback" "$a/scripts/lib/" || return 1
         if [ "${IC_NOGATE:-0}" != 1 ]; then
             cat > "$a/scripts/lib/interaction-gate.sh" <<GATE
 INTERACTION_GATE=${IC_PHASE:-enforce}
