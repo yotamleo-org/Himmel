@@ -3519,7 +3519,12 @@ async function cmdInstall(args) {
     console.log('himmelctl: local search is not set up. It downloads about 3 GB and keeps a small server running.');
     console.log('  to add it: run the same install command again with --with-search');
   }
-  if (rc === 0 && !args.dryRun && !args.declined && answers.scope !== 'user') {
+  return rc;
+}
+
+async function cmdInstallAndLook(args) {
+  const rc = await cmdInstall(args);
+  if (rc === 0 && !args.dryRun && !args.declined && JSON.parse(fs.readFileSync(cachePath(), 'utf8')).scope !== 'user') {
     const main = require('./lib/main-branch.js').look(process.cwd());
     if (main && main.notice) console.log(`himmelctl: ${main.notice}`);
   }
@@ -6396,7 +6401,7 @@ async function main() {
     return 0;
   }
   if (args.subcommand === 'install') {
-    return await provSession(() => cmdInstall(args));
+    return await provSession(() => cmdInstallAndLook(args));
   }
   if (args.subcommand === 'uninstall') {
     return await cmdUninstall(args);
