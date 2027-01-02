@@ -422,7 +422,7 @@ test("J7. Settings: the search is used by keyboard, opens the page and marks wha
   await page.keyboard.press("Escape");
   await seen(page.locator("#set-name")).toHaveText("Tickets");
   await page.locator('.set-list a[href*="set=history"]').click();
-  await page.locator(".set-list summary").first().click();
+  await page.locator(".set-list details[open] summary").click();
   await seen(page.locator(".set-list details[open]")).toHaveCount(0);
   await seek(page, "commit");
   await page.locator('[data-do^="more:"]').first().press("Enter");

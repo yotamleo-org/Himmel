@@ -32,7 +32,7 @@ async function pageOn(project: string) {
       for (const c of b.changes) own[c.project] = c.value;
       return { ok: true, j: { ...body(b.project), results: b.changes.map((c: any) => ({ project: c.project, path: c.path, ok: true })) } };
     },
-    paint: () => page.html(), open: () => true, login: () => "",
+    paint: () => page.html(), open: () => true, login: () => "", luna: { load: async () => {}, items: () => [], changes: () => [] },
   });
   const answer = async (name: string) => {
     const at = open.findIndex((o) => o.name === name);
