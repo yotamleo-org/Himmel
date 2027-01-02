@@ -5492,7 +5492,7 @@ report_codex_hook_trust() {
     echo ""
     echo "==> attention: codex hook approval"
     echo "    WARNING: $CODEX_HOOKS_UNAPPROVED himmel hook entries are not approved in Codex, so Codex does not run them. Where an older version was approved, Codex refuses every shell command until you approve the new one, in running threads too."
-    echo "    Fix: open codex in the primary checkout ($primary), run /hooks, review and approve. An open Codex thread then goes on; restart it only if it is still refused."
+    echo "    Fix: open codex in the primary checkout ($primary), run /hooks, review and approve. Then start every open Codex again and resume its thread: a running one keeps the old state."
 }
 
 ensure_state_dirs() {
