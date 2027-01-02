@@ -4,6 +4,7 @@
 # launcher's credit line, not its key-cap line (a cap may reset independently).
 # PLATFORM GUARD: Bash helper for the Linux chief tick.
 set -uo pipefail
+if type -P jq >/dev/null 2>&1; then jq() { HOME=/dev/null command jq "$@"; }; fi
 HERE="$(cd "$(dirname "$0")" && pwd)"
 since=""; raw=0
 case "${1:-}" in

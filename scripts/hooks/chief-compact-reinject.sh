@@ -52,6 +52,7 @@
 # to a block — there is no tool call here to deny. No bypass env var: nothing
 # is ever refused, so there is nothing to bypass.
 set -uo pipefail
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "chief-compact-reinject.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$HERE/../.." && pwd)"
