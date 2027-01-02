@@ -77,6 +77,12 @@ clean
 printf '%s\n' "$SESSION" | gzip >packed.gz; git add .
 refused "a packed session is found" packed.gz git commit -m packed
 clean
+mkdir a z
+python3 -c 'import sqlite3; db = sqlite3.connect("a/state.sqlite"); db.execute("create table notes (x)"); db.commit()'
+cp a/state.sqlite z/plain.db; git add .
+refused "a session store is found beside a copy with a harmless name" a/state.sqlite git commit -m store
+grep -qF z/plain.db "$T/out" && bad "the harmless name is named too"
+clean
 git mv fixtures/old.jsonl fixtures/moved.jsonl
 goes "a made-up session that only moves goes through" git commit -m moved
 printf '%s\n' "$SESSION" >>fixtures/moved.jsonl; git add .
@@ -113,7 +119,14 @@ git merge -q --no-commit --no-ff main
 goes "also when the join is committed by hand" git commit -m join
 goes "a push after a join of main goes through" git push -q origin joins
 
+git init -q --bare "$T/fork.git"
+git remote add fork "$T/fork.git"
+refused "a first push to a new remote names the session of a new commit" middle.jsonl git push fork pushes
+goes "and does not ask about what another remote has" git push -q fork joins
+
 check() { python3 -I scripts/hooks/check-recorded-sessions.py "$@"; }
+refused "a push that names only its branch is asked about that branch" middle.jsonl \
+    env PRE_COMMIT_LOCAL_BRANCH=refs/heads/pushes PRE_COMMIT_REMOTE_NAME=origin python3 -I scripts/hooks/check-recorded-sessions.py --push
 refused "the pull request check is red for a session" middle.jsonl check --range main~1 pushes~1
 goes "and green without one" check --range main joins
 refused "a state that cannot be read lets nothing through" "could not look" check --range main nowhere

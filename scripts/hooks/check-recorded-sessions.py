@@ -69,9 +69,10 @@ def staged():
 
 
 def pushed():
-    tip = os.environ.get("PRE_COMMIT_TO_REF") or "HEAD"
+    tip = os.environ.get("PRE_COMMIT_TO_REF") or os.environ.get("PRE_COMMIT_LOCAL_BRANCH") or "HEAD"
     remote = os.environ.get("PRE_COMMIT_REMOTE_NAME", "")
-    known = "--remotes=" + remote if remote and remote in git("remote").decode().split("\n") else "--remotes"
+    fetched = remote and git("for-each-ref", "--count=1", "refs/remotes/" + remote + "/")
+    known = "--remotes=" + remote if fetched else "--remotes"
     commits = git("rev-list", "--reverse", tip, "--not", known)
     return list(changes(git("diff-tree", "--stdin", "-r", "-c", "--root", *RAW, given=commits))), tip + ":"
 
@@ -105,8 +106,11 @@ def blobs(ids):
             reader.stdout.read(1)
 
 
-def sessions(suspect, path_of):
-    return {blob for blob, data in blobs(path_of) if suspect(path_of[blob], lambda data=data: data)}
+def sessions(suspect, pairs):
+    """The pairs (blob, path) that are sessions: the name counts too, so one content under two names is two questions."""
+    pairs = sorted(set(pairs))
+    read = blobs(blob for blob, _ in pairs)
+    return {pair for pair, (_, data) in zip(pairs, read) if suspect(pair[1], lambda data=data: data)}
 
 
 def main(args):
@@ -128,10 +132,10 @@ def main(args):
     if not files:
         return 0
     suspect = recogniser().suspect
-    bad = sessions(suspect, {blob: path for _, path, blob, _ in files})
-    files = [f for f in files if f[2] in bad]
-    known = sessions(suspect, {blob: path for _, path, _, before in files for blob in before})
-    hits = [(commit, path) for commit, path, _, before in files if not known.intersection(before)]
+    bad = sessions(suspect, [(blob, path) for _, path, blob, _ in files])
+    files = [f for f in files if (f[2], f[1]) in bad]
+    known = sessions(suspect, [(blob, path) for _, path, _, before in files for blob in before])
+    hits = [(commit, path) for commit, path, _, before in files if not any((blob, path) in known for blob in before)]
     if not hits:
         return 0
     print("Refused: recorded sessions don't belong in a commit.", file=sys.stderr)

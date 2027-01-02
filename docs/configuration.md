@@ -174,8 +174,8 @@ layers:
 
 - **git and pull-request gates** (`.pre-commit-config.yaml` at pre-commit
   and `.github/workflows/pr.yml` in PR CI; [§3.1](#31-git-and-pull-request-gates))
-  run three checks locally on each commit (`gitleaks`,
-  `artifact-leakage`, `leak-classes`), and run secret/leak/security scans,
+  run four checks locally on each commit (`gitleaks`,
+  `artifact-leakage`, `leak-classes`, `recorded-sessions`), and run secret/leak/security scans,
   changed-file lints (`scripts/ci/lint-changed.sh`), generated catalog checks,
   and affected test suites on every pull request.
 - **Claude Code hooks** (`.claude/settings.json` and plugin hooks → `scripts/hooks/`) gate what
@@ -203,7 +203,7 @@ cutover) — there is no propagation tail.
 flowchart TD
     T["Jira ticket<br/>(scripts/jira CLI)"] --> W["/worktree type/slug<br/>isolated branch + worktree"]
     W --> B["build with Claude<br/>(optionally delegated to lanes)"]
-    B --> C["git commit<br/>pre-commit: gitleaks,<br/>artifact-leakage, leak-classes"]
+    B --> C["git commit<br/>pre-commit: gitleaks,<br/>artifact-leakage, leak-classes,<br/>recorded-sessions"]
     C --> V["proof + end-to-end check"]
     V --> R["reader (other model family where there is one) + judge<br/>side by side, read-only"]
     R -->|findings| B
