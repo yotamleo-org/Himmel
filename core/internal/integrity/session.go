@@ -36,6 +36,7 @@ type SessionRecord struct {
 type reading struct {
 	Identity
 	digest  string
+	code    string // the sum of its code, once asked for
 	closure *Closure
 	looked  map[string]bool // what the scan found to be a file, and what not
 }
@@ -159,6 +160,21 @@ func (s *SessionRecord) file(path string, needsPin bool) (*reading, error) {
 		return nil, fmt.Errorf("%s differs from the session record", at.rel)
 	}
 	return r, nil
+}
+
+// SameCode compares the sum that codeSum makes of a project file, for a file
+// whose bytes are others than the compared ones.
+func (s *SessionRecord) SameCode(rel, want string, codeSum func([]byte) (string, error)) (Identity, bool) {
+	r, err := s.file(filepath.Join(s.project, rel), false)
+	if err != nil || want == "" {
+		return Identity{}, false
+	}
+	if r.code == "" {
+		if r.code, err = codeSum(r.body); err != nil {
+			r.code = "none"
+		}
+	}
+	return r.Identity, r.code == want
 }
 
 // Same reports whether a project file has these bytes, by the sum that the
