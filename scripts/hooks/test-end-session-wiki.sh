@@ -1271,16 +1271,19 @@ for agent in Claude Codex Antigravity; do
     rm -rf "$SB"
 done
 
-for folder in marked "two words"; do
-    left_out_sandbox && left_out_transcript Codex && git -C "$SB/proj" checkout -q -b fix/x
-    run_hook "$SB" Stop "$SB/proj/$folder" >/dev/null
-    NOTE="$(find "$SB/vault" -name '*.md' -print)"
-    if [ -f "$NOTE" ] && grep -Fxq 'worktree: (folder left out)' "$NOTE" && grep -Fxq "branch: (folder left out)" "$NOTE" && ! grep -Fq "proj/$folder" "$NOTE"; then
-        pass "a session inside a left-out folder ($folder) does not name it"
-    else
-        fail "a session inside a left-out folder ($folder) names it"
-    fi
-    rm -rf "$SB"
+no_note_line="no session note: this session ran inside a folder marked to stay out of the notes"
+for agent in Claude Codex Antigravity; do
+    for place in "marked/deep:." "two words:." "../listed dir:." "sub:marked"; do
+        left_out_sandbox && left_out_transcript "$agent" && mkdir -p "$SB/proj/sub"
+        said="$(RUN_PROJECT="$SB/proj/${place#*:}" run_hook "$SB" Stop "$SB/proj/${place%%:*}" 2>&1)"
+        if [ -z "$(find "$SB/vault" -type f -print)" ] && [ "$said" = "end-session-wiki: $no_note_line
+0" ]; then
+            pass "$agent: no note for a session in a left-out folder (${place%%:*}, started in ${place#*:}), and one line says why"
+        else
+            fail "$agent: a session in a left-out folder (${place%%:*}, started in ${place#*:}) left a note or no line: $said"
+        fi
+        rm -rf "$SB"
+    done
 done
 
 left_out_sandbox && left_out_transcript Codex
