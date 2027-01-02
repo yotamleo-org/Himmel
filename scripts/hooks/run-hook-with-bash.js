@@ -1759,7 +1759,7 @@ function finishEach(st, sessionId) {
 }
 
 async function runEachMember(spec, ctx, st) {
-  if (scopeSkips(spec)) return undefined;
+  if (removedCheck(spec.script) || scopeSkips(spec)) return undefined;
   const { exit, script } = resolveMember(spec, ctx.input);
   if (exit === 0 && scopeFailed) return refuseEach(spec.script, { why: 'the question whether this is a himmel project failed' });
   if (exit !== undefined) return exit || undefined;

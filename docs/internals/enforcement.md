@@ -3944,8 +3944,8 @@ alone) just narrows the advice; the structural rails still apply, so it
 degrades gracefully rather than doing anything unsafe.
 
 The injected text is **warn-only context, not a permission change** — it cannot
-widen what the hooks allow. The rails still HARD-block: `check-cr-marker-on-pr-
-create` gates `gh pr create` until a clean `/pr-check`; attestation trailers
+widen what the hooks allow. No check holds
+`gh pr create` until a clean `/pr-check`. Attestation trailers
 must be in the FIRST commit; reactive `git commit --amend` and self-editing
 `.claude/settings.json` to widen rules are still vetoed; **merge stays an
 operator action** (the directive explicitly excludes merge).

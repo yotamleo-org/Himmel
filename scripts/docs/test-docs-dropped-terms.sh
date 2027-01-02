@@ -159,7 +159,6 @@ docs/evals/review-panel.md	| `claude:claude-opus-5-5` | 779 | 95 | 217 | 159 | 3
 docs/evals/review-panel.md	| `claude-opus-5-5` | 17 | 7 | 4 | 0 | 13 | 0 | 100.0% | 100.0–100.0 |
 docs/handover/afk-mode.md	[Opus-5.5](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-5)
 docs/handover/running-a-chief.md	at all. `--autocompact` and the Opus 5.5 id need Claude Code 2.1.280 or
-docs/internals/enforcement.md	default (Opus 5.5 high measured ~2.7x cheaper per verdict, $8.23 vs $21.94,
 docs/internals/enforcement.md	| `antigravity-third-party` | `Claude and GPT models` | `claude-opus-5-5`, `claude-sonnet-5-5` |
 docs/internals/environment-gotchas.md	read some other models' thinking blocks — Opus 5.5 can't read Fable blocks,
 docs/internals/lane-calibration.md	($8 / $40, Google Cloud only for now). Opus 5.5 stays selectable on Antigravity, which serves only that Opus today,

@@ -1278,14 +1278,14 @@ test('a missing or duplicated member fails the whole chain closed before anythin
   });
 });
 
-for (const name of ['guard-memory-capture.sh', 'guard-chief-ctl-role.sh', 'block-jira-compound-write.sh']) test(`an old hook list that still names the deleted ${name} goes on with the rest, and only that`, () => {
+for (const name of ['guard-memory-capture.sh', 'guard-chief-ctl-role.sh', 'block-jira-compound-write.sh', 'check-cr-marker-on-pr-create.sh']) test(`an old hook list that still names the deleted ${name} goes on with the rest, and only that`, () => {
   withChain((dir) => {
     const gone = join(dir, 'hooks', name);
     const rest = runChain(dir, [gone, 'allow.sh']);
     assert.equal(rest.status, 0, rest.stderr);
     assert.equal(rest.stderr, '');
     assert.match(rest.stdout, /"permissionDecision":"allow"/);
-    for (const args of [['--chain', gone], [gone], ['--optional', '--fail-closed-when', 'HIMMEL_WORKER=1', gone]]) {
+    for (const args of [['--chain', gone], ['--chain', '--entry-timeout-s=120', '--each', gone], [gone], ['--optional', '--fail-closed-when', 'HIMMEL_WORKER=1', gone]]) {
       const run = (input) => spawnSync(process.execPath, [LAUNCHER, ...args], { encoding: 'utf8', input, env: { ...process.env, HIMMEL_WORKER: '1' } });
       const alone = run(PAYLOAD);
       assert.deepEqual([alone.status, alone.stdout, alone.stderr], [0, '', ''], args.join(' '));
