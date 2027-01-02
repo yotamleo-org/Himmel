@@ -240,6 +240,21 @@ test("a keyring-only value in a report is masked in the body served and in the c
   expect(readFileSync(join(feeds, files[0]), "utf8")).not.toContain(kr);
 });
 
+test("the report read at the start of the service is masked in the cache file before any request", async () => {
+  const kr = "kr-only-" + "q7x2".repeat(2);
+  const kdir = mkdtempSync(join(tmpdir(), "cfgui-bg-kr-"));
+  dirs.push(kdir);
+  const k = stubKeyring(kdir);
+  k.put("FIRECRAWL_API_KEY", kr);
+  const { home } = boot({ ...k.env, HIMMEL_SECRETS_KEYRING: "", FIRECRAWL_API_KEY: "", STUB_LEAK: kr }, { warm: true });
+  const feeds = join(home, ".himmel", "state", "config-ui", "feeds");
+  const saved = () => existsSync(feeds) ? readdirSync(feeds).filter((f) => f.endsWith(".json")) : [];
+  while (!saved().length) await sleep(50);
+  const text = readFileSync(join(feeds, saved()[0]), "utf8");
+  expect(text).toContain("stub-row-one");
+  expect(text).not.toContain(kr);
+}, 20_000);
+
 test("a secret the Setup page stores is masked from the next report, not after the reused list expires", async () => {
   const kr = "kr-only-" + "q7x2".repeat(2);
   const kdir = mkdtempSync(join(tmpdir(), "cfgui-bg-kr-"));

@@ -34,6 +34,8 @@ PATH_RE='^/[A-Za-z0-9._/@+-]+$'
 . "$HERE/../lib/canon-path.sh" || exit 2
 # shellcheck source=../lib/update-channel.sh
 . "$HERE/../lib/update-channel.sh" || exit 2
+# shellcheck source=../lib/claude-version.sh
+. "$HERE/../lib/claude-version.sh" || exit 2
 # shellcheck source=../cadence-cron.sh
 . "$HERE/../cadence-cron.sh" || exit 2
 
@@ -144,11 +146,13 @@ station_setting() {
 heal_setting() { station_setting heal; }
 
 follow_reason() {
-    local repo="$1" head="$2" v
+    local repo="$1" head="$2" v rc=0
     v="$(station_setting follow)"
     case "$v" in on) ;; off) echo "station.follow is off"; return 0 ;; *) echo "$v"; return 0 ;; esac
     v="$(_resolve_update_channel 2>&1)" || { echo "the update channel cannot be read"; return 0; }
     [ -z "$v" ] || { echo "this computer follows the $v releases"; return 0; }
+    chain_floor_check claude "${HIMMEL_UPDATE_CLAUDE_BIN:-}" || rc=$?
+    case "$rc" in 1|2) chain_floor_message claude; return 0 ;; esac
     v="$("${PULSE_GIT:-git}" -C "$repo" symbolic-ref -q --short HEAD)" || v="no branch"
     [ "$v" = main ] || { echo "the folder is on $v, not on main"; return 0; }
     v="$("${PULSE_GIT:-git}" -C "$repo" status --porcelain --untracked-files=no 2>&1)" || { echo "git status failed"; return 0; }
@@ -253,7 +257,10 @@ step_station() {
         cur="$(cat "$statefile" 2>/dev/null)"
     fi
     rec="$(cat "$STATE_DIR/state-pulse-head" 2>/dev/null)"
-    if [ -n "$MOVED_FROM" ] && { [ -z "$rec" ] || "${PULSE_GIT:-git}" -C "$repo" merge-base --is-ancestor "$MOVED_FROM" "$rec"; }; then rec="$MOVED_FROM"; fi
+    if [ -n "$MOVED_FROM" ] && { [ -z "$rec" ] || "${PULSE_GIT:-git}" -C "$repo" merge-base --is-ancestor "$MOVED_FROM" "$rec"; }; then
+        rec="$MOVED_FROM"
+        write_cursor "$rec" || { cursor_fail; return 0; }
+    fi
     if [ -z "$rec" ]; then
         write_cursor "$head" || { cursor_fail; return 0; }
         step_skip station_sync "baseline"

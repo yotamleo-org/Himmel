@@ -1357,7 +1357,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     },
   });
   bump();
-  if (opts.warm) feedStart();
+  if (opts.warm) void awaitList().then((known) => { if (known) feedStart(); });
   return { server, port: server.port, token, stop: () => { clearTimeout(idle); server.stop(true); } };
 }
 

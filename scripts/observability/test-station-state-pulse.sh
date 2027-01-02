@@ -961,7 +961,7 @@ follow_new() {
     fresh; rm -f "$CFG"; at "$G/up" > "$PULSE_STATE_DIR/state-pulse-head"
 }
 up() { echo "$1" > "$G/up/$2"; git -C "$G/up" add -A; git -C "$G/up" commit -q -m "$1"; }
-follow_run() { : > "$PULSE_CALLS"; PULSE_REPO="$G/clone" PULSE_GIT='' PULSE_SYNC="$W/sync-list" run_pulse; note="$(cat "$H/station_follow.json" 2>/dev/null)"; }
+follow_run() { : > "$PULSE_CALLS"; PULSE_REPO="$G/clone" PULSE_GIT='' PULSE_SYNC="${SYNC:-$W/sync-list}" HIMMEL_UPDATE_CLAUDE_BIN="${CLAUDE_BIN:-$W/no-claude}" run_pulse; note="$(cat "$H/station_follow.json" 2>/dev/null)"; }
 # shellcheck disable=SC2016
 printf '#!/usr/bin/env bash\n[ "$1" != --files ] || { echo "sync-list $(git -C "$PULSE_REPO" rev-parse HEAD) $(paste -sd" " "$2")"; } >> "$PULSE_CALLS"\n' > "$W/sync-list"; chmod +x "$W/sync-list"
 
@@ -982,11 +982,16 @@ echo '{"version":1,"station":{"follow":"no"}}' > "$CFG"; follow_run; stays "61 a
 rm -f "$CFG"; echo changed > "$G/clone/a"; follow_run; stays "61 a changed file" "the folder has changes that are not committed"
 check "61 and the change is still there" "$(cat "$G/clone/a")" changed
 g checkout -q -- a; HIMMEL_UPDATE_CHANNEL=stable follow_run; stays "61 a release channel" "this computer follows the stable releases"
+printf '#!/bin/sh\necho "1.0.0 (Claude Code)"\n' > "$W/old-claude"; chmod +x "$W/old-claude"
+CLAUDE_BIN="$W/old-claude" follow_run; stays "61 a Claude Code below the minimum" "Claude Code 1.0.0 is too old for himmel-ops"
 g checkout -q -b work; follow_run; stays "61 another branch" "the folder is on work"
 g checkout -q main
 follow_run
 check "62 once nothing holds it, it moves" "$(at "$G/clone")" "$(at "$G/up")"
 contains "62 and what changed while it stood is synced now" "$calls" "sync-list $(at "$G/up") b"
+follow_new; up two b; at "$G/up" > "$PULSE_STATE_DIR/state-pulse-head"; printf '#!/bin/sh\nexit 1\n' > "$W/sync-broken"; chmod +x "$W/sync-broken"
+SYNC="$W/sync-broken" follow_run; follow_run
+contains "62 a sync that broke after the move is done by the next run" "$calls" "sync-list $(at "$G/up") b"
 
 follow_new; mkdir -p "$G/up/scripts/himmel"; up two scripts/himmel/runtime.pointer; before="$(at "$G/clone")"; follow_run
 stays "63 a version with another Go program" "this version brings another Go program"
