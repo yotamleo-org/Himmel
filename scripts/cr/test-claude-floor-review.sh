@@ -26,7 +26,7 @@ printf '{"account":"%s","five_hour":{"utilization":10},"seven_day":{"utilization
 export CADENCE_USAGE_CACHE="$W/bank.json" CADENCE_USAGE_SKIP_REFRESH=1 CADENCE_USAGE_LEDGER="$W/bank-ledger.jsonl"
 printf '%s\n' '#!/usr/bin/env bash' 'true' > "$W/no-fleet.sh"; chmod +x "$W/no-fleet.sh"
 export FLEET_PS_CMD="$W/no-fleet.sh" HIMMEL_REGISTRY_DIR="$W/registry"
-FLOOR_MJS="$REPO/scripts/cr/claude-floor.mjs"
+FLOOR_MJS="$REPO/scripts/handover/claude-floor.mjs"
 node "$FLOOR_MJS" init-key > "$W/init.out" 2>&1 || { echo "FAIL - floor key init failed: $(cat "$W/init.out")" >&2; exit 1; }
 
 FAKE="$W/fake-claude.sh"
